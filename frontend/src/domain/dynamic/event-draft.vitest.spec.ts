@@ -140,7 +140,7 @@ describe('groupEventErrors', () => {
   it('puts each message where the person can act on it', () => {
     const g = groupEventErrors({
       key: ['代碼已被使用'], name: ['請輸入名稱'],
-      'definition.trigger.toState': ['目標狀態不在狀態機內'], 'definition.when': ['條件的欄位不屬於來源模組'],
+      'definition.trigger.toState': ['目標狀態不在狀態流程內'], 'definition.when': ['條件的欄位不屬於來源模組'],
       'definition.effects[0].set[1].to': ['目的欄位型別不相容'],
       'definition.effects[0].targetModuleKey': ['目標模組不存在'],
       'definition.effects[2]': ['循環：a → b → a'],
@@ -148,7 +148,7 @@ describe('groupEventErrors', () => {
     });
     expect(g.key).toEqual(['代碼已被使用']);
     expect(g.name).toEqual(['請輸入名稱']);
-    expect(g.trigger).toEqual(['目標狀態不在狀態機內']);
+    expect(g.trigger).toEqual(['目標狀態不在狀態流程內']);
     expect(g.when).toEqual(['條件的欄位不屬於來源模組']);
     expect(g.effects.get(0)?.set.get(1)).toEqual(['目的欄位型別不相容']);
     expect(g.effects.get(0)?.own).toEqual(['目標模組不存在']);

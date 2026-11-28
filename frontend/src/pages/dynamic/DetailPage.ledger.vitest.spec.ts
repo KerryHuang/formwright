@@ -117,20 +117,20 @@ describe('DetailPage ledger', () => {
   });
 
   it('shows the server message when the entry cannot be reversed', async () => {
-    api.reverseRecord.mockRejectedValue({ status: 409, message: '這筆分錄已經沖銷過了' });
+    api.reverseRecord.mockRejectedValue({ status: 409, message: '這筆紀錄已經沖銷過了' });
     const { w } = await mountPage(schema({ ledger: true }), record(), { reversible: true, reversedBy: null, reverses: null });
     await w.find('[data-testid="reverse-open"]').trigger('click');
     await flushPromises();
     $('reverse-confirm')!.click();
     await flushPromises();
-    await vi.waitFor(() => expect(document.body.querySelector('.q-notifications')?.textContent).toContain('這筆分錄已經沖銷過了'));
+    await vi.waitFor(() => expect(document.body.querySelector('.q-notifications')?.textContent).toContain('這筆紀錄已經沖銷過了'));
   });
 
   it('a reversing entry links to the original and has no reverse button', async () => {
-    const { w } = await mountPage(schema({ ledger: true }), record(), { reversible: false, reversedBy: null, reverses: { id: 3, title: '原分錄' } });
+    const { w } = await mountPage(schema({ ledger: true }), record(), { reversible: false, reversedBy: null, reverses: { id: 3, title: '原紀錄' } });
     expect(w.find('[data-testid="reverse-open"]').exists()).toBe(false);
     const link = w.find('[data-testid="ledger-reverses"] a');
-    expect(link.text()).toBe('原分錄');
+    expect(link.text()).toBe('原紀錄');
     expect(link.attributes('href')).toBe('/dynamic/m/3');
   });
 

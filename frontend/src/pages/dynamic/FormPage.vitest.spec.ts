@@ -264,11 +264,11 @@ describe('FormPage', () => {
 
     it('edit-mode 409 with a message but no code (old server, other conflicts) shows the message, not the stale notice', async () => {
       const staleBefore = bodyCount(zhTW.dynamic.stale);
-      api.updateRecord.mockRejectedValue({ status: 409, message: '分錄不可修改，請新增沖銷分錄' });
+      api.updateRecord.mockRejectedValue({ status: 409, message: '流水帳的紀錄不可修改，請新增沖銷紀錄' });
       const w = await mountPage(refSchema([]), '/dynamic/m/5/edit');
       await w.find('input').setValue('y');
       await w.find('form').trigger('submit');
-      await vi.waitFor(() => expect(document.body.textContent).toContain('分錄不可修改，請新增沖銷分錄'));
+      await vi.waitFor(() => expect(document.body.textContent).toContain('流水帳的紀錄不可修改，請新增沖銷紀錄'));
       expect(bodyCount(zhTW.dynamic.stale)).toBe(staleBefore);
     });
 

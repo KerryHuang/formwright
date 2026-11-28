@@ -17,7 +17,7 @@ describe('incidentTitle', () => {
       .toBe('伺服器錯誤：InvalidOperationException（records/{id}）');
     expect(incidentTitle(t, te, 'ops.title.rulePaused', { ruleKey: 'follow', failures: 5 })).toBe('任務規則「follow」連續失敗 5 次，已自動暫停');
     expect(incidentTitle(t, te, 'ops.title.health.storage.diskFree', { status: 'critical' })).toBe('健康檢查「磁碟剩餘空間」嚴重');
-    expect(incidentTitle(t, te, 'ops.title.config.event.tooDeep', { ruleKey: 'e1' })).toBe('規則「e1」設定有問題：連動事件串聯過深');
+    expect(incidentTitle(t, te, 'ops.title.config.event.tooDeep', { ruleKey: 'e1' })).toBe('規則「e1」設定有問題：自動動作串聯過深');
     expect(incidentTitle(t, te, 'ops.title.channelFailed', { stage: 'auth', serverCode: 535 })).toBe('告警信寄不出去（認證），伺服器回應 535');
     expect(incidentTitle(t, te, 'ops.title.adminChanged', { change: 'granted' })).toBe('系統管理員權限異動：授予');
     expect(incidentTitle(t, te, 'ops.title.privilegeChanged', { change: 'granted' })).toBe('有人取得設計器或權限設定權限');
