@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -253,6 +254,89 @@ public class SharedMasterDesignerTests : IDisposable
         lead.StatusCode.Should().Be(HttpStatusCode.Created, await lead.Content.ReadAsStringAsync());
         // 系統管理員照常可以改主檔
         (await PostField(_rig.Admin, main, "text", "官網")).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    // ---- 基本區塊的參照只能指向共用主檔（使用者裁決 2026-11-10）----
+
+    private const string BaseRefMessage = "主檔的基本欄位只能參照其他共用主檔";
+
+    private static object RefConfig(string kind, string key) => new { refTarget = new { kind, key }, onDelete = kind == "module" ? "restrict" : null };
+
+    private Task<HttpResponseMessage> PostRef(long blockId, object config) => _rig.Admin.PostAsJsonAsync($"{Base}/modules/{Partner}/fields",
+        new { blockId, type = "reference", label = new Dictionary<string, string> { ["zh-TW"] = "關聯" }, config });
+
+    private Task<HttpResponseMessage> PutRef(long fieldId, long blockId, object config) => _rig.Admin.PutAsJsonAsync($"{Base}/fields/{fieldId}",
+        new { type = "reference", label = new Dictionary<string, string> { ["zh-TW"] = "改名" }, blockId, config });
+
+    [Theory]
+    [InlineData("module", "crmx-lead")]
+    [InlineData("entity", "test.entity")]
+    public async Task AReferenceAddedToTheBaseBlock_MustPointAtASharedMaster(string kind, string key)
+    {
+        await OpenCrmAndStockAsync();
+        var main = BlockOf("bp", "partner.main");
+
+        var res = await PostRef(main, RefConfig(kind, key));
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain(BaseRefMessage);
+        // 客戶自己新建的區塊也是基本區塊
+        var block = await JsonOf(await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{Partner}/blocks",
+            new { label = new Dictionary<string, string> { ["zh-TW"] = "財務" } }));
+        (await PostRef(block.GetProperty("id").GetInt64(), RefConfig(kind, key))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task ABaseReference_ToAnotherSharedMaster_CanBeAddedAndUpdated_ButNotRepointedOutside()
+    {
+        await OpenCrmAndStockAsync();
+        var main = BlockOf("bp", "partner.main");
+
+        var added = await PostRef(main, RefConfig("module", "master-ct-contact"));
+        added.StatusCode.Should().Be(HttpStatusCode.Created, await added.Content.ReadAsStringAsync() + _rig.LastError());
+        var field = (await JsonOf(added)).GetProperty("id").GetInt64();
+        var saved = await PutRef(field, main, RefConfig("module", "master-ct-contact"));
+        saved.StatusCode.Should().Be(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+
+        foreach (var (kind, key) in new[] { ("module", "crmx-lead"), ("entity", "test.entity") })
+        {
+            var res = await PutRef(field, main, RefConfig(kind, key));
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, $"{kind} {key}：" + await res.Content.ReadAsStringAsync());
+            (await res.Content.ReadAsStringAsync()).Should().Contain(BaseRefMessage);
+        }
+    }
+
+    [Fact]
+    public async Task AnExistingBaseReference_ThatPointsOutside_IsRejectedWhenSavedAgain()
+    {
+        await OpenCrmAndStockAsync();
+        var main = BlockOf("bp", "partner.main");
+        var field = (await JsonOf(await PostRef(main, RefConfig("module", "master-ct-contact")))).GetProperty("id").GetInt64();
+        // 限制上線前就建好的欄位
+        _rig.Db(db =>
+        {
+            var f = db.Set<Field>().Single(x => x.Id == field);
+            f.Config = f.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, "crmx-lead") };
+        });
+
+        var res = await PutRef(field, main, RefConfig("module", "crmx-lead"));
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain(BaseRefMessage);
+    }
+
+    [Fact]
+    public async Task OrdinaryModules_CanStillReferenceAnything()
+    {
+        await OpenCrmAndStockAsync();
+
+        var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/crmx-lead/fields", new
+        {
+            blockId = BlockOf("crmx", "lead.main"), type = "reference", label = new Dictionary<string, string> { ["zh-TW"] = "實體" },
+            config = new { refTarget = new { kind = "entity", key = "test.entity" } }
+        });
+
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
     /// <summary>主檔模組的政策覆寫同樣只限系統管理員（政策設計 §7，計畫判斷 3）。</summary>

@@ -1,0 +1,8 @@
+{
+  "MasterBaseRefTarget": {
+    "zh-TW": "主檔的基本欄位只能參照其他共用主檔",
+    "en-US": "Basic fields of a shared master can only reference other shared masters",
+    "th": "ฟิลด์พื้นฐานของมาสเตอร์ที่ใช้ร่วมกันอ้างอิงได้เฉพาะมาสเตอร์ที่ใช้ร่วมกันอื่นเท่านั้น",
+    "vi": "Trường cơ bản của danh mục dùng chung chỉ được tham chiếu đến danh mục dùng chung khác"
+  }
+}

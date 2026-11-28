@@ -5,6 +5,7 @@ using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService.SharedMasters;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -178,6 +179,25 @@ internal sealed class SharedMasterRig : IDisposable
             new { blockId, type, label = new Dictionary<string, string> { ["zh-TW"] = label }, config = config ?? new { } });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync() + LastError());
         return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    /// <summary>
+    /// 主檔基本區塊裡指向非主檔目標的參照欄位：設計器現在擋下（409），用來模擬限制上線前就建好的資料。
+    /// 先建指向聯絡人主檔的欄位（呼叫端要已匯入、開啟 ct），再直接改資料庫的目標。
+    /// </summary>
+    public async Task<long> AddLegacyBaseReferenceAsync(string moduleKey, long blockId, string label, ReferenceTarget target)
+    {
+        var id = await AddDesignerFieldAsync(moduleKey, blockId, "reference", label,
+            new { refTarget = new { kind = "module", key = "master-ct-contact" }, onDelete = "setNull" });
+        Db(db =>
+        {
+            var field = db.Set<Field>().Single(f => f.Id == id);
+            field.Config = field.Config with
+            {
+                RefTarget = target, OnDelete = target.Kind == ReferenceTarget.ModuleKind ? field.Config.OnDelete : null
+            };
+        });
+        return id;
     }
 
     public async Task<long> AddDesignerOptionAsync(long fieldId, string label)

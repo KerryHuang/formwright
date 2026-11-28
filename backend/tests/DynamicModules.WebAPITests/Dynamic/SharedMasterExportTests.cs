@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -153,8 +154,8 @@ public class SharedMasterExportTests : IDisposable
     public async Task AContributionReferenceToAnOrdinaryApp_IsNotListedInRequiresMasters()
     {
         await OpenCrmAndStockAsync();
-        var ship = await _rig.AddDesignerFieldAsync(Partner, _rig.BlockId("bp", "partner.main"), "reference", "出貨單",
-            new { refTarget = new { kind = "module", key = "stk-ship" }, onDelete = "setNull" });
+        var ship = await _rig.AddLegacyBaseReferenceAsync(Partner, _rig.BlockId("bp", "partner.main"), "出貨單",
+            new ReferenceTarget(ReferenceTarget.ModuleKind, "stk-ship"));
         var crm = _rig.BlockId("crmx", "bp/partner.crm");
         var crmx = _rig.Db(db => db.Set<App>().Single(a => a.Key == "crmx").Id);
         _rig.Db(db =>

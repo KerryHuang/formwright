@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -365,8 +366,8 @@ public class SharedMasterMergeTests : IDisposable
         await _rig.ImportAllAsync();
         await _rig.OpenOkAsync("crmx");
         var (exported, _) = await _rig.ExportAsync("bp");
-        await _rig.AddDesignerFieldAsync(Partner, _rig.BlockId("bp", "partner.main"), "reference", "外部對象",
-            new { refTarget = new { kind = "entity", key = "test.entity" } });
+        await _rig.AddLegacyBaseReferenceAsync(Partner, _rig.BlockId("bp", "partner.main"), "外部對象",
+            new ReferenceTarget(ReferenceTarget.EntityKind, "test.entity"));
         var bp = Node(exported.GetRawText());
         MainFields(bp).Add(Field("grade", "enum", "等級", null, ("gold", "金牌")));
 

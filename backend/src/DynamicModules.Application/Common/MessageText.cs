@@ -201,6 +201,8 @@ public static class MessageText
         McpElicitationTruncated = nameof(McpElicitationTruncated), McpElicitationTooLarge = nameof(McpElicitationTooLarge),
         McpElicitationValueTooLong = nameof(McpElicitationValueTooLong),
         McpApprovalUnlistedEffects = nameof(McpApprovalUnlistedEffects), DeletePreviewRestricted = nameof(DeletePreviewRestricted),
+        // 共用主檔基本欄位的參照目標（使用者裁決 2026-11-10；組 MessageRef 在 AppService/SharedMasters/MasterDesigner.cs）
+        MasterBaseRefTarget = nameof(MasterBaseRefTarget),
         // 產品內備份（備份設計 §11、§5.5）
         BackupInProgress = nameof(BackupInProgress), BackupNotConfigured = nameof(BackupNotConfigured),
         BackupLocationPending = nameof(BackupLocationPending);
@@ -915,6 +917,10 @@ public static class MessageText
         [BackupNotConfigured] = ("備份位置沒設定或目前無法使用，請先看維運監控的「備份」檢查", "The backup location is not set or cannot be used right now. Check the Backup item in Operations monitoring first",
             "ยังไม่ได้ตั้งค่าตำแหน่งสำรองข้อมูลหรือใช้งานไม่ได้ในขณะนี้ โปรดตรวจสอบรายการสำรองข้อมูลในการตรวจสอบระบบก่อน",
             "Chưa đặt vị trí sao lưu hoặc hiện không dùng được, vui lòng xem mục Sao lưu trong giám sát vận hành trước"),
+        [MasterBaseRefTarget] = ("主檔的基本欄位只能參照其他共用主檔",
+            "Basic fields of a shared master can only reference other shared masters",
+            "ฟิลด์พื้นฐานของมาสเตอร์ที่ใช้ร่วมกันอ้างอิงได้เฉพาะมาสเตอร์ที่ใช้ร่วมกันอื่นเท่านั้น",
+            "Trường cơ bản của danh mục dùng chung chỉ được tham chiếu đến danh mục dùng chung khác"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>
