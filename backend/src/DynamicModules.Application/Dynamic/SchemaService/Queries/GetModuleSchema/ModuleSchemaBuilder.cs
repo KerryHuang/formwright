@@ -25,7 +25,9 @@ public class ModuleSchemaBuilder(
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
-    /// <param name="guardedPickers">有守衛的參照欄位要不要帶 PickUrl；設計器預覽的模組可能還沒啟用，查不了來源欄位，所以不帶。</param>
+    /// <param name="guardedPickers">
+    /// 有守衛的參照欄位要不要帶 PickUrl。呼叫端查不了來源欄位時不帶：設計器預覽的模組可能還沒啟用，簽核臨時讀取沒有一般讀取權。
+    /// </param>
     public async Task<ModuleSchemaResponse> BuildAsync(
         Module module, EffectivePermissions p, Func<Module, Task<EffectivePermissions?>> detailPermissions, CancellationToken ct,
         IReadOnlyCollection<WorkflowTransition>? permittedTransitions = null, bool guardedPickers = true)

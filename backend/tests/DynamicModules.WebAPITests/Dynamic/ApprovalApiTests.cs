@@ -519,6 +519,41 @@ public class ApprovalApiTests : IDisposable
         (await sales.SendAsync(stale)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
+    /// <summary>
+    /// 臨時讀取的簽核人沒有來源模組的讀取權，帶來源的挑選清單會被擋；這份 schema 不給 pickUrl，挑選器照舊列出他讀得到的目標，
+    /// 守衛仍由存檔驗證把關。
+    /// </summary>
+    [Fact]
+    public async Task GetSchema_GrantPath_CarriesNoPickUrl_ForGuardedReferences()
+    {
+        var r = await Arrange();
+        var target = await CreateModule(_admin);
+        var state = await AddField(_admin, target, "enum");
+        var option = await JsonOf(await _admin.PostAsJsonAsync($"{Base}/fields/{state.Id}/options",
+            new { label = new Dictionary<string, string> { ["zh-TW"] = "可用" }, color = (string?)null }));
+        await Activate(_admin, target);
+        var guarded = await AddField(_admin, r.Module, "reference", new
+        {
+            refTarget = new { kind = "module", key = target },
+            refGuard = new { fieldId = state.Id, optionIds = new[] { option.GetProperty("id").GetInt64() } }
+        });
+        var id = await Submitted(r);
+        var sales = _app.AsUser("sales01");
+
+        async Task<string?> PickUrlOf(string url)
+        {
+            var schema = await JsonOf(await sales.GetAsync(url));
+            var reference = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+                .Single(f => f.GetProperty("key").GetString() == guarded.Key).GetProperty("reference");
+            return reference.TryGetProperty("pickUrl", out var pick) ? pick.GetString() : null;
+        }
+
+        (await PickUrlOf($"{Base}/modules/{r.Module}/schema")).Should().NotBeNull("對照：一般讀取帶 pickUrl");
+        RevokeBusinessGroups(r.Module);
+
+        (await PickUrlOf($"{Base}/modules/{r.Module}/schema?recordId={id}")).Should().BeNull();
+    }
+
     private void RevokeBusinessGroups(string moduleKey)
     {
         using var scope = _app.Services.CreateScope();

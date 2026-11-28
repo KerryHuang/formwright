@@ -26,7 +26,9 @@ public class GetModuleSchemaHandler(
             var record = await records.GetAsync(recordId, ct);
             if (record is null || record.ModuleId != module.Id) return access.Denied!;   // 不存在、別的模組都和沒有權限一樣，不洩漏存在性
             if (await grant.ForRecordAsync(module, record, ct) is not { } g) return access.Denied!;
-            return ServiceResult.Success(await builder.BuildAsync(module, g, child => grant.ForDetailAsync(module, child, ct), ct, []));
+            // 臨時讀取沒有來源模組的一般讀取權，帶來源的挑選清單會被擋，所以不給 pickUrl（守衛仍由存檔驗證把關）
+            return ServiceResult.Success(await builder.BuildAsync(
+                module, g, child => grant.ForDetailAsync(module, child, ct), ct, [], guardedPickers: false));
         }
 
         return ServiceResult.Success(await builder.BuildAsync(module, p, async child =>
