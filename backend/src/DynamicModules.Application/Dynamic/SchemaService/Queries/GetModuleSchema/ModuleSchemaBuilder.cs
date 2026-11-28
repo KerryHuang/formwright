@@ -25,18 +25,23 @@ public class ModuleSchemaBuilder(
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
+    /// <param name="guardedPickers">有守衛的參照欄位要不要帶 PickUrl；設計器預覽的模組可能還沒啟用，查不了來源欄位，所以不帶。</param>
     public async Task<ModuleSchemaResponse> BuildAsync(
         Module module, EffectivePermissions p, Func<Module, Task<EffectivePermissions?>> detailPermissions, CancellationToken ct,
-        IReadOnlyCollection<WorkflowTransition>? permittedTransitions = null)
+        IReadOnlyCollection<WorkflowTransition>? permittedTransitions = null, bool guardedPickers = true)
     {
-        var (titleKey, blocks) = await BuildAsync(module, p, excludeFieldId: null, ct);
+        var (titleKey, blocks) = await BuildAsync(module, p, excludeFieldId: null, guardedPickers, ct);
         var rules = await ToSchemaRulesAsync(module, blocks, ct);
 
-        var (details, etagVersion, permHash) = await DetailsAsync(module, p, detailPermissions, ct);
+        var (details, etagVersion, permHash) = await DetailsAsync(module, p, detailPermissions, guardedPickers, ct);
         var workflow = WorkflowOf(module, blocks, permittedTransitions);
         if (workflow is not null)
             permHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 permHash + "|" + string.Join(",", workflow.Transitions.Select(t => $"{t.From}>{t.To}{(t.Approval ? "!" : "")}"))))) [..8].ToLowerInvariant();
+
+        // 帶 PickUrl 的 schema 換版本字串：模組版本沒變，升級前快取的舊 schema 才不會被 304 沿用
+        if (blocks.SelectMany(b => b.Fields).Concat(details?.SelectMany(d => d.Fields) ?? []).Any(f => f.Reference?.PickUrl is not null))
+            etagVersion += ".pick";
 
         var closed = module.Status == ModuleStatus.Closed;
         var ledger = await ledgers.IsLedgerModuleAsync(module.Id, ct);
@@ -62,12 +67,12 @@ public class ModuleSchemaBuilder(
 
     /// <summary>表頭與明細共用：我看得到的標題欄位 key 與區塊／欄位（excludeFieldId 是明細的表頭欄位）。</summary>
     private async Task<(string? TitleKey, List<SchemaBlock> Blocks)> BuildAsync(
-        Module module, EffectivePermissions p, long? excludeFieldId, CancellationToken ct)
+        Module module, EffectivePermissions p, long? excludeFieldId, bool guardedPickers, CancellationToken ct)
     {
         // 標題欄位（或標題樣板用到的欄位）對我隱藏時不外露它的 key
         var titleField = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == module.TitleFieldId);
         var titleKey = titleField is not null && module.TitleVisibleTo(p) ? titleField.Key : null;
-        var references = await ReferencesOfAsync(module, p, ct);
+        var references = await ReferencesOfAsync(module, p, guardedPickers, ct);
         var blocks = module.Blocks
             .OrderBy(b => b.Sequence).ThenBy(b => b.Id)
             .Select(b => new SchemaBlock(b.Id, b.LabelI18n, b.Collapsed, b.Columns,
@@ -87,7 +92,7 @@ public class ModuleSchemaBuilder(
     /// </summary>
     private async Task<(List<SchemaDetail>? Details, string ETagVersion, string PermHash)> DetailsAsync(
         Module parent, EffectivePermissions parentPermissions,
-        Func<Module, Task<EffectivePermissions?>> detailPermissions, CancellationToken ct)
+        Func<Module, Task<EffectivePermissions?>> detailPermissions, bool guardedPickers, CancellationToken ct)
     {
         var versions = new List<string> { parent.Version.ToString() };
         var hashes = new List<string> { parentPermissions.Hash };
@@ -98,7 +103,7 @@ public class ModuleSchemaBuilder(
             var child = (await modules.GetByIdAsync(listed.Id, includeChildren: true, ct))!;
             if (await detailPermissions(child) is not { } p) continue;
 
-            var (titleKey, blocks) = await BuildAsync(child, p, parentField.Id, ct);
+            var (titleKey, blocks) = await BuildAsync(child, p, parentField.Id, guardedPickers, ct);
             var fields = blocks.SelectMany(b => b.Fields).ToList();
             details.Add(new SchemaDetail(child.Key, child.NameI18n, parentField.Id, parentField.Key, titleKey,
                 fields, await ToSchemaRulesAsync(child, blocks, ct)));
@@ -139,7 +144,8 @@ public class ModuleSchemaBuilder(
     }
 
     /// <summary>我看得到的參照欄位 → 目標名稱與 light 網址；目標已不存在的略過。</summary>
-    private async Task<Dictionary<long, SchemaReference>> ReferencesOfAsync(Module module, EffectivePermissions p, CancellationToken ct)
+    private async Task<Dictionary<long, SchemaReference>> ReferencesOfAsync(
+        Module module, EffectivePermissions p, bool guardedPickers, CancellationToken ct)
     {
         var result = new Dictionary<long, SchemaReference>();
         var fields = module.Blocks.SelectMany(b => b.Fields)
@@ -150,8 +156,11 @@ public class ModuleSchemaBuilder(
             if (target.Kind == ReferenceTarget.ModuleKind)
             {
                 var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: false, ct);
-                if (targetModule is not null)
-                    result[f.Id] = new SchemaReference(target.Kind, target.Key, targetModule.NameI18n, $"/modules/{target.Key}/records/light");
+                if (targetModule is null) continue;
+                var lightUrl = $"/modules/{target.Key}/records/light";
+                var pickUrl = guardedPickers && f.Config.RefGuard is not null
+                    ? $"{lightUrl}?sourceModule={Uri.EscapeDataString(module.Key)}&sourceField={Uri.EscapeDataString(f.Key)}" : null;
+                result[f.Id] = new SchemaReference(target.Kind, target.Key, targetModule.NameI18n, lightUrl, pickUrl);
             }
             else if (providers.Get(target.Key) is { } provider)
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, provider.Name, $"/entities/{target.Key}/light");

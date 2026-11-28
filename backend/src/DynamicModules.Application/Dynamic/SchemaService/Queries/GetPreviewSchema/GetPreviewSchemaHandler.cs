@@ -16,6 +16,7 @@ public class GetPreviewSchemaHandler(IModuleRepository modules, ModuleSchemaBuil
 
         // 預覽一律以「全部動作、看得到全部欄位」的管理員權限組；明細模組同樣，且只列啟用中的明細
         var admin = PermissionResolver.ForSystemAdmin();
-        return ServiceResult.Success(await builder.BuildAsync(module, admin, _ => Task.FromResult<EffectivePermissions?>(admin), ct));
+        return ServiceResult.Success(await builder.BuildAsync(module, admin, _ => Task.FromResult<EffectivePermissions?>(admin), ct,
+            guardedPickers: false));
     }
 }

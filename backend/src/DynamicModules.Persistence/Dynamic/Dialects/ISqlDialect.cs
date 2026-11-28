@@ -47,4 +47,10 @@ public interface ISqlDialect
     /// param 是已加上 @ 的鍵名參數（純鍵名，不含路徑語法）；數字 0、false、物件、非空陣列都算有值。
     /// </summary>
     string JsonKeyEmpty(string column, string param);
+
+    /// <summary>
+    /// 「記錄 JSON 欄（文字）裡這個頂層鍵的字串值」運算式；缺鍵或根不是物件是 NULL。
+    /// param 是鍵名參數（純鍵名，不含路徑語法）。
+    /// </summary>
+    string JsonKeyText(string column, string param);
 }

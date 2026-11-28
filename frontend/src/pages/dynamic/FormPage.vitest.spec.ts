@@ -196,6 +196,19 @@ describe('FormPage', () => {
       expect((w.find('input[data-testid="popup-input"]').element as HTMLInputElement).value).toBe('客戶甲');
     });
 
+    it('the guarded picker sends the source field, and a saved value outside the candidates keeps its title', async () => {
+      const pickUrl = '/modules/cust/records/light?sourceModule=m&sourceField=f_12';
+      const guarded: SchemaField = { ...refField(12, 'module'), reference: { ...refField(12, 'module').reference!, pickUrl } };
+      api.light.mockResolvedValue({ items: [{ key: '7', title: '客戶乙' }], total: 1 });
+      const rec = { ...record, values: { f_1: 'r', f_12: 42 }, references: { f_12: { key: '42', title: '改成供應商的客戶甲', state: 'ok' } } };
+      const w = await mountPage(refSchema([guarded]), '/dynamic/m/5/edit', rec as never);
+      const input = w.find('input[data-testid="popup-input"]');
+      await input.trigger('click');
+      await flushPromises();
+      expect(api.light).toHaveBeenCalledWith(pickUrl, expect.objectContaining({ page: 1 }));
+      expect((input.element as HTMLInputElement).value).toBe('改成供應商的客戶甲');
+    });
+
     it('prefill query sets reference initial value', async () => {
       const w = await mountPage(refSchema([refField(12, 'module')]), '/dynamic/m/new?prefill=f_12:42');
       expect(w.findComponent(PopupSelect).props('modelValue')).toBe(42);

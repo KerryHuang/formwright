@@ -221,6 +221,8 @@ const popupProps = (f: SchemaField) => ({
   lightUrl: f.reference?.lightUrl ?? '',
   valueKind: f.reference?.kind === 'module' ? 'number' : 'string',
 });
+/** Editing narrows the candidates to what saving would accept; filters keep the full list (existing records may point anywhere). */
+const editPopupProps = (f: SchemaField) => ({ ...popupProps(f), ...(f.reference?.pickUrl && { lightUrl: f.reference.pickUrl }) });
 const referenceFilterInput: FieldTypeEntry['filterInput'] = (field, op) => {
   const need = operatorNeedsValue(op);
   if (need === 'none') return undefined;
@@ -306,7 +308,7 @@ export const fieldTypeRegistry: Record<FieldType, FieldTypeEntry> = {
   ),
   // format shows the key: it has no access to record.references; list/detail pages render the title.
   reference: {
-    ...entry('reference', plain(PopupSelect, popupProps)),
+    ...entry('reference', plain(PopupSelect, editPopupProps)),
     filterInput: referenceFilterInput,
   },
   user: entry('user', {

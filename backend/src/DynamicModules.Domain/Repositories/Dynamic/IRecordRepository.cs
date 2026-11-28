@@ -28,9 +28,13 @@ public interface IRecordRepository
     Task<IReadOnlySet<long>> ListVisibleIdsAsync(long moduleId, IReadOnlyCollection<long> ids, IReadOnlyCollection<string>? ownerUserIds, CancellationToken ct);
     /// <summary>ids 中屬於該模組且未刪除的記錄（不看資料範圍），供判斷參照是 missing 還是 restricted。</summary>
     Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
-    /// <summary>未刪除、在 ownerUserIds 範圍內（null 不限）、Title 含 keyword（null 不限）的記錄，依 Title 排序分頁。</summary>
+    /// <summary>
+    /// 未刪除、在 ownerUserIds 範圍內（null 不限）、Title 含 keyword（null 不限）的記錄，依 Title 排序分頁。
+    /// <paramref name="valueIn"/> 不是 null 時只列該欄位鍵的值在清單內的記錄（空清單一筆都不列）。
+    /// </summary>
     Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
-        long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct);
+        long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
+        FieldValueIn? valueIn = null);
     /// <summary>依 RecordQuery 篩選、排序、分頁（不追蹤），排除已刪除的記錄；最後一律以 Id 遞減定序。</summary>
     Task<(List<Record> items, int total)> QueryAsync(RecordQuery q, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除、在 ownerUserIds 範圍內（null 不限）的記錄，依 Id 遞減分頁（不追蹤）。</summary>
@@ -80,6 +84,9 @@ public interface IRecordRepository
 public sealed class AggregateOverflowException(Exception inner) : Exception("加總超出可計算範圍", inner);
 
 public record RecordStub(long Id, string Title, string OwnerUserId);
+
+/// <summary>記錄值篩選：欄位鍵 <paramref name="FieldKey"/> 的文字值在 <paramref name="Values"/> 內。</summary>
+public record FieldValueIn(string FieldKey, IReadOnlyList<string> Values);
 
 /// <summary>記錄的 Id 與值（ValuesJson），不帶其他欄位。</summary>
 public record RecordValues(long Id, string ValuesJson);

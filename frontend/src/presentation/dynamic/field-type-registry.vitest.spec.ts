@@ -88,6 +88,13 @@ describe('fieldTypeRegistry reference', () => {
     expect(operatorsFor(ref('module'))).toEqual((sharedOperators as Record<string, string[]>).reference);
   });
 
+  it('a guarded reference picks through pickUrl, while filters keep listing every target', () => {
+    const pickUrl = '/modules/x/records/light?sourceModule=order&sourceField=f_7';
+    const guarded: SchemaField = { ...ref('module'), reference: { ...ref('module').reference!, pickUrl } };
+    expect(fieldTypeRegistry.reference.props(guarded, 'zh-TW')).toMatchObject({ lightUrl: pickUrl });
+    expect(fieldTypeRegistry.reference.filterInput(guarded, 'eq')?.props).toMatchObject({ lightUrl: '/modules/x/records/light' });
+  });
+
   it('reference props and filter inputs use PopupSelect', () => {
     expect(fieldTypeRegistry.reference.props(ref('module'), 'zh-TW')).toMatchObject({ lightUrl: '/modules/x/records/light', valueKind: 'number' });
     expect(fieldTypeRegistry.reference.props(ref('entity'), 'zh-TW')).toMatchObject({ valueKind: 'string' });

@@ -30,11 +30,15 @@ public class RecordsController(IMediator mediator) : ControllerBase
             key, currentPage, pagesSize, filter, sortBy ?? [], sortOrder ?? [], q, RawApproval()))).ToActionResult(this);
 
     /// <summary>approval 取原始查詢值：預設 binder 會把純空白（%20、%09）轉成 null 而繞過驗證（簽核設計 §13.4.1）；只有空字串與不帶才是不篩選。</summary>
-    private string? RawApproval() => Request.Query.TryGetValue("approval", out var v) ? v.ToString() : null;
+    private string? RawApproval() => RawQuery("approval");
 
+    private string? RawQuery(string name) => Request.Query.TryGetValue(name, out var v) ? v.ToString() : null;
+
+    /// <summary>sourceModule、sourceField 指明挑選器在哪個參照欄位上，候選只列符合該欄位目標狀態守衛的記錄。</summary>
     [HttpGet("modules/{key}/records/light")]
     public async Task<IActionResult> Light(string key, [FromQuery] string? keyword = null, [FromQuery] int page = 1, [FromQuery] int size = 20) =>
-        (await mediator.Send(new GetLightRecordsRequest(key, keyword, page, size))).ToActionResult(this);
+        (await mediator.Send(new GetLightRecordsRequest(key, keyword, page, size, RawQuery("sourceModule"), RawQuery("sourceField"))))
+        .ToActionResult(this);
 
     [HttpPost("modules/{key}/records")]
     public async Task<IActionResult> Create(string key, CreateRecordBody body) =>

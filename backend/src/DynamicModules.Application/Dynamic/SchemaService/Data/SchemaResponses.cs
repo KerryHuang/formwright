@@ -48,8 +48,11 @@ public record SchemaField(
 /// <summary>欄位凍結的原因：所屬應用程式的 id 與名稱。</summary>
 public record SchemaLock(string AppKey, I18nText AppName);
 
-/// <summary>參照欄位的目標資訊；LightUrl 相對於 API 根路徑。</summary>
-public record SchemaReference(string Kind, string Key, I18nText Name, string LightUrl);
+/// <summary>
+/// 參照欄位的目標資訊；網址相對於 API 根路徑。LightUrl 列出全部可讀的目標（篩選條件用）；
+/// PickUrl 只在欄位有目標狀態守衛時有值，填寫表單的挑選器用它，只列符合守衛的目標。
+/// </summary>
+public record SchemaReference(string Kind, string Key, I18nText Name, string LightUrl, string? PickUrl = null);
 
 /// <summary>給前端即時預覽的規則；Options 是 opt_&lt;id&gt;，只在 OptionFilter 有值。</summary>
 public record SchemaRule(RuleKind Kind, JsonElement Condition, List<string> Targets, List<string> Options, I18nText? Message);

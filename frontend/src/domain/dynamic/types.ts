@@ -102,8 +102,10 @@ export interface SchemaReference {
   kind: 'module' | 'entity';
   key: string;
   name: I18nText;
-  /** Relative to the API base (/api/v3/dynamic). */
+  /** Relative to the API base (/api/v3/dynamic). Lists every readable target (filter inputs). */
   lightUrl: string;
+  /** Set when the field has a target-state guard: the editing picker uses it to list only allowed targets. */
+  pickUrl?: string | null;
 }
 
 export interface SchemaField {

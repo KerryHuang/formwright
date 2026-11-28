@@ -75,15 +75,27 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
             .Select(r => new RecordStub(r.Id, r.Title, r.OwnerUserId)).ToListAsync(ct);
 
     public async Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
-        long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct)
+        long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
+        FieldValueIn? valueIn = null)
     {
-        var query = db.Set<Record>().Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
+        if (valueIn is { Values.Count: 0 }) return ([], 0);
+        var query = (valueIn is null ? db.Set<Record>() : WhereValueIn(valueIn)).Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
         if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
         if (keyword is not null) query = query.Where(r => r.Title.Contains(keyword));
         var total = await query.CountAsync(ct);
         var items = await query.OrderBy(r => r.Title).ThenBy(r => r.Id).Skip((page - 1) * size).Take(size)
             .Select(r => new RecordStub(r.Id, r.Title, r.OwnerUserId)).ToListAsync(ct);
         return (items, total);
+    }
+
+    /// <summary>直接比對記錄 JSON（守衛欄位不一定建了索引）；回傳的查詢可以再接 LINQ 條件。</summary>
+    private IQueryable<Record> WhereValueIn(FieldValueIn filter)
+    {
+        // 鍵會進 SQLite 的 JSON 路徑字串，含引號或反斜線的不是系統產生的欄位鍵
+        if (filter.FieldKey.Contains('"') || filter.FieldKey.Contains('\\')) throw new ArgumentException("欄位鍵含不允許的字元", nameof(filter));
+        var placeholders = string.Join(", ", filter.Values.Select((_, i) => "{" + (i + 1) + "}"));
+        var sql = $"SELECT * FROM \"Dynamic_Record\" WHERE {dialect.JsonKeyText("\"ValuesJson\"", "{0}")} IN ({placeholders})";
+        return db.Set<Record>().FromSqlRaw(sql, [filter.FieldKey, .. filter.Values]);
     }
 
     public async Task<(List<Record> items, int total)> QueryAsync(RecordQuery q, CancellationToken ct)
