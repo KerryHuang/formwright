@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { flushPromises, mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,12 +66,24 @@ describe('IconSelect（圖示盤）', () => {
     w.unmount();
   });
 
-  it('不在清單內的舊圖示照樣顯示在按鈕上，圖示盤裡沒有選中項', async () => {
+  it('不在清單內的圖示照樣顯示在按鈕上，圖示盤最前面多一格「目前圖示」並標為選中', async () => {
     const w = await open('pets');
     expect(w.get('[data-testid="icon-select"]').findComponent(quasar.QIcon).props('name')).toBe('pets');
     expect(w.get('[data-testid="icon-select"]').attributes('aria-label')).toBe('圖示');
-    expect(options().filter((o) => o.getAttribute('aria-pressed') === 'true')).toHaveLength(0);
+    expect(options().map((o) => o.dataset.testid)).toEqual(['pets', ...MODULE_ICONS].map((c) => `icon-option-${c}`));
+    expect(options().filter((o) => o.getAttribute('aria-pressed') === 'true').map((o) => o.dataset.testid)).toEqual(['icon-option-pets']);
+    expect(option('pets')!.getAttribute('aria-label')).toBe('目前圖示');
+    expect(visibleText(option('pets')!)).toBe('');
     w.unmount();
+  });
+
+  it('內建積木包用到的圖示都在圖示盤裡', () => {
+    const dir = resolve(process.cwd(), '../backend/apps');
+    const used = readdirSync(dir).filter((f) => f.endsWith('.app.json'))
+      .flatMap((f) => [...readFileSync(resolve(dir, f), 'utf8').matchAll(/"icon"\s*:\s*"([^"]+)"/g)].map((m) => m[1]!));
+    // 讀不到任何圖示代表路徑或格式變了，不能當作通過
+    expect(used.length).toBeGreaterThan(10);
+    expect([...new Set(used)].filter((c) => !MODULE_ICONS.includes(c))).toEqual([]);
   });
 
   it('手機寬度改用對話框', async () => {

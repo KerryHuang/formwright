@@ -4,6 +4,9 @@ export const MODULE_ICONS = [
   'apps', 'build', 'construction', 'precision_manufacturing', 'engineering', 'factory', 'warehouse', 'inventory_2',
   'local_shipping', 'shopping_cart', 'receipt_long', 'request_quote', 'payments', 'description', 'assignment',
   'fact_check', 'checklist', 'report_problem', 'event', 'schedule', 'people', 'business', 'support_agent', 'settings',
+  // 內建積木包用到的其他圖示（spec 對照 backend/apps/*.app.json）
+  'handshake', 'campaign', 'contacts', 'person_search', 'trending_up', 'design_services', 'event_note', 'assignment_turned_in',
+  'inventory', 'move_to_inbox', 'outbox', 'swap_vert', 'handyman',
 ];
 </script>
 
@@ -15,8 +18,11 @@ const props = defineProps<{ modelValue: string; label: string }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 const { t } = useI18n();
 const open = ref(false);
-const nameOf = (code: string) => t(`designer.icons.${code}`);
-// 清單外的舊圖示沒有白話名稱，只念標籤
+const isOther = (code: string) => !!code && !MODULE_ICONS.includes(code);
+// 清單外的目前值（例如匯入的自訂圖示）放最前面一格，才看得到現在選的是什麼
+const choices = computed(() => (isOther(props.modelValue) ? [props.modelValue, ...MODULE_ICONS] : MODULE_ICONS));
+const nameOf = (code: string) => (isOther(code) ? t('designer.currentIcon') : t(`designer.icons.${code}`));
+// 清單外的圖示沒有白話名稱，按鈕只念標籤
 const triggerAria = computed(() => (MODULE_ICONS.includes(props.modelValue) ? `${props.label}：${nameOf(props.modelValue)}` : props.label));
 function pick(code: string) {
   open.value = false;
@@ -33,7 +39,7 @@ function pick(code: string) {
         <q-card-section class="text-subtitle1">{{ label }}</q-card-section>
         <div class="icon-grid q-pa-sm" role="group" :aria-label="label" data-testid="icon-grid">
           <q-btn
-            v-for="code in MODULE_ICONS" :key="code" flat class="icon-cell" :class="{ 'icon-cell--selected': code === modelValue }"
+            v-for="code in choices" :key="code" flat class="icon-cell" :class="{ 'icon-cell--selected': code === modelValue }"
             :aria-label="nameOf(code)" :aria-pressed="code === modelValue" :data-testid="`icon-option-${code}`" @click.stop="pick(code)"
           >
             <q-icon :name="code" size="sm" />
@@ -45,7 +51,7 @@ function pick(code: string) {
     <q-menu v-else v-model="open" no-parent-event>
         <div class="icon-grid q-pa-sm" role="group" :aria-label="label" data-testid="icon-grid">
           <q-btn
-            v-for="code in MODULE_ICONS" :key="code" flat class="icon-cell" :class="{ 'icon-cell--selected': code === modelValue }"
+            v-for="code in choices" :key="code" flat class="icon-cell" :class="{ 'icon-cell--selected': code === modelValue }"
             :aria-label="nameOf(code)" :aria-pressed="code === modelValue" :data-testid="`icon-option-${code}`" @click.stop="pick(code)"
           >
             <q-icon :name="code" size="sm" />
