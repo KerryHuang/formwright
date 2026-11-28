@@ -97,7 +97,7 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
 | `Attachments__UploadEnabled` | 是否開放上傳；沒設時 `Demo__LoginEnabled` 為 `true` 就關閉，否則開放 |
 | `Localization__PackImportEnabled` | 是否開放匯入語系包（套用、回到上一版、移除覆寫、移除語系）；沒設時 `Demo__LoginEnabled` 為 `true` 就關閉（只能預覽報告），否則開放 |
 | `Attachments__DisabledReason` | 關閉上傳時顯示給使用者的原因 |
-| `Attachments__MaxBytes`、`Attachments__MaxFilesPerField`、`Attachments__AllowedExtensions__0`… | 附件政策在這個環境的出廠值，見下方「附件設定與政策出廠值」 |
+| `Attachments__MaxBytes`、`Attachments__MaxFilesPerField`、`Attachments__AllowedExtensions__0`… | 附件政策在這個環境的預設值，見下方「附件設定與政策預設值」 |
 | `App__PublicUrl` | 站台對外網址（例如 `https://erp.example.com`），帳號信（驗證信）與告警信裡的連結、AI 連線的伺服器網址與來源檢查都用它；不用請求的 Host 標頭。要填完整網址（含 `https://`），格式不對的值會被忽略並在啟動 log 記警告（`App__PublicUrl` 填錯時改讀舊鍵）；正式環境用 `http://` 也會記警告，因為信裡的驗證連結會以明文傳輸。沒設時讀舊鍵 `Ops__PublicUrl`；兩個都沒設時告警信不放連結、帶連結的帳號信寄不出去（寄送紀錄標「沒有站台網址」）。Demo 站不必設（收件匣用站內相對網址） |
 | `Mail__Delivery__Enabled` | 帳號信寄送服務，預設 `true`；設 `false` 時信留在寄送紀錄的「等待寄送」不寄出（多台部署可以只讓一台開著，同一封信靠資料表領取只寄一次） |
 | `Ops__Edition` | 版別，`Cloud` 或 `OnPrem`（區分大小寫，其他值記 Warning 並當 `OnPrem`）；顯示在系統管理員的 ops info。⚠️ 雲端主機填錯（例如 `cloud`）會被當成地端版，備份狀態會把備份路徑顯示給客戶管理員 |
@@ -116,18 +116,18 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
 | `Setup__Pending` | 設定模式旗標：精靈完成前為 `true`，站台只開精靈；由安裝程式寫入設定檔，精靈完成後自動移除 |
 | `Server__Port` | 站台聽的連接埠，安裝版預設 8080 |
 
-`Auth__InitialAdminPassword` 只在資料庫還沒有可用的管理員時有效，之後改它不會覆寫既有密碼。`Auth__ResetAdminPassword` 的長度要符合資料庫裡的「密碼最短長度」政策（出廠 8 碼，可設 8 到 128），會重設 `admin` 的密碼、啟用、解鎖、要求改密碼並讓所有 session 失效；它也會清掉 `admin` 的雙因素驗證（金鑰、復原碼），救回後要把它移除，否則每次重啟都會再重設，維運監控也會一直開「緊急救援設定還沒移除」事件。`Demo__LoginEnabled` 絕不能在正式站開啟，它不驗密碼。Swagger 只在 Development 環境開放。
+`Auth__InitialAdminPassword` 只在資料庫還沒有可用的管理員時有效，之後改它不會覆寫既有密碼。`Auth__ResetAdminPassword` 的長度要符合資料庫裡的「密碼最短長度」政策（預設 8 碼，可設 8 到 128），會重設 `admin` 的密碼、啟用、解鎖、要求改密碼並讓所有 session 失效；它也會清掉 `admin` 的雙因素驗證（金鑰、復原碼），救回後要把它移除，否則每次重啟都會再重設，維運監控也會一直開「緊急救援設定還沒移除」事件。`Demo__LoginEnabled` 絕不能在正式站開啟，它不驗密碼。Swagger 只在 Development 環境開放。
 
 `Sqlite__MmapSizeMb` 是大型部署的效能設定，用在資料庫檔案達數 GB、查詢以索引篩選為主的站台：負載測試中索引型查詢單人快 30% 至 45%（[儲存層負載報告](superpowers/specs/2026-11-06-storage-load-report.md) §5）。對映大小要接近資料庫檔案的大小才有效果（只開 256 MB 對 3 GB 的資料庫看不出差別），數值大於檔案時只會用到檔案那麼多；代價是占用位址空間，頁面快取由作業系統管理，實體記憶體不足的主機請維持關閉。設定逐連線生效，改值後要重啟站台；0、負數與非數字都視為關閉。只有 SQLite 會套用。
 
-## 附件設定與政策出廠值
+## 附件設定與政策預設值
 
 `Attachments` 節（環境變數寫成 `Attachments__名稱`，也可寫在 `appsettings.json`）分兩類：
 
 - **部署設定**：`Root`、`UploadEnabled`、`DisabledReason`，只能在這裡設定。
-- **政策出廠值**：`MaxBytes`（單檔大小，位元組）、`MaxFilesPerField`（每個附件欄位的檔案數）、`AllowedExtensions`（副檔名白名單，陣列；環境變數用 `Attachments__AllowedExtensions__0`、`__1`…）。有寫才算，沒寫用程式出廠值。這幾個值是該環境的**出廠值**，系統管理員可以在「系統管理 → 政策設定」覆蓋它（單檔大小、檔案數也可以再由模組覆寫）；畫面上按「恢復出廠值」回到這裡的值。改設定檔要重啟站台才會生效。
+- **政策預設值**：`MaxBytes`（單檔大小，位元組）、`MaxFilesPerField`（每個附件欄位的檔案數）、`AllowedExtensions`（副檔名白名單，陣列；環境變數用 `Attachments__AllowedExtensions__0`、`__1`…）。有寫才算，沒寫用程式預設值。這幾個值是該環境的**預設值**，系統管理員可以在「系統管理 → 政策設定」覆蓋它（單檔大小、檔案數也可以再由模組覆寫）；畫面上按「恢復預設值」回到這裡的值。改設定檔要重啟站台才會生效。
 
-政策有技術上下限（單檔 1 到 52428800 位元組、每欄位 1 到 100 個檔案、白名單最多 40 個）。設定檔的值超出範圍時，啟動會記一則 Warning 並夾到上下限（例如 `MaxBytes=999999999` 會變成 52428800）；非數字的值記 Warning 並改用程式出廠值。白名單裡的網頁、腳本與可執行檔副檔名（html、svg、js、exe 等，完整清單見[操作手冊](manual.md#系統管理政策設定)）不論誰設都不收：設定檔裡的這類項目會被丟掉並記 Warning。
+政策有技術上下限（單檔 1 到 52428800 位元組、每欄位 1 到 100 個檔案、白名單最多 40 個）。設定檔的值超出範圍時，啟動會記一則 Warning 並夾到上下限（例如 `MaxBytes=999999999` 會變成 52428800）；非數字的值記 Warning 並改用程式預設值。白名單裡的網頁、腳本與可執行檔副檔名（html、svg、js、exe 等，完整清單見[操作手冊](manual.md#系統管理政策設定)）不論誰設都不收：設定檔裡的這類項目會被丟掉並記 Warning。
 
 ## log、健康檢查與版本
 
@@ -141,13 +141,13 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
 
 登入失敗計數用程序內的鎖保護，假設每家客戶只跑一個後端 instance。Docker 部署要把資料庫目錄（`/app/data`）掛成 volume，登入金鑰才會保留。
 
-⚠️ 已知限制：資料庫持續讀不到時，政策設定（含營運時區與語系）沿用上次成功讀到的值、沒有時間上限；站台啟動時就讀不到資料庫則先用出廠值，恢復後最多 10 秒重新讀取。
+⚠️ 已知限制：資料庫持續讀不到時，政策設定（含營運時區與語系）沿用上次成功讀到的值、沒有時間上限；站台啟動時就讀不到資料庫則先用預設值，恢復後最多 10 秒重新讀取。
 
 ⚠️ 多台部署：全系統政策（含維運政策與營運時區）每台各自快取，在別台改的值最多 60 秒後才在這台生效（與 O1 的維運政策快取是同一份）。改營運時區的那一刻，其他台在這段時間內用舊時區寫入的日期時間索引會永久差一段時差，所以**改時區請在離峰時段、先縮成一台再改**，改完再擴回多台。
 
 ## 產品內備份
 
-設了 `Backup__Root` 就每天自動備份一份（政策「每天幾點自動備份」，營運時區，出廠 02:00），系統管理員也可以按「立即備份」。一份備份含資料庫快照與附件，不含登入金鑰（設計見[備份設計](superpowers/specs/2026-11-21-backup-design.md)）。SQLite 的快照是 `database.sqlite`，PostgreSQL 是 `pg_dump` 產生的 `database.pgdump`（custom 格式）。
+設了 `Backup__Root` 就每天自動備份一份（政策「每天幾點自動備份」，營運時區，預設 02:00），系統管理員也可以按「立即備份」。一份備份含資料庫快照與附件，不含登入金鑰（設計見[備份設計](superpowers/specs/2026-11-21-backup-design.md)）。SQLite 的快照是 `database.sqlite`，PostgreSQL 是 `pg_dump` 產生的 `database.pgdump`（custom 格式）。
 
 - **放另一顆磁碟或另一個 volume**：備份位置不能和資料庫目錄、附件根目錄、金鑰目錄、站台的 `wwwroot` 相同或互相包含（不分大小寫），否則啟動記 Warning、不備份、「備份」檢查判嚴重。Docker 部署要另掛一個 volume，例如 `-v formwright-backup:/backup -e Backup__Root=/backup`。
 - **多台部署**：每台的 `Backup__Root` 要指到同一個共享掛載（同一份備份只會有一台在做），或只讓其中一台開背景工作（`Ops__Scheduler__Enabled=true`），其他台設 `false`。背景工作關閉的那台不做備份。
@@ -518,7 +518,7 @@ docker compose run --rm --no-deps -v "${PWD}/pre-restore:/save:ro" --entrypoint 
    - **Ubuntu**：`sudo sh -c 'set -e; cp <金鑰保存處>/key-*.xml /var/lib/formwright/data/keys/; chown formwright:formwright /var/lib/formwright/data/keys/*.xml; chmod 600 /var/lib/formwright/data/keys/*.xml'`（同上，萬用字元要在 root 的 shell 裡展開；任一步失敗就停，不要啟動）
    - **Docker**：`docker compose run --rm --no-deps -v "<金鑰保存處>:/k:ro" --entrypoint sh formwright -c "cp /k/key-*.xml /app/data/keys/"`
 7. 啟動：Windows `Start-Service Formwright`；Ubuntu `sudo systemctl start formwright`；Docker `docker compose start formwright`。開網頁，用**舊的**管理員帳號密碼登入，確認資料與附件。
-8. 沒有放回金鑰時，登入要輸入雙因素驗證碼的帳號，驗證器 App 的碼會被拒絕，改點「改用復原碼」登入，再到「帳號安全」重新綁定；寄信設定要重填密碼。手機和復原碼都不見的使用者，請系統管理員在「使用者」頁「重設雙因素」。唯一的系統管理員連復原碼也沒有時，用[`Auth__ResetAdminPassword`](#環境變數) 救援：安裝版在設定檔 `formwright.json`（位置見[預設位置](#預設位置)）最外層加 `"Auth": { "ResetAdminPassword": "<暫時密碼>" }`（長度要符合舊系統的「密碼最短長度」政策，出廠 8 碼；不知道舊系統設多少時用 128 碼的隨機密碼（政策上限就是 128）；長度不足時服務會啟動失敗，log 會寫原因），重啟服務，用 `admin` 與暫時密碼登入、改密碼、重新綁定雙因素後，把這段刪掉再重啟（這個救援方式在安裝版沒有演練過）。
+8. 沒有放回金鑰時，登入要輸入雙因素驗證碼的帳號，驗證器 App 的碼會被拒絕，改點「改用復原碼」登入，再到「帳號安全」重新綁定；寄信設定要重填密碼。手機和復原碼都不見的使用者，請系統管理員在「使用者」頁「重設雙因素」。唯一的系統管理員連復原碼也沒有時，用[`Auth__ResetAdminPassword`](#環境變數) 救援：安裝版在設定檔 `formwright.json`（位置見[預設位置](#預設位置)）最外層加 `"Auth": { "ResetAdminPassword": "<暫時密碼>" }`（長度要符合舊系統的「密碼最短長度」政策，預設 8 碼；不知道舊系統設多少時用 128 碼的隨機密碼（政策上限就是 128）；長度不足時服務會啟動失敗，log 會寫原因），重啟服務，用 `admin` 與暫時密碼登入、改密碼、重新綁定雙因素後，把這段刪掉再重啟（這個救援方式在安裝版沒有演練過）。
 
 還原後看得到、但不用處理的現象：
 
