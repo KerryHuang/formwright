@@ -49,10 +49,10 @@ describe('HealthCheckCard', () => {
     expect(q('health-status-storage.diskFree')!.textContent).toContain('正常：42%');
   });
 
-  it('設定顯示 API 給的出廠值與允許範圍；全部留空儲存＝送 null 回到出廠值', async () => {
+  it('設定顯示 API 給的預設值與允許範圍；全部留空儲存＝送 null 回到預設值', async () => {
     await make(check());
     await openSettings();
-    expect(q('health-warn-storage.diskFree')!.closest('.q-field')!.textContent).toContain('出廠 15%，允許 1% 到 50%');
+    expect(q('health-warn-storage.diskFree')!.closest('.q-field')!.textContent).toContain('預設 15%，允許 1% 到 50%');
     q('health-save-storage.diskFree')!.click();
     await flushPromises();
     expect(bodyOf(calls.find((c) => c.method === 'put'))).toEqual({ intervalMinutes: null, enabled: null, warn: null, critical: null });
@@ -76,7 +76,7 @@ describe('HealthCheckCard', () => {
     expect(q('health-expand-storage.diskFree')!.textContent).not.toContain('這段期間沒有資料');
   });
 
-  it('審查修正 5：明確設成和出廠相同的「啟用」，只改間隔時照樣送 true（不清成跟隨出廠）', async () => {
+  it('審查修正 5：明確設成和預設相同的「啟用」，只改間隔時照樣送 true（不清成跟隨預設）', async () => {
     await make(check({ enabled: { value: true, factory: true, isFactory: false } }));
     await openSettings();
     const iv = q('health-interval-storage.diskFree')!;
@@ -90,10 +90,10 @@ describe('HealthCheckCard', () => {
     expect(q('health-enabled-source-storage.diskFree')!.textContent).toContain('自訂');
   });
 
-  it('審查修正 5：切換開關後送明確值；按「改回出廠值」才送 null', async () => {
+  it('審查修正 5：切換開關後送明確值；按「改回預設值」才送 null', async () => {
     await make(check());
     await openSettings();
-    expect(q('health-enabled-source-storage.diskFree')!.textContent).toContain('跟隨出廠值');
+    expect(q('health-enabled-source-storage.diskFree')!.textContent).toContain('跟隨預設值');
     expect(q('health-follow-factory-storage.diskFree')).toBeNull();
     q('health-enabled-storage.diskFree')!.click();
     await flushPromises();
@@ -105,7 +105,7 @@ describe('HealthCheckCard', () => {
 
     q('health-follow-factory-storage.diskFree')!.click();
     await flushPromises();
-    expect(q('health-enabled-source-storage.diskFree')!.textContent).toContain('跟隨出廠值');
+    expect(q('health-enabled-source-storage.diskFree')!.textContent).toContain('跟隨預設值');
     q('health-save-storage.diskFree')!.click();
     await flushPromises();
     expect(bodyOf(calls.filter((c) => c.method === 'put').at(-1))).toMatchObject({ enabled: null });

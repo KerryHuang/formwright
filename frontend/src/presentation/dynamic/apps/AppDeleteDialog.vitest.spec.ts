@@ -97,7 +97,7 @@ describe('AppDeleteDialog', () => {
     });
     await mountDialog();
     const text = q('app-delete-blockers')!.textContent!;
-    expect(text).toContain('事件『出貨事件』（模組『訂單』）引用它，請先處理');
+    expect(text).toContain('自動動作『出貨事件』（模組『訂單』）引用它，請先處理');
     expect(text).toContain('報表『不良率報表』引用它，請先處理');
     expect(text).not.toContain('order');
   });
