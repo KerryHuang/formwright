@@ -48,6 +48,28 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         inventory.Count(r => r.ModuleCode == MasterScenario.ContactModule).Should().Be(8, "原本的聯絡人文字改成聯絡人主檔");
     }
 
+    /// <summary>產生器用 <see cref="DemoCatalog.ScenariosFor"/> 組情境：主檔情境照傳入的已開啟應用程式決定角色，不看固定清單。</summary>
+    [Fact]
+    public void ScenariosFor_TheMasterScenarioFollowsTheAppsActuallyOpen()
+    {
+        static List<DemoRecord> Partners(params string[] openApps)
+        {
+            var plan = new DemoPlan(DemoTestHost.Today, new Random(1), new Dictionary<string, IReadOnlyList<DemoRecord>>());
+            DemoCatalog.ScenariosFor(openApps).OfType<MasterScenario>().Single().Plan(plan);
+            return plan.Created.Where(r => r.ModuleCode == MasterScenario.PartnerModule).ToList();
+        }
+        static IEnumerable<string> Roles(List<DemoRecord> partners) => partners.Select(p => (string)p.Facts["role"]!).Distinct();
+
+        var onlyMes = Partners(DemoCatalog.MesAppId);
+        var all = Partners([.. DemoCatalog.AppIds]);
+
+        Roles(onlyMes).Should().BeEquivalentTo(["customer"]);
+        Roles(all).Should().BeEquivalentTo(["customer", "supplier", "both"]);
+        onlyMes.Should().HaveCountLessThan(all.Count);
+        onlyMes.Should().OnlyContain(p => ((string[])p.Facts["apps"]!).SequenceEqual(new[] { DemoCatalog.MesAppId }), "沒開的應用程式不算進公司的使用者");
+        Partners().Should().BeEmpty();
+    }
+
     [Fact]
     public void WithAllThreeApps_FourCrmCustomersAreAlsoMesAndInventoryCustomers_EighteenCompaniesInTotal()
     {

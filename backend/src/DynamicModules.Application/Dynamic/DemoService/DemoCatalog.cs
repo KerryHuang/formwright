@@ -16,10 +16,10 @@ public static class DemoCatalog
 
     /// <summary>
     /// 情境的規劃順序（也是同一時刻步驟的執行順序）。共用主檔排第一：其他情境引用它建的往來對象與聯絡人；
-    /// 設備保養排在報修之前：報修參照它建的設備記錄。
+    /// 設備保養排在報修之前：報修參照它建的設備記錄。<paramref name="openApps"/> 是這次實際開啟的應用程式，主檔情境照它決定建哪些公司與角色。
     /// </summary>
-    public static IReadOnlyList<IDemoScenario> Scenarios { get; } =
-        [new MasterScenario(AppIds), new OrderScenario(), new EquipmentCareScenario(), new RepairScenario(), new QualityScenario(), new CrmScenario(), new DesignCaseScenario(),
+    public static IReadOnlyList<IDemoScenario> ScenariosFor(IReadOnlyCollection<string> openApps) =>
+        [new MasterScenario(openApps), new OrderScenario(), new EquipmentCareScenario(), new RepairScenario(), new QualityScenario(), new CrmScenario(), new DesignCaseScenario(),
          new MesQuoteScenario(), new InventoryScenario(), new QualityInspectionScenario(), new EventRegistrationScenario(), new MesProductionScenario(),
          new TaskBoardScenario(), new TaskHistoryScenario()];
 }

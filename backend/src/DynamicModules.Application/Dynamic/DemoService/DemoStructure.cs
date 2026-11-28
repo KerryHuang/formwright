@@ -84,7 +84,7 @@ public sealed class DemoStructure(
         var ids = opened[DemoCatalog.MesAppId];
         var (reportIds, reportFailure) = await CreateReportsAsync(ids, groupIds, ct);
         if (reportFailure is not null) return (null, reportFailure);
-        foreach (var appId in DemoCatalog.AppIds)
+        foreach (var appId in opened.Keys)
             foreach (var report in (await apps.GetByKeyAsync(appId, ct))!.Reports)
                 reportIds[(await reports.GetAsync(report.ReportId, ct))!.NameI18n.Resolve(I18nText.FallbackLocale)] = report.ReportId;
 
@@ -94,6 +94,7 @@ public sealed class DemoStructure(
         var masters = await MastersAsync(ct);
         return (new DemoContext(today, sender, ids, groupIds)
         {
+            OpenApps = [.. opened.Keys],
             BeginStep = () => ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports),
             Crm = new DemoContext(today, sender, opened[DemoCatalog.CrmAppId], groupIds),
             Inventory = new DemoContext(today, sender, opened[DemoCatalog.InventoryAppId], groupIds),

@@ -85,7 +85,7 @@ public class DemoGenerationTests
         var modules = await db.Set<Module>().AsNoTracking().CountAsync();
         var records = await db.Set<Record>().AsNoTracking().CountAsync();
         var sequences = await db.Set<NumberSequence>().AsNoTracking().CountAsync();
-        var first = DemoTimeline.Plan(DemoTestHost.Today, DemoCatalog.Scenarios).OrderBy(s => s.At).First(s => s.UserId == "maint01");
+        var first = DemoTimeline.Plan(DemoTestHost.Today, DemoCatalog.ScenariosFor(DemoCatalog.AppIds)).OrderBy(s => s.At).First(s => s.UserId == "maint01");
 
         var r = await host.Send(new GenerateDemoDataRequest(DemoTestHost.Today));
 

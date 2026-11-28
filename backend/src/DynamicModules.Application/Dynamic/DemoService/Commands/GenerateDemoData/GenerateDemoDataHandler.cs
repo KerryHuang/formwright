@@ -23,7 +23,7 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         var (context, failed) = await structure.BuildAsync(request.Today, ct);
         if (failed is not null) return failed;
 
-        var steps = DemoTimeline.Plan(request.Today, DemoCatalog.Scenarios);
+        var steps = DemoTimeline.Plan(request.Today, DemoCatalog.ScenariosFor(context!.OpenApps));
         // 時間軸裡有上傳設計圖與留言附件：Demo 站的環境停用上傳，伺服器自己寫入時略過那個開關（其餘檢查照常）
         using (ServerUploadScope.Begin())
             failed = await DemoTimeline.RunAsync(context!, steps, request.Progress, ct);

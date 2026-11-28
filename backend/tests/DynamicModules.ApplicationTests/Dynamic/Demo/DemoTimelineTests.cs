@@ -18,7 +18,7 @@ public class DemoTimelineTests
     [Fact]
     public void Plan_NoStepOnOrAfterToday()
     {
-        var steps = DemoTimeline.Plan(Today, DemoCatalog.Scenarios);
+        var steps = DemoTimeline.Plan(Today, DemoCatalog.ScenariosFor(DemoCatalog.AppIds));
 
         steps.Should().NotBeEmpty();
         steps.Should().OnlyContain(s => s.At < Today.ToDateTime(TimeOnly.MinValue));
@@ -29,8 +29,8 @@ public class DemoTimelineTests
     [Fact]
     public void Plan_SameTodayAndSeed_SameSteps()
     {
-        var a = DemoTimeline.Plan(Today, DemoCatalog.Scenarios).Select(s => (s.At, s.UserId, s.Label));
-        var b = DemoTimeline.Plan(Today, DemoCatalog.Scenarios).Select(s => (s.At, s.UserId, s.Label));
+        var a = DemoTimeline.Plan(Today, DemoCatalog.ScenariosFor(DemoCatalog.AppIds)).Select(s => (s.At, s.UserId, s.Label));
+        var b = DemoTimeline.Plan(Today, DemoCatalog.ScenariosFor(DemoCatalog.AppIds)).Select(s => (s.At, s.UserId, s.Label));
 
         a.Should().Equal(b);
     }
