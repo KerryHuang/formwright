@@ -505,7 +505,7 @@ public static class MessageText
         [BlockNotFound] = ("找不到區塊", "Block not found", "ไม่พบบล็อก", "Không tìm thấy khối"),
         [FieldNotFound] = ("找不到欄位", "Field not found", "ไม่พบฟิลด์", "Không tìm thấy trường"),
         [OptionNotFound] = ("找不到選項", "Option not found", "ไม่พบตัวเลือก", "Không tìm thấy tùy chọn"),
-        [EventNotFound] = ("找不到事件", "Event not found", "ไม่พบเหตุการณ์", "Không tìm thấy sự kiện"),
+        [EventNotFound] = ("找不到自動動作", "Automation not found", "ไม่พบการทำงานอัตโนมัติ", "Không tìm thấy hành động tự động"),
         [CheckNotFound] = ("找不到檢查", "Check not found", "ไม่พบการตรวจสอบ", "Không tìm thấy kiểm tra"),
         [ConversionNotFound] = ("找不到轉換定義", "Conversion definition not found", "ไม่พบนิยามการแปลง", "Không tìm thấy định nghĩa chuyển đổi"),
         [AttachmentFieldNotFound] = ("找不到附件欄位", "Attachment field not found", "ไม่พบฟิลด์ไฟล์แนบ", "Không tìm thấy trường tệp đính kèm"),

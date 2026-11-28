@@ -82,7 +82,7 @@ public class EventDefinitionTests : EffectsTestBase
         updated.IsSuccess.Should().BeTrue(string.Join(";", updated.Errors.Select(e => e.Key + e.Value[0])));
         var fourth = await Send(new CreateEventRequest(Event("eve-3", l.Req, OnTransition(l.ReqApproved), Touches(l, 1))));
         fourth.IsInvalid.Should().BeTrue();
-        fourth.Errors["sourceModuleKey"][0].Should().Be("每個來源模組至多 2 個事件");
+        fourth.Errors["sourceModuleKey"][0].Should().Be("每個來源模組至多 2 個自動動作");
     }
 
     [Fact]

@@ -552,10 +552,10 @@
     "vi": "Cho phép sao chép giá trị bị ẩn cần quyền \"Cài đặt quyền\", vui lòng liên hệ quản trị viên hệ thống"
   },
   "EventNotFound": {
-    "zh-TW": "找不到事件",
-    "en-US": "Event not found",
-    "th": "ไม่พบเหตุการณ์",
-    "vi": "Không tìm thấy sự kiện"
+    "zh-TW": "找不到自動動作",
+    "en-US": "Automation not found",
+    "th": "ไม่พบการทำงานอัตโนมัติ",
+    "vi": "Không tìm thấy hành động tự động"
   },
   "FieldNotFound": {
     "zh-TW": "找不到欄位",

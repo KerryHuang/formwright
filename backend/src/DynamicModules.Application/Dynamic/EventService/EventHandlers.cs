@@ -18,7 +18,7 @@ public class CreateEventHandler(
         var input = request.Input;
         var (invalid, warnings) = await validator.ValidateCoreAsync(input, ct);
         if (invalid is not null) return invalid;
-        if (await events.GetByKeyAsync(input.Key, ct) is not null) return ServiceResult.Conflict("事件代碼已存在");
+        if (await events.GetByKeyAsync(input.Key, ct) is not null) return ServiceResult.Conflict("自動動作代碼已存在");
 
         var source = (await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: false, ct))!;
         var e = new ModuleEvent
@@ -43,7 +43,7 @@ public class UpdateEventHandler(
         var e = await events.GetByKeyAsync(request.Key, ct);
         if (e is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.EventNotFound));
         var input = request.Input;
-        if (input.Key != e.Key) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["key"] = ["事件代碼不能更改"] });
+        if (input.Key != e.Key) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["key"] = ["自動動作代碼不能更改"] });
         var source = (await modules.GetByIdAsync(e.SourceModuleId, includeChildren: false, ct))!;
         if (input.SourceModuleKey != source.Key)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["sourceModuleKey"] = ["來源模組不能更改"] });
@@ -66,7 +66,7 @@ public class DeleteEventHandler(IEventRepository events, IUnitOfWork uow) : IReq
         var e = await events.GetByKeyAsync(request.Key, ct);
         if (e is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.EventNotFound));
         var user = (await events.ListAsync(ct)).FirstOrDefault(o => o.Key != e.Key && o.Definition.Effects.Any(x => x is { Kind: "reverse" } && x.OfEvent == e.Key));
-        if (user is not null) return ServiceResult.Conflict($"事件「{user.Key}」的沖銷效果引用了這個事件，請先移除該效果");
+        if (user is not null) return ServiceResult.Conflict($"自動動作「{user.Key}」的沖銷效果引用了這個自動動作，請先移除該效果");
         events.Remove(e);
         await uow.CommitAsync(ct);
         return ServiceResult.Success();

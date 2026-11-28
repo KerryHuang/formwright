@@ -24,7 +24,7 @@ public class EventValidator(
 {
     /// <summary>每個效果的 set 對應數：技術限制（保護套件解析），維持寫死，見政策設計 §10。</summary>
     public const int MaxSets = 50;
-    public const string BadKey = "事件代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭";
+    public const string BadKey = "自動動作代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭";
     private static readonly Regex CodePattern = new("^[a-z][a-z0-9-]{0,39}$");
 
     public async Task<ServiceResult?> ValidateAsync(EventInput input, CancellationToken ct) =>
@@ -41,7 +41,7 @@ public class EventValidator(
         if (!Regex.IsMatch(input.Key ?? "", ModuleRules.ModuleKeyPattern)) Err("key", BadKey);
         if (requiredText.Check(input.Name, storedName, "名稱") is { } nameError) Err("name", nameError);
         if (input.Definition?.Trigger is null || input.Definition.Effects is null)
-            return (ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = ["缺少事件定義"] }), warnings);
+            return (ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = ["缺少自動動作定義"] }), warnings);
 
         var source = await modules.GetByKeyAsync(input.SourceModuleKey ?? "", includeChildren: true, ct);
         if (source is null) Err("sourceModuleKey", "來源模組不存在");
@@ -67,7 +67,7 @@ public class EventValidator(
             var fx = def.Effects[i];
             var path = $"definition.effects[{i}]";
             if (!CodePattern.IsMatch(fx.Code ?? "")) Err($"{path}.code", "效果代碼只能用小寫英文、數字、連字號，英文開頭，至多 40 字");
-            else if (!codes.Add(fx.Code!)) Err($"{path}.code", "效果代碼在事件內不能重複");
+            else if (!codes.Add(fx.Code!)) Err($"{path}.code", "效果代碼在自動動作內不能重複");
             await CheckEffectAsync(input, source, fx, path, errors, warnings, ct);
         }
 
@@ -167,7 +167,7 @@ public class EventValidator(
         else if (!string.IsNullOrEmpty(fx.OfEvent) && await events.GetByKeyAsync(fx.OfEvent, ct) is { } e) of = e.Definition;
         var ofEffect = of?.Effects.FirstOrDefault(x => x.Code == fx.OfEffect);
         if (ofEffect is not { Kind: "create" } || ofEffect.TargetModuleKey != target.Key)
-            Err($"{path}.ofEffect", "必須指向某個事件裡、目標相同的新增效果");
+            Err($"{path}.ofEffect", "必須指向某個自動動作裡、目標相同的新增效果");
     }
 
     private async Task CheckSetsAsync(

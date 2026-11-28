@@ -85,7 +85,7 @@ public sealed partial class AppOpenPlanner(
 
         // 事件與檢查的代碼同樣全站唯一（事實以事件鍵記帳，不自動改名）
         foreach (var e in package.Events)
-            if (await events.GetByKeyAsync(e.Code, ct) is not null) errors.Add($"events.{e.Code}: 事件代碼已被使用");
+            if (await events.GetByKeyAsync(e.Code, ct) is not null) errors.Add($"events.{e.Code}: 自動動作代碼已被使用");
         foreach (var c in package.Checks)
             if (await checks.GetByKeyAsync(c.Code, ct) is not null) errors.Add($"checks.{c.Code}: 檢查代碼已被使用");
 

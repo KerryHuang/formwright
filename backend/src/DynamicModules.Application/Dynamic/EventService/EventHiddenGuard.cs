@@ -34,7 +34,7 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
                         if (usedModule.Id == module.Id && hiding.Contains(fieldId))
                         {
                             var name = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == fieldId).LabelI18n.Resolve(requestLocale.Current);
-                            return $"事件「{e.Key}」的效果「{fx.Code}」複製了欄位「{name}」；請先到該事件的對應項明確允許複製被隱藏的值（allowHiddenSource），或移除這個引用";
+                            return $"自動動作「{e.Key}」的效果「{fx.Code}」複製了欄位「{name}」；請先到該自動動作的對應項明確允許複製被隱藏的值（allowHiddenSource），或移除這個引用";
                         }
                 }
             }
