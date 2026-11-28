@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import type { ApprovalFlow } from 'src/domain/dynamic/approval-flow-types';
 import type { DesignerField, ModuleDetail, Workflow } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import ApprovalFlowsTab from './ApprovalFlowsTab.vue';
 
@@ -229,7 +230,7 @@ describe('ApprovalFlowsTab', () => {
 
   it('activate saves immediately, without a confirmation', async () => {
     const w = await mountTab([flow('a', 12, 1, { active: false })]);
-    expect(w.find('[data-testid="flow-inactive-a"]').exists()).toBe(true);
+    expect(w.find('[data-testid="flow-card-a"]').classes()).toContain('flow-card--off');
     await w.find('[data-testid="flow-active-a"]').trigger('click');
     await flushPromises();
     expect(body('flow-off-confirm')).toBeNull();
@@ -359,7 +360,7 @@ describe('ApprovalFlowsTab', () => {
 
   it('module without workflow shows the create-workflow hint', async () => {
     const w = await mountTab([], { workflow: null });
-    expect(w.find('[data-testid="flows-no-workflow"]').text()).toContain('先到「狀態機」分頁建立');
+    expect(w.find('[data-testid="flows-no-workflow"]').text()).toContain('先到「狀態流程」分頁建立');
     w.unmount();
   });
 
@@ -379,11 +380,58 @@ describe('ApprovalFlowsTab', () => {
     expect(w.find('[data-testid="flow-group-12"]').classes()).not.toContain('flow-group--focus');
     w.unmount();
   });
-  it('add in a group opens the new-flow designer page with that target', async () => {
-    const w = await mountTab([flow('a', 12, 1)]);
-    await w.find('[data-testid="flow-add-12"]').trigger('click');
+  it('整頁只有頁首一個「新增流程」；沒有流程的組只寫還沒有流程（ux1 #140）', async () => {
+    const w = await mountTab([flow('a', 12, 1)], { focusTarget: 13 });
+    const adds = w.findAll('button').filter((b) => b.text().includes(zhTW.approval.designer.list.add));
+    expect(adds.map((b) => b.attributes('data-testid'))).toEqual(['flow-add']);
+    expect(w.find('[data-testid="flow-group-13"]').text()).toContain(zhTW.approval.designer.list.noFlows);
+    expect(w.find('[data-testid="flow-add-12"]').exists()).toBe(false);
+    expect(w.find('[data-testid="flow-add-13"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('停用的流程只用關著的開關與淡化卡片表達，沒有「停用中」章；開關標「啟用」（ux1 #140）', async () => {
+    const w = await mountTab([flow('a', 12, 1, { active: false })]);
+    const card = w.get('[data-testid="flow-card-a"]');
+    expect(card.classes()).toContain('flow-card--off');
+    expect(card.find('[data-testid="flow-inactive-a"]').exists()).toBe(false);
+    expect(card.text()).not.toContain('停用中');
+    const toggle = card.get('[data-testid="flow-active-a"]');
+    expect(toggle.text()).toBe(zhTW.approval.designer.list.active);
+    expect(toggle.attributes('aria-checked')).toBe('false');
+    w.unmount();
+  });
+
+  it('使用中的流程鎖頭旁寫「使用中，不能刪除」（ux1 #140）', async () => {
+    const w = await mountTab([flow('a', 12, 1, { used: true }), flow('b', 12, 2)]);
+    const label = w.get('[data-testid="flow-used-label-a"]');
+    expect(label.text()).toBe('使用中，不能刪除');
+    expect(label.classes()).toEqual(expect.arrayContaining(['text-caption', 'text-muted']));
+    expect(w.find('[data-testid="flow-used-label-b"]').exists()).toBe(false);
+    w.unmount();
+  });
+
+  it('列內圖示按鈕滑過顯示文字提示（ux1 #140）', async () => {
+    const w = await mountTab([flow('a', 12, 1), flow('b', 12, 2)]);
+    for (const id of ['flow-edit-a', 'flow-down-a', 'flow-up-b', 'flow-delete-a']) {
+      const button = w.findAllComponents(quasar.QBtn).find((b) => b.attributes('data-testid') === id)!;
+      const tooltip = button.findComponent(quasar.QTooltip);
+      expect(tooltip.exists(), id).toBe(true);
+      (tooltip.vm as unknown as { show(): void }).show();
+      await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')?.textContent).toBe(button.attributes('aria-label')));
+      (tooltip.vm as unknown as { hide(): void }).hide();
+      await vi.waitFor(() => expect(document.body.querySelector('.q-tooltip')).toBeNull());
+    }
+    w.unmount();
+  });
+
+  it('卡片上的流程代碼只在打開「顯示代碼」時列出（ux1 #140）', async () => {
+    const w = await mountTab([flow('code-a', 12, 1, { name: { 'zh-TW': '大額採購' } })]);
+    const card = () => w.get('[data-testid="flow-card-code-a"]').text();
+    expect(card()).not.toContain('code-a');
+    useDesignerCodesStore().show = true;
     await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe('/d/doc/_new?target=12');
+    expect(card()).toContain('code-a');
     w.unmount();
   });
 
