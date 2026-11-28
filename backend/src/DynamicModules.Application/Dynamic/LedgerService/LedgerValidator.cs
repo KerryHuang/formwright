@@ -17,8 +17,8 @@ public class LedgerValidator(IModuleRepository modules, RequestLocale requestLoc
         void Err(string key, string message) => errors.TryAdd(key, [message]);
 
         if (!module.IsWritable() || module.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(module))
-            Err("moduleKey", "分錄必須是啟用中的獨立模組，不能是明細或擴充模組");
-        if (module.Workflow is not null) Err("moduleKey", "有狀態機的模組不能設為分錄（分錄建立後不能修改，狀態轉移沒有意義）");
+            Err("moduleKey", "流水帳必須是啟用中的獨立模組，不能是明細或擴充模組");
+        if (module.Workflow is not null) Err("moduleKey", "有狀態流程的模組不能設為流水帳（流水帳建立後不能修改，狀態轉移沒有意義）");
 
         var details = (await modules.ListDetailModulesAsync(module.Key, ct)).Select(d => d.Child).ToList();
         var own = ActiveFields(module);
@@ -52,7 +52,7 @@ public class LedgerValidator(IModuleRepository modules, RequestLocale requestLoc
             foreach (var f in ActiveFields(m).Values.Where(f => f is { Type: FieldType.Reference } && f.Config.Relation != ReferenceRelation.Detail))
                 if (f.Config.OnDelete is not (null or ReferenceOnDelete.Restrict))
                 {
-                    Err("moduleKey", $"參照欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」的刪除行為必須是禁止（restrict）；分錄不能被連帶清空或刪除");
+                    Err("moduleKey", $"參照欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」的刪除行為必須是禁止（restrict）；流水帳不能被連帶清空或刪除");
                     break;
                 }
 
@@ -61,7 +61,7 @@ public class LedgerValidator(IModuleRepository modules, RequestLocale requestLoc
         foreach (var f in own.Values.Where(f => f.Type == FieldType.Rollup && f.Config.Rollup is not null))
             if (await modules.GetByFieldIdAsync(f.Config.Rollup!.SourceFieldId, ct) is { } src && !detailKeys.Contains(src.Key))
             {
-                Err("moduleKey", $"彙總欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」會由其他模組的記錄重算，分錄不能有這類欄位");
+                Err("moduleKey", $"彙總欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」會由其他模組的記錄重算，流水帳不能有這類欄位");
                 break;
             }
 

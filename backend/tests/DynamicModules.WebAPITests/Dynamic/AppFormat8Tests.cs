@@ -664,7 +664,7 @@ public class AppFormat8Tests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var export = await ExportRawAsync();
         export.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await export.Content.ReadAsStringAsync()).Should().Contain("模組「採購單」的狀態機未匯出，簽核設定無法單獨匯出");
+        (await export.Content.ReadAsStringAsync()).Should().Contain("模組「採購單」的狀態流程未匯出，簽核設定無法單獨匯出");
     }
 
     [Fact]

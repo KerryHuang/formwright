@@ -336,16 +336,16 @@
     "vi": "loại hiệu ứng không xác định"
   },
   "alert.label.ruleError.event.loop": {
-    "zh-TW": "連動事件形成循環",
-    "en-US": "chained events form a loop",
-    "th": "เหตุการณ์ต่อเนื่องวนเป็นลูป",
-    "vi": "chuỗi sự kiện liên động tạo thành vòng lặp"
+    "zh-TW": "自動動作形成循環",
+    "en-US": "chained automations form a loop",
+    "th": "การทำงานอัตโนมัติต่อเนื่องวนเป็นลูป",
+    "vi": "chuỗi hành động tự động tạo thành vòng lặp"
   },
   "alert.label.ruleError.event.tooDeep": {
-    "zh-TW": "連動事件串聯過深",
-    "en-US": "chained events go too deep",
-    "th": "เหตุการณ์ต่อเนื่องซ้อนลึกเกินไป",
-    "vi": "chuỗi sự kiện liên động quá sâu"
+    "zh-TW": "自動動作串聯過深",
+    "en-US": "chained automations go too deep",
+    "th": "การทำงานอัตโนมัติต่อเนื่องซ้อนลึกเกินไป",
+    "vi": "chuỗi hành động tự động quá sâu"
   },
   "alert.label.severity.critical": {
     "zh-TW": "嚴重",

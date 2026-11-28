@@ -26,7 +26,7 @@ public class LedgerReverser(
     IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IEventRepository events, IDynamicAccessGuard guard)
 {
     public const string HiddenNeeded = "你沒有權限看到沖銷所需的欄位";
-    public const string SelfCheckFailed = "沖銷分錄與原分錄不一致，已取消";
+    public const string SelfCheckFailed = "沖銷紀錄與原紀錄不一致，已取消";
 
     private static readonly FieldType[] Descriptive =
     [
@@ -80,7 +80,7 @@ public class LedgerReverser(
             var field = fields.Values.FirstOrDefault(f => f.Key == key);
             if (field is null) errors[$"values.{key}"] = ["欄位不存在或未啟用"];
             else if (guarded.Contains(field.Id) || !Descriptive.Contains(field.Type))
-                errors[$"values.{key}"] = ["沖銷必須精確抵銷原分錄，這個欄位不能覆寫；只能覆寫說明性欄位（文字、日期、布林、附件等）"];
+                errors[$"values.{key}"] = ["沖銷必須精確抵銷原紀錄，這個欄位不能覆寫；只能覆寫說明性欄位（文字、日期、布林、附件等）"];
             else if (perms is not null && !perms.CanWrite(field)) errors[$"values.{key}"] = ["沒有權限修改這個欄位"];
             else { values[key] = value; mirrored.Remove(key); }   // 覆寫過的欄位不再是鏡像值
         }

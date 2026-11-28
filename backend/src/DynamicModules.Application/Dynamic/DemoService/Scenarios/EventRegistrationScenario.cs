@@ -96,7 +96,7 @@ public sealed class EventRegistrationScenario : IDemoScenario
     private void PlanNotice(DemoPlan plan, DateOnly today)
     {
         // 活動原本沒有狀態機；示範時才建（已有的三場活動建立在前，不受初始狀態限制）
-        plan.Run(plan.At(today.AddDays(-4)), Admin, "活動報名 取消通知流程與狀態機 建立", CreateNoticeFlow);
+        plan.Run(plan.At(today.AddDays(-4)), Admin, "活動報名 取消通知流程與狀態流程 建立", CreateNoticeFlow);
         foreach (var n in NoticeEvents)
         {
             var spec = n;

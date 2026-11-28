@@ -24,7 +24,7 @@ public sealed class WorkflowSaveValidator(
         void Err(string key, string message) => errors.TryAdd(key, [MessageRef.Literal(message)]);
 
         if (module.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(module))
-            Err("moduleKey", "明細模組與擴充模組不能設定狀態機");
+            Err("moduleKey", "明細模組與擴充模組不能設定狀態流程");
 
         var status = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == input.StatusFieldId);
         if (status is not { Status: FieldStatus.Active, Type: FieldType.Enum })

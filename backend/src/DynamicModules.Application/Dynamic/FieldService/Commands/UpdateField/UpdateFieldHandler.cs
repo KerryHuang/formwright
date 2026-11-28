@@ -55,7 +55,7 @@ public class UpdateFieldHandler(
         if (badDynamic is not null) return badDynamic;
 
         if (config.ReadOnly && module.Workflow?.StatusFieldId == field.Id)
-            return FieldRules.Invalid("Config.ReadOnly", "狀態機的狀態欄位不能設為唯讀");
+            return FieldRules.Invalid("Config.ReadOnly", "狀態流程的狀態欄位不能設為唯讀");
 
         var badFill = await FieldRules.CheckFillAsync(module, field, field.Id, config, modules, requestLocale.Current, ct);
         if (badFill is not null) return badFill;

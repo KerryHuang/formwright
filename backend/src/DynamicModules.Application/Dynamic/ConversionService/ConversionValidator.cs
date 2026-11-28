@@ -54,7 +54,7 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         if (def.SourceStates is { Count: > 0 })
         {
             var states = source.Workflow?.States.Select(s => s.OptionId).ToHashSet() ?? [];
-            if (def.SourceStates.Any(s => !states.Contains(s))) Err("definition.sourceStates", "來源狀態必須是來源模組狀態機裡的狀態");
+            if (def.SourceStates.Any(s => !states.Contains(s))) Err("definition.sourceStates", "來源狀態必須是來源模組狀態流程裡的狀態");
         }
 
         var sourceFields = ActiveFields(source);

@@ -210,8 +210,8 @@
     "vi": "Không có bước nào trước đó đã được đồng ý, chỉ có thể trả lại cho người gửi"
   },
   "ApprovalNoWorkflow": {
-    "zh-TW": "記錄所在模組沒有狀態機",
-    "en-US": "The module of this record has no workflow",
+    "zh-TW": "記錄所在模組沒有狀態流程",
+    "en-US": "The module of this record has no state flow",
     "th": "โมดูลของระเบียนนี้ไม่มีเวิร์กโฟลว์สถานะ",
     "vi": "Mô-đun chứa bản ghi này không có luồng trạng thái"
   },
@@ -276,8 +276,8 @@
     "vi": "Đối tượng trả lại chỉ có thể là initiator hoặc previous"
   },
   "ApprovalRuntimeInvalid": {
-    "zh-TW": "簽核設定與狀態機不一致，已停止並通知系統管理員",
-    "en-US": "The approval settings do not match the workflow. The action was stopped and system administrators were notified",
+    "zh-TW": "簽核設定與狀態流程不一致，已停止並通知系統管理員",
+    "en-US": "The approval settings do not match the state flow. The action was stopped and system administrators were notified",
     "th": "การตั้งค่าการอนุมัติไม่สอดคล้องกับเวิร์กโฟลว์สถานะ จึงหยุดดำเนินการและแจ้งผู้ดูแลระบบแล้ว",
     "vi": "Thiết lập phê duyệt không khớp với luồng trạng thái, đã dừng lại và thông báo cho quản trị viên hệ thống"
   },
@@ -648,28 +648,28 @@
     "vi": "Trạng thái sự cố đã được người khác thay đổi, vui lòng tải lại"
   },
   "LedgerBackstop": {
-    "zh-TW": "分錄不可修改，請新增沖銷分錄（模組「{0}」的既有分錄被這次請求改動）",
-    "en-US": "Ledger entries cannot be edited. Add a reversing entry instead (existing entries of module \"{0}\" were changed by this request)",
-    "th": "แก้ไขรายการบัญชีไม่ได้ โปรดเพิ่มรายการกลับรายการ (รายการบัญชีเดิมของโมดูล \"{0}\" ถูกคำขอนี้เปลี่ยนแปลง)",
-    "vi": "Không thể sửa bút toán, vui lòng thêm bút toán đảo (bút toán hiện có của mô-đun \"{0}\" bị yêu cầu này thay đổi)"
+    "zh-TW": "流水帳的紀錄不可修改，請新增沖銷紀錄（模組「{0}」的既有紀錄被這次請求改動）",
+    "en-US": "Log records cannot be edited. Add a reversing record instead (existing records of module \"{0}\" were changed by this request)",
+    "th": "แก้ไขบันทึกของสมุดบันทึกไม่ได้ โปรดเพิ่มรายการกลับรายการ (บันทึกเดิมของโมดูล \"{0}\" ถูกคำขอนี้เปลี่ยนแปลง)",
+    "vi": "Không thể sửa bản ghi nhật ký, vui lòng thêm bản ghi đảo (bản ghi hiện có của mô-đun \"{0}\" bị yêu cầu này thay đổi)"
   },
   "LedgerFreezeConfirm": {
-    "zh-TW": "這個模組已有 {0} 筆記錄，設為分錄後它們會立刻變成不可修改、不可刪除，且設定後不能取消；確認請帶 confirmFreeze",
-    "en-US": "This module already has {0} record(s). Once it becomes a ledger they can no longer be edited or deleted, and this setting cannot be undone. Send confirmFreeze to confirm",
-    "th": "โมดูลนี้มีระเบียนอยู่แล้ว {0} รายการ เมื่อตั้งเป็นบัญชีแยกประเภท ระเบียนเหล่านี้จะแก้ไขหรือลบไม่ได้ทันที และยกเลิกการตั้งค่านี้ไม่ได้ ส่ง confirmFreeze เพื่อยืนยัน",
-    "vi": "Mô-đun này đã có {0} bản ghi. Khi đặt làm sổ cái, chúng sẽ lập tức không thể sửa hoặc xóa, và không thể hủy thiết lập này. Gửi confirmFreeze để xác nhận"
+    "zh-TW": "這個模組已有 {0} 筆記錄，設為流水帳後它們會立刻變成不可修改、不可刪除，且設定後不能取消；確認請帶 confirmFreeze",
+    "en-US": "This module already has {0} record(s). Once it becomes a log they can no longer be edited or deleted, and this setting cannot be undone. Send confirmFreeze to confirm",
+    "th": "โมดูลนี้มีระเบียนอยู่แล้ว {0} รายการ เมื่อตั้งเป็นสมุดบันทึก ระเบียนเหล่านี้จะแก้ไขหรือลบไม่ได้ทันที และยกเลิกการตั้งค่านี้ไม่ได้ ส่ง confirmFreeze เพื่อยืนยัน",
+    "vi": "Mô-đun này đã có {0} bản ghi. Khi đặt làm nhật ký, chúng sẽ lập tức không thể sửa hoặc xóa, và không thể hủy thiết lập này. Gửi confirmFreeze để xác nhận"
   },
   "LedgerImmutable": {
-    "zh-TW": "分錄不可修改，請新增沖銷分錄",
-    "en-US": "Ledger entries cannot be edited. Add a reversing entry instead",
-    "th": "แก้ไขรายการบัญชีไม่ได้ โปรดเพิ่มรายการกลับรายการ",
-    "vi": "Không thể sửa bút toán, vui lòng thêm bút toán đảo"
+    "zh-TW": "流水帳的紀錄不可修改，請新增沖銷紀錄",
+    "en-US": "Log records cannot be edited. Add a reversing record instead",
+    "th": "แก้ไขบันทึกของสมุดบันทึกไม่ได้ โปรดเพิ่มรายการกลับรายการ",
+    "vi": "Không thể sửa bản ghi nhật ký, vui lòng thêm bản ghi đảo"
   },
   "LedgerSchemaImmutable": {
-    "zh-TW": "這是分錄模組，這項變更會改寫既有分錄的資料，不允許",
-    "en-US": "This is a ledger module. This change would rewrite existing ledger data and is not allowed",
-    "th": "นี่คือโมดูลบัญชีแยกประเภท การเปลี่ยนแปลงนี้จะเขียนทับข้อมูลรายการบัญชีเดิม จึงไม่อนุญาต",
-    "vi": "Đây là mô-đun sổ cái. Thay đổi này sẽ ghi đè dữ liệu bút toán hiện có nên không được phép"
+    "zh-TW": "這是流水帳模組，這項變更會改寫流水帳既有紀錄的資料，不允許",
+    "en-US": "This is a log module. This change would rewrite existing log data and is not allowed",
+    "th": "นี่คือโมดูลสมุดบันทึก การเปลี่ยนแปลงนี้จะเขียนทับข้อมูลบันทึกเดิม จึงไม่อนุญาต",
+    "vi": "Đây là mô-đun nhật ký. Thay đổi này sẽ ghi đè dữ liệu nhật ký hiện có nên không được phép"
   },
   "LoginFailed": {
     "zh-TW": "帳號或密碼錯誤，或帳號暫時無法登入",

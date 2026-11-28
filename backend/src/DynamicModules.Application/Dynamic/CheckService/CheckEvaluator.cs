@@ -29,7 +29,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     RequestLocale locale, IRequestChannel channel, ICurrentUser user, ApprovalHiddenFields hiddenFields)
 {
     public const string NoLimit = "找不到上限";
-    public const string Incomplete = "跨記錄驗證的索引不完整，請重新儲存這個檢查以重建索引";
+    public const string Incomplete = "存檔檢查的索引不完整，請重新儲存這個檢查以重建索引";
     public const string Overflow = "加總超出可計算範圍";
 
     /// <summary>

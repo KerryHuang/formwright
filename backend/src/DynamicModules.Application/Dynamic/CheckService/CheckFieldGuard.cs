@@ -22,9 +22,9 @@ public class CheckFieldGuard(ICheckRepository checks)
         {
             if (!CheckIndexer.IndexedFieldIds(check.Definition).Contains(field.Id)) continue;
             if (!stillIndexed)
-                return ServiceResult.Conflict($"欄位被跨記錄檢查「{check.Key}」引用，不能取消可篩選與可排序；請先刪除該檢查");
+                return ServiceResult.Conflict($"欄位被存檔檢查「{check.Key}」引用，不能取消可篩選與可排序；請先刪除該檢查");
             if (scaleChanged && check.Definition.FieldId == field.Id)
-                return ServiceResult.Conflict($"欄位是跨記錄檢查「{check.Key}」的加總欄位，不能改小數位數；請先刪除該檢查，改完再重建");
+                return ServiceResult.Conflict($"欄位是存檔檢查「{check.Key}」的加總欄位，不能改小數位數；請先刪除該檢查，改完再重建");
         }
         return null;
     }

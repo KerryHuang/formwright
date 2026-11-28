@@ -18,7 +18,7 @@ public class ImportRecordsHandler(ImportPlanner planner, RecordCreator creator, 
         if (plan is null) return failure!;
         // 匯入沒有走完整的新增流程，不能觸發事件；有啟用中的事件以此模組為來源就先拒絕（fail-closed，設計 §4.8）
         if ((await events.ListActiveBySourceAsync(plan.Module.Id, ct)).Count > 0)
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["此模組有連動事件，不支援匯入"] });
+            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["此模組有自動動作，不支援匯入"] });
         var errors = plan.Rows
             .SelectMany(r => r.Errors.Select(e => (Key: $"rows[{r.Line}].{e.Key}", e.Value)))
             .ToDictionary(e => e.Key, e => e.Value);

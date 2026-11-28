@@ -314,7 +314,7 @@ public class PolicyApiTests : IDisposable
         var key = await CreateModule(admin);
         var res = await PutModule(admin, key, "task.maxRulesPerPackage", new { value = 10 });
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await FirstError(res, "code")).Should().Be("這個政策只能在系統設定改，不能由模組覆寫");
+        (await FirstError(res, "code")).Should().Be("這個政策只能在系統設定改，不能由模組另設");
         var list = await JsonOf(await admin.GetAsync($"{Base}/modules/{key}/policies"));
         list.EnumerateArray().Select(e => e.GetProperty("code").GetString()).Should().NotContain("task.maxRulesPerPackage");
     }

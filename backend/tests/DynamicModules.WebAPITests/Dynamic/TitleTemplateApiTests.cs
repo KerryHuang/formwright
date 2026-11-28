@@ -421,9 +421,9 @@ public class TitleTemplateApiTests(TestApp app) : IClassFixture<TestApp>
         });
         await AddRecord(e.M.Key, new() { [e.M.NameKey] = "甲號車床", [e.M.NoKey] = "EQ-01", [e.Kind.Key] = $"opt_{e.Upper}" });
 
-        await ShouldBeConflict(await PutTitle(e.M.Key, e.M.NameId, $"{{{e.M.NameId}}}"), "分錄模組");
-        await ShouldBeConflict(await PutTitle(e.M.Key, e.M.NameId, null), "分錄模組");
-        await ShouldBeConflict(await RenameOption(e.Upper, "副機型"), "分錄模組");
+        await ShouldBeConflict(await PutTitle(e.M.Key, e.M.NameId, $"{{{e.M.NameId}}}"), "流水帳模組");
+        await ShouldBeConflict(await PutTitle(e.M.Key, e.M.NameId, null), "流水帳模組");
+        await ShouldBeConflict(await RenameOption(e.Upper, "副機型"), "流水帳模組");
         await TemplateAndTitlesUnchanged(e, "EQ-01 甲號車床（主機型）");
     }
 

@@ -151,7 +151,7 @@ public static class AppMessages
     public const string ExportFlowGroupMissing = "引用了已不存在的群組";
     public static string ExportFlowCondition(string error) => $"的{error}";
 
-    public static string ExportWorkflowMissing(string module) => $"模組「{module}」的狀態機未匯出，簽核設定無法單獨匯出";
+    public static string ExportWorkflowMissing(string module) => $"模組「{module}」的狀態流程未匯出，簽核設定無法單獨匯出";
 
     /// <summary>開啟預覽的頂替警告（繁中），與 <see cref="AppApprovalFlowCodec.Substitution"/> 一一對應。</summary>
     public static string ApprovalSubstituted(AppApprovalFlowCodec.Substitution s, LocaleContext lc)

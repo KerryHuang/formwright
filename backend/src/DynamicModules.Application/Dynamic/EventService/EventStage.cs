@@ -25,7 +25,7 @@ public class EventStage(
     EffectApplier applier, AppService.Integrations.IntegrationGuardStage integrationGuard, RuleFailureNote notes,
     IPolicyReader policies, AppService.Integrations.TemplatePartnerScan templatePartners) : IWriteStage
 {
-    public const string Loop = "連動事件形成循環";
+    public const string Loop = "自動動作形成循環";
 
     public int Order => 8;
 

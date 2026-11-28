@@ -290,7 +290,7 @@ public class EventRuntimeTests : EffectsTestBase
 
         var tooDeep = await Run(new CreateRecordRequest(keys[0], Vals((titles[0], "\"x\""))));
         tooDeep.IsConflict.Should().BeTrue();
-        tooDeep.Message.Should().Be("連動事件串聯過深（上限 1 層）");
+        tooDeep.Message.Should().Be("自動動作串聯過深（上限 1 層）");
         foreach (var k in keys) CountOf(k).Should().Be(0);
 
         await SetSystemPolicy(PolicyCatalog.EventMaxDepth, null);
@@ -309,7 +309,7 @@ public class EventRuntimeTests : EffectsTestBase
         var r = await Transition(s, doc, s.DocDone);
 
         r.IsConflict.Should().BeTrue();
-        r.Message.Should().Contain("連動事件寫入的記錄超過 1 筆");
+        r.Message.Should().Contain("自動動作寫入的記錄超過 1 筆");
         CountOf(s.Move).Should().Be(0);
     }
 

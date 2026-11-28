@@ -221,7 +221,7 @@ public sealed partial class AppExporter(
         if (isMaster && workflows.Count + conversionList.Count + printList.Count + ledgerList.Count + eventList.Count + checkList.Count > 0)
         {
             // 主檔套件不收流程（§4.1）：客戶在設計器加的就留在資料庫，不寫進檔案，否則匯出的檔案會被匯入驗證退回
-            warnings.Add("共用主檔不帶狀態機、簽核流程、轉換、連動事件、跨記錄檢查、分錄與列印範本，這些設定未匯出");
+            warnings.Add("共用主檔不帶狀態流程、簽核流程、轉換、自動動作、存檔檢查、流水帳與列印範本，這些設定未匯出");
             workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = []; checkList = [];
         }
 
@@ -431,7 +431,7 @@ public sealed partial class AppExporter(
         {
             if (members.FirstOrDefault(m => m.Id == l.ModuleId) is not { } module) continue;   // 不屬於這個應用程式
             var (ledger, errors) = AppEffectsCodec.ToPackage(l, codeOf[module.Id], names);
-            if (ledger is null) warnings.Add($"模組「{codeOf[module.Id]}」的分錄設定未匯出（{string.Join("；", errors)}）");
+            if (ledger is null) warnings.Add($"模組「{codeOf[module.Id]}」的流水帳設定未匯出（{string.Join("；", errors)}）");
             else result.Add(ledger);
         }
         return result;
@@ -447,7 +447,7 @@ public sealed partial class AppExporter(
             if (excluded.Contains(e.Key)) continue;
             if (members.FirstOrDefault(m => m.Id == e.SourceModuleId) is not { } source) continue;
             var (package, errors) = AppEffectsCodec.ToPackage(e, source, key => keyToCode.GetValueOrDefault(key), names);
-            if (package is null) warnings.Add($"連動事件「{e.Key}」未匯出（{string.Join("；", errors)}）");
+            if (package is null) warnings.Add($"自動動作「{e.Key}」未匯出（{string.Join("；", errors)}）");
             else result.Add(package);
         }
         // 沖銷效果指向的事件沒匯出時，套件重新匯入會被拒：連同它一起不匯出，直到穩定
@@ -457,7 +457,7 @@ public sealed partial class AppExporter(
             var codes = result.Select(e => e.Code).ToHashSet();
             foreach (var e in result.Where(e => e.Effects.Any(x => x.OfEvent is { } of && !codes.Contains(of))).ToList())
             {
-                warnings.Add($"連動事件「{e.Code}」沖銷的事件未匯出，這個事件也未匯出");
+                warnings.Add($"自動動作「{e.Code}」沖銷的自動動作未匯出，這個自動動作也未匯出");
                 result.Remove(e);
                 changed = true;
             }
@@ -475,7 +475,7 @@ public sealed partial class AppExporter(
             if (excluded.Contains(c.Key)) continue;
             if (members.FirstOrDefault(m => m.Id == c.ModuleId) is not { } module) continue;
             var (package, errors) = AppEffectsCodec.ToPackage(c, codeOf[module.Id], names);
-            if (package is null) warnings.Add($"跨記錄檢查「{c.Key}」未匯出（{string.Join("；", errors)}）");
+            if (package is null) warnings.Add($"存檔檢查「{c.Key}」未匯出（{string.Join("；", errors)}）");
             else result.Add(package);
         }
         return result;
@@ -552,7 +552,7 @@ public sealed partial class AppExporter(
             if (status is null || Option(w.InitialOptionId) is not { } initial || w.States.Any(s => Option(s.OptionId) is null)
                 || w.Transitions.Any(t => Option(t.From) is null || Option(t.To) is null))
             {
-                warnings.Add($"模組「{module}」的狀態機引用了停用或未匯出的欄位、選項，未匯出");
+                warnings.Add($"模組「{module}」的狀態流程引用了停用或未匯出的欄位、選項，未匯出");
                 continue;
             }
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,

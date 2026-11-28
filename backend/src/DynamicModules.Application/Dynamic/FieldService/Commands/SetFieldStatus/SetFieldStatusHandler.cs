@@ -33,7 +33,7 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
             return FieldRules.Invalid("Status", "標題樣板用到的欄位不能停用");
 
         if (request.Status == FieldStatus.Inactive && module.Workflow?.StatusFieldId == request.FieldId)
-            return FieldRules.Invalid("Status", "這是狀態機的狀態欄位，請先移除狀態機");
+            return FieldRules.Invalid("Status", "這是狀態流程的狀態欄位，請先移除狀態流程");
 
         var field = module.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == request.FieldId);
         if (request.Status == FieldStatus.Inactive && field is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.Detail })

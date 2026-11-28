@@ -46,7 +46,7 @@ public class EffectApplier(
     private static ServiceResult Wrap(EffectRun run, EventEffect fx, ServiceResult inner)
     {
         var reason = inner.Message ?? string.Join("；", inner.Errors.SelectMany(e => e.Value));
-        var message = $"連動事件「{run.Event.Key}」的效果「{fx.Code}」失敗：{reason}";
+        var message = $"自動動作「{run.Event.Key}」的效果「{fx.Code}」失敗：{reason}";
         return inner.IsInvalid
             ? ServiceResult.Invalid(new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [message] })
             : ServiceResult.Conflict(message, inner.Code is { } code && RuleErrorCodes.All.Contains(code) ? code : null);
@@ -138,7 +138,7 @@ public class EffectApplier(
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct);
         if (target is null || !target.IsWritable()) return ServiceResult.Conflict($"目標模組「{fx.TargetModuleKey}」未啟用或已關閉", RuleErrorCodes.EffectTargetUnavailable);
         var ledger = await ledgers.GetByModuleAsync(target.Id, ct);
-        if (ledger is null) return ServiceResult.Conflict($"模組「{target.Key}」不是分錄，無法沖銷");
+        if (ledger is null) return ServiceResult.Conflict($"模組「{target.Key}」不是流水帳，無法沖銷");
 
         var created = await facts.ListByEffectAsync(fx.OfEvent!, fx.OfEffect!, run.SourceRecordId, ct);
         foreach (var fact in created)
@@ -188,7 +188,7 @@ public class EffectApplier(
         }
         catch (DbUpdateException e) when (errors.IsUniqueViolation(e))
         {
-            throw new InvalidOperationException("連動事件的事實重複（同一個事件對同一筆來源已經產生過連動記錄）", e);
+            throw new InvalidOperationException("自動動作的記帳紀錄重複（同一個自動動作對同一筆來源已經產生過連動記錄）", e);
         }
     }
 }

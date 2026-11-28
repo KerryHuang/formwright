@@ -247,7 +247,7 @@ public class LocaleApiTests
 
         var zh = await JsonOf(await admin.SendAsync(Req(HttpMethod.Put, $"{Base}/modules/{key}/ledger", body, null)));
         zh.GetProperty("message").GetString().Should()
-            .Be("這個模組已有 2 筆記錄，設為分錄後它們會立刻變成不可修改、不可刪除，且設定後不能取消；確認請帶 confirmFreeze");
+            .Be("這個模組已有 2 筆記錄，設為流水帳後它們會立刻變成不可修改、不可刪除，且設定後不能取消；確認請帶 confirmFreeze");
     }
 
     [Fact]

@@ -22,7 +22,7 @@ public class SaveLedgerHandler(
         var definition = new LedgerDefinition(input.ReversalFieldId, input.Negate ?? [], input.Swap ?? []);
         var existing = await ledgers.GetByModuleAsync(module.Id, ct);
         var blocked = Blocker(existing, definition, count, input.ConfirmFreeze);
-        if (blocked == Locked) return ServiceResult.Conflict("分錄已有記錄，沖銷設定不能再修改");
+        if (blocked == Locked) return ServiceResult.Conflict("流水帳已有記錄，沖銷設定不能再修改");
         if (blocked == Freeze) return ServiceResult.Conflict(MessageRef.Of(MessageText.LedgerFreezeConfirm, count), "ledgerFreezeConfirm", new { count });
         if (existing is not null)
         {
@@ -66,9 +66,9 @@ public class DeleteLedgerHandler(ILedgerRepository ledgers, IModuleRepository mo
     {
         var module = await modules.GetByKeyAsync(request.ModuleKey, includeChildren: false, ct);
         var ledger = module is null ? null : await ledgers.GetByModuleAsync(module.Id, ct);
-        if (module is null || ledger is null) return ServiceResult.NotFound("這個模組不是分錄");
+        if (module is null || ledger is null) return ServiceResult.NotFound("這個模組不是流水帳");
         var count = await records.CountByModuleAsync(module.Id, ct);
-        if (count > 0) return ServiceResult.Conflict($"分錄已有 {count} 筆記錄，不能取消設定");
+        if (count > 0) return ServiceResult.Conflict($"流水帳已有 {count} 筆記錄，不能取消設定");
         ledgers.Remove(ledger);
         module.TouchVersion(user.UserId, time.Now);
         await uow.CommitAsync(ct);
@@ -83,7 +83,7 @@ public class GetLedgerHandler(ILedgerRepository ledgers, IModuleRepository modul
     {
         var module = await modules.GetByKeyAsync(request.ModuleKey, includeChildren: false, ct);
         var ledger = module is null ? null : await ledgers.GetByModuleAsync(module.Id, ct);
-        if (module is null || ledger is null) return ServiceResult.NotFound("這個模組不是分錄");
+        if (module is null || ledger is null) return ServiceResult.NotFound("這個模組不是流水帳");
         return ServiceResult.Success(SaveLedgerHandler.ToResponse(module.Key, ledger, await records.CountByModuleAsync(module.Id, ct)));
     }
 }

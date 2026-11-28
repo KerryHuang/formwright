@@ -10,12 +10,12 @@ public static class ApprovalMessages
 {
     // ── 定義結構 ──
     /// <summary>執行期檢查（ApprovalRuntimeCheck）的原因：模組沒有狀態機；同一句三處共用。</summary>
-    public const string NoWorkflowReason = "模組沒有狀態機";
+    public const string NoWorkflowReason = "模組沒有狀態流程";
     public const string ShapeInvalid = "流程形狀只能是 sequence 或 graph";
     public static string WhenInvalid(string reason) => $"條件不正確：{reason}";
-    public const string RejectToInvalidState = "退回狀態必須是狀態機的狀態";
+    public const string RejectToInvalidState = "退回狀態必須是狀態流程的狀態";
     public const string FallbackSourceInvalid = "備援簽核人只能是指定使用者、群組或主管";
-    public const string TargetStateInvalid = "目標狀態必須是狀態機的狀態，而且不是起始狀態";
+    public const string TargetStateInvalid = "目標狀態必須是狀態流程的狀態，而且不是起始狀態";
     public const string DefinitionMissing = "缺少流程定義";
     public const string FlowKeyReserved = "流程代碼 order 是保留字，請改用其他代碼";
     public const string FlowNotPublished = "這條流程還沒有發布的版本，請先發布";
@@ -120,7 +120,7 @@ public static class ApprovalMessages
     public const string OnEmptyInvalid = "找不到人時的處理只能是 fallback 或 skip";
     public const string OnEmptySkipUnmatched = "這一關的簽核人來源有對不上的群組，找不到人時只能交給備援簽核人，不能跳過";
     public const string EditableFieldInvalid =
-        "可編輯欄位必須是本模組表頭、啟用中的欄位，不能是公式、彙總、自動編號、狀態、轉換追溯、分錄沖銷或鎖定帶值的欄位";
+        "可編輯欄位必須是本模組表頭、啟用中的欄位，不能是公式、彙總、自動編號、狀態、轉換追溯、流水帳沖銷或鎖定帶值的欄位";
 
     // ── 入口約束（§5.2、§9.2、§9.3） ──
     public static string EntryMismatch(string s) => $"進入狀態「{s}」的轉移必須都需簽核";
@@ -134,7 +134,7 @@ public static class ApprovalMessages
     public static string RejectToLocked(string flow) => $"流程「{flow}」的退回狀態是簽核鎖定狀態，會讓單據不簽就進入鎖定";
     public static string EditableFromLocked(string flow) => $"流程「{flow}」套用的起始狀態是唯讀或簽核鎖定狀態，不能設可編輯欄位";
     public static string EditableInClosure(string field, string via, string flow) => $"可編輯欄位「{field}」經由 {via} 影響流程「{flow}」的條件或簽核人";
-    public static string EventPushes(string ev, string s) => $"連動事件「{ev}」會把狀態改成需簽核的「{s}」";
+    public static string EventPushes(string ev, string s) => $"自動動作「{ev}」會把狀態改成需簽核的「{s}」";
 
     // ── 簽核人解析（§6.5） ──
     // 以下到「送出與動作」都是一般使用者執行期會看到的訊息：回 MessageRef（鍵在 MessageText），到 WebAPI 才依請求語系解析。

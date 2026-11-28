@@ -12,7 +12,7 @@ public static class ApprovalRuntimeCheck
     /// <summary>isReject = false：from → to 必須已定義。isReject = true：from → to（rejectTo）必須已定義、不需簽核；to 是鎖定狀態而 from 不是 → 失敗。回傳原因或 null。</summary>
     public static string? Verify(Workflow wf, long from, long to, bool isReject)
     {
-        if (wf.Find(from, to) is not { } t) return $"轉移 {from} → {to} 已不在狀態機上";
+        if (wf.Find(from, to) is not { } t) return $"轉移 {from} → {to} 已不在狀態流程上";
         if (!isReject) return null;
         if (t.Approval is { Required: true }) return $"退回轉移 {from} → {to} 被設為需簽核";
         if (ApprovalTopology.IsLocked(wf, to) && !ApprovalTopology.IsLocked(wf, from)) return $"退回轉移 {from} → {to} 會讓單據不簽就進入鎖定狀態";

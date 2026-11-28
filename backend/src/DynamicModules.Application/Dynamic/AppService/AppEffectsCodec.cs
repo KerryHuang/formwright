@@ -49,7 +49,7 @@ public static partial class AppEffectsCodec
         }
         string? State(long? id) =>
             id is null ? null : source.Workflow is { } w && n.Option(w.StatusFieldId, id.Value) is { } code
-                ? code : Fail<string>("狀態機的狀態未匯出");
+                ? code : Fail<string>("狀態流程的狀態未匯出");
         T? Fail<T>(string message) { errors.Add(message); return default; }
 
         var d = e.Definition;

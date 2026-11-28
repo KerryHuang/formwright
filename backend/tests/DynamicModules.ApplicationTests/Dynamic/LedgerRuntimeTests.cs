@@ -47,7 +47,7 @@ public class LedgerRuntimeTests : EffectsTestBase
 
         var edit = await Send(new UpdateRecordRequest(rec.Id, Vals((s.MoveQty, "9")), rec.RowVersion));
         edit.IsConflict.Should().BeTrue();
-        edit.Message.Should().Contain("分錄不可修改");
+        edit.Message.Should().Contain("流水帳的紀錄不可修改");
         (await Send(new DeleteRecordRequest(rec.Id, rec.RowVersion))).IsConflict.Should().BeTrue();
 
         var stored = Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Single(r => r.Id == rec.Id);
@@ -245,7 +245,7 @@ public class LedgerRuntimeTests : EffectsTestBase
         var failure = await stage.RunAsync(default);
         failure.Should().NotBeNull();
         failure!.IsConflict.Should().BeTrue();
-        failure.Message.Should().Contain("分錄");
+        failure.Message.Should().Contain("流水帳");
 
         journal.Entries.Count.Should().BeGreaterThan(cursor);
     }

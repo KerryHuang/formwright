@@ -78,7 +78,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 || w.States.Any(s => !ids.OptionIds.ContainsKey($"{w.Module}.{s.Option}")))
             {
                 if (strict) return (Missing($"workflow:{w.Module}", AppMessages.UpgradeStrictMissing(w.StatusField)), passes);
-                warnings.Add($"模組「{w.Module}」的狀態欄位或狀態被排除，已略過它的狀態機");
+                warnings.Add($"模組「{w.Module}」的狀態欄位或狀態被排除，已略過它的狀態流程");
                 continue;
             }
             long Option(string code) => ids.OptionIds[$"{w.Module}.{code}"];
@@ -246,7 +246,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             {
                 if (strict) return (Missing($"ledger:{g.Module}", string.Join("；", errors)), skippedLedgers);
                 skippedLedgers.Add(g.Module);
-                warnings.Add($"模組「{g.Module}」的分錄設定引用了被排除的欄位，已略過（{string.Join("；", errors)}）");
+                warnings.Add($"模組「{g.Module}」的流水帳設定引用了被排除的欄位，已略過（{string.Join("；", errors)}）");
                 continue;
             }
             var saved = await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[g.Module], input), ct);
@@ -266,12 +266,12 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             var dependsOnSkipped = e.Effects.Any(x => x.Kind == "reverse"
                 && (skippedEvents.Contains(x.OfEvent ?? "")
                     || effectTarget.GetValueOrDefault($"{x.OfEvent}.{x.OfEffect}") is { } target && skippedLedgers.Contains(target)));
-            var (input, errors) = dependsOnSkipped ? (null, ["沖銷的事件或分錄已略過"]) : AppEffectsCodec.ToInput(e, lookups);
+            var (input, errors) = dependsOnSkipped ? (null, ["沖銷的自動動作或流水帳已略過"]) : AppEffectsCodec.ToInput(e, lookups);
             if (input is null)
             {
                 if (strict) return Missing($"event:{e.Code}", string.Join("；", errors));
                 skippedEvents.Add(e.Code);
-                warnings.Add($"連動事件「{e.Code}」引用了被排除的欄位或模組，已略過（{string.Join("；", errors)}）");
+                warnings.Add($"自動動作「{e.Code}」引用了被排除的欄位或模組，已略過（{string.Join("；", errors)}）");
                 continue;
             }
             var created = await sender.Send(new CreateEventRequest(input), ct);
@@ -289,7 +289,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             if (input is null)
             {
                 if (strict) return Missing($"check:{c.Code}", string.Join("；", errors));
-                warnings.Add($"跨記錄檢查「{c.Code}」引用了被排除的欄位，已略過（{string.Join("；", errors)}）");
+                warnings.Add($"存檔檢查「{c.Code}」引用了被排除的欄位，已略過（{string.Join("；", errors)}）");
                 continue;
             }
             var created = await sender.Send(new CreateCheckRequest(input), ct);

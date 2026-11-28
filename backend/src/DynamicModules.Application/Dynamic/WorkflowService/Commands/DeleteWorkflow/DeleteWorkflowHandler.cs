@@ -13,7 +13,7 @@ public class DeleteWorkflowHandler(IModuleRepository modules, IUnitOfWork uow, I
     public async Task<ServiceResult> Handle(DeleteWorkflowRequest request, CancellationToken ct)
     {
         var module = await modules.GetByKeyAsync(request.ModuleKey, includeChildren: true, ct);
-        if (module?.Workflow is not { } workflow) return ServiceResult.NotFound("這個模組沒有狀態機");
+        if (module?.Workflow is not { } workflow) return ServiceResult.NotFound("這個模組沒有狀態流程");
         if (await pending.RejectWorkflowChangeAsync(module, null, ct) is { } pendingApproval) return pendingApproval;
         if (await lockedData.RejectUnlockAsync(module, null, ct) is { } lockedRecords) return lockedRecords;
         modules.RemoveWorkflow(workflow);

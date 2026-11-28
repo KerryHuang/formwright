@@ -20,7 +20,7 @@ public class CheckStage(
     IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners)
     : IWriteStage
 {
-    public const string TooBig = "數值太大，無法精確加總（此欄位被跨記錄驗證引用）";
+    public const string TooBig = "數值太大，無法精確加總（此欄位被存檔檢查引用）";
 
     public int Order => 10;
 

@@ -26,7 +26,7 @@ public sealed class ApprovalFlowEditor(
 
     public static ServiceResult? CheckModule(Module module) =>
         module.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(module) || module.Workflow is null
-            ? ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["簽核流程只能掛在有狀態機的獨立模組上"] })
+            ? ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["簽核流程只能掛在有狀態流程的獨立模組上"] })
             : null;
 
     /// <summary>self 是更新中的流程（新增時為 null）；通過時回 null。</summary>

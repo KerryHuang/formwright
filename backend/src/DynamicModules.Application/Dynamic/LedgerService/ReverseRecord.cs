@@ -27,9 +27,9 @@ public class ReverseRecordHandler(
     LedgerReverser reverser, IUnitOfWork uow, IBusinessTime time, IRequestHandler<CreateRecordRequest, ServiceResult> create)
     : IRequestHandler<ReverseRecordRequest, ServiceResult>
 {
-    public const string NotLedger = "這個模組不是分錄，不能沖銷";
-    public const string AlreadyReversed = "這筆分錄已經沖銷過了";
-    public const string IsReversal = "沖銷分錄本身不能再被沖銷；要重新入帳請新增一筆";
+    public const string NotLedger = "這個模組不是流水帳，不能沖銷";
+    public const string AlreadyReversed = "這筆紀錄已經沖銷過了";
+    public const string IsReversal = "沖銷紀錄本身不能再被沖銷；要重新入帳請新增一筆";
 
     public async Task<ServiceResult> Handle(ReverseRecordRequest request, CancellationToken ct)
     {

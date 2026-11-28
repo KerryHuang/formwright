@@ -77,7 +77,7 @@ public class EventValidator(
             if (sameSource.Count >= maxEvents) Err("sourceModuleKey", EventMessages.TooManyEvents(maxEvents));
         }
         if (errors.Count == 0 && input.Active && await FindCycleAsync(input, source, ct) is { } cycle)
-            Err("definition", $"連動事件形成循環：{string.Join(" → ", cycle)}");
+            Err("definition", $"自動動作形成循環：{string.Join(" → ", cycle)}");
         if (errors.Count == 0 && input.Active) await CheckApprovalPushAsync(input, errors, ct);
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
     }
@@ -93,10 +93,10 @@ public class EventValidator(
                 if (t.Watch?.Any(id => !fieldIds.Contains(id)) == true) Err("definition.trigger.watch", "監看的欄位必須是來源模組的啟用欄位");
                 break;
             case "transition":
-                if (source.Workflow is null) { Err("definition.trigger.on", "狀態轉移觸發需要來源模組有狀態機"); break; }
+                if (source.Workflow is null) { Err("definition.trigger.on", "狀態轉移觸發需要來源模組有狀態流程"); break; }
                 var states = source.Workflow.States.Select(s => s.OptionId).ToHashSet();
-                if (t.ToState is not { } to || !states.Contains(to)) Err("definition.trigger.toState", "目標狀態必須是來源模組狀態機裡的狀態");
-                if (t.FromStates?.Any(s => !states.Contains(s)) == true) Err("definition.trigger.fromStates", "來源狀態必須是來源模組狀態機裡的狀態");
+                if (t.ToState is not { } to || !states.Contains(to)) Err("definition.trigger.toState", "目標狀態必須是來源模組狀態流程裡的狀態");
+                if (t.FromStates?.Any(s => !states.Contains(s)) == true) Err("definition.trigger.fromStates", "來源狀態必須是來源模組狀態流程裡的狀態");
                 break;
             default: Err("definition.trigger.on", "觸發種類必須是 create、update 或 transition"); break;
         }
@@ -133,7 +133,7 @@ public class EventValidator(
 
         if (fx.Kind == "reverse")
         {
-            if (await ledgers.GetByModuleAsync(target.Id, ct) is null) { Err($"{path}.targetModuleKey", "沖銷的目標必須是分錄模組"); return; }
+            if (await ledgers.GetByModuleAsync(target.Id, ct) is null) { Err($"{path}.targetModuleKey", "沖銷的目標必須是流水帳模組"); return; }
             await CheckReverseRefAsync(input, fx, target, path, errors, ct);
             return;
         }
