@@ -303,6 +303,64 @@ public class CrmSalesAppTests : IDisposable
     }
 
     [Fact]
+    public async Task QuoteToOrder_IsBlockedWhenTheCustomerIsNowASupplier()
+    {
+        var app = await OpenCrm();
+        string order = Key(app, "order");
+        var o = await FieldKeys(_admin, order);
+        var (quote, lineIds, _, _) = await ApprovedQuote(app);
+        var q = await FieldKeys(_admin, Key(app, "quote"));
+        var customer = quote.GetProperty("values").GetProperty(q["客戶"]).GetInt64();
+        var body = new { lines = new[] { new { sourceLineId = lineIds[0], quantity = 4 } } };
+        (await PostOk(_admin, ConvertUrl(quote, "crm-quote-to-order"), body)).GetProperty("id").GetInt64().Should().BePositive("對照：客戶時轉得過");
+
+        var p = await FieldKeys(_admin, Partner);
+        var fresh = await JsonOf(await _admin.GetAsync($"{Base}/records/{customer}"));
+        var flip = await _admin.PutAsJsonAsync($"{Base}/records/{customer}", new
+        {
+            values = new Dictionary<string, object> { [p["角色"]] = await OptionValue(_admin, Partner, "角色", "供應商") },
+            rowVersion = fresh.GetProperty("rowVersion").GetString()
+        });
+        flip.StatusCode.Should().Be(HttpStatusCode.OK, await flip.Content.ReadAsStringAsync());
+
+        var res = await _admin.PostAsJsonAsync(ConvertUrl(quote, "crm-quote-to-order"), body);
+
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        text.Should().Contain(o["客戶"], "錯誤落在訂單的客戶欄位").And.Contain("目標記錄的狀態不符");
+    }
+
+    [Fact]
+    public async Task ImportingOrders_IsBlockedWhenTheCustomerIsASupplier()
+    {
+        var app = await OpenCrm();
+        string order = Key(app, "order");
+        var o = await FieldKeys(_admin, order);
+        await NewPartner("宏達科技");
+        await NewPartner("昌盛鋼鐵", role: "供應商");
+        async Task<HttpResponseMessage> Import(string customer)
+        {
+            var csv = $"{o["客戶"]},{o["訂單日期"]},{o["狀態"]}\r\n{customer},2026-11-10,已確認\r\n";
+            var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(csv));
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/csv");
+            return await _admin.PostAsync($"{Base}/modules/{order}/import?commit=true",
+                new MultipartFormDataContent { { file, "file", "orders.csv" } });
+        }
+        var ok = await Import("宏達科技");
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, "對照：客戶匯得進去：" + await ok.Content.ReadAsStringAsync());
+        (await JsonOf(ok)).GetProperty("created").GetInt32().Should().Be(1);
+
+        var res = await Import("昌盛鋼鐵");
+
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        var errors = (await JsonOf(res)).GetProperty("errors");
+        errors.GetProperty($"rows[2].{o["客戶"]}")[0].GetString().Should().Contain("目標記錄的狀態不符");
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{order}/records/paged"))).GetProperty("totalCount").GetInt32()
+            .Should().Be(1, "被擋的列沒有寫入");
+    }
+
+    [Fact]
     public async Task OnlyRequiredFields_LeadToCustomerAndOpportunity_ToQuote_ToOrder_Completes()
     {
         var app = await OpenCrm();

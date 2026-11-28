@@ -196,6 +196,135 @@ public class BuiltInAppsRuntimeTests : IDisposable
         return await inv.ConfirmPoAsync(_rig.Admin, draft, _rig.Admin, "admin");
     }
 
+    // ---- 用內建 CRM 驗生命週期鎖與限定欄位（s2d-1h）----
+
+    /// <summary>CRM 業務群組對應到示範的業務群組（sales01）。</summary>
+    private Task OpenCrmForSalesAsync() => _rig.OpenOkAsync("crm-sales", new
+    {
+        groupMap = new Dictionary<string, object>
+        {
+            ["sales"] = new { mode = "map", groupId = _rig.GroupId("sales") },
+            ["manager"] = new { mode = "create" }, ["designer"] = new { mode = "create" }
+        }
+    });
+
+    /// <summary>一筆已確認的潛在客戶；回傳記錄。</summary>
+    private async Task<JsonElement> QualifiedLeadAsync(string name)
+    {
+        var l = await QcFieldsAsync("crm-lead");
+        var created = await PostQcAsync("crm-lead", new() { [l["姓名"]] = name, [l["公司"]] = name + "公司" });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var lead = await JsonOf(created);
+        foreach (var state in new[] { "已聯繫", "已確認" })
+        {
+            var res = await _rig.Admin.PutAsJsonAsync($"{Base}/records/{lead.GetProperty("id").GetInt64()}", new
+            {
+                values = new Dictionary<string, object> { [l["狀態"]] = await QcOptionAsync("crm-lead", "狀態", state) },
+                rowVersion = lead.GetProperty("rowVersion").GetString()
+            });
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            lead = await JsonOf(res);
+        }
+        return lead;
+    }
+
+    [Fact]
+    public async Task ClosingCrm_FreezesIndustryAndSourceLead_DifferentValues409_SameOrOmittedPass()
+    {
+        await OpenCrmAsync();
+        await OpenMesAsync();   // 往來對象還有 MES 在用，維持開啟
+        var (k, fields) = await PartnerSchemaAsync();
+        var lead = await QualifiedLeadAsync("陳雅婷");
+        var otherLead = (await QualifiedLeadAsync("林冠宇")).GetProperty("id").GetInt64();
+        var converted = await _rig.Admin.PostAsJsonAsync(
+            $"{Base}/records/{lead.GetProperty("id").GetInt64()}/conversions/crm-lead-to-customer/convert", new { });
+        converted.StatusCode.Should().Be(HttpStatusCode.Created, await converted.Content.ReadAsStringAsync());
+        var id = (await JsonOf(converted)).GetProperty("id").GetInt64();
+        var manufacturing = OptionOf(fields, "產業", "製造");
+        (await PutPartnerAsync(_rig.Admin, id, new() { [k["產業"]] = manufacturing })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var source = lead.GetProperty("id").GetInt64();
+
+        await _rig.CloseOkAsync("crm-sales");
+        _rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "MES 還在用");
+
+        var other = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "產業").GetProperty("options").EnumerateArray()
+            .Select(o => o.GetProperty("value").GetString()!).First(v => v != manufacturing);
+        foreach (var (field, value) in new (string, object?)[] { ("產業", other), ("產業", null), ("來源潛在客戶", otherLead), ("來源潛在客戶", null) })
+        {
+            var fresh = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}"));
+            var res = await _rig.Admin.PutAsJsonAsync($"{Base}/records/{id}", new
+            {
+                values = new Dictionary<string, object?> { [k[field]] = value, [k["電話"]] = "02-5550-9000" },
+                rowVersion = fresh.GetProperty("rowVersion").GetString()
+            });
+            var text = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, $"{field}={value ?? "null"}：{text}");
+            text.Should().Contain("已關閉的應用程式");
+        }
+        var same = await PutPartnerAsync(_rig.Admin, id, new() { [k["產業"]] = manufacturing, [k["來源潛在客戶"]] = source, [k["電話"]] = "02-5550-1000" });
+        same.StatusCode.Should().Be(HttpStatusCode.OK, await same.Content.ReadAsStringAsync());
+        var omitted = await PutPartnerAsync(_rig.Admin, id, new() { [k["電話"]] = "02-5550-2000" });
+        omitted.StatusCode.Should().Be(HttpStatusCode.OK, await omitted.Content.ReadAsStringAsync());
+        var after = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values");
+        after.GetProperty(k["產業"]).GetString().Should().Be(manufacturing);
+        after.GetProperty(k["來源潛在客戶"]).GetInt64().Should().Be(source);
+        after.GetProperty(k["電話"]).GetString().Should().Be("02-5550-2000");
+    }
+
+    [Fact]
+    public async Task ClosingCrm_TakesBackTheCrmSalesContactWrites_ButReadingStays()
+    {
+        await OpenCrmForSalesAsync();
+        await _rig.OpenOkAsync("event-registration", EventGroup);   // 聯絡人主檔還有別人用，拒絕寫入是權限收回、不是模組關閉
+        var customer = await PartnerAsync(_rig.Admin, "晨曦機械");
+        var c = await QcFieldsAsync("master-contact");
+        var sales = _rig.App.AsUser(MesSales);   // sales01：這裡只透過 CRM 業務群組拿到聯絡人權限
+        Task<HttpResponseMessage> AddContact(string name) => sales.PostAsJsonAsync($"{Base}/modules/master-contact/records",
+            new { values = new Dictionary<string, object> { [c["姓名"]] = name, [c["目前公司"]] = customer } });
+        async Task<HttpResponseMessage> Rename(long id, string name)
+        {
+            var fresh = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}"));
+            return await sales.PutAsJsonAsync($"{Base}/records/{id}",
+                new { values = new Dictionary<string, object> { [c["姓名"]] = name }, rowVersion = fresh.GetProperty("rowVersion").GetString() });
+        }
+
+        var added = await AddContact("王小明");
+        added.StatusCode.Should().Be(HttpStatusCode.Created, await added.Content.ReadAsStringAsync());
+        var id = (await JsonOf(added)).GetProperty("id").GetInt64();
+        (await Rename(id, "王大明")).StatusCode.Should().Be(HttpStatusCode.OK, "對照：CRM 開著時可以修改");
+
+        await _rig.CloseOkAsync("crm-sales");
+        _rig.StatusOf("contact").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
+
+        (await AddContact("李美華")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await Rename(id, "王中明")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var read = await sales.GetAsync($"{Base}/records/{id}");
+        read.StatusCode.Should().Be(HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
+        (await JsonOf(read)).GetProperty("title").GetString().Should().Be("王大明");
+    }
+
+    [Fact]
+    public async Task CrmSales_ReadingAPartner_DoesNotSeeWhatMesAndInventoryContributed()
+    {
+        await OpenCrmForSalesAsync();
+        // MES 與進銷存的群組都不對應到 sales01 所在、有往來對象權限的群組
+        await _rig.OpenOkAsync("mes", Map(("sales", "floor")));
+        await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(
+            ("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "floor")));
+        var (k, _) = await PartnerSchemaAsync();
+        var id = await FullPartnerAsync();
+        (await PutPartnerAsync(_rig.Admin, id, new() { [k["網站"]] = "https://example.test" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var restricted = new[] { k["信用等級"], k["網站"], k["出貨地址"] };
+        (await ValuesSeenAsync(_rig.Admin, id)).Should().Contain(restricted, "對照：值確實存在");
+        var sales = _rig.App.AsUser(MesSales);
+
+        (await ValuesSeenAsync(sales, id)).Should().Contain([k["名稱"], k["產業"]]).And.NotContain(restricted);
+
+        var schema = await JsonOf(await sales.GetAsync($"{Base}/modules/{Partner}/schema"));
+        schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Select(f => f.GetProperty("key").GetString()).Should().Contain(k["產業"]).And.NotContain(restricted);
+    }
+
     // ---- 內建範本「品質檢驗」（tp1b）----
 
     private static readonly object QaGroup = new { groupMap = new Dictionary<string, object> { ["qa"] = new { mode = "create" } } };
