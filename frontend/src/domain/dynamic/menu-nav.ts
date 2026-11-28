@@ -37,7 +37,7 @@ export function groupMenu(items: MenuItem[], locale: string): MenuGroup[] {
  * 模組鍵 → 要加在名稱旁的積木包名稱（目前語系）。整份選單（不限分組）裡解析後的名稱相同的項目有兩個以上時，
  * 其中屬於積木包的才有小字；沒有同名、或不屬於任何積木包的不在結果裡。
  */
-export function appNameHints(items: MenuItem[], locale: string): Map<string, string> {
+export function appNameHints(items: Pick<MenuItem, 'key' | 'name' | 'appName'>[], locale: string): Map<string, string> {
   const named = items.map((m) => ({ m, name: resolveI18n(m.name, locale) }));
   const count = new Map<string, number>();
   for (const { name } of named) count.set(name, (count.get(name) ?? 0) + 1);

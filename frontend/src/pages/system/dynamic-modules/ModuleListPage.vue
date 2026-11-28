@@ -8,6 +8,7 @@ import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
 import { useImportTemplate } from 'src/application/dynamic/queries/templates-queries';
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { appNameHints } from 'src/domain/dynamic/menu-nav';
 import { duplicateModuleName } from 'src/domain/dynamic/module-name';
 import type { I18nText } from 'src/domain/dynamic/types';
 import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
@@ -39,6 +40,9 @@ const columns = computed(() => ([
   { name: 'version', label: t('designer.version'), align: 'right', field: 'version' },
   { name: 'actions', label: '', align: 'right', field: 'key' },
 ] satisfies QTableColumn<ModuleSummary>[]).filter((c) => codes.show || (c.name !== 'key' && c.name !== 'programCode')));
+
+/** 同名模組在名稱旁加積木包名稱，規則與側欄相同（顯示代碼關著時才分得出來） */
+const appHints = computed(() => appNameHints(modules.data.value ?? [], locale.value));
 
 /** 點整列進設計器：hover、手指與第一欄連結色 */
 const rowClass = () => 'row-clickable';
@@ -154,6 +158,7 @@ async function submit() {
       <template #body-cell-name="{ row, value }">
         <q-td>
           {{ value }}
+          <span v-if="appHints.get(row.key)" class="text-caption text-muted q-ml-sm" :data-testid="`app-name-${row.key}`">{{ appHints.get(row.key) }}</span>
           <q-badge v-if="row.detailOf" outline color="primary" class="q-ml-sm" :data-testid="`detail-of-${row.key}`">
             {{ t('designer.detailOf', { header: headerName(row.detailOf) }) }}
           </q-badge>
@@ -173,6 +178,7 @@ async function submit() {
           >
             <q-card-section class="q-py-sm" style="overflow-wrap: anywhere">
               <span class="text-subtitle2">{{ resolveI18n(row.name, locale) }}</span>
+              <span v-if="appHints.get(row.key)" class="text-caption text-muted q-ml-sm" :data-testid="`app-name-${row.key}`">{{ appHints.get(row.key) }}</span>
               <q-badge v-if="row.detailOf" outline color="primary" class="q-ml-sm" :data-testid="`detail-of-${row.key}`">
                 {{ t('designer.detailOf', { header: headerName(row.detailOf) }) }}
               </q-badge>

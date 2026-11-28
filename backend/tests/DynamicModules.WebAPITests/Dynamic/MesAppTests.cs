@@ -188,6 +188,21 @@ public class MesAppTests : IDisposable
         Item("mes-quote").GetProperty("appName").GetProperty("en-US").GetString().Should().Be("Manufacturing MES");
     }
 
+    /// <summary>設計器模組清單同樣帶積木包名稱，顯示代碼關著時同名模組（含明細）才分得出來（#140）；自己設計的不帶。</summary>
+    [Fact]
+    public async Task ModuleList_CarriesTheAppName_ExceptForCustomModules()
+    {
+        await OpenMes();
+        var custom = await CreateModule(_admin);
+
+        var list = (await JsonOf(await _admin.GetAsync($"{Base}/modules"))).EnumerateArray().ToList();
+        JsonElement Item(string key) => list.Single(m => m.GetProperty("key").GetString() == key);
+
+        foreach (var key in new[] { "mes-quote", "mes-order", "mes-quote-line" })
+            Item(key).GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("MES 生產製造", key);
+        Item(custom).TryGetProperty("appName", out _).Should().BeFalse();
+    }
+
     // ---- 報工：累計上限、末道、完工量 ----
 
     [Fact]

@@ -4,10 +4,11 @@ using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.ModuleService.Data;
 
+/// <summary>AppName 是模組所屬積木包的名稱，只有清單帶；自己設計的模組是 null。</summary>
 public record ModuleResponse(
     long Id, string Key, string ProgramCode, I18nText Name, string? Icon, I18nText? Section,
     long? TitleFieldId, string Status, int Version, ModuleKind Kind, string? HostEntityKey, string? DetailOf = null,
-    string? TitleTemplate = null, bool TasksEnabled = true);
+    string? TitleTemplate = null, bool TasksEnabled = true, I18nText? AppName = null);
 
 public record ModuleDetailResponse(
     long Id, string Key, string ProgramCode, I18nText Name, string? Icon, I18nText? Section,

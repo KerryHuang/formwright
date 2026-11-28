@@ -58,6 +58,8 @@ export interface ModuleSummary {
   kind?: 'standalone' | 'extension';
   hostEntityKey?: string;
   detailOf?: string;
+  /** 所屬積木包名稱，只有清單帶；自己設計的模組沒有。 */
+  appName?: I18nText;
 }
 
 export interface TemplateFieldSummary {

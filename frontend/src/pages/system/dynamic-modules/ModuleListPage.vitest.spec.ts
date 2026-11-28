@@ -226,6 +226,50 @@ describe('ModuleListPage 顯示代碼（ux1 #140）', () => {
   });
 });
 
+describe('ModuleListPage 同名模組加積木包名稱（ux1 #140）', () => {
+  const base = { programCode: 'P', status: 'Active', version: 1 };
+  const app = (zh: string) => ({ 'zh-TW': zh });
+  const modules = [
+    { ...base, id: 1, key: 'crm-order', name: { 'zh-TW': '訂單' }, appName: app('CRM 與銷售') },
+    { ...base, id: 2, key: 'mes-order', name: { 'zh-TW': '訂單' }, appName: app('MES 生產製造') },
+    { ...base, id: 3, key: 'my-order', name: { 'zh-TW': '訂單' } },
+    { ...base, id: 4, key: 'mes-wo', name: { 'zh-TW': '工單' }, appName: app('MES 生產製造') },
+  ];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = '';
+    localStorage.clear();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => {
+    window.innerWidth = 1024;
+    window.dispatchEvent(new Event('resize'));
+  });
+  const hint = (k: string) => q(`app-name-${k}`)?.textContent?.trim();
+  const expectHints = () => {
+    expect(hint('crm-order')).toBe('CRM 與銷售');
+    expect(hint('mes-order')).toBe('MES 生產製造');
+    expect(hint('my-order')).toBeUndefined();
+    expect(hint('mes-wo')).toBeUndefined();
+  };
+
+  it('表格：同名的各自顯示積木包名稱；不重名、不屬於積木包的不顯示', async () => {
+    const w = await mountPage(modules);
+    expectHints();
+    w.unmount();
+  });
+
+  it('手機卡片同一套規則', async () => {
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event('resize'));
+    quasar.Screen.setDebounce(0);
+    const w = await mountPage(modules);
+    expect(q('module-card-crm-order')).not.toBeNull();
+    expectHints();
+    w.unmount();
+  });
+});
+
 describe('ModuleListPage detail marker', () => {
   it('detail module shows detailOf marker', async () => {
     document.body.innerHTML = '';
