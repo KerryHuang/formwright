@@ -12,11 +12,13 @@ import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
 import CheckEditorDialog from './CheckEditorDialog.vue';
 import { joinList } from 'src/i18n/translate';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 const OP_SYMBOLS: Record<CheckOp, string> = { gte: '≥', gt: '>', lte: '≤', lt: '<', eq: '=' };
 
 const props = defineProps<{ module: ModuleDetail }>();
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const $q = useQuasar();
 
 const key = computed(() => props.module.key);
@@ -74,7 +76,7 @@ function confirmDelete() {
             {{ resolveI18n(c.name, locale) }}
             <q-badge v-if="!c.active" color="muted" class="q-ml-sm">{{ t('checks.off') }}</q-badge>
           </q-item-label>
-          <q-item-label caption>{{ c.key }}</q-item-label>
+          <q-item-label v-if="codes.show" caption>{{ c.key }}</q-item-label>
           <q-item-label caption class="check-rule">{{ rule(c) }}</q-item-label>
         </q-item-section>
         <q-item-section side>

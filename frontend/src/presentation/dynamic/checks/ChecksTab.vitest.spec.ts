@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { ModuleCheck } from 'src/domain/dynamic/events-ledger';
 import type { DesignerField, ModuleDetail } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import ChecksTab from './ChecksTab.vue';
 
@@ -94,5 +95,14 @@ describe('ChecksTab', () => {
     await w.find('[data-testid="check-row-stock"]').trigger('click');
     await flushPromises();
     expect($('check-save')).not.toBeNull();
+  });
+
+  it('代碼只在打開「顯示代碼」時列出（ux1 #140）', async () => {
+    const w = await mountTab([check]);
+    const row = () => w.find('[data-testid="check-row-stock"]').text();
+    expect(row()).not.toContain('stock');
+    useDesignerCodesStore().show = true;
+    await flushPromises();
+    expect(row()).toContain('stock');
   });
 });

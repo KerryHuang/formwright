@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { ModuleEvent } from 'src/domain/dynamic/events-ledger';
 import type { DesignerField, FieldType, ModuleDetail } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { findInputByTestId } from 'src/test-utils/find-by-testid';
 import { dynamicApi, type ModuleSummary } from 'src/services/api/dynamic-api';
 import EventEditorDialog from './EventEditorDialog.vue';
@@ -147,6 +148,12 @@ describe('EventEditorDialog', () => {
     await emit(w, 'effect-2-kind', 'reverse');
     await emit(w, 'effect-2-target', 'stock-move');
     expect(values(w, 'effect-2-of-event')).toEqual(['ship-post']);
+    // 選項上的自動動作代碼只在打開「顯示代碼」時列出（ux1 #140）
+    const labels = () => (comp(w, 'effect-2-of-event').props('options') as { label: string }[]).map((o) => o.label);
+    expect(labels()).toEqual(['出貨過帳']);
+    useDesignerCodesStore().show = true;
+    await flushPromises();
+    expect(labels()).toEqual(['出貨過帳 (ship-post)']);
     await emit(w, 'effect-2-of-event', 'ship-post');
     expect(values(w, 'effect-2-of-effect')).toEqual(['post']);
   });
@@ -277,5 +284,15 @@ describe('EventEditorDialog', () => {
     for (const w of mounted.splice(0)) w.unmount();
     await open(two, { maxEffects: 3 });
     expect(($('event-add-effect') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('效果標題的代碼只在打開「顯示代碼」時列出；效果代碼輸入欄照常（ux1 #140）', async () => {
+    await open(created);
+    const title = () => $('effect-0')!.querySelector('.text-subtitle2')!.textContent!.trim();
+    expect(title()).toBe('#1');
+    expect($('effect-0-code')).not.toBeNull();
+    useDesignerCodesStore().show = true;
+    await flushPromises();
+    expect(title()).toBe('#1 post');
   });
 });

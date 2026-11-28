@@ -12,9 +12,11 @@ import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
 import EventEditorDialog from './EventEditorDialog.vue';
 import { joinList } from 'src/i18n/translate';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 const props = defineProps<{ module: ModuleDetail }>();
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const $q = useQuasar();
 
 const key = computed(() => props.module.key);
@@ -78,7 +80,7 @@ function confirmDelete() {
             {{ resolveI18n(ev.name, locale) }}
             <q-badge v-if="!ev.active" color="muted" class="q-ml-sm">{{ t('events.off') }}</q-badge>
           </q-item-label>
-          <q-item-label caption>{{ ev.key }}</q-item-label>
+          <q-item-label v-if="codes.show" caption>{{ ev.key }}</q-item-label>
           <q-item-label caption class="event-trigger">{{ trigger(ev) }} · {{ t('events.effectCount', { n: ev.definition.effects.length }) }}</q-item-label>
         </q-item-section>
         <q-item-section side>

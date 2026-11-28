@@ -14,7 +14,8 @@ import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-
 import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
-import IconSelect from 'src/presentation/dynamic/designer/IconSelect.vue';
+import IconSelect, { MODULE_ICONS } from 'src/presentation/dynamic/designer/IconSelect.vue';
+import ShowCodesToggle from 'src/presentation/dynamic/designer/ShowCodesToggle.vue';
 import ChecksTab from 'src/presentation/dynamic/checks/ChecksTab.vue';
 import EventsTab from 'src/presentation/dynamic/events/EventsTab.vue';
 import LedgerTab from 'src/presentation/dynamic/ledger/LedgerTab.vue';
@@ -32,8 +33,10 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
@@ -254,6 +257,12 @@ function setTasksEnabled(tasksEnabled: boolean) {
 function setIcon(icon: string) {
   updateModule.mutate({ icon }, { onError: (e) => fail(e) });
 }
+// 「模組設定」收起時標題列的摘要：目前圖示與選單分區
+const settingsIcon = computed(() => mod.value?.icon || MODULE_ICONS[0]!);
+const settingsSummary = computed(() => [
+  MODULE_ICONS.includes(settingsIcon.value) ? t(`designer.icons.${settingsIcon.value}`) : null,
+  resolveI18n(mod.value?.section, locale.value),
+].filter(Boolean).join(' · '));
 // Blank in every locale clears the section: `section: undefined` overrides the current value and is dropped from the JSON body.
 const sectionDraft = ref<I18nText>({});
 watch(() => mod.value?.section, (s) => { sectionDraft.value = { ...s }; }, { immediate: true });
@@ -272,54 +281,79 @@ function saveSection() {
     <div v-else-if="query.isError.value" class="text-negative">{{ t('dynamic.loadFailed') }}</div>
     <div v-else-if="!mod" class="text-muted">{{ t('designer.loading') }}</div>
     <template v-else>
-      <div class="row items-center q-gutter-md q-mb-md">
+      <div class="row items-center q-gutter-sm q-mb-sm">
         <q-btn flat dense icon="arrow_back" to="/system/dynamic-modules" />
-        <div class="text-h6">{{ resolveI18n(mod.name, locale) }} <span class="text-caption">({{ mod.key }})</span></div>
+        <div class="text-h6">{{ resolveI18n(mod.name, locale) }} <span v-if="codes.show" class="text-caption">({{ mod.key }})</span></div>
         <q-badge>{{ t(`designer.moduleStatus.${mod.status}`) }}</q-badge>
         <q-space />
+        <ShowCodesToggle />
         <q-btn outline dense icon="download" :label="t('designer.template.export')" :loading="exporting" data-testid="export-template" @click="exportTemplate" />
         <q-btn
           v-if="canDelete && mod.status !== 'Active'" outline dense color="negative" icon="delete" :label="t('designer.delete.module')" data-testid="delete-module"
           @click="askDelete({ kind: 'module', key: mod.key }, resolveI18n(mod.name, locale))"
         />
-        <IconSelect :model-value="mod.icon ?? ''" :label="t('designer.icon')" style="min-width: 220px" @update:model-value="setIcon" />
-        <q-input
-          v-if="isExtension" :model-value="hostName" :label="t('designer.extension.hostEntity')" readonly outlined dense
-          style="min-width: 260px" data-testid="host-entity"
-        />
-        <q-select v-else :model-value="mod.titleFieldId ?? null" :options="titleSel.filtered.value" :label="t('designer.titleField')"
-          :hint="t('designer.titleFieldHint')" emit-value map-options outlined dense style="min-width: 260px"
-          data-testid="title-field" :error="!!errorFor(titleError, 'TitleFieldId') || undefined"
-          :error-message="errorFor(titleError, 'TitleFieldId')" @update:model-value="setTitle" use-input input-debounce="0" fill-input hide-selected @filter="titleSel.onFilter" @popup-hide="titleSel.reset">
-          <template #no-option><SelectNoOption /></template>
-        </q-select>
-        <div v-if="!mod.detailOf" style="max-width: min(320px, 100%)">
-          <q-toggle :model-value="mod.tasksEnabled !== false" :label="t('designer.tasksEnabled')" data-testid="tasks-enabled"
-            @update:model-value="setTasksEnabled" />
-          <div class="text-caption text-muted">{{ t('designer.tasksEnabledHint') }}</div>
+      </div>
+      <!-- 第一屏要留給正在改的分頁：模組設定每次進頁都收起 -->
+      <q-expansion-item dense class="q-mb-sm module-settings" data-testid="module-settings">
+        <template #header>
+          <q-item-section>{{ t('designer.moduleSettings') }}</q-item-section>
+          <q-item-section side class="module-settings__summary">
+            <div class="row no-wrap items-center text-muted text-caption" data-testid="module-settings-summary">
+              <q-icon :name="settingsIcon" size="sm" class="q-mr-xs" />
+              <span class="ellipsis">{{ settingsSummary }}</span>
+            </div>
+          </q-item-section>
+        </template>
+        <div class="q-pa-sm">
+          <div class="row items-center q-col-gutter-md">
+            <div class="col-12 col-sm-auto">
+              <IconSelect :model-value="mod.icon ?? ''" :label="t('designer.icon')" @update:model-value="setIcon" />
+            </div>
+            <div class="col-12 col-sm-6 col-md-4">
+              <q-input
+                v-if="isExtension" :model-value="hostName" :label="t('designer.extension.hostEntity')" readonly outlined dense
+                data-testid="host-entity"
+              />
+              <q-select v-else :model-value="mod.titleFieldId ?? null" :options="titleSel.filtered.value" :label="t('designer.titleField')"
+                :hint="t('designer.titleFieldHint')" emit-value map-options outlined dense
+                data-testid="title-field" :error="!!errorFor(titleError, 'TitleFieldId') || undefined"
+                :error-message="errorFor(titleError, 'TitleFieldId')" @update:model-value="setTitle" use-input input-debounce="0" fill-input hide-selected @filter="titleSel.onFilter" @popup-hide="titleSel.reset">
+                <template #no-option><SelectNoOption /></template>
+              </q-select>
+            </div>
+            <div v-if="!mod.detailOf" class="col-12 col-sm">
+              <q-toggle :model-value="mod.tasksEnabled !== false" :label="t('designer.tasksEnabled')" data-testid="tasks-enabled"
+                @update:model-value="setTasksEnabled" />
+              <div class="text-caption text-muted">{{ t('designer.tasksEnabledHint') }}</div>
+            </div>
+          </div>
+          <!-- 多語系輸入比一行高，展開「其他語系」會更高：自成一列靠上對齊，不撐高上面那列 -->
+          <div class="row items-start q-col-gutter-md q-mt-none">
+            <div class="col-12 col-md-6">
+              <I18nTextInput v-model="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="100" optional
+                data-testid="module-section" @change="saveSection" />
+            </div>
+          </div>
+          <div v-if="!isExtension" class="row items-start q-col-gutter-md q-mt-none">
+            <div class="col-12 col-md-6" data-testid="title-template-field">
+              <q-input v-model="templateDraft" :label="t('designer.titleTemplate')" outlined dense data-testid="title-template"
+                :hint="templatePreview ? t('designer.titleTemplatePreview', { text: templatePreview }) : t('designer.titleTemplateHint')"
+                :error="!!errorFor(templateError, 'TitleTemplate') || undefined" :error-message="errorFor(templateError, 'TitleTemplate')"
+                @change="saveTemplate" />
+            </div>
+            <div class="col-12 col-sm-6 col-md-3">
+              <q-select :model-value="null" :options="templateInsertSel.filtered.value" :label="t('designer.titleTemplateInsert')"
+                emit-value map-options outlined dense data-testid="title-template-insert"
+                use-input input-debounce="0" @filter="templateInsertSel.onFilter" @popup-hide="templateInsertSel.reset"
+                @update:model-value="insertTemplateField">
+                <template #no-option><SelectNoOption /></template>
+              </q-select>
+            </div>
+          </div>
         </div>
-      </div>
-      <!-- 多語系輸入比一行高，展開「其他語系」會更高：自成一列靠上對齊，不撐高上面那列 -->
-      <div class="row items-start q-gutter-md q-mb-md">
-        <I18nTextInput v-model="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="100" optional
-          class="col-grow" style="min-width: 220px; max-width: min(520px, 100%)" data-testid="module-section" @change="saveSection" />
-      </div>
-      <div v-if="!isExtension" class="row items-start q-gutter-md q-mb-md">
-        <div class="col-grow" style="min-width: 220px; max-width: min(520px, 100%)" data-testid="title-template-field">
-          <q-input v-model="templateDraft" :label="t('designer.titleTemplate')" outlined dense data-testid="title-template"
-            :hint="templatePreview ? t('designer.titleTemplatePreview', { text: templatePreview }) : t('designer.titleTemplateHint')"
-            :error="!!errorFor(templateError, 'TitleTemplate') || undefined" :error-message="errorFor(templateError, 'TitleTemplate')"
-            @change="saveTemplate" />
-        </div>
-        <q-select :model-value="null" :options="templateInsertSel.filtered.value" :label="t('designer.titleTemplateInsert')"
-          emit-value map-options outlined dense style="min-width: 180px" data-testid="title-template-insert"
-          use-input input-debounce="0" @filter="templateInsertSel.onFilter" @popup-hide="templateInsertSel.reset"
-          @update:model-value="insertTemplateField">
-          <template #no-option><SelectNoOption /></template>
-        </q-select>
-      </div>
+      </q-expansion-item>
 
-      <q-tabs v-model="tab" dense align="left" class="q-mb-md" data-testid="designer-tabs">
+      <q-tabs v-model="tab" dense align="left" outside-arrows mobile-arrows data-testid="designer-tabs">
         <q-tab name="fields" :label="t('designer.fieldsTab')" />
         <q-tab name="rules" :label="t('designer.rules.tab')" data-testid="tab-rules" />
         <q-tab v-if="!mod?.detailOf" name="taskRules" :label="t('taskRules.tab')" data-testid="tab-task-rules" />
@@ -333,6 +367,7 @@ function saveSection() {
         <q-tab name="permissions" :label="t('designer.permissions.tab')" data-testid="tab-permissions" />
         <q-tab name="preview" :label="t('designer.preview.tab')" data-testid="tab-preview" />
       </q-tabs>
+      <div class="text-caption text-muted q-mt-xs q-mb-sm" data-testid="tab-purpose">{{ t(`designer.tabPurpose.${tab}`) }}</div>
       <q-tab-panels v-model="tab" animated keep-alive>
         <q-tab-panel name="fields" class="q-pa-none">
         <div class="row q-col-gutter-md">
@@ -377,7 +412,7 @@ function saveSection() {
                     {{ resolveI18n(f.label, locale) }}
                     <q-badge v-if="f.status === 'Inactive'" color="muted" class="q-ml-sm">{{ t('designer.fieldInactive') }}</q-badge>
                   </q-item-label>
-                  <q-item-label caption>{{ typeLabel(f) }} · {{ f.key }}</q-item-label>
+                  <q-item-label caption>{{ typeLabel(f) }}<template v-if="codes.show"> · {{ f.key }}</template></q-item-label>
                 </q-item-section>
                 <q-item-section side>
                   <RowActionMenu
@@ -479,3 +514,7 @@ function saveSection() {
     </template>
   </q-page>
 </template>
+
+<style scoped>
+.module-settings__summary { min-width: 0; max-width: 60%; }
+</style>

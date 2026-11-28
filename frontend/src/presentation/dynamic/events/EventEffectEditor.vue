@@ -14,6 +14,7 @@ import type { ModuleDetail } from 'src/domain/dynamic/types';
 import { copySource, fieldOptions } from 'src/presentation/dynamic/designer/field-options';
 import type { ModuleSummary } from 'src/services/api/dynamic-api';
 import EventSetRow from './EventSetRow.vue';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 type Option = { value: string; label: string };
 /** The system fills these in, so a mapping cannot write them. */
@@ -34,6 +35,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ 'update:modelValue': [effect: EffectDraft]; remove: [] }>();
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const setError = (i: number) => { const m = props.errors?.set.get(i); return m && joinList(m); };
 
 const e = computed(() => props.modelValue);
@@ -62,7 +64,7 @@ const headerOptions = computed(() => fieldOptions(props.sourceModule, locale.val
 const lineOptions = computed(() => fieldOptions(eachModule.data.value as ModuleDetail | undefined, locale.value, copySource));
 const targetFieldOf = (fieldId: number | null) => target.data.value?.blocks.flatMap((b) => b.fields).find((f) => f.id === fieldId);
 
-const eventOptions = computed<Option[]>(() => props.events.map((ev) => ({ value: ev.key, label: `${resolveI18n(ev.name, locale.value)} (${ev.key})` })));
+const eventOptions = computed<Option[]>(() => props.events.map((ev) => ({ value: ev.key, label: codes.show ? `${resolveI18n(ev.name, locale.value)} (${ev.key})` : resolveI18n(ev.name, locale.value) })));
 const effectOptions = computed<Option[]>(() => (props.events.find((ev) => ev.key === e.value.ofEvent)?.definition.effects ?? [])
   .filter((x) => x.kind === 'create' && x.targetModuleKey === e.value.targetModuleKey).map((x) => ({ value: x.code, label: x.code })));
 
@@ -84,7 +86,7 @@ const argsText = computed(() => (e.value.custom?.args === undefined ? '' : JSON.
 <template>
   <q-card flat bordered class="q-pa-md" :data-testid="`effect-${index}`">
     <div class="row items-center no-wrap q-mb-sm">
-      <div class="text-subtitle2 ellipsis">#{{ index + 1 }} {{ e.code }}</div>
+      <div class="text-subtitle2 ellipsis">#{{ index + 1 }} {{ codes.show ? e.code : '' }}</div>
       <q-space />
       <q-btn flat dense round icon="delete" color="negative" :title="t('events.removeEffect')" :disable="disabled" :data-testid="id('remove')" @click="emit('remove')" />
     </div>

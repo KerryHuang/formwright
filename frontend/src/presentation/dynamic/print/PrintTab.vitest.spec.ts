@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { DesignerField, ModuleDetail, PrintTemplateDefinition } from 'src/domain/dynamic/types';
 import { setLocaleSettings } from 'src/i18n/locale-settings';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import PrintTab from './PrintTab.vue';
 
@@ -105,5 +106,15 @@ describe('PrintTab', () => {
   it('explains that detail modules have no templates of their own', async () => {
     const w = await mountTab(mod({ detailOf: 'order' }));
     expect(w.find('[data-testid="print-unsupported"]').exists()).toBe(true);
+  });
+
+  it('清單的範本代碼只在打開「顯示代碼」時列出，停用標示照舊（ux1 #140）', async () => {
+    const w = await mountTab(mod(), true, [{ ...tpl, active: false }]);
+    const row = () => w.find('[data-testid="print-item-sheet"]').text();
+    expect(row()).not.toContain('sheet');
+    expect(row()).toContain(zhTW.print.inactive);
+    useDesignerCodesStore().show = true;
+    await flushPromises();
+    expect(row()).toContain(`sheet · ${zhTW.print.inactive}`);
   });
 });

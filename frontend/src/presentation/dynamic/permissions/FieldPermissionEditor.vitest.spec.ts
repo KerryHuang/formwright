@@ -1,9 +1,11 @@
 import { mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
 import * as quasar from 'quasar';
 import { describe, expect, it } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import type { DesignerField, Group, ModulePermissions } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import FieldPermissionEditor from './FieldPermissionEditor.vue';
 
 const groups: Group[] = [
@@ -28,7 +30,7 @@ function mountEditor(modelValue = base(), errors?: Record<string, string[]>) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   return mount(FieldPermissionEditor, {
     props: { modelValue, fields, groups, titleFieldId: 10, readonly: false, errors },
-    global: { plugins: [[quasar.Quasar, { components: quasar }], i18n] },
+    global: { plugins: [[quasar.Quasar, { components: quasar }], i18n, createPinia()] },
   });
 }
 const sel = (w: ReturnType<typeof mountEditor>, id: string) => {
@@ -100,12 +102,17 @@ describe('FieldPermissionEditor', () => {
     const box = (w: ReturnType<typeof mountEditor>, id: string) =>
       w.findAllComponents(quasar.QCheckbox).find((c) => c.attributes('data-testid') === id || c.find(`[data-testid="${id}"]`).exists())!;
 
-    it('lists only restricted fields; app-given groups are ticked and locked, manual ones can be unticked', () => {
+    it('lists only restricted fields; app-given groups are ticked and locked, manual ones can be unticked', async () => {
       const w = mountEditor(withGrants());
       expect(w.find('[data-testid="field-grants"]').text()).toContain('欄11');
       expect(w.find('[data-testid="field-grants"]').text()).not.toContain('欄10');
       expect(box(w, 'fg-11-1').props('modelValue')).toBe(true);
       expect(box(w, 'fg-11-1').props('disable')).toBe(true);
+      // 積木包代碼只在打開「顯示代碼」時列出（ux1 #140）
+      expect(box(w, 'fg-11-1').text()).toContain(zhTW.designer.permissions.grantedByAppHidden);
+      expect(box(w, 'fg-11-1').text()).not.toContain('crm');
+      useDesignerCodesStore().show = true;
+      await w.vm.$nextTick();
       expect(box(w, 'fg-11-1').text()).toContain('（來自 crm）');
       expect(box(w, 'fg-11-2').props('modelValue')).toBe(false);
       expect(box(w, 'fg-11-3').props('modelValue')).toBe(true);

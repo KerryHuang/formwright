@@ -14,6 +14,7 @@ import ApprovalFlowsTab from 'src/presentation/dynamic/approval-designer/Approva
 import WorkflowTab from 'src/presentation/dynamic/workflow/WorkflowTab.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
 import TaskRulesTab from 'src/presentation/dynamic/tasks/TaskRulesTab.vue';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import ModuleEditorPage from './ModuleEditorPage.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getModule: vi.fn(), updateModule: vi.fn(), entities: vi.fn(), getPreviewSchema: vi.fn(), exportTemplate: vi.fn(), deleteCheck: vi.fn(), deleteTarget: vi.fn(), getMe: vi.fn(),
@@ -34,9 +35,11 @@ async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = t
   await router.push(url);
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(ModuleEditorPage))) };
+  const pinia = createPinia();
+  useIdentityStore(pinia).setSession('amy');
   const w = mount(Host, {
     global: {
-      plugins: [createPinia(), [quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n,
+      plugins: [pinia, [quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n,
         [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
     },
   });
@@ -47,6 +50,7 @@ async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = t
 describe('ModuleEditorPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
 
@@ -485,6 +489,100 @@ describe('ModuleEditorPage', () => {
       await flushPromises();
       expect(api.addBlock).toHaveBeenCalledWith('m', expect.objectContaining({ 'zh-TW': '新區塊' }));
       expect(api.addBlock.mock.calls[0]).toHaveLength(2);
+      w.unmount();
+    });
+  });
+
+  describe('分頁用途說明（ux1 #140）', () => {
+    it('分頁列下方一行寫目前分頁做什麼，切分頁跟著換', async () => {
+      api.getEvents.mockResolvedValue([]);
+      api.getChecks.mockResolvedValue([]);
+      api.getLedger.mockRejectedValue({ status: 404 });
+      api.getWorkflow.mockRejectedValue({ status: 404 });
+      api.getApprovalFlows.mockResolvedValue([]);
+      api.getModules.mockResolvedValue([]);
+      api.getTaskRules.mockResolvedValue([]);
+      const w = await mountPage();
+      const purpose = () => w.get('[data-testid="tab-purpose"]');
+      expect(purpose().text()).toBe(zhTW.designer.tabPurpose.fields);
+      expect(purpose().classes()).toEqual(expect.arrayContaining(['text-caption', 'text-muted']));
+      const tabs = w.findAllComponents(quasar.QTab);
+      expect(tabs).toHaveLength(12);
+      for (const tab of tabs) {
+        const name = tab.props('name') as keyof typeof zhTW.designer.tabPurpose;
+        await tab.trigger('click');
+        await flushPromises();
+        expect(zhTW.designer.tabPurpose[name], name).toBeTruthy();
+        expect(purpose().text()).toBe(zhTW.designer.tabPurpose[name]);
+      }
+      w.unmount();
+    });
+
+    it('分頁列箭頭放在外側、手機也顯示', async () => {
+      const w = await mountPage();
+      const tabs = w.getComponent(quasar.QTabs);
+      expect(tabs.props('outsideArrows')).toBe(true);
+      expect(tabs.props('mobileArrows')).toBe(true);
+      w.unmount();
+    });
+  });
+
+  describe('模組設定收起（ux1 #140）', () => {
+    const settings = (w: Awaited<ReturnType<typeof mountPage>>) => w.get('[data-testid="module-settings"]');
+
+    it('預設收起，六項設定都在裡面，摘要寫目前圖示與選單分區', async () => {
+      const w = await mountPage({ ...detail, icon: 'local_shipping', section: { 'zh-TW': '銷售' } });
+      const box = settings(w);
+      expect((box.get('.q-expansion-item__content').element as HTMLElement).style.display).toBe('none');
+      for (const id of ['icon-select', 'title-field', 'tasks-enabled', 'module-section', 'title-template', 'title-template-insert']) {
+        expect(box.find(`.q-expansion-item__content [data-testid="${id}"]`).exists(), id).toBe(true);
+      }
+      const summary = box.get('[data-testid="module-settings-summary"]');
+      expect(summary.text()).toContain(zhTW.designer.icons.local_shipping);
+      expect(summary.text()).toContain('銷售');
+      expect(summary.findComponent(quasar.QIcon).props('name')).toBe('local_shipping');
+      w.unmount();
+    });
+
+    it('展開不記憶：重新進頁還是收起', async () => {
+      const w = await mountPage();
+      await settings(w).get('.q-item').trigger('click');
+      await flushPromises();
+      expect((settings(w).get('.q-expansion-item__content').element as HTMLElement).style.display).toBe('');
+      w.unmount();
+      const again = await mountPage();
+      expect((settings(again).get('.q-expansion-item__content').element as HTMLElement).style.display).toBe('none');
+      again.unmount();
+    });
+  });
+
+  describe('顯示代碼（ux1 #140）', () => {
+    const withField: ModuleDetail = { ...detail, key: 'purchase-order', blocks: [{
+      id: 1, label: { 'zh-TW': 'b' }, sequence: 1, collapsed: false, columns: 2,
+      fields: [{ id: 5, key: 'f_5', type: 'text', label: { 'zh-TW': '單號' }, blockId: 1, sequence: 1, status: 'Active',
+        config: { required: false, readOnly: false, showInList: false, isFilterable: false, isSortable: false }, options: [] }],
+    }] };
+
+    it('預設關：標題沒有模組代碼、欄位列只寫型別；打開後都顯示並記在這個使用者名下', async () => {
+      const w = await mountPage(withField);
+      expect(w.text()).not.toContain('purchase-order');
+      expect(w.get('[data-testid="field-5"]').text()).not.toContain('f_5');
+      expect(w.get('[data-testid="field-5"]').text()).toContain(zhTW.designer.types.text);
+      await w.get('[data-testid="show-codes"]').trigger('click');
+      await flushPromises();
+      expect(w.text()).toContain('(purchase-order)');
+      expect(w.get('[data-testid="field-5"]').text()).toContain(`${zhTW.designer.types.text} · f_5`);
+      expect(localStorage.getItem('formwright:designer-show-codes:amy')).toBe('true');
+      w.unmount();
+      const again = await mountPage(withField);
+      expect(again.get('[data-testid="field-5"]').text()).toContain('f_5');
+      again.unmount();
+    });
+
+    it('localStorage 壞資料當關', async () => {
+      localStorage.setItem('formwright:designer-show-codes:amy', '{oops');
+      const w = await mountPage(withField);
+      expect(w.get('[data-testid="field-5"]').text()).not.toContain('f_5');
       w.unmount();
     });
   });

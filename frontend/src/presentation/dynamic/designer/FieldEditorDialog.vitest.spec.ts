@@ -11,6 +11,7 @@ import vi18n from 'shared/i18n/vi/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { setLocaleSettings } from 'src/i18n/locale-settings';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import FieldEditorDialog from './FieldEditorDialog.vue';
 
 const field = (type: FieldType): DesignerField => ({
@@ -562,6 +563,17 @@ describe('FieldEditorDialog', () => {
       await sel(w, 'ref-kind').vm.$emit('update:modelValue', 'entity');
       await flushPromises();
       expect(keysOf(sel(w, 'ref-target'))).toEqual(['test.entity']);
+      w.unmount();
+    });
+
+    it('目標模組選項的代碼只在打開「顯示代碼」時列出（ux1 #140）', async () => {
+      const w = mountDialog({ field: refField() });
+      await flushPromises();
+      const labels = () => (sel(w, 'ref-target').props('options') as { label: string }[]).map((o) => o.label);
+      expect(labels()).toEqual(['客戶模組']);
+      useDesignerCodesStore().show = true;
+      await flushPromises();
+      expect(labels()).toEqual(['客戶模組 (cust)']);
       w.unmount();
     });
 
@@ -1171,5 +1183,26 @@ describe('FieldEditorDialog 必填語系（政策 locale.requiredText）', () =>
     expect(spy).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('en-US 必填');
     w.unmount();
+  });
+
+  describe('代碼收進「進階」（ux1 #140）', () => {
+    it('編輯時對話框底部有收起的「進階」，裡面唯讀顯示欄位代碼', async () => {
+      const w = mountDialog({ field: field('text') });
+      await flushPromises();
+      const box = q('field-advanced')!;
+      expect(box.textContent).toContain(zhTW.designer.advanced);
+      expect((box.querySelector('.q-expansion-item__content') as HTMLElement).style.display).toBe('none');
+      const input = box.querySelector('input') as HTMLInputElement;
+      expect(input.value).toBe('f_5');
+      expect(input.readOnly).toBe(true);
+      w.unmount();
+    });
+
+    it('新增時還沒有代碼，不顯示「進階」', async () => {
+      const w = mountDialog({});
+      await flushPromises();
+      expect(q('field-advanced')).toBeNull();
+      w.unmount();
+    });
   });
 });

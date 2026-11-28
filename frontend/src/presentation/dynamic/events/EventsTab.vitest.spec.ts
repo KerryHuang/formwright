@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { ModuleEvent } from 'src/domain/dynamic/events-ledger';
 import type { DesignerField, ModuleDetail } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import EventsTab from './EventsTab.vue';
 
@@ -115,5 +116,14 @@ describe('EventsTab', () => {
     await flushPromises();
     expect($('event-key')).toBeNull();
     expect($('event-delete-confirm')).not.toBeNull();
+  });
+
+  it('代碼只在打開「顯示代碼」時列出（ux1 #140）', async () => {
+    const w = await mountTab([event()]);
+    const row = () => w.find('[data-testid="event-row-ship-post"]').text();
+    expect(row()).not.toContain('ship-post');
+    useDesignerCodesStore().show = true;
+    await flushPromises();
+    expect(row()).toContain('ship-post');
   });
 });

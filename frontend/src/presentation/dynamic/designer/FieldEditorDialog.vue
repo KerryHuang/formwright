@@ -25,10 +25,12 @@ import { copySource, copyTarget, fieldOptions } from './field-options';
 import I18nTextInput from './I18nTextInput.vue';
 import OptionEditor from './OptionEditor.vue';
 import { rollupTainted, toSchemaFields } from './schema-fields';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 const props = defineProps<{ modelValue: boolean; moduleKey: string; blockId: number; field?: DesignerField }>();
 const emit = defineEmits<{ 'update:modelValue': [open: boolean]; created: [field: DesignerField] }>();
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const $q = useQuasar();
 
 const TYPES: FieldType[] = [
@@ -209,7 +211,7 @@ const refKindOptions = computed(() => (['module', 'entity'] as const)
   .map((v) => ({ value: v, label: t(v === 'module' ? 'designer.reference.targetKindModule' : 'designer.reference.targetKindEntity') })));
 const refTargetOptions = computed(() => form.refKind === 'module'
   ? (modulesQuery.data.value ?? []).filter((m) => m.kind !== 'extension' && !m.detailOf)
-    .map((m) => ({ value: m.key, label: `${resolveI18n(m.name, locale.value)} (${m.key})` }))
+    .map((m) => ({ value: m.key, label: codes.show ? `${resolveI18n(m.name, locale.value)} (${m.key})` : resolveI18n(m.name, locale.value) }))
   : (entitiesQuery.data.value ?? []).map((e) => ({ value: e.key, label: resolveI18n(e.name, locale.value) })));
 const relationOptions = computed(() => (['lookup', 'detail'] as const)
   .map((v) => ({ value: v, label: t(v === 'lookup' ? 'designer.reference.relationLookup' : 'designer.reference.relationDetail') })));
@@ -539,6 +541,10 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
         </div>
 
         <OptionEditor v-if="hasOptions && field" :module-key="moduleKey" :field-id="field.id" :options="field.options" />
+
+        <q-expansion-item v-if="field" :label="t('designer.advanced')" dense-toggle data-testid="field-advanced">
+          <q-input :model-value="field.key" :label="t('designer.key')" readonly outlined dense class="q-mt-sm" />
+        </q-expansion-item>
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat :label="t('designer.close')" @click="emit('update:modelValue', false)" />

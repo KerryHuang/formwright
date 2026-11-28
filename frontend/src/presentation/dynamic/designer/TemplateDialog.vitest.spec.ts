@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { dynamicApi, type TemplateSummary } from 'src/services/api/dynamic-api';
 import TemplateDialog from './TemplateDialog.vue';
 
@@ -109,6 +110,18 @@ describe('TemplateDialog', () => {
     await click('template-create');
     expect(q('template-error')!.textContent).toContain('模組「line」：模組代碼已存在');
     expect(router.currentRoute.value.path).toBe('/');
+    w.unmount();
+  });
+
+  it('模組卡片標題：預設寫模組名稱，打開「顯示代碼」寫範本代碼；必填的代碼欄照常顯示（ux1 #140）', async () => {
+    const w = await mountDialog();
+    await click('template-sales');
+    const title = () => q('module-card-order')!.querySelector('.text-subtitle2')!.textContent!.trim();
+    expect(title()).toBe('訂單');
+    expect((q('module-key-order') as HTMLInputElement).value).toBe('order');
+    useDesignerCodesStore().show = true;
+    await flushPromises();
+    expect(title()).toBe('order');
     w.unmount();
   });
 });

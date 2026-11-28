@@ -8,6 +8,7 @@ import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import ModuleListPage from './ModuleListPage.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({
@@ -30,10 +31,12 @@ async function mountPage(modules: unknown[] = [], add = true, edit = true) {
   await router.push('/');
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(ModuleListPage))) };
+  const pinia = createPinia();
+  useIdentityStore(pinia).setSession('amy');
   const w = mount(Host, {
     attachTo: document.body,
     global: {
-      plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], router, i18n, createPinia(),
+      plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], router, i18n, pinia,
         [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
     },
   });
@@ -46,7 +49,7 @@ const button = (text: string) => [...document.body.querySelectorAll('button')].f
 async function fillExtension(w: Awaited<ReturnType<typeof mountPage>>) {
   (q('new-module') as HTMLElement).click();
   await flushPromises();
-  const key = document.body.querySelector('input:not([type=file])') as HTMLInputElement;
+  const key = document.body.querySelector('.q-dialog input:not([type=file])') as HTMLInputElement;
   key.value = 'entity-ext';
   key.dispatchEvent(new Event('input'));
   await w.findComponent({ name: 'I18nTextInput' }).vm.$emit('update:modelValue', { 'zh-TW': '實體擴充' });
@@ -71,7 +74,7 @@ describe('ModuleListPage create dialog', () => {
   async function createNamed(w: Awaited<ReturnType<typeof mountPage>>, name: string) {
     (q('new-module') as HTMLElement).click();
     await flushPromises();
-    const key = document.body.querySelector('input:not([type=file])') as HTMLInputElement;
+    const key = document.body.querySelector('.q-dialog input:not([type=file])') as HTMLInputElement;
     key.value = 'mine';
     key.dispatchEvent(new Event('input'));
     await w.findComponent({ name: 'I18nTextInput' }).vm.$emit('update:modelValue', { 'zh-TW': name });
@@ -134,7 +137,7 @@ describe('ModuleListPage create dialog', () => {
     (q('new-module') as HTMLElement).click();
     await flushPromises();
     expect(q('host-entity')).toBeNull();
-    const key = document.body.querySelector('input:not([type=file])') as HTMLInputElement;
+    const key = document.body.querySelector('.q-dialog input:not([type=file])') as HTMLInputElement;
     key.value = 'plain-mod';
     key.dispatchEvent(new Event('input'));
     await w.findComponent({ name: 'I18nTextInput' }).vm.$emit('update:modelValue', { 'zh-TW': '一般' });
@@ -151,7 +154,7 @@ describe('ModuleListPage create dialog', () => {
     const fill = async (w: Awaited<ReturnType<typeof mountPage>>, key: string, section: string) => {
       (q('new-module') as HTMLElement).click();
       await flushPromises();
-      const input = document.body.querySelector('input:not([type=file])') as HTMLInputElement;
+      const input = document.body.querySelector('.q-dialog input:not([type=file])') as HTMLInputElement;
       input.value = key;
       input.dispatchEvent(new Event('input'));
       await w.findComponent({ name: 'I18nTextInput' }).vm.$emit('update:modelValue', { 'zh-TW': '名' });
@@ -186,6 +189,39 @@ describe('ModuleListPage create dialog', () => {
     const body = api.createModule.mock.calls[0]![0];
     expect(body.kind).toBe('standalone');
     expect(body).not.toHaveProperty('hostEntityKey');
+    w.unmount();
+  });
+});
+
+describe('ModuleListPage 顯示代碼（ux1 #140）', () => {
+  const modules = [{ id: 1, key: 'purchase-order', programCode: 'DYN00042', name: { 'zh-TW': '採購單' }, status: 'Active', version: 1 }];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = '';
+    localStorage.clear();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  const headers = () => [...document.body.querySelectorAll('th')].map((h) => h.textContent!.trim());
+
+  it('預設關：沒有代碼欄與程式代碼欄；打開後都顯示並記住', async () => {
+    const w = await mountPage(modules);
+    expect(headers()).not.toContain(zhTW.designer.key);
+    expect(headers()).not.toContain(zhTW.designer.programCode);
+    expect(document.body.textContent).not.toContain('purchase-order');
+    expect(document.body.textContent).not.toContain('DYN00042');
+    (q('show-codes') as HTMLElement).click();
+    await flushPromises();
+    expect(headers()).toEqual(expect.arrayContaining([zhTW.designer.key, zhTW.designer.programCode]));
+    expect(document.body.textContent).toContain('purchase-order');
+    expect(document.body.textContent).toContain('DYN00042');
+    expect(localStorage.getItem('formwright:designer-show-codes:amy')).toBe('true');
+    w.unmount();
+  });
+
+  it('另一頁打開過（同一個儲存值）進清單就是開的', async () => {
+    localStorage.setItem('formwright:designer-show-codes:amy', 'true');
+    const w = await mountPage(modules);
+    expect(headers()).toContain(zhTW.designer.programCode);
     w.unmount();
   });
 });
@@ -304,6 +340,7 @@ describe('ModuleListPage on a phone', () => {
   afterEach(() => resize(1366));
 
   it('renders cards with the detail badge and labelled values; wide screens keep the table', async () => {
+    localStorage.setItem('formwright:designer-show-codes:amy', 'true');
     const w = await mountPage(modules);
     await resize(390);
     expect(document.body.querySelector('table')).toBeNull();

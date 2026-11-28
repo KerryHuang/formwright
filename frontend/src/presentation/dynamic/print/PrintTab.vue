@@ -11,9 +11,11 @@ import { enabledLocales } from 'src/i18n/locale-settings';
 import type { Locale, ModuleDetail, PrintTemplateDefinition } from 'src/domain/dynamic/types';
 import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 const props = defineProps<{ module: ModuleDetail }>();
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const $q = useQuasar();
 
 // 只列啟用語系（判斷 14）；停用語系已存的名稱保留不刪
@@ -101,7 +103,9 @@ function removeTemplate() {
         >
           <q-item-section>
             <q-item-label>{{ resolveI18n(tpl.name, locale) || tpl.key }}</q-item-label>
-            <q-item-label caption>{{ tpl.key }}<template v-if="!tpl.active"> · {{ t('print.inactive') }}</template></q-item-label>
+            <q-item-label v-if="codes.show || !tpl.active" caption>
+              {{ [codes.show ? tpl.key : null, tpl.active ? null : t('print.inactive')].filter(Boolean).join(' · ') }}
+            </q-item-label>
           </q-item-section>
         </q-item>
         <q-item v-if="!templates.length"><q-item-section class="text-muted">{{ t('print.none') }}</q-item-section></q-item>

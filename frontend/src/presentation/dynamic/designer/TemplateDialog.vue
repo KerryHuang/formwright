@@ -12,9 +12,11 @@ import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { check, uncheck } from 'src/presentation/dynamic/designer/template-selection';
 import type { TemplateFieldSummary, TemplateSummary } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 const open = defineModel<boolean>({ required: true });
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const router = useRouter();
 const templates = useTemplates();
 const instantiate = useInstantiateTemplate();
@@ -105,7 +107,7 @@ function submit() {
         <q-card v-for="m in picked.modules" :key="m.code" flat bordered :data-testid="`module-card-${m.code}`">
           <q-card-section class="q-gutter-sm">
             <div class="text-subtitle2">
-              {{ m.code }}
+              {{ codes.show ? m.code : resolveI18n(m.name, locale) }}
               <q-badge v-if="m.detailOf" outline color="primary" class="q-ml-sm">{{ t('designer.template.detailOf', { header: headerName(m.detailOf) }) }}</q-badge>
             </div>
             <q-input v-model="forms[m.code]!.key" :label="t('designer.key')" outlined dense :data-testid="`module-key-${m.code}`" />

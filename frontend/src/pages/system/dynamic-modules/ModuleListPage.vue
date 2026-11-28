@@ -14,28 +14,31 @@ import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import TemplateDialog from 'src/presentation/dynamic/designer/TemplateDialog.vue';
 import IconSelect, { MODULE_ICONS } from 'src/presentation/dynamic/designer/IconSelect.vue';
+import ShowCodesToggle from 'src/presentation/dynamic/designer/ShowCodesToggle.vue';
 import { dynamicApi, type ModuleSummary } from 'src/services/api/dynamic-api';
 import RowActionMenu from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 const KEY_RE = /^[a-z][a-z0-9-]{1,39}$/;
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 const $q = useQuasar();
 const router = useRouter();
 const modules = useModules();
 const forbidden = computed(() => isForbidden(modules.error.value));
 
-const columns = computed<QTableColumn<ModuleSummary>[]>(() => [
+const columns = computed(() => ([
   { name: 'key', label: t('designer.key'), align: 'left', field: 'key' },
   { name: 'name', label: t('designer.name'), align: 'left', field: (m) => resolveI18n(m.name, locale.value) },
   { name: 'programCode', label: t('designer.programCode'), align: 'left', field: 'programCode' },
   { name: 'status', label: t('designer.status'), align: 'left', field: (m) => t(`designer.moduleStatus.${m.status}`) },
   { name: 'version', label: t('designer.version'), align: 'right', field: 'version' },
   { name: 'actions', label: '', align: 'right', field: 'key' },
-]);
+] satisfies QTableColumn<ModuleSummary>[]).filter((c) => codes.show || (c.name !== 'key' && c.name !== 'programCode')));
 
 /** 點整列進設計器：hover、手指與第一欄連結色 */
 const rowClass = () => 'row-clickable';
@@ -132,9 +135,10 @@ async function submit() {
 <template>
   <q-page padding>
     <ForbiddenNotice v-if="forbidden" />
-    <div v-else class="row items-center q-mb-md">
+    <div v-else class="row items-center q-gutter-y-sm q-mb-md">
       <div class="text-h6">{{ t('designer.modules') }}</div>
       <q-space />
+      <ShowCodesToggle class="q-mr-md" />
       <template v-if="canAdd">
         <q-btn outline color="primary" icon="upload_file" class="q-mr-sm" :label="t('designer.template.import')" data-testid="import-template" @click="fileInput?.click()" />
         <q-btn v-if="canInstantiate" outline color="primary" icon="library_add" class="q-mr-sm" :label="t('designer.template.fromTemplate')" data-testid="from-template" @click="templateDialog = true" />

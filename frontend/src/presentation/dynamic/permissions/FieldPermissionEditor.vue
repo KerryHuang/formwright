@@ -7,6 +7,7 @@ import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import type { DesignerField, Group, ModulePermissions } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
+import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
 type Access = 'default' | 'readOnly' | 'hidden';
 
@@ -21,6 +22,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ 'update:modelValue': [value: ModulePermissions] }>();
 const { t, locale } = useI18n();
+const codes = useDesignerCodesStore();
 
 const activeFields = computed(() => props.fields.filter((f) => f.status === 'Active'));
 const optionFields = computed(() => activeFields.value.filter((f) => f.type === 'enum' || f.type === 'multienum'));
@@ -146,7 +148,7 @@ const optionError = (optionId: number) => {
                 >
                   {{ resolveI18n(g.name, locale) }}
                   <span v-if="grantSourceOf(r.v.fieldId, g.id)" class="text-caption text-muted">
-                    {{ t('designer.permissions.grantedByApp', { app: grantSourceOf(r.v.fieldId, g.id)!.appKey ?? '' }) }}
+                    {{ codes.show ? t('designer.permissions.grantedByApp', { app: grantSourceOf(r.v.fieldId, g.id)!.appKey ?? '' }) : t('designer.permissions.grantedByAppHidden') }}
                   </span>
                 </q-checkbox>
               </div>
