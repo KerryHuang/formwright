@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Dialog, Notify } from 'quasar';
-import { computed, reactive, watch } from 'vue';
+import { Dialog, Notify, useQuasar } from 'quasar';
+import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthOptions } from 'src/application/dynamic/queries/auth-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useSaveSystemPolicy, useSystemPolicies } from 'src/application/dynamic/queries/policies-queries';
@@ -28,10 +29,14 @@ const fixedAdmins = (p: SystemPolicy) => p.code === TWO_FACTOR_REQUIRE_ADMINS &&
 // 只收群組的收件人政策（auth.twoFactorGroups）：選項只列群組
 const optionsFor = (p: SystemPolicy) => (p.groupsOnly ? recipientOptions.value.filter((o) => o.value.startsWith('group:')) : recipientOptions.value);
 
-/** 草稿＝沒設時看到出廠值；存檔失敗時保留，讓使用者改。 */
+/** 草稿＝沒設時看到預設值；存檔失敗時保留，讓使用者改。 */
 const drafts = reactive<Record<string, PolicyValue>>({});
+/** 按過「恢復預設值」、還沒儲存：儲存時送 null 清掉設定。 */
+const resets = reactive<Record<string, boolean>>({});
 const errors = reactive<Record<string, string>>({});
 const invalid = reactive<Record<string, boolean>>({});
+/** 換掉編輯器（丟掉打到一半的文字）用的序號。 */
+const editorSeq = reactive<Record<string, number>>({});
 const groups = computed(() => groupByCategory(policies.data.value ?? []));
 watch(() => policies.data.value, (list) => {
   for (const p of list ?? []) if (!(p.code in drafts)) drafts[p.code] = p.value ?? p.factory;
@@ -39,38 +44,103 @@ watch(() => policies.data.value, (list) => {
 
 const nameKey = (code: string) => `policies.items.${code}.name`;
 const helpKey = (code: string) => `policies.items.${code}.help`;
-const dirty = (p: SystemPolicy) => !invalid[p.code] && !samePolicyValue(drafts[p.code], p.effective);
+const locked = (p: SystemPolicy) => readonlyRow(p) || fixedAdmins(p);
+/** 有還沒儲存的改動（含清空到不能送出的欄位）：切分類前要確認。 */
+const changed = (p: SystemPolicy) => !locked(p) && (!!resets[p.code] || !!invalid[p.code] || !samePolicyValue(drafts[p.code], p.effective));
+/** 這次儲存要送出的項目。 */
+const dirty = (p: SystemPolicy) => changed(p) && !invalid[p.code];
 
-const TIME_ZONE = 'locale.timeZone';
-
-/** 改營運時區前先確認（設計 §3.5）；成功後本頁立即換用新偏移，其他分頁由 useBusinessTimeWatch 要求重新整理。 */
-function submit(p: SystemPolicy, value: PolicyValue | null) {
-  // 存檔後自己要立刻綁定雙因素（§8.7）：先確認
-  const m = me.data.value;
-  const effective = Object.fromEntries((policies.data.value ?? []).map((x) => [x.code, x.effective]));
-  if (m && operatorMustEnrollAfterSave(p.code, value, p.factory, effective, m)) {
-    Dialog.create({ message: t('policies.twoFactorSelfWarning'), cancel: true, persistent: true, ok: { label: t('policies.confirm') } })
-      .onOk(() => send(p, value));
-    return;
-  }
-  if (p.code !== TIME_ZONE) return send(p, value);
-  Dialog.create({ message: t('policies.timeZoneWarning'), cancel: true, persistent: true, ok: { label: t('policies.confirm') } })
-    .onOk(() => send(p, value));
+function setDraft(p: SystemPolicy, value: PolicyValue) {
+  if (!samePolicyValue(drafts[p.code], value)) resets[p.code] = false;
+  drafts[p.code] = value;
+}
+function restore(p: SystemPolicy, value: PolicyValue) {
+  drafts[p.code] = value;
+  invalid[p.code] = false;
+  editorSeq[p.code] = (editorSeq[p.code] ?? 0) + 1;
+}
+/** 只改草稿，按分類的儲存才生效。 */
+function reset(p: SystemPolicy) {
+  restore(p, p.factory);
+  resets[p.code] = true;
 }
 
-function send(p: SystemPolicy, value: PolicyValue | null) {
-  errors[p.code] = '';
-  save.mutate({ code: p.code, value }, {
-    onSuccess: (r) => {
-      drafts[p.code] = r.value ?? r.factory;
-      if (p.code === TIME_ZONE) setBusinessOffset(String(r.effective));
-      Notify.create({ type: 'positive', message: t('policies.saved') });
-    },
-    onError: (e) => {
-      const err = e as unknown as { errors?: Record<string, string[]>; message?: string };
-      errors[p.code] = err.errors?.value?.[0] ?? err.message ?? t('policies.saveFailed');
-    },
+// ---- 分類分頁：目前分類記在網址，重新整理不跳回第一類 ----
+const $q = useQuasar();
+const route = useRoute();
+const router = useRouter();
+const vertical = computed(() => $q.screen.gt.sm);
+const group = computed(() => groups.value.find((g) => g.category === route.query.category) ?? groups.value[0]);
+const saving = ref(false);
+
+function ask(message: string, ok: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    Dialog.create({ message, cancel: true, persistent: true, ok: { label: ok } })
+      .onOk(() => resolve(true))
+      .onCancel(() => resolve(false));
   });
+}
+
+async function selectCategory(category: string) {
+  const current = group.value;
+  if (saving.value || !current || category === current.category) return;
+  if (current.items.some(changed)) {
+    if (!(await ask(t('policies.discardConfirm'), t('policies.discard')))) return;
+    for (const p of current.items) {
+      restore(p, p.value ?? p.factory);
+      resets[p.code] = false;
+    }
+  }
+  for (const p of current.items) errors[p.code] = '';
+  await router.replace({ query: { ...route.query, category } });
+}
+
+// ---- 儲存：一個分類照順序逐項呼叫單項 API ----
+const TIME_ZONE = 'locale.timeZone';
+
+/** 存檔後自己要立刻綁定雙因素（§8.7）、或改營運時區（設計 §3.5）：送出那一項之前先確認。 */
+function confirmItem(p: SystemPolicy, value: PolicyValue | null): Promise<boolean> {
+  const m = me.data.value;
+  const effective = Object.fromEntries((policies.data.value ?? []).map((x) => [x.code, x.effective]));
+  if (m && operatorMustEnrollAfterSave(p.code, value, p.factory, effective, m)) return ask(t('policies.twoFactorSelfWarning'), t('policies.confirm'));
+  if (p.code === TIME_ZONE) return ask(t('policies.timeZoneWarning'), t('policies.confirm'));
+  return Promise.resolve(true);
+}
+
+/** 成功後本頁立即換用新偏移，其他分頁由 useBusinessTimeWatch 要求重新整理。回傳是否成功，失敗訊息寫在那一列。 */
+async function send(p: SystemPolicy, value: PolicyValue | null): Promise<boolean> {
+  errors[p.code] = '';
+  try {
+    const r = await save.mutateAsync({ code: p.code, value });
+    resets[p.code] = false;
+    restore(p, r.value ?? r.factory);
+    if (p.code === TIME_ZONE) setBusinessOffset(String(r.effective));
+    return true;
+  } catch (e) {
+    const err = e as { errors?: Record<string, string[]>; message?: string };
+    errors[p.code] = err.errors?.value?.[0] ?? err.message ?? t('policies.saveFailed');
+    return false;
+  }
+}
+
+async function saveCategory(items: SystemPolicy[]) {
+  if (saving.value) return;
+  saving.value = true;
+  let saved = 0;
+  let failed = 0;
+  try {
+    // 送出清單與值先定下來：前面幾項存檔後清單會重抓
+    const queue = items.filter(dirty).map((p) => ({ p, value: resets[p.code] ? null : drafts[p.code]! }));
+    for (const { p, value } of queue) {
+      if (!(await confirmItem(p, value))) break;
+      if (await send(p, value)) saved++;
+      else failed++;
+    }
+  } finally {
+    saving.value = false;
+  }
+  if (failed) Notify.create({ type: 'warning', message: t('policies.savedPartial', { n: saved, m: failed }) });
+  else if (saved) Notify.create({ type: 'positive', message: t('policies.savedCount', { n: saved }) });
 }
 </script>
 
@@ -80,40 +150,52 @@ function send(p: SystemPolicy, value: PolicyValue | null) {
     <template v-else-if="policies.data.value">
       <div class="text-h6 q-mb-xs">{{ t('policies.title') }}</div>
       <div class="text-muted q-mb-md">{{ t('policies.hint') }}</div>
-      <section v-for="g in groups" :key="g.category" class="q-mb-lg">
-        <div class="text-subtitle1 text-weight-medium q-mb-sm">{{ t(`policies.categories.${g.category}`) }}</div>
-        <q-card v-for="p in g.items" :key="p.code" flat bordered class="q-mb-md" :data-testid="`policy-row-${p.code}`">
-          <q-card-section class="row q-col-gutter-md">
-            <div class="col-12 col-md-6">
-              <div class="text-weight-medium">
-                {{ t(nameKey(p.code)) }}
-                <q-badge v-if="p.scope === 'module'" outline color="primary" class="q-ml-sm">{{ t('policies.moduleOverridable') }}</q-badge>
+      <div v-if="group" :class="vertical ? 'row no-wrap items-start q-col-gutter-md' : 'column no-wrap q-gutter-y-md'">
+        <div :class="{ 'col-auto': vertical }">
+          <q-tabs
+            :model-value="group.category" :vertical="vertical" :align="vertical ? undefined : 'left'" outside-arrows mobile-arrows no-caps
+            :aria-label="t('policies.categoriesAria')" data-testid="policy-categories" @update:model-value="selectCategory"
+          >
+            <q-tab v-for="g in groups" :key="g.category" :name="g.category" :label="t(`policies.categories.${g.category}`)" :data-testid="`policy-category-${g.category}`" />
+          </q-tabs>
+        </div>
+        <section :class="{ col: vertical }" style="min-width: 0">
+          <div class="text-subtitle1 text-weight-medium q-mb-sm">{{ t(`policies.categories.${group.category}`) }}</div>
+          <q-card v-for="p in group.items" :key="p.code" flat bordered class="q-mb-md" :data-testid="`policy-row-${p.code}`">
+            <q-card-section class="row q-col-gutter-md">
+              <div class="col-12 col-md-6">
+                <div class="text-weight-medium">
+                  {{ t(nameKey(p.code)) }}
+                  <q-badge v-if="p.scope === 'module'" outline color="primary" class="q-ml-sm">{{ t('policies.moduleOverridable') }}</q-badge>
+                </div>
+                <div class="text-muted text-caption">{{ t(helpKey(p.code)) }}</div>
+                <div class="text-caption q-mt-sm" style="overflow-wrap: anywhere">
+                  {{ t('policies.current') }}：{{ policyValueText(p, p.effective, t, names) }}／{{ t('policies.factory') }}：{{ policyValueText(p, p.factory, t, names) }}<template v-if="policyRangeText(p, t)">／{{ t('policies.range') }}：{{ policyRangeText(p, t) }}</template>
+                </div>
               </div>
-              <div class="text-muted text-caption">{{ t(helpKey(p.code)) }}</div>
-              <div class="text-caption q-mt-sm">
-                {{ t('policies.current') }}：{{ policyValueText(p, p.effective, t, names) }}／{{ t('policies.factory') }}：{{ policyValueText(p, p.factory, t, names) }}
-                <template v-if="policyRangeText(p, t)">／{{ t('policies.range') }}：{{ policyRangeText(p, t) }}</template>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <PolicyValueEditor v-model="drafts[p.code]" :meta="p" @update:valid="(v: boolean) => (invalid[p.code] = !v)" :label="t(nameKey(p.code))" :recipient-options="optionsFor(p)" :recipients-ready="recipientsReady" :disable="save.isPending.value || readonlyRow(p) || fixedAdmins(p)" />
-              <div v-if="errors[p.code]" class="text-negative text-caption q-mt-xs" :data-testid="`policy-error-${p.code}`">{{ errors[p.code] }}</div>
-              <div v-if="readonlyRow(p)" class="text-muted text-caption q-mt-xs" :data-testid="`policy-readonly-${p.code}`">{{ t('policies.demoAuthReadonly') }}</div>
-              <div v-else-if="fixedAdmins(p)" class="text-muted text-caption q-mt-xs" :data-testid="`policy-fixed-${p.code}`">{{ t('policies.twoFactorAdminsFixed') }}</div>
-              <div v-else class="row q-gutter-sm q-mt-xs">
-                <q-btn
-                  color="primary" unelevated no-caps dense class="q-px-md" :label="t('policies.save')" :disable="!dirty(p) || save.isPending.value"
-                  :data-testid="`policy-save-${p.code}`" @click="submit(p, drafts[p.code])"
+              <div class="col-12 col-md-6">
+                <PolicyValueEditor
+                  :key="editorSeq[p.code] ?? 0" :model-value="drafts[p.code]!" :meta="p" :label="t(nameKey(p.code))" hide-label
+                  :recipient-options="optionsFor(p)" :recipients-ready="recipientsReady" :disable="saving || locked(p)"
+                  @update:model-value="(v: PolicyValue) => setDraft(p, v)" @update:valid="(v: boolean) => (invalid[p.code] = !v)"
                 />
-                <q-btn
-                  v-if="p.value != null" flat no-caps dense :label="t('policies.reset')" :disable="save.isPending.value"
-                  :data-testid="`policy-reset-${p.code}`" @click="submit(p, null)"
-                />
+                <div v-if="errors[p.code]" class="text-negative text-caption q-mt-xs" :data-testid="`policy-error-${p.code}`">{{ errors[p.code] }}</div>
+                <div v-if="readonlyRow(p)" class="text-muted text-caption q-mt-xs" :data-testid="`policy-readonly-${p.code}`">{{ t('policies.demoAuthReadonly') }}</div>
+                <div v-else-if="fixedAdmins(p)" class="text-muted text-caption q-mt-xs" :data-testid="`policy-fixed-${p.code}`">{{ t('policies.twoFactorAdminsFixed') }}</div>
+                <div v-else-if="p.value != null && !resets[p.code]" class="q-mt-xs">
+                  <q-btn flat no-caps dense :label="t('policies.reset')" :disable="saving" :data-testid="`policy-reset-${p.code}`" @click="reset(p)" />
+                </div>
               </div>
-            </div>
-          </q-card-section>
-        </q-card>
-      </section>
+            </q-card-section>
+          </q-card>
+          <div v-if="!group.items.every(readonlyRow)" class="row justify-end">
+            <q-btn
+              color="primary" unelevated no-caps class="q-px-lg" :label="t('policies.save')" :loading="saving" :disable="saving || !group.items.some(dirty)"
+              :data-testid="`policy-save-${group.category}`" @click="saveCategory(group.items)"
+            />
+          </div>
+        </section>
+      </div>
     </template>
     <div v-else-if="policies.isError.value" class="text-negative" data-testid="policies-load-error">{{ t('policies.loadFailed') }}</div>
   </q-page>
