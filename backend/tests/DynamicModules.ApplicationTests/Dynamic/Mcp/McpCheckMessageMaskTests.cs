@@ -625,7 +625,6 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     {
         // 明細表頭有兩個彙總都加總明細金額：一個經明細參照（Pricing 取表頭）、一個經一般參照（Pricing 取明細模組自己，sales 沒有）。
         // 兩條路徑的來源權限輸入快取鍵相同、解析方式不同；同一實例交錯算（含其他使用者、AiMasked），結果要和每次全新實例一樣。
-        // 註：一般參照路徑隱藏的來源欄位（金額）會併進同一份 HiddenSourceFieldIds，所以明細合計也被遮——這是快取之前就有的保守行為，不是快取造成
         var o = await OrderRig("mci5", pricing: true);
         var plainRef = (await MustAdd(o.Line, FieldType.Reference, RefTo(o.Head), "一般表頭")).Id;
         var viaPlain = (await MustAdd(o.Head, FieldType.Rollup,
@@ -646,6 +645,32 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
         {
             foreach (var (user, ai) in new[] { ("sales01", false), ("manager01", true), ("sales01", true), ("manager01", false), ("sales01", false) })
                 (await probe.HiddenAsync(user, ai)).Hidden!.Intersect(rollups).Order().Should().Equal(expected[(user, ai)], $"{user} AiMasked={ai}");
+            return 0;
+        });
+    }
+
+    /// <summary>
+    /// #157：同一個來源模組經兩條路徑各算各的隱藏欄位，不互相併。sales 有表頭的金額權限、沒有明細模組自己的：
+    /// 經一般參照看不到金額，一般合計被遮；經明細參照（Pricing 取表頭）看得到金額，明細合計照常顯示。畫面（false）與 MCP（true）通道相同。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RollupSourceMasks_PlainPathHidesAmount_DetailPathRollupStillVisible(bool aiMasked)
+    {
+        var o = await OrderRig(aiMasked ? "mcp157m" : "mcp157u", pricing: true);
+        var plainRef = (await MustAdd(o.Line, FieldType.Reference, RefTo(o.Head), "一般表頭")).Id;
+        var viaPlain = (await MustAdd(o.Head, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(plainRef, RollupFunction.Sum, o.Price, null) }, "一般合計")).Id;
+        var viaDetail = (await MustAdd(o.Head, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(o.HeadRef, RollupFunction.Sum, o.Price, null) }, "明細合計")).Id;
+
+        await InScope(o.Head, async (probe, _) =>
+        {
+            var (ok, hidden) = await probe.HiddenAsync("sales01", aiMasked);
+            ok.Should().BeTrue();
+            hidden.Should().Contain(viaPlain, "一般參照的來源用明細模組自己的權限，sales 沒有明細的金額權限");
+            hidden.Should().NotContain(viaDetail, "明細參照的 Pricing 取表頭，sales 看得到金額，不被另一條路徑連帶遮掉");
             return 0;
         });
     }

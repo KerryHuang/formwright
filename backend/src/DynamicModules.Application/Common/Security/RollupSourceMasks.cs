@@ -7,10 +7,20 @@ namespace DynamicModules.Application.Common.Security;
 
 /// <summary>
 /// 彙總來源的遮罩輸入（給 <see cref="PermissionResolver.Resolve"/>）：
-/// <see cref="HiddenSourceFieldIds"/> 是使用者在各彙總來源模組看不到的欄位；<see cref="ConditionRefs"/>
+/// <see cref="HiddenSourceFieldIds"/> 是使用者在各彙總來源模組看不到的欄位，依（來源模組、是否經明細參照）分開——
+/// 同一來源經明細參照（Pricing 取表頭）與經一般參照（用來源模組自己的權限）看得到的欄位不同，各彙總只看自己路徑那份（#157）；
+/// <see cref="RollupPaths"/> 是每個彙總走的路徑；<see cref="ConditionRefs"/>
 /// 是每個有加總對象或條件的彙總、以正式 <see cref="ConditionParser"/> 解析出的條件欄位（沒有條件是空集合；來源模組找不到或條件解析失敗是 null＝隱藏）。
 /// </summary>
-public sealed record RollupSourceMask(IReadOnlySet<long> HiddenSourceFieldIds, IReadOnlyDictionary<long, IReadOnlySet<long>?> ConditionRefs);
+public sealed record RollupSourceMask(
+    IReadOnlyDictionary<(long SourceModuleId, bool Detail), IReadOnlySet<long>> HiddenSourceFieldIds,
+    IReadOnlyDictionary<long, (long SourceModuleId, bool Detail)> RollupPaths,
+    IReadOnlyDictionary<long, IReadOnlySet<long>?> ConditionRefs)
+{
+    /// <summary>這個彙總自己路徑的來源隱藏欄位；不知道路徑（來源找不到或停用）回 null＝呼叫端隱藏。</summary>
+    public IReadOnlySet<long>? HiddenFor(long rollupFieldId) =>
+        RollupPaths.TryGetValue(rollupFieldId, out var path) && HiddenSourceFieldIds.TryGetValue(path, out var hidden) ? hidden : null;
+}
 
 /// <summary>
 /// 依彙總實際的來源模組算遮罩（mcp1a 第五輪審查必修 7、9）。明細來源：動作軸取表頭、欄位例外取明細；一般參照來源用來源模組自己的權限。
@@ -67,9 +77,9 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
         var rollups = NeedingRollups(module);
         if (rollups.Count == 0) return (true, null);
 
-        var hidden = new HashSet<long>();
+        var hidden = new Dictionary<(long, bool), IReadOnlySet<long>>();
+        var paths = new Dictionary<long, (long, bool)>();
         var conditionRefs = new Dictionary<long, IReadOnlySet<long>?>();
-        var resolved = new HashSet<(long, bool)>();
         HashSet<string>? userIds = batch?.UserIds;
         foreach (var f in rollups)
         {
@@ -86,7 +96,8 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
             }
             var detail = sourceField.Config.Relation == ReferenceRelation.Detail;
 
-            if (resolved.Add((source.Id, detail)))
+            paths[f.Id] = (source.Id, detail);
+            if (!hidden.ContainsKey((source.Id, detail)))
             {
                 if (batch is null || !batch.Inputs.TryGetValue((source.Id, userId), out var sourceInputs))
                     if (!_inputs.TryGetValue((source.Id, userId), out sourceInputs))
@@ -94,9 +105,9 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
                 if (sourceInputs is null) return (false, null);
                 // 快取存原始值，依呼叫端的通道另外套 AiMasked
                 sourceInputs = sourceInputs with { AiMasked = inputs.AiMasked };
-                hidden.UnionWith((detail
+                hidden[(source.Id, detail)] = (detail
                     ? PermissionResolver.ResolveDetail(module, source, inputs, sourceInputs)
-                    : PermissionResolver.Resolve(source, sourceInputs)).HiddenFieldIds);
+                    : PermissionResolver.Resolve(source, sourceInputs)).HiddenFieldIds;
             }
 
             if (cfg.Condition is not { } condition)
@@ -109,7 +120,7 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
             var parsed = ConditionParser.Parse(condition, source, registry, ConditionUsage.Rule, userIds);
             conditionRefs[f.Id] = parsed.Error is null ? FieldIdsOf(parsed.Node) : null;
         }
-        return (true, new RollupSourceMask(hidden, conditionRefs));
+        return (true, new RollupSourceMask(hidden, paths, conditionRefs));
     }
 
     private static HashSet<long> FieldIdsOf(ConditionNode? node)

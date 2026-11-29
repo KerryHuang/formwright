@@ -113,8 +113,10 @@ public static class PermissionResolver
                 hidden.Add(f.Id);
                 continue;
             }
-            if (rollup.AggregateFieldId is { } agg && sources.HiddenSourceFieldIds.Contains(agg)) hidden.Add(f.Id);
-            else if (!sources.ConditionRefs.TryGetValue(f.Id, out var refs) || refs is null || refs.Overlaps(sources.HiddenSourceFieldIds))
+            // 只看這個彙總自己路徑（來源模組、是否經明細參照）的隱藏欄位（#157）；路徑不明就隱藏
+            if (sources.HiddenFor(f.Id) is not { } sourceHidden) hidden.Add(f.Id);
+            else if (rollup.AggregateFieldId is { } agg && sourceHidden.Contains(agg)) hidden.Add(f.Id);
+            else if (!sources.ConditionRefs.TryGetValue(f.Id, out var refs) || refs is null || refs.Overlaps(sourceHidden))
                 hidden.Add(f.Id);
         }
         bool Leaks(Field f) => FormulaGraph.RefsOf(f).Overlaps(hidden) || (f.Config.ResultType == "currency" && !pricing);
