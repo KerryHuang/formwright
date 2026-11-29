@@ -160,6 +160,14 @@ function Set-ServiceAceMask([string]$Parent, [int]$Mask) {
 
 # 把父目錄服務帳號 ACE 的原始遮罩改成缺 Synchronize（0x301BF）。.NET 的規則物件會自動補 Synchronize，
 # 所以用 SetFileSecurityW 把改過的 DACL 原樣寫入（4 = DACL_SECURITY_INFORMATION；受保護旗標在 SDDL 的 D:P）。
+# 寫入後 Windows 會拿掉自動繼承旗標（AI）、遮罩改用字母表示，所以前置讀回物件驗：受保護、服務帳號恰一條 ACE 且不含 Synchronize（0x100000）。
+function Assert-ServiceAceNoSync($Acl, [string]$ServiceSid, [string]$Context) {
+  Assert ($Acl.AreAccessRulesProtected) "前置：父目錄不再受保護；$Context"
+  $rules = @($Acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq $ServiceSid })
+  Assert ($rules.Count -eq 1) "前置：服務帳號應恰有一條 ACE、實得 $($rules.Count)；$Context"
+  $mask = [int]$rules[0].FileSystemRights
+  Assert (($mask -band 0x100000) -eq 0) ('前置：服務帳號的遮罩仍含 Synchronize（0x{0:X}）；{1}' -f $mask, $Context)
+}
 function Set-ServiceAceNoSync([string]$Path) {
   $sddl = (Get-Acl -LiteralPath $Path).GetSecurityDescriptorSddlForm('Access')
   Assert ($sddl -match '0x1301bf') "前置：$Path 的 SDDL 應有服務帳號的 0x1301bf，實得 $sddl"
@@ -170,8 +178,8 @@ function Set-ServiceAceNoSync([string]$Path) {
     Add-Type -Namespace FwE2e -Name Native -MemberDefinition '[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetFileSecurityW(string path, uint info, byte[] descriptor);'
   }
   if (-not [FwE2e.Native]::SetFileSecurityW($Path, 4, $bytes)) { throw "FAIL: SetFileSecurityW $Path（Win32 錯誤 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())）" }
-  $after = (Get-Acl -LiteralPath $Path).GetSecurityDescriptorSddlForm('Access')
-  Assert ($after -match '0x301bf' -and $after -match '^D:P') "前置：缺 Synchronize 的遮罩沒有寫進去或父目錄不再受保護；寫入前 $sddl、實得 $after"
+  $after = Get-Acl -LiteralPath $Path
+  Assert-ServiceAceNoSync $after (Get-ServiceSid) "寫入前 $sddl、寫入後 $($after.GetSecurityDescriptorSddlForm('Access'))"
 }
 
 # 失敗注入案例的清場：服務靜止後解除安裝（含資料）。案例在裝成之前就失敗時沒有解除安裝程式，只清它預先放的資料目錄，
