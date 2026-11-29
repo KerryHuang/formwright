@@ -1,0 +1,20 @@
+{
+  "ConversionBelowConverted": {
+    "zh-TW": "數量不能小於已轉出的 {0}",
+    "en-US": "The quantity cannot be less than the {0} already converted",
+    "th": "จำนวนต้องไม่น้อยกว่าที่แปลงออกไปแล้ว {0}",
+    "vi": "Số lượng không được nhỏ hơn số đã chuyển {0}"
+  },
+  "ConversionOverSource": {
+    "zh-TW": "超過來源明細的數量：{0} 第 {1} 列共 {2}，轉出合計會是 {3}",
+    "en-US": "Exceeds the source line quantity: {0} line {1} has {2}, but the converted total would be {3}",
+    "th": "เกินจำนวนของรายการต้นทาง: {0} รายการที่ {1} มี {2} แต่ยอดที่แปลงออกรวมจะเป็น {3}",
+    "vi": "Vượt quá số lượng dòng nguồn: {0} dòng {1} có {2}, tổng đã chuyển sẽ là {3}"
+  },
+  "ConversionOverSourceHidden": {
+    "zh-TW": "超過來源明細的數量（你無權檢視該單據）",
+    "en-US": "Exceeds the source line quantity (you do not have permission to view that document)",
+    "th": "เกินจำนวนของรายการต้นทาง (คุณไม่มีสิทธิ์ดูเอกสารนั้น)",
+    "vi": "Vượt quá số lượng dòng nguồn (bạn không có quyền xem chứng từ đó)"
+  }
+}

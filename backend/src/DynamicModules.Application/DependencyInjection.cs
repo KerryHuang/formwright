@@ -320,6 +320,9 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.ApprovalService.ApprovalPreviewer>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalBackstopStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.ApprovalService.ApprovalBackstopStage>());
+        // 轉換數量重驗（pb1 TD-03）：Order 9，排在既有 Order 9 後盾之後；只讀不寫、不依賴同層結果，同值順序不影響結果
+        services.AddScoped<Dynamic.ConversionService.ConversionQuantityStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.ConversionService.ConversionQuantityStage>());
         services.AddScoped<Dynamic.ApprovalService.ApprovalLockService>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowApprovals>();
         services.AddScoped<Dynamic.TaskService.TaskRecordStage>();

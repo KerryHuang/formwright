@@ -1,0 +1,625 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 寫入時重驗轉換數量上限（pb1 設計 D-02、D-06、D-07、D-08、TD-03；驗收 PB1-03～08、28 步驟 3、29）。
+/// 自建「採購／進貨」等價的四個模組：來源表頭（標題當單號）、來源明細（數量、項次）、目標表頭（追溯、狀態機有取消類「作廢」）、目標明細（數量、整數追溯）。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStageTests.CountingApp>
+{
+    /// <summary>帳本換成計數版，驗「沒碰到轉換相關模組時不呼叫帳本」。</summary>
+    public sealed class CountingApp : TestApp
+    {
+        public LedgerCalls Calls { get; } = new();
+
+        public CountingApp()
+        {
+            ExtraServices = s =>
+            {
+                s.AddSingleton(Calls);
+                s.RemoveAll<ConversionLedger>();
+                s.AddScoped<ConversionLedger, CountingLedger>();
+            };
+        }
+    }
+
+    public sealed class LedgerCalls
+    {
+        private int _count;
+        public int Count => Volatile.Read(ref _count);
+        public void Hit() => Interlocked.Increment(ref _count);
+    }
+
+    public sealed class CountingLedger(IRecordRepository records, IModuleRepository modules, LedgerCalls calls) : ConversionLedger(records, modules)
+    {
+        public override Task<Dictionary<long, decimal>> ConvertedForLinesAsync(
+            Conversion conversion, Module targetModule, Module targetLineModule, IReadOnlyCollection<long> sourceLineIds, CancellationToken ct)
+        {
+            calls.Hit();
+            return base.ConvertedForLinesAsync(conversion, targetModule, targetLineModule, sourceLineIds, ct);
+        }
+    }
+
+    private const string Hidden = "超過來源明細的數量（你無權檢視該單據）";
+
+    private readonly CountingApp _app;
+    private readonly ConversionQuantityRig _rig;
+
+    public ConversionQuantityStageTests(CountingApp app)
+    {
+        _app = app;
+        _rig = new ConversionQuantityRig(app);
+    }
+
+    [Fact]
+    public async Task QuantityStage_TargetIncreaseOverSource_409WithSourceDetail()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0103", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // PB1-03
+        var res = await _rig.SetTargetQtyAsync(_rig.Sales, c, rc, 0, 11);
+        await ConversionQuantityRig.ConflictAsync(res, "超過來源明細的數量：PO-0103 第 1 列共 10，轉出合計會是 11");
+        (await _rig.TargetQtysAsync(c, rc)).Should().Equal(8m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_TargetIncreaseWithinSource_Passes()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0104", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // PB1-04
+        await ConversionQuantityRig.OkAsync(await _rig.SetTargetQtyAsync(_rig.Sales, c, rc, 0, 10));
+        (await _rig.TargetQtysAsync(c, rc)).Should().Equal(10m);
+        (await _rig.RemainingAsync(s)).Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_InactiveConversion_StillChecked()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0119", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+        await _rig.DeactivateAsync(c, key);
+
+        // D-06 事實優先：轉換停用（或整合暫停）後，已轉出的目標照樣受來源數量約束
+        await ConversionQuantityRig.ConflictAsync(await _rig.SetTargetQtyAsync(_rig.Sales, c, rc, 0, 11),
+            "超過來源明細的數量：PO-0119 第 1 列共 10，轉出合計會是 11");
+        await ConversionQuantityRig.ConflictAsync(await _rig.SetSourceQtyAsync(c, s, 5), "數量不能小於已轉出的 8");
+    }
+
+    [Fact]
+    public async Task QuantityStage_ReaderCannotSeeSource_409WithoutDetail()
+    {
+        var c = await _rig.SetupAsync(sourceDeniedGroup: ConversionQuantityRig.WarehouseGroup);
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0105", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // PB1-05：倉管對來源沒有 Read
+        var res = await _rig.SetTargetQtyAsync(_rig.Keeper, c, rc, 0, 11);
+        var message = await ConversionQuantityRig.ConflictAsync(res, Hidden);
+        message.Should().NotContain("PO-0105").And.NotContain("10");
+        (await _rig.TargetQtysAsync(c, rc)).Should().Equal(8m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_ReaderCannotSeeSourceQty_409WithoutDetail()
+    {
+        var c = await _rig.SetupAsync(sourceQtyHiddenGroup: ConversionQuantityRig.WarehouseGroup);
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0106", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // 能讀來源表頭與明細，但來源數量欄位被欄位權限隱藏：不能從訊息洩漏數量（D-08 主控裁決 fail closed）
+        (await _app.AsUser(ConversionQuantityRig.KeeperUser).GetAsync($"{Base}/records/{s.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await _rig.SetTargetQtyAsync(_rig.Keeper, c, rc, 0, 11);
+        await ConversionQuantityRig.ConflictAsync(res, Hidden);
+    }
+
+    [Fact]
+    public async Task QuantityStage_SourceQtyCleared_409()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0107", 10);
+        await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        var res = await _rig.SetSourceQtyAsync(c, s, null);
+        await ConversionQuantityRig.ConflictAsync(res, "數量不能小於已轉出的 8");
+        (await _rig.SourceQtyAsync(c, s)).Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_DecimalQty_MessageTrimsZeros()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0108", 2.5m);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 2));
+
+        var res = await _rig.SetTargetQtyAsync(_rig.Sales, c, rc, 0, 3);
+        await ConversionQuantityRig.ConflictAsync(res, "超過來源明細的數量：PO-0108 第 1 列共 2.5，轉出合計會是 3");
+    }
+
+    [Fact]
+    public async Task QuantityStage_SourceDecreaseBelowConverted_409()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0109", 10);
+        await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // PB1-06
+        var res = await _rig.SetSourceQtyAsync(c, s, 5);
+        await ConversionQuantityRig.ConflictAsync(res, "數量不能小於已轉出的 8");
+        (await _rig.SourceQtyAsync(c, s)).Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_SourceDecreaseToConverted_Passes()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0110", 10);
+        await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // PB1-07
+        await ConversionQuantityRig.OkAsync(await _rig.SetSourceQtyAsync(c, s, 8));
+        (await _rig.SourceQtyAsync(c, s)).Should().Be(8m);
+        (await _rig.RemainingAsync(s)).Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_SourceDecreaseWithCancelledTarget_Passes()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0111", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+        await ConversionQuantityRig.OkAsync(await _rig.SetStatusAsync(c, rc, c.Void));
+
+        // PB1-08
+        await ConversionQuantityRig.OkAsync(await _rig.SetSourceQtyAsync(c, s, 5));
+        (await _rig.SourceQtyAsync(c, s)).Should().Be(5m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_TargetLeavesCancelled_409()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0112", 10);
+        var a = await _rig.ConvertAsync(s, key, (s.LineId, 10));
+        await ConversionQuantityRig.OkAsync(await _rig.SetStatusAsync(c, a, c.Void));
+        await _rig.ConvertAsync(s, key, (s.LineId, 10));
+
+        // PB1-29：A 轉回草稿 → 寫入前貢獻 0（取消類）、寫入後 10；已轉量 10 → 20 > 10，擋
+        var res = await _rig.SetStatusAsync(c, a, c.Draft);
+        var message = await ConversionQuantityRig.ConflictAsync(res, null);
+        message.Should().StartWith("超過來源明細的數量");
+        (await _rig.StatusAsync(c, a)).Should().Be($"opt_{c.Void}");
+    }
+
+    [Fact]
+    public async Task HeaderConversion_RevertCancelledWhenAnotherActive_409()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c, headerOnly: true);
+        var s = await _rig.NewSourceAsync(c, "H-001", 1);
+        var t1 = await _rig.ConvertAsync(s, key);
+        await ConversionQuantityRig.OkAsync(await _rig.SetStatusAsync(c, t1, c.Void));
+        await _rig.ConvertAsync(s, key);
+
+        // PB1-28 步驟 3
+        var res = await _rig.SetStatusAsync(c, t1, c.Draft);
+        await ConversionQuantityRig.ConflictAsync(res, "這張單據已經轉換過了");
+        (await _rig.StatusAsync(c, t1)).Should().Be($"opt_{c.Void}");
+    }
+
+    [Fact]
+    public async Task HeaderConversion_RevertCancelledWhenNoOtherActive_Passes()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c, headerOnly: true);
+        var s = await _rig.NewSourceAsync(c, "H-002", 1);
+        var t1 = await _rig.ConvertAsync(s, key);
+        await ConversionQuantityRig.OkAsync(await _rig.SetStatusAsync(c, t1, c.Void));
+
+        await ConversionQuantityRig.OkAsync(await _rig.SetStatusAsync(c, t1, c.Draft));
+    }
+
+    [Fact]
+    public async Task QuantityStage_PreExistingOverage_UntouchedNotBlocked()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0113", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+        // 已知限制 6：pb1 之前就超轉的資料（直接改庫，來源數量 5、已轉 8）
+        _rig.ForceSourceQty(c, s, 5);
+
+        // 改目標表頭別的欄位、改同一列的別的欄位：沒有讓情況變糟，照存
+        await ConversionQuantityRig.OkAsync(await _rig.SetTargetTitleAsync(c, rc, "改標題"));
+        await ConversionQuantityRig.OkAsync(await _rig.SetTargetLineTitleAsync(c, rc, 0, "改列標題"));
+        // 再加量就擋
+        await ConversionQuantityRig.ConflictAsync(await _rig.SetTargetQtyAsync(_rig.Sales, c, rc, 0, 9), null);
+    }
+
+    [Fact]
+    public async Task QuantityStage_SameSourceTwoRowsInOneRequest_SumsBeforeChecking()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0114", 10);
+
+        // 轉換一次帶兩列都指到第 1 列，合計剛好 10：放行
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 5), (s.LineId, 5));
+        (await _rig.RemainingAsync(s)).Should().Be(0m);
+
+        // 同一請求改兩列：4＋6＝10 放行；5＋6＝11 擋，訊息的合計是兩列加總
+        await ConversionQuantityRig.OkAsync(await _rig.SetTargetQtysAsync(c, rc, (0, 4), (1, 6)));
+        var res = await _rig.SetTargetQtysAsync(c, rc, (0, 5), (1, 6));
+        await ConversionQuantityRig.ConflictAsync(res, "超過來源明細的數量：PO-0114 第 1 列共 10，轉出合計會是 11");
+        (await _rig.TargetQtysAsync(c, rc)).Order().Should().Equal(4m, 6m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_ConvertExactlyRemaining_Passes()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0115", 10);
+        await _rig.ConvertAsync(s, key, (s.LineId, 4));
+
+        // 轉換本身轉到剩餘 0：handler 已算過剩餘量，新階段不能雙重扣量再擋一次
+        await _rig.ConvertAsync(s, key, (s.LineId, 6));
+        (await _rig.RemainingAsync(s)).Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_TargetQtyCleared_Passes()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0116", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+        _rig.ForceSourceQty(c, s, 5);
+
+        // 清空數量當 0：已轉量變少，即使仍是舊的超量資料也不擋
+        await ConversionQuantityRig.OkAsync(await _rig.SetTargetQtyAsync(_rig.Sales, c, rc, 0, null));
+        (await _rig.RemainingAsync(s)).Should().Be(5m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_SourceLineDeleted_NotChecked()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0117", 10);
+        await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // 來源整列刪除不在 D-06 範圍（數量變 0 也不報超量）
+        await ConversionQuantityRig.OkAsync(await _rig.DeleteSourceLineAsync(c, s));
+    }
+
+    [Fact]
+    public async Task QuantityStage_NoConversionModulesTouched_SingleQuery()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0118", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // 無關模組的寫入：結果正確、不呼叫帳本
+        var other = await CreateModule(_rig.Admin);
+        await Activate(_rig.Admin, other);
+        var title = await TitleKey(_rig.Admin, other);
+        var before = _app.Calls.Count;
+        (await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{other}/records",
+            new { values = new Dictionary<string, object> { [title] = "無關" } })).StatusCode.Should().Be(HttpStatusCode.Created);
+        // 只改來源表頭（不是任何轉換的目標表頭、目標明細、來源明細）也一樣
+        await ConversionQuantityRig.OkAsync(await _rig.SetSourceTitleAsync(c, s, "PO-0118A"));
+        _app.Calls.Count.Should().Be(before);
+
+        // 對照：碰到目標明細就會走帳本
+        await ConversionQuantityRig.OkAsync(await _rig.SetTargetQtyAsync(_rig.Sales, c, rc, 0, 9));
+        _app.Calls.Count.Should().BeGreaterThan(before);
+    }
+}
+
+/// <summary>轉換數量階段測試共用的四模組夾具（併發測試也用）。</summary>
+internal sealed class ConversionQuantityRig(TestApp app)
+{
+    public const string WarehouseGroup = "warehouse";
+    public const string KeeperUser = "keeper01";
+
+    public HttpClient Admin { get; } = app.AsUser("admin");
+    public HttpClient Sales { get; } = app.AsUser("sales01");
+    public HttpClient Keeper { get; } = app.AsUser(KeeperUser);
+
+    public sealed record Chain(
+        string Src, string SrcLine, string Dst, string DstLine,
+        string SrcTitle, string LineTitle, string LineQty, string DstTitle, string DstQty, string DstLineTitle, string DstStatus,
+        long SrcTitleId, long LineTitleId, long LineQtyId, long DstTitleId, long DstQtyId, long DstFromId, long DstLineFromId, long DstLineTitleId,
+        long Draft, long Void);
+
+    public sealed record Source(long Id, long LineId);
+
+    private static long Id(string key) => long.Parse(key[2..]);
+    private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
+
+    private async Task<long> OptionAsync(long fieldId, string label) =>
+        (await JsonOf(await Admin.PostAsJsonAsync($"{Base}/fields/{fieldId}/options", new { label = Zh(label), color = (string?)null })))
+        .GetProperty("id").GetInt64();
+
+    /// <param name="sourceDeniedGroup">這個群組對來源表頭與明細沒有任何權限。</param>
+    /// <param name="sourceQtyHiddenGroup">這個群組看不到來源明細的數量欄位（欄位權限 Hidden）。</param>
+    public async Task<Chain> SetupAsync(string? sourceDeniedGroup = null, string? sourceQtyHiddenGroup = null)
+    {
+        var src = await CreateModule(Admin);
+        var srcLine = await CreateModule(Admin);
+        var dst = await CreateModule(Admin);
+        var dstLine = await CreateModule(Admin);
+        await AddField(Admin, srcLine, "reference", new { refTarget = new { kind = "module", key = src }, relation = "detail" });
+        await AddField(Admin, srcLine, "autonumber", new { format = "{0}", scope = "parent" });
+        var qty = await AddField(Admin, srcLine, "decimal", new { scale = 2 });
+        var dstFrom = await AddField(Admin, dst, "reference", new { refTarget = new { kind = "module", key = src }, readOnly = true });
+        var status = await AddField(Admin, dst, "enum");
+        var draft = await OptionAsync(status.Id, "草稿");
+        var @void = await OptionAsync(status.Id, "作廢");
+        await AddField(Admin, dstLine, "reference", new { refTarget = new { kind = "module", key = dst }, relation = "detail" });
+        var dstQty = await AddField(Admin, dstLine, "decimal", new { scale = 2 });
+        var dstLineFrom = await AddField(Admin, dstLine, "integer", new { readOnly = true });
+        foreach (var m in new[] { src, srcLine, dst, dstLine }) await Activate(Admin, m);
+        foreach (var m in new[] { dst, dstLine }) app.GrantBusinessGroups(m);
+        foreach (var m in new[] { src, srcLine }) Grant(m, sourceDeniedGroup);
+        if (sourceQtyHiddenGroup is not null) HideField(qty.Id, sourceQtyHiddenGroup);
+
+        var wf = await Admin.PutAsJsonAsync($"{Base}/modules/{dst}/workflow", new
+        {
+            statusFieldId = status.Id, initialOptionId = draft,
+            states = new object[] { new { optionId = draft }, new { optionId = @void, readOnly = true, cancelled = true } },
+            transitions = new[]
+            {
+                new { from = draft, to = @void, groupIds = Array.Empty<long>() },
+                new { from = @void, to = draft, groupIds = Array.Empty<long>() }
+            }
+        });
+        wf.StatusCode.Should().Be(HttpStatusCode.OK, await wf.Content.ReadAsStringAsync());
+
+        var srcTitle = await TitleKey(Admin, src);
+        var lineTitle = await TitleKey(Admin, srcLine);
+        var dstTitle = await TitleKey(Admin, dst);
+        var dstLineTitle = await TitleKey(Admin, dstLine);
+        return new Chain(src, srcLine, dst, dstLine, srcTitle, lineTitle, qty.Key, dstTitle, dstQty.Key, dstLineTitle, status.Key,
+            Id(srcTitle), Id(lineTitle), qty.Id, Id(dstTitle), dstQty.Id, dstFrom.Id, dstLineFrom.Id, Id(dstLineTitle), draft, @void);
+    }
+
+    /// <summary>除了 mis 與 <paramref name="except"/> 之外的群組都給全部動作（同 <see cref="TestApp.GrantBusinessGroups"/>）。</summary>
+    private void Grant(string moduleKey, string? except)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var code = db.Set<Module>().Single(m => m.Key == moduleKey).ProgramCode;
+        foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis" && g.Key != except).ToList())
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+            {
+                GroupId = group.Id, ProgramCode = code, CanRead = true, CanAdd = true, CanEdit = true,
+                CanDelete = true, CanPrint = true, CanAmt = true
+            });
+        db.SaveForTests();
+    }
+
+    private void HideField(long fieldId, string groupKey)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var group = db.Set<PermissionGroup>().Single(g => g.Key == groupKey);
+        db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group.Id, FieldId = fieldId, Access = FieldAccess.Hidden });
+        db.SaveForTests();
+    }
+
+    /// <summary>直接改庫把來源第 1 列的數量改掉（模擬 pb1 之前就存在的超量資料）。</summary>
+    public void ForceSourceQty(Chain c, Source s, decimal qty)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var line = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == s.LineId);
+        var values = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(line.ValuesJson)!;
+        values[c.LineQty] = JsonSerializer.SerializeToElement(qty);
+        line.ValuesJson = JsonSerializer.Serialize(values);
+        db.SaveForTests();
+    }
+
+    public async Task<string> DefineAsync(Chain c, bool headerOnly = false)
+    {
+        var key = "cv-" + Guid.NewGuid().ToString("N")[..8];
+        var res = await Admin.PostAsJsonAsync($"{Base}/conversions", Body(c, key, headerOnly, active: true));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return key;
+    }
+
+    /// <summary>設計器停用明細轉換（定義不變）。</summary>
+    public async Task DeactivateAsync(Chain c, string key)
+    {
+        var res = await Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: false, active: false));
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private static object Body(Chain c, string key, bool headerOnly, bool active)
+    {
+        object definition = headerOnly
+            ? new
+            {
+                sourceStates = Array.Empty<long>(),
+                header = new { sourceFieldId = c.DstFromId, copy = new[] { new { from = c.SrcTitleId, to = c.DstTitleId } } }
+            }
+            : new
+            {
+                sourceStates = Array.Empty<long>(),
+                header = new { sourceFieldId = c.DstFromId, copy = new[] { new { from = c.SrcTitleId, to = c.DstTitleId } } },
+                lines = new
+                {
+                    sourceModuleKey = c.SrcLine, targetModuleKey = c.DstLine, sourceLineFieldId = c.DstLineFromId,
+                    quantity = new { from = c.LineQtyId, to = c.DstQtyId },
+                    copy = new[] { new { from = c.LineTitleId, to = c.DstLineTitleId } }
+                }
+            };
+        return new { key, name = Zh("轉換"), sourceModuleKey = c.Src, targetModuleKey = c.Dst, active, definition };
+    }
+
+    public async Task<Source> NewSourceAsync(Chain c, string title, decimal qty)
+    {
+        var res = await Admin.PostAsJsonAsync($"{Base}/modules/{c.Src}/records", new
+        {
+            values = new Dictionary<string, object> { [c.SrcTitle] = title },
+            details = new Dictionary<string, object[]>
+            {
+                [c.SrcLine] = [new { values = new Dictionary<string, object> { [c.LineTitle] = "六角螺絲", [c.LineQty] = qty } }]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = await JsonOf(res);
+        return new Source(body.GetProperty("id").GetInt64(), body.GetProperty("details").GetProperty(c.SrcLine)[0].GetProperty("id").GetInt64());
+    }
+
+    /// <summary>以 admin 轉換，回傳目標表頭 Id。</summary>
+    public async Task<long> ConvertAsync(Source s, string key, params (long LineId, decimal Qty)[] lines)
+    {
+        var res = await Admin.PostAsJsonAsync($"{Base}/records/{s.Id}/conversions/{key}/convert", new
+        {
+            lines = lines.Length == 0 ? null : lines.Select(l => new { sourceLineId = l.LineId, quantity = l.Qty }).ToArray()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    public async Task<JsonElement> GetAsync(long id) => await JsonOf(await Admin.GetAsync($"{Base}/records/{id}"));
+
+    private static string Rv(JsonElement r) => r.GetProperty("rowVersion").GetString()!;
+
+    private static JsonElement Row(JsonElement record, string lineModule, int index) =>
+        record.GetProperty("details").GetProperty(lineModule).EnumerateArray().OrderBy(r => r.GetProperty("id").GetInt64()).ElementAt(index);
+
+    public Task<HttpResponseMessage> SetTargetQtyAsync(HttpClient client, Chain c, long targetId, int row, decimal? qty) =>
+        SetTargetRowsAsync(client, c, targetId, [(row, c.DstQty, qty)]);
+
+    public Task<HttpResponseMessage> SetTargetQtysAsync(Chain c, long targetId, params (int Row, decimal Qty)[] rows) =>
+        SetTargetRowsAsync(Sales, c, targetId, rows.Select(r => (r.Row, c.DstQty, (object?)r.Qty)).ToArray());
+
+    public Task<HttpResponseMessage> SetTargetLineTitleAsync(Chain c, long targetId, int row, string title) =>
+        SetTargetRowsAsync(Sales, c, targetId, [(row, c.DstLineTitle, title)]);
+
+    private async Task<HttpResponseMessage> SetTargetRowsAsync(HttpClient client, Chain c, long targetId, (int Row, string Key, object? Value)[] changes)
+    {
+        var record = await GetAsync(targetId);
+        var rows = changes.Select(ch =>
+        {
+            var r = Row(record, c.DstLine, ch.Row);
+            return (object)new
+            {
+                id = r.GetProperty("id").GetInt64(), values = new Dictionary<string, object?> { [ch.Key] = ch.Value }, rowVersion = Rv(r)
+            };
+        }).ToArray();
+        return await client.PutAsJsonAsync($"{Base}/records/{targetId}",
+            new { values = new { }, rowVersion = Rv(record), details = new Dictionary<string, object[]> { [c.DstLine] = rows } });
+    }
+
+    public async Task<HttpResponseMessage> SetTargetTitleAsync(Chain c, long targetId, string title)
+    {
+        var record = await GetAsync(targetId);
+        return await Sales.PutAsJsonAsync($"{Base}/records/{targetId}",
+            new { values = new Dictionary<string, object> { [c.DstTitle] = title }, rowVersion = Rv(record) });
+    }
+
+    public async Task<HttpResponseMessage> SetSourceTitleAsync(Chain c, Source s, string title)
+    {
+        var record = await GetAsync(s.Id);
+        return await Sales.PutAsJsonAsync($"{Base}/records/{s.Id}",
+            new { values = new Dictionary<string, object> { [c.SrcTitle] = title }, rowVersion = Rv(record) });
+    }
+
+    public async Task<HttpResponseMessage> SetStatusAsync(Chain c, long targetId, long optionId)
+    {
+        var record = await GetAsync(targetId);
+        return await Admin.PutAsJsonAsync($"{Base}/records/{targetId}",
+            new { values = new Dictionary<string, object> { [c.DstStatus] = $"opt_{optionId}" }, rowVersion = Rv(record) });
+    }
+
+    public async Task<HttpResponseMessage> SetSourceQtyAsync(Chain c, Source s, decimal? qty)
+    {
+        var record = await GetAsync(s.Id);
+        var line = Row(record, c.SrcLine, 0);
+        return await Sales.PutAsJsonAsync($"{Base}/records/{s.Id}", new
+        {
+            values = new { }, rowVersion = Rv(record),
+            details = new Dictionary<string, object[]>
+            {
+                [c.SrcLine] = [new { id = s.LineId, values = new Dictionary<string, object?> { [c.LineQty] = qty }, rowVersion = Rv(line) }]
+            }
+        });
+    }
+
+    public async Task<HttpResponseMessage> DeleteSourceLineAsync(Chain c, Source s)
+    {
+        var record = await GetAsync(s.Id);
+        var line = Row(record, c.SrcLine, 0);
+        return await Sales.PutAsJsonAsync($"{Base}/records/{s.Id}", new
+        {
+            values = new { }, rowVersion = Rv(record),
+            details = new Dictionary<string, object[]> { [c.SrcLine] = [new { id = s.LineId, rowVersion = Rv(line), _delete = true }] }
+        });
+    }
+
+    public async Task<IReadOnlyList<decimal>> TargetQtysAsync(Chain c, long targetId) =>
+        (await GetAsync(targetId)).GetProperty("details").GetProperty(c.DstLine).EnumerateArray()
+        .OrderBy(r => r.GetProperty("id").GetInt64())
+        .Select(r => r.GetProperty("values").TryGetProperty(c.DstQty, out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDecimal() : 0m)
+        .ToList();
+
+    public async Task<decimal?> SourceQtyAsync(Chain c, Source s)
+    {
+        var line = Row(await GetAsync(s.Id), c.SrcLine, 0).GetProperty("values");
+        return line.TryGetProperty(c.LineQty, out var q) && q.ValueKind == JsonValueKind.Number ? q.GetDecimal() : null;
+    }
+
+    public async Task<string?> StatusAsync(Chain c, long id) =>
+        (await GetAsync(id)).GetProperty("values").GetProperty(c.DstStatus).GetString();
+
+    /// <summary>記錄頁第一個轉換的第 1 列剩餘量。</summary>
+    public async Task<decimal> RemainingAsync(Source s) =>
+        (await JsonOf(await Admin.GetAsync($"{Base}/records/{s.Id}/conversions")))[0].GetProperty("lines")[0].GetProperty("remaining").GetDecimal();
+
+    public static async Task OkAsync(HttpResponseMessage res) =>
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+    /// <summary>斷言 409；<paramref name="expected"/> 不是 null 時訊息要完全相等。回傳訊息。</summary>
+    public static async Task<string> ConflictAsync(HttpResponseMessage res, string? expected)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        var message = JsonDocument.Parse(body).RootElement.GetProperty("message").GetString()!;
+        if (expected is not null) message.Should().Be(expected);
+        return message;
+    }
+}

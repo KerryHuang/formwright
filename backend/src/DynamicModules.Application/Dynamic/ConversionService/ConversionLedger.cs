@@ -50,8 +50,9 @@ public class ConversionLedger(IRecordRepository records, IModuleRepository modul
     /// <summary>
     /// 指定來源明細列的已轉數量（給寫入時重驗數量上限用，pb1 Task 3）。和 <see cref="ConvertedAsync"/> 同一條路徑：
     /// 來源列 → 它的來源表頭（明細的表頭參照）→ <see cref="ConvertedAsync"/> → 只取要的列。已刪除或找不到表頭的來源列不在結果裡。
+    /// virtual：測試以計數版驗證「寫入沒碰到轉換相關模組時不呼叫帳本」。
     /// </summary>
-    public async Task<Dictionary<long, decimal>> ConvertedForLinesAsync(
+    public virtual async Task<Dictionary<long, decimal>> ConvertedForLinesAsync(
         Conversion conversion, Module targetModule, Module targetLineModule, IReadOnlyCollection<long> sourceLineIds, CancellationToken ct)
     {
         var result = new Dictionary<long, decimal>();
