@@ -259,7 +259,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
             });
             var text = await res.Content.ReadAsStringAsync();
             res.StatusCode.Should().Be(HttpStatusCode.Conflict, $"{field}={value ?? "null"}：{text}");
-            text.Should().Contain("已關閉的應用程式");
+            text.Should().Contain("已關閉的積木包");
         }
         var same = await PutPartnerAsync(_rig.Admin, id, new() { [k["產業"]] = manufacturing, [k["來源潛在客戶"]] = source, [k["電話"]] = "02-5550-1000" });
         same.StatusCode.Should().Be(HttpStatusCode.OK, await same.Content.ReadAsStringAsync());
