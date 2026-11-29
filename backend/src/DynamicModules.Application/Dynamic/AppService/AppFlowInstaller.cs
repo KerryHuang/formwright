@@ -381,6 +381,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         {
             names.AddRange([l.SourceLineField, l.Quantity.From, l.Quantity.To]);
             names.AddRange(l.Copy.SelectMany(x => new[] { x.From, x.To }));
+            if (l.Where is { } w) names.AddRange(w.Via is null ? [w.Field] : [w.Via, w.Field]);
         }
         names.AddRange((c.Header.Set ?? []).Select(x => x.To));
         if (Missing([.. names])) return null;
@@ -389,11 +390,16 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         // 固定值的選項：選項對照名稱是 <模組>.<選項代號>，模組取欄位限定名的模組部分（主檔符號含 <主檔 id>/）
         string OptionName(AppConversionSet x) => $"{x.To[..x.To.LastIndexOf('.')]}.{x.Option}";
         gone.AddRange((c.Header.Set ?? []).Select(OptionName).Where(o => !ids.OptionIds.ContainsKey(o)));
+        // 明細條件的選項同上：<條件欄位所屬模組>.<選項代號>（主檔符號含 <主檔 id>/）
+        string WhereOption(AppConversionWhere w, string code) => $"{w.Field[..w.Field.LastIndexOf('.')]}.{code}";
+        if (c.Lines?.Where is { } cw) gone.AddRange(cw.In.Select(code => WhereOption(cw, code)).Where(o => !ids.OptionIds.ContainsKey(o)));
         if (gone.Count > 0) return null;
 
         var lines = c.Lines is { } ln
             ? new ConversionLines(ids.ModuleKeys[ln.SourceModule], ids.ModuleKeys[ln.TargetModule], Id(ln.SourceLineField),
-                Map(ln.Quantity), ln.Copy.Select(Map).ToList())
+                Map(ln.Quantity), ln.Copy.Select(Map).ToList(),
+                ln.Where is { } wh ? new ConversionLineWhere(wh.Via is null ? null : Id(wh.Via), Id(wh.Field),
+                    wh.In.Select(code => ids.OptionIds[WhereOption(wh, code)]).ToList()) : null)
             : null;
         var definition = new ConversionDefinition(
             c.SourceStates.Select(s => ids.OptionIds[$"{c.Source}.{s}"]).ToList(),

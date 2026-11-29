@@ -295,7 +295,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             blockers.Add(FieldBlocker(DeleteBlockerKind.ParentFilter, owner, f));
     }
 
-    /// <summary>轉換定義引用了這些欄位（對應、追溯、數量、固定值欄位），或引用了這些模組（來源、目標、明細模組）。</summary>
+    /// <summary>轉換定義引用了這些欄位（對應、追溯、數量、固定值、明細條件欄位），或引用了這些模組（來源、目標、明細模組）。</summary>
     private void AddConversionBlockers(
         List<Conversion> conversions, List<Module> all, IReadOnlySet<long> fieldIds, IReadOnlyCollection<long> moduleIds,
         IReadOnlyCollection<string> moduleKeys, List<DeleteBlocker> blockers)
@@ -307,6 +307,8 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
                 .Concat((d.Header.Set ?? []).Select(v => v.FieldId)).ToList();
             if (d.Lines is { } l)
                 refs.AddRange(l.Copy.SelectMany(m => new[] { m.From, m.To }).Concat([l.Quantity.From, l.Quantity.To, l.SourceLineFieldId]));
+            // 明細條件（pb1 TD-06）：via 與條件欄位；選項只能停用不能刪，停用後由執行前重驗判成失效
+            if (d.Lines?.Where is { } w) refs.AddRange(w.ViaFieldId is { } via ? [via, w.FieldId] : [w.FieldId]);
             var hitsModule = moduleIds.Contains(c.SourceModuleId) || moduleIds.Contains(c.TargetModuleId)
                              || (d.Lines is { } lines && (moduleKeys.Contains(lines.SourceModuleKey) || moduleKeys.Contains(lines.TargetModuleKey)));
             // 刪模組時，被刪模組自己的欄位出現在定義裡也算引用（定義是屬於這個模組關係的）

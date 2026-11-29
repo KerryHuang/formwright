@@ -4,6 +4,7 @@ using DynamicModules.Application.Dynamic.ConversionService.Commands.SaveConversi
 using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversions;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionInputs;
+using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversionWhereOptions;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -33,6 +34,11 @@ public class ConversionsController(IMediator mediator) : ControllerBase
     [HttpDelete("conversions/{key}")]
     public async Task<IActionResult> Delete(string key) =>
         (await mediator.Send(new DeleteConversionRequest(key))).ToActionResult(this);
+
+    /// <summary>設計器編輯明細條件時可選的欄位與選項（pb1 D-12）；放在模組底下，避免和轉換代碼的路由撞名。</summary>
+    [HttpGet("modules/{moduleKey}/conversion-where-options")]
+    public async Task<IActionResult> WhereOptions(string moduleKey) =>
+        (await mediator.Send(new GetConversionWhereOptionsRequest(moduleKey))).ToActionResult(this);
 
     [HttpGet("records/{id:long}/conversions")]
     public async Task<IActionResult> ForRecord(long id) =>

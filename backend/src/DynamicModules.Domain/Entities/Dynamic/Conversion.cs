@@ -35,6 +35,14 @@ public record ConversionFixedValue(long FieldId, long OptionId);
 /// <summary>
 /// 明細轉換。SourceModuleKey／TargetModuleKey 是來源與目標的明細模組；SourceLineFieldId 是目標明細上存來源明細列 Id 的唯讀整數欄位；
 /// Quantity：來源明細的數量欄位 → 目標明細的數量欄位，剩餘量就是用這個欄位算。
+/// Where：明細條件（pb1 D-09），只轉符合的來源明細列；null 是不限。
 /// </summary>
 public record ConversionLines(
-    string SourceModuleKey, string TargetModuleKey, long SourceLineFieldId, FillMapping Quantity, List<FillMapping> Copy);
+    string SourceModuleKey, string TargetModuleKey, long SourceLineFieldId, FillMapping Quantity, List<FillMapping> Copy,
+    ConversionLineWhere? Where = null);
+
+/// <summary>
+/// 明細條件（pb1 D-09）：ViaFieldId 為 null 時 FieldId 是來源明細自己的下拉欄位；否則 ViaFieldId 是來源明細的參照欄位、
+/// FieldId 是它指向模組的下拉欄位（只讀一層）。值在 OptionIds 裡才算符合；判斷不到（空白、已刪除、沒有值）一律不符合（D-10）。
+/// </summary>
+public record ConversionLineWhere(long? ViaFieldId, long FieldId, List<long> OptionIds);

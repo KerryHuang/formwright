@@ -22,7 +22,7 @@ namespace DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertR
 public class ConvertRecordHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionParentFilter parentFilter,
-    IRequestHandler<CreateRecordRequest, ServiceResult> create)
+    IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter)
     : IRequestHandler<ConvertRecordRequest, ServiceResult>
 {
     public const string NotFound = "轉換定義不存在或已停用";
@@ -180,6 +180,12 @@ public class ConvertRecordHandler(
                 || ConversionLedger.NumberOf(values!, parentField.Key) != sourceRecord.Id)
             {
                 errors[$"lines[{i}].sourceLineId"] = [LineNotOfSource];
+                continue;
+            }
+            // 明細條件（D-09、D-10）：不符合（含判斷不到）的列不能轉
+            if (lines.Where is { } where && !await filter.MatchesAsync(where, sourceLineModule, values!, ct))
+            {
+                errors[$"lines[{i}].sourceLineId"] = [ConversionMessages.LineNotMatched];
                 continue;
             }
             var available = (ConversionLedger.NumberOf(values!, qtyField.Key) ?? 0)

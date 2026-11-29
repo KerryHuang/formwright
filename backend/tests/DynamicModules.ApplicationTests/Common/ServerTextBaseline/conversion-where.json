@@ -1,0 +1,14 @@
+{
+  "ConversionLineNotMatched": {
+    "zh-TW": "這一列不符合轉換條件",
+    "en-US": "This line does not meet the conversion condition",
+    "th": "รายการนี้ไม่ตรงตามเงื่อนไขการแปลง",
+    "vi": "Dòng này không đáp ứng điều kiện chuyển đổi"
+  },
+  "ConversionWhereInvalid": {
+    "zh-TW": "明細條件必須是來源明細（或它的一個參照欄位指向的模組）上啟用中的下拉欄位，並至少勾選一個啟用中的選項",
+    "en-US": "The line condition must use an active dropdown field on the source line (or on the module one of its reference fields points to), with at least one active option selected",
+    "th": "เงื่อนไขรายการต้องใช้ฟิลด์ดรอปดาวน์ที่ใช้งานอยู่ของรายการต้นทาง (หรือของโมดูลที่ฟิลด์อ้างอิงหนึ่งของรายการชี้ไป) และเลือกตัวเลือกที่ใช้งานอยู่อย่างน้อยหนึ่งรายการ",
+    "vi": "Điều kiện dòng phải dùng một trường danh sách thả xuống đang hoạt động của dòng nguồn (hoặc của mô-đun mà một trường tham chiếu của dòng trỏ tới) và chọn ít nhất một tùy chọn đang hoạt động"
+  }
+}

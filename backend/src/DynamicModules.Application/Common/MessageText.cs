@@ -54,6 +54,8 @@ public static class MessageText
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
+        // 明細條件（pb1 D-09、D-10）
+        ConversionLineNotMatched = nameof(ConversionLineNotMatched), ConversionWhereInvalid = nameof(ConversionWhereInvalid),
         // 明細追溯欄位（pb1 D-17）
         FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
         DeleteReferenced = nameof(DeleteReferenced), DeleteLockedReferenced = nameof(DeleteLockedReferenced),
@@ -433,6 +435,12 @@ public static class MessageText
         [ConversionOverSourceHidden] = ("超過來源明細的數量（你無權檢視該單據）",
             "Exceeds the source line quantity (you do not have permission to view that document)",
             "เกินจำนวนของรายการต้นทาง (คุณไม่มีสิทธิ์ดูเอกสารนั้น)", "Vượt quá số lượng dòng nguồn (bạn không có quyền xem chứng từ đó)"),
+        [ConversionLineNotMatched] = ("這一列不符合轉換條件", "This line does not meet the conversion condition",
+            "รายการนี้ไม่ตรงตามเงื่อนไขการแปลง", "Dòng này không đáp ứng điều kiện chuyển đổi"),
+        [ConversionWhereInvalid] = ("明細條件必須是來源明細（或它的一個參照欄位指向的模組）上啟用中的下拉欄位，並至少勾選一個啟用中的選項",
+            "The line condition must use an active dropdown field on the source line (or on the module one of its reference fields points to), with at least one active option selected",
+            "เงื่อนไขรายการต้องใช้ฟิลด์ดรอปดาวน์ที่ใช้งานอยู่ของรายการต้นทาง (หรือของโมดูลที่ฟิลด์อ้างอิงหนึ่งของรายการชี้ไป) และเลือกตัวเลือกที่ใช้งานอยู่อย่างน้อยหนึ่งรายการ",
+            "Điều kiện dòng phải dùng một trường danh sách thả xuống đang hoạt động của dòng nguồn (hoặc của mô-đun mà một trường tham chiếu của dòng trỏ tới) và chọn ít nhất một tùy chọn đang hoạt động"),
         [FieldLineTraceDesignerLocked] = ("明細追溯欄位只能由應用程式套件或整合宣告，設計器不能新增或改成明細追溯",
             "Line trace fields can only be declared by an app package or integration; the designer cannot add one or change a field into one",
             "ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",

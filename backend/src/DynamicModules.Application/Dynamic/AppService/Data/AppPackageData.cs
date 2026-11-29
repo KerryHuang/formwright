@@ -147,9 +147,20 @@ public record AppConversionHeader(string SourceField, List<AppCopy> Copy, List<A
 /// <summary>轉換建立目標時寫入的固定值：To 是目標的限定欄位名（可以是主檔符號），Option 是該下拉欄位的選項代號。</summary>
 public record AppConversionSet(string To, string Option);
 
-public record AppConversionLines(string SourceModule, string TargetModule, string SourceLineField, AppCopy Quantity, List<AppCopy> Copy)
+/// <summary>Where 是格式 13 的明細條件（pb1 D-09）；沒有時保持 null，舊格式匯出不多出 where。</summary>
+public record AppConversionLines(
+    string SourceModule, string TargetModule, string SourceLineField, AppCopy Quantity, List<AppCopy> Copy, AppConversionWhere? Where = null)
 {
     public List<AppCopy> Copy { get; init; } = Copy ?? [];
+}
+
+/// <summary>
+/// 明細條件：Via 是來源明細的參照欄位（限定名，可省略）；Field 是下拉欄位的限定名（省略 Via 時是來源明細的欄位，
+/// 否則是 Via 目標模組的欄位，可以是主檔符號如 <c>item/item.itemType</c>）；In 是允許的選項代號（至少一個）。
+/// </summary>
+public record AppConversionWhere(string? Via, string Field, List<string> In)
+{
+    public List<string> In { get; init; } = In ?? [];
 }
 
 /// <summary>

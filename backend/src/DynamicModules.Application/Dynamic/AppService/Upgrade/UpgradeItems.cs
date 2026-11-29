@@ -221,7 +221,13 @@ public static class UpgradeItems
         }
 
         // 可轉狀態、事件的觸發狀態要已在狀態機裡：記成限定名，依賴得到狀態項目（T43 第 6 點）
-        foreach (var c in p.Conversions) Add(Coded("conversions", "conversion", c.Code, c.Source, c.Name, c, c.SourceStates.Select(x => $"{c.Source}.{x}")));
+        foreach (var c in p.Conversions)
+        {
+            // 明細條件的選項也是依賴（<條件欄位所屬模組>.<選項代號>），新版新增的選項要先建才能被轉換引用
+            var whereOptions = c.Lines?.Where is { Field: { } wf } w && wf.LastIndexOf('.') > 0
+                ? w.In.Select(code => $"{wf[..wf.LastIndexOf('.')]}.{code}") : [];
+            Add(Coded("conversions", "conversion", c.Code, c.Source, c.Name, c, c.SourceStates.Select(x => $"{c.Source}.{x}").Concat(whereOptions)));
+        }
         foreach (var e in p.Events)
             Add(Coded("events", "event", e.Code, e.Source, e.Name, e,
                 (e.Trigger.From ?? []).Append(e.Trigger.To).OfType<string>().Select(x => $"{e.Source}.{x}")));

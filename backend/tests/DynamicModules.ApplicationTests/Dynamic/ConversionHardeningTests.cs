@@ -245,7 +245,7 @@ public class ConversionHardeningTests : ConversionTestBase
 
     private ConvertRecordHandler HandlerWith(IRequestHandler<CreateRecordRequest, ServiceResult> create) => new(
         Svc<IConversionRepository>(), Svc<IModuleRepository>(), Svc<IRecordRepository>(), Svc<IDynamicAccessGuard>(),
-        Svc<IUnitOfWork>(), Svc<ConversionLedger>(), Svc<ConversionValidator>(), Svc<ConversionParentFilter>(), create);
+        Svc<IUnitOfWork>(), Svc<ConversionLedger>(), Svc<ConversionValidator>(), Svc<ConversionParentFilter>(), create, Svc<ConversionLineFilter>());
 
     [Theory]
     [InlineData("headerTrace")]

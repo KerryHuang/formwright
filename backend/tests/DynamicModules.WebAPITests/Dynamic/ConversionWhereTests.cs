@@ -1,0 +1,496 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using Record = DynamicModules.Domain.Entities.Dynamic.Record;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 明細條件 <c>lines.where</c>（pb1 設計 D-09～D-13、TD-06；驗收 PB1-09、10、11、20）。自建「採購 → 進貨」等價的四個模組加一個品項模組：
+/// 來源明細參照品項，品項有「品項類型」（實物／服務）；轉換只轉品項類型是實物的列。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class ConversionWhereTests : IClassFixture<TestApp>
+{
+    private const string NotMatched = "這一列不符合轉換條件";
+    private const string WarehouseGroup = "warehouse", KeeperUser = "keeper01";
+
+    private readonly TestApp _app;
+    private readonly HttpClient _admin, _keeper, _sales;
+
+    public ConversionWhereTests(TestApp app)
+    {
+        _app = app;
+        _admin = app.AsUser("admin");
+        _keeper = app.AsUser(KeeperUser);
+        _sales = app.AsUser("sales01");
+    }
+
+    private sealed record Rig(
+        string Item, string Src, string SrcLine, string Dst, string DstLine,
+        string ItemTitle, string ItemTypeKey, long ItemType, long Goods, long Service,
+        string SrcTitle, string LineTitle, string LineItem, long LineItemId, string LineQty,
+        long SrcTitleId, long LineTitleId, long LineQtyId, long DstTitleId, long DstQtyId, long DstFromId, long DstLineFromId, long DstLineTitleId,
+        long LineKind, long KindA);
+
+    private sealed record Source(long Id, long Goods, long Service);
+
+    private static long Id(string key) => long.Parse(key[2..]);
+    private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
+
+    private async Task<long> OptionAsync(long fieldId, string label) =>
+        (await JsonOf(await _admin.PostAsJsonAsync($"{Base}/fields/{fieldId}/options", new { label = Zh(label), color = (string?)null })))
+        .GetProperty("id").GetInt64();
+
+    private async Task<Rig> SetupAsync()
+    {
+        var item = await CreateModule(_admin);
+        var itemType = await AddField(_admin, item, "enum");
+        var goods = await OptionAsync(itemType.Id, "實物");
+        var service = await OptionAsync(itemType.Id, "服務");
+        var src = await CreateModule(_admin);
+        var srcLine = await CreateModule(_admin);
+        var dst = await CreateModule(_admin);
+        var dstLine = await CreateModule(_admin);
+        await AddField(_admin, srcLine, "reference", new { refTarget = new { kind = "module", key = src }, relation = "detail" });
+        var lineItem = await AddField(_admin, srcLine, "reference", new { refTarget = new { kind = "module", key = item } });
+        var qty = await AddField(_admin, srcLine, "decimal", new { scale = 2 });
+        var kind = await AddField(_admin, srcLine, "enum");
+        var kindA = await OptionAsync(kind.Id, "甲");
+        var dstFrom = await AddField(_admin, dst, "reference", new { refTarget = new { kind = "module", key = src }, readOnly = true });
+        await AddField(_admin, dstLine, "reference", new { refTarget = new { kind = "module", key = dst }, relation = "detail" });
+        var dstQty = await AddField(_admin, dstLine, "decimal", new { scale = 2 });
+        var dstLineFrom = await AddField(_admin, dstLine, "integer", new { readOnly = true });
+        foreach (var m in new[] { item, src, srcLine, dst, dstLine }) await Activate(_admin, m);
+        foreach (var m in new[] { src, srcLine, dst, dstLine }) _app.GrantBusinessGroups(m);
+        Grant(item, except: WarehouseGroup);   // D-11：倉管對品項沒有任何權限
+
+        var srcTitle = await TitleKey(_admin, src);
+        var lineTitle = await TitleKey(_admin, srcLine);
+        var dstTitle = await TitleKey(_admin, dst);
+        var dstLineTitle = await TitleKey(_admin, dstLine);
+        return new Rig(item, src, srcLine, dst, dstLine, await TitleKey(_admin, item), itemType.Key, itemType.Id, goods, service,
+            srcTitle, lineTitle, lineItem.Key, lineItem.Id, qty.Key,
+            Id(srcTitle), Id(lineTitle), qty.Id, Id(dstTitle), dstQty.Id, dstFrom.Id, dstLineFrom.Id, Id(dstLineTitle), kind.Id, kindA);
+    }
+
+    private void Grant(string moduleKey, string except)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var code = db.Set<Module>().Single(m => m.Key == moduleKey).ProgramCode;
+        foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis" && g.Key != except).ToList())
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+            {
+                GroupId = group.Id, ProgramCode = code, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true, CanPrint = true, CanAmt = true
+            });
+        db.SaveForTests();
+    }
+
+    private static object? Where(Rig r, params long[] options) =>
+        options.Length == 0 ? null : new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = options };
+
+    private static object Body(Rig r, string key, object? where) => new
+    {
+        key, name = Zh("轉進貨"), sourceModuleKey = r.Src, targetModuleKey = r.Dst, active = true,
+        definition = new
+        {
+            sourceStates = Array.Empty<long>(),
+            header = new { sourceFieldId = r.DstFromId, copy = new[] { new { from = r.SrcTitleId, to = r.DstTitleId } } },
+            lines = new
+            {
+                sourceModuleKey = r.SrcLine, targetModuleKey = r.DstLine, sourceLineFieldId = r.DstLineFromId,
+                quantity = new { from = r.LineQtyId, to = r.DstQtyId },
+                copy = new[] { new { from = r.LineTitleId, to = r.DstLineTitleId } },
+                where
+            }
+        }
+    };
+
+    private async Task<string> DefineAsync(Rig r, object? where)
+    {
+        var key = "cw-" + Guid.NewGuid().ToString("N")[..8];
+        var res = await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, where));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return key;
+    }
+
+    private Task<HttpResponseMessage> SaveAsync(Rig r, string key, object? where) =>
+        _admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(r, key, where));
+
+    private async Task<long> ItemAsync(Rig r, string no, long? type)
+    {
+        var values = new Dictionary<string, object> { [r.ItemTitle] = no };
+        if (type is { } t) values[r.ItemTypeKey] = $"opt_{t}";
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Item}/records", new { values });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    /// <summary>PB1-09 的 PO-0106：第 1 列 A-100（實物）數量 5、第 2 列 S-1（服務）數量 1。</summary>
+    private async Task<Source> SourceAsync(Rig r, string no)
+    {
+        var goods = await ItemAsync(r, "A-100", r.Goods);
+        var service = await ItemAsync(r, "S-1", r.Service);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{r.Src}/records", new
+        {
+            values = new Dictionary<string, object> { [r.SrcTitle] = no },
+            details = new Dictionary<string, object[]>
+            {
+                [r.SrcLine] =
+                [
+                    new { values = new Dictionary<string, object> { [r.LineTitle] = "A-100", [r.LineItem] = goods, [r.LineQty] = 5 } },
+                    new { values = new Dictionary<string, object> { [r.LineTitle] = "S-1", [r.LineItem] = service, [r.LineQty] = 1 } }
+                ]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = await JsonOf(res);
+        var lines = body.GetProperty("details").GetProperty(r.SrcLine).EnumerateArray().OrderBy(x => x.GetProperty("id").GetInt64()).ToList();
+        return new Source(body.GetProperty("id").GetInt64(), lines[0].GetProperty("id").GetInt64(), lines[1].GetProperty("id").GetInt64());
+    }
+
+    /// <summary>記錄頁某個轉換的明細清單：(列 Id, 標題, 剩餘量)。</summary>
+    private static async Task<List<(long Id, string Title, decimal Remaining)>> LinesAsync(HttpClient client, long sourceId, string key)
+    {
+        var res = await client.GetAsync($"{Base}/records/{sourceId}/conversions");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var conversion = (await JsonOf(res)).EnumerateArray().Single(c => c.GetProperty("key").GetString() == key);
+        return conversion.GetProperty("lines").EnumerateArray()
+            .Select(l => (l.GetProperty("lineId").GetInt64(), l.GetProperty("title").GetString()!, l.GetProperty("remaining").GetDecimal())).ToList();
+    }
+
+    private static Task<HttpResponseMessage> ConvertAsync(HttpClient client, long sourceId, string key, long lineId, decimal qty) =>
+        client.PostAsJsonAsync($"{Base}/records/{sourceId}/conversions/{key}/convert",
+            new { lines = new[] { new { sourceLineId = lineId, quantity = qty } } });
+
+    private int TargetCount(Rig r)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var id = db.Set<Module>().Single(m => m.Key == r.Dst).Id;
+        return db.Set<Record>().Count(x => x.ModuleId == id && !x.DeleteFlag);
+    }
+
+    private static async Task<JsonElement> ErrorsAsync(HttpResponseMessage res)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        return JsonDocument.Parse(body).RootElement.GetProperty("errors");
+    }
+
+    [Fact]
+    public async Task RecordConversions_ServiceLineHidden()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0106");
+
+        // PB1-09：清單只有 A-100，剩餘 5
+        (await LinesAsync(_admin, s.Id, key)).Should().Equal((s.Goods, "A-100", 5m));
+    }
+
+    [Fact]
+    public async Task Convert_ServiceLineDirect_400()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0106");
+        var before = TargetCount(r);
+
+        // PB1-10：直接送 API 轉服務列
+        var errors = await ErrorsAsync(await ConvertAsync(_admin, s.Id, key, s.Service, 1));
+        errors.GetProperty("lines[0].sourceLineId")[0].GetString().Should().Be(NotMatched);
+        TargetCount(r).Should().Be(before);
+        // 實物列照轉
+        (await ConvertAsync(_admin, s.Id, key, s.Goods, 5)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task RecordConversions_ItemCleared_LineHidden()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, Where(r, r.Goods, r.Service));
+        var s = await SourceAsync(r, "PO-0111");
+        // PB1-11：第 2 列的品項以資料庫夾具清空
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var line = db.Set<Record>().Single(x => x.Id == s.Service);
+            var values = JsonNode.Parse(line.ValuesJson)!.AsObject();
+            values.Remove(r.LineItem);
+            line.ValuesJson = values.ToJsonString();
+            db.SaveForTests();
+        }
+
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+        (await ErrorsAsync(await ConvertAsync(_admin, s.Id, key, s.Service, 1))).GetProperty("lines[0].sourceLineId")[0].GetString().Should().Be(NotMatched);
+    }
+
+    [Fact]
+    public async Task Where_ReaderWithoutItemRead_StillFilters()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0112");
+
+        // D-11：倉管讀不到品項主檔，條件照樣由系統判斷
+        (await _keeper.GetAsync($"{Base}/modules/{r.Item}/records")).StatusCode.Should().NotBe(HttpStatusCode.OK);
+        (await LinesAsync(_keeper, s.Id, key)).Select(l => l.Id).Should().Equal(s.Goods);
+        (await ErrorsAsync(await ConvertAsync(_keeper, s.Id, key, s.Service, 1))).GetProperty("lines[0].sourceLineId")[0].GetString().Should().Be(NotMatched);
+        (await ConvertAsync(_keeper, s.Id, key, s.Goods, 2)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task Where_LineConvertedThenTypeChanged_StillCounts()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0113");
+        (await ConvertAsync(_admin, s.Id, key, s.Goods, 3)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        // D-13：品項改成服務後，這一列不再出現，但已轉量照算（來源減量到 2 仍被擋）
+        var source = await JsonOf(await _admin.GetAsync($"{Base}/records/{s.Id}"));
+        var goodsLine = source.GetProperty("details").GetProperty(r.SrcLine).EnumerateArray().Single(x => x.GetProperty("id").GetInt64() == s.Goods);
+        var itemId = goodsLine.GetProperty("values").GetProperty(r.LineItem).GetInt64();
+        var item = await JsonOf(await _admin.GetAsync($"{Base}/records/{itemId}"));
+        (await _admin.PutAsJsonAsync($"{Base}/records/{itemId}", new
+        {
+            values = new Dictionary<string, object> { [r.ItemTypeKey] = $"opt_{r.Service}" }, rowVersion = item.GetProperty("rowVersion").GetString()
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await LinesAsync(_admin, s.Id, key)).Should().BeEmpty();
+        var res = await _sales.PutAsJsonAsync($"{Base}/records/{s.Id}", new
+        {
+            values = new { }, rowVersion = source.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [r.SrcLine] = [new { id = s.Goods, values = new Dictionary<string, object?> { [r.LineQty] = 2 }, rowVersion = goodsLine.GetProperty("rowVersion").GetString() }]
+            }
+        });
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        JsonDocument.Parse(body).RootElement.GetProperty("message").GetString().Should().Be("數量不能小於已轉出的 3");
+    }
+
+    [Fact]
+    public async Task SaveConversion_WhereBothOptions_ShowsBoth()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0114");
+
+        // PB1-20 後端：兩個選項都勾、儲存後兩列都列
+        (await SaveAsync(r, key, Where(r, r.Goods, r.Service))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await JsonOf(await _admin.GetAsync($"{Base}/conversions/{key}"));
+        var where = saved.GetProperty("definition").GetProperty("lines").GetProperty("where");
+        where.GetProperty("viaFieldId").GetInt64().Should().Be(r.LineItemId);
+        where.GetProperty("fieldId").GetInt64().Should().Be(r.ItemType);
+        where.GetProperty("optionIds").EnumerateArray().Select(x => x.GetInt64()).Should().Equal(r.Goods, r.Service);
+        (await LinesAsync(_admin, s.Id, key)).Select(l => l.Title).Should().Equal("A-100", "S-1");
+    }
+
+    [Fact]
+    public async Task SaveConversion_ClearWhere()
+    {
+        var r = await SetupAsync();
+        var key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0115");
+
+        (await SaveAsync(r, key, null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var saved = await JsonOf(await _admin.GetAsync($"{Base}/conversions/{key}"));
+        // API 省略 null 屬性（WhenWritingNull）：清除後回應沒有 where
+        saved.GetProperty("definition").GetProperty("lines").TryGetProperty("where", out _).Should().BeFalse();
+        (await LinesAsync(_admin, s.Id, key)).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SaveConversion_WhereOnLineOwnField_Filters()
+    {
+        var r = await SetupAsync();
+        // 沒有 via：條件欄位是明細自己的下拉欄位；兩列都沒有值 → 都不符合
+        var key = await DefineAsync(r, new { viaFieldId = (long?)null, fieldId = r.LineKind, optionIds = new[] { r.KindA } });
+        var s = await SourceAsync(r, "PO-0116");
+        (await LinesAsync(_admin, s.Id, key)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Where_InvalidOption_DefinitionInvalid()
+    {
+        var r = await SetupAsync();
+        var key = "cw-" + Guid.NewGuid().ToString("N")[..8];
+        // 存檔：選項不是條件欄位的、沒有選項、條件欄位不是下拉、via 是表頭參照，都 400
+        foreach (var bad in new object[]
+                 {
+                     new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = new[] { r.KindA } },
+                     new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = Array.Empty<long>() },
+                     new { viaFieldId = r.LineItemId, fieldId = r.LineQtyId, optionIds = new[] { r.Goods } },
+                     new { viaFieldId = r.LineItemId, fieldId = r.ItemType, optionIds = new[] { r.Goods, r.Goods } }
+                 })
+        {
+            var errors = await ErrorsAsync(await _admin.PostAsJsonAsync($"{Base}/conversions", Body(r, key, bad)));
+            errors.GetProperty("definition.lines.where")[0].GetString().Should().StartWith("明細條件必須是");
+        }
+
+        // 存檔後選項被停用：記錄頁顯示定義已失效、轉換 409
+        key = await DefineAsync(r, Where(r, r.Goods));
+        var s = await SourceAsync(r, "PO-0117");
+        (await _admin.PutAsJsonAsync($"{Base}/options/{r.Goods}", new { label = Zh("實物"), color = (string?)null, active = false }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var availability = (await JsonOf(await _admin.GetAsync($"{Base}/records/{s.Id}/conversions"))).EnumerateArray()
+            .Single(c => c.GetProperty("key").GetString() == key);
+        availability.GetProperty("allowed").GetBoolean().Should().BeFalse();
+        availability.GetProperty("reason").GetString().Should().Be("轉換定義已失效，請聯絡管理者檢查設定");
+        (await ConvertAsync(_admin, s.Id, key, s.Goods, 1)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Delete_FieldUsedByWhere_Blocked()
+    {
+        var r = await SetupAsync();
+        await DefineAsync(r, Where(r, r.Goods));
+
+        // TD-06：明細條件引用的條件欄位（品項模組上）與 via 欄位都被轉換擋下
+        foreach (var field in new[] { r.ItemType, r.LineItemId })
+        {
+            var check = await JsonOf(await _admin.GetAsync($"{Base}/fields/{field}/delete-check"));
+            check.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("kind").GetString()).Should().Contain("conversion");
+        }
+    }
+
+    [Fact]
+    public async Task WhereOptions_ListsLineAndViaFields()
+    {
+        var r = await SetupAsync();
+        // 停用的選項不列
+        var extra = await OptionAsync(r.ItemType, "停產");
+        (await _admin.PutAsJsonAsync($"{Base}/options/{extra}", new { label = Zh("停產"), color = (string?)null, active = false }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var res = await _admin.GetAsync($"{Base}/modules/{r.SrcLine}/conversion-where-options");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var list = (await JsonOf(res)).EnumerateArray().ToList();
+        // 第一項是明細本身；表頭參照（detail）不列，品項參照列一項
+        // 「明細本身」的 viaFieldId 是 null，API 省略 null 屬性，所以沒有這個鍵
+        list.Select(x => x.TryGetProperty("viaFieldId", out var v) ? v.GetInt64() : (long?)null).Should().Equal(null, r.LineItemId);
+        list[0].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("fieldId").GetInt64()).Should().Equal(r.LineKind);
+        var itemFields = list[1].GetProperty("fields").EnumerateArray().ToList();
+        itemFields.Select(f => f.GetProperty("fieldId").GetInt64()).Should().Equal(r.ItemType);
+        itemFields[0].GetProperty("options").EnumerateArray().Select(o => (o.GetProperty("optionId").GetInt64(), o.GetProperty("label").GetString()))
+            .Should().Equal((r.Goods, "實物"), (r.Service, "服務"));
+
+        // 設計器端點：一般使用者不能讀
+        (await _sales.GetAsync($"{Base}/modules/{r.SrcLine}/conversion-where-options")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}
+
+/// <summary>套件格式 13 的 <c>conversions[].lines.where</c>（pb1 D-09、TD-01、TD-06）：舊格式拒絕、開啟時解析成 Id、匯出往返、升級偵測。</summary>
+[Trait("Category", "Postgres")]
+public class ConversionWherePackageTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private const string ItemField = """{ "code": "item", "type": "text", "label": { "zh-TW": "item" }, "config": { "required": true } },""";
+    private const string CopyLine = "\"copy\": [ { \"from\": \"quote-line.item\", \"to\": \"order-line.item\" } ] } } ]";
+
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+
+    public ConversionWherePackageTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    /// <summary>報價明細多一個下拉欄位 kind（goods／service），報價轉訂單只轉 <paramref name="inList"/>。</summary>
+    private static string Package(int formatVersion = 13, string inList = "\"goods\"", string version = "1.0.0")
+    {
+        var json = AppTestPackagesV3.Sales(formatVersion: formatVersion);
+        var first = json.IndexOf(ItemField, StringComparison.Ordinal);
+        first.Should().BeGreaterThan(0);
+        json = json[..first] + ItemField + """
+            { "code": "kind", "type": "enum", "label": { "zh-TW": "kind" }, "config": {},
+              "options": [ { "code": "goods", "label": { "zh-TW": "實物" } }, { "code": "service", "label": { "zh-TW": "服務" } } ] },
+            """ + json[(first + ItemField.Length)..];
+        json.Should().Contain(CopyLine);
+        json = json.Replace(CopyLine, CopyLine[..^6] + $$""", "where": { "field": "quote-line.kind", "in": [ {{inList}} ] } } } ]""");
+        return json.Replace("\"version\": \"1.0.0\"", $"\"version\": \"{version}\"");
+    }
+
+    private Task<HttpResponseMessage> ImportAsync(string json) =>
+        _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+
+    private static async Task<string> BadRequestAsync(HttpResponseMessage res)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        return body;
+    }
+
+    private async Task OpenAsync()
+    {
+        var imported = await ImportAsync(Package());
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/sales-flow/open",
+            new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" }, ["lead"] = new { mode = "create" } } });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Format12_WithWhere_Rejected()
+    {
+        (await BadRequestAsync(await ImportAsync(Package(formatVersion: 12)))).Should().Contain("formatVersion 13 才支援 lines.where");
+    }
+
+    [Fact]
+    public async Task Format13_WhereBadOption_Rejected()
+    {
+        (await BadRequestAsync(await ImportAsync(Package(inList: "\"goods\", \"rental\"")))).Should().Contain("rental 不是 quote-line.kind 的選項代號");
+        (await BadRequestAsync(await ImportAsync(Package(inList: "")))).Should().Contain("至少要有一個選項代號");
+    }
+
+    [Fact]
+    public async Task Format13_Where_InstallsAndExports()
+    {
+        await OpenAsync();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var where = db.Set<Conversion>().Single(x => x.Key == "sales-quote-to-order").Definition.Lines!.Where!;
+            var line = db.Set<Module>().Single(m => m.Key == "sales-flow-quote-line");
+            var kind = db.Set<Field>().AsEnumerable().Single(f => f.ModuleId == line.Id && f.LabelI18n.Resolve("zh-TW") == "kind");
+            where.ViaFieldId.Should().BeNull();
+            where.FieldId.Should().Be(kind.Id);
+            where.OptionIds.Should().Equal(db.Set<FieldOption>().Where(o => o.FieldId == kind.Id && o.LabelI18n != null).AsEnumerable()
+                .Where(o => o.LabelI18n.Resolve("zh-TW") == "實物").Select(o => o.Id));
+        }
+
+        var exported = await _admin.GetAsync($"{Apps}/sales-flow/export");
+        exported.StatusCode.Should().Be(HttpStatusCode.OK, await exported.Content.ReadAsStringAsync());
+        var package = JsonNode.Parse(await exported.Content.ReadAsStringAsync())!;
+        var conversion = package["conversions"]!.AsArray().Single(c => (string?)c!["code"] == "sales-quote-to-order")!;
+        conversion["lines"]!["where"]!.ToJsonString().Should().Be("""{"field":"quote-line.kind","in":["goods"]}""");
+    }
+
+    [Fact]
+    public async Task Upgrade_WhereChanged_Detected()
+    {
+        await OpenAsync();
+        var next = await ImportAsync(Package(inList: "\"goods\", \"service\"", version: "1.1.0"));
+        next.StatusCode.Should().Be(HttpStatusCode.OK, await next.Content.ReadAsStringAsync());
+
+        var res = await _admin.PostAsJsonAsync($"{Apps}/sales-flow/upgrade/preview", new { });
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var item = JsonDocument.Parse(body).RootElement.GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("id").GetString() == "conversion:sales-quote-to-order");
+        // 轉換整份序列化比對：明細設定（含 where）是一個屬性 lines，只改了 where 也要被偵測到
+        var lines = item.GetProperty("properties").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "lines");
+        lines.GetRawText().Should().Contain("service");
+    }
+}

@@ -16,5 +16,11 @@ public static class ConversionMessages
     /// <summary>D-08：三者有一個看不到就用這句，不帶標題與數量。</summary>
     public static MessageRef OverSourceHidden => MessageRef.Of(MessageText.ConversionOverSourceHidden);
 
+    /// <summary>D-10：直接送 API 轉不符合明細條件的列（欄位錯誤，繁中原文，依請求語系翻譯）。</summary>
+    public const string LineNotMatched = "這一列不符合轉換條件";
+
+    /// <summary>D-09：設計器存檔與執行前重驗時明細條件不合法（欄位錯誤 <c>definition.lines.where</c>）。</summary>
+    public const string WhereInvalid = "明細條件必須是來源明細（或它的一個參照欄位指向的模組）上啟用中的下拉欄位，並至少勾選一個啟用中的選項";
+
     public static string Number(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
 }

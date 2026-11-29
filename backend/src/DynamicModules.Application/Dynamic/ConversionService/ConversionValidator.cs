@@ -123,7 +123,36 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         else traceKeys.Add(qt.Id);
 
         CheckCopy(lines.Copy, from, to, traceKeys, "definition.lines.copy", errors);
+        if (lines.Where is { } where && !OptionsValid(where, await WhereFieldAsync(where, sourceLine, ct)))
+            Err("definition.lines.where", ConversionMessages.WhereInvalid);
     }
+
+    /// <summary>
+    /// 明細條件的下拉欄位（D-09）：沒有 via 時是來源明細啟用中的下拉欄位；有 via 時 via 是來源明細啟用中、指向獨立模組的一般參照欄位，
+    /// 條件欄位是該模組啟用中的下拉欄位（只讀一層）。不合法回 null。
+    /// </summary>
+    internal async Task<Field?> WhereFieldAsync(ConversionLineWhere where, Module sourceLine, CancellationToken ct)
+    {
+        var owner = sourceLine;
+        if (where.ViaFieldId is { } viaId)
+        {
+            if (ActiveFields(sourceLine).GetValueOrDefault(viaId) is not { } via || !IsWhereVia(via)
+                || await modules.GetByKeyAsync(via.Config.RefTarget!.Key, includeChildren: true, ct) is not { } target
+                || ModuleRelations.IsDetail(target)) return null;
+            owner = target;
+        }
+        return ActiveFields(owner).GetValueOrDefault(where.FieldId) is { Type: FieldType.Enum } field ? field : null;
+    }
+
+    /// <summary>可以當明細條件 via 的參照欄位：一般參照（不是表頭、不是明細追溯）、指向動態模組。</summary>
+    internal static bool IsWhereVia(Field f) =>
+        f is { Type: FieldType.Reference, Status: FieldStatus.Active, Config.RefTarget.Kind: ReferenceTarget.ModuleKind }
+        && f.Config.Relation is null or ReferenceRelation.Lookup;
+
+    /// <summary>選項至少一個、不重複，都是條件欄位啟用中的選項。</summary>
+    private static bool OptionsValid(ConversionLineWhere where, Field? field) =>
+        field is not null && where.OptionIds is { Count: > 0 } ids && ids.Distinct().Count() == ids.Count
+        && ids.All(id => field.Options.Any(o => o.Id == id && o.Active));
 
     private static void CheckCopy(
         List<FillMapping>? copy, Dictionary<long, Field> from, Dictionary<long, Field> to, HashSet<long> protectedTargets,

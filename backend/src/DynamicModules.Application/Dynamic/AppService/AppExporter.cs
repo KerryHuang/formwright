@@ -599,8 +599,18 @@ public sealed partial class AppExporter(
                 var trace = names.Field(l.SourceLineFieldId);
                 var qty = Copy(l.Quantity);
                 var copies = l.Copy.Select(Copy).ToList();
-                if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null)) ok = false;
-                else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList());
+                // 明細條件：via、條件欄位用限定名（主檔欄位是主檔符號），選項用條件欄位的選項代號
+                AppConversionWhere? where = null;
+                if (l.Where is { } w)
+                {
+                    var via = w.ViaFieldId is { } viaId ? names.Field(viaId) : null;
+                    var field = names.Field(w.FieldId);
+                    var codes = w.OptionIds.Select(o => names.Option(w.FieldId, o)).ToList();
+                    if ((w.ViaFieldId is null || via is not null) && field is not null && codes.All(x => x is not null))
+                        where = new AppConversionWhere(via, field, codes.OfType<string>().ToList());
+                }
+                if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null) || (l.Where is not null && where is null)) ok = false;
+                else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList(), where);
             }
             if (!ok)
             {
