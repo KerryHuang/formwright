@@ -1,3 +1,4 @@
+using DynamicModules.Application.Dynamic.FieldService.Data;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -79,15 +80,21 @@ public static class ReportRules
     }
 
     /// <summary>
-    /// 存檔時的正規化（J19、Y2）：只有 ratio、countIf、sum、avg、median 用得到條件，其他量值種類帶的 Condition 直接丟掉，
-    /// 不回 400，舊定義另存、設計器重存才不會失敗。要在結構與欄位檢查之前做，被丟掉的條件就不會再被驗證。
+    /// 存檔時的正規化（J19、Y2）：只有 ratio、countIf、sum、avg、median 用得到條件，只有 avg、median 用得到小數位數；
+    /// 其他量值種類帶的值直接丟掉，不回 400，舊定義另存、設計器重存才不會失敗。要在結構與欄位檢查之前做，被丟掉的條件就不會再被驗證。
     /// </summary>
     public static ReportDefinition DropIgnoredConditions(ReportDefinition d) =>
-        d.Measures is { } measures && measures.Any(IsIgnoredCondition)
-            ? d with { Measures = [.. measures.Select(m => IsIgnoredCondition(m) ? m with { Condition = null } : m)] }
+        d.Measures is { } measures && measures.Any(m => IsIgnoredCondition(m) || IsIgnoredDecimals(m))
+            ? d with
+            {
+                Measures = [.. measures.Select(m => IsIgnoredCondition(m) ? m with { Condition = null } : m)
+                    .Select(m => IsIgnoredDecimals(m) ? m with { Decimals = null } : m)]
+            }
             : d;
 
     private static bool IsIgnoredCondition(ReportMeasure? m) => m is { Condition: not null, Kind: "min" or "max" or "countMain" or "countChild" };
+
+    private static bool IsIgnoredDecimals(ReportMeasure? m) => m is { Decimals: not null, Kind: not ("avg" or "median") };
 
     /// <summary>結構檢查：版本、清單與引用不可缺、量值 Id 唯一、量值與分組的組合合法。通過後才能載入模組做後續檢查。</summary>
     public static List<MessageRef> CheckShape(ReportDefinition d, int maxDays)
@@ -131,6 +138,7 @@ public static class ReportRules
             else if (m.Kind == "countChild" && d.Child is null) Add($"量值 {m.Id} 需要合併子模組");
             else if (m.Field?.Source == "main" && m.Condition?.Field.Source == "child") Add($"量值 {m.Id} 的條件不能用子模組欄位");
             if (m.Label is not null && CheckMeasureLabel(m.Id, m.Label) is { } labelError) errors.Add(labelError);
+            if (m.Decimals is < 0 or > FieldRules.MaxScale && m.Kind is "avg" or "median") Add($"量值 {m.Id} 的小數位數必須是 0 到 {FieldRules.MaxScale}");
         }
 
         foreach (var g in d.Groups)

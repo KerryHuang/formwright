@@ -943,6 +943,14 @@ public sealed class AppUpgrader(
         };
     }
 
+    /// <summary>積木包格式不帶量值的小數位數（#153）：同 Id、種類、欄位的量值沿用現況的設定，套件更新不洗掉。</summary>
+    public static ReportDefinition KeepMeasureDecimals(ReportDefinition current, ReportDefinition incoming) => incoming with
+    {
+        Measures = [.. incoming.Measures.Select(m => m.Decimals is null
+            && current.Measures.FirstOrDefault(c => c.Id == m.Id && c.Kind == m.Kind && c.Field == m.Field) is { Decimals: { } kept }
+            ? m with { Decimals = kept } : m)]
+    };
+
     /// <summary>基準裡這個報表的 definition（正規化 JSON）；沒有基準或基準沒有這份報表時 null。</summary>
     private static JsonNode? BaseDefinition(AppUpgradePreviewer.CompareContext ctx, string itemId) =>
         ctx.Baseline is not null && ctx.B.TryGetValue(itemId, out var b) ? b.Props.GetValueOrDefault("definition") : null;
@@ -963,7 +971,8 @@ public sealed class AppUpgrader(
             if (valid is null) return Fail(failure!, itemId);
             entity.NameI18n = name.Compacted();
             // 沒套用定義變更就不重寫定義（kr3 審查 R1）：經套件轉換重建可能丟掉套件格式沒有的設定
-            if (props.Contains("definition")) entity.DefinitionJson = ReportDefinition.Serialize(valid);
+            if (props.Contains("definition"))
+                entity.DefinitionJson = ReportDefinition.Serialize(KeepMeasureDecimals(ReportDefinition.Parse(entity.DefinitionJson), valid));
         }
         if (props.Contains("shareWith"))
         {

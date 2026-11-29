@@ -263,6 +263,16 @@ public class ReportRunnerTests : ReportTestBase
     }
 
     [Fact]
+    public async Task Run_MeasureDecimals_GoToColumn_ValueNotRounded()
+    {
+        await Arrange();
+        await TwoOrders();
+        var r = await Run(Def(measures: [M("a", "avg", MainF(Amount)) with { Decimals = 1 }, M("m", "median", MainF(Amount)), M("s", "sum", MainF(Amount))]));
+        r.Columns.Select(c => c.Decimals).Should().Equal(1, null, null);
+        r.Total!["a"].Should().Be(75m);
+    }
+
+    [Fact]
     public async Task Run_GroupByChildField_ParentInTwoGroups_TotalIsNotSum()
     {
         await Arrange();

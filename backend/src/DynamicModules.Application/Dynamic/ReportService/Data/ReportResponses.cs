@@ -45,7 +45,7 @@ public record ReportCompare(decimal? PreviousAverage, decimal? DeltaPercent);
 /// Key：group、field 是 ReportCalculator.KeyOf，measure 是量值 Id；ReportSort.Key 用同一套鍵。Role 是 group|measure|field。
 /// ValueType 是 text|number|percent|date|dateTime|ratio|dayNumber；dayNumber 是日期型 min/max，值為 DateOnly.DayNumber。
 /// </summary>
-public record ReportColumn(string Key, string Label, string Role, string ValueType);
+public record ReportColumn(string Key, string Label, string Role, string ValueType, int? Decimals = null);
 
 /// <summary>實際套用的日期區間（含頭含尾）與它的來源設定。</summary>
 public record ReportAppliedRange(DateOnly From, DateOnly To, string Kind, int? N);

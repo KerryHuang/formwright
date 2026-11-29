@@ -26,6 +26,8 @@ public static class FieldRules
 
     /// <summary>公式欄位可用的結果型別（設計器與套件驗證共用的單一來源）。</summary>
     public static bool IsFormulaResultType(string? resultType) => resultType is "number" or "currency" or "date";
+    /// <summary>小數位數的技術上限（索引換算與顯示格式）；欄位 Scale 與報表量值的小數位數共用。</summary>
+    public const int MaxScale = 6;
     public const string ScaleError = "小數位數只適用數值欄位，範圍 0 到 6";
 
     public const string ReferenceFixedError = "參照欄位不能設定預設值、長度、小數位、格式或排序";
@@ -109,7 +111,7 @@ public static class FieldRules
         var scaleAllowed = type is FieldType.Decimal or FieldType.Currency or FieldType.Percent
             || (type == FieldType.Formula && config.ResultType != "date")
             || type == FieldType.Rollup; // 彙總的 Scale 由伺服器推得覆蓋，這裡只擋範圍
-        if (config.Scale is { } scale && (!scaleAllowed || scale is < 0 or > 6))
+        if (config.Scale is { } scale && (!scaleAllowed || scale is < 0 or > MaxScale))
             ctx.AddFailure("Config.Scale", ScaleError);
 
         if (config.IsFilterable && !FieldTypeCapabilities.SupportsFilter(type))

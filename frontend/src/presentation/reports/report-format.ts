@@ -7,15 +7,16 @@ export function dayNumberToDate(n: number): string {
   return new Date((n - EPOCH_DAY_NUMBER) * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** 量值與明細格的顯示：ratio 是 0 到 1 的比例；dayNumber 換成日期；沒有值顯示破折號。 */
-export function formatValue(v: string | number | null | undefined, valueType: string, locale: string): string {
+/** 量值與明細格的顯示：ratio 是 0 到 1 的比例；dayNumber 換成日期；沒有值顯示破折號。decimals 是量值設定的固定小數位數（#153）。 */
+export function formatValue(v: string | number | null | undefined, valueType: string, locale: string, decimals?: number | null): string {
   if (v === null || v === undefined || v === '') return '—';
   if (typeof v === 'string') return v;
+  const digits = decimals == null ? { maximumFractionDigits: 4 } : { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
   switch (valueType) {
     case 'dayNumber': return dayNumberToDate(v);
     case 'ratio': return `${(v * 100).toLocaleString(locale, { maximumFractionDigits: 1 })}%`;
-    case 'percent': return `${v.toLocaleString(locale, { maximumFractionDigits: 4 })}%`;
-    default: return v.toLocaleString(locale, { maximumFractionDigits: 4 });
+    case 'percent': return `${v.toLocaleString(locale, digits)}%`;
+    default: return v.toLocaleString(locale, digits);
   }
 }
 

@@ -35,7 +35,7 @@ const showChart = computed(() => !!chartViz.value && hasGroups.value && measureC
 // 指標卡，或沒有分組也沒有明細時只剩總計可看
 const showIndicator = computed(() => measureCols.value.length > 0 && (props.viz === 'indicator' || (!hasGroups.value && !hasDetail.value)));
 const showGroupTable = computed(() => hasGroups.value && !showChart.value && !showIndicator.value);
-const fmt = (v: string | number | null | undefined, c: ReportColumn) => formatValue(v, c.valueType, locale.value);
+const fmt = (v: string | number | null | undefined, c: ReportColumn) => formatValue(v, c.valueType, locale.value, c.decimals);
 const range = computed(() => props.result.appliedRange);
 // 儀表板卡片才有累計占比
 const cumulative = computed(() => (props.result as CardResult).cumulative ?? null);

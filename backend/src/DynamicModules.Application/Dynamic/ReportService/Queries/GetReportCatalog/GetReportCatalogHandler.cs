@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.FieldService.Data;
 using DynamicModules.Application.Dynamic.ReportService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
@@ -22,7 +23,9 @@ public record CatalogVia(long FieldId, string Label, string TargetKey, List<Cata
 public record CatalogChild(
     string ModuleKey, string Name, long LinkFieldId, string LinkLabel, bool IsDetail, List<CatalogField> Fields, List<CatalogVia> Via);
 
-public record ModuleCatalog(List<CatalogField> Fields, List<CatalogVia> Via, List<CatalogChild> Children);
+/// <summary>MaxDecimals 是量值小數位數的上限（#153），前端的選項照這個值列。</summary>
+public record ModuleCatalog(
+    List<CatalogField> Fields, List<CatalogVia> Via, List<CatalogChild> Children, int MaxDecimals = FieldRules.MaxScale);
 
 /// <summary>
 /// 設計器的欄位目錄：只列觀看者看得到、存檔也不會被 <see cref="Data.ReportRules"/> 拒絕的欄位

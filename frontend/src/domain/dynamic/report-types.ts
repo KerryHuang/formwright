@@ -13,7 +13,7 @@ export interface ReportRunFilter { range: ReportDateRange | null; departmentIds:
 export const NO_RUN_FILTER: ReportRunFilter = { range: null, departmentIds: [], includeSubDepartments: true };
 
 /** Role: group|measure|field；ValueType: text|number|percent|date|dateTime|ratio|dayNumber（DayNumber 為 DateOnly.DayNumber）。 */
-export interface ReportColumn { key: string; label: string; role: 'group' | 'measure' | 'field'; valueType: string }
+export interface ReportColumn { key: string; label: string; role: 'group' | 'measure' | 'field'; valueType: string; decimals?: number | null }
 export interface ReportGroupResult { groupKeys: string[]; groupLabels: string[]; values: Record<string, number | null> }
 export interface ReportAppliedRange { from: string; to: string; kind: string; n?: number | null }
 export interface ReportDateRange { kind: string; n?: number | null }
@@ -63,7 +63,8 @@ export interface ReportFieldRef { source: string; fieldId: number; viaFieldId?: 
 /** hidden 為 true 時觀看者看不到條件值（後端遮蔽），沒有 value。 */
 export interface ReportFilter { field: ReportFieldRef; op: string; value?: unknown; hidden?: boolean }
 /** label 是量值的自訂名稱（kr3）：內建報表帶、另存照抄；設計器只保留不提供編輯，條件改了就清掉（Q3）。 */
-export interface ReportMeasure { id: string; kind: string; field?: ReportFieldRef | null; condition?: ReportFilter | null; label?: I18nText }
+/** decimals 只給 avg、median：顯示的小數位數（#153），沒設照預設顯示。 */
+export interface ReportMeasure { id: string; kind: string; field?: ReportFieldRef | null; condition?: ReportFilter | null; label?: I18nText; decimals?: number }
 export interface ReportChild { moduleKey: string; linkFieldId: number }
 export interface ReportSort { key: string; desc: boolean }
 export interface ReportDefinition {
@@ -98,5 +99,5 @@ export interface CatalogVia { fieldId: number; label: string; targetKey: string;
 export interface CatalogChild {
   moduleKey: string; name: string; linkFieldId: number; linkLabel: string; isDetail: boolean; fields: CatalogField[]; via: CatalogVia[];
 }
-export interface ModuleCatalog { fields: CatalogField[]; via: CatalogVia[]; children: CatalogChild[] }
+export interface ModuleCatalog { fields: CatalogField[]; via: CatalogVia[]; children: CatalogChild[]; maxDecimals?: number }
 export interface CatalogModule { key: string; name: string }

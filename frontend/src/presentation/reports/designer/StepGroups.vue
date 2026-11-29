@@ -55,6 +55,16 @@ function addCondition(i: number, key: string | null) {
   const e = entries.value.find((x) => refKey(x.ref) === key);
   if (e) s.measures[i]!.condition = { field: e.ref, op: operatorsOf(e.field)[0]!, value: undefined };
 }
+// 平均、中位數的小數位數（#153）：上限由目錄 API 給；null 是預設顯示，不寫進定義
+const hasDecimals = (k: string) => k === 'avg' || k === 'median';
+const decimalOptions = computed(() => [
+  { value: null, label: t('reports.designer.decimalsDefault') },
+  ...Array.from({ length: (props.catalog.maxDecimals ?? 0) + 1 }, (_, n) => ({ value: n, label: String(n) })),
+]);
+function setDecimals(i: number, n: number | null) {
+  if (n === null) delete s.measures[i]!.decimals;
+  else s.measures[i]!.decimals = n;
+}
 const fieldText = (r: ReportFieldRef) => {
   const e = findEntry(entries.value, r);
   return e ? e.label : `${t('reports.fieldNo', { id: r.fieldId })}${t('reports.unavailableMark')}`;
@@ -97,6 +107,11 @@ const measureText = (i: number) => {
         <span :class="{ 'text-negative': unavailable.measures.includes(i) }" :data-testid="`measure-text-${i}`">{{ measureText(i) }}</span>
         <q-btn flat dense round icon="close" :aria-label="t('reports.designer.remove')" :data-testid="`measure-remove-${i}`" @click="removeMeasure(s, i)" />
       </div>
+      <q-select
+        v-if="hasDecimals(m.kind)" dense outlined emit-value map-options class="q-ml-md q-mb-sm" style="max-width: 24rem"
+        :label="t('reports.designer.decimals')" :options="decimalOptions" :model-value="m.decimals ?? null" :data-testid="`measure-decimals-${i}`"
+        @update:model-value="setDecimals(i, $event)"
+      />
       <FilterRow
         v-if="CONDITION_KINDS.includes(m.kind) && m.condition" class="q-ml-md" :filter="m.condition" :entries="entries" :tid="`measure-cond-${i}`"
         :removable="optionalCondition(m.kind)" @remove="m.condition = null"

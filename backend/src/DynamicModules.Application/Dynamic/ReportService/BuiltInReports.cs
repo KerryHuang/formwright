@@ -42,8 +42,8 @@ public static class BuiltInReports
     private static string Opt(long id) => $"opt_{id}";
     private static string Status(TaskItemStatus s) => Opt(F.StatusOption(s));
 
-    private static ReportMeasure M(string id, string kind, I18nText label, long? field = null, ReportFilter? condition = null) =>
-        new(id, kind, field is null ? null : R(field.Value), condition, label);
+    private static ReportMeasure M(string id, string kind, I18nText label, long? field = null, ReportFilter? condition = null, int? decimals = null) =>
+        new(id, kind, field is null ? null : R(field.Value), condition, label, decimals);
 
     private static ReportDefinition Def(string dataset, List<ReportFilter> filters, ReportGroup group, List<ReportMeasure> measures,
         long primary, ReportDateRange? range, List<ReportSort> sort, string viz) =>
@@ -59,7 +59,7 @@ public static class BuiltInReports
         var avgDays = T("平均完成天數", "Avg. days to complete", "จำนวนวันเฉลี่ยที่ใช้", "Số ngày hoàn thành trung bình");
         var medianDays = T("中位完成天數", "Median days to complete", "มัธยฐานจำนวนวันที่ใช้", "Số ngày hoàn thành trung vị");
         List<ReportMeasure> DaysMeasures() =>
-            [M("count", "countMain", count), M("avgDays", "avg", avgDays, F.CompletionDays), M("medianDays", "median", medianDays, F.CompletionDays)];
+            [M("count", "countMain", count), M("avgDays", "avg", avgDays, F.CompletionDays, decimals: 1), M("medianDays", "median", medianDays, F.CompletionDays)];
 
         return
         [
@@ -89,7 +89,7 @@ public static class BuiltInReports
                     M("onTime", "countIf", T("準時件數", "On time", "ตรงเวลา", "Đúng hạn"), condition: onTime),
                     M("late", "countIf", T("逾期完成件數", "Completed late", "เสร็จล่าช้า", "Hoàn thành trễ hạn"), condition: late),
                     M("onTimeRate", "ratio", T("準時率", "On-time rate", "อัตราตรงเวลา", "Tỷ lệ đúng hạn"), condition: onTime),
-                    M("avgDelay", "avg", T("平均延遲天數", "Avg. days late", "จำนวนวันที่ล่าช้าเฉลี่ย", "Số ngày trễ trung bình"), F.DelayDays, late),
+                    M("avgDelay", "avg", T("平均延遲天數", "Avg. days late", "จำนวนวันที่ล่าช้าเฉลี่ย", "Số ngày trễ trung bình"), F.DelayDays, late, decimals: 1),
                 ], F.CompletedTime, new ReportDateRange("thisMonth", null), [new ReportSort("done", true)], "table")),
 
             new(DaysByAssignee,

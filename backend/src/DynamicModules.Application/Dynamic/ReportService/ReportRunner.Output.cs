@@ -69,7 +69,7 @@ public partial class ReportRunner
                 : messages.Get(lc, ReportText.Conditional, label);
         // 自訂名稱（kr3）優先；型別照量值種類判斷，不受名稱影響
         if (m.Label is { } custom && custom.Resolve(lc) is { Length: > 0 } named) label = named;
-        return new ReportColumn(m.Id, label, "measure", type);
+        return new ReportColumn(m.Id, label, "measure", type, m.Kind is "avg" or "median" ? m.Decimals : null);
     }
 
     private string CountIfLabel(ReportFilter? cond, IReadOnlyDictionary<string, Bound> bound, FieldDisplayContext display, Func<ReportFieldRef, string> fieldLabel)
