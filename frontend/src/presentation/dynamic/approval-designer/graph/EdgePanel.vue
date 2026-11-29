@@ -22,7 +22,7 @@ function setLabel(label: I18nText) {
 <template>
   <div class="column no-wrap q-gutter-y-sm" data-testid="edge-panel">
     <ConditionEdgeFields v-if="fromCondition" :designer="designer" :edge="edge" :module="module" />
-    <I18nTextInput v-else :model-value="edge.label ?? {}" :label="t('approval.designer.graph.edgeLabel')" :hint="t('approval.designer.graph.edgeLabelHint')" optional @update:model-value="setLabel" />
+    <I18nTextInput v-else :model-value="edge.label ?? {}" :label="t('approval.designer.graph.edgeLabel')" :hint="t('approval.designer.graph.edgeLabelHint')" optional :disable="!designer.canEdit.value" @update:model-value="setLabel" />
     <div v-if="errs._" class="text-caption text-negative">{{ errs._ }}</div>
     <slot />
   </div>

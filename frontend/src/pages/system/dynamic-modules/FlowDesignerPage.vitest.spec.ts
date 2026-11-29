@@ -282,6 +282,16 @@ describe('FlowDesignerPage', () => {
     w.unmount();
   });
 
+  it('the flow name is disabled for a read-only designer and editable with designer.edit (U62, #38)', async () => {
+    for (const edit of [false, true]) {
+      const w = await mountAt(url(), { edit });
+      const name = w.get('[data-testid="flow-props-panel"] [data-testid="i18n-zh-TW"] input').element as HTMLInputElement;
+      expect(name.value).toBe('採購流程');
+      expect(name.disabled).toBe(!edit);
+      w.unmount();
+    }
+  });
+
   it('structure editing (fg3e): laptop has the full palette, tablet a compact one; phone and read-only have none, and no relayout or delete', async () => {
     const laptop = await mountAt(url(), { width: 1366 });
     expect(laptop.get('[data-testid="de-palette"]').classes()).not.toContain('de-palette-compact');

@@ -203,6 +203,22 @@ describe('DesignerPropertyPanel', () => {
     flowPanel.w.unmount();
   });
 
+  it('a read-only viewer sees every field disabled, including names, labels and other-locale inputs (U62, #38)', async () => {
+    const cases: Selection[] = [{ kind: 'flow' }, ...['a', 'n', 'c', 'f', 'j'].map((id): Selection => ({ kind: 'node', id })), { kind: 'edge', id: 'c1' }, { kind: 'edge', id: 'e1' }];
+    for (const sel of cases) {
+      for (const canEdit of [false, true]) {
+        const { w } = mountPanel(sel, { canEdit });
+        await flushPromises();
+        // 名稱與標籤欄（多語輸入）：必填語系與「其他語系」展開區裡的都要跟著唯讀旗標
+        const i18nInputs = w.findAll('[data-testid^="i18n-"]').flatMap((x) => (x.element.matches('input, textarea') ? [x] : x.findAll('input, textarea')));
+        if (sel.kind === 'flow') expect(i18nInputs.length).toBeGreaterThan(1);
+        for (const i of i18nInputs) expect((i.element as HTMLInputElement).disabled, JSON.stringify(sel)).toBe(!canEdit);
+        if (!canEdit) for (const f of w.findAll('.q-field')) expect(f.classes(), `${JSON.stringify(sel)} ${f.text()}`).toContain('q-field--disabled');
+        w.unmount();
+      }
+    }
+  });
+
   it('backend errors on a node show on its fields and as a node-level message', async () => {
     const { w, designer } = mountPanel({ kind: 'node', id: 'a' });
     designer.issues.value = { errors: { nodes: { a: [{ key: 'definition.nodes.a.approvers', field: 'approvers', message: '請選簽核人' }, { key: 'definition.nodes.a', field: null, message: '這個節點不能到達' }] }, edges: {}, flow: [] }, warnings: { nodes: {}, edges: {}, flow: [] } };

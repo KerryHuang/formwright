@@ -60,7 +60,7 @@ function setApprovers(v: ApproverSource) {
 
 <template>
   <div class="column no-wrap q-gutter-y-sm">
-    <I18nTextInput :model-value="modelValue.name" :label="t('approval.designer.stage.name')" :error="err.name" @update:model-value="(v) => emit('patch', { name: v })" />
+    <I18nTextInput :disable="disable" :model-value="modelValue.name" :label="t('approval.designer.stage.name')" :error="err.name" @update:model-value="(v) => emit('patch', { name: v })" />
     <slot name="after-name" />
 
     <div>

@@ -36,7 +36,7 @@ const move = (delta: -1 | 1) => props.designer.edit((s) => reorderConditionEdge(
         <q-btn flat dense round size="sm" icon="arrow_downward" :disable="pos < 0 || pos >= siblings.length - 1" :aria-label="t('approval.designer.graph.moveDown')" :data-testid="`cond-down-${edge.id}`" @click="move(1)" />
       </template>
     </div>
-    <I18nTextInput :model-value="edge.label ?? {}" :label="t('approval.designer.graph.edgeLabel')" :hint="t('approval.designer.graph.edgeLabelHint')" optional @update:model-value="setLabel" />
+    <I18nTextInput :model-value="edge.label ?? {}" :label="t('approval.designer.graph.edgeLabel')" :hint="t('approval.designer.graph.edgeLabelHint')" optional :disable="!edit" @update:model-value="setLabel" />
     <div v-if="isDefault" class="text-caption text-muted" :data-testid="`cond-default-${edge.id}`">{{ t('approval.designer.graph.edgeDefaultHint') }}</div>
     <div v-else>
       <ConditionEditor :fields="fields" allow-field-ref :disable="!edit" :model-value="edge.when ?? undefined" @update:model-value="setWhen" />

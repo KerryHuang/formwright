@@ -39,7 +39,7 @@ const insert = (part: 'title' | 'body', token: string | null) => {
 <template>
   <div class="column no-wrap q-gutter-y-md" data-testid="notify-panel">
     <div class="text-caption text-muted">{{ t('approval.designer.graph.notify.hint') }}</div>
-    <I18nTextInput :model-value="node.name ?? {}" :label="t('approval.designer.graph.nodeName')" :error="errs.name" @update:model-value="setName" />
+    <I18nTextInput :model-value="node.name ?? {}" :label="t('approval.designer.graph.nodeName')" :error="errs.name" :disable="!designer.canEdit.value" @update:model-value="setName" />
     <NotifyRecipientsEditor
       :model-value="node.recipients ?? []" :max-manager-level="limits.maxManagerLevel" :saved-level="designer.server.value.publishedNotifyLevels[node.id] || undefined"
       :error="errs.recipients" :disable="!designer.canEdit.value" @update:model-value="setRecipients"
@@ -48,7 +48,7 @@ const insert = (part: 'title' | 'body', token: string | null) => {
     <template v-for="part in (['title', 'body'] as const)" :key="part">
       <I18nTextInput
         :model-value="part === 'title' ? title : body" :label="t(`approval.designer.graph.notify.${part}`)" :optional="part === 'body'" :multiline="part === 'body'"
-        :error="issueOf(`template.${part}`)" :data-testid="`notify-${part}`" @update:model-value="(v) => patchTemplate({ [part]: v }, part)"
+        :error="issueOf(`template.${part}`)" :disable="!designer.canEdit.value" :data-testid="`notify-${part}`" @update:model-value="(v) => patchTemplate({ [part]: v }, part)"
       />
       <q-select
         :model-value="null" :options="options" :label="t('approval.designer.graph.notify.insert')" emit-value map-options dense outlined :disable="!designer.canEdit.value"
