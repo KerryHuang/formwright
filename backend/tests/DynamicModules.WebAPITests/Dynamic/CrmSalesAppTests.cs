@@ -34,6 +34,20 @@ public class CrmSalesAppTests : IDisposable
         return await JsonOf(opened);
     }
 
+    [Fact]
+    public async Task 建立新群組撞同名_預覽與開啟的訊息引導改用對應現有群組()
+    {
+        await PostOk(_admin, $"{Base}/admin/groups", new { name = "CRM 業務" });
+        const string guidance = "groupMap.sales: 已有同名的群組「CRM 業務」，不能再建立新群組。請改選「對應現有群組」指向它"
+            + "（直接呼叫 API 時 mode 用 map）；開啟對話框沒有這個選項時，先到「系統管理 → 群組」把既有的群組改名，再開啟一次";
+
+        var preview = await PostOk(_admin, $"{Apps}/packages/crm-sales/preview", CreateGroups, HttpStatusCode.OK);
+        preview.GetProperty("errors").EnumerateArray().Select(e => e.GetString()).Should().ContainSingle().Which.Should().Be(guidance);
+
+        var open = await PostOk(_admin, $"{Apps}/packages/crm-sales/open", CreateGroups, HttpStatusCode.BadRequest);
+        open.GetProperty("errors").GetProperty("package").EnumerateArray().Select(e => e.GetString()).Should().Equal(guidance);
+    }
+
     private static async Task<Dictionary<string, string>> FieldKeys(HttpClient c, string moduleKey)
     {
         var module = await JsonOf(await c.GetAsync($"{Base}/modules/{moduleKey}"));

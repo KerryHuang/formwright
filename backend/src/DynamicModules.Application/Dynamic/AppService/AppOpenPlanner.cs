@@ -123,7 +123,7 @@ public sealed partial class AppOpenPlanner(
                 case "create":
                     var lc = requestLocale.For(body.Locale);
                     if (await accounts.GroupNameExistsAsync(lc.Locale, group.Name.Resolve(lc).Trim(), null, ct))
-                        errors.Add($"groupMap.{code}: 已有同名的群組「{group.Name.Resolve(lc)}」");
+                        errors.Add(AppMessages.GroupNameTaken(code, group.Name.Resolve(lc)));
                     break;
                 case "skip":
                     break;
