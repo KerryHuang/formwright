@@ -22,7 +22,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Mcp;
 /// <summary>
 /// 檢查規則訊息的 <c>{value}</c>、<c>{limit}</c> 在 MCP 通道不洩漏「不提供給 AI」的欄位（票 #87，MCP 設計 §5.5）：
 /// 彙總用到的欄位（加總對象、條件、組鍵）被遮時 <c>{value}</c> 顯示「…」；上限來源欄位（本筆或經參照的記錄）被遮時 <c>{limit}</c> 顯示「…」。
-/// 畫面通道照舊顯示數字。情境沿用 <see cref="CheckRuntimeTests"/> 的庫存與請假。
+/// 畫面通道不併入「不提供給 AI」，照舊顯示數字；群組隱藏的欄位兩個通道都遮（票 #85）。情境沿用 <see cref="CheckRuntimeTests"/> 的庫存與請假。
 /// </summary>
 [Trait("Category", "Postgres")]
 public sealed class McpCheckMessageMaskTests : EffectsTestBase
@@ -288,6 +288,101 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
         finally { As("admin"); }
     }
 
+    // ---- #85：畫面通道也遮群組隱藏的欄位（「不提供給 AI」只在 MCP 併入，見上面 Ui_*Excluded_StillShowsNumbers） ----
+
+    /// <summary>授權 sales 群組使用模組，並把指定欄位設成群組隱藏。</summary>
+    private async Task HideForSales(string moduleKey, params long[] hiddenFields)
+    {
+        var sales = await Db.Context.Set<PermissionGroup>().SingleAsync(g => g.Key == "sales");
+        Db.Context.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+        {
+            GroupId = sales.Id, ProgramCode = (await Detail(moduleKey)).ProgramCode, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true
+        });
+        foreach (var f in hiddenFields)
+            Db.Context.Set<FieldPermission>().Add(new FieldPermission { GroupId = sales.Id, FieldId = f, Access = FieldAccess.Hidden });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task Ui_SumFieldHiddenByGroup_ValueElided()
+    {
+        var (s, moveToW1) = await StockRig("mcu1", _ => []);
+        await HideForSales(s.Move, s.MoveQty);
+        As("sales01");
+        try
+        {
+            Violation(await moveToW1(RequestChannel.Ui)).Should().Be("目前 …，下限 0");
+        }
+        finally { As("admin"); }
+    }
+
+    [Fact]
+    public async Task Ui_SystemAdmin_SumFieldHiddenByGroup_ShowsNumbers()
+    {
+        // 系統管理員也在 sales 群組裡：畫面通道對他不套群組欄位例外，照給數字
+        var (s, moveToW1) = await StockRig("mcu2", _ => []);
+        await HideForSales(s.Move, s.MoveQty);
+        var sales = await Db.Context.Set<PermissionGroup>().SingleAsync(g => g.Key == "sales");
+        Db.Context.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = sales.Id, UserId = "admin" });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        Violation(await moveToW1(RequestChannel.Ui)).Should().Be("目前 -2，下限 0");
+    }
+
+    [Fact]
+    public async Task Ui_OwnLimitFieldHiddenByGroup_LimitElided()
+    {
+        var s = await BuildStock("mcu3");
+        var floor = (await MustAdd(s.Move, FieldType.Decimal, label: "下限")).Id;
+        var def = new CheckDefinition([s.MoveItem], "sum", s.MoveQty, null,
+            new CheckAssert("gte", new CheckLimit(null, floor, null)), Text("目前 {value}，下限 {limit}"));
+        (await Send(new CreateCheckRequest(new CheckInput("mcu3-min", Text("min"), s.Move, true, def)))).IsCreated.Should().BeTrue();
+        var row = await MustCreate(s.Move, Vals((s.MoveTitle, "\"in\""), (s.MoveItem, "\"A\""), (s.MoveQty, "10"), (floor, "0")));
+        await HideForSales(s.Move, floor);
+        As("sales01");
+        try
+        {
+            var r = await Run(RequestChannel.Ui, new UpdateRecordRequest(row.Id, Vals((s.MoveQty, "-3")), row.RowVersion));
+            Violation(r).Should().Be("目前 -3，下限 …");
+        }
+        finally { As("admin"); }
+    }
+
+    /// <summary>
+    /// 檢查的加總對象只能是整數、小數、金額（彙總不行）、組鍵也不接受彙總，所以改用「條件引用彙總」：
+    /// 庫存異動上有彙總「批量合計」（批次模組經參照加總批量）；sales 看不到批次的「批量」，彙總連帶被遮，{value} 也要遮。
+    /// </summary>
+    private async Task<(Stock S, long Rollup)> RollupConditionRig(string p, bool hideSource)
+    {
+        var s = await BuildStock(p);
+        var lot = await NewModule($"{p}-lot");
+        var lotRef = (await MustAdd(lot, FieldType.Reference, RefTo(s.Move), "異動")).Id;
+        var lotQty = (await MustAdd(lot, FieldType.Integer, label: "批量")).Id;
+        (await Send(new ActivateModuleRequest(lot))).IsSuccess.Should().BeTrue();
+        var rollup = (await MustAdd(s.Move, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(lotRef, RollupFunction.Sum, lotQty, null), IsFilterable = true }, "批量合計")).Id;
+        var def = new CheckDefinition([s.MoveItem], "count", null, J($$"""{"all":[{"field":{{rollup}},"op":"gte","value":0}]}"""),
+            new CheckAssert("gte", new CheckLimit(100, null, null)), Text("共 {value} 筆，下限 {limit}"));
+        var check = await Send(new CreateCheckRequest(new CheckInput(p + "-min", Text("min"), s.Move, true, def)));
+        check.IsCreated.Should().BeTrue(check.Message + string.Join(";", check.Errors.Select(e => e.Key + e.Value[0])));
+        await HideForSales(s.Move);
+        await HideForSales(lot, hideSource ? [lotQty] : []);
+        return (s, rollup);
+    }
+
+    [Theory]
+    [InlineData(RequestChannel.Ui, false, "共 0 筆，下限 100")]
+    [InlineData(RequestChannel.Ui, true, "共 … 筆，下限 100")]
+    [InlineData(RequestChannel.Mcp, false, "共 0 筆，下限 100")]
+    [InlineData(RequestChannel.Mcp, true, "共 … 筆，下限 100")]
+    public async Task ConditionOnRollupWithHiddenSource_ValueElided(RequestChannel channel, bool hideSource, string expected)
+    {
+        var p = $"mcr{(channel == RequestChannel.Ui ? "u" : "m")}{(hideSource ? 1 : 0)}";
+        var (s, rollup) = await RollupConditionRig(p, hideSource);
+        (await EvaluateAsSales(s.Move, p + "-min", Vals((s.MoveItem, "\"Z\""), (rollup, "0")), channel)).Should().Be(expected);
+    }
+
     // ---- 明細模組：權限輸入用表頭（動作軸、Pricing），欄位例外用明細 ----
 
     private sealed record Order(string Head, string Line, long LineTitle, long HeadRef, long Qty, long Price, long SalesGroupId, long OrderId);
@@ -419,10 +514,11 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
         Db.Context.ChangeTracker.Clear();
     }
 
-    /// <summary>直接呼叫 evaluator（MCP 通道、sales01）：端到端時讀不到表頭權限會先被 guard 擋下，到不了檢查。</summary>
-    private async Task<string?> EvaluateAsSales(string moduleKey, string checkKey, Dictionary<string, JsonElement?> values)
+    /// <summary>直接呼叫 evaluator（預設 MCP 通道、sales01）：端到端時讀不到表頭權限會先被 guard 擋下，到不了檢查。</summary>
+    private async Task<string?> EvaluateAsSales(string moduleKey, string checkKey, Dictionary<string, JsonElement?> values,
+        RequestChannel channel = RequestChannel.Mcp)
     {
-        _channel.Channel = RequestChannel.Mcp;
+        _channel.Channel = channel;
         As("sales01");
         try
         {

@@ -23,10 +23,11 @@ public sealed record GroupOutcome(string? Violation, ServiceResult? Failure, dec
 /// <summary>
 /// 跨記錄驗證的求值核心（設計 §5.2），寫入後的 CheckStage 與設計器的試跑共用同一份。
 /// 狀態是否符合 where 用記憶體內的條件求值；聚合走 SQL（組鍵與 where 同一套參數化轉換）。
-/// MCP 通道上，訊息的 <c>{value}</c>、<c>{limit}</c> 取自使用者看不到的欄位（含「不提供給 AI」）時換成「…」（票 #87，MCP 設計 §5.5）。
+/// 訊息的 <c>{value}</c>、<c>{limit}</c> 取自使用者看不到的欄位時換成「…」（票 #87，MCP 設計 §5.5）；畫面與 MCP 通道同一套判斷，
+/// MCP 通道的「看不到」另含「不提供給 AI」（票 #85）。
 /// </summary>
 public class CheckEvaluator(IRecordRepository records, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time,
-    RequestLocale locale, IRequestChannel channel, ICurrentUser user, ApprovalHiddenFields hiddenFields)
+    RequestLocale locale, ICurrentUser user, ApprovalHiddenFields hiddenFields)
 {
     public const string NoLimit = "找不到上限";
     public const string Incomplete = "存檔檢查的索引不完整，請重新儲存這個檢查以重建索引";
@@ -107,17 +108,17 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     }
 
     /// <summary>
-    /// 只在 MCP 通道判斷：彙總用到的欄位（加總對象、條件、組鍵）有任一看不到，<c>{value}</c> 就不給；上限讀自看不到的欄位
+    /// 畫面與 MCP 通道都判斷（票 #85）：彙總用到的欄位（加總對象、條件、組鍵）有任一看不到，<c>{value}</c> 就不給；上限讀自看不到的欄位
     /// （本筆的上限欄位、參照欄位、或被參照記錄的上限欄位）時 <c>{limit}</c> 不給。看不到的欄位沿用權限解析（<see cref="ApprovalHiddenFields"/>，
-    /// MCP 通道已併入「不提供給 AI」與依賴它的公式、彙總；明細模組與 AuthorizeDetailAsync 同一條規則，見 <see cref="PermissionResolver.ResolveDetail"/>）；
-    /// 讀不到權限輸入、找不到表頭或上限來源模組一律不給（fail closed）。結果只看檢查定義與使用者，快取在 <see cref="Prepared"/>。
+    /// MCP 通道另併入「不提供給 AI」與依賴它的公式、彙總；畫面通道的系統管理員看得到全部；明細模組與 AuthorizeDetailAsync 同一條規則，
+    /// 見 <see cref="PermissionResolver.ResolveDetail"/>）；讀不到權限輸入、找不到表頭或上限來源模組一律不給（fail closed）。
+    /// 結果只看檢查定義、使用者與通道，快取在 <see cref="Prepared"/>。
     /// </summary>
     private async Task<(bool Value, bool Limit)> HiddenSourcesAsync(Prepared p, string message, CancellationToken ct) =>
         p.HiddenSources ??= await ComputeHiddenSourcesAsync(p, message, ct);
 
     private async Task<(bool Value, bool Limit)> ComputeHiddenSourcesAsync(Prepared p, string message, CancellationToken ct)
     {
-        if (channel.Channel != RequestChannel.Mcp) return (false, false);
         var def = p.Check.Definition;
         var wantValue = message.Contains("{value}");
         var wantLimit = message.Contains("{limit}") && def.Assert.Limit.Const is null;
