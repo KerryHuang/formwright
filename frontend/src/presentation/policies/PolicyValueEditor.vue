@@ -54,6 +54,11 @@ const recipientShown = computed(() => {
 });
 const recipientsValid = (v: string[]) => v.length >= (props.meta.min ?? 1) && v.length <= (props.meta.max ?? 20);
 watch(() => props.modelValue, (v) => { if (props.meta.kind === 'recipients') emit('update:valid', recipientsValid(v as string[])); });
+// 項目數超出範圍時儲存鈕會停用，在欄位下說明原因
+const countError = computed(() => {
+  if (props.meta.kind !== 'recipients' || props.disable || recipientsValid(props.modelValue as string[])) return undefined;
+  return t('policies.recipients.countError', { min: props.meta.min ?? 1, max: props.meta.max ?? 20, n: (props.modelValue as string[]).length });
+});
 function onRecipients(v: string[]) {
   const next = [...(props.modelValue as string[]).filter(isDynamic), ...v];
   emit('update:valid', recipientsValid(next));
@@ -106,6 +111,7 @@ const hint = computed(() => props.meta.kind === 'integer' && (props.meta.unit ==
     <q-select
       :model-value="fixedRecipients" :options="recipientShown" multiple use-chips use-input
       emit-value map-options dense outlined :label="shown" :aria-label="label" :placeholder="t('policies.recipients.search')" :disable="disable" @filter="onRecipientFilter"
+      :error="countError !== undefined || undefined" :error-message="countError"
       @update:model-value="onRecipients"
     />
     <q-checkbox

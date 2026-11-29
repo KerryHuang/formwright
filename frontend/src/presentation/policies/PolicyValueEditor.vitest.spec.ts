@@ -201,6 +201,33 @@ describe('PolicyValueEditor', () => {
   });
 });
 
+describe('PolicyValueEditor 收件人項目數提示', () => {
+  const meta: PolicyMeta = { code: 'a', category: 'approval', kind: 'recipients', min: 1, max: 2 };
+  const hint = (n: number) => `請選 1 到 2 項（目前 ${n} 項）`;
+
+  it('0 項時說明可選的項目數', async () => {
+    make(meta, []);
+    await flushPromises();
+    expect(document.body.textContent).toContain(hint(0));
+  });
+
+  it('超過上限時說明可選的項目數，回到範圍內就消失', async () => {
+    const m = make(meta, ['a', 'b', 'c']);
+    await flushPromises();
+    expect(document.body.textContent).toContain(hint(3));
+    await m.setProps({ modelValue: ['a'] });
+    await flushPromises();
+    expect(document.body.textContent).not.toContain('請選 1 到 2 項');
+  });
+
+  it('停用中（例如模組沿用系統值）不提示', async () => {
+    const m = make(meta, []);
+    await m.setProps({ disable: true });
+    await flushPromises();
+    expect(document.body.textContent).not.toContain('請選 1 到 2 項');
+  });
+});
+
 describe('PolicyValueEditor 語系類', () => {
   it('Choice 的選項標籤是各語言自稱', () => {
     const m = make({ code: 'locale.default', category: 'locale', kind: 'choice', options: ['zh-TW', 'en-US', 'th', 'vi'] }, 'en-US');
