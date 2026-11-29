@@ -69,7 +69,7 @@ async function rerunLeftover(qc: QueryClient) {
 }
 
 const off = { demoLoginEnabled: false, demoGenerating: false, demoAccounts: [] };
-const on = { demoLoginEnabled: true, demoGenerating: false, demoAccounts: [{ userId: 'sales01', displayName: '業務一', groups: ['業務', '進銷存查詢組'] }, { userId: 'floor01', displayName: '現場一', groups: [] as string[] }] };
+const on = { demoLoginEnabled: true, demoGenerating: false, demoAccounts: [{ userId: 'sales01', displayName: '業務一', groups: ['業務', '庫存查詢組'] }, { userId: 'floor01', displayName: '現場一', groups: [] as string[] }] };
 
 describe('LoginPage', () => {
   beforeEach(() => { vi.clearAllMocks(); });
@@ -87,7 +87,7 @@ describe('LoginPage', () => {
     await mountPage(on);
     const first = q('demo-account-sales01')!;
     expect(first.textContent).toContain('業務一');
-    expect(q('demo-account-groups-sales01')!.textContent).toBe(['業務', '進銷存查詢組'].join(zhTW.common.listSeparator));
+    expect(q('demo-account-groups-sales01')!.textContent).toBe(['業務', '庫存查詢組'].join(zhTW.common.listSeparator));
     expect(q('demo-account-groups-floor01')).toBeNull();
     expect(first.classList).toContain('full-width');
     expect([...first.parentElement!.classList]).toEqual(expect.arrayContaining(['col-12', 'col-sm-6']));
