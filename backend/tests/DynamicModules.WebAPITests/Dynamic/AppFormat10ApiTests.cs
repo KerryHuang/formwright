@@ -290,6 +290,31 @@ public sealed class TemplateFormat2ApiTests : IAsyncLifetime
         Flag("t-ai-chen").Should().BeTrue();
     }
 
+    /// <summary>票 #129：英文介面從範本建立，略過類警告是英文。</summary>
+    [Fact]
+    public async Task EnglishCaller_TemplateWarningsAreEnglish()
+    {
+        var template = Template(2, true).Replace("\"permissions\": []", "\"permissions\": [ { \"group\": \"no-such-group\", \"privileges\": { \"read\": true }, \"scope\": \"all\" } ]");
+        var imported = await Import(Admin, template);
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+
+        async Task<List<string?>> Warnings(string user, string key)
+        {
+            var client = _w.As(user);
+            client.DefaultRequestHeaders.Remove("X-Locale");
+            client.DefaultRequestHeaders.Add("X-Locale", "en-US");
+            var res = await client.PostAsJsonAsync($"{Base}/templates/t-ai/instantiate",
+                new { modules = new[] { new { code = "ppl", key } }, excludeFields = Array.Empty<string>() });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            return (await JsonOf(res)).GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).ToList();
+        }
+
+        (await Warnings(Wang, "t-ai-en1")).Should().Equal(
+            "You don't have the \"permission settings\" right, so the template's \"hide from AI\" settings were skipped (1 field(s)). Ask a permission administrator to turn them on in the field settings",
+            "You don't have the \"permission settings\" right, so the template's suggested permissions were skipped. Ask a permission administrator to grant access on the Permissions tab");
+        (await Warnings(Admin, "t-ai-en2")).Should().Equal("Group \"no-such-group\" does not exist, so its suggested permissions were skipped");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

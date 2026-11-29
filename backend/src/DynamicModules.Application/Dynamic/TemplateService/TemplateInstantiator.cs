@@ -36,16 +36,13 @@ namespace DynamicModules.Application.Dynamic.TemplateService;
 public sealed class TemplateInstantiator(
     ISender sender, IModuleRepository modules, IPermissionRepository permissions, IListViewRepository views,
     IUnitOfWork uow, FieldTypeRegistry registry, ICurrentUser user, IBusinessTime time,
-    Common.Security.PermissionAdminGate permissionAdmin, Common.Audit.AuditContext audit, FieldService.BlockColumns blockColumns, DynamicModules.Application.Common.RequestLocale requestLocale)
+    Common.Security.PermissionAdminGate permissionAdmin, Common.Audit.AuditContext audit, FieldService.BlockColumns blockColumns, DynamicModules.Application.Common.RequestLocale requestLocale,
+    Common.Localization.IMessageCatalog messages)
 {
-    /// <summary>從範本建立而沒有權限設定時的提示（權限軸設計 M3）；照其他 warnings 寫繁中字面值，四語化不在這段。</summary>
-    internal const string PermissionsSkippedWarning = "你沒有「權限設定」權限，已略過範本的權限建議；請洽權限設定者到權限分頁授權";
-
-    /// <summary>從範本建立而沒有權限設定、範本有欄位標「不提供給 AI」時的提示（名稱多語設計 §8.1，同 M3 的精神）；照其他 warnings 寫繁中字面值。</summary>
-    internal static string AiExclusionSkippedWarning(int count) =>
-        $"你沒有「權限設定」權限，已略過範本的「不提供給 AI」設定，共 {count} 個欄位；請洽權限設定者到欄位設定勾選";
-
     private const string ExcludeKey = "excludeFields";
+
+    /// <summary>給使用者看的警告：依請求語系。</summary>
+    private string Warning(string key, params object[] args) => messages.Get(requestLocale.Current, key, args);
 
     /// <param name="app">應用程式開啟時的額外輸入：群組對應、跨應用程式的模組對應、欄位例外與選項範圍；單模組範本傳 null。</param>
     public async Task<ServiceResult> InstantiateAsync(
@@ -81,7 +78,7 @@ public sealed class TemplateInstantiator(
         if (app is null && aiFlagged > 0 && await permissionAdmin.CheckAsync(ct) != Common.Security.PermissionAdminCheck.Allowed)
         {
             writeAiFlags = false;
-            warnings.Add(AiExclusionSkippedWarning(aiFlagged));
+            warnings.Add(Warning(MessageText.TemplateAiExclusionSkipped, aiFlagged));
             audit.Detail("aiExclusionSkipped", aiFlagged);
         }
 
@@ -267,7 +264,7 @@ public sealed class TemplateInstantiator(
         if (app is null && p.Modules.Any(m => m.Permissions.Count > 0)
             && await permissionAdmin.CheckAsync(ct) != Common.Security.PermissionAdminCheck.Allowed)
         {
-            warnings.Add(PermissionsSkippedWarning);
+            warnings.Add(Warning(MessageText.TemplatePermissionsSkipped));
             audit.Detail("permissionsSkipped", true);
         }
         else if ((failed = await ApplyPermissionsAsync(p, app, map, warnings, ct)) is not null) return failed;
@@ -299,7 +296,7 @@ public sealed class TemplateInstantiator(
             var groups = new List<GroupPermissionDto>();
             foreach (var perm in m.Permissions)
                 if (groupIds.TryGetValue(perm.Group, out var id)) groups.Add(new GroupPermissionDto(id, perm.Privileges, perm.Scope));
-                else warnings.Add($"群組「{perm.Group}」不存在，已略過它的權限建議");
+                else warnings.Add(Warning(MessageText.TemplateGroupPermissionSkipped, perm.Group));
             var fieldAccess = new List<FieldPermissionDto>();
             var optionScopes = new List<OptionScopeDto>();
             if (app is not null)
@@ -308,14 +305,14 @@ public sealed class TemplateInstantiator(
                 {
                     if (!map.Fields.TryGetValue(a.Field, out var fieldId)) continue; // 欄位被排除
                     if (groupIds.TryGetValue(a.Group, out var gid)) fieldAccess.Add(new FieldPermissionDto(fieldId, gid, a.Access));
-                    else warnings.Add($"群組「{a.Group}」不存在，已略過欄位「{a.Field}」的存取限制");
+                    else warnings.Add(Warning(MessageText.TemplateFieldAccessSkipped, a.Group, a.Field));
                 }
                 foreach (var scope in app.OptionScopes.Where(o => TemplateGraph.SplitQualified(o.Option)?.Module == m.Code))
                 {
                     if (!map.Options.TryGetValue(scope.Option, out var optionId)) continue;
                     var ids = scope.Groups.Where(groupIds.ContainsKey).Select(g => groupIds[g]).Distinct().ToList();
                     // 全部群組都沒對應就不建：建了一個空範圍等於沒人能選，改成不限制會比較寬鬆，所以兩邊都不做並警告
-                    if (ids.Count == 0) warnings.Add($"選項「{scope.Option}」的限定群組都沒有對應，已略過選項範圍");
+                    if (ids.Count == 0) warnings.Add(Warning(MessageText.TemplateOptionScopeSkipped, scope.Option));
                     else optionScopes.Add(new OptionScopeDto(optionId, ids));
                 }
             }

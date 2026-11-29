@@ -223,7 +223,9 @@ public static class MessageText
         // task-errors
         TaskSupervisorOnlyAssignee = nameof(TaskSupervisorOnlyAssignee), TaskUndoInvalid = nameof(TaskUndoInvalid),
         // name-validation
-        ListSeparator = nameof(ListSeparator), I18nTooManyLocales = nameof(I18nTooManyLocales), I18nBadLocale = nameof(I18nBadLocale), I18nNullValue = nameof(I18nNullValue), ReportNameTooLong = nameof(ReportNameTooLong), DashboardCardTitleTooLong = nameof(DashboardCardTitleTooLong), TaskBoardNameRequired = nameof(TaskBoardNameRequired), TaskBoardNameTooLong = nameof(TaskBoardNameTooLong), ModuleSectionTooLong = nameof(ModuleSectionTooLong), RequiredTextMissing = nameof(RequiredTextMissing), SubjectName = nameof(SubjectName), SubjectBoardName = nameof(SubjectBoardName), SubjectGanttName = nameof(SubjectGanttName), LocaleNameZhTw = nameof(LocaleNameZhTw), LocaleNameEn = nameof(LocaleNameEn), LocaleNameTh = nameof(LocaleNameTh), LocaleNameVi = nameof(LocaleNameVi);
+        ListSeparator = nameof(ListSeparator), I18nTooManyLocales = nameof(I18nTooManyLocales), I18nBadLocale = nameof(I18nBadLocale), I18nNullValue = nameof(I18nNullValue), ReportNameTooLong = nameof(ReportNameTooLong), DashboardCardTitleTooLong = nameof(DashboardCardTitleTooLong), TaskBoardNameRequired = nameof(TaskBoardNameRequired), TaskBoardNameTooLong = nameof(TaskBoardNameTooLong), ModuleSectionTooLong = nameof(ModuleSectionTooLong), RequiredTextMissing = nameof(RequiredTextMissing), SubjectName = nameof(SubjectName), SubjectBoardName = nameof(SubjectBoardName), SubjectGanttName = nameof(SubjectGanttName), LocaleNameZhTw = nameof(LocaleNameZhTw), LocaleNameEn = nameof(LocaleNameEn), LocaleNameTh = nameof(LocaleNameTh), LocaleNameVi = nameof(LocaleNameVi),
+        // template-warnings
+        TemplatePermissionsSkipped = nameof(TemplatePermissionsSkipped), TemplateAiExclusionSkipped = nameof(TemplateAiExclusionSkipped), TemplateGroupPermissionSkipped = nameof(TemplateGroupPermissionSkipped), TemplateFieldAccessSkipped = nameof(TemplateFieldAccessSkipped), TemplateOptionScopeSkipped = nameof(TemplateOptionScopeSkipped);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -1057,6 +1059,21 @@ public static class MessageText
         [LocaleNameVi] = ("越南文", "Vietnamese",
             "เวียดนาม",
             "tiếng Việt"),
+        [TemplatePermissionsSkipped] = ("你沒有「權限設定」權限，已略過範本的權限建議；請洽權限設定者到權限分頁授權", "You don't have the \"permission settings\" right, so the template's suggested permissions were skipped. Ask a permission administrator to grant access on the Permissions tab",
+            "คุณไม่มีสิทธิ์ \"ตั้งค่าสิทธิ์\" จึงข้ามคำแนะนำสิทธิ์ของแม่แบบ โปรดติดต่อผู้ดูแลสิทธิ์เพื่อให้สิทธิ์ในแท็บสิทธิ์",
+            "Bạn không có quyền \"thiết lập quyền\" nên các quyền đề xuất của mẫu đã bị bỏ qua. Hãy nhờ người quản trị quyền cấp quyền ở tab Quyền"),
+        [TemplateAiExclusionSkipped] = ("你沒有「權限設定」權限，已略過範本的「不提供給 AI」設定，共 {0} 個欄位；請洽權限設定者到欄位設定勾選", "You don't have the \"permission settings\" right, so the template's \"hide from AI\" settings were skipped ({0} field(s)). Ask a permission administrator to turn them on in the field settings",
+            "คุณไม่มีสิทธิ์ \"ตั้งค่าสิทธิ์\" จึงข้ามการตั้งค่า \"ไม่ให้ AI ใช้\" ของแม่แบบ จำนวน {0} ฟิลด์ โปรดติดต่อผู้ดูแลสิทธิ์เพื่อเลือกในการตั้งค่าฟิลด์",
+            "Bạn không có quyền \"thiết lập quyền\" nên thiết lập \"không cung cấp cho AI\" của mẫu đã bị bỏ qua ({0} trường). Hãy nhờ người quản trị quyền chọn trong phần thiết lập trường"),
+        [TemplateGroupPermissionSkipped] = ("群組「{0}」不存在，已略過它的權限建議", "Group \"{0}\" does not exist, so its suggested permissions were skipped",
+            "ไม่มีกลุ่ม \"{0}\" จึงข้ามคำแนะนำสิทธิ์ของกลุ่มนี้",
+            "Nhóm \"{0}\" không tồn tại nên đã bỏ qua quyền đề xuất của nhóm này"),
+        [TemplateFieldAccessSkipped] = ("群組「{0}」不存在，已略過欄位「{1}」的存取限制", "Group \"{0}\" does not exist, so the access restriction on field \"{1}\" was skipped",
+            "ไม่มีกลุ่ม \"{0}\" จึงข้ามข้อจำกัดการเข้าถึงของฟิลด์ \"{1}\"",
+            "Nhóm \"{0}\" không tồn tại nên đã bỏ qua giới hạn truy cập của trường \"{1}\""),
+        [TemplateOptionScopeSkipped] = ("選項「{0}」的限定群組都沒有對應，已略過選項範圍", "None of the groups limiting option \"{0}\" could be matched, so the option scope was skipped",
+            "ไม่พบกลุ่มที่จำกัดตัวเลือก \"{0}\" เลย จึงข้ามขอบเขตตัวเลือก",
+            "Không khớp được nhóm giới hạn nào của lựa chọn \"{0}\" nên đã bỏ qua phạm vi lựa chọn"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

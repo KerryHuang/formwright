@@ -1,0 +1,32 @@
+{
+  "TemplatePermissionsSkipped": {
+    "zh-TW": "你沒有「權限設定」權限，已略過範本的權限建議；請洽權限設定者到權限分頁授權",
+    "en-US": "You don't have the \"permission settings\" right, so the template's suggested permissions were skipped. Ask a permission administrator to grant access on the Permissions tab",
+    "th": "คุณไม่มีสิทธิ์ \"ตั้งค่าสิทธิ์\" จึงข้ามคำแนะนำสิทธิ์ของแม่แบบ โปรดติดต่อผู้ดูแลสิทธิ์เพื่อให้สิทธิ์ในแท็บสิทธิ์",
+    "vi": "Bạn không có quyền \"thiết lập quyền\" nên các quyền đề xuất của mẫu đã bị bỏ qua. Hãy nhờ người quản trị quyền cấp quyền ở tab Quyền"
+  },
+  "TemplateAiExclusionSkipped": {
+    "zh-TW": "你沒有「權限設定」權限，已略過範本的「不提供給 AI」設定，共 {0} 個欄位；請洽權限設定者到欄位設定勾選",
+    "en-US": "You don't have the \"permission settings\" right, so the template's \"hide from AI\" settings were skipped ({0} field(s)). Ask a permission administrator to turn them on in the field settings",
+    "th": "คุณไม่มีสิทธิ์ \"ตั้งค่าสิทธิ์\" จึงข้ามการตั้งค่า \"ไม่ให้ AI ใช้\" ของแม่แบบ จำนวน {0} ฟิลด์ โปรดติดต่อผู้ดูแลสิทธิ์เพื่อเลือกในการตั้งค่าฟิลด์",
+    "vi": "Bạn không có quyền \"thiết lập quyền\" nên thiết lập \"không cung cấp cho AI\" của mẫu đã bị bỏ qua ({0} trường). Hãy nhờ người quản trị quyền chọn trong phần thiết lập trường"
+  },
+  "TemplateGroupPermissionSkipped": {
+    "zh-TW": "群組「{0}」不存在，已略過它的權限建議",
+    "en-US": "Group \"{0}\" does not exist, so its suggested permissions were skipped",
+    "th": "ไม่มีกลุ่ม \"{0}\" จึงข้ามคำแนะนำสิทธิ์ของกลุ่มนี้",
+    "vi": "Nhóm \"{0}\" không tồn tại nên đã bỏ qua quyền đề xuất của nhóm này"
+  },
+  "TemplateFieldAccessSkipped": {
+    "zh-TW": "群組「{0}」不存在，已略過欄位「{1}」的存取限制",
+    "en-US": "Group \"{0}\" does not exist, so the access restriction on field \"{1}\" was skipped",
+    "th": "ไม่มีกลุ่ม \"{0}\" จึงข้ามข้อจำกัดการเข้าถึงของฟิลด์ \"{1}\"",
+    "vi": "Nhóm \"{0}\" không tồn tại nên đã bỏ qua giới hạn truy cập của trường \"{1}\""
+  },
+  "TemplateOptionScopeSkipped": {
+    "zh-TW": "選項「{0}」的限定群組都沒有對應，已略過選項範圍",
+    "en-US": "None of the groups limiting option \"{0}\" could be matched, so the option scope was skipped",
+    "th": "ไม่พบกลุ่มที่จำกัดตัวเลือก \"{0}\" เลย จึงข้ามขอบเขตตัวเลือก",
+    "vi": "Không khớp được nhóm giới hạn nào của lựa chọn \"{0}\" nên đã bỏ qua phạm vi lựa chọn"
+  }
+}
