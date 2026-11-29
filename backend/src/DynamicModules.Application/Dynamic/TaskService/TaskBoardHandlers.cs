@@ -324,7 +324,7 @@ public class ScheduleTaskHandler(ITaskRepository tasks, TaskAccess access, TaskW
         if (string.IsNullOrEmpty(request.ExpectedVersion)) return TaskViewRules.Bad("expectedVersion", TaskMessages.ExpectedVersionRequired);
         if (request.ExpectedVersion != TaskVersion.Of(task)) return ServiceResult.Conflict(MessageRef.Literal(TaskMessages.Stale), "stale");
         if (!p.CanEdit)
-            return p.CanReassign ? ServiceResult.Forbidden(MessageRef.Literal(TaskMessages.SupervisorOnlyAssignee)) : ServiceResult.Forbidden();
+            return p.CanReassign ? ServiceResult.Forbidden(MessageRef.Of(MessageText.TaskSupervisorOnlyAssignee)) : ServiceResult.Forbidden();
         if (TaskEditParser.StartAfterDue(request.StartDate, request.DueDate))
             return ServiceResult.Invalid("startDate", MessageRef.Of(MessageText.TaskStartAfterDue));
 

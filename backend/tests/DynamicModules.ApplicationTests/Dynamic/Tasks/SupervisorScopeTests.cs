@@ -114,7 +114,8 @@ public class SupervisorScopeTests : TaskTestBase
         var r = await Patch("manager01", task.Id, """{"assigneeUserId":"sales02","title":"改標題"}""");
 
         r.IsForbidden.Should().BeTrue();
-        r.Message.Should().Be(TaskMessages.SupervisorOnlyAssignee);
+        r.Message.Should().Be("你以主管身分只能改負責人");
+        r.MessageIn("en-US").Should().Be("As a supervisor, you can only change the assignee");
         var after = await Load(task.Id);
         after.AssigneeUserId.Should().Be("sales01");
         after.Title.Should().Be("整理名片");
@@ -129,7 +130,7 @@ public class SupervisorScopeTests : TaskTestBase
         var r = await Patch("manager01", task.Id, """{"startDate":"2026-11-20"}""");
 
         r.IsForbidden.Should().BeTrue();
-        r.Message.Should().Be(TaskMessages.SupervisorOnlyAssignee);
+        r.Message.Should().Be("你以主管身分只能改負責人");
         (await Load(task.Id)).StartDate.Should().BeNull();
     }
 

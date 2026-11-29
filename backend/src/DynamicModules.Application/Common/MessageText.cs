@@ -219,7 +219,9 @@ public static class MessageText
         BackupInProgress = nameof(BackupInProgress), BackupNotConfigured = nameof(BackupNotConfigured),
         BackupLocationPending = nameof(BackupLocationPending),
         // 還原後清掉的執行中紀錄寫進歷程的說明（備份設計 §6.5）
-        BackupRestoredSetComplete = nameof(BackupRestoredSetComplete), BackupRestoredSetIncomplete = nameof(BackupRestoredSetIncomplete);
+        BackupRestoredSetComplete = nameof(BackupRestoredSetComplete), BackupRestoredSetIncomplete = nameof(BackupRestoredSetIncomplete),
+        // task-errors
+        TaskSupervisorOnlyAssignee = nameof(TaskSupervisorOnlyAssignee), TaskUndoInvalid = nameof(TaskUndoInvalid);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -996,6 +998,12 @@ public static class MessageText
             "Basic fields of a shared master can only reference other shared masters",
             "ฟิลด์พื้นฐานของมาสเตอร์ที่ใช้ร่วมกันอ้างอิงได้เฉพาะมาสเตอร์ที่ใช้ร่วมกันอื่นเท่านั้น",
             "Trường cơ bản của danh mục dùng chung chỉ được tham chiếu đến danh mục dùng chung khác"),
+        [TaskSupervisorOnlyAssignee] = ("你以主管身分只能改負責人", "As a supervisor, you can only change the assignee",
+            "ในฐานะหัวหน้างาน คุณเปลี่ยนได้เฉพาะผู้รับผิดชอบ",
+            "Với vai trò quản lý, bạn chỉ có thể đổi người phụ trách"),
+        [TaskUndoInvalid] = ("這次變更已無法復原", "This change can no longer be undone",
+            "ไม่สามารถเลิกทำการเปลี่ยนแปลงนี้ได้อีก",
+            "Không thể hoàn tác thay đổi này nữa"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

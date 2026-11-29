@@ -167,7 +167,7 @@ public class UpdateTaskHandler(ITaskRepository tasks, TaskSupport support, TaskW
             // 主管身分：只能改負責人，其他欄位一律拒絕（看板設計 §4.3）；版本鍵不算欄位
             if (request.Patch.ValueKind == JsonValueKind.Object
                 && request.Patch.EnumerateObject().Any(x => x.Name is not ("assigneeUserId" or UpdateTaskRequest.ExpectedVersionKey)))
-                return ServiceResult.Forbidden(MessageRef.Literal(TaskMessages.SupervisorOnlyAssignee));
+                return ServiceResult.Forbidden(MessageRef.Of(MessageText.TaskSupervisorOnlyAssignee));
         }
         var (edit, errors) = TaskEditParser.Parse(request.Patch);
         if (edit is null) return ServiceResult.Invalid(errors);
@@ -198,7 +198,7 @@ public class UndoReassignHandler(ITaskRepository tasks, TaskSupport support, Tas
 {
     public async Task<ServiceResult> Handle(UndoReassignRequest request, CancellationToken ct)
     {
-        var invalid = ServiceResult.Invalid("undoToken", MessageRef.Literal(TaskMessages.UndoInvalid));
+        var invalid = ServiceResult.Invalid("undoToken", MessageRef.Of(MessageText.TaskUndoInvalid));
         var ticket = string.IsNullOrEmpty(request.Token) ? null : undoTokens.Read(request.Token);
         if (ticket is null || ticket.ActorUserId != user.UserId || ticket.TaskId != request.Id || ticket.Expires < time.Now) return invalid;
         var task = await tasks.GetAsync(request.Id, ct);

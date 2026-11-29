@@ -1,0 +1,14 @@
+{
+  "TaskSupervisorOnlyAssignee": {
+    "zh-TW": "你以主管身分只能改負責人",
+    "en-US": "As a supervisor, you can only change the assignee",
+    "th": "ในฐานะหัวหน้างาน คุณเปลี่ยนได้เฉพาะผู้รับผิดชอบ",
+    "vi": "Với vai trò quản lý, bạn chỉ có thể đổi người phụ trách"
+  },
+  "TaskUndoInvalid": {
+    "zh-TW": "這次變更已無法復原",
+    "en-US": "This change can no longer be undone",
+    "th": "ไม่สามารถเลิกทำการเปลี่ยนแปลงนี้ได้อีก",
+    "vi": "Không thể hoàn tác thay đổi này nữa"
+  }
+}

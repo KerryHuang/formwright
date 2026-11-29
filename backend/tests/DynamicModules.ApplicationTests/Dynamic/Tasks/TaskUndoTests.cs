@@ -94,7 +94,8 @@ public class TaskUndoTests : TaskTestBase
         var second = await Undo("ops01", id, token);
 
         second.IsInvalid.Should().BeTrue();
-        second.Errors.Values.Single()[0].Should().Be(TaskMessages.UndoInvalid);
+        second.Errors.Values.Single()[0].Should().Be("這次變更已無法復原");
+        second.ErrorsIn("en-US").Values.Single()[0].Should().Be("This change can no longer be undone");
     }
 
     [Fact]

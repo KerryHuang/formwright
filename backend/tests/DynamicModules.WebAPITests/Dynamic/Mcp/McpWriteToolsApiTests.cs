@@ -522,7 +522,7 @@ public class McpWriteToolsApiTests : IAsyncLifetime
         var r = await Call("update_task", new { taskId = id, dueDate = "2026-12-01", idempotencyKey = NewIdem() }, ops);
 
         Code(r).Should().Be(McpErrorCodes.Forbidden);
-        r.GetProperty("error").GetProperty("message").GetString().Should().NotBe(TaskMessages.SupervisorOnlyAssignee);
+        r.GetProperty("error").GetProperty("message").GetString().Should().NotBe("你以主管身分只能改負責人");
         StoredTask(id).DueDate.Should().BeNull();
     }
 

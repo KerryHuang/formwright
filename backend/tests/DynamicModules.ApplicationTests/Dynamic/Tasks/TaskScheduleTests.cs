@@ -122,7 +122,7 @@ public class TaskScheduleTests : TaskBoardTestBase
         var outsider = await Schedule("keeper01", task.Id, D(5), D(6));
 
         supervisor.IsForbidden.Should().BeTrue();
-        supervisor.Message.Should().Be(TaskMessages.SupervisorOnlyAssignee);
+        supervisor.Message.Should().Be("你以主管身分只能改負責人");
         outsider.IsNotFound.Should().BeTrue();
         (await Load(task.Id)).DueDate.Should().Be(D(12));
     }

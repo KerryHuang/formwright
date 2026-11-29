@@ -328,7 +328,7 @@ public class SubtaskCascadeTests : TaskTestBase
         var r = await Patch("manager01", parent.Id, """{"status":"done","cascade":"complete"}""");
 
         r.IsForbidden.Should().BeTrue();
-        r.Message.Should().Be(TaskMessages.SupervisorOnlyAssignee);
+        r.Message.Should().Be("你以主管身分只能改負責人");
     }
 
     /// <summary>任務詳細帶版本改完成：409 subtasksOpen 時整筆回滾、版本不變，用同一個版本帶 cascade 重送 → 200（票 #18）。</summary>
