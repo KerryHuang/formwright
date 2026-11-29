@@ -201,9 +201,10 @@ public static class UpgradeItems
             // 初始狀態要已在狀態機裡（SaveWorkflow 驗證）：限定名讓它依賴得到新狀態（T43 第 6 點）
             Add(new UpgradeItem(workflowId, "workflows", w.Module, moduleNames.GetValueOrDefault(w.Module), Generic(w))
                 { Parent = $"module:{w.Module}", Refs = RefsOf(w.Module, w.StatusField, w.Initial, $"{w.Module}.{w.Initial}") });
-            // editable 只有 true 有意義（匯出把 false 寫成省略）
+            // editable、cancelled 只有 true 有意義（匯出把 false 寫成省略）
             foreach (var s in w.States)
-                Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option), Generic(s with { Editable = s.Editable == true ? true : null }))
+                Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option),
+                        Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null }))
                     { Parent = workflowId, Refs = RefsOf(w.Module, s.Option) });
             foreach (var t in w.Transitions)
             {

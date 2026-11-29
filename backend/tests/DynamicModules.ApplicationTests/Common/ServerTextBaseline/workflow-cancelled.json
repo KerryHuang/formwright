@@ -1,0 +1,20 @@
+{
+  "WorkflowCancelledNotReadOnly": {
+    "zh-TW": "取消類狀態必須同時是唯讀狀態",
+    "en-US": "A cancelled-type status must also be read-only",
+    "th": "สถานะประเภทยกเลิกต้องเป็นสถานะอ่านอย่างเดียวด้วย",
+    "vi": "Trạng thái loại hủy cũng phải là trạng thái chỉ đọc"
+  },
+  "WorkflowInitialCancelled": {
+    "zh-TW": "起始狀態不能是取消類狀態",
+    "en-US": "The initial status cannot be a cancelled-type status",
+    "th": "สถานะเริ่มต้นเป็นสถานะประเภทยกเลิกไม่ได้",
+    "vi": "Trạng thái ban đầu không được là trạng thái loại hủy"
+  },
+  "WorkflowCancelledHasRecords": {
+    "zh-TW": "這個狀態已有記錄，不能變更取消類設定；請先把記錄移出這個狀態",
+    "en-US": "This status already has records, so its cancelled-type setting cannot be changed. Move the records out of this status first",
+    "th": "สถานะนี้มีระเบียนอยู่แล้ว จึงเปลี่ยนการตั้งค่าประเภทยกเลิกไม่ได้ โปรดย้ายระเบียนออกจากสถานะนี้ก่อน",
+    "vi": "Trạng thái này đã có bản ghi nên không thể thay đổi thiết lập loại hủy; vui lòng chuyển các bản ghi ra khỏi trạng thái này trước"
+  }
+}

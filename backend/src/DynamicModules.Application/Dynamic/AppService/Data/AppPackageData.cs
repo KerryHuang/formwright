@@ -30,8 +30,9 @@ public record AppPackageData(
     /// 10：語系鍵改只驗語系代碼格式（i4f）、reports[].name 可寫多語物件、欄位可帶 excludeFromAi（名稱多語設計 §8；9 以下不放寬）。
     /// 11：報表量值可帶 label（量值名稱，看板設計 §8.3、kr3 審查 R1；10 以下帶了整份拒絕）。
     /// 12：參照欄位的 config.parentFilter（上層過濾，11 以下帶了整份拒絕）。
+    /// 13：狀態的 cancelled（取消類狀態，pb1；之後同版再加 lineTrace、lines.where、整合轉換），12 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 12;
+    public const int CurrentFormatVersion = 13;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -113,8 +114,9 @@ public record AppWorkflow(
     public List<AppWorkflowTransition> Transitions { get; init; } = Transitions ?? [];
 }
 
-/// <summary>Editable 是格式 8 的可編輯狀態（簽核設計 §9.3）；沒標時保持 null，匯出格式 7 以前的狀態不多出 editable。</summary>
-public record AppWorkflowState(string Option, bool ReadOnly = false, bool? Editable = null);
+/// <summary>Editable 是格式 8 的可編輯狀態（簽核設計 §9.3）；沒標時保持 null，匯出格式 7 以前的狀態不多出 editable。
+/// Cancelled 是格式 13 的取消類狀態（pb1 D-04），同樣只有 true 有意義、false 匯出成省略。</summary>
+public record AppWorkflowState(string Option, bool ReadOnly = false, bool? Editable = null, bool? Cancelled = null);
 
 /// <summary>Groups 是 groups[].code；空陣列代表有該模組 Edit 權限的人都可以。Approval 是格式 8 的需簽核設定，不需簽核就省略。</summary>
 public record AppWorkflowTransition(string From, string To, List<string> Groups, AppTransitionApproval? Approval = null)

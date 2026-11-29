@@ -30,6 +30,12 @@ public class Workflow : AuditableEntity
     /// <summary>記錄目前是否處於唯讀狀態（除了狀態欄位以外都不能改）。</summary>
     public bool IsLocked(IReadOnlyDictionary<string, JsonElement?> values) => IsReadOnlyState(StateOf(values));
 
+    /// <summary>取消類狀態（pb1 設計 D-04）：處於這個狀態的目標單據不計已轉量。null、不在狀態列都不算。</summary>
+    public bool IsCancelledState(long? optionId) => optionId is { } id && States.Any(s => s.OptionId == id && s.Cancelled);
+
+    /// <summary>記錄目前是否處於取消類狀態。</summary>
+    public bool IsCancelled(IReadOnlyDictionary<string, JsonElement?> values) => IsCancelledState(StateOf(values));
+
     public WorkflowTransition? Find(long from, long to) => Transitions.FirstOrDefault(t => t.From == from && t.To == to);
 
     /// <summary>From → To 是已定義且需簽核的轉移。</summary>
@@ -42,8 +48,9 @@ public class Workflow : AuditableEntity
 /// <summary>
 /// 參與狀態機的選項；ReadOnly 表示處於這個狀態的記錄除了狀態欄位以外都不能改、不能刪。
 /// Editable 是設計者標記的可編輯狀態（退回重送），簽核鎖定的延伸到這裡為止（簽核設計 §9.3）。
+/// Cancelled 是取消類狀態：必須同時唯讀、不能是起始狀態，處於這裡的轉換目標不計已轉量（pb1 設計 D-04、D-07）。
 /// </summary>
-public record WorkflowState(long OptionId, bool ReadOnly = false, bool Editable = false);
+public record WorkflowState(long OptionId, bool ReadOnly = false, bool Editable = false, bool Cancelled = false);
 
 /// <summary>From → To 的轉移；GroupIds 是能推進的群組，空陣列代表有該模組 Edit 權限的人都可以。Approval 不為 null 時是需簽核的設定。</summary>
 public record WorkflowTransition(long From, long To, List<long> GroupIds, TransitionApproval? Approval = null);

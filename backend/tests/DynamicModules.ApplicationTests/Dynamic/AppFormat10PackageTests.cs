@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is12_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is13_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(12, "格式 12：上層過濾（rf1）");
+        AppPackageData.CurrentFormatVersion.Should().Be(13, "格式 13：取消類狀態（pb1）");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

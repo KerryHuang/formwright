@@ -92,6 +92,9 @@ public sealed class UpgradeFlowGuards(
         if (violations.Count > 0) return Block(item, ReasonApprovalInFlight, violations.Count);
         var unlocked = await locked.UnlockedRecordsAsync(module, candidate, states, ct);
         if (unlocked > 0) return Block(item, ReasonUnlocksRecords, unlocked);
+        // pb1 D-05：狀態已有記錄時不能改取消類（會影響既有資料的已轉量），與設計器存檔同一份判斷
+        var flipped = await validator.CancelledFlipRecordsAsync(module, candidate, states, ct);
+        if (flipped > 0) return Block(item, ReasonCancelledInUse, flipped);
         var old = module.Workflow;
         // 升級專用（Q14）：一般唯讀狀態改成可改、有記錄停在那裡
         if (item.Id.StartsWith("state:", StringComparison.Ordinal) && old is not null)
@@ -190,7 +193,7 @@ public sealed class UpgradeFlowGuards(
             return new Workflow
             {
                 ModuleId = module.Id, StatusFieldId = status, InitialOptionId = option($"{code}.{nw.Initial}"),
-                States = nw.States.Select(s => new WorkflowState(option($"{code}.{s.Option}"), s.ReadOnly, s.Editable ?? false)).ToList(),
+                States = nw.States.Select(s => new WorkflowState(option($"{code}.{s.Option}"), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false)).ToList(),
                 Transitions = nw.Transitions.Where(t => !AppFlowInstaller.TransitionSkipped(t, groups.ContainsKey))
                     .Select(t => new WorkflowTransition(option($"{code}.{t.From}"), option($"{code}.{t.To}"), Groups(t.Groups), Approval(t.Approval))).ToList()
             };
@@ -210,11 +213,12 @@ public sealed class UpgradeFlowGuards(
                 if (nw.States.FirstOrDefault(s => $"state:{code}.{s.Option}" == id) is not { } ns) continue;
                 var oid = option($"{code}.{ns.Option}");
                 var index = cand.States.FindIndex(s => s.OptionId == oid);
-                if (index < 0) cand.States.Add(new WorkflowState(oid, ns.ReadOnly, ns.Editable ?? false));
+                if (index < 0) cand.States.Add(new WorkflowState(oid, ns.ReadOnly, ns.Editable ?? false, ns.Cancelled ?? false));
                 else cand.States[index] = cand.States[index] with
                 {
                     ReadOnly = Applied("readOnly") ? ns.ReadOnly : cand.States[index].ReadOnly,
-                    Editable = Applied("editable") ? ns.Editable ?? false : cand.States[index].Editable
+                    Editable = Applied("editable") ? ns.Editable ?? false : cand.States[index].Editable,
+                    Cancelled = Applied("cancelled") ? ns.Cancelled ?? false : cand.States[index].Cancelled
                 };
                 continue;
             }

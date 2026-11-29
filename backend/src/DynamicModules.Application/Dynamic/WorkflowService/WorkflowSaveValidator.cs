@@ -1,6 +1,7 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Application.Dynamic.PolicyService;
+using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.WorkflowService.Data;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -15,8 +16,37 @@ namespace DynamicModules.Application.Dynamic.WorkflowService;
 /// 唯讀，設計器指令與升級預覽呼叫同一份（套件更新設計 T47），不複製條件。
 /// </summary>
 public sealed class WorkflowSaveValidator(
-    IPermissionRepository permissions, IApprovalFlowRepository flows, IEventRepository events, IPolicyReader policies, RequestLocale requestLocale)
+    IPermissionRepository permissions, IApprovalFlowRepository flows, IEventRepository events, IPolicyReader policies, RequestLocale requestLocale,
+    IRecordRepository records)
 {
+    /// <summary>
+    /// 取消類狀態的結構規則（pb1 設計 D-04）：取消類必須同時唯讀、不能是起始狀態。設計器存檔與套件驗證（<c>AppPackageValidator.V13</c>）共用這一份，
+    /// 回傳違反的（錯誤位置, 訊息鍵）：位置是設計器的欄位名（states、initialOptionId）。
+    /// </summary>
+    public static IReadOnlyList<(string At, string Key)> CancelledRuleErrors(IEnumerable<(bool ReadOnly, bool Cancelled, bool Initial)> states)
+    {
+        var list = states.ToList();
+        var errors = new List<(string, string)>();
+        if (list.Any(s => s.Cancelled && !s.ReadOnly)) errors.Add(("states", MessageText.WorkflowCancelledNotReadOnly));
+        if (list.Any(s => s.Cancelled && s.Initial)) errors.Add(("initialOptionId", MessageText.WorkflowInitialCancelled));
+        return errors;
+    }
+
+    /// <summary>
+    /// 狀態已有記錄時不能改取消類旗標（pb1 設計 D-05）：未刪除記錄裡，「在現有狀態機是取消類」與「在候選狀態機是取消類」不同的筆數。
+    /// 開、關取消類，移除取消類狀態、換狀態欄位、刪掉或新建狀態機都照這個比法；candidate 為 null 代表沒有狀態機。
+    /// <paramref name="states"/> 是呼叫端已讀好的「記錄 → 現有狀態」（升級預覽按模組快取），狀態欄位沒換時才用得上；null 時自己讀。
+    /// </summary>
+    public async Task<int> CancelledFlipRecordsAsync(Module module, Workflow? candidate, IReadOnlyList<long?>? states, CancellationToken ct)
+    {
+        var old = module.Workflow;
+        if (old?.States.Any(s => s.Cancelled) != true && candidate?.States.Any(s => s.Cancelled) != true) return 0;
+        if (old is not null && candidate is not null && candidate.StatusFieldId == old.StatusFieldId && states is not null)
+            return states.Count(s => old.IsCancelledState(s) != candidate.IsCancelledState(s));
+        return (await records.ListLiveValuesAsync(module.Id, ct)).Select(r => RecordValueProcessor.Parse(r.ValuesJson))
+            .Count(v => (old?.IsCancelled(v) == true) != (candidate?.IsCancelled(v) == true));
+    }
+
     /// <param name="pendingOptions">預覽用：還沒建立的新狀態選項（臨時負數 id，T58），當成狀態欄位啟用中的選項。</param>
     public async Task<ServiceResult?> StructureErrorsAsync(Module module, WorkflowInput input, IReadOnlySet<long>? pendingOptions, CancellationToken ct)
     {
@@ -47,6 +77,8 @@ public sealed class WorkflowSaveValidator(
             Err("states", WorkflowMessages.States(maxStates));
         var stateIds = states.Select(s => s.OptionId).ToHashSet();
         if (!stateIds.Contains(input.InitialOptionId)) Err("initialOptionId", "起始狀態必須是狀態清單內的狀態");
+        foreach (var (at, key) in CancelledRuleErrors(states.Select(s => (s.ReadOnly, s.Cancelled, s.OptionId == input.InitialOptionId))))
+            errors.TryAdd(at, [MessageRef.Of(key)]);
 
         var groupIds = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
         if (transitions.Count > maxTransitions && transitions.Count > oldTransitions)

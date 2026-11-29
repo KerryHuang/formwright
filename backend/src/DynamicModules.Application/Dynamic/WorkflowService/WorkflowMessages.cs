@@ -12,4 +12,7 @@ public static class WorkflowMessages
 
     /// <summary>轉換條數超過上限（四語，使用者 2026-11-20 裁決另給帶上限的訊息）。</summary>
     public static MessageRef TooManyTransitions(int max) => MessageRef.Of(MessageText.WorkflowTooManyTransitions, max);
+
+    /// <summary>狀態已有記錄時改取消類旗標（pb1 D-05）；D-04 的兩句由 <see cref="WorkflowSaveValidator.CancelledRuleErrors"/> 給鍵。</summary>
+    public static MessageRef CancelledHasRecords => MessageRef.Of(MessageText.WorkflowCancelledHasRecords);
 }

@@ -36,6 +36,8 @@ public class SaveWorkflowHandler(
         };
         if (await pending.RejectWorkflowChangeAsync(module, candidate, ct) is { } pendingApproval) return pendingApproval;
         if (await lockedData.RejectUnlockAsync(module, candidate, ct) is { } lockedRecords) return lockedRecords;
+        if (await validator.CancelledFlipRecordsAsync(module, candidate, null, ct) > 0)
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["states"] = [WorkflowMessages.CancelledHasRecords] });
 
         if (await validator.ApprovalErrorsAsync(module, candidate, null, ct) is { } approvalErrors) return approvalErrors;
 

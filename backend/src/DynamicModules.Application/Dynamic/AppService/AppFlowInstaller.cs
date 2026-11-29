@@ -99,7 +99,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 approvals.Add(t.Approval);
             }
             var input = new WorkflowInput(statusId, Option(w.Initial),
-                w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false)).ToList(), transitions);
+                w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false)).ToList(), transitions);
             var saved = await sender.Send(new SaveWorkflowRequest(ids.ModuleKeys[w.Module], input), ct);
             if (!saved.IsSuccess) return (Prefixed(saved, $"{w.Module}.workflow"), passes);
             passes.Add(new WorkflowPass(w.Module, ids.ModuleKeys[w.Module], input, approvals));

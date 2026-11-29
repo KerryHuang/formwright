@@ -561,7 +561,7 @@ public sealed partial class AppExporter(
                 continue;
             }
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
-                w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null)).ToList(),
+                w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null)).ToList(),
                 w.Transitions.Select(t => new AppWorkflowTransition(Option(t.From)!, Option(t.To)!, t.GroupIds.Select(groupCode).ToList(),
                     t.Approval is { Required: true } a ? new AppTransitionApproval(true, a.NoMatch == ApprovalNoMatch.Direct ? ApprovalNoMatch.Direct : null) : null)).ToList()));
         }
