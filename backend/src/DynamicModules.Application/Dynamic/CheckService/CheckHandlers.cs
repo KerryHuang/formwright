@@ -101,7 +101,8 @@ public class ScanCheckHandler(
         var check = await checks.GetByKeyAsync(request.Key, ct);
         if (check is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.CheckNotFound));
         var module = (await modules.GetByIdAsync(check.ModuleId, includeChildren: true, ct))!;
-        var (prepared, failure) = await evaluator.PrepareAsync(module, check, ct);
+        // 試跑回傳 Value／Limit 數字：來源看不到時回 null，與訊息同一套遮罩（#85 審查）
+        var (prepared, failure) = await evaluator.PrepareAsync(module, check, ct, maskNumbers: true);
         if (failure is not null) return failure;
 
         var maxViolations = await policies.IntAsync(PolicyCatalog.CheckScanMaxViolations, null, ct);
@@ -118,7 +119,8 @@ public class ScanCheckHandler(
                 if (evaluator.GroupOf(prepared!, RecordService.RecordValueProcessor.Parse(record.ValuesJson)) is not { } group || !seen.Add(group.Id)) continue;
                 var outcome = await evaluator.EvaluateAsync(prepared!, group, ct);
                 if (outcome.Failure is not null) return outcome.Failure;
-                if (outcome.Violation is not null) violations.Add(new CheckViolation(outcome.Value, outcome.Limit, outcome.Violation));
+                if (outcome.Violation is not null) violations.Add(new CheckViolation(
+                    outcome.ValueHidden ? null : outcome.Value, outcome.LimitHidden ? null : outcome.Limit, outcome.Violation));
                 if (violations.Count >= maxViolations || seen.Count >= maxGroups)
                     return ServiceResult.Success(new CheckScanResponse(violations, Truncated: true));
             }

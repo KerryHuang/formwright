@@ -17,8 +17,12 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 /// <summary>一個組：組鍵各欄位的索引值（null 代表這個欄位沒有值）與用來找上限的那筆記錄值。</summary>
 public sealed record CheckGroup(string Id, IReadOnlyList<AggregateGroupKey> Keys, IReadOnlyDictionary<string, JsonElement?> Source);
 
-/// <summary>Violation 非 null 是違規訊息（未解析數字的樣板已套用）；Failure 非 null 是整筆要失敗的硬錯誤（索引不完整、溢位）。</summary>
-public sealed record GroupOutcome(string? Violation, ServiceResult? Failure, decimal Value, decimal? Limit);
+/// <summary>
+/// Violation 非 null 是違規訊息（未解析數字的樣板已套用）；Failure 非 null 是整筆要失敗的硬錯誤（索引不完整、溢位）。
+/// ValueHidden／LimitHidden：違規時 Value／Limit 的來源使用者看不到，對外回傳數字的路徑（試跑）要拿掉（#85 審查）。
+/// </summary>
+public sealed record GroupOutcome(string? Violation, ServiceResult? Failure, decimal Value, decimal? Limit,
+    bool ValueHidden = false, bool LimitHidden = false);
 
 /// <summary>
 /// 跨記錄驗證的求值核心（設計 §5.2），寫入後的 CheckStage 與設計器的試跑共用同一份。
@@ -35,7 +39,8 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
 
     /// <summary>
     /// 一次求值（寫入後的 CheckStage 一輪、或一次試跑）的準備結果，只活在那一次呼叫裡。
-    /// <see cref="HiddenSources"/> 快取 MCP 通道的遮罩判斷：同一個檢查、同一位使用者，各違規組共用（票 #89）。
+    /// <see cref="HiddenSources"/> 快取遮罩判斷：同一個檢查、同一位使用者，各違規組共用（票 #89）。
+    /// <see cref="MaskNumbers"/>：結果會帶出數字欄位（試跑），不論訊息樣板有沒有 <c>{value}</c>、<c>{limit}</c> 都判斷遮罩。
     /// 帶可變快取所以是 class 不是 record：快取不參與相等比較，也不會被 <c>with</c> 複製（#96）。
     /// </summary>
     public sealed class Prepared(Module module, ModuleCheck check, ConditionNode? where, Dictionary<long, Field> fields)
@@ -45,10 +50,15 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         public ConditionNode? Where { get; } = where;
         public Dictionary<long, Field> Fields { get; } = fields;
         internal (bool Value, bool Limit)? HiddenSources { get; set; }
+        internal bool MaskNumbers { get; init; }
     }
 
-    /// <summary>where 用列表篩選的規則解析（欄位已確保可篩選）；解析失敗代表定義壞掉，回傳 failure。</summary>
-    public async Task<(Prepared? Prepared, ServiceResult? Failure)> PrepareAsync(Module module, ModuleCheck check, CancellationToken ct)
+    /// <summary>
+    /// where 用列表篩選的規則解析（欄位已確保可篩選）；解析失敗代表定義壞掉，回傳 failure。
+    /// <paramref name="maskNumbers"/>：呼叫端會把 <see cref="GroupOutcome.Value"/>／<see cref="GroupOutcome.Limit"/> 交給使用者（試跑）。
+    /// </summary>
+    public async Task<(Prepared? Prepared, ServiceResult? Failure)> PrepareAsync(Module module, ModuleCheck check, CancellationToken ct,
+        bool maskNumbers = false)
     {
         ConditionNode? node = null;
         if (check.Definition.Where is { ValueKind: JsonValueKind.Object } where)
@@ -58,7 +68,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
             node = parsed.Node;
         }
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
-        return (new Prepared(module, check, node, fields), null);
+        return (new Prepared(module, check, node, fields) { MaskNumbers = maskNumbers }, null);
     }
 
     /// <summary>這個狀態（寫入前或寫入後的值）符合 where 才有組。</summary>
@@ -100,11 +110,12 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         var value = sumField is null ? agg.Count : agg.ScaledSum / Pow10(ScaledNumber.ScaleOf(sumField));
         var message = def.Message.Resolve(locale.Current);
         var limit = await LimitAsync(def.Assert.Limit, group.Source, ct);
-        if (limit is null) return new GroupOutcome($"{NoLimit}（{message}）", null, value, null);
+        if (limit is null)
+            return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value);
         if (Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
         var (valueHidden, limitHidden) = await HiddenSourcesAsync(p, message, ct);
         return new GroupOutcome(message.Replace("{value}", valueHidden ? McpAuditSummary.Elided : Format(value))
-            .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit);
+            .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit, valueHidden, limitHidden);
     }
 
     /// <summary>
@@ -120,8 +131,8 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     private async Task<(bool Value, bool Limit)> ComputeHiddenSourcesAsync(Prepared p, string message, CancellationToken ct)
     {
         var def = p.Check.Definition;
-        var wantValue = message.Contains("{value}");
-        var wantLimit = message.Contains("{limit}") && def.Assert.Limit.Const is null;
+        var wantValue = p.MaskNumbers || message.Contains("{value}");
+        var wantLimit = (p.MaskNumbers || message.Contains("{limit}")) && def.Assert.Limit.Const is null;
         if (!wantValue && !wantLimit) return (false, false);
 
         var hidden = await HiddenFieldsAsync(p.Module, ct);

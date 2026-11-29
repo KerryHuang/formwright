@@ -8,6 +8,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -353,7 +354,7 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     /// 檢查的加總對象只能是整數、小數、金額（彙總不行）、組鍵也不接受彙總，所以改用「條件引用彙總」：
     /// 庫存異動上有彙總「批量合計」（批次模組經參照加總批量）；sales 看不到批次的「批量」，彙總連帶被遮，{value} 也要遮。
     /// </summary>
-    private async Task<(Stock S, long Rollup)> RollupConditionRig(string p, bool hideSource)
+    private async Task<(Stock S, long Rollup, string Lot, long LotQty)> RollupConditionRig(string p, bool hideSource)
     {
         var s = await BuildStock(p);
         var lot = await NewModule($"{p}-lot");
@@ -368,7 +369,7 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
         check.IsCreated.Should().BeTrue(check.Message + string.Join(";", check.Errors.Select(e => e.Key + e.Value[0])));
         await HideForSales(s.Move);
         await HideForSales(lot, hideSource ? [lotQty] : []);
-        return (s, rollup);
+        return (s, rollup, lot, lotQty);
     }
 
     [Theory]
@@ -379,8 +380,73 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     public async Task ConditionOnRollupWithHiddenSource_ValueElided(RequestChannel channel, bool hideSource, string expected)
     {
         var p = $"mcr{(channel == RequestChannel.Ui ? "u" : "m")}{(hideSource ? 1 : 0)}";
-        var (s, rollup) = await RollupConditionRig(p, hideSource);
+        var (s, rollup, _, _) = await RollupConditionRig(p, hideSource);
         (await EvaluateAsSales(s.Move, p + "-min", Vals((s.MoveItem, "\"Z\""), (rollup, "0")), channel)).Should().Be(expected);
+    }
+
+    // ---- 試跑（scan）：回應的 Value／Limit 數字欄位與訊息同一套遮罩，且不論訊息樣板有沒有 {value}／{limit} ----
+
+    /// <summary>A 品項已有一筆數量 10，檢查「加總不小於下限」：常數下限 100，或本筆「下限」欄位 100。訊息不含數字佔位。sales 群組是設計者（讀）。</summary>
+    private async Task<(Stock S, long Floor)> ScanRig(string p, bool ownLimit, params Func<Stock, long, long>[] hide)
+    {
+        var s = await BuildStock(p);
+        var floor = (await MustAdd(s.Move, FieldType.Decimal, label: "下限")).Id;
+        var def = new CheckDefinition([s.MoveItem], "sum", s.MoveQty, null,
+            new CheckAssert("gte", ownLimit ? new CheckLimit(null, floor, null) : new CheckLimit(100, null, null)), Text("庫存不足"));
+        // 先有資料再建檢查：新增檢查不回頭擋既有資料，試跑才找得到違規
+        await MustCreate(s.Move, Vals((s.MoveTitle, "\"in\""), (s.MoveItem, "\"A\""), (s.MoveQty, "10"), (floor, "100")));
+        (await Send(new CreateCheckRequest(new CheckInput(p + "-min", Text("min"), s.Move, true, def)))).IsCreated.Should().BeTrue();
+        await HideForSales(s.Move, hide.Select(h => h(s, floor)).ToArray());
+        var sales = await Db.Context.Set<PermissionGroup>().SingleAsync(g => g.Key == "sales");
+        Db.Context.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = sales.Id, ProgramCode = SystemProgramCodes.Designer, CanRead = true });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        return (s, floor);
+    }
+
+    private async Task<CheckViolation> ScanAsSales(RequestChannel channel, string checkKey)
+    {
+        _channel.Channel = channel;
+        As("sales01");
+        try
+        {
+            using var scope = NewScope();
+            var r = await scope.ServiceProvider.GetRequiredService<IMediator>().Send(new ScanCheckRequest(checkKey));
+            r.IsSuccess.Should().BeTrue(r.Message);
+            return ((CheckScanResponse)r.Data!).Violations.Should().ContainSingle().Subject;
+        }
+        finally
+        {
+            As("admin");
+            _channel.Channel = RequestChannel.Ui;
+        }
+    }
+
+    [Theory]
+    [InlineData(RequestChannel.Ui, false)]
+    [InlineData(RequestChannel.Ui, true)]
+    [InlineData(RequestChannel.Mcp, false)]
+    [InlineData(RequestChannel.Mcp, true)]
+    public async Task Scan_SumFieldHiddenByGroup_ValueNull(RequestChannel channel, bool hidden)
+    {
+        var p = $"mcs{(channel == RequestChannel.Ui ? "u" : "m")}{(hidden ? 1 : 0)}";
+        await ScanRig(p, ownLimit: false, hidden ? [(s, _) => s.MoveQty] : []);
+        var v = await ScanAsSales(channel, p + "-min");
+        v.Value.Should().Be(hidden ? null : 10m);
+        v.Limit.Should().Be(100m, "常數下限是檢查定義本身，不遮");
+        v.Message.Should().Be("庫存不足");
+    }
+
+    [Theory]
+    [InlineData(RequestChannel.Ui)]
+    [InlineData(RequestChannel.Mcp)]
+    public async Task Scan_OwnLimitFieldHiddenByGroup_LimitNull(RequestChannel channel)
+    {
+        var p = channel == RequestChannel.Ui ? "mcsl1" : "mcsl2";
+        await ScanRig(p, ownLimit: true, (_, floor) => floor);
+        var v = await ScanAsSales(channel, p + "-min");
+        v.Value.Should().Be(10m);
+        v.Limit.Should().BeNull();
     }
 
     /// <summary>#83：同一個 request（同一個 scoped RollupSourceMasks）重複算同一模組的彙總遮罩，來源模組的權限輸入只載一次，結果不變。</summary>
@@ -390,7 +456,7 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     public async Task RollupSourceMasks_SameRequest_LoadsSourceInputsOnce(RequestChannel channel)
     {
         var p = channel == RequestChannel.Ui ? "mcc1" : "mcc2";
-        var (s, rollup) = await RollupConditionRig(p, hideSource: true);
+        var (s, rollup, _, _) = await RollupConditionRig(p, hideSource: true);
         _channel.Channel = channel;
         As("sales01");
         try
@@ -417,6 +483,126 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
             As("admin");
             _channel.Channel = RequestChannel.Ui;
         }
+    }
+
+    // ---- #83 審查建議：RollupSourceMasks 實例快取的隔離 ----
+
+    /// <summary>在同一個 scope 拿 RollupSourceMasks，回傳「某使用者看這個模組時彙總是否被遮」的函式。</summary>
+    private sealed class MaskProbe(IServiceScope scope, Module module)
+    {
+        public RollupSourceMasks Masks { get; } = scope.ServiceProvider.GetRequiredService<RollupSourceMasks>();
+
+        public async Task<(bool Ok, IReadOnlySet<long>? Hidden)> HiddenAsync(string userId, bool aiMasked = false, RollupSourceBatch? batch = null)
+        {
+            var inputs = (await scope.ServiceProvider.GetRequiredService<IPermissionRepository>().LoadInputsAsync(userId, module, default))!
+                with { AiMasked = aiMasked };
+            var (ok, mask) = await Masks.LoadAsync(module, inputs, userId, default, batch);
+            return (ok, ok ? PermissionResolver.Resolve(module, inputs, null, mask).HiddenFieldIds : null);
+        }
+    }
+
+    private async Task<T> InScope<T>(string moduleKey, Func<MaskProbe, IServiceScope, Task<T>> body)
+    {
+        using var scope = NewScope();
+        var module = (await scope.ServiceProvider.GetRequiredService<IModuleRepository>().GetByKeyAsync(moduleKey, true, default))!;
+        return await body(new MaskProbe(scope, module), scope);
+    }
+
+    [Fact]
+    public async Task RollupSourceMasks_VisibleUserThenHiddenUser_HiddenStillMasked()
+    {
+        // manager01 不在 sales 群組，看得到批量；sales01 看不到
+        var (s, rollup, _, _) = await RollupConditionRig("mci1", hideSource: true);
+        await InScope(s.Move, async (probe, _) =>
+        {
+            (await probe.HiddenAsync("manager01")).Hidden.Should().NotContain(rollup);
+            (await probe.HiddenAsync("sales01")).Hidden.Should().Contain(rollup);
+            (await probe.HiddenAsync("manager01")).Hidden.Should().NotContain(rollup);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task RollupSourceMasks_AiMaskedToggles_EachCorrect()
+    {
+        // 批量設成不提供給 AI、沒有群組隱藏：AiMasked=false 看得到，true 看不到；同一實例來回切換
+        var (s, rollup, _, lotQty) = await RollupConditionRig("mci2", hideSource: false);
+        await Exclude(lotQty);
+        await InScope(s.Move, async (probe, _) =>
+        {
+            (await probe.HiddenAsync("sales01", aiMasked: false)).Hidden.Should().NotContain(rollup);
+            (await probe.HiddenAsync("sales01", aiMasked: true)).Hidden.Should().Contain(rollup);
+            (await probe.HiddenAsync("sales01", aiMasked: false)).Hidden.Should().NotContain(rollup);
+            (await probe.HiddenAsync("sales01", aiMasked: true)).Hidden.Should().Contain(rollup);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task RollupSourceMasks_UnreadableSource_RepeatedStillNotOk()
+    {
+        var (s, _, lot, _) = await RollupConditionRig("mci3", hideSource: false);
+        _perm.Unreadable.Add(lot);
+        try
+        {
+            await InScope(s.Move, async (probe, _) =>
+            {
+                (await probe.HiddenAsync("sales01")).Ok.Should().BeFalse();
+                (await probe.HiddenAsync("sales01")).Ok.Should().BeFalse("快取到的 null 仍要 fail closed");
+                (await probe.HiddenAsync("sales01", aiMasked: true)).Ok.Should().BeFalse();
+                return 0;
+            });
+        }
+        finally { _perm.Unreadable.Clear(); }
+    }
+
+    [Fact]
+    public async Task RollupSourceMasks_BatchPreferredOverInstanceCache()
+    {
+        // 先不帶 batch 算一次（實例快取記下「批量被隱藏」），再拿掉隱藏規則、重新預載 batch：帶 batch 時用 batch 的新資料
+        var (s, rollup, _, lotQty) = await RollupConditionRig("mci4", hideSource: true);
+        await InScope(s.Move, async (probe, scope) =>
+        {
+            (await probe.HiddenAsync("sales01")).Hidden.Should().Contain(rollup);
+            var ctx = Db.Context;
+            ctx.Set<FieldPermission>().RemoveRange(await ctx.Set<FieldPermission>().Where(f => f.FieldId == lotQty).ToListAsync());
+            await ctx.SaveForTestsAsync();
+            ctx.ChangeTracker.Clear();
+            var module = (await scope.ServiceProvider.GetRequiredService<IModuleRepository>().GetByKeyAsync(s.Move, true, default))!;
+            var batch = await probe.Masks.PrepareAsync(module, ["sales01"], default);
+            (await probe.HiddenAsync("sales01", batch: batch)).Hidden.Should().NotContain(rollup);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task RollupSourceMasks_DetailAndPlainRollupsFromSameSource_SameAsFreshInstance()
+    {
+        // 明細表頭有兩個彙總都加總明細金額：一個經明細參照（Pricing 取表頭）、一個經一般參照（Pricing 取明細模組自己，sales 沒有）。
+        // 兩條路徑的來源權限輸入快取鍵相同、解析方式不同；同一實例交錯算（含其他使用者、AiMasked），結果要和每次全新實例一樣。
+        // 註：一般參照路徑隱藏的來源欄位（金額）會併進同一份 HiddenSourceFieldIds，所以明細合計也被遮——這是快取之前就有的保守行為，不是快取造成
+        var o = await OrderRig("mci5", pricing: true);
+        var plainRef = (await MustAdd(o.Line, FieldType.Reference, RefTo(o.Head), "一般表頭")).Id;
+        var viaPlain = (await MustAdd(o.Head, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(plainRef, RollupFunction.Sum, o.Price, null) }, "一般合計")).Id;
+        var viaDetail = (await MustAdd(o.Head, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(o.HeadRef, RollupFunction.Sum, o.Price, null) }, "明細合計")).Id;
+        var rollups = new[] { viaPlain, viaDetail };
+        async Task<long[]> Fresh(string user, bool ai) =>
+            await InScope(o.Head, async (probe, _) => (await probe.HiddenAsync(user, ai)).Hidden!.Intersect(rollups).Order().ToArray());
+
+        var expected = new Dictionary<(string, bool), long[]>();
+        foreach (var user in new[] { "sales01", "manager01" })
+            foreach (var ai in new[] { false, true })
+                expected[(user, ai)] = await Fresh(user, ai);
+        expected[("sales01", false)].Should().Contain(viaPlain, "一般參照的來源用明細模組自己的權限，sales 沒有明細的金額權限");
+
+        await InScope(o.Head, async (probe, _) =>
+        {
+            foreach (var (user, ai) in new[] { ("sales01", false), ("manager01", true), ("sales01", true), ("manager01", false), ("sales01", false) })
+                (await probe.HiddenAsync(user, ai)).Hidden!.Intersect(rollups).Order().Should().Equal(expected[(user, ai)], $"{user} AiMasked={ai}");
+            return 0;
+        });
     }
 
     // ---- 明細模組：權限輸入用表頭（動作軸、Pricing），欄位例外用明細 ----
