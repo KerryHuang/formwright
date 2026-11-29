@@ -338,3 +338,70 @@ describe('單據頁呈現（唯讀欄位、數字）', () => {
     expect(input).toMatch(/font-variant-numeric:\s*tabular-nums/);
   });
 });
+
+describe('外觀對齊官網（#138）', () => {
+  /** 取出 `@media (…) {` 之後到對應大括號結束的內容。 */
+  function mediaBody(css: string, query: string): string {
+    const at = css.indexOf(`@media ${query}`);
+    if (at === -1) return '';
+    let depth = 0;
+    const open = css.indexOf('{', at);
+    for (let j = open; j < css.length; j++) {
+      if (css[j] === '{') depth++;
+      else if (css[j] === '}' && --depth === 0) return css.slice(open + 1, j);
+    }
+    return '';
+  }
+
+  // :where() 讓權重只有一個元素，元件自己的字色（品牌連結、麵包屑、分頁）照舊蓋得過
+  it.each(['a:where(:not(.q-btn):not(.q-item))', 'a:where(:not(.q-btn):not(.q-item)):visited'])('%s 用 --t-link', (sel) => {
+    expect(bodiesOf(bridge, sel).join(';')).toMatch(/color:\s*var\(--t-link\)/);
+  });
+
+  it('列印時連結跟著黑字', () => {
+    expect(bodiesOf(print, '[data-style][data-mode]').join(';')).toMatch(/--t-link:\s*#000/);
+  });
+
+  it('減少動態：動畫、轉場、平滑捲動全部收掉，不定長進度條例外', () => {
+    const body = mediaBody(bridge, '(prefers-reduced-motion: reduce)');
+    expect(body).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
+    expect(body).toMatch(/animation-iteration-count:\s*1\s*!important/);
+    expect(body).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
+    expect(body).toMatch(/scroll-behavior:\s*auto\s*!important/);
+    // Quasar 的不定長動畫掛在 model 元素的 ::before／::after，三個選擇器都要排除
+    const except = ':not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query)';
+    const selectors = body.slice(0, body.indexOf('{')).trim().split(/,\s*\n/).map((x) => x.trim());
+    expect(selectors).toEqual([`*${except}`, `*${except}::before`, `*${except}::after`]);
+  });
+
+  it.each([
+    ['[data-style] .q-chip .q-chip__icon--remove', '-0.5em'],
+    ['[data-style] .q-chip--dense .q-chip__icon--remove', '-0.25em'],
+  ])('%s：可點範圍至少 24px，用負 margin 抵銷、不撐高 chip，不分裝置', (sel, right) => {
+    const outside = bridge.replace(mediaBody(bridge, '(pointer: coarse)'), '');
+    const body = bodiesOf(outside, sel).join(';');
+    expect(body).toContain('--chip-hit: max(0px, calc((24px - 1em) / 2))');
+    expect(body).toMatch(/padding:\s*var\(--chip-hit\)/);
+    expect(body).toContain(`margin-right: calc(${right} - var(--chip-hit))`);
+    expect(body).not.toMatch(/font-size/);
+  });
+
+  it('chip 移除圖示上下左的負 margin 抵銷加上的 padding', () => {
+    const body = bodiesOf(bridge, '[data-style] .q-chip .q-chip__icon--remove').join(';');
+    expect(body).toContain('margin-top: calc(-0.2em - var(--chip-hit))');
+    expect(body).toContain('margin-bottom: calc(-0.2em - var(--chip-hit))');
+    expect(body).toContain('margin-left: calc(0.1em - var(--chip-hit))');
+  });
+
+  it('觸控時圓形按鈕至少 44×44，滑鼠密度不變', () => {
+    const coarse = mediaBody(bridge, '(pointer: coarse)');
+    const body = bodiesOf(coarse, '[data-style] .q-btn--round').join(';');
+    expect(body).toMatch(/min-width:\s*44px/);
+    expect(body).toMatch(/min-height:\s*44px/);
+    expect(bodiesOf(bridge.replace(coarse, ''), '[data-style] .q-btn--round')).toEqual([]);
+  });
+
+  it.each(['[data-style] .code:not(.q-field)', '[data-style] .q-field.code .q-field__native'])('%s 用等寬字', (sel) => {
+    expect(bodiesOf(bridge, sel).join(';')).toMatch(/font-family:\s*var\(--t-mono-font\)/);
+  });
+});

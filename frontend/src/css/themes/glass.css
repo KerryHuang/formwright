@@ -23,6 +23,7 @@
   --t-heading-font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
   --t-heading-weight: 600;
   --t-num-font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --t-mono-font: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --t-chrome-opacity: 68%;
   --t-chrome-blur: 14px;
   --t-panel-opacity: 94%;
@@ -39,6 +40,7 @@
   --t-primary: #0f6e7c;
   --t-on-primary: #ffffff;
   --t-primary-text: #0f6e7c;
+  --t-link: #0f6e7c;
   --t-negative: #b3261e;
   --t-on-negative: #ffffff;
   --t-topbar-bg: #eef5f6;
@@ -62,6 +64,7 @@
   --t-primary: #72d3df;
   --t-on-primary: #06292f;
   --t-primary-text: #72d3df;
+  --t-link: #72d3df;
   --t-negative: #f28b82;
   --t-on-negative: #2b0a07;
   --t-topbar-bg: #18272b;

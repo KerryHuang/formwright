@@ -1,7 +1,7 @@
 /* 語意 token。--t-* 掛在屬性選擇器上、不限定 html，任何元素加上 data-style／data-mode 都能呈現該風格（外觀設定的小樣本靠這點）。 */
 /* :root 是出廠預設風格（shared/theme/factory-theme.json）淺色的同一組值：內嵌 script 萬一沒跑，畫面也不會失去樣式。themes.vitest.spec.ts 守著一致。 */
 :root {
-  --t-bg: #f4f6fa;
+  --t-bg: #f6f7f9;
   --t-panel: #ffffff;
   --t-text: #1e2a44;
   --t-muted: #4a5672;
@@ -9,6 +9,7 @@
   --t-primary: #1f64c2;
   --t-on-primary: #ffffff;
   --t-primary-text: #1f64c2;
+  --t-link: #1f64c2;
   --t-negative: #b4443a;
   --t-on-negative: #ffffff;
   --t-topbar-bg: #ffffff;
@@ -19,7 +20,7 @@
   --t-selected-bg: #ffd23f;
   --t-selected-fg: #1e2a44;
   --t-chart-1: #1f64c2;
-  --t-font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --t-font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --t-font-size: 14px;
   --t-radius: 8px;
   --t-panel-padding: 12px;
@@ -38,9 +39,10 @@
   --t-title-size: 20px;
   --t-stat-size: 30px;
   --t-stat-weight: 900;
-  --t-heading-font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --t-heading-font: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --t-heading-weight: 900;
-  --t-num-font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --t-num-font: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --t-mono-font: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --t-bg-image: none;
   --t-chrome-opacity: 100%;
   --t-chrome-blur: 0px;

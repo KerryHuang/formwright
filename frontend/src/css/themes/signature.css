@@ -1,4 +1,4 @@
-/* 表匠招牌（signature）：和官網同一套品牌——深藍選單、鵝黃選取、外層面板粗框加不模糊的硬投影，列表內部維持細線。出廠預設。只用系統字，不打包字型。 */
+/* 表匠招牌（signature）：和官網同一套品牌——深藍選單、鵝黃選取、外層面板粗框加不模糊的硬投影，列表內部維持細線。出廠預設。只用系統字（裝了 Noto Sans TC 就優先用），不打包字型。 */
 [data-style='signature'] {
   --t-space-xs: 3px;
   --t-space-sm: 5px;
@@ -7,7 +7,7 @@
   --t-space-xl: 22px;
   --t-field-height: 38px;
   --t-row-height: 34px;
-  --t-font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --t-font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --t-font-size: 14px;
   --t-radius: 8px;
   --t-panel-padding: 12px;
@@ -19,9 +19,10 @@
   --t-title-size: 20px;
   --t-stat-size: 30px;
   --t-stat-weight: 900;
-  --t-heading-font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --t-heading-font: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
   --t-heading-weight: 900;
-  --t-num-font: system-ui, -apple-system, 'Segoe UI', 'Noto Sans', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --t-num-font: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --t-mono-font: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --t-bg-image: none;
   --t-chrome-opacity: 100%;
   --t-chrome-blur: 0px;
@@ -31,7 +32,7 @@
 }
 
 [data-style='signature'][data-mode='light'] {
-  --t-bg: #f4f6fa;
+  --t-bg: #f6f7f9;
   --t-panel: #ffffff;
   --t-text: #1e2a44;
   --t-muted: #4a5672;
@@ -39,6 +40,7 @@
   --t-primary: #1f64c2;
   --t-on-primary: #ffffff;
   --t-primary-text: #1f64c2;
+  --t-link: #1f64c2;
   --t-negative: #b4443a;
   --t-on-negative: #ffffff;
   --t-topbar-bg: #ffffff;
@@ -61,6 +63,7 @@
   --t-primary: #7db3ff;
   --t-on-primary: #0b1222;
   --t-primary-text: #7db3ff;
+  --t-link: #7db3ff;
   --t-negative: #f08a80;
   --t-on-negative: #2b0a07;
   --t-topbar-bg: #111827;

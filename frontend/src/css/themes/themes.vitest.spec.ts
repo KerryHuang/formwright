@@ -65,7 +65,7 @@ const AA: [string, string][] = [
   ['--t-topbar-fg', '--t-topbar-bg'], ['--t-sidebar-fg', '--t-sidebar-bg'], ['--t-sidebar-muted', '--t-sidebar-bg'],
   ['--t-selected-fg', '--t-selected-bg'], ['--t-positive', '--t-panel'], ['--t-warning', '--t-bg'], ['--t-warning', '--t-panel'],
   ['--t-info', '--t-panel'], ['--t-on-positive', '--t-positive'], ['--t-on-warning', '--t-warning'], ['--t-on-info', '--t-info'],
-  ['--t-text', '--t-negative-soft'], ['--t-text', '--t-info-soft'],
+  ['--t-text', '--t-negative-soft'], ['--t-text', '--t-info-soft'], ['--t-link', '--t-bg'], ['--t-link', '--t-panel'],
 ];
 const LARGE = ['--t-chart-1', '--t-chart-2', '--t-chart-3', '--t-chart-4', '--t-chart-5', '--t-chart-6'];
 
@@ -74,7 +74,7 @@ const LAYOUT = new Set([
   '--t-th-border-bottom', '--t-selected-marker', '--t-title-size', '--t-stat-size', '--t-stat-weight', '--t-card-border', '--t-card-shadow',
   '--t-space-xs', '--t-space-sm', '--t-space-md', '--t-space-lg', '--t-space-xl', '--t-field-height', '--t-row-height',
   '--t-heading-font', '--t-heading-weight', '--t-num-font', '--t-bg-image', '--t-chrome-opacity', '--t-chrome-blur', '--t-panel-opacity',
-  '--t-chrome-inset',
+  '--t-chrome-inset', '--t-mono-font',
 ]);
 const combinations = STYLES.flatMap((s) => MODES.map((m) => [s, m] as const));
 /** system 在瀏覽器偏好淺色與深色時各解析成一種 palette，兩種都要過。 */
@@ -110,7 +110,7 @@ describe('主題 token', () => {
     // airy 的框線與陰影隨模式改變，寫在模式區塊，所以比較合併後的結果
     const keys = (s: (typeof STYLES)[number], m: 'light' | 'dark') => Object.keys(palette(s, m)).sort();
     const first = keys('workbench', 'light');
-    expect(first).toHaveLength(61);
+    expect(first).toHaveLength(63);
     expect(keys('workbench', 'dark')).toEqual(first);
     for (const s of STYLES) for (const m of ['light', 'dark'] as const) expect(keys(s, m)).toEqual(first);
   });
@@ -176,6 +176,27 @@ describe('主題 token', () => {
       expect(t['--t-card-shadow'], mode).toMatch(/^\d+px \d+px 0 #[0-9a-f]{6}$/);
     }
     expect(palette('signature', 'light')['--t-sidebar-bg']).toBe('#1e2a44');
+  });
+
+  it('表匠招牌：淺色頁面底色是官網的紙色，深色不變（#138）', () => {
+    expect(palette('signature', 'light')['--t-bg']).toBe('#f6f7f9');
+    expect(palette('signature', 'dark')['--t-bg']).toBe('#0b1222');
+  });
+
+  it('表匠招牌：內文、標題與數字字型都以 Noto Sans TC 排第一，退回系統字（#138）', () => {
+    const t = files.signature.get("[data-style='signature']")!;
+    for (const k of ['--t-font-family', '--t-heading-font', '--t-num-font']) {
+      expect(t[k], k).toBe("'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif");
+    }
+  });
+
+  it.each(STYLES)('%s：連結色深淺色都跟 --t-primary-text，等寬字走 --t-mono-font（#138）', (style) => {
+    for (const mode of ['light', 'dark'] as const) {
+      const p = palette(style, mode);
+      expect(p['--t-link'], mode).toBeDefined();
+      expect(p['--t-link'], mode).toBe(p['--t-primary-text']);
+      expect(p['--t-mono-font'], mode).toBe("ui-monospace, 'SF Mono', Menlo, Consolas, monospace");
+    }
   });
 
   it('舊四種風格的新 token 都是中性值，外觀維持原樣', () => {

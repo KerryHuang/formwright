@@ -96,6 +96,19 @@
   color: var(--t-panel);
 }
 
+/* 沒有自己樣式的連結走品牌連結色，點過不變紫。權重壓到只剩一個元素（:where），
+   元件自己指定的字色（品牌連結、麵包屑、分頁、text-primary）照舊蓋得過 */
+a:where(:not(.q-btn):not(.q-item)),
+a:where(:not(.q-btn):not(.q-item)):visited {
+  color: var(--t-link);
+}
+
+/* 單號與代碼用等寬字；輸入框只換內容的字型，欄位標籤維持內文字型 */
+[data-style] .code:not(.q-field),
+[data-style] .q-field.code .q-field__native {
+  font-family: var(--t-mono-font);
+}
+
 /* 語意 class（取代 text-grey 等調色盤 class） */
 .text-muted {
   color: var(--t-muted) !important;
@@ -667,6 +680,23 @@ textarea:focus-visible {
   }
 }
 
+/* chip 的移除圖示：用 padding 把可點範圍擴到至少 24×24，同量的負 margin 抵銷，圖示不放大、chip 不被撐高。
+   q-icon 是 content-box，padding 加在 1em 之外；各邊的 margin 以 Quasar 原值為基準 */
+[data-style] .q-chip .q-chip__icon--remove {
+  --chip-hit: max(0px, calc((24px - 1em) / 2));
+  padding: var(--chip-hit);
+  margin-top: calc(-0.2em - var(--chip-hit));
+  margin-bottom: calc(-0.2em - var(--chip-hit));
+  margin-left: calc(0.1em - var(--chip-hit));
+  margin-right: calc(-0.5em - var(--chip-hit));
+}
+
+[data-style] .q-chip--dense .q-chip__icon--remove {
+  --chip-hit: max(0px, calc((24px - 1em) / 2));
+  padding: var(--chip-hit);
+  margin-right: calc(-0.25em - var(--chip-hit));
+}
+
 /* 觸控裝置：可點擊目標至少 44px，不因為密度縮小而難按（現場工業本來就 44px） */
 @media (pointer: coarse) {
   [data-style] table tbody tr.row-clickable td {
@@ -695,6 +725,24 @@ textarea:focus-visible {
 
   [data-style] .q-btn--rectangle {
     min-height: 44px;
+  }
+
+  [data-style] .q-btn--round {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* 減少動態：使用者要求時收掉動畫、轉場與平滑捲動。
+   q-linear-progress 的不定長動畫（掛在 model 元素的 ::before／::after）保留，否則看不出在載入 */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query),
+  *:not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query)::before,
+  *:not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
