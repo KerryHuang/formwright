@@ -67,7 +67,10 @@ purge_need_yes=沒有終端機可以確認，請加 --yes。
 purge_confirm=這會永久刪除所有資料、設定與備份（%s）。輸入 yes 確認：
 purge_cancelled=已取消。
 purge_done=已移除程式、服務、資料與設定。
-purge_backup_elsewhere=備份位置設在預設目錄之外，沒有刪除：%s'
+purge_backup_elsewhere=備份位置設在預設目錄之外，沒有刪除：%s
+ufw_port_changed=連接埠從 %s 改為 %s：ufw 已開放 %s/tcp。舊連接埠的規則沒有刪除，確定不用時執行 sudo ufw delete allow %s/tcp
+ufw_port_failed=連接埠從 %s 改為 %s，但 ufw 開放失敗，請手動執行 sudo ufw allow %s/tcp
+ufw_port_unknown=無法判斷連接埠是否改過（之前的安裝沒有記錄），ufw 規則沒有更動。目前連接埠是 %s；如果改過，請執行 sudo ufw allow %s/tcp'
 MSG_EN='need_root=Please run as root (for example with sudo bash).
 unsupported_os=Unsupported system: x86_64 Ubuntu 22.04 or 24.04 is required.
 bad_arg=Unknown argument: %s
@@ -100,7 +103,10 @@ purge_need_yes=No terminal available to confirm; re-run with --yes.
 purge_confirm=This permanently deletes all data, settings and backups (%s). Type yes to confirm:
 purge_cancelled=Cancelled.
 purge_done=Program, service, data and settings removed.
-purge_backup_elsewhere=The backup location is outside the default directories and was not deleted: %s'
+purge_backup_elsewhere=The backup location is outside the default directories and was not deleted: %s
+ufw_port_changed=Port changed from %s to %s: opened %s/tcp in ufw. The rule for the old port was not removed; if it is no longer needed, run: sudo ufw delete allow %s/tcp
+ufw_port_failed=Port changed from %s to %s, but ufw could not allow it. Run: sudo ufw allow %s/tcp
+ufw_port_unknown=Cannot tell whether the port was changed (the earlier installation did not record it); ufw rules were not changed. The current port is %s; if you changed it, run: sudo ufw allow %s/tcp'
 
 msg() {
   local key="$1"; shift
@@ -294,11 +300,15 @@ needs_bind_capability() {
   [ "$(config_port)" -lt "$start" ]
 }
 
+# 服務單元裡的 formwright-port 註解記下這次安裝認得的連接埠，升級時用來判斷有沒有改埠；
+# 參數給了就用參數（空字串＝不記），沒給就用設定檔的值
 write_unit() {
-  local caps=""
+  local caps="" record
+  record="${1-$(configured_port)}"
+  [ -z "$record" ] || record="# formwright-port=$record"$'\n'
   if needs_bind_capability; then caps=$'AmbientCapabilities=CAP_NET_BIND_SERVICE\n'; fi
   cat > "$FW_UNIT_FILE" <<UNIT
-[Unit]
+${record}[Unit]
 Description=Formwright
 After=network.target
 
@@ -332,13 +342,22 @@ read_config() {
   timeout 5 runuser -u "$FW_SERVICE_USER" -- head -c 65536 -- "$FW_CONFIG_FILE" 2>/dev/null || true
 }
 
-config_port() {
+# 設定檔裡合法的 Server:Port；讀不到、沒寫或不合法回空字串
+configured_port() {
   local p
   p=$(read_config | sed -n 's/.*"Port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -n 1 || true)
   case "$p" in ''|*[!0-9]*) p="" ;; esac
   if [ -n "$p" ] && { [ "${#p}" -gt 5 ] || [ "$p" -lt 1 ] || [ "$p" -gt 65535 ]; }; then p=""; fi
+  echo "$p"
+}
+
+config_port() {
+  local p
+  p=$(configured_port)
   echo "${p:-$FW_PORT}"
 }
+
+recorded_port() { sed -n 's/^# formwright-port=\([0-9][0-9]*\)$/\1/p' "$FW_UNIT_FILE" 2>/dev/null | head -n 1 || true; }
 
 first_ipv4() {
   local ip=""
@@ -348,9 +367,26 @@ first_ipv4() {
 
 print_url() { msg open_url "http://$(first_ipv4):$(config_port)/"; }
 
+ufw_active() { command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; }
+
 open_firewall() {
-  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  if ufw_active; then
     ufw allow "$1/tcp" >/dev/null
+  fi
+}
+
+# 升級時改過連接埠就開新埠（舊埠規則不刪，只提示）。只在「上次記錄的埠」與「設定檔的埠」都讀得到且不同時開；
+# 沒有記錄時不猜（管理員可能自己限制了來源），只提示。UNIT_PORT 是要記進新服務單元的埠：開失敗就留舊值，下次升級再試
+UNIT_PORT=""
+upgrade_firewall() {
+  local old new
+  old=$(recorded_port)
+  new=$(configured_port)
+  UNIT_PORT="${new:-$old}"
+  if [ -z "$new" ] || [ "$new" = "$old" ] || ! ufw_active; then return 0; fi
+  if [ -z "$old" ]; then msg ufw_port_unknown "$new" "$new"
+  elif open_firewall "$new"; then msg ufw_port_changed "$old" "$new" "$new" "$old"
+  else UNIT_PORT="$old"; msg ufw_port_failed "$old" "$new" "$new"
   fi
 }
 
@@ -478,7 +514,8 @@ do_upgrade() {
   # 失敗時程式還沒換：清掉 .new、把舊版服務拉起來並確認真的在跑（拉不起來就明講），再以非 0 結束
   (ensure_dirs) || { rm -rf "${FW_PROGRAM_DIR}.new"; systemctl start formwright || true; wait_active || die 1 start_failed "$FW_PROGRAM_DIR"; exit 1; }
   swap_program
-  write_unit
+  upgrade_firewall
+  write_unit "$UNIT_PORT"
   systemctl start formwright || true
   wait_active || die 1 start_failed "${FW_PROGRAM_DIR}.old"
   rm -rf "${FW_PROGRAM_DIR}.old"

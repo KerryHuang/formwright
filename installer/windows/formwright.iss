@@ -61,10 +61,12 @@ Name: "chinesetraditional"; MessagesFile: "ChineseTraditional.isl"
 
 [Files]
 Source: "{#FwPublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-; 輔助腳本：解到 {tmp} 由 powershell 執行（設定與驗證資料父目錄權限、管理防火牆規則、等站台就緒）
+; 輔助腳本：安裝時解到 {tmp} 由 powershell 執行（設定與驗證資料父目錄權限、管理防火牆規則、等站台就緒）
 Source: "set-acl.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "firewall.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "wait-ready.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+; 解除安裝程式不能呼叫 ExtractTemporaryFile：取消解除安裝後的復原要用的就緒檢查另外裝進程式目錄
+Source: "wait-ready.ps1"; DestDir: "{app}"; Flags: ignoreversion
 
 ; 升級時清掉舊版前端檔，避免舊的雜湊檔名殘留
 [InstallDelete]
@@ -149,6 +151,7 @@ var
   LastScConfigOk: Boolean;                // 最近一次 SetStartType 的 sc config 本身是否回 0（回讀失敗時用）
   FilesOverwritten: Boolean;              // 已進入 ssInstall（開始覆寫程式檔）
   UninstallDone: Boolean;
+  InUninstall: Boolean;                   // 目前跑的是解除安裝程式
   DeleteData: Boolean;
 
 function HasSwitch(const Name: String): Boolean;
@@ -220,17 +223,23 @@ begin
   Result := Run(ExpandConstant('{sys}\sc.exe'), Params, '');
 end;
 
-// 執行解到 {tmp} 的輔助腳本，回傳結束碼，並把腳本寫的錯誤訊息收進安裝 log
+// 執行輔助腳本（安裝時解到 {tmp}；解除安裝時用裝在 {app} 的那一份），回傳結束碼，並把腳本寫的錯誤訊息收進 log
 function RunHelper(const Script, Params: String): Integer;
 var
-  LogFile: String;
+  ScriptPath, LogFile: String;
   Msg: AnsiString;
 begin
-  ExtractTemporaryFile(Script);
+  if InUninstall then
+    ScriptPath := ExpandConstant('{app}\' + Script)
+  else
+  begin
+    ExtractTemporaryFile(Script);
+    ScriptPath := ExpandConstant('{tmp}\' + Script);
+  end;
   LogFile := ExpandConstant('{tmp}\' + Script + '.log');
   DeleteFile(LogFile);
   Result := Run(ExpandConstant('{sys}') + Powershell,
-    '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\' + Script) + '" ' + Params + ' -LogFile "' + LogFile + '"', '');
+    '-NoProfile -ExecutionPolicy Bypass -File "' + ScriptPath + '" ' + Params + ' -LogFile "' + LogFile + '"', '');
   if LoadStringFromFile(LogFile, Msg) then
     Log(Script + ': ' + Trim(String(Msg)));
 end;
@@ -351,6 +360,7 @@ end;
 function RestoreOldService: Boolean;
 var
   Rc: Integer;
+  Ready: Boolean;
 begin
   Result := False;
   if not RestoreAutoStart then Exit;
@@ -360,7 +370,14 @@ begin
     Log('WARNING: could not start the service');
     Exit;
   end;
-  if not WaitReady('', False) then
+  // 輔助腳本拿不到或跑不起來（例外）也算復原失敗，讓呼叫端照實回報
+  try
+    Ready := WaitReady('', False);
+  except
+    Log('WARNING: the readiness check could not run: ' + GetExceptionMessage);
+    Ready := False;
+  end;
+  if not Ready then
   begin
     Log('WARNING: the service was started but did not become ready');
     Exit;
@@ -719,6 +736,8 @@ end;
 function InitializeUninstall: Boolean;
 begin
   Result := True;
+  InUninstall := True;
+  PortValue := ConfigPort;   // 沒走完要把服務拉回來時，就緒檢查查設定檔裡的連接埠
   if HasSwitch('DELETEDATA') then
     DeleteData := True
   else if not UninstallSilent then

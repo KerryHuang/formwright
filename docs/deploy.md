@@ -244,7 +244,7 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
 改設定檔的 `Server:Port`，再讓服務用新埠重啟。
 
 - **Windows**：改完重啟服務；另要改防火牆規則「Formwright」的連接埠（安裝時只替安裝當下選的埠開規則）。
-- **Ubuntu**：改完設定檔後，**重跑同一行安裝指令**。腳本偵測到已安裝會走升級流程：先停服務、備份、換程式，並依設定檔裡的新埠重寫服務單元（埠低於主機「非特權埠起點」時自動加 `CAP_NET_BIND_SERVICE`），再啟動；重跑也會升級到 Releases 目前最新版。只重啟（`systemctl restart formwright`）**不會**重寫服務單元，改成低埠會綁不上。不想重跑腳本時，改用 systemd override：`sudo systemctl edit formwright`，加入 `[Service]` 與 `AmbientCapabilities=CAP_NET_BIND_SERVICE`，存檔後 `sudo systemctl daemon-reload && sudo systemctl restart formwright`。只有 `/proc/sys/net/ipv4/ip_unprivileged_port_start`（Ubuntu 預設 1024）大於新埠時才需要這個設定。升級流程不會替新埠開 ufw，要自己執行 `sudo ufw allow <新埠>/tcp`（ufw 有啟用時）。
+- **Ubuntu**：改完設定檔後，**重跑同一行安裝指令**。腳本偵測到已安裝會走升級流程：先停服務、備份、換程式，並依設定檔裡的新埠重寫服務單元（埠低於主機「非特權埠起點」時自動加 `CAP_NET_BIND_SERVICE`），再啟動；重跑也會升級到 Releases 目前最新版。只重啟（`systemctl restart formwright`）**不會**重寫服務單元，改成低埠會綁不上。不想重跑腳本時，改用 systemd override：`sudo systemctl edit formwright`，加入 `[Service]` 與 `AmbientCapabilities=CAP_NET_BIND_SERVICE`，存檔後 `sudo systemctl daemon-reload && sudo systemctl restart formwright`。只有 `/proc/sys/net/ipv4/ip_unprivileged_port_start`（Ubuntu 預設 1024）大於新埠時才需要這個設定。ufw 有啟用時，升級流程發現設定的埠和上次安裝記下的不同，會自動執行 `ufw allow <新埠>/tcp`（不限來源）並印出提示；舊埠的規則不會刪，確定不用時自己執行 `sudo ufw delete allow <舊埠>/tcp`。上次的埠記在服務單元的 `# formwright-port=` 註解：從沒有這行的舊版第一次升級時無法判斷有沒有改過埠，腳本不動 ufw、只印出提示，改過埠要自己執行 `sudo ufw allow <新埠>/tcp`。用 systemd override、沒有重跑腳本時，也要自己開埠。
 - **Docker compose**：改主機這一側：`FORMWRIGHT_PORT=9090 docker compose up -d`。
 
 設定檔優先於環境變數：安裝版的所有設定都以設定檔為準，精靈完成後改的也是這份；Docker compose 要改設定請改 `formwright-data` volume 裡的 `formwright.json`，不是改環境變數。

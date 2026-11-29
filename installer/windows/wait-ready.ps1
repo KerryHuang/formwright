@@ -22,16 +22,24 @@ $MaxBody = 65536
 
 function Left-Ms { [int][Math]::Ceiling(($deadline - [DateTime]::UtcNow).TotalMilliseconds) }
 
+# Time left in whole seconds for a CIM operation timeout (never 0, which would mean "provider default"); throws once the deadline has passed
+function Left-Sec {
+  $ms = Left-Ms
+  if ($ms -le 0) { throw 'deadline reached' }
+  return [uint32][Math]::Ceiling($ms / 1000.0)
+}
+
 # PID of the running service (0 = not running); throws when the service cannot be queried
 function Get-ServicePid {
-  $svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" -ErrorAction Stop
+  $svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" -OperationTimeoutSec (Left-Sec) -ErrorAction Stop
   if ($null -eq $svc) { return 0 }
   return [int]$svc.ProcessId
 }
 
 # every Listen socket on the port must belong to $ServicePid (and there must be at least one)
 function Test-ListenerOwner([int]$ServicePid) {
-  $c = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+  # the class behind Get-NetTCPConnection (which takes no timeout); State 2 = Listen, no match = empty result
+  $c = @(Get-CimInstance -Namespace 'root/StandardCimv2' -ClassName MSFT_NetTCPConnection -Filter "LocalPort=$Port AND State=2" -OperationTimeoutSec (Left-Sec) -ErrorAction Stop)
   if ($c.Count -eq 0) { return 'nothing is listening on the port yet' }
   foreach ($x in $c) {
     if ([int]$x.OwningProcess -ne $ServicePid) { return "port $Port is held by process $($x.OwningProcess), not the service ($ServicePid)" }
@@ -100,7 +108,7 @@ while ([DateTime]::UtcNow -lt $deadline) {
       }
     }
   } catch { $last = $_.Exception.Message }
-  if (Left-Ms -gt 500) { Start-Sleep -Milliseconds 500 } else { break }
+  if ((Left-Ms) -gt 500) { Start-Sleep -Milliseconds 500 } else { break }
 }
 $msg = "not ready after $TimeoutSeconds seconds: $last"
 [Console]::Error.WriteLine($msg)

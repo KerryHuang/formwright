@@ -452,4 +452,54 @@ for victim in state logs; do
   check "升級：$victim symlink 清掉 .new" "no" "$([ -e "$up/prog.new" ] && echo yes || echo no)"
 done
 
+# --- 升級時連接埠變更的 ufw（#132）：上次的埠記在服務單元裡，設定檔的埠不同才開新埠 ---
+fw_case() { # <名稱> <上次記錄的埠或 -（舊版單元沒有記錄）> <設定檔的埠或 -（讀不到）> [ufw：active|inactive|fail]；回傳升級的 exit code
+  up="$tmp/fw-$1"; rm -rf "$up"; mkdir -p "$up/prog" "$up/state"; chmod 0700 "$up/state"; : > "$up/ufw"; : > "$up/calls"
+  if [ "$2" = "-" ]; then printf '[Unit]\n' > "$up/unit"; else printf '# formwright-port=%s\n[Unit]\n' "$2" > "$up/unit"; fi
+  if [ "$3" = "-" ]; then : > "$up/cfg.json"; else printf '{"Server":{"Port":%s}}\n' "$3" > "$up/cfg.json"; fi
+  # shellcheck disable=SC2034  # 這些變數由子 shell 內的 do_upgrade、msg 讀取
+  ( set -e
+    eval "$(declare -f write_unit | sed '1s/write_unit/orig_write_unit/')"
+    up_stubs; eval "$(declare -f orig_write_unit | sed '1s/orig_write_unit/write_unit/')"   # 這組案例要真的寫服務單元
+    FW_UNIT_FILE="$up/unit" FW_CONFIG_FILE="$up/cfg.json" FW_SERVICE_USER=svc FW_ROOT="$up" FW_LANG="${UP_LANG:-en}"
+    id() { return 0; }; timeout() { shift; "$@"; }; runuser() { shift 3; "$@"; }
+    ufw_mode="${4:-active}"
+    ufw() {
+      if [ "$1" = status ]; then
+        if [ "$ufw_mode" = inactive ]; then echo 'Status: inactive'; else echo 'Status: active'; fi
+        return 0
+      fi
+      echo "ufw $*" >> "$up/ufw"; [ "$ufw_mode" != fail ]
+    }
+    backup_rc=0 backup_line='FORMWRIGHT_BACKUP_OK fw'
+    do_upgrade ) >"$out" 2>&1
+  echo $?
+}
+recorded() { sed -n 's/^# formwright-port=//p' "$up/unit"; }
+
+rc=$(fw_case changed 8080 9090); up="$tmp/fw-changed"
+check "升級改埠：exit 0" "0" "$rc"
+check "升級改埠：只開新埠、不刪舊埠規則" "ufw allow 9090/tcp" "$(cat "$up/ufw")"
+check "升級改埠：提示已開新埠、舊埠規則保留與刪除指令" "yes|yes" "$(has "$out" 'opened 9090/tcp')|$(has "$out" 'sudo ufw delete allow 8080/tcp')"
+check "升級改埠：單元記下新埠" "9090" "$(recorded)"
+rc=$(fw_case same 9090 9090); up="$tmp/fw-same"
+check "升級埠沒變：不動 ufw、不提示" "0||no" "$rc|$(cat "$up/ufw")|$(has "$out" 'ufw')"
+rc=$(fw_case inactive 8080 9090 inactive); up="$tmp/fw-inactive"
+check "升級改埠、ufw 沒啟用：不動、不提示" "0||no" "$rc|$(cat "$up/ufw")|$(has "$out" 'ufw')"
+check "升級改埠、ufw 沒啟用：單元仍記下新埠" "9090" "$(recorded)"
+rc=$(fw_case legacy - 9090); up="$tmp/fw-legacy"
+check "升級舊版單元（沒有記錄）：不自動開埠" "0|" "$rc|$(cat "$up/ufw")"
+check "升級舊版單元：提示自行開埠" "yes" "$(has "$out" 'sudo ufw allow 9090/tcp')"
+check "升級舊版單元：這次起記下埠" "9090" "$(recorded)"
+rc=$(fw_case unreadable 9090 -); up="$tmp/fw-unreadable"
+check "升級讀不到設定的埠：不把預設埠當成變更" "0|" "$rc|$(cat "$up/ufw")"
+check "升級讀不到設定的埠：保留上次的記錄" "9090" "$(recorded)"
+rc=$(fw_case ufwfail 8080 9090 fail); up="$tmp/fw-ufwfail"
+check "升級開埠失敗：升級照常完成" "0|yes" "$rc|$(has "$out" 'Upgraded to version')"
+check "升級開埠失敗：提示手動開、不宣稱已開" "yes|no" "$(has "$out" 'sudo ufw allow 9090/tcp')|$(has "$out" 'opened 9090/tcp')"
+check "升級開埠失敗：單元保留舊記錄，下次升級再試" "8080" "$(recorded)"
+UP_LANG=zh-TW; rc=$(fw_case zh 8080 9090); unset UP_LANG; up="$tmp/fw-zh"
+check "升級改埠：繁中提示" "yes" "$(has "$out" 'sudo ufw delete allow 8080/tcp')"
+case "$(unit_for 9090 1024)" in *"# formwright-port=9090"*) ok "unit 記錄連接埠";; *) bad "unit 記錄連接埠" "";; esac
+
 exit $fail

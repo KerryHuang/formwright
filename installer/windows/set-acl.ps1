@@ -6,10 +6,10 @@
 #      other SID has an Allow ACE that applies to that folder itself with DELETE, DELETE_CHILD, WRITE_DAC, WRITE_OWNER, GENERIC_ALL or
 #      GENERIC_WRITE (otherwise someone could rename or replace the whole root). The stock "Users: create folders / write data" grants are
 #      allowed. Higher ancestors: only "not a reparse point".
-#  (B) $Parent missing (fresh): created in ONE call with its final protected DACL ([IO.Directory]::CreateDirectory(path, DirectorySecurity):
+#  (B) $Parent missing (fresh): created in ONE call with its final protected DACL (CreateDirectoryW with a security descriptor:
 #      owner Administrators, SYSTEM and Administrators Full Control, service account Modify), so there is no window with an inherited,
-#      writable directory. It is read back and must be exactly that, empty and just created; otherwise (somebody was faster) it is treated as
-#      an existing tree and goes through (C).
+#      writable directory. The native call says whether THIS call created it: "already exists" (somebody was faster) is treated as an
+#      existing tree and goes through (C). A directory created by this call is read back in (D); a failure there is an internal error.
 #  (C) $Parent exists (upgrade, reinstall, or somebody else created it first): VERIFY ONLY. This script never writes an ACL or an owner on an
 #      existing item: no Set-Acl, no icacls, no setowner. It checks, read-only: the trust rules below for the whole tree, then that the parent is
 #      exactly the locked state and that every item below it is exactly the expected set. Any deviation (including a read grant an
@@ -70,6 +70,24 @@ using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 public static class FwLinks {
+  [StructLayout(LayoutKind.Sequential)]
+  struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public int bInheritHandle; }
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CreateDirectoryW(string name, ref SECURITY_ATTRIBUTES security);
+  // Creates the directory with this security descriptor in one call. true = this call created it; false = the path already exists
+  // (ERROR_ALREADY_EXISTS). Any other failure throws.
+  public static bool CreateNew(string path, byte[] descriptor) {
+    GCHandle pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+    try {
+      SECURITY_ATTRIBUTES sa = new SECURITY_ATTRIBUTES();
+      sa.nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES));
+      sa.lpSecurityDescriptor = pinned.AddrOfPinnedObject();
+      if (CreateDirectoryW(path, ref sa)) return true;
+      int error = Marshal.GetLastWin32Error();
+      if (error == 183) return false;
+      throw new Win32Exception(error, "cannot create " + path);
+    } finally { pinned.Free(); }
+  }
   [StructLayout(LayoutKind.Sequential)]
   struct FILETIME { public uint Low; public uint High; }
   [StructLayout(LayoutKind.Sequential)]
@@ -240,12 +258,20 @@ function Get-ParentProblem {
   return ''
 }
 
+# Attributes of the path itself (a link is not followed); $null = it definitely does not exist. "Cannot tell" (access denied, I/O error)
+# throws, so it is never mistaken for "missing".
+function Get-PathAttributes([string]$Path) {
+  try { return [IO.File]::GetAttributes($Path) }
+  catch [IO.FileNotFoundException] { return $null }
+  catch [IO.DirectoryNotFoundException] { return $null }
+}
+
 # An existing path that cannot be inspected is untrusted (refusal, exit 2, with the path); -Internal: a directory this script just created
 # (a failure there is an internal error, exit 1)
 function Test-Reparse([string]$Path, [switch]$Internal) {
   try {
-    if (-not (Test-Path -LiteralPath $Path)) { return $false }
-    $attr = (Get-Item -LiteralPath $Path -Force -ErrorAction Stop).Attributes
+    $attr = Get-PathAttributes $Path
+    if ($null -eq $attr) { return $false }
     return (($attr -band [IO.FileAttributes]::ReparsePoint) -ne 0)
   } catch {
     if ($Internal) { throw }
@@ -261,6 +287,12 @@ function Get-ItemChecked([string]$Path) {
 # An existing tree is refused (exit 2); a tree we just created that is wrong is an internal error (exit 1)
 $script:existing = $false
 function Fail([string]$Message) { if ($script:existing) { Reject $Message } else { throw $Message } }
+
+# Get-PathAttributes with the classification of Fail ($null = missing)
+function Get-AttributesChecked([string]$Path) {
+  try { return (Get-PathAttributes $Path) } catch { Fail "cannot inspect ($($_.Exception.Message)): $Path" }
+}
+function Test-IsDirectory($Attributes) { return ($null -ne $Attributes) -and (($Attributes -band [IO.FileAttributes]::Directory) -ne 0) }
 
 # Every item below $Dir against the expected set (see (D) in the header). Read-only; by hand, links are never entered.
 $script:itemCount = 0
@@ -329,19 +361,19 @@ try {
   $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sidService, 'Modify', $flags, $none, $allow)))
 
   # 2. (B) fresh: create the parent with its final DACL in one call. (C) otherwise: verify only, nothing existing is written.
+  # Whether this run created the parent comes from the native create call itself, not from how the directory looks afterwards.
   $createdByUs = $false
-  if (-not (Test-Path -LiteralPath $Parent)) {
-    [void][IO.Directory]::CreateDirectory($Parent, $acl)   # .NET Framework overload (Windows PowerShell 5.1); no inherited, writable window
-    if (Test-Reparse $Parent -Internal) { Reject "reparse point: $Parent" }
-    $age = ([DateTime]::UtcNow - (Get-Item -LiteralPath $Parent -Force).CreationTimeUtc).TotalSeconds
-    # reads here (before fresh/existing is decided) that fail are internal errors (exit 1)
-    $kids = @(Get-Children $Parent)
-    # exactly our state, empty, and just created; otherwise someone was faster and it is handled as an existing tree
-    if ((Get-ParentProblem) -eq '' -and $kids.Count -eq 0 -and $age -lt 120 -and $age -gt -5) { $createdByUs = $true }
+  $before = $null
+  try { $before = Get-PathAttributes $Parent } catch { Reject "cannot inspect ($($_.Exception.Message)): $Parent" }
+  if ($null -eq $before) {
+    $createdByUs = [FwLinks]::CreateNew($Parent, $acl.GetSecurityDescriptorBinaryForm())   # no inherited, writable window
   }
   $script:existing = -not $createdByUs
-  if ($script:existing) {
-    if (-not (Test-Path -LiteralPath $Parent -PathType Container)) { Reject "not a directory: $Parent" }
+  if ($createdByUs) {
+    if (Test-Reparse $Parent -Internal) { Reject "reparse point: $Parent" }
+  } else {
+    if (Test-Reparse $Parent) { Reject "reparse point: $Parent" }
+    if (-not (Test-IsDirectory (Get-AttributesChecked $Parent))) { Reject "not a directory: $Parent" }
     $script:adminSids = Get-AdminMemberSids $sidAdmins.Value
     $ownersOk = @($sidSystem.Value, $sidAdmins.Value, $sidTrustedInstaller, $sidService.Value)
     $writeOk = @($sidSystem.Value, $sidAdmins.Value, $sidService.Value)
@@ -353,8 +385,9 @@ try {
 
   # 3. Create what is missing (a new directory only inherits from the parent; no ACL is written), then check the whole tree (see (D)).
   foreach ($d in @($Data, $Backup)) {
-    if (Test-Path -LiteralPath $d) {
-      if (-not (Test-Path -LiteralPath $d -PathType Container)) { Fail "not a directory: $d" }
+    $attr = Get-AttributesChecked $d
+    if ($null -ne $attr) {
+      if (-not (Test-IsDirectory $attr)) { Fail "not a directory: $d" }
     } else {
       New-Item -ItemType Directory -Path $d | Out-Null
     }

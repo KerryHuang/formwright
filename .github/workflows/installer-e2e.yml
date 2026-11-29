@@ -49,7 +49,7 @@ jobs:
       - name: 腳本檢查（shellcheck、預設值產生腳本、publish 參數、install.sh 離線測試）
         run: |
           shellcheck installer/linux/install.sh installer/linux/install.test.sh scripts/installer/e2e/wizard.sh
-          node --test scripts/installer/render-defaults.test.mjs scripts/installer/publish-args.test.mjs
+          node --test scripts/installer/render-defaults.test.mjs scripts/installer/publish-args.test.mjs scripts/installer/windows-static.test.mjs
           node scripts/installer/render-defaults.mjs --check
           python3 -I scripts/installer/e2e/totp_test.py
           bash installer/linux/install.test.sh
@@ -122,6 +122,7 @@ jobs:
           test "$(stat -c '%U %a' /var/lib/formwright)" = 'root 755'
           test "$(stat -c '%U %a' /var/lib/formwright/data)" = 'formwright 700'
           test "$(stat -c '%U:%G %a' /etc/formwright)" = 'root:formwright 770'
+          grep -qx '# formwright-port=8080' /etc/systemd/system/formwright.service
           grep -q 'http://' out.txt
           grep -q '^FORMWRIGHT_SETUP_CODE=' out.txt
           ss -ltn > listen.txt; grep -q '0.0.0.0:8080' listen.txt
@@ -415,6 +416,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: backend/global.json
+      - name: 輔助腳本單元檢查（Windows PowerShell 5.1）
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/installer/e2e/ps-unit.ps1; exit $LASTEXITCODE
       - uses: actions/download-artifact@v4
         with:
           name: e2e-wwwroot
@@ -485,6 +489,7 @@ jobs:
           Assert ((Setup-Code).Length -ge 12) '設定碼檔內容不對'
           # B03：wwwroot 沒有 source map
           Assert (@(Get-ChildItem 'C:\Program Files\Formwright\wwwroot' -Recurse -Filter '*.map').Count -eq 0) 'wwwroot 不該有 source map'
+          Assert (Test-Path 'C:\Program Files\Formwright\wait-ready.ps1') '解除安裝復原要用的 wait-ready.ps1 沒有裝進程式目錄'
 
       - name: acl（TD-04、B01、M02）
         run: |
@@ -910,6 +915,49 @@ jobs:
             }
           } finally {
             try { Cleanup 'inject-datajunction' } finally { Remove-Item -LiteralPath $t2 -Recurse -Force -ErrorAction SilentlyContinue }
+          }
+          # 8) 父目錄服務帳號 ACE 的原始遮罩缺 Synchronize（0x301BF）：.NET 的規則物件會自動補 Synchronize，所以直接改 SDDL；必須拒絕、ACL 不被改
+          New-LockedData
+          try {
+            $p = 'C:\ProgramData\Formwright'
+            $acl = Get-Acl -LiteralPath $p
+            $sddl = $acl.GetSecurityDescriptorSddlForm('Access')
+            Assert ($sddl -match '0x1301bf') "前置：SDDL 應有服務帳號的 0x1301bf，實得 $sddl"
+            $acl.SetSecurityDescriptorSddlForm(($sddl -ireplace '0x1301bf', '0x301bf'), 'Access')
+            Set-Acl -LiteralPath $p -AclObject $acl
+            $noSyncBefore = (Get-Acl -LiteralPath $p).Sddl
+            Assert ($noSyncBefore -match '0x301bf') "前置：缺 Synchronize 的遮罩沒有寫進去，實得 $noSyncBefore"
+            try {
+              $rc = Install-Fw $env:V1 'inject-nosync'
+              Assert ($rc -eq 20) "服務帳號遮罩缺 Synchronize 時結束碼應為 20、實得 $rc"
+              $nlog = Log-Text 'setup-inject-nosync.log'
+              Assert ($nlog -match 'service account mask 0x301BF is not exactly Modify') 'log 缺「service account mask 0x301BF is not exactly Modify」'
+              Assert ($nlog -match 'Setup did not complete: the data directory contains permissions or links') '缺 Synchronize 應走 AclUntrusted 訊息（set-acl 結束碼 2）'
+              Assert ((Get-Acl -LiteralPath $p).Sddl -ceq $noSyncBefore) '被拒絕的升級改動了父目錄的 ACL'
+            } finally { Quiesce-Fw }
+          } finally { Cleanup 'inject-nosync' }
+          # 9) 既有樹裡有讀不到權限的檔案（擁有者 SYSTEM、拒絕 Administrators 讀取權限）：判定為既有樹後第一次讀 ACL 失敗也要是拒絕（結束碼 2）
+          New-LockedData
+          $locked = "$Data\locked.txt"
+          try {
+            Set-Content -LiteralPath $locked -Value 'locked'
+            Icacls $locked /setowner '*S-1-5-18'
+            Icacls $locked /deny '*S-1-5-32-544:(RC)'
+            $readable = $true
+            try { Get-Acl -LiteralPath $locked -ErrorAction Stop | Out-Null } catch { $readable = $false }
+            Assert (-not $readable) '前置：locked.txt 的權限應該讀不到'
+            try {
+              $rc = Install-Fw $env:V1 'inject-unreadable'
+              Assert ($rc -eq 20) "權限讀不到時結束碼應為 20、實得 $rc"
+              $ulog = Log-Text 'setup-inject-unreadable.log'
+              Assert ($ulog -match 'set-acl failed: cannot read permissions') 'log 缺「cannot read permissions」'
+              Assert ($ulog -match 'Setup did not complete: the data directory contains permissions or links') '讀不到權限應走 AclUntrusted 訊息（set-acl 結束碼 2）'
+            } finally {
+              Quiesce-Fw
+            }
+          } finally {
+            # 刪除權來自父目錄，不需要讀得到它的權限
+            try { [IO.File]::Delete($locked) } finally { Cleanup 'inject-unreadable' }
           }
           # 斷言失敗都會 throw；清場中的原生命令（sc、icacls、net 對已不存在的對象）可能留下非 0 的 LASTEXITCODE，GitHub 的 pwsh 包裝會拿它當步驟結果
           $global:LASTEXITCODE = 0

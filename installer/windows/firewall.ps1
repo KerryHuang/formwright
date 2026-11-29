@@ -29,12 +29,17 @@ function Normalize-Remote([string]$s) {
   return $s.ToLowerInvariant()
 }
 
-# Only an explicit "not found" counts as an empty set; any other error (CIM, access, ...) must not look like "already clean".
+# NetSecurity's "no rule with this DisplayName" error, and nothing else (a missing cmdlet is ObjectNotFound / *NotFound* too).
+function Test-NoSuchRule($Err) {
+  return "$($Err.FullyQualifiedErrorId)" -ceq 'CmdletizationQuery_NotFound_DisplayName,Get-NetFirewallRule'
+}
+
+# Only that error counts as an empty set; any other error (CIM, access, command not found, ...) must not look like "already clean".
 function Get-Rules {
   try {
     return @(Get-NetFirewallRule -DisplayName $Name -ErrorAction Stop)
   } catch {
-    if ($_.CategoryInfo.Category -eq 'ObjectNotFound' -or "$($_.FullyQualifiedErrorId)" -like '*NotFound*') { return @() }
+    if (Test-NoSuchRule $_) { return @() }
     throw
   }
 }
