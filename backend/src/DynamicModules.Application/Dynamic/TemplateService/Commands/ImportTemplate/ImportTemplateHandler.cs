@@ -22,10 +22,13 @@ public class ImportTemplateHandler(
         if (package is null)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["template"] = ["範本不是有效的 JSON"] });
 
-        // 明細追溯（D-17）只能由應用程式套件或整合宣告：範本格式不收（不放進 TemplateValidator，套件經 AppPackageAdapter 也跑它）
-        var errors = TemplateValidator.Validate(package).Concat(package.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields)
-            .Where(f => f is not null && TemplateGraph.RelationOf(f.Config) == ReferenceRelation.LineTrace)
-            .Select(f => $"{m.Code}.{f.Code}.config.relation: {LineTraceNotSupported}"))).ToList();
+        // 明細追溯（D-17）只能由應用程式套件或整合宣告：範本格式不收（不放進 TemplateValidator，套件經 AppPackageAdapter 也跑它）。
+        // 前段有錯就不往下查：null 項目只報一筆就提早結束，列舉模組與區塊會碰到 null
+        var errors = TemplateValidator.Validate(package);
+        if (errors.Count == 0)
+            errors = package.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields)
+                .Where(f => TemplateGraph.RelationOf(f.Config) == ReferenceRelation.LineTrace)
+                .Select(f => $"{m.Code}.{f.Code}.config.relation: {LineTraceNotSupported}")).ToList();
         if (errors.Count > 0)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["template"] = errors.ToArray() });
 

@@ -107,10 +107,10 @@ public class IntegrationConversionTests : IDisposable
     });
 
     /// <summary>開啟夥伴與擁有者（整合 Active），給業務群組兩邊權限；倉管看不到來源（PB1-25）。</summary>
-    private async Task SetupAsync()
+    private async Task SetupAsync(string? owner = null, string? partner = null)
     {
-        await ImportOkAsync(P.PartnerPackage());
-        await ImportOkAsync(P.OwnerPackage());
+        await ImportOkAsync(partner ?? P.PartnerPackage());
+        await ImportOkAsync(owner ?? P.OwnerPackage());
         await OpenAsync(P.Partner);
         await OpenAsync(P.Owner);
         await EnableAsync();
@@ -346,6 +346,48 @@ public class IntegrationConversionTests : IDisposable
         row.Status.Should().Be(IntegrationStatus.Blocked);
         row.Reason.Should().StartWith("itemConflict").And.Contain(P.Conversion);
         StoredConversion().Active.Should().BeFalse();
+
+        // 閘門（TD-02）看推導不只看旗標：Blocked 時就算旗標被打開，三個入口仍當轉換不存在（審查 T6 建議 2）
+        await GateClosedEvenIfFlagOnAsync();
+    }
+
+    /// <summary>直接把整合轉換的旗標打開（模擬漏關或之後新增的入口），確認閘門仍擋：轉換 404、可轉清單不列、轉換輸入 404。</summary>
+    private async Task GateClosedEvenIfFlagOnAsync()
+    {
+        Db(db => db.Set<Conversion>().Single(x => x.Key == P.Conversion).Active = true);
+        var s = Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking()
+            .Where(r => r.ModuleId == db.Set<Module>().Single(m => m.Key == P.PDoc).Id && !r.DeleteFlag).Select(r => r.Id).ToList());
+        var source = s.Count > 0 ? new Source(s[0], 0) : await NewSourceAsync();
+        await NotFoundAsync(await ConvertAsync(_admin, source, 1));
+        (await AvailableAsync(_admin, source)).Should().BeNull();
+        await NotFoundAsync(await _admin.GetAsync($"{Base}/records/{source.Id}/conversions/{P.Conversion}/inputs"));
+    }
+
+    [Fact]
+    public async Task IntegrationConversion_PartnerClosedHeld_FlagOffAndResumes()
+    {
+        // 審查 T6 建議 1（D-14、計畫 Step 3）：onPartnerClosed: block 的夥伴關閉 → 整合 Held；轉換旗標也關（不只靠閘門），恢復照 suspendedActive 打開
+        await SetupAsync(P.OwnerPackage(onPartnerClosed: "block"));
+        var s = await NewSourceAsync();
+        await ConvertOkAsync(s, 4);
+        await CloseAsync(P.Partner);
+
+        var row = Row();
+        row.Status.Should().Be(IntegrationStatus.Held, row.Reason);
+        StoredConversion().Active.Should().BeFalse();
+        IntegrationItems.Parse(row.ItemsJson).SuspendedActive!.Conversions.Should().Equal(P.Conversion);
+        await NotFoundAsync(await ConvertAsync(_admin, s, 1));
+
+        await ReopenAsync(P.Partner);
+        row = Row();
+        row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
+        StoredConversion().Active.Should().BeTrue();
+        Remaining((await AvailableAsync(_sales, s))!.Value).Should().Be(2);
+
+        // Held 期間旗標被打開也一樣擋（閘門）
+        await CloseAsync(P.Partner);
+        Row().Status.Should().Be(IntegrationStatus.Held);
+        await GateClosedEvenIfFlagOnAsync();
     }
 
     [Fact]
@@ -388,20 +430,39 @@ public class IntegrationConversionTests : IDisposable
 
     // ---- 升級（TD-06） ----
 
-    /// <summary>匯入新版擁有者套件、預覽並套用整合項目。</summary>
-    private async Task UpgradeOwnerAsync(string json)
+    private const string IntegrationItemId = $"integration:{P.Integration}";
+
+    /// <summary>匯入新版擁有者套件並預覽，回傳整合項目與預覽 token。</summary>
+    private async Task<(JsonElement Item, string Token)> PreviewOwnerAsync(string json)
     {
         var imported = await ImportAsync(json);
         imported.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Created], await imported.Content.ReadAsStringAsync());
         var previewRes = await _admin.PostAsJsonAsync($"{Apps}/{P.Owner}/upgrade/preview", new { });
         previewRes.StatusCode.Should().Be(HttpStatusCode.OK, await previewRes.Content.ReadAsStringAsync());
         var preview = await JsonOf(previewRes);
-        var id = $"integration:{P.Integration}";
-        var item = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id);
-        item.GetProperty("applicable").GetBoolean().Should().BeTrue(item.ToString());
-        var res = await _admin.PostAsJsonAsync($"{Apps}/{P.Owner}/upgrade", new { token = preview.GetProperty("token").GetString(), items = new[] { id } });
-        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var item = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == IntegrationItemId);
+        return (item, preview.GetProperty("token").GetString()!);
     }
+
+    private Task<HttpResponseMessage> ApplyIntegrationAsync(string token) =>
+        _admin.PostAsJsonAsync($"{Apps}/{P.Owner}/upgrade", new { token, items = new[] { IntegrationItemId } });
+
+    /// <summary>匯入新版擁有者套件、預覽並套用整合項目；回傳預覽裡的整合項目。</summary>
+    private async Task<JsonElement> UpgradeOwnerAsync(string json)
+    {
+        var (item, token) = await PreviewOwnerAsync(json);
+        item.GetProperty("applicable").GetBoolean().Should().BeTrue(item.ToString());
+        var res = await ApplyIntegrationAsync(token);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return item;
+    }
+
+    /// <summary>預覽項目的影響說明（code → detail）。</summary>
+    private static Dictionary<string, string?> Impacts(JsonElement item) =>
+        item.TryGetProperty("impacts", out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().ToDictionary(i => i.GetProperty("code").GetString()!,
+                i => i.TryGetProperty("detail", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null)
+            : [];
 
     [Fact]
     public async Task IntegrationConversion_Upgrade_UpdatesAndRetires()
@@ -419,10 +480,89 @@ public class IntegrationConversionTests : IDisposable
         var row = Row();
         row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
 
-        // 再下一版拿掉 t-p-to-doc2：只取消登記並停用，不刪（已轉出的目標還靠它追溯）
-        await UpgradeOwnerAsync(P.OwnerPackage(version: "1.2.0", conversions: $"[ {changed} ]"));
+        // 再下一版拿掉 t-p-to-doc2：只取消登記並停用，不刪（已轉出的目標還靠它追溯）；預覽的影響說明要列出它（審查 T6 必修 3）
+        var retiring = await UpgradeOwnerAsync(P.OwnerPackage(version: "1.2.0", conversions: $"[ {changed} ]"));
+        Impacts(retiring).Should().ContainKey("integrationItemsRetired", retiring.ToString())
+            .WhoseValue.Should().Contain("t-p-to-doc2");
         IntegrationItems.Parse(Row().ItemsJson).Conversions.Should().Equal(P.Conversion);
         Db(db => db.Set<Conversion>().AsNoTracking().Single(c => c.Key == "t-p-to-doc2").Active).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task IntegrationConversion_UpgradeChangesTraceWithTargets_Blocked()
+    {
+        // 審查 T6 必修 4（T48）：已轉出過單據時，新版換明細追溯欄位會讓帳本改讀新欄位、已轉量歸零（6 已轉 4 → 又能轉 6），預覽不能勾、套用被擋
+        await SetupAsync();
+        var s = await NewSourceAsync();
+        var v11 = P.OwnerPackage(version: "1.1.0", fields: P.FieldsWithSecondTrace,
+            conversions: $"[ {P.ConversionJson(sourceLineField: "t-doc-line.fromLine2")} ]");
+        // 還沒轉出過：同一個新版可以勾（守衛不多擋）
+        var (before, staleToken) = await PreviewOwnerAsync(v11);
+        before.GetProperty("applicable").GetBoolean().Should().BeTrue(before.ToString());
+
+        await ConvertOkAsync(s, 4);
+        var previewRes = await _admin.PostAsJsonAsync($"{Apps}/{P.Owner}/upgrade/preview", new { });
+        previewRes.StatusCode.Should().Be(HttpStatusCode.OK, await previewRes.Content.ReadAsStringAsync());
+        var preview = await JsonOf(previewRes);
+        var item = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == IntegrationItemId);
+        item.GetProperty("applicable").GetBoolean().Should().BeFalse(item.ToString());
+        item.GetProperty("reason").GetString().Should().Be("conversionInUse");
+        item.GetProperty("affectedRecords").GetInt32().Should().Be(1);
+
+        // 套用端也擋（用轉出前取得的預覽 token 硬送，或用新的 token 勾不能勾的項目）
+        var lineField = StoredConversion().Definition.Lines!.SourceLineFieldId;
+        foreach (var token in new[] { staleToken, preview.GetProperty("token").GetString()! })
+            (await ApplyIntegrationAsync(token)).StatusCode.Should().NotBe(HttpStatusCode.OK);
+        StoredConversion().Definition.Lines!.SourceLineFieldId.Should().Be(lineField);
+        Remaining((await AvailableAsync(_sales, s))!.Value).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task IntegrationConversion_UpgradeRemovesHeaderSet_StaysActive()
+    {
+        // 審查 T6 必修 5：新版拿掉 header.set，更新要真的清掉舊的固定值；之後調和（夥伴關閉再開）不得判 Blocked
+        var set = """[ { "to": "t-doc.kind", "option": "a" } ]""";
+        await SetupAsync(P.OwnerPackage(conversions: $"[ {P.ConversionJson(headerSet: set)} ]"));
+        StoredConversion().Definition.Header.Set.Should().ContainSingle();
+
+        await UpgradeOwnerAsync(P.OwnerPackage(version: "1.1.0"));
+        (StoredConversion().Definition.Header.Set ?? []).Should().BeEmpty();
+
+        await CloseAsync(P.Partner);
+        await ReopenAsync(P.Partner);
+        var row = Row();
+        row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
+        StoredConversion().Active.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task IntegrationConversion_WhereOnMasterSymbol_FiltersServiceLines()
+    {
+        // 審查 T6 建議 3（D-09，pb3 會用的寫法）：整合轉換的明細條件經夥伴明細的品項參照看主檔 item/item.itemType；
+        // 調和時主檔符號解析得到（不判 unbound），整合 Active，服務列不出現在可轉清單
+        var where = $$"""{ "via": "{{P.Partner}}/p-doc-line.product", "field": "item/item.itemType", "in": ["goods"] }""";
+        await SetupAsync(P.OwnerPackage(conversions: $"[ {P.ConversionJson(linesWhere: where)} ]"), P.PartnerPackage(withItem: true));
+        StoredConversion().Definition.Lines!.Where.Should().NotBeNull();
+
+        var goods = await ApiTestKit.ItemAsync(_admin, "六角螺絲", type: "實物");
+        var service = await ApiTestKit.ItemAsync(_admin, "到府安裝", type: "服務");
+        var head = await FieldsByLabel(_admin, P.PDoc);
+        var line = await FieldsByLabel(_admin, P.PDocLine);
+        object Line(string name, long item) => new { values = new Dictionary<string, object> { [line["item"]] = name, [line["qty"]] = 3m, [line["product"]] = item } };
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{P.PDoc}/records", new
+        {
+            values = new Dictionary<string, object> { [head["no"]] = "P-002" },
+            details = new Dictionary<string, object[]> { [P.PDocLine] = [Line("六角螺絲", goods), Line("到府安裝", service)] }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = await JsonOf(res);
+        var lines = body.GetProperty("details").GetProperty(P.PDocLine).EnumerateArray().Select(l => l.GetProperty("id").GetInt64()).ToList();
+        var goodsLine = body.GetProperty("details").GetProperty(P.PDocLine).EnumerateArray()
+            .Single(l => l.GetProperty("values").GetProperty(line["item"]).GetString() == "六角螺絲").GetProperty("id").GetInt64();
+
+        var available = (await AvailableAsync(_sales, new Source(body.GetProperty("id").GetInt64(), goodsLine)))!.Value;
+        available.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("lineId").GetInt64()).Should().Equal(goodsLine);
+        lines.Should().HaveCount(2);
     }
 
     // ---- 套件驗證（D-03、D-15、D-16、TD-01） ----

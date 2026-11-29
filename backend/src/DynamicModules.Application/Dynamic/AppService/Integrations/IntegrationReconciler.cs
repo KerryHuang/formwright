@@ -6,6 +6,7 @@ using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.CheckService;
+using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.SaveConversion;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.EventService;
@@ -27,8 +28,14 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 public class IntegrationReconciler(
     IAppRepository apps, IModuleRepository modules, IEventRepository events, ICheckRepository checks, ISender sender,
     IUnitOfWork uow, IWorkSavepoints savepoints, ICurrentUser user, IBusinessTime time, RequestLocale requestLocale,
-    IMessageCatalog messages, IConversionRepository conversions)
+    IMessageCatalog messages, IConversionRepository conversions, ConversionLedger ledger)
 {
+    /// <summary>
+    /// 升級失敗原因：已轉出過單據的整合轉換，新版改了追溯或數量欄位（T48）。格式「conversionInUse:&lt;張數&gt;: 轉換 &lt;代碼&gt;」，
+    /// 預覽據此標成和套件轉換同一個原因（<see cref="Upgrade.UpgradeClassifier.ReasonConversionInUse"/>）。
+    /// </summary>
+    public const string ConversionInUsePrefix = "conversionInUse:";
+
     /// <summary>調和全部整合；<paramref name="only"/> 指定時只調和那一個；<paramref name="retry"/> 為真時缺的項目補建（管理員確認過）。回傳要給使用者看的警告。</summary>
     public virtual async Task<List<string>> ReconcileAsync(CancellationToken ct, (string AppKey, string Code)? only = null, bool retry = false)
     {
@@ -101,7 +108,8 @@ public class IntegrationReconciler(
     /// </summary>
     public async Task<string?> ActivateHeldAsync(AppIntegration row, IntegrationItems items, AppIntegrationDecl decl, CancellationToken ct)
     {
-        if (await SetActiveAsync(items, decl, true, ct) is not { Count: > 0 } pushing) return null;
+        items = await HoldConversionsAsync(row, items, ct);
+        if (await SetActiveAsync(items, decl, true, ct, includeConversions: false) is not { Count: > 0 } pushing) return null;
         row.Status = IntegrationStatus.Blocked;
         row.Reason = $"approval: 事件 {string.Join("、", pushing)} 會把狀態改成需簽核的狀態";
         await uow.CommitAsync(ct);
@@ -202,7 +210,7 @@ public class IntegrationReconciler(
     /// 直接切旗標：停用永遠要做得到（來源模組可能已經 Closed）；on 時只恢復宣告為啟用的項目。
     /// 重新啟用事件時補做簽核的定義時交叉檢查（簽核設計 §5.3）：會推動需簽核轉移的事件維持停用，回傳它們的代碼。
     /// </summary>
-    public async Task<List<string>> SetActiveAsync(IntegrationItems items, AppIntegrationDecl decl, bool on, CancellationToken ct)
+    public async Task<List<string>> SetActiveAsync(IntegrationItems items, AppIntegrationDecl decl, bool on, CancellationToken ct, bool includeConversions = true)
     {
         var pushing = new List<string>();
         foreach (var key in items.Events)
@@ -226,8 +234,8 @@ public class IntegrationReconciler(
                 c.Active = want;
                 c.StampModified(user.UserId, time.Now);
             }
-        // 轉換（pb1 D-14）：停用全部；打開時只還原整合自己停用的（suspendedActive），客戶自己停用的不打開
-        foreach (var key in items.Conversions)
+        // 轉換（pb1 D-14）：停用全部；打開時只還原整合自己停用的（suspendedActive），客戶自己停用的不打開。Held 打開時不碰轉換（includeConversions: false）
+        foreach (var key in on && !includeConversions ? [] : items.Conversions)
             if (await conversions.GetByKeyAsync(key, ct) is { } c
                 && (on ? !c.Active && DeclaredActive(decl, key) && items.SuspendedActive?.Conversions.Contains(key) == true : c.Active))
             {
@@ -236,6 +244,31 @@ public class IntegrationReconciler(
             }
         await uow.CommitAsync(ct);
         return pushing;
+    }
+
+    /// <summary>
+    /// Held（D-14、計畫 Step 3）：事件與檢查照常，轉換停用——當下啟用的併進 suspendedActive 再關掉（重複調和不洗掉紀錄），
+    /// 回 Active 時 EnsureAsync 照同一份紀錄打開；客戶自己停用的不在紀錄裡，維持停用。
+    /// </summary>
+    private async Task<IntegrationItems> HoldConversionsAsync(AppIntegration row, IntegrationItems items, CancellationToken ct)
+    {
+        var active = new List<string>(items.SuspendedActive?.Conversions ?? []);
+        foreach (var key in items.Conversions)
+            if (await conversions.GetByKeyAsync(key, ct) is { Active: true } c)
+            {
+                if (!active.Contains(key)) active.Add(key);
+                c.Active = false;
+                c.StampModified(user.UserId, time.Now);
+            }
+        if (active.Count == 0 && items.SuspendedActive is null) return items;
+        var held = items with
+        {
+            SuspendedActive = new IntegrationSuspendedItems(
+                new List<string>(items.SuspendedActive?.Events ?? []), new List<string>(items.SuspendedActive?.Checks ?? []), active)
+        };
+        row.ItemsJson = held.ToJson();
+        await uow.CommitAsync(ct);
+        return held;
     }
 
     private static bool DeclaredActive(AppIntegrationDecl decl, string conversionKey) =>
@@ -385,7 +418,7 @@ public class IntegrationReconciler(
                 // 轉換停用只少一個按鈕，不會讓兩邊資料對不上（和事件不同）
                 if (!existing.Active && input.Active && (allowCreate || old.SuspendedActive?.Conversions.Contains(c.Code) == true))
                 {
-                    var enabled = await sender.Send(new UpdateConversionRequest(c.Code, input), ct);
+                    var enabled = await sender.Send(new UpdateConversionRequest(c.Code, ClearsSet(input)), ct);
                     if (!enabled.IsSuccess) return $"轉換 {c.Code}：{Describe(enabled)}";
                 }
             }
@@ -463,9 +496,22 @@ public class IntegrationReconciler(
 
     /// <summary>轉換的定義、來源與目標模組和宣告不同（名稱、開關不算）。</summary>
     private async Task<bool> ConversionConflictsAsync(Conversion existing, ConversionInput input, CancellationToken ct) =>
-        Serialize(existing.Definition) != Serialize(input.Definition)
+        Serialize(NoEmptySet(existing.Definition)) != Serialize(NoEmptySet(input.Definition))
         || (await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: false, ct))?.Id != existing.SourceModuleId
         || (await modules.GetByKeyAsync(input.TargetModuleKey, includeChildren: false, ct))?.Id != existing.TargetModuleId;
+
+    /// <summary>固定值（header.set）空陣列與沒有視為相同：宣告沒寫 set 解析成 null，清掉後存的是空陣列（審查 T6 必修 5）。</summary>
+    private static ConversionDefinition NoEmptySet(ConversionDefinition d) =>
+        d.Header.Set is { Count: 0 } ? d with { Header = d.Header with { Set = null } } : d;
+
+    /// <summary>
+    /// 照宣告更新整合轉換：宣告沒有 set 時明確送空陣列。更新 handler 收到 null 會保留舊的固定值（設計器不編輯它），
+    /// 新版拿掉 set 卻留著舊值，下一次調和就判定義不同、整合卡在 Blocked（審查 T6 必修 5）。
+    /// </summary>
+    private static ConversionInput ClearsSet(ConversionInput input) =>
+        input.Definition.Header.Set is null
+            ? input with { Definition = input.Definition with { Header = input.Definition.Header with { Set = [] } } }
+            : input;
 
     /// <summary>
     /// 唯讀的一致性比對（升級預覽用，不建不改）：整合被擋下，或已安裝的欄位、事件、檢查和保存的宣告不一致，回原因；一致回 null。
@@ -643,20 +689,26 @@ public class IntegrationReconciler(
         foreach (var c in decl.Conversions ?? [])
         {
             var input = AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing);
-            if (input is null) { if (dryRun) continue; return $"unbound: 轉換 {c.Code}：{string.Join("、", missing)}"; }
             var existing = await conversions.GetByKeyAsync(c.Code, ct);
+            // T48：已轉出過單據就不改追溯或數量欄位（已轉量照目前定義算，改了剩餘量會重算），和套件層轉換同一套判斷；試走與套用都擋
+            if (existing is not null && old.Conversions.Contains(c.Code) && TraceChanged(existing, c, world.IdMap())
+                && await ledger.ConvertedHeadersAsync(existing.TargetModuleId, existing.Definition.Header.SourceFieldId, ct) is > 0 and var inUse)
+                return $"{ConversionInUsePrefix}{inUse}: 轉換 {c.Code}";
+            if (input is null) { if (dryRun) continue; return $"unbound: 轉換 {c.Code}：{string.Join("、", missing)}"; }
             ServiceResult r;
             if (existing is not null && old.Conversions.Contains(c.Code))
             {
                 if (dryRun || (!await ConversionConflictsAsync(existing, input, ct) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Conversions.Add(c.Code); continue; }
-                r = await sender.Send(new UpdateConversionRequest(c.Code, input with { Active = existing.Active }), ct);
+                r = await sender.Send(new UpdateConversionRequest(c.Code, ClearsSet(input) with { Active = existing.Active }), ct);
             }
             else if (existing is not null) return $"codeConflict: 轉換代碼 {c.Code} 已被其他來源使用";
             else if (!present || dryRun) continue;
             else
             {
-                r = await sender.Send(new CreateConversionRequest(input with { Active = running && input.Active }), ct);
-                if (!running && input.Active) suspended.Conversions.Add(c.Code);
+                // Held 期間轉換也停用（D-14）：新的建成停用、記進暫停紀錄，回 Active 時打開
+                var usable = row.Status == IntegrationStatus.Active;
+                r = await sender.Send(new CreateConversionRequest(input with { Active = usable && input.Active }), ct);
+                if (!usable && input.Active) suspended.Conversions.Add(c.Code);
             }
             if (!r.IsSuccess) return $"轉換 {c.Code}：{Describe(r)}";
             next.Conversions.Add(c.Code);
@@ -674,6 +726,22 @@ public class IntegrationReconciler(
         }).ToJson();
         await uow.CommitAsync(ct);
         return null;
+    }
+
+    /// <summary>
+    /// 整合轉換的追溯或數量欄位改了（T48，同 <see cref="Upgrade.UpgradeCodedGuards"/> 的 TraceChanged，改以 id 比）：表頭追溯欄位、
+    /// 明細的來源與目標模組、追溯明細欄位、數量對應，含整個 lines 新增或拿掉。新宣告解析不到的（試走時這次才加的欄位）一律算改了。
+    /// </summary>
+    private static bool TraceChanged(Conversion existing, AppConversion next, TemplateService.Data.TemplateIdMap ids)
+    {
+        long? Id(string name) => ids.FieldIds.TryGetValue(name, out var id) ? id : null;
+        string? Key(string code) => ids.ModuleKeys.GetValueOrDefault(code);
+        var d = existing.Definition;
+        if (Id(next.Header.SourceField) != d.Header.SourceFieldId) return true;
+        if (d.Lines is null || next.Lines is null) return (d.Lines is null) != (next.Lines is null);
+        var (a, b) = (d.Lines, next.Lines);
+        return a.SourceModuleKey != Key(b.SourceModule) || a.TargetModuleKey != Key(b.TargetModule) || a.SourceLineFieldId != Id(b.SourceLineField)
+            || a.Quantity.From != Id(b.Quantity.From) || a.Quantity.To != Id(b.Quantity.To);
     }
 
     /// <summary>原本登記、新宣告拿掉的事件、檢查與轉換（升級時停用，預覽列在影響說明，審查 S7）。</summary>

@@ -687,6 +687,7 @@ public sealed class AppUpgradePreviewer(
             if (item.Section != "integrations" || !item.Applicable) continue;
             var code = item.Id["integration:".Length..];
             string? reason = null, detail = null;
+            int? affected = null;
             var next = n.Integrations.FirstOrDefault(d => d.Code == code);
             if (current.Integrations.FirstOrDefault(d => d.Code == code) is { } decl && rows.FirstOrDefault(r => r.Code == code) is { } row
                 && await integrations.ConflictAsync(app, row, decl, appList, ct) is { } conflict)
@@ -696,19 +697,33 @@ public sealed class AppUpgradePreviewer(
             // 已安裝的：用新宣告對安裝項目試走套用的同一份判斷（型別或參照改了、事件換來源模組、夥伴不存在），套用必定 400 的先標不能勾（審查 S5）
             else if (next is not null && rows.FirstOrDefault(r => r.Code == code) is { Installed: true } installed
                      && await integrations.UpgradeInstalledAsync(app, installed, next, appList, ct, dryRun: true) is { } failure)
-                (reason, detail) = (UpgradeClassifier.ReasonIntegrationConflict, failure);
-            if (reason is not null) items[k] = item with { Applicable = false, DefaultSelected = false, Reason = reason, Detail = detail };
-            // 新宣告拿掉、原本登記的事件與檢查：套用時停用（審查 S7）
+                (reason, detail, affected) = InUse(failure) is { } inUse
+                    // 整合轉換已轉出過單據又改追溯或數量欄位（T48）：和套件轉換同一個原因與張數
+                    ? (UpgradeClassifier.ReasonConversionInUse, inUse.Code, (int?)inUse.Count)
+                    : (UpgradeClassifier.ReasonIntegrationConflict, failure, null);
+            if (reason is not null)
+                items[k] = item with { Applicable = false, DefaultSelected = false, Reason = reason, Detail = detail, AffectedRecords = affected };
+            // 新宣告拿掉、原本登記的事件、檢查與轉換：套用時停用（審查 S7、T6 必修 3）
             if (next is not null && rows.FirstOrDefault(r => r.Code == code) is { Installed: true } row2
                 && Integrations.IntegrationReconciler.RetiredItems(Integrations.IntegrationItems.Parse(row2.ItemsJson), next) is { } retired
-                && retired.Events.Count + retired.Checks.Count > 0)
+                && retired.Events.Count + retired.Checks.Count + retired.Conversions.Count > 0)
                 items[k] = items[k] with
                 {
                     Impacts = [.. items[k].Impacts ?? [], new UpgradeImpact(UpgradeClassifier.ImpactIntegrationItemsRetired, null,
-                        string.Join("、", retired.Events.Concat(retired.Checks)))]
+                        string.Join("、", retired.Events.Concat(retired.Checks).Concat(retired.Conversions)))]
                 };
         }
         return items;
+    }
+
+    /// <summary>整合升級試走的失敗原因若是「已轉出過單據的轉換改了追溯或數量欄位」，拆出轉換代碼與張數；其他回 null。</summary>
+    private static (string Code, int Count)? InUse(string failure)
+    {
+        const string prefix = Integrations.IntegrationReconciler.ConversionInUsePrefix;
+        if (!failure.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var rest = failure[prefix.Length..];
+        var colon = rest.IndexOf(':');
+        return colon > 0 && int.TryParse(rest[..colon], out var n) ? (rest[(colon + 1)..].Trim(), n) : null;
     }
 
     /// <summary>建立後不能改的屬性（§9.6.2）：新版改了就是 kindChanged。</summary>

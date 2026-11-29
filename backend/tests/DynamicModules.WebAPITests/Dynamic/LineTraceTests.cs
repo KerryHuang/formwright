@@ -319,6 +319,20 @@ public class LineTraceTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task ImportTemplate_NullModule_Returns400()
+    {
+        // 審查 T6 必修 1：前段驗證已報 null 項目時不再走明細追溯檢查（原本列舉 null 模組丟例外變 500）
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var template = await ExportTemplateAsync(c);
+        template["modules"]!.AsArray().Add(null);
+        await BadRequestAsync(await ImportTemplateAsync(template));
+        var blocks = template["modules"]!.AsArray()[0]!["blocks"]!.AsArray();
+        template["modules"]!.AsArray().RemoveAt(template["modules"]!.AsArray().Count - 1);
+        blocks.Add(null);
+        await BadRequestAsync(await ImportTemplateAsync(template));
+    }
+
+    [Fact]
     public async Task ExportTemplate_LineTraceFieldOmittedWithWarning()
     {
         // 範本匯出不帶明細追溯欄位（範本格式表達不了，D-17），記在 warnings；剩下的範本可以再匯入

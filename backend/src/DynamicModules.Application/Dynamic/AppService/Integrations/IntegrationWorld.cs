@@ -71,6 +71,19 @@ internal sealed class IntegrationWorld
             if (partner is null) return (null, $"夥伴 {w.Id} 不存在");
             if (await Add(partner, $"{w.Id}/", w.Modules) is { } partnerProblem) return (null, partnerProblem);
         }
+        // 主檔符號（<主檔 id>/<模組>.<欄位>）：轉換明細條件經參照看主檔的下拉欄位（D-09，例如 item/item.itemType）。
+        // 照開啟時存下的主檔對照解析（同升級預覽的 MasterSymbols）；夥伴、擁有者的符號優先，主檔不在就留給轉換判 unbound
+        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).OfType<string>()
+            .Select(f => f.IndexOf('/') is > 0 and var slash ? f[..slash] : null).OfType<string>()
+            .Where(id => decl.With.All(w => w.Id != id)).ToHashSet(StringComparer.Ordinal);
+        var masters = appList.Where(a => a.Kind == AppKind.Master && masterIds.Contains(a.Key)).ToList();
+        if (masters.Count > 0)
+        {
+            var seeds = await new SharedMasters.MasterSymbols(apps, modules).SeedsAsync(masters, ct);
+            foreach (var (name, m) in seeds.Modules) world.ModuleKeys.TryAdd(name, m.Key);
+            foreach (var (name, id) in seeds.Fields) world.FieldIds.TryAdd(name, id);
+            foreach (var (name, id) in seeds.Options) world.OptionIds.TryAdd(name, id);
+        }
         return (world, null);
     }
 }
