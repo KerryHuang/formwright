@@ -1,0 +1,8 @@
+{
+  "ImportFileTooLarge": {
+    "zh-TW": "檔案不能超過 {0} MB",
+    "en-US": "The file cannot be larger than {0} MB",
+    "th": "ไฟล์ต้องมีขนาดไม่เกิน {0} MB",
+    "vi": "Tệp không được lớn hơn {0} MB"
+  }
+}

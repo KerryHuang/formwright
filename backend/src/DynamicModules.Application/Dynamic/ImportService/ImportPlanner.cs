@@ -48,7 +48,7 @@ public class ImportPlanner(
         if (module.Kind == ModuleKind.Extension) return FileError("擴充模組不支援匯入");
         if (content.Length == 0) return FileError("請選擇檔案");
         var maxBytes = await policies.IntAsync(PolicyCatalog.ImportMaxFileBytes, null, ct);
-        if (content.Length > maxBytes) return FileError(ImportMessages.FileTooLarge(maxBytes));
+        if (content.Length > maxBytes) return (null, ServiceResult.Invalid(FileKey, ImportMessages.FileTooLarge(maxBytes)));
         var csv = CsvReader.Read(content, await policies.IntAsync(PolicyCatalog.ImportMaxRows, null, ct));
         if (csv.Error is { } error) return FileError(error);
 

@@ -225,7 +225,9 @@ public static class MessageText
         // name-validation
         ListSeparator = nameof(ListSeparator), I18nTooManyLocales = nameof(I18nTooManyLocales), I18nBadLocale = nameof(I18nBadLocale), I18nNullValue = nameof(I18nNullValue), ReportNameTooLong = nameof(ReportNameTooLong), DashboardCardTitleTooLong = nameof(DashboardCardTitleTooLong), TaskBoardNameRequired = nameof(TaskBoardNameRequired), TaskBoardNameTooLong = nameof(TaskBoardNameTooLong), ModuleSectionTooLong = nameof(ModuleSectionTooLong), RequiredTextMissing = nameof(RequiredTextMissing), SubjectName = nameof(SubjectName), SubjectBoardName = nameof(SubjectBoardName), SubjectGanttName = nameof(SubjectGanttName), LocaleNameZhTw = nameof(LocaleNameZhTw), LocaleNameEn = nameof(LocaleNameEn), LocaleNameTh = nameof(LocaleNameTh), LocaleNameVi = nameof(LocaleNameVi),
         // template-warnings
-        TemplatePermissionsSkipped = nameof(TemplatePermissionsSkipped), TemplateAiExclusionSkipped = nameof(TemplateAiExclusionSkipped), TemplateGroupPermissionSkipped = nameof(TemplateGroupPermissionSkipped), TemplateFieldAccessSkipped = nameof(TemplateFieldAccessSkipped), TemplateOptionScopeSkipped = nameof(TemplateOptionScopeSkipped);
+        TemplatePermissionsSkipped = nameof(TemplatePermissionsSkipped), TemplateAiExclusionSkipped = nameof(TemplateAiExclusionSkipped), TemplateGroupPermissionSkipped = nameof(TemplateGroupPermissionSkipped), TemplateFieldAccessSkipped = nameof(TemplateFieldAccessSkipped), TemplateOptionScopeSkipped = nameof(TemplateOptionScopeSkipped),
+        // import-file-limit
+        ImportFileTooLarge = nameof(ImportFileTooLarge);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -1074,6 +1076,9 @@ public static class MessageText
         [TemplateOptionScopeSkipped] = ("選項「{0}」的限定群組都沒有對應，已略過選項範圍", "None of the groups limiting option \"{0}\" could be matched, so the option scope was skipped",
             "ไม่พบกลุ่มที่จำกัดตัวเลือก \"{0}\" เลย จึงข้ามขอบเขตตัวเลือก",
             "Không khớp được nhóm giới hạn nào của lựa chọn \"{0}\" nên đã bỏ qua phạm vi lựa chọn"),
+        [ImportFileTooLarge] = ("檔案不能超過 {0} MB", "The file cannot be larger than {0} MB",
+            "ไฟล์ต้องมีขนาดไม่เกิน {0} MB",
+            "Tệp không được lớn hơn {0} MB"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

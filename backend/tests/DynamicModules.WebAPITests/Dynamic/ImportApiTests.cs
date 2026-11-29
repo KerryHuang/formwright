@@ -123,6 +123,7 @@ public class ImportApiTests(TestApp app) : IClassFixture<TestApp>
         var res = await admin.PostAsync($"{Base}/modules/{key}/import", Upload(new byte[10 * 1024 * 1024]));
 
         res.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge);
+        (await JsonOf(res)).GetProperty("message").GetString().Should().Be("檔案不能超過 1 MB", "訊息帶的是檔案上限政策值，不是請求上限");
         app.BodyBytesRead.Should().BeLessThan(1024 * 1024, "超過請求上限時不該把主體收進來");
     }
 
@@ -130,8 +131,10 @@ public class ImportApiTests(TestApp app) : IClassFixture<TestApp>
     /// 審查建議：沒有 Content-Length 的串流 multipart（chunked）不能靠標頭擋，要靠請求主體上限在讀到上限時停下。
     /// 測試主機（TestServer）沒有 Kestrel 的主體上限，這裡驗的是同一個過濾器設的 multipart 長度上限；Kestrel 那層要真的起 Kestrel 才測得到，這裡不涵蓋。
     /// </summary>
-    [Fact]
-    public async Task Import_HugeChunkedBody_StopsReadingAtTheLimit()
+    [Theory]
+    [InlineData("zh-TW", "檔案不能超過 1 MB")]
+    [InlineData("en-US", "The file cannot be larger than 1 MB")]
+    public async Task Import_HugeChunkedBody_StopsReadingAtTheLimit(string locale, string expected)
     {
         using var app = new TestApp();
         var admin = app.AsUser();
@@ -143,13 +146,14 @@ public class ImportApiTests(TestApp app) : IClassFixture<TestApp>
         var body = new MultipartFormDataContent { { file, "file", "import.csv" } };
         var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/modules/{key}/import") { Content = body };
         req.Headers.TransferEncodingChunked = true;
+        req.Headers.Add("X-Locale", locale);
 
         req.Content.Headers.ContentLength.Should().BeNull("要測的是沒有 Content-Length 的請求");
         var res = await admin.SendAsync(req);
 
-        // 測試主機回的是表單讀取失敗的 400；重點是讀到上限就停
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
-        (await res.Content.ReadAsStringAsync()).Should().Contain("2162688");
+        // 讀到請求上限就停，回和有 Content-Length 時一樣的 413 訊息（票 #64）
+        res.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("message").GetString().Should().Be(expected);
         app.BodyBytesRead.Should().BeLessThan(2_162_688 + 64 * 1024, "出廠值的請求上限 2 MB＋64KB（2,162,688 位元組），讀到上限就停，不收完 10 MB");
     }
 
@@ -184,7 +188,7 @@ public class ImportApiTests(TestApp app) : IClassFixture<TestApp>
         if (rejected)
         {
             nextCalled.Should().BeFalse();
-            ((Microsoft.AspNetCore.Mvc.StatusCodeResult)context.Result!).StatusCode.Should().Be(413);
+            ((Microsoft.AspNetCore.Mvc.ObjectResult)context.Result!).StatusCode.Should().Be(413);
             feature.MaxRequestBodySize.Should().Be(FakeBodySizeFeature.Initial, "413 時不用再去動主體上限");
         }
         else

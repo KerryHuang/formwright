@@ -1,4 +1,5 @@
 using System.Globalization;
+using DynamicModules.Application.Common;
 
 namespace DynamicModules.Application.Dynamic.ImportService;
 
@@ -8,6 +9,6 @@ public static class ImportMessages
     public static string TooManyRows(int max) => $"一次最多匯入 {max} 筆";
 
     /// <summary>以 MB 顯示（1048576 → 1 MB、524288 → 0.5 MB）。</summary>
-    public static string FileTooLarge(long maxBytes) =>
-        $"檔案不能超過 {(maxBytes / 1048576m).ToString("0.##", CultureInfo.InvariantCulture)} MB";
+    public static MessageRef FileTooLarge(long maxBytes) =>
+        MessageRef.Of(MessageText.ImportFileTooLarge, (maxBytes / 1048576m).ToString("0.##", CultureInfo.InvariantCulture));
 }
