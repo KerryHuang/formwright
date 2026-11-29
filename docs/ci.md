@@ -42,7 +42,8 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 |---|---|---|
 | `shared/`、`Dockerfile*`、`.github/workflows/`、`scripts/ci/` | 跑 | 跑 |
 | `backend/` | 跑 | — |
-| `frontend/` | — | 跑 |
+| `frontend/`、`scripts/unattended/rwd-check.js` | — | 跑 |
+| `DeleteResponses.cs`、`ModuleStatus.cs`（前端缺鍵守衛讀它們） | 跑 | 跑 |
 | 只有文件（`docs/`、`site/` 等） | — | — |
 
 只改文件時，後端與前端 job 都略過，gate 照樣判通過。手動觸發（`workflow_dispatch`）預設 `full: true`，不看改動、全部都跑。

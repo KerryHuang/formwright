@@ -58,8 +58,9 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 - 登入：**只用登入頁的「Demo 帳號（點一下直接登入）」按鈕**，絕不在任何欄位輸入帳號密碼。
 - 登入後整頁重新載入再看畫面，不在同一段腳本裡 pushState 換頁，否則會讀到舊 schema。
 - 版型：用 `scripts/unattended/rwd-check.js` 檢查這次動到的頁面，寬度 390、820、1366、1920 四種。
-  - `overflow` 必須是 false。
-  - `innerOverflow` 列出表格等容器自己的橫捲，逐項判斷是不是刻意的：寬報表可以，一般列表在手機不行。
+  - 回傳的 `failed` 必須是 false；true 就是走查必修，原因在 `failures`。整頁與對話框（`.q-dialog *`）橫捲任何寬度都算失敗，頁面容器橫捲在 390、820 算失敗。
+  - 對話框打開時第一個參數傳 `[]`（只量目前畫面，換頁會關掉對話框）；每個動到的對話框都要這樣量一次。
+  - 刻意橫捲的容器（寬報表等）用第二個參數列 selector，回報寫理由；1366、1920 的 `innerOverflow` 逐項判斷是不是刻意的。
 - 做完清掉 emulate，導回 about:blank。
 
 ## 空檔來源

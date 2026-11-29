@@ -44,6 +44,10 @@ jobs:
           if echo "$files" | grep -qE '^(shared/|Dockerfile|\.github/workflows/|scripts/ci/)'; then be=true; fe=true; fi
           if echo "$files" | grep -qE '^backend/'; then be=true; fi
           if echo "$files" | grep -qE '^frontend/'; then fe=true; fi
+          # 走查腳本的判定測試在前端 vitest（test-utils/rwd-check.vitest.spec.ts）
+          if echo "$files" | grep -qE '^scripts/unattended/rwd-check\.js$'; then fe=true; fi
+          # 缺鍵守衛 delete-blocker-keys.vitest.spec.ts 讀這兩個後端檔：只改後端也要跑前端
+          if echo "$files" | grep -qE '/(DeleteResponses|ModuleStatus)\.cs$'; then fe=true; fi
           echo "backend=$be" >> "$GITHUB_OUTPUT"; echo "frontend=$fe" >> "$GITHUB_OUTPUT"
 
   backend:
