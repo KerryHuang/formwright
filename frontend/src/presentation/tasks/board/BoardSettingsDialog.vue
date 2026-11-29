@@ -153,7 +153,8 @@ async function saveAs() {
         <div v-if="!canSave" class="text-caption text-muted" data-testid="settings-readonly-note">{{ vt('settings.readonlyNote') }}</div>
 
         <I18nTextInput
-          ref="nameInput" v-model="nameDraft" :original="nameOriginal" :maxlength="MAX_BOARD_NAME" :label="vt('settings.name')" :error="nameError || undefined"
+          ref="nameInput" v-model="nameDraft" :original="nameOriginal" :maxlength="MAX_BOARD_NAME" :label="vt(canSave ? 'settings.name' : 'settings.newName')"
+          :hint="canSave ? undefined : vt('settings.newNameHint')" :error="nameError || undefined"
           data-testid="settings-name"
         />
 

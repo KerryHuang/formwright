@@ -331,4 +331,24 @@ describe('BoardSettingsDialog', () => {
       expect(q('settings-body')!.style.overflowX).toBe('hidden');
     });
   });
+
+  it('when the view cannot be saved, the name field is labelled as the new name and says it is only used by save-as (#122)', async () => {
+    for (const [kind, label, cfg] of [['board', '新看板名稱', config()], ['gantt', '新甘特圖名稱', ganttConfigWire() as unknown as TaskGanttConfig]] as const) {
+      await mountDialog({ kind, config: cfg, canSave: false, viewId: null, name: {} });
+      const field = q('settings-name')!;
+      expect(field.textContent).toContain(label);
+      expect(field.textContent).toContain('只在另存時使用');
+      expect(field.querySelector('input')!.readOnly).toBe(false);
+      mounted!.unmount();
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('an own saved view keeps the plain name label and no save-as-only hint', async () => {
+    await mountDialog();
+    const field = q('settings-name')!;
+    expect(field.textContent).toContain(zhTW.taskBoard.settings.name);
+    expect(field.textContent).not.toContain('新看板名稱');
+    expect(field.textContent).not.toContain('只在另存時使用');
+  });
 });
