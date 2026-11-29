@@ -22,6 +22,8 @@ vi.mock('src/services/api/dynamic-api', () => ({
   },
 }));
 const api = vi.mocked(dynamicApi);
+const uiOf = import.meta.glob('../../../../shared/i18n/{en-US,th,vi}/ui.json', { eager: true, import: 'default' }) as Record<string, { users: { setEmailFor: string } }>;
+const [enUS, th, vi_] = ['en-US', 'th', 'vi'].map((l) => uiOf[`../../../../shared/i18n/${l}/ui.json`]!);
 
 const user = (userId: string, extra: Partial<AdminUser> = {}): AdminUser => ({
   userId, displayName: `名-${userId}`, isActive: true, isSystemAdmin: false, isDemoAccount: false, isLocked: false, groupIds: [],
@@ -743,6 +745,14 @@ describe('UsersPage Email（帳號安全設計 §12）', () => {
     await fill('user-email-input', '   ');
     await click('user-email-save');
     expect(api.setUserEmail).toHaveBeenLastCalledWith('ok01', null);
+  });
+
+  // 票 #104：標題整句走介面文字鍵，冒號隨語系（en／th／vi 用半形）
+  it('the set-email dialog title comes from one message key per locale', async () => {
+    await mountPage([user('admin', { isSystemAdmin: true }), user('sales01')]);
+    await act('user-email-sales01');
+    expect(document.body.querySelector('.q-dialog .text-h6')!.textContent).toBe(zhTW.users.setEmailFor.replace('{id}', 'sales01'));
+    for (const messages of [enUS, th, vi_]) expect(messages.users.setEmailFor).toMatch(/: \{id\}$/);
   });
 
   it('own row has no set-email action (own email changes go through Account security), at desktop and phone widths', async () => {

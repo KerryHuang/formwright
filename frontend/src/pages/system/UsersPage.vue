@@ -392,7 +392,7 @@ function runSetActive(u: AdminUser, active: boolean) {
 
       <q-dialog :model-value="emailTarget !== null" @update:model-value="emailTarget = null">
         <q-card style="width: 420px; max-width: 95vw">
-          <q-card-section class="text-h6">{{ t('users.setEmail') }}：{{ emailTarget?.userId }}</q-card-section>
+          <q-card-section class="text-h6">{{ t('users.setEmailFor', { id: emailTarget?.userId }) }}</q-card-section>
           <q-card-section>
             <q-input
               v-model="emailInput" type="email" :label="t('users.email')" :hint="t('users.emailHint')" dense outlined
