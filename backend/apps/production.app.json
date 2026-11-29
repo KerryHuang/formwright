@@ -12,10 +12,10 @@
    "vi": "Sản xuất"
   },
   "description": {
-   "zh-TW": "工令、製程、報工與出貨，含品質異常、設備報修與設備保養",
-   "en-US": "Work orders, operations, reporting and shipping, with quality issues, equipment repairs and equipment care",
-   "th": "ใบสั่งผลิต กระบวนการ รายงานผลผลิต และการจัดส่ง รวมถึงปัญหาคุณภาพ การแจ้งซ่อมอุปกรณ์ และการบำรุงรักษาอุปกรณ์",
-   "vi": "Lệnh sản xuất, công đoạn, báo cáo sản lượng và giao hàng, kèm sự cố chất lượng, báo sửa chữa thiết bị và bảo dưỡng thiết bị"
+   "zh-TW": "工序、工令、製程、報工與出貨，含品質異常、設備報修與設備保養",
+   "en-US": "Processes, work orders, operations, reporting and shipping, with quality issues, equipment repairs and equipment care",
+   "th": "ขั้นตอนการผลิต ใบสั่งผลิต กระบวนการ รายงานผลผลิต และการจัดส่ง รวมถึงปัญหาคุณภาพ การแจ้งซ่อมอุปกรณ์ และการบำรุงรักษาอุปกรณ์",
+   "vi": "Công đoạn, lệnh sản xuất, quy trình, báo cáo sản lượng và giao hàng, kèm sự cố chất lượng, báo sửa chữa thiết bị và bảo dưỡng thiết bị"
   },
   "icon": "precision_manufacturing",
   "requires": {
@@ -204,7 +204,7 @@
       },
       {
        "code": "qty",
-       "type": "integer",
+       "type": "decimal",
        "label": {
         "zh-TW": "工令數量",
         "en-US": "Quantity",
@@ -212,6 +212,7 @@
         "vi": "Số lượng sản xuất"
        },
        "config": {
+        "scale": 3,
         "required": true,
         "showInList": true
        }
@@ -474,7 +475,8 @@
          "function": "sum",
          "aggregateField": "report.finalGood"
         },
-        "showInList": true
+        "showInList": true,
+        "scale": 3
        }
       },
       {
@@ -489,7 +491,7 @@
        "config": {
         "formula": "{qty} - {completedQty}",
         "resultType": "number",
-        "scale": 0
+        "scale": 3
        }
       },
       {
@@ -506,7 +508,8 @@
          "sourceField": "report.workOrder",
          "function": "sum",
          "aggregateField": "report.defectQty"
-        }
+        },
+        "scale": 3
        }
       },
       {
@@ -528,7 +531,8 @@
           "op": "eq",
           "value": "opt_shipped"
          }
-        }
+        },
+        "scale": 3
        }
       },
       {
@@ -915,7 +919,7 @@
       },
       {
        "code": "process",
-       "type": "enum",
+       "type": "reference",
        "label": {
         "zh-TW": "工序",
         "en-US": "Process",
@@ -923,100 +927,21 @@
         "vi": "Quy trình"
        },
        "config": {
-        "required": true
-       },
-       "options": [
-        {
-         "code": "material",
-         "label": {
-          "zh-TW": "備料",
-          "en-US": "Material prep",
-          "th": "เตรียมวัตถุดิบ",
-          "vi": "Chuẩn bị vật liệu"
-         },
-         "color": null
+        "refTarget": {
+         "kind": "module",
+         "key": "process"
         },
-        {
-         "code": "cut",
-         "label": {
-          "zh-TW": "裁切",
-          "en-US": "Cutting",
-          "th": "ตัดวัตถุดิบ",
-          "vi": "Cắt phôi"
-         },
-         "color": null
-        },
-        {
-         "code": "rough",
-         "label": {
-          "zh-TW": "粗加工",
-          "en-US": "Rough machining",
-          "th": "กัดหยาบ",
-          "vi": "Gia công thô"
-         },
-         "color": null
-        },
-        {
-         "code": "cnc",
-         "label": {
-          "zh-TW": "精加工",
-          "en-US": "CNC finishing",
-          "th": "กัดละเอียด CNC",
-          "vi": "Gia công tinh CNC"
-         },
-         "color": null
-        },
-        {
-         "code": "heat",
-         "label": {
-          "zh-TW": "熱處理",
-          "en-US": "Heat treatment",
-          "th": "อบความร้อน",
-          "vi": "Nhiệt luyện"
-         },
-         "color": null
-        },
-        {
-         "code": "surface",
-         "label": {
-          "zh-TW": "表面處理",
-          "en-US": "Surface treatment",
-          "th": "ปรับสภาพผิว",
-          "vi": "Xử lý bề mặt"
-         },
-         "color": null
-        },
-        {
-         "code": "assemble",
-         "label": {
-          "zh-TW": "組裝",
-          "en-US": "Assembly",
-          "th": "ประกอบ",
-          "vi": "Lắp ráp"
-         },
-         "color": null
-        },
-        {
-         "code": "final-inspect",
-         "label": {
-          "zh-TW": "成品檢驗",
-          "en-US": "Final inspection",
-          "th": "ตรวจสอบสินค้าสำเร็จรูป",
-          "vi": "Kiểm tra thành phẩm"
-         },
-         "color": null
-        },
-        {
-         "code": "pack",
-         "label": {
-          "zh-TW": "包裝",
-          "en-US": "Packing",
-          "th": "บรรจุหีบห่อ",
-          "vi": "Đóng gói"
-         },
-         "color": null
+        "required": true,
+        "fill": {
+         "mode": "default",
+         "map": [
+          {
+           "from": "process.standardHours",
+           "to": "plannedHours"
+          }
+         ]
         }
-       ]
+       }
       },
       {
        "code": "workstation",
@@ -1189,7 +1114,7 @@
       },
       {
        "code": "process",
-       "type": "enum",
+       "type": "reference",
        "label": {
         "zh-TW": "工序",
         "en-US": "Process",
@@ -1197,102 +1122,14 @@
         "vi": "Quy trình"
        },
        "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "process"
+        },
         "required": true,
         "showInList": true,
         "isFilterable": true
-       },
-       "options": [
-        {
-         "code": "material",
-         "label": {
-          "zh-TW": "備料",
-          "en-US": "Material prep",
-          "th": "เตรียมวัตถุดิบ",
-          "vi": "Chuẩn bị vật liệu"
-         },
-         "color": null
-        },
-        {
-         "code": "cut",
-         "label": {
-          "zh-TW": "裁切",
-          "en-US": "Cutting",
-          "th": "ตัดวัตถุดิบ",
-          "vi": "Cắt phôi"
-         },
-         "color": null
-        },
-        {
-         "code": "rough",
-         "label": {
-          "zh-TW": "粗加工",
-          "en-US": "Rough machining",
-          "th": "กัดหยาบ",
-          "vi": "Gia công thô"
-         },
-         "color": null
-        },
-        {
-         "code": "cnc",
-         "label": {
-          "zh-TW": "精加工",
-          "en-US": "CNC finishing",
-          "th": "กัดละเอียด CNC",
-          "vi": "Gia công tinh CNC"
-         },
-         "color": null
-        },
-        {
-         "code": "heat",
-         "label": {
-          "zh-TW": "熱處理",
-          "en-US": "Heat treatment",
-          "th": "อบความร้อน",
-          "vi": "Nhiệt luyện"
-         },
-         "color": null
-        },
-        {
-         "code": "surface",
-         "label": {
-          "zh-TW": "表面處理",
-          "en-US": "Surface treatment",
-          "th": "ปรับสภาพผิว",
-          "vi": "Xử lý bề mặt"
-         },
-         "color": null
-        },
-        {
-         "code": "assemble",
-         "label": {
-          "zh-TW": "組裝",
-          "en-US": "Assembly",
-          "th": "ประกอบ",
-          "vi": "Lắp ráp"
-         },
-         "color": null
-        },
-        {
-         "code": "final-inspect",
-         "label": {
-          "zh-TW": "成品檢驗",
-          "en-US": "Final inspection",
-          "th": "ตรวจสอบสินค้าสำเร็จรูป",
-          "vi": "Kiểm tra thành phẩm"
-         },
-         "color": null
-        },
-        {
-         "code": "pack",
-         "label": {
-          "zh-TW": "包裝",
-          "en-US": "Packing",
-          "th": "บรรจุหีบห่อ",
-          "vi": "Đóng gói"
-         },
-         "color": null
-        }
-       ]
+       }
       },
       {
        "code": "reportDate",
@@ -1351,7 +1188,7 @@
      "fields": [
       {
        "code": "goodQty",
-       "type": "integer",
+       "type": "decimal",
        "label": {
         "zh-TW": "良品數",
         "en-US": "Good qty",
@@ -1359,6 +1196,7 @@
         "vi": "Số lượng đạt"
        },
        "config": {
+        "scale": 3,
         "required": true,
         "showInList": true,
         "isFilterable": true
@@ -1366,7 +1204,7 @@
       },
       {
        "code": "defectQty",
-       "type": "integer",
+       "type": "decimal",
        "label": {
         "zh-TW": "不良數",
         "en-US": "Defect qty",
@@ -1374,6 +1212,7 @@
         "vi": "Số lượng lỗi"
        },
        "config": {
+        "scale": 3,
         "defaultValue": 0,
         "showInList": true,
         "isFilterable": true
@@ -1391,7 +1230,7 @@
        "config": {
         "formula": "{goodQty} + {defectQty}",
         "resultType": "number",
-        "scale": 0
+        "scale": 3
        }
       },
       {
@@ -1406,7 +1245,7 @@
        "config": {
         "formula": "IF({opSeq} = {finalSeq}, {goodQty}, 0)",
         "resultType": "number",
-        "scale": 0,
+        "scale": 3,
         "isFilterable": true
        }
       },
@@ -1426,50 +1265,40 @@
         {
          "code": "dimension",
          "label": {
-          "zh-TW": "尺寸",
-          "en-US": "Dimension",
-          "th": "ขนาด",
-          "vi": "Kích thước"
+          "zh-TW": "尺寸不符",
+          "en-US": "Dimension out of spec",
+          "th": "ขนาดไม่ตรงตามกำหนด",
+          "vi": "Sai kích thước"
          },
          "color": null
         },
         {
-         "code": "scratch",
+         "code": "appearance",
          "label": {
-          "zh-TW": "刮傷",
-          "en-US": "Scratch",
-          "th": "รอยขีดข่วน",
-          "vi": "Trầy xước"
+          "zh-TW": "外觀不良",
+          "en-US": "Appearance defect",
+          "th": "ตำหนิภายนอก",
+          "vi": "Lỗi ngoại quan"
          },
          "color": null
         },
         {
-         "code": "burr",
+         "code": "function",
          "label": {
-          "zh-TW": "毛邊",
-          "en-US": "Burr",
-          "th": "ครีบ",
-          "vi": "Ba via"
+          "zh-TW": "功能不良",
+          "en-US": "Functional defect",
+          "th": "การทำงานบกพร่อง",
+          "vi": "Lỗi chức năng"
          },
          "color": null
         },
         {
-         "code": "crack",
+         "code": "material",
          "label": {
-          "zh-TW": "裂紋",
-          "en-US": "Crack",
-          "th": "รอยแตก",
-          "vi": "Nứt"
-         },
-         "color": null
-        },
-        {
-         "code": "bad-material",
-         "label": {
-          "zh-TW": "材料",
-          "en-US": "Material",
-          "th": "วัสดุ",
-          "vi": "Vật liệu"
+          "zh-TW": "材料不良",
+          "en-US": "Material defect",
+          "th": "วัสดุบกพร่อง",
+          "vi": "Lỗi vật liệu"
          },
          "color": null
         },
@@ -1655,6 +1484,177 @@
    ]
   },
   {
+   "code": "process",
+   "key": "prod-process",
+   "name": {
+    "zh-TW": "工序",
+    "en-US": "Processes",
+    "th": "ขั้นตอนการผลิต",
+    "vi": "Công đoạn"
+   },
+   "icon": "linear_scale",
+   "section": { "zh-TW": "生產", "en-US": "Production", "th": "การผลิต", "vi": "Sản xuất" },
+   "kind": "standalone",
+   "hostEntityKey": null,
+   "titleField": "name",
+   "blocks": [
+    {
+     "code": "main",
+     "label": {
+      "zh-TW": "基本資料",
+      "en-US": "Basic information",
+      "th": "ข้อมูลพื้นฐาน",
+      "vi": "Thông tin cơ bản"
+     },
+     "collapsed": false,
+     "fields": [
+      {
+       "code": "no",
+       "type": "text",
+       "label": {
+        "zh-TW": "代碼",
+        "en-US": "Code",
+        "th": "รหัส",
+        "vi": "Mã"
+       },
+       "config": {
+        "required": true,
+        "showInList": true,
+        "isFilterable": true,
+        "isSortable": true
+       }
+      },
+      {
+       "code": "name",
+       "type": "text",
+       "label": {
+        "zh-TW": "名稱",
+        "en-US": "Name",
+        "th": "ชื่อ",
+        "vi": "Tên"
+       },
+       "config": {
+        "required": true,
+        "showInList": true,
+        "isFilterable": true
+       }
+      },
+      {
+       "code": "standardHours",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "標準工時",
+        "en-US": "Standard hours",
+        "th": "ชั่วโมงมาตรฐาน",
+        "vi": "Giờ công tiêu chuẩn"
+       },
+       "config": {
+        "scale": 1,
+        "showInList": true
+       }
+      },
+      {
+       "code": "active",
+       "type": "boolean",
+       "label": {
+        "zh-TW": "啟用",
+        "en-US": "Active",
+        "th": "ใช้งาน",
+        "vi": "Đang dùng"
+       },
+       "config": {
+        "defaultValue": true,
+        "showInList": true,
+        "isFilterable": true
+       }
+      }
+     ]
+    }
+   ],
+   "rules": [],
+   "views": [],
+   "permissions": [
+    {
+     "group": "planner",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": true,
+      "edit": true,
+      "delete": true,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "floor",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "sales",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "salesManager",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "qa",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "maint",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    }
+   ]
+  },
+  {
    "code": "shipment",
    "key": "mes-shipment",
    "name": {
@@ -1753,7 +1753,7 @@
       },
       {
        "code": "doneQty",
-       "type": "integer",
+       "type": "decimal",
        "label": {
         "zh-TW": "工令完工量",
         "en-US": "Completed qty",
@@ -1761,6 +1761,7 @@
         "vi": "Số lượng hoàn thành của lệnh sản xuất"
        },
        "config": {
+        "scale": 3,
         "readOnly": true
        }
       },
@@ -1810,7 +1811,7 @@
       },
       {
        "code": "qty",
-       "type": "integer",
+       "type": "decimal",
        "label": {
         "zh-TW": "出貨數量",
         "en-US": "Quantity",
@@ -1818,6 +1819,7 @@
         "vi": "Số lượng giao"
        },
        "config": {
+        "scale": 3,
         "required": true,
         "showInList": true,
         "isFilterable": true
@@ -3169,6 +3171,26 @@
           "vi": "Chức năng"
          },
          "color": null
+        },
+        {
+         "code": "material",
+         "label": {
+          "zh-TW": "材料",
+          "en-US": "Material",
+          "th": "วัสดุ",
+          "vi": "Vật liệu"
+         },
+         "color": null
+        },
+        {
+         "code": "other",
+         "label": {
+          "zh-TW": "其他",
+          "en-US": "Other",
+          "th": "อื่น ๆ",
+          "vi": "Khác"
+         },
+         "color": null
         }
        ],
        "config": {
@@ -3187,82 +3209,62 @@
        },
        "options": [
         {
-         "code": "scratch",
+         "code": "man",
          "label": {
-          "zh-TW": "刮傷",
-          "en-US": "Scratch",
-          "th": "รอยขีดข่วน",
-          "vi": "Trầy xước"
+          "zh-TW": "人員",
+          "en-US": "People",
+          "th": "บุคลากร",
+          "vi": "Con người"
          },
          "color": null
         },
         {
-         "code": "stain",
+         "code": "machine",
          "label": {
-          "zh-TW": "髒污",
-          "en-US": "Stain",
-          "th": "คราบสกปรก",
-          "vi": "Bẩn"
+          "zh-TW": "設備",
+          "en-US": "Equipment",
+          "th": "เครื่องจักร",
+          "vi": "Thiết bị"
          },
          "color": null
         },
         {
-         "code": "burr",
+         "code": "cause-material",
          "label": {
-          "zh-TW": "毛邊",
-          "en-US": "Burr",
-          "th": "ครีบ",
-          "vi": "Ba via"
+          "zh-TW": "材料",
+          "en-US": "Material",
+          "th": "วัสดุ",
+          "vi": "Vật liệu"
          },
          "color": null
         },
         {
-         "code": "oversize",
+         "code": "method",
          "label": {
-          "zh-TW": "尺寸過大",
-          "en-US": "Oversize",
-          "th": "ขนาดใหญ่เกินไป",
-          "vi": "Kích thước quá lớn"
+          "zh-TW": "方法",
+          "en-US": "Method",
+          "th": "วิธีการ",
+          "vi": "Phương pháp"
          },
          "color": null
         },
         {
-         "code": "undersize",
+         "code": "environment",
          "label": {
-          "zh-TW": "尺寸過小",
-          "en-US": "Undersize",
-          "th": "ขนาดเล็กเกินไป",
-          "vi": "Kích thước quá nhỏ"
+          "zh-TW": "環境",
+          "en-US": "Environment",
+          "th": "สภาพแวดล้อม",
+          "vi": "Môi trường"
          },
          "color": null
         },
         {
-         "code": "warp",
+         "code": "cause-other",
          "label": {
-          "zh-TW": "變形",
-          "en-US": "Warp",
-          "th": "บิดเบี้ยว",
-          "vi": "Biến dạng"
-         },
-         "color": null
-        },
-        {
-         "code": "no-power",
-         "label": {
-          "zh-TW": "無法開機",
-          "en-US": "No power",
-          "th": "เปิดเครื่องไม่ติด",
-          "vi": "Không khởi động được"
-         },
-         "color": null
-        },
-        {
-         "code": "short",
-         "label": {
-          "zh-TW": "短路",
-          "en-US": "Short circuit",
-          "th": "ไฟฟ้าลัดวงจร",
-          "vi": "Chập mạch"
+          "zh-TW": "其他",
+          "en-US": "Other",
+          "th": "อื่น ๆ",
+          "vi": "Khác"
          },
          "color": null
         }
@@ -3464,59 +3466,6 @@
     }
    ],
    "rules": [
-    {
-     "kind": "optionFilter",
-     "targets": [
-      "field:cause"
-     ],
-     "active": true,
-     "options": [
-      "scratch",
-      "stain",
-      "burr"
-     ],
-     "message": null,
-     "condition": {
-      "field": "kind",
-      "op": "eq",
-      "value": "opt_appearance"
-     }
-    },
-    {
-     "kind": "optionFilter",
-     "targets": [
-      "field:cause"
-     ],
-     "active": true,
-     "options": [
-      "oversize",
-      "undersize",
-      "warp"
-     ],
-     "message": null,
-     "condition": {
-      "field": "kind",
-      "op": "eq",
-      "value": "opt_dimension"
-     }
-    },
-    {
-     "kind": "optionFilter",
-     "targets": [
-      "field:cause"
-     ],
-     "active": true,
-     "options": [
-      "no-power",
-      "short"
-     ],
-     "message": null,
-     "condition": {
-      "field": "kind",
-      "op": "eq",
-      "value": "opt_function"
-     }
-    },
     {
      "kind": "readOnly",
      "targets": [

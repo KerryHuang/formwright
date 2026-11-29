@@ -60,6 +60,11 @@ public class MesAppTests : IDisposable
 
     private async Task<long> WoItem() => _woItem ??= await ItemAsync(_admin, "傳動軸");
 
+    /// <summary>報工用的工序（主檔記錄）；同一個測試共用一筆。</summary>
+    private long? _process;
+
+    private async Task<long> Process() => _process ??= await ProcessAsync(_admin);
+
     private static long Id(JsonElement rec) => rec.GetProperty("id").GetInt64();
 
     private async Task<HttpResponseMessage> TryCreate(string module, Dictionary<string, object?> values) =>
@@ -116,7 +121,7 @@ public class MesAppTests : IDisposable
         var (r, ro) = await Layout("report");
         var values = new Dictionary<string, object?>
         {
-            [r["工令"]] = Id(wo), [r["工序序號"]] = opSeq, [r["工序"]] = ro["工序/備料"], [r["良品數"]] = good, [r["不良數"]] = defect
+            [r["工令"]] = Id(wo), [r["工序序號"]] = opSeq, [r["工序"]] = await Process(), [r["良品數"]] = good, [r["不良數"]] = defect
         };
         if (defectReason is not null) values[r["不良原因"]] = ro[$"不良原因/{defectReason}"];
         return await TryCreate("report", values);
@@ -160,7 +165,7 @@ public class MesAppTests : IDisposable
         (await _admin.GetAsync($"{Base}/modules/prod-workorder")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         await OpenMes();
         var keys = _opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()!).ToList();
-        keys.Should().HaveCount(9, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
+        keys.Should().HaveCount(10, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包、加工序主檔").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
         keys.Should().Contain(["prod-workorder", "prod-wo-op", "prod-report", "mes-shipment", "mes-quality"]);
     }
 
@@ -242,8 +247,8 @@ public class MesAppTests : IDisposable
         var wo = await ReleasedWorkOrder(100);
         var noReason = await TryReport(wo, 3, 100, defect: 1);
         noReason.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        await Report(wo, 3, 100, defect: 1, defectReason: "刮傷");
-        await Report(wo, 3, 0, defect: 1, defectReason: "毛邊");   // 補做不良件不被擋
+        await Report(wo, 3, 100, defect: 1, defectReason: "外觀不良");
+        await Report(wo, 3, 0, defect: 1, defectReason: "功能不良");   // 補做不良件不被擋
         (await Num(wo, "workorder", "不良總數")).Should().Be(2);
         await Move(wo, "workorder", "完工");
     }
@@ -312,7 +317,7 @@ public class MesAppTests : IDisposable
     {
         await OpenMes();
         var wo = await ReleasedWorkOrder(100);
-        var rep = await Report(wo, 3, 80, defect: 4, defectReason: "尺寸");
+        var rep = await Report(wo, 3, 80, defect: 4, defectReason: "尺寸不符");
         var (r, _) = await Layout("report");
 
         (await _admin.PutAsJsonAsync($"{Base}/records/{Id(rep)}", new

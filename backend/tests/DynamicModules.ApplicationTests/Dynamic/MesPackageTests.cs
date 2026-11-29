@@ -21,7 +21,7 @@ public class MesPackageTests
         p.Modules.Single(m => m.Code == "equipment").TitleTemplate.Should().Be("{no} {name}");
         p.Manifest.Requires.Apps.Should().BeEmpty("三個應用程式彼此獨立");
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(9, "客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包");
+        p.Modules.Should().HaveCount(10, "客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("mes-") || m.Key.StartsWith("prod-"));
         p.Events.Should().OnlyContain(e => e.Code.StartsWith("mes-"));
         p.Checks.Should().OnlyContain(c => c.Code.StartsWith("mes-"));

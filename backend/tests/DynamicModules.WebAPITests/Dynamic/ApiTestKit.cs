@@ -112,4 +112,17 @@ internal static class ApiTestKit
             throw new HttpRequestException($"建立品項失敗 {(int)res.StatusCode}：{await res.Content.ReadAsStringAsync()}");
         return (await JsonOf(res)).GetProperty("id").GetInt64();
     }
+
+    /// <summary>在生產的工序主檔（prod-process）建一筆工序，回傳 id；代碼自動產生。</summary>
+    public static async Task<long> ProcessAsync(HttpClient c, string name = "備料")
+    {
+        var f = await FieldsByLabel(c, "prod-process");
+        var res = await c.PostAsJsonAsync($"{Base}/modules/prod-process/records", new
+        {
+            values = new Dictionary<string, object> { [f["代碼"]] = "P-" + Guid.NewGuid().ToString("N")[..8], [f["名稱"]] = name }
+        });
+        if (!res.IsSuccessStatusCode)
+            throw new HttpRequestException($"建立工序失敗 {(int)res.StatusCode}：{await res.Content.ReadAsStringAsync()}");
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
 }

@@ -155,7 +155,7 @@ public class MesFlowTests : IDisposable
     {
         await OpenMes();
         var planner = _app.AsUser("planner01"); var floor = _app.AsUser("floor01"); var sales = _app.AsUser("sales01");
-        var (w, _) = await Layout("workorder"); var (r, ro) = await Layout("report");
+        var (w, _) = await Layout("workorder"); var (r, _) = await Layout("report");
 
         (await TryCreate(floor, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await TryCreate(sales, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -165,7 +165,7 @@ public class MesFlowTests : IDisposable
 
         var rep = await Create(floor, "report", new()
         {
-            [r["工令"]] = Id(released), [r["工序序號"]] = 2, [r["工序"]] = ro["工序/精加工"], [r["良品數"]] = 20, [r["不良數"]] = 0
+            [r["工令"]] = Id(released), [r["工序序號"]] = 2, [r["工序"]] = await ProcessAsync(_admin, "精加工"), [r["良品數"]] = 20, [r["不良數"]] = 0
         });
         (await floor.PostAsJsonAsync($"{Base}/records/{Id(rep)}/reverse", new { })).IsSuccessStatusCode.Should().BeTrue("現場有新增權限，可以沖銷");
         (await _app.AsUser("planner01").GetAsync($"{Base}/records/{Id(released)}")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -200,14 +200,14 @@ public class MesFlowTests : IDisposable
     {
         await OpenMes();
         var planner = _app.AsUser("planner01");
-        var (w, _) = await Layout("workorder"); var (p, po) = await Layout("wo-op");
+        var (w, _) = await Layout("workorder"); var (p, _) = await Layout("wo-op");
         var wo = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "<script>alert(1)</script>傳動軸", [w["工令數量"]] = 5 },
             new Dictionary<string, object[]>
             {
                 [Key("wo-op")] =
                 [
-                    new { values = new Dictionary<string, object?> { [p["工序"]] = po["工序/表面處理"], [p["工作站"]] = "SUR-3", [p["預計工時"]] = 6.5 } },
-                    new { values = new Dictionary<string, object?> { [p["工序"]] = po["工序/組裝"], [p["工作站"]] = "ASM-1" } }
+                    new { values = new Dictionary<string, object?> { [p["工序"]] = await ProcessAsync(_admin, "表面處理"), [p["工作站"]] = "SUR-3", [p["預計工時"]] = 6.5 } },
+                    new { values = new Dictionary<string, object?> { [p["工序"]] = await ProcessAsync(_admin, "組裝"), [p["工作站"]] = "ASM-1" } }
                 ]
             });
         var res = await planner.GetAsync($"{Base}/records/{Id(wo)}/print/mes-wo-sheet?locale=zh-TW");
@@ -247,10 +247,10 @@ public class MesFlowTests : IDisposable
     {
         await OpenMes();
         var planner = _app.AsUser("planner01");
-        var (w, _) = await Layout("workorder"); var (r, ro) = await Layout("report"); var (s, _) = await Layout("shipment");
+        var (w, _) = await Layout("workorder"); var (r, _) = await Layout("report"); var (s, _) = await Layout("shipment");
         var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 10, [w["末道工序序號"]] = 1 });
         var wo = await Move(planner, draft, "workorder", "已發放");
-        await Create(planner, "report", new() { [r["工令"]] = Id(wo), [r["工序序號"]] = 1, [r["工序"]] = ro["工序/備料"], [r["良品數"]] = 10 });
+        await Create(planner, "report", new() { [r["工令"]] = Id(wo), [r["工序序號"]] = 1, [r["工序"]] = await ProcessAsync(_admin), [r["良品數"]] = 10 });
         await Move(planner, wo, "workorder", "完工");
         var ship = await Create(planner, "shipment", new() { [s["工令"]] = Id(wo), [s["客戶"]] = _customer, [s["出貨數量"]] = 10, [s["運送方式"]] = "貨運" });
         var html = await (await planner.GetAsync($"{Base}/records/{Id(ship)}/print/mes-ship-sheet?locale=zh-TW")).Content.ReadAsStringAsync();

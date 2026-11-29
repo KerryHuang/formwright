@@ -632,7 +632,7 @@
                 "vi": "Số lượng"
               },
               "config": {
-                "scale": 2,
+                "scale": 3,
                 "required": true
               }
             },
@@ -1251,7 +1251,7 @@
                 "vi": "Số lượng"
               },
               "config": {
-                "scale": 2,
+                "scale": 3,
                 "required": true
               }
             },

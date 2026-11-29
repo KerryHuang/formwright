@@ -6,7 +6,8 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// <summary>
 /// 四個舊範本（tests/Fixtures/templates）併入「生產」套件（apps/production.app.json）時沒有丟東西：
 /// 每個模組、區塊、欄位（型別與設定）、選項、規則、檢視、權限逐項等價，只允許設計文件 §4.2 列出的改動（白名單）。
-/// pb2 起訂單與明細搬到銷售積木包（以客戶開發的報價、訂單為準重組，不再逐項等價），品質異常的訂單改成整合欄位，客戶的貢獻欄位改由銷售貢獻。
+/// pb2 起訂單與明細搬到銷售積木包（以客戶開發的報價、訂單為準重組，不再逐項等價），品質異常的訂單改成整合欄位，客戶的貢獻欄位改由銷售貢獻；
+/// 品質異常的異常類型、不良原因改成跨產業的選項，依異常類型篩不良原因的規則拿掉（設計 D-12）。
 /// </summary>
 public class MesMigrationEquivalenceTests
 {
@@ -72,7 +73,10 @@ public class MesMigrationEquivalenceTests
          "equipment.no", "equipment.name"];                                                      // 設備自己的編號與名稱（s2d-0）
     private static readonly Dictionary<string, string[]> AddedPermissionGroups =
         new() { ["quality"] = ["planner"] };                                                     // 生管可讀
-    private static readonly HashSet<string> DroppedRules = [];
+    // pb2 D-12：選項換成通用用語（內容由 ProductionPackageTests.Options_AreGeneric 斷言），型別與設定照比
+    private static readonly HashSet<string> ChangedOptions = ["quality.kind", "quality.cause"];
+    // pb2 D-12：依異常類型篩不良原因的三條選項篩選規則引用舊代號，整批拿掉
+    private static readonly HashSet<string> DroppedRules = ["quality:optionFilter:field:cause"];
 
     private static string RuleId(string module, JsonNode r) =>
         $"{module}:{(string)r["kind"]!}:{string.Join(',', r["targets"]!.AsArray().Select(t => (string)t!))}";
@@ -161,7 +165,8 @@ public class MesMigrationEquivalenceTests
                     }
                     else
                         Same(oldField["config"], nowField["config"]).Should().BeTrue($"{code}.{fieldCode} 設定");
-                    Same(oldField["options"], nowField["options"]).Should().BeTrue($"{code}.{fieldCode} 選項");
+                    if (!ChangedOptions.Contains($"{code}.{fieldCode}"))
+                        Same(oldField["options"], nowField["options"]).Should().BeTrue($"{code}.{fieldCode} 選項");
                 }
             }
             // 套件多出來的欄位只能是白名單

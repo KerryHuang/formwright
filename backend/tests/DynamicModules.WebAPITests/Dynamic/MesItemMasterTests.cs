@@ -88,7 +88,7 @@ public class MesItemMasterTests : IDisposable
         await Move(id, "prod-workorder", "已發放");
         await Created(await Post("prod-report", new()
         {
-            ["工令"] = id, ["工序序號"] = 1, ["工序"] = await Option("prod-report", "工序", "備料"), ["良品數"] = qty, ["不良數"] = 0
+            ["工令"] = id, ["工序序號"] = 1, ["工序"] = await ProcessAsync(_admin), ["良品數"] = qty, ["不良數"] = 0
         }));
         await Move(id, "prod-workorder", "完工");
         return id;

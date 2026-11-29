@@ -5,7 +5,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「生產」的工令到出貨：從前面情境建立的訂單挑 9 張開工令（生管建立、發放，現場報工，生管完工，生管出貨）。
+/// 「生產」的工序到出貨：生管先建九道工序，再從前面情境建立的訂單挑 9 張開工令（生管建立、發放，現場報工，生管完工，生管出貨）。
 /// 各種結局都有：全數出貨、只出一部分、短交結案、進行中、逾期未完工、暫停（缺料）、已發放未開工、草稿、取消。
 /// 現場每道工序報工一次（良品數 = 工令數量），第二道工序（裁切）有不良品；其中一張有一筆報錯後沖銷再重報。
 /// 全部走一般的建立、更新與沖銷指令，狀態機、檢查、事件與彙總照常生效；步驟一律晚於訂單的建立，且 At ≥ 今天的步驟會被丟掉。
@@ -19,7 +19,14 @@ public sealed class MesProductionScenario : IDemoScenario
     private const string Floor = "floor01";
     private const int FinishedWarehouse = 1; // InventoryScenario.Warehouses 的「成品倉」
 
-    private static readonly string[] Processes = ["material", "cut", "rough", "cnc", "surface", "assemble"];
+    /// <summary>工序主檔（代號、名稱、標準工時）。</summary>
+    private static readonly (string No, string Name, decimal Hours)[] Processes =
+    [
+        ("OP-10", "備料", 0.5m), ("OP-20", "裁切", 1m), ("OP-30", "粗加工", 2m), ("OP-40", "精加工", 3m), ("OP-50", "熱處理", 4m),
+        ("OP-60", "表面處理", 2.5m), ("OP-70", "組裝", 1.5m), ("OP-80", "成品檢驗", 0.5m), ("OP-90", "包裝", 0.5m)
+    ];
+    /// <summary>工令依序走的工序（<see cref="Processes"/> 的位置），和 <see cref="Stations"/> 對齊。</summary>
+    private static readonly int[] Route = [0, 1, 2, 3, 5, 6];
     private static readonly string[] Stations = ["SAW-1", "LSR-1", "MILL-2", "CNC-3", "SUR-1", "ASM-1"];
     /// <summary>工令輪流生產的品號（共用主檔的自製成品）。</summary>
     private static readonly string[] ItemNos = ["SH-01", "BS-02", "PN-03", "BP-04", "HS-05", "GR-06", "FL-07", "HP-08", "BR-09"];
@@ -45,6 +52,12 @@ public sealed class MesProductionScenario : IDemoScenario
             .OrderBy(o => o.Date).Take(Ends.Length - fromQuote.Count);
         var orders = standard.Concat(fromQuote).ToList();
 
+        // 工序要早於第一張工令（工令最早在訂單隔天建立）；時刻固定，不動亂數序列
+        var processDay = orders.Count > 0 ? orders.Min(o => o.Date) : today.AddDays(-90);
+        var processes = Processes.Select((p, i) => plan.Create("prod-process", processDay.ToDateTime(new TimeOnly(8, i)), Planner, $"工序 {p.Name} 建立",
+            ctx => new CreateRecordRequest(ctx.Ids.ModuleKeys["process"],
+                ctx.Values("process", ("no", p.No), ("name", p.Name), ("standardHours", p.Hours), ("active", true))))).ToList();
+
         for (var i = 0; i < Math.Min(orders.Count, Ends.Length); i++)
         {
             var n = i;
@@ -68,7 +81,7 @@ public sealed class MesProductionScenario : IDemoScenario
                 Details: new()
                 {
                     [ctx.Ids.ModuleKeys["wo-op"]] = Enumerable.Range(0, opCount).Select(k => new DetailRowInput(null, ctx.Values("wo-op",
-                        ("process", ctx.Opt("wo-op", Processes[k])), ("workstation", Stations[k]), ("plannedHours", 2m + k),
+                        ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
                         ("plannedStart", Iso(start.AddDays(k * 2))), ("plannedEnd", Iso(start.AddDays(k * 2 + 1)))), null)).ToList()
                 }));
             if (end == End.Draft) continue;
@@ -99,7 +112,7 @@ public sealed class MesProductionScenario : IDemoScenario
                 var defect = k == 1 ? 2 : 0;
                 at = After(at, k == 0 ? 1 : 2);
                 var date = DateOnly.FromDateTime(at);
-                var process = Processes[k];
+                var process = processes[Route[k]];
                 if (i == 0 && k == 2)
                 {
                     // 報錯一筆再沖銷：此工序的累計良品仍然只算重報的那一筆
@@ -164,11 +177,11 @@ public sealed class MesProductionScenario : IDemoScenario
         }
     }
 
-    private static CreateRecordRequest Report(DemoContext ctx, DemoRecord wo, int seq, string process, DateOnly date, int good, int defect) =>
+    private static CreateRecordRequest Report(DemoContext ctx, DemoRecord wo, int seq, DemoRecord process, DateOnly date, int good, int defect) =>
         new(ctx.Ids.ModuleKeys["report"], defect > 0
-            ? ctx.Values("report", ("workOrder", wo.Id), ("opSeq", seq), ("process", ctx.Opt("report", process)), ("reportDate", Iso(date)),
-                ("worker", Floor), ("goodQty", good), ("defectQty", defect), ("defectReason", ctx.Opt("report", "scratch")))
-            : ctx.Values("report", ("workOrder", wo.Id), ("opSeq", seq), ("process", ctx.Opt("report", process)), ("reportDate", Iso(date)),
+            ? ctx.Values("report", ("workOrder", wo.Id), ("opSeq", seq), ("process", process.Id), ("reportDate", Iso(date)),
+                ("worker", Floor), ("goodQty", good), ("defectQty", defect), ("defectReason", ctx.Opt("report", "appearance")))
+            : ctx.Values("report", ("workOrder", wo.Id), ("opSeq", seq), ("process", process.Id), ("reportDate", Iso(date)),
                 ("worker", Floor), ("goodQty", good), ("defectQty", 0)));
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> Status(string code) => Status("workorder", code);

@@ -114,10 +114,10 @@ public class MesInventoryIntegrationTests : IDisposable
         draft.StatusCode.Should().Be(HttpStatusCode.Created, await draft.Content.ReadAsStringAsync());
         var id = Id(await JsonOf(draft));
         await Move(id, "workorder", "已發放");
-        var (r, ro) = await Layout("report");
+        var (r, _) = await Layout("report");
         var report = await _admin.PostAsJsonAsync($"{Base}/modules/{MesKey("report")}/records", new
         {
-            values = new Dictionary<string, object?> { [r["工令"]] = id, [r["工序序號"]] = 1, [r["工序"]] = ro["工序/備料"], [r["良品數"]] = qty, [r["不良數"]] = 0 }
+            values = new Dictionary<string, object?> { [r["工令"]] = id, [r["工序序號"]] = 1, [r["工序"]] = await ProcessAsync(_admin), [r["良品數"]] = qty, [r["不良數"]] = 0 }
         });
         report.StatusCode.Should().Be(HttpStatusCode.Created, await report.Content.ReadAsStringAsync());
         await Move(id, "workorder", "完工");

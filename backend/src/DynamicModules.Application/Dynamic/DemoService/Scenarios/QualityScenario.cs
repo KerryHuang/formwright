@@ -21,14 +21,10 @@ public sealed class QualityScenario : IDemoScenario
     /// <summary>重大且未結案（距今 20 天內）至少要有的筆數。</summary>
     private const int CriticalOpenCount = 2;
 
-    private static readonly Dictionary<string, string[]> Causes = new()
-    {
-        ["appearance"] = ["scratch", "stain", "burr"],
-        ["dimension"] = ["oversize", "undersize", "warp"],
-        ["function"] = ["no-power", "short"]
-    };
+    private static readonly string[] Kinds = ["appearance", "dimension", "function", "material", "other"];
 
-    private static readonly string[] Kinds = ["appearance", "dimension", "function"];
+    /// <summary>不良原因（人員、設備、材料、方法、環境、其他），和異常類型各自獨立。</summary>
+    private static readonly string[] Causes = ["man", "machine", "cause-material", "method", "environment", "cause-other"];
 
     private static readonly string[] Actions = ["rework", "scrap", "sort", "concession", "return"];
 
@@ -54,7 +50,7 @@ public sealed class QualityScenario : IDemoScenario
             var candidates = orders.Where(o => o.Date <= date.AddDays(-1) && o.Facts["status"] is not ("draft" or "cancelled")).ToList();
             var order = candidates[rnd.Next(candidates.Count)];
             var kind = Kinds[rnd.Next(Kinds.Length)];
-            var cause = Causes[kind][rnd.Next(Causes[kind].Length)];
+            var cause = Causes[rnd.Next(Causes.Length)];
             var severity = critical.Contains(n) ? "critical" : rnd.Next(2) == 0 ? "minor" : "normal";
             var status = days switch { > 20 => "closed", >= 7 => "handling", _ => "open" };
             var label = $"品質異常第 {n} 筆";
