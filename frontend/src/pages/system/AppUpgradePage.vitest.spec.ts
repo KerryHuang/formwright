@@ -19,7 +19,7 @@ const zh = (s: string) => ({ 'zh-TW': s });
 const prop = (name: string, base: unknown, next: unknown) => ({ name, locale: null, base, new: next, current: base, result: 'newOnly' });
 const item = (id: string, section: string, label: string, properties: UpgradeItem['properties'], dependsOn: string[] = []): UpgradeItem => ({
   id, section, module: 'wo', label: zh(label), category: 'newOnly', defaultSelected: true, applicable: true, reason: null,
-  dependsOn, properties, attachedPermissions: [],
+  dependsOn, properties, attachedPermissions: [], inCurrent: true,
 });
 // 節點與連線的值是整份 JSON，超過行內長度，畫面收成「檢視」鈕
 const graph = (k: number) => Array.from({ length: k }, (_, i) => ({ id: `n${i}`, kind: 'approval', name: zh(`第 ${i + 1} 關`) }));

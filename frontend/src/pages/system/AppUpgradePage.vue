@@ -345,6 +345,9 @@ const viewing = ref<{ title: string; value: string } | null>(null);
               <div v-if="p.counts.overwrite" class="text-negative" data-testid="upgrade-confirm-overwrite">
                 {{ t('apps.upgrade.confirmOverwrite', { n: p.counts.overwrite }) }}
               </div>
+              <div v-if="p.counts.mayOverwrite" class="text-negative" data-testid="upgrade-confirm-may-overwrite">
+                {{ t('apps.upgrade.confirmMayOverwrite', { n: p.counts.mayOverwrite }) }}
+              </div>
             </div>
             <div v-if="confirmParts.some((p) => p.masterId !== null)" class="text-warning q-mt-sm" data-testid="upgrade-confirm-shared">
               {{ t('apps.upgrade.confirmShared') }}

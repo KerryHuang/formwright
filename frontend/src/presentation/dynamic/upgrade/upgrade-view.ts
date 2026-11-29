@@ -188,16 +188,23 @@ export function toggleItem(items: UpgradeItem[], selected: Set<string>, id: stri
   return { selected: next, together };
 }
 
-/** Confirm dialog numbers (design §10.2 point 7): ticked count per category, and how many "both" items overwrite the customer's edits. */
-export function confirmCounts(items: UpgradeItem[], selected: Set<string>): { byCategory: Record<string, number>; overwrite: number; total: number } {
+/**
+ * Confirm dialog numbers (design §10.2 point 7): ticked count per category, how many "both" items overwrite the customer's edits,
+ * and how many may overwrite them because there is no baseline to compare with (no baseline / skipped before, object already there).
+ */
+export function confirmCounts(
+  items: UpgradeItem[], selected: Set<string>,
+): { byCategory: Record<string, number>; overwrite: number; mayOverwrite: number; total: number } {
   const byCategory: Record<string, number> = {};
   let total = 0;
+  let mayOverwrite = 0;
   for (const i of items) {
     if (!selected.has(i.id)) continue;
     byCategory[i.category] = (byCategory[i.category] ?? 0) + 1;
     total += 1;
+    if (i.inCurrent && (i.category === 'noBaseline' || i.category === 'skippedBefore')) mayOverwrite += 1;
   }
-  return { byCategory, overwrite: byCategory.both ?? 0, total };
+  return { byCategory, overwrite: byCategory.both ?? 0, mayOverwrite, total };
 }
 
 /**

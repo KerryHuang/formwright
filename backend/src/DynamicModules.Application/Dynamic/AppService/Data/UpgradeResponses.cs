@@ -41,6 +41,9 @@ public record UpgradeItemResponse(
     /// <summary>給原因文字代入的補充（§9.6.4），例如 workflowInvalid 的驗證訊息。</summary>
     public string? Detail { get; init; }
 
+    /// <summary>現況已有這個物件；沒有基準可比時，套用這種項目可能取代客戶改過的內容（#95 S7）。</summary>
+    public bool InCurrent { get; init; }
+
     /// <summary>不擋、只說明的影響（§9.6.4，T34）；沒有時是 null。</summary>
     public List<UpgradeImpact>? Impacts { get; init; }
 }

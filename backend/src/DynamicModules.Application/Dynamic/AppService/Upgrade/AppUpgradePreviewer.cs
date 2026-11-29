@@ -632,7 +632,7 @@ public sealed class AppUpgradePreviewer(
             x.Result.DefaultSelected, x.Result.Applicable, x.Result.Reason,
             N.ContainsKey(x.Item.Id) ? DependsOn(N[x.Item.Id]) : [], x.Result.Properties,
             C.ContainsKey(x.Item.Id) || !N.ContainsKey(x.Item.Id) ? [] : Attached(x.Item.Id, N, groupNames, ContributionVisible))
-            { AffectedRecords = affected.TryGetValue(x.Item.Id, out var a) ? a : null }).ToList();
+            { AffectedRecords = affected.TryGetValue(x.Item.Id, out var a) ? a : null, InCurrent = C.ContainsKey(x.Item.Id) }).ToList();
         var context = new CompareContext(n, exported.Package, baselineRow, B, N, C, packageGroup, pseudo, bindings) { CurrentGroups = exported.GroupIds };
         // 狀態機與簽核流程的守衛（T32、T46、T47、T58）：用設計器同一份判斷先算，不能套的標原因
         items = await flowGuards.CheckAsync(app, context, items, ct);

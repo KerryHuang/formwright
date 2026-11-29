@@ -145,6 +145,8 @@ export interface UpgradeItem {
   dependsOn: string[];
   properties: UpgradeProperty[];
   attachedPermissions: AttachedPermission[];
+  /** 現況是否已有這個物件（沒有基準時用來判斷套用會不會取代客戶改過的內容）。 */
+  inCurrent: boolean;
   /** reason 是 affectsData 時，沒有值的記錄數（§6.4、A12b）。 */
   affectedRecords?: number | null;
   /** 給原因文字代入的補充（workflowInvalid 的驗證訊息等，套件更新設計 §9.6.4）。 */

@@ -5,7 +5,7 @@ import { applyErrorLines, confirmCounts, confirmSections, mastersOnly, countByCh
 
 const item = (id: string, category: UpgradeItem['category'], extra: Partial<UpgradeItem> = {}): UpgradeItem => ({
   id, section: 'fields', module: 'lead', label: null, category, defaultSelected: false, applicable: true, reason: null,
-  dependsOn: [], properties: [], attachedPermissions: [], ...extra,
+  dependsOn: [], properties: [], attachedPermissions: [], inCurrent: false, ...extra,
 });
 
 describe('upgrade view', () => {
@@ -57,7 +57,7 @@ describe('upgrade view', () => {
 describe('selection (§6.5, §10.2 point 7)', () => {
   const mk = (id: string, dependsOn: string[] = [], category: UpgradeItem['category'] = 'added', applicable = true): UpgradeItem => ({
     id, section: 'fields', module: 'm', label: null, category, defaultSelected: applicable, applicable, reason: null, dependsOn,
-    properties: [], attachedPermissions: [],
+    properties: [], attachedPermissions: [], inCurrent: false,
   });
   const items = [mk('report:r', ['field:m.a']), mk('field:m.a', ['field:m.b']), mk('field:m.b'), mk('field:m.c', [], 'both')];
 
@@ -81,7 +81,18 @@ describe('selection (§6.5, §10.2 point 7)', () => {
 
   it('confirm counts per category and overwritten edits', () => {
     const c = confirmCounts(items, new Set(['field:m.c', 'field:m.b']));
-    expect(c).toEqual({ byCategory: { both: 1, added: 1 }, overwrite: 1, total: 2 });
+    expect(c).toEqual({ byCategory: { both: 1, added: 1 }, overwrite: 1, mayOverwrite: 0, total: 2 });
+  });
+
+  it('no baseline / skipped before: counts only ticked items whose object already exists (#95 S7)', () => {
+    const list = [
+      item('n-now', 'noBaseline', { inCurrent: true }), item('s-now', 'skippedBefore', { inCurrent: true }),
+      item('n-new', 'noBaseline', { inCurrent: false }), item('n-unticked', 'noBaseline', { inCurrent: true }),
+      item('b', 'both', { inCurrent: true }), item('a', 'added', { inCurrent: true }),
+    ];
+    const c = confirmCounts(list, new Set(['n-now', 's-now', 'n-new', 'b', 'a']));
+    expect(c.mayOverwrite).toBe(2);
+    expect(c.overwrite).toBe(1);
   });
 
   it('default selection follows the backend', () => {
@@ -270,7 +281,7 @@ describe('shared masters', () => {
 describe('walkthrough G1, G3: masters in the header and the confirm dialog', () => {
   const it_ = (id: string, category: UpgradeItem['category'] = 'newOnly'): UpgradeItem => ({
     id, section: 'fields', module: 'm', label: null, category, defaultSelected: true, applicable: true, reason: null, dependsOn: [],
-    properties: [], attachedPermissions: [],
+    properties: [], attachedPermissions: [], inCurrent: false,
   });
   const master = (id: string, items: UpgradeItem[], from = '1.0.0', to = '1.0.1') =>
     ({ id, name: { 'zh-TW': id }, fromVersion: from, toVersion: to, hasBaseline: true, groups: [], items, counts: {} });
