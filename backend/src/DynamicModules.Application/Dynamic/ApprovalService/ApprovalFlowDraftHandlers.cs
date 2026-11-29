@@ -44,7 +44,8 @@ public static class ApprovalDraftRules
 }
 
 /// <summary>乾跑驗證（J64）：跑與發布相同的檢查（流程列、定義、優先序唯一、入口約束），只差樂觀鎖；不寫入。</summary>
-public class ValidateApprovalFlowHandler(IModuleRepository modules, IApprovalFlowRepository flows, ApprovalFlowEditor editor)
+public class ValidateApprovalFlowHandler(IModuleRepository modules, IApprovalFlowRepository flows, ApprovalFlowEditor editor,
+    Common.Localization.IMessageCatalog messages, RequestLocale requestLocale)
     : IRequestHandler<ValidateApprovalFlowRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ValidateApprovalFlowRequest request, CancellationToken ct)
@@ -71,7 +72,7 @@ public class ValidateApprovalFlowHandler(IModuleRepository modules, IApprovalFlo
             var check = await editor.CheckAsync(module, ApprovalDraftRules.RowFor(self, input), self, ct);
             (failure, warnings) = (check.Failure, check.Warnings);
         }
-        var errors = failure is null ? [] : failure.Errors.ToDictionary(kv => kv.Key, kv => kv.Value);
+        var errors = failure is null ? [] : failure.ErrorsIn(messages, requestLocale.Current).ToDictionary(kv => kv.Key, kv => kv.Value);
         if (self is null && !errors.ContainsKey("key") && await flows.GetByKeyAsync(input.Key, ct) is not null)
             errors["key"] = [ApprovalMessages.FlowKeyTaken];
 

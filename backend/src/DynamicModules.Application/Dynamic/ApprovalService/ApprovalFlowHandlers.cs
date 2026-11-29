@@ -55,7 +55,7 @@ public sealed class ApprovalFlowEditor(
         {
             var (defErrors, defWarnings) = await validator.ValidateWithWarningsAsync(module, wf, input.Definition!, previous, ct);
             foreach (var (k, v) in defErrors) errors.TryAdd($"definition.{k}", v);
-            if (errors.Count > 0) return Fail(ServiceResult.Invalid(errors));
+            if (errors.Count > 0) return Fail(ServiceResult.Invalid(ApprovalDefinitionValidator.ToRefs(errors)));
             warnings.AddRange(defWarnings.Select(w => w with { Key = $"definition.{w.Key}" }));
         }
 

@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DynamicModules.Domain.Approvals;
@@ -21,6 +22,11 @@ public sealed partial class ApprovalDefinitionValidator(
     /// previous 是這個流程目前版本的定義（新流程為 null）：數值上限「改嚴只管之後」，超過上限而且比舊版大才擋（政策設計 §3.5）。
     /// shape 是 graph 時走 ApprovalDefinitionValidator.Graph.cs。
     /// </summary>
+    /// <summary>給畫面的錯誤：有四語鍵的訊息換成鍵（依介面語系解析），其餘照原字串。</summary>
+    public static Dictionary<string, MessageRef[]> ToRefs(Dictionary<string, string[]> errors) =>
+        errors.ToDictionary(e => e.Key, e => e.Value.Select(m => m == ApprovalMessages.PickCandidatesUnmatchedRemoved
+            ? MessageRef.Of(MessageText.ApprovalPickCandidatesStillRequired) : MessageRef.Literal(m)).ToArray());
+
     public async Task<Dictionary<string, string[]>> ValidateAsync(
         Module module, Workflow wf, ApprovalDefinition d, ApprovalDefinition? previous, CancellationToken ct) =>
         (await ValidateWithWarningsAsync(module, wf, d, previous, ct)).Errors;

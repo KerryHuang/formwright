@@ -1,9 +1,12 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
+using DynamicModules.ApplicationTests.Dynamic.Mcp;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.ApplicationTests.Dynamic.Approvals.ApprovalGraphTestKit;
 using DynamicModules.TestSupport;
 
@@ -13,6 +16,10 @@ namespace DynamicModules.ApplicationTests.Dynamic.Approvals;
 public class ApprovalFlowValidateTests : ApprovalTestBase
 {
     protected override bool ScopePerRequest => true;
+
+    private readonly SettableLocale _locale = new();
+
+    protected override void ConfigureServices(IServiceCollection services) => services.AddSingleton<ICurrentLocale>(_locale);
 
     private static ApprovalFlowDraftInput Draft(string key, long to, int priority, ApprovalDefinition d, JsonElement? layout = null) =>
         new(key, Text(key), to, priority, d, layout);
@@ -79,6 +86,28 @@ public class ApprovalFlowValidateTests : ApprovalTestBase
         got.Errors.Should().BeEmpty();
         got.Warnings.Should().ContainSingle().Which.Should().Be(
             new ApprovalFlowWarning("definition.nodes.c", "W2", ApprovalMessages.Graph("defaultToEndWithoutApproval")));
+    }
+
+    /// <summary>票 #10：切換簽核人來源再切回自選後略過提示不見了，錯誤訊息要說得出原因，乾跑驗證與存檔都依介面語系。</summary>
+    [Theory]
+    [InlineData("zh-TW", "請至少選一個候選群組：這一關上一版的候選群組在開啟積木包時被略過。切換簽核人來源後略過提示不會再出現，但候選仍不能留空（留空代表任何使用者都可以被選為簽核人）")]
+    [InlineData("en-US", "Pick at least one candidate group: the previous version of this step had candidate groups that were skipped when the package was opened. The notice no longer appears after you switch the approver source, but the candidates still cannot be left empty (empty means any user can be picked as approver)")]
+    public async Task RemoveSkippedCandidatesBySwitchingSource_MessageExplainsWhy(string locale, string expected)
+    {
+        var r = await Rig();
+        var flagged = new ApproverSource(ApprovalSources.InitiatorPick, CandidateGroupIds: [], Min: 1, Max: 1, CandidatesUnmatched: true);
+        ApprovalDefinition Pick(ApproverSource source) =>
+            G([Start(), Approval("a", source), End()], [E("e0", "start", "a"), E("e1", "a", "end")]);
+        var created = await Send(new CreateApprovalFlowRequest(r.Module, new("po-g", Text("po-g"), r.Confirmed, 1, true, Pick(flagged))));
+        created.IsCreated.Should().BeTrue(Dump(created));
+        _locale.Locale = locale;
+        var cleared = Pick(flagged with { CandidatesUnmatched = false });
+
+        var dryRun = await Validate(r, Draft("po-g", r.Confirmed, 1, cleared), "po-g");
+        var saved = await Send(new UpdateApprovalFlowRequest("po-g", new("po-g", Text("po-g"), r.Confirmed, 1, true, cleared)));
+
+        dryRun.Errors["definition.nodes.a.approvers"].Should().Equal(expected);
+        saved.ErrorsIn(locale)["definition.nodes.a.approvers"].Should().Equal(expected);
     }
 
     [Fact]

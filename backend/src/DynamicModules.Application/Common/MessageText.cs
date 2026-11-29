@@ -227,7 +227,9 @@ public static class MessageText
         // template-warnings
         TemplatePermissionsSkipped = nameof(TemplatePermissionsSkipped), TemplateAiExclusionSkipped = nameof(TemplateAiExclusionSkipped), TemplateGroupPermissionSkipped = nameof(TemplateGroupPermissionSkipped), TemplateFieldAccessSkipped = nameof(TemplateFieldAccessSkipped), TemplateOptionScopeSkipped = nameof(TemplateOptionScopeSkipped),
         // import-file-limit
-        ImportFileTooLarge = nameof(ImportFileTooLarge);
+        ImportFileTooLarge = nameof(ImportFileTooLarge),
+        // approval-pick-candidates
+        ApprovalPickCandidatesStillRequired = nameof(ApprovalPickCandidatesStillRequired);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -1079,6 +1081,9 @@ public static class MessageText
         [ImportFileTooLarge] = ("檔案不能超過 {0} MB", "The file cannot be larger than {0} MB",
             "ไฟล์ต้องมีขนาดไม่เกิน {0} MB",
             "Tệp không được lớn hơn {0} MB"),
+        [ApprovalPickCandidatesStillRequired] = ("請至少選一個候選群組：這一關上一版的候選群組在開啟積木包時被略過。切換簽核人來源後略過提示不會再出現，但候選仍不能留空（留空代表任何使用者都可以被選為簽核人）", "Pick at least one candidate group: the previous version of this step had candidate groups that were skipped when the package was opened. The notice no longer appears after you switch the approver source, but the candidates still cannot be left empty (empty means any user can be picked as approver)",
+            "โปรดเลือกกลุ่มผู้มีสิทธิ์อย่างน้อยหนึ่งกลุ่ม: กลุ่มผู้มีสิทธิ์ของขั้นนี้ในเวอร์ชันก่อนถูกข้ามตอนเปิดแพ็กเกจ เมื่อสลับแหล่งผู้อนุมัติแล้วข้อความแจ้งการข้ามจะไม่แสดงอีก แต่ยังเว้นว่างไม่ได้ (เว้นว่างหมายถึงเลือกผู้ใช้คนใดเป็นผู้อนุมัติก็ได้)",
+            "Hãy chọn ít nhất một nhóm ứng viên: nhóm ứng viên của bước này ở phiên bản trước đã bị bỏ qua khi mở gói. Sau khi đổi nguồn người duyệt, thông báo bỏ qua không còn hiện nhưng vẫn không được để trống (để trống nghĩa là chọn người dùng nào làm người duyệt cũng được)"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>
