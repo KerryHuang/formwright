@@ -427,7 +427,9 @@ public sealed class AppUpgradePreviewer(
         var packageGroup = new Dictionary<string, long?>(StringComparer.Ordinal);
         foreach (var g in n.Groups)
         {
-            var suggestion = groupList.FirstOrDefault(x => x.Key == g.Code) is { } hit ? new GroupMapEntry("map", hit.Id) : new GroupMapEntry("create", null);
+            // 沒有基準時不知道開啟時選了什麼，對不到同代號的群組就建議略過，不建議建一個可能重複的（#95 S13）
+            var suggestion = groupList.FirstOrDefault(x => x.Key == g.Code) is { } hit ? new GroupMapEntry("map", hit.Id)
+                : new GroupMapEntry(hasBaseline ? "create" : "skip", null);
             if (baseMap.TryGetValue(g.Code, out var mapped))
             {
                 if (mapped is { } id && groupIds.Contains(id)) { packageGroup[g.Code] = id; continue; }
