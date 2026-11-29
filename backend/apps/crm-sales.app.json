@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "crm-sales",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "name": {
       "zh-TW": "CRM 與銷售",
       "en-US": "CRM and Sales",
@@ -30,6 +30,13 @@
           "id": "contact",
           "modules": [
             "contact"
+          ]
+        },
+        {
+          "id": "item",
+          "modules": [
+            "item",
+            "style"
           ]
         }
       ]
@@ -308,134 +315,6 @@
             "edit": true,
             "delete": false,
             "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "manager",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": true,
-            "edit": true,
-            "delete": true,
-            "printExport": true,
-            "pricing": true,
-            "approve": true
-          }
-        }
-      ]
-    },
-    {
-      "code": "product",
-      "key": "crm-product",
-      "name": {
-        "zh-TW": "產品",
-        "en-US": "Products",
-        "th": "สินค้า",
-        "vi": "Sản phẩm"
-      },
-      "kind": "standalone",
-      "titleField": "name",
-      "blocks": [
-        {
-          "code": "main",
-          "label": {
-            "zh-TW": "基本資料",
-            "en-US": "Details",
-            "th": "ข้อมูลพื้นฐาน",
-            "vi": "Thông tin cơ bản"
-          },
-          "collapsed": false,
-          "columns": 4,
-          "fields": [
-            {
-              "code": "sku",
-              "type": "text",
-              "label": {
-                "zh-TW": "料號",
-                "en-US": "SKU",
-                "th": "SKU",
-                "vi": "SKU"
-              },
-              "config": {
-                "required": true,
-                "showInList": true,
-                "isFilterable": true
-              }
-            },
-            {
-              "code": "name",
-              "type": "text",
-              "label": {
-                "zh-TW": "名稱",
-                "en-US": "Name",
-                "th": "ชื่อ",
-                "vi": "Tên"
-              },
-              "config": {
-                "required": true,
-                "showInList": true,
-                "isFilterable": true
-              }
-            },
-            {
-              "code": "unit",
-              "type": "text",
-              "label": {
-                "zh-TW": "單位",
-                "en-US": "Unit",
-                "th": "หน่วย",
-                "vi": "Đơn vị"
-              },
-              "config": {
-                "showInList": true
-              }
-            },
-            {
-              "code": "price",
-              "type": "currency",
-              "label": {
-                "zh-TW": "標準單價",
-                "en-US": "List price",
-                "th": "ราคาตามรายการ",
-                "vi": "Giá niêm yết"
-              },
-              "config": {
-                "scale": 0,
-                "showInList": true
-              }
-            },
-            {
-              "code": "active",
-              "type": "boolean",
-              "label": {
-                "zh-TW": "上架中",
-                "en-US": "Active",
-                "th": "เปิดขาย",
-                "vi": "Đang bán"
-              },
-              "config": {
-                "defaultValue": true,
-                "showInList": true
-              }
-            }
-          ]
-        }
-      ],
-      "icon": "inventory_2",
-      "section": { "zh-TW": "銷售", "en-US": "Sales", "th": "การขาย", "vi": "Bán hàng" },
-      "permissions": [
-        {
-          "group": "sales",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": false,
-            "edit": false,
-            "delete": false,
-            "printExport": false,
             "pricing": true,
             "approve": false
           }
@@ -1626,22 +1505,23 @@
                   "mode": "default",
                   "map": [
                     {
-                      "from": "product.name",
+                      "from": "item/item.name",
                       "to": "productName"
                     },
                     {
-                      "from": "product.unit",
+                      "from": "item/item.unit",
                       "to": "unit"
                     },
                     {
-                      "from": "product.price",
+                      "from": "item/item.price",
                       "to": "price"
                     }
                   ]
                 },
                 "refTarget": {
                   "kind": "module",
-                  "key": "product"
+                  "key": "item",
+                  "app": "item"
                 }
               }
             },
@@ -2090,7 +1970,25 @@
               "config": {
                 "refTarget": {
                   "kind": "module",
-                  "key": "product"
+                  "key": "item",
+                  "app": "item"
+                },
+                "fill": {
+                  "mode": "default",
+                  "map": [
+                    {
+                      "from": "item/item.name",
+                      "to": "productName"
+                    },
+                    {
+                      "from": "item/item.unit",
+                      "to": "unit"
+                    },
+                    {
+                      "from": "item/item.price",
+                      "to": "price"
+                    }
+                  ]
                 }
               }
             },
@@ -3339,6 +3237,98 @@
             "printExport": true,
             "pricing": true,
             "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "item",
+      "module": "item",
+      "block": {
+        "code": "crm",
+        "name": {
+          "zh-TW": "CRM",
+          "en-US": "CRM",
+          "th": "CRM",
+          "vi": "CRM"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "sales",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ],
+      "fieldAccess": [
+        {
+          "field": "item/item.cost",
+          "group": "sales",
+          "access": "hidden"
+        }
+      ]
+    },
+    {
+      "master": "item",
+      "module": "style",
+      "block": {
+        "code": "crm",
+        "name": {
+          "zh-TW": "CRM",
+          "en-US": "CRM",
+          "th": "CRM",
+          "vi": "CRM"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "sales",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
           }
         }
       ],

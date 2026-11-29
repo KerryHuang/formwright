@@ -1,11 +1,16 @@
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Rules;
+using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
+using System.Text.Json;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
-/// <summary>內建共用主檔 partner（往來對象）與 contact（聯絡人，含任職經歷明細）的套件內容（共用主檔設計 §5.1、§5.2）。</summary>
+/// <summary>內建共用主檔 partner（往來對象）、contact（聯絡人，含任職經歷明細）與 item（品項、款式）的套件內容（共用主檔設計 §5.1～§5.3）。</summary>
 public class BuiltInMasterPackagesTests
 {
     private static readonly IReadOnlyList<AppPackageData> BuiltIns = AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns;
@@ -77,20 +82,122 @@ public class BuiltInMasterPackagesTests
         contact.Modules.Single(m => m.Code == "contact").TasksEnabled.Should().BeFalse();
         contact.Modules.Single(m => m.Code == "employment").TasksEnabled.Should().BeNull();
         Package("partner").Manifest.Version.Should().Be("1.0.1", "格式 7 只改格式不升版；區塊預設 4 欄時升 1.0.1；只改描述不升版（#139）");
+        var item = Package("item");
+        (item.FormatVersion, item.Manifest.Version).Should().Be((7, "1.0.0"));
+        item.Modules.Should().OnlyContain(m => m.TasksEnabled == false);
     }
 
     [Fact]
-    public void TheCatalog_HasExactlyTheTwoMasters() =>
-        BuiltIns.Where(p => p.Manifest.IsMaster).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["partner", "contact"]);
+    public void TheCatalog_HasExactlyTheThreeMasters() =>
+        BuiltIns.Where(p => p.Manifest.IsMaster).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["partner", "contact", "item"]);
+
+    [Fact]
+    public void Item_HasTwoExtensibleModules_WithTheBaseFieldsOfTheDesign()
+    {
+        var p = Package("item");
+        p.Manifest.IsMaster.Should().BeTrue();
+        p.Groups.Select(g => g.Code).Should().Equal("steward");
+        p.Modules.Select(m => (m.Code, m.Key, m.Extensible, m.TitleField, Section: m.Section!.Resolve("zh-TW"))).Should().Equal(
+            ("item", "master-item", true, "name", "主檔"), ("style", "master-item-style", true, "name", "主檔"));
+        p.Modules.Should().OnlyContain(m => m.Permissions.Single().Group == "steward");
+
+        var item = p.Modules.Single(m => m.Code == "item");
+        item.Blocks.Should().ContainSingle().Which.Columns.Should().Be(4);
+        Fields(item).Should().Equal("no:text", "name:text", "itemtype:enum", "category:enum", "unit:text", "price:currency", "cost:currency",
+            "supplytype:enum", "style:reference", "active:boolean");
+        bool Required(string code) => Field(item, code).Config.TryGetProperty("required", out var r) && r.GetBoolean();
+        item.Blocks.Single().Fields.Where(f => Required(f.Code)).Select(f => f.Code).Should().Equal("no", "name", "itemType");
+        Field(item, "itemType").Options.Select(o => o.Code).Should().Equal("goods", "service");
+        Field(item, "itemType").Config.GetProperty("defaultValue").GetString().Should().Be("opt_goods");
+        Field(item, "category").Options.Select(o => o.Code).Should().Equal("raw", "part", "finished", "merchandise", "consumable");
+        Field(item, "supplyType").Options.Select(o => o.Code).Should().Equal("make", "buy");
+        Field(item, "style").Config.GetProperty("refTarget").GetProperty("key").GetString().Should().Be("style");
+        foreach (var money in new[] { "price", "cost" }) Field(item, money).Config.GetProperty("scale").GetInt32().Should().Be(0);
+        Field(item, "active").Config.GetProperty("defaultValue").GetBoolean().Should().BeTrue();
+
+        var style = p.Modules.Single(m => m.Code == "style");
+        Fields(style).Should().Equal("no:text", "name:text", "active:boolean");
+    }
+
+    /// <summary>服務品項不顯示供應方式（P0-6 的自動化部分）：套件的規則交給前後端共用語意的規則引擎評估。</summary>
+    [Theory]
+    [InlineData("service", true)]
+    [InlineData("goods", false)]
+    public void Item_HidesSupplyTypeForServices(string type, bool hidden)
+    {
+        var item = Package("item").Modules.Single(m => m.Code == "item");
+        var rule = item.Rules.Should().ContainSingle().Which;
+        rule.Kind.Should().Be(RuleKind.Visibility);
+        rule.Targets.Should().Equal("field:supplyType");
+
+        var itemType = new Field
+        {
+            Id = 1, Key = "f_1", Type = FieldType.Enum, Status = FieldStatus.Active, Config = new FieldConfig(),
+            Options = [new FieldOption { Id = 11, Active = true }, new FieldOption { Id = 12, Active = true }]
+        };
+        var supplyType = new Field { Id = 2, Key = "f_2", Type = FieldType.Enum, Status = FieldStatus.Active, Config = new FieldConfig() };
+        // 套件代號換成欄位 Id 與選項值（開啟時系統做的事）
+        var condition = rule.Condition.GetRawText().Replace("\"itemType\"", "1").Replace("opt_goods", "opt_11").Replace("opt_service", "opt_12");
+        var module = new Module
+        {
+            Blocks = [new Block { Id = 1, Fields = [itemType, supplyType] }],
+            Rules = [new Rule { Kind = rule.Kind, Active = rule.Active, Targets = ["field:2"], Condition = JsonDocument.Parse(condition).RootElement }]
+        };
+        var values = new Dictionary<string, JsonElement?> { ["f_1"] = JsonSerializer.SerializeToElement(type == "goods" ? "opt_11" : "opt_12") };
+
+        var outcome = RuleEngine.Evaluate(module, values, null, FieldTypeRegistry.CreateDefault(), new HashSet<string>(), new DateOnly(2026, 1, 1));
+
+        outcome.HiddenFieldIds.Contains(2).Should().Be(hidden);
+    }
+
+    [Fact]
+    public void Apps_UseTheItemMasterInsteadOfTheirOwnProductAndItem()
+    {
+        foreach (var id in new[] { "crm-sales", "inventory", "mes" })
+        {
+            var app = Package(id);
+            app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal("item", "style");
+            app.Modules.Select(m => m.Code).Should().NotContain(["product", "item"]);
+            app.Contributions.Where(c => c.Master == "item").Select(c => c.Module).Should().Equal("item", "style");
+            app.Contributions.Single(c => c is { Master: "item", Module: "style" }).Fields.Should().BeEmpty();
+        }
+        var references = new (string App, string Module, string Field, bool Guarded)[]
+        {
+            ("crm-sales", "quote-line", "product", false), ("crm-sales", "order-line", "product", false),
+            ("inventory", "po-line", "item", false), ("inventory", "receipt-line", "item", true), ("inventory", "shipment-line", "item", true),
+            ("inventory", "adjust-line", "item", true), ("inventory", "move", "item", true), ("mes", "workorder", "item", true),
+            ("mes", "line", "item", false), ("mes", "quote-line", "item", false), ("mes", "shipment", "item", true)
+        };
+        foreach (var (app, module, code, guarded) in references)
+        {
+            var config = Field(Package(app).Modules.Single(m => m.Code == module), code).Config;
+            var target = config.GetProperty("refTarget");
+            (target.GetProperty("app").GetString(), target.GetProperty("key").GetString()).Should().Be(("item", "item"), $"{app} {module}.{code}");
+            config.TryGetProperty("refGuard", out var guard).Should().Be(guarded, $"{app} {module}.{code}");
+            if (!guarded) continue;
+            guard.GetProperty("field").GetString().Should().Be("item/item.itemType");
+            guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
+        }
+        Package("crm-sales").Manifest.Version.Should().Be("1.6.0");
+        Package("inventory").Manifest.Version.Should().Be("1.4.0");
+        Package("mes").Manifest.Version.Should().Be("1.4.0");
+
+        // 業務看不到進價
+        Package("crm-sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
+            .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
+        Package("mes").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
+            .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
+    }
 
     [Fact]
     public void Crm_UsesTheMastersInsteadOfItsOwnCustomerAndContact()
     {
         var crm = Package("crm-sales");
-        crm.Manifest.Requires.Masters.Select(r => r.Id).Should().Equal("partner", "contact");
+        crm.Manifest.Requires.Masters.Select(r => r.Id).Should().Equal("partner", "contact", "item");
         crm.Manifest.Requires.Apps.Should().BeEmpty();
-        crm.Modules.Select(m => m.Code).Should().NotContain(["customer", "contact"]).And.Contain("product", "CRM 的產品維持原樣");
-        crm.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}").Should().Equal("partner/partner:crm", "contact/contact:crm");
+        crm.Modules.Select(m => m.Code).Should().NotContain(["customer", "contact", "product"]);
+        crm.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}").Should()
+            .Equal("partner/partner:crm", "contact/contact:crm", "item/item:crm", "item/style:crm");
         crm.Contributions[0].Fields.Select(f => f.Code).Should().Equal("industry", "fromLead");
         crm.Contributions[0].Permissions.Select(p => p.Group).Should().Equal("sales", "manager", "designer");   // 設計人員要讀客戶名稱（設計案）
         crm.Contributions[1].Permissions.Select(p => p.Group).Should().Equal("sales", "manager");

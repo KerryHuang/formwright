@@ -4,7 +4,7 @@
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "mes",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": {
    "zh-TW": "MES 生產製造",
    "en-US": "Manufacturing MES",
@@ -24,6 +24,13 @@
      "id": "partner",
      "modules": [
       "partner"
+     ]
+    },
+    {
+     "id": "item",
+     "modules": [
+      "item",
+      "style"
      ]
     }
    ]
@@ -682,6 +689,45 @@
        }
       },
       {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "品項",
+        "en-US": "Item",
+        "th": "สินค้า",
+        "vi": "Mặt hàng"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "isFilterable": true,
+        "fill": {
+         "mode": "default",
+         "map": [
+          {
+           "from": "item/item.no",
+           "to": "itemNo"
+          },
+          {
+           "from": "item/item.name",
+           "to": "itemName"
+          },
+          {
+           "from": "item/item.unit",
+           "to": "unit"
+          },
+          {
+           "from": "item/item.price",
+           "to": "price"
+          }
+         ]
+        }
+       }
+      },
+      {
        "code": "itemNo",
        "type": "text",
        "label": {
@@ -1199,6 +1245,45 @@
        }
       },
       {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "品項",
+        "en-US": "Item",
+        "th": "สินค้า",
+        "vi": "Mặt hàng"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "isFilterable": true,
+        "fill": {
+         "mode": "default",
+         "map": [
+          {
+           "from": "item/item.no",
+           "to": "itemNo"
+          },
+          {
+           "from": "item/item.name",
+           "to": "itemName"
+          },
+          {
+           "from": "item/item.unit",
+           "to": "unit"
+          },
+          {
+           "from": "item/item.price",
+           "to": "price"
+          }
+         ]
+        }
+       }
+      },
+      {
        "code": "itemNo",
        "type": "text",
        "label": {
@@ -1343,6 +1428,49 @@
           {
            "from": "order.dueDate",
            "to": "dueDate"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "品項",
+        "en-US": "Item",
+        "th": "สินค้า",
+        "vi": "Mặt hàng"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "required": true,
+        "showInList": true,
+        "isFilterable": true,
+        "refGuard": {
+         "field": "item/item.itemType",
+         "in": [
+          "goods"
+         ]
+        },
+        "fill": {
+         "mode": "default",
+         "map": [
+          {
+           "from": "item/item.no",
+           "to": "itemNo"
+          },
+          {
+           "from": "item/item.name",
+           "to": "itemName"
+          },
+          {
+           "from": "item/item.unit",
+           "to": "unit"
           }
          ]
         }
@@ -2895,6 +3023,30 @@
          "field": "workorder.status",
          "in": [
           "done"
+         ]
+        }
+       }
+      },
+      {
+       "code": "item",
+       "type": "reference",
+       "label": {
+        "zh-TW": "品項",
+        "en-US": "Item",
+        "th": "สินค้า",
+        "vi": "Mặt hàng"
+       },
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "key": "item",
+         "app": "item"
+        },
+        "isFilterable": true,
+        "refGuard": {
+         "field": "item/item.itemType",
+         "in": [
+          "goods"
          ]
         }
        }
@@ -5512,6 +5664,10 @@
      {
       "from": "quote-line.price",
       "to": "line.price"
+     },
+     {
+      "from": "quote-line.item",
+      "to": "line.item"
      }
     ]
    }
@@ -5669,7 +5825,6 @@
     {
      "id": "inventory",
      "modules": [
-      "item",
       "warehouse",
       "move"
      ]
@@ -5677,26 +5832,6 @@
    ],
    "onPartnerClosed": "skip",
    "fields": [
-    {
-     "module": "shipment",
-     "block": "main",
-     "code": "stockItem",
-     "type": "reference",
-     "label": {
-      "zh-TW": "庫存品項",
-      "en-US": "Stock item",
-      "th": "สินค้าคงคลัง",
-      "vi": "Mặt hàng tồn kho"
-     },
-     "config": {
-      "refTarget": {
-       "kind": "module",
-       "key": "item",
-       "app": "inventory"
-      },
-      "isFilterable": true
-     }
-    },
     {
      "module": "shipment",
      "block": "main",
@@ -5746,7 +5881,7 @@
          "to": "inventory/move.item",
          "from": {
           "side": "header",
-          "field": "shipment.stockItem"
+          "field": "shipment.item"
          }
         },
         {
@@ -5835,7 +5970,7 @@
         "value": "opt_shipped"
        },
        {
-        "field": "shipment.stockItem",
+        "field": "shipment.item",
         "op": "isEmpty"
        }
       ]
@@ -6026,6 +6161,202 @@
      "access": "hidden"
     }
    ]
+  },
+  {
+   "master": "item",
+   "module": "item",
+   "block": {
+    "code": "mes",
+    "name": {
+     "zh-TW": "MES",
+     "en-US": "MES",
+     "th": "MES",
+     "vi": "MES"
+    }
+   },
+   "fields": [],
+   "permissions": [
+    {
+     "group": "planner",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": true,
+      "edit": true,
+      "delete": false,
+      "printExport": true,
+      "pricing": true,
+      "approve": false
+     }
+    },
+    {
+     "group": "sales",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": true,
+      "pricing": true,
+      "approve": false
+     }
+    },
+    {
+     "group": "salesManager",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": true,
+      "pricing": true,
+      "approve": false
+     }
+    },
+    {
+     "group": "floor",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "maint",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "qa",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    }
+   ],
+   "fieldAccess": [
+    {
+     "field": "item/item.cost",
+     "group": "sales",
+     "access": "hidden"
+    }
+   ]
+  },
+  {
+   "master": "item",
+   "module": "style",
+   "block": {
+    "code": "mes",
+    "name": {
+     "zh-TW": "MES",
+     "en-US": "MES",
+     "th": "MES",
+     "vi": "MES"
+    }
+   },
+   "fields": [],
+   "permissions": [
+    {
+     "group": "planner",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": true,
+      "edit": true,
+      "delete": false,
+      "printExport": true,
+      "pricing": true,
+      "approve": false
+     }
+    },
+    {
+     "group": "sales",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": true,
+      "pricing": true,
+      "approve": false
+     }
+    },
+    {
+     "group": "salesManager",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": true,
+      "pricing": true,
+      "approve": false
+     }
+    },
+    {
+     "group": "floor",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "maint",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "qa",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    }
+   ],
+   "fieldAccess": []
   }
  ]
 }

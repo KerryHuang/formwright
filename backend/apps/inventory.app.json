@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "name": {
       "zh-TW": "進銷存",
       "en-US": "Inventory",
@@ -30,6 +30,13 @@
           "id": "contact",
           "modules": [
             "contact"
+          ]
+        },
+        {
+          "id": "item",
+          "modules": [
+            "item",
+            "style"
           ]
         }
       ]
@@ -74,229 +81,6 @@
     }
   ],
   "modules": [
-    {
-      "code": "item",
-      "key": "inv-item",
-      "name": {
-        "zh-TW": "品項",
-        "en-US": "Items",
-        "th": "สินค้า",
-        "vi": "Mặt hàng"
-      },
-      "kind": "standalone",
-      "titleField": "name",
-      "blocks": [
-        {
-          "code": "main",
-          "label": {
-            "zh-TW": "基本資料",
-            "en-US": "Details",
-            "th": "ข้อมูลพื้นฐาน",
-            "vi": "Thông tin cơ bản"
-          },
-          "collapsed": false,
-          "columns": 4,
-          "fields": [
-            {
-              "code": "no",
-              "type": "autonumber",
-              "label": {
-                "zh-TW": "品號",
-                "en-US": "Item no.",
-                "th": "รหัสสินค้า",
-                "vi": "Mã mặt hàng"
-              },
-              "config": {
-                "format": "ITM-{0000}",
-                "showInList": true,
-                "isFilterable": true
-              }
-            },
-            {
-              "code": "name",
-              "type": "text",
-              "label": {
-                "zh-TW": "名稱",
-                "en-US": "Name",
-                "th": "ชื่อ",
-                "vi": "Tên"
-              },
-              "config": {
-                "required": true,
-                "showInList": true,
-                "isFilterable": true
-              }
-            },
-            {
-              "code": "category",
-              "type": "enum",
-              "label": {
-                "zh-TW": "類別",
-                "en-US": "Category",
-                "th": "หมวดหมู่",
-                "vi": "Loại"
-              },
-              "config": {
-                "showInList": true,
-                "isFilterable": true
-              },
-              "options": [
-                {
-                  "code": "raw",
-                  "label": {
-                    "zh-TW": "原料",
-                    "en-US": "Raw material",
-                    "th": "วัตถุดิบ",
-                    "vi": "Nguyên liệu"
-                  },
-                  "color": "orange"
-                },
-                {
-                  "code": "part",
-                  "label": {
-                    "zh-TW": "零件",
-                    "en-US": "Part",
-                    "th": "ชิ้นส่วน",
-                    "vi": "Linh kiện"
-                  },
-                  "color": "blue"
-                },
-                {
-                  "code": "finished",
-                  "label": {
-                    "zh-TW": "成品",
-                    "en-US": "Finished goods",
-                    "th": "สินค้าสำเร็จรูป",
-                    "vi": "Thành phẩm"
-                  },
-                  "color": "green"
-                },
-                {
-                  "code": "consumable",
-                  "label": {
-                    "zh-TW": "耗材",
-                    "en-US": "Consumable",
-                    "th": "วัสดุสิ้นเปลือง",
-                    "vi": "Vật tư tiêu hao"
-                  },
-                  "color": "grey"
-                }
-              ]
-            },
-            {
-              "code": "unit",
-              "type": "text",
-              "label": {
-                "zh-TW": "單位",
-                "en-US": "Unit",
-                "th": "หน่วย",
-                "vi": "Đơn vị"
-              },
-              "config": {
-                "showInList": true
-              }
-            },
-            {
-              "code": "price",
-              "type": "currency",
-              "label": {
-                "zh-TW": "參考單價",
-                "en-US": "Reference price",
-                "th": "ราคาอ้างอิง",
-                "vi": "Đơn giá tham khảo"
-              },
-              "config": {
-                "scale": 0,
-                "showInList": true
-              }
-            },
-            {
-              "code": "safetyStock",
-              "type": "decimal",
-              "label": {
-                "zh-TW": "安全庫存",
-                "en-US": "Safety stock",
-                "th": "สต็อกขั้นต่ำ",
-                "vi": "Tồn kho an toàn"
-              },
-              "config": {
-                "scale": 2
-              }
-            },
-            {
-              "code": "active",
-              "type": "boolean",
-              "label": {
-                "zh-TW": "使用中",
-                "en-US": "Active",
-                "th": "ใช้งานอยู่",
-                "vi": "Đang dùng"
-              },
-              "config": {
-                "defaultValue": true,
-                "showInList": true
-              }
-            }
-          ]
-        }
-      ],
-      "icon": "inventory_2",
-      "section": { "zh-TW": "進銷存基本資料", "en-US": "Inventory master data", "th": "ข้อมูลพื้นฐานการซื้อขายและคลังสินค้า", "vi": "Dữ liệu cơ bản mua bán tồn kho" },
-      "permissions": [
-        {
-          "group": "buyer",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": true,
-            "edit": true,
-            "delete": true,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "keeper",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": false,
-            "edit": false,
-            "delete": false,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "manager",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": true,
-            "edit": true,
-            "delete": true,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "viewer",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": false,
-            "edit": false,
-            "delete": false,
-            "printExport": false,
-            "pricing": false,
-            "approve": false
-          }
-        }
-      ]
-    },
     {
       "code": "warehouse",
       "key": "inv-warehouse",
@@ -840,7 +624,8 @@
               "config": {
                 "refTarget": {
                   "kind": "module",
-                  "key": "item"
+                  "key": "item",
+                  "app": "item"
                 },
                 "required": true,
                 "showInList": true,
@@ -848,15 +633,15 @@
                   "mode": "default",
                   "map": [
                     {
-                      "from": "item.name",
+                      "from": "item/item.name",
                       "to": "itemName"
                     },
                     {
-                      "from": "item.unit",
+                      "from": "item/item.unit",
                       "to": "unit"
                     },
                     {
-                      "from": "item.price",
+                      "from": "item/item.cost",
                       "to": "price"
                     }
                   ]
@@ -1228,7 +1013,8 @@
               "config": {
                 "refTarget": {
                   "kind": "module",
-                  "key": "item"
+                  "key": "item",
+                  "app": "item"
                 },
                 "required": true,
                 "showInList": true,
@@ -1236,13 +1022,19 @@
                   "mode": "default",
                   "map": [
                     {
-                      "from": "item.name",
+                      "from": "item/item.name",
                       "to": "itemName"
                     },
                     {
-                      "from": "item.unit",
+                      "from": "item/item.unit",
                       "to": "unit"
                     }
+                  ]
+                },
+                "refGuard": {
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
                   ]
                 }
               }
@@ -1645,7 +1437,8 @@
               "config": {
                 "refTarget": {
                   "kind": "module",
-                  "key": "item"
+                  "key": "item",
+                  "app": "item"
                 },
                 "required": true,
                 "showInList": true,
@@ -1653,17 +1446,23 @@
                   "mode": "default",
                   "map": [
                     {
-                      "from": "item.name",
+                      "from": "item/item.name",
                       "to": "itemName"
                     },
                     {
-                      "from": "item.unit",
+                      "from": "item/item.unit",
                       "to": "unit"
                     },
                     {
-                      "from": "item.price",
+                      "from": "item/item.price",
                       "to": "price"
                     }
+                  ]
+                },
+                "refGuard": {
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
                   ]
                 }
               }
@@ -2067,7 +1866,8 @@
               "config": {
                 "refTarget": {
                   "kind": "module",
-                  "key": "item"
+                  "key": "item",
+                  "app": "item"
                 },
                 "required": true,
                 "showInList": true,
@@ -2075,9 +1875,15 @@
                   "mode": "default",
                   "map": [
                     {
-                      "from": "item.name",
+                      "from": "item/item.name",
                       "to": "itemName"
                     }
+                  ]
+                },
+                "refGuard": {
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
                   ]
                 }
               }
@@ -2182,11 +1988,18 @@
               "config": {
                 "refTarget": {
                   "kind": "module",
-                  "key": "item"
+                  "key": "item",
+                  "app": "item"
                 },
                 "required": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "refGuard": {
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
+                  ]
+                }
               }
             },
             {
@@ -3519,6 +3332,158 @@
             "delete": false,
             "printExport": true,
             "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "item",
+      "module": "item",
+      "block": {
+        "code": "inventory",
+        "name": {
+          "zh-TW": "進銷存",
+          "en-US": "Inventory",
+          "th": "ระบบซื้อขายและคลังสินค้า",
+          "vi": "Mua bán và tồn kho"
+        }
+      },
+      "fields": [
+        {
+          "code": "safetyStock",
+          "type": "decimal",
+          "label": {
+            "zh-TW": "安全庫存",
+            "en-US": "Safety stock",
+            "th": "สต็อกขั้นต่ำ",
+            "vi": "Tồn kho an toàn"
+          },
+          "config": {
+            "scale": 2
+          }
+        }
+      ],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "item",
+      "module": "style",
+      "block": {
+        "code": "inventory",
+        "name": {
+          "zh-TW": "進銷存",
+          "en-US": "Inventory",
+          "th": "ระบบซื้อขายและคลังสินค้า",
+          "vi": "Mua bán và tồn kho"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
             "approve": false
           }
         }

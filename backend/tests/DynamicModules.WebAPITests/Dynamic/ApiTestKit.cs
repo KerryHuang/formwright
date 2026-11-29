@@ -74,4 +74,42 @@ internal static class ApiTestKit
             throw new HttpRequestException($"建立往來對象失敗 {(int)res.StatusCode}：{await res.Content.ReadAsStringAsync()}");
         return (await JsonOf(res)).GetProperty("id").GetInt64();
     }
+
+    /// <summary>內建共用主檔品項的模組鍵（品項與款式，pb0）。</summary>
+    public const string ItemModule = "master-item", StyleModule = "master-item-style";
+
+    /// <summary>模組欄位的 zh-TW 標籤 → 欄位鍵（f_&lt;Id&gt;）。</summary>
+    public static async Task<Dictionary<string, string>> FieldsByLabel(HttpClient c, string moduleKey)
+    {
+        var module = await JsonOf(await c.GetAsync($"{Base}/modules/{moduleKey}"));
+        return module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("key").GetString()!);
+    }
+
+    /// <summary>
+    /// 在內建共用主檔品項建一筆記錄，回傳 id。品號沒給就產一個；品項類型用畫面上的名稱（實物、服務）。
+    /// 內建 CRM、進銷存、MES 的單據都選這裡的品項。
+    /// </summary>
+    public static async Task<long> ItemAsync(HttpClient c, string name, string? no = null, decimal? price = null, decimal? cost = null,
+        string? unit = null, string type = "實物", long? style = null)
+    {
+        var module = await JsonOf(await c.GetAsync($"{Base}/modules/{ItemModule}"));
+        var fields = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
+        JsonElement Field(string label) => fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label);
+        string Key(string label) => Field(label).GetProperty("key").GetString()!;
+        var values = new Dictionary<string, object>
+        {
+            [Key("品號")] = no ?? "T-" + Guid.NewGuid().ToString("N")[..8], [Key("名稱")] = name,
+            [Key("品項類型")] = Field("品項類型").GetProperty("options").EnumerateArray()
+                .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == type).GetProperty("value").GetString()!
+        };
+        if (price is { } p) values[Key("參考售價")] = p;
+        if (cost is { } k) values[Key("進價")] = k;
+        if (unit is not null) values[Key("單位")] = unit;
+        if (style is { } s) values[Key("所屬款式")] = s;
+        var res = await c.PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", new { values });
+        if (!res.IsSuccessStatusCode)
+            throw new HttpRequestException($"建立品項失敗 {(int)res.StatusCode}：{await res.Content.ReadAsStringAsync()}");
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
 }

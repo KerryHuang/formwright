@@ -1,0 +1,444 @@
+{
+  "format": "formwright-app",
+  "formatVersion": 7,
+  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
+  "manifest": {
+    "id": "item",
+    "kind": "master",
+    "version": "1.0.0",
+    "name": {
+      "zh-TW": "品項",
+      "en-US": "Items",
+      "th": "สินค้า",
+      "vi": "Mặt hàng"
+    },
+    "description": {
+      "zh-TW": "銷售、採購、庫存、生產共用的品項與款式，各積木包在自己的區塊加欄位",
+      "en-US": "Items and styles shared by sales, purchasing, inventory and production; each block pack adds its own fields in its own section",
+      "th": "สินค้าและแบบสินค้าที่ใช้ร่วมกันทั้งฝ่ายขาย จัดซื้อ คลัง และผลิต แต่ละชุดบล็อกเพิ่มฟิลด์ในส่วนของตัวเอง",
+      "vi": "Mặt hàng và kiểu mẫu dùng chung cho bán hàng, mua hàng, kho và sản xuất; mỗi gói khối thêm trường trong phần riêng"
+    },
+    "icon": "category"
+  },
+  "groups": [
+    {
+      "code": "steward",
+      "name": {
+        "zh-TW": "品項管理員",
+        "en-US": "Item stewards",
+        "th": "ผู้ดูแลข้อมูลสินค้า",
+        "vi": "Quản lý dữ liệu mặt hàng"
+      }
+    }
+  ],
+  "modules": [
+    {
+      "code": "item",
+      "key": "master-item",
+      "name": {
+        "zh-TW": "品項",
+        "en-US": "Items",
+        "th": "สินค้า",
+        "vi": "Mặt hàng"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "section": {
+        "zh-TW": "主檔",
+        "en-US": "Master data",
+        "th": "ข้อมูลหลัก",
+        "vi": "Dữ liệu chủ"
+      },
+      "icon": "category",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "text",
+              "label": {
+                "zh-TW": "品號",
+                "en-US": "Item no.",
+                "th": "รหัสสินค้า",
+                "vi": "Mã mặt hàng"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "itemType",
+              "type": "enum",
+              "label": {
+                "zh-TW": "品項類型",
+                "en-US": "Item type",
+                "th": "ประเภทสินค้า",
+                "vi": "Loại mặt hàng"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_goods",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "goods",
+                  "label": {
+                    "zh-TW": "實物",
+                    "en-US": "Goods",
+                    "th": "สินค้า",
+                    "vi": "Hàng hóa"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "service",
+                  "label": {
+                    "zh-TW": "服務",
+                    "en-US": "Service",
+                    "th": "บริการ",
+                    "vi": "Dịch vụ"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "category",
+              "type": "enum",
+              "label": {
+                "zh-TW": "分類",
+                "en-US": "Category",
+                "th": "หมวดหมู่",
+                "vi": "Phân loại"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "raw",
+                  "label": {
+                    "zh-TW": "原料",
+                    "en-US": "Raw material",
+                    "th": "วัตถุดิบ",
+                    "vi": "Nguyên liệu"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "part",
+                  "label": {
+                    "zh-TW": "零件",
+                    "en-US": "Part",
+                    "th": "ชิ้นส่วน",
+                    "vi": "Linh kiện"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "finished",
+                  "label": {
+                    "zh-TW": "成品",
+                    "en-US": "Finished goods",
+                    "th": "สินค้าสำเร็จรูป",
+                    "vi": "Thành phẩm"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "merchandise",
+                  "label": {
+                    "zh-TW": "商品",
+                    "en-US": "Merchandise",
+                    "th": "สินค้าซื้อมาขายไป",
+                    "vi": "Hàng thương mại"
+                  },
+                  "color": "purple"
+                },
+                {
+                  "code": "consumable",
+                  "label": {
+                    "zh-TW": "耗材",
+                    "en-US": "Consumable",
+                    "th": "วัสดุสิ้นเปลือง",
+                    "vi": "Vật tư tiêu hao"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "unit",
+              "type": "text",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "price",
+              "type": "currency",
+              "label": {
+                "zh-TW": "參考售價",
+                "en-US": "Reference sales price",
+                "th": "ราคาขายอ้างอิง",
+                "vi": "Giá bán tham khảo"
+              },
+              "config": {
+                "scale": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "cost",
+              "type": "currency",
+              "label": {
+                "zh-TW": "進價",
+                "en-US": "Cost",
+                "th": "ต้นทุน",
+                "vi": "Giá vốn"
+              },
+              "config": {
+                "scale": 0
+              }
+            },
+            {
+              "code": "supplyType",
+              "type": "enum",
+              "label": {
+                "zh-TW": "供應方式",
+                "en-US": "Supply method",
+                "th": "วิธีจัดหา",
+                "vi": "Phương thức cung ứng"
+              },
+              "config": {
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "make",
+                  "label": {
+                    "zh-TW": "自製",
+                    "en-US": "Make",
+                    "th": "ผลิตเอง",
+                    "vi": "Tự sản xuất"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "buy",
+                  "label": {
+                    "zh-TW": "外購",
+                    "en-US": "Buy",
+                    "th": "จัดซื้อ",
+                    "vi": "Mua ngoài"
+                  },
+                  "color": "orange"
+                }
+              ]
+            },
+            {
+              "code": "style",
+              "type": "reference",
+              "label": {
+                "zh-TW": "所屬款式",
+                "en-US": "Style",
+                "th": "แบบสินค้า",
+                "vi": "Kiểu mẫu"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "style"
+                },
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "kind": "visibility",
+          "targets": [
+            "field:supplyType"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "itemType",
+            "op": "ne",
+            "value": "opt_service"
+          }
+        }
+      ],
+      "views": [],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    },
+    {
+      "code": "style",
+      "key": "master-item-style",
+      "name": {
+        "zh-TW": "款式",
+        "en-US": "Styles",
+        "th": "แบบสินค้า",
+        "vi": "Kiểu mẫu"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "section": {
+        "zh-TW": "主檔",
+        "en-US": "Master data",
+        "th": "ข้อมูลหลัก",
+        "vi": "Dữ liệu chủ"
+      },
+      "icon": "style",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "text",
+              "label": {
+                "zh-TW": "款式代號",
+                "en-US": "Style code",
+                "th": "รหัสแบบ",
+                "vi": "Mã kiểu"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "rules": [],
+      "views": [],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    }
+  ]
+}
