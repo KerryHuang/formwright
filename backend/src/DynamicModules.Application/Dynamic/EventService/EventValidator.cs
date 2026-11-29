@@ -270,7 +270,7 @@ public class EventValidator(
 
     /// <summary>
     /// #5：目標記錄在簽核鎖定狀態時，寫入後盾只放行解鎖那一筆「之後」的變動。同一個自動動作裡把目標轉出鎖定狀態的效果（同目標、同參照），
-    /// 它自己與排在它前面的效果改鎖定欄位會讓整次儲存失敗，存檔時提醒（不擋：目標沒鎖定時照常可用）。狀態不是常數的對應判不出去向，不提醒。
+    /// 它自己與排在它前面的效果改鎖定欄位會讓整次儲存失敗；最後一個狀態對應又設回鎖定狀態時，這個動作裡改鎖定欄位都會失敗。存檔時提醒（不擋：目標沒鎖定時照常可用）。狀態不是常數的對應判不出去向，不提醒。
     /// </summary>
     private async Task WarnLockedChangesAsync(EventDefinition def, List<string> warnings, CancellationToken ct)
     {
@@ -281,14 +281,19 @@ public class EventValidator(
             var locked = await locks.ForModuleAsync(target, null, ct);
             if (locked.FieldIds.Count == 0) continue;
             var effects = group.ToList();
-            var unlock = effects.FindIndex(fx => (fx.Set ?? []).Any(s => s.To == wf.StatusFieldId
-                && ApprovalEventCrossCheck.OptionOf(s.Const) is { } to && !locked.IsLockedState(to)));
+            var states = effects.SelectMany((fx, i) => (fx.Set ?? []).Where(s => s.To == wf.StatusFieldId)
+                .Select(s => (Index: i, To: ApprovalEventCrossCheck.OptionOf(s.Const)))).ToList();
+            var unlock = states.FindIndex(s => s.To is { } to && !locked.IsLockedState(to));
             if (unlock < 0) continue;
-            foreach (var fx in effects.Take(unlock + 1))
+            // 後盾只在最後狀態不鎖定時認解鎖界線：最後又設回鎖定狀態時，界線之後的修改一樣被擋
+            var relock = locked.IsLockedState(states[^1].To) ? effects[states[^1].Index] : null;
+            var unlocking = effects[states[unlock].Index];
+            foreach (var fx in relock is null ? effects.Take(states[unlock].Index + 1) : effects)
                 foreach (var field in (fx.Set ?? []).Where(s => locked.FieldIds.Contains(s.To))
                     .Select(s => target.Blocks.SelectMany(b => b.Fields).First(f => f.Id == s.To)))
-                    warnings.Add(messages.Get(requestLocale.Current, MessageText.EventLockedFieldWarning,
-                        fx.Code, field.LabelI18n.Resolve(requestLocale.Current), effects[unlock].Code));
+                    warnings.Add(messages.Get(requestLocale.Current,
+                        relock is null ? MessageText.EventLockedFieldWarning : MessageText.EventRelockedFieldWarning,
+                        fx.Code, field.LabelI18n.Resolve(requestLocale.Current), (relock ?? unlocking).Code));
         }
     }
 

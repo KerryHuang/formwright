@@ -276,6 +276,21 @@ public class ApprovalLockTests : ApprovalTestBase
             .Should().ContainSingle().Which.Should().Contain("效果 a").And.Contain("效果 b");
     }
 
+    /// <summary>後盾只看最後狀態：解鎖後又轉回鎖定狀態，整個動作裡的鎖定欄位修改都會被擋。</summary>
+    [Fact]
+    public async Task Event_UnlockThenRelock_Warns_AndFails()
+    {
+        var po = await ApprovedPo();
+        (await EventWarnings("relock",
+            UpdateVia("a", _r.Module, _r.ExtraRef, Const(_r.Status, DraftValue)),
+            UpdateVia("b", _r.Module, _r.ExtraRef, Const(_r.Discount, "7")),
+            UpdateVia("c", _r.Module, _r.ExtraRef, Const(_r.Status, $"\"opt_{_r.Partial}\""))))
+            .Should().ContainSingle().Which.Should().Contain("效果 b").And.Contain("效果 c");
+
+        (await NewExtra(po.Id, 100)).IsSuccess.Should().BeFalse();
+        Num(po.Id, _r.Discount).Should().Be(0);
+    }
+
     [Fact]
     public async Task Event_UnlockFirstThenChange_NoWarning_AndRuns()
     {

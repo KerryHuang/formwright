@@ -109,7 +109,7 @@ public static class MessageText
         // 模組選單分區（名稱多語設計 §9 第 4 點；模組設計器其餘驗證訊息仍是字面值）
         ModuleSectionZhRequired = nameof(ModuleSectionZhRequired),
         // 自動動作在解鎖前改簽核鎖定欄位的提醒（#5）
-        EventLockedFieldWarning = nameof(EventLockedFieldWarning),
+        EventLockedFieldWarning = nameof(EventLockedFieldWarning), EventRelockedFieldWarning = nameof(EventRelockedFieldWarning),
         // 甘特設定的驗證錯誤（鍵同 Domain 的 TaskGanttConfigErrors）
         TaskGanttConfigFormat = nameof(TaskGanttConfigFormat), TaskGanttConfigRequired = nameof(TaskGanttConfigRequired),
         TaskGanttConfigVersion = nameof(TaskGanttConfigVersion), TaskGanttGroupByInvalid = nameof(TaskGanttGroupByInvalid),
@@ -591,6 +591,10 @@ public static class MessageText
             "Effect {0}: while the target record is approval-locked this action will fail as a whole. Locked field \"{1}\" can only be changed by another effect placed after effect {2}, which moves the status out of the lock",
             "เอฟเฟกต์ {0}: เมื่อระเบียนปลายทางถูกล็อกจากการอนุมัติ การกระทำนี้จะล้มเหลวทั้งหมด ฟิลด์ที่ล็อก \"{1}\" แก้ได้เฉพาะในเอฟเฟกต์อื่นที่อยู่หลังเอฟเฟกต์ {2} ซึ่งเปลี่ยนสถานะออกจากการล็อก",
             "Hiệu ứng {0}: khi bản ghi đích đang bị khóa do phê duyệt, hành động này sẽ thất bại toàn bộ. Trường bị khóa \"{1}\" chỉ sửa được bằng một hiệu ứng khác đặt sau hiệu ứng {2}, hiệu ứng chuyển trạng thái ra khỏi khóa"),
+        [EventRelockedFieldWarning] = ("效果 {0}：目標記錄簽核鎖定時，這個動作會整個失敗——效果 {2} 最後又把狀態設成鎖定狀態，鎖定欄位「{1}」在這個動作裡不能改",
+            "Effect {0}: while the target record is approval-locked this action will fail as a whole. Effect {2} sets the status back to a locked state, so locked field \"{1}\" cannot be changed in this action",
+            "เอฟเฟกต์ {0}: เมื่อระเบียนปลายทางถูกล็อกจากการอนุมัติ การกระทำนี้จะล้มเหลวทั้งหมด เอฟเฟกต์ {2} ตั้งสถานะกลับเป็นสถานะล็อก ฟิลด์ที่ล็อก \"{1}\" จึงแก้ในการกระทำนี้ไม่ได้",
+            "Hiệu ứng {0}: khi bản ghi đích đang bị khóa do phê duyệt, hành động này sẽ thất bại toàn bộ. Hiệu ứng {2} đặt trạng thái trở lại trạng thái khóa nên trường bị khóa \"{1}\" không sửa được trong hành động này"),
         [ExportMeasureLabelTooManyLocales] = ("報表「{0}」的量值 {1} 的名稱已有 {2} 個語系但沒有繁中，匯出要補上繁中會超過 {2} 個語系的上限，請先補上繁中或刪掉一個語系",
             "The name of measure {1} in report \"{0}\" already has {2} languages but no Traditional Chinese. Exporting must add Traditional Chinese, which would exceed the limit of {2} languages. Add Traditional Chinese or remove a language first",
             "ชื่อของค่าวัด {1} ในรายงาน \"{0}\" มีครบ {2} ภาษาแล้วแต่ไม่มีภาษาจีนตัวเต็ม การส่งออกต้องเพิ่มภาษาจีนตัวเต็มซึ่งจะเกินขีดจำกัด {2} ภาษา โปรดเพิ่มภาษาจีนตัวเต็มหรือลบภาษาหนึ่งออกก่อน",

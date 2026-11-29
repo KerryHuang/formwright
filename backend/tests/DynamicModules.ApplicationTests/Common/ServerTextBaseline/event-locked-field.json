@@ -4,5 +4,11 @@
     "en-US": "Effect {0}: while the target record is approval-locked this action will fail as a whole. Locked field \"{1}\" can only be changed by another effect placed after effect {2}, which moves the status out of the lock",
     "th": "เอฟเฟกต์ {0}: เมื่อระเบียนปลายทางถูกล็อกจากการอนุมัติ การกระทำนี้จะล้มเหลวทั้งหมด ฟิลด์ที่ล็อก \"{1}\" แก้ได้เฉพาะในเอฟเฟกต์อื่นที่อยู่หลังเอฟเฟกต์ {2} ซึ่งเปลี่ยนสถานะออกจากการล็อก",
     "vi": "Hiệu ứng {0}: khi bản ghi đích đang bị khóa do phê duyệt, hành động này sẽ thất bại toàn bộ. Trường bị khóa \"{1}\" chỉ sửa được bằng một hiệu ứng khác đặt sau hiệu ứng {2}, hiệu ứng chuyển trạng thái ra khỏi khóa"
+  },
+  "EventRelockedFieldWarning": {
+    "zh-TW": "效果 {0}：目標記錄簽核鎖定時，這個動作會整個失敗——效果 {2} 最後又把狀態設成鎖定狀態，鎖定欄位「{1}」在這個動作裡不能改",
+    "en-US": "Effect {0}: while the target record is approval-locked this action will fail as a whole. Effect {2} sets the status back to a locked state, so locked field \"{1}\" cannot be changed in this action",
+    "th": "เอฟเฟกต์ {0}: เมื่อระเบียนปลายทางถูกล็อกจากการอนุมัติ การกระทำนี้จะล้มเหลวทั้งหมด เอฟเฟกต์ {2} ตั้งสถานะกลับเป็นสถานะล็อก ฟิลด์ที่ล็อก \"{1}\" จึงแก้ในการกระทำนี้ไม่ได้",
+    "vi": "Hiệu ứng {0}: khi bản ghi đích đang bị khóa do phê duyệt, hành động này sẽ thất bại toàn bộ. Hiệu ứng {2} đặt trạng thái trở lại trạng thái khóa nên trường bị khóa \"{1}\" không sửa được trong hành động này"
   }
 }
