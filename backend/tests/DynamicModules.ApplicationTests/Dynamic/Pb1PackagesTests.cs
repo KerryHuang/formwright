@@ -7,7 +7,7 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
-/// <summary>pb1 D-18：內建積木包的取消類狀態、來源明細（lineTrace）與採購轉進貨的明細條件。</summary>
+/// <summary>pb1 D-18：內建積木包的取消類狀態、來源明細（lineTrace）與採購轉進貨的明細條件（pb3 起是庫存對採購的整合轉換）。</summary>
 public class Pb1PackagesTests
 {
     private static readonly Lazy<AppCatalog> Catalog = new(() => AppCatalog.Load(AppCatalog.DefaultDirectory));
@@ -17,7 +17,8 @@ public class Pb1PackagesTests
     [Theory]
     [InlineData("crm", "2.0.0", new[] { "design-case.cancelled" })]
     [InlineData("sales", "1.0.0", new[] { "order.cancelled" })]
-    [InlineData("inventory", "1.5.0", new[] { "po.cancelled", "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
+    [InlineData("purchase", "1.0.0", new[] { "po.cancelled" })]
+    [InlineData("inventory", "2.0.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
     [InlineData("production", "2.0.0", new[] { "workorder.cancelled", "shipment.cancelled" })]
     public void CancelledStates_AreFlagged(string id, string version, string[] expected)
     {
@@ -34,7 +35,12 @@ public class Pb1PackagesTests
     [InlineData("inventory", "receipt-line", "sourceLine", "po-line")]
     public void SourceLineFields_AreListedLineTrace(string id, string module, string code, string target)
     {
-        var field = Package(id).Modules.Single(m => m.Code == module).Blocks.SelectMany(b => b.Fields).Single(f => f.Code == code);
+        // 庫存的進貨明細來源明細是對採購的整合欄位（pb3 D-05）
+        var p = Package(id);
+        var field = p.Modules.Single(m => m.Code == module).Blocks.SelectMany(b => b.Fields).Where(f => f.Code == code)
+            .Select(f => (f.Type, f.Label, f.Config))
+            .Concat(p.Integrations.SelectMany(i => i.Fields).Where(f => f.Module == module && f.Code == code).Select(f => (f.Type, f.Label, f.Config)))
+            .Should().ContainSingle().Subject;
 
         field.Type.Should().Be(FieldType.Reference);
         field.Label.Resolve("zh-TW").Should().Be("來源明細");
@@ -48,9 +54,11 @@ public class Pb1PackagesTests
     [Fact]
     public void PoToReceipt_ConvertsOnlyGoodsLines()
     {
-        var where = Package("inventory").Conversions.Single(c => c.Code == "inv-po-to-receipt").Lines!.Where!;
+        var conversion = Package("inventory").Integrations.Single(i => i.Code == "fromPurchase").Conversions!.Single(c => c.Code == "inv-po-to-receipt");
+        var where = conversion.Lines!.Where!;
 
-        (where.Via, where.Field).Should().Be(("po-line.item", "item/item.itemType"));
+        (conversion.Source, conversion.Target).Should().Be(("purchase/po", "receipt"));
+        (where.Via, where.Field).Should().Be(("purchase/po-line.item", "item/item.itemType"));
         where.In.Should().Equal("goods");
     }
 }

@@ -6,14 +6,14 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 /// <summary>
 /// Demo 的預設指派版儀表板：登入後首頁就有內容。卡片全部引用 <see cref="DemoReports"/> 的示範報表（真實查詢結果），不寫死任何數字。
 /// 業務儀表板給業務主管與業務（同一張，業務只看到自己的訂單所以數字不同），底部放內建報表「各負責人負載」；設備儀表板給保養與現場人員
-/// （保養費用卡片現場人員沒有金額權限，顯示無權限，其他卡片正常）；品質儀表板給品保，生產儀表板給生管與現場，進銷存儀表板給進銷存三個群組。MIS（admin）全部都看得到。
+/// （保養費用卡片現場人員沒有金額權限，顯示無權限，其他卡片正常）；品質儀表板給品保，生產儀表板給生管與現場，庫存與採購儀表板給營運管理、倉管、採購三個群組。MIS（admin）全部都看得到。
 /// 名稱與卡片標題四語（th、vi 為機器翻譯，待母語者校對）；繁中名稱是衝突檢查的依據（<see cref="DemoPreflight"/>）；順序就是 Sequence。
 /// </summary>
 public static class DemoDashboards
 {
     /// <summary>繁中名稱（衝突檢查用）。</summary>
     public const string Sales = "業務儀表板", Equipment = "設備與保養儀表板", Quality = "品質儀表板", Crm = "客戶開發儀表板",
-        Production = "生產儀表板", Inventory = "進銷存儀表板";
+        Production = "生產儀表板", Inventory = "庫存與採購儀表板";
 
     /// <param name="ReportName">引用的報表繁中名稱（<see cref="DemoReports.Spec.Name"/> 或套件報表的名稱）；是引用鍵，不顯示。</param>
     /// <param name="Title">多語卡片標題；null 時顯示報表名稱。</param>
@@ -66,7 +66,7 @@ public static class DemoDashboards
             new("商機階段分布", "donut", 0, 0, 5, 4, Plain, null),
             new("各業務訂單金額（未稅）", "bar", 5, 0, 7, 4, Plain, null),
         ]),
-        // 引用「生產」「進銷存」套件自帶的報表
+        // 引用「生產」「庫存」「採購」套件自帶的報表（庫存餘額、月別進出量屬庫存；採購單狀態、供應商採購金額屬採購）
         new(DemoText.Of(Production, "Production dashboard", "แดชบอร์ดการผลิต", "Bảng điều khiển sản xuất"), ["planner", "floor", "mis"],
         [
             new("工令狀態分布", "donut", 0, 0, 4, 4, Plain, null),
@@ -74,7 +74,7 @@ public static class DemoDashboards
             new("逾期未完工工令", "table", 0, 4, 6, 4, Plain, null),
             new("月別出貨量", "bar", 6, 4, 6, 4, Plain, null),
         ]),
-        new(DemoText.Of(Inventory, "Inventory dashboard", "แดชบอร์ดคลังสินค้า", "Bảng điều khiển kho"), ["ops-manager", "warehouse", "purchasing", "mis"],
+        new(DemoText.Of(Inventory, "Inventory and purchasing dashboard", "แดชบอร์ดคลังสินค้าและการจัดซื้อ", "Bảng điều khiển kho hàng và mua hàng"), ["ops-manager", "warehouse", "purchasing", "mis"],
         [
             new("庫存餘額（品項 × 倉庫）", "table", 0, 0, 6, 4, Plain, null),
             new("月別進出量", "bar", 6, 0, 6, 4, Plain, null),

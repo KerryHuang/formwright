@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// <summary>
 /// 任務看板的示範資料（看板設計 §4）：業務與倉管人員的個人任務，給主管範圍（部屬的任務）示範。全部虛構。
 /// 每個任務都由負責人自己建立（不產生「指派給你」通知）；到期日相對 plan.Today，建立與後續變更都在昨天上班時間內。
-/// 「整理樣品櫃」建立後清空負責人，留下「未指派、建立者是部屬」的情況；「確認標準軸承庫存」掛在進銷存的倉庫記錄（主倉）上，
+/// 「整理樣品櫃」建立後清空負責人，留下「未指派、建立者是部屬」的情況；「確認標準軸承庫存」掛在庫存的倉庫記錄（主倉）上，
 /// 業務主管讀不到那個模組，示範「相關記錄（無權限查看）」。
 /// 業務主管另建兩個看板：「業務部負載」（依負責人、不分享）與「業務部任務」（依狀態、分享給業務部）。
 /// </summary>
@@ -74,7 +74,7 @@ public sealed class TaskBoardScenario : IDemoScenario
         plan.Run(Next(), "sales02", "任務 整理樣品櫃 清空負責人", (ctx, ct) =>
             ctx.Sender.Send(new UpdateTaskRequest(cabinet.Id, JsonSerializer.SerializeToElement(new { assigneeUserId = (string?)null })), ct));
 
-        // 掛在進銷存倉庫記錄上（業務一在查詢群組裡讀得到、業務主管讀不到）
+        // 掛在庫存倉庫記錄上（業務一在查詢群組裡讀得到、業務主管讀不到）
         if (plan.Records.TryGetValue("inv-warehouse", out var warehouses) && warehouses.Count > MainWarehouse)
         {
             var warehouse = warehouses[MainWarehouse];

@@ -8,40 +8,52 @@ using FluentAssertions;
 namespace DynamicModules.ApplicationTests.Dynamic;
 
 /// <summary>
-/// 內建應用程式「進銷存」（apps/inventory.app.json）的載入驗證：AppCatalog 啟動載入通過（含 V3、V4 引用層、
-/// 套件內事件圖無環、allowHiddenSource、列印範本欄位引用），以及權限與四語系這些設計上的約定。
+/// 內建應用程式「庫存」（apps/inventory.app.json）與「採購」（apps/purchase.app.json，pb3 從原本的進銷存拆出）的載入驗證：
+/// AppCatalog 啟動載入通過（含 V3、V4 引用層、套件內事件圖無環、allowHiddenSource、列印範本欄位引用），以及權限與四語系這些設計上的約定。
 /// </summary>
 public class InventoryPackageTests
 {
     private static readonly Lazy<AppPackageData> Package = new(() =>
         AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "inventory"));
 
+    private static readonly Lazy<AppPackageData> Purchase = new(() =>
+        AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "purchase"));
+
     [Fact]
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
         p.FormatVersion.Should().Be(13, "取消類狀態、明細追溯與明細條件要格式 13（pb1）");
-        p.Manifest.Requires.Apps.Should().BeEmpty("進銷存不依賴其他應用程式");
+        p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(10, "供應商、客戶、品項改用共用主檔");
+        p.Modules.Should().HaveCount(8, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
+
+        var purchase = Purchase.Value;
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((13, "1.0.0"));
+        purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
+        AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
+        purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
+        purchase.Modules.Single(m => m.Code == "po").Blocks.SelectMany(b => b.Fields).Select(f => f.Code).Should().NotContain("warehouse", "D-04");
     }
 
     [Fact]
     public void SuppliersAndCustomers_AreThePartnerMaster_AndContactsTheContactMaster()
     {
-        // s2d-1f（共用主檔設計 §11.3）：供應商、客戶改為往來對象（角色供應商或客戶），聯絡人改用共用主檔聯絡人
+        // s2d-1f（共用主檔設計 §11.3）：供應商、客戶改為往來對象（角色供應商或客戶），聯絡人改用共用主檔聯絡人（pb3 起只有採購依賴聯絡人）
         var p = Package.Value;
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "contact:contact", "item:item,style");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "item:item,style");
+        Purchase.Value.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}")
+            .Should().Equal("partner:partner", "contact:contact", "item:item,style");
         p.Modules.Select(m => m.Code).Should().NotContain(["supplier", "customer", "item"], "品項改用共用主檔（pb0）");
-        foreach (var (module, field, roles) in new[]
+        foreach (var (pkg, module, field, roles) in new[]
                  {
-                     ("po", "supplier", new[] { "supplier", "both" }), ("receipt", "supplier", new[] { "supplier", "both" }),
-                     ("shipment", "customer", new[] { "customer", "both" })
+                     (Purchase.Value, "po", "supplier", new[] { "supplier", "both" }), (p, "receipt", "supplier", new[] { "supplier", "both" }),
+                     (p, "shipment", "customer", new[] { "customer", "both" })
                  })
         {
-            var config = p.Modules.Single(m => m.Code == module).Blocks.SelectMany(b => b.Fields).Single(f => f.Code == field).Config;
+            var config = pkg.Modules.Single(m => m.Code == module).Blocks.SelectMany(b => b.Fields).Single(f => f.Code == field).Config;
             var target = config.GetProperty("refTarget");
             (target.GetProperty("kind").GetString(), target.GetProperty("key").GetString(), target.GetProperty("app").GetString())
                 .Should().Be(("module", "partner", "partner"), $"{module}.{field}");
@@ -49,10 +61,9 @@ public class InventoryPackageTests
             config.GetProperty("refGuard").GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(roles, $"{module}.{field}");
         }
 
-        p.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}").Should().Equal("partner/partner:inventory", "contact/contact:inventory", "item/item:inventory", "item/style:inventory");
-        p.Contributions[0].Block.Name.Resolve("zh-TW").Should().Be("進銷存");
+        p.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}").Should().Equal("partner/partner:inventory", "item/item:inventory", "item/style:inventory");
+        p.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "庫存");
         p.Contributions[0].Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("shipAddress:Text");
-        p.Contributions[1].Fields.Should().BeEmpty("聯絡人只授予權限");
         foreach (var c in p.Contributions.Where(c => c.Master != "item"))
         {
             c.Permissions.Select(x => x.Group).Should().Equal("buyer", "keeper", "manager");
@@ -62,6 +73,16 @@ public class InventoryPackageTests
         }
         p.Contributions.Should().OnlyContain(c => c.Permissions.All(x => !x.Privileges.Delete && !x.Privileges.Approve),
             "主檔（含品項、款式）的刪除與核准留給 steward（pb0 主控裁決 2026-11-29）");
+
+        var purchase = Purchase.Value;
+        purchase.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}")
+            .Should().Equal("partner/partner:purchase", "contact/contact:purchase", "item/item:purchase", "item/style:purchase");
+        purchase.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "採購" && c.Fields.Count == 0);
+        purchase.Contributions.Should().OnlyContain(c => c.Permissions.Select(x => x.Group).SequenceEqual(new[] { "buyer", "manager", "viewer" })
+            && c.Permissions.All(x => !x.Privileges.Delete && !x.Privileges.Approve));
+        foreach (var c in purchase.Contributions)
+            c.Permissions.Single(x => x.Group == "viewer").Privileges.Should().Match<PrivilegesDto>(
+                x => x.Read && !x.Add && !x.Edit && x.Pricing == (c.Master == "item"), "採購查詢：品項唯讀含看價，往來對象、聯絡人唯讀（D-12）");
     }
 
     [Fact]
@@ -72,9 +93,15 @@ public class InventoryPackageTests
             "inv-receipt-post", "inv-receipt-cancel", "inv-shipment-post", "inv-shipment-cancel", "inv-adjust-post", "inv-adjust-cancel");
         p.Checks.Should().ContainSingle().Which.Code.Should().Be("inv-no-negative-stock");
         p.Ledgers.Should().ContainSingle().Which.Module.Should().Be("move");
-        p.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-po-to-receipt");
-        p.Reports.Should().HaveCount(5);
-        p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet", "inv-po-sheet");
+        p.Conversions.Should().BeEmpty("採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）");
+        var fromPurchase = p.Integrations.Should().ContainSingle().Subject;
+        (fromPurchase.Code, fromPurchase.OnPartnerClosed).Should().Be(("fromPurchase", "skip"));
+        fromPurchase.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-po-to-receipt");
+        fromPurchase.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("receipt.fromPo", "receipt-line.sourceLine");
+        p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer");
+        p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet");
+        Purchase.Value.Reports.Select(r => r.Code).Should().BeEquivalentTo("invPoStatus", "invPurchaseBySupplier");
+        Purchase.Value.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-po-sheet");
         // 效果只寫入庫存異動，而庫存異動沒有任何事件：事件圖無環（validator 也會擋，這裡把設計前提釘住）
         p.Events.SelectMany(e => e.Effects).Should().OnlyContain(x => x.Target == "move");
         p.Events.Should().NotContain(e => e.Source == "move");
@@ -99,10 +126,12 @@ public class InventoryPackageTests
         p.FieldAccess.Should().BeEmpty("事件來源欄位沒有被隱藏，不需要 allowHiddenSource");
     }
 
-    [Fact]
-    public void EveryLabel_HasAllFourLocales()
+    [Theory]
+    [InlineData("inventory")]
+    [InlineData("purchase")]
+    public void EveryLabel_HasAllFourLocales(string id)
     {
-        var p = Package.Value;
+        var p = id == "purchase" ? Purchase.Value : Package.Value;
         var texts = new List<(string Where, I18nText Text)> { ("manifest.name", p.Manifest.Name), ("manifest.description", p.Manifest.Description!) };
         texts.AddRange(p.Groups.Select(g => ($"group {g.Code}", g.Name)));
         foreach (var m in p.Modules)
@@ -122,6 +151,14 @@ public class InventoryPackageTests
         texts.AddRange(p.Events.Select(e => ($"event {e.Code}", e.Name)));
         texts.AddRange(p.Checks.SelectMany(c => new[] { ($"check {c.Code}", c.Name), ($"check {c.Code} message", c.Message) }));
         texts.AddRange(p.Conversions.Select(c => ($"conversion {c.Code}", c.Name)));
+        texts.AddRange(p.Groups.Select(g => ($"group {g.Code}", g.Name)));
+        texts.AddRange(p.Contributions.Select(c => ($"contribution {c.Master}/{c.Module}", c.Block.Name)));
+        foreach (var i in p.Integrations)
+        {
+            texts.Add(($"integration {i.Code}", i.Name));
+            texts.AddRange(i.Fields.Select(f => ($"integration {i.Code} field {f.Module}.{f.Code}", f.Label)));
+            texts.AddRange((i.Conversions ?? []).Select(c => ($"integration {i.Code} conversion {c.Code}", c.Name)));
+        }
         texts.AddRange(p.PrintTemplates.Select(t => ($"print {t.Code}", t.Name)));
         texts.AddRange(p.ApprovalFlows.Select(f => ($"flow {f.Code}", f.Name)));
         texts.AddRange(p.ApprovalFlows.SelectMany(f => f.Nodes!.Where(n => n.Name is not null).Select(n => ($"flow {f.Code} node {n.Id}", n.Name!))));
@@ -144,7 +181,7 @@ public class InventoryPackageTests
     [Fact]
     public void PoFlows_LargeThenMedium_DirectBelow()
     {
-        var p = Package.Value;
+        var p = Purchase.Value;
         var po = p.Workflows.Single(w => w.Module == "po");
         var entry = po.Transitions.Where(t => t.Approval is not null).Should().ContainSingle().Subject;
         (entry.From, entry.To, entry.Approval!.Required, entry.Approval.NoMatch).Should().Be(("draft", "confirmed", true, "direct"), "小額直接確認");
@@ -181,11 +218,11 @@ public class InventoryPackageTests
     public void PoWorkflow_CancelledIsEditable_ClosedStaysReadOnly()
     {
         // 已取消可從草稿直接進入；不標可編輯會被判成「不簽就進鎖定狀態」（簽核設計 §20.4 第 6 條）；唯讀不變
-        var po = Package.Value.Workflows.Single(w => w.Module == "po");
+        var po = Purchase.Value.Workflows.Single(w => w.Module == "po");
         var cancelled = po.States.Single(s => s.Option == "cancelled");
         (cancelled.Editable, cancelled.ReadOnly).Should().Be((true, true));
         po.States.Where(s => s.Option != "cancelled").Should().OnlyContain(s => s.Editable == null);
         po.States.Single(s => s.Option == "closed").ReadOnly.Should().BeTrue();
-        AppPackageValidator.Validate(Package.Value).Errors.Should().BeEmpty();
+        AppPackageValidator.Validate(Purchase.Value).Errors.Should().BeEmpty();
     }
 }

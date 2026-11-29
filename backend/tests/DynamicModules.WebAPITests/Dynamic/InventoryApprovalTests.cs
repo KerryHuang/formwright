@@ -8,9 +8,9 @@ using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建進銷存（apps/inventory.app.json 1.2.0）的採購單預設簽核流程（簽核 a5c）：草稿 → 已確認 需簽核，
+/// 內建採購（apps/purchase.app.json；1.2.0 到 pb3 之前在進銷存）的採購單預設簽核流程（簽核 a5c）：草稿 → 已確認 需簽核，
 /// 未稅小計 100000 以上走兩關（採購主管、總經理）、10000 以上走一關、不到門檻送出即確認（門檻不含稅，稅率改了不影響簽幾關）。
-/// 組織（全部虛構）：總部〔主管 sales03〕→ 營運部〔主管 ops01〕→ 採購部〔主管空缺，成員 sales01 = 採購〕；進銷存主管群組 = manager01。
+/// 組織（全部虛構）：總部〔主管 sales03〕→ 營運部〔主管 ops01〕→ 採購部〔主管空缺，成員 sales01 = 採購〕；採購主管群組 = manager01。
 /// 品項單價 1000、稅率 5%：數量 4 → 未稅 4,000（直接確認）、40 → 40,000（一關）、110 → 110,000（兩關）。
 /// </summary>
 [Trait("Category", "Postgres")]
@@ -222,7 +222,7 @@ public class InventoryApprovalTests : IDisposable
 
         (await rig.SubmitPoAsync(buyer, draft)).StatusCode.Should().Be(HttpStatusCode.Created);
         var current = (await rig.CurrentApprovalAsync(Id(draft)))!.Value;
-        OpenAssignees(current).Should().Equal([Manager], "發起人沒有部門：交給流程的備援，進銷存主管群組");
+        OpenAssignees(current).Should().Equal([Manager], "發起人沒有部門：交給流程的備援，採購主管群組");
         current.GetProperty("actions").EnumerateArray()
             .Select(a => a.TryGetProperty("comment", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()! : "")
             .Should().Contain(c => c.Contains("找不到簽核人") && c.Contains("備援"));
@@ -301,10 +301,11 @@ public class InventoryApprovalTests : IDisposable
     }
 
     [Fact]
-    public async Task Export_Inventory_HasBothFlows()
+    public async Task Export_Purchase_HasBothFlows()
     {
+        // pb3 起採購單與簽核流程在採購積木包
         await ArrangeAsync(withOrganization: false);
-        var res = await _admin.GetAsync($"{Apps}/inventory/export");
+        var res = await _admin.GetAsync($"{Apps}/purchase/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
         exported.GetProperty("formatVersion").GetInt32().Should().Be(13, "匯出寫目前格式（格式 13：取消類狀態）");

@@ -27,7 +27,10 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     /// <summary>共用主檔往來對象與聯絡人的對照（符號 partner/partner.name 之類）；沒有任何開啟的應用程式用到主檔時是 null。</summary>
     public DemoContext? Masters { get; set; }
 
-    /// <summary>「進銷存」應用程式的對照（模組代碼 customer、shipment 等與生產重名，所以另放一份）；沒有開啟時是 null。</summary>
+    /// <summary>「採購」應用程式的對照（採購單 po、po-line）；沒有開啟時是 null。</summary>
+    public DemoContext? Purchase { get; set; }
+
+    /// <summary>「庫存」應用程式的對照（模組代碼 shipment 等與生產重名，所以另放一份）；沒有開啟時是 null。</summary>
     public DemoContext? Inventory { get; set; }
 
     /// <summary>「品質檢驗」範本的對照（模組代號 item、line 等與其他應用程式重名，所以另放一份）；沒有開啟時是 null。</summary>

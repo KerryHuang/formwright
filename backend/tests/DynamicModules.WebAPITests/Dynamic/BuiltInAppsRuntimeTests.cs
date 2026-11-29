@@ -7,9 +7,9 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建 CRM、MES、進銷存三個套件同時開啟時共用往來對象的執行期行為（s2d-1f 審查建議）：貢獻欄位只給貢獻者的群組看、
-/// 關閉應用程式後權限收回與欄位凍結、單據的角色守衛、進銷存倉管與查詢群組對往來對象的權限。
-/// 群組一律對應到 DemoPeople 的示範群組：採購 buyer01、倉管 keeper01、進銷存主管 ops01、查詢 planner01，MES 業務 sales01；CRM 的群組新建、沒有成員。
+/// 內建 CRM、MES、庫存（含採購）幾個套件同時開啟時共用往來對象的執行期行為（s2d-1f 審查建議）：貢獻欄位只給貢獻者的群組看、
+/// 關閉應用程式後權限收回與欄位凍結、單據的角色守衛、庫存倉管與查詢群組對往來對象的權限。
+/// 群組一律對應到 DemoPeople 的示範群組：採購 buyer01、倉管 keeper01、庫存主管 ops01、查詢 planner01，MES 業務 sales01；CRM 的群組新建、沒有成員。
 /// </summary>
 public class BuiltInAppsRuntimeTests : IDisposable
 {
@@ -67,7 +67,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         return await c.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = fresh.GetProperty("rowVersion").GetString() });
     }
 
-    /// <summary>一家客戶，客戶開發的產業、銷售的信用等級與進銷存的出貨地址都有值。</summary>
+    /// <summary>一家客戶，客戶開發的產業、銷售的信用等級與庫存的出貨地址都有值。</summary>
     private async Task<long> FullPartnerAsync()
     {
         var (k, fields) = await PartnerSchemaAsync();
@@ -76,7 +76,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
             [k["名稱"]] = "晨曦機械", [k["角色"]] = OptionOf(fields, "角色", "客戶"), [k["產業"]] = OptionOf(fields, "產業", "製造"),
             [k["信用等級"]] = OptionOf(fields, "信用等級", "A")
         };
-        if (k.TryGetValue("出貨地址", out var address)) values[address] = "示範市中正路 20 號";   // 進銷存沒開時沒有這個欄位
+        if (k.TryGetValue("出貨地址", out var address)) values[address] = "示範市中正路 20 號";   // 庫存沒開時沒有這個欄位
         var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{Partner}/records", new { values });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return (await JsonOf(res)).GetProperty("id").GetInt64();
@@ -95,7 +95,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         buyer.Should().Contain([k["名稱"], k["出貨地址"]]).And.NotContain([k["產業"], k["信用等級"], k["網站"]], "採購看不到客戶開發的產業與銷售的信用等級");
 
         var sales = await ValuesSeenAsync(_rig.App.AsUser(MesSales), id);
-        sales.Should().Contain([k["名稱"], k["信用等級"]]).And.NotContain([k["出貨地址"], k["產業"]], "銷售業務看不到進銷存的出貨地址與客戶開發的產業");
+        sales.Should().Contain([k["名稱"], k["信用等級"]]).And.NotContain([k["出貨地址"], k["產業"]], "銷售業務看不到庫存的出貨地址與客戶開發的產業");
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         (await PutPartnerAsync(_rig.App.AsUser(Keeper), customer, new() { [k["電話"]] = "02-5550-1000" })).StatusCode
             .Should().Be(HttpStatusCode.Forbidden, "倉管對往來對象只讀");
         (await _rig.App.AsUser(Viewer).GetAsync($"{Base}/records/{customer}")).StatusCode
-            .Should().Be(HttpStatusCode.NotFound, "進銷存查詢群組只讀品項與倉庫，不讀往來對象；沒有讀取權時與記錄不存在回應相同（a3d）");
+            .Should().Be(HttpStatusCode.NotFound, "庫存查詢群組只讀品項與倉庫，不讀往來對象；沒有讀取權時與記錄不存在回應相同（a3d）");
         (await _rig.App.AsUser(Buyer).GetAsync($"{Base}/records/{customer}")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
@@ -160,37 +160,38 @@ public class BuiltInAppsRuntimeTests : IDisposable
         var supplier = await inv.SupplierAsync("昌盛鋼鐵");
         var item = await inv.ItemAsync("傳動軸");
         var warehouse = await inv.WarehouseAsync("A", "主倉");
-        var po = await ConfirmedPoWithWarehouseAsync(inv, supplier, item, warehouse);
+        var receiptFields = await inv.F("receipt");
+        var po = await ConfirmedPoAsync(inv, supplier, item);
         var lineId = po.GetProperty("details").GetProperty(inv.Key("po-line"))[0].GetProperty("id").GetInt64();
         var url = $"{Base}/records/{InventoryRig.Id(po)}/conversions/inv-po-to-receipt/convert";
-        var body = new { lines = new[] { new { sourceLineId = lineId, quantity = 5 } } };
+        var values = new Dictionary<string, object> { [receiptFields["入庫倉"]] = warehouse };
+        var body = new { values, lines = new[] { new { sourceLineId = lineId, quantity = 5 } } };
 
-        // 對照：預定入庫倉有效、供應商角色合法時，轉換成功
+        // 對照：轉換時選的入庫倉有效、供應商角色合法時，轉換成功
         var ok = await _rig.Admin.PostAsJsonAsync(url, body);
         ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
 
         // 另一張同條件的採購單，角色後來被改成客戶：只有供應商守衛會擋（入庫倉有效）
-        var po2 = await ConfirmedPoWithWarehouseAsync(inv, supplier, item, warehouse);
+        var po2 = await ConfirmedPoAsync(inv, supplier, item);
         var line2 = po2.GetProperty("details").GetProperty(inv.Key("po-line"))[0].GetProperty("id").GetInt64();
         var flip = await PutPartnerAsync(_rig.Admin, supplier, new() { [k["角色"]] = OptionOf(fields, "角色", "客戶") });
         flip.StatusCode.Should().Be(HttpStatusCode.OK, await flip.Content.ReadAsStringAsync());
 
         var res = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{InventoryRig.Id(po2)}/conversions/inv-po-to-receipt/convert",
-            new { lines = new[] { new { sourceLineId = line2, quantity = 5 } } });
+            new { values, lines = new[] { new { sourceLineId = line2, quantity = 5 } } });
         var text = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
-        var receiptFields = await inv.F("receipt");
         text.Should().Contain(receiptFields["供應商"], "錯誤落在進貨單的供應商欄位").And.Contain("目標記錄的狀態不符", "是角色守衛訊息");
         text.Should().NotContain(receiptFields["入庫倉"], "入庫倉有效，不應有錯");
     }
 
-    private async Task<JsonElement> ConfirmedPoWithWarehouseAsync(InventoryRig inv, long supplier, long item, long warehouse)
+    private async Task<JsonElement> ConfirmedPoAsync(InventoryRig inv, long supplier, long item)
     {
         var h = await inv.F("po");
         var l = await inv.F("po-line");
         var draft = await InventoryRig.PostOk(_rig.Admin, $"{Base}/modules/{inv.Key("po")}/records", new
         {
-            values = new Dictionary<string, object> { [h["供應商"]] = supplier, [h["預定入庫倉"]] = warehouse },
+            values = new Dictionary<string, object> { [h["供應商"]] = supplier },
             details = new Dictionary<string, object[]>
             {
                 [inv.Key("po-line")] = [new { values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = 5 } }]
@@ -310,7 +311,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
     public async Task CrmSales_ReadingAPartner_DoesNotSeeWhatSalesAndInventoryContributed()
     {
         await OpenCrmForSalesAsync();
-        // 銷售、生產與進銷存的群組都不對應到 sales01 所在、有往來對象權限的群組
+        // 銷售、生產與庫存的群組都不對應到 sales01 所在、有往來對象權限的群組
         await _rig.OpenOkAsync("sales", Map(("sales", "floor")));
         await _rig.OpenOkAsync("production", Map(("sales", "floor")));
         await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(

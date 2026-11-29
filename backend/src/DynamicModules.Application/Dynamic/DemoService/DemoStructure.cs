@@ -68,6 +68,8 @@ public sealed class DemoStructure(
             // 銷售查詢對到生管：工令選來源訂單要讀得到訂單（不看價）
             (DemoCatalog.SalesAppId, [("sales", "sales"), ("manager", "sales-manager"), ("viewer", "planner")]),
             (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")]),
+            // 採購查詢對到倉管：倉管從採購單轉進貨要讀得到採購單（含單價）
+            (DemoCatalog.PurchaseAppId, [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "warehouse")]),
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
             (DemoCatalog.QualityInspectionAppId, [("qa", "qa")]),
             (DemoCatalog.EventRegistrationAppId, [("events", "sales")])
@@ -106,6 +108,7 @@ public sealed class DemoStructure(
             BeginStep = () => ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports),
             Crm = new DemoContext(today, sender, opened[DemoCatalog.CrmAppId], groupIds),
             Sales = new DemoContext(today, sender, opened[DemoCatalog.SalesAppId], groupIds),
+            Purchase = new DemoContext(today, sender, opened[DemoCatalog.PurchaseAppId], groupIds),
             Inventory = new DemoContext(today, sender, opened[DemoCatalog.InventoryAppId], groupIds),
             QualityInspection = new DemoContext(today, sender, opened[DemoCatalog.QualityInspectionAppId], groupIds),
             EventRegistration = new DemoContext(today, sender, opened[DemoCatalog.EventRegistrationAppId], groupIds),

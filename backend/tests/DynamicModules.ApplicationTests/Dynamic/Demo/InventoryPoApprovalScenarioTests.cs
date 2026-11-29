@@ -20,7 +20,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 [Collection(DemoGeneratedCollection.Name)]
 public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
 {
-    private const string Po = "inv-po";
+    private const string Po = "pur-po";
     private const decimal MediumFrom = 10000, LargeFrom = 100000;
 
     private sealed record PoRow(DynamicRecordResponse Record, string Status, decimal Total);   // Total 是未稅小計（門檻比對的欄位）
@@ -56,7 +56,7 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
         var db = fx.Host.Db.Context;
-        var flow = await db.Set<ApprovalFlow>().AsNoTracking().SingleAsync(f => f.Key == InventoryScenario.GraphExampleKey);
+        var flow = await db.Set<ApprovalFlow>().AsNoTracking().SingleAsync(f => f.Key == PurchaseScenario.GraphExampleKey);
         flow.Active.Should().BeFalse("範例只給設計頁與試算，不影響既有送簽情境");
         flow.CurrentVersionId.Should().NotBeNull("已發布第 1 版");
         flow.NameI18n.Resolve("zh-TW").Should().Be("採購單（流程圖範例）");
@@ -75,7 +75,7 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
 
         var others = await db.Set<ApprovalFlow>().AsNoTracking().Where(f => f.ToOptionId == flow.ToOptionId && f.Key != flow.Key).ToListAsync();
         others.Should().OnlyContain(f => f.Active, "既有兩條關卡格式流程維持啟用");
-        (await Instances()).Should().NotContain(i => i.FlowKey == InventoryScenario.GraphExampleKey);
+        (await Instances()).Should().NotContain(i => i.FlowKey == PurchaseScenario.GraphExampleKey);
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     {
         // 流程圖設計 §13 第 5 點、U24 移除：套件格式 9 收流程圖，停用的範例流程照常匯出，不再略過並警告
         fx.Generated();
-        var result = await fx.As("admin", new ExportAppRequest("inventory"));
+        var result = await fx.As("admin", new ExportAppRequest("purchase"));
 
         result.IsSuccess.Should().BeTrue(result.Message);
         var export = (AppExportResult)result.Data!;
@@ -91,7 +91,7 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         using var package = System.Text.Json.JsonDocument.Parse(export.File.Content);
         package.RootElement.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var example = package.RootElement.GetProperty("approvalFlows").EnumerateArray()
-            .Single(f => f.GetProperty("code").GetString() == InventoryScenario.GraphExampleKey);
+            .Single(f => f.GetProperty("code").GetString() == PurchaseScenario.GraphExampleKey);
         example.GetProperty("active").GetBoolean().Should().BeFalse();
         example.GetProperty("shape").GetString().Should().Be("graph");
         example.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("kind").GetString())

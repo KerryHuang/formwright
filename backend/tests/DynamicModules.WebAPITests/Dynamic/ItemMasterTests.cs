@@ -12,8 +12,8 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// 共用主檔品項（apps/item.app.json）與改用它的內建積木包（共用主檔設計 §5.3、§11；方法名前綴 P0_n 是驗收案例編號）。
-/// 群組對應：銷售 sales→sales（sales01）、manager→sales-manager（manager01）；進銷存 buyer→purchasing（buyer01）、
-/// keeper→warehouse（keeper01）、manager→ops-manager（ops01）、viewer→design（designer01）；
+/// 群組對應：銷售 sales→sales（sales01）、manager→sales-manager（manager01）；庫存與採購 buyer→purchasing（buyer01）、
+/// keeper→warehouse（keeper01，只有庫存）、manager→ops-manager（ops01）、viewer→design（designer01）；
 /// MES sales→floor（floor01）、salesManager→qa（qa01）、planner→planner（planner01），其餘略過。
 /// </summary>
 public class ItemMasterTests : IDisposable
@@ -40,6 +40,7 @@ public class ItemMasterTests : IDisposable
         ["crm"] = [("sales", "sales"), ("manager", "sales-manager"), ("designer", null)],
         ["sales"] = [("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)],
         ["inventory"] = [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "design")],
+        ["purchase"] = [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "design")],
         ["production"] = [("sales", "floor"), ("salesManager", "qa"), ("planner", "planner"), ("floor", null), ("maint", null), ("qa", null)]
     };
 
@@ -123,9 +124,9 @@ public class ItemMasterTests : IDisposable
 
     // ---- 單據 ----
 
-    private async Task<JsonElement> PoAsync(HttpClient c, long item) => await Created(await DocAsync(c, "inv-po",
+    private async Task<JsonElement> PoAsync(HttpClient c, long item) => await Created(await DocAsync(c, "pur-po",
         new() { ["供應商"] = await PartnerAsync(_admin, "鑫盛五金" + Guid.NewGuid().ToString("N")[..4], "供應商") },
-        "inv-po-line", new() { ["品項"] = item, ["數量"] = 1 }));
+        "pur-po-line", new() { ["品項"] = item, ["數量"] = 1 }));
 
     private async Task<HttpResponseMessage> ReceiptAsync(long item, long warehouse) => await DocAsync(_admin, "inv-receipt",
         new() { ["供應商"] = await PartnerAsync(_admin, "鑫盛鋼鐵" + Guid.NewGuid().ToString("N")[..4], "供應商"), ["入庫倉"] = warehouse },
@@ -251,12 +252,13 @@ public class ItemMasterTests : IDisposable
     public async Task P0_7_PriceAndCost_FillSeparately()
     {
         await Open("sales");
+        await Open("purchase");
         await Open("inventory");
         var item = await PartAsync(price: 100, cost: 60);
         var warehouse = await WarehouseAsync();
 
         var po = await PoAsync(_admin, item);
-        Num(LineOf(po, "inv-po-line"), (await FieldsByLabel(_admin, "inv-po-line"))["單價"]).Should().Be(60m);
+        Num(LineOf(po, "pur-po-line"), (await FieldsByLabel(_admin, "pur-po-line"))["單價"]).Should().Be(60m);
         var shipment = await Created(await ShipmentAsync(item, warehouse));
         Num(LineOf(shipment, "inv-shipment-line"), (await FieldsByLabel(_admin, "inv-shipment-line"))["單價"]).Should().Be(100m);
         foreach (var kind in new[] { "quote", "order" })
@@ -275,6 +277,7 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_9_StyleListsItsItems_AndIsNotPickable()
     {
+        await Open("purchase");
         await Open("inventory");
         var style = await CreateAsync(StyleModule, new() { ["名稱"] = "經典款" });
         var b1 = await ItemAsync(_admin, "經典款 藍", "B-1", style: style);
@@ -285,7 +288,7 @@ public class ItemMasterTests : IDisposable
         var related = await JsonOf(await _admin.GetAsync($"{Base}/records/{style}/related/{tab.GetProperty("fieldId").GetInt64()}/paged?page=1&size=20"));
         related.GetProperty("items").EnumerateArray().Select(Id).Should().BeEquivalentTo([b1, b2]);
 
-        var candidates = await Candidates("inv-po-line", "品項");
+        var candidates = await Candidates("pur-po-line", "品項");
         candidates.Should().Contain("經典款 藍").And.Contain("經典款 紅").And.NotContain("\"經典款\"");
     }
 
@@ -348,6 +351,7 @@ public class ItemMasterTests : IDisposable
     public async Task P0_12_SalesAndPurchase_CanPickServiceItems()
     {
         await Open("sales");
+        await Open("purchase");
         await Open("inventory");
         var service = await ServiceAsync();
 
@@ -416,7 +420,7 @@ public class ItemMasterTests : IDisposable
             values = new Dictionary<string, object> { [f["名稱"]] = "改名" }, rowVersion = current.GetProperty("rowVersion").GetString()
         })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        var seen = await Get(As("designer01"), item);   // 進銷存檢視者
+        var seen = await Get(As("designer01"), item);   // 庫存檢視者
         Str(seen, f["名稱"]).Should().Be("示範品");
         Has(seen, f["參考售價"]).Should().BeFalse();
         Has(seen, f["進價"]).Should().BeFalse();
@@ -426,10 +430,11 @@ public class ItemMasterTests : IDisposable
         (await As("sales01").PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", NewItem("P-2"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    /// <summary>g1 是群組「業務」（sales01），同時對應銷售 sales 與進銷存 buyer。</summary>
+    /// <summary>g1 是群組「業務」（sales01），同時對應銷售 sales 與庫存、採購的 buyer。</summary>
     private async Task OpenWithOneGroupForBoth()
     {
         await Open("sales");
+        await Open("purchase", ("buyer", "sales"), ("manager", "ops-manager"), ("viewer", null));
         await Open("inventory", ("buyer", "sales"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", null));
     }
 
@@ -440,7 +445,7 @@ public class ItemMasterTests : IDisposable
         var item = await PartAsync();
 
         (await SeesCost("sales01", item)).Should().BeFalse();
-        (await SeesCost("ops01", item)).Should().BeTrue("對照：進銷存主管看得到");
+        (await SeesCost("ops01", item)).Should().BeTrue("對照：庫存主管看得到");
     }
 
     [Fact]
@@ -492,8 +497,8 @@ public class ItemMasterTests : IDisposable
         salesBody.Should().Contain($"欄位 {FieldId("進價")} ").And.NotContain("7351");
 
         var po = await PoAsync(As("sales01"), item);
-        var line = await FieldsByLabel(_admin, "inv-po-line");
-        var saved = LineOf(await Get(_admin, Id(po)), "inv-po-line");
+        var line = await FieldsByLabel(_admin, "pur-po-line");
+        var saved = LineOf(await Get(_admin, Id(po)), "pur-po-line");
         Str(saved, line["品名"]).Should().Be("示範品");
         Has(saved, line["單價"]).Should().BeFalse("帶值不帶出看不到的欄位");
 
@@ -501,8 +506,8 @@ public class ItemMasterTests : IDisposable
         long LineFieldId(string label) => long.Parse(line[label]["f_".Length..]);
         var viaRef = new Dictionary<string, object?>(definition)
         {
-            ["mainModuleKey"] = "inv-po",
-            ["child"] = new { moduleKey = "inv-po-line", linkFieldId = LineFieldId("採購單") },
+            ["mainModuleKey"] = "pur-po",
+            ["child"] = new { moduleKey = "pur-po-line", linkFieldId = LineFieldId("採購單") },
             ["groups"] = new object[] { new { field = new { source = "child", fieldId = LineFieldId("品名"), viaFieldId = (long?)null }, bucket = (string?)null } },
             ["measures"] = new object[] { new { id = "cost", kind = "sum", field = new { source = "child", fieldId = FieldId("進價"), viaFieldId = (long?)LineFieldId("品項") }, condition = (object?)null } }
         };

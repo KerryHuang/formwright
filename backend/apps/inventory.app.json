@@ -4,18 +4,18 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "1.5.0",
+    "version": "2.0.0",
     "name": {
-      "zh-TW": "進銷存",
+      "zh-TW": "庫存",
       "en-US": "Inventory",
-      "th": "ระบบซื้อขายและคลังสินค้า",
-      "vi": "Mua bán và tồn kho"
+      "th": "คลังสินค้า",
+      "vi": "Kho hàng"
     },
     "description": {
-      "zh-TW": "品項、倉庫、採購、進貨、出貨、盤點與庫存餘額，庫存不會透支",
-      "en-US": "Items, warehouses, purchasing, receiving, shipping, stock counts and balances that never go negative",
-      "th": "สินค้า คลังสินค้า การจัดซื้อ การรับ การส่ง การตรวจนับ และยอดคงเหลือที่ไม่ติดลบ",
-      "vi": "Mặt hàng, kho, mua hàng, nhập, xuất, kiểm kê và tồn kho không bao giờ âm"
+      "zh-TW": "倉庫、進貨、出貨、盤點與庫存餘額，庫存不會透支",
+      "en-US": "Warehouses, receiving, shipping, stock counts and balances that never go negative",
+      "th": "คลังสินค้า การรับ การส่ง การตรวจนับ และยอดคงเหลือที่ไม่ติดลบ",
+      "vi": "Kho, nhập, xuất, kiểm kê và tồn kho không bao giờ âm"
     },
     "icon": "inventory",
     "requires": {
@@ -24,12 +24,6 @@
           "id": "partner",
           "modules": [
             "partner"
-          ]
-        },
-        {
-          "id": "contact",
-          "modules": [
-            "contact"
           ]
         },
         {
@@ -46,37 +40,37 @@
     {
       "code": "buyer",
       "name": {
-        "zh-TW": "進銷存採購",
+        "zh-TW": "庫存採購",
         "en-US": "Inventory buyer",
-        "th": "ฝ่ายจัดซื้อ",
-        "vi": "Nhân viên mua hàng"
+        "th": "ฝ่ายจัดซื้อคลังสินค้า",
+        "vi": "Mua hàng Kho hàng"
       }
     },
     {
       "code": "keeper",
       "name": {
-        "zh-TW": "進銷存倉管",
+        "zh-TW": "庫存倉管",
         "en-US": "Inventory keeper",
         "th": "เจ้าหน้าที่คลังสินค้า",
-        "vi": "Thủ kho"
+        "vi": "Thủ kho Kho hàng"
       }
     },
     {
       "code": "manager",
       "name": {
-        "zh-TW": "進銷存主管",
+        "zh-TW": "庫存主管",
         "en-US": "Inventory manager",
         "th": "ผู้จัดการคลังสินค้า",
-        "vi": "Quản lý kho"
+        "vi": "Quản lý Kho hàng"
       }
     },
     {
       "code": "viewer",
       "name": {
-        "zh-TW": "進銷存查詢",
+        "zh-TW": "庫存查詢",
         "en-US": "Inventory viewer",
         "th": "ผู้ดูข้อมูลคลังสินค้า",
-        "vi": "Người xem tồn kho"
+        "vi": "Tra cứu Kho hàng"
       }
     }
   ],
@@ -165,7 +159,7 @@
         }
       ],
       "icon": "warehouse",
-      "section": { "zh-TW": "進銷存基本資料", "en-US": "Inventory master data", "th": "ข้อมูลพื้นฐานการซื้อขายและคลังสินค้า", "vi": "Dữ liệu cơ bản mua bán tồn kho" },
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
       "permissions": [
         {
           "group": "buyer",
@@ -222,508 +216,6 @@
       ]
     },
     {
-      "code": "po",
-      "key": "inv-po",
-      "name": {
-        "zh-TW": "採購單",
-        "en-US": "Purchase orders",
-        "th": "ใบสั่งซื้อ",
-        "vi": "Đơn mua hàng"
-      },
-      "kind": "standalone",
-      "titleField": "no",
-      "blocks": [
-        {
-          "code": "main",
-          "label": {
-            "zh-TW": "基本資料",
-            "en-US": "Details",
-            "th": "ข้อมูลพื้นฐาน",
-            "vi": "Thông tin cơ bản"
-          },
-          "collapsed": false,
-          "columns": 4,
-          "fields": [
-            {
-              "code": "no",
-              "type": "autonumber",
-              "label": {
-                "zh-TW": "採購單號",
-                "en-US": "PO no.",
-                "th": "เลขที่ใบสั่งซื้อ",
-                "vi": "Số đơn mua"
-              },
-              "config": {
-                "format": "PO-{yyyyMM}-{0000}",
-                "showInList": true,
-                "isFilterable": true
-              }
-            },
-            {
-              "code": "supplier",
-              "type": "reference",
-              "label": {
-                "zh-TW": "供應商",
-                "en-US": "Supplier",
-                "th": "ผู้จำหน่าย",
-                "vi": "Nhà cung cấp"
-              },
-              "config": {
-                "refTarget": {
-                  "kind": "module",
-                  "key": "partner",
-                  "app": "partner"
-                },
-                "refGuard": {
-                  "field": "partner/partner.role",
-                  "in": [
-                    "supplier",
-                    "both"
-                  ]
-                },
-                "required": true,
-                "showInList": true,
-                "isFilterable": true
-              }
-            },
-            {
-              "code": "warehouse",
-              "type": "reference",
-              "label": {
-                "zh-TW": "預定入庫倉",
-                "en-US": "Receiving warehouse",
-                "th": "คลังที่จะรับเข้า",
-                "vi": "Kho nhận dự kiến"
-              },
-              "config": {
-                "refTarget": {
-                  "kind": "module",
-                  "key": "warehouse"
-                },
-                "showInList": true
-              }
-            },
-            {
-              "code": "orderDate",
-              "type": "date",
-              "label": {
-                "zh-TW": "採購日期",
-                "en-US": "Order date",
-                "th": "วันที่สั่งซื้อ",
-                "vi": "Ngày đặt mua"
-              },
-              "config": {
-                "showInList": true,
-                "isFilterable": true,
-                "isSortable": true,
-                "defaultToday": true,
-                "required": true
-              }
-            },
-            {
-              "code": "expectedDate",
-              "type": "date",
-              "label": {
-                "zh-TW": "預定交期",
-                "en-US": "Expected date",
-                "th": "วันที่คาดว่าจะได้รับ",
-                "vi": "Ngày giao dự kiến"
-              },
-              "config": {
-                "showInList": true,
-                "isFilterable": true,
-                "isSortable": true
-              }
-            },
-            {
-              "code": "status",
-              "type": "enum",
-              "label": {
-                "zh-TW": "狀態",
-                "en-US": "Status",
-                "th": "สถานะ",
-                "vi": "Trạng thái"
-              },
-              "config": {
-                "required": true,
-                "defaultValue": "opt_draft",
-                "showInList": true,
-                "isFilterable": true
-              },
-              "options": [
-                {
-                  "code": "draft",
-                  "label": {
-                    "zh-TW": "草稿",
-                    "en-US": "Draft",
-                    "th": "ฉบับร่าง",
-                    "vi": "Bản nháp"
-                  },
-                  "color": "grey"
-                },
-                {
-                  "code": "confirmed",
-                  "label": {
-                    "zh-TW": "已確認",
-                    "en-US": "Confirmed",
-                    "th": "ยืนยันแล้ว",
-                    "vi": "Đã xác nhận"
-                  },
-                  "color": "blue"
-                },
-                {
-                  "code": "closed",
-                  "label": {
-                    "zh-TW": "已結案",
-                    "en-US": "Closed",
-                    "th": "ปิดแล้ว",
-                    "vi": "Đã đóng"
-                  },
-                  "color": "green"
-                },
-                {
-                  "code": "cancelled",
-                  "label": {
-                    "zh-TW": "已取消",
-                    "en-US": "Cancelled",
-                    "th": "ยกเลิกแล้ว",
-                    "vi": "Đã hủy"
-                  },
-                  "color": "red"
-                }
-              ]
-            },
-            {
-              "code": "subtotal",
-              "type": "rollup",
-              "label": {
-                "zh-TW": "未稅小計",
-                "en-US": "Subtotal",
-                "th": "ยอดรวมก่อนภาษี",
-                "vi": "Tạm tính chưa thuế"
-              },
-              "config": {
-                "rollup": {
-                  "sourceField": "po-line.po",
-                  "function": "sum",
-                  "aggregateField": "po-line.amount"
-                }
-              }
-            },
-            {
-              "code": "taxRate",
-              "type": "percent",
-              "label": {
-                "zh-TW": "稅率",
-                "en-US": "Tax rate",
-                "th": "อัตราภาษี",
-                "vi": "Thuế suất"
-              },
-              "config": {
-                "scale": 0,
-                "defaultValue": 5
-              }
-            },
-            {
-              "code": "tax",
-              "type": "formula",
-              "label": {
-                "zh-TW": "稅額",
-                "en-US": "Tax",
-                "th": "ภาษี",
-                "vi": "Thuế"
-              },
-              "config": {
-                "formula": "ROUND({subtotal} * {taxRate}, 0)",
-                "resultType": "currency",
-                "scale": 0
-              }
-            },
-            {
-              "code": "total",
-              "type": "formula",
-              "label": {
-                "zh-TW": "含稅總計",
-                "en-US": "Total",
-                "th": "ยอดรวมสุทธิ",
-                "vi": "Tổng cộng (gồm thuế)"
-              },
-              "config": {
-                "formula": "{subtotal} + {tax}",
-                "resultType": "currency",
-                "scale": 0,
-                "showInList": true
-              }
-            },
-            {
-              "code": "remark",
-              "type": "textarea",
-              "label": {
-                "zh-TW": "備註",
-                "en-US": "Remark",
-                "th": "หมายเหตุ",
-                "vi": "Ghi chú"
-              },
-              "config": {}
-            }
-          ]
-        }
-      ],
-      "icon": "shopping_cart",
-      "section": { "zh-TW": "採購", "en-US": "Purchasing", "th": "จัดซื้อ", "vi": "Mua hàng" },
-      "permissions": [
-        {
-          "group": "buyer",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": true,
-            "edit": true,
-            "delete": true,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "keeper",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": false,
-            "edit": false,
-            "delete": false,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "manager",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": true,
-            "edit": true,
-            "delete": true,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        }
-      ],
-      "rules": [
-        {
-          "kind": "validation",
-          "targets": [
-            "field:expectedDate"
-          ],
-          "active": true,
-          "options": [],
-          "message": {
-            "zh-TW": "預定交期不得早於採購日期",
-            "en-US": "Expected date cannot be earlier than the order date",
-            "th": "วันที่คาดว่าจะได้รับต้องไม่ก่อนวันที่สั่งซื้อ",
-            "vi": "Ngày giao dự kiến không được sớm hơn ngày đặt mua"
-          },
-          "condition": {
-            "any": [
-              {
-                "field": "expectedDate",
-                "op": "isEmpty"
-              },
-              {
-                "field": "expectedDate",
-                "op": "gte",
-                "value": {
-                  "fieldRef": "orderDate"
-                }
-              }
-            ]
-          }
-        },
-        {
-          "kind": "required",
-          "targets": [
-            "field:remark"
-          ],
-          "active": true,
-          "options": [],
-          "message": null,
-          "condition": {
-            "field": "status",
-            "op": "eq",
-            "value": "opt_cancelled"
-          }
-        }
-      ]
-    },
-    {
-      "code": "po-line",
-      "key": "inv-po-line",
-      "name": {
-        "zh-TW": "採購明細",
-        "en-US": "Purchase order lines",
-        "th": "รายการใบสั่งซื้อ",
-        "vi": "Chi tiết đơn mua"
-      },
-      "kind": "standalone",
-      "titleField": "itemName",
-      "blocks": [
-        {
-          "code": "main",
-          "label": {
-            "zh-TW": "基本資料",
-            "en-US": "Details",
-            "th": "ข้อมูลพื้นฐาน",
-            "vi": "Thông tin cơ bản"
-          },
-          "collapsed": false,
-          "columns": 4,
-          "fields": [
-            {
-              "code": "po",
-              "type": "reference",
-              "label": {
-                "zh-TW": "採購單",
-                "en-US": "Purchase order",
-                "th": "ใบสั่งซื้อ",
-                "vi": "Đơn mua hàng"
-              },
-              "config": {
-                "relation": "detail",
-                "refTarget": {
-                  "kind": "module",
-                  "key": "po"
-                }
-              }
-            },
-            {
-              "code": "seq",
-              "type": "autonumber",
-              "label": {
-                "zh-TW": "項次",
-                "en-US": "Line",
-                "th": "ลำดับ",
-                "vi": "STT"
-              },
-              "config": {
-                "format": "{0}",
-                "scope": "parent"
-              }
-            },
-            {
-              "code": "item",
-              "type": "reference",
-              "label": {
-                "zh-TW": "品項",
-                "en-US": "Item",
-                "th": "สินค้า",
-                "vi": "Mặt hàng"
-              },
-              "config": {
-                "refTarget": {
-                  "kind": "module",
-                  "key": "item",
-                  "app": "item"
-                },
-                "required": true,
-                "showInList": true,
-                "fill": {
-                  "mode": "default",
-                  "map": [
-                    {
-                      "from": "item/item.name",
-                      "to": "itemName"
-                    },
-                    {
-                      "from": "item/item.unit",
-                      "to": "unit"
-                    },
-                    {
-                      "from": "item/item.cost",
-                      "to": "price"
-                    }
-                  ]
-                }
-              }
-            },
-            {
-              "code": "itemName",
-              "type": "text",
-              "label": {
-                "zh-TW": "品名",
-                "en-US": "Item name",
-                "th": "ชื่อสินค้า",
-                "vi": "Tên mặt hàng"
-              },
-              "config": {
-                "showInList": true
-              }
-            },
-            {
-              "code": "unit",
-              "type": "text",
-              "label": {
-                "zh-TW": "單位",
-                "en-US": "Unit",
-                "th": "หน่วย",
-                "vi": "Đơn vị"
-              },
-              "config": {}
-            },
-            {
-              "code": "qty",
-              "type": "decimal",
-              "label": {
-                "zh-TW": "數量",
-                "en-US": "Quantity",
-                "th": "จำนวน",
-                "vi": "Số lượng"
-              },
-              "config": {
-                "scale": 2,
-                "required": true,
-                "showInList": true
-              }
-            },
-            {
-              "code": "price",
-              "type": "currency",
-              "label": {
-                "zh-TW": "單價",
-                "en-US": "Unit price",
-                "th": "ราคาต่อหน่วย",
-                "vi": "Đơn giá"
-              },
-              "config": {
-                "scale": 0,
-                "showInList": true
-              }
-            },
-            {
-              "code": "amount",
-              "type": "formula",
-              "label": {
-                "zh-TW": "金額",
-                "en-US": "Amount",
-                "th": "จำนวนเงิน",
-                "vi": "Thành tiền"
-              },
-              "config": {
-                "formula": "{qty} * {price}",
-                "resultType": "currency",
-                "scale": 0,
-                "showInList": true,
-                "isFilterable": true
-              }
-            }
-          ]
-        }
-      ],
-      "section": { "zh-TW": "採購", "en-US": "Purchasing", "th": "จัดซื้อ", "vi": "Mua hàng" }
-    },
-    {
       "code": "receipt",
       "key": "inv-receipt",
       "name": {
@@ -759,24 +251,6 @@
                 "format": "RC-{yyyyMM}-{0000}",
                 "showInList": true,
                 "isFilterable": true
-              }
-            },
-            {
-              "code": "fromPo",
-              "type": "reference",
-              "label": {
-                "zh-TW": "來源採購單",
-                "en-US": "Source PO",
-                "th": "ใบสั่งซื้อต้นทาง",
-                "vi": "Đơn mua nguồn"
-              },
-              "config": {
-                "refTarget": {
-                  "kind": "module",
-                  "key": "po"
-                },
-                "readOnly": true,
-                "showInList": true
               }
             },
             {
@@ -904,7 +378,7 @@
         }
       ],
       "icon": "move_to_inbox",
-      "section": { "zh-TW": "採購", "en-US": "Purchasing", "th": "จัดซื้อ", "vi": "Mua hàng" },
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
       "permissions": [
         {
           "group": "buyer",
@@ -1073,7 +547,7 @@
                 "vi": "Số lượng"
               },
               "config": {
-                "scale": 2,
+                "scale": 3,
                 "required": true,
                 "showInList": true
               }
@@ -1107,30 +581,11 @@
                 "scale": 0,
                 "showInList": true
               }
-            },
-            {
-              "code": "sourceLine",
-              "type": "reference",
-              "label": {
-                "zh-TW": "來源明細",
-                "en-US": "Source line",
-                "th": "รายการต้นทาง",
-                "vi": "Dòng nguồn"
-              },
-              "config": {
-                "readOnly": true,
-                "showInList": true,
-                "relation": "lineTrace",
-                "refTarget": {
-                  "kind": "module",
-                  "key": "po-line"
-                }
-              }
             }
           ]
         }
       ],
-      "section": { "zh-TW": "採購", "en-US": "Purchasing", "th": "จัดซื้อ", "vi": "Mua hàng" },
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
       "rules": [
         {
           "kind": "validation",
@@ -1507,7 +962,7 @@
                 "vi": "Số lượng"
               },
               "config": {
-                "scale": 2,
+                "scale": 3,
                 "required": true,
                 "showInList": true
               }
@@ -1917,7 +1372,7 @@
                 "vi": "Số lượng điều chỉnh"
               },
               "config": {
-                "scale": 2,
+                "scale": 3,
                 "required": true,
                 "showInList": true
               }
@@ -2037,7 +1492,7 @@
                 "vi": "Số lượng (nhập +, xuất −)"
               },
               "config": {
-                "scale": 2,
+                "scale": 3,
                 "required": true,
                 "showInList": true,
                 "isFilterable": true
@@ -2198,65 +1653,6 @@
   ],
   "workflows": [
     {
-      "module": "po",
-      "statusField": "status",
-      "initial": "draft",
-      "states": [
-        {
-          "option": "draft"
-        },
-        {
-          "option": "confirmed"
-        },
-        {
-          "option": "closed",
-          "readOnly": true
-        },
-        {
-          "option": "cancelled",
-          "readOnly": true,
-          "cancelled": true,
-          "editable": true
-        }
-      ],
-      "transitions": [
-        {
-          "from": "draft",
-          "to": "confirmed",
-          "groups": [
-            "buyer",
-            "manager"
-          ],
-          "approval": {
-            "required": true,
-            "noMatch": "direct"
-          }
-        },
-        {
-          "from": "confirmed",
-          "to": "closed",
-          "groups": [
-            "buyer",
-            "manager"
-          ]
-        },
-        {
-          "from": "draft",
-          "to": "cancelled",
-          "groups": [
-            "manager"
-          ]
-        },
-        {
-          "from": "confirmed",
-          "to": "cancelled",
-          "groups": [
-            "manager"
-          ]
-        }
-      ]
-    },
-    {
       "module": "receipt",
       "statusField": "status",
       "initial": "draft",
@@ -2389,231 +1785,130 @@
       ]
     }
   ],
-  "approvalFlows": [
+  "integrations": [
     {
-      "code": "inv-po-large",
+      "code": "fromPurchase",
       "name": {
-        "zh-TW": "採購單（大額）",
-        "en-US": "Purchase order (large)",
-        "th": "ใบสั่งซื้อ (มูลค่าสูง)",
-        "vi": "Đơn mua hàng (giá trị lớn)"
+        "zh-TW": "採購單轉進貨",
+        "en-US": "Purchase orders from Purchasing to goods receipts",
+        "th": "แปลงใบสั่งซื้อจากการจัดซื้อเป็นใบรับสินค้า",
+        "vi": "Chuyển đơn mua từ Mua hàng thành phiếu nhập"
       },
-      "active": true,
-      "module": "po",
-      "to": "confirmed",
-      "priority": 1,
-      "shape": "graph",
-      "when": {
-        "all": [
-          {
-            "field": "po.subtotal",
-            "op": "gte",
-            "value": 100000
-          }
-        ]
-      },
-      "fallbackApprovers": {
-        "source": "group",
-        "groups": [
-          "manager"
-        ]
-      },
-      "nodes": [
+      "with": [
         {
-          "id": "start",
-          "kind": "start"
-        },
-        {
-          "id": "buyer-lead",
-          "kind": "approval",
-          "name": {
-            "zh-TW": "採購主管",
-            "en-US": "Purchasing manager",
-            "th": "หัวหน้าฝ่ายจัดซื้อ",
-            "vi": "Trưởng bộ phận mua hàng"
-          },
-          "approvers": {
-            "source": "manager",
-            "level": 1
-          },
-          "mode": "any",
-          "editableFields": [],
-          "dueHours": 24,
-          "onEmpty": "fallback"
-        },
-        {
-          "id": "gm",
-          "kind": "approval",
-          "name": {
-            "zh-TW": "總經理",
-            "en-US": "General manager",
-            "th": "ผู้จัดการทั่วไป",
-            "vi": "Tổng giám đốc"
-          },
-          "approvers": {
-            "source": "manager",
-            "level": 2
-          },
-          "mode": "any",
-          "editableFields": [],
-          "dueHours": 48,
-          "onEmpty": "fallback"
-        },
-        {
-          "id": "end",
-          "kind": "end"
-        }
-      ],
-      "edges": [
-        {
-          "id": "e1",
-          "from": "start",
-          "to": "buyer-lead"
-        },
-        {
-          "id": "e2",
-          "from": "buyer-lead",
-          "to": "gm"
-        },
-        {
-          "id": "e3",
-          "from": "gm",
-          "to": "end"
-        }
-      ]
-    },
-    {
-      "code": "inv-po-medium",
-      "name": {
-        "zh-TW": "採購單（一萬以上）",
-        "en-US": "Purchase order (10,000 and above)",
-        "th": "ใบสั่งซื้อ (ตั้งแต่ 10,000)",
-        "vi": "Đơn mua hàng (từ 10.000)"
-      },
-      "active": true,
-      "module": "po",
-      "to": "confirmed",
-      "priority": 2,
-      "shape": "graph",
-      "when": {
-        "all": [
-          {
-            "field": "po.subtotal",
-            "op": "gte",
-            "value": 10000
-          }
-        ]
-      },
-      "fallbackApprovers": {
-        "source": "group",
-        "groups": [
-          "manager"
-        ]
-      },
-      "nodes": [
-        {
-          "id": "start",
-          "kind": "start"
-        },
-        {
-          "id": "buyer-lead",
-          "kind": "approval",
-          "name": {
-            "zh-TW": "採購主管",
-            "en-US": "Purchasing manager",
-            "th": "หัวหน้าฝ่ายจัดซื้อ",
-            "vi": "Trưởng bộ phận mua hàng"
-          },
-          "approvers": {
-            "source": "manager",
-            "level": 1
-          },
-          "mode": "any",
-          "editableFields": [],
-          "dueHours": 24,
-          "onEmpty": "fallback"
-        },
-        {
-          "id": "end",
-          "kind": "end"
-        }
-      ],
-      "edges": [
-        {
-          "id": "e1",
-          "from": "start",
-          "to": "buyer-lead"
-        },
-        {
-          "id": "e2",
-          "from": "buyer-lead",
-          "to": "end"
-        }
-      ]
-    }
-  ],
-  "conversions": [
-    {
-      "code": "inv-po-to-receipt",
-      "name": {
-        "zh-TW": "採購單轉進貨單",
-        "en-US": "Purchase order to goods receipt",
-        "th": "แปลงใบสั่งซื้อเป็นใบรับสินค้า",
-        "vi": "Chuyển đơn mua thành phiếu nhập"
-      },
-      "active": true,
-      "source": "po",
-      "target": "receipt",
-      "sourceStates": [
-        "confirmed"
-      ],
-      "header": {
-        "sourceField": "receipt.fromPo",
-        "copy": [
-          {
-            "from": "po.supplier",
-            "to": "receipt.supplier"
-          },
-          {
-            "from": "po.warehouse",
-            "to": "receipt.warehouse"
-          }
-        ]
-      },
-      "lines": {
-        "sourceModule": "po-line",
-        "targetModule": "receipt-line",
-        "sourceLineField": "receipt-line.sourceLine",
-        "quantity": {
-          "from": "po-line.qty",
-          "to": "receipt-line.qty"
-        },
-        "copy": [
-          {
-            "from": "po-line.item",
-            "to": "receipt-line.item"
-          },
-          {
-            "from": "po-line.itemName",
-            "to": "receipt-line.itemName"
-          },
-          {
-            "from": "po-line.unit",
-            "to": "receipt-line.unit"
-          },
-          {
-            "from": "po-line.price",
-            "to": "receipt-line.price"
-          }
-        ],
-        "where": {
-          "via": "po-line.item",
-          "field": "item/item.itemType",
-          "in": [
-            "goods"
+          "id": "purchase",
+          "modules": [
+            "po",
+            "po-line"
           ]
         }
-      }
+      ],
+      "onPartnerClosed": "skip",
+      "fields": [
+        {
+          "module": "receipt",
+          "block": "main",
+          "code": "fromPo",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源採購單",
+            "en-US": "Source PO",
+            "th": "ใบสั่งซื้อต้นทาง",
+            "vi": "Đơn mua nguồn"
+          },
+          "config": {
+            "readOnly": true,
+            "showInList": true,
+            "refTarget": {
+              "kind": "module",
+              "app": "purchase",
+              "key": "po"
+            }
+          }
+        },
+        {
+          "module": "receipt-line",
+          "block": "main",
+          "code": "sourceLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源明細",
+            "en-US": "Source line",
+            "th": "รายการต้นทาง",
+            "vi": "Dòng nguồn"
+          },
+          "config": {
+            "readOnly": true,
+            "showInList": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "purchase",
+              "key": "po-line"
+            }
+          }
+        }
+      ],
+      "conversions": [
+        {
+          "code": "inv-po-to-receipt",
+          "name": {
+            "zh-TW": "採購單轉進貨單",
+            "en-US": "Purchase order to goods receipt",
+            "th": "แปลงใบสั่งซื้อเป็นใบรับสินค้า",
+            "vi": "Chuyển đơn mua thành phiếu nhập"
+          },
+          "active": true,
+          "source": "purchase/po",
+          "target": "receipt",
+          "sourceStates": [
+            "confirmed"
+          ],
+          "header": {
+            "sourceField": "receipt.fromPo",
+            "copy": [
+              {
+                "from": "purchase/po.supplier",
+                "to": "receipt.supplier"
+              }
+            ]
+          },
+          "lines": {
+            "sourceModule": "purchase/po-line",
+            "targetModule": "receipt-line",
+            "sourceLineField": "receipt-line.sourceLine",
+            "quantity": {
+              "from": "purchase/po-line.qty",
+              "to": "receipt-line.qty"
+            },
+            "copy": [
+              {
+                "from": "purchase/po-line.item",
+                "to": "receipt-line.item"
+              },
+              {
+                "from": "purchase/po-line.itemName",
+                "to": "receipt-line.itemName"
+              },
+              {
+                "from": "purchase/po-line.unit",
+                "to": "receipt-line.unit"
+              },
+              {
+                "from": "purchase/po-line.price",
+                "to": "receipt-line.price"
+              }
+            ],
+            "where": {
+              "via": "purchase/po-line.item",
+              "field": "item/item.itemType",
+              "in": [
+                "goods"
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "events": [
@@ -3051,99 +2346,6 @@
       }
     },
     {
-      "code": "invPoStatus",
-      "name": {
-        "zh-TW": "採購單狀態分布",
-        "en-US": "Purchase orders by status",
-        "th": "การกระจายใบสั่งซื้อตามสถานะ",
-        "vi": "Phân bố đơn mua hàng theo trạng thái"
-      },
-      "shareWith": [
-        "buyer",
-        "keeper",
-        "manager"
-      ],
-      "definition": {
-        "version": 1,
-        "mainModule": "po",
-        "child": null,
-        "columns": [],
-        "groups": [
-          {
-            "field": {
-              "source": "main",
-              "field": "po.status",
-              "via": null
-            },
-            "bucket": null
-          }
-        ],
-        "measures": [
-          {
-            "id": "n",
-            "kind": "countMain",
-            "field": null,
-            "condition": null
-          }
-        ],
-        "filters": [],
-        "primaryDateField": null,
-        "dateRange": null,
-        "sort": [],
-        "viz": "donut"
-      }
-    },
-    {
-      "code": "invPurchaseBySupplier",
-      "name": {
-        "zh-TW": "各供應商採購金額（未稅）",
-        "en-US": "Purchase amount by supplier (excl. tax)",
-        "th": "ยอดจัดซื้อตามผู้จำหน่าย (ไม่รวมภาษี)",
-        "vi": "Giá trị mua hàng theo nhà cung cấp (chưa thuế)"
-      },
-      "shareWith": [
-        "buyer",
-        "keeper",
-        "manager"
-      ],
-      "definition": {
-        "version": 1,
-        "mainModule": "po",
-        "child": {
-          "module": "po-line",
-          "linkField": "po-line.po"
-        },
-        "columns": [],
-        "groups": [
-          {
-            "field": {
-              "source": "main",
-              "field": "po.supplier",
-              "via": null
-            },
-            "bucket": null
-          }
-        ],
-        "measures": [
-          {
-            "id": "amount",
-            "kind": "sum",
-            "field": {
-              "source": "child",
-              "field": "po-line.amount",
-              "via": null
-            },
-            "condition": null
-          }
-        ],
-        "filters": [],
-        "primaryDateField": null,
-        "dateRange": null,
-        "sort": [],
-        "viz": "bar"
-      }
-    },
-    {
       "code": "invShipByCustomer",
       "name": {
         "zh-TW": "各客戶出貨金額（未稅）",
@@ -3216,18 +2418,6 @@
       },
       "active": true,
       "body": "<h1 align=\"center\">出貨單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>客戶：{{customer}}</td><td align=\"right\">出貨日期：{{shipDate}}</td></tr><tr><td>出庫倉：{{warehouse}}</td><td align=\"right\">狀態：{{status}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each shipment-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{/each}}</tbody></table><p align=\"right\"><strong>合計（未稅）：{{subtotal}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>倉管：</td><td>客戶簽收：</td></tr></table>"
-    },
-    {
-      "module": "po",
-      "code": "inv-po-sheet",
-      "name": {
-        "zh-TW": "採購單",
-        "en-US": "Purchase order",
-        "th": "ใบสั่งซื้อ",
-        "vi": "Đơn mua hàng"
-      },
-      "active": true,
-      "body": "<h1 align=\"center\">採購單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>供應商：{{supplier}}</td><td align=\"right\">採購日期：{{orderDate}}</td></tr><tr><td>預定入庫倉：{{warehouse}}</td><td align=\"right\">預定交期：{{expectedDate}}</td></tr><tr><td colspan=\"2\">狀態：{{status}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each po-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{/each}}</tbody></table><p align=\"right\">未稅小計：{{subtotal}}　稅額：{{tax}}　<strong>含稅總計：{{total}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>採購：</td><td>簽核：</td></tr></table>"
     }
   ],
   "contributions": [
@@ -3237,10 +2427,10 @@
       "block": {
         "code": "inventory",
         "name": {
-          "zh-TW": "進銷存",
+          "zh-TW": "庫存",
           "en-US": "Inventory",
-          "th": "ระบบซื้อขายและคลังสินค้า",
-          "vi": "Mua bán và tồn kho"
+          "th": "คลังสินค้า",
+          "vi": "Kho hàng"
         }
       },
       "fields": [
@@ -3300,71 +2490,15 @@
       "fieldAccess": []
     },
     {
-      "master": "contact",
-      "module": "contact",
-      "block": {
-        "code": "inventory",
-        "name": {
-          "zh-TW": "進銷存",
-          "en-US": "Inventory",
-          "th": "ระบบซื้อขายและคลังสินค้า",
-          "vi": "Mua bán và tồn kho"
-        }
-      },
-      "fields": [],
-      "permissions": [
-        {
-          "group": "buyer",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": true,
-            "edit": true,
-            "delete": false,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "keeper",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": false,
-            "edit": false,
-            "delete": false,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        },
-        {
-          "group": "manager",
-          "scope": "all",
-          "privileges": {
-            "read": true,
-            "add": true,
-            "edit": true,
-            "delete": false,
-            "printExport": true,
-            "pricing": true,
-            "approve": false
-          }
-        }
-      ],
-      "fieldAccess": []
-    },
-    {
       "master": "item",
       "module": "item",
       "block": {
         "code": "inventory",
         "name": {
-          "zh-TW": "進銷存",
+          "zh-TW": "庫存",
           "en-US": "Inventory",
-          "th": "ระบบซื้อขายและคลังสินค้า",
-          "vi": "Mua bán và tồn kho"
+          "th": "คลังสินค้า",
+          "vi": "Kho hàng"
         }
       },
       "fields": [
@@ -3378,7 +2512,7 @@
             "vi": "Tồn kho an toàn"
           },
           "config": {
-            "scale": 2
+            "scale": 3
           }
         }
       ],
@@ -3444,10 +2578,10 @@
       "block": {
         "code": "inventory",
         "name": {
-          "zh-TW": "進銷存",
+          "zh-TW": "庫存",
           "en-US": "Inventory",
-          "th": "ระบบซื้อขายและคลังสินค้า",
-          "vi": "Mua bán và tồn kho"
+          "th": "คลังสินค้า",
+          "vi": "Kho hàng"
         }
       },
       "fields": [],

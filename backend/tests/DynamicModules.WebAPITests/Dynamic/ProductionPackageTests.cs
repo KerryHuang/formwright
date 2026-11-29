@@ -200,7 +200,7 @@ public class ProductionPackageTests : IDisposable
     [Fact]
     public async Task Shipment_ThreeDecimals_StockOutCurrentBehavior()
     {
-        // 已知限制 4：出貨單 3 位，進銷存庫存異動 qty 還是 2 位，事件公式依目標欄位位數四捨五入（中點遠離零）。pb3 改 3 位後移除
+        // 已知限制 4 已解除：pb3 D-13 把庫存異動 qty 改成 3 位，出貨 1.125 照實扣。stockOut 整合在 pb3 Task 3 刪除時一起移除這個案例
         await _rig.OpenAsync("production");
         var inventory = await InventoryRig.OpenAsync(Admin, assignMembers: false);
         var item = await inventory.ItemAsync("傳動軸成品");
@@ -223,7 +223,7 @@ public class ProductionPackageTests : IDisposable
 
         await _rig.MoveAsync(shipment, Shipment, "狀態", "已出貨");
 
-        (await inventory.BalanceAsync(item, warehouse)).Should().Be(8.87m, "扣 1.13，不是 1.125");
+        (await inventory.BalanceAsync(item, warehouse)).Should().Be(8.875m, "庫存異動 3 位，照實扣 1.125");
 
         await _rig.MoveAsync(shipment, Shipment, "狀態", "已取消");
         (await inventory.BalanceAsync(item, warehouse)).Should().Be(10m, "沖銷照原異動抵銷，不留尾差");

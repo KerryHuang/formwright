@@ -20,7 +20,7 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 /// 銷售也以推導舊版開啟（<see cref="DeriveSales"/>，pb2 起報價單在銷售）：版號減一、列印範本「報價單」本文少最後一行備註
 /// （只有新版改，示範長值的「檢視」，§9.6.5 pkg1d1b）。
 /// 共用主檔「往來對象」也以推導舊版開啟（<see cref="DerivePartner"/>）：版號減一、「地址」的泰文標籤換成舊譯名，
-/// 客戶開發、進銷存、生產的更新頁都出現同一段主檔（§9.6.5 pkg1d2）。
+/// 客戶開發、採購、庫存、生產的更新頁都出現同一段主檔（§9.6.5 pkg1d2）。
 /// 儀表板引用了客戶開發的兩份報表，所以不拿掉報表（§11.1 最後一點）。
 /// </summary>
 public static class DemoOldCrm

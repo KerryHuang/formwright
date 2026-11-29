@@ -126,7 +126,7 @@ public class MesItemMasterTests : IDisposable
         var fields = blocks.Select(b => db.Set<Field>().Where(f => f.BlockId == b.Id && f.Status == FieldStatus.Active).OrderBy(f => f.Sequence)
             .ToList().Select(f => f.LabelI18n.Resolve("zh-TW")).ToList()).ToList();
 
-        blocks.Select(b => b.LabelI18n.Resolve("zh-TW")).Should().Equal("基本資料", "進銷存");
+        blocks.Select(b => b.LabelI18n.Resolve("zh-TW")).Should().Equal("基本資料", "庫存");
         fields[0].Should().Equal("品號", "名稱", "品項類型", "分類", "單位", "參考售價", "進價", "供應方式", "所屬款式", "啟用");
         fields[1].Should().Equal("安全庫存");
     }

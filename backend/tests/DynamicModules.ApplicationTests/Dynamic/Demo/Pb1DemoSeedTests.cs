@@ -50,12 +50,12 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
     public async Task ConfirmedPoWithGoodsAndService_ListsOnlyGoodsLines()
     {
         fx.Generated();
-        var item = await fx.Key("inv-po-line", "品項");
+        var item = await fx.Key("pur-po-line", "品項");
         var type = await fx.Key("master-item", "品項類型");
         var service = await fx.Opt("master-item", "品項類型", "服務");
         var services = (await fx.Records("master-item")).Where(i => DemoGeneratedFixture.Text(i, type) == service).Select(i => i.Id).ToHashSet();
 
-        var mixed = (await Docs("inv-po", "inv-po-line"))
+        var mixed = (await Docs("pur-po", "pur-po-line"))
             .Where(p => p.Status == "已確認" && p.Lines.Any(l => services.Contains(Number(l, item)!.Value))).Should().ContainSingle().Subject;
         var goods = mixed.Lines.Where(l => !services.Contains(Number(l, item)!.Value)).ToList();
         goods.Should().NotBeEmpty();
@@ -79,7 +79,7 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         var poId = Number(cancelled.Record, fromPo)!.Value;
         var siblings = receipts.Where(r => Number(r.Record, fromPo) == poId).ToList();
         siblings.Should().Contain(r => r.Status == "已過帳", "同一張採購單留一張已過帳的進貨單，走查時可再取消它");
-        var po = (await Docs("inv-po", "inv-po-line")).Single(p => p.Record.Id == poId);
+        var po = (await Docs("pur-po", "pur-po-line")).Single(p => p.Record.Id == poId);
         po.Status.Should().Be("已確認", "要能按轉換看剩餘量");
 
         var listed = await Lines(poId, PoToReceipt);
@@ -101,12 +101,12 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         var fromPo = await fx.Key("inv-receipt", "來源採購單");
         var trace = await fx.Key("inv-receipt-line", "來源明細");
         var qty = await fx.Key("inv-receipt-line", "數量");
-        var poQty = await fx.Key("inv-po-line", "數量");
-        var poNo = await fx.Key("inv-po", "採購單號");
+        var poQty = await fx.Key("pur-po-line", "數量");
+        var poNo = await fx.Key("pur-po", "採購單號");
 
         var draft = (await Docs("inv-receipt", "inv-receipt-line")).Where(r => r.Status == "草稿").Should().ContainSingle().Subject;
         var line = draft.Lines.Should().ContainSingle().Subject;
-        var po = (await Docs("inv-po", "inv-po-line")).Single(p => p.Record.Id == Number(draft.Record, fromPo));
+        var po = (await Docs("pur-po", "pur-po-line")).Single(p => p.Record.Id == Number(draft.Record, fromPo));
         po.Status.Should().Be("已確認");
         var source = po.Lines.Single(l => l.Id == Number(line, trace));
         var (ordered, taken) = (Decimal(source, poQty), Decimal(line, qty));
@@ -130,7 +130,7 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         // PB1-12、PB1-14：「來源單號 #列次 · 品名」
         foreach (var (source, sourceLine, sourceNo, target, targetLine, from) in new[]
                  {
-                     ("inv-po", "inv-po-line", "採購單號", "inv-receipt", "inv-receipt-line", "來源採購單"),
+                     ("pur-po", "pur-po-line", "採購單號", "inv-receipt", "inv-receipt-line", "來源採購單"),
                      ("sales-quote", "sales-quote-line", "報價單號", "sales-order", "sales-order-line", "來源報價單")
                  })
         {

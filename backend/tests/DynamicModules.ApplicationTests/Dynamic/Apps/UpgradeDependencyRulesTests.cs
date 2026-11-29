@@ -25,7 +25,7 @@ public class UpgradeDependencyRulesTests
     [Fact]
     public void CodedItemsAndReports_DependOnTheirOwnModule()
     {
-        var items = Items("inventory");
+        var items = Items("purchase");
         var po = items["module:po"];
         UpgradeItems.References(items["printTemplate:inv-po-sheet"], po).Should().BeTrue();
         UpgradeItems.References(items["approvalFlow:inv-po-large"], po).Should().BeTrue();
@@ -47,7 +47,7 @@ public class UpgradeDependencyRulesTests
     [Fact]
     public void PrintTemplate_EachLoop_DependsOnDetailModuleAndItsFields()
     {
-        var items = Items("inventory");
+        var items = Items("purchase");
         var template = items["printTemplate:inv-po-sheet"];
         UpgradeItems.References(template, items["module:po-line"]).Should().BeTrue();
         UpgradeItems.References(template, items["field:po-line.qty"]).Should().BeTrue();
@@ -60,9 +60,11 @@ public class UpgradeDependencyRulesTests
         var items = Items("inventory");
         UpgradeItems.References(items["event:inv-receipt-post"], items["state:receipt.posted"]).Should().BeTrue();
         UpgradeItems.References(items["event:inv-receipt-post"], items["state:receipt.draft"]).Should().BeTrue();
-        UpgradeItems.References(items["conversion:inv-po-to-receipt"], items["state:po.confirmed"]).Should().BeTrue();
-        var workflow = items["workflow:po"];
-        UpgradeItems.References(workflow, items["state:po.draft"]).Should().BeTrue();
+        var workflow = items["workflow:receipt"];
+        UpgradeItems.References(workflow, items["state:receipt.draft"]).Should().BeTrue();
+        // 採購轉進貨在 pb3 改成庫存對採購的整合轉換，包內轉換改看銷售的報價轉訂單
+        var sales = Items("sales");
+        UpgradeItems.References(sales["conversion:sales-quote-to-order"], sales["state:quote.approved"]).Should().BeTrue();
     }
 
     /// <summary>T59：簽核人拆成 approvers 屬性，nodes 不含簽核人；只改簽核人時 nodes 不變。格式 8 的 stages 比對前先轉成流程圖（fg6）。</summary>

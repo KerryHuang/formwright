@@ -268,8 +268,8 @@ public class SeedDataTests
             ["planner"] = ["生管組", "Production planning", "วางแผนการผลิต", "Kế hoạch sản xuất"],
             ["purchasing"] = ["採購組", "Purchasing", "ฝ่ายจัดซื้อ", "Mua hàng"],
             ["warehouse"] = ["倉管組", "Warehouse", "คลังสินค้า", "Kho"],
-            ["ops-manager"] = ["進銷存管理組", "Inventory manager", "ผู้จัดการคลังสินค้า", "Quản lý kho"],
-            ["inv-viewer"] = ["進銷存查詢組", "Inventory viewer", "ผู้ดูข้อมูลคลังสินค้า", "Người xem tồn kho"],
+            ["ops-manager"] = ["營運管理組", "Operations manager", "ผู้จัดการฝ่ายปฏิบัติการ", "Quản lý vận hành"],
+            ["inv-viewer"] = ["庫存查詢組", "Inventory viewer", "ผู้ดูข้อมูลคลังสินค้า", "Người xem tồn kho"],
             ["design"] = ["產品設計", "Product design", "ฝ่ายออกแบบผลิตภัณฑ์", "Thiết kế sản phẩm"],
         };
         groups.Select(g => g.Key).Should().BeEquivalentTo(expected.Keys);

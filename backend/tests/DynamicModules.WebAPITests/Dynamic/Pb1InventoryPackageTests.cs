@@ -13,7 +13,8 @@ using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建進銷存的 pb1 改動（D-18）實際走一遍主檔符號路徑（明細條件經 <c>po-line.item</c> 看 <c>item/item.itemType</c>）：
+/// 內建庫存的 pb1 改動（D-18）實際走一遍主檔符號路徑（明細條件經 <c>purchase/po-line.item</c> 看 <c>item/item.itemType</c>；
+/// pb3 起採購轉進貨是庫存對採購的整合轉換 <c>fromPurchase</c>）：
 /// 開啟後只轉實物列、進貨明細顯示來源明細；匯出把條件與追溯欄位寫回套件符號；升級預覽比得到條件改動，沒改就沒有假差異。
 /// </summary>
 public class Pb1InventoryPackageTests : IDisposable
@@ -26,8 +27,11 @@ public class Pb1InventoryPackageTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
+    private static JsonNode Integration(JsonNode package) =>
+        package["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromPurchase")!;
+
     private static JsonNode Conversion(JsonNode package) =>
-        package["conversions"]!.AsArray().Single(c => (string?)c!["code"] == ConversionCode)!;
+        Integration(package)["conversions"]!.AsArray().Single(c => (string?)c!["code"] == ConversionCode)!;
 
     [Fact]
     public async Task Open_ConvertsOnlyGoodsLines_AndShowsTheSourceLine()
@@ -40,7 +44,7 @@ public class Pb1InventoryPackageTests : IDisposable
         var l = await rig.F("po-line");
         var draft = await PostOk(_admin, $"{Base}/modules/{rig.Key("po")}/records", new
         {
-            values = new Dictionary<string, object> { [h["供應商"]] = supplier, [h["預定入庫倉"]] = await rig.WarehouseAsync("WH-A", "主倉") },
+            values = new Dictionary<string, object> { [h["供應商"]] = supplier },
             details = new Dictionary<string, object[]>
             {
                 [rig.Key("po-line")] =
@@ -57,7 +61,11 @@ public class Pb1InventoryPackageTests : IDisposable
         var listed = (await JsonOf(await _admin.GetAsync(url))).EnumerateArray().Single(c => c.GetProperty("key").GetString() == ConversionCode);
         listed.GetProperty("lines").EnumerateArray().Select(x => x.GetProperty("lineId").GetInt64()).Should().Equal(Id(rows[0]));
 
-        var receipt = await PostOk(_admin, $"{url}/{ConversionCode}/convert", new { lines = new[] { new { sourceLineId = Id(rows[0]), quantity = 5 } } });
+        var receipt = await PostOk(_admin, $"{url}/{ConversionCode}/convert", new
+        {
+            values = new Dictionary<string, object> { [(await rig.F("receipt"))["入庫倉"]] = await rig.WarehouseAsync("WH-A", "主倉") },
+            lines = new[] { new { sourceLineId = Id(rows[0]), quantity = 5 } }
+        });
         var full = await rig.GetAsync(Id(receipt));
         var line = full.GetProperty("details").GetProperty(rig.Key("receipt-line"))[0];
         var trace = (await rig.F("receipt-line"))["來源明細"];
@@ -76,21 +84,21 @@ public class Pb1InventoryPackageTests : IDisposable
         var package = JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
 
         Conversion(package)["lines"]!["where"]!.ToJsonString()
-            .Should().Be("""{"via":"po-line.item","field":"item/item.itemType","in":["goods"]}""");
+            .Should().Be("""{"via":"purchase/po-line.item","field":"item/item.itemType","in":["goods"]}""");
         Conversion(package)["lines"]!["sourceLineField"]!.GetValue<string>().Should().Be("receipt-line.sourceLine");
-        var field = package["modules"]!.AsArray().Single(m => (string?)m!["code"] == "receipt-line")!["blocks"]!.AsArray()
-            .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "sourceLine")!;
+        var field = Integration(package)["fields"]!.AsArray().Single(f => (string?)f!["module"] == "receipt-line" && (string?)f["code"] == "sourceLine")!;
         field["type"]!.GetValue<string>().Should().Be("reference");
         field["config"]!["relation"]!.GetValue<string>().Should().Be("lineTrace");
         field["config"]!["refTarget"]!["key"]!.GetValue<string>().Should().Be("po-line");
+        field["config"]!["refTarget"]!["app"]!.GetValue<string>().Should().Be("purchase");
         var cancelled = package["workflows"]!.AsArray().Where(w => w!["states"]!.AsArray().Any(s => (bool?)s!["cancelled"] == true))
             .Select(w => (string)w!["module"]!);
-        cancelled.Should().BeEquivalentTo("po", "receipt", "shipment", "adjust");
+        cancelled.Should().BeEquivalentTo("receipt", "shipment", "adjust");
     }
 
     /// <summary>
-    /// 把開啟中的進銷存倒回舊一版（版號與基準），回升級預覽的項目。<paramref name="oldWhere"/> 為 false 時內容一樣、只差版號；
-    /// 為 true 時舊版的採購轉進貨沒有明細條件（資料庫與基準一起拿掉），模擬 1.4.0。
+    /// 把開啟中的庫存倒回舊一版（版號與基準），回升級預覽的項目。<paramref name="oldWhere"/> 為 false 時內容一樣、只差版號；
+    /// 為 true 時舊版的採購轉進貨沒有明細條件（整合宣告、轉換記錄與基準一起拿掉），模擬進銷存 1.4.0 那種沒有條件的舊版。
     /// </summary>
     private async Task<List<JsonElement>> PreviewFromOlderAsync(bool oldWhere)
     {
@@ -105,6 +113,12 @@ public class Pb1InventoryPackageTests : IDisposable
             if (oldWhere)
             {
                 Conversion(node)["lines"]!.AsObject().Remove("where").Should().BeTrue();
+                // 整合轉換的「目前」宣告存在應用程式的整合宣告裡，轉換記錄另存一份
+                var declared = JsonNode.Parse(app.IntegrationsJson!)!.AsArray();
+                var current = declared.Single(i => (string?)i!["code"] == "fromPurchase")!["conversions"]!.AsArray()
+                    .Single(c => (string?)c!["code"] == ConversionCode)!;
+                current["lines"]!.AsObject().Remove("where").Should().BeTrue();
+                app.IntegrationsJson = declared.ToJsonString();
                 var stored = db.Set<Conversion>().Single(c => c.Key == ConversionCode);
                 stored.Definition = stored.Definition with { Lines = stored.Definition.Lines! with { Where = null } };
             }
@@ -132,9 +146,10 @@ public class Pb1InventoryPackageTests : IDisposable
 
         var item = (await PreviewFromOlderAsync(oldWhere: true)).Should().ContainSingle().Subject;
 
-        item.GetProperty("id").GetString().Should().Be($"conversion:{ConversionCode}");
+        item.GetProperty("id").GetString().Should().Be("integration:fromPurchase", "整合轉換是整合項目的一部分");
         item.GetProperty("category").GetString().Should().Be("newOnly");
-        item.GetProperty("properties").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "lines")
-            .GetRawText().Should().Contain("item/item.itemType");
+        var conversions = item.GetProperty("properties").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "conversions");
+        conversions.GetProperty("new").GetRawText().Should().Contain("item/item.itemType");
+        conversions.GetProperty("base").GetRawText().Should().NotContain("item/item.itemType");
     }
 }

@@ -7,7 +7,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建 MES、進銷存改用共用主檔往來對象與聯絡人（共用主檔設計 §11.2、§11.3、§11.5、§15.2「開啟」「生命週期」「匯出匯入」「往來對象與聯絡人行為」）：
+/// 內建 MES、庫存、採購改用共用主檔往來對象與聯絡人（共用主檔設計 §11.2、§11.3、§11.5、§15.2「開啟」「生命週期」「匯出匯入」「往來對象與聯絡人行為」）：
 /// 只開其中一個時自動開啟的主檔、各自的貢獻區塊、單據的客戶與供應商守衛、匯出內容、三個內建應用程式任意順序開啟後主檔相同。
 /// </summary>
 public class BuiltInAppsMasterTests
@@ -116,42 +116,54 @@ public class BuiltInAppsMasterTests
         (await Visible("sales01")).Should().Contain([p["信用等級"], p["網站"]]);
     }
 
-    // ---- 進銷存 ----
+    // ---- 庫存與採購 ----
 
     private static async Task<HttpStatusCode> CreateAsync(HttpClient c, string module, Dictionary<string, object> values) =>
         (await c.PostAsJsonAsync($"{Base}/modules/{module}/records", new { values })).StatusCode;
 
     [Fact]
-    public async Task OpeningOnlyInventory_OpensPartnerAndContact_WithTheInventoryBlock_AndClosingItClosesBoth()
+    public async Task OpeningOnlyInventory_OpensPartnerButNotContact_WithTheInventoryBlock_AndClosingItClosesPartner()
     {
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("inventory", NoGroups);
         await rig.AssertIntegrityAsync();
 
         rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
-        rig.StatusOf("contact").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "進銷存的聯絡人改用共用主檔聯絡人");
+        rig.StatusOf("contact").Should().BeNull("庫存不依賴聯絡人，聯絡人改由採購帶進來");
         var blocks = rig.Blocks(Partner);
-        blocks.Select(b => b.Block).Should().Equal("基本資料", "進銷存");
+        blocks.Select(b => b.Block).Should().Equal("基本資料", "庫存");
         blocks.Last().Fields.Should().Equal("出貨地址:Text:Active");
-        rig.Blocks(BuiltInMasterTests.Contact).Select(b => b.Block).Should().HaveCount(1, "進銷存對聯絡人只授予權限，不加區塊");
         foreach (var gone in new[] { "inv-supplier", "inv-customer" })
             (await rig.Admin.GetAsync($"{Base}/modules/{gone}")).StatusCode.Should().Be(HttpStatusCode.NotFound, gone);
 
         await rig.CloseOkAsync("inventory");
-        rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Closed, "進銷存是唯一的使用者");
-        rig.StatusOf("contact").Should().Be(Domain.Entities.Dynamic.AppStatus.Closed);
+        rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Closed, "庫存是唯一的使用者");
         await rig.AssertIntegrityAsync();
         await rig.ReopenOkAsync("inventory");
         rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
-        rig.StatusOf("contact").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
+    }
+
+    [Fact]
+    public async Task OpeningPurchase_OpensPartnerAndContact_ContactGetsOnlyRights()
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("purchase", NoGroups);
+        await rig.AssertIntegrityAsync();
+
+        rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
+        rig.StatusOf("contact").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "採購的聯絡人用共用主檔聯絡人");
+        rig.Blocks(BuiltInMasterTests.Contact).Select(b => b.Block).Should().HaveCount(1, "採購對聯絡人只授予權限，不加區塊");
+        await rig.CloseOkAsync("purchase");
+        rig.StatusOf("contact").Should().Be(Domain.Entities.Dynamic.AppStatus.Closed);
     }
 
     [Fact]
     public async Task InventoryDocuments_PurchasesTakeSuppliersOrBoth_ShipmentsTakeCustomersOrBoth()
     {
         using var rig = new SharedMasterRig();
+        var pur = await rig.OpenOkAsync("purchase", NoGroups);
         var inv = await rig.OpenOkAsync("inventory", NoGroups);
-        var po = await FieldKeys(rig.Admin, Key(inv, "po"));
+        var po = await FieldKeys(rig.Admin, Key(pur, "po"));
         var sh = await FieldKeys(rig.Admin, Key(inv, "shipment"));
         var warehouse = await FieldKeys(rig.Admin, Key(inv, "warehouse"));
         var wh = (await JsonOf(await rig.Admin.PostAsJsonAsync($"{Base}/modules/{Key(inv, "warehouse")}/records",
@@ -160,7 +172,7 @@ public class BuiltInAppsMasterTests
         var customer = await PartnerAsync(rig.Admin, "遠航機械");
         var both = await PartnerAsync(rig.Admin, "恆展工業", "客戶與供應商");
 
-        Task<HttpStatusCode> Po(long partner) => CreateAsync(rig.Admin, Key(inv, "po"), new() { [po["供應商"]] = partner });
+        Task<HttpStatusCode> Po(long partner) => CreateAsync(rig.Admin, Key(pur, "po"), new() { [po["供應商"]] = partner });
         Task<HttpStatusCode> Ship(long partner) => CreateAsync(rig.Admin, Key(inv, "shipment"), new() { [sh["客戶"]] = partner, [sh["出庫倉"]] = wh });
 
         (await Po(supplier)).Should().Be(HttpStatusCode.Created);
@@ -199,10 +211,10 @@ public class BuiltInAppsMasterTests
     }
 
     [Fact]
-    public async Task ExportingTheBuiltInInventory_PutsPartnerAndContactInRequiresMasters()
+    public async Task ExportingTheBuiltInInventory_PutsPartnerAndItemInRequiresMasters()
     {
         using var rig = new SharedMasterRig();
-        // 只授權限、沒有欄位的聯絡人貢獻要有群組拿到權限才會匯出
+        // 只授權限、沒有欄位的品項貢獻要有群組拿到權限才會匯出
         await rig.OpenOkAsync("inventory", new { groupMap = new Dictionary<string, object> { ["buyer"] = new { mode = "create" } } });
 
         var (package, _) = await rig.ExportAsync("inventory");
@@ -210,18 +222,18 @@ public class BuiltInAppsMasterTests
         var requires = package.GetProperty("manifest").GetProperty("requires");
         (requires.TryGetProperty("apps", out var apps) ? apps.EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList() : [])
             .Should().NotContain(["partner", "contact"]);
-        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact", "item"]);
+        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "item"]);
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["supplier", "customer", "item"]);
         var contributions = package.GetProperty("contributions").EnumerateArray().ToList();
         contributions.Select(x => $"{x.GetProperty("master").GetString()}/{x.GetProperty("module").GetString()}")
-            .Should().BeEquivalentTo(["partner/partner", "contact/contact", "item/item", "item/style"]);
+            .Should().BeEquivalentTo(["partner/partner", "item/item", "item/style"]);
         contributions.Single(x => x.GetProperty("master").GetString() == "partner").GetProperty("fields").EnumerateArray()
             .Select(f => f.GetProperty("code").GetString()).Should().Equal("shipAddress");
     }
 
     // ---- 內建應用程式的開啟順序（§11.5 最後一點、§15.2「開啟」）----
 
-    /// <summary>對往來對象貢獻欄位的三個（客戶開發、銷售、進銷存）任意排列，生產放最後；另加兩組生產先開（生產仍對品項、款式授權限與隱藏進價，先開時主檔完整性也要成立）。</summary>
+    /// <summary>對往來對象貢獻欄位的三個（客戶開發、銷售、庫存）任意排列，生產放最後；另加兩組生產先開（生產仍對品項、款式授權限與隱藏進價，先開時主檔完整性也要成立）。</summary>
     public static IEnumerable<object[]> OpeningOrders =>
         new[] { "crm", "sales", "inventory" }.Permutations().Select(o => new object[] { (string[])[.. o, "production"] })
             .Append([new[] { "production", "sales", "crm", "inventory" }])
@@ -236,13 +248,13 @@ public class BuiltInAppsMasterTests
         await rig.AssertIntegrityAsync();
 
         var partner = rig.Blocks(Partner);
-        partner.Select(b => b.Block).Should().Equal(["基本資料", "客戶開發", "進銷存", "銷售"], "基本區塊在前，貢獻區塊依應用程式 id（crm、inventory、sales）排序；生產沒有欄位，不成區塊");
+        partner.Select(b => b.Block).Should().Equal(["基本資料", "客戶開發", "庫存", "銷售"], "基本區塊在前，貢獻區塊依應用程式 id（crm、inventory、sales）排序；生產沒有欄位，不成區塊");
         partner[0].Fields.Should().Equal("編號:AutoNumber:Active", "名稱:Text:Active", "角色:Enum:Active", "統一編號:Text:Active", "電話:Phone:Active",
             "Email:Email:Active", "地址:Text:Active", "負責人:User:Active", "銷售付款條件:Text:Active", "採購付款條件:Text:Active", "啟用:Boolean:Active");
         partner[1].Fields.Should().Equal("產業:Enum:Active", "來源潛在客戶:Reference:Active");
         partner[2].Fields.Should().Equal("出貨地址:Text:Active");
         partner[3].Fields.Should().Equal("信用等級:Enum:Active", "網站:Url:Active");
-        rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("客戶開發、銷售與進銷存對聯絡人只授予權限");
+        rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("客戶開發與銷售對聯絡人只授予權限");
         rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(3);
     }
 }

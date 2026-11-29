@@ -153,7 +153,7 @@ public class BuiltInMasterPackagesTests
     [Fact]
     public void Apps_UseTheItemMasterInsteadOfTheirOwnProductAndItem()
     {
-        foreach (var id in new[] { "sales", "inventory", "production" })
+        foreach (var id in new[] { "sales", "purchase", "inventory", "production" })
         {
             var app = Package(id);
             app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal("item", "style");
@@ -164,7 +164,7 @@ public class BuiltInMasterPackagesTests
         var references = new (string App, string Module, string Field, bool Guarded)[]
         {
             ("sales", "quote-line", "item", false), ("sales", "order-line", "item", false),
-            ("inventory", "po-line", "item", false), ("inventory", "receipt-line", "item", true), ("inventory", "shipment-line", "item", true),
+            ("purchase", "po-line", "item", false), ("inventory", "receipt-line", "item", true), ("inventory", "shipment-line", "item", true),
             ("inventory", "adjust-line", "item", true), ("inventory", "move", "item", true), ("production", "workorder", "item", true),
             ("production", "shipment", "item", true)
         };
@@ -180,7 +180,8 @@ public class BuiltInMasterPackagesTests
         }
         Package("crm").Manifest.Version.Should().Be("2.0.0");
         Package("sales").Manifest.Version.Should().Be("1.0.0");
-        Package("inventory").Manifest.Version.Should().Be("1.5.0");
+        Package("purchase").Manifest.Version.Should().Be("1.0.0");
+        Package("inventory").Manifest.Version.Should().Be("2.0.0");
         Package("production").Manifest.Version.Should().Be("2.0.0");
 
         // 業務看不到進價

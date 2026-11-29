@@ -158,7 +158,7 @@ public class DemoLoginApiTests
         var zh = await Groups(null);
         var en = await Groups("en-US");
 
-        zh["sales01"].Should().BeEquivalentTo(["業務", "進銷存查詢組"], o => o.WithStrictOrdering());
+        zh["sales01"].Should().BeEquivalentTo(["庫存查詢組", "業務"], o => o.WithStrictOrdering(), "依名稱排序");
         zh["sales03"].Should().Equal("業務");
         zh["loner01"].Should().BeEmpty();
         en["sales01"].Should().Equal("Inventory viewer", "Sales");

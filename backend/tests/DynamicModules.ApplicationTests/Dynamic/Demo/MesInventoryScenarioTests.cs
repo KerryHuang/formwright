@@ -89,7 +89,7 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
 
-        var po = await StatusCounts("inv-po");
+        var po = await StatusCounts("pur-po");
         po.Keys.Should().Contain(["草稿", "已確認", "已結案"]);
         (await StatusCounts("inv-receipt")).Should().ContainKey("已過帳");
         var shipments = await StatusCounts("inv-shipment");

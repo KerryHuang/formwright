@@ -13,7 +13,7 @@ public static class DemoPeople
         ("sales01", "業務一"), ("sales02", "業務二"), ("sales03", "業務三"),
         ("manager01", "業務主管"), ("floor01", "現場人員"),
         ("floor02", "現場人員二"), ("maint01", "保養人員"), ("qa01", "品保人員"),
-        ("planner01", "生管人員"), ("buyer01", "採購人員"), ("keeper01", "倉管人員"), ("ops01", "進銷存主管"),
+        ("planner01", "生管人員"), ("buyer01", "採購人員"), ("keeper01", "倉管人員"), ("ops01", "庫存主管"),
         ("designer01", "設計人員")
     ];
 
@@ -35,9 +35,9 @@ public static class DemoPeople
         ("planner", Name("生管組", "Production planning", "วางแผนการผลิต", "Kế hoạch sản xuất"), ["planner01"]),
         ("purchasing", Name("採購組", "Purchasing", "ฝ่ายจัดซื้อ", "Mua hàng"), ["buyer01"]),
         ("warehouse", Name("倉管組", "Warehouse", "คลังสินค้า", "Kho"), ["keeper01"]),
-        ("ops-manager", Name("進銷存管理組", "Inventory manager", "ผู้จัดการคลังสินค้า", "Quản lý kho"), ["ops01"]),
-        // 只讀進銷存的品項與倉庫：生產出貨單要選庫存品項與出庫倉（整合），出貨的生管與業務需要這份讀取權限
-        ("inv-viewer", Name("進銷存查詢組", "Inventory viewer", "ผู้ดูข้อมูลคลังสินค้า", "Người xem tồn kho"), ["planner01", "sales01", "sales02"]),
+        ("ops-manager", Name("營運管理組", "Operations manager", "ผู้จัดการฝ่ายปฏิบัติการ", "Quản lý vận hành"), ["ops01"]),
+        // 只讀庫存的品項與倉庫：生產出貨單要選庫存品項與出庫倉（整合），出貨的生管與業務需要這份讀取權限
+        ("inv-viewer", Name("庫存查詢組", "Inventory viewer", "ผู้ดูข้อมูลคลังสินค้า", "Người xem tồn kho"), ["planner01", "sales01", "sales02"]),
         // 產品設計人員（Demo 開客戶開發時對應其 designer 群組）
         ("design", Name("產品設計", "Product design", "ฝ่ายออกแบบผลิตภัณฑ์", "Thiết kế sản phẩm"), ["designer01"])
     ];

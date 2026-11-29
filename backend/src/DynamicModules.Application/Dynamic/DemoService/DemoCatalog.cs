@@ -8,19 +8,20 @@ public static class DemoCatalog
     public const string ProductionAppId = "production";
     public const string CrmAppId = "crm";
     public const string SalesAppId = "sales";
+    public const string PurchaseAppId = "purchase";
     public const string InventoryAppId = "inventory";
     public const string QualityInspectionAppId = "quality-inspection";
     public const string EventRegistrationAppId = "event-registration";
 
     /// <summary>Demo 開啟的內建應用程式（固定順序）。</summary>
-    public static IReadOnlyList<string> AppIds { get; } = [CrmAppId, SalesAppId, ProductionAppId, InventoryAppId, QualityInspectionAppId, EventRegistrationAppId];
+    public static IReadOnlyList<string> AppIds { get; } = [CrmAppId, SalesAppId, ProductionAppId, PurchaseAppId, InventoryAppId, QualityInspectionAppId, EventRegistrationAppId];
 
     /// <summary>
     /// 情境的規劃順序（也是同一時刻步驟的執行順序）。共用主檔排第一：其他情境引用它建的往來對象與聯絡人；
-    /// 設備保養排在報修之前：報修參照它建的設備記錄；生產排在客戶開發之後：工令另外參照客戶開發劇本由報價轉出的銷售訂單。<paramref name="openApps"/> 是這次實際開啟的應用程式，主檔情境照它決定建哪些公司與角色。
+    /// 設備保養排在報修之前：報修參照它建的設備記錄；生產排在客戶開發之後：工令另外參照客戶開發劇本由報價轉出的銷售訂單；採購緊接在庫存之前：庫存的到貨由採購單轉出。<paramref name="openApps"/> 是這次實際開啟的應用程式，主檔情境照它決定建哪些公司與角色。
     /// </summary>
     public static IReadOnlyList<IDemoScenario> ScenariosFor(IReadOnlyCollection<string> openApps) =>
         [new MasterScenario(openApps), new OrderScenario(), new EquipmentCareScenario(), new RepairScenario(), new QualityScenario(), new CrmScenario(), new DesignCaseScenario(),
-         new InventoryScenario(), new QualityInspectionScenario(), new EventRegistrationScenario(), new MesProductionScenario(),
+         new PurchaseScenario(), new InventoryScenario(), new QualityInspectionScenario(), new EventRegistrationScenario(), new MesProductionScenario(),
          new TaskBoardScenario(), new TaskHistoryScenario()];
 }

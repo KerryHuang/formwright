@@ -44,9 +44,14 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         var inventory = PlanFor(DemoCatalog.InventoryAppId).Created;
         var stock = inventory.Where(r => r.ModuleCode == MasterScenario.PartnerModule).ToList();
         stock.Select(p => (string)p.Facts["name"]!).Should().Equal(["晨曦機械", "遠見電子", "新航物流", "綠野食品", "昌盛鋼鐵", "宏達五金", "精工材料", "恆久工業"],
-            "三家供應商與一家只有進銷存用的客戶沿用原本的虛構名稱，其餘四家客戶由 CRM 的客戶兼任");
+            "三家供應商與一家只有庫存用的客戶沿用原本的虛構名稱，其餘四家客戶由 CRM 的客戶兼任");
         stock.Count(p => (string)p.Facts["role"]! == "supplier").Should().Be(3);
-        inventory.Count(r => r.ModuleCode == MasterScenario.ContactModule).Should().Be(8, "原本的聯絡人文字改成聯絡人主檔");
+        inventory.Count(r => r.ModuleCode == MasterScenario.ContactModule).Should().Be(0, "庫存不依賴聯絡人（pb3 D-14）");
+
+        var purchase = PlanFor(DemoCatalog.PurchaseAppId).Created;
+        purchase.Where(r => r.ModuleCode == MasterScenario.PartnerModule).Select(p => (string)p.Facts["name"]!)
+            .Should().Equal(["昌盛鋼鐵", "宏達五金", "精工材料"], "只開採購時只建供應商");
+        purchase.Count(r => r.ModuleCode == MasterScenario.ContactModule).Should().Be(3, "供應商各一位聯絡人");
     }
 
     [Fact]
@@ -92,9 +97,9 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
     [Fact]
     public void WithAllThreeApps_FourCrmCustomersAreAlsoMesAndInventoryCustomers_EighteenCompaniesInTotal()
     {
-        var plan = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId);
+        var plan = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId);
         var partners = plan.Created.Where(r => r.ModuleCode == MasterScenario.PartnerModule).ToList();
-        partners.Should().HaveCount(18, "25 家降到 18 家");
+        partners.Should().HaveCount(18, "25 家降到 18 家；採購的三家供應商也是庫存的");
         partners.Select(p => (string)p.Facts["name"]!).Should().OnlyHaveUniqueItems();
 
         var crm = Of(plan, DemoCatalog.CrmAppId);
@@ -109,7 +114,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
 
         // 同一筆往來對象只建一次，早於所有應用程式的第一張引用它的單據
         partners.Should().OnlyContain(p => p.Facts.ContainsKey("apps"));
-        plan.Created.Count(r => r.ModuleCode == MasterScenario.ContactModule).Should().Be(18, "CRM 十位、進銷存八位");
+        plan.Created.Count(r => r.ModuleCode == MasterScenario.ContactModule).Should().Be(18, "CRM 十位、採購開啟時原本進銷存的八位");
     }
 
     [Fact]

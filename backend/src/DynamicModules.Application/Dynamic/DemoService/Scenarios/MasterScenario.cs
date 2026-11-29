@@ -40,12 +40,14 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         // 銷售的客戶都同時屬於客戶開發或生產，建立者與時間照那一邊（這裡的日子不早於它們）
         [DemoCatalog.SalesAppId] = (false, ["sales01", "sales02"], -80),
         [DemoCatalog.ProductionAppId] = (false, ["manager01"], -95),
-        [DemoCatalog.InventoryAppId] = (true, ["buyer01"], -100)
+        // 聯絡人只有採購用（庫存的進貨、出貨沒有聯絡人欄位）；供應商、品項兩邊都用，建立者與時間照庫存（排在採購前面）
+        [DemoCatalog.InventoryAppId] = (false, ["buyer01"], -100),
+        [DemoCatalog.PurchaseAppId] = (true, ["buyer01"], -100)
     };
 
     /// <summary>
     /// 負責人（只有一位使用者）：橫跨客戶開發或生產的公司由業務輪流負責（客戶開發的「負責業務」與生產的「客戶業務窗口」是同一個欄位）；
-    /// 只有進銷存用的公司，客戶由進銷存主管、供應商由採購人員負責。
+    /// 只有庫存或採購用的公司，客戶由庫存主管、供應商由採購人員負責。
     /// </summary>
     private static readonly string[] SalesOwners = ["sales01", "sales02"];
     private const string InventoryCustomerOwner = "ops01", InventorySupplierOwner = "buyer01";
@@ -53,8 +55,8 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     /// <summary>
     /// 公司：每家列出用它的應用程式（只有其中一個開啟，就會建立）。客戶開發與生產的客戶也都是銷售的客戶（報價、訂單在銷售）。
     /// 共 18 家：客戶開發的十家客戶（其中一家也是供應商）；
-    /// 前四家同時是生產與進銷存的客戶（同一筆往來對象，角色合併）；生產另有四家自己的客戶，
-    /// 進銷存另有三家供應商與一家客戶。進銷存的公司各帶一位聯絡人（沿用原本「聯絡人」文字欄位的稱呼）。
+    /// 前四家同時是生產與庫存的客戶（同一筆往來對象，角色合併）；生產另有四家自己的客戶，
+    /// 庫存另有一家客戶，採購與庫存共用三家供應商。採購開啟時，表上有聯絡人的公司各帶一位聯絡人（沿用原本「聯絡人」文字欄位的稱呼）。
     /// 每個應用程式的公司順序就是這張表的順序。
     /// </summary>
     private static readonly (string Name, string Role, string[] Apps, string? Contact)[] Companies =
@@ -68,8 +70,8 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         ("安泰五金", "customer", [DemoCatalog.CrmAppId, DemoCatalog.SalesAppId], null), ("雲端製造", "customer", [DemoCatalog.CrmAppId, DemoCatalog.SalesAppId], null),
         ("嵐岳精密", "customer", [DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId], null), ("恆川機械", "customer", [DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId], null),
         ("曜陽電子", "customer", [DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId], null), ("岳峰精機", "customer", [DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId], null),
-        ("昌盛鋼鐵", "supplier", [DemoCatalog.InventoryAppId], "林經理"), ("宏達五金", "supplier", [DemoCatalog.InventoryAppId], "陳小姐"),
-        ("精工材料", "supplier", [DemoCatalog.InventoryAppId], "王先生"),
+        ("昌盛鋼鐵", "supplier", [DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId], "林經理"), ("宏達五金", "supplier", [DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId], "陳小姐"),
+        ("精工材料", "supplier", [DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId], "王先生"),
         ("恆久工業", "customer", [DemoCatalog.InventoryAppId], "黃經理")
     ];
 
@@ -82,24 +84,26 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     private static readonly Dictionary<int, int[]> FormerCompanies = new() { [2] = [5], [4] = [8], [7] = [0, 3] };
 
     /// <summary>
-    /// 品項的建立者與建立日（距今天數），依這個順序取第一個開啟中且用到該品項的應用程式：進銷存排最前，因為安全庫存是它貢獻的欄位。
+    /// 品項的建立者與建立日（距今天數），依這個順序取第一個開啟中且用到該品項的應用程式：庫存排最前，因為安全庫存是它貢獻的欄位；採購緊接在後（只開採購時由採購人員建立）。
     /// 建立日要早於最早引用品項的單據；款式比品項早一天。
     /// </summary>
     private static readonly (string App, string Creator, int FromDay)[] ItemCreators =
     [
-        (DemoCatalog.InventoryAppId, "ops01", -90), (DemoCatalog.ProductionAppId, "planner01", -90), (DemoCatalog.CrmAppId, "manager01", -77),
+        (DemoCatalog.InventoryAppId, "ops01", -90), (DemoCatalog.PurchaseAppId, "buyer01", -90), (DemoCatalog.ProductionAppId, "planner01", -90), (DemoCatalog.CrmAppId, "manager01", -77),
         (DemoCatalog.SalesAppId, "manager01", -77)
     ];
 
     private const string ClassicStyleNo = "ST-001", ClassicStyleName = "經典款";
 
-    private static readonly string[] Stock = [DemoCatalog.InventoryAppId];
+    // 會出現在採購單上的品項（PurchaseScenario）也列採購
+    private static readonly string[] Stock = [DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId];
     private static readonly string[] Sold = [DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.InventoryAppId];
+    private static readonly string[] SoldBought = [.. Sold, DemoCatalog.PurchaseAppId];
     private static readonly string[] Made = [DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId, DemoCatalog.InventoryAppId];
 
     /// <summary>
     /// 品項：分類是成品的實物自製、其他實物外購、服務不設供應方式。<c>Price</c> 是參考售價、<c>Cost</c> 是進價（採購明細帶它）；
-    /// <c>Safety</c> 是安全庫存（進銷存開啟時才寫）；<c>Classic</c> 表示屬於款式「經典款」。
+    /// <c>Safety</c> 是安全庫存（庫存開啟時才寫）；<c>Classic</c> 表示屬於款式「經典款」。
     /// </summary>
     private sealed record ItemSpec(string No, string Name, string Category, string Unit, int Price, int Cost, string[] Apps,
         int? Safety = null, bool Service = false, bool Classic = false);
@@ -111,7 +115,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         new("PT-001", "標準軸承", "part", "pcs", 234, 180, Stock, 50), new("PT-002", "標準襯套", "part", "pcs", 195, 150, Stock, 50),
         new("PT-003", "定位銷組", "part", "set", 830, 640, Stock, 20),
         new("CS-001", "潤滑油", "consumable", "L", 338, 260, Stock, 30), new("CS-002", "拋光砂紙", "consumable", "pack", 125, 95, Stock, 40),
-        new("FG-001", "成品外殼", "finished", "pcs", 6800, 5200, Sold, 5),
+        new("FG-001", "成品外殼", "finished", "pcs", 6800, 5200, SoldBought, 5),
         new("FG-101", "經典款置物盒（霧黑）", "finished", "個", 360, 230, Sold, Classic: true),
         new("FG-102", "經典款置物盒（銀灰）", "finished", "個", 380, 240, Sold, Classic: true),
         new("P-2001", "工業感測器", "finished", "個", 1200, 780, Sold), new("P-2002", "可程式控制器", "finished", "台", 8600, 5600, Sold),
@@ -123,7 +127,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         new("HS-05", "鋁合金外殼", "finished", "pcs", 5200, 3380, Made), new("GR-06", "齒輪", "finished", "pcs", 860, 560, Made),
         new("FL-07", "法蘭", "finished", "pcs", 320, 210, Made), new("HP-08", "散熱板", "finished", "pcs", 450, 290, Made),
         new("BR-09", "固定支架", "finished", "pcs", 90, 58, Made),
-        new("SV-001", "安裝服務", "", "式", 3000, 1800, Sold, Service: true), new("SV-002", "運費", "", "式", 500, 350, Sold, Service: true),
+        new("SV-001", "安裝服務", "", "式", 3000, 1800, SoldBought, Service: true), new("SV-002", "運費", "", "式", 500, 350, Sold, Service: true),
         new("SV-003", "保固延長", "", "年", 2400, 1200, Sold, Service: true),
         new(ShowcaseItemNo, "六角螺絲", "part", "盒", 120, 80, [DemoCatalog.SalesAppId])
     ];
@@ -183,9 +187,9 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             partners[i] = record;
         }
 
-        // ---- 帶聯絡人的公司（進銷存）：一家一位，任職經歷只有目前這一家；橫跨客戶開發的公司另有客戶開發的聯絡人 ----
-        var stock = Needs[DemoCatalog.InventoryAppId];
-        foreach (var (i, partner) in partners.Where(p => Companies[p.Key].Contact is not null && apps.Contains(DemoCatalog.InventoryAppId) && stock.Contacts))
+        // ---- 帶聯絡人的公司（採購開啟時）：一家一位，任職經歷只有目前這一家；橫跨客戶開發的公司另有客戶開發的聯絡人 ----
+        var stock = Needs[DemoCatalog.PurchaseAppId];
+        foreach (var (i, partner) in partners.Where(p => Companies[p.Key].Contact is not null && apps.Contains(DemoCatalog.PurchaseAppId) && stock.Contacts))
         {
             var name = Companies[i].Contact!;
             var record = plan.Create(ContactModule, plan.At(today.AddDays(stock.FromDay + 10)), stock.Creators[0],
@@ -304,7 +308,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
                     values[m.Key($"{ItemSymbol}.supplyType")] = m.Opt(ItemSymbol, spec.Category == "finished" ? "make" : "buy");
                 }
                 if (style is not null) values[m.Key($"{ItemSymbol}.style")] = System.Text.Json.JsonSerializer.SerializeToElement(style.Id);
-                // 安全庫存是進銷存貢獻的欄位，在它的對照裡
+                // 安全庫存是庫存貢獻的欄位，在它的對照裡
                 if (stocked && spec.Safety is { } safety)
                     values[ctx.Inventory!.Key($"{ItemSymbol}.safetyStock")] = System.Text.Json.JsonSerializer.SerializeToElement((decimal)safety);
                 return new CreateRecordRequest(m.Ids.ModuleKeys[ItemSymbol], values);

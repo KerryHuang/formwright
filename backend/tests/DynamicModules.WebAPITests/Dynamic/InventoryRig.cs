@@ -7,27 +7,44 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建應用程式「進銷存」（apps/inventory.app.json）的測試工具：開啟、欄位代號對照、建主檔與單據、過帳、算餘額。
+/// 內建應用程式「庫存」（apps/inventory.app.json）與「採購」（apps/purchase.app.json）的測試工具：開啟、欄位代號對照、建主檔與單據、過帳、算餘額。
+/// 預設兩個都開（採購單在採購、進貨出貨在庫存，採購轉進貨是庫存對採購的整合轉換）。
 /// 欄位一律以 zh-TW 標籤找鍵，選項以 zh-TW 標籤找值；不依賴資料庫 Id。
 /// </summary>
 internal sealed class InventoryRig
 {
     public const string Apps = Base + "/apps";
 
-    /// <summary>示範人員分別放進三個群組：採購 sales01、倉管 floor01、主管 manager01。</summary>
+    /// <summary>
+    /// 示範人員分別放進群組：採購 sales01（庫存採購＋採購人員）、倉管 floor01（庫存倉管＋採購查詢）、主管 manager01（庫存主管＋採購主管）。
+    /// </summary>
     public const string Buyer = "sales01", Keeper = "floor01", Manager = "manager01";
 
     private readonly Dictionary<string, Dictionary<string, string>> _fields = new();
     private readonly Dictionary<string, JsonElement> _schemas = new();
 
     public HttpClient Admin { get; }
+
+    /// <summary>庫存（沒開庫存時是採購）。</summary>
     public JsonElement App { get; }
 
-    private InventoryRig(HttpClient admin, JsonElement app)
+    /// <summary>採購；沒開採購時為 null。</summary>
+    public JsonElement? Purchase { get; }
+
+    private InventoryRig(HttpClient admin, JsonElement app, JsonElement? purchase)
     {
         Admin = admin;
         App = app;
+        Purchase = purchase;
     }
+
+    public static object PurchaseGroupMap => new
+    {
+        groupMap = new Dictionary<string, object>
+        {
+            ["buyer"] = new { mode = "create" }, ["manager"] = new { mode = "create" }, ["viewer"] = new { mode = "create" }
+        }
+    };
 
     public static object GroupMap => new
     {
@@ -37,18 +54,43 @@ internal sealed class InventoryRig
         }
     };
 
-    /// <summary>開啟內建套件（或已匯入的同代號套件），並把示範人員放進新建的三個群組。</summary>
+    /// <summary>
+    /// 開啟內建採購與庫存（庫存可以是已匯入的同代號套件），並把示範人員放進新建的群組。
+    /// <paramref name="purchase"/>、<paramref name="inventory"/> 為 false 時不開那一個（至少開一個）。
+    /// </summary>
     public static async Task<InventoryRig> OpenAsync(HttpClient admin, bool assignMembers = true, string packageId = "inventory",
-        object? groupMap = null)
+        object? groupMap = null, bool purchase = true, bool inventory = true)
     {
-        var opened = await admin.PostAsJsonAsync($"{Apps}/packages/{packageId}/open", groupMap ?? GroupMap);
-        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
-        var rig = new InventoryRig(admin, await JsonOf(opened));
+        if (!purchase && !inventory) throw new ArgumentException("至少開一個積木包");
+        JsonElement? purchaseApp = null;
+        if (purchase)
+        {
+            var p = await admin.PostAsJsonAsync($"{Apps}/packages/purchase/open", PurchaseGroupMap);
+            p.StatusCode.Should().Be(HttpStatusCode.Created, await p.Content.ReadAsStringAsync());
+            purchaseApp = await JsonOf(p);
+        }
+        JsonElement? inventoryApp = null;
+        if (inventory)
+        {
+            var opened = await admin.PostAsJsonAsync($"{Apps}/packages/{packageId}/open", groupMap ?? GroupMap);
+            opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+            inventoryApp = await JsonOf(opened);
+        }
+        var rig = new InventoryRig(admin, inventoryApp ?? purchaseApp!.Value, inventoryApp is null ? null : purchaseApp);
         if (assignMembers)
         {
-            await rig.AssignAsync("進銷存採購", Buyer);
-            await rig.AssignAsync("進銷存倉管", Keeper);
-            await rig.AssignAsync("進銷存主管", Manager);
+            if (inventory)
+            {
+                await rig.AssignAsync("庫存採購", Buyer);
+                await rig.AssignAsync("庫存倉管", Keeper);
+                await rig.AssignAsync("庫存主管", Manager);
+            }
+            if (purchase)
+            {
+                await rig.AssignAsync("採購人員", Buyer);
+                await rig.AssignAsync("採購查詢", Keeper);
+                await rig.AssignAsync("採購主管", Manager);
+            }
         }
         return rig;
     }
@@ -61,10 +103,12 @@ internal sealed class InventoryRig
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
     }
 
-    /// <summary>模組代號 → 模組鍵。品項在共用主檔，不在套件的模組清單裡。</summary>
+    /// <summary>模組代號 → 模組鍵（庫存、採購兩邊找）。品項在共用主檔，不在套件的模組清單裡。</summary>
     public string Key(string code) => code == "item"
         ? ItemModule
-        : App.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == code).GetProperty("key").GetString()!;
+        : new[] { (JsonElement?)App, Purchase }.Where(a => a is not null)
+            .SelectMany(a => a!.Value.GetProperty("modules").EnumerateArray())
+            .Single(m => m.GetProperty("code").GetString() == code).GetProperty("key").GetString()!;
 
     private async Task<JsonElement> SchemaAsync(string code)
     {
@@ -200,7 +244,7 @@ internal sealed class InventoryRig
     }
 
     /// <summary>
-    /// 把採購單確認：送出簽核；有簽核實例就由 approver 逐關同意（測試沒建組織時各關都由備援的進銷存主管群組接手）。
+    /// 把採購單確認：送出簽核；有簽核實例就由 approver 逐關同意（測試沒建組織時各關都由備援的採購主管群組接手）。
     /// 採購單不能再用 PUT 直接改成已確認。
     /// </summary>
     public async Task<JsonElement> ConfirmPoAsync(HttpClient submitter, JsonElement draft, HttpClient approver, string approverId)

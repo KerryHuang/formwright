@@ -10,8 +10,8 @@ using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 出貨的內建應用程式「進銷存」（apps/inventory.app.json）：從空系統開啟，走採購 → 進貨（轉換、過帳、取消沖銷）、
-/// 出貨與盤點（檢查擋透支、整筆回滾）、庫存異動只能沖銷、權限、套件往返與列印。程式碼裡沒有任何進銷存專用邏輯。
+/// 出貨的內建應用程式「庫存」與「採購」（apps/inventory.app.json、apps/purchase.app.json）：從空系統開啟，走採購 → 進貨（轉換、過帳、取消沖銷）、
+/// 出貨與盤點（檢查擋透支、整筆回滾）、庫存異動只能沖銷、權限、套件往返與列印。程式碼裡沒有任何庫存或採購專用邏輯。
 /// </summary>
 public class InventoryAppTests : IDisposable
 {
@@ -32,8 +32,9 @@ public class InventoryAppTests : IDisposable
             .Should().Contain("inventory");
         (await _admin.GetAsync($"{Base}/modules/inv-item")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        var rig = await OpenAsync(_admin);
-        rig.App.GetProperty("modules").GetArrayLength().Should().Be(10, "供應商、客戶、品項改用共用主檔");
+        // 只開庫存：關閉後品項主檔沒有其他使用者，跟著唯讀
+        var rig = await OpenAsync(_admin, purchase: false);
+        rig.App.GetProperty("modules").GetArrayLength().Should().Be(8, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）");
         rig.App.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("inv-"));
         var item = await rig.ItemAsync("螺絲 M3");
 
@@ -87,7 +88,7 @@ public class InventoryAppTests : IDisposable
         var buyer = _app.AsUser(Buyer);
         var draft = await PostOk(buyer, $"{Base}/modules/{rig.Key("po")}/records", new
         {
-            values = new Dictionary<string, object> { [p["供應商"]] = supplier, [p["預定入庫倉"]] = wh },
+            values = new Dictionary<string, object> { [p["供應商"]] = supplier },
             details = new Dictionary<string, object[]>
             {
                 [rig.Key("po-line")] = [new { values = new Dictionary<string, object> { [pl["品項"]] = item, [pl["數量"]] = 10 } }]
@@ -101,9 +102,14 @@ public class InventoryAppTests : IDisposable
         // 採購單的「草稿 → 已確認」由套件宣告成需簽核（總額不到門檻則送出即確認），不能再用 PUT 直接改
         var po = await rig.ConfirmPoAsync(buyer, draft, _app.AsUser(Manager), Manager);
 
-        // 倉管轉進貨：部分轉換 4 + 6，第三次超過剩餘量
+        // 倉管轉進貨：部分轉換 4 + 6，第三次超過剩餘量；採購單沒有倉庫，入庫倉在轉換時選（pb3 D-04）
         var keeper = _app.AsUser(Keeper);
-        var first = await PostOk(keeper, ConvertUrl(po), new { lines = new[] { new { sourceLineId = Id(poLine), quantity = 4 } } });
+        object Take(decimal quantity) => new
+        {
+            values = new Dictionary<string, object> { [r["入庫倉"]] = wh },
+            lines = new[] { new { sourceLineId = Id(poLine), quantity } }
+        };
+        var first = await PostOk(keeper, ConvertUrl(po), Take(4));
         Ref(first, r["來源採購單"]).Should().Be(Id(po));
         Ref(first, r["供應商"]).Should().Be(supplier);
         Ref(first, r["入庫倉"]).Should().Be(wh);
@@ -113,8 +119,8 @@ public class InventoryAppTests : IDisposable
         Num(rLine, rl["單價"]).Should().Be(120m);
         Str(rLine, rl["單位"]).Should().Be("kg");
         Num(rLine, rl["來源明細"]).Should().Be(Id(poLine));
-        await PostOk(keeper, ConvertUrl(po), new { lines = new[] { new { sourceLineId = Id(poLine), quantity = 6 } } });
-        (await keeper.PostAsJsonAsync(ConvertUrl(po), new { lines = new[] { new { sourceLineId = Id(poLine), quantity = 1 } } }))
+        await PostOk(keeper, ConvertUrl(po), Take(6));
+        (await keeper.PostAsJsonAsync(ConvertUrl(po), Take(1)))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var status = await JsonOf(await _admin.GetAsync($"{Base}/records/{Id(po)}/conversions"));
         status.EnumerateArray().Single(c => c.GetProperty("key").GetString() == "inv-po-to-receipt")
@@ -347,9 +353,10 @@ public class InventoryAppTests : IDisposable
         exported.GetProperty("events").GetArrayLength().Should().Be(6);
         exported.GetProperty("checks").GetArrayLength().Should().Be(1);
         exported.GetProperty("ledgers").GetArrayLength().Should().Be(1);
-        exported.GetProperty("conversions").GetArrayLength().Should().Be(1);
-        exported.GetProperty("reports").GetArrayLength().Should().Be(5);
-        exported.GetProperty("printTemplates").GetArrayLength().Should().Be(2);
+        exported.GetProperty("integrations").EnumerateArray().Single().GetProperty("conversions").GetArrayLength()
+            .Should().Be(1, "採購轉進貨是對採購的整合轉換（pb3 D-05）");
+        exported.GetProperty("reports").GetArrayLength().Should().Be(3, "採購的兩張報表搬到採購");
+        exported.GetProperty("printTemplates").GetArrayLength().Should().Be(1);
 
         // 匯入到另一個空資料庫：內建套件的代號不能被匯入佔用，所以換一個應用程式代號；模組、事件、檢查的鍵照舊
         var node = JsonNode.Parse(exported.GetRawText())!;
@@ -358,7 +365,7 @@ public class InventoryAppTests : IDisposable
         var admin2 = fresh.AsUser();
         var imported = await admin2.PostAsync($"{Apps}/packages/import", new StringContent(node.ToJsonString(), Encoding.UTF8, "application/json"));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
-        var rig = await OpenAsync(admin2, assignMembers: false, packageId: "inventory-copy", groupMap: new
+        var rig = await OpenAsync(admin2, assignMembers: false, packageId: "inventory-copy", purchase: false, groupMap: new
         {
             groupMap = exported.GetProperty("groups").EnumerateArray().ToDictionary(g => g.GetProperty("code").GetString()!, _ => (object)new { mode = "create" })
         });
