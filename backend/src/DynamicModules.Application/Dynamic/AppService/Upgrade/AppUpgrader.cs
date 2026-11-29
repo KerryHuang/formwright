@@ -50,7 +50,7 @@ public sealed class AppUpgrader(
     RequestLocale requestLocale, AuditContext audit, IAuditLog auditLog, IMessageCatalog messages,
     IReportRepository reports, ReportDefinitionValidator reportValidator, ICurrentUser user, AppFlowUpgrader flowUpgrader,
     MasterLifecycle lifecycle, MasterGrants masterGrants, IAppPackageRepository packageRows, ISharedMasterRepository shared,
-    Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints)
+    Integrations.IntegrationReconciler integrations, IWorkSavepoints savepoints, MasterFieldRestrictions restrictions)
 {
     private static readonly IReadOnlyDictionary<string, long> None = new Dictionary<string, long>();
 
@@ -419,6 +419,9 @@ public sealed class AppUpgrader(
         // 7. 既有模組上新欄位、新選項附帶的欄位例外與選項範圍（Q12）：從現有權限列出發加上去，既有列一筆都不改
         if ((failed = await AttachPermissionsAsync(n, state, contributions, chosen.Where(IsNew).ToList(), groupIds, grants, ct)) is not null) return Stop(failed);
         await ContributionGrantsAsync(app, contributed, state, groupIds, grants, ct);
+        // 7b. 主檔基本欄位的收緊（pb0）：獨立的套用途徑，不依附新增欄位；勾選的才寫，新貢獻帶的一起寫
+        if ((failed = await BaseFieldRestrictionsAsync(app, n, ctx.N, ctx.PackageGroups, chosen, contributed, masterSeeds, groupIds, grants, ct)) is not null)
+            return Stop(failed);
 
         // 8. T31：狀態機第一趟 → 分錄 → 事件 → 檢查 → 簽核流程 → 狀態機第二趟 → 轉換 → 列印範本 → 報表 → 任務規則
         var idMap = new TemplateIdMap(map.Fields, map.FieldKeys, map.Options, map.Blocks, map.Modules.ToDictionary(x => x.Key, x => x.Value.Key));
@@ -879,6 +882,43 @@ public sealed class AppUpgrader(
             if (input.ReattachBlockId is null) await lifecycle.ResequenceBlocksAsync(module.Id, ct);
         }
         if (contributed.Count > 0) await uow.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// 貢獻對主檔基本欄位的收緊（pb0）：既有貢獻只寫勾選的項目（項目 id 用比對時的群組 id），新貢獻帶的全部寫；
+    /// 寫入前由 <see cref="MasterFieldRestrictions.ApplyAsync"/> 以資料庫裡的主檔模組查標題欄位與標題樣板，命中就整筆 409、什麼都不寫。
+    /// </summary>
+    private async Task<ServiceResult?> BaseFieldRestrictionsAsync(
+        App app, AppPackageData n, IReadOnlyDictionary<string, UpgradeItem> newItems, IReadOnlyDictionary<string, long?> packageGroups,
+        List<UpgradeItemResponse> chosen, List<(AppContribution Decl, ContributionInput Input, bool Fresh)> contributed, InstantiationSeeds masterSeeds,
+        IReadOnlyDictionary<string, long> groupIds, List<JsonObject> grants, CancellationToken ct)
+    {
+        var picked = chosen.Where(i => newItems.TryGetValue(i.Id, out var item) && item.BaseFieldRestriction).Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+        var wrote = false;
+        foreach (var c in n.Contributions)
+        {
+            var symbol = $"{c.Master}/{c.Module}";
+            if (!masterSeeds.Modules.TryGetValue(symbol, out var host)) continue;
+            var fresh = contributed.Any(x => x.Fresh && x.Input.Prefix == symbol);
+            var own = c.Fields.Select(f => $"{symbol}.{f.Code}").ToHashSet(StringComparer.Ordinal);
+            var declared = new List<(long FieldId, long GroupId, FieldAccess Access, string Audit)>();
+            foreach (var a in c.FieldAccess.Where(a => !own.Contains(a.Field) && groupIds.ContainsKey(a.Group)))
+            {
+                if (!fresh && !picked.Contains($"fieldAccess:{a.Field}:{packageGroups.GetValueOrDefault(a.Group)}")) continue;
+                // 預覽之後主檔欄位被刪：解析不到就整筆擋（fail closed），畫面重新預覽
+                if (!masterSeeds.Fields.TryGetValue(a.Field, out var fieldId)) return ServiceResult.Conflict(AppMessages.UpgradeStale, AppMessages.UpgradeStaleCode);
+                declared.Add((fieldId, groupIds[a.Group], a.Access, $"fieldAccess:{a.Field}:{groupIds[a.Group]}"));
+            }
+            if (declared.Count == 0) continue;
+            var module = (await modules.GetByIdAsync(host.Id, includeChildren: true, ct))!;
+            if (await restrictions.ApplyAsync(app, module, declared.Select(d => (d.FieldId, d.GroupId, d.Access)).ToList(), ct) is { } error)
+                return ServiceResult.Conflict(error);
+            foreach (var g in declared.GroupBy(d => d.Audit))
+                grants.Add(Grant(g.Key, "access", JsonValue.Create(MasterFieldRestrictions.Strictest(g.Select(x => x.Access)).ToString())));
+            wrote = true;
+        }
+        if (wrote) await uow.CommitAsync(ct);
+        return null;
     }
 
     /// <summary>

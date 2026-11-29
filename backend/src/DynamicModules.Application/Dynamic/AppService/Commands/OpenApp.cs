@@ -47,7 +47,7 @@ public class AppOpener(
     AppResponseBuilder builder, AppFlowInstaller flows, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     IntegrationReconciler integrations, ISharedMasterRepository shared, IModuleRepository modules, IPermissionRepository permissions,
     MasterSymbols symbols, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
-    AppPackageSource packages)
+    AppPackageSource packages, MasterFieldRestrictions restrictions)
 {
     public async Task<AppOpenOutcome> OpenAsync(string packageId, OpenAppBody body, CancellationToken ct)
     {
@@ -187,7 +187,7 @@ public class AppOpener(
         if (app.Kind != AppKind.Template) apps.AddBaseline(BaselineOf(app.Id, plan.Source, groupIds, body.ExcludeFields));
         await uow.CommitAsync(ct);
 
-        await RecordGrantsAsync(package, app, result, contributions, ids2, groupIds, ct);
+        if (await RecordGrantsAsync(package, app, result, contributions, ids2, groupIds, ct) is { } grantFailure) return grantFailure;
         foreach (var moduleId in contributions.Select(c => seeds.Modules[c.Prefix].Id).Distinct())
             await lifecycle.ResequenceBlocksAsync(moduleId, ct);
         await uow.CommitAsync(ct);
@@ -217,7 +217,7 @@ public class AppOpener(
     /// 權限來源記錄（§6）：主檔自己的模組權限記成 master 來源，貢獻的 permissions 記成 app 來源；之後由重算寫出有效值。
     /// 貢獻欄位標「限定可見」，替貢獻者映射到的群組寫可見列；貢獻的 fieldAccess 照一般欄位例外寫入。
     /// </summary>
-    private async Task RecordGrantsAsync(
+    private async Task<ServiceResult?> RecordGrantsAsync(
         AppPackageData package, App app, InstantiateTemplateResponse result, IReadOnlyList<ContributionInput> contributions,
         TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
     {
@@ -247,12 +247,23 @@ public class AppOpener(
             }
             module.TouchVersion(user.UserId, time.Now);
 
-            if (c.FieldAccess.Count > 0)
+            // 主檔基本欄位的收緊（pb0）：記成本應用程式的來源，有效值取所有來源最嚴；解析不到的符號整批 409 unbound
+            var ownNames = c.Fields.Select(f => TemplateService.TemplateGraph.Qualify(input.Prefix, f.Code)).ToHashSet(StringComparer.Ordinal);
+            var onBase = c.FieldAccess.Where(a => !ownNames.Contains(a.Field)).ToList();
+            if (onBase.FirstOrDefault(a => !ids.FieldIds.ContainsKey(a.Field)) is not null)
+                return await FailAsync(ServiceResult.ConflictWith("無法開啟積木包", new
+                {
+                    unbound = onBase.Where(a => !ids.FieldIds.ContainsKey(a.Field)).Select(a => a.Field).Distinct().ToList()
+                }));
+            var declared = onBase.Where(a => groupIds.ContainsKey(a.Group)).Select(a => (ids.FieldIds[a.Field], groupIds[a.Group], a.Access)).ToList();
+            if (await restrictions.ApplyAsync(app, module, declared, ct) is { } restrictionError) return await FailAsync(ServiceResult.Conflict(restrictionError));
+
+            if (c.FieldAccess.Count > onBase.Count)
             {
                 var rows = await permissions.LoadModuleRowsAsync(module, ct);
                 var access = rows.FieldPermissions.ToList();
                 // 多個套件群組映射到同一個群組時，同一個欄位取最嚴的限制（Hidden 優先於 ReadOnly），不是最後一筆覆蓋（審查必修 8）
-                var strictest = c.FieldAccess.Where(a => groupIds.ContainsKey(a.Group) && ids.FieldIds.ContainsKey(a.Field))
+                var strictest = c.FieldAccess.Where(a => ownNames.Contains(a.Field) && groupIds.ContainsKey(a.Group) && ids.FieldIds.ContainsKey(a.Field))
                     .GroupBy(a => (FieldId: ids.FieldIds[a.Field], GroupId: groupIds[a.Group]))
                     .Select(g => new FieldPermission
                     {
@@ -268,6 +279,14 @@ public class AppOpener(
             }
         }
         await uow.CommitAsync(ct);
+        return null;
+
+        // 前面的貢獻已加了授權列：先存檔再回失敗（TransactionBehavior 整筆退回），不然寫入許可結束時有未存的守衛變更會丟例外
+        async Task<ServiceResult> FailAsync(ServiceResult failure)
+        {
+            await uow.CommitAsync(ct);
+            return failure;
+        }
     }
 
     /// <summary>模組代號依「被本套件內其他模組參照的先啟用」排序；循環時照宣告順序。</summary>

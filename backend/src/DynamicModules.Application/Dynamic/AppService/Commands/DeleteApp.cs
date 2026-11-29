@@ -51,7 +51,7 @@ public class DeleteAppHandler(
     Integrations.IntegrationReconciler integrations, ISharedMasterRepository shared, IDeletionRepository deletion,
     SharedMasters.MasterLifecycle lifecycle, ICurrentUser user, Common.Time.IBusinessTime time, ITaskRuleRepository taskRules,
     OpsService.RulePause.RulePauseCleanup rulePause, DynamicModules.Application.Common.RequestLocale requestLocale,
-    Common.Localization.IMessageCatalog messages)
+    Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions)
     : IRequestHandler<DeleteAppRequest, ServiceResult>
 {
     public const string DependentKind = "appDependent";
@@ -84,7 +84,12 @@ public class DeleteAppHandler(
         var appRules = await taskRules.ListByAppAsync(app.Id, ct);
         await rulePause.RulesDeletedAsync(appRules.Select(r => r.Id).ToList(), ct);
         foreach (var rule in appRules) taskRules.Remove(rule);
+        // 主檔基本欄位的收緊來源隨應用程式 cascade；先記下它收緊過哪些（欄位, 群組），刪完以剩下的來源重算（pb0）
+        var released = await restrictions.SnapshotAsync(app.Id, ct);
         apps.Remove(app);
+        await uow.CommitAsync(ct);
+        await restrictions.ReleaseAsync(released, ct);
+        // 先提交：之後的模組清除在清除許可內 SaveChanges，只准刪除，待寫入的欄位權限會被拒
         await uow.CommitAsync(ct);
         foreach (var id in moduleIds) await remover.RemoveAsync(id, ct);
         await integrations.ReconcileAsync(ct);

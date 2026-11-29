@@ -343,8 +343,10 @@ public sealed partial class AppExporter(
         App app, MasterView view, Func<long, string> groupCode, List<string> warnings, CancellationToken ct)
     {
         var grants = (await shared.ListGrantsAsync(view.Source.Id, ct)).Where(g => g.SourceKind == GrantSource.App && g.AppId == app.Id).ToList();
+        // 主檔基本欄位的收緊（pb0）：帶來源列自己的值，不是有效值（有效值可能混入別的來源）；管理員改過的那一對來源已清掉，自然不匯出
+        var restricted = (await shared.ListFieldRestrictionsOfAppAsync(app.Id, view.Source.Id, ct)).Where(r => r.SourceKind == GrantSource.App).ToList();
         // 只授予權限、沒有欄位的貢獻（例如 CRM 對聯絡人）也要匯出，否則換庫後它的群組沒有權限
-        if (view.OwnFields.Count == 0 && view.OwnBlocks.Count == 0 && grants.Count == 0) return null;
+        if (view.OwnFields.Count == 0 && view.OwnBlocks.Count == 0 && grants.Count == 0 && restricted.Count == 0) return null;
         var ownCodes = view.OwnFields.Values.ToHashSet(StringComparer.Ordinal);
         var fields = view.Module.Blocks.SelectMany(b => b.Fields).Where(f => ownCodes.Contains(f.Code)).ToList();
         foreach (var f in view.Source.Blocks.SelectMany(b => b.Fields)
@@ -357,6 +359,9 @@ public sealed partial class AppExporter(
         foreach (var p in (await permissions.LoadModuleRowsAsync(view.Source, ct)).FieldPermissions)
             if (view.OwnFields.ContainsKey(p.FieldId) && groups.Contains(p.GroupId) && view.Names.Field(p.FieldId) is { } symbol)
                 access.Add(new AppFieldAccess(symbol, groupCode(p.GroupId), p.Access));
+        foreach (var r in restricted.OrderBy(r => r.FieldId).ThenBy(r => r.GroupId))
+            if (view.Names.Field(r.FieldId) is { } symbol)
+                access.Add(new AppFieldAccess(symbol, groupCode(r.GroupId), r.Access));
         return new AppContribution(view.Master.Key, view.MemberCode,
             new AppContributionBlock(blockCode, block?.LabelI18n ?? app.NameI18n), fields,
             GrantPermissions(grants, groupCode, $"貢獻「{view.Symbol}」", warnings), access);

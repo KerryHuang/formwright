@@ -2358,6 +2358,49 @@ namespace DynamicModules.Persistence.Migrations
                     b.ToTable("Dynamic_MailSettings", (string)null);
                 });
 
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.MasterFieldRestriction", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("AppId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("FieldId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("GroupId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GroupId");
+
+                    b.HasIndex("FieldId", "GroupId")
+                        .IsUnique()
+                        .HasFilter("\"AppId\" IS NULL");
+
+                    b.HasIndex("AppId", "FieldId", "GroupId")
+                        .IsUnique()
+                        .HasFilter("\"AppId\" IS NOT NULL");
+
+                    b.ToTable("Dynamic_MasterFieldRestriction", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_MasterFieldRestriction_Source", "(\"SourceKind\" = 'Manual') = (\"AppId\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.McpConfirmation", b =>
                 {
                     b.Property<long>("Id")
@@ -4529,6 +4572,26 @@ namespace DynamicModules.Persistence.Migrations
                     b.HasOne("DynamicModules.Domain.Entities.Dynamic.Module", null)
                         .WithMany()
                         .HasForeignKey("ModuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.MasterFieldRestriction", b =>
+                {
+                    b.HasOne("DynamicModules.Domain.Entities.Dynamic.App", null)
+                        .WithMany()
+                        .HasForeignKey("AppId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("DynamicModules.Domain.Entities.Dynamic.Field", null)
+                        .WithMany()
+                        .HasForeignKey("FieldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DynamicModules.Domain.Entities.Dynamic.PermissionGroup", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

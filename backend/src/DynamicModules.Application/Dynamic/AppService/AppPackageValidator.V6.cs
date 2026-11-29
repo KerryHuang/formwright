@@ -223,8 +223,14 @@ public static partial class AppPackageValidator
             {
                 var a = c.FieldAccess[j];
                 var aat = $"{at}.fieldAccess[{j}]";
-                var own = MasterScope.Parse(a.Field) is { Tail: { } code } s && s.App == c.Master && s.Module == c.Module && codes.ContainsKey(code);
-                if (!own) errors.Add($"{aat}.field: 只能限制本貢獻自己的欄位（{c.Master}/{c.Module}.<欄位代號>），{a.Field} 不是");
+                // 對象：本貢獻的欄位，或主檔模組的基本欄位（pb0，§4.3）；主檔定義未知時留給開啟時解析（對不上算 unbound）
+                var code = MasterScope.Parse(a.Field) is { Tail: { } tail } s && s.App == c.Master && s.Module == c.Module ? tail : null;
+                var own = code is not null && (codes.ContainsKey(code) || definition is null || baseFields.Contains(code));
+                if (!own) errors.Add($"{aat}.field: 只能限制本貢獻自己的欄位或主檔的基本欄位（{c.Master}/{c.Module}.<欄位代號>），{a.Field} 不是");
+                else if (a.Access == FieldAccess.Hidden && definition is not null && definition.TitleField == code)
+                    errors.Add($"{aat}: 標題欄位不能是隱藏");
+                else if (a.Access == FieldAccess.Hidden && definition is not null && Domain.Modules.TitleTemplate.Tokens(definition.TitleTemplate).Contains(code!))
+                    errors.Add($"{aat}: 標題樣板用到的欄位不能是隱藏");
                 if (!groupCodes.Contains(a.Group ?? "")) errors.Add($"{aat}.group: 群組 {a.Group} 沒有在 groups 宣告");
                 if (!Enum.IsDefined(a.Access)) errors.Add($"{aat}.access: 必須是 hidden 或 readOnly");
                 if (!seenAccess.Add($"{a.Field}|{a.Group}")) errors.Add($"{aat}: {a.Field} 對群組 {a.Group} 重複設定");

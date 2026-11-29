@@ -518,7 +518,8 @@ public sealed class AppUpgradePreviewer(
                     Properties = r.Properties.Select(p => skip.Props.TryGetValue(p.Key, out var v)
                         ? p with { Base = v.Current?.DeepClone(), Result = UpgradeClassifier.SkippedBefore } : p).ToList()
                 };
-            if (item.IsPermission && r.Applicable)
+            // 基本欄位的收緊（pb0）：現況沒有的（新增、客戶拿掉的）可以套，只會更嚴；現況已有的改值或新版拿掉，照既有權限只列出、不放寬
+            if (item.IsPermission && r.Applicable && !(item.BaseFieldRestriction && cv is null))
                 r = r with { Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonExistingPermission };
             else if (r.Applicable && nv is not null && cv is not null && Changed(nv, cv, "type"))
                 r = r with { Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonTypeChanged };

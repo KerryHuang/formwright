@@ -10,7 +10,8 @@ namespace DynamicModules.Application.Dynamic.PermissionService.Commands.SaveModu
 
 public class SaveModulePermissionsHandler(
     IModuleRepository modules, IPermissionRepository permissions, IUnitOfWork uow, EventService.EventHiddenGuard hiddenGuard,
-    AppService.SharedMasters.MasterGrants masterGrants, ISharedMasterRepository shared, AuditContext audit)
+    AppService.SharedMasters.MasterGrants masterGrants, ISharedMasterRepository shared, AuditContext audit,
+    AppService.SharedMasters.MasterFieldRestrictions restrictions)
     : IRequestHandler<SaveModulePermissionsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SaveModulePermissionsRequest request, CancellationToken ct)
@@ -107,7 +108,11 @@ public class SaveModulePermissionsHandler(
             // 共用主檔模組：群組權限列與範圍由來源記錄重算（設計 §6），送來的群組列只用來算差異寫回來源
             await masterGrants.SaveAsync(module, body.Groups, ct);
             await uow.CommitAsync(ct);
+            var fieldsBefore = (await permissions.LoadModuleRowsAsync(module, ct)).FieldPermissions;
             await permissions.ReplaceModuleRowsAsync(module, rows with { GroupPrivileges = [], Scopes = [] }, ct);
+            await uow.CommitAsync(ct);
+            // 基本欄位收緊有來源的（欄位, 群組）被管理員改了：以管理員為準，改寫成手動來源（pb0）
+            await restrictions.RecordAdminChangesAsync(module, fieldsBefore, rows.FieldPermissions, ct);
             await uow.CommitAsync(ct);
             await masterGrants.RecalcAsync(module.Id, null, ct);
             await uow.CommitAsync(ct);

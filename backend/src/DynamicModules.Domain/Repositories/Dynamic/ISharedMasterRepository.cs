@@ -24,6 +24,13 @@ public interface ISharedMasterRepository
     void AddFieldGrant(FieldGrant grant);
     void RemoveFieldGrant(FieldGrant grant);
 
+    /// <summary>這些欄位上的基本欄位收緊來源（追蹤中）。</summary>
+    Task<List<MasterFieldRestriction>> ListFieldRestrictionsAsync(IReadOnlyCollection<long> fieldIds, CancellationToken ct);
+    /// <summary>一個應用程式的收緊來源；moduleId 不是 null 時只取該模組的欄位（不追蹤）。</summary>
+    Task<List<MasterFieldRestriction>> ListFieldRestrictionsOfAppAsync(long appId, long? moduleId, CancellationToken ct);
+    void AddFieldRestriction(MasterFieldRestriction restriction);
+    void RemoveFieldRestriction(MasterFieldRestriction restriction);
+
     /// <summary>formerAppKey 為 null 時列出全部（追蹤中）。</summary>
     Task<List<AppOrphan>> ListOrphansAsync(string? formerAppKey, CancellationToken ct);
     void AddOrphan(AppOrphan orphan);

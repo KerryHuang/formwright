@@ -40,6 +40,18 @@ public class SharedMasterRepository(DynamicDbContext db) : ISharedMasterReposito
 
     public void RemoveFieldGrant(FieldGrant grant) => db.Set<FieldGrant>().Remove(grant);
 
+    public Task<List<MasterFieldRestriction>> ListFieldRestrictionsAsync(IReadOnlyCollection<long> fieldIds, CancellationToken ct) =>
+        db.Set<MasterFieldRestriction>().Where(r => fieldIds.Contains(r.FieldId)).OrderBy(r => r.Id).ToListAsync(ct);
+
+    public Task<List<MasterFieldRestriction>> ListFieldRestrictionsOfAppAsync(long appId, long? moduleId, CancellationToken ct) =>
+        db.Set<MasterFieldRestriction>().AsNoTracking()
+            .Where(r => r.AppId == appId && (moduleId == null || db.Set<Field>().Any(f => f.Id == r.FieldId && f.ModuleId == moduleId)))
+            .OrderBy(r => r.Id).ToListAsync(ct);
+
+    public void AddFieldRestriction(MasterFieldRestriction restriction) => db.Set<MasterFieldRestriction>().Add(restriction);
+
+    public void RemoveFieldRestriction(MasterFieldRestriction restriction) => db.Set<MasterFieldRestriction>().Remove(restriction);
+
     public Task<List<AppOrphan>> ListOrphansAsync(string? formerAppKey, CancellationToken ct) =>
         db.Set<AppOrphan>().Where(o => formerAppKey == null || o.FormerAppKey == formerAppKey).OrderBy(o => o.Id).ToListAsync(ct);
 

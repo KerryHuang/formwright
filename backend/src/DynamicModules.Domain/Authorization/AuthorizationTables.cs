@@ -14,6 +14,8 @@ public static class AuthorizationTables
     public const string FieldGrant = "Dynamic_FieldGrant";
     public const string AppGrant = "Dynamic_AppGrant";
     public const string ModuleActionScope = "Dynamic_ModuleActionScope";
+    /// <summary>主檔基本欄位收緊的來源（pb0）：決定 Dynamic_FieldPermission 的有效值，跟權限來源記錄一樣守。</summary>
+    public const string MasterFieldRestriction = "Dynamic_MasterFieldRestriction";
     public const string UserGroupMapping = "Dynamic_UserGroupMapping";
 
     /// <summary>有守衛欄的欄位定義表：<c>VisibilityRestricted</c> 改成 false（放寬可見性）要許可；整列刪除不在此限。</summary>
@@ -25,6 +27,6 @@ public static class AuthorizationTables
     public static readonly IReadOnlySet<string> Guarded = new HashSet<string>(StringComparer.Ordinal)
     {
         GroupProgramPrivilege, UserProgramPrivilege, FieldPermission, ModuleDataScope, FieldOptionScope,
-        FieldGrant, AppGrant, ModuleActionScope, UserGroupMapping,
+        FieldGrant, AppGrant, ModuleActionScope, MasterFieldRestriction, UserGroupMapping,
     };
 }

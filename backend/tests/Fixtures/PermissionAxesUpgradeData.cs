@@ -92,7 +92,7 @@ public static class PermissionAxesUpgradeData
     [
         .. Of<GroupProgramPrivilege>(db, withoutPermissionAdmin), .. Of<UserProgramPrivilege>(db, withoutPermissionAdmin),
         .. Of<FieldPermission>(db, false), .. Of<ModuleDataScope>(db, false), .. Of<FieldOptionScope>(db, false), .. Of<FieldGrant>(db, false),
-        .. Of<AppGrant>(db, false), .. Of<ModuleActionScope>(db, false), .. Of<UserGroupMapping>(db, false),
+        .. Of<AppGrant>(db, false), .. Of<ModuleActionScope>(db, false), .. Of<MasterFieldRestriction>(db, false), .. Of<UserGroupMapping>(db, false),
     ];
 
     private static IEnumerable<string> Of<T>(DynamicDbContext db, bool withoutPermissionAdmin) where T : class

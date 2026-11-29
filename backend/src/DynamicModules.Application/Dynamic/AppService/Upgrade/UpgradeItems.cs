@@ -26,6 +26,8 @@ public sealed record UpgradeItem(string Id, string Section, string? Module, I18n
     /// <summary>附帶權限掛在哪個項目上（權限類才有）。</summary>
     public string? Owner { get; init; }
     public long? GroupId { get; init; }
+    /// <summary>貢獻對主檔基本欄位的收緊（pb0）：掛在貢獻上（現況沒有它自己的欄位物件），新增的可以勾選套用，既有的只列出。</summary>
+    public bool BaseFieldRestriction { get; init; }
 }
 
 /// <summary>
@@ -268,9 +270,14 @@ public static class UpgradeItems
             Add(new UpgradeItem(contributionId, "contributions", symbol, c.Block.Name, contributionProps));
             AddBlocks(symbol, [new TemplateBlock(c.Block.Code, c.Block.Name, false, c.Fields)], contributionId, contribution: true);
             AddPermissions(symbol, contributionId, c.Permissions);
+            var ownFields = c.Fields.Select(f => $"{symbol}.{f.Code}").ToHashSet(StringComparer.Ordinal);
             foreach (var g in c.FieldAccess.Select(a => (a, Group: groupOf(a.Group))).Where(x => x.Group is not null)
                          .GroupBy(x => (x.a.Field, x.Group!.Value)))
-                Add(FieldAccessItem(g.Key.Field, g.Key.Value, g.Any(x => x.a.Access == FieldAccess.Hidden) ? FieldAccess.Hidden : FieldAccess.ReadOnly));
+            {
+                var item = FieldAccessItem(g.Key.Field, g.Key.Value, g.Any(x => x.a.Access == FieldAccess.Hidden) ? FieldAccess.Hidden : FieldAccess.ReadOnly);
+                // 基本欄位的收緊歸屬這筆貢獻（現況沒有本貢獻的欄位物件可掛）
+                Add(ownFields.Contains(g.Key.Field) ? item : item with { Owner = contributionId, BaseFieldRestriction = true });
+            }
         }
         return items;
 

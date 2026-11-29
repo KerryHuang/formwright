@@ -512,9 +512,11 @@ public class AppFormat6Tests
     }
 
     [Fact]
-    public void Contribution_FieldAccess_OnlyOwnContributionFields()
+    public void Contribution_FieldAccess_OnlyOwnContributionFieldsOrBaseFields()
     {
-        AloneErrors(Crm("\"field\": \"partner-lite/partner.credit\"", "\"field\": \"partner-lite/partner.phone\""))
+        // pb0 起主檔基本欄位也收（§4.3）；不是本貢獻、也不是基本欄位的才拒絕
+        Errors(Crm("\"field\": \"partner-lite/partner.credit\"", "\"field\": \"partner-lite/partner.phone\"")).Should().BeEmpty();
+        Errors(Crm("\"field\": \"partner-lite/partner.credit\"", "\"field\": \"partner-lite/partner.nope\""))
             .Should().Contain(e => e.StartsWith("contributions[0].fieldAccess[0].field: 只能限制本貢獻自己的欄位"));
         AloneErrors(Crm("\"field\": \"partner-lite/partner.credit\", \"group\": \"sales\"", "\"field\": \"partner-lite/partner.credit\", \"group\": \"buyer\""))
             .Should().Contain("contributions[0].fieldAccess[0].group: 群組 buyer 沒有在 groups 宣告");

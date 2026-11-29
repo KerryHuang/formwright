@@ -130,6 +130,8 @@ public static class AppMessages
     public static string FlowGroupSubstituted(string flow, string group) => $"簽核流程「{flow}」的群組「{group}」沒有對應，已由備援簽核人頂替";
     public static string FlowNotifyGroupSkipped(string flow, string group) => $"簽核流程「{flow}」的通知群組「{group}」沒有對應，不會通知這個群組";
     public static string UpgradeTitleFieldMissing(string title) => $"標題用到的欄位不存在：{title}，請一起勾選它";
+    /// <summary>貢獻要隱藏的主檔基本欄位，現在是主檔的標題欄位或標題樣板用到的欄位（pb0，開啟與升版共用）。</summary>
+    public static string MasterRestrictionOnTitle(string field) => $"共用主檔的標題欄位與標題樣板用到的欄位不能設為隱藏：{field}";
     public static string ImportVersionNotNewer(string id, string version) => $"積木包代碼已存在：{id}（目前版號 {version}）";
 
     public static string FlowCodeTaken(string code) => $"approvalFlows.{code}: 流程代碼已被使用";

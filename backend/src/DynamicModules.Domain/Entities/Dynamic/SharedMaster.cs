@@ -49,6 +49,20 @@ public class FieldGrant
     public long? AppId { get; set; }
 }
 
+/// <summary>
+/// 主檔基本欄位收緊的來源（pb0，共用主檔設計 §5.3 權限）：積木包貢獻的 fieldAccess（App）或管理員手動（Manual，AppId 是 null）。
+/// 欄位權限（Dynamic_FieldPermission）的有效值是所有來源取最嚴；刪除貢獻者時只收回它自己的來源。
+/// </summary>
+public class MasterFieldRestriction
+{
+    public long Id { get; set; }
+    public GrantSource SourceKind { get; set; }
+    public long? AppId { get; set; }
+    public long FieldId { get; set; }
+    public long GroupId { get; set; }
+    public FieldAccess Access { get; set; }
+}
+
 /// <summary>已刪除貢獻者留下的欄位、選項或區塊；前擁有者只存 id 字串（應用程式已刪，不能是外鍵）。</summary>
 public class AppOrphan
 {

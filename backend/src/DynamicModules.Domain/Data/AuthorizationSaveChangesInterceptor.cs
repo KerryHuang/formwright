@@ -123,6 +123,7 @@ public sealed class AuthorizationSaveChangesInterceptor : SaveChangesInterceptor
             AppGrant g => permit.ModuleIds.Contains(g.ModuleId),
             FieldPermission p => permit.FieldIds.Contains(p.FieldId),
             FieldGrant g => permit.FieldIds.Contains(g.FieldId),
+            MasterFieldRestriction r => permit.FieldIds.Contains(r.FieldId),
             FieldOptionScope s => permit.OptionIds.Contains(s.OptionId),
             _ => false,
         };

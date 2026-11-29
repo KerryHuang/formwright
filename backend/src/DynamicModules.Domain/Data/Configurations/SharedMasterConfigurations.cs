@@ -63,6 +63,23 @@ public class FieldGrantConfiguration : IEntityTypeConfiguration<FieldGrant>
     }
 }
 
+public class MasterFieldRestrictionConfiguration : IEntityTypeConfiguration<MasterFieldRestriction>
+{
+    public void Configure(EntityTypeBuilder<MasterFieldRestriction> b)
+    {
+        b.ToTable("Dynamic_MasterFieldRestriction", t => t.HasCheckConstraint("CK_MasterFieldRestriction_Source",
+            "(\"SourceKind\" = 'Manual') = (\"AppId\" IS NULL)"));
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SourceKind).HasConversion<string>().HasMaxLength(10);
+        b.Property(x => x.Access).HasConversion<string>().HasMaxLength(20);
+        b.HasIndex(x => new { x.AppId, x.FieldId, x.GroupId }).IsUnique().HasFilter("\"AppId\" IS NOT NULL");
+        b.HasIndex(x => new { x.FieldId, x.GroupId }).IsUnique().HasFilter("\"AppId\" IS NULL");
+        b.HasOne<App>().WithMany().HasForeignKey(x => x.AppId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Field>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<PermissionGroup>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public class AppOrphanConfiguration : IEntityTypeConfiguration<AppOrphan>
 {
     public void Configure(EntityTypeBuilder<AppOrphan> b)
