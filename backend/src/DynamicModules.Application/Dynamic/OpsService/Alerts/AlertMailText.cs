@@ -34,7 +34,8 @@ public static class AlertMailText
         TitleAdminPasswordReset = P + nameof(TitleAdminPasswordReset),
         // 雙因素與金鑰（§8.7、§8.10、§8.11）
         TitleAdminTwoFactorReset = P + nameof(TitleAdminTwoFactorReset), TitleTwoFactorFailures = P + nameof(TitleTwoFactorFailures), TitleRescueConfigLeft = P + nameof(TitleRescueConfigLeft),
-        TitleKeysNotPersisted = P + nameof(TitleKeysNotPersisted), TitleKeysMayBeLost = P + nameof(TitleKeysMayBeLost);
+        TitleKeysNotPersisted = P + nameof(TitleKeysNotPersisted), TitleKeysMayBeLost = P + nameof(TitleKeysMayBeLost),
+        TitleGraceStartWriteFailed = P + nameof(TitleGraceStartWriteFailed);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -100,6 +101,8 @@ public static class AlertMailText
             "เซิร์ฟเวอร์ไม่ได้เก็บคีย์เข้ารหัสไว้ จึงเปิดใช้การยืนยันตัวตนสองขั้นตอนไม่ได้", "Máy chủ không lưu khóa mã hóa nên không thể bật xác thực hai lớp"),
         [TitleKeysMayBeLost] = ("金鑰可能遺失：已綁定的雙因素與寄信密碼可能解不開", "Encryption keys may be lost: existing two-factor setups and the email password may no longer be readable",
             "คีย์อาจสูญหาย: การยืนยันตัวตนสองขั้นตอนที่ตั้งไว้และรหัสผ่านอีเมลอาจถอดรหัสไม่ได้", "Khóa có thể đã mất: xác thực hai lớp đã thiết lập và mật khẩu email có thể không giải mã được"),
+        [TitleGraceStartWriteFailed] = ("雙因素寬限起點連續寫入失敗：寬限期可能一直重新起算", "Saving the two-factor grace start keeps failing: grace periods may keep restarting",
+            "บันทึกวันเริ่มช่วงผ่อนผันการยืนยันสองขั้นตอนล้มเหลวต่อเนื่อง ช่วงผ่อนผันอาจเริ่มนับใหม่เรื่อย ๆ", "Liên tục không lưu được mốc bắt đầu ân hạn xác thực hai lớp: thời gian ân hạn có thể bị tính lại mãi"),
         [TitleChannel] = ("告警信寄不出去（{0}）", "Alert emails cannot be sent ({0})", "ส่งอีเมลแจ้งเตือนไม่ได้ ({0})", "Không gửi được email cảnh báo ({0})"),
         [TitleChannelCode] = ("，伺服器回應 {0}", ", server replied {0}", ", เซิร์ฟเวอร์ตอบ {0}", ", máy chủ trả lời {0}"),
         [TitleConfig] = ("規則「{0}」設定有問題：{1}", "Rule \"{0}\" has a setup problem: {1}", "กฎ \"{0}\" มีปัญหาการตั้งค่า: {1}",

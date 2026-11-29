@@ -242,6 +242,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AccountService.TwoFactor.TwoFactorState>();
         services.AddScoped<Dynamic.AccountService.TwoFactor.DemoTwoFactorHints>();
         services.AddScoped<Dynamic.AccountService.TwoFactor.TwoFactorEnforcement>();
+        services.AddSingleton<Dynamic.AccountService.TwoFactor.TwoFactorGraceWriteWatch>();
         services.AddScoped<Dynamic.AccountService.TwoFactor.ITwoFactorRequirement, Dynamic.AccountService.TwoFactor.PolicyTwoFactorRequirement>();
         services.AddScoped<Dynamic.AccountService.TwoFactor.TrustedDevices>();
         services.AddScoped<Dynamic.PolicyService.IPolicyChangeHook, Dynamic.AccountService.TwoFactor.TwoFactorPolicyChangeHook>();

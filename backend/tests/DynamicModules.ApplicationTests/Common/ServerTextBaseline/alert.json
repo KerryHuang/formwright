@@ -143,6 +143,12 @@
     "th": "กฎ \"{0}\" มีปัญหาการตั้งค่า: {1}",
     "vi": "Quy tắc \"{0}\" có vấn đề cấu hình: {1}"
   },
+  "alert.TitleGraceStartWriteFailed": {
+    "zh-TW": "雙因素寬限起點連續寫入失敗：寬限期可能一直重新起算",
+    "en-US": "Saving the two-factor grace start keeps failing: grace periods may keep restarting",
+    "th": "บันทึกวันเริ่มช่วงผ่อนผันการยืนยันสองขั้นตอนล้มเหลวต่อเนื่อง ช่วงผ่อนผันอาจเริ่มนับใหม่เรื่อย ๆ",
+    "vi": "Liên tục không lưu được mốc bắt đầu ân hạn xác thực hai lớp: thời gian ân hạn có thể bị tính lại mãi"
+  },
   "alert.TitleHealth": {
     "zh-TW": "健康檢查「{0}」{1}",
     "en-US": "Health check \"{0}\": {1}",

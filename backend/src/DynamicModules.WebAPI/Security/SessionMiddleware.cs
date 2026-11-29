@@ -20,7 +20,8 @@ public class SessionMiddleware(RequestDelegate next, ILogger<SessionMiddleware> 
     private const string AuthPrefix = Prefix + "/auth/";
     public const string EnrollmentRequiredCode = "twoFactorEnrollmentRequired";
 
-    public async Task InvokeAsync(HttpContext ctx, ITwoFactorRepository twoFactor, TwoFactorEnforcement enforcement, ISender sender)
+    public async Task InvokeAsync(HttpContext ctx, ITwoFactorRepository twoFactor, TwoFactorEnforcement enforcement, ISender sender,
+        TwoFactorGraceWriteWatch graceWrites)
     {
         var path = (ctx.Request.Path.Value ?? "").TrimEnd('/');
         if (!path.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) || IsAnonymous(ctx.Request.Method, path))
@@ -66,7 +67,7 @@ public class SessionMiddleware(RequestDelegate next, ILogger<SessionMiddleware> 
         if (!optional)
         {
             var decision = enforcement.Decide(row);
-            if (decision.Change != TwoFactorGraceChange.None) await SyncGraceAsync(sender, userId!, decision.Change, ctx.RequestAborted);
+            if (decision.Change != TwoFactorGraceChange.None) await SyncGraceAsync(sender, graceWrites, userId!, decision.Change, ctx.RequestAborted);
             if (decision.EnrollmentRequired && !IsAllowedWhileEnrolling(ctx.Request.Method, path))
             {
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -78,17 +79,24 @@ public class SessionMiddleware(RequestDelegate next, ILogger<SessionMiddleware> 
         await next(ctx);
     }
 
-    /// <summary>寬限起點寫不進去（資料庫忙碌等）不擋這個請求：這一次照「起點＝現在」判斷，下一個請求再寫。</summary>
-    private async Task SyncGraceAsync(ISender sender, string userId, TwoFactorGraceChange change, CancellationToken ct)
+    /// <summary>寬限起點寫不進去（資料庫忙碌等）不擋這個請求：這一次照「起點＝現在」判斷，下一個請求再寫；連續失敗開維運事件。</summary>
+    private async Task SyncGraceAsync(ISender sender, TwoFactorGraceWriteWatch watch, string userId, TwoFactorGraceChange change, CancellationToken ct)
     {
         try
         {
-            await sender.Send(new SyncTwoFactorGraceRequest(userId, change), ct);
+            var result = await sender.Send(new SyncTwoFactorGraceRequest(userId, change), ct);
+            if (result.IsSuccess)
+            {
+                watch.Succeeded();
+                return;
+            }
+            logger.LogWarning("帳號 {UserId} 的雙因素寬限起點寫入失敗（{Change}）：{Reason}", userId, change, result.Message ?? result.Code);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogWarning(e, "帳號 {UserId} 的雙因素寬限起點寫入失敗（{Change}）", userId, change);
         }
+        watch.Failed();
     }
 
     private static bool IsAnonymous(string method, string path) =>

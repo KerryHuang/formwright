@@ -18,7 +18,8 @@ public static partial class IncidentTitles
         ConfigPrefix = "ops.title.config.", RulePaused = "ops.title.rulePaused", PrivilegeChanged = "ops.title.privilegeChanged",
         McpWriteLoop = "ops.title.mcpWriteLoop", AccountMailFailed = "ops.title.accountMailFailed",
         AdminEmailChanged = "ops.title.adminEmailChanged", AdminPasswordReset = "ops.title.adminPasswordReset",
-        AdminTwoFactorReset = "ops.title.adminTwoFactorReset", TwoFactorFailures = "ops.title.twoFactorFailures", RescueConfigLeft = "ops.title.rescueConfigLeft", KeysNotPersisted = "ops.title.keysNotPersisted", KeysMayBeLost = "ops.title.keysMayBeLost";
+        AdminTwoFactorReset = "ops.title.adminTwoFactorReset", TwoFactorFailures = "ops.title.twoFactorFailures", RescueConfigLeft = "ops.title.rescueConfigLeft", KeysNotPersisted = "ops.title.keysNotPersisted", KeysMayBeLost = "ops.title.keysMayBeLost",
+        GraceStartWriteFailed = "ops.title.graceStartWriteFailed";
 
     /// <summary>JavaScript 內建錯誤名稱；其他一律換成 <c>Error</c>（§17.2.2 標題表）。</summary>
     private static readonly HashSet<string> JsErrorNames = new(StringComparer.Ordinal)
@@ -95,6 +96,7 @@ public static partial class IncidentTitles
             RescueConfigLeft => m.Get(locale, AlertMailText.TitleRescueConfigLeft),
             KeysNotPersisted => m.Get(locale, AlertMailText.TitleKeysNotPersisted),
             KeysMayBeLost => m.Get(locale, AlertMailText.TitleKeysMayBeLost),
+            GraceStartWriteFailed => m.Get(locale, AlertMailText.TitleGraceStartWriteFailed),
             McpWriteLoop => m.Get(locale, AlertMailText.TitleMcpWriteLoop, P("tokenId"), P("recordId"), P("count"), P("minutes")),
             _ when titleKey.StartsWith(ConfigPrefix, StringComparison.Ordinal) => m.Get(locale, AlertMailText.TitleConfig, P("ruleKey"),
                 AlertMailText.Label(m, locale, "ruleError." + titleKey[ConfigPrefix.Length..])),

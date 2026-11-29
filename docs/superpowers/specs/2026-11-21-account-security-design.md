@@ -1064,6 +1064,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 | 重設申請 IP 節流 | 15 分鐘 10 次 | 安全檢查（同 `LoginThrottle`） |
 | 用權杖的匿名端點 IP 節流 | 15 分鐘 30 次 | 安全檢查 |
 | 重寄驗證信、本人改 Email、管理員寄重設連結間隔 | 同帳號 60 秒（交易提交成功才計時）；管理員設定使用者 Email 不受此限（#103） | 技術限制 |
+| 寬限起點寫入連續失敗幾次開維運事件 | 3 次 | 技術限制（#108） |
 | 寄送重試、領取期限、寄送逾時、掃描間隔 | 1／5／15／60 分鐘最多 5 次、2 分鐘、30 秒、30 秒 | 技術限制（沿用 `AlertLimits`） |
 | 密碼最短長度的技術下限 | 8 | 安全下限（政策下限） |
 | Email 長度、格式；站台名稱長度 | 255、`MailAddressRules.IsEmail`；100 | 格式守衛 |
@@ -1281,7 +1282,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 1. 政策單一來源：五項加在 `PolicyCatalog`（`auth.twoFactorRememberDays` 30／0–90、`auth.twoFactorMode` optional／all／groups、`auth.twoFactorGroups` 收件人型別 0–50 項、`auth.twoFactorRequireAdmins` 是、`auth.twoFactorGraceDays` 0／0–90）與 `shared/policy-catalog.json`。T26 照「先試用既有 `Recipients` 型別」：`PolicyDefinition` 加 `GroupsOnly`，正規化時只收 `group:<id>`（`admins`、`user:` 回 400），`GET system/policies` 多回 `groupsOnly: true`，政策頁的收件人選單只列群組；不新增 `GroupSet` 型別。
 2. 範圍判斷集中在 Domain `TwoFactorScope.From(mode, requireAdmins, groupIds)` 與 `TwoFactorDecision.Of(inScope, enabled, graceStart, graceDays, now)`（純函式）；middleware、`GET /me`、本人關閉的 409、存政策時的批次清除都用同一個範圍。`TwoFactorEnforcement`（scoped）讀快取政策，`Paused`＝Demo 站或金鑰不落地，暫停時範圍是 `Nobody`。
 3. `SessionMiddleware` 不再直接用 `DbContext`，改呼叫 `ITwoFactorRepository.SessionStateAsync(userId, scope)`：同一次依主鍵的查詢投影 `IsActive`、stamp、`MustChangePassword`、`TotpEnabledUtc`、`TwoFactorGraceStartUtc` 與「在範圍內」；`groups` 模式時「在範圍內」多一個群組成員的 `EXISTS` 子查詢（同一次往返）。因此 `TwoFactorRepository` 登記為可讀 `UserGroupMapping` 的檔案（PAX23 清單 3，只讀），`SessionMiddleware` 從 WebAPI 可用 `DbContext` 的清單移除。
-4. 判定順序：匿名可選路徑不判定；先 `MustChangePassword`（403 `passwordChangeRequired`），再雙因素（403 `twoFactorEnrollmentRequired`）。寬限起點要改（記下或清空）時，middleware 送交易型 `SyncTwoFactorGraceRequest`（條件式 `ExecuteUpdate`：記下只在 `TotpEnabledUtc IS NULL AND GraceStart IS NULL`，時間截到微秒），只在要改的那一次寫入。**已知限制**：這筆寫入失敗時記 Warning、照常用「起點＝現在」判定這一次請求，不回 500；寫入一直失敗、寬限天數大於 0 的人，寬限會一直從當下算（不會被擋），屬可觀測（log）的降級。
+4. 判定順序：匿名可選路徑不判定；先 `MustChangePassword`（403 `passwordChangeRequired`），再雙因素（403 `twoFactorEnrollmentRequired`）。寬限起點要改（記下或清空）時，middleware 送交易型 `SyncTwoFactorGraceRequest`（條件式 `ExecuteUpdate`：記下只在 `TotpEnabledUtc IS NULL AND GraceStart IS NULL`，時間截到微秒），只在要改的那一次寫入。**已知限制**：這筆寫入失敗時記 Warning、照常用「起點＝現在」判定這一次請求，不回 500；寫入一直失敗、寬限天數大於 0 的人，寬限會一直從當下算（不會被擋）。2026-11-29 #108：同一個執行個體連續失敗 3 次起，維運監控開事件 `infra.graceStartWriteFailed`（來源 `server`、基礎設施、警告；成功一次歸零計數，事件由系統管理員確認原因後手動結案），不再只留 log；判定與放行方式不變。
 5. 存政策時的批次清除（F40）：`TwoFactorPolicyChangeHook`（`IPolicyChangeHook`，在更新政策的交易內、生效值有變時才叫）只處理 mode、groups、requireAdmins 三項，用新的三個生效值算範圍，`ClearGraceOutsideAsync` 一次清掉「還沒啟用、有起點、不在新範圍內」的帳號。寬限天數改變不清起點（§8.7 只列三項）。
 6. 記住這台裝置：cookie `fw.device` 內容是 `AccountLinkTokens.NewToken()`（43 個 base62 字元，≥ 32 bytes 隨機），資料庫只存 SHA-256（`McpSecrets.Hash`）與發行時的 stamp。cookie HttpOnly、SameSite=Strict、Secure 比照 session（`IsHttps`）、Path `/api/v3/dynamic/auth`、`Expires`＝建立時間＋當時的政策天數。有效條件照 §8.5 五項，`TrustedDevices.IsValid` 一處判斷；登入與 Demo 一鍵登入都在密碼正確、帳號啟用雙因素之後才查。最近使用時間以交易型 `TouchTrustedDeviceRequest` 更新，失敗只記 Warning、不擋登入（距離上次不到 1 小時不寫，見 §27.1）。
 7. 發裝置在 `CompleteTwoFactorLoginHandler` 內（和消耗驗證碼同一交易），超過 20 台時先 `ExecuteDelete` 最舊的、再新增（同交易）。`rememberDevice` 為真但政策是 0 時不發、不回 cookie。
