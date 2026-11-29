@@ -25,7 +25,7 @@
 
 外語照同一個意思改寫（en-US：State flow／Default／Set per module／Save checks／Log／Automations／Each row is；th、vi 照英文意思譯），四語鍵集合一致。
 
-主控裁決，待使用者確認：除了票上舉的兩例，其餘新詞都是主控選的。選錯的代價是語系檔與手冊要再改一輪。
+除了票上舉的兩例，其餘新詞都是主控選的；使用者裁決（2026-11-29）整組定案。
 
 ### 1.2 範圍與判定
 

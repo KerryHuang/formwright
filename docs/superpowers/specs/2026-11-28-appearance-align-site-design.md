@@ -1,5 +1,5 @@
 # 外觀對齊官網：出廠外觀收斂、連結色、減少動態、觸控尺寸（ux1 #138）
-> 實作前檢查：✅ 2026-11-29（內容 d5f621aa）
+> 實作前檢查：✅ 2026-11-29（內容 25ad53d7）
 
 來源：2026-11-27 全站 UI／UX 審查 P03、P31、P32；票 #138。前置 #130（出廠外觀收成單一來源）已關票。受眾：一般。
 
@@ -43,7 +43,7 @@
 - **頁面底色**：淺色 `--t-bg` 改 `#F6F7F9`。深色不變。
 - **連結色**：新增 token `--t-link`（淺色＝`--t-primary-text`，深色同），`quasar-bridge.css` 對 `a:not(.q-btn):not(.q-item)` 套 `color: var(--t-link)`，`:visited` 同色。八種風格都要定義（沒定義就跟 `--t-primary-text`）。
 - **等寬字**：新增 token `--t-mono-font`（`ui-monospace, 'SF Mono', Menlo, Consolas, monospace`），工具 class `.code`；用在單據編號、各種代碼（#140 的「顯示代碼」打開時顯示的代碼）。數字照舊用 `tabular-nums`。
-- **減少動態**：`quasar-bridge.css` 加全域 `@media (prefers-reduced-motion: reduce)`：`*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }`。Quasar 的 `q-linear-progress` 不定長動畫例外保留，否則看不出在載入。
+- **減少動態**：`quasar-bridge.css` 加全域 `@media (prefers-reduced-motion: reduce)`：`*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }`。Quasar 的 `q-linear-progress` 不定長動畫與 `q-spinner`（含按鈕 loading 的轉圈）例外保留，否則看不出在載入、轉圈停住會像當掉（spinner 為審查後主控裁決，2026-11-29）。
 - **觸控尺寸**：
   - `quasar-bridge.css` 既有的 `@media (pointer: coarse)` 已經讓 `.q-btn--rectangle`、`.q-item`、dense 欄位、可點列至少 44px，這部分不再改。
   - 新增：`.q-chip__icon--remove` 的可點範圍至少 24×24，用 padding 加負 margin 擴大，不放大圖示本身，也不撐高 chip。不分觸控或滑鼠都套用。
@@ -59,7 +59,7 @@
 | `--t-bg` | `#F6F7F9` | `#0b1222`（不變） |
 | `--t-link` | `#1F64C2` | `#7db3ff` |
 | 鵝黃（選取） | 選取底 `#FFD23F`、字 `#1E2A44` | 同淺色 |
-| 設計中頂條 | 底 `--t-sidebar-bg`、字 `--t-sidebar-text` | 同淺色的 token |
+| 設計中頂條 | 底 `--t-sidebar-bg`、字 `--t-sidebar-fg` | 同淺色的 token |
 
 對比都要 ≥ 4.5:1（文字）、≥ 3:1（邊框與圖示）；實作時用 `themes.vitest.spec.ts` 既有的對比檢查擴充。
 
