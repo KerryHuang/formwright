@@ -95,7 +95,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 
 **品質管理怎麼參照工令與訂單：**
 
-- 做法 A：品質管理宣告兩個整合 `from-production`、`from-sales`，各加一個整合欄位。只開品質管理時兩個欄位不存在；夥伴關閉時欄位與值保留。
+- 做法 A：品質管理宣告兩個整合 `fromProduction`、`fromSales`，各加一個整合欄位。只開品質管理時兩個欄位不存在；夥伴關閉時欄位與值保留。
 - 做法 B：生產與銷售各自宣告整合、在品質異常上加欄位。整合只能在擁有者的模組加欄位（`AppPackageValidator.V5`），B 做不到。
 - 選擇：A（邊界重劃 §5）。
 
@@ -157,9 +157,9 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 - D-06 **品質管理的組成**：模組品質異常（D-02、D-07～D-09）、檢驗項目、檢驗紀錄、檢驗明細（照範本現況搬入，代號照 D-02，彙總 `failCount` 的來源改 `insp-line.inspection`）；分區「品管」（沿用，兩邊原本都是）。`requires.masters`：往來對象（模組 `partner`）、品項（模組 `item`，D-10）。報表 `qcResultStats`「檢驗結果統計」（D-14 名稱四語）。不另加品質異常報表。（拍板：證據，邊界重劃 §4）
 
 - D-07 **品質 × 生產、品質 × 銷售的整合**：品質管理宣告兩個整合，`onPartnerClosed: "skip"`：
-  - `from-production`：`with: [{ id: "production", modules: ["workorder"] }]`，整合欄位 `quality.workOrder`「工令」（參照 `production/workorder`，可篩選）。
-  - `from-sales`：`with: [{ id: "sales", modules: ["order"] }]`，整合欄位 `quality.order`「訂單」（參照 `sales/order`，列表顯示）。
-  - 生產的整合 `from-sales`（pb2 D-07）拿掉 `quality.order`，只留 `workorder.order`。
+  - `fromProduction`：`with: [{ id: "production", modules: ["workorder"] }]`，整合欄位 `quality.workOrder`「工令」（參照 `production/workorder`，可篩選）。
+  - `fromSales`：`with: [{ id: "sales", modules: ["order"] }]`，整合欄位 `quality.order`「訂單」（參照 `sales/order`，列表顯示）。
+  - 生產的整合 `fromSales`（pb2 D-07）拿掉 `quality.order`，只留 `workorder.order`。
   只開品質管理時兩個欄位不存在，品質異常照常開立；夥伴關閉時欄位與已填的值保留（`Suspended`）。工令、訂單頁出現反向關聯分頁「品質異常 · 工令」「品質異常 · 訂單」。代號沿用，Demo 與欄位存取不必改名。否決：生產、銷售宣告整合（整合只能在擁有者模組加欄位）；寫成基本欄位（鐵則 4）。（拍板：證據，邊界重劃 §5、pb2 D-07）
 
 - D-08 **品質管理的群組與權限**：
@@ -178,7 +178,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 
 - D-11 **檢驗紀錄不接工令、進貨單**：pb4 檢驗紀錄只參照往來對象與品項；製程檢驗對工令、進料檢驗對進貨單的整合排在邊界重劃 §5「第二批以後」。否決：pb4 一起做檢驗 × 工令（沒有使用者提出、驗收面變大）。（拍板：證據，邊界重劃 §5）
 
-- D-12 **生產積木包瘦身**：移除設備報修、設備資料、保養紀錄、更換零件、品質異常五個模組，以及引用它們的欄位存取、選項範圍；整合 `from-sales` 照 D-07 改；`requires.masters` 不加設備。群組：`maint` 拿掉（只剩工令唯讀，沒有存在理由）；`qa`「品保」保留（品管人員要查工令、報工，也是品質異常選工令的前提）；`sales`、`salesManager` 拿掉品質異常權限，群組去留照 pb3 的結果。否決：全部保留（開生產會建一個只能看工令的「設備」群組）；`qa` 也拿掉（品管人員選工令時沒有權限）。（拍板：顧問，待使用者確認）
+- D-12 **生產積木包瘦身**：移除設備報修、設備資料、保養紀錄、更換零件、品質異常五個模組，以及引用它們的欄位存取、選項範圍；整合 `fromSales` 照 D-07 改；`requires.masters` 不加設備。群組：`maint` 拿掉（只剩工令唯讀，沒有存在理由）；`qa`「品保」保留（品管人員要查工令、報工，也是品質異常選工令的前提）；`sales`、`salesManager` 拿掉品質異常權限，群組去留照 pb3 的結果。否決：全部保留（開生產會建一個只能看工令的「設備」群組）；`qa` 也拿掉（品管人員選工令時沒有權限）。（拍板：顧問，待使用者確認）
 
 - D-13 **設計案範本**：新檔 `backend/apps/design-case.app.json`，`manifest.kind: "template"`，`requires.masters` 往來對象。模組、狀態機、簽核流程、三條任務規則、四條欄位存取照現況搬入（代號照 D-02）；分區「設計」。群組 `sales`「設計案業務」、`manager`「設計案主管」、`designer`「設計案設計人員」，權限照現況；往來對象的貢獻只帶權限（照現況：`sales`、`manager` 讀新增修改、`designer` 唯讀）。客戶開發移除設計案、設計圖、相關流程、任務規則、欄位存取與 `designer` 群組。範本照 tp1 規則：開啟後屬於客戶、不提供更新（V9）、不能被依賴或當整合夥伴。否決：分區仍叫「銷售」（和銷售積木包同區，看起來像銷售的功能）；做成正式積木包（不串接，邊界重劃 §3 第 9 點）。（拍板：顧問，待使用者確認）
 
@@ -260,8 +260,8 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 | 只開 M | 自動開啟，有基本欄位與「設備保養」區塊 | 有 | — | — |
 | 只開 Q | 無 | 無 | 欄位不存在；品質異常照常開立，可選品項 | 有 |
 | 只開 P | 無 | 無 | — | — |
-| Q＋P | 無 | 無 | 有「工令」（`from-production` `Active`）；工令頁有「品質異常 · 工令」分頁 | 有 |
-| Q＋S | 無 | 無 | 有「訂單」（`from-sales` `Active`） | 有 |
+| Q＋P | 無 | 無 | 有「工令」（`fromProduction` `Active`）；工令頁有「品質異常 · 工令」分頁 | 有 |
+| Q＋S | 無 | 無 | 有「訂單」（`fromSales` `Active`） | 有 |
 | Q＋P＋S | 無 | 無 | 兩個都有 | 有 |
 | M＋P | 有 | 有 | — | — |
 | 只開 D | 無 | 無 | — | —；設計案照常，客戶參照往來對象主檔 |
@@ -357,7 +357,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 2. 建品質異常 Q-1（發現日期今天、異常類型外觀、嚴重度一般、品項 A-100）
 3. 建檢驗紀錄 I-1（檢驗類型進料、結果合格、品項 A-100），一列明細判定合格
 #### 預期
-- 欄位清單沒有 `workOrder`、`order`；整合 `from-production`、`from-sales` 都是 `Waiting`
+- 欄位清單沒有 `workOrder`、`order`；整合 `fromProduction`、`fromSales` 都是 `Waiting`
 - Q-1、I-1 建立成功；I-1 不合格項數 0
 
 ### PB4-09 品質異常選工令，工令頁看得到（D-07） [ui]
@@ -385,7 +385,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 1. 關閉生產
 2. 讀 Q-2
 #### 預期
-- 整合 `from-production` 是 `Suspended`；Q-2 的 `workOrder` 仍是 W-1 的 Id
+- 整合 `fromProduction` 是 `Suspended`；Q-2 的 `workOrder` 仍是 W-1 的 Id
 
 ### PB4-12 不良原因不依異常類型篩選（D-09） [ui]
 #### 前置條件
@@ -618,7 +618,7 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼與文件的理�
 
 **影響範圍與檔案：**
 
-- 積木包：新增 `backend/apps/equipment.app.json`（主檔）、`maintenance.app.json`、`quality.app.json`、`design-case.app.json`（範本）；刪除 `quality-inspection.app.json`；`production.app.json` 拿掉五個模組、欄位存取、選項範圍、`maint` 群組，改整合 `from-sales`；`crm.app.json` 拿掉設計案、設計圖、狀態機、簽核流程、三條任務規則、四條欄位存取、`designer` 群組與它在往來對象貢獻的權限；`event-registration.app.json` 升格式與版號、報表名稱四語；`app.schema.json` 不需改（沒有新鍵）。
+- 積木包：新增 `backend/apps/equipment.app.json`（主檔）、`maintenance.app.json`、`quality.app.json`、`design-case.app.json`（範本）；刪除 `quality-inspection.app.json`；`production.app.json` 拿掉五個模組、欄位存取、選項範圍、`maint` 群組，改整合 `fromSales`；`crm.app.json` 拿掉設計案、設計圖、狀態機、簽核流程、三條任務規則、四條欄位存取、`designer` 群組與它在往來對象貢獻的權限；`event-registration.app.json` 升格式與版號、報表名稱四語；`app.schema.json` 不需改（沒有新鍵）。
 - Demo：`DemoService/DemoCatalog.cs`、`DemoStructure.cs`（群組對應、開啟順序、`DemoContext`）、`DemoOldCrm.cs`（D-17，加推導舊版採購）、`Scenarios/EquipmentCareScenario.cs`、`RepairScenario.cs`、`QualityScenario.cs`、`QualityInspectionScenario.cs`、`DesignCaseScenario.cs`、`DemoDrawings.cs`、`DemoApprovalSteps.cs`。改種子前照 `.claude/rules/backend.md` 先 grep 既有斷言。
 - 測試：TD-04 的 grep 清單與三個斷言內建清單的測試；現況盤點列的 18 個測試檔改新代號；新增 PB4-25 的測試專用範本（放測試專案，不進 `backend/apps/`）。
 - 文件：`docs/manual.md`（§6.7、§10、§18、§22）、`site/index.html`、`README.md`、`README.en.md`、`CONTRIBUTING.md`。
