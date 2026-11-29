@@ -125,5 +125,6 @@ describe('EventsTab', () => {
     useDesignerCodesStore().show = true;
     await flushPromises();
     expect(row()).toContain('ship-post');
+    expect(w.findAll('[data-testid="event-row-ship-post"] .code').map((e) => e.text())).toEqual(['ship-post']);
   });
 });

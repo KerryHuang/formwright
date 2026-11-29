@@ -11,6 +11,7 @@ import {
 } from 'src/application/dynamic/queries/views-queries';
 import { countConditions, pruneCondition, serializeFilter } from 'src/domain/dynamic/condition';
 import type { ApprovalListFilter } from 'src/domain/dynamic/approval-types';
+import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ConditionNode, DynamicRecord, FieldType, I18nText, ListView, PagedResponse, ViewSort } from 'src/domain/dynamic/types';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
@@ -131,8 +132,10 @@ function notifyViewError(e: unknown) {
   else notifyApiError(e);
 }
 
-/** 編號與數值欄加 cell-code：指令台風格用等寬字對齊，其他風格不受影響。 */
-const CODE_TYPES = new Set<FieldType>(['autonumber', 'integer', 'decimal', 'currency', 'percent', 'rollup', 'formula']);
+/** 單號欄掛 code（各風格都用等寬字）；數值欄掛 cell-code：指令台風格用等寬字對齊，其他風格不受影響。 */
+const CODE_TYPES = new Set<FieldType>(['integer', 'decimal', 'currency', 'percent', 'rollup', 'formula']);
+const cellClass = (type: FieldType) => (type === 'autonumber' ? 'code' : CODE_TYPES.has(type) ? 'cell-code' : undefined);
+const codeTitle = computed(() => !!schema.value && isCodeTitle(schema.value));
 
 const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
   const s = schema.value;
@@ -149,11 +152,11 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
     ...(s.titleFieldKey ? [{
       name: title?.key ?? 'title', label: s.hasTitleTemplate ? t('dynamic.titleColumn') : resolveI18n(title?.label, locale.value),
       align: title && isNumericField(title) ? 'right' as const : 'left' as const, sortable: title?.config.isSortable,
-      field: (r: DynamicRecord) => r.title, classes: title && CODE_TYPES.has(title.type) ? 'cell-code' : undefined,
+      field: (r: DynamicRecord) => r.title, classes: codeTitle.value ? 'code' : title && cellClass(title.type) === 'cell-code' ? 'cell-code' : undefined,
     }] : []),
     ...listed.map<QTableColumn<DynamicRecord>>((f) => ({
       name: f.key, label: resolveI18n(f.label, locale.value), align: isNumericField(f) ? 'right' : 'left', sortable: f.config.isSortable,
-      classes: CODE_TYPES.has(f.type) ? 'cell-code' : undefined,
+      classes: cellClass(f.type),
       field: (r) => (f.type === 'reference' && referenceView(r, f, t)?.text) || fieldTypeRegistry[f.type].format(r.values[f.key], f, locale.value),
     })),
     {
@@ -325,7 +328,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
               @click="openRecord(row)" @keydown.enter.self.prevent="openRecord(row)" @keydown.space.self.prevent="openRecord(row)"
             >
               <q-card-section class="row items-start no-wrap q-gutter-x-sm q-py-sm" data-testid="record-card-header">
-                <div class="col text-subtitle2" style="min-width: 0; overflow-wrap: anywhere" data-testid="record-card-title">{{ row.title }}</div>
+                <div class="col text-subtitle2" :class="{ code: codeTitle }" style="min-width: 0; overflow-wrap: anywhere" data-testid="record-card-title">{{ row.title }}</div>
                 <!-- 狀態文字可能很長：限寬、可縮小、可斷行，不把卡片撐出畫面 -->
                 <div v-if="statusChip(row)" style="max-width: 50%; min-width: 0; overflow-wrap: anywhere" data-testid="record-card-status">
                   <StatusChip v-bind="statusChip(row)!" />
@@ -335,7 +338,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
                 <q-item v-for="c in cardColumns(cols)" :key="c.name">
                   <q-item-section>
                     <q-item-label caption>{{ c.label }}</q-item-label>
-                    <q-item-label :class="{ 'cell-code': c.classes === 'cell-code' }" style="overflow-wrap: anywhere">{{ c.value }}</q-item-label>
+                    <q-item-label :class="c.classes" style="overflow-wrap: anywhere">{{ c.value }}</q-item-label>
                   </q-item-section>
                 </q-item>
               </q-list>

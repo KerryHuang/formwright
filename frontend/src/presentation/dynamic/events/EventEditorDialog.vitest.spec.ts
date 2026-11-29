@@ -294,5 +294,6 @@ describe('EventEditorDialog', () => {
     useDesignerCodesStore().show = true;
     await flushPromises();
     expect(title()).toBe('#1 post');
+    expect($('effect-0')!.querySelector('.text-subtitle2 .code')!.textContent).toBe('post');
   });
 });

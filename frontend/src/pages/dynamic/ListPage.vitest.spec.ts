@@ -476,7 +476,33 @@ describe('ListPage', () => {
     expect(chips[2]!.classes()).toEqual(['status-chip']);
   });
 
-  it('numeric columns are right aligned and carry cell-code; text, date and autonumber stay left', async () => {
+  it('單號當標題時：標題欄與手機卡片標題用 code；標題由範本組成時不用（#138）', async () => {
+    const no: SchemaField = { ...field(1, '單號'), type: 'autonumber' };
+    const run = async (hasTitleTemplate: boolean) => {
+      schemaPatch = { hasTitleTemplate, blocks: [{ ...schema.blocks[0]!, fields: [no, field(2, '甲')] }] };
+      const w = await mountPage([view({ isDefault: true, columns: [2] })]);
+      api.getPagedRecords.mockResolvedValue({ items: [{ ...row, title: 'SO-0001', values: { f_2: 'x' } }], totalCount: 1, currentPage: 1, pagesSize: 20 });
+      await w.findComponent(quasar.QTable).vm.$emit('update:pagination', { page: 1, rowsPerPage: 20, sortBy: 'f_2', descending: false });
+      await flushPromises();
+      return w;
+    };
+    const resize = async (width: number) => {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 150));
+      await flushPromises();
+    };
+    for (const template of [false, true]) {
+      const w = await run(template);
+      expect(w.findAll('tbody td').find((td) => td.text() === 'SO-0001')!.classes().includes('code'), `表格 ${template}`).toBe(!template);
+      await resize(390);
+      expect(w.get('[data-testid="record-card-title"]').classes().includes('code'), `卡片 ${template}`).toBe(!template);
+      await resize(1366);
+      w.unmount();
+    }
+  });
+
+  it('numeric columns are right aligned and carry cell-code, autonumber carries code (mono); text, date and autonumber stay left', async () => {
     const code: SchemaField = { ...field(6, '單號'), key: 'no', type: 'autonumber' };
     const amount: SchemaField = { ...field(7, '金額'), key: 'amt', type: 'currency' };
     const total: SchemaField = { ...field(8, '合計'), key: 'sum', type: 'formula', config: { ...field(8, '').config, resultType: 'number' } };
@@ -490,7 +516,8 @@ describe('ListPage', () => {
     expect(w.find('[data-testid="status-chip"]').exists()).toBe(false);
     const tds = w.findAll('tbody tr:first-child td');
     const byText = (t: string) => tds.find((td) => td.text().includes(t))!;
-    expect(byText('A-1').classes()).toContain('cell-code');
+    expect(byText('A-1').classes()).toContain('code');
+    expect(byText('10').classes()).not.toContain('code');
     expect(byText('10').classes()).toContain('cell-code');
     expect(byText('x').classes()).not.toContain('cell-code');
     for (const t of ['10', '77']) expect(byText(t).classes()).toContain('text-right');

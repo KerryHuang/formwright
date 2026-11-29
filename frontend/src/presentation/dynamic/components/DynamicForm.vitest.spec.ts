@@ -48,6 +48,13 @@ describe('DynamicForm', () => {
     expect(fields[1]!.text()).not.toContain('此欄位必填');
   });
 
+  it('單號欄用等寬字（.code），其他欄不掛（#138）', () => {
+    const s: ModuleSchema = { ...schema, blocks: [{ id: 1, label: { 'zh-TW': 'b' }, collapsed: false, columns: 2,
+      fields: [field(1, 'text', '名稱'), field(2, 'autonumber', '單號')] }] };
+    const w = mountForm({ schema: s });
+    expect(w.findAll('.q-field').map((f) => f.classes().includes('code'))).toEqual([false, true]);
+  });
+
   it('collapsed block starts collapsed', () => {
     const w = mountForm({});
     const items = w.findAll('.q-expansion-item');

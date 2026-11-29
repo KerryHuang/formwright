@@ -573,6 +573,7 @@ describe('ModuleEditorPage', () => {
       expect(w.text()).toContain('(purchase-order)');
       expect(w.get('[data-testid="field-5"]').text()).toContain(`${zhTW.designer.types.text} · f_5`);
       expect(localStorage.getItem('formwright:designer-show-codes:amy')).toBe('true');
+      expect(w.findAll('.code').map((e) => e.text())).toEqual(expect.arrayContaining(['(purchase-order)', 'f_5']));
       w.unmount();
       const again = await mountPage(withField);
       expect(again.get('[data-testid="field-5"]').text()).toContain('f_5');

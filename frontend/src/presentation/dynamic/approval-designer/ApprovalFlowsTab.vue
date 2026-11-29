@@ -193,7 +193,7 @@ const actionsOf = (list: ApprovalFlow[], f: ApprovalFlow, i: number) => [
         <div class="row items-start no-wrap">
           <div class="col" style="min-width: 0">
             <div class="text-body1 ellipsis-2-lines">{{ resolveI18n(f.name, locale) }}</div>
-            <div v-if="codes.show" class="text-caption text-muted">{{ f.key }}</div>
+            <div v-if="codes.show" class="text-caption text-muted code">{{ f.key }}</div>
             <div class="text-caption q-mt-xs" style="overflow-wrap: anywhere">{{ t('approval.designer.list.condition') }}：{{ summary(f) }}</div>
             <div class="row q-gutter-xs q-mt-xs">
               <q-badge v-if="stageCount(f) !== null" outline color="primary" :label="t(isGraph(f) ? 'approval.designer.list.nodes' : 'approval.designer.list.stages', { n: stageCount(f) })" :data-testid="`flow-stages-${f.key}`" />

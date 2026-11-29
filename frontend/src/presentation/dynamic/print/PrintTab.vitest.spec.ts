@@ -116,5 +116,6 @@ describe('PrintTab', () => {
     useDesignerCodesStore().show = true;
     await flushPromises();
     expect(row()).toContain(`sheet · ${zhTW.print.inactive}`);
+    expect(w.findAll('[data-testid="print-item-sheet"] .code').map((e) => e.text())).toEqual(['sheet']);
   });
 });

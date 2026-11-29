@@ -218,6 +218,24 @@ describe('ModuleListPage 顯示代碼（ux1 #140）', () => {
     w.unmount();
   });
 
+  it('代碼與程式代碼用等寬字（.code），表格與手機卡片都是（#138）', async () => {
+    localStorage.setItem('formwright:designer-show-codes:amy', 'true');
+    const w = await mountPage(modules);
+    const classOf = (text: string) => [...document.body.querySelectorAll('td, .q-item__label')]
+      .filter((e) => e.textContent!.trim() === text).map((e) => e.classList.contains('code'));
+    for (const text of ['purchase-order', 'DYN00042']) expect(classOf(text), text).toEqual([true]);
+    expect(classOf('採購單')).toEqual([false]);
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event('resize'));
+    await new Promise((r) => setTimeout(r, 150));
+    await flushPromises();
+    for (const text of ['purchase-order', 'DYN00042']) expect(classOf(text), text).toEqual([true]);
+    window.innerWidth = 1366;
+    window.dispatchEvent(new Event('resize'));
+    await new Promise((r) => setTimeout(r, 150));
+    w.unmount();
+  });
+
   it('另一頁打開過（同一個儲存值）進清單就是開的', async () => {
     localStorage.setItem('formwright:designer-show-codes:amy', 'true');
     const w = await mountPage(modules);

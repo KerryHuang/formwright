@@ -33,9 +33,9 @@ const modules = useModules();
 const forbidden = computed(() => isForbidden(modules.error.value));
 
 const columns = computed(() => ([
-  { name: 'key', label: t('designer.key'), align: 'left', field: 'key' },
+  { name: 'key', label: t('designer.key'), align: 'left', field: 'key', classes: 'code' },
   { name: 'name', label: t('designer.name'), align: 'left', field: (m) => resolveI18n(m.name, locale.value) },
-  { name: 'programCode', label: t('designer.programCode'), align: 'left', field: 'programCode' },
+  { name: 'programCode', label: t('designer.programCode'), align: 'left', field: 'programCode', classes: 'code' },
   { name: 'status', label: t('designer.status'), align: 'left', field: (m) => t(`designer.moduleStatus.${m.status}`) },
   { name: 'version', label: t('designer.version'), align: 'right', field: 'version' },
   { name: 'actions', label: '', align: 'right', field: 'key' },
@@ -187,7 +187,7 @@ async function submit() {
               <q-item v-for="c in cols.filter((x: { name: string; value: unknown }) => x.name !== 'name' && x.name !== 'actions' && x.value !== '')" :key="c.name">
                 <q-item-section>
                   <q-item-label caption>{{ c.label }}</q-item-label>
-                  <q-item-label style="overflow-wrap: anywhere">{{ c.value }}</q-item-label>
+                  <q-item-label :class="c.classes" style="overflow-wrap: anywhere">{{ c.value }}</q-item-label>
                 </q-item-section>
               </q-item>
             </q-list>

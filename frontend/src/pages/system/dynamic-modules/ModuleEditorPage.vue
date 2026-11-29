@@ -283,7 +283,7 @@ function saveSection() {
     <template v-else>
       <div class="row items-center q-gutter-sm q-mb-sm">
         <q-btn flat dense icon="arrow_back" to="/system/dynamic-modules" />
-        <div class="text-h6">{{ resolveI18n(mod.name, locale) }} <span v-if="codes.show" class="text-caption">({{ mod.key }})</span></div>
+        <div class="text-h6">{{ resolveI18n(mod.name, locale) }} <span v-if="codes.show" class="text-caption code">({{ mod.key }})</span></div>
         <q-badge>{{ t(`designer.moduleStatus.${mod.status}`) }}</q-badge>
         <q-space />
         <ShowCodesToggle />
@@ -412,7 +412,7 @@ function saveSection() {
                     {{ resolveI18n(f.label, locale) }}
                     <q-badge v-if="f.status === 'Inactive'" color="muted" class="q-ml-sm">{{ t('designer.fieldInactive') }}</q-badge>
                   </q-item-label>
-                  <q-item-label caption>{{ typeLabel(f) }}<template v-if="codes.show"> · {{ f.key }}</template></q-item-label>
+                  <q-item-label caption>{{ typeLabel(f) }}<template v-if="codes.show"> · <span class="code">{{ f.key }}</span></template></q-item-label>
                 </q-item-section>
                 <q-item-section side>
                   <RowActionMenu

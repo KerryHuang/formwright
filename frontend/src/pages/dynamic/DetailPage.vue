@@ -33,6 +33,7 @@ import RecordTasks from 'src/presentation/dynamic/tasks/RecordTasks.vue';
 import RelatedTabs from 'src/presentation/dynamic/related/RelatedTabs.vue';
 import type { SubmitApprovalResult } from 'src/domain/dynamic/approval-types';
 import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
+import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
@@ -210,7 +211,7 @@ async function onDelete() {
     <template v-else-if="schema && recordQuery.data.value">
       <RecordHeaderBar
         :back-label="moduleName" :back-to="`/dynamic/${moduleKey}`" :back-aria-label="t('dynamic.backTo', { module: moduleName })" back-testid="module-title"
-        :title="schema.titleFieldKey || schema.kind === 'extension' ? recordQuery.data.value.title : undefined"
+        :title="schema.titleFieldKey || schema.kind === 'extension' ? recordQuery.data.value.title : undefined" :title-code="isCodeTitle(schema)"
         :actions="headerActions" :menu-only="approvalBar"
       >
         <template #badge>

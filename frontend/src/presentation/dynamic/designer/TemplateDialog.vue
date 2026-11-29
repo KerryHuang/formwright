@@ -107,7 +107,7 @@ function submit() {
         <q-card v-for="m in picked.modules" :key="m.code" flat bordered :data-testid="`module-card-${m.code}`">
           <q-card-section class="q-gutter-sm">
             <div class="text-subtitle2">
-              {{ codes.show ? m.code : resolveI18n(m.name, locale) }}
+              <span :class="{ code: codes.show }">{{ codes.show ? m.code : resolveI18n(m.name, locale) }}</span>
               <q-badge v-if="m.detailOf" outline color="primary" class="q-ml-sm">{{ t('designer.template.detailOf', { header: headerName(m.detailOf) }) }}</q-badge>
             </div>
             <q-input v-model="forms[m.code]!.key" :label="t('designer.key')" outlined dense :data-testid="`module-key-${m.code}`" />

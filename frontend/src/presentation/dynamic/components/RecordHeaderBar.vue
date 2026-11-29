@@ -50,6 +50,8 @@ const props = defineProps<{
   menuOnly?: boolean;
   backTestid?: string;
   titleTestid?: string;
+  /** The title is a document number: shown in the mono font. */
+  titleCode?: boolean;
 }>();
 const { t } = useI18n();
 const $q = useQuasar();
@@ -83,7 +85,7 @@ function btnProps(a: HeaderAction) {
       />
       <template v-if="barTitle">
         <span v-if="!phone" class="record-header-sep" aria-hidden="true">/</span>
-        <span class="text-h6 record-header-title" :data-testid="titleTestid ?? 'record-title'">{{ barTitle }}</span>
+        <span class="text-h6 record-header-title" :class="{ code: titleCode }" :data-testid="titleTestid ?? 'record-title'">{{ barTitle }}</span>
       </template>
       <slot v-if="!phone" name="badge" />
     </div>

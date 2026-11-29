@@ -86,7 +86,7 @@ const argsText = computed(() => (e.value.custom?.args === undefined ? '' : JSON.
 <template>
   <q-card flat bordered class="q-pa-md" :data-testid="`effect-${index}`">
     <div class="row items-center no-wrap q-mb-sm">
-      <div class="text-subtitle2 ellipsis">#{{ index + 1 }} {{ codes.show ? e.code : '' }}</div>
+      <div class="text-subtitle2 ellipsis">#{{ index + 1 }} <span v-if="codes.show" class="code">{{ e.code }}</span></div>
       <q-space />
       <q-btn flat dense round icon="delete" color="negative" :title="t('events.removeEffect')" :disable="disabled" :data-testid="id('remove')" @click="emit('remove')" />
     </div>

@@ -28,6 +28,7 @@ const columnsOf = (d: SchemaDetail) => fieldsOf(d).map((f) => ({
               <template v-else>{{ referenceView(row, f, t)!.text }}</template>
             </template>
           </template>
+          <span v-else-if="f.type === 'autonumber'" class="code">{{ fieldTypeRegistry[f.type].format(row.values[f.key], f, locale) }}</span>
           <template v-else>{{ fieldTypeRegistry[f.type].format(row.values[f.key], f, locale) }}</template>
         </template>
       </InlineEditableDataTable>

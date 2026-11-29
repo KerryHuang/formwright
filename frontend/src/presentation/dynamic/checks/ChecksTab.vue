@@ -76,7 +76,7 @@ function confirmDelete() {
             {{ resolveI18n(c.name, locale) }}
             <q-badge v-if="!c.active" color="muted" class="q-ml-sm">{{ t('checks.off') }}</q-badge>
           </q-item-label>
-          <q-item-label v-if="codes.show" caption>{{ c.key }}</q-item-label>
+          <q-item-label v-if="codes.show" caption class="code">{{ c.key }}</q-item-label>
           <q-item-label caption class="check-rule">{{ rule(c) }}</q-item-label>
         </q-item-section>
         <q-item-section side>

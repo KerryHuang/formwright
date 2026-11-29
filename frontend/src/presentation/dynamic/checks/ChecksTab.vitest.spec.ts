@@ -104,5 +104,6 @@ describe('ChecksTab', () => {
     useDesignerCodesStore().show = true;
     await flushPromises();
     expect(row()).toContain('stock');
+    expect(w.findAll('[data-testid="check-row-stock"] .code').map((e) => e.text())).toEqual(['stock']);
   });
 });

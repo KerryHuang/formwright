@@ -80,7 +80,7 @@ function confirmDelete() {
             {{ resolveI18n(ev.name, locale) }}
             <q-badge v-if="!ev.active" color="muted" class="q-ml-sm">{{ t('events.off') }}</q-badge>
           </q-item-label>
-          <q-item-label v-if="codes.show" caption>{{ ev.key }}</q-item-label>
+          <q-item-label v-if="codes.show" caption class="code">{{ ev.key }}</q-item-label>
           <q-item-label caption class="event-trigger">{{ trigger(ev) }} · {{ t('events.effectCount', { n: ev.definition.effects.length }) }}</q-item-label>
         </q-item-section>
         <q-item-section side>

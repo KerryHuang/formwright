@@ -122,6 +122,7 @@ describe('TemplateDialog', () => {
     useDesignerCodesStore().show = true;
     await flushPromises();
     expect(title()).toBe('order');
+    expect(q('module-card-order')!.querySelector('.text-subtitle2 .code')!.textContent).toBe('order');
     w.unmount();
   });
 });

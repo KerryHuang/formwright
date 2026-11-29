@@ -30,6 +30,7 @@ const bound = computed(() => {
   <component
     :is="fieldTypeRegistry[field.type].component"
     v-bind="bound"
+    :class="{ code: field.type === 'autonumber' }"
     :model-value="value"
     :error="errorMessage"
     @update:model-value="handleChange"

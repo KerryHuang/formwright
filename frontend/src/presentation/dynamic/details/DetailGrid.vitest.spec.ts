@@ -55,6 +55,8 @@ describe('DetailGrid', () => {
     const inputs = w.findAll('tbody tr')[0]!.findAll('input');
     expect(inputs.map((i) => (i.element as HTMLInputElement).value)).toEqual(['螺絲', '30', '001', '7']);
     expect(inputs.map((i) => i.attributes('readonly') !== undefined)).toEqual([false, true, true, true]);
+    // 單號欄用等寬字（#138），其他欄不掛
+    expect(w.findAll('.q-field.code').map((f) => (f.find('input').element as HTMLInputElement).value)).toEqual(['001']);
   });
 
   it('add row takes the header value for a parent-default field', async () => {

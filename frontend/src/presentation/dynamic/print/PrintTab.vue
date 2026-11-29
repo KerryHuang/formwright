@@ -104,7 +104,7 @@ function removeTemplate() {
           <q-item-section>
             <q-item-label>{{ resolveI18n(tpl.name, locale) || tpl.key }}</q-item-label>
             <q-item-label v-if="codes.show || !tpl.active" caption>
-              {{ [codes.show ? tpl.key : null, tpl.active ? null : t('print.inactive')].filter(Boolean).join(' · ') }}
+              <span v-if="codes.show" class="code">{{ tpl.key }}</span>{{ codes.show && !tpl.active ? ' · ' : '' }}{{ tpl.active ? '' : t('print.inactive') }}
             </q-item-label>
           </q-item-section>
         </q-item>

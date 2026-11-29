@@ -111,6 +111,19 @@ describe('DetailPage', () => {
     expect(back.attributes('href')).toBe('/dynamic/m');
   });
 
+  it('單號用等寬字：標題列與欄位值掛 code，一般文字欄不掛（#138）', async () => {
+    const no: SchemaField = { ...field(1, '單號'), type: 'autonumber' };
+    const w = await mountPage(schema({ blocks: [{ id: 1, label: { 'zh-TW': '區' }, collapsed: false, columns: 2, fields: [no, field(2, '甲')] }] }));
+    expect(w.get('[data-testid="record-title"]').classes()).toContain('code');
+    expect(w.get('[data-testid="f_1"]').classes()).toContain('code');
+    expect(w.get('[data-testid="f_2"]').classes()).not.toContain('code');
+  });
+
+  it('標題不是單號時標題列不掛 code（#138）', async () => {
+    const w = await mountPage(schema({}));
+    expect(w.get('[data-testid="record-title"]').classes()).not.toContain('code');
+  });
+
   it('renders without a heading when titleFieldKey is null', async () => {
     const w = await mountPage(schema({ titleFieldKey: null, blocks: [{ id: 1, label: { 'zh-TW': '區' }, collapsed: false, columns: 2, fields: [field(2, '甲')] }] }));
     expect(w.text()).toContain('甲');

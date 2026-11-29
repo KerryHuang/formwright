@@ -432,6 +432,7 @@ describe('ApprovalFlowsTab', () => {
     useDesignerCodesStore().show = true;
     await flushPromises();
     expect(card()).toContain('code-a');
+    expect(w.get('[data-testid="flow-card-code-a"]').findAll('.code').map((e) => e.text())).toEqual(['code-a']);
     w.unmount();
   });
 

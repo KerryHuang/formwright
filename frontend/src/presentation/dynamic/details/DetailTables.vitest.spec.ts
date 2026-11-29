@@ -49,6 +49,13 @@ describe('DetailTables', () => {
     expect(w.find('[data-testid="add-row"]').exists()).toBe(false);
   });
 
+  it('明細的單號用等寬字（.code），其他欄不用（#138）', async () => {
+    const d = detail('訂單明細');
+    d.fields = [d.fields[0]!, field(1, 'autonumber', '序號'), d.fields[2]!];
+    const w = await mountTables([d], { line: [row(1, { f_1: 'L-01', f_2: 3 })] });
+    expect(w.findAll('.code').map((e) => e.text())).toEqual(['L-01']);
+  });
+
   it('cells formatted by registry, references by referenceView', async () => {
     const w = await mountTables([detail('訂單明細')], {
       line: [
