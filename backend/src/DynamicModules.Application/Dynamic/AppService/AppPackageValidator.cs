@@ -273,9 +273,7 @@ public static partial class AppPackageValidator
             if (prop.Name == "parentFilter")
             {
                 if (formatVersion < ParentFilterFormatVersion) { errors.Add($"{at}: config.parentFilter 要 formatVersion {ParentFilterFormatVersion}"); continue; }
-                if (prop.Value.ValueKind == JsonValueKind.Object)
-                    foreach (var inner in prop.Value.EnumerateObject().Where(x => !ParentFilterKeys.Contains(x.Name)))
-                        errors.Add($"{at}: config.parentFilter 不認得 \"{inner.Name}\"");
+                CheckParentFilterShape(prop.Value, at, errors);
             }
             if (prop.Name == "refTarget" && prop.Value.ValueKind == JsonValueKind.Object)
                 foreach (var inner in prop.Value.EnumerateObject().Where(x => !RefTargetKeys.Contains(x.Name)))

@@ -126,4 +126,42 @@ public class ParentFilterPackageTests : IDisposable
         using var fresh = new ParentFilterRig();
         await fresh.Open(package.GetRawText());
     }
+
+    /// <summary>R3：有給 parentFilter 就要是物件、型別正確，否則匯入就拒絕，不能開啟時默默丟掉限制。</summary>
+    [Theory]
+    [InlineData("true")]
+    [InlineData("\"order.customer\"")]
+    [InlineData("1")]
+    [InlineData("[]")]
+    [InlineData("""{ "sourceField": 1, "targetField": "person.firm" }""")]
+    [InlineData("""{ "sourceField": "order.customer", "targetField": true }""")]
+    [InlineData("""{ "sourceField": "order.customer", "targetField": "person.firm", "scope": 123 }""")]
+    [InlineData("""{ "sourceField": "order.customer", "targetField": "person.firm", "scope": false }""")]
+    public async Task WrongShapes_AreRejectedAtImport(string value) =>
+        await Rejected(ParentFilterRig.Package(12, new() { ["order.contact"] = $"\"parentFilter\": {value}" }), "order.contact: config.parentFilter");
+
+    [Fact]
+    public async Task WrongShape_OnAContributedField_IsRejectedByTheSameRule()
+    {
+        var text = ParentFilterRig.Package(12).Replace("\"conversions\": [", """
+            "contributions": [ { "master": "nope", "module": "thing", "block": { "code": "extra", "name": { "zh-TW": "延伸" } }, "fields": [
+              { "code": "pick", "type": "reference", "label": { "zh-TW": "挑" }, "config": { "parentFilter": true } } ] } ],
+            "conversions": [
+            """);
+        await Rejected(text, "config.parentFilter");
+    }
+
+    [Fact]
+    public async Task NullParentFilter_MeansNotSet()
+    {
+        await _rig.Open(ParentFilterRig.Package(12, new()
+        {
+            ["order.contact"] = "\"parentFilter\": null",
+            ["pickup.contact"] = "\"parentFilter\": { \"sourceField\": \"pickup.customer\", \"targetField\": \"person.firm\", \"scope\": null }"
+        }));
+        var config = (await _rig.Field("pick-order", "聯絡人")).GetProperty("config");
+        (config.TryGetProperty("parentFilter", out var p) && p.ValueKind != JsonValueKind.Null).Should().BeFalse();
+        (await _rig.Field("pick-pickup", "提貨人")).GetProperty("config").GetProperty("parentFilter").GetProperty("sourceFieldId").GetInt64()
+            .Should().Be(await _rig.Id("pick-pickup", "提貨客戶"));
+    }
 }

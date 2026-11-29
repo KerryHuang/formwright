@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -10,6 +11,24 @@ namespace DynamicModules.Application.Dynamic.AppService;
 public static partial class AppPackageValidator
 {
     private const int ParentFilterFormatVersion = 12;
+
+    /// <summary>
+    /// 形狀與型別：null 等於沒設定；其他一律要是物件，三個鍵有給就要是字串（或 null）。型別錯的設定不能放行，否則開啟時過濾會默默消失。
+    /// 缺必要欄位與代號、scope 的值由 <see cref="ParentFilterReferences"/> 檢查。
+    /// </summary>
+    private static void CheckParentFilterShape(JsonElement value, string at, List<string> errors)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return;
+        if (value.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add($"{at}: config.parentFilter 必須是物件");
+            return;
+        }
+        foreach (var inner in value.EnumerateObject())
+            if (!ParentFilterKeys.Contains(inner.Name)) errors.Add($"{at}: config.parentFilter 不認得 \"{inner.Name}\"");
+            else if (inner.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
+                errors.Add($"{at}: config.parentFilter.{inner.Name} 必須是字串");
+    }
 
     private static void ParentFilterReferences(AppPackageData p, MasterScope scope, List<string> errors)
     {
