@@ -71,8 +71,11 @@ export interface FieldConfig {
   /** reference: the target is fixed at creation. */
   refTarget?: { kind: 'module' | 'entity'; key: string };
   onDelete?: 'restrict' | 'setNull' | 'cascade';
-  /** reference: `detail` makes the referencing module a detail (line) module of the target. */
-  relation?: 'lookup' | 'detail';
+  /**
+   * reference: `detail` makes the referencing module a detail (line) module of the target.
+   * `lineTrace` points at the source detail row of a conversion; only app packages and integrations declare it.
+   */
+  relation?: 'lookup' | 'detail' | 'lineTrace';
   /** autonumber: `parent` numbers within the header record (detail modules only). */
   scope?: 'parent';
   /** reference (module target): copies values of the picked record into this record. */
@@ -666,7 +669,7 @@ export interface DeleteCheck {
 export interface Workflow {
   statusFieldId: number;
   initialOptionId: number;
-  states: { optionId: number; readOnly: boolean; editable?: boolean }[];
+  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean }[];
   transitions: { from: number; to: number; groupIds: number[]; approval?: { required: boolean; noMatch: 'block' | 'direct' } | null }[];
 }
 
@@ -685,6 +688,18 @@ export interface ConversionLines {
   sourceLineFieldId: number;
   quantity: { from: number; to: number };
   copy: FillMap[];
+  /** Only matching source lines are converted. The server omits it when unset; saving without it (or with null) clears it. */
+  where?: ConversionLineWhere | null;
+}
+
+/** Without `viaFieldId` the dropdown `fieldId` is on the source line itself; with it, on the module that reference points at. */
+export interface ConversionLineWhere { viaFieldId?: number; fieldId: number; optionIds: number[] }
+
+/** One choice of GET /modules/{sourceLineModule}/conversion-where-options; the first (no `viaFieldId`) is the line itself. */
+export interface ConversionWhereSource {
+  viaFieldId?: number;
+  label: string;
+  fields: { fieldId: number; label: string; options: { optionId: number; label: string }[] }[];
 }
 
 export interface ConversionDefinition {

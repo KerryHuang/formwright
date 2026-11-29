@@ -1206,3 +1206,28 @@ describe('FieldEditorDialog 必填語系（政策 locale.requiredText）', () =>
     });
   });
 });
+
+describe('FieldEditorDialog 明細追溯（pb1 D-17）', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => { document.body.innerHTML = ''; vi.restoreAllMocks(); });
+
+  it('可檢視關聯方式與目標，改標籤存檔仍帶 lineTrace', async () => {
+    vi.spyOn(dynamicApi, 'getModules').mockResolvedValue([
+      { id: 2, key: 'po-line', programCode: 'P', name: { 'zh-TW': '採購明細' }, status: 'Active', version: 1, kind: 'standalone', detailOf: 'po' },
+    ] as never);
+    const spy = vi.spyOn(dynamicApi, 'updateField').mockResolvedValue(undefined as never);
+    const f = field('reference');
+    f.config = { ...f.config, readOnly: true, relation: 'lineTrace', refTarget: { kind: 'module', key: 'po-line' }, onDelete: 'restrict' };
+    const w = mountDialog({ field: f });
+    await flushPromises();
+    expect((q('ref-relation')!.querySelector('input') as HTMLInputElement).value).toBe('明細追溯');
+    expect((q('ref-target')!.querySelector('input') as HTMLInputElement).value).toContain('採購明細');
+    const save = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('儲存'))!;
+    save.click();
+    await flushPromises();
+    expect(spy.mock.calls[0]![1].config).toMatchObject({ relation: 'lineTrace', readOnly: true, refTarget: { kind: 'module', key: 'po-line' } });
+    w.unmount();
+  });
+});

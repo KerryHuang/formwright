@@ -9,5 +9,7 @@ export function referenceView(
   if (info.state === 'missing') return { text: t('dynamic.reference.missing') };
   if (info.state === 'restricted') return { text: t('dynamic.reference.restricted') };
   const text = info.title ?? info.key;
-  return field.reference?.kind === 'module' ? { text, to: `/dynamic/${field.reference.key}/${info.key}` } : { text };
+  // A lineTrace points at a detail row, which has no page of its own.
+  return field.reference?.kind === 'module' && field.config.relation !== 'lineTrace'
+    ? { text, to: `/dynamic/${field.reference.key}/${info.key}` } : { text };
 }

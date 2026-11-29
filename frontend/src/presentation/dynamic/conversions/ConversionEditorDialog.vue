@@ -15,6 +15,7 @@ import { copySource, copyTarget, fieldOptions, isIntegerField, isQuantityField }
 import FieldMapEditor from 'src/presentation/dynamic/designer/FieldMapEditor.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import type { ApiError } from 'src/services/api/http';
+import ConversionWhereSection from './ConversionWhereSection.vue';
 
 const props = defineProps<{ modelValue: boolean; conversion?: Conversion }>();
 const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>();
@@ -32,7 +33,8 @@ watch(() => [props.modelValue, props.conversion?.key] as const, ([open]) => {
   if (!open) return;
   error.value = null;
   originalName.value = props.conversion ? { ...props.conversion.name } : undefined;
-  Object.assign(form, props.conversion ? draftFromConversion(props.conversion) : emptyConversionDraft());
+  // `where` is absent from both sources when unset, so a value left from the previous opening is reset first.
+  Object.assign(form, { where: undefined }, props.conversion ? draftFromConversion(props.conversion) : emptyConversionDraft());
 }, { immediate: true });
 
 // ---- modules: header pairs must be active standalone modules; line modules are the details of each ----
@@ -74,7 +76,9 @@ const tracingFieldOptions = computed(() => fieldOptions(target.data.value, local
   (f) => f.type === 'reference' && f.config.refTarget?.kind === 'module' && f.config.refTarget.key === form.sourceModuleKey));
 const headerFromOptions = computed(() => fieldOptions(source.data.value, locale.value, copySource));
 const headerToOptions = computed(() => fieldOptions(target.data.value, locale.value, (f) => copyTarget(f) && f.id !== form.headerSourceFieldId));
-const lineTracingOptions = computed(() => fieldOptions(lineTarget.data.value, locale.value, isIntegerField));
+// A line is traced by a read-only integer field, or by a lineTrace field pointing at the source line module.
+const lineTracingOptions = computed(() => fieldOptions(lineTarget.data.value, locale.value, (f) => isIntegerField(f)
+  || (f.config.relation === 'lineTrace' && f.config.refTarget?.key === form.linesSourceModuleKey)));
 const quantityFromOptions = computed(() => fieldOptions(lineSource.data.value, locale.value, isQuantityField));
 const quantityToOptions = computed(() => fieldOptions(lineTarget.data.value, locale.value, isQuantityField));
 const linesFromOptions = computed(() => fieldOptions(lineSource.data.value, locale.value, copySource));
@@ -92,14 +96,19 @@ const qToSel = useSelectFilter(quantityToOptions);
 
 // Everything below the module pick was chosen against the old modules.
 function setSource(k: string | null) {
-  Object.assign(form, { sourceModuleKey: k, sourceStates: [], headerSourceFieldId: null, headerCopy: [], linesSourceModuleKey: null, quantityFrom: null, linesCopy: [] });
+  clearLineFields();
+  Object.assign(form, { sourceModuleKey: k, sourceStates: [], headerSourceFieldId: null, headerCopy: [], linesSourceModuleKey: null });
   if (form.withLines) syncLineModules();
 }
 function setTarget(k: string | null) {
   Object.assign(form, { targetModuleKey: k, headerSourceFieldId: null, headerCopy: [], linesTargetModuleKey: null, sourceLineFieldId: null, quantityTo: null, linesCopy: [] });
   if (form.withLines) syncLineModules();
 }
-const clearLineFields = () => Object.assign(form, { quantityFrom: null, linesCopy: [] });
+function clearLineFields() {
+  // A lineTrace field belongs to the source line module it points at.
+  const traced = lineTarget.data.value?.blocks.flatMap((b) => b.fields).find((f) => f.id === form.sourceLineFieldId)?.config.relation === 'lineTrace';
+  Object.assign(form, { quantityFrom: null, linesCopy: [], where: undefined, ...(traced && { sourceLineFieldId: null }) });
+}
 const clearLineTargetFields = () => Object.assign(form, { sourceLineFieldId: null, quantityTo: null, linesCopy: [] });
 
 // ---- save ----
@@ -127,7 +136,7 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
 
 <template>
   <q-dialog :model-value="modelValue" persistent @update:model-value="(v) => emit('update:modelValue', v)">
-    <q-card style="min-width: 640px; max-width: 95vw">
+    <q-card style="width: 640px; max-width: 95vw">
       <q-card-section class="text-h6">{{ isEdit ? t('docflow.conversion.edit') : t('docflow.conversion.create') }}</q-card-section>
       <q-card-section class="q-gutter-md scroll" style="max-height: 70vh">
         <q-input
@@ -246,6 +255,7 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
                 v-model="form.linesCopy" :from-options="linesFromOptions" :to-options="linesToOptions"
                 :from-label="t('docflow.conversion.fromSource')" :to-label="t('docflow.conversion.toTarget')"
               />
+              <ConversionWhereSection v-if="form.linesSourceModuleKey" v-model="form.where" :source-line-module-key="form.linesSourceModuleKey" />
             </template>
           </div>
         </template>

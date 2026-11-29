@@ -89,6 +89,8 @@ const isFormula = computed(() => form.type === 'formula');
 const isRollup = computed(() => form.type === 'rollup');
 const isComputed = computed(() => isFormula.value || isRollup.value || form.type === 'autonumber');
 const isDetailRef = computed(() => isReference.value && form.refKind === 'module' && form.relation === 'detail');
+// Declared by app packages and integrations only: shown here, never offered as a new choice.
+const isLineTrace = computed(() => isReference.value && form.refKind === 'module' && form.relation === 'lineTrace');
 const noDefault = computed(() => isComputed.value || isReference.value);
 const hasScale = computed(() =>
   ['decimal', 'currency', 'percent'].includes(form.type) || (isFormula.value && form.resultType !== 'date'));
@@ -221,11 +223,12 @@ const entitiesQuery = useEntities();
 const refKindOptions = computed(() => (['module', 'entity'] as const)
   .map((v) => ({ value: v, label: t(v === 'module' ? 'designer.reference.targetKindModule' : 'designer.reference.targetKindEntity') })));
 const refTargetOptions = computed(() => form.refKind === 'module'
-  ? (modulesQuery.data.value ?? []).filter((m) => m.kind !== 'extension' && !m.detailOf)
+  ? (modulesQuery.data.value ?? []).filter((m) => (m.kind !== 'extension' && !m.detailOf) || (isLineTrace.value && m.key === form.refKey))
     .map((m) => ({ value: m.key, label: codes.show ? `${resolveI18n(m.name, locale.value)} (${m.key})` : resolveI18n(m.name, locale.value) }))
   : (entitiesQuery.data.value ?? []).map((e) => ({ value: e.key, label: resolveI18n(e.name, locale.value) })));
-const relationOptions = computed(() => (['lookup', 'detail'] as const)
-  .map((v) => ({ value: v, label: t(v === 'lookup' ? 'designer.reference.relationLookup' : 'designer.reference.relationDetail') })));
+const RELATION_LABELS = { lookup: 'relationLookup', detail: 'relationDetail', lineTrace: 'relationLineTrace' } as const;
+const relationOptions = computed(() => (['lookup', 'detail', ...(isLineTrace.value ? ['lineTrace' as const] : [])] as const)
+  .map((v) => ({ value: v, label: t(`designer.reference.${RELATION_LABELS[v]}`) })));
 const ON_DELETE = [['restrict', 'Restrict'], ['setNull', 'SetNull'], ['cascade', 'Cascade']] as const;
 const onDeleteOptions = computed(() => ON_DELETE.map(([value, name]) => ({
   value, label: t(`designer.reference.onDelete${name}`), hint: t(`designer.reference.onDelete${name}Hint`),
@@ -340,6 +343,7 @@ function buildConfig(): FieldConfig {
     ...(isReference.value && form.refKey ? { refTarget: { kind: form.refKind, key: form.refKey } } : {}),
     ...(isReference.value && form.refKind === 'module' ? { onDelete: isDetailRef.value ? 'cascade' as const : form.onDelete } : {}),
     ...(isDetailRef.value ? { relation: 'detail' as const } : {}),
+    ...(isLineTrace.value ? { relation: 'lineTrace' as const } : {}),
     ...(hasFill.value && completeMap(form.fillRows).length ? { fill: { mode: form.fillMode, map: completeMap(form.fillRows) } } : {}),
     ...(hasFill.value && form.parentSource ? { parentFilter: buildParentFilter(form.parentSource) } : {}),
     ...(!noDefault.value && !defaultDisabled.value && !defaultValueLocked.value && hasDefaultValue.value ? { defaultValue: dv } : {}),

@@ -1,5 +1,5 @@
 import { completeMap } from './fill';
-import type { Conversion, ConversionDefinition, ConversionLineStatus, ConvertBody, I18nText } from './types';
+import type { Conversion, ConversionDefinition, ConversionLineStatus, ConversionLineWhere, ConvertBody, I18nText } from './types';
 
 export type QuantityError = 'invalid' | 'negative' | 'exceeds';
 
@@ -82,7 +82,12 @@ export interface ConversionDraft {
   quantityFrom: number | null;
   quantityTo: number | null;
   linesCopy: MapRow[];
+  /** undefined: the conversion has no line condition; null: the user cleared it. */
+  where?: WhereDraft | null;
 }
+
+/** A line condition being edited; `fieldId` is null until a dropdown is picked. */
+export type WhereDraft = Omit<ConversionLineWhere, 'fieldId'> & { fieldId: number | null };
 
 export const emptyConversionDraft = (): ConversionDraft => ({
   key: '', name: {}, sourceModuleKey: null, targetModuleKey: null, active: true, sourceStates: [],
@@ -99,6 +104,7 @@ export function draftFromConversion(c: Conversion): ConversionDraft {
     withLines: !!l, linesSourceModuleKey: l?.sourceModuleKey ?? null, linesTargetModuleKey: l?.targetModuleKey ?? null,
     sourceLineFieldId: l?.sourceLineFieldId ?? null, quantityFrom: l?.quantity.from ?? null, quantityTo: l?.quantity.to ?? null,
     linesCopy: l ? l.copy.map((m) => ({ ...m })) : [],
+    ...(l?.where && { where: { ...l.where, optionIds: [...l.where.optionIds] } }),
   };
 }
 
@@ -111,6 +117,9 @@ export function buildConversion(d: ConversionDraft): Conversion | undefined {
     lines = {
       sourceModuleKey: d.linesSourceModuleKey, targetModuleKey: d.linesTargetModuleKey, sourceLineFieldId: d.sourceLineFieldId,
       quantity: { from: d.quantityFrom, to: d.quantityTo }, copy: completeMap(d.linesCopy),
+      // Saving without the condition clears it, so a loaded one always goes back. A half-filled one is sent as is (field 0)
+      // so the server says what is missing.
+      ...(d.where !== undefined && { where: d.where && { ...d.where, fieldId: d.where.fieldId ?? 0 } }),
     };
   }
   return {

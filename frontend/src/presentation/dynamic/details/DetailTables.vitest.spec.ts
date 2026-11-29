@@ -110,3 +110,23 @@ describe('DetailTables 數字欄', () => {
     expect(w.findAll('tbody tr:first-child td').map((td) => td.classes().includes('text-right'))).toEqual([false, true, false]);
   });
 });
+
+describe('DetailTables 明細追溯（pb1 D-17）', () => {
+  it('lineTrace 顯示後端給的文字、不做連結（明細列沒有自己的頁面）', async () => {
+    const trace = field(4, 'reference', '來源明細', {
+      reference: { kind: 'module', key: 'po-line', name: { 'zh-TW': '採購明細' }, lightUrl: '' },
+      config: { ...field(4, 'reference', '').config, readOnly: true, relation: 'lineTrace' },
+    });
+    const d = detail('進貨明細');
+    d.fields = [d.fields[0]!, trace];
+    const w = await mountTables([d], {
+      line: [
+        row(1, {}, { f_4: { state: 'ok', key: '123', title: 'PO-0107 #1 · 六角螺絲' } }),
+        row(2, {}, { f_4: { state: 'restricted', key: '124' } }),
+      ],
+    });
+    expect(w.findAll('tbody tr')[0]!.text()).toContain('PO-0107 #1 · 六角螺絲');
+    expect(w.findAll('tbody tr')[1]!.text()).toContain(zhTW.dynamic.reference.restricted);
+    expect(w.find('a').exists()).toBe(false);
+  });
+});

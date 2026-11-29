@@ -10,8 +10,8 @@ import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import {
-  buildWorkflow, draftFromWorkflow, draftTargets, emptyWorkflowDraft, isDraftDirty, setStateEditable, setStateIncluded, setStateReadOnly,
-  setTransitionApproval, withStatusField, type WorkflowDraft,
+  buildWorkflow, draftFromWorkflow, draftTargets, emptyWorkflowDraft, isDraftDirty, setInitialState, setStateCancelled, setStateEditable,
+  setStateIncluded, setStateReadOnly, setTransitionApproval, withStatusField, type WorkflowDraft,
 } from 'src/domain/dynamic/workflow';
 import { fieldOptions } from 'src/presentation/dynamic/designer/field-options';
 import type { ApiError } from 'src/services/api/http';
@@ -115,6 +115,10 @@ const isApprovalTarget = (id: number) => draftTargets(draft.value!).includes(id)
 const editableShown = (id: number) => isInitial(id) || (!isApprovalTarget(id) && !!draft.value!.states.find((s) => s.optionId === id)?.editable);
 const editableReason = (id: number) => (isInitial(id) ? t('docflow.workflow.lock.initialEditable')
   : isApprovalTarget(id) ? t('docflow.workflow.lock.targetLocked') : null);
+const isCancelled = (id: number) => !!draft.value!.states.find((s) => s.optionId === id)?.cancelled;
+// The server rejects a cancelled state that is not read-only or is the initial one; say why instead of letting the save fail.
+const cancelledReason = (id: number) => (isInitial(id) ? t('docflow.workflow.cancel.initial')
+  : isReadOnly(id) ? null : t('docflow.workflow.cancel.needsReadOnly'));
 const dirty = computed(() => !!draft.value && isDraftDirty(draft.value, query.data.value));
 const lockedFieldNames = computed(() => {
   const ids = new Set(savedOf('lockedFieldIds'));
@@ -208,6 +212,7 @@ function removeWorkflow() {
               <th>{{ t('docflow.workflow.initial') }}</th>
               <th>{{ t('docflow.workflow.readOnly') }}</th>
               <th>{{ t('docflow.workflow.lock.editableColumn') }}</th>
+              <th>{{ t('docflow.workflow.cancel.column') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -228,7 +233,7 @@ function removeWorkflow() {
               <td class="text-center">
                 <q-radio
                   :model-value="draft!.initialOptionId" :val="o.value" dense :disable="readonly || !isIncluded(o.value)"
-                  :data-testid="`state-initial-${o.value}`" @update:model-value="(v: number) => patch({ initialOptionId: v })"
+                  :data-testid="`state-initial-${o.value}`" @update:model-value="(v: number) => edit(setInitialState(draft!, v))"
                 />
               </td>
               <td class="text-center">
@@ -246,8 +251,16 @@ function removeWorkflow() {
                 <div v-if="isIncluded(o.value) && editableReason(o.value)" class="text-caption text-muted" :data-testid="`state-editable-reason-${o.value}`">{{ editableReason(o.value) }}</div>
                 <div v-for="m in stateError(o.value) ?? []" :key="m" class="text-caption text-negative" :data-testid="`state-error-${o.value}`">{{ m }}</div>
               </td>
+              <td class="text-center">
+                <q-checkbox
+                  :model-value="isCancelled(o.value)" dense :aria-label="t('docflow.workflow.cancel.column')"
+                  :disable="readonly || !isIncluded(o.value) || cancelledReason(o.value) !== null" :data-testid="`state-cancelled-${o.value}`"
+                  @update:model-value="(v: boolean) => edit(setStateCancelled(draft!, o.value, v))"
+                />
+                <div v-if="isIncluded(o.value) && cancelledReason(o.value)" class="text-caption text-muted" :data-testid="`state-cancelled-reason-${o.value}`">{{ cancelledReason(o.value) }}</div>
+              </td>
             </tr>
-            <tr v-if="!stateOptions.length"><td colspan="5" class="text-muted">{{ t('docflow.workflow.noOptions') }}</td></tr>
+            <tr v-if="!stateOptions.length"><td colspan="6" class="text-muted">{{ t('docflow.workflow.noOptions') }}</td></tr>
           </tbody>
         </q-markup-table>
         <div v-else class="column no-wrap q-gutter-y-sm" data-testid="state-cards">
@@ -266,7 +279,7 @@ function removeWorkflow() {
               />
               <q-radio
                 :model-value="draft!.initialOptionId" :val="o.value" dense :label="t('docflow.workflow.initial')" :disable="readonly || !isIncluded(o.value)"
-                :data-testid="`state-initial-${o.value}`" @update:model-value="(v: number) => patch({ initialOptionId: v })"
+                :data-testid="`state-initial-${o.value}`" @update:model-value="(v: number) => edit(setInitialState(draft!, v))"
               />
               <q-checkbox
                 :model-value="isReadOnly(o.value)" dense :label="t('docflow.workflow.readOnly')" :disable="readonly || !isIncluded(o.value)" :data-testid="`state-readonly-${o.value}`"
@@ -277,8 +290,14 @@ function removeWorkflow() {
                 :disable="readonly || !isIncluded(o.value) || editableReason(o.value) !== null" :data-testid="`state-editable-toggle-${o.value}`"
                 @update:model-value="(v: boolean) => edit(setStateEditable(draft!, o.value, v))"
               />
+              <q-checkbox
+                :model-value="isCancelled(o.value)" dense :label="t('docflow.workflow.cancel.column')"
+                :disable="readonly || !isIncluded(o.value) || cancelledReason(o.value) !== null" :data-testid="`state-cancelled-${o.value}`"
+                @update:model-value="(v: boolean) => edit(setStateCancelled(draft!, o.value, v))"
+              />
             </div>
             <div v-if="isIncluded(o.value) && editableReason(o.value)" class="text-caption text-muted" :data-testid="`state-editable-reason-${o.value}`">{{ editableReason(o.value) }}</div>
+            <div v-if="isIncluded(o.value) && cancelledReason(o.value)" class="text-caption text-muted" :data-testid="`state-cancelled-reason-${o.value}`">{{ cancelledReason(o.value) }}</div>
             <div v-for="m in stateError(o.value) ?? []" :key="m" class="text-caption text-negative" :data-testid="`state-error-${o.value}`">{{ m }}</div>
           </q-card>
           <div v-if="!stateOptions.length" class="text-muted">{{ t('docflow.workflow.noOptions') }}</div>

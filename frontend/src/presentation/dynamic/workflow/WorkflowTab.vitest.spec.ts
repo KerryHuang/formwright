@@ -479,3 +479,81 @@ describe('WorkflowTab', () => {
     });
   });
 });
+
+describe('WorkflowTab 取消類（pb1 D-04）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  type Wrapper = Awaited<ReturnType<typeof mountTab>>;
+  const box = (w: Wrapper, id: number) => w.find(`[data-testid="state-cancelled-${id}"]`);
+  const reason = (w: Wrapper, id: number) => w.find(`[data-testid="state-cancelled-reason-${id}"]`);
+  const click = async (w: Wrapper, id: string) => { await w.find(`[data-testid="${id}"]`).trigger('click'); await flushPromises(); };
+  const sentStates = () => (api.putWorkflow.mock.calls.at(-1)![1] as Workflow).states;
+
+  it('唯讀未勾時取消類停用並顯示原因', async () => {
+    const three: Workflow = { ...saved, states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: false }] };
+    const w = await mountTab(mod(), three);
+    expect(box(w, 12).attributes('aria-disabled')).toBe('true');
+    expect(reason(w, 12).text()).toBe('取消類狀態必須同時是唯讀狀態');
+    await click(w, 'state-readonly-12');
+    expect(box(w, 12).attributes('aria-disabled')).toBeUndefined();
+    expect(reason(w, 12).exists()).toBe(false);
+  });
+
+  it('起始狀態不能勾取消類', async () => {
+    const w = await mountTab(mod(), { ...saved, states: [{ optionId: 11, readOnly: true }, { optionId: 12, readOnly: true }] });
+    expect(box(w, 11).attributes('aria-disabled')).toBe('true');
+    expect(reason(w, 11).text()).toBe('起始狀態不能是取消類狀態');
+  });
+
+  it('存檔帶 cancelled', async () => {
+    api.putWorkflow.mockResolvedValue(saved);
+    const w = await mountTab(mod(), saved);
+    await click(w, 'state-cancelled-12');
+    await click(w, 'save-workflow');
+    expect(sentStates()).toEqual([{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: true, cancelled: true }]);
+  });
+
+  it('讀回的 cancelled 原樣存回', async () => {
+    const stored: Workflow = { ...saved, states: [{ optionId: 11, readOnly: false, cancelled: false }, { optionId: 12, readOnly: true, cancelled: true }] };
+    api.putWorkflow.mockResolvedValue(stored);
+    const w = await mountTab(mod(), stored);
+    expect(box(w, 12).attributes('aria-checked')).toBe('true');
+    await click(w, 'save-workflow');
+    expect(sentStates()).toEqual(stored.states);
+  });
+
+  it('取消唯讀或改成起始狀態時，取消類一併取消', async () => {
+    const stored: Workflow = { ...saved, states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: true, cancelled: true }] };
+    api.putWorkflow.mockResolvedValue(stored);
+    const w = await mountTab(mod(), stored);
+    await click(w, 'state-initial-12');
+    expect(box(w, 12).attributes('aria-checked')).toBe('false');
+    await click(w, 'state-initial-11');
+    await click(w, 'state-cancelled-12');
+    await click(w, 'state-readonly-12');
+    expect(box(w, 12).attributes('aria-checked')).toBe('false');
+    await click(w, 'save-workflow');
+    expect(sentStates()[1]).toEqual({ optionId: 12, readOnly: false });
+  });
+
+  it('手機寬度的狀態卡也有取消類', async () => {
+    // defineProperty: an earlier block in this file already left innerWidth read-only.
+    const resize = async (width: number) => {
+      Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 150));
+      await flushPromises();
+    };
+    const w = await mountTab(mod(), { ...saved, states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: false }] });
+    await resize(390);
+    try {
+      expect(w.find('[data-testid="state-cards"]').exists()).toBe(true);
+      expect(box(w, 12).text()).toContain('取消類');
+      expect(reason(w, 12).text()).toBe('取消類狀態必須同時是唯讀狀態');
+    } finally {
+      await resize(1366);
+    }
+  });
+});

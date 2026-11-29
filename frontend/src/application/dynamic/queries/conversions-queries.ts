@@ -32,6 +32,17 @@ export function useDeleteConversionMutation() {
   });
 }
 
+/** Line-condition choices for the designer; labels come in the request language, module edits show up on reopening. */
+export function useConversionWhereOptions(sourceLineModuleKey: Ref<string>, locale: Ref<string>) {
+  return useQuery({
+    queryKey: ['conversion-where-options', sourceLineModuleKey, locale],
+    queryFn: () => dynamicApi.getConversionWhereOptions(sourceLineModuleKey.value),
+    enabled: computed(() => !!sourceLineModuleKey.value),
+    staleTime: 0,
+    retry: retryUnlessClientError,
+  });
+}
+
 /** What can be converted from one record, with remaining quantities; always fresh because converting elsewhere changes it. */
 export function useRecordConversions(id: Ref<number>, enabled: Ref<boolean> = computed(() => true)) {
   return useQuery({

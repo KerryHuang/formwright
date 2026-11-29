@@ -42,7 +42,7 @@ export function intersectAllowed(a: Set<string> | undefined, b: Set<string> | un
 export interface WorkflowDraft {
   statusFieldId: number | null;
   initialOptionId: number | null;
-  states: { optionId: number; readOnly: boolean; editable?: boolean }[];
+  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean }[];
   transitions: { from: number | null; to: number | null; groupIds: number[]; approval?: Workflow['transitions'][number]['approval'] }[];
 }
 
@@ -66,8 +66,24 @@ export function setStateIncluded(d: WorkflowDraft, optionId: number, included: b
 }
 
 export function setStateReadOnly(d: WorkflowDraft, optionId: number, readOnly: boolean): WorkflowDraft {
-  return { ...d, states: d.states.map((s) => (s.optionId === optionId ? { ...s, readOnly } : s)) };
+  const next = { ...d, states: d.states.map((s) => (s.optionId === optionId ? { ...s, readOnly } : s)) };
+  return readOnly ? next : setStateCancelled(next, optionId, false);
 }
+
+/** Off removes the key (the server reads absent as false). A cancelled state is read-only and not the initial one. */
+export function setStateCancelled(d: WorkflowDraft, optionId: number, cancelled: boolean): WorkflowDraft {
+  return {
+    ...d,
+    states: d.states.map((s) => {
+      if (s.optionId !== optionId) return s;
+      const { cancelled: _drop, ...rest } = s;
+      return cancelled ? { ...rest, cancelled: true } : rest;
+    }),
+  };
+}
+
+export const setInitialState = (d: WorkflowDraft, optionId: number): WorkflowDraft =>
+  ({ ...setStateCancelled(d, optionId, false), initialOptionId: optionId });
 
 /** Another status field has other options, so nothing of the old setup carries over. */
 export const withStatusField = (d: WorkflowDraft, statusFieldId: number | null): WorkflowDraft =>
@@ -80,7 +96,10 @@ export function buildWorkflow(d: WorkflowDraft): Workflow | undefined {
     statusFieldId: d.statusFieldId,
     initialOptionId: d.initialOptionId,
     // approval / editable are edited elsewhere (approval designer); a save must hand them back untouched.
-    states: d.states.map((s) => ({ optionId: s.optionId, readOnly: s.readOnly, ...(s.editable !== undefined && { editable: s.editable }) })),
+    states: d.states.map((s) => ({
+      optionId: s.optionId, readOnly: s.readOnly,
+      ...(s.editable !== undefined && { editable: s.editable }), ...(s.cancelled !== undefined && { cancelled: s.cancelled }),
+    })),
     transitions: d.transitions.flatMap((t) => (t.from == null || t.to == null ? []
       : [{ from: t.from, to: t.to, groupIds: [...t.groupIds], ...(t.approval !== undefined && { approval: t.approval }) }])),
   };
@@ -118,7 +137,7 @@ export const draftTargets = (d: WorkflowDraft): number[] =>
 
 const comparable = (d: WorkflowDraft) => JSON.stringify({
   s: d.statusFieldId, i: d.initialOptionId,
-  st: d.states.map((s) => [s.optionId, s.readOnly, !!s.editable]),
+  st: d.states.map((s) => [s.optionId, s.readOnly, !!s.editable, !!s.cancelled]),
   tr: d.transitions.map((t) => [t.from, t.to, t.groupIds, t.approval?.required ? t.approval.noMatch : null]),
 });
 
