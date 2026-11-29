@@ -3,9 +3,11 @@ import { Notify } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
+import { useModules } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useInstantiateTemplate, useTemplates } from 'src/application/dynamic/queries/templates-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { duplicateModuleName } from 'src/domain/dynamic/module-name';
 import type { I18nText } from 'src/domain/dynamic/types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
@@ -20,6 +22,7 @@ const codes = useDesignerCodesStore();
 const router = useRouter();
 const templates = useTemplates();
 const instantiate = useInstantiateTemplate();
+const modules = useModules();
 const me = useMe();
 // 沒有「權限設定」時後端照建、略過範本的權限建議，成功後的 warnings 會再說一次
 const skipsPermissions = computed(() => me.data.value !== undefined && !me.data.value.permissionAdmin);
@@ -52,6 +55,10 @@ const headerName = (code: string) => {
 function submit() {
   const tpl = picked.value!;
   messages.value = [];
+  // 撞名只提醒、不擋建立：用送出前的模組清單比對（建立成功後清單會重抓，新模組自己也在裡面）；明細模組不上選單，不提醒
+  const duplicates = new Set(tpl.modules.filter((m) => !m.detailOf)
+    .map((m) => duplicateModuleName(modules.data.value ?? [], forms.value[m.code]!.name, locale.value))
+    .filter((name) => name !== undefined));
   instantiate.mutate({
     key: tpl.key,
     body: {
@@ -62,6 +69,12 @@ function submit() {
     onSuccess: (r) => {
       for (const message of r.warnings) Notify.create({ type: 'warning', message });
       Notify.create({ type: 'positive', message: t('designer.template.created') });
+      for (const name of duplicates) {
+        Notify.create({
+          type: 'warning', message: t('designer.duplicateName', { name }), timeout: 10000, multiLine: true,
+          attrs: { 'data-testid': 'module-name-duplicate-hint' },
+        });
+      }
       open.value = false;
       if (r.modules[0]) router.push(`/system/dynamic-modules/${r.modules[0].key}`);
     },

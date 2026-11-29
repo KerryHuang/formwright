@@ -10,7 +10,7 @@ import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { dynamicApi, type TemplateSummary } from 'src/services/api/dynamic-api';
 import TemplateDialog from './TemplateDialog.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getTemplates: vi.fn(), instantiateTemplate: vi.fn(), getMe: vi.fn() } }));
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getTemplates: vi.fn(), instantiateTemplate: vi.fn(), getMe: vi.fn(), getModules: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
 const f = (code: string, extra: object = {}) => ({ code, label: { 'zh-TW': code }, type: 'text', locked: false, dependsOn: [], ...extra });
@@ -46,6 +46,7 @@ describe('TemplateDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     document.body.innerHTML = '';
+    api.getModules.mockResolvedValue([]);
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
 
@@ -110,6 +111,45 @@ describe('TemplateDialog', () => {
     await click('template-create');
     expect(q('template-error')!.textContent).toContain('模組「line」：模組代碼已存在');
     expect(router.currentRoute.value.path).toBe('/');
+    w.unmount();
+  });
+
+  const hints = (calls: unknown[][]) => (calls.map((c) => c[0]) as { message: string; attrs?: Record<string, string> }[])
+    .filter((o) => o.attrs?.['data-testid'] === 'module-name-duplicate-hint').map((o) => o.message);
+  const existing = (name: string, extra: object = {}) => ({ name: { 'zh-TW': name }, status: 'Active', ...extra });
+  const hint = (name: string) => zhTW.designer.duplicateName.replace('{name}', name);
+
+  it('填的名稱和既有模組同名：照常建立，建好後提示撞名；明細模組不提示（#159）', async () => {
+    api.getModules.mockResolvedValue([existing('訂單'), existing('明細')] as never);
+    const w = await mountDialog();
+    await click('template-sales');
+    api.instantiateTemplate.mockResolvedValue({ modules: [{ code: 'order', key: 'order-2', id: 1 }], warnings: [] });
+    const notify = vi.spyOn(quasar.Notify, 'create');
+    await click('template-create');
+    expect(api.instantiateTemplate).toHaveBeenCalled();
+    expect(hints(notify.mock.calls)).toEqual([hint('訂單')]);
+    w.unmount();
+  });
+
+  it('沒有同名就不提示；草稿與明細的既有模組不算（#159）', async () => {
+    api.getModules.mockResolvedValue([existing('客戶'), existing('訂單', { status: 'Draft' }), existing('訂單', { detailOf: 'x' })] as never);
+    const w = await mountDialog();
+    await click('template-sales');
+    api.instantiateTemplate.mockResolvedValue({ modules: [{ code: 'order', key: 'order', id: 1 }], warnings: [] });
+    const notify = vi.spyOn(quasar.Notify, 'create');
+    await click('template-create');
+    expect(hints(notify.mock.calls)).toEqual([]);
+    w.unmount();
+  });
+
+  it('建立失敗不提示撞名（#159）', async () => {
+    api.getModules.mockResolvedValue([existing('訂單')] as never);
+    const w = await mountDialog();
+    await click('template-sales');
+    api.instantiateTemplate.mockRejectedValueOnce({ status: 409, message: '模組代碼已存在' });
+    const notify = vi.spyOn(quasar.Notify, 'create');
+    await click('template-create');
+    expect(hints(notify.mock.calls)).toEqual([]);
     w.unmount();
   });
 
