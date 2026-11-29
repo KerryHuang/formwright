@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n';
 import type { DynamicRecord, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
 import { buildZodSchema } from 'src/presentation/dynamic/build-zod-schema';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
+import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
 import { changedValues } from './approval-actions';
 
 /** `keys` follow the server's order; one the reader's schema does not carry (hidden for this reader) is skipped. */
@@ -17,7 +18,7 @@ const fields = computed<SchemaField[]>(() => {
   return props.keys.flatMap((k) => all.get(k) ?? []);
 });
 const initial = Object.fromEntries(fields.value.map((f) => [f.key, props.record.values[f.key] ?? null]));
-const { values, validate, setErrors } = useForm({
+const { values, validate, setErrors, setFieldValue } = useForm({
   validationSchema: computed(() => ({
     ...toTypedSchema(buildZodSchema(
       { ...props.schema, blocks: [{ id: 0, label: {}, collapsed: false, columns: 1, fields: fields.value }] }, 'edit', props.record, undefined, { locale: locale.value, t },
@@ -26,6 +27,9 @@ const { values, validate, setErrors } = useForm({
   })),
   initialValues: initial,
 });
+const bound = useDialogParents(
+  () => fields.value, values as Record<string, unknown>, (k, v) => setFieldValue(k, v), (k) => props.record.values[k],
+);
 watch(() => props.errors, (errs) => {
   if (errs) setErrors(Object.fromEntries(Object.entries(errs).filter(([k]) => fields.value.some((f) => f.key === k))));
 }, { deep: true });
@@ -48,7 +52,9 @@ defineExpose({ collect, drawn });
     <div class="text-subtitle2">{{ t('approval.editable.title') }}</div>
     <div class="text-caption text-muted q-mb-sm">{{ t('approval.editable.hint') }}</div>
     <div class="column no-wrap q-gutter-y-sm">
-      <DynamicField v-for="f in fields" :key="f.key" :field="f" :reference="record.references?.[f.key]" />
+      <DynamicField
+        v-for="{ field, parentValue } in bound" :key="field.key" :field="field" :parent-value="parentValue" :reference="record.references?.[field.key]"
+      />
     </div>
   </div>
 </template>

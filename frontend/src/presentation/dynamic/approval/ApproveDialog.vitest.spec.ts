@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { DynamicRecord, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
 import type { ApprovalInstanceView } from 'src/domain/dynamic/approval-types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import PopupSelect from 'src/components/framework/PopupSelect.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
 import ApproveDialog from './ApproveDialog.vue';
@@ -283,6 +284,45 @@ describe('ApproveDialog add-sign', () => {
     await settle();
     expect(posts()[0]!.url).toBe('/approval-tasks/11/approve');
     expect(bodyOf(posts()[0]!)).toEqual({ rowVersion: 'iv1' });
+    w.unmount();
+  });
+});
+
+// rf1（上層過濾）：簽核可修改欄位的上層值取自本對話框，上層不可修改時取自記錄。
+describe('ApproveDialog parent filter', () => {
+  const PICK = '/modules/person/records/light?sourceModule=po&sourceField=';
+  const refField = (id: number, label: string, parentId?: number): SchemaField => ({
+    ...field(id, label, 'reference', { refTarget: { kind: 'module', key: 'person' } }),
+    reference: {
+      kind: 'module', key: 'person', name: {}, lightUrl: '/modules/person/records/light',
+      ...(parentId && { pickUrl: `${PICK}f_${id}`, parent: { field: `f_${parentId}`, label: { 'zh-TW': '客戶' } } }),
+    },
+  });
+  const filtered: ModuleSchema = { ...schema, blocks: [{ ...schema.blocks[0]!, fields: [refField(1, '客戶'), refField(2, '聯絡人', 1)] }] };
+  const stored: DynamicRecord = { ...record, values: { f_1: 5, f_2: 51 } };
+  beforeEach(() => { document.body.innerHTML = ''; vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('filters by the stored parent value when the parent is not editable', async () => {
+    const w = await mountDialog({ keys: ['f_2'], schema: filtered, record: stored });
+    const contact = w.findAllComponents(PopupSelect)[0]!;
+    expect(contact.props('blocked')).toBeFalsy();
+    expect(contact.props('lightUrl')).toBe(`${PICK}f_2&parentValue=5`);
+    expect(contact.props('modelValue')).toBe(51);
+    w.unmount();
+  });
+
+  it('follows an editable parent and clears the child, which is then sent as empty', async () => {
+    const w = await mountDialog({ keys: ['f_1', 'f_2'], schema: filtered, record: stored });
+    const [customer, contact] = w.findAllComponents(PopupSelect);
+    expect(contact!.props('modelValue')).toBe(51); // opening keeps the stored value
+    customer!.vm.$emit('update:modelValue', 6);
+    await settle();
+    expect(contact!.props('lightUrl')).toBe(`${PICK}f_2&parentValue=6`);
+    expect(contact!.props('modelValue')).toBeNull();
+    q('approve-send')!.click();
+    await settle();
+    expect(bodyOf(posts()[0]!)).toMatchObject({ values: { f_1: 6, f_2: null } });
     w.unmount();
   });
 });

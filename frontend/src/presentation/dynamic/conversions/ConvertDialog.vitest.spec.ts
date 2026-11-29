@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import type { RecordConversion } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import PopupSelect from 'src/components/framework/PopupSelect.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import ConvertDialog from './ConvertDialog.vue';
 
@@ -266,5 +267,49 @@ describe('ConvertDialog', () => {
       expect(document.body.textContent).toContain('不合法的值');
       w.unmount();
     });
+  });
+});
+
+// rf1（上層過濾）：轉換對話框只畫要補的欄位，上層值可能是複製來的、前端不知道。
+describe('ConvertDialog parent filter', () => {
+  const PICK = '/modules/person/records/light?sourceModule=quote&sourceField=';
+  const refField = (id: number, label: string, parentId?: number) => ({
+    id, key: `f_${id}`, type: 'reference', label: { 'zh-TW': label }, options: [], config: {},
+    reference: {
+      kind: 'module', key: 'person', name: {}, lightUrl: '/modules/person/records/light',
+      ...(parentId && { pickUrl: `${PICK}f_${id}`, parent: { field: `f_${parentId}`, label: { 'zh-TW': '客戶' } } }),
+    },
+  });
+  const schema = { key: 'quote', blocks: [{ columns: 1, fields: [refField(7, '客戶'), refField(8, '聯絡人', 7)] }] };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getModuleSchema.mockResolvedValue(schema as never);
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('lists every record when the parent is not one of the inputs, instead of asking for it', async () => {
+    api.getConversionInputs.mockResolvedValue(['f_8']);
+    const { w } = await mountDialog(conversion({ lines: undefined }));
+    const contact = w.findAllComponents(PopupSelect)[0]!;
+    expect(contact.props('blocked')).toBeFalsy();
+    expect(contact.props('lightUrl')).toBe('/modules/person/records/light');
+    w.unmount();
+  });
+
+  it('follows the parent input: blocked while blank, filtered once chosen, cleared with a notice when it changes', async () => {
+    api.getConversionInputs.mockResolvedValue(['f_7', 'f_8']);
+    const { w } = await mountDialog(conversion({ lines: undefined }));
+    const [customer, contact] = w.findAllComponents(PopupSelect);
+    const pick = async (c: typeof customer, v: number) => { c!.vm.$emit('update:modelValue', v); await flushPromises(); };
+    expect(contact!.props('blocked')).toBe('請先選客戶');
+    await pick(customer, 5);
+    expect(contact!.props('lightUrl')).toBe(`${PICK}f_8&parentValue=5`);
+    await pick(contact, 51);
+    expect(notified).not.toHaveBeenCalled();
+    await pick(customer, 6);
+    expect(contact!.props('modelValue')).toBeNull();
+    expect(notified).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('聯絡人') }));
+    w.unmount();
   });
 });

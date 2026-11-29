@@ -12,6 +12,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ConvertBody, RecordConversion } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
 import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
+import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
@@ -41,7 +42,9 @@ const inputFields = computed(() => {
 // The user may add but not read the target (schema is 403): say so instead of loading forever.
 // The schema only matters when there is something to render: a failed schema fetch (cache shared with showServerFieldErrors) must not lock the dialog otherwise.
 const loadFailed = computed(() => inputsQuery.isError.value || (inputKeys.value.length > 0 && schemaQuery.isError.value));
-const { values: formValues, setErrors, resetForm } = useForm<Record<string, unknown>>();
+const { values: formValues, setErrors, setFieldValue, resetForm } = useForm<Record<string, unknown>>();
+// A parent copied from the source is not among the inputs, so the dialog does not know its value.
+const inputs = useDialogParents(() => inputFields.value, formValues, (k, v) => setFieldValue(k, v));
 const isBlank = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 const inputsReady = computed(() => !loadFailed.value && !inputsQuery.isPending.value && (!inputKeys.value.length || inputFields.value.length === inputKeys.value.length));
 // Only what the inputs endpoint called required blocks convert; a field added by a 400 may be optional (the server says again if it is not).
@@ -137,8 +140,8 @@ async function submit() {
       <q-card-section v-else-if="inputFields.length" data-testid="convert-inputs">
         <div class="q-mb-sm">{{ t('docflow.convert.fillRequired') }}</div>
         <div class="column q-gutter-y-sm">
-          <div v-for="f in inputFields" :key="f.key" :data-testid="`convert-input-${f.key}`">
-            <DynamicField :field="f" :required="requiredKeys.has(f.key)" />
+          <div v-for="{ field, parentValue } in inputs" :key="field.key" :data-testid="`convert-input-${field.key}`">
+            <DynamicField :field="field" :required="requiredKeys.has(field.key)" :parent-value="parentValue" />
           </div>
         </div>
       </q-card-section>
