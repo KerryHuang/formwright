@@ -284,6 +284,176 @@ public class LineTraceTests : IClassFixture<TestApp>
         results[1].Should().Equal(results[0]);
         results[0].Should().Equal("converted:3", "cancelled:7", "raised:2", "over:409", "below:409", "revert:409", "final:2");
     }
+
+    private const string TemplateLocked = "範本不支援明細追溯";
+
+    /// <summary>匯出目標單據（含目標明細）成範本，換掉範本代號。</summary>
+    private async Task<JsonObject> ExportTemplateAsync(ConversionQuantityRig.Chain c)
+    {
+        var res = await Admin.GetAsync($"{Base}/modules/{c.Dst}/export-template");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var node = JsonNode.Parse(await res.Content.ReadAsStringAsync())!.AsObject();
+        node["key"] = "tpl-" + Guid.NewGuid().ToString("N")[..8];
+        return node;
+    }
+
+    private static JsonArray LineFieldsOf(JsonObject template, ConversionQuantityRig.Chain c) =>
+        template["modules"]!.AsArray().Single(m => (string?)m!["key"] == c.DstLine)!["blocks"]![0]!["fields"]!.AsArray();
+
+    private Task<HttpResponseMessage> ImportTemplateAsync(JsonObject template) =>
+        Admin.PostAsync($"{Base}/templates/import", new StringContent(template.ToJsonString(), Encoding.UTF8, "application/json"));
+
+    [Theory]
+    [InlineData("lineTrace")]
+    [InlineData("LineTrace")]
+    public async Task ImportTemplate_WithLineTrace_Rejected(string relation)
+    {
+        // 審查 M1：範本匯入端點不能帶進設計器建不出來的明細追溯欄位（大小寫照關係值的解析，不分大小寫，審查 S2）
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var template = await ExportTemplateAsync(c);
+        LineFieldsOf(template, c).Add(JsonNode.Parse($$"""
+            { "code": "trace2", "type": "reference", "label": { "zh-TW": "追溯" },
+              "config": { "readOnly": true, "relation": "{{relation}}", "refTarget": { "kind": "module", "key": "{{c.SrcLine}}" } } }
+            """));
+        (await BadRequestAsync(await ImportTemplateAsync(template))).Should().Contain(TemplateLocked);
+    }
+
+    [Fact]
+    public async Task ExportTemplate_LineTraceFieldOmittedWithWarning()
+    {
+        // 範本匯出不帶明細追溯欄位（範本格式表達不了，D-17），記在 warnings；剩下的範本可以再匯入
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var template = await ExportTemplateAsync(c);
+        template.ToJsonString().Should().NotContain("lineTrace");
+        template["warnings"]!.AsArray().Select(w => (string?)w).Should().Contain(w => w!.Contains("明細追溯"));
+        var imported = await ImportTemplateAsync(template);
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Conversion_CopyToLineTraceField_Rejected()
+    {
+        // 審查 S1：轉換的複製目的欄位不能是明細追溯（只有轉換的追溯欄位寫得進去，D-17）
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var other = await _rig.AddLineTraceFieldAsync(c);
+        var res = await Admin.PostAsJsonAsync($"{Base}/conversions", new
+        {
+            key = "cv-" + Guid.NewGuid().ToString("N")[..8], name = new Dictionary<string, string> { ["zh-TW"] = "轉換" },
+            sourceModuleKey = c.Src, targetModuleKey = c.Dst, active = true,
+            definition = new
+            {
+                sourceStates = Array.Empty<long>(),
+                header = new { sourceFieldId = c.DstFromId, copy = Array.Empty<object>() },
+                lines = new
+                {
+                    sourceModuleKey = c.SrcLine, targetModuleKey = c.DstLine, sourceLineFieldId = c.DstLineFromId,
+                    quantity = new { from = c.LineQtyId, to = c.DstQtyId }, copy = new[] { new { from = c.LineTitleId, to = other } }
+                }
+            }
+        });
+        var body = await JsonOf(res);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body.GetRawText());
+        body.GetProperty("errors").GetProperty("definition.lines.copy")[0].GetString().Should().Contain("追溯欄位");
+    }
+
+    [Fact]
+    public async Task Event_SetLineTraceField_Rejected()
+    {
+        // 審查 S1：自動動作的 set 目的欄位不能是明細追溯（事件目標不能是明細模組，所以追溯欄位放在獨立模組上；來源同型別的明細追溯）
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var from = await _rig.AddLineTraceFieldAsync(c, c.Src);
+        var to = await _rig.AddLineTraceFieldAsync(c, c.Dst);
+        var res = await Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = new Dictionary<string, string> { ["zh-TW"] = "事件" },
+            sourceModuleKey = c.Src, active = true,
+            definition = new
+            {
+                trigger = new { on = "create" },
+                effects = new[]
+                {
+                    new
+                    {
+                        code = "mk", kind = "create", targetModuleKey = c.Dst,
+                        set = new object[] { new { to, from = new { side = "header", fieldId = from } } }
+                    }
+                }
+            }
+        });
+        var body = await JsonOf(res);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body.GetRawText());
+        body.GetProperty("errors").GetProperty("definition.effects[0].set[0].to")[0].GetString().Should().Contain("明細追溯");
+    }
+
+    [Fact]
+    public async Task LineTrace_SourceOutOfReaderScope_Hidden()
+    {
+        // 審查 S5(a)：讀者有來源模組權限，但來源單在他的資料範圍外
+        var c = await _rig.SetupAsync(lineTrace: true);
+        _rig.ScopeSourceToOwn(c, ConversionQuantityRig.WarehouseGroup);
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0501", 4);
+        var target = await _rig.ConvertAsync(s, key, (s.LineId, 4));
+
+        var info = await KeeperReferenceAsync(c, target);
+        info.GetProperty("state").GetString().Should().Be("restricted");
+        info.GetRawText().Should().NotContain("PO-0501").And.NotContain("六角螺絲");
+    }
+
+    [Fact]
+    public async Task LineTrace_SourceTitleHidden_Hidden()
+    {
+        // 審查 S5(b)：來源表頭的標題欄位對讀者隱藏
+        var c = await _rig.SetupAsync(lineTrace: true, sourceTitleHiddenGroup: ConversionQuantityRig.WarehouseGroup);
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0502", 4);
+        var target = await _rig.ConvertAsync(s, key, (s.LineId, 4));
+
+        var info = await KeeperReferenceAsync(c, target);
+        info.GetProperty("state").GetString().Should().Be("restricted");
+        info.GetRawText().Should().NotContain("PO-0502").And.NotContain("六角螺絲");
+    }
+
+    [Fact]
+    public async Task LineTrace_LineSeqHidden_FallsBackToLineId()
+    {
+        // 審查 S5(c)：看不到列次欄位時退回列 Id，不洩漏自動編號
+        var c = await _rig.SetupAsync(lineTrace: true, lineSeqHiddenGroup: ConversionQuantityRig.WarehouseGroup);
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0503", 4);
+        var target = await _rig.ConvertAsync(s, key, (s.LineId, 4));
+
+        (await KeeperReferenceAsync(c, target)).GetProperty("title").GetString().Should().Be($"PO-0503 #{s.LineId} · 六角螺絲");
+        RowOf(await _rig.GetAsync(target), c, 0).GetProperty("references").GetProperty(FromKey(c))
+            .GetProperty("title").GetString().Should().Be("PO-0503 #1 · 六角螺絲");
+    }
+
+    private async Task<JsonElement> KeeperReferenceAsync(ConversionQuantityRig.Chain c, long target)
+    {
+        var res = await _rig.Keeper.GetAsync($"{Base}/records/{target}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return RowOf(await JsonOf(res), c, 0).GetProperty("references").GetProperty(FromKey(c));
+    }
+
+    [Fact]
+    public async Task ListByRefKeys_MultipleKeysAndEmpty()
+    {
+        // 審查 S5(e)：多鍵（含重複與不存在的鍵）一次查；空集合回空；已刪除的目標明細不算
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var key = await _rig.DefineAsync(c);
+        var a = await _rig.NewSourceAsync(c, "PO-0601", 10);
+        var b = await _rig.NewSourceAsync(c, "PO-0602", 10);
+        var ta = await _rig.ConvertAsync(a, key, (a.LineId, 4));
+        var tb = await _rig.ConvertAsync(b, key, (b.LineId, 5));
+        var tb2 = await _rig.ConvertAsync(b, key, (b.LineId, 1));
+        await _rig.DeleteRecordAsync(tb2);
+
+        using var scope = _app.Services.CreateScope();
+        var records = scope.ServiceProvider.GetRequiredService<IRecordRepository>();
+        var rows = await records.ListByRefKeysAsync(c.DstLineFromId, [a.LineId.ToString(), b.LineId.ToString(), a.LineId.ToString(), "999999999"], default);
+        rows.Select(r => r.Id).Should().Equal((await _rig.TargetLineIdsAsync(c, ta)).Concat(await _rig.TargetLineIdsAsync(c, tb)).Order());
+        (await records.ListByRefKeysAsync(c.DstLineFromId, [], default)).Should().BeEmpty();
+    }
 }
 
 /// <summary>套件宣告 lineTrace（格式 13，pb1 設計 TD-01、D-17）：舊格式拒絕、要唯讀、目標要是本套件的明細模組；開啟後轉換照常可用。</summary>
@@ -336,6 +506,29 @@ public class LineTracePackageTests : IDisposable
     public async Task Format13_LineTraceTargetNotDetail_Rejected()
     {
         (await BadRequestAsync(await ImportAsync(Package(target: "quote")))).Should().Contain("lineTrace 的目標必須是本套件的明細模組");
+    }
+
+    [Fact]
+    public async Task Format12_LineTraceOtherCase_Rejected()
+    {
+        // 審查 S2：關係值不分大小寫解析（和 ReferenceRelationConverter 一致），"LineTrace" 不能繞過格式 13 閘門
+        var json = Package(formatVersion: 12).Replace("\"relation\": \"lineTrace\"", "\"relation\": \"LineTrace\"");
+        json.Should().Contain("LineTrace");
+        (await BadRequestAsync(await ImportAsync(json))).Should().Contain("formatVersion 13 才支援 lineTrace");
+    }
+
+    [Theory]
+    [InlineData("\"defaultValue\": 1")]
+    [InlineData("\"parentDefaultField\": \"quote.customer\"")]
+    [InlineData("\"fill\": { \"mode\": \"onPick\", \"map\": [] }")]
+    [InlineData("\"refGuard\": { \"field\": \"quote-line.item\", \"in\": [] }")]
+    [InlineData("\"parentFilter\": { \"sourceField\": \"quote.customer\", \"targetField\": \"quote-line.item\" }")]
+    public async Task Format13_LineTraceWithValueSetting_Rejected(string setting)
+    {
+        // 審查 S3：明細追溯欄位不能帶會寫值或限制取值的設定（值只能由轉換寫入）
+        var json = Package().Replace("\"relation\": \"lineTrace\",", $"\"relation\": \"lineTrace\", {setting},");
+        json.Should().Contain(setting);
+        (await BadRequestAsync(await ImportAsync(json))).Should().Contain("lineTrace 欄位不能設定");
     }
 
     [Fact]

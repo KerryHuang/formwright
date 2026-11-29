@@ -444,15 +444,16 @@ internal sealed class ConversionQuantityRig(TestApp app)
     /// <param name="lineTrace">目標明細的追溯欄位用明細追溯參照（指向來源明細，pb1 D-17），否則是唯讀整數。設計器不能建明細追溯，
     /// 所以先建唯讀一般參照、再直接改庫成明細追溯（等同套件宣告的結果）。</param>
     /// <param name="sourceTitleHiddenGroup">這個群組看不到來源表頭的標題欄位（欄位權限 Hidden）。</param>
+    /// <param name="lineSeqHiddenGroup">這個群組看不到來源明細的列次（自動編號）欄位（欄位權限 Hidden）。</param>
     public async Task<Chain> SetupAsync(string? sourceDeniedGroup = null, string? sourceQtyHiddenGroup = null, bool lineTrace = false,
-        string? sourceTitleHiddenGroup = null)
+        string? sourceTitleHiddenGroup = null, string? lineSeqHiddenGroup = null)
     {
         var src = await CreateModule(Admin);
         var srcLine = await CreateModule(Admin);
         var dst = await CreateModule(Admin);
         var dstLine = await CreateModule(Admin);
         await AddField(Admin, srcLine, "reference", new { refTarget = new { kind = "module", key = src }, relation = "detail" });
-        await AddField(Admin, srcLine, "autonumber", new { format = "{0}", scope = "parent" });
+        var seq = await AddField(Admin, srcLine, "autonumber", new { format = "{0}", scope = "parent" });
         var qty = await AddField(Admin, srcLine, "decimal", new { scale = 2 });
         var dstFrom = await AddField(Admin, dst, "reference", new { refTarget = new { kind = "module", key = src }, readOnly = true });
         var status = await AddField(Admin, dst, "enum");
@@ -468,6 +469,7 @@ internal sealed class ConversionQuantityRig(TestApp app)
         foreach (var m in new[] { dst, dstLine }) app.GrantBusinessGroups(m);
         foreach (var m in new[] { src, srcLine }) Grant(m, sourceDeniedGroup);
         if (sourceQtyHiddenGroup is not null) HideField(qty.Id, sourceQtyHiddenGroup);
+        if (lineSeqHiddenGroup is not null) HideField(seq.Id, lineSeqHiddenGroup);
 
         var wf = await Admin.PutAsJsonAsync($"{Base}/modules/{dst}/workflow", new
         {
@@ -502,6 +504,25 @@ internal sealed class ConversionQuantityRig(TestApp app)
                 GroupId = group.Id, ProgramCode = code, CanRead = true, CanAdd = true, CanEdit = true,
                 CanDelete = true, CanPrint = true, CanAmt = true
             });
+        db.SaveForTests();
+    }
+
+    /// <summary>在 <paramref name="holder"/>（省略＝目標明細）再加一個指向來源明細的明細追溯欄位（不是轉換的追溯欄位），回傳欄位 Id。</summary>
+    public async Task<long> AddLineTraceFieldAsync(Chain c, string? holder = null)
+    {
+        var field = await AddField(Admin, holder ?? c.DstLine, "reference", new { refTarget = new { kind = "module", key = c.Src }, readOnly = true });
+        MakeLineTrace(field.Id, c.SrcLine);
+        return field.Id;
+    }
+
+    /// <summary>這個群組對來源表頭與明細的資料範圍是「自己的」。</summary>
+    public void ScopeSourceToOwn(Chain c, string groupKey)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var group = db.Set<PermissionGroup>().Single(g => g.Key == groupKey);
+        foreach (var m in db.Set<Module>().Where(m => m.Key == c.Src || m.Key == c.SrcLine).ToList())
+            db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = m.Id, GroupId = group.Id, Scope = DataScope.Own });
         db.SaveForTests();
     }
 

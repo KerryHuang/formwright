@@ -56,7 +56,7 @@ public static partial class AppPackageValidator
             return (true, def, TargetOf(def, own ? null : app));
         }
 
-        bool Usable(TemplateField f) => f.Type == FieldType.Reference && f.Active != false && ConfigString(f.Config, "relation") != "detail";
+        bool Usable(TemplateField f) => f.Type == FieldType.Reference && f.Active != false && RelationOf(f.Config) != ReferenceRelation.Detail;
 
         // owner：本套件模組代號或「主檔/模組」
         void Check(string owner, TemplateModule? module, TemplateField f)
@@ -64,7 +64,7 @@ public static partial class AppPackageValidator
             if (ConfigObject(f.Config, "parentFilter") is not { } filter) return;
             var name = $"{owner}.{f.Code}";
             var at = $"{name}.parentFilter";
-            if (TargetOf(f, null) is not { } candidate || ConfigString(f.Config, "relation") == "detail")
+            if (TargetOf(f, null) is not { } candidate || RelationOf(f.Config) == ReferenceRelation.Detail)
             {
                 errors.Add($"{at}: 上層過濾只能用在指向動態模組、不是明細關聯的參照欄位");
                 return;
@@ -88,7 +88,7 @@ public static partial class AppPackageValidator
             }
             else
             {
-                var header = FieldsOf(module).Where(x => ConfigString(x.Config, "relation") == "detail")
+                var header = FieldsOf(module).Where(x => RelationOf(x.Config) == ReferenceRelation.Detail)
                     .Select(x => TargetOf(x, null)).FirstOrDefault(x => x is { App: null })?.Key;
                 var from = scopeName is null ? module.Code : header;
                 var hit = from is null ? null : Local(source, from);

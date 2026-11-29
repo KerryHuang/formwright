@@ -14,13 +14,18 @@ public class ImportTemplateHandler(
     TemplateCatalog catalog, IModuleTemplateRepository templates, IUnitOfWork uow, ICurrentUser user, IBusinessTime time, AuditContext audit, DynamicModules.Application.Common.RequestLocale requestLocale)
     : IRequestHandler<ImportTemplateRequest, ServiceResult>
 {
+    public const string LineTraceNotSupported = "範本不支援明細追溯（lineTrace），明細追溯欄位只能由應用程式套件或整合宣告";
+
     public async Task<ServiceResult> Handle(ImportTemplateRequest request, CancellationToken ct)
     {
         var (package, _) = TemplateJson.Parse(request.Json);
         if (package is null)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["template"] = ["範本不是有效的 JSON"] });
 
-        var errors = TemplateValidator.Validate(package);
+        // 明細追溯（D-17）只能由應用程式套件或整合宣告：範本格式不收（不放進 TemplateValidator，套件經 AppPackageAdapter 也跑它）
+        var errors = TemplateValidator.Validate(package).Concat(package.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f is not null && TemplateGraph.RelationOf(f.Config) == ReferenceRelation.LineTrace)
+            .Select(f => $"{m.Code}.{f.Code}.config.relation: {LineTraceNotSupported}"))).ToList();
         if (errors.Count > 0)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["template"] = errors.ToArray() });
 

@@ -127,7 +127,7 @@ public static partial class AppPackageValidator
                 var hasConfig = f.Config.ValueKind == JsonValueKind.Object;
                 var shape = ContributionFieldRules.ShapeErrors(f.Type,
                     required: hasConfig && f.Config.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.True,
-                    detail: hasConfig && ConfigString(f.Config, "relation") is "detail",
+                    detail: hasConfig && RelationOf(f.Config) == ReferenceRelation.Detail,
                     cascade: hasConfig && ConfigString(f.Config, "onDelete") == "cascade");
                 foreach (var (path, message) in shape) errors.Add($"{fat}{path}: {message}");
             }

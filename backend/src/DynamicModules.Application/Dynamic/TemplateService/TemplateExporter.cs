@@ -201,6 +201,9 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         private string? WhyOmit(Field f)
         {
             var unresolved = $"「{Label(f)}」引用了停用或未匯出的欄位，未匯出";
+            // 範本（沒有 refTargets）表達不了明細追溯，匯入也會拒絕（D-17）；應用程式套件照常匯出
+            if (_refTargets is null && f.Config.Relation == ReferenceRelation.LineTrace)
+                return $"「{Label(f)}」是明細追溯欄位，範本不支援，未匯出";
             if (_refTargets is not null && f.Type == FieldType.Reference && f.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } target
                 && _refTargets(target.Key) is null)
             {

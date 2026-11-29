@@ -131,11 +131,15 @@ public sealed partial class TemplateGraph
     }
 
     internal static bool IsDetailReference(TemplateField field) =>
-        field.Type == FieldType.Reference && ConfigString(field.Config, "relation") == "detail";
+        field.Type == FieldType.Reference && RelationOf(field.Config) == ReferenceRelation.Detail;
 
     /// <summary>明細追溯參照（pb1 設計 D-17，config.relation = lineTrace）。</summary>
     internal static bool IsLineTraceReference(TemplateField field) =>
-        field.Type == FieldType.Reference && ConfigString(field.Config, "relation") == "lineTrace";
+        field.Type == FieldType.Reference && RelationOf(field.Config) == ReferenceRelation.LineTrace;
+
+    /// <summary>config.relation 照安裝時反序列化的同一套解析（不分大小寫，<see cref="ReferenceRelationConverter.TryParse"/>）；沒有或解析不了回 null。</summary>
+    internal static ReferenceRelation? RelationOf(JsonElement config) =>
+        ReferenceRelationConverter.TryParse(ConfigString(config, "relation"), out var r) ? r : null;
 
     // 範本裡「引用」的唯一定義：TemplateValidator、TemplateInstantiator 都用這裡的，不各自判斷。
 

@@ -167,7 +167,8 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
                 errors.TryAdd(path, ["欄位對應的來源或目的欄位不存在，或未啟用"]);
                 return;
             }
-            if (!seen.Add(m.To) || protectedTargets.Contains(m.To) || FieldRules.IsComputed(dst.Type))
+            // 明細追溯只有轉換的追溯欄位寫得進去（D-17），別的明細追溯欄位不能當複製目的
+            if (!seen.Add(m.To) || protectedTargets.Contains(m.To) || FieldRules.IsComputed(dst.Type) || dst.Config.Relation == ReferenceRelation.LineTrace)
             {
                 errors.TryAdd(path, ["目的欄位不能重複，也不能是追溯欄位、數量欄位或系統計算欄位"]);
                 return;

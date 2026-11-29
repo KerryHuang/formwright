@@ -16,10 +16,13 @@ public static partial class AppPackageValidator
 {
     private const int CancelledFormatVersion = 13;
 
+    /// <summary>明細追溯欄位不收的設定：預設值、帶入表頭欄位、帶值、目標狀態守衛、上層過濾（審查 S3）。</summary>
+    private static readonly string[] LineTraceForbiddenKeys = ["defaultValue", "parentDefaultField", "fill", "refGuard", "parentFilter"];
+
     private static void Format13Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
     {
         foreach (var m in p.Modules.Where(m => m is not null))
-            foreach (var f in FieldsOf(m).Where(f => ConfigString(f.Config, "relation") == LineTraceRelation))
+            foreach (var f in FieldsOf(m).Where(f => RelationOf(f.Config) == ReferenceRelation.LineTrace))
             {
                 var at = $"{m.Code}.{f.Code}.config";
                 if (p.FormatVersion < CancelledFormatVersion)
@@ -27,12 +30,15 @@ public static partial class AppPackageValidator
                 else if (f.Type != FieldType.Reference) errors.Add($"{at}.relation: 只有參照欄位可以設為 lineTrace");
                 else if (!(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == System.Text.Json.JsonValueKind.True))
                     errors.Add($"{at}.readOnly: lineTrace 欄位必須唯讀");
+                // 值只能由轉換寫入（D-17）：會寫值或限制取值的設定一律不收
+                foreach (var key in LineTraceForbiddenKeys.Where(k => f.Config.ValueKind == System.Text.Json.JsonValueKind.Object && f.Config.TryGetProperty(k, out _)))
+                    errors.Add($"{at}.{key}: lineTrace 欄位不能設定 {key}");
             }
         for (var i = 0; i < p.Conversions.Count; i++)
             if (p.FormatVersion < CancelledFormatVersion && p.Conversions[i]?.Lines?.Where is not null)
                 errors.Add($"conversions[{i}].lines.where: formatVersion {CancelledFormatVersion} 才支援 lines.where");
         for (var i = 0; i < p.Contributions.Count; i++)
-            foreach (var f in p.Contributions[i]?.Fields.Where(f => f is not null && ConfigString(f.Config, "relation") == LineTraceRelation) ?? [])
+            foreach (var f in p.Contributions[i]?.Fields.Where(f => f is not null && RelationOf(f.Config) == ReferenceRelation.LineTrace) ?? [])
                 errors.Add($"contributions[{i}].fields[{f.Code}].config.relation: 貢獻欄位不能設為 lineTrace");
         foreach (var w in p.Workflows.Where(w => w is not null))
         {
@@ -49,15 +55,13 @@ public static partial class AppPackageValidator
         }
     }
 
-    private const string LineTraceRelation = "lineTrace";
-
     /// <summary>lineTrace 的目標必須是本套件裡的明細模組（跨應用程式的明細追溯只能由整合欄位宣告，D-16）。</summary>
     private static void Format13References(AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope, List<string> errors)
     {
         Format13WhereReferences(p, fields, scope, errors);
         var modules = p.Modules.Where(m => m is not null).ToDictionary(m => m.Code, m => m);
         foreach (var m in modules.Values)
-            foreach (var f in FieldsOf(m).Where(f => f.Type == FieldType.Reference && ConfigString(f.Config, "relation") == LineTraceRelation))
+            foreach (var f in FieldsOf(m).Where(f => f.Type == FieldType.Reference && RelationOf(f.Config) == ReferenceRelation.LineTrace))
             {
                 var target = ConfigObject(f.Config, "refTarget");
                 var ok = target is { } t && ConfigString(t, "kind") == ReferenceTarget.ModuleKind && ConfigString(t, "app") is null
@@ -84,7 +88,7 @@ public static partial class AppPackageValidator
             {
                 var via = Local(where.Via, sourceModule);
                 var target = via is { Type: FieldType.Reference } && !IsDetailReference(via)
-                             && ConfigString(via.Config, "relation") is null or "lookup"
+                             && RelationOf(via.Config) is null or ReferenceRelation.Lookup
                              && ConfigObject(via.Config, "refTarget") is { } rt && ConfigString(rt, "kind") == ReferenceTarget.ModuleKind
                     ? (App: ConfigString(rt, "app"), Key: ConfigString(rt, "key"))
                     : default;

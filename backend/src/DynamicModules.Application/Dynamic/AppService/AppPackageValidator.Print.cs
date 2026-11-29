@@ -42,7 +42,7 @@ public static partial class AppPackageValidator
     private static bool IsDetailOf(AppPackageData p, string child, string parent) =>
         p.Modules.FirstOrDefault(m => m.Code == child) is { } module
         && module.Blocks.SelectMany(b => b.Fields).Any(f => f.Type == FieldType.Reference
-            && ConfigString(f.Config, "relation") == "detail"
+            && RelationOf(f.Config) == ReferenceRelation.Detail
             && ConfigObject(f.Config, "refTarget") is { } target && ConfigString(target, "kind") == "module" && ConfigString(target, "app") is null
             && ConfigString(target, "key") == parent);
 }

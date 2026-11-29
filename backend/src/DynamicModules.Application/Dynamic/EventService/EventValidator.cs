@@ -192,8 +192,8 @@ public class EventValidator(
             var sp = $"{path}.set[{j}]";
             if (!targetFields.TryGetValue(s.To, out var dst)) { Err($"{sp}.to", "目的欄位必須是目標模組的啟用欄位"); continue; }
             if (!seen.Add(s.To)) Err($"{sp}.to", "目的欄位不能重複");
-            if (FieldRules.IsComputed(dst.Type) || dst.Type == FieldType.Reference && dst.Config.Relation == ReferenceRelation.Detail)
-                Err($"{sp}.to", "目的欄位不能是公式、彙總、自動編號或明細參照欄位");
+            if (FieldRules.IsComputed(dst.Type) || dst.Type == FieldType.Reference && dst.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace)
+                Err($"{sp}.to", "目的欄位不能是公式、彙總、自動編號、明細參照或明細追溯欄位");
 
             var kinds = (s.From is not null ? 1 : 0) + (s.Formula is not null ? 1 : 0) + (s.Const is not null ? 1 : 0);
             if (kinds != 1) { Err(sp, "每個對應必須且只能指定 from、formula、const 其中之一"); continue; }
