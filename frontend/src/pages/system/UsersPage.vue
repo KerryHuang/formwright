@@ -151,7 +151,7 @@ function save() {
   update.mutate({ id: editingId.value, body: main }, { onSuccess: () => { savedMain.value = main; handlers.onSuccess(); }, onError: showError });
 }
 
-// 重設密碼對話框（帳號安全設計 §7.5）：對方 Email 已驗證時預設「寄重設連結」，否則只有暫時密碼；自己那列只有暫時密碼（後端對自己回 409）
+// 重設密碼對話框（帳號安全設計 §7.5）：對方 Email 已驗證時預設「寄重設連結」，否則只有暫時密碼；自己那列只提示改用「變更密碼」，沒有輸入框與送出鈕（#105）
 const resetTarget = ref<string | null>(null);
 const resetEmail = ref<string | null>(null);
 const resetMode = ref<'link' | 'temp'>('temp');
@@ -369,12 +369,12 @@ function runSetActive(u: AdminUser, active: boolean) {
               />
               <q-radio v-model="resetMode" val="temp" :label="t('users.resetModeTemp')" data-testid="user-reset-mode-temp" />
             </template>
-            <!-- 自己那列：寄連結給自己會被後端擋（useChangePassword），提示改用「變更密碼」，不說成沒有已驗證 Email（au1b 審查 S5） -->
+            <!-- 自己那列：提示改用「變更密碼」，不說成沒有已驗證 Email（au1b 審查 S5） -->
             <div v-else-if="resetTarget === identity.userId" class="text-caption" data-testid="user-reset-self">{{ t('users.resetSelf') }}</div>
             <div v-else class="text-caption" data-testid="user-reset-no-email">{{ t('users.resetNoEmail') }}</div>
             <div v-if="resetMode === 'link'" class="text-caption text-muted" data-testid="user-reset-link-hint">{{ t('users.resetLinkHint') }}</div>
             <q-input
-              v-if="resetMode === 'temp'"
+              v-if="resetMode === 'temp' && resetTarget !== identity.userId"
               v-model="resetPassword" :label="passwordLabel" type="password" autocomplete="new-password" dense outlined
               :error="!!resetError" :error-message="resetError" data-testid="user-reset-password"
             />
@@ -383,7 +383,7 @@ function runSetActive(u: AdminUser, active: boolean) {
           <q-card-actions align="right">
             <q-btn flat :label="t('users.cancel')" data-testid="user-reset-cancel" @click="resetTarget = null" />
             <q-btn
-              color="primary" :label="resetMode === 'link' ? t('users.send') : t('users.save')" :loading="reset.isPending.value || sendLink.isPending.value"
+              v-if="resetTarget !== identity.userId" color="primary" :label="resetMode === 'link' ? t('users.send') : t('users.save')" :loading="reset.isPending.value || sendLink.isPending.value"
               data-testid="user-reset-submit" @click="submitReset"
             />
           </q-card-actions>

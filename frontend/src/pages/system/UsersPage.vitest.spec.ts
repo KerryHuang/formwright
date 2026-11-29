@@ -724,6 +724,10 @@ describe('UsersPage Email（帳號安全設計 §12）', () => {
     expect(q('user-reset-mode-link')).toBeNull();
     expect(q('user-reset-self')!.textContent).toBe(zhTW.users.resetSelf);
     expect(q('user-reset-no-email')).toBeNull();
+    // 票 #105：提示叫人走「變更密碼」，就不能同時給暫時密碼欄與送出鈕（送出會把自己登出、撤銷自己的 AI 權杖）
+    expect(q('user-reset-password')).toBeNull();
+    expect(q('user-reset-submit')).toBeNull();
+    expect(q('user-reset-cancel')).not.toBeNull();
     expect(api.sendResetLink).not.toHaveBeenCalled();
   });
 
