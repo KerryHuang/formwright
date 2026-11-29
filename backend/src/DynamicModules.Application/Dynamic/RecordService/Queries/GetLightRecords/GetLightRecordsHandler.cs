@@ -17,7 +17,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecor
 /// 上層過濾沒帶上層值、讀不到上層記錄或設定失效時回空清單（不洩漏上層記錄存不存在）。
 /// </summary>
 public class GetLightRecordsHandler(
-    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceProviderRegistry providers)
+    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
     : IRequestHandler<GetLightRecordsRequest, ServiceResult>
 {
     public const int MaxSize = 50;
@@ -40,7 +40,8 @@ public class GetLightRecordsHandler(
             if (source.Field is null) return source.Rejected!;
             if (source.Field.Config.RefGuard is { } refGuard) filters.Add(AllowedValues(module, refGuard));
             if (source.Field.Config.ParentFilter is not null)
-                filters.Add(await ParentValuesAsync(source.Field, source.Module!, source.Header, module, request.ParentValue, ct));
+                filters.Add(await ParentValuesAsync(
+                    source.Field, source.Module!, source.Header, source.Permissions!, module, request.ParentValue, ct));
         }
 
         var page = Math.Max(request.Page, 1);
@@ -53,10 +54,10 @@ public class GetLightRecordsHandler(
     /// <summary>
     /// 來源欄位要存在、啟用、呼叫端看得到，而且參照的就是這次查的模組；呼叫端要讀得到來源模組（明細模組看表頭的授權）。
     /// </summary>
-    private async Task<(Field? Field, Module? Module, Module? Header, ServiceResult? Rejected)> SourceFieldAsync(
+    private async Task<(Field? Field, Module? Module, Module? Header, EffectivePermissions? Permissions, ServiceResult? Rejected)> SourceFieldAsync(
         string? moduleKey, string? fieldKey, Module target, CancellationToken ct)
     {
-        var notFound = ((Field?)null, (Module?)null, (Module?)null, ServiceResult.NotFound(RecordMapper.ModuleNotFound));
+        var notFound = ((Field?)null, (Module?)null, (Module?)null, (EffectivePermissions?)null, ServiceResult.NotFound(RecordMapper.ModuleNotFound));
         if (string.IsNullOrEmpty(moduleKey) || string.IsNullOrEmpty(fieldKey)) return notFound;
         var source = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
         if (source is null || !source.IsReadable()) return notFound;
@@ -70,30 +71,32 @@ public class GetLightRecordsHandler(
             access = await guard.AuthorizeDetailAsync(parent, source, PermissionAction.Read, ct);
         }
         else access = await guard.AuthorizeAsync(source, PermissionAction.Read, ct);
-        if (access.Permissions is not { } perms) return (null, null, null, access.Denied);
+        if (access.Permissions is not { } perms) return (null, null, null, null, access.Denied);
 
         var field = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Key == fieldKey);
         return field is { Type: FieldType.Reference, Status: FieldStatus.Active, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } refTarget }
                && refTarget.Key == target.Key && perms.CanSee(field)
-            ? (field, source, parent, null)
+            ? (field, source, parent, perms, null)
             : notFound;
     }
 
     /// <summary>
-    /// 候選要「比對欄位的值＝上層值」。上層值要指得到、呼叫端讀得到的記錄；其他情況回空的允許值（一筆都不列）。
+    /// 候選要「比對欄位的值＝上層值」。呼叫端要看得到上層欄位（表頭欄位看表頭的權限），上層值要指得到、呼叫端讀得到的記錄；
+    /// 其他情況回空的允許值（一筆都不列）。
     /// </summary>
     private async Task<FieldValueIn> ParentValuesAsync(
-        Field field, Module source, Module? header, Module target, string? parentValue, CancellationToken ct)
+        Field field, Module source, Module? header, EffectivePermissions sourcePermissions, Module target, string? parentValue,
+        CancellationToken ct)
     {
         var none = new FieldValueIn("", []);
         if (ParentFilterRules.Resolve(field.Config, source, header, target) is not var (parentField, matching)
             || string.IsNullOrEmpty(parentValue)) return none;
-        var parentTarget = parentField.Config.RefTarget!;
-        if (parentTarget.Kind == ReferenceTarget.EntityKind)
-            return providers.Get(parentTarget.Key) is { } provider && (await provider.TitlesAsync([parentValue], ct)).ContainsKey(parentValue)
-                ? new FieldValueIn(matching.Key, [parentValue])
-                : none;
+        var holder = field.Config.ParentFilter!.OnHeader
+            ? (await guard.AuthorizeAsync(header!, PermissionAction.Read, ct)).Permissions
+            : sourcePermissions;
+        if (holder is null || !holder.CanSee(parentField)) return none;
 
+        var parentTarget = parentField.Config.RefTarget!;
         if (!long.TryParse(parentValue, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return none;
         var parentModule = await modules.GetByKeyAsync(parentTarget.Key, includeChildren: true, ct);
         if (parentModule is null || !parentModule.IsReadable()) return none;

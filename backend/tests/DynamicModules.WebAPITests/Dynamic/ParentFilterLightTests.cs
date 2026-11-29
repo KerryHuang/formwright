@@ -183,4 +183,24 @@ public class ParentFilterLightTests : IDisposable
         (previewed.TryGetProperty("parent", out var p) && p.ValueKind != JsonValueKind.Null).Should().BeFalse("預覽列全部可讀記錄");
         (previewed.TryGetProperty("pickUrl", out var u) && u.ValueKind != JsonValueKind.Null).Should().BeFalse();
     }
+
+    /// <summary>R1：上層欄位對呼叫端隱藏時，直接帶有效的 parentValue 也不列（schema 省略資訊不能代替授權）。</summary>
+    [Theory]
+    [InlineData("pick-order", "聯絡人")]
+    [InlineData("pick-row", "收件人")]
+    public async Task HiddenParentField_ListsNothing_EvenWithAValidParentValue(string module, string label)
+    {
+        await Seed();
+        await _rig.GrantSales("pick-firm");
+        await _rig.GrantSales("pick-person");
+        await _rig.GrantSales("pick-order");
+        var sales = _rig.App.AsUser("sales01");
+        (await Light(module, label, _alpha.ToString(), sales)).Titles.Should().BeEquivalentTo(["甲一", "甲二"], "對照：看得到上層就照常篩");
+
+        await _rig.GrantSales("pick-order", "客戶");
+        var hidden = await Light(module, label, _alpha.ToString(), sales);
+        hidden.Status.Should().Be(HttpStatusCode.OK);
+        hidden.Total.Should().Be(0);
+        hidden.Titles.Should().BeEmpty();
+    }
 }

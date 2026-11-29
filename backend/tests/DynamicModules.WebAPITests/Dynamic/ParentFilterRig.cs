@@ -132,6 +132,21 @@ public sealed class ParentFilterRig : IDisposable
         receiver.StatusCode.Should().Be(HttpStatusCode.OK, await receiver.Content.ReadAsStringAsync());
     }
 
+    /// <summary>把模組授權給 sales 群組（全部資料），hidden 是對這個群組隱藏的欄位標籤。</summary>
+    public async Task GrantSales(string module, params string[] hidden)
+    {
+        var salesId = (await JsonOf(await Admin.GetAsync($"{Base}/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
+        var fields = new List<object>();
+        foreach (var label in hidden) fields.Add(new { fieldId = await Id(module, label), groupId = salesId, access = "hidden" });
+        var res = await Admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+        {
+            groups = new[] { new { groupId = salesId, privileges = new { read = true, add = true, edit = true, delete = false, printExport = false, pricing = false, approve = true }, scope = "all" } },
+            users = Array.Empty<object>(), fields, options = Array.Empty<object>()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
     public async Task<long> CreateFirm(string name) => await Create("pick-firm", new() { [await Key("pick-firm", "公司名稱")] = name });
 
     public async Task<long> CreatePerson(string name, long? firm)
