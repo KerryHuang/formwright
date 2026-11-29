@@ -61,8 +61,10 @@ internal sealed class InventoryRig
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
     }
 
-    public string Key(string code) =>
-        App.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == code).GetProperty("key").GetString()!;
+    /// <summary>模組代號 → 模組鍵。品項在共用主檔，不在套件的模組清單裡。</summary>
+    public string Key(string code) => code == "item"
+        ? ItemModule
+        : App.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == code).GetProperty("key").GetString()!;
 
     private async Task<JsonElement> SchemaAsync(string code)
     {
@@ -114,14 +116,9 @@ internal sealed class InventoryRig
 
     // ---- 主檔 ----
 
-    public async Task<long> ItemAsync(string name, decimal price = 100, string unit = "pcs")
-    {
-        var f = await F("item");
-        return Id(await PostOk(Admin, $"{Base}/modules/{Key("item")}/records", new
-        {
-            values = new Dictionary<string, object> { [f["名稱"]] = name, [f["單位"]] = unit, [f["參考單價"]] = price }
-        }));
-    }
+    /// <summary>建一筆實物品項（共用主檔）；進價沒給就等於售價（採購與進貨明細帶進價，出貨明細帶售價）。</summary>
+    public Task<long> ItemAsync(string name, decimal price = 100, string unit = "pcs", decimal? cost = null) =>
+        ApiTestKit.ItemAsync(Admin, name, price: price, cost: cost ?? price, unit: unit);
 
     public async Task<long> WarehouseAsync(string code, string name)
     {
@@ -161,7 +158,7 @@ internal sealed class InventoryRig
         return await JsonOf(res);
     }
 
-    /// <summary>採購單草稿：一列，單價取品項的參考單價（含稅總計 = 數量 × 單價 × 1.05）。</summary>
+    /// <summary>採購單草稿：一列，單價取品項的進價（含稅總計 = 數量 × 單價 × 1.05）。</summary>
     public async Task<JsonElement> PoDraftAsync(long supplier, long item, decimal qty, HttpClient? as_ = null)
     {
         var h = await F("po");

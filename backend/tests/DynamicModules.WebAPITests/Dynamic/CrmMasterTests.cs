@@ -37,7 +37,8 @@ public class CrmMasterTests
         masters = new Dictionary<string, object>
         {
             ["partner"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
-            ["contact"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } }
+            ["contact"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+            ["item"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } }
         }
     };
 
@@ -59,7 +60,10 @@ public class CrmMasterTests
         var actions = rig.Db(db =>
         {
             var crm = db.Set<App>().Single(a => a.Key == "crm-sales").Id;
-            return db.Set<AppGrant>().Where(g => g.SourceKind == GrantSource.App && g.AppId == crm).Select(g => g.Action).Distinct().ToList();
+            // 品項的授予照 CRM 原本「產品」模組（主管含刪除），不在這條規則內（pb0）
+            var masters = db.Set<Module>().Where(m => m.Key == BuiltInMasterTests.Partner || m.Key == BuiltInMasterTests.Contact).Select(m => m.Id).ToList();
+            return db.Set<AppGrant>().Where(g => g.SourceKind == GrantSource.App && g.AppId == crm && masters.Contains(g.ModuleId))
+                .Select(g => g.Action).Distinct().ToList();
         });
         actions.Should().NotBeEmpty().And.NotContain([PermissionAction.Delete, PermissionAction.Approve]);
     }
@@ -89,14 +93,14 @@ public class CrmMasterTests
         var requires = package.GetProperty("manifest").GetProperty("requires");
         (requires.TryGetProperty("apps", out var apps) ? apps.EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList() : [])
             .Should().NotContain(["partner", "contact"]);
-        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact"]);
+        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact", "item"]);
         var groups = package.GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("code").GetString()).ToList();
         groups.Should().OnlyHaveUniqueItems("同一個群組只有一個代號").And.HaveCount(2, "匯出用群組的 Key 當代號，主檔的 steward 群組不在 CRM 名下");
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["customer", "contact"]);
 
         var contributions = package.GetProperty("contributions").EnumerateArray().ToList();
         contributions.Select(c => $"{c.GetProperty("master").GetString()}/{c.GetProperty("module").GetString()}")
-            .Should().BeEquivalentTo(["partner/partner", "contact/contact"]);
+            .Should().BeEquivalentTo(["partner/partner", "contact/contact", "item/item", "item/style"]);
         var partner = contributions.Single(c => c.GetProperty("master").GetString() == "partner");
         partner.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString()).Should().Equal("industry", "fromLead");
         foreach (var c in contributions)
@@ -115,7 +119,7 @@ public class CrmMasterTests
         await rig.OpenOkAsync("mes", new { groupMap = new Dictionary<string, object>() });
 
         rig.StatusOf("contact").Should().BeNull("MES 沒有用到聯絡人");
-        rig.Db(db => db.Set<App>().Where(a => a.Kind == AppKind.Master).Select(a => a.Key).ToList()).Should().Equal(["partner"], "MES 的客戶用往來對象");
+        rig.Db(db => db.Set<App>().Where(a => a.Kind == AppKind.Master).Select(a => a.Key).ToList()).Should().BeEquivalentTo(["partner", "item"], "MES 的客戶用往來對象、工令用品項");
         (await rig.Admin.GetAsync($"{ApiTestKit.Base}/modules/{BuiltInMasterTests.Contact}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

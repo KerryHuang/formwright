@@ -25,7 +25,7 @@ public class UpgradeNormalizationReverseTests
         // 0–3：config 的 false 只對預設 false 的旗標當缺漏；fullWidth 依型別解析（M1）
         new("crm-sales", None, p => Config(p, "lead.note")["fullWidth"] = false, "field:lead.note", "config.fullWidth"),
         new("crm-sales", None, p => Config(p, "lead.company")["fullWidth"] = true, "field:lead.company", "config.fullWidth"),
-        new("crm-sales", None, p => Config(p, "product.active")["defaultValue"] = false, "field:product.active", "config.defaultValue"),
+        new("item", None, p => Config(p, "item.active")["defaultValue"] = false, "field:item.active", "config.defaultValue"),
         new("crm-sales", None, p => Config(p, "design-case.requirement")["required"] = false, "field:design-case.requirement", "config.required"),
         // 4：明細關聯的隱含必填只在 relation: detail 時略過；一般參照改必填照列
         new("crm-sales", None, p => Config(p, "order-line.product")["required"] = true, "field:order-line.product", "config.required"),
@@ -80,10 +80,10 @@ public class UpgradeNormalizationReverseTests
     [Fact]
     public void BooleanDefaultValueFalse_ShowsFalse_NotMissing()
     {
-        var b = Load("crm-sales");
+        var b = Load("item");
         var n = b.DeepClone().AsObject();
-        Config(n, "product.active")["defaultValue"] = false;
-        var item = UpgradeItems.Extract(Parse(n), GroupOf, _ => true)["field:product.active"];
+        Config(n, "item.active")["defaultValue"] = false;
+        var item = UpgradeItems.Extract(Parse(n), GroupOf, _ => true)["field:item.active"];
         item.Props["config.defaultValue"]!.GetValue<bool>().Should().BeFalse();
     }
 

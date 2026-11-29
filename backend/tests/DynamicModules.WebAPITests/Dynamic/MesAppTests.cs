@@ -55,6 +55,11 @@ public class MesAppTests : IDisposable
         return _layouts[code] = (keys, options);
     }
 
+    /// <summary>工令必填的品項（共用主檔品項，隨 MES 開啟）；同一個測試共用一筆。</summary>
+    private long? _woItem;
+
+    private async Task<long> WoItem() => _woItem ??= await ItemAsync(_admin, "傳動軸");
+
     private static long Id(JsonElement rec) => rec.GetProperty("id").GetInt64();
 
     private async Task<HttpResponseMessage> TryCreate(string module, Dictionary<string, object?> values) =>
@@ -102,7 +107,7 @@ public class MesAppTests : IDisposable
     private async Task<JsonElement> ReleasedWorkOrder(int qty = 100, int finalSeq = 3)
     {
         var (w, _) = await Layout("workorder");
-        var draft = await Create("workorder", new() { [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["末道工序序號"]] = finalSeq });
+        var draft = await Create("workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["末道工序序號"]] = finalSeq });
         return await Move(draft, "workorder", "已發放");
     }
 
@@ -260,7 +265,7 @@ public class MesAppTests : IDisposable
     {
         await OpenMes();
         var (w, _) = await Layout("workorder");
-        var draft = await Create("workorder", new() { [w["品名"]] = "底板", [w["工令數量"]] = 10 });
+        var draft = await Create("workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "底板", [w["工令數量"]] = 10 });
         (await TryMove(draft, "workorder", "已發放")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var released = await Move(draft, "workorder", "已發放", new() { [w["末道工序序號"]] = 4 });
         var change = await _admin.PutAsJsonAsync($"{Base}/records/{Id(released)}", new

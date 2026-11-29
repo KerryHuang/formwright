@@ -230,7 +230,7 @@ public class AppUpgradeIntegrationTests : IDisposable
     }
 
     /// <summary>
-    /// 審查 S5：舊版宣告的「出貨品項」參照的是倉庫（安裝出來的欄位也是），新版改回參照品項。客戶沒改過，但新版改了參照對象，
+    /// 審查 S5：舊版宣告的「出庫倉」參照的是庫存異動（安裝出來的欄位也是），新版改回參照倉庫。客戶沒改過，但新版改了參照對象，
     /// 套用必定 itemConflict；預覽要先用新宣告試走同一份判斷，標 integrationConflict、不能勾。
     /// </summary>
     [Fact]
@@ -244,9 +244,8 @@ public class AppUpgradeIntegrationTests : IDisposable
             var mes = db.Set<App>().Single(a => a.Key == "mes");
             void Swap(JsonNode decl)
             {
-                var fields = decl["fields"]!.AsArray();
-                fields.Single(f => (string?)f!["code"] == "stockItem")!["config"]!["refTarget"] =
-                    fields.Single(f => (string?)f!["code"] == "stockWarehouse")!["config"]!["refTarget"]!.DeepClone();
+                var field = decl["fields"]!.AsArray().Single(f => (string?)f!["code"] == "stockWarehouse")!;
+                field["config"]!["refTarget"]!["key"] = "move";
             }
             var list = JsonNode.Parse(mes.IntegrationsJson!)!.AsArray();
             Swap(list.Single(d => (string?)d!["code"] == "stockOut")!);
@@ -256,9 +255,9 @@ public class AppUpgradeIntegrationTests : IDisposable
             Swap(node["integrations"]!.AsArray().Single(d => (string?)d!["code"] == "stockOut")!);
             baseline.PackageJson = node.ToJsonString();
             var items = IntegrationItems.Parse(db.Set<AppIntegration>().Single(x => x.AppId == mes.Id && x.Code == "stockOut").ItemsJson);
-            var (itemId, warehouseId) = (items.Fields.Single(f => f.Code == "stockItem").FieldId, items.Fields.Single(f => f.Code == "stockWarehouse").FieldId);
-            var item = db.Set<Field>().Single(f => f.Id == itemId);
-            item.Config = item.Config with { RefTarget = db.Set<Field>().Single(f => f.Id == warehouseId).Config.RefTarget };
+            var warehouseId = items.Fields.Single(f => f.Code == "stockWarehouse").FieldId;
+            var field = db.Set<Field>().Single(f => f.Id == warehouseId);
+            field.Config = field.Config with { RefTarget = field.Config.RefTarget! with { Key = "inv-move" } };
             return 0;
         });
 

@@ -70,7 +70,7 @@ public class BuiltInAppsMasterTests
             .Should().NotContain("partner");
         (requires.TryGetProperty("entities", out var entities) ? entities.EnumerateArray().Select(e => e.GetString()).ToList() : [])
             .Should().BeEmpty("MES 不依賴任何既有實體");
-        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().Equal("partner");
+        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "item"]);
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain("customer");
         var contribution = package.GetProperty("contributions").EnumerateArray().Should().ContainSingle().Which;
         $"{contribution.GetProperty("master").GetString()}/{contribution.GetProperty("module").GetString()}".Should().Be("partner/partner");
@@ -211,11 +211,11 @@ public class BuiltInAppsMasterTests
         var requires = package.GetProperty("manifest").GetProperty("requires");
         (requires.TryGetProperty("apps", out var apps) ? apps.EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList() : [])
             .Should().NotContain(["partner", "contact"]);
-        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact"]);
-        package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["supplier", "customer"]);
+        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact", "item"]);
+        package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["supplier", "customer", "item"]);
         var contributions = package.GetProperty("contributions").EnumerateArray().ToList();
         contributions.Select(x => $"{x.GetProperty("master").GetString()}/{x.GetProperty("module").GetString()}")
-            .Should().BeEquivalentTo(["partner/partner", "contact/contact"]);
+            .Should().BeEquivalentTo(["partner/partner", "contact/contact", "item/item", "item/style"]);
         contributions.Single(x => x.GetProperty("master").GetString() == "partner").GetProperty("fields").EnumerateArray()
             .Select(f => f.GetProperty("code").GetString()).Should().Equal("shipAddress");
     }
@@ -241,7 +241,7 @@ public class BuiltInAppsMasterTests
         partner[2].Fields.Should().Equal("出貨地址:Text:Active");
         partner[3].Fields.Should().Equal("信用等級:Enum:Active", "網站:Url:Active");
         rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("CRM 與進銷存對聯絡人只授予權限");
-        rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(2);
+        rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(3);
     }
 }
 

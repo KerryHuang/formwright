@@ -111,7 +111,7 @@ public class MesPackageTests
         // s2d-1f（共用主檔設計 §11.2）：客戶改用往來對象，信用等級與網站是 MES 在往來對象上的貢獻欄位
         var p = Package.Value;
         p.Manifest.Requires.Entities.Should().BeEmpty();
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "item:item,style");
         p.Modules.Should().NotContain(m => m.Kind == ModuleKind.Extension || m.Code == "customer");
         foreach (var module in new[] { "quote", "order", "shipment" })
         {
@@ -123,7 +123,7 @@ public class MesPackageTests
             config.GetProperty("refGuard").GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(["customer", "both"], module);
             config.GetProperty("required").GetBoolean().Should().BeTrue(module);
         }
-        var contribution = p.Contributions.Should().ContainSingle().Which;
+        var contribution = p.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
         (contribution.Master, contribution.Module, contribution.Block.Code, contribution.Block.Name.Resolve("zh-TW"))
             .Should().Be(("partner", "partner", "mes", "MES"));
         contribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "website:Url");

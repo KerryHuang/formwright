@@ -66,7 +66,8 @@ public class MesMigrationEquivalenceTests
     private static readonly Dictionary<string, string> RenamedSections = new() { ["order"] = "銷售", ["quote"] = "銷售", ["quality"] = "品管" };
     private static readonly HashSet<string> AddedFields =
         ["order.fromQuote", "order.qualityCount", "line.sourceLine", "quality.workOrder",      // 追溯、彙總、掛工令
-         "equipment.no", "equipment.name"];                                                                // 設備自己的編號與名稱（s2d-0）
+         "equipment.no", "equipment.name",                                                                 // 設備自己的編號與名稱（s2d-0）
+         "line.item"];                                                                                    // 明細參照品項主檔（pb0）
     private static readonly Dictionary<string, string[]> AddedPermissionGroups =
         new() { ["order"] = ["planner", "qa"], ["quality"] = ["planner"] };                      // 原本 Demo 用指令補的權限、生管可讀
     private static readonly HashSet<string> DroppedRules = ["order:readOnly:*"];                 // 整單唯讀規則改由狀態機的唯讀狀態達成

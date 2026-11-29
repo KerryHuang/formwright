@@ -56,6 +56,11 @@ public class MesFlowTests : IDisposable
         return _layouts[code] = (keys, options);
     }
 
+    /// <summary>工令必填的品項（共用主檔品項，隨 MES 開啟）；同一個測試共用一筆。</summary>
+    private long? _woItem;
+
+    private async Task<long> WoItem() => _woItem ??= await ItemAsync(_admin, "傳動軸");
+
     private static long Id(JsonElement rec) => rec.GetProperty("id").GetInt64();
 
     private async Task<HttpResponseMessage> TryCreate(HttpClient c, string module, Dictionary<string, object?> values, object? details = null) =>
@@ -150,9 +155,9 @@ public class MesFlowTests : IDisposable
         var (o, _) = await Layout("order"); var (w, _) = await Layout("workorder");
         var order = await Create(manager, "order", new() { [o["客戶"]] = _customer, [o["交期"]] = "2026-12-20" });
 
-        var wo = await Create(planner, "workorder", new() { [w["品名"]] = "傳動軸", [w["工令數量"]] = 5, [w["訂單"]] = Id(order) });
+        var wo = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 5, [w["訂單"]] = Id(order) });
         wo.GetProperty("values").GetProperty(w["交期"]).GetString().Should().Be("2026-12-20");
-        var custom = await Create(planner, "workorder", new() { [w["品名"]] = "定位銷", [w["工令數量"]] = 5, [w["訂單"]] = Id(order), [w["交期"]] = "2026-12-25" });
+        var custom = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "定位銷", [w["工令數量"]] = 5, [w["訂單"]] = Id(order), [w["交期"]] = "2026-12-25" });
         custom.GetProperty("values").GetProperty(w["交期"]).GetString().Should().Be("2026-12-25");
     }
 
@@ -163,9 +168,9 @@ public class MesFlowTests : IDisposable
         var planner = _app.AsUser("planner01"); var floor = _app.AsUser("floor01"); var sales = _app.AsUser("sales01");
         var (w, _) = await Layout("workorder"); var (r, ro) = await Layout("report");
 
-        (await TryCreate(floor, "workorder", new() { [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await TryCreate(sales, "workorder", new() { [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        var draft = await Create(planner, "workorder", new() { [w["品名"]] = "傳動軸", [w["工令數量"]] = 50, [w["末道工序序號"]] = 2 });
+        (await TryCreate(floor, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await TryCreate(sales, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 50, [w["末道工序序號"]] = 2 });
         (await TryMove(floor, draft, "workorder", "已發放")).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.BadRequest);
         var released = await Move(planner, draft, "workorder", "已發放");
 
@@ -204,7 +209,7 @@ public class MesFlowTests : IDisposable
         await OpenMes();
         var planner = _app.AsUser("planner01");
         var (w, _) = await Layout("workorder"); var (p, po) = await Layout("wo-op");
-        var wo = await Create(planner, "workorder", new() { [w["品名"]] = "<script>alert(1)</script>傳動軸", [w["工令數量"]] = 5 },
+        var wo = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "<script>alert(1)</script>傳動軸", [w["工令數量"]] = 5 },
             new Dictionary<string, object[]>
             {
                 [Key("wo-op")] =
@@ -230,7 +235,7 @@ public class MesFlowTests : IDisposable
         var (w, _) = await Layout("workorder");
         async Task<JsonElement> Wo(string name, string due, bool release)
         {
-            var draft = await Create(planner, "workorder", new() { [w["品名"]] = name, [w["工令數量"]] = 5, [w["交期"]] = due, [w["末道工序序號"]] = 1 });
+            var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = name, [w["工令數量"]] = 5, [w["交期"]] = due, [w["末道工序序號"]] = 1 });
             return release ? await Move(planner, draft, "workorder", "已發放") : draft;
         }
         await Wo("逾期傳動軸", "2026-01-05", release: true);
@@ -251,7 +256,7 @@ public class MesFlowTests : IDisposable
         await OpenMes();
         var planner = _app.AsUser("planner01");
         var (w, _) = await Layout("workorder"); var (r, ro) = await Layout("report"); var (s, _) = await Layout("shipment");
-        var draft = await Create(planner, "workorder", new() { [w["品名"]] = "傳動軸", [w["工令數量"]] = 10, [w["末道工序序號"]] = 1 });
+        var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 10, [w["末道工序序號"]] = 1 });
         var wo = await Move(planner, draft, "workorder", "已發放");
         await Create(planner, "report", new() { [r["工令"]] = Id(wo), [r["工序序號"]] = 1, [r["工序"]] = ro["工序/備料"], [r["良品數"]] = 10 });
         await Move(planner, wo, "workorder", "完工");

@@ -55,9 +55,16 @@ public class AppCombinationTests : IDisposable
             .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("key").GetString()!;
     }
 
-    private async Task<HttpResponseMessage> CreateItem(JsonElement inventory, string name) =>
-        await _admin.PostAsJsonAsync($"{Base}/modules/{KeyOf(inventory, "item")}/records",
-            new { values = new Dictionary<string, object?> { [await FieldKey(KeyOf(inventory, "item"), "名稱")] = name } });
+    /// <summary>在共用主檔品項新增一筆（品號沒有預設值，每次給一個）。</summary>
+    private async Task<HttpResponseMessage> CreateItem(string name) =>
+        await _admin.PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", new
+        {
+            values = new Dictionary<string, object?>
+            {
+                [await FieldKey(ItemModule, "品號")] = "T-" + Guid.NewGuid().ToString("N")[..8],
+                [await FieldKey(ItemModule, "名稱")] = name
+            }
+        });
 
     private async Task<HttpResponseMessage> CreateWarehouse(JsonElement inventory, string code, string name)
     {
@@ -79,15 +86,15 @@ public class AppCombinationTests : IDisposable
 
         var menu = await MenuKeys();
         menu.Should().Contain(KeyOf(mes, "workorder")).And.OnlyContain(k => !k.StartsWith("inv-"));
-        (await _admin.GetAsync($"{Base}/modules/inv-item")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _admin.GetAsync($"{Base}/modules/inv-warehouse")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
     public async Task InventoryOnly_OpensAndWorksWithoutMes()
     {
-        var inv = await Open("inventory");
+        await Open("inventory");
 
-        (await CreateItem(inv, "示範品項")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await CreateItem("示範品項")).StatusCode.Should().Be(HttpStatusCode.Created);
         (await MenuKeys()).Should().OnlyContain(k => !k.StartsWith("mes-"));
     }
 
@@ -102,7 +109,7 @@ public class AppCombinationTests : IDisposable
         keys.Should().OnlyHaveUniqueItems("模組鍵不重複");
         var apps = await JsonOf(await _admin.GetAsync(Apps));
         apps.EnumerateArray().Select(a => a.GetProperty("key").GetString()).Should()
-            .BeEquivalentTo(["crm-sales", "mes", "inventory", "partner", "contact"], "CRM 用到的共用主檔隨它自動開啟");
+            .BeEquivalentTo(["crm-sales", "mes", "inventory", "partner", "contact", "item"], "用到的共用主檔隨應用程式自動開啟");
 
         // 事件、檢查、列印範本、轉換的代碼全站不重複（各套件用 mes-／inv-／crm- 前綴）
         var catalog = _app.Services.GetRequiredService<DynamicModules.Application.Dynamic.AppService.AppCatalog>();
@@ -117,21 +124,21 @@ public class AppCombinationTests : IDisposable
     {
         var mes = await Open("mes");
         var inv = await Open("inventory");
-        (await CreateItem(inv, "示範品項")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await CreateItem("示範品項")).StatusCode.Should().Be(HttpStatusCode.Created);
         (await CreateWarehouse(inv, "WH-1", "主倉")).StatusCode.Should().Be(HttpStatusCode.Created);
 
         (await _admin.PostAsJsonAsync($"{Apps}/mes/close", new { cascade = false })).EnsureSuccessStatusCode();
 
         // 進銷存不受影響，MES 的模組唯讀
-        (await CreateItem(inv, "關閉後新增的品項")).StatusCode.Should().Be(HttpStatusCode.Created);
-        (await Count(KeyOf(inv, "item"))).Should().Be(2);
+        (await CreateItem("關閉後新增的品項")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Count(ItemModule)).Should().Be(2);
         var woKey = KeyOf(mes, "workorder");
         (await _admin.GetAsync($"{Base}/modules/{woKey}/records/paged?currentPage=1&pagesSize=10")).StatusCode.Should().Be(HttpStatusCode.OK);
         var blocked = await _admin.PostAsJsonAsync($"{Base}/modules/{woKey}/records", new { values = new Dictionary<string, object?>() });
         ((int)blocked.StatusCode).Should().BeInRange(400, 499);
 
         (await _admin.PostAsync($"{Apps}/mes/reopen", null)).EnsureSuccessStatusCode();
-        (await Count(KeyOf(inv, "item"))).Should().Be(2);
+        (await Count(ItemModule)).Should().Be(2);
     }
 
     [Fact]
@@ -147,6 +154,8 @@ public class AppCombinationTests : IDisposable
             values = new Dictionary<string, object?> { [await FieldKey(key, "客戶")] = await PartnerAsync(_admin, "宏達科技"), [await FieldKey(key, "報價日期")] = "2026-11-01" }
         });
         quote.StatusCode.Should().Be(HttpStatusCode.Created, await quote.Content.ReadAsStringAsync());
-        ((int)(await CreateItem(inv, "不該成功")).StatusCode).Should().BeInRange(400, 499);
+        // 品項主檔 MES 還在用、照常可寫；進銷存自己的模組唯讀
+        (await CreateItem("MES 還在用的品項")).StatusCode.Should().Be(HttpStatusCode.Created);
+        ((int)(await CreateWarehouse(inv, "WH-9", "不該成功")).StatusCode).Should().BeInRange(400, 499);
     }
 }

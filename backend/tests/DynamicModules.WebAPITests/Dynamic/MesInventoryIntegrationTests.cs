@@ -102,11 +102,15 @@ public class MesInventoryIntegrationTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
+    /// <summary>工令必填的品項（共用主檔，只開 MES 也能建）；同一個測試共用一筆。</summary>
+    private long? _workOrderItem;
+
     private async Task<long> DoneWorkOrder(int qty = 100)
     {
+        _workOrderItem ??= await ItemAsync(_admin, "傳動軸");
         var (w, _) = await Layout("workorder");
         var draft = await _admin.PostAsJsonAsync($"{Base}/modules/{MesKey("workorder")}/records",
-            new { values = new Dictionary<string, object?> { [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["末道工序序號"]] = 1 } });
+            new { values = new Dictionary<string, object?> { [w["品項"]] = _workOrderItem, [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["末道工序序號"]] = 1 } });
         draft.StatusCode.Should().Be(HttpStatusCode.Created, await draft.Content.ReadAsStringAsync());
         var id = Id(await JsonOf(draft));
         await Move(id, "workorder", "已發放");
@@ -120,7 +124,7 @@ public class MesInventoryIntegrationTests : IDisposable
         return id;
     }
 
-    /// <summary>草稿出貨單；stock 給了就一併填庫存品項與出庫倉。</summary>
+    /// <summary>草稿出貨單；stock 給了就一併填品項（扣庫存用）與出庫倉。</summary>
     private async Task<long> Shipment(long workOrder, int qty, (long Item, long Warehouse)? stock = null)
     {
         var (s, _) = await Layout("shipment");
@@ -128,7 +132,7 @@ public class MesInventoryIntegrationTests : IDisposable
         var values = new Dictionary<string, object?> { [s["工令"]] = workOrder, [s["客戶"]] = _customer, [s["出貨數量"]] = qty };
         if (stock is { } st)
         {
-            values[s["庫存品項"]] = st.Item;
+            values[s["品項"]] = st.Item;
             values[s["出庫倉"]] = st.Warehouse;
         }
         var res = await _admin.PostAsJsonAsync($"{Base}/modules/{MesKey("shipment")}/records", new { values });
@@ -144,7 +148,7 @@ public class MesInventoryIntegrationTests : IDisposable
         return (item, warehouse);
     }
 
-    private async Task<bool> ShipmentHasStockFields() => (await Layout("shipment")).Keys.ContainsKey("庫存品項");
+    private async Task<bool> ShipmentHasStockFields() => (await Layout("shipment")).Keys.ContainsKey("出庫倉");
 
     // ---- 四種組合 ----
 
@@ -430,12 +434,12 @@ public class MesInventoryIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task DisablingTheStockItemField_BlocksNewShipments_InsteadOfSilentlySkippingTheDeduction()
+    public async Task DisablingTheShipmentItemField_BlocksNewShipments_InsteadOfSilentlySkippingTheDeduction()
     {
         await OpenMes(); await OpenInventory();
         var stock = await Stocked(100);
         var shipment = await Shipment(await DoneWorkOrder(10), 10, stock);
-        var fieldKey = (await Layout("shipment")).Keys["庫存品項"];
+        var fieldKey = (await Layout("shipment")).Keys["品項"];
         var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/{MesKey("shipment")}"));
         var fieldId = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
             .Single(f => f.GetProperty("key").GetString() == fieldKey).GetProperty("id").GetInt64();
@@ -609,12 +613,12 @@ public class MesInventoryIntegrationTests : IDisposable
         var integration = package["integrations"]!.AsArray().Single()!;
         integration["code"]!.GetValue<string>().Should().Be("stockOut");
         integration["with"]![0]!["id"]!.GetValue<string>().Should().Be("inventory");
-        integration["fields"]!.AsArray().Select(f => f!["code"]!.GetValue<string>()).Should().BeEquivalentTo("stockItem", "stockWarehouse");
+        integration["fields"]!.AsArray().Select(f => f!["code"]!.GetValue<string>()).Should().BeEquivalentTo("stockWarehouse");
         integration["events"]!.AsArray().Select(e => e!["code"]!.GetValue<string>()).Should().BeEquivalentTo("mes-stock-out", "mes-stock-out-cancel");
 
         var shipment = package["modules"]!.AsArray().Single(m => m!["code"]!.GetValue<string>() == "shipment")!;
         shipment["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray()).Select(f => f!["code"]!.GetValue<string>())
-            .Should().NotContain(["stockItem", "stockWarehouse"]);
+            .Should().NotContain("stockWarehouse").And.Contain("item", "品項是 MES 自己的欄位");
         package["events"]!.AsArray().Select(e => e!["code"]!.GetValue<string>()).Should().NotContain(["mes-stock-out", "mes-stock-out-cancel"]);
         package["checks"]!.AsArray().Select(c => c!["code"]!.GetValue<string>()).Should().NotContain("mes-stock-item-required");
     }
