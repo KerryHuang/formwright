@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -161,5 +162,22 @@ public class ParentFilterDesignerTests : IDisposable
             var blockers = (await JsonOf(check)).GetProperty("blockers").EnumerateArray().ToList();
             blockers.Should().Contain(b => b.GetProperty("kind").GetString() == "parentFilter", label);
         }
+    }
+
+    /// <summary>上層與比對欄位只支援動態模組：參照外部既有實體的欄位不能當上層（套件格式無法表達）。</summary>
+    [Fact]
+    public async Task EntityReferences_CannotBeTheParent()
+    {
+        using var rig = new ParentFilterRig(Mcp.McpTestKit.NewApp(services: s => s.AddTestEntities()));
+        await rig.Open();
+        async Task Add(string module, string label) => (await rig.Admin.PostAsJsonAsync($"{Base}/modules/{module}/fields", new
+        {
+            blockId = (await rig.Module(module)).GetProperty("blocks")[0].GetProperty("id").GetInt64(), type = "reference",
+            label = new Dictionary<string, string> { ["zh-TW"] = label },
+            config = new { refTarget = new { kind = "entity", key = TestEntityProvider.Key } }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+        await Add("pick-order", "外部上層");
+        await Add("pick-person", "外部比對");
+        await Rejected(await rig.SetFilter("pick-order", "聯絡人", await rig.Filter("pick-order", "外部上層", "pick-person", "外部比對")), "上層欄位");
     }
 }

@@ -349,7 +349,7 @@ public static class FieldRules
         if (filter.Scope is not (null or ParentFilterConfig.HeaderScope)) return Bad(MessageText.RefParentSourceInvalid);
         var holder = filter.OnHeader ? await ParentOfAsync(module, modules, ct) : module;
         var source = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == filter.SourceFieldId);
-        if (source is not { Type: FieldType.Reference, Status: FieldStatus.Active, Config.RefTarget: not null }
+        if (source is not { Type: FieldType.Reference, Status: FieldStatus.Active, Config.RefTarget.Kind: ReferenceTarget.ModuleKind }
             || source.Config.Relation == ReferenceRelation.Detail || (fieldId != 0 && source.Id == fieldId))
             return Bad(MessageText.RefParentSourceInvalid);
 

@@ -7,7 +7,7 @@ namespace DynamicModules.Application.Dynamic.References;
 public static class ParentFilterRules
 {
     /// <summary>
-    /// 上層欄位（本模組，scope 為 header 時是表頭模組）與目標模組的比對欄位；任一個已停用、不是參照欄位或兩邊參照對象不同時回 null，
+    /// 上層欄位（本模組，scope 為 header 時是表頭模組）與目標模組的比對欄位；任一個已停用、不是指向動態模組的參照欄位或兩邊參照對象不同時回 null，
     /// 呼叫端一律當成沒有可選的候選（fail closed）。
     /// </summary>
     public static (Field Source, Field Matching)? Resolve(FieldConfig config, Module module, Module? header, Module? target)
@@ -15,7 +15,8 @@ public static class ParentFilterRules
         if (config.ParentFilter is not { } filter) return null;
         var source = ActiveReference(filter.OnHeader ? header : module, filter.SourceFieldId);
         var matching = ActiveReference(target, filter.TargetFieldId);
-        return source is not null && matching is not null && source.Config.RefTarget == matching.Config.RefTarget
+        return source is { Config.RefTarget.Kind: ReferenceTarget.ModuleKind } && matching is not null
+            && source.Config.RefTarget == matching.Config.RefTarget
             ? (source, matching)
             : null;
     }
