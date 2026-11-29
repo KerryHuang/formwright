@@ -175,6 +175,17 @@ public sealed class AppUpgradePreviewer(
         { Masters = parts };
     }
 
+    /// <summary>現況貢獻到的主檔模組（主檔/模組）→ 那個模組現在的名稱。</summary>
+    private async Task<Dictionary<string, I18nText>> ContributionModuleNamesAsync(AppPackageData current, CancellationToken ct)
+    {
+        var names = new Dictionary<string, I18nText>(StringComparer.Ordinal);
+        foreach (var c in current.Contributions)
+            if ((await apps.GetByKeyAsync(c.Master, ct))?.Modules.FirstOrDefault(m => m.Code == c.Module) is { } member
+                && await modules.GetByIdAsync(member.ModuleId, includeChildren: false, ct) is { } module)
+                names[$"{c.Master}/{c.Module}"] = module.NameI18n;
+        return names;
+    }
+
     /// <summary>被依賴的主檔排前面（聯絡人依賴往來對象）；沒有相依的照代號排序。</summary>
     private static List<(App Master, SourcedPackage Source)> MasterOrder(List<(App Master, SourcedPackage Source)> masters)
     {
@@ -607,8 +618,15 @@ public sealed class AppUpgradePreviewer(
             return top;
         }
 
+        // 權限類與分錄用客戶現在的名稱組標題，現況沒有的（這次才建的群組）用新版套件的（票 #158）
+        var unnamedLabel = UpgradeLabels.ForUnnamed([exported.Package, n], await ContributionModuleNamesAsync(exported.Package, ct),
+            groupList.Select(g => (g.Id, Name: g.NameI18n))
+                .Concat(pseudo.Select(x => (Id: x.Value, n.Groups.First(g => g.Code == x.Key).Name)))
+                .ToDictionary(g => g.Id, g => g.Name),
+            lc.Locale, lc.Fallbacks);
         var items = results.Select(x => new UpgradeItemResponse(
-            x.Item.Id, x.Item.Section, x.Item.Module, x.Item.Label ?? N.GetValueOrDefault(x.Item.Id)?.Label, x.Result.Category,
+            x.Item.Id, x.Item.Section, x.Item.Module,
+            unnamedLabel(x.Item) ?? x.Item.Label ?? N.GetValueOrDefault(x.Item.Id)?.Label, x.Result.Category,
             x.Result.DefaultSelected, x.Result.Applicable, x.Result.Reason,
             N.ContainsKey(x.Item.Id) ? DependsOn(N[x.Item.Id]) : [], x.Result.Properties,
             C.ContainsKey(x.Item.Id) || !N.ContainsKey(x.Item.Id) ? [] : Attached(x.Item.Id, N, groupNames, ContributionVisible))

@@ -186,16 +186,10 @@ public static class UpgradeItems
         var optionNames = p.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).SelectMany(f => f.Options)
                 .Select(o => (Key: $"{m.Code}.{o.Code}", o.Label)))
             .GroupBy(x => x.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Label, StringComparer.Ordinal);
-        I18nText FlowLabel(string module, params string[] options)
-        {
-            var parts = options.Select(o => optionNames.GetValueOrDefault($"{module}.{o}")).ToList();
-            var moduleName = moduleNames.GetValueOrDefault(module);
-            var locales = parts.Append(moduleName).OfType<I18nText>().SelectMany(t => t.Values.Keys).Append(I18nText.FallbackLocale)
-                .Distinct(StringComparer.Ordinal).ToList();
-            string Text(I18nText? t, string code, string locale) => t?.Resolve(locale) is { Length: > 0 } x ? x : code;
-            return new I18nText(locales.Select(l => KeyValuePair.Create(l,
-                $"{Text(moduleName, module, l)}{(l.StartsWith("zh", StringComparison.Ordinal) ? "：" : ": ")}{string.Join(" → ", parts.Select((t, k) => Text(t, options[k], l)))}")));
-        }
+        I18nText FlowLabel(string module, params string[] options) => UpgradeLabels.Compose(
+            options.Select(o => new UpgradeLabels.Part(optionNames.GetValueOrDefault($"{module}.{o}"), o))
+                .Prepend(new UpgradeLabels.Part(moduleNames.GetValueOrDefault(module), module)).ToList(),
+            (t, l) => UpgradeLabels.Colon(t[0], string.Join(" → ", t.Skip(1)), l));
         foreach (var w in p.Workflows)
         {
             var workflowId = $"workflow:{w.Module}";

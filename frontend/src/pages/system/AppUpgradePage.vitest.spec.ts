@@ -40,6 +40,11 @@ const ITEMS: UpgradeItem[] = [
     prop('config.maxLength', 10, 20), prop('config.resultType', null, '數字'), prop('config.parentDefaultField', null, null),
     prop('config.refGuard', null, null), prop('config.defaultToday', null, true),
   ]),
+  // 權限類與分錄的標題由後端用名稱組好（票 #158）；沒給 label 時畫面只剩 id 裡的代號
+  item('permission:wo:101', 'permissions', '工令：生管', [prop('scope', null, null)]),
+  item('fieldAccess:wo.fld_qty:101', 'fieldAccess', '工令.數量：生管', [prop('access', null, null)]),
+  item('optionScope:wo.opt_done', 'optionScopes', '工令：已完工', [prop('groups', [101], [102])]),
+  item('ledger:wo', 'ledgers', '工令', [prop('negate', null, null)]),
 ];
 
 const PREVIEW: UpgradePreview = {
@@ -51,6 +56,8 @@ const CODES = [
   ...ITEMS.map((i) => i.id), ...ITEMS.flatMap((i) => i.properties.map((p) => p.name)),
   'maxLength', 'resultType', 'parentDefaultField', 'refGuard', 'defaultToday',
   '101', '102', 'wo', 'opt_new', 'opt_done', 'st_boss', 'flow_big', 'fld_qty', '$fallback', 'newOnly', 'workflows', 'approvalFlows', 'printTemplates',
+  // 四類項目 id 冒號後那段（labelOf 沒有 label 時的退回值）
+  'wo:101', 'wo.fld_qty:101', 'wo.opt_done', 'permissions', 'fieldAccess', 'optionScopes', 'ledgers',
 ];
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -95,6 +102,7 @@ describe('AppUpgradePage 不顯示原始代碼', () => {
     // 群組 id 換名稱、關卡列「n. 名稱（或簽）」、屬性名用標籤
     expect(text).toContain('生管、廠長');
     expect(text).toContain('1. 主管關');
+    for (const title of ['工令：生管', '工令.數量：生管']) expect(text).toContain(title);
     for (const label of ['簽核關卡', '流程節點', '流程連線', '本文', '分享群組', '預設帶表頭欄位']) expect(text).toContain(label);
     expect(rawCodes(document.body, CODES)).toEqual([]);
   });
