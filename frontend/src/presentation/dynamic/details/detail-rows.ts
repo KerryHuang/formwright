@@ -1,9 +1,12 @@
+import { lockedFillKeys } from 'src/domain/dynamic/fill';
+import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import type { RuleState } from 'src/domain/dynamic/rule-engine';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
-import { currentLocale, type Translate } from 'src/i18n/translate';
+import { currentLocale, joinList, type Translate } from 'src/i18n/translate';
 import { buildZodSchema } from '../build-zod-schema';
 import { defaultValueOf } from '../field-type-registry';
-import { ruleStateOf } from '../rule-state';
+import { isWritable, ruleStateOf } from '../rule-state';
 
 /** One detail row in the form; kept outside vee-validate (DynamicField binds top-level field keys). */
 export type DetailRowState = {
@@ -118,4 +121,23 @@ export function validateRows(detail: SchemaDetail, rows: DetailRowState[], local
     out.set(r.uid, errs);
   }
   return out;
+}
+
+/** Parent filter in one row: empties the children of `changed` row fields and of `headerChanged` header fields; locked cells stay. */
+export function clearRowChildren(detail: SchemaDetail, row: DetailRowState, changed: string[], headerChanged?: Set<string>) {
+  const state = rowRuleState(detail, row);
+  const locked = lockedFillKeys(detail.fields);
+  const result = row.deleted || state.readOnlyAll ? { patch: {}, cleared: [] }
+    : clearChildren(detail.fields, row.values, changed, (f) => isWritable(f, state) && !locked.has(f.key), { headerChanged, baseline: row.original });
+  return { ...result, row: result.cleared.length ? { ...row, values: { ...row.values, ...result.patch } } : row };
+}
+
+/** One message for everything a parent change emptied: "{children} cleared because {parent} changed". */
+export function notifyParentCleared(
+  notify: (o: { type: string; message: string }) => unknown, cleared: SchemaField[], locale: string, t: Translate,
+) {
+  const parent = cleared[0]?.reference?.parent;
+  if (!parent) return;
+  const names = [...new Set(cleared.map((f) => resolveI18n(f.label, locale)))];
+  notify({ type: 'info', message: t('dynamic.reference.parentCleared', { fields: joinList(names, locale), parent: resolveI18n(parent.label, locale) }) });
 }

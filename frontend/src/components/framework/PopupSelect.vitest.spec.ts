@@ -161,3 +161,31 @@ describe('PopupSelect 外框', () => {
     expect(classes({ readonly: true })).not.toContain('popup-select--editable');
   });
 });
+
+describe('PopupSelect with a blank parent (rf1)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    light.mockReset();
+    light.mockResolvedValue({ items: [{ key: '1', title: '嵐岳精密' }], total: 1 });
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('shows only the hint: no candidates, no search, no request', async () => {
+    const w = mountSelect({ blocked: '請先選客戶' });
+    await openDialog(w);
+    expect(dialogText()).toContain('請先選客戶');
+    expect(items()).toHaveLength(0);
+    expect(document.body.querySelector('[data-testid="popup-keyword"]')).toBeNull();
+    expect(light).not.toHaveBeenCalled();
+  });
+
+  it('does not show the previous candidates while the new parent is loading', async () => {
+    const w = mountSelect({ lightUrl: `${URL}?parentValue=1` });
+    await openDialog(w);
+    expect(items()).toHaveLength(1);
+    light.mockReturnValue(new Promise(() => {}));
+    await w.setProps({ lightUrl: `${URL}?parentValue=2` });
+    await flushPromises();
+    expect(items()).toHaveLength(0);
+  });
+});

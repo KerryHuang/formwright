@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { toTypedSchema } from '@vee-validate/zod';
+import { useQuasar } from 'quasar';
 import { useForm } from 'vee-validate';
 import { computed, onMounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaBlock, SchemaField } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
@@ -12,7 +14,7 @@ import { attachmentContextKey } from 'src/presentation/dynamic/attachment-contex
 import { buildZodSchema } from 'src/presentation/dynamic/build-zod-schema';
 import DetailGrid from 'src/presentation/dynamic/details/DetailGrid.vue';
 import { fieldColClass, isFullWidth } from 'src/presentation/dynamic/form-layout';
-import { buildDetailPayload, rowErrors, toRowStates, validateRows, type DetailRowState } from 'src/presentation/dynamic/details/detail-rows';
+import { buildDetailPayload, clearRowChildren, notifyParentCleared, rowErrors, toRowStates, validateRows, type DetailRowState } from 'src/presentation/dynamic/details/detail-rows';
 import { defaultValueOf } from 'src/presentation/dynamic/field-type-registry';
 import { isWritable, ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -44,6 +46,7 @@ provide(attachmentContextKey, {
   onUploaded: (rowVersion) => emit('rowVersion', rowVersion),
 });
 const { t, locale } = useI18n();
+const $q = useQuasar();
 
 const fields = computed(() => props.schema.blocks.flatMap((b) => b.fields));
 
@@ -164,6 +167,36 @@ watch(() => fillFields.value.map((f) => values[f.key] ?? null), syncFill);
 onMounted(syncFill); // a prefilled reference on create
 
 const hiddenField = (f: SchemaField) => ruleState.value.hidden.has(f.id);
+// Parent filter: a new parent value empties the children (header chain, then every detail row). Only changes made in the form count;
+// `lastValues` is reset with the record, so opening or reloading never clears stored values.
+const parentWatched = computed(() => [...new Set([
+  ...fields.value.flatMap((f) => (f.reference?.parent ? [f.key, f.reference.parent.field] : [])),
+  ...(props.schema.details ?? []).flatMap((d) => d.fields.flatMap((f) => (f.reference?.parent?.scope === 'header' ? [f.reference.parent.field] : []))),
+])]);
+let lastValues: Record<string, unknown> = { ...snapshot };
+watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), () => {
+  const changed = parentWatched.value.filter((k) => !same(values[k], lastValues[k]));
+  lastValues = { ...(values as Record<string, unknown>) };
+  if (!changed.length) return;
+  const header = clearChildren(fields.value, lastValues, changed, (f) => !fieldReadonly(f), { baseline: props.mode === 'edit' ? snapshot : undefined });
+  for (const [key, value] of Object.entries(header.patch)) {
+    lastValues[key] = value;
+    setFieldValue(key, value);
+  }
+  const headerChanged = new Set([...changed, ...Object.keys(header.patch)]);
+  const cleared = [...header.cleared];
+  if (!readOnlyForm.value && !workflowLocked.value && !detailRowsLocked.value) {
+    for (const d of props.schema.details ?? []) {
+      detailRows.value[d.moduleKey] = (detailRows.value[d.moduleKey] ?? []).map((row) => {
+        const result = clearRowChildren(d, row, [], headerChanged);
+        cleared.push(...result.cleared);
+        for (const key of Object.keys(result.patch)) clearServerCell(d.moduleKey, row.uid, key);
+        return result.row;
+      });
+    }
+  }
+  notifyParentCleared($q.notify, cleared, locale.value, t);
+});
 // After an approval the server locks these fields (and the detail rows); the status field is never on the list, so unlocking transitions stay possible.
 const approvalLockedKeys = computed(() => new Set(props.mode === 'edit' ? props.record?.approvalLock?.fieldKeys ?? [] : []));
 const detailRowsLocked = computed(() => props.mode === 'edit' && !!props.record?.approvalLock?.detailRowsLocked);
@@ -227,6 +260,7 @@ watch(() => props.serverErrors, (errs) => {
 // A reloaded record (e.g. after a 409) replaces the form's values and the change-detection baseline.
 watch(() => props.record, () => {
   snapshot = initialValues();
+  lastValues = { ...snapshot };
   for (const f of fillFields.value) appliedRef[f.key] = snapshot[f.key] ?? null; // a reload is not a user pick
   resetForm({ values: snapshot });
   detailRows.value = initialRows();
@@ -263,6 +297,7 @@ watch(() => props.record, () => {
                 :field="f" :readonly="fieldReadonly(f)"
                 :required="(ruleState.required.has(f.id) || f.key === statusKey) && !fieldReadonly(f)" :allowed-options="allowedFor(f)"
                 :reference="fillReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
+                :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined"
               />
               <div v-if="f.key === statusKey && approvalHint" class="text-caption text-muted q-mt-xs" data-testid="approval-use-submit-hint">{{ approvalHint }}</div>
             </div>

@@ -1,16 +1,17 @@
 <script setup lang="ts">
+import { useQuasar } from 'quasar';
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import InlineEditableDataTable from 'src/components/framework/InlineEditableDataTable.vue';
 import { fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, LightItem, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
-import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
+import { fieldTypeRegistry, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import { isWritable } from 'src/presentation/dynamic/rule-state';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import { newRowState, rowRuleState, type DetailRowState } from './detail-rows';
+import { clearRowChildren, newRowState, notifyParentCleared, rowRuleState, type DetailRowState } from './detail-rows';
 
 const props = defineProps<{
   detail: SchemaDetail;
@@ -24,6 +25,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ 'update:modelValue': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string] }>();
 const { t, locale } = useI18n();
+const $q = useQuasar();
 
 const fields = computed(() => props.detail.fields.filter((f) => f.key !== props.detail.parentFieldKey));
 const columns = computed(() => fields.value.map((f) => ({
@@ -42,6 +44,21 @@ function onPicked(key: string, item: LightItem) {
   pickedTitles.value = { ...pickedTitles.value, [key]: { ...pickedTitles.value[key], [item.key]: item.title } };
 }
 
+/** A parent-filtered cell reads its parent from the same row, or from the header form. */
+function parentValueOf(f: SchemaField, r: DetailRowState) {
+  const p = f.reference?.parent;
+  if (!p) return undefined;
+  return p.scope === 'header' ? props.headerValues?.[p.field] : r.values[p.field];
+}
+
+/** The row after `changed` cells took new values: dependent cells are emptied and reported. */
+function afterChange(row: DetailRowState, changed: string[]) {
+  const result = clearRowChildren(props.detail, row, changed);
+  for (const key of Object.keys(result.patch)) emit('edit-cell', row.uid, key);
+  notifyParentCleared($q.notify, result.cleared, locale.value, t);
+  return result.row;
+}
+
 // Same binding as DynamicField, per row: the header row carries the labels.
 function cellProps(f: SchemaField, r: DetailRowState) {
   const state = stateOf(r);
@@ -54,7 +71,10 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     // Per row (rules can require it); the column header marks only config.required.
     required: !props.readonly && state.required.has(f.id) && isWritable(f, state),
     readonly: props.readonly || !isWritable(f, state) || lockedKeys.value.has(f.key),
-    ...(f.type === 'reference' && { reference: r.references?.[f.key], knownTitles: pickedTitles.value[f.key] }),
+    ...(f.type === 'reference' && {
+      reference: r.references?.[f.key], knownTitles: pickedTitles.value[f.key],
+      ...parentPickerProps(f, parentValueOf(f, r), locale.value, t),
+    }),
     ...(options && allowed && { options: options.filter((o) => allowed.has(o.value)) }),
     error: props.errors.get(r.uid)?.[f.key],
   };
@@ -91,7 +111,9 @@ const deletedLines = computed(() => props.modelValue.filter((r) => r.deleted).fl
   Object.entries(props.errors.get(r.uid) ?? {}).map(([key, msg]) => (key === '_record' ? msg : `${labelOf(key)}：${msg}`))));
 
 function setCell(r: DetailRowState, key: string, value: unknown) {
-  emit('update:modelValue', props.modelValue.map((x) => (x.uid === r.uid ? { ...x, values: { ...x.values, [key]: value } } : x)));
+  const same = JSON.stringify(r.values[key] ?? null) === JSON.stringify(value ?? null);
+  const next = { ...r, values: { ...r.values, [key]: value } };
+  emit('update:modelValue', props.modelValue.map((x) => (x.uid === r.uid ? (same ? next : afterChange(next, [key])) : x)));
   emit('edit-cell', r.uid, key);
   const f = fields.value.find((x) => x.key === key);
   if (f?.type === 'reference' && f.reference?.kind === 'module' && f.config.fill?.map.length) void fillRow(r.uid, f, value ?? null);
@@ -108,8 +130,10 @@ async function fillRow(uid: string, f: SchemaField, value: unknown) {
   if (!row || (row.values[f.key] ?? null) !== value) return; // the user changed it again while loading
   const fill = f.config.fill!;
   const patch = fillPatch(fill, source?.values, row.values, row.original);
-  emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid
-    ? { ...x, values: { ...x.values, ...patch }, references: { ...x.references, ...fillReferenceInfos(fill, patch, source?.references) } } : x)));
+  const changed = Object.keys(patch).filter((k) => JSON.stringify(row.values[k] ?? null) !== JSON.stringify(patch[k] ?? null));
+  const filled = { ...row, values: { ...row.values, ...patch }, references: { ...row.references, ...fillReferenceInfos(fill, patch, source?.references) } };
+  const after = changed.length ? afterChange(filled, changed) : filled;
+  emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? after : x)));
 }
 const addRow = () => emit('update:modelValue', [...props.modelValue, newRowState(props.detail, props.headerValues, props.headerFields)]);
 const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === undefined

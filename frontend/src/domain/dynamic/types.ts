@@ -77,6 +77,8 @@ export interface FieldConfig {
   scope?: 'parent';
   /** reference (module target): copies values of the picked record into this record. */
   fill?: FillConfig;
+  /** reference (module target): candidates must point at the same record as the parent field of this record (or its header). */
+  parentFilter?: ParentFilterConfig;
   /** rollup: aggregates child records; resultType and scale are derived by the server. */
   rollup?: {
     sourceFieldId: number;
@@ -85,6 +87,9 @@ export interface FieldConfig {
     condition?: ConditionNode;
   };
 }
+
+/** `sourceFieldId` is the parent field, `targetFieldId` a reference field of the candidate module. */
+export interface ParentFilterConfig { sourceFieldId: number; targetFieldId: number; scope?: 'header' | null }
 
 /** `from` is a field Id of the referenced module, `to` a field Id of this module. */
 export interface FillMap { from: number; to: number }
@@ -104,8 +109,17 @@ export interface SchemaReference {
   name: I18nText;
   /** Relative to the API base (/api/v3/dynamic). Lists every readable target (filter inputs). */
   lightUrl: string;
-  /** Set when the field has a target-state guard: the editing picker uses it to list only allowed targets. */
+  /** Set when the field has a target-state guard or a parent filter: the editing picker uses it to list only allowed targets. */
   pickUrl?: string | null;
+  /** Parent filter: the editing picker sends this field's value as `parentValue`. Absent in the designer preview. */
+  parent?: SchemaParent | null;
+}
+
+export interface SchemaParent {
+  /** Key of the parent field in the same record, or in the header when `scope` is `header`. */
+  field: string;
+  scope?: 'header' | null;
+  label: I18nText;
 }
 
 export interface SchemaField {
@@ -617,7 +631,7 @@ export type DeleteTargetRef = { kind: 'module'; key: string } | { kind: 'field' 
 
 export type DeleteBlockerKind =
   | 'moduleActive' | 'liveRecords' | 'fieldActive' | 'fieldData' | 'titleField' | 'lastBlock' | 'referenceField'
-  | 'rollup' | 'formula' | 'parentDefault' | 'fill' | 'workflow' | 'conversion' | 'rule' | 'view' | 'report' | 'dashboard' | 'personalDashboard'
+  | 'rollup' | 'formula' | 'parentDefault' | 'fill' | 'parentFilter' | 'workflow' | 'conversion' | 'rule' | 'view' | 'report' | 'dashboard' | 'personalDashboard'
   | 'event' | 'check' | 'ledger' | 'approvalFlow' | 'taskRule' | 'appNotClosed' | 'appDependent' | 'masterInUse';
 
 /** 擋下刪除的原因或引用來源；count 只用於 liveRecords 與 fieldData。 */

@@ -23,6 +23,8 @@ const props = defineProps<{
   error?: string;
   readonly?: boolean;
   required?: boolean;
+  /** 有值時挑選視窗只顯示這句話（例如上層欄位還沒選）：不列候選、不查詢。 */
+  blocked?: string;
   /** 畫面上另有欄名元素時，用它的 id 當輸入框名稱。 */
   ariaLabelledby?: string;
 }>();
@@ -50,10 +52,12 @@ onBeforeUnmount(() => clearTimeout(timer));
 const { data, isError } = useQuery({
   queryKey: ['light', computed(() => props.lightUrl), keyword, page],
   queryFn: () => dynamicApi.light(props.lightUrl, { keyword: keyword.value, page: page.value, size: PAGE_SIZE }),
-  enabled: open,
-  placeholderData: (prev) => prev,
+  enabled: computed(() => open.value && !props.blocked),
+  // 換頁、改關鍵字時沿用上一份清單；來源網址變了（上層改值）就不沿用，免得列出別人的候選
+  placeholderData: (prev, query) => (query?.queryKey[1] === props.lightUrl ? prev : undefined),
 });
-const items = computed(() => data.value?.items ?? []);
+watch(() => props.lightUrl, () => { page.value = 1; });
+const items = computed(() => (props.blocked ? [] : data.value?.items ?? []));
 const pageCount = computed(() => Math.max(1, Math.ceil((data.value?.total ?? 0) / PAGE_SIZE)));
 watch(items, (list) => list.forEach((i) => titles.value.set(i.key, i.title)));
 
@@ -111,7 +115,8 @@ const isPicked = (item: LightItem) => (props.multiple ? picked.value : current.v
   </q-input>
   <q-dialog v-model="open">
     <q-card style="min-width: 360px" data-testid="popup-dialog">
-      <q-card-section>
+      <q-card-section v-if="blocked" class="text-muted" data-testid="popup-blocked">{{ blocked }}</q-card-section>
+      <q-card-section v-else>
         <q-input v-model="keywordInput" :placeholder="t('dynamic.reference.search')" outlined dense autofocus data-testid="popup-keyword" />
       </q-card-section>
       <q-list separator style="max-height: 50vh; overflow: auto">
@@ -119,11 +124,11 @@ const isPicked = (item: LightItem) => (props.multiple ? picked.value : current.v
           <q-item-section>{{ i.title }}</q-item-section>
           <q-item-section v-if="isPicked(i)" side><q-icon name="check" /></q-item-section>
         </q-item>
-        <q-item v-if="!items.length">
+        <q-item v-if="!items.length && !blocked">
           <q-item-section class="text-muted">{{ isError ? t('dynamic.reference.restricted') : t('dynamic.reference.empty') }}</q-item-section>
         </q-item>
       </q-list>
-      <q-card-section v-if="pageCount > 1" class="flex flex-center">
+      <q-card-section v-if="pageCount > 1 && !blocked" class="flex flex-center">
         <q-pagination v-model="page" :max="pageCount" :max-pages="5" direction-links dense />
       </q-card-section>
       <q-card-actions align="between">

@@ -10,7 +10,7 @@ import type { MapRow } from 'src/domain/dynamic/conversion';
 import { pruneCondition } from 'src/domain/dynamic/condition';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { supportsFilter, supportsSort } from 'src/domain/dynamic/field-capabilities';
-import type { ConditionNode, DesignerField, FieldConfig, FieldType, I18nText, SchemaField } from 'src/domain/dynamic/types';
+import type { ConditionNode, DesignerField, FieldConfig, FieldType, I18nText, SchemaField, ModuleDetail } from 'src/domain/dynamic/types';
 import ConditionEditor from 'src/presentation/dynamic/list/ConditionEditor.vue';
 import { isFullWidth } from 'src/presentation/dynamic/form-layout';
 import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
@@ -68,6 +68,8 @@ const form = reactive({
   rollupCondition: undefined as ConditionNode | undefined,
   fillMode: 'default' as NonNullable<FieldConfig['fill']>['mode'],
   fillRows: [] as MapRow[],
+  parentSource: null as string | null,
+  parentTarget: null as number | null,
 });
 // 變更「不提供給 AI 工具」一定要權限設定的權限（後端必擋），沒有就先停用，不讓整筆存檔被 403
 const me = useMe();
@@ -126,6 +128,8 @@ watch(() => [props.modelValue, props.field?.id] as const, ([open]) => {
     rollupCondition: f?.config.rollup?.condition ? JSON.parse(JSON.stringify(f.config.rollup.condition)) : undefined,
     fillMode: f?.config.fill?.mode ?? 'default',
     fillRows: (f?.config.fill?.map ?? []).map((m) => ({ ...m })),
+    parentSource: f?.config.parentFilter ? sourceValue(f.config.parentFilter.sourceFieldId, f.config.parentFilter.scope === 'header') : null,
+    parentTarget: f?.config.parentFilter?.targetFieldId ?? null,
   });
 }, { immediate: true });
 // A different type invalidates the type-specific settings.
@@ -133,10 +137,17 @@ watch(() => form.type, () => {
   if (isEdit.value) return;
   // 新建多行文字預設佔滿整列
   Object.assign(form, { fullWidth: form.type === 'textarea', isFilterable: false, isSortable: false, maxLength: null, scale: null, formula: '', resultType: 'number', format: '', defaultValue: null, defaultToday: false, parentDefault: null, refKind: 'module', refKey: null, onDelete: 'restrict',
-    relation: 'lookup', scopeParent: false, rollupSource: null, rollupFunction: 'sum', rollupAggregate: null, rollupCondition: undefined, fillMode: 'default', fillRows: [] });
+    relation: 'lookup', scopeParent: false, rollupSource: null, rollupFunction: 'sum', rollupAggregate: null, rollupCondition: undefined, fillMode: 'default', fillRows: [], parentSource: null, parentTarget: null });
 });
 watch(() => form.refKind, () => { if (!isEdit.value) { form.refKey = null; form.relation = 'lookup'; } });
-watch(() => form.refKey, () => { if (!isEdit.value) form.fillRows = []; });
+watch(() => form.refKey, () => { if (!isEdit.value) Object.assign(form, { fillRows: [], parentSource: null, parentTarget: null }); });
+/** Parent-filter source choices carry where the field lives: this record, or the header record of a detail module. */
+function sourceValue(fieldId: number, header: boolean) { return `${header ? 'header' : 'own'}:${fieldId}`; }
+// The matching field belongs to the chosen parent; only a user change resets it.
+function setParentSource(value: string | null) {
+  form.parentSource = value;
+  form.parentTarget = null;
+}
 watch(() => form.rollupFunction, (fn) => { if (fn === 'count') form.rollupAggregate = null; });
 // The aggregate field and the condition are written against the source module's fields; only a user change clears them
 // (a watcher would also fire when the dialog is reopened for another field).
@@ -226,6 +237,37 @@ const fillFromOptions = computed(() => fieldOptions(fillTargetDetail.data.value,
 const fillToOptions = computed(() => fieldOptions(moduleDetail.data.value, locale.value, (f) => copyTarget(f) && f.id !== props.field?.id));
 const fillModeOptions = computed(() => (['lock', 'default'] as const)
   .map((v) => ({ value: v, label: t(v === 'lock' ? 'docflow.fill.modeLock' : 'docflow.fill.modeDefault') })));
+// Parent filter: candidates must point at the same record as another reference field of this record (or its header).
+// A saved choice that is no longer usable stays listed (marked inactive) so saving reports it instead of dropping it.
+const isParentCandidate = (f: DesignerField) => f.type === 'reference' && f.config.refTarget?.kind === 'module' && f.config.relation !== 'detail';
+function choicesOf<V>(
+  detail: ModuleDetail | undefined, usable: (f: DesignerField) => boolean, current: V | null,
+  valueOf: (f: DesignerField) => V, labelOf: (name: string) => string = (name) => name,
+) {
+  return (detail?.blocks ?? []).flatMap((b) => b.fields)
+    .filter((f) => (f.status === 'Active' && usable(f)) || valueOf(f) === current)
+    .map((f) => {
+      const name = labelOf(resolveI18n(f.label, locale.value));
+      return { value: valueOf(f), label: f.status === 'Active' ? name : t('designer.parentFilter.inactive', { name }) };
+    });
+}
+const parentSourceOptions = computed(() => [
+  ...choicesOf(moduleDetail.data.value, (f) => isParentCandidate(f) && f.id !== props.field?.id, form.parentSource, (f) => sourceValue(f.id, false)),
+  ...choicesOf(headerDetail.data.value, isParentCandidate, form.parentSource, (f) => sourceValue(f.id, true),
+    (name) => t('designer.parentFilter.header', { name })),
+]);
+const parentSourceField = computed(() => {
+  const [scope, id] = form.parentSource?.split(':') ?? [];
+  const detail = scope === 'header' ? headerDetail.data.value : moduleDetail.data.value;
+  return detail?.blocks.flatMap((b) => b.fields).find((f) => f.id === Number(id));
+});
+const parentTargetOptions = computed(() => choicesOf(
+  fillTargetDetail.data.value,
+  (f) => isParentCandidate(f) && f.config.refTarget!.key === parentSourceField.value?.config.refTarget?.key,
+  form.parentTarget, (f) => f.id,
+));
+const parentSourceSel = useSelectFilter(parentSourceOptions);
+const parentTargetSel = useSelectFilter(parentTargetOptions);
 const typeSel = useSelectFilter(typeOptions);
 const parentSel = useSelectFilter(parentOptions);
 const insertSel = useSelectFilter(referable);
@@ -274,6 +316,12 @@ function buildRollup(sourceFieldId: number): NonNullable<FieldConfig['rollup']> 
   };
 }
 
+/** A half-filled setting is sent as is (target 0) so the server says what is missing. */
+function buildParentFilter(source: string): NonNullable<FieldConfig['parentFilter']> {
+  const [scope, id] = source.split(':');
+  return { sourceFieldId: Number(id), targetFieldId: form.parentTarget ?? 0, ...(scope === 'header' ? { scope: 'header' as const } : {}) };
+}
+
 function buildConfig(): FieldConfig {
   const dv = form.defaultValue;
   return {
@@ -293,13 +341,14 @@ function buildConfig(): FieldConfig {
     ...(isReference.value && form.refKind === 'module' ? { onDelete: isDetailRef.value ? 'cascade' as const : form.onDelete } : {}),
     ...(isDetailRef.value ? { relation: 'detail' as const } : {}),
     ...(hasFill.value && completeMap(form.fillRows).length ? { fill: { mode: form.fillMode, map: completeMap(form.fillRows) } } : {}),
+    ...(hasFill.value && form.parentSource ? { parentFilter: buildParentFilter(form.parentSource) } : {}),
     ...(!noDefault.value && !defaultDisabled.value && !defaultValueLocked.value && hasDefaultValue.value ? { defaultValue: dv } : {}),
     ...(!noDefault.value && todayOn.value ? { defaultToday: true } : {}),
     ...(!noDefault.value && hasParentDefault.value ? { parentDefaultFieldId: form.parentDefault! } : {}),
   };
 }
 
-const SHOWN = ['Label', 'Config.MaxLength', 'Config.Scale', 'Config.DefaultValue', 'Config.DefaultToday', 'Config.ParentDefaultFieldId', 'Config.Formula', 'Config.ResultType', 'Config.Format', 'Config.RefTarget', 'Config.OnDelete', 'Config.Rollup', 'Config.Relation', 'Config.Scope', 'Config.Fill'];
+const SHOWN = ['Label', 'Config.MaxLength', 'Config.Scale', 'Config.DefaultValue', 'Config.DefaultToday', 'Config.ParentDefaultFieldId', 'Config.Formula', 'Config.ResultType', 'Config.Format', 'Config.RefTarget', 'Config.OnDelete', 'Config.Rollup', 'Config.Relation', 'Config.Scope', 'Config.Fill', 'Config.ParentFilter'];
 const onError = (e: unknown) => {
   const err = e as ApiError;
   error.value = err;
@@ -484,6 +533,26 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
                   </q-item-section>
                 </q-item>
               </template>
+            </q-select>
+          </div>
+        </div>
+
+        <div v-if="hasFill" class="q-gutter-sm" data-testid="parent-filter-settings">
+          <div class="text-subtitle2">{{ t('designer.parentFilter.title') }}</div>
+          <div class="text-caption text-muted">{{ t('designer.parentFilter.hint') }}</div>
+          <div data-testid="parent-source">
+            <q-select :model-value="form.parentSource" :options="parentSourceSel.filtered.value" :label="t('designer.parentFilter.source')"
+              emit-value map-options outlined dense clearable use-input input-debounce="0" fill-input hide-selected
+              :error="!!errorFor(error, 'Config.ParentFilter')" :error-message="errorFor(error, 'Config.ParentFilter')"
+              @update:model-value="setParentSource" @filter="parentSourceSel.onFilter" @popup-hide="parentSourceSel.reset">
+              <template #no-option><SelectNoOption /></template>
+            </q-select>
+          </div>
+          <div v-if="form.parentSource" data-testid="parent-target">
+            <q-select v-model="form.parentTarget" :options="parentTargetSel.filtered.value" :label="t('designer.parentFilter.target')"
+              emit-value map-options outlined dense use-input input-debounce="0" fill-input hide-selected
+              @filter="parentTargetSel.onFilter" @popup-hide="parentTargetSel.reset">
+              <template #no-option><SelectNoOption /></template>
             </q-select>
           </div>
         </div>
