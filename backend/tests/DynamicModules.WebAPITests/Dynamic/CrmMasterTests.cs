@@ -42,6 +42,18 @@ public class CrmMasterTests
         }
     };
 
+    /// <summary>銷售（pb2 起報價單在這裡）：群組新建、三個主檔的 steward 新建。</summary>
+    public static readonly object SalesBody = new
+    {
+        groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" }, ["manager"] = new { mode = "create" }, ["viewer"] = new { mode = "create" } },
+        masters = new Dictionary<string, object>
+        {
+            ["partner"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+            ["contact"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+            ["item"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } }
+        }
+    };
+
     private static async Task<List<(string Block, List<string> Fields)>> PartnerAfterOpeningAsync(params string[] order)
     {
         using var rig = new SharedMasterRig();
@@ -94,14 +106,14 @@ public class CrmMasterTests
         var requires = package.GetProperty("manifest").GetProperty("requires");
         (requires.TryGetProperty("apps", out var apps) ? apps.EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList() : [])
             .Should().NotContain(["partner", "contact"]);
-        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact", "item"]);
+        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact"], "pb2：報價訂單搬到銷售，客戶開發不再用品項");
         var groups = package.GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("code").GetString()).ToList();
         groups.Should().OnlyHaveUniqueItems("同一個群組只有一個代號").And.HaveCount(2, "匯出用群組的 Key 當代號，主檔的 steward 群組不在 CRM 名下");
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["customer", "contact"]);
 
         var contributions = package.GetProperty("contributions").EnumerateArray().ToList();
         contributions.Select(c => $"{c.GetProperty("master").GetString()}/{c.GetProperty("module").GetString()}")
-            .Should().BeEquivalentTo(["partner/partner", "contact/contact", "item/item", "item/style"]);
+            .Should().BeEquivalentTo(["partner/partner", "contact/contact"]);
         var partner = contributions.Single(c => c.GetProperty("master").GetString() == "partner");
         partner.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString()).Should().Equal("industry", "fromLead");
         foreach (var c in contributions)

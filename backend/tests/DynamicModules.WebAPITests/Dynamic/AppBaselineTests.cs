@@ -71,14 +71,14 @@ public class AppBaselineTests : IDisposable
         crm.SkippedJson.Should().Be("[]");
         crm.CapturedTime.Should().NotBe(default);
 
-        foreach (var master in new[] { "partner", "contact", "item" })
+        foreach (var master in new[] { "partner", "contact" })   // pb2：客戶開發不再用品項
         {
             var b = BaselineOf(master);
             b.Should().NotBeNull($"自動開啟的共用主檔 {master} 也有基準");
             b!.PackageJson.Should().Be(BuiltInFile(master));
             GroupMap(b)["steward"].Should().NotBeNull("主檔用它自己那份群組對應");
         }
-        Db(db => db.Set<AppBaseline>().Count()).Should().Be(4);
+        Db(db => db.Set<AppBaseline>().Count()).Should().Be(3);
     }
 
     [Fact]

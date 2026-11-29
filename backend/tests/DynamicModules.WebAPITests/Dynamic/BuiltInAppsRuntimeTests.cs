@@ -37,6 +37,9 @@ public class BuiltInAppsRuntimeTests : IDisposable
 
     private Task OpenMesAsync() => _rig.OpenOkAsync("production", Map(("sales", "sales")));
 
+    /// <summary>銷售（pb2 起信用等級、網站由它貢獻）的業務對到 sales（sales01）。</summary>
+    private Task OpenSalesAsync() => _rig.OpenOkAsync("sales", Map(("sales", "sales")));
+
     private async Task<InventoryRig> OpenInventoryAsync() => await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(
         ("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")));
 
@@ -64,7 +67,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         return await c.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = fresh.GetProperty("rowVersion").GetString() });
     }
 
-    /// <summary>一家客戶，CRM 的產業、MES 的信用等級與進銷存的出貨地址都有值。</summary>
+    /// <summary>一家客戶，客戶開發的產業、銷售的信用等級與進銷存的出貨地址都有值。</summary>
     private async Task<long> FullPartnerAsync()
     {
         var (k, fields) = await PartnerSchemaAsync();
@@ -83,35 +86,35 @@ public class BuiltInAppsRuntimeTests : IDisposable
     public async Task ContributedFields_OnlyShowToTheGroupsOfTheAppThatContributedThem()
     {
         await OpenCrmAsync();
-        await OpenMesAsync();
+        await OpenSalesAsync();
         await OpenInventoryAsync();
         var (k, _) = await PartnerSchemaAsync();
         var id = await FullPartnerAsync();
 
         var buyer = await ValuesSeenAsync(_rig.App.AsUser(Buyer), id);
-        buyer.Should().Contain([k["名稱"], k["出貨地址"]]).And.NotContain([k["產業"], k["信用等級"], k["網站"]], "採購看不到 CRM 的產業與 MES 的信用等級");
+        buyer.Should().Contain([k["名稱"], k["出貨地址"]]).And.NotContain([k["產業"], k["信用等級"], k["網站"]], "採購看不到客戶開發的產業與銷售的信用等級");
 
         var sales = await ValuesSeenAsync(_rig.App.AsUser(MesSales), id);
-        sales.Should().Contain([k["名稱"], k["信用等級"]]).And.NotContain([k["出貨地址"], k["產業"]], "MES 業務看不到進銷存的出貨地址與 CRM 的產業");
+        sales.Should().Contain([k["名稱"], k["信用等級"]]).And.NotContain([k["出貨地址"], k["產業"]], "銷售業務看不到進銷存的出貨地址與客戶開發的產業");
     }
 
     [Fact]
-    public async Task ClosingMes_TakesBackTheMesSalesWrites_AndFreezesTheCreditLevel_WhileCrmKeepsThePartnerOpen()
+    public async Task ClosingSales_TakesBackTheSalesWrites_AndFreezesTheCreditLevel_WhileCrmKeepsThePartnerOpen()
     {
         await OpenCrmAsync();
-        await OpenMesAsync();
+        await OpenSalesAsync();
         var (k, fields) = await PartnerSchemaAsync();
         var id = await FullPartnerAsync();
         var sales = _rig.App.AsUser(MesSales);
 
-        (await PutPartnerAsync(sales, id, new() { [k["電話"]] = "02-5550-1000" })).StatusCode.Should().Be(HttpStatusCode.OK, "MES 業務可以修改往來對象");
+        (await PutPartnerAsync(sales, id, new() { [k["電話"]] = "02-5550-1000" })).StatusCode.Should().Be(HttpStatusCode.OK, "銷售業務可以修改往來對象");
 
-        await _rig.CloseOkAsync("production");
+        await _rig.CloseOkAsync("sales");
         _rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "CRM 還在用");
 
-        (await PutPartnerAsync(sales, id, new() { [k["電話"]] = "02-5550-2000" })).StatusCode.Should().Be(HttpStatusCode.Forbidden, "權限隨 MES 關閉收回");
+        (await PutPartnerAsync(sales, id, new() { [k["電話"]] = "02-5550-2000" })).StatusCode.Should().Be(HttpStatusCode.Forbidden, "權限隨銷售關閉收回");
         var frozen = await PutPartnerAsync(_rig.Admin, id, new() { [k["信用等級"]] = OptionOf(fields, "信用等級", "B") });
-        frozen.StatusCode.Should().Be(HttpStatusCode.Conflict, "信用等級是已關閉的 MES 的欄位，管理員也不能改");
+        frozen.StatusCode.Should().Be(HttpStatusCode.Conflict, "信用等級是已關閉的銷售的欄位，管理員也不能改");
         (await PutPartnerAsync(_rig.Admin, id, new() { [k["信用等級"]] = OptionOf(fields, "信用等級", "A"), [k["電話"]] = "02-5550-3000" }))
             .StatusCode.Should().Be(HttpStatusCode.OK, "值不變的凍結欄位照常通過");
     }
@@ -304,10 +307,11 @@ public class BuiltInAppsRuntimeTests : IDisposable
     }
 
     [Fact]
-    public async Task CrmSales_ReadingAPartner_DoesNotSeeWhatMesAndInventoryContributed()
+    public async Task CrmSales_ReadingAPartner_DoesNotSeeWhatSalesAndInventoryContributed()
     {
         await OpenCrmForSalesAsync();
-        // MES 與進銷存的群組都不對應到 sales01 所在、有往來對象權限的群組
+        // 銷售、生產與進銷存的群組都不對應到 sales01 所在、有往來對象權限的群組
+        await _rig.OpenOkAsync("sales", Map(("sales", "floor")));
         await _rig.OpenOkAsync("production", Map(("sales", "floor")));
         await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(
             ("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "floor")));

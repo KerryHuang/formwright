@@ -223,12 +223,12 @@ public class AppUpgradePreviewApiTests : IDisposable
             var app = db.Set<App>().Single(a => a.Key == "crm");
             var bindings = await scope.ServiceProvider.GetRequiredService<Domain.Repositories.Dynamic.IAppRepository>().GetBindingsAsync(app.Id, default);
             var field = db.Set<Field>().Single(f => f.Id == bindings.Fields["opportunity.fromLead"]);
-            field.Config = field.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, "crm-quote") };
+            field.Config = field.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, "crm-campaign") };
             var baseline = db.Set<AppBaseline>().Single(b => b.AppId == app.Id);
             var package = System.Text.Json.Nodes.JsonNode.Parse(baseline.PackageJson)!;
             var fromLead = package["modules"]!.AsArray().Single(m => (string?)m!["code"] == "opportunity")!["blocks"]!.AsArray()
                 .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "fromLead")!;
-            fromLead["config"]!["refTarget"]!["key"] = "quote";
+            fromLead["config"]!["refTarget"]!["key"] = "campaign";
             baseline.PackageJson = package.ToJsonString();
             db.SaveChanges();
         }

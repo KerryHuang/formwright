@@ -148,12 +148,15 @@ public class AppCombinationTests : IDisposable
         var inv = await Open("inventory");
         (await _admin.PostAsJsonAsync($"{Apps}/inventory/close", new { cascade = false })).EnsureSuccessStatusCode();
 
-        var key = KeyOf(mes, "quote");
-        var quote = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records", new
+        var key = KeyOf(mes, "equipment");
+        var equipment = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records", new
         {
-            values = new Dictionary<string, object?> { [await FieldKey(key, "客戶")] = await PartnerAsync(_admin, "宏達科技"), [await FieldKey(key, "報價日期")] = "2026-11-01" }
+            values = new Dictionary<string, object?>
+            {
+                [await FieldKey(key, "設備編號")] = "EQ-1", [await FieldKey(key, "名稱")] = "沖床", [await FieldKey(key, "保養週期（天）")] = 30
+            }
         });
-        quote.StatusCode.Should().Be(HttpStatusCode.Created, await quote.Content.ReadAsStringAsync());
+        equipment.StatusCode.Should().Be(HttpStatusCode.Created, await equipment.Content.ReadAsStringAsync());
         // 品項主檔 MES 還在用、照常可寫；進銷存自己的模組唯讀
         (await CreateItem("MES 還在用的品項")).StatusCode.Should().Be(HttpStatusCode.Created);
         ((int)(await CreateWarehouse(inv, "WH-9", "不該成功")).StatusCode).Should().BeInRange(400, 499);

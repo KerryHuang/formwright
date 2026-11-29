@@ -36,29 +36,28 @@ public class BuiltInAppsMasterTests
         rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
         rig.StatusOf("contact").Should().BeNull("MES 沒有用到聯絡人");
         var blocks = rig.Blocks(Partner);
-        blocks.Select(b => b.Block).Should().Equal("基本資料", "生產");
-        blocks.Last().Fields.Should().Equal("信用等級:Enum:Active", "網站:Url:Active");
+        blocks.Select(b => b.Block).Should().Equal(["基本資料"], "pb2 D-18：生產對往來對象只授權限、不貢獻欄位（信用等級、網站改由銷售貢獻）");
         (await rig.Admin.GetAsync($"{Base}/modules/mes-customer-info")).StatusCode.Should().Be(HttpStatusCode.NotFound, "客戶擴充模組已移除");
     }
 
     [Fact]
-    public async Task MesQuotes_TakeCustomersOrBoth_NotSuppliers()
+    public async Task SalesQuotes_TakeCustomersOrBoth_NotSuppliers()
     {
         using var rig = new SharedMasterRig();
-        var mes = await rig.OpenOkAsync("production", NoGroups);
-        var q = await FieldKeys(rig.Admin, Key(mes, "quote"));
+        var sales = await rig.OpenOkAsync("sales", NoGroups);
+        var q = await FieldKeys(rig.Admin, Key(sales, "quote"));
 
         async Task<HttpStatusCode> QuoteFor(long partner) =>
-            (await rig.Admin.PostAsJsonAsync($"{Base}/modules/{Key(mes, "quote")}/records",
+            (await rig.Admin.PostAsJsonAsync($"{Base}/modules/{Key(sales, "quote")}/records",
                 new { values = new Dictionary<string, object> { [q["客戶"]] = partner } })).StatusCode;
 
         (await QuoteFor(await PartnerAsync(rig.Admin, "嵐岳精密"))).Should().Be(HttpStatusCode.Created);
         (await QuoteFor(await PartnerAsync(rig.Admin, "恆展工業", "客戶與供應商"))).Should().Be(HttpStatusCode.Created);
-        (await QuoteFor(await PartnerAsync(rig.Admin, "昌盛鋼鐵", "供應商"))).Should().Be(HttpStatusCode.BadRequest, "供應商不能當 MES 的客戶");
+        (await QuoteFor(await PartnerAsync(rig.Admin, "昌盛鋼鐵", "供應商"))).Should().Be(HttpStatusCode.BadRequest, "供應商不能當報價單的客戶");
     }
 
     [Fact]
-    public async Task ExportingTheBuiltInMes_PutsPartnerInRequiresMasters_AndRebuildsTheMesContribution()
+    public async Task ExportingTheBuiltInMes_PutsPartnerInRequiresMasters_AndContributesNoPartnerFields()
     {
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("production", NoGroups);
@@ -72,15 +71,14 @@ public class BuiltInAppsMasterTests
             .Should().BeEmpty("MES 不依賴任何既有實體");
         requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "item"]);
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain("customer");
-        var contribution = package.GetProperty("contributions").EnumerateArray().Should().ContainSingle().Which;
-        $"{contribution.GetProperty("master").GetString()}/{contribution.GetProperty("module").GetString()}".Should().Be("partner/partner");
-        contribution.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString()).Should().Equal("creditLevel", "website");
+        package.GetProperty("contributions").EnumerateArray().SelectMany(c => c.GetProperty("fields").EnumerateArray())
+            .Should().BeEmpty("pb2 D-18：信用等級、網站改由銷售貢獻");
     }
 
     [Fact]
-    public async Task MesShopFloorGroups_ReadThePartner_ButNotTheSalesOnlyCreditLevelAndWebsite()
+    public async Task ShopFloorGroups_ReadThePartner_ButNotTheSalesOnlyCreditLevelAndWebsite()
     {
-        // 遷移前信用等級、網站在擴充模組 mes-customer-info，只給業務與業務主管；改成貢獻欄位後，生管、現場、品保為了參照標題拿到讀取，不能連帶看到這兩欄
+        // 信用等級、網站只給業務（pb2 起由銷售貢獻）；生管、現場、品保為了參照標題拿到生產給的讀取，不能連帶看到這兩欄
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("production", new
         {
@@ -89,6 +87,7 @@ public class BuiltInAppsMasterTests
                 ["sales"] = new { mode = "map", groupId = rig.GroupId("sales") }, ["floor"] = new { mode = "map", groupId = rig.GroupId("floor") }
             }
         });
+        await rig.OpenOkAsync("sales", new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "map", groupId = rig.GroupId("sales") } } });
         var p = await FieldKeys(rig.Admin, Partner);
         var schema = (await JsonOf(await rig.Admin.GetAsync($"{Base}/modules/{Partner}"))).GetProperty("blocks").EnumerateArray()
             .SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
@@ -220,10 +219,11 @@ public class BuiltInAppsMasterTests
             .Select(f => f.GetProperty("code").GetString()).Should().Equal("shipAddress");
     }
 
-    // ---- 三個內建應用程式的開啟順序（§11.5 最後一點、§15.2「開啟」）----
+    // ---- 內建應用程式的開啟順序（§11.5 最後一點、§15.2「開啟」）----
 
+    /// <summary>對往來對象貢獻欄位的三個（客戶開發、銷售、進銷存）任意排列；生產只授權限、不貢獻欄位（pb2 D-18），固定放最後。</summary>
     public static IEnumerable<object[]> OpeningOrders =>
-        new[] { "crm", "production", "inventory" }.Permutations().Select(o => new object[] { o });
+        new[] { "crm", "sales", "inventory" }.Permutations().Select(o => new object[] { (string[])[.. o, "production"] });
 
     [Theory]
     [MemberData(nameof(OpeningOrders))]
@@ -234,13 +234,13 @@ public class BuiltInAppsMasterTests
         await rig.AssertIntegrityAsync();
 
         var partner = rig.Blocks(Partner);
-        partner.Select(b => b.Block).Should().Equal(["基本資料", "客戶開發", "進銷存", "生產"], "基本區塊在前，貢獻區塊依應用程式 id（crm、inventory、production）排序");
+        partner.Select(b => b.Block).Should().Equal(["基本資料", "客戶開發", "進銷存", "銷售"], "基本區塊在前，貢獻區塊依應用程式 id（crm、inventory、sales）排序；生產沒有欄位，不成區塊");
         partner[0].Fields.Should().Equal("編號:AutoNumber:Active", "名稱:Text:Active", "角色:Enum:Active", "統一編號:Text:Active", "電話:Phone:Active",
             "Email:Email:Active", "地址:Text:Active", "負責人:User:Active", "銷售付款條件:Text:Active", "採購付款條件:Text:Active", "啟用:Boolean:Active");
         partner[1].Fields.Should().Equal("產業:Enum:Active", "來源潛在客戶:Reference:Active");
         partner[2].Fields.Should().Equal("出貨地址:Text:Active");
         partner[3].Fields.Should().Equal("信用等級:Enum:Active", "網站:Url:Active");
-        rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("CRM 與進銷存對聯絡人只授予權限");
+        rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("客戶開發、銷售與進銷存對聯絡人只授予權限");
         rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(3);
     }
 }

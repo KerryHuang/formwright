@@ -20,6 +20,8 @@ public class AppUpgradeMasterTests
 {
     private const string Partner = BuiltInMasterTests.Partner;
     private const string Older = "1.0.0";
+    /// <summary>銷售積木包現版是 1.0.0，比它舊才有升級可看。</summary>
+    private const string SalesOlder = "0.9.0";
 
     private static async Task<JsonElement> PreviewAsync(SharedMasterRig rig, string key = "crm", object? body = null)
     {
@@ -79,8 +81,8 @@ public class AppUpgradeMasterTests
         baseline.PackageJson = node.ToJsonString();
     });
 
-    private static Task<HttpResponseMessage> ApplyAsync(SharedMasterRig rig, JsonElement preview, string[] items, object masters) =>
-        rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade",
+    private static Task<HttpResponseMessage> ApplyAsync(SharedMasterRig rig, JsonElement preview, string[] items, object masters, string app = "crm") =>
+        rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{app}/upgrade",
             new { token = preview.GetProperty("token").GetString(), items, masters });
 
     private static string Category(JsonElement section, string id) =>
@@ -250,13 +252,13 @@ public class AppUpgradeMasterTests
     public async Task SkippedMasterItem_NeededByTheApp_IsListedAndCanBeTakenBack_A71()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
         const string Skip = "field:partner.address", Dep = "master:partner/field:partner.address";
         SkipAddress(rig);
         var partnerVersion = rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion);
         var partnerBaseline = rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "partner").Id).PackageJson);
 
-        var preview = await PreviewAsync(rig);
+        var preview = await PreviewAsync(rig, "sales");
         var master = MasterOf(preview);
         master.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().Equal(Skip);
         Category(master, Skip).Should().Be("skippedBefore");
@@ -264,11 +266,11 @@ public class AppUpgradeMasterTests
         var customerItem = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == "field:quote.customer");
         customerItem.GetProperty("dependsOn").EnumerateArray().Select(d => d.GetString()).Should().Contain(Dep);
 
-        var missing = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]>());
+        var missing = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]>(), "sales");
         missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await missing.Content.ReadAsStringAsync()).Should().Contain(Dep);
 
-        var res = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = [Skip] });
+        var res = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = [Skip] }, "sales");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion).Should().Be(partnerVersion);
         var after = rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "partner").Id));
@@ -277,14 +279,14 @@ public class AppUpgradeMasterTests
         rig.Db(db => db.Set<AppField>().Any(f => f.Name == "partner.address")).Should().BeTrue("地址勾回、建好");
     }
 
-    /// <summary>A71 的情境：往來對象前進時略過了「地址」（SkippedJson 有它、現況沒有），CRM 舊版的報價單客戶欄位不帶地址。</summary>
+    /// <summary>A71 的情境：往來對象前進時略過了「地址」（SkippedJson 有它、現況沒有），銷售舊版的報價單客戶欄位不帶地址（pb2 報價單從 CRM 搬到銷售）。</summary>
     private static void SkipAddress(SharedMasterRig rig)
     {
         const string Skip = "field:partner.address";
         rig.Db(db =>
         {
             var partner = db.Set<App>().Single(a => a.Key == "partner");
-            var crm = db.Set<App>().Single(a => a.Key == "crm");
+            var crm = db.Set<App>().Single(a => a.Key == "sales");
             var address = db.Set<AppField>().Single(f => f.AppId == partner.Id && f.Name == "partner.address");
             var addressId = address.FieldId;
             var customerId = db.Set<AppField>().Single(f => f.AppId == crm.Id && f.Name == "quote.customer").FieldId;
@@ -294,7 +296,7 @@ public class AppUpgradeMasterTests
             db.Set<Field>().Remove(db.Set<Field>().Single(f => f.Id == addressId));
             db.Set<AppBaseline>().Single(b => b.AppId == partner.Id).SkippedJson =
                 JsonSerializer.Serialize(new[] { new { Id = Skip, Props = new Dictionary<string, object?> { ["type"] = new { Current = (string?)null, New = "text" } } } });
-            crm.PackageVersion = Older;
+            crm.PackageVersion = SalesOlder;
             var baseline = db.Set<AppBaseline>().Single(b => b.AppId == crm.Id);
             var node = JsonNode.Parse(baseline.PackageJson)!;
             var map = node["modules"]!.AsArray().Single(m => (string?)m!["code"] == "quote")!["blocks"]!.AsArray()
@@ -311,7 +313,7 @@ public class AppUpgradeMasterTests
     public async Task SkippedOnlyMaster_DoesNotCreateGroups_S3()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
         SkipAddress(rig);
         rig.Db(db =>
         {
@@ -322,10 +324,10 @@ public class AppUpgradeMasterTests
             foreach (var g in db.Set<PermissionGroup>().Where(g => g.Key == "steward")) g.Key = "steward-old";
         });
         var groups = rig.Db(db => db.Set<PermissionGroup>().Count());
-        var preview = await PreviewAsync(rig);
+        var preview = await PreviewAsync(rig, "sales");
         MasterOf(preview).GetProperty("groups").GetArrayLength().Should().Be(0);
 
-        var res = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = ["field:partner.address"] });
+        var res = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = ["field:partner.address"] }, "sales");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         rig.Db(db => db.Set<PermissionGroup>().Count()).Should().Be(groups, "畫面沒得選的群組不建");
     }
@@ -385,12 +387,12 @@ public class AppUpgradeMasterTests
     public async Task AppItemNeedsANewMasterField_TickingOnlyTheAppItemIs400_A47()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
         const string Added = "field:partner.address", Dep = "master:partner/field:partner.address";
         rig.Db(db =>
         {
             var partner = db.Set<App>().Single(a => a.Key == "partner");
-            var crm = db.Set<App>().Single(a => a.Key == "crm");
+            var crm = db.Set<App>().Single(a => a.Key == "sales");
             var address = db.Set<AppField>().Single(f => f.AppId == partner.Id && f.Name == "partner.address");
             var addressId = address.FieldId;
             var customerId = db.Set<AppField>().Single(f => f.AppId == crm.Id && f.Name == "quote.customer").FieldId;
@@ -405,7 +407,7 @@ public class AppUpgradeMasterTests
             var fields = pn["modules"]![0]!["blocks"]![0]!["fields"]!.AsArray();
             fields.Remove(fields.Single(f => (string?)f!["code"] == "address"));
             partnerBaseline.PackageJson = pn.ToJsonString();
-            crm.PackageVersion = Older;
+            crm.PackageVersion = SalesOlder;
             var baseline = db.Set<AppBaseline>().Single(b => b.AppId == crm.Id);
             var node = JsonNode.Parse(baseline.PackageJson)!;
             var map = node["modules"]!.AsArray().Single(m => (string?)m!["code"] == "quote")!["blocks"]!.AsArray()
@@ -414,17 +416,17 @@ public class AppUpgradeMasterTests
             baseline.PackageJson = node.ToJsonString();
         });
 
-        var preview = await PreviewAsync(rig);
+        var preview = await PreviewAsync(rig, "sales");
         Category(MasterOf(preview), Added).Should().Be("added");
         var customerItem = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == "field:quote.customer");
         customerItem.GetProperty("dependsOn").EnumerateArray().Select(d => d.GetString()).Should().Contain(Dep);
 
-        var missing = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = [] });
+        var missing = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = [] }, "sales");
         missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await missing.Content.ReadAsStringAsync()).Should().Contain("items.field:quote.customer").And.Contain(Dep);
         rig.Db(db => db.Set<AppField>().Any(f => f.Name == "partner.address")).Should().BeFalse("400 不寫任何東西");
 
-        var res = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = [Added] });
+        var res = await ApplyAsync(rig, preview, ["field:quote.customer"], new Dictionary<string, string[]> { ["partner"] = [Added] }, "sales");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         rig.Db(db => db.Set<AppField>().Any(f => f.Name == "partner.address")).Should().BeTrue();
     }
@@ -674,11 +676,11 @@ public class AppUpgradeMasterTests
     public async Task AppItemNeedsADefaultOffMasterItem_IsDefaultOffToo_S1()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
         rig.Db(db =>
         {
             var partner = db.Set<App>().Single(a => a.Key == "partner");
-            var crm = db.Set<App>().Single(a => a.Key == "crm");
+            var crm = db.Set<App>().Single(a => a.Key == "sales");
             var address = db.Set<AppField>().Single(f => f.AppId == partner.Id && f.Name == "partner.address");
             var addressId = address.FieldId;
             var customerId = db.Set<AppField>().Single(f => f.AppId == crm.Id && f.Name == "quote.customer").FieldId;
@@ -691,7 +693,7 @@ public class AppUpgradeMasterTests
             var pn = JsonNode.Parse(partnerBaseline.PackageJson)!;
             pn["manifest"]!["version"] = Older;
             partnerBaseline.PackageJson = pn.ToJsonString();
-            crm.PackageVersion = Older;
+            crm.PackageVersion = SalesOlder;
             var baseline = db.Set<AppBaseline>().Single(b => b.AppId == crm.Id);
             var node = JsonNode.Parse(baseline.PackageJson)!;
             var map = node["modules"]!.AsArray().Single(m => (string?)m!["code"] == "quote")!["blocks"]!.AsArray()
@@ -700,7 +702,7 @@ public class AppUpgradeMasterTests
             baseline.PackageJson = node.ToJsonString();
         });
 
-        var preview = await PreviewAsync(rig);
+        var preview = await PreviewAsync(rig, "sales");
         var address = MasterOf(preview).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == "field:partner.address");
         address.GetProperty("category").GetString().Should().Be("customerDeleted");
         address.GetProperty("defaultSelected").GetBoolean().Should().BeFalse();

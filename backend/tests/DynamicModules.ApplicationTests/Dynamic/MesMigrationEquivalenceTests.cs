@@ -6,6 +6,7 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// <summary>
 /// 四個舊範本（tests/Fixtures/templates）併入「生產」套件（apps/production.app.json）時沒有丟東西：
 /// 每個模組、區塊、欄位（型別與設定）、選項、規則、檢視、權限逐項等價，只允許設計文件 §4.2 列出的改動（白名單）。
+/// pb2 起訂單與明細搬到銷售積木包（以客戶開發的報價、訂單為準重組，不再逐項等價），品質異常的訂單改成整合欄位，客戶的貢獻欄位改由銷售貢獻。
 /// </summary>
 public class MesMigrationEquivalenceTests
 {
@@ -13,6 +14,7 @@ public class MesMigrationEquivalenceTests
 
     // 白名單：舊範本只有 zh-TW、en-US，套件另外補了 th、vi（機器翻譯），這裡去掉再比
     private static readonly JsonNode Mes = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "production.app.json")));
+    private static readonly JsonNode Sales = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "sales.app.json")));
 
     private static JsonNode StripAddedLocales(JsonNode node)
     {
@@ -45,13 +47,16 @@ public class MesMigrationEquivalenceTests
     }
 
     // 白名單（設計 §4.2）：這些欄位的型別／設定允許不同，或套件多出來的欄位／規則／權限
-    private static readonly HashSet<string> ChangedFields =
-        ["line.unit"];                                                                            // 下拉改文字：轉換不能複製下拉
+    private static readonly HashSet<string> ChangedFields = [];
     // 只改參照目標（s2d-0 設備參照改指 MES 自己的模組 equipment）：型別、其他設定、選項照比，refTarget 斷言等於預期值
     private static readonly Dictionary<string, (string Kind, string Key)> RetargetedRefs =
-        new() { ["repair.equipment"] = ("module", "equipment"), ["care.equipment"] = ("module", "equipment"), ["order.customer"] = ("module", "partner") };
+        new() { ["repair.equipment"] = ("module", "equipment"), ["care.equipment"] = ("module", "equipment") };
     // 改指共用主檔的參照（s2d-1f）：目標帶主檔 id，另加角色守衛（只收客戶或兩者）
-    private static readonly Dictionary<string, string> MasterRefs = new() { ["order.customer"] = "partner" };
+    private static readonly Dictionary<string, string> MasterRefs = [];
+    // pb2：訂單與明細搬到銷售積木包（模組代號 order、order-line）
+    private static readonly Dictionary<string, string> MovedToSales = new() { ["order"] = "order", ["line"] = "order-line" };
+    // pb2：參照訂單的欄位改成生產 fromSales 整合的欄位（標籤、型別不變，參照目標改指銷售訂單）
+    private static readonly HashSet<string> MovedToIntegration = ["quality.order"];
     // 客戶擴充模組移除（s2d-1f，共用主檔設計 §11.2）：欄位變 MES 在往來對象上的貢獻欄位，或併入往來對象的基本欄位（舊代號 → 基本欄位代號）
     private const string MovedToMaster = "customer";
     private static readonly Dictionary<string, string> MergedIntoBaseFields =
@@ -60,17 +65,14 @@ public class MesMigrationEquivalenceTests
     private static readonly HashSet<string> RehomedModules = ["equipment"];
     // 舊範本沒有分區、選單歸到「自訂功能」的模組，套件補上分區：只比對期望的新值
     private static readonly Dictionary<string, string> AddedSections = new() { ["part"] = "設備" };
-    // CRM 與 MES 同時開啟時選單同名，由選單自動加積木包名稱區別，模組名不帶後綴（使用者 2026-11-28 裁決）：只比對期望的新繁中名稱
-    private static readonly Dictionary<string, string> RenamedModules = new() { ["order"] = "訂單", ["quote"] = "報價單" };
     // 選單分組併入通用名稱（導覽首頁設計 §3）：只比對期望的新繁中分組
-    private static readonly Dictionary<string, string> RenamedSections = new() { ["order"] = "銷售", ["quote"] = "銷售", ["quality"] = "品管" };
+    private static readonly Dictionary<string, string> RenamedSections = new() { ["quality"] = "品管" };
     private static readonly HashSet<string> AddedFields =
-        ["order.fromQuote", "order.qualityCount", "line.sourceLine", "quality.workOrder",      // 追溯、彙總、掛工令
-         "equipment.no", "equipment.name",                                                                 // 設備自己的編號與名稱（s2d-0）
-         "line.item"];                                                                                    // 明細參照品項主檔（pb0）
+        ["quality.workOrder",                                                                    // 掛工令
+         "equipment.no", "equipment.name"];                                                      // 設備自己的編號與名稱（s2d-0）
     private static readonly Dictionary<string, string[]> AddedPermissionGroups =
-        new() { ["order"] = ["planner", "qa"], ["quality"] = ["planner"] };                      // 原本 Demo 用指令補的權限、生管可讀
-    private static readonly HashSet<string> DroppedRules = ["order:readOnly:*"];                 // 整單唯讀規則改由狀態機的唯讀狀態達成
+        new() { ["quality"] = ["planner"] };                                                     // 生管可讀
+    private static readonly HashSet<string> DroppedRules = [];
 
     private static string RuleId(string module, JsonNode r) =>
         $"{module}:{(string)r["kind"]!}:{string.Join(',', r["targets"]!.AsArray().Select(t => (string)t!))}";
@@ -90,6 +92,12 @@ public class MesMigrationEquivalenceTests
                 CustomerFields_AreContributedOrMergedIntoThePartner(old);
                 continue;
             }
+            if (MovedToSales.TryGetValue(code, out var salesCode))
+            {
+                Mes["modules"]!.AsArray().Should().NotContain(m => (string)m!["code"]! == code, $"{code} 搬到銷售");
+                Sales["modules"]!.AsArray().Should().Contain(m => (string)m!["code"]! == salesCode, $"{code} 在銷售叫 {salesCode}");
+                continue;
+            }
             var now = MesModule(code);
 
             var rehomed = RehomedModules.Contains(code);
@@ -100,8 +108,6 @@ public class MesMigrationEquivalenceTests
                     old[prop].Should().BeNull($"{code} 舊範本沒有分區");
                     ((string?)now[prop]?["zh-TW"]).Should().Be(section, $"{code}.{prop}");
                 }
-                else if (prop == "name" && RenamedModules.TryGetValue(code, out var renamed))
-                    ((string?)now[prop]?["zh-TW"]).Should().Be(renamed, $"{code}.{prop}");
                 else if (prop == "section" && RenamedSections.TryGetValue(code, out var renamedSection))
                     ((string?)now[prop]?["zh-TW"]).Should().Be(renamedSection, $"{code}.{prop}");
                 else if (prop == "section")
@@ -126,6 +132,16 @@ public class MesMigrationEquivalenceTests
                 foreach (var oldField in oldBlock["fields"]!.AsArray())
                 {
                     var fieldCode = (string)oldField!["code"]!;
+                    if (MovedToIntegration.Contains($"{code}.{fieldCode}"))
+                    {
+                        var integrated = Mes["integrations"]!.AsArray().SelectMany(i => i!["fields"]!.AsArray())
+                            .Single(f => (string)f!["module"]! == code && (string)f["code"]! == fieldCode)!;
+                        Same(oldField["label"], integrated["label"]).Should().BeTrue($"{code}.{fieldCode} 標籤");
+                        Same(oldField["type"], integrated["type"]).Should().BeTrue($"{code}.{fieldCode} 型別");
+                        ((string?)integrated["config"]?["refTarget"]?["app"]).Should().Be("sales", $"{code}.{fieldCode} 參照銷售訂單");
+                        nowFields.Should().NotContainKey(fieldCode, $"{code}.{fieldCode} 不再是生產自己的欄位");
+                        continue;
+                    }
                     var nowField = nowFields[fieldCode]!;
                     Same(oldField!["label"], nowField["label"]).Should().BeTrue($"{code}.{fieldCode} 標籤");
                     if (ChangedFields.Contains($"{code}.{fieldCode}")) continue;
@@ -160,8 +176,12 @@ public class MesMigrationEquivalenceTests
             nowRules.Should().HaveCount(expectedRules.Count, $"{code} 規則數");
             for (var i = 0; i < expectedRules.Count; i++) Same(expectedRules[i], nowRules[i]).Should().BeTrue($"{code} 規則 {i}");
 
-            // 檢視
-            Same(old["views"], now["views"]).Should().BeTrue($"{code} 檢視");
+            // 檢視（搬成整合欄位的欄位不再是檢視的欄，pb2 設計：品質異常兩個檢視拿掉訂單）
+            var oldViews = old["views"]?.DeepClone();
+            foreach (var view in oldViews?.AsArray() ?? [])
+                if (view?["columns"] is JsonArray columns)
+                    foreach (var c in columns.Where(c => MovedToIntegration.Contains($"{code}.{(string?)c}")).ToList()) columns.Remove(c);
+            Same(oldViews, now["views"]).Should().BeTrue($"{code} 檢視");
 
             // 權限：舊的每一筆都在，多出來的只能是白名單的群組
             var nowPerms = now["permissions"]!.AsArray();
@@ -176,7 +196,9 @@ public class MesMigrationEquivalenceTests
     private static void CustomerFields_AreContributedOrMergedIntoThePartner(JsonObject old)
     {
         Mes["modules"]!.AsArray().Should().NotContain(m => (string)m!["code"]! == MovedToMaster, "客戶擴充模組已移除");
-        var contribution = Mes["contributions"]!.AsArray().Select(c => c!).Single(c => (string)c["master"]! == "partner");
+        // pb2：信用等級、網站改由銷售貢獻，生產的往來對象貢獻沒有欄位
+        Mes["contributions"]!.AsArray().Single(c => (string)c!["master"]! == "partner")!["fields"]!.AsArray().Should().BeEmpty();
+        var contribution = Sales["contributions"]!.AsArray().Select(c => c!).Single(c => (string)c["master"]! == "partner");
         var contributed = contribution["fields"]!.AsArray().ToDictionary(f => (string)f!["code"]!);
         var partner = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "partner.app.json")));
         var baseFields = partner["modules"]![0]!["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray()).ToDictionary(f => (string)f!["code"]!);
@@ -199,7 +221,9 @@ public class MesMigrationEquivalenceTests
     [Fact]
     public void LineUnit_IsNowFreeText_BecauseConversionsCannotCopyDropdowns()
     {
-        var unit = MesModule("line")["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string)f!["code"]! == "unit")!;
+        // pb2：訂單明細在銷售積木包，單位仍是文字
+        var unit = Sales["modules"]!.AsArray().Single(m => (string)m!["code"]! == "order-line")!["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string)f!["code"]! == "unit")!;
         ((string)unit["type"]!).Should().Be("text");
     }
 

@@ -31,19 +31,19 @@ public class AppUpgradeApplyTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private async Task OpenCrmAsync()
+    private async Task OpenCrmAsync(string app = "crm")
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", CrmMasterTests.CrmBody);
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/{app}/open", app == "sales" ? CrmMasterTests.SalesBody : CrmMasterTests.CrmBody);
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
-    /// <summary>基準與現況一起改：DB 動作由 db 回呼做、基準 JSON 由 package 回呼改；版號改成 1.0.0。</summary>
-    private async Task SimulateOldAsync(Action<DynamicDbContext, AppBindings>? db = null, Action<JsonNode>? package = null)
+    /// <summary>基準與現況一起改：DB 動作由 db 回呼做、基準 JSON 由 package 回呼改；版號改成比現版舊（CRM 1.0.0、銷售 0.9.0）。</summary>
+    private async Task SimulateOldAsync(Action<DynamicDbContext, AppBindings>? db = null, Action<JsonNode>? package = null, string appKey = "crm")
     {
         using var scope = _app.Services.CreateScope();
         var ctx = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-        var app = ctx.Set<App>().Single(a => a.Key == "crm");
-        app.PackageVersion = "1.0.0";
+        var app = ctx.Set<App>().Single(a => a.Key == appKey);
+        app.PackageVersion = appKey == "sales" ? "0.9.0" : "1.0.0";
         var bindings = await scope.ServiceProvider.GetRequiredService<IAppRepository>().GetBindingsAsync(app.Id, default);
         db?.Invoke(ctx, bindings);
         if (package is not null)
@@ -78,15 +78,17 @@ public class AppUpgradeApplyTests : IDisposable
             options.Remove(options.Single(o => (string?)o!["code"] == "online"));
         });
 
-    private async Task<JsonElement> PreviewAsync(object? body = null)
+    private async Task<JsonElement> PreviewAsync(object? body = null, string app = "crm")
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/crm/upgrade/preview", body ?? new { });
+        var res = await _admin.PostAsJsonAsync($"{Apps}/{app}/upgrade/preview", body ?? new { });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         return await JsonOf(res);
     }
 
-    private Task<HttpResponseMessage> ApplyAsync(string token, params string[] items) =>
-        _admin.PostAsJsonAsync($"{Apps}/crm/upgrade", new { token, items });
+    private Task<HttpResponseMessage> ApplyAsync(string token, params string[] items) => ApplyToAsync("crm", token, items);
+
+    private Task<HttpResponseMessage> ApplyToAsync(string app, string token, params string[] items) =>
+        _admin.PostAsJsonAsync($"{Apps}/{app}/upgrade", new { token, items });
 
     private static JsonElement Item(JsonElement preview, string id) =>
         preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id);
@@ -192,15 +194,15 @@ public class AppUpgradeApplyTests : IDisposable
         (await res.Content.ReadAsStringAsync()).Should().Contain("groupMap.sales");
     }
 
-    /// <summary>rf1 RF-08：1.4.0 開啟的 CRM 套用更新，看得到報價單、訂單的聯絡人欄位；套用後上層過濾與轉換複製都接好。</summary>
+    /// <summary>rf1 RF-08：舊版開啟的銷售套用更新（pb2 報價單、訂單從 CRM 搬到銷售），看得到報價單、訂單的聯絡人欄位；套用後上層過濾與轉換複製都接好。</summary>
     [Fact]
     public async Task Apply_ContactFields_AreListed_AndWiredToTheCustomer()
     {
-        await OpenCrmAsync();
+        await OpenCrmAsync("sales");
         await SimulateOldAsync(
             (db, b) =>
             {
-                var conversion = db.Set<Conversion>().Single(c => c.Key == "crm-quote-to-order");
+                var conversion = db.Set<Conversion>().Single(c => c.Key == "sales-quote-to-order");
                 var from = b.Fields["quote.contact"];
                 var header = conversion.Definition.Header;
                 conversion.Definition = conversion.Definition with { Header = header with { Copy = header.Copy.Where(x => x.From != from).ToList() } };
@@ -218,19 +220,20 @@ public class AppUpgradeApplyTests : IDisposable
                     var block = p["modules"]!.AsArray().Single(m => (string?)m!["code"] == module)!["blocks"]![0]!["fields"]!.AsArray();
                     block.Remove(block.Single(f => (string?)f!["code"] == "contact"));
                 }
-                var copy = p["conversions"]!.AsArray().Single(c => (string?)c!["code"] == "crm-quote-to-order")!["header"]!["copy"]!.AsArray();
+                var copy = p["conversions"]!.AsArray().Single(c => (string?)c!["code"] == "sales-quote-to-order")!["header"]!["copy"]!.AsArray();
                 copy.Remove(copy.Single(c => (string?)c!["from"] == "quote.contact"));
-            });
+            },
+            "sales");
 
-        var preview = await PreviewAsync();
-        string[] ids = ["field:quote.contact", "field:order.contact", "conversion:crm-quote-to-order"];
+        var preview = await PreviewAsync(app: "sales");
+        string[] ids = ["field:quote.contact", "field:order.contact", "conversion:sales-quote-to-order"];
         foreach (var id in ids) Item(preview, id).GetProperty("applicable").GetBoolean().Should().BeTrue(preview.ToString());
-        var res = await ApplyAsync(preview.GetProperty("token").GetString()!, ids);
+        var res = await ApplyToAsync("sales", preview.GetProperty("token").GetString()!, ids);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
 
         using var scope = _app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-        var app = db.Set<App>().Single(a => a.Key == "crm");
+        var app = db.Set<App>().Single(a => a.Key == "sales");
         var bindings = await scope.ServiceProvider.GetRequiredService<IAppRepository>().GetBindingsAsync(app.Id, default);
         foreach (var module in new[] { "quote", "order" })
         {
@@ -239,7 +242,7 @@ public class AppUpgradeApplyTests : IDisposable
             db.Set<Field>().Single(f => f.Id == contact.Config.ParentFilter.TargetFieldId).LabelI18n.Values
                 .Single(v => v.Key == "zh-TW").Value.Should().Be("目前公司");
         }
-        db.Set<Conversion>().Single(c => c.Key == "crm-quote-to-order").Definition.Header.Copy
+        db.Set<Conversion>().Single(c => c.Key == "sales-quote-to-order").Definition.Header.Copy
             .Should().Contain(new FillMapping(bindings.Fields["quote.contact"], bindings.Fields["order.contact"]));
     }
 

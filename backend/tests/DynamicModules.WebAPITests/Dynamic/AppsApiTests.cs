@@ -85,7 +85,7 @@ public class AppsApiTests : IDisposable
         (await JsonOf(await _admin.GetAsync(Apps))).GetArrayLength().Should().Be(0);
         // 出貨的內建套件（CRM、進銷存）只是「可開啟」，沒開之前不產生任何模組或選單
         var packages = await JsonOf(await _admin.GetAsync($"{Apps}/packages"));
-        packages.EnumerateArray().Select(p => p.GetProperty("id").GetString()).Should().Equal("crm", "event-registration", "inventory", "production", "quality-inspection");
+        packages.EnumerateArray().Select(p => p.GetProperty("id").GetString()).Should().Equal("crm", "event-registration", "inventory", "production", "quality-inspection", "sales");
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().Be(0);
         (await _admin.GetAsync($"{Base}/reports/catalog")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await _admin.GetAsync($"{Base}/modules")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -832,7 +832,7 @@ public class AppsApiTests : IDisposable
         var res = await _admin.SendAsync(req);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var names = (await JsonOf(res)).GetProperty("reports").EnumerateArray().Select(r => r.GetProperty("name").GetString()).ToList();
-        names.Should().BeEquivalentTo("Opportunities by stage", "Order amount by salesperson (excl. tax)");
+        names.Should().BeEquivalentTo(["Opportunities by stage"], "pb2：各業務訂單金額隨訂單搬到銷售積木包");
     }
 
     [Fact]

@@ -8,8 +8,9 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 出貨的內建應用程式「客戶開發」（apps/crm.app.json）：從空系統開啟，走完 潛在客戶 → 客戶＋商機 → 報價 → 訂單，
-/// 以及列印、併發轉換、關閉／重開。程式碼裡沒有任何 CRM 專用邏輯，這些行為全來自套件宣告。
+/// 出貨的內建應用程式「客戶開發」（apps/crm.app.json）與「銷售」（apps/sales.app.json，pb2 起報價單、訂單在這裡）：
+/// 從空系統開啟，走完 潛在客戶 → 客戶＋商機 → 報價 → 訂單，以及列印、併發轉換、關閉／重開。
+/// 程式碼裡沒有任何 CRM 或銷售專用邏輯，這些行為全來自套件宣告。
 /// </summary>
 public class CrmSalesAppTests : IDisposable
 {
@@ -27,11 +28,27 @@ public class CrmSalesAppTests : IDisposable
         groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" }, ["manager"] = new { mode = "create" } }
     };
 
-    private async Task<JsonElement> OpenCrm()
+    private static readonly object CreateSalesGroups = new
     {
-        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", CreateGroups);
+        groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" }, ["manager"] = new { mode = "create" }, ["viewer"] = new { mode = "create" } }
+    };
+
+    private async Task<JsonElement> OpenOnly(string id, object body)
+    {
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", body);
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
         return await JsonOf(opened);
+    }
+
+    /// <summary>
+    /// 開客戶開發與銷售（pb2 起報價單、訂單在銷售積木包），回傳兩邊模組合在一起的清單，<see cref="Key"/> 用模組代號跨兩個應用程式查。
+    /// </summary>
+    private async Task<JsonElement> OpenCrm()
+    {
+        var crm = await OpenOnly("crm", CreateGroups);
+        var sales = await OpenOnly("sales", CreateSalesGroups);
+        var modules = crm.GetProperty("modules").EnumerateArray().Concat(sales.GetProperty("modules").EnumerateArray()).ToList();
+        return JsonSerializer.SerializeToElement(new { modules });
     }
 
     [Fact]
@@ -121,8 +138,8 @@ public class CrmSalesAppTests : IDisposable
             {
                 [quoteLine] =
                 [
-                    new { values = new Dictionary<string, object> { [ql["產品"]] = p1, [ql["數量"]] = 10, [ql["單價"]] = 1200 } },
-                    new { values = new Dictionary<string, object> { [ql["產品"]] = p2, [ql["數量"]] = 10, [ql["單價"]] = 5000 } },
+                    new { values = new Dictionary<string, object> { [ql["品項"]] = p1, [ql["數量"]] = 10, [ql["單價"]] = 1200 } },
+                    new { values = new Dictionary<string, object> { [ql["品項"]] = p2, [ql["數量"]] = 10, [ql["單價"]] = 5000 } },
                 ]
             }
         });
@@ -140,11 +157,17 @@ public class CrmSalesAppTests : IDisposable
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().Be(0);
         (await _admin.GetAsync($"{Base}/modules/crm-quote")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        var app = await OpenCrm();
-        app.GetProperty("modules").GetArrayLength().Should().Be(10, "客戶、聯絡人與產品改用共用主檔，不再是 CRM 自己的模組；1.1.0 加了行銷活動，1.2.0 加了設計案與設計圖");
+        var app = await OpenOnly("crm", CreateGroups);
+        app.GetProperty("modules").GetArrayLength().Should().Be(6, "客戶、聯絡人與產品改用共用主檔，不再是 CRM 自己的模組；1.1.0 加了行銷活動，1.2.0 加了設計案與設計圖；pb2 報價單、訂單搬到銷售");
         app.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("crm-"));
         (await JsonOf(await _admin.GetAsync(Apps))).EnumerateArray().Select(a => a.GetProperty("key").GetString())
-            .Should().BeEquivalentTo(["crm", "partner", "contact", "item"], "開 CRM 時自動開啟它用到的共用主檔");
+            .Should().BeEquivalentTo(["crm", "partner", "contact"], "開 CRM 時自動開啟它用到的共用主檔");
+
+        var sales = await OpenOnly("sales", CreateSalesGroups);
+        sales.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString())
+            .Should().BeEquivalentTo(["sales-quote", "sales-quote-line", "sales-order", "sales-order-line"]);
+        (await JsonOf(await _admin.GetAsync(Apps))).EnumerateArray().Select(a => a.GetProperty("key").GetString())
+            .Should().BeEquivalentTo(["crm", "partner", "contact", "sales", "item"], "銷售另外用到品項主檔");
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().BeGreaterThan(0);
     }
 
@@ -219,11 +242,11 @@ public class CrmSalesAppTests : IDisposable
         });
         withCustomer.StatusCode.Should().Be(HttpStatusCode.OK, await withCustomer.Content.ReadAsStringAsync());
         var oppNow = await JsonOf(withCustomer);
-        (await _admin.PostAsJsonAsync(ConvertUrl(oppNow, "crm-opportunity-to-quote"), new { })).StatusCode
+        (await _admin.PostAsJsonAsync(ConvertUrl(oppNow, "sales-opportunity-to-quote"), new { })).StatusCode
             .Should().NotBe(HttpStatusCode.Created, "階段還在初步接觸，不能轉報價");
         var qual = await Transition(_admin, oppNow, op["階段"], await OptionValue(_admin, opportunity, "階段", "需求確認"));
         var prop = await Transition(_admin, qual, op["階段"], await OptionValue(_admin, opportunity, "階段", "提案報價"));
-        var q = await PostOk(_admin, ConvertUrl(prop, "crm-opportunity-to-quote"), new { });
+        var q = await PostOk(_admin, ConvertUrl(prop, "sales-opportunity-to-quote"), new { });
         var qk = await FieldKeys(_admin, quote);
         Str(q, qk["客戶名稱"]).Should().Be("宏達科技", "選客戶後客戶資料由系統帶入");
 
@@ -237,15 +260,15 @@ public class CrmSalesAppTests : IDisposable
             rowVersion = q.GetProperty("rowVersion").GetString(),
             details = new Dictionary<string, object[]>
             {
-                [quoteLine] = [new { values = new Dictionary<string, object> { [qlk["產品"]] = prod, [qlk["數量"]] = 10 } }]
+                [quoteLine] = [new { values = new Dictionary<string, object> { [qlk["品項"]] = prod, [qlk["數量"]] = 10 } }]
             }
         });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
         q = await JsonOf(put);
         var fresh = await JsonOf(await _admin.GetAsync($"{Base}/records/{q.GetProperty("id").GetInt64()}"));
         var lineRow = fresh.GetProperty("details").GetProperty(quoteLine)[0];
-        lineRow.GetProperty("values").GetProperty(qlk["品名"]).GetString().Should().Be("馬達", "選產品後品名由系統帶入");
-        lineRow.GetProperty("values").GetProperty(qlk["單價"]).GetDecimal().Should().Be(3000m, "選產品後單價由系統帶入");
+        lineRow.GetProperty("values").GetProperty(qlk["品名"]).GetString().Should().Be("馬達", "選品項後品名由系統帶入");
+        lineRow.GetProperty("values").GetProperty(qlk["單價"]).GetDecimal().Should().Be(3000m, "選品項後單價由系統帶入");
         lineRow.GetProperty("values").GetProperty(qlk["金額"]).GetDecimal().Should().Be(30000m);
         var pending = await Transition(_admin, fresh, qk["狀態"], await OptionValue(_admin, quote, "狀態", "待核准"));
         var approved = await Transition(_admin, pending, qk["狀態"], await OptionValue(_admin, quote, "狀態", "已核准"));
@@ -260,11 +283,11 @@ public class CrmSalesAppTests : IDisposable
 
         // 報價單 → 訂單：分兩次轉（4 + 6），第三次超過剩餘量被擋
         var lineId = fresh.GetProperty("details").GetProperty(quoteLine)[0].GetProperty("id").GetInt64();
-        var first = await PostOk(_admin, ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 4 } } });
+        var first = await PostOk(_admin, ConvertUrl(approved, "sales-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 4 } } });
         Str(first, o["客戶名稱"]).Should().Be("宏達科技");
         first.GetProperty("values").GetProperty(o["來源報價單"]).GetInt64().Should().Be(approved.GetProperty("id").GetInt64());
-        await PostOk(_admin, ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 6 } } });
-        (await _admin.PostAsJsonAsync(ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 1 } } }))
+        await PostOk(_admin, ConvertUrl(approved, "sales-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 6 } } });
+        (await _admin.PostAsJsonAsync(ConvertUrl(approved, "sales-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 1 } } }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         var firstOrder = await JsonOf(await _admin.GetAsync($"{Base}/records/{first.GetProperty("id").GetInt64()}"));
@@ -295,7 +318,7 @@ public class CrmSalesAppTests : IDisposable
         {
             values = new Dictionary<string, object>
             {
-                [o["客戶"]] = customer, [o["訂單日期"]] = "2026-11-10", [o["狀態"]] = await OptionValue(_admin, order, "狀態", "已確認")
+                [o["客戶"]] = customer, [o["訂單日期"]] = "2026-11-10", [o["狀態"]] = await OptionValue(_admin, order, "狀態", "草稿")
             }
         });
         var picked = await OrderFor(partner.GetProperty("id").GetInt64());
@@ -340,7 +363,7 @@ public class CrmSalesAppTests : IDisposable
             values = new Dictionary<string, object>(), rowVersion = draft.GetProperty("rowVersion").GetString(),
             details = new Dictionary<string, object[]>
             {
-                [Key(app, "quote-line")] = [new { values = new Dictionary<string, object> { [ql["產品"]] = source.GetProperty(ql["產品"]).GetInt64(), [ql["數量"]] = 2, [ql["單價"]] = 100 } }]
+                [Key(app, "quote-line")] = [new { values = new Dictionary<string, object> { [ql["品項"]] = source.GetProperty(ql["品項"]).GetInt64(), [ql["數量"]] = 2, [ql["單價"]] = 100 } }]
             }
         });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
@@ -349,7 +372,7 @@ public class CrmSalesAppTests : IDisposable
         var approved = await Transition(_admin, pending, q["狀態"], await OptionValue(_admin, quoteKey, "狀態", "已核准"));
         var lineId = withLine.GetProperty("details").GetProperty(Key(app, "quote-line"))[0].GetProperty("id").GetInt64();
 
-        var order = await PostOk(_admin, ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 2 } } });
+        var order = await PostOk(_admin, ConvertUrl(approved, "sales-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 2 } } });
 
         order.GetProperty("values").GetProperty(o["聯絡人"]).GetInt64().Should().Be(own);
     }
@@ -364,7 +387,7 @@ public class CrmSalesAppTests : IDisposable
         var q = await FieldKeys(_admin, Key(app, "quote"));
         var customer = quote.GetProperty("values").GetProperty(q["客戶"]).GetInt64();
         var body = new { lines = new[] { new { sourceLineId = lineIds[0], quantity = 4 } } };
-        (await PostOk(_admin, ConvertUrl(quote, "crm-quote-to-order"), body)).GetProperty("id").GetInt64().Should().BePositive("對照：客戶時轉得過");
+        (await PostOk(_admin, ConvertUrl(quote, "sales-quote-to-order"), body)).GetProperty("id").GetInt64().Should().BePositive("對照：客戶時轉得過");
 
         var p = await FieldKeys(_admin, Partner);
         var fresh = await JsonOf(await _admin.GetAsync($"{Base}/records/{customer}"));
@@ -375,7 +398,7 @@ public class CrmSalesAppTests : IDisposable
         });
         flip.StatusCode.Should().Be(HttpStatusCode.OK, await flip.Content.ReadAsStringAsync());
 
-        var res = await _admin.PostAsJsonAsync(ConvertUrl(quote, "crm-quote-to-order"), body);
+        var res = await _admin.PostAsJsonAsync(ConvertUrl(quote, "sales-quote-to-order"), body);
 
         var text = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
@@ -392,7 +415,7 @@ public class CrmSalesAppTests : IDisposable
         await NewPartner("昌盛鋼鐵", role: "供應商");
         async Task<HttpResponseMessage> Import(string customer)
         {
-            var csv = $"{o["客戶"]},{o["訂單日期"]},{o["狀態"]}\r\n{customer},2026-11-10,已確認\r\n";
+            var csv = $"{o["客戶"]},{o["訂單日期"]},{o["狀態"]}\r\n{customer},2026-11-10,草稿\r\n";
             var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(csv));
             file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/csv");
             return await _admin.PostAsync($"{Base}/modules/{order}/import?commit=true",
@@ -451,7 +474,7 @@ public class CrmSalesAppTests : IDisposable
         }));
         var qual = await Transition(_admin, withCustomer, op["階段"], await OptionValue(_admin, opportunity, "階段", "需求確認"));
         var prop = await Transition(_admin, qual, op["階段"], await OptionValue(_admin, opportunity, "階段", "提案報價"));
-        var q = await PostOk(_admin, ConvertUrl(prop, "crm-opportunity-to-quote"), new { });
+        var q = await PostOk(_admin, ConvertUrl(prop, "sales-opportunity-to-quote"), new { });
 
         var prod = await ItemAsync(_admin, "最小品", no: "P-1");
         var put = await _admin.PutAsJsonAsync($"{Base}/records/{q.GetProperty("id").GetInt64()}", new
@@ -459,7 +482,7 @@ public class CrmSalesAppTests : IDisposable
             values = new Dictionary<string, object>(), rowVersion = q.GetProperty("rowVersion").GetString(),
             details = new Dictionary<string, object[]>
             {
-                [quoteLine] = [new { values = new Dictionary<string, object> { [qlk["產品"]] = prod, [qlk["數量"]] = 1 } }]
+                [quoteLine] = [new { values = new Dictionary<string, object> { [qlk["品項"]] = prod, [qlk["數量"]] = 1 } }]
             }
         });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
@@ -467,7 +490,7 @@ public class CrmSalesAppTests : IDisposable
         var pending = await Transition(_admin, fresh, qk["狀態"], await OptionValue(_admin, quote, "狀態", "待核准"));
         var approved = await Transition(_admin, pending, qk["狀態"], await OptionValue(_admin, quote, "狀態", "已核准"));
         var lineId = fresh.GetProperty("details").GetProperty(quoteLine)[0].GetProperty("id").GetInt64();
-        var created = await PostOk(_admin, ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 1 } } });
+        var created = await PostOk(_admin, ConvertUrl(approved, "sales-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 1 } } });
         created.GetProperty("id").GetInt64().Should().BePositive();
     }
 
@@ -486,9 +509,9 @@ public class CrmSalesAppTests : IDisposable
         });
         var pending = await Transition(_admin, draft, q["狀態"], await OptionValue(_admin, quote, "狀態", "待核准"));
 
-        // 把 sales01 放進「業務」群組（開啟時新建的群組）
+        // 把 sales01 放進「銷售業務」群組（開啟銷售時新建的群組）
         var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
-        var sales = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "客戶開發業務");
+        var sales = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "銷售業務");
         var put = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{sales.GetProperty("id").GetInt64()}/members", new { userIds = new[] { "sales01" } });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
 
@@ -531,7 +554,7 @@ public class CrmSalesAppTests : IDisposable
     {
         var t = await OpportunityWithoutCustomer();
 
-        var res = await _admin.GetAsync(InputsUrl(t.Opportunity, "crm-opportunity-to-quote"));
+        var res = await _admin.GetAsync(InputsUrl(t.Opportunity, "sales-opportunity-to-quote"));
 
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var inputs = (await JsonOf(res)).EnumerateArray().ToList();
@@ -550,7 +573,7 @@ public class CrmSalesAppTests : IDisposable
         });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
 
-        var res = await _admin.GetAsync(InputsUrl(await JsonOf(put), "crm-opportunity-to-quote"));
+        var res = await _admin.GetAsync(InputsUrl(await JsonOf(put), "sales-opportunity-to-quote"));
 
         (await JsonOf(res)).GetArrayLength().Should().Be(0);
     }
@@ -575,7 +598,7 @@ public class CrmSalesAppTests : IDisposable
         });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
 
-        var res = await _admin.GetAsync(InputsUrl(t.Opportunity, "crm-opportunity-to-quote"));
+        var res = await _admin.GetAsync(InputsUrl(t.Opportunity, "sales-opportunity-to-quote"));
 
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         (await JsonOf(res)).EnumerateArray().Select(i => i.GetString()).Should().Equal(t.QuoteKeys["客戶"]);
@@ -601,7 +624,7 @@ public class CrmSalesAppTests : IDisposable
         await Grant(t.QuoteModule, read: false, add: true);
         var sales = _app.AsUser("sales01");
 
-        var inputs = await sales.GetAsync(InputsUrl(t.Opportunity, "crm-opportunity-to-quote"));
+        var inputs = await sales.GetAsync(InputsUrl(t.Opportunity, "sales-opportunity-to-quote"));
         var schema = await sales.GetAsync($"{Base}/modules/{t.QuoteModule}/schema");
 
         inputs.StatusCode.Should().Be(HttpStatusCode.OK, await inputs.Content.ReadAsStringAsync());
@@ -614,7 +637,7 @@ public class CrmSalesAppTests : IDisposable
         var t = await OpportunityWithoutCustomer();
         var customerId = await NewCustomer(t.App, "宏達科技");
 
-        var q = await PostOk(_admin, ConvertUrl(t.Opportunity, "crm-opportunity-to-quote"), new
+        var q = await PostOk(_admin, ConvertUrl(t.Opportunity, "sales-opportunity-to-quote"), new
         {
             rowVersion = t.Opportunity.GetProperty("rowVersion").GetString(),
             values = new Dictionary<string, object> { [t.QuoteKeys["客戶"]] = customerId }
@@ -629,7 +652,7 @@ public class CrmSalesAppTests : IDisposable
     {
         var t = await OpportunityWithoutCustomer();
 
-        var res = await _admin.PostAsJsonAsync(ConvertUrl(t.Opportunity, "crm-opportunity-to-quote"),
+        var res = await _admin.PostAsJsonAsync(ConvertUrl(t.Opportunity, "sales-opportunity-to-quote"),
             new { rowVersion = t.Opportunity.GetProperty("rowVersion").GetString() });
 
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
@@ -646,7 +669,7 @@ public class CrmSalesAppTests : IDisposable
 
         foreach (var key in new[] { "crm-lead", "crm-activity" }) (await Section(key)).Should().Be("客戶關係", key);
         foreach (var key in new[] { Partner, BuiltInMasterTests.Contact, ItemModule, StyleModule }) (await Section(key)).Should().Be("主檔", key);
-        foreach (var key in new[] { "crm-opportunity", "crm-quote", "crm-order" }) (await Section(key)).Should().Be("銷售", key);
+        foreach (var key in new[] { "crm-opportunity", "sales-quote", "sales-order" }) (await Section(key)).Should().Be("銷售", key);
     }
 
     [Fact]
@@ -676,7 +699,7 @@ public class CrmSalesAppTests : IDisposable
     {
         var app = await OpenCrm();
         var (approved, lineIds, _, quoteLineKey) = await ApprovedQuote(app);
-        var url = ConvertUrl(approved, "crm-quote-to-order");
+        var url = ConvertUrl(approved, "sales-quote-to-order");
 
         // 每列共 10，同時送 8 個「各轉 4」：最多只能成功 2 個
         var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
@@ -689,7 +712,7 @@ public class CrmSalesAppTests : IDisposable
         results.Where(s => s != HttpStatusCode.Created).Should().OnlyContain(s => s == HttpStatusCode.Conflict || s == HttpStatusCode.BadRequest);
 
         var status = await JsonOf(await _admin.GetAsync($"{Base}/records/{approved.GetProperty("id").GetInt64()}/conversions"));
-        var line = status.EnumerateArray().Single(c => c.GetProperty("key").GetString() == "crm-quote-to-order")
+        var line = status.EnumerateArray().Single(c => c.GetProperty("key").GetString() == "sales-quote-to-order")
             .GetProperty("lines").EnumerateArray().Single(l => l.GetProperty("lineId").GetInt64() == lineIds[0]);
         line.GetProperty("converted").GetDecimal().Should().Be(ok * 4m);
         line.GetProperty("remaining").GetDecimal().Should().Be(10m - ok * 4m);
@@ -704,7 +727,7 @@ public class CrmSalesAppTests : IDisposable
         var id = approved.GetProperty("id").GetInt64();
         var q = await FieldKeys(_admin, quote);
 
-        (await _admin.PostAsJsonAsync($"{Apps}/crm/close", new { cascade = false })).EnsureSuccessStatusCode();
+        (await _admin.PostAsJsonAsync($"{Apps}/sales/close", new { cascade = false })).EnsureSuccessStatusCode();
 
         var read = await _admin.GetAsync($"{Base}/records/{id}");
         read.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -720,14 +743,14 @@ public class CrmSalesAppTests : IDisposable
         {
             values = new Dictionary<string, object> { [q["備註"]] = "x" }, rowVersion = record.GetProperty("rowVersion").GetString()
         })).StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await _admin.PostAsJsonAsync(ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineIds[0], quantity = 1 } } }))
+        (await _admin.PostAsJsonAsync(ConvertUrl(approved, "sales-quote-to-order"), new { lines = new[] { new { sourceLineId = lineIds[0], quantity = 1 } } }))
             .StatusCode.Should().NotBe(HttpStatusCode.Created, "關閉的應用程式不能再轉單");
 
-        (await _admin.PostAsync($"{Apps}/crm/reopen", null)).EnsureSuccessStatusCode();
+        (await _admin.PostAsync($"{Apps}/sales/reopen", null)).EnsureSuccessStatusCode();
         var after = await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"));
         Str(after, q["客戶名稱"]).Should().Be("宏達科技");
         after.GetProperty("details").EnumerateObject().Sum(d => d.Value.GetArrayLength()).Should().Be(2);
-        await PostOk(_admin, ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineIds[0], quantity = 1 } } });
+        await PostOk(_admin, ConvertUrl(approved, "sales-quote-to-order"), new { lines = new[] { new { sourceLineId = lineIds[0], quantity = 1 } } });
     }
 
     // ---- 同一組能力跑採購情境：請購 → 採購單。只存在於測試，不是出貨的內建應用程式。 ----

@@ -9,7 +9,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
-/// <summary>生產以 Demo 的群組與帳號開啟（planner01、floor01、sales01、manager01…）：報價 → 訂單 → 工令的權限、轉換與列印。</summary>
+/// <summary>生產以 Demo 的群組與帳號開啟（planner01、floor01、sales01、manager01…）：工令、報工的權限與列印；訂單在銷售積木包（pb2），需要時另開。</summary>
 public class MesFlowTests : IDisposable
 {
     private const string Apps = Base + "/apps";
@@ -89,75 +89,64 @@ public class MesFlowTests : IDisposable
         return await JsonOf(res);
     }
 
-    /// <summary>已核准的報價單：單一品項「傳動軸」數量 10、單價 100，客戶是往來對象「宏達科技」。</summary>
-    private async Task<(JsonElement Quote, long LineId)> ApprovedQuote(HttpClient sales, HttpClient manager)
+    /// <summary>
+    /// 再開銷售（pb2：訂單只在銷售積木包）：照 Demo 對應，業務、主管對到 sales、sales-manager，銷售查詢對到生管組；
+    /// 生產的整合 fromSales 因此 Active，工令有「來源訂單」。
+    /// </summary>
+    private async Task<JsonElement> OpenSales()
     {
-        var (q, _) = await Layout("quote");
-        var (l, _) = await Layout("quote-line");
-        var created = await Create(sales, "quote", new() { [q["客戶"]] = _customer, [q["負責業務"]] = "sales01" },
-            new Dictionary<string, object[]>
-            {
-                [Key("quote-line")] = [new { values = new Dictionary<string, object?> { [l["品號"]] = "SH-01", [l["品名"]] = "傳動軸", [l["數量"]] = 10, [l["單位"]] = "pcs", [l["單價"]] = 100 } }]
-            });
-        var pending = await Move(sales, created, "quote", "待核准");
-        (await TryMove(sales, pending, "quote", "已核准")).StatusCode.Should().BeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.Forbidden);
-        var approved = await Move(manager, pending, "quote", "已核准");
-        var fresh = await JsonOf(await _admin.GetAsync($"{Base}/records/{Id(approved)}"));
-        return (fresh, fresh.GetProperty("details").GetProperty(Key("quote-line"))[0].GetProperty("id").GetInt64());
+        Dictionary<string, long> ids;
+        using (var scope = _app.Services.CreateScope())
+            ids = scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<PermissionGroup>().ToDictionary(g => g.Key, g => g.Id);
+        var map = new Dictionary<string, object>
+        {
+            ["sales"] = new { mode = "map", groupId = ids["sales"] }, ["manager"] = new { mode = "map", groupId = ids["sales-manager"] },
+            ["viewer"] = new { mode = "map", groupId = ids["planner"] }
+        };
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/sales/open", new { groupMap = map });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
     }
 
-    private string ConvertUrl(JsonElement quote) => $"{Base}/records/{Id(quote)}/conversions/mes-quote-to-order/convert";
+    private const string SalesOrder = "sales-order";
 
-    [Fact]
-    public async Task QuoteToOrder_PartialConversions_CarryCustomerAndTextUnit_AndStopAtTheQuoteQty()
+    private async Task<Dictionary<string, string>> SalesOrderKeys() => await FieldsByLabel(_admin, SalesOrder);
+
+    private async Task<HttpResponseMessage> TryMoveOrder(HttpClient c, long id, string statusLabel, Dictionary<string, object?>? extra = null)
     {
-        await OpenMes();
-        var sales = _app.AsUser("sales01"); var manager = _app.AsUser("manager01");
-        var (quote, lineId) = await ApprovedQuote(sales, manager);
-
-        var first = await manager.PostAsJsonAsync(ConvertUrl(quote), new { lines = new[] { new { sourceLineId = lineId, quantity = 4 } } });
-        first.StatusCode.Should().Be(HttpStatusCode.Created, await first.Content.ReadAsStringAsync());
-        var order = await JsonOf(first);
-        var (o, _) = await Layout("order");
-        order.GetProperty("values").GetProperty(o["客戶"]).GetInt64().Should().Be(_customer);
-        order.GetProperty("values").GetProperty(o["來源報價單"]).GetInt64().Should().Be(Id(quote));
-        var row = (await JsonOf(await _admin.GetAsync($"{Base}/records/{Id(order)}"))).GetProperty("details").GetProperty(Key("line"))[0].GetProperty("values");
-        var (ol, _) = await Layout("line");
-        row.GetProperty(ol["單位"]).GetString().Should().Be("pcs");
-        row.GetProperty(ol["數量"]).GetDecimal().Should().Be(4m);
-
-        (await manager.PostAsJsonAsync(ConvertUrl(quote), new { lines = new[] { new { sourceLineId = lineId, quantity = 6 } } })).StatusCode.Should().Be(HttpStatusCode.Created);
-        (await manager.PostAsJsonAsync(ConvertUrl(quote), new { lines = new[] { new { sourceLineId = lineId, quantity = 1 } } })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/{SalesOrder}"));
+        var status = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "狀態");
+        var option = status.GetProperty("options").EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == statusLabel)
+            .GetProperty("value").GetString();
+        var current = await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"));
+        var values = extra ?? new Dictionary<string, object?>();
+        values[status.GetProperty("key").GetString()!] = option;
+        return await c.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = current.GetProperty("rowVersion").GetString() });
     }
 
-    [Fact]
-    public async Task QuoteToOrder_ConcurrentRequests_NeverConvertMoreThanTheQuoteQty()
+    private async Task<JsonElement> MoveOrder(HttpClient c, long id, string statusLabel)
     {
-        await OpenMes();
-        var sales = _app.AsUser("sales01"); var manager = _app.AsUser("manager01");
-        var (quote, lineId) = await ApprovedQuote(sales, manager);
-
-        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
-            manager.PostAsJsonAsync(ConvertUrl(quote), new { lines = new[] { new { sourceLineId = lineId, quantity = 5 } } })));
-
-        var created = results.Count(r => r.StatusCode == HttpStatusCode.Created);
-        created.Should().BeInRange(1, 2, "數量 10、每次 5，最多成功兩次");
-        results.Where(r => r.StatusCode != HttpStatusCode.Created).Should().OnlyContain(r => (int)r.StatusCode >= 400 && (int)r.StatusCode < 500);
-        var orders = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Key("order")}/records/paged?currentPage=1&pagesSize=50"));
-        orders.GetProperty("totalCount").GetInt32().Should().Be(created);
+        var res = await TryMoveOrder(c, id, statusLabel);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
     }
 
     [Fact]
-    public async Task WorkOrder_TakesTheOrderDueDateAsDefault_AndKeepsAnEditedOne()
+    public async Task WorkOrder_SourceOrder_DoesNotFillTheDueDate()
     {
+        // pb2 D-08：來源訂單是整合欄位，不帶值；交期由生管自己填
         await OpenMes();
+        await OpenSales();
         var manager = _app.AsUser("manager01"); var planner = _app.AsUser("planner01");
-        var (o, _) = await Layout("order"); var (w, _) = await Layout("workorder");
-        var order = await Create(manager, "order", new() { [o["客戶"]] = _customer, [o["交期"]] = "2026-12-20" });
+        var o = await SalesOrderKeys(); var (w, _) = await Layout("workorder");
+        var order = await JsonOf(await manager.PostAsJsonAsync($"{Base}/modules/{SalesOrder}/records",
+            new { values = new Dictionary<string, object?> { [o["客戶"]] = _customer, [o["交期"]] = "2026-12-20" } }));
 
-        var wo = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 5, [w["訂單"]] = Id(order) });
-        wo.GetProperty("values").GetProperty(w["交期"]).GetString().Should().Be("2026-12-20");
-        var custom = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "定位銷", [w["工令數量"]] = 5, [w["訂單"]] = Id(order), [w["交期"]] = "2026-12-25" });
+        var wo = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 5, [w["來源訂單"]] = Id(order) });
+        wo.GetProperty("values").GetProperty(w["來源訂單"]).GetInt64().Should().Be(Id(order));
+        (wo.GetProperty("values").TryGetProperty(w["交期"], out var due) ? due.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
+        var custom = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "定位銷", [w["工令數量"]] = 5, [w["來源訂單"]] = Id(order), [w["交期"]] = "2026-12-25" });
         custom.GetProperty("values").GetProperty(w["交期"]).GetString().Should().Be("2026-12-25");
     }
 
@@ -183,16 +172,19 @@ public class MesFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task Order_StatusMachine_PlannerCannotAdvance_ClosedOrdersAreLocked()
+    public async Task Order_StatusMachine_PlannerCannotAdvance_CompletedOrdersAreLocked()
     {
+        // pb2：訂單在銷售積木包；生管經銷售查詢只讀
         await OpenMes();
+        await OpenSales();
         var manager = _app.AsUser("manager01"); var planner = _app.AsUser("planner01");
-        var (o, _) = await Layout("order");
-        var order = await Create(manager, "order", new() { [o["客戶"]] = _customer });
-        var confirmed = await Move(manager, order, "order", "已確認");
-        (await TryMove(planner, confirmed, "order", "出貨中")).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.BadRequest);
-        var shipping = await Move(manager, confirmed, "order", "出貨中");
-        var closed = await Move(manager, shipping, "order", "已結案");
+        var o = await SalesOrderKeys();
+        var order = await JsonOf(await manager.PostAsJsonAsync($"{Base}/modules/{SalesOrder}/records",
+            new { values = new Dictionary<string, object?> { [o["客戶"]] = _customer } }));
+        (await TryMoveOrder(planner, Id(order), "已確認")).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.BadRequest);
+        await MoveOrder(manager, Id(order), "已確認");
+        await MoveOrder(manager, Id(order), "已出貨");
+        var closed = await MoveOrder(manager, Id(order), "已完成");
         var edit = await manager.PutAsJsonAsync($"{Base}/records/{Id(closed)}", new
         {
             values = new Dictionary<string, object?> { [o["交期"]] = "2027-01-01" }, rowVersion = closed.GetProperty("rowVersion").GetString()

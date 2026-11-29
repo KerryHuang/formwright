@@ -28,9 +28,9 @@ public class UpgradeNormalizationReverseTests
         new("item", None, p => Config(p, "item.active")["defaultValue"] = false, "field:item.active", "config.defaultValue"),
         new("crm", None, p => Config(p, "design-case.requirement")["required"] = false, "field:design-case.requirement", "config.required"),
         // 4：明細關聯的隱含必填只在 relation: detail 時略過；一般參照改必填照列
-        new("crm", None, p => Config(p, "order-line.product")["required"] = true, "field:order-line.product", "config.required"),
+        new("sales", None, p => Config(p, "order-line.item")["required"] = true, "field:order-line.item", "config.required"),
         // 5：彙總只略過推導出的 resultType／scale，彙總方式本身照比
-        new("crm", None, p => Config(p, "quote.subtotal")["rollup"]!["function"] = "max", "field:quote.subtotal", "config.rollup"),
+        new("sales", None, p => Config(p, "quote.subtotal")["rollup"]!["function"] = "max", "field:quote.subtotal", "config.rollup"),
         // 6：任務規則 repeat 省略等於 once；改成每次照列
         new("crm", p => TaskRule(p, "crm-campaign-tasks").Remove("repeat"), p => TaskRule(p, "crm-campaign-tasks")["repeat"] = "everyTime",
             "taskRule:crm-campaign-tasks", "repeat"),
@@ -109,7 +109,7 @@ public class UpgradeNormalizationReverseTests
     [InlineData("Detail")]
     public void DetailRelationAnyCase_ImpliedRequiredNotListed(string relation)
     {
-        var b = Load("crm");
+        var b = Load("sales");
         var config = Config(b, "order-line.order");
         config["relation"] = relation;
         config["required"] = true;
@@ -128,8 +128,9 @@ public class UpgradeNormalizationReverseTests
         var items = UpgradeItems.Extract(Parse(Load("crm")), GroupOf, _ => true);
         UpgradeItems.References(items["transition:design-case:designing>customer-review"], items["state:design-case.customer-review"]).Should().BeTrue();
         UpgradeItems.References(items["transition:design-case:designing>customer-review"], items["state:design-case.closed"]).Should().BeFalse();
-        UpgradeItems.References(items["field:quote.total"], items["field:quote.tax"]).Should().BeTrue("公式 {subtotal} + {tax}");
-        UpgradeItems.References(items["field:quote.total"], items["field:quote.remark"]).Should().BeFalse();
+        var sales = UpgradeItems.Extract(Parse(Load("sales")), GroupOf, _ => true);
+        UpgradeItems.References(sales["field:quote.total"], sales["field:quote.tax"]).Should().BeTrue("公式 {subtotal} + {tax}");
+        UpgradeItems.References(sales["field:quote.total"], sales["field:quote.remark"]).Should().BeFalse();
     }
 
     private static readonly string[] GroupCodes = ["sales", "manager", "admin", "warehouse", "production", "quality", "purchasing", "partner-admin", "contact-admin"];

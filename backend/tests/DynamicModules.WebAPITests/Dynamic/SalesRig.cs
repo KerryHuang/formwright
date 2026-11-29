@@ -1,0 +1,189 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// pb2 銷售積木包測試的共用工具：開啟客戶開發 crm、銷售 sales、生產 production（群組對到測試種子群組，銷售查詢 viewer 新建），
+/// 讀整合狀態、欄位鍵、選項值，建報價與訂單。模組鍵固定（sales-*、crm-*、prod-*、mes-*）。
+/// </summary>
+internal sealed class SalesRig(TestApp app)
+{
+    public const string Apps = Base + "/apps";
+    public const string Quote = "sales-quote", QuoteLine = "sales-quote-line", Order = "sales-order", OrderLine = "sales-order-line";
+    public const string Opportunity = "crm-opportunity", Workorder = "prod-workorder", Quality = "mes-quality";
+    public const string OppToQuote = "sales-opportunity-to-quote", QuoteToOrder = "sales-quote-to-order";
+
+    public HttpClient Admin { get; } = app.AsUser();
+
+    private Dictionary<string, long> GroupIds()
+    {
+        using var scope = app.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<PermissionGroup>().ToDictionary(g => g.Key, g => g.Id);
+    }
+
+    private object MapOf(params (string Code, string? Group)[] map)
+    {
+        var ids = GroupIds();
+        return new
+        {
+            groupMap = map.ToDictionary(m => m.Code, m => m.Group is null ? (object)new { mode = "create" } : new { mode = "map", groupId = ids[m.Group] })
+        };
+    }
+
+    public async Task<JsonElement> OpenAsync(string id)
+    {
+        var body = id switch
+        {
+            "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")),
+            "sales" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)),
+            "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")),
+            _ => throw new ArgumentException(id)
+        };
+        var res = await Admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", body);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    public async Task CloseAsync(string id) =>
+        (await Admin.PostAsJsonAsync($"{Apps}/{id}/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+    public T Db<T>(Func<DynamicDbContext, T> body)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var result = body(db);
+        db.SaveForTests();
+        return result;
+    }
+
+    public string IntegrationStatusOf(string code) => Db(db => db.Set<AppIntegration>().AsNoTracking().Single(x => x.Code == code).Status);
+
+    /// <summary>群組對模組的權限列（測試直接改資料庫，模擬管理員收回權限）。</summary>
+    public void SetPrivilege(string moduleKey, string groupKey, Action<GroupProgramPrivilege?> change) => Db(db =>
+    {
+        var code = db.Set<Module>().Single(m => m.Key == moduleKey).ProgramCode;
+        var groupId = db.Set<PermissionGroup>().Single(g => g.Key == groupKey).Id;
+        var row = db.Set<GroupProgramPrivilege>().SingleOrDefault(x => x.ProgramCode == code && x.GroupId == groupId);
+        change(row);
+        if (row is not null && !row.CanRead && !row.CanAdd) db.Set<GroupProgramPrivilege>().Remove(row);
+        return 0;
+    });
+
+    public async Task<List<JsonElement>> FieldsAsync(string moduleKey) =>
+        (await JsonOf(await Admin.GetAsync($"{Base}/modules/{moduleKey}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
+
+    public async Task<Dictionary<string, string>> KeysAsync(string moduleKey) => await FieldsByLabel(Admin, moduleKey);
+
+    public async Task<string> OptionAsync(string moduleKey, string fieldLabel, string optionLabel) =>
+        (await FieldsAsync(moduleKey)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == fieldLabel)
+            .GetProperty("options").EnumerateArray()
+            .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == optionLabel).GetProperty("value").GetString()!;
+
+    public static async Task<JsonElement> OkAsync(HttpResponseMessage res, HttpStatusCode expected = HttpStatusCode.Created)
+    {
+        res.StatusCode.Should().Be(expected, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    public async Task<JsonElement> GetAsync(long id) => await OkAsync(await Admin.GetAsync($"{Base}/records/{id}"), HttpStatusCode.OK);
+
+    public static long Id(JsonElement record) => record.GetProperty("id").GetInt64();
+
+    /// <summary>改狀態（或其他欄位）；回傳回應，由呼叫端判斷。</summary>
+    public async Task<HttpResponseMessage> PutAsync(HttpClient c, long id, Dictionary<string, object?> values)
+    {
+        var current = await GetAsync(id);
+        return await c.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = current.GetProperty("rowVersion").GetString() });
+    }
+
+    public async Task<JsonElement> MoveAsync(long id, string moduleKey, string statusField, string optionLabel, HttpClient? c = null) =>
+        await OkAsync(await PutAsync(c ?? Admin, id,
+            new Dictionary<string, object?> { [(await KeysAsync(moduleKey))[statusField]] = await OptionAsync(moduleKey, statusField, optionLabel) }), HttpStatusCode.OK);
+
+    public static string ConvertUrl(long source, string conversion) => $"{Base}/records/{source}/conversions/{conversion}/convert";
+
+    /// <summary>品項 A-100「六角螺絲」，單位盒、參考售價 120（PB2-08 的前置）。</summary>
+    public async Task<long> A100Async() => await ItemAsync(Admin, "六角螺絲", no: "A-100", price: 120, unit: "盒");
+
+    /// <summary>已核准的報價單：客戶晨曦機械，一列品項 <paramref name="item"/> 數量 <paramref name="qty"/>。回傳（報價 id、第 1 列 id）。</summary>
+    public async Task<(long Quote, long Line)> ApprovedQuoteAsync(long item, decimal qty, long? customer = null)
+    {
+        var q = await KeysAsync(Quote);
+        var ql = await KeysAsync(QuoteLine);
+        customer ??= await PartnerAsync(Admin, "晨曦機械");
+        var created = await OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Quote}/records", new
+        {
+            values = new Dictionary<string, object> { [q["客戶"]] = customer },
+            details = new Dictionary<string, object[]> { [QuoteLine] = [new { values = new Dictionary<string, object> { [ql["品項"]] = item, [ql["數量"]] = qty } }] }
+        }));
+        await MoveAsync(Id(created), Quote, "狀態", "待核准");
+        await MoveAsync(Id(created), Quote, "狀態", "已核准");
+        return (Id(created), created.GetProperty("details").GetProperty(QuoteLine)[0].GetProperty("id").GetInt64());
+    }
+
+    /// <summary>報價轉訂單（全部數量），回傳新訂單。</summary>
+    public async Task<JsonElement> QuoteToOrderAsync(long quote, long line, decimal qty) =>
+        await OkAsync(await Admin.PostAsJsonAsync(ConvertUrl(quote, QuoteToOrder), new { lines = new[] { new { sourceLineId = line, quantity = qty } } }));
+
+    /// <summary>已確認的訂單（由報價轉出再確認）。</summary>
+    public async Task<long> ConfirmedOrderAsync()
+    {
+        var (quote, line) = await ApprovedQuoteAsync(await A100Async(), 5);
+        var order = await QuoteToOrderAsync(quote, line, 5);
+        await MoveAsync(Id(order), Order, "狀態", "已確認");
+        return Id(order);
+    }
+
+    /// <summary>商機：名稱、客戶、負責業務 sales01，推到指定階段（依序經過中間階段）。</summary>
+    public async Task<long> OpportunityAsync(string name, long customer, string stage)
+    {
+        var op = await KeysAsync(Opportunity);
+        var created = await OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Opportunity}/records", new
+        {
+            values = new Dictionary<string, object> { [op["名稱"]] = name, [op["客戶"]] = customer, [op["負責業務"]] = "sales01" }
+        }));
+        foreach (var s in new[] { "需求確認", "提案報價", "議價" })
+        {
+            await MoveAsync(Id(created), Opportunity, "階段", s);
+            if (s == stage) break;
+        }
+        return Id(created);
+    }
+
+    /// <summary>工令：自製實物品項、數量 10；<paramref name="order"/> 有值時填來源訂單。</summary>
+    public async Task<HttpResponseMessage> CreateWorkorderAsync(HttpClient c, long? order = null)
+    {
+        var w = await KeysAsync(Workorder);
+        var values = new Dictionary<string, object>
+        {
+            [w["品項"]] = await ItemAsync(Admin, "傳動軸"), [w["品名"]] = "傳動軸", [w["工令數量"]] = 10
+        };
+        if (order is { } o) values[w["來源訂單"]] = o;
+        return await c.PostAsJsonAsync($"{Base}/modules/{Workorder}/records", new { values });
+    }
+
+    public async Task AddMemberAsync(string groupName, string userId)
+    {
+        var groups = await JsonOf(await Admin.GetAsync($"{Base}/admin/groups"));
+        var group = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == groupName);
+        var put = await Admin.PutAsJsonAsync($"{Base}/admin/groups/{group.GetProperty("id").GetInt64()}/members", new { userIds = new[] { userId } });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+    }
+
+    public async Task<List<(string Module, string Field)>> RelatedTabsAsync(long id) =>
+        (await OkAsync(await Admin.GetAsync($"{Base}/records/{id}/related"), HttpStatusCode.OK)).EnumerateArray()
+            .Select(t => (t.GetProperty("moduleName").GetProperty("zh-TW").GetString()!, t.GetProperty("fieldLabel").GetProperty("zh-TW").GetString()!)).ToList();
+
+    public static string Text(string body) => System.Text.RegularExpressions.Regex.Unescape(body);
+}

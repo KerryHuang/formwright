@@ -12,7 +12,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// 共用主檔品項（apps/item.app.json）與改用它的內建積木包（共用主檔設計 §5.3、§11；方法名前綴 P0_n 是驗收案例編號）。
-/// 群組對應：CRM sales→sales（sales01）、manager→sales-manager（manager01）；進銷存 buyer→purchasing（buyer01）、
+/// 群組對應：銷售 sales→sales（sales01）、manager→sales-manager（manager01）；進銷存 buyer→purchasing（buyer01）、
 /// keeper→warehouse（keeper01）、manager→ops-manager（ops01）、viewer→design（designer01）；
 /// MES sales→floor（floor01）、salesManager→qa（qa01）、planner→planner（planner01），其餘略過。
 /// </summary>
@@ -38,6 +38,7 @@ public class ItemMasterTests : IDisposable
     private static readonly Dictionary<string, (string Code, string? Group)[]> DefaultMap = new()
     {
         ["crm"] = [("sales", "sales"), ("manager", "sales-manager"), ("designer", null)],
+        ["sales"] = [("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)],
         ["inventory"] = [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "design")],
         ["production"] = [("sales", "floor"), ("salesManager", "qa"), ("planner", "planner"), ("floor", null), ("maint", null), ("qa", null)]
     };
@@ -134,9 +135,9 @@ public class ItemMasterTests : IDisposable
         new() { ["客戶"] = await PartnerAsync(_admin, "立新機械" + Guid.NewGuid().ToString("N")[..4]), ["出庫倉"] = warehouse },
         "inv-shipment-line", new() { ["品項"] = item, ["數量"] = 1 });
 
-    private async Task<HttpResponseMessage> CrmDocAsync(string kind, long item) => await DocAsync(_admin, $"crm-{kind}",
+    private async Task<HttpResponseMessage> SalesDocAsync(string kind, long item) => await DocAsync(_admin, $"sales-{kind}",
         new() { ["客戶"] = await PartnerAsync(_admin, "宏達科技" + Guid.NewGuid().ToString("N")[..4]) },
-        $"crm-{kind}-line", new() { ["產品"] = item, ["數量"] = 1 });
+        $"sales-{kind}-line", new() { ["品項"] = item, ["數量"] = 1 });
 
     // ---- P0-1、P0-2 ----
 
@@ -163,9 +164,9 @@ public class ItemMasterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("crm")]
+    [InlineData("sales")]
     [InlineData("production")]
-    public async Task P0_1_ItemMaster_AlsoOpensWithCrmOrMesAlone(string package)
+    public async Task P0_1_ItemMaster_AlsoOpensWithSalesOrProductionAlone(string package)
     {
         await Open(package);
         StatusOf("item").Should().Be(AppStatus.Open);
@@ -249,7 +250,7 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_7_PriceAndCost_FillSeparately()
     {
-        await Open("crm");
+        await Open("sales");
         await Open("inventory");
         var item = await PartAsync(price: 100, cost: 60);
         var warehouse = await WarehouseAsync();
@@ -260,9 +261,9 @@ public class ItemMasterTests : IDisposable
         Num(LineOf(shipment, "inv-shipment-line"), (await FieldsByLabel(_admin, "inv-shipment-line"))["單價"]).Should().Be(100m);
         foreach (var kind in new[] { "quote", "order" })
         {
-            var doc = await Created(await CrmDocAsync(kind, item));
-            var l = await FieldsByLabel(_admin, $"crm-{kind}-line");
-            var line = LineOf(doc, $"crm-{kind}-line");
+            var doc = await Created(await SalesDocAsync(kind, item));
+            var l = await FieldsByLabel(_admin, $"sales-{kind}-line");
+            var line = LineOf(doc, $"sales-{kind}-line");
             Num(line, l["單價"]).Should().Be(100m, kind);
             Str(line, l["品名"]).Should().Be("示範品", kind);
             Str(line, l["單位"]).Should().Be("個", kind);
@@ -346,12 +347,12 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_12_SalesAndPurchase_CanPickServiceItems()
     {
-        await Open("crm");
+        await Open("sales");
         await Open("inventory");
         var service = await ServiceAsync();
 
-        await Created(await CrmDocAsync("quote", service));
-        await Created(await CrmDocAsync("order", service));
+        await Created(await SalesDocAsync("quote", service));
+        await Created(await SalesDocAsync("order", service));
         await PoAsync(_admin, service);
     }
 
@@ -376,17 +377,17 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_13_SalesCannotSeeCost()
     {
-        await Open("crm");
+        await Open("sales");
         await Open("production");
         var item = await PartAsync(price: 100, cost: 60);
         var cost = await CostKey();
 
-        foreach (var user in new[] { "sales01", "floor01" })   // CRM sales、MES sales
+        foreach (var user in new[] { "sales01", "floor01" })   // 銷售 sales、生產 sales
         {
             Has(await Get(As(user), item), cost).Should().BeFalse(user);
             Has(await ListRow(user, item), cost).Should().BeFalse(user);
         }
-        foreach (var user in new[] { "manager01", "qa01" })    // CRM manager、MES salesManager
+        foreach (var user in new[] { "manager01", "qa01" })    // 銷售 manager、生產 salesManager
         {
             Num(await Get(As(user), item), cost).Should().Be(60m, user);
             Num(await ListRow(user, item), cost).Should().Be(60m, user);
@@ -397,13 +398,13 @@ public class ItemMasterTests : IDisposable
         var mesSales = await ExportItems("floor01");
         mesSales.Status.Should().Be(HttpStatusCode.OK, mesSales.Body);
         mesSales.Body.Should().Contain("參考售價").And.NotContain("進價");
-        (await ExportItems("sales01")).Status.Should().Be(HttpStatusCode.Forbidden, "客戶開發業務原本就沒有匯出權");
+        (await ExportItems("sales01")).Status.Should().Be(HttpStatusCode.Forbidden, "銷售業務對品項沒有匯出權");
     }
 
     [Fact]
     public async Task P0_14_ItemPermissions()
     {
-        await Open("crm");
+        await Open("sales");
         await Open("inventory");
         await Open("production");
         var item = await PartAsync();
@@ -425,10 +426,10 @@ public class ItemMasterTests : IDisposable
         (await As("sales01").PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", NewItem("P-2"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    /// <summary>g1 是群組「業務」（sales01），同時對應 CRM sales 與進銷存 buyer。</summary>
+    /// <summary>g1 是群組「業務」（sales01），同時對應銷售 sales 與進銷存 buyer。</summary>
     private async Task OpenWithOneGroupForBoth()
     {
-        await Open("crm");
+        await Open("sales");
         await Open("inventory", ("buyer", "sales"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", null));
     }
 
@@ -448,13 +449,13 @@ public class ItemMasterTests : IDisposable
         await OpenWithOneGroupForBoth();
         var item = await PartAsync(cost: 60);
 
-        var close = await _admin.PostAsJsonAsync($"{Apps}/crm/close", new { cascade = false });
+        var close = await _admin.PostAsJsonAsync($"{Apps}/sales/close", new { cascade = false });
         close.StatusCode.Should().Be(HttpStatusCode.OK, await close.Content.ReadAsStringAsync());
         (await SeesCost("sales01", item)).Should().BeFalse("收緊不因關閉而放寬");
 
-        var preview = await JsonOf(await _admin.DeleteAsync($"{Apps}/crm?purged=-1"));
+        var preview = await JsonOf(await _admin.DeleteAsync($"{Apps}/sales?purged=-1"));
         preview.GetProperty("canDelete").GetBoolean().Should().BeTrue(preview.ToString());
-        var deleted = await _admin.DeleteAsync($"{Apps}/crm?purged={preview.GetProperty("purgedTotal").GetInt32()}");
+        var deleted = await _admin.DeleteAsync($"{Apps}/sales?purged={preview.GetProperty("purgedTotal").GetInt32()}");
         deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync() + LastError());
 
         Num(await Get(As("sales01"), item), await CostKey()).Should().Be(60m);

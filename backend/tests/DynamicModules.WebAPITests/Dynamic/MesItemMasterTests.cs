@@ -27,6 +27,7 @@ public class MesItemMasterTests : IDisposable
         {
             "production" => ["sales", "salesManager", "floor", "maint", "qa", "planner"],
             "crm" => ["sales", "manager"],
+            "sales" => ["sales", "manager", "viewer"],
             _ => ["buyer", "keeper", "manager"]
         };
         var res = await admin.PostAsJsonAsync($"{Apps}/packages/{id}/open",
@@ -152,14 +153,16 @@ public class MesItemMasterTests : IDisposable
         Str(saved, w["品號"]).Should().Be("A-100");
         Str(saved, w["品名"]).Should().Be("示範品（藍）");
 
+        // pb2 起報價、訂單在銷售積木包，明細的品項快照照舊
+        await Open(_admin, "sales");
         var customer = await PartnerAsync(_admin, "宏達科技");
-        var (line, l) = await HeaderWithLine("mes-order", customer, "mes-order-line", new() { ["品項"] = item, ["數量"] = 2 });
+        var (line, l) = await HeaderWithLine("sales-order", customer, "sales-order-line", new() { ["品項"] = item, ["數量"] = 2 });
         Str(line, l["品號"]).Should().Be("A-100");
         Str(line, l["品名"]).Should().Be("示範品");
         Str(line, l["單位"]).Should().Be("個");
         Num(line, l["單價"]).Should().Be(100m);
 
-        var (quoteLine, q) = await HeaderWithLine("mes-quote", customer, "mes-quote-line",
+        var (quoteLine, q) = await HeaderWithLine("sales-quote", customer, "sales-quote-line",
             new() { ["品號"] = "X-1", ["品名"] = "手打品", ["數量"] = 1 });
         Str(quoteLine, q["品號"]).Should().Be("X-1");
         Num(quoteLine, q["品項"]).Should().BeNull();

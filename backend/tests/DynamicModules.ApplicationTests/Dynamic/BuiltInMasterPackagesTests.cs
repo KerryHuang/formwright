@@ -153,7 +153,7 @@ public class BuiltInMasterPackagesTests
     [Fact]
     public void Apps_UseTheItemMasterInsteadOfTheirOwnProductAndItem()
     {
-        foreach (var id in new[] { "crm", "inventory", "production" })
+        foreach (var id in new[] { "sales", "inventory", "production" })
         {
             var app = Package(id);
             app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal("item", "style");
@@ -163,10 +163,10 @@ public class BuiltInMasterPackagesTests
         }
         var references = new (string App, string Module, string Field, bool Guarded)[]
         {
-            ("crm", "quote-line", "product", false), ("crm", "order-line", "product", false),
+            ("sales", "quote-line", "item", false), ("sales", "order-line", "item", false),
             ("inventory", "po-line", "item", false), ("inventory", "receipt-line", "item", true), ("inventory", "shipment-line", "item", true),
             ("inventory", "adjust-line", "item", true), ("inventory", "move", "item", true), ("production", "workorder", "item", true),
-            ("production", "line", "item", false), ("production", "quote-line", "item", false), ("production", "shipment", "item", true)
+            ("production", "shipment", "item", true)
         };
         foreach (var (app, module, code, guarded) in references)
         {
@@ -179,11 +179,12 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.0.0");
+        Package("sales").Manifest.Version.Should().Be("1.0.0");
         Package("inventory").Manifest.Version.Should().Be("1.5.0");
         Package("production").Manifest.Version.Should().Be("2.0.0");
 
         // 業務看不到進價
-        Package("crm").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
+        Package("sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
             .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
         Package("production").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
             .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
@@ -193,30 +194,31 @@ public class BuiltInMasterPackagesTests
     public void Crm_UsesTheMastersInsteadOfItsOwnCustomerAndContact()
     {
         var crm = Package("crm");
-        crm.Manifest.Requires.Masters.Select(r => r.Id).Should().Equal("partner", "contact", "item");
+        crm.Manifest.Requires.Masters.Select(r => r.Id).Should().Equal("partner", "contact");
         crm.Manifest.Requires.Apps.Should().BeEmpty();
         crm.Modules.Select(m => m.Code).Should().NotContain(["customer", "contact", "product"]);
         crm.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}").Should()
-            .Equal("partner/partner:crm", "contact/contact:crm", "item/item:crm", "item/style:crm");
+            .Equal("partner/partner:crm", "contact/contact:crm");
         crm.Contributions[0].Fields.Select(f => f.Code).Should().Equal("industry", "fromLead");
         crm.Contributions[0].Permissions.Select(p => p.Group).Should().Equal("sales", "manager", "designer");   // 設計人員要讀客戶名稱（設計案）
         crm.Contributions[1].Permissions.Select(p => p.Group).Should().Equal("sales", "manager");
     }
 
     [Fact]
-    public void ACrmSymbolThatIsNotABaseFieldOfPartner_RefusesStartup()
+    public void ASalesSymbolThatIsNotABaseFieldOfPartner_RefusesStartup()
     {
         var dir = Directory.CreateTempSubdirectory("catalog-builtin-").FullName;
         try
         {
             foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json"))
                 File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
-            var crm = Path.Combine(dir, "crm.app.json");
-            File.WriteAllText(crm, File.ReadAllText(crm).Replace("\"partner/partner.phone\"", "\"partner/partner.fax\""));
+            // pb2：報價單客戶欄位的帶值（partner/partner.phone）在銷售積木包
+            var sales = Path.Combine(dir, "sales.app.json");
+            File.WriteAllText(sales, File.ReadAllText(sales).Replace("\"partner/partner.phone\"", "\"partner/partner.fax\""));
 
             var act = () => AppCatalog.Load(dir);
             act.Should().Throw<InvalidOperationException>().Which.Message
-                .Should().Contain("crm.app.json").And.Contain("partner/partner.fax 不是主檔 partner 的基本欄位");
+                .Should().Contain("sales.app.json").And.Contain("partner/partner.fax 不是主檔 partner 的基本欄位");
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

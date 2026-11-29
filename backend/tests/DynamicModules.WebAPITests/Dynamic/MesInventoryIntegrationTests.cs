@@ -610,8 +610,7 @@ public class MesInventoryIntegrationTests : IDisposable
     {
         var package = await ExportedMes();
         package["formatVersion"]!.GetValue<int>().Should().Be(13, "匯出寫目前格式（格式 13：取消類狀態）");
-        var integration = package["integrations"]!.AsArray().Single()!;
-        integration["code"]!.GetValue<string>().Should().Be("stockOut");
+        var integration = package["integrations"]!.AsArray().Single(i => i!["code"]!.GetValue<string>() == "stockOut")!;
         integration["with"]![0]!["id"]!.GetValue<string>().Should().Be("inventory");
         integration["fields"]!.AsArray().Select(f => f!["code"]!.GetValue<string>()).Should().BeEquivalentTo("stockWarehouse");
         integration["events"]!.AsArray().Select(e => e!["code"]!.GetValue<string>()).Should().BeEquivalentTo("mes-stock-out", "mes-stock-out-cancel");

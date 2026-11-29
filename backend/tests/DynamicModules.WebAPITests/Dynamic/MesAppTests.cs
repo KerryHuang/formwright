@@ -160,20 +160,8 @@ public class MesAppTests : IDisposable
         (await _admin.GetAsync($"{Base}/modules/prod-workorder")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         await OpenMes();
         var keys = _opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()!).ToList();
-        keys.Should().HaveCount(13, "客戶擴充改為共用主檔往來對象的貢獻").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
-        keys.Should().Contain(["mes-quote", "mes-order", "prod-workorder", "prod-wo-op", "prod-report", "mes-shipment", "mes-quality"]);
-    }
-
-    [Fact]
-    public async Task OpenFromEmptySystem_QuoteAndOrderNamesHaveNoSuffix_MenuDistinguishesByAppName()
-    {
-        await OpenMes();
-        string Name(string code, string lang) => _opened.GetProperty("modules").EnumerateArray()
-            .Single(m => m.GetProperty("code").GetString() == code).GetProperty("name").GetProperty(lang).GetString()!;
-        Name("quote", "zh-TW").Should().Be("報價單");
-        Name("order", "zh-TW").Should().Be("訂單");
-        Name("quote", "en-US").Should().Be("Quotes");
-        Name("order", "en-US").Should().Be("Orders");
+        keys.Should().HaveCount(9, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
+        keys.Should().Contain(["prod-workorder", "prod-wo-op", "prod-report", "mes-shipment", "mes-quality"]);
     }
 
     /// <summary>MES 的分組併入通用的「銷售」「品管」（導覽首頁設計 §3）；選單帶積木包名稱，同名模組才分得出來（§2.1）。</summary>
@@ -185,12 +173,12 @@ public class MesAppTests : IDisposable
         var menu = (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).EnumerateArray().ToList();
         JsonElement Item(string key) => menu.Single(m => m.GetProperty("key").GetString() == key);
 
-        Item("mes-quote").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("銷售");
-        Item("mes-order").GetProperty("section").GetProperty("en-US").GetString().Should().Be("Sales");
+        Item("prod-workorder").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("生產");
+        Item("mes-shipment").GetProperty("section").GetProperty("en-US").GetString().Should().Be("Production");
         Item("mes-quality").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("品管");
         menu.Select(m => m.GetProperty("section").GetProperty("zh-TW").GetString()).Should().NotContain("業務").And.NotContain("品質");
-        Item("mes-quote").GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產");
-        Item("mes-quote").GetProperty("appName").GetProperty("en-US").GetString().Should().Be("Production");
+        Item("prod-workorder").GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產");
+        Item("prod-workorder").GetProperty("appName").GetProperty("en-US").GetString().Should().Be("Production");
     }
 
     /// <summary>設計器模組清單同樣帶積木包名稱，顯示代碼關著時同名模組（含明細）才分得出來（#140）；自己設計的不帶。</summary>
@@ -203,7 +191,7 @@ public class MesAppTests : IDisposable
         var list = (await JsonOf(await _admin.GetAsync($"{Base}/modules"))).EnumerateArray().ToList();
         JsonElement Item(string key) => list.Single(m => m.GetProperty("key").GetString() == key);
 
-        foreach (var key in new[] { "mes-quote", "mes-order", "mes-quote-line" })
+        foreach (var key in new[] { "prod-workorder", "mes-shipment", "prod-wo-op" })
             Item(key).GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產", key);
         Item(custom).TryGetProperty("appName", out _).Should().BeFalse();
     }
