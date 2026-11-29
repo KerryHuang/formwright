@@ -63,6 +63,9 @@ public class UpdateFieldHandler(
         var badGuard = await FieldRules.CheckRefGuardAsync(field, config, modules, ct);
         if (badGuard is not null) return badGuard;
 
+        var badParent = await FieldRules.CheckParentFilterAsync(module, field, field.Id, config, modules, ct);
+        if (badParent is not null) return badParent;
+
         if (field.Type == FieldType.Reference)
         {
             if (config.RefTarget != field.Config.RefTarget)

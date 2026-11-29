@@ -1,0 +1,145 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 上層過濾（config.parentFilter）的共用虛構情境：公司、聯絡人（所屬公司）、貨品、訂貨單（客戶公司、聯絡人）與訂貨明細（收件聯絡人）。
+/// 欄位一律用標籤找，Id 與鍵由系統配發。
+/// </summary>
+public sealed class ParentFilterRig : IDisposable
+{
+    public const string Apps = Base + "/apps";
+    public const string AppId = "pick-lite";
+
+    public TestApp App { get; } = new();
+    public HttpClient Admin { get; }
+
+    public ParentFilterRig() => Admin = App.AsUser();
+
+    public void Dispose() => App.Dispose();
+
+    /// <summary>filters：欄位的 config 要附加的片段（例 "order.contact" → "\"parentFilter\": {...}"）。</summary>
+    public static string Package(int formatVersion = 11, Dictionary<string, string>? filters = null)
+    {
+        string Extra(string field) => filters?.GetValueOrDefault(field) is { } x ? ", " + x : "";
+        return $$"""
+        {
+          "format": "formwright-app", "formatVersion": {{formatVersion}},
+          "manifest": { "id": "{{AppId}}", "version": "1.0.0", "name": { "zh-TW": "挑選測試" } },
+          "modules": [
+            { "code": "firm", "key": "pick-firm", "name": { "zh-TW": "公司" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "公司名稱" }, "config": { "required": true } } ] } ] },
+            { "code": "person", "key": "pick-person", "name": { "zh-TW": "人員" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "姓名" }, "config": { "required": true } },
+                { "code": "firm", "type": "reference", "label": { "zh-TW": "所屬公司" }, "config": { "refTarget": { "kind": "module", "key": "firm" } } },
+                { "code": "goods", "type": "reference", "label": { "zh-TW": "常用貨品" }, "config": { "refTarget": { "kind": "module", "key": "goods" } } } ] } ] },
+            { "code": "goods", "key": "pick-goods", "name": { "zh-TW": "貨品" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "品名" }, "config": { "required": true } } ] } ] },
+            { "code": "order", "key": "pick-order", "name": { "zh-TW": "訂貨單" }, "kind": "standalone", "titleField": "subject",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "subject", "type": "text", "label": { "zh-TW": "主旨" }, "config": { "required": true } },
+                { "code": "customer", "type": "reference", "label": { "zh-TW": "客戶" }, "config": { "refTarget": { "kind": "module", "key": "firm" }{{Extra("order.customer")}} } },
+                { "code": "contact", "type": "reference", "label": { "zh-TW": "聯絡人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("order.contact")}} } },
+                { "code": "memo", "type": "text", "label": { "zh-TW": "備註" }, "config": {} } ] } ] },
+            { "code": "row", "key": "pick-row", "name": { "zh-TW": "訂貨明細" }, "kind": "standalone", "titleField": "note",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "order", "type": "reference", "label": { "zh-TW": "訂貨單" }, "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "order" } } },
+                { "code": "note", "type": "text", "label": { "zh-TW": "品項說明" }, "config": {} },
+                { "code": "receiver", "type": "reference", "label": { "zh-TW": "收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("row.receiver")}} } } ] } ] }
+          ]
+        }
+        """;
+    }
+
+    public static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
+
+    public Task<HttpResponseMessage> Import(string json) => Admin.PostAsync($"{Apps}/packages/import", Body(json));
+
+    public async Task Open(string? json = null)
+    {
+        var imported = await Import(json ?? Package());
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        var opened = await Admin.PostAsJsonAsync($"{Apps}/packages/{AppId}/open", new { });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+    }
+
+    public async Task<JsonElement> Module(string module) => await JsonOf(await Admin.GetAsync($"{Base}/modules/{module}"));
+
+    /// <summary>module 是模組鍵（pick-order），label 是欄位的繁中標籤。</summary>
+    public async Task<JsonElement> Field(string module, string label) =>
+        (await Module(module)).GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label);
+
+    public async Task<string> Key(string module, string label) => (await Field(module, label)).GetProperty("key").GetString()!;
+
+    public async Task<long> Id(string module, string label) => (await Field(module, label)).GetProperty("id").GetInt64();
+
+    /// <summary>用設計器的更新指令把上層過濾設到既有參照欄位上（filter 為 null 就清掉）。</summary>
+    public async Task<HttpResponseMessage> SetFilter(string module, string label, object? filter)
+    {
+        var field = await Field(module, label);
+        var id = field.GetProperty("id").GetInt64();
+        var block = (await Module(module)).GetProperty("blocks").EnumerateArray()
+            .Single(b => b.GetProperty("fields").EnumerateArray().Any(f => f.GetProperty("id").GetInt64() == id)).GetProperty("id").GetInt64();
+        var config = JsonSerializer.Deserialize<Dictionary<string, object?>>(field.GetProperty("config").GetRawText())!;
+        config["parentFilter"] = filter;
+        return await Admin.PutAsJsonAsync($"{Base}/fields/{id}", new
+        {
+            type = field.GetProperty("type").GetString(), label = new Dictionary<string, string> { ["zh-TW"] = label }, blockId = block, config
+        });
+    }
+
+    public async Task<object> Filter(string sourceModule, string source, string targetModule, string target, string? scope = null) =>
+        new { sourceFieldId = await Id(sourceModule, source), targetFieldId = await Id(targetModule, target), scope };
+
+    /// <summary>聯絡人依客戶過濾、明細收件人依表頭客戶過濾（兩個都經設計器設定）。</summary>
+    public async Task SetStandardFilters()
+    {
+        var contact = await SetFilter("pick-order", "聯絡人", await Filter("pick-order", "客戶", "pick-person", "所屬公司"));
+        contact.StatusCode.Should().Be(HttpStatusCode.OK, await contact.Content.ReadAsStringAsync());
+        var receiver = await SetFilter("pick-row", "收件人", await Filter("pick-order", "客戶", "pick-person", "所屬公司", "header"));
+        receiver.StatusCode.Should().Be(HttpStatusCode.OK, await receiver.Content.ReadAsStringAsync());
+    }
+
+    public async Task<long> CreateFirm(string name) => await Create("pick-firm", new() { [await Key("pick-firm", "公司名稱")] = name });
+
+    public async Task<long> CreatePerson(string name, long? firm)
+    {
+        var values = new Dictionary<string, object?> { [await Key("pick-person", "姓名")] = name };
+        if (firm is not null) values[await Key("pick-person", "所屬公司")] = firm;
+        return await Create("pick-person", values);
+    }
+
+    public async Task<long> Create(string module, Dictionary<string, object?> values)
+    {
+        var res = await Post(module, values);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    public Task<HttpResponseMessage> Post(string module, Dictionary<string, object?> values, object? details = null, HttpClient? client = null) =>
+        (client ?? Admin).PostAsJsonAsync($"{Base}/modules/{module}/records", new { values, details });
+
+    public async Task<HttpResponseMessage> Put(long id, Dictionary<string, object?> values, object? details = null)
+    {
+        var current = await JsonOf(await Admin.GetAsync($"{Base}/records/{id}"));
+        return await Admin.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = current.GetProperty("rowVersion").GetString(), details });
+    }
+
+    public async Task<Dictionary<string, object?>> Order(string subject, long? customer, long? contact)
+    {
+        var values = new Dictionary<string, object?> { [await Key("pick-order", "主旨")] = subject };
+        if (customer is not null) values[await Key("pick-order", "客戶")] = customer;
+        if (contact is not null) values[await Key("pick-order", "聯絡人")] = contact;
+        return values;
+    }
+}

@@ -291,6 +291,8 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         // 目標狀態守衛引用的狀態欄位：沿用「帶值」這個阻擋類型（都是參照欄位的設定引用了別的欄位）
         else if (f.Config.RefGuard is { } guard && targetIds.Contains(guard.FieldId))
             blockers.Add(FieldBlocker(DeleteBlockerKind.Fill, owner, f));
+        if (f.Config.ParentFilter is { } filter && (targetIds.Contains(filter.SourceFieldId) || targetIds.Contains(filter.TargetFieldId)))
+            blockers.Add(FieldBlocker(DeleteBlockerKind.ParentFilter, owner, f));
     }
 
     /// <summary>轉換定義引用了這些欄位（對應、追溯、數量、固定值欄位），或引用了這些模組（來源、目標、明細模組）。</summary>

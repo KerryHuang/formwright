@@ -54,6 +54,9 @@ public class AddFieldHandler(
         var badGuard = await FieldRules.CheckRefGuardAsync(field, config, modules, ct);
         if (badGuard is not null) return badGuard;
 
+        var badParent = await FieldRules.CheckParentFilterAsync(module, field, 0, config, modules, ct);
+        if (badParent is not null) return badParent;
+
         if (request.Type == FieldType.Reference)
         {
             if (config.Relation == ReferenceRelation.Detail)

@@ -28,6 +28,7 @@ public static class DeleteBlockerKind
     public const string Formula = "formula";
     public const string ParentDefault = "parentDefault";
     public const string Fill = "fill";
+    public const string ParentFilter = "parentFilter";
     public const string Workflow = "workflow";
     public const string Conversion = "conversion";
     public const string Event = "event";

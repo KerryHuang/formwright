@@ -1,0 +1,44 @@
+{
+  "RefParentFilterNotAllowed": {
+    "zh-TW": "上層過濾只能設在參照動態模組的欄位（明細連到表頭的欄位除外）",
+    "en-US": "A parent filter can only be set on a field referencing a dynamic module (not the detail's link to its header)",
+    "th": "ตั้งตัวกรองตามฟิลด์หลักได้เฉพาะฟิลด์ที่อ้างอิงโมดูลแบบไดนามิก (ยกเว้นฟิลด์ที่เชื่อมรายการย่อยกับส่วนหัว)",
+    "vi": "Chỉ đặt được bộ lọc theo trường cha cho trường tham chiếu đến mô-đun động (trừ trường nối dòng chi tiết với phần đầu)"
+  },
+  "RefParentSourceInvalid": {
+    "zh-TW": "上層欄位必須是本模組啟用中的另一個參照欄位；明細模組也可以選表頭模組的參照欄位（scope 為 header）",
+    "en-US": "The parent field must be another active reference field of this module; a detail module may also pick a reference field of its header (scope header)",
+    "th": "ฟิลด์หลักต้องเป็นฟิลด์อ้างอิงอื่นที่ใช้งานอยู่ของโมดูลนี้ โมดูลรายการย่อยเลือกฟิลด์อ้างอิงของส่วนหัวได้ด้วย (scope เป็น header)",
+    "vi": "Trường cha phải là một trường tham chiếu khác đang dùng của mô-đun này; mô-đun chi tiết cũng có thể chọn trường tham chiếu của phần đầu (scope là header)"
+  },
+  "RefParentTargetInvalid": {
+    "zh-TW": "比對欄位必須是參照目標模組啟用中的參照欄位",
+    "en-US": "The matching field must be an active reference field of the referenced module",
+    "th": "ฟิลด์เปรียบเทียบต้องเป็นฟิลด์อ้างอิงที่ใช้งานอยู่ของโมดูลที่ถูกอ้างอิง",
+    "vi": "Trường đối chiếu phải là trường tham chiếu đang dùng của mô-đun được tham chiếu"
+  },
+  "RefParentTargetMismatch": {
+    "zh-TW": "上層欄位和比對欄位參照的對象不同",
+    "en-US": "The parent field and the matching field reference different targets",
+    "th": "ฟิลด์หลักและฟิลด์เปรียบเทียบอ้างอิงคนละเป้าหมาย",
+    "vi": "Trường cha và trường đối chiếu tham chiếu đến đối tượng khác nhau"
+  },
+  "RefParentCycle": {
+    "zh-TW": "上層過濾不能形成循環",
+    "en-US": "Parent filters cannot form a cycle",
+    "th": "ตัวกรองตามฟิลด์หลักต้องไม่วนเป็นวงจร",
+    "vi": "Các bộ lọc theo trường cha không được tạo thành vòng lặp"
+  },
+  "RefParentMismatch": {
+    "zh-TW": "{0}必須屬於本單的{1}",
+    "en-US": "{0} must belong to this record's {1}",
+    "th": "{0}ต้องเป็นของ{1}ในเอกสารนี้",
+    "vi": "{0} phải thuộc {1} của phiếu này"
+  },
+  "RefParentBroken": {
+    "zh-TW": "{0}的上層過濾設定已失效，請聯絡系統管理員",
+    "en-US": "The parent filter of {0} is no longer valid; contact your system administrator",
+    "th": "การตั้งค่าตัวกรองตามฟิลด์หลักของ{0}ใช้ไม่ได้แล้ว โปรดติดต่อผู้ดูแลระบบ",
+    "vi": "Thiết lập bộ lọc theo trường cha của {0} không còn hợp lệ, hãy liên hệ quản trị viên"
+  }
+}

@@ -54,10 +54,23 @@ public record FieldConfig
 
     /// <summary>reference：目標記錄的狀態欄位必須屬於指定選項，才能在建立或改選時填入（只擋有變動的值，不擋目標之後的狀態變化）。</summary>
     public RefGuardConfig? RefGuard { get; init; }
+
+    /// <summary>reference：上層過濾。只能選「比對欄位的值＝本單上層欄位的值」的目標記錄；挑選清單與存檔都檢查。</summary>
+    public ParentFilterConfig? ParentFilter { get; init; }
 }
 
 /// <summary>FieldId：目標模組的下拉欄位 Id；OptionIds：允許的選項 Id（至少一個）。</summary>
 public record RefGuardConfig(long FieldId, List<long> OptionIds);
+
+/// <summary>
+/// 上層過濾。SourceFieldId：本單的上層參照欄位（Scope 為 header 時是表頭模組的欄位）；
+/// TargetFieldId：參照目標模組裡的參照欄位，兩者參照同一個對象。Scope 省略表示本模組。
+/// </summary>
+public record ParentFilterConfig(long SourceFieldId, long TargetFieldId, string? Scope = null)
+{
+    public const string HeaderScope = "header";
+    public bool OnHeader => Scope == HeaderScope;
+}
 
 /// <summary>帶值設定。Mode 為 lock（系統填、使用者不能改）或 default（只在欄位空白時填，使用者可以改）。</summary>
 public record FillConfig(string Mode, List<FillMapping> Map)

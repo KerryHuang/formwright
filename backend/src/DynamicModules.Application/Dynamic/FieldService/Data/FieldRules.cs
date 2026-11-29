@@ -330,6 +330,49 @@ public static class FieldRules
         return null;
     }
 
+    public const string ParentFilterKey = "Config.ParentFilter";
+
+    /// <summary>
+    /// 上層過濾（Config.ParentFilter）：本欄參照動態模組（不是明細連到表頭的欄位）；上層是本模組（header 時是表頭模組）啟用中的
+    /// 另一個參照欄位；比對欄位是參照目標模組啟用中的參照欄位，兩者參照同一個對象；不能形成循環。fieldId 為 0 表示新欄位。
+    /// </summary>
+    public static async Task<ServiceResult?> CheckParentFilterAsync(
+        Module module, Field field, long fieldId, FieldConfig config, IModuleRepository modules, CancellationToken ct)
+    {
+        if (config.ParentFilter is not { } filter) return null;
+        static ServiceResult Bad(string key) => ServiceResult.Invalid(ParentFilterKey, MessageRef.Of(key));
+        if (field.Type != FieldType.Reference || config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target
+            || config.Relation == ReferenceRelation.Detail)
+            return Bad(MessageText.RefParentFilterNotAllowed);
+
+        var own = module.Blocks.SelectMany(b => b.Fields).ToList();
+        if (filter.Scope is not (null or ParentFilterConfig.HeaderScope)) return Bad(MessageText.RefParentSourceInvalid);
+        var holder = filter.OnHeader ? await ParentOfAsync(module, modules, ct) : module;
+        var source = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == filter.SourceFieldId);
+        if (source is not { Type: FieldType.Reference, Status: FieldStatus.Active, Config.RefTarget: not null }
+            || source.Config.Relation == ReferenceRelation.Detail || (fieldId != 0 && source.Id == fieldId))
+            return Bad(MessageText.RefParentSourceInvalid);
+
+        var candidates = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
+        var matching = candidates?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == filter.TargetFieldId);
+        if (matching is not { Type: FieldType.Reference, Status: FieldStatus.Active, Config.RefTarget: not null })
+            return Bad(MessageText.RefParentTargetInvalid);
+        if (matching.Config.RefTarget != source.Config.RefTarget) return Bad(MessageText.RefParentTargetMismatch);
+
+        // 沿本模組的上層鏈往上走，走回自己就是循環（表頭欄位的上層不會指回明細，鏈到表頭就結束）
+        if (fieldId != 0 && !filter.OnHeader)
+        {
+            var seen = new HashSet<long>();
+            for (var next = source; next is not null && seen.Add(next.Id);)
+            {
+                if (next.Config.ParentFilter is not { OnHeader: false } up) break;
+                if (up.SourceFieldId == fieldId) return Bad(MessageText.RefParentCycle);
+                next = own.FirstOrDefault(f => f.Id == up.SourceFieldId);
+            }
+        }
+        return null;
+    }
+
     /// <summary>兩邊型別相同；自動編號可帶進文字；公式、彙總依結果型別帶進同類欄位。選項不能帶（選項 Id 每個模組不同）；參照只有轉換可以帶（目標相同）。</summary>
     public static bool CopyCompatible(Field from, Field to, bool allowReference = false)
     {
