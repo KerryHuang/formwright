@@ -122,7 +122,9 @@ public static class UpgradeItems
         items.ToDictionary(x => x.Name, x => x.Why);
 
     /// <param name="moduleKind">模組代號 → 種類；主檔的模組權限是範圍，一般模組是七軸（兩者都照同樣規則合併）。</param>
-    public static Dictionary<string, UpgradeItem> Extract(AppPackageData p, Func<string, long?> groupOf, Func<string, bool> bound)
+    /// <param name="fallbacksFor">語系 → 它的退回鏈，組狀態機項目的多語標題用；只比對、不顯示標題的呼叫端可省略。</param>
+    public static Dictionary<string, UpgradeItem> Extract(AppPackageData p, Func<string, long?> groupOf, Func<string, bool> bound,
+        Func<string, IReadOnlyList<string>>? fallbacksFor = null)
     {
         var items = new Dictionary<string, UpgradeItem>(StringComparer.Ordinal);
         void Add(UpgradeItem item) => items[item.Id] = item;
@@ -190,7 +192,7 @@ public static class UpgradeItems
         I18nText FlowLabel(string module, params string[] options) => UpgradeLabels.Compose(
             options.Select(o => new UpgradeLabels.Part(optionNames.GetValueOrDefault($"{module}.{o}"), o))
                 .Prepend(new UpgradeLabels.Part(moduleNames.GetValueOrDefault(module), module)).ToList(),
-            (t, l) => UpgradeLabels.Colon(t[0], string.Join(" → ", t.Skip(1)), l));
+            (t, l) => UpgradeLabels.Colon(t[0], string.Join(" → ", t.Skip(1)), l), fallbacksFor: fallbacksFor);
         foreach (var w in p.Workflows)
         {
             var workflowId = $"workflow:{w.Module}";

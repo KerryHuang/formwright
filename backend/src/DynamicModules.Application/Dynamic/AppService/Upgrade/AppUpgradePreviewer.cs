@@ -10,6 +10,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
+using DynamicModules.Application.Dynamic.PolicyService;
 
 namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
 
@@ -22,7 +23,7 @@ public sealed class AppUpgradePreviewer(
     IModuleRepository modules, ISharedMasterRepository shared, AppDependencyChecker dependencies, PackageLimitReader limits,
     RequestLocale requestLocale, FieldService.FieldChangeImpact impact, UpgradeFlowGuards flowGuards, UpgradeCodedGuards codedGuards,
     Integrations.IntegrationReconciler integrations, IApprovalFlowRepository approvalFlows,
-    Common.Localization.IMessageCatalog messages)
+    Common.Localization.IMessageCatalog messages, CachedSystemPolicy policy)
 {
     /// <summary>套用要用到的比對中間結果：三份比對項目、兩份套件、群組對應（套件代號 → 客戶群組；負數是這次將新建的）。</summary>
     public sealed record CompareContext(
@@ -435,7 +436,7 @@ public sealed class AppUpgradePreviewer(
             : (JsonSerializer.Deserialize<List<SkippedItem>>(baselineRow.SkippedJson) ?? []).ToDictionary(x => x.Id);
         var boundNames = bindings.Fields.Keys.Concat(bindings.Blocks.Keys).Concat(bindings.Options.Keys).ToHashSet(StringComparer.Ordinal);
         long? CurrentGroup(string code) => exported.GroupIds.TryGetValue(code, out var id) ? id : null;
-        var C = UpgradeItems.Extract(exported.Package, CurrentGroup, boundNames.Contains);
+        var C = UpgradeItems.Extract(exported.Package, CurrentGroup, boundNames.Contains, policy.FallbacksFor);
         var used = NewObjectGroups(n, app, bindings);
         used.UnionWith(PendingGroups(n, C, skipped.Keys));
         var packageGroup = new Dictionary<string, long?>(StringComparer.Ordinal);
@@ -466,8 +467,8 @@ public sealed class AppUpgradePreviewer(
         foreach (var (code, id) in pseudo)
             groupNames[id] = n.Groups.First(g => g.Code == code).Name.Resolve(lc);
 
-        var B = basePackage is null ? new Dictionary<string, UpgradeItem>() : UpgradeItems.Extract(basePackage, c => packageGroup.GetValueOrDefault(c), _ => true);
-        var N = UpgradeItems.Extract(n, c => packageGroup.GetValueOrDefault(c), _ => true);
+        var B = basePackage is null ? new Dictionary<string, UpgradeItem>() : UpgradeItems.Extract(basePackage, c => packageGroup.GetValueOrDefault(c), _ => true, policy.FallbacksFor);
+        var N = UpgradeItems.Extract(n, c => packageGroup.GetValueOrDefault(c), _ => true, policy.FallbacksFor);
         var customerAdded = UpgradeItems.Extract(exported.Package, CurrentGroup, _ => true).Keys.Count(k => !C.ContainsKey(k));
         var excluded = baselineRow is null ? [] : (JsonSerializer.Deserialize<List<string>>(baselineRow.ExcludedFieldsJson) ?? []).Select(f => $"field:{f}").ToHashSet();
 
@@ -632,7 +633,7 @@ public sealed class AppUpgradePreviewer(
             groupList.Select(g => (g.Id, Name: g.NameI18n))
                 .Concat(pseudo.Select(x => (Id: x.Value, n.Groups.First(g => g.Code == x.Key).Name)))
                 .ToDictionary(g => g.Id, g => g.Name),
-            lc.Locale, lc.Fallbacks);
+            lc.Locale, policy.FallbacksFor);
         var items = results.Select(x => new UpgradeItemResponse(
             x.Item.Id, x.Item.Section, x.Item.Module,
             unnamedLabel(x.Item) ?? x.Item.Label ?? N.GetValueOrDefault(x.Item.Id)?.Label, x.Result.Category,

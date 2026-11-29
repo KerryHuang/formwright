@@ -14,15 +14,15 @@ public static class UpgradeLabels
     public readonly record struct Part(I18nText? Name, string Code);
 
     /// <summary>
-    /// 任一段名稱有的語系（加上 <paramref name="locale"/> 與繁中）各組一份；某段缺該語系時照 <paramref name="fallbacks"/> 退回。
+    /// 任一段名稱有的語系（加上 <paramref name="locale"/> 與繁中）各組一份；某段缺該語系時照那個語系自己的退回鏈（<paramref name="fallbacksFor"/>）退回。
     /// </summary>
     public static I18nText Compose(IReadOnlyList<Part> parts, Func<IReadOnlyList<string>, string, string> join,
-        string locale = I18nText.FallbackLocale, IReadOnlyList<string>? fallbacks = null)
+        string locale = I18nText.FallbackLocale, Func<string, IReadOnlyList<string>>? fallbacksFor = null)
     {
         var locales = parts.Select(p => p.Name).OfType<I18nText>().SelectMany(t => t.Values.Keys).Append(I18nText.FallbackLocale).Append(locale)
             .Distinct(StringComparer.Ordinal);
         return new I18nText(locales.Select(l => KeyValuePair.Create(l,
-            join(parts.Select(p => p.Name?.Resolve(l, fallbacks) is { Length: > 0 } text ? text : p.Code).ToList(), l))));
+            join(parts.Select(p => p.Name?.Resolve(l, fallbacksFor?.Invoke(l)) is { Length: > 0 } text ? text : p.Code).ToList(), l))));
     }
 
     /// <summary>「前段：後段」，中文用全形冒號。</summary>
@@ -37,7 +37,7 @@ public static class UpgradeLabels
     /// <param name="groups">群組 id → 名稱（負數是這次將新建的）。</param>
     public static Func<UpgradeItem, I18nText?> ForUnnamed(IReadOnlyList<AppPackageData> packages,
         IReadOnlyDictionary<string, I18nText> masterModules, IReadOnlyDictionary<long, I18nText> groups,
-        string locale, IReadOnlyList<string> fallbacks)
+        string locale, Func<string, IReadOnlyList<string>> fallbacksFor)
     {
         var modules = new Dictionary<string, I18nText>(masterModules, StringComparer.Ordinal);
         var fields = new Dictionary<string, I18nText>(StringComparer.Ordinal);
@@ -60,7 +60,7 @@ public static class UpgradeLabels
             var target = item.Id[(item.Id.IndexOf(':') + 1)..];
             var moduleName = new Part(modules.GetValueOrDefault(module), module);
             Part Group() => new(groups.GetValueOrDefault(item.GroupId!.Value), item.GroupId!.Value.ToString());
-            I18nText Of(Func<IReadOnlyList<string>, string, string> join, params Part[] parts) => Compose(parts, join, locale, fallbacks);
+            I18nText Of(Func<IReadOnlyList<string>, string, string> join, params Part[] parts) => Compose(parts, join, locale, fallbacksFor);
             switch (item.Section)
             {
                 case "permissions":

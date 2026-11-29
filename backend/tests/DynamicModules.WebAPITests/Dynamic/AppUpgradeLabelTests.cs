@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
@@ -132,6 +133,56 @@ public class AppUpgradeLabelTests : IDisposable
         Label(preview, "permission:ord:-1").Should().Be("客戶訂單：稽核");
         Label(preview, "permission:ord:-1", "en-US").Should().Be("客戶訂單: Auditor", "模組只有繁中名稱");
         Label(preview, $"permission:ord:{sales}", "en-US").Should().Be("客戶訂單: Sales team");
+    }
+
+    private static I18nText Texts(params (string Locale, string Text)[] texts) => new(texts.Select(t => KeyValuePair.Create(t.Locale, t.Text)));
+
+    /// <summary>標題的每個語系照自己的退回鏈組（含自訂上層語系），不是照這次請求（繁中）的退回鏈：日文缺的段落先退英文。</summary>
+    [Fact]
+    public async Task EachLocale_FallsBackAlongItsOwnChain()
+    {
+        await LocaleTestKit.InstallAsync(_rig.App, "ja", "日本語", "en-US");
+        var (sales, _) = await RenamedAndUpgradedAsync();
+        _rig.Db(db =>
+        {
+            db.Set<Module>().Single(m => m.Key == "ul-ord").NameI18n = Texts(("zh-TW", "客戶訂單"), ("en-US", "Orders"));
+            db.Set<PermissionGroup>().Single(g => g.Id == sales).NameI18n = Texts(("zh-TW", "客戶業務"), ("ja", "営業"));
+        });
+
+        var preview = await PreviewAsync(Id);
+
+        Label(preview, $"permission:ord:{sales}", "ja").Should().Be("Orders: 営業");
+        Label(preview, $"permission:ord:{sales}", "en-US").Should().Be("Orders: 客戶業務", "英文缺群組名稱，退系統預設語系");
+        Label(preview, $"permission:ord:{sales}").Should().Be("客戶訂單：客戶業務");
+    }
+
+    /// <summary>狀態與轉移的標題同樣每個語系照自己的退回鏈組。</summary>
+    [Fact]
+    public async Task TransitionTitle_EachLocaleFallsBackAlongItsOwnChain()
+    {
+        await LocaleTestKit.InstallAsync(_rig.App, "ja", "日本語", "en-US");
+        var v1 = JsonNode.Parse(Package)!;
+        v1["formatVersion"] = AppPackageValidator.LocaleCodeFormatVersion;   // 套件文字帶自訂語系要這個格式版本起
+        var module = v1["modules"]![0]!;
+        module["name"] = JsonNode.Parse("""{ "zh-TW": "套件訂單", "en-US": "Package orders" }""");
+        var options = module["blocks"]![0]!["fields"]![2]!["options"]!.AsArray();
+        options[0]!["label"] = JsonNode.Parse("""{ "zh-TW": "大戶", "ja": "大口" }""");
+        options.Add(JsonNode.Parse("""{ "code": "normal", "label": { "zh-TW": "一般", "ja": "通常" } }"""));
+        v1["workflows"] = JsonNode.Parse("""
+            [ { "module": "ord", "statusField": "kind", "initial": "normal", "states": [ { "option": "normal" }, { "option": "vip" } ],
+                "transitions": [ { "from": "normal", "to": "vip", "groups": ["sales"] } ] } ]
+            """);
+        await _rig.ImportAsync(v1.ToJsonString());
+        await _rig.OpenOkAsync(Id, new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "map", groupId = _rig.GroupId("sales-manager") } } });
+        var next = v1.DeepClone();
+        next["manifest"]!["version"] = "1.1.0";
+        next["workflows"]![0]!["transitions"]!.AsArray().Add(JsonNode.Parse("""{ "from": "vip", "to": "normal", "groups": ["sales"] }"""));
+        await ImportNewVersionAsync(next);
+
+        var preview = await PreviewAsync(Id);
+
+        Label(preview, "transition:ord:vip>normal", "ja").Should().Be("Package orders: 大口 → 通常");
+        Label(preview, "transition:ord:vip>normal").Should().Be("套件訂單：大戶 → 一般");
     }
 
     /// <summary>貢獻到共用主檔的權限：模組在主檔上，名稱取主檔模組現在的名稱。</summary>
