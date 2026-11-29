@@ -486,13 +486,32 @@ public class ItemMasterTests : IDisposable
         forAdmin.StatusCode.Should().Be(HttpStatusCode.OK, await forAdmin.Content.ReadAsStringAsync());
         (await forAdmin.Content.ReadAsStringAsync()).Should().Contain("7351", "對照");
         var forSales = await As("sales01").PostAsJsonAsync($"{Base}/reports/preview", definition);
-        (await forSales.Content.ReadAsStringAsync()).Should().NotContain("7351");
+        var salesBody = await forSales.Content.ReadAsStringAsync();
+        forSales.StatusCode.Should().Be(HttpStatusCode.BadRequest, "度量用到看不到的進價，報表被擋下：" + salesBody);
+        salesBody.Should().Contain($"欄位 {FieldId("進價")} ").And.NotContain("7351");
 
         var po = await PoAsync(As("sales01"), item);
         var line = await FieldsByLabel(_admin, "inv-po-line");
         var saved = LineOf(await Get(_admin, Id(po)), "inv-po-line");
         Str(saved, line["品名"]).Should().Be("示範品");
-        Num(saved, line["單價"]).Should().NotBe(Cost, "帶值不帶出看不到的欄位");
+        Has(saved, line["單價"]).Should().BeFalse("帶值不帶出看不到的欄位");
+
+        // 經參照取值：採購單帶採購明細，從明細的「品項」取進價，同樣拿不到。
+        long LineFieldId(string label) => long.Parse(line[label]["f_".Length..]);
+        var viaRef = new Dictionary<string, object?>(definition)
+        {
+            ["mainModuleKey"] = "inv-po",
+            ["child"] = new { moduleKey = "inv-po-line", linkFieldId = LineFieldId("採購單") },
+            ["groups"] = new object[] { new { field = new { source = "child", fieldId = LineFieldId("品名"), viaFieldId = (long?)null }, bucket = (string?)null } },
+            ["measures"] = new object[] { new { id = "cost", kind = "sum", field = new { source = "child", fieldId = FieldId("進價"), viaFieldId = (long?)LineFieldId("品項") }, condition = (object?)null } }
+        };
+        var viaAdmin = await _admin.PostAsJsonAsync($"{Base}/reports/preview", viaRef);
+        viaAdmin.StatusCode.Should().Be(HttpStatusCode.OK, await viaAdmin.Content.ReadAsStringAsync());
+        (await viaAdmin.Content.ReadAsStringAsync()).Should().Contain("7351", "對照：經參照取得到進價");
+        var viaSales = await As("sales01").PostAsJsonAsync($"{Base}/reports/preview", viaRef);
+        var viaSalesBody = await viaSales.Content.ReadAsStringAsync();
+        viaSales.StatusCode.Should().Be(HttpStatusCode.BadRequest, viaSalesBody);
+        viaSalesBody.Should().NotContain("7351");
     }
 
     // ---- 舊單據 ----
