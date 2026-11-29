@@ -1,10 +1,14 @@
+using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Application.Dynamic.AppService.Commands;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.Queries;
 using DynamicModules.Application.Dynamic.DemoService;
 using DynamicModules.Application.Dynamic.DemoService.Commands.GenerateDemoData;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.CreateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
+using DynamicModules.Application.Dynamic.ModuleService.Queries.GetModule;
+using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Queries.GetModulePermissions;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -181,7 +185,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         fx.Generated();
         var groups = await GroupIds();
         var readOnly = new PrivilegesDto(true, false, false, false, false, false, false);
-        foreach (var key in new[] { "inv-item", "inv-warehouse" })
+        foreach (var key in new[] { "master-item", "inv-warehouse" })
             (await Permissions(key)).Groups.Single(g => g.GroupId == groups["inv-viewer"]).Privileges.Should().Be(readOnly, key);
         foreach (var key in new[] { "inv-adjust", "inv-move", "inv-receipt", "inv-shipment", "inv-po" })
             (await Permissions(key)).Groups.Where(g => g.GroupId == groups["inv-viewer"]).Should().OnlyContain(g => g.Privileges.IsEmpty, key);
@@ -189,6 +193,62 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         // 生管不再是倉管組成員（倉管能過帳調整單）
         var members = await fx.Host.Db.Context.Set<UserGroupMapping>().AsNoTracking().Where(m => m.GroupId == groups["warehouse"]).Select(m => m.UserId).ToListAsync();
         members.Should().NotContain("planner01");
+    }
+
+    [Fact]
+    public async Task P0_19_DemoItems_FollowTheItemMasterRules()
+    {
+        fx.Generated();
+        var items = await fx.Records("master-item");
+        var no = await fx.Key("master-item", "品號");
+        var type = await fx.Key("master-item", "品項類型");
+        var category = await fx.Key("master-item", "分類");
+        var supply = await fx.Key("master-item", "供應方式");
+        var style = await fx.Key("master-item", "所屬款式");
+        var goods = await fx.Opt("master-item", "品項類型", "實物");
+        var service = await fx.Opt("master-item", "品項類型", "服務");
+        var raw = await fx.Opt("master-item", "分類", "原料");
+        var make = await fx.Opt("master-item", "供應方式", "自製");
+        var buy = await fx.Opt("master-item", "供應方式", "外購");
+
+        items.Should().NotBeEmpty().And.OnlyContain(i => DemoGeneratedFixture.Text(i, type) == goods || DemoGeneratedFixture.Text(i, type) == service, "每筆品項都有品項類型");
+        items.Select(i => DemoGeneratedFixture.Text(i, no)).Should().OnlyHaveUniqueItems("同一品號只有一筆品項").And.NotContainNulls();
+        items.Where(i => DemoGeneratedFixture.Text(i, category) == raw).Should().NotBeEmpty().And.OnlyContain(i => DemoGeneratedFixture.Text(i, supply) == buy, "原料是外購");
+        var services = items.Where(i => DemoGeneratedFixture.Text(i, type) == service).ToList();
+        services.Should().HaveCountGreaterThanOrEqualTo(3).And.OnlyContain(i => DemoGeneratedFixture.Text(i, supply) == null, "服務品項不設供應方式");
+        var styles = (await fx.Records("master-item-style")).Select(s => s.Id).ToHashSet();
+        items.Select(i => Ref(i, style)).OfType<long>().Where(styles.Contains).GroupBy(id => id)
+            .Should().Contain(g => g.Count() >= 2, "至少一筆款式底下有 2 筆以上品項");
+
+        var byId = items.ToDictionary(i => i.Id);
+        var workOrderItem = await fx.Key("mes-workorder", "品項");
+        var workOrders = await fx.Records("mes-workorder");
+        workOrders.Should().NotBeEmpty().And.OnlyContain(w => Ref(w, workOrderItem) != null);
+        workOrders.Select(w => byId[Ref(w, workOrderItem)!.Value])
+            .Should().OnlyContain(i => DemoGeneratedFixture.Text(i, type) == goods && DemoGeneratedFixture.Text(i, supply) == make, "被工令參照的品項都是實物且自製");
+
+        // 期初盤點與所有庫存單據明細（含 MES 出貨單）沒有服務品項
+        var serviceIds = services.Select(i => i.Id).ToHashSet();
+        foreach (var key in new[] { "inv-adjust-line", "inv-receipt-line", "inv-shipment-line", "inv-move", "mes-shipment" })
+        {
+            var referenced = (await ItemRefs(key)).ToList();
+            referenced.Should().NotBeEmpty(key).And.NotContain(id => serviceIds.Contains(id), key);
+        }
+    }
+
+    private static long? Ref(DynamicRecordResponse r, string key) =>
+        r.Values.GetValueOrDefault(key) is { ValueKind: JsonValueKind.Number } v ? v.GetInt64() : null;
+
+    /// <summary>模組所有記錄（含明細模組）的「品項」欄位值；沒填的略過。</summary>
+    private async Task<IEnumerable<long>> ItemRefs(string moduleKey)
+    {
+        var field = Field(await Module(moduleKey), "品項").Key;
+        var db = fx.Host.Db.Context;
+        var moduleId = (await db.Set<Module>().AsNoTracking().SingleAsync(m => m.Key == moduleKey)).Id;
+        var json = await db.Set<Domain.Entities.Dynamic.Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag)
+            .Select(r => r.ValuesJson).ToListAsync();
+        return json.Select(j => JsonDocument.Parse(j).RootElement.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.Number
+            ? v.GetInt64() : (long?)null).OfType<long>();
     }
 
     [Fact]
@@ -258,6 +318,30 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
 
         (await preflight.ConflictsAsync(CancellationToken.None)).Count.Should().BeGreaterThanOrEqualTo(8);
         (await preflight.AllPresentAsync(CancellationToken.None)).Should().BeTrue();
+    }
+}
+
+/// <summary>套用升級（要寫入，複製共用的產生結果自己一份）。</summary>
+public class DemoOldCrmUpgradeTests
+{
+    /// <summary>P0-22（驗收修訂）：推導的舊版 CRM 在品項主檔下照常升版。</summary>
+    [Fact]
+    public async Task P0_22_DerivedOldCrm_UpgradesOntoTheItemMaster()
+    {
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        var preview = (UpgradePreview)(await host.Send(new PreviewAppUpgradeRequest(DemoCatalog.CrmAppId, new UpgradeBody(null, null)))).Data!;
+        preview.Blockers.Should().BeEmpty();
+        preview.CanApply.Should().BeTrue();
+
+        static List<string> Selected(IEnumerable<UpgradeItemResponse> items) => [.. items.Where(i => i.Applicable && i.DefaultSelected).Select(i => i.Id)];
+        var applied = await host.Send(new ApplyAppUpgradeRequest(DemoCatalog.CrmAppId, new UpgradeApplyBody(preview.Token, Selected(preview.Items), null, null,
+            preview.Masters.ToDictionary(m => m.Id, m => Selected(m.Items)))));
+        applied.IsSuccess.Should().BeTrue(applied.Message + string.Join(";", applied.Errors.Select(e => $"{e.Key}:{string.Join(",", e.Value)}")));
+
+        var line = (ModuleDetailResponse)(await host.Send(new GetModuleRequest("crm-quote-line"))).Data!;
+        line.Blocks.SelectMany(b => b.Fields).Single(f => f.Label.Resolve("zh-TW") == "產品").Config.RefTarget!.Key.Should().Be("master-item");
+        var item = await host.Db.Context.Set<App>().AsNoTracking().SingleAsync(a => a.Key == "item");
+        item.Status.Should().Be(AppStatus.Open);
     }
 }
 

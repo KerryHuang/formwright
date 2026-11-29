@@ -17,15 +17,12 @@ public sealed class MesProductionScenario : IDemoScenario
 
     private const string Planner = "planner01";
     private const string Floor = "floor01";
-    private const int FinishedItem = 7;      // InventoryScenario.Items 的「成品外殼」
     private const int FinishedWarehouse = 1; // InventoryScenario.Warehouses 的「成品倉」
 
     private static readonly string[] Processes = ["material", "cut", "rough", "cnc", "surface", "assemble"];
     private static readonly string[] Stations = ["SAW-1", "LSR-1", "MILL-2", "CNC-3", "SUR-1", "ASM-1"];
-    private static readonly (string No, string Name)[] Items =
-    [
-        ("SH-01", "傳動軸"), ("BS-02", "軸承座"), ("PN-03", "定位銷"), ("BP-04", "底板"), ("HS-05", "鋁合金外殼"), ("GR-06", "齒輪"), ("FL-07", "法蘭"), ("HP-08", "散熱板"), ("BR-09", "固定支架")
-    ];
+    /// <summary>工令輪流生產的品號（共用主檔的自製成品）。</summary>
+    private static readonly string[] ItemNos = ["SH-01", "BS-02", "PN-03", "BP-04", "HS-05", "GR-06", "FL-07", "HP-08", "BR-09"];
 
     private enum End { Shipped, ShippedPartly, ShortClose, Running, Overdue, Hold, Released, Draft, Cancelled }
 
@@ -51,7 +48,7 @@ public sealed class MesProductionScenario : IDemoScenario
             var n = i;
             var order = orders[i];
             var end = Ends[i];
-            var item = Items[i % Items.Length];
+            var item = MasterScenario.ItemByNo(plan, ItemNos[i % ItemNos.Length]);
             var qty = rnd.Next(2, 13) * 10;
             var opCount = rnd.Next(4, 7);
             var customer = (DemoRecord)order.Facts["customer"]!;
@@ -63,7 +60,7 @@ public sealed class MesProductionScenario : IDemoScenario
             if (due <= start) due = start.AddDays(5);
             var wo = plan.Create("mes-workorder", createdAt, Planner, $"{label} 建立", ctx => new CreateRecordRequest(
                 ctx.Ids.ModuleKeys["workorder"],
-                ctx.Values("workorder", ("order", order.Id), ("itemNo", item.No), ("itemName", item.Name), ("qty", qty), ("unit", "pcs"),
+                ctx.Values("workorder", ("order", order.Id), ("item", item.Id), ("itemNo", item.Facts["no"]), ("itemName", item.Facts["name"]), ("qty", qty), ("unit", "pcs"),
                     ("plannedStart", Iso(start)), ("dueDate", Iso(due)), ("priority", ctx.Opt("workorder", n % 4 == 1 ? "urgent" : "normal")),
                     ("status", ctx.Opt("workorder", "draft")), ("finalSeq", opCount)),
                 Details: new()
@@ -144,7 +141,7 @@ public sealed class MesProductionScenario : IDemoScenario
             if (i == 0)
             {
                 at = After(at, 1);
-                var sample = CreateShipment(plan, wo, customer, DateOnly.FromDateTime(at), 1, "快遞", at, $"{label} 樣品出貨單");
+                var sample = CreateShipment(plan, wo, item, customer, DateOnly.FromDateTime(at), 1, "快遞", at, $"{label} 樣品出貨單");
                 at = After(at, 0);
                 plan.Update(sample, at, Planner, $"{label} 樣品出貨", Status("shipment", "shipped"));
                 at = After(at, 1);
@@ -158,7 +155,7 @@ public sealed class MesProductionScenario : IDemoScenario
                 var shipQty = batches[b];
                 at = After(at, b == 0 ? 1 : 3);
                 var shipDate = DateOnly.FromDateTime(at);
-                var shipment = CreateShipment(plan, wo, customer, shipDate, shipQty, b == 0 ? "貨運" : "自取", at, $"{label} 第 {b + 1} 批出貨單");
+                var shipment = CreateShipment(plan, wo, item, customer, shipDate, shipQty, b == 0 ? "貨運" : "自取", at, $"{label} 第 {b + 1} 批出貨單");
                 at = After(at, 0);
                 plan.Update(shipment, at, Planner, $"{label} 第 {b + 1} 批出貨", Status("shipment", "shipped"));
             }
@@ -178,17 +175,16 @@ public sealed class MesProductionScenario : IDemoScenario
         (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Values(module, ("status", ctx.Opt(module, code))), r.RowVersion);
 
     /// <summary>
-    /// 出貨單。進銷存同時開啟時，「出貨扣庫存」整合要求每張出貨單帶庫存品項與倉庫：一律從進銷存情境建立的「成品外殼」「成品倉」扣
-    /// （期初每品每倉 500，所有工令的出貨量加起來遠小於此）。進銷存情境排在本情境之前，所以這兩筆記錄的 Id 執行時已回填。
+    /// 出貨單的品項就是工令生產的那一項。進銷存同時開啟時，「出貨扣庫存」整合另要求倉庫：一律從進銷存情境建立的「成品倉」扣
+    /// （期初每個實物品項每倉 500，同一品項的出貨量遠小於此）。進銷存情境排在本情境之前，所以倉庫記錄的 Id 執行時已回填。
     /// </summary>
-    private static DemoRecord CreateShipment(DemoPlan plan, DemoRecord wo, DemoRecord customer, DateOnly date, int qty, string carrier, DateTime at, string label)
+    private static DemoRecord CreateShipment(DemoPlan plan, DemoRecord wo, DemoRecord item, DemoRecord customer, DateOnly date, int qty, string carrier, DateTime at, string label)
     {
-        var stockItem = plan.Records["inv-item"][FinishedItem];
         var stockWarehouse = plan.Records["inv-warehouse"][FinishedWarehouse];
         return plan.Create("mes-shipment", at, Planner, label, ctx => new CreateRecordRequest(
             ctx.Ids.ModuleKeys["shipment"],
             ctx.Values("shipment", ("workOrder", wo.Id), ("customer", customer.Id), ("shipDate", Iso(date)), ("qty", qty), ("carrier", carrier),
-                ("stockItem", stockItem.Id), ("stockWarehouse", stockWarehouse.Id), ("status", ctx.Opt("shipment", "draft")))));
+                ("item", item.Id), ("stockWarehouse", stockWarehouse.Id), ("status", ctx.Opt("shipment", "draft")))));
     }
 
     private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

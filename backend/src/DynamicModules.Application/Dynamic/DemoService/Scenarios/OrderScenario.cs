@@ -19,11 +19,14 @@ public sealed class OrderScenario : IDemoScenario
 
     private static readonly (string No, string Name, string Unit)[] Items =
     [
-        ("P-1001", "驅動軸", "pcs"), ("P-1002", "軸承座", "pcs"), ("P-1003", "齒輪組", "set"),
-        ("P-1004", "馬達端蓋", "pcs"), ("P-1005", "固定支架", "pcs"), ("P-1006", "聯軸器", "pcs"),
+        ("P-1001", "驅動軸", "pcs"), ("BS-02", "軸承座", "pcs"), ("P-1003", "齒輪組", "set"),
+        ("P-1004", "馬達端蓋", "pcs"), ("BR-09", "固定支架", "pcs"), ("P-1006", "聯軸器", "pcs"),
         ("P-1007", "控制面板", "pcs"), ("P-1008", "機座底板", "pcs"), ("P-1009", "電路板", "pcs"),
-        ("P-1010", "鋁錠", "kg")
+        ("RM-003", "鋁錠", "kg")
     ];
+
+    /// <summary>上面的品號裡，共用主檔有建的那幾項：訂單明細連到品項；其餘維持手打品號（品項選填）。</summary>
+    private static readonly string[] InMaster = ["BS-02", "BR-09", "RM-003"];
 
     private static readonly string[] CancelReasons = ["客戶調整產品規格，整單重下", "客戶預算凍結，暫停採購"];
 
@@ -63,9 +66,14 @@ public sealed class OrderScenario : IDemoScenario
                 ctx.Values("order",
                     ("customer", customer.Id), ("orderDate", Iso(date)), ("dueDate", Iso(due)),
                     ("status", ctx.Opt("order", "draft")), ("salesRep", creator)),
-                Details: new() { [ctx.Ids.ModuleKeys["line"]] = lines.Select(l => new DetailRowInput(null, ctx.Values("line",
-                    ("itemNo", l.ItemNo), ("itemName", l.ItemName), ("qty", (decimal)l.Qty),
-                    ("unit", l.Unit), ("price", (decimal)l.Price)), null)).ToList() }));
+                Details: new() { [ctx.Ids.ModuleKeys["line"]] = lines.Select(l =>
+                {
+                    var values = ctx.Values("line", ("itemNo", l.ItemNo), ("itemName", l.ItemName), ("qty", (decimal)l.Qty),
+                        ("unit", l.Unit), ("price", (decimal)l.Price));
+                    if (InMaster.Contains(l.ItemNo))
+                        values[ctx.Key("line.item")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.ItemByNo(plan, l.ItemNo).Id);
+                    return new DetailRowInput(null, values, null);
+                }).ToList() }));
             order.Facts["status"] = status;
             order.Facts["dueDate"] = due;
             order.Facts["customer"] = customer;

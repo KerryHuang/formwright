@@ -54,7 +54,8 @@ public sealed class DemoStructure(
         var masterMap = new Dictionary<string, Dictionary<string, GroupMapEntry>>
         {
             ["partner"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
-            ["contact"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) }
+            ["contact"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
+            ["item"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) }
         };
         // 往來對象先以推導舊版開啟，之後的應用程式直接綁定它，更新頁才有主檔段可示範（§9.6.5 pkg1d2）
         var partner = await appOpener.OpenTextAsync(DemoOldCrm.DerivePartner(catalog.OriginalOf(DemoOldCrm.PartnerId)!),
@@ -149,7 +150,7 @@ public sealed class DemoStructure(
     private async Task<TemplateIdMap?> MastersAsync(CancellationToken ct)
     {
         var masters = new List<Domain.Entities.Dynamic.App>();
-        foreach (var id in new[] { "partner", "contact" })
+        foreach (var id in new[] { "partner", "contact", "item" })
             if (await apps.GetByKeyAsync(id, ct) is { } master) masters.Add(master);
         if (masters.Count == 0) return null;
         var seeds = await masterSymbols.SeedsAsync(masters, ct);
@@ -159,7 +160,7 @@ public sealed class DemoStructure(
 
     /// <summary>
     /// 整合欄位不在套件的 id 對照裡（夥伴應用程式開啟後才建），所以從整合的 ItemsJson 取欄位 id，補進 FieldKeys，
-    /// 讓情境可以用 ctx.Values("shipment", ("stockItem", ...)) 一樣的寫法填值。
+    /// 讓情境可以用 ctx.Values("shipment", ("stockWarehouse", ...)) 一樣的寫法填值。
     /// </summary>
     private async Task<TemplateIdMap> WithIntegrationFieldsAsync(string appId, TemplateIdMap ids, CancellationToken ct)
     {

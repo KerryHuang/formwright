@@ -29,8 +29,9 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
     {
         PlanFor().Steps.Should().BeEmpty("沒有開啟任何用到主檔的應用程式");
 
-        var mes = PlanFor(DemoCatalog.MesAppId).Created;
-        mes.Should().OnlyContain(r => r.ModuleCode == MasterScenario.PartnerModule, "MES 不用聯絡人");
+        var mesPlan = PlanFor(DemoCatalog.MesAppId).Created;
+        mesPlan.Should().NotContain(r => r.ModuleCode == MasterScenario.ContactModule, "MES 不用聯絡人");
+        var mes = mesPlan.Where(r => r.ModuleCode == MasterScenario.PartnerModule).ToList();
         mes.Should().HaveCount(8).And.OnlyContain(p => (string)p.Facts["role"]! == "customer");
         mes.Select(p => (string)p.Facts["name"]!).Should().Equal(["晨曦機械", "遠見電子", "新航物流", "綠野食品", "嵐岳精密", "恆川機械", "曜陽電子", "岳峰精機"],
             "前四家與 CRM 共用，後四家沿用 MES 原本的虛構客戶名稱");
@@ -46,6 +47,24 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
             "三家供應商與一家只有進銷存用的客戶沿用原本的虛構名稱，其餘四家客戶由 CRM 的客戶兼任");
         stock.Count(p => (string)p.Facts["role"]! == "supplier").Should().Be(3);
         inventory.Count(r => r.ModuleCode == MasterScenario.ContactModule).Should().Be(8, "原本的聯絡人文字改成聯絡人主檔");
+    }
+
+    [Fact]
+    public void OnlyTheItemsTheOpenAppsUse_AreCreated()
+    {
+        static List<DemoRecord> Of(DemoPlan plan, string module) => plan.Created.Where(r => r.ModuleCode == module).ToList();
+        static string[] Nos(DemoPlan plan) => [.. Of(plan, MasterScenario.ItemModule).Select(i => (string)i.Facts["no"]!)];
+
+        var mes = PlanFor(DemoCatalog.MesAppId);
+        Nos(mes).Should().Contain(["SH-01", "BR-09", "RM-003"]).And.NotContain(["RM-001", "FG-101", "SV-001"], "沒開進銷存與 CRM 就不建它們的原料、成品與服務");
+        Of(mes, MasterScenario.StyleModule).Should().BeEmpty("沒有任何品項屬於款式");
+
+        var crm = PlanFor(DemoCatalog.CrmAppId);
+        Nos(crm).Should().Contain(["P-2001", "FG-101", "FG-102", "SV-001"]).And.NotContain(["RM-001", "RM-003", "SH-01"]);
+        Of(crm, MasterScenario.StyleModule).Should().ContainSingle();
+
+        var all = PlanFor(DemoCatalog.MesAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId);
+        Nos(all).Should().HaveCount(30).And.OnlyHaveUniqueItems();
     }
 
     /// <summary>產生器用 <see cref="DemoCatalog.ScenariosFor"/> 組情境：主檔情境照傳入的已開啟應用程式決定角色，不看固定清單。</summary>

@@ -4,15 +4,18 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 共用主檔的虛構資料（共用主檔設計 §11.5）：往來對象與聯絡人（含任職經歷），排在使用它們的情境之前，其他情境從
-/// <see cref="DemoPlan.Records"/> 的 <see cref="PartnerModule"/>、<see cref="ContactModule"/> 引用（用 <see cref="ForApp"/> 挑自己的那幾家）。
-/// 只建立當下已開啟、而且已改用主檔的應用程式需要的公司與角色（<see cref="Needs"/>）；沒有任何應用程式需要時什麼都不建。
+/// 共用主檔的虛構資料（共用主檔設計 §11.5）：往來對象、聯絡人（含任職經歷）、款式與品項，排在使用它們的情境之前，其他情境從
+/// <see cref="DemoPlan.Records"/> 的 <see cref="PartnerModule"/>、<see cref="ContactModule"/>、<see cref="ItemModule"/> 引用
+/// （公司用 <see cref="ForApp"/>、品項用 <see cref="ItemsForApp"/> 挑自己的那幾筆，指定某一項品項時用 <see cref="ItemByNo"/>）。
+/// 只建立當下已開啟、而且已改用主檔的應用程式需要的公司、角色與品項（<see cref="Needs"/>）；沒有任何應用程式需要時什麼都不建。
 /// 公司、人名、電話、Email 全是虛構（Email 一律 example.com），公司名稱沿用各情境原本的虛構名稱。
 /// </summary>
 public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemoScenario
 {
     public const string PartnerModule = "partner", ContactModule = "contact";
     public const string PartnerSymbol = "partner/partner", ContactSymbol = "contact/contact", EmploymentSymbol = "contact/employment";
+    public const string ItemModule = "item", StyleModule = "style";
+    public const string ItemSymbol = "item/item", StyleSymbol = "item/style";
 
     public string Key => "master";
     public int Seed => 20261110;
@@ -62,6 +65,60 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
 
     /// <summary>換過公司的 CRM 聯絡人：聯絡人序號 → 前一家公司的序號（任職經歷兩筆以上）。第 7 位待過兩家。</summary>
     private static readonly Dictionary<int, int[]> FormerCompanies = new() { [2] = [5], [4] = [8], [7] = [0, 3] };
+
+    /// <summary>
+    /// 品項的建立者與建立日（距今天數），依這個順序取第一個開啟中且用到該品項的應用程式：進銷存排最前，因為安全庫存是它貢獻的欄位。
+    /// 建立日要早於最早引用品項的單據；款式比品項早一天。
+    /// </summary>
+    private static readonly (string App, string Creator, int FromDay)[] ItemCreators =
+    [
+        (DemoCatalog.InventoryAppId, "ops01", -90), (DemoCatalog.MesAppId, "planner01", -90), (DemoCatalog.CrmAppId, "manager01", -77)
+    ];
+
+    private const string ClassicStyleNo = "ST-001", ClassicStyleName = "經典款";
+
+    private static readonly string[] Stock = [DemoCatalog.InventoryAppId];
+    private static readonly string[] Sold = [DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId];
+    private static readonly string[] Made = [DemoCatalog.MesAppId, DemoCatalog.InventoryAppId];
+
+    /// <summary>
+    /// 品項：分類是成品的實物自製、其他實物外購、服務不設供應方式。<c>Price</c> 是參考售價、<c>Cost</c> 是進價（採購明細帶它）；
+    /// <c>Safety</c> 是安全庫存（進銷存開啟時才寫）；<c>Classic</c> 表示屬於款式「經典款」。
+    /// </summary>
+    private sealed record ItemSpec(string No, string Name, string Category, string Unit, int Price, int Cost, string[] Apps,
+        int? Safety = null, bool Service = false, bool Classic = false);
+
+    private static readonly ItemSpec[] Items =
+    [
+        new("RM-001", "鋼材 S45C 板", "raw", "kg", 110, 85, Stock, 200), new("RM-002", "合金鋼棒", "raw", "kg", 156, 120, Stock, 150),
+        new("RM-003", "鋁錠", "raw", "kg", 140, 105, Made),
+        new("PT-001", "標準軸承", "part", "pcs", 234, 180, Stock, 50), new("PT-002", "標準襯套", "part", "pcs", 195, 150, Stock, 50),
+        new("PT-003", "定位銷組", "part", "set", 830, 640, Stock, 20),
+        new("CS-001", "潤滑油", "consumable", "L", 338, 260, Stock, 30), new("CS-002", "拋光砂紙", "consumable", "pack", 125, 95, Stock, 40),
+        new("FG-001", "成品外殼", "finished", "pcs", 6800, 5200, Sold, 5),
+        new("FG-101", "經典款置物盒（霧黑）", "finished", "個", 360, 230, Sold, Classic: true),
+        new("FG-102", "經典款置物盒（銀灰）", "finished", "個", 380, 240, Sold, Classic: true),
+        new("P-2001", "工業感測器", "finished", "個", 1200, 780, Sold), new("P-2002", "可程式控制器", "finished", "台", 8600, 5600, Sold),
+        new("P-2003", "伺服馬達", "finished", "具", 5400, 3500, Sold), new("P-2004", "電源供應器", "finished", "個", 950, 620, Sold),
+        new("P-2005", "人機介面面板", "finished", "台", 12800, 8300, Sold), new("P-2006", "安裝支架組", "finished", "組", 480, 310, Sold),
+        new("P-2007", "訊號線材", "finished", "條", 160, 100, Sold),
+        new("SH-01", "傳動軸", "finished", "pcs", 180, 117, Made), new("BS-02", "軸承座", "finished", "pcs", 150, 98, Made),
+        new("PN-03", "定位銷", "finished", "pcs", 60, 39, Made), new("BP-04", "底板", "finished", "pcs", 2400, 1560, Made),
+        new("HS-05", "鋁合金外殼", "finished", "pcs", 5200, 3380, Made), new("GR-06", "齒輪", "finished", "pcs", 860, 560, Made),
+        new("FL-07", "法蘭", "finished", "pcs", 320, 210, Made), new("HP-08", "散熱板", "finished", "pcs", 450, 290, Made),
+        new("BR-09", "固定支架", "finished", "pcs", 90, 58, Made),
+        new("SV-001", "安裝服務", "", "式", 3000, 1800, Sold, Service: true), new("SV-002", "運費", "", "式", 500, 350, Sold, Service: true),
+        new("SV-003", "保固延長", "", "年", 2400, 1200, Sold, Service: true)
+    ];
+
+    /// <summary>某個應用程式用的品項（依 <see cref="Items"/> 的順序）；那個應用程式沒開時是空的。</summary>
+    public static List<DemoRecord> ItemsForApp(DemoPlan plan, string appId) =>
+        plan.Records.GetValueOrDefault(ItemModule, [])
+            .Where(i => i.Facts.GetValueOrDefault("apps") is string[] apps && apps.Contains(appId)).ToList();
+
+    /// <summary>用品號取品項；沒建立那一項時丟例外。</summary>
+    public static DemoRecord ItemByNo(DemoPlan plan, string no) =>
+        plan.Records[ItemModule].Single(i => (string?)i.Facts["no"] == no);
 
     /// <summary>某個應用程式的往來對象（依 <see cref="Companies"/> 的順序，橫跨多個應用程式的公司每個都會列到）；那個應用程式沒開時是空的。</summary>
     public static List<DemoRecord> ForApp(DemoPlan plan, string appId) =>
@@ -129,8 +186,14 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             record.Facts["employment"] = 1;
         }
 
-        // ---- CRM 的聯絡人：掛在 CRM 的客戶公司下；幾位換過公司，任職經歷有兩筆以上 ----
-        if (!apps.Contains(DemoCatalog.CrmAppId) || !Needs[DemoCatalog.CrmAppId].Contacts) return;
+        if (apps.Contains(DemoCatalog.CrmAppId) && Needs[DemoCatalog.CrmAppId].Contacts) PlanCrmContacts(plan, partners);
+        PlanItems(plan, apps);
+    }
+
+    /// <summary>CRM 的聯絡人：掛在 CRM 的客戶公司下；幾位換過公司，任職經歷有兩筆以上。</summary>
+    private static void PlanCrmContacts(DemoPlan plan, IReadOnlyDictionary<int, DemoRecord> partners)
+    {
+        var today = plan.Today;
         var users = Needs[DemoCatalog.CrmAppId].Creators;
         var companies = partners.Keys.Where(k => Companies[k].Apps.Contains(DemoCatalog.CrmAppId)).Take(Surnames.Length).ToList();
         for (var c = 0; c < companies.Count; c++)
@@ -161,6 +224,51 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             record.Facts["name"] = name;
             record.Facts["partner"] = current;
             record.Facts["employment"] = former.Count + 1;
+        }
+    }
+
+    private static void PlanItems(DemoPlan plan, IReadOnlyCollection<string> apps)
+    {
+        var today = plan.Today;
+        DemoRecord? classic = null;
+        foreach (var spec in Items)
+        {
+            var active = spec.Apps.Where(apps.Contains).ToArray();
+            if (active.Length == 0) continue;
+            var (_, creator, fromDay) = ItemCreators.First(c => active.Contains(c.App));
+            if (spec.Classic && classic is null)
+            {
+                classic = plan.Create(StyleModule, plan.At(today.AddDays(fromDay - 1)), creator, $"款式 {ClassicStyleName} 建立", ctx =>
+                {
+                    var m = ctx.Masters!;
+                    return new CreateRecordRequest(m.Ids.ModuleKeys[StyleSymbol],
+                        m.Values(StyleSymbol, ("no", ClassicStyleNo), ("name", ClassicStyleName), ("active", true)));
+                });
+            }
+            var type = spec.Service ? "service" : "goods";
+            var style = spec.Classic ? classic : null;
+            var stocked = active.Contains(DemoCatalog.InventoryAppId);
+            var record = plan.Create(ItemModule, plan.At(today.AddDays(fromDay)), creator, $"品項 {spec.No} 建立", ctx =>
+            {
+                var m = ctx.Masters!;
+                var values = m.Values(ItemSymbol, ("no", spec.No), ("name", spec.Name), ("itemType", m.Opt(ItemSymbol, type)),
+                    ("unit", spec.Unit), ("price", (decimal)spec.Price), ("cost", (decimal)spec.Cost), ("active", true));
+                if (!spec.Service)
+                {
+                    values[m.Key($"{ItemSymbol}.category")] = m.Opt(ItemSymbol, spec.Category);
+                    values[m.Key($"{ItemSymbol}.supplyType")] = m.Opt(ItemSymbol, spec.Category == "finished" ? "make" : "buy");
+                }
+                if (style is not null) values[m.Key($"{ItemSymbol}.style")] = System.Text.Json.JsonSerializer.SerializeToElement(style.Id);
+                // 安全庫存是進銷存貢獻的欄位，在它的對照裡
+                if (stocked && spec.Safety is { } safety)
+                    values[ctx.Inventory!.Key($"{ItemSymbol}.safetyStock")] = System.Text.Json.JsonSerializer.SerializeToElement((decimal)safety);
+                return new CreateRecordRequest(m.Ids.ModuleKeys[ItemSymbol], values);
+            });
+            record.Facts["no"] = spec.No;
+            record.Facts["name"] = spec.Name;
+            record.Facts["apps"] = active;
+            record.Facts["itemType"] = type;
+            record.Facts["category"] = spec.Category;
         }
     }
 

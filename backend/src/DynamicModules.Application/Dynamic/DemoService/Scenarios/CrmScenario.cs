@@ -10,7 +10,7 @@ using DynamicModules.Application.Common;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「CRM 與銷售」應用程式的虛構資料：8 項產品、10 家客戶的產業（客戶與聯絡人本身由 <see cref="MasterScenario"/> 建在共用主檔）、
+/// 「CRM 與銷售」應用程式的虛構資料：10 家客戶的產業（客戶、聯絡人與品項本身由 <see cref="MasterScenario"/> 建在共用主檔，報價明細取用其中的成品）、
 /// 12 筆潛在客戶（含 2 筆已轉客戶與商機）、
 /// 12 筆商機（六個階段都有）、18 筆活動、10 張報價單（草稿、待核准、已退回、已核准）與 4 張由報價轉出的訂單
 /// （有一張報價單只轉了一部分，一張分兩次轉完）。全部走一般的建立、更新、轉換指令，權限、狀態機、帶值照常生效，
@@ -24,12 +24,8 @@ public sealed class CrmScenario : IDemoScenario
     private const string Manager = "manager01";
     private static readonly string[] Reps = ["sales01", "sales02"];
 
-    private static readonly (string Sku, string Name, string Unit, int Price)[] Products =
-    [
-        ("P-2001", "工業感測器", "個", 1200), ("P-2002", "可程式控制器", "台", 8600), ("P-2003", "伺服馬達", "具", 5400),
-        ("P-2004", "電源供應器", "個", 950), ("P-2005", "人機介面面板", "台", 12800), ("P-2006", "安裝支架組", "組", 480),
-        ("P-2007", "訊號線材", "條", 160), ("P-2008", "年度維護服務", "式", 24000)
-    ];
+    /// <summary>報價明細輪流取用的成品品號。</summary>
+    private static readonly string[] QuotedItems = ["P-2001", "P-2002", "P-2003", "P-2004", "P-2005", "P-2006", "P-2007", "FG-101"];
 
     private static readonly string[] Companies =
     [
@@ -50,15 +46,8 @@ public sealed class CrmScenario : IDemoScenario
         DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
         string Rep(int i) => Reps[i % Reps.Length];
 
-        // ---- 產品（主管建立）----
-        var products = new List<DemoRecord>();
-        var productStart = plan.At(today.AddDays(-75));
-        for (var i = 0; i < Products.Length; i++)
-        {
-            var p = Products[i];
-            products.Add(plan.Create("crm-product", After(productStart, 0), Manager, $"產品 {p.Sku} 建立", ctx => Create(ctx, "product",
-                ("sku", p.Sku), ("name", p.Name), ("unit", p.Unit), ("price", (decimal)p.Price), ("active", true))));
-        }
+        // ---- 品項：共用主檔（MasterScenario 建立）----
+        var products = QuotedItems.Select(no => MasterScenario.ItemByNo(plan, no)).ToList();
 
         // ---- 客戶：共用主檔往來對象（MasterScenario 建立，角色客戶或兩者），CRM 補上自己的「產業」----
         var customers = MasterScenario.ForApp(plan, DemoCatalog.CrmAppId);
@@ -228,7 +217,7 @@ public sealed class CrmScenario : IDemoScenario
             var created = plan.At(today.AddDays(-34 + i * 2));
             var rep = Rep(i);
             var lineQty = new[] { 10, 5, 4 };
-            var picks = Enumerable.Range(0, quoteLineCounts[i]).Select(k => (i + k * 3) % Products.Length).ToArray();
+            var picks = Enumerable.Range(0, quoteLineCounts[i]).Select(k => (i + k * 3) % QuotedItems.Length).ToArray();
 
             DemoRecord quote;
             var t = created;

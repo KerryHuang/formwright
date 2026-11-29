@@ -12,8 +12,8 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「進銷存」應用程式的虛構資料：8 項品號、2 個倉庫（3 家供應商、4 家客戶與他們的聯絡人由 <see cref="MasterScenario"/> 建在共用主檔，
-/// 這裡替客戶補上進銷存貢獻的出貨地址）；期初盤點入庫；9 張採購單，到貨單由採購單轉出並過帳；4 張出貨單（過帳後庫存減少，其中一張出貨後被主管取消，沖回庫存）；一張盤點差異調整。
+/// 「進銷存」應用程式的虛構資料：2 個倉庫（品項、3 家供應商、4 家客戶與他們的聯絡人由 <see cref="MasterScenario"/> 建在共用主檔，
+/// 這裡替客戶補上進銷存貢獻的出貨地址）；每個實物品項期初盤點入庫；9 張採購單，到貨單由採購單轉出並過帳；4 張出貨單（過帳後庫存減少，其中一張出貨後被主管取消，沖回庫存）；一張盤點差異調整。
 /// 採購單的「草稿 → 已確認」由套件宣告成需簽核（金額門檻流程，簽核 a5c），所以一律由採購人員送簽、依組織找主管同意：
 /// 未稅小計 10,000 以上走一關（營運部主管 ops01）、100,000 以上再加第二關（總經理室主管 manager01）、不到門檻送出即確認（門檻比對未稅小計，不含 5% 稅）。
 /// 9 張的狀態：3 張一關核准後到貨結案、2 張一關核准的已確認（其中一張部分到貨）、1 張小額直接確認、1 張大額兩關核准、
@@ -35,38 +35,31 @@ public sealed class InventoryScenario : IDemoScenario
     private const string Admin = "admin";
     private const string Keeper = "keeper01";
 
-    private static readonly (string Name, string Category, string Unit, int Price, int Safety)[] Items =
-    [
-        ("鋼材 S45C 板", "raw", "kg", 85, 200), ("合金鋼棒", "raw", "kg", 120, 150), ("標準軸承", "part", "pcs", 180, 50),
-        ("標準襯套", "part", "pcs", 150, 50), ("定位銷組", "part", "set", 640, 20), ("潤滑油", "consumable", "L", 260, 30),
-        ("拋光砂紙", "consumable", "pack", 95, 40), ("成品外殼", "finished", "pcs", 5200, 5)
-    ];
-
     private static readonly string[] Warehouses = ["主倉", "成品倉"];
 
     /// <summary>流程圖格式的範例流程代碼；優先序 0 排在套件兩條關卡格式流程（1、2）前面：流程停用所以不影響送簽，但設計頁試算時（編輯中的流程視為啟用）才會先命中自己，而不是被金額門檻較低的流程搶走。</summary>
     public const string GraphExampleKey = "inv-po-graph-example";
 
     /// <param name="Supplier">供應商編號。</param>
-    /// <param name="Lines">（品項編號, 數量）。</param>
+    /// <param name="Lines">（品號, 數量）。</param>
     /// <param name="Receipts">到貨批次各行比例（百分比）；空陣列＝尚未到貨。</param>
     /// <param name="End">draft／confirmed／closed／cancelled／pending（送簽後只同意 Approvers 列出的關卡，停在下一關）。</param>
     /// <param name="Approvers">送簽後依序同意的人；空陣列＝不經簽核直接確認（未稅小計低於門檻）。</param>
     /// <param name="Twist">簽核過程的變化：transfer（第 1 關由 ops01 轉交 manager01）、addsign（第 1 關 ops01 同意並加簽 sales01）、cancel（送簽後由 admin 終止）、delegate（ops01 事先設代理 sales01，由代理人同意）。</param>
-    private sealed record PoSpec(int DaysAgo, int Supplier, (int Item, int Qty)[] Lines, int[][] Receipts, string End, string[] Approvers, string? Twist = null);
+    private sealed record PoSpec(int DaysAgo, int Supplier, (string Item, int Qty)[] Lines, int[][] Receipts, string End, string[] Approvers, string? Twist = null);
 
     private static readonly PoSpec[] Pos =
     [
-        new(80, 0, [(0, 300), (1, 200)], [[100, 100]], "closed", [Manager]),
-        new(66, 1, [(2, 100), (3, 100), (4, 40)], [[50, 50, 50], [50, 50, 50]], "closed", [Manager]),
-        new(50, 2, [(5, 60), (6, 80)], [[100, 100]], "closed", [Manager]),
-        new(35, 0, [(0, 400), (1, 300)], [[60, 60]], "confirmed", [Manager], "transfer"),
-        new(18, 1, [(2, 60), (4, 30)], [], "confirmed", [Manager], "delegate"),
-        new(9, 2, [(7, 10)], [], "draft", [], "cancel"),
+        new(80, 0, [("RM-001", 300), ("RM-002", 200)], [[100, 100]], "closed", [Manager]),
+        new(66, 1, [("PT-001", 100), ("PT-002", 100), ("PT-003", 40)], [[50, 50, 50], [50, 50, 50]], "closed", [Manager]),
+        new(50, 2, [("CS-001", 60), ("CS-002", 80)], [[100, 100]], "closed", [Manager]),
+        new(35, 0, [("RM-001", 400), ("RM-002", 300)], [[60, 60]], "confirmed", [Manager], "transfer"),
+        new(18, 1, [("PT-001", 60), ("PT-003", 30)], [], "confirmed", [Manager], "delegate"),
+        new(9, 2, [("FG-001", 10)], [], "draft", [], "cancel"),
         // 簽核 a5c 加的三張（未稅小計）：小額 5,200 直接確認；大額 104,000 兩關核准；大額 130,000 停在第二關
-        new(7, 1, [(5, 20)], [], "confirmed", []),
-        new(12, 0, [(7, 20)], [], "confirmed", [Manager, Executive], "addsign"),
-        new(4, 2, [(7, 25)], [], "pending", [Manager])
+        new(7, 1, [("CS-001", 20)], [], "confirmed", []),
+        new(12, 0, [("FG-001", 20)], [], "confirmed", [Manager, Executive], "addsign"),
+        new(4, 2, [("FG-001", 25)], [], "pending", [Manager])
     ];
 
     public void Plan(DemoPlan plan)
@@ -74,16 +67,10 @@ public sealed class InventoryScenario : IDemoScenario
         var today = plan.Today;
         DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
 
-        // ---- 主檔：品號、倉庫（主管建立）----
+        // ---- 倉庫（主管建立）；品項是共用主檔（MasterScenario 建立），服務品項不進庫存 ----
         var start = plan.At(today.AddDays(-90));
-        var items = new List<DemoRecord>();
-        for (var i = 0; i < Items.Length; i++)
-        {
-            var n = i;
-            items.Add(plan.Create("inv-item", After(start, 0), Manager, $"品號 {Items[i].Name} 建立", ctx => Create(ctx, "item",
-                ("name", Items[n].Name), ("category", ctx.Inventory!.Opt("item", Items[n].Category)), ("unit", Items[n].Unit),
-                ("price", (decimal)Items[n].Price), ("safetyStock", (decimal)Items[n].Safety), ("active", true))));
-        }
+        var stockItems = MasterScenario.ItemsForApp(plan, DemoCatalog.InventoryAppId)
+            .Where(i => (string?)i.Facts["itemType"] == "goods").ToList();
         var warehouses = new List<DemoRecord>();
         for (var i = 0; i < Warehouses.Length; i++)
         {
@@ -113,7 +100,7 @@ public sealed class InventoryScenario : IDemoScenario
                     ("reason", ctx.Inventory.Opt("adjust", "opening")), ("status", ctx.Inventory.Opt("adjust", "draft"))),
                 Details: new()
                 {
-                    [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] = items.Select(it => new DetailRowInput(null,
+                    [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] = stockItems.Select(it => new DetailRowInput(null,
                         ctx.Inventory.Values("adjust-line", ("item", it.Id), ("qty", 500m)), null)).ToList()
                 }));
             plan.Update(adjust, After(openingAt), Keeper, $"{Warehouses[w]} 期初盤點 過帳", Status("adjust", "posted"));
@@ -138,7 +125,7 @@ public sealed class InventoryScenario : IDemoScenario
                 Details: new()
                 {
                     [ctx.Inventory.Ids.ModuleKeys["po-line"]] = spec.Lines.Select(l => new DetailRowInput(null,
-                        ctx.Inventory.Values("po-line", ("item", items[l.Item].Id), ("qty", (decimal)l.Qty)), null)).ToList()
+                        ctx.Inventory.Values("po-line", ("item", MasterScenario.ItemByNo(plan, l.Item).Id), ("qty", (decimal)l.Qty)), null)).ToList()
                 }));
             if (spec.End == "draft" && spec.Twist != "cancel") continue;
 
@@ -210,9 +197,10 @@ public sealed class InventoryScenario : IDemoScenario
         }
 
         // ---- 出貨單：4 張，過帳後庫存減少；第 2 張過帳後被主管取消（沖回庫存）----
-        var shipments = new (int DaysAgo, int Customer, (int Item, int Qty)[] Lines, bool Cancel)[]
+        var shipments = new (int DaysAgo, int Customer, (string Item, int Qty)[] Lines, bool Cancel)[]
         {
-            (40, 0, [(2, 20), (3, 20)], false), (30, 1, [(7, 2), (4, 10)], true), (22, 2, [(0, 80)], false), (11, 3, [(2, 15), (5, 10)], false)
+            (40, 0, [("PT-001", 20), ("PT-002", 20)], false), (30, 1, [("FG-001", 2), ("PT-003", 10)], true),
+            (22, 2, [("RM-001", 80)], false), (11, 3, [("PT-001", 15), ("CS-001", 10)], false)
         };
         for (var i = 0; i < shipments.Length; i++)
         {
@@ -229,7 +217,7 @@ public sealed class InventoryScenario : IDemoScenario
                 Details: new()
                 {
                     [ctx.Inventory.Ids.ModuleKeys["shipment-line"]] = s.Lines.Select(l => new DetailRowInput(null,
-                        ctx.Inventory.Values("shipment-line", ("item", items[l.Item].Id), ("qty", (decimal)l.Qty)), null)).ToList()
+                        ctx.Inventory.Values("shipment-line", ("item", MasterScenario.ItemByNo(plan, l.Item).Id), ("qty", (decimal)l.Qty)), null)).ToList()
                 }));
             at = After(at, 0);
             plan.Update(shipment, at, Keeper, $"{label} 出貨過帳", Status("shipment", "shipped"));
@@ -250,8 +238,8 @@ public sealed class InventoryScenario : IDemoScenario
             {
                 [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] =
                 [
-                    new DetailRowInput(null, ctx.Inventory.Values("adjust-line", ("item", items[5].Id), ("qty", -3m), ("note", "盤點短少")), null),
-                    new DetailRowInput(null, ctx.Inventory.Values("adjust-line", ("item", items[6].Id), ("qty", 2m), ("note", "盤點多出")), null)
+                    new DetailRowInput(null, ctx.Inventory.Values("adjust-line", ("item", MasterScenario.ItemByNo(plan, "CS-001").Id), ("qty", -3m), ("note", "盤點短少")), null),
+                    new DetailRowInput(null, ctx.Inventory.Values("adjust-line", ("item", MasterScenario.ItemByNo(plan, "CS-002").Id), ("qty", 2m), ("note", "盤點多出")), null)
                 ]
             }));
         plan.Update(count, After(countAt, 0), Keeper, "盤點差異 過帳", Status("adjust", "posted"));

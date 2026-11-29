@@ -74,7 +74,7 @@ public sealed class MesQuoteScenario : IDemoScenario
                 Details: new()
                 {
                     [ctx.Ids.ModuleKeys["quote-line"]] = lines.Select(l => new DetailRowInput(null, ctx.Values("quote-line",
-                        ("itemNo", l.No), ("itemName", l.Name), ("qty", (decimal)l.Qty), ("unit", "pcs"), ("price", (decimal)l.Price)), null)).ToList()
+                        ("item", MasterScenario.ItemByNo(plan, l.No).Id), ("itemNo", l.No), ("itemName", l.Name), ("qty", (decimal)l.Qty), ("unit", "pcs"), ("price", (decimal)l.Price)), null)).ToList()
                 }));
             if (spec.End == "draft") continue;
 
