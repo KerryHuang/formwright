@@ -222,7 +222,12 @@ jobs:
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || { echo "tag 格式不對：$GITHUB_REF_NAME"; exit 1; }
           re='^[0-9]+\.[0-9]+\.[0-9]+$'
           newer() { local a b i; IFS=. read -r -a a <<<"$1"; IFS=. read -r -a b <<<"$2"; for i in 0 1 2; do ((10#${a[$i]} > 10#${b[$i]})) && return 0; ((10#${a[$i]} < 10#${b[$i]})) && return 1; done; return 1; }
-          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+          limit=1000
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit "$limit" --json tagName --jq '.[].tagName')
+          # 取到的筆數等於上限就分不出有沒有被截斷（最高版可能不在清單裡）：中止，不用不完整的清單決定 latest
+          if [ "$(printf '%s\n' "$tags" | grep -c .)" -ge "$limit" ]; then
+            echo "Release 清單達查詢上限 $limit 筆，可能被截斷；中止，不提升 latest（請調高上限或改成分頁）"; exit 1
+          fi
           target=""; own=0
           while IFS= read -r t; do
             t="${t#v}"

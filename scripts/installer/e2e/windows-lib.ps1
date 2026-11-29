@@ -158,6 +158,36 @@ function Set-ServiceAceMask([string]$Parent, [int]$Mask) {
   Set-Acl -LiteralPath $Parent -AclObject $acl
 }
 
+# 把父目錄服務帳號 ACE 的原始遮罩改成缺 Synchronize（0x301BF）。.NET 的規則物件會自動補 Synchronize，
+# 所以用 SetFileSecurityW 把改過的 DACL 原樣寫入（4 = DACL_SECURITY_INFORMATION；受保護旗標在 SDDL 的 D:P）。
+function Set-ServiceAceNoSync([string]$Path) {
+  $sddl = (Get-Acl -LiteralPath $Path).GetSecurityDescriptorSddlForm('Access')
+  Assert ($sddl -match '0x1301bf') "前置：$Path 的 SDDL 應有服務帳號的 0x1301bf，實得 $sddl"
+  $raw = [Security.AccessControl.RawSecurityDescriptor]::new(($sddl -ireplace '0x1301bf', '0x301bf'))
+  $bytes = [byte[]]::new($raw.BinaryLength)
+  $raw.GetBinaryForm($bytes, 0)
+  if (-not ('FwE2e.Native' -as [type])) {
+    Add-Type -Namespace FwE2e -Name Native -MemberDefinition '[DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetFileSecurityW(string path, uint info, byte[] descriptor);'
+  }
+  if (-not [FwE2e.Native]::SetFileSecurityW($Path, 4, $bytes)) { throw "FAIL: SetFileSecurityW $Path（Win32 錯誤 $([Runtime.InteropServices.Marshal]::GetLastWin32Error())）" }
+  $after = (Get-Acl -LiteralPath $Path).GetSecurityDescriptorSddlForm('Access')
+  Assert ($after -match '0x301bf' -and $after -match '^D:P') "前置：缺 Synchronize 的遮罩沒有寫進去或父目錄不再受保護；寫入前 $sddl、實得 $after"
+}
+
+# 失敗注入案例的清場：服務靜止後解除安裝（含資料）。案例在裝成之前就失敗時沒有解除安裝程式，只清它預先放的資料目錄，
+# 不讓清場再拋一次例外蓋掉案例本身的錯誤。最後一律驗乾淨。
+function Remove-FwCase([string]$Name) {
+  Quiesce-Fw
+  if (Test-Path -LiteralPath $Uninstaller) {
+    Assert ((Uninstall-Fw $Name @('/DELETEDATA')) -eq 0) '清理（移除）結束碼不是 0'
+  } else {
+    Write-Warning "$($Name)：沒有解除安裝程式（這個案例沒有裝成），只清資料目錄"
+    $parent = 'C:\ProgramData\Formwright'
+    if (Test-Path -LiteralPath $parent) { Remove-Item -LiteralPath $parent -Recurse -Force }
+  }
+  Assert-FwGone
+}
+
 # 靜默執行安裝程式，回傳結束碼；log 落在 $LogDir\setup-<名稱>.log
 function Install-Fw([string]$Version, [string]$Name, [string[]]$Extra = @()) {
   $exe = Join-Path $Pkg "Formwright-Setup-$Version.exe"

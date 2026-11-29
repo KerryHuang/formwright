@@ -94,3 +94,18 @@ test('清單裡沒有本次的正式版（查詢不完整）就失敗、不提�
   assert.notEqual(r.code, 0);
   assert.equal(r.created, '');
 });
+
+const many = (n) => Array.from({ length: n }, (_, i) => `v1.0.${i}`);
+
+test('清單筆數到查詢上限（可能被截斷）就中止、明講原因、不提升', () => {
+  const r = promote({ tag: 'v1.0.0', releases: many(1000), latest: null });
+  assert.notEqual(r.code, 0);
+  assert.match(r.output, /上限 1000/);
+  assert.equal(r.created, '');
+});
+
+test('清單筆數差一筆到上限照常提升', () => {
+  const r = promote({ tag: 'v1.0.0', releases: many(999), latest: null });
+  assert.equal(r.code, 0, r.output);
+  assert.equal(r.created, createdFrom('1.0.998'));
+});

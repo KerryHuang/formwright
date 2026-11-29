@@ -33,14 +33,20 @@ $err = $null
 try { & 'Get-FwNoSuchCommand' } catch { $err = $_ }
 Assert ($null -ne $err -and -not (Test-NoSuchRule $err)) 'CommandNotFoundException is not an empty rule set'
 
-# wait-ready.ps1: CIM timeouts come from the shared deadline
-. (Get-FunctionText 'wait-ready.ps1' 'Left-Ms')
-. (Get-FunctionText 'wait-ready.ps1' 'Left-Sec')
-$deadline = [DateTime]::UtcNow.AddMilliseconds(2500)
-$sec = Left-Sec
-Assert ($sec -ge 1 -and $sec -le 3) "time left is rounded up to whole seconds ($sec)"
-$deadline = [DateTime]::UtcNow.AddMilliseconds(-1)
-Assert (Test-Throws { Left-Sec }) 'a passed deadline throws instead of giving a 0 (= default) timeout'
+# wait-ready.ps1: CIM timeouts come from the shared deadline (Left-Ms replaced, so no real clock is involved)
+& {
+  . (Get-FunctionText 'wait-ready.ps1' 'Left-Sec')
+  function Left-Ms { $script:leftMs }
+  foreach ($case in @(@(7300, 8), @(7000, 7), @(1, 1))) {
+    $script:leftMs = $case[0]
+    $sec = Left-Sec
+    Assert ($sec -eq $case[1]) "$($case[0]) ms left -> timeout $($case[1]) s (got $sec)"
+  }
+  foreach ($ms in @(0, -5)) {
+    $script:leftMs = $ms
+    Assert (Test-Throws { Left-Sec }) "$ms ms left throws instead of giving a 0 (= default) timeout"
+  }
+}
 
 # set-acl.ps1: "missing" and "cannot tell" differ; the native create call reports whether it created the directory
 . (Get-FunctionText 'set-acl.ps1' 'Get-PathAttributes')
@@ -78,16 +84,18 @@ try {
   }
 }
 
-# wait-ready.ps1 as a whole with a stalled CIM query: the stand-in waits as long as the timeout it was given (60 s = provider default when
-# none is given) and then fails, so the run only ends in time if every query gets the time left. This does not show that real CIM honours it.
-foreach ($stalled in @('Win32_Service', 'MSFT_NetTCPConnection')) {
+# wait-ready.ps1 as a whole with failing CIM queries: the stand-in records the timeout each query was given and fails at once (it does not
+# wait that long), so the checks are on the values, not on how fast the machine is. The 15 s limit only catches a run that never ends.
+# This does not show that real CIM honours the timeout.
+foreach ($failing in @('Win32_Service', 'MSFT_NetTCPConnection')) {
   $log = Join-Path ([IO.Path]::GetTempPath()) ("fw-unit-" + [guid]::NewGuid().ToString('N') + '.log')
+  $calls = New-Object System.Collections.ArrayList
   $watch = [Diagnostics.Stopwatch]::StartNew()
   & {
     function Get-CimInstance {
       [CmdletBinding()] param($ClassName, $Namespace, $Filter, $OperationTimeoutSec)
-      if ($ClassName -ne $stalled) { return [pscustomobject]@{ ProcessId = 4242 } }
-      if ($OperationTimeoutSec) { Start-Sleep -Seconds $OperationTimeoutSec } else { Start-Sleep -Seconds 60 }
+      [void]$calls.Add([pscustomobject]@{ Class = $ClassName; Timeout = $OperationTimeoutSec })
+      if ($ClassName -ne $failing) { return [pscustomobject]@{ ProcessId = 4242 } }
       throw "simulated timeout of $ClassName"
     }
     & (Join-Path $Windows 'wait-ready.ps1') -Port 1 -TimeoutSeconds 3 -LogFile $log
@@ -96,8 +104,14 @@ foreach ($stalled in @('Win32_Service', 'MSFT_NetTCPConnection')) {
   $watch.Stop()
   $text = Get-Content -Raw -LiteralPath $log
   Remove-Item -LiteralPath $log -Force
-  Assert ($code -eq 1 -and $text -like "*simulated timeout of $stalled*") "stalled $stalled query: not ready, reason reported"
-  Assert ($watch.Elapsed.TotalSeconds -lt 5) "stalled $stalled query ends by the 3 s deadline (took $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s)"
+  Assert ($code -eq 1 -and $text -like "*simulated timeout of $failing*") "failing $failing query: not ready, reason reported"
+  Assert (@($calls | Where-Object { $_.Class -eq $failing }).Count -ge 1) "the $failing query was made"
+  $bad = @($calls | Where-Object { $null -eq $_.Timeout -or $_.Timeout -lt 1 -or $_.Timeout -gt 3 })
+  Assert ($bad.Count -eq 0) "every query got the time left as its timeout ($(@($calls | ForEach-Object { "$($_.Class)=$($_.Timeout)" }) -join ' '))"
+  $grew = $false
+  for ($i = 1; $i -lt $calls.Count; $i++) { if ($calls[$i].Timeout -gt $calls[$i - 1].Timeout) { $grew = $true } }
+  Assert (-not $grew) "the timeouts of the $failing run never grow (one shared deadline)"
+  Assert ($watch.Elapsed.TotalSeconds -lt 15) "the $failing run ends (took $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s, deadline 3 s)"
 }
 Write-Host "ps-unit: $script:checks checks passed"
 $global:LASTEXITCODE = 0
