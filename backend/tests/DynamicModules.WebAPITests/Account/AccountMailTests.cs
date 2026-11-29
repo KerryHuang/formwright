@@ -540,18 +540,48 @@ public class AccountMailTests
         (await SetEmail(app, "sales02", "b@example.com")).EnsureSuccessStatusCode();
 
         await Dispatch(app);
+        await app.Services.GetRequiredService<IncidentInboxDrain>().FlushAsync(CancellationToken.None);
 
         var rows = await Rows(app);
         rows[0].Status.Should().Be(MailOutboxStatus.Failed);
         rows[0].LastError.Should().Be(MailSkipReasons.ComposeFailed);
         rows[1].Status.Should().Be(MailOutboxStatus.Sent, "壞掉的一封不卡住後面的信");
         mail.Calls.Should().ContainSingle().Which.Settings.ToAddresses.Should().Equal("b@example.com");
-        // 票 #103：組信失敗也要讓維運看得到（和寄不出去同一個事件，階段「組信」）；後面那封寄成功會把它結案
+        // 票 #103：組信失敗也要讓維運看得到（和寄不出去同一個事件，階段「組信」），之後有信寄成功才結案
         var incident = await Incident(app, CompleteMailHandler.ChannelFingerprint);
         incident.Code.Should().Be(CompleteMailHandler.ChannelCode);
         incident.TitleKey.Should().Be(IncidentTitles.AccountMailFailed);
         incident.TitleParamsJson.Should().Contain("\"stage\":\"compose\"");
         incident.OccurrenceCount.Should().Be(1);
+    }
+
+    /// <summary>整段審查：維運事件寫不進去時，壞信照樣結案、後面的信照寄（事件交收件匣另外重試）。</summary>
+    [Fact]
+    public async Task Review_S2_IncidentWriteFails_UncomposableMailStillClosed()
+    {
+        if (DynamicModules.TestSupport.TestDatabase.IsPostgres) return; // 用 SQLite trigger 模擬寫入失敗
+        var mail = new FakeMailSender();
+        using var app = App(mail);
+        await ConfigureMail(app);
+        await Db(app, async db =>
+        {
+            var table = db.Model.FindEntityType(typeof(OpsIncident))!.GetTableName();
+#pragma warning disable EF1002 // 表名來自 EF 模型
+            await db.Database.ExecuteSqlRawAsync($"CREATE TRIGGER fail_incident BEFORE INSERT ON \"{table}\" BEGIN SELECT RAISE(ABORT, 'ops down'); END");
+#pragma warning restore EF1002
+            db.Set<MailOutbox>().Add(new MailOutbox
+            {
+                Kind = MailKinds.EmailChanged, UserId = "sales01", ToAddress = "old@example.com", Locale = "zh-TW", ParamsJson = "{broken",
+                CreatedUtc = Now(app), NextAttemptUtc = Now(app), Status = MailOutboxStatus.Pending,
+            });
+        });
+        (await SetEmail(app, "sales02", "b@example.com")).EnsureSuccessStatusCode();
+
+        await Dispatch(app);
+
+        var rows = await Rows(app);
+        rows[0].Status.Should().Be(MailOutboxStatus.Failed);
+        rows[1].Status.Should().Be(MailOutboxStatus.Sent);
     }
 
     [Fact]

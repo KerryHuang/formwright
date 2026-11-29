@@ -128,7 +128,7 @@ public sealed class ClaimMailHandler(
     IMailOutboxRepository outbox, IAccountTokenRepository tokens, IAccountRepository accounts, IMailSettingsRepository mailSettings,
     ISystemSettingRepository settings, IAlertSecretProtector protector, AlertMailOptions site, AuthSettings auth, IPolicyReader policies,
     CachedSystemPolicy system, LocaleRegistry registry, Common.Localization.IMessageCatalog messages, IUnitOfWork uow, TimeProvider time,
-    IncidentRecorder recorder, IOpsEnvironment env, ILogger<ClaimMailHandler> logger)
+    IIncidentInbox incidents, AfterCommitActions afterCommit, IOpsEnvironment env, ILogger<ClaimMailHandler> logger)
     : IRequestHandler<ClaimMailRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ClaimMailRequest r, CancellationToken ct)
@@ -218,10 +218,10 @@ public sealed class ClaimMailHandler(
         {
             // 單封組不出來（種類不認得、參數壞掉等）就地記 failed，不讓整個領取交易回滾、卡住後面的信（au1a 審查 S2）
             logger.LogWarning(e, "帳號信 {OutboxId}（{Kind}）組信失敗，標失敗", row.Id, row.Kind);
-            var closed = await Close(MailOutboxStatus.Failed, MailSkipReasons.ComposeFailed);
-            await recorder.RecordAsync(CompleteMailHandler.Signal(now, new MailSendResult(false, MailSendResult.Compose), env.Version), ct);
-            await uow.CommitAsync(ct);
-            return closed;
+            // 事件提交後交收件匣另外寫：維運寫入失敗時不能回滾結案，否則下一輪又先領到同一封
+            var signal = CompleteMailHandler.Signal(now, new MailSendResult(false, MailSendResult.Compose), env.Version);
+            afterCommit.Add("帳號信組信失敗事件", () => incidents.Post(signal));
+            return await Close(MailOutboxStatus.Failed, MailSkipReasons.ComposeFailed);
         }
         if (smtp is not null) smtp = smtp with { FromName = smtp.FromName ?? siteName };
         return Ok(new MailClaimResult(new MailClaim(row.Id, composed, smtp, password, attempts)));
