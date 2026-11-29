@@ -142,4 +142,62 @@ public class WorkflowCancelledApiTests : IClassFixture<TestApp>
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         (await VoidCancelled(d)).Should().BeTrue();
     }
+
+    [Fact]
+    public async Task SaveWorkflow_RemoveCancelledStateWithRecords_Returns400()
+    {
+        var d = await Setup();
+        (await Save(d, voidReadOnly: true, voidCancelled: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await RecordInVoid(d);
+
+        var res = await _admin.PutAsJsonAsync($"{Base}/modules/{d.Key}/workflow", new
+        {
+            statusFieldId = d.StatusId, initialOptionId = d.Draft,
+            states = new object[] { new { optionId = d.Draft } }, transitions = Array.Empty<object>()
+        });
+        (await Errors(res)).Should().Contain(HasRecords);
+        (await VoidCancelled(d)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SaveWorkflow_ChangeStatusFieldWithCancelledRecords_Returns400()
+    {
+        var d = await Setup();
+        (await Save(d, voidReadOnly: true, voidCancelled: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await RecordInVoid(d);
+        var other = await AddField(_admin, d.Key, "enum");
+        var open = await Option(other.Id, "開啟");
+
+        var res = await _admin.PutAsJsonAsync($"{Base}/modules/{d.Key}/workflow", new
+        {
+            statusFieldId = other.Id, initialOptionId = open,
+            states = new object[] { new { optionId = open } }, transitions = Array.Empty<object>()
+        });
+        (await Errors(res)).Should().Contain(HasRecords);
+        (await VoidCancelled(d)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteWorkflow_WithCancelledRecords_Returns400()
+    {
+        var d = await Setup();
+        (await Save(d, voidReadOnly: true, voidCancelled: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await RecordInVoid(d);
+
+        // 刪掉狀態機等於所有記錄都不再是取消類：取消單會重新佔量，照 D-05 擋
+        (await Errors(await _admin.DeleteAsync($"{Base}/modules/{d.Key}/workflow"))).Should().Contain(HasRecords);
+        (await VoidCancelled(d)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DeleteWorkflow_NoCancelledRecords_Succeeds()
+    {
+        var d = await Setup();
+        (await Save(d, voidReadOnly: true, voidCancelled: true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await _admin.PostAsJsonAsync($"{Base}/modules/{d.Key}/records", new { values = new Dictionary<string, object> { [d.Title] = "t" } });
+
+        var res = await _admin.DeleteAsync($"{Base}/modules/{d.Key}/workflow");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await _admin.GetAsync($"{Base}/modules/{d.Key}/workflow")).StatusCode.Should().NotBe(HttpStatusCode.OK);
+    }
 }

@@ -182,6 +182,23 @@ public class AppFormat13Tests : IDisposable
     }
 
     [Fact]
+    public async Task Upgrade_CancelledChangedWithRecords_ApplyRejected()
+    {
+        var v1 = Package(voidState: """ "readOnly": true """);
+        await OpenAsync(v1);
+        await NewVersionAsync(p => VoidState(p)["cancelled"] = true, v1);
+        await RecordAsync("void");
+
+        // 直接送被擋的項目：套用時同樣被 D-05 擋，狀態機不變
+        var preview = await PreviewAsync();
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Id}/upgrade",
+            new { token = preview.GetProperty("token").GetString(), items = new[] { "state:doc.void" } });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("state:doc.void");
+        WorkflowOf().IsCancelledState(Option("void")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Upgrade_CancelledChangedNoRecords_Applies()
     {
         var v1 = Package(voidState: """ "readOnly": true """);
