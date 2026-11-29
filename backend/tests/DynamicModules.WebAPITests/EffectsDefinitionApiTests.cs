@@ -1,6 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using DynamicModules.Domain.Authorization;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests;
@@ -176,5 +181,60 @@ public class EffectsDefinitionApiTests : IClassFixture<TestApp>
 
         (await _app.AsUser("sales01").PostAsync($"{Base}/checks/{key}/scan", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await _admin.PostAsync($"{Base}/checks/nope-nope/scan", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// #85 審查：非管理員設計者試跑時，加總欄位被群組隱藏就不給數字。全域 JSON 是 WhenWritingNull，所以回應裡沒有 value 屬性；
+    /// 看得到時有數字。用一位獨立的設計者（自己的群組），不動共用 fixture 裡 sales01 的權限。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Scan_omits_value_when_sum_field_hidden_from_designer(bool hidden)
+    {
+        var m = await CreateModule(_admin);
+        var item = await AddField(_admin, m, "text");
+        var qty = await AddField(_admin, m, "decimal");
+        await Activate(_admin, m);
+        var title = await TitleKey(_admin, m);
+        (await _admin.PostAsJsonAsync($"{Base}/modules/{m}/records",
+            new { values = new Dictionary<string, object> { [title] = "a", [item.Key] = "A", [qty.Key] = -2 } }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var key = "scm-" + Guid.NewGuid().ToString("N")[..8];
+        (await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key, name = Name(key), moduleKey = m, active = true,
+            definition = new
+            {
+                groupBy = new[] { item.Id }, function = "sum", fieldId = qty.Id,
+                assert = new { op = "gte", limit = new { @const = 0 } }, message = Name("不足")
+            }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var user = "scan" + Guid.NewGuid().ToString("N")[..8];
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + user[4..], NameI18n = new() };
+            db.Set<PermissionGroup>().Add(group);
+            db.Set<AppUser>().Add(new AppUser { UserId = user, DisplayName = "試跑設計者" });
+            db.SaveForTests();
+            db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = group.Id, UserId = user });
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = SystemProgramCodes.Designer, CanRead = true });
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+            {
+                GroupId = group.Id, ProgramCode = db.Set<Module>().Single(x => x.Key == m).ProgramCode, CanRead = true
+            });
+            if (hidden) db.Set<FieldPermission>().Add(new FieldPermission { GroupId = group.Id, FieldId = qty.Id, Access = FieldAccess.Hidden });
+            db.SaveForTests();
+        }
+
+        var res = await _app.AsUser(user).PostAsync($"{Base}/checks/{key}/scan", null);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var violation = (await JsonOf(res)).GetProperty("violations")[0];
+        if (hidden) violation.TryGetProperty("value", out _).Should().BeFalse(violation.GetRawText());
+        else violation.GetProperty("value").GetDecimal().Should().Be(-2);
+        violation.GetProperty("limit").GetDecimal().Should().Be(0, "常數下限不遮");
+        violation.GetProperty("message").GetString().Should().Be("不足");
     }
 }

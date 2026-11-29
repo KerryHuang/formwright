@@ -387,14 +387,16 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     // ---- 試跑（scan）：回應的 Value／Limit 數字欄位與訊息同一套遮罩，且不論訊息樣板有沒有 {value}／{limit} ----
 
     /// <summary>A 品項已有一筆數量 10，檢查「加總不小於下限」：常數下限 100，或本筆「下限」欄位 100。訊息不含數字佔位。sales 群組是設計者（讀）。</summary>
-    private async Task<(Stock S, long Floor)> ScanRig(string p, bool ownLimit, params Func<Stock, long, long>[] hide)
+    private async Task<(Stock S, long Floor)> ScanRig(string p, bool ownLimit, bool withFloor, params Func<Stock, long, long>[] hide)
     {
         var s = await BuildStock(p);
         var floor = (await MustAdd(s.Move, FieldType.Decimal, label: "下限")).Id;
         var def = new CheckDefinition([s.MoveItem], "sum", s.MoveQty, null,
             new CheckAssert("gte", ownLimit ? new CheckLimit(null, floor, null) : new CheckLimit(100, null, null)), Text("庫存不足"));
         // 先有資料再建檢查：新增檢查不回頭擋既有資料，試跑才找得到違規
-        await MustCreate(s.Move, Vals((s.MoveTitle, "\"in\""), (s.MoveItem, "\"A\""), (s.MoveQty, "10"), (floor, "100")));
+        var values = Vals((s.MoveTitle, "\"in\""), (s.MoveItem, "\"A\""), (s.MoveQty, "10"));
+        if (withFloor) values[K(floor)] = J("100");
+        await MustCreate(s.Move, values);
         (await Send(new CreateCheckRequest(new CheckInput(p + "-min", Text("min"), s.Move, true, def)))).IsCreated.Should().BeTrue();
         await HideForSales(s.Move, hide.Select(h => h(s, floor)).ToArray());
         var sales = await Db.Context.Set<PermissionGroup>().SingleAsync(g => g.Key == "sales");
@@ -430,7 +432,7 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     public async Task Scan_SumFieldHiddenByGroup_ValueNull(RequestChannel channel, bool hidden)
     {
         var p = $"mcs{(channel == RequestChannel.Ui ? "u" : "m")}{(hidden ? 1 : 0)}";
-        await ScanRig(p, ownLimit: false, hidden ? [(s, _) => s.MoveQty] : []);
+        await ScanRig(p, ownLimit: false, withFloor: true, hidden ? [(s, _) => s.MoveQty] : []);
         var v = await ScanAsSales(channel, p + "-min");
         v.Value.Should().Be(hidden ? null : 10m);
         v.Limit.Should().Be(100m, "常數下限是檢查定義本身，不遮");
@@ -443,10 +445,53 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     public async Task Scan_OwnLimitFieldHiddenByGroup_LimitNull(RequestChannel channel)
     {
         var p = channel == RequestChannel.Ui ? "mcsl1" : "mcsl2";
-        await ScanRig(p, ownLimit: true, (_, floor) => floor);
+        await ScanRig(p, ownLimit: true, withFloor: true, (_, floor) => floor);
         var v = await ScanAsSales(channel, p + "-min");
         v.Value.Should().Be(10m);
         v.Limit.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(RequestChannel.Ui)]
+    [InlineData(RequestChannel.Mcp)]
+    public async Task Scan_NoLimit_SumFieldHidden_ValueNull(RequestChannel channel)
+    {
+        // 上限讀本筆「下限」但這筆沒填：走「找不到上限」分支，數字照樣要遮
+        var p = channel == RequestChannel.Ui ? "mcsn1" : "mcsn2";
+        await ScanRig(p, ownLimit: true, withFloor: false, (s, _) => s.MoveQty);
+        var v = await ScanAsSales(channel, p + "-min");
+        v.Message.Should().Be($"{CheckEvaluator.NoLimit}（庫存不足）");
+        v.Value.Should().BeNull();
+        v.Limit.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SameEvaluator_ScanAndWritePrepared_Interleaved_Independent()
+    {
+        // 同一個 evaluator 先後建「試跑」（maskNumbers）與「寫入」兩份 Prepared 交錯求值：試跑的數字被遮，寫入路徑的訊息與遮罩判斷不受影響
+        var (s, _) = await ScanRig("mcsx", ownLimit: false, withFloor: true, (s, _) => s.MoveQty);
+        _channel.Channel = RequestChannel.Ui;
+        As("sales01");
+        try
+        {
+            using var scope = NewScope();
+            var sp = scope.ServiceProvider;
+            var module = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(s.Move, true, default))!;
+            var check = (await sp.GetRequiredService<ICheckRepository>().ListActiveByModuleAsync(module.Id, default)).Single();
+            var evaluator = sp.GetRequiredService<CheckEvaluator>();
+            var scan = (await evaluator.PrepareAsync(module, check, default, maskNumbers: true)).Prepared!;
+            var write = (await evaluator.PrepareAsync(module, check, default)).Prepared!;
+            var values = Vals((s.MoveItem, "\"A\""));
+            foreach (var p in new[] { scan, write, scan, write })
+            {
+                var outcome = await evaluator.EvaluateAsync(p, evaluator.GroupOf(p, values)!, default);
+                outcome.Violation.Should().Be("庫存不足");
+                outcome.Value.Should().Be(10m);
+                outcome.ValueHidden.Should().Be(ReferenceEquals(p, scan), "只有試跑不論樣板都判斷遮罩");
+                outcome.LimitHidden.Should().BeFalse("常數下限不遮");
+            }
+        }
+        finally { As("admin"); }
     }
 
     /// <summary>#83：同一個 request（同一個 scoped RollupSourceMasks）重複算同一模組的彙總遮罩，來源模組的權限輸入只載一次，結果不變。</summary>

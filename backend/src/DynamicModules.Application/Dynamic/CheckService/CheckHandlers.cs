@@ -101,7 +101,7 @@ public class ScanCheckHandler(
         var check = await checks.GetByKeyAsync(request.Key, ct);
         if (check is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.CheckNotFound));
         var module = (await modules.GetByIdAsync(check.ModuleId, includeChildren: true, ct))!;
-        // 試跑回傳 Value／Limit 數字：來源看不到時回 null，與訊息同一套遮罩（#85 審查）
+        // 試跑回傳 Value／Limit 數字：來源看不到時設成 null（回應 JSON 省略該欄位），與訊息同一套遮罩（#85 審查）
         var (prepared, failure) = await evaluator.PrepareAsync(module, check, ct, maskNumbers: true);
         if (failure is not null) return failure;
 
