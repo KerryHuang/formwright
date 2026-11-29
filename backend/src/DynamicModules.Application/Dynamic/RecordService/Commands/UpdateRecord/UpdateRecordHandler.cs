@@ -61,10 +61,11 @@ public class UpdateRecordHandler(
         var plan = await details.PrepareAsync(module, record, PermissionAction.Edit, request.Details, perms, ct,
             () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(RecordValueProcessor.Process(
                 module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, systemKeys: systemKeys,
-                keepComputed: keepComputed).values), keepDetailRows);
+                frozen: frozen, keepComputed: keepComputed).values), keepDetailRows);
         if (plan.Failure is { } failure) return failure;
         var (values, errors) = RecordValueProcessor.Process(
             module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed);
+        await refs.AddParentErrorsAsync(module, values, previous, perms, null, errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         if (errors.Count == 0)
             foreach (var (key, messages) in await workflow.CheckAsync(module, previous, values, ct)) errors[key] = messages;

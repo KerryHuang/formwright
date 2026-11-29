@@ -37,6 +37,7 @@ public class RecordCreator(
         WorkflowEnforcer.SeedInitial(module, filled, systemKeys);
         var result = RecordValueProcessor.Process(
             module, filled, null, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, allRollups, systemKeys: systemKeys);
+        await refs.AddParentErrorsAsync(module, result.values, null, perms, null, result.errors, ct);
         foreach (var (key, messages) in await workflow.CheckAsync(module, null, result.values, ct)) result.errors[key] = messages;
         return result;
     }

@@ -48,7 +48,7 @@ public class DetailWriter(
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
-    /// <param name="headerValues">算出表頭這次存檔後的值（ParentDefault 用）；只在新增的列需要時才呼叫，最多一次。</param>
+    /// <param name="headerValues">算出表頭這次存檔後的值（ParentDefault、依表頭的上層過濾用）；需要時才呼叫，最多一次。</param>
     /// <param name="action">新增表頭用 Add、編輯表頭用 Edit；明細列的權限沿用表頭的這個動作。</param>
     /// <param name="headerPermissions">
     /// 呼叫端對<b>表頭</b>的有效權限（新增用 Add、修改用 Edit 那次授權的結果）：帶表頭的值只取呼叫端看得到的表頭欄位，
@@ -67,13 +67,14 @@ public class DetailWriter(
             plan.Errors[$"details.{key}"] = [messages.Get(locale.Current, MessageText.UnknownDetail)];
 
         var userIds = await modules.ListUserIdsAsync(ct);
-        IReadOnlyDictionary<string, JsonElement?>? header = null;
+        IReadOnlyDictionary<string, JsonElement?>? saved = null, header = null;
+        async Task<IReadOnlyDictionary<string, JsonElement?>> SavedHeaderAsync() => saved ??= await headerValues!();
         async Task<IReadOnlyDictionary<string, JsonElement?>> HeaderOnceAsync()
         {
             if (header is not null) return header;
             var active = parent.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && headerPermissions.CanSee(f))
                 .Select(f => f.Key).ToHashSet();
-            return header = (await headerValues!()).Where(kv => active.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+            return header = (await SavedHeaderAsync()).Where(kv => active.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
         }
         foreach (var child in children)
         {
@@ -85,10 +86,30 @@ public class DetailWriter(
             var needsHeader = child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentDefaultFieldId is not null);
 
             var rows = details?.GetValueOrDefault(child.Key) ?? [];
+            // 依表頭過濾的上層比對是伺服器內部的事：用沒有依欄位權限過濾的表頭值
+            HeaderState? headerState = null;
+            if (headerValues is not null && rows.Count + existing.Count > 0
+                && child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentFilter is { OnHeader: true }))
+                headerState = new HeaderState(parent, await SavedHeaderAsync(),
+                    parentRecord is null ? null : RecordValueProcessor.Parse(parentRecord.ValuesJson));
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
-                        needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows))
+                        needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
+                        headerState))
                     return new DetailPlan { Failure = ServiceResult.Stale() };
+
+            // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層
+            if (headerState is not null)
+            {
+                var sent = rows.Where(r => r.Id is not null).Select(r => r.Id!.Value).ToHashSet();
+                var broken = new List<string>();
+                foreach (var row in existing.Where(r => !sent.Contains(r.Id)))
+                {
+                    var values = RecordValueProcessor.Parse(row.ValuesJson);
+                    broken.AddRange((await refs.ParentErrorsAsync(child, values, values, perms, headerState, ct)).Select(e => e.Message));
+                }
+                if (broken.Count > 0) plan.Errors[$"details.{child.Key}"] = broken.Distinct().ToArray();
+            }
 
             var after = existing.Count + set.Changes.Count(c => c.Before is null) - set.Changes.Count(c => c.After is null);
             // 政策 A23（覆寫設在明細模組上）：調低後只擋這次比原本多的存檔（§3.5）
@@ -115,7 +136,7 @@ public class DetailWriter(
     private async Task<bool> PrepareRowAsync(
         DetailSet set, DetailRowInput row, string prefix, Record? parentRecord, IReadOnlySet<string> userIds,
         Dictionary<string, string[]> errors, CancellationToken ct, IReadOnlyDictionary<string, JsonElement?>? parentValues = null,
-        bool keepComputedRows = false)
+        bool keepComputedRows = false, HeaderState? header = null)
     {
         Record? record = null;
         Dictionary<string, JsonElement?>? previous = null;
@@ -161,6 +182,7 @@ public class DetailWriter(
             keepComputed: keepComputedRows && previous is not null
                 ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
                 : null);
+        await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct);
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         set.Changes.Add(new DetailRowChange(record, previous, values));
         return false;

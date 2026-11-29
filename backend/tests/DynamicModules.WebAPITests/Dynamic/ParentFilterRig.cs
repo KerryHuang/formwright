@@ -17,14 +17,23 @@ public sealed class ParentFilterRig : IDisposable
     public const string Apps = Base + "/apps";
     public const string AppId = "pick-lite";
 
-    public TestApp App { get; } = new();
+    public TestApp App { get; }
     public HttpClient Admin { get; }
 
-    public ParentFilterRig() => Admin = App.AsUser();
+    public ParentFilterRig() : this(new TestApp()) { }
+
+    public ParentFilterRig(TestApp app)
+    {
+        App = app;
+        Admin = app.AsUser();
+    }
 
     public void Dispose() => App.Dispose();
 
-    /// <summary>filters：欄位的 config 要附加的片段（例 "order.contact" → "\"parentFilter\": {...}"）。</summary>
+    /// <summary>
+    /// filters：欄位的 config 要附加的片段（例 "order.contact" → "\"parentFilter\": {...}"）。
+    /// 轉換「訂貨單 → 提貨單」把主旨、客戶、聯絡人複製過去。
+    /// </summary>
     public static string Package(int formatVersion = 11, Dictionary<string, string>? filters = null)
     {
         string Extra(string field) => filters?.GetValueOrDefault(field) is { } x ? ", " + x : "";
@@ -54,8 +63,19 @@ public sealed class ParentFilterRig : IDisposable
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "order", "type": "reference", "label": { "zh-TW": "訂貨單" }, "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "order" } } },
                 { "code": "note", "type": "text", "label": { "zh-TW": "品項說明" }, "config": {} },
-                { "code": "receiver", "type": "reference", "label": { "zh-TW": "收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("row.receiver")}} } } ] } ] }
-          ]
+                { "code": "receiver", "type": "reference", "label": { "zh-TW": "收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("row.receiver")}} } } ] } ] },
+            { "code": "pickup", "key": "pick-pickup", "name": { "zh-TW": "提貨單" }, "kind": "standalone", "titleField": "subject",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "subject", "type": "text", "label": { "zh-TW": "提貨主旨" }, "config": { "required": true } },
+                { "code": "fromOrder", "type": "reference", "label": { "zh-TW": "來源訂貨單" }, "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "order" } } },
+                { "code": "customer", "type": "reference", "label": { "zh-TW": "提貨客戶" }, "config": { "refTarget": { "kind": "module", "key": "firm" }{{Extra("pickup.customer")}} } },
+                { "code": "contact", "type": "reference", "label": { "zh-TW": "提貨人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("pickup.contact")}} } } ] } ] }
+          ],
+          "conversions": [
+            { "code": "pick-order-to-pickup", "name": { "zh-TW": "訂貨單轉提貨單" }, "active": true, "source": "order", "target": "pickup", "sourceStates": [],
+              "header": { "sourceField": "pickup.fromOrder", "copy": [
+                { "from": "order.subject", "to": "pickup.subject" }, { "from": "order.customer", "to": "pickup.customer" },
+                { "from": "order.contact", "to": "pickup.contact" } ] } } ]
         }
         """;
     }
@@ -104,6 +124,8 @@ public sealed class ParentFilterRig : IDisposable
     /// <summary>聯絡人依客戶過濾、明細收件人依表頭客戶過濾（兩個都經設計器設定）。</summary>
     public async Task SetStandardFilters()
     {
+        var pickup = await SetFilter("pick-pickup", "提貨人", await Filter("pick-pickup", "提貨客戶", "pick-person", "所屬公司"));
+        pickup.StatusCode.Should().Be(HttpStatusCode.OK, await pickup.Content.ReadAsStringAsync());
         var contact = await SetFilter("pick-order", "聯絡人", await Filter("pick-order", "客戶", "pick-person", "所屬公司"));
         contact.StatusCode.Should().Be(HttpStatusCode.OK, await contact.Content.ReadAsStringAsync());
         var receiver = await SetFilter("pick-row", "收件人", await Filter("pick-order", "客戶", "pick-person", "所屬公司", "header"));

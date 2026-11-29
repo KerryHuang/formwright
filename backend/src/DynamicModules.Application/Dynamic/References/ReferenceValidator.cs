@@ -1,5 +1,8 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes.Handlers;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -7,10 +10,79 @@ using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.References;
 
-/// <summary>寫入前查出每個「有變動」的參照欄位的合法鍵集合（已定決策 4），結果交給 RecordValueProcessor。</summary>
+/// <summary>明細列的表頭：模組、這次存檔後的值、存檔前的值（新增表頭為 null）。</summary>
+public sealed record HeaderState(
+    Module Module, IReadOnlyDictionary<string, JsonElement?> Values, IReadOnlyDictionary<string, JsonElement?>? Previous);
+
+/// <summary>
+/// 寫入前查出每個「有變動」的參照欄位的合法鍵集合（已定決策 4），結果交給 RecordValueProcessor；
+/// 值處理完之後另外檢查上層過濾（<see cref="AddParentErrorsAsync"/>）。
+/// </summary>
 public class ReferenceValidator(
-    IModuleRepository modules, IRecordRepository records, ReferenceProviderRegistry providers, IDynamicAccessGuard guard)
+    IModuleRepository modules, IRecordRepository records, ReferenceProviderRegistry providers, IDynamicAccessGuard guard,
+    IMessageCatalog messages, RequestLocale locale)
 {
+    /// <summary>
+    /// 上層過濾（config.parentFilter）：下層有值、而且這次下層或上層有變動時，目標記錄的比對欄位必須等於本次存檔後的上層值；
+    /// 上層空白也算不符，設定失效時一律不通過。伺服器內部比對，不看呼叫端對目標模組的讀取權，訊息不帶目標記錄的實際值。
+    /// 看不到下層欄位的人，錯誤掛在整筆記錄上。已經有錯的欄位不重複檢查。
+    /// </summary>
+    /// <param name="values">這次存檔後的值（新增時就是整筆）。</param>
+    /// <param name="previous">null 表示新增。</param>
+    /// <param name="header">明細列的表頭；其他情況 null。</param>
+    public async Task<IReadOnlyList<(string Key, string Message)>> ParentErrorsAsync(
+        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
+        EffectivePermissions permissions, HeaderState? header, CancellationToken ct)
+    {
+        var result = new List<(string, string)>();
+        var fields = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f is { Type: FieldType.Reference, Status: FieldStatus.Active, Config: { ParentFilter: not null, RefTarget: not null } });
+        foreach (var field in fields)
+        {
+            if (KeyIn(values, field.Key) is not { } child) continue;
+            var filter = field.Config.ParentFilter!;
+            var parentValues = filter.OnHeader ? header?.Values : values;
+            var parentPrevious = filter.OnHeader ? header?.Previous : previous;
+            var sourceKey = $"f_{filter.SourceFieldId}";
+            var childChanged = previous is null || KeyIn(previous, field.Key) != child;
+            var parentChanged = parentPrevious is not null && parentValues is not null
+                && KeyIn(parentPrevious, sourceKey) != KeyIn(parentValues, sourceKey);
+            if (!childChanged && !parentChanged) continue;
+
+            var target = await modules.GetByKeyAsync(field.Config.RefTarget!.Key, includeChildren: true, ct);
+            var key = permissions.CanSee(field) ? field.Key : RecordValueProcessor.RecordErrorKey;
+            if (parentValues is null || ParentFilterRules.Resolve(field.Config, module, header?.Module, target) is not var (source, matching))
+                result.Add((key, Text(MessageRef.Of(MessageText.RefParentBroken, field.LabelI18n))));
+            else if (KeyIn(parentValues, source.Key) is not { } parent || !await BelongsAsync(target!, child, matching, parent, ct))
+                result.Add((key, Text(MessageRef.Of(MessageText.RefParentMismatch, field.LabelI18n, source.LabelI18n))));
+        }
+        return result;
+    }
+
+    /// <summary>把 <see cref="ParentErrorsAsync"/> 的結果併進欄位錯誤；欄位已經有別的錯就保留原本的。</summary>
+    public async Task AddParentErrorsAsync(
+        Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
+        EffectivePermissions permissions, HeaderState? header, Dictionary<string, string[]> errors, CancellationToken ct)
+    {
+        foreach (var (key, message) in await ParentErrorsAsync(module, values, previous, permissions, header, ct))
+            errors.TryAdd(key, [message]);
+    }
+
+    private string Text(MessageRef message) => message.Resolve(messages, locale.Current);
+
+    private static string? KeyIn(IReadOnlyDictionary<string, JsonElement?> values, string fieldKey) =>
+        values.TryGetValue(fieldKey, out var raw) && raw is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } v
+            && ReferenceHandler.KeyOf(v) is { Length: > 0 } key ? key : null;
+
+    private async Task<bool> BelongsAsync(Module target, string child, Field matching, string parent, CancellationToken ct)
+    {
+        if (!long.TryParse(child, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+            return false;
+        var rows = await records.ListByIdsAsync(target.Id, [id], ct);
+        return rows.Count > 0 && KeyIn(RecordValueProcessor.Parse(rows[0].ValuesJson), matching.Key) == parent;
+    }
+
+
     /// <summary>鍵是 Field.Id；只含有送值、值非 null、且和 previous 不同的啟用中參照欄位。目標模組未啟用或 Read 被拒時集合為空。</summary>
     public async Task<IReadOnlyDictionary<long, IReadOnlySet<string>>> ValidKeysAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> input,

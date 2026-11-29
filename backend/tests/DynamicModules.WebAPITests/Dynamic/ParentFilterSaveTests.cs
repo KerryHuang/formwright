@@ -1,0 +1,228 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using DynamicModules.Domain.Mcp;
+using DynamicModules.TestSupport;
+using DynamicModules.WebAPITests.Dynamic.Mcp;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using static DynamicModules.WebAPITests.Dynamic.Mcp.McpTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>rf1 RF-04～RF-06：存檔時下層必須屬於本單的上層；畫面、匯入、MCP、轉換都經同一條寫入管線。</summary>
+[Trait("Category", "Postgres")]
+public class ParentFilterSaveTests : IDisposable
+{
+    private readonly ParentFilterRig _rig = new(NewApp());
+    private long _alpha, _beta, _a1, _a2, _b1;
+
+    public void Dispose() => _rig.Dispose();
+
+    private async Task Seed()
+    {
+        await _rig.Open();
+        await _rig.SetStandardFilters();
+        _alpha = await _rig.CreateFirm("甲公司");
+        _beta = await _rig.CreateFirm("乙公司");
+        _a1 = await _rig.CreatePerson("甲一", _alpha);
+        _a2 = await _rig.CreatePerson("甲二", _alpha);
+        _b1 = await _rig.CreatePerson("乙一", _beta);
+    }
+
+    private const string Mismatch = "聯絡人必須屬於本單的客戶";
+
+    private static async Task<Dictionary<string, string[]>> Errors(HttpResponseMessage res)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        return JsonDocument.Parse(body).RootElement.GetProperty("errors").EnumerateObject()
+            .ToDictionary(e => e.Name, e => e.Value.EnumerateArray().Select(x => x.GetString()!).ToArray());
+    }
+
+    private static async Task Is(HttpStatusCode status, HttpResponseMessage res) =>
+        res.StatusCode.Should().Be(status, await res.Content.ReadAsStringAsync());
+
+    private async Task<int> Count(string module) =>
+        (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{module}/records/light"))).GetProperty("total").GetInt32();
+
+    [Fact]
+    public async Task Create_RejectsAChildOfAnotherParent_AndWritesNothing()
+    {
+        await Seed();
+        var contact = await _rig.Key("pick-order", "聯絡人");
+
+        (await Errors(await _rig.Post("pick-order", await _rig.Order("錯", _alpha, _b1))))[contact].Should().Equal(Mismatch);
+        (await Errors(await _rig.Post("pick-order", await _rig.Order("沒有客戶", null, _b1))))[contact].Should().Equal(Mismatch);
+        (await Count("pick-order")).Should().Be(0);
+
+        await Is(HttpStatusCode.Created, await _rig.Post("pick-order", await _rig.Order("對", _beta, _b1)));
+        await Is(HttpStatusCode.Created, await _rig.Post("pick-order", await _rig.Order("不填聯絡人", _alpha, null)));
+        await Is(HttpStatusCode.Created, await _rig.Post("pick-order", await _rig.Order("都不填", null, null)));
+    }
+
+    [Fact]
+    public async Task Message_FollowsTheRequestLocale()
+    {
+        await Seed();
+        var english = _rig.App.AsUser();
+        english.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        var errors = await Errors(await _rig.Post("pick-order", await _rig.Order("wrong", _alpha, _b1), client: english));
+        errors[await _rig.Key("pick-order", "聯絡人")].Single().Should().Contain("must belong to this record's");
+    }
+
+    [Fact]
+    public async Task UnchangedOldValues_AreNotRechecked()
+    {
+        await Seed();
+        var order = await _rig.Create("pick-order", await _rig.Order("舊單", _alpha, _a1));
+        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
+
+        await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [await _rig.Key("pick-order", "備註")] = "改備註" }));
+        // 畫面存檔會把沒改的值一起送回來
+        var resend = await _rig.Order("舊單", _alpha, _a1);
+        resend[await _rig.Key("pick-order", "備註")] = "再改一次";
+        await Is(HttpStatusCode.OK, await _rig.Put(order, resend));
+        await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [await _rig.Key("pick-order", "聯絡人")] = _a2 }));
+        // 一改回已經搬走的那位就擋
+        await Errors(await _rig.Put(order, new() { [await _rig.Key("pick-order", "聯絡人")] = _a1 }));
+    }
+
+    [Fact]
+    public async Task ChangingOnlyTheParent_RechecksTheChild()
+    {
+        await Seed();
+        var order = await _rig.Create("pick-order", await _rig.Order("單", _alpha, _a1));
+        var customer = await _rig.Key("pick-order", "客戶");
+        var contact = await _rig.Key("pick-order", "聯絡人");
+
+        (await Errors(await _rig.Put(order, new() { [customer] = _beta })))[contact].Should().Equal(Mismatch);
+        await Errors(await _rig.Put(order, new() { [customer] = null }));
+        await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [customer] = _beta, [contact] = _b1 }));
+        await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [customer] = _alpha, [contact] = null }));
+    }
+
+    [Fact]
+    public async Task DetailRows_FollowTheHeader()
+    {
+        await Seed();
+        var note = await _rig.Key("pick-row", "品項說明");
+        var receiver = await _rig.Key("pick-row", "收件人");
+        object Rows(params object[] rows) => new Dictionary<string, object> { ["pick-row"] = rows };
+        object Row(string text, long person) => new { values = new Dictionary<string, object?> { [note] = text, [receiver] = person } };
+
+        (await Errors(await _rig.Post("pick-order", await _rig.Order("明細錯", _alpha, null), Rows(Row("一", _a1), Row("二", _b1)))))
+            .Should().ContainKey($"details.pick-row[1].{receiver}").WhoseValue.Should().Equal("收件人必須屬於本單的客戶");
+        (await Count("pick-order")).Should().Be(0);
+
+        var created = await _rig.Post("pick-order", await _rig.Order("明細對", _alpha, null), Rows(Row("一", _a1), Row("二", _a2)));
+        await Is(HttpStatusCode.Created, created);
+        var order = await JsonOf(created);
+        var id = order.GetProperty("id").GetInt64();
+        var rows = order.GetProperty("details").GetProperty("pick-row").EnumerateArray().ToList();
+        object Change(JsonElement row, long? person = null, bool delete = false) => new Dictionary<string, object?>
+        {
+            ["id"] = row.GetProperty("id").GetInt64(), ["rowVersion"] = row.GetProperty("rowVersion").GetString(), ["_delete"] = delete,
+            ["values"] = person is null ? null : new Dictionary<string, object?> { [receiver] = person }
+        };
+        var customer = await _rig.Key("pick-order", "客戶");
+
+        // 表頭沒變：新增一列照樣驗
+        await Errors(await _rig.Put(id, [], Rows(Row("三", _b1))));
+        // 只改表頭客戶：沒送上來的既有列也要驗
+        (await Errors(await _rig.Put(id, new() { [customer] = _beta })))
+            .Should().ContainKey("details.pick-row").WhoseValue.Should().Contain("收件人必須屬於本單的客戶");
+        // 改一列、漏一列：仍擋
+        await Errors(await _rig.Put(id, new() { [customer] = _beta }, Rows(Change(rows[0], _b1))));
+        // 一列改成新客戶的人、另一列刪掉：成功
+        await Is(HttpStatusCode.OK, await _rig.Put(id, new() { [customer] = _beta }, Rows(Change(rows[0], _b1), Change(rows[1], delete: true))));
+    }
+
+    [Fact]
+    public async Task Import_GoesThroughTheSameCheck()
+    {
+        await Seed();
+        StringContent Csv(string contact) => new($"主旨,客戶,聯絡人\r\n匯入單,甲公司,{contact}\r\n", Encoding.UTF8, "text/csv");
+        MultipartFormDataContent Upload(string contact)
+        {
+            var file = Csv(contact);
+            file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
+            return new MultipartFormDataContent { { file, "file", "import.csv" } };
+        }
+        var bad = await _rig.Admin.PostAsync($"{Base}/modules/pick-order/import?commit=true", Upload("乙一"));
+        (await Errors(bad)).Values.SelectMany(x => x).Should().Contain(Mismatch);
+        (await Count("pick-order")).Should().Be(0);
+
+        var good = await _rig.Admin.PostAsync($"{Base}/modules/pick-order/import?commit=true", Upload("甲一"));
+        good.IsSuccessStatusCode.Should().BeTrue(await good.Content.ReadAsStringAsync());
+        (await Count("pick-order")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Mcp_CreateRecord_GoesThroughTheSameCheck()
+    {
+        await Seed();
+        EnableMcp(_rig.App);
+        EnsureUser(_rig.App, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        foreach (var module in new[] { "pick-firm", "pick-person", "pick-order" }) _rig.App.GrantBusinessGroups(module);
+        await using var mcp = await ConnectAsync(_rig.App,
+            IssueToken(_rig.App, "sales01", McpScopes.Join([McpScopes.BusinessRead, McpScopes.BusinessWrite])).Raw);
+        async Task<JsonElement> Create(long contact) => (await mcp.CallToolAsync("create_record", new Dictionary<string, object?>
+        {
+            ["moduleKey"] = "pick-order", ["idempotencyKey"] = "k-" + Guid.NewGuid().ToString("N"),
+            ["values"] = await _rig.Order("AI 建單", _alpha, contact)
+        })).StructuredContent!.Value;
+
+        var bad = await Create(_b1);
+        bad.TryGetProperty("error", out _).Should().BeTrue(bad.GetRawText());
+        bad.GetRawText().Should().Contain(await _rig.Key("pick-order", "聯絡人"));
+        System.Text.RegularExpressions.Regex.Unescape(bad.GetRawText()).Should().Contain(Mismatch);
+        (await Count("pick-order")).Should().Be(0);
+
+        var good = await Create(_a1);
+        good.TryGetProperty("error", out _).Should().BeFalse(good.GetRawText());
+        (await Count("pick-order")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Conversion_CopiesBothValues_AndIsCheckedToo()
+    {
+        await Seed();
+        var order = await _rig.Create("pick-order", await _rig.Order("轉單", _alpha, _a1));
+        var url = $"{Base}/records/{order}/conversions/pick-order-to-pickup/convert";
+        var converted = await _rig.Admin.PostAsJsonAsync(url, new { });
+        converted.IsSuccessStatusCode.Should().BeTrue(await converted.Content.ReadAsStringAsync());
+        (await Count("pick-pickup")).Should().Be(1);
+        var pickup = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/pick-pickup/records/light")))
+            .GetProperty("items")[0].GetProperty("key").GetString()!;
+        var record = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{pickup}"));
+        var customer = await _rig.Key("pick-pickup", "提貨客戶");
+        record.GetRawText().Should().Contain(customer, await converted.Content.ReadAsStringAsync());
+        var contact = await _rig.Key("pick-pickup", "提貨人");
+        record.GetProperty("values").GetProperty(customer).GetInt64().Should().Be(_alpha);
+        record.GetProperty("values").GetProperty(contact).GetInt64().Should().Be(_a1);
+        (await Errors(await _rig.Put(long.Parse(pickup), new() { [contact] = _b1 })))[contact].Should().Equal("提貨人必須屬於本單的提貨客戶");
+
+        // 來源的聯絡人之後換了公司：轉出來的新單照樣驗
+        var second = await _rig.Create("pick-order", await _rig.Order("第二張", _alpha, _a2));
+        await Is(HttpStatusCode.OK, await _rig.Put(_a2, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
+        var blocked = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{second}/conversions/pick-order-to-pickup/convert", new { });
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, await blocked.Content.ReadAsStringAsync());
+        (await Count("pick-pickup")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task BrokenConfiguration_BlocksChanges_ButNotUntouchedRecords()
+    {
+        await Seed();
+        var order = await _rig.Create("pick-order", await _rig.Order("單", _alpha, _a1));
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{await _rig.Id("pick-person", "所屬公司")}/status", new { status = "inactive" }));
+        var contact = await _rig.Key("pick-order", "聯絡人");
+
+        await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [await _rig.Key("pick-order", "備註")] = "照常" }));
+        (await Errors(await _rig.Put(order, new() { [contact] = _a2 })))[contact].Single().Should().Contain("上層過濾設定已失效");
+        await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [contact] = null }));
+    }
+}
