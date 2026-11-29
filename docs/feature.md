@@ -142,9 +142,9 @@
 - [ ] 📋 銷售積木包（段 pb2） — 報價與訂單只留一份，客戶開發與生產都不再自帶；商機轉報價、工令參照來源訂單經整合；只開生產時工令手動開；見 [pb2 設計](superpowers/specs/2026-11-29-pb2-sales-package-design.md)
 - [ ] 📋 積木包改用一般名稱（段 pb2） — CRM 改叫客戶開發、MES 改叫生產、進銷存拆成採購與庫存（pb3），各語系都不用專有名詞；見 [pb2 設計](superpowers/specs/2026-11-29-pb2-sales-package-design.md)
 - [ ] 📋 採購積木包（段 pb3） — 採購單從進銷存拆出，進銷存改名庫存；採購轉進貨、訂單轉出貨經整合，只轉實物列；出貨只歸庫存，生產不再有出貨單；見 [pb3 設計](superpowers/specs/2026-11-29-pb3-purchase-inventory-design.md)
-- [ ] 📋 設備保養積木包（段 pb4） — 設備報修與保養紀錄從生產拆出，設備升成共用主檔
-- [ ] 📋 品質管理積木包（段 pb4） — 品質異常與品質檢驗合成一個正式積木包，可參照工令與訂單
-- [ ] 📋 設計案範本（段 pb4） — 設計案從客戶開發移出，改成範本
+- [ ] 📋 設備保養積木包（段 pb4） — 設備報修與保養紀錄從生產拆出，設備升成共用主檔；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
+- [ ] 📋 品質管理積木包（段 pb4） — 品質異常與品質檢驗合成一個正式積木包，可參照工令與訂單；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
+- [ ] 📋 設計案範本（段 pb4） — 設計案從客戶開發移出，改成範本；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
 
 ## 單據流
 
@@ -401,7 +401,7 @@
 - [x] 品質檢驗範本（段 tp1） — 檢驗項目與檢驗紀錄（使用者 11-17 裁決）；tp1 的首個內建範本 `2026/11/25`
 - [x] 活動報名範本（段 tp2） — 活動（含名額）與報名明細、滿額擋下、取消不佔名額、一份統計報表；內部登錄，對外報名不含；見 [活動報名範本](superpowers/specs/2026-11-25-event-registration-template-design.md) `2026/11/25`
 - [x] 範本套件開啟機制（段 tp1） — 應用程式套件加「範本」種類，開啟後屬於客戶、不參與整合與升級；首個內建範本為品質檢驗；見 [範本套件](superpowers/specs/2026-11-25-template-package-design.md) `2026/11/25`
-- [ ] 💡 固定資產登記範本 — 用同一份設備主檔加取得日期、取得成本、保管人，不算折舊（使用者 11-23 裁決）；設備要先升格為共用主檔（段 eq1，使用者 11-25 裁決）；見 [ERP 模組藍圖](superpowers/specs/2026-11-23-erp-module-blueprint-design.md) §4 題 3
+- [ ] 💡 固定資產登記範本 — 用同一份設備主檔加取得日期、取得成本、保管人，不算折舊（使用者 11-23 裁決）；設備要先升格為共用主檔（原段 eq1，2026-11-29 併入 pb4；使用者 11-25 裁決）；接法見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md) D-19；見 [ERP 模組藍圖](superpowers/specs/2026-11-23-erp-module-blueprint-design.md) §4 題 3
 
 ## Demo 與文件
 
