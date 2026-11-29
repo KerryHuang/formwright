@@ -2,7 +2,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import * as quasar from 'quasar';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h, watch } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -30,9 +30,9 @@ const detail: ModuleDetail = {
 let lastPinia: ReturnType<typeof createPinia>;
 
 async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = true, canEdit = true, url = '/m/m',
-  opts: { locale?: 'zh-TW' | 'en-US'; client?: QueryClient } = {}) {
+  opts: { locale?: 'zh-TW' | 'en-US'; client?: QueryClient; canAdd?: boolean } = {}) {
   api.getModule.mockResolvedValue(d);
-  api.getMe.mockResolvedValue({ designer: { read: canRead, add: true, edit: canEdit, delete: canDelete } } as never);
+  api.getMe.mockResolvedValue({ designer: { read: canRead, add: opts.canAdd ?? true, edit: canEdit, delete: canDelete } } as never);
   api.entities.mockResolvedValue([{ key: 'test.entity', name: { 'zh-TW': '測試實體' } }]);
   api.updateModule.mockResolvedValue({} as never);
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/m/:moduleKey', component: ModuleEditorPage }, { path: '/d/:moduleKey/_new', name: 'flow-designer-new', component: { template: '<i/>' } }] });
@@ -429,6 +429,72 @@ describe('ModuleEditorPage', () => {
       await flushPromises();
       expect(api.deleteCheck).toHaveBeenCalledWith({ kind: 'module', key: 'm' });
       w2.unmount();
+    });
+  });
+
+  describe('欄位分頁依設計器權限藏操作（U62，#38）', () => {
+    const field = (id: number, status: 'Active' | 'Inactive') => ({
+      id, key: `f_${id}`, type: 'text' as const, label: { 'zh-TW': `欄${id}` }, blockId: 9, sequence: id, status, options: [],
+      config: { required: false, readOnly: false, showInList: false, isFilterable: false, isSortable: false },
+    });
+    const d: ModuleDetail = {
+      ...detail, status: 'Draft', blocks: [{ id: 9, label: { 'zh-TW': '區塊' }, sequence: 1, collapsed: false, columns: 2, fields: [field(1, 'Active'), field(2, 'Inactive')] }],
+    };
+    const ui = zhTW.designer;
+    // 依權限分組的入口：新增看 designer.add，其餘看 designer.edit
+    const addEntries = ['[data-testid="add-block"]', '[data-testid="add-field"]'];
+    const editEntries = [ui.editBlock, ui.moveUp, ui.moveDown].map((x) => `[title="${x}"]`);
+    const buttonTexts = (w: Awaited<ReturnType<typeof mountPage>>) => w.findAll('[data-testid^="field-"] .q-btn').map((b) => b.text());
+
+    it.each([
+      { name: '只有讀取權', add: false, edit: false },
+      { name: '只有新增權', add: true, edit: false },
+      { name: '只有修改權', add: false, edit: true },
+      { name: '新增與修改權', add: true, edit: true },
+    ])('$name', async ({ add, edit }) => {
+      const w = await mountPage(d, false, true, edit, '/m/m', { canAdd: add });
+      for (const s of addEntries) expect(w.find(s).exists(), s).toBe(add);
+      for (const s of editEntries) expect(w.find(s).exists(), s).toBe(edit);
+      for (const label of [ui.deactivate, ui.reactivate]) expect(buttonTexts(w).includes(label), label).toBe(edit);
+      w.unmount();
+    });
+
+    describe('手機寬度（列動作收在「⋮」）', () => {
+      const resize = async (width: number) => {
+        window.innerWidth = width;
+        window.dispatchEvent(new Event('resize'));
+        await new Promise((r) => setTimeout(r, 80));
+        await flushPromises();
+      };
+      afterEach(async () => { await resize(1024); document.body.innerHTML = ''; });
+      const menuTexts = async (w: Awaited<ReturnType<typeof mountPage>>, id: number) => {
+        await w.get(`[data-testid="field-more-${id}"]`).trigger('click');
+        await flushPromises();
+        return Array.from(document.body.querySelectorAll('.q-menu .q-item')).map((x) => x.textContent?.trim());
+      };
+
+      it('沒有任何可做的動作時不顯示「⋮」', async () => {
+        await resize(390);
+        const w = await mountPage(d, false, true, false, '/m/m', { canAdd: false });
+        expect(w.find('[data-testid="field-1"]').exists()).toBe(true);
+        expect(w.find('[data-testid^="field-more-"]').exists()).toBe(false);
+        w.unmount();
+      });
+
+      it('只有刪除權：停用欄位的選單只有刪除，啟用欄位沒有「⋮」', async () => {
+        await resize(390);
+        const w = await mountPage(d, true, true, false, '/m/m', { canAdd: false });
+        expect(w.find('[data-testid="field-more-1"]').exists()).toBe(false);
+        expect(await menuTexts(w, 2)).toEqual([ui.delete.action]);
+        w.unmount();
+      });
+
+      it('有修改權：選單有上移、下移、啟用', async () => {
+        await resize(390);
+        const w = await mountPage(d, false);
+        expect(await menuTexts(w, 2)).toEqual([ui.moveUp, ui.moveDown, ui.reactivate]);
+        w.unmount();
+      });
     });
   });
 

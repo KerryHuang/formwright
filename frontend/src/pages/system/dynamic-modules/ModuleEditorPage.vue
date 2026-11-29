@@ -29,7 +29,7 @@ import PrintTab from 'src/presentation/dynamic/print/PrintTab.vue';
 import ApprovalFlowsTab from 'src/presentation/dynamic/approval-designer/ApprovalFlowsTab.vue';
 import WorkflowTab from 'src/presentation/dynamic/workflow/WorkflowTab.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import RowActionMenu from 'src/components/framework/RowActionMenu.vue';
+import RowActionMenu, { type RowAction } from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
@@ -105,7 +105,8 @@ const fail = (e: unknown, shown: string[] = []) =>
 const mutation = <V, R>(fn: (v: V) => Promise<R>) => useDesignerMutation(fn, () => moduleKey.value);
 
 // ---- delete (module / block / field) ----
-// 沒有設計器 Delete 權限就不顯示入口（後端仍會擋，這裡只是不放一個按了只會 403 的按鈕）
+// 沒有對應的設計器權限（Add／Edit／Delete）就不顯示入口（後端仍會擋，這裡只是不放一個按了只會 403 的按鈕）
+const canAdd = computed(() => !!useMeData.value?.designer.add);
 const canDelete = computed(() => !!useMeData.value?.designer.delete);
 const canEditDesign = computed(() => !!useMeData.value?.designer.edit);
 const deleteDialog = ref(false);
@@ -180,6 +181,24 @@ function move(index: number, delta: -1 | 1) {
   const ids = b.fields.map((f) => f.id);
   [ids[index], ids[index + delta]] = [ids[index + delta]!, ids[index]!];
   reorder.mutate({ blockId: b.id, ids }, { onError: (e) => fail(e) });
+}
+const changeStatus = (id: number, status: 'active' | 'inactive') => setStatus.mutate({ id, status }, { onError: (e) => fail(e) });
+/** 手機寬度「⋮」選單的內容；一項都沒有時整顆不顯示。 */
+function rowActions(f: DesignerField, i: number): RowAction[] {
+  const actions: RowAction[] = [];
+  if (canEditDesign.value) {
+    actions.push(
+      { label: t('designer.moveUp'), disable: i === 0, run: () => move(i, -1) },
+      { label: t('designer.moveDown'), disable: i === block.value!.fields.length - 1, run: () => move(i, 1) },
+      f.status === 'Active'
+        ? { label: t('designer.deactivate'), negative: true, run: () => changeStatus(f.id, 'inactive') }
+        : { label: t('designer.reactivate'), run: () => changeStatus(f.id, 'active') },
+    );
+  }
+  if (canDelete.value && f.status === 'Inactive') {
+    actions.push({ label: t('designer.delete.action'), negative: true, testid: `delete-field-${f.id}`, run: () => askDelete({ kind: 'field', id: f.id }, resolveI18n(f.label, locale.value)) });
+  }
+  return actions;
 }
 
 const fieldDialog = ref(false);
@@ -480,7 +499,7 @@ function saveSection() {
             <div class="row items-center q-mb-sm">
               <div class="text-subtitle1">{{ t('designer.blocks') }}</div>
               <q-space />
-              <q-btn dense color="primary" icon="add" :label="t('designer.addBlock')" data-testid="add-block" @click="openBlock()" />
+              <q-btn v-if="canAdd" dense color="primary" icon="add" :label="t('designer.addBlock')" data-testid="add-block" @click="openBlock()" />
             </div>
             <q-list bordered separator>
               <q-item v-if="!mod.blocks.length"><q-item-section class="text-muted">{{ t('designer.noBlocks') }}</q-item-section></q-item>
@@ -488,7 +507,7 @@ function saveSection() {
                 <q-item-section>{{ resolveI18n(b.label, locale) }}</q-item-section>
                 <q-item-section side>
                   <div class="row no-wrap items-center">
-                    <q-btn flat dense round icon="edit" :title="t('designer.editBlock')" @click.stop="openBlock(b)" />
+                    <q-btn v-if="canEditDesign" flat dense round icon="edit" :title="t('designer.editBlock')" @click.stop="openBlock(b)" />
                     <q-btn
                       v-if="canDelete" flat dense round color="negative" icon="delete" :title="t('designer.delete.action')" :data-testid="`delete-block-${b.id}`"
                       @click.stop="askDelete({ kind: 'block', id: b.id }, resolveI18n(b.label, locale))"
@@ -503,7 +522,7 @@ function saveSection() {
             <div class="row items-center q-mb-sm">
               <div class="text-subtitle1">{{ t('designer.fields') }}</div>
               <q-space />
-              <q-btn dense color="primary" icon="add" :label="t('designer.addField')" :disable="!block" data-testid="add-field" @click="openField()" />
+              <q-btn v-if="canAdd" dense color="primary" icon="add" :label="t('designer.addField')" :disable="!block" data-testid="add-field" @click="openField()" />
             </div>
             <div v-if="!block" class="text-muted">{{ t('designer.selectBlock') }}</div>
             <q-list v-else bordered separator>
@@ -520,30 +539,16 @@ function saveSection() {
                   <q-item-label caption>{{ typeLabel(f) }}<template v-if="codes.show"> · <span class="code">{{ f.key }}</span></template></q-item-label>
                 </q-item-section>
                 <q-item-section side>
-                  <RowActionMenu
-                    v-if="$q.screen.lt.sm" :testid="`field-more-${f.id}`"
-                    :actions="[
-                      { label: t('designer.moveUp'), disable: i === 0, run: () => move(i, -1) },
-                      { label: t('designer.moveDown'), disable: i === block!.fields.length - 1, run: () => move(i, 1) },
-                      f.status === 'Active'
-                        ? { label: t('designer.deactivate'), negative: true, run: () => setStatus.mutate({ id: f.id, status: 'inactive' }, { onError: (e) => fail(e) }) }
-                        : { label: t('designer.reactivate'), run: () => setStatus.mutate({ id: f.id, status: 'active' }, { onError: (e) => fail(e) }) },
-                      ...(canDelete && f.status === 'Inactive'
-                        ? [{ label: t('designer.delete.action'), negative: true, testid: `delete-field-${f.id}`, run: () => askDelete({ kind: 'field', id: f.id }, resolveI18n(f.label, locale)) }]
-                        : []),
-                    ]"
-                  />
+                  <template v-if="$q.screen.lt.sm">
+                    <RowActionMenu v-if="rowActions(f, i).length" :testid="`field-more-${f.id}`" :actions="rowActions(f, i)" />
+                  </template>
                   <div v-else class="row no-wrap items-center" @click.stop>
-                    <q-btn flat dense round icon="arrow_upward" :title="t('designer.moveUp')" :disable="i === 0" @click="move(i, -1)" />
-                    <q-btn flat dense round icon="arrow_downward" :title="t('designer.moveDown')" :disable="i === block.fields.length - 1" @click="move(i, 1)" />
-                    <q-btn
-                      v-if="f.status === 'Active'" flat dense color="negative" :label="t('designer.deactivate')"
-                      @click="setStatus.mutate({ id: f.id, status: 'inactive' }, { onError: (e) => fail(e) })"
-                    />
-                    <q-btn
-                      v-else flat dense color="primary" :label="t('designer.reactivate')"
-                      @click="setStatus.mutate({ id: f.id, status: 'active' }, { onError: (e) => fail(e) })"
-                    />
+                    <template v-if="canEditDesign">
+                      <q-btn flat dense round icon="arrow_upward" :title="t('designer.moveUp')" :disable="i === 0" @click="move(i, -1)" />
+                      <q-btn flat dense round icon="arrow_downward" :title="t('designer.moveDown')" :disable="i === block.fields.length - 1" @click="move(i, 1)" />
+                      <q-btn v-if="f.status === 'Active'" flat dense color="negative" :label="t('designer.deactivate')" @click="changeStatus(f.id, 'inactive')" />
+                      <q-btn v-else flat dense color="primary" :label="t('designer.reactivate')" @click="changeStatus(f.id, 'active')" />
+                    </template>
                     <q-btn
                       v-if="canDelete && f.status === 'Inactive'" flat dense round color="negative" icon="delete" :title="t('designer.delete.action')"
                       :data-testid="`delete-field-${f.id}`" @click="askDelete({ kind: 'field', id: f.id }, resolveI18n(f.label, locale))"
