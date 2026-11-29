@@ -27,6 +27,10 @@ public class SetupCompleteTests
         public List<int> Codes { get; } = [];
         public List<bool> ResponseStarted { get; } = [];
         public IHttpContextAccessor? Accessor { get; set; }
+        public TaskCompletionSource Exited { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // 退出掛在 Response.OnCompleted，回應送到 client 之後才跑；斷言前先等它（#133 同類競態）
+        public Task WaitExitAsync() => Exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     private static (HttpClient Client, RestartSpy Spy) Spied(SetupHostFactory f)
@@ -43,6 +47,7 @@ public class SetupCompleteTests
                 {
                     spy.Codes.Add(code);
                     spy.ResponseStarted.Add(accessor.HttpContext?.Response.HasStarted ?? false);
+                    spy.Exited.TrySetResult();
                 });
             });
         })).CreateClient();
@@ -69,6 +74,7 @@ public class SetupCompleteTests
         var res = await Complete(client, f, Valid(f));
         res.StatusCode.Should().Be(HttpStatusCode.OK);
         (await Json(res)).GetProperty("restarting").GetBoolean().Should().BeTrue();
+        await spy.WaitExitAsync();
         spy.Codes.Should().Equal(SetupHost.RestartExitCode);
         InstallConfigWriter.Read(f.ConfigFile).ContainsKey("Setup").Should().BeFalse();
         InstallConfigWriter.Read(f.ConfigFile)["Backup"]!["Root"]!.GetValue<string>().Should().Be(f.BackupDirectory);
@@ -102,6 +108,7 @@ public class SetupCompleteTests
         using var f = new SetupHostFactory();
         var (client, spy) = Spied(f);
         (await Complete(client, f, Valid(f))).StatusCode.Should().Be(HttpStatusCode.OK);
+        await spy.WaitExitAsync();
         spy.Codes.Should().Equal(75);
         spy.ResponseStarted.Should().Equal(true);
     }
