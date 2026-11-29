@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -137,6 +139,59 @@ describe('DesignerToolbar', () => {
       expect([w.emitted('undo'), w.emitted('redo'), w.emitted('validate')]).toEqual([undefined, undefined, undefined]);
       expect(menuItem('tb-nodelist')!.getAttribute('aria-pressed')).toBe('true');
       expect(menuItem('tb-trial')!.getAttribute('aria-pressed')).toBe('false');
+      w.unmount();
+    });
+
+    it('收合時選單的每一列（含捨棄草稿）至少 44px 高', async () => {
+      const w = mountBar({ ...phone, canDiscard: true });
+      await openMore(w);
+      const rows = [...document.body.querySelectorAll('.q-menu .q-item')];
+      expect(rows.length).toBe(folded.length + 1);
+      // 選單掛在 body 底下：scoped 樣式要選得到，每一列都得帶工具列自己的 scope 屬性
+      const scope = [...w.get('[data-testid="de-toolbar"]').element.attributes].map((a) => a.name).find((n) => n.startsWith('data-v-'))!;
+      expect(scope).toBeDefined();
+      for (const r of rows) {
+        expect(r.closest('.de-folded-menu'), r.getAttribute('data-testid')!).not.toBeNull();
+        expect(r.hasAttribute(scope), r.getAttribute('data-testid')!).toBe(true);
+      }
+      // jsdom 不套 SFC 樣式：直接守住 class 對應的規則
+      const sfc = readFileSync(resolve(process.cwd(), 'src/presentation/dynamic/approval-designer/graph/DesignerToolbar.vue'), 'utf8');
+      expect(sfc).toMatch(/\.de-folded-menu \.q-item \{[^}]*min-height: 44px/);
+      w.unmount();
+    });
+
+    it('沒收合（桌機、平板）的選單維持原本密度', async () => {
+      const w = mountBar({ canDiscard: true });
+      await openMore(w);
+      expect(document.body.querySelector('.q-menu .q-list--dense')).not.toBeNull();
+      expect(document.body.querySelector('.de-folded-menu')).toBeNull();
+      w.unmount();
+    });
+
+    it.each([
+      ['tb-nodelist', 'nodeList', 'listOpen'], ['tb-trial', 'trial', 'trialOpen'],
+    ])('%s 是切換按鈕：role=button 帶 aria-pressed，Enter 與空白鍵都能觸發', async (id, event, prop) => {
+      for (const open of [false, true]) {
+        for (const keyCode of [13, 32]) {
+          document.body.innerHTML = '';
+          const w = mountBar({ ...phone, [prop]: open });
+          await openMore(w);
+          const row = menuItem(id)!;
+          expect(row.getAttribute('role')).toBe('button');
+          expect(row.getAttribute('aria-pressed')).toBe(String(open));
+          expect(row.getAttribute('tabindex')).toBe('0');
+          row.dispatchEvent(new KeyboardEvent('keyup', { keyCode, bubbles: true }));
+          await new Promise((r) => setTimeout(r, 50));
+          expect(w.emitted(event), `keyCode ${keyCode}`).toHaveLength(1);
+          w.unmount();
+        }
+      }
+    });
+
+    it('一般操作列不帶 aria-pressed', async () => {
+      const w = mountBar(phone);
+      await openMore(w);
+      for (const id of ['tb-fit', 'tb-undo', 'tb-validate']) expect(menuItem(id)!.hasAttribute('aria-pressed'), id).toBe(false);
       w.unmount();
     });
 

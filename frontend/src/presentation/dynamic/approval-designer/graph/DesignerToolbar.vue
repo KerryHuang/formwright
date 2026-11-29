@@ -64,10 +64,10 @@ const foldedItems = computed(() => (folded.value ? [
       <q-btn unelevated dense no-caps color="primary" icon="publish" :label="phone ? undefined : t('approval.designer.graph.publish')" :aria-label="t('approval.designer.graph.publish')" :disable="busy" data-testid="tb-publish" @click="emit('publish')" />
       <q-btn v-if="folded || canDiscard || canDelete" flat dense round icon="more_vert" :aria-label="t('approval.designer.graph.moreActions')" data-testid="tb-more">
         <q-menu>
-          <q-list dense>
+          <q-list dense :class="{ 'de-folded-menu': folded }">
             <q-item
               v-for="item in foldedItems" :key="item.testid" v-close-popup clickable :disable="item.disable" :active="item.pressed"
-              :aria-pressed="item.pressed === undefined ? undefined : item.pressed ? 'true' : 'false'" :data-testid="item.testid" @click="item.run()"
+              v-bind="item.pressed === undefined ? {} : { role: 'button', 'aria-pressed': item.pressed ? 'true' : 'false' }" :data-testid="item.testid" @click="item.run()"
             >
               <q-item-section avatar><q-icon :name="item.icon" /></q-item-section>
               <q-item-section>{{ t(`approval.designer.graph.${item.label}`) }}</q-item-section>
@@ -86,4 +86,6 @@ const foldedItems = computed(() => (folded.value ? [
 <style scoped>
 /* 收合只用在手機觸控：圖示按鈕沒有文字，寬度也要撐到 44px（高度由主題的觸控規則給） */
 .de-toolbar--collapsed .q-btn { min-width: 44px; min-height: 44px; }
+/* 收合時的「更多」選單用手指點：dense 清單的列也撐到 44px */
+.de-folded-menu .q-item { min-height: 44px; }
 </style>

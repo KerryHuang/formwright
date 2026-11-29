@@ -229,6 +229,48 @@ describe('FlowDesignerPage', () => {
     vi.unstubAllGlobals();
   });
 
+  it('同一個頁面：指標型別或寬度改變，工具列收合跟著變（390↔820），離開頁面時移除監聽', async () => {
+    const pointer = { matches: true, listeners: new Set<() => void>() };
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() { return query === '(pointer: coarse)' && pointer.matches; },
+      addEventListener: (_: string, f: () => void) => { if (query === '(pointer: coarse)') pointer.listeners.add(f); },
+      removeEventListener: (_: string, f: () => void) => { pointer.listeners.delete(f); },
+    }));
+    const w = await mountAt(url(), { width: 390 });
+    const collapsed = () => !w.find('[data-testid="tb-validate"]').exists();
+    const resize = async (width: number) => {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 100));
+      await flushPromises();
+    };
+    const setPointer = async (coarse: boolean) => {
+      pointer.matches = coarse;
+      pointer.listeners.forEach((f) => f());
+      await flushPromises();
+    };
+    expect(collapsed()).toBe(true);
+    await resize(820);
+    expect(collapsed()).toBe(false);
+    await resize(390);
+    expect(collapsed()).toBe(true);
+    await setPointer(false);
+    expect(collapsed()).toBe(false);
+    await setPointer(true);
+    expect(collapsed()).toBe(true);
+    w.unmount();
+    expect(pointer.listeners.size).toBe(0);
+    vi.unstubAllGlobals();
+  });
+
+  it('瀏覽器沒有 matchMedia 時，390 寬也不收合', async () => {
+    vi.stubGlobal('matchMedia', undefined);
+    const w = await mountAt(url(), { width: 390 });
+    expect(w.find('[data-testid="tb-validate"]').exists()).toBe(true);
+    w.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it('read-only designer sees the graph with no drag; the toolbar has no undo', async () => {
     const w = await mountAt(url(), { edit: false });
     expect(w.get('[data-testid="canvas"]').attributes('data-draggable')).toBe('false');

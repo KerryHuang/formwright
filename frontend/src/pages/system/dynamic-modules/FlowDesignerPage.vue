@@ -107,7 +107,7 @@ const phone = computed(() => $q.screen.lt.sm);
 const tablet = computed(() => $q.screen.gt.xs && $q.screen.lt.md);
 const docked = computed(() => !phone.value && !tablet.value);
 // 手機觸控的按鈕至少 44px，工具列一列放不下，次要操作收進「更多」；滑鼠（含縮窄的桌機視窗）不變
-const coarseQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+const coarseQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
 const coarse = ref(!!coarseQuery?.matches);
 const onPointerChange = () => { coarse.value = !!coarseQuery?.matches; };
 coarseQuery?.addEventListener?.('change', onPointerChange);
