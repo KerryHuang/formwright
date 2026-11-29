@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useAppUpgradePreview, useApplyAppUpgrade, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { MODULE_KEY_RE } from 'src/domain/dynamic/module-key';
 import {
   applyErrorLines, CATEGORY_ORDER, confirmSections, countByChip, DEFAULT_CATEGORIES, defaultSelection, filterItems, formatProp, groupItems, isLong, mastersOnly,
   localItemId, moduleNames, NOT_APPLICABLE, reconcileSelection, selectableItems, splitSelection, toggleItem,
@@ -139,6 +140,28 @@ function choose(master: string | null, code: string, value: string) {
   }
 }
 
+// 新模組代號撞名（#95 S6）：撞名的新模組列給輸入框另取代號，格式對了才帶 moduleKeys 重新預覽
+const keyDrafts = ref<Record<string, string>>({});
+const conflictKey = (code: string) => data.value?.keyConflicts.find((c) => c.moduleCode === code)?.key;
+/** 這一列要不要給代號輸入框：是撞名的新模組，或已經替它另取過代號（解除後仍能再改）。 */
+const keyModule = (i: UpgradeItem) => {
+  const code = i.id.startsWith('module:') ? i.id.slice(7) : null;
+  return code && (conflictKey(code) !== undefined || body.value.moduleKeys?.[code] !== undefined) ? code : null;
+};
+const keyValue = (code: string) => keyDrafts.value[code] ?? body.value.moduleKeys?.[code] ?? conflictKey(code) ?? '';
+const keyError = (code: string) => (MODULE_KEY_RE.test(keyValue(code)) ? '' : t('designer.keyInvalid'));
+// 輸入框裡是不合格式的代號時，送出去的還是上一次的值，所以先不讓套用
+const hasBadKey = computed(() => Object.keys(keyDrafts.value).some((code) => keyError(code)));
+function commitKey(code: string) {
+  const value = keyDrafts.value[code];
+  if (value === undefined || !MODULE_KEY_RE.test(value) || value === (body.value.moduleKeys?.[code] ?? conflictKey(code))) return;
+  body.value = { ...body.value, moduleKeys: { ...(body.value.moduleKeys ?? {}), [code]: value } };
+}
+const moduleTitle = (code: string) => {
+  const hit = data.value?.items.find((i) => i.id === `module:${code}`);
+  return hit ? labelOf(hit) : code;
+};
+
 const confirming = ref(false);
 // 確認框分開列應用程式與各主檔的勾選數（走查 G3）
 const confirmParts = computed(() => (data.value ? confirmSections(data.value, selected.value) : []).map((p) => ({
@@ -236,9 +259,12 @@ const viewing = ref<{ title: string; value: string } | null>(null);
       <template v-if="data">
         <div class="text-caption text-muted q-mb-md" data-testid="upgrade-apply-hint">{{ t('apps.upgrade.applyHint') }}</div>
         <q-banner v-if="!data.hasBaseline" rounded class="bg-warning-soft q-mb-md" data-testid="upgrade-no-baseline">{{ t('apps.upgrade.noBaseline') }}</q-banner>
-        <q-banner v-if="data.blockers.length" rounded class="bg-negative-soft q-mb-md" data-testid="upgrade-blockers">
+        <q-banner v-if="data.blockers.length || data.keyConflicts.length" rounded class="bg-negative-soft q-mb-md" data-testid="upgrade-blockers">
           <div class="text-weight-medium">{{ t('apps.upgrade.blocked') }}</div>
           <div v-for="(b, i) in data.blockers" :key="i">{{ t(`apps.upgrade.blocker.${b.code}`, { detail: b.detail ?? '' }) }}</div>
+          <div v-for="c in data.keyConflicts" :key="`key-${c.moduleCode}`">
+            {{ t('apps.keyConflict', { module: moduleTitle(c.moduleCode), key: c.key }) }}
+          </div>
         </q-banner>
         <q-banner v-if="applyErrors.length" rounded class="bg-negative-soft q-mb-md" data-testid="upgrade-apply-errors">
           <div class="text-weight-medium">{{ t('apps.upgrade.applyFailed') }}</div>
@@ -304,6 +330,11 @@ const viewing = ref<{ title: string; value: string } | null>(null);
                       {{ p.groupName }}：{{ effectLabel(p.effect) }}<template v-if="p.grants">（{{ t('apps.upgrade.grants') }}）</template>
                     </q-badge>
                   </div>
+                  <q-input v-if="keyModule(i)" class="upgrade-key q-mt-sm" dense outlined :model-value="keyValue(keyModule(i)!)"
+                    :label="t('apps.upgrade.moduleKey')" :hint="t('designer.keyHint')" :error="!!keyError(keyModule(i)!)"
+                    :error-message="keyError(keyModule(i)!)" data-testid="upgrade-module-key"
+                    @update:model-value="(v) => (keyDrafts[keyModule(i)!] = String(v ?? ''))"
+                    @blur="commitKey(keyModule(i)!)" @keyup.enter="commitKey(keyModule(i)!)" />
                 </div>
                 <q-btn v-if="i.properties.length" flat dense round :icon="expanded[i.id] ? 'expand_less' : 'expand_more'"
                   :aria-label="t('apps.upgrade.details')" data-testid="upgrade-expand" @click="expanded[i.id] = !expanded[i.id]" />
@@ -333,7 +364,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
 
       <div v-if="data" class="upgrade-bar row items-center q-gutter-sm" data-testid="upgrade-bar">
         <span class="col" data-testid="upgrade-selected">{{ t('apps.upgrade.selected', { n: selected.size }) }}</span>
-        <q-btn color="primary" unelevated no-caps :label="t('apps.upgrade.apply')" :disable="!data.canApply || selected.size === 0"
+        <q-btn color="primary" unelevated no-caps :label="t('apps.upgrade.apply')" :disable="!data.canApply || selected.size === 0 || hasBadKey"
           data-testid="upgrade-apply" @click="confirming = true" />
       </div>
 
@@ -383,6 +414,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
 .upgrade-bar { position: sticky; bottom: 0; z-index: 2; background: var(--t-panel); border-top: 1px solid var(--t-border); padding: 0.5rem 0; }
 .upgrade-row { gap: 0.5rem; }
 .upgrade-name { min-width: 0; overflow-wrap: anywhere; }
+.upgrade-key { max-width: 24rem; }
 .upgrade-prop { display: grid; grid-template-columns: minmax(8rem, 1fr) repeat(3, minmax(0, 2fr)); gap: 0.5rem; padding: 0.25rem 0; }
 .upgrade-prop > span { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .upgrade-prop--head { font-size: 0.75rem; opacity: 0.7; }

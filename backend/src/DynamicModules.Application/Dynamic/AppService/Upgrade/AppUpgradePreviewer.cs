@@ -8,6 +8,8 @@ using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using System.Text.RegularExpressions;
+using DynamicModules.Application.Dynamic.ModuleService.Data;
 
 namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
 
@@ -77,6 +79,10 @@ public sealed class AppUpgradePreviewer(
         var own = candidate is not null && PackageVersion.IsNewer(candidate.Package.Manifest.Version, app.PackageVersion);
         if (!own && masters.Count == 0)
             return Fail(ServiceResult.Conflict(candidate is null ? AppMessages.UpgradeNoCandidate : AppMessages.UpgradeUpToDate, AppMessages.UpgradeUnavailableCode));
+        // 新模組另取的代號照模組代碼格式驗（#95 S6），錯在哪個模組由鍵指出
+        var badKeys = body.ModuleKeys.Where(x => !Regex.IsMatch(x.Value ?? "", ModuleRules.ModuleKeyPattern))
+            .ToDictionary(x => $"moduleKeys.{x.Key}", _ => new[] { ModuleRules.ModuleKeyMessage });
+        if (badKeys.Count > 0) return Fail(ServiceResult.Invalid(badKeys));
         if (await GroupMapErrorsAsync(app, body.GroupMap, "groupMap", ct) is { } groupErrors) return Fail(groupErrors);
         foreach (var (master, _) in masters)
             if (await GroupMapErrorsAsync(master, body.MasterGroupMap.GetValueOrDefault(master.Key) ?? [], $"masterGroupMap.{master.Key}", ct) is { } masterErrors)
@@ -97,10 +103,11 @@ public sealed class AppUpgradePreviewer(
             if (!string.IsNullOrEmpty(candidate.Package.Manifest.Vendor)
                 && (await BaselinePackageAsync(app, ct))?.Manifest.Vendor is { } oldVendor && oldVendor != candidate.Package.Manifest.Vendor)
                 warnings.Add($"vendor: {oldVendor} → {candidate.Package.Manifest.Vendor}");
+            var taken = new HashSet<string>(StringComparer.Ordinal);
             foreach (var m in n!.Modules.Where(m => mine.AddedModules.Contains(m.Code)))
             {
                 var moduleKey = body.ModuleKeys.GetValueOrDefault(m.Code) ?? m.Key;
-                if (await modules.KeyExistsAsync(moduleKey, ct)) keyConflicts.Add(new KeyConflict(m.Code, moduleKey));
+                if (!taken.Add(moduleKey) || await modules.KeyExistsAsync(moduleKey, ct)) keyConflicts.Add(new KeyConflict(m.Code, moduleKey));
                 // 擴充宿主被佔用（§8.2 第 3 點，同開啟）
                 if (m.HostEntityKey is { } host && await modules.HostEntityExistsAsync(host, ct)) blockers.Add(new UpgradeBlocker("hostTaken", m.Code));
             }

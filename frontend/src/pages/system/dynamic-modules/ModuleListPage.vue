@@ -22,9 +22,9 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { MODULE_KEY_RE } from 'src/domain/dynamic/module-key';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
-const KEY_RE = /^[a-z][a-z0-9-]{1,39}$/;
 const { t, locale } = useI18n();
 const codes = useDesignerCodesStore();
 const $q = useQuasar();
@@ -222,7 +222,7 @@ async function submit() {
         <q-card-section class="q-gutter-md">
           <q-input
             v-model="form.key" :label="`${t('designer.key')} *`" :hint="t('designer.keyHint')" outlined dense
-            :rules="[(v: string) => KEY_RE.test(v) || t('designer.keyInvalid')]" lazy-rules
+            :rules="[(v: string) => MODULE_KEY_RE.test(v) || t('designer.keyInvalid')]" lazy-rules
             :error="!!errorFor(error, 'Key') || undefined" :error-message="errorFor(error, 'Key')"
           />
           <I18nTextInput ref="nameInput" v-model="form.name" :label="t('designer.name')" :error="errorFor(error, 'Name')" />
@@ -244,7 +244,7 @@ async function submit() {
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat :label="t('designer.close')" @click="dialog = false" />
-          <q-btn color="primary" :label="t('designer.create')" :disable="!KEY_RE.test(form.key)" :loading="create.isPending.value" @click="submit" />
+          <q-btn color="primary" :label="t('designer.create')" :disable="!MODULE_KEY_RE.test(form.key)" :loading="create.isPending.value" @click="submit" />
         </q-card-actions>
       </q-card>
     </q-dialog>
