@@ -29,9 +29,9 @@ public static class TaskViewRules
         // 完全沒有文字（沒送、空物件、全是空白）：沿用分種類的「必填」訊息（甘特圖有四語）
         if (name is null || name.Values.All(kv => kv.Value is not null && string.IsNullOrWhiteSpace(kv.Value)))
             return (null, ServiceResult.Invalid("name", TaskViewMessages.NameRequiredOf(kind)));
-        if (I18nNameRules.FormatError(name) is { } format) return (null, Bad("name", format));
+        if (I18nNameRules.FormatError(name) is { } format) return (null, ServiceResult.Invalid("name", format));
         if (I18nNameRules.TooLong(name, MaxName)) return (null, ServiceResult.Invalid("name", TaskViewMessages.NameTooLongOf(kind, MaxName)));
-        if (guard.Check(name, stored, TaskViewMessages.NameSubjectOf(kind)) is { } missing) return (null, Bad("name", missing));
+        if (guard.CheckRef(name, stored, TaskViewMessages.NameSubjectOf(kind)) is { } missing) return (null, ServiceResult.Invalid("name", missing));
         return (name.Compacted(), null);
     }
 

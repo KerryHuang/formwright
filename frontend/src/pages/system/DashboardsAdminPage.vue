@@ -19,12 +19,14 @@ import AdminCardPreview from 'src/presentation/dashboards/AdminCardPreview.vue';
 import DashboardGrid from 'src/presentation/dashboards/DashboardGrid.vue';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
  * 指派版管理：新增、改名、刪除、上下移排序、勾選群組、編輯版面。
  * 卡片內顯示預覽：後端以管理員自己的權限計算真實數字（不繞過權限，看不到的卡片顯示「無法預覽」），畫面上明講這一點。
  */
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const $q = useQuasar();
 const narrow = computed(() => $q.screen.lt.sm);
 const list = useAdminDashboards();
@@ -152,7 +154,7 @@ function doRemove() {
         <div v-if="detail.isError.value" class="text-negative">{{ t('dashboards.notFound') }}</div>
         <template v-else-if="detail.data.value">
           <div class="row items-center q-gutter-sm q-mb-md">
-            <I18nTextInput ref="nameInput" v-model="name" :original="nameOriginal" :maxlength="100" style="min-width: 240px" :label="t('dashboards.name')" data-testid="admin-name" />
+            <I18nTextInput ref="nameInput" v-model="name" :original="nameOriginal" :maxlength="identity.nameLimits?.reportName" style="min-width: 240px" :label="t('dashboards.name')" data-testid="admin-name" />
             <q-btn outline no-caps icon="add" :label="t('dashboards.card.add')" data-testid="admin-add-card" @click="addOpen = true" />
             <q-btn color="primary" no-caps :label="t('dashboards.admin.saveLayout')" :loading="update.isPending.value" data-testid="admin-save-layout" @click="saveLayout" />
             <q-space />
@@ -190,7 +192,7 @@ function doRemove() {
     <q-dialog v-model="createOpen">
       <q-card style="width: 420px; max-width: 95vw">
         <q-card-section class="text-h6">{{ t('dashboards.create') }}</q-card-section>
-        <q-card-section><I18nTextInput ref="newNameInput" v-model="newName" :maxlength="100" :label="t('dashboards.name')" data-testid="admin-new-name" @keyup.enter="doCreate" /></q-card-section>
+        <q-card-section><I18nTextInput ref="newNameInput" v-model="newName" :maxlength="identity.nameLimits?.reportName" :label="t('dashboards.name')" data-testid="admin-new-name" @keyup.enter="doCreate" /></q-card-section>
         <q-card-actions align="right">
           <q-btn flat :label="t('reports.cancel')" @click="createOpen = false" />
           <q-btn color="primary" :label="t('reports.save')" :loading="create.isPending.value" data-testid="admin-new-confirm" @click="doCreate" />

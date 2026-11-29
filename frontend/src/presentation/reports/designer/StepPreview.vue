@@ -6,6 +6,7 @@ import type { I18nText } from 'src/domain/dynamic/types';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import ReportResultView from '../ReportResultView.vue';
 import type { DesignerState } from './designer-state';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /** originalName：修改既有報表時傳載入的名稱（沒改名就不檢查新增的必填語系）；新增時不傳。 */
 const props = defineProps<{
@@ -13,6 +14,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ save: []; refresh: [] }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 const VIZS: ReportViz[] = ['table', 'indicator', 'line', 'bar', 'donut'];
 // 綁 original 的要是獨立副本，不能和 v-model 的 state.name 同一個物件；跟著 originalName 換（報表重新載入時不用舊值）
 const original = computed(() => (props.originalName ? { ...props.originalName } : undefined));
@@ -24,7 +26,7 @@ async function save() {
 
 <template>
   <div class="column q-gutter-y-md" data-testid="designer-step-4">
-    <I18nTextInput ref="nameInput" v-model="state.name" :original="original" :maxlength="100" :label="t('reports.designer.name')" data-testid="report-name-input" />
+    <I18nTextInput ref="nameInput" v-model="state.name" :original="original" :maxlength="identity.nameLimits?.reportName" :label="t('reports.designer.name')" data-testid="report-name-input" />
     <div class="row items-center q-gutter-x-sm">
       <span>{{ t('reports.designer.viz') }}</span>
       <q-btn

@@ -2,6 +2,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.McpService.Confirmations;
 using DynamicModules.Domain.Mcp;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.McpService.Tools;
 
@@ -65,8 +66,8 @@ public static class McpSummaryPath
     public static string Of(params string[] keys) => keys.Aggregate(Root, Key);
 }
 
-/// <summary>一次工具呼叫的輸入：參數（沒帶是空物件）、當次讀到的政策快照、請求語系。</summary>
-public sealed record McpToolCall(JsonElement Arguments, McpPolicySnapshot Limits, string Locale);
+/// <summary>一次工具呼叫的輸入：參數（沒帶是空物件）、當次讀到的政策快照、請求語系與它的退回鏈。</summary>
+public sealed record McpToolCall(JsonElement Arguments, McpPolicySnapshot Limits, LocaleContext Locale);
 
 /// <summary>
 /// 工具執行的結果，還沒格式化。成功時 <see cref="Meta"/>／<see cref="Data"/> 分區；handler 回的失敗放 <see cref="Failure"/>，

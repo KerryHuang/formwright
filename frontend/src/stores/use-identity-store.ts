@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import type { User } from 'src/domain/dynamic/types';
+import type { NameLimits, User } from 'src/domain/dynamic/types';
 
 /** Session identity. The cookie is the real session; this only mirrors who is signed in ('' = signed out). */
 export const useIdentityStore = defineStore('identity', () => {
@@ -10,6 +10,8 @@ export const useIdentityStore = defineStore('identity', () => {
   const isDemoAccount = ref(false);
   /** 強制雙因素的寬限已過、還沒啟用（帳號安全設計 §8.7）：只能開強制綁定頁，後端也只放行綁定與登出。 */
   const twoFactorEnrollmentRequired = ref(false);
+  /** 多語名稱的字數上限（GET /me 的 limits，MainLayout 填）；還沒拿到時輸入框不設 maxlength，由後端擋。 */
+  const nameLimits = ref<NameLimits>();
   /** Users from GET /users, filled by MainLayout. */
   const users = ref<User[]>([]);
 
@@ -26,6 +28,10 @@ export const useIdentityStore = defineStore('identity', () => {
     twoFactorEnrollmentRequired.value = v;
   }
 
+  function setNameLimits(v: NameLimits | undefined) {
+    nameLimits.value = v;
+  }
+
   function setUsers(list: User[]) {
     users.value = list;
   }
@@ -35,10 +41,12 @@ export const useIdentityStore = defineStore('identity', () => {
     mustChangePassword.value = false;
     isDemoAccount.value = false;
     twoFactorEnrollmentRequired.value = false;
+    nameLimits.value = undefined;
     users.value = [];
   }
 
   return {
-    userId, mustChangePassword, isDemoAccount, twoFactorEnrollmentRequired, users, setSession, setDemoAccount, setEnrollmentRequired, setUsers, clear,
+    userId, mustChangePassword, isDemoAccount, twoFactorEnrollmentRequired, nameLimits, users, setSession, setDemoAccount, setEnrollmentRequired, setNameLimits,
+    setUsers, clear,
   };
 });

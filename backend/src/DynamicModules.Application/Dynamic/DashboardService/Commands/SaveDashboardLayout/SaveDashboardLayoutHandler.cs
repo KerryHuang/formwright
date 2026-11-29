@@ -26,9 +26,9 @@ public class SaveDashboardLayoutHandler(IDashboardRepository dashboards, IUnitOf
         {
             // 原本就在版面裡的報表不重驗可見性（取消分享後的卡片、指派版的卡片）
             var existing = scope.EffectiveLayout.ReportIds().Concat(scope.IsAssigned ? DashboardLayout.Parse(scope.Dashboard.LayoutJson).ReportIds() : []);
-            if (await access.CheckReportsAsync(request.Layout, existing, viewer, ct) is { } reportError) errors.Add(reportError);
+            if (await access.CheckReportsAsync(request.Layout, existing, viewer, ct) is { } reportError) errors.Add(MessageRef.Literal(reportError));
         }
-        if (errors.Count > 0) return ServiceResult.Invalid(ReportRules.ToErrors("layout", errors));
+        if (errors.Count > 0) return ServiceResult.Invalid(ReportRules.ToErrorRefs("layout", errors));
 
         var d = scope.Dashboard;
         // 第一次另存個人版才用載入時的版本當基準；超出 1 到目前版本就是畫面與伺服器對不上

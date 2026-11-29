@@ -56,7 +56,15 @@ public record DesignerActionsResponse(bool Read, bool Add, bool Edit, bool Delet
 public record MeResponse(
     string UserId, string DisplayName, bool IsSystemAdmin, bool MustChangePassword,
     List<GroupBriefResponse> Groups, DesignerActionsResponse Designer, bool IsDemoAccount, MeThemeResponse Theme,
-    bool PermissionAdmin = false, MeTwoFactorResponse? TwoFactor = null, bool TwoFactorEnrollmentRequired = false);
+    bool PermissionAdmin = false, MeTwoFactorResponse? TwoFactor = null, bool TwoFactorEnrollmentRequired = false,
+    NameLimitsResponse? Limits = null);
+
+/// <summary>多語名稱每個語系的字數上限（技術限制）：前端輸入框的 maxlength 從這裡取，不另寫一份。</summary>
+public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int TaskViewName)
+{
+    public static NameLimitsResponse Current { get; } = new(ReportService.Data.ReportRules.MaxNameLength,
+        DashboardService.Data.DashboardRules.MaxTitleLength, TaskViewService.TaskViewRules.MaxName);
+}
 
 /// <summary>
 /// <c>GET /me</c> 的雙因素（帳號安全設計 §8.7）：<paramref name="Required"/> 在強制範圍內；<paramref name="GraceUntil"/> 還沒啟用時寬限到何時（UTC，

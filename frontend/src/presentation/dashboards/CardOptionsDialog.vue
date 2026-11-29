@@ -6,6 +6,7 @@ import { compactI18n } from 'src/domain/dynamic/i18n-text';
 import { REPORT_RANGE_DEFAULT_N, type ReportColumn, type ReportViz } from 'src/domain/dynamic/report-types';
 import type { I18nText } from 'src/domain/dynamic/types';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
  * 卡片設定：標題（多語、選填，名稱多語設計 §10.1；沒填時顯示報表名稱，reportName 是父元件依目前語系解析好的字串）、呈現方式與 spec §4 的卡片選項。排序依據只能選這張卡片目前查得到的欄（columns），
@@ -18,6 +19,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ close: []; save: [change: { title: I18nText | null; viz: ReportViz; options: CardOptions }] }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 
 const VIZS: ReportViz[] = ['table', 'indicator', 'line', 'bar', 'donut'];
 const RANGES = ['today', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'thisYear', 'lastYear', 'lastDays', 'lastWeeks', 'lastMonths'];
@@ -71,7 +73,7 @@ function submit() {
       <q-card-section class="text-h6">{{ t('dashboards.options.title') }}</q-card-section>
       <q-card-section class="column q-gutter-y-sm" style="max-height: 70vh; overflow: auto">
         <I18nTextInput
-          v-model="title" optional :maxlength="100" :label="t('dashboards.options.cardTitle')"
+          v-model="title" optional :maxlength="identity.nameLimits?.dashboardCardTitle" :label="t('dashboards.options.cardTitle')"
           :hint="reportName ? t('dashboards.options.cardTitleHint', { name: reportName }) : undefined" data-testid="opt-title"
         />
         <q-select

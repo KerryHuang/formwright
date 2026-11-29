@@ -11,12 +11,22 @@ namespace DynamicModules.Application.Common;
 public sealed class RequiredTextGuard(CachedSystemPolicy cache)
 {
     /// <summary>不合格回 <c>{subject}必須有{語系名稱}</c>，否則 null。出廠值時與政策化前的訊息逐字相同（例：名稱必須有繁體中文）。</summary>
-    public string? Check(I18nText? incoming, I18nText? stored, string subject)
+    public string? Check(I18nText? incoming, I18nText? stored, string subject) =>
+        Missing(incoming, stored) is { } missing ? Message(subject, missing) : null;
+
+    /// <summary>同 <see cref="Check"/>，回四語訊息（主詞與語系名稱依請求語系解析）。</summary>
+    public MessageRef? CheckRef(I18nText? incoming, I18nText? stored, MessageRef subject) =>
+        Missing(incoming, stored) is { } missing
+            ? MessageRef.Of(MessageText.RequiredTextMissing, subject, missing.Select(LocaleNames.Ref).ToArray())
+            : null;
+
+    /// <summary>缺的必填語系；合格回 null。</summary>
+    private IReadOnlyList<string>? Missing(I18nText? incoming, I18nText? stored)
     {
         var required = RequiredLocales;
-        if (incoming is null || !incoming.IsWellFormed(out _)) return Message(subject, required);
+        if (incoming is null || !incoming.IsWellFormed(out _)) return required;
         if (stored is not null && incoming.SameAs(stored)) return null;
-        return incoming.MissingLocales(required) is { Count: > 0 } missing ? Message(subject, missing) : null;
+        return incoming.MissingLocales(required) is { Count: > 0 } missing ? [.. missing] : null;
     }
 
     /// <summary>只檢查格式（修改類的 FluentValidation 用；必填語系在 handler 載入舊值後以 <see cref="Check"/> 檢查）。</summary>
@@ -38,4 +48,14 @@ public static class LocaleNames
     };
 
     public static string Join(IEnumerable<string> locales) => string.Join("、", locales.Select(l => Zh.GetValueOrDefault(l, l)));
+
+    /// <summary>語系名稱的四語訊息；不在內建四語內的代碼原樣輸出。</summary>
+    public static MessageRef Ref(string locale) => locale switch
+    {
+        "zh-TW" => MessageRef.Of(MessageText.LocaleNameZhTw),
+        "en-US" => MessageRef.Of(MessageText.LocaleNameEn),
+        "th" => MessageRef.Of(MessageText.LocaleNameTh),
+        "vi" => MessageRef.Of(MessageText.LocaleNameVi),
+        _ => MessageRef.Literal(locale),
+    };
 }

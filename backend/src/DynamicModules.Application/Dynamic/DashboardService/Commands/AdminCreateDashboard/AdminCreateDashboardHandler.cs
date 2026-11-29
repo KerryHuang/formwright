@@ -21,8 +21,8 @@ public class AdminCreateDashboardHandler(IDashboardRepository dashboards, IUnitO
         var viewer = await reportAccess.ViewerAsync(ct);
         var errors = DashboardRules.CheckLayout(request.Layout, await limitReader.GetAsync(ct), await limitReader.MaxCardsAsync(ct));
         if (ReportRules.CheckName(requiredText, request.Name, null) is { } nameError) errors.Add(nameError);
-        if (errors.Count == 0 && await access.CheckReportsAsync(request.Layout, [], viewer, ct) is { } reportError) errors.Add(reportError);
-        if (errors.Count > 0) return ServiceResult.Invalid(ReportRules.ToErrors("layout", errors));
+        if (errors.Count == 0 && await access.CheckReportsAsync(request.Layout, [], viewer, ct) is { } reportError) errors.Add(MessageRef.Literal(reportError));
+        if (errors.Count > 0) return ServiceResult.Invalid(ReportRules.ToErrorRefs("layout", errors));
 
         var dashboard = new Dashboard
         {

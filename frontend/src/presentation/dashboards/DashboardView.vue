@@ -17,6 +17,7 @@ import AddCardDialog from './AddCardDialog.vue';
 import CardOptionsDialog from './CardOptionsDialog.vue';
 import DashboardCardView from './DashboardCardView.vue';
 import DashboardGrid from './DashboardGrid.vue';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
  * 一張儀表板：標題列、暫時的日期篩選、個人版提示、卡片版面。拖放與卡片異動都立刻存檔
@@ -26,6 +27,7 @@ import DashboardGrid from './DashboardGrid.vue';
  */
 const props = defineProps<{ dashboardId: number; allowEdit: boolean; linkable: { id: number; name: string }[] }>();
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const $q = useQuasar();
 const narrow = computed(() => $q.screen.lt.sm);
 
@@ -182,7 +184,7 @@ const linkVisible = (id: number | null | undefined) => id != null && props.linka
       <q-card style="width: 420px; max-width: 95vw" data-testid="dashboard-rename-dialog">
         <q-card-section class="text-h6">{{ t('dashboards.rename') }}</q-card-section>
         <q-card-section>
-          <I18nTextInput ref="nameInput" v-model="nameDraft" :original="nameOriginal" :maxlength="100" :label="t('dashboards.name')" />
+          <I18nTextInput ref="nameInput" v-model="nameDraft" :original="nameOriginal" :maxlength="identity.nameLimits?.reportName" :label="t('dashboards.name')" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat :label="t('reports.cancel')" data-testid="rename-cancel" @click="renameOpen = false" />

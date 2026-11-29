@@ -1,12 +1,15 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { detail } from 'src/pages/dashboards/dashboard-test-kit';
 import DashboardView from './DashboardView.vue';
+
+beforeEach(() => setActivePinia(createPinia()));
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getDashboard: vi.fn() } }));
 const api = vi.mocked(dynamicApi);

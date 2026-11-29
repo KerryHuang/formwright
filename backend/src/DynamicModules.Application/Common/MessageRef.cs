@@ -5,7 +5,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Common;
 
 /// <summary>
-/// 給使用者看的訊息：<see cref="MessageText"/> 的鍵加參數（參數若是 <see cref="I18nText"/>，如欄位標籤、應用程式名稱，會依語系挑文字），或還沒搬進字串表的字面值（字串可直接隱含轉換，舊呼叫端照常可用）。
+/// 給使用者看的訊息：<see cref="MessageText"/> 的鍵加參數（參數若是 <see cref="I18nText"/>，如欄位標籤、應用程式名稱，會依語系挑文字；也可以是另一個 <see cref="MessageRef"/> 或它的陣列），或還沒搬進字串表的字面值（字串可直接隱含轉換，舊呼叫端照常可用）。
 /// 存在 <see cref="ServiceResult"/> 裡，到 WebAPI 才依請求語系解析，Application 層不用傳 locale。
 /// </summary>
 public sealed class MessageRef
@@ -38,9 +38,18 @@ public sealed class MessageRef
     /// 欄位錯誤不用，免得設計者自己寫的文字被系統譯文取代（語系包 i4c 計畫判斷 5）。
     /// </summary>
     public string Resolve(IMessageCatalog messages, LocaleContext lc, bool translateLiteral = false) =>
-        Key is not null ? messages.Get(lc, Key, Args.Select(a => a is I18nText t ? t.Resolve(lc) : a).ToArray())
+        Key is not null ? messages.Get(lc, Key, Args.Select(a => Argument(a, messages, lc)).ToArray())
         : translateLiteral && _literal is not null && MessageText.KeyOfZh(_literal) is { } key ? messages.Get(lc, key)
         : _literal ?? "";
+
+    /// <summary>參數本身要翻譯的：多語文字沿同一條鏈挑；訊息（例如主詞）沿同一條鏈解析；一串訊息（例如語系名稱）用該語系的分隔符號接起來。</summary>
+    private static object Argument(object arg, IMessageCatalog messages, LocaleContext lc) => arg switch
+    {
+        I18nText text => text.Resolve(lc),
+        MessageRef message => message.Resolve(messages, lc),
+        MessageRef[] list => string.Join(messages.Get(lc, MessageText.ListSeparator), list.Select(m => m.Resolve(messages, lc))),
+        _ => arg,
+    };
 
     /// <summary>
     /// 只認內建四語的舊路徑（給 log 與測試；正式回應走 catalog 多載）：<paramref name="fallbacks"/> 是退回鏈（null 時只有繁中），

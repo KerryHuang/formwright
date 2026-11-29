@@ -179,7 +179,11 @@ const navActive = (to: string) => ({
   activeClass: 'q-router-link--active',
 });
 const { data: users } = useUsers();
-watch(me, (m) => { if (m) identity.setDemoAccount(m.isDemoAccount === true); }, { immediate: true });
+watch(me, (m) => {
+  if (!m) return;
+  identity.setDemoAccount(m.isDemoAccount === true);
+  identity.setNameLimits(m.limits);
+}, { immediate: true });
 watch(users, (list) => { if (list) identity.setUsers(list); }, { immediate: true });
 
 const logoutError = ref(false);

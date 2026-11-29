@@ -14,30 +14,34 @@ public static class I18nNameRules
     public static int MaxLocales => PolicyCatalog.LocaleMaxInstalled.Max;
 
     /// <summary>只檢查格式，不檢查必填語系（選填文字用，如卡片標題 T7）。通過回 null。</summary>
-    public static string? CheckShape(I18nText text, int max, string tooLong) => FormatError(text) ?? (TooLong(text, max) ? tooLong : null);
+    public static MessageRef? CheckShape(I18nText text, int max, MessageRef tooLong) => FormatError(text) ?? (TooLong(text, max) ? tooLong : null);
 
     /// <summary>語系鍵太多、格式不對、或有 null 值時回訊息；否則 null。</summary>
-    public static string? FormatError(I18nText text)
+    public static MessageRef? FormatError(I18nText text)
     {
-        if (text.Values.Count > MaxLocales) return TooManyLocales;
-        if (I18nText.InvalidLocale(text.Values.Keys) is { } invalid) return $"不支援的語系：{invalid}";
-        return text.Values.FirstOrDefault(kv => kv.Value is null) is { Key: { } nullKey } ? NullValue(nullKey) : null;
+        if (text.Values.Count > MaxLocales) return MessageRef.Of(MessageText.I18nTooManyLocales, MaxLocales);
+        if (I18nText.InvalidLocale(text.Values.Keys) is { } invalid) return MessageRef.Of(MessageText.I18nBadLocale, invalid);
+        return text.Values.FirstOrDefault(kv => kv.Value is null) is { Key: { } nullKey } ? MessageRef.Of(MessageText.I18nNullValue, nullKey) : null;
     }
 
     /// <summary>有語系去空白後超過 <paramref name="max"/> 字（先確認沒有 null 值，見 <see cref="FormatError"/>）。</summary>
     public static bool TooLong(I18nText text, int max) => text.Values.Values.Any(v => v.Trim().Length > max);
 
     /// <summary>
-    /// 必填名稱：先檢查格式，再照政策 locale.requiredText 檢查必填語系（<see cref="RequiredTextGuard.Check"/>）。
+    /// 必填名稱：先檢查格式，再照政策 locale.requiredText 檢查必填語系（<see cref="RequiredTextGuard.CheckRef"/>）。
     /// <paramref name="stored"/> 新增時傳 null；修改時傳資料庫裡的值，內容沒變就不檢查新增的必填語系（政策設計 §3.5）。
     /// </summary>
-    public static string? CheckRequired(RequiredTextGuard guard, I18nText? incoming, I18nText? stored, string subject, int max, string tooLong) =>
-        (incoming is null ? null : CheckShape(incoming, max, tooLong)) ?? guard.Check(incoming, stored, subject);
+    public static MessageRef? CheckRequired(RequiredTextGuard guard, I18nText? incoming, I18nText? stored, MessageRef subject, int max, MessageRef tooLong) =>
+        (incoming is null ? null : CheckShape(incoming, max, tooLong)) ?? guard.CheckRef(incoming, stored, subject);
 
     /// <summary>只有繁中的多語文字（舊畫面與應用程式套件送的字串名稱，字串一律當繁中，§6.1）。</summary>
     public static I18nText ZhOnly(string text) => new([KeyValuePair.Create(I18nText.FallbackLocale, text)]);
 
-    public static string NullValue(string locale) => $"語系 {locale} 的文字不能是空值";
+    /// <summary>繁中版，給套件與範本的格式錯誤清單（整份是繁中字串）。</summary>
+    public static string NullValue(string locale) => Zh(MessageRef.Of(MessageText.I18nNullValue, locale));
 
-    public static string TooManyLocales => $"最多 {MaxLocales} 個語系";
+    /// <inheritdoc cref="NullValue"/>
+    public static string TooManyLocales => Zh(MessageRef.Of(MessageText.I18nTooManyLocales, MaxLocales));
+
+    private static string Zh(MessageRef message) => message.Resolve(I18nText.FallbackLocale);
 }

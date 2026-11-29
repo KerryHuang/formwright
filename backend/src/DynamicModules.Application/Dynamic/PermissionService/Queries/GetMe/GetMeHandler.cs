@@ -35,6 +35,6 @@ public class GetMeHandler(
             new MeTwoFactorResponse(user.TotpEnabledUtc is not null, decision?.Required == true, decision?.GraceUntilUtc,
                 user.TotpEnabledUtc is null ? 0 : await twoFactor.CountUnusedRecoveryCodesAsync(user.UserId, ct),
                 (await devices.ListValidAsync(user, ct)).Count),
-            decision?.EnrollmentRequired == true));
+            decision?.EnrollmentRequired == true, NameLimitsResponse.Current));
     }
 }

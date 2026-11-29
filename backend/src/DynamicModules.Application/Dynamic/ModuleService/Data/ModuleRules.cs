@@ -31,10 +31,13 @@ public static class ModuleRules
     public static IRuleBuilderOptions<T, I18nText?> ValidModuleSection<T>(this IRuleBuilder<T, I18nText?> rule, Func<string> zhRequiredMessage) =>
         rule.Must(s => UnsupportedLocale(s) is null)
             .WithMessage((_, s) => $"不支援的語系：{UnsupportedLocale(s)}")
+            .WithState((_, s) => MessageRef.Of(MessageText.I18nBadLocale, UnsupportedLocale(s)!))
             .Must(s => NullValueLocale(s) is null)
             .WithMessage((_, s) => I18nNameRules.NullValue(NullValueLocale(s)!))
+            .WithState((_, s) => MessageRef.Of(MessageText.I18nNullValue, NullValueLocale(s)!))
             .Must(s => s is null || s.Values.Values.All(v => (v?.Trim().Length ?? 0) <= SectionMaxLength))
             .WithMessage($"選單分區不能超過 {SectionMaxLength} 字")
+            .WithState(_ => MessageRef.Of(MessageText.ModuleSectionTooLong, SectionMaxLength))
             .Must(s => s is null || !s.Values.Values.Any(v => !string.IsNullOrWhiteSpace(v))
                 || !string.IsNullOrWhiteSpace(s.Values.GetValueOrDefault(I18nText.FallbackLocale)))
             .WithMessage(_ => zhRequiredMessage());

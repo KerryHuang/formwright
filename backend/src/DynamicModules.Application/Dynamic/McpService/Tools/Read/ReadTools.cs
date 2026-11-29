@@ -139,7 +139,7 @@ public sealed class GetRecordHistoryTool(ISender sender)
         var page = a.Int("page", 1, int.MaxValue) ?? 1;
         var size = a.PageSize(PagedRequest.MaxPagesSize, call.Limits.MaxRows);
         if (a.HasErrors) return a.Invalid();
-        var r = await Sender.Send(new GetRecordHistoryRequest(id!.Value, page, size, call.Locale), ct);
+        var r = await Sender.Send(new GetRecordHistoryRequest(id!.Value, page, size, call.Locale.Locale), ct);
         var targetId = id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (!r.IsSuccess) return Fail(r) with { TargetKind = "record", TargetId = targetId };
         return Paged((PagedResponse<RecordHistoryResponse>)r.Data!, x => x) with { TargetKind = "record", TargetId = targetId };
@@ -171,7 +171,7 @@ public sealed class RunReportTool(ISender sender)
         var kind = a.String("rangeKind") is { } k ? a.Choice("rangeKind", RangeKinds, k) : null;
         var n = a.Int("rangeN", 1, ReportDateRange.MaxN);
         if (a.HasErrors) return a.Invalid();
-        var r = await Sender.Send(new RunReportRequest(id!.Value, kind is null ? null : new ReportDateRange(kind, n), call.Locale), ct);
+        var r = await Sender.Send(new RunReportRequest(id!.Value, kind is null ? null : new ReportDateRange(kind, n), call.Locale.Locale), ct);
         var targetId = id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (!r.IsSuccess) return Fail(r) with { TargetKind = "report", TargetId = targetId };
         var report = (ReportResult)r.Data!;

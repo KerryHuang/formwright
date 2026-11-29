@@ -80,7 +80,7 @@ function doRemove() {
       <q-card style="width: 420px; max-width: 95vw">
         <q-card-section class="text-h6">{{ t('dashboards.create') }}</q-card-section>
         <q-card-section>
-          <I18nTextInput ref="newNameInput" v-model="newName" :maxlength="100" :label="t('dashboards.name')" data-testid="dashboard-new-name" @keyup.enter="doCreate" />
+          <I18nTextInput ref="newNameInput" v-model="newName" :maxlength="identity.nameLimits?.reportName" :label="t('dashboards.name')" data-testid="dashboard-new-name" @keyup.enter="doCreate" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat :label="t('reports.cancel')" @click="createOpen = false" />

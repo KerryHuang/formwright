@@ -28,7 +28,7 @@ public class ReportDefinitionValidator(
     {
         definition = ReportRules.DropIgnoredConditions(definition);
         var errors = new Dictionary<string, MessageRef[]>();
-        if (checkName && ReportRules.CheckName(requiredText, name, stored) is { } nameError) errors["name"] = [MessageRef.Literal(nameError)];
+        if (checkName && ReportRules.CheckName(requiredText, name, stored) is { } nameError) errors["name"] = [nameError];
         var maxDays = (await limitReader.GetAsync(ct)).MaxRangeDays;
         var shape = ReportRules.CheckShape(definition, maxDays);
         if (shape.Count > 0) errors["definition"] = shape.ToArray();

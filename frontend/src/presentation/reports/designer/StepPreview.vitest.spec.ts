@@ -1,11 +1,14 @@
 import { mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeEach } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { emptyState } from './designer-state';
 import StepPreview from './StepPreview.vue';
+
+beforeEach(() => setActivePinia(createPinia()));
 
 const mountStep = (originalName?: Record<string, string>) => mount(StepPreview, {
   props: { state: { ...emptyState(), name: { 'zh-TW': '月報' } }, result: null, loading: false, errors: [], saveErrors: [], canSave: true, saving: false, originalName },

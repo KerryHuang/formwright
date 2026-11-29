@@ -177,7 +177,7 @@ public sealed class McpToolInvoker(
                 auditRisk = risk == McpRisk.HighRisk ? AuditRiskLevel.HighRisk : AuditRiskLevel.Write;
             }
             var writePath = risk != McpRisk.Read && tool.UsesWritePath;
-            var toolCall = new McpToolCall(args, snapshot, lc.Locale);
+            var toolCall = new McpToolCall(args, snapshot, lc);
 
             // 高風險的三種呼叫（§6.3、§6.3.1）：預演（沒碼也沒 requestState）、確認碼送回、elicitation 重送
             McpConfirmationTicket? ticket = null;

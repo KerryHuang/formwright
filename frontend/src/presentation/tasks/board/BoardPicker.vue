@@ -3,13 +3,14 @@ import { Notify } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useCreateTaskView, useDeleteTaskView } from 'src/application/dynamic/queries/task-board-queries';
-import { MAX_BOARD_NAME, saveAsConfig } from 'src/domain/dynamic/task-board-config';
+import { saveAsConfig } from 'src/domain/dynamic/task-board-config';
 import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { I18nText } from 'src/domain/dynamic/types';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import type { ApiError } from 'src/services/api/http';
 import type { TaskViewConfig, TaskViewDetail, TaskViewKind, TaskViewList, TaskViewSummary } from 'src/domain/dynamic/task-board-types';
 import { useViewText } from './view-text';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
  * 看板選擇器：預設看板、我的看板、分享給我的（帶建立者姓名）、另存為新看板。甘特圖（kind=gantt）用同一個元件，字換成甘特圖的（§11.5.4.1）。
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   retry: [];
 }>();
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const nameOf = (v: TaskViewSummary) => resolveI18n(v.name, locale.value);
 const vt = useViewText(() => props.kind);
 const create = useCreateTaskView();
@@ -172,7 +174,7 @@ function confirmDelete() {
         <q-card-section class="text-h6">{{ vt('picker.saveAsTitle') }}</q-card-section>
         <q-card-section class="q-pt-none column q-gutter-y-sm">
           <I18nTextInput
-            ref="nameInput" v-model="name" :maxlength="MAX_BOARD_NAME" :label="vt('picker.name')" :error="nameError || undefined"
+            ref="nameInput" v-model="name" :maxlength="identity.nameLimits?.taskViewName" :label="vt('picker.name')" :error="nameError || undefined"
             data-testid="picker-name" @keyup.enter="submitSaveAs"
           />
           <div v-if="scopeSwapped" class="text-caption text-muted" data-testid="picker-scope-swapped">{{ vt('picker.scopeSwapped') }}</div>

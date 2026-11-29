@@ -221,7 +221,9 @@ public static class MessageText
         // 還原後清掉的執行中紀錄寫進歷程的說明（備份設計 §6.5）
         BackupRestoredSetComplete = nameof(BackupRestoredSetComplete), BackupRestoredSetIncomplete = nameof(BackupRestoredSetIncomplete),
         // task-errors
-        TaskSupervisorOnlyAssignee = nameof(TaskSupervisorOnlyAssignee), TaskUndoInvalid = nameof(TaskUndoInvalid);
+        TaskSupervisorOnlyAssignee = nameof(TaskSupervisorOnlyAssignee), TaskUndoInvalid = nameof(TaskUndoInvalid),
+        // name-validation
+        ListSeparator = nameof(ListSeparator), I18nTooManyLocales = nameof(I18nTooManyLocales), I18nBadLocale = nameof(I18nBadLocale), I18nNullValue = nameof(I18nNullValue), ReportNameTooLong = nameof(ReportNameTooLong), DashboardCardTitleTooLong = nameof(DashboardCardTitleTooLong), TaskBoardNameRequired = nameof(TaskBoardNameRequired), TaskBoardNameTooLong = nameof(TaskBoardNameTooLong), ModuleSectionTooLong = nameof(ModuleSectionTooLong), RequiredTextMissing = nameof(RequiredTextMissing), SubjectName = nameof(SubjectName), SubjectBoardName = nameof(SubjectBoardName), SubjectGanttName = nameof(SubjectGanttName), LocaleNameZhTw = nameof(LocaleNameZhTw), LocaleNameEn = nameof(LocaleNameEn), LocaleNameTh = nameof(LocaleNameTh), LocaleNameVi = nameof(LocaleNameVi);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -1004,6 +1006,57 @@ public static class MessageText
         [TaskUndoInvalid] = ("這次變更已無法復原", "This change can no longer be undone",
             "ไม่สามารถเลิกทำการเปลี่ยนแปลงนี้ได้อีก",
             "Không thể hoàn tác thay đổi này nữa"),
+        [ListSeparator] = ("、", ", ",
+            ", ",
+            ", "),
+        [I18nTooManyLocales] = ("最多 {0} 個語系", "At most {0} languages are allowed",
+            "ใช้ได้สูงสุด {0} ภาษา",
+            "Tối đa {0} ngôn ngữ"),
+        [I18nBadLocale] = ("不支援的語系：{0}", "Unsupported language: {0}",
+            "ไม่รองรับภาษา: {0}",
+            "Ngôn ngữ không được hỗ trợ: {0}"),
+        [I18nNullValue] = ("語系 {0} 的文字不能是空值", "The text for language {0} cannot be null",
+            "ข้อความของภาษา {0} ต้องไม่เป็นค่าว่าง (null)",
+            "Văn bản của ngôn ngữ {0} không được là null"),
+        [ReportNameTooLong] = ("名稱最多 {0} 個字", "The name can be at most {0} characters",
+            "ชื่อยาวได้สูงสุด {0} อักขระ",
+            "Tên dài tối đa {0} ký tự"),
+        [DashboardCardTitleTooLong] = ("卡片標題最多 {0} 個字", "A card title can be at most {0} characters",
+            "ชื่อการ์ดยาวได้สูงสุด {0} อักขระ",
+            "Tiêu đề thẻ dài tối đa {0} ký tự"),
+        [TaskBoardNameRequired] = ("看板名稱必填", "A board name is required",
+            "ต้องระบุชื่อบอร์ด",
+            "Bắt buộc nhập tên bảng"),
+        [TaskBoardNameTooLong] = ("看板名稱最多 {0} 字", "A board name can be at most {0} characters",
+            "ชื่อบอร์ดยาวได้สูงสุด {0} อักขระ",
+            "Tên bảng dài tối đa {0} ký tự"),
+        [ModuleSectionTooLong] = ("選單分區不能超過 {0} 字", "The menu section can be at most {0} characters",
+            "หมวดเมนูยาวได้สูงสุด {0} อักขระ",
+            "Nhóm menu dài tối đa {0} ký tự"),
+        [RequiredTextMissing] = ("{0}必須有{1}", "{0} must include {1}",
+            "{0}ต้องมีข้อความภาษา{1}",
+            "{0} phải có {1}"),
+        [SubjectName] = ("名稱", "Name",
+            "ชื่อ",
+            "Tên"),
+        [SubjectBoardName] = ("看板名稱", "Board name",
+            "ชื่อบอร์ด",
+            "Tên bảng"),
+        [SubjectGanttName] = ("甘特圖名稱", "Gantt chart name",
+            "ชื่อแผนภูมิแกนต์",
+            "Tên biểu đồ Gantt"),
+        [LocaleNameZhTw] = ("繁體中文", "Traditional Chinese",
+            "จีนตัวเต็ม",
+            "tiếng Trung phồn thể"),
+        [LocaleNameEn] = ("英文", "English",
+            "อังกฤษ",
+            "tiếng Anh"),
+        [LocaleNameTh] = ("泰文", "Thai",
+            "ไทย",
+            "tiếng Thái"),
+        [LocaleNameVi] = ("越南文", "Vietnamese",
+            "เวียดนาม",
+            "tiếng Việt"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

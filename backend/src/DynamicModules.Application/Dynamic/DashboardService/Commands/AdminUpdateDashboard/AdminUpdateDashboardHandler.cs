@@ -25,8 +25,8 @@ public class AdminUpdateDashboardHandler(IDashboardRepository dashboards, IUnitO
         var errors = DashboardRules.CheckLayout(request.Layout, await limitReader.GetAsync(ct), await limitReader.MaxCardsAsync(ct), DashboardLayout.Parse(d.LayoutJson).Cards.Count);
         if (ReportRules.CheckName(requiredText, request.Name, d.NameI18n) is { } nameError) errors.Add(nameError);
         if (errors.Count == 0 && await access.CheckReportsAsync(request.Layout, DashboardLayout.Parse(d.LayoutJson).ReportIds(), viewer, ct) is { } reportError)
-            errors.Add(reportError);
-        if (errors.Count > 0) return ServiceResult.Invalid(ReportRules.ToErrors("layout", errors));
+            errors.Add(MessageRef.Literal(reportError));
+        if (errors.Count > 0) return ServiceResult.Invalid(ReportRules.ToErrorRefs("layout", errors));
 
         d.NameI18n = request.Name!.Compacted();
         d.LayoutJson = DashboardLayout.Serialize(request.Layout.WithCleanTitles().WithoutFromAssigned());

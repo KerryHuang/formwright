@@ -2,6 +2,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
 import type { TaskBoardConfig, TaskGanttConfig, TaskViewConfig, TaskViewKind } from 'src/domain/dynamic/task-board-types';
 import type { I18nText } from 'src/domain/dynamic/types';
@@ -11,6 +12,8 @@ import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http'
 import { ganttConfigWire } from '../gantt/gantt-fixtures';
 import { configWire, viewDetailWire } from './board-fixtures';
 import BoardSettingsDialog from './BoardSettingsDialog.vue';
+
+beforeEach(() => setActivePinia(createPinia()));
 
 let calls: Call[];
 let mounted: ReturnType<typeof mount> | undefined;

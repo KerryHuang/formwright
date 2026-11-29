@@ -1,0 +1,104 @@
+{
+  "ListSeparator": {
+    "zh-TW": "、",
+    "en-US": ", ",
+    "th": ", ",
+    "vi": ", "
+  },
+  "I18nTooManyLocales": {
+    "zh-TW": "最多 {0} 個語系",
+    "en-US": "At most {0} languages are allowed",
+    "th": "ใช้ได้สูงสุด {0} ภาษา",
+    "vi": "Tối đa {0} ngôn ngữ"
+  },
+  "I18nBadLocale": {
+    "zh-TW": "不支援的語系：{0}",
+    "en-US": "Unsupported language: {0}",
+    "th": "ไม่รองรับภาษา: {0}",
+    "vi": "Ngôn ngữ không được hỗ trợ: {0}"
+  },
+  "I18nNullValue": {
+    "zh-TW": "語系 {0} 的文字不能是空值",
+    "en-US": "The text for language {0} cannot be null",
+    "th": "ข้อความของภาษา {0} ต้องไม่เป็นค่าว่าง (null)",
+    "vi": "Văn bản của ngôn ngữ {0} không được là null"
+  },
+  "ReportNameTooLong": {
+    "zh-TW": "名稱最多 {0} 個字",
+    "en-US": "The name can be at most {0} characters",
+    "th": "ชื่อยาวได้สูงสุด {0} อักขระ",
+    "vi": "Tên dài tối đa {0} ký tự"
+  },
+  "DashboardCardTitleTooLong": {
+    "zh-TW": "卡片標題最多 {0} 個字",
+    "en-US": "A card title can be at most {0} characters",
+    "th": "ชื่อการ์ดยาวได้สูงสุด {0} อักขระ",
+    "vi": "Tiêu đề thẻ dài tối đa {0} ký tự"
+  },
+  "TaskBoardNameRequired": {
+    "zh-TW": "看板名稱必填",
+    "en-US": "A board name is required",
+    "th": "ต้องระบุชื่อบอร์ด",
+    "vi": "Bắt buộc nhập tên bảng"
+  },
+  "TaskBoardNameTooLong": {
+    "zh-TW": "看板名稱最多 {0} 字",
+    "en-US": "A board name can be at most {0} characters",
+    "th": "ชื่อบอร์ดยาวได้สูงสุด {0} อักขระ",
+    "vi": "Tên bảng dài tối đa {0} ký tự"
+  },
+  "ModuleSectionTooLong": {
+    "zh-TW": "選單分區不能超過 {0} 字",
+    "en-US": "The menu section can be at most {0} characters",
+    "th": "หมวดเมนูยาวได้สูงสุด {0} อักขระ",
+    "vi": "Nhóm menu dài tối đa {0} ký tự"
+  },
+  "RequiredTextMissing": {
+    "zh-TW": "{0}必須有{1}",
+    "en-US": "{0} must include {1}",
+    "th": "{0}ต้องมีข้อความภาษา{1}",
+    "vi": "{0} phải có {1}"
+  },
+  "SubjectName": {
+    "zh-TW": "名稱",
+    "en-US": "Name",
+    "th": "ชื่อ",
+    "vi": "Tên"
+  },
+  "SubjectBoardName": {
+    "zh-TW": "看板名稱",
+    "en-US": "Board name",
+    "th": "ชื่อบอร์ด",
+    "vi": "Tên bảng"
+  },
+  "SubjectGanttName": {
+    "zh-TW": "甘特圖名稱",
+    "en-US": "Gantt chart name",
+    "th": "ชื่อแผนภูมิแกนต์",
+    "vi": "Tên biểu đồ Gantt"
+  },
+  "LocaleNameZhTw": {
+    "zh-TW": "繁體中文",
+    "en-US": "Traditional Chinese",
+    "th": "จีนตัวเต็ม",
+    "vi": "tiếng Trung phồn thể"
+  },
+  "LocaleNameEn": {
+    "zh-TW": "英文",
+    "en-US": "English",
+    "th": "อังกฤษ",
+    "vi": "tiếng Anh"
+  },
+  "LocaleNameTh": {
+    "zh-TW": "泰文",
+    "en-US": "Thai",
+    "th": "ไทย",
+    "vi": "tiếng Thái"
+  },
+  "LocaleNameVi": {
+    "zh-TW": "越南文",
+    "en-US": "Vietnamese",
+    "th": "เวียดนาม",
+    "vi": "tiếng Việt"
+  }
+}

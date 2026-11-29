@@ -28,7 +28,6 @@ export const BOARD_RANGES_WITH_N = ['lastDays', 'lastWeeks', 'lastMonths'];
 /** 技術限制（與後端相同）：明列的負責人、關鍵字長度、看板名稱長度、區間 N 的上限（ReportDateRange.MaxN）。 */
 export const MAX_EXPLICIT_ASSIGNEES = 50;
 export const MAX_KEYWORD = 100;
-export const MAX_BOARD_NAME = 100;
 export const MAX_RANGE_N = 3650;
 /** 「近 N 天」等區間第一次選到時的 N。 */
 export const DEFAULT_RANGE_N = 30;

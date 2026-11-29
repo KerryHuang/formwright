@@ -6,7 +6,7 @@ import { useCreateTaskView, useUpdateTaskView } from 'src/application/dynamic/qu
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import {
   BOARD_DUE_RANGES, BOARD_RANGES_WITH_N, BOARD_SORT_KEYS, BOARD_SOURCES, BOARD_STATUSES, buildBoardConfig, buildGanttConfig, changeGroupBy, DEFAULT_RANGE_N, formFromConfig,
-  GANTT_GROUPS, GANTT_SCALES, ganttFormFromConfig, MAX_BOARD_NAME, MAX_EXPLICIT_ASSIGNEES, MAX_KEYWORD, MAX_RANGE_N, moveInList, rangeNInvalid, saveAsConfig, scopeOptions, setFilterAssignees, type BoardForm,
+  GANTT_GROUPS, GANTT_SCALES, ganttFormFromConfig, MAX_EXPLICIT_ASSIGNEES, MAX_KEYWORD, MAX_RANGE_N, moveInList, rangeNInvalid, saveAsConfig, scopeOptions, setFilterAssignees, type BoardForm,
 } from 'src/domain/dynamic/task-board-config';
 import type { BoardGroupBy, TaskBoardConfig, TaskGanttConfig, TaskViewConfig, TaskViewDetail, TaskViewKind } from 'src/domain/dynamic/task-board-types';
 import type { GanttGroupBy, GanttScale } from 'src/domain/dynamic/task-gantt';
@@ -16,6 +16,7 @@ import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import type { ApiError } from 'src/services/api/http';
 import { useViewText } from './view-text';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
  * 看板設定（D4）。「套用」只影響目前畫面（不寫回、頁面標「（未儲存）」）；「儲存」才寫回，只有自己的存檔看板有；
@@ -46,6 +47,7 @@ const emit = defineEmits<{
   savedAsNew: [detail: TaskViewDetail<TaskViewConfig>];
 }>();
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const vt = useViewText(() => props.kind);
 const isGantt = computed(() => props.kind === 'gantt');
 const users = useUsers();
@@ -153,7 +155,7 @@ async function saveAs() {
         <div v-if="!canSave" class="text-caption text-muted" data-testid="settings-readonly-note">{{ vt('settings.readonlyNote') }}</div>
 
         <I18nTextInput
-          ref="nameInput" v-model="nameDraft" :original="nameOriginal" :maxlength="MAX_BOARD_NAME" :label="vt(canSave ? 'settings.name' : 'settings.newName')"
+          ref="nameInput" v-model="nameDraft" :original="nameOriginal" :maxlength="identity.nameLimits?.taskViewName" :label="vt(canSave ? 'settings.name' : 'settings.newName')"
           :hint="canSave ? undefined : vt('settings.newNameHint')" :error="nameError || undefined"
           data-testid="settings-name"
         />

@@ -136,6 +136,48 @@ public class NameI18nApiTests : IDisposable
         (await FirstError(card, "layout")).Should().Be($"最多 {max} 個語系");
     }
 
+    /// <summary>票 #121：英文介面看到的名稱驗證訊息是英文（含必填語系訊息的主詞與語系名稱）。</summary>
+    [Fact]
+    public async Task EnglishClient_NameValidationMessages_AreEnglish()
+    {
+        var en = Client(locale: "en-US");
+        var max = DynamicModules.Domain.Policies.PolicyCatalog.LocaleMaxInstalled.Max;
+        async Task<string> Report(string name) => await FirstError(
+            await en.PostAsync(Reports, Raw($$"""{"name":{{name}},"definition":{{JsonSerializer.Serialize(TaskDef)}}}""")), "name");
+
+        (await Report("""{"zh-TW":"A","en_US":"x"}""")).Should().Be("Unsupported language: en_US");
+        (await Report("""{"zh-TW":"A","en-US":null}""")).Should().Be("The text for language en-US cannot be null");
+        (await Report(JsonSerializer.Serialize(ManyLocales(max + 1)))).Should().Be($"At most {max} languages are allowed");
+        (await Report(JsonSerializer.Serialize(new string('n', 101)))).Should().Be("The name can be at most 100 characters");
+
+        async Task<string> View(string kind, string name) =>
+            await FirstError(await en.PostAsync(TaskViews, Raw($$"""{"kind":"{{kind}}","name":"{{name}}"}""")), "name");
+        (await View("board", " ")).Should().Be("A board name is required");
+        (await View("board", new string('n', 101))).Should().Be("A board name can be at most 100 characters");
+
+        var report = await CreateReport(new Dictionary<string, string> { ["zh-TW"] = "訂單" });
+        var card = await en.PostAsJsonAsync(Dashboards, new
+        {
+            name = "Mine", layout = new { cards = new[] { Card("a", report, new Dictionary<string, string> { ["vi"] = new string('a', 101) }) } },
+        });
+        (await FirstError(card, "layout")).Should().Be("A card title can be at most 100 characters");
+
+        await SetRequired("zh-TW", "vi", "th");
+        (await Report("\"訂單\"")).Should().Be("Name must include Thai, Vietnamese");
+        (await View("board", "本週出貨")).Should().Be("Board name must include Thai, Vietnamese");
+        (await View("gantt", "本週出貨")).Should().Be("Gantt chart name must include Thai, Vietnamese");
+    }
+
+    /// <summary>票 #121：名稱長度上限由 GET /me 提供給前端（單一來源）。</summary>
+    [Fact]
+    public async Task Me_CarriesNameLengthLimits()
+    {
+        var limits = (await JsonOf(await Client().GetAsync($"{Base}/me"))).GetProperty("limits");
+        limits.GetProperty("reportName").GetInt32().Should().Be(100);
+        limits.GetProperty("dashboardCardTitle").GetInt32().Should().Be(100);
+        limits.GetProperty("taskViewName").GetInt32().Should().Be(100);
+    }
+
     [Fact]
     public async Task V6_UninstalledLocale_KeptOnReadBack_BlankLocaleDropped()
     {

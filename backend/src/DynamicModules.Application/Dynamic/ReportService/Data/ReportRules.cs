@@ -47,14 +47,17 @@ public static class ReportRules
     public static Dictionary<string, string[]> ToErrors(string key, IReadOnlyList<string> messages) =>
         new() { [key] = messages.ToArray() };
 
-    public static readonly string NameTooLong = $"名稱最多 {MaxNameLength} 個字";
+    public static MessageRef NameTooLong => MessageRef.Of(MessageText.ReportNameTooLong, MaxNameLength);
+
+    public static Dictionary<string, MessageRef[]> ToErrorRefs(string key, IReadOnlyList<MessageRef> messages) =>
+        new() { [key] = messages.ToArray() };
 
     /// <summary>
     /// 報表與儀表板名稱（名稱多語設計 §7.1）：語系鍵格式、拒收 null 值、每語去空白後最多 <see cref="MaxNameLength"/> 字，必填語系照政策；
     /// <paramref name="stored"/> 是修改前的名稱（新增傳 null），沒改就不檢查新增的必填語系。
     /// </summary>
-    public static string? CheckName(RequiredTextGuard guard, I18nText? name, I18nText? stored) =>
-        I18nNameRules.CheckRequired(guard, name, stored, "名稱", MaxNameLength, NameTooLong);
+    public static MessageRef? CheckName(RequiredTextGuard guard, I18nText? name, I18nText? stored) =>
+        I18nNameRules.CheckRequired(guard, name, stored, MessageRef.Of(MessageText.SubjectName), MaxNameLength, NameTooLong);
 
     /// <summary>
     /// 量值名稱（kr3）：格式同報表名稱（語系鍵、拒收 null 值、每語上限 <see cref="MaxNameLength"/>），至少一種語系有字；
