@@ -10,7 +10,7 @@ import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-q
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
 import { compactI18n, resolveI18n, sameI18n } from 'src/domain/dynamic/i18n-text';
 import { duplicateModuleName } from 'src/domain/dynamic/module-name';
-import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText } from 'src/domain/dynamic/types';
+import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText, ModuleDetail } from 'src/domain/dynamic/types';
 import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
@@ -213,13 +213,42 @@ const titleOptions = computed(() =>
     .map((f) => ({ value: f.id, label: resolveI18n(f.label, locale.value) })));
 const titleSel = useSelectFilter(titleOptions);
 const titleError = ref<ApiError | null>(null);
+// ---- module settings: every save sends the whole module, so it is built from the latest known values, not the cache alone ----
+type ModulePatch = { name?: I18nText; titleFieldId?: number; titleTemplate?: string; icon?: string; section?: I18nText; tasksEnabled?: boolean };
+type ModuleSave = { key: string; loaded: ModuleDetail; patch: ModulePatch; done: boolean; onSaved?: () => void };
+// 排隊中、送出中，以及已成功但模組還沒重抓回來的存檔，依送出順序
+let saves: ModuleSave[] = [];
+let queue: Promise<unknown> = Promise.resolve();
+const overlay = (base: ModuleDetail, list: ModuleSave[]): ModuleDetail => list.reduce((m, s) => ({ ...m, ...s.patch }), base);
+const latest = () => overlay(mod.value!, saves.filter((s) => s.key === moduleKey.value));
+// 重抓回來後以伺服器為準，別處的修改不被這裡存過的舊值蓋掉
+watch(() => query.dataUpdatedAt.value, () => { saves = saves.filter((s) => !s.done); });
+async function putModule(save: ModuleSave) {
+  const sameModule = saves.slice(0, saves.indexOf(save) + 1).filter((s) => s.key === save.key);
+  const m = overlay(qc.getQueryData<ModuleDetail>(['module', save.key]) ?? save.loaded, sameModule);
+  try {
+    await dynamicApi.updateModule(save.key, {
+      name: m.name, icon: m.icon, section: m.section, titleFieldId: m.titleFieldId, titleTemplate: m.titleTemplate, tasksEnabled: m.tasksEnabled,
+    });
+  } catch (e) {
+    saves = saves.filter((s) => s !== save); // 沒存成功的值不能帶進下一次存檔
+    throw e;
+  }
+  save.done = true;
+  save.onSaved?.(); // 不用 mutate 的回呼：緊接著下一次存檔時它會被略過
+}
 // The menu shows the icon, so module updates also refresh it.
-const updateModule = useDesignerMutation((patch: { name?: I18nText; titleFieldId?: number; titleTemplate?: string; icon?: string; section?: I18nText; tasksEnabled?: boolean }) => {
-  const m = mod.value!;
-  return dynamicApi.updateModule(m.key, {
-    name: m.name, icon: m.icon, section: m.section, titleFieldId: m.titleFieldId, titleTemplate: m.titleTemplate, tasksEnabled: m.tasksEnabled, ...patch,
-  });
-}, () => moduleKey.value, ['menu']);
+const updateModule = useDesignerMutation((save: ModuleSave) => {
+  // 一次送一個：後一次要知道前一次有沒有成功
+  const run = queue.then(() => putModule(save));
+  queue = run.catch(() => {});
+  return run;
+}, (save) => save.key, ['menu']);
+function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?: () => void) {
+  const save: ModuleSave = { key: moduleKey.value, loaded: mod.value!, patch, done: false, onSaved };
+  saves.push(save);
+  updateModule.mutateAsync(save).catch(onError);
+}
 // ---- name: saved on leaving the field; a duplicate only warns, it never blocks the save ----
 const modules = useModules();
 const nameDraft = ref<I18nText>({});
@@ -232,23 +261,20 @@ async function saveName() {
   if (!(await nameInput.value?.validate())) return;
   const name = compactI18n(nameDraft.value) ?? {};
   nameDraft.value = { ...name };
-  if (sameI18n(name, mod.value?.name)) return;
+  if (sameI18n(name, latest().name)) return;
   // 用送出前的模組清單比對，自己不算
   const duplicate = duplicateModuleName((modules.data.value ?? []).filter((m) => m.key !== moduleKey.value), name, locale.value);
-  updateModule.mutate({ name }, {
-    onSuccess: () => {
-      if (!duplicate) return;
-      $q.notify({
-        type: 'warning', message: t('designer.duplicateName', { name: duplicate }), timeout: 10000, multiLine: true,
-        attrs: { 'data-testid': 'module-name-duplicate-hint' },
-      });
-    },
-    onError: (e) => { nameError.value = e as unknown as ApiError; fail(e, ['Name']); },
+  saveModule({ name }, (e) => { nameError.value = e as ApiError; fail(e, ['Name']); }, () => {
+    if (!duplicate) return;
+    $q.notify({
+      type: 'warning', message: t('designer.duplicateName', { name: duplicate }), timeout: 10000, multiLine: true,
+      attrs: { 'data-testid': 'module-name-duplicate-hint' },
+    });
   });
 }
 function setTitle(id: number) {
   titleError.value = null;
-  updateModule.mutate({ titleFieldId: id }, { onError: (e) => { titleError.value = e as unknown as ApiError; fail(e, ['TitleFieldId']); } });
+  saveModule({ titleFieldId: id }, (e) => { titleError.value = e as ApiError; fail(e, ['TitleFieldId']); });
 }
 // ---- title template: field ids in braces, like formulas; the preview shows labels ----
 const TEMPLATE_TYPES = new Set(['text', 'email', 'phone', 'url', 'autonumber', 'date', 'enum']);
@@ -267,9 +293,9 @@ const templatePreview = computed(() => templateDraft.value.trim()
 function saveTemplate() {
   const titleTemplate = templateDraft.value.trim() || undefined;
   templateDraft.value = titleTemplate ?? '';
-  if (titleTemplate === mod.value?.titleTemplate) return;
+  if (titleTemplate === latest().titleTemplate) return;
   templateError.value = null;
-  updateModule.mutate({ titleTemplate }, { onError: (e) => { templateError.value = e as unknown as ApiError; fail(e, ['TitleTemplate']); } });
+  saveModule({ titleTemplate }, (e) => { templateError.value = e as ApiError; fail(e, ['TitleTemplate']); });
 }
 function insertTemplateField(id: number | null) {
   if (id == null) return;
@@ -279,10 +305,10 @@ function insertTemplateField(id: number | null) {
 }
 
 function setTasksEnabled(tasksEnabled: boolean) {
-  updateModule.mutate({ tasksEnabled }, { onError: (e) => fail(e) });
+  saveModule({ tasksEnabled }, (e) => fail(e));
 }
 function setIcon(icon: string) {
-  updateModule.mutate({ icon }, { onError: (e) => fail(e) });
+  saveModule({ icon }, (e) => fail(e));
 }
 // 「模組設定」收起時標題列的摘要：目前圖示與選單分區
 const settingsIcon = computed(() => mod.value?.icon || MODULE_ICONS[0]!);
@@ -296,8 +322,8 @@ watch(() => mod.value?.section, (s) => { sectionDraft.value = { ...s }; }, { imm
 function saveSection() {
   const section = compactI18n(sectionDraft.value);
   sectionDraft.value = { ...section };
-  if (JSON.stringify(section) === JSON.stringify(compactI18n(mod.value?.section))) return;
-  updateModule.mutate({ section }, { onError: (e) => fail(e, ['Section']) });
+  if (JSON.stringify(section) === JSON.stringify(compactI18n(latest().section))) return;
+  saveModule({ section }, (e) => fail(e, ['Section']));
 }
 </script>
 

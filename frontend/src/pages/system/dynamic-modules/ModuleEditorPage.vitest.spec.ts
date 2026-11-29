@@ -680,6 +680,116 @@ describe('ModuleEditorPage', () => {
     });
   });
 
+  describe('連續存模組設定不互相蓋掉（#155）', () => {
+    type Page = Awaited<ReturnType<typeof mountPage>>;
+    const base = { icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5 };
+    const input = (w: Page, testid: string) => w.get(`[data-testid="${testid}"] [data-testid="i18n-zh-TW"] input`);
+    async function type(el: ReturnType<typeof input>, value: string) {
+      await el.setValue(value);
+      await flushPromises();
+    }
+    async function toggleTasks(w: Page, on = false) {
+      w.findComponent<typeof quasar.QToggle>('[data-testid="tasks-enabled"]').vm.$emit('update:modelValue', on);
+      await flushPromises();
+    }
+    // 第一次讀到模組之後，重抓一直不回來：快取停在舊值
+    async function mountStale(d: ModuleDetail = detail) {
+      api.getModules.mockResolvedValue([{ id: 2, key: 'inv-ship', programCode: 'P', name: { 'zh-TW': '出貨單' }, status: 'Active', version: 1 }] as never);
+      const w = await mountPage(d);
+      api.getModule.mockReturnValue(new Promise(() => {}));
+      return { w, notify: vi.spyOn(w.vm.$q, 'notify') };
+    }
+    const bodies = () => api.updateModule.mock.calls.map((c) => c[1]);
+    const duplicateHint = expect.objectContaining({ attrs: { 'data-testid': 'module-name-duplicate-hint' } });
+
+    it('改名後清單還沒重抓就切任務開關：第二次送新名，撞名提示照跳', async () => {
+      const { w, notify } = await mountStale();
+      await type(input(w, 'module-name'), '出貨單');
+      await toggleTasks(w);
+      expect(bodies()[1]).toEqual({ ...base, name: { 'zh-TW': '出貨單' }, tasksEnabled: false });
+      expect(notify).toHaveBeenCalledWith(duplicateHint);
+      w.unmount();
+    });
+
+    it('改名還在送出中就切開關：排在後面送、帶新名，撞名提示照跳', async () => {
+      const { w, notify } = await mountStale();
+      let finish!: () => void;
+      api.updateModule.mockImplementationOnce(() => new Promise((r) => { finish = () => r({} as never); }));
+      await type(input(w, 'module-name'), '出貨單');
+      await toggleTasks(w);
+      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(notify).not.toHaveBeenCalled();
+      finish();
+      await flushPromises();
+      expect(bodies()[1]).toEqual({ ...base, name: { 'zh-TW': '出貨單' }, tasksEnabled: false });
+      expect(notify).toHaveBeenCalledWith(duplicateHint);
+      w.unmount();
+    });
+
+    it('改名被後端擋：排在後面的存檔帶舊名，名稱欄位照樣顯示錯誤、不提示撞名', async () => {
+      const { w, notify } = await mountStale();
+      let reject!: () => void;
+      api.updateModule.mockImplementationOnce(() => new Promise((_r, j) => { reject = () => j({ status: 400, errors: { Name: ['名稱必須有英文'] } }); }));
+      await type(input(w, 'module-name'), '出貨單');
+      await toggleTasks(w);
+      reject();
+      await flushPromises();
+      expect(bodies()[1]).toEqual({ ...base, name: detail.name, tasksEnabled: false });
+      expect(w.get('[data-testid="module-name"]').text()).toContain('名稱必須有英文');
+      expect(notify).not.toHaveBeenCalledWith(duplicateHint);
+      w.unmount();
+    });
+
+    it('改名後重抓前又改回原名：照樣送出原名', async () => {
+      const { w } = await mountStale();
+      await type(input(w, 'module-name'), '新名');
+      await type(input(w, 'module-name'), '模組');
+      expect(bodies().map((b) => b.name)).toEqual([{ 'zh-TW': '新名' }, { 'zh-TW': '模組' }]);
+      w.unmount();
+    });
+
+    it('分區：存完接著換圖示帶新分區；清掉的分區不會被帶回來；改回原值照樣送', async () => {
+      const { w } = await mountStale();
+      await type(input(w, 'module-section'), '銷售');
+      w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
+      await flushPromises();
+      expect(bodies()[1]).toEqual({ ...base, name: detail.name, section: { 'zh-TW': '銷售' }, icon: 'factory' });
+      await type(input(w, 'module-section'), '');
+      await toggleTasks(w);
+      expect(bodies()[3]).toEqual({ ...base, name: detail.name, section: undefined, icon: 'factory', tasksEnabled: false });
+      await type(input(w, 'module-section'), 's');
+      expect(bodies()[4]!.section).toEqual({ 'zh-TW': 's' });
+      w.unmount();
+    });
+
+    it('標題樣板與標題欄位：接著存別的設定帶新值；樣板改回原值照樣送', async () => {
+      const { w } = await mountStale({ ...detail, titleTemplate: '{5}' });
+      const template = () => w.get('input[data-testid="title-template"]');
+      await template().setValue('{5}-{6}');
+      await template().trigger('change');
+      await flushPromises();
+      const el = w.get('[data-testid="title-field"]').element;
+      w.findAllComponents(quasar.QSelect).find((c) => c.element.contains(el))!.vm.$emit('update:modelValue', 6);
+      await flushPromises();
+      await toggleTasks(w);
+      expect(bodies()[2]).toEqual({ ...base, name: detail.name, titleFieldId: 6, titleTemplate: '{5}-{6}', tasksEnabled: false });
+      await template().setValue('{5}');
+      await template().trigger('change');
+      await flushPromises();
+      expect(bodies().at(-1)!.titleTemplate).toBe('{5}');
+      w.unmount();
+    });
+
+    it('重抓回來後以伺服器的值為準，不拿自己存過的舊值蓋掉別處的修改', async () => {
+      const { w } = await mountStale();
+      api.getModule.mockResolvedValue({ ...detail, name: { 'zh-TW': '別人改的' } });
+      await type(input(w, 'module-name'), '我改的');
+      await toggleTasks(w);
+      expect(bodies()[1]!.name).toEqual({ 'zh-TW': '別人改的' });
+      w.unmount();
+    });
+  });
+
   describe('顯示代碼（ux1 #140）', () => {
     const withField: ModuleDetail = { ...detail, key: 'purchase-order', blocks: [{
       id: 1, label: { 'zh-TW': 'b' }, sequence: 1, collapsed: false, columns: 2,
