@@ -40,7 +40,7 @@ function fieldText(x: RecordHistoryEntry) {
   <q-card flat bordered class="q-mt-md" data-testid="record-history">
     <q-card-section class="text-subtitle1">{{ t('dynamic.history.title') }}</q-card-section>
     <q-table flat dense hide-pagination :rows="rows" :columns="columns" row-key="id" :rows-per-page-options="[0]"
-      :no-data-label="t('dynamic.history.empty')">
+      :no-data-label="t('dynamic.history.empty')" :grid="$q.screen.lt.sm">
       <template #no-data>
         <!-- 目前條件的查詢成功回來才說沒有紀錄（暫時沿用的前次結果也算載入中；同一條件背景重抓不算，避免閃「載入中」）；讀取失敗另外說明 -->
         <div v-if="query.isError.value" class="full-width text-negative">{{ t('dynamic.loadFailed') }}</div>
@@ -58,6 +58,21 @@ function fieldText(x: RecordHistoryEntry) {
             <q-td>{{ row.newText }}</q-td>
           </template>
         </q-tr>
+      </template>
+      <!-- 手機寬度改卡片，不在表格內橫捲 -->
+      <template #item="{ row }">
+        <div class="col-12 q-px-sm q-pb-sm">
+          <q-card flat bordered data-testid="history-row">
+            <q-card-section class="q-py-sm" style="overflow-wrap: anywhere">
+              <div class="text-weight-medium">{{ fieldText(row) }}</div>
+              <template v-if="row.operation === 'update'">
+                <div><span class="text-muted">{{ t('dynamic.history.oldValue') }}：</span>{{ row.oldText }}</div>
+                <div><span class="text-muted">{{ t('dynamic.history.newValue') }}：</span>{{ row.newText }}</div>
+              </template>
+              <div class="text-caption text-muted">{{ row.changedUserName }}・{{ timeText(row) }}</div>
+            </q-card-section>
+          </q-card>
+        </div>
       </template>
     </q-table>
     <div v-if="pageCount > 1" class="flex flex-center q-pa-sm">

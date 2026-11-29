@@ -1,7 +1,7 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import * as quasar from 'quasar';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import type { RecordHistoryEntry } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
@@ -175,5 +175,36 @@ describe('RecordHistory', () => {
     i18n.global.locale.value = 'en-US';
     await flushPromises();
     expect(api.recordHistory).toHaveBeenLastCalledWith(7, 1, 20, 'en-US');
+  });
+
+  describe('phone width', () => {
+    // Quasar 第一次安裝時會依視窗寬度重設 Screen；先掛一次，之後的 lt.sm 才不會被蓋掉
+    beforeEach(async () => {
+      api.recordHistory.mockResolvedValue(paged([]));
+      (await mountHistory()).w.unmount();
+      quasar.Screen.lt.sm = true;
+    });
+    afterEach(() => { quasar.Screen.lt.sm = false; });
+
+    it('shows each entry as a card with field, before, after, user and time, and no table rows', async () => {
+      api.recordHistory.mockResolvedValue(paged([
+        entry({ id: 2 }),
+        entry({ id: 1, operation: 'create', fieldKey: undefined, fieldLabel: undefined, oldText: undefined, newText: undefined }),
+      ]));
+      const { w } = await mountHistory();
+      expect(w.find('table').exists()).toBe(false);
+      const cards = w.findAll('[data-testid="history-row"]');
+      expect(cards).toHaveLength(2);
+      const text = cards[0]!.text();
+      for (const part of ['狀態', '修改前', '草稿', '修改後', '已送出', '王小明', '2026-03-04 05:06']) expect(text).toContain(part);
+      expect(cards[1]!.text()).toContain('建立了這筆記錄');
+      expect(cards[1]!.text()).not.toContain('修改前');
+    });
+
+    it('keeps the empty state', async () => {
+      api.recordHistory.mockResolvedValue(paged([]));
+      const { w } = await mountHistory();
+      expect(w.find('[data-testid="empty-state"]').exists()).toBe(true);
+    });
   });
 });
