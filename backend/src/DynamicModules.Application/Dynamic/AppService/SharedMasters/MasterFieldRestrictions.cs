@@ -1,4 +1,4 @@
-using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Common;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -20,7 +20,7 @@ public sealed class MasterFieldRestrictions(
     /// 寫入一個貢獻者對主檔模組基本欄位的收緊。同一（欄位, 群組）多筆先取最嚴；已有自己的來源只會更嚴、不放寬。
     /// 隱藏的對象是主檔模組**現在**的標題欄位或標題樣板用到的欄位，或被事件複製而沒有允許隱藏來源時，什麼都不寫、回錯誤訊息（呼叫端回 409）。
     /// </summary>
-    public async Task<string?> ApplyAsync(App contributor, Module masterModule,
+    public async Task<MessageRef?> ApplyAsync(App contributor, Module masterModule,
         IReadOnlyList<(long FieldId, long GroupId, FieldAccess Access)> declared, CancellationToken ct)
     {
         if (declared.Count == 0) return null;
@@ -48,13 +48,16 @@ public sealed class MasterFieldRestrictions(
         return null;
     }
 
-    /// <summary>只檢查、不寫：要隱藏的欄位是主檔模組現在的標題欄位、標題樣板用到的欄位，或被事件複製而沒有允許隱藏來源時回錯誤訊息。</summary>
-    private async Task<string?> CheckAsync(Module masterModule, IEnumerable<(long FieldId, long GroupId, FieldAccess Access)> declared, CancellationToken ct)
+    /// <summary>
+    /// 只檢查、不寫：要隱藏的欄位是主檔模組現在的標題欄位、標題樣板用到的欄位，或被事件複製而沒有允許隱藏來源時回錯誤訊息。
+    /// 一次寫多個主檔模組的呼叫端（開啟、升版）先對全部呼叫它，驗完才 <see cref="ApplyAsync"/>：寫到一半才擋，前面加的授權列沒存會讓寫入許可丟例外。
+    /// </summary>
+    public async Task<MessageRef?> CheckAsync(Module masterModule, IEnumerable<(long FieldId, long GroupId, FieldAccess Access)> declared, CancellationToken ct)
     {
         var hiding = declared.Where(d => d.Access == FieldAccess.Hidden).Select(d => d.FieldId).ToHashSet();
         var titled = masterModule.TitleFieldIds().ToHashSet();
         if (hiding.FirstOrDefault(titled.Contains) is var title and > 0)
-            return AppMessages.MasterRestrictionOnTitle(FieldLabel(masterModule, title));
+            return MessageRef.Of(MessageText.AppMasterRestrictionOnTitle, FieldLabel(masterModule, title));
         return await hiddenGuard.FindViolationAsync(masterModule, hiding, ct);
     }
 
@@ -120,7 +123,7 @@ public sealed class MasterFieldRestrictions(
         return row;
     }
 
-    private static string FieldLabel(Module module, long fieldId) =>
-        module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId)?.LabelI18n.Resolve(Domain.ValueObjects.I18nText.FallbackLocale)
-        ?? fieldId.ToString();
+    /// <summary>欄位標籤保留 I18nText，回應時依請求語系挑文字。</summary>
+    private static object FieldLabel(Module module, long fieldId) =>
+        (object?)module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId)?.LabelI18n ?? fieldId.ToString();
 }

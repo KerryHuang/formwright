@@ -1,0 +1,8 @@
+{
+  "AppMasterRestrictionOnTitle": {
+    "zh-TW": "共用主檔的標題欄位與標題樣板用到的欄位不能設為隱藏：{0}",
+    "en-US": "The shared master's title field and fields used by its title template cannot be hidden: {0}",
+    "th": "ฟิลด์ชื่อเรื่องของมาสเตอร์ที่ใช้ร่วมกันและฟิลด์ที่ใช้ในแม่แบบชื่อเรื่องซ่อนไม่ได้: {0}",
+    "vi": "Không thể ẩn trường tiêu đề của danh mục dùng chung và các trường dùng trong mẫu tiêu đề: {0}"
+  }
+}

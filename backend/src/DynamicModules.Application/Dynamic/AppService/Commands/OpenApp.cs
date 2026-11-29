@@ -221,6 +221,26 @@ public class AppOpener(
         AppPackageData package, App app, InstantiateTemplateResponse result, IReadOnlyList<ContributionInput> contributions,
         TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
     {
+        // 主檔基本欄位的收緊（pb0）：先解析、驗完全部貢獻再寫任何授權列；解析不到的符號整批 409 unbound，
+        // 標題或事件守衛擋下 409（寫到一半才擋，前面加的授權列沒存，寫入許可結束時會丟例外，審查必修 3）
+        var onBase = new Dictionary<string, (Module Module, List<(long FieldId, long GroupId, FieldAccess Access)> Declared)>();
+        foreach (var c in package.Contributions)
+        {
+            var input = contributions.First(x => x.Prefix == $"{c.Master}/{c.Module}");
+            var own = c.Fields.Select(f => TemplateService.TemplateGraph.Qualify(input.Prefix, f.Code)).ToHashSet(StringComparer.Ordinal);
+            var access = c.FieldAccess.Where(a => !own.Contains(a.Field)).ToList();
+            if (access.Count == 0) continue;
+            if (access.Any(a => !ids.FieldIds.ContainsKey(a.Field)))
+                return ServiceResult.ConflictWith("無法開啟積木包", new
+                {
+                    unbound = access.Where(a => !ids.FieldIds.ContainsKey(a.Field)).Select(a => a.Field).Distinct().ToList()
+                });
+            var module = (await modules.GetByKeyAsync(input.ModuleKey, includeChildren: true, ct))!;
+            var declared = access.Where(a => groupIds.ContainsKey(a.Group)).Select(a => (ids.FieldIds[a.Field], groupIds[a.Group], a.Access)).ToList();
+            if (await restrictions.CheckAsync(module, declared, ct) is { } error) return ServiceResult.Conflict(error);
+            onBase[input.Prefix] = (module, declared);
+        }
+
         if (package.Manifest.IsMaster)
             foreach (var m in package.Modules)
             {
@@ -247,18 +267,17 @@ public class AppOpener(
             }
             module.TouchVersion(user.UserId, time.Now);
 
-            // 主檔基本欄位的收緊（pb0）：記成本應用程式的來源，有效值取所有來源最嚴；解析不到的符號整批 409 unbound
+            // 主檔基本欄位的收緊（pb0）：記成本應用程式的來源，有效值取所有來源最嚴（上面已驗過）
             var ownNames = c.Fields.Select(f => TemplateService.TemplateGraph.Qualify(input.Prefix, f.Code)).ToHashSet(StringComparer.Ordinal);
-            var onBase = c.FieldAccess.Where(a => !ownNames.Contains(a.Field)).ToList();
-            if (onBase.FirstOrDefault(a => !ids.FieldIds.ContainsKey(a.Field)) is not null)
-                return await FailAsync(ServiceResult.ConflictWith("無法開啟積木包", new
-                {
-                    unbound = onBase.Where(a => !ids.FieldIds.ContainsKey(a.Field)).Select(a => a.Field).Distinct().ToList()
-                }));
-            var declared = onBase.Where(a => groupIds.ContainsKey(a.Group)).Select(a => (ids.FieldIds[a.Field], groupIds[a.Group], a.Access)).ToList();
-            if (await restrictions.ApplyAsync(app, module, declared, ct) is { } restrictionError) return await FailAsync(ServiceResult.Conflict(restrictionError));
+            if (onBase.TryGetValue(input.Prefix, out var restriction))
+            {
+                if (await restrictions.ApplyAsync(app, module, restriction.Declared, ct) is { } restrictionError)
+                    return await FailAsync(ServiceResult.Conflict(restrictionError));
+                // 兩次替換之間存檔：接回的孤兒欄位有既有欄位權限，第一次替換把它加回成待寫入，第二次不存檔就再加會撞主鍵（審查必修 2）
+                await uow.CommitAsync(ct);
+            }
 
-            if (c.FieldAccess.Count > onBase.Count)
+            if (c.FieldAccess.Any(a => ownNames.Contains(a.Field)))
             {
                 var rows = await permissions.LoadModuleRowsAsync(module, ct);
                 var access = rows.FieldPermissions.ToList();

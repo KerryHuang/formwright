@@ -518,8 +518,9 @@ public sealed class AppUpgradePreviewer(
                     Properties = r.Properties.Select(p => skip.Props.TryGetValue(p.Key, out var v)
                         ? p with { Base = v.Current?.DeepClone(), Result = UpgradeClassifier.SkippedBefore } : p).ToList()
                 };
-            // 基本欄位的收緊（pb0）：現況沒有的（新增、客戶拿掉的）可以套，只會更嚴；現況已有的改值或新版拿掉，照既有權限只列出、不放寬
-            if (item.IsPermission && r.Applicable && !(item.BaseFieldRestriction && cv is null))
+            // 基本欄位的收緊（pb0）：現況沒有的（新增、客戶拿掉的）、新版改得更嚴的（唯讀 → 隱藏）可以套；
+            // 新版放寬或拿掉的照既有權限只列出，不放寬
+            if (item.IsPermission && r.Applicable && !(item.BaseFieldRestriction && nv is not null && (cv is null || Tightens(nv, cv))))
                 r = r with { Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonExistingPermission };
             else if (r.Applicable && nv is not null && cv is not null && Changed(nv, cv, "type"))
                 r = r with { Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonTypeChanged };
@@ -849,6 +850,13 @@ public sealed class AppUpgradePreviewer(
 
     private static bool Changed(UpgradeItem a, UpgradeItem b, string prop) =>
         !UpgradeItems.Same(a.Props.GetValueOrDefault(prop), b.Props.GetValueOrDefault(prop));
+
+    /// <summary>基本欄位收緊的新版比現況嚴（現況唯讀、新版隱藏）。</summary>
+    private static bool Tightens(UpgradeItem nv, UpgradeItem cv) =>
+        IsHidden(nv) && !IsHidden(cv);
+
+    private static bool IsHidden(UpgradeItem item) =>
+        string.Equals(item.Props.GetValueOrDefault("access")?.ToString(), nameof(FieldAccess.Hidden), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>新物件附帶的權限（Q12）：掛在它本身或它底下物件上的權限類項目。</summary>
     private static List<AttachedPermission> Attached(

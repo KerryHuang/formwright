@@ -423,4 +423,185 @@ public class MasterBaseFieldRestrictionTests : IDisposable
         (await SalesSeesPhoneAsync(record)).Should().BeTrue();
         _rig.Db(db => db.Set<App>().Single(a => a.Key == "fa-lite-a").PackageVersion).Should().Be("1.0.0", "整筆套用回滾");
     }
+
+    /// <summary>升版前後：v1 帶 from、v2 帶 to（電話對業務），開 v1、匯入 v2，回傳預覽。</summary>
+    private async Task<JsonElement> UpgradeAccessAsync(string from, string to)
+    {
+        await ImportAsync(A(from), B());
+        await OpenB();
+        await OpenA();
+        var imported = await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/packages/import",
+            new StringContent(A(to, "1.1.0"), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync());
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/fa-lite-a/upgrade/preview", new { });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    [Fact]
+    public async Task Upgrade_ReadOnlyToHidden_CanBeApplied()
+    {
+        var preview = await UpgradeAccessAsync("readOnly", "hidden");
+        Sources().Should().Equal("App:fa-lite-a:ReadOnly");
+        SalesAccess().Should().Be(FieldAccess.ReadOnly);
+        var item = ItemOf(preview);
+        item.GetProperty("applicable").GetBoolean().Should().BeTrue(item.ToString());
+        var record = await PartnerAsync();
+
+        var res = await ApplyAsync(preview, RestrictionItem);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        Sources().Should().Equal("App:fa-lite-a:Hidden");
+        SalesAccess().Should().Be(FieldAccess.Hidden);
+        (await SalesSeesPhoneAsync(record)).Should().BeFalse();
+        await _rig.AssertIntegrityAsync();
+    }
+
+    [Fact]
+    public async Task Upgrade_HiddenToReadOnly_IsListedButNotApplicable()
+    {
+        var preview = await UpgradeAccessAsync("hidden", "readOnly");
+        ItemOf(preview).GetProperty("applicable").GetBoolean().Should().BeFalse("不放寬");
+
+        (await ApplyAsync(preview, RestrictionItem)).StatusCode.Should().Be(HttpStatusCode.BadRequest, "不可套用的項目不能勾");
+        var res = await ApplyAsync(preview);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        Sources().Should().Equal("App:fa-lite-a:Hidden");
+        SalesAccess().Should().Be(FieldAccess.Hidden);
+    }
+
+    // ---- 孤兒欄位接回 ----
+
+    /// <summary>fa-lite-a 的變體：貢獻自己帶一個欄位「成本」，基本欄位電話隱藏、自己的成本唯讀。</summary>
+    private static string AWithOwnField() => A().Replace("\"fields\": [],",
+        "\"fields\": [ { \"code\": \"cost\", \"type\": \"text\", \"label\": { \"zh-TW\": \"成本\" }, \"config\": {} } ],")
+        .Replace($$"""{ "field": "{{Phone}}", "group": "ga", "access": "hidden" }""",
+            $$"""{ "field": "{{Phone}}", "group": "ga", "access": "hidden" }, { "field": "bp/partner.cost", "group": "ga", "access": "readOnly" }""");
+
+    [Fact]
+    public async Task Reopen_WithAValuedOrphanAndABaseFieldRestriction_Works()
+    {
+        await ImportAsync(AWithOwnField(), B());
+        await OpenB();
+        await OpenA();
+        var cost = _rig.FieldId("fa-lite-a", "bp/partner.cost");
+        await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object>
+        {
+            [_rig.FieldKey("bp", "partner.name")] = "甲公司", [$"f_{cost}"] = "100"
+        });
+        await CloseAndDeleteAsync("fa-lite-a");
+        _rig.Db(db => db.Set<FieldPermission>().Any(p => p.FieldId == cost && p.GroupId == Sales)).Should().BeTrue("有值的孤兒欄位保留欄位權限");
+
+        await _rig.OpenOkAsync("fa-lite-a", BodyFor("ga"));
+        _rig.FieldId("fa-lite-a", "bp/partner.cost").Should().Be(cost, "接回同一個欄位");
+        _rig.Db(db => db.Set<FieldPermission>().Single(p => p.FieldId == cost && p.GroupId == Sales).Access).Should().Be(FieldAccess.ReadOnly);
+        SalesAccess().Should().Be(FieldAccess.Hidden);
+        Sources().Should().Equal("App:fa-lite-a:Hidden");
+        await _rig.AssertIntegrityAsync();
+    }
+
+    // ---- 跨兩個主檔模組：第二筆被標題守衛擋下 ----
+
+    private const string ContactPartner = "ct/contact.partner";
+
+    /// <summary>需要 bp 與 ct 的套件 fa-two：兩筆貢獻（先往來對象、再聯絡人），restrict 時各隱藏一個基本欄位（電話、公司）。</summary>
+    private static string TwoMasters(string version, bool restrict)
+    {
+        string Contribution(string master, string module, string block, string field) => $$"""
+            { "master": "{{master}}", "module": "{{module}}", "block": { "code": "{{block}}", "name": { "zh-TW": "{{block}}" } }, "fields": [],
+              "permissions": [ { "group": "g", "scope": "all", "privileges": {{Read}} } ],
+              "fieldAccess": [ {{(restrict ? $$"""{ "field": "{{field}}", "group": "g", "access": "hidden" }""" : "")}} ] }
+            """;
+        return $$"""
+            {
+              "format": "formwright-app", "formatVersion": 6,
+              "manifest": { "id": "fa-two", "version": "{{version}}", "name": { "zh-TW": "fa-two" },
+                "requires": { "masters": [ { "id": "bp", "modules": ["partner"] }, { "id": "ct", "modules": ["contact"] } ] } },
+              "groups": [ { "code": "g", "name": { "zh-TW": "g" } } ],
+              "modules": [ { "code": "note", "key": "fa-two-note", "name": { "zh-TW": "筆記" }, "kind": "standalone", "titleField": "title",
+                "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
+                  { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": {} } ] } ],
+                "permissions": [ { "group": "g", "scope": "all", "privileges": {{Read}} } ] } ],
+              "contributions": [ {{Contribution("bp", "partner", "fatwop", Phone)}}, {{Contribution("ct", "contact", "fatwoc", ContactPartner)}} ]
+            }
+            """;
+    }
+
+    private object TwoBody() => new
+    {
+        groupMap = new Dictionary<string, object> { ["g"] = new { mode = "map", groupId = Sales } },
+        masters = new Dictionary<string, object>
+        {
+            ["bp"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+            ["ct"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } }
+        }
+    };
+
+    /// <summary>客戶把聯絡人的標題樣板改成「{姓名}（{公司}）」。</summary>
+    private void ContactTitleUsesPartner()
+    {
+        var name = _rig.FieldId("ct", "contact.name");
+        var partner = _rig.FieldId("ct", "contact.partner");
+        _rig.Db(db => { db.Set<Module>().Single(m => m.Key == "master-ct-contact").TitleTemplate = $"{{{name}}}（{{{partner}}}）"; });
+    }
+
+    /// <summary>兩張權限表（欄位權限、收緊來源）逐列快照。</summary>
+    private List<string> PermissionTables() => _rig.Db(db =>
+        db.Set<FieldPermission>().ToList().Select(p => $"fp:{p.FieldId}:{p.GroupId}:{p.Access}")
+            .Concat(db.Set<MasterFieldRestriction>().ToList().Select(r => $"mfr:{r.SourceKind}:{r.AppId}:{r.FieldId}:{r.GroupId}:{r.Access}"))
+            .Order(StringComparer.Ordinal).ToList());
+
+    [Fact]
+    public async Task Open_SecondMasterModuleBlockedByItsTitleTemplate_Conflicts_AndWritesNothing()
+    {
+        await ImportAsync(SharedMasterPackages.Ct, SharedMasterPackages.ContactOnly, TwoMasters("1.0.0", restrict: true));
+        await _rig.OpenOkAsync("cx");
+        ContactTitleUsesPartner();
+        var before = PermissionTables();
+
+        var res = await _rig.OpenAsync("fa-two", TwoBody());
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, text + _rig.LastError());
+        text.Should().Contain("標題樣板");
+        _rig.StatusOf("fa-two").Should().BeNull();
+        PermissionTables().Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task Upgrade_SecondMasterModuleBlockedByItsTitleTemplate_Conflicts_AndWritesNothing()
+    {
+        await ImportAsync(SharedMasterPackages.Ct, TwoMasters("1.0.0", restrict: false));
+        await _rig.OpenOkAsync("fa-two", TwoBody());
+        var imported = await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/packages/import",
+            new StringContent(TwoMasters("1.1.0", restrict: true), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync());
+        var preview = await JsonOf(await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/fa-two/upgrade/preview", new { }));
+        var items = new[] { $"fieldAccess:{Phone}:{Sales}", $"fieldAccess:{ContactPartner}:{Sales}" };
+        foreach (var id in items)
+            preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id)
+                .GetProperty("applicable").GetBoolean().Should().BeTrue(id);
+        ContactTitleUsesPartner();
+        var before = PermissionTables();
+
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/fa-two/upgrade", new { token = preview.GetProperty("token").GetString(), items });
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, text + _rig.LastError());
+        text.Should().Contain("標題樣板", "是標題守衛擋下，不是預覽過期");
+        _rig.Db(db => db.Set<App>().Single(a => a.Key == "fa-two").PackageVersion).Should().Be("1.0.0", "整筆套用回滾");
+        PermissionTables().Should().Equal(before);
+    }
+
+    [Fact]
+    public async Task TitleGuardMessage_FollowsTheRequestLocale()
+    {
+        await ImportAsync(A(), B());
+        await OpenB();
+        TitleTemplateUsesPhone();
+
+        var request = new HttpRequestMessage(HttpMethod.Post, $"{SharedMasterRig.Apps}/packages/fa-lite-a/open") { Content = JsonContent.Create(BodyFor("ga")) };
+        request.Headers.Add("X-Locale", "en-US");
+        var res = await _rig.Admin.SendAsync(request);
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, text);
+        text.Should().Contain("cannot be hidden").And.NotContain("標題樣板");
+    }
 }

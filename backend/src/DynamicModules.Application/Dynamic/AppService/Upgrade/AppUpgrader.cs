@@ -886,7 +886,8 @@ public sealed class AppUpgrader(
 
     /// <summary>
     /// 貢獻對主檔基本欄位的收緊（pb0）：既有貢獻只寫勾選的項目（項目 id 用比對時的群組 id），新貢獻帶的全部寫；
-    /// 寫入前由 <see cref="MasterFieldRestrictions.ApplyAsync"/> 以資料庫裡的主檔模組查標題欄位與標題樣板，命中就整筆 409、什麼都不寫。
+    /// 先解析、驗完全部主檔模組（以資料庫裡的主檔模組查標題欄位、標題樣板與事件守衛），任一筆命中就整筆 409、什麼都不寫；
+    /// 驗完才寫，同一個主檔模組只替換一次權限。
     /// </summary>
     private async Task<ServiceResult?> BaseFieldRestrictionsAsync(
         App app, AppPackageData n, IReadOnlyDictionary<string, UpgradeItem> newItems, IReadOnlyDictionary<string, long?> packageGroups,
@@ -894,7 +895,7 @@ public sealed class AppUpgrader(
         IReadOnlyDictionary<string, long> groupIds, List<JsonObject> grants, CancellationToken ct)
     {
         var picked = chosen.Where(i => newItems.TryGetValue(i.Id, out var item) && item.BaseFieldRestriction).Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
-        var wrote = false;
+        var plan = new Dictionary<long, (Module Module, List<(long FieldId, long GroupId, FieldAccess Access, string Audit)> Declared)>();
         foreach (var c in n.Contributions)
         {
             var symbol = $"{c.Master}/{c.Module}";
@@ -910,14 +911,21 @@ public sealed class AppUpgrader(
                 declared.Add((fieldId, groupIds[a.Group], a.Access, $"fieldAccess:{a.Field}:{groupIds[a.Group]}"));
             }
             if (declared.Count == 0) continue;
-            var module = (await modules.GetByIdAsync(host.Id, includeChildren: true, ct))!;
+            if (plan.TryGetValue(host.Id, out var entry)) entry.Declared.AddRange(declared);
+            else plan[host.Id] = ((await modules.GetByIdAsync(host.Id, includeChildren: true, ct))!, declared);
+        }
+        // 驗完全部再寫：寫到一半才擋，前面加的授權列沒存，寫入許可結束時會丟例外（回 500 而不是 409，審查必修 3）
+        foreach (var (module, declared) in plan.Values)
+            if (await restrictions.CheckAsync(module, declared.Select(d => (d.FieldId, d.GroupId, d.Access)), ct) is { } error)
+                return ServiceResult.Conflict(error);
+        foreach (var (module, declared) in plan.Values)
+        {
             if (await restrictions.ApplyAsync(app, module, declared.Select(d => (d.FieldId, d.GroupId, d.Access)).ToList(), ct) is { } error)
                 return ServiceResult.Conflict(error);
             foreach (var g in declared.GroupBy(d => d.Audit))
                 grants.Add(Grant(g.Key, "access", JsonValue.Create(MasterFieldRestrictions.Strictest(g.Select(x => x.Access)).ToString())));
-            wrote = true;
         }
-        if (wrote) await uow.CommitAsync(ct);
+        if (plan.Count > 0) await uow.CommitAsync(ct);
         return null;
     }
 
