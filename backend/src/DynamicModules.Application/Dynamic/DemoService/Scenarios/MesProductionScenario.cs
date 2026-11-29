@@ -37,10 +37,12 @@ public sealed class MesProductionScenario : IDemoScenario
         var rnd = plan.Random;
         DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
 
-        // 較早的訂單先開工（出貨與完工才有時間走完）：標準訂單取出貨中／已結案，報價轉出的訂單取已確認
-        var standard = plan.Records.GetValueOrDefault("order", []).Where(o => o.Facts["status"] is "shipping" or "closed")
-            .OrderBy(o => o.Date).Take(6);
-        var fromQuote = plan.Records.GetValueOrDefault(MesQuoteScenario.OrderCode, []).OrderBy(o => o.Date).Take(4);
+        // 較早的訂單先開工（出貨與完工才有時間走完）：客戶開發劇本由報價轉出、沒取消的銷售訂單最多 4 張，
+        // 其餘取訂單劇本已出貨／已完成的，合計 10 張（工令來源訂單是生產參照銷售的整合欄位）
+        var fromQuote = plan.Records.GetValueOrDefault(CrmScenario.OrderCode, []).Where(o => o.Facts["status"] is not "cancelled")
+            .OrderBy(o => o.Date).Take(4).ToList();
+        var standard = plan.Records.GetValueOrDefault("order", []).Where(o => o.Facts["status"] is "shipped" or "completed")
+            .OrderBy(o => o.Date).Take(Ends.Length - fromQuote.Count);
         var orders = standard.Concat(fromQuote).ToList();
 
         for (var i = 0; i < Math.Min(orders.Count, Ends.Length); i++)

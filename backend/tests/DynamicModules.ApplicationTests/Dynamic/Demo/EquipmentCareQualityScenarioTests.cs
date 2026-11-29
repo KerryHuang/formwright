@@ -56,10 +56,13 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
         const string partner = "master-partner";
         var credit = await fx.Key(partner, "信用等級");
         var mesCustomers = (await fx.Records(partner)).Where(p => DemoGeneratedFixture.Text(p, credit) is not null).Select(p => p.Id).ToHashSet();
-        foreach (var module in new[] { "mes-quote", "mes-order", "mes-shipment" })
+        // pb2：訂單在銷售；訂單劇本直接建的訂單與出貨單都是生產的客戶（報價轉出的訂單屬客戶開發的客戶，另由客戶開發情境測）
+        var fromQuote = await fx.Key("sales-order", "來源報價單");
+        foreach (var module in new[] { "sales-order", "mes-shipment" })
         {
             var customer = await fx.Key(module, "客戶");
-            var records = await fx.Records(module);
+            var records = (await fx.Records(module))
+                .Where(r => module != "sales-order" || r.Values.GetValueOrDefault(fromQuote) is not { ValueKind: System.Text.Json.JsonValueKind.Number }).ToList();
             records.Should().NotBeEmpty(module);
             records.Should().OnlyContain(r => mesCustomers.Contains(Id(r, customer) ?? 0), module);
         }
@@ -154,8 +157,8 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
         fx.Generated();
         var order = await fx.Key("mes-quality", "訂單");
         var reportDate = await fx.Key("mes-quality", "發現日期");
-        var orderDate = await fx.Key("mes-order", "訂單日期");
-        var orders = (await fx.Records("mes-order")).ToDictionary(o => o.Id);
+        var orderDate = await fx.Key("sales-order", "訂單日期");
+        var orders = (await fx.Records("sales-order")).ToDictionary(o => o.Id);
 
         foreach (var q in await fx.Records("mes-quality"))
         {
@@ -182,17 +185,16 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
             .Where(o => o.Active).Select(o => o.Label.Resolve("zh-TW")).Should().NotContain("重大").And.Contain("輕微");
     }
 
+    /// <summary>pb2：銷售訂單不再有「品質異常筆數」彙總（來源在生產）；品質異常的「訂單」是生產參照銷售訂單的整合欄位，30 筆都指到銷售訂單。</summary>
     [Fact]
-    public async Task Order_QualityCount_Rollup()
+    public async Task Quality_RefersToSalesOrders_ThroughTheIntegration()
     {
         fx.Generated();
-        var count = await fx.Key("mes-order", "品質異常筆數");
         var order = await fx.Key("mes-quality", "訂單");
-        var referenced = (await fx.Records("mes-quality")).GroupBy(q => Id(q, order)!.Value).ToDictionary(g => g.Key, g => g.Count());
-        var orders = await fx.Records("mes-order");
+        var orders = (await fx.Records("sales-order")).Select(o => o.Id).ToHashSet();
+        var issues = await fx.Records("mes-quality");
 
-        foreach (var o in orders)
-            o.Values[count]!.Value.GetDecimal().Should().Be(referenced.GetValueOrDefault(o.Id), o.Title);
-        orders.Sum(o => o.Values[count]!.Value.GetDecimal()).Should().Be(30);
+        issues.Should().HaveCount(30);
+        issues.Should().OnlyContain(q => orders.Contains(Id(q, order) ?? 0));
     }
 }

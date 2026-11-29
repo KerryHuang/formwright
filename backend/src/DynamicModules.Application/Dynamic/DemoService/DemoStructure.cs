@@ -17,7 +17,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
-/// 建 Demo 的結構（一律以 admin）：開啟內建的「生產」「客戶開發」「進銷存」三個應用程式（群組對應到 Demo 的既有群組），
+/// 建 Demo 的結構（一律以 admin）：依 <see cref="DemoCatalog.AppIds"/> 開啟內建應用程式（群組對應到 Demo 的既有群組），
 /// 再建示範報表與預設儀表板。呼叫端要在交易內；任何一步失敗就回 Failed（訊息前面加步驟名），由外層回滾。
 /// </summary>
 public sealed class DemoStructure(
@@ -64,8 +64,10 @@ public sealed class DemoStructure(
         var opened = new Dictionary<string, TemplateIdMap>();
         foreach (var (appId, map) in new (string, (string Code, string Group)[])[]
         {
-            (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")]),
             (DemoCatalog.CrmAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
+            // 銷售查詢對到生管：工令選來源訂單要讀得到訂單（不看價）
+            (DemoCatalog.SalesAppId, [("sales", "sales"), ("manager", "sales-manager"), ("viewer", "planner")]),
+            (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")]),
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
             (DemoCatalog.QualityInspectionAppId, [("qa", "qa")]),
             (DemoCatalog.EventRegistrationAppId, [("events", "sales")])
@@ -73,17 +75,22 @@ public sealed class DemoStructure(
         {
             var groupMap = map.ToDictionary(m => m.Code, m => new GroupMapEntry("map", groupIds[m.Group]));
             var body = new OpenAppBody(null, null, groupMap, null, masterMap);
-            // 客戶開發開推導出的舊版，示範升級預覽（套件更新設計 §11.1）；其他照目錄版開啟，自己已是最新、只有往來對象有新版
-            var app = appId == DemoCatalog.CrmAppId
-                ? await appOpener.OpenTextAsync(DemoOldCrm.Derive(catalog.OriginalOf(appId)!), body, ct)
-                : await appOpener.OpenAsync(appId, body, ct);
+            // 客戶開發、銷售開推導出的舊版，示範升級預覽（套件更新設計 §11.1）；其他照目錄版開啟，自己已是最新、只有往來對象有新版
+            var app = appId switch
+            {
+                DemoCatalog.CrmAppId => await appOpener.OpenTextAsync(DemoOldCrm.Derive(catalog.OriginalOf(appId)!), body, ct),
+                DemoCatalog.SalesAppId => await appOpener.OpenTextAsync(DemoOldCrm.DeriveSales(catalog.OriginalOf(appId)!), body, ct),
+                _ => await appOpener.OpenAsync(appId, body, ct)
+            };
             if (!app.Result.IsSuccess) return (null, Fail($"開啟積木包 {appId}", app.Result));
             opened[appId] = app.Ids!;
         }
+        if (await GrantSalesOrderReadAsync(opened[DemoCatalog.SalesAppId], groupIds, ct) is { } grantFailed)
+            return (null, Fail("補銷售訂單的讀取權限", grantFailed));
 
         opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
         var ids = opened[DemoCatalog.ProductionAppId];
-        var (reportIds, reportFailure) = await CreateReportsAsync(ids, groupIds, ct);
+        var (reportIds, reportFailure) = await CreateReportsAsync(opened, groupIds, ct);
         if (reportFailure is not null) return (null, reportFailure);
         foreach (var appId in opened.Keys)
             foreach (var report in (await apps.GetByKeyAsync(appId, ct))!.Reports)
@@ -98,6 +105,7 @@ public sealed class DemoStructure(
             OpenApps = [.. opened.Keys],
             BeginStep = () => ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports),
             Crm = new DemoContext(today, sender, opened[DemoCatalog.CrmAppId], groupIds),
+            Sales = new DemoContext(today, sender, opened[DemoCatalog.SalesAppId], groupIds),
             Inventory = new DemoContext(today, sender, opened[DemoCatalog.InventoryAppId], groupIds),
             QualityInspection = new DemoContext(today, sender, opened[DemoCatalog.QualityInspectionAppId], groupIds),
             EventRegistration = new DemoContext(today, sender, opened[DemoCatalog.EventRegistrationAppId], groupIds),
@@ -146,6 +154,25 @@ public sealed class DemoStructure(
         }
     }
 
+    /// <summary>
+    /// 品保、現場開品質異常要選訂單：替 Demo 的 qa、floor 群組各補一列銷售訂單的唯讀權限（不看價；明細跟隨表頭）。
+    /// 模組權限存檔是整份取代，先讀出現有的群組列、欄位權限與選項範圍再合併送出，不蓋掉開啟時建的業務、主管、查詢三列。
+    /// </summary>
+    private async Task<ServiceResult?> GrantSalesOrderReadAsync(TemplateIdMap sales, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+    {
+        var key = sales.ModuleKeys["order"];
+        var read = await sender.Send(new PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(key), ct);
+        if (!read.IsSuccess) return read;
+        var current = (PermissionService.Data.ModulePermissionsResponse)read.Data!;
+        var added = new[] { "qa", "floor" }.Select(g => groupIds[g]).ToHashSet();
+        var readOnly = new PermissionService.Data.PrivilegesDto(true, false, false, false, false, false, false);
+        var groups = current.Groups.Where(g => !added.Contains(g.GroupId))
+            .Concat(added.Select(id => new PermissionService.Data.GroupPermissionDto(id, readOnly, Domain.Entities.Dynamic.DataScope.All))).ToList();
+        var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
+            new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);
+        return saved.IsSuccess ? null : saved;
+    }
+
     /// <summary>已開啟主檔的符號對照（&lt;主檔 id&gt;/&lt;模組&gt;.&lt;欄位&gt;），給 <see cref="Scenarios.MasterScenario"/> 用；沒有主檔時是 null。</summary>
     private async Task<TemplateIdMap?> MastersAsync(CancellationToken ct)
     {
@@ -179,14 +206,14 @@ public sealed class DemoStructure(
 
     /// <summary>建示範報表並分享給各情境的主管群組（擁有者是 admin）。回報表名稱對應的 id，儀表板卡片用。</summary>
     private async Task<(Dictionary<string, long> Ids, ServiceResult? Failed)> CreateReportsAsync(
-        TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+        IReadOnlyDictionary<string, TemplateIdMap> opened, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
     {
         var reportIds = new Dictionary<string, long>();
         foreach (var spec in DemoReports.All)
         {
             var name = spec.Name.Resolve(I18nText.FallbackLocale);
             var step = $"建報表 {name}";
-            var created = await sender.Send(new CreateReportRequest(spec.Name, spec.Build(ids)), ct);
+            var created = await sender.Send(new CreateReportRequest(spec.Name, spec.Build(opened[spec.AppId])), ct);
             if (!created.IsSuccess) return (reportIds, Fail(step, created));
             var id = ((ReportDetail)created.Data!).Id;
             var shared = await sender.Send(new SetReportSharesRequest(id, [.. spec.GroupKeys.Select(k => groupIds[k])]), ct);

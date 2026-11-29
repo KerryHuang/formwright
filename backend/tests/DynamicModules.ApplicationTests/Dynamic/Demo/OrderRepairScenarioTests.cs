@@ -22,11 +22,11 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
 
     private void Generated() => fx.Generated();
 
-    /// <summary>OrderScenario 直接建立的 40 張訂單（不含由報價單轉出的）。</summary>
+    /// <summary>OrderScenario 直接建立的 40 張銷售訂單（不含由報價單轉出的）。</summary>
     private async Task<List<DynamicRecordResponse>> StandardOrders(string userId = "admin")
     {
-        var fromQuote = await fx.Key("mes-order", "來源報價單");
-        return [.. (await fx.Records("mes-order", userId)).Where(o => o.Values.GetValueOrDefault(fromQuote) is not { ValueKind: JsonValueKind.Number })];
+        var fromQuote = await fx.Key("sales-order", "來源報價單");
+        return [.. (await fx.Records("sales-order", userId)).Where(o => o.Values.GetValueOrDefault(fromQuote) is not { ValueKind: JsonValueKind.Number })];
     }
 
     private async Task<DynamicRecordResponse> Get(long id) => (DynamicRecordResponse)(await fx.Host.Send(new GetRecordRequest(id))).Data!;
@@ -43,14 +43,14 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
 
         orders.Should().HaveCount(40);
         foreach (var o in orders)
-            (await Get(o.Id)).Details!["mes-order-line"].Count.Should().BeInRange(1, 6);
+            (await Get(o.Id)).Details!["sales-order-line"].Count.Should().BeInRange(1, 6);
     }
 
     [Fact]
     public async Task Orders_CreatedAtSimulatedDate()
     {
         Generated();
-        var orderDate = await fx.Key("mes-order", "訂單日期");
+        var orderDate = await fx.Key("sales-order", "訂單日期");
 
         foreach (var o in await StandardOrders())
         {
@@ -66,21 +66,21 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Orders_StatusMix_AndOverdue()
     {
         Generated();
-        var status = await fx.Key("mes-order", "狀態");
-        var due = await fx.Key("mes-order", "交期");
-        var labels = new[] { "草稿", "已確認", "出貨中", "已結案", "取消" };
+        var status = await fx.Key("sales-order", "狀態");
+        var due = await fx.Key("sales-order", "交期");
+        var labels = new[] { "草稿", "已確認", "已出貨", "已完成", "已取消" };
         var opts = new Dictionary<string, string>();
-        foreach (var l in labels) opts[await fx.Opt("mes-order", "狀態", l)] = l;
+        foreach (var l in labels) opts[await fx.Opt("sales-order", "狀態", l)] = l;
         var orders = await StandardOrders();
 
         var byStatus = orders.Select(o => opts[DemoGeneratedFixture.Text(o, status)!]).ToList();
         byStatus.Distinct().Should().BeEquivalentTo(labels);
-        byStatus.Count(s => s == "取消").Should().Be(2);
+        byStatus.Count(s => s == "已取消").Should().Be(2);
         orders.Count(o => Date(DemoGeneratedFixture.Text(o, due)) < Today
-                          && opts[DemoGeneratedFixture.Text(o, status)!] is "已確認" or "出貨中")
+                          && opts[DemoGeneratedFixture.Text(o, status)!] is "已確認" or "已出貨")
             .Should().BeGreaterThanOrEqualTo(4);
-        var reason = await fx.Key("mes-order", "取消原因");
-        orders.Where(o => opts[DemoGeneratedFixture.Text(o, status)!] == "取消")
+        var reason = await fx.Key("sales-order", "取消原因");
+        orders.Where(o => opts[DemoGeneratedFixture.Text(o, status)!] == "已取消")
             .Should().OnlyContain(o => !string.IsNullOrEmpty(DemoGeneratedFixture.Text(o, reason)));
     }
 
@@ -88,14 +88,16 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Orders_ScopeAndPricing()
     {
         Generated();
+        // 銷售沿用客戶開發的「全部」資料範圍（pb2 設計捨棄 MES 訂單的「本人」範圍）：業務看得到全部訂單，自己建的 20 張
         var sales01 = await StandardOrders("sales01");
-        sales01.Should().HaveCount(20).And.OnlyContain(o => o.OwnerUserId == "sales01");
+        sales01.Should().HaveCount(40);
+        sales01.Count(o => o.OwnerUserId == "sales01").Should().Be(20);
         (await StandardOrders("manager01")).Should().HaveCount(40);
 
-        var schema = (ModuleSchemaResponse)(await fx.As("floor01", new GetModuleSchemaRequest("mes-order"))).Data!;
+        var schema = (ModuleSchemaResponse)(await fx.As("floor01", new GetModuleSchemaRequest("sales-order"))).Data!;
         var labels = schema.Blocks.SelectMany(b => b.Fields).Concat(schema.Details!.SelectMany(d => d.Fields))
             .Select(f => f.Label.Resolve("zh-TW")).ToList();
-        labels.Should().Contain("數量").And.NotContain(["單價", "金額", "未稅合計", "含稅總額"]);
+        labels.Should().Contain("數量").And.NotContain(["單價", "金額", "未稅小計", "含稅總計"]);
     }
 
     [Fact]

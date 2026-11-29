@@ -7,7 +7,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
 /// 今天前 180 天：maint01 在生產的設備資料建 12 台設備；manager01 替生產的 8 家客戶（<see cref="MasterScenario"/> 建在共用主檔往來對象）
-/// 補上生產貢獻的信用等級與網站。
+/// 補上銷售貢獻的信用等級與網站（pb2 起由銷售貢獻）。
 /// 之後每台設備每隔一個保養週期一筆保養紀錄（含更換零件），每筆保養後 maint01 更新設備的上次保養日與累計運轉時數。
 /// 規劃順序排在報修之前：報修要參照這裡建的設備記錄。
 /// </summary>
@@ -52,15 +52,15 @@ public sealed class EquipmentCareScenario : IDemoScenario
         var rnd = plan.Random;
         var start = today.AddDays(-HistoryDays);
 
-        // ---- 生產的客戶：往來對象本身由共用主檔情境建立，這裡只補生產自己的欄位 ----
+        // ---- 生產的客戶：往來對象本身由共用主檔情境建立，這裡補銷售貢獻的欄位 ----
         var customers = MasterScenario.ForApp(plan, DemoCatalog.ProductionAppId);
         for (var c = 0; c < customers.Count; c++)
         {
             var credit = new[] { "a", "b", "c" }[c % 3];
             var site = $"https://c{c + 1:000}.example.com";
             plan.Update(customers[c], plan.At(today.AddDays(-87 + c)), Manager, $"客戶 {customers[c].Facts["name"]} 設定信用等級與網站", (ctx, r) =>
-                new UpdateRecordRequest(r.Id, ctx.Values(MasterScenario.PartnerSymbol,
-                    ("creditLevel", ctx.Opt(MasterScenario.PartnerSymbol, credit)), ("website", site)), r.RowVersion));
+                new UpdateRecordRequest(r.Id, ctx.Sales!.Values(MasterScenario.PartnerSymbol,
+                    ("creditLevel", ctx.Sales.Opt(MasterScenario.PartnerSymbol, credit)), ("website", site)), r.RowVersion));
         }
 
         for (var m = 0; m < Deltas.Length; m++)

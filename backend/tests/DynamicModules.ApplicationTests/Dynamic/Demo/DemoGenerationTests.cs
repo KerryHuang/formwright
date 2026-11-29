@@ -110,13 +110,13 @@ public class DemoGenerationNewYearsTests
         await using var host = await DemoGenerated.Create(today);
         var db = host.Db.Context;
 
-        var status = await DemoDb.FieldKey(db, "mes-order", "狀態");
-        var due = await DemoDb.FieldKey(db, "mes-order", "交期");
-        var orderDate = await DemoDb.FieldKey(db, "mes-order", "訂單日期");
+        var status = await DemoDb.FieldKey(db, "sales-order", "狀態");
+        var due = await DemoDb.FieldKey(db, "sales-order", "交期");
+        var orderDate = await DemoDb.FieldKey(db, "sales-order", "訂單日期");
         var open = (await db.Set<FieldOption>().AsNoTracking().ToListAsync())
-            .Where(o => o.LabelI18n.Resolve("zh-TW") is "已確認" or "出貨中").Select(o => $"opt_{o.Id}").ToHashSet();
-        // 報價單轉出的訂單沒有交期與訂單日期，不在這個分布裡
-        var orders = (await DemoDb.Records(db, "mes-order")).Where(o => DemoDb.Text(o, orderDate) != null && DemoDb.Text(o, due) != null).ToList();
+            .Where(o => o.LabelI18n.Resolve("zh-TW") is "已確認" or "已出貨").Select(o => $"opt_{o.Id}").ToHashSet();
+        // 報價單轉出的訂單沒有交期，不在這個分布裡
+        var orders = (await DemoDb.Records(db, "sales-order")).Where(o => DemoDb.Text(o, orderDate) != null && DemoDb.Text(o, due) != null).ToList();
         orders.Count(o => DemoDb.Date(DemoDb.Text(o, due)) < today && open.Contains(DemoDb.Text(o, status)!))
             .Should().BeGreaterThanOrEqualTo(4);
         var december = orders.Where(o => DemoDb.Date(DemoDb.Text(o, orderDate)).Month == 12).ToList();
@@ -196,8 +196,8 @@ public class DemoGenerationShiftedTodayTests
 
         async Task<List<DateOnly>> OrderDates(DynamicDbContext db)
         {
-            var key = await DemoDb.FieldKey(db, "mes-order", "訂單日期");
-            return (await DemoDb.Records(db, "mes-order")).Where(o => DemoDb.Text(o, key) != null).Select(o => DemoDb.Date(DemoDb.Text(o, key))).ToList();
+            var key = await DemoDb.FieldKey(db, "sales-order", "訂單日期");
+            return (await DemoDb.Records(db, "sales-order")).Where(o => DemoDb.Text(o, key) != null).Select(o => DemoDb.Date(DemoDb.Text(o, key))).ToList();
         }
         var before = await OrderDates(baseHost.Db.Context);
         var after = await OrderDates(host.Db.Context);

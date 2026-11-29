@@ -106,7 +106,7 @@ public class DesignTextCatalogTests
             Options = [new FieldOption { Id = 101, FieldId = 11, LabelI18n = Zh("開立") }, new FieldOption { Id = 102, FieldId = 11, LabelI18n = Zh("結案") }] };
         var memo = new Field { Id = 12, ModuleId = 1, BlockId = 10, Key = "f_12", LabelI18n = Zh("備註") };
         var vip = new Field { Id = 13, ModuleId = 1, BlockId = 10, Key = "f_13", LabelI18n = Zh("貴賓") };
-        var order = new Module { Id = 1, Key = "crm-order", ProgramCode = orderProgram, NameI18n = Zh("訂單", "Order"), Section = "業務", Version = 3, TitleTemplate = "{11}",
+        var order = new Module { Id = 1, Key = "sales-order", ProgramCode = orderProgram, NameI18n = Zh("訂單", "Order"), Section = "業務", Version = 3, TitleTemplate = "{11}",
             Blocks = [new Block { Id = 10, ModuleId = 1, LabelI18n = Zh("基本資料"), Fields = [status, memo, vip] }],
             Rules = [new Rule { Id = 50, ModuleId = 1, MessageI18n = Zh("金額不可為負") }] };
         var note = new Module { Id = 2, Key = "note", ProgramCode = noteProgram, NameI18n = Zh("筆記"), Section = "業務",

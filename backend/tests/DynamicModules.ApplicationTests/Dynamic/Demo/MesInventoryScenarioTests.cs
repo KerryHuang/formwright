@@ -22,22 +22,23 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
         return (await fx.Records(module)).GroupBy(r => labels[DemoGeneratedFixture.Text(r, status)!]).ToDictionary(g => g.Key, g => g.Count());
     }
 
+    /// <summary>
+    /// pb2：生產不再有自己的報價與訂單（MES 報價劇本刪除）。工令的「來源訂單」是參照銷售訂單的整合欄位：
+    /// 10 張工令都指到銷售訂單，其中有客戶開發劇本由報價轉出的訂單（轉出後確認）。
+    /// </summary>
     [Fact]
-    public async Task Quotes_AllStatuses_And_FiveOrdersConvertedWithTheQuoteTraced()
+    public async Task WorkOrders_ReferToSalesOrders_SomeConvertedFromQuotes()
     {
         fx.Generated();
 
-        var quotes = await StatusCounts("mes-quote");
-        quotes.Keys.Should().BeEquivalentTo("草稿", "待核准", "已核准", "已退回");
-        quotes.Values.Sum().Should().Be(8);
+        var source = await fx.Key("prod-workorder", "來源訂單");
+        var fromQuote = await fx.Key("sales-order", "來源報價單");
+        var orders = (await fx.Records("sales-order")).ToDictionary(o => o.Id);
+        var workOrders = await fx.Records("prod-workorder");
 
-        var fromQuote = await fx.Key("mes-order", "來源報價單");
-        var converted = (await fx.Records("mes-order")).Where(o => Ref(o, fromQuote) is not null).ToList();
-        converted.Should().HaveCount(5);
-        converted.Select(o => Ref(o, fromQuote)).Distinct().Should().HaveCount(4, "其中一張報價單分兩次轉單");
-
-        var due = await fx.Key("mes-order", "交期");
-        converted.Should().OnlyContain(o => !string.IsNullOrEmpty(DemoGeneratedFixture.Text(o, due)), "轉出的訂單確認時填交期（轉單日＋30 天）");
+        workOrders.Should().HaveCount(10);
+        workOrders.Select(w => Ref(w, source) ?? 0).Should().OnlyContain(id => orders.ContainsKey(id));
+        workOrders.Count(w => Ref(orders[Ref(w, source)!.Value], fromQuote) is not null).Should().BeInRange(1, 4);
     }
 
     [Fact]

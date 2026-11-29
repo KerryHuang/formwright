@@ -17,7 +17,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 [Collection(DemoGeneratedCollection.Name)]
 public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
 {
-    private const string PoToReceipt = "inv-po-to-receipt", QuoteToOrder = "crm-quote-to-order";
+    private const string PoToReceipt = "inv-po-to-receipt", QuoteToOrder = "sales-quote-to-order";
 
     private sealed record Doc(DynamicRecordResponse Record, string Status, List<DynamicRecordResponse> Lines);
 
@@ -131,7 +131,7 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         foreach (var (source, sourceLine, sourceNo, target, targetLine, from) in new[]
                  {
                      ("inv-po", "inv-po-line", "採購單號", "inv-receipt", "inv-receipt-line", "來源採購單"),
-                     ("crm-quote", "crm-quote-line", "報價單號", "crm-order", "crm-order-line", "來源報價單")
+                     ("sales-quote", "sales-quote-line", "報價單號", "sales-order", "sales-order-line", "來源報價單")
                  })
         {
             var no = await fx.Key(source, sourceNo);
@@ -139,7 +139,8 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
             var fromKey = await fx.Key(target, from);
             var trace = await fx.Key(targetLine, "來源明細");
             var sources = (await Docs(source, sourceLine)).ToDictionary(d => d.Record.Id);
-            var targets = await Docs(target, targetLine);
+            // 銷售訂單另有訂單劇本直接建的（沒有來源報價單），只看轉出的
+            var targets = (await Docs(target, targetLine)).Where(d => Number(d.Record, fromKey) is not null).ToList();
             targets.Should().NotBeEmpty();
             foreach (var doc in targets)
             {
@@ -159,8 +160,9 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
     public async Task CancelledOrder_ReleasesTheQuoteLines()
     {
         fx.Generated();
-        var from = await fx.Key("crm-order", "來源報價單");
-        var cancelled = (await Docs("crm-order", "crm-order-line")).Where(o => o.Status == "已取消").Should().ContainSingle().Subject;
+        var from = await fx.Key("sales-order", "來源報價單");
+        var cancelled = (await Docs("sales-order", "sales-order-line")).Where(o => o.Status == "已取消" && Number(o.Record, from) is not null)
+            .Should().ContainSingle().Subject;
 
         (await Lines(Number(cancelled.Record, from)!.Value, QuoteToOrder)).Should().OnlyContain(l => l.Converted == 0 && l.Remaining == l.Quantity);
     }

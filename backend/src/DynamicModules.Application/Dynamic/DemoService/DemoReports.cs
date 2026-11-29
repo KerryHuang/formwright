@@ -5,26 +5,27 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
-/// Demo 的示範報表定義：每個情境至少兩張，分享給該情境的主管群組；訂單狀態分布另分享給業務，示範同一張報表依權限數字不同；各客戶訂單金額另分享給現場人員，示範沒有金額權限時整張無權限。名稱四語（th、vi 為機器翻譯，待母語者校對）；繁中名稱是衝突檢查（<see cref="DemoPreflight"/>）與儀表板卡片引用的依據。
-/// module 參數與欄位引用用範本的模組代號（不是 Module.Key）。日期區間的天數涵蓋各情境產生的資料跨度（訂單 79 天、報修 90 天、保養 180 天、品質異常 60 天）。
+/// Demo 的示範報表定義：每個情境至少兩張，分享給該情境的主管群組；訂單狀態分布另分享給業務（pb2 起銷售訂單的資料範圍是全部，業務與主管數字相同）；各客戶訂單金額另分享給現場人員，示範沒有金額權限時整張無權限。名稱四語（th、vi 為機器翻譯，待母語者校對）；繁中名稱是衝突檢查（<see cref="DemoPreflight"/>）與儀表板卡片引用的依據。
+/// module 參數與欄位引用用範本的模組代號（不是 Module.Key），對照取自 <see cref="Spec.AppId"/> 那個應用程式（訂單在銷售，其他在生產）。日期區間的天數涵蓋各情境產生的資料跨度（訂單 79 天、報修 90 天、保養 180 天、品質異常 60 天）。
 /// </summary>
 public static class DemoReports
 {
     /// <param name="GroupKeys">分享對象的群組代號（PermissionGroup.Key）。</param>
-    public sealed record Spec(I18nText Name, string[] GroupKeys, Func<TemplateIdMap, ReportDefinition> Build);
+    /// <param name="AppId">報表的模組所屬的應用程式，<see cref="Build"/> 拿它的 id 對照。</param>
+    public sealed record Spec(I18nText Name, string[] GroupKeys, Func<TemplateIdMap, ReportDefinition> Build, string AppId = DemoCatalog.ProductionAppId);
 
     public static IReadOnlyList<Spec> All { get; } =
     [
         new(DemoText.Of("近 90 天訂單狀態分布", "Order status (last 90 days)", "สถานะคำสั่งซื้อ (90 วันล่าสุด)", "Trạng thái đơn hàng (90 ngày gần nhất)"), ["sales-manager", "sales"], ids => Def(ids, "order", "bar",
             groups: [Group(Main(ids, "order.status"))],
-            measures: [Count()], primary: Main(ids, "order.orderDate"), range: Last(90))),
+            measures: [Count()], primary: Main(ids, "order.orderDate"), range: Last(90)), DemoCatalog.SalesAppId),
         // 用到金額，現場人員沒有金額權限，開啟時看到無權限。合併訂單明細，依客戶（經參照欄位帶出往來對象的名稱）分組；明細欄位供下鑽
         new(DemoText.Of("近 90 天各客戶訂單金額", "Order amount by customer (last 90 days)", "ยอดคำสั่งซื้อตามลูกค้า (90 วันล่าสุด)", "Giá trị đơn hàng theo khách hàng (90 ngày gần nhất)"), ["sales-manager", "floor"], ids => Def(ids, "order", "table",
-            child: new ReportChild(ids.ModuleKeys["line"], ids.FieldIds["line.order"]),
-            columns: [Child(ids, "line.itemName"), Child(ids, "line.qty")],
+            child: new ReportChild(ids.ModuleKeys["order-line"], ids.FieldIds["order-line.order"]),
+            columns: [Child(ids, "order-line.itemName"), Child(ids, "order-line.qty")],
             groups: [Group(new ReportFieldRef("main", ids.FieldIds["partner/partner.name"], ids.FieldIds["order.customer"]))],
-            measures: [Count(), Sum("amount", Child(ids, "line.amount"))],
-            primary: Main(ids, "order.orderDate"), range: Last(90))),
+            measures: [Count(), Sum("amount", Child(ids, "order-line.amount"))],
+            primary: Main(ids, "order.orderDate"), range: Last(90)), DemoCatalog.SalesAppId),
 
         new(DemoText.Of("近 90 天報修狀態", "Repair request status (last 90 days)", "สถานะการแจ้งซ่อม (90 วันล่าสุด)", "Trạng thái yêu cầu sửa chữa (90 ngày gần nhất)"), ["maint"], ids => Def(ids, "repair", "donut",
             groups: [Group(Main(ids, "repair.status"))],
@@ -54,13 +55,13 @@ public static class DemoReports
 
         // 以下幾張主要給儀表板卡片用：沒有自己的日期區間時由卡片指定（指標卡的期間比較、前 N 名與累計占比）
         new(DemoText.Of("訂單筆數", "Order count", "จำนวนคำสั่งซื้อ", "Số đơn hàng"), ["sales-manager", "sales"], ids => Def(ids, "order", "indicator",
-            groups: [], measures: [Count()], primary: Main(ids, "order.orderDate"), range: null)),
+            groups: [], measures: [Count()], primary: Main(ids, "order.orderDate"), range: null), DemoCatalog.SalesAppId),
         new(DemoText.Of("近 6 個月訂單筆數趨勢", "Order count trend (last 6 months)", "แนวโน้มจำนวนคำสั่งซื้อ (6 เดือนล่าสุด)", "Xu hướng số đơn hàng (6 tháng gần nhất)"), ["sales-manager", "sales"], ids => Def(ids, "order", "line",
             groups: [Group(Main(ids, "order.orderDate"), "month")],
-            measures: [Count()], primary: Main(ids, "order.orderDate"), range: new ReportDateRange("lastMonths", 6))),
+            measures: [Count()], primary: Main(ids, "order.orderDate"), range: new ReportDateRange("lastMonths", 6)), DemoCatalog.SalesAppId),
         new(DemoText.Of("近 90 天各客戶訂單筆數", "Order count by customer (last 90 days)", "จำนวนคำสั่งซื้อตามลูกค้า (90 วันล่าสุด)", "Số đơn hàng theo khách hàng (90 ngày gần nhất)"), ["sales-manager", "sales"], ids => Def(ids, "order", "bar",
             groups: [Group(new ReportFieldRef("main", ids.FieldIds["partner/partner.name"], ids.FieldIds["order.customer"]))],
-            measures: [Count()], primary: Main(ids, "order.orderDate"), range: Last(90))),
+            measures: [Count()], primary: Main(ids, "order.orderDate"), range: Last(90)), DemoCatalog.SalesAppId),
         new(DemoText.Of("報修筆數", "Repair request count", "จำนวนการแจ้งซ่อม", "Số yêu cầu sửa chữa"), ["maint", "floor"], ids => Def(ids, "repair", "indicator",
             groups: [], measures: [Count()], primary: Main(ids, "repair.reportDate"), range: null)),
         new(DemoText.Of("品質異常筆數", "Quality issue count", "จำนวนปัญหาคุณภาพ", "Số sự cố chất lượng"), ["qa"], ids => Def(ids, "quality", "indicator",

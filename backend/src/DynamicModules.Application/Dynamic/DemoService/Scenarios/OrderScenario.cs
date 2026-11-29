@@ -5,8 +5,8 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 訂單 40 張（今天前 1–79 天，每兩天一張）：sales01、sales02 交替建立，manager01 推進狀態。
-/// 文中「第 n 張」從 1 起算，對應 i = n − 1。
+/// 銷售訂單 40 張（今天前 1–79 天，每兩天一張）：sales01、sales02 交替建立，manager01 推進狀態。客戶沿用生產的八家客戶
+/// （工令與品質異常會引用這些訂單）。文中「第 n 張」從 1 起算，對應 i = n − 1。
 /// </summary>
 public sealed class OrderScenario : IDemoScenario
 {
@@ -41,8 +41,8 @@ public sealed class OrderScenario : IDemoScenario
         var rnd = plan.Random;
         var dates = Enumerable.Range(0, Count).Select(i => today.AddDays(-1 - (Count - 1 - i) * 2)).ToArray();
         var statuses = dates.Select((d, i) => StatusOf(today.DayNumber - d.DayNumber, i)).ToArray();
-        // 至少 4 張「出貨中或已確認、交期已過」：最早的 2 張出貨中、2 張已確認，交期設成訂單日期 + 7
-        var overdue = Enumerable.Range(0, Count).Where(i => statuses[i] == "shipping").Take(2)
+        // 至少 4 張「已出貨或已確認、交期已過」：最早的 2 張已出貨、2 張已確認，交期設成訂單日期 + 7
+        var overdue = Enumerable.Range(0, Count).Where(i => statuses[i] == "shipped").Take(2)
             .Concat(Enumerable.Range(0, Count).Where(i => statuses[i] == "confirmed").Take(2)).ToHashSet();
 
         var customers = MasterScenario.ForApp(plan, DemoCatalog.ProductionAppId);
@@ -62,16 +62,16 @@ public sealed class OrderScenario : IDemoScenario
 
             var createdAt = plan.At(date);
             var order = plan.Create("order", createdAt, creator, $"{label} 建立", ctx => new CreateRecordRequest(
-                ctx.Ids.ModuleKeys["order"],
-                ctx.Values("order",
+                ctx.Sales!.Ids.ModuleKeys["order"],
+                ctx.Sales.Values("order",
                     ("customer", customer.Id), ("orderDate", Iso(date)), ("dueDate", Iso(due)),
-                    ("status", ctx.Opt("order", "draft")), ("salesRep", creator)),
-                Details: new() { [ctx.Ids.ModuleKeys["line"]] = lines.Select(l =>
+                    ("status", ctx.Sales.Opt("order", "draft")), ("owner", creator)),
+                Details: new() { [ctx.Sales.Ids.ModuleKeys["order-line"]] = lines.Select(l =>
                 {
-                    var values = ctx.Values("line", ("itemNo", l.ItemNo), ("itemName", l.ItemName), ("qty", (decimal)l.Qty),
+                    var values = ctx.Sales.Values("order-line", ("itemNo", l.ItemNo), ("itemName", l.ItemName), ("qty", (decimal)l.Qty),
                         ("unit", l.Unit), ("price", (decimal)l.Price));
                     if (InMaster.Contains(l.ItemNo))
-                        values[ctx.Key("line.item")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.ItemByNo(plan, l.ItemNo).Id);
+                        values[ctx.Sales.Key("order-line.item")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.ItemByNo(plan, l.ItemNo).Id);
                     return new DetailRowInput(null, values, null);
                 }).ToList() }));
             order.Facts["status"] = status;
@@ -85,11 +85,11 @@ public sealed class OrderScenario : IDemoScenario
                 var qty = lines[row].Qty % 50 + 1;
                 plan.Update(order, plan.At(date.AddDays(1), createdAt), creator, $"{label} 改明細數量", (ctx, r) =>
                 {
-                    var lineKey = ctx.Ids.ModuleKeys["line"];
+                    var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
                     var (id, rowVersion) = r.DetailRows[lineKey][row];
                     return new UpdateRecordRequest(r.Id, [], r.RowVersion, new()
                     {
-                        [lineKey] = [new DetailRowInput(id, ctx.Values("line", ("qty", (decimal)qty)), rowVersion)]
+                        [lineKey] = [new DetailRowInput(id, ctx.Sales.Values("order-line", ("qty", (decimal)qty)), rowVersion)]
                     });
                 });
             }
@@ -99,32 +99,32 @@ public sealed class OrderScenario : IDemoScenario
             plan.Update(order, confirmedAt, Manager, $"{label} 確認", SetStatus("confirmed"));
             if (status == "confirmed") continue;
 
-            if (status == "cancel")
+            if (status == "cancelled")
             {
                 var reason = CancelReasons[Array.IndexOf(Cancelled, i)];
                 plan.Update(order, plan.At(date.AddDays(2), confirmedAt), Manager, $"{label} 取消", (ctx, r) =>
-                    new UpdateRecordRequest(r.Id, ctx.Values("order", ("status", ctx.Opt("order", "cancel")), ("cancelReason", reason)), r.RowVersion));
+                    new UpdateRecordRequest(r.Id, ctx.Sales!.Values("order", ("status", ctx.Sales.Opt("order", "cancelled")), ("cancelReason", reason)), r.RowVersion));
                 continue;
             }
 
             var shippedAt = plan.At(date.AddDays(3), confirmedAt);
-            plan.Update(order, shippedAt, Manager, $"{label} 出貨", SetStatus("shipping"));
-            if (status == "closed")
-                plan.Update(order, plan.At(due, shippedAt), Manager, $"{label} 結案", SetStatus("closed"));
+            plan.Update(order, shippedAt, Manager, $"{label} 出貨", SetStatus("shipped"));
+            if (status == "completed")
+                plan.Update(order, plan.At(due, shippedAt), Manager, $"{label} 完成", SetStatus("completed"));
         }
     }
 
-    /// <summary>依訂單日期距今的天數：大於 45 結案（第 3、17 張取消）、20–45 出貨中、7–20 已確認、小於 7 草稿。</summary>
+    /// <summary>依訂單日期距今的天數：大於 45 已完成（第 3、17 張取消）、20–45 已出貨、7–20 已確認、小於 7 草稿。</summary>
     private static string StatusOf(int days, int i) => days switch
     {
-        > 45 => Cancelled.Contains(i) ? "cancel" : "closed",
-        >= 20 => "shipping",
+        > 45 => Cancelled.Contains(i) ? "cancelled" : "completed",
+        >= 20 => "shipped",
         >= 7 => "confirmed",
         _ => "draft"
     };
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> SetStatus(string code) => (ctx, r) =>
-        new UpdateRecordRequest(r.Id, ctx.Values("order", ("status", ctx.Opt("order", code))), r.RowVersion);
+        new UpdateRecordRequest(r.Id, ctx.Sales!.Values("order", ("status", ctx.Sales.Opt("order", code))), r.RowVersion);
 
     private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

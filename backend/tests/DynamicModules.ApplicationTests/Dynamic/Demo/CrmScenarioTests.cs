@@ -6,7 +6,10 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
-/// <summary>Demo 預設開啟的「客戶開發」：資料量、六個階段、各種報價狀態、部分轉換，以及 Demo 帳號靠既有群組就能走完流程。</summary>
+/// <summary>
+/// Demo 預設開啟的「客戶開發」：資料量、六個階段、各種報價狀態、部分轉換，以及 Demo 帳號靠既有群組就能走完流程。
+/// pb2 起報價單與訂單在「銷售」（sales-quote、sales-order）；銷售訂單另有訂單劇本直接建的 40 張，這裡只看報價轉出的。
+/// </summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class CrmScenarioTests(DemoGeneratedFixture fx)
 {
@@ -29,10 +32,12 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
     [Fact]
     public async Task QuotesCoverDraftPendingRejectedAndApproved_AndOrdersExist()
     {
-        var mix = await Mix("crm-quote", "狀態");
+        var mix = await Mix("sales-quote", "狀態");
         mix.Keys.Should().BeEquivalentTo("草稿", "待核准", "已退回", "已核准");
         mix["已核准"].Should().BeGreaterThanOrEqualTo(4);
-        (await Mix("crm-order", "狀態")).Values.Sum().Should().Be(4);
+        var source = await fx.Key("sales-order", "來源報價單");
+        (await fx.Records("sales-order")).Count(o => o.Values.GetValueOrDefault(source) is { ValueKind: System.Text.Json.JsonValueKind.Number })
+            .Should().Be(4);
         (await Mix("crm-lead", "狀態")).Keys.Should().BeEquivalentTo("新線索", "已聯繫", "已確認", "流失");
     }
 
@@ -40,14 +45,14 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
     public async Task SomeApprovedQuotesAreOnlyPartlyConverted_AndSomeNotAtAll()
     {
         fx.Generated();
-        var statusKey = await fx.Key("crm-quote", "狀態");
-        var approved = await fx.Opt("crm-quote", "狀態", "已核准");
+        var statusKey = await fx.Key("sales-quote", "狀態");
+        var approved = await fx.Opt("sales-quote", "狀態", "已核准");
         var partial = 0;
         var untouched = 0;
-        foreach (var quote in (await fx.Records("crm-quote")).Where(q => DemoGeneratedFixture.Text(q, statusKey) == approved))
+        foreach (var quote in (await fx.Records("sales-quote")).Where(q => DemoGeneratedFixture.Text(q, statusKey) == approved))
         {
             var availability = (List<ConversionAvailability>)(await fx.As("admin", new GetRecordConversionsRequest(quote.Id))).Data!;
-            var lines = availability.Single(c => c.Key == "crm-quote-to-order").Lines!;
+            var lines = availability.Single(c => c.Key == "sales-quote-to-order").Lines!;
             var converted = lines.Sum(l => l.Converted);
             if (converted == 0) untouched++;
             else if (lines.Any(l => l.Remaining > 0)) partial++;
@@ -71,15 +76,17 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
                 r.Values.GetValueOrDefault(contact) is { ValueKind: System.Text.Json.JsonValueKind.Number } v ? v.GetInt64() : (long?)null)).ToList();
         }
 
-        var quotes = await Documents("crm-quote");
-        var orders = await Documents("crm-order");
+        var quotes = await Documents("sales-quote");
+        var source = await fx.Key("sales-order", "來源報價單");
+        var converted = (await fx.Records("sales-order")).Where(o => o.Values.GetValueOrDefault(source) is { ValueKind: System.Text.Json.JsonValueKind.Number })
+            .Select(o => o.Id).ToHashSet();
+        var orders = (await Documents("sales-order")).Where(o => converted.Contains(o.Id)).ToList();
         foreach (var documents in new[] { quotes, orders })
         {
             documents.Should().Contain(d => d.Contact != null).And.Contain(d => d.Contact == null);
             documents.Where(d => d.Contact != null).Should().OnlyContain(d => companyOf[d.Contact!.Value] == d.Customer);
         }
-        var source = await fx.Key("crm-order", "來源報價單");
-        foreach (var order in await fx.Records("crm-order"))
+        foreach (var order in (await fx.Records("sales-order")).Where(o => converted.Contains(o.Id)))
             orders.Single(o => o.Id == order.Id).Contact.Should().Be(quotes.Single(q => q.Id == order.Values[source]!.Value.GetInt64()).Contact);
     }
 
@@ -88,10 +95,10 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
         foreach (var user in new[] { "sales01", "sales02", "manager01" })
-            (await fx.Records("crm-quote", user)).Should().NotBeEmpty(user);
+            (await fx.Records("sales-quote", user)).Should().NotBeEmpty(user);
         var floor = await fx.As("floor01", new DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords.GetPagedRecordsRequest(
-            "crm-quote", 1, 10, null, [], [], null));
-        floor.IsSuccess.Should().BeFalse("現場人員不在業務群組，不該看到 CRM");
+            "sales-quote", 1, 10, null, [], [], null));
+        floor.IsSuccess.Should().BeFalse("現場人員不在業務群組，不該看到報價單");
     }
 
     [Fact]

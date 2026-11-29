@@ -51,7 +51,7 @@ public sealed class QualityScenario : IDemoScenario
             var date = dates[n];
             var days = today.DayNumber - date.DayNumber;
             var creator = n % 3 != 0 ? Qa : n / 3 % 2 == 1 ? "floor01" : "floor02";
-            var candidates = orders.Where(o => o.Date <= date.AddDays(-1) && o.Facts["status"] is not ("draft" or "cancel")).ToList();
+            var candidates = orders.Where(o => o.Date <= date.AddDays(-1) && o.Facts["status"] is not ("draft" or "cancelled")).ToList();
             var order = candidates[rnd.Next(candidates.Count)];
             var kind = Kinds[rnd.Next(Kinds.Length)];
             var cause = Causes[kind][rnd.Next(Causes[kind].Length)];

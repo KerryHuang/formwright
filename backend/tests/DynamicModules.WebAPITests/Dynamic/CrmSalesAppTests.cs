@@ -155,7 +155,7 @@ public class CrmSalesAppTests : IDisposable
     {
         (await JsonOf(await _admin.GetAsync(Apps))).GetArrayLength().Should().Be(0);
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().Be(0);
-        (await _admin.GetAsync($"{Base}/modules/crm-quote")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _admin.GetAsync($"{Base}/modules/sales-quote")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         var app = await OpenOnly("crm", CreateGroups);
         app.GetProperty("modules").GetArrayLength().Should().Be(6, "客戶、聯絡人與產品改用共用主檔，不再是 CRM 自己的模組；1.1.0 加了行銷活動，1.2.0 加了設計案與設計圖；pb2 報價單、訂單搬到銷售");

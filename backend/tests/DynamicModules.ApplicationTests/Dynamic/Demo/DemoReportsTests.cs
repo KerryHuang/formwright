@@ -103,7 +103,7 @@ public class DemoReportsTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task SalesOne_vs_SalesManager_SameReport_DifferentNumbers()
+    public async Task SalesOne_vs_SalesManager_SameReport_SameNumbers_SalesScopeIsAll()
     {
         fx.Generated();
         var report = (await StoredReports()).Single(r => r.NameI18n.Resolve("zh-TW") == "近 90 天訂單狀態分布");
@@ -115,8 +115,9 @@ public class DemoReportsTests(DemoGeneratedFixture fx)
         var sales = await RunAs("sales01");
         manager.State.Should().Be("ok");
         sales.State.Should().Be("ok");
-        manager.Total!["count"].Should().Be(45, "40 張直接建立的訂單加 5 張由報價單轉出的");
-        sales.Total!["count"].Should().BeLessThan(manager.Total["count"]!.Value).And.BeGreaterThan(0);
+        manager.Total!["count"].Should().Be(44, "40 張直接建立的銷售訂單加客戶開發劇本 4 張由報價單轉出的");
+        // pb2 設計：銷售沿用客戶開發的「全部」資料範圍（捨棄 MES 訂單的本人範圍），業務與主管看到的筆數相同
+        sales.Total!["count"].Should().Be(manager.Total["count"]!.Value);
         manager.BasisIsFrozen.Should().BeFalse();
     }
 

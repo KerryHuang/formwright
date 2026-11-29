@@ -166,7 +166,7 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         gen.Final.GetProperty("state").GetString().Should().Be("generated");
         using var scope = gen.App.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<Module>().AsNoTracking()
-            .Count(m => m.Key == "mes-order").Should().Be(1);
+            .Count(m => m.Key == "sales-order").Should().Be(1);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         res.StatusCode.Should().Be(HttpStatusCode.Conflict);
         var body = await JsonOf(res);
         body.GetProperty("message").GetString().Should().Be("已有相同的資料，未產生 Demo 資料");
-        body.GetProperty("items").EnumerateArray().Select(i => i.GetString()).Should().Contain("模組代碼 mes-order 已存在");
+        body.GetProperty("items").EnumerateArray().Select(i => i.GetString()).Should().Contain("模組代碼 sales-order 已存在");
     }
 
     [Fact]

@@ -12,14 +12,18 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// <summary>
 /// 「客戶開發」應用程式的虛構資料：10 家客戶的產業（客戶、聯絡人與品項本身由 <see cref="MasterScenario"/> 建在共用主檔，報價明細取用其中的成品）、
 /// 12 筆潛在客戶（含 2 筆已轉客戶與商機）、
-/// 12 筆商機（六個階段都有）、18 筆活動、10 張報價單（草稿、待核准、已退回、已核准）與 4 張由報價轉出的訂單
-/// （有一張報價單只轉了一部分，一張分兩次轉完）。全部走一般的建立、更新、轉換指令，權限、狀態機、帶值照常生效，
+/// 12 筆商機（六個階段都有）、18 筆活動，以及建在「銷售」的 10 張報價單（草稿、待核准、已退回、已核准；兩張由商機轉出）與 4 張由報價轉出的訂單
+/// （有一張報價單只轉了一部分，一張分兩次轉完；轉出的訂單是草稿，由業務確認，生產劇本拿它們開工令）。
+/// 全部走一般的建立、更新、轉換指令，權限、狀態機、帶值照常生效，
 /// 步驟由 sales01、sales02 執行，核准與取消由 manager01 執行。人名、公司、電話、Email 全是虛構（Email 一律 example.com）。
 /// </summary>
 public sealed class CrmScenario : IDemoScenario
 {
     public string Key => "crm";
     public int Seed => 20261107;
+
+    /// <summary>報價轉出的銷售訂單放在這個代號底下（生產劇本依它找訂單）。</summary>
+    public const string OrderCode = "sales-order";
 
     private const string Manager = "manager01";
     private static readonly string[] Reps = ["sales01", "sales02"];
@@ -228,8 +232,8 @@ public sealed class CrmScenario : IDemoScenario
                 t = After(t, 0);
                 plan.Refresh(source, t, rep, $"商機重讀 {i}");
                 t = After(t, 0);
-                quote = plan.Convert("crm-quote", t, rep, $"商機轉報價單 {i + 1}", ctx =>
-                    new ConvertRecordRequest(source.Id, "crm-opportunity-to-quote", null, null, null));
+                quote = plan.Convert("sales-quote", t, rep, $"商機轉報價單 {i + 1}", ctx =>
+                    new ConvertRecordRequest(source.Id, "sales-opportunity-to-quote", null, null, null));
                 t = After(t, 0);
                 plan.Refresh(quote, t, rep, $"報價單 {i + 1} 重讀");
                 t = After(t, 0);
@@ -241,13 +245,13 @@ public sealed class CrmScenario : IDemoScenario
                 // 一部分報價單填聯絡人（本單客戶的人；轉訂單時一起帶過去），其餘留白
                 var contact = n % 3 == 2 ? null : plan.Records.GetValueOrDefault(MasterScenario.ContactModule, [])
                     .LastOrDefault(c => ReferenceEquals(c.Facts.GetValueOrDefault("partner"), customer));
-                quote = plan.Create("crm-quote", created, rep, $"報價單 {i + 1} 建立", ctx =>
+                quote = plan.Create("sales-quote", created, rep, $"報價單 {i + 1} 建立", ctx =>
                 {
-                    var values = ctx.Crm!.Values("quote",
+                    var values = ctx.Sales!.Values("quote",
                         ("customer", customer.Id), ("contact", contact?.Id), ("quoteDate", Iso(DateOnly.FromDateTime(created))),
                         ("validUntil", Iso(DateOnly.FromDateTime(created).AddDays(30))), ("owner", rep),
                         ("remark", n % 2 == 0 ? "含運費，付款條件月結 30 天" : "交期 4 週"));
-                    return new CreateRecordRequest(ctx.Crm.Ids.ModuleKeys["quote"], values, Details: Lines(ctx, picks, lineQty, products));
+                    return new CreateRecordRequest(ctx.Sales.Ids.ModuleKeys["quote"], values, Details: Lines(ctx, picks, lineQty, products));
                 });
             }
             quotes.Add(quote);
@@ -269,14 +273,21 @@ public sealed class CrmScenario : IDemoScenario
                 at = After(at, 2);
                 plan.Refresh(quote, at, rep, $"報價單 {i + 1} 轉單前重讀");
                 at = After(at, 0);
-                var order = plan.Convert("crm-order", at, rep, $"報價單 {i + 1} 轉訂單", ctx =>
+                var order = plan.Convert(OrderCode, at, rep, $"報價單 {i + 1} 轉訂單", ctx =>
                 {
-                    var lineKey = ctx.Crm!.Ids.ModuleKeys["quote-line"];
+                    var lineKey = ctx.Sales!.Ids.ModuleKeys["quote-line"];
                     var rows = quote.DetailRows[lineKey];
                     var take = lineQuantities.Select((q, k) => (q, k)).Where(x => x.q > 0 && x.k < rows.Count)
                         .Select(x => new ConvertLineInput(rows[x.k].Id, x.q)).ToList();
-                    return new ConvertRecordRequest(quote.Id, "crm-quote-to-order", null, null, take);
+                    return new ConvertRecordRequest(quote.Id, "sales-quote-to-order", null, null, take);
                 });
+                order.Facts["customer"] = customer;
+                order.Facts["status"] = "confirmed";
+                // 轉出的訂單是草稿，由業務確認
+                at = After(at);
+                plan.Refresh(order, at, rep, "訂單重讀");
+                at = After(at, 0);
+                plan.Update(order, at, rep, $"報價單 {i + 1} 轉出的訂單確認", Status("order", "confirmed"));
                 if (lines == orders[^1] && orderEnd is not null)
                 {
                     foreach (var step in OrderPath(orderEnd))
@@ -285,8 +296,13 @@ public sealed class CrmScenario : IDemoScenario
                         at = After(at);
                         plan.Refresh(order, at, who, "訂單重讀");
                         at = After(at, 0);
-                        plan.Update(order, at, who, $"訂單 → {target}", Status("order", target));
+                        // 銷售訂單取消要填取消原因（規則：狀態是已取消時必填）
+                        plan.Update(order, at, who, $"訂單 → {target}", target == "cancelled"
+                            ? (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Sales!.Values("order",
+                                ("status", ctx.Sales.Opt("order", "cancelled")), ("cancelReason", "客戶改採其他方案，訂單取消")), r.RowVersion)
+                            : Status("order", target));
                     }
+                    order.Facts["status"] = orderEnd;
                 }
             }
         }
@@ -304,8 +320,8 @@ public sealed class CrmScenario : IDemoScenario
     private static Dictionary<string, List<DetailRowInput>> Lines(DemoContext ctx, int[] picks, int[] quantities, List<DemoRecord> products) =>
         new()
         {
-            [ctx.Crm!.Ids.ModuleKeys["quote-line"]] = picks.Select((p, k) => new DetailRowInput(null, ctx.Crm.Values("quote-line",
-                ("product", products[p].Id), ("qty", (decimal)quantities[k % quantities.Length])), null)).ToList()
+            [ctx.Sales!.Ids.ModuleKeys["quote-line"]] = picks.Select((p, k) => new DetailRowInput(null, ctx.Sales.Values("quote-line",
+                ("item", products[p].Id), ("qty", (decimal)quantities[k % quantities.Length])), null)).ToList()
         };
 
     /// <summary>在記錄上標題為 taskTitle 的任務留言（Demo 一律解析成 zh-TW，標題就能認出是規則的哪一筆任務）。</summary>
@@ -346,7 +362,7 @@ public sealed class CrmScenario : IDemoScenario
         new(ctx.Crm!.Ids.ModuleKeys[module], ctx.Crm.Values(module, items));
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> Status(string module, string code) =>
-        (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Crm!.Values(module, ("status", ctx.Crm.Opt(module, code))), r.RowVersion);
+        (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Sales!.Values(module, ("status", ctx.Sales.Opt(module, code))), r.RowVersion);
 
     private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

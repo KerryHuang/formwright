@@ -18,8 +18,11 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     /// <summary>每一步開始前呼叫：整個產生過程共用同一個 scope，要把「每個請求一份」的狀態（寫入日誌、事件額度）歸零，讓每一步都像獨立的請求。</summary>
     public Action? BeginStep { get; init; }
 
-    /// <summary>「客戶開發」應用程式的對照（它的模組代碼 order 等與生產重名，所以另放一份）；沒有開啟時是 null。</summary>
+    /// <summary>「客戶開發」應用程式的對照（模組代碼與其他應用程式可能重名，所以另放一份）；沒有開啟時是 null。</summary>
     public DemoContext? Crm { get; set; }
+
+    /// <summary>「銷售」應用程式的對照（報價單、訂單；模組代碼 order 等與其他應用程式可能重名，所以另放一份）；沒有開啟時是 null。</summary>
+    public DemoContext? Sales { get; set; }
 
     /// <summary>共用主檔往來對象與聯絡人的對照（符號 partner/partner.name 之類）；沒有任何開啟的應用程式用到主檔時是 null。</summary>
     public DemoContext? Masters { get; set; }
