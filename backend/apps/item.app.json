@@ -18,7 +18,7 @@
       "th": "สินค้าและแบบสินค้าที่ใช้ร่วมกันทั้งฝ่ายขาย จัดซื้อ คลัง และผลิต แต่ละชุดบล็อกเพิ่มฟิลด์ในส่วนของตัวเอง",
       "vi": "Mặt hàng và kiểu mẫu dùng chung cho bán hàng, mua hàng, kho và sản xuất; mỗi gói khối thêm trường trong phần riêng"
     },
-    "icon": "category"
+    "icon": "inventory_2"
   },
   "groups": [
     {
@@ -49,7 +49,7 @@
         "th": "ข้อมูลหลัก",
         "vi": "Dữ liệu chủ"
       },
-      "icon": "category",
+      "icon": "inventory_2",
       "extensible": true,
       "tasksEnabled": false,
       "blocks": [
@@ -359,7 +359,7 @@
         "th": "ข้อมูลหลัก",
         "vi": "Dữ liệu chủ"
       },
-      "icon": "style",
+      "icon": "inventory",
       "extensible": true,
       "tasksEnabled": false,
       "blocks": [
