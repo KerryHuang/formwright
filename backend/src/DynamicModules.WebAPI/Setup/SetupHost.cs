@@ -27,9 +27,10 @@ public static class SetupHost
         var code = SetupCode.Ensure(dataDirectory, out _);
         var app = builder.Build();
         // 只有容器模式把設定碼記進啟動 log（Docker 沒有安裝程式可顯示，從 compose logs 看，D-11）；
-        // Windows／Ubuntu 由安裝程式顯示，不寫 log（Windows 的事件記錄本機使用者都讀得到）
+        // Windows／Ubuntu 由安裝程式顯示，不寫 log（Windows 的事件記錄本機使用者都讀得到）。
+        // 在開始接受請求前同步寫：掛 ApplicationStarted 的話，主機已能回應時設定碼可能還沒寫出（#133）
         if (builder.Configuration.GetValue<bool>(InstallConfig.InitIfMissingKey))
-            app.Lifetime.ApplicationStarted.Register(() => app.Logger.LogWarning("設定精靈的設定碼：{Code}", code));
+            app.Logger.LogWarning("設定精靈的設定碼：{Code}", code);
 
         SetupEndpoints.Map(app, dataDirectory);
 

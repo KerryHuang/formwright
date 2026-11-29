@@ -114,7 +114,7 @@ public class SetupModeTests
         f.Logs.Entries.Should().NotContain(e => e.Message.Contains(f.Code));
     }
 
-    /// <summary>Docker 沒有安裝程式可顯示，設定碼只能從啟動 log 看到。</summary>
+    /// <summary>Docker 沒有安裝程式可顯示，設定碼只能從啟動 log 看到；要在開始接受請求前就寫出（#133）。</summary>
     [Fact]
     public void SetupMode_Container_LogsCode()
     {
@@ -124,7 +124,10 @@ public class SetupModeTests
             using var f = new ContainerFactory(root);
             f.CreateClient();
             var code = DynamicModules.WebAPI.Setup.SetupCode.Read(Path.Combine(root, "data"))!;
-            f.Logs.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains(code));
+            // 只比先後：寫在 ApplicationStarted 之後的話，CreateClient 可能先回來而漏收
+            f.Logs.Entries
+                .TakeWhile(e => !e.Message.StartsWith("Now listening on", StringComparison.Ordinal))
+                .Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains(code));
         }
         finally { try { Directory.Delete(root, true); } catch { /* 暫存 */ } }
     }
