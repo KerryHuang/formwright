@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { mount } from '@vue/test-utils';
+import * as quasar from 'quasar';
 import { describe, expect, it } from 'vitest';
 
 const read = (f: string) => readFileSync(resolve(process.cwd(), 'src/css/themes', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -362,16 +364,42 @@ describe('外觀對齊官網（#138）', () => {
     expect(bodiesOf(print, '[data-style][data-mode]').join(';')).toMatch(/--t-link:\s*#000/);
   });
 
-  it('減少動態：動畫、轉場、平滑捲動全部收掉，不定長進度條例外', () => {
+  describe('減少動態', () => {
     const body = mediaBody(bridge, '(prefers-reduced-motion: reduce)');
-    expect(body).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
-    expect(body).toMatch(/animation-iteration-count:\s*1\s*!important/);
-    expect(body).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
-    expect(body).toMatch(/scroll-behavior:\s*auto\s*!important/);
-    // Quasar 的不定長動畫掛在 model 元素的 ::before／::after，三個選擇器都要排除
-    const except = ':not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query)';
     const selectors = body.slice(0, body.indexOf('{')).trim().split(/,\s*\n/).map((x) => x.trim());
-    expect(selectors).toEqual([`*${except}`, `*${except}::before`, `*${except}::after`]);
+    /** 這個元素（或它的偽元素）是否被減少動態規則選到。 */
+    const stopped = (el: Element, pseudo: '' | '::before' | '::after' = '') => selectors
+      .filter((x) => (pseudo ? x.endsWith(pseudo) : !x.includes('::')))
+      .some((x) => el.matches(pseudo ? x.slice(0, -pseudo.length) : x));
+
+    it('動畫、轉場、平滑捲動全部收掉，元素與 ::before／::after 都在內', () => {
+      expect(body).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
+      expect(body).toMatch(/animation-iteration-count:\s*1\s*!important/);
+      expect(body).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
+      expect(body).toMatch(/scroll-behavior:\s*auto\s*!important/);
+      const el = document.createElement('div');
+      for (const pseudo of ['', '::before', '::after'] as const) expect(stopped(el, pseudo), pseudo).toBe(true);
+    });
+
+    // Quasar 的轉圈動畫多半掛在內層 svg 的後代（例如 circle.path），只排除 .q-spinner 本身不夠
+    it.each([
+      ['QSpinner', quasar.QSpinner], ['QSpinnerDots', quasar.QSpinnerDots], ['QSpinnerGears', quasar.QSpinnerGears],
+      ['QSpinnerHearts', quasar.QSpinnerHearts], ['QSpinnerRadio', quasar.QSpinnerRadio],
+    ])('%s 本身、所有後代與偽元素都照常轉', (_name, component) => {
+      const w = mount(component, { attachTo: document.body, global: { plugins: [[quasar.Quasar, {}]] } });
+      const all = [w.element as Element, ...(w.element as Element).querySelectorAll('*')];
+      expect(all.length).toBeGreaterThan(1);
+      for (const el of all) {
+        for (const pseudo of ['', '::before', '::after'] as const) expect(stopped(el, pseudo), `${el.tagName} ${el.getAttribute('class')} ${pseudo}`).toBe(false);
+      }
+      w.unmount();
+    });
+
+    it.each(['q-linear-progress__model--indeterminate', 'q-linear-progress__model--query'])('不定長進度條 .%s 照常', (cls) => {
+      const el = document.createElement('div');
+      el.className = `q-linear-progress__model ${cls}`;
+      for (const pseudo of ['', '::before', '::after'] as const) expect(stopped(el, pseudo), pseudo).toBe(false);
+    });
   });
 
   it.each([

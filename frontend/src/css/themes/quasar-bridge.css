@@ -734,11 +734,12 @@ textarea:focus-visible {
 }
 
 /* 減少動態：使用者要求時收掉動畫、轉場與平滑捲動。
-   q-linear-progress 的不定長動畫（掛在 model 元素的 ::before／::after）保留，否則看不出在載入 */
+   載入指示例外保留，否則看不出在載入：轉圈（q-spinner，動畫多半掛在內層 svg 的後代，要連後代一起排除）
+   與 q-linear-progress 的不定長動畫（掛在 model 元素的 ::before／::after） */
 @media (prefers-reduced-motion: reduce) {
-  *:not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query),
-  *:not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query)::before,
-  *:not(.q-linear-progress__model--indeterminate, .q-linear-progress__model--query)::after {
+  *:not(.q-spinner, .q-spinner *, .q-linear-progress__model--indeterminate, .q-linear-progress__model--query),
+  *:not(.q-spinner, .q-spinner *, .q-linear-progress__model--indeterminate, .q-linear-progress__model--query)::before,
+  *:not(.q-spinner, .q-spinner *, .q-linear-progress__model--indeterminate, .q-linear-progress__model--query)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
