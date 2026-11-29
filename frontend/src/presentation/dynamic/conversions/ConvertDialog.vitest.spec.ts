@@ -312,4 +312,30 @@ describe('ConvertDialog parent filter', () => {
     expect(notified).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('聯絡人') }));
     w.unmount();
   });
+
+  it('sends null for an optional child cleared by hand or by a parent change, and nothing for an untouched one', async () => {
+    api.getConversionInputs.mockResolvedValue([]);
+    api.convertRecord.mockRejectedValueOnce({ status: 400, errors: { f_7: ['x'], f_8: ['聯絡人必須屬於本單的客戶'] } });
+    api.convertRecord.mockRejectedValueOnce({ status: 400, errors: { f_8: ['x'] } });
+    api.convertRecord.mockRejectedValueOnce({ status: 400, errors: { f_8: ['x'] } });
+    api.convertRecord.mockResolvedValue({ id: 99, moduleKey: 'quote' } as never);
+    const { w } = await mountDialog(conversion({ lines: undefined }));
+    const submit = async () => { submitBtn().click(); await flushPromises(); };
+    const sentValues = () => (api.convertRecord.mock.calls.at(-1)![2] as { values?: Record<string, unknown> }).values;
+    await submit();
+    const [customer, contact] = w.findAllComponents(PopupSelect);
+    const pick = async (c: typeof customer, v: number | null) => { c!.vm.$emit('update:modelValue', v); await flushPromises(); };
+    await submit();
+    expect(sentValues()).toBeUndefined(); // 還沒動過：不送
+    await pick(customer, 5);
+    await pick(contact, 51);
+    await pick(customer, 6);
+    await submit();
+    expect(sentValues()).toEqual({ f_7: 6, f_8: null });
+    await pick(contact, 61);
+    await pick(contact, null);
+    await submit();
+    expect(sentValues()).toEqual({ f_7: 6, f_8: null });
+    w.unmount();
+  });
 });

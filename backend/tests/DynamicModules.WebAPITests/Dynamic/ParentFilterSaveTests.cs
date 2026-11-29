@@ -225,4 +225,20 @@ public class ParentFilterSaveTests : IDisposable
         (await Errors(await _rig.Put(order, new() { [contact] = _a2 })))[contact].Single().Should().Contain("上層過濾設定已失效");
         await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [contact] = null }));
     }
+
+    /// <summary>R2：轉換時明確送 null 的下層不再從來源複製。</summary>
+    [Fact]
+    public async Task Conversion_AnExplicitNull_LeavesTheOptionalChildEmpty()
+    {
+        await Seed();
+        var order = await _rig.Create("pick-order", await _rig.Order("轉單", _alpha, _a1));
+        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
+        var contact = await _rig.Key("pick-pickup", "提貨人");
+        var converted = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/conversions/pick-order-to-pickup/convert",
+            new { values = new Dictionary<string, object?> { [contact] = null } });
+        await Is(HttpStatusCode.Created, converted);
+        var values = (await JsonOf(converted)).GetProperty("values");
+        (values.TryGetProperty(contact, out var v) && v.ValueKind != JsonValueKind.Null).Should().BeFalse();
+        values.GetProperty(await _rig.Key("pick-pickup", "提貨客戶")).GetInt64().Should().Be(_alpha);
+    }
 }

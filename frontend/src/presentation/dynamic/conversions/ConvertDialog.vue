@@ -9,7 +9,7 @@ import { useConversionInputs, useConvertRecord } from 'src/application/dynamic/q
 import { fetchModuleSchema, useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
 import { canConvert, convertLines, defaultQuantities, quantityErrors, serverQuantityErrors } from 'src/domain/dynamic/conversion';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { ConvertBody, RecordConversion } from 'src/domain/dynamic/types';
+import type { ConvertBody, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
 import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
@@ -104,7 +104,11 @@ async function showServerFieldErrors(errors: Record<string, string[]>) {
 async function submit() {
   serverErrors.value = new Map();
   const sent = lines.value ? convertLines(lines.value, quantities as Record<number, number>) : undefined;
-  const filled = Object.fromEntries(inputFields.value.filter((f) => !isBlank(formValues[f.key])).map((f) => [f.key, formValues[f.key]]));
+  // A parent-filtered child that was emptied (null, not just untouched) is sent as null; leaving it out would copy the source value back.
+  const emptied = (f: SchemaField) => !!f.reference?.parent && formValues[f.key] === null;
+  const filled = Object.fromEntries(
+    inputFields.value.filter((f) => emptied(f) || !isBlank(formValues[f.key])).map((f) => [f.key, formValues[f.key]]),
+  );
   const body: ConvertBody = { rowVersion: props.rowVersion, ...(Object.keys(filled).length && { values: filled }), ...(sent && { lines: sent }) };
   try {
     const rec = await convert.mutateAsync({ id: props.recordId, key: props.conversion.key, body, idempotencyKey });
