@@ -15,10 +15,10 @@ interface Report {
   results: { path: string | null; overflow: boolean; innerOverflow: string[]; dialogOverflow: string[]; allowed: string[] }[];
 }
 
-const run = (width: number, paths: string[] = [], allow: string[] = []): Promise<Report> => {
+const run = (width: number, paths: string[] = [], allow: string[] = [], expected?: string | null): Promise<Report> => {
   const check = new Function('innerWidth', 'setTimeout', `return (${source})`)(width, (r: () => void) => r()) as
-    (p: string[], a: string[]) => Promise<Report>;
-  return check(paths, allow);
+    (p: string[], a: string[], e?: string | null) => Promise<Report>;
+  return check(paths, allow, expected);
 };
 
 /** jsdom 不排版：直接指定元素的 scrollWidth／clientWidth；它也不展開 overflow 縮寫，樣式要寫 overflow-x。 */
@@ -94,6 +94,40 @@ describe('rwd-check.js', () => {
     const r = await run(820, ['/a', '/b']);
     expect(r.results.map((x) => x.path)).toEqual(['/a', '/b']);
     expect(r.failures).toEqual(['/a 整頁 900/820', '/b 整頁 900/820']);
+  });
+
+  /** jsdom 的元素沒有尺寸：指定量測目標畫出來的大小。 */
+  const box = (selector: string, width: number, height: number) => {
+    document.querySelector(selector)!.getBoundingClientRect = () => ({ width, height }) as DOMRect;
+  };
+
+  it('指定量測目標且畫出來了就照常判定', async () => {
+    box('.q-dialog', 820, 1180);
+    expect(await run(820, [], [], '.q-dialog')).toMatchObject({ failed: false, failures: [] });
+  });
+
+  it('指定的量測目標不存在（對話框沒打開）判失敗', async () => {
+    document.querySelector('.q-dialog')!.remove();
+    const r = await run(820, [], [], '.q-dialog');
+    expect(r.failed).toBe(true);
+    expect(r.failures).toEqual(['(目前畫面) 找不到量測目標 .q-dialog']);
+  });
+
+  it.each([[0, 1180], [820, 0]])('量測目標沒有尺寸（%i×%i）判失敗', async (width, height) => {
+    box('.q-dialog', width, height);
+    expect((await run(820, [], [], '.q-dialog')).failures).toEqual(['(目前畫面) 找不到量測目標 .q-dialog']);
+  });
+
+  it('多個符合的目標只要有一個畫出來就算找到', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div class="q-dialog second"></div>');
+    box('.second', 300, 200);
+    expect((await run(820, [], [], '.q-dialog')).failures).toEqual([]);
+  });
+
+  it('沒指定量測目標（預設 null）不檢查', async () => {
+    document.querySelector('.q-dialog')!.remove();
+    expect((await run(820)).failed).toBe(false);
+    expect((await run(820, [], [], null)).failed).toBe(false);
   });
 
   it('頁面沒畫出標題＝沒量到東西，判失敗', async () => {

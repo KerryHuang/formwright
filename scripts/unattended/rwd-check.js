@@ -2,10 +2,11 @@
 // failed 是 true 就算走查沒過。先用 emulate 設好版型，再把整個函式貼進 evaluate_script 的 function。
 // 版型：390x844x3,mobile,touch／820x1180x2,mobile,touch／1366x768x1／1920x1080x1。
 // paths：要檢查的路徑（逐一 pushState 換頁）；給空陣列只量目前畫面——對話框打開時用這個，換頁會把它關掉。
+// expect：這次要量的目標（selector，預設 null）；給了就要找得到且有尺寸，否則判失敗。量對話框傳 '.q-dialog'，沒打開時才不會量空氣還通過。
 // allow：刻意橫捲的容器（CSS selector，例如寬報表的 '.report-table-scroll'），溢出改列在 allowed、不算失敗；回報要寫為什麼是刻意的。
 // 判失敗：整頁橫捲、對話框（.q-dialog *）橫捲——任何寬度；頁面容器橫捲——1024 以下（390、820），更寬只列在 innerOverflow 由人判斷。
 // 判定規則的測試：frontend/src/test-utils/rwd-check.vitest.spec.ts。
-async (paths = ['/dynamic/mes-equipment'], allow = []) => {
+async (paths = ['/dynamic/mes-equipment'], allow = [], expect = null) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const heading = () => document.querySelector('main h1, main .text-h5, main .text-h6');
   const describe = (e) => `${[e.tagName.toLowerCase(), ...[...e.classList].slice(0, 2)].join('.')} ${e.scrollWidth}/${e.clientWidth}`;
@@ -35,6 +36,8 @@ async (paths = ['/dynamic/mes-equipment'], allow = []) => {
     const dialog = measure('.q-dialog *');
     const title = heading()?.textContent?.trim() ?? null;
     if (p !== null && title === null) failures.push(`${name} 找不到頁面標題（頁面沒畫出來，量測無效）`);
+    const drawn = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+    if (expect !== null && ![...document.querySelectorAll(expect)].some(drawn)) failures.push(`${name} 找不到量測目標 ${expect}`);
     if (overflow) failures.push(`${name} 整頁 ${d.scrollWidth}/${d.clientWidth}`);
     if (innerWidth < 1024) failures.push(...inner.map((x) => `${name} 容器 ${x}`));
     failures.push(...dialog.map((x) => `${name} 對話框 ${x}`));

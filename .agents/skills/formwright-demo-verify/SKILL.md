@@ -28,6 +28,7 @@ description: Use when checking a Formwright change in a browser — on a local D
    - 量測用 `scripts/unattended/rwd-check.js`（整個函式貼進 `evaluate_script`）：回傳的 `failed` 必須是 false，true 就算走查沒過，`failures` 逐項列原因。
      - 判失敗：整頁橫捲、對話框（`.q-dialog *`）橫捲（任何寬度）；頁面容器橫捲（390、820）。1366、1920 的 `innerOverflow` 仍逐項判斷。
      - 第一個參數是路徑清單（用 pushState 換頁，只拿來量版面，不拿來驗資料或 schema 行為）；**對話框打開時傳空陣列 `[]`**，只量目前畫面。
+     - 第三個參數是量測目標 selector（預設 null）；**量對話框時傳 expect `'.q-dialog'`**（`[]`、第二個參數、`'.q-dialog'`），對話框沒打開或沒畫出來就判失敗。
      - 第二個參數列刻意橫捲的容器 selector（例：寬報表 `['.report-table-scroll']`），回報寫明列了哪些、為什麼；一般列表不得列入。
 5. **收尾**：清掉 emulate、導回 `about:blank`；若切過語系，把 `formwright.locale` 改回 zh-TW。
 

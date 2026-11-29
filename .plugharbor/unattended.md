@@ -60,6 +60,7 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 - 版型：用 `scripts/unattended/rwd-check.js` 檢查這次動到的頁面，寬度 390、820、1366、1920 四種。
   - 回傳的 `failed` 必須是 false；true 就是走查必修，原因在 `failures`。整頁與對話框（`.q-dialog *`）橫捲任何寬度都算失敗，頁面容器橫捲在 390、820 算失敗。
   - 對話框打開時第一個參數傳 `[]`（只量目前畫面，換頁會關掉對話框）；每個動到的對話框都要這樣量一次。
+  - 量對話框時傳 expect `'.q-dialog'`（第三個參數）：目標不存在或沒有尺寸會記「找不到量測目標」判失敗，避免對話框沒打開也通過。
   - 刻意橫捲的容器（寬報表等）用第二個參數列 selector，回報寫理由；1366、1920 的 `innerOverflow` 逐項判斷是不是刻意的。
 - 做完清掉 emulate，導回 about:blank。
 
