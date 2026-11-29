@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.TestSupport;
@@ -62,9 +63,9 @@ public class RefGuardTests : IDisposable
 
     private async Task<HttpResponseMessage> Import(string json) => await _admin.PostAsync($"{Apps}/packages/import", Body(json));
 
-    private async Task OpenPackage()
+    private async Task OpenPackage(string? json = null)
     {
-        (await Import(Package())).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Import(json ?? Package())).StatusCode.Should().Be(HttpStatusCode.Created);
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/gate-lite/open", new { });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
     }
@@ -309,14 +310,14 @@ public class RefGuardTests : IDisposable
     private async Task<long> SalesGroupId() => (await JsonOf(await _admin.GetAsync($"{Base}/groups"))).EnumerateArray()
         .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
 
-    /// <summary>給業務群組模組的讀取權（可另隱藏一個欄位）。</summary>
-    private async Task GrantSalesRead(string moduleKey, long? hiddenFieldId = null)
+    /// <summary>給業務群組模組的讀取權（可另隱藏一個欄位、限定資料範圍、加給新增權）。</summary>
+    private async Task GrantSalesRead(string moduleKey, long? hiddenFieldId = null, string scope = "all", bool add = false)
     {
         var salesId = await SalesGroupId();
-        var priv = new { read = true, add = false, edit = false, delete = false, printExport = false, pricing = false, approve = false };
+        var priv = new { read = true, add, edit = false, delete = false, printExport = false, pricing = false, approve = false };
         var res = await _admin.PutAsJsonAsync($"{Base}/modules/{moduleKey}/permissions", new
         {
-            groups = new[] { new { groupId = salesId, privileges = priv, scope = "all" } },
+            groups = new[] { new { groupId = salesId, privileges = priv, scope } },
             users = Array.Empty<object>(),
             fields = hiddenFieldId is { } id ? new object[] { new { fieldId = id, groupId = salesId, access = "hidden" } } : [],
             options = Array.Empty<object>()
@@ -345,6 +346,89 @@ public class RefGuardTests : IDisposable
         var second = await Light(_admin, source + "&page=2&size=1");
         second.Total.Should().Be(2);
         second.Titles.Should().HaveCount(1);
+    }
+
+    private const string ReadyOrDone = """{ "field": "task.status", "in": ["ready", "done"] }""";
+
+    [Fact]
+    public async Task Light_GuardWithTwoOptions_ListsBoth_AndPagesThroughExactlyTheAllowedSet()
+    {
+        await OpenPackage(Package(guard: ReadyOrDone));
+        await CreateTask("甲草稿", "草稿");
+        await CreateTask("乙就緒", "就緒");
+        await CreateTask("丙完成", "完成");
+        await CreateTask("丁就緒", "就緒");
+        var (_, task) = await NoteKeys();
+        var source = Source("gate-note", task);
+
+        var first = await Light(_admin, source + "&page=1&size=2");
+        var second = await Light(_admin, source + "&page=2&size=2");
+
+        first.Total.Should().Be(3);
+        second.Total.Should().Be(3);
+        first.Titles.Should().HaveCount(2);
+        second.Titles.Should().HaveCount(1);
+        first.Titles.Concat(second.Titles).Should().BeEquivalentTo("乙就緒", "丙完成", "丁就緒");
+    }
+
+    [Fact]
+    public async Task Light_GuardValueMissingOrNotAnAllowedString_IsNotListed()
+    {
+        await OpenPackage(Package(guard: ReadyOrDone));
+        var (_, status, options) = await TaskKeys();
+        var ready = options["就緒"];
+        await CreateTask("正常就緒", "就緒");
+        await CreateTask("正常完成", "完成");
+        // 寫入驗證擋得住這些值，直接改資料庫模擬舊資料；null 值代表整個鍵拿掉
+        var broken = new Dictionary<string, string?>
+        {
+            ["缺鍵"] = null, ["空值"] = "null", ["空字串"] = "\"\"", ["數字"] = ready["opt_".Length..], ["布林"] = "true",
+            ["陣列"] = $"[\"{ready}\"]", ["物件"] = $"{{\"value\":\"{ready}\"}}"
+        };
+        var ids = new Dictionary<long, string?>();
+        foreach (var (title, raw) in broken) ids[await CreateTask(title, "就緒")] = raw;
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            foreach (var record in db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => ids.Keys.Contains(r.Id)).ToList())
+            {
+                var values = JsonNode.Parse(record.ValuesJson)!.AsObject();
+                values.Remove(status);
+                if (ids[record.Id] is { } raw) values[status] = raw == "null" ? null : JsonNode.Parse(raw);
+                record.ValuesJson = values.ToJsonString();
+            }
+            db.SaveForTests();
+        }
+        var (_, task) = await NoteKeys();
+
+        (await Light(_admin)).Total.Should().Be(2 + broken.Count, "對照：不帶來源時全部列出");
+        var guarded = await Light(_admin, Source("gate-note", task));
+
+        guarded.Status.Should().Be(HttpStatusCode.OK);
+        guarded.Titles.Should().BeEquivalentTo("正常就緒", "正常完成");
+        guarded.Total.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Light_GuardedCandidates_AreStillLimitedToTheTargetsOwnerScope()
+    {
+        await OpenPackage();
+        await GrantSalesRead("gate-task", scope: "own", add: true);
+        await GrantSalesRead("gate-note");
+        var sales = _app.AsUser("sales01");
+        await CreateTask("管理員就緒", "就緒");
+        var (name, status, options) = await TaskKeys();
+        foreach (var (title, state) in new[] { ("業務就緒", "就緒"), ("業務草稿", "草稿") })
+            (await sales.PostAsJsonAsync($"{Base}/modules/gate-task/records",
+                new { values = new Dictionary<string, object?> { [name] = title, [status] = options[state] } }))
+                .StatusCode.Should().Be(HttpStatusCode.Created);
+        var (_, task) = await NoteKeys();
+
+        var guarded = await Light(sales, Source("gate-note", task));
+
+        guarded.Titles.Should().Equal("業務就緒");
+        guarded.Total.Should().Be(1);
+        (await Light(_admin, Source("gate-note", task))).Titles.Should().BeEquivalentTo(["管理員就緒", "業務就緒"], "對照：全部範圍看得到兩人的");
     }
 
     [Fact]
@@ -443,6 +527,44 @@ public class RefGuardTests : IDisposable
         schema.GetProperty("details")[0].GetProperty("fields").EnumerateArray()
             .Single(f => f.GetProperty("key").GetString() == task).GetProperty("reference").GetProperty("pickUrl").GetString()
             .Should().Be($"/modules/gate-task/records/light?sourceModule=gate-line&sourceField={task}");
+    }
+
+    [Fact]
+    public async Task Schema_Guarded_Returns304_UntilTheGuardChanges()
+    {
+        await OpenPackage();
+        var (_, task) = await NoteKeys();
+        var (_, _, options) = await TaskKeys();
+        async Task<HttpResponseMessage> Schema(string? ifNoneMatch = null)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, $"{Base}/modules/gate-note/schema");
+            if (ifNoneMatch is not null) req.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+            return await _admin.SendAsync(req);
+        }
+        var first = await Schema();
+        (await first.Content.ReadAsStringAsync()).Should().Contain("pickUrl");
+        var etag = first.Headers.ETag!.ToString();
+        (await Schema(etag)).StatusCode.Should().Be(HttpStatusCode.NotModified);
+
+        var note = await ModuleFields("gate-note");
+        var block = note.GetProperty("blocks")[0];
+        var field = block.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("key").GetString() == task);
+        var guardFieldId = field.GetProperty("config").GetProperty("refGuard").GetProperty("fieldId").GetInt64();
+        var save = await _admin.PutAsJsonAsync($"{Base}/fields/{field.GetProperty("id").GetInt64()}", new
+        {
+            type = "reference", label = new Dictionary<string, string> { ["zh-TW"] = "task" }, blockId = block.GetProperty("id").GetInt64(),
+            config = new
+            {
+                refTarget = new { kind = "module", key = "gate-task" },
+                refGuard = new { fieldId = guardFieldId, optionIds = new[] { long.Parse(options["完成"]["opt_".Length..]) } }
+            }
+        });
+        save.StatusCode.Should().Be(HttpStatusCode.OK, await save.Content.ReadAsStringAsync());
+
+        var changed = await Schema(etag);
+
+        changed.StatusCode.Should().Be(HttpStatusCode.OK);
+        changed.Headers.ETag!.ToString().Should().NotBe(etag);
     }
 
     [Fact]
