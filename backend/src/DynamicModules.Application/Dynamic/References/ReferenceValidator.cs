@@ -10,9 +10,10 @@ using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.References;
 
-/// <summary>明細列的表頭：模組、這次存檔後的值、存檔前的值（新增表頭為 null）。</summary>
+/// <summary>明細列的表頭：模組、呼叫端對表頭的權限、這次存檔後的值、存檔前的值（新增表頭為 null）。</summary>
 public sealed record HeaderState(
-    Module Module, IReadOnlyDictionary<string, JsonElement?> Values, IReadOnlyDictionary<string, JsonElement?>? Previous);
+    Module Module, EffectivePermissions Permissions, IReadOnlyDictionary<string, JsonElement?> Values,
+    IReadOnlyDictionary<string, JsonElement?>? Previous);
 
 /// <summary>
 /// 寫入前查出每個「有變動」的參照欄位的合法鍵集合（已定決策 4），結果交給 RecordValueProcessor；
@@ -25,7 +26,7 @@ public class ReferenceValidator(
     /// <summary>
     /// 上層過濾（config.parentFilter）：下層有值、而且這次下層或上層有變動時，目標記錄的比對欄位必須等於本次存檔後的上層值；
     /// 上層空白也算不符，設定失效時一律不通過。伺服器內部比對，不看呼叫端對目標模組的讀取權，訊息不帶目標記錄的實際值。
-    /// 看不到下層欄位的人，錯誤掛在整筆記錄上。已經有錯的欄位不重複檢查。
+    /// 看不到下層欄位的人，錯誤掛在整筆記錄上。訊息只帶呼叫端看得到的欄位名稱（表頭欄位看表頭的權限）。已經有錯的欄位不重複檢查。
     /// </summary>
     /// <param name="values">這次存檔後的值（新增時就是整筆）。</param>
     /// <param name="previous">null 表示新增。</param>
@@ -50,11 +51,19 @@ public class ReferenceValidator(
             if (!childChanged && !parentChanged) continue;
 
             var target = await modules.GetByKeyAsync(field.Config.RefTarget!.Key, includeChildren: true, ct);
-            var key = permissions.CanSee(field) ? field.Key : RecordValueProcessor.RecordErrorKey;
+            var childVisible = permissions.CanSee(field);
+            var key = childVisible ? field.Key : RecordValueProcessor.RecordErrorKey;
             if (parentValues is null || ParentFilterRules.Resolve(field.Config, module, header?.Module, target) is not var (source, matching))
-                result.Add((key, Text(MessageRef.Of(MessageText.RefParentBroken, field.LabelI18n))));
+                result.Add((key, Text(childVisible
+                    ? MessageRef.Of(MessageText.RefParentBroken, field.LabelI18n)
+                    : MessageRef.Of(MessageText.RefParentBrokenHidden))));
             else if (KeyIn(parentValues, source.Key) is not { } parent || !await BelongsAsync(target!, child, matching, parent, ct))
-                result.Add((key, Text(MessageRef.Of(MessageText.RefParentMismatch, field.LabelI18n, source.LabelI18n))));
+            {
+                var parentVisible = (filter.OnHeader ? header!.Permissions : permissions).CanSee(source);
+                result.Add((key, Text(!childVisible ? MessageRef.Of(MessageText.RefParentMismatchHidden)
+                    : parentVisible ? MessageRef.Of(MessageText.RefParentMismatch, field.LabelI18n, source.LabelI18n)
+                    : MessageRef.Of(MessageText.RefParentMismatchUnnamed, field.LabelI18n))));
+            }
         }
         return result;
     }

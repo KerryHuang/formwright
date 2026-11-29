@@ -90,7 +90,7 @@ public class DetailWriter(
             HeaderState? headerState = null;
             if (headerValues is not null && rows.Count + existing.Count > 0
                 && child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentFilter is { OnHeader: true }))
-                headerState = new HeaderState(parent, await SavedHeaderAsync(),
+                headerState = new HeaderState(parent, headerPermissions, await SavedHeaderAsync(),
                     parentRecord is null ? null : RecordValueProcessor.Parse(parentRecord.ValuesJson));
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,

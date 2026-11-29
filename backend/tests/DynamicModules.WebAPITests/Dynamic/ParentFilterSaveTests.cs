@@ -226,6 +226,63 @@ public class ParentFilterSaveTests : IDisposable
         await Is(HttpStatusCode.OK, await _rig.Put(order, new() { [contact] = null }));
     }
 
+    /// <summary>R4：看不到的欄位，名稱不能出現在整個回應裡；照樣擋。</summary>
+    private static async Task<Dictionary<string, string[]>> BlockedWithout(HttpResponseMessage res, string hiddenLabel)
+    {
+        var errors = await Errors(res);
+        System.Text.RegularExpressions.Regex.Unescape(await res.Content.ReadAsStringAsync()).Should().NotContain(hiddenLabel);
+        return errors;
+    }
+
+    private async Task<HttpClient> Sales(string module, params string[] hidden)
+    {
+        await _rig.GrantSales("pick-firm");
+        await _rig.GrantSales("pick-person");
+        await _rig.GrantSales("pick-order");
+        await _rig.GrantSales(module, hidden);
+        return _rig.App.AsUser("sales01");
+    }
+
+    [Fact]
+    public async Task Message_DoesNotNameAHiddenParent()
+    {
+        await Seed();
+        var sales = await Sales("pick-order", "客戶");
+        var values = await _rig.Order("看不到客戶", null, _b1);
+        var errors = await BlockedWithout(await _rig.Post("pick-order", values, client: sales), "客戶");
+        errors[await _rig.Key("pick-order", "聯絡人")].Single().Should().StartWith("聯絡人");
+    }
+
+    [Fact]
+    public async Task Message_DoesNotNameAHiddenChild()
+    {
+        await Seed();
+        var order = await _rig.Create("pick-order", await _rig.Order("看不到聯絡人", _alpha, _a1));
+        var sales = await Sales("pick-order", "聯絡人");
+        var customer = await _rig.Key("pick-order", "客戶");
+        async Task<HttpResponseMessage> Change()
+        {
+            var current = await JsonOf(await sales.GetAsync($"{Base}/records/{order}"));
+            return await sales.PutAsJsonAsync($"{Base}/records/{order}",
+                new { values = new Dictionary<string, object?> { [customer] = _beta }, rowVersion = current.GetProperty("rowVersion").GetString() });
+        }
+        (await BlockedWithout(await Change(), "聯絡人")).Should().ContainKey("_record");
+        // 設定失效的訊息同一條規則
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{await _rig.Id("pick-person", "所屬公司")}/status", new { status = "inactive" }));
+        (await BlockedWithout(await Change(), "聯絡人"))["_record"].Single().Should().Contain("已失效");
+    }
+
+    [Fact]
+    public async Task Message_OnADetailRow_DoesNotNameAHiddenHeaderField()
+    {
+        await Seed();
+        var sales = await Sales("pick-order", "客戶");
+        var receiver = await _rig.Key("pick-row", "收件人");
+        var rows = new Dictionary<string, object> { ["pick-row"] = new[] { new { values = new Dictionary<string, object?> { [receiver] = _b1 } } } };
+        var errors = await BlockedWithout(await _rig.Post("pick-order", await _rig.Order("明細", null, null), rows, sales), "客戶");
+        errors[$"details.pick-row[0].{receiver}"].Single().Should().StartWith("收件人");
+    }
+
     /// <summary>R2：轉換時明確送 null 的下層不再從來源複製。</summary>
     [Fact]
     public async Task Conversion_AnExplicitNull_LeavesTheOptionalChildEmpty()

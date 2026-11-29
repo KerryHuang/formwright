@@ -40,5 +40,23 @@
     "en-US": "The parent filter of {0} is no longer valid; contact your system administrator",
     "th": "การตั้งค่าตัวกรองตามฟิลด์หลักของ{0}ใช้ไม่ได้แล้ว โปรดติดต่อผู้ดูแลระบบ",
     "vi": "Thiết lập bộ lọc theo trường cha của {0} không còn hợp lệ, hãy liên hệ quản trị viên"
+  },
+  "RefParentMismatchUnnamed": {
+    "zh-TW": "{0}和本單目前的資料不符",
+    "en-US": "{0} does not match the current data of this record",
+    "th": "{0}ไม่ตรงกับข้อมูลปัจจุบันของเอกสารนี้",
+    "vi": "{0} không khớp với dữ liệu hiện tại của phiếu này"
+  },
+  "RefParentMismatchHidden": {
+    "zh-TW": "有欄位和本單目前的資料不符，無法存檔，請聯絡系統管理員",
+    "en-US": "A field does not match the current data of this record, so it cannot be saved; contact your system administrator",
+    "th": "มีฟิลด์ที่ไม่ตรงกับข้อมูลปัจจุบันของเอกสารนี้ จึงบันทึกไม่ได้ โปรดติดต่อผู้ดูแลระบบ",
+    "vi": "Có trường không khớp với dữ liệu hiện tại của phiếu nên không lưu được, hãy liên hệ quản trị viên"
+  },
+  "RefParentBrokenHidden": {
+    "zh-TW": "有欄位的上層過濾設定已失效，請聯絡系統管理員",
+    "en-US": "A parent filter is no longer valid; contact your system administrator",
+    "th": "การตั้งค่าตัวกรองตามฟิลด์หลักของฟิลด์หนึ่งใช้ไม่ได้แล้ว โปรดติดต่อผู้ดูแลระบบ",
+    "vi": "Có thiết lập bộ lọc theo trường cha không còn hợp lệ, hãy liên hệ quản trị viên"
   }
 }
