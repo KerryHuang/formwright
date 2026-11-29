@@ -76,4 +76,5 @@ GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0
 
 ## 電源與睡眠
 - 開場：用 `pmset -g batt` 看有沒有接電源。使用者離開前提醒接電源、別蓋螢幕。`caffeinate` 擋不住蓋螢幕。
+- 防睡眠只開 `caffeinate -ims -t <秒>`，不帶 `-d`：螢幕照常休眠，只擋系統睡眠。Claude Code 工作時本來就會開短效的 `caffeinate -i`，這裡補的是主控閒著等背景 CI 的空檔；收工時關掉（使用者 2026-11-29 裁決）。
 - 測試大量逾時：用 `pmset -g log | grep -E "Entering Sleep|DarkWake to FullWake"` 查那段時間的睡眠原因（Clamshell、Idle、電池）。是睡眠就照原樣重跑。
