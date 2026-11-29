@@ -56,6 +56,33 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
         untouched.Should().BeGreaterThanOrEqualTo(1);
     }
 
+    /// <summary>rf1 Demo：一部分報價單與訂單填了本單客戶的聯絡人，另一部分留白；訂單的聯絡人跟著來源報價單。</summary>
+    [Fact]
+    public async Task SomeQuotesAndOrdersHaveAContactOfTheirCustomer()
+    {
+        fx.Generated();
+        var company = await fx.Key("master-contact", "目前公司");
+        var companyOf = (await fx.Records("master-contact")).ToDictionary(c => c.Id, c => c.Values[company]!.Value.GetInt64());
+        async Task<List<(long Id, long Customer, long? Contact)>> Documents(string module)
+        {
+            var customer = await fx.Key(module, "客戶");
+            var contact = await fx.Key(module, "聯絡人");
+            return (await fx.Records(module)).Select(r => (r.Id, r.Values[customer]!.Value.GetInt64(),
+                r.Values.GetValueOrDefault(contact) is { ValueKind: System.Text.Json.JsonValueKind.Number } v ? v.GetInt64() : (long?)null)).ToList();
+        }
+
+        var quotes = await Documents("crm-quote");
+        var orders = await Documents("crm-order");
+        foreach (var documents in new[] { quotes, orders })
+        {
+            documents.Should().Contain(d => d.Contact != null).And.Contain(d => d.Contact == null);
+            documents.Where(d => d.Contact != null).Should().OnlyContain(d => companyOf[d.Contact!.Value] == d.Customer);
+        }
+        var source = await fx.Key("crm-order", "來源報價單");
+        foreach (var order in await fx.Records("crm-order"))
+            orders.Single(o => o.Id == order.Id).Contact.Should().Be(quotes.Single(q => q.Id == order.Values[source]!.Value.GetInt64()).Contact);
+    }
+
     [Fact]
     public async Task DemoAccounts_SeeTheApp_ThroughTheExistingGroups_AndOthersDoNot()
     {

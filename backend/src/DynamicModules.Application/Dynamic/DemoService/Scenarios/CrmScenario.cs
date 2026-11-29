@@ -249,10 +249,13 @@ public sealed class CrmScenario : IDemoScenario
             }
             else
             {
+                // 一部分報價單填聯絡人（本單客戶的人；轉訂單時一起帶過去），其餘留白
+                var contact = n % 3 == 2 ? null : plan.Records.GetValueOrDefault(MasterScenario.ContactModule, [])
+                    .LastOrDefault(c => ReferenceEquals(c.Facts.GetValueOrDefault("partner"), customer));
                 quote = plan.Create("crm-quote", created, rep, $"報價單 {i + 1} 建立", ctx =>
                 {
                     var values = ctx.Crm!.Values("quote",
-                        ("customer", customer.Id), ("quoteDate", Iso(DateOnly.FromDateTime(created))),
+                        ("customer", customer.Id), ("contact", contact?.Id), ("quoteDate", Iso(DateOnly.FromDateTime(created))),
                         ("validUntil", Iso(DateOnly.FromDateTime(created).AddDays(30))), ("owner", rep),
                         ("remark", n % 2 == 0 ? "含運費，付款條件月結 30 天" : "交期 4 週"));
                     return new CreateRecordRequest(ctx.Crm.Ids.ModuleKeys["quote"], values, Details: Lines(ctx, picks, lineQty, products));
