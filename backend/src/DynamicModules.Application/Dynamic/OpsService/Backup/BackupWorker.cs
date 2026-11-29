@@ -97,14 +97,16 @@ public sealed class BackupWorker(
     /// 用備份當下拍的快照還原後，快照裡那一份停在執行中、附件維運鎖還在它手上（備份設計 §6.5，#151）。判定依據：備份位置上已有這個
     /// RunKey 的完整清單，資料庫裡它卻沒記快照時間。活著的實例一定先記快照時間才發布，所以這個資料庫比那次發布舊。
     /// 順序要緊：先看到清單，再重讀紀錄。不看持有者 id 或心跳：剛還原時心跳還新鮮，和同時在跑的另一台分不出來。
-    /// 位置上沒有清單（無法判定）時什麼都不做，交給心跳逾時。先放鎖再改狀態：中間掛掉，下一輪照樣認得出來。
+    /// 位置上沒有欄位齊全的清單（無法判定）時什麼都不做，交給心跳逾時。先放鎖再改狀態：中間掛掉，下一輪照樣認得出來。
     /// </summary>
     private async Task InterruptRestoredAsync(IServiceProvider sp, IBackupStore store, IBackupRepository runs, CancellationToken ct)
     {
         if (await runs.ActiveAsync(ct) is not { Status: BackupRunStatus.Running, SnapshotUtc: null } active) return;
         try
         {
-            if ((await BackupRetention.ListSetsAsync(store, ct)).FirstOrDefault(s => s.Manifest.RunKey == active.RunKey) is not { } set) return;
+            var databaseFile = sp.GetRequiredService<IDatabaseBackup>().FileName;
+            if ((await BackupRetention.ListSetsAsync(store, ct))
+                .FirstOrDefault(s => s.Manifest.RunKey == active.RunKey && s.Manifest.IsUsable(databaseFile)) is not { } set) return;
             if (await runs.GetAsync(active.Id, ct) is not { Status: BackupRunStatus.Running, SnapshotUtc: null, OwnerInstanceId: { } owner }) return;
             var complete = await BackupRetention.IsIntactAsync(store, set, ct);
             var detail = sp.GetRequiredService<IMessageCatalog>().Get(

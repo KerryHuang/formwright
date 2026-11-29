@@ -20,6 +20,12 @@ public static class BackupRetention
 {
     public const string SetsPrefix = "sets/", PoolPrefix = "attachments/";
 
+    /// <summary>附件在池裡的完整路徑（版面和附件根目錄相同）；放在別處的同名檔還原時取不到，不算有。</summary>
+    public static string PoolPath(string id) => $"{PoolPrefix}{id[..2]}/{id[2..4]}/{id}";
+
+    /// <summary>系統產生的附件 id：32 碼小寫十六進位。</summary>
+    private static bool IsAttachmentId(string id) => id.Length == 32 && id.All(char.IsAsciiHexDigitLower);
+
     /// <summary>要刪的 set（純函式）；<paramref name="sets"/> 只含目前位置的。</summary>
     public static IReadOnlyList<string> SetsToDelete(IReadOnlyCollection<BackupSetInfo> sets, DateTime nowUtc, int keepScheduled, int manualDays)
     {
@@ -44,8 +50,8 @@ public static class BackupRetention
     }
 
     /// <summary>
-    /// 一份有清單的 set 是不是還齊全（還原後給歷程的說明用）：資料庫檔大小、附件清單雜湊、清單裡的附件都在池裡且大小相符。
-    /// 不重算資料庫檔的雜湊（可能好幾 GB，寫出時已驗過）。
+    /// 一份有清單的 set 是不是還齊全（還原後給歷程的說明用）：資料庫檔大小、附件清單雜湊與行數、清單裡的附件都在池裡的完整路徑上且大小相符。
+    /// 不重算資料庫檔的雜湊（可能好幾 GB，寫出時已驗過）。呼叫端先用 <see cref="BackupManifest.IsUsable"/> 確認清單欄位齊全。
     /// </summary>
     public static async Task<bool> IsIntactAsync(IBackupStore store, BackupSetInfo set, CancellationToken ct)
     {
@@ -57,10 +63,10 @@ public static class BackupRetention
         using var list = new MemoryStream();
         await stream.CopyToAsync(list, ct);
         if (Convert.ToHexString(SHA256.HashData(list.ToArray())).ToLowerInvariant() != set.Manifest.Attachments.ListSha256) return false;
-        var pool = (await store.ListAsync(PoolPrefix, ct))
-            .ToDictionary(o => o.Path[(o.Path.LastIndexOf('/') + 1)..], o => o.Size, StringComparer.Ordinal);
-        return Encoding.UTF8.GetString(list.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'))
-            .All(p => p.Length == 2 && pool.TryGetValue(p[0], out var size) && size.ToString(CultureInfo.InvariantCulture) == p[1]);
+        var pool = (await store.ListAsync(PoolPrefix, ct)).ToDictionary(o => o.Path, o => o.Size, StringComparer.Ordinal);
+        var lines = Encoding.UTF8.GetString(list.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        return lines.Length == set.Manifest.Attachments.Count && lines.Select(line => line.Split('\t')).All(p =>
+            p.Length == 2 && IsAttachmentId(p[0]) && pool.TryGetValue(PoolPath(p[0]), out var size) && size.ToString(CultureInfo.InvariantCulture) == p[1]);
     }
 
     /// <summary>

@@ -19,6 +19,15 @@ public sealed record BackupManifest(
 
     public sealed record AttachmentsPart(long Count, long Bytes, string List, string ListSha256);
 
+    /// <summary>
+    /// 欄位齊不齊、檔名對不對（<paramref name="databaseFile"/> 是這種資料庫的備份檔名）。讀進來的清單可能缺欄位（反序列化後是 null 或 0），
+    /// 要逐檔核對之前先問這個；不齊的清單什麼都判斷不了。
+    /// </summary>
+    public bool IsUsable(string databaseFile) =>
+        FormatVersion == CurrentFormat
+        && Database is { File: { } file, Bytes: > 0, Sha256.Length: > 0 } && file == databaseFile
+        && Attachments is { List: AttachmentListName, ListSha256.Length: > 0 };
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.Never,

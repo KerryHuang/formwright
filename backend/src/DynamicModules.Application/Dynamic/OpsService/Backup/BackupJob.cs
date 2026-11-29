@@ -23,8 +23,6 @@ internal sealed class BackupJob(
 {
     private DateTime Now => Common.StorageTime.ToMicroseconds(time.GetUtcNow().UtcDateTime);
 
-    private static string PoolPath(string id) => $"{BackupRetention.PoolPrefix}{id[..2]}/{id[2..4]}/{id}";
-
     public async Task<BackupRunFinish> ExecuteAsync(BackupRun run, string locationId, BackupProgress progress, CancellationToken ct)
     {
         var database = sp.GetRequiredService<IDatabaseBackup>();
@@ -45,8 +43,8 @@ internal sealed class BackupJob(
         {
             // 上一次中斷留下的別份暫存
             store.ClearStaging(keepRunKey: run.RunKey);
-            pool = (await store.ListAsync(BackupRetention.PoolPrefix, ct)).ToDictionary(o => o.Path[(o.Path.LastIndexOf('/') + 1)..], o => o.Size, StringComparer.Ordinal);
-            var newBytes = current.Where(f => !pool.ContainsKey(f.Id)).Sum(f => f.Size);
+            pool = (await store.ListAsync(BackupRetention.PoolPrefix, ct)).ToDictionary(o => o.Path, o => o.Size, StringComparer.Ordinal);
+            var newBytes = current.Where(f => !pool.ContainsKey(BackupRetention.PoolPath(f.Id))).Sum(f => f.Size);
             var need = (long)((await database.SizeBytesAsync(ct) + newBytes) * limits.SpaceMargin);
             if (store.LocalRoot is { } root && sp.GetService<IDiskSpace>()?.Measure(root) is { } disk && disk.FreeBytes < need)
                 throw new BackupFailure("destinationFull", $"備份位置剩 {disk.FreeBytes} 位元組，預估需要 {need} 位元組");
@@ -97,7 +95,7 @@ internal sealed class BackupJob(
                 foreach (var file in listed)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if (pool.TryGetValue(file.Id, out var pooled)) entries.Add((file.Id, pooled));
+                    if (pool.TryGetValue(BackupRetention.PoolPath(file.Id), out var pooled)) entries.Add((file.Id, pooled));
                     else if (await CopyAsync(file.Id, ct) is { } size)
                     {
                         entries.Add((file.Id, size));
@@ -126,9 +124,8 @@ internal sealed class BackupJob(
                 await database.VerifyAsync(dbPath, migration, ct);
                 if (await BackupManifest.Sha256Async(dbPath, ct) != dbHash || await BackupManifest.Sha256Async(listPath, ct) != listHash)
                     throw new InvalidDataException("備份檔寫完後內容變了（SHA-256 不一致）");
-                var inPool = (await store.ListAsync(BackupRetention.PoolPrefix, ct))
-                    .ToDictionary(o => o.Path[(o.Path.LastIndexOf('/') + 1)..], o => o.Size, StringComparer.Ordinal);
-                if (entries.FirstOrDefault(e => !inPool.TryGetValue(e.Id, out var s) || s != e.Size) is { Id: not null } bad)
+                var inPool = (await store.ListAsync(BackupRetention.PoolPrefix, ct)).ToDictionary(o => o.Path, o => o.Size, StringComparer.Ordinal);
+                if (entries.FirstOrDefault(e => !inPool.TryGetValue(BackupRetention.PoolPath(e.Id), out var s) || s != e.Size) is { Id: not null } bad)
                     throw new InvalidDataException($"附件池缺少 {bad.Id} 或大小不符");
             }
             catch (Exception e) when (!ct.IsCancellationRequested)
@@ -218,7 +215,7 @@ internal sealed class BackupJob(
     private async Task<long?> CopyAsync(string id, CancellationToken ct)
     {
         if (attachments.Stat(id) is not { } before) return null;
-        var path = PoolPath(id);
+        var path = BackupRetention.PoolPath(id);
         await using (var source = attachments.OpenRead(id))
         {
             if (source is null) return null;
