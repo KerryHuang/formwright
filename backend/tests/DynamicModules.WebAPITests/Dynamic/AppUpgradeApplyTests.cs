@@ -192,6 +192,57 @@ public class AppUpgradeApplyTests : IDisposable
         (await res.Content.ReadAsStringAsync()).Should().Contain("groupMap.sales");
     }
 
+    /// <summary>rf1 RF-08：1.4.0 開啟的 CRM 套用更新，看得到報價單、訂單的聯絡人欄位；套用後上層過濾與轉換複製都接好。</summary>
+    [Fact]
+    public async Task Apply_ContactFields_AreListed_AndWiredToTheCustomer()
+    {
+        await OpenCrmAsync();
+        await SimulateOldAsync(
+            (db, b) =>
+            {
+                var conversion = db.Set<Conversion>().Single(c => c.Key == "crm-quote-to-order");
+                var from = b.Fields["quote.contact"];
+                var header = conversion.Definition.Header;
+                conversion.Definition = conversion.Definition with { Header = header with { Copy = header.Copy.Where(x => x.From != from).ToList() } };
+                foreach (var name in new[] { "quote.contact", "order.contact" })
+                {
+                    var id = b.Fields[name];
+                    db.Set<AppField>().Remove(db.Set<AppField>().Single(f => f.Name == name));
+                    db.Set<Field>().Remove(db.Set<Field>().Single(f => f.Id == id));
+                }
+            },
+            p =>
+            {
+                foreach (var module in new[] { "quote", "order" })
+                {
+                    var block = p["modules"]!.AsArray().Single(m => (string?)m!["code"] == module)!["blocks"]![0]!["fields"]!.AsArray();
+                    block.Remove(block.Single(f => (string?)f!["code"] == "contact"));
+                }
+                var copy = p["conversions"]!.AsArray().Single(c => (string?)c!["code"] == "crm-quote-to-order")!["header"]!["copy"]!.AsArray();
+                copy.Remove(copy.Single(c => (string?)c!["from"] == "quote.contact"));
+            });
+
+        var preview = await PreviewAsync();
+        string[] ids = ["field:quote.contact", "field:order.contact", "conversion:crm-quote-to-order"];
+        foreach (var id in ids) Item(preview, id).GetProperty("applicable").GetBoolean().Should().BeTrue(preview.ToString());
+        var res = await ApplyAsync(preview.GetProperty("token").GetString()!, ids);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var app = db.Set<App>().Single(a => a.Key == "crm-sales");
+        var bindings = await scope.ServiceProvider.GetRequiredService<IAppRepository>().GetBindingsAsync(app.Id, default);
+        foreach (var module in new[] { "quote", "order" })
+        {
+            var contact = db.Set<Field>().Single(f => f.Id == bindings.Fields[$"{module}.contact"]);
+            contact.Config.ParentFilter!.SourceFieldId.Should().Be(bindings.Fields[$"{module}.customer"]);
+            db.Set<Field>().Single(f => f.Id == contact.Config.ParentFilter.TargetFieldId).LabelI18n.Values
+                .Single(v => v.Key == "zh-TW").Value.Should().Be("目前公司");
+        }
+        db.Set<Conversion>().Single(c => c.Key == "crm-quote-to-order").Definition.Header.Copy
+            .Should().Contain(new FillMapping(bindings.Fields["quote.contact"], bindings.Fields["order.contact"]));
+    }
+
     /// <summary>
     /// A42、U28：CRM 新版在往來對象的既有貢獻區塊加一個欄位（產業）、改既有貢獻欄位（來源潛在客戶）的泰文標籤。
     /// 新欄位進 CRM 的貢獻區塊、對照列名 partner/partner.industry，標限定可見、業務的可見列記在 CRM 名下（GrantSource.App）。

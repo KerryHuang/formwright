@@ -375,14 +375,14 @@ public class AppFormat10PackageTests
     // ---- 內建套件 ----
 
     [Theory]
-    [InlineData("crm-sales")]
-    [InlineData("inventory")]
-    [InlineData("mes")]
-    public void BuiltIn_IsFormat10_AndEveryReportNameHasFourLocales(string id)
+    [InlineData("crm-sales", 12)]
+    [InlineData("inventory", 10)]
+    [InlineData("mes", 10)]
+    public void BuiltIn_IsAtLeastFormat10_AndEveryReportNameHasFourLocales(string id, int formatVersion)
     {
         var p = AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(x => x.Manifest.Id == id);
 
-        p.FormatVersion.Should().Be(10);
+        p.FormatVersion.Should().Be(formatVersion);
         p.Reports.Should().NotBeEmpty();
         foreach (var r in p.Reports)
             r.Name.Values.Keys.Should().BeEquivalentTo(BuiltinLocales.Codes, $"{id}.{r.Code} 的名稱要有四個語系");

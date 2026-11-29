@@ -302,6 +302,55 @@ public class CrmSalesAppTests : IDisposable
         (await OrderFor(supplier.GetProperty("id").GetInt64())).StatusCode.Should().Be(HttpStatusCode.BadRequest, "供應商不能當訂單客戶");
     }
 
+    /// <summary>rf1 RF-08：聯絡人只收本單客戶公司的人，報價轉訂單帶著走。</summary>
+    [Fact]
+    public async Task Contact_MustBelongToTheCustomer_AndFollowsTheQuoteIntoTheOrder()
+    {
+        var app = await OpenCrm();
+        var (quote, lineIds, quoteKey, _) = await ApprovedQuote(app);
+        var orderKey = Key(app, "order");
+        var q = await FieldKeys(_admin, quoteKey);
+        var o = await FieldKeys(_admin, orderKey);
+        var person = await FieldKeys(_admin, BuiltInMasterTests.Contact);
+        async Task<long> NewContact(string name, long company) => (await PostOk(_admin, $"{Base}/modules/{BuiltInMasterTests.Contact}/records",
+            new { values = new Dictionary<string, object> { [person["姓名"]] = name, [person["目前公司"]] = company } })).GetProperty("id").GetInt64();
+        var customer = quote.GetProperty("values").GetProperty(q["客戶"]).GetInt64();
+        var own = await NewContact("林佳穎", customer);
+        var other = await NewContact("陳柏宇", (await NewPartner("遠景材料")).GetProperty("id").GetInt64());
+
+        Task<HttpResponseMessage> QuoteWith(long contact) => _admin.PostAsJsonAsync($"{Base}/modules/{quoteKey}/records",
+            new { values = new Dictionary<string, object> { [q["客戶"]] = customer, [q["聯絡人"]] = contact } });
+        var blocked = await QuoteWith(other);
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, "別家公司的聯絡人");
+        System.Text.RegularExpressions.Regex.Unescape(await blocked.Content.ReadAsStringAsync()).Should().Contain("聯絡人必須屬於本單的客戶");
+        var made = await QuoteWith(own);
+        made.StatusCode.Should().Be(HttpStatusCode.Created, await made.Content.ReadAsStringAsync());
+
+        // 已核准的報價單鎖住其他欄位，所以另開一張帶聯絡人的報價走到核准
+        var draft = await JsonOf(made);
+        var line = quote.GetProperty("id").GetInt64();
+        var ql = await FieldKeys(_admin, Key(app, "quote-line"));
+        var source = (await JsonOf(await _admin.GetAsync($"{Base}/records/{line}"))).GetProperty("details")
+            .GetProperty(Key(app, "quote-line"))[0].GetProperty("values");
+        var put = await _admin.PutAsJsonAsync($"{Base}/records/{draft.GetProperty("id").GetInt64()}", new
+        {
+            values = new Dictionary<string, object>(), rowVersion = draft.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [Key(app, "quote-line")] = [new { values = new Dictionary<string, object> { [ql["產品"]] = source.GetProperty(ql["產品"]).GetInt64(), [ql["數量"]] = 2, [ql["單價"]] = 100 } }]
+            }
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        var withLine = await JsonOf(put);
+        var pending = await Transition(_admin, withLine, q["狀態"], await OptionValue(_admin, quoteKey, "狀態", "待核准"));
+        var approved = await Transition(_admin, pending, q["狀態"], await OptionValue(_admin, quoteKey, "狀態", "已核准"));
+        var lineId = withLine.GetProperty("details").GetProperty(Key(app, "quote-line"))[0].GetProperty("id").GetInt64();
+
+        var order = await PostOk(_admin, ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineId, quantity = 2 } } });
+
+        order.GetProperty("values").GetProperty(o["聯絡人"]).GetInt64().Should().Be(own);
+    }
+
     [Fact]
     public async Task QuoteToOrder_IsBlockedWhenTheCustomerIsNowASupplier()
     {
