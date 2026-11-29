@@ -24,6 +24,7 @@ public class LineTraceTests : IClassFixture<TestApp>
 {
     private const string DesignerLocked = "明細追溯欄位只能由應用程式套件或整合宣告，設計器不能新增或改成明細追溯";
     private const string MustReadOnly = "明細追溯欄位必須是唯讀";
+    private const string ValueSettingLocked = "明細追溯欄位的值只能由轉換寫入";
 
     private readonly TestApp _app;
     private readonly ConversionQuantityRig _rig;
@@ -160,6 +161,23 @@ public class LineTraceTests : IClassFixture<TestApp>
         (await BadRequestAsync(await UpdateFieldAsync(field, config))).Should().Contain(DesignerLocked);
         config["refTarget"] = new JsonObject { ["kind"] = "module", ["key"] = c.SrcLine };
         (await BadRequestAsync(await UpdateFieldAsync(field, config))).Should().Contain(DesignerLocked);
+    }
+
+    [Theory]
+    // 預設值：參照欄位一律不收（請求驗證的通用規則先擋，訊息是通用那句）
+    [InlineData("defaultValue", "1", "參照欄位不能設定預設值")]
+    [InlineData("parentDefaultFieldId", "1", ValueSettingLocked)]
+    [InlineData("parentFilter", """{ "sourceFieldId": 1, "targetFieldId": 2 }""", ValueSettingLocked)]
+    public async Task Designer_LineTraceAddDefaultValue_Rejected(string key, string value, string message)
+    {
+        // 審查 T6 建議 9：設計器替既有明細追溯欄位加會寫值的設定也要擋（同套件端 lineTrace 禁止鍵，共用 FieldRules.LineTraceValueSettings；D-17：值只能由轉換寫入）
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var field = await FieldAsync(c.DstLine, c.DstLineFromId);
+        var config = JsonNode.Parse(field.GetProperty("config").GetRawText())!;
+        config[key] = JsonNode.Parse(value);
+        (await BadRequestAsync(await UpdateFieldAsync(field, config))).Should().Contain(message);
+        var after = (await FieldAsync(c.DstLine, c.DstLineFromId)).GetProperty("config");
+        (after.TryGetProperty(key, out var stored) && stored.ValueKind != JsonValueKind.Null).Should().BeFalse("沒存進去");
     }
 
     [Fact]
@@ -316,6 +334,25 @@ public class LineTraceTests : IClassFixture<TestApp>
               "config": { "readOnly": true, "relation": "{{relation}}", "refTarget": { "kind": "module", "key": "{{c.SrcLine}}" } } }
             """));
         (await BadRequestAsync(await ImportTemplateAsync(template))).Should().Contain(TemplateLocked);
+    }
+
+    [Fact]
+    public async Task ImportTemplate_WithLineTrace_MessageFollowsLocale()
+    {
+        // 審查 T6 建議 10：「範本不支援明細追溯」走訊息表，依 X-Locale 回四語
+        var c = await _rig.SetupAsync(lineTrace: true);
+        var template = await ExportTemplateAsync(c);
+        LineFieldsOf(template, c).Add(JsonNode.Parse($$"""
+            { "code": "trace2", "type": "reference", "label": { "zh-TW": "追溯" },
+              "config": { "readOnly": true, "relation": "lineTrace", "refTarget": { "kind": "module", "key": "{{c.SrcLine}}" } } }
+            """));
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/templates/import")
+        {
+            Content = new StringContent(template.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        req.Headers.Add("X-Locale", "en-US");
+        var body = await BadRequestAsync(await Admin.SendAsync(req));
+        body.Should().Contain("Templates do not support line trace").And.Contain(".trace2.config.relation").And.NotContain(TemplateLocked);
     }
 
     [Fact]

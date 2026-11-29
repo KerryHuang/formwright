@@ -418,7 +418,8 @@ public class IntegrationReconciler(
                 // 轉換停用只少一個按鈕，不會讓兩邊資料對不上（和事件不同）
                 if (!existing.Active && input.Active && (allowCreate || old.SuspendedActive?.Conversions.Contains(c.Code) == true))
                 {
-                    var enabled = await sender.Send(new UpdateConversionRequest(c.Code, ClearsSet(input)), ct);
+                    // 名稱保留現值：客戶改過的名稱不算定義衝突，恢復時不蓋回宣告值（同升級段保留開關，審查 T6 建議 6）
+                    var enabled = await sender.Send(new UpdateConversionRequest(c.Code, ClearsSet(input) with { Name = existing.NameI18n }), ct);
                     if (!enabled.IsSuccess) return $"轉換 {c.Code}：{Describe(enabled)}";
                 }
             }

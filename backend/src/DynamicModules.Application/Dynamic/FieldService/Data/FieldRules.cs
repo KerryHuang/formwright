@@ -145,8 +145,26 @@ public static class FieldRules
     {
         if (config.Relation != ReferenceRelation.LineTrace) return null;
         if (designer && !wasLineTrace) return InvalidRef("Config.Relation", MessageText.FieldLineTraceDesignerLocked);
+        if (CheckLineTraceValueSettings(config) is { } valueSetting) return valueSetting;
         return config.ReadOnly ? null : InvalidRef("Config.ReadOnly", MessageText.FieldLineTraceReadOnly);
     }
+
+    /// <summary>
+    /// 明細追溯欄位不收的設定（D-17：值只能由轉換寫入）：預設值、帶入表頭欄位、帶值、參照守衛、上層過濾。唯一一份清單：
+    /// Key 是套件原文的設定鍵（<c>AppPackageValidator</c> 格式 13 檢查用），IsSet 判斷設計器或整合送來的設定有沒有設（審查 S3、T6 建議 9）。
+    /// </summary>
+    public static readonly IReadOnlyList<(string Key, Func<FieldConfig, bool> IsSet)> LineTraceValueSettings =
+    [
+        ("defaultValue", c => c.DefaultValue is { ValueKind: not JsonValueKind.Null }),
+        ("parentDefaultField", c => c.ParentDefaultFieldId is not null),
+        ("fill", c => c.Fill is not null),
+        ("refGuard", c => c.RefGuard is not null),
+        ("parentFilter", c => c.ParentFilter is not null),
+    ];
+
+    /// <summary>設定裡有 <see cref="LineTraceValueSettings"/> 任一項時回 400；呼叫端先確認欄位是明細追溯。</summary>
+    public static ServiceResult? CheckLineTraceValueSettings(FieldConfig config) =>
+        LineTraceValueSettings.Any(s => s.IsSet(config)) ? InvalidRef("Config", MessageText.FieldLineTraceValueSetting) : null;
 
     private static ServiceResult InvalidRef(string key, string messageKey) =>
         ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { [key] = [MessageRef.Of(messageKey)] });

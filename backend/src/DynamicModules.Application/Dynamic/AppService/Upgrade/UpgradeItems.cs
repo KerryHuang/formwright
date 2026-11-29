@@ -437,7 +437,7 @@ public static class UpgradeItems
         // 彙總的結果型別與小數位由來源欄位推導，存檔時系統補上（來源欄位本身的設定照比）
         if (type == FieldType.Rollup) { result.Remove("config.resultType"); result.Remove("config.scale"); }
         // 明細關聯（relation: detail）一定必填、刪單頭連帶刪除，存檔時系統補上；原文多半不寫，這兩個值不算差異
-        if (result.GetValueOrDefault("config.relation")?.ToString() == "detail")
+        if (IsDetail(result.GetValueOrDefault("config.relation")))
         {
             if (result.GetValueOrDefault("config.required")?.ToString() == "true") result.Remove("config.required");
             if (result.GetValueOrDefault("config.onDelete")?.ToString() == "cascade") result.Remove("config.onDelete");
@@ -446,6 +446,14 @@ public static class UpgradeItems
     }
 
     /// <summary>record 的公開屬性逐一成為比對屬性（扣掉 <see cref="NotCompared"/>）；多語屬性每個語系一個屬性。</summary>
+    /// <summary>
+    /// 欄位設定的 relation 是明細關聯（照列舉解析，不分大小寫，同反序列化；審查 T6 建議 8）。
+    /// 升級比對略過隱含的必填與連帶刪除、升級加欄位時「有記錄改成非必填」都用這一個判斷。
+    /// </summary>
+    public static bool IsDetail(JsonNode? relation) =>
+        relation is JsonValue v && v.TryGetValue<string>(out var text)
+        && ReferenceRelationConverter.TryParse(text, out var parsed) && parsed == ReferenceRelation.Detail;
+
     internal static Dictionary<string, JsonNode?> Generic(object value)
     {
         var skip = NotCompared.GetValueOrDefault(value.GetType().Name) ?? new Dictionary<string, string>();

@@ -16,8 +16,8 @@ public static partial class AppPackageValidator
 {
     private const int CancelledFormatVersion = 13;
 
-    /// <summary>明細追溯欄位不收的設定：預設值、帶入表頭欄位、帶值、目標狀態守衛、上層過濾（審查 S3）。</summary>
-    private static readonly string[] LineTraceForbiddenKeys = ["defaultValue", "parentDefaultField", "fill", "refGuard", "parentFilter"];
+    /// <summary>明細追溯欄位不收的設定（審查 S3）：和設計器共用 <see cref="FieldService.Data.FieldRules.LineTraceValueSettings"/> 這一份。</summary>
+    private static readonly string[] LineTraceForbiddenKeys = [.. FieldService.Data.FieldRules.LineTraceValueSettings.Select(s => s.Key)];
 
     private static void Format13Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
     {

@@ -8,6 +8,27 @@ public class FieldConfigTests
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
+    [Theory]
+    [InlineData("lineTrace", true)]
+    [InlineData("LINETRACE", true)]
+    [InlineData("detail", true)]
+    [InlineData("1", false)]
+    [InlineData("7", false)]
+    [InlineData("-1", false)]
+    [InlineData(" 2 ", false)]
+    [InlineData("detail, lineTrace", false)]
+    [InlineData("lookup,detail", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void ReferenceRelation_TryParse_OnlyDefinedNames(string? text, bool ok)
+    {
+        // 審查 T6 建議 7：數字字串與旗標組合不能解析成（可能沒定義的）列舉值；反序列化同一套規則
+        DynamicModules.Domain.Entities.Dynamic.ReferenceRelationConverter.TryParse(text, out _).Should().Be(ok);
+        var read = () => JsonSerializer.Deserialize<FieldConfig>(JsonSerializer.Serialize(new { relation = text }), Web);
+        if (ok) read.Should().NotThrow();
+        else if (text is not null) read.Should().Throw<JsonException>();
+    }
+
     [Fact]
     public void FieldConfig_Rollup_RoundTripsJson()
     {

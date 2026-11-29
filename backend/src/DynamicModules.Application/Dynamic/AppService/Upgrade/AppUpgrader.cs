@@ -694,7 +694,7 @@ public sealed class AppUpgrader(
     private static TemplateField NotRequired(TemplateField f, List<string> warnings, LocaleContext lc)
     {
         if (JsonNode.Parse(f.Config.GetRawText()) is not JsonObject node || node["required"]?.GetValueKind() != JsonValueKind.True
-            || node["relation"]?.ToString() == "detail") return f;
+            || UpgradeItems.IsDetail(node["relation"])) return f;
         node.Remove("required");
         warnings.Add($"「{f.Label.Resolve(lc)}」在新版是必填，模組已有記錄，加上時改成非必填");
         return f with { Config = JsonSerializer.SerializeToElement(node) };

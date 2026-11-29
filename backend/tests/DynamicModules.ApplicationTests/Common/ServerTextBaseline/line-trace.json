@@ -10,5 +10,17 @@
     "en-US": "A line trace field must be read-only",
     "th": "ฟิลด์ติดตามรายการต้นทางต้องเป็นแบบอ่านอย่างเดียว",
     "vi": "Trường truy vết dòng phải ở chế độ chỉ đọc"
+  },
+  "FieldLineTraceValueSetting": {
+    "zh-TW": "明細追溯欄位的值只能由轉換寫入，不能設定預設值、帶入表頭欄位、帶值、參照守衛或上層過濾",
+    "en-US": "A line trace field's value can only be written by a conversion; it cannot have a default value, parent default, fill, reference guard, or parent filter",
+    "th": "ค่าของฟิลด์ติดตามรายการต้นทางเขียนได้จากการแปลงเท่านั้น จึงตั้งค่าเริ่มต้น ค่าจากหัวเอกสาร การเติมค่า ตัวป้องกันการอ้างอิง หรือตัวกรองจากหัวเอกสารไม่ได้",
+    "vi": "Giá trị của trường truy vết dòng chỉ do chuyển đổi ghi; không thể đặt giá trị mặc định, mặc định từ đầu phiếu, điền giá trị, ràng buộc tham chiếu hoặc bộ lọc theo đầu phiếu"
+  },
+  "TemplateLineTraceNotSupported": {
+    "zh-TW": "{0}: 範本不支援明細追溯（lineTrace），明細追溯欄位只能由應用程式套件或整合宣告",
+    "en-US": "{0}: Templates do not support line trace (lineTrace); line trace fields can only be declared by an app package or integration",
+    "th": "{0}: เทมเพลตไม่รองรับการติดตามรายการต้นทาง (lineTrace) ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น",
+    "vi": "{0}: Mẫu không hỗ trợ truy vết dòng (lineTrace); trường truy vết dòng chỉ có thể do gói ứng dụng hoặc tích hợp khai báo"
   }
 }

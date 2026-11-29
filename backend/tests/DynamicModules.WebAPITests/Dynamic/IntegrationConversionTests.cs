@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -326,6 +327,23 @@ public class IntegrationConversionTests : IDisposable
         StoredConversion().Active.Should().BeFalse();
         var row = Row();
         row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
+    }
+
+    [Fact]
+    public async Task IntegrationConversion_CustomerRenamed_KeptOnResume()
+    {
+        // 審查 T6 建議 6：夥伴關閉再開，恢復啟用時不把客戶改過的名稱蓋回宣告值（名稱不算定義衝突）
+        await SetupAsync();
+        var renamed = new I18nText(new Dictionary<string, string> { ["zh-TW"] = "客戶自訂的轉換名稱" });
+        Db(db => db.Set<Conversion>().Single(x => x.Key == P.Conversion).NameI18n = renamed);
+        await CloseAsync(P.Partner);
+        await ReopenAsync(P.Partner);
+
+        var row = Row();
+        row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
+        var stored = StoredConversion();
+        stored.Active.Should().BeTrue();
+        stored.NameI18n.Resolve("zh-TW").Should().Be("客戶自訂的轉換名稱");
     }
 
     [Fact]

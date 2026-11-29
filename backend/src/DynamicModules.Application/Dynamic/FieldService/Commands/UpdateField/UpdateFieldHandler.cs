@@ -46,6 +46,9 @@ public class UpdateFieldHandler(
         var requested = request.Config.RefGuard is null && field.Config.RefGuard is { } kept
             ? request.Config with { RefGuard = kept }
             : request.Config;
+        // 明細追溯欄位（D-17）：會寫值的設定最先擋，訊息才講得出原因（後面的通用檢查會先以別的理由拒絕，審查 T6 建議 9）
+        if (field.Type == FieldType.Reference && (field.Config.Relation == ReferenceRelation.LineTrace || requested.Relation == ReferenceRelation.LineTrace)
+            && FieldRules.CheckLineTraceValueSettings(requested) is { } traceValue) return traceValue;
         var invalid = FieldRules.CheckDefault(registry, field, requested, await modules.ListUserIdsAsync(ct), out var config);
         if (invalid is not null) return invalid;
         if (request.Designer && await masterDesigner.RejectUpdateAsync(module, field, config, ct) is { } masterRule) return masterRule;

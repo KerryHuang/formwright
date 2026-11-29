@@ -100,6 +100,27 @@ public class UpgradeNormalizationReverseTests
             Classify(baseItems[id], newItems[id], baseItems[id], true, false).Should().BeNull(id);
     }
 
+    /// <summary>
+    /// 審查 T6 建議 8：明細關聯的隱含必填、連帶刪除照列舉解析判斷（不分大小寫），寫成 "Detail" 也不算差異；
+    /// 升級加欄位時的「有記錄改成非必填」也用同一個判斷（<see cref="UpgradeItems.IsDetail"/>）。
+    /// </summary>
+    [Theory]
+    [InlineData("detail")]
+    [InlineData("Detail")]
+    public void DetailRelationAnyCase_ImpliedRequiredNotListed(string relation)
+    {
+        var b = Load("crm-sales");
+        var config = Config(b, "order-line.order");
+        config["relation"] = relation;
+        config["required"] = true;
+        config["onDelete"] = "cascade";
+        var item = UpgradeItems.Extract(Parse(b), GroupOf, _ => true)["field:order-line.order"];
+        item.Props.Should().NotContainKey("config.required").And.NotContainKey("config.onDelete");
+        UpgradeItems.IsDetail(JsonNode.Parse($"\"{relation}\"")).Should().BeTrue();
+        UpgradeItems.IsDetail(JsonNode.Parse("\"1\"")).Should().BeFalse();
+        UpgradeItems.IsDetail(null).Should().BeFalse();
+    }
+
     /// <summary>相依（§6.5，審查 S1）：新轉移依賴新狀態、新欄位的公式引用另一個新欄位，都要連得上。</summary>
     [Fact]
     public void DependsOn_TransitionUsesState_AndFormulaUsesField()
