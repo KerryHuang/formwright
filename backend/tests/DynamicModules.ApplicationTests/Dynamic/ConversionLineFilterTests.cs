@@ -107,6 +107,22 @@ public class ConversionLineFilterTests : DesignerTestBase
     }
 
     [Fact]
+    public async Task Where_SameTargetInOneRequest_ReadOnce()
+    {
+        var r = await Build();
+        var item = await Item(r, r.Goods);
+        var where = new ConversionLineWhere(r.Via, r.ItemType, [r.Goods]);
+        using var request = NewScope();
+        var filter = request.ServiceProvider.GetRequiredService<ConversionLineFilter>();
+        (await filter.MatchesAsync(where, r.Line, Via(r, item.Id), default)).Should().BeTrue();
+        (await Send(new DeleteRecordRequest(item.Id, item.RowVersion))).IsSuccess.Should().BeTrue();
+
+        // 同一請求的下一列指向同一品項：用快取（重查會因為已刪除而變 false）；新的請求重查
+        (await filter.MatchesAsync(where, r.Line, Via(r, item.Id), default)).Should().BeTrue();
+        (await Matches(r, where, Via(r, item.Id))).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Where_NoVia_UsesLineField()
     {
         var r = await Build();
