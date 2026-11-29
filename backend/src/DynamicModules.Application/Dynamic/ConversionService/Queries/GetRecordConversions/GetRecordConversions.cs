@@ -15,7 +15,7 @@ public record GetRecordConversionsRequest(long RecordId) : IRequest<ServiceResul
 /// <summary>這張來源記錄可以做的轉換（只列啟用中的定義）、每個來源明細列的已轉量與剩餘量，以及已轉出的目標單據。</summary>
 public class GetRecordConversionsHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ConversionLedger ledger,
-    ConversionValidator validator, ConversionLineFilter filter)
+    ConversionValidator validator, ConversionLineFilter filter, IntegrationConversionGate integrationGate)
     : IRequestHandler<GetRecordConversionsRequest, ServiceResult>
 {
     public const string TargetAddDenied = "沒有目標模組的新增權限";
@@ -31,6 +31,8 @@ public class GetRecordConversionsHandler(
         var result = new List<ConversionAvailability>();
         foreach (var conversion in (await conversions.ListBySourceAsync(source.Id, ct)).Where(c => c.Active))
         {
+            // 整合轉換在整合沒有運作時不列（TD-02）
+            if (!await integrationGate.IsUsableAsync(conversion, ct)) continue;
             var target = await modules.GetByIdAsync(conversion.TargetModuleId, includeChildren: true, ct);
             if (!target.IsReadable()) continue;
 

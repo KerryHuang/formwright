@@ -268,9 +268,13 @@ public record AppLedger(string Module, string ReversalField, List<string> Negate
 /// 整合宣告。Code 在擁有者套件內唯一。With 是夥伴；OnPartnerClosed 是 skip（預設）或 block。
 /// 符號：擁有者的模組與欄位照舊，夥伴的以 &lt;應用程式 id&gt;/ 開頭（模組 inventory/move、欄位 inventory/move.qty）。
 /// </summary>
+/// <summary>
+/// Conversions 是格式 13 的整合轉換（pb1 D-03、D-15）：來源是夥伴、目標是擁有者，元素格式同 conversions[]；
+/// 沒有時保持 null，舊格式匯出不多出 conversions。讀取一律用 <c>Conversions ?? []</c>。
+/// </summary>
 public record AppIntegrationDecl(
     string Code, I18nText Name, List<AppIntegrationPartner> With, string? OnPartnerClosed,
-    List<AppIntegrationField>? Fields, List<AppEvent>? Events, List<AppCheck>? Checks)
+    List<AppIntegrationField>? Fields, List<AppEvent>? Events, List<AppCheck>? Checks, List<AppConversion>? Conversions = null)
 {
     public List<AppIntegrationPartner> With { get; init; } = With ?? [];
     public List<AppIntegrationField> Fields { get; init; } = Fields ?? [];

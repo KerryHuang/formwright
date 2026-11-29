@@ -43,9 +43,8 @@ public class IntegrationGuardStage(
             var (forward, reverse) = await TriggeredAsync(owner, row, decl, entries, ct);
             if (!forward && !reverse) continue;
 
-            var partners = await reconciler.PartnersAsync(decl, appList, ct);
             var name = decl.Name.Resolve(requestLocale.Current);
-            var target = IntegrationState.Derive(row.Enabled, true, owner.Status == AppStatus.Open, partners.Present, decl.OnPartnerClosed == "block");
+            var (target, missing) = await reconciler.CurrentTargetAsync(owner, row, decl, appList, ct);
             if (target == IntegrationTarget.Disabled)
             {
                 if (reverse) return ServiceResult.Conflict(Unlinked(name));
@@ -58,7 +57,7 @@ public class IntegrationGuardStage(
                 case IntegrationTarget.Suspended when reverse:
                     return ServiceResult.Conflict(Unlinked(name));
                 case IntegrationTarget.Held:
-                    return ServiceResult.Conflict($"整合「{name}」要求夥伴 {partners.Missing} 開著才能操作；請先重新開啟夥伴積木包");
+                    return ServiceResult.Conflict($"整合「{name}」要求夥伴 {missing} 開著才能操作；請先重新開啟夥伴積木包");
                 case IntegrationTarget.Run:
                     if (await reconciler.CheckIntegrityAsync(owner, row, decl, appList, ct) is { } problem)
                         return ServiceResult.Conflict(Blocked(name, problem));

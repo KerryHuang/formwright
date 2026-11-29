@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 // 格式 13（pb1 轉換核心）：狀態的 cancelled（取消類狀態）。舊格式帶了整份拒絕（TD-01）；
 // 取消類要唯讀、不能是起始狀態，規則與設計器存檔共用 WorkflowSaveValidator.CancelledRuleErrors（D-04）。
 // 參照的 config.relation = lineTrace（明細追溯，D-17）：只限參照欄位、必須唯讀、目標是本套件的明細模組；貢獻欄位不能用。
-// 轉換的 lines.where（明細條件，D-09）。之後同版的新鍵也加在這裡。
+// 轉換的 lines.where（明細條件，D-09）。整合的 conversions[]（D-03、D-15）與整合欄位的 relation（只收 lineTrace，D-16）。
 public static partial class AppPackageValidator
 {
     private const int CancelledFormatVersion = 13;
@@ -37,6 +37,9 @@ public static partial class AppPackageValidator
         for (var i = 0; i < p.Conversions.Count; i++)
             if (p.FormatVersion < CancelledFormatVersion && p.Conversions[i]?.Lines?.Where is not null)
                 errors.Add($"conversions[{i}].lines.where: formatVersion {CancelledFormatVersion} 才支援 lines.where");
+        for (var i = 0; i < p.Integrations.Count; i++)
+            if (p.FormatVersion < CancelledFormatVersion && p.Integrations[i]?.Conversions is { Count: > 0 })
+                errors.Add($"integrations[{i}].conversions: formatVersion {CancelledFormatVersion} 才支援 conversions");
         for (var i = 0; i < p.Contributions.Count; i++)
             foreach (var f in p.Contributions[i]?.Fields.Where(f => f is not null && RelationOf(f.Config) == ReferenceRelation.LineTrace) ?? [])
                 errors.Add($"contributions[{i}].fields[{f.Code}].config.relation: 貢獻欄位不能設為 lineTrace");
@@ -52,6 +55,82 @@ public static partial class AppPackageValidator
             }
             foreach (var (_, key) in WorkflowSaveValidator.CancelledRuleErrors(states.Select(s => (s.ReadOnly, s.Cancelled == true, s.Option == w.Initial))))
                 Keyed(errors, refs, key);
+        }
+    }
+
+    /// <summary>
+    /// 整合欄位的 relation（D-16）：只收 lineTrace、格式 13 起、參照欄位、唯讀、目標是夥伴的模組（不能是主檔）。
+    /// 夥伴模組是不是明細，上傳時不一定知道，安裝時由建欄（FieldRules.IsValidLineTraceTargetAsync）再驗。
+    /// </summary>
+    private static void IntegrationLineTrace(string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, List<string> errors, int formatVersion)
+    {
+        if (formatVersion < CancelledFormatVersion) errors.Add($"{at}.config.relation: formatVersion {CancelledFormatVersion} 才支援 lineTrace");
+        else if (RelationOf(f.Config) != ReferenceRelation.LineTrace) errors.Add($"{at}.config.relation: 整合欄位的 relation 只收 lineTrace");
+        else if (f.Type != FieldType.Reference) errors.Add($"{at}.config.relation: 只有參照欄位可以設為 lineTrace");
+        else if (!(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == System.Text.Json.JsonValueKind.True))
+            errors.Add($"{at}.config.readOnly: lineTrace 欄位必須唯讀");
+        else if (ConfigObject(f.Config, "refTarget") is not { } t || ConfigString(t, "app") is not { } app || !partners.ContainsKey(app))
+            errors.Add($"{at}.config.refTarget: lineTrace 的目標必須是夥伴的明細模組");
+    }
+
+    /// <summary>
+    /// 整合轉換（D-03、D-15）：來源是夥伴模組、目標是擁有者的模組；表頭與明細追溯欄位是本整合新增、在目標上的欄位；
+    /// copy 的 from 是夥伴欄位、to 是擁有者的欄位（含本整合新增的）；sourceStates 是夥伴狀態欄位的選項代號。
+    /// 夥伴的欄位與選項此時不一定已知，只檢查符號前綴與形狀；欄位層級在安裝時解析，再由 ConversionValidator 驗。
+    /// </summary>
+    private static void IntegrationConversions(
+        AppIntegrationDecl g, string at, IReadOnlyDictionary<string, TemplateModule> modules, Dictionary<string, TemplateField> fields,
+        Dictionary<string, FieldType> ownFields, Dictionary<string, HashSet<string>> partners, HashSet<string> conversionCodes,
+        int formatVersion, List<string> errors)
+    {
+        var list = g.Conversions ?? [];
+        bool PartnerModule(string? symbol) =>
+            SplitPartner(symbol) is { } sp && !sp.Remainder.Contains('.') && partners.TryGetValue(sp.App, out var allowed) && allowed.Contains(sp.Remainder);
+        bool Of(string? name, string module) => SplitQualified(name) is { } q && q.Module == module;
+        bool OwnField(string? name, string module) => Of(name, module) && (fields.ContainsKey(name!) || ownFields.ContainsKey(name!));
+        bool IntegrationField(string? name, string module) => Of(name, module) && ownFields.ContainsKey(name!);
+        for (var j = 0; j < list.Count; j++)
+        {
+            var c = list[j];
+            var cat = $"{at}.conversions[{j}]";
+            if (c is null) { errors.Add($"{cat}: 不能是 null"); continue; }
+            if (!AppId().IsMatch(c.Code ?? "")) errors.Add($"{cat}.code: 格式錯誤（小寫英文、數字、連字號，2 到 40 字，英文開頭）");
+            else if (!conversionCodes.Add(c.Code!)) errors.Add($"{cat}.code: 轉換代碼與積木包內或其他整合的轉換重複 {c.Code}");
+            CheckText(c.Name, $"{cat}.name", errors, formatVersion);
+            if (!PartnerModule(c.Source)) { errors.Add($"{cat}.source: 整合轉換的來源必須是夥伴模組（<夥伴 id>/<模組代號>），且列在 with"); continue; }
+            if (!modules.ContainsKey(c.Target ?? "")) { errors.Add($"{cat}.target: 整合轉換的目標必須是擁有者自己的模組"); continue; }
+            foreach (var s in c.SourceStates.Where(s => string.IsNullOrEmpty(s) || s.Contains('/') || s.Contains('.')))
+                errors.Add($"{cat}.sourceStates: {s} 必須是夥伴來源模組 {c.Source} 狀態欄位的選項代號");
+            if (c.Header is null) { errors.Add($"{cat}.header: 缺少表頭設定"); continue; }
+            if (!IntegrationField(c.Header.SourceField, c.Target!))
+                errors.Add($"{cat}.header.sourceField: {c.Header.SourceField} 必須是本整合新增、在目標模組 {c.Target} 上的欄位");
+            CheckCopies(c.Header.Copy, c.Source, c.Target, $"{cat}.header.copy",
+                (name, module) => module == c.Source ? Of(name, module) : OwnField(name, module!), errors);
+            foreach (var set in c.Header.Set ?? [])
+            {
+                if (set is null) { errors.Add($"{cat}.header.set: 不能有 null"); continue; }
+                var def = set.To is null ? null : fields.GetValueOrDefault(set.To);
+                if (def is null || !Of(set.To, c.Target!)) errors.Add($"{cat}.header.set: 欄位 {set.To} 必須是目標模組 {c.Target} 的欄位");
+                else if (def.Type != FieldType.Enum) errors.Add($"{cat}.header.set: 固定值只能寫入下拉欄位，{set.To} 不是");
+                else if (def.Options.All(o => o.Code != set.Option)) errors.Add($"{cat}.header.set: {set.Option} 不是 {set.To} 的選項代號");
+            }
+            if (c.Lines is not { } lines) continue;
+            if (!PartnerModule(lines.SourceModule)) { errors.Add($"{cat}.lines.sourceModule: 必須是夥伴模組，且列在 with"); continue; }
+            if (!modules.ContainsKey(lines.TargetModule ?? "")) { errors.Add($"{cat}.lines.targetModule: 必須是擁有者自己的模組"); continue; }
+            if (!IntegrationField(lines.SourceLineField, lines.TargetModule!))
+                errors.Add($"{cat}.lines.sourceLineField: {lines.SourceLineField} 必須是本整合新增、在目標明細模組 {lines.TargetModule} 上的欄位");
+            if (lines.Quantity is null || !Of(lines.Quantity.From, lines.SourceModule!) || !OwnField(lines.Quantity.To, lines.TargetModule!))
+                errors.Add($"{cat}.lines.quantity: 數量欄位必須分別是夥伴來源明細與目標明細模組的欄位");
+            CheckCopies(lines.Copy, lines.SourceModule, lines.TargetModule, $"{cat}.lines.copy",
+                (name, module) => module == lines.SourceModule ? Of(name, module) : OwnField(name, module!), errors);
+            if (lines.Where is { } where)
+            {
+                if (where.Via is not null && !Of(where.Via, lines.SourceModule!))
+                    errors.Add($"{cat}.lines.where.via: {where.Via} 必須是夥伴來源明細 {lines.SourceModule} 的欄位");
+                if (where.Via is null && !Of(where.Field, lines.SourceModule!) || where.Via is not null && SplitPartner(where.Field) is null)
+                    errors.Add($"{cat}.lines.where.field: {where.Field} 必須是夥伴來源明細或 via 目標模組的下拉欄位（夥伴或主檔符號）");
+                if (where.In.Count == 0 || where.In.Distinct().Count() != where.In.Count) errors.Add($"{cat}.lines.where.in: 至少要有一個選項代號，且不能重複");
+            }
         }
     }
 

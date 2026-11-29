@@ -23,6 +23,9 @@ internal sealed class IntegrationWorld
         name => OptionIds.TryGetValue(name, out var id) ? id : null,
         name => FieldTypes.TryGetValue(name, out var type) ? type : null);
 
+    /// <summary>轉換的符號解析用（<see cref="AppFlowInstaller.ConversionInputOf(Data.AppConversion, TemplateService.Data.TemplateIdMap)"/>，pb1 D-15）。</summary>
+    public TemplateService.Data.TemplateIdMap IdMap() => new(FieldIds, new Dictionary<string, string>(), OptionIds, OwnerBlocks, ModuleKeys);
+
     private static long Use(HashSet<string> used, string name, long id)
     {
         used.Add(name);

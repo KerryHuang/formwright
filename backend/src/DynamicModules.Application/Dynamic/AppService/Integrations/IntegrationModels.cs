@@ -27,13 +27,15 @@ public static class IntegrationState
 }
 
 /// <summary>整合建立並登記的東西（Dynamic_AppIntegration.ItemsJson）。</summary>
-public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<string>? Events, List<string>? Checks)
+/// <remarks>Conversions 是整合建立的轉換代碼（pb1 D-14）；格式 13 之前存的 ItemsJson 沒有這個鍵，讀成空的。</remarks>
+public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<string>? Events, List<string>? Checks, List<string>? Conversions = null)
 {
     public List<IntegrationFieldItem> Fields { get; init; } = Fields ?? [];
     public List<string> Events { get; init; } = Events ?? [];
     public List<string> Checks { get; init; } = Checks ?? [];
+    public List<string> Conversions { get; init; } = Conversions ?? [];
 
-    /// <summary>整合自己停用（Suspended、Disabled）當下原本啟用的事件與檢查；恢復時只還原這些，客戶自己停用的不被打開（設計 §4）。</summary>
+    /// <summary>整合自己停用（Suspended、Disabled）當下原本啟用的事件、檢查與轉換；恢復時只還原這些，客戶自己停用的不被打開（設計 §4、pb1 D-14）。</summary>
     public IntegrationSuspendedItems? SuspendedActive { get; init; }
 
     public static IntegrationItems Empty => new([], [], []);
@@ -46,10 +48,11 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 }
 
-public sealed record IntegrationSuspendedItems(List<string>? Events, List<string>? Checks)
+public sealed record IntegrationSuspendedItems(List<string>? Events, List<string>? Checks, List<string>? Conversions = null)
 {
     public List<string> Events { get; init; } = Events ?? [];
     public List<string> Checks { get; init; } = Checks ?? [];
+    public List<string> Conversions { get; init; } = Conversions ?? [];
 }
 
 public sealed record IntegrationFieldItem(string Module, string Code, long FieldId);

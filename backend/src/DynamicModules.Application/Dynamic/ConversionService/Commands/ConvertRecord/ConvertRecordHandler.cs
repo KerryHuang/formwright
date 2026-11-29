@@ -22,7 +22,7 @@ namespace DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertR
 public class ConvertRecordHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionParentFilter parentFilter,
-    IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter)
+    IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter, IntegrationConversionGate integrationGate)
     : IRequestHandler<ConvertRecordRequest, ServiceResult>
 {
     public const string NotFound = "轉換定義不存在或已停用";
@@ -37,7 +37,8 @@ public class ConvertRecordHandler(
     public async Task<ServiceResult> Handle(ConvertRecordRequest request, CancellationToken ct)
     {
         var conversion = await conversions.GetByKeyAsync(request.ConversionKey, ct);
-        if (conversion is not { Active: true }) return ServiceResult.NotFound(NotFound);
+        // 整合轉換另要整合此刻在運作（TD-02），否則和不存在相同
+        if (conversion is not { Active: true } || !await integrationGate.IsUsableAsync(conversion, ct)) return ServiceResult.NotFound(NotFound);
         // 看不到這筆、或它不屬於這個轉換的來源模組，一律和不存在相同（#15），不能拿轉換代碼探測 id 屬於哪個模組
         if (await RecordReadGate.ReadAsync(request.SourceId, records, modules, guard, ct) is not { } seen
             || seen.Record.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();

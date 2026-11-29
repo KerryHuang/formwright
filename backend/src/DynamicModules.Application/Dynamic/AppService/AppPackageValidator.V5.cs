@@ -18,10 +18,12 @@ public static partial class AppPackageValidator
     private static readonly HashSet<FieldType> IntegrationFieldTypes =
         [FieldType.Text, FieldType.Integer, FieldType.Decimal, FieldType.Date, FieldType.Reference];
 
-    // 整合欄位的設定只收這幾個鍵：沒有公式、彙總、帶值、守衛、預設值，避免整合欄位牽動擁有者其他欄位
+    // 整合欄位的設定只收這幾個鍵：沒有公式、彙總、帶值、守衛、預設值，避免整合欄位牽動擁有者其他欄位；
+    // relation 只收 lineTrace（格式 13，pb1 D-16），見 IntegrationFieldConfig
     private static readonly HashSet<string> IntegrationConfigKeys = new(StringComparer.Ordinal)
     {
-        "required", "readOnly", "maxLength", "precision", "scale", "fullWidth", "showInList", "isFilterable", "isSortable", "refTarget", "onDelete"
+        "required", "readOnly", "maxLength", "precision", "scale", "fullWidth", "showInList", "isFilterable", "isSortable", "refTarget", "onDelete",
+        "relation"
     };
 
     /// <summary>夥伴符號 &lt;應用程式 id&gt;/&lt;模組代號&gt;[.&lt;欄位或選項代號&gt;] 拆成 (id, 其餘)；不是夥伴符號回 null。</summary>
@@ -46,6 +48,8 @@ public static partial class AppPackageValidator
         var workflowOf = p.Workflows.Where(w => w is not null && w.Module is not null).GroupBy(w => w.Module).ToDictionary(g => g.Key, g => g.First());
         var baseTypes = AppReportCodec.TypesOf(p.Modules);
         var usedCodes = new HashSet<string>(p.Events.Select(e => e.Code).Concat(p.Checks.Select(c => c.Code)));
+        // 整合轉換的代碼與套件內、其他整合內的轉換一起比重複（D-15）；套件內自己的重複由 V3 報
+        var conversionCodes = p.Conversions.Where(c => c?.Code is not null).Select(c => c.Code).ToHashSet();
         var integrationCodes = new HashSet<string>();
 
         for (var i = 0; i < p.Integrations.Count; i++)
@@ -85,8 +89,9 @@ public static partial class AppPackageValidator
                 else ownFields[Qualify(f.Module, f.Code)] = f.Type;
                 CheckText(f.Label, $"{fat}.label", errors, p.FormatVersion);
                 if (!IntegrationFieldTypes.Contains(f.Type)) errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照");
-                IntegrationFieldConfig(fat, f, partners, scope, errors);
+                IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
             }
+            IntegrationConversions(g, at, modules, fields, ownFields, partners, conversionCodes, p.FormatVersion, errors);
 
             // ---- events、checks：符號空間 = 擁有者（含本整合新增的欄位）+ 夥伴符號 ----
             var typeOf = (string name) => ownFields.TryGetValue(name, out var t) ? t : baseTypes(name);
@@ -157,7 +162,7 @@ public static partial class AppPackageValidator
     }
 
     private static void IntegrationFieldConfig(
-        string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors)
+        string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors, int formatVersion)
     {
         if (f.Config.ValueKind != JsonValueKind.Object)
         {
@@ -173,6 +178,7 @@ public static partial class AppPackageValidator
                 foreach (var inner in prop.Value.EnumerateObject().Where(x => !RefTargetKeys.Contains(x.Name)))
                     errors.Add($"{at}: config.refTarget 不認得 \"{inner.Name}\"");
         }
+        if (f.Config.TryGetProperty("relation", out _)) IntegrationLineTrace(at, f, partners, errors, formatVersion);
         if (f.Type != FieldType.Reference) return;
         var target = ConfigObject(f.Config, "refTarget");
         if (target is null) { errors.Add($"{at}: 參照欄位缺少 refTarget"); return; }

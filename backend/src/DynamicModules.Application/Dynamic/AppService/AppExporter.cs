@@ -92,6 +92,7 @@ public sealed partial class AppExporter(
         var excludedFields = integrationItems.SelectMany(i => i.Fields.Select(f => f.FieldId)).ToHashSet();
         var excludedEvents = integrationItems.SelectMany(i => i.Events).ToHashSet();
         var excludedChecks = integrationItems.SelectMany(i => i.Checks).ToHashSet();
+        var excludedConversions = integrationItems.SelectMany(i => i.Conversions).ToHashSet();
         // 主檔匯出依歸屬：貢獻欄位與它們的區塊屬於貢獻者，孤兒沒有任何一份套件擁有，都不匯出（孤兒列在警告）
         var foreignBlocks = new HashSet<long>();
         if (isMaster)
@@ -207,7 +208,7 @@ public sealed partial class AppExporter(
 
         var masterTargets = views.ToDictionary(v => v.Source.Id, v => v.Symbol);
         var workflows = ExportWorkflows(members, codeOfModule, names, GroupCode, warnings);
-        var conversionList = await ExportConversionsAsync(members, codeOfModule, masterTargets, names, warnings, ct);
+        var conversionList = await ExportConversionsAsync(members, codeOfModule, masterTargets, names, warnings, excludedConversions, ct);
         var reportErrors = new List<string>();
         var reportList = await ExportReportsAsync(app, names, GroupCode, warnings, reportErrors, compare, ct);
         var printList = await ExportPrintTemplatesAsync(members, codeOfModule, keyToCode, names, warnings, ct);
@@ -571,11 +572,12 @@ public sealed partial class AppExporter(
     /// <param name="masterTargets">應用程式用到的主檔模組 Id → 主檔符號：目標是它們的轉換照樣匯出（§4.5），來源仍必須是成員。</param>
     private async Task<List<AppConversion>> ExportConversionsAsync(
         List<Module> members, Dictionary<long, string> codeOf, IReadOnlyDictionary<long, string> masterTargets,
-        AppReportCodec.Names names, List<string> warnings, CancellationToken ct)
+        AppReportCodec.Names names, List<string> warnings, IReadOnlySet<string> excluded, CancellationToken ct)
     {
         var result = new List<AppConversion>();
         var byKey = members.ToDictionary(m => m.Key);
-        foreach (var c in (await conversions.ListAsync(ct)).OrderBy(c => c.Key, StringComparer.Ordinal))
+        // 整合建立的轉換屬於 integrations 宣告（pb1 TD-06），不進一般 conversions
+        foreach (var c in (await conversions.ListAsync(ct)).Where(c => !excluded.Contains(c.Key)).OrderBy(c => c.Key, StringComparer.Ordinal))
         {
             var source = members.FirstOrDefault(m => m.Id == c.SourceModuleId);
             var target = members.FirstOrDefault(m => m.Id == c.TargetModuleId);

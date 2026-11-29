@@ -6,6 +6,8 @@ using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.CheckService;
+using DynamicModules.Application.Dynamic.ConversionService.Commands.SaveConversion;
+using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.FieldService.Commands.AddField;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
@@ -25,7 +27,7 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 public class IntegrationReconciler(
     IAppRepository apps, IModuleRepository modules, IEventRepository events, ICheckRepository checks, ISender sender,
     IUnitOfWork uow, IWorkSavepoints savepoints, ICurrentUser user, IBusinessTime time, RequestLocale requestLocale,
-    IMessageCatalog messages)
+    IMessageCatalog messages, IConversionRepository conversions)
 {
     /// <summary>調和全部整合；<paramref name="only"/> 指定時只調和那一個；<paramref name="retry"/> 為真時缺的項目補建（管理員確認過）。回傳要給使用者看的警告。</summary>
     public virtual async Task<List<string>> ReconcileAsync(CancellationToken ct, (string AppKey, string Code)? only = null, bool retry = false)
@@ -125,6 +127,30 @@ public class IntegrationReconciler(
     internal static string TemplatePartnerReason(IMessageCatalog messages, string partner, LocaleContext locale) =>
         $"waiting: {messages.Get(locale, MessageText.IntegrationPartnerIsTemplate, partner)}";
 
+    /// <summary>
+    /// 整合此刻由條件推導的目標（設計 §5.1，不看 row.Status 這個上一次調和的結果）；入口守衛與整合轉換閘門共用同一份（pb1 TD-02）。
+    /// Missing 是不在的夥伴（給訊息用）。
+    /// </summary>
+    public async Task<(IntegrationTarget Target, string? Missing)> CurrentTargetAsync(
+        App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
+    {
+        var partners = await PartnersAsync(decl, appList, ct);
+        return (IntegrationState.Derive(row.Enabled, row.Installed, owner.Status == AppStatus.Open, partners.Present, decl.OnPartnerClosed == "block"),
+            partners.Missing);
+    }
+
+    /// <summary>
+    /// 整合此刻在運作（推導為 Run、上一次調和沒有判定 Blocked、夥伴不是範本）：整合轉換只有這時才存在（pb1 TD-02）。
+    /// 找不到擁有者或宣告一律當沒在運作（fail closed）。
+    /// </summary>
+    public async Task<bool> IsRunningAsync(AppIntegration row, List<App> appList, CancellationToken ct)
+    {
+        var owner = appList.FirstOrDefault(a => a.Id == row.AppId);
+        if (owner is null || IntegrationDeclarations.Find(owner, row.Code) is not { } decl) return false;
+        if (row.Status == IntegrationStatus.Blocked || TemplatePartner(decl, appList) is not null) return false;
+        return (await CurrentTargetAsync(owner, row, decl, appList, ct)).Target == IntegrationTarget.Run;
+    }
+
     /// <summary>夥伴都在：應用程式 Open，且用到的模組都是 Active。Missing 列出不在的。</summary>
     internal async Task<(bool Present, string? Missing)> PartnersAsync(AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
     {
@@ -149,11 +175,12 @@ public class IntegrationReconciler(
     /// </summary>
     private async Task SuspendAsync(AppIntegration row, IntegrationItems items, AppIntegrationDecl decl, bool retry, CancellationToken ct)
     {
-        List<string> activeEvents, activeChecks;
+        List<string> activeEvents, activeChecks, activeConversions;
         if (retry)
         {
             activeEvents = items.Events.Where(k => decl.Events.FirstOrDefault(x => x.Code == k)?.Active ?? false).ToList();
             activeChecks = items.Checks.Where(k => decl.Checks.FirstOrDefault(x => x.Code == k)?.Active ?? false).ToList();
+            activeConversions = items.Conversions.Where(k => DeclaredActive(decl, k)).ToList();
         }
         else
         {
@@ -163,8 +190,11 @@ public class IntegrationReconciler(
             activeChecks = new List<string>(items.SuspendedActive?.Checks ?? []);
             foreach (var key in items.Checks)
                 if (!activeChecks.Contains(key) && await checks.GetByKeyAsync(key, ct) is { Active: true }) activeChecks.Add(key);
+            activeConversions = new List<string>(items.SuspendedActive?.Conversions ?? []);
+            foreach (var key in items.Conversions)
+                if (!activeConversions.Contains(key) && await conversions.GetByKeyAsync(key, ct) is { Active: true }) activeConversions.Add(key);
         }
-        row.ItemsJson = (items with { SuspendedActive = new IntegrationSuspendedItems(activeEvents, activeChecks) }).ToJson();
+        row.ItemsJson = (items with { SuspendedActive = new IntegrationSuspendedItems(activeEvents, activeChecks, activeConversions) }).ToJson();
         await SetActiveAsync(items, decl, false, ct);
     }
 
@@ -196,9 +226,20 @@ public class IntegrationReconciler(
                 c.Active = want;
                 c.StampModified(user.UserId, time.Now);
             }
+        // 轉換（pb1 D-14）：停用全部；打開時只還原整合自己停用的（suspendedActive），客戶自己停用的不打開
+        foreach (var key in items.Conversions)
+            if (await conversions.GetByKeyAsync(key, ct) is { } c
+                && (on ? !c.Active && DeclaredActive(decl, key) && items.SuspendedActive?.Conversions.Contains(key) == true : c.Active))
+            {
+                c.Active = on;
+                c.StampModified(user.UserId, time.Now);
+            }
         await uow.CommitAsync(ct);
         return pushing;
     }
+
+    private static bool DeclaredActive(AppIntegrationDecl decl, string conversionKey) =>
+        (decl.Conversions ?? []).FirstOrDefault(x => x.Code == conversionKey)?.Active ?? false;
 
     private async Task<string?> EnsureInSavepointAsync(
         App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems items, List<App> appList, bool allowCreate, CancellationToken ct)
@@ -324,6 +365,33 @@ public class IntegrationReconciler(
             created.Checks.Add(c.Code);
         }
 
+        // ---- 轉換（pb1 D-14）：來源是夥伴、目標是擁有者，符號照套件轉換的同一套解析 ----
+        foreach (var c in decl.Conversions ?? [])
+        {
+            var input = AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing);
+            if (input is null) return $"unbound: 轉換 {c.Code} 用到解析不到的 {string.Join("、", missing)}";
+            var existing = await conversions.GetByKeyAsync(c.Code, ct);
+            if (existing is null)
+            {
+                if (old.Conversions.Contains(c.Code) && !allowCreate) return $"itemMissing: 轉換 {c.Code} 不見了；確認要重建後請重試整合";
+                var made = await sender.Send(new CreateConversionRequest(input), ct);
+                if (!made.IsSuccess) return $"轉換 {c.Code}：{Describe(made)}";
+            }
+            else
+            {
+                if (!old.Conversions.Contains(c.Code)) return $"codeConflict: 轉換代碼 {c.Code} 已被其他來源使用";
+                if (await ConversionConflictsAsync(existing, input, ct)) return $"itemConflict: 轉換 {c.Code} 的定義被改過；請還原成宣告的定義後重試";
+                // 只還原整合自己停用的（suspendedActive）與管理員 retry；客戶自己停用的維持停用、不判 Blocked：
+                // 轉換停用只少一個按鈕，不會讓兩邊資料對不上（和事件不同）
+                if (!existing.Active && input.Active && (allowCreate || old.SuspendedActive?.Conversions.Contains(c.Code) == true))
+                {
+                    var enabled = await sender.Send(new UpdateConversionRequest(c.Code, input), ct);
+                    if (!enabled.IsSuccess) return $"轉換 {c.Code}：{Describe(enabled)}";
+                }
+            }
+            created.Conversions.Add(c.Code);
+        }
+
         var fresh = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == owner.Id && r.Code == decl.Code);
         fresh.ItemsJson = created.ToJson();
         fresh.Installed = true;
@@ -371,6 +439,13 @@ public class IntegrationReconciler(
             if (input is null) return $"unbound: 檢查 {c.Code}：{string.Join("；", errors)}";
             if (world.InactiveSymbol(used) is { } inactive) return $"unbound: 檢查 {c.Code} 用到已停用或不存在的 {inactive}";
         }
+        // 轉換：在、有登記、符號解析得到（客戶自己停用不算不完整，見 EnsureAsync）
+        foreach (var c in decl.Conversions ?? [])
+        {
+            if (!items.Conversions.Contains(c.Code) || await conversions.GetByKeyAsync(c.Code, ct) is null) return $"itemMissing: 轉換 {c.Code} 不見了";
+            if (AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing) is null)
+                return $"unbound: 轉換 {c.Code} 用到解析不到的 {string.Join("、", missing)}";
+        }
         return null;
     }
 
@@ -385,6 +460,12 @@ public class IntegrationReconciler(
         Serialize(existing.Definition) != Serialize(input.Definition) || existing.SourceModuleId != sourceModuleId;
 
     private static bool CheckConflicts(ModuleCheck existing, CheckInput input) => Serialize(existing.Definition) != Serialize(input.Definition);
+
+    /// <summary>轉換的定義、來源與目標模組和宣告不同（名稱、開關不算）。</summary>
+    private async Task<bool> ConversionConflictsAsync(Conversion existing, ConversionInput input, CancellationToken ct) =>
+        Serialize(existing.Definition) != Serialize(input.Definition)
+        || (await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: false, ct))?.Id != existing.SourceModuleId
+        || (await modules.GetByKeyAsync(input.TargetModuleKey, includeChildren: false, ct))?.Id != existing.TargetModuleId;
 
     /// <summary>
     /// 唯讀的一致性比對（升級預覽用，不建不改）：整合被擋下，或已安裝的欄位、事件、檢查和保存的宣告不一致，回原因；一致回 null。
@@ -412,6 +493,10 @@ public class IntegrationReconciler(
         foreach (var c in decl.Checks.Where(c => items.Checks.Contains(c.Code)))
             if (await checks.GetByKeyAsync(c.Code, ct) is { } existing && AppEffectsCodec.ToInput(c, world.Lookups([])).Input is { } input && CheckConflicts(existing, input))
                 return $"itemConflict: 檢查 {c.Code}";
+        foreach (var c in (decl.Conversions ?? []).Where(c => items.Conversions.Contains(c.Code)))
+            if (await conversions.GetByKeyAsync(c.Code, ct) is { } existing && AppFlowInstaller.ConversionInputOf(c, world.IdMap()) is { } input
+                && await ConversionConflictsAsync(existing, input, ct))
+                return $"itemConflict: 轉換 {c.Code}";
         return null;
     }
 
@@ -473,7 +558,8 @@ public class IntegrationReconciler(
         // 夥伴不在（暫停中）：新事件、新檢查的目標可能是停用的夥伴模組，建不起來；不建、不登記，恢復時調和照新宣告補建
         var (present, _) = await PartnersAsync(decl, appList, ct);
         var next = IntegrationItems.Empty;
-        var suspended = new IntegrationSuspendedItems(new List<string>(old.SuspendedActive?.Events ?? []), new List<string>(old.SuspendedActive?.Checks ?? []));
+        var suspended = new IntegrationSuspendedItems(new List<string>(old.SuspendedActive?.Events ?? []), new List<string>(old.SuspendedActive?.Checks ?? []),
+            new List<string>(old.SuspendedActive?.Conversions ?? []));
 
         foreach (var f in decl.Fields)
         {
@@ -553,21 +639,48 @@ public class IntegrationReconciler(
             next.Checks.Add(c.Code);
         }
 
+        // 轉換（pb1 TD-06）：同事件與檢查——已登記的改成新宣告（開關保留現值），新的在夥伴在時才建
+        foreach (var c in decl.Conversions ?? [])
+        {
+            var input = AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing);
+            if (input is null) { if (dryRun) continue; return $"unbound: 轉換 {c.Code}：{string.Join("、", missing)}"; }
+            var existing = await conversions.GetByKeyAsync(c.Code, ct);
+            ServiceResult r;
+            if (existing is not null && old.Conversions.Contains(c.Code))
+            {
+                if (dryRun || (!await ConversionConflictsAsync(existing, input, ct) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Conversions.Add(c.Code); continue; }
+                r = await sender.Send(new UpdateConversionRequest(c.Code, input with { Active = existing.Active }), ct);
+            }
+            else if (existing is not null) return $"codeConflict: 轉換代碼 {c.Code} 已被其他來源使用";
+            else if (!present || dryRun) continue;
+            else
+            {
+                r = await sender.Send(new CreateConversionRequest(input with { Active = running && input.Active }), ct);
+                if (!running && input.Active) suspended.Conversions.Add(c.Code);
+            }
+            if (!r.IsSuccess) return $"轉換 {c.Code}：{Describe(r)}";
+            next.Conversions.Add(c.Code);
+        }
+
         if (dryRun) return null;
         // 宣告拿掉的項目只取消登記、不刪（Q4）；事件與檢查一併停用，新舊不會一起觸發（審查 S7）。暫停紀錄只留仍登記的
         var retired = RetiredItems(old, decl);
-        if (retired.Events.Count + retired.Checks.Count > 0) await SetActiveAsync(retired, decl, false, ct);
+        if (retired.Events.Count + retired.Checks.Count + retired.Conversions.Count > 0) await SetActiveAsync(retired, decl, false, ct);
         suspended = new IntegrationSuspendedItems(suspended.Events.Where(next.Events.Contains).Distinct().ToList(),
-            suspended.Checks.Where(next.Checks.Contains).Distinct().ToList());
-        row.ItemsJson = (next with { SuspendedActive = old.SuspendedActive is null && suspended.Events.Count + suspended.Checks.Count == 0 ? null : suspended }).ToJson();
+            suspended.Checks.Where(next.Checks.Contains).Distinct().ToList(), suspended.Conversions.Where(next.Conversions.Contains).Distinct().ToList());
+        row.ItemsJson = (next with
+        {
+            SuspendedActive = old.SuspendedActive is null && suspended.Events.Count + suspended.Checks.Count + suspended.Conversions.Count == 0 ? null : suspended
+        }).ToJson();
         await uow.CommitAsync(ct);
         return null;
     }
 
-    /// <summary>原本登記、新宣告拿掉的事件與檢查（升級時停用，預覽列在影響說明，審查 S7）。</summary>
+    /// <summary>原本登記、新宣告拿掉的事件、檢查與轉換（升級時停用，預覽列在影響說明，審查 S7）。</summary>
     public static IntegrationItems RetiredItems(IntegrationItems old, AppIntegrationDecl decl) => new([],
         old.Events.Where(code => decl.Events.All(e => e.Code != code)).ToList(),
-        old.Checks.Where(code => decl.Checks.All(c => c.Code != code)).ToList());
+        old.Checks.Where(code => decl.Checks.All(c => c.Code != code)).ToList(),
+        old.Conversions.Where(code => (decl.Conversions ?? []).All(c => c.Code != code)).ToList());
 
     private static string? ConfigString(AppIntegrationField f, string name) =>
         f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refTarget", out var t) && t.ValueKind == JsonValueKind.Object

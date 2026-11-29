@@ -19,13 +19,13 @@ public record GetConversionInputsRequest(long RecordId, string ConversionKey) : 
 /// </summary>
 public class GetConversionInputsHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, RecordCreator creator,
-    RequestLocale locale, Common.Localization.IMessageCatalog messages)
+    RequestLocale locale, Common.Localization.IMessageCatalog messages, IntegrationConversionGate integrationGate)
     : IRequestHandler<GetConversionInputsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetConversionInputsRequest request, CancellationToken ct)
     {
         var conversion = await conversions.GetByKeyAsync(request.ConversionKey, ct);
-        if (conversion is not { Active: true }) return ServiceResult.NotFound(ConvertRecordHandler.NotFound);
+        if (conversion is not { Active: true } || !await integrationGate.IsUsableAsync(conversion, ct)) return ServiceResult.NotFound(ConvertRecordHandler.NotFound);
         // 看不到這筆、或它不屬於這個轉換的來源模組，一律和不存在相同（#15），不能拿轉換代碼探測 id 屬於哪個模組
         if (await RecordReadGate.ReadAsync(request.RecordId, records, modules, guard, ct) is not { } seen
             || seen.Record.ModuleId != conversion.SourceModuleId) return RecordReadGate.NotFound();
