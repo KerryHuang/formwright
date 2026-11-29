@@ -154,7 +154,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         partners.Count(p => DemoGeneratedFixture.Text(p, industry) is not null).Should().BeGreaterThanOrEqualTo(10, "CRM 補上產業");
 
         var contacts = await fx.Records(contact);
-        contacts.Should().HaveCount(18, "CRM 十位、進銷存八位");
+        contacts.Should().HaveCount(20, "CRM 十位、進銷存八位，加銷售示範分支的王雅婷、李家豪");
         var rows = new List<int>();
         foreach (var c in contacts)
         {
@@ -164,6 +164,6 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         rows.Should().OnlyContain(n => n >= 1);
         rows.Count(n => n >= 2).Should().BeGreaterThanOrEqualTo(2, "幾位聯絡人換過公司");
 
-        (await fx.Records(contact, "sales01")).Should().HaveCount(18, "業務靠 CRM 貢獻的權限看得到聯絡人");
+        (await fx.Records(contact, "sales01")).Should().HaveCount(20, "業務靠 CRM 貢獻的權限看得到聯絡人");
     }
 }

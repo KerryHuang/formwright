@@ -88,10 +88,9 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Orders_ScopeAndPricing()
     {
         Generated();
-        // 銷售沿用客戶開發的「全部」資料範圍（pb2 設計捨棄 MES 訂單的「本人」範圍）：業務看得到全部訂單，自己建的 20 張
+        // Demo 把業務群組的銷售訂單範圍改成「本人」（積木包預設是全部，pb2 設計 D-19）：業務只看到自己建的 20 張
         var sales01 = await StandardOrders("sales01");
-        sales01.Should().HaveCount(40);
-        sales01.Count(o => o.OwnerUserId == "sales01").Should().Be(20);
+        sales01.Should().HaveCount(20).And.OnlyContain(o => o.OwnerUserId == "sales01");
         (await StandardOrders("manager01")).Should().HaveCount(40);
 
         var schema = (ModuleSchemaResponse)(await fx.As("floor01", new GetModuleSchemaRequest("sales-order"))).Data!;

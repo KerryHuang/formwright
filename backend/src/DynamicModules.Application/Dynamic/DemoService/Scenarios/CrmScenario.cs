@@ -13,6 +13,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 「客戶開發」應用程式的虛構資料：10 家客戶的產業（客戶、聯絡人與品項本身由 <see cref="MasterScenario"/> 建在共用主檔，報價明細取用其中的成品）、
 /// 12 筆潛在客戶（含 2 筆已轉客戶與商機）、
 /// 12 筆商機（六個階段都有）、18 筆活動，以及建在「銷售」的 10 張報價單（草稿、待核准、已退回、已核准；兩張由商機轉出）與 4 張由報價轉出的訂單
+/// （另有示範分支：兩筆商機、一張聯絡人換公司的已核准報價單，見 PlanShowcase）
 /// （有一張報價單只轉了一部分，一張分兩次轉完；轉出的訂單是草稿，由業務確認，生產劇本拿它們開工令）。
 /// 全部走一般的建立、更新、轉換指令，權限、狀態機、帶值照常生效，
 /// 步驟由 sales01、sales02 執行，核准與取消由 manager01 執行。人名、公司、電話、Email 全是虛構（Email 一律 example.com）。
@@ -290,7 +291,7 @@ public sealed class CrmScenario : IDemoScenario
                 plan.Update(order, at, rep, $"報價單 {i + 1} 轉出的訂單確認", Status("order", "confirmed"));
                 if (lines == orders[^1] && orderEnd is not null)
                 {
-                    foreach (var step in OrderPath(orderEnd))
+                    foreach (var step in OrderPath(orderEnd, rep))
                     {
                         var (target, who) = step;
                         at = After(at);
@@ -306,13 +307,86 @@ public sealed class CrmScenario : IDemoScenario
                 }
             }
         }
+
+        PlanShowcase(plan, customers);
     }
 
-    /// <summary>訂單狀態路徑：已確認 → 已出貨 → 已完成，或已確認 → 已取消（取消只有主管能做）。</summary>
-    private static IEnumerable<(string Status, string User)> OrderPath(string end) => end switch
+    /// <summary>
+    /// 示範分支（pb2 設計 D-19），留給走查操作、不在劇本裡轉換：兩筆 sales01 的商機（一筆在提案報價可轉報價、一筆在需求確認不能轉），
+    /// 以及一張已核准、聯絡人之後換了公司的報價單。排在情境最後，前面資料的亂數序列不受影響。
+    /// </summary>
+    private static void PlanShowcase(DemoPlan plan, IReadOnlyList<DemoRecord> customers)
     {
-        "shipped" => [("shipped", "sales01")],
-        "completed" => [("shipped", "sales01"), ("completed", "sales01")],
+        var today = plan.Today;
+        const string rep = "sales01";
+        var customer = customers.Single(c => (string)c.Facts["name"]! == MasterScenario.ShowcaseCompany);
+        var newCompany = customers.Single(c => (string)c.Facts["name"]! == MasterScenario.ShowcaseNewCompany);
+        DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
+
+        (string Name, DemoRecord Customer, string[] Path, int Amount)[] opportunities =
+        [
+            ($"{MasterScenario.ShowcaseCompany} 產線擴充", customer, ["qualification", "proposal"], 760000),
+            ($"{MasterScenario.ShowcaseNewCompany} 試產評估", newCompany, ["qualification"], 180000)
+        ];
+        foreach (var (name, company, path, amount) in opportunities)
+        {
+            var at = plan.At(today.AddDays(-6));
+            var opp = plan.Create("crm-opportunity", at, rep, $"商機 {name} 建立", ctx => Create(ctx, "opportunity",
+                ("name", name), ("customer", company.Id), ("stage", ctx.Crm!.Opt("opportunity", "prospecting")),
+                ("amount", (decimal)amount), ("closeDate", Iso(today.AddDays(30))), ("owner", rep)));
+            foreach (var stage in path)
+            {
+                at = After(at);
+                plan.Update(opp, at, rep, $"商機 {name} → {stage}", (ctx, r) =>
+                    new UpdateRecordRequest(r.Id, ctx.Crm!.Values("opportunity", ("stage", ctx.Crm.Opt("opportunity", stage))), r.RowVersion));
+            }
+        }
+
+        var contact = plan.Records.GetValueOrDefault(MasterScenario.ShowcaseContactModule, [])
+            .SingleOrDefault(c => (string)c.Facts["name"]! == MasterScenario.ShowcaseMover);
+        if (contact is null) return;
+        var item = MasterScenario.ItemByNo(plan, MasterScenario.ShowcaseItemNo);
+        var created = plan.At(today.AddDays(-6));
+        var quote = plan.Create("sales-quote", created, rep, "示範報價單（聯絡人之後換公司）建立", ctx => new CreateRecordRequest(
+            ctx.Sales!.Ids.ModuleKeys["quote"],
+            ctx.Sales.Values("quote", ("customer", customer.Id), ("contact", contact.Id), ("quoteDate", Iso(DateOnly.FromDateTime(created))),
+                ("validUntil", Iso(DateOnly.FromDateTime(created).AddDays(30))), ("owner", rep), ("remark", "六角螺絲試用一盒")),
+            Details: new Dictionary<string, List<DetailRowInput>>
+            {
+                [ctx.Sales.Ids.ModuleKeys["quote-line"]] =
+                    [new DetailRowInput(null, ctx.Sales.Values("quote-line", ("item", item.Id), ("qty", 1m)), null)]
+            }));
+        var t = After(created);
+        plan.Refresh(quote, t, rep, "示範報價單重讀");
+        t = After(t, 0);
+        plan.Update(quote, t, rep, "示範報價單送核准", Status("quote", "pending"));
+        t = After(t);
+        plan.Update(quote, t, Manager, "示範報價單核准", Status("quote", "approved"));
+
+        t = After(t);
+        plan.Update(contact, t, rep, $"聯絡人 {MasterScenario.ShowcaseMover} 換公司", (ctx, r) =>
+        {
+            var m = ctx.Masters!;
+            var employment = m.Ids.ModuleKeys[MasterScenario.EmploymentSymbol];
+            var (id, rowVersion) = r.DetailRows[employment][0];
+            return new UpdateRecordRequest(r.Id, m.Values(MasterScenario.ContactSymbol, ("partner", newCompany.Id)), r.RowVersion,
+                new Dictionary<string, List<DetailRowInput>>
+                {
+                    [employment] =
+                    [
+                        new DetailRowInput(id, m.Values(MasterScenario.EmploymentSymbol, ("endDate", Iso(today.AddDays(-4)))), rowVersion),
+                        new DetailRowInput(null, m.Values(MasterScenario.EmploymentSymbol,
+                            ("partner", newCompany.Id), ("title", "採購經理"), ("startDate", Iso(today.AddDays(-3)))), null)
+                    ]
+                });
+        });
+    }
+
+    /// <summary>訂單狀態路徑：已確認 → 已出貨 → 已完成（訂單的負責業務推進），或已確認 → 已取消（取消只有主管能做）。</summary>
+    private static IEnumerable<(string Status, string User)> OrderPath(string end, string rep) => end switch
+    {
+        "shipped" => [("shipped", rep)],
+        "completed" => [("shipped", rep), ("completed", rep)],
         "cancelled" => [("cancelled", Manager)],
         _ => []
     };

@@ -17,6 +17,17 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     public const string ItemModule = "item", StyleModule = "style";
     public const string ItemSymbol = "item/item", StyleSymbol = "item/style";
 
+    /// <summary>
+    /// 銷售示範分支（pb2 設計 D-19）用的兩位聯絡人放在這個代號底下，不混進其他情境輪流取用的 <see cref="ContactModule"/>；
+    /// 客戶開發的劇本讓 <see cref="ShowcaseMover"/> 在報價之後換到 <see cref="ShowcaseNewCompany"/>。
+    /// </summary>
+    public const string ShowcaseContactModule = "contact-showcase";
+    public const string ShowcaseMover = "王雅婷", ShowcaseColleague = "李家豪";
+    public const string ShowcaseCompany = "晨曦機械", ShowcaseNewCompany = "遠見電子";
+
+    /// <summary>銷售走查指定的品項（示範單價 120、單位「盒」）。</summary>
+    public const string ShowcaseItemNo = "A-100";
+
     public string Key => "master";
     public int Seed => 20261110;
 
@@ -112,7 +123,8 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         new("FL-07", "法蘭", "finished", "pcs", 320, 210, Made), new("HP-08", "散熱板", "finished", "pcs", 450, 290, Made),
         new("BR-09", "固定支架", "finished", "pcs", 90, 58, Made),
         new("SV-001", "安裝服務", "", "式", 3000, 1800, Sold, Service: true), new("SV-002", "運費", "", "式", 500, 350, Sold, Service: true),
-        new("SV-003", "保固延長", "", "年", 2400, 1200, Sold, Service: true)
+        new("SV-003", "保固延長", "", "年", 2400, 1200, Sold, Service: true),
+        new(ShowcaseItemNo, "六角螺絲", "part", "盒", 120, 80, [DemoCatalog.SalesAppId])
     ];
 
     /// <summary>某個應用程式用的品項（依 <see cref="Items"/> 的順序）；那個應用程式沒開時是空的。</summary>
@@ -192,6 +204,34 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
 
         if (apps.Contains(DemoCatalog.CrmAppId) && Needs[DemoCatalog.CrmAppId].Contacts) PlanCrmContacts(plan, partners);
         PlanItems(plan, apps);
+        if (apps.Contains(DemoCatalog.SalesAppId)) PlanShowcaseContacts(plan, partners.Values);
+    }
+
+    /// <summary>銷售示範分支的聯絡人：一位掛在報價客戶底下（之後換公司），一位本來就在另一家公司；各一筆任職經歷。</summary>
+    private static void PlanShowcaseContacts(DemoPlan plan, IEnumerable<DemoRecord> partners)
+    {
+        var today = plan.Today;
+        var byName = partners.ToDictionary(p => (string)p.Facts["name"]!);
+        var no = 20;
+        foreach (var (name, companyName) in new[] { (ShowcaseMover, ShowcaseCompany), (ShowcaseColleague, ShowcaseNewCompany) })
+        {
+            if (!byName.TryGetValue(companyName, out var company)) continue;
+            var n = no++;
+            var record = plan.Create(ShowcaseContactModule, plan.At(today.AddDays(-60)), "sales01", $"聯絡人 {companyName} {name} 建立", ctx =>
+            {
+                var m = ctx.Masters!;
+                return new CreateRecordRequest(m.Ids.ModuleKeys[ContactSymbol], m.Values(ContactSymbol,
+                        ("name", name), ("partner", company.Id), ("title", "採購經理"),
+                        ("phone", $"0912-555-{100 + n * 7:000}"), ("email", $"contact{n}@example.com")),
+                    Details: new Dictionary<string, List<DetailRowInput>>
+                    {
+                        [m.Ids.ModuleKeys[EmploymentSymbol]] = [new DetailRowInput(null, m.Values(EmploymentSymbol,
+                            ("partner", company.Id), ("title", "採購經理"), ("startDate", Iso(today.AddYears(-3)))), null)]
+                    });
+            });
+            record.Facts["name"] = name;
+            record.Facts["partner"] = company;
+        }
     }
 
     /// <summary>客戶開發的聯絡人：掛在客戶開發的客戶公司下；幾位換過公司，任職經歷有兩筆以上。</summary>

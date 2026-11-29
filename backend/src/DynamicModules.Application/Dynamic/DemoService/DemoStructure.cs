@@ -85,8 +85,8 @@ public sealed class DemoStructure(
             if (!app.Result.IsSuccess) return (null, Fail($"開啟積木包 {appId}", app.Result));
             opened[appId] = app.Ids!;
         }
-        if (await GrantSalesOrderReadAsync(opened[DemoCatalog.SalesAppId], groupIds, ct) is { } grantFailed)
-            return (null, Fail("補銷售訂單的讀取權限", grantFailed));
+        if (await AdjustSalesOrderPermissionsAsync(opened[DemoCatalog.SalesAppId], groupIds, ct) is { } grantFailed)
+            return (null, Fail("調整銷售訂單的權限", grantFailed));
 
         opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
         var ids = opened[DemoCatalog.ProductionAppId];
@@ -155,10 +155,14 @@ public sealed class DemoStructure(
     }
 
     /// <summary>
-    /// 品保、現場開品質異常要選訂單：替 Demo 的 qa、floor 群組各補一列銷售訂單的唯讀權限（不看價；明細跟隨表頭）。
+    /// 銷售訂單開啟後以「客戶」身分改兩件事（明細跟隨表頭）：
+    /// <list type="bullet">
+    /// <item>品保、現場開品質異常要選訂單：替 Demo 的 qa、floor 群組各補一列唯讀權限（不看價）；</item>
+    /// <item>業務群組的資料範圍改成「本人」（積木包預設是全部，pb2 設計 D-19）：示範同一張報表、儀表板依權限數字不同，也示範客戶自己改設定。</item>
+    /// </list>
     /// 模組權限存檔是整份取代，先讀出現有的群組列、欄位權限與選項範圍再合併送出，不蓋掉開啟時建的業務、主管、查詢三列。
     /// </summary>
-    private async Task<ServiceResult?> GrantSalesOrderReadAsync(TemplateIdMap sales, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+    private async Task<ServiceResult?> AdjustSalesOrderPermissionsAsync(TemplateIdMap sales, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
     {
         var key = sales.ModuleKeys["order"];
         var read = await sender.Send(new PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(key), ct);
@@ -166,7 +170,9 @@ public sealed class DemoStructure(
         var current = (PermissionService.Data.ModulePermissionsResponse)read.Data!;
         var added = new[] { "qa", "floor" }.Select(g => groupIds[g]).ToHashSet();
         var readOnly = new PermissionService.Data.PrivilegesDto(true, false, false, false, false, false, false);
+        var salesGroup = groupIds["sales"];
         var groups = current.Groups.Where(g => !added.Contains(g.GroupId))
+            .Select(g => g.GroupId == salesGroup ? g with { Scope = Domain.Entities.Dynamic.DataScope.Own } : g)
             .Concat(added.Select(id => new PermissionService.Data.GroupPermissionDto(id, readOnly, Domain.Entities.Dynamic.DataScope.All))).ToList();
         var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
             new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);

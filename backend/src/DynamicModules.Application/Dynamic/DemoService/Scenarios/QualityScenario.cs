@@ -62,7 +62,7 @@ public sealed class QualityScenario : IDemoScenario
                     ("order", order.Id), ("reportDate", Iso(date)), ("kind", ctx.Opt("quality", kind)),
                     ("cause", ctx.Opt("quality", cause)), ("severity", ctx.Opt("quality", severity)),
                     ("status", ctx.Opt("quality", "open")))));
-            // 訂單的品質異常筆數重算會換訂單的 RowVersion，訂單後面還有推進步驟
+            // 訂單後面還有推進步驟，重讀一次拿最新的 RowVersion（這一步也固定了時間軸的順序）
             plan.Refresh(order, createdAt, "admin", $"{label} 重讀訂單");
 
             if (status == "open") continue;

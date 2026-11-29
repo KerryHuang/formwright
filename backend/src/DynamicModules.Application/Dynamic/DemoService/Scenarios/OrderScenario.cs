@@ -33,6 +33,11 @@ public sealed class OrderScenario : IDemoScenario
     /// <summary>第 3、17 張改成取消。</summary>
     private static readonly int[] Cancelled = [2, 16];
 
+    /// <summary>
+    /// 走查用的晨曦機械草稿訂單（pb2 設計 D-19）：第 39 張，sales01 建立、距今 3 天。只換客戶，不多抽亂數。
+    /// </summary>
+    private const int ShowcaseDraft = Count - 2;
+
     private sealed record Line(string ItemNo, string ItemName, string Unit, int Qty, int Price);
 
     public void Plan(DemoPlan plan)
@@ -52,6 +57,7 @@ public sealed class OrderScenario : IDemoScenario
             var status = statuses[i];
             var creator = i % 2 == 0 ? "sales01" : "sales02";
             var customer = customers[rnd.Next(1, 9) - 1];
+            if (i == ShowcaseDraft) customer = customers.Single(c => (string)c.Facts["name"]! == MasterScenario.ShowcaseCompany);
             var due = overdue.Contains(i) ? date.AddDays(7) : date.AddDays(rnd.Next(7, 46));
             var lines = Enumerable.Range(0, rnd.Next(1, 7)).Select(_ =>
             {

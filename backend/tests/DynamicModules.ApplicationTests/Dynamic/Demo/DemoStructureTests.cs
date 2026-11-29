@@ -105,7 +105,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
     }
 
     /// <summary>
-    /// U21 與 §11.2 pkg1b、pkg1d2 的示範路徑：CRM 有新版，預覽列出各分類與往來對象的主檔段；銷售有新版，只有列印範本「報價單」（pb2 從客戶開發搬過來）；
+    /// U21 與 §11.2 pkg1b、pkg1d2 的示範路徑：CRM 有新版，預覽列出各分類與往來對象的主檔段；銷售有新版，可勾的只有列印範本「報價單」（pb2 從客戶開發搬過來），另列出 Demo 改過的業務訂單範圍（只有客戶改）；
     /// 進銷存自己已是最新、只有主檔段。
     /// </summary>
     [Fact]
@@ -141,8 +141,11 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         ShouldListOnlyThePartnerLabel(preview);
 
         var sales = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.SalesAppId, new UpgradeBody(null, null)))).Data!;
-        sales.Items.Should().ContainSingle("示範之外不能有假差異").Which.Should().Match<UpgradeItemResponse>(i =>
-            i.Id == $"printTemplate:{DemoOldCrm.ShortenedTemplate}" && i.Category == "newOnly" && i.Applicable && i.DefaultSelected, "本文少一行，只有新版改（pkg1d1b）");
+        sales.Items.Should().HaveCount(2, "示範之外不能有假差異");
+        sales.Items.Should().ContainSingle(i => i.Id == $"printTemplate:{DemoOldCrm.ShortenedTemplate}").Which.Should()
+            .Match<UpgradeItemResponse>(i => i.Category == "newOnly" && i.Applicable && i.DefaultSelected, "本文少一行，只有新版改（pkg1d1b）");
+        sales.Items.Should().ContainSingle(i => i.Id == "permission:order:2").Which.Should()
+            .Match<UpgradeItemResponse>(i => i.Category == "customerOnly" && !i.Applicable, "Demo 把業務的訂單範圍改成本人（D-19）：升級不會蓋掉客戶的設定");
         sales.Blockers.Should().BeEmpty();
         ShouldListOnlyThePartnerLabel(sales);
 
@@ -187,7 +190,8 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
             row.Privileges.Should().Be(new PrivilegesDto(true, false, false, false, false, false, false), key);
             row.Scope.Should().Be(DataScope.All, key);
         }
-        op.Groups.Single(g => g.GroupId == groups["sales"]).Scope.Should().Be(DataScope.All, "沿用客戶開發的全部範圍（pb2 設計捨棄 MES 訂單的本人範圍）");
+        op.Groups.Single(g => g.GroupId == groups["sales"]).Scope.Should().Be(DataScope.Own, "Demo 改成本人（積木包預設全部，pb2 設計 D-19）");
+        op.Groups.Single(g => g.GroupId == groups["sales-manager"]).Scope.Should().Be(DataScope.All);
         op.Groups.Single(g => g.GroupId == groups["sales"]).Privileges.Pricing.Should().BeTrue();
         op.Groups.Single(g => g.GroupId == groups["sales-manager"]).Privileges.Delete.Should().BeTrue();
         op.Groups.Single(g => g.GroupId == groups["planner"]).Privileges.Should().Be(new PrivilegesDto(true, false, false, false, true, false, false), "銷售查詢對到生管");

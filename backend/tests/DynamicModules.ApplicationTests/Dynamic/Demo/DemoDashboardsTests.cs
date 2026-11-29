@@ -89,7 +89,7 @@ public class DemoDashboardsTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task SalesOne_vs_SalesManager_SameDashboard_OrderCard_SameNumbers_SalesScopeIsAll()
+    public async Task SalesOne_vs_SalesManager_SameDashboard_DifferentNumbers()
     {
         fx.Generated();
         var sales = (await Stored()).Single(d => d.NameI18n.Resolve("zh-TW") == DemoDashboards.Sales);
@@ -100,9 +100,8 @@ public class DemoDashboardsTests(DemoGeneratedFixture fx)
 
         manager.State.Should().Be("ok");
         one.State.Should().Be("ok");
-        // pb2 設計：銷售沿用客戶開發的「全部」資料範圍（捨棄 MES 訂單的本人範圍），訂單卡片兩人數字相同；
-        // 業務與主管數字不同的示範改由「各負責人負載」卡片呈現（見下一個測試）
-        one.Total!.Values.First().Should().Be(manager.Total!.Values.First()!.Value);
+        // Demo 把業務群組的銷售訂單範圍改成「本人」（積木包預設是全部，pb2 設計 D-19）
+        one.Total!.Values.First().Should().BeLessThan(manager.Total!.Values.First()!.Value);
     }
 
     /// <summary>kr3 Q4：業務儀表板底部放內建報表「各負責人負載」；業務主管看到整個部門，業務一只看到自己。</summary>

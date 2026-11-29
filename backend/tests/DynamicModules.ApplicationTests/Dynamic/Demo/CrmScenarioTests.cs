@@ -82,10 +82,10 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
             .Select(o => o.Id).ToHashSet();
         var orders = (await Documents("sales-order")).Where(o => converted.Contains(o.Id)).ToList();
         foreach (var documents in new[] { quotes, orders })
-        {
             documents.Should().Contain(d => d.Contact != null).And.Contain(d => d.Contact == null);
-            documents.Where(d => d.Contact != null).Should().OnlyContain(d => companyOf[d.Contact!.Value] == d.Customer);
-        }
+        orders.Where(d => d.Contact != null).Should().OnlyContain(d => companyOf[d.Contact!.Value] == d.Customer);
+        // pb2 示範分支（D-19）：恰好一張報價單的聯絡人在報價之後換了公司（轉訂單時留白並提示）
+        quotes.Where(d => d.Contact != null && companyOf[d.Contact.Value] != d.Customer).Should().ContainSingle();
         foreach (var order in (await fx.Records("sales-order")).Where(o => converted.Contains(o.Id)))
             orders.Single(o => o.Id == order.Id).Contact.Should().Be(quotes.Single(q => q.Id == order.Values[source]!.Value.GetInt64()).Contact);
     }

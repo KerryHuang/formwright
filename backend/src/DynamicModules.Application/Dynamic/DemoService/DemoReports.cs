@@ -5,7 +5,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
-/// Demo 的示範報表定義：每個情境至少兩張，分享給該情境的主管群組；訂單狀態分布另分享給業務（pb2 起銷售訂單的資料範圍是全部，業務與主管數字相同）；各客戶訂單金額另分享給現場人員，示範沒有金額權限時整張無權限。名稱四語（th、vi 為機器翻譯，待母語者校對）；繁中名稱是衝突檢查（<see cref="DemoPreflight"/>）與儀表板卡片引用的依據。
+/// Demo 的示範報表定義：每個情境至少兩張，分享給該情境的主管群組；訂單狀態分布另分享給業務（Demo 把業務的銷售訂單範圍改成本人，同一張報表數字比主管小）；各客戶訂單金額另分享給現場人員，示範沒有金額權限時整張無權限。名稱四語（th、vi 為機器翻譯，待母語者校對）；繁中名稱是衝突檢查（<see cref="DemoPreflight"/>）與儀表板卡片引用的依據。
 /// module 參數與欄位引用用範本的模組代號（不是 Module.Key），對照取自 <see cref="Spec.AppId"/> 那個應用程式（訂單在銷售，其他在生產）。日期區間的天數涵蓋各情境產生的資料跨度（訂單 79 天、報修 90 天、保養 180 天、品質異常 60 天）。
 /// </summary>
 public static class DemoReports
