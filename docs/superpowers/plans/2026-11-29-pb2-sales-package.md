@@ -55,7 +55,7 @@
 - [ ] **Step 2:** `git mv` 兩檔、改 manifest、模組 key、群組名、貢獻區塊。
 - [ ] **Step 3:** 改 Demo 常數、儀表板名、註解、所有測試與前端 fixtures。
 - [ ] **Step 4:** 跑：ApplicationTests `--filter "FullyQualifiedName~Dynamic"`；WebAPITests 逐類跑清單內的類（`AppsApiTests`、`AppCombinationTests`、`BuiltInAppsMasterTests`、`BuiltInAppsRuntimeTests`、`AppUpgrade*`、`AppBaselineTests`、`AppTemplateKindTests`、`MesInventoryIntegrationTests`、`MesItemMasterTests`、`MesAppTests`、`MesFlowTests`、`CrmMasterTests`、`CrmSalesAppTests`、`CrmDesignCaseAppTests`、`ItemMasterTests`、`BuiltInMasterRoundTripTests`、`AppTaskToggleTests`、`AppUpgradeLabelTests`、`DemoDataApiTests`、`SharedMasterPackages` 相關）；前端兩個 spec＋typecheck。全綠。
-- [ ] **Step 5:** `grep -rn '"crm-sales"\|"mes"\|mes-workorder\|mes-wo-op\|mes-report' backend frontend shared` 0 筆；`grep -n 'CRM\|MES' backend/apps/crm.app.json backend/apps/production.app.json` 0 筆（大寫字樣都改成一般名稱；`crm-`、`mes-` 小寫代號不算）。commit `refactor(積木包): CRM 與銷售改名客戶開發 crm、MES 改名生產 production`。
+- [ ] **Step 5:** `grep -rn '"crm-sales"\|"mes"\|mes-workorder\|mes-wo-op\|mes-report[^-]' backend frontend shared` 0 筆（`mes-report-progress` 這類事件、檢查代號不改）；`grep -n 'CRM\|MES' backend/apps/crm.app.json backend/apps/production.app.json` 0 筆（大寫字樣都改成一般名稱；`crm-`、`mes-` 小寫代號不算）。commit `refactor(積木包): CRM 與銷售改名客戶開發 crm、MES 改名生產 production`。
 
 ### Task 2: 銷售積木包成立、整合、Demo 跟上（D-03～D-10、D-18、TD-04、D-19 的基本改寫；PB2-02 後端、03～14 後端、26 後端、27、28）
 
@@ -74,7 +74,7 @@
 - Modify: `backend/apps/production.app.json`：刪 `mes-order`、`mes-order-line`、`mes-quote`、`mes-quote-line`、`mes-quote-to-order`、對它們的權限、往來對象貢獻的欄位（區塊只留權限）；`workorder.order` 與 `quality.order` 從基本欄位改成整合 `from-sales` 的整合欄位（D-07：`with: [{ id: "sales", modules: ["order"] }]`、`onPartnerClosed: "skip"`；`workorder.order`「來源訂單」isFilterable＋showInList，`quality.order`「訂單」showInList；**不帶 fill**，D-08）；品質異常兩個檢視「全部品質異常」「未結案的重大異常」的 columns 拿掉 `order`（整合欄位不在模組 fields，`TemplateValidator.cs:156` 會擋；改靠 showInList）；其他引用被刪模組或 `order` 的彙總、規則、檢視、報表、列印、欄位權限一併清掉
 - Modify: Demo（本 task 結束時 Demo 測試要綠）：
   - `DemoCatalog.SalesAppId = "sales"`；開啟順序 客戶開發、銷售、生產、進銷存、品質檢驗、活動報名
-  - `DemoStructure`：銷售群組 `sales→sales`、`manager→sales-manager`、`viewer→planner`；開啟後替 Demo 的 `qa`、`floor` 群組各補一列銷售訂單與訂單明細唯讀（不看價）的模組權限；銷售也以推導舊版開啟
+  - `DemoStructure`：銷售群組 `sales→sales`、`manager→sales-manager`、`viewer→planner`；開啟後替 Demo 的 `qa`、`floor` 群組各補一列銷售訂單與訂單明細唯讀（不看價）的模組權限（模組權限存檔是整份取代，先讀出現有各列再合併送出，不能蓋掉 `sales`、`manager`、`viewer`）；銷售也以推導舊版開啟
   - `DemoOldCrm`：照常推導舊版客戶開發（拿掉列印範本那一項，`printTemplates` 鍵可能不存在要容忍）；新增 `DeriveSales`：列印範本 `quote-sheet` 本文少最後一行備註、版號減一；`DemoStructureTests.cs:128` 的更新項斷言改成銷售含 `printTemplate:quote-sheet`
   - `OrderScenario`：改建銷售訂單，狀態對照 `draft/confirmed/shipping/closed/cancel` → `draft/confirmed/shipped/completed/cancelled`，`salesRep`→`owner`，已取消的填取消原因；明細欄位改 `item`、`itemName` 等
   - `MesQuoteScenario.cs` 刪除；它餵給工令的訂單改由 `CrmScenario` 報價轉出的訂單提供（轉出是草稿，再確認）
@@ -148,6 +148,7 @@
   - PB2-18 種子：在晨曦機械下建聯絡人「王雅婷」（`MasterScenario`；目前 Demo 沒有這筆，活動報名裡同名的與會者屬別家，不要混用）；已核准報價 QT-B（客戶晨曦機械、聯絡人王雅婷、一列 A-100 數量 1）；之後把王雅婷改屬遠見電子。**不在種子裡轉訂單**（留給走查）
   - 品項 A-100「六角螺絲」、單位「盒」、參考售價 120 要存在（沒有就在 `MasterScenario` 補）
   - 更新頁：Task 2 的 `DeriveSales` 已讓銷售顯示有新版；確認客戶開發也仍有新版
+- Modify: `docs/demo.md`（Demo 劇本裡的 CRM、MES、舊選單說明改新名稱與新邊界；改完拿掉手冊 §22 標題前為舊錨點保留的 `<a id>`）、前端 `DemoDataPage.vitest.spec.ts` 跟著 `demoData.description` 改
 - Modify: `shared/i18n/{zh-TW,en-US,th,vi}/ui.json` 的 `demoData.description`：改成開啟的實際積木包（客戶開發、銷售、生產、進銷存、品質檢驗、活動報名），不寫 CRM、MES、不寫錯的數量；維持單行 JSON
 - Test: `backend/tests/DynamicModules.ApplicationTests/Dynamic/Demo/`：`Demo_HasOpportunitiesForConversionCases`、`Demo_HasQuoteWhoseContactChangedCompany`、`Demo_OrdersForCancelCases`、`Demo_ProcessesSeeded`（九道、組裝 1.5）、`Demo_SalesAndCrmHaveUpgrades`（PB2-25：兩者都有新版，銷售更新項含列印範本「報價單」）
 
