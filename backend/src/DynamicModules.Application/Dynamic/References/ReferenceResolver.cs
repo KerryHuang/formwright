@@ -3,6 +3,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes.Handlers;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 
@@ -23,38 +24,48 @@ public class ReferenceResolver(
     /// <summary>鍵是 Record.Id，內層鍵是參照欄位 key；只含使用者看得到且有值的參照欄位。</summary>
     public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
         Module module, EffectivePermissions perms, IReadOnlyList<Record> rows, CancellationToken ct) =>
-        ResolveAsync(module, perms, rows, async (target, c) => (await guard.AuthorizeAsync(target, PermissionAction.Read, c)).Permissions, ct);
+        ResolveCoreAsync(module, perms, rows, async (target, c) => (await guard.AuthorizeAsync(target, PermissionAction.Read, c)).Permissions,
+            async (parent, child, c) => (await guard.AuthorizeDetailAsync(parent, child, PermissionAction.Read, c)).Permissions, ct);
 
     /// <summary>
     /// 同上，但被參照模組的讀取權由呼叫端判斷（回 null＝沒有讀取權）：給不能用目前使用者判斷的路徑，
     /// 例如通知節點以收件人的身分判斷（fg5 U-f）。Restricted 的規則不變。
     /// </summary>
-    public async Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
+    /// <remarks>明細追溯（lineTrace）在這條路徑一律 Restricted：呼叫端只判斷模組讀取權，判斷不了對來源明細的權限（fail closed）。</remarks>
+    public Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveAsync(
         Module module, EffectivePermissions perms, IReadOnlyList<Record> rows,
-        Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct)
+        Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess, CancellationToken ct) =>
+        ResolveCoreAsync(module, perms, rows, readAccess, null, ct);
+
+    private async Task<IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>>> ResolveCoreAsync(
+        Module module, EffectivePermissions perms, IReadOnlyList<Record> rows,
+        Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess,
+        Func<Module, Module, CancellationToken, Task<EffectivePermissions?>>? detailAccess, CancellationToken ct)
     {
         var result = new Dictionary<long, Dictionary<string, ReferenceInfo>>();
         var fields = module.Blocks.SelectMany(b => b.Fields)
             .Where(f => f is { Type: FieldType.Reference, Config.RefTarget: not null } && perms.CanSee(f)).ToList();
         if (fields.Count == 0 || rows.Count == 0) return result;
 
-        // (目標, 記錄, 欄位 key, 參照鍵)
-        var refs = new List<(ReferenceTarget Target, long RecordId, string FieldKey, string Key)>();
+        // (目標, 是否明細追溯, 記錄, 欄位 key, 參照鍵)
+        var refs = new List<(ReferenceTarget Target, bool LineTrace, long RecordId, string FieldKey, string Key)>();
         foreach (var row in rows)
         {
             var values = RecordValueProcessor.Parse(row.ValuesJson);
             foreach (var f in fields)
                 if (values.TryGetValue(f.Key, out var v) && v is { ValueKind: not System.Text.Json.JsonValueKind.Null } value
                     && ReferenceHandler.KeyOf(value) is { } key)
-                    refs.Add((f.Config.RefTarget!, row.Id, f.Key, key));
+                    refs.Add((f.Config.RefTarget!, f.Config.Relation == ReferenceRelation.LineTrace, row.Id, f.Key, key));
         }
 
-        foreach (var group in refs.GroupBy(r => r.Target))
+        foreach (var group in refs.GroupBy(r => (r.Target, r.LineTrace)))
         {
             var keys = group.Select(r => r.Key).Distinct().ToList();
-            var infos = group.Key.Kind == ReferenceTarget.EntityKind
-                ? await ResolveEntityAsync(group.Key.Key, keys, ct)
-                : await ResolveModuleAsync(group.Key.Key, keys, readAccess, ct);
+            var infos = group.Key.Target.Kind == ReferenceTarget.EntityKind
+                ? await ResolveEntityAsync(group.Key.Target.Key, keys, ct)
+                : group.Key.LineTrace
+                    ? await ResolveLineTraceAsync(group.Key.Target.Key, keys, readAccess, detailAccess, ct)
+                    : await ResolveModuleAsync(group.Key.Target.Key, keys, readAccess, ct);
             foreach (var r in group)
             {
                 if (!result.TryGetValue(r.RecordId, out var map)) result[r.RecordId] = map = new();
@@ -71,6 +82,44 @@ public class ReferenceResolver(
             : new Dictionary<string, string>();
         return keys.ToDictionary(k => k, k => titles.TryGetValue(k, out var t)
             ? new ReferenceInfo(k, t, ReferenceInfo.Ok) : new ReferenceInfo(k, null, ReferenceInfo.Missing));
+    }
+
+    /// <summary>
+    /// 明細追溯（pb1 設計 D-17）：標題是「來源表頭標題 #列次 · 列標題」，列次見 <see cref="RecordAutoNumbers.LineNoOf"/>。
+    /// 讀者對來源表頭模組沒有 Read（或標題看不到）、對來源明細沒有 Read（或標題看不到）、來源表頭在資料範圍外 → Restricted；
+    /// 列或它的表頭已刪除 → Missing。所有列的表頭一次批次讀。
+    /// </summary>
+    private async Task<Dictionary<string, ReferenceInfo>> ResolveLineTraceAsync(string lineModuleKey, List<string> keys,
+        Func<Module, CancellationToken, Task<EffectivePermissions?>> readAccess,
+        Func<Module, Module, CancellationToken, Task<EffectivePermissions?>>? detailAccess, CancellationToken ct)
+    {
+        var restricted = keys.ToDictionary(k => k, k => new ReferenceInfo(k, null, ReferenceInfo.Restricted));
+        if (detailAccess is null) return restricted;
+        var lineModule = await modules.GetByKeyAsync(lineModuleKey, includeChildren: true, ct);
+        if (!lineModule.IsReadable() || ModuleRelations.DetailFieldOf(lineModule!) is not { } parentField
+            || ModuleRelations.ParentKeyOf(lineModule!) is not { } headerKey) return restricted;
+        var headerModule = await modules.GetByKeyAsync(headerKey, includeChildren: true, ct);
+        if (!headerModule.IsReadable()) return restricted;
+        if (await readAccess(headerModule!, ct) is not { } headerPerms || !headerModule!.TitleVisibleTo(headerPerms)) return restricted;
+        if (await detailAccess(headerModule, lineModule!, ct) is not { } linePerms || !lineModule!.TitleVisibleTo(linePerms)) return restricted;
+
+        var ids = keys.Select(k => long.TryParse(k, out var id) ? id : (long?)null).OfType<long>().ToList();
+        var lines = (await records.ListByIdsAsync(lineModule.Id, ids, ct))
+            .ToDictionary(r => r.Id, r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)));
+        long? HeaderOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values) =>
+            values.TryGetValue(parentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k && long.TryParse(k, out var id) ? id : null;
+        var headerIds = lines.Values.Select(l => HeaderOf(l.Values)).OfType<long>().Distinct().ToList();
+        var headers = (await records.ListExistingAsync(headerModule.Id, headerIds, ct)).ToDictionary(r => r.Id);
+        return keys.ToDictionary(k => k, k =>
+        {
+            if (!long.TryParse(k, out var id) || !lines.TryGetValue(id, out var line)
+                || HeaderOf(line.Values) is not { } headerId || !headers.TryGetValue(headerId, out var header))
+                return new ReferenceInfo(k, null, ReferenceInfo.Missing);
+            if (!RecordReadGate.InScope(headerPerms, header.OwnerUserId) || !RecordReadGate.InScope(linePerms, header.OwnerUserId))
+                return new ReferenceInfo(k, null, ReferenceInfo.Restricted);
+            var lineNo = RecordAutoNumbers.LineNoOf(lineModule, linePerms, id, line.Values);
+            return new ReferenceInfo(k, $"{header.Title} #{lineNo} · {line.Record.Title}", ReferenceInfo.Ok);
+        });
     }
 
     private async Task<Dictionary<string, ReferenceInfo>> ResolveModuleAsync(string moduleKey, List<string> keys,

@@ -59,13 +59,16 @@ public class AddFieldHandler(
 
         if (request.Type == FieldType.Reference)
         {
+            if (FieldRules.CheckLineTrace(config, request.Designer, wasLineTrace: false) is { } badTrace) return badTrace;
             if (config.Relation == ReferenceRelation.Detail)
             {
                 var notDetail = await FieldRules.CheckDetailAsync(module, config, modules, records, ct);
                 if (notDetail is not null) return notDetail;
                 config = config with { Required = true, OnDelete = ReferenceOnDelete.Cascade };
             }
-            var targetOk = await FieldRules.IsValidRefTargetAsync(config.RefTarget, modules, providers, ct);
+            var targetOk = config.Relation == ReferenceRelation.LineTrace
+                ? await FieldRules.IsValidLineTraceTargetAsync(config.RefTarget, modules, ct)
+                : await FieldRules.IsValidRefTargetAsync(config.RefTarget, modules, providers, ct);
             var bad = FieldRules.CheckReference(config, targetOk);
             if (bad is not null) return bad;
         }

@@ -129,10 +129,13 @@ public sealed class TemplateInstantiator(
             map.Blocks[$"{c.Prefix}.{c.BlockCode}"] = ((BlockResponse)added.Data!).Id;
         }
 
-        // 3. 非計算欄位與選項（先不帶預設值、表頭欄位）；4. 計算欄位依跨模組依賴排序
+        // 3. 非計算欄位與選項（先不帶預設值、表頭欄位）；明細追溯排在其他非計算欄位之後，目標模組的表頭欄位建好才算明細模組（D-17）；
+        // 4. 計算欄位依跨模組依賴排序。欄位順序最後由 ReorderFields 照套件排回
         var fieldsByName = KeptFields().ToDictionary(x => TemplateGraph.Qualify(x.M.Code, x.F.Code));
         var computed = graph.ComputedOrder().Where(fieldsByName.ContainsKey).Select(n => fieldsByName[n]);
-        foreach (var (m, b, f) in KeptFields().Where(x => !IsComputed(x.F)).Concat(computed))
+        var plain = KeptFields().Where(x => !IsComputed(x.F)).ToList();
+        foreach (var (m, b, f) in plain.Where(x => !TemplateGraph.IsLineTraceReference(x.F))
+                     .Concat(plain.Where(x => TemplateGraph.IsLineTraceReference(x.F))).Concat(computed))
         {
             var r = await sender.Send(new AddFieldRequest(map.Key(m.Code), map.Blocks[$"{m.Code}.{b.Code}"], f.Type, f.Label,
                 map.Config(m.Code, f, withDefaults: false), ExcludeFromAi: writeAiFlags && f.ExcludeFromAi == true), ct);

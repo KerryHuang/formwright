@@ -5,6 +5,7 @@ using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes.Handlers;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 
@@ -139,9 +140,32 @@ public class ReferenceValidator(
             var key = ReferenceHandler.KeyOf(value);
             if (key is null) continue; // 型別不對，由 ReferenceHandler 回錯
             if (previous is not null && previous.TryGetValue(field.Key, out var prev) && prev is { } p && ReferenceHandler.KeyOf(p) == key) continue;
-            result[field.Id] = await ResolveAsync(field.Config.RefTarget!, field.Config.RefGuard, key, ct);
+            result[field.Id] = field.Config.Relation == ReferenceRelation.LineTrace
+                ? await LineTraceKeysAsync(field, key, ct)
+                : await ResolveAsync(field.Config.RefTarget!, field.Config.RefGuard, key, ct);
         }
         return result;
+    }
+
+    /// <summary>
+    /// 明細追溯（pb1 設計 D-17）的合法鍵：目標是明細模組，不能對它直接 AuthorizeAsync。欄位必須唯讀（使用者送的值照唯讀規則丟掉，
+    /// 只有轉換的系統鍵寫得進去），合法＝該列存在、屬於目標明細模組、它的表頭未刪除；讀取權由轉換 handler 已驗的來源 Read 負責。
+    /// 欄位不是唯讀、目標不是明細模組時沒有合法鍵（fail closed）。
+    /// </summary>
+    private async Task<IReadOnlySet<string>> LineTraceKeysAsync(Field field, string key, CancellationToken ct)
+    {
+        var none = new HashSet<string>();
+        if (!field.Config.ReadOnly || field.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target
+            || !long.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
+            return none;
+        var lineModule = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
+        if (lineModule is null || ModuleRelations.DetailFieldOf(lineModule) is not { } parentField
+            || ModuleRelations.ParentKeyOf(lineModule) is not { } parentKey
+            || await modules.GetByKeyAsync(parentKey, includeChildren: false, ct) is not { } parent) return none;
+        var lines = await records.ListByIdsAsync(lineModule.Id, [id], ct);
+        if (lines.Count == 0 || KeyIn(RecordValueProcessor.Parse(lines[0].ValuesJson), parentField.Key) is not { } headerKey
+            || !long.TryParse(headerKey, out var headerId)) return none;
+        return (await records.ListByIdsAsync(parent.Id, [headerId], ct)).Count > 0 ? new HashSet<string> { key } : none;
     }
 
     private async Task<IReadOnlySet<string>> ResolveAsync(ReferenceTarget target, RefGuardConfig? refGuard, string key, CancellationToken ct)

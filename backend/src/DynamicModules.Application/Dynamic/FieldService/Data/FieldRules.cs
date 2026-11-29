@@ -132,6 +132,25 @@ public static class FieldRules
             _ => false
         };
 
+    /// <summary>明細追溯（pb1 設計 D-17）的目標：存在、獨立且是其他模組明細的模組。一般參照不能指向明細模組，只有明細追溯例外。</summary>
+    public static async Task<bool> IsValidLineTraceTargetAsync(ReferenceTarget? target, IModuleRepository modules, CancellationToken ct) =>
+        target is { Kind: ReferenceTarget.ModuleKind }
+        && await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is { Kind: ModuleKind.Standalone } t && ModuleRelations.IsDetail(t);
+
+    /// <summary>
+    /// 明細追溯的建欄規則（D-17）：設計器不能新增或改成明細追溯（只能由套件或整合宣告）；必須唯讀。不是明細追溯時回 null。
+    /// <paramref name="designer"/> 是設計器送來的請求；<paramref name="wasLineTrace"/> 是修改前已是明細追溯（新增傳 false）。
+    /// </summary>
+    public static ServiceResult? CheckLineTrace(FieldConfig config, bool designer, bool wasLineTrace)
+    {
+        if (config.Relation != ReferenceRelation.LineTrace) return null;
+        if (designer && !wasLineTrace) return InvalidRef("Config.Relation", MessageText.FieldLineTraceDesignerLocked);
+        return config.ReadOnly ? null : InvalidRef("Config.ReadOnly", MessageText.FieldLineTraceReadOnly);
+    }
+
+    private static ServiceResult InvalidRef(string key, string messageKey) =>
+        ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { [key] = [MessageRef.Of(messageKey)] });
+
     /// <summary>參照欄位的目標與刪除方式；targetOk 由 handler 查好。</summary>
     public static ServiceResult? CheckReference(FieldConfig config, bool targetOk)
     {

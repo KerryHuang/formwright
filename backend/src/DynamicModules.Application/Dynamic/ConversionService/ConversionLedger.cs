@@ -7,13 +7,15 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.ConversionService;
 
 /// <summary>
-/// 由目標單據即時算出每個來源明細列已轉多少，不另存計數器，所以目標單據改量、刪除、取消都自動反映。
-/// 路徑：目標表頭（參照來源表頭、未刪除、不在目標狀態機的取消類狀態）→ 目標明細（未刪除）→ 追溯欄位等於來源明細列 Id 的列，加總數量。
-/// 已轉量（剩餘量）只有這一條路徑：<see cref="ConvertedForLinesAsync"/> 也是先找回來源表頭再走 <see cref="ConvertedAsync"/>（pb1 計畫 Task 2）。
+/// 由目標單據即時算出每個來源明細列已轉多少，不另存計數器，所以目標單據改量、刪除、取消都自動反映。佔量的目標表頭：未刪除、不在目標狀態機的取消類狀態。
+/// 兩條路徑依目標明細的追溯欄位決定（pb1 設計 TD-05）：
+/// - 整數追溯：目標表頭（表頭追溯＝來源表頭、佔量）→ 目標明細（未刪除）→ 追溯欄位等於來源明細列 Id 的列，加總數量。
+/// - 明細追溯（lineTrace 參照）：以參照索引直接查追溯欄位等於來源明細列 Id 的目標明細（未刪除），再過濾表頭佔量；不比對表頭追溯。
+/// <see cref="ConvertedAsync"/> 與 <see cref="ConvertedForLinesAsync"/> 在同一種追溯下走同一條路徑，結果一致（pb1 計畫 Task 2、4）。
 /// </summary>
 public class ConversionLedger(IRecordRepository records, IModuleRepository modules)
 {
-    /// <summary>來源表頭已轉出的目標表頭（未刪除，依 Id 遞增），含取消類的；升級計數等既有呼叫端用。</summary>
+    /// <summary>來源表頭已轉出的目標表頭（未刪除，依 Id 遞增），含取消類的；<see cref="ActiveTargetsOfAsync"/> 由它再排除取消類。</summary>
     public async Task<IReadOnlyList<Record>> TargetsOfAsync(Conversion conversion, long sourceId, CancellationToken ct) =>
         (await records.ListByRefAsync(conversion.Definition.Header.SourceFieldId, sourceId.ToString(), ct)).OrderBy(r => r.Id).ToList();
 
@@ -28,11 +30,24 @@ public class ConversionLedger(IRecordRepository records, IModuleRepository modul
             : targets.Where(r => !wf.IsCancelled(RecordValueProcessor.Parse(r.ValuesJson))).ToList();
     }
 
+    /// <summary>目標明細的追溯欄位是明細追溯參照（lineTrace）時走參照索引（TD-05）；否則是整數追溯。</summary>
+    public static bool IsLineTrace(Conversion conversion, Module targetLineModule) =>
+        targetLineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == conversion.Definition.Lines?.SourceLineFieldId)
+            is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace };
+
     /// <summary>每個來源明細列 Id → 已轉數量（沒轉過的不在字典裡）；只算佔量的目標（<see cref="ActiveTargetsOfAsync"/>）。</summary>
     public async Task<Dictionary<long, decimal>> ConvertedAsync(
         Conversion conversion, Module targetModule, Module targetLineModule, long sourceId, CancellationToken ct)
     {
         var lines = conversion.Definition.Lines!;
+        if (IsLineTrace(conversion, targetLineModule))
+        {
+            var sourceLineModule = await modules.GetByKeyAsync(lines.SourceModuleKey, includeChildren: true, ct);
+            if (sourceLineModule is null || ModuleRelations.DetailFieldOf(sourceLineModule) is not { } sourceParent) return [];
+            var sourceLines = (await records.ListByRefAsync(sourceParent.Id, sourceId.ToString(), ct)).Select(r => r.Id).ToList();
+            return await LineTraceConvertedAsync(conversion, targetModule, targetLineModule, sourceLines, ct);
+        }
+
         var detailField = ModuleRelations.DetailFieldOf(targetLineModule)!;
         var fromKey = $"f_{lines.SourceLineFieldId}";
         var qtyKey = $"f_{lines.Quantity.To}";
@@ -49,7 +64,8 @@ public class ConversionLedger(IRecordRepository records, IModuleRepository modul
 
     /// <summary>
     /// 指定來源明細列的已轉數量（給寫入時重驗數量上限用，pb1 Task 3）。和 <see cref="ConvertedAsync"/> 同一條路徑：
-    /// 來源列 → 它的來源表頭（明細的表頭參照）→ <see cref="ConvertedAsync"/> → 只取要的列。已刪除或找不到表頭的來源列不在結果裡。
+    /// 整數追溯時，來源列（一次批次讀）→ 它們的來源表頭（明細的表頭參照）→ 每個表頭一次 <see cref="ConvertedAsync"/> → 只取要的列；
+    /// 明細追溯時直接查參照索引。已刪除或找不到表頭的來源列不在結果裡。
     /// virtual：測試以計數版驗證「寫入沒碰到轉換相關模組時不呼叫帳本」。
     /// </summary>
     public virtual async Task<Dictionary<long, decimal>> ConvertedForLinesAsync(
@@ -60,15 +76,41 @@ public class ConversionLedger(IRecordRepository records, IModuleRepository modul
         var sourceLineModule = await modules.GetByKeyAsync(conversion.Definition.Lines!.SourceModuleKey, includeChildren: true, ct);
         if (sourceLineModule is null || ModuleRelations.DetailFieldOf(sourceLineModule) is not { } parentField) return result;
         var wanted = sourceLineIds.ToHashSet();
-        var headers = new HashSet<long>();
-        foreach (var id in wanted)
-            if (await records.GetAsync(id, ct) is { } line && line.ModuleId == sourceLineModule.Id
-                && NumberOf(RecordValueProcessor.Parse(line.ValuesJson), parentField.Key) is { } header)
-                headers.Add((long)header);
-        foreach (var header in headers.Order())
+        var live = await records.ListByIdsAsync(sourceLineModule.Id, wanted, ct);
+        if (IsLineTrace(conversion, targetLineModule))
+            return await LineTraceConvertedAsync(conversion, targetModule, targetLineModule, live.Select(l => l.Id).ToList(), ct);
+
+        var headers = new SortedSet<long>();
+        foreach (var line in live)
+            if (NumberOf(RecordValueProcessor.Parse(line.ValuesJson), parentField.Key) is { } header) headers.Add((long)header);
+        foreach (var header in headers)
             foreach (var (lineId, qty) in await ConvertedAsync(conversion, targetModule, targetLineModule, header, ct))
                 if (wanted.Contains(lineId)) result[lineId] = qty;
         return result;
+    }
+
+    /// <summary>明細追溯：追溯欄位等於這些來源列的目標明細（未刪除），表頭佔量才算（表頭一次批次讀）。</summary>
+    private async Task<Dictionary<long, decimal>> LineTraceConvertedAsync(
+        Conversion conversion, Module targetModule, Module targetLineModule, IReadOnlyCollection<long> sourceLineIds, CancellationToken ct)
+    {
+        var converted = new Dictionary<long, decimal>();
+        if (sourceLineIds.Count == 0 || ModuleRelations.DetailFieldOf(targetLineModule) is not { } detailField) return converted;
+        var lines = conversion.Definition.Lines!;
+        var fromKey = $"f_{lines.SourceLineFieldId}";
+        var qtyKey = $"f_{lines.Quantity.To}";
+        var rows = (await records.ListByRefKeysAsync(lines.SourceLineFieldId, sourceLineIds.Select(id => id.ToString()).ToList(), ct))
+            .Select(r => RecordValueProcessor.Parse(r.ValuesJson)).ToList();
+        var headerIds = rows.Select(v => NumberOf(v, detailField.Key)).OfType<decimal>().Select(h => (long)h).ToHashSet();
+        var occupying = (await records.ListByIdsAsync(targetModule.Id, headerIds, ct))
+            .Where(h => targetModule.Workflow?.IsCancelled(RecordValueProcessor.Parse(h.ValuesJson)) != true)
+            .Select(h => h.Id).ToHashSet();
+        foreach (var values in rows)
+        {
+            if (NumberOf(values, fromKey) is not { } from || NumberOf(values, detailField.Key) is not { } header
+                || !occupying.Contains((long)header)) continue;
+            converted[(long)from] = converted.GetValueOrDefault((long)from) + (NumberOf(values, qtyKey) ?? 0);
+        }
+        return converted;
     }
 
     /// <summary>

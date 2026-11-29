@@ -102,9 +102,12 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         var to = ActiveFields(targetLine);
 
         var fillTargets = FillTargets(targetLine);
+        // 追溯欄位：唯讀整數，或指向來源明細模組的明細追溯參照（pb1 設計 D-01、D-17）
         var trace = to.GetValueOrDefault(lines.SourceLineFieldId);
-        if (trace is not { Type: FieldType.Integer } || !trace.Config.ReadOnly)
-            Err("definition.lines.sourceLineFieldId", "必須是目標明細上、設為唯讀的整數欄位（存來源明細列的 Id）");
+        var lineTrace = trace is { Type: FieldType.Reference, Config: { Relation: ReferenceRelation.LineTrace, RefTarget: { Kind: ReferenceTarget.ModuleKind } rt } }
+                        && rt.Key == sourceLine.Key;
+        if (trace is null || !trace.Config.ReadOnly || !(trace.Type == FieldType.Integer || lineTrace))
+            Err("definition.lines.sourceLineFieldId", "必須是目標明細上、設為唯讀的整數欄位（存來源明細列的 Id），或指向來源明細模組的明細追溯欄位");
         else if (fillTargets.Contains(trace.Id))
             Err("definition.lines.sourceLineFieldId", FillTargetMessage);
         else traceKeys.Add(trace.Id);

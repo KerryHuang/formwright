@@ -94,6 +94,8 @@ public class ConversionQuantityStage(
         var qtyKey = $"f_{lines.Quantity.To}";
         var sourceQtyKey = $"f_{lines.Quantity.From}";
         var headerTraceKey = $"f_{conversion.Definition.Header.SourceFieldId}";
+        // 明細追溯（lineTrace）的帳本不比對表頭追溯（TD-05），貢獻也照同一條件算
+        var lineTrace = ConversionLedger.IsLineTrace(conversion, targetLine);
 
         // 1. 受影響的目標列：日誌裡的目標明細，加上取消類歸屬、刪除、來源追溯有變化的目標表頭底下（資料庫目前）的所有明細；依列 Id 去重，日誌優先
         var rows = new Dictionary<long, State>();
@@ -154,7 +156,7 @@ public class ConversionQuantityStage(
                 if (ConversionLedger.NumberOf(row.Values, targetParent.Key) is not { } headerId) return 0;
                 var header = await HeaderAsync((long)headerId, before);
                 if (header is null || !Occupies(target, header.Values, header.Deleted)
-                    || ConversionLedger.NumberOf(header.Values, headerTraceKey) != sourceHeader) return 0;
+                    || (!lineTrace && ConversionLedger.NumberOf(header.Values, headerTraceKey) != sourceHeader)) return 0;
                 return Qty(row.Values, qtyKey);
             }
         }
@@ -187,11 +189,7 @@ public class ConversionQuantityStage(
         var fields = sourceLine.Blocks.SelectMany(b => b.Fields).ToList();
         if (fields.FirstOrDefault(f => f.Id == lines.Quantity.From) is not { } qtyField || !linePerms.CanSee(qtyField))
             return ConversionMessages.OverSourceHidden;
-        var seqField = fields.FirstOrDefault(f => f.Type == FieldType.AutoNumber && f.Config.Scope == RecordAutoNumbers.ParentScope && linePerms.CanSee(f));
-        var lineNo = seqField is not null && lineValues.TryGetValue(seqField.Key, out var v) && v is { } seq
-                     && seq.ValueKind is JsonValueKind.String or JsonValueKind.Number
-            ? (seq.ValueKind == JsonValueKind.String ? seq.GetString()! : seq.GetRawText())
-            : line.Id.ToString();
+        var lineNo = RecordAutoNumbers.LineNoOf(sourceLine, linePerms, line.Id, lineValues);
         return ConversionMessages.OverSource(seen.Record.Title, lineNo, sourceQty, converted);
     }
 

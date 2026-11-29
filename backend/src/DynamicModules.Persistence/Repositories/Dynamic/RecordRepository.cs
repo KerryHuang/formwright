@@ -138,6 +138,15 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
                 && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey == refKey))
             .OrderBy(r => r.Id).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Record>> ListByRefKeysAsync(long fieldId, IReadOnlyCollection<string> refKeys, CancellationToken ct)
+    {
+        if (refKeys.Count == 0) return [];
+        var keys = refKeys.Distinct().ToList();
+        return await db.Set<Record>().Where(r => !r.DeleteFlag
+                && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey != null && keys.Contains(x.RefKey)))
+            .OrderBy(r => r.Id).ToListAsync(ct);
+    }
+
     public Task<int> CountByRefFieldAsync(long moduleId, long fieldId, CancellationToken ct) =>
         db.Set<Record>().CountAsync(r => r.ModuleId == moduleId && !r.DeleteFlag
             && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey != null && x.RefKey != ""), ct);

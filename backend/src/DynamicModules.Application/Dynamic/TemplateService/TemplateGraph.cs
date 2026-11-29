@@ -133,6 +133,10 @@ public sealed partial class TemplateGraph
     internal static bool IsDetailReference(TemplateField field) =>
         field.Type == FieldType.Reference && ConfigString(field.Config, "relation") == "detail";
 
+    /// <summary>明細追溯參照（pb1 設計 D-17，config.relation = lineTrace）。</summary>
+    internal static bool IsLineTraceReference(TemplateField field) =>
+        field.Type == FieldType.Reference && ConfigString(field.Config, "relation") == "lineTrace";
+
     // 範本裡「引用」的唯一定義：TemplateValidator、TemplateInstantiator 都用這裡的，不各自判斷。
 
     /// <summary>公式裡的 {代號}。</summary>

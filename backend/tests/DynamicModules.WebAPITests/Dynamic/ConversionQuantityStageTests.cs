@@ -5,6 +5,7 @@ using DynamicModules.Application.Dynamic.ConversionService;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -374,7 +375,9 @@ internal sealed class ConversionQuantityRig(TestApp app)
 
     /// <param name="sourceDeniedGroup">這個群組對來源表頭與明細沒有任何權限。</param>
     /// <param name="sourceQtyHiddenGroup">這個群組看不到來源明細的數量欄位（欄位權限 Hidden）。</param>
-    public async Task<Chain> SetupAsync(string? sourceDeniedGroup = null, string? sourceQtyHiddenGroup = null)
+    /// <param name="lineTrace">目標明細的追溯欄位用明細追溯參照（指向來源明細，pb1 D-17），否則是唯讀整數。設計器不能建明細追溯，
+    /// 所以先建唯讀一般參照、再直接改庫成明細追溯（等同套件宣告的結果）。</param>
+    public async Task<Chain> SetupAsync(string? sourceDeniedGroup = null, string? sourceQtyHiddenGroup = null, bool lineTrace = false)
     {
         var src = await CreateModule(Admin);
         var srcLine = await CreateModule(Admin);
@@ -389,7 +392,10 @@ internal sealed class ConversionQuantityRig(TestApp app)
         var @void = await OptionAsync(status.Id, "作廢");
         await AddField(Admin, dstLine, "reference", new { refTarget = new { kind = "module", key = dst }, relation = "detail" });
         var dstQty = await AddField(Admin, dstLine, "decimal", new { scale = 2 });
-        var dstLineFrom = await AddField(Admin, dstLine, "integer", new { readOnly = true });
+        var dstLineFrom = lineTrace
+            ? await AddField(Admin, dstLine, "reference", new { refTarget = new { kind = "module", key = src }, readOnly = true })
+            : await AddField(Admin, dstLine, "integer", new { readOnly = true });
+        if (lineTrace) MakeLineTrace(dstLineFrom.Id, srcLine);
         foreach (var m in new[] { src, srcLine, dst, dstLine }) await Activate(Admin, m);
         foreach (var m in new[] { dst, dstLine }) app.GrantBusinessGroups(m);
         foreach (var m in new[] { src, srcLine }) Grant(m, sourceDeniedGroup);
@@ -427,6 +433,18 @@ internal sealed class ConversionQuantityRig(TestApp app)
                 GroupId = group.Id, ProgramCode = code, CanRead = true, CanAdd = true, CanEdit = true,
                 CanDelete = true, CanPrint = true, CanAmt = true
             });
+        db.SaveForTests();
+    }
+
+    private void MakeLineTrace(long fieldId, string sourceLineModule)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var field = db.Set<Field>().Single(f => f.Id == fieldId);
+        field.Config = field.Config with
+        {
+            RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, sourceLineModule), Relation = ReferenceRelation.LineTrace
+        };
         db.SaveForTests();
     }
 

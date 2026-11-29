@@ -68,6 +68,8 @@ public class UpdateFieldHandler(
 
         if (field.Type == FieldType.Reference)
         {
+            var wasLineTrace = field.Config.Relation == ReferenceRelation.LineTrace;
+            if (FieldRules.CheckLineTrace(config, request.Designer, wasLineTrace) is { } badTrace) return badTrace;
             if (config.RefTarget != field.Config.RefTarget)
                 return FieldRules.Invalid("Config.RefTarget", FieldRules.RefTargetLockedError);
             if ((config.Relation ?? ReferenceRelation.Lookup) != (field.Config.Relation ?? ReferenceRelation.Lookup))

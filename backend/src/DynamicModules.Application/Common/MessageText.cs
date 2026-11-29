@@ -54,6 +54,8 @@ public static class MessageText
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
+        // 明細追溯欄位（pb1 D-17）
+        FieldLineTraceDesignerLocked = nameof(FieldLineTraceDesignerLocked), FieldLineTraceReadOnly = nameof(FieldLineTraceReadOnly),
         DeleteReferenced = nameof(DeleteReferenced), DeleteLockedReferenced = nameof(DeleteLockedReferenced),
         DeleteBookedReferenced = nameof(DeleteBookedReferenced), DeleteTooDeep = nameof(DeleteTooDeep),
         ModuleNotAvailable = nameof(ModuleNotAvailable), RecordNotFound = nameof(RecordNotFound),
@@ -431,6 +433,12 @@ public static class MessageText
         [ConversionOverSourceHidden] = ("超過來源明細的數量（你無權檢視該單據）",
             "Exceeds the source line quantity (you do not have permission to view that document)",
             "เกินจำนวนของรายการต้นทาง (คุณไม่มีสิทธิ์ดูเอกสารนั้น)", "Vượt quá số lượng dòng nguồn (bạn không có quyền xem chứng từ đó)"),
+        [FieldLineTraceDesignerLocked] = ("明細追溯欄位只能由應用程式套件或整合宣告，設計器不能新增或改成明細追溯",
+            "Line trace fields can only be declared by an app package or integration; the designer cannot add one or change a field into one",
+            "ฟิลด์ติดตามรายการต้นทางกำหนดได้จากแพ็กเกจแอปหรือการเชื่อมต่อเท่านั้น ตัวออกแบบเพิ่มหรือเปลี่ยนเป็นฟิลด์นี้ไม่ได้",
+            "Trường truy vết dòng chỉ có thể do gói ứng dụng hoặc tích hợp khai báo; trình thiết kế không thể thêm hoặc đổi sang loại này"),
+        [FieldLineTraceReadOnly] = ("明細追溯欄位必須是唯讀", "A line trace field must be read-only",
+            "ฟิลด์ติดตามรายการต้นทางต้องเป็นแบบอ่านอย่างเดียว", "Trường truy vết dòng phải ở chế độ chỉ đọc"),
         [DeleteReferenced] = ("還有其他資料參照這筆記錄，不能刪除", "Other records still reference this record, so it cannot be deleted",
             "ยังมีข้อมูลอื่นอ้างอิงระเบียนนี้ จึงลบไม่ได้", "Vẫn còn dữ liệu khác tham chiếu bản ghi này nên không thể xóa"),
         [DeleteLockedReferenced] = ("有處於唯讀狀態的單據參照這筆記錄，不能刪除", "A read-only document references this record, so it cannot be deleted",

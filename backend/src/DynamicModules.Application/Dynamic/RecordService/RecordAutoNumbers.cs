@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.AutoNumbers;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -9,6 +10,20 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public static class RecordAutoNumbers
 {
     public const string ParentScope = "parent";
+
+    /// <summary>
+    /// 明細列的列次（pb1 設計 D-08、D-17）：明細模組依表頭編號的自動編號欄位、讀者看得到時取它的值；沒有或看不到時用列 Id。
+    /// 用欄位型別與編號範圍判斷，不看欄位代碼。
+    /// </summary>
+    public static string LineNoOf(Module lineModule, EffectivePermissions perms, long lineId, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values)
+    {
+        var seqField = lineModule.Blocks.SelectMany(b => b.Fields)
+            .FirstOrDefault(f => f.Type == FieldType.AutoNumber && f.Config.Scope == ParentScope && perms.CanSee(f));
+        return seqField is not null && values.TryGetValue(seqField.Key, out var v) && v is { } seq
+               && seq.ValueKind is System.Text.Json.JsonValueKind.String or System.Text.Json.JsonValueKind.Number
+            ? (seq.ValueKind == System.Text.Json.JsonValueKind.String ? seq.GetString()! : seq.GetRawText())
+            : lineId.ToString();
+    }
 
     /// <param name="parentRecordId">明細列所屬表頭的 Id；Scope = parent 的欄位用它當期別（p + 表頭 Id），每張表頭從 1 起算。</param>
     public static async Task AssignAsync(

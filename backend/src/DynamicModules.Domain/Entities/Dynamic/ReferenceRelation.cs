@@ -3,9 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace DynamicModules.Domain.Entities.Dynamic;
 
-/// <summary>參照欄位的關係：一般參照或明細（子記錄）；JSON 為 lookup、detail。</summary>
+/// <summary>
+/// 參照欄位的關係：一般參照、明細（子記錄）、明細追溯（指向另一個明細模組的列，唯讀、只由轉換寫入，pb1 設計 D-17）；
+/// JSON 為 lookup、detail、lineTrace。
+/// </summary>
 [JsonConverter(typeof(ReferenceRelationConverter))]
-public enum ReferenceRelation { Lookup, Detail }
+public enum ReferenceRelation { Lookup, Detail, LineTrace }
 
 public sealed class ReferenceRelationConverter : JsonConverter<ReferenceRelation>
 {
