@@ -1492,7 +1492,7 @@
     "th": "ขั้นตอนการผลิต",
     "vi": "Công đoạn"
    },
-   "icon": "linear_scale",
+   "icon": "checklist",
    "section": { "zh-TW": "生產", "en-US": "Production", "th": "การผลิต", "vi": "Sản xuất" },
    "kind": "standalone",
    "hostEntityKey": null,
