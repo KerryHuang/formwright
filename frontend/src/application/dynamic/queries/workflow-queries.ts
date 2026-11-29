@@ -4,7 +4,7 @@ import type { Workflow, WorkflowResponse } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 
-/** `null` data means the module has no workflow (the server answers 404). */
+/** `null` data means the module has no workflow (the server answers 404); an empty key disables the query. */
 export function useWorkflowQuery(key: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => ['workflow', toValue(key)]),
@@ -16,6 +16,7 @@ export function useWorkflowQuery(key: MaybeRefOrGetter<string>) {
         throw e;
       }
     },
+    enabled: computed(() => !!toValue(key)),
     // A refetch would overwrite unsaved edits; saving refreshes the cache.
     staleTime: Infinity,
     refetchOnWindowFocus: false,
