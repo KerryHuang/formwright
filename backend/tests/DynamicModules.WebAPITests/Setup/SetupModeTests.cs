@@ -125,9 +125,10 @@ public class SetupModeTests
             f.CreateClient();
             var code = DynamicModules.WebAPI.Setup.SetupCode.Read(Path.Combine(root, "data"))!;
             // 只比先後：寫在 ApplicationStarted 之後的話，CreateClient 可能先回來而漏收
-            f.Logs.Entries
-                .TakeWhile(e => !e.Message.StartsWith("Now listening on", StringComparison.Ordinal))
-                .Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains(code));
+            var entries = f.Logs.Entries.ToList();
+            var listening = entries.FindIndex(e => e.Message.StartsWith("Now listening on", StringComparison.Ordinal));
+            listening.Should().BeGreaterThan(0, "啟動訊息要存在，且設定碼 Warning 要在它之前");
+            entries.Take(listening).Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains(code));
         }
         finally { try { Directory.Delete(root, true); } catch { /* 暫存 */ } }
     }
