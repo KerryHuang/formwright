@@ -5,6 +5,7 @@ import { createI18n } from 'vue-i18n';
 import type { DeleteCheck, DeleteTargetRef } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { rawCodes } from 'src/test-utils/raw-codes';
 import type { ApiError } from 'src/services/api/http';
 import DeleteDialog from './DeleteDialog.vue';
 
@@ -71,9 +72,7 @@ describe('DeleteDialog', () => {
     });
     const w = await mountDialog({ kind: 'module', key: 'cust' });
     const text = q('delete-blockers')!.textContent!;
-    expect(text).not.toContain('designer.delete.kind');
-    expect(text).not.toContain('cust');
-    expect(text).not.toContain('order');
+    expect(rawCodes(q('delete-blockers')!, ['cust', 'order', 'moduleActive', 'liveRecords', 'event', 'check'])).toEqual([]);
     expect(text).toContain('客戶資料');
     expect(text).toContain('訂單');
     w.unmount();

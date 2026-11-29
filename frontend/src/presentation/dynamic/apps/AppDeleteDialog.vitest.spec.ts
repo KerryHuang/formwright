@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi, type AppDeleteCheck, type AppInfo } from 'src/services/api/dynamic-api';
+import { rawCodes } from 'src/test-utils/raw-codes';
 import AppDeleteDialog from './AppDeleteDialog.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getAppDeleteCheck: vi.fn(), deleteApp: vi.fn() } }));
@@ -82,7 +83,7 @@ describe('AppDeleteDialog', () => {
     await mountDialog();
     const text = q('app-delete-blockers')!.textContent!;
     expect(text).toContain('模組『訂單』的欄位『檢驗單』參照它');
-    expect(text).not.toContain('order');
+    expect(rawCodes(q('app-delete-blockers')!, ['order', 'referenceField', 'dashboard', 'personalDashboard'])).toEqual([]);
     expect(text).toContain('報表『不良率報表』還在儀表板『品質看板』上，請先移除卡片');
     expect(text).toContain('報表『不良率報表』還在儀表板『品質看板』的個人版上，請先移除卡片');
   });
