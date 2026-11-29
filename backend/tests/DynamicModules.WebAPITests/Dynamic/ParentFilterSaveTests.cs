@@ -381,6 +381,26 @@ public class ParentFilterSaveTests : IDisposable
             .Should().Equal(Mismatch);
     }
 
+    /// <summary>PB2-22：沖銷時自己在 values 指定的聯絡人不能蓋掉原值，不產生沖銷紀錄。</summary>
+    [Fact]
+    public async Task Reversal_OverrideReferenceValue_Rejected()
+    {
+        await Seed();
+        await SetOrderLedger();
+        var created = await _rig.Post("pick-order", await _rig.Order("分錄二", _alpha, _a1));
+        await Is(HttpStatusCode.Created, created);
+        var order = (await JsonOf(created)).GetProperty("id").GetInt64();
+        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
+        var contact = await _rig.Key("pick-order", "聯絡人");
+
+        var errors = await Errors(await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/reverse",
+            new { values = new Dictionary<string, object?> { [contact] = _b1 } }));
+
+        errors.Should().ContainSingle().Which.Key.Should().Be($"values.{contact}");
+        errors[$"values.{contact}"].Should().Equal("沖銷必須精確抵銷原紀錄，這個欄位不能覆寫；只能覆寫說明性欄位（文字、日期、布林、附件等）");
+        (await Count("pick-order")).Should().Be(1);
+    }
+
     /// <summary>訂貨單設成流水帳（沖銷欄位唯讀、數量取負號）。</summary>
     private async Task SetOrderLedger()
     {

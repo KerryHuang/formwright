@@ -106,6 +106,79 @@ public class SalesIntegrationTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.NotFound, await res.Content.ReadAsStringAsync());
     }
 
+    // ---- 報價轉訂單：聯絡人已換公司（D-15、D-16）----
+
+    private const string ContactModule = "master-contact";
+
+    private async Task<long> ContactAsync(string name, long company)
+    {
+        var c = await _rig.KeysAsync(ContactModule);
+        return R.Id(await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{ContactModule}/records",
+            new { values = new Dictionary<string, object> { [c["姓名"]] = name, [c["目前公司"]] = company } })));
+    }
+
+    /// <summary>只開銷售：已核准報價（客戶晨曦機械、聯絡人王雅婷、A-100 數量 1），之後王雅婷改屬遠見電子。</summary>
+    private async Task<(long Quote, long Line, long NewCompany)> QuoteWithMovedContactAsync()
+    {
+        await _rig.OpenAsync("sales");
+        var chenxi = await PartnerAsync(Admin, "晨曦機械");
+        var yuanjian = await PartnerAsync(Admin, "遠見電子");
+        var contact = await ContactAsync("王雅婷", chenxi);
+        var item = await _rig.A100Async();
+        var q = await _rig.KeysAsync(R.Quote);
+        var ql = await _rig.KeysAsync(R.QuoteLine);
+        var quote = await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{R.Quote}/records", new
+        {
+            values = new Dictionary<string, object> { [q["客戶"]] = chenxi, [q["聯絡人"]] = contact },
+            details = new Dictionary<string, object[]> { [R.QuoteLine] = [new { values = new Dictionary<string, object> { [ql["品項"]] = item, [ql["數量"]] = 1 } }] }
+        }));
+        await _rig.MoveAsync(R.Id(quote), R.Quote, "狀態", "待核准");
+        await _rig.MoveAsync(R.Id(quote), R.Quote, "狀態", "已核准");
+        var company = (await _rig.KeysAsync(ContactModule))["目前公司"];
+        await R.OkAsync(await _rig.PutAsync(Admin, contact, new() { [company] = yuanjian }), HttpStatusCode.OK);
+        return (R.Id(quote), quote.GetProperty("details").GetProperty(R.QuoteLine)[0].GetProperty("id").GetInt64(), yuanjian);
+    }
+
+    private async Task<int> OrderCountAsync() =>
+        (await R.OkAsync(await Admin.GetAsync($"{Base}/modules/{R.Order}/records/light"), HttpStatusCode.OK)).GetProperty("total").GetInt32();
+
+    [Fact]
+    public async Task SalesQuoteToOrder_ContactMovedCompany_BlankWithNotice()
+    {
+        // PB2-18 後端、PB2-20
+        var (quote, line, _) = await QuoteWithMovedContactAsync();
+
+        var order = await R.OkAsync(await Admin.PostAsJsonAsync(R.ConvertUrl(quote, R.QuoteToOrder),
+            new { lines = new[] { new { sourceLineId = line, quantity = 1 } } }));
+
+        order.GetProperty("notices").EnumerateArray().Select(x => x.GetString()).Should().Equal("聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單");
+        var contact = (await _rig.KeysAsync(R.Order))["聯絡人"];
+        var stored = (await _rig.GetAsync(R.Id(order))).GetProperty("values");
+        (stored.TryGetProperty(contact, out var v) && v.ValueKind != JsonValueKind.Null).Should().BeFalse("聯絡人留白");
+    }
+
+    [Fact]
+    public async Task SalesQuoteToOrder_ExplicitMismatchedContact_Rejected()
+    {
+        // PB2-19
+        var (quote, line, yuanjian) = await QuoteWithMovedContactAsync();
+        var lee = await ContactAsync("李家豪", yuanjian);
+        var contact = (await _rig.KeysAsync(R.Order))["聯絡人"];
+        var before = await OrderCountAsync();
+
+        var res = await Admin.PostAsJsonAsync(R.ConvertUrl(quote, R.QuoteToOrder), new
+        {
+            values = new Dictionary<string, object> { [contact] = lee },
+            lines = new[] { new { sourceLineId = line, quantity = 1 } }
+        });
+
+        var body = await R.OkAsync(res, HttpStatusCode.BadRequest);
+        body.GetProperty("errors").EnumerateObject().SelectMany(e => e.Value.EnumerateArray().Select(x => x.GetString()))
+            .Should().Equal("聯絡人必須屬於本單的客戶");
+        body.GetProperty("errors").EnumerateObject().Single().Name.Should().EndWith(contact);
+        (await OrderCountAsync()).Should().Be(before);
+    }
+
     // ---- 工令、品質異常參照訂單（S＋P）----
 
     private async Task SalesAndProductionAsync()
