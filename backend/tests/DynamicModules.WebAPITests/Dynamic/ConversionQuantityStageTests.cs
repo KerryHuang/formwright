@@ -138,6 +138,72 @@ public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStag
     }
 
     [Fact]
+    public async Task QuantityStage_SourceTitleHidden_409WithoutDetail()
+    {
+        var c = await _rig.SetupAsync(sourceTitleHiddenGroup: ConversionQuantityRig.WarehouseGroup);
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0120", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 8));
+
+        // 讀得到來源、數量欄位也看得到，但來源表頭的標題欄位被隱藏：標題（單號）不能從訊息外露（TitleVisibleTo）
+        (await _app.AsUser(ConversionQuantityRig.KeeperUser).GetAsync($"{Base}/records/{s.Id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var message = await ConversionQuantityRig.ConflictAsync(await _rig.SetTargetQtyAsync(_rig.Keeper, c, rc, 0, 11), Hidden);
+        message.Should().NotContain("PO-0120");
+    }
+
+    [Fact]
+    public async Task QuantityStage_DeleteOneTargetRowMoveQtyToAnother_Passes()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0121", 10);
+        var rc = await _rig.ConvertAsync(s, key, (s.LineId, 5), (s.LineId, 5));
+
+        // 同一請求刪掉一列、另一列補上同量（追溯欄位唯讀，使用者無法新增帶追溯的列，所以用「刪一列＋另一列加量」表達同量替換）
+        await ConversionQuantityRig.ConflictAsync(await _rig.DeleteTargetRowAndSetQtyAsync(c, rc, 0, 1, 11),
+            "超過來源明細的數量：PO-0121 第 1 列共 10，轉出合計會是 11");
+        (await _rig.TargetQtysAsync(c, rc)).Should().Equal(5m, 5m);
+        await ConversionQuantityRig.OkAsync(await _rig.DeleteTargetRowAndSetQtyAsync(c, rc, 0, 1, 10));
+        (await _rig.TargetQtysAsync(c, rc)).Should().Equal(10m);
+        (await _rig.RemainingAsync(s)).Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task QuantityStage_TargetHeaderRestoredOverSource_409()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-0122", 10);
+        var a = await _rig.ConvertAsync(s, key, (s.LineId, 10));
+        var aLines = await _rig.TargetLineIdsAsync(c, a);
+        await _rig.DeleteRecordAsync(a);
+        await _rig.ConvertAsync(s, key, (s.LineId, 10));
+
+        // 平台目前沒有還原刪除的入口：直接把 A（含明細）改回未刪除、經 UnitOfWork 進日誌，再跑數量階段（防禦分支）
+        var result = await _rig.RestoreThroughStageAsync([a, .. aLines]);
+        result.Should().NotBeNull();
+        result!.IsConflict.Should().BeTrue();
+        result.Message.Should().StartWith("超過來源明細的數量");
+    }
+
+    [Fact]
+    public async Task HeaderConversion_RestoreWhenAnotherActive_409()
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c, headerOnly: true);
+        var s = await _rig.NewSourceAsync(c, "H-003", 1);
+        var t1 = await _rig.ConvertAsync(s, key);
+        await _rig.DeleteRecordAsync(t1);
+        await _rig.ConvertAsync(s, key);
+
+        // PB1-28 的還原分支：同一來源已有另一張佔量的目標，還原 t1 → 「這張單據已經轉換過了」
+        var result = await _rig.RestoreThroughStageAsync([t1]);
+        result.Should().NotBeNull();
+        result!.IsConflict.Should().BeTrue();
+        result.Message.Should().Be("這張單據已經轉換過了");
+    }
+
+    [Fact]
     public async Task QuantityStage_SourceQtyCleared_409()
     {
         var c = await _rig.SetupAsync();
@@ -377,7 +443,9 @@ internal sealed class ConversionQuantityRig(TestApp app)
     /// <param name="sourceQtyHiddenGroup">這個群組看不到來源明細的數量欄位（欄位權限 Hidden）。</param>
     /// <param name="lineTrace">目標明細的追溯欄位用明細追溯參照（指向來源明細，pb1 D-17），否則是唯讀整數。設計器不能建明細追溯，
     /// 所以先建唯讀一般參照、再直接改庫成明細追溯（等同套件宣告的結果）。</param>
-    public async Task<Chain> SetupAsync(string? sourceDeniedGroup = null, string? sourceQtyHiddenGroup = null, bool lineTrace = false)
+    /// <param name="sourceTitleHiddenGroup">這個群組看不到來源表頭的標題欄位（欄位權限 Hidden）。</param>
+    public async Task<Chain> SetupAsync(string? sourceDeniedGroup = null, string? sourceQtyHiddenGroup = null, bool lineTrace = false,
+        string? sourceTitleHiddenGroup = null)
     {
         var src = await CreateModule(Admin);
         var srcLine = await CreateModule(Admin);
@@ -414,6 +482,7 @@ internal sealed class ConversionQuantityRig(TestApp app)
         wf.StatusCode.Should().Be(HttpStatusCode.OK, await wf.Content.ReadAsStringAsync());
 
         var srcTitle = await TitleKey(Admin, src);
+        if (sourceTitleHiddenGroup is not null) HideField(Id(srcTitle), sourceTitleHiddenGroup);
         var lineTitle = await TitleKey(Admin, srcLine);
         var dstTitle = await TitleKey(Admin, dst);
         var dstLineTitle = await TitleKey(Admin, dstLine);
@@ -561,6 +630,50 @@ internal sealed class ConversionQuantityRig(TestApp app)
         }).ToArray();
         return await client.PutAsJsonAsync($"{Base}/records/{targetId}",
             new { values = new { }, rowVersion = Rv(record), details = new Dictionary<string, object[]> { [c.DstLine] = rows } });
+    }
+
+    /// <summary>同一請求刪掉第 <paramref name="deleteRow"/> 列、把第 <paramref name="setRow"/> 列數量改成 <paramref name="qty"/>。</summary>
+    public async Task<HttpResponseMessage> DeleteTargetRowAndSetQtyAsync(Chain c, long targetId, int deleteRow, int setRow, decimal qty)
+    {
+        var record = await GetAsync(targetId);
+        var del = Row(record, c.DstLine, deleteRow);
+        var set = Row(record, c.DstLine, setRow);
+        return await Sales.PutAsJsonAsync($"{Base}/records/{targetId}", new
+        {
+            values = new { }, rowVersion = Rv(record),
+            details = new Dictionary<string, object[]>
+            {
+                [c.DstLine] =
+                [
+                    new { id = del.GetProperty("id").GetInt64(), rowVersion = Rv(del), _delete = true },
+                    new { id = set.GetProperty("id").GetInt64(), values = new Dictionary<string, object?> { [c.DstQty] = qty }, rowVersion = Rv(set) }
+                ]
+            }
+        });
+    }
+
+    public async Task<IReadOnlyList<long>> TargetLineIdsAsync(Chain c, long targetId) =>
+        (await GetAsync(targetId)).GetProperty("details").GetProperty(c.DstLine).EnumerateArray()
+        .Select(r => r.GetProperty("id").GetInt64()).ToList();
+
+    public async Task DeleteRecordAsync(long id)
+    {
+        var res = await Admin.DeleteAsync($"{Base}/records/{id}?rowVersion={Rv(await GetAsync(id))}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// 平台目前沒有「還原刪除」的入口：在一個 scope 內把記錄改回未刪除、經 UnitOfWork 提交（進寫入日誌），
+    /// 再單獨跑數量階段，驗它的還原分支（防禦性，供日後還原功能或其他寫入路徑）。
+    /// </summary>
+    public async Task<DynamicModules.Application.Common.ServiceResult?> RestoreThroughStageAsync(IReadOnlyCollection<long> ids)
+    {
+        using var scope = app.Services.CreateScope();
+        var sp = scope.ServiceProvider;
+        var db = sp.GetRequiredService<DynamicDbContext>();
+        foreach (var r in db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => ids.Contains(r.Id)).ToList()) r.DeleteFlag = false;
+        await sp.GetRequiredService<IUnitOfWork>().CommitAsync(default);
+        return await sp.GetRequiredService<ConversionQuantityStage>().RunAsync(default);
     }
 
     public async Task<HttpResponseMessage> SetTargetTitleAsync(Chain c, long targetId, string title)

@@ -127,6 +127,13 @@ public class ConversionQuantityStage(
         // 3. 寫入後已轉量走帳本；寫入前 ＝ 寫入後 − Σ受影響列的寫入後貢獻 ＋ Σ寫入前貢獻
         var after = await ledger.ConvertedForLinesAsync(conversion, target, targetLine, affected, ct);
         var headerCache = new Dictionary<long, Snapshot?>();
+        // 依寫入前、後的追溯值分組：每個來源列只走指到它的目標列（貢獻本來就只算追溯＝該列的，結果不變）
+        var rowsByFrom = rows.Values
+            .SelectMany(state => new[] { state.Before, state.After }
+                .Select(snap => snap is null ? null : ConversionLedger.NumberOf(snap.Values, fromKey))
+                .Where(from => from is not null).Select(from => (long)from!.Value).Distinct()
+                .Select(from => (From: from, State: state)))
+            .ToLookup(x => x.From, x => x.State);
         foreach (var lineId in affected)
         {
             // 來源列已刪除（或不是這個轉換的來源明細）不檢查
@@ -137,7 +144,7 @@ public class ConversionQuantityStage(
 
             var afterQty = after.GetValueOrDefault(lineId);
             var beforeQty = afterQty;
-            foreach (var state in rows.Values)
+            foreach (var state in rowsByFrom[lineId])
             {
                 beforeQty -= await ContributionAsync(state.After, false);
                 beforeQty += await ContributionAsync(state.Before, true);
@@ -175,14 +182,16 @@ public class ConversionQuantityStage(
     }
 
     /// <summary>
-    /// D-08：讀者讀得到來源表頭（Read＋資料範圍）、對來源明細有 Read、看得到來源數量欄位，三者都成立才帶標題、列次與數量，
+    /// D-08：讀者讀得到來源表頭（Read＋資料範圍）且看得到它的標題欄位（<see cref="RecordResponses.TitleVisibleTo"/>）、
+    /// 對來源明細有 Read、看得到來源數量欄位，都成立才帶標題、列次與數量，
     /// 否則用無權版本（fail closed）。列次取明細依表頭編號的自動編號欄位（讀者看得到時），沒有時用列 Id。
     /// </summary>
     private async Task<MessageRef> OverSourceMessageAsync(
         Module sourceLine, ConversionLines lines, long sourceHeaderId, Record line, IReadOnlyDictionary<string, JsonElement?> lineValues,
         decimal sourceQty, decimal converted, CancellationToken ct)
     {
-        if (await RecordReadGate.ReadAsync(sourceHeaderId, records, modules, guard, ct) is not { } seen)
+        if (await RecordReadGate.ReadAsync(sourceHeaderId, records, modules, guard, ct) is not { } seen
+            || !seen.Module.TitleVisibleTo(seen.Read))
             return ConversionMessages.OverSourceHidden;
         if ((await guard.AuthorizeDetailAsync(seen.Module, sourceLine, PermissionAction.Read, ct)).Permissions is not { } linePerms)
             return ConversionMessages.OverSourceHidden;
