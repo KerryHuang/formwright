@@ -150,7 +150,7 @@ public static partial class AppPackageValidator
     }
 
     /// <summary>
-    /// 明細條件 <c>lines.where</c>（D-09）：via 是來源明細的一般參照欄位、指向本套件或 requires.masters 主檔的模組；
+    /// 明細條件 <c>lines.where</c>（D-09）：via 是來源明細的一般參照欄位、指向本套件或 requires.masters 主檔的非明細模組；
     /// field 是來源明細（沒有 via）或 via 目標模組（主檔用主檔符號）的下拉欄位；in 至少一個、不重複，都是 field 的選項代號。
     /// 與設計器存檔（<see cref="ConversionService.ConversionValidator"/>）同一套規則；主檔不在目錄時只檢查前綴，開啟時由設計器指令再驗。
     /// </summary>
@@ -171,9 +171,14 @@ public static partial class AppPackageValidator
                              && ConfigObject(via.Config, "refTarget") is { } rt && ConfigString(rt, "kind") == ReferenceTarget.ModuleKind
                     ? (App: ConfigString(rt, "app"), Key: ConfigString(rt, "key"))
                     : default;
-                if (target.Key is null || (target.App is not null && !scope.Declares(target.App)))
+                // 目標不能是明細模組（同設計器存檔）；主檔不在目錄時看不到定義，開啟時再驗
+                var targetModule = target.Key is null ? null
+                    : target.App is null ? p.Modules.FirstOrDefault(m => m?.Code == target.Key)
+                    : scope.Definition(target.App, target.Key);
+                if (target.Key is null || (target.App is not null && !scope.Declares(target.App))
+                    || (targetModule is not null && FieldsOf(targetModule).Any(IsDetailReference)))
                 {
-                    errors.Add($"{at}.via: {where.Via} 必須是來源明細模組 {sourceModule} 的一般參照欄位，指向本套件或 requires.masters 主檔的模組");
+                    errors.Add($"{at}.via: {where.Via} 必須是來源明細模組 {sourceModule} 的一般參照欄位，指向本套件或 requires.masters 主檔的非明細模組");
                     continue;
                 }
                 owner = target.App is null ? target.Key : $"{target.App}/{target.Key}";

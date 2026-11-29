@@ -455,6 +455,21 @@ public class ConversionWherePackageTests : IDisposable
     }
 
     [Fact]
+    public async Task Format13_WhereViaDetailModule_Rejected()
+    {
+        // via 指向明細模組：設計器端已擋，套件端也要擋，否則開啟後轉換永遠是「定義已失效」
+        var json = Package()
+            .Replace(ItemField, ItemField + """
+                { "code": "peer", "type": "reference", "label": { "zh-TW": "peer" },
+                  "config": { "refTarget": { "kind": "module", "key": "quote-line" } } },
+                """, StringComparison.Ordinal)
+            .Replace("\"field\": \"quote-line.kind\"", "\"via\": \"quote-line.peer\", \"field\": \"quote-line.kind\"");
+        json.Should().Contain("quote-line.peer");
+
+        (await BadRequestAsync(await ImportAsync(json))).Should().Contain("conversions[0].lines.where.via");
+    }
+
+    [Fact]
     public async Task Format13_Where_InstallsAndExports()
     {
         await OpenAsync();
