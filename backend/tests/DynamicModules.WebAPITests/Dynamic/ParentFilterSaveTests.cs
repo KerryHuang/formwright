@@ -3,10 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Mcp;
 using DynamicModules.TestSupport;
 using DynamicModules.WebAPITests.Dynamic.Mcp;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Dynamic.Mcp.McpTestKit;
 
@@ -435,6 +438,37 @@ public class ParentFilterSaveTests : IDisposable
         var customer = await _rig.Key("pick-order", "客戶");
         (values.TryGetProperty(customer, out var v) && v.ValueKind != JsonValueKind.Null).Should().BeFalse();
         body.GetProperty("details").GetProperty("pick-row")[0].GetProperty("values").GetProperty(receiver).GetInt64().Should().Be(_a2);
+    }
+
+    /// <summary>
+    /// 和上層過濾無關的參照欄位照原本行為：原分錄空白時由預設值補上。欄位 API 不收參照欄位的預設值，直接寫進資料庫模擬既有資料。
+    /// </summary>
+    [Theory]
+    [InlineData("pick-order")] // 表頭
+    [InlineData("pick-row")]   // 明細
+    public async Task Reversal_FillsTheDefaultOfAReferenceOutsideAnyParentFilter(string module)
+    {
+        await Seed();
+        await SetOrderLedger();
+        var referrer = await AddField(_rig.Admin, module, "reference", new { refTarget = new { kind = "module", key = "pick-person" } });
+        var receiver = await _rig.Key("pick-row", "收件人");
+        var created = await _rig.Post("pick-order", await _rig.Order("分錄", _alpha, _a1), Receivers(receiver, _a2));
+        await Is(HttpStatusCode.Created, created);
+        var order = (await JsonOf(created)).GetProperty("id").GetInt64();
+        using (var scope = _rig.App.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var field = db.Set<Field>().Single(f => f.Id == referrer.Id);
+            field.Config = field.Config with { Required = true, DefaultValue = JsonSerializer.SerializeToElement(_b1) };
+            await db.SaveChangesAsync();
+        }
+
+        var reversed = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { });
+
+        await Is(HttpStatusCode.Created, reversed);
+        var body = await JsonOf(reversed);
+        var stored = module == "pick-order" ? body : body.GetProperty("details").GetProperty(module)[0];
+        stored.GetProperty("values").GetProperty(referrer.Key).GetInt64().Should().Be(_b1);
     }
 
     private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };

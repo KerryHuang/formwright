@@ -56,6 +56,8 @@ public class LedgerReverser(
         if (perms is not null && needed.Any(f => !perms.CanSee(f)))
             return new ReversalPlan([], [], new() { [RecordValueProcessor.RecordErrorKey] = [HiddenNeeded] }, null);
 
+        var children = await DetailModulesAsync(module, ct);
+        var filtered = ParentFilterFields(children.Select(c => c.Module).Prepend(module));
         var source = RecordValueProcessor.Parse(original.ValuesJson);
         var values = new Dictionary<string, JsonElement?>();
         foreach (var f in fields.Values)
@@ -70,8 +72,8 @@ public class LedgerReverser(
             }
             if (!source.TryGetValue(f.Key, out var v) || v is not { ValueKind: not JsonValueKind.Null })
             {
-                // 空白的參照也照抄：不讓預設值補上，上層過濾才認得出「原分錄本來就沒有上層」
-                if (f.Type == FieldType.Reference) values[f.Key] = null;
+                // 上層過濾用到的欄位空白也照抄：不讓預設值補上，過濾才認得出「原分錄本來就沒有上層」
+                if (filtered.Contains(f.Id)) values[f.Key] = null;
                 continue;
             }
             values[f.Key] = negate.Contains(f.Id) ? Negated(v.Value) : v;
@@ -91,24 +93,39 @@ public class LedgerReverser(
         }
         if (errors.Count > 0) return new ReversalPlan([], [], errors, null);
 
-        var (details, hiddenDetail) = await DetailsAsync(module, original, negate, swapOf, perms, ct);
+        var (details, hiddenDetail) = await DetailsAsync(module, children, original, negate, swapOf, filtered, perms, ct);
         if (hiddenDetail) return new ReversalPlan([], [], new() { [RecordValueProcessor.RecordErrorKey] = [HiddenNeeded] }, null);
         if (!SelfCheck(fields, source, values, negate, swapOf)) return new ReversalPlan([], [], [], SelfCheckFailed);
         return new ReversalPlan(values, details, [], null, mirrored);
     }
+
+    /// <summary>可寫的明細模組（含欄位）與它連到表頭的欄位。</summary>
+    private async Task<List<(Module Module, Field ParentField)>> DetailModulesAsync(Module header, CancellationToken ct)
+    {
+        var result = new List<(Module, Field)>();
+        foreach (var (child, parentField) in await modules.ListDetailModulesAsync(header.Key, ct))
+            if (await modules.GetByIdAsync(child.Id, includeChildren: true, ct) is { } childModule && childModule.IsWritable())
+                result.Add((childModule, parentField));
+        return result;
+    }
+
+    /// <summary>上層過濾用到的欄位：設了過濾的下層，和它的上層（同一模組或表頭）。</summary>
+    private static HashSet<long> ParentFilterFields(IEnumerable<Module> modules) =>
+        modules.SelectMany(m => Active(m).Values)
+            .SelectMany(f => f.Config.ParentFilter is { } filter ? [f.Id, filter.SourceFieldId] : Array.Empty<long>())
+            .ToHashSet();
 
     /// <summary>
     /// 明細列同樣複製：negate 取負、swap 互換。使用者看不到（或整個明細模組沒有讀取權限）決定抵銷的 negate／swap 欄位時，
     /// 沖銷無法精確抵銷，回 hiddenNeeded（整個請求 400），不是略過那個欄位。
     /// </summary>
     private async Task<(Dictionary<string, List<DetailRowInput>> Details, bool HiddenNeeded)> DetailsAsync(
-        Module header, Record original, HashSet<long> negate, Dictionary<long, long> swapOf, EffectivePermissions? perms, CancellationToken ct)
+        Module header, List<(Module Module, Field ParentField)> children, Record original, HashSet<long> negate,
+        Dictionary<long, long> swapOf, HashSet<long> filtered, EffectivePermissions? perms, CancellationToken ct)
     {
         var result = new Dictionary<string, List<DetailRowInput>>();
-        foreach (var (child, parentField) in await modules.ListDetailModulesAsync(header.Key, ct))
+        foreach (var (childModule, parentField) in children)
         {
-            var childModule = await modules.GetByIdAsync(child.Id, includeChildren: true, ct);
-            if (childModule is null || !childModule.IsWritable()) continue;
             var fields = Active(childModule);
             var decisive = fields.Values.Where(f => negate.Contains(f.Id) || swapOf.ContainsKey(f.Id)).ToList();
             EffectivePermissions? childPerms = null;
@@ -139,7 +156,7 @@ public class LedgerReverser(
                     }
                     if (!src.TryGetValue(f.Key, out var v) || v is not { ValueKind: not JsonValueKind.Null })
                     {
-                        if (f.Type == FieldType.Reference) vals[f.Key] = null;
+                        if (filtered.Contains(f.Id)) vals[f.Key] = null;
                         continue;
                     }
                     vals[f.Key] = negate.Contains(f.Id) ? Negated(v.Value) : v;
@@ -147,7 +164,7 @@ public class LedgerReverser(
                 // 這些值是照原分錄鏡像過來的，使用者看得到才會走到這裡；欄位對他唯讀也要照寫，不然預設值會蓋掉沖銷值
                 list.Add(new DetailRowInput(null, vals, null, SystemKeys: vals.Keys.ToHashSet()));
             }
-            if (list.Count > 0) result[child.Key] = list;
+            if (list.Count > 0) result[childModule.Key] = list;
         }
         return (result, false);
     }
