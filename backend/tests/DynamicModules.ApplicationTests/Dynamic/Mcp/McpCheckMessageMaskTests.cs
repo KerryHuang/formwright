@@ -651,26 +651,48 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
 
     /// <summary>
     /// #157：同一個來源模組經兩條路徑各算各的隱藏欄位，不互相併。sales 有表頭的金額權限、沒有明細模組自己的：
-    /// 經一般參照看不到金額，一般合計被遮；經明細參照（Pricing 取表頭）看得到金額，明細合計照常顯示。畫面（false）與 MCP（true）通道相同。
+    /// 經一般參照看不到金額，一般合計與條件引用金額的筆數彙總被遮；經明細參照（Pricing 取表頭）看得到金額，
+    /// 明細合計與條件以 fieldRef 引用金額的筆數彙總照常顯示。畫面（false）與 MCP（true）通道相同；
+    /// 用 <see cref="RollupSourceMasks.PrepareAsync"/> 預載的 batch 結果也一樣。
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RollupSourceMasks_PlainPathHidesAmount_DetailPathRollupStillVisible(bool aiMasked)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task RollupSourceMasks_PlainPathHidesAmount_DetailPathRollupStillVisible(bool aiMasked, bool batched)
     {
-        var o = await OrderRig(aiMasked ? "mcp157m" : "mcp157u", pricing: true);
+        var o = await OrderRig($"mcp157{(aiMasked ? "m" : "u")}{(batched ? "b" : "")}", pricing: true);
         var plainRef = (await MustAdd(o.Line, FieldType.Reference, RefTo(o.Head), "一般表頭")).Id;
         var viaPlain = (await MustAdd(o.Head, FieldType.Rollup,
             new FieldConfig { Rollup = new RollupConfig(plainRef, RollupFunction.Sum, o.Price, null) }, "一般合計")).Id;
         var viaDetail = (await MustAdd(o.Head, FieldType.Rollup,
             new FieldConfig { Rollup = new RollupConfig(o.HeadRef, RollupFunction.Sum, o.Price, null) }, "明細合計")).Id;
-
-        await InScope(o.Head, async (probe, _) =>
+        // 條件左值引用金額、走一般參照；條件以 fieldRef 引用金額、走明細參照
+        var countPlain = (await MustAdd(o.Head, FieldType.Rollup, new FieldConfig
         {
-            var (ok, hidden) = await probe.HiddenAsync("sales01", aiMasked);
+            Rollup = new RollupConfig(plainRef, RollupFunction.Count, null, J($$"""{"field":{{o.Price}},"op":"gt","value":0}"""))
+        }, "一般高價筆數")).Id;
+        var countDetail = (await MustAdd(o.Head, FieldType.Rollup, new FieldConfig
+        {
+            Rollup = new RollupConfig(o.HeadRef, RollupFunction.Count, null,
+                J($$$"""{"field":{{{o.Qty}}},"op":"lte","value":{"fieldRef":{{{o.Price}}}}}"""))
+        }, "明細數量不超過金額筆數")).Id;
+
+        await InScope(o.Head, async (probe, scope) =>
+        {
+            RollupSourceBatch? batch = null;
+            if (batched)
+            {
+                var module = (await scope.ServiceProvider.GetRequiredService<IModuleRepository>().GetByKeyAsync(o.Head, true, default))!;
+                batch = await probe.Masks.PrepareAsync(module, ["sales01"], default);
+            }
+            var (ok, hidden) = await probe.HiddenAsync("sales01", aiMasked, batch);
             ok.Should().BeTrue();
             hidden.Should().Contain(viaPlain, "一般參照的來源用明細模組自己的權限，sales 沒有明細的金額權限");
             hidden.Should().NotContain(viaDetail, "明細參照的 Pricing 取表頭，sales 看得到金額，不被另一條路徑連帶遮掉");
+            hidden.Should().Contain(countPlain, "條件左值是金額，一般參照路徑看不到");
+            hidden.Should().NotContain(countDetail, "條件以 fieldRef 引用金額，明細參照路徑看得到");
             return 0;
         });
     }
