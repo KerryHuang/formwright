@@ -356,7 +356,7 @@ describe('GroupsPage', () => {
       await mountPage('zh-TW', WITH_IT);
       await click('group-delete-3');
       expect(q('impact-system-privileges')!.textContent!.trim())
-        .toBe('此群組提供的系統權限會移除：設計器（讀取、修改）、權限設定；成員若從其他群組或個人設定取得，仍會保留');
+        .toBe('此群組提供的系統權限會移除：動態模組設計（讀取、修改）、權限設定；成員若從其他群組或個人設定取得，仍會保留');
       await click('group-delete-cancel');
       api.getGroupImpact.mockResolvedValue(IMPACT);
       await click('group-delete-1');
@@ -364,12 +364,12 @@ describe('GroupsPage', () => {
       expect(q('impact-system-privileges')).toBeNull();
     });
 
-    it('PAX-33 群組清單以直接設定顯示「設計器」「權限設定」標籤（桌機表格）', async () => {
+    it('PAX-33 群組清單以直接設定顯示「動態模組設計」「權限設定」標籤（桌機表格）', async () => {
       const designerOnly: AdminGroup = { ...GROUPS[1]!, systemPrivileges: sp({ read: true }) };
       await mountPage('zh-TW', [GROUPS[0]!, designerOnly, IT]);
-      expect(q('group-sp-3')!.textContent).toContain('設計器');
+      expect(q('group-sp-3')!.textContent).toContain('動態模組設計');
       expect(q('group-sp-3')!.textContent).toContain('權限設定');
-      expect(q('group-sp-2')!.textContent).toContain('設計器');
+      expect(q('group-sp-2')!.textContent).toContain('動態模組設計');
       expect(q('group-sp-2')!.textContent).not.toContain('權限設定');
       expect(q('group-sp-1')!.textContent!.trim()).toBe('');
     });

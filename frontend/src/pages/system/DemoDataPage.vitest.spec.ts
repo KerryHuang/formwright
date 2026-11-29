@@ -118,7 +118,7 @@ describe('DemoDataPage', () => {
   it('PAX-35 沒有權限設定時產生鈕停用並說明原因；有就不顯示說明', async () => {
     await mountPage(status({}), true, true, false);
     expect(q('demo-generate')!.disabled).toBe(true);
-    expect(text('demo-needs-permission')).toBe('產生 Demo 資料需要設計器的新增與修改，以及「權限設定」權限，請洽系統管理員');
+    expect(text('demo-needs-permission')).toBe('產生 Demo 資料需要動態模組設計的新增與修改，以及「權限設定」權限，請洽系統管理員');
     mounted!.unmount();
     document.body.innerHTML = '';
     await mountPage(status({}));

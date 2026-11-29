@@ -513,7 +513,7 @@ describe('UsersPage', () => {
       expect(checked('sp-designer-read')).toBe('false');
       expect(checked('sp-designer-add')).toBe('true');
       expect(checked('sp-permission-admin')).toBe('false');
-      expect(q('system-privileges-inherited')!.textContent).toBe('另經群組取得：設計器（讀取、修改）來自『IT』；權限設定來自『IT』');
+      expect(q('system-privileges-inherited')!.textContent).toBe('另經群組取得：動態模組設計（讀取、修改）來自『IT』；權限設定來自『IT』');
       expect(q('system-privileges-admin-hint')).toBeNull();
       await click('sp-designer-delete');
       await click('user-save');
@@ -541,7 +541,7 @@ describe('UsersPage', () => {
     it('PAX-31 目標是系統管理員時顯示自動擁有的提示，區塊照常可編', async () => {
       await mountPage(LIST);
       await click('user-row-boss');
-      expect(q('system-privileges-admin-hint')!.textContent).toBe('系統管理員自動擁有設計器與權限設定；以下設定在取消系統管理員後才生效');
+      expect(q('system-privileges-admin-hint')!.textContent).toBe('系統管理員自動擁有動態模組設計與權限設定；以下設定在取消系統管理員後才生效');
       expect(q('sp-designer-read')!.getAttribute('aria-disabled')).not.toBe('true');
       // 系統管理員那筆來源不另列成「經群組取得」
       expect(q('system-privileges-inherited')).toBeNull();
@@ -658,9 +658,9 @@ describe('UsersPage', () => {
       expect(q('system-privileges')).toBeNull();
     });
 
-    it('PAX-33 使用者清單以有效結果顯示「設計器」「權限設定」標籤（桌機表格）', async () => {
+    it('PAX-33 使用者清單以有效結果顯示「動態模組設計」「權限設定」標籤（桌機表格）', async () => {
       await mountPage(LIST);
-      expect(q('user-sp-wang')!.textContent).toContain('設計器');
+      expect(q('user-sp-wang')!.textContent).toContain('動態模組設計');
       expect(q('user-sp-wang')!.textContent).toContain('權限設定');
       expect(q('user-sp-boss')!.textContent).toContain('權限設定');
       expect(q('user-sp-sales01')!.textContent!.trim()).toBe('');
@@ -669,7 +669,7 @@ describe('UsersPage', () => {
     it('PAX-33 390 寬的卡片同樣顯示有效結果的標籤', async () => {
       await mountPage(LIST, 390);
       expect(q('user-card-wang')!.textContent).toContain('系統權限');
-      expect(q('user-sp-wang')!.textContent).toContain('設計器');
+      expect(q('user-sp-wang')!.textContent).toContain('動態模組設計');
       expect(q('user-sp-wang')!.textContent).toContain('權限設定');
       expect(q('user-card-sales01')!.textContent).not.toContain('系統權限');
     });
