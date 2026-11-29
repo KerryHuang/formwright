@@ -1,3 +1,4 @@
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -54,7 +55,7 @@ public class EventNoticeFlowScenarioTests(DemoGeneratedFixture fx)
         result.IsSuccess.Should().BeTrue(result.Message);
         var export = (DynamicModules.Application.Dynamic.AppService.Queries.AppExportResult)result.Data!;
         using var package = System.Text.Json.JsonDocument.Parse(export.File.Content);
-        package.RootElement.GetProperty("formatVersion").GetInt32().Should().Be(12);
+        package.RootElement.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var flow = package.RootElement.GetProperty("approvalFlows").EnumerateArray()
             .Single(f => f.GetProperty("code").GetString() == EventRegistrationScenario.NoticeFlowKey);
         flow.GetProperty("shape").GetString().Should().Be("graph");

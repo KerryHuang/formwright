@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 10,
+ "formatVersion": 13,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "mes",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "name": {
    "zh-TW": "MES 生產製造",
    "en-US": "Manufacturing MES",
@@ -5422,7 +5422,8 @@
     },
     {
      "option": "cancel",
-     "readOnly": true
+     "readOnly": true,
+     "cancelled": true
     }
    ],
    "transitions": [
@@ -5488,7 +5489,8 @@
     },
     {
      "option": "cancelled",
-     "readOnly": true
+     "readOnly": true,
+     "cancelled": true
     }
    ],
    "transitions": [
@@ -5578,7 +5580,8 @@
     },
     {
      "option": "cancelled",
-     "readOnly": true
+     "readOnly": true,
+     "cancelled": true
     }
    ],
    "transitions": [

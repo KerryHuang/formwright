@@ -112,7 +112,7 @@ public class InventoryAppTests : IDisposable
         Num(rLine, rl["數量"]).Should().Be(4m);
         Num(rLine, rl["單價"]).Should().Be(120m);
         Str(rLine, rl["單位"]).Should().Be("kg");
-        Num(rLine, rl["來源採購明細"]).Should().Be(Id(poLine));
+        Num(rLine, rl["來源明細"]).Should().Be(Id(poLine));
         await PostOk(keeper, ConvertUrl(po), new { lines = new[] { new { sourceLineId = Id(poLine), quantity = 6 } } });
         (await keeper.PostAsJsonAsync(ConvertUrl(po), new { lines = new[] { new { sourceLineId = Id(poLine), quantity = 1 } } }))
             .StatusCode.Should().Be(HttpStatusCode.BadRequest);

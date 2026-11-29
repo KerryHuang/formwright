@@ -14,7 +14,7 @@ public class CrmPackageApprovalTests
     public void Package_DeclaresDesignCaseReviewFlow()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(12);
+        p.FormatVersion.Should().Be(13);
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
 
         var flow = p.ApprovalFlows.Should().ContainSingle().Subject;

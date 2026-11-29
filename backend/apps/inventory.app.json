@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 10,
+  "formatVersion": 13,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "name": {
       "zh-TW": "進銷存",
       "en-US": "Inventory",
@@ -1110,15 +1110,21 @@
             },
             {
               "code": "sourceLine",
-              "type": "integer",
+              "type": "reference",
               "label": {
-                "zh-TW": "來源採購明細",
-                "en-US": "Source PO line",
-                "th": "รายการใบสั่งซื้อต้นทาง",
-                "vi": "Dòng đơn mua nguồn"
+                "zh-TW": "來源明細",
+                "en-US": "Source line",
+                "th": "รายการต้นทาง",
+                "vi": "Dòng nguồn"
               },
               "config": {
-                "readOnly": true
+                "readOnly": true,
+                "showInList": true,
+                "relation": "lineTrace",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "po-line"
+                }
               }
             }
           ]
@@ -2209,6 +2215,7 @@
         {
           "option": "cancelled",
           "readOnly": true,
+          "cancelled": true,
           "editable": true
         }
       ],
@@ -2263,7 +2270,8 @@
         },
         {
           "option": "cancelled",
-          "readOnly": true
+          "readOnly": true,
+          "cancelled": true
         }
       ],
       "transitions": [
@@ -2306,7 +2314,8 @@
         },
         {
           "option": "cancelled",
-          "readOnly": true
+          "readOnly": true,
+          "cancelled": true
         }
       ],
       "transitions": [
@@ -2349,7 +2358,8 @@
         },
         {
           "option": "cancelled",
-          "readOnly": true
+          "readOnly": true,
+          "cancelled": true
         }
       ],
       "transitions": [
@@ -2595,7 +2605,14 @@
             "from": "po-line.price",
             "to": "receipt-line.price"
           }
-        ]
+        ],
+        "where": {
+          "via": "po-line.item",
+          "field": "item/item.itemType",
+          "in": [
+            "goods"
+          ]
+        }
       }
     }
   ],

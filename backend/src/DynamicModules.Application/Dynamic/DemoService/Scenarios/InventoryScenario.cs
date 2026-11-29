@@ -13,11 +13,13 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
 /// 「進銷存」應用程式的虛構資料：2 個倉庫（品項、3 家供應商、4 家客戶與他們的聯絡人由 <see cref="MasterScenario"/> 建在共用主檔，
-/// 這裡替客戶補上進銷存貢獻的出貨地址）；每個實物品項期初盤點入庫；9 張採購單，到貨單由採購單轉出並過帳；4 張出貨單（過帳後庫存減少，其中一張出貨後被主管取消，沖回庫存）；一張盤點差異調整。
+/// 這裡替客戶補上進銷存貢獻的出貨地址）；每個實物品項期初盤點入庫；9 張採購單，到貨單由採購單轉出並過帳（另有一張過帳後被主管取消、一張停在草稿）；4 張出貨單（過帳後庫存減少，其中一張出貨後被主管取消，沖回庫存）；一張盤點差異調整。
 /// 採購單的「草稿 → 已確認」由套件宣告成需簽核（金額門檻流程，簽核 a5c），所以一律由採購人員送簽、依組織找主管同意：
 /// 未稅小計 10,000 以上走一關（營運部主管 ops01）、100,000 以上再加第二關（總經理室主管 manager01）、不到門檻送出即確認（門檻比對未稅小計，不含 5% 稅）。
 /// 9 張的狀態：3 張一關核准後到貨結案、2 張一關核准的已確認（其中一張部分到貨）、1 張小額直接確認、1 張大額兩關核准、
 /// 1 張大額停在第二關（記錄仍是草稿，manager01 待簽）、1 張草稿（送簽後被 admin 終止）。
+/// 轉換核心的示範（pb1 D-19）：第 4 張的第二批到貨過帳後取消（採購單剩餘量回來）、第 5 張含一列服務（轉進貨只列實物）、
+/// 第 8 張轉出一張進貨草稿（改超過剩餘量會被擋）。
 /// 其中 4 張帶新動作的歷程（簽核 a3g）：35 天前轉交、12 天前同意並加簽、18 天前由代理人同意（代理期間已過）、9 天前被終止。
 /// 另外有一條停用的「流程圖格式」範例流程（<see cref="GraphExampleKey"/>，已發布第 1 版、不參與比對），讓 Demo 能點進設計頁與試算，見 <see cref="CreateGraphExample"/>。
 /// 庫存異動由套件的事件在過帳、取消時自動寫入，全部走一般的建立、更新、轉換指令，權限與狀態機照常生效。
@@ -42,23 +44,26 @@ public sealed class InventoryScenario : IDemoScenario
 
     /// <param name="Supplier">供應商編號。</param>
     /// <param name="Lines">（品號, 數量）。</param>
-    /// <param name="Receipts">到貨批次各行比例（百分比）；空陣列＝尚未到貨。</param>
+    /// <param name="Receipts">到貨批次各行比例（百分比）；空陣列＝尚未到貨。轉換只帶比例大於 0 的列，服務列填 0。</param>
     /// <param name="End">draft／confirmed／closed／cancelled／pending（送簽後只同意 Approvers 列出的關卡，停在下一關）。</param>
     /// <param name="Approvers">送簽後依序同意的人；空陣列＝不經簽核直接確認（未稅小計低於門檻）。</param>
     /// <param name="Twist">簽核過程的變化：transfer（第 1 關由 ops01 轉交 manager01）、addsign（第 1 關 ops01 同意並加簽 sales01）、cancel（送簽後由 admin 終止）、delegate（ops01 事先設代理 sales01，由代理人同意）。</param>
-    private sealed record PoSpec(int DaysAgo, int Supplier, (string Item, int Qty)[] Lines, int[][] Receipts, string End, string[] Approvers, string? Twist = null);
+    /// <param name="Voided">過帳後被主管取消的到貨批次（比例同 Receipts）：取消的進貨單不佔已轉量，庫存沖回。</param>
+    /// <param name="Draft">停在草稿的到貨批次（比例同 Receipts）：佔已轉量但還沒入庫。</param>
+    private sealed record PoSpec(int DaysAgo, int Supplier, (string Item, int Qty)[] Lines, int[][] Receipts, string End, string[] Approvers,
+        string? Twist = null, int[]? Voided = null, int[]? Draft = null);
 
     private static readonly PoSpec[] Pos =
     [
         new(80, 0, [("RM-001", 300), ("RM-002", 200)], [[100, 100]], "closed", [Manager]),
         new(66, 1, [("PT-001", 100), ("PT-002", 100), ("PT-003", 40)], [[50, 50, 50], [50, 50, 50]], "closed", [Manager]),
         new(50, 2, [("CS-001", 60), ("CS-002", 80)], [[100, 100]], "closed", [Manager]),
-        new(35, 0, [("RM-001", 400), ("RM-002", 300)], [[60, 60]], "confirmed", [Manager], "transfer"),
-        new(18, 1, [("PT-001", 60), ("PT-003", 30)], [], "confirmed", [Manager], "delegate"),
+        new(35, 0, [("RM-001", 400), ("RM-002", 300)], [[60, 60]], "confirmed", [Manager], "transfer", Voided: [40, 40]),
+        new(18, 1, [("PT-001", 60), ("PT-003", 30), ("SV-001", 1)], [], "confirmed", [Manager], "delegate"),
         new(9, 2, [("FG-001", 10)], [], "draft", [], "cancel"),
         // 簽核 a5c 加的三張（未稅小計）：小額 5,200 直接確認；大額 104,000 兩關核准；大額 130,000 停在第二關
         new(7, 1, [("CS-001", 20)], [], "confirmed", []),
-        new(12, 0, [("FG-001", 20)], [], "confirmed", [Manager, Executive], "addsign"),
+        new(12, 0, [("FG-001", 20)], [], "confirmed", [Manager, Executive], "addsign", Draft: [60]),
         new(4, 2, [("FG-001", 25)], [], "pending", [Manager])
     ];
 
@@ -171,22 +176,36 @@ public sealed class InventoryScenario : IDemoScenario
                 }
             }
             if (spec.End == "pending") continue;
-            foreach (var percents in spec.Receipts)
+            // 一批到貨：重讀採購單後照比例轉出進貨單（草稿）
+            DemoRecord Receive(int[] percents)
             {
-                var pcts = percents;
                 at = After(at, 3);
                 plan.Refresh(po, at, Keeper, $"{label} 轉到貨單前重讀");
                 at = After(at, 0);
-                var receipt = plan.Convert("inv-receipt", at, Keeper, $"{label} 轉到貨單", ctx =>
+                return plan.Convert("inv-receipt", at, Keeper, $"{label} 轉到貨單", ctx =>
                 {
                     var rows = po.DetailRows[ctx.Inventory!.Ids.ModuleKeys["po-line"]];
-                    var take = pcts.Select((p, k) => (p, k)).Where(x => x.p > 0 && x.k < rows.Count)
+                    var take = percents.Select((p, k) => (p, k)).Where(x => x.p > 0 && x.k < rows.Count)
                         .Select(x => new ConvertLineInput(rows[x.k].Id, Math.Max(1, spec.Lines[x.k].Qty * x.p / 100))).ToList();
                     return new ConvertRecordRequest(po.Id, "inv-po-to-receipt", null, null, take);
                 });
+            }
+            void Post(DemoRecord receipt)
+            {
                 at = After(at, 0);
                 plan.Update(receipt, at, Keeper, $"{label} 到貨過帳", Status("receipt", "posted"));
             }
+            foreach (var percents in spec.Receipts) Post(Receive(percents));
+            if (spec.Voided is { } voided)
+            {
+                var receipt = Receive(voided);
+                Post(receipt);
+                at = After(at);
+                plan.Refresh(receipt, at, Manager, $"{label} 到貨取消前重讀");
+                at = After(at, 0);
+                plan.Update(receipt, at, Manager, $"{label} 到貨取消（沖回庫存）", Status("receipt", "cancelled"));
+            }
+            if (spec.Draft is { } draft) Receive(draft);
             if (spec.End == "closed")
             {
                 at = After(at);

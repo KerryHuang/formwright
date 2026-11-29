@@ -178,9 +178,9 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("field").GetString().Should().Be("item/item.itemType");
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
-        Package("crm-sales").Manifest.Version.Should().Be("1.6.0");
-        Package("inventory").Manifest.Version.Should().Be("1.4.0");
-        Package("mes").Manifest.Version.Should().Be("1.4.0");
+        Package("crm-sales").Manifest.Version.Should().Be("1.7.0");
+        Package("inventory").Manifest.Version.Should().Be("1.5.0");
+        Package("mes").Manifest.Version.Should().Be("1.5.0");
 
         // 業務看不到進價
         Package("crm-sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess

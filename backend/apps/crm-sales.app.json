@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 12,
+  "formatVersion": 13,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "crm-sales",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "name": {
       "zh-TW": "CRM 與銷售",
       "en-US": "CRM and Sales",
@@ -2059,15 +2059,21 @@
             },
             {
               "code": "fromLine",
-              "type": "integer",
+              "type": "reference",
               "label": {
-                "zh-TW": "來源報價列",
-                "en-US": "Source quote line",
-                "th": "รายการใบเสนอราคาต้นทาง",
-                "vi": "Dòng báo giá nguồn"
+                "zh-TW": "來源明細",
+                "en-US": "Source line",
+                "th": "รายการต้นทาง",
+                "vi": "Dòng nguồn"
               },
               "config": {
-                "readOnly": true
+                "readOnly": true,
+                "showInList": true,
+                "relation": "lineTrace",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "quote-line"
+                }
               }
             }
           ]
@@ -2621,7 +2627,8 @@
         },
         {
           "option": "cancelled",
-          "readOnly": true
+          "readOnly": true,
+          "cancelled": true
         }
       ],
       "transitions": [
@@ -2667,7 +2674,8 @@
         },
         {
           "option": "cancelled",
-          "readOnly": true
+          "readOnly": true,
+          "cancelled": true
         }
       ],
       "transitions": [

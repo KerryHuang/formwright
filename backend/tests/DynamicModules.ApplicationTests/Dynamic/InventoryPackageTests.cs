@@ -20,7 +20,7 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(10, "貢獻欄位要格式 6、採購單簽核流程要格式 8（9 起是流程圖），報表名稱多語要格式 10");
+        p.FormatVersion.Should().Be(13, "取消類狀態、明細追溯與明細條件要格式 13（pb1）");
         p.Manifest.Requires.Apps.Should().BeEmpty("進銷存不依賴其他應用程式");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
