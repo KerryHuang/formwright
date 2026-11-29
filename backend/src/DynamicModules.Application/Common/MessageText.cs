@@ -108,6 +108,8 @@ public static class MessageText
         ExportReportNameTooManyLocales = nameof(ExportReportNameTooManyLocales), ExportMeasureLabelTooManyLocales = nameof(ExportMeasureLabelTooManyLocales),
         // 模組選單分區（名稱多語設計 §9 第 4 點；模組設計器其餘驗證訊息仍是字面值）
         ModuleSectionZhRequired = nameof(ModuleSectionZhRequired),
+        // 自動動作在解鎖前改簽核鎖定欄位的提醒（#5）
+        EventLockedFieldWarning = nameof(EventLockedFieldWarning),
         // 甘特設定的驗證錯誤（鍵同 Domain 的 TaskGanttConfigErrors）
         TaskGanttConfigFormat = nameof(TaskGanttConfigFormat), TaskGanttConfigRequired = nameof(TaskGanttConfigRequired),
         TaskGanttConfigVersion = nameof(TaskGanttConfigVersion), TaskGanttGroupByInvalid = nameof(TaskGanttGroupByInvalid),
@@ -585,6 +587,10 @@ public static class MessageText
             "The name of report \"{0}\" already has {1} languages but no Traditional Chinese. Exporting must add Traditional Chinese, which would exceed the limit of {1} languages. Add Traditional Chinese or remove a language first",
             "ชื่อของรายงาน \"{0}\" มีครบ {1} ภาษาแล้วแต่ไม่มีภาษาจีนตัวเต็ม การส่งออกต้องเพิ่มภาษาจีนตัวเต็มซึ่งจะเกินขีดจำกัด {1} ภาษา โปรดเพิ่มภาษาจีนตัวเต็มหรือลบภาษาหนึ่งออกก่อน",
             "Tên của báo cáo \"{0}\" đã có {1} ngôn ngữ nhưng chưa có tiếng Trung phồn thể. Khi xuất phải thêm tiếng Trung phồn thể và sẽ vượt giới hạn {1} ngôn ngữ. Hãy thêm tiếng Trung phồn thể hoặc xóa bớt một ngôn ngữ trước"),
+        [EventLockedFieldWarning] = ("效果 {0}：目標記錄簽核鎖定時，這個動作會整個失敗——鎖定欄位「{1}」要排在效果 {2}（把狀態轉出鎖定）之後的另一個效果才能改",
+            "Effect {0}: while the target record is approval-locked this action will fail as a whole. Locked field \"{1}\" can only be changed by another effect placed after effect {2}, which moves the status out of the lock",
+            "เอฟเฟกต์ {0}: เมื่อระเบียนปลายทางถูกล็อกจากการอนุมัติ การกระทำนี้จะล้มเหลวทั้งหมด ฟิลด์ที่ล็อก \"{1}\" แก้ได้เฉพาะในเอฟเฟกต์อื่นที่อยู่หลังเอฟเฟกต์ {2} ซึ่งเปลี่ยนสถานะออกจากการล็อก",
+            "Hiệu ứng {0}: khi bản ghi đích đang bị khóa do phê duyệt, hành động này sẽ thất bại toàn bộ. Trường bị khóa \"{1}\" chỉ sửa được bằng một hiệu ứng khác đặt sau hiệu ứng {2}, hiệu ứng chuyển trạng thái ra khỏi khóa"),
         [ExportMeasureLabelTooManyLocales] = ("報表「{0}」的量值 {1} 的名稱已有 {2} 個語系但沒有繁中，匯出要補上繁中會超過 {2} 個語系的上限，請先補上繁中或刪掉一個語系",
             "The name of measure {1} in report \"{0}\" already has {2} languages but no Traditional Chinese. Exporting must add Traditional Chinese, which would exceed the limit of {2} languages. Add Traditional Chinese or remove a language first",
             "ชื่อของค่าวัด {1} ในรายงาน \"{0}\" มีครบ {2} ภาษาแล้วแต่ไม่มีภาษาจีนตัวเต็ม การส่งออกต้องเพิ่มภาษาจีนตัวเต็มซึ่งจะเกินขีดจำกัด {2} ภาษา โปรดเพิ่มภาษาจีนตัวเต็มหรือลบภาษาหนึ่งออกก่อน",

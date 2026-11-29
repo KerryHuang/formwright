@@ -1,0 +1,8 @@
+{
+  "EventLockedFieldWarning": {
+    "zh-TW": "效果 {0}：目標記錄簽核鎖定時，這個動作會整個失敗——鎖定欄位「{1}」要排在效果 {2}（把狀態轉出鎖定）之後的另一個效果才能改",
+    "en-US": "Effect {0}: while the target record is approval-locked this action will fail as a whole. Locked field \"{1}\" can only be changed by another effect placed after effect {2}, which moves the status out of the lock",
+    "th": "เอฟเฟกต์ {0}: เมื่อระเบียนปลายทางถูกล็อกจากการอนุมัติ การกระทำนี้จะล้มเหลวทั้งหมด ฟิลด์ที่ล็อก \"{1}\" แก้ได้เฉพาะในเอฟเฟกต์อื่นที่อยู่หลังเอฟเฟกต์ {2} ซึ่งเปลี่ยนสถานะออกจากการล็อก",
+    "vi": "Hiệu ứng {0}: khi bản ghi đích đang bị khóa do phê duyệt, hành động này sẽ thất bại toàn bộ. Trường bị khóa \"{1}\" chỉ sửa được bằng một hiệu ứng khác đặt sau hiệu ứng {2}, hiệu ứng chuyển trạng thái ra khỏi khóa"
+  }
+}

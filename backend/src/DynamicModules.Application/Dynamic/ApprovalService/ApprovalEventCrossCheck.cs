@@ -30,7 +30,8 @@ public static class ApprovalEventCrossCheck
         return false;
     }
 
-    private static long? OptionOf(JsonElement? value) =>
+    /// <summary>常數對應值 opt_N 的選項 Id；不是這個形式回 null。</summary>
+    public static long? OptionOf(JsonElement? value) =>
         value is { ValueKind: JsonValueKind.String } s && s.GetString() is { } text
         && text.StartsWith("opt_", StringComparison.Ordinal) && long.TryParse(text.AsSpan(4), out var id) ? id : null;
 }

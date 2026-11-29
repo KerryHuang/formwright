@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common.Localization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using DynamicModules.Application.Common;
@@ -20,7 +21,7 @@ namespace DynamicModules.Application.Dynamic.EventService;
 public class EventValidator(
     IModuleRepository modules, IEventRepository events, ILedgerRepository ledgers, IPermissionRepository permissions,
     IEffectHandlerRegistry handlers, FieldTypeRegistry registry, IPolicyReader policies, RequiredTextGuard requiredText,
-    RequestLocale requestLocale)
+    RequestLocale requestLocale, ApprovalLockService locks, IMessageCatalog messages)
 {
     /// <summary>每個效果的 set 對應數：技術限制（保護套件解析），維持寫死，見政策設計 §10。</summary>
     public const int MaxSets = 50;
@@ -79,6 +80,7 @@ public class EventValidator(
         if (errors.Count == 0 && input.Active && await FindCycleAsync(input, source, ct) is { } cycle)
             Err("definition", $"自動動作形成循環：{string.Join(" → ", cycle)}");
         if (errors.Count == 0 && input.Active) await CheckApprovalPushAsync(input, errors, ct);
+        if (errors.Count == 0) await WarnLockedChangesAsync(def, warnings, ct);
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
     }
 
@@ -263,6 +265,30 @@ public class EventValidator(
             var single = new ModuleEvent { Key = ev.Key, Definition = ev.Definition with { Effects = [fx] } };
             if (ApprovalEventCrossCheck.Find(target, wf, [single]).FirstOrDefault() is { EventKey: not null } hit)
                 errors.TryAdd($"definition.effects[{i}]", [ApprovalMessages.EventPushes(hit.EventKey, labels.GetValueOrDefault(hit.To) ?? hit.To.ToString())]);
+        }
+    }
+
+    /// <summary>
+    /// #5：目標記錄在簽核鎖定狀態時，寫入後盾只放行解鎖那一筆「之後」的變動。同一個自動動作裡把目標轉出鎖定狀態的效果（同目標、同參照），
+    /// 它自己與排在它前面的效果改鎖定欄位會讓整次儲存失敗，存檔時提醒（不擋：目標沒鎖定時照常可用）。狀態不是常數的對應判不出去向，不提醒。
+    /// </summary>
+    private async Task WarnLockedChangesAsync(EventDefinition def, List<string> warnings, CancellationToken ct)
+    {
+        foreach (var group in def.Effects.Where(fx => fx.Kind == "update").GroupBy(fx => (fx.TargetModuleKey, fx.Via)))
+        {
+            var target = await modules.GetByKeyAsync(group.Key.TargetModuleKey ?? "", includeChildren: true, ct);
+            if (target?.Workflow is not { } wf) continue;
+            var locked = await locks.ForModuleAsync(target, null, ct);
+            if (locked.FieldIds.Count == 0) continue;
+            var effects = group.ToList();
+            var unlock = effects.FindIndex(fx => (fx.Set ?? []).Any(s => s.To == wf.StatusFieldId
+                && ApprovalEventCrossCheck.OptionOf(s.Const) is { } to && !locked.IsLockedState(to)));
+            if (unlock < 0) continue;
+            foreach (var fx in effects.Take(unlock + 1))
+                foreach (var field in (fx.Set ?? []).Where(s => locked.FieldIds.Contains(s.To))
+                    .Select(s => target.Blocks.SelectMany(b => b.Fields).First(f => f.Id == s.To)))
+                    warnings.Add(messages.Get(requestLocale.Current, MessageText.EventLockedFieldWarning,
+                        fx.Code, field.LabelI18n.Resolve(requestLocale.Current), effects[unlock].Code));
         }
     }
 

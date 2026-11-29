@@ -256,6 +256,49 @@ public class ApprovalLockTests : ApprovalTestBase
         StateOf(_r, po.Id).Should().Be(_r.Confirmed);
     }
 
+    private async Task<IReadOnlyList<string>> EventWarnings(string key, params EventEffect[] effects)
+    {
+        var res = await Send(new CreateEventRequest(Event(key, _r.Extra, new EventTrigger("create", null, null, null), effects)));
+        res.IsCreated.Should().BeTrue(Dump(res));
+        return ((EventResponse)res.Data!).Warnings;
+    }
+
+    /// <summary>#5：事件在解鎖之前或同一效果改鎖定欄位，執行期一定被擋；存檔時先提醒（不擋）。</summary>
+    [Fact]
+    public async Task Event_ChangesLockedFieldNotAfterUnlock_SavesWithWarning()
+    {
+        await ApprovedPo();
+        (await EventWarnings("same", UpdateVia("d", _r.Module, _r.ExtraRef, Const(_r.Status, DraftValue), Const(_r.Discount, "7"))))
+            .Should().ContainSingle().Which.Should().Contain("效果 d").And.Contain("鎖定欄位");
+        (await EventWarnings("before",
+            UpdateVia("a", _r.Module, _r.ExtraRef, Const(_r.Discount, "7")),
+            UpdateVia("b", _r.Module, _r.ExtraRef, Const(_r.Status, DraftValue))))
+            .Should().ContainSingle().Which.Should().Contain("效果 a").And.Contain("效果 b");
+    }
+
+    [Fact]
+    public async Task Event_UnlockFirstThenChange_NoWarning_AndRuns()
+    {
+        var po = await ApprovedPo();
+        (await EventWarnings("after",
+            UpdateVia("a", _r.Module, _r.ExtraRef, Const(_r.Status, DraftValue)),
+            UpdateVia("b", _r.Module, _r.ExtraRef, Const(_r.Discount, "7")))).Should().BeEmpty();
+
+        var res = await NewExtra(po.Id, 100);
+
+        res.IsCreated.Should().BeTrue(Dump(res));
+        Num(po.Id, _r.Discount).Should().Be(7);
+    }
+
+    /// <summary>不轉狀態、或改的不是鎖定欄位：目標未鎖定時是正常用法，不提醒。</summary>
+    [Fact]
+    public async Task Event_WithoutUnlock_OrUnlockedField_NoWarning()
+    {
+        await ApprovedPo();
+        (await EventWarnings("touch-only", UpdateVia("a", _r.Module, _r.ExtraRef, Const(_r.Discount, "7")))).Should().BeEmpty();
+        (await EventWarnings("memo", UpdateVia("a", _r.Module, _r.ExtraRef, Const(_r.Status, DraftValue), Const(_r.Memo, "\"x\"")))).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Locked_UnlockTransitionEventChain_ClearsLockedField_Succeeds()
     {
