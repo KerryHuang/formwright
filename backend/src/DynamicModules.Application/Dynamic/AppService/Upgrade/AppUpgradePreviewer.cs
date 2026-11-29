@@ -423,7 +423,14 @@ public sealed class AppUpgradePreviewer(
             _ => null
         };
         var bindings = await apps.GetBindingsAsync(app.Id, ct);
+        var exported = await exporter.ExportAsync(app, ct, compare: true);
+        var skipped = baselineRow is null ? new Dictionary<string, SkippedItem>()
+            : (JsonSerializer.Deserialize<List<SkippedItem>>(baselineRow.SkippedJson) ?? []).ToDictionary(x => x.Id);
+        var boundNames = bindings.Fields.Keys.Concat(bindings.Blocks.Keys).Concat(bindings.Options.Keys).ToHashSet(StringComparer.Ordinal);
+        long? CurrentGroup(string code) => exported.GroupIds.TryGetValue(code, out var id) ? id : null;
+        var C = UpgradeItems.Extract(exported.Package, CurrentGroup, boundNames.Contains);
         var used = NewObjectGroups(n, app, bindings);
+        used.UnionWith(PendingGroups(n, C, skipped.Keys));
         var packageGroup = new Dictionary<string, long?>(StringComparer.Ordinal);
         foreach (var g in n.Groups)
         {
@@ -452,15 +459,8 @@ public sealed class AppUpgradePreviewer(
         foreach (var (code, id) in pseudo)
             groupNames[id] = n.Groups.First(g => g.Code == code).Name.Resolve(lc);
 
-        var exported = await exporter.ExportAsync(app, ct, compare: true);
-        var skipped = baselineRow is null ? new Dictionary<string, SkippedItem>()
-            : (JsonSerializer.Deserialize<List<SkippedItem>>(baselineRow.SkippedJson) ?? []).ToDictionary(x => x.Id);
-        var boundNames = bindings.Fields.Keys.Concat(bindings.Blocks.Keys).Concat(bindings.Options.Keys).ToHashSet(StringComparer.Ordinal);
-        long? CurrentGroup(string code) => exported.GroupIds.TryGetValue(code, out var id) ? id : null;
-
         var B = basePackage is null ? new Dictionary<string, UpgradeItem>() : UpgradeItems.Extract(basePackage, c => packageGroup.GetValueOrDefault(c), _ => true);
         var N = UpgradeItems.Extract(n, c => packageGroup.GetValueOrDefault(c), _ => true);
-        var C = UpgradeItems.Extract(exported.Package, CurrentGroup, boundNames.Contains);
         var customerAdded = UpgradeItems.Extract(exported.Package, CurrentGroup, _ => true).Keys.Count(k => !C.ContainsKey(k));
         var excluded = baselineRow is null ? [] : (JsonSerializer.Deserialize<List<string>>(baselineRow.ExcludedFieldsJson) ?? []).Select(f => $"field:{f}").ToHashSet();
 
@@ -804,6 +804,29 @@ public sealed class AppUpgradePreviewer(
             used.UnionWith(c.FieldAccess.Select(a => a.Group));
         }
         return used;
+    }
+
+    /// <summary>
+    /// 還沒建進來、之後可能再套的東西用到的群組代號（#95 S9：沒勾到而記成略過的群組要能再選）：
+    /// 現況沒有的轉移與簽核流程，以及上次可以勾卻沒勾的項目（含它底下不另列的子項目）。
+    /// </summary>
+    private static IEnumerable<string> PendingGroups(AppPackageData n, Dictionary<string, UpgradeItem> current, IEnumerable<string> skippedIds)
+    {
+        // 每個代號給一個暫代 id，抽出來的項目才不會因為群組沒對應而少掉
+        var codes = n.Groups.Select(g => g.Code).ToList();
+        var items = UpgradeItems.Extract(n, c => codes.IndexOf(c) is var at and >= 0 ? at + 1 : null, _ => true);
+        var skipped = skippedIds.ToHashSet(StringComparer.Ordinal);
+        bool Skipped(string? id)
+        {
+            while (id is not null && !skipped.Contains(id))
+                id = items.TryGetValue(id, out var item) ? item.Parent ?? item.Owner : null;
+            return id is not null;
+        }
+        return items.Values
+            .Where(i => (!current.ContainsKey(i.Id) && (i.Section == "approvalFlows" || i.Id.StartsWith("transition:", StringComparison.Ordinal))) || Skipped(i.Id))
+            .SelectMany(i => i.Props.SelectMany(p => UpgradeItems.GroupRefs(p.Key, p.Value)).Concat(i.GroupId is { } g ? [g] : []))
+            .Select(id => codes[(int)id - 1])
+            .Distinct(StringComparer.Ordinal);
     }
 
     /// <summary>這個屬性有差異、而且套用時會寫入（不是只有客戶改）。</summary>

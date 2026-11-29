@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -359,6 +360,19 @@ public static class UpgradeItems
         var f = AppApprovalFlowCodec.WithoutSkippedRecipients(graph, c => groupOf(c) is not null);
         var nodes = f.Nodes?.Select(n => n is { OnEmpty: ApprovalOnEmpty.Skip } && Unmatched(n.Approvers) ? n with { OnEmpty = ApprovalOnEmpty.Fallback } : n).ToList();
         return f with { Nodes = nodes, FallbackApprovers = f.FallbackApprovers is { } fb && Skipped(fb.Groups) ? null : f.FallbackApprovers };
+    }
+
+    /// <summary>屬性值裡引用的群組 id：只看 groups、candidateGroups、shareWith 底下的數字陣列（含巢狀在簽核節點裡的）。</summary>
+    public static IEnumerable<long> GroupRefs(string name, JsonNode? node)
+    {
+        if (name is "groups" or "candidateGroups" or "shareWith" && node is JsonArray ids)
+            return ids.Where(x => x?.GetValueKind() == JsonValueKind.Number).Select(x => long.Parse(x!.ToString(), CultureInfo.InvariantCulture));
+        return node switch
+        {
+            JsonObject o => o.SelectMany(p => GroupRefs(p.Key, p.Value)),
+            JsonArray a => a.SelectMany(x => GroupRefs("", x)),
+            _ => []
+        };
     }
 
     /// <summary>簽核流程裡 groups、candidateGroups 的代號換成客戶群組 id；對不上的拿掉。</summary>

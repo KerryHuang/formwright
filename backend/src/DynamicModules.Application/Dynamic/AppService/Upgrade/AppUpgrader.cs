@@ -163,13 +163,16 @@ public sealed class AppUpgrader(
         bool IsNew(UpgradeItemResponse i) => !ctx.C.ContainsKey(i.Id);
         ServiceResult? failed;
 
-        // 3. 群組：建立新群組的建起來，負數暫代 id 換成真的（略過的不給權限，同開啟的 fail closed）
+        // 3. 群組：建立新群組的、而且這次勾選的項目用得到的才建（#95 S9），沒用到的當略過（基準也記略過）；
+        // 負數暫代 id 換成真的（略過的不給權限，同開啟的 fail closed）
+        var usedGroups = UsedGroups(ctx, mine, selected);
         var groupIds = new Dictionary<string, long>(StringComparer.Ordinal);
         var created = new Dictionary<long, long>();
         foreach (var (code, id) in ctx.PackageGroups)
         {
             if (id is not { } value) continue;
             if (value > 0) { groupIds[code] = value; continue; }
+            if (!usedGroups.Contains(value)) continue;
             var name = n.Groups.First(g => g.Code == code).Name.Resolve(lc);
             var r = await sender.Send(new CreateGroupRequest(name, lc.Locale), ct);
             if (!r.IsSuccess) return Stop(r);
@@ -569,6 +572,52 @@ public sealed class AppUpgrader(
 
     private static TemplateOption? OptionOf(AppPackageData p, string module, string code) =>
         FieldsOf(p, module).SelectMany(f => f.Options).FirstOrDefault(o => o.Code == code);
+
+    /// <summary>
+    /// 這次勾選的項目會用到的群組（#95 S9）：新物件整個算，連同隨它一起建、不另列的子項目；
+    /// 既有物件只算會寫入的屬性（簽核流程換節點或連線時整張圖重寫，節點裡的群組也算）。
+    /// </summary>
+    private static HashSet<long> UsedGroups(
+        AppUpgradePreviewer.CompareContext ctx, AppUpgradePreviewer.Comparison mine, IReadOnlySet<string> selected)
+    {
+        var listed = mine.Items.ToDictionary(i => i.Id);
+        var used = new HashSet<long>();
+        void Collect(UpgradeItem item, IReadOnlySet<string>? only)
+        {
+            if (only is null && item.GroupId is { } group) used.Add(group);
+            foreach (var (name, value) in item.Props)
+                if (only is null || only.Contains(name)) used.UnionWith(UpgradeItems.GroupRefs(name, value));
+        }
+        // 不另列的子項目（含附帶權限）看它掛在哪個列出的項目上
+        string? ListedOwner(UpgradeItem item)
+        {
+            var id = item.Parent ?? item.Owner;
+            while (id is not null && !listed.ContainsKey(id))
+                id = ctx.N.TryGetValue(id, out var up) ? up.Parent ?? up.Owner : null;
+            return id;
+        }
+        foreach (var (id, item) in ctx.N)
+        {
+            var isNew = !ctx.C.ContainsKey(id);
+            if (listed.TryGetValue(id, out var response))
+            {
+                if (!selected.Contains(id)) continue;
+                if (isNew) { Collect(item, null); }
+                else
+                {
+                    var props = Applied(response);
+                    if (item.Section == "approvalFlows" && (props.Contains("nodes") || props.Contains("edges"))) props.Add("nodes");
+                    Collect(item, props);
+                }
+                // 既有貢獻上的新欄位對貢獻權限的群組可看見
+                if (isNew && item.Section == "fields" && item.Parent?.StartsWith("contribution:", StringComparison.Ordinal) == true)
+                    used.UnionWith(ctx.N.Values.Where(p => p.Section == "permissions" && p.Owner == item.Parent).Select(p => p.GroupId!.Value));
+            }
+            else if (isNew && ListedOwner(item) is { } owner && selected.Contains(owner) && !ctx.C.ContainsKey(owner))
+                Collect(item, null);
+        }
+        return used;
+    }
 
     // ---- 屬性合併 ----
 

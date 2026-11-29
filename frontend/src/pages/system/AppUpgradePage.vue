@@ -248,6 +248,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
 
         <div v-if="data.groups.length" class="q-mb-md" data-testid="upgrade-groups">
           <div class="text-subtitle2">{{ t('apps.upgrade.groupsTitle') }}</div>
+          <div class="text-caption text-muted q-mb-xs">{{ t('apps.upgrade.createOnlyUsed') }}</div>
           <div v-for="g in data.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs upgrade-group" data-testid="upgrade-group">
             <div class="col-12 col-sm-5 text-body2">
               {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>：{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
@@ -269,6 +270,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
           <q-banner v-if="!s.hasBaseline" rounded class="bg-warning-soft q-my-sm" data-testid="upgrade-master-no-baseline">{{ t('apps.upgrade.noBaseline') }}</q-banner>
           <div v-if="s.pendingGroups.length" class="q-my-sm" data-testid="upgrade-master-groups">
             <div class="text-subtitle2">{{ t('apps.upgrade.groupsTitle') }}</div>
+            <div class="text-caption text-muted q-mb-xs">{{ t('apps.upgrade.createOnlyUsed') }}</div>
             <div v-for="g in s.pendingGroups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs upgrade-group" data-testid="upgrade-group">
               <div class="col-12 col-sm-5 text-body2">
                 {{ name(g.name) }} <span class="text-muted">({{ g.code }})</span>：{{ t(`apps.upgrade.groupReason.${g.reason}`) }}
