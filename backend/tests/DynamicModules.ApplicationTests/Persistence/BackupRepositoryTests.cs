@@ -117,6 +117,33 @@ public class BackupRepositoryTests
         await repo.AddAsync(Run(), Ct);
     }
 
+    /// <summary>還原前留下的紀錄（§6.5）：持有者對得上、還沒記快照時間才改；心跳新不新鮮不看。</summary>
+    [Fact]
+    public async Task InterruptRestored_OnlyOwnersRunWithoutSnapshot()
+    {
+        await using var db = await TestDb.CreateAsync();
+        var repo = new BackupRepository(db.Context);
+        var run = Run();
+        await repo.AddAsync(run, Ct);
+        await repo.TryClaimAsync(run.Id, "a", T0, Ct);
+        await repo.HeartbeatAsync(run.Id, "a", T0, BackupStage.Attachments, 340, 120, Ct);
+
+        (await repo.InterruptRestoredAsync(run.Id, "b", T0, "s1", "note", Ct)).Should().BeFalse("持有者對不上");
+        (await repo.InterruptRestoredAsync(run.Id, "a", T0.AddMinutes(1), "s1", "note", Ct)).Should().BeTrue();
+
+        var row = (await repo.GetAsync(run.Id, Ct))!;
+        (row.Status, row.ActiveSlot, row.Stage, row.ErrorCode, row.SetName, row.ErrorDetail)
+            .Should().Be((BackupRunStatus.Interrupted, (int?)null, (BackupStage?)null, "interrupted", "s1", "note"));
+        row.FinishedUtc.Should().Be(T0.AddMinutes(1));
+        (row.ProgressTotal, row.ProgressDone).Should().Be(((long?)null, (long?)null));
+
+        var live = Run();
+        await repo.AddAsync(live, Ct);
+        await repo.TryClaimAsync(live.Id, "a", T0, Ct);
+        await repo.RecordSnapshotAsync(live.Id, "a", T0, "dev", "20261121_X", 4096, Ct);
+        (await repo.InterruptRestoredAsync(live.Id, "a", T0, "s2", "note", Ct)).Should().BeFalse("記過快照時間的是活著的那一份");
+    }
+
     [Fact]
     public async Task Trim_KeepsNewest_AndRetainedSets()
     {

@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using DynamicModules.Application.Common.Audit;
 using DynamicModules.Domain.Entities.Dynamic;
 using Microsoft.Extensions.Logging;
@@ -38,6 +41,26 @@ public static class BackupRetention
             if (stream is not null && BackupManifest.Parse(stream) is { } manifest) sets.Add(new BackupSetInfo(parts[1], manifest));
         }
         return sets;
+    }
+
+    /// <summary>
+    /// 一份有清單的 set 是不是還齊全（還原後給歷程的說明用）：資料庫檔大小、附件清單雜湊、清單裡的附件都在池裡且大小相符。
+    /// 不重算資料庫檔的雜湊（可能好幾 GB，寫出時已驗過）。
+    /// </summary>
+    public static async Task<bool> IsIntactAsync(IBackupStore store, BackupSetInfo set, CancellationToken ct)
+    {
+        var prefix = $"{SetsPrefix}{set.Name}/";
+        var database = prefix + set.Manifest.Database.File;
+        if (!(await store.ListAsync(prefix, ct)).Any(o => o.Path == database && o.Size == set.Manifest.Database.Bytes)) return false;
+        await using var stream = await store.OpenReadAsync(prefix + BackupManifest.AttachmentListName, ct);
+        if (stream is null) return false;
+        using var list = new MemoryStream();
+        await stream.CopyToAsync(list, ct);
+        if (Convert.ToHexString(SHA256.HashData(list.ToArray())).ToLowerInvariant() != set.Manifest.Attachments.ListSha256) return false;
+        var pool = (await store.ListAsync(PoolPrefix, ct))
+            .ToDictionary(o => o.Path[(o.Path.LastIndexOf('/') + 1)..], o => o.Size, StringComparer.Ordinal);
+        return Encoding.UTF8.GetString(list.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Split('\t'))
+            .All(p => p.Length == 2 && pool.TryGetValue(p[0], out var size) && size.ToString(CultureInfo.InvariantCulture) == p[1]);
     }
 
     /// <summary>

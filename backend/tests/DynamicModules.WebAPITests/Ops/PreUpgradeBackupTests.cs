@@ -181,6 +181,7 @@ public class PreUpgradeBackupTests
         public Task<bool> RecordSnapshotAsync(long id, string owner, DateTime snapshotUtc, string appVersion, string migrationId, long databaseBytes, CancellationToken ct) => Boom<Task<bool>>();
         public Task<bool> FinishAsync(long id, string owner, BackupRunFinish result, CancellationToken ct) => Boom<Task<bool>>();
         public Task<List<string>> InterruptStaleAsync(DateTime staleBeforeUtc, DateTime nowUtc, CancellationToken ct) => Boom<Task<List<string>>>();
+        public Task<bool> InterruptRestoredAsync(long id, string owner, DateTime nowUtc, string setName, string detail, CancellationToken ct) => Boom<Task<bool>>();
         public Task<int> TrimAsync(int keep, IReadOnlyCollection<string> retainedSets, CancellationToken ct) => Boom<Task<int>>();
         public Task<BackupState?> GetStateAsync(CancellationToken ct) => Boom<Task<BackupState?>>();
         public Task AdoptLocationAsync(string locationId, DateTime nowUtc, string instanceId, CancellationToken ct) => Boom<Task>();
@@ -201,6 +202,8 @@ public class PreUpgradeBackupTests
             inner.RecordSnapshotAsync(id, owner, snapshotUtc, appVersion, migrationId, databaseBytes, ct);
         public Task<bool> FinishAsync(long id, string owner, BackupRunFinish result, CancellationToken ct) => inner.FinishAsync(id, owner, result, ct);
         public Task<List<string>> InterruptStaleAsync(DateTime staleBeforeUtc, DateTime nowUtc, CancellationToken ct) => inner.InterruptStaleAsync(staleBeforeUtc, nowUtc, ct);
+        public Task<bool> InterruptRestoredAsync(long id, string owner, DateTime nowUtc, string setName, string detail, CancellationToken ct) =>
+            inner.InterruptRestoredAsync(id, owner, nowUtc, setName, detail, ct);
         public Task<int> TrimAsync(int keep, IReadOnlyCollection<string> retainedSets, CancellationToken ct) => inner.TrimAsync(keep, retainedSets, ct);
         public Task<BackupState?> GetStateAsync(CancellationToken ct) => inner.GetStateAsync(ct);
         public Task AdoptLocationAsync(string locationId, DateTime nowUtc, string instanceId, CancellationToken ct) => inner.AdoptLocationAsync(locationId, nowUtc, instanceId, ct);

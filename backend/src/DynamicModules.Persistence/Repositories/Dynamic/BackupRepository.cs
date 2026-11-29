@@ -104,6 +104,19 @@ public class BackupRepository(DynamicDbContext db) : IBackupRepository
         return interrupted;
     }
 
+    public async Task<bool> InterruptRestoredAsync(long id, string owner, DateTime nowUtc, string setName, string detail, CancellationToken ct) =>
+        await Runs.Where(r => r.Id == id && r.OwnerInstanceId == owner && r.Status == BackupRunStatus.Running && r.SnapshotUtc == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Status, BackupRunStatus.Interrupted)
+                .SetProperty(r => r.ActiveSlot, (int?)null)
+                .SetProperty(r => r.Stage, (BackupStage?)null)
+                .SetProperty(r => r.ProgressTotal, (long?)null)
+                .SetProperty(r => r.ProgressDone, (long?)null)
+                .SetProperty(r => r.FinishedUtc, nowUtc)
+                .SetProperty(r => r.ErrorCode, "interrupted")
+                .SetProperty(r => r.SetName, setName)
+                .SetProperty(r => r.ErrorDetail, detail), ct) == 1;
+
     public async Task<int> TrimAsync(int keep, IReadOnlyCollection<string> retainedSets, CancellationToken ct)
     {
         var cutoff = await Runs.OrderByDescending(r => r.Id).Skip(keep - 1).Select(r => (long?)r.Id).FirstOrDefaultAsync(ct);

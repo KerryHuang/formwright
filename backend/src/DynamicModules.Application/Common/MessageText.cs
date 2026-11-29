@@ -211,7 +211,9 @@ public static class MessageText
         MasterBaseRefTarget = nameof(MasterBaseRefTarget),
         // 產品內備份（備份設計 §11、§5.5）
         BackupInProgress = nameof(BackupInProgress), BackupNotConfigured = nameof(BackupNotConfigured),
-        BackupLocationPending = nameof(BackupLocationPending);
+        BackupLocationPending = nameof(BackupLocationPending),
+        // 還原後清掉的執行中紀錄寫進歷程的說明（備份設計 §6.5）
+        BackupRestoredSetComplete = nameof(BackupRestoredSetComplete), BackupRestoredSetIncomplete = nameof(BackupRestoredSetIncomplete);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -953,6 +955,14 @@ public static class MessageText
         [BackupNotConfigured] = ("備份位置沒設定或目前無法使用，請先看維運監控的「備份」檢查", "The backup location is not set or cannot be used right now. Check the Backup item in Operations monitoring first",
             "ยังไม่ได้ตั้งค่าตำแหน่งสำรองข้อมูลหรือใช้งานไม่ได้ในขณะนี้ โปรดตรวจสอบรายการสำรองข้อมูลในการตรวจสอบระบบก่อน",
             "Chưa đặt vị trí sao lưu hoặc hiện không dùng được, vui lòng xem mục Sao lưu trong giám sát vận hành trước"),
+        [BackupRestoredSetComplete] = ("這筆紀錄來自還原的資料庫（快照是在這份備份執行中拍的）。備份位置上這一份的檔案齊全、大小相符，可以用來還原。",
+            "This record comes from a restored database (the snapshot was taken while this backup was running). The files of this backup at the backup location are all present with matching sizes, so it can be used to restore.",
+            "รายการนี้มาจากฐานข้อมูลที่กู้คืน (สแนปช็อตถูกสร้างขณะที่การสำรองชุดนี้กำลังทำงาน) ไฟล์ของชุดนี้ในตำแหน่งสำรองข้อมูลมีครบและขนาดตรงกัน ใช้กู้คืนได้",
+            "Bản ghi này đến từ cơ sở dữ liệu đã khôi phục (ảnh chụp được tạo khi bản sao lưu này đang chạy). Các tệp của bản này tại vị trí sao lưu đầy đủ và đúng kích thước, có thể dùng để khôi phục."),
+        [BackupRestoredSetIncomplete] = ("這筆紀錄來自還原的資料庫（快照是在這份備份執行中拍的）。備份位置上這一份缺檔或大小不符，請改用其他份還原。",
+            "This record comes from a restored database (the snapshot was taken while this backup was running). Files of this backup at the backup location are missing or differ in size. Restore from another backup instead.",
+            "รายการนี้มาจากฐานข้อมูลที่กู้คืน (สแนปช็อตถูกสร้างขณะที่การสำรองชุดนี้กำลังทำงาน) ไฟล์ของชุดนี้ในตำแหน่งสำรองข้อมูลขาดหายหรือขนาดไม่ตรงกัน โปรดกู้คืนจากชุดอื่น",
+            "Bản ghi này đến từ cơ sở dữ liệu đã khôi phục (ảnh chụp được tạo khi bản sao lưu này đang chạy). Tệp của bản này tại vị trí sao lưu bị thiếu hoặc sai kích thước, hãy khôi phục từ bản khác."),
         [MasterBaseRefTarget] = ("主檔的基本欄位只能參照其他共用主檔",
             "Basic fields of a shared master can only reference other shared masters",
             "ฟิลด์พื้นฐานของมาสเตอร์ที่ใช้ร่วมกันอ้างอิงได้เฉพาะมาสเตอร์ที่ใช้ร่วมกันอื่นเท่านั้น",

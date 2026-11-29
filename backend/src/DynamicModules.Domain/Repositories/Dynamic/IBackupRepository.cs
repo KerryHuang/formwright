@@ -33,6 +33,11 @@ public interface IBackupRepository
     Task<bool> FinishAsync(long id, string owner, BackupRunFinish result, CancellationToken ct);
     /// <summary>心跳早於 <paramref name="staleBeforeUtc"/> 的執行中紀錄改成中斷；回傳被改的 RunKey（呼叫端清它們的暫存）。</summary>
     Task<List<string>> InterruptStaleAsync(DateTime staleBeforeUtc, DateTime nowUtc, CancellationToken ct);
+    /// <summary>
+    /// 還原前留下的執行中紀錄改成中斷，附上備份位置上那一份的名稱與說明；只改仍是 owner、執行中且沒記快照時間的列。
+    /// 呼叫端要先在備份位置看到這個 RunKey 的完整清單（判定依據見備份設計 §6.5）。
+    /// </summary>
+    Task<bool> InterruptRestoredAsync(long id, string owner, DateTime nowUtc, string setName, string detail, CancellationToken ct);
     /// <summary>保留最新 <paramref name="keep"/> 筆，再加上 SetName 仍在 <paramref name="retainedSets"/> 的列；排隊與執行中的不刪。回傳刪掉的筆數。</summary>
     Task<int> TrimAsync(int keep, IReadOnlyCollection<string> retainedSets, CancellationToken ct);
     Task<BackupState?> GetStateAsync(CancellationToken ct);

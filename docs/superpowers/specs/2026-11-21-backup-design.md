@@ -232,6 +232,25 @@ bk1 讓產品自己做備份：
 
 放鎖在第 4 步之後（附件與驗證都結束）。`Stage` 欄記目前在哪一步（`waiting`、`database`、`attachments`、`verify`、`prune`），畫面依它顯示進度。
 
+### 6.5 用備份還原後留下的執行中紀錄（#151，2026-11-29 補，主控暫定）
+
+資料庫快照是在那份備份執行當中拍的，所以還原出來的資料庫裡，那一筆是 `running`、`ActiveSlot = 1`，`attachments` 鎖也還在它手上（到期時間約是快照後 30 分鐘）。
+
+**判定依據**：備份位置上已經有這個 `runKey` 的完整清單（`manifest.json`），資料庫裡這一筆卻是 `running` 而且 `SnapshotUtc` 是空的。
+
+- 活著的實例一定先把 `SnapshotUtc` 寫進資料庫（§6.4 第 2 步），才會發布清單（第 4 步）：寫入丟例外時這份失敗、不發布；寫入條件落空代表那一筆已經不是它的執行中紀錄。所以兩者同時成立，代表這個資料庫比那次發布舊。**之後改步驟順序要保住這一點。**
+- 不看持有者 id 與心跳：`OwnerInstanceId` 每次啟動重產（`OpsInstance`），不同 id 可能是滾動部署中另一個活著的實例；剛還原時心跳也可能還新鮮。
+- 檢查順序：先看到清單，再重讀紀錄（反過來會把剛好在兩步之間發布的活實例判錯）。
+
+**處理**：執行器每一輪在「心跳逾時判中斷」之前檢查，啟動後第一輪就會做到（放在逾時之後的話，還原得晚的紀錄會先被逾時判掉、少了說明）。
+
+1. 放掉 `attachments` 鎖（以那一筆的持有者為條件，別人的鎖不受影響）。
+2. 那一筆改成 `interrupted`／`interrupted`、`ActiveSlot = null`，`SetName` 填清單所在的 set，`ErrorDetail` 寫它齊不齊全（照系統預設語系）。齊全＝資料庫檔大小、`attachments.txt` 的 SHA-256 與清單相符，清單裡的附件都在附件池且大小相符；不重算資料庫檔的 SHA-256（可能好幾 GB，寫出時已驗過）。
+
+這是交易外的條件式 `ExecuteUpdate`，和 §6.3 的其他寫入一樣。
+
+**判不出來的情況**（維持原行為）：位置上沒有那一份清單時，和另一台正在拍快照的實例分不出來。紀錄等心跳逾時判中斷（§6.3），不宣稱完整；鎖等到期。位置沒設定、無效或不一致時執行器整輪不動作（§7.4），這項檢查與逾時判定都不跑。主機自己拍的資料庫快照（時間點落在附件或驗證步驟、`SnapshotUtc` 已寫入）也走這條。
+
 ## 7. 儲存介面與隔離
 
 ### 7.1 介面（T5）
@@ -380,13 +399,13 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 | `QueuedUtc`、`StartedUtc`、`HeartbeatUtc`、`SnapshotUtc`、`FinishedUtc` | DateTime（UTC） | 後四個可空 |
 | `OwnerInstanceId` | string(100)? | 執行的實例（`OpsInstance` 的 id 最長約 93 字，和排程器 `LeaseOwner` 的 100 一致） |
 | `StoreKind` | string(32) | `local` |
-| `SetName` | string(64)? | 成功才有 |
+| `SetName` | string(64)? | 成功才有；另外，還原後清掉的紀錄也填（§6.5） |
 | `Provider` | string(16) | 排隊時填 |
 | `AppVersion`、`MigrationId` | string(64)?、string(150)? | 快照完成時才填（排隊中的列可能被部署後的新版實例領走） |
 | `DatabaseBytes`、`AttachmentCount`、`NewAttachmentCount`、`NewAttachmentBytes`、`TotalAttachmentBytes`、`SkippedAttachments` | long? | 統計 |
 | `ProgressTotal`、`ProgressDone` | long? | 執行中附件步驟的進度（畫面「附件 120／340」）：總數＝快照後列一次附件根目錄的檔案數，已處理＝已複製或略過的數；心跳時寫，結束或判定中斷清回 null（bk1a 審查 M4，§25） |
 | `ErrorCode` | string(32)? | §10.2 |
-| `ErrorDetail` | string(1000)? | 摘要，已遮密碼、不含記錄值 |
+| `ErrorDetail` | string(1000)? | 摘要，已遮密碼、不含記錄值；還原後清掉的紀錄寫 set 齊不齊全（§6.5） |
 | `PruneError` | string(1000)? | 保留清理失敗的摘要 |
 | `PrunedSets` | int? | 這次刪了幾份 |
 
@@ -422,6 +441,7 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 
 `destinationUnwritable`、`destinationFull`、`databaseSnapshotFailed`、`pgDumpMissing`、`pgDumpVersion`、`pgDumpConfig`、`attachmentCopyFailed`、`verifyFailed`、`lockLost`、`timeout`、`interrupted`、`locationInvalid`、`locationMismatch`、`unexpected`。
 
+- `interrupted` 也用在還原後清掉的紀錄（§6.5），不另開代碼。
 - `lockLost`：附件維運鎖過期被接手，這份中止（bk1a 審查 S2）。
 - `locationMismatch` 也用在排隊之後位置換了、被領走時直接結束的那筆（記 `interrupted`）。
 - `unexpected`：以上都不是的例外（兜底，bk1a 審查 S4）。附件根目錄讀不到歸 `attachmentCopyFailed`；清上一份的暫存失敗歸 `destinationUnwritable`。前端以 `ops.backup.error.<代碼>` 顯示，不認得的代碼原樣顯示。
@@ -698,6 +718,8 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 | B13 | 第一份一直排隊中、沒被領走（例如所有實例都關了背景工作） | 從第一筆 `QueuedUtc` 起 26 時 | 新鮮度警告 `firstBackupPending` |
 | B14 | 備份執行中、`VACUUM INTO` 單一呼叫跑了 20 分鐘 | — | 心跳照常，沒有被判中斷 |
 | B15 | 第一份在 10:00 失敗 | 當天之後的每一輪 | 不再自動排；隔天時段照常 |
+| B16 | 用一份備份的資料庫快照還原（那一筆 `running`、`SnapshotUtc` 空、持有附件鎖，心跳不論新舊），備份位置有它的清單 | 啟動後第一輪 | 那筆 `interrupted`，`SetName` 與 `ErrorDetail` 寫明 set 齊不齊全；附件鎖放掉；立即備份可用且不必等鎖（§6.5，#151） |
+| B17 | 另一個活著的實例正在備份（快照中，或剛發布清單、還沒寫結果） | 本實例的任一輪 | 它的紀錄與附件鎖都不動（§6.5） |
 
 ### 22.2 附件
 

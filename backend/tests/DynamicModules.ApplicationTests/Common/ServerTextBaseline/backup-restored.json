@@ -1,0 +1,14 @@
+{
+  "BackupRestoredSetComplete": {
+    "zh-TW": "這筆紀錄來自還原的資料庫（快照是在這份備份執行中拍的）。備份位置上這一份的檔案齊全、大小相符，可以用來還原。",
+    "en-US": "This record comes from a restored database (the snapshot was taken while this backup was running). The files of this backup at the backup location are all present with matching sizes, so it can be used to restore.",
+    "th": "รายการนี้มาจากฐานข้อมูลที่กู้คืน (สแนปช็อตถูกสร้างขณะที่การสำรองชุดนี้กำลังทำงาน) ไฟล์ของชุดนี้ในตำแหน่งสำรองข้อมูลมีครบและขนาดตรงกัน ใช้กู้คืนได้",
+    "vi": "Bản ghi này đến từ cơ sở dữ liệu đã khôi phục (ảnh chụp được tạo khi bản sao lưu này đang chạy). Các tệp của bản này tại vị trí sao lưu đầy đủ và đúng kích thước, có thể dùng để khôi phục."
+  },
+  "BackupRestoredSetIncomplete": {
+    "zh-TW": "這筆紀錄來自還原的資料庫（快照是在這份備份執行中拍的）。備份位置上這一份缺檔或大小不符，請改用其他份還原。",
+    "en-US": "This record comes from a restored database (the snapshot was taken while this backup was running). Files of this backup at the backup location are missing or differ in size. Restore from another backup instead.",
+    "th": "รายการนี้มาจากฐานข้อมูลที่กู้คืน (สแนปช็อตถูกสร้างขณะที่การสำรองชุดนี้กำลังทำงาน) ไฟล์ของชุดนี้ในตำแหน่งสำรองข้อมูลขาดหายหรือขนาดไม่ตรงกัน โปรดกู้คืนจากชุดอื่น",
+    "vi": "Bản ghi này đến từ cơ sở dữ liệu đã khôi phục (ảnh chụp được tạo khi bản sao lưu này đang chạy). Tệp của bản này tại vị trí sao lưu bị thiếu hoặc sai kích thước, hãy khôi phục từ bản khác."
+  }
+}

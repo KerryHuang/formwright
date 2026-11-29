@@ -74,6 +74,7 @@ public class AuthorizationWriteInventoryTests
         new($"{Repo}BackupRepository.cs", "RecordSnapshotAsync"),   // 備份快照完成
         new($"{Repo}BackupRepository.cs", "FinishAsync"),           // 備份結束
         new($"{Repo}BackupRepository.cs", "InterruptStaleAsync"),   // 心跳逾時判定中斷
+        new($"{Repo}BackupRepository.cs", "InterruptRestoredAsync"), // 還原前留下的執行中紀錄判成中斷
         new($"{Repo}BackupRepository.cs", "TrimAsync"),             // 備份歷程修剪
         new($"{Repo}BackupRepository.cs", "AdoptLocationAsync"),    // 備份狀態（BackupState）採用新位置
         new($"{Repo}BackupRepository.cs", "AcquireAsync"),          // 維運鎖（OpsLock）取得

@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Audit;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.AttachmentService;
 using DynamicModules.Application.Dynamic.OpsService.Health;
 using DynamicModules.Application.Dynamic.OpsService.Incidents;
@@ -7,6 +8,7 @@ using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -67,6 +69,8 @@ public sealed class BackupWorker(
                 locationId = location.LocationId;
                 var store = sp.GetRequiredService<IBackupStore>();
                 var runs = sp.GetRequiredService<IBackupRepository>();
+                // 要在心跳逾時之前判：還原得晚的那一筆心跳早就過期，先走逾時就少了說明
+                await InterruptRestoredAsync(sp, store, runs, ct);
                 foreach (var key in await runs.InterruptStaleAsync(Now - _limits.Stale, Now, ct))
                 {
                     logger.LogWarning("備份 {RunKey} 心跳逾時，判定中斷", key);
@@ -86,6 +90,35 @@ public sealed class BackupWorker(
         catch (Exception e)
         {
             logger.LogWarning(e, "備份執行器這一輪失敗，下一輪再試");
+        }
+    }
+
+    /// <summary>
+    /// 用備份當下拍的快照還原後，快照裡那一份停在執行中、附件維運鎖還在它手上（備份設計 §6.5，#151）。判定依據：備份位置上已有這個
+    /// RunKey 的完整清單，資料庫裡它卻沒記快照時間。活著的實例一定先記快照時間才發布，所以這個資料庫比那次發布舊。
+    /// 順序要緊：先看到清單，再重讀紀錄。不看持有者 id 或心跳：剛還原時心跳還新鮮，和同時在跑的另一台分不出來。
+    /// 位置上沒有清單（無法判定）時什麼都不做，交給心跳逾時。先放鎖再改狀態：中間掛掉，下一輪照樣認得出來。
+    /// </summary>
+    private async Task InterruptRestoredAsync(IServiceProvider sp, IBackupStore store, IBackupRepository runs, CancellationToken ct)
+    {
+        if (await runs.ActiveAsync(ct) is not { Status: BackupRunStatus.Running, SnapshotUtc: null } active) return;
+        try
+        {
+            if ((await BackupRetention.ListSetsAsync(store, ct)).FirstOrDefault(s => s.Manifest.RunKey == active.RunKey) is not { } set) return;
+            if (await runs.GetAsync(active.Id, ct) is not { Status: BackupRunStatus.Running, SnapshotUtc: null, OwnerInstanceId: { } owner }) return;
+            var complete = await BackupRetention.IsIntactAsync(store, set, ct);
+            var detail = sp.GetRequiredService<IMessageCatalog>().Get(
+                new LocaleContext(systemPolicy.DefaultLocale, systemPolicy.FallbacksFor(systemPolicy.DefaultLocale)),
+                complete ? MessageText.BackupRestoredSetComplete : MessageText.BackupRestoredSetIncomplete);
+            await sp.GetRequiredService<IOpsLockRepository>().ReleaseAsync(OpsLock.Attachments, owner, ct);
+            if (await runs.InterruptRestoredAsync(active.Id, owner, Now, set.Name, detail, ct))
+                logger.LogWarning("備份 {RunKey} 是還原前留下的紀錄，改成中斷並放掉它的附件鎖；{SetName} 檔案齊全：{Complete}",
+                    active.RunKey, set.Name, complete);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // 讀不到位置上的檔：不擋這一輪的其他工作，下一輪再看
+            logger.LogWarning(e, "備份 {RunKey} 無法確認是不是還原前留下的紀錄", active.RunKey);
         }
     }
 

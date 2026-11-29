@@ -499,7 +499,7 @@ public class BackupTests
         public Task VerifyAsync(string path, string expectedMigration, CancellationToken ct) => inner.VerifyAsync(path, expectedMigration, ct);
     }
 
-    private static void Gate(TestApp app, SnapshotGate gate) => app.ExtraServices = s =>
+    internal static void Gate(TestApp app, SnapshotGate gate) => app.ExtraServices = s =>
     {
         var real = s.Single(d => d.ServiceType == typeof(IDatabaseBackup));
         s.Remove(real);
@@ -571,12 +571,7 @@ public class BackupTests
     {
         using var app = new BackupApp();
         using var cts = new CancellationTokenSource();
-        app.ExtraServices = s =>
-        {
-            var real = s.Single(d => d.ServiceType == typeof(IBackupStore));
-            s.Remove(real);
-            s.AddSingleton<IBackupStore>(sp => new CancelAfterPublish((IBackupStore)real.ImplementationFactory!(sp), cts));
-        };
+        OnPublished(app, cts.CancelAsync);
         await Worker(app).TickAsync(cts.Token);
         var run = (await Runs(app)).Single();
         run.Status.Should().Be(BackupRunStatus.Succeeded, run.ErrorCode);
@@ -585,7 +580,15 @@ public class BackupTests
         (await Runs(app)).Should().ContainSingle();
     }
 
-    private sealed class CancelAfterPublish(IBackupStore inner, CancellationTokenSource cts) : IBackupStore
+    /// <summary>第一次發布成 set 之後（結果還沒寫回）執行 <paramref name="published"/>。</summary>
+    internal static void OnPublished(TestApp app, Func<Task> published) => app.ExtraServices = s =>
+    {
+        var real = s.Single(d => d.ServiceType == typeof(IBackupStore));
+        s.Remove(real);
+        s.AddSingleton<IBackupStore>(sp => new AfterPublish((IBackupStore)real.ImplementationFactory!(sp), published));
+    };
+
+    private sealed class AfterPublish(IBackupStore inner, Func<Task> published) : IBackupStore
     {
         public string Kind => inner.Kind;
         public string DisplayLocation => inner.DisplayLocation;
@@ -601,7 +604,7 @@ public class BackupTests
         public async Task PublishAsync(string runKey, string setName, CancellationToken ct)
         {
             await inner.PublishAsync(runKey, setName, ct);
-            await cts.CancelAsync();
+            await published();
         }
         public void ClearStaging(string? runKey = null, string? keepRunKey = null) => inner.ClearStaging(runKey, keepRunKey);
     }
