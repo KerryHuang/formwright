@@ -55,7 +55,7 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 ## 合併前：gate（GitHub Actions）
 
-功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案、PostgreSQL 雙跑集（兩個專案各一個 job）、前端 test／typecheck／build 分開平行跑，範圍依改動決定（只改文件不跑、只改前端只跑前端、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
+功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案、PostgreSQL 雙跑集（ApplicationTests 一個 job、WebAPITests 切 2 份）、前端 test／typecheck／build 分開平行跑，範圍依改動決定（只改文件不跑、只改前端只跑前端、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
 
 - 公開 repo：推分支前先跑外洩掃描。
 - 本機完整 gate `bash scripts/unattended/gate.sh <worktree 絕對路徑>` 留作備援；跑的時候同一台機器不跑其他測試或 build。

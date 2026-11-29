@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # 把一個測試專案依「測試類別」切成 N 份，只跑第 i 份：
-#   bash scripts/ci/shard-tests.sh <專案名，如 ApplicationTests> <第幾份，從 1 起> <共幾份>
+#   bash scripts/ci/shard-tests.sh <專案名，如 ApplicationTests> <第幾份，從 1 起> <共幾份> [額外 filter]
+# 額外 filter（如 PostgreSQL 雙跑集的 "Category=Postgres&Category!=SqliteOnly&Category!=Benchmark"）同時套在清單與執行，
+# 所以預期數只算符合的測試；命令列 filter 會蓋掉 csproj 的 Category!=Benchmark，要自己帶。
 # 切法從 dotnet test --list-tests 的實際清單算出（不寫死類別名），所以新增類別會自動歸某一份、不會漏測：
 #   以類別為單位，權重取 shard-weights.tsv 的實測秒數（沒記的類別按測試數估），由大到小貪婪分配給目前最輕的一份（結果固定）。
 #   Demo 類別各自獨立分配：DemoGeneratedFixture 在每份各建一次，換得 Demo 測試（同 collection、只能序列跑）能分散。
@@ -8,14 +10,16 @@
 # 驗證：本份實際執行的 Total 必須等於清單中分給本份的測試數；各份的 expected 加總 = 清單總數（見輸出的 sum 行）。
 # 本機只想看分配、不跑測試：DRY_RUN=1。
 set -euo pipefail
-proj="${1:?專案名}"; idx="${2:?第幾份}"; total="${3:?共幾份}"
+proj="${1:?專案名}"; idx="${2:?第幾份}"; total="${3:?共幾份}"; extra="${4:-}"
+# 清單標頭與 Total 行要比對英文字樣；本機中文介面會印成中文
+export DOTNET_CLI_UI_LANGUAGE=en
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$(git rev-parse --show-toplevel)/backend"
 dir="tests/DynamicModules.$proj"
-out="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/shard-$proj-$idx"; mkdir -p "$out"
+out="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/shard-$proj-$idx${extra:+-x}"; mkdir -p "$out"
 
 dotnet build "$dir" --nologo -v q
-dotnet test "$dir" --no-build --list-tests 2>/dev/null | sed -n '/^The following Tests are available:/,$p' | tail -n +2 \
+dotnet test "$dir" --no-build --list-tests ${extra:+--filter "$extra"} 2>/dev/null | sed -n '/^The following Tests are available:/,$p' | tail -n +2 \
   | sed 's/^ *//' | grep -v '^$' > "$out/tests.txt"
 
 # class<TAB>測試數<TAB>shard，由 awk 一次算完
@@ -45,6 +49,7 @@ cat "$out/load.txt"
 expected=$(awk -F'\t' -v i="$idx" '$3==i{s+=$2} END{print s+0}' "$out/map.tsv")
 filter=$(awk -F'\t' -v i="$idx" '$3==i{printf "%sFullyQualifiedName~%s.", (f++?"|":""), $1}' "$out/map.tsv")
 [ -n "$filter" ] || { echo "第 ${idx} 份沒有任何測試"; exit 1; }
+[ -z "$extra" ] || filter="($filter)&$extra"
 echo "本份 ${proj} ${idx}/${total}：類別 $(awk -F'\t' -v i="$idx" '$3==i' "$out/map.tsv" | wc -l | tr -d ' ') 個，預期 ${expected} 筆"
 [ "${DRY_RUN:-}" = 1 ] && exit 0
 

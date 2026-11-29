@@ -73,7 +73,9 @@ jobs:
           - { name: WebAPITests 4/4, project: WebAPITests, shard: 4, shards: 4 }
           # PostgreSQL 雙跑集（PostgreSQL provider 設計 §6.4、§6.5）：Testcontainers 用 runner 內建的 Docker 起 postgres:16-alpine
           - { name: ApplicationTests PostgreSQL, project: ApplicationTests, shard: 1, shards: 1, pg: true }
-          - { name: WebAPITests PostgreSQL, project: WebAPITests, shard: 1, shards: 1, pg: true }
+          # WebAPITests PostgreSQL 未切份時約 14 分、是整輪瓶頸，切 2 份（#163）
+          - { name: WebAPITests PostgreSQL 1/2, project: WebAPITests, shard: 1, shards: 2, pg: true }
+          - { name: WebAPITests PostgreSQL 2/2, project: WebAPITests, shard: 2, shards: 2, pg: true }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -101,7 +103,7 @@ jobs:
           [ "$major" -ge 16 ] || { echo "pg_dump 主版本 $major 小於測試容器的 16"; exit 1; }
       # 命令列 filter 會蓋掉 csproj 的 Category!=Benchmark，要自己再排除；同類別裡個別標 SqliteOnly 的案例也排除
       - name: dotnet test (PostgreSQL)
-        if: matrix.pg
+        if: matrix.pg && matrix.shards == 1
         working-directory: backend
         env:
           FORMWRIGHT_TEST_DB: postgres
@@ -115,11 +117,15 @@ jobs:
         if: always() && matrix.pg
         run: cat "${{ runner.temp }}/latency-trace.md" 2>/dev/null || echo "沒有排隊延遲紀錄"
       # 依測試類別切份（scripts/ci/shard-tests.sh）：從實際清單算分配，並核對實際執行數＝預期，不會漏測
+      # PostgreSQL 的分片帶雙跑集 filter，清單與預期數都只算符合的測試
       - name: dotnet test (shard ${{ matrix.shard }}/${{ matrix.shards }})
         if: matrix.shards > 1
         env:
-          FORMWRIGHT_TEST_DB: sqlite
-        run: bash scripts/ci/shard-tests.sh ${{ matrix.project }} ${{ matrix.shard }} ${{ matrix.shards }}
+          FORMWRIGHT_TEST_DB: ${{ matrix.pg && 'postgres' || 'sqlite' }}
+          FORMWRIGHT_TEST_REQUIRE_PG_DUMP: ${{ matrix.pg && '1' || '' }}
+          FORMWRIGHT_LATENCY_TRACE: ${{ matrix.pg && format('{0}/latency-trace.md', runner.temp) || '' }}
+          EXTRA_FILTER: ${{ matrix.pg && 'Category=Postgres&Category!=SqliteOnly&Category!=Benchmark' || '' }}
+        run: bash scripts/ci/shard-tests.sh ${{ matrix.project }} ${{ matrix.shard }} ${{ matrix.shards }} "$EXTRA_FILTER"
 
   frontend:
     needs: scope

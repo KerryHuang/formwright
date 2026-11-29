@@ -48,17 +48,18 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 
 只改文件時，後端與前端 job 都略過，gate 照樣判通過。手動觸發（`workflow_dispatch`）預設 `full: true`，不看改動、全部都跑。
 
-### 後端：13 個平行 job
+### 後端：14 個平行 job
 
 | Job | 內容 |
 |---|---|
 | DomainTests | 整個專案一次跑 |
 | ApplicationTests 1/5–5/5 | 依測試類別切 5 份 |
 | WebAPITests 1/4–4/4 | 依測試類別切 4 份 |
-| ApplicationTests PostgreSQL、WebAPITests PostgreSQL | PostgreSQL 雙跑集 |
+| ApplicationTests PostgreSQL | PostgreSQL 雙跑集，整個專案一次跑 |
+| WebAPITests PostgreSQL 1/2–2/2 | PostgreSQL 雙跑集，依測試類別切 2 份 |
 
-- **切份**：`scripts/ci/shard-tests.sh` 從 `dotnet test --list-tests` 的實際清單算分配，不寫死類別名，新增的類別會自動歸到某一份。權重取 `scripts/ci/shard-weights.tsv` 記的實測秒數，沒記的類別每筆估 0.5 秒。每份跑完會核對「實際執行數＝分給這份的測試數」，不會漏測。某一份明顯變慢時，從它輸出的「最耗時的類別」更新權重檔。
-- **PostgreSQL 雙跑集**：只跑標了 `Category=Postgres` 的測試，排除 `SqliteOnly` 與 `Benchmark`。資料庫由 Testcontainers 用 runner 內建的 Docker 起 `postgres:16-alpine`。備份相關測試要真的跑 `pg_dump`／`pg_restore`，所以這兩個 job 會先確認用戶端主版本不小於 16。
+- **切份**：`scripts/ci/shard-tests.sh` 從 `dotnet test --list-tests` 的實際清單算分配，不寫死類別名，新增的類別會自動歸到某一份。權重取 `scripts/ci/shard-weights.tsv` 記的實測秒數，沒記的類別每筆估 0.5 秒。每份跑完會核對「實際執行數＝分給這份的測試數」，不會漏測。某一份明顯變慢時，從它輸出的「最耗時的類別」更新權重檔。PostgreSQL 的分片把雙跑集 filter 當第 4 個參數傳入，清單與預期數都只算符合的測試。
+- **PostgreSQL 雙跑集**：只跑標了 `Category=Postgres` 的測試，排除 `SqliteOnly` 與 `Benchmark`。資料庫由 Testcontainers 用 runner 內建的 Docker 起 `postgres:16-alpine`。備份相關測試要真的跑 `pg_dump`／`pg_restore`，所以這幾個 job 會先確認用戶端主版本不小於 16。
 - **逾時**：每個 job 30 分鐘。正常最久約 14 分鐘（WebAPITests 分片），卡住的測試會早點失敗。
 - 各 job 互不影響（`fail-fast: false`）：一個失敗，其他照跑完，方便一次看到全部失敗。
 
