@@ -1,7 +1,7 @@
 # pb3 採購與庫存設計
 
 票號：無（roadmap 段 pb3；#123 判斷見 D-17） · 狀態：草稿 · 2026-11-29
-> 實作前檢查：✅ 2026-11-29（內容 06b05133）
+> 實作前檢查：✅ 2026-11-30（內容 36af069b）
 
 ## 起因
 
@@ -50,6 +50,23 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作；pb1、pb2 只寫�
 | #123 的測試 | `EffectsRuntimeApiTests.cs:179`：用設計器 API 自建模組、事件、檢查，**不用任何內建積木包**；進銷存出貨的併發另有 `InventoryConcurrencyTests.cs:56`（50 張出貨同時過帳） |
 | 官網 `site/index.html` | `:300` 卡片「進銷存」、`:306` 卡片「MES 生產製造」列出「出貨」、`:7,14,18,22,62,666` 標語「客戶管理、進銷存、生產管理」、`:334`「進銷存補強」、`:592` |
 | 手冊 `docs/manual.md` | 11 行含「進銷存」：§6.7 :589-603（往來對象區塊、出貨地址）、:868 Demo 說明、:1542 採購簽核、:1652 更新頁 |
+
+### pb0～pb2 上線後的差異（2026-11-30 實作前檢查，main `4a90a7d0`）
+
+上表寫於 pb0～pb2 開工前，以下各點以本節為準（行號一律不再引用，改以代號 grep）：
+
+- 檔名與版號：`mes.app.json` 已改名 `production.app.json`（id `production`、名稱「生產」、2.0.0、格式 13），模組 key 仍是 `mes-shipment` 等 `mes-` 前綴；`inventory.app.json` 現為 1.5.0、格式 13，`requires.masters` 已有往來對象、聯絡人、品項（含款式），品項模組已刪。`AppPackageData.CurrentFormatVersion` 是 13。
+- `stockOut` 只有一個整合欄位 `shipment.stockWarehouse`「出庫倉」，`with` 是 inventory 的 `warehouse`、`move`；品項是出貨單的基本欄位 `item`（pb0 加），整合內檢查是 `mes-stock-item-required`。沒有 `stockItem`。
+- 進貨單 `fromPo` 是**包內基本欄位**（參照 `po`、唯讀），進貨明細 `sourceLine` 已是包內 `lineTrace` 參照；`inv-po-to-receipt` 是頂層 `conversions`，已有 `lines.where`（只轉實物）。
+- 選單分區：採購單、採購明細、**進貨單、進貨明細**都在「採購」；倉庫在「進銷存基本資料」；出貨、盤點、異動在「庫存」。
+- 銷售訂單（pb2）：狀態 `draft`／`confirmed`／`shipped`／`completed`／`cancelled`；`confirmed→shipped`、`shipped→completed` 的 `groups` 是空的（有修改權的人都能轉，`WorkflowEnforcer`），沒有 `shipped→confirmed`；訂單 `contact` 已用 `parentFilter`（`order.customer` → `contact/contact.partner`），送貨地址照抄。
+- 銷售 `viewer`「銷售查詢」pb2 已建：訂單與明細唯讀＋列印、**不看價**，Demo 對到 `planner`；`AdjustSalesOrderPermissionsAsync` 另替 Demo 的 `qa`、`floor` 補唯讀列。
+- Demo 帳號：`keeper01` 只屬 Demo 群組 `warehouse`；`sales01` 屬 `sales` 與 `inv-viewer`（`inv-viewer` 原是為生產出貨單選出庫倉而設）；`buyer01` 屬 `purchasing`。
+- 測試套件 `test-owner`／`test-partner`（`AppTestPackagesConversion`）沒有事件、檢查、分錄。
+- 受影響的測試檔比上表多：`mes-shipment`、`inv-po`、`stockOut`、`shipAddress`、「進銷存」合計命中 40 個以上測試檔（含 `MesAppTests`、`MesItemMasterTests`、`ItemMasterTests`、`InventoryRig`、`Pb1InventoryPackageTests`、`Pb1DemoSeedTests`、`InventoryPoApprovalScenarioTests`、`MesInventoryScenarioTests`、`UpgradeDependencyRulesTests`、`EquipmentCareQualityScenarioTests`、`SalesPackageTests.PartnerBlocks_Order`、`ProductionPackageTests.Shipment_ThreeDecimals_StockOutCurrentBehavior`）；以 TD-05 的 grep 為準，不靠清單。
+- 官網已沒有「MES」字樣，生產卡片列出「出貨」；手冊含「進銷存」約 22 行（§6.7、§7.7、§7.8 生產出貨單 3 位的已知限制、§9、§10、積木包簽核小節、更新頁），以 grep 為準。
+- 核心訊息原文：上層過濾存檔錯誤 `RefParentMismatch`「{0}必須屬於本單的{1}」；換上層清空提示 `dynamic.reference.parentCleared`「{fields}已清空，因為{parent}改了」；轉換留白提示 `ConvertParentDropped`「{0}{1}已不屬於{2}，沒有帶到{3}」；`RefStateMismatch`「目標記錄的狀態不符，不能選」。
+- 看價：使用者沒有看價（`Pricing`）時，金額型欄位進隱藏清單（`PermissionResolver`），`ConvertRecordHandler.CopyValues` 只複製操作者看得到的來源欄位（TD-04 的查證結果）。
 
 ## 目標
 
@@ -120,10 +137,10 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作；pb1、pb2 只寫�
   | `address`（主檔） | 送貨地址 | Delivery addresses | ที่อยู่จัดส่ง | Địa chỉ giao hàng | 1.0.0 |
 
   描述只列本積木包的模組（採購：採購單、金額門檻簽核、採購報表與列印；庫存：倉庫、進貨、出貨、盤點與庫存餘額，庫存不會透支）。圖示：採購 `shopping_cart`、庫存沿用 `inventory`、送貨地址 `local_shipping`。庫存沿用 id `inventory`（邊界重劃 §6.3 已定），從 2.0.0 起表示邊界改過。生產的描述拿掉「出貨」（pb2 D-01 說 pb3 時再改）。否決：庫存改新 id（邊界重劃 §6.3 已定沿用）；英文用 Stock（Inventory 已是現名，Odoo 也叫 Inventory）。（拍板：證據，邊界重劃 §4、§6.3；版號：自行決定，同 pb2 D-01 的原則）
-- D-02 **模組代號（`key`）**：採購 `pur-po`、`pur-po-line`；庫存的模組本來就是 `inv-` 前綴，不動；模組 `code`（`po`、`po-line`）沿用。轉換代號：`inv-po-to-receipt` 沿用（擁有者是庫存）、新增 `inv-order-to-shipment`。報表、列印、簽核流程的代號不改（不是使用者看得到的名稱，pb2 D-02 同一原則）。否決：採購用 `purchase-` 長前綴（`inv-`、`prod-` 都是短前綴）。（拍板：自行決定，比照 pb2 D-02）
+- D-02 **模組代號（`key`）**：採購 `pur-po`、`pur-po-line`；庫存的模組本來就是 `inv-` 前綴，不動；模組 `code`（`po`、`po-line`）沿用。轉換代號：`inv-po-to-receipt` 沿用（擁有者是庫存）、新增 `inv-order-to-shipment`。報表、列印、簽核流程的代號不改（不是使用者看得到的名稱，pb2 D-02 同一原則）。選單分區：採購單、採購明細在「採購」；倉庫、進貨單、進貨明細、出貨單、出貨明細、盤點調整單、調整明細、庫存異動都在「庫存」（進貨單從「採購」、倉庫從「進銷存基本資料」移過來，PB3-02）。否決：採購用 `purchase-` 長前綴（`inv-`、`prod-` 都是短前綴）。（拍板：自行決定，比照 pb2 D-02）
 - D-03 **採購積木包的內容**：模組採購單、採購明細（欄位照現況，扣掉預定入庫倉，D-04）；狀態機、規則（預定交期不得早於採購日期、取消時備註必填）、簽核流程 `inv-po-large`、`inv-po-medium`（備援群組改採購主管）；報表 `invPoStatus`、`invPurchaseBySupplier`；列印 `inv-po-sheet`；`requires.masters` 往來對象、聯絡人、品項；對往來對象、聯絡人、品項的權限貢獻照現況（採購人員、採購主管讀寫，採購查詢唯讀；品項照共用主檔 §5.3 進銷存那兩列，改成採購）。選單分區「採購」。否決：採購也依賴庫存的倉庫（D-04）。（拍板：證據，邊界重劃 §4）
 - D-04 **採購單的「預定入庫倉」刪除**：採購單不再有倉庫；轉進貨時倉管在轉換視窗選入庫倉（進貨單入庫倉必填，視窗會要求補）；`inv-po-sheet` 拿掉倉庫那一格。只有一個倉庫的公司每次轉進貨也要選一次（沒有預設倉庫的設定，列已知限制）；給供應商的採購單不再印交貨倉，有多個地點的公司寫在備註。否決：採購對庫存的整合欄位（兩個整合互相牽動，D-05 的轉換不能可靠地複製它；Odoo 由 `purchase_stock` 在採購單上加「交貨至」，最接近這個做法但最複雜）；採購基本欄位參照倉庫（鐵則 4）。（拍板：主控裁決待確認；顧問轉交，無人值守照推薦先定）
-- D-05 **採購轉進貨是庫存對採購的整合轉換**：庫存宣告整合 `fromPurchase`（`with: [{ id: "purchase", modules: ["po", "po-line"] }]`、`onPartnerClosed: "skip"`），兩個整合欄位：`receipt.fromPo`「來源採購單」（參照 `purchase/po`，唯讀、列表顯示）、`receipt-line.sourceLine`「來源明細」（`relation: "lineTrace"`，參照 `purchase/po-line`，唯讀、列表顯示）；整合轉換 `inv-po-to-receipt`：來源狀態已確認，表頭複製供應商，明細數量 `qty → qty`、複製品項、品名、單位、單價，明細條件 `where: { via: "purchase/po-line.item", field: "item/item.itemType", in: ["goods"] }`。形狀照 pb1「格式改動」的範例（範例本來就不複製倉庫）。原本進銷存的基本欄位 `fromPo`、轉換 `inv-po-to-receipt` 刪除。只開庫存時整合 `Waiting`，進貨單沒有「來源採購單」欄位，手動建；採購關閉時轉換消失、已建的追溯保留（pb1 D-14）。否決：採購宣告、目標在庫存（pb1 D-03 不做）。（拍板：證據，pb1 D-03、D-14、D-15、「pb2、pb3 怎麼接」）
+- D-05 **採購轉進貨是庫存對採購的整合轉換**：庫存宣告整合 `fromPurchase`（`with: [{ id: "purchase", modules: ["po", "po-line"] }]`、`onPartnerClosed: "skip"`），兩個整合欄位：`receipt.fromPo`「來源採購單」（參照 `purchase/po`，唯讀、列表顯示）、`receipt-line.sourceLine`「來源明細」（`relation: "lineTrace"`，參照 `purchase/po-line`，唯讀、列表顯示）；整合轉換 `inv-po-to-receipt`：來源狀態已確認，表頭複製供應商，明細數量 `qty → qty`、複製品項、品名、單位、單價，明細條件 `where: { via: "purchase/po-line.item", field: "item/item.itemType", in: ["goods"] }`。形狀照 pb1「格式改動」的範例（範例本來就不複製倉庫）。原本進銷存的基本欄位 `receipt.fromPo`、`receipt-line.sourceLine`（包內 `lineTrace`）與頂層轉換 `inv-po-to-receipt` 刪除，由同代號的整合欄位與整合轉換取代。只開庫存時整合 `Waiting`，進貨單沒有「來源採購單」欄位，手動建；採購關閉時轉換消失、已建的追溯保留（pb1 D-14）。否決：採購宣告、目標在庫存（pb1 D-03 不做）。（拍板：證據，pb1 D-03、D-14、D-15、「pb2、pb3 怎麼接」）
 - D-06 **訂單轉出貨是庫存對銷售的整合轉換**：庫存宣告整合 `fromSales`（`with: [{ id: "sales", modules: ["order", "order-line"] }]`、`onPartnerClosed: "skip"`），兩個整合欄位：`shipment.fromOrder`「來源訂單」（參照 `sales/order`，唯讀、列表顯示、可篩選）、`shipment-line.sourceLine`「來源明細」（`lineTrace`，參照 `sales/order-line`，唯讀、列表顯示）；整合轉換 `inv-order-to-shipment`「訂單轉出貨單」：表頭複製客戶與送貨地址四個欄位（D-11），明細數量 `qty → qty`、複製品項、品名、單位、單價，明細條件 `where: { via: "sales/order-line.item", field: "item/item.itemType", in: ["goods"] }`。出庫倉由倉管在轉換視窗選。出貨單的單價照訂單（之後開票以出貨為準，s3c）；不經訂單手動建的出貨單照舊從品項參考售價帶值。訂單頁的反向關聯分頁「出貨單 · 來源訂單」列出出貨單（`RelatedTabs.cs:24-40`）。否決：銷售宣告、目標在庫存（pb1 D-03）。（拍板：證據，邊界重劃 §5、pb1「pb2、pb3 怎麼接」）
 - D-07 **訂單轉出貨只從「已確認」轉**：`sourceStates: ["confirmed"]`。分批出貨期間訂單維持已確認，全數出完由業務手動改「已出貨」（依履約量自動轉移在 s2e-b）；草稿、已出貨、已完成、已取消的訂單看得到轉換但不能按，下方顯示「訂單轉出貨單：來源單據目前的狀態不能轉換」。依據：使用者 2026-11-09 定的語意是每一列都出完才算已出貨，部分出貨停在已確認（[訂單到出貨](2026-11-11-order-workorder-shipment-design.md) §12.4 裁決 1、§4.9）；採購轉進貨也只從已確認轉。否決：已出貨也能轉（狀態語意變成「出過一部分」，與上述裁決衝突）。（拍板：顧問，待使用者確認）
   - **補退回轉移**：pb2 D-04 的狀態機沒有「已出貨 → 已確認」，業務提早改成已出貨後剩下的貨就轉不了。銷售訂單加轉移「已出貨 → 已確認」，限銷售主管；s2e-b 自動轉移上線後照它的規則重看。否決：列已知限制、不給退路（改錯一次就得取消重開訂單）。（拍板：主控裁決待確認；顧問指出的漏項，無人值守照推薦先定）
@@ -149,7 +166,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作；pb1、pb2 只寫�
 - D-12 **群組**：
   - 採購：`buyer`「採購人員」、`manager`「採購主管」（權限照現在進銷存採購、主管對採購單的權限）、`viewer`「採購查詢」（採購單與明細唯讀＋列印＋看價，給倉管轉進貨；品項唯讀＋看價；往來對象、聯絡人唯讀）。
   - 庫存：`buyer`「庫存採購」、`keeper`「庫存倉管」、`manager`「庫存主管」、`viewer`「庫存查詢」，權限照現況扣掉採購單；送貨地址：倉管、主管讀增改，採購、查詢唯讀。
-  - 銷售（pb2 的積木包）加 `viewer`「銷售查詢」：訂單與訂單明細唯讀＋列印＋看價，給倉管轉出貨；送貨地址唯讀。銷售業務、銷售主管對送貨地址讀增改。
+  - 銷售（pb2 的積木包）的 `viewer`「銷售查詢」（pb2 已建、不看價）改成訂單與訂單明細唯讀＋列印＋**看價**，給倉管轉出貨；送貨地址唯讀。銷售業務、銷售主管對送貨地址讀增改。看價是必要的：沒有看價時單價不會複製到出貨明細，出貨明細的品項帶值會改填品項參考售價（TD-04）。Demo 的生管 `planner` 原本靠銷售查詢讀訂單（工令選來源訂單），改由 `AdjustSalesOrderPermissionsAsync` 照 `qa`、`floor` 的做法補一列訂單與明細唯讀、不看價（合併，不取代既有列）。
   - 英文、泰文、越南文照 pb2 D-10 的原則加積木包名稱前綴。Demo：採購 `buyer → purchasing`、`manager → ops-manager`、`viewer → warehouse`；庫存對應不變；銷售 `viewer → warehouse`；送貨地址 `steward → mis`。
   - 庫存的「庫存採購」拆開後只剩進貨單讀增改、出貨與盤點與異動唯讀；採購人員要同時屬於採購人員與庫存採購兩個群組才看得到進貨（Demo 的 `purchasing` 兩邊都對到）。
   依據：使用者 2026-11-09 確認「CRM、MES 各加查詢群組，由倉管執行跨應用程式的出貨轉換」（[訂單到出貨](2026-11-11-order-workorder-shipment-design.md) §10.2 第 20 項、§12.4），對象從 CRM 換成銷售；採購查詢只是把倉管現在對採購單的唯讀含價搬到新積木包。否決：不加查詢群組、要管理員把倉管加進採購人員或銷售業務（倉管就能改採購單與訂單）；整合代授權限（s2c §7）。（拍板：顧問，待使用者確認；「銷售查詢」含看價是顧問的延伸判斷，見 TD-04）
@@ -166,11 +183,11 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作；pb1、pb2 只寫�
   （拍板：證據，AGENTS.md「Demo 資料」、邊界重劃 §7 最後一段）
 - D-16 **官網、手冊、README**：官網卡片「進銷存」改成「採購」「庫存」各一張（各列自己的模組，「可以用了」），生產卡片拿掉「出貨」；標語「客戶管理、進銷存、生產管理」改「客戶開發、銷售、採購、庫存、生產」或同義的一般名稱（`:7,14,18,22,62,666`），`:334`「進銷存補強」改「庫存補強」，`:592` 改新名稱；手冊 §6.7（往來對象區塊、出貨地址改送貨地址主檔）、:868 Demo 說明、:1542 採購簽核、:1652 更新頁改新名稱與新邊界，加「送貨地址」「訂單轉出貨單」的操作，並寫明生產與庫存都開時、完工入庫上線前成品要用盤點調整入庫；`README.md`、`CONTRIBUTING.md`、`zh-TW/ui.json` 的「進銷存」換掉。（拍板：證據，AGENTS.md「官網內容跟著產品迭代」）
 - D-17 **#123 不併入 pb3**：`Fifty_concurrent_shipments…` 用設計器 API 自建模組、事件與檢查，跟 MES 出貨單和任何內建積木包都無關（`EffectsRuntimeApiTests.cs:30-77`）；刪 MES 出貨單不影響它，改測庫存出貨反而失去平台層的覆蓋，而庫存出貨的併發本來就有 `InventoryConcurrencyTests.cs:56`。pb3 不動這個測試，票照原狀等下次 CI 失敗時從診斷訊息取根因；建議主控把 #123 從 roadmap pb3 的內容拿掉。否決：改寫成庫存出貨（解不了偶發，還少一層覆蓋）。（拍板：顧問，待使用者確認；依據是測試程式碼本身）
-- TD-01 **格式版本**：採購、庫存用 pb1 落定的格式版本（預定 13），因為用了取消類旗標、`lineTrace`、整合轉換、`lines.where`；送貨地址主檔用格式 7（與往來對象、聯絡人相同，沒有新鍵）；銷售、生產不升版（只加欄位與群組、刪模組）。pb3 不加新鍵。（拍板：待實作）
-- TD-02 **整合事件的測試搬家**：`stockOut` 是內建積木包唯一帶事件的整合，`MesInventoryIntegrationTests` 與 `AppUpgradeIntegrationTests` 的相關案例實際驗的是平台的整合生命週期。先把這些案例改成測試專用套件（擁有者有單據，整合對夥伴的異動模組帶「建立」「沖銷」兩個事件與一個檢查，形狀照現在的 `stockOut`；可沿用 pb1 的 `test-owner`、`test-partner`），逐案保留斷言，全綠後才刪 `stockOut`。只驗 MES 出貨單本身的案例（例如 `OnlyMes_IsWaiting_AndShipmentsStillWorkWithoutStockFields`）刪除，改由 PB3 的開關組合案例取代。陷阱：測試套件要放在測試專案（比照共用主檔 §11.4「產品程式碼不留模擬實體」），`NoBusinessWordsTests` 照樣適用。（拍板：待實作）
+- TD-01 **格式版本**：採購、庫存用格式 13（`AppPackageData.CurrentFormatVersion`），因為用了取消類旗標、`lineTrace`、整合轉換、`lines.where`；送貨地址主檔用格式 7（與往來對象、聯絡人相同，沒有新鍵）；銷售、生產維持格式 13（只加欄位與群組、刪模組），`manifest.version` 照套件規則升：銷售 1.1.0、生產 2.1.0。pb3 不加新鍵。（拍板：實作前檢查 2026-11-30 主控）
+- TD-02 **整合事件的測試搬家**：`stockOut` 是內建積木包唯一帶事件的整合，`MesInventoryIntegrationTests` 與 `AppUpgradeIntegrationTests` 的相關案例實際驗的是平台的整合生命週期。先把這些案例改成測試專用套件（擁有者有單據，整合對夥伴的異動模組帶「建立」「沖銷」兩個事件與一個檢查，形狀照現在的 `stockOut`；pb1 的 `test-owner`、`test-partner` 沒有事件、檢查、分錄，要另寫一組帶事件的套件，可參考它們的寫法），逐案保留斷言，全綠後才刪 `stockOut`。只驗 MES 出貨單本身的案例（例如 `OnlyMes_IsWaiting_AndShipmentsStillWorkWithoutStockFields`）刪除，改由 PB3 的開關組合案例取代。陷阱：測試套件要放在測試專案（比照共用主檔 §11.4「產品程式碼不留模擬實體」），`NoBusinessWordsTests` 照樣適用。（拍板：待實作）
 - TD-03 **地址的上層過濾與轉換**：`shipAddress` 的上層過濾目標是主檔符號 `address/address.partner`，套件內寫法照 rf1 §3.4（`TemplateIdMap` 翻譯主檔符號）；轉換表頭同時複製 `customer` 與 `shipAddress`，pb2 TD-02 的「複製來的」判斷要用複製後的客戶當上層。陷阱：出貨單的帶值在轉換建立時也會跑，複製來的三個文字值不是空的，default 模式不覆寫（`ReferenceFill.cs:76-84`）；要寫測試固定「轉換後文字欄位等於訂單上的值，而不是地址主檔目前的值」。（拍板：待實作）
-- TD-04 **查詢群組要不要看價**：銷售查詢、採購查詢暫定含看價，因為轉換會把來源單價複製到進貨、出貨明細，倉管在目標單據本來就看得到同一份價格。實作時先查轉換複製時是否用操作者對來源欄位的看價權限（`ConvertRecordHandler.CopyValues` 依 `perms` 過濾）：不需要看價也能複製單價，就把兩個查詢群組改成不含看價，權限收得更窄，並在交付說明寫明。（拍板：待實作）
-- TD-05 **機械改名的範圍**：判定基準是字串值等於舊代號（`inv-po`、`inv-po-line`、`mes-shipment`、`stockOut`、`stockItem`、`stockWarehouse`、`shippedQty`、`liveShipments`、內建的 `shipAddress`）或使用者看得到的「進銷存」；改完 `grep -rn 'mes-shipment\|stockOut\|stockItem\|stockWarehouse\|liveShipments\|"inv-po"\|inv-po-line\|進銷存' backend frontend shared site docs/manual.md README.md CONTRIBUTING.md` 只剩刻意保留的（測試專用套件、`SharedMasterPackages.cs` 的 `shipAddress`、歷史設計文件）。（拍板：待實作）
+- TD-04 **查詢群組要不要看價**：要。轉換會把來源單價複製到進貨、出貨明細；查證結果是沒有看價時金額型欄位在操作者的隱藏清單（`PermissionResolver`），`ConvertRecordHandler.CopyValues` 不複製看不到的來源欄位，單價會空著再被品項帶值填成品項參考價。所以銷售查詢、採購查詢都含看價；要寫測試固定「倉管轉出的出貨明細單價等於訂單單價」。（拍板：實作前檢查 2026-11-30，證據）
+- TD-05 **機械改名的範圍**：判定基準是字串值等於舊代號（`inv-po`、`inv-po-line`、`mes-shipment`、`stockOut`、`stockWarehouse`、`mes-stock-out`、`mes-stock-item-required`、`shippedQty`、`liveShipments`、內建的 `shipAddress`）或使用者看得到的「進銷存」；改完 `grep -rn 'mes-shipment\|stockOut\|stockWarehouse\|mes-stock-\|shippedQty\|liveShipments\|"inv-po"\|inv-po-line\|進銷存' backend frontend shared site docs/manual.md README.md CONTRIBUTING.md` 只剩刻意保留的（測試專用套件、`SharedMasterPackages.cs` 的 `shipAddress`、歷史設計文件）。（拍板：待實作）
 
 ## 逐欄比對：MES 出貨單與庫存出貨單（邊界重劃 §6.1）
 
@@ -625,8 +642,8 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼與文件的理�
 
 **影響範圍與檔案：**
 
-- 積木包：新增 `backend/apps/purchase.app.json`（D-03、D-12）、`backend/apps/address.app.json`（主檔，D-09）；`inventory.app.json` 改名「庫存」、2.0.0，拿掉採購單、採購明細、採購簽核、採購報表與列印、`shipAddress` 貢獻、聯絡人依賴，加整合 `fromPurchase`、`fromSales`（D-05、D-06），出貨單加送貨地址四欄（D-10），數量 3 位（D-13），列印 `inv-ship-sheet` 加送貨地址；`sales.app.json`（pb2 新增）訂單加送貨地址四欄、群組 `viewer`、依賴 `address`；`production.app.json`（pb2 改名）刪 MES 出貨單相關（D-08）、改描述；`app.schema.json` 不需改（沒有新鍵）。
-- 測試：TD-02 的搬家（`MesInventoryIntegrationTests.cs`、`AppUpgradeIntegrationTests.cs`）；引用 `mes-shipment`、`inv-po` 的 11 個測試檔；`BuiltInAppsMasterTests.cs:220`、`InventoryPackageTests.cs:54`（`shipAddress`）；`BuiltInAppsRuntimeTests.cs:41`、`DemoStructureTests.cs`、`SeedDataTests.cs`（群組對應）；`AppsApiTests.cs:88` 等斷言內建清單的；`EffectsRuntimeApiTests.cs` 不動（D-17）。
+- 積木包：新增 `backend/apps/purchase.app.json`（D-03、D-12）、`backend/apps/address.app.json`（主檔，D-09）；`inventory.app.json` 改名「庫存」、2.0.0，拿掉採購單、採購明細、採購簽核、採購報表與列印、`shipAddress` 貢獻、聯絡人依賴，加整合 `fromPurchase`、`fromSales`（D-05、D-06），出貨單加送貨地址四欄（D-10），數量 3 位（D-13），列印 `inv-ship-sheet` 加送貨地址；`sales.app.json`（pb2 新增）訂單加送貨地址四欄、`viewer` 加看價與送貨地址唯讀、轉移「已出貨 → 已確認」、依賴 `address`、1.1.0；`production.app.json`（pb2 改名）刪 MES 出貨單相關（D-08）、改描述、2.1.0；`app.schema.json` 不需改（沒有新鍵）。
+- 測試：TD-02 的搬家（`MesInventoryIntegrationTests.cs`、`AppUpgradeIntegrationTests.cs`）；TD-05 grep 命中的所有測試檔（「pb0～pb2 上線後的差異」一節）；`SalesPackageTests.PartnerBlocks_Order` 的區塊順序改「基本資料、客戶開發、銷售」；刪 `ProductionPackageTests.Shipment_ThreeDecimals_StockOutCurrentBehavior` 與手冊 §7.8 那句限制（pb2 交接）；`BuiltInAppsMasterTests.cs:220`、`InventoryPackageTests.cs:54`（`shipAddress`）；`BuiltInAppsRuntimeTests.cs:41`、`DemoStructureTests.cs`、`SeedDataTests.cs`（群組對應）；`AppsApiTests.cs:88` 等斷言內建清單的；`EffectsRuntimeApiTests.cs` 不動（D-17）。
 - Demo：`DemoService/DemoCatalog.cs`、`DemoStructure.cs`（群組對應、開啟順序）、`Scenarios/`（`MasterScenario` 送貨地址、`InventoryScenario` 拆出 `PurchaseScenario`、`MesProductionScenario` 刪出貨、新 `ShipmentScenario`）、`DemoDashboards.cs`、`DemoOldCrm.cs`。改種子前照 `.claude/rules/backend.md` 先 grep 既有斷言（`SeedDataTests` 的群組清單、`MesInventoryScenarioTests`、`InventoryPoApprovalScenarioTests`）。
 - 文件：`docs/manual.md`、`site/index.html`、`README.md`、`CONTRIBUTING.md`、`shared/i18n/zh-TW/ui.json`（D-16）。
 - migration：不需要（沒有結構改變）。
