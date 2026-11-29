@@ -95,7 +95,7 @@ public class ConvertRecordHandler(
         Dictionary<string, List<DetailRowInput>>? details = null;
         if (def.Lines is null)
         {
-            if ((await ledger.TargetsOfAsync(conversion, record.Id, ct)).Count > 0) return ServiceResult.Conflict(AlreadyConverted);
+            if ((await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct)).Count > 0) return ServiceResult.Conflict(AlreadyConverted);
         }
         else
         {
@@ -167,7 +167,7 @@ public class ConvertRecordHandler(
         var qtyField = fields[lines.Quantity.From];
         if (!linePerms.CanSee(qtyField)) return (ServiceResult.Forbidden(), null);
 
-        var converted = await ledger.ConvertedAsync(conversion, targetLineModule, sourceRecord.Id, ct);
+        var converted = await ledger.ConvertedAsync(conversion, target, targetLineModule, sourceRecord.Id, ct);
         var takenInRequest = new Dictionary<long, decimal>();
         var errors = new Dictionary<string, string[]>();
         var rows = new List<DetailRowInput>();

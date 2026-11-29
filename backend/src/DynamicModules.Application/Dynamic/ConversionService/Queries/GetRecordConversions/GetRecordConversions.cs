@@ -50,13 +50,13 @@ public class GetRecordConversionsHandler(
                 (lines, var hidden) = await LinesAsync(conversion, source, target, record, ct);
                 if (reason is null && hidden) reason = QuantityHidden;
             }
-            else if (def.Lines is null && reason is null && (await ledger.TargetsOfAsync(conversion, record.Id, ct)).Count > 0)
+            else if (def.Lines is null && reason is null && (await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct)).Count > 0)
                 reason = Commands.ConvertRecord.ConvertRecordHandler.AlreadyConverted;
 
             var targetRead = await guard.AuthorizeAsync(target, PermissionAction.Read, ct);
             var targets = new List<ConvertedTarget>();
             if (targetRead.Permissions is { } tp)
-                foreach (var t in await ledger.TargetsOfAsync(conversion, record.Id, ct))
+                foreach (var t in await ledger.ActiveTargetsOfAsync(conversion, target, record.Id, ct))
                     if (tp.OwnerUserIds is null || tp.OwnerUserIds.Contains(t.OwnerUserId))
                         targets.Add(new ConvertedTarget(t.Id, target.TitleVisibleTo(tp) ? t.Title : "", target.Key));
 
@@ -77,7 +77,7 @@ public class GetRecordConversionsHandler(
         var qtyField = sourceLine.Blocks.SelectMany(b => b.Fields).First(f => f.Id == cfg.Quantity.From);
         if (access.Permissions is not { } p || !p.CanSee(qtyField)) return (null, true);
 
-        var converted = await ledger.ConvertedAsync(conversion, targetLine, sourceRecord.Id, ct);
+        var converted = await ledger.ConvertedAsync(conversion, target, targetLine, sourceRecord.Id, ct);
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var rows = (await records.ListByRefAsync(parentField.Id, sourceRecord.Id.ToString(), ct)).OrderBy(r => r.Id);
         var list = new List<ConversionLineStatus>();
