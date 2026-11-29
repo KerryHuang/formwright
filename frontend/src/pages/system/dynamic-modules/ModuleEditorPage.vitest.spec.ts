@@ -530,11 +530,11 @@ describe('ModuleEditorPage', () => {
   describe('模組設定收起（ux1 #140）', () => {
     const settings = (w: Awaited<ReturnType<typeof mountPage>>) => w.get('[data-testid="module-settings"]');
 
-    it('預設收起，六項設定都在裡面，摘要寫目前圖示與選單分區', async () => {
+    it('預設收起，七項設定都在裡面，摘要寫目前圖示與選單分區', async () => {
       const w = await mountPage({ ...detail, icon: 'local_shipping', section: { 'zh-TW': '銷售' } });
       const box = settings(w);
       expect((box.get('.q-expansion-item__content').element as HTMLElement).style.display).toBe('none');
-      for (const id of ['icon-select', 'title-field', 'tasks-enabled', 'module-section', 'title-template', 'title-template-insert']) {
+      for (const id of ['module-name', 'icon-select', 'title-field', 'tasks-enabled', 'module-section', 'title-template', 'title-template-insert']) {
         expect(box.find(`.q-expansion-item__content [data-testid="${id}"]`).exists(), id).toBe(true);
       }
       const summary = box.get('[data-testid="module-settings-summary"]');
@@ -553,6 +553,130 @@ describe('ModuleEditorPage', () => {
       const again = await mountPage();
       expect((settings(again).get('.q-expansion-item__content').element as HTMLElement).style.display).toBe('none');
       again.unmount();
+    });
+  });
+
+  describe('模組改名（#155）', () => {
+    const other = (p: Record<string, unknown> = {}) => ({ id: 2, key: 'inv-ship', programCode: 'P', name: { 'zh-TW': '出貨單' }, status: 'Active', version: 1, ...p });
+    const self = (d: ModuleDetail) => ({ id: d.id, key: d.key, programCode: d.programCode, name: d.name, status: d.status, version: d.version, detailOf: d.detailOf });
+    const warning = {
+      type: 'warning', message: zhTW.designer.duplicateName.replace('{name}', '出貨單'), attrs: { 'data-testid': 'module-name-duplicate-hint' },
+    };
+    async function mountRename(others: unknown[] = [other()], d: ModuleDetail = detail, canEdit = true) {
+      api.getModules.mockResolvedValue([self(d), ...others] as never);
+      const w = await mountPage(d, true, true, canEdit);
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      const field = w.get('[data-testid="module-name"]');
+      const zh = field.get('[data-testid="i18n-zh-TW"] input');
+      return { w, notify, field, zh };
+    }
+    async function type(input: Awaited<ReturnType<typeof mountRename>>['zh'], value: string) {
+      await input.setValue(value); // setValue 本身就送 input 與 change，不另外 trigger
+      await flushPromises();
+    }
+
+    it('模組設定有多語名稱欄位，離開欄位即存；頁首標題跟著更新', async () => {
+      const { w, field, zh } = await mountRename();
+      expect(w.find('.q-expansion-item__content [data-testid="module-name"]').exists()).toBe(true);
+      expect((zh.element as HTMLInputElement).value).toBe('模組');
+      expect(zh.attributes('maxlength')).toBeUndefined();
+      expect(field.text()).toContain(`${zhTW.designer.name} (zh-TW) *`);
+      api.updateModule.mockImplementation(async (_k, body) => {
+        api.getModule.mockResolvedValue({ ...detail, name: body.name });
+        return {} as never;
+      });
+      await type(zh, '  進貨單 ');
+      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(api.updateModule).toHaveBeenCalledWith('m', { name: { 'zh-TW': '進貨單' }, icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5 });
+      expect(w.get('.text-h6').text()).toContain('進貨單');
+      w.unmount();
+    });
+
+    it.each([['Active'], ['Inactive'], ['Closed']])('改成和 %s 的模組同名：照樣存檔並提示', async (status) => {
+      const { w, notify, zh } = await mountRename([other({ status })]);
+      await type(zh, '出貨單');
+      expect(api.updateModule).toHaveBeenCalledWith('m', expect.objectContaining({ name: { 'zh-TW': '出貨單' } }));
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining(warning));
+      w.unmount();
+    });
+
+    it.each([
+      ['不同名', { name: { 'zh-TW': '進貨單' } }],
+      ['對方是明細模組', { detailOf: 'po' }],
+      ['對方是草稿', { status: 'Draft' }],
+    ])('%s：存檔、不提示', async (_label, patch) => {
+      const { w, notify, zh } = await mountRename([other(patch)]);
+      await type(zh, '出貨單');
+      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(notify).not.toHaveBeenCalled();
+      w.unmount();
+    });
+
+    it('比對不算自己：繁中沒改、只加其他語系不提示', async () => {
+      const { w, notify, field } = await mountRename();
+      await field.get('.q-expansion-item .q-item').trigger('click');
+      await flushPromises();
+      await type(field.get('input[data-testid="i18n-en-US"]') as never, 'Module');
+      expect(api.updateModule).toHaveBeenCalledWith('m', expect.objectContaining({ name: { 'zh-TW': '模組', 'en-US': 'Module' } }));
+      expect(notify).not.toHaveBeenCalled();
+      w.unmount();
+    });
+
+    it('只改其他語系、繁中本來就撞名：沿用新增時的判斷，照樣提示', async () => {
+      const { w, notify, field } = await mountRename([other()], { ...detail, name: { 'zh-TW': '出貨單' } });
+      await field.get('.q-expansion-item .q-item').trigger('click');
+      await flushPromises();
+      await type(field.get('input[data-testid="i18n-en-US"]') as never, 'Shipment');
+      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining(warning));
+      w.unmount();
+    });
+
+    it.each([['明細模組', { detailOf: 'po' }], ['擴充模組', { kind: 'extension' as const }]])('%s改成同名一樣提示', async (_label, patch) => {
+      const { w, notify, zh } = await mountRename([other()], { ...detail, ...patch });
+      await type(zh, '出貨單');
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining(warning));
+      w.unmount();
+    });
+
+    it('名稱沒變（含只多了前後空白）：不送出、不提示', async () => {
+      const { w, notify, zh } = await mountRename([other()], { ...detail, name: { 'zh-TW': '出貨單' } });
+      await type(zh, ' 出貨單 ');
+      expect((zh.element as HTMLInputElement).value).toBe('出貨單');
+      expect(api.updateModule).not.toHaveBeenCalled();
+      expect(notify).not.toHaveBeenCalled();
+      w.unmount();
+    });
+
+    it('清空必填語系：欄位下提示、不送出；沒動過、缺必填語系的舊名稱不先擋', async () => {
+      const { w, field, zh } = await mountRename();
+      await type(zh, '');
+      expect(field.text()).toContain(zhTW.designer.localeRequired.replace('{locale}', 'zh-TW'));
+      expect(api.updateModule).not.toHaveBeenCalled();
+      w.unmount();
+      const old = await mountRename([], { ...detail, name: { 'en-US': 'Legacy' } });
+      await type(old.zh, '');
+      expect(old.field.text()).not.toContain(zhTW.designer.localeRequired.replace('{locale}', 'zh-TW'));
+      expect(api.updateModule).not.toHaveBeenCalled();
+      old.w.unmount();
+    });
+
+    it('後端擋下：訊息顯示在名稱欄位下，不提示撞名', async () => {
+      const { w, notify, field, zh } = await mountRename();
+      api.updateModule.mockRejectedValue({ status: 400, errors: { Name: ['名稱必須有英文'] } });
+      await type(zh, '出貨單');
+      await vi.waitFor(() => expect(field.text()).toContain('名稱必須有英文'));
+      expect(notify).not.toHaveBeenCalled();
+      w.unmount();
+    });
+
+    it('沒有設計器修改權限：名稱唯讀', async () => {
+      const { w, field, zh } = await mountRename([], detail, false);
+      expect((zh.element as HTMLInputElement).readOnly).toBe(true);
+      await field.get('.q-expansion-item .q-item').trigger('click');
+      await flushPromises();
+      expect((field.get('input[data-testid="i18n-en-US"]').element as HTMLInputElement).readOnly).toBe(true);
+      w.unmount();
     });
   });
 

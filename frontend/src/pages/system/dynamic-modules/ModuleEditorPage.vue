@@ -4,11 +4,12 @@ import { useQuasar } from 'quasar';
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
-import { useDesignerMutation, useModuleDetail } from 'src/application/dynamic/queries/modules-queries';
+import { useDesignerMutation, useModuleDetail, useModules } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
-import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { compactI18n, resolveI18n, sameI18n } from 'src/domain/dynamic/i18n-text';
+import { duplicateModuleName } from 'src/domain/dynamic/module-name';
 import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText } from 'src/domain/dynamic/types';
 import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
@@ -213,12 +214,38 @@ const titleOptions = computed(() =>
 const titleSel = useSelectFilter(titleOptions);
 const titleError = ref<ApiError | null>(null);
 // The menu shows the icon, so module updates also refresh it.
-const updateModule = useDesignerMutation((patch: { titleFieldId?: number; titleTemplate?: string; icon?: string; section?: I18nText; tasksEnabled?: boolean }) => {
+const updateModule = useDesignerMutation((patch: { name?: I18nText; titleFieldId?: number; titleTemplate?: string; icon?: string; section?: I18nText; tasksEnabled?: boolean }) => {
   const m = mod.value!;
   return dynamicApi.updateModule(m.key, {
     name: m.name, icon: m.icon, section: m.section, titleFieldId: m.titleFieldId, titleTemplate: m.titleTemplate, tasksEnabled: m.tasksEnabled, ...patch,
   });
 }, () => moduleKey.value, ['menu']);
+// ---- name: saved on leaving the field; a duplicate only warns, it never blocks the save ----
+const modules = useModules();
+const nameDraft = ref<I18nText>({});
+watch(() => mod.value?.name, (n) => { nameDraft.value = { ...n }; }, { immediate: true });
+const nameInput = ref<{ validate(): Promise<boolean> } | null>(null);
+const nameError = ref<ApiError | null>(null);
+async function saveName() {
+  nameError.value = null;
+  await nextTick(); // 驗證讀的是輸入框畫面上的值，先等它更新
+  if (!(await nameInput.value?.validate())) return;
+  const name = compactI18n(nameDraft.value) ?? {};
+  nameDraft.value = { ...name };
+  if (sameI18n(name, mod.value?.name)) return;
+  // 用送出前的模組清單比對，自己不算
+  const duplicate = duplicateModuleName((modules.data.value ?? []).filter((m) => m.key !== moduleKey.value), name, locale.value);
+  updateModule.mutate({ name }, {
+    onSuccess: () => {
+      if (!duplicate) return;
+      $q.notify({
+        type: 'warning', message: t('designer.duplicateName', { name: duplicate }), timeout: 10000, multiLine: true,
+        attrs: { 'data-testid': 'module-name-duplicate-hint' },
+      });
+    },
+    onError: (e) => { nameError.value = e as unknown as ApiError; fail(e, ['Name']); },
+  });
+}
 function setTitle(id: number) {
   titleError.value = null;
   updateModule.mutate({ titleFieldId: id }, { onError: (e) => { titleError.value = e as unknown as ApiError; fail(e, ['TitleFieldId']); } });
@@ -305,7 +332,13 @@ function saveSection() {
           </q-item-section>
         </template>
         <div class="q-pa-sm">
-          <div class="row items-center q-col-gutter-md">
+          <div class="row items-start q-col-gutter-md">
+            <div class="col-12 col-md-6">
+              <I18nTextInput ref="nameInput" v-model="nameDraft" :original="mod.name" :label="t('designer.name')" :error="errorFor(nameError, 'Name')"
+                :readonly="!canEditDesign" data-testid="module-name" @change="saveName" />
+            </div>
+          </div>
+          <div class="row items-center q-col-gutter-md q-mt-none">
             <div class="col-12 col-sm-auto">
               <IconSelect :model-value="mod.icon ?? ''" :label="t('designer.icon')" @update:model-value="setIcon" />
             </div>
