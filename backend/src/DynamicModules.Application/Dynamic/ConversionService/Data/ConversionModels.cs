@@ -1,3 +1,4 @@
+using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 
@@ -21,6 +22,14 @@ public record ConversionAvailability(
 public record ConversionLineStatus(long LineId, string Title, decimal Quantity, decimal Converted, decimal Remaining);
 
 public record ConvertedTarget(long Id, string Title, string ModuleKey);
+
+/// <summary>轉換成功的回應：目標記錄加上提示（沒帶過去的欄位，一個一句；沒有時是空陣列）。</summary>
+public record ConvertedRecordResponse : DynamicRecordResponse
+{
+    public ConvertedRecordResponse(DynamicRecordResponse record, IReadOnlyList<string> notices) : base(record) => Notices = notices;
+
+    public IReadOnlyList<string> Notices { get; init; }
+}
 
 public static class ConversionMapper
 {

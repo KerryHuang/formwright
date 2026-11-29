@@ -717,6 +717,11 @@ export interface RecordConversion {
   targets: ConvertedTarget[];
 }
 
+/** The record a conversion created, plus one sentence per copied value that was not carried over. */
+export interface ConvertedRecord extends DynamicRecord {
+  notices?: string[];
+}
+
 export interface ConvertBody {
   rowVersion?: string;
   values?: Record<string, unknown>;

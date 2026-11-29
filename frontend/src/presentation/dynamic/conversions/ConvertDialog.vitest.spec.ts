@@ -90,6 +90,21 @@ describe('ConvertDialog', () => {
     w.unmount();
   });
 
+  it('lists every notice under the success message and keeps it until closed; the dialog still goes to the new document', async () => {
+    const notices = ['聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單', '有一個欄位的值已不屬於本單的上層，沒有帶到訂單'];
+    api.convertRecord.mockResolvedValue({ id: 99, moduleKey: 'order', notices } as never);
+    const { w, push } = await mountDialog(conversion());
+    await type(1, '3');
+    submitBtn().click();
+    await flushPromises();
+    expect(notified.mock.calls.map((c) => c[0])).toEqual([
+      { type: 'positive', message: zhTW.docflow.convert.done },
+      ...notices.map((message) => ({ type: 'warning', message, timeout: 0, closeBtn: true })),
+    ]);
+    expect(push).toHaveBeenCalledWith('/dynamic/order/99');
+    w.unmount();
+  });
+
   it('a retry after a failed send reuses the Idempotency-Key, and a reopened dialog gets a new one', async () => {
     api.convertRecord.mockRejectedValueOnce({ status: 0 }).mockResolvedValue({ id: 99, moduleKey: 'order' } as never);
     const { w } = await mountDialog(conversion());

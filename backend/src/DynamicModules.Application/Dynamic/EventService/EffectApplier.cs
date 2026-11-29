@@ -149,7 +149,7 @@ public class EffectApplier(
 
             var plan = await reverser.PlanAsync(target, ledger, original, null, null, ct);
             if (plan.Failed) return plan.Conflict is not null ? ServiceResult.Conflict(plan.Conflict) : ServiceResult.Invalid(plan.Errors);
-            var reversed = await writer.CreateAsync(run.OwnerUserId, target.Key, plan.Values, plan.Details.Count > 0 ? plan.Details : null, ct);
+            var reversed = await writer.CreateAsync(run.OwnerUserId, target.Key, plan.Values, plan.Details.Count > 0 ? plan.Details : null, ct, mirrors: true);
             if (!reversed.IsSuccess) return reversed;
             var reversalId = ((RecordService.Data.DynamicRecordResponse)reversed.Data!).Id;
             ledgers.AddReversal(new LedgerReversal { OriginalRecordId = original.Id, ReversalRecordId = reversalId, CreatedTime = time.Now });

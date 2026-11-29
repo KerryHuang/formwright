@@ -30,6 +30,8 @@ public static class MessageText
         RefParentCycle = nameof(RefParentCycle), RefParentMismatch = nameof(RefParentMismatch), RefParentBroken = nameof(RefParentBroken),
         RefParentMismatchUnnamed = nameof(RefParentMismatchUnnamed), RefParentMismatchHidden = nameof(RefParentMismatchHidden),
         RefParentBrokenHidden = nameof(RefParentBrokenHidden),
+        // 轉換提示：複製來的下層參照不屬於本單上層，留白建立
+        ConvertParentDropped = nameof(ConvertParentDropped), ConvertParentDroppedUnnamed = nameof(ConvertParentDroppedUnnamed),
         AttachmentNotList = nameof(AttachmentNotList), AttachmentForged = nameof(AttachmentForged),
         // 記錄寫入、狀態轉移、刪除、唯讀鎖定
         Required = nameof(Required), RecordReadOnly = nameof(RecordReadOnly), OptionOutOfRange = nameof(OptionOutOfRange),
@@ -318,6 +320,12 @@ public static class MessageText
             "A parent filter is no longer valid; contact your system administrator",
             "การตั้งค่าตัวกรองตามฟิลด์หลักของฟิลด์หนึ่งใช้ไม่ได้แล้ว โปรดติดต่อผู้ดูแลระบบ",
             "Có thiết lập bộ lọc theo trường cha không còn hợp lệ, hãy liên hệ quản trị viên"),
+        [ConvertParentDropped] = ("{0}{1}已不屬於{2}，沒有帶到{3}", "{0} {1} no longer belongs to {2}, so it was not carried over to {3}",
+            "{0} {1} ไม่ได้อยู่ภายใต้ {2} แล้ว จึงไม่ได้นำไปใส่ใน{3}", "{0} {1} không còn thuộc {2} nên không được chuyển sang {3}"),
+        [ConvertParentDroppedUnnamed] = ("有一個欄位的值已不屬於本單的上層，沒有帶到{0}",
+            "A field value no longer belongs to the parent selected on this record, so it was not carried over to {0}",
+            "ค่าของฟิลด์หนึ่งไม่ได้อยู่ภายใต้ข้อมูลหลักของเอกสารนี้แล้ว จึงไม่ได้นำไปใส่ใน{0}",
+            "Giá trị của một trường không còn thuộc dữ liệu cấp trên của phiếu này nên không được chuyển sang {0}"),
         [AttachmentNotList] = ("附件的值必須是檔案清單", "The attachment value must be a file list", "ค่าของไฟล์แนบต้องเป็นรายการไฟล์", "Giá trị tệp đính kèm phải là danh sách tệp"),
         [AttachmentForged] = ("附件只能透過上傳加入", "Attachments can only be added by uploading", "เพิ่มไฟล์แนบได้โดยการอัปโหลดเท่านั้น", "Chỉ có thể thêm tệp đính kèm bằng cách tải lên"),
         [Required] = ("此欄位必填", "This field is required", "ต้องกรอกช่องนี้", "Trường này là bắt buộc"),

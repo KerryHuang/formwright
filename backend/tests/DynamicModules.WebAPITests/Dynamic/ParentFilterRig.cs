@@ -34,9 +34,26 @@ public sealed class ParentFilterRig : IDisposable
     /// filters：欄位的 config 要附加的片段（例 "order.contact" → "\"parentFilter\": {...}"）。
     /// 轉換「訂貨單 → 提貨單」把主旨、客戶、聯絡人複製過去。
     /// </summary>
-    public static string Package(int formatVersion = 11, Dictionary<string, string>? filters = null)
+    public static string Package(int formatVersion = 11, Dictionary<string, string>? filters = null, bool lines = false)
     {
         string Extra(string field) => filters?.GetValueOrDefault(field) is { } x ? ", " + x : "";
+        // lines：轉換改成帶明細（訂貨明細 → 提貨明細，帶數量與收件人）
+        var rowQuantity = lines ? """, { "code": "qty", "type": "decimal", "label": { "zh-TW": "訂量" }, "config": {} }""" : "";
+        var targetRows = lines ? """
+            ,
+            { "code": "pickrow", "key": "pick-pickrow", "name": { "zh-TW": "提貨明細" }, "kind": "standalone", "titleField": "note",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "pickup", "type": "reference", "label": { "zh-TW": "提貨單" }, "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "pickup" } } },
+                { "code": "fromRow", "type": "integer", "label": { "zh-TW": "來源明細" }, "config": { "readOnly": true } },
+                { "code": "note", "type": "text", "label": { "zh-TW": "提貨說明" }, "config": {} },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "提量" }, "config": {} },
+                { "code": "receiver", "type": "reference", "label": { "zh-TW": "提貨收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" } } } ] } ] }
+            """ : "";
+        var conversionRows = lines ? """
+            , "lines": { "sourceModule": "row", "targetModule": "pickrow", "sourceLineField": "pickrow.fromRow",
+              "quantity": { "from": "row.qty", "to": "pickrow.qty" },
+              "copy": [ { "from": "row.note", "to": "pickrow.note" }, { "from": "row.receiver", "to": "pickrow.receiver" } ] }
+            """ : "";
         return $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
@@ -63,19 +80,19 @@ public sealed class ParentFilterRig : IDisposable
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "order", "type": "reference", "label": { "zh-TW": "訂貨單" }, "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "order" } } },
                 { "code": "note", "type": "text", "label": { "zh-TW": "品項說明" }, "config": {} },
-                { "code": "receiver", "type": "reference", "label": { "zh-TW": "收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("row.receiver")}} } } ] } ] },
+                { "code": "receiver", "type": "reference", "label": { "zh-TW": "收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("row.receiver")}} } }{{rowQuantity}} ] } ] },
             { "code": "pickup", "key": "pick-pickup", "name": { "zh-TW": "提貨單" }, "kind": "standalone", "titleField": "subject",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "subject", "type": "text", "label": { "zh-TW": "提貨主旨" }, "config": { "required": true } },
                 { "code": "fromOrder", "type": "reference", "label": { "zh-TW": "來源訂貨單" }, "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "order" } } },
                 { "code": "customer", "type": "reference", "label": { "zh-TW": "提貨客戶" }, "config": { "refTarget": { "kind": "module", "key": "firm" }{{Extra("pickup.customer")}} } },
-                { "code": "contact", "type": "reference", "label": { "zh-TW": "提貨人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("pickup.contact")}} } } ] } ] }
+                { "code": "contact", "type": "reference", "label": { "zh-TW": "提貨人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("pickup.contact")}} } } ] } ] }{{targetRows}}
           ],
           "conversions": [
             { "code": "pick-order-to-pickup", "name": { "zh-TW": "訂貨單轉提貨單" }, "active": true, "source": "order", "target": "pickup", "sourceStates": [],
               "header": { "sourceField": "pickup.fromOrder", "copy": [
                 { "from": "order.subject", "to": "pickup.subject" }, { "from": "order.customer", "to": "pickup.customer" },
-                { "from": "order.contact", "to": "pickup.contact" } ] } } ]
+                { "from": "order.contact", "to": "pickup.contact" } ] }{{conversionRows}} } ]
         }
         """;
     }

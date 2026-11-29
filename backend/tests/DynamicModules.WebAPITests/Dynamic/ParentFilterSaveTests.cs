@@ -187,7 +187,7 @@ public class ParentFilterSaveTests : IDisposable
     }
 
     [Fact]
-    public async Task Conversion_CopiesBothValues_AndIsCheckedToo()
+    public async Task Conversion_CopiesBothValues_AndLaterEditsAreChecked()
     {
         await Seed();
         var order = await _rig.Create("pick-order", await _rig.Order("轉單", _alpha, _a1));
@@ -203,14 +203,8 @@ public class ParentFilterSaveTests : IDisposable
         var contact = await _rig.Key("pick-pickup", "提貨人");
         record.GetProperty("values").GetProperty(customer).GetInt64().Should().Be(_alpha);
         record.GetProperty("values").GetProperty(contact).GetInt64().Should().Be(_a1);
+        (await JsonOf(converted)).GetProperty("notices").GetArrayLength().Should().Be(0);
         (await Errors(await _rig.Put(long.Parse(pickup), new() { [contact] = _b1 })))[contact].Should().Equal("提貨人必須屬於本單的提貨客戶");
-
-        // 來源的聯絡人之後換了公司：轉出來的新單照樣驗
-        var second = await _rig.Create("pick-order", await _rig.Order("第二張", _alpha, _a2));
-        await Is(HttpStatusCode.OK, await _rig.Put(_a2, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
-        var blocked = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{second}/conversions/pick-order-to-pickup/convert", new { });
-        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, await blocked.Content.ReadAsStringAsync());
-        (await Count("pick-pickup")).Should().Be(1);
     }
 
     [Fact]
@@ -351,8 +345,9 @@ public class ParentFilterSaveTests : IDisposable
         (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{order}"))).GetProperty("values").GetProperty(customer).GetInt64().Should().Be(_alpha);
     }
 
+    /// <summary>pb2 D-14：沖銷照原分錄複製，不重驗上層過濾（表頭與明細都是）；一般新增照常擋。</summary>
     [Fact]
-    public async Task Reversal_IsBlockedWhenTheSourceRelationChanged_AndWritesNothing()
+    public async Task Reversal_CopiesTheOriginal_EvenWhenTheRelationChanged()
     {
         await Seed();
         var reversal = await AddField(_rig.Admin, "pick-order", "reference", new { refTarget = new { kind = "module", key = "pick-order" }, readOnly = true });
@@ -361,17 +356,25 @@ public class ParentFilterSaveTests : IDisposable
             new { reversalFieldId = reversal.Id, negate = new[] { quantity.Id }, swap = Array.Empty<long[]>(), confirmFreeze = false }));
         var values = await _rig.Order("分錄", _alpha, _a1);
         values[quantity.Key] = 3;
-        var order = await _rig.Create("pick-order", values);
-        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
+        var receiver = await _rig.Key("pick-row", "收件人");
+        var order = await JsonOf(await _rig.Post("pick-order", values,
+            new Dictionary<string, object> { ["pick-row"] = new[] { new { values = new Dictionary<string, object?> { [receiver] = _a2 } } } }));
+        var company = await _rig.Key("pick-person", "所屬公司");
+        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [company] = _beta }));
+        await Is(HttpStatusCode.OK, await _rig.Put(_a2, new() { [company] = _beta }));
 
-        var blocked = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { });
-        (await Errors(blocked)).Values.SelectMany(x => x).Should().Contain(Mismatch);
-        (await Count("pick-order")).Should().Be(1);
-        var link = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{order}/ledger"));
-        link.GetProperty("reversible").GetBoolean().Should().BeTrue("沒有留下沖銷關聯");
+        var reversed = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order.GetProperty("id").GetInt64()}/reverse", new { });
 
-        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _alpha }));
-        await Is(HttpStatusCode.Created, await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { }));
+        await Is(HttpStatusCode.Created, reversed);
+        var body = await JsonOf(reversed);
+        var stored = body.GetProperty("values");
+        stored.GetProperty(await _rig.Key("pick-order", "客戶")).GetInt64().Should().Be(_alpha);
+        stored.GetProperty(await _rig.Key("pick-order", "聯絡人")).GetInt64().Should().Be(_a1);
+        stored.GetProperty(quantity.Key).GetDecimal().Should().Be(-3);
+        body.GetProperty("details").GetProperty("pick-row")[0].GetProperty("values").GetProperty(receiver).GetInt64().Should().Be(_a2);
+        (await Count("pick-order")).Should().Be(2);
+        // 一般新增沒有因此放寬
+        await Errors(await _rig.Post("pick-order", await _rig.Order("照常擋", _alpha, _a1)));
     }
 
     private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };

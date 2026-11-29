@@ -21,7 +21,8 @@ namespace DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertR
 /// </summary>
 public class ConvertRecordHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
-    IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, IRequestHandler<CreateRecordRequest, ServiceResult> create)
+    IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionParentFilter parentFilter,
+    IRequestHandler<CreateRecordRequest, ServiceResult> create)
     : IRequestHandler<ConvertRecordRequest, ServiceResult>
 {
     public const string NotFound = "轉換定義不存在或已停用";
@@ -77,7 +78,9 @@ public class ConvertRecordHandler(
         var overrides = request.Values ?? [];
         var targetFields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var (headerValues, systemKeys) = CopyValues(def.Header.Copy, sourceFields, perms, targetFields, addPerms, sourceValues, overrides);
+        var headerCopied = systemKeys.ToHashSet();   // 來自 copy、轉換視窗沒有送的欄位
         var traceKey = $"f_{def.Header.SourceFieldId}";
+        headerCopied.Remove(traceKey);
         headerValues[traceKey] = JsonSerializer.SerializeToElement(record.Id);
         systemKeys.Add(traceKey);
         // 固定值放在使用者覆寫之後：設計者指定的值，轉換對話框不能蓋掉（同追溯欄位）
@@ -86,6 +89,7 @@ public class ConvertRecordHandler(
             var key = $"f_{v.FieldId}";
             headerValues[key] = JsonSerializer.SerializeToElement(OptionValue(v.OptionId));
             systemKeys.Add(key);
+            headerCopied.Remove(key);
         }
 
         Dictionary<string, List<DetailRowInput>>? details = null;
@@ -100,9 +104,19 @@ public class ConvertRecordHandler(
             details = new Dictionary<string, List<DetailRowInput>> { [def.Lines.TargetModuleKey] = built.Rows! };
         }
 
+        // 複製來的下層參照不屬於本單上層：留白建立並提示（pb2 D-15）
+        var notices = await parentFilter.BlankHeaderAsync(target, addPerms, headerValues, headerCopied, systemKeys, ct);
+        if (def.Lines is { } lineDef)
+            notices.AddRange(await parentFilter.BlankRowsAsync(target, addPerms, headerValues, systemKeys, lineDef.TargetModuleKey,
+                details![lineDef.TargetModuleKey],
+                lineDef.Copy.Where(m => m.To != lineDef.Quantity.To && m.To != lineDef.SourceLineFieldId).Select(m => $"f_{m.To}").ToHashSet(), ct));
+
         var created = await create.Handle(new CreateRecordRequest(target.Key, headerValues, null, details, systemKeys), ct);
         if (!created.IsCreated) return created;
-        return await VerifyStoredAsync(conversion, target, record.Id, (DynamicRecordResponse)created.Data!, details, ct) ? created : ServiceResult.Conflict(StoredMismatch);
+        var response = (DynamicRecordResponse)created.Data!;
+        return await VerifyStoredAsync(conversion, target, record.Id, response, details, ct)
+            ? ServiceResult.Created(new ConvertedRecordResponse(response, notices.Distinct().ToList()))
+            : ServiceResult.Conflict(StoredMismatch);
     }
 
     /// <summary>

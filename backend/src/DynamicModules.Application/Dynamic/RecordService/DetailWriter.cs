@@ -55,10 +55,11 @@ public class DetailWriter(
     /// 看不到的明細欄位得到空值（權限軸設計 M6）。不能拿迴圈裡的明細權限代替。
     /// </param>
     /// <param name="keepComputedRows">表頭在簽核鎖定、而且明細列一起鎖（設計 §9.3）：既有列的公式與彙總欄位保留舊值，不隨目前公式重算。</param>
+    /// <param name="mirrors">各列的 SystemKeys 是照原分錄鏡像的值（沖銷），不重驗上層過濾。</param>
     public async Task<DetailPlan> PrepareAsync(
         Module parent, Record? parentRecord, PermissionAction action,
         IReadOnlyDictionary<string, List<DetailRowInput>>? details, EffectivePermissions headerPermissions, CancellationToken ct,
-        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerValues = null, bool keepComputedRows = false)
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerValues = null, bool keepComputedRows = false, bool mirrors = false)
     {
         var plan = new DetailPlan();
         // 寫入只認 Active 的明細模組；Closed 的明細（不會與 Active 表頭並存）一律當成不存在
@@ -95,7 +96,7 @@ public class DetailWriter(
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
                         needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
-                        headerState))
+                        headerState, mirrors))
                     return new DetailPlan { Failure = ServiceResult.Stale() };
 
             // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層
@@ -136,7 +137,7 @@ public class DetailWriter(
     private async Task<bool> PrepareRowAsync(
         DetailSet set, DetailRowInput row, string prefix, Record? parentRecord, IReadOnlySet<string> userIds,
         Dictionary<string, string[]> errors, CancellationToken ct, IReadOnlyDictionary<string, JsonElement?>? parentValues = null,
-        bool keepComputedRows = false, HeaderState? header = null)
+        bool keepComputedRows = false, HeaderState? header = null, bool mirrors = false)
     {
         Record? record = null;
         Dictionary<string, JsonElement?>? previous = null;
@@ -182,7 +183,8 @@ public class DetailWriter(
             keepComputed: keepComputedRows && previous is not null
                 ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
                 : null);
-        await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct);
+        await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct,
+            mirrors ? row.SystemKeys : null);
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         set.Changes.Add(new DetailRowChange(record, previous, values));
         return false;

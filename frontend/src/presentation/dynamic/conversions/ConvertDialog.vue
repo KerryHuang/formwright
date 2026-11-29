@@ -115,6 +115,8 @@ async function submit() {
     idempotencyKey = newIdempotencyKey();
     emit('update:modelValue', false);
     $q.notify({ type: 'positive', message: t('docflow.convert.done') });
+    // Copied values the server left blank (not under this record's parent): one line each, kept until closed.
+    rec.notices?.forEach((message) => $q.notify({ type: 'warning', message, timeout: 0, closeBtn: true }));
     await router.push(`/dynamic/${rec.moduleKey}/${rec.id}`);
   } catch (e) {
     const err = e as ApiError;

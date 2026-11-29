@@ -213,6 +213,57 @@ public class EventRuntimeTests : EffectsTestBase
         Facts().Should().HaveCount(4);   // 2 筆新增 + 2 筆沖銷
     }
 
+    /// <summary>pb2 D-14：事件的沖銷效果照原分錄複製；原分錄的上下層關係事後改了，作廢仍沖得掉。</summary>
+    [Fact]
+    public async Task Cancelling_still_reverses_after_the_parent_relation_changed()
+    {
+        var ship = await BuildShipping("evpf");
+        var s = ship.S;
+        await NewModule("evpf-firm", activate: true);
+        await NewModule("evpf-person");
+        var personFirm = await MustAdd("evpf-person", FieldType.Reference, RefTo("evpf-firm"), "所屬公司");
+        (await Send(new DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule.ActivateModuleRequest("evpf-person")))
+            .IsSuccess.Should().BeTrue();
+        var docFirm = await MustAdd(s.Doc, FieldType.Reference, RefTo("evpf-firm"), "客戶");
+        var docPerson = await MustAdd(s.Doc, FieldType.Reference, RefTo("evpf-person"), "聯絡人");
+        var moveFirm = await MustAdd(s.Move, FieldType.Reference, RefTo("evpf-firm"), "客戶");
+        await MustAdd(s.Move, FieldType.Reference,
+            RefTo("evpf-person") with { ParentFilter = new ParentFilterConfig(moveFirm.Id, personFirm.Id) }, "聯絡人");
+        var movePerson = (await Detail(s.Move)).Blocks.SelectMany(b => b.Fields).Last().Id;
+        (await Send(new CreateEventRequest(Event(s.Doc + "-post", s.Doc, OnTransition(s.DocDone),
+            Create("post", s.Move, s.Line,
+                Const(s.MoveTitle, "\"出貨\""), FromLine(s.MoveItem, s.LineItem), Formula(s.MoveQty, "line", $"-{{{s.LineQty}}}"),
+                FromHeader(moveFirm.Id, docFirm.Id), FromHeader(movePerson, docPerson.Id)))))).IsCreated.Should().BeTrue();
+        (await Send(new CreateEventRequest(Event(s.Doc + "-undo", s.Doc, new EventTrigger("transition", null, ship.Cancelled, null),
+            new EventEffect("undo", "reverse", s.Move, null, null, null, s.Doc + "-post", "post", null, null))))).IsCreated.Should().BeTrue();
+        var firm = await NewFirm("甲公司");
+        var other = await NewFirm("乙公司");
+        var person = await MustCreate("evpf-person", Vals(((await Detail("evpf-person")).TitleFieldId!.Value, "\"甲一\""), (personFirm.Id, $"{firm}")));
+        var lineTitle = (await Detail(s.Line)).TitleFieldId!.Value;
+        var doc = await MustCreate(s.Doc,
+            Vals(((await Detail(s.Doc)).TitleFieldId!.Value, "\"d1\""), (docFirm.Id, $"{firm}"), (docPerson.Id, $"{person.Id}")),
+            new Dictionary<string, List<DetailRowInput>>
+            {
+                [s.Line] = [new DetailRowInput(null, Vals((lineTitle, "\"行\""), (s.LineItem, "\"A\""), (s.LineQty, "5")), null)]
+            });
+        (await Transition(s, doc, s.DocDone)).IsSuccess.Should().BeTrue();
+        (await Send(new UpdateRecordRequest(person.Id, Vals((personFirm.Id, $"{other}")), person.RowVersion))).IsSuccess.Should().BeTrue();
+        doc = await Reload(doc.Id);
+
+        var cancelled = await Transition(s, doc, ship.Cancelled);
+
+        cancelled.IsSuccess.Should().BeTrue(cancelled.Message + string.Join(";", cancelled.Errors.Select(e => e.Key + e.Value[0])));
+        Moves(s).Should().BeEquivalentTo(new[] { ("A", -5m), ("A", 5m) });
+        var moveModule = Db.Context.Set<Module>().Single(m => m.Key == s.Move).Id;
+        Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking()
+            .Where(r => r.ModuleId == moveModule && !r.DeleteFlag).AsEnumerable()
+            .Select(r => RecordValueProcessor.Parse(r.ValuesJson))
+            .Should().OnlyContain(v => v[K(moveFirm.Id)]!.Value.GetInt64() == firm && v[K(movePerson)]!.Value.GetInt64() == person.Id);
+
+        async Task<long> NewFirm(string name) =>
+            (await MustCreate("evpf-firm", Vals(((await Detail("evpf-firm")).TitleFieldId!.Value, $"\"{name}\"")))).Id;
+    }
+
     // ---- 請假味 ----
 
     [Fact]
