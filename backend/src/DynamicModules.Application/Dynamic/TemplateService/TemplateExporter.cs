@@ -276,6 +276,17 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     node["refGuard"] = new JsonObject { ["field"] = guarded, ["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()) };
                 else Warnings.Add($"「{Label(f)}」的目標狀態守衛引用了停用、未匯出或積木包外的欄位或選項，未匯出這個設定，匯入後不再限制目標狀態");
             }
+            if (f.Config.ParentFilter is { } filter)
+            {
+                node.Remove("parentFilter");
+                if (Symbol(filter.SourceFieldId) is { } filterSource && Symbol(filter.TargetFieldId) is { } filterTarget)
+                {
+                    var converted = new JsonObject { ["sourceField"] = filterSource, ["targetField"] = filterTarget };
+                    if (filter.Scope is not null) converted["scope"] = filter.Scope;
+                    node["parentFilter"] = converted;
+                }
+                else Warnings.Add($"「{Label(f)}」的上層過濾引用了停用、未匯出或積木包外的欄位，未匯出這個設定，匯入後不再依上層過濾");
+            }
             if (f.Config.ParentDefaultFieldId is { } parent)
             {
                 node.Remove("parentDefaultFieldId");

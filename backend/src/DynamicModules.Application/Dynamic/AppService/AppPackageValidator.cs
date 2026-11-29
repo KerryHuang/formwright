@@ -47,12 +47,13 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
     private static readonly HashSet<string> FillKeys = new(StringComparer.Ordinal) { "mode", "map" };
     private static readonly HashSet<string> RefGuardKeys = new(StringComparer.Ordinal) { "field", "in" };
+    private static readonly HashSet<string> ParentFilterKeys = new(StringComparer.Ordinal) { "sourceField", "targetField", "scope" };
     private static readonly HashSet<string> FillMapKeys = new(StringComparer.Ordinal) { "from", "to" };
     private static readonly HashSet<string> RollupKeys = new(StringComparer.Ordinal) { "sourceField", "function", "aggregateField", "condition" };
 
@@ -269,6 +270,13 @@ public static partial class AppPackageValidator
                     foreach (var inner in prop.Value.EnumerateObject().Where(x => !RefGuardKeys.Contains(x.Name)))
                         errors.Add($"{at}: config.refGuard 不認得 \"{inner.Name}\"");
             }
+            if (prop.Name == "parentFilter")
+            {
+                if (formatVersion < ParentFilterFormatVersion) { errors.Add($"{at}: config.parentFilter 要 formatVersion {ParentFilterFormatVersion}"); continue; }
+                if (prop.Value.ValueKind == JsonValueKind.Object)
+                    foreach (var inner in prop.Value.EnumerateObject().Where(x => !ParentFilterKeys.Contains(x.Name)))
+                        errors.Add($"{at}: config.parentFilter 不認得 \"{inner.Name}\"");
+            }
             if (prop.Name == "refTarget" && prop.Value.ValueKind == JsonValueKind.Object)
                 foreach (var inner in prop.Value.EnumerateObject().Where(x => !RefTargetKeys.Contains(x.Name)))
                     errors.Add($"{at}: config.refTarget 不認得 \"{inner.Name}\"");
@@ -402,6 +410,7 @@ public static partial class AppPackageValidator
         V4References(p, fieldNames, scope, errors);
         V5References(p, fieldNames, scope, errors, templateIds, refs);
         V6References(p, groupCodes, scope, errors);
+        ParentFilterReferences(p, scope, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);
         PrintTemplateReferences(p, fieldNames, errors);

@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is11_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is12_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(11, "格式 11：量值名稱（kr3 審查 R1）");
+        AppPackageData.CurrentFormatVersion.Should().Be(12, "格式 12：上層過濾（rf1）");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

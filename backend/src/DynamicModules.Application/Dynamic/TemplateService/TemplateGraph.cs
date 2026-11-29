@@ -72,6 +72,11 @@ public sealed partial class TemplateGraph
                 }
 
                 if (ConfigString(field.Config, "parentDefaultField") is { } parent) Add(parent);
+                if (ConfigObject(field.Config, "parentFilter") is { } filter)
+                {
+                    if (ConfigString(filter, "sourceField") is { } filterSource) Add(filterSource);
+                    if (ConfigString(filter, "targetField") is { } filterTarget) Add(filterTarget);
+                }
                 if (!dependsOn.ContainsKey(name)) dependsOn[name] = deps;
             }
         }

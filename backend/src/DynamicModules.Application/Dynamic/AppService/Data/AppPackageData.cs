@@ -29,8 +29,9 @@ public record AppPackageData(
     /// 9：approvalFlows 改用流程圖（shape graph 加 nodes、edges）；stages 只在 8 出現，讀進來時轉成 graph（流程圖設計 §13 第 5 點）。
     /// 10：語系鍵改只驗語系代碼格式（i4f）、reports[].name 可寫多語物件、欄位可帶 excludeFromAi（名稱多語設計 §8；9 以下不放寬）。
     /// 11：報表量值可帶 label（量值名稱，看板設計 §8.3、kr3 審查 R1；10 以下帶了整份拒絕）。
+    /// 12：參照欄位的 config.parentFilter（上層過濾，11 以下帶了整份拒絕）。
     /// </summary>
-    public const int CurrentFormatVersion = 11;
+    public const int CurrentFormatVersion = 12;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];

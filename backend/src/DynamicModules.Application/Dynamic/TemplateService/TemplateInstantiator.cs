@@ -423,7 +423,8 @@ public sealed class TemplateInstantiator(
         && (f.Config.TryGetProperty("defaultValue", out var d) && d.ValueKind != JsonValueKind.Null
             || TemplateGraph.ConfigString(f.Config, "parentDefaultField") is not null
             || TemplateGraph.ConfigObject(f.Config, "fill") is not null
-            || TemplateGraph.ConfigObject(f.Config, "refGuard") is not null);
+            || TemplateGraph.ConfigObject(f.Config, "refGuard") is not null
+            || TemplateGraph.ConfigObject(f.Config, "parentFilter") is not null);
 
     /// <summary>內層指令失敗：400 的鍵加前綴，404／409 的訊息前面加模組代號，其他原樣。</summary>
     private static ServiceResult? Fail(ServiceResult r, string moduleCode, string keyPrefix)
@@ -490,11 +491,13 @@ public sealed class TemplateInstantiator(
                 node.Remove("parentDefaultField");
                 node.Remove("fill"); // 帶值引用其他欄位，等所有欄位都建好才寫入
                 node.Remove("refGuard"); // 守衛引用目標模組的欄位與選項，同樣等全部建好
+                node.Remove("parentFilter"); // 上層過濾引用本模組與目標模組的欄位，同樣等全部建好
             }
             else
             {
                 if (node["fill"] is JsonObject fill) node["fill"] = Fill(m, fill);
                 if (node["refGuard"] is JsonObject guard) node["refGuard"] = RefGuard(guard);
+                if (node["parentFilter"] is JsonObject filter) node["parentFilter"] = ParentFilter(filter);
             }
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
@@ -539,6 +542,15 @@ public sealed class TemplateInstantiator(
             return field is not null && Fields.TryGetValue(field, out var fieldId)
                 ? new JsonObject { ["fieldId"] = fieldId, ["optionIds"] = options }
                 : new JsonObject { ["fieldId"] = 0, ["optionIds"] = new JsonArray() };
+        }
+
+        /// <summary>上層過濾：兩個限定欄位名換成 id。解析不了就給 0（過濾不能默默拿掉），由欄位建立時的驗證回錯。</summary>
+        private JsonNode ParentFilter(JsonObject filter)
+        {
+            long Id(string key) => Str(filter[key]) is { } name && Fields.TryGetValue(name, out var id) ? id : 0;
+            var converted = new JsonObject { ["sourceFieldId"] = Id("sourceField"), ["targetFieldId"] = Id("targetField") };
+            if (Str(filter["scope"]) is { } scope) converted["scope"] = scope;
+            return converted;
         }
 
         /// <summary>帶值：from 是限定欄位名、to 是本模組的欄位代號，換成 id；任一端被排除（沒有 id）的對應整組丟掉，全丟光就不帶值。</summary>
