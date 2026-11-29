@@ -114,7 +114,7 @@ public class ImportAppPackageHandler(
             var opened = await apps.GetByKeyAsync(id, ct);
             return ServiceResult.Success(AppResponseBuilder.Summarize(new SourcedPackage(package, AppPackageSource.Imported),
                 opened is null ? null : AppMapper.StatusName(opened.Status))
-                with { Warnings = package.Manifest.IsTemplate ? [messages.Get(requestLocale.Current, MessageText.AppTemplateReimported)] : [] });
+                with { Warnings = ReplacedWarnings(package, opened) });
         }
         var row = new AppPackage { Key = id, Version = package.Manifest.Version, Json = Encoding.UTF8.GetString(c, skip, c.Length - skip) };
         row.StampCreated(user.UserId, time.Now);
@@ -122,6 +122,12 @@ public class ImportAppPackageHandler(
         await uow.CommitAsync(ct);
         return ServiceResult.Created(AppResponseBuilder.Summarize(new SourcedPackage(package, AppPackageSource.Imported), null));
     }
+
+    /// <summary>取代舊版之後的提示：範本說已開啟的不會更新；一般積木包只有已開啟且使用中時提示到更新頁套用（#95 S11）。</summary>
+    private List<string> ReplacedWarnings(AppPackageData package, App? opened) =>
+        package.Manifest.IsTemplate ? [messages.Get(requestLocale.Current, MessageText.AppTemplateReimported)]
+        : opened?.Status == AppStatus.Open ? [messages.Get(requestLocale.Current, MessageText.AppImportedUpgradeAvailable)]
+        : [];
 
     /// <summary>
     /// 主檔合併：先合併定義並驗證，資料庫裡已有主檔就依持久代號補進去，最後把匯入的那份更新成合併結果。

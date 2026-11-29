@@ -18,7 +18,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 做法：匯入測試用的 crm-lite 1.0.0 並開啟，客戶的修改直接寫資料庫，再匯入 1.1.0 當新版（§7.3）。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class AppUpgradeApplyCaseTests : IDisposable
+public partial class AppUpgradeApplyCaseTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string Key = "crm-lite";
