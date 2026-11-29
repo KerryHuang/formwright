@@ -27,6 +27,8 @@ const detail: ModuleDetail = {
   status: 'Active', version: 3, blocks: [],
 };
 
+let lastPinia: ReturnType<typeof createPinia>;
+
 async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = true, canEdit = true, url = '/m/m',
   opts: { locale?: 'zh-TW' | 'en-US'; client?: QueryClient } = {}) {
   api.getModule.mockResolvedValue(d);
@@ -38,6 +40,7 @@ async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = t
   const i18n = createI18n({ legacy: false, locale: opts.locale ?? 'zh-TW', messages: { 'zh-TW': zhTW, 'en-US': enUS } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(ModuleEditorPage))) };
   const pinia = createPinia();
+  lastPinia = pinia;
   useIdentityStore(pinia).setSession('amy');
   const w = mount(Host, {
     global: {
@@ -892,25 +895,77 @@ describe('ModuleEditorPage', () => {
       w.unmount();
     });
 
-    it('待存時離頁再進來：新的存檔排在舊的後面，舊值不會蓋回新值', async () => {
+    it('提交後又改回原名、還沒離開欄位：較早那次的重抓回來不蓋掉', async () => {
       api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      const refetch = deferred<ModuleDetail>();
+      api.getModule.mockReturnValue(refetch.promise);
+      await type(zh(w), '新名');
+      await typeOnly(zh(w), '模組');
+      refetch.resolve({ ...detail, name: { 'zh-TW': '新名' } });
+      await flushPromises();
+      expect(w.get('.text-h6').text()).toContain('新名');
+      expect(value(zh(w))).toBe('模組');
+      await zh(w).trigger('change');
+      await flushPromises();
+      expect(bodies().at(-1)!.name).toEqual({ 'zh-TW': '模組' });
+      w.unmount();
+    });
+
+    it('改名被擋後，別的存檔引發重抓不吃掉打過的名稱', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      api.updateModule.mockRejectedValueOnce(nameRejected);
+      await type(zh(w), '被擋的名字');
+      api.getModule.mockResolvedValue({ ...detail, icon: 'factory' });
+      w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
+      await flushPromises();
+      expect(value(zh(w))).toBe('被擋的名字');
+      w.unmount();
+    });
+
+    it('快取裡是舊清單、伺服器已經有同名：照樣提示', async () => {
       const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      const first = await mountPage(detail, true, true, true, '/m/m', { client });
-      api.getModule.mockReturnValue(new Promise(() => {}));
+      client.setQueryData(['modules'], []);
+      const list = deferred<never>(); // 向伺服器要清單還沒回來，這時快取裡只有舊的
+      api.getModules.mockReturnValue(list.promise);
+      const w = await mountPage(detail, true, true, true, '/m/m', { client });
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      await type(zh(w), '出貨單');
+      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      list.resolve(others as never);
+      await flushPromises();
+      expect(notify).toHaveBeenCalledWith(duplicateHint(zhTW.designer.duplicateName.replace('{name}', '出貨單')));
+      w.unmount();
+    });
+
+    // 離頁再進來、跨瀏覽器分頁的並行存檔仍可能互相覆蓋：本頁只在元件內排隊，見 #162
+    async function queueTwoThenLeave() {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
       const slow = deferred<never>();
       api.updateModule.mockReturnValueOnce(slow.promise);
-      first.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
+      w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
       await flushPromises();
-      await type(zh(first), '舊名');
-      first.unmount();
-      const again = await mountPage(detail, true, true, true, '/m/m', { client });
-      api.getModule.mockReturnValue(new Promise(() => {}));
-      await type(zh(again), '新名');
+      await type(zh(w), '排隊中');
+      w.unmount();
+      return slow;
+    }
+
+    it('離頁不丟掉已提交、還在排隊的存檔', async () => {
+      const slow = await queueTwoThenLeave();
       slow.resolve({} as never);
       await flushPromises();
-      expect(bodies().map((b) => b.name)).toEqual([detail.name, { 'zh-TW': '舊名' }, { 'zh-TW': '新名' }]);
-      expect(bodies().at(-1)).toEqual(expect.objectContaining({ icon: 'factory', name: { 'zh-TW': '新名' } }));
-      again.unmount();
+      expect(bodies()).toHaveLength(2);
+      expect(bodies()[1]!.name).toEqual({ 'zh-TW': '排隊中' });
+    });
+
+    it.each([['登出', ''], ['換人登入', 'bob']])('%s後，前一個使用者排隊中的存檔不送出', async (_label, next) => {
+      const slow = await queueTwoThenLeave();
+      useIdentityStore(lastPinia).setSession(next);
+      slow.resolve({} as never);
+      await flushPromises();
+      expect(bodies()).toHaveLength(1);
     });
 
     it('離頁後改名才失敗：欄位已經不在，改用通知講出原因', async () => {

@@ -4,14 +4,13 @@ import { useQuasar } from 'quasar';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
-import { moduleSaveQueue, type ModulePatch } from 'src/application/dynamic/module-save-queue';
-import { useDesignerMutation, useModuleDetail, useModules } from 'src/application/dynamic/queries/modules-queries';
+import { useDesignerMutation, useModuleDetail } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { useEntities } from 'src/application/dynamic/queries/relation-queries';
 import { compactI18n, resolveI18n, sameI18n } from 'src/domain/dynamic/i18n-text';
 import { duplicateModuleName } from 'src/domain/dynamic/module-name';
-import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText, Locale } from 'src/domain/dynamic/types';
+import type { DeleteTargetRef, DesignerBlock, DesignerField, I18nText, Locale, ModuleDetail } from 'src/domain/dynamic/types';
 import { errorFor, notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import DeleteDialog from 'src/presentation/dynamic/designer/DeleteDialog.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
@@ -36,6 +35,7 @@ import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const { t, locale } = useI18n();
 const codes = useDesignerCodesStore();
@@ -214,46 +214,79 @@ const titleOptions = computed(() =>
     .map((f) => ({ value: f.id, label: resolveI18n(f.label, locale.value) })));
 const titleSel = useSelectFilter(titleOptions);
 const titleError = ref<ApiError | null>(null);
-// ---- module settings: saves are queued per module and survive leaving the page ----
-const saveQueue = moduleSaveQueue(qc);
-const latest = () => saveQueue.latest(moduleKey.value, mod.value!);
+// ---- module settings: every save sends the whole module, so it is built from the latest known values, not the cache alone ----
+// 只在本頁排隊；離頁再進來、跨瀏覽器分頁的並行存檔見 #162
+type ModulePatch = { name?: I18nText; titleFieldId?: number; titleTemplate?: string; icon?: string; section?: I18nText; tasksEnabled?: boolean };
+type ModuleSave = { key: string; loaded: ModuleDetail; patch: ModulePatch; userId: string; done: boolean };
+const identity = useIdentityStore();
+// 排隊中、送出中，以及已成功但模組還沒重抓回來的存檔，依送出順序
+let saves: ModuleSave[] = [];
+let queue: Promise<unknown> = Promise.resolve();
+const overlay = (base: ModuleDetail, list: ModuleSave[]): ModuleDetail => list.reduce((m, s) => ({ ...m, ...s.patch }), base);
+const latest = () => overlay(mod.value!, saves.filter((s) => s.key === moduleKey.value));
+/** 回 false：提交的人已經登出或換人，不送（否則會用現在這個人的身分寫入）。 */
+async function putModule(save: ModuleSave): Promise<boolean> {
+  if (identity.userId !== save.userId) {
+    saves = saves.filter((s) => s !== save);
+    return false;
+  }
+  const sameModule = saves.slice(0, saves.indexOf(save) + 1).filter((s) => s.key === save.key);
+  const m = overlay(qc.getQueryData<ModuleDetail>(['module', save.key]) ?? save.loaded, sameModule);
+  try {
+    await dynamicApi.updateModule(save.key, {
+      name: m.name, icon: m.icon, section: m.section, titleFieldId: m.titleFieldId, titleTemplate: m.titleTemplate, tasksEnabled: m.tasksEnabled,
+    });
+  } catch (e) {
+    saves = saves.filter((s) => s !== save); // 沒存成功的值不能帶進下一次存檔
+    throw e;
+  }
+  save.done = true;
+  return true;
+}
 // The menu shows the icon, so module updates also refresh it.
-const updateModule = useDesignerMutation((v: { key: string; sent: Promise<void> }) => v.sent, (v) => v.key, ['menu']);
+const updateModule = useDesignerMutation((v: { key: string; sent: Promise<boolean> }) => v.sent, (v) => v.key, ['menu']);
 let alive = true;
 onBeforeUnmount(() => { alive = false; });
 // 成功與失敗接在存檔本身上，不用 mutate 的回呼：緊接著下一次存檔時它會被略過；mutation 只負責成功後的查詢失效
 function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?: () => void) {
-  const sent = saveQueue.put(moduleKey.value, mod.value!, patch);
+  const save: ModuleSave = { key: moduleKey.value, loaded: mod.value!, patch, userId: identity.userId, done: false };
+  saves.push(save);
+  // 一次送一個：後一次要知道前一次有沒有成功。離頁後排隊中的照樣送完
+  const sent = queue.then(() => putModule(save));
+  queue = sent.catch(() => {});
   // 離頁後欄位已經不在，錯誤全部改用通知
-  sent.then(onSaved).catch((e: unknown) => (alive ? onError(e) : fail(e)));
-  updateModule.mutateAsync({ key: moduleKey.value, sent }).catch(() => {});
+  sent.then((ok) => { if (ok) onSaved?.(); }).catch((e: unknown) => (alive ? onError(e) : fail(e)));
+  updateModule.mutateAsync({ key: save.key, sent }).catch(() => {});
 }
 // ---- name: saved on leaving the field; a duplicate only warns, it never blocks the save ----
-useModules(); // 進頁就先載模組清單，撞名判斷用
 const nameDraft = ref<I18nText>({});
-// 草稿上次同步到的伺服器值：和它不同的語系是使用者改過、伺服器還沒有的，重抓時保留
-let syncedName: I18nText = {};
-let syncedKey = '';
+const nameDirty = new Set<Locale>(); // 打過、還沒離開欄位送出的語系：重抓時不動
+let draftKey = '';
+function editName(next: I18nText) {
+  for (const l of Object.keys({ ...nameDraft.value, ...next }) as Locale[]) if (next[l] !== nameDraft.value[l]) nameDirty.add(l);
+  nameDraft.value = next;
+}
 watch([mod, () => query.dataUpdatedAt.value], () => {
+  // 重抓回來後以伺服器為準，別處的修改不被這裡存過的舊值蓋掉
+  saves = saves.filter((s) => !s.done);
   const m = mod.value;
   if (!m) return;
-  if (syncedKey !== m.key) { syncedKey = m.key; syncedName = {}; nameDraft.value = {}; }
+  if (draftKey !== m.key) { draftKey = m.key; nameDirty.clear(); nameDraft.value = {}; }
   const next = latest().name;
   const draft: I18nText = { ...nameDraft.value };
-  for (const l of Object.keys({ ...draft, ...syncedName, ...next }) as Locale[]) {
-    if (draft[l] !== syncedName[l]) continue;
+  for (const l of Object.keys({ ...draft, ...next }) as Locale[]) {
+    if (nameDirty.has(l)) continue;
     if (next[l] === undefined) delete draft[l];
     else draft[l] = next[l];
   }
   nameDraft.value = draft;
-  syncedName = { ...m.name };
 }, { immediate: true });
 const nameInput = ref<{ validate(): Promise<boolean> } | null>(null);
 const nameError = ref<ApiError | null>(null);
 let nameSeq = 0; // 只有最新一次名稱提交的結果能動欄位錯誤
 async function warnIfDuplicate(key: string, name: I18nText, lang: string) {
-  // 清單還在載入就等它回來；載不到只是少一則提醒，名稱已經存好了
-  const list = await qc.ensureQueryData({ queryKey: ['modules'], queryFn: dynamicApi.getModules }).catch(() => []);
+  // 名稱存好後直接向伺服器要清單（快取可能是舊的）；要不到只是少一則提醒
+  const list = await dynamicApi.getModules().catch(() => []);
   const duplicate = duplicateModuleName(list.filter((m) => m.key !== key), name, lang);
   if (!duplicate) return;
   $q.notify({
@@ -265,6 +298,8 @@ async function saveName() {
   nameError.value = null;
   await nextTick(); // 驗證讀的是輸入框畫面上的值，先等它更新
   if (!(await nameInput.value?.validate())) return;
+  const submitted = [...nameDirty];
+  nameDirty.clear();
   const name = compactI18n(nameDraft.value) ?? {};
   nameDraft.value = { ...name };
   if (sameI18n(name, latest().name)) return;
@@ -272,7 +307,10 @@ async function saveName() {
   const key = moduleKey.value;
   const lang = locale.value;
   saveModule({ name }, (e) => {
-    if (seq === nameSeq) nameError.value = e as ApiError;
+    if (seq === nameSeq) {
+      nameError.value = e as ApiError;
+      submitted.forEach((l) => nameDirty.add(l)); // 沒存進去，打過的字留在欄位上
+    }
     fail(e, ['Name']);
   }, () => {
     if (seq === nameSeq) nameError.value = null;
@@ -367,8 +405,8 @@ function saveSection() {
         <div class="q-pa-sm">
           <div class="row items-start q-col-gutter-md">
             <div class="col-12 col-md-6">
-              <I18nTextInput ref="nameInput" v-model="nameDraft" :original="mod.name" :label="t('designer.name')" :error="errorFor(nameError, 'Name')"
-                :readonly="!canEditDesign" data-testid="module-name" @change="saveName" />
+              <I18nTextInput ref="nameInput" :model-value="nameDraft" :original="mod.name" :label="t('designer.name')" :error="errorFor(nameError, 'Name')"
+                :readonly="!canEditDesign" data-testid="module-name" @update:model-value="editName" @change="saveName" />
             </div>
           </div>
           <div class="row items-center q-col-gutter-md q-mt-none">
