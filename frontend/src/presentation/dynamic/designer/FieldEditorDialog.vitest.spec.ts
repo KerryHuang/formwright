@@ -1230,4 +1230,21 @@ describe('FieldEditorDialog 明細追溯（pb1 D-17）', () => {
     expect(spy.mock.calls[0]![1].config).toMatchObject({ relation: 'lineTrace', readOnly: true, refTarget: { kind: 'module', key: 'po-line' } });
     w.unmount();
   });
+
+  it('明細追溯欄位的唯讀開關不能關，存檔一律唯讀', async () => {
+    vi.spyOn(dynamicApi, 'getModules').mockResolvedValue([
+      { id: 2, key: 'po-line', programCode: 'P', name: { 'zh-TW': '採購明細' }, status: 'Active', version: 1, kind: 'standalone', detailOf: 'po' },
+    ] as never);
+    const spy = vi.spyOn(dynamicApi, 'updateField').mockResolvedValue(undefined as never);
+    const f = field('reference');
+    f.config = { ...f.config, readOnly: false, relation: 'lineTrace', refTarget: { kind: 'module', key: 'po-line' }, onDelete: 'restrict' };
+    const w = mountDialog({ field: f });
+    await flushPromises();
+    expect(q('readonly-toggle')!.getAttribute('aria-disabled')).toBe('true');
+    const save = [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes('儲存'))!;
+    save.click();
+    await flushPromises();
+    expect(spy.mock.calls[0]![1].config).toMatchObject({ relation: 'lineTrace', readOnly: true });
+    w.unmount();
+  });
 });

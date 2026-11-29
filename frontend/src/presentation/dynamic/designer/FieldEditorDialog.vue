@@ -329,7 +329,7 @@ function buildConfig(): FieldConfig {
   const dv = form.defaultValue;
   return {
     required: isDetailRef.value || (!isComputed.value && form.required),
-    readOnly: !isComputed.value && form.readOnly,
+    readOnly: isLineTrace.value || (!isComputed.value && form.readOnly),
     showInList: form.showInList,
     fullWidth: form.fullWidth,
     isFilterable: canFilter.value && form.isFilterable,
@@ -419,7 +419,7 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
             v-if="!isComputed" :model-value="isDetailRef || form.required" data-testid="required-toggle" :disable="isDetailRef"
             :label="t('designer.required')" @update:model-value="(v) => form.required = v"
           />
-          <q-toggle v-if="!isComputed" v-model="form.readOnly" data-testid="readonly-toggle" :label="t('designer.readOnly')" />
+          <q-toggle v-if="!isComputed" v-model="form.readOnly" data-testid="readonly-toggle" :label="t('designer.readOnly')" :disable="isLineTrace" />
           <q-toggle v-model="form.showInList" :label="t('designer.showInList')" />
           <q-toggle v-model="form.fullWidth" data-testid="fullwidth-toggle" :label="t('designer.fullWidth')" />
         </div>

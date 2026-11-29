@@ -105,8 +105,9 @@ function setTarget(k: string | null) {
   if (form.withLines) syncLineModules();
 }
 function clearLineFields() {
-  // A lineTrace field belongs to the source line module it points at.
-  const traced = lineTarget.data.value?.blocks.flatMap((b) => b.fields).find((f) => f.id === form.sourceLineFieldId)?.config.relation === 'lineTrace';
+  // A lineTrace field belongs to the source line module it points at; target fields not loaded yet → clear to be safe.
+  const target = lineTarget.data.value;
+  const traced = !target || target.blocks.flatMap((b) => b.fields).find((f) => f.id === form.sourceLineFieldId)?.config.relation === 'lineTrace';
   Object.assign(form, { quantityFrom: null, linesCopy: [], where: undefined, ...(traced && { sourceLineFieldId: null }) });
 }
 const clearLineTargetFields = () => Object.assign(form, { sourceLineFieldId: null, quantityTo: null, linesCopy: [] });
