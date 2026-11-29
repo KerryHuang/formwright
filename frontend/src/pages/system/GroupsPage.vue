@@ -155,7 +155,7 @@ function confirmDelete() {
               <q-td v-if="c.name === 'actions'" :align="c.align" @click.stop>
                 <q-btn flat dense color="negative" :label="t('groups.delete')" :data-testid="`group-delete-${row.id}`" @click="openDelete(row)" />
               </q-td>
-              <q-td v-else-if="c.name === 'systemPrivileges'" :align="c.align" :data-testid="`group-sp-${row.id}`">
+              <q-td v-else-if="c.name === 'systemPrivileges'" :align="c.align" style="white-space: normal" :data-testid="`group-sp-${row.id}`">
                 <q-badge v-for="tag in sysTags(row)" :key="tag" outline color="primary" class="q-mr-xs" :label="tag" />
               </q-td>
               <q-td v-else :align="c.align">{{ c.value }}</q-td>

@@ -279,7 +279,7 @@ function runSetActive(u: AdminUser, active: boolean) {
               <q-td v-if="c.name === 'actions'" :align="c.align" :class="c.classes" @click.stop>
                 <RowActionMenu :testid="`user-more-${row.userId}`" :actions="rowActions(row)" />
               </q-td>
-              <q-td v-else-if="c.name === 'systemPrivileges'" :align="c.align" :data-testid="`user-sp-${row.userId}`">
+              <q-td v-else-if="c.name === 'systemPrivileges'" :align="c.align" style="white-space: normal" :data-testid="`user-sp-${row.userId}`">
                 <q-badge v-for="tag in sysTags(row)" :key="tag" outline color="primary" class="q-mr-xs" :label="tag" />
               </q-td>
               <q-td v-else-if="c.name === 'email'" :align="c.align" style="overflow-wrap: anywhere">
