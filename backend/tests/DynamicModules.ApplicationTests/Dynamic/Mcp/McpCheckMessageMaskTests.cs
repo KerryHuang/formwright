@@ -383,6 +383,42 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
         (await EvaluateAsSales(s.Move, p + "-min", Vals((s.MoveItem, "\"Z\""), (rollup, "0")), channel)).Should().Be(expected);
     }
 
+    /// <summary>#83：同一個 request（同一個 scoped RollupSourceMasks）重複算同一模組的彙總遮罩，來源模組的權限輸入只載一次，結果不變。</summary>
+    [Theory]
+    [InlineData(RequestChannel.Ui)]
+    [InlineData(RequestChannel.Mcp)]
+    public async Task RollupSourceMasks_SameRequest_LoadsSourceInputsOnce(RequestChannel channel)
+    {
+        var p = channel == RequestChannel.Ui ? "mcc1" : "mcc2";
+        var (s, rollup) = await RollupConditionRig(p, hideSource: true);
+        _channel.Channel = channel;
+        As("sales01");
+        try
+        {
+            using var scope = NewScope();
+            var sp = scope.ServiceProvider;
+            var module = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(s.Move, true, default))!;
+            var inputs = (await sp.GetRequiredService<IPermissionRepository>().LoadInputsAsync("sales01", module, default))!;
+            var masks = sp.GetRequiredService<RollupSourceMasks>();
+
+            var before = _perm.Loads;
+            var (ok1, first) = await masks.LoadAsync(module, inputs, "sales01", default);
+            var afterFirst = _perm.Loads;
+            var (ok2, second) = await masks.LoadAsync(module, inputs, "sales01", default);
+
+            afterFirst.Should().Be(before + 1, "第一次要真的讀來源模組（批次）的權限輸入");
+            _perm.Loads.Should().Be(afterFirst, "同一 request 第二次不再讀");
+            (ok1, ok2).Should().Be((true, true));
+            PermissionResolver.Resolve(module, inputs, null, first).HiddenFieldIds.Should().Contain(rollup);
+            PermissionResolver.Resolve(module, inputs, null, second).HiddenFieldIds.Should().Contain(rollup);
+        }
+        finally
+        {
+            As("admin");
+            _channel.Channel = RequestChannel.Ui;
+        }
+    }
+
     // ---- 明細模組：權限輸入用表頭（動作軸、Pricing），欄位例外用明細 ----
 
     private sealed record Order(string Head, string Line, long LineTitle, long HeadRef, long Qty, long Price, long SalesGroupId, long OrderId);

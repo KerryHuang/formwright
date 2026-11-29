@@ -24,8 +24,16 @@ public sealed class RollupSourceBatch
     internal HashSet<string>? UserIds { get; set; }
 }
 
+/// <remarks>
+/// scoped：同一個 request 內記住來源模組（以來源參照欄位為鍵）、來源模組的原始權限輸入（以使用者與來源模組為鍵）與使用者清單，
+/// 重複算同一模組不再重查（#83）；有 <see cref="RollupSourceBatch"/> 預載的照舊優先用預載。
+/// </remarks>
 public sealed class RollupSourceMasks(IPermissionRepository permissions, IModuleRepository modules, FieldTypeRegistry registry)
 {
+    private readonly Dictionary<long, Module?> _sources = [];
+    private readonly Dictionary<(long ModuleId, string UserId), PermissionInputs?> _inputs = [];
+    private HashSet<string>? _userIds;
+
     private static List<Field> NeedingRollups(Module module) => module.Blocks.SelectMany(b => b.Fields)
         .Where(f => f is { Type: FieldType.Rollup, Config.Rollup: { } r } && (r.AggregateFieldId is not null || r.Condition is not null))
         .ToList();
@@ -61,14 +69,14 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
 
         var hidden = new HashSet<long>();
         var conditionRefs = new Dictionary<long, IReadOnlySet<long>?>();
-        var sources = batch?.Sources is { } pre ? new Dictionary<long, Module?>(pre) : new Dictionary<long, Module?>();
         var resolved = new HashSet<(long, bool)>();
         HashSet<string>? userIds = batch?.UserIds;
         foreach (var f in rollups)
         {
             var cfg = f.Config.Rollup!;
-            if (!sources.TryGetValue(cfg.SourceFieldId, out var source))
-                sources[cfg.SourceFieldId] = source = await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct);
+            if (batch is null || !batch.Sources.TryGetValue(cfg.SourceFieldId, out var source))
+                if (!_sources.TryGetValue(cfg.SourceFieldId, out source))
+                    _sources[cfg.SourceFieldId] = source = await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct);
             var sourceField = source?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == cfg.SourceFieldId);
             // 來源參照欄位停用：彙總設定已失效（重新啟用前要重驗），同來源找不到，隱藏
             if (source is null || sourceField is not { Status: FieldStatus.Active })
@@ -80,9 +88,11 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
 
             if (resolved.Add((source.Id, detail)))
             {
-                var sourceInputs = batch is not null && batch.Inputs.TryGetValue((source.Id, userId), out var preloaded) ? preloaded
-                    : await permissions.LoadInputsAsync(userId, source, ct);
+                if (batch is null || !batch.Inputs.TryGetValue((source.Id, userId), out var sourceInputs))
+                    if (!_inputs.TryGetValue((source.Id, userId), out sourceInputs))
+                        _inputs[(source.Id, userId)] = sourceInputs = await permissions.LoadInputsAsync(userId, source, ct);
                 if (sourceInputs is null) return (false, null);
+                // 快取存原始值，依呼叫端的通道另外套 AiMasked
                 sourceInputs = sourceInputs with { AiMasked = inputs.AiMasked };
                 hidden.UnionWith((detail
                     ? PermissionResolver.ResolveDetail(module, source, inputs, sourceInputs)
@@ -95,7 +105,7 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
                 continue;
             }
             // 與 RollupCalculator 同一個 parser：它解析失敗就略過條件、算全部來源列，所以這裡解析失敗（含語意錯誤）一律隱藏
-            userIds ??= await modules.ListUserIdsAsync(ct);
+            userIds ??= _userIds ??= await modules.ListUserIdsAsync(ct);
             var parsed = ConditionParser.Parse(condition, source, registry, ConditionUsage.Rule, userIds);
             conditionRefs[f.Id] = parsed.Error is null ? FieldIdsOf(parsed.Node) : null;
         }
