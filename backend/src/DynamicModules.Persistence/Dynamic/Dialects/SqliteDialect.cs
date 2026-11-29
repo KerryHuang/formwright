@@ -36,7 +36,8 @@ public sealed class SqliteDialect : ISqlDialect
 
     public string OrderedJoin() => "CROSS JOIN";
 
-    public string JsonKeyText(string column, string param) => $"json_extract({column}, ('$.\"' || {param} || '\"'))";
+    // 參照欄位存的是數字：轉成文字才能和字串參數比對（PostgreSQL 的 ->> 本來就回文字）
+    public string JsonKeyText(string column, string param) => $"CAST(json_extract({column}, ('$.\"' || {param} || '\"')) AS TEXT)";
 
     // json_type 對缺鍵、根不是物件都回 NULL；空白字串用 trim 去掉 ASCII 空白（空格、\t \n \v \f \r）
     public string JsonKeyEmpty(string column, string param)

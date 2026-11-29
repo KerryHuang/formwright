@@ -30,11 +30,11 @@ public interface IRecordRepository
     Task<IReadOnlyList<RecordStub>> ListExistingAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct);
     /// <summary>
     /// 未刪除、在 ownerUserIds 範圍內（null 不限）、Title 含 keyword（null 不限）的記錄，依 Title 排序分頁。
-    /// <paramref name="valueIn"/> 不是 null 時只列該欄位鍵的值在清單內的記錄（空清單一筆都不列）。
+    /// <paramref name="filters"/> 不是 null 時只列每個條件都符合的記錄（欄位鍵的值在清單內；任一條件的清單是空的就一筆都不列）。
     /// </summary>
     Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
         long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
-        FieldValueIn? valueIn = null);
+        IReadOnlyList<FieldValueIn>? filters = null);
     /// <summary>依 RecordQuery 篩選、排序、分頁（不追蹤），排除已刪除的記錄；最後一律以 Id 遞減定序。</summary>
     Task<(List<Record> items, int total)> QueryAsync(RecordQuery q, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除、在 ownerUserIds 範圍內（null 不限）的記錄，依 Id 遞減分頁（不追蹤）。</summary>

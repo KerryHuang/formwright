@@ -1,3 +1,4 @@
+using System.Globalization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -12,9 +13,11 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecor
 
 /// <summary>
 /// 模組記錄的輕量查詢（給參照選擇器）：回傳 Id 與 Title，受 Read 權限與資料範圍限制。
-/// 帶了來源模組與欄位時，只列符合該欄位目標狀態守衛的記錄；來源指不到、讀不到時整個拒絕，不退回不篩選的清單。
+/// 帶了來源模組與欄位時，只列符合該欄位目標狀態守衛與上層過濾的記錄；來源指不到、讀不到時整個拒絕，不退回不篩選的清單。
+/// 上層過濾沒帶上層值、讀不到上層記錄或設定失效時回空清單（不洩漏上層記錄存不存在）。
 /// </summary>
-public class GetLightRecordsHandler(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
+public class GetLightRecordsHandler(
+    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceProviderRegistry providers)
     : IRequestHandler<GetLightRecordsRequest, ServiceResult>
 {
     public const int MaxSize = 50;
@@ -29,48 +32,76 @@ public class GetLightRecordsHandler(IModuleRepository modules, IRecordRepository
         if (access.Permissions is not { } perms) return access.Denied!;
         if (!module.TitleVisibleTo(perms)) return ServiceResult.Forbidden();
 
-        FieldValueIn? allowed = null;
+        var filters = new List<FieldValueIn>();
         // 空字串也算「有帶」：只要帶了來源參數就一定要指得到
         if (request.SourceModule is not null || request.SourceField is not null)
         {
             var source = await SourceFieldAsync(request.SourceModule, request.SourceField, module, ct);
             if (source.Field is null) return source.Rejected!;
-            if (source.Field.Config.RefGuard is { } refGuard) allowed = AllowedValues(module, refGuard);
+            if (source.Field.Config.RefGuard is { } refGuard) filters.Add(AllowedValues(module, refGuard));
+            if (source.Field.Config.ParentFilter is not null)
+                filters.Add(await ParentValuesAsync(source.Field, source.Module!, source.Header, module, request.ParentValue, ct));
         }
 
         var page = Math.Max(request.Page, 1);
         var size = request.Size <= 0 ? DefaultSize : Math.Min(request.Size, MaxSize);
         var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
-        var (items, total) = await records.QueryLightAsync(module.Id, keyword, perms.OwnerUserIds, page, size, ct, allowed);
+        var (items, total) = await records.QueryLightAsync(module.Id, keyword, perms.OwnerUserIds, page, size, ct, filters);
         return ServiceResult.Success(new LightPage(items.Select(i => new LightItem(i.Id.ToString(), i.Title)).ToList(), total));
     }
 
     /// <summary>
     /// 來源欄位要存在、啟用、呼叫端看得到，而且參照的就是這次查的模組；呼叫端要讀得到來源模組（明細模組看表頭的授權）。
     /// </summary>
-    private async Task<(Field? Field, ServiceResult? Rejected)> SourceFieldAsync(
+    private async Task<(Field? Field, Module? Module, Module? Header, ServiceResult? Rejected)> SourceFieldAsync(
         string? moduleKey, string? fieldKey, Module target, CancellationToken ct)
     {
-        var notFound = ((Field?)null, ServiceResult.NotFound(RecordMapper.ModuleNotFound));
+        var notFound = ((Field?)null, (Module?)null, (Module?)null, ServiceResult.NotFound(RecordMapper.ModuleNotFound));
         if (string.IsNullOrEmpty(moduleKey) || string.IsNullOrEmpty(fieldKey)) return notFound;
         var source = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
         if (source is null || !source.IsReadable()) return notFound;
 
         AccessResult access;
+        Module? parent = null;
         if (ModuleRelations.ParentKeyOf(source) is { } parentKey)
         {
-            var parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
+            parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
             if (parent is null || !parent.IsReadable()) return notFound;
             access = await guard.AuthorizeDetailAsync(parent, source, PermissionAction.Read, ct);
         }
         else access = await guard.AuthorizeAsync(source, PermissionAction.Read, ct);
-        if (access.Permissions is not { } perms) return (null, access.Denied);
+        if (access.Permissions is not { } perms) return (null, null, null, access.Denied);
 
         var field = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Key == fieldKey);
         return field is { Type: FieldType.Reference, Status: FieldStatus.Active, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } refTarget }
                && refTarget.Key == target.Key && perms.CanSee(field)
-            ? (field, null)
+            ? (field, source, parent, null)
             : notFound;
+    }
+
+    /// <summary>
+    /// 候選要「比對欄位的值＝上層值」。上層值要指得到、呼叫端讀得到的記錄；其他情況回空的允許值（一筆都不列）。
+    /// </summary>
+    private async Task<FieldValueIn> ParentValuesAsync(
+        Field field, Module source, Module? header, Module target, string? parentValue, CancellationToken ct)
+    {
+        var none = new FieldValueIn("", []);
+        if (ParentFilterRules.Resolve(field.Config, source, header, target) is not var (parentField, matching)
+            || string.IsNullOrEmpty(parentValue)) return none;
+        var parentTarget = parentField.Config.RefTarget!;
+        if (parentTarget.Kind == ReferenceTarget.EntityKind)
+            return providers.Get(parentTarget.Key) is { } provider && (await provider.TitlesAsync([parentValue], ct)).ContainsKey(parentValue)
+                ? new FieldValueIn(matching.Key, [parentValue])
+                : none;
+
+        if (!long.TryParse(parentValue, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return none;
+        var parentModule = await modules.GetByKeyAsync(parentTarget.Key, includeChildren: true, ct);
+        if (parentModule is null || !parentModule.IsReadable()) return none;
+        var access = await guard.AuthorizeAsync(parentModule, PermissionAction.Read, ct);
+        if (access.Permissions is not { } perms) return none;
+        return (await records.ListVisibleIdsAsync(parentModule.Id, [id], perms.OwnerUserIds, ct)).Contains(id)
+            ? new FieldValueIn(matching.Key, [id.ToString(CultureInfo.InvariantCulture)])
+            : none;
     }
 
     /// <summary>和存檔驗證（ReferenceValidator）同一個判準：守衛欄位已不存在或停用時一筆都不給。</summary>

@@ -34,10 +34,14 @@ public class RecordsController(IMediator mediator) : ControllerBase
 
     private string? RawQuery(string name) => Request.Query.TryGetValue(name, out var v) ? v.ToString() : null;
 
-    /// <summary>sourceModule、sourceField 指明挑選器在哪個參照欄位上，候選只列符合該欄位目標狀態守衛的記錄。</summary>
+    /// <summary>
+    /// sourceModule、sourceField 指明挑選器在哪個參照欄位上，候選只列符合該欄位目標狀態守衛與上層過濾的記錄；
+    /// 上層過濾另帶 parentValue（本單上層欄位目前的值）。
+    /// </summary>
     [HttpGet("modules/{key}/records/light")]
     public async Task<IActionResult> Light(string key, [FromQuery] string? keyword = null, [FromQuery] int page = 1, [FromQuery] int size = 20) =>
-        (await mediator.Send(new GetLightRecordsRequest(key, keyword, page, size, RawQuery("sourceModule"), RawQuery("sourceField"))))
+        (await mediator.Send(new GetLightRecordsRequest(
+            key, keyword, page, size, RawQuery("sourceModule"), RawQuery("sourceField"), RawQuery("parentValue"))))
         .ToActionResult(this);
 
     [HttpPost("modules/{key}/records")]

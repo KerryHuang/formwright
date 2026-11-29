@@ -76,10 +76,10 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
 
     public async Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
         long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
-        FieldValueIn? valueIn = null)
+        IReadOnlyList<FieldValueIn>? filters = null)
     {
-        if (valueIn is { Values.Count: 0 }) return ([], 0);
-        var query = (valueIn is null ? db.Set<Record>() : WhereValueIn(valueIn)).Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
+        if (filters?.Any(f => f.Values.Count == 0) == true) return ([], 0);
+        var query = (filters is { Count: > 0 } ? WhereValuesIn(filters) : db.Set<Record>()).Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
         if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
         if (keyword is not null) query = query.Where(r => r.Title.Contains(keyword));
         var total = await query.CountAsync(ct);
@@ -88,14 +88,20 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         return (items, total);
     }
 
-    /// <summary>直接比對記錄 JSON（守衛欄位不一定建了索引）；回傳的查詢可以再接 LINQ 條件。</summary>
-    private IQueryable<Record> WhereValueIn(FieldValueIn filter)
+    /// <summary>直接比對記錄 JSON（守衛與上層過濾的欄位不一定建了索引）；回傳的查詢可以再接 LINQ 條件。</summary>
+    private IQueryable<Record> WhereValuesIn(IReadOnlyList<FieldValueIn> filters)
     {
-        // 鍵會進 SQLite 的 JSON 路徑字串，含引號或反斜線的不是系統產生的欄位鍵
-        if (filter.FieldKey.Contains('"') || filter.FieldKey.Contains('\\')) throw new ArgumentException("欄位鍵含不允許的字元", nameof(filter));
-        var placeholders = string.Join(", ", filter.Values.Select((_, i) => "{" + (i + 1) + "}"));
-        var sql = $"SELECT * FROM \"Dynamic_Record\" WHERE {dialect.JsonKeyText("\"ValuesJson\"", "{0}")} IN ({placeholders})";
-        return db.Set<Record>().FromSqlRaw(sql, [filter.FieldKey, .. filter.Values]);
+        var parameters = new List<object>();
+        string Add(string value) { parameters.Add(value); return "{" + (parameters.Count - 1) + "}"; }
+        var conditions = filters.Select(filter =>
+        {
+            // 鍵會進 SQLite 的 JSON 路徑字串，含引號或反斜線的不是系統產生的欄位鍵
+            if (filter.FieldKey.Contains('"') || filter.FieldKey.Contains('\\')) throw new ArgumentException("欄位鍵含不允許的字元", nameof(filters));
+            var key = dialect.JsonKeyText("\"ValuesJson\"", Add(filter.FieldKey));
+            return $"{key} IN ({string.Join(", ", filter.Values.Select(Add))})";
+        }).ToList();
+        var sql = $"SELECT * FROM \"Dynamic_Record\" WHERE {string.Join(" AND ", conditions)}";
+        return db.Set<Record>().FromSqlRaw(sql, [.. parameters]);
     }
 
     public async Task<(List<Record> items, int total)> QueryAsync(RecordQuery q, CancellationToken ct)

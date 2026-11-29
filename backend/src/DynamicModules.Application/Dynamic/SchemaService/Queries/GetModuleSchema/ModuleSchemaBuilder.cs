@@ -69,12 +69,13 @@ public class ModuleSchemaBuilder(
 
     /// <summary>表頭與明細共用：我看得到的標題欄位 key 與區塊／欄位（excludeFieldId 是明細的表頭欄位）。</summary>
     private async Task<(string? TitleKey, List<SchemaBlock> Blocks)> BuildAsync(
-        Module module, EffectivePermissions p, long? excludeFieldId, bool guardedPickers, CancellationToken ct)
+        Module module, EffectivePermissions p, long? excludeFieldId, bool guardedPickers, CancellationToken ct,
+        (Module Module, EffectivePermissions Permissions)? header = null)
     {
         // 標題欄位（或標題樣板用到的欄位）對我隱藏時不外露它的 key
         var titleField = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == module.TitleFieldId);
         var titleKey = titleField is not null && module.TitleVisibleTo(p) ? titleField.Key : null;
-        var references = await ReferencesOfAsync(module, p, guardedPickers, ct);
+        var references = await ReferencesOfAsync(module, p, guardedPickers, header, ct);
         var blocks = module.Blocks
             .OrderBy(b => b.Sequence).ThenBy(b => b.Id)
             .Select(b => new SchemaBlock(b.Id, b.LabelI18n, b.Collapsed, b.Columns,
@@ -105,7 +106,7 @@ public class ModuleSchemaBuilder(
             var child = (await modules.GetByIdAsync(listed.Id, includeChildren: true, ct))!;
             if (await detailPermissions(child) is not { } p) continue;
 
-            var (titleKey, blocks) = await BuildAsync(child, p, parentField.Id, guardedPickers, ct);
+            var (titleKey, blocks) = await BuildAsync(child, p, parentField.Id, guardedPickers, ct, (parent, parentPermissions));
             var fields = blocks.SelectMany(b => b.Fields).ToList();
             details.Add(new SchemaDetail(child.Key, child.NameI18n, parentField.Id, parentField.Key, titleKey,
                 fields, await ToSchemaRulesAsync(child, blocks, ct)));
@@ -147,7 +148,8 @@ public class ModuleSchemaBuilder(
 
     /// <summary>我看得到的參照欄位 → 目標名稱與 light 網址；目標已不存在的略過。</summary>
     private async Task<Dictionary<long, SchemaReference>> ReferencesOfAsync(
-        Module module, EffectivePermissions p, bool guardedPickers, CancellationToken ct)
+        Module module, EffectivePermissions p, bool guardedPickers, (Module Module, EffectivePermissions Permissions)? header,
+        CancellationToken ct)
     {
         var result = new Dictionary<long, SchemaReference>();
         var fields = module.Blocks.SelectMany(b => b.Fields)
@@ -157,17 +159,28 @@ public class ModuleSchemaBuilder(
             var target = f.Config.RefTarget!;
             if (target.Kind == ReferenceTarget.ModuleKind)
             {
-                var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: false, ct);
+                var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: f.Config.ParentFilter is not null, ct);
                 if (targetModule is null) continue;
                 var lightUrl = $"/modules/{target.Key}/records/light";
-                var pickUrl = guardedPickers && f.Config.RefGuard is not null
+                var pickUrl = guardedPickers && (f.Config.RefGuard is not null || f.Config.ParentFilter is not null)
                     ? $"{lightUrl}?sourceModule={Uri.EscapeDataString(module.Key)}&sourceField={Uri.EscapeDataString(f.Key)}" : null;
-                result[f.Id] = new SchemaReference(target.Kind, target.Key, targetModule.NameI18n, lightUrl, pickUrl);
+                result[f.Id] = new SchemaReference(target.Kind, target.Key, targetModule.NameI18n, lightUrl, pickUrl,
+                    guardedPickers ? ParentOf(f, module, p, header, targetModule) : null);
             }
             else if (providers.Get(target.Key) is { } provider)
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, provider.Name, $"/entities/{target.Key}/light");
         }
         return result;
+    }
+
+    /// <summary>上層欄位看得到、設定仍有效時才告訴表單監聽哪個欄位；否則挑選清單由伺服器回空（fail closed）。</summary>
+    private static SchemaParent? ParentOf(
+        Field field, Module module, EffectivePermissions p, (Module Module, EffectivePermissions Permissions)? header, Module target)
+    {
+        if (ParentFilterRules.Resolve(field.Config, module, header?.Module, target) is not var (source, _)) return null;
+        var onHeader = field.Config.ParentFilter!.OnHeader;
+        var visible = onHeader ? header!.Value.Permissions.CanSee(source) : p.CanSee(source);
+        return visible ? new SchemaParent(source.Key, field.Config.ParentFilter.Scope, source.LabelI18n) : null;
     }
 
     /// <summary>唯讀欄位複製一份 Config 設 ReadOnly；選項 Active = 啟用且我能選（決策 3）。</summary>
