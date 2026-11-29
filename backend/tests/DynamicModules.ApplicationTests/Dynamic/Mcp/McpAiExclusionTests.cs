@@ -454,7 +454,7 @@ public class McpAiExclusionTests : ApprovalTestBase
             var tool = new DynamicModules.Application.Dynamic.McpService.Tools.Read.GetRecordTool(scope.ServiceProvider.GetRequiredService<MediatR.ISender>());
             var args = JsonSerializer.SerializeToElement(new { recordId = po.Id, includeDetails = false });
             var outcome = await tool.RunAsync(new DynamicModules.Application.Dynamic.McpService.Tools.McpToolCall(args,
-                new DynamicModules.Application.Dynamic.McpService.McpPolicySnapshot(true, [], false, 30, 30, 5, 60, 1000, 100, 300), "zh-TW"), CancellationToken.None);
+                new DynamicModules.Application.Dynamic.McpService.McpPolicySnapshot(true, [], false, 30, 30, 5, 60, 1000, 100, 300), new DynamicModules.Domain.ValueObjects.LocaleContext("zh-TW", [])), CancellationToken.None);
             outcome.IsError.Should().BeFalse();
             return (IReadOnlyCollection<string>)((DynamicRecordResponse)outcome.Data!).Values.Keys.ToList();
         });
