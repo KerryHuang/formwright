@@ -31,12 +31,12 @@ public sealed class DemoGenerationCollection
 /// <remarks>
 /// Demo 模組代碼固定，不同 TestApp 不能共用資料庫，所以分兩類：
 /// 需要完整產生結果、只讀它的測試共用類別 fixture 的一份產生（<see cref="DemoGeneratedFixture"/>，把「產生中」的觀察與放行階段都在那一次產生裡做完）；
-/// 不需要產生的測試、與必須從啟動設定觸發產生的 <c>SeedOnStartup_True</c> 各自建 TestApp。
+/// 不需要產生的測試各自建 TestApp。從啟動設定觸發產生的案例在 <see cref="DemoSeedOnStartupApiTests"/>（自己完整產生一次，拆開才能在 CI 切份時分到別份）。
 /// </remarks>
 [Collection(DemoGenerationCollection.Name)]
 public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) : IClassFixture<DemoDataApiTests.DemoGeneratedFixture>
 {
-    private const string Status = $"{Base}/demo-data";
+    internal const string Status = $"{Base}/demo-data";
     private const string Generate = $"{Base}/demo-data/generate";
 
     /// <summary>
@@ -215,21 +215,6 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
     }
 
     [Fact]
-    public async Task SeedOnStartup_True_GeneratesInBackground()
-    {
-        using var app = new DemoApp(fileDatabase: true) { SeedOnStartup = true };
-        app.Gate.When = r => r is GenerateDemoDataRequest;
-        var admin = app.AsUser();
-
-        await app.Gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        (await app.CreateClient().GetAsync("/api/health")).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await JsonOf(await admin.GetAsync(Status))).GetProperty("state").GetString().Should().Be("running");
-
-        app.Gate.Release.SetResult();
-        (await PollUntilDone(admin)).GetProperty("state").GetString().Should().Be("generated");
-    }
-
-    [Fact]
     public async Task SeedOnStartup_Default_DoesNothing()
     {
         using var app = new DemoApp();
@@ -265,7 +250,7 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
     /// 不以總耗時判定：機器負載高（多個專案／worktree 同時跑測試）時產生變慢但仍在前進，不算失敗。
     /// 另設總時間上限防止無限等。
     /// </summary>
-    private static async Task<JsonElement> PollUntilDone(HttpClient admin)
+    internal static async Task<JsonElement> PollUntilDone(HttpClient admin)
     {
         var stallLimit = TimeSpan.FromSeconds(120);
         var hardDeadline = DateTime.UtcNow.AddMinutes(30);

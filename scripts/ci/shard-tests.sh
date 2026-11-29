@@ -7,6 +7,8 @@
 #   以類別為單位，權重取 shard-weights.tsv 的實測秒數（沒記的類別按測試數估），由大到小貪婪分配給目前最輕的一份（結果固定）。
 #   Demo 類別各自獨立分配：DemoGeneratedFixture 在每份各建一次，換得 Demo 測試（同 collection、只能序列跑）能分散。
 #   某份又明顯變慢時，從該份輸出的「最耗時的類別」更新 shard-weights.tsv 即可。
+#   例外：DisableParallelization 的 collection（DemoDataApiTests、DemoSeedOnStartupApiTests）等其他測試跑完才獨佔序列跑，
+#   報表的秒數不含 fixture、也不反映「不能和別的類別重疊」；權重填「該類別牆鐘秒數 × 約 3.6（runner 上一般類別的平行倍數）」，不照報表覆蓋（#163）。
 # 驗證：本份實際執行的 Total 必須等於清單中分給本份的測試數；各份的 expected 加總 = 清單總數（見輸出的 sum 行）。
 # 本機只想看分配、不跑測試：DRY_RUN=1。
 set -euo pipefail

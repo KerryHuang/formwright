@@ -316,7 +316,8 @@ WebAPITests.Dynamic.ConversionFixedValueTests	6
 WebAPITests.Dynamic.CrmDesignCaseAppTests	345
 WebAPITests.Dynamic.CrmMasterTests	47
 WebAPITests.Dynamic.CrmSalesAppTests	105
-WebAPITests.Dynamic.DemoDataApiTests	308
+WebAPITests.Dynamic.DemoDataApiTests	760
+WebAPITests.Dynamic.DemoSeedOnStartupApiTests	760
 WebAPITests.Dynamic.DemoTemplatesTests	15
 WebAPITests.Dynamic.DepartmentsApiTests	3
 WebAPITests.Dynamic.EntitiesApiTests	3
