@@ -45,6 +45,9 @@ public sealed record MailSendResult(bool Ok, string? Stage = null, int? ServerCo
 
     public const string Connect = "connect", Tls = "tls", Auth = "auth", Send = "send";
 
+    /// <summary>帳號信在寄送之前就組不出來（只用在事件標題的階段）。</summary>
+    public const string Compose = "compose";
+
     /// <summary>存進 <c>LastError</c> 的短字串：階段＋回應碼。</summary>
     public string Describe() => ServerCode is { } code ? $"{Stage}:{code}" : Stage ?? "";
 }

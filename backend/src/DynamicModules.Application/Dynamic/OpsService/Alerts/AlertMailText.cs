@@ -141,6 +141,7 @@ public static class AlertMailText
         ["stage.tls"] = ("TLS", "TLS", "TLS", "TLS"),
         ["stage.auth"] = ("認證", "authentication", "การยืนยันตัวตน", "xác thực"),
         ["stage.send"] = ("寄送", "sending", "การส่ง", "gửi"),
+        ["stage.compose"] = ("組信", "composing", "การจัดเตรียมอีเมล", "soạn thư"),
         ["ruleError.event.tooDeep"] = ("自動動作串聯過深", "chained automations go too deep", "การทำงานอัตโนมัติต่อเนื่องซ้อนลึกเกินไป", "chuỗi hành động tự động quá sâu"),
         ["ruleError.event.loop"] = ("自動動作形成循環", "chained automations form a loop", "การทำงานอัตโนมัติต่อเนื่องวนเป็นลูป", "chuỗi hành động tự động tạo thành vòng lặp"),
         ["ruleError.check.conditionInvalid"] = ("檢查條件已不可用", "the check condition is no longer valid", "เงื่อนไขการตรวจสอบใช้ไม่ได้แล้ว",

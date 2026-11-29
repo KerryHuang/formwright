@@ -371,6 +371,12 @@
     "th": "การยืนยันตัวตน",
     "vi": "xác thực"
   },
+  "alert.label.stage.compose": {
+    "zh-TW": "組信",
+    "en-US": "composing",
+    "th": "การจัดเตรียมอีเมล",
+    "vi": "soạn thư"
+  },
   "alert.label.stage.config": {
     "zh-TW": "設定不完整，請重填密碼",
     "en-US": "settings incomplete; re-enter the password",

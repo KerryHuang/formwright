@@ -119,7 +119,7 @@ public sealed record MailClaimResult(MailClaim? Claim, bool Done = false, bool L
 /// <summary>
 /// 領取一封並在寄送前的同一個短交易裡重查資格、產生權杖、組信（§6.2、§6.3）：
 /// 寄信設定沒設好、密碼解不開、帶連結的信沒有站台網址或資格不符 → 記 <c>skipped</c>；過了 <c>NotAfterUtc</c> → 記 <c>expired</c>；
-/// 組信丟例外 → 記 <c>failed</c>（<c>composeFailed</c>）。
+/// 組信丟例外 → 記 <c>failed</c>（<c>composeFailed</c>），並開或更新 <c>channel.accountMail</c>（階段 compose）。
 /// 帶連結的信每次領取都換一把新權杖，作廢同帳號、同用途、同一個 Email 還沒用過的舊權杖。
 /// </summary>
 public sealed record ClaimMailRequest(string ClaimedBy) : IRequest<ServiceResult>, ITransactionalRequest;
@@ -128,7 +128,7 @@ public sealed class ClaimMailHandler(
     IMailOutboxRepository outbox, IAccountTokenRepository tokens, IAccountRepository accounts, IMailSettingsRepository mailSettings,
     ISystemSettingRepository settings, IAlertSecretProtector protector, AlertMailOptions site, AuthSettings auth, IPolicyReader policies,
     CachedSystemPolicy system, LocaleRegistry registry, Common.Localization.IMessageCatalog messages, IUnitOfWork uow, TimeProvider time,
-    ILogger<ClaimMailHandler> logger)
+    IncidentRecorder recorder, IOpsEnvironment env, ILogger<ClaimMailHandler> logger)
     : IRequestHandler<ClaimMailRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(ClaimMailRequest r, CancellationToken ct)
@@ -218,7 +218,10 @@ public sealed class ClaimMailHandler(
         {
             // 單封組不出來（種類不認得、參數壞掉等）就地記 failed，不讓整個領取交易回滾、卡住後面的信（au1a 審查 S2）
             logger.LogWarning(e, "帳號信 {OutboxId}（{Kind}）組信失敗，標失敗", row.Id, row.Kind);
-            return await Close(MailOutboxStatus.Failed, MailSkipReasons.ComposeFailed);
+            var closed = await Close(MailOutboxStatus.Failed, MailSkipReasons.ComposeFailed);
+            await recorder.RecordAsync(CompleteMailHandler.Signal(now, new MailSendResult(false, MailSendResult.Compose), env.Version), ct);
+            await uow.CommitAsync(ct);
+            return closed;
         }
         if (smtp is not null) smtp = smtp with { FromName = smtp.FromName ?? siteName };
         return Ok(new MailClaimResult(new MailClaim(row.Id, composed, smtp, password, attempts)));
@@ -266,21 +269,22 @@ public sealed class CompleteMailHandler(
             logger.LogWarning("帳號信 {OutboxId} 的領取已過期或已被取消，結果沒記上", r.Id);
             return ServiceResult.Success(false);
         }
-        if (r.Result.Ok) await recorder.RecordAsync(Signal(now, r.Result) with { Recovered = true }, ct);
+        if (r.Result.Ok) await recorder.RecordAsync(Signal(now, r.Result, env.Version) with { Recovered = true }, ct);
         else if (final)
         {
             logger.LogWarning("帳號信 {OutboxId} 第 {Attempts} 次仍寄不出去（{Error}），標失敗", r.Id, r.Attempts, r.Result.Describe());
-            await recorder.RecordAsync(Signal(now, r.Result), ct);
+            await recorder.RecordAsync(Signal(now, r.Result, env.Version), ct);
         }
         await uow.CommitAsync(ct);
         return ServiceResult.Success(true);
     }
 
-    private IncidentSignal Signal(DateTime now, MailSendResult result) => new()
+    /// <summary><c>channel.accountMail</c> 的訊號；寄送結果與組信失敗（<see cref="ClaimMailHandler"/>）共用。</summary>
+    internal static IncidentSignal Signal(DateTime now, MailSendResult result, string version) => new()
     {
         Fingerprint = ChannelFingerprint, Source = IncidentSource.Channel, Category = IncidentCategory.Infra, Severity = IncidentSeverity.Warning,
         Code = ChannelCode, TitleKey = IncidentTitles.AccountMailFailed,
-        TitleParams = IncidentTitles.Channel(result.Stage ?? MailSendResult.Send, result.ServerCode), OccurredUtc = now, Version = env.Version,
+        TitleParams = IncidentTitles.Channel(result.Stage ?? MailSendResult.Send, result.ServerCode), OccurredUtc = now, Version = version,
     };
 }
 

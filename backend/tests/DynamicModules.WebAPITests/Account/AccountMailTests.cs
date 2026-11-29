@@ -546,6 +546,12 @@ public class AccountMailTests
         rows[0].LastError.Should().Be(MailSkipReasons.ComposeFailed);
         rows[1].Status.Should().Be(MailOutboxStatus.Sent, "壞掉的一封不卡住後面的信");
         mail.Calls.Should().ContainSingle().Which.Settings.ToAddresses.Should().Equal("b@example.com");
+        // 票 #103：組信失敗也要讓維運看得到（和寄不出去同一個事件，階段「組信」）；後面那封寄成功會把它結案
+        var incident = await Incident(app, CompleteMailHandler.ChannelFingerprint);
+        incident.Code.Should().Be(CompleteMailHandler.ChannelCode);
+        incident.TitleKey.Should().Be(IncidentTitles.AccountMailFailed);
+        incident.TitleParamsJson.Should().Contain("\"stage\":\"compose\"");
+        incident.OccurrenceCount.Should().Be(1);
     }
 
     [Fact]

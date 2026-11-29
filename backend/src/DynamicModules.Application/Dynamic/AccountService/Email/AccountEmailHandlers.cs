@@ -42,7 +42,8 @@ public sealed class AccountMailAvailability(IMailSettingsRepository mailSettings
 
 /// <summary>
 /// 寄驗證信的同帳號閘門：重寄與本人改 Email 共用，同一帳號 60 秒一次（技術限制，§22；記憶體、單一實例）。
-/// 交易內只檢查，交易提交成功後才記時間（au1a 審查 S5：提交失敗不算寄過）；寫入本來就逐筆排隊，檢查與記錄之間不會有兩筆同時通過。
+/// 交易內只檢查，交易提交成功後才記時間（au1a 審查 S5：提交失敗不算寄過）。寫入雖逐筆排隊，記時間卻在交易釋放寫入鎖之後，
+/// 同帳號兩個並行請求在極短空窗內可能都通過，最多多寄一封（設計 §24.1，已知限制）。
 /// </summary>
 public sealed class EmailResendGate(TimeProvider time)
 {
