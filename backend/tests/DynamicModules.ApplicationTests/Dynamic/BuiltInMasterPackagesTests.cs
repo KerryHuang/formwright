@@ -153,7 +153,7 @@ public class BuiltInMasterPackagesTests
     [Fact]
     public void Apps_UseTheItemMasterInsteadOfTheirOwnProductAndItem()
     {
-        foreach (var id in new[] { "crm-sales", "inventory", "mes" })
+        foreach (var id in new[] { "crm", "inventory", "production" })
         {
             var app = Package(id);
             app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal("item", "style");
@@ -163,10 +163,10 @@ public class BuiltInMasterPackagesTests
         }
         var references = new (string App, string Module, string Field, bool Guarded)[]
         {
-            ("crm-sales", "quote-line", "product", false), ("crm-sales", "order-line", "product", false),
+            ("crm", "quote-line", "product", false), ("crm", "order-line", "product", false),
             ("inventory", "po-line", "item", false), ("inventory", "receipt-line", "item", true), ("inventory", "shipment-line", "item", true),
-            ("inventory", "adjust-line", "item", true), ("inventory", "move", "item", true), ("mes", "workorder", "item", true),
-            ("mes", "line", "item", false), ("mes", "quote-line", "item", false), ("mes", "shipment", "item", true)
+            ("inventory", "adjust-line", "item", true), ("inventory", "move", "item", true), ("production", "workorder", "item", true),
+            ("production", "line", "item", false), ("production", "quote-line", "item", false), ("production", "shipment", "item", true)
         };
         foreach (var (app, module, code, guarded) in references)
         {
@@ -178,21 +178,21 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("field").GetString().Should().Be("item/item.itemType");
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
-        Package("crm-sales").Manifest.Version.Should().Be("1.7.0");
+        Package("crm").Manifest.Version.Should().Be("2.0.0");
         Package("inventory").Manifest.Version.Should().Be("1.5.0");
-        Package("mes").Manifest.Version.Should().Be("1.5.0");
+        Package("production").Manifest.Version.Should().Be("2.0.0");
 
         // 業務看不到進價
-        Package("crm-sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
+        Package("crm").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
             .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
-        Package("mes").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
+        Package("production").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
             .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
     }
 
     [Fact]
     public void Crm_UsesTheMastersInsteadOfItsOwnCustomerAndContact()
     {
-        var crm = Package("crm-sales");
+        var crm = Package("crm");
         crm.Manifest.Requires.Masters.Select(r => r.Id).Should().Equal("partner", "contact", "item");
         crm.Manifest.Requires.Apps.Should().BeEmpty();
         crm.Modules.Select(m => m.Code).Should().NotContain(["customer", "contact", "product"]);
@@ -211,12 +211,12 @@ public class BuiltInMasterPackagesTests
         {
             foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json"))
                 File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
-            var crm = Path.Combine(dir, "crm-sales.app.json");
+            var crm = Path.Combine(dir, "crm.app.json");
             File.WriteAllText(crm, File.ReadAllText(crm).Replace("\"partner/partner.phone\"", "\"partner/partner.fax\""));
 
             var act = () => AppCatalog.Load(dir);
             act.Should().Throw<InvalidOperationException>().Which.Message
-                .Should().Contain("crm-sales.app.json").And.Contain("partner/partner.fax 不是主檔 partner 的基本欄位");
+                .Should().Contain("crm.app.json").And.Contain("partner/partner.fax 不是主檔 partner 的基本欄位");
         }
         finally { Directory.Delete(dir, recursive: true); }
     }

@@ -57,11 +57,11 @@ public class AppBaselineTests : IDisposable
     [Fact]
     public async Task OpeningBuiltInCrm_WritesTheOriginalText_ForTheAppAndTheAutoOpenedMasters()
     {
-        await OpenOk("crm-sales", CrmMasterTests.CrmBody);
+        await OpenOk("crm", CrmMasterTests.CrmBody);
 
-        var crm = BaselineOf("crm-sales")!;
+        var crm = BaselineOf("crm")!;
         crm.Should().NotBeNull();
-        crm.PackageJson.Should().Be(BuiltInFile("crm-sales"), "內建套件存目錄檔的原文（去 BOM）");
+        crm.PackageJson.Should().Be(BuiltInFile("crm"), "內建套件存目錄檔的原文（去 BOM）");
         var map = GroupMap(crm);
         map.Keys.Should().BeEquivalentTo(["sales", "manager", "designer"]);
         map["designer"].Should().BeNull("沒列出的群組不給權限，記成 null");

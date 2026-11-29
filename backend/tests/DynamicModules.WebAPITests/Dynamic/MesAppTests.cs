@@ -7,7 +7,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建應用程式「MES 生產製造」（apps/mes.app.json）的工令、報工、出貨流程。
+/// 內建應用程式「生產」（apps/production.app.json）的工令、報工、出貨流程。
 /// 程式碼裡沒有任何 MES 專用邏輯，這些行為全來自套件宣告（狀態機、規則、彙總、事件、檢查、分錄）。
 /// 同時是設計 §8 可行性假設的驗證。
 /// </summary>
@@ -33,7 +33,7 @@ public class MesAppTests : IDisposable
             groupMap = new[] { "sales", "salesManager", "floor", "maint", "qa", "planner" }
                 .ToDictionary(g => g, _ => (object)new { mode = "create" })
         };
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/mes/open", body);
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", body);
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         _opened = await JsonOf(res);
         _customer = await PartnerAsync(_admin, "宏達科技");
@@ -157,11 +157,11 @@ public class MesAppTests : IDisposable
     [Fact]
     public async Task OpenFromEmptySystem_ModulesAreKeyedWithMesPrefix()
     {
-        (await _admin.GetAsync($"{Base}/modules/mes-workorder")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _admin.GetAsync($"{Base}/modules/prod-workorder")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         await OpenMes();
         var keys = _opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()!).ToList();
-        keys.Should().HaveCount(13, "客戶擴充改為共用主檔往來對象的貢獻").And.OnlyContain(k => k.StartsWith("mes-"));
-        keys.Should().Contain(["mes-quote", "mes-order", "mes-workorder", "mes-wo-op", "mes-report", "mes-shipment", "mes-quality"]);
+        keys.Should().HaveCount(13, "客戶擴充改為共用主檔往來對象的貢獻").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
+        keys.Should().Contain(["mes-quote", "mes-order", "prod-workorder", "prod-wo-op", "prod-report", "mes-shipment", "mes-quality"]);
     }
 
     [Fact]
@@ -189,8 +189,8 @@ public class MesAppTests : IDisposable
         Item("mes-order").GetProperty("section").GetProperty("en-US").GetString().Should().Be("Sales");
         Item("mes-quality").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("品管");
         menu.Select(m => m.GetProperty("section").GetProperty("zh-TW").GetString()).Should().NotContain("業務").And.NotContain("品質");
-        Item("mes-quote").GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("MES 生產製造");
-        Item("mes-quote").GetProperty("appName").GetProperty("en-US").GetString().Should().Be("Manufacturing MES");
+        Item("mes-quote").GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產");
+        Item("mes-quote").GetProperty("appName").GetProperty("en-US").GetString().Should().Be("Production");
     }
 
     /// <summary>設計器模組清單同樣帶積木包名稱，顯示代碼關著時同名模組（含明細）才分得出來（#140）；自己設計的不帶。</summary>
@@ -204,7 +204,7 @@ public class MesAppTests : IDisposable
         JsonElement Item(string key) => list.Single(m => m.GetProperty("key").GetString() == key);
 
         foreach (var key in new[] { "mes-quote", "mes-order", "mes-quote-line" })
-            Item(key).GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("MES 生產製造", key);
+            Item(key).GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產", key);
         Item(custom).TryGetProperty("appName", out _).Should().BeFalse();
     }
 

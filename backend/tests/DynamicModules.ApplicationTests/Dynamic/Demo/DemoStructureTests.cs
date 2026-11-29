@@ -61,7 +61,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         var db = fx.Host.Db.Context;
         var app = await db.Set<App>().AsNoTracking().SingleAsync(a => a.Key == DemoCatalog.QualityInspectionAppId);
         app.Kind.Should().Be(AppKind.Template);
-        DemoCatalog.AppIds.Should().ContainInOrder(DemoCatalog.MesAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId, DemoCatalog.QualityInspectionAppId);   // 排在 MES、CRM、進銷存之後
+        DemoCatalog.AppIds.Should().ContainInOrder(DemoCatalog.ProductionAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId, DemoCatalog.QualityInspectionAppId);   // 排在 MES、CRM、進銷存之後
         var groups = await GroupIds();
         foreach (var key in new[] { "qc-item", "qc-inspection" })
             (await Permissions(key)).Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Add.Should().BeTrue($"{key}：套件的 qa 群組對應到 Demo 的 qa");
@@ -142,7 +142,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         inventory.CanApply.Should().BeTrue();
         ShouldListOnlyThePartnerLabel(inventory);
 
-        var mes = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.MesAppId, new UpgradeBody(null, null)))).Data!;
+        var mes = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.ProductionAppId, new UpgradeBody(null, null)))).Data!;
         mes.Items.Should().BeEmpty("生產管理照目錄版開啟，自己已是最新（手冊 Demo 段）");
         ShouldListOnlyThePartnerLabel(mes);
     }
@@ -221,8 +221,8 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
             .Should().Contain(g => g.Count() >= 2, "至少一筆款式底下有 2 筆以上品項");
 
         var byId = items.ToDictionary(i => i.Id);
-        var workOrderItem = await fx.Key("mes-workorder", "品項");
-        var workOrders = await fx.Records("mes-workorder");
+        var workOrderItem = await fx.Key("prod-workorder", "品項");
+        var workOrders = await fx.Records("prod-workorder");
         workOrders.Should().NotBeEmpty().And.OnlyContain(w => Ref(w, workOrderItem) != null);
         workOrders.Select(w => byId[Ref(w, workOrderItem)!.Value])
             .Should().OnlyContain(i => DemoGeneratedFixture.Text(i, type) == goods && DemoGeneratedFixture.Text(i, supply) == make, "被工令參照的品項都是實物且自製");

@@ -7,11 +7,11 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
-/// <summary>內建應用程式「MES 生產製造」（apps/mes.app.json）的載入驗證與約定：四語系、代碼前綴、不依賴其他應用程式。</summary>
+/// <summary>內建應用程式「生產」（apps/production.app.json）的載入驗證與約定：四語系、代碼前綴、不依賴其他應用程式。</summary>
 public class MesPackageTests
 {
     private static readonly Lazy<AppPackageData> Package = new(() =>
-        AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "mes"));
+        AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "production"));
 
     [Fact]
     public void Catalog_LoadsMes_AndTheValidatorReportsNoErrors()
@@ -22,7 +22,7 @@ public class MesPackageTests
         p.Manifest.Requires.Apps.Should().BeEmpty("三個應用程式彼此獨立");
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
         p.Modules.Should().HaveCount(13, "客戶擴充模組改為往來對象的貢獻");
-        p.Modules.Should().OnlyContain(m => m.Key.StartsWith("mes-"));
+        p.Modules.Should().OnlyContain(m => m.Key.StartsWith("mes-") || m.Key.StartsWith("prod-"));
         p.Events.Should().OnlyContain(e => e.Code.StartsWith("mes-"));
         p.Checks.Should().OnlyContain(c => c.Code.StartsWith("mes-"));
         p.Conversions.Should().OnlyContain(c => c.Code.StartsWith("mes-"));
@@ -125,7 +125,7 @@ public class MesPackageTests
         }
         var contribution = p.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
         (contribution.Master, contribution.Module, contribution.Block.Code, contribution.Block.Name.Resolve("zh-TW"))
-            .Should().Be(("partner", "partner", "mes", "MES"));
+            .Should().Be(("partner", "partner", "production", "生產"));
         contribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "website:Url");
         contribution.Fields[0].Options.Select(o => o.Code).Should().Equal("a", "b", "c");
         // 參照的標題要有讀取權限才看得到：會看或開含客戶欄位單據的群組（生管、現場、品保）只讀

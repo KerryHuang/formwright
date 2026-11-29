@@ -11,7 +11,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// </summary>
 public class CrmMasterTests
 {
-    /// <summary>只在測試裡的貢獻者：在往來對象加一個「倉儲」區塊。應用程式 id 排在 crm-sales 之後。</summary>
+    /// <summary>只在測試裡的貢獻者：在往來對象加一個「倉儲」區塊。應用程式 id 排在 crm 之後。</summary>
     private const string Ware = """
         {
           "format": "formwright-app", "formatVersion": 6,
@@ -46,7 +46,7 @@ public class CrmMasterTests
     {
         using var rig = new SharedMasterRig();
         if (order.Contains("ware-lite")) await rig.ImportAsync(Ware);
-        foreach (var id in order) await rig.OpenOkAsync(id, id == "crm-sales" ? CrmBody : new { groupMap = new Dictionary<string, object>() });
+        foreach (var id in order) await rig.OpenOkAsync(id, id == "crm" ? CrmBody : new { groupMap = new Dictionary<string, object>() });
         await rig.AssertIntegrityAsync();
         return rig.Blocks(BuiltInMasterTests.Partner);
     }
@@ -56,10 +56,10 @@ public class CrmMasterTests
     public async Task CrmGrantsOnTheMasters_NeverIncludeDeleteOrApprove()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmBody);
+        await rig.OpenOkAsync("crm", CrmBody);
         var actions = rig.Db(db =>
         {
-            var crm = db.Set<App>().Single(a => a.Key == "crm-sales").Id;
+            var crm = db.Set<App>().Single(a => a.Key == "crm").Id;
             // 品項、款式也一樣（pb0 主控裁決 2026-11-29：刪除與核准只留給品項管理員）
             var masters = db.Set<Module>().Where(m => m.Key == BuiltInMasterTests.Partner || m.Key == BuiltInMasterTests.Contact
                 || m.Key == "master-item" || m.Key == "master-item-style").Select(m => m.Id).ToList();
@@ -72,13 +72,13 @@ public class CrmMasterTests
     [Fact]
     public async Task OpeningOrder_DoesNotChangeThePartnerFieldsOrBlockSequence()
     {
-        var alone = await PartnerAfterOpeningAsync("crm-sales");
-        var crmFirst = await PartnerAfterOpeningAsync("crm-sales", "ware-lite");
-        var wareFirst = await PartnerAfterOpeningAsync("ware-lite", "crm-sales");
+        var alone = await PartnerAfterOpeningAsync("crm");
+        var crmFirst = await PartnerAfterOpeningAsync("crm", "ware-lite");
+        var wareFirst = await PartnerAfterOpeningAsync("ware-lite", "crm");
 
-        alone.Select(b => b.Block).Should().Equal("基本資料", "CRM");
+        alone.Select(b => b.Block).Should().Equal("基本資料", "客戶開發");
         alone.Last().Fields.Should().Equal("產業:Enum:Active", "來源潛在客戶:Reference:Active");
-        crmFirst.Select(b => b.Block).Should().Equal("基本資料", "CRM", "倉儲");
+        crmFirst.Select(b => b.Block).Should().Equal("基本資料", "客戶開發", "倉儲");
         crmFirst.Take(2).Should().BeEquivalentTo(alone, o => o.WithStrictOrdering());
         wareFirst.Should().BeEquivalentTo(crmFirst, o => o.WithStrictOrdering(), "貢獻區塊依應用程式 id 排序，與開啟順序無關");
     }
@@ -87,9 +87,9 @@ public class CrmMasterTests
     public async Task ExportingTheBuiltInCrm_PutsTheMastersInRequiresMasters_AndKeepsTheFixedValueConversion()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmBody);
+        await rig.OpenOkAsync("crm", CrmBody);
 
-        var (package, _) = await rig.ExportAsync("crm-sales");
+        var (package, _) = await rig.ExportAsync("crm");
 
         var requires = package.GetProperty("manifest").GetProperty("requires");
         (requires.TryGetProperty("apps", out var apps) ? apps.EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList() : [])
@@ -117,7 +117,7 @@ public class CrmMasterTests
     public async Task OpeningOnlyMes_DoesNotOpenTheContactMaster()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("mes", new { groupMap = new Dictionary<string, object>() });
+        await rig.OpenOkAsync("production", new { groupMap = new Dictionary<string, object>() });
 
         rig.StatusOf("contact").Should().BeNull("MES 沒有用到聯絡人");
         rig.Db(db => db.Set<App>().Where(a => a.Kind == AppKind.Master).Select(a => a.Key).ToList()).Should().BeEquivalentTo(["partner", "item"], "MES 的客戶用往來對象、工令用品項");

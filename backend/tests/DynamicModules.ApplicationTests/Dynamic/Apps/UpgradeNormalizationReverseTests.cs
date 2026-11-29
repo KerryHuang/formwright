@@ -23,34 +23,34 @@ public class UpgradeNormalizationReverseTests
     private static readonly Case[] Cases =
     [
         // 0–3：config 的 false 只對預設 false 的旗標當缺漏；fullWidth 依型別解析（M1）
-        new("crm-sales", None, p => Config(p, "lead.note")["fullWidth"] = false, "field:lead.note", "config.fullWidth"),
-        new("crm-sales", None, p => Config(p, "lead.company")["fullWidth"] = true, "field:lead.company", "config.fullWidth"),
+        new("crm", None, p => Config(p, "lead.note")["fullWidth"] = false, "field:lead.note", "config.fullWidth"),
+        new("crm", None, p => Config(p, "lead.company")["fullWidth"] = true, "field:lead.company", "config.fullWidth"),
         new("item", None, p => Config(p, "item.active")["defaultValue"] = false, "field:item.active", "config.defaultValue"),
-        new("crm-sales", None, p => Config(p, "design-case.requirement")["required"] = false, "field:design-case.requirement", "config.required"),
+        new("crm", None, p => Config(p, "design-case.requirement")["required"] = false, "field:design-case.requirement", "config.required"),
         // 4：明細關聯的隱含必填只在 relation: detail 時略過；一般參照改必填照列
-        new("crm-sales", None, p => Config(p, "order-line.product")["required"] = true, "field:order-line.product", "config.required"),
+        new("crm", None, p => Config(p, "order-line.product")["required"] = true, "field:order-line.product", "config.required"),
         // 5：彙總只略過推導出的 resultType／scale，彙總方式本身照比
-        new("crm-sales", None, p => Config(p, "quote.subtotal")["rollup"]!["function"] = "max", "field:quote.subtotal", "config.rollup"),
+        new("crm", None, p => Config(p, "quote.subtotal")["rollup"]!["function"] = "max", "field:quote.subtotal", "config.rollup"),
         // 6：任務規則 repeat 省略等於 once；改成每次照列
-        new("crm-sales", p => TaskRule(p, "crm-campaign-tasks").Remove("repeat"), p => TaskRule(p, "crm-campaign-tasks")["repeat"] = "everyTime",
+        new("crm", p => TaskRule(p, "crm-campaign-tasks").Remove("repeat"), p => TaskRule(p, "crm-campaign-tasks")["repeat"] = "everyTime",
             "taskRule:crm-campaign-tasks", "repeat"),
         // 7：狀態 editable 的 false 當缺漏；改成 true 照列
-        new("crm-sales", None, p => State(p, "lead", "new")["editable"] = true, "state:lead.new", "editable"),
+        new("crm", None, p => State(p, "lead", "new")["editable"] = true, "state:lead.new", "editable"),
         // 8–9：approval 的 noMatch 只有 direct 有意義、不需簽核等於沒有；改成 direct、新加需簽核照列
-        new("crm-sales", None, p => Transition(p, "design-case", "customer-review", "manager-review")["approval"]!["noMatch"] = "direct",
+        new("crm", None, p => Transition(p, "design-case", "customer-review", "manager-review")["approval"]!["noMatch"] = "direct",
             "transition:design-case:customer-review>manager-review", "approval"),
-        new("crm-sales", None, p => Transition(p, "design-case", "requirement", "designing")["approval"] = new JsonObject { ["required"] = true },
+        new("crm", None, p => Transition(p, "design-case", "requirement", "designing")["approval"] = new JsonObject { ["required"] = true },
             "transition:design-case:requirement>designing", "approval"),
         // 10：群組全部略過的轉移不列；只略過一部分時，對得上的群組改了照列（designer 在這裡是略過的群組）
-        new("crm-sales", None, p => Transition(p, "design-case", "designing", "customer-review")["groups"] = new JsonArray("designer", "manager"),
+        new("crm", None, p => Transition(p, "design-case", "designing", "customer-review")["groups"] = new JsonArray("designer", "manager"),
             "transition:design-case:designing>customer-review", "groups"),
         // 11：只授權沒欄位的貢獻不比區塊；有欄位的貢獻改區塊名稱照列
-        new("crm-sales", None, p => Contribution(p, "partner", "partner")["block"]!["name"]!["zh-TW"] = "客戶關係", "contribution:partner/partner", "block"),
+        new("crm", None, p => Contribution(p, "partner", "partner")["block"]!["name"]!["zh-TW"] = "客戶關係", "contribution:partner/partner", "block"),
         // 12：區塊 columns 只在套件有寫時比；新版寫了照列
-        new("crm-sales", p => Block(p, "lead", "main").Remove("columns"), p => Block(p, "lead", "main")["columns"] = 3, "block:lead.main", "columns"),
+        new("crm", p => Block(p, "lead", "main").Remove("columns"), p => Block(p, "lead", "main")["columns"] = 3, "block:lead.main", "columns"),
         // 13–14：檢查用到的欄位自動可篩選；沒被檢查用到的欄位改可篩選、被用到的欄位改可排序都照列
-        new("crm-sales", None, p => Config(p, "lead.phone")["isFilterable"] = true, "field:lead.phone", "config.isFilterable"),
-        new("mes", None, p => Config(p, "shipment.status")["isSortable"] = true, "field:shipment.status", "config.isSortable"),
+        new("crm", None, p => Config(p, "lead.phone")["isFilterable"] = true, "field:lead.phone", "config.isFilterable"),
+        new("production", None, p => Config(p, "shipment.status")["isSortable"] = true, "field:shipment.status", "config.isSortable"),
     ];
 
     public static TheoryData<int> CaseNumbers => new(Enumerable.Range(0, Cases.Length));
@@ -91,7 +91,7 @@ public class UpgradeNormalizationReverseTests
     [Fact]
     public void FullWidth_SameEffectiveValue_IsNotADifference()
     {
-        var b = Load("crm-sales");
+        var b = Load("crm");
         var n = b.DeepClone().AsObject();
         Config(n, "lead.note")["fullWidth"] = true;
         Config(n, "lead.company")["fullWidth"] = false;
@@ -109,7 +109,7 @@ public class UpgradeNormalizationReverseTests
     [InlineData("Detail")]
     public void DetailRelationAnyCase_ImpliedRequiredNotListed(string relation)
     {
-        var b = Load("crm-sales");
+        var b = Load("crm");
         var config = Config(b, "order-line.order");
         config["relation"] = relation;
         config["required"] = true;
@@ -125,7 +125,7 @@ public class UpgradeNormalizationReverseTests
     [Fact]
     public void DependsOn_TransitionUsesState_AndFormulaUsesField()
     {
-        var items = UpgradeItems.Extract(Parse(Load("crm-sales")), GroupOf, _ => true);
+        var items = UpgradeItems.Extract(Parse(Load("crm")), GroupOf, _ => true);
         UpgradeItems.References(items["transition:design-case:designing>customer-review"], items["state:design-case.customer-review"]).Should().BeTrue();
         UpgradeItems.References(items["transition:design-case:designing>customer-review"], items["state:design-case.closed"]).Should().BeFalse();
         UpgradeItems.References(items["field:quote.total"], items["field:quote.tax"]).Should().BeTrue("公式 {subtotal} + {tax}");

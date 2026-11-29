@@ -214,7 +214,7 @@ public sealed class LocaleDefaultApiTests : IDisposable
     public async Task OpenApp_NoLocale_UsesDefault()
     {
         await EnglishDefault();
-        var open = await _admin.PostAsJsonAsync($"{Base}/apps/packages/crm-sales/open",
+        var open = await _admin.PostAsJsonAsync($"{Base}/apps/packages/crm/open",
             new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" } } });
         open.StatusCode.Should().Be(HttpStatusCode.Created, await open.Content.ReadAsStringAsync());
         using var scope = _app.Services.CreateScope();

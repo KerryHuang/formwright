@@ -17,7 +17,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
-/// 建 Demo 的結構（一律以 admin）：開啟內建的「MES 生產製造」「CRM 與銷售」「進銷存」三個應用程式（群組對應到 Demo 的既有群組），
+/// 建 Demo 的結構（一律以 admin）：開啟內建的「生產」「客戶開發」「進銷存」三個應用程式（群組對應到 Demo 的既有群組），
 /// 再建示範報表與預設儀表板。呼叫端要在交易內；任何一步失敗就回 Failed（訊息前面加步驟名），由外層回滾。
 /// </summary>
 public sealed class DemoStructure(
@@ -64,7 +64,7 @@ public sealed class DemoStructure(
         var opened = new Dictionary<string, TemplateIdMap>();
         foreach (var (appId, map) in new (string, (string Code, string Group)[])[]
         {
-            (DemoCatalog.MesAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")]),
+            (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")]),
             (DemoCatalog.CrmAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
             (DemoCatalog.QualityInspectionAppId, [("qa", "qa")]),
@@ -73,7 +73,7 @@ public sealed class DemoStructure(
         {
             var groupMap = map.ToDictionary(m => m.Code, m => new GroupMapEntry("map", groupIds[m.Group]));
             var body = new OpenAppBody(null, null, groupMap, null, masterMap);
-            // CRM 開推導出的舊版，示範升級預覽（套件更新設計 §11.1）；其他照目錄版開啟，自己已是最新、只有往來對象有新版
+            // 客戶開發開推導出的舊版，示範升級預覽（套件更新設計 §11.1）；其他照目錄版開啟，自己已是最新、只有往來對象有新版
             var app = appId == DemoCatalog.CrmAppId
                 ? await appOpener.OpenTextAsync(DemoOldCrm.Derive(catalog.OriginalOf(appId)!), body, ct)
                 : await appOpener.OpenAsync(appId, body, ct);
@@ -81,8 +81,8 @@ public sealed class DemoStructure(
             opened[appId] = app.Ids!;
         }
 
-        opened[DemoCatalog.MesAppId] = await WithIntegrationFieldsAsync(DemoCatalog.MesAppId, opened[DemoCatalog.MesAppId], ct);
-        var ids = opened[DemoCatalog.MesAppId];
+        opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
+        var ids = opened[DemoCatalog.ProductionAppId];
         var (reportIds, reportFailure) = await CreateReportsAsync(ids, groupIds, ct);
         if (reportFailure is not null) return (null, reportFailure);
         foreach (var appId in opened.Keys)
@@ -106,7 +106,7 @@ public sealed class DemoStructure(
     }
 
     /// <summary>
-    /// 情境跑完後以「客戶」身分改 CRM（套件更新設計 §11.1）：主旨的繁中標籤改成第三個值（兩邊都改）、停用活動的「說明」（只有客戶改）、
+    /// 情境跑完後以「客戶」身分改客戶開發（套件更新設計 §11.1）：主旨的繁中標籤改成第三個值（兩邊都改）、停用活動的「說明」（只有客戶改）、
     /// 刪掉活動的「地點」（客戶已刪除；情境不填它，沒有資料才能刪）、在潛在客戶加一個自己的欄位（客戶新增）。排在情境之後，情境寫值不受影響。
     /// </summary>
     public async Task<ServiceResult?> CustomizeCrmAsync(TemplateIdMap crm, CancellationToken ct)
@@ -130,7 +130,7 @@ public sealed class DemoStructure(
                 new Domain.ValueObjects.I18nText([KeyValuePair.Create("zh-TW", "產業別")]), new Domain.ValueObjects.FieldConfig(), Designer: true), ct))
         };
         foreach (var (step, run) in steps)
-            if (await run() is { IsSuccess: false } failed) return Fail($"客戶修改 CRM：{step}", failed);
+            if (await run() is { IsSuccess: false } failed) return Fail($"客戶修改客戶開發：{step}", failed);
         return null;
 
         async Task<ServiceResult> DeleteFieldAsync(long id)

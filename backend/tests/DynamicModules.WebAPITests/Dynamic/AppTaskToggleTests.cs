@@ -147,7 +147,7 @@ public class AppTaskToggleTests : IDisposable
     [Fact]
     public async Task BuiltInMasters_OpenWithTasksOff_AppModulesOn()
     {
-        await _rig.OpenOkAsync("crm-sales", new { groupMap = new Dictionary<string, object>() });
+        await _rig.OpenOkAsync("crm", new { groupMap = new Dictionary<string, object>() });
 
         TasksEnabled("master-partner").Should().BeFalse("內建主檔預設不用任務");
         TasksEnabled("master-contact").Should().BeFalse();

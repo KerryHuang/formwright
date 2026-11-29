@@ -346,7 +346,7 @@ public sealed partial class AppExporter(
         var grants = (await shared.ListGrantsAsync(view.Source.Id, ct)).Where(g => g.SourceKind == GrantSource.App && g.AppId == app.Id).ToList();
         // 主檔基本欄位的收緊（pb0）：帶來源列自己的值，不是有效值（有效值可能混入別的來源）；管理員改過的那一對來源已清掉，自然不匯出
         var restricted = (await shared.ListFieldRestrictionsOfAppAsync(app.Id, view.Source.Id, ct)).Where(r => r.SourceKind == GrantSource.App).ToList();
-        // 只授予權限、沒有欄位的貢獻（例如 CRM 對聯絡人）也要匯出，否則換庫後它的群組沒有權限
+        // 只授予權限、沒有欄位的貢獻（例如客戶開發對聯絡人）也要匯出，否則換庫後它的群組沒有權限
         if (view.OwnFields.Count == 0 && view.OwnBlocks.Count == 0 && grants.Count == 0 && restricted.Count == 0) return null;
         var ownCodes = view.OwnFields.Values.ToHashSet(StringComparer.Ordinal);
         var fields = view.Module.Blocks.SelectMany(b => b.Fields).Where(f => ownCodes.Contains(f.Code)).ToList();

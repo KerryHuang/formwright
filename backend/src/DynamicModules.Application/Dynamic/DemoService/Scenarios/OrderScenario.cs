@@ -45,7 +45,7 @@ public sealed class OrderScenario : IDemoScenario
         var overdue = Enumerable.Range(0, Count).Where(i => statuses[i] == "shipping").Take(2)
             .Concat(Enumerable.Range(0, Count).Where(i => statuses[i] == "confirmed").Take(2)).ToHashSet();
 
-        var customers = MasterScenario.ForApp(plan, DemoCatalog.MesAppId);
+        var customers = MasterScenario.ForApp(plan, DemoCatalog.ProductionAppId);
         for (var i = 0; i < Count; i++)
         {
             var date = dates[i];

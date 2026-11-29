@@ -8,7 +8,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 出貨的內建應用程式「CRM 與銷售」（apps/crm-sales.app.json）：從空系統開啟，走完 潛在客戶 → 客戶＋商機 → 報價 → 訂單，
+/// 出貨的內建應用程式「客戶開發」（apps/crm.app.json）：從空系統開啟，走完 潛在客戶 → 客戶＋商機 → 報價 → 訂單，
 /// 以及列印、併發轉換、關閉／重開。程式碼裡沒有任何 CRM 專用邏輯，這些行為全來自套件宣告。
 /// </summary>
 public class CrmSalesAppTests : IDisposable
@@ -29,7 +29,7 @@ public class CrmSalesAppTests : IDisposable
 
     private async Task<JsonElement> OpenCrm()
     {
-        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/crm-sales/open", CreateGroups);
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", CreateGroups);
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
         return await JsonOf(opened);
     }
@@ -37,14 +37,14 @@ public class CrmSalesAppTests : IDisposable
     [Fact]
     public async Task 建立新群組撞同名_預覽與開啟的訊息引導改用對應現有群組()
     {
-        await PostOk(_admin, $"{Base}/admin/groups", new { name = "CRM 業務" });
-        const string guidance = "groupMap.sales: 已有同名的群組「CRM 業務」，不能再建立新群組。請改選「對應現有群組」指向它"
+        await PostOk(_admin, $"{Base}/admin/groups", new { name = "客戶開發業務" });
+        const string guidance = "groupMap.sales: 已有同名的群組「客戶開發業務」，不能再建立新群組。請改選「對應現有群組」指向它"
             + "（直接呼叫 API 時 mode 用 map）；開啟對話框沒有這個選項時，先到「系統管理 → 群組」把既有的群組改名，再開啟一次";
 
-        var preview = await PostOk(_admin, $"{Apps}/packages/crm-sales/preview", CreateGroups, HttpStatusCode.OK);
+        var preview = await PostOk(_admin, $"{Apps}/packages/crm/preview", CreateGroups, HttpStatusCode.OK);
         preview.GetProperty("errors").EnumerateArray().Select(e => e.GetString()).Should().ContainSingle().Which.Should().Be(guidance);
 
-        var open = await PostOk(_admin, $"{Apps}/packages/crm-sales/open", CreateGroups, HttpStatusCode.BadRequest);
+        var open = await PostOk(_admin, $"{Apps}/packages/crm/open", CreateGroups, HttpStatusCode.BadRequest);
         open.GetProperty("errors").GetProperty("package").EnumerateArray().Select(e => e.GetString()).Should().Equal(guidance);
     }
 
@@ -144,7 +144,7 @@ public class CrmSalesAppTests : IDisposable
         app.GetProperty("modules").GetArrayLength().Should().Be(10, "客戶、聯絡人與產品改用共用主檔，不再是 CRM 自己的模組；1.1.0 加了行銷活動，1.2.0 加了設計案與設計圖");
         app.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("crm-"));
         (await JsonOf(await _admin.GetAsync(Apps))).EnumerateArray().Select(a => a.GetProperty("key").GetString())
-            .Should().BeEquivalentTo(["crm-sales", "partner", "contact", "item"], "開 CRM 時自動開啟它用到的共用主檔");
+            .Should().BeEquivalentTo(["crm", "partner", "contact", "item"], "開 CRM 時自動開啟它用到的共用主檔");
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().BeGreaterThan(0);
     }
 
@@ -156,7 +156,7 @@ public class CrmSalesAppTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var rule = (await JsonOf(res)).EnumerateArray().Should().ContainSingle().Subject;
         rule.GetProperty("key").GetString().Should().Be("crm-campaign-tasks");
-        rule.GetProperty("appKey").GetString().Should().Be("crm-sales");
+        rule.GetProperty("appKey").GetString().Should().Be("crm");
         rule.GetProperty("trigger").GetProperty("on").GetString().Should().Be("onCreate");
         rule.GetProperty("warnings").GetArrayLength().Should().Be(0);
         var tasks = rule.GetProperty("tasks").EnumerateArray().ToList();
@@ -488,7 +488,7 @@ public class CrmSalesAppTests : IDisposable
 
         // 把 sales01 放進「業務」群組（開啟時新建的群組）
         var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
-        var sales = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "CRM 業務");
+        var sales = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "客戶開發業務");
         var put = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{sales.GetProperty("id").GetInt64()}/members", new { userIds = new[] { "sales01" } });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
 
@@ -704,7 +704,7 @@ public class CrmSalesAppTests : IDisposable
         var id = approved.GetProperty("id").GetInt64();
         var q = await FieldKeys(_admin, quote);
 
-        (await _admin.PostAsJsonAsync($"{Apps}/crm-sales/close", new { cascade = false })).EnsureSuccessStatusCode();
+        (await _admin.PostAsJsonAsync($"{Apps}/crm/close", new { cascade = false })).EnsureSuccessStatusCode();
 
         var read = await _admin.GetAsync($"{Base}/records/{id}");
         read.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -723,7 +723,7 @@ public class CrmSalesAppTests : IDisposable
         (await _admin.PostAsJsonAsync(ConvertUrl(approved, "crm-quote-to-order"), new { lines = new[] { new { sourceLineId = lineIds[0], quantity = 1 } } }))
             .StatusCode.Should().NotBe(HttpStatusCode.Created, "關閉的應用程式不能再轉單");
 
-        (await _admin.PostAsync($"{Apps}/crm-sales/reopen", null)).EnsureSuccessStatusCode();
+        (await _admin.PostAsync($"{Apps}/crm/reopen", null)).EnsureSuccessStatusCode();
         var after = await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"));
         Str(after, q["客戶名稱"]).Should().Be("宏達科技");
         after.GetProperty("details").EnumerateObject().Sum(d => d.Value.GetArrayLength()).Should().Be(2);

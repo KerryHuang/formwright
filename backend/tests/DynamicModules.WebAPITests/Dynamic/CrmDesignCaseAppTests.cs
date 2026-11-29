@@ -11,7 +11,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建 CRM（apps/crm-sales.app.json 1.3.0）的設計案與設計圖：模組、狀態機、群組權限、任務規則，以及套件內建簽核流程後的端到端行為。
+/// 內建 CRM（apps/crm.app.json 1.3.0）的設計案與設計圖：模組、狀態機、群組權限、任務規則，以及套件內建簽核流程後的端到端行為。
 /// 程式碼裡沒有任何設計案專用邏輯，行為全來自套件宣告（含簽核流程與需簽核轉移）。
 /// </summary>
 [Trait("Category", "Postgres")]
@@ -37,7 +37,7 @@ public class CrmDesignCaseAppTests : IDisposable
 
     private async Task<JsonElement> OpenCrm(params string[] groups)
     {
-        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/crm-sales/open",
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open",
             MapAll(groups.Length == 0 ? ["sales", "manager", "designer"] : groups));
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
         return await JsonOf(opened);
@@ -95,9 +95,9 @@ public class CrmDesignCaseAppTests : IDisposable
             var res = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{g.GetProperty("id").GetInt64()}/members", new { userIds = users });
             res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         }
-        await Put("CRM 業務", sales);
-        await Put("CRM 業務主管", managers);
-        await Put("CRM 產品設計", designers);
+        await Put("客戶開發業務", sales);
+        await Put("客戶開發主管", managers);
+        await Put("客戶開發產品設計", designers);
     }
 
     private async Task<JsonElement> NewCase(HttpClient by, string owner = "sales01", string designOwner = Designer)
@@ -181,7 +181,7 @@ public class CrmDesignCaseAppTests : IDisposable
     [Fact]
     public async Task Open_WithoutDesignerMapping_StillOpens()
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm-sales/open", MapAll("sales", "manager"));
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", MapAll("sales", "manager"));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         (await res.Content.ReadAsStringAsync()).Should().Contain("群組「designer」沒有對應");
     }

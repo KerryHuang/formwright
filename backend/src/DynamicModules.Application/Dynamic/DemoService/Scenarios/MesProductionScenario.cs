@@ -5,7 +5,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「MES 生產製造」的工令到出貨：從前面情境建立的訂單挑 9 張開工令（生管建立、發放，現場報工，生管完工，生管出貨）。
+/// 「生產」的工令到出貨：從前面情境建立的訂單挑 9 張開工令（生管建立、發放，現場報工，生管完工，生管出貨）。
 /// 各種結局都有：全數出貨、只出一部分、短交結案、進行中、逾期未完工、暫停（缺料）、已發放未開工、草稿、取消。
 /// 現場每道工序報工一次（良品數 = 工令數量），第二道工序（裁切）有不良品；其中一張有一筆報錯後沖銷再重報。
 /// 全部走一般的建立、更新與沖銷指令，狀態機、檢查、事件與彙總照常生效；步驟一律晚於訂單的建立，且 At ≥ 今天的步驟會被丟掉。
@@ -58,7 +58,7 @@ public sealed class MesProductionScenario : IDemoScenario
             var start = DateOnly.FromDateTime(createdAt).AddDays(2);
             var due = end == End.Overdue ? today.AddDays(-4 - rnd.Next(10)) : DateOnly.FromDateTime(createdAt).AddDays(25 + rnd.Next(15));
             if (due <= start) due = start.AddDays(5);
-            var wo = plan.Create("mes-workorder", createdAt, Planner, $"{label} 建立", ctx => new CreateRecordRequest(
+            var wo = plan.Create("prod-workorder", createdAt, Planner, $"{label} 建立", ctx => new CreateRecordRequest(
                 ctx.Ids.ModuleKeys["workorder"],
                 ctx.Values("workorder", ("order", order.Id), ("item", item.Id), ("itemNo", item.Facts["no"]), ("itemName", item.Facts["name"]), ("qty", qty), ("unit", "pcs"),
                     ("plannedStart", Iso(start)), ("dueDate", Iso(due)), ("priority", ctx.Opt("workorder", n % 4 == 1 ? "urgent" : "normal")),
@@ -101,12 +101,12 @@ public sealed class MesProductionScenario : IDemoScenario
                 if (i == 0 && k == 2)
                 {
                     // 報錯一筆再沖銷：此工序的累計良品仍然只算重報的那一筆
-                    var wrong = plan.Create("mes-report", at, Floor, $"{label} 第 {seq} 道工序報錯", ctx => Report(ctx, wo, seq, process, date, qty - 5, 0));
+                    var wrong = plan.Create("prod-report", at, Floor, $"{label} 第 {seq} 道工序報錯", ctx => Report(ctx, wo, seq, process, date, qty - 5, 0));
                     at = After(at, 0);
                     plan.Reverse(wrong, at, Floor, $"{label} 沖銷報錯的報工");
                     at = After(at, 0);
                 }
-                plan.Create("mes-report", at, Floor, $"{label} 第 {seq} 道工序報工", ctx => Report(ctx, wo, seq, process, date, thisGood, defect));
+                plan.Create("prod-report", at, Floor, $"{label} 第 {seq} 道工序報工", ctx => Report(ctx, wo, seq, process, date, thisGood, defect));
             }
             if (end == End.Hold)
             {

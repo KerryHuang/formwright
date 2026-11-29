@@ -9,7 +9,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
-/// <summary>MES 改用主檔品項（apps/mes.app.json，共用主檔設計 §11.2；方法名前綴 P0_n 是驗收案例編號）。</summary>
+/// <summary>MES 改用主檔品項（apps/production.app.json，共用主檔設計 §11.2；方法名前綴 P0_n 是驗收案例編號）。</summary>
 public class MesItemMasterTests : IDisposable
 {
     private const string Apps = Base + "/apps";
@@ -25,8 +25,8 @@ public class MesItemMasterTests : IDisposable
     {
         string[] groups = id switch
         {
-            "mes" => ["sales", "salesManager", "floor", "maint", "qa", "planner"],
-            "crm-sales" => ["sales", "manager"],
+            "production" => ["sales", "salesManager", "floor", "maint", "qa", "planner"],
+            "crm" => ["sales", "manager"],
             _ => ["buyer", "keeper", "manager"]
         };
         var res = await admin.PostAsJsonAsync($"{Apps}/packages/{id}/open",
@@ -83,13 +83,13 @@ public class MesItemMasterTests : IDisposable
     /// <summary>品項 item 的完工工令（只有一道工序，報工完就能完工）。</summary>
     private async Task<long> DoneWorkOrder(long item, int qty = 10)
     {
-        var id = Id(await Created(await Post("mes-workorder", new() { ["品項"] = item, ["工令數量"] = qty, ["末道工序序號"] = 1 })));
-        await Move(id, "mes-workorder", "已發放");
-        await Created(await Post("mes-report", new()
+        var id = Id(await Created(await Post("prod-workorder", new() { ["品項"] = item, ["工令數量"] = qty, ["末道工序序號"] = 1 })));
+        await Move(id, "prod-workorder", "已發放");
+        await Created(await Post("prod-report", new()
         {
-            ["工令"] = id, ["工序序號"] = 1, ["工序"] = await Option("mes-report", "工序", "備料"), ["良品數"] = qty, ["不良數"] = 0
+            ["工令"] = id, ["工序序號"] = 1, ["工序"] = await Option("prod-report", "工序", "備料"), ["良品數"] = qty, ["不良數"] = 0
         }));
-        await Move(id, "mes-workorder", "完工");
+        await Move(id, "prod-workorder", "完工");
         return id;
     }
 
@@ -108,8 +108,8 @@ public class MesItemMasterTests : IDisposable
 
     public static TheoryData<string> Orders => new()
     {
-        "crm-sales,mes,inventory", "crm-sales,inventory,mes", "mes,crm-sales,inventory",
-        "mes,inventory,crm-sales", "inventory,crm-sales,mes", "inventory,mes,crm-sales"
+        "crm,production,inventory", "crm,inventory,production", "production,crm,inventory",
+        "production,inventory,crm", "inventory,crm,production", "inventory,production,crm"
     };
 
     [Theory]
@@ -135,11 +135,11 @@ public class MesItemMasterTests : IDisposable
     [Fact]
     public async Task P0_8_WorkOrderAndLines_SnapshotTheItem()
     {
-        await Open(_admin, "mes");
+        await Open(_admin, "production");
         var item = await ItemAsync(_admin, "示範品", "A-100", price: 100, cost: 60, unit: "個");
 
-        var wo = await Created(await Post("mes-workorder", new() { ["品項"] = item, ["工令數量"] = 5 }));
-        var w = await FieldsByLabel(_admin, "mes-workorder");
+        var wo = await Created(await Post("prod-workorder", new() { ["品項"] = item, ["工令數量"] = 5 }));
+        var w = await FieldsByLabel(_admin, "prod-workorder");
         Str(wo, w["品號"]).Should().Be("A-100");
         Str(wo, w["品名"]).Should().Be("示範品");
         Str(wo, w["單位"]).Should().Be("個");
@@ -182,20 +182,20 @@ public class MesItemMasterTests : IDisposable
     [Fact]
     public async Task P0_11_WorkOrder_RejectsServiceItems_AndRequiresAnItem()
     {
-        await Open(_admin, "mes");
+        await Open(_admin, "production");
         var part = await ItemAsync(_admin, "示範品", "A-100");
         var service = await ItemAsync(_admin, "安裝服務", "S-1", type: "服務");
-        var w = await FieldsByLabel(_admin, "mes-workorder");
+        var w = await FieldsByLabel(_admin, "prod-workorder");
 
-        var guarded = await Post("mes-workorder", new() { ["品項"] = service, ["工令數量"] = 1 });
+        var guarded = await Post("prod-workorder", new() { ["品項"] = service, ["工令數量"] = 1 });
         guarded.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await JsonOf(guarded)).GetProperty("errors").TryGetProperty(w["品項"], out _).Should().BeTrue(await guarded.Content.ReadAsStringAsync());
 
-        var missing = await Post("mes-workorder", new() { ["品名"] = "沒選品項", ["工令數量"] = 1 });
+        var missing = await Post("prod-workorder", new() { ["品名"] = "沒選品項", ["工令數量"] = 1 });
         missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await JsonOf(missing)).GetProperty("errors").EnumerateObject().Select(e => e.Name).Should().Equal(w["品項"]);
 
-        await Created(await Post("mes-workorder", new() { ["品項"] = part, ["工令數量"] = 1 }));
+        await Created(await Post("prod-workorder", new() { ["品項"] = part, ["工令數量"] = 1 }));
     }
 
     // ---- 出貨單 ----
@@ -203,7 +203,7 @@ public class MesItemMasterTests : IDisposable
     [Fact]
     public async Task MesShipment_RejectsServiceItems()
     {
-        await Open(_admin, "mes");
+        await Open(_admin, "production");
         var part = await ItemAsync(_admin, "示範品", "A-100");
         var service = await ItemAsync(_admin, "安裝服務", "S-1", type: "服務");
         var wo = await DoneWorkOrder(part);
@@ -219,7 +219,7 @@ public class MesItemMasterTests : IDisposable
     [Fact]
     public async Task MesShipment_ItemIsNotFilledFromTheWorkOrder()
     {
-        await Open(_admin, "mes");
+        await Open(_admin, "production");
         var part = await ItemAsync(_admin, "示範品", "A-100");
 
         var shipment = await Shipment(await DoneWorkOrder(part), 3);
@@ -230,7 +230,7 @@ public class MesItemMasterTests : IDisposable
     [Fact]
     public async Task P0_17_MesShipment_DeductsStockWithItsOwnItem()
     {
-        await Open(_admin, "mes");
+        await Open(_admin, "production");
         await OpenInventory();
         var a = await ItemAsync(_admin, "示範品", "A-100");
         var b = await ItemAsync(_admin, "另一個示範品", "B-200");
@@ -283,7 +283,7 @@ public class MesItemMasterTests : IDisposable
     [Fact]
     public async Task P0_18_MesAlone_ShipmentSaves()
     {
-        await Open(_admin, "mes");
+        await Open(_admin, "production");
         var part = await ItemAsync(_admin, "示範品", "A-100");
 
         var shipment = await Shipment(await DoneWorkOrder(part), 3);

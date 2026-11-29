@@ -33,9 +33,9 @@ public class BuiltInAppsRuntimeTests : IDisposable
         }
     };
 
-    private Task OpenCrmAsync() => _rig.OpenOkAsync("crm-sales", CrmNewGroups);
+    private Task OpenCrmAsync() => _rig.OpenOkAsync("crm", CrmNewGroups);
 
-    private Task OpenMesAsync() => _rig.OpenOkAsync("mes", Map(("sales", "sales")));
+    private Task OpenMesAsync() => _rig.OpenOkAsync("production", Map(("sales", "sales")));
 
     private async Task<InventoryRig> OpenInventoryAsync() => await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(
         ("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")));
@@ -106,7 +106,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
 
         (await PutPartnerAsync(sales, id, new() { [k["電話"]] = "02-5550-1000" })).StatusCode.Should().Be(HttpStatusCode.OK, "MES 業務可以修改往來對象");
 
-        await _rig.CloseOkAsync("mes");
+        await _rig.CloseOkAsync("production");
         _rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "CRM 還在用");
 
         (await PutPartnerAsync(sales, id, new() { [k["電話"]] = "02-5550-2000" })).StatusCode.Should().Be(HttpStatusCode.Forbidden, "權限隨 MES 關閉收回");
@@ -198,8 +198,8 @@ public class BuiltInAppsRuntimeTests : IDisposable
 
     // ---- 用內建 CRM 驗生命週期鎖與限定欄位（s2d-1h）----
 
-    /// <summary>CRM 業務群組對應到示範的業務群組（sales01）。</summary>
-    private Task OpenCrmForSalesAsync() => _rig.OpenOkAsync("crm-sales", new
+    /// <summary>客戶開發業務群組對應到示範的業務群組（sales01）。</summary>
+    private Task OpenCrmForSalesAsync() => _rig.OpenOkAsync("crm", new
     {
         groupMap = new Dictionary<string, object>
         {
@@ -244,7 +244,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         (await PutPartnerAsync(_rig.Admin, id, new() { [k["產業"]] = manufacturing })).StatusCode.Should().Be(HttpStatusCode.OK);
         var source = lead.GetProperty("id").GetInt64();
 
-        await _rig.CloseOkAsync("crm-sales");
+        await _rig.CloseOkAsync("crm");
         _rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "MES 還在用");
 
         var other = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "產業").GetProperty("options").EnumerateArray()
@@ -278,7 +278,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         await _rig.OpenOkAsync("event-registration", EventGroup);   // 聯絡人主檔還有別人用，拒絕寫入是權限收回、不是模組關閉
         var customer = await PartnerAsync(_rig.Admin, "晨曦機械");
         var c = await QcFieldsAsync("master-contact");
-        var sales = _rig.App.AsUser(MesSales);   // sales01：這裡只透過 CRM 業務群組拿到聯絡人權限
+        var sales = _rig.App.AsUser(MesSales);   // sales01：這裡只透過 客戶開發業務群組拿到聯絡人權限
         Task<HttpResponseMessage> AddContact(string name) => sales.PostAsJsonAsync($"{Base}/modules/master-contact/records",
             new { values = new Dictionary<string, object> { [c["姓名"]] = name, [c["目前公司"]] = customer } });
         async Task<HttpResponseMessage> Rename(long id, string name)
@@ -293,7 +293,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         var id = (await JsonOf(added)).GetProperty("id").GetInt64();
         (await Rename(id, "王大明")).StatusCode.Should().Be(HttpStatusCode.OK, "對照：CRM 開著時可以修改");
 
-        await _rig.CloseOkAsync("crm-sales");
+        await _rig.CloseOkAsync("crm");
         _rig.StatusOf("contact").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
 
         (await AddContact("李美華")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -308,7 +308,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
     {
         await OpenCrmForSalesAsync();
         // MES 與進銷存的群組都不對應到 sales01 所在、有往來對象權限的群組
-        await _rig.OpenOkAsync("mes", Map(("sales", "floor")));
+        await _rig.OpenOkAsync("production", Map(("sales", "floor")));
         await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(
             ("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "floor")));
         var (k, _) = await PartnerSchemaAsync();

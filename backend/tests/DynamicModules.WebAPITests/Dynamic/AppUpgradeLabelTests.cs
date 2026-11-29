@@ -189,11 +189,11 @@ public class AppUpgradeLabelTests : IDisposable
     [Fact]
     public async Task ContributionPermission_UsesMasterModuleName()
     {
-        await _rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await _rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         long group = 0;
         _rig.Db(db =>
         {
-            var app = db.Set<App>().Single(a => a.Key == "crm-sales");
+            var app = db.Set<App>().Single(a => a.Key == "crm");
             app.PackageVersion = "0.9.0";
             var module = db.Set<Module>().Single(m => m.Key == BuiltInMasterTests.Partner);
             module.NameI18n = Zh("客戶往來");
@@ -203,6 +203,6 @@ public class AppUpgradeLabelTests : IDisposable
             db.Set<PermissionGroup>().Single(g => g.Id == group).NameI18n = Zh("客戶群組");
         });
 
-        Label(await PreviewAsync("crm-sales"), $"permission:partner/partner:{group}").Should().Be("客戶往來：客戶群組");
+        Label(await PreviewAsync("crm"), $"permission:partner/partner:{group}").Should().Be("客戶往來：客戶群組");
     }
 }

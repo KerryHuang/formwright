@@ -48,7 +48,7 @@ const ITEMS: UpgradeItem[] = [
 ];
 
 const PREVIEW: UpgradePreview = {
-  app: 'mes', name: zh('製造現場'), fromVersion: '1.0.0', toVersion: '1.1.0', hasBaseline: true, token: 't1', canApply: true,
+  app: 'production', name: zh('生產'), fromVersion: '1.0.0', toVersion: '1.1.0', hasBaseline: true, token: 't1', canApply: true,
   blockers: [], groups: [], keyConflicts: [], items: ITEMS, counts: {}, masters: [], warnings: [],
 };
 
@@ -65,12 +65,12 @@ let mounted: ReturnType<typeof mount> | undefined;
 async function mountPage() {
   api.previewAppUpgrade.mockResolvedValue(PREVIEW);
   api.getAdminGroups.mockResolvedValue([{ id: 101, nameI18n: zh('生管') }, { id: 102, nameI18n: zh('廠長') }] as never);
-  api.getApps.mockResolvedValue([{ key: 'mes', name: zh('製造現場'), modules: [{ code: 'wo', name: zh('工令') }] }] as never);
+  api.getApps.mockResolvedValue([{ key: 'production', name: zh('生產'), modules: [{ code: 'wo', name: zh('工令') }] }] as never);
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/system/apps', component: { render: () => null } }, { path: '/system/apps/:key/upgrade', component: AppUpgradePage }],
   });
-  await router.push('/system/apps/mes/upgrade');
+  await router.push('/system/apps/production/upgrade');
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(AppUpgradePage))) };
   mounted = mount(Host, {

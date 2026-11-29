@@ -7,9 +7,9 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「MES 生產製造」的報價到訂單：8 張報價單（今天前 12–70 天），業務建立並送審、業務主管核准或退回；
+/// 「生產」的報價到訂單：8 張報價單（今天前 12–70 天），業務建立並送審、業務主管核准或退回；
 /// 已核准的報價單依 <c>mes-quote-to-order</c> 轉成訂單（一張全轉、一張分兩次轉完、一張只轉一部分），轉出的訂單由業務確認。
-/// 全部走一般的建立、更新、轉換指令，權限、狀態機、帶值與逐項追蹤已轉數量照常生效。客戶用共用主檔情境建立的 MES 八家客戶。
+/// 全部走一般的建立、更新、轉換指令，權限、狀態機、帶值與逐項追蹤已轉數量照常生效。客戶用共用主檔情境建立的生產八家客戶。
 /// </summary>
 public sealed class MesQuoteScenario : IDemoScenario
 {
@@ -50,7 +50,7 @@ public sealed class MesQuoteScenario : IDemoScenario
         var rnd = plan.Random;
         DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
 
-        var customers = MasterScenario.ForApp(plan, DemoCatalog.MesAppId);
+        var customers = MasterScenario.ForApp(plan, DemoCatalog.ProductionAppId);
         for (var i = 0; i < Specs.Length; i++)
         {
             var spec = Specs[i];
@@ -64,7 +64,7 @@ public sealed class MesQuoteScenario : IDemoScenario
                 var item = Items[(i + k * 2) % Items.Length];
                 return (item.No, item.Name, Qty: rnd.Next(2, 21) * 10, item.Price);
             }).ToList();
-            var label = $"MES 報價單第 {i + 1} 張";
+            var label = $"生產報價單第 {i + 1} 張";
 
             var at = plan.At(date);
             var quote = plan.Create("mes-quote", at, rep, $"{label} 建立", ctx => new CreateRecordRequest(

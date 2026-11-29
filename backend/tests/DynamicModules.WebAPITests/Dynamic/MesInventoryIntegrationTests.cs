@@ -12,7 +12,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
-/// <summary>MES 生產製造的出貨扣進銷存庫存（apps/mes.app.json 的 stockOut 整合）：兩個應用程式各自獨立，兩個都開時才連動。</summary>
+/// <summary>生產的出貨扣進銷存庫存（apps/production.app.json 的 stockOut 整合）：兩個應用程式各自獨立，兩個都開時才連動。</summary>
 public class MesInventoryIntegrationTests : IDisposable
 {
     private const string Apps = Base + "/apps";
@@ -28,7 +28,7 @@ public class MesInventoryIntegrationTests : IDisposable
 
     // ---- 開啟與讀取 ----
 
-    private async Task OpenMes(string package = "mes", string[]? groups = null) => _mes = await OpenMesOn(_admin, package, groups);
+    private async Task OpenMes(string package = "production", string[]? groups = null) => _mes = await OpenMesOn(_admin, package, groups);
 
     private static async Task<JsonElement> OpenMesOn(HttpClient admin, string package, string[]? groups = null)
     {
@@ -274,10 +274,10 @@ public class MesInventoryIntegrationTests : IDisposable
     {
         await OpenMes();
         await OpenInventory();
-        await Close("mes");
+        await Close("production");
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Suspended);
         (await _inv!.ItemAsync("另一個品項")).Should().BeGreaterThan(0);
-        await Reopen("mes");
+        await Reopen("production");
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Active);
     }
 
@@ -289,9 +289,9 @@ public class MesInventoryIntegrationTests : IDisposable
         await OpenMes();
         await OpenInventory();
         await Close("inventory");
-        await Close("mes");
-        if (mesFirst) { await Reopen("mes"); (await StatusOfIntegration()).Should().Be(IntegrationStatus.Suspended); await Reopen("inventory"); }
-        else { await Reopen("inventory"); (await StatusOfIntegration()).Should().Be(IntegrationStatus.Suspended); await Reopen("mes"); }
+        await Close("production");
+        if (mesFirst) { await Reopen("production"); (await StatusOfIntegration()).Should().Be(IntegrationStatus.Suspended); await Reopen("inventory"); }
+        else { await Reopen("inventory"); (await StatusOfIntegration()).Should().Be(IntegrationStatus.Suspended); await Reopen("production"); }
         var integration = await Integration();
         integration.Status.Should().Be(IntegrationStatus.Active, integration.Reason);
     }
@@ -405,7 +405,7 @@ public class MesInventoryIntegrationTests : IDisposable
     {
         await OpenMes(); await OpenInventory();
         var (shipment, stock) = await ShippedAndDeducted();
-        var off = await _admin.PutAsJsonAsync($"{Apps}/mes/integrations/stockOut", new { enabled = false });
+        var off = await _admin.PutAsJsonAsync($"{Apps}/production/integrations/stockOut", new { enabled = false });
         off.StatusCode.Should().Be(HttpStatusCode.OK, await Body(off));
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Disabled);
 
@@ -414,7 +414,7 @@ public class MesInventoryIntegrationTests : IDisposable
         (await _inv!.BalanceAsync(stock.Item, stock.Warehouse)).Should().Be(60);
         (await TryMove(shipment, "shipment", "已取消")).StatusCode.Should().Be(HttpStatusCode.Conflict);   // 反向：已連動過，擋
 
-        var on = await _admin.PutAsJsonAsync($"{Apps}/mes/integrations/stockOut", new { enabled = true });
+        var on = await _admin.PutAsJsonAsync($"{Apps}/production/integrations/stockOut", new { enabled = true });
         on.StatusCode.Should().Be(HttpStatusCode.OK, await Body(on));
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Active);
         await Move(shipment, "shipment", "已取消");
@@ -456,14 +456,14 @@ public class MesInventoryIntegrationTests : IDisposable
     {
         await OpenMes(); await OpenInventory();
         for (var i = 0; i < 2; i++)
-            (await _admin.PostAsync($"{Apps}/mes/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await _admin.PostAsync($"{Apps}/production/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         var integration = await Integration();
         integration.Status.Should().Be(IntegrationStatus.Active, integration.Reason);
         var events = await JsonOf(await _admin.GetAsync($"{Base}/events"));
         events.EnumerateArray().Count(e => e.GetProperty("key").GetString()!.StartsWith("mes-stock-out")).Should().Be(2);
 
         (await _admin.DeleteAsync($"{Base}/events/mes-stock-out-cancel")).StatusCode.Should().Be(HttpStatusCode.OK);
-        var rebuilt = await _admin.PostAsync($"{Apps}/mes/integrations/stockOut/retry", null);
+        var rebuilt = await _admin.PostAsync($"{Apps}/production/integrations/stockOut/retry", null);
         rebuilt.StatusCode.Should().Be(HttpStatusCode.OK, await Body(rebuilt));
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Active);
     }
@@ -484,7 +484,7 @@ public class MesInventoryIntegrationTests : IDisposable
         input["definition"]!["trigger"] = System.Text.Json.Nodes.JsonNode.Parse("""{ "on": "create" }""");
         (await _admin.PutAsJsonAsync($"{Base}/events/mes-stock-out", input)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var retry = await _admin.PostAsync($"{Apps}/mes/integrations/stockOut/retry", null);
+        var retry = await _admin.PostAsync($"{Apps}/production/integrations/stockOut/retry", null);
         retry.StatusCode.Should().Be(HttpStatusCode.OK);
         var blocked = await Integration();
         blocked.Status.Should().Be(IntegrationStatus.Blocked);
@@ -492,7 +492,7 @@ public class MesInventoryIntegrationTests : IDisposable
 
         input["definition"] = originalDefinition;
         (await _admin.PutAsJsonAsync($"{Base}/events/mes-stock-out", input)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await _admin.PostAsync($"{Apps}/mes/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.PostAsync($"{Apps}/production/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         var recovered = await Integration();
         recovered.Status.Should().Be(IntegrationStatus.Active, recovered.Reason);
     }
@@ -520,17 +520,17 @@ public class MesInventoryIntegrationTests : IDisposable
         await DisableStockItemCheck();
 
         // 開其他應用程式都會調和全部整合：第一次判定 Blocked，之後的調和不得自動啟用項目或解除 Blocked
-        var crm = await _admin.PostAsJsonAsync($"{Apps}/packages/crm-sales/open",
+        var crm = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open",
             new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "skip" }, ["manager"] = new { mode = "create" } } });
         crm.StatusCode.Should().Be(HttpStatusCode.Created, await Body(crm));
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Blocked);
-        await Close("crm-sales");
-        await Reopen("crm-sales");
+        await Close("crm");
+        await Reopen("crm");
         var integration = await Integration();
         integration.Status.Should().Be(IntegrationStatus.Blocked, integration.Reason);
         (await StockItemCheckActive()).Should().BeFalse();
 
-        (await _admin.PostAsync($"{Apps}/mes/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.PostAsync($"{Apps}/production/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Active);
         (await StockItemCheckActive()).Should().BeTrue();
     }
@@ -558,7 +558,7 @@ public class MesInventoryIntegrationTests : IDisposable
         await Close("inventory");
 
         // 夥伴關著時 retry：暫停並記下宣告為啟用的全部項目，夥伴重開就恢復，不必再 retry 一次
-        (await _admin.PostAsync($"{Apps}/mes/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.PostAsync($"{Apps}/production/integrations/stockOut/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await StatusOfIntegration()).Should().Be(IntegrationStatus.Suspended);
         await Reopen("inventory");
         var integration = await Integration();
@@ -571,8 +571,8 @@ public class MesInventoryIntegrationTests : IDisposable
     {
         await OpenMes(); await OpenInventory();
         var user = _app.AsUser("sales01");
-        (await user.PostAsync($"{Apps}/mes/integrations/stockOut/retry", null)).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized);
-        (await user.PutAsJsonAsync($"{Apps}/mes/integrations/stockOut", new { enabled = false }))
+        (await user.PostAsync($"{Apps}/production/integrations/stockOut/retry", null)).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized);
+        (await user.PutAsJsonAsync($"{Apps}/production/integrations/stockOut", new { enabled = false }))
             .StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized);
     }
 
@@ -583,9 +583,9 @@ public class MesInventoryIntegrationTests : IDisposable
     {
         using var source = new TestApp(seedDemoPeople: false, fileDatabase: true);
         var admin = source.AsUser();
-        await OpenMesOn(admin, "mes");
+        await OpenMesOn(admin, "production");
         await InventoryRig.OpenAsync(admin, assignMembers: false);
-        var res = await admin.GetAsync($"{Apps}/mes/export");
+        var res = await admin.GetAsync($"{Apps}/production/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
         return JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
     }
@@ -697,7 +697,7 @@ public class MesInventoryIntegrationTests : IDisposable
     {
         using var scope = _app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-        var mes = await db.Set<App>().SingleAsync(a => a.Key == "mes");
+        var mes = await db.Set<App>().SingleAsync(a => a.Key == "production");
         var decls = JsonNode.Parse(mes.IntegrationsJson!)!.AsArray();
         decls[0]!["onPartnerClosed"] = value;
         mes.IntegrationsJson = decls.ToJsonString();
@@ -707,7 +707,7 @@ public class MesInventoryIntegrationTests : IDisposable
     /// <summary>觸發這個整合的調和（啟用中的整合再設一次啟用，不改狀態只調和）。</summary>
     private async Task ReconcileStockOut()
     {
-        var res = await _admin.PutAsJsonAsync($"{Apps}/mes/integrations/stockOut", new { enabled = true });
+        var res = await _admin.PutAsJsonAsync($"{Apps}/production/integrations/stockOut", new { enabled = true });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
@@ -850,7 +850,7 @@ public class MesInventoryIntegrationTests : IDisposable
         await MarkAsTemplate("inventory");
         await OpenMes();
 
-        var req = new HttpRequestMessage(HttpMethod.Get, $"{Apps}/mes");
+        var req = new HttpRequestMessage(HttpMethod.Get, $"{Apps}/production");
         req.Headers.Add("X-Locale", "en-US");
         var app = await JsonOf(await _admin.SendAsync(req));
         var reason = app.GetProperty("integrations").EnumerateArray().Single(i => i.GetProperty("code").GetString() == "stockOut")

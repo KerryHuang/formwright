@@ -4,7 +4,7 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.DemoService;
 
-/// <summary>一次產生用的共用資料：今天、送指令的 ISender、「MES 生產製造」套件的 id 對照、群組 id。</summary>
+/// <summary>一次產生用的共用資料：今天、送指令的 ISender、「生產」套件的 id 對照、群組 id。</summary>
 public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds)
 {
     public DateOnly Today { get; } = today;
@@ -18,13 +18,13 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     /// <summary>每一步開始前呼叫：整個產生過程共用同一個 scope，要把「每個請求一份」的狀態（寫入日誌、事件額度）歸零，讓每一步都像獨立的請求。</summary>
     public Action? BeginStep { get; init; }
 
-    /// <summary>「CRM 與銷售」應用程式的對照（它的模組代碼 order 等與 MES 重名，所以另放一份）；沒有開啟時是 null。</summary>
+    /// <summary>「客戶開發」應用程式的對照（它的模組代碼 order 等與生產重名，所以另放一份）；沒有開啟時是 null。</summary>
     public DemoContext? Crm { get; set; }
 
     /// <summary>共用主檔往來對象與聯絡人的對照（符號 partner/partner.name 之類）；沒有任何開啟的應用程式用到主檔時是 null。</summary>
     public DemoContext? Masters { get; set; }
 
-    /// <summary>「進銷存」應用程式的對照（模組代碼 customer、shipment 等與 MES 重名，所以另放一份）；沒有開啟時是 null。</summary>
+    /// <summary>「進銷存」應用程式的對照（模組代碼 customer、shipment 等與生產重名，所以另放一份）；沒有開啟時是 null。</summary>
     public DemoContext? Inventory { get; set; }
 
     /// <summary>「品質檢驗」範本的對照（模組代號 item、line 等與其他應用程式重名，所以另放一份）；沒有開啟時是 null。</summary>

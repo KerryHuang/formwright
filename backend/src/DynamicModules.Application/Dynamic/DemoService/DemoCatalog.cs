@@ -5,14 +5,14 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 /// <summary>Demo 資料用到的內建應用程式與情境（固定順序）。</summary>
 public static class DemoCatalog
 {
-    public const string MesAppId = "mes";
-    public const string CrmAppId = "crm-sales";
+    public const string ProductionAppId = "production";
+    public const string CrmAppId = "crm";
     public const string InventoryAppId = "inventory";
     public const string QualityInspectionAppId = "quality-inspection";
     public const string EventRegistrationAppId = "event-registration";
 
     /// <summary>Demo 開啟的內建應用程式（固定順序）。</summary>
-    public static IReadOnlyList<string> AppIds { get; } = [MesAppId, CrmAppId, InventoryAppId, QualityInspectionAppId, EventRegistrationAppId];
+    public static IReadOnlyList<string> AppIds { get; } = [ProductionAppId, CrmAppId, InventoryAppId, QualityInspectionAppId, EventRegistrationAppId];
 
     /// <summary>
     /// 情境的規劃順序（也是同一時刻步驟的執行順序）。共用主檔排第一：其他情境引用它建的往來對象與聯絡人；

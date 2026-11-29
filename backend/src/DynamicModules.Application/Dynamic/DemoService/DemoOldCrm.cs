@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
-/// Demo 的「較舊版本」CRM（套件更新設計 §11.1，T15）：從目錄版原文在 JSON 文字層推導，不另存舊套件檔（舊檔會隨目錄版演進而過期）。
+/// Demo 的「較舊版本」客戶開發（套件更新設計 §11.1，T15）：從目錄版原文在 JSON 文字層推導，不另存舊套件檔（舊檔會隨目錄版演進而過期）。
 /// 產出的文字就是 Demo 開啟的原文，也是基準。拿掉與改掉的都避開 Demo 情境與測試會用到的、被其他定義引用的代號：
 /// <list type="bullet">
 /// <item>拿掉「活動」類型的「線上」選項（升級預覽是新版新增）；</item>
@@ -19,8 +19,8 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 /// <item>往來對象貢獻的「產業」泰文標籤換成舊譯名（貢獻的只有新版改，§9.6.5 pkg1d2）。</item>
 /// </list>
 /// 共用主檔「往來對象」也以推導舊版開啟（<see cref="DerivePartner"/>）：版號減一、「地址」的泰文標籤換成舊譯名，
-/// CRM、進銷存、MES 的更新頁都出現同一段主檔（§9.6.5 pkg1d2）。
-/// 儀表板引用了 CRM 的兩份報表，所以不拿掉報表（§11.1 最後一點）。
+/// 客戶開發、進銷存、生產的更新頁都出現同一段主檔（§9.6.5 pkg1d2）。
+/// 儀表板引用了客戶開發的兩份報表，所以不拿掉報表（§11.1 最後一點）。
 /// </summary>
 public static class DemoOldCrm
 {

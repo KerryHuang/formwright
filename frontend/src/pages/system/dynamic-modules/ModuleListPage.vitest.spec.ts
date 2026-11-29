@@ -248,10 +248,10 @@ describe('ModuleListPage 同名模組加積木包名稱（ux1 #140）', () => {
   const base = { programCode: 'P', status: 'Active', version: 1 };
   const app = (zh: string) => ({ 'zh-TW': zh });
   const modules = [
-    { ...base, id: 1, key: 'crm-order', name: { 'zh-TW': '訂單' }, appName: app('CRM 與銷售') },
-    { ...base, id: 2, key: 'mes-order', name: { 'zh-TW': '訂單' }, appName: app('MES 生產製造') },
+    { ...base, id: 1, key: 'crm-order', name: { 'zh-TW': '訂單' }, appName: app('客戶開發') },
+    { ...base, id: 2, key: 'mes-order', name: { 'zh-TW': '訂單' }, appName: app('生產') },
     { ...base, id: 3, key: 'my-order', name: { 'zh-TW': '訂單' } },
-    { ...base, id: 4, key: 'mes-wo', name: { 'zh-TW': '工單' }, appName: app('MES 生產製造') },
+    { ...base, id: 4, key: 'mes-wo', name: { 'zh-TW': '工單' }, appName: app('生產') },
   ];
   beforeEach(() => {
     vi.clearAllMocks();
@@ -265,8 +265,8 @@ describe('ModuleListPage 同名模組加積木包名稱（ux1 #140）', () => {
   });
   const hint = (k: string) => q(`app-name-${k}`)?.textContent?.trim();
   const expectHints = () => {
-    expect(hint('crm-order')).toBe('CRM 與銷售');
-    expect(hint('mes-order')).toBe('MES 生產製造');
+    expect(hint('crm-order')).toBe('客戶開發');
+    expect(hint('mes-order')).toBe('生產');
     expect(hint('my-order')).toBeUndefined();
     expect(hint('mes-wo')).toBeUndefined();
   };

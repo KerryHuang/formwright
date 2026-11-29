@@ -4,7 +4,7 @@ using FluentAssertions;
 namespace DynamicModules.ApplicationTests.Dynamic;
 
 /// <summary>
-/// 四個舊範本（tests/Fixtures/templates）併入「MES 生產製造」套件（apps/mes.app.json）時沒有丟東西：
+/// 四個舊範本（tests/Fixtures/templates）併入「生產」套件（apps/production.app.json）時沒有丟東西：
 /// 每個模組、區塊、欄位（型別與設定）、選項、規則、檢視、權限逐項等價，只允許設計文件 §4.2 列出的改動（白名單）。
 /// </summary>
 public class MesMigrationEquivalenceTests
@@ -12,7 +12,7 @@ public class MesMigrationEquivalenceTests
     private static JsonNode Load(string path) => JsonNode.Parse(File.ReadAllText(path))!;
 
     // 白名單：舊範本只有 zh-TW、en-US，套件另外補了 th、vi（機器翻譯），這裡去掉再比
-    private static readonly JsonNode Mes = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "mes.app.json")));
+    private static readonly JsonNode Mes = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "production.app.json")));
 
     private static JsonNode StripAddedLocales(JsonNode node)
     {

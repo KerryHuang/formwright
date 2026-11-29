@@ -9,14 +9,14 @@ using DynamicModules.Application.Dynamic.TaskService;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「CRM 與銷售」的設計案：四筆，示範產品設計與簽核。全部走一般的建立、更新、上傳、留言、任務完成、送簽、同意指令。
+/// 「客戶開發」的設計案：四筆，示範產品設計與簽核。全部走一般的建立、更新、上傳、留言、任務完成、送簽、同意指令。
 /// <list type="bullet">
 /// <item>感測器外殼改版：走完兩輪設計與客戶確認、送簽、同意、結案（看完整歷程）。</item>
 /// <item>控制箱面板改版：停在第二輪的客戶確認中，「將設計圖交客戶確認」待辦在業務手上（現場示範送簽、同意或退回）。</item>
 /// <item>展示架結構設計：停在第一輪設計中，設計人員有「繪製設計圖」待辦，還沒有圖。</item>
 /// <item>門市燈箱改版：第一版客戶確認後送簽，主管還沒核（簽核中，停在客戶確認中；套件更新預覽示範「簽核中的單照原版本走完」，套件更新設計 §9.6.5）。</item>
 /// </list>
-/// 設計圖是程式產生的虛構示意圖（<see cref="DemoDrawings"/>）；人名、案名、需求、客戶意見全是虛構。客戶取自共用主檔的 CRM 客戶。
+/// 設計圖是程式產生的虛構示意圖（<see cref="DemoDrawings"/>）；人名、案名、需求、客戶意見全是虛構。客戶取自共用主檔的客戶開發客戶。
 /// </summary>
 public sealed class DesignCaseScenario : IDemoScenario
 {
@@ -30,7 +30,7 @@ public sealed class DesignCaseScenario : IDemoScenario
     public void Plan(DemoPlan plan)
     {
         var customers = MasterScenario.ForApp(plan, DemoCatalog.CrmAppId);
-        if (customers.Count < 3) return;   // 沒開 CRM（或主檔沒建）時沒有客戶可掛
+        if (customers.Count < 3) return;   // 沒開客戶開發（或主檔沒建）時沒有客戶可掛
 
         // 第一筆：完整歷程
         var closed = Begin(plan, "感測器外殼改版", "外殼改成鋁合金，正面加指示燈窗", customers[0], -20, out var t);

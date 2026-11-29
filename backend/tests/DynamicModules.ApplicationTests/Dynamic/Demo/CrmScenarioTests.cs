@@ -6,7 +6,7 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
-/// <summary>Demo 預設開啟的「CRM 與銷售」：資料量、六個階段、各種報價狀態、部分轉換，以及 Demo 帳號靠既有群組就能走完流程。</summary>
+/// <summary>Demo 預設開啟的「客戶開發」：資料量、六個階段、各種報價狀態、部分轉換，以及 Demo 帳號靠既有群組就能走完流程。</summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class CrmScenarioTests(DemoGeneratedFixture fx)
 {

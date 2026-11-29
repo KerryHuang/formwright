@@ -110,7 +110,7 @@ public class AppTemplateKindTests : IDisposable
 
         var list = JsonDocument.Parse(await _admin.GetStringAsync($"{Base}/apps/packages")).RootElement.EnumerateArray().ToList();
         Prop(list.Single(x => Prop(x, "id") == "tpl-a"), "kind").Should().Be("template");
-        Prop(list.First(x => Prop(x, "id") == "crm-sales"), "kind").Should().Be("app");
+        Prop(list.First(x => Prop(x, "id") == "crm"), "kind").Should().Be("app");
         Prop(JsonDocument.Parse(await _admin.GetStringAsync($"{Base}/apps/packages/tpl-a")).RootElement, "kind").Should().Be("template");
     }
 
@@ -289,7 +289,7 @@ public class AppTemplateKindTests : IDisposable
         var res = await _admin.PostAsJsonAsync($"{Base}/apps/packages/tpl-r/preview", new { });
         var dep = JsonDocument.Parse(await Body(res)).RootElement.GetProperty("missingDependencies").EnumerateArray().Single();
         Prop(dep, "reason").Should().Be("notInstalled");
-        Prop(dep, "appId").Should().Be("crm-sales");
+        Prop(dep, "appId").Should().Be("crm");
         JsonDocument.Parse(await Body(res)).RootElement.GetProperty("canOpen").GetBoolean().Should().BeFalse();
     }
 
@@ -319,19 +319,19 @@ public class AppTemplateKindTests : IDisposable
     public async Task ClosingRequiredApp_CascadesToTemplate_TP17()
     {
         (await ImportAsync(AppTestPackagesTemplate.TplR)).StatusCode.Should().Be(HttpStatusCode.Created);
-        var crm = await OpenAppPackage("crm-sales");
+        var crm = await OpenAppPackage("crm");
         crm.StatusCode.Should().Be(HttpStatusCode.Created, await Body(crm));
         var open = await _admin.PostAsJsonAsync($"{Base}/apps/packages/tpl-r/open",
             new { groupMap = new Dictionary<string, object> { ["staff"] = new { mode = "create" } } });
         open.StatusCode.Should().Be(HttpStatusCode.Created, await Body(open));
 
-        var blocked = await _admin.PostAsJsonAsync($"{Base}/apps/crm-sales/close", new { cascade = false });
+        var blocked = await _admin.PostAsJsonAsync($"{Base}/apps/crm/close", new { cascade = false });
         blocked.StatusCode.Should().Be(HttpStatusCode.Conflict);
         JsonDocument.Parse(await Body(blocked)).RootElement.GetProperty("dependents").EnumerateArray().Select(d => d.GetString()).Should().Contain("tpl-r");
 
-        (await _admin.PostAsJsonAsync($"{Base}/apps/crm-sales/close", new { cascade = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.PostAsJsonAsync($"{Base}/apps/crm/close", new { cascade = true })).StatusCode.Should().Be(HttpStatusCode.OK);
         StatusOf("tpl-r").Should().Be(AppStatus.Closed);
-        StatusOf("crm-sales").Should().Be(AppStatus.Closed);
+        StatusOf("crm").Should().Be(AppStatus.Closed);
     }
 
     private async Task<HttpResponseMessage> DeleteApp(string key, int purged) => await _admin.DeleteAsync($"{Base}/apps/{key}?purged={purged}");

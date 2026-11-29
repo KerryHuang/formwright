@@ -6,7 +6,7 @@ using FluentAssertions;
 namespace DynamicModules.ApplicationTests.Dynamic;
 
 /// <summary>
-/// 內建 crm-sales、inventory 的簽核流程在 i3c 從格式 8 的關卡改寫成格式 10 的流程圖（名稱多語設計 §24.1 第 11 點）：
+/// 內建 crm、inventory 的簽核流程在 i3c 從格式 8 的關卡改寫成格式 10 的流程圖（名稱多語設計 §24.1 第 11 點）：
 /// 舊版（a297325a 的 app.json 原文，複製在下面）經 <see cref="AppApprovalFlowCodec.AsGraph"/> 的結果，要等於現在檔案讀進來的 nodes、edges，
 /// 日後手改 JSON 不會悄悄和「格式 8 開啟時轉出來的定義」分岔（i3c 審查 🟡6）。
 /// </summary>
@@ -21,7 +21,7 @@ public class BuiltInFlowGraphEquivalenceTests
         """;
 
     [Theory]
-    [InlineData("crm-sales", CrmSalesFormat8Flows)]
+    [InlineData("crm", CrmSalesFormat8Flows)]
     [InlineData("inventory", InventoryFormat8Flows)]
     public void Format8StagesAsGraph_EqualsTheFormat10File(string id, string format8Flows)
     {

@@ -37,9 +37,9 @@ public class ItemMasterTests : IDisposable
 
     private static readonly Dictionary<string, (string Code, string? Group)[]> DefaultMap = new()
     {
-        ["crm-sales"] = [("sales", "sales"), ("manager", "sales-manager"), ("designer", null)],
+        ["crm"] = [("sales", "sales"), ("manager", "sales-manager"), ("designer", null)],
         ["inventory"] = [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "design")],
-        ["mes"] = [("sales", "floor"), ("salesManager", "qa"), ("planner", "planner"), ("floor", null), ("maint", null), ("qa", null)]
+        ["production"] = [("sales", "floor"), ("salesManager", "qa"), ("planner", "planner"), ("floor", null), ("maint", null), ("qa", null)]
     };
 
     private async Task Open(string id, params (string Code, string? Group)[] map)
@@ -163,8 +163,8 @@ public class ItemMasterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("crm-sales")]
-    [InlineData("mes")]
+    [InlineData("crm")]
+    [InlineData("production")]
     public async Task P0_1_ItemMaster_AlsoOpensWithCrmOrMesAlone(string package)
     {
         await Open(package);
@@ -174,9 +174,9 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_2_OldProductAndItemModules_AreGone()
     {
-        await Open("crm-sales");
+        await Open("crm");
         await Open("inventory");
-        await Open("mes");
+        await Open("production");
 
         foreach (var key in new[] { "crm-product", "inv-item" })
             (await _admin.GetAsync($"{Base}/modules/{key}")).StatusCode.Should().Be(HttpStatusCode.NotFound, key);
@@ -249,7 +249,7 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_7_PriceAndCost_FillSeparately()
     {
-        await Open("crm-sales");
+        await Open("crm");
         await Open("inventory");
         var item = await PartAsync(price: 100, cost: 60);
         var warehouse = await WarehouseAsync();
@@ -346,7 +346,7 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_12_SalesAndPurchase_CanPickServiceItems()
     {
-        await Open("crm-sales");
+        await Open("crm");
         await Open("inventory");
         var service = await ServiceAsync();
 
@@ -376,8 +376,8 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_13_SalesCannotSeeCost()
     {
-        await Open("crm-sales");
-        await Open("mes");
+        await Open("crm");
+        await Open("production");
         var item = await PartAsync(price: 100, cost: 60);
         var cost = await CostKey();
 
@@ -397,15 +397,15 @@ public class ItemMasterTests : IDisposable
         var mesSales = await ExportItems("floor01");
         mesSales.Status.Should().Be(HttpStatusCode.OK, mesSales.Body);
         mesSales.Body.Should().Contain("參考售價").And.NotContain("進價");
-        (await ExportItems("sales01")).Status.Should().Be(HttpStatusCode.Forbidden, "CRM 業務原本就沒有匯出權");
+        (await ExportItems("sales01")).Status.Should().Be(HttpStatusCode.Forbidden, "客戶開發業務原本就沒有匯出權");
     }
 
     [Fact]
     public async Task P0_14_ItemPermissions()
     {
-        await Open("crm-sales");
+        await Open("crm");
         await Open("inventory");
-        await Open("mes");
+        await Open("production");
         var item = await PartAsync();
         var f = await FieldsByLabel(_admin, ItemModule);
 
@@ -428,7 +428,7 @@ public class ItemMasterTests : IDisposable
     /// <summary>g1 是群組「業務」（sales01），同時對應 CRM sales 與進銷存 buyer。</summary>
     private async Task OpenWithOneGroupForBoth()
     {
-        await Open("crm-sales");
+        await Open("crm");
         await Open("inventory", ("buyer", "sales"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", null));
     }
 
@@ -448,13 +448,13 @@ public class ItemMasterTests : IDisposable
         await OpenWithOneGroupForBoth();
         var item = await PartAsync(cost: 60);
 
-        var close = await _admin.PostAsJsonAsync($"{Apps}/crm-sales/close", new { cascade = false });
+        var close = await _admin.PostAsJsonAsync($"{Apps}/crm/close", new { cascade = false });
         close.StatusCode.Should().Be(HttpStatusCode.OK, await close.Content.ReadAsStringAsync());
         (await SeesCost("sales01", item)).Should().BeFalse("收緊不因關閉而放寬");
 
-        var preview = await JsonOf(await _admin.DeleteAsync($"{Apps}/crm-sales?purged=-1"));
+        var preview = await JsonOf(await _admin.DeleteAsync($"{Apps}/crm?purged=-1"));
         preview.GetProperty("canDelete").GetBoolean().Should().BeTrue(preview.ToString());
-        var deleted = await _admin.DeleteAsync($"{Apps}/crm-sales?purged={preview.GetProperty("purgedTotal").GetInt32()}");
+        var deleted = await _admin.DeleteAsync($"{Apps}/crm?purged={preview.GetProperty("purgedTotal").GetInt32()}");
         deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync() + LastError());
 
         Num(await Get(As("sales01"), item), await CostKey()).Should().Be(60m);

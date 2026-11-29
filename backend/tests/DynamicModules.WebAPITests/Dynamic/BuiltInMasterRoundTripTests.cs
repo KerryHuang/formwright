@@ -16,7 +16,7 @@ public class BuiltInMasterRoundTripTests
 
     private static async Task<long> OpenCrmAndAddABaseFieldAsync(SharedMasterRig rig)
     {
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         return await rig.AddDesignerFieldAsync(Partner, rig.BlockId("partner", "partner.main"), "text", "官網");
     }
 
@@ -60,7 +60,7 @@ public class BuiltInMasterRoundTripTests
         await rig.ImportMergeOkAsync(exported.GetRawText()); // 同 id 的內建主檔存在：合併成一份匯入的定義（source = imported）
         (await ApiTestKit.JsonOf(await rig.Admin.GetAsync($"{SharedMasterRig.Apps}/packages"))).EnumerateArray()
             .Select(p => p.GetProperty("id").GetString()).Should().NotContain("partner", "主檔仍不在可開啟清單");
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
 
         rig.Blocks(Partner).Should().BeEquivalentTo(original, o => o.WithStrictOrdering(), "開啟 CRM 用的是匯入的那份往來對象");
         rig.Blocks(Partner)[0].Fields.Should().ContainSingle(f => f.StartsWith("官網:"));
@@ -108,7 +108,7 @@ public class BuiltInMasterRoundTripTests
         using var rig = new SharedMasterRig();
         var (_, original) = await ImportAnOlderMergedPartnerAsync(rig);
 
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
 
         rig.Blocks(Partner).Should().BeEquivalentTo(original, o => o.WithStrictOrdering(), "開啟、自動開啟主檔用匯入的合併副本，不比版號");
         rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").Source).Should().Be("imported");
@@ -130,7 +130,7 @@ public class BuiltInMasterRoundTripTests
         }
 
         await rig.ImportMergeOkAsync(stripped.ToJsonString());
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
 
         rig.Blocks(Partner)[0].Fields.Should().ContainSingle(f => f.StartsWith("官網:"), "合併底稿是客戶那份，不是內建");
         rig.Blocks(Partner).Should().BeEquivalentTo(original, o => o.WithStrictOrdering());
@@ -143,15 +143,15 @@ public class BuiltInMasterRoundTripTests
     {
         using var rig = new SharedMasterRig();
         await ImportAnOlderMergedPartnerAsync(rig);
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion).Should().Be(OlderThanBuiltIn);
 
         var list = await ApiTestKit.JsonOf(await rig.Admin.GetAsync($"{SharedMasterRig.Apps}/packages"));
-        var hint = list.EnumerateArray().Single(p => p.GetProperty("id").GetString() == "crm-sales").GetProperty("upgrade");
+        var hint = list.EnumerateArray().Single(p => p.GetProperty("id").GetString() == "crm").GetProperty("upgrade");
         hint.GetProperty("masters").EnumerateArray().Select(m => (m.GetProperty("id").GetString(), m.GetProperty("toVersion").GetString()))
             .Should().Contain(("partner", BuiltInPartnerVersion(rig)));
 
-        var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm-sales/upgrade/preview", new { });
+        var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade/preview", new { });
         res.StatusCode.Should().Be(System.Net.HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var preview = await ApiTestKit.JsonOf(res);
         var master = preview.GetProperty("masters").EnumerateArray().Single(m => m.GetProperty("id").GetString() == "partner");

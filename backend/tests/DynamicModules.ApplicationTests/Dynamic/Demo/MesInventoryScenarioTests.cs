@@ -45,16 +45,16 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
 
-        var counts = await StatusCounts("mes-workorder");
+        var counts = await StatusCounts("prod-workorder");
         counts.Keys.Should().Contain(["草稿", "已發放", "生產中", "暫停", "完工", "已取消"]);
 
-        var workOrders = await fx.Records("mes-workorder");
-        var completed = await fx.Key("mes-workorder", "已完工量");
-        var qty = await fx.Key("mes-workorder", "工令數量");
-        var shipped = await fx.Key("mes-workorder", "已出貨量");
-        var doneLabel = (await fx.Module("mes-workorder")).Blocks.SelectMany(b => b.Fields).Single(f => f.Label.Resolve("zh-TW") == "狀態")
+        var workOrders = await fx.Records("prod-workorder");
+        var completed = await fx.Key("prod-workorder", "已完工量");
+        var qty = await fx.Key("prod-workorder", "工令數量");
+        var shipped = await fx.Key("prod-workorder", "已出貨量");
+        var doneLabel = (await fx.Module("prod-workorder")).Blocks.SelectMany(b => b.Fields).Single(f => f.Label.Resolve("zh-TW") == "狀態")
             .Options.Single(o => o.Label.Resolve("zh-TW") == "完工").Value;
-        var status = await fx.Key("mes-workorder", "狀態");
+        var status = await fx.Key("prod-workorder", "狀態");
         var done = workOrders.Where(w => DemoGeneratedFixture.Text(w, status) == doneLabel).ToList();
         done.Should().NotBeEmpty();
         foreach (var w in done)
@@ -71,14 +71,14 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
 
-        var reverses = await fx.Key("mes-report", "沖銷對象");
-        (await fx.Records("mes-report")).Count(r => Ref(r, reverses) is not null).Should().Be(1);
+        var reverses = await fx.Key("prod-report", "沖銷對象");
+        (await fx.Records("prod-report")).Count(r => Ref(r, reverses) is not null).Should().Be(1);
 
-        var due = await fx.Key("mes-workorder", "交期");
-        var status = await fx.Key("mes-workorder", "狀態");
-        var open = (await fx.Module("mes-workorder")).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == status).Options
+        var due = await fx.Key("prod-workorder", "交期");
+        var status = await fx.Key("prod-workorder", "狀態");
+        var open = (await fx.Module("prod-workorder")).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == status).Options
             .Where(o => o.Label.Resolve("zh-TW") is "已發放" or "生產中" or "暫停").Select(o => o.Value).ToHashSet();
-        (await fx.Records("mes-workorder")).Count(w => open.Contains(DemoGeneratedFixture.Text(w, status)!)
+        (await fx.Records("prod-workorder")).Count(w => open.Contains(DemoGeneratedFixture.Text(w, status)!)
                                                       && DemoDb.Date(DemoGeneratedFixture.Text(w, due)) < DemoTestHost.Today)
             .Should().BeGreaterThanOrEqualTo(1);
     }

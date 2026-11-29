@@ -37,7 +37,7 @@ public class UpgradeDependencyRulesTests
     [Fact]
     public void ApprovalFlow_DependsOnTargetAndRejectStates()
     {
-        var items = Items("crm-sales");
+        var items = Items("crm");
         var flow = items["approvalFlow:crm-design-case-review"];
         UpgradeItems.References(flow, items["state:design-case.manager-review"]).Should().BeTrue();
         UpgradeItems.References(flow, items["state:design-case.designing"]).Should().BeTrue();
@@ -69,8 +69,8 @@ public class UpgradeDependencyRulesTests
     [Fact]
     public void ApprovalFlow_ApproversAreASeparateProperty()
     {
-        var before = Items("crm-sales")["approvalFlow:crm-design-case-review"];
-        var after = Items("crm-sales", p =>
+        var before = Items("crm")["approvalFlow:crm-design-case-review"];
+        var after = Items("crm", p =>
         {
             var flow = p["approvalFlows"]!.AsArray().First(f => (string?)f!["code"] == "crm-design-case-review")!;
             flow["nodes"]!.AsArray().First(n => (string?)n!["kind"] == "approval")!["approvers"]!["level"] = 2;

@@ -26,34 +26,34 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     private static readonly Dictionary<string, (bool Contacts, string[] Creators, int FromDay)> Needs = new()
     {
         [DemoCatalog.CrmAppId] = (true, ["sales01", "sales02"], -80),
-        [DemoCatalog.MesAppId] = (false, ["manager01"], -95),
+        [DemoCatalog.ProductionAppId] = (false, ["manager01"], -95),
         [DemoCatalog.InventoryAppId] = (true, ["buyer01"], -100)
     };
 
     /// <summary>
-    /// 負責人（只有一位使用者）：橫跨 CRM 或 MES 的公司由業務輪流負責（CRM 的「負責業務」與 MES 的「客戶業務窗口」是同一個欄位）；
+    /// 負責人（只有一位使用者）：橫跨客戶開發或生產的公司由業務輪流負責（客戶開發的「負責業務」與生產的「客戶業務窗口」是同一個欄位）；
     /// 只有進銷存用的公司，客戶由進銷存主管、供應商由採購人員負責。
     /// </summary>
     private static readonly string[] SalesOwners = ["sales01", "sales02"];
     private const string InventoryCustomerOwner = "ops01", InventorySupplierOwner = "buyer01";
 
     /// <summary>
-    /// 公司：每家列出用它的應用程式（只有其中一個開啟，就會建立）。共 18 家：CRM 的十家客戶（其中一家也是供應商）；
-    /// 前四家同時是 MES 與進銷存的客戶（同一筆往來對象，角色合併）；MES 另有四家自己的客戶，
+    /// 公司：每家列出用它的應用程式（只有其中一個開啟，就會建立）。共 18 家：客戶開發的十家客戶（其中一家也是供應商）；
+    /// 前四家同時是生產與進銷存的客戶（同一筆往來對象，角色合併）；生產另有四家自己的客戶，
     /// 進銷存另有三家供應商與一家客戶。進銷存的公司各帶一位聯絡人（沿用原本「聯絡人」文字欄位的稱呼）。
     /// 每個應用程式的公司順序就是這張表的順序。
     /// </summary>
     private static readonly (string Name, string Role, string[] Apps, string? Contact)[] Companies =
     [
-        ("晨曦機械", "customer", [DemoCatalog.CrmAppId, DemoCatalog.MesAppId, DemoCatalog.InventoryAppId], "張經理"),
-        ("遠見電子", "customer", [DemoCatalog.CrmAppId, DemoCatalog.MesAppId, DemoCatalog.InventoryAppId], "李小姐"),
-        ("新航物流", "customer", [DemoCatalog.CrmAppId, DemoCatalog.MesAppId, DemoCatalog.InventoryAppId], "吳先生"),
-        ("綠野食品", "customer", [DemoCatalog.CrmAppId, DemoCatalog.MesAppId, DemoCatalog.InventoryAppId], "鄭小姐"),
+        ("晨曦機械", "customer", [DemoCatalog.CrmAppId, DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId], "張經理"),
+        ("遠見電子", "customer", [DemoCatalog.CrmAppId, DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId], "李小姐"),
+        ("新航物流", "customer", [DemoCatalog.CrmAppId, DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId], "吳先生"),
+        ("綠野食品", "customer", [DemoCatalog.CrmAppId, DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId], "鄭小姐"),
         ("恆展工業", "both", [DemoCatalog.CrmAppId], null), ("藍海貿易", "customer", [DemoCatalog.CrmAppId], null),
         ("巨峰營造", "customer", [DemoCatalog.CrmAppId], null), ("明日設計", "customer", [DemoCatalog.CrmAppId], null),
         ("安泰五金", "customer", [DemoCatalog.CrmAppId], null), ("雲端製造", "customer", [DemoCatalog.CrmAppId], null),
-        ("嵐岳精密", "customer", [DemoCatalog.MesAppId], null), ("恆川機械", "customer", [DemoCatalog.MesAppId], null),
-        ("曜陽電子", "customer", [DemoCatalog.MesAppId], null), ("岳峰精機", "customer", [DemoCatalog.MesAppId], null),
+        ("嵐岳精密", "customer", [DemoCatalog.ProductionAppId], null), ("恆川機械", "customer", [DemoCatalog.ProductionAppId], null),
+        ("曜陽電子", "customer", [DemoCatalog.ProductionAppId], null), ("岳峰精機", "customer", [DemoCatalog.ProductionAppId], null),
         ("昌盛鋼鐵", "supplier", [DemoCatalog.InventoryAppId], "林經理"), ("宏達五金", "supplier", [DemoCatalog.InventoryAppId], "陳小姐"),
         ("精工材料", "supplier", [DemoCatalog.InventoryAppId], "王先生"),
         ("恆久工業", "customer", [DemoCatalog.InventoryAppId], "黃經理")
@@ -63,7 +63,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     private static readonly string[] GivenNames = ["怡君", "家豪", "雅婷", "志明", "淑芬", "建宏", "佩珊", "俊傑", "美玲", "宗翰"];
     private static readonly string[] Titles = ["採購經理", "工廠廠長", "資訊主管", "業務窗口", "財務主管"];
 
-    /// <summary>換過公司的 CRM 聯絡人：聯絡人序號 → 前一家公司的序號（任職經歷兩筆以上）。第 7 位待過兩家。</summary>
+    /// <summary>換過公司的客戶開發聯絡人：聯絡人序號 → 前一家公司的序號（任職經歷兩筆以上）。第 7 位待過兩家。</summary>
     private static readonly Dictionary<int, int[]> FormerCompanies = new() { [2] = [5], [4] = [8], [7] = [0, 3] };
 
     /// <summary>
@@ -72,14 +72,14 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     /// </summary>
     private static readonly (string App, string Creator, int FromDay)[] ItemCreators =
     [
-        (DemoCatalog.InventoryAppId, "ops01", -90), (DemoCatalog.MesAppId, "planner01", -90), (DemoCatalog.CrmAppId, "manager01", -77)
+        (DemoCatalog.InventoryAppId, "ops01", -90), (DemoCatalog.ProductionAppId, "planner01", -90), (DemoCatalog.CrmAppId, "manager01", -77)
     ];
 
     private const string ClassicStyleNo = "ST-001", ClassicStyleName = "經典款";
 
     private static readonly string[] Stock = [DemoCatalog.InventoryAppId];
     private static readonly string[] Sold = [DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId];
-    private static readonly string[] Made = [DemoCatalog.MesAppId, DemoCatalog.InventoryAppId];
+    private static readonly string[] Made = [DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId];
 
     /// <summary>
     /// 品項：分類是成品的實物自製、其他實物外購、服務不設供應方式。<c>Price</c> 是參考售價、<c>Cost</c> 是進價（採購明細帶它）；
@@ -145,7 +145,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             var k = perApp[primary] = perApp.GetValueOrDefault(primary) + 1;
             var (_, creators, fromDay) = Needs[primary];
             var n = i;
-            var owner = active.Any(a => a is DemoCatalog.CrmAppId or DemoCatalog.MesAppId) ? SalesOwners[salesOwned++ % SalesOwners.Length]
+            var owner = active.Any(a => a is DemoCatalog.CrmAppId or DemoCatalog.ProductionAppId) ? SalesOwners[salesOwned++ % SalesOwners.Length]
                 : role == "supplier" ? InventorySupplierOwner : InventoryCustomerOwner;
             var record = plan.Create(PartnerModule, plan.At(today.AddDays(fromDay + k - 1)), creators[(k - 1) % creators.Length], $"往來對象 {name} 建立", ctx =>
             {
@@ -166,7 +166,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             partners[i] = record;
         }
 
-        // ---- 帶聯絡人的公司（進銷存）：一家一位，任職經歷只有目前這一家；橫跨 CRM 的公司另有 CRM 的聯絡人 ----
+        // ---- 帶聯絡人的公司（進銷存）：一家一位，任職經歷只有目前這一家；橫跨客戶開發的公司另有客戶開發的聯絡人 ----
         var stock = Needs[DemoCatalog.InventoryAppId];
         foreach (var (i, partner) in partners.Where(p => Companies[p.Key].Contact is not null && apps.Contains(DemoCatalog.InventoryAppId) && stock.Contacts))
         {
@@ -190,7 +190,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         PlanItems(plan, apps);
     }
 
-    /// <summary>CRM 的聯絡人：掛在 CRM 的客戶公司下；幾位換過公司，任職經歷有兩筆以上。</summary>
+    /// <summary>客戶開發的聯絡人：掛在客戶開發的客戶公司下；幾位換過公司，任職經歷有兩筆以上。</summary>
     private static void PlanCrmContacts(DemoPlan plan, IReadOnlyDictionary<int, DemoRecord> partners)
     {
         var today = plan.Today;

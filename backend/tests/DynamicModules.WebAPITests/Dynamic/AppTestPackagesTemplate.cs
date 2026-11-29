@@ -36,13 +36,13 @@ internal static class AppTestPackagesTemplate
         }
         """;
 
-    /// <summary>範本 tpl-r：requires.apps crm-sales，有欄位參照 CRM 的 opportunity。</summary>
+    /// <summary>範本 tpl-r：requires.apps crm，有欄位參照 CRM 的 opportunity。</summary>
     public static readonly string TplR = $$"""
         {
           "format": "formwright-app", "formatVersion": 8,
           "manifest": {
             "id": "tpl-r", "kind": "template", "version": "1.0.0", "name": { "zh-TW": "範本乙（測試）" },
-            "requires": { "apps": [ { "id": "crm-sales", "modules": ["opportunity"] } ], "entities": [] }
+            "requires": { "apps": [ { "id": "crm", "modules": ["opportunity"] } ], "entities": [] }
           },
           "groups": [ { "code": "staff", "name": { "zh-TW": "人員" } } ],
           "modules": [
@@ -50,7 +50,7 @@ internal static class AppTestPackagesTemplate
               "blocks": [ { "code": "main", "label": { "zh-TW": "表頭" }, "fields": [
                 { "code": "no", "type": "text", "label": { "zh-TW": "單號" }, "config": { "required": true } },
                 { "code": "opportunity", "type": "reference", "label": { "zh-TW": "商機" },
-                  "config": { "onDelete": "restrict", "refTarget": { "kind": "module", "key": "opportunity", "app": "crm-sales" } } }
+                  "config": { "onDelete": "restrict", "refTarget": { "kind": "module", "key": "opportunity", "app": "crm" } } }
               ] } ],
               "permissions": [ { "group": "staff", "scope": "all", "privileges": {{AllPerms}} } ] }
           ]

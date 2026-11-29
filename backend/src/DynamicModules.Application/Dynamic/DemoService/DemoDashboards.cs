@@ -12,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 public static class DemoDashboards
 {
     /// <summary>繁中名稱（衝突檢查用）。</summary>
-    public const string Sales = "業務儀表板", Equipment = "設備與保養儀表板", Quality = "品質儀表板", Crm = "CRM 儀表板",
+    public const string Sales = "業務儀表板", Equipment = "設備與保養儀表板", Quality = "品質儀表板", Crm = "客戶開發儀表板",
         Production = "生產儀表板", Inventory = "進銷存儀表板";
 
     /// <param name="ReportName">引用的報表繁中名稱（<see cref="DemoReports.Spec.Name"/> 或套件報表的名稱）；是引用鍵，不顯示。</param>
@@ -60,13 +60,13 @@ public static class DemoDashboards
             new("近 60 天重大異常（依類型）", "bar", 8, 0, 4, 4, Plain, null),
             new("近 3 個月品質異常筆數趨勢", "line", 0, 2, 4, 4, Plain, null),
         ]),
-        // 引用「CRM 與銷售」套件自帶的兩份報表（名稱以套件為準）
-        new(DemoText.Of(Crm, "CRM dashboard", "แดชบอร์ด CRM", "Bảng điều khiển CRM"), ["sales-manager", "sales", "mis"],
+        // 引用「客戶開發」套件自帶的兩份報表（名稱以套件為準）
+        new(DemoText.Of(Crm, "Customer Development dashboard", "แดชบอร์ดพัฒนาลูกค้า", "Bảng điều khiển Phát triển khách hàng"), ["sales-manager", "sales", "mis"],
         [
             new("商機階段分布", "donut", 0, 0, 5, 4, Plain, null),
             new("各業務訂單金額（未稅）", "bar", 5, 0, 7, 4, Plain, null),
         ]),
-        // 引用「MES 生產製造」「進銷存」套件自帶的報表
+        // 引用「生產」「進銷存」套件自帶的報表
         new(DemoText.Of(Production, "Production dashboard", "แดชบอร์ดการผลิต", "Bảng điều khiển sản xuất"), ["planner", "floor", "mis"],
         [
             new("工令狀態分布", "donut", 0, 0, 4, 4, Plain, null),

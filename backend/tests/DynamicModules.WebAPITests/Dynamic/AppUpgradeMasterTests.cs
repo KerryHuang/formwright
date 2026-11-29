@@ -21,7 +21,7 @@ public class AppUpgradeMasterTests
     private const string Partner = BuiltInMasterTests.Partner;
     private const string Older = "1.0.0";
 
-    private static async Task<JsonElement> PreviewAsync(SharedMasterRig rig, string key = "crm-sales", object? body = null)
+    private static async Task<JsonElement> PreviewAsync(SharedMasterRig rig, string key = "crm", object? body = null)
     {
         var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{key}/upgrade/preview", body ?? new { });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
@@ -43,7 +43,7 @@ public class AppUpgradeMasterTests
     public async Task MergedCopy_CustomerFieldIsNotInTheCandidate_A68()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         await rig.AddDesignerFieldAsync(Partner, rig.BlockId("partner", "partner.main"), "text", "統編備註");
         await rig.ImportMergeOkAsync((await rig.ExportAsync("partner")).Package.GetRawText());
         MakeMasterOlder(rig);
@@ -80,7 +80,7 @@ public class AppUpgradeMasterTests
     });
 
     private static Task<HttpResponseMessage> ApplyAsync(SharedMasterRig rig, JsonElement preview, string[] items, object masters) =>
-        rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm-sales/upgrade",
+        rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade",
             new { token = preview.GetProperty("token").GetString(), items, masters });
 
     private static string Category(JsonElement section, string id) =>
@@ -94,10 +94,10 @@ public class AppUpgradeMasterTests
     public async Task OnlyTheMasterHasANewVersion_AppliesTheMasterAlone_A46_A70()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         await rig.OpenOkAsync("inventory", new { groupMap = new Dictionary<string, object>() });
-        var crmBaseline = rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "crm-sales").Id).PackageJson);
-        var crmVersion = rig.Db(db => db.Set<App>().Single(a => a.Key == "crm-sales").PackageVersion);
+        var crmBaseline = rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "crm").Id).PackageJson);
+        var crmVersion = rig.Db(db => db.Set<App>().Single(a => a.Key == "crm").PackageVersion);
         OlderPartner(rig);
 
         var preview = await PreviewAsync(rig);
@@ -110,7 +110,7 @@ public class AppUpgradeMasterTests
 
         var res = await ApplyAsync(rig, preview, [], new Dictionary<string, string[]> { ["partner"] = ["field:partner.taxId"] });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        (await JsonOf(res)).GetProperty("key").GetString().Should().Be("crm-sales", "回 AppResponse（同開啟）");
+        (await JsonOf(res)).GetProperty("key").GetString().Should().Be("crm", "回 AppResponse（同開啟）");
 
         var builtIn = rig.App.Services.GetRequiredService<AppCatalog>().BuiltIns.Single(p => p.Manifest.Id == "partner").Manifest.Version;
         rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion).Should().Be(builtIn);
@@ -120,8 +120,8 @@ public class AppUpgradeMasterTests
         var taxField = rig.Db(db => db.Set<AppField>().Single(x => x.Name == "partner.taxId").FieldId);
         rig.Db(db => db.Set<Field>().Single(f => f.Id == taxField).LabelI18n.Resolve("th"))
             .Should().NotBe(OldThai);
-        rig.Db(db => db.Set<App>().Single(a => a.Key == "crm-sales").PackageVersion).Should().Be(crmVersion);
-        rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "crm-sales").Id).PackageJson).Should().Be(crmBaseline);
+        rig.Db(db => db.Set<App>().Single(a => a.Key == "crm").PackageVersion).Should().Be(crmVersion);
+        rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "crm").Id).PackageJson).Should().Be(crmBaseline);
 
         var inventory = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/inventory/upgrade/preview", new { });
         inventory.StatusCode.Should().Be(HttpStatusCode.Conflict, "主檔已前進，進銷存的更新頁不再列往來對象");
@@ -130,7 +130,7 @@ public class AppUpgradeMasterTests
         audits.Should().HaveCount(2);
         audits.Select(a => a.RequestId).Distinct().Should().ContainSingle("同一個請求");
         string Text(string target) => System.Text.RegularExpressions.Regex.Unescape(audits.Single(a => a.TargetId == target).SummaryJson!);
-        Text("crm-sales").Should().Contain($"{crmVersion} → {crmVersion}", "CRM 那筆 from 等於 to").And.Contain("\"applied\":1", "只算主檔的套用數");
+        Text("crm").Should().Contain($"{crmVersion} → {crmVersion}", "CRM 那筆 from 等於 to").And.Contain("\"applied\":1", "只算主檔的套用數");
         Text("partner").Should().Contain($"{Older} → {builtIn}").And.Contain("field:partner.taxId", "主檔那筆帶逐項明細");
     }
 
@@ -139,7 +139,7 @@ public class AppUpgradeMasterTests
     public async Task MastersBody_IsValidatedPerMaster_A69()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         OlderPartner(rig);
         // 客戶自己改了電話的繁中標籤：只有客戶改，不能勾
         rig.Db(db =>
@@ -165,12 +165,12 @@ public class AppUpgradeMasterTests
     public async Task MasterGroupMap_ChangingAMappedCode_Is400_A48()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         OlderPartner(rig);
         var mapped = rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "partner").Id).GroupMapJson);
         if (!mapped.Contains("\"steward\":null"))
         {
-            var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm-sales/upgrade/preview",
+            var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade/preview",
                 new { masterGroupMap = new { partner = new Dictionary<string, object> { ["steward"] = new { mode = "create" } } } });
             res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             (await res.Content.ReadAsStringAsync()).Should().Contain("masterGroupMap.partner.steward");
@@ -178,7 +178,7 @@ public class AppUpgradeMasterTests
         else
         {
             // 開啟時略過的代號可以在新物件用得到時改；改成指向不存在的群組一樣 400
-            var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm-sales/upgrade/preview",
+            var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade/preview",
                 new { masterGroupMap = new { partner = new Dictionary<string, object> { ["steward"] = new { mode = "map", groupId = 999999 } } } });
             res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             (await res.Content.ReadAsStringAsync()).Should().Contain("masterGroupMap.partner.steward");
@@ -192,7 +192,7 @@ public class AppUpgradeMasterTests
     public async Task MasterAppliedFromAnotherApp_OldTokenIsStale_A3b()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         await rig.OpenOkAsync("inventory", new { groupMap = new Dictionary<string, object>() });
         OlderPartner(rig);
         var crm = await PreviewAsync(rig);
@@ -217,7 +217,7 @@ public class AppUpgradeMasterTests
     public async Task MasterGroupMap_NewCodeMapped_IsRecordedInTheBaseline_A48()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         OlderPartner(rig);
         // 舊版沒有 steward 這個群組代號：從主檔基準的對應拿掉，新版的它就是新代號
         rig.Db(db =>
@@ -232,7 +232,7 @@ public class AppUpgradeMasterTests
         var preview = await PreviewAsync(rig, body: body);
         MasterOf(preview).GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("code").GetString()).Should().Contain("steward");
 
-        var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm-sales/upgrade", new
+        var res = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/crm/upgrade", new
         {
             token = preview.GetProperty("token").GetString(), items = Array.Empty<string>(),
             masters = new Dictionary<string, string[]> { ["partner"] = ["field:partner.taxId"] }, body.masterGroupMap
@@ -250,7 +250,7 @@ public class AppUpgradeMasterTests
     public async Task SkippedMasterItem_NeededByTheApp_IsListedAndCanBeTakenBack_A71()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         const string Skip = "field:partner.address", Dep = "master:partner/field:partner.address";
         SkipAddress(rig);
         var partnerVersion = rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion);
@@ -284,7 +284,7 @@ public class AppUpgradeMasterTests
         rig.Db(db =>
         {
             var partner = db.Set<App>().Single(a => a.Key == "partner");
-            var crm = db.Set<App>().Single(a => a.Key == "crm-sales");
+            var crm = db.Set<App>().Single(a => a.Key == "crm");
             var address = db.Set<AppField>().Single(f => f.AppId == partner.Id && f.Name == "partner.address");
             var addressId = address.FieldId;
             var customerId = db.Set<AppField>().Single(f => f.AppId == crm.Id && f.Name == "quote.customer").FieldId;
@@ -311,7 +311,7 @@ public class AppUpgradeMasterTests
     public async Task SkippedOnlyMaster_DoesNotCreateGroups_S3()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         SkipAddress(rig);
         rig.Db(db =>
         {
@@ -338,7 +338,7 @@ public class AppUpgradeMasterTests
     public async Task MergedCopy_ApplyRewritesTheCopy_AndReopenKeepsTheCustomerField_A49_A68()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         await rig.AddDesignerFieldAsync(Partner, rig.BlockId("partner", "partner.main"), "text", "統編備註");
         await rig.ImportMergeOkAsync((await rig.ExportAsync("partner")).Package.GetRawText());
         MakeMasterOlder(rig);
@@ -356,12 +356,12 @@ public class AppUpgradeMasterTests
         CustomerFields(rig).Should().Be(1, "套用後主檔沒有重複欄位（A68）");
 
         // 刪除應用程式後主檔保持關閉；再刪主檔（聯絡人依賴往來對象，先刪），重新開啟 CRM 時往來對象照副本自動開啟
-        await rig.CloseOkAsync("crm-sales");
-        foreach (var key in new[] { "crm-sales", "contact", "partner" }) await rig.DeleteAppOkAsync(key);
+        await rig.CloseOkAsync("crm");
+        foreach (var key in new[] { "crm", "contact", "partner" }) await rig.DeleteAppOkAsync(key);
         rig.StatusOf("partner").Should().BeNull();
         // 第一次開啟建的群組還在（刪除不移除群組），這次改成對應既有群組
         object Map(string key) => new { mode = "map", groupId = rig.GroupId(key) };
-        await rig.OpenOkAsync("crm-sales", new
+        await rig.OpenOkAsync("crm", new
         {
             groupMap = new Dictionary<string, object> { ["sales"] = Map("sales"), ["manager"] = Map("sales-manager") },
             masters = new Dictionary<string, object>
@@ -385,12 +385,12 @@ public class AppUpgradeMasterTests
     public async Task AppItemNeedsANewMasterField_TickingOnlyTheAppItemIs400_A47()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         const string Added = "field:partner.address", Dep = "master:partner/field:partner.address";
         rig.Db(db =>
         {
             var partner = db.Set<App>().Single(a => a.Key == "partner");
-            var crm = db.Set<App>().Single(a => a.Key == "crm-sales");
+            var crm = db.Set<App>().Single(a => a.Key == "crm");
             var address = db.Set<AppField>().Single(f => f.AppId == partner.Id && f.Name == "partner.address");
             var addressId = address.FieldId;
             var customerId = db.Set<AppField>().Single(f => f.AppId == crm.Id && f.Name == "quote.customer").FieldId;
@@ -674,11 +674,11 @@ public class AppUpgradeMasterTests
     public async Task AppItemNeedsADefaultOffMasterItem_IsDefaultOffToo_S1()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("crm-sales", CrmMasterTests.CrmBody);
+        await rig.OpenOkAsync("crm", CrmMasterTests.CrmBody);
         rig.Db(db =>
         {
             var partner = db.Set<App>().Single(a => a.Key == "partner");
-            var crm = db.Set<App>().Single(a => a.Key == "crm-sales");
+            var crm = db.Set<App>().Single(a => a.Key == "crm");
             var address = db.Set<AppField>().Single(f => f.AppId == partner.Id && f.Name == "partner.address");
             var addressId = address.FieldId;
             var customerId = db.Set<AppField>().Single(f => f.AppId == crm.Id && f.Name == "quote.customer").FieldId;

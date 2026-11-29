@@ -3,19 +3,19 @@
  "formatVersion": 13,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
-  "id": "mes",
-  "version": "1.5.0",
+  "id": "production",
+  "version": "2.0.0",
   "name": {
-   "zh-TW": "MES 生產製造",
-   "en-US": "Manufacturing MES",
-   "th": "MES การผลิต",
-   "vi": "MES sản xuất"
+   "zh-TW": "生產",
+   "en-US": "Production",
+   "th": "การผลิต",
+   "vi": "Sản xuất"
   },
   "description": {
-   "zh-TW": "報價、訂單、工令、製程、報工與出貨，含設備報修、設備保養與品質異常",
-   "en-US": "Quotes, orders, work orders, operations, reporting and shipping, with equipment repairs, equipment care and quality issues",
-   "th": "ใบเสนอราคา ใบสั่งขาย ใบสั่งผลิต กระบวนการ รายงานผลผลิต และการจัดส่ง รวมถึงการแจ้งซ่อมอุปกรณ์ การบำรุงรักษาอุปกรณ์ และปัญหาคุณภาพ",
-   "vi": "Báo giá, đơn hàng, lệnh sản xuất, công đoạn, báo cáo sản lượng và giao hàng, kèm báo sửa chữa thiết bị, bảo dưỡng thiết bị và sự cố chất lượng"
+   "zh-TW": "工令、製程、報工與出貨，含品質異常、設備報修與設備保養",
+   "en-US": "Work orders, operations, reporting and shipping, with quality issues, equipment repairs and equipment care",
+   "th": "ใบสั่งผลิต กระบวนการ รายงานผลผลิต และการจัดส่ง รวมถึงปัญหาคุณภาพ การแจ้งซ่อมอุปกรณ์ และการบำรุงรักษาอุปกรณ์",
+   "vi": "Lệnh sản xuất, công đoạn, báo cáo sản lượng và giao hàng, kèm sự cố chất lượng, báo sửa chữa thiết bị và bảo dưỡng thiết bị"
   },
   "icon": "precision_manufacturing",
   "requires": {
@@ -40,19 +40,19 @@
   {
    "code": "sales",
    "name": {
-    "zh-TW": "業務",
-    "en-US": "Sales",
-    "th": "ฝ่ายขาย",
-    "vi": "Kinh doanh"
+    "zh-TW": "生產業務",
+    "en-US": "Production sales",
+    "th": "ฝ่ายขายการผลิต",
+    "vi": "Kinh doanh Sản xuất"
    }
   },
   {
    "code": "salesManager",
    "name": {
-    "zh-TW": "業務主管",
-    "en-US": "Sales manager",
-    "th": "ผู้จัดการฝ่ายขาย",
-    "vi": "Trưởng phòng kinh doanh"
+    "zh-TW": "生產業務主管",
+    "en-US": "Production sales manager",
+    "th": "ผู้จัดการฝ่ายขายการผลิต",
+    "vi": "Trưởng phòng kinh doanh Sản xuất"
    }
   },
   {
@@ -1369,7 +1369,7 @@
   },
   {
    "code": "workorder",
-   "key": "mes-workorder",
+   "key": "prod-workorder",
    "name": {
     "zh-TW": "工令",
     "en-US": "Work orders",
@@ -2159,7 +2159,7 @@
   },
   {
    "code": "wo-op",
-   "key": "mes-wo-op",
+   "key": "prod-wo-op",
    "name": {
     "zh-TW": "製程",
     "en-US": "Operations",
@@ -2407,7 +2407,7 @@
   },
   {
    "code": "report",
-   "key": "mes-report",
+   "key": "prod-report",
    "name": {
     "zh-TW": "報工",
     "en-US": "Work reports",
@@ -5999,12 +5999,12 @@
    "master": "partner",
    "module": "partner",
    "block": {
-    "code": "mes",
+    "code": "production",
     "name": {
-     "zh-TW": "MES",
-     "en-US": "MES",
-     "th": "MES",
-     "vi": "MES"
+     "zh-TW": "生產",
+     "en-US": "Production",
+     "th": "การผลิต",
+     "vi": "Sản xuất"
     }
    },
    "fields": [
@@ -6169,12 +6169,12 @@
    "master": "item",
    "module": "item",
    "block": {
-    "code": "mes",
+    "code": "production",
     "name": {
-     "zh-TW": "MES",
-     "en-US": "MES",
-     "th": "MES",
-     "vi": "MES"
+     "zh-TW": "生產",
+     "en-US": "Production",
+     "th": "การผลิต",
+     "vi": "Sản xuất"
     }
    },
    "fields": [],
@@ -6270,12 +6270,12 @@
    "master": "item",
    "module": "style",
    "block": {
-    "code": "mes",
+    "code": "production",
     "name": {
-     "zh-TW": "MES",
-     "en-US": "MES",
-     "th": "MES",
-     "vi": "MES"
+     "zh-TW": "生產",
+     "en-US": "Production",
+     "th": "การผลิต",
+     "vi": "Sản xuất"
     }
    },
    "fields": [],

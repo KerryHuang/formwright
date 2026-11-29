@@ -9,7 +9,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
-/// <summary>MES 生產製造以 Demo 的群組與帳號開啟（planner01、floor01、sales01、manager01…）：報價 → 訂單 → 工令的權限、轉換與列印。</summary>
+/// <summary>生產以 Demo 的群組與帳號開啟（planner01、floor01、sales01、manager01…）：報價 → 訂單 → 工令的權限、轉換與列印。</summary>
 public class MesFlowTests : IDisposable
 {
     private const string Apps = Base + "/apps";
@@ -34,7 +34,7 @@ public class MesFlowTests : IDisposable
             ["floor"] = new { mode = "map", groupId = ids["floor"] }, ["maint"] = new { mode = "map", groupId = ids["maint"] },
             ["qa"] = new { mode = "map", groupId = ids["qa"] }, ["planner"] = new { mode = "map", groupId = ids["planner"] }
         };
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/mes/open", new { groupMap = map });
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", new { groupMap = map });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         _opened = await JsonOf(res);
         _customer = await PartnerAsync(_admin, "宏達科技");
@@ -315,7 +315,7 @@ public class MesFlowTests : IDisposable
         });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
 
-        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/mes/open", new { groupMap = new Dictionary<string, object>() });
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", new { groupMap = new Dictionary<string, object>() });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
         (await _admin.GetAsync($"{Base}/modules/mes-customer-info")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }

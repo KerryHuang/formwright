@@ -151,7 +151,7 @@ internal static class SharedMasterPackages
           ],
           "contributions": [ {
             "master": "bp", "module": "partner",
-            "block": { "code": "mes", "name": { "zh-TW": "MES" } },
+            "block": { "code": "production", "name": { "zh-TW": "MES" } },
             "fields": [ { "code": "website", "type": "url", "label": { "zh-TW": "網站" }, "config": {} } ],
             "permissions": [ { "group": "floor", "scope": "all", "privileges": {{ReadOnly}} } ]
           } ]

@@ -15,9 +15,9 @@ public class Pb1PackagesTests
     private static AppPackageData Package(string id) => Catalog.Value.BuiltIns.Single(p => p.Manifest.Id == id);
 
     [Theory]
-    [InlineData("crm-sales", "1.7.0", new[] { "order.cancelled", "design-case.cancelled" })]
+    [InlineData("crm", "2.0.0", new[] { "order.cancelled", "design-case.cancelled" })]
     [InlineData("inventory", "1.5.0", new[] { "po.cancelled", "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
-    [InlineData("mes", "1.5.0", new[] { "order.cancel", "workorder.cancelled", "shipment.cancelled" })]
+    [InlineData("production", "2.0.0", new[] { "order.cancel", "workorder.cancelled", "shipment.cancelled" })]
     public void CancelledStates_AreFlagged(string id, string version, string[] expected)
     {
         var p = Package(id);
@@ -29,7 +29,7 @@ public class Pb1PackagesTests
     }
 
     [Theory]
-    [InlineData("crm-sales", "order-line", "fromLine", "quote-line")]
+    [InlineData("crm", "order-line", "fromLine", "quote-line")]
     [InlineData("inventory", "receipt-line", "sourceLine", "po-line")]
     public void SourceLineFields_AreListedLineTrace(string id, string module, string code, string target)
     {

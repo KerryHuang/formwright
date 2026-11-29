@@ -3,19 +3,19 @@
   "formatVersion": 13,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
-    "id": "crm-sales",
-    "version": "1.7.0",
+    "id": "crm",
+    "version": "2.0.0",
     "name": {
-      "zh-TW": "CRM 與銷售",
-      "en-US": "CRM and Sales",
-      "th": "CRM และการขาย",
-      "vi": "CRM và Bán hàng"
+      "zh-TW": "客戶開發",
+      "en-US": "Customer Development",
+      "th": "พัฒนาลูกค้า",
+      "vi": "Phát triển khách hàng"
     },
     "description": {
-      "zh-TW": "潛在客戶、客戶、商機、報價與訂單的完整銷售流程",
-      "en-US": "Leads, customers, opportunities, quotes and orders in one sales flow",
-      "th": "กระบวนการขายครบวงจร ตั้งแต่ลูกค้าเป้าหมาย ลูกค้า โอกาสการขาย ใบเสนอราคา ไปจนถึงคำสั่งซื้อ",
-      "vi": "Quy trình bán hàng trọn vẹn từ khách hàng tiềm năng, khách hàng, cơ hội, báo giá đến đơn hàng"
+      "zh-TW": "潛在客戶、商機、互動紀錄、行銷活動與設計案",
+      "en-US": "Leads, opportunities, activities, campaigns and design cases",
+      "th": "ลูกค้าเป้าหมาย โอกาสการขาย บันทึกการติดต่อ กิจกรรมการตลาด และงานออกแบบ",
+      "vi": "Khách hàng tiềm năng, cơ hội, nhật ký tương tác, chiến dịch tiếp thị và dự án thiết kế"
     },
     "icon": "handshake",
     "requires": {
@@ -46,28 +46,28 @@
     {
       "code": "sales",
       "name": {
-        "zh-TW": "CRM 業務",
-        "en-US": "CRM sales",
-        "th": "พนักงานขาย CRM",
-        "vi": "Nhân viên kinh doanh CRM"
+        "zh-TW": "客戶開發業務",
+        "en-US": "Customer Development sales",
+        "th": "พนักงานขายพัฒนาลูกค้า",
+        "vi": "Nhân viên kinh doanh Phát triển khách hàng"
       }
     },
     {
       "code": "manager",
       "name": {
-        "zh-TW": "CRM 業務主管",
-        "en-US": "CRM sales manager",
-        "th": "ผู้จัดการฝ่ายขาย CRM",
-        "vi": "Quản lý kinh doanh CRM"
+        "zh-TW": "客戶開發主管",
+        "en-US": "Customer Development manager",
+        "th": "ผู้จัดการพัฒนาลูกค้า",
+        "vi": "Quản lý Phát triển khách hàng"
       }
     },
     {
       "code": "designer",
       "name": {
-        "zh-TW": "CRM 產品設計",
-        "en-US": "CRM product design",
-        "th": "ฝ่ายออกแบบผลิตภัณฑ์ CRM",
-        "vi": "Thiết kế sản phẩm CRM"
+        "zh-TW": "客戶開發產品設計",
+        "en-US": "Customer Development product design",
+        "th": "ฝ่ายออกแบบผลิตภัณฑ์พัฒนาลูกค้า",
+        "vi": "Thiết kế sản phẩm Phát triển khách hàng"
       }
     }
   ],
@@ -3082,10 +3082,10 @@
       "block": {
         "code": "crm",
         "name": {
-          "zh-TW": "CRM",
-          "en-US": "CRM",
-          "th": "CRM",
-          "vi": "CRM"
+          "zh-TW": "客戶開發",
+          "en-US": "Customer Development",
+          "th": "พัฒนาลูกค้า",
+          "vi": "Phát triển khách hàng"
         }
       },
       "fields": [
@@ -3213,10 +3213,10 @@
       "block": {
         "code": "crm",
         "name": {
-          "zh-TW": "CRM",
-          "en-US": "CRM",
-          "th": "CRM",
-          "vi": "CRM"
+          "zh-TW": "客戶開發",
+          "en-US": "Customer Development",
+          "th": "พัฒนาลูกค้า",
+          "vi": "Phát triển khách hàng"
         }
       },
       "fields": [],
@@ -3256,10 +3256,10 @@
       "block": {
         "code": "crm",
         "name": {
-          "zh-TW": "CRM",
-          "en-US": "CRM",
-          "th": "CRM",
-          "vi": "CRM"
+          "zh-TW": "客戶開發",
+          "en-US": "Customer Development",
+          "th": "พัฒนาลูกค้า",
+          "vi": "Phát triển khách hàng"
         }
       },
       "fields": [],
@@ -3305,10 +3305,10 @@
       "block": {
         "code": "crm",
         "name": {
-          "zh-TW": "CRM",
-          "en-US": "CRM",
-          "th": "CRM",
-          "vi": "CRM"
+          "zh-TW": "客戶開發",
+          "en-US": "Customer Development",
+          "th": "พัฒนาลูกค้า",
+          "vi": "Phát triển khách hàng"
         }
       },
       "fields": [],

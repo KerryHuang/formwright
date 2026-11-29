@@ -33,7 +33,7 @@ public class AppUpgradeApplyTests : IDisposable
 
     private async Task OpenCrmAsync()
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm-sales/open", CrmMasterTests.CrmBody);
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", CrmMasterTests.CrmBody);
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
@@ -42,7 +42,7 @@ public class AppUpgradeApplyTests : IDisposable
     {
         using var scope = _app.Services.CreateScope();
         var ctx = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-        var app = ctx.Set<App>().Single(a => a.Key == "crm-sales");
+        var app = ctx.Set<App>().Single(a => a.Key == "crm");
         app.PackageVersion = "1.0.0";
         var bindings = await scope.ServiceProvider.GetRequiredService<IAppRepository>().GetBindingsAsync(app.Id, default);
         db?.Invoke(ctx, bindings);
@@ -80,13 +80,13 @@ public class AppUpgradeApplyTests : IDisposable
 
     private async Task<JsonElement> PreviewAsync(object? body = null)
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/crm-sales/upgrade/preview", body ?? new { });
+        var res = await _admin.PostAsJsonAsync($"{Apps}/crm/upgrade/preview", body ?? new { });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         return await JsonOf(res);
     }
 
     private Task<HttpResponseMessage> ApplyAsync(string token, params string[] items) =>
-        _admin.PostAsJsonAsync($"{Apps}/crm-sales/upgrade", new { token, items });
+        _admin.PostAsJsonAsync($"{Apps}/crm/upgrade", new { token, items });
 
     private static JsonElement Item(JsonElement preview, string id) =>
         preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id);
@@ -109,23 +109,23 @@ public class AppUpgradeApplyTests : IDisposable
         var res = await ApplyAsync(preview.GetProperty("token").GetString()!, "field:lead.company", "option:campaign.online");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
 
-        var catalogVersion = Query(db => db.Set<App>().Single(a => a.Key == "crm-sales").PackageVersion);
+        var catalogVersion = Query(db => db.Set<App>().Single(a => a.Key == "crm").PackageVersion);
         catalogVersion.Should().NotBe("1.0.0");
         using var scope = _app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-        var app = db.Set<App>().Single(a => a.Key == "crm-sales");
+        var app = db.Set<App>().Single(a => a.Key == "crm");
         var bindings = await scope.ServiceProvider.GetRequiredService<IAppRepository>().GetBindingsAsync(app.Id, default);
         db.Set<Field>().Single(f => f.Id == bindings.Fields["lead.company"]).LabelI18n.Values
             .Single(v => v.Key == "th").Value.Should().NotBe(OldThai, "只有新版改的泰文標籤換新");
         bindings.Options.Should().ContainKey("campaign.online", "新版新增的選項建好並寫對照列");
         var baseline = db.Set<AppBaseline>().Single(b => b.AppId == app.Id);
-        baseline.PackageJson.Should().Be(scope.ServiceProvider.GetRequiredService<AppCatalog>().OriginalOf("crm-sales"), "基準整份換成新版原文（§9.2）");
+        baseline.PackageJson.Should().Be(scope.ServiceProvider.GetRequiredService<AppCatalog>().OriginalOf("crm"), "基準整份換成新版原文（§9.2）");
         baseline.SkippedJson.Should().Be("[]");
 
         var audit = db.Set<AuditLogEntry>().Single(a => a.Action == "app.upgrade");
         System.Text.RegularExpressions.Regex.Unescape(audit.SummaryJson!).Should().Contain($"1.0.0 → {catalogVersion}").And.Contain("lead.company").And.Contain(OldThai, "逐項記舊值");
 
-        (await _admin.PostAsJsonAsync($"{Apps}/crm-sales/upgrade/preview", new { })).StatusCode.Should().Be(HttpStatusCode.Conflict, "套用後已是最新");
+        (await _admin.PostAsJsonAsync($"{Apps}/crm/upgrade/preview", new { })).StatusCode.Should().Be(HttpStatusCode.Conflict, "套用後已是最新");
         var again = await ApplyAsync(preview.GetProperty("token").GetString()!, "field:lead.company");
         again.StatusCode.Should().Be(HttpStatusCode.Conflict, "另一個分頁拿舊 token 再套用");
         (await JsonOf(again)).GetProperty("code").GetString().Should().Be("upgradeUnavailable", "畫面依代碼重新預覽、收起舊清單（M5）");
@@ -139,7 +139,7 @@ public class AppUpgradeApplyTests : IDisposable
         var preview = await PreviewAsync();
         (await ApplyAsync(preview.GetProperty("token").GetString()!, "option:campaign.online")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var skipped = Query(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "crm-sales").Id).SkippedJson);
+        var skipped = Query(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "crm").Id).SkippedJson);
         System.Text.RegularExpressions.Regex.Unescape(skipped).Should().Contain("field:lead.company").And.Contain(OldThai);
 
         await SimulateOldAsync();
@@ -167,7 +167,7 @@ public class AppUpgradeApplyTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await res.Content.ReadAsStringAsync()).Should().Contain("內容已變更");
         (await JsonOf(res)).GetProperty("code").GetString().Should().Be("upgradeStale", "畫面只在 token 不符時重新預覽（M5）");
-        Query(db => db.Set<App>().Single(a => a.Key == "crm-sales").PackageVersion).Should().Be("1.0.0");
+        Query(db => db.Set<App>().Single(a => a.Key == "crm").PackageVersion).Should().Be("1.0.0");
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public class AppUpgradeApplyTests : IDisposable
         var preview = await PreviewAsync();
         var res = await ApplyAsync(preview.GetProperty("token").GetString()!, "field:lead.nope");
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        Query(db => db.Set<App>().Single(a => a.Key == "crm-sales").PackageVersion).Should().Be("1.0.0");
+        Query(db => db.Set<App>().Single(a => a.Key == "crm").PackageVersion).Should().Be("1.0.0");
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public class AppUpgradeApplyTests : IDisposable
     {
         await OpenCrmAsync();
         await OldCompanyThaiAndNoOnlineOptionAsync();
-        var res = await _admin.PostAsJsonAsync($"{Apps}/crm-sales/upgrade/preview",
+        var res = await _admin.PostAsJsonAsync($"{Apps}/crm/upgrade/preview",
             new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" } } });
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).Should().Contain("groupMap.sales");
@@ -230,7 +230,7 @@ public class AppUpgradeApplyTests : IDisposable
 
         using var scope = _app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-        var app = db.Set<App>().Single(a => a.Key == "crm-sales");
+        var app = db.Set<App>().Single(a => a.Key == "crm");
         var bindings = await scope.ServiceProvider.GetRequiredService<IAppRepository>().GetBindingsAsync(app.Id, default);
         foreach (var module in new[] { "quote", "order" })
         {
@@ -280,7 +280,7 @@ public class AppUpgradeApplyTests : IDisposable
         var res = await ApplyAsync(preview.GetProperty("token").GetString()!, "field:partner/partner.industry", "field:partner/partner.fromLead");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
 
-        var crmId = Query(db => db.Set<App>().Single(a => a.Key == "crm-sales").Id);
+        var crmId = Query(db => db.Set<App>().Single(a => a.Key == "crm").Id);
         var industry = Query(db => db.Set<AppField>().Single(f => f.AppId == crmId && f.Name == "partner/partner.industry").FieldId);
         var fromLead = Query(db => db.Set<AppField>().Single(f => f.AppId == crmId && f.Name == "partner/partner.fromLead").FieldId);
         Query(db => db.Set<Field>().Single(f => f.Id == industry).BlockId).Should().Be(Query(db => db.Set<Field>().Single(f => f.Id == fromLead).BlockId), "放進 CRM 的貢獻區塊");
@@ -339,7 +339,7 @@ public class AppUpgradeApplyTests : IDisposable
         Query(db => db.Set<Module>().Single(m => m.Key == "crm-customer").NameI18n.Values.Single(v => v.Key == "en-US").Value).Should().Be("Customers");
 
         var builtIn = JsonNode.Parse(AppTestPackages.Crm)!;
-        builtIn["manifest"]!["id"] = "crm-sales";
+        builtIn["manifest"]!["id"] = "crm";
         builtIn["manifest"]!["version"] = "9.0.0";
         (await Import(builtIn.ToJsonString())).StatusCode.Should().Be(HttpStatusCode.Conflict, "與內建同 id 不跨來源（I3）");
     }

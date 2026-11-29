@@ -4,11 +4,11 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
-/// <summary>內建 CRM（apps/crm-sales.app.json）帶的簽核流程：設計案「客戶確認中 → 待主管確認」需簽核，流程是負責業務的一層主管（簽核 a5）。</summary>
+/// <summary>內建 CRM（apps/crm.app.json）帶的簽核流程：設計案「客戶確認中 → 待主管確認」需簽核，流程是負責業務的一層主管（簽核 a5）。</summary>
 public class CrmPackageApprovalTests
 {
     private static readonly Lazy<AppPackageData> Package = new(() =>
-        AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "crm-sales"));
+        AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "crm"));
 
     [Fact]
     public void Package_DeclaresDesignCaseReviewFlow()

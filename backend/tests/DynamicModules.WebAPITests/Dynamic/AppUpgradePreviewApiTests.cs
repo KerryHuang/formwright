@@ -25,7 +25,7 @@ public class AppUpgradePreviewApiTests : IDisposable
 
     private async Task OpenCrmAsync()
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm-sales/open", CrmMasterTests.CrmBody);
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", CrmMasterTests.CrmBody);
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
@@ -39,12 +39,12 @@ public class AppUpgradePreviewApiTests : IDisposable
     }
 
     private Task<HttpResponseMessage> Preview(HttpClient? client = null) =>
-        (client ?? _admin).PostAsJsonAsync($"{Apps}/crm-sales/upgrade/preview", new { });
+        (client ?? _admin).PostAsJsonAsync($"{Apps}/crm/upgrade/preview", new { });
 
     private async Task<JsonElement?> HintAsync()
     {
         var list = await JsonOf(await _admin.GetAsync($"{Apps}/packages"));
-        var crm = list.EnumerateArray().Single(p => p.GetProperty("id").GetString() == "crm-sales");
+        var crm = list.EnumerateArray().Single(p => p.GetProperty("id").GetString() == "crm");
         return crm.TryGetProperty("upgrade", out var u) && u.ValueKind != JsonValueKind.Null ? u : null;
     }
 
@@ -136,7 +136,7 @@ public class AppUpgradePreviewApiTests : IDisposable
             .StatusCode.Should().Be(HttpStatusCode.OK);
         await OpenCrmAsync();
         SetOpenedVersion("partner", "0.9.0");
-        var crm = await JsonOf(await _admin.GetAsync($"{Apps}/crm-sales"));
+        var crm = await JsonOf(await _admin.GetAsync($"{Apps}/crm"));
         crm.GetProperty("upgrade").GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().Contain("partner");
     }
 
@@ -156,7 +156,7 @@ public class AppUpgradePreviewApiTests : IDisposable
     public async Task UpToDate_MessageFollowsLocale()
     {
         await OpenCrmAsync();
-        var req = new HttpRequestMessage(HttpMethod.Post, $"{Apps}/crm-sales/upgrade/preview") { Content = JsonContent.Create(new { }) };
+        var req = new HttpRequestMessage(HttpMethod.Post, $"{Apps}/crm/upgrade/preview") { Content = JsonContent.Create(new { }) };
         req.Headers.Add("X-Locale", "en-US");
         var res = await _admin.SendAsync(req);
         res.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -168,10 +168,10 @@ public class AppUpgradePreviewApiTests : IDisposable
     public async Task OlderOpenedVersion_HasHint_AndPreviewListsNoFakeDifferences()
     {
         await OpenCrmAsync();
-        SetOpenedVersion("crm-sales", "1.0.0");
+        SetOpenedVersion("crm", "1.0.0");
 
         (await HintAsync())!.Value.GetProperty("toVersion").GetString().Should().NotBeNullOrEmpty();
-        var single = await JsonOf(await _admin.GetAsync($"{Apps}/crm-sales"));
+        var single = await JsonOf(await _admin.GetAsync($"{Apps}/crm"));
         single.GetProperty("upgrade").GetProperty("toVersion").GetString().Should().NotBeNullOrEmpty("GET apps/{key} 同樣帶 upgrade（§8.5）");
 
         var res = await Preview();
@@ -188,8 +188,8 @@ public class AppUpgradePreviewApiTests : IDisposable
     public async Task ClosedApp_PreviewIsBlocked_A6()
     {
         await OpenCrmAsync();
-        SetOpenedVersion("crm-sales", "1.0.0");
-        (await _admin.PostAsJsonAsync($"{Apps}/crm-sales/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        SetOpenedVersion("crm", "1.0.0");
+        (await _admin.PostAsJsonAsync($"{Apps}/crm/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var body = await JsonOf(await Preview());
         body.GetProperty("canApply").GetBoolean().Should().BeFalse();
@@ -201,7 +201,7 @@ public class AppUpgradePreviewApiTests : IDisposable
     public async Task NewerOpenedVersion_IsADowngrade_409_A15()
     {
         await OpenCrmAsync();
-        SetOpenedVersion("crm-sales", "9.0.0");
+        SetOpenedVersion("crm", "9.0.0");
 
         var res = await Preview();
         res.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -216,11 +216,11 @@ public class AppUpgradePreviewApiTests : IDisposable
     public async Task ExistingFieldRefTargetChanged_IsNotApplicable()
     {
         await OpenCrmAsync();
-        SetOpenedVersion("crm-sales", "1.0.0");
+        SetOpenedVersion("crm", "1.0.0");
         using (var scope = _app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-            var app = db.Set<App>().Single(a => a.Key == "crm-sales");
+            var app = db.Set<App>().Single(a => a.Key == "crm");
             var bindings = await scope.ServiceProvider.GetRequiredService<Domain.Repositories.Dynamic.IAppRepository>().GetBindingsAsync(app.Id, default);
             var field = db.Set<Field>().Single(f => f.Id == bindings.Fields["opportunity.fromLead"]);
             field.Config = field.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, "crm-quote") };
@@ -250,11 +250,11 @@ public class AppUpgradePreviewApiTests : IDisposable
     {
         const string Vi = "Phân bố cơ hội bán hàng";
         await OpenCrmAsync();
-        SetOpenedVersion("crm-sales", "1.0.0");
+        SetOpenedVersion("crm", "1.0.0");
         using (var scope = _app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-            var app = db.Set<App>().Single(a => a.Key == "crm-sales");
+            var app = db.Set<App>().Single(a => a.Key == "crm");
             var reportId = db.Set<AppReport>().Single(r => r.AppId == app.Id && r.Code == "opportunityByStage").ReportId;
             db.Set<Report>().Single(r => r.Id == reportId).NameI18n = new I18nText([KeyValuePair.Create("vi", Vi)]);
             var baseline = db.Set<AppBaseline>().Single(b => b.AppId == app.Id);
@@ -276,7 +276,7 @@ public class AppUpgradePreviewApiTests : IDisposable
     public async Task NotSystemAdmin_IsForbidden_A7()
     {
         await OpenCrmAsync();
-        SetOpenedVersion("crm-sales", "1.0.0");
+        SetOpenedVersion("crm", "1.0.0");
 
         (await Preview(_app.AsUser("sales01"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }

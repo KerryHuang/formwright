@@ -85,7 +85,7 @@ public class AppsApiTests : IDisposable
         (await JsonOf(await _admin.GetAsync(Apps))).GetArrayLength().Should().Be(0);
         // 出貨的內建套件（CRM、進銷存）只是「可開啟」，沒開之前不產生任何模組或選單
         var packages = await JsonOf(await _admin.GetAsync($"{Apps}/packages"));
-        packages.EnumerateArray().Select(p => p.GetProperty("id").GetString()).Should().Equal("crm-sales", "event-registration", "inventory", "mes", "quality-inspection");
+        packages.EnumerateArray().Select(p => p.GetProperty("id").GetString()).Should().Equal("crm", "event-registration", "inventory", "production", "quality-inspection");
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().Be(0);
         (await _admin.GetAsync($"{Base}/reports/catalog")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await _admin.GetAsync($"{Base}/modules")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -211,15 +211,15 @@ public class AppsApiTests : IDisposable
     public async Task ExportTemplate_ReferenceToAppIsKept_TP25b()
     {
         await ImportOk(AppTestPackagesTemplate.TplR);
-        (await Open("crm-sales")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Open("crm")).StatusCode.Should().Be(HttpStatusCode.Created);
         await OpenOk("tpl-r", new { groupMap = new Dictionary<string, object> { ["staff"] = new { mode = "create" } } });
         var res = await _admin.GetAsync($"{Apps}/tpl-r/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
         var root = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement;
         root.GetProperty("manifest").GetProperty("kind").GetString().Should().Be("template");
         root.GetProperty("manifest").GetProperty("requires").GetProperty("apps").EnumerateArray()
-            .Select(a => a.GetProperty("id").GetString()).Should().Contain("crm-sales");
-        root.GetProperty("modules").GetRawText().Should().MatchRegex("\"app\"\\s*:\\s*\"crm-sales\"");
+            .Select(a => a.GetProperty("id").GetString()).Should().Contain("crm");
+        root.GetProperty("modules").GetRawText().Should().MatchRegex("\"app\"\\s*:\\s*\"crm\"");
     }
 
     [Fact]
@@ -772,12 +772,12 @@ public class AppsApiTests : IDisposable
     public async Task DeleteCheck_Dependent_TP33()
     {
         await ImportOk(AppTestPackagesTemplate.TplR);
-        await OpenOk("crm-sales");
+        await OpenOk("crm");
         await OpenOk("tpl-r", new { groupMap = new Dictionary<string, object> { ["staff"] = new { mode = "create" } } });
         // 關 CRM 會連帶關 tpl-r；直接改狀態造出「CRM 已關、tpl-r 仍開」
-        Db(db => { db.Set<App>().Single(a => a.Key == "crm-sales").Status = AppStatus.Closed; db.SaveForTests(); return 0; });
+        Db(db => { db.Set<App>().Single(a => a.Key == "crm").Status = AppStatus.Closed; db.SaveForTests(); return 0; });
 
-        var check = await DeleteCheckOk("crm-sales");
+        var check = await DeleteCheckOk("crm");
         check.GetProperty("canDelete").GetBoolean().Should().BeFalse();
         BlockersOf(check).Should().Contain(b => b.GetProperty("kind").GetString() == "appDependent" && b.GetProperty("name").GetString() == "tpl-r");
     }
@@ -799,18 +799,18 @@ public class AppsApiTests : IDisposable
     [Fact]
     public async Task DeleteCheck_ListsOwnReports()
     {
-        await OpenOk("crm-sales");
-        await Close("crm-sales");
+        await OpenOk("crm");
+        await Close("crm");
         var expected = Db(db =>
         {
-            var appId = db.Set<App>().Single(a => a.Key == "crm-sales").Id;
+            var appId = db.Set<App>().Single(a => a.Key == "crm").Id;
             return db.Set<AppReport>().Where(r => r.AppId == appId)
                 .Join(db.Set<Report>(), ar => ar.ReportId, r => r.Id, (_, r) => new { r.Id, r.NameI18n }).OrderBy(r => r.Id).ToList()
                 .Select(r => new { r.Id, Name = r.NameI18n.Resolve("zh-TW") }).ToList();
         });
         expected.Should().NotBeEmpty();
 
-        var reports = (await DeleteCheckOk("crm-sales")).GetProperty("reports").EnumerateArray()
+        var reports = (await DeleteCheckOk("crm")).GetProperty("reports").EnumerateArray()
             .Select(r => new { Id = r.GetProperty("id").GetInt64(), Name = r.GetProperty("name").GetString()! }).ToList();
         reports.Should().Equal(expected);
 
@@ -825,9 +825,9 @@ public class AppsApiTests : IDisposable
     [Fact]
     public async Task DeleteCheck_ReportNames_InRequestLocale_BuiltInCrmHasEnglish()
     {
-        await OpenOk("crm-sales");
-        await Close("crm-sales");
-        var req = new HttpRequestMessage(HttpMethod.Get, $"{Apps}/crm-sales/delete-check");
+        await OpenOk("crm");
+        await Close("crm");
+        var req = new HttpRequestMessage(HttpMethod.Get, $"{Apps}/crm/delete-check");
         req.Headers.Add("X-Locale", "en-US");
         var res = await _admin.SendAsync(req);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
@@ -902,7 +902,7 @@ public class AppsApiTests : IDisposable
     [Fact]
     public async Task DeleteCheck_MasterInUse_ListsUsers()
     {
-        await OpenOk("crm-sales");
+        await OpenOk("crm");
         var check = await DeleteCheckOk("partner");
         check.GetProperty("canDelete").GetBoolean().Should().BeFalse();
         BlockersOf(check).Should().Contain(b => b.GetProperty("kind").GetString() == "masterInUse");

@@ -78,7 +78,7 @@ public class AppUpgradeCompareTests : IDisposable
 
         var comparisons = await CompareSameVersionAsync();
 
-        comparisons.Keys.Should().Contain(["crm-sales", "inventory", "partner", "contact"]);
+        comparisons.Keys.Should().Contain(["crm", "inventory", "partner", "contact"]);
         foreach (var (key, c) in comparisons)
         {
             c.HasBaseline.Should().BeTrue(key);

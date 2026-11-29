@@ -36,9 +36,9 @@ public static class DemoPeople
         ("purchasing", Name("採購組", "Purchasing", "ฝ่ายจัดซื้อ", "Mua hàng"), ["buyer01"]),
         ("warehouse", Name("倉管組", "Warehouse", "คลังสินค้า", "Kho"), ["keeper01"]),
         ("ops-manager", Name("進銷存管理組", "Inventory manager", "ผู้จัดการคลังสินค้า", "Quản lý kho"), ["ops01"]),
-        // 只讀進銷存的品項與倉庫：MES 出貨單要選庫存品項與出庫倉（整合），出貨的生管與業務需要這份讀取權限
+        // 只讀進銷存的品項與倉庫：生產出貨單要選庫存品項與出庫倉（整合），出貨的生管與業務需要這份讀取權限
         ("inv-viewer", Name("進銷存查詢組", "Inventory viewer", "ผู้ดูข้อมูลคลังสินค้า", "Người xem tồn kho"), ["planner01", "sales01", "sales02"]),
-        // 產品設計人員（Demo 開 CRM 時對應其 designer 群組）
+        // 產品設計人員（Demo 開客戶開發時對應其 designer 群組）
         ("design", Name("產品設計", "Product design", "ฝ่ายออกแบบผลิตภัณฑ์", "Thiết kế sản phẩm"), ["designer01"])
     ];
 

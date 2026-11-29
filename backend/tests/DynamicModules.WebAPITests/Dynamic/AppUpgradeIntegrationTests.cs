@@ -44,7 +44,7 @@ public class AppUpgradeIntegrationTests : IDisposable
 
     private async Task OpenMesAsync()
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/mes/open", new
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", new
         {
             groupMap = new[] { "sales", "salesManager", "floor", "maint", "qa", "planner" }.ToDictionary(g => g, _ => (object)new { mode = "create" })
         });
@@ -73,7 +73,7 @@ public class AppUpgradeIntegrationTests : IDisposable
     /// </summary>
     private void OldMes(bool dropCheck = false, bool dropCancel = false) => Db(db =>
     {
-        var mes = db.Set<App>().Single(a => a.Key == "mes");
+        var mes = db.Set<App>().Single(a => a.Key == "production");
         mes.PackageVersion = "1.0.0";
         void Edit(JsonNode decl)
         {
@@ -117,7 +117,7 @@ public class AppUpgradeIntegrationTests : IDisposable
 
     private async Task<JsonElement> PreviewAsync()
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/mes/upgrade/preview", new { });
+        var res = await _admin.PostAsJsonAsync($"{Apps}/production/upgrade/preview", new { });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         return await JsonOf(res);
     }
@@ -130,7 +130,7 @@ public class AppUpgradeIntegrationTests : IDisposable
         var preview = await PreviewAsync();
         var item = Item(preview, "integration:stockOut");
         item.GetProperty("applicable").GetBoolean().Should().BeTrue(item.ToString());
-        var res = await _admin.PostAsJsonAsync($"{Apps}/mes/upgrade",
+        var res = await _admin.PostAsJsonAsync($"{Apps}/production/upgrade",
             new { token = preview.GetProperty("token").GetString(), items = new[] { "integration:stockOut" } });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         return await JsonOf(res);
@@ -139,7 +139,7 @@ public class AppUpgradeIntegrationTests : IDisposable
     private string CheckMessage() => Db(db => db.Set<ModuleCheck>().Single(c => c.Key == Check).Definition.Message.Resolve("zh-TW"));
 
     private async Task SetEnabledAsync(bool enabled) =>
-        (await _admin.PutAsJsonAsync($"{Apps}/mes/integrations/stockOut", new { enabled })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.PutAsJsonAsync($"{Apps}/production/integrations/stockOut", new { enabled })).StatusCode.Should().Be(HttpStatusCode.OK);
 
     /// <summary>A43：整合在跑、客戶沒改，新版加一個檢查。套用後檢查建立並登記，調和後仍是 Active（沒有 codeConflict），宣告換成新版。</summary>
     [Fact]
@@ -157,7 +157,7 @@ public class AppUpgradeIntegrationTests : IDisposable
         row.Status.Should().Be(IntegrationStatus.Active, row.Reason);
         IntegrationItems.Parse(row.ItemsJson).Checks.Should().Contain(Check);
         Db(db => db.Set<ModuleCheck>().Single(c => c.Key == Check).Active).Should().BeTrue();
-        Db(db => db.Set<App>().Single(a => a.Key == "mes").IntegrationsJson).Should().Contain(Check);
+        Db(db => db.Set<App>().Single(a => a.Key == "production").IntegrationsJson).Should().Contain(Check);
     }
 
     /// <summary>A44（Q24）：客戶改過整合安裝出來的事件，預覽把整合標 integrationConflict、不能勾。</summary>
@@ -189,7 +189,7 @@ public class AppUpgradeIntegrationTests : IDisposable
 
         await ApplyIntegrationAsync();
         Row().Installed.Should().BeFalse();
-        Db(db => db.Set<App>().Single(a => a.Key == "mes").IntegrationsJson).Should().NotContain(OldMessage);
+        Db(db => db.Set<App>().Single(a => a.Key == "production").IntegrationsJson).Should().NotContain(OldMessage);
 
         await OpenInventoryAsync();
         Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
@@ -241,7 +241,7 @@ public class AppUpgradeIntegrationTests : IDisposable
         OldMes();
         Db(db =>
         {
-            var mes = db.Set<App>().Single(a => a.Key == "mes");
+            var mes = db.Set<App>().Single(a => a.Key == "production");
             void Swap(JsonNode decl)
             {
                 var field = decl["fields"]!.AsArray().Single(f => (string?)f!["code"] == "stockWarehouse")!;
@@ -280,7 +280,7 @@ public class AppUpgradeIntegrationTests : IDisposable
         OldMes();
         Db(db =>
         {
-            var mes = db.Set<App>().Single(a => a.Key == "mes");
+            var mes = db.Set<App>().Single(a => a.Key == "production");
             void AddLegacy(JsonNode decl)
             {
                 var events = decl["events"]!.AsArray();
@@ -355,9 +355,9 @@ public class AppUpgradeIntegrationTests : IDisposable
             response.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Should().Contain(w => w!.Contains("reconcile failed"));
         }
         finally { FailingReconciler.Armed = false; }
-        var builtIn = test.Db(db => db.Set<App>().Single(a => a.Key == "mes").PackageVersion);
+        var builtIn = test.Db(db => db.Set<App>().Single(a => a.Key == "production").PackageVersion);
         builtIn.Should().NotBe("1.0.0", "調和在最後一次 CommitAsync 之後，版號已換新");
-        test.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "mes").Id).PackageJson).Should().NotContain(OldMessage);
+        test.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "production").Id).PackageJson).Should().NotContain(OldMessage);
         test.Db(db => db.Set<AppIntegration>().Any(r => r.Reason == FailingReconciler.HalfDone)).Should().BeFalse("調和失敗回滾到 savepoint（審查 S4）");
     }
 
