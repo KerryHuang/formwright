@@ -43,11 +43,12 @@
 - **頁面底色**：淺色 `--t-bg` 改 `#F6F7F9`。深色不變。
 - **連結色**：新增 token `--t-link`（淺色＝`--t-primary-text`，深色同），`quasar-bridge.css` 對 `a:not(.q-btn):not(.q-item)` 套 `color: var(--t-link)`，`:visited` 同色。八種風格都要定義（沒定義就跟 `--t-primary-text`）。
 - **等寬字**：新增 token `--t-mono-font`（`ui-monospace, 'SF Mono', Menlo, Consolas, monospace`），工具 class `.code`；用在單據編號、各種代碼（#140 的「顯示代碼」打開時顯示的代碼）。數字照舊用 `tabular-nums`。
-- **減少動態**：`quasar-bridge.css` 加全域 `@media (prefers-reduced-motion: reduce)`：`*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }`。Quasar 的 `q-linear-progress` 不定長動畫與 `q-spinner`（含按鈕 loading 的轉圈）例外保留，否則看不出在載入、轉圈停住會像當掉（spinner 為審查後主控裁決，2026-11-29）。
+- **減少動態**：`quasar-bridge.css` 加全域 `@media (prefers-reduced-motion: reduce)`：`*, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }`。Quasar 的 `q-linear-progress` 不定長動畫與 `q-spinner`（含按鈕 loading 的轉圈）例外保留，否則看不出在載入、轉圈停住會像當掉（spinner 為審查後主控裁決，2026-11-29 經分流定案）。
 - **觸控尺寸**：
   - `quasar-bridge.css` 既有的 `@media (pointer: coarse)` 已經讓 `.q-btn--rectangle`、`.q-item`、dense 欄位、可點列至少 44px，這部分不再改。
   - 新增：`.q-chip__icon--remove` 的可點範圍至少 24×24，用 padding 加負 margin 擴大，不放大圖示本身，也不撐高 chip。不分觸控或滑鼠都套用。
   - 新增：觸控時 `.q-btn--round` 最小 44×44（例如設計器工具列的圓形圖示按鈕）。
+  - 手機（寬度 < 600 且觸控）的流程設計器工具列收合：列上只留錯誤數、儲存、發布、「更多」，全圖、節點清單、試算、流程屬性、復原、重做、驗證收進「更多」，選單列至少 44px；平板與桌機不變。原因是 44px 下 390 寬一列放不下（審查後主控裁決，使用者 2026-11-29 確認）。
   - 不改桌機（`pointer: fine`）的密度。
 - **其他風格**：其餘七種風格保留為個人化選項，只補 `--t-link`、`--t-mono-font` 兩個 token，不改它們的色票。
 - **單一來源**：出廠值仍只在 `shared/theme/factory-theme.json`（#130）；新 token 不在後端或其他地方另存一份。
