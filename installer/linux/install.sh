@@ -68,9 +68,9 @@ purge_confirm=這會永久刪除所有資料、設定與備份（%s）。輸入 
 purge_cancelled=已取消。
 purge_done=已移除程式、服務、資料與設定。
 purge_backup_elsewhere=備份位置設在預設目錄之外，沒有刪除：%s
-ufw_port_changed=連接埠從 %s 改為 %s：ufw 已開放 %s/tcp。舊連接埠的規則沒有刪除，確定不用時執行 sudo ufw delete allow %s/tcp
-ufw_port_failed=連接埠從 %s 改為 %s，但 ufw 開放失敗，請手動執行 sudo ufw allow %s/tcp
-ufw_port_unknown=無法判斷連接埠是否改過（之前的安裝沒有記錄），ufw 規則沒有更動。目前連接埠是 %s；如果改過，請執行 sudo ufw allow %s/tcp'
+ufw_port_changed=連接埠從 %s 改為 %s。ufw 規則沒有更動：要放行新埠請執行 sudo ufw allow %s/tcp；舊埠的規則確定不用時執行 sudo ufw delete allow %s/tcp
+ufw_port_unknown=無法判斷連接埠是否改過（之前的安裝沒有記錄），ufw 規則沒有更動。目前連接埠是 %s；如果改過，請執行 sudo ufw allow %s/tcp
+ufw_port_source=上面的指令不限來源。如果原本限制了來源，請改用 sudo ufw allow from <來源> to any port %s proto tcp；限制來源的舊規則用 sudo ufw status numbered 查編號後刪除。'
 MSG_EN='need_root=Please run as root (for example with sudo bash).
 unsupported_os=Unsupported system: x86_64 Ubuntu 22.04 or 24.04 is required.
 bad_arg=Unknown argument: %s
@@ -104,9 +104,9 @@ purge_confirm=This permanently deletes all data, settings and backups (%s). Type
 purge_cancelled=Cancelled.
 purge_done=Program, service, data and settings removed.
 purge_backup_elsewhere=The backup location is outside the default directories and was not deleted: %s
-ufw_port_changed=Port changed from %s to %s: opened %s/tcp in ufw. The rule for the old port was not removed; if it is no longer needed, run: sudo ufw delete allow %s/tcp
-ufw_port_failed=Port changed from %s to %s, but ufw could not allow it. Run: sudo ufw allow %s/tcp
-ufw_port_unknown=Cannot tell whether the port was changed (the earlier installation did not record it); ufw rules were not changed. The current port is %s; if you changed it, run: sudo ufw allow %s/tcp'
+ufw_port_changed=Port changed from %s to %s. ufw rules were not changed: to allow the new port run: sudo ufw allow %s/tcp  If the old rule is no longer needed run: sudo ufw delete allow %s/tcp
+ufw_port_unknown=Cannot tell whether the port was changed (the earlier installation did not record it); ufw rules were not changed. The current port is %s; if you changed it, run: sudo ufw allow %s/tcp
+ufw_port_source=These commands do not limit the source. If you had limited it, use instead: sudo ufw allow from <source> to any port %s proto tcp  Find source-limited old rules with sudo ufw status numbered and delete them by number.'
 
 msg() {
   local key="$1"; shift
@@ -375,19 +375,19 @@ open_firewall() {
   fi
 }
 
-# 升級時改過連接埠就開新埠（舊埠規則不刪，只提示）。只在「上次記錄的埠」與「設定檔的埠」都讀得到且不同時開；
-# 沒有記錄時不猜（管理員可能自己限制了來源），只提示。UNIT_PORT 是要記進新服務單元的埠：開失敗就留舊值，下次升級再試
+# 升級時改過連接埠只提示、不動 ufw（#132 主控裁決）：管理員可能限制過來源，自動 allow 會放寬。
+# 「上次記錄的埠」和「設定檔的埠」不同、或沒有記錄時提示。UNIT_PORT 是要記進新服務單元的埠（讀不到設定就沿用舊記錄）
 UNIT_PORT=""
-upgrade_firewall() {
+upgrade_port_notice() {
   local old new
   old=$(recorded_port)
   new=$(configured_port)
   UNIT_PORT="${new:-$old}"
   if [ -z "$new" ] || [ "$new" = "$old" ] || ! ufw_active; then return 0; fi
   if [ -z "$old" ]; then msg ufw_port_unknown "$new" "$new"
-  elif open_firewall "$new"; then msg ufw_port_changed "$old" "$new" "$new" "$old"
-  else UNIT_PORT="$old"; msg ufw_port_failed "$old" "$new" "$new"
+  else msg ufw_port_changed "$old" "$new" "$new" "$old"
   fi
+  msg ufw_port_source "$new"
 }
 
 # 以服務帳號跑安裝程式自己的 CLI（旗標與 --Key=value 順序不拘）
@@ -514,7 +514,7 @@ do_upgrade() {
   # 失敗時程式還沒換：清掉 .new、把舊版服務拉起來並確認真的在跑（拉不起來就明講），再以非 0 結束
   (ensure_dirs) || { rm -rf "${FW_PROGRAM_DIR}.new"; systemctl start formwright || true; wait_active || die 1 start_failed "$FW_PROGRAM_DIR"; exit 1; }
   swap_program
-  upgrade_firewall
+  upgrade_port_notice
   write_unit "$UNIT_PORT"
   systemctl start formwright || true
   wait_active || die 1 start_failed "${FW_PROGRAM_DIR}.old"

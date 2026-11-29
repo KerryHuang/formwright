@@ -1,6 +1,7 @@
 # Unit checks for the Windows installer helper scripts, run on CI with Windows PowerShell 5.1 (the interpreter the installer uses):
 #   powershell -NoProfile -File scripts/installer/e2e/ps-unit.ps1
-# Parses every helper and runs single functions taken out of the scripts (the scripts themselves are not executed). ASCII only.
+# Parses every helper, runs single functions taken out of the scripts, and runs wait-ready.ps1 against a stand-in
+# Get-CimInstance (set-acl.ps1 and firewall.ps1 are not executed). ASCII only.
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), (Join-Path $PSHOME 'Modules')) | Where-Object { $_ }) -join ';'
 $Windows = Join-Path $PSScriptRoot '..\..\..\installer\windows'
@@ -64,4 +65,40 @@ try {
 } finally {
   if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }
 }
+# set-acl.ps1: a failing ACL read is an internal error on a tree this run created (exit 1) and a refusal on an existing one (exit 2)
+& {
+  . (Get-FunctionText 'set-acl.ps1' 'Reject')
+  . (Get-FunctionText 'set-acl.ps1' 'Fail')
+  . (Get-FunctionText 'set-acl.ps1' 'Read-Acl')
+  function Get-Acl { throw 'simulated ACL read failure' }
+  foreach ($existing in @($false, $true)) {
+    $script:existing = $existing; $script:rejected = $false; $message = ''
+    try { Read-Acl 'C:\fw-unit' | Out-Null } catch { $message = $_.Exception.Message }
+    Assert ($message -like 'cannot read permissions*simulated*' -and $script:rejected -eq $existing) "first ACL read failure, existing=$existing -> refusal=$existing"
+  }
+}
+
+# wait-ready.ps1 as a whole with a stalled CIM query: the stand-in waits as long as the timeout it was given (60 s = provider default when
+# none is given) and then fails, so the run only ends in time if every query gets the time left. This does not show that real CIM honours it.
+foreach ($stalled in @('Win32_Service', 'MSFT_NetTCPConnection')) {
+  $log = Join-Path ([IO.Path]::GetTempPath()) ("fw-unit-" + [guid]::NewGuid().ToString('N') + '.log')
+  $watch = [Diagnostics.Stopwatch]::StartNew()
+  & {
+    function Get-CimInstance {
+      [CmdletBinding()] param($ClassName, $Namespace, $Filter, $OperationTimeoutSec)
+      if ($ClassName -ne $stalled) { return [pscustomobject]@{ ProcessId = 4242 } }
+      if ($OperationTimeoutSec) { Start-Sleep -Seconds $OperationTimeoutSec } else { Start-Sleep -Seconds 60 }
+      throw "simulated timeout of $ClassName"
+    }
+    & (Join-Path $Windows 'wait-ready.ps1') -Port 1 -TimeoutSeconds 3 -LogFile $log
+  }
+  $code = $LASTEXITCODE
+  $watch.Stop()
+  $text = Get-Content -Raw -LiteralPath $log
+  Remove-Item -LiteralPath $log -Force
+  Assert ($code -eq 1 -and $text -like "*simulated timeout of $stalled*") "stalled $stalled query: not ready, reason reported"
+  Assert ($watch.Elapsed.TotalSeconds -lt 5) "stalled $stalled query ends by the 3 s deadline (took $([Math]::Round($watch.Elapsed.TotalSeconds, 1)) s)"
+}
 Write-Host "ps-unit: $script:checks checks passed"
+$global:LASTEXITCODE = 0
+exit 0

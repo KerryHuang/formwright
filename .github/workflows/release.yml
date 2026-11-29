@@ -194,11 +194,13 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --title "Formwright ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag "${pre[@]}"
 
   # Release 建好、版號映像也推好之後才提升 latest（不重建，只加 tag）；
-  # 跨 tag 序列化，且不用舊版蓋掉較新的 latest。
+  # 跨 tag 序列化，且不用舊版蓋掉較新的 latest。同群組只保留一個排隊中的執行（較早排隊的會被取消），
+  # 所以每次都提升「目前所有正式版 Release 裡版號最高的」，不是自己這版：留下來的那次會涵蓋被取消的。
   promote-latest:
     needs: [release, image]
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       packages: write
     concurrency:
       group: release-latest
@@ -211,14 +213,25 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 提升 latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # latest 只給正式版（x.y.z）；預發版不提升。讀不到 latest 時，只有明確「不存在」才當成第一次建立，其他錯誤一律中止；
+          # latest 只給正式版（x.y.z）的 Release（預發版與草稿不算）。讀不到 latest 時，只有明確「不存在」才當成第一次建立，其他錯誤一律中止；
           # 既有 latest 每個平台都要有同一個正式版號 label，否則中止讓維運釐清。版號以三段數字比較（sort -V 會把預發版排在正式版之後）。
           v="${GITHUB_REF_NAME#v}"
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]] || { echo "tag 格式不對：$GITHUB_REF_NAME"; exit 1; }
           re='^[0-9]+\.[0-9]+\.[0-9]+$'
-          if ! [[ "$v" =~ $re ]]; then echo "$v 是預發版，不提升 latest。"; exit 0; fi
           newer() { local a b i; IFS=. read -r -a a <<<"$1"; IFS=. read -r -a b <<<"$2"; for i in 0 1 2; do ((10#${a[$i]} > 10#${b[$i]})) && return 0; ((10#${a[$i]} < 10#${b[$i]})) && return 1; done; return 1; }
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+          target=""; own=0
+          while IFS= read -r t; do
+            t="${t#v}"
+            [[ "$t" =~ $re ]] || continue
+            [ "$t" != "$v" ] || own=1
+            if [ -z "$target" ] || newer "$t" "$target"; then target="$t"; fi
+          done <<<"$tags"
+          if [[ "$v" =~ $re ]] && [ "$own" != 1 ]; then echo "Release 清單裡沒有本版 $v（查詢不完整？），中止，不提升"; exit 1; fi
+          if [ -z "$target" ]; then echo "還沒有任何正式版 Release，不提升 latest。"; exit 0; fi
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/formwright"
           err="$RUNNER_TEMP/inspect.err"
           if json=$(docker buildx imagetools inspect "$image:latest" --format '{{json .Image}}' 2>"$err"); then
@@ -228,11 +241,11 @@ jobs:
             if [ "$(printf '%s\n' "$cur" | wc -l)" -ne 1 ] || ! [[ "$cur" =~ $re ]]; then
               echo "latest 的版號 label 缺漏、不一致或不是正式版號：$(printf '%s' "$labels" | tr '\n' ' ')；請人工確認後再重跑"; exit 1
             fi
-            if newer "$cur" "$v"; then echo "latest 目前是 $cur，比本版 $v 新，不覆蓋。"; exit 0; fi
-            echo "latest：$cur → $v"
+            if newer "$cur" "$target"; then echo "latest 目前是 $cur，比最高的 Release $target 新，不覆蓋。"; exit 0; fi
+            echo "latest：$cur → $target"
           elif grep -qiE 'not found|manifest unknown' "$err"; then
-            echo "latest：（尚無）→ $v"
+            echo "latest：（尚無）→ $target"
           else
             cat "$err"; echo "讀取 latest 失敗（不是「不存在」），中止，不提升"; exit 1
           fi
-          docker buildx imagetools create -t "$image:latest" "$image:$v"
+          docker buildx imagetools create -t "$image:latest" "$image:$target"
