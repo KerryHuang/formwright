@@ -51,7 +51,7 @@ describe('DemoDataPage', () => {
     api.generateDemoData.mockResolvedValue(status({ state: 'running' }));
     const w = await mountPage(status({}));
     expect(text('demo-state')).toBe('尚未產生');
-    expect(w.text()).toContain('開啟客戶開發、銷售、生產、進銷存、品質檢驗、活動報名這幾個積木包');
+    expect(w.text()).toContain('開啟客戶開發、銷售、生產、採購、庫存、品質檢驗、活動報名這幾個積木包');
     expect(q('demo-generate')!.disabled).toBe(false);
     q('demo-generate')!.click();
     await flushPromises();

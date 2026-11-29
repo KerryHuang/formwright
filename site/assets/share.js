@@ -1,7 +1,7 @@
 (function () {
   var URL_ = 'https://kerryhuang.github.io/formwright/';
   var TITLE = 'Formwright 表匠｜公司的系統，自己拼';
-  var TEXT = 'Formwright 表匠：公司的系統，自己拼。\n像疊積木一樣拼出客戶管理、進銷存、生產管理，不寫程式、不等外包，流程變了打開來改就好。\n免註冊試玩 Demo 👉';
+  var TEXT = 'Formwright 表匠：公司的系統，自己拼。\n像疊積木一樣拼出客戶開發、銷售、採購、庫存、生產管理，不寫程式、不等外包，流程變了打開來改就好。\n免註冊試玩 Demo 👉';
   var FULL = TEXT + ' ' + URL_;
 
   var dlg = document.getElementById('share-dialog');

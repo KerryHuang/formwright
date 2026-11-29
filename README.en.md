@@ -1,6 +1,6 @@
 # Formwright
 
-**Design your own inventory, sales and production-management system, no coding required.**
+**Design your own sales, purchasing, inventory and production-management system, no coding required.**
 
 [Live demo](https://formwright-demo.onrender.com) | [User manual](docs/manual.md) (zh-TW) | [Demo script](docs/demo.md) (zh-TW) | [繁體中文](README.md)
 
@@ -24,8 +24,9 @@ Each application can be enabled on its own, or you can enable none and build up 
 |---|---|---|
 | Customer Development | Done | Leads, opportunities, interactions, campaigns (tasks assigned automatically on creation), design cases; customers and contacts are shared master data |
 | Sales | Done | Quotes and orders with line items and tax-inclusive totals; quote-to-order conversion; opportunity-to-quote when Customer Development is also enabled |
-| Inventory | Done | Items, warehouses, suppliers, purchase orders, receipts, shipments, stock movements and adjustments; stock is posted from documents |
-| Production | Done | Work orders and operations, processes, production reports, shipments, quality issues, equipment maintenance and repair requests |
+| Purchasing | Done | Purchase orders with amount-threshold approval, purchasing reports and printouts; purchase-order-to-receipt conversion when Inventory is also enabled; suppliers and contacts are shared master data |
+| Inventory | Done | Warehouses, receipts, shipments, stock movements and adjustments; stock is posted from documents; order-to-shipment conversion when Sales is also enabled; delivery addresses are shared master data |
+| Production | Done | Work orders and operations, processes, production reports, quality issues, equipment maintenance and repair requests |
 | Accounting | Planned | Journal entries and income statement |
 | HRM | Planned | Staff, leave and approvals |
 | Project time tracking | Planned | Projects and timesheets |
@@ -58,7 +59,7 @@ Planned items are not implemented yet; see the [roadmap](docs/roadmap.md) (zh-TW
 |---|---|
 | System administrator | Everything, including the module designer and user and group management |
 | Sales 1, Sales 2, Sales manager | Customer Development and Sales (opportunities, quotes, orders) |
-| Warehouse, Purchasing, Inventory manager | Inventory receipts, issues, purchasing and stock |
+| Warehouse, Purchasing, Inventory manager | Purchase orders, receipts, shipments and stock |
 | Production planner, Maintenance, QA | Work orders and reports, equipment maintenance, quality issues |
 
 The accounts appear on the login page under their Chinese display names. See the [demo script](docs/demo.md) (zh-TW) for the scenarios.
