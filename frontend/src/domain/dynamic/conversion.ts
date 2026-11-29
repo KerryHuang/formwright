@@ -34,15 +34,30 @@ export function convertLines(lines: ConversionLineStatus[], quantities: Record<n
   return lines.filter((l) => quantities[l.lineId]! > 0).map((l) => ({ sourceLineId: l.lineId, quantity: quantities[l.lineId]! }));
 }
 
-/** Server keys `lines[i].quantity` back to the source line the i-th sent line came from. */
-export function serverQuantityErrors(
+const LINE_KEY = /^(?:lines\[(\d+)\]\.quantity|details\.([^.[\]]+)\[(\d+)\]\.([^.]+))$/;
+
+/**
+ * A server error key that belongs to one row of the request: `lines[i].quantity`, or `details.<module>[i].<field>`
+ * (the i-th target detail row, built from the i-th sent line).
+ */
+export function lineErrorKey(key: string): { index: number; module?: string; field?: string } | null {
+  const m = LINE_KEY.exec(key);
+  if (!m) return null;
+  return m[1] !== undefined ? { index: Number(m[1]) } : { index: Number(m[3]), module: m[2]!, field: m[4]! };
+}
+
+/** Row errors back to the source line the i-th sent line came from; `describe` words the ones about a target column. */
+export function serverLineErrors(
   errors: Record<string, string[]> | undefined, sent: NonNullable<ConvertBody['lines']>,
+  describe: (module: string, field: string, messages: string[]) => string[] = (_module, _field, messages) => messages,
 ): Map<number, string[]> {
   const out = new Map<number, string[]>();
   for (const [key, messages] of Object.entries(errors ?? {})) {
-    const m = /^lines\[(\d+)\]\.quantity$/.exec(key);
-    const line = m ? sent[Number(m[1])] : undefined;
-    if (line) out.set(line.sourceLineId, messages);
+    const at = lineErrorKey(key);
+    const line = at ? sent[at.index] : undefined;
+    if (!line) continue;
+    const worded = at!.module ? describe(at!.module, at!.field!, messages) : messages;
+    out.set(line.sourceLineId, [...(out.get(line.sourceLineId) ?? []), ...worded]);
   }
   return out;
 }

@@ -55,11 +55,14 @@ public class DetailWriter(
     /// 看不到的明細欄位得到空值（權限軸設計 M6）。不能拿迴圈裡的明細權限代替。
     /// </param>
     /// <param name="keepComputedRows">表頭在簽核鎖定、而且明細列一起鎖（設計 §9.3）：既有列的公式與彙總欄位保留舊值，不隨目前公式重算。</param>
-    /// <param name="mirrors">各列的 SystemKeys 是照原分錄鏡像的值（沖銷），不重驗上層過濾。</param>
+    /// <param name="mirroredHeader">
+    /// 沖銷時表頭照原分錄鏡像的欄位鍵，各列的 SystemKeys 同樣是鏡像值（上層過濾見 <see cref="ReferenceValidator.MismatchesAsync"/>）；其他情況 null。
+    /// </param>
     public async Task<DetailPlan> PrepareAsync(
         Module parent, Record? parentRecord, PermissionAction action,
         IReadOnlyDictionary<string, List<DetailRowInput>>? details, EffectivePermissions headerPermissions, CancellationToken ct,
-        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerValues = null, bool keepComputedRows = false, bool mirrors = false)
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerValues = null, bool keepComputedRows = false,
+        IReadOnlySet<string>? mirroredHeader = null)
     {
         var plan = new DetailPlan();
         // 寫入只認 Active 的明細模組；Closed 的明細（不會與 Active 表頭並存）一律當成不存在
@@ -92,11 +95,11 @@ public class DetailWriter(
             if (headerValues is not null && rows.Count + existing.Count > 0
                 && child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentFilter is { OnHeader: true }))
                 headerState = new HeaderState(parent, headerPermissions, await SavedHeaderAsync(),
-                    parentRecord is null ? null : RecordValueProcessor.Parse(parentRecord.ValuesJson));
+                    parentRecord is null ? null : RecordValueProcessor.Parse(parentRecord.ValuesJson), mirroredHeader);
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
                         needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
-                        headerState, mirrors))
+                        headerState, mirroredHeader is not null))
                     return new DetailPlan { Failure = ServiceResult.Stale() };
 
             // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層

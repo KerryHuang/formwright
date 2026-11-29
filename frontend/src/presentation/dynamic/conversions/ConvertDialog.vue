@@ -7,7 +7,7 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useConversionInputs, useConvertRecord } from 'src/application/dynamic/queries/conversions-queries';
 import { fetchModuleSchema, useModuleSchema } from 'src/application/dynamic/queries/schema-queries';
-import { canConvert, convertLines, defaultQuantities, quantityErrors, serverQuantityErrors } from 'src/domain/dynamic/conversion';
+import { canConvert, convertLines, defaultQuantities, lineErrorKey, quantityErrors, serverLineErrors } from 'src/domain/dynamic/conversion';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ConvertBody, RecordConversion, SchemaField } from 'src/domain/dynamic/types';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
@@ -25,7 +25,6 @@ const router = useRouter();
 const qc = useQueryClient();
 const convert = useConvertRecord();
 
-const QUANTITY_KEY = /^lines\[\d+\]\.quantity$/;
 const lines = computed(() => props.conversion.lines);
 
 // Required target header fields the copy cannot supply: the user fills them here (sent as `values`, under their own write permission).
@@ -87,10 +86,21 @@ function reload() {
   ]);
 }
 
+/** Row errors by source line. One about a target detail column is prefixed with the column's name, so the user knows what to fix. */
+async function lineMessages(errors: Record<string, string[]>, sent: NonNullable<ConvertBody['lines']>) {
+  const schema = Object.keys(errors).some((k) => lineErrorKey(k)?.module)
+    ? await fetchModuleSchema(qc, props.conversion.targetModuleKey).catch(() => undefined)
+    : undefined;
+  return serverLineErrors(errors, sent, (module, key, messages) => {
+    const field = schema?.details?.find((d) => d.moduleKey === module)?.fields.find((f) => f.key === key);
+    return field ? [t('docflow.convert.lineError', { field: resolveI18n(field.label, locale.value), message: joinList(messages) })] : messages;
+  });
+}
+
 /** Puts server errors on the fields they belong to; a target field not asked for yet is added to the list first. */
 async function showServerFieldErrors(errors: Record<string, string[]>) {
-  const candidates = Object.keys(errors).filter((k) => !QUANTITY_KEY.test(k));
-  if (!candidates.length) return; // quantity errors belong to the lines table; no schema needed
+  const candidates = Object.keys(errors).filter((k) => !lineErrorKey(k));
+  if (!candidates.length) return; // row errors belong to the lines table
   const schema = await fetchModuleSchema(qc, props.conversion.targetModuleKey).catch(() => undefined);
   const known = new Set((schema?.blocks ?? []).flatMap((b) => b.fields).map((f) => f.key));
   const added = candidates.filter((k) => known.has(k) && !inputKeys.value.includes(k));
@@ -98,7 +108,7 @@ async function showServerFieldErrors(errors: Record<string, string[]>) {
   await nextTick();
   await nextTick();
   const shown = new Set(inputFields.value.map((f) => f.key));
-  setErrors(Object.fromEntries(Object.entries(errors).filter(([k]) => shown.has(k)).map(([k, v]) => [k, v[0]])));
+  setErrors(Object.fromEntries(Object.entries(errors).filter(([k]) => shown.has(k)).map(([k, v]) => [k, joinList(v)])));
 }
 
 async function submit() {
@@ -122,10 +132,11 @@ async function submit() {
     const err = e as ApiError;
     if (err.status === 422) idempotencyKey = newIdempotencyKey();
     if (err.status === 400 && err.errors) {
-      serverErrors.value = serverQuantityErrors(err.errors, sent ?? []);
+      serverErrors.value = await lineMessages(err.errors, sent ?? []);
       await showServerFieldErrors(err.errors);
       const fieldKeys = inputFields.value.map((f) => f.key);
-      const rest = messagesOutside(err.errors, [...fieldKeys, ...Object.keys(err.errors).filter((k) => QUANTITY_KEY.test(k))]);
+      const onLines = Object.keys(err.errors).filter((k) => (lineErrorKey(k)?.index ?? Infinity) < (sent?.length ?? 0));
+      const rest = messagesOutside(err.errors, [...fieldKeys, ...onLines]);
       if (rest.length) $q.notify({ type: 'negative', message: joinList(rest) });
     } else if (err.status === 409) {
       $q.notify({
@@ -153,7 +164,7 @@ async function submit() {
       </q-card-section>
       <q-card-section v-if="lines">
         <div v-if="!lines.length" class="text-muted">{{ t('docflow.convert.noLines') }}</div>
-        <q-markup-table v-else flat bordered dense>
+        <q-markup-table v-else flat bordered dense wrap-cells>
           <thead>
             <tr>
               <th class="text-left">{{ t('docflow.convert.line') }}</th>
@@ -172,7 +183,7 @@ async function submit() {
               <td class="text-right">
                 <q-input
                   :model-value="quantities[l.lineId]" type="number" min="0" :max="Math.max(0, l.remaining)" step="any" dense outlined
-                  :disable="l.remaining <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)"
+                  :disable="l.remaining <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
                   :data-testid="`convert-quantity-${l.lineId}`" @update:model-value="(v) => setQuantity(l.lineId, v)"
                 />
               </td>

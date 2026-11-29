@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildConversion, canConvert, convertLines, defaultQuantities, draftFromConversion, emptyConversionDraft, quantityError,
-  quantityErrors, serverQuantityErrors,
+  quantityErrors, serverLineErrors,
 } from './conversion';
 import type { Conversion, ConversionLineStatus } from './types';
 
@@ -36,7 +36,7 @@ describe('quantities', () => {
   });
   it('maps server lines[i].quantity back to the source line', () => {
     const sent = [{ sourceLineId: 1, quantity: 2 }, { sourceLineId: 3, quantity: 1 }];
-    const out = serverQuantityErrors({ 'lines[1].quantity': ['too many'], 'lines[9].quantity': ['x'], other: ['y'] }, sent);
+    const out = serverLineErrors({ 'lines[1].quantity': ['too many'], 'lines[9].quantity': ['x'], other: ['y'] }, sent);
     expect([...out]).toEqual([[3, ['too many']]]);
   });
 });

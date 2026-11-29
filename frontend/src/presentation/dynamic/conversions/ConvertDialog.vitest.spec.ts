@@ -136,6 +136,23 @@ describe('ConvertDialog', () => {
     w.unmount();
   });
 
+  it('puts a server error of a target detail row on its line, naming the column', async () => {
+    api.getModuleSchema.mockResolvedValue({
+      blocks: [], details: [{ moduleKey: 'order-line', fields: [{ key: 'f_22', label: { 'zh-TW': '收件人' } }] }],
+    } as never);
+    api.convertRecord.mockRejectedValue({
+      status: 400, errors: { 'details.order-line[0].f_22': ['收件人甲二已不屬於甲公司，沒有帶到訂單', '此欄位必填'] },
+    });
+    const { w, push } = await mountDialog(conversion());
+    submitBtn().click();
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="convert-line-1"]')!.textContent)
+      .toContain('收件人：收件人甲二已不屬於甲公司，沒有帶到訂單、此欄位必填');
+    expect(notified).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
   it('a header conversion has no table and can be submitted straight away', async () => {
     api.convertRecord.mockResolvedValue({ id: 8, moduleKey: 'opp' } as never);
     const { w } = await mountDialog(conversion({ lines: undefined }));
@@ -258,6 +275,18 @@ describe('ConvertDialog', () => {
       expect(notified).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: '這個欄位有問題' }));
       expect(document.body.querySelector('[data-testid="convert-inputs-failed"]')).toBeNull();
       expect(submitBtn().disabled).toBe(false);
+      w.unmount();
+    });
+
+    it('shows every message of a field, so the reason it was left blank is not lost behind "required"', async () => {
+      api.getConversionInputs.mockResolvedValue(['f_7']);
+      api.getModuleSchema.mockResolvedValue(schema as never);
+      api.convertRecord.mockRejectedValue({ status: 400, errors: { f_7: ['聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單', '此欄位必填'] } });
+      const { w } = await mountDialog(conversion({ lines: undefined }));
+      await typeField('x');
+      submitBtn().click();
+      await flushPromises();
+      expect(document.body.textContent).toContain('聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單、此欄位必填');
       w.unmount();
     });
 

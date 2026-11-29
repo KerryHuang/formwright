@@ -112,10 +112,10 @@ public class ConvertRecordHandler(
                 lineDef.Copy.Where(m => m.To != lineDef.Quantity.To && m.To != lineDef.SourceLineFieldId).Select(m => $"f_{m.To}").ToHashSet(), ct));
 
         var created = await create.Handle(new CreateRecordRequest(target.Key, headerValues, null, details, systemKeys), ct);
-        if (!created.IsCreated) return created;
+        if (!created.IsCreated) return created.WithExplanations(notices);
         var response = (DynamicRecordResponse)created.Data!;
         return await VerifyStoredAsync(conversion, target, record.Id, response, details, ct)
-            ? ServiceResult.Created(new ConvertedRecordResponse(response, notices.Distinct().ToList()))
+            ? ServiceResult.Created(new ConvertedRecordResponse(response, parentFilter.Texts(notices)))
             : ServiceResult.Conflict(StoredMismatch);
     }
 

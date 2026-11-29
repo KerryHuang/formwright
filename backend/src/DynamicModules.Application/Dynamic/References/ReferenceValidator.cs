@@ -10,10 +10,13 @@ using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.References;
 
-/// <summary>明細列的表頭：模組、呼叫端對表頭的權限、這次存檔後的值、存檔前的值（新增表頭為 null）。</summary>
+/// <summary>
+/// 明細列的表頭：模組、呼叫端對表頭的權限、這次存檔後的值、存檔前的值（新增表頭為 null）。
+/// CopiedAsIs：表頭照原分錄鏡像過來的欄位鍵（沖銷）；其他情況 null。
+/// </summary>
 public sealed record HeaderState(
     Module Module, EffectivePermissions Permissions, IReadOnlyDictionary<string, JsonElement?> Values,
-    IReadOnlyDictionary<string, JsonElement?>? Previous);
+    IReadOnlyDictionary<string, JsonElement?>? Previous, IReadOnlySet<string>? CopiedAsIs = null);
 
 /// <summary>上層過濾不通過的一個欄位；Source 為 null 表示過濾設定已失效。</summary>
 public sealed record ParentMismatch(Field Child, Field? Source);
@@ -33,7 +36,10 @@ public class ReferenceValidator(
     /// <param name="values">這次存檔後的值（新增時就是整筆）。</param>
     /// <param name="previous">null 表示新增。</param>
     /// <param name="header">明細列的表頭；其他情況 null。</param>
-    /// <param name="copiedAsIs">照原分錄鏡像過來的欄位鍵（沖銷）：視同沒有變動的舊值，不檢查。</param>
+    /// <param name="copiedAsIs">
+    /// 照原分錄鏡像過來的欄位鍵（沖銷）：下層和它的上層都是鏡像值時視同沒有變動的舊值，不檢查；
+    /// 上層沒有照抄（例如操作者看不到，改帶預設值或空白）就照驗。依表頭過濾的看 <see cref="HeaderState.CopiedAsIs"/>。
+    /// </param>
     public async Task<IReadOnlyList<ParentMismatch>> MismatchesAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
         HeaderState? header, CancellationToken ct, IReadOnlySet<string>? copiedAsIs = null)
@@ -43,11 +49,13 @@ public class ReferenceValidator(
             .Where(f => f is { Type: FieldType.Reference, Status: FieldStatus.Active, Config: { ParentFilter: not null, RefTarget: not null } });
         foreach (var field in fields)
         {
-            if (copiedAsIs?.Contains(field.Key) == true || KeyIn(values, field.Key) is not { } child) continue;
+            if (KeyIn(values, field.Key) is not { } child) continue;
             var filter = field.Config.ParentFilter!;
+            var sourceKey = $"f_{filter.SourceFieldId}";
+            if (copiedAsIs?.Contains(field.Key) == true
+                && (filter.OnHeader ? header?.CopiedAsIs : copiedAsIs)?.Contains(sourceKey) == true) continue;
             var parentValues = filter.OnHeader ? header?.Values : values;
             var parentPrevious = filter.OnHeader ? header?.Previous : previous;
-            var sourceKey = $"f_{filter.SourceFieldId}";
             var childChanged = previous is null || KeyIn(previous, field.Key) != child;
             var parentChanged = parentPrevious is not null && parentValues is not null
                 && KeyIn(parentPrevious, sourceKey) != KeyIn(parentValues, sourceKey);

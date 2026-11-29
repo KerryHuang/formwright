@@ -68,7 +68,12 @@ public class LedgerReverser(
                 values[f.Key] = source.TryGetValue($"f_{other}", out var o) && o is { ValueKind: not JsonValueKind.Null } ? o : null;
                 continue;
             }
-            if (!source.TryGetValue(f.Key, out var v) || v is not { ValueKind: not JsonValueKind.Null }) continue;
+            if (!source.TryGetValue(f.Key, out var v) || v is not { ValueKind: not JsonValueKind.Null })
+            {
+                // 空白的參照也照抄：不讓預設值補上，上層過濾才認得出「原分錄本來就沒有上層」
+                if (f.Type == FieldType.Reference) values[f.Key] = null;
+                continue;
+            }
             values[f.Key] = negate.Contains(f.Id) ? Negated(v.Value) : v;
         }
         values[reversalKey] = JsonDocument.Parse(original.Id.ToString(CultureInfo.InvariantCulture)).RootElement.Clone();
@@ -132,7 +137,11 @@ public class LedgerReverser(
                         vals[f.Key] = src.TryGetValue($"f_{other}", out var o) && o is { ValueKind: not JsonValueKind.Null } ? o : null;
                         continue;
                     }
-                    if (!src.TryGetValue(f.Key, out var v) || v is not { ValueKind: not JsonValueKind.Null }) continue;
+                    if (!src.TryGetValue(f.Key, out var v) || v is not { ValueKind: not JsonValueKind.Null })
+                    {
+                        if (f.Type == FieldType.Reference) vals[f.Key] = null;
+                        continue;
+                    }
                     vals[f.Key] = negate.Contains(f.Id) ? Negated(v.Value) : v;
                 }
                 // 這些值是照原分錄鏡像過來的，使用者看得到才會走到這裡；欄位對他唯讀也要照寫，不然預設值會蓋掉沖銷值

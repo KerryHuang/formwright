@@ -49,6 +49,16 @@ public sealed class ServiceResult
     public IReadOnlyDictionary<string, string[]> ErrorsIn(string? locale, IReadOnlyList<string>? fallbacks = null) =>
         ErrorRefs.ToDictionary(kv => kv.Key, kv => kv.Value.Select(m => m.Resolve(locale, fallbacks: fallbacks)).ToArray());
 
+    /// <summary>欄位錯誤前面補上說明：只併進本來就有錯的鍵，其他說明略過。</summary>
+    public ServiceResult WithExplanations(IEnumerable<(string Key, MessageRef Message)> explanations)
+    {
+        var errors = new Dictionary<string, MessageRef[]>(ErrorRefs);
+        foreach (var group in explanations.GroupBy(x => x.Key))
+            if (errors.TryGetValue(group.Key, out var existing))
+                errors[group.Key] = [.. group.Select(x => x.Message), .. existing];
+        return IsInvalid ? new() { ErrorRefs = errors, Code = Code } : this;
+    }
+
     public static ServiceResult Success(object? data = null) => new() { IsSuccess = true, Data = data };
 
     public static ServiceResult Created(object data) => new() { IsSuccess = true, IsCreated = true, Data = data };

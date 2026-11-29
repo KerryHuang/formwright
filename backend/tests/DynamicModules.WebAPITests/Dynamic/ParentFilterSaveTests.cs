@@ -374,7 +374,67 @@ public class ParentFilterSaveTests : IDisposable
         body.GetProperty("details").GetProperty("pick-row")[0].GetProperty("values").GetProperty(receiver).GetInt64().Should().Be(_a2);
         (await Count("pick-order")).Should().Be(2);
         // 一般新增沒有因此放寬
-        await Errors(await _rig.Post("pick-order", await _rig.Order("照常擋", _alpha, _a1)));
+        (await Errors(await _rig.Post("pick-order", await _rig.Order("照常擋", _alpha, _a1))))[await _rig.Key("pick-order", "聯絡人")]
+            .Should().Equal(Mismatch);
+    }
+
+    /// <summary>訂貨單設成流水帳（沖銷欄位唯讀、數量取負號）。</summary>
+    private async Task SetOrderLedger()
+    {
+        var reversal = await AddField(_rig.Admin, "pick-order", "reference", new { refTarget = new { kind = "module", key = "pick-order" }, readOnly = true });
+        var quantity = await AddField(_rig.Admin, "pick-order", "decimal");
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-order/ledger",
+            new { reversalFieldId = reversal.Id, negate = new[] { quantity.Id }, swap = Array.Empty<long[]>(), confirmFreeze = false }));
+    }
+
+    private object Receivers(string key, long person) =>
+        new Dictionary<string, object> { ["pick-row"] = new[] { new { values = new Dictionary<string, object?> { [key] = person } } } };
+
+    /// <summary>上層沒有照原分錄複製（操作者看不到）時，下層照驗：不能寫出「上層空白、下層照舊」的沖銷紀錄。</summary>
+    [Theory]
+    [InlineData(false)] // 同一筆的上層
+    [InlineData(true)]  // 明細依表頭的上層
+    public async Task Reversal_WithAParentTheOperatorCannotSee_IsStillChecked(bool onDetailRow)
+    {
+        await Seed();
+        await SetOrderLedger();
+        var receiver = await _rig.Key("pick-row", "收件人");
+        var created = await _rig.Post("pick-order", await _rig.Order("分錄", _alpha, onDetailRow ? null : _a1),
+            onDetailRow ? Receivers(receiver, _a2) : null);
+        await Is(HttpStatusCode.Created, created);
+        var order = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var sales = await Sales("pick-order", "客戶");
+
+        var errors = await BlockedWithout(await sales.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { }), "客戶");
+
+        var key = onDetailRow ? $"details.pick-row[0].{receiver}" : await _rig.Key("pick-order", "聯絡人");
+        errors[key].Single().Should().StartWith(onDetailRow ? "收件人" : "聯絡人");
+        (await Count("pick-order")).Should().Be(1);
+    }
+
+    /// <summary>原分錄的上層本來就空白（過濾設定之前存的舊資料）：照原樣複製，沖得掉。</summary>
+    [Fact]
+    public async Task Reversal_OfAnEntryWhoseParentWasAlreadyBlank_CopiesItAsIs()
+    {
+        await Seed();
+        await SetOrderLedger();
+        await Is(HttpStatusCode.OK, await _rig.SetFilter("pick-order", "聯絡人", null));
+        await Is(HttpStatusCode.OK, await _rig.SetFilter("pick-row", "收件人", null));
+        var receiver = await _rig.Key("pick-row", "收件人");
+        var created = await _rig.Post("pick-order", await _rig.Order("舊分錄", null, _a1), Receivers(receiver, _a2));
+        await Is(HttpStatusCode.Created, created);
+        var order = (await JsonOf(created)).GetProperty("id").GetInt64();
+        await _rig.SetStandardFilters();
+
+        var reversed = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { });
+
+        await Is(HttpStatusCode.Created, reversed);
+        var body = await JsonOf(reversed);
+        var values = body.GetProperty("values");
+        values.GetProperty(await _rig.Key("pick-order", "聯絡人")).GetInt64().Should().Be(_a1);
+        var customer = await _rig.Key("pick-order", "客戶");
+        (values.TryGetProperty(customer, out var v) && v.ValueKind != JsonValueKind.Null).Should().BeFalse();
+        body.GetProperty("details").GetProperty("pick-row")[0].GetProperty("values").GetProperty(receiver).GetInt64().Should().Be(_a2);
     }
 
     private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };

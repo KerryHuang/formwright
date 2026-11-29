@@ -22,9 +22,9 @@ public class ParentFilterConversionTests : IDisposable
 
     public void Dispose() => _rig.Dispose();
 
-    private async Task Seed(bool lines = false)
+    private async Task Seed(bool lines = false, Dictionary<string, string>? config = null)
     {
-        await _rig.Open(ParentFilterRig.Package(lines: lines));
+        await _rig.Open(ParentFilterRig.Package(filters: config, lines: lines));
         await _rig.SetStandardFilters();
         if (lines)
             await Is(HttpStatusCode.OK, await _rig.SetFilter("pick-pickrow", "提貨收件人",
@@ -138,10 +138,46 @@ public class ParentFilterConversionTests : IDisposable
         Ref(follows.GetProperty("values"), contact).Should().Be(_a2);
     }
 
-    [Fact]
-    public async Task CopiedDetailRows_FollowTheHeader()
+    private static async Task<Dictionary<string, string[]>> Errors(HttpResponseMessage res)
     {
-        await Seed(lines: true);
+        await Is(HttpStatusCode.BadRequest, res);
+        return (await JsonOf(res)).GetProperty("errors").EnumerateObject()
+            .ToDictionary(e => e.Name, e => e.Value.EnumerateArray().Select(x => x.GetString()!).ToArray());
+    }
+
+    /// <summary>留白的欄位是必填：轉換照必填擋下，同一個欄位的錯誤先說明為什麼是空的。</summary>
+    [Fact]
+    public async Task ABlankedRequiredField_SaysWhy()
+    {
+        await Seed(config: new() { ["pickup.contact"] = "\"required\": true" });
+        var order = await NewOrder(_a1);
+        await Move(_a1, _beta);
+
+        var errors = await Errors(await Convert(order));
+
+        errors[await _rig.Key("pick-pickup", "提貨人")].Should().Equal("提貨人甲一已不屬於甲公司，沒有帶到提貨單", "此欄位必填");
+        errors.Should().HaveCount(1);
+        (await PickupCount()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ABlankedRequiredFieldOnADetailRow_SaysWhyOnThatRow()
+    {
+        await Seed(lines: true, config: new() { ["pickrow.receiver"] = "\"required\": true" });
+        var (order, lines) = await OrderWithTwoRows();
+        await Move(_a2, _beta);
+
+        var errors = await Errors(await Convert(order, new { lines }));
+
+        errors[$"details.pick-pickrow[1].{await _rig.Key("pick-pickrow", "提貨收件人")}"]
+            .Should().Equal("提貨收件人甲二已不屬於甲公司，沒有帶到提貨單", "此欄位必填");
+        errors.Should().HaveCount(1);
+        (await PickupCount()).Should().Be(0);
+    }
+
+    /// <summary>訂貨單（甲公司）兩列明細，收件人依序是甲一、甲二；回傳全數轉換用的 lines。</summary>
+    private async Task<(long Order, object[] Lines)> OrderWithTwoRows()
+    {
         var receiver = await _rig.Key("pick-row", "收件人");
         var note = await _rig.Key("pick-row", "品項說明");
         var quantity = await _rig.Key("pick-row", "訂量");
@@ -150,11 +186,19 @@ public class ParentFilterConversionTests : IDisposable
             new Dictionary<string, object> { ["pick-row"] = new[] { Row("一", _a1), Row("二", _a2) } });
         await Is(HttpStatusCode.Created, created);
         var order = await JsonOf(created);
-        await Move(_a2, _beta);
         var lines = order.GetProperty("details").GetProperty("pick-row").EnumerateArray()
-            .Select(r => new { sourceLineId = r.GetProperty("id").GetInt64(), quantity = 2 }).ToArray();
+            .Select(r => (object)new { sourceLineId = r.GetProperty("id").GetInt64(), quantity = 2 }).ToArray();
+        return (order.GetProperty("id").GetInt64(), lines);
+    }
 
-        var res = await Convert(order.GetProperty("id").GetInt64(), new { lines });
+    [Fact]
+    public async Task CopiedDetailRows_FollowTheHeader()
+    {
+        await Seed(lines: true);
+        var (order, lines) = await OrderWithTwoRows();
+        await Move(_a2, _beta);
+
+        var res = await Convert(order, new { lines });
 
         await Is(HttpStatusCode.Created, res);
         var body = await JsonOf(res);
@@ -164,18 +208,36 @@ public class ParentFilterConversionTests : IDisposable
             .Select(r => Ref(r.GetProperty("values"), target)).Should().BeEquivalentTo(new long?[] { _a1, null });
     }
 
+    /// <summary>
+    /// 看得到上層欄位、讀不到上層記錄所在的模組：複製的客戶本身就過不了參照檢查，轉換不會成功，
+    /// 所以讓下層必填，從錯誤裡看提示用的是不點名的句子。
+    /// </summary>
+    [Fact]
+    public async Task Notice_NamesNoParentRecordTheOperatorCannotRead()
+    {
+        await Seed(config: new() { ["pickup.contact"] = "\"required\": true" });
+        var order = await NewOrder(_a1);
+        await Move(_a1, _beta);
+        foreach (var module in new[] { "pick-person", "pick-order", "pick-pickup" }) await _rig.GrantSales(module);
+
+        var res = await Convert(order, client: _rig.App.AsUser("sales01"));
+
+        var errors = await Errors(res);
+        errors[await _rig.Key("pick-pickup", "提貨人")].Should().Equal(Generic, "此欄位必填");
+        System.Text.RegularExpressions.Regex.Unescape(await res.Content.ReadAsStringAsync()).Should().NotContain("甲公司").And.NotContain("甲一");
+    }
+
     [Theory]
-    [InlineData(false, "提貨客戶")] // 看不到上層欄位：上層沒有被複製
-    [InlineData(true, null)]        // 讀不到下層記錄所在的模組：不能點名那筆
-    public async Task Notice_NamesNothingTheOperatorCannotSee(bool noPersonAccess, string? hidden)
+    [InlineData("提貨客戶", null)]    // 看不到上層欄位：上層沒有被複製
+    [InlineData(null, "pick-person")] // 讀不到下層記錄所在的模組：不能點名那筆
+    public async Task Notice_NamesNothingTheOperatorCannotSee(string? hidden, string? unreadable)
     {
         await Seed();
         var order = await NewOrder(_a1);
         await Move(_a1, _beta);
-        await _rig.GrantSales("pick-firm");
+        foreach (var module in new[] { "pick-firm", "pick-person" }.Where(m => m != unreadable)) await _rig.GrantSales(module);
         await _rig.GrantSales("pick-order");
         await _rig.GrantSales("pick-pickup", hidden is null ? [] : [hidden]);
-        if (!noPersonAccess) await _rig.GrantSales("pick-person");
 
         var res = await Convert(order, client: _rig.App.AsUser("sales01"));
 

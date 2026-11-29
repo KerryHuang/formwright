@@ -39,7 +39,7 @@ public sealed class ParentFilterRig : IDisposable
         string Extra(string field) => filters?.GetValueOrDefault(field) is { } x ? ", " + x : "";
         // lines：轉換改成帶明細（訂貨明細 → 提貨明細，帶數量與收件人）
         var rowQuantity = lines ? """, { "code": "qty", "type": "decimal", "label": { "zh-TW": "訂量" }, "config": {} }""" : "";
-        var targetRows = lines ? """
+        var targetRows = lines ? $$"""
             ,
             { "code": "pickrow", "key": "pick-pickrow", "name": { "zh-TW": "提貨明細" }, "kind": "standalone", "titleField": "note",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
@@ -47,7 +47,7 @@ public sealed class ParentFilterRig : IDisposable
                 { "code": "fromRow", "type": "integer", "label": { "zh-TW": "來源明細" }, "config": { "readOnly": true } },
                 { "code": "note", "type": "text", "label": { "zh-TW": "提貨說明" }, "config": {} },
                 { "code": "qty", "type": "decimal", "label": { "zh-TW": "提量" }, "config": {} },
-                { "code": "receiver", "type": "reference", "label": { "zh-TW": "提貨收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" } } } ] } ] }
+                { "code": "receiver", "type": "reference", "label": { "zh-TW": "提貨收件人" }, "config": { "refTarget": { "kind": "module", "key": "person" }{{Extra("pickrow.receiver")}} } } ] } ] }
             """ : "";
         var conversionRows = lines ? """
             , "lines": { "sourceModule": "row", "targetModule": "pickrow", "sourceLineField": "pickrow.fromRow",

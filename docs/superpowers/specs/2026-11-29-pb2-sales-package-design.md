@@ -142,10 +142,10 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
   - 刪除 `mes.app.json` 三條依異常類型篩不良原因的選項篩選規則（`optionFilter`，引用舊代號 `scratch`、`oversize`、`no-power`，換成新選項後失效；2026-11-29 依 [pb4](2026-11-29-pb4-maintenance-quality-design.md) 補，pb4 D-09 是保險）。
   否決：沿用機械加工用語（目標客戶不限產業）；`quality.cause` 也用不良現象（和異常類型、報工不良原因重複）。（拍板：報工不良原因、異常類型照既有裁決；`quality.cause` 用 4M1E 是顧問推薦的延伸，待使用者確認）
 - D-13 **數量改小數 3 位**（訂單到出貨 §5.7 的銷售與生產部分）：銷售 `quote-line.qty`、`order-line.qty` 2 → 3；生產 `workorder.qty` 整數 → 小數 3、`remainingQty`（公式）`scale` 0 → 3、`completedQty`、`defectTotal`、`shippedQty`（彙總）設 3、`report.goodQty`、`defectQty` 整數 → 小數 3、`report.totalQty`、`finalGood`（公式）0 → 3、`shipment.qty`、`doneQty` 整數 → 小數 3（`doneQty` 由工令 `completedQty` 帶值，型別要一致）。不改：工序序號、末道工序序號、`liveShipments`（筆數）、工時；`order-line.producedQty`、`deliveredQty` 是 s2e 的新欄位。（拍板：證據，訂單到出貨 §5.7）
-- D-14 **沖銷不重驗上層過濾**（#160 第 1 項）：沖銷照原分錄複製的值視同「沒有變動的舊值」，上層過濾不檢查；沖銷請求自己帶的 `values`（使用者指定的值）照常驗，一般新增與修改也照常驗。否決：照新增驗證（上線版行為，使用者 11-29 推翻）。（拍板：使用者，上層過濾 §3.3、§5 第 12 條）
+- D-14 **沖銷不重驗上層過濾**（#160 第 1 項）：沖銷照原分錄複製的值，下層**和它的上層都是照抄的**（含原紀錄本來就空白的上層）時視同「沒有變動的舊值」，上層過濾不檢查；上層沒有照抄（例如操作者看不到上層欄位，沖銷紀錄改帶預設值或空白）照新增驗，不符回 400（2026-11-29 最終審查修正，主控裁決）；沖銷請求自己帶的 `values`（使用者指定的值）照常驗，一般新增與修改也照常驗。否決：照新增驗證（上線版行為，使用者 11-29 推翻）。（拍板：使用者，上層過濾 §3.3、§5 第 12 條）
 - D-15 **轉換複製來的下層不屬於本單上層：留白建立並提示**（#160 第 2 項）：轉換的表頭或明細複製（`copy`）寫入的參照欄位設了上層過濾，而複製來的值不屬於本次存檔後的上層時，不擋：該欄位留白，其餘照常建立，回應附提示。使用者在轉換視窗**自己選**的值仍照驗，不符回 400。API 轉換回應同樣帶提示。AI 工具（MCP）目前沒有轉換工具（`McpService/Tools/Write/` 只有新增、修改、刪除、簽核），這一半不適用；之後加轉換工具時沿用同一份 `notices`。只處理「複製來的」：判斷依據是這個值來自轉換定義的 `copy`，而且轉換視窗沒有送這個欄位。否決：先擋再讓使用者補欄位（上線版行為，使用者 11-29 推翻）。（拍板：使用者，上層過濾 §5 第 10 條）
 - D-16 **提示的文字與呈現**：一個欄位一句，「{欄位名稱}{下層記錄標題}已不屬於{上層記錄標題}，沒有帶到{目標模組名稱}」，例「聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單」；操作者看不到該欄位或記錄標題時改用「有一個欄位的值已不屬於本單的上層，沒有帶到{目標模組名稱}」。走 `IMessageCatalog` 四語＋基準檔。畫面：轉換成功後的訊息下方逐句列出（不擋、不另開彈窗）。否決：只寫在稽核（使用者看不到為什麼聯絡人是空的）。（拍板：自行決定；句型來自使用者 11-29 的例句）
-- D-17 **#154 判定基準**：`backend/src/DynamicModules.Application/Dynamic/AppService/` 底下，`errors.Add`、`yield return` 或例外以外的使用者可見錯誤字串（匯入、開啟、升級積木包時回給呼叫端的）裡的「套件」改「積木包」，「範本套件」改「範本積木包」；四個 `MessageText` 鍵的四語照[積木包命名](2026-11-28-block-pack-naming-design.md) §1 的對照表（en block pack／th ชุดบล็อก／vi gói khối）。不改：註解、`InvalidOperationException` 這類內部例外、升級比對理由這類開發者說明（`Upgrade/UpgradeItems.cs:63,66`）、內建目錄自檢（`AppCatalog.cs`、`AppCatalogChecks.cs`，只在開發時出現）。寫死字串沒有翻譯的維持只有繁中（翻譯另議，不在本票）。否決：連同翻譯一起做（130 句四語是另一個工作量，票面只要求改用詞）。（拍板：證據，票 #154、積木包命名 §1 判定基準）
+- D-17 **#154 判定基準**：`backend/src/DynamicModules.Application/Dynamic/AppService/` 底下，`errors.Add`、`yield return` 或例外以外的使用者可見錯誤字串（匯入、開啟、升級積木包時回給呼叫端的）裡的「套件」改「積木包」，「範本套件」改「範本積木包」；兩個 `MessageText` 鍵（`AppTemplateNoIntegrations`、`AppRequiresTemplate`）的四語照[積木包命名](2026-11-28-block-pack-naming-design.md) §1 的對照表（en block pack／th ชุดบล็อก／vi gói khối）。不改：註解、`InvalidOperationException` 這類內部例外、升級比對理由這類開發者說明（`Upgrade/UpgradeItems.cs:63,66`）、內建目錄自檢（`AppCatalog.cs`、`AppCatalogChecks.cs`，只在開發時出現）。寫死字串沒有翻譯的維持只有繁中（翻譯另議，不在本票）。否決：連同翻譯一起做（130 句四語是另一個工作量，票面只要求改用詞）。（拍板：證據，票 #154、積木包命名 §1 判定基準）
 - D-18 **往來對象上的貢獻欄位**：客戶開發保留「產業」「來源潛在客戶」，區塊代號 `crm`、名稱「客戶開發」；MES 的「信用等級」「網站」改由銷售貢獻，區塊代號 `sales`、名稱「銷售」；生產只對往來對象授權限、不貢獻欄位。品項的權限照共用主檔 §5.3 的表，CRM 那兩列改成銷售（業務唯讀＋看價、進價隱藏；主管讀寫），客戶開發不再依賴品項；生產照 MES 那幾列。否決：信用等級留在生產（生產用不到客戶授信）；網站升基本欄位（要改共用主檔設計，不在本段）。（拍板：顧問轉交，無人值守照推薦先定，待使用者確認）
 - D-19 **Demo**：
   - `DemoCatalog`：常數改 `CrmAppId = "crm"`、新增 `SalesAppId = "sales"`、`ProductionAppId = "production"`（取代 `MesAppId`）；開啟順序客戶開發、銷售、生產、進銷存、品質檢驗、活動報名。
@@ -454,7 +454,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 #### 步驟
 1. 呼叫 QT-C 的 `sales-quote-to-order` 轉換，不送 `contact`
 #### 預期
-- 回 200；回應的 `notices` 有一句「聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單」；新訂單 `contact` 是空值
+- 回 201；回應的 `notices` 有一句「聯絡人王雅婷已不屬於晨曦機械，沒有帶到訂單」；新訂單 `contact` 是空值
 
 ### PB2-21 來源關係改過仍能沖銷（D-14） [api]
 #### 前置條件
@@ -464,7 +464,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 #### 步驟
 1. 沖銷「分錄」，不帶其他值
 #### 預期
-- 回 200，產生一筆沖銷記錄，客戶甲公司、聯絡人甲一，和原分錄相同
+- 回 201，產生一筆沖銷記錄，客戶甲公司、聯絡人甲一，和原分錄相同
 
 ### PB2-22 沖銷時自己指定的值、一般新增仍照驗（反例，D-14） [api]
 #### 前置條件
@@ -473,7 +473,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 1. 沖銷「分錄二」，`values` 指定聯絡人＝乙一
 2. 新增一筆訂貨單，客戶甲公司、聯絡人甲一
 #### 預期
-- 步驟 1 回 400，聯絡人欄位錯誤「聯絡人必須屬於本單的客戶」，沒有產生沖銷記錄
+- 步驟 1 回 400，聯絡人欄位（`values.<欄位鍵>`）錯誤「沖銷必須精確抵銷原紀錄，這個欄位不能覆寫；只能覆寫說明性欄位（文字、日期、布林、附件等）」，沒有產生沖銷記錄
 - 步驟 2 回 400，聯絡人欄位錯誤「聯絡人必須屬於本單的客戶」
 
 ### PB2-23 格式錯誤訊息用「積木包」（D-17） [api]
@@ -490,7 +490,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 #### 步驟
 1. 以 `X-Locale: en-US` 匯入
 #### 預期
-- 回 400，錯誤是「integrations: a template block pack cannot contain integrations」
+- 回 400，錯誤是「integrations: a template pack cannot contain integrations」
 
 ### PB2-25 更新頁示範客戶開發與銷售（D-19） [ui]
 #### 前置條件
@@ -592,7 +592,7 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼與文件的理�
 - 列印範本 `quote-sheet` 的明細欄位改新代號（`itemName` 等）。
 - Demo 工序：`MesProductionScenario` 先建九筆工序記錄（D-11），製程明細與報工改填工序 Id；報表分組依參照顯示名稱，先確認報表引擎支援依參照欄位分組（不支援就是核心缺口，回報主控，不在積木包裡繞過）。
 - #160：`ConversionService/Commands/ConvertRecord/ConvertRecordHandler.cs`、`ConversionService/Data/ConversionModels.cs`（回應加 `notices`）、`References/ReferenceValidator.cs`、`LedgerService/LedgerReverser.cs`；訊息加進 `Common/MessageText.cs` 四語與基準檔；前端 `presentation/dynamic/conversions/ConvertDialog.vue` 顯示提示。
-- #154：`Dynamic/AppService/` 下 18 個檔（D-17 判定基準，用 `grep -rn '"[^"]*套件[^"]*"' backend/src/DynamicModules.Application/Dynamic/AppService` 列出後逐筆判斷）、`MessageText.cs` 四個鍵；測試斷言跟著改。
+- #154：`Dynamic/AppService/` 下 18 個檔（D-17 判定基準，用 `grep -rn '"[^"]*套件[^"]*"' backend/src/DynamicModules.Application/Dynamic/AppService` 列出後逐筆判斷）、`MessageText.cs` 兩個鍵（`AppTemplateNoIntegrations`、`AppRequiresTemplate`）；測試斷言跟著改。
 - Demo：`DemoService/DemoCatalog.cs`、`DemoStructure.cs`（群組對應、開啟順序、`DeriveSales`）、`DemoOldCrm.cs`、`Scenarios/`（`OrderScenario`、`CrmScenario`、`MesQuoteScenario` 刪除、`MesProductionScenario`、`QualityScenario`、`MasterScenario`）、`DemoReports.cs`、`DemoDashboards.cs`。改種子前照 `.claude/rules/backend.md` 先 grep 既有斷言。
 - 測試：TD-05 的 grep 清單；`AppsApiTests.cs:88`、`AppCombinationTests.cs:105`、`BuiltInAppsMasterTests.cs:226`；前端 `ModuleListPage.vitest.spec.ts`。
 - 文件：`docs/manual.md`、`site/index.html`、`README.md`、`README.en.md`、`CONTRIBUTING.md`、四語 `shared/i18n/*/ui.json` 的 `demoData.description`。
