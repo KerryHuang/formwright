@@ -78,3 +78,18 @@ describe('setup and maintenance routes', () => {
     expect(r.leaf.meta).toMatchObject({ public: true, maintenance: true });
   });
 });
+
+describe('設計中頂條的路由（#138）', () => {
+  it.each([
+    '/system/dynamic-modules', '/system/dynamic-modules/order',
+    '/system/dynamic-modules/order/approval-flows/_new', '/system/dynamic-modules/order/approval-flows/main',
+  ])('%s 帶 meta.designing', (path) => {
+    expect(loaderOf(path).leaf.meta.designing).toBe(true);
+  });
+
+  it('只有 system/dynamic-modules 開頭的路由帶 designing，報表設計器沒有', () => {
+    const all = routes.flatMap((r) => [r, ...(r.children ?? [])]);
+    for (const r of all) expect(r.meta?.designing === true, r.path).toBe(r.path.startsWith('system/dynamic-modules'));
+    for (const path of ['/reports/new', '/reports/7/edit']) expect(loaderOf(path).leaf.meta.designing).toBeUndefined();
+  });
+});

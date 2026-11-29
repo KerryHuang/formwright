@@ -33,6 +33,7 @@
         <q-btn flat dense no-caps :label="t('auth.logout')" :loading="logoutMutation.isPending.value" data-testid="logout" @click="logout" />
       </q-toolbar>
       <AppBreadcrumb v-if="theme.effective.style === 'enterprise'" :menu="menu ?? []" />
+      <div v-if="designing" class="designing-banner" data-testid="designing-banner">{{ t('designer.designingBanner') }}</div>
       <!-- 單據頁的固定標題列貼在頁首正下方：頁首高度（換行、縮放、麵包屑）一變就更新變數，不寫死 px -->
       <q-resize-observer @resize="onHeaderResize" />
     </q-header>
@@ -149,6 +150,8 @@ const router = useRouter();
 // 路由 meta `collapseDrawer`（流程圖設計頁）：選單預設收起、可再打開，滑動不會拉出選單（平板的畫布手勢不被搶）；換到沒有這個 meta 的路由恢復原行為。
 const collapseDrawer = computed(() => router.currentRoute.value.meta.collapseDrawer === true);
 watch(collapseDrawer, (c) => { drawerOpen.value = c ? false : !overlayMode.value; });
+// 路由 meta `designing`：正在改系統設計，頁首下方加墨色頂條提示
+const designing = computed(() => router.currentRoute.value.meta.designing === true);
 const logoutMutation = useLogout();
 useBusinessTimeWatch();
 
@@ -190,6 +193,13 @@ function logout() {
 </script>
 
 <style scoped>
+.designing-banner {
+  background: var(--t-sidebar-bg);
+  color: var(--t-sidebar-fg);
+  text-align: center;
+  font-weight: 700;
+  padding: 2px 8px;
+}
 .brand-link {
   color: inherit;
   text-decoration: none;

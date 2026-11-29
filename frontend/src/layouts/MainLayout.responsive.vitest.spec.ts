@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import enUS from 'shared/i18n/en-US/ui.json';
+import th from 'shared/i18n/th/ui.json';
+import vn from 'shared/i18n/vi/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { http } from 'src/services/api/http';
 import MainLayout from './MainLayout.vue';
@@ -25,7 +27,7 @@ async function mountAtWidth(width: number, locale: 'zh-TW' | 'en-US' = 'zh-TW', 
     data: config.url === '/me' ? ME : config.url === '/users' ? USERS : config.url === '/notifications' ? { items: [], unreadCount: 3 } : config.url === '/me/mcp' ? { enabled: true, canUse: true } : [], status: 200, statusText: 'OK', headers: {}, config,
   });
   const stub = { template: '<i/>' };
-  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: stub }, { path: '/reports', component: stub }, { path: '/designer', component: stub, meta: { collapseDrawer: true } }] });
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: stub }, { path: '/reports', component: stub }, { path: '/designer', component: stub, meta: { collapseDrawer: true } }, { path: '/designing', component: stub, meta: { designing: true } }] });
   await router.push(start);
   const i18n = createI18n({ legacy: false, locale, messages: { 'zh-TW': zhTW, 'en-US': enUS } });
   const w = mount(MainLayout, {
@@ -183,5 +185,35 @@ describe('MainLayout 響應式選單', () => {
       expect(w.find('[data-testid="menu-toggle"]').exists()).toBe(false);
     } else expect(drawerOpen()).toBe(false);
     w.unmount();
+  });
+});
+
+describe('MainLayout 設計中頂條（#138）', () => {
+  const original = window.innerWidth;
+  beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} }); });
+  afterEach(() => { window.innerWidth = original; document.body.innerHTML = ''; });
+  const banner = () => document.querySelector('.q-header [data-testid="designing-banner"]');
+
+  it.each([390, 1366])('%ipx：路由帶 designing 時頁首下方顯示「設計中」，離開就沒有', async (width) => {
+    const { w, router } = await mountAtWidth(width);
+    expect(banner()).toBeNull();
+    await router.push('/designing');
+    await flushPromises();
+    expect(banner()?.textContent?.trim()).toBe('設計中');
+    await router.push('/reports');
+    await flushPromises();
+    expect(banner()).toBeNull();
+    w.unmount();
+  });
+
+  it('跟著語言', async () => {
+    const { w } = await mountAtWidth(1366, 'en-US', '/designing');
+    expect(banner()?.textContent?.trim()).toBe('Designing');
+    w.unmount();
+  });
+
+  it('四語都有 designer.designingBanner', () => {
+    expect([zhTW, enUS, th, vn].map((m) => (m.designer as Record<string, unknown>).designingBanner))
+      .toEqual(['設計中', 'Designing', 'กำลังออกแบบ', 'Đang thiết kế']);
   });
 });

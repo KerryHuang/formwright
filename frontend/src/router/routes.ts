@@ -33,17 +33,18 @@ export const routes: RouteRecordRaw[] = [
       { path: 'reports/:id(\\d+)/edit', component: () => import('src/pages/reports/ReportDesignerPage.vue') },
       { path: 'dashboards/:id(\\d+)?', component: () => import('src/pages/dashboards/DashboardPage.vue') },
       { path: 'system/dashboards', component: () => import('src/pages/system/DashboardsAdminPage.vue') },
-      { path: 'system/dynamic-modules', component: () => import('src/pages/system/dynamic-modules/ModuleListPage.vue') },
+      // `designing`：正在改系統設計的頁面（system/dynamic-modules 底下），版面在頁首下方顯示「設計中」頂條；報表設計器是一般使用者用的，不算
+      { path: 'system/dynamic-modules', meta: { designing: true }, component: () => import('src/pages/system/dynamic-modules/ModuleListPage.vue') },
       // 流程圖設計頁（fg3c）：新流程用 `_new`，底線不在流程代碼規則內，所以代碼叫 `new` 的流程照常打得開。側邊選單預設收起（collapseDrawer）。
       {
-        path: 'system/dynamic-modules/:moduleKey/approval-flows/_new', name: 'flow-designer-new', meta: { collapseDrawer: true },
+        path: 'system/dynamic-modules/:moduleKey/approval-flows/_new', name: 'flow-designer-new', meta: { collapseDrawer: true, designing: true },
         component: () => import('src/pages/system/dynamic-modules/FlowDesignerPage.vue'),
       },
       {
-        path: 'system/dynamic-modules/:moduleKey/approval-flows/:flowKey', name: 'flow-designer', meta: { collapseDrawer: true },
+        path: 'system/dynamic-modules/:moduleKey/approval-flows/:flowKey', name: 'flow-designer', meta: { collapseDrawer: true, designing: true },
         component: () => import('src/pages/system/dynamic-modules/FlowDesignerPage.vue'),
       },
-      { path: 'system/dynamic-modules/:moduleKey', component: () => import('src/pages/system/dynamic-modules/ModuleEditorPage.vue') },
+      { path: 'system/dynamic-modules/:moduleKey', meta: { designing: true }, component: () => import('src/pages/system/dynamic-modules/ModuleEditorPage.vue') },
       { path: 'system/conversions', component: () => import('src/pages/system/ConversionsPage.vue') },
       { path: 'system/users', component: () => import('src/pages/system/UsersPage.vue') },
       { path: 'system/groups', component: () => import('src/pages/system/GroupsPage.vue') },
