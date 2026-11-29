@@ -37,6 +37,7 @@ public sealed class RollupSourceBatch
 {
     internal Dictionary<long, Module?> Sources { get; } = [];
     internal Dictionary<string, Module?> Parents { get; } = [];
+    internal Dictionary<string, bool> Programs { get; } = [];
     internal Dictionary<(long ModuleId, string UserId), PermissionInputs?> Inputs { get; } = [];
     internal HashSet<string>? UserIds { get; set; }
 }
@@ -45,10 +46,12 @@ public sealed class RollupSourceBatch
 /// scoped：同一個 request 內記住來源模組（以來源參照欄位為鍵）、來源模組的原始權限輸入（以使用者與來源模組為鍵）與使用者清單，
 /// 重複算同一模組不再重查（#83）；有 <see cref="RollupSourceBatch"/> 預載的照舊優先用預載。
 /// </remarks>
-public sealed class RollupSourceMasks(IPermissionRepository permissions, IModuleRepository modules, FieldTypeRegistry registry)
+public sealed class RollupSourceMasks(
+    IPermissionRepository permissions, IModuleRepository modules, IProgramRepository programs, FieldTypeRegistry registry)
 {
     private readonly Dictionary<long, Module?> _sources = [];
     private readonly Dictionary<string, Module?> _parents = [];
+    private readonly Dictionary<string, bool> _programs = [];
     private readonly Dictionary<(long ModuleId, string UserId), PermissionInputs?> _inputs = [];
     private HashSet<string>? _userIds;
 
@@ -68,6 +71,7 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
             if (!batch.Sources.TryGetValue(cfg.SourceFieldId, out var source))
                 batch.Sources[cfg.SourceFieldId] = source = await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct);
             if (source is null) continue;
+            batch.Programs[source.ProgramCode] = await ProgramActiveAsync(source.ProgramCode, null, ct);
             if (loadedInputs.Add(source.Id))
                 foreach (var (id, inputs) in await permissions.LoadInputsBatchAsync(userIds, source, ct)) batch.Inputs[(source.Id, id)] = inputs;
             // 來源是明細模組：讀取權看表頭（#156 審查必修 1），表頭的權限輸入一起預載
@@ -75,6 +79,7 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
             {
                 if (!batch.Parents.TryGetValue(parentKey, out var parent))
                     batch.Parents[parentKey] = parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
+                if (parent is not null) batch.Programs[parent.ProgramCode] = await ProgramActiveAsync(parent.ProgramCode, null, ct);
                 if (parent is not null && loadedInputs.Add(parent.Id))
                     foreach (var (id, inputs) in await permissions.LoadInputsBatchAsync(userIds, parent, ct)) batch.Inputs[(parent.Id, id)] = inputs;
             }
@@ -123,20 +128,23 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
                     ? PermissionResolver.ResolveDetail(module, source, inputs, sourceInputs)
                     : PermissionResolver.Resolve(source, sourceInputs);
                 hidden[(source.Id, detail)] = resolved.HiddenFieldIds;
-                // 能不能讀照讀明細的規則（DynamicAccessGuard.AuthorizeDetailAsync）：來源是明細模組就看它表頭的動作軸，
-                // 與這次經哪種參照無關；表頭找不到或不可讀就是讀不到（#156 審查必修 1）
+                // 能不能讀和直接讀來源的 guard 同一套判斷：來源模組要可查閱（Active 或 Closed，同 RecordReadGate 與
+                // DetailWriter.ReadableDetailModulesAsync），program 要啟用（同 DynamicAccessGuard），再看 Read。
+                // 來源是明細模組就看它表頭的 program 與動作軸，與這次經哪種參照無關；表頭找不到或不可讀就是讀不到（#156 審查必修 1、複審）
                 bool readable;
-                if (detail) readable = resolved.Can(PermissionAction.Read);
+                if (!source.IsReadable()) readable = false;
+                else if (detail)
+                    readable = await ProgramActiveAsync(module.ProgramCode, batch, ct) && resolved.Can(PermissionAction.Read);
                 else if (ModuleRelations.ParentKeyOf(source) is { } parentKey)
                 {
                     if (batch is null || !batch.Parents.TryGetValue(parentKey, out var parent))
                         if (!_parents.TryGetValue(parentKey, out parent))
                             _parents[parentKey] = parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
-                    if (!parent.IsReadable()) readable = false;
+                    if (!parent.IsReadable() || !await ProgramActiveAsync(parent.ProgramCode, batch, ct)) readable = false;
                     else if (await InputsAsync(parent) is not { } parentInputs) return (false, null);
                     else readable = PermissionResolver.ResolveDetail(parent, source, parentInputs, sourceInputs).Can(PermissionAction.Read);
                 }
-                else readable = resolved.Can(PermissionAction.Read);
+                else readable = await ProgramActiveAsync(source.ProgramCode, batch, ct) && resolved.Can(PermissionAction.Read);
                 if (!readable) unreadable.Add((source.Id, detail));
             }
 
@@ -171,6 +179,15 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
                     _inputs[(m.Id, userId)] = raw = await permissions.LoadInputsAsync(userId, m, ct);
             return raw is null ? null : raw with { AiMasked = inputs.AiMasked };
         }
+    }
+
+    /// <summary>program 存在且啟用（同 <see cref="DynamicAccessGuard"/>）；以 program 代碼快取在 request 內，批次有預載就用預載。</summary>
+    private async Task<bool> ProgramActiveAsync(string programCode, RollupSourceBatch? batch, CancellationToken ct)
+    {
+        if (batch is not null && batch.Programs.TryGetValue(programCode, out var preloaded)) return preloaded;
+        if (!_programs.TryGetValue(programCode, out var active))
+            _programs[programCode] = active = await programs.GetAsync(programCode, ct) is { Active: true };
+        return active;
     }
 
     private static HashSet<long> FieldIdsOf(ConditionNode? node)

@@ -437,6 +437,53 @@ public class RollupFormulaMaskTests : ApprovalTestBase
         (await Perms("admin")).HiddenFieldIds.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// #156 複審：來源模組停用（模組與 program 一起停用，授權列保留）後，讀者直接讀來源會被拒，彙總與衍生公式也要隱藏；管理員畫面照常。
+    /// </summary>
+    [Fact]
+    public async Task SourceModuleDeactivated_RollupHidden()
+    {
+        await RigNoSourceRead();
+        (await Perms("buyer1")).HiddenFieldIds.Should().NotContain([_extraCount, _extraCountX, _r.ExtraSum], "對照：來源啟用且讀得到");
+        As("admin");
+        var res = await Send(new DynamicModules.Application.Dynamic.ModuleService.Commands.DeactivateModule.DeactivateModuleRequest(_r.Extra));
+        res.IsSuccess.Should().BeTrue(Dump(res));
+
+        (await Perms("buyer1")).HiddenFieldIds.Should().Contain([_extraCount, _extraCountX, _r.ExtraSum]);
+        (await Perms("admin")).HiddenFieldIds.Should().BeEmpty();
+    }
+
+    /// <summary>只有 program 停用（模組狀態仍是啟用）：guard 拒絕讀取，彙總也隱藏。關閉（Closed）的模組 guard 照常放行讀取，彙總照常顯示。</summary>
+    [Fact]
+    public async Task SourceProgramInactive_Hidden_ClosedModuleVisible()
+    {
+        await RigNoSourceRead();
+        var extra = await Db.Context.Set<Module>().SingleAsync(m => m.Key == _r.Extra);
+        extra.Status = ModuleStatus.Closed;
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        (await Perms("buyer1")).HiddenFieldIds.Should().NotContain([_extraCount, _extraCountX], "關閉的模組仍可查閱");
+
+        var program = await Db.Context.Set<DynamicProgram>().SingleAsync(p => p.ProgramCode == extra.ProgramCode);
+        program.Active = false;
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        (await Perms("buyer1")).HiddenFieldIds.Should().Contain([_extraCount, _extraCountX]);
+    }
+
+    /// <summary>明細來源（經明細參照）：明細模組停用時讀不到明細，明細來源的彙總也隱藏。</summary>
+    [Fact]
+    public async Task DetailSourceModuleInactive_Hidden()
+    {
+        await RigNoSourceRead();
+        (await Perms("buyer1")).HiddenFieldIds.Should().NotContain(_qtyCount, "對照：明細模組啟用");
+        var line = await Db.Context.Set<Module>().SingleAsync(m => m.Key == _r.Line);
+        line.Status = ModuleStatus.Inactive;
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        (await Perms("buyer1")).HiddenFieldIds.Should().Contain(_qtyCount);
+    }
+
     /// <summary>#156 審查建議：清單輸出不含沒有來源讀取權的彙總；群組沒有來源讀取權、個人權限有，合併後看得到。</summary>
     [Fact]
     public async Task List_NoSourceRead_NotReturned_PersonalReadMerges()

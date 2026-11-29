@@ -213,6 +213,22 @@ public class RollupFieldRulesTests : DesignerTestBase
             .Should().StartWith(Reason("條件不正確："));
     }
 
+    /// <summary>條件右側的 fieldRef 也不能是彙總或其公式（#156 複審：原本只看左側欄位），加總與筆數都一樣。</summary>
+    [Fact]
+    public async Task Rollup_ConditionFieldRefOnRollup_Rejected()
+    {
+        var (m, parentRef, hours, r1) = await SelfSetup();
+        var viaFormula = await MustAdd(m, FieldType.Formula, new FieldConfig { Formula = $"{{{r1.Id}}}*2", ResultType = "number" }, "二倍");
+        foreach (var id in new[] { r1.Id, viaFormula.Id })
+        {
+            var cond = $$$"""{"field":{{{hours.Id}}},"op":"gt","value":{"fieldRef":{{{id}}}}}""";
+            Err(await AddField(m, FieldType.Rollup, Roll(parentRef.Id, RollupFunction.Sum, hours.Id, cond)), Key)
+                .Should().Be(Reason("條件不正確：不能使用彙總欄位或引用它的公式"));
+            Err(await AddField(m, FieldType.Rollup, Roll(parentRef.Id, RollupFunction.Count, null, cond)), Key)
+                .Should().Be(Reason("條件不正確：不能使用彙總欄位或引用它的公式"));
+        }
+    }
+
     [Fact]
     public async Task Rollup_Count_ConditionOnPlainField_Accepted()
     {
