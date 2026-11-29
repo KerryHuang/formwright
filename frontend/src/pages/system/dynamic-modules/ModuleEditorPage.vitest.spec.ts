@@ -7,6 +7,7 @@ import { h, watch } from 'vue';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
+import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import IconSelect from 'src/presentation/dynamic/designer/IconSelect.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -26,21 +27,22 @@ const detail: ModuleDetail = {
   status: 'Active', version: 3, blocks: [],
 };
 
-async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = true, canEdit = true, url = '/m/m') {
+async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = true, canEdit = true, url = '/m/m',
+  opts: { locale?: 'zh-TW' | 'en-US'; client?: QueryClient } = {}) {
   api.getModule.mockResolvedValue(d);
   api.getMe.mockResolvedValue({ designer: { read: canRead, add: true, edit: canEdit, delete: canDelete } } as never);
   api.entities.mockResolvedValue([{ key: 'test.entity', name: { 'zh-TW': '測試實體' } }]);
   api.updateModule.mockResolvedValue({} as never);
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/m/:moduleKey', component: ModuleEditorPage }, { path: '/d/:moduleKey/_new', name: 'flow-designer-new', component: { template: '<i/>' } }] });
   await router.push(url);
-  const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+  const i18n = createI18n({ legacy: false, locale: opts.locale ?? 'zh-TW', messages: { 'zh-TW': zhTW, 'en-US': enUS } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(ModuleEditorPage))) };
   const pinia = createPinia();
   useIdentityStore(pinia).setSession('amy');
   const w = mount(Host, {
     global: {
       plugins: [pinia, [quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n,
-        [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+        [VueQueryPlugin, { queryClient: opts.client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
     },
   });
   await flushPromises();
@@ -787,6 +789,141 @@ describe('ModuleEditorPage', () => {
       await toggleTasks(w);
       expect(bodies()[1]!.name).toEqual({ 'zh-TW': '別人改的' });
       w.unmount();
+    });
+  });
+
+  describe('改名的晚到結果（#155 審查）', () => {
+    type Page = Awaited<ReturnType<typeof mountPage>>;
+    const others = [{ id: 2, key: 'inv-ship', programCode: 'P', name: { 'zh-TW': '出貨單', 'en-US': 'Shipment' }, status: 'Active', version: 1 }];
+    const zh = (w: Page) => w.get('[data-testid="module-name"] [data-testid="i18n-zh-TW"] input');
+    const en = (w: Page) => w.get('[data-testid="module-name"] input[data-testid="i18n-en-US"]');
+    const value = (el: ReturnType<typeof zh>) => (el.element as HTMLInputElement).value;
+    const openOthers = async (w: Page) => {
+      await w.get('[data-testid="module-name"] .q-expansion-item .q-item').trigger('click');
+      await flushPromises();
+    };
+    async function type(el: ReturnType<typeof zh>, v: string) {
+      await el.setValue(v);
+      await flushPromises();
+    }
+    // 打字但還沒離開欄位：只送 input，不送 change
+    async function typeOnly(el: ReturnType<typeof zh>, v: string) {
+      (el.element as HTMLInputElement).value = v;
+      await el.trigger('input');
+      await flushPromises();
+    }
+    function deferred<T>() {
+      let resolve!: (v: T) => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise<T>((r, j) => { resolve = r; reject = j; });
+      return { promise, resolve, reject };
+    }
+    const nameRejected = { status: 400, errors: { Name: ['名稱必須有英文'] } };
+    const duplicateHint = (message: unknown = expect.any(String)) =>
+      expect.objectContaining({ message, attrs: { 'data-testid': 'module-name-duplicate-hint' } });
+    const bodies = () => api.updateModule.mock.calls.map((c) => c[1]);
+
+    it('重抓回來時還沒離開欄位的輸入保留，離開後一起送出', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      const refetch = deferred<ModuleDetail>();
+      api.getModule.mockReturnValue(refetch.promise);
+      await openOthers(w);
+      await type(zh(w), '新名');
+      await typeOnly(en(w), 'Draft');
+      refetch.resolve({ ...detail, name: { 'zh-TW': '新名' } });
+      await flushPromises();
+      expect(w.get('.text-h6').text()).toContain('新名');
+      expect(value(en(w))).toBe('Draft');
+      await en(w).trigger('change');
+      await flushPromises();
+      expect(bodies().at(-1)!.name).toEqual({ 'zh-TW': '新名', 'en-US': 'Draft' });
+      w.unmount();
+    });
+
+    it('沒有未提交編輯的語系照樣跟著伺服器更新', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage({ ...detail, name: { 'zh-TW': '模組', 'en-US': 'Module' } });
+      await openOthers(w);
+      api.getModule.mockResolvedValue({ ...detail, name: { 'zh-TW': '模組', 'en-US': 'Changed elsewhere' } });
+      await typeOnly(zh(w), '打到一半');
+      w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
+      await flushPromises();
+      expect(value(zh(w))).toBe('打到一半');
+      expect(value(en(w))).toBe('Changed elsewhere');
+      w.unmount();
+    });
+
+    it('模組清單還沒回來就存好：不擋存檔，清單回來後照樣提示', async () => {
+      const list = deferred<never>();
+      api.getModules.mockReturnValue(list.promise);
+      const w = await mountPage();
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      await type(zh(w), '出貨單');
+      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(notify).not.toHaveBeenCalled();
+      list.resolve(others as never);
+      await flushPromises();
+      expect(notify).toHaveBeenCalledWith(duplicateHint(zhTW.designer.duplicateName.replace('{name}', '出貨單')));
+      w.unmount();
+    });
+
+    it('先送的改名晚回欄位錯誤、後送的成功：欄位不顯示錯誤', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      const first = deferred<never>();
+      api.updateModule.mockReturnValueOnce(first.promise);
+      await type(zh(w), '甲');
+      await type(zh(w), '乙');
+      first.reject(nameRejected);
+      await flushPromises();
+      expect(bodies().map((b) => b.name)).toEqual([{ 'zh-TW': '甲' }, { 'zh-TW': '乙' }]);
+      expect(w.get('[data-testid="module-name"]').text()).not.toContain('名稱必須有英文');
+      w.unmount();
+    });
+
+    it('介面語系是英文時，英文名稱同名也提示', async () => {
+      api.getModules.mockResolvedValue(others as never);
+      const w = await mountPage(detail, true, true, true, '/m/m', { locale: 'en-US' });
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      await openOthers(w);
+      await type(en(w), 'Shipment');
+      expect(notify).toHaveBeenCalledWith(duplicateHint(enUS.designer.duplicateName.replace('{name}', 'Shipment')));
+      w.unmount();
+    });
+
+    it('待存時離頁再進來：新的存檔排在舊的後面，舊值不會蓋回新值', async () => {
+      api.getModules.mockResolvedValue([]);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const first = await mountPage(detail, true, true, true, '/m/m', { client });
+      api.getModule.mockReturnValue(new Promise(() => {}));
+      const slow = deferred<never>();
+      api.updateModule.mockReturnValueOnce(slow.promise);
+      first.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
+      await flushPromises();
+      await type(zh(first), '舊名');
+      first.unmount();
+      const again = await mountPage(detail, true, true, true, '/m/m', { client });
+      api.getModule.mockReturnValue(new Promise(() => {}));
+      await type(zh(again), '新名');
+      slow.resolve({} as never);
+      await flushPromises();
+      expect(bodies().map((b) => b.name)).toEqual([detail.name, { 'zh-TW': '舊名' }, { 'zh-TW': '新名' }]);
+      expect(bodies().at(-1)).toEqual(expect.objectContaining({ icon: 'factory', name: { 'zh-TW': '新名' } }));
+      again.unmount();
+    });
+
+    it('離頁後改名才失敗：欄位已經不在，改用通知講出原因', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      const slow = deferred<never>();
+      api.updateModule.mockReturnValueOnce(slow.promise);
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      await type(zh(w), '甲');
+      w.unmount();
+      slow.reject(nameRejected);
+      await flushPromises();
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: '名稱必須有英文' }));
     });
   });
 
