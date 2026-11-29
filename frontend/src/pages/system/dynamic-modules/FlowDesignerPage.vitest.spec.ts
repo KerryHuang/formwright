@@ -216,6 +216,19 @@ describe('FlowDesignerPage', () => {
     desktop.unmount();
   });
 
+  it.each([
+    [390, true, true], [390, false, false], [820, true, false], [1366, false, false],
+  ])('%ipx、觸控 %s：工具列收合 %s（只有手機觸控把次要操作收進「更多」，滑鼠的工具列不變）', async (width, coarse, collapsed) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: coarse && query === '(pointer: coarse)', addEventListener() {}, removeEventListener() {} }));
+    const w = await mountAt(url(), { width });
+    expect(w.find('[data-testid="tb-validate"]').exists()).toBe(!collapsed);
+    expect(w.find('[data-testid="tb-fit"]').exists()).toBe(!collapsed);
+    expect(w.find('[data-testid="tb-more"]').exists()).toBe(collapsed);
+    expect(w.find('[data-testid="tb-publish"]').exists()).toBe(true);
+    w.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it('read-only designer sees the graph with no drag; the toolbar has no undo', async () => {
     const w = await mountAt(url(), { edit: false });
     expect(w.get('[data-testid="canvas"]').attributes('data-draggable')).toBe('false');

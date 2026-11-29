@@ -5,7 +5,7 @@ import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import DesignerToolbar from './DesignerToolbar.vue';
 
-const base = { readonly: false, phone: false, showFlowProps: false, undoable: false, redoable: false, dirty: false, busy: false, errorCount: 0, canDiscard: false, canDelete: false, trialOpen: false, structure: false, removable: false, compact: false };
+const base = { readonly: false, phone: false, showFlowProps: false, undoable: false, redoable: false, dirty: false, busy: false, errorCount: 0, canDiscard: false, canDelete: false, listOpen: false, trialOpen: false, structure: false, removable: false, compact: false, collapsed: false };
 function mountBar(props: Partial<typeof base> = {}) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   return mount(DesignerToolbar, { props: { ...base, ...props }, attachTo: document.body, global: { plugins: [[quasar.Quasar, { components: quasar }], i18n] } });
@@ -93,6 +93,67 @@ describe('DesignerToolbar', () => {
     }
     expect(w.get('[data-testid="tb-save"]').text()).toContain('儲存草稿');
     expect(w.get('[data-testid="tb-publish"]').text()).toContain('發布');
+  });
+
+  describe('collapsed（手機觸控）：次要操作收進「更多」', () => {
+    const folded = ['tb-fit', 'tb-nodelist', 'tb-trial', 'tb-flow-props', 'tb-undo', 'tb-redo', 'tb-validate'];
+    const inBar = (w: ReturnType<typeof mountBar>, id: string) => w.find(`[data-testid="${id}"]`).exists();
+    const menuItem = (id: string) => document.body.querySelector<HTMLElement>(`.q-menu [data-testid="${id}"]`);
+    async function openMore(w: ReturnType<typeof mountBar>) {
+      await w.get('[data-testid="tb-more"]').trigger('click');
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const phone = { collapsed: true, phone: true, showFlowProps: true, undoable: true, redoable: true };
+
+    it('列上只留儲存草稿、發布、更多（有錯誤時加錯誤數）；沒有可捨棄或刪除的流程也有「更多」', () => {
+      const w = mountBar(phone);
+      for (const id of folded) expect(inBar(w, id), id).toBe(false);
+      for (const id of ['tb-save', 'tb-publish', 'tb-more']) expect(inBar(w, id), id).toBe(true);
+      expect(inBar(w, 'tb-errors')).toBe(false);
+      expect(inBar(mountBar({ ...phone, errorCount: 2 }), 'tb-errors')).toBe(true);
+      expect(w.get('[data-testid="de-toolbar"]').classes()).toContain('de-toolbar--collapsed');
+    });
+
+    it.each([
+      ['tb-fit', 'fit', '全圖'], ['tb-nodelist', 'nodeList', '節點清單'], ['tb-trial', 'trial', '試算'], ['tb-flow-props', 'flowProps', '流程屬性'],
+      ['tb-undo', 'undo', '復原'], ['tb-redo', 'redo', '重做'], ['tb-validate', 'validate', '驗證'],
+    ])('%s 從選單操作，送出 %s', async (id, event, label) => {
+      const w = mountBar(phone);
+      await openMore(w);
+      expect(menuItem(id)!.textContent).toContain(label);
+      menuItem(id)!.click();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(w.emitted(event)).toHaveLength(1);
+      w.unmount();
+    });
+
+    it('選單照樣停用不能做的操作，開著的節點清單與試算標成按下', async () => {
+      const w = mountBar({ ...phone, undoable: false, redoable: false, busy: true, listOpen: true });
+      await openMore(w);
+      for (const id of ['tb-undo', 'tb-redo', 'tb-validate']) {
+        expect(menuItem(id)!.getAttribute('aria-disabled'), id).toBe('true');
+        menuItem(id)!.click();
+      }
+      expect([w.emitted('undo'), w.emitted('redo'), w.emitted('validate')]).toEqual([undefined, undefined, undefined]);
+      expect(menuItem('tb-nodelist')!.getAttribute('aria-pressed')).toBe('true');
+      expect(menuItem('tb-trial')!.getAttribute('aria-pressed')).toBe('false');
+      w.unmount();
+    });
+
+    it('捨棄草稿、刪除流程仍在同一個選單；流程屬性只在需要時列出', async () => {
+      const w = mountBar({ ...phone, canDiscard: true, showFlowProps: false });
+      await openMore(w);
+      expect(menuItem('tb-discard')).not.toBeNull();
+      expect(menuItem('tb-flow-props')).toBeNull();
+      w.unmount();
+    });
+
+    it('唯讀者按鈕少，放得下，不收合', () => {
+      const w = mountBar({ ...phone, readonly: true });
+      for (const id of ['tb-fit', 'tb-nodelist', 'tb-trial', 'tb-flow-props']) expect(inBar(w, id), id).toBe(true);
+      expect(inBar(w, 'tb-more')).toBe(false);
+      expect(w.get('[data-testid="de-toolbar"]').classes()).not.toContain('de-toolbar--collapsed');
+    });
   });
 
   it('a flow with neither has no more menu', () => {

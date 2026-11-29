@@ -106,6 +106,12 @@ const title = computed(() => {
 const phone = computed(() => $q.screen.lt.sm);
 const tablet = computed(() => $q.screen.gt.xs && $q.screen.lt.md);
 const docked = computed(() => !phone.value && !tablet.value);
+// 手機觸控的按鈕至少 44px，工具列一列放不下，次要操作收進「更多」；滑鼠（含縮窄的桌機視窗）不變
+const coarseQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+const coarse = ref(!!coarseQuery?.matches);
+const onPointerChange = () => { coarse.value = !!coarseQuery?.matches; };
+coarseQuery?.addEventListener?.('change', onPointerChange);
+onBeforeUnmount(() => coarseQuery?.removeEventListener?.('change', onPointerChange));
 const panelWidth = computed(() => ($q.screen.gt.lg ? 440 : 360));
 const panelOpen = ref(false);
 const showPanel = computed(() => docked.value || panelOpen.value);
@@ -242,7 +248,7 @@ onBeforeUnmount(() => { window.removeEventListener('beforeunload', onBeforeUnloa
         <div class="col q-px-sm ellipsis text-subtitle1" data-testid="de-title">{{ title }}</div>
         <q-badge v-if="designer.dirty.value" color="warning" text-color="dark" class="q-mr-sm" :label="t('approval.designer.graph.unsaved')" data-testid="de-unsaved" />
         <DesignerToolbar
-          :readonly="!canEdit" :phone="phone" :compact="tablet" :show-flow-props="!docked" :undoable="designer.undoable.value" :redoable="designer.redoable.value"
+          :readonly="!canEdit" :phone="phone" :compact="tablet" :collapsed="phone && coarse" :show-flow-props="!docked" :undoable="designer.undoable.value" :redoable="designer.redoable.value"
           :list-open="listOpen" :trial-open="trialOpen" :dirty="designer.dirty.value" :busy="actions.busy.value" :error-count="actions.errorCount.value"
           :can-discard="designer.server.value.published && designer.server.value.hasDraft" :can-delete="!designer.server.value.isNew && !designer.server.value.published"
           :structure="structure" :removable="edit.removable.value"
