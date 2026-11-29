@@ -66,12 +66,12 @@
   - 訂單狀態機（D-04）：`draft`（起始）→`confirmed`（業務、主管）→`shipped`→`completed`（唯讀）；`draft→cancelled`、`confirmed→cancelled`（主管）；`cancelled` 唯讀＋`cancelled: true`
   - 捨棄：幣別、明細筆數、品質異常筆數、MES 的「本人」資料範圍
   - 轉換 `sales-quote-to-order`（D-05，明細 copy `item`、`itemNo`、`itemName`、`unit`、`price`；`sourceLineField` `order-line.fromLine`）
-  - 整合 `from-crm`（D-06）：`with: [{ id: "crm", modules: ["opportunity"] }]`、`onPartnerClosed: "skip"`；整合欄位 `quote.fromOpportunity`「來源商機」（refTarget `crm` 的 `opportunity`、readOnly、showInList）；`conversions[]` 一條 `sales-opportunity-to-quote`（表頭轉換、`sourceStates` `proposal`、`negotiation`、copy customer、owner、追溯欄位 `quote.fromOpportunity`）
+  - 整合 `fromCrm`（D-06）：`with: [{ id: "crm", modules: ["opportunity"] }]`、`onPartnerClosed: "skip"`；整合欄位 `quote.fromOpportunity`「來源商機」（refTarget `crm` 的 `opportunity`、readOnly、showInList）；`conversions[]` 一條 `sales-opportunity-to-quote`（表頭轉換、`sourceStates` `proposal`、`negotiation`、copy customer、owner、追溯欄位 `quote.fromOpportunity`）
   - 群組照 Global Constraints：`sales`（讀、新增、修改、列印匯出、看價）、`manager`（再加刪除、核准）、`viewer`（訂單、訂單明細唯讀＋列印、不看價；報價不給）
   - 報表 `orderAmountBySales`、列印範本 `quote-sheet`（明細欄位改 `itemName` 等新代號）從 `crm` 搬來
   - 貢獻（D-18）：往來對象區塊 `sales`「銷售」帶 `creditLevel`「信用等級」、`website`「網站」（從 production 搬來）；聯絡人區塊 `sales`（銷售另外宣告一份，客戶開發保留自己的）；品項、款式區塊從 `crm` 搬來：業務唯讀＋看價、`item/item.cost` 對業務隱藏、主管讀寫
 - Modify: `backend/apps/crm.app.json`：刪報價、報價明細、訂單、訂單明細、`crm-quote-to-order`、`crm-opportunity-to-quote`、`orderAmountBySales`、`quote-sheet`（`printTemplates` 沒有項目就照慣例拿掉這個鍵）、`requires.masters` 的 item 與品項／款式貢獻；描述只列客戶開發模組
-- Modify: `backend/apps/production.app.json`：刪 `mes-order`、`mes-order-line`、`mes-quote`、`mes-quote-line`、`mes-quote-to-order`、對它們的權限、往來對象貢獻的欄位（區塊只留權限）；`workorder.order` 與 `quality.order` 從基本欄位改成整合 `from-sales` 的整合欄位（D-07：`with: [{ id: "sales", modules: ["order"] }]`、`onPartnerClosed: "skip"`；`workorder.order`「來源訂單」isFilterable＋showInList，`quality.order`「訂單」showInList；**不帶 fill**，D-08）；品質異常兩個檢視「全部品質異常」「未結案的重大異常」的 columns 拿掉 `order`（整合欄位不在模組 fields，`TemplateValidator.cs:156` 會擋；改靠 showInList）；其他引用被刪模組或 `order` 的彙總、規則、檢視、報表、列印、欄位權限一併清掉
+- Modify: `backend/apps/production.app.json`：刪 `mes-order`、`mes-order-line`、`mes-quote`、`mes-quote-line`、`mes-quote-to-order`、對它們的權限、往來對象貢獻的欄位（區塊只留權限）；`workorder.order` 與 `quality.order` 從基本欄位改成整合 `fromSales` 的整合欄位（D-07：`with: [{ id: "sales", modules: ["order"] }]`、`onPartnerClosed: "skip"`；`workorder.order`「來源訂單」isFilterable＋showInList，`quality.order`「訂單」showInList；**不帶 fill**，D-08）；品質異常兩個檢視「全部品質異常」「未結案的重大異常」的 columns 拿掉 `order`（整合欄位不在模組 fields，`TemplateValidator.cs:156` 會擋；改靠 showInList）；其他引用被刪模組或 `order` 的彙總、規則、檢視、報表、列印、欄位權限一併清掉
 - Modify: Demo（本 task 結束時 Demo 測試要綠）：
   - `DemoCatalog.SalesAppId = "sales"`；開啟順序 客戶開發、銷售、生產、進銷存、品質檢驗、活動報名
   - `DemoStructure`：銷售群組 `sales→sales`、`manager→sales-manager`、`viewer→planner`；開啟後替 Demo 的 `qa`、`floor` 群組各補一列銷售訂單與訂單明細唯讀（不看價）的模組權限（模組權限存檔是整份取代，先讀出現有各列再合併送出，不能蓋掉 `sales`、`manager`、`viewer`）；銷售也以推導舊版開啟
@@ -87,20 +87,20 @@
 
 **Interfaces:**
 - Consumes: Task 1 的 `crm`、`production`、`DemoCatalog.CrmAppId`／`ProductionAppId`、區塊代號 `production`。
-- Produces: 內建目錄 `crm`、`sales`、`production`；`DemoCatalog.SalesAppId == "sales"`；銷售模組 key `sales-quote`、`sales-quote-line`、`sales-order`、`sales-order-line`；訂單狀態代號 `draft`、`confirmed`、`shipped`、`completed`、`cancelled`；整合 `sales.from-crm`、`production.from-sales`；整合欄位 `quote.fromOpportunity`、`workorder.order`、`quality.order`；銷售群組 `sales`、`manager`、`viewer`；`DemoOldCrm.DeriveSales`。
+- Produces: 內建目錄 `crm`、`sales`、`production`；`DemoCatalog.SalesAppId == "sales"`；銷售模組 key `sales-quote`、`sales-quote-line`、`sales-order`、`sales-order-line`；訂單狀態代號 `draft`、`confirmed`、`shipped`、`completed`、`cancelled`；整合 `sales.fromCrm`、`production.fromSales`；整合欄位 `quote.fromOpportunity`、`workorder.order`、`quality.order`；銷售群組 `sales`、`manager`、`viewer`；`DemoOldCrm.DeriveSales`。
 
 - [ ] **Step 1: 寫失敗測試**（先寫、看它紅）
   - `Catalog_ListsCrmSalesProduction_NotOldIds`、`OpenPreview_CrmSales_Returns404`（PB2-28）
   - `SalesModuleKeys`：銷售模組 key 是 `sales-quote`、`sales-quote-line`、`sales-order`、`sales-order-line`（PB2-02 後端）
   - `OpenAllThree_CreateGroups_NoNameClash`：預覽建議名稱逐字等於 PB2-27 的 12 個（含「銷售查詢」），三者以「新建」開啟都成功（PB2-27）
-  - `SalesOnly_OpensAndQuoteHasNoFromOpportunity`：只開銷售，報價欄位沒有 `fromOpportunity`、`from-crm` 是 `Waiting`；建報價（A-100 數量 2）送審核准、轉訂單成功，新訂單狀態 `draft`、明細 A-100 數量 2、`fromLine` 指向報價第 1 列；改狀態 `confirmed` 成功（PB2-06、PB2-11 後端）
-  - `ProductionOnly_WorkorderAndQualityHaveNoOrder`：只開生產，工令、品質異常沒有 `order`、`from-sales` 是 `Waiting`；工令建立成功（PB2-13）
+  - `SalesOnly_OpensAndQuoteHasNoFromOpportunity`：只開銷售，報價欄位沒有 `fromOpportunity`、`fromCrm` 是 `Waiting`；建報價（A-100 數量 2）送審核准、轉訂單成功，新訂單狀態 `draft`、明細 A-100 數量 2、`fromLine` 指向報價第 1 列；改狀態 `confirmed` 成功（PB2-06、PB2-11 後端）
+  - `ProductionOnly_WorkorderAndQualityHaveNoOrder`：只開生產，工令、品質異常沒有 `order`、`fromSales` 是 `Waiting`；工令建立成功（PB2-13）
   - `CrmOnly_Opens`：只開客戶開發，商機記錄沒有任何轉換
   - `OpportunityToQuote_FromProposal_CreatesDraftQuote`：C＋S，提案報價階段的商機轉出草稿報價，客戶、負責業務照抄、`fromOpportunity` = 商機 Id；商機的反向關聯分頁含「報價單 · 來源商機」（PB2-03 後端）
   - `OpportunityToQuote_FromQualification_NotConvertible`：需求確認階段，轉換清單回該轉換不可用與狀態原因（PB2-04 後端；畫面字「商機轉報價單：來源單據目前的狀態不能轉換」由走查驗）
   - `OpportunityToQuote_WithoutOpportunityRead_NotFound`（404）、`OpportunityToQuote_WithoutQuoteAdd_Forbidden`（403）（Review Focus 2）
-  - `CrmClosed_ConversionNotFound_FromOpportunityKept`（PB2-05：`from-crm` `Suspended`、Q-1 `fromOpportunity` 不變、轉換 404）
-  - `SalesClosed_WorkorderOrderKept`（PB2-14：`from-sales` `Suspended`、W-1 `order` 不變）、`SalesSuspended_WorkorderOrderNewValue_Rejected`（TD-04：選新訂單 400，現行「參照目標模組唯讀」規則）
+  - `CrmClosed_ConversionNotFound_FromOpportunityKept`（PB2-05：`fromCrm` `Suspended`、Q-1 `fromOpportunity` 不變、轉換 404）
+  - `SalesClosed_WorkorderOrderKept`（PB2-14：`fromSales` `Suspended`、W-1 `order` 不變）、`SalesSuspended_WorkorderOrderNewValue_Rejected`（TD-04：選新訂單 400，現行「參照目標模組唯讀」規則）
   - `SalesAndProduction_OrderHasWorkorderAndQualityTabs`：S＋P，訂單的反向關聯分頁有「工令 · 來源訂單」「品質異常 · 訂單」（PB2-12 後端）
   - `Workorder_OrderPick_RequiresSalesViewer`：S＋P，生管不在銷售查詢 → 工令選訂單 400；加進銷售查詢 → 成功、讀訂單看不到價（Review Focus 6）
   - `Order_DueDateBeforeOrderDate_Rejected`（PB2-09）、`Quote_ValidUntilBeforeQuoteDate_Rejected`、`Order_CancelWithoutReason_Rejected_ThenWithReason_Saved`（PB2-10，以銷售主管）、`OrderLine_NoItemNoName_Rejected_NameOnly_Saved`（PB2-07）、`OrderLine_ItemFillsNoNameUnitPrice`（A-100、盒、120、金額 240，PB2-08）
@@ -124,7 +124,7 @@
 - Test: `backend/tests/DynamicModules.WebAPITests/Dynamic/ProductionPackageTests.cs`
 
 **Interfaces:**
-- Consumes: Task 2 的 `production.from-sales`、銷售明細。
+- Consumes: Task 2 的 `production.fromSales`、銷售明細。
 - Produces: 模組 `prod-process`（`no`、`name`、`standardHours`、`active`）；`wo-op.process`、`report.process` 是參照 `process`；選項代號如上。
 
 - [ ] **Step 1: 寫失敗測試**
@@ -148,6 +148,7 @@
   - PB2-18 種子：在晨曦機械下建聯絡人「王雅婷」（`MasterScenario`；目前 Demo 沒有這筆，活動報名裡同名的與會者屬別家，不要混用）；已核准報價 QT-B（客戶晨曦機械、聯絡人王雅婷、一列 A-100 數量 1）；之後把王雅婷改屬遠見電子。**不在種子裡轉訂單**（留給走查）
   - 品項 A-100「六角螺絲」、單位「盒」、參考售價 120 要存在（沒有就在 `MasterScenario` 補）
   - 更新頁：Task 2 的 `DeriveSales` 已讓銷售顯示有新版；確認客戶開發也仍有新版
+  - 資料範圍示範（設計 D-19 補充）：`DemoStructure` 開啟後把 Demo 業務群組（`sales`）在銷售訂單（明細跟隨表頭）的資料範圍改成「本人」，主管維持全部（權限存檔整份取代，先讀再合併）；Task 2 改成「業務與主管相同」的測試（`DemoReportsTests`、`DemoDashboardsTests`、`OrderRepairScenarioTests.Orders_ScopeAndPricing`、`DemoStructureTests.Generate_SupplementsPermissions`）改回業務只看到自己的
 - Modify: `docs/demo.md`（Demo 劇本裡的 CRM、MES、舊選單說明改新名稱與新邊界；改完拿掉手冊 §22 標題前為舊錨點保留的 `<a id>`）、前端 `DemoDataPage.vitest.spec.ts` 跟著 `demoData.description` 改
 - Modify: `shared/i18n/{zh-TW,en-US,th,vi}/ui.json` 的 `demoData.description`：改成開啟的實際積木包（客戶開發、銷售、生產、進銷存、品質檢驗、活動報名），不寫 CRM、MES、不寫錯的數量；維持單行 JSON
 - Test: `backend/tests/DynamicModules.ApplicationTests/Dynamic/Demo/`：`Demo_HasOpportunitiesForConversionCases`、`Demo_HasQuoteWhoseContactChangedCompany`、`Demo_OrdersForCancelCases`、`Demo_ProcessesSeeded`（九道、組裝 1.5）、`Demo_SalesAndCrmHaveUpgrades`（PB2-25：兩者都有新版，銷售更新項含列印範本「報價單」）

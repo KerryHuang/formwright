@@ -1,7 +1,7 @@
 # pb2 銷售積木包設計
 
 票號：#160、#154（roadmap 段 pb2） · 狀態：草稿 · 2026-11-29
-> 實作前檢查：✅ 2026-11-30（內容 d54d3a89）
+> 實作前檢查：✅ 2026-11-30（內容 656d273a）
 
 ## 起因
 
@@ -123,8 +123,8 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
   否決：全部併入（幣別誤導、品質異常筆數違反鐵則 4）。（拍板：顧問，待使用者確認）
 - D-04 **銷售訂單加「草稿」起始狀態**：狀態 `draft`（草稿，起始）→ `confirmed`（已確認，業務、主管）→ `shipped`（已出貨）→ `completed`（已完成，唯讀）；`draft → cancelled`、`confirmed → cancelled`（主管）；`cancelled` 唯讀、取消類（pb1 D-19）。報價轉訂單產生草稿訂單，業務確認後才算成立。s2e「訂單由草稿確認時建工令」直接接在這條轉移上。草稿只有主管能取消，和 MES 現況相同；[訂單到出貨](2026-11-11-order-workorder-shipment-design.md) §10.2 第 26 項（主控判斷）寫「業務也可以取消草稿」，s2e 開工改寫時要對齊本條（放寬成業務可取消要另問使用者）。否決：維持起始即已確認（s2e 還要再改一次狀態機與 Demo）。（拍板：顧問，待使用者確認）
 - D-05 **報價轉訂單留在銷售積木包內**：轉換代號 `sales-quote-to-order`，內容同 `crm-quote-to-order`，明細複製改成新欄位代號（`item`、`itemNo`、`itemName`、`unit`、`price`），訂單明細 `fromLine` 是 pb1 的 `lineTrace`。MES 的 `mes-quote-to-order` 刪除。（拍板：證據，pb1「pb2、pb3 怎麼接」）
-- D-06 **商機轉報價是銷售對客戶開發的整合轉換**：銷售宣告整合 `from-crm`（`with: [{ id: "crm", modules: ["opportunity"] }]`、`onPartnerClosed: "skip"`），整合欄位 `quote.fromOpportunity`「來源商機」（參照 `crm/opportunity`，唯讀、列表顯示），整合轉換 `sales-opportunity-to-quote`：表頭轉換、來源狀態 `proposal`（提案報價）、`negotiation`（議價）、複製客戶與負責業務。只開銷售時整合 `Waiting`，報價沒有「來源商機」欄位；客戶開發關閉時轉換消失、已填的來源商機保留（pb1 D-15）。客戶開發的 `crm-opportunity-to-quote` 刪除。否決：客戶開發宣告、目標在銷售（pb1 D-03 不做）。（拍板：證據，pb1 D-03、D-15、D-16）
-- D-07 **生產對銷售的整合**：生產宣告整合 `from-sales`（`with: [{ id: "sales", modules: ["order"] }]`、`onPartnerClosed: "skip"`），兩個整合欄位：`workorder.order`「來源訂單」（可篩選、列表顯示）、`quality.order`「訂單」（列表顯示）；都是一般參照、可由使用者選（不是 `lineTrace`）。只開生產時兩個欄位不存在，工令手動開、品質異常不記訂單。代號沿用 `order`，報表、列印、Demo 不用改欄位名。否決：寫成生產的基本欄位（鐵則 4）。（拍板：證據，邊界重劃 §5、§6.1.2）
+- D-06 **商機轉報價是銷售對客戶開發的整合轉換**：銷售宣告整合 `fromCrm`（2026-11-30 實作時由 `from-crm` 改 camelCase：內建目錄自檢規定整合代號不收連字號；`fromSales` 同；`with: [{ id: "crm", modules: ["opportunity"] }]`、`onPartnerClosed: "skip"`），整合欄位 `quote.fromOpportunity`「來源商機」（參照 `crm/opportunity`，唯讀、列表顯示），整合轉換 `sales-opportunity-to-quote`：表頭轉換、來源狀態 `proposal`（提案報價）、`negotiation`（議價）、複製客戶與負責業務。只開銷售時整合 `Waiting`，報價沒有「來源商機」欄位；客戶開發關閉時轉換消失、已填的來源商機保留（pb1 D-15）。客戶開發的 `crm-opportunity-to-quote` 刪除。否決：客戶開發宣告、目標在銷售（pb1 D-03 不做）。（拍板：證據，pb1 D-03、D-15、D-16）
+- D-07 **生產對銷售的整合**：生產宣告整合 `fromSales`（`with: [{ id: "sales", modules: ["order"] }]`、`onPartnerClosed: "skip"`），兩個整合欄位：`workorder.order`「來源訂單」（可篩選、列表顯示）、`quality.order`「訂單」（列表顯示）；都是一般參照、可由使用者選（不是 `lineTrace`）。只開生產時兩個欄位不存在，工令手動開、品質異常不記訂單。代號沿用 `order`，報表、列印、Demo 不用改欄位名。否決：寫成生產的基本欄位（鐵則 4）。（拍板：證據，邊界重劃 §5、§6.1.2）
 - D-08 **工令的來源訂單不再帶出交期**：整合欄位不收帶值，選了來源訂單後交期由生管自己填；s2e 的「訂單確認建工令」事件建工令時會直接寫入交期。列已知限制。否決：pb2 擴充整合欄位支援帶值（要重新設計夥伴關閉時帶值的行為，範圍變大）。（拍板：顧問，待使用者確認）
 - D-09 **報價明細、訂單明細的品項選填、品名必填**：欄位改名 `product → item`、`productName → itemName`（pb0 留給 pb2 的改名），新增 `itemNo`「品號」；三個快照與單位、單價從品項帶值（`fill` 預設、可改）。品項選填，服務品項也可以選（報價訂單不限實物，共用主檔 §5.3）；沒選品項時要自己填品名。沒有品項的列在後續串接一律 fail closed：pb3 訂單轉出貨的明細條件判斷不到就當不符合（pb1 D-10），s2e 建工令時供應方式是空值就不建並提示（共用主檔 §5.3）。依據：共用主檔 §17 問題 1 標「已裁決：工令必填，使用者 2026-11-29；報價、訂單明細選填」；CRM 報價明細現在的「品項必填」因此放寬。否決：兩者都必填（顧問推薦，但與上述裁決衝突，列待決第 1 項）；報價選填、訂單必填（§17 原本的建議，沒被採用）。（拍板：使用者裁決的延伸，必填與否待使用者確認）
 - D-10 **群組**：
@@ -138,7 +138,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 - D-12 **不良原因與異常類型的通用選項**（選項是資料，客戶可改；沒有客戶，選項代號直接換）：
   - 報工不良原因 `report.defectReason`：尺寸不符 `dimension`、外觀不良 `appearance`、功能不良 `function`、材料不良 `material`、其他 `other`（apps.md D 區第 2 點）。
   - 品質異常的異常類型 `quality.kind`：外觀、尺寸、功能，加上材料 `material`、其他 `other`（mg1-3，使用者 11-20 確認）。
-  - 品質異常不良原因 `quality.cause`：改成原因分類 4M1E，人員 `man`、設備 `machine`、材料 `material`、方法 `method`、環境 `environment`、其他 `other`（食品、成衣、電子組裝、家具都適用）。
+  - 品質異常不良原因 `quality.cause`：改成原因分類 4M1E，人員 `man`、設備 `machine`、材料 `material`、方法 `method`、環境 `environment`、其他 `other`（食品、成衣、電子組裝、家具都適用）。2026-11-30 實作時：同一模組內選項代號不能重複（`TemplateValidator`），原因的材料、其他代號改 `cause-material`、`cause-other`，標籤與順序不變。
   - 不動：處置方式、工令暫停原因、優先度（已經是通用用語）。
   - 刪除 `mes.app.json` 三條依異常類型篩不良原因的選項篩選規則（`optionFilter`，引用舊代號 `scratch`、`oversize`、`no-power`，換成新選項後失效；2026-11-29 依 [pb4](2026-11-29-pb4-maintenance-quality-design.md) 補，pb4 D-09 是保險）。
   否決：沿用機械加工用語（目標客戶不限產業）；`quality.cause` 也用不良現象（和異常類型、報工不良原因重複）。（拍板：報工不良原因、異常類型照既有裁決；`quality.cause` 用 4M1E 是顧問推薦的延伸，待使用者確認）
@@ -156,6 +156,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
   - 失敗分支：一張訂單取消（有取消原因）、一張報價的聯絡人已換公司，轉訂單時聯絡人留白並提示（D-15）、一筆商機在「需求確認」看不到轉換。
   - `DemoOldCrm`：照常從目錄推導舊版客戶開發；列印範本 `quote-sheet` 那一項搬到新的 `DeriveSales`（銷售也以推導舊版開啟），更新頁同時示範客戶開發與銷售。
   - 品項：報價訂單明細改從品項帶值（pb0 已有成品類品項）。
+  - 資料範圍示範（2026-11-30 實作時補，顧問 triage decided）：積木包照 D-03 業務看全部訂單；Demo 開啟後把 Demo 業務群組（`sales`）在銷售訂單的資料範圍改成「本人」，主管維持全部，保留「同一張報表、儀表板依權限數字不同」的示範，也示範客戶自己改設定。D-03 若改成業務預設本人，這段 Demo 覆寫就刪掉。
   （拍板：證據，AGENTS.md「Demo 資料」、邊界重劃 §7 最後一段）
 - D-20 **官網、手冊、README**：官網積木包卡片改成「客戶開發」「銷售」「生產」各一張（各自只列自己的模組，狀態「可以用了」），`:592` 改「從客戶開發、銷售、進銷存、生產挑起點」；手冊 §6.7、§7、§10、§17、§18、§22 改新名稱與新邊界（含「兩個報價單時選單多一行小字」那段刪除）、轉換與沖銷段落補 #160；`README.md`、`README.en.md`、`CONTRIBUTING.md` 換名稱。「進銷存」留到 pb3。（拍板：證據，AGENTS.md「官網內容跟著產品迭代」）
 - TD-01 **格式版本**：pb2 不加新鍵。`sales`、`crm`、`production` 用 pb1 落定的格式版本（預定 13；pb1 順延就跟著），因為銷售用了整合轉換、三者都用取消類旗標。（拍板：待實作）
@@ -285,7 +286,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 2. 讀 Q-1
 3. 呼叫 O-1 的 `sales-opportunity-to-quote` 轉換
 #### 預期
-- 整合 `from-crm` 是 `Suspended`
+- 整合 `fromCrm` 是 `Suspended`
 - Q-1 的 `fromOpportunity` 仍是 O-1 的 Id
 - 轉換回 404
 
@@ -296,7 +297,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 1. 讀報價單模組的欄位
 2. 建報價單 Q-2（客戶晨曦機械、一列品項 A-100 數量 2），送審、核准後轉訂單
 #### 預期
-- 欄位清單沒有 `fromOpportunity`；整合 `from-crm` 是 `Waiting`
+- 欄位清單沒有 `fromOpportunity`；整合 `fromCrm` 是 `Waiting`
 - 轉換成功，產生一張草稿訂單，明細 A-100 數量 2
 
 ### PB2-07 不選品項也能存，但要有品名（D-09） [ui]
@@ -362,7 +363,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 1. 讀工令模組、品質異常模組的欄位
 2. 建一張工令（品項自製實物、數量 10）
 #### 預期
-- 兩個模組都沒有 `order` 欄位；整合 `from-sales` 是 `Waiting`
+- 兩個模組都沒有 `order` 欄位；整合 `fromSales` 是 `Waiting`
 - 工令建立成功
 
 ### PB2-14 銷售關閉後工令的來源訂單保留（D-07） [api]
@@ -372,7 +373,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作、pb1（轉換核�
 1. 關閉銷售
 2. 讀 W-1
 #### 預期
-- 整合 `from-sales` 是 `Suspended`；W-1 的 `order` 仍是 S-1 的 Id
+- 整合 `fromSales` 是 `Suspended`；W-1 的 `order` 仍是 S-1 的 Id
 
 ### PB2-15 數量可以存三位小數（D-13） [ui]
 #### 前置條件
@@ -591,7 +592,7 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼與文件的理�
 
 **影響範圍與檔案：**
 
-- 積木包：新增 `backend/apps/sales.app.json`；`crm-sales.app.json` 改名 `crm.app.json`（拿掉報價、報價明細、訂單、訂單明細、報表 `orderAmountBySales`、列印 `quote-sheet`、`crm-opportunity-to-quote`、`crm-quote-to-order`、品項依賴與品項貢獻）；`mes.app.json` 改名 `production.app.json`（拿掉 MES 報價、報價明細、訂單、訂單明細、`mes-quote-to-order`、訂單相關權限、往來對象的貢獻欄位；加整合 `from-sales`；新增工序模組 `prod-process`，`wo-op.process`、`report.process` 改參照，依工序分組的報表與列印範本 `mes-wo-sheet` 跟著轉）；`app.schema.json` 不需改（沒有新鍵）。
+- 積木包：新增 `backend/apps/sales.app.json`；`crm-sales.app.json` 改名 `crm.app.json`（拿掉報價、報價明細、訂單、訂單明細、報表 `orderAmountBySales`、列印 `quote-sheet`、`crm-opportunity-to-quote`、`crm-quote-to-order`、品項依賴與品項貢獻）；`mes.app.json` 改名 `production.app.json`（拿掉 MES 報價、報價明細、訂單、訂單明細、`mes-quote-to-order`、訂單相關權限、往來對象的貢獻欄位；加整合 `fromSales`；新增工序模組 `prod-process`，`wo-op.process`、`report.process` 改參照，依工序分組的報表與列印範本 `mes-wo-sheet` 跟著轉）；`app.schema.json` 不需改（沒有新鍵）。
 - 列印範本 `quote-sheet` 的明細欄位改新代號（`itemName` 等）。
 - Demo 工序：`MesProductionScenario` 先建九筆工序記錄（D-11），製程明細與報工改填工序 Id；報表分組依參照顯示名稱，先確認報表引擎支援依參照欄位分組（不支援就是核心缺口，回報主控，不在積木包裡繞過）。
 - #160：`ConversionService/Commands/ConvertRecord/ConvertRecordHandler.cs`、`ConversionService/Data/ConversionModels.cs`（回應加 `notices`）、`References/ReferenceValidator.cs`、`LedgerService/LedgerReverser.cs`；訊息加進 `Common/MessageText.cs` 四語與基準檔；前端 `presentation/dynamic/conversions/ConvertDialog.vue` 顯示提示。
