@@ -675,12 +675,12 @@ describe('ModuleEditorPage', () => {
       w.unmount();
     });
 
-    it('沒有設計器修改權限：名稱唯讀', async () => {
+    it('沒有設計器修改權限：名稱停用', async () => {
       const { w, field, zh } = await mountRename([], detail, false);
-      expect((zh.element as HTMLInputElement).readOnly).toBe(true);
+      expect((zh.element as HTMLInputElement).disabled).toBe(true);
       await field.get('.q-expansion-item .q-item').trigger('click');
       await flushPromises();
-      expect((field.get('input[data-testid="i18n-en-US"]').element as HTMLInputElement).readOnly).toBe(true);
+      expect((field.get('input[data-testid="i18n-en-US"]').element as HTMLInputElement).disabled).toBe(true);
       w.unmount();
     });
   });

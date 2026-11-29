@@ -407,7 +407,7 @@ function saveSection() {
           <div class="row items-start q-col-gutter-md">
             <div class="col-12 col-md-6">
               <I18nTextInput ref="nameInput" :model-value="nameDraft" :original="mod.name" :label="t('designer.name')" :error="errorFor(nameError, 'Name')"
-                :readonly="!canEditDesign" data-testid="module-name" @update:model-value="editName" @change="saveName" />
+                :disable="!canEditDesign" data-testid="module-name" @update:model-value="editName" @change="saveName" />
             </div>
           </div>
           <div class="row items-center q-col-gutter-md q-mt-none">

@@ -7,7 +7,7 @@ import { enabledLocales, requiredTextLocales } from 'src/i18n/locale-settings';
 
 /**
  * optional：必填語系都不必填（不顯示 * 也不驗證）；change：任一語系輸入框改完離開時觸發，給「離開才存」的欄位用；
- * multiline：輸入框改多行（textarea 自動長高），預設單行不變；readonly：所有語系唯讀；original：編輯既有資料時傳載入的值（要是獨立的副本，不能是 v-model 綁的同一個物件）。必填語系只在新增（沒有 original）
+ * multiline：輸入框改多行（textarea 自動長高），預設單行不變；original：編輯既有資料時傳載入的值（要是獨立的副本，不能是 v-model 綁的同一個物件）。必填語系只在新增（沒有 original）
  * 或目前文字與 original 不同時才要求，必填語系增加後沒動到的舊資料不先擋。
  */
 const props = defineProps<{ modelValue: I18nText; label: string; error?: string; optional?: boolean; hint?: string; maxlength?: number; original?: I18nText; multiline?: boolean; disable?: boolean }>();
