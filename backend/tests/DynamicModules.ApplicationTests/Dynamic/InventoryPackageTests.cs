@@ -60,6 +60,8 @@ public class InventoryPackageTests
                 "主檔的刪除與核准留給 steward");
             c.Permissions.Single(x => x.Group == "keeper").Privileges.Should().Match<PrivilegesDto>(x => !x.Add && !x.Edit, "倉管原本只讀供應商與客戶");
         }
+        p.Contributions.Should().OnlyContain(c => c.Permissions.All(x => !x.Privileges.Delete && !x.Privileges.Approve),
+            "主檔（含品項、款式）的刪除與核准留給 steward（pb0 主控裁決 2026-11-29）");
     }
 
     [Fact]

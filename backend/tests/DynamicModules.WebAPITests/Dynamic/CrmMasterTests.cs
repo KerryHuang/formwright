@@ -60,8 +60,9 @@ public class CrmMasterTests
         var actions = rig.Db(db =>
         {
             var crm = db.Set<App>().Single(a => a.Key == "crm-sales").Id;
-            // 品項的授予照 CRM 原本「產品」模組（主管含刪除），不在這條規則內（pb0）
-            var masters = db.Set<Module>().Where(m => m.Key == BuiltInMasterTests.Partner || m.Key == BuiltInMasterTests.Contact).Select(m => m.Id).ToList();
+            // 品項、款式也一樣（pb0 主控裁決 2026-11-29：刪除與核准只留給品項管理員）
+            var masters = db.Set<Module>().Where(m => m.Key == BuiltInMasterTests.Partner || m.Key == BuiltInMasterTests.Contact
+                || m.Key == "master-item" || m.Key == "master-item-style").Select(m => m.Id).ToList();
             return db.Set<AppGrant>().Where(g => g.SourceKind == GrantSource.App && g.AppId == crm && masters.Contains(g.ModuleId))
                 .Select(g => g.Action).Distinct().ToList();
         });
