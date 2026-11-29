@@ -60,7 +60,7 @@ public static class DemoDashboards
             new("近 60 天重大異常（依類型）", "bar", 8, 0, 4, 4, Plain, null),
             new("近 3 個月品質異常筆數趨勢", "line", 0, 2, 4, 4, Plain, null),
         ]),
-        // 引用「客戶開發」套件自帶的兩份報表（名稱以套件為準）
+        // 引用積木包自帶的報表：「商機階段分布」屬客戶開發、「各業務訂單金額（未稅）」屬銷售（名稱以積木包為準）
         new(DemoText.Of(Crm, "Customer Development dashboard", "แดชบอร์ดพัฒนาลูกค้า", "Bảng điều khiển Phát triển khách hàng"), ["sales-manager", "sales", "mis"],
         [
             new("商機階段分布", "donut", 0, 0, 5, 4, Plain, null),

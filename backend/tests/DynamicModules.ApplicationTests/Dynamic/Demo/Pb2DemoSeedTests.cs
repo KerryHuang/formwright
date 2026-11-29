@@ -62,8 +62,9 @@ public class Pb2DemoSeedTests(DemoGeneratedFixture fx)
         var yuanjian = await Partner("遠見電子");
         var company = await fx.Key("master-contact", "目前公司");
         var contacts = await Named("master-contact", "姓名");
-        // 客戶開發的聯絡人裡另有同名的「王雅婷」（別家公司）：這裡找搬到遠見電子的那一位
-        var moved = contacts.Single(c => c.Name == "王雅婷" && Ref(c.Record, company) == yuanjian).Record;
+        // 只有一位王雅婷（示範分支建在晨曦機械、之後搬到遠見電子）
+        var moved = contacts.Should().ContainSingle(c => c.Name == "王雅婷").Which.Record;
+        Ref(moved, company).Should().Be(yuanjian);
         contacts.Should().ContainSingle(c => c.Name == "李家豪").Which.Record.Values[company]!.Value.GetInt64().Should().Be(yuanjian);
 
         var contactKey = await fx.Key("sales-quote", "聯絡人");

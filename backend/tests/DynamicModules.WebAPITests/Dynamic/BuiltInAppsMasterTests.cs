@@ -221,9 +221,11 @@ public class BuiltInAppsMasterTests
 
     // ---- 內建應用程式的開啟順序（§11.5 最後一點、§15.2「開啟」）----
 
-    /// <summary>對往來對象貢獻欄位的三個（客戶開發、銷售、進銷存）任意排列；生產只授權限、不貢獻欄位（pb2 D-18），固定放最後。</summary>
+    /// <summary>對往來對象貢獻欄位的三個（客戶開發、銷售、進銷存）任意排列，生產放最後；另加兩組生產先開（生產仍對品項、款式授權限與隱藏進價，先開時主檔完整性也要成立）。</summary>
     public static IEnumerable<object[]> OpeningOrders =>
-        new[] { "crm", "sales", "inventory" }.Permutations().Select(o => new object[] { (string[])[.. o, "production"] });
+        new[] { "crm", "sales", "inventory" }.Permutations().Select(o => new object[] { (string[])[.. o, "production"] })
+            .Append([new[] { "production", "sales", "crm", "inventory" }])
+            .Append([new[] { "production", "inventory", "crm", "sales" }]);
 
     [Theory]
     [MemberData(nameof(OpeningOrders))]

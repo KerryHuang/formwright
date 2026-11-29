@@ -74,7 +74,8 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     ];
 
     private static readonly string[] Surnames = ["林", "陳", "王", "張", "李", "黃", "吳", "劉", "蔡", "楊"];
-    private static readonly string[] GivenNames = ["怡君", "家豪", "雅婷", "志明", "淑芬", "建宏", "佩珊", "俊傑", "美玲", "宗翰"];
+    // 第三格不用「雅婷」：示範分支另有聯絡人王雅婷（ShowcaseMover），避免 Demo 出現兩位同名聯絡人
+    private static readonly string[] GivenNames = ["怡君", "家豪", "雅雯", "志明", "淑芬", "建宏", "佩珊", "俊傑", "美玲", "宗翰"];
     private static readonly string[] Titles = ["採購經理", "工廠廠長", "資訊主管", "業務窗口", "財務主管"];
 
     /// <summary>換過公司的客戶開發聯絡人：聯絡人序號 → 前一家公司的序號（任職經歷兩筆以上）。第 7 位待過兩家。</summary>

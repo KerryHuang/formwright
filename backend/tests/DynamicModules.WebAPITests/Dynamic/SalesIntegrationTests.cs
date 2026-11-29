@@ -227,7 +227,8 @@ public class SalesIntegrationTests : IDisposable
 
         var res = await _rig.CreateWorkorderAsync(Admin, order);
 
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        var body = await R.OkAsync(res, HttpStatusCode.BadRequest);
+        body.GetProperty("errors").EnumerateObject().Single().Name.Should().EndWith((await _rig.KeysAsync(R.Workorder))["來源訂單"], "擋在來源訂單欄位，不是別的必填");
         await R.OkAsync(await _rig.CreateWorkorderAsync(Admin), HttpStatusCode.Created);
     }
 
@@ -239,8 +240,8 @@ public class SalesIntegrationTests : IDisposable
         var order = await _rig.ConfirmedOrderAsync();
         var planner = _app.AsUser("planner01");
 
-        var blocked = await _rig.CreateWorkorderAsync(planner, order);
-        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, await blocked.Content.ReadAsStringAsync());
+        var blocked = await R.OkAsync(await _rig.CreateWorkorderAsync(planner, order), HttpStatusCode.BadRequest);
+        blocked.GetProperty("errors").EnumerateObject().Single().Name.Should().EndWith((await _rig.KeysAsync(R.Workorder))["來源訂單"], "擋在來源訂單欄位，不是別的必填");
 
         await _rig.AddMemberAsync("銷售查詢", "planner01");
         await R.OkAsync(await _rig.CreateWorkorderAsync(planner, order));
