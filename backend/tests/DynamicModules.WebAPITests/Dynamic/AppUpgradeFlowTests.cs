@@ -19,7 +19,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 再匯入 1.1.0 當新版。案件 deal：草稿 → 已送出 → 成交（需簽核、唯讀），另有複核（唯讀）、檢查（流程目標、不需簽核）。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class AppUpgradeFlowTests : IDisposable
+public partial class AppUpgradeFlowTests : IDisposable
 {
     private const string Id = "uf";
     private const string DealKey = "uf-deal";
