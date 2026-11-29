@@ -47,7 +47,7 @@ public class AppTemplateKindTests : IDisposable
     {
         await ImportTplAAsync();
         var errors = await ErrorsOf(await ImportAsync(AppTestPackagesTemplate.App("app-b", requiresApp: "tpl-a")));
-        errors.Should().Contain("manifest.requires.apps[0]: tpl-a 是範本，不能被其他套件依賴");
+        errors.Should().Contain("manifest.requires.apps[0]: tpl-a 是範本，不能被其他積木包依賴");
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class AppTemplateKindTests : IDisposable
     {
         await ImportTplAAsync();
         var errors = await ErrorsOf(await ImportAsync(AppTestPackagesTemplate.Template("tpl-r2", requiresApp: "tpl-a")));
-        errors.Should().Contain("manifest.requires.apps[0]: tpl-a 是範本，不能被其他套件依賴");
+        errors.Should().Contain("manifest.requires.apps[0]: tpl-a 是範本，不能被其他積木包依賴");
     }
 
     [Fact]

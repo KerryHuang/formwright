@@ -144,7 +144,7 @@ public class AppApprovalFlowCodecTests
         var (input, errors) = AppApprovalFlowCodec.ToInput(Flow(null, Stage("lead", Group("purchaseLead"), editable: ["po.gone"])),
             Lookups, AllGroups, GroupName);
         input.Should().BeNull();
-        errors.Should().Contain("引用了套件沒有的欄位 po.gone");
+        errors.Should().Contain("引用了積木包沒有的欄位 po.gone");
     }
 
     [Fact]

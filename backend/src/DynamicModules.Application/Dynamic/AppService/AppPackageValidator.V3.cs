@@ -43,7 +43,7 @@ public static partial class AppPackageValidator
             var w = p.Workflows[i];
             var at = $"workflows[{i}]";
             if (w is null) { errors.Add($"{at}: 不能是 null"); continue; }
-            if (w.Module is null || !modules.TryGetValue(w.Module, out var module)) { errors.Add($"{at}.module: 模組 {w.Module} 不在套件內"); continue; }
+            if (w.Module is null || !modules.TryGetValue(w.Module, out var module)) { errors.Add($"{at}.module: 模組 {w.Module} 不在積木包內"); continue; }
             if (!workflowOf.TryAdd(w.Module, w)) { errors.Add($"{at}: 模組 {w.Module} 已有狀態機"); continue; }
             var status = Qualify(w.Module, w.StatusField);
             if (!Field(status) || fields[status].Type != FieldType.Enum) { errors.Add($"{at}.statusField: {status} 必須是本模組的單選下拉欄位"); continue; }
@@ -74,13 +74,13 @@ public static partial class AppPackageValidator
             if (!AppId().IsMatch(c.Code ?? "")) errors.Add($"{at}.code: 格式錯誤（小寫英文、數字、連字號，2 到 40 字，英文開頭）");
             else if (!conversionCodes.Add(c.Code!)) errors.Add($"{at}.code: 轉換代碼重複 {c.Code}");
             CheckText(c.Name, $"{at}.name", errors, p.FormatVersion);
-            if (!modules.ContainsKey(c.Source ?? "")) { errors.Add($"{at}: 來源或目標模組不在套件內"); continue; }
+            if (!modules.ContainsKey(c.Source ?? "")) { errors.Add($"{at}: 來源或目標模組不在積木包內"); continue; }
             if (MasterModule(c.Target) is { } masterTarget)
             {
                 var sp = MasterScope.Parse(masterTarget)!.Value;
                 if (scope.ModuleError(sp.App, sp.Module) is { } masterError) { errors.Add($"{at}.target: {masterError}"); continue; }
             }
-            else if (!modules.ContainsKey(c.Target ?? "")) { errors.Add($"{at}: 來源或目標模組不在套件內"); continue; }
+            else if (!modules.ContainsKey(c.Target ?? "")) { errors.Add($"{at}: 來源或目標模組不在積木包內"); continue; }
             if (c.SourceStates.Count > 0)
             {
                 if (!workflowOf.TryGetValue(c.Source!, out var wf)) errors.Add($"{at}.sourceStates: 來源模組 {c.Source} 沒有狀態機");
@@ -111,7 +111,7 @@ public static partial class AppPackageValidator
             if (c.Lines is { } lines)
             {
                 if (!modules.ContainsKey(lines.SourceModule ?? "") || !modules.ContainsKey(lines.TargetModule ?? ""))
-                    errors.Add($"{at}.lines: 來源或目標明細模組不在套件內");
+                    errors.Add($"{at}.lines: 來源或目標明細模組不在積木包內");
                 else
                 {
                     if (!Field(lines.SourceLineField, lines.TargetModule))
@@ -137,7 +137,7 @@ public static partial class AppPackageValidator
                     target = $"{rtApp}/{target}";   // 主檔模組：來源欄位寫主檔符號
                 else if (rtApp is not null || target is null || !modules.ContainsKey(target))
                 {
-                    errors.Add($"{at}: 帶值只能用在指向本套件模組或 requires.masters 主檔模組的參照欄位");
+                    errors.Add($"{at}: 帶值只能用在指向本積木包模組或 requires.masters 主檔模組的參照欄位");
                     continue;
                 }
                 if (!fill.TryGetProperty("map", out var map) || map.ValueKind != System.Text.Json.JsonValueKind.Array || map.GetArrayLength() == 0)
@@ -183,7 +183,7 @@ public static partial class AppPackageValidator
                                 errors.Add($"{at}.in: 狀態 {option} 不是 {statusField} 的選項代號");
                     continue;
                 }
-                if (externalApp is not null) { errors.Add($"{at}: 目標狀態守衛只能用在指向本套件模組或 requires.masters 主檔模組的參照欄位"); continue; }
+                if (externalApp is not null) { errors.Add($"{at}: 目標狀態守衛只能用在指向本積木包模組或 requires.masters 主檔模組的參照欄位"); continue; }
                 if (split is null || split.Value.Module != target || statusType != FieldType.Enum)
                     errors.Add($"{at}.field: 必須是 {target} 的下拉欄位（<模組代號>.<欄位代號>）");
                 if (!guard.TryGetProperty("in", out var allowed) || allowed.ValueKind != System.Text.Json.JsonValueKind.Array || allowed.GetArrayLength() == 0)

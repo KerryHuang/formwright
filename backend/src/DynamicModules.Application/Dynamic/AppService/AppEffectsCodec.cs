@@ -24,9 +24,9 @@ public static partial class AppEffectsCodec
     [GeneratedRegex(@"^opt_(.+)$")]
     private static partial Regex OptionValue();
 
-    public const string ConcreteRecordMessage = "條件指定了具體記錄或使用者帳號，換一個資料庫會指到別的對象，套件不收這種條件";
-    public const string ConstantRecordMessage = "事件對參照或使用者欄位設定了固定的記錄或帳號，換一個資料庫會指到別的對象，套件不收";
-    public const string CustomMessage = "自訂效果的參數是外掛專屬的，無法轉成代號，套件不收";
+    public const string ConcreteRecordMessage = "條件指定了具體記錄或使用者帳號，換一個資料庫會指到別的對象，積木包不收這種條件";
+    public const string ConstantRecordMessage = "事件對參照或使用者欄位設定了固定的記錄或帳號，換一個資料庫會指到別的對象，積木包不收";
+    public const string CustomMessage = "自訂效果的參數是外掛專屬的，無法轉成代號，積木包不收";
 
     // ---- 匯出方向：Id → 代號 ----
 
@@ -38,13 +38,13 @@ public static partial class AppEffectsCodec
         string Module(string? key)
         {
             var code = key is null ? null : moduleCode(key);
-            if (code is null) errors.Add($"引用了套件外的模組 {key}");
+            if (code is null) errors.Add($"引用了積木包外的模組 {key}");
             return code ?? "";
         }
         string Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("引用了套件外或已停用的欄位");
+            if (name is null) errors.Add("引用了積木包外或已停用的欄位");
             return name ?? "";
         }
         string? State(long? id) =>
@@ -83,7 +83,7 @@ public static partial class AppEffectsCodec
         string Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("引用了套件外或已停用的欄位");
+            if (name is null) errors.Add("引用了積木包外或已停用的欄位");
             return name ?? "";
         }
         var d = c.Definition;
@@ -101,7 +101,7 @@ public static partial class AppEffectsCodec
         string Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("引用了套件外或已停用的欄位");
+            if (name is null) errors.Add("引用了積木包外或已停用的欄位");
             return name ?? "";
         }
         var d = l.Definition;
@@ -127,7 +127,7 @@ public static partial class AppEffectsCodec
                         {
                             if (key == "field") fieldId = id;
                             var name = n.Field(id);
-                            if (name is null) errors.Add("條件引用了套件外或已停用的欄位");
+                            if (name is null) errors.Add("條件引用了積木包外或已停用的欄位");
                             copy[key] = name;
                         }
                         else copy[key] = Walk(value);
@@ -159,20 +159,20 @@ public static partial class AppEffectsCodec
         string? Module(string? code)
         {
             var key = code is null ? null : l.ModuleKey(code);
-            if (key is null) errors.Add($"引用了套件沒有的模組 {code}");
+            if (key is null) errors.Add($"引用了積木包沒有的模組 {code}");
             return key;
         }
         long Field(string? name)
         {
             var id = name is null ? null : l.FieldId(name);
-            if (id is null) errors.Add($"引用了套件沒有的欄位 {name}");
+            if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
         long? State(string? code)
         {
             if (code is null) return null;
             var id = l.OptionId($"{e.Source}.{code}");
-            if (id is null) errors.Add($"引用了套件沒有的狀態 {code}");
+            if (id is null) errors.Add($"引用了積木包沒有的狀態 {code}");
             return id;
         }
 
@@ -210,11 +210,11 @@ public static partial class AppEffectsCodec
         long Field(string? name)
         {
             var id = name is null ? null : l.FieldId(name);
-            if (id is null) errors.Add($"引用了套件沒有的欄位 {name}");
+            if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
         var moduleKey = l.ModuleKey(c.Module);
-        if (moduleKey is null) errors.Add($"引用了套件沒有的模組 {c.Module}");
+        if (moduleKey is null) errors.Add($"引用了積木包沒有的模組 {c.Module}");
         var limit = c.Assert.Limit;
         var definition = new CheckDefinition(c.GroupBy.Select(Field).ToList(), c.Function, c.Field is null ? null : Field(c.Field),
             c.Where is { } w ? ImportCondition(w, l, errors) : null,
@@ -231,7 +231,7 @@ public static partial class AppEffectsCodec
         long Field(string? name)
         {
             var id = name is null ? null : l.FieldId(name);
-            if (id is null) errors.Add($"引用了套件沒有的欄位 {name}");
+            if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
         var input = new LedgerInput(Field(g.ReversalField), g.Negate.Select(Field).ToList(), g.Swap.Select(p => p.Select(Field).ToList()).ToList(), false);
@@ -251,7 +251,7 @@ public static partial class AppEffectsCodec
                 foreach (var item in value.EnumerateArray()) CheckOptions(item, module, l, errors);
                 break;
             case JsonValueKind.String when OptionValue().Match(value.GetString()!) is { Success: true } m && l.OptionId($"{module}.{m.Groups[1].Value}") is null:
-                errors.Add($"引用了套件沒有的選項 {m.Groups[1].Value}（模組 {module}）");
+                errors.Add($"引用了積木包沒有的選項 {m.Groups[1].Value}（模組 {module}）");
                 break;
         }
     }
@@ -273,7 +273,7 @@ public static partial class AppEffectsCodec
                         {
                             if (key == "field") fieldName = name;
                             if (l.FieldId(name) is { } id) copy[key] = id;
-                            else errors.Add($"條件引用了套件沒有的欄位 {name}");
+                            else errors.Add($"條件引用了積木包沒有的欄位 {name}");
                         }
                         else copy[key] = Walk(value);
                     }

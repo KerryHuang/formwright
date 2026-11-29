@@ -117,12 +117,12 @@ public class AppFormat6Tests
     public async Task Template_WithIntegrations_IsRejected_TP04()
     {
         var json = AppTestPackagesTemplate.Template("tpl-a", withApp: "app-b");
-        AloneErrors(json).Should().Contain("integrations: 範本套件不收 integrations");
+        AloneErrors(json).Should().Contain("integrations: 範本積木包不收 integrations");
 
         using var app = new TestApp();
         var res = await app.AsUser().PostAsync($"{Base}/apps/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await res.Content.ReadAsStringAsync()).Should().Contain("integrations: 範本套件不收 integrations");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("integrations: 範本積木包不收 integrations");
     }
 
     [Fact]
@@ -131,8 +131,8 @@ public class AppFormat6Tests
         var json = AppTestPackagesTemplate.TplA
             .Replace("\"titleField\": \"name\",", "\"titleField\": \"name\", \"extensible\": true,")
             .Replace("\"config\": { \"required\": true } }", "\"config\": { \"required\": true }, \"active\": false }");
-        AloneErrors(json).Should().Contain("item.extensible: 只有主檔套件的模組可以設 extensible")
-            .And.Contain("item.name.active: 只有主檔套件的模組與 contributions 的欄位可以設 active");
+        AloneErrors(json).Should().Contain("item.extensible: 只有主檔積木包的模組可以設 extensible")
+            .And.Contain("item.name.active: 只有主檔積木包的模組與 contributions 的欄位可以設 active");
     }
 
     [Theory]
@@ -162,7 +162,7 @@ public class AppFormat6Tests
                 .EnumerateArray().Select(e => e.GetString()!).ToList();
             package.Should().NotBeEmpty().And.OnlyContain(m => !Regex.IsMatch(m, "[一-鿿]"));
             if (locale == "en-US")
-                package.Should().Contain(m => m == "manifest.kind: must be app, master or template" || m == "integrations: a template package cannot contain integrations");
+                package.Should().Contain(m => m == "manifest.kind: must be app, master or template" || m == "integrations: a template pack cannot contain integrations");
         }
     }
 
@@ -174,15 +174,15 @@ public class AppFormat6Tests
         var json = Master("\"name\": { \"zh-TW\": \"往來對象（測試）\" } },",
                 "\"name\": { \"zh-TW\": \"往來對象（測試）\" }, \"requires\": { \"apps\": [ { \"id\": \"crm-lite\", \"modules\": [\"customer\"] } ] } },")
             .Replace("\"groups\": [", "\"workflows\": [ { \"module\": \"partner\", \"statusField\": \"role\", \"initial\": \"customer\", \"states\": [ { \"option\": \"customer\" } ], \"transitions\": [] } ], \"groups\": [");
-        AloneErrors(json).Should().Contain("workflows: 主檔套件不收 workflows")
-            .And.Contain("manifest.requires: 主檔套件的 requires 只能有 masters");
+        AloneErrors(json).Should().Contain("workflows: 主檔積木包不收 workflows")
+            .And.Contain("manifest.requires: 主檔積木包的 requires 只能有 masters");
     }
 
     [Fact]
     public void Master_NeedsAnExtensibleModuleAndMasterPrefixedKey()
     {
         var errors = AloneErrors(Master("\"extensible\": true", "\"extensible\": false").Replace("master-partner-lite", "partner-lite-main"));
-        errors.Should().Contain("modules: 主檔套件至少要有一個模組標 extensible")
+        errors.Should().Contain("modules: 主檔積木包至少要有一個模組標 extensible")
             .And.Contain("partner.key: 主檔模組的 key 必須以 master- 開頭");
     }
 
@@ -197,8 +197,8 @@ public class AppFormat6Tests
             Modules = [lead with { Extensible = true, Blocks = [block with { Fields = [block.Fields[0] with { Active = false }, .. block.Fields.Skip(1)] }] }, .. p.Modules.Skip(1)]
         };
         var errors = AppPackageValidator.Validate(bad).Errors;
-        errors.Should().Contain("lead.extensible: 只有主檔套件的模組可以設 extensible")
-            .And.Contain("lead.company.active: 只有主檔套件的模組與 contributions 的欄位可以設 active");
+        errors.Should().Contain("lead.extensible: 只有主檔積木包的模組可以設 extensible")
+            .And.Contain("lead.company.active: 只有主檔積木包的模組與 contributions 的欄位可以設 active");
     }
 
     // ---- requires.masters（§4.2） ----
@@ -256,7 +256,7 @@ public class AppFormat6Tests
     {
         var json = Crm("\"from\": \"partner-lite/partner.phone\"", "\"from\": \"partner-lite/partner.fax\"");
         AloneErrors(json).Should().BeEmpty("主檔定義未知時只檢查前綴，欄位層級留給開啟時解析");
-        Errors(json).Should().Contain(e => e.Contains("partner-lite/partner.fax 不是主檔 partner-lite 的基本欄位，也不是本套件貢獻的欄位"));
+        Errors(json).Should().Contain(e => e.Contains("partner-lite/partner.fax 不是主檔 partner-lite 的基本欄位，也不是本積木包貢獻的欄位"));
     }
 
     [Fact]

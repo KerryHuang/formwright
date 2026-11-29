@@ -115,7 +115,7 @@ public static partial class AppPackageValidator
                 if (symbol.Tail is not null) { errors.Add($"{at}.module: {module} 不是主檔模組符號（<主檔 id>/<模組代號>）"); continue; }
                 if (scope.ModuleError(symbol.App, symbol.Module) is { } prefix) { errors.Add($"{at}.module: {prefix}"); continue; }
             }
-            else if (!modules.TryGetValue(module, out var local)) { errors.Add($"{at}.module: 模組 {module} 不在套件內"); continue; }
+            else if (!modules.TryGetValue(module, out var local)) { errors.Add($"{at}.module: 模組 {module} 不在積木包內"); continue; }
             else if (FieldsOf(local).Any(IsDetailReference)) { errors.Add($"{at}.module: {TaskRuleMessages.DetailModule}"); continue; }
 
             // 欄位：必須是規則所在模組的欄位；主檔定義未知時型別回 null，只檢查前綴
@@ -132,7 +132,7 @@ public static partial class AppPackageValidator
                 if (name is null) return false;
                 if (SplitQualified(name)?.Module != module) { errors.Add($"{at}{key}: {name} 必須是模組 {module} 的欄位"); return false; }
                 var (found, type, active) = Field(name);
-                if (!found) { errors.Add($"{at}: 引用了套件沒有的欄位 {name}"); return false; }
+                if (!found) { errors.Add($"{at}: 引用了積木包沒有的欄位 {name}"); return false; }
                 if (type is { } ft && (!typeOk(ft) || !active)) { errors.Add($"{at}{key}: {typeMessage}"); return false; }
                 return true;
             }

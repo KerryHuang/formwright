@@ -77,7 +77,7 @@ public static partial class AppPackageValidator
             {
                 if (f is null) { errors.Add($"{at}.fields: 不能有 null"); continue; }
                 var fat = $"{at}.fields[{f.Module}.{f.Code}]";
-                if (!modules.TryGetValue(f.Module ?? "", out var module)) { errors.Add($"{fat}: 擁有者模組 {f.Module} 不在套件內"); continue; }
+                if (!modules.TryGetValue(f.Module ?? "", out var module)) { errors.Add($"{fat}: 擁有者模組 {f.Module} 不在積木包內"); continue; }
                 if (!module.Blocks.Any(b => b.Code == f.Block)) errors.Add($"{fat}.block: 區塊 {f.Block} 不在模組 {f.Module}");
                 if (!Code().IsMatch(f.Code ?? "")) errors.Add($"{fat}.code: 格式錯誤");
                 else if (fields.ContainsKey(Qualify(f.Module, f.Code)) || ownFields.ContainsKey(Qualify(f.Module, f.Code)))
@@ -121,7 +121,7 @@ public static partial class AppPackageValidator
                 var eat = $"{at}.events[{e?.Code}]";
                 if (e is null) { errors.Add($"{at}.events: 不能有 null"); continue; }
                 if (!AppId().IsMatch(e.Code ?? "")) errors.Add($"{eat}.code: 格式錯誤");
-                else if (!usedCodes.Add(e.Code!)) errors.Add($"{eat}.code: 事件代號與套件內其他事件或檢查重複");
+                else if (!usedCodes.Add(e.Code!)) errors.Add($"{eat}.code: 事件代號與積木包內其他事件或檢查重複");
                 CheckText(e.Name, $"{eat}.name", errors, p.FormatVersion);
                 if (e.Trigger is null || e.Effects.Count == 0) { errors.Add($"{eat}: 缺少觸發設定或效果"); continue; }
                 if (!modules.ContainsKey(e.Source ?? "")) { errors.Add($"{eat}.source: 事件的來源必須是擁有者的模組"); continue; }
@@ -137,7 +137,7 @@ public static partial class AppPackageValidator
                 var cat = $"{at}.checks[{c?.Code}]";
                 if (c is null) { errors.Add($"{at}.checks: 不能有 null"); continue; }
                 if (!AppId().IsMatch(c.Code ?? "")) errors.Add($"{cat}.code: 格式錯誤");
-                else if (!usedCodes.Add(c.Code!)) errors.Add($"{cat}.code: 檢查代號與套件內其他事件或檢查重複");
+                else if (!usedCodes.Add(c.Code!)) errors.Add($"{cat}.code: 檢查代號與積木包內其他事件或檢查重複");
                 CheckText(c.Name, $"{cat}.name", errors, p.FormatVersion);
                 if (c.Assert?.Limit is null) { errors.Add($"{cat}.assert: 缺少上限設定"); continue; }
                 if (!modules.ContainsKey(c.Module ?? "")) { errors.Add($"{cat}.module: 檢查的模組必須是擁有者的模組"); continue; }
@@ -153,7 +153,7 @@ public static partial class AppPackageValidator
         foreach (var g in p.Integrations.Where(g => g is not null))
             foreach (var e in g.Events.Where(e => e is not null))
                 foreach (var fx in e.Effects.Where(x => x is { Kind: "reverse" }))
-                    if (!allEventCodes.Contains(fx.OfEvent ?? "")) errors.Add($"integrations[{g.Code}].events[{e.Code}]: 沖銷的事件 {fx.OfEvent} 不在套件內");
+                    if (!allEventCodes.Contains(fx.OfEvent ?? "")) errors.Add($"integrations[{g.Code}].events[{e.Code}]: 沖銷的事件 {fx.OfEvent} 不在積木包內");
     }
 
     private static void IntegrationFieldConfig(

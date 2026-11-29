@@ -54,7 +54,7 @@ public class AppCatalogChecksTests : IDisposable
         Write("app-d", Package("app-d", "beta").Replace("\"version\": \"1.0.0\",",
             "\"version\": \"1.0.0\", \"requires\": { \"apps\": [ { \"id\": \"tpl-x\", \"modules\": [\"alpha\"] } ] },"));
 
-        LoadError().Should().Contain("是範本，不能被其他套件依賴");
+        LoadError().Should().Contain("是範本，不能被其他積木包依賴");
     }
 
     [Fact]

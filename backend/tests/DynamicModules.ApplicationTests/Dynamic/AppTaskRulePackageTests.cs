@@ -101,14 +101,14 @@ public class AppTaskRulePackageTests
                 "tasks": [ { "code": "visit", "title": { "zh-TW": "拜訪" }, "assignee": "partner.owner" } ] } ]
             }
             """;
-        Errors(json).Should().Contain("taskRules: 主檔套件不收 taskRules");
+        Errors(json).Should().Contain("taskRules: 主檔積木包不收 taskRules");
     }
 
     [Fact]
     public void UnknownField_Rejected()
     {
         Errors(Package(With(Rule, "\"assignee\": \"lead.owner\"", "\"assignee\": \"lead.nobody\"")))
-            .Should().Contain("taskRules[t7-lead-follow]: 引用了套件沒有的欄位 lead.nobody");
+            .Should().Contain("taskRules[t7-lead-follow]: 引用了積木包沒有的欄位 lead.nobody");
     }
 
     [Fact]

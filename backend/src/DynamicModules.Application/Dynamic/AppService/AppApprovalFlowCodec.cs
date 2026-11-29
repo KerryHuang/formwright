@@ -38,13 +38,13 @@ public static partial class AppApprovalFlowCodec
         long Option(string code)
         {
             var id = l.OptionId($"{f.Module}.{code}");
-            if (id is null) errors.Add($"引用了套件沒有的狀態 {code}（模組 {f.Module}）");
+            if (id is null) errors.Add($"引用了積木包沒有的狀態 {code}（模組 {f.Module}）");
             return id ?? 0;
         }
         long Field(string? name)
         {
             var id = name is null ? null : l.FieldId(name);
-            if (id is null) errors.Add($"引用了套件沒有的欄位 {name}");
+            if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
         JsonElement? When(JsonElement? json) =>

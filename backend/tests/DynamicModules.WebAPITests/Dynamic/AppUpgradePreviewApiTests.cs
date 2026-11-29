@@ -294,8 +294,8 @@ public class AppUpgradePreviewApiTests : IDisposable
     }
     /// <summary>新版（直接改資料庫造出，匯入會被 V4 擋）requires 一個範本：預覽的 invalidPackage 擋下原因依請求語系回應（TP-23）。</summary>
     [Theory]
-    [InlineData(null, "是範本，不能被其他套件依賴")]
-    [InlineData("en-US", "is a template and cannot be required by other packages")]
+    [InlineData(null, "是範本，不能被其他積木包依賴")]
+    [InlineData("en-US", "is a template and cannot be required by other block packs")]
     public async Task NewVersionRequiringATemplate_IsInvalidPackage_TP23(string? locale, string expected)
     {
         async Task<HttpResponseMessage> PostAsync(string path, string json) =>

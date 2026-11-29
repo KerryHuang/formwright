@@ -337,9 +337,9 @@ public static partial class AppPackageValidator
                     if (app is null)
                     {
                         if (key is null || !modules.ContainsKey(key))
-                            errors.Add($"{at}: 目標模組 {key} 不在套件內（要引用其他應用程式請加 app 並列入 requires.apps）");
+                            errors.Add($"{at}: 目標模組 {key} 不在積木包內（要引用其他積木包請加 app 並列入 requires.apps）");
                     }
-                    else if (IsDetailReference(f)) errors.Add($"{at}: 明細的表頭必須在本套件內");
+                    else if (IsDetailReference(f)) errors.Add($"{at}: 明細的表頭必須在本積木包內");
                     else if (scope.Declares(app))
                     {
                         if (scope.ModuleError(app, key ?? "") is { } masterError) errors.Add($"{at}: {masterError}");
@@ -359,7 +359,7 @@ public static partial class AppPackageValidator
 
         foreach (var r in requiredApps.Where(r => r is not null))
             foreach (var code in r.Modules.Where(c => !usedApps.Contains($"{r.Id}/{c}")))
-                warnings.Add($"requires.apps: 宣告了 {r.Id}.{code}，但套件裡沒有欄位引用它");
+                warnings.Add($"requires.apps: 宣告了 {r.Id}.{code}，但積木包裡沒有欄位引用它");
         // 主檔只能出現在 requires.masters（§4.2）：requires.apps 列了已知的主檔就整份拒絕
         if (masters is not null)
             for (var i = 0; i < requiredApps.Count; i++)
@@ -370,7 +370,7 @@ public static partial class AppPackageValidator
                 if (requiredApps[i] is { } t && templateIds.Contains(t.Id ?? ""))
                     Keyed(errors, refs, MessageText.AppRequiresTemplate, i, t.Id!);
         foreach (var e in requiresEntities.Where(e => !usedEntities.Contains(e)))
-            warnings.Add($"requires.entities: 宣告了 {e}，但套件裡沒有使用它");
+            warnings.Add($"requires.entities: 宣告了 {e}，但積木包裡沒有使用它");
 
         var fieldNames = AllFields(AppPackageAdapter.ToTemplate(p));
         var optionNames = p.Modules.SelectMany(m => m.Blocks.SelectMany(b => b.Fields).SelectMany(f => f.Options)
@@ -382,7 +382,7 @@ public static partial class AppPackageValidator
             var a = p.FieldAccess[i];
             var at = $"fieldAccess[{i}]";
             if (a is null) { errors.Add($"{at}: 不能是 null"); continue; }
-            if (!fieldNames.ContainsKey(a.Field ?? "")) { errors.Add($"{at}.field: 欄位 {a.Field} 不在套件內"); continue; }
+            if (!fieldNames.ContainsKey(a.Field ?? "")) { errors.Add($"{at}.field: 欄位 {a.Field} 不在積木包內"); continue; }
             CheckGroup(a.Group, $"{at}.group");
             if (!Enum.IsDefined(a.Access)) errors.Add($"{at}.access: 必須是 hidden 或 readOnly");
             if (!seenAccess.Add($"{a.Field}|{a.Group}")) errors.Add($"{at}: {a.Field} 對群組 {a.Group} 重複設定");
@@ -399,7 +399,7 @@ public static partial class AppPackageValidator
             var s = p.OptionScopes[i];
             var at = $"optionScopes[{i}]";
             if (s is null) { errors.Add($"{at}: 不能是 null"); continue; }
-            if (!optionNames.Contains(s.Option ?? "")) errors.Add($"{at}.option: 選項 {s.Option} 不在套件內");
+            if (!optionNames.Contains(s.Option ?? "")) errors.Add($"{at}.option: 選項 {s.Option} 不在積木包內");
             if (s.Groups.Count == 0) errors.Add($"{at}.groups: 至少要有一個群組");
             foreach (var g in s.Groups) CheckGroup(g, $"{at}.groups");
             if (!seenScopes.Add(s.Option ?? "")) errors.Add($"{at}: {s.Option} 重複設定");

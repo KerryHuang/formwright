@@ -232,7 +232,7 @@ public class AppApprovalPackageTests
         // §12.1：套件不收具體使用者，通知節點只能用 group、initiator、initiatorManager
         var users = With(GraphFlow, "{ \"kind\": \"initiator\" }", "{ \"kind\": \"users\" }");
         Errors(Package(users, formatVersion: 9)).Should()
-            .Contain("approvalFlows[t8-po-graph].nodes.tell.recipients: 套件不收指定使用者（帳號屬於這個資料庫）");
+            .Contain("approvalFlows[t8-po-graph].nodes.tell.recipients: 積木包不收指定使用者（帳號屬於這個資料庫）");
         var unknown = With(GraphFlow, "{ \"kind\": \"initiator\" }", "{ \"kind\": \"everyone\" }");
         Errors(Package(unknown, formatVersion: 9)).Should()
             .Contain("approvalFlows[t8-po-graph].nodes.tell.recipients: 通知收件人只能是 group、initiator、initiatorManager");
@@ -267,7 +267,7 @@ public class AppApprovalPackageTests
     [Fact]
     public void MasterPackage_ApprovalFlows_Rejected()
     {
-        Errors(Package(LargeFlow, kind: ", \"kind\": \"master\"")).Should().Contain("approvalFlows: 主檔套件不收 approvalFlows");
+        Errors(Package(LargeFlow, kind: ", \"kind\": \"master\"")).Should().Contain("approvalFlows: 主檔積木包不收 approvalFlows");
     }
 
     [Fact]
@@ -297,7 +297,7 @@ public class AppApprovalPackageTests
     public void UsersSource_Rejected()
     {
         Errors(Package(With(MidFlow, "\"source\": \"manager\", \"level\": 1", "\"source\": \"users\"")))
-            .Should().Contain("approvalFlows[t8-po-mid].stages[lead].approvers: 套件不收指定使用者（帳號屬於這個資料庫）");
+            .Should().Contain("approvalFlows[t8-po-mid].stages[lead].approvers: 積木包不收指定使用者（帳號屬於這個資料庫）");
     }
 
     [Fact]
@@ -418,7 +418,7 @@ public class AppApprovalPackageTests
     public void Module_NotInPackageOrWithoutWorkflow_Rejected()
     {
         Errors(Package(With(MidFlow, "\"module\": \"po\"", "\"module\": \"nope\"")))
-            .Should().Contain("approvalFlows[t8-po-mid].module: 模組 nope 不在套件內");
+            .Should().Contain("approvalFlows[t8-po-mid].module: 模組 nope 不在積木包內");
         Errors(Package(With(With(MidFlow, "\"module\": \"po\"", "\"module\": \"vendor\""), "\"to\": \"confirmed\"", "\"to\": \"ok\"")))
             .Should().Contain("approvalFlows[t8-po-mid].module: 簽核流程只能掛在有狀態機的獨立模組上");
     }
@@ -504,7 +504,7 @@ public class AppApprovalPackageTests
     public void Condition_UnknownField_Rejected()
     {
         Errors(Package(With(MidFlow, "\"field\": \"po.total\"", "\"field\": \"po.nothing\"")))
-            .Should().Contain("approvalFlows[t8-po-mid].when: 條件引用了套件沒有的欄位 po.nothing");
+            .Should().Contain("approvalFlows[t8-po-mid].when: 條件引用了積木包沒有的欄位 po.nothing");
     }
 
     [Fact]

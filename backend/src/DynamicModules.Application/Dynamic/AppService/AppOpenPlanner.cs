@@ -67,7 +67,7 @@ public sealed partial class AppOpenPlanner(
 
         // 模組 key：預設用檔案的，衝突時不自動改名（改名會讓靠 key 的引用悄悄指到別的模組），由管理員用 moduleKeys 指定
         foreach (var code in body.ModuleKeys.Keys.Where(c => package.Modules.All(m => m.Code != c)))
-            errors.Add($"moduleKeys: 套件沒有模組 {code}");
+            errors.Add($"moduleKeys: 積木包沒有模組 {code}");
         var finalKeys = new Dictionary<string, string>();
         var conflicts = new List<KeyConflict>();
         var taken = new HashSet<string>();
@@ -113,7 +113,7 @@ public sealed partial class AppOpenPlanner(
         foreach (var (code, entry) in body.GroupMap)
         {
             var group = package.Groups.FirstOrDefault(g => g.Code == code);
-            if (group is null) { errors.Add($"groupMap: 套件沒有群組 {code}"); continue; }
+            if (group is null) { errors.Add($"groupMap: 積木包沒有群組 {code}"); continue; }
             switch (entry?.Mode)
             {
                 case "map":

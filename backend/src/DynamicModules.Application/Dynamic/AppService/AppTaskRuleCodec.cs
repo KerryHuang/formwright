@@ -58,13 +58,13 @@ public static class AppTaskRuleCodec
         long Field(string? name)
         {
             var id = name is null ? null : l.FieldId(name);
-            if (id is null) errors.Add($"引用了套件沒有的欄位 {name}");
+            if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
         JsonElement? When(JsonElement? json) =>
             json is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } w ? AppEffectsCodec.ImportCondition(w, l, errors) : null;
 
-        if (l.ModuleKey(r.Module) is null) errors.Add($"引用了套件沒有的模組 {r.Module}");
+        if (l.ModuleKey(r.Module) is null) errors.Add($"引用了積木包沒有的模組 {r.Module}");
         var repeat = r.Repeat switch
         {
             null or AppTaskRule.Once => TaskRuleRepeat.Once,
@@ -80,7 +80,7 @@ public static class AppTaskRuleCodec
             {
                 var module = TemplateQualified.ModuleOf(field);
                 var optionId = l.OptionId($"{module}.{code}");
-                if (optionId is null) errors.Add($"引用了套件沒有的選項 {code}（模組 {module}）");
+                if (optionId is null) errors.Add($"引用了積木包沒有的選項 {code}（模組 {module}）");
                 value = JsonSerializer.SerializeToElement($"opt_{optionId}");
             }
             trigger = new TaskRuleTriggerInput(r.Trigger.On, Field(field), value);

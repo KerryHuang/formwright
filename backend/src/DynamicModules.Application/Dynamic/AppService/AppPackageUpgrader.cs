@@ -85,7 +85,7 @@ public static partial class AppPackageUpgrader
                     .FirstOrDefault(x => x.Key == key);
                 if (hit.Package is null)
                 {
-                    errors.Add($"{module}.{f.Code}: 目標模組 {key} 不在套件內，也找不到提供它的其他套件");
+                    errors.Add($"{module}.{f.Code}: 目標模組 {key} 不在積木包內，也找不到提供它的其他積木包");
                     return f;
                 }
                 target["key"] = hit.Code;

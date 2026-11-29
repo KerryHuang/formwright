@@ -41,8 +41,8 @@ public static partial class AppReportCodec
     internal static bool PicksConcreteRecord(string op, JsonElement? value) =>
         op is "eq" or "ne" or "in" or "notIn" && value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
 
-    public const string ConcreteRecordMessage = "報表條件指定了具體記錄，換一個資料庫會指到別的記錄，套件不收這種條件";
-    public const string ConcreteUserMessage = "報表條件指定了具體的使用者帳號，帳號屬於這個資料庫，套件不收這種條件";
+    public const string ConcreteRecordMessage = "報表條件指定了具體記錄，換一個資料庫會指到別的記錄，積木包不收這種條件";
+    public const string ConcreteUserMessage = "報表條件指定了具體的使用者帳號，帳號屬於這個資料庫，積木包不收這種條件";
 
     internal static bool IsIdentityType(FieldType? type) => type is FieldType.Reference or FieldType.User;
 
@@ -54,13 +54,13 @@ public static partial class AppReportCodec
         string? Module(string code)
         {
             var key = l.ModuleKey(code);
-            if (key is null) errors.Add($"報表引用了套件沒有的模組 {code}");
+            if (key is null) errors.Add($"報表引用了積木包沒有的模組 {code}");
             return key;
         }
         long Field(string qualified)
         {
             var id = l.FieldId(qualified);
-            if (id is null) errors.Add($"報表引用了套件沒有的欄位 {qualified}");
+            if (id is null) errors.Add($"報表引用了積木包沒有的欄位 {qualified}");
             return id ?? 0;
         }
         ReportFieldRef? Ref(AppReportFieldRef? r)
@@ -137,13 +137,13 @@ public static partial class AppReportCodec
         string Module(string key)
         {
             var code = n.Module(key);
-            if (code is null) errors.Add($"報表引用了套件外的模組 {key}");
+            if (code is null) errors.Add($"報表引用了積木包外的模組 {key}");
             return code ?? "";
         }
         string? Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("報表引用了套件外或已停用的欄位");
+            if (name is null) errors.Add("報表引用了積木包外或已停用的欄位");
             return name;
         }
         AppReportFieldRef? Ref(ReportFieldRef? r)

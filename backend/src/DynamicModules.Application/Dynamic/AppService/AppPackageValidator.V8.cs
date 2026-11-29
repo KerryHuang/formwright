@@ -20,7 +20,7 @@ public static partial class AppPackageValidator
     private static readonly string[] PackageSources =
         [ApprovalSources.Group, ApprovalSources.Manager, ApprovalSources.UserField, ApprovalSources.InitiatorPick];
 
-    private const string UsersNotInPackage = "套件不收指定使用者（帳號屬於這個資料庫）";
+    private const string UsersNotInPackage = "積木包不收指定使用者（帳號屬於這個資料庫）";
     private const string PackageSourceInvalid = "簽核人來源只能是 group、manager、userField、initiatorPick";
     private const string PackageFallbackInvalid = "備援簽核人只能是群組或主管";
 
@@ -191,7 +191,7 @@ public static partial class AppPackageValidator
             if (f is null) continue;
             var at = FlowAt(f, i);
             var module = f.Module ?? "";
-            if (!modules.TryGetValue(module, out var m)) { errors.Add($"{at}.module: 模組 {module} 不在套件內"); continue; }
+            if (!modules.TryGetValue(module, out var m)) { errors.Add($"{at}.module: 模組 {module} 不在積木包內"); continue; }
             if (m.Kind != ModuleKind.Standalone || FieldsOf(m).Any(IsDetailReference) || !workflows.TryGetValue(module, out var w))
             {
                 errors.Add($"{at}.module: 簽核流程只能掛在有狀態機的獨立模組上");
@@ -219,7 +219,7 @@ public static partial class AppPackageValidator
                 if (IsEmpty(when)) return;
                 foreach (var error in ConditionErrors(when!.Value, lookups))
                 {
-                    const string unknown = "條件引用了套件沒有的欄位 ";
+                    const string unknown = "條件引用了積木包沒有的欄位 ";
                     var name = error.StartsWith(unknown, StringComparison.Ordinal) ? error[unknown.Length..] : null;
                     errors.Add(name is not null && fields.ContainsKey(name) ? $"{wat}: {name} 必須是模組 {module} 的欄位" : $"{wat}: {error}");
                 }

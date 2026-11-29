@@ -65,10 +65,10 @@ public static partial class AppPackageValidator
         var isMaster = m.IsMaster;
         foreach (var mod in p.Modules.Where(x => x is not null))
         {
-            if (mod.Extensible == true && !isMaster) errors.Add($"{mod.Code}.extensible: 只有主檔套件的模組可以設 extensible");
+            if (mod.Extensible == true && !isMaster) errors.Add($"{mod.Code}.extensible: 只有主檔積木包的模組可以設 extensible");
             if (!isMaster)
                 foreach (var f in FieldsOf(mod).Where(f => f.Active is not null))
-                    errors.Add($"{mod.Code}.{f.Code}.active: 只有主檔套件的模組與 contributions 的欄位可以設 active");
+                    errors.Add($"{mod.Code}.{f.Code}.active: 只有主檔積木包的模組與 contributions 的欄位可以設 active");
         }
 
         if (isMaster) MasterStructure(p, errors);
@@ -80,7 +80,7 @@ public static partial class AppPackageValidator
     {
         void Reject(int count, string section)
         {
-            if (count > 0) errors.Add($"{section}: 主檔套件不收 {section}");
+            if (count > 0) errors.Add($"{section}: 主檔積木包不收 {section}");
         }
         Reject(p.Workflows.Count, "workflows");
         Reject(p.Conversions.Count, "conversions");
@@ -93,8 +93,8 @@ public static partial class AppPackageValidator
         Reject(p.TaskRules.Count, "taskRules");
         Reject(p.ApprovalFlows.Count, "approvalFlows");
         if (p.Manifest.Requires.Apps.Count > 0 || p.Manifest.Requires.Entities.Count > 0)
-            errors.Add("manifest.requires: 主檔套件的 requires 只能有 masters");
-        if (!p.Modules.Any(x => x?.Extensible == true)) errors.Add("modules: 主檔套件至少要有一個模組標 extensible");
+            errors.Add("manifest.requires: 主檔積木包的 requires 只能有 masters");
+        if (!p.Modules.Any(x => x?.Extensible == true)) errors.Add("modules: 主檔積木包至少要有一個模組標 extensible");
         foreach (var mod in p.Modules.Where(x => x is not null && !(x.Key ?? "").StartsWith(MasterModuleKeyPrefix, StringComparison.Ordinal)))
             errors.Add($"{mod.Code}.key: 主檔模組的 key 必須以 {MasterModuleKeyPrefix} 開頭");
     }
@@ -267,7 +267,7 @@ public static partial class AppPackageValidator
             errors.Add($"{at}: {ContributionFieldRules.TargetNotAllowed}");
         else if (app is null)
         {
-            if (key is null || !modules.ContainsKey(key)) errors.Add($"{at}: 目標模組 {key} 不在套件內");
+            if (key is null || !modules.ContainsKey(key)) errors.Add($"{at}: 目標模組 {key} 不在積木包內");
             else targetModule = key;
             if (ContributionFieldRules.TargetError(ContributionFieldRules.Target.OwnModule, ConfigString(config, "onDelete") == "setNull") is { } own)
                 errors.Add($"{at}{own.Path}: {own.Message}");
@@ -397,7 +397,7 @@ public static partial class AppPackageValidator
             if (Definition(s.App, s.Module) is { } def)
                 return FieldsOf(def).FirstOrDefault(f => f.Code == code) is { } baseField
                     ? (baseField, null)
-                    : (null, $"{symbol} 不是主檔 {s.App} 的基本欄位，也不是本套件貢獻的欄位");
+                    : (null, $"{symbol} 不是主檔 {s.App} 的基本欄位，也不是本積木包貢獻的欄位");
             return (null, null);
         }
 
@@ -407,7 +407,7 @@ public static partial class AppPackageValidator
             if (ModuleError(s.App, s.Module) is { } error) return error;
             if (Contribution(s.App, s.Module)?.Fields.Any(f => f?.Options.Any(o => o?.Code == code) == true) == true) return null;
             if (Definition(s.App, s.Module) is { } def && !FieldsOf(def).Any(f => f.Options.Any(o => o.Code == code)))
-                return $"{symbol} 不是主檔 {s.App} 的基本選項，也不是本套件貢獻的選項";
+                return $"{symbol} 不是主檔 {s.App} 的基本選項，也不是本積木包貢獻的選項";
             return null;
         }
 

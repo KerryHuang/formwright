@@ -30,7 +30,7 @@ public class AppEffectsCodecTests
         var (package, errors) = AppEffectsCodec.ToPackage(EventSetting("42"), new Module { Key = "src" }, _ => "code", NamesWith(identity));
 
         package.Should().BeNull();
-        errors.Should().Contain(e => e.Contains("套件不收"));
+        errors.Should().Contain(e => e.Contains("積木包不收"));
     }
 
     [Fact]

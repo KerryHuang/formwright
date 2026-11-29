@@ -6,16 +6,16 @@
     "vi": "manifest.kind: phải là app, master hoặc template"
   },
   "AppTemplateNoIntegrations": {
-    "zh-TW": "integrations: 範本套件不收 integrations",
-    "en-US": "integrations: a template package cannot contain integrations",
-    "th": "integrations: แพ็กเกจเทมเพลตไม่รับ integrations",
-    "vi": "integrations: gói mẫu không nhận integrations"
+    "zh-TW": "integrations: 範本積木包不收 integrations",
+    "en-US": "integrations: a template pack cannot contain integrations",
+    "th": "integrations: ชุดบล็อกแม่แบบไม่รับ integrations",
+    "vi": "integrations: gói khối mẫu không nhận integrations"
   },
   "AppRequiresTemplate": {
-    "zh-TW": "manifest.requires.apps[{0}]: {1} 是範本，不能被其他套件依賴",
-    "en-US": "manifest.requires.apps[{0}]: {1} is a template and cannot be required by other packages",
-    "th": "manifest.requires.apps[{0}]: {1} เป็นเทมเพลต แพ็กเกจอื่นไม่สามารถกำหนดให้ต้องใช้ได้",
-    "vi": "manifest.requires.apps[{0}]: {1} là mẫu, các gói khác không thể phụ thuộc vào nó"
+    "zh-TW": "manifest.requires.apps[{0}]: {1} 是範本，不能被其他積木包依賴",
+    "en-US": "manifest.requires.apps[{0}]: {1} is a template and cannot be required by other block packs",
+    "th": "manifest.requires.apps[{0}]: {1} เป็นเทมเพลต ชุดบล็อกอื่นไม่สามารถกำหนดให้ต้องใช้ได้",
+    "vi": "manifest.requires.apps[{0}]: {1} là mẫu, các gói khối khác không thể phụ thuộc vào nó"
   },
   "AppRequiresNotMaster": {
     "zh-TW": "manifest.requires.masters[{0}]: {1} 不是共用主檔",

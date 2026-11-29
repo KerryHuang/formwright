@@ -71,7 +71,7 @@ public static partial class AppPackageValidator
             foreach (var w in e.Trigger.Watch ?? [])
                 if (!fields.ContainsKey(w ?? "") || SplitQualified(w!)!.Value.Module != e.Source) errors.Add($"{at}.trigger.watch: {w} 必須是來源模組 {e.Source} 的欄位");
 
-            if (e.Source is null || !modules.ContainsKey(e.Source)) { errors.Add($"{at}.source: 模組 {e.Source} 不在套件內"); continue; }
+            if (e.Source is null || !modules.ContainsKey(e.Source)) { errors.Add($"{at}.source: 模組 {e.Source} 不在積木包內"); continue; }
             foreach (var error in AppEffectsCodec.ToInput(e with { Effects = e.Effects.Where(x => x.Kind != "custom").ToList() }, lookups).Errors)
                 errors.Add($"{at}: {error}");
 
@@ -89,7 +89,7 @@ public static partial class AppPackageValidator
         }
         foreach (var e in p.Events.Where(e => e is not null))
             foreach (var fx in e.Effects.Where(x => x is { Kind: "reverse" }))
-                if (!effectCodes.Contains($"{fx.OfEvent}.{fx.OfEffect}")) errors.Add($"events[{e.Code}]: 沖銷的 {fx.OfEvent}.{fx.OfEffect} 不在套件內");
+                if (!effectCodes.Contains($"{fx.OfEvent}.{fx.OfEffect}")) errors.Add($"events[{e.Code}]: 沖銷的 {fx.OfEvent}.{fx.OfEffect} 不在積木包內");
 
         if (errors.Count == 0 && EventCycle(p, workflowOf) is { } cycle)
             errors.Add($"events: 事件之間會互相觸發形成循環（{string.Join(" → ", cycle)}）");

@@ -47,7 +47,7 @@ public class AppV4HardeningTests : IDisposable
         var (status, text) = await Import(AppTestPackagesV4.Flow(events: events, extraMoveFields: extra));
 
         status.Should().Be(HttpStatusCode.BadRequest, text);
-        text.Should().Contain("套件不收");
+        text.Should().Contain("積木包不收");
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class AppV4HardeningTests : IDisposable
         var (status, text) = await Import(AppTestPackagesV4.Flow(checks: checks, extraMoveFields: extra));
 
         status.Should().Be(HttpStatusCode.BadRequest, text);
-        text.Should().Contain("套件不收");
+        text.Should().Contain("積木包不收");
     }
 
     [Fact]
