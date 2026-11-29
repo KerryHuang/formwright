@@ -87,4 +87,4 @@ cd frontend && bunx vitest run && bunx vue-tsc --noEmit    # 前端：單元測�
 
 報表第一段的路線圖：幣別綁定（金額欄位指定幣別欄位）、結果快取。
 
-之後的產品路線（CRM、進銷存、MES 等內建應用程式）見 [ERP 路線設計](docs/superpowers/specs/2026-11-06-erp-roadmap-design.md)。
+之後的產品路線（客戶開發、銷售、進銷存、生產等內建應用程式）見 [ERP 路線設計](docs/superpowers/specs/2026-11-06-erp-roadmap-design.md)。

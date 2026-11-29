@@ -1,6 +1,6 @@
 # Formwright
 
-**Design your own inventory, CRM and production-management system, no coding required.**
+**Design your own inventory, sales and production-management system, no coding required.**
 
 [Live demo](https://formwright-demo.onrender.com) | [User manual](docs/manual.md) (zh-TW) | [Demo script](docs/demo.md) (zh-TW) | [繁體中文](README.md)
 
@@ -22,9 +22,10 @@ Each application can be enabled on its own, or you can enable none and build up 
 
 | Application | Status | Contents |
 |---|---|---|
-| CRM and Sales | Done | Leads, customers and contacts, opportunities, interactions, campaigns (tasks assigned automatically on creation); quote-to-order conversion, orders with line items and tax-inclusive totals |
+| Customer Development | Done | Leads, opportunities, interactions, campaigns (tasks assigned automatically on creation), design cases; customers and contacts are shared master data |
+| Sales | Done | Quotes and orders with line items and tax-inclusive totals; quote-to-order conversion; opportunity-to-quote when Customer Development is also enabled |
 | Inventory | Done | Items, warehouses, suppliers, purchase orders, receipts, shipments, stock movements and adjustments; stock is posted from documents |
-| Manufacturing MES | Done | Quotes, orders, work orders and operations, production reports, shipments, quality issues, equipment maintenance and repair requests |
+| Production | Done | Work orders and operations, processes, production reports, shipments, quality issues, equipment maintenance and repair requests |
 | Accounting | Planned | Journal entries and income statement |
 | HRM | Planned | Staff, leave and approvals |
 | Project time tracking | Planned | Projects and timesheets |
@@ -56,7 +57,7 @@ Planned items are not implemented yet; see the [roadmap](docs/roadmap.md) (zh-TW
 | Account | What it can see |
 |---|---|
 | System administrator | Everything, including the module designer and user and group management |
-| Sales 1, Sales 2, Sales manager | CRM and Sales, and MES quotes and orders |
+| Sales 1, Sales 2, Sales manager | Customer Development and Sales (opportunities, quotes, orders) |
 | Warehouse, Purchasing, Inventory manager | Inventory receipts, issues, purchasing and stock |
 | Production planner, Maintenance, QA | Work orders and reports, equipment maintenance, quality issues |
 
