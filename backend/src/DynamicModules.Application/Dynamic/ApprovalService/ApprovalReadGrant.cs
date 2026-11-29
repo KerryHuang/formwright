@@ -36,6 +36,34 @@ public sealed class ApprovalReadGrant(
     }
 
     /// <summary>
+    /// 臨時讀取打開的那一筆（與明細）在單筆讀取解析參照標題時，被參照模組的權限：資料範圍不限，欄位可見性照使用者自己的（不另給 Pricing），
+    /// 標題含看不到的欄位時照舊遮蔽（<c>TitleVisibleTo</c>）。只給參照標題用，開不了那筆記錄；列印不用它。查詢失敗或資料缺漏一律不放行。
+    /// </summary>
+    public async Task<EffectivePermissions?> ForReferenceTitleAsync(Module target, CancellationToken ct)
+    {
+        try
+        {
+            if (await programs.GetAsync(target.ProgramCode, ct) is not { Active: true }) return null;
+            var inputs = await permissions.LoadInputsAsync(user.UserId, target, ct);
+            if (inputs is null) return null;
+            var readable = inputs with
+            {
+                UserPrivilege = new UserProgramPrivilege
+                {
+                    UserId = inputs.User.UserId, ProgramCode = target.ProgramCode, CanRead = true,
+                    CanAmt = inputs.UserPrivilege is { CanAmt: true }
+                }
+            };
+            var (ok, hiddenSource) = await hiddenFields.SourceAsync(target, readable, user.UserId, ct);
+            return ok ? PermissionResolver.Resolve(target, readable, null, hiddenSource, PermissionAction.Read) with { OwnerUserIds = null } : null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// 讀者在這一筆記錄上看不到的欄位：有 Read 用 Read 的、沒有就用臨時讀取權（granted）的、再沒有用自己的群組欄位例外；
     /// 讀不到權限輸入是 null（全部遮蔽）。簽核檢視（歷程遮蔽、可編輯欄位清單）與同意端共用這一個來源。
     /// </summary>

@@ -32,12 +32,16 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 return p is null && await approvals.ParticipatesAsync(module, record, ct) ? access.Denied! : ServiceResult.NotFound(RecordMapper.RecordNotFound);
             (p, granted) = (g, true);
         }
-        var refs = await resolver.ResolveAsync(module, p, [record], ct);
+        // 臨時讀取時，參照欄位照樣顯示對方標題，簽核人才看得出在簽什麼（§10.1）
+        Func<Module, CancellationToken, Task<EffectivePermissions?>>? referenceAccess = granted ? grant.ForReferenceTitleAsync : null;
+        var refs = referenceAccess is null
+            ? await resolver.ResolveAsync(module, p, [record], ct)
+            : await resolver.ResolveAsync(module, p, [record], referenceAccess, ct);
         return ServiceResult.Success(record.ToResponse(module.Key, p, module, refs.GetValueOrDefault(record.Id))
             with
             {
                 Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
-                    granted ? child => grant.ForDetailAsync(module, child, ct) : null), FrozenByEffects = await factLock.IsFrozenAsync(record.Id, ct),
+                    granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess), FrozenByEffects = await factLock.IsFrozenAsync(record.Id, ct),
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
                 ApprovalLock = await LockOfAsync(module, record, p, ct)
             });
