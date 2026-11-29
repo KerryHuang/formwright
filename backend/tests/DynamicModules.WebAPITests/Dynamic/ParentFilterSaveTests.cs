@@ -298,4 +298,81 @@ public class ParentFilterSaveTests : IDisposable
         (values.TryGetProperty(contact, out var v) && v.ValueKind != JsonValueKind.Null).Should().BeFalse();
         values.GetProperty(await _rig.Key("pick-pickup", "提貨客戶")).GetInt64().Should().Be(_alpha);
     }
+
+    [Fact]
+    public async Task Approval_ChangingAnEditableParent_BlocksAMismatchedChild()
+    {
+        await Seed();
+        var status = await AddField(_rig.Admin, "pick-order", "enum");
+        async Task<long> Option(string label) => (await JsonOf(await _rig.Admin.PostAsJsonAsync($"{Base}/fields/{status.Id}/options",
+            new { label = Zh(label), color = (string?)null }))).GetProperty("id").GetInt64();
+        var draft = await Option("草稿");
+        var done = await Option("已核准");
+        var order = await _rig.Create("pick-order", await _rig.Order("簽核", _alpha, _a1));
+        object Workflow(bool approval) => new
+        {
+            statusFieldId = status.Id, initialOptionId = draft,
+            states = new object[] { new { optionId = draft }, new { optionId = done } },
+            transitions = new[] { new { from = draft, to = done, groupIds = Array.Empty<long>(), approval = approval ? new { required = true, noMatch = "block" } : null } }
+        };
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-order/workflow", Workflow(false)));
+        await _rig.GrantSales("pick-order");
+        var flow = await _rig.Admin.PostAsJsonAsync($"{Base}/approval-flows?module=pick-order", new
+        {
+            key = "f-pick", name = Zh("流程"), toOptionId = done, priority = 1, active = true,
+            definition = new
+            {
+                shape = "sequence",
+                stages = new[]
+                {
+                    new
+                    {
+                        code = "lead", name = Zh("主管"), approvers = new { source = "users", userIds = new[] { "sales01" } }, mode = "any",
+                        editableFields = new[] { await _rig.Id("pick-order", "客戶") }, onEmpty = "fallback"
+                    }
+                }
+            }
+        });
+        await Is(HttpStatusCode.Created, flow);
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-order/workflow", Workflow(true)));
+        var record = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{order}"));
+        var submitted = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/approval/submit",
+            new { to = done, recordRowVersion = record.GetProperty("rowVersion").GetString() });
+        submitted.IsSuccessStatusCode.Should().BeTrue(await submitted.Content.ReadAsStringAsync());
+        async Task<JsonElement> Current() => (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{order}/approval"))).GetProperty("current");
+        var current = await Current();
+        var task = current.GetProperty("stages")[0].GetProperty("tasks")[0].GetProperty("id").GetInt64();
+        var customer = await _rig.Key("pick-order", "客戶");
+
+        var blocked = await _rig.App.AsUser("sales01").PostAsJsonAsync($"{Base}/approval-tasks/{task}/approve",
+            new { rowVersion = current.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object?> { [customer] = _beta } });
+        (await Errors(blocked)).Values.SelectMany(x => x).Should().Contain(Mismatch);
+        (await Current()).GetProperty("status").GetString().Should().Be("pending");
+        (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{order}"))).GetProperty("values").GetProperty(customer).GetInt64().Should().Be(_alpha);
+    }
+
+    [Fact]
+    public async Task Reversal_IsBlockedWhenTheSourceRelationChanged_AndWritesNothing()
+    {
+        await Seed();
+        var reversal = await AddField(_rig.Admin, "pick-order", "reference", new { refTarget = new { kind = "module", key = "pick-order" }, readOnly = true });
+        var quantity = await AddField(_rig.Admin, "pick-order", "decimal");
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-order/ledger",
+            new { reversalFieldId = reversal.Id, negate = new[] { quantity.Id }, swap = Array.Empty<long[]>(), confirmFreeze = false }));
+        var values = await _rig.Order("分錄", _alpha, _a1);
+        values[quantity.Key] = 3;
+        var order = await _rig.Create("pick-order", values);
+        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
+
+        var blocked = await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { });
+        (await Errors(blocked)).Values.SelectMany(x => x).Should().Contain(Mismatch);
+        (await Count("pick-order")).Should().Be(1);
+        var link = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{order}/ledger"));
+        link.GetProperty("reversible").GetBoolean().Should().BeTrue("沒有留下沖銷關聯");
+
+        await Is(HttpStatusCode.OK, await _rig.Put(_a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _alpha }));
+        await Is(HttpStatusCode.Created, await _rig.Admin.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { }));
+    }
+
+    private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
 }
