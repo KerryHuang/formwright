@@ -284,9 +284,10 @@ watch([mod, () => query.dataUpdatedAt.value], () => {
 const nameInput = ref<{ validate(): Promise<boolean> } | null>(null);
 const nameError = ref<ApiError | null>(null);
 let nameSeq = 0; // 只有最新一次名稱提交的結果能動欄位錯誤
-async function warnIfDuplicate(key: string, name: I18nText, lang: string) {
+async function warnIfDuplicate(seq: number, key: string, name: I18nText, lang: string) {
   // 名稱存好後直接向伺服器要清單（快取可能是舊的）；要不到只是少一則提醒
   const list = await dynamicApi.getModules().catch(() => []);
+  if (seq !== nameSeq) return; // 之後又改了名，這次的名稱已不是現在的名稱
   const duplicate = duplicateModuleName(list.filter((m) => m.key !== key), name, lang);
   if (!duplicate) return;
   $q.notify({
@@ -314,7 +315,7 @@ async function saveName() {
     fail(e, ['Name']);
   }, () => {
     if (seq === nameSeq) nameError.value = null;
-    void warnIfDuplicate(key, name, lang);
+    void warnIfDuplicate(seq, key, name, lang);
   });
 }
 function setTitle(id: number) {

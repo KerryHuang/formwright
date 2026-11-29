@@ -871,6 +871,20 @@ describe('ModuleEditorPage', () => {
       w.unmount();
     });
 
+    it('先改成同名、清單還沒回來就再改成不同名：不跳舊名稱的撞名提示', async () => {
+      const slowList = deferred<never>();
+      api.getModules.mockReturnValueOnce(slowList.promise).mockResolvedValue(others as never);
+      const w = await mountPage();
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      await type(zh(w), '出貨單');
+      await type(zh(w), '不撞名的名稱');
+      expect(bodies().at(-1)!.name).toEqual({ 'zh-TW': '不撞名的名稱' });
+      slowList.resolve(others as never);
+      await flushPromises();
+      expect(notify).not.toHaveBeenCalledWith(duplicateHint());
+      w.unmount();
+    });
+
     it('先送的改名晚回欄位錯誤、後送的成功：欄位不顯示錯誤', async () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
