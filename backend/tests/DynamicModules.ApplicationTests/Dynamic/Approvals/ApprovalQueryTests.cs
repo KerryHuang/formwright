@@ -9,6 +9,7 @@ using DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSchema;
 using DynamicModules.Application.Dynamic.WorkflowService.Data;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 
@@ -297,6 +298,11 @@ public class ApprovalQueryTests : ApprovalTestBase
         extra.IsCreated.Should().BeTrue(Dump(extra));
         await Approve(id, "gm");
         await RemoveFromEveryone("buyer2");
+        // 總額引用追加費用合計：buyer2 要有追加費用的讀取權才看得到總額的變更（#156）
+        As("admin");
+        Db.Context.Add(new UserProgramPrivilege { UserId = "buyer2", ProgramCode = (await Detail(r.Extra)).ProgramCode, CanRead = true });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
         var view = (await RecordApproval(Inst(id).RecordId, "buyer2")).Current!;
         view.Stages.Select(s => s.StageCode).Should().Equal("board");
         var changed = view.Actions.Should().ContainSingle(a => a.Action == ApprovalActions.ContentChanged).Subject;

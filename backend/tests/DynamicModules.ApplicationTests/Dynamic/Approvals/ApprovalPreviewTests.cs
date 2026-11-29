@@ -31,7 +31,7 @@ public class ApprovalPreviewTests : ApprovalTestBase
         await SeedFlow(r, "po-v", r.Confirmed, 1, d(r));
         (await SaveWorkflow(r, [Needs(r.Draft, r.Confirmed, noMatch), Plain(r.Confirmed, r.Partial), Plain(r.Partial, r.Received),
             Plain(r.Confirmed, r.Cancelled)])).IsSuccess.Should().BeTrue();
-        await GrantEveryone(r.Module);
+        await GrantEveryone(r.Module, r.Extra);   // 總額引用追加費用合計：要有來源模組讀取權才看得到（#156）
         return r;
     }
 
@@ -100,7 +100,7 @@ public class ApprovalPreviewTests : ApprovalTestBase
             Def(null, Stage("lead", Group(PurchaseLeadGroup)), Stage("board", Group(BoardGroup), when: Cond(r.Total, "gt", 1000000))));
         (await SaveWorkflow(r, [Needs(r.Draft, r.Confirmed), Plain(r.Confirmed, r.Partial), Plain(r.Partial, r.Received),
             Plain(r.Confirmed, r.Cancelled)])).IsSuccess.Should().BeTrue();
-        await GrantEveryone(r.Module);
+        await GrantEveryone(r.Module, r.Extra);   // 總額引用追加費用合計：要有來源模組讀取權才看得到（#156）
         As("buyer1");
         var po = await NewPo(r, price: 5000);
         var p = await Preview("buyer1", po.Id, r.Confirmed);

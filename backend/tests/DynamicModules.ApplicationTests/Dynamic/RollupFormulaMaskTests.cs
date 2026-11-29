@@ -282,6 +282,65 @@ public class RollupFormulaMaskTests : ApprovalTestBase
         (await Perms("admin")).HiddenFieldIds.Should().BeEmpty();
     }
 
+    // ───────── #156：對來源模組沒有讀取權 ─────────
+
+    private long _extraCount, _extraCountX, _assist;
+
+    /// <summary>
+    /// 採購單加「附加費用筆數」（一般參照來源、沒有加總對象也沒有條件）與引用它的公式；assist 群組（emp1）對採購單有讀取與 Pricing，
+    /// 對附加費用、明細沒有任何權限列（明細的動作軸取表頭，看得到）。buyers 對兩個模組都有讀取權（對照組）。
+    /// </summary>
+    private async Task RigNoSourceRead()
+    {
+        await Rig();
+        _extraCount = (await MustAdd(_r.Module, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(_r.ExtraRef, RollupFunction.Count, null, null) }, "附加費用筆數")).Id;
+        _extraCountX = (await MustAdd(_r.Module, FieldType.Formula,
+            new FieldConfig { Formula = $"{{{_extraCount}}} * 1", ResultType = "number", Scale = 0 }, "附加費用筆數公式")).Id;
+        var group = new PermissionGroup { Key = "assist", NameI18n = Text("assist") };
+        Db.Context.Add(group);
+        await Db.Context.SaveForTestsAsync();
+        _assist = group.Id;
+        Db.Context.Add(new UserGroupMapping { GroupId = _assist, UserId = "emp1" });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        As("admin");
+        var all = new PrivilegesDto(true, true, true, true, true, true, false);
+        var res = await Send(new SaveModulePermissionsRequest(_r.Module, new ModulePermissionsDto(
+            [new GroupPermissionDto(_buyers, all, DataScope.All), new GroupPermissionDto(_assist, all, DataScope.All)], [],
+            [new FieldPermissionDto(_bonus, _buyers, FieldAccess.Hidden), new FieldPermissionDto(_bonus, FinanceGroup, FieldAccess.Hidden)], [])));
+        res.IsSuccess.Should().BeTrue(Dump(res));
+    }
+
+    [Fact]
+    public async Task Guard_NoSourceRead_CountSumAndFormula_Hidden()
+    {
+        await RigNoSourceRead();
+        var assist = await Perms("emp1");
+        assist.HiddenFieldIds.Should().Contain(_extraCount, "沒有加總對象也沒有條件的筆數彙總，來源模組沒有讀取權也隱藏")
+            .And.Contain(_r.ExtraSum, "加總對象（金額）沒有欄位例外，只因來源模組沒有讀取權而隱藏")
+            .And.Contain([_extraCountX, _r.Total, _r.NetTotal], "引用它的公式一併隱藏");
+        assist.HiddenFieldIds.Should().NotContain([_qtyCount, _r.LineSum], "明細來源的動作軸取表頭，表頭看得到就照舊");
+        var buyer = await Perms("buyer1");
+        buyer.HiddenFieldIds.Should().NotContain([_extraCount, _extraCountX, _r.ExtraSum], "對照：有來源讀取權照舊");
+        (await Perms("admin")).HiddenFieldIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Record_NoSourceRead_RollupsNotReturned()
+    {
+        await RigNoSourceRead();
+        var po = await PoWithExtra();
+
+        var admin = await Get("admin", po);
+        admin.Values[$"f_{_extraCount}"]!.Value.GetDecimal().Should().Be(1);
+        admin.Values[$"f_{_extraCountX}"]!.Value.GetDecimal().Should().Be(1);
+        (await Get("buyer1", po)).Values.Keys.Should().Contain([$"f_{_extraCount}", $"f_{_extraCountX}", $"f_{_r.ExtraSum}"]);
+        var assist = await Get("emp1", po);
+        assist.Values.Keys.Should().NotContain([$"f_{_extraCount}", $"f_{_extraCountX}", $"f_{_r.ExtraSum}", $"f_{_r.Total}"])
+            .And.Contain([$"f_{_qtyCount}", $"f_{_r.LineSum}"]);
+    }
+
     // ───────── 簽核臨時讀取權 ─────────
 
     [Fact]

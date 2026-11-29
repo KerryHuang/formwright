@@ -417,6 +417,12 @@ public class McpAiExclusionTests : ApprovalTestBase
         }));
         created.IsCreated.Should().BeTrue(Dump(created));
         await MustSubmit(po.Id, _r.Confirmed);
+        // 對照組要 fin1 對附加費用有讀取權（臨時讀取權只給這張單據，不給來源模組；沒讀取權的彙總一律隱藏，#156）
+        As("admin");
+        var all = new PrivilegesDto(true, true, true, true, true, true, false);
+        var granted = await Send(new SaveModulePermissionsRequest(_r.Extra, new ModulePermissionsDto(
+            [new GroupPermissionDto(_buyers, all, DataScope.All), new GroupPermissionDto(FinanceGroup, all, DataScope.All)], [], [], [])));
+        granted.IsSuccess.Should().BeTrue(Dump(granted));
 
         var keys = new[] { $"f_{_refSum}", $"f_{_refCount}", $"f_{_refSumX}" };
         var ui = (DynamicRecordResponse)(await Ui("fin1", new GetRecordRequest(po.Id))).Data!;
@@ -425,6 +431,31 @@ public class McpAiExclusionTests : ApprovalTestBase
         var mcp = (DynamicRecordResponse)(await Mcp("fin1", new GetRecordRequest(po.Id))).Data!;
         mcp.ApprovalGrant.Should().BeTrue();
         mcp.Values.Keys.Should().NotContain(keys);
+    }
+
+    /// <summary>#156：MCP 通道同畫面通道——對來源模組沒有讀取權時，筆數彙總（無條件）、加總彙總與引用它們的公式都隱藏；有讀取權照舊。</summary>
+    [Fact]
+    public async Task Rollup_NoSourceRead_HiddenOnBothChannels()
+    {
+        await Rig(flag: false);
+        var count = (await MustAdd(_r.Module, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(_r.ExtraRef, RollupFunction.Count, null, null) }, "附加費用筆數")).Id;
+        var countX = (await MustAdd(_r.Module, FieldType.Formula,
+            new FieldConfig { Formula = $"{{{count}}} * 1", ResultType = "number", Scale = 0 }, "附加費用筆數公式")).Id;
+        long[] rollups = [count, countX, _r.ExtraSum, _r.Total];
+
+        foreach (var channel in new[] { RequestChannel.Mcp, RequestChannel.Ui })
+            (await Perms(channel, "buyer1")).HiddenFieldIds.Should().NotContain(rollups, $"對照：有來源讀取權照舊（{channel}）");
+
+        As("admin");
+        var res = await Send(new SaveModulePermissionsRequest(_r.Extra, new ModulePermissionsDto([], [], [], [])));
+        res.IsSuccess.Should().BeTrue(Dump(res));
+        foreach (var channel in new[] { RequestChannel.Mcp, RequestChannel.Ui })
+        {
+            var p = await Perms(channel, "buyer1");
+            p.HiddenFieldIds.Should().Contain(rollups, $"沒有來源讀取權（{channel}）");
+            p.HiddenFieldIds.Should().NotContain(_countQty, $"明細來源的動作軸取表頭（{channel}）");
+        }
     }
 
     // ───────── 停用的公式（第五輪審查必修 8）─────────

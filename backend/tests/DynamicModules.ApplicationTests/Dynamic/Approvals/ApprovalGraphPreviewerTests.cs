@@ -24,7 +24,7 @@ public class ApprovalGraphPreviewerTests : ApprovalTestBase
         await SeedGraphFlow(r, "po-g", r.Confirmed, 1, def(r));
         (await SaveWorkflow(r, [Needs(r.Draft, r.Confirmed), Plain(r.Confirmed, r.Partial), Plain(r.Partial, r.Received),
             Plain(r.Confirmed, r.Cancelled)])).IsSuccess.Should().BeTrue();
-        await GrantEveryone(r.Module);
+        await GrantEveryone(r.Module, r.Extra);   // 總額引用追加費用合計：要有來源模組讀取權才看得到（#156）
         return r;
     }
 

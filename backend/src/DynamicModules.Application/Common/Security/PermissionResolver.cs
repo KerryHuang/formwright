@@ -98,7 +98,7 @@ public static class PermissionResolver
         module.Blocks.SelectMany(b => b.Fields).Where(f => f.ExcludeFromAi).Select(f => f.Id).ToHashSet();
 
     /// <summary>
-    /// 彙總與公式不洩漏看不到的值：加總對象看不到、條件引用看不到欄位、條件解析失敗、或來源模組找不到的彙總一併隱藏
+    /// 彙總與公式不洩漏看不到的值：對來源模組沒有讀取權（#156）、加總對象看不到、條件引用看不到欄位、條件解析失敗、或來源模組找不到的彙總一併隱藏
     /// （fail closed，mcp1a 第五輪審查必修 7、9）。公式引用任一隱藏欄位（含隱藏的公式）或金額結果但無 Pricing，就一併隱藏，
     /// 含停用但值仍讀得到的公式（必修 8）。畫面通道與 MCP 通道相同（#74、#75）。
     /// </summary>
@@ -107,12 +107,22 @@ public static class PermissionResolver
         foreach (var f in module.Blocks.SelectMany(b => b.Fields))
         {
             if (f is not { Type: FieldType.Rollup, Config.Rollup: { } rollup }) continue;
-            if (rollup.AggregateFieldId is null && rollup.Condition is null) continue;
+            var countAll = rollup.AggregateFieldId is null && rollup.Condition is null;
+            // 沒給來源遮罩時，無條件筆數彙總照舊顯示（已知限制：明細模組上的彙總、來源模組自己的彙總）
+            if (countAll && sources is null) continue;
             if (sources is null)
             {
                 hidden.Add(f.Id);
                 continue;
             }
+            // 對來源模組沒有讀取權：一律隱藏，含無條件筆數彙總（#156，使用者 2026-11-29 裁決）
+            if (sources.Unreadable(f.Id))
+            {
+                hidden.Add(f.Id);
+                continue;
+            }
+            // 有讀取權的無條件筆數彙總不看欄位可見性；來源找不到或停用照舊顯示（不因 #156 改變）
+            if (countAll) continue;
             // 只看這個彙總自己路徑（來源模組、是否經明細參照）的隱藏欄位（#157）；路徑不明就隱藏
             if (sources.HiddenFor(f.Id) is not { } sourceHidden) hidden.Add(f.Id);
             else if (rollup.AggregateFieldId is { } agg && sourceHidden.Contains(agg)) hidden.Add(f.Id);

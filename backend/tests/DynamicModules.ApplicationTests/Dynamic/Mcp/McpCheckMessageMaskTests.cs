@@ -557,7 +557,11 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     public async Task RollupSourceMasks_VisibleUserThenHiddenUser_HiddenStillMasked()
     {
         // manager01 不在 sales 群組，看得到批量；sales01 看不到
-        var (s, rollup, _, _) = await RollupConditionRig("mci1", hideSource: true);
+        var (s, rollup, lot, _) = await RollupConditionRig("mci1", hideSource: true);
+        // manager01 要有來源模組讀取權，否則不論欄位例外都隱藏（#156）
+        Db.Context.Add(new UserProgramPrivilege { UserId = "manager01", ProgramCode = (await Detail(lot)).ProgramCode, CanRead = true });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
         await InScope(s.Move, async (probe, _) =>
         {
             (await probe.HiddenAsync("manager01")).Hidden.Should().NotContain(rollup);
