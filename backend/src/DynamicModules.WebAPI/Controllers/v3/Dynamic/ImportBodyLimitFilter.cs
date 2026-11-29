@@ -45,7 +45,7 @@ public sealed class ImportBodyLimitFilter(IPolicyReader policies) : IAsyncResour
     /// <summary>Kestrel 的主體上限丟 413 的 BadHttpRequestException；表單讀取器的 multipart 長度上限丟 InvalidDataException。</summary>
     private static bool IsOverLimit(Exception e) =>
         e is BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge }
-        || e is InvalidDataException && e.Message.Contains("length limit", StringComparison.OrdinalIgnoreCase);
+        || e is InvalidDataException && e.Message.StartsWith("Multipart body length limit", StringComparison.Ordinal);
 
     private static ObjectResult TooLarge(HttpContext http, long maxBytes) =>
         new(new { traceId = http.TraceIdentifier, message = RequestMessages.Text(http, ImportMessages.FileTooLarge(maxBytes)) })

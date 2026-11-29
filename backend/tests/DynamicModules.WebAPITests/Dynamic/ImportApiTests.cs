@@ -157,6 +157,25 @@ public class ImportApiTests(TestApp app) : IClassFixture<TestApp>
         app.BodyBytesRead.Should().BeLessThan(2_162_688 + 64 * 1024, "出廠值的請求上限 2 MB＋64KB（2,162,688 位元組），讀到上限就停，不收完 10 MB");
     }
 
+    /// <summary>審查建議：表單的其他限制（例如單一部分的標頭太長）不是「檔案太大」，照舊回 400。</summary>
+    [Fact]
+    public async Task Import_ChunkedOverlongPartHeader_IsBadRequest_NotTooLarge()
+    {
+        using var app = new TestApp();
+        var admin = app.AsUser();
+        var (key, _) = await Module(admin);
+
+        var file = new StreamContent(new UnknownLengthStream(10));
+        file.Headers.Add("X-Long", new string('a', 20_000));
+        var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/modules/{key}/import") { Content = new MultipartFormDataContent { { file, "file", "import.csv" } } };
+        req.Headers.TransferEncodingChunked = true;
+
+        req.Content.Headers.ContentLength.Should().BeNull();
+        var res = await admin.SendAsync(req);
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+    }
+
     /// <summary>
     /// 上一條在測試主機只驗得到 multipart 長度上限；真正的 Kestrel 主體上限由過濾器設在 IHttpMaxRequestBodySizeFeature。
     /// 這裡不起 Kestrel，直接驗：沒有 Content-Length（chunked）時過濾器照樣把那個上限壓到「兩倍檔案上限＋multipart 開銷」，
