@@ -115,17 +115,17 @@ public static class PermissionResolver
                 hidden.Add(f.Id);
                 continue;
             }
-            // 對來源模組沒有讀取權：一律隱藏，含無條件筆數彙總（#156，使用者 2026-11-29 裁決）
-            if (sources.Unreadable(f.Id))
+            // 對來源模組沒有讀取權、或路徑不明（來源找不到、來源參照停用）：一律隱藏，含無條件筆數彙總
+            // （#156，使用者 2026-11-29 裁決；路徑不明的部分是審查必修 3）
+            if (sources.Unreadable(f.Id) || sources.HiddenFor(f.Id) is not { } sourceHidden)
             {
                 hidden.Add(f.Id);
                 continue;
             }
-            // 有讀取權的無條件筆數彙總不看欄位可見性；來源找不到或停用照舊顯示（不因 #156 改變）
+            // 讀得到來源模組的無條件筆數彙總不看欄位可見性（#83 已知限制）
             if (countAll) continue;
-            // 只看這個彙總自己路徑（來源模組、是否經明細參照）的隱藏欄位（#157）；路徑不明就隱藏
-            if (sources.HiddenFor(f.Id) is not { } sourceHidden) hidden.Add(f.Id);
-            else if (rollup.AggregateFieldId is { } agg && sourceHidden.Contains(agg)) hidden.Add(f.Id);
+            // 只看這個彙總自己路徑（來源模組、是否經明細參照）的隱藏欄位（#157）
+            if (rollup.AggregateFieldId is { } agg && sourceHidden.Contains(agg)) hidden.Add(f.Id);
             else if (!sources.ConditionRefs.TryGetValue(f.Id, out var refs) || refs is null || refs.Overlaps(sourceHidden))
                 hidden.Add(f.Id);
         }

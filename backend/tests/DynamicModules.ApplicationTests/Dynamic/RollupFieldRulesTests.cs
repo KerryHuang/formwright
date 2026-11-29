@@ -197,6 +197,31 @@ public class RollupFieldRulesTests : DesignerTestBase
         }
     }
 
+    /// <summary>筆數彙總的條件與加總一樣檢查：不能引用彙總或其公式（#156 審查：Count 分支原本提前返回，跳過條件驗證）、條件要能解析。</summary>
+    [Fact]
+    public async Task Rollup_Count_ConditionOnRollupOrInvalid_Rejected()
+    {
+        var (m, parentRef, _, r1) = await SelfSetup();
+        var viaFormula = await MustAdd(m, FieldType.Formula, new FieldConfig { Formula = $"{{{r1.Id}}}*2", ResultType = "number" }, "二倍");
+        foreach (var id in new[] { r1.Id, viaFormula.Id })
+        {
+            var cond = $$"""{"field":{{id}},"op":"gt","value":0}""";
+            Err(await AddField(m, FieldType.Rollup, Roll(parentRef.Id, RollupFunction.Count, null, cond)), Key)
+                .Should().Be(Reason("條件不正確：不能使用彙總欄位或引用它的公式"));
+        }
+        Err(await AddField(m, FieldType.Rollup, Roll(parentRef.Id, RollupFunction.Count, null, """{"field":999999,"op":"gt","value":0}""")), Key)
+            .Should().StartWith(Reason("條件不正確："));
+    }
+
+    [Fact]
+    public async Task Rollup_Count_ConditionOnPlainField_Accepted()
+    {
+        var s = await NewSetup();
+        var cond = $$"""{"field":{{s.Status.Id}},"op":"eq","value":"done"}""";
+        var f = await AddField(s.Parent, FieldType.Rollup, Roll(s.Source.Id, RollupFunction.Count, null, cond));
+        f.IsCreated.Should().BeTrue(f.Message + string.Join(";", f.Errors.Select(e => e.Key + e.Value[0])));
+    }
+
     [Fact]
     public async Task Formula_CanReferenceRollup()
     {

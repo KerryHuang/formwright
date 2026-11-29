@@ -443,9 +443,25 @@ public class McpAiExclusionTests : ApprovalTestBase
         var countX = (await MustAdd(_r.Module, FieldType.Formula,
             new FieldConfig { Formula = $"{{{count}}} * 1", ResultType = "number", Scale = 0 }, "附加費用筆數公式")).Id;
         long[] rollups = [count, countX, _r.ExtraSum, _r.Total];
+        As("buyer1");
+        var po = await NewPo(_r, qty: 2, price: 300);
+        string[] keys = [$"f_{count}", $"f_{countX}", $"f_{_r.ExtraSum}", $"f_{_r.Total}"];
+
+        // 實際呼叫 get_record 工具（MCP 通道），回傳的 values 是否帶這些彙總
+        Task<IReadOnlyCollection<string>> ToolKeys() => In(RequestChannel.Mcp, "buyer1", async () =>
+        {
+            using var scope = NewScope();
+            var tool = new DynamicModules.Application.Dynamic.McpService.Tools.Read.GetRecordTool(scope.ServiceProvider.GetRequiredService<MediatR.ISender>());
+            var args = JsonSerializer.SerializeToElement(new { recordId = po.Id, includeDetails = false });
+            var outcome = await tool.RunAsync(new DynamicModules.Application.Dynamic.McpService.Tools.McpToolCall(args,
+                new DynamicModules.Application.Dynamic.McpService.McpPolicySnapshot(true, [], false, 30, 30, 5, 60, 1000, 100, 300), "zh-TW"), CancellationToken.None);
+            outcome.IsError.Should().BeFalse();
+            return (IReadOnlyCollection<string>)((DynamicRecordResponse)outcome.Data!).Values.Keys.ToList();
+        });
 
         foreach (var channel in new[] { RequestChannel.Mcp, RequestChannel.Ui })
             (await Perms(channel, "buyer1")).HiddenFieldIds.Should().NotContain(rollups, $"對照：有來源讀取權照舊（{channel}）");
+        (await ToolKeys()).Should().Contain(keys, "對照：get_record 有來源讀取權照舊");
 
         As("admin");
         var res = await Send(new SaveModulePermissionsRequest(_r.Extra, new ModulePermissionsDto([], [], [], [])));
@@ -456,6 +472,7 @@ public class McpAiExclusionTests : ApprovalTestBase
             p.HiddenFieldIds.Should().Contain(rollups, $"沒有來源讀取權（{channel}）");
             p.HiddenFieldIds.Should().NotContain(_countQty, $"明細來源的動作軸取表頭（{channel}）");
         }
+        (await ToolKeys()).Should().NotContain(keys, "get_record 沒有來源讀取權不回這些彙總");
     }
 
     // ───────── 停用的公式（第五輪審查必修 8）─────────

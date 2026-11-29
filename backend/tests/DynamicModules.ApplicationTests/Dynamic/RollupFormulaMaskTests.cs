@@ -341,6 +341,126 @@ public class RollupFormulaMaskTests : ApprovalTestBase
             .And.Contain([$"f_{_qtyCount}", $"f_{_r.LineSum}"]);
     }
 
+    private async Task<EffectivePermissions> PermsOf(string user, string moduleKey)
+    {
+        As(user);
+        using var scope = NewScope();
+        var sp = scope.ServiceProvider;
+        var m = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(moduleKey, includeChildren: true, CancellationToken.None))!;
+        return (await sp.GetRequiredService<IDynamicAccessGuard>().AuthorizeAsync(m, PermissionAction.Read, CancellationToken.None)).Permissions!;
+    }
+
+    private async Task<long> NewGroup(string key, params string[] users)
+    {
+        var group = new PermissionGroup { Key = key, NameI18n = Text(key) };
+        Db.Context.Add(group);
+        await Db.Context.SaveForTestsAsync();
+        foreach (var u in users) Db.Context.Add(new UserGroupMapping { GroupId = group.Id, UserId = u });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        return group.Id;
+    }
+
+    private async Task GrantProgramRead(long groupId, string moduleKey)
+    {
+        As("admin");
+        Db.Context.Add(new GroupProgramPrivilege { GroupId = groupId, ProgramCode = (await Detail(moduleKey)).ProgramCode, CanRead = true });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+    }
+
+    /// <summary>
+    /// #156 審查必修 1：來源是明細模組、但彙總經一般參照（明細上的「供應商別」指回供應商）時，能不能讀照讀明細的規則看表頭（採購單）的動作軸。
+    /// emp2：讀得到供應商、明細模組殘留讀取列、讀不到採購單 → 隱藏；emp3：讀得到供應商與採購單、明細沒有自己的列 → 顯示。
+    /// </summary>
+    [Fact]
+    public async Task DetailSourceViaRegularRef_ReadFollowsHeader()
+    {
+        await Rig();
+        var vendorRef = (await MustAdd(_r.Line, FieldType.Reference, RefTo(_r.Vendor), "供應商別")).Id;
+        var lineCount = (await MustAdd(_r.Vendor, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(vendorRef, RollupFunction.Count, null, null) }, "明細筆數")).Id;
+        var residual = await NewGroup("residual", "emp2");
+        var header = await NewGroup("header", "emp3");
+        As("admin");
+        var read = new PrivilegesDto(true, false, false, false, false, false, false);
+        var res = await Send(new SaveModulePermissionsRequest(_r.Vendor, new ModulePermissionsDto(
+            [new GroupPermissionDto(residual, read, DataScope.All), new GroupPermissionDto(header, read, DataScope.All)], [], [], [])));
+        res.IsSuccess.Should().BeTrue(Dump(res));
+        await GrantProgramRead(residual, _r.Line);
+        await GrantProgramRead(header, _r.Module);
+
+        (await PermsOf("emp2", _r.Vendor)).HiddenFieldIds.Should().Contain(lineCount, "明細殘留的讀取列不算數，表頭讀不到");
+        (await PermsOf("emp3", _r.Vendor)).HiddenFieldIds.Should().NotContain(lineCount, "表頭讀得到就讀得到明細");
+    }
+
+    /// <summary>
+    /// #156 審查必修 2：附加費用（B）上有「備註筆數」＝對備註模組（C）的無條件筆數，buyers 讀得到 A、B，讀不到 C。
+    /// 採購單（A）的彙總以「備註筆數 &gt; 0」為條件（設計器已擋，直接改資料庫模擬既存定義）：不能經它推知 C 有沒有資料，讀者端隱藏。
+    /// </summary>
+    [Fact]
+    public async Task SecondLevelCount_ViaOuterCondition_Hidden()
+    {
+        await Rig();
+        var note = "po-note";
+        await NewModule(note);
+        var noteRef = (await MustAdd(note, FieldType.Reference, RefTo(_r.Extra), "附加費用")).Id;
+        (await Send(new DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule.ActivateModuleRequest(note))).IsSuccess.Should().BeTrue();
+        var noteCount = (await MustAdd(_r.Extra, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(noteRef, RollupFunction.Count, null, null) }, "備註筆數")).Id;
+        var outer = (await MustAdd(_r.Module, FieldType.Rollup, new FieldConfig
+        {
+            Rollup = new RollupConfig(_r.ExtraRef, RollupFunction.Count, null, J($$"""{"field":{{_r.ExtraAmount}},"op":"gt","value":0}"""))
+        }, "有備註的附加費用")).Id;
+        var field = await Db.Context.Set<Field>().SingleAsync(f => f.Id == outer);
+        field.Config = field.Config with { Rollup = field.Config.Rollup! with { Condition = J($$"""{"field":{{noteCount}},"op":"gt","value":0}""") } };
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+
+        (await PermsOf("buyer1", _r.Extra)).HiddenFieldIds.Should().Contain(noteCount, "對照：直接讀附加費用時備註筆數已隱藏");
+        (await Perms("buyer1")).HiddenFieldIds.Should().Contain(outer);
+        (await Perms("admin")).HiddenFieldIds.Should().BeEmpty();
+    }
+
+    /// <summary>#156 審查必修 3：來源參照停用後，無條件筆數彙總與引用它的公式對讀者保守隱藏（即使讀得到來源模組）；管理員畫面照常。</summary>
+    [Fact]
+    public async Task SourceRefInactive_CountAll_HiddenForReader()
+    {
+        await RigNoSourceRead();
+        (await Perms("buyer1")).HiddenFieldIds.Should().NotContain([_extraCount, _extraCountX], "對照：來源有效且讀得到");
+        var field = await Db.Context.Set<Field>().SingleAsync(f => f.Id == _r.ExtraRef);
+        field.Status = FieldStatus.Inactive;
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+
+        (await Perms("buyer1")).HiddenFieldIds.Should().Contain([_extraCount, _extraCountX]);
+        (await Perms("admin")).HiddenFieldIds.Should().BeEmpty();
+    }
+
+    /// <summary>#156 審查建議：清單輸出不含沒有來源讀取權的彙總；群組沒有來源讀取權、個人權限有，合併後看得到。</summary>
+    [Fact]
+    public async Task List_NoSourceRead_NotReturned_PersonalReadMerges()
+    {
+        await RigNoSourceRead();
+        await PoWithExtra();
+        async Task<DynamicRecordResponse> Row(string user)
+        {
+            As(user);
+            var res = await Send(new GetPagedRecordsRequest(_r.Module, 1, 20, null, [], [], null));
+            res.IsSuccess.Should().BeTrue(Dump(res));
+            return ((PagedResponse<DynamicRecordResponse>)res.Data!).Items.Single();
+        }
+        string[] keys = [$"f_{_extraCount}", $"f_{_extraCountX}", $"f_{_r.ExtraSum}"];
+        (await Row("emp1")).Values.Keys.Should().NotContain(keys);
+        (await Row("buyer1")).Values.Keys.Should().Contain(keys);
+
+        As("admin");
+        Db.Context.Add(new UserProgramPrivilege { UserId = "emp1", ProgramCode = (await Detail(_r.Extra)).ProgramCode, CanRead = true });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        (await Row("emp1")).Values.Keys.Should().Contain(keys, "群組沒有、個人有來源讀取權，合併後讀得到");
+    }
+
     // ───────── 簽核臨時讀取權 ─────────
 
     [Fact]

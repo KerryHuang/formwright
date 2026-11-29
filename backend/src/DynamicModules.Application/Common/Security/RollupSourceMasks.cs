@@ -1,6 +1,7 @@
 using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Common.Security;
@@ -35,6 +36,7 @@ public sealed record RollupSourceMask(
 public sealed class RollupSourceBatch
 {
     internal Dictionary<long, Module?> Sources { get; } = [];
+    internal Dictionary<string, Module?> Parents { get; } = [];
     internal Dictionary<(long ModuleId, string UserId), PermissionInputs?> Inputs { get; } = [];
     internal HashSet<string>? UserIds { get; set; }
 }
@@ -46,6 +48,7 @@ public sealed class RollupSourceBatch
 public sealed class RollupSourceMasks(IPermissionRepository permissions, IModuleRepository modules, FieldTypeRegistry registry)
 {
     private readonly Dictionary<long, Module?> _sources = [];
+    private readonly Dictionary<string, Module?> _parents = [];
     private readonly Dictionary<(long ModuleId, string UserId), PermissionInputs?> _inputs = [];
     private HashSet<string>? _userIds;
 
@@ -67,6 +70,14 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
             if (source is null) continue;
             if (loadedInputs.Add(source.Id))
                 foreach (var (id, inputs) in await permissions.LoadInputsBatchAsync(userIds, source, ct)) batch.Inputs[(source.Id, id)] = inputs;
+            // 來源是明細模組：讀取權看表頭（#156 審查必修 1），表頭的權限輸入一起預載
+            if (ModuleRelations.ParentKeyOf(source) is { } parentKey)
+            {
+                if (!batch.Parents.TryGetValue(parentKey, out var parent))
+                    batch.Parents[parentKey] = parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
+                if (parent is not null && loadedInputs.Add(parent.Id))
+                    foreach (var (id, inputs) in await permissions.LoadInputsBatchAsync(userIds, parent, ct)) batch.Inputs[(parent.Id, id)] = inputs;
+            }
             if (cfg.Condition is not null) batch.UserIds ??= await modules.ListUserIdsAsync(ct);
         }
         return batch;
@@ -95,7 +106,7 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
                 if (!_sources.TryGetValue(cfg.SourceFieldId, out source))
                     _sources[cfg.SourceFieldId] = source = await modules.GetByFieldIdAsync(cfg.SourceFieldId, ct);
             var sourceField = source?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(x => x.Id == cfg.SourceFieldId);
-            // 來源參照欄位停用：彙總設定已失效（重新啟用前要重驗），同來源找不到，隱藏
+            // 來源參照欄位停用：彙總設定已失效（重新啟用前要重驗），同來源找不到，隱藏（含無條件筆數彙總，#156 審查必修 3）
             if (source is null || sourceField is not { Status: FieldStatus.Active })
             {
                 conditionRefs[f.Id] = null;
@@ -106,17 +117,37 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
             paths[f.Id] = (source.Id, detail);
             if (!hidden.ContainsKey((source.Id, detail)))
             {
-                if (batch is null || !batch.Inputs.TryGetValue((source.Id, userId), out var sourceInputs))
-                    if (!_inputs.TryGetValue((source.Id, userId), out sourceInputs))
-                        _inputs[(source.Id, userId)] = sourceInputs = await permissions.LoadInputsAsync(userId, source, ct);
-                if (sourceInputs is null) return (false, null);
-                // 快取存原始值，依呼叫端的通道另外套 AiMasked
-                sourceInputs = sourceInputs with { AiMasked = inputs.AiMasked };
+                if (await InputsAsync(source) is not { } sourceInputs) return (false, null);
+                // 欄位與金額照路徑算（#157）：經明細參照取表頭（就是這個模組）的 Pricing，經一般參照用來源模組自己的權限
                 var resolved = detail
                     ? PermissionResolver.ResolveDetail(module, source, inputs, sourceInputs)
                     : PermissionResolver.Resolve(source, sourceInputs);
                 hidden[(source.Id, detail)] = resolved.HiddenFieldIds;
-                if (!resolved.Can(PermissionAction.Read)) unreadable.Add((source.Id, detail));
+                // 能不能讀照讀明細的規則（DynamicAccessGuard.AuthorizeDetailAsync）：來源是明細模組就看它表頭的動作軸，
+                // 與這次經哪種參照無關；表頭找不到或不可讀就是讀不到（#156 審查必修 1）
+                bool readable;
+                if (detail) readable = resolved.Can(PermissionAction.Read);
+                else if (ModuleRelations.ParentKeyOf(source) is { } parentKey)
+                {
+                    if (batch is null || !batch.Parents.TryGetValue(parentKey, out var parent))
+                        if (!_parents.TryGetValue(parentKey, out parent))
+                            _parents[parentKey] = parent = await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
+                    if (!parent.IsReadable()) readable = false;
+                    else if (await InputsAsync(parent) is not { } parentInputs) return (false, null);
+                    else readable = PermissionResolver.ResolveDetail(parent, source, parentInputs, sourceInputs).Can(PermissionAction.Read);
+                }
+                else readable = resolved.Can(PermissionAction.Read);
+                if (!readable) unreadable.Add((source.Id, detail));
+            }
+
+            // 加總對象或條件是來源模組的彙總（或引用它的公式）：設計器不允許（FieldRules.CheckRollupAsync），既存定義一律隱藏，
+            // 避免經外層彙總推知第二層來源的資料（#156 審查必修 2）
+            var sourceFields = source.Blocks.SelectMany(b => b.Fields).ToDictionary(x => x.Id);
+            bool OnRollup(long id) => sourceFields.TryGetValue(id, out var x) && ModuleRelations.DependsOnRollup(source, x);
+            if (cfg.AggregateFieldId is { } agg && OnRollup(agg))
+            {
+                conditionRefs[f.Id] = null;
+                continue;
             }
 
             if (cfg.Condition is not { } condition)
@@ -127,9 +158,19 @@ public sealed class RollupSourceMasks(IPermissionRepository permissions, IModule
             // 與 RollupCalculator 同一個 parser：它解析失敗就略過條件、算全部來源列，所以這裡解析失敗（含語意錯誤）一律隱藏
             userIds ??= _userIds ??= await modules.ListUserIdsAsync(ct);
             var parsed = ConditionParser.Parse(condition, source, registry, ConditionUsage.Rule, userIds);
-            conditionRefs[f.Id] = parsed.Error is null ? FieldIdsOf(parsed.Node) : null;
+            var refs = parsed.Error is null ? FieldIdsOf(parsed.Node) : null;
+            conditionRefs[f.Id] = refs is not null && !refs.Any(OnRollup) ? refs : null;
         }
         return (true, new RollupSourceMask(hidden, paths, conditionRefs, unreadable));
+
+        // 快取存原始值，依呼叫端的通道另外套 AiMasked
+        async Task<PermissionInputs?> InputsAsync(Module m)
+        {
+            if (batch is null || !batch.Inputs.TryGetValue((m.Id, userId), out var raw))
+                if (!_inputs.TryGetValue((m.Id, userId), out raw))
+                    _inputs[(m.Id, userId)] = raw = await permissions.LoadInputsAsync(userId, m, ct);
+            return raw is null ? null : raw with { AiMasked = inputs.AiMasked };
+        }
     }
 
     private static HashSet<long> FieldIdsOf(ConditionNode? node)

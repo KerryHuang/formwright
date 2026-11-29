@@ -201,7 +201,10 @@ public static class FieldRules
         if (cfg.Function == RollupFunction.Count)
         {
             if (cfg.AggregateFieldId is not null) return Bad(config, "筆數不需要彙總欄位");
-            return (null, config with { ResultType = "number", Scale = 0 });
+            // 條件與加總同一套檢查（#156 審查必修 2：原本提前返回，條件可以引用來源模組的彙總）
+            return await CheckRollupConditionAsync(source, cfg, modules, registry, ct) is { } reason
+                ? Bad(config, reason)
+                : (null, config with { ResultType = "number", Scale = 0 });
         }
         if (cfg.AggregateFieldId is null) return Bad(config, "必須指定彙總欄位");
 
@@ -215,13 +218,7 @@ public static class FieldRules
         var isDate = aggregate.Type == FieldType.Date || (aggregate.Type == FieldType.Formula && aggregate.Config.ResultType == "date");
         if (isDate && cfg.Function == RollupFunction.Sum) return Bad(config, "加總不能用在日期欄位");
 
-        if (cfg.Condition is { ValueKind: JsonValueKind.Object } condition)
-        {
-            var parsed = ConditionParser.Parse(condition, source, registry, ConditionUsage.Rule, await modules.ListUserIdsAsync(ct));
-            if (parsed.Error is not null) return Bad(config, $"條件不正確：{parsed.Error}");
-            if (parsed.Node is not null && ConditionFields.Collect(parsed.Node).Any(f => ModuleRelations.DependsOnRollup(source, f)))
-                return Bad(config, "條件不正確：不能使用彙總欄位或引用它的公式");
-        }
+        if (await CheckRollupConditionAsync(source, cfg, modules, registry, ct) is { } conditionError) return Bad(config, conditionError);
 
         var isCurrency = aggregate.Type == FieldType.Currency || (aggregate.Type == FieldType.Formula && aggregate.Config.ResultType == "currency");
         return (null, config with
@@ -229,6 +226,18 @@ public static class FieldRules
             ResultType = isCurrency ? "currency" : isDate ? "date" : "number",
             Scale = isDate ? null : aggregate.Config.Scale ?? (aggregate.Type == FieldType.Integer ? 0 : 2)
         });
+    }
+
+    /// <summary>彙總條件：要能解析、不能引用來源模組的彙總欄位或引用它的公式；通過回 null，否則回原因。</summary>
+    private static async Task<string?> CheckRollupConditionAsync(
+        Module source, RollupConfig cfg, IModuleRepository modules, FieldTypeRegistry registry, CancellationToken ct)
+    {
+        if (cfg.Condition is not { ValueKind: JsonValueKind.Object } condition) return null;
+        var parsed = ConditionParser.Parse(condition, source, registry, ConditionUsage.Rule, await modules.ListUserIdsAsync(ct));
+        if (parsed.Error is not null) return $"條件不正確：{parsed.Error}";
+        return parsed.Node is not null && ConditionFields.Collect(parsed.Node).Any(f => ModuleRelations.DependsOnRollup(source, f))
+            ? "條件不正確：不能使用彙總欄位或引用它的公式"
+            : null;
     }
 
     /// <summary>用該型別處理器正規化預設值；失敗回 400（鍵 Config.DefaultValue），成功回正規化後的設定。</summary>
