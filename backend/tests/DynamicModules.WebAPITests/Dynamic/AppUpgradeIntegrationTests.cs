@@ -25,7 +25,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// （照 IntegrationConversionTests 的 UpgradeOwnerAsync），不讀內建目錄的版號。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class AppUpgradeIntegrationTests : IDisposable
+public partial class AppUpgradeIntegrationTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string OldMessage = "舊版的過帳檢查訊息";

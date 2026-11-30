@@ -61,11 +61,19 @@ public static partial class UpgradeDetailText
         MessageText.ApprovalTemplateLengthLimit,
     ];
 
+    /// <summary>參數全是政策上限數字的訊息。</summary>
+    private static readonly HashSet<string> NumericKeys =
+    [
+        MessageText.WorkflowStatesInvalid, MessageText.ApprovalStagesCount, MessageText.ApprovalDueHoursRange, MessageText.ApprovalUsersCount,
+        MessageText.ApprovalManagerLevelRange, MessageText.ApprovalPickRange, MessageText.ApprovalApprovalNodesRange,
+        MessageText.ApprovalBranchLimit, MessageText.ApprovalNotifyRecipientsRange, MessageText.ApprovalTemplateLengthLimit,
+    ];
+
     /// <summary>帶參數的範本；字面長的先比，短範本才不會吃掉長句。</summary>
     private static readonly (string Key, Regex Pattern)[] Templates = MessageText.Entries
         .Where(e => Keys.Contains(e.Key))
         .OrderByDescending(e => Placeholder().Replace(e.Value.Zh, "").Length)
-        .Select(e => (e.Key, ToPattern(e.Value.Zh))).ToArray();
+        .Select(e => (e.Key, ToPattern(e.Key, e.Value.Zh))).ToArray();
 
     /// <summary>流程驗證錯誤（錯誤鍵 → 繁中訊息；<paramref name="localized"/> 是同一份依請求語系解析的結果，有鍵的訊息在這裡已經翻好）。</summary>
     public static string Flow(
@@ -115,13 +123,26 @@ public static partial class UpgradeDetailText
     }
 
     /// <summary>範本轉正規式：{n} 變成具名群組，同一個編號第二次出現用反向參照。</summary>
-    private static Regex ToPattern(string template)
+    private static Regex ToPattern(string key, string template)
     {
+        var parts = Placeholder().Split(template);
         var seen = new HashSet<string>();
-        var body = string.Concat(Placeholder().Split(template).Select((part, i) =>
-            i % 2 == 0 ? Regex.Escape(part) : seen.Add(part) ? $"(?<a{part}>.+?)" : $"\\k<a{part}>"));
+        var body = string.Concat(parts.Select((part, i) =>
+            i % 2 == 0 ? Regex.Escape(part)
+            : seen.Add(part) ? $"(?<a{part}>{ArgumentPattern(key, parts[i - 1], parts[i + 1])}+?)" : $"\\k<a{part}>"));
         return new Regex($"^{body}$", RegexOptions.Singleline);
     }
+
+    /// <summary>
+    /// 參數能含哪些字：對不上時要退回通用句，不能把一段中文當參數吞進譯文（短範本「欄位 {0}」吃掉改過字的長句）。
+    /// 整合原因的參數只有代號（多個用「、」串接）；政策上限是數字；夾在「」裡的名稱不含「」。
+    /// 其餘（可編輯欄位的路徑參數本身帶「」）不限。
+    /// </summary>
+    private static string ArgumentPattern(string key, string before, string after) =>
+        key.StartsWith("Integration", StringComparison.Ordinal) ? "[A-Za-z0-9_./、-]"
+        : NumericKeys.Contains(key) ? "[0-9]"
+        : before.EndsWith('「') || after.StartsWith('」') ? "[^「」]"
+        : ".";
 
     [GeneratedRegex(@"\{(\d+)\}")]
     private static partial Regex Placeholder();

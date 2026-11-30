@@ -21,7 +21,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 擁有者 test-owner 的整合 fromPartner（設計寫 t-from-partner，整合代號不收連字號） 宣告轉換 t-p-to-doc（夥伴 test-partner 的 p-doc → 擁有者的 t-doc），
 /// 夥伴開著才能轉、關閉時轉換消失但追溯保留、重開後延續；整合不是 Active 時轉換當不存在，不信任儲存的旗標。
 /// </summary>
-public class IntegrationConversionTests : IDisposable
+public partial class IntegrationConversionTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string NotFound = "轉換定義不存在或已停用";
