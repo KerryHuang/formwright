@@ -7,8 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「庫存」應用程式的虛構資料：2 個倉庫（品項、供應商、4 家客戶由 <see cref="MasterScenario"/> 建在共用主檔，
-/// 這裡替客戶補上庫存貢獻的出貨地址）；每個實物品項期初盤點入庫；<see cref="PurchaseScenario"/> 的 9 張採購單裡核准的那幾張，
+/// 「庫存」應用程式的虛構資料：2 個倉庫（品項、供應商、4 家客戶與送貨地址由 <see cref="MasterScenario"/> 建在共用主檔）；每個實物品項期初盤點入庫；<see cref="PurchaseScenario"/> 的 9 張採購單裡核准的那幾張，
 /// 到貨單由倉管從採購單轉出（庫存對採購的整合轉換，轉換時選入庫倉）並過帳（另有一張過帳後被主管取消、一張停在草稿），
 /// 全數到貨的由採購人員結案；4 張出貨單（過帳後庫存減少，其中一張出貨後被主管取消，沖回庫存）；一張盤點差異調整。
 /// 轉換核心的示範（pb1 D-19）：第 4 張的第二批到貨過帳後取消（採購單剩餘量回來）、第 5 張含一列服務（轉進貨只列實物）、
@@ -43,14 +42,8 @@ public sealed class InventoryScenario : IDemoScenario
             warehouses.Add(plan.Create("inv-warehouse", After(start, 0), Manager, $"倉庫 {Warehouses[i]} 建立", ctx => Create(ctx, "warehouse",
                 ("code", $"WH-{(char)('A' + n)}"), ("name", Warehouses[n]), ("location", $"示範市工業區 {n + 1} 號廠房"), ("active", true))));
         }
-        // 客戶：共用主檔往來對象（MasterScenario 建立），主管補上客戶的出貨地址
+        // 客戶：共用主檔往來對象（MasterScenario 建立；送貨地址在送貨地址主檔，也由 MasterScenario 建立）
         var customers = MasterScenario.ForApp(plan, DemoCatalog.InventoryAppId).Where(p => (string?)p.Facts["role"] == "customer").ToList();
-        for (var i = 0; i < customers.Count; i++)
-        {
-            var address = $"示範市中正路 {20 + i * 6} 號";
-            plan.Update(customers[i], After(start, 0), Manager, $"客戶 {customers[i].Facts["name"]} 設定出貨地址", (ctx, r) =>
-                new UpdateRecordRequest(r.Id, ctx.Inventory!.Values(MasterScenario.PartnerSymbol, ("shipAddress", address)), r.RowVersion));
-        }
 
         // ---- 期初盤點：每品每倉 500，由倉管建立並過帳 ----
         var openingAt = plan.At(today.AddDays(-88));

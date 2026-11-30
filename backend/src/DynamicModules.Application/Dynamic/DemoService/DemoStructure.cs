@@ -55,7 +55,8 @@ public sealed class DemoStructure(
         {
             ["partner"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
             ["contact"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
-            ["item"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) }
+            ["item"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
+            [DemoCatalog.AddressMasterId] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) }
         };
         // 往來對象先以推導舊版開啟，之後的應用程式直接綁定它，更新頁才有主檔段可示範（§9.6.5 pkg1d2）
         var partner = await appOpener.OpenTextAsync(DemoOldCrm.DerivePartner(catalog.OriginalOf(DemoOldCrm.PartnerId)!),
@@ -186,7 +187,7 @@ public sealed class DemoStructure(
     private async Task<TemplateIdMap?> MastersAsync(CancellationToken ct)
     {
         var masters = new List<Domain.Entities.Dynamic.App>();
-        foreach (var id in new[] { "partner", "contact", "item" })
+        foreach (var id in new[] { "partner", "contact", "item", DemoCatalog.AddressMasterId })
             if (await apps.GetByKeyAsync(id, ct) is { } master) masters.Add(master);
         if (masters.Count == 0) return null;
         var seeds = await masterSymbols.SeedsAsync(masters, ct);

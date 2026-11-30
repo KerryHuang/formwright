@@ -88,8 +88,26 @@ public class BuiltInMasterPackagesTests
     }
 
     [Fact]
-    public void TheCatalog_HasExactlyTheThreeMasters() =>
-        BuiltIns.Where(p => p.Manifest.IsMaster).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["partner", "contact", "item"]);
+    public void TheCatalog_HasExactlyTheFourMasters() =>
+        BuiltIns.Where(p => p.Manifest.IsMaster).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["partner", "contact", "item", "address"]);
+
+    [Fact]
+    public void Address_IsAMasterOfDeliveryAddresses_OwnedByPartners()
+    {
+        // pb3 D-09：格式 7、一個模組，往來對象必填且刪除受限，狀態是下拉（給單據的參照守衛用）
+        var p = Package("address");
+        (p.FormatVersion, p.Manifest.Version).Should().Be((7, "1.0.0"));
+        p.Manifest.IsMaster.Should().BeTrue();
+        p.Manifest.Requires.Masters.Select(r => r.Id).Should().Equal("partner");
+        p.Groups.Select(g => $"{g.Code}:{g.Name.Resolve("zh-TW")}").Should().Equal("steward:送貨地址管理員");
+        var m = p.Modules.Should().ContainSingle().Which;
+        (m.Code, m.Key, m.Extensible, m.TitleField).Should().Be(("address", "master-address", true, "name"));
+        Fields(m).Should().Equal("name:text", "partner:reference", "recipient:text", "phone:phone", "address:text", "status:enum");
+        Field(m, "partner").Config.GetProperty("onDelete").GetString().Should().Be("restrict");
+        Field(m, "partner").Config.GetProperty("required").GetBoolean().Should().BeTrue();
+        Field(m, "status").Options.Select(o => $"{o.Code}:{o.Label.Resolve("zh-TW")}")
+            .Should().Equal("active:使用中", "inactive:停用");
+    }
 
     [Fact]
     public void Item_HasTwoExtensibleModules_WithTheBaseFieldsOfTheDesign()

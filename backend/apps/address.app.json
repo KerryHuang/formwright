@@ -1,0 +1,206 @@
+{
+  "format": "formwright-app",
+  "formatVersion": 7,
+  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
+  "manifest": {
+    "id": "address",
+    "kind": "master",
+    "version": "1.0.0",
+    "name": {
+      "zh-TW": "送貨地址",
+      "en-US": "Delivery addresses",
+      "th": "ที่อยู่จัดส่ง",
+      "vi": "Địa chỉ giao hàng"
+    },
+    "description": {
+      "zh-TW": "往來對象的送貨地址，訂單與出貨單選一個帶出收件人與地址",
+      "en-US": "Delivery addresses of business partners; orders and shipments pick one to fill in the recipient and address",
+      "th": "ที่อยู่จัดส่งของคู่ค้า คำสั่งซื้อและใบส่งสินค้าเลือกหนึ่งที่อยู่เพื่อเติมผู้รับและที่อยู่",
+      "vi": "Địa chỉ giao hàng của đối tác; đơn hàng và phiếu xuất chọn một địa chỉ để điền người nhận và địa chỉ"
+    },
+    "icon": "local_shipping",
+    "requires": {
+      "masters": [
+        {
+          "id": "partner",
+          "modules": [
+            "partner"
+          ]
+        }
+      ]
+    }
+  },
+  "groups": [
+    {
+      "code": "steward",
+      "name": {
+        "zh-TW": "送貨地址管理員",
+        "en-US": "Delivery address stewards",
+        "th": "ผู้ดูแลข้อมูลที่อยู่จัดส่ง",
+        "vi": "Quản lý dữ liệu địa chỉ giao hàng"
+      }
+    }
+  ],
+  "modules": [
+    {
+      "code": "address",
+      "key": "master-address",
+      "name": {
+        "zh-TW": "送貨地址",
+        "en-US": "Delivery addresses",
+        "th": "ที่อยู่จัดส่ง",
+        "vi": "Địa chỉ giao hàng"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "section": { "zh-TW": "主檔", "en-US": "Master data", "th": "ข้อมูลหลัก", "vi": "Dữ liệu chủ" },
+      "icon": "local_shipping",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "partner",
+              "type": "reference",
+              "label": {
+                "zh-TW": "往來對象",
+                "en-US": "Business partner",
+                "th": "คู่ค้า",
+                "vi": "Đối tác"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "onDelete": "restrict",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                }
+              }
+            },
+            {
+              "code": "recipient",
+              "type": "text",
+              "label": {
+                "zh-TW": "收件人",
+                "en-US": "Recipient",
+                "th": "ผู้รับ",
+                "vi": "Người nhận"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "phone",
+              "type": "phone",
+              "label": {
+                "zh-TW": "電話",
+                "en-US": "Phone",
+                "th": "โทรศัพท์",
+                "vi": "Điện thoại"
+              },
+              "config": {}
+            },
+            {
+              "code": "address",
+              "type": "text",
+              "label": {
+                "zh-TW": "地址",
+                "en-US": "Address",
+                "th": "ที่อยู่",
+                "vi": "Địa chỉ"
+              },
+              "config": {
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_active",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "active",
+                  "label": {
+                    "zh-TW": "使用中",
+                    "en-US": "Active",
+                    "th": "ใช้งาน",
+                    "vi": "Đang dùng"
+                  },
+                  "color": "#21ba45"
+                },
+                {
+                  "code": "inactive",
+                  "label": {
+                    "zh-TW": "停用",
+                    "en-US": "Inactive",
+                    "th": "ระงับ",
+                    "vi": "Ngừng dùng"
+                  },
+                  "color": "#9e9e9e"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "rules": [],
+      "views": [],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    }
+  ]
+}

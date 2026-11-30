@@ -167,7 +167,7 @@ public class CrmSalesAppTests : IDisposable
         sales.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString())
             .Should().BeEquivalentTo(["sales-quote", "sales-quote-line", "sales-order", "sales-order-line"]);
         (await JsonOf(await _admin.GetAsync(Apps))).EnumerateArray().Select(a => a.GetProperty("key").GetString())
-            .Should().BeEquivalentTo(["crm", "partner", "contact", "sales", "item"], "銷售另外用到品項主檔");
+            .Should().BeEquivalentTo(["crm", "partner", "contact", "sales", "item", "address"], "銷售另外用到品項與送貨地址主檔");
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().BeGreaterThan(0);
     }
 

@@ -13,6 +13,9 @@ public static class DemoCatalog
     public const string QualityInspectionAppId = "quality-inspection";
     public const string EventRegistrationAppId = "event-registration";
 
+    /// <summary>共用主檔「送貨地址」（pb3 D-09）：隨銷售或庫存自動開啟。</summary>
+    public const string AddressMasterId = "address";
+
     /// <summary>Demo 開啟的內建應用程式（固定順序）。</summary>
     public static IReadOnlyList<string> AppIds { get; } = [CrmAppId, SalesAppId, ProductionAppId, PurchaseAppId, InventoryAppId, QualityInspectionAppId, EventRegistrationAppId];
 

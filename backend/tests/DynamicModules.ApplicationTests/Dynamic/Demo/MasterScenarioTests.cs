@@ -171,4 +171,36 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
 
         (await fx.Records(contact, "sales01")).Should().HaveCount(20, "業務靠 CRM 貢獻的權限看得到聯絡人");
     }
+
+    [Fact]
+    public void Addresses_OnlyWhenSalesOrInventoryIsOpen()
+    {
+        // pb3 D-09、D-15：送貨地址主檔隨銷售或庫存開啟
+        static int Count(params string[] openApps) => PlanFor(openApps).Created.Count(r => r.ModuleCode == MasterScenario.AddressModule);
+        Count(DemoCatalog.SalesAppId).Should().Be(3);
+        Count(DemoCatalog.InventoryAppId).Should().Be(3);
+        Count(DemoCatalog.PurchaseAppId, DemoCatalog.ProductionAppId).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Generated_DawnHasTwoAddresses_VisionOne()
+    {
+        // pb3 D-15：晨曦機械「台中廠」「高雄倉」、遠見電子「新竹倉」；業務、倉管看得到（銷售、庫存的權限貢獻）
+        fx.Generated();
+        const string address = "master-address";
+        var name = await fx.Key(address, "名稱");
+        var partner = await fx.Key(address, "往來對象");
+        var detail = await fx.Key(address, "地址");
+        var recipient = await fx.Key(address, "收件人");
+        var phone = await fx.Key(address, "電話");
+        var partners = (await fx.Records("master-partner")).ToDictionary(p => p.Id, p => p.Title);
+        var rows = await fx.Records(address);
+        rows.Select(r => $"{partners[r.Values[partner]!.Value.GetInt64()]}/{DemoGeneratedFixture.Text(r, name)}")
+            .Should().BeEquivalentTo(["晨曦機械/台中廠", "晨曦機械/高雄倉", "遠見電子/新竹倉"]);
+        var taichung = rows.Single(r => DemoGeneratedFixture.Text(r, name) == "台中廠");
+        (DemoGeneratedFixture.Text(taichung, recipient), DemoGeneratedFixture.Text(taichung, phone), DemoGeneratedFixture.Text(taichung, detail))
+            .Should().Be(("林志明", "04-2355-0101", "台中市西屯區工業區一路 10 號"));
+        (await fx.Records(address, "sales01")).Should().HaveCount(3);
+        (await fx.Records(address, "keeper01")).Should().HaveCount(3);
+    }
 }

@@ -43,7 +43,7 @@ public class InventoryPackageTests
     {
         // s2d-1f（共用主檔設計 §11.3）：供應商、客戶改為往來對象（角色供應商或客戶），聯絡人改用共用主檔聯絡人（pb3 起只有採購依賴聯絡人）
         var p = Package.Value;
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "item:item,style");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style");
         Purchase.Value.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}")
             .Should().Equal("partner:partner", "contact:contact", "item:item,style");
         p.Modules.Select(m => m.Code).Should().NotContain(["supplier", "customer", "item"], "品項改用共用主檔（pb0）");
@@ -61,10 +61,14 @@ public class InventoryPackageTests
             config.GetProperty("refGuard").GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(roles, $"{module}.{field}");
         }
 
-        p.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}").Should().Equal("partner/partner:inventory", "item/item:inventory", "item/style:inventory");
+        p.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}")
+            .Should().Equal("partner/partner:inventory", "item/item:inventory", "item/style:inventory", "address/address:inventory");
         p.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "庫存");
-        p.Contributions[0].Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("shipAddress:Text");
-        foreach (var c in p.Contributions.Where(c => c.Master != "item"))
+        p.Contributions[0].Fields.Should().BeEmpty("pb3 D-09：出貨地址改由送貨地址主檔管，往來對象沒有庫存區塊");
+        p.Contributions.Single(c => c.Master == "address").Fields.Should().BeEmpty();
+        p.Contributions.Single(c => c.Master == "address").Permissions.Select(x => $"{x.Group}:{x.Privileges.Read}/{x.Privileges.Add}/{x.Privileges.Edit}")
+            .Should().Equal("buyer:True/False/False", "keeper:True/True/True", "manager:True/True/True", "viewer:True/False/False");
+        foreach (var c in p.Contributions.Where(c => c.Master == "partner"))
         {
             c.Permissions.Select(x => x.Group).Should().Equal("buyer", "keeper", "manager");
             c.Permissions.Should().OnlyContain(x => x.Privileges.Read && x.Privileges.Pricing && !x.Privileges.Delete && !x.Privileges.Approve,

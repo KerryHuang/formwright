@@ -27,6 +27,12 @@
           ]
         },
         {
+          "id": "address",
+          "modules": [
+            "address"
+          ]
+        },
+        {
           "id": "item",
           "modules": [
             "item",
@@ -672,6 +678,84 @@
                 "showInList": true,
                 "isFilterable": true
               }
+            },
+            {
+              "code": "shipAddress",
+              "type": "reference",
+              "label": {
+                "zh-TW": "送貨地址",
+                "en-US": "Delivery address",
+                "th": "ที่อยู่จัดส่ง",
+                "vi": "Địa chỉ giao hàng"
+              },
+              "config": {
+                "onDelete": "setNull",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "address",
+                  "app": "address"
+                },
+                "parentFilter": {
+                  "sourceField": "shipment.customer",
+                  "targetField": "address/address.partner"
+                },
+                "refGuard": {
+                  "field": "address/address.status",
+                  "in": [
+                    "active"
+                  ]
+                },
+                "fill": {
+                  "mode": "default",
+                  "map": [
+                    {
+                      "from": "address/address.recipient",
+                      "to": "shipToName"
+                    },
+                    {
+                      "from": "address/address.phone",
+                      "to": "shipToPhone"
+                    },
+                    {
+                      "from": "address/address.address",
+                      "to": "shipToAddress"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "shipToName",
+              "type": "text",
+              "label": {
+                "zh-TW": "收件人",
+                "en-US": "Recipient",
+                "th": "ผู้รับ",
+                "vi": "Người nhận"
+              },
+              "config": {}
+            },
+            {
+              "code": "shipToPhone",
+              "type": "phone",
+              "label": {
+                "zh-TW": "收件電話",
+                "en-US": "Recipient phone",
+                "th": "โทรศัพท์ผู้รับ",
+                "vi": "Điện thoại người nhận"
+              },
+              "config": {}
+            },
+            {
+              "code": "shipToAddress",
+              "type": "text",
+              "label": {
+                "zh-TW": "送貨地址內容",
+                "en-US": "Delivery address details",
+                "th": "รายละเอียดที่อยู่จัดส่ง",
+                "vi": "Nội dung địa chỉ giao hàng"
+              },
+              "config": {}
             },
             {
               "code": "warehouse",
@@ -1995,6 +2079,22 @@
               {
                 "from": "sales/order.customer",
                 "to": "shipment.customer"
+              },
+              {
+                "from": "sales/order.shipAddress",
+                "to": "shipment.shipAddress"
+              },
+              {
+                "from": "sales/order.shipToName",
+                "to": "shipment.shipToName"
+              },
+              {
+                "from": "sales/order.shipToPhone",
+                "to": "shipment.shipToPhone"
+              },
+              {
+                "from": "sales/order.shipToAddress",
+                "to": "shipment.shipToAddress"
               }
             ]
           },
@@ -2542,7 +2642,7 @@
         "vi": "Phiếu xuất hàng"
       },
       "active": true,
-      "body": "<h1 align=\"center\">出貨單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>客戶：{{customer}}</td><td align=\"right\">出貨日期：{{shipDate}}</td></tr><tr><td>出庫倉：{{warehouse}}</td><td align=\"right\">狀態：{{status}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each shipment-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{/each}}</tbody></table><p align=\"right\"><strong>合計（未稅）：{{subtotal}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>倉管：</td><td>客戶簽收：</td></tr></table>"
+      "body": "<h1 align=\"center\">出貨單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>客戶：{{customer}}</td><td align=\"right\">出貨日期：{{shipDate}}</td></tr><tr><td>出庫倉：{{warehouse}}</td><td align=\"right\">狀態：{{status}}</td></tr><tr><td>收件人：{{shipToName}}</td><td align=\"right\">收件電話：{{shipToPhone}}</td></tr><tr><td colspan=\"2\">送貨地址：{{shipToAddress}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each shipment-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{/each}}</tbody></table><p align=\"right\"><strong>合計（未稅）：{{subtotal}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>倉管：</td><td>客戶簽收：</td></tr></table>"
     }
   ],
   "contributions": [
@@ -2558,19 +2658,7 @@
           "vi": "Kho hàng"
         }
       },
-      "fields": [
-        {
-          "code": "shipAddress",
-          "type": "text",
-          "label": {
-            "zh-TW": "出貨地址",
-            "en-US": "Shipping address",
-            "th": "ที่อยู่จัดส่ง",
-            "vi": "Địa chỉ giao hàng"
-          },
-          "config": {}
-        }
-      ],
+      "fields": [],
       "permissions": [
         {
           "group": "buyer",
@@ -2747,6 +2835,75 @@
             "delete": false,
             "printExport": true,
             "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "address",
+      "module": "address",
+      "block": {
+        "code": "inventory",
+        "name": {
+          "zh-TW": "庫存",
+          "en-US": "Inventory",
+          "th": "คลังสินค้า",
+          "vi": "Kho hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
             "approve": false
           }
         },

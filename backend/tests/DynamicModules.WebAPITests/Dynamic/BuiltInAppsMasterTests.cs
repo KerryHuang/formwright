@@ -122,7 +122,7 @@ public class BuiltInAppsMasterTests
         (await c.PostAsJsonAsync($"{Base}/modules/{module}/records", new { values })).StatusCode;
 
     [Fact]
-    public async Task OpeningOnlyInventory_OpensPartnerButNotContact_WithTheInventoryBlock_AndClosingItClosesPartner()
+    public async Task OpeningOnlyInventory_OpensPartnerAndAddressButNotContact_NoInventoryBlock_AndClosingItClosesPartner()
     {
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("inventory", NoGroups);
@@ -130,9 +130,8 @@ public class BuiltInAppsMasterTests
 
         rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
         rig.StatusOf("contact").Should().BeNull("庫存不依賴聯絡人，聯絡人改由採購帶進來");
-        var blocks = rig.Blocks(Partner);
-        blocks.Select(b => b.Block).Should().Equal("基本資料", "庫存");
-        blocks.Last().Fields.Should().Equal("出貨地址:Text:Active");
+        rig.StatusOf("address").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "出貨單選送貨地址（pb3 D-10）");
+        rig.Blocks(Partner).Select(b => b.Block).Should().Equal(["基本資料"], "pb3 D-09：出貨地址改由送貨地址主檔管，庫存對往來對象只授權限");
         foreach (var gone in new[] { "inv-supplier", "inv-customer" })
             (await rig.Admin.GetAsync($"{Base}/modules/{gone}")).StatusCode.Should().Be(HttpStatusCode.NotFound, gone);
 
@@ -195,7 +194,7 @@ public class BuiltInAppsMasterTests
 
         // 採購：往來對象與聯絡人都能新增修改，但不能刪除（刪除留給主檔的 steward）
         var buyer = app.AsUser(InventoryRig.Buyer);
-        (await CreateAsync(buyer, Partner, new() { [p["名稱"]] = "宏達五金", [p["出貨地址"]] = "示範市中正路 20 號" })).Should().Be(HttpStatusCode.Created);
+        (await CreateAsync(buyer, Partner, new() { [p["名稱"]] = "宏達五金" })).Should().Be(HttpStatusCode.Created);
         var contact = await buyer.PostAsJsonAsync($"{Base}/modules/{BuiltInMasterTests.Contact}/records",
             new { values = new Dictionary<string, object> { [c["姓名"]] = "林經理", [c["目前公司"]] = supplier } });
         contact.StatusCode.Should().Be(HttpStatusCode.Created, await contact.Content.ReadAsStringAsync());
@@ -211,7 +210,7 @@ public class BuiltInAppsMasterTests
     }
 
     [Fact]
-    public async Task ExportingTheBuiltInInventory_PutsPartnerAndItemInRequiresMasters()
+    public async Task ExportingTheBuiltInInventory_PutsPartnerAddressAndItemInRequiresMasters()
     {
         using var rig = new SharedMasterRig();
         // 只授權限、沒有欄位的品項貢獻要有群組拿到權限才會匯出
@@ -222,18 +221,18 @@ public class BuiltInAppsMasterTests
         var requires = package.GetProperty("manifest").GetProperty("requires");
         (requires.TryGetProperty("apps", out var apps) ? apps.EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList() : [])
             .Should().NotContain(["partner", "contact"]);
-        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "item"]);
+        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "address", "item"]);
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["supplier", "customer", "item"]);
         var contributions = package.GetProperty("contributions").EnumerateArray().ToList();
         contributions.Select(x => $"{x.GetProperty("master").GetString()}/{x.GetProperty("module").GetString()}")
-            .Should().BeEquivalentTo(["partner/partner", "item/item", "item/style"]);
+            .Should().BeEquivalentTo(["partner/partner", "item/item", "item/style", "address/address"]);
         contributions.Single(x => x.GetProperty("master").GetString() == "partner").GetProperty("fields").EnumerateArray()
-            .Select(f => f.GetProperty("code").GetString()).Should().Equal("shipAddress");
+            .Should().BeEmpty("pb3 D-09：出貨地址改由送貨地址主檔管");
     }
 
     // ---- 內建應用程式的開啟順序（§11.5 最後一點、§15.2「開啟」）----
 
-    /// <summary>對往來對象貢獻欄位的三個（客戶開發、銷售、庫存）任意排列，生產放最後；另加兩組生產先開（生產仍對品項、款式授權限與隱藏進價，先開時主檔完整性也要成立）。</summary>
+    /// <summary>客戶開發、銷售、庫存任意排列（pb3 起庫存對往來對象只授權限，貢獻欄位的只剩客戶開發、銷售），生產放最後；另加兩組生產先開（生產仍對品項、款式授權限與隱藏進價，先開時主檔完整性也要成立）。</summary>
     public static IEnumerable<object[]> OpeningOrders =>
         new[] { "crm", "sales", "inventory" }.Permutations().Select(o => new object[] { (string[])[.. o, "production"] })
             .Append([new[] { "production", "sales", "crm", "inventory" }])
@@ -248,14 +247,13 @@ public class BuiltInAppsMasterTests
         await rig.AssertIntegrityAsync();
 
         var partner = rig.Blocks(Partner);
-        partner.Select(b => b.Block).Should().Equal(["基本資料", "客戶開發", "庫存", "銷售"], "基本區塊在前，貢獻區塊依應用程式 id（crm、inventory、sales）排序；生產沒有欄位，不成區塊");
+        partner.Select(b => b.Block).Should().Equal(["基本資料", "客戶開發", "銷售"], "基本區塊在前，貢獻區塊依應用程式 id（crm、sales）排序；生產、庫存沒有欄位，不成區塊");
         partner[0].Fields.Should().Equal("編號:AutoNumber:Active", "名稱:Text:Active", "角色:Enum:Active", "統一編號:Text:Active", "電話:Phone:Active",
             "Email:Email:Active", "地址:Text:Active", "負責人:User:Active", "銷售付款條件:Text:Active", "採購付款條件:Text:Active", "啟用:Boolean:Active");
         partner[1].Fields.Should().Equal("產業:Enum:Active", "來源潛在客戶:Reference:Active");
-        partner[2].Fields.Should().Equal("出貨地址:Text:Active");
-        partner[3].Fields.Should().Equal("信用等級:Enum:Active", "網站:Url:Active");
+        partner[2].Fields.Should().Equal("信用等級:Enum:Active", "網站:Url:Active");
         rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("客戶開發與銷售對聯絡人只授予權限");
-        rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(3);
+        rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(4, "往來對象、聯絡人、品項、送貨地址");
     }
 }
 

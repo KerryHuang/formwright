@@ -33,6 +33,12 @@
           ]
         },
         {
+          "id": "address",
+          "modules": [
+            "address"
+          ]
+        },
+        {
           "id": "item",
           "modules": [
             "item",
@@ -771,6 +777,84 @@
                   "targetField": "contact/contact.partner"
                 }
               }
+            },
+            {
+              "code": "shipAddress",
+              "type": "reference",
+              "label": {
+                "zh-TW": "送貨地址",
+                "en-US": "Delivery address",
+                "th": "ที่อยู่จัดส่ง",
+                "vi": "Địa chỉ giao hàng"
+              },
+              "config": {
+                "onDelete": "setNull",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "address",
+                  "app": "address"
+                },
+                "parentFilter": {
+                  "sourceField": "order.customer",
+                  "targetField": "address/address.partner"
+                },
+                "refGuard": {
+                  "field": "address/address.status",
+                  "in": [
+                    "active"
+                  ]
+                },
+                "fill": {
+                  "mode": "default",
+                  "map": [
+                    {
+                      "from": "address/address.recipient",
+                      "to": "shipToName"
+                    },
+                    {
+                      "from": "address/address.phone",
+                      "to": "shipToPhone"
+                    },
+                    {
+                      "from": "address/address.address",
+                      "to": "shipToAddress"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "shipToName",
+              "type": "text",
+              "label": {
+                "zh-TW": "收件人",
+                "en-US": "Recipient",
+                "th": "ผู้รับ",
+                "vi": "Người nhận"
+              },
+              "config": {}
+            },
+            {
+              "code": "shipToPhone",
+              "type": "phone",
+              "label": {
+                "zh-TW": "收件電話",
+                "en-US": "Recipient phone",
+                "th": "โทรศัพท์ผู้รับ",
+                "vi": "Điện thoại người nhận"
+              },
+              "config": {}
+            },
+            {
+              "code": "shipToAddress",
+              "type": "text",
+              "label": {
+                "zh-TW": "送貨地址內容",
+                "en-US": "Delivery address details",
+                "th": "รายละเอียดที่อยู่จัดส่ง",
+                "vi": "Nội dung địa chỉ giao hàng"
+              },
+              "config": {}
             },
             {
               "code": "customerName",
@@ -1884,6 +1968,62 @@
             "delete": false,
             "printExport": true,
             "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "address",
+      "module": "address",
+      "block": {
+        "code": "sales",
+        "name": {
+          "zh-TW": "銷售",
+          "en-US": "Sales",
+          "th": "การขาย",
+          "vi": "Bán hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "sales",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
             "approve": false
           }
         }

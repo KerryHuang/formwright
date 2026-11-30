@@ -67,7 +67,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         return await c.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = fresh.GetProperty("rowVersion").GetString() });
     }
 
-    /// <summary>一家客戶，客戶開發的產業、銷售的信用等級與庫存的出貨地址都有值。</summary>
+    /// <summary>一家客戶，客戶開發的產業與銷售的信用等級都有值（pb3 起庫存對往來對象不貢獻欄位）。</summary>
     private async Task<long> FullPartnerAsync()
     {
         var (k, fields) = await PartnerSchemaAsync();
@@ -76,7 +76,6 @@ public class BuiltInAppsRuntimeTests : IDisposable
             [k["名稱"]] = "晨曦機械", [k["角色"]] = OptionOf(fields, "角色", "客戶"), [k["產業"]] = OptionOf(fields, "產業", "製造"),
             [k["信用等級"]] = OptionOf(fields, "信用等級", "A")
         };
-        if (k.TryGetValue("出貨地址", out var address)) values[address] = "示範市中正路 20 號";   // 庫存沒開時沒有這個欄位
         var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{Partner}/records", new { values });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return (await JsonOf(res)).GetProperty("id").GetInt64();
@@ -92,10 +91,10 @@ public class BuiltInAppsRuntimeTests : IDisposable
         var id = await FullPartnerAsync();
 
         var buyer = await ValuesSeenAsync(_rig.App.AsUser(Buyer), id);
-        buyer.Should().Contain([k["名稱"], k["出貨地址"]]).And.NotContain([k["產業"], k["信用等級"], k["網站"]], "採購看不到客戶開發的產業與銷售的信用等級");
+        buyer.Should().Contain(k["名稱"]).And.NotContain([k["產業"], k["信用等級"], k["網站"]], "採購看不到客戶開發的產業與銷售的信用等級");
 
         var sales = await ValuesSeenAsync(_rig.App.AsUser(MesSales), id);
-        sales.Should().Contain([k["名稱"], k["信用等級"]]).And.NotContain([k["出貨地址"], k["產業"]], "銷售業務看不到庫存的出貨地址與客戶開發的產業");
+        sales.Should().Contain([k["名稱"], k["信用等級"]]).And.NotContain(k["產業"], "銷售業務看不到客戶開發的產業");
     }
 
     [Fact]
@@ -319,7 +318,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         var (k, _) = await PartnerSchemaAsync();
         var id = await FullPartnerAsync();
         (await PutPartnerAsync(_rig.Admin, id, new() { [k["網站"]] = "https://example.test" })).StatusCode.Should().Be(HttpStatusCode.OK);
-        var restricted = new[] { k["信用等級"], k["網站"], k["出貨地址"] };
+        var restricted = new[] { k["信用等級"], k["網站"] };
         (await ValuesSeenAsync(_rig.Admin, id)).Should().Contain(restricted, "對照：值確實存在");
         var sales = _rig.App.AsUser(MesSales);
 
