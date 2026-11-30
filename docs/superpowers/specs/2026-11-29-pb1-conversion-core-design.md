@@ -444,7 +444,9 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼的理解，本�
 | 開 | 開，但管理員停用整合 | `Disabled` | 沒有 | 保留 | 有 |
 | 開 | 開，但整合項目被改 | `Blocked` | 沒有 | 保留 | 有 |
 
-刪除 P 時，O 的整合轉換與整合欄位指向 P 的模組，由既有 `DeletePlanner` 的轉換與參照阻擋處理，跟現在整合欄位指向夥伴時一樣（已知限制 3）。
+刪除 P 時，O 的整合轉換與整合欄位指向 P 的模組，由既有 `DeletePlanner` 的轉換與參照阻擋處理，跟現在整合欄位指向夥伴時一樣（已知限制 3）；O 開啟中時另有 `appDependent`。
+
+刪除 O（擁有者）時，它的整合宣告的轉換（整合項目 `items.conversions`）跟著刪除，掛在 P 的來源模組上也不構成 `conversion` 阻擋（#179，主控暫定 2026-12-01，待使用者確認）：`AppDeleteScope.OwnedConversionKeys` 讓 `DeletePlanner` 把它們視為刪除集合內；碰到 O 成員模組的由 `ModuleRemover` 移除，其餘由 `DeleteAppHandler` 補刪。刪除 P 時不另加新阻擋，照上一段既有規則。
 
 ## 格式改動
 

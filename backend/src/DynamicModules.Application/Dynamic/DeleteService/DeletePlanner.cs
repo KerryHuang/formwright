@@ -14,9 +14,13 @@ namespace DynamicModules.Application.Dynamic.DeleteService;
 /// <summary>
 /// 刪除應用程式時的共用主檔豁免（共用主檔設計 §7 刪除第 2、4 點）：MasterModuleKeys 是它 requires.masters 的主檔模組，
 /// 擁有者在刪除集合裡的轉換、事件引用到它們時視為集合內（主檔模組本身不會被刪）；ExemptFieldIds 是它貢獻的欄位
-/// （含清除集合），它們對成員模組的參照與設定引用不構成阻擋。
+/// （含清除集合），它們對成員模組的參照與設定引用不構成阻擋。OwnedConversionKeys 是它的整合宣告的轉換（#179）：
+/// 跟著擁有者一起移除，掛在夥伴的來源模組上也不構成阻擋。
 /// </summary>
-public record AppDeleteScope(IReadOnlySet<string> MasterModuleKeys, IReadOnlySet<long> ExemptFieldIds);
+public record AppDeleteScope(IReadOnlySet<string> MasterModuleKeys, IReadOnlySet<long> ExemptFieldIds)
+{
+    public IReadOnlySet<string> OwnedConversionKeys { get; init; } = new HashSet<string>();
+}
 
 /// <summary>刪除計畫：檢查結果，加上實際要刪的目標 Id（執行時重新載入追蹤實體）。</summary>
 public record DeletePlan(DeleteCheckResponse Check, long ModuleId, IReadOnlyList<long> FieldIds, IReadOnlyList<long> BlockIds);
@@ -161,6 +165,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
     /// </summary>
     private bool InsideSet(Conversion c, List<Module> all, IReadOnlySet<string> keys, AppDeleteScope? scope = null)
     {
+        if (scope?.OwnedConversionKeys.Contains(c.Key) == true) return true;
         var d = c.Definition;
         var source = all.FirstOrDefault(m => m.Id == c.SourceModuleId)?.Key;
         var moduleKeys = new List<string?>

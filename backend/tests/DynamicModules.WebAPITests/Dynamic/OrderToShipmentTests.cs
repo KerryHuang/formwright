@@ -461,4 +461,45 @@ public class OrderToShipmentTests : IDisposable
             .Equal(["fromSales"], "生產只剩參照銷售訂單的整合，出貨扣庫存的整合已刪");
         (await _sales.KeysAsync(R.Workorder)).Keys.Should().NotContain(["已出貨量", "未取消出貨單"]);
     }
+
+    private int ConversionCount(string key)
+    {
+        using var scope = _app.Services.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().AsNoTracking().Count(c => c.Key == key);
+    }
+
+    private async Task<JsonElement> DeletePreviewAsync(string app) => await JsonOf(await _admin.DeleteAsync($"{Base}/apps/{app}?purged=-1"));
+
+    private static IEnumerable<string> BlockerKinds(JsonElement preview) =>
+        preview.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("kind").GetString()!);
+
+    /// <summary>#179：關閉並刪除擁有者（庫存），它宣告的整合轉換跟著移除、不擋刪除。</summary>
+    [Fact]
+    public async Task CloseAndDeleteOwner_IntegrationConversionRemoved_NotBlocking_179()
+    {
+        await _sales.OpenAsync("sales");
+        await InventoryRig.OpenAsync(_admin, purchase: false);
+        ConversionCount(Conversion).Should().Be(1);
+        (await _admin.PostAsJsonAsync($"{Base}/apps/inventory/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var preview = await DeletePreviewAsync("inventory");
+        preview.GetProperty("canDelete").GetBoolean().Should().BeTrue(preview.ToString());
+        var deleted = await _admin.DeleteAsync($"{Base}/apps/inventory?purged={preview.GetProperty("purgedTotal").GetInt32()}");
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync() + (_app.Logs.Entries.LastOrDefault(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Error).Message ?? ""));
+
+        ConversionCount(Conversion).Should().Be(0);
+    }
+
+    /// <summary>#179：刪除夥伴（銷售）照既有規則：庫存開啟中被 appDependent 擋（既有的參照欄位、轉換阻擋照舊，不另加新阻擋）。</summary>
+    [Fact]
+    public async Task DeletePartner_WhileOwnerOpen_BlockedByAppDependentOnly_179()
+    {
+        await _sales.OpenAsync("sales");
+        await InventoryRig.OpenAsync(_admin, purchase: false);
+        (await _admin.PostAsJsonAsync($"{Base}/apps/sales/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var preview = await DeletePreviewAsync("sales");
+        preview.GetProperty("canDelete").GetBoolean().Should().BeFalse();
+        BlockerKinds(preview).Should().Contain("appDependent", preview.ToString());
+    }
 }

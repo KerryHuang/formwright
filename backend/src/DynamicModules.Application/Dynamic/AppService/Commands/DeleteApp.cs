@@ -42,6 +42,7 @@ public record DeleteAppResponse(List<string> Warnings);
 /// 刪除整個應用程式：必須先關閉（兩步是刻意的）。逐一用安全刪除的 DeletePlanner 重新判斷每個成員模組
 /// （沒有未軟刪除的記錄、沒有被應用程式外部引用；成員之間互相引用視為內部），再加上沒有開啟中的應用程式依賴它。
 /// 它的報表若還在儀表板卡片上也不行。任一不成立整個回 409 並列出原因，什麼都不刪。不刪套件開啟時新建的群組（它們可能已有成員與其他授權）。
+/// 它的整合宣告的轉換一起刪，掛在夥伴模組上也不擋（#179）。
 /// 共用主檔（設計 §7）：貢獻的欄位參照自己模組的連同值清除、其他有值的停用並記成孤兒、沒值的刪掉；自己擁有、目標是主檔的轉換與事件一起刪；
 /// 貢獻欄位被外部引用就 409。主檔本身只有沒有任何使用者時才能刪。刪完重算主檔狀態與權限。
 /// </summary>
@@ -51,7 +52,7 @@ public class DeleteAppHandler(
     Integrations.IntegrationReconciler integrations, ISharedMasterRepository shared, IDeletionRepository deletion,
     SharedMasters.MasterLifecycle lifecycle, ICurrentUser user, Common.Time.IBusinessTime time, ITaskRuleRepository taskRules,
     OpsService.RulePause.RulePauseCleanup rulePause, DynamicModules.Application.Common.RequestLocale requestLocale,
-    Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions)
+    Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions, IConversionRepository conversions)
     : IRequestHandler<DeleteAppRequest, ServiceResult>
 {
     public const string DependentKind = "appDependent";
@@ -92,6 +93,10 @@ public class DeleteAppHandler(
         // 先提交：之後的模組清除在清除許可內 SaveChanges，只准刪除，待寫入的欄位權限會被拒
         await uow.CommitAsync(ct);
         foreach (var id in moduleIds) await remover.RemoveAsync(id, ct);
+        // 整合宣告的轉換跟著擁有者移除（#179）：碰到成員模組的已由 ModuleRemover 移除，只掛在其他模組之間的在這裡補刪
+        foreach (var key in inventory.OwnedConversionKeys)
+            if (await conversions.GetByKeyAsync(key, ct) is { } conversion) conversions.Remove(conversion);
+        await uow.CommitAsync(ct);
         await integrations.ReconcileAsync(ct);
 
         // 權限重算要在對照列與來源記錄隨應用程式刪除之後（設計 §15.1 實作注意）；主檔狀態跟著閉包走

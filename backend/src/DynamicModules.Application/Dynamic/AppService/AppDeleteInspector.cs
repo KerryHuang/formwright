@@ -12,6 +12,9 @@ public sealed record AppDeleteInventory(
     DeleteAppCheck Check, IReadOnlyList<Module> Members, AppBindings Bindings, IReadOnlyList<Module> MasterModules, IReadOnlyList<AppMasterUse> Uses)
 {
     internal IReadOnlyList<AppDeleteContribution> Contributions { get; init; } = [];
+
+    /// <summary>它的整合宣告的轉換代號（#179）：刪除時一起移除。</summary>
+    internal IReadOnlySet<string> OwnedConversionKeys { get; init; } = new HashSet<string>();
 }
 
 /// <summary>一個貢獻欄位要怎麼處理。</summary>
@@ -51,7 +54,12 @@ public sealed class AppDeleteInspector(
                 foreach (var member in master.Modules)
                     if (await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is { } mm) masterModules.Add(mm);
         var contributions = await ContributionsAsync(bindings, masterModules, keys, ct);
-        var scope = new AppDeleteScope(masterModules.Select(m => m.Key).ToHashSet(), contributions.Select(c => c.Field.Id).ToHashSet());
+        var owned = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id)
+            .SelectMany(r => Integrations.IntegrationItems.Parse(r.ItemsJson).Conversions).ToHashSet(StringComparer.Ordinal);
+        var scope = new AppDeleteScope(masterModules.Select(m => m.Key).ToHashSet(), contributions.Select(c => c.Field.Id).ToHashSet())
+        {
+            OwnedConversionKeys = owned
+        };
 
         // 應用程式自己的報表（AppReport）不算外部引用：它們跟著一起刪
         var ownReportIds = app.Reports.Select(r => r.ReportId).ToHashSet();
@@ -94,7 +102,7 @@ public sealed class AppDeleteInspector(
         var check = new DeleteAppCheck(blockers.Count == 0, blockers.DistinctBy(b => (b.Kind, b.ModuleKey, b.Id, b.Name, b.ReportName)).ToList(), purge,
             cleared, records + cleared, List(contributions.Where(c => c.Fate == ContributionFate.Purge)),
             List(contributions.Where(c => c.Fate == ContributionFate.Orphan)), ownReports);
-        return new AppDeleteInventory(check, members, bindings, masterModules, uses) { Contributions = contributions };
+        return new AppDeleteInventory(check, members, bindings, masterModules, uses) { Contributions = contributions, OwnedConversionKeys = owned };
     }
 
     /// <summary>
