@@ -575,6 +575,15 @@ public class ConversionTolerancePackageTests : IDisposable
         ExportedLines(await ExportAsync(app), integration).ContainsKey("tolerancePercent").Should().BeFalse("比例 0 不寫出（D-11）");
     }
 
+    [Fact]
+    public async Task Tol16_UninstalledIntegration_DeclaredZero_NotExported()
+    {
+        // 審查建議（codex 第一輪）：夥伴沒開、整合未安裝時照宣告匯出，宣告的 0 也不寫出（D-11）
+        await ImportOkAsync(IntegrationPackage(percent: "0"));
+        await OpenAsync(P.Owner);
+        ExportedLines(await ExportAsync(P.Owner), integration: true).ContainsKey("tolerancePercent").Should().BeFalse("比例 0 不寫出（D-11）");
+    }
+
     [Theory]
     [InlineData("101")]
     [InlineData("2.555")]

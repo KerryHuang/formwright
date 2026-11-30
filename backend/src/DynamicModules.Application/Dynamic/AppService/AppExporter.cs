@@ -569,10 +569,9 @@ public sealed partial class AppExporter(
         return result;
     }
 
-    /// <param name="masterTargets">應用程式用到的主檔模組 Id → 主檔符號：目標是它們的轉換照樣匯出（§4.5），來源仍必須是成員。</param>
     /// <summary>
-    /// 整合段照開啟時存的宣告匯出；唯一照現值的是整合轉換的允許超轉比例（超轉容許設計 D-08、D-11：比例屬於客戶，大於 0 才寫出）。
-    /// 沒安裝（<paramref name="installed"/> 沒有登記）或已刪除的轉換保留宣告值。
+    /// 整合段照開啟時存的宣告匯出；唯一照現值的是整合轉換的允許超轉比例（超轉容許設計 D-08：比例屬於客戶）。
+    /// 沒安裝（<paramref name="installed"/> 沒有登記）或已刪除的轉換用宣告值；兩種來源都只在大於 0 時寫出（D-11）。
     /// </summary>
     private async Task<List<AppIntegrationDecl>> ExportIntegrationsAsync(App app, IReadOnlySet<string> installed, CancellationToken ct)
     {
@@ -586,13 +585,23 @@ public sealed partial class AppExporter(
             }
             var current = new List<AppConversion>();
             foreach (var c in list)
-                current.Add(c.Lines is { } lines && installed.Contains(c.Code) && await conversions.GetByKeyAsync(c.Code, ct) is { } stored
-                    ? c with { Lines = lines with { TolerancePercent = stored.Definition.Lines?.TolerancePercent is > 0 and var p ? p : null } }
-                    : c);
+            {
+                if (c.Lines is not { } lines)
+                {
+                    current.Add(c);
+                    continue;
+                }
+                var percent = installed.Contains(c.Code) && await conversions.GetByKeyAsync(c.Code, ct) is { } stored
+                    ? stored.Definition.Lines?.TolerancePercent
+                    : lines.TolerancePercent;
+                current.Add(c with { Lines = lines with { TolerancePercent = percent > 0 ? percent : null } });
+            }
             result.Add(decl with { Conversions = current });
         }
         return result;
     }
+
+    /// <param name="masterTargets">應用程式用到的主檔模組 Id → 主檔符號：目標是它們的轉換照樣匯出（§4.5），來源仍必須是成員。</param>
 
     private async Task<List<AppConversion>> ExportConversionsAsync(
         List<Module> members, Dictionary<long, string> codeOf, IReadOnlyDictionary<long, string> masterTargets,
