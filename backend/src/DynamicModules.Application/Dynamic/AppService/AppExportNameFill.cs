@@ -3,6 +3,7 @@ using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Approvals;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Localization;
 using DynamicModules.Domain.ValueObjects;
 
@@ -10,8 +11,9 @@ namespace DynamicModules.Application.Dynamic.AppService;
 
 /// <summary>
 /// 套件格式要求每個名稱都有繁中（<see cref="AppPackageValidator"/>），必填語系不含繁中時建的名稱可能沒有：匯出時用退回鏈的值補成繁中、
-/// 其他語系照留，並依種類各列一條警告（#128，使用者裁決 2026-11-26）。只用在下載的套件；升級比對的現況與主檔合併照資料庫原樣。
-/// 選填的文字（說明、規則訊息、檢查訊息、連線標籤、通知內文）不補；整合宣告是匯入時驗過的原文，不改。
+/// 其他語系照留，並依種類各列一條警告（#128，使用者裁決 2026-11-26）。驗證規則訊息與有字的必填規則訊息格式上也要有繁中，同樣處理（#181）。
+/// 只用在下載的套件；升級比對的現況與主檔合併照資料庫原樣。
+/// 其餘選填的文字（說明、其他種類的規則訊息、檢查訊息、連線標籤、通知內文）不補；整合宣告是匯入時驗過的原文，不改。
 /// </summary>
 public static class AppExportNameFill
 {
@@ -52,6 +54,12 @@ public static class AppExportNameFill
             Label = Fill(f.Label, MessageText.ExportNameFilledField, parent),
             Options = f.Options.Select(o => o with { Label = Fill(o.Label, MessageText.ExportNameFilledOption, Under(parent, f.Label)) }).ToList()
         };
+        TemplateRule Rule(TemplateRule r, string parent) =>
+            r.Kind is not (RuleKind.Validation or RuleKind.Required) || r.Message is not { } message ? r : r with
+            {
+                Message = Fill(message, MessageText.ExportNameFilledRuleMessage, parent,
+                    () => messages.Get(locale, MessageText.ExportRuleMessageTooManyLocales, $"{parent} / {Shown(message)}", I18nNameRules.MaxLocales))
+            };
         TemplateModule Module(TemplateModule m) => m with
         {
             Name = Fill(m.Name, MessageText.ExportNameFilledModule),
@@ -61,7 +69,8 @@ public static class AppExportNameFill
                 Label = Fill(b.Label, MessageText.ExportNameFilledBlock, Shown(m.Name)),
                 Fields = b.Fields.Select(f => Field(f, Shown(m.Name))).ToList()
             }).ToList(),
-            Views = m.Views.Select(v => v with { Name = Fill(v.Name, MessageText.ExportNameFilledView, Shown(m.Name)) }).ToList()
+            Views = m.Views.Select(v => v with { Name = Fill(v.Name, MessageText.ExportNameFilledView, Shown(m.Name)) }).ToList(),
+            Rules = m.Rules.Select(r => Rule(r, Shown(m.Name))).ToList()
         };
         AppPackageReport Report(AppPackageReport r) => r with
         {

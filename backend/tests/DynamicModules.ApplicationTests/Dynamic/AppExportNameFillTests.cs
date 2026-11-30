@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
 using Xunit;
@@ -90,6 +91,25 @@ public class AppExportNameFillTests
         JsonSerializer.Serialize(result.Package, TemplateJson.Options).Should().Be(JsonSerializer.Serialize(original, TemplateJson.Options));
     }
 
+    [Theory]
+    [InlineData("quality", RuleKind.Required)]
+    [InlineData("sales", RuleKind.Validation)]
+    public void RuleMessages_AreFilled_AndListedAsRuleMessages(string id, RuleKind kind)
+    {
+        var original = BuiltIns.Value.Single(p => p.Manifest.Id == id);
+        static List<TemplateRule> Worded(AppPackageData p) => p.Modules.SelectMany(m => m.Rules)
+            .Where(r => r.Kind is RuleKind.Validation or RuleKind.Required && r.Message?.HasAnyText() == true).ToList();
+        var expected = Worded(original).Select(r => r.Message!.Values["zh-TW"]).ToList();
+        Worded(original).Select(r => r.Kind).Should().Contain(kind);
+
+        var result = Fill(ViOnly(original));
+
+        Worded(result.Package).Select(r => r.Message!.Values["zh-TW"]).Should().Equal(expected);
+        var names = result.Fills.Should().ContainSingle(g => g.Kind == "RuleMessage").Which.Names;
+        foreach (var text in expected) names.Should().Contain(n => n.EndsWith($" / {text}"));
+        result.Warnings.Should().ContainSingle(w => w.Contains(names[0]));
+    }
+
     /// <summary>更新頁的補值清單用 ui.json 的 apps.exportFill.kind.&lt;種類&gt; 當分類標題，四語每一種都要有。</summary>
     [Fact]
     public void EveryFillKind_HasALabelInEveryBuiltInLanguage()
@@ -119,5 +139,21 @@ public class AppExportNameFillTests
         var p = original with { Manifest = original.Manifest with { Name = name } };
 
         Fill(p).Errors.Should().ContainSingle().Which.Should().Contain(I18nNameRules.MaxLocales.ToString());
+    }
+
+    [Fact]
+    public void RuleMessageAtMaxLocalesWithoutZhTw_IsAnError_ThatSaysRuleMessage()
+    {
+        var original = BuiltIns.Value.Single(p => p.Manifest.Id == "quality");
+        var message = new I18nText(Enumerable.Range(0, I18nNameRules.MaxLocales)
+            .Select(i => KeyValuePair.Create($"x{(char)('a' + i / 26)}{(char)('a' + i % 26)}", "n")));
+        var module = original.Modules.First(m => m.Rules.Any(r => r.Kind == RuleKind.Required));
+        var changed = module with
+        {
+            Rules = module.Rules.Select(r => r.Kind == RuleKind.Required ? r with { Message = message } : r).ToList()
+        };
+        var p = original with { Modules = original.Modules.Select(m => m == module ? changed : m).ToList() };
+
+        Fill(p).Errors.Should().NotBeEmpty().And.OnlyContain(e => e.Contains("Thông báo quy tắc") && e.Contains(I18nNameRules.MaxLocales.ToString()));
     }
 }

@@ -130,6 +130,7 @@ public static class MessageText
         ExportReportNameTooManyLocales = nameof(ExportReportNameTooManyLocales), ExportMeasureLabelTooManyLocales = nameof(ExportMeasureLabelTooManyLocales),
         // 匯出套件時缺繁中的名稱補值（#128）
         ExportNameTooManyLocales = nameof(ExportNameTooManyLocales), ExportNameFilledApp = nameof(ExportNameFilledApp), ExportNameFilledGroup = nameof(ExportNameFilledGroup), ExportNameFilledModule = nameof(ExportNameFilledModule), ExportNameFilledSection = nameof(ExportNameFilledSection), ExportNameFilledBlock = nameof(ExportNameFilledBlock), ExportNameFilledField = nameof(ExportNameFilledField), ExportNameFilledOption = nameof(ExportNameFilledOption), ExportNameFilledView = nameof(ExportNameFilledView), ExportNameFilledReport = nameof(ExportNameFilledReport), ExportNameFilledMeasure = nameof(ExportNameFilledMeasure), ExportNameFilledConversion = nameof(ExportNameFilledConversion), ExportNameFilledPrintTemplate = nameof(ExportNameFilledPrintTemplate), ExportNameFilledEvent = nameof(ExportNameFilledEvent), ExportNameFilledCheck = nameof(ExportNameFilledCheck), ExportNameFilledTaskRule = nameof(ExportNameFilledTaskRule), ExportNameFilledTaskTitle = nameof(ExportNameFilledTaskTitle), ExportNameFilledApprovalFlow = nameof(ExportNameFilledApprovalFlow), ExportNameFilledApprovalNode = nameof(ExportNameFilledApprovalNode), ExportNameFilledNotifyTitle = nameof(ExportNameFilledNotifyTitle),
+        ExportNameFilledRuleMessage = nameof(ExportNameFilledRuleMessage), ExportRuleMessageTooManyLocales = nameof(ExportRuleMessageTooManyLocales),
         // 模組選單分區（名稱多語設計 §9 第 4 點；模組設計器其餘驗證訊息仍是字面值）
         ModuleSectionZhRequired = nameof(ModuleSectionZhRequired),
         // 自動動作在解鎖前改簽核鎖定欄位的提醒（#5）
@@ -858,6 +859,14 @@ public static class MessageText
             "These approval notification title names have no Traditional Chinese. The exported package filled it in with text from another language: {0}",
             "ชื่อหัวเรื่องการแจ้งเตือนการอนุมัติต่อไปนี้ไม่มีภาษาจีนตัวเต็ม แพ็กเกจที่ส่งออกได้เติมด้วยข้อความจากภาษาอื่น: {0}",
             "Các tên tiêu đề thông báo phê duyệt sau chưa có tiếng Trung phồn thể. Gói xuất ra đã điền bằng chữ của ngôn ngữ khác: {0}"),
+        [ExportNameFilledRuleMessage] = ("以下規則訊息缺繁體中文，匯出的積木包已用其他語系的文字補上：{0}",
+            "These rule messages have no Traditional Chinese. The exported package filled it in with text from another language: {0}",
+            "ข้อความของกฎต่อไปนี้ไม่มีภาษาจีนตัวเต็ม แพ็กเกจที่ส่งออกได้เติมด้วยข้อความจากภาษาอื่น: {0}",
+            "Các thông báo quy tắc sau chưa có tiếng Trung phồn thể. Gói xuất ra đã điền bằng chữ của ngôn ngữ khác: {0}"),
+        [ExportRuleMessageTooManyLocales] = ("規則訊息「{0}」已有 {1} 個語系但沒有繁中，匯出要補上繁中會超過 {1} 個語系的上限，請先補上繁中或刪掉一個語系",
+            "The rule message \"{0}\" already has {1} languages but no Traditional Chinese. Exporting must add Traditional Chinese, which would exceed the limit of {1} languages. Add Traditional Chinese or remove a language first",
+            "ข้อความของกฎ \"{0}\" มีครบ {1} ภาษาแล้วแต่ไม่มีภาษาจีนตัวเต็ม การส่งออกต้องเพิ่มภาษาจีนตัวเต็มซึ่งจะเกินขีดจำกัด {1} ภาษา โปรดเพิ่มภาษาจีนตัวเต็มหรือลบภาษาหนึ่งออกก่อน",
+            "Thông báo quy tắc \"{0}\" đã có {1} ngôn ngữ nhưng không có tiếng Trung phồn thể. Khi xuất phải thêm tiếng Trung phồn thể, vượt quá giới hạn {1} ngôn ngữ. Hãy thêm tiếng Trung phồn thể hoặc xóa bớt một ngôn ngữ trước"),
         [ModuleSectionZhRequired] = ("選單分區有其他語系時必須有繁體中文", "The menu section must have Traditional Chinese when other languages are filled in",
             "เมื่อกรอกส่วนเมนูในภาษาอื่น ต้องมีภาษาจีนตัวเต็มด้วย", "Khi nhập phần menu bằng ngôn ngữ khác, phải có tiếng Trung phồn thể"),
         [TaskGanttNameRequired] = ("甘特圖名稱必填", "Gantt chart name is required", "ต้องระบุชื่อแผนภูมิแกนต์", "Tên biểu đồ Gantt là bắt buộc"),

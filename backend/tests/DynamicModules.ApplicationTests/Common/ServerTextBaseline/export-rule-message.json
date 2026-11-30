@@ -1,0 +1,14 @@
+{
+  "ExportNameFilledRuleMessage": {
+    "zh-TW": "以下規則訊息缺繁體中文，匯出的積木包已用其他語系的文字補上：{0}",
+    "en-US": "These rule messages have no Traditional Chinese. The exported package filled it in with text from another language: {0}",
+    "th": "ข้อความของกฎต่อไปนี้ไม่มีภาษาจีนตัวเต็ม แพ็กเกจที่ส่งออกได้เติมด้วยข้อความจากภาษาอื่น: {0}",
+    "vi": "Các thông báo quy tắc sau chưa có tiếng Trung phồn thể. Gói xuất ra đã điền bằng chữ của ngôn ngữ khác: {0}"
+  },
+  "ExportRuleMessageTooManyLocales": {
+    "zh-TW": "規則訊息「{0}」已有 {1} 個語系但沒有繁中，匯出要補上繁中會超過 {1} 個語系的上限，請先補上繁中或刪掉一個語系",
+    "en-US": "The rule message \"{0}\" already has {1} languages but no Traditional Chinese. Exporting must add Traditional Chinese, which would exceed the limit of {1} languages. Add Traditional Chinese or remove a language first",
+    "th": "ข้อความของกฎ \"{0}\" มีครบ {1} ภาษาแล้วแต่ไม่มีภาษาจีนตัวเต็ม การส่งออกต้องเพิ่มภาษาจีนตัวเต็มซึ่งจะเกินขีดจำกัด {1} ภาษา โปรดเพิ่มภาษาจีนตัวเต็มหรือลบภาษาหนึ่งออกก่อน",
+    "vi": "Thông báo quy tắc \"{0}\" đã có {1} ngôn ngữ nhưng không có tiếng Trung phồn thể. Khi xuất phải thêm tiếng Trung phồn thể, vượt quá giới hạn {1} ngôn ngữ. Hãy thêm tiếng Trung phồn thể hoặc xóa bớt một ngôn ngữ trước"
+  }
+}
