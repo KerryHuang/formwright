@@ -122,6 +122,18 @@ describe('UsersPage', () => {
     expect((q('user-id') as HTMLInputElement).value).toBe('sales01');
   });
 
+  // #177：英文群組名與部門路徑很長，表格儲存格不換行時 1366 寬要橫捲
+  it('1366 wide: table cells and headers may wrap; the account id stays on one line and email keeps a readable width', async () => {
+    await mountPage([user('sales01', { groupIds: [1], departmentId: 2, email: 'sales01@example.com' })], 1366);
+    const row = q('user-row-sales01')!;
+    expect(document.body.querySelector('.q-table--no-wrap')).toBeNull();
+    const cells = [...row.querySelectorAll('td')] as HTMLElement[];
+    expect(cells[0]!.style.whiteSpace).toBe('nowrap');
+    const email = cells.find((c) => c.textContent!.includes('@'))!;
+    expect(email.style.overflowWrap).toBe('anywhere');
+    expect(email.style.minWidth).toBe('10em');
+  });
+
   it('820 wide (tablet): cards too, so the actions are reachable without horizontal scrolling (au1a walkthrough G1)', async () => {
     await mountPage(USERS, 820);
     expect(document.body.querySelector('[data-testid^="user-row-"]')).toBeNull();
