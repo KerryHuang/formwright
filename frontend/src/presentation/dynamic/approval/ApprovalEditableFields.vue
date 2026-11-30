@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { toTypedSchema } from '@vee-validate/zod';
 import { useForm } from 'vee-validate';
-import { computed, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DynamicRecord, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
 import { buildZodSchema } from 'src/presentation/dynamic/build-zod-schema';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
+import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
 import { changedValues } from './approval-actions';
 
@@ -18,15 +19,24 @@ const fields = computed<SchemaField[]>(() => {
   return props.keys.flatMap((k) => all.get(k) ?? []);
 });
 const initial = Object.fromEntries(fields.value.map((f) => [f.key, props.record.values[f.key] ?? null]));
+// Declared before useForm so the schema computed can read it; filled right after.
+const formValues = ref<Record<string, unknown>>(initial);
+// Rules are judged on the whole schema and record (a condition may look at a field this stage cannot edit). Only their
+// required message is used: the server validates on save and decides what else blocks the approval.
+const requiredMessages = computed(() => ruleStateOf(
+  props.schema, { ...props.record.values, ...formValues.value }, props.record.values, { skipComputed: true },
+).requiredMessages);
 const { values, validate, setErrors, setFieldValue } = useForm({
   validationSchema: computed(() => ({
     ...toTypedSchema(buildZodSchema(
-      { ...props.schema, blocks: [{ id: 0, label: {}, collapsed: false, columns: 1, fields: fields.value }] }, 'edit', props.record, undefined, { locale: locale.value, t },
+      { ...props.schema, blocks: [{ id: 0, label: {}, collapsed: false, columns: 1, fields: fields.value }] }, 'edit', props.record, undefined,
+      { locale: locale.value, t, requiredMessages: requiredMessages.value },
     )),
     cast: (v: unknown) => v,
   })),
   initialValues: initial,
 });
+watch(values, (v) => { formValues.value = { ...(v as Record<string, unknown>) }; }, { deep: true, immediate: true });
 const bound = useDialogParents(
   () => fields.value, values as Record<string, unknown>, (k, v) => setFieldValue(k, v), (k) => props.record.values[k],
 );
