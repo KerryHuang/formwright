@@ -1208,6 +1208,20 @@ describe('ModuleEditorPage', () => {
       w.unmount();
     });
 
+    // 複審必修：打字後又改回原值，離開欄位不觸發 change；之後的重抓仍要跟著伺服器
+    it.each(drafts)('%s打字後改回原值：不算草稿，別的存檔引發重抓時跟著伺服器', async (_label, selector, changed) => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      const original = valueOf(w, selector);
+      await typeOnly(w, selector, '打到一半');
+      await typeOnly(w, selector, original);
+      api.getModule.mockResolvedValue({ ...detail, ...changed });
+      w.getComponent(IconSelect).vm.$emit('update:modelValue', 'settings');
+      await flushPromises();
+      expect(valueOf(w, selector)).toBe('別人改的');
+      w.unmount();
+    });
+
     it('離頁後才逾時：照樣通知，不另跳網路失敗', async () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();

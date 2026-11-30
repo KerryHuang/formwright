@@ -290,8 +290,9 @@ function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?:
 /**
  * 有自己輸入草稿的設定（分區、標題樣板）。正在輸入、還沒離開欄位送出的草稿，重抓不蓋掉；其餘跟著伺服器值。
  * 伺服器值沒變時重抓不會帶動草稿，逾時後要用 `restoreUnlessEdited` 設回去。
+ * 打字後又改回伺服器的值不算草稿：離開欄位不觸發 change，不這樣判斷會一直擋住之後的重抓（#162 複審）。
  */
-function settingDraft<T>(server: () => unknown, copy: () => T) {
+function settingDraft<T>(server: () => unknown, copy: () => T, same: (a: T, b: T) => boolean = (a, b) => JSON.stringify(a) === JSON.stringify(b)) {
   const value = ref(copy()) as Ref<T>;
   let edits = 0; // 使用者改過幾次
   let submittedAt = 0; // 最後一次送出（或確定不用送）時的 edits；兩者不同＝正在輸入
@@ -299,7 +300,7 @@ function settingDraft<T>(server: () => unknown, copy: () => T) {
   watch([() => mod.value?.key, server], ([key], [oldKey]) => { if (key !== oldKey || edits === submittedAt) restore(); });
   return {
     value,
-    edit(next: T) { edits += 1; value.value = next; },
+    edit(next: T) { edits += 1; value.value = next; if (same(next, copy())) submittedAt = edits; },
     /** 收下整理過的草稿準備送出；回傳這時的修改序號。 */
     submit(next: T) { value.value = next; submittedAt = edits; return edits; },
     /** 送出（序號 `since`）之後沒再改過，才設回伺服器值。 */
@@ -412,7 +413,8 @@ const settingsSummary = computed(() => [
   resolveI18n(mod.value?.section, locale.value),
 ].filter(Boolean).join(' · '));
 // Blank in every locale clears the section: PATCH clears a setting only when it is sent as null.
-const sectionSetting = settingDraft<I18nText>(() => mod.value?.section, () => ({ ...mod.value?.section }));
+const sectionSetting = settingDraft<I18nText>(() => mod.value?.section, () => ({ ...mod.value?.section }),
+  (a, b) => JSON.stringify(compactI18n(a)) === JSON.stringify(compactI18n(b)));
 const sectionDraft = sectionSetting.value;
 function saveSection() {
   const next = compactI18n(sectionDraft.value);
