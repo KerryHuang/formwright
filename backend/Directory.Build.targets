@@ -1,14 +1,14 @@
 <Project>
 
-  <!-- 內建應用程式套件：刪掉輸出目錄 apps/ 裡來源（backend/apps/）已不存在的 *.app.json，
-       讓增量建置和乾淨建置載到同一份積木包目錄（#182）。輸出沒有 apps/ 的專案不受影響。 -->
-  <Target Name="RemoveStaleAppPackages" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(OutDir)apps')">
+  <!-- 內建應用程式套件：輸出目錄 apps/ 每次建置都和來源（backend/apps/*.app.json）同步——整個目錄刪掉、再照來源檔名複製，
+       讓增量建置和乾淨建置載到同一份積木包目錄（#182）。輸出沒有 apps/ 的專案不受影響。
+       不逐檔判斷：MSBuild 的萬用字元展開、項目比對、分批與 Delete 工作都不分大小寫，大小寫敏感的系統上改名（crm → CRM）會殘留舊檔。 -->
+  <Target Name="SyncAppPackages" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(OutDir)apps')">
     <ItemGroup>
       <_FwAppSource Include="$(MSBuildThisFileDirectory)apps\*.app.json" />
-      <_FwAppOutput Include="$(OutDir)apps\*.app.json" />
-      <_FwAppStale Include="@(_FwAppOutput)" Exclude="@(_FwAppSource->'$(OutDir)apps\%(Filename)%(Extension)')" />
     </ItemGroup>
-    <Delete Files="@(_FwAppStale)" />
+    <RemoveDir Directories="$(OutDir)apps" />
+    <Copy SourceFiles="@(_FwAppSource)" DestinationFolder="$(OutDir)apps" />
   </Target>
 
 </Project>
