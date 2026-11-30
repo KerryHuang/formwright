@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using DynamicModules.ApplicationTests.Common;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
@@ -21,11 +22,9 @@ public class SqlitePoolClearingGuardTests
             .ToList();
         sources.Should().NotBeEmpty();
 
-        const string call = nameof(SqliteConnection.ClearAllPools) + "(";
-        var offenders = sources.SelectMany(path => File.ReadLines(Path.Combine(tests, path))
-            .Select((line, index) => (line, At: $"{path}:{index + 1}"))
-            .Where(x => !x.line.TrimStart().StartsWith("//") && x.line.Contains(call))
-            .Select(x => x.At));
+        // 整份檔案比對：方法名與括號之間可以有空白或換行
+        var call = new Regex(nameof(SqliteConnection.ClearAllPools) + @"\s*\(");
+        var offenders = sources.Where(path => call.IsMatch(File.ReadAllText(Path.Combine(tests, path))));
 
         offenders.Should().BeEmpty();
     }
