@@ -28,7 +28,7 @@
 - 品項、往來對象參照（D-10）：檢驗紀錄 `inspection.item`「品項」（`item/item`，選填、列表顯示、可篩選），`inspection.target` 改名「批號或單號」；品質異常 `quality.item`「品項」（`item/item`，選填、可篩選）、`quality.partner`「往來對象」（`partner/partner`，選填、可篩選）。
 - 依賴：設備保養 `requires.masters` 設備（`equipment`）；品質管理往來對象（`partner`）、品項（`item`）；設計案往來對象；生產只剩品項（含款式）；銷售不變。
 - 設備保養對設備主檔的貢獻（D-04）：區塊 `maintenance`「設備保養」，欄位 `lastCareDate`（日期，列表顯示、可篩選）、`cycleDays`（整數，**選填**）、`runHours`（整數，列表顯示、可篩選）。報修、保養的 `equipment` 參照 `{ kind: "module", app: "equipment", key: "equipment" }`，`onDelete` 預設 `restrict`。
-- 繁中可見文字逐字照設計與核心既有訊息：「此欄位必填」「完成日期不得早於報修日期」「還有其他資料參照這筆記錄，不能刪除」「結果是不合格或特採時，處置說明必填」「範本開啟後屬於你，不提供更新」「欄位「{0}」屬於已關閉的積木包「{1}」，不能修改」。第一句是核心訊息 `MessageText.Required`（必填規則沒有自己的訊息時出現），第二、第四句是積木包現行規則訊息，照搬不改；後兩句是核心訊息（凍結欄位要以看得到該欄位的人操作，否則是 `FrozenFieldHidden`）。
+- 繁中可見文字逐字照設計與核心既有訊息：「此欄位必填」「完成日期不得早於報修日期」「還有其他資料參照這筆記錄，不能刪除」「範本開啟後屬於你，不提供更新」「欄位「{0}」屬於已關閉的積木包「{1}」，不能修改」。第一句是核心訊息 `MessageText.Required`（必填規則一律回這句，不顯示規則自帶的訊息；2026-11-30 Task 2 查證，PB4-15 也是這句），第二句是積木包現行驗證規則訊息，照搬不改；後兩句是核心訊息（凍結欄位要以看得到該欄位的人操作，否則是 `FrozenFieldHidden`）。
 - Demo 對應（D-16、D-12a）：設備主檔 `steward→mis`；設備保養 `maint→maint`、`floor→floor`；品質管理 `qa→qa`、`reporter→floor`、`viewer→planner`；設計案 `sales→sales`、`manager→sales-manager`、`designer→design`；生產 `viewer→sales`、`floor→floor`、`qa→qa`、`planner→planner`。`DemoCatalog` 新增 `EquipmentMasterId = "equipment"`、`MaintenanceAppId = "maintenance"`、`QualityAppId = "quality"`、`DesignCaseAppId = "design-case"`，刪 `QualityInspectionAppId`；`AppIds` 順序：客戶開發、銷售、生產、採購、庫存、設備保養、品質管理、設計案、活動報名。`DemoContext` 新增 `Maintenance`、`Quality`、`DesignCase`（刪 `QualityInspection`）。
 - 正式程式不寫死積木包 id（宗旨檢查 6）；`DemoCatalog` 常數是唯一允許的地方。
 - 後端照 `.claude/rules/backend.md`、積木包照 `.claude/rules/app-packages.md`：改套件或種子前 grep 既有斷言（`AppCatalogChecks`、`SeedDataTests`、`Demo` 命名空間）。動 `backend/apps/*.app.json` 的 task 不並行（Task 1～5 依序）。
@@ -103,7 +103,7 @@
   - `Cause_NotFilteredByKind`（PB4-12 後端）：匯出的 `quality` 模組沒有 `optionFilter` 規則；不良原因選項代號＝`man`、`machine`、`cause-material`、`method`、`environment`、`cause-other`。
   - `Reporter_CannotPickCritical_DefectRateHidden`（PB4-13）：R 只在 `reporter`、A 只在 `qa`；R 送「重大」400 且筆數不變；R 送「一般」201，讀回沒有不良率欄位；A 送「重大」201。
   - `Reporter_SeesOwnGroupOnly`（PB4-14）：開啟時 `reporter` 對到 G1；開啟後以 `SaveModulePermissions`（讀出既有列再合併，照 `AdjustSalesOrderPermissionsAsync`）替 G2 加一列與 G1 相同的品質異常權限（讀＋新增、範圍本群組）；R1∈G1 建 Q-3；R2 列表沒有 Q-3、`GET` 404；R1 列表有 Q-3。
-  - `Inspection_FailWithoutResolution_Rejected`（PB4-15 後端）：結果不合格、處置說明空 → 400「結果是不合格或特採時，處置說明必填」；填「整批重工」201。
+  - `Inspection_FailWithoutResolution_Rejected`（PB4-15 後端）：結果不合格、處置說明空 → 400「此欄位必填」（處置說明欄位）；填「整批重工」201。
   - `Inspection_ItemFilter`（PB4-16 後端）：檢驗紀錄品項 A-100、批號或單號「L-0611」存檔；依品項篩選 A-100 結果含這筆；欄位標籤「批號或單號」。
   - `OldQualityInspection_NotInCatalog`（PB4-24 的 `quality-inspection` 部分）：目錄沒有 `quality-inspection`；`POST apps/packages/quality-inspection/preview` 404。
 - [ ] **Step 2:** 跑，確認失敗。
