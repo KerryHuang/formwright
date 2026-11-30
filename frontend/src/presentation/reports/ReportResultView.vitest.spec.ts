@@ -239,3 +239,39 @@ describe('ReportResultView 窄螢幕不撐寬整頁', () => {
     expect(rule('.report-result-meta')).toMatch(/overflow-wrap:\s*anywhere/);
   });
 });
+
+// #183：儀表板卡片（給 chartHeight 的緊湊版）窄，表格要能縮；報表頁與下鑽維持不換行、在容器內橫捲
+describe('ReportResultView 卡片內表格', () => {
+  const DETAIL: ReportResult = {
+    ...OK, groups: null, total: null, detailRows: [['甲客戶', 1234.5]],
+    columns: [{ key: 'f1', label: '客戶', role: 'field', valueType: 'text' }, { key: 'f2', label: '金額', role: 'field', valueType: 'number' }],
+  };
+  const mountCompact = (result: ReportResult) => {
+    const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+    return mount(ReportResultView, { props: { result, viz: 'table', chartHeight: '200px' }, global: { plugins: [[quasar.Quasar, { components: quasar }], i18n] } });
+  };
+  const classesOf = (w: ReturnType<typeof mount>, row: string) => has(w, row).findAll('td').map((c) => c.classes());
+
+  it('lets cells wrap in a card: text may break anywhere, numbers and dates stay on one line', () => {
+    const grouped = mountCompact(OK);
+    expect(has(grouped, 'report-group-table').find('.q-table--no-wrap').exists() || has(grouped, 'report-group-table').classes().includes('q-table--no-wrap')).toBe(false);
+    expect(classesOf(grouped, 'group-row-0')).toEqual([['report-cell-text'], ['report-cell-value'], ['report-cell-value']]);
+    expect(has(grouped, 'report-result').classes()).toContain('report-result--compact');
+    const detail = mountCompact(DETAIL);
+    expect(has(detail, 'report-detail-table').classes()).not.toContain('q-table--no-wrap');
+    expect(classesOf(detail, 'detail-row-0')).toEqual([['report-cell-text'], ['report-cell-value']]);
+  });
+
+  it('keeps the full-page tables on one line per cell', () => {
+    const w = mountView(OK);
+    expect(has(w, 'report-group-table').classes()).toContain('q-table--no-wrap');
+    expect(has(w, 'report-result').classes()).not.toContain('report-result--compact');
+    expect(has(mountView(DETAIL), 'report-detail-table').classes()).toContain('q-table--no-wrap');
+  });
+
+  it('styles apply only to the compact variant', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/presentation/reports/ReportResultView.vue'), 'utf8');
+    expect(source).toMatch(/\.report-result--compact \.report-cell-text\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    expect(source).toMatch(/\.report-result--compact \.report-cell-value\s*\{[^}]*white-space:\s*nowrap/);
+  });
+});

@@ -35,6 +35,9 @@ const showChart = computed(() => !!chartViz.value && hasGroups.value && measureC
 // 指標卡，或沒有分組也沒有明細時只剩總計可看
 const showIndicator = computed(() => measureCols.value.length > 0 && (props.viz === 'indicator' || (!hasGroups.value && !hasDetail.value)));
 const showGroupTable = computed(() => hasGroups.value && !showChart.value && !showIndicator.value);
+// 儀表板卡片（給了 chartHeight）很窄：表格可換行，只有文字欄能斷在任何位置，數字與日期不拆行（#183）
+const compact = computed(() => props.chartHeight !== undefined);
+const cellClass = (c: ReportColumn | undefined) => (!c || c.valueType === 'text' ? 'report-cell-text' : 'report-cell-value');
 const fmt = (v: string | number | null | undefined, c: ReportColumn) => formatValue(v, c.valueType, locale.value, c.decimals);
 const range = computed(() => props.result.appliedRange);
 // 儀表板卡片才有累計占比
@@ -43,7 +46,7 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
 </script>
 
 <template>
-  <div class="column q-gutter-y-sm report-result" data-testid="report-result">
+  <div class="column q-gutter-y-sm report-result" :class="{ 'report-result--compact': compact }" data-testid="report-result">
     <div v-if="result.state !== 'ok' && result.state !== 'empty'" class="text-negative" :data-testid="`state-${result.state}`">
       {{ stateText }}
     </div>
@@ -72,7 +75,7 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
           </div>
         </template>
         <div v-else-if="showGroupTable" class="report-table-scroll">
-          <q-markup-table flat bordered dense data-testid="report-group-table">
+          <q-markup-table flat bordered dense :wrap-cells="compact" data-testid="report-group-table">
             <thead>
               <tr>
                 <th v-for="c in [...groupCols, ...measureCols]" :key="c.key" class="text-left">{{ c.label }}</th>
@@ -83,12 +86,12 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
                 v-for="(g, i) in groups" :key="i" :class="{ 'row-clickable': drillable }" :data-testid="`group-row-${i}`"
                 @click="drillable && emit('drill', g.groupKeys)"
               >
-                <td v-for="(c, ci) in groupCols" :key="c.key">{{ g.groupLabels[ci] }}</td>
-                <td v-for="m in measureCols" :key="m.key">{{ fmt(g.values[m.key], m) }}</td>
+                <td v-for="(c, ci) in groupCols" :key="c.key" :class="cellClass(c)">{{ g.groupLabels[ci] }}</td>
+                <td v-for="m in measureCols" :key="m.key" :class="cellClass(m)">{{ fmt(g.values[m.key], m) }}</td>
               </tr>
               <tr v-if="result.total" class="text-weight-bold" data-testid="total-row">
                 <td :colspan="Math.max(groupCols.length, 1)">{{ t('reports.total') }}</td>
-                <td v-for="m in measureCols" :key="m.key">{{ fmt(result.total[m.key], m) }}</td>
+                <td v-for="m in measureCols" :key="m.key" :class="cellClass(m)">{{ fmt(result.total[m.key], m) }}</td>
               </tr>
             </tbody>
           </q-markup-table>
@@ -97,7 +100,7 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
           {{ t('reports.detailTruncated', { shown: countText(result.detailRows?.length), total: countText(result.detailTotal) }) }}
         </div>
         <div v-if="hasDetail" class="report-table-scroll">
-          <q-markup-table flat bordered dense data-testid="report-detail-table">
+          <q-markup-table flat bordered dense :wrap-cells="compact" data-testid="report-detail-table">
             <thead>
               <tr>
                 <th v-for="c in fieldCols" :key="c.key" class="text-left">{{ c.label }}</th>
@@ -111,7 +114,7 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
                 @click="taskIdAt(ri) !== null && emit('openTask', taskIdAt(ri)!)"
                 @keydown.enter.prevent="taskIdAt(ri) !== null && emit('openTask', taskIdAt(ri)!)"
               >
-                <td v-for="(c, ci) in fieldCols" :key="c.key">{{ fmt(row[ci], c) }}</td>
+                <td v-for="(c, ci) in fieldCols" :key="c.key" :class="cellClass(c)">{{ fmt(row[ci], c) }}</td>
                 <td v-if="hasTaskLinks" class="task-link-col text-right">
                   <q-icon v-if="taskIdAt(ri) !== null" name="chevron_right" color="muted" aria-hidden="true" data-testid="task-chevron" />
                 </td>
@@ -133,4 +136,6 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
 .report-result { min-width: 0; }
 .report-result-meta { overflow-wrap: anywhere; }
 .report-table-scroll { overflow-x: auto; max-width: 100%; }
+.report-result--compact .report-cell-text { overflow-wrap: anywhere; }
+.report-result--compact .report-cell-value { white-space: nowrap; }
 </style>
