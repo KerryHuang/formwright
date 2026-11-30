@@ -24,8 +24,9 @@ public static class FieldRules
     public const string AutoNumberFormatError = "自動編號格式不正確";
     public const string ResultTypeError = "結果型別必須是 number、currency 或 date";
 
-    /// <summary>公式欄位可用的結果型別（設計器與套件驗證共用的單一來源）。</summary>
-    public static bool IsFormulaResultType(string? resultType) => resultType is "number" or "currency" or "date";
+    /// <summary>公式欄位可用的結果型別（設計器與套件驗證共用）；和前端清單一起比對 shared/formula-result-types.json。</summary>
+    public static readonly IReadOnlyList<string> FormulaResultTypes = ["number", "currency", "date"];
+    public static bool IsFormulaResultType(string? resultType) => resultType is not null && FormulaResultTypes.Contains(resultType);
     /// <summary>小數位數的技術上限（索引換算與顯示格式）；欄位 Scale 與報表量值的小數位數共用。</summary>
     public const int MaxScale = 6;
     public const string ScaleError = "小數位數只適用數值欄位，範圍 0 到 6";

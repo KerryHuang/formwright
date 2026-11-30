@@ -47,6 +47,10 @@ export interface UploadedAttachment extends AttachmentFile {
   rowVersion: string;
 }
 
+/** 公式欄位可用的結果型別；和後端清單一起比對 shared/formula-result-types.json。 */
+export const FORMULA_RESULT_TYPES = ['number', 'currency', 'date'] as const;
+export type FormulaResultType = (typeof FORMULA_RESULT_TYPES)[number];
+
 export interface FieldConfig {
   required: boolean;
   readOnly: boolean;
@@ -55,7 +59,7 @@ export interface FieldConfig {
   scale?: number;
   /** formula: expression with `{<fieldId>}` references. */
   formula?: string;
-  resultType?: 'number' | 'currency' | 'date';
+  resultType?: FormulaResultType;
   /** autonumber: e.g. REP-{yyyyMM}-{0000}. */
   format?: string;
   defaultValue?: unknown;

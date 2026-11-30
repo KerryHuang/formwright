@@ -11,6 +11,7 @@ import { pruneCondition } from 'src/domain/dynamic/condition';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { supportsFilter, supportsSort } from 'src/domain/dynamic/field-capabilities';
 import type { ConditionNode, DesignerField, FieldConfig, FieldType, I18nText, SchemaField, ModuleDetail } from 'src/domain/dynamic/types';
+import { FORMULA_RESULT_TYPES } from 'src/domain/dynamic/types';
 import ConditionEditor from 'src/presentation/dynamic/list/ConditionEditor.vue';
 import { isFullWidth } from 'src/presentation/dynamic/form-layout';
 import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
@@ -170,8 +171,7 @@ const entry = computed(() => fieldTypeRegistry[form.type]);
 /** QInput emits '' when cleared (and `.number` keeps it); treat that and NaN as "not set". */
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-const RESULT_TYPES = ['number', 'currency', 'date'] as const;
-const resultTypeOptions = computed(() => RESULT_TYPES.map((v) => ({ value: v, label: t(`designer.formula.resultTypes.${v}`) })));
+const resultTypeOptions = computed(() => FORMULA_RESULT_TYPES.map((v) => ({ value: v, label: t(`designer.formula.resultTypes.${v}`) })));
 
 // Fields a formula may reference: numbers, dates and formulas of those result types (datetime and text cannot).
 const moduleDetail = useModuleDetail(toRef(props, 'moduleKey'));
