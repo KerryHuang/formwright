@@ -126,6 +126,12 @@ public class QualityPackageTests : IDisposable
         var values = (await _rig.GetAsync(R.Id(issue))).GetProperty("values");
         values.GetProperty(k["工令"]).GetInt64().Should().Be(wo);
         values.GetProperty(k["訂單"]).GetInt64().Should().Be(order);
+        // PB4-09：工令顯示 WO-A 的單號（參照標題是工令號）
+        var woNo = (await _rig.GetAsync(wo)).GetProperty("values").GetProperty((await _rig.KeysAsync(R.Workorder))["工令號"]).GetString();
+        woNo.Should().StartWith("WO-");
+        var woRef = (await _rig.GetAsync(R.Id(issue))).GetProperty("references").GetProperty(k["工令"]);
+        woRef.GetProperty("state").GetString().Should().NotBe("restricted");
+        woRef.GetProperty("title").GetString().Should().Be(woNo);
         (await _rig.RelatedTabsAsync(wo)).Should().Contain(("品質異常", "工令"));
         (await _rig.RelatedTabsAsync(order)).Should().Contain(("品質異常", "訂單"));
         var related = await R.OkAsync(await Admin.GetAsync($"{Base}/records/{wo}/related"), HttpStatusCode.OK);
@@ -133,6 +139,33 @@ public class QualityPackageTests : IDisposable
         var list = await R.OkAsync(await Admin.GetAsync(
             $"{Base}/records/{wo}/related/{tab.GetProperty("fieldId").GetInt64()}/paged?page=1&size=20"), HttpStatusCode.OK);
         list.GetProperty("items").EnumerateArray().Select(R.Id).Should().Equal(R.Id(issue));
+    }
+
+    [Fact]
+    public async Task QualityFirst_ThenProduction_WorkOrderFieldAndReverseTab()
+    {
+        // 設計開關組合「只開品質管理 → 再開生產」：整合由等待轉啟用時才建工令欄位，工令頁出現反向分頁
+        await _rig.OpenAsync("quality");
+        _rig.IntegrationStatusOf("quality", "fromProduction").Should().Be(IntegrationStatus.Waiting);
+        (await LabelsAsync(Quality)).Should().NotContain("工令");
+
+        await _rig.OpenAsync("production");
+
+        _rig.IntegrationStatusOf("quality", "fromProduction").Should().Be(IntegrationStatus.Active);
+        _rig.IntegrationStatusOf("quality", "fromSales").Should().Be(IntegrationStatus.Waiting, "銷售沒開");
+        var labels = await LabelsAsync(Quality);
+        labels.Should().Contain("工令").And.NotContain("訂單");
+
+        var wo = R.Id(await R.OkAsync(await _rig.CreateWorkorderAsync(Admin)));
+        var issue = R.Id(await R.OkAsync(await IssueAsync(Admin, "尺寸", extra: new() { ["工令"] = wo })));
+        var k = await _rig.KeysAsync(Quality);
+        (await _rig.GetAsync(issue)).GetProperty("values").GetProperty(k["工令"]).GetInt64().Should().Be(wo);
+        (await _rig.RelatedTabsAsync(wo)).Should().Contain(("品質異常", "工令"));
+        var related = await R.OkAsync(await Admin.GetAsync($"{Base}/records/{wo}/related"), HttpStatusCode.OK);
+        var tab = related.EnumerateArray().Single(t => t.GetProperty("moduleName").GetProperty("zh-TW").GetString() == "品質異常");
+        var list = await R.OkAsync(await Admin.GetAsync(
+            $"{Base}/records/{wo}/related/{tab.GetProperty("fieldId").GetInt64()}/paged?page=1&size=20"), HttpStatusCode.OK);
+        list.GetProperty("items").EnumerateArray().Select(R.Id).Should().Equal(issue);
     }
 
     // ---- 整合不代授權限、夥伴關閉（Review Focus 3）----
@@ -217,6 +250,29 @@ public class QualityPackageTests : IDisposable
         read.GetProperty("values").TryGetProperty(k["不良率"], out _).Should().BeFalse("不良率對回報群組隱藏");
 
         await R.OkAsync(await IssueAsync(a, severity: "重大"));
+    }
+
+    [Fact]
+    public async Task Viewer_ReadsIssue_CannotAddOrEdit()
+    {
+        // D-08：品質管理查詢（viewer 對到生管 planner：planner01）唯讀
+        await _rig.OpenAsync("quality");
+        var v = _app.AsUser("planner01");
+        var k = await _rig.KeysAsync(Quality);
+        var q = R.Id(await R.OkAsync(await IssueAsync(Admin)));
+
+        var read = await R.OkAsync(await v.GetAsync($"{Base}/records/{q}"), HttpStatusCode.OK);
+        R.Id(read).Should().Be(q);
+        (await ListIdsAsync(v, Quality)).Should().Contain(q);
+
+        var before = await CountAsync(Quality);
+        (await IssueAsync(v)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await CountAsync(Quality)).Should().Be(before);
+
+        var severity = (await _rig.GetAsync(q)).GetProperty("values").GetProperty(k["嚴重度"]).GetString();
+        (await _rig.PutAsync(v, q, new() { [k["嚴重度"]] = await _rig.OptionAsync(Quality, "嚴重度", "重大") }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await _rig.GetAsync(q)).GetProperty("values").GetProperty(k["嚴重度"]).GetString().Should().Be(severity, "值不變");
     }
 
     [Fact]

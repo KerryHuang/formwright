@@ -69,8 +69,6 @@ internal sealed class SalesRig(TestApp app)
         return result;
     }
 
-    public string IntegrationStatusOf(string code) => Db(db => db.Set<AppIntegration>().AsNoTracking().Single(x => x.Code == code).Status);
-
     /// <summary>整合代號不是全系統唯一（唯一鍵是積木包＋代號；品質管理、庫存、生產都有 fromSales），同時比積木包。</summary>
     public string IntegrationStatusOf(string appKey, string code) => Db(db =>
     {

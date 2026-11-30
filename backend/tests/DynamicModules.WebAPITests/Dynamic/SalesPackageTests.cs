@@ -92,7 +92,7 @@ public class SalesPackageTests : IDisposable
         await _rig.OpenAsync("sales");
 
         (await _rig.FieldsAsync(R.Quote)).Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString()).Should().NotContain("來源商機");
-        _rig.IntegrationStatusOf("fromCrm").Should().Be(IntegrationStatus.Waiting);
+        _rig.IntegrationStatusOf("sales", "fromCrm").Should().Be(IntegrationStatus.Waiting);
 
         var a100 = await _rig.A100Async();
         var (quote, line) = await _rig.ApprovedQuoteAsync(a100, 2);
@@ -118,7 +118,7 @@ public class SalesPackageTests : IDisposable
         await _rig.OpenAsync("production");
 
         (await _rig.FieldsAsync(R.Workorder)).Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString()).Should().NotContain(["來源訂單", "訂單"]);
-        _rig.IntegrationStatusOf("fromSales").Should().Be(IntegrationStatus.Waiting);
+        _rig.IntegrationStatusOf("production", "fromSales").Should().Be(IntegrationStatus.Waiting);
         await R.OkAsync(await _rig.CreateWorkorderAsync(Admin));
     }
 

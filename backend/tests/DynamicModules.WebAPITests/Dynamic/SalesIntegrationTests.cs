@@ -29,7 +29,7 @@ public class SalesIntegrationTests : IDisposable
     {
         await _rig.OpenAsync("crm");
         await _rig.OpenAsync("sales");
-        _rig.IntegrationStatusOf("fromCrm").Should().Be(IntegrationStatus.Active);
+        _rig.IntegrationStatusOf("sales", "fromCrm").Should().Be(IntegrationStatus.Active);
         var customer = await PartnerAsync(Admin, "晨曦機械");
         return (customer, await _rig.OpportunityAsync("晨曦機械 產線擴充", customer, stage));
     }
@@ -99,7 +99,7 @@ public class SalesIntegrationTests : IDisposable
 
         await _rig.CloseAsync("crm");
 
-        _rig.IntegrationStatusOf("fromCrm").Should().Be(IntegrationStatus.Suspended);
+        _rig.IntegrationStatusOf("sales", "fromCrm").Should().Be(IntegrationStatus.Suspended);
         var q = await _rig.KeysAsync(R.Quote);
         (await _rig.GetAsync(quote)).GetProperty("values").GetProperty(q["來源商機"]).GetInt64().Should().Be(opp);
         var res = await Admin.PostAsJsonAsync(R.ConvertUrl(opp, R.OppToQuote), new { });
@@ -185,7 +185,7 @@ public class SalesIntegrationTests : IDisposable
     {
         await _rig.OpenAsync("sales");
         await _rig.OpenAsync("production");
-        _rig.IntegrationStatusOf("fromSales").Should().Be(IntegrationStatus.Active);
+        _rig.IntegrationStatusOf("production", "fromSales").Should().Be(IntegrationStatus.Active);
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public class SalesIntegrationTests : IDisposable
 
         await _rig.CloseAsync("sales");
 
-        _rig.IntegrationStatusOf("fromSales").Should().Be(IntegrationStatus.Suspended);
+        _rig.IntegrationStatusOf("production", "fromSales").Should().Be(IntegrationStatus.Suspended);
         var w = await _rig.KeysAsync(R.Workorder);
         (await _rig.GetAsync(wo)).GetProperty("values").GetProperty(w["來源訂單"]).GetInt64().Should().Be(order);
     }
