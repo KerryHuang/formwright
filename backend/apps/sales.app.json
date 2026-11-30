@@ -1850,7 +1850,18 @@
           }
         }
       ],
-      "fieldAccess": []
+      "fieldAccess": [
+        {
+          "field": "partner/partner.creditLevel",
+          "group": "viewer",
+          "access": "hidden"
+        },
+        {
+          "field": "partner/partner.website",
+          "group": "viewer",
+          "access": "hidden"
+        }
+      ]
     },
     {
       "master": "contact",

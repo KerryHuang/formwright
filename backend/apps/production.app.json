@@ -17,7 +17,7 @@
    "th": "ขั้นตอนการผลิต ใบสั่งผลิต กระบวนการ และรายงานผลผลิต",
    "vi": "Công đoạn, lệnh sản xuất, quy trình và báo cáo sản lượng"
   },
-  "icon": "precision_manufacturing",
+  "icon": "factory",
   "requires": {
    "masters": [
     {
@@ -78,7 +78,7 @@
     "th": "ใบสั่งผลิต",
     "vi": "Lệnh sản xuất"
    },
-   "icon": "precision_manufacturing",
+   "icon": "factory",
    "section": { "zh-TW": "生產", "en-US": "Production", "th": "การผลิต", "vi": "Sản xuất" },
    "kind": "standalone",
    "hostEntityKey": null,

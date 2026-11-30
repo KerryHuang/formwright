@@ -273,6 +273,22 @@ public class ProductionPackageTests : IDisposable
         line.GetProperty("state").GetString().Should().NotBe("restricted");
         line.GetProperty("title").GetString().Should().Be("六角螺絲", "品項 A-100 的標題是名稱");
 
+        // D-12b（2026-11-30 顧問裁決）：讀得到客戶名稱，但銷售自己貢獻的信用等級、網站對銷售查詢隱藏
+        var partner = await JsonOf(await Admin.GetAsync($"{Base}/modules/{BuiltInMasterTests.Partner}"));
+        var pf = partner.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToArray();
+        var p = pf.ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("key").GetString()!);
+        var levelA = pf.Single(f => f.GetProperty("key").GetString() == p["信用等級"]).GetProperty("options").EnumerateArray()
+            .Single(x => x.GetProperty("label").GetProperty("zh-TW").GetString() == "A").GetProperty("value").GetString()!;
+        (await _rig.PutAsync(Admin, customer, new() { [p["信用等級"]] = levelA, [p["網站"]] = "https://example.test" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var restricted = new[] { p["信用等級"], p["網站"] };
+        var adminSees = (await R.OkAsync(await Admin.GetAsync($"{Base}/records/{customer}"), HttpStatusCode.OK)).GetProperty("values");
+        restricted.Where(k => !adminSees.TryGetProperty(k, out _)).Should().BeEmpty("對照：值確實存在");
+        var cv = (await R.OkAsync(await v.GetAsync($"{Base}/records/{customer}"), HttpStatusCode.OK)).GetProperty("values");
+        cv.GetProperty(p["名稱"]).GetString().Should().Be("晨曦機械");
+        cv.TryGetProperty(p["信用等級"], out _).Should().BeFalse("銷售查詢看不到客戶信用等級");
+        cv.TryGetProperty(p["網站"], out _).Should().BeFalse("銷售查詢看不到客戶網站");
+
         var seen = await R.OkAsync(await v.GetAsync($"{Base}/records/{item}"), HttpStatusCode.OK);
         var i = await FieldsByLabel(Admin, ItemModule);
         seen.GetProperty("values").TryGetProperty(i["品號"], out _).Should().BeTrue();

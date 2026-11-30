@@ -54,7 +54,7 @@ public class Pb4CatalogTests : IDisposable
                  {
                      ("equipment", "precision_manufacturing", ["設備", "Equipment", "อุปกรณ์", "Thiết bị"]),
                      ("maintenance", "build", ["設備保養", "Maintenance", "การบำรุงรักษาอุปกรณ์", "Bảo trì thiết bị"]),
-                     ("quality", "fact_check", ["品質管理", "Quality", "การจัดการคุณภาพ", "Quản lý chất lượng"]),
+                     ("quality", "report_problem", ["品質管理", "Quality", "การจัดการคุณภาพ", "Quản lý chất lượng"]),
                      ("design-case", "design_services", ["設計案", "Design cases", "โครงการออกแบบ", "Dự án thiết kế"])
                  })
         {

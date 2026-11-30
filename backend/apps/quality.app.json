@@ -17,7 +17,7 @@
    "th": "ปัญหาคุณภาพ รายการตรวจสอบ และบันทึกการตรวจสอบ เมื่อเปิดการผลิตหรือการขายด้วยจะบันทึกใบสั่งผลิตและใบสั่งขายได้",
    "vi": "Sự cố chất lượng, hạng mục kiểm tra và hồ sơ kiểm tra; khi mở cả Sản xuất hoặc Bán hàng có thể ghi lệnh sản xuất, đơn hàng bán"
   },
-  "icon": "fact_check",
+  "icon": "report_problem",
   "requires": {
    "masters": [
     {
@@ -623,7 +623,7 @@
    },
    "kind": "standalone",
    "titleField": "name",
-   "icon": "fact_check",
+   "icon": "description",
    "section": { "zh-TW": "品管", "en-US": "Quality", "th": "คุณภาพ", "vi": "Chất lượng" },
    "blocks": [
     {
@@ -811,7 +811,7 @@
    },
    "kind": "standalone",
    "titleField": "no",
-   "icon": "assignment_turned_in",
+   "icon": "assignment",
    "section": { "zh-TW": "品管", "en-US": "Quality", "th": "คุณภาพ", "vi": "Chất lượng" },
    "blocks": [
     {
