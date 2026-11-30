@@ -1,3 +1,5 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Application.Dynamic.WorkflowService;
@@ -17,8 +19,13 @@ namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
 /// </summary>
 public sealed class UpgradeFlowGuards(
     IModuleRepository modules, IApprovalFlowRepository flows, PendingApprovalGuard pending, LockedDataGuard locked,
-    WorkflowSaveValidator validator, ApprovalFlowEditor editor, ApprovalDefinitionValidator definitionValidator)
+    WorkflowSaveValidator validator, ApprovalFlowEditor editor, ApprovalDefinitionValidator definitionValidator,
+    IMessageCatalog messages, RequestLocale requestLocale)
 {
+    /// <summary>workflowInvalid 的 detail：照請求語系（#100）。</summary>
+    private string Detail(ServiceResult invalid) =>
+        UpgradeDetailText.Flow(messages, requestLocale.Current, invalid.Errors, invalid.ErrorsIn(messages, requestLocale.Current));
+
     public async Task<List<UpgradeItemResponse>> CheckAsync(App app, AppUpgradePreviewer.CompareContext ctx, List<UpgradeItemResponse> items, CancellationToken ct)
     {
         var codeOf = app.Modules.ToDictionary(m => m.ModuleId, m => m.Code);
@@ -105,7 +112,7 @@ public sealed class UpgradeFlowGuards(
         var input = new WorkflowInput(candidate.StatusFieldId, candidate.InitialOptionId, candidate.States, candidate.Transitions);
         var invalid = await validator.StructureErrorsAsync(module, input, temp, ct) ?? await validator.ApprovalErrorsAsync(module, candidate, flowSet, ct);
         if (invalid is not null)
-            return Block(item, ReasonWorkflowInvalid, null, string.Join("；", invalid.Errors.SelectMany(e => e.Value).Distinct()));
+            return Block(item, ReasonWorkflowInvalid, null, Detail(invalid));
         // 改成唯讀、或加上需簽核而變成鎖定的狀態上有記錄：可以套，註明筆數（Q14、Q16）
         var before = old is null ? new HashSet<long>() : ApprovalTopology.LockedStates(old).Concat(old.States.Where(s => s.ReadOnly).Select(s => s.OptionId)).ToHashSet();
         var after = ApprovalTopology.LockedStates(candidate).Concat(candidate.States.Where(s => s.ReadOnly).Select(s => s.OptionId)).Where(s => !before.Contains(s));
@@ -127,7 +134,7 @@ public sealed class UpgradeFlowGuards(
                 row is null || Applied("priority") ? nf.Priority : row.Priority, row, ct) is not null)
             return Block(item, ReasonPriorityTaken, null);
         if ((candidate ?? module.Workflow) is { } wf && await validator.ApprovalErrorsAsync(module, wf, flowSet, ct) is { } invalid)
-            return Block(item, ReasonWorkflowInvalid, null, string.Join("；", invalid.Errors.SelectMany(e => e.Value).Distinct()));
+            return Block(item, ReasonWorkflowInvalid, null, Detail(invalid));
         // 流程定義本身的驗證（關卡數、簽核人數、逾期時數等政策上限，#98 S1）：套用時 UpdateApprovalFlow／CreateApprovalFlow 會跑，預覽先跑同一份。
         // 定義引用這次才新增的欄位或選項（臨時 id）時查不到實體，不判斷（由套用時兜底）
         if ((candidate ?? module.Workflow) is { } flowWorkflow && flowSet.FirstOrDefault(f => f.Flow.Key == key)?.Definition is { } definition
@@ -135,7 +142,7 @@ public sealed class UpgradeFlowGuards(
         {
             var previous = row?.CurrentVersionId is { } versionId ? (await flows.GetVersionAsync(versionId, ct))?.Definition : null;
             if ((await definitionValidator.ValidateAsync(module, flowWorkflow, definition, previous, ct)) is { Count: > 0 } errors)
-                return Block(item, ReasonWorkflowInvalid, null, string.Join("；", errors.SelectMany(e => e.Value).Distinct()));
+                return Block(item, ReasonWorkflowInvalid, null, Detail(ServiceResult.Invalid(ApprovalDefinitionValidator.ToRefs(errors))));
         }
         // 定義有變：被用過的版本會產生新版本，簽核中的單照原版本走完（§9.4）
         if (row is not null && item.Properties.Any(p => p.Result != CustomerOnly && p.Name is not ("name" or "active" or "priority" or "to"))

@@ -1,0 +1,392 @@
+{
+  "UpgradeDetailSeparator": {
+    "zh-TW": "；",
+    "en-US": "; ",
+    "th": "; ",
+    "vi": "; "
+  },
+  "UpgradeDetailFlowOther": {
+    "zh-TW": "流程定義驗證未通過（位置：{0}）",
+    "en-US": "The flow definition did not pass validation (at {0})",
+    "th": "ข้อกำหนดโฟลว์ไม่ผ่านการตรวจสอบ (ตำแหน่ง: {0})",
+    "vi": "Định nghĩa luồng không vượt qua kiểm tra (vị trí: {0})"
+  },
+  "UpgradeDetailIntegrationOther": {
+    "zh-TW": "整合目前無法照新版更新（{0}），原因見整合頁",
+    "en-US": "The integration cannot be updated to the new version ({0}); see the integrations tab for the reason",
+    "th": "ยังอัปเดตการเชื่อมโยงเป็นเวอร์ชันใหม่ไม่ได้ ({0}) ดูสาเหตุที่แท็บการเชื่อมโยง",
+    "vi": "Chưa thể cập nhật tích hợp theo phiên bản mới ({0}); xem lý do ở thẻ tích hợp"
+  },
+  "IntegrationFieldConflict": {
+    "zh-TW": "itemConflict: 欄位 {0}",
+    "en-US": "Field {0} differs from the integration declaration",
+    "th": "ฟิลด์ {0} ไม่ตรงกับการประกาศของการเชื่อมโยง",
+    "vi": "Trường {0} khác với khai báo của tích hợp"
+  },
+  "IntegrationFieldChanged": {
+    "zh-TW": "itemConflict: 欄位 {0} 的型別或參照目標被改過；請還原成宣告的定義（保留原欄位）後重試",
+    "en-US": "Field {0} was changed; restore the declared definition (keep the original field) and retry",
+    "th": "ฟิลด์ {0} ถูกแก้ไข โปรดคืนค่าตามข้อกำหนดที่ประกาศ (เก็บฟิลด์เดิมไว้) แล้วลองใหม่",
+    "vi": "Trường {0} đã bị sửa; hãy khôi phục định nghĩa đã khai báo (giữ trường cũ) rồi thử lại"
+  },
+  "IntegrationFieldMissing": {
+    "zh-TW": "itemMissing: 欄位 {0} 不見了",
+    "en-US": "Field {0} is missing",
+    "th": "ไม่พบฟิลด์ {0}",
+    "vi": "Không còn trường {0}"
+  },
+  "IntegrationFieldMissingRetry": {
+    "zh-TW": "itemMissing: 欄位 {0} 不見了；確認要重建後請重試整合",
+    "en-US": "Field {0} is missing; retry the integration to rebuild it",
+    "th": "ไม่พบฟิลด์ {0} หากต้องการสร้างใหม่โปรดลองการเชื่อมโยงอีกครั้ง",
+    "vi": "Không còn trường {0}; hãy thử lại tích hợp để tạo lại"
+  },
+  "IntegrationEventConflict": {
+    "zh-TW": "itemConflict: 事件 {0}",
+    "en-US": "Event {0} differs from the integration declaration",
+    "th": "เหตุการณ์ {0} ไม่ตรงกับการประกาศของการเชื่อมโยง",
+    "vi": "Sự kiện {0} khác với khai báo của tích hợp"
+  },
+  "IntegrationEventChanged": {
+    "zh-TW": "itemConflict: 事件 {0} 的定義被改過；請還原成宣告的定義後重試",
+    "en-US": "Event {0} was changed; restore the declared definition and retry",
+    "th": "เหตุการณ์ {0} ถูกแก้ไข โปรดคืนค่าตามข้อกำหนดที่ประกาศ แล้วลองใหม่",
+    "vi": "Sự kiện {0} đã bị sửa; hãy khôi phục định nghĩa đã khai báo rồi thử lại"
+  },
+  "IntegrationEventMissing": {
+    "zh-TW": "itemMissing: 事件 {0} 不見了",
+    "en-US": "Event {0} is missing",
+    "th": "ไม่พบเหตุการณ์ {0}",
+    "vi": "Không còn sự kiện {0}"
+  },
+  "IntegrationEventMissingRetry": {
+    "zh-TW": "itemMissing: 事件 {0} 不見了；確認要重建後請重試整合",
+    "en-US": "Event {0} is missing; retry the integration to rebuild it",
+    "th": "ไม่พบเหตุการณ์ {0} หากต้องการสร้างใหม่โปรดลองการเชื่อมโยงอีกครั้ง",
+    "vi": "Không còn sự kiện {0}; hãy thử lại tích hợp để tạo lại"
+  },
+  "IntegrationEventCodeTaken": {
+    "zh-TW": "codeConflict: 事件代碼 {0} 已被其他來源使用",
+    "en-US": "Event code {0} is already used by another source",
+    "th": "รหัสเหตุการณ์ {0} ถูกใช้โดยแหล่งอื่นแล้ว",
+    "vi": "Mã sự kiện {0} đã được nguồn khác sử dụng"
+  },
+  "IntegrationCheckConflict": {
+    "zh-TW": "itemConflict: 檢查 {0}",
+    "en-US": "Check {0} differs from the integration declaration",
+    "th": "การตรวจสอบ {0} ไม่ตรงกับการประกาศของการเชื่อมโยง",
+    "vi": "Kiểm tra {0} khác với khai báo của tích hợp"
+  },
+  "IntegrationCheckChanged": {
+    "zh-TW": "itemConflict: 檢查 {0} 的定義被改過；請還原成宣告的定義後重試",
+    "en-US": "Check {0} was changed; restore the declared definition and retry",
+    "th": "การตรวจสอบ {0} ถูกแก้ไข โปรดคืนค่าตามข้อกำหนดที่ประกาศ แล้วลองใหม่",
+    "vi": "Kiểm tra {0} đã bị sửa; hãy khôi phục định nghĩa đã khai báo rồi thử lại"
+  },
+  "IntegrationCheckMissing": {
+    "zh-TW": "itemMissing: 檢查 {0} 不見了",
+    "en-US": "Check {0} is missing",
+    "th": "ไม่พบการตรวจสอบ {0}",
+    "vi": "Không còn kiểm tra {0}"
+  },
+  "IntegrationCheckMissingRetry": {
+    "zh-TW": "itemMissing: 檢查 {0} 不見了；確認要重建後請重試整合",
+    "en-US": "Check {0} is missing; retry the integration to rebuild it",
+    "th": "ไม่พบการตรวจสอบ {0} หากต้องการสร้างใหม่โปรดลองการเชื่อมโยงอีกครั้ง",
+    "vi": "Không còn kiểm tra {0}; hãy thử lại tích hợp để tạo lại"
+  },
+  "IntegrationCheckCodeTaken": {
+    "zh-TW": "codeConflict: 檢查代碼 {0} 已被其他來源使用",
+    "en-US": "Check code {0} is already used by another source",
+    "th": "รหัสการตรวจสอบ {0} ถูกใช้โดยแหล่งอื่นแล้ว",
+    "vi": "Mã kiểm tra {0} đã được nguồn khác sử dụng"
+  },
+  "IntegrationConversionConflict": {
+    "zh-TW": "itemConflict: 轉換 {0}",
+    "en-US": "Conversion {0} differs from the integration declaration",
+    "th": "การแปลง {0} ไม่ตรงกับการประกาศของการเชื่อมโยง",
+    "vi": "Chuyển đổi {0} khác với khai báo của tích hợp"
+  },
+  "IntegrationConversionChanged": {
+    "zh-TW": "itemConflict: 轉換 {0} 的定義被改過；請還原成宣告的定義後重試",
+    "en-US": "Conversion {0} was changed; restore the declared definition and retry",
+    "th": "การแปลง {0} ถูกแก้ไข โปรดคืนค่าตามข้อกำหนดที่ประกาศ แล้วลองใหม่",
+    "vi": "Chuyển đổi {0} đã bị sửa; hãy khôi phục định nghĩa đã khai báo rồi thử lại"
+  },
+  "IntegrationConversionMissing": {
+    "zh-TW": "itemMissing: 轉換 {0} 不見了",
+    "en-US": "Conversion {0} is missing",
+    "th": "ไม่พบการแปลง {0}",
+    "vi": "Không còn chuyển đổi {0}"
+  },
+  "IntegrationConversionMissingRetry": {
+    "zh-TW": "itemMissing: 轉換 {0} 不見了；確認要重建後請重試整合",
+    "en-US": "Conversion {0} is missing; retry the integration to rebuild it",
+    "th": "ไม่พบการแปลง {0} หากต้องการสร้างใหม่โปรดลองการเชื่อมโยงอีกครั้ง",
+    "vi": "Không còn chuyển đổi {0}; hãy thử lại tích hợp để tạo lại"
+  },
+  "IntegrationConversionCodeTaken": {
+    "zh-TW": "codeConflict: 轉換代碼 {0} 已被其他來源使用",
+    "en-US": "Conversion code {0} is already used by another source",
+    "th": "รหัสการแปลง {0} ถูกใช้โดยแหล่งอื่นแล้ว",
+    "vi": "Mã chuyển đổi {0} đã được nguồn khác sử dụng"
+  },
+  "IntegrationEventSourceChanged": {
+    "zh-TW": "itemConflict: 事件 {0} 的來源模組不同",
+    "en-US": "Event {0} has a different source module",
+    "th": "เหตุการณ์ {0} มีโมดูลต้นทางต่างกัน",
+    "vi": "Sự kiện {0} có module nguồn khác"
+  },
+  "IntegrationFieldDisabled": {
+    "zh-TW": "itemDisabled: 欄位 {0} 已被停用",
+    "en-US": "Field {0} is disabled",
+    "th": "ฟิลด์ {0} ถูกปิดใช้งาน",
+    "vi": "Trường {0} đã bị tắt"
+  },
+  "IntegrationEventDisabled": {
+    "zh-TW": "itemDisabled: 事件 {0} 被停用",
+    "en-US": "Event {0} is disabled",
+    "th": "เหตุการณ์ {0} ถูกปิดใช้งาน",
+    "vi": "Sự kiện {0} đã bị tắt"
+  },
+  "IntegrationCheckDisabled": {
+    "zh-TW": "itemDisabled: 檢查 {0} 被停用",
+    "en-US": "Check {0} is disabled",
+    "th": "การตรวจสอบ {0} ถูกปิดใช้งาน",
+    "vi": "Kiểm tra {0} đã bị tắt"
+  },
+  "IntegrationEventNeedsApproval": {
+    "zh-TW": "approval: 事件 {0} 會把狀態改成需簽核的狀態",
+    "en-US": "Event {0} would move the status into a state that requires approval",
+    "th": "เหตุการณ์ {0} จะเปลี่ยนสถานะไปยังสถานะที่ต้องอนุมัติ",
+    "vi": "Sự kiện {0} sẽ chuyển trạng thái sang trạng thái cần phê duyệt"
+  },
+  "WorkflowModuleKind": {
+    "zh-TW": "明細模組與擴充模組不能設定狀態流程",
+    "en-US": "Detail modules and extension modules cannot have a state flow",
+    "th": "โมดูลรายการและโมดูลเสริมตั้งค่าโฟลว์สถานะไม่ได้",
+    "vi": "Module chi tiết và module mở rộng không thể đặt luồng trạng thái"
+  },
+  "WorkflowStatusField": {
+    "zh-TW": "狀態欄位必須是本模組啟用中的單選下拉欄位",
+    "en-US": "The status field must be an active single-choice field of this module",
+    "th": "ฟิลด์สถานะต้องเป็นฟิลด์ตัวเลือกเดียวที่เปิดใช้ของโมดูลนี้",
+    "vi": "Trường trạng thái phải là trường chọn một đang bật của module này"
+  },
+  "WorkflowStatusFieldReadOnly": {
+    "zh-TW": "狀態欄位不能設為唯讀，否則沒有人能轉移狀態",
+    "en-US": "The status field cannot be read-only, otherwise nobody can change the status",
+    "th": "ฟิลด์สถานะตั้งเป็นอ่านอย่างเดียวไม่ได้ ไม่เช่นนั้นจะไม่มีใครเปลี่ยนสถานะได้",
+    "vi": "Trường trạng thái không được chỉ đọc, nếu không sẽ không ai chuyển được trạng thái"
+  },
+  "WorkflowInitialNotListed": {
+    "zh-TW": "起始狀態必須是狀態清單內的狀態",
+    "en-US": "The initial status must be one of the listed states",
+    "th": "สถานะเริ่มต้นต้องอยู่ในรายการสถานะ",
+    "vi": "Trạng thái ban đầu phải nằm trong danh sách trạng thái"
+  },
+  "WorkflowTransitionsInvalid": {
+    "zh-TW": "轉移的兩端必須是不同的狀態、不重複，群組必須存在",
+    "en-US": "Each transition must connect two different states without duplicates, and its groups must exist",
+    "th": "การเปลี่ยนสถานะต้องเชื่อมสองสถานะที่ต่างกัน ห้ามซ้ำ และกลุ่มต้องมีอยู่จริง",
+    "vi": "Mỗi chuyển tiếp phải nối hai trạng thái khác nhau, không trùng, và nhóm phải tồn tại"
+  },
+  "WorkflowNoMatchInvalid": {
+    "zh-TW": "沒有流程符合時的處理只能是 block 或 direct",
+    "en-US": "When no flow matches, the handling can only be block or direct",
+    "th": "เมื่อไม่มีโฟลว์ที่ตรง เลือกได้เฉพาะ block หรือ direct",
+    "vi": "Khi không có luồng phù hợp, chỉ được chọn block hoặc direct"
+  },
+  "WorkflowStatesInvalid": {
+    "zh-TW": "狀態必須是狀態欄位啟用中的選項，不重複，1 到 {0} 個",
+    "en-US": "States must be active options of the status field, without duplicates, between 1 and {0}",
+    "th": "สถานะต้องเป็นตัวเลือกที่เปิดใช้ของฟิลด์สถานะ ไม่ซ้ำ จำนวน 1 ถึง {0}",
+    "vi": "Trạng thái phải là lựa chọn đang bật của trường trạng thái, không trùng, từ 1 đến {0}"
+  },
+  "ApprovalEntryMismatch": {
+    "zh-TW": "進入狀態「{0}」的轉移必須都需簽核",
+    "en-US": "Every transition into status \"{0}\" must require approval",
+    "th": "การเปลี่ยนเข้าสู่สถานะ \"{0}\" ทุกเส้นทางต้องใช้การอนุมัติ",
+    "vi": "Mọi chuyển tiếp vào trạng thái \"{0}\" đều phải cần phê duyệt"
+  },
+  "ApprovalNoFlow": {
+    "zh-TW": "狀態「{0}」需要簽核，但還沒有任何簽核流程",
+    "en-US": "Status \"{0}\" requires approval but has no approval flow yet",
+    "th": "สถานะ \"{0}\" ต้องอนุมัติ แต่ยังไม่มีโฟลว์อนุมัติ",
+    "vi": "Trạng thái \"{0}\" cần phê duyệt nhưng chưa có luồng phê duyệt nào"
+  },
+  "ApprovalDirectNeedsActive": {
+    "zh-TW": "狀態「{0}」有直接轉移的入口，至少要有一個啟用中的流程",
+    "en-US": "Status \"{0}\" has an entry that allows direct transition, so at least one active flow is required",
+    "th": "สถานะ \"{0}\" มีทางเข้าที่เปลี่ยนได้โดยตรง จึงต้องมีโฟลว์ที่เปิดใช้อย่างน้อยหนึ่งรายการ",
+    "vi": "Trạng thái \"{0}\" có lối vào chuyển trực tiếp nên cần ít nhất một luồng đang bật"
+  },
+  "ApprovalLockEntry": {
+    "zh-TW": "「{0} → {1}」進入簽核鎖定的狀態，必須設為需簽核",
+    "en-US": "\"{0} → {1}\" enters an approval-locked status, so it must require approval",
+    "th": "\"{0} → {1}\" เข้าสู่สถานะที่ถูกล็อกด้วยการอนุมัติ จึงต้องตั้งให้ต้องอนุมัติ",
+    "vi": "\"{0} → {1}\" đi vào trạng thái bị khóa bởi phê duyệt nên phải đặt là cần phê duyệt"
+  },
+  "ApprovalInitialLocked": {
+    "zh-TW": "起始狀態不能是簽核鎖定狀態",
+    "en-US": "The initial status cannot be an approval-locked status",
+    "th": "สถานะเริ่มต้นเป็นสถานะที่ถูกล็อกด้วยการอนุมัติไม่ได้",
+    "vi": "Trạng thái ban đầu không được là trạng thái bị khóa bởi phê duyệt"
+  },
+  "ApprovalLockedMarkedEditable": {
+    "zh-TW": "狀態「{0}」是需簽核轉移的目標，不能標記為可編輯",
+    "en-US": "Status \"{0}\" is the target of an approval transition and cannot be marked editable",
+    "th": "สถานะ \"{0}\" เป็นปลายทางของการเปลี่ยนที่ต้องอนุมัติ จึงตั้งให้แก้ไขได้ไม่ได้",
+    "vi": "Trạng thái \"{0}\" là đích của chuyển tiếp cần phê duyệt nên không thể đánh dấu cho sửa"
+  },
+  "ApprovalRejectToInvalid": {
+    "zh-TW": "流程「{0}」退回到「{2}」，但「{1} → {2}」不是已定義、不需簽核的轉移",
+    "en-US": "Flow \"{0}\" returns to \"{2}\", but \"{1} → {2}\" is not a defined transition without approval",
+    "th": "โฟลว์ \"{0}\" ตีกลับไปที่ \"{2}\" แต่ \"{1} → {2}\" ไม่ใช่การเปลี่ยนที่กำหนดไว้แบบไม่ต้องอนุมัติ",
+    "vi": "Luồng \"{0}\" trả về \"{2}\", nhưng \"{1} → {2}\" không phải chuyển tiếp đã định nghĩa không cần phê duyệt"
+  },
+  "ApprovalRejectToLocked": {
+    "zh-TW": "流程「{0}」的退回狀態是簽核鎖定狀態，會讓單據不簽就進入鎖定",
+    "en-US": "The return status of flow \"{0}\" is approval-locked, which would lock documents without approval",
+    "th": "สถานะตีกลับของโฟลว์ \"{0}\" ถูกล็อกด้วยการอนุมัติ เอกสารจะถูกล็อกโดยไม่ผ่านการอนุมัติ",
+    "vi": "Trạng thái trả về của luồng \"{0}\" bị khóa bởi phê duyệt, chứng từ sẽ bị khóa mà không cần duyệt"
+  },
+  "ApprovalEditableFromLocked": {
+    "zh-TW": "流程「{0}」套用的起始狀態是唯讀或簽核鎖定狀態，不能設可編輯欄位",
+    "en-US": "Flow \"{0}\" starts from a read-only or approval-locked status, so it cannot define editable fields",
+    "th": "โฟลว์ \"{0}\" เริ่มจากสถานะอ่านอย่างเดียวหรือถูกล็อก จึงกำหนดฟิลด์ที่แก้ไขได้ไม่ได้",
+    "vi": "Luồng \"{0}\" bắt đầu từ trạng thái chỉ đọc hoặc bị khóa nên không thể đặt trường được sửa"
+  },
+  "ApprovalEditableInClosure": {
+    "zh-TW": "可編輯欄位「{0}」經由 {1} 影響流程「{2}」的條件或簽核人",
+    "en-US": "Editable field \"{0}\" affects the conditions or approvers of flow \"{2}\" through {1}",
+    "th": "ฟิลด์ที่แก้ไขได้ \"{0}\" ส่งผลต่อเงื่อนไขหรือผู้อนุมัติของโฟลว์ \"{2}\" ผ่าน {1}",
+    "vi": "Trường được sửa \"{0}\" ảnh hưởng đến điều kiện hoặc người duyệt của luồng \"{2}\" qua {1}"
+  },
+  "ApprovalViaCondition": {
+    "zh-TW": "條件直接引用",
+    "en-US": "a direct condition reference",
+    "th": "การอ้างอิงโดยตรงในเงื่อนไข",
+    "vi": "tham chiếu trực tiếp trong điều kiện"
+  },
+  "ApprovalEventPushes": {
+    "zh-TW": "自動動作「{0}」會把狀態改成需簽核的「{1}」",
+    "en-US": "Automation \"{0}\" changes the status to \"{1}\", which requires approval",
+    "th": "การทำงานอัตโนมัติ \"{0}\" จะเปลี่ยนสถานะเป็น \"{1}\" ซึ่งต้องอนุมัติ",
+    "vi": "Hành động tự động \"{0}\" đổi trạng thái sang \"{1}\" là trạng thái cần phê duyệt"
+  },
+  "ApprovalKeepOld": {
+    "zh-TW": "；已存在的流程沿用原本的數字仍可儲存",
+    "en-US": "; an existing flow can still be saved with its previous number",
+    "th": " โฟลว์ที่มีอยู่ยังบันทึกด้วยตัวเลขเดิมได้",
+    "vi": "; luồng đã có vẫn lưu được với số cũ"
+  },
+  "ApprovalStagesCount": {
+    "zh-TW": "關卡必須有 1 到 {0} 關",
+    "en-US": "A flow must have between 1 and {0} steps",
+    "th": "โฟลว์ต้องมี 1 ถึง {0} ขั้น",
+    "vi": "Luồng phải có từ 1 đến {0} bước"
+  },
+  "ApprovalDueHoursRange": {
+    "zh-TW": "逾期時數必須是 1 到 {0}",
+    "en-US": "Overdue hours must be between 1 and {0}",
+    "th": "จำนวนชั่วโมงเกินกำหนดต้องอยู่ระหว่าง 1 ถึง {0}",
+    "vi": "Số giờ quá hạn phải từ 1 đến {0}"
+  },
+  "ApprovalUsersCount": {
+    "zh-TW": "指定使用者必須有 1 到 {0} 位",
+    "en-US": "Pick between 1 and {0} users",
+    "th": "ต้องระบุผู้ใช้ 1 ถึง {0} คน",
+    "vi": "Phải chỉ định từ 1 đến {0} người dùng"
+  },
+  "ApprovalManagerLevelRange": {
+    "zh-TW": "主管層級必須是 1 到 {0}",
+    "en-US": "The manager level must be between 1 and {0}",
+    "th": "ระดับผู้จัดการต้องอยู่ระหว่าง 1 ถึง {0}",
+    "vi": "Cấp quản lý phải từ 1 đến {0}"
+  },
+  "ApprovalPickRange": {
+    "zh-TW": "自選人數必須符合 1 ≤ 最少 ≤ 最多 ≤ {0}",
+    "en-US": "The pick count must satisfy 1 ≤ minimum ≤ maximum ≤ {0}",
+    "th": "จำนวนที่เลือกต้องเป็นไปตาม 1 ≤ ต่ำสุด ≤ สูงสุด ≤ {0}",
+    "vi": "Số người tự chọn phải thỏa 1 ≤ tối thiểu ≤ tối đa ≤ {0}"
+  },
+  "ApprovalUsersInactive": {
+    "zh-TW": "指定的使用者必須存在且啟用中",
+    "en-US": "The selected users must exist and be active",
+    "th": "ผู้ใช้ที่ระบุต้องมีอยู่และเปิดใช้งาน",
+    "vi": "Người dùng được chỉ định phải tồn tại và đang hoạt động"
+  },
+  "ApprovalGroupsMissing": {
+    "zh-TW": "群組至少要有一個，而且都必須存在",
+    "en-US": "At least one group is required and all of them must exist",
+    "th": "ต้องมีอย่างน้อยหนึ่งกลุ่ม และทุกกลุ่มต้องมีอยู่จริง",
+    "vi": "Cần ít nhất một nhóm và tất cả phải tồn tại"
+  },
+  "ApprovalCandidateGroupsMissing": {
+    "zh-TW": "候選群組都必須存在",
+    "en-US": "All candidate groups must exist",
+    "th": "กลุ่มผู้มีสิทธิ์ทุกกลุ่มต้องมีอยู่จริง",
+    "vi": "Mọi nhóm ứng viên phải tồn tại"
+  },
+  "ApprovalUserFieldMissing": {
+    "zh-TW": "使用者欄位必須是本模組表頭、啟用中的使用者欄位",
+    "en-US": "The user field must be an active user field in this module header",
+    "th": "ฟิลด์ผู้ใช้ต้องเป็นฟิลด์ผู้ใช้ที่เปิดใช้ในส่วนหัวของโมดูลนี้",
+    "vi": "Trường người dùng phải là trường người dùng đang bật ở phần đầu của module này"
+  },
+  "ApprovalUserFieldNeedsCandidates": {
+    "zh-TW": "使用者欄位來源必須設定候選群組",
+    "en-US": "A user-field approver source needs candidate groups",
+    "th": "แหล่งผู้อนุมัติแบบฟิลด์ผู้ใช้ต้องกำหนดกลุ่มผู้มีสิทธิ์",
+    "vi": "Nguồn người duyệt từ trường người dùng phải đặt nhóm ứng viên"
+  },
+  "ApprovalSkipUnmatched": {
+    "zh-TW": "這一關的簽核人來源有對不上的群組，找不到人時只能交給備援簽核人，不能跳過",
+    "en-US": "This step has approver groups that could not be matched, so when nobody is found it can only go to the fallback approvers, not be skipped",
+    "th": "ขั้นนี้มีกลุ่มผู้อนุมัติที่จับคู่ไม่ได้ เมื่อหาคนไม่พบต้องส่งให้ผู้อนุมัติสำรองเท่านั้น ข้ามไม่ได้",
+    "vi": "Bước này có nhóm người duyệt không khớp, khi không tìm thấy người chỉ được chuyển cho người duyệt dự phòng, không được bỏ qua"
+  },
+  "ApprovalEditableFieldNotAllowed": {
+    "zh-TW": "可編輯欄位必須是本模組表頭、啟用中的欄位，不能是公式、彙總、自動編號、狀態、轉換追溯、流水帳沖銷或鎖定帶值的欄位",
+    "en-US": "Editable fields must be active header fields of this module, and cannot be formula, rollup, auto number, status, conversion trace, ledger offset or locked-fill fields",
+    "th": "ฟิลด์ที่แก้ไขได้ต้องเป็นฟิลด์ส่วนหัวที่เปิดใช้ของโมดูลนี้ และต้องไม่ใช่ฟิลด์สูตร สรุปยอด เลขรันอัตโนมัติ สถานะ ร่องรอยการแปลง การหักล้างบัญชี หรือฟิลด์ดึงค่าที่ล็อก",
+    "vi": "Trường được sửa phải là trường đầu đang bật của module này, không được là công thức, tổng hợp, số tự động, trạng thái, dấu vết chuyển đổi, đối trừ sổ hoặc trường điền khóa"
+  },
+  "ApprovalEditableFieldRestricted": {
+    "zh-TW": "可編輯欄位不能是對這一關簽核人（或備援）所屬群組隱藏或限定可見的欄位",
+    "en-US": "Editable fields cannot be hidden from, or restricted away from, the groups of this step's approvers (or fallback approvers)",
+    "th": "ฟิลด์ที่แก้ไขได้ต้องไม่ถูกซ่อนหรือจำกัดการมองเห็นจากกลุ่มของผู้อนุมัติ (หรือผู้อนุมัติสำรอง) ในขั้นนี้",
+    "vi": "Trường được sửa không được bị ẩn hoặc giới hạn hiển thị với nhóm của người duyệt (hoặc dự phòng) ở bước này"
+  },
+  "ApprovalTemplateFieldMissing": {
+    "zh-TW": "通知範本引用的欄位必須是本模組表頭、啟用中的欄位",
+    "en-US": "Fields referenced by the notification template must be active header fields of this module",
+    "th": "ฟิลด์ที่เทมเพลตการแจ้งเตือนอ้างถึงต้องเป็นฟิลด์ส่วนหัวที่เปิดใช้ของโมดูลนี้",
+    "vi": "Trường được mẫu thông báo tham chiếu phải là trường đầu đang bật của module này"
+  },
+  "ApprovalApprovalNodesRange": {
+    "zh-TW": "簽核節點必須有 1 到 {0} 個",
+    "en-US": "There must be between 1 and {0} approval nodes",
+    "th": "ต้องมีโหนดอนุมัติ 1 ถึง {0} โหนด",
+    "vi": "Phải có từ 1 đến {0} nút phê duyệt"
+  },
+  "ApprovalBranchLimit": {
+    "zh-TW": "每個分支節點最多 {0} 條分支",
+    "en-US": "Each fork node allows at most {0} branches",
+    "th": "โหนดแยกแต่ละโหนดมีได้สูงสุด {0} สาขา",
+    "vi": "Mỗi nút phân nhánh tối đa {0} nhánh"
+  },
+  "ApprovalNotifyRecipientsRange": {
+    "zh-TW": "通知收件人設定必須有 1 到 {0} 項",
+    "en-US": "Notification recipients must have between 1 and {0} entries",
+    "th": "ผู้รับการแจ้งเตือนต้องมี 1 ถึง {0} รายการ",
+    "vi": "Người nhận thông báo phải có từ 1 đến {0} mục"
+  },
+  "ApprovalTemplateLengthLimit": {
+    "zh-TW": "通知範本每個語系的文字不能超過 {0} 字",
+    "en-US": "Each language of the notification template cannot exceed {0} characters",
+    "th": "ข้อความเทมเพลตแต่ละภาษาต้องไม่เกิน {0} อักขระ",
+    "vi": "Mỗi ngôn ngữ của mẫu thông báo không quá {0} ký tự"
+  }
+}

@@ -484,6 +484,29 @@ public partial class AppUpgradeFlowTests : IDisposable
         item.GetProperty("detail").GetString().Should().Contain("已退回");
     }
 
+    /// <summary>#100：workflowInvalid 的 detail 照請求語系產生，英文請求不夾繁中原因原文（標籤也照語系）。</summary>
+    [Fact]
+    public async Task WorkflowInvalidDetail_FollowsRequestLocale()
+    {
+        await OpenAsync(p => Wf(p)["transitions"]!.AsArray().Add(JsonNode.Parse("""{ "from": "returned", "to": "sent", "groups": [] }""")));
+        await NewVersionAsync(BothEntriesNeedApproval);
+        _rig.Admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        var detail = Item(await PreviewAsync(), "transition:deal:draft>sent").GetProperty("detail").GetString()!;
+        detail.Should().Contain("must require approval").And.NotContainAny("進入狀態", "需簽核", "；");
+    }
+
+    /// <summary>#100：政策上限的訊息（含帶上限數字）也照請求語系。</summary>
+    [Fact]
+    public async Task PolicyLimitDetail_FollowsRequestLocale()
+    {
+        await OpenAsync();
+        await NewVersionAsync(p => Flow(p, "uf-win")["stages"]![0]!["dueHours"] = 100);
+        await SetPolicyAsync("approval.maxDueHours", 24);
+        _rig.Admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        var detail = Item(await PreviewAsync(), "approvalFlow:uf-win").GetProperty("detail").GetString()!;
+        detail.Should().StartWith("Overdue hours must be between 1 and 24").And.NotContain("逾期");
+    }
+
     // ---- 共用：直接寫資料庫構造簽核實例與流程定義 ----
 
     private void Instance(long recordId, string flowKey, string from, string to, string status = ApprovalInstanceStatus.Pending) => _rig.Db(db =>

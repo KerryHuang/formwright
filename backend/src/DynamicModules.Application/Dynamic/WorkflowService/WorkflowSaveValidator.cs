@@ -54,13 +54,13 @@ public sealed class WorkflowSaveValidator(
         void Err(string key, string message) => errors.TryAdd(key, [MessageRef.Literal(message)]);
 
         if (module.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(module))
-            Err("moduleKey", "明細模組與擴充模組不能設定狀態流程");
+            Err("moduleKey", WorkflowMessages.ModuleKind);
 
         var status = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == input.StatusFieldId);
         if (status is not { Status: FieldStatus.Active, Type: FieldType.Enum })
-            Err("statusFieldId", "狀態欄位必須是本模組啟用中的單選下拉欄位");
+            Err("statusFieldId", WorkflowMessages.StatusField);
         else if (status.Config.ReadOnly)
-            Err("statusFieldId", "狀態欄位不能設為唯讀，否則沒有人能轉移狀態");
+            Err("statusFieldId", WorkflowMessages.StatusFieldReadOnly);
 
         var optionIds = status?.Options.Where(o => o.Active).Select(o => o.Id).ToHashSet() ?? [];
         optionIds.UnionWith(pendingOptions ?? new HashSet<long>());
@@ -76,7 +76,7 @@ public sealed class WorkflowSaveValidator(
             || states.Any(s => !optionIds.Contains(s.OptionId)))
             Err("states", WorkflowMessages.States(maxStates));
         var stateIds = states.Select(s => s.OptionId).ToHashSet();
-        if (!stateIds.Contains(input.InitialOptionId)) Err("initialOptionId", "起始狀態必須是狀態清單內的狀態");
+        if (!stateIds.Contains(input.InitialOptionId)) Err("initialOptionId", WorkflowMessages.InitialNotListed);
         foreach (var (at, key) in CancelledRuleErrors(states.Select(s => (s.ReadOnly, s.Cancelled, s.OptionId == input.InitialOptionId))))
             errors.TryAdd(at, [MessageRef.Of(key)]);
 
@@ -99,7 +99,7 @@ public sealed class WorkflowSaveValidator(
     {
         if (!candidate.Transitions.Any(t => t.Approval is { Required: true })) return null;
         if (candidate.Transitions.Any(t => t.Approval is { NoMatch: not (ApprovalNoMatch.Block or ApprovalNoMatch.Direct) }))
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["transitions"] = ["沒有流程符合時的處理只能是 block 或 direct"] });
+            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["transitions"] = [WorkflowMessages.NoMatchInvalid] });
 
         var errors = ApprovalConstraints.Validate(module, candidate, flowsOverride ?? await flows.ListCurrentByModuleAsync(module.Id, ct), requestLocale.Current);
         var labels = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == candidate.StatusFieldId)?.Options
