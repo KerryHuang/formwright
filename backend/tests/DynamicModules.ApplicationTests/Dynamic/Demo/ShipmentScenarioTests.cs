@@ -124,10 +124,10 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         shipped.Status.Should().Be("已出貨");
         (await Lines(shipped, "inv-shipment-line")).Should().ContainSingle().Which.No.Should().NotBe("SV-001");
 
-        var addressed = (await ShipmentsOf(orders["指定送台中廠"])).Should().ContainSingle().Subject;
+        var addressed = (await ShipmentsOf(orders["指定送中部廠"])).Should().ContainSingle().Subject;
         addressed.Status.Should().Be("已出貨");
-        addressed.Record.References[await fx.Key("inv-shipment", "送貨地址")].Title.Should().Be("台中廠");
-        DemoGeneratedFixture.Text(addressed.Record, await fx.Key("inv-shipment", "送貨地址內容")).Should().Be("台中市西屯區工業區一路 10 號");
+        addressed.Record.References[await fx.Key("inv-shipment", "送貨地址")].Title.Should().Be("中部廠");
+        DemoGeneratedFixture.Text(addressed.Record, await fx.Key("inv-shipment", "送貨地址內容")).Should().Be("示範市工業一路 10 號");
     }
 
     [Fact]
@@ -163,11 +163,11 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         (await ShipmentsOf(partly)).Should().ContainSingle().Which.Status.Should().Be("已出貨");
         (await Remaining(partly)).Should().ContainSingle().Which.Remaining.Should().Be(2);
 
-        // PB3-23：晨曦機械選台中廠、未轉
-        var addressed = orders["指定送台中廠，尚未轉出貨"];
+        // PB3-23：晨曦機械選中部廠、未轉
+        var addressed = orders["指定送中部廠，尚未轉出貨"];
         addressed.Status.Should().Be("已確認");
         Number(addressed.Record, customer).Should().Be(dawn);
-        addressed.Record.References[await fx.Key("sales-order", "送貨地址")].Title.Should().Be("台中廠");
+        addressed.Record.References[await fx.Key("sales-order", "送貨地址")].Title.Should().Be("中部廠");
         DemoGeneratedFixture.Text(addressed.Record, await fx.Key("sales-order", "收件人")).Should().Be("林志明");
         (await Lines(addressed, "sales-order-line")).Should().Equal(("A-100", 2m));
         (await ShipmentsOf(addressed)).Should().BeEmpty();

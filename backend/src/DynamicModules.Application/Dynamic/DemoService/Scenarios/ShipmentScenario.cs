@@ -8,7 +8,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
 /// 訂單到出貨的虛構資料（pb3 設計 D-15），排在採購、庫存、生產之後：業務建立並確認銷售訂單，倉管以庫存對銷售的整合轉換轉出貨單（出庫倉選主倉）並過帳。
-/// 先做 6 張出貨示範：兩張分兩批出完後業務改「已出貨」、一張只出一部分、一張出貨後被主管取消（沖回庫存）再重轉、一張含服務列只轉實物列、一張送晨曦機械台中廠；
+/// 先做 6 張出貨示範：兩張分兩批出完後業務改「已出貨」、一張只出一部分、一張出貨後被主管取消（沖回庫存）再重轉、一張含服務列只轉實物列、一張送晨曦機械中部廠；
 /// 出完之後才建走查用的單據（草稿訂單、未轉出貨的訂單、只出一部分的訂單、庫存不足的草稿出貨單、已確認與草稿採購單各一張），走查看到的庫存只受走查自己影響。
 /// 庫存由 <see cref="InventoryScenario"/> 的期初盤點先備好。訂單的備註各不相同，用來辨認每一張示範什麼。公司、地址全是虛構。
 /// </summary>
@@ -29,7 +29,7 @@ public sealed class ShipmentScenario : IDemoScenario
         if (warehouses.Count == 0) return;
         var main = warehouses[0];
         var customers = MasterScenario.ForApp(plan, DemoCatalog.SalesAppId).ToDictionary(c => (string)c.Facts["name"]!);
-        var taichung = plan.Records[MasterScenario.AddressModule].Single(a => (string?)a.Facts["name"] == "台中廠");
+        var central = plan.Records[MasterScenario.AddressModule].Single(a => (string?)a.Facts["name"] == "中部廠");
         DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
 
         // 業務建立訂單；confirm 為 true 時隔天確認。At 是最後一步的時間，後續步驟從這之後排
@@ -115,8 +115,8 @@ public sealed class ShipmentScenario : IDemoScenario
         var (service, serviceAt) = Order(19, "新航物流", "含安裝服務，只出實物", [("P-2002", 2), ("SV-001", 1)]);
         Ship(service, serviceAt, "只出實物", 2);
 
-        var (toTaichung, taichungAt) = Order(16, MasterScenario.ShowcaseCompany, "指定送台中廠", [(MasterScenario.ShowcaseItemNo, 20)], address: taichung);
-        Ship(toTaichung, taichungAt, "送台中廠", 20);
+        var (toCentral, centralAt) = Order(16, MasterScenario.ShowcaseCompany, "指定送中部廠", [(MasterScenario.ShowcaseItemNo, 20)], address: central);
+        Ship(toCentral, centralAt, "送中部廠", 20);
 
         // ---- 走查用單據：上面的出貨都做完之後才建 ----
         var (partly, partlyAt) = Order(6, "綠野食品", "A-100 先出 3 個", [(MasterScenario.ShowcaseItemNo, 5)]);
@@ -126,7 +126,7 @@ public sealed class ShipmentScenario : IDemoScenario
         Convert(shortage, shortageAt, "法蘭墊片庫存不足", [3]);
 
         Order(4, MasterScenario.ShowcaseCompany, "含安裝服務，尚未轉出貨", [(MasterScenario.ShowcaseItemNo, 5), ("SV-001", 1)]);
-        Order(4, MasterScenario.ShowcaseCompany, "指定送台中廠，尚未轉出貨", [(MasterScenario.ShowcaseItemNo, 2)], address: taichung);
+        Order(4, MasterScenario.ShowcaseCompany, "指定送中部廠，尚未轉出貨", [(MasterScenario.ShowcaseItemNo, 2)], address: central);
         Order(3, "綠野食品", "尚未確認，不能轉出貨", [(MasterScenario.ShowcaseItemNo, 2)], confirm: false);
 
         // 採購單轉進貨用：一張已確認（小額，送出即確認）、一張草稿

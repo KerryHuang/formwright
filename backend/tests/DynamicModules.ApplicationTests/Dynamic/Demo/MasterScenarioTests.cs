@@ -185,7 +185,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
     [Fact]
     public async Task Generated_DawnHasTwoAddresses_VisionOne()
     {
-        // pb3 D-15：晨曦機械「台中廠」「高雄倉」、遠見電子「新竹倉」；業務、倉管看得到（銷售、庫存的權限貢獻）
+        // pb3 D-15：晨曦機械「中部廠」「南部倉」、遠見電子「北部倉」；業務、倉管看得到（銷售、庫存的權限貢獻）
         fx.Generated();
         const string address = "master-address";
         var name = await fx.Key(address, "名稱");
@@ -196,10 +196,10 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         var partners = (await fx.Records("master-partner")).ToDictionary(p => p.Id, p => p.Title);
         var rows = await fx.Records(address);
         rows.Select(r => $"{partners[r.Values[partner]!.Value.GetInt64()]}/{DemoGeneratedFixture.Text(r, name)}")
-            .Should().BeEquivalentTo(["晨曦機械/台中廠", "晨曦機械/高雄倉", "遠見電子/新竹倉"]);
-        var taichung = rows.Single(r => DemoGeneratedFixture.Text(r, name) == "台中廠");
-        (DemoGeneratedFixture.Text(taichung, recipient), DemoGeneratedFixture.Text(taichung, phone), DemoGeneratedFixture.Text(taichung, detail))
-            .Should().Be(("林志明", "04-2355-0101", "台中市西屯區工業區一路 10 號"));
+            .Should().BeEquivalentTo(["晨曦機械/中部廠", "晨曦機械/南部倉", "遠見電子/北部倉"]);
+        var central = rows.Single(r => DemoGeneratedFixture.Text(r, name) == "中部廠");
+        (DemoGeneratedFixture.Text(central, recipient), DemoGeneratedFixture.Text(central, phone), DemoGeneratedFixture.Text(central, detail))
+            .Should().Be(("林志明", "02-5550-0101", "示範市工業一路 10 號"));
         (await fx.Records(address, "sales01")).Should().HaveCount(3);
         (await fx.Records(address, "keeper01")).Should().HaveCount(3);
     }

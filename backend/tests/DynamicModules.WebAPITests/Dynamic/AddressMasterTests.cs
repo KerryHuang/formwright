@@ -67,11 +67,11 @@ public class AddressMasterTests : IDisposable
     private async Task UpdateAddressAsync(long id, Dictionary<string, object?> values) =>
         await R.OkAsync(await _sales.PutAsync(_admin, id, values), HttpStatusCode.OK);
 
-    /// <summary>晨曦機械「台中廠」「高雄倉」、遠見電子「新竹倉」（D-15 的 Demo 資料）。</summary>
-    private async Task<(long Taichung, long Kaohsiung, long Hsinchu)> AddressesAsync(Setup s) =>
-        (await AddressAsync("台中廠", s.Dawn, "台中市西屯區工業區一路 10 號", "林志明", "04-2355-0101"),
-         await AddressAsync("高雄倉", s.Dawn, "高雄市前鎮區倉儲路 5 號", "陳美玲", "07-5550-0202"),
-         await AddressAsync("新竹倉", s.Vision, "新竹市東區科學路 3 號", "黃俊傑", "03-5550-0303"));
+    /// <summary>晨曦機械「中部廠」「南部倉」、遠見電子「北部倉」（D-15 的 Demo 資料）。</summary>
+    private async Task<(long Central, long South, long North)> AddressesAsync(Setup s) =>
+        (await AddressAsync("中部廠", s.Dawn, "示範市工業一路 10 號", "林志明", "02-5550-0101"),
+         await AddressAsync("南部倉", s.Dawn, "示範市倉儲路 5 號", "陳美玲", "02-5550-0202"),
+         await AddressAsync("北部倉", s.Vision, "示範市科學路 3 號", "黃俊傑", "02-5550-0303"));
 
     private async Task<HttpResponseMessage> PostOrderAsync(long customer, long? shipAddress, string? shipToAddress = null, long? item = null)
     {
@@ -150,12 +150,12 @@ public class AddressMasterTests : IDisposable
     {
         // PB3-14 後半：只開銷售時訂單照樣能選送貨地址
         var s = await OpenAsync(inventory: false);
-        var (taichung, _, _) = await AddressesAsync(s);
+        var (central, _, _) = await AddressesAsync(s);
 
-        var created = await R.OkAsync(await PostOrderAsync(s.Dawn, taichung));
+        var created = await R.OkAsync(await PostOrderAsync(s.Dawn, central));
 
         var o = await _sales.KeysAsync(R.Order);
-        Ref(created, o["送貨地址"]).Should().Be(taichung);
+        Ref(created, o["送貨地址"]).Should().Be(central);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public class AddressMasterTests : IDisposable
     {
         // PB3-18 後端
         var s = await OpenAsync();
-        var (taichung, kaohsiung, _) = await AddressesAsync(s);
+        var (central, south, _) = await AddressesAsync(s);
 
         var tabs = await R.OkAsync(await _admin.GetAsync($"{Base}/records/{s.Dawn}/related"), HttpStatusCode.OK);
         var tab = tabs.EnumerateArray().Single(t => t.GetProperty("moduleKey").GetString() == Address);
@@ -171,7 +171,7 @@ public class AddressMasterTests : IDisposable
         tab.GetProperty("fieldLabel").GetProperty("zh-TW").GetString().Should().Be("往來對象");
         var listed = await R.OkAsync(
             await _admin.GetAsync($"{Base}/records/{s.Dawn}/related/{tab.GetProperty("fieldId").GetInt64()}/paged?page=1&size=20"), HttpStatusCode.OK);
-        listed.GetProperty("items").EnumerateArray().Select(R.Id).Should().BeEquivalentTo([taichung, kaohsiung]);
+        listed.GetProperty("items").EnumerateArray().Select(R.Id).Should().BeEquivalentTo([central, south]);
 
         var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Partner}"));
         var blocks = schema.GetProperty("blocks").EnumerateArray().Select(b => b.GetProperty("label").GetProperty("zh-TW").GetString()).ToList();
@@ -184,38 +184,38 @@ public class AddressMasterTests : IDisposable
     [Fact]
     public async Task Order_AddressPicker_ParentFiltered_FillsSnapshot()
     {
-        // PB3-19 後端：挑選框只列本客戶的地址；選台中廠後三個文字欄位由帶值填入
+        // PB3-19 後端：挑選框只列本客戶的地址；選中部廠後三個文字欄位由帶值填入
         var s = await OpenAsync();
-        var (taichung, kaohsiung, _) = await AddressesAsync(s);
+        var (central, south, _) = await AddressesAsync(s);
         var o = await _sales.KeysAsync(R.Order);
 
         var page = await JsonOf(await _admin.GetAsync(
             $"{Base}/modules/{Address}/records/light?sourceModule={R.Order}&sourceField={o["送貨地址"]}&parentValue={s.Dawn}"));
-        page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()).Should().BeEquivalentTo(["台中廠", "高雄倉"]);
-        _ = kaohsiung;
+        page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()).Should().BeEquivalentTo(["中部廠", "南部倉"]);
+        _ = south;
 
-        var created = await R.OkAsync(await PostOrderAsync(s.Dawn, taichung));
+        var created = await R.OkAsync(await PostOrderAsync(s.Dawn, central));
         var values = created;
-        Ref(values, o["送貨地址"]).Should().Be(taichung);
+        Ref(values, o["送貨地址"]).Should().Be(central);
         Str(values, o["收件人"]).Should().Be("林志明");
-        Str(values, o["收件電話"]).Should().Be("04-2355-0101");
-        Str(values, o["送貨地址內容"]).Should().Be("台中市西屯區工業區一路 10 號");
+        Str(values, o["收件電話"]).Should().Be("02-5550-0101");
+        Str(values, o["送貨地址內容"]).Should().Be("示範市工業一路 10 號");
     }
 
     [Fact]
     public async Task Order_InactiveAddress_NotPickable()
     {
-        // PB3-19A 後端：停用的高雄倉不在挑選框
+        // PB3-19A 後端：停用的南部倉不在挑選框
         var s = await OpenAsync();
-        var (_, kaohsiung, _) = await AddressesAsync(s);
+        var (_, south, _) = await AddressesAsync(s);
         var a = await _sales.KeysAsync(Address);
-        await UpdateAddressAsync(kaohsiung, new() { [a["狀態"]] = await AddressOpt("停用") });
+        await UpdateAddressAsync(south, new() { [a["狀態"]] = await AddressOpt("停用") });
         var o = await _sales.KeysAsync(R.Order);
 
         var page = await JsonOf(await _admin.GetAsync(
             $"{Base}/modules/{Address}/records/light?sourceModule={R.Order}&sourceField={o["送貨地址"]}&parentValue={s.Dawn}"));
 
-        page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()).Should().Equal("台中廠");
+        page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()).Should().Equal("中部廠");
     }
 
     [Fact]
@@ -223,18 +223,18 @@ public class AddressMasterTests : IDisposable
     {
         // PB3-19B
         var s = await OpenAsync();
-        var (_, kaohsiung, _) = await AddressesAsync(s);
-        var draft = await R.OkAsync(await PostOrderAsync(s.Dawn, kaohsiung));   // S-5：停用前就選了高雄倉
+        var (_, south, _) = await AddressesAsync(s);
+        var draft = await R.OkAsync(await PostOrderAsync(s.Dawn, south));   // S-5：停用前就選了南部倉
         var a = await _sales.KeysAsync(Address);
-        await UpdateAddressAsync(kaohsiung, new() { [a["狀態"]] = await AddressOpt("停用") });
+        await UpdateAddressAsync(south, new() { [a["狀態"]] = await AddressOpt("停用") });
         var o = await _sales.KeysAsync(R.Order);
         var before = await CountAsync(R.Order);
 
-        (await Errors(await PostOrderAsync(s.Dawn, kaohsiung)))[o["送貨地址"]].Should().Equal("目標記錄的狀態不符，不能選");
+        (await Errors(await PostOrderAsync(s.Dawn, south)))[o["送貨地址"]].Should().Equal("目標記錄的狀態不符，不能選");
         (await CountAsync(R.Order)).Should().Be(before);
 
         var edited = await R.OkAsync(await _sales.PutAsync(_admin, R.Id(draft), new() { [o["備註"]] = "改備註" }), HttpStatusCode.OK);
-        Ref(edited, o["送貨地址"]).Should().Be(kaohsiung);
+        Ref(edited, o["送貨地址"]).Should().Be(south);
     }
 
     [Fact]
@@ -242,11 +242,11 @@ public class AddressMasterTests : IDisposable
     {
         // PB3-21
         var s = await OpenAsync();
-        var (_, _, hsinchu) = await AddressesAsync(s);
+        var (_, _, north) = await AddressesAsync(s);
         var o = await _sales.KeysAsync(R.Order);
         var before = await CountAsync(R.Order);
 
-        (await Errors(await PostOrderAsync(s.Dawn, hsinchu)))[o["送貨地址"]].Should().Equal("送貨地址必須屬於本單的客戶");
+        (await Errors(await PostOrderAsync(s.Dawn, north)))[o["送貨地址"]].Should().Equal("送貨地址必須屬於本單的客戶");
         (await CountAsync(R.Order)).Should().Be(before);
     }
 
@@ -257,11 +257,11 @@ public class AddressMasterTests : IDisposable
         var s = await OpenAsync();
         var o = await _sales.KeysAsync(R.Order);
 
-        var created = await R.OkAsync(await PostOrderAsync(s.Dawn, null, "台南市安平區展覽會場 B 館"));
+        var created = await R.OkAsync(await PostOrderAsync(s.Dawn, null, "示範市展覽館 B 館"));
 
         var values = created;
         Ref(values, o["送貨地址"]).Should().BeNull();
-        Str(values, o["送貨地址內容"]).Should().Be("台南市安平區展覽會場 B 館");
+        Str(values, o["送貨地址內容"]).Should().Be("示範市展覽館 B 館");
     }
 
     // ---- 轉出貨（PB3-23～26）----
@@ -271,17 +271,17 @@ public class AddressMasterTests : IDisposable
     {
         // PB3-23 後端
         var s = await OpenAsync();
-        var (taichung, _, _) = await AddressesAsync(s);
-        var (order, line) = await ConfirmedOrderAsync(s, taichung);
+        var (central, _, _) = await AddressesAsync(s);
+        var (order, line) = await ConfirmedOrderAsync(s, central);
 
         var (body, shipment) = await ConvertAsync(s, order, line);
 
         Notices(body).Should().BeEmpty();
         var h = await s.Rig!.F("shipment");
-        Ref(shipment, h["送貨地址"]).Should().Be(taichung);
+        Ref(shipment, h["送貨地址"]).Should().Be(central);
         Str(shipment, h["收件人"]).Should().Be("林志明");
-        Str(shipment, h["收件電話"]).Should().Be("04-2355-0101");
-        Str(shipment, h["送貨地址內容"]).Should().Be("台中市西屯區工業區一路 10 號");
+        Str(shipment, h["收件電話"]).Should().Be("02-5550-0101");
+        Str(shipment, h["送貨地址內容"]).Should().Be("示範市工業一路 10 號");
     }
 
     [Fact]
@@ -303,32 +303,32 @@ public class AddressMasterTests : IDisposable
     {
         // PB3-24
         var s = await OpenAsync();
-        var (order, line) = await ConfirmedOrderAsync(s, null, "台南市安平區展覽會場 B 館");
+        var (order, line) = await ConfirmedOrderAsync(s, null, "示範市展覽館 B 館");
 
         var (_, shipment) = await ConvertAsync(s, order, line);
 
         var h = await s.Rig!.F("shipment");
         Ref(shipment, h["送貨地址"]).Should().BeNull();
-        Str(shipment, h["送貨地址內容"]).Should().Be("台南市安平區展覽會場 B 館");
+        Str(shipment, h["送貨地址內容"]).Should().Be("示範市展覽館 B 館");
     }
 
     [Fact]
     public async Task OrderToShipment_AddressMoved_BlankWithNotice()
     {
-        // PB3-25：台中廠改屬遠見電子後轉出貨，送貨地址留白並提示，文字照訂單
+        // PB3-25：中部廠改屬遠見電子後轉出貨，送貨地址留白並提示，文字照訂單
         var s = await OpenAsync();
-        var (taichung, _, _) = await AddressesAsync(s);
-        var (order, line) = await ConfirmedOrderAsync(s, taichung);
+        var (central, _, _) = await AddressesAsync(s);
+        var (order, line) = await ConfirmedOrderAsync(s, central);
         var a = await _sales.KeysAsync(Address);
-        await UpdateAddressAsync(taichung, new() { [a["往來對象"]] = s.Vision });
+        await UpdateAddressAsync(central, new() { [a["往來對象"]] = s.Vision });
 
         var (body, shipment) = await ConvertAsync(s, order, line);
 
-        Notices(body).Should().Equal("送貨地址台中廠已不屬於晨曦機械，沒有帶到出貨單");
+        Notices(body).Should().Equal("送貨地址中部廠已不屬於晨曦機械，沒有帶到出貨單");
         var h = await s.Rig!.F("shipment");
         Ref(shipment, h["送貨地址"]).Should().BeNull();
         Ref(shipment, h["客戶"]).Should().Be(s.Dawn);
-        Str(shipment, h["送貨地址內容"]).Should().Be("台中市西屯區工業區一路 10 號");
+        Str(shipment, h["送貨地址內容"]).Should().Be("示範市工業一路 10 號");
     }
 
     [Fact]
@@ -336,19 +336,19 @@ public class AddressMasterTests : IDisposable
     {
         // PB3-26、TD-03：出貨單的帶值在轉換建立時也會跑，但複製來的文字不是空的，default 模式不覆寫成主檔現值
         var s = await OpenAsync();
-        var (_, kaohsiung, _) = await AddressesAsync(s);
-        var (order, line) = await ConfirmedOrderAsync(s, kaohsiung);
+        var (_, south, _) = await AddressesAsync(s);
+        var (order, line) = await ConfirmedOrderAsync(s, south);
         var a = await _sales.KeysAsync(Address);
-        await UpdateAddressAsync(kaohsiung, new() { [a["地址"]] = "高雄市小港區新倉路 8 號", [a["收件人"]] = "新收件人", [a["電話"]] = "07-0000-0000" });
+        await UpdateAddressAsync(south, new() { [a["地址"]] = "示範市新倉路 8 號", [a["收件人"]] = "新收件人", [a["電話"]] = "07-0000-0000" });
 
         var (body, shipment) = await ConvertAsync(s, order, line);
 
         Notices(body).Should().BeEmpty();
         var h = await s.Rig!.F("shipment");
-        Ref(shipment, h["送貨地址"]).Should().Be(kaohsiung);
-        Str(shipment, h["送貨地址內容"]).Should().Be("高雄市前鎮區倉儲路 5 號");
+        Ref(shipment, h["送貨地址"]).Should().Be(south);
+        Str(shipment, h["送貨地址內容"]).Should().Be("示範市倉儲路 5 號");
         Str(shipment, h["收件人"]).Should().Be("陳美玲");
-        Str(shipment, h["收件電話"]).Should().Be("07-5550-0202");
+        Str(shipment, h["收件電話"]).Should().Be("02-5550-0202");
     }
 
     // ---- 群組名稱（PB3-29）----

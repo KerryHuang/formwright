@@ -220,7 +220,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     }
 
     /// <summary>
-    /// 送貨地址（pb3 D-09、D-15）：送貨地址主檔隨銷售或庫存開啟；晨曦機械兩個（台中廠、高雄倉）、遠見電子一個（新竹倉），其他客戶不建。
+    /// 送貨地址（pb3 D-09、D-15）：送貨地址主檔隨銷售或庫存開啟；晨曦機械兩個（中部廠、南部倉）、遠見電子一個（北部倉），其他客戶不建。
     /// 由業務建立，排在公司建立之後、訂單之前。
     /// </summary>
     private static void PlanAddresses(DemoPlan plan, IEnumerable<DemoRecord> partners)
@@ -229,9 +229,9 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         var byName = partners.ToDictionary(p => (string)p.Facts["name"]!);
         foreach (var (company, name, recipient, phone, address) in new[]
         {
-            (ShowcaseCompany, "台中廠", "林志明", "04-2355-0101", "台中市西屯區工業區一路 10 號"),
-            (ShowcaseCompany, "高雄倉", "陳美玲", "07-5550-0202", "高雄市前鎮區倉儲路 5 號"),
-            (ShowcaseNewCompany, "新竹倉", "黃俊傑", "03-5550-0303", "新竹市東區科學路 3 號")
+            (ShowcaseCompany, "中部廠", "林志明", "02-5550-0101", "示範市工業一路 10 號"),
+            (ShowcaseCompany, "南部倉", "陳美玲", "02-5550-0202", "示範市倉儲路 5 號"),
+            (ShowcaseNewCompany, "北部倉", "黃俊傑", "02-5550-0303", "示範市科學路 3 號")
         })
         {
             if (!byName.TryGetValue(company, out var partner)) continue;
