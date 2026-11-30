@@ -537,4 +537,47 @@ public class OrderToShipmentTests : IDisposable
 
         ConversionCount(Conversion).Should().Be(1, "客戶自建的同代號轉換不屬於整合，不能被刪");
     }
+
+    /// <summary>
+    /// #179 複審必修：擁有者與夥伴開啟中，整合轉換被刪、客戶以相同代號與定義重建（新 id）後，開啟另一個積木包觸發全體調和，
+    /// 調和不能把客戶重建的轉換認領成整合的（登記裡已有別的 id）；之後關閉並刪除擁有者，客戶的轉換要留著。
+    /// </summary>
+    [Fact]
+    public async Task Reconcile_AfterIntegrationConversionRecreatedWithSameDefinition_DoesNotClaim_179()
+    {
+        await _sales.OpenAsync("sales");
+        await InventoryRig.OpenAsync(_admin, purchase: false);
+        DynamicModules.Domain.Entities.Dynamic.Conversion original;
+        using (var scope = _app.Services.CreateScope())
+            original = scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<DynamicModules.Domain.Entities.Dynamic.Conversion>()
+                .AsNoTracking().Single(c => c.Key == Conversion);
+        var removed = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
+        removed.IsSuccessStatusCode.Should().BeTrue(await removed.Content.ReadAsStringAsync());
+        long recreated;
+        using (var scope = _app.Services.CreateScope())
+        {
+            // 客戶以相同代號、來源／目標與定義重建（直接寫資料庫，只為重現「內容完全相同、id 不同」）
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var copy = new DynamicModules.Domain.Entities.Dynamic.Conversion
+            {
+                Key = Conversion, NameI18n = original.NameI18n, SourceModuleId = original.SourceModuleId,
+                TargetModuleId = original.TargetModuleId, Active = original.Active, Definition = original.Definition
+            };
+            db.Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().Add(copy);
+            db.SaveChanges();
+            recreated = copy.Id;
+        }
+        recreated.Should().NotBe(original.Id);
+
+        await _sales.OpenAsync("crm"); // 開啟另一個積木包會觸發全體調和
+
+        (await _admin.PostAsJsonAsync($"{Base}/apps/inventory/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var preview = await DeletePreviewAsync("inventory");
+        await _admin.DeleteAsync($"{Base}/apps/inventory?purged={preview.GetProperty("purgedTotal").GetInt32()}");
+
+        using (var scope = _app.Services.CreateScope())
+            scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<DynamicModules.Domain.Entities.Dynamic.Conversion>()
+                .AsNoTracking().Where(c => c.Key == Conversion).Select(c => c.Id).ToList()
+                .Should().Equal([recreated], "客戶重建的轉換不屬於整合，調和不能認領，刪除擁有者也不能刪");
+    }
 }

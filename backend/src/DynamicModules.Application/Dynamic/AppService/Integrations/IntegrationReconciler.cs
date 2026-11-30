@@ -271,6 +271,10 @@ public class IntegrationReconciler(
         return held;
     }
 
+    /// <summary>登記裡記了這個代號的轉換 id，而目前同代號的是另一個實體（#179）。</summary>
+    private static bool NotOwned(IntegrationItems items, string code, Conversion existing) =>
+        items.ConversionIds.TryGetValue(code, out var known) && known != existing.Id;
+
     private static bool DeclaredActive(AppIntegrationDecl decl, string conversionKey) =>
         (decl.Conversions ?? []).FirstOrDefault(x => x.Code == conversionKey)?.Active ?? false;
 
@@ -413,7 +417,8 @@ public class IntegrationReconciler(
             }
             else
             {
-                if (!old.Conversions.Contains(c.Code)) return Why(MessageText.IntegrationConversionCodeTaken, c.Code);
+                // 登記過別的 id：整合的轉換被刪後，同代號的是客戶重建的，不認領（#179；舊登記沒有 id 照代號認）
+                if (!old.Conversions.Contains(c.Code) || NotOwned(old, c.Code, existing)) return Why(MessageText.IntegrationConversionCodeTaken, c.Code);
                 if (await ConversionConflictsAsync(existing, input, ct)) return Why(MessageText.IntegrationConversionChanged, c.Code);
                 // 只還原整合自己停用的（suspendedActive）與管理員 retry；客戶自己停用的維持停用、不判 Blocked：
                 // 轉換停用只少一個按鈕，不會讓兩邊資料對不上（和事件不同）
@@ -705,6 +710,8 @@ public class IntegrationReconciler(
         {
             var input = AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing);
             var existing = await conversions.GetByKeyAsync(c.Code, ct);
+            if (existing is not null && old.Conversions.Contains(c.Code) && NotOwned(old, c.Code, existing))
+                return Why(MessageText.IntegrationConversionCodeTaken, c.Code);
             // T48：已轉出過單據就不改追溯或數量欄位（已轉量照目前定義算，改了剩餘量會重算），和套件層轉換同一套判斷；試走與套用都擋
             if (existing is not null && old.Conversions.Contains(c.Code) && TraceChanged(existing, c, world.IdMap())
                 && await ledger.ConvertedHeadersAsync(existing.TargetModuleId, existing.Definition.Header.SourceFieldId, ct) is > 0 and var inUse)
