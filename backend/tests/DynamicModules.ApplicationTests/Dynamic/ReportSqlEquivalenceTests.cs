@@ -760,8 +760,10 @@ public class ReportSqlEquivalenceTests : ReportTestBase
         plan.Should().Contain(d => d.StartsWith("SEARCH r USING") && d.Contains("rowid=?") || d.StartsWith("SEARCH r USING INTEGER PRIMARY KEY"), string.Join(" | ", plan));
         plan.Should().Contain(d => d.StartsWith("SEARCH di USING INDEX") && d.Contains("TextValue"), "驅動走狀態的索引：" + string.Join(" | ", plan));
         // 其他條件逐筆記錄查：必須走 (RecordId, FieldId) 的主鍵索引。若規劃器改走欄位值索引，每筆記錄都掃一遍整個日期範圍（300 萬筆時是災難）
-        plan.Should().NotContain(d => d.StartsWith("SEARCH i0 USING INDEX IX_"), string.Join(" | ", plan));
-        plan.Should().Contain(d => d.StartsWith("SEARCH i0 USING INDEX sqlite_autoindex"), string.Join(" | ", plan));
+        // SQLite 3.4x 起相關子查詢的計畫會寫成「SEARCH i0 EXISTS USING …」（#186 升 SQLitePCLRaw 2.1.14 帶進），兩種寫法都算
+        var i0 = plan.Select(d => d.Replace("SEARCH i0 EXISTS USING", "SEARCH i0 USING")).ToList();
+        i0.Should().NotContain(d => d.StartsWith("SEARCH i0 USING INDEX IX_"), string.Join(" | ", plan));
+        i0.Should().Contain(d => d.StartsWith("SEARCH i0 USING INDEX sqlite_autoindex"), string.Join(" | ", plan));
     }
 
     [Trait("Category", "SqliteOnly")]
