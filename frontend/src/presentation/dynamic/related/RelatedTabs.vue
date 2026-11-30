@@ -65,7 +65,8 @@ function select(id: number) {
   selected.value = id;
   page.value = 1;
 }
-const openRecord = (r: DynamicRecord) => router.push(`/dynamic/${r.moduleKey}/${r.id}`);
+const recordPath = (r: DynamicRecord) => `/dynamic/${r.moduleKey}/${r.id}`;
+const openRecord = (r: DynamicRecord) => router.push(recordPath(r));
 const tabLabel = (x: { moduleName: Record<string, string | undefined>; fieldLabel: Record<string, string | undefined> }) =>
   `${resolveI18n(x.moduleName, locale.value)} · ${resolveI18n(x.fieldLabel, locale.value)}`;
 </script>
@@ -94,6 +95,8 @@ const tabLabel = (x: { moduleName: Record<string, string | undefined>; fieldLabe
             <template v-if="c.name === schema?.workflow?.statusFieldKey">
               <StatusChip v-if="statusChip(cell.row)" v-bind="statusChip(cell.row)!" />
             </template>
+            <!-- 標題是真正的連結，可中鍵或 Ctrl 點開新分頁；stop：不再觸發整列的開啟 -->
+            <router-link v-else-if="c.name === 'title'" :to="recordPath(cell.row)" @click.stop>{{ c.value }}</router-link>
             <UrlValue v-else-if="urlColumns.has(c.name)" :value="c.value" />
             <template v-else>{{ c.value }}</template>
           </q-td>
