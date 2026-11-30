@@ -199,6 +199,7 @@ public sealed class ApprovalEngine(
                 ? JsonSerializer.Serialize(new { kind = rerouteKind, flowId = check.NewFlow?.FlowId, flowVersionId = check.NewFlow?.FlowVersionId, editedBy = user.UserId, editedKeys })
                 : JsonSerializer.Serialize(new { kind = rerouteKind, flowId = check.NewFlow?.FlowId, flowVersionId = check.NewFlow?.FlowVersionId }));
         await uow.CommitAsync(ct);   // 舊實例先離開 pending，部分唯一索引才放得下新實例
+        await notifier.RetractPendingAsync(old, ct);
 
         if (check.NeedsPick)
         {
