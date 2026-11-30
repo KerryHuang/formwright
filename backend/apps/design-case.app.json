@@ -1,0 +1,770 @@
+{
+  "format": "formwright-app",
+  "formatVersion": 13,
+  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
+  "manifest": {
+    "id": "design-case",
+    "kind": "template",
+    "version": "1.0.0",
+    "name": {
+      "zh-TW": "設計案",
+      "en-US": "Design cases",
+      "th": "โครงการออกแบบ",
+      "vi": "Dự án thiết kế"
+    },
+    "description": {
+      "zh-TW": "需求、設計圖版次、客戶確認與主管簽核；開啟後屬於你，可自行修改",
+      "en-US": "Requirements, design revisions, customer confirmation and manager approval. Yours to change once opened",
+      "th": "ความต้องการ ฉบับแก้ไขของแบบ การยืนยันจากลูกค้า และการอนุมัติของหัวหน้า เปิดแล้วเป็นของคุณและแก้ไขได้",
+      "vi": "Yêu cầu, các phiên bản bản vẽ, khách hàng xác nhận và quản lý phê duyệt. Sau khi mở thuộc về bạn và có thể tự sửa"
+    },
+    "icon": "design_services",
+    "requires": {
+      "masters": [
+        {
+          "id": "partner",
+          "modules": [
+            "partner"
+          ]
+        }
+      ]
+    }
+  },
+  "groups": [
+    {
+      "code": "sales",
+      "name": {
+        "zh-TW": "設計案業務",
+        "en-US": "Design case sales",
+        "th": "พนักงานขายโครงการออกแบบ",
+        "vi": "Nhân viên kinh doanh Dự án thiết kế"
+      }
+    },
+    {
+      "code": "manager",
+      "name": {
+        "zh-TW": "設計案主管",
+        "en-US": "Design case manager",
+        "th": "ผู้จัดการโครงการออกแบบ",
+        "vi": "Quản lý Dự án thiết kế"
+      }
+    },
+    {
+      "code": "designer",
+      "name": {
+        "zh-TW": "設計案設計人員",
+        "en-US": "Design case designer",
+        "th": "นักออกแบบโครงการออกแบบ",
+        "vi": "Nhân viên thiết kế Dự án thiết kế"
+      }
+    }
+  ],
+  "modules": [
+    {
+      "code": "design-case",
+      "key": "design-case",
+      "name": {
+        "zh-TW": "設計案",
+        "en-US": "Design cases",
+        "th": "โครงการออกแบบ",
+        "vi": "Dự án thiết kế"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "icon": "design_services",
+      "section": { "zh-TW": "設計", "en-US": "Design", "th": "การออกแบบ", "vi": "Thiết kế" },
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 2,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "案號",
+                "en-US": "Case no.",
+                "th": "เลขที่โครงการ",
+                "vi": "Mã dự án"
+              },
+              "config": {
+                "format": "DC-{yyyyMM}-{000}",
+                "showInList": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "案名",
+                "en-US": "Case name",
+                "th": "ชื่อโครงการ",
+                "vi": "Tên dự án"
+              },
+              "config": {
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "customer",
+              "type": "reference",
+              "label": {
+                "zh-TW": "客戶",
+                "en-US": "Customer",
+                "th": "ลูกค้า",
+                "vi": "Khách hàng"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "refGuard": {
+                  "field": "partner/partner.role",
+                  "in": [
+                    "customer",
+                    "both"
+                  ]
+                }
+              }
+            },
+            {
+              "code": "owner",
+              "type": "user",
+              "label": {
+                "zh-TW": "負責業務",
+                "en-US": "Sales owner",
+                "th": "พนักงานขายผู้รับผิดชอบ",
+                "vi": "Nhân viên kinh doanh phụ trách"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "designOwner",
+              "type": "user",
+              "label": {
+                "zh-TW": "設計負責人",
+                "en-US": "Design owner",
+                "th": "ผู้รับผิดชอบการออกแบบ",
+                "vi": "Người phụ trách thiết kế"
+              },
+              "config": {
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "requirement",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "需求說明",
+                "en-US": "Requirements",
+                "th": "รายละเอียดความต้องการ",
+                "vi": "Mô tả yêu cầu"
+              },
+              "config": {
+                "required": true
+              }
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_requirement",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "requirement",
+                  "label": {
+                    "zh-TW": "需求確認",
+                    "en-US": "Requirement review",
+                    "th": "ยืนยันความต้องการ",
+                    "vi": "Xác nhận yêu cầu"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "designing",
+                  "label": {
+                    "zh-TW": "設計中",
+                    "en-US": "In design",
+                    "th": "กำลังออกแบบ",
+                    "vi": "Đang thiết kế"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "customer-review",
+                  "label": {
+                    "zh-TW": "客戶確認中",
+                    "en-US": "Customer review",
+                    "th": "รอลูกค้ายืนยัน",
+                    "vi": "Khách hàng đang xác nhận"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "manager-review",
+                  "label": {
+                    "zh-TW": "待主管確認",
+                    "en-US": "Awaiting manager",
+                    "th": "รอหัวหน้ายืนยัน",
+                    "vi": "Chờ quản lý xác nhận"
+                  },
+                  "color": "purple"
+                },
+                {
+                  "code": "closed",
+                  "label": {
+                    "zh-TW": "結案",
+                    "en-US": "Closed",
+                    "th": "ปิดโครงการ",
+                    "vi": "Đã kết thúc"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "cancelled",
+                  "label": {
+                    "zh-TW": "取消",
+                    "en-US": "Cancelled",
+                    "th": "ยกเลิก",
+                    "vi": "Đã hủy"
+                  },
+                  "color": "red"
+                }
+              ]
+            },
+            {
+              "code": "drawings",
+              "type": "attachment",
+              "label": {
+                "zh-TW": "設計圖檔",
+                "en-US": "Design files",
+                "th": "ไฟล์แบบ",
+                "vi": "Tệp bản vẽ"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "permissions": [
+        {
+          "group": "sales",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": false,
+            "approve": true
+          }
+        },
+        {
+          "group": "designer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": true,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        }
+      ]
+    },
+    {
+      "code": "design-drawing",
+      "key": "design-drawing",
+      "name": {
+        "zh-TW": "設計圖",
+        "en-US": "Design drawings",
+        "th": "แบบงานออกแบบ",
+        "vi": "Bản vẽ thiết kế"
+      },
+      "kind": "standalone",
+      "titleField": "fileName",
+      "section": { "zh-TW": "設計", "en-US": "Design", "th": "การออกแบบ", "vi": "Thiết kế" },
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 2,
+          "fields": [
+            {
+              "code": "case",
+              "type": "reference",
+              "label": {
+                "zh-TW": "設計案",
+                "en-US": "Design case",
+                "th": "โครงการออกแบบ",
+                "vi": "Dự án thiết kế"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "design-case"
+                }
+              }
+            },
+            {
+              "code": "version",
+              "type": "integer",
+              "label": {
+                "zh-TW": "版本",
+                "en-US": "Version",
+                "th": "เวอร์ชัน",
+                "vi": "Phiên bản"
+              },
+              "config": {
+                "required": true
+              }
+            },
+            {
+              "code": "fileName",
+              "type": "text",
+              "label": {
+                "zh-TW": "圖檔名稱",
+                "en-US": "File name",
+                "th": "ชื่อไฟล์",
+                "vi": "Tên tệp"
+              },
+              "config": {}
+            },
+            {
+              "code": "uploader",
+              "type": "user",
+              "label": {
+                "zh-TW": "上傳人",
+                "en-US": "Uploaded by",
+                "th": "ผู้อัปโหลด",
+                "vi": "Người tải lên"
+              },
+              "config": {}
+            },
+            {
+              "code": "feedback",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "客戶意見",
+                "en-US": "Customer feedback",
+                "th": "ความเห็นของลูกค้า",
+                "vi": "Ý kiến khách hàng"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "module": "design-case",
+      "statusField": "status",
+      "initial": "requirement",
+      "states": [
+        {
+          "option": "requirement"
+        },
+        {
+          "option": "designing"
+        },
+        {
+          "option": "customer-review"
+        },
+        {
+          "option": "manager-review"
+        },
+        {
+          "option": "closed",
+          "readOnly": true
+        },
+        {
+          "option": "cancelled",
+          "readOnly": true,
+          "cancelled": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "requirement",
+          "to": "designing",
+          "groups": [
+            "sales",
+            "manager"
+          ]
+        },
+        {
+          "from": "designing",
+          "to": "customer-review",
+          "groups": [
+            "designer",
+            "sales"
+          ]
+        },
+        {
+          "from": "customer-review",
+          "to": "designing",
+          "groups": [
+            "sales"
+          ]
+        },
+        {
+          "from": "customer-review",
+          "to": "manager-review",
+          "groups": [
+            "sales"
+          ],
+          "approval": {
+            "required": true,
+            "noMatch": "block"
+          }
+        },
+        {
+          "from": "manager-review",
+          "to": "closed",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "requirement",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "designing",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "customer-review",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        }
+      ]
+    }
+  ],
+  "approvalFlows": [
+    {
+      "code": "design-case-review",
+      "name": {
+        "zh-TW": "設計案主管確認",
+        "en-US": "Design case manager review",
+        "th": "หัวหน้าตรวจสอบโครงการออกแบบ",
+        "vi": "Quản lý duyệt dự án thiết kế"
+      },
+      "active": true,
+      "module": "design-case",
+      "to": "manager-review",
+      "priority": 1,
+      "shape": "graph",
+      "rejectTo": "designing",
+      "nodes": [
+        {
+          "id": "start",
+          "kind": "start"
+        },
+        {
+          "id": "owner-manager",
+          "kind": "approval",
+          "name": {
+            "zh-TW": "負責業務主管",
+            "en-US": "Account owner's manager",
+            "th": "หัวหน้าของผู้รับผิดชอบ",
+            "vi": "Quản lý của người phụ trách"
+          },
+          "approvers": {
+            "source": "manager",
+            "level": 1
+          },
+          "mode": "any",
+          "editableFields": [],
+          "onEmpty": "fallback"
+        },
+        {
+          "id": "end",
+          "kind": "end"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "from": "start",
+          "to": "owner-manager"
+        },
+        {
+          "id": "e2",
+          "from": "owner-manager",
+          "to": "end"
+        }
+      ]
+    }
+  ],
+  "contributions": [
+    {
+      "master": "partner",
+      "module": "partner",
+      "block": {
+        "code": "designCase",
+        "name": {
+          "zh-TW": "設計案",
+          "en-US": "Design cases",
+          "th": "โครงการออกแบบ",
+          "vi": "Dự án thiết kế"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "sales",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "designer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    }
+  ],
+  "fieldAccess": [
+    {
+      "field": "design-case.customer",
+      "group": "designer",
+      "access": "readOnly"
+    },
+    {
+      "field": "design-case.owner",
+      "group": "designer",
+      "access": "readOnly"
+    },
+    {
+      "field": "design-case.designOwner",
+      "group": "designer",
+      "access": "readOnly"
+    },
+    {
+      "field": "design-case.requirement",
+      "group": "designer",
+      "access": "readOnly"
+    }
+  ],
+  "taskRules": [
+    {
+      "code": "design-case-intake",
+      "name": {
+        "zh-TW": "設計案建案派工",
+        "en-US": "Design case intake",
+        "th": "มอบหมายงานเมื่อสร้างโครงการ",
+        "vi": "Phân công khi tạo dự án"
+      },
+      "active": true,
+      "module": "design-case",
+      "repeat": "once",
+      "trigger": {
+        "on": "onCreate"
+      },
+      "tasks": [
+        {
+          "code": "intake",
+          "title": {
+            "zh-TW": "確認需求並交設計",
+            "en-US": "Confirm requirements and hand over to design",
+            "th": "ยืนยันความต้องการและส่งต่อให้ฝ่ายออกแบบ",
+            "vi": "Xác nhận yêu cầu và chuyển cho thiết kế"
+          },
+          "assignee": "design-case.owner",
+          "when": {
+            "all": [
+              {
+                "field": "design-case.status",
+                "op": "ne",
+                "value": "opt_cancelled"
+              },
+              {
+                "field": "design-case.status",
+                "op": "ne",
+                "value": "opt_closed"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "design-case-draw",
+      "name": {
+        "zh-TW": "進入設計中派工",
+        "en-US": "Design-phase assignment",
+        "th": "มอบหมายงานเมื่อเข้าสู่การออกแบบ",
+        "vi": "Phân công khi vào giai đoạn thiết kế"
+      },
+      "active": true,
+      "module": "design-case",
+      "repeat": "everyTime",
+      "trigger": {
+        "on": "onFieldBecomes",
+        "field": "design-case.status",
+        "value": "opt_designing"
+      },
+      "tasks": [
+        {
+          "code": "draw",
+          "title": {
+            "zh-TW": "依需求繪製／修改設計圖",
+            "en-US": "Draw or revise the design per the requirements",
+            "th": "วาดหรือแก้ไขแบบตามความต้องการ",
+            "vi": "Vẽ hoặc chỉnh sửa bản vẽ theo yêu cầu"
+          },
+          "assignee": "design-case.designOwner",
+          "when": {
+            "all": [
+              {
+                "field": "design-case.status",
+                "op": "ne",
+                "value": "opt_cancelled"
+              },
+              {
+                "field": "design-case.status",
+                "op": "ne",
+                "value": "opt_closed"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "design-case-confirm",
+      "name": {
+        "zh-TW": "客戶確認中派工",
+        "en-US": "Customer-review assignment",
+        "th": "มอบหมายงานเมื่อรอลูกค้ายืนยัน",
+        "vi": "Phân công khi chờ khách hàng xác nhận"
+      },
+      "active": true,
+      "module": "design-case",
+      "repeat": "everyTime",
+      "trigger": {
+        "on": "onFieldBecomes",
+        "field": "design-case.status",
+        "value": "opt_customer-review"
+      },
+      "tasks": [
+        {
+          "code": "confirm",
+          "title": {
+            "zh-TW": "將設計圖交客戶確認",
+            "en-US": "Send the design to the customer for confirmation",
+            "th": "ส่งแบบให้ลูกค้ายืนยัน",
+            "vi": "Gửi bản vẽ cho khách hàng xác nhận"
+          },
+          "assignee": "design-case.owner",
+          "when": {
+            "all": [
+              {
+                "field": "design-case.status",
+                "op": "ne",
+                "value": "opt_cancelled"
+              },
+              {
+                "field": "design-case.status",
+                "op": "ne",
+                "value": "opt_closed"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

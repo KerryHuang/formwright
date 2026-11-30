@@ -79,7 +79,7 @@ public class SalesPackageTests : IDisposable
             body.Should().NotContain("已有同名的群組");
         }
 
-        names.Should().Equal("客戶開發業務", "客戶開發主管", "客戶開發產品設計", "銷售業務", "銷售主管", "銷售查詢",
+        names.Should().Equal("客戶開發業務", "客戶開發主管", "銷售業務", "銷售主管", "銷售查詢",
             "生產查詢", "現場", "品保", "生管");
     }
 

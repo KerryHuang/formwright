@@ -18,11 +18,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
-/// <summary>CRM 設計案的四筆 Demo 資料（Today = 2026-11-05）：結案、第二輪客戶確認中、第一輪設計中、送簽未核。</summary>
+/// <summary>設計案範本的四筆 Demo 資料（Today = 2026-11-05）：結案、第二輪客戶確認中、第一輪設計中、送簽未核。</summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class DesignCaseScenarioTests(DemoGeneratedFixture fx)
 {
-    private const string Case = "crm-design-case";
+    private const string Case = "design-case";
     private static readonly byte[] PngSignature = [0x89, 0x50, 0x4E, 0x47];
 
     private async Task<DynamicRecordResponse> CaseNamed(string name)
@@ -145,7 +145,7 @@ public class DesignCaseScenarioTests(DemoGeneratedFixture fx)
         (await NotificationsOf("sales01")).Should().Contain(n => n.Kind == NotificationKinds.ApprovalApproved);
     }
 
-    /// <summary>送簽、主管還沒核：套件更新預覽示範「簽核中的單照原版本走完」（套件更新設計 §9.6.5）。</summary>
+    /// <summary>送簽、主管還沒核：簽核待辦裡有一張等主管處理的設計案。</summary>
     [Fact]
     public async Task AwaitingCase_SubmittedNotApproved()
     {

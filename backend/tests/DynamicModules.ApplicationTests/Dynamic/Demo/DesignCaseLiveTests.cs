@@ -21,7 +21,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 /// <summary>設計案寫入型情境（各自複製共用的產生結果、會寫入）共用的輔助。每個測試各自一個類別、各自一份複本，才能互相平行。</summary>
 internal static class DesignCasePlaybook
 {
-    internal const string Case = "crm-design-case";
+    internal const string Case = "design-case";
 
     internal static async Task<T> As<T>(DemoTestHost host, string user, MediatR.IRequest<T> request)
     {

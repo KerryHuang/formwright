@@ -45,7 +45,7 @@ internal sealed class SalesRig(TestApp app)
     {
         var body = map.Length > 0 ? MapOf(map) : id switch
         {
-            "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")),
+            "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager")),
             "sales" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)),
             "production" => MapOf(("viewer", "sales"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
             // pb4 D-16：品質管理人員對品保、回報對現場、查詢對生管

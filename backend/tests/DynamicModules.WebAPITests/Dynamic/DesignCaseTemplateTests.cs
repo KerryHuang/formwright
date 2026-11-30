@@ -11,22 +11,23 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建 CRM（apps/crm.app.json 1.3.0）的設計案與設計圖：模組、狀態機、群組權限、任務規則，以及套件內建簽核流程後的端到端行為。
-/// 程式碼裡沒有任何設計案專用邏輯，行為全來自套件宣告（含簽核流程與需簽核轉移）。
+/// 設計案範本（apps/design-case.app.json，pb4 D-13 從客戶開發移出）：空資料庫只開範本時的模組、狀態機、群組權限、任務規則，
+/// 以及範本內建簽核流程後的端到端行為（鐵則 4：不需要任何其他積木包）。
+/// 程式碼裡沒有任何設計案專用邏輯，行為全來自範本宣告（含簽核流程與需簽核轉移）。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class CrmDesignCaseAppTests : IDisposable
+public class DesignCaseTemplateTests : IDisposable
 {
     private const string Apps = Base + "/apps";
-    private const string Case = "crm-design-case";
-    private const string Drawing = "crm-design-drawing";
+    private const string Case = "design-case";
+    private const string Drawing = "design-drawing";
     private const string Designer = "designert";
     private const string Partner = BuiltInMasterTests.Partner;
 
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
 
-    public CrmDesignCaseAppTests() => _admin = _app.AsUser();
+    public DesignCaseTemplateTests() => _admin = _app.AsUser();
 
     public void Dispose() => _app.Dispose();
 
@@ -35,9 +36,9 @@ public class CrmDesignCaseAppTests : IDisposable
         groupMap = groups.ToDictionary(g => g, _ => (object)new { mode = "create" })
     };
 
-    private async Task<JsonElement> OpenCrm(params string[] groups)
+    private async Task<JsonElement> OpenTemplate(params string[] groups)
     {
-        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open",
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/design-case/open",
             MapAll(groups.Length == 0 ? ["sales", "manager", "designer"] : groups));
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
         return await JsonOf(opened);
@@ -66,17 +67,17 @@ public class CrmDesignCaseAppTests : IDisposable
         return await JsonOf(res);
     }
 
-    private async Task<long> NewCustomer()
+    private async Task<long> NewCustomer(string name = "宏達科技")
     {
         var p = await FieldKeys(_admin, Partner);
         var created = await PostOk(_admin, $"{Base}/modules/{Partner}/records", new
         {
-            values = new Dictionary<string, object> { [p["名稱"]] = "宏達科技", [p["角色"]] = await OptionValue(_admin, Partner, "角色", "客戶") }
+            values = new Dictionary<string, object> { [p["名稱"]] = name, [p["角色"]] = await OptionValue(_admin, Partner, "角色", "客戶") }
         });
         return created.GetProperty("id").GetInt64();
     }
 
-    /// <summary>新增測試用設計人員（DemoPeople 的 designer01 在 a6b 才進來），並依帳號清單設定三個 CRM 群組的成員。</summary>
+    /// <summary>新增測試用設計人員（DemoPeople 的 designer01 在 a6b 才進來），並依帳號清單設定三個設計案群組的成員。</summary>
     private async Task SetMembers(string[] sales, string[] managers, string[] designers)
     {
         using (var scope = _app.Services.CreateScope())
@@ -95,9 +96,9 @@ public class CrmDesignCaseAppTests : IDisposable
             var res = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{g.GetProperty("id").GetInt64()}/members", new { userIds = users });
             res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         }
-        await Put("客戶開發業務", sales);
-        await Put("客戶開發主管", managers);
-        await Put("客戶開發產品設計", designers);
+        await Put("設計案業務", sales);
+        await Put("設計案主管", managers);
+        await Put("設計案設計人員", designers);
     }
 
     private async Task<JsonElement> NewCase(HttpClient by, string owner = "sales01", string designOwner = Designer)
@@ -134,12 +135,53 @@ public class CrmDesignCaseAppTests : IDisposable
             .Single(x => x.GetProperty("label").GetProperty("zh-TW").GetString() == "設計圖檔").GetProperty("id").GetInt64();
     }
 
-    // ---- Task 1：模組、狀態機、群組、權限 ----
+    // ---- 只開範本就能跑完流程（PB4-19，鐵則 4）----
+
+    [Fact]
+    public async Task DesignCaseOnly_FlowRunsToManagerReview()
+    {
+        await OpenTemplate();
+        (await JsonOf(await _admin.GetAsync(Apps))).EnumerateArray()
+            .Where(a => a.GetProperty("status").GetString() == "Open").Select(a => a.GetProperty("key").GetString())
+            .Should().BeEquivalentTo(["design-case", "partner"], "只開範本：只多開它依賴的往來對象主檔");
+        await SetMembers(["sales01"], ["manager01"], [Designer]);
+        var dept = await PostOk(_admin, $"{Base}/departments", new
+        {
+            code = "sales-dept", name = new Dictionary<string, string> { ["zh-TW"] = "業務部" }, parentId = (long?)null, managerUserId = "manager01", sortOrder = 0, active = true
+        });
+        (await _admin.PutAsJsonAsync($"{Base}/admin/users/sales01/department", new { departmentId = dept.GetProperty("id").GetInt64() }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var sales = _app.AsUser("sales01");
+        var c = await FieldKeys(_admin, Case);
+        var record = await PostOk(sales, $"{Base}/modules/{Case}/records", new
+        {
+            values = new Dictionary<string, object>
+            {
+                [c["案名"]] = "DC-1", [c["客戶"]] = await NewCustomer("晨曦機械"), [c["負責業務"]] = "sales01",
+                [c["設計負責人"]] = Designer, [c["需求說明"]] = "門市燈箱"
+            }
+        });
+        var id = record.GetProperty("id").GetInt64();
+        (await TasksOf(id, IntakeTitle)).Should().ContainSingle().Which.GetProperty("assigneeUserId").GetString().Should().Be("sales01");
+
+        record = await Move(sales, record, "設計中");
+        record = await Move(sales, record, "客戶確認中");
+        var current = await SubmitOk(record, new Flow(long.Parse((await OptionValue(_admin, Case, "狀態", "待主管確認"))[4..])));
+        current.GetProperty("status").GetString().Should().Be("pending");
+
+        var ok = await Approve(current, "manager01");
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        (await Reload(id)).GetProperty("values").GetProperty(c["狀態"]).GetString()
+            .Should().Be(await OptionValue(_admin, Case, "狀態", "待主管確認"));
+    }
+
+    // ---- 模組、狀態機、群組、權限 ----
 
     [Fact]
     public async Task Open_CreatesDesignCaseAndDrawing()
     {
-        var app = await OpenCrm();
+        var app = await OpenTemplate();
         var keys = app.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).ToList();
         keys.Should().Contain([Case, Drawing]);
 
@@ -164,10 +206,10 @@ public class CrmDesignCaseAppTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenCrm_HasReviewFlowAndApprovalTransition()
+    public async Task Open_HasReviewFlowAndApprovalTransition()
     {
-        await OpenCrm();
-        var flow = await JsonOf(await _admin.GetAsync($"{Base}/approval-flows/crm-design-case-review"));
+        await OpenTemplate();
+        var flow = await JsonOf(await _admin.GetAsync($"{Base}/approval-flows/design-case-review"));
         flow.GetProperty("version").GetInt32().Should().Be(1);
         flow.GetProperty("moduleKey").GetString().Should().Be(Case);
         var wf = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Case}/workflow"));
@@ -181,7 +223,7 @@ public class CrmDesignCaseAppTests : IDisposable
     [Fact]
     public async Task Open_WithoutDesignerMapping_StillOpens()
     {
-        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/crm/open", MapAll("sales", "manager"));
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/design-case/open", MapAll("sales", "manager"));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         (await res.Content.ReadAsStringAsync()).Should().Contain("群組「designer」沒有對應");
     }
@@ -204,7 +246,7 @@ public class CrmDesignCaseAppTests : IDisposable
     [InlineData("待主管確認", "取消", "manager01", false, true)]
     public async Task Transitions_GroupsPerTable(string from, string to, string user, bool allowed, bool noSuchTransition = false)
     {
-        await OpenCrm();
+        await OpenTemplate();
         await SetMembers(["sales01"], ["manager01"], [Designer]);
         var record = await NewCase(_app.AsUser("manager01"));
         // 用 admin 沿主線走到起點（admin 屬 MIS，不受轉移群組限制）；待主管確認要經送簽、同意
@@ -230,7 +272,7 @@ public class CrmDesignCaseAppTests : IDisposable
     [Fact]
     public async Task Designer_CannotCreate_CanEditStatusAndDrawingRows()
     {
-        await OpenCrm();
+        await OpenTemplate();
         await SetMembers(["sales01"], ["manager01"], [Designer]);
         var designer = _app.AsUser(Designer);
         var c = await FieldKeys(_admin, Case);
@@ -270,7 +312,7 @@ public class CrmDesignCaseAppTests : IDisposable
     [Fact]
     public async Task Designer_FieldAccessReadOnly()
     {
-        await OpenCrm();
+        await OpenTemplate();
         await SetMembers(["sales01"], ["manager01"], [Designer]);
         var record = await NewCase(_app.AsUser("manager01"));
         record = await Move(_admin, record, "設計中");
@@ -283,7 +325,7 @@ public class CrmDesignCaseAppTests : IDisposable
     [Fact]
     public async Task Designer_SeesCustomerName()
     {
-        await OpenCrm();
+        await OpenTemplate();
         await SetMembers(["sales01"], ["manager01"], [Designer]);
         var record = await NewCase(_app.AsUser("manager01"));
         var c = await FieldKeys(_admin, Case);
@@ -293,7 +335,7 @@ public class CrmDesignCaseAppTests : IDisposable
         customer.GetProperty("state").GetString().Should().Be("ok");
     }
 
-    // ---- Task 2：任務規則 ----
+    // ---- 任務規則 ----
 
     private const string IntakeTitle = "確認需求並交設計", DrawTitle = "依需求繪製／修改設計圖", ConfirmTitle = "將設計圖交客戶確認";
 
@@ -314,7 +356,7 @@ public class CrmDesignCaseAppTests : IDisposable
 
     private async Task OpenWithMembers()
     {
-        await OpenCrm();
+        await OpenTemplate();
         await SetMembers(["sales01"], ["manager01"], [Designer]);
     }
 
@@ -424,11 +466,11 @@ public class CrmDesignCaseAppTests : IDisposable
         comment.GetProperty("attachments").GetArrayLength().Should().Be(2);
     }
 
-    // ---- Task 3：簽核端到端（流程與需簽核轉移由套件內建） ----
+    // ---- 簽核端到端（流程與需簽核轉移由範本內建） ----
 
     private sealed record Flow(long ManagerReview);
 
-    /// <summary>開 CRM、建業務部（主管 manager01，成員 sales01）；流程由套件內建，這裡只確認它在。</summary>
+    /// <summary>開設計案、建業務部（主管 manager01，成員 sales01）；流程由範本內建，這裡只確認它在。</summary>
     private async Task<Flow> ArrangeApproval()
     {
         await OpenWithMembers();
@@ -439,7 +481,7 @@ public class CrmDesignCaseAppTests : IDisposable
         (await _admin.PutAsJsonAsync($"{Base}/admin/users/sales01/department", new { departmentId = dept.GetProperty("id").GetInt64() }))
             .StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var flow = await _admin.GetAsync($"{Base}/approval-flows/crm-design-case-review");
+        var flow = await _admin.GetAsync($"{Base}/approval-flows/design-case-review");
         flow.StatusCode.Should().Be(HttpStatusCode.OK, await flow.Content.ReadAsStringAsync());
         return new Flow(long.Parse((await OptionValue(_admin, Case, "狀態", "待主管確認"))[4..]));
     }

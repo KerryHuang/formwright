@@ -66,7 +66,7 @@ public sealed class DemoStructure(
         var opened = new Dictionary<string, TemplateIdMap>();
         foreach (var (appId, map) in new (string, (string Code, string Group)[])[]
         {
-            (DemoCatalog.CrmAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
+            (DemoCatalog.CrmAppId, [("sales", "sales"), ("manager", "sales-manager")]),
             // 銷售查詢對到倉管：倉管從訂單轉出貨要讀得到訂單（含單價）；生管讀訂單改由 AdjustSalesOrderPermissionsAsync 補唯讀列
             (DemoCatalog.SalesAppId, [("sales", "sales"), ("manager", "sales-manager"), ("viewer", "warehouse")]),
             // 生產查詢對到業務：訂單頁看工令進度；業務主管另由 AdjustProductionPermissionsAsync 補唯讀列（pb4 D-12a）
@@ -76,16 +76,18 @@ public sealed class DemoStructure(
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
             (DemoCatalog.MaintenanceAppId, [("maint", "maint"), ("floor", "floor")]),
             (DemoCatalog.QualityAppId, [("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")]),
+            (DemoCatalog.DesignCaseAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
             (DemoCatalog.EventRegistrationAppId, [("events", "sales")])
         })
         {
             var groupMap = map.ToDictionary(m => m.Code, m => new GroupMapEntry("map", groupIds[m.Group]));
             var body = new OpenAppBody(null, null, groupMap, null, masterMap);
-            // 客戶開發、銷售開推導出的舊版，示範升級預覽（套件更新設計 §11.1）；其他照目錄版開啟，自己已是最新、只有往來對象有新版
+            // 客戶開發、銷售、採購開推導出的舊版，示範升級預覽（套件更新設計 §11.1）；其他照目錄版開啟，自己已是最新
             var app = appId switch
             {
                 DemoCatalog.CrmAppId => await appOpener.OpenTextAsync(DemoOldCrm.Derive(catalog.OriginalOf(appId)!), body, ct),
                 DemoCatalog.SalesAppId => await appOpener.OpenTextAsync(DemoOldCrm.DeriveSales(catalog.OriginalOf(appId)!), body, ct),
+                DemoCatalog.PurchaseAppId => await appOpener.OpenTextAsync(DemoOldCrm.DerivePurchase(catalog.OriginalOf(appId)!), body, ct),
                 _ => await appOpener.OpenAsync(appId, body, ct)
             };
             if (!app.Result.IsSuccess) return (null, Fail($"開啟積木包 {appId}", app.Result));
@@ -119,6 +121,7 @@ public sealed class DemoStructure(
             Inventory = new DemoContext(today, sender, opened[DemoCatalog.InventoryAppId], groupIds),
             Maintenance = new DemoContext(today, sender, opened[DemoCatalog.MaintenanceAppId], groupIds),
             Quality = new DemoContext(today, sender, opened[DemoCatalog.QualityAppId], groupIds),
+            DesignCase = new DemoContext(today, sender, opened[DemoCatalog.DesignCaseAppId], groupIds),
             EventRegistration = new DemoContext(today, sender, opened[DemoCatalog.EventRegistrationAppId], groupIds),
             Masters = masters is null ? null : new DemoContext(today, sender, masters, groupIds)
         }, null);

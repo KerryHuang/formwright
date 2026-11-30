@@ -175,6 +175,6 @@ public class AppCatalogChecksTests : IDisposable
 
         var catalog = AppCatalog.Load(apps!);
 
-        catalog.BuiltIns.Where(p => p.Manifest.IsTemplate).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["event-registration"], "pb4 品質檢驗範本併入品質管理積木包（設計案範本在 Task 4 加入）");
+        catalog.BuiltIns.Where(p => p.Manifest.IsTemplate).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["design-case", "event-registration"], "pb4 品質檢驗範本併入品質管理積木包，設計案從客戶開發移出成範本");
     }
 }

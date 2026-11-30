@@ -29,7 +29,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
     {
         groupMap = new Dictionary<string, object>
         {
-            ["sales"] = new { mode = "create" }, ["manager"] = new { mode = "create" }, ["designer"] = new { mode = "create" }
+            ["sales"] = new { mode = "create" }, ["manager"] = new { mode = "create" }
         }
     };
 
@@ -205,7 +205,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         groupMap = new Dictionary<string, object>
         {
             ["sales"] = new { mode = "map", groupId = _rig.GroupId("sales") },
-            ["manager"] = new { mode = "create" }, ["designer"] = new { mode = "create" }
+            ["manager"] = new { mode = "create" }
         }
     });
 

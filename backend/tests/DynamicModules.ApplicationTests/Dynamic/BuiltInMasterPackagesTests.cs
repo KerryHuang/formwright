@@ -195,7 +195,7 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("field").GetString().Should().Be("item/item.itemType");
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
-        Package("crm").Manifest.Version.Should().Be("2.0.0");
+        Package("crm").Manifest.Version.Should().Be("2.1.0");
         Package("sales").Manifest.Version.Should().Be("1.2.0");
         Package("purchase").Manifest.Version.Should().Be("1.0.0");
         Package("inventory").Manifest.Version.Should().Be("2.0.0");
@@ -218,7 +218,12 @@ public class BuiltInMasterPackagesTests
         crm.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}").Should()
             .Equal("partner/partner:crm", "contact/contact:crm");
         crm.Contributions[0].Fields.Select(f => f.Code).Should().Equal("industry", "fromLead");
-        crm.Contributions[0].Permissions.Select(p => p.Group).Should().Equal("sales", "manager", "designer");   // 設計人員要讀客戶名稱（設計案）
+        crm.Contributions[0].Permissions.Select(p => p.Group).Should().Equal("sales", "manager");
+        // pb4 D-13：設計人員要讀客戶名稱，由設計案範本的貢獻提供（只帶權限）
+        var designCase = Package("design-case").Contributions.Should().ContainSingle().Subject;
+        (designCase.Master, designCase.Module, designCase.Fields.Count).Should().Be(("partner", "partner", 0));
+        designCase.Permissions.Select(p => (p.Group, p.Privileges.Read, p.Privileges.Add, p.Privileges.Edit)).Should()
+            .Equal(("sales", true, true, true), ("manager", true, true, true), ("designer", true, false, false));
         crm.Contributions[1].Permissions.Select(p => p.Group).Should().Equal("sales", "manager");
     }
 

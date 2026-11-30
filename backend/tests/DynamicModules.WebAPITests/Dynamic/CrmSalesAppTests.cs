@@ -158,7 +158,7 @@ public class CrmSalesAppTests : IDisposable
         (await _admin.GetAsync($"{Base}/modules/sales-quote")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         var app = await OpenOnly("crm", CreateGroups);
-        app.GetProperty("modules").GetArrayLength().Should().Be(6, "客戶、聯絡人與產品改用共用主檔，不再是 CRM 自己的模組；1.1.0 加了行銷活動，1.2.0 加了設計案與設計圖；pb2 報價單、訂單搬到銷售");
+        app.GetProperty("modules").GetArrayLength().Should().Be(4, "客戶、聯絡人與產品改用共用主檔，不再是客戶開發自己的模組；有行銷活動；pb2 報價單、訂單搬到銷售；pb4 設計案與設計圖搬到設計案範本");
         app.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("crm-"));
         (await JsonOf(await _admin.GetAsync(Apps))).EnumerateArray().Select(a => a.GetProperty("key").GetString())
             .Should().BeEquivalentTo(["crm", "partner", "contact"], "開 CRM 時自動開啟它用到的共用主檔");

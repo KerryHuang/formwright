@@ -4,11 +4,12 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
-/// <summary>內建 CRM（apps/crm.app.json）帶的簽核流程：設計案「客戶確認中 → 待主管確認」需簽核，流程是負責業務的一層主管（簽核 a5）。</summary>
-public class CrmPackageApprovalTests
+/// <summary>設計案範本（apps/design-case.app.json，pb4 D-13 從客戶開發移出）帶的簽核流程：「客戶確認中 → 待主管確認」需簽核，流程是負責業務的一層主管（簽核 a5）。</summary>
+public class DesignCasePackageApprovalTests
 {
-    private static readonly Lazy<AppPackageData> Package = new(() =>
-        AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "crm"));
+    private static readonly Lazy<AppCatalog> Catalog = new(() => AppCatalog.Load(AppCatalog.DefaultDirectory));
+
+    private static readonly Lazy<AppPackageData> Package = new(() => Catalog.Value.BuiltIns.Single(p => p.Manifest.Id == "design-case"));
 
     [Fact]
     public void Package_DeclaresDesignCaseReviewFlow()
@@ -18,7 +19,7 @@ public class CrmPackageApprovalTests
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
 
         var flow = p.ApprovalFlows.Should().ContainSingle().Subject;
-        flow.Code.Should().Be("crm-design-case-review");
+        flow.Code.Should().Be("design-case-review");
         (flow.Module, flow.To, flow.RejectTo, flow.Shape).Should().Be(("design-case", "manager-review", "designing", "graph"), "格式 10 起簽核流程一律是圖（名稱多語設計 §24）");
         (flow.Active, flow.Priority).Should().Be((true, 1));
         flow.When.Should().BeNull();
@@ -45,12 +46,15 @@ public class CrmPackageApprovalTests
     [Fact]
     public void Package_OnlyReviewEntryNeedsApproval()
     {
-        var wf = Package.Value.Workflows.Single(w => w.Module == "design-case");
+        var wf = Package.Value.Workflows.Should().ContainSingle().Subject;
+        wf.Module.Should().Be("design-case");
         var needs = wf.Transitions.Where(t => t.Approval is not null).ToList();
         var only = needs.Should().ContainSingle().Subject;
         (only.From, only.To).Should().Be(("customer-review", "manager-review"));
         (only.Approval!.Required, only.Approval.NoMatch).Should().Be((true, "block"));
-        Package.Value.Workflows.Where(w => w.Module != "design-case")
-            .SelectMany(w => w.Transitions).Should().OnlyContain(t => t.Approval == null);
+        // 設計案移出後，客戶開發沒有簽核流程，也沒有需簽核的轉移
+        var crm = Catalog.Value.BuiltIns.Single(p => p.Manifest.Id == "crm");
+        crm.ApprovalFlows.Should().BeEmpty();
+        crm.Workflows.SelectMany(w => w.Transitions).Should().NotBeEmpty().And.OnlyContain(t => t.Approval == null);
     }
 }

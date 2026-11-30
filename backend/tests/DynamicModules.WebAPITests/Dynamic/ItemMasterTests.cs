@@ -37,7 +37,7 @@ public class ItemMasterTests : IDisposable
 
     private static readonly Dictionary<string, (string Code, string? Group)[]> DefaultMap = new()
     {
-        ["crm"] = [("sales", "sales"), ("manager", "sales-manager"), ("designer", null)],
+        ["crm"] = [("sales", "sales"), ("manager", "sales-manager")],
         ["sales"] = [("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)],
         ["inventory"] = [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "design")],
         ["purchase"] = [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "design")],

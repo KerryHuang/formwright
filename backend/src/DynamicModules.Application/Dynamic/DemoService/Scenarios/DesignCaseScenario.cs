@@ -9,18 +9,18 @@ using DynamicModules.Application.Dynamic.TaskService;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「客戶開發」的設計案：四筆，示範產品設計與簽核。全部走一般的建立、更新、上傳、留言、任務完成、送簽、同意指令。
+/// 「設計案」範本的資料：四筆，示範產品設計與簽核。全部走一般的建立、更新、上傳、留言、任務完成、送簽、同意指令。
 /// <list type="bullet">
 /// <item>感測器外殼改版：走完兩輪設計與客戶確認、送簽、同意、結案（看完整歷程）。</item>
 /// <item>控制箱面板改版：停在第二輪的客戶確認中，「將設計圖交客戶確認」待辦在業務手上（現場示範送簽、同意或退回）。</item>
 /// <item>展示架結構設計：停在第一輪設計中，設計人員有「繪製設計圖」待辦，還沒有圖。</item>
-/// <item>門市燈箱改版：第一版客戶確認後送簽，主管還沒核（簽核中，停在客戶確認中；套件更新預覽示範「簽核中的單照原版本走完」，套件更新設計 §9.6.5）。</item>
+/// <item>門市燈箱改版：第一版客戶確認後送簽，主管還沒核（簽核中，停在客戶確認中）。</item>
 /// </list>
-/// 設計圖是程式產生的虛構示意圖（<see cref="DemoDrawings"/>）；人名、案名、需求、客戶意見全是虛構。客戶取自共用主檔的客戶開發客戶。
+/// 設計圖是程式產生的虛構示意圖（<see cref="DemoDrawings"/>）；人名、案名、需求、客戶意見全是虛構。客戶取自共用主檔的客戶開發客戶，客戶回饋另記一筆客戶開發的互動紀錄。
 /// </summary>
 public sealed class DesignCaseScenario : IDemoScenario
 {
-    public const string CaseModule = "crm-design-case";
+    public const string CaseModule = "design-case";
     public string Key => "design-case";
     public int Seed => 20261110;
 
@@ -42,7 +42,7 @@ public sealed class DesignCaseScenario : IDemoScenario
         var submit = plan.At(Day(plan, -10), t);
         plan.Refresh(closed, submit, Sales, "設計案 感測器外殼改版 重讀");
         var submitted = plan.At(Day(plan, -10), submit);
-        plan.Run(submitted, Sales, "設計案 感測器外殼改版 送簽", (ctx, ct) => DemoApprovalSteps.Submit(ctx, closed, ctx.Crm!.Ids.OptionIds["design-case.manager-review"], "客戶已確認第二版", ct));
+        plan.Run(submitted, Sales, "設計案 感測器外殼改版 送簽", (ctx, ct) => DemoApprovalSteps.Submit(ctx, closed, ctx.DesignCase!.Ids.OptionIds["design-case.manager-review"], "客戶已確認第二版", ct));
         var approve = plan.At(Day(plan, -9), submitted);
         plan.Run(approve, Manager, "設計案 感測器外殼改版 同意", (ctx, ct) => DemoApprovalSteps.Approve(ctx, closed, "同意", ct));
         var close = plan.At(Day(plan, -8), approve);
@@ -71,14 +71,14 @@ public sealed class DesignCaseScenario : IDemoScenario
         var reread = plan.At(Day(plan, -4), confirmed);
         plan.Refresh(awaiting, reread, Sales, "設計案 門市燈箱改版 重讀");
         var sent = plan.At(Day(plan, -4), reread);
-        plan.Run(sent, Sales, "設計案 門市燈箱改版 送簽", (ctx, ct) => DemoApprovalSteps.Submit(ctx, awaiting, ctx.Crm!.Ids.OptionIds["design-case.manager-review"], "客戶已確認第一版", ct));
+        plan.Run(sent, Sales, "設計案 門市燈箱改版 送簽", (ctx, ct) => DemoApprovalSteps.Submit(ctx, awaiting, ctx.DesignCase!.Ids.OptionIds["design-case.manager-review"], "客戶已確認第一版", ct));
     }
 
     private static DemoRecord Begin(DemoPlan plan, string name, string requirement, DemoRecord customer, int day, out DateTime at)
     {
         at = plan.At(Day(plan, day));
         return plan.Create(CaseModule, at, Manager, $"設計案 {name} 建立", ctx => new CreateRecordRequest(
-            ctx.Crm!.Ids.ModuleKeys["design-case"], ctx.Crm.Values("design-case",
+            ctx.DesignCase!.Ids.ModuleKeys["design-case"], ctx.DesignCase.Values("design-case",
                 ("name", name), ("customer", customer.Id), ("owner", Sales), ("designOwner", Designer), ("requirement", requirement))));
     }
 
@@ -164,31 +164,31 @@ public sealed class DesignCaseScenario : IDemoScenario
     private sealed record CommentFile(string Name, string ContentType, byte[] Bytes);
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> Status(string code) =>
-        (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Crm!.Values("design-case", ("status", ctx.Crm.Opt("design-case", code))), r.RowVersion);
+        (ctx, r) => new UpdateRecordRequest(r.Id, ctx.DesignCase!.Values("design-case", ("status", ctx.DesignCase.Opt("design-case", code))), r.RowVersion);
 
     private static UpdateRecordRequest AddDrawingRow(DemoContext ctx, DemoRecord r, int version, string fileName, string? feedback) =>
         new(r.Id, [], r.RowVersion, new()
         {
-            [ctx.Crm!.Ids.ModuleKeys["design-drawing"]] =
+            [ctx.DesignCase!.Ids.ModuleKeys["design-drawing"]] =
             [
-                new DetailRowInput(null, ctx.Crm.Values("design-drawing",
+                new DetailRowInput(null, ctx.DesignCase.Values("design-drawing",
                     ("version", version), ("fileName", fileName), ("uploader", Designer), ("feedback", feedback)), null)
             ]
         });
 
     private static UpdateRecordRequest SetFeedback(DemoContext ctx, DemoRecord r, int rowIndex, string feedback)
     {
-        var key = ctx.Crm!.Ids.ModuleKeys["design-drawing"];
+        var key = ctx.DesignCase!.Ids.ModuleKeys["design-drawing"];
         var (id, rowVersion) = r.DetailRows[key][rowIndex];
         return new UpdateRecordRequest(r.Id, [], r.RowVersion, new()
         {
-            [key] = [new DetailRowInput(id, ctx.Crm.Values("design-drawing", ("feedback", feedback)), rowVersion)]
+            [key] = [new DetailRowInput(id, ctx.DesignCase.Values("design-drawing", ("feedback", feedback)), rowVersion)]
         });
     }
 
     private static async Task<ServiceResult> Upload(DemoContext ctx, DemoRecord rec, string name, byte[] bytes, CancellationToken ct)
     {
-        var r = await ctx.Sender.Send(new UploadAttachmentRequest(rec.Id, ctx.Crm!.Ids.FieldIds["design-case.drawings"], new MemoryStream(bytes), name, bytes.Length), ct);
+        var r = await ctx.Sender.Send(new UploadAttachmentRequest(rec.Id, ctx.DesignCase!.Ids.FieldIds["design-case.drawings"], new MemoryStream(bytes), name, bytes.Length), ct);
         if (r.IsSuccess) rec.RowVersion = ((UploadedAttachment)r.Data!).RowVersion;
         return r;
     }

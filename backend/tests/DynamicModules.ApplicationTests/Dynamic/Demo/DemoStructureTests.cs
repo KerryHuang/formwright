@@ -67,7 +67,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         app.Kind.Should().Be(AppKind.App);
         // pb4 D-16：排在生產、銷售之後（兩個整合開啟時就 Active）、設備保養之後
         DemoCatalog.AppIds.Should().ContainInOrder(DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId,
-            DemoCatalog.MaintenanceAppId, DemoCatalog.QualityAppId, DemoCatalog.EventRegistrationAppId);
+            DemoCatalog.MaintenanceAppId, DemoCatalog.QualityAppId, DemoCatalog.DesignCaseAppId, DemoCatalog.EventRegistrationAppId);
         var groups = await GroupIds();
         foreach (var key in new[] { "quality-issue", "quality-insp-item", "quality-insp" })
             (await Permissions(key)).Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Delete.Should().BeTrue($"{key}：品質管理人員 qa 對到 Demo 的 qa");
@@ -87,7 +87,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         var db = fx.Host.Db.Context;
         var app = await db.Set<App>().AsNoTracking().SingleAsync(a => a.Key == DemoCatalog.EventRegistrationAppId);
         app.Kind.Should().Be(AppKind.Template);
-        DemoCatalog.AppIds.Last().Should().Be(DemoCatalog.EventRegistrationAppId, "排在品質檢驗之後");
+        DemoCatalog.AppIds.Last().Should().Be(DemoCatalog.EventRegistrationAppId, "排在設計案之後");
         var groups = await GroupIds();
         (await Permissions("ev-event")).Groups.Single(g => g.GroupId == groups["sales"]).Privileges.Add.Should().BeTrue("套件的 events 群組對應到 Demo 的 sales（明細沿用表頭權限）");
         (await db.Set<AppBaseline>().AsNoTracking().AnyAsync(x => x.AppId == app.Id)).Should().BeFalse("範本開啟後屬於客戶，不留升級基準");
@@ -98,7 +98,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
 
-        // 套件更新設計 §5.4、U21：Demo 產生器經 AppOpener 開啟，基準不必另寫；客戶開發、銷售與往來對象開的是推導的舊版，基準是推導文字，其他是目錄原文
+        // 套件更新設計 §5.4、U21：Demo 產生器經 AppOpener 開啟，基準不必另寫；客戶開發、銷售、採購與往來對象開的是推導的舊版，基準是推導文字，其他是目錄原文
         var catalog = fx.Host.Services.GetRequiredService<AppCatalog>();
         var db = fx.Host.Db.Context;
         var apps = await db.Set<App>().AsNoTracking().ToListAsync();
@@ -108,8 +108,9 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
             baselines.Should().ContainKey(app.Id, app.Key).WhoseValue.PackageJson.Should().Be(
                 app.Key == DemoCatalog.CrmAppId ? DemoOldCrm.Derive(catalog.OriginalOf(app.Key)!)
                 : app.Key == DemoCatalog.SalesAppId ? DemoOldCrm.DeriveSales(catalog.OriginalOf(app.Key)!)
+                : app.Key == DemoCatalog.PurchaseAppId ? DemoOldCrm.DerivePurchase(catalog.OriginalOf(app.Key)!)
                 : app.Key == DemoOldCrm.PartnerId ? DemoOldCrm.DerivePartner(catalog.OriginalOf(app.Key)!) : catalog.OriginalOf(app.Key), app.Key);
-        foreach (var key in new[] { DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoOldCrm.PartnerId })
+        foreach (var key in new[] { DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.PurchaseAppId, DemoOldCrm.PartnerId })
             apps.Single(a => a.Key == key).PackageVersion.Should().Be(DemoOldCrm.Older(catalog.BuiltIns.Single(p => p.Manifest.Id == key).Manifest.Version), key);
     }
 
@@ -135,18 +136,14 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
             && p.Current!.ToString() == DemoOldCrm.CustomerSubject);
         Item("field:campaign.note").Should().Match<UpgradeItemResponse>(i => i.Category == "customerOnly" && !i.Applicable);
         Item("field:campaign.location").Should().Match<UpgradeItemResponse>(i => i.Category == "customerDeleted" && !i.DefaultSelected);
-        Item(DemoOldCrm.NarrowedTransition).Should().Match<UpgradeItemResponse>(i => i.Category == "newOnly" && !i.Applicable
-            && i.Reason == "transitionGroups", "新版多給群組：既有轉移的群組只列出（Q15）");
-        var flow = Item($"approvalFlow:{DemoOldCrm.RenamedFlow}");
-        flow.Should().Match<UpgradeItemResponse>(i => i.Category == "newOnly" && i.Applicable && i.DefaultSelected, "只改關卡名稱，Q27 下仍可勾");
-        flow.Impacts.Should().ContainSingle(x => x.Code == "inFlightApprovals" && x.Count == 1, "設計案劇本留一張簽核中的單");
+        preview.Items.Should().NotContain(i => i.Id.Contains("design"), "設計案改成範本，客戶開發的更新沒有它的項目（pb4 D-17）");
         Item($"taskRule:{DemoOldCrm.RenamedTaskRule}").Should().Match<UpgradeItemResponse>(i => i.Category == "newOnly" && i.Applicable && i.DefaultSelected
             && i.Impacts!.Any(x => x.Code == "futureOnly"));
         Item($"field:{DemoOldCrm.PartnerId}/partner.{DemoOldCrm.ContributedField}").Should().Match<UpgradeItemResponse>(i => i.Category == "newOnly"
             && i.Applicable && i.DefaultSelected && i.Properties.Single().Locale == "th", "貢獻的泰文標籤只有新版改（pkg1d2）");
         preview.Blockers.Should().BeEmpty();
         preview.Counts["customerAdded"].Should().Be(1);
-        preview.Items.Should().HaveCount(9, "示範之外不能有假差異（列印範本 pb2 搬到銷售）");
+        preview.Items.Should().HaveCount(7, "示範之外不能有假差異（列印範本 pb2 搬到銷售，轉移與簽核流程 pb4 搬到採購）");
         ShouldListOnlyThePartnerLabel(preview);
 
         var sales = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.SalesAppId, new UpgradeBody(null, null)))).Data!;
@@ -167,6 +164,30 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         // 生產照目錄版開啟、自己已是最新；pb4 D-12b 起不依賴往來對象，也沒有主檔新版可列，整個積木包沒有可更新的東西
         var mes = await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.ProductionAppId, new UpgradeBody(null, null)));
         (mes.IsConflict, mes.Code).Should().Be((true, "upgradeUnavailable"), mes.Message);
+    }
+
+    /// <summary>PB4-27 後端：更新頁的「轉移群組只列出」與「簽核中的單照原版本走完」兩項示範在採購單（pb4 D-17）。</summary>
+    [Fact]
+    public async Task PurchaseOpenedFromDerivedOlder_UpdateShowsTwoItems()
+    {
+        fx.Generated();
+
+        var preview = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.PurchaseAppId, new UpgradeBody(null, null)))).Data!;
+        preview.FromVersion.Should().NotBe(preview.ToVersion, "採購以推導舊版開啟，有新版可更新");
+        preview.Items.Select(i => i.Id).Should().BeEquivalentTo(
+            ["transition:po:draft>confirmed", "approvalFlow:inv-po-large"], "示範之外不能有假差異");
+        preview.Items.Single(i => i.Id == DemoOldCrm.NarrowedTransition).Should().Match<UpgradeItemResponse>(i => i.Category == "newOnly" && !i.Applicable
+            && i.Reason == "transitionGroups", "新版多給主管群組：既有轉移的群組只列出（Q15）");
+        var flow = preview.Items.Single(i => i.Id == $"approvalFlow:{DemoOldCrm.RenamedFlow}");
+        flow.Should().Match<UpgradeItemResponse>(i => i.Category == "newOnly" && i.Applicable && i.DefaultSelected, "只改關卡名稱，Q27 下仍可勾");
+        flow.Impacts.Should().ContainSingle(x => x.Code == "inFlightApprovals" && x.Count == 1, "採購劇本留一張停在總經理關卡的大額單");
+        JsonSerializer.Serialize(flow.Properties, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
+            .Should().Contain(DemoOldCrm.OldStageName, "舊版的關卡叫「總經理核准」");
+        preview.Blockers.Should().BeEmpty();
+        ShouldListOnlyThePartnerLabel(preview);
+
+        var crm = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.CrmAppId, new UpgradeBody(null, null)))).Data!;
+        crm.Items.Should().NotContain(i => i.Id.Contains("design"));
     }
 
     private static void ShouldListOnlyThePartnerLabel(UpgradePreview preview)
@@ -366,13 +387,13 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
 /// <summary>套用升級（要寫入，複製共用的產生結果自己一份）。</summary>
 public class DemoOldCrmUpgradeTests
 {
-    /// <summary>P0-22（驗收修訂）：推導的舊版 CRM 與銷售在品項主檔下照常升版（pb2 起報價明細在銷售）。</summary>
+    /// <summary>P0-22（驗收修訂）：推導的舊版客戶開發、銷售與採購在品項主檔下照常升版（pb2 起報價明細在銷售）。</summary>
     [Fact]
     public async Task P0_22_DerivedOldCrm_UpgradesOntoTheItemMaster()
     {
         await using var host = await DemoSnapshot.CreateHostAsync();
         static List<string> Selected(IEnumerable<UpgradeItemResponse> items) => [.. items.Where(i => i.Applicable && i.DefaultSelected).Select(i => i.Id)];
-        foreach (var appId in new[] { DemoCatalog.CrmAppId, DemoCatalog.SalesAppId })
+        foreach (var appId in new[] { DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.PurchaseAppId })
         {
             var preview = (UpgradePreview)(await host.Send(new PreviewAppUpgradeRequest(appId, new UpgradeBody(null, null)))).Data!;
             preview.Blockers.Should().BeEmpty(appId);

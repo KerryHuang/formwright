@@ -12,12 +12,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
-/// <summary>Demo 開啟內建 CRM 套件後的設計案簽核流程（流程由套件內建）：流程定義、狀態機標記、Demo 的流程都來自內建套件、設計群組的權限。</summary>
+/// <summary>Demo 開啟設計案範本後的簽核流程（流程由範本內建）：流程定義、狀態機標記、Demo 的流程都來自內建套件、設計群組的權限。</summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class DesignCaseFlowTests(DemoGeneratedFixture fx)
 {
-    private const string Case = "crm-design-case";
-    private const string DesignCaseFlowKey = "crm-design-case-review";
+    private const string Case = "design-case";
+    private const string DesignCaseFlowKey = "design-case-review";
 
     private async Task<long> Option(string label) => long.Parse((await fx.Opt(Case, "狀態", label))[4..]);
 
@@ -76,7 +76,7 @@ public class DesignCaseFlowTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task CrmDesignerGroupMappedToDemoDesign()
+    public async Task DesignerGroupMappedToDemoDesign()
     {
         fx.Generated();
         var mod = await fx.Module(Case);

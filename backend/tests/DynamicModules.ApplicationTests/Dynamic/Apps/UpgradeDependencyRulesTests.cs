@@ -21,6 +21,8 @@ public class UpgradeDependencyRulesTests
         return UpgradeItems.Extract(AppJson.Parse(p.ToJsonString()).V2!, code => code.Length, _ => true);
     }
 
+    private static JsonNode Flow(JsonObject p, string code) => p["approvalFlows"]!.AsArray().First(f => (string?)f!["code"] == code)!;
+
     /// <summary>第 1 點：所在模組上的列印範本、簽核流程、報表依賴那個模組（A55 的根因）；模組本身照舊不依賴自己。</summary>
     [Fact]
     public void CodedItemsAndReports_DependOnTheirOwnModule()
@@ -37,10 +39,12 @@ public class UpgradeDependencyRulesTests
     [Fact]
     public void ApprovalFlow_DependsOnTargetAndRejectStates()
     {
-        var items = Items("crm");
-        var flow = items["approvalFlow:crm-design-case-review"];
-        UpgradeItems.References(flow, items["state:design-case.manager-review"]).Should().BeTrue();
-        UpgradeItems.References(flow, items["state:design-case.designing"]).Should().BeTrue();
+        // 正式積木包的簽核流程都沒寫 rejectTo（範本沒有升級基準，不拿來比），在原文上補一個
+        var items = Items("purchase", p => Flow(p, "inv-po-large")["rejectTo"] = "cancelled");
+        var flow = items["approvalFlow:inv-po-large"];
+        UpgradeItems.References(flow, items["state:po.confirmed"]).Should().BeTrue();
+        UpgradeItems.References(flow, items["state:po.cancelled"]).Should().BeTrue();
+        UpgradeItems.References(flow, items["state:po.closed"]).Should().BeFalse();
     }
 
     /// <summary>第 4 點：列印範本的 {{#each 明細}} 依賴明細模組，迴圈裡的欄位以明細模組為限定名。</summary>
@@ -71,12 +75,9 @@ public class UpgradeDependencyRulesTests
     [Fact]
     public void ApprovalFlow_ApproversAreASeparateProperty()
     {
-        var before = Items("crm")["approvalFlow:crm-design-case-review"];
-        var after = Items("crm", p =>
-        {
-            var flow = p["approvalFlows"]!.AsArray().First(f => (string?)f!["code"] == "crm-design-case-review")!;
-            flow["nodes"]!.AsArray().First(n => (string?)n!["kind"] == "approval")!["approvers"]!["level"] = 2;
-        })["approvalFlow:crm-design-case-review"];
+        var before = Items("purchase")["approvalFlow:inv-po-large"];
+        var after = Items("purchase", p =>
+            Flow(p, "inv-po-large")["nodes"]!.AsArray().First(n => (string?)n!["kind"] == "approval")!["approvers"]!["level"] = 2)["approvalFlow:inv-po-large"];
         before.Props.Should().ContainKey("approvers").And.ContainKey("nodes").And.ContainKey("edges").And.NotContainKey("stages");
         before.Props["shape"]!.GetValue<string>().Should().Be("graph");
         before.Props["nodes"]!.ToJsonString().Should().NotContain("approvers");

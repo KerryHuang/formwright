@@ -39,6 +39,9 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     /// <summary>「品質管理」積木包的對照（品質異常 quality、檢驗 insp-item、inspection、insp-line，含整合欄位 quality.workOrder、quality.order）；沒有開啟時是 null。</summary>
     public DemoContext? Quality { get; set; }
 
+    /// <summary>「設計案」範本的對照（模組代號 design-case、design-drawing）；沒有開啟時是 null。</summary>
+    public DemoContext? DesignCase { get; set; }
+
     /// <summary>「活動報名」範本的對照（模組代號 event、registration）；沒有開啟時是 null。</summary>
     public DemoContext? EventRegistration { get; set; }
 

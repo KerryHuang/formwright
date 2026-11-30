@@ -57,16 +57,24 @@ public class AppBaselineTests : IDisposable
     [Fact]
     public async Task OpeningBuiltInCrm_WritesTheOriginalText_ForTheAppAndTheAutoOpenedMasters()
     {
-        await OpenOk("crm", CrmMasterTests.CrmBody);
+        // manager 故意不列，驗「沒列出的群組記成 null」
+        await OpenOk("crm", new
+        {
+            groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" } },
+            masters = new Dictionary<string, object>
+            {
+                ["partner"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+                ["contact"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } }
+            }
+        });
 
         var crm = BaselineOf("crm")!;
         crm.Should().NotBeNull();
         crm.PackageJson.Should().Be(BuiltInFile("crm"), "內建套件存目錄檔的原文（去 BOM）");
         var map = GroupMap(crm);
-        map.Keys.Should().BeEquivalentTo(["sales", "manager", "designer"]);
-        map["designer"].Should().BeNull("沒列出的群組不給權限，記成 null");
+        map.Keys.Should().BeEquivalentTo(["sales", "manager"]);
+        map["manager"].Should().BeNull("沒列出的群組不給權限，記成 null");
         map["sales"].Should().NotBeNull();
-        map["sales"].Should().NotBe(map["manager"]);
         crm.ExcludedFieldsJson.Should().Be("[]");
         crm.SkippedJson.Should().Be("[]");
         crm.CapturedTime.Should().NotBe(default);
