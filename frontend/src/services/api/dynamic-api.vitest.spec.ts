@@ -337,3 +337,27 @@ describe('dynamicApi.createDepartment / updateDepartment', () => {
     expect(d.managerUserId).toBeNull();
   });
 });
+
+describe('dynamicApi.exportApp (#128)', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  const download = (headers: Record<string, string>) => {
+    http.defaults.adapter = async (config) => ({ data: new Blob(['{}']), status: 200, statusText: 'OK', headers, config });
+    return dynamicApi.exportApp('crm');
+  };
+
+  it('reads the warning count from the header', async () => {
+    expect((await download({ 'x-export-warning-count': '3' })).warningCount).toBe(3);
+    expect((await download({})).warningCount).toBe(0);
+  });
+
+  it('fetches the full list from export/warnings', async () => {
+    let url = '';
+    http.defaults.adapter = async (config) => {
+      url = http.getUri(config);
+      return { data: { warnings: ['w'], nameFills: [] }, status: 200, statusText: 'OK', headers: {}, config };
+    };
+    expect(await dynamicApi.getAppExportWarnings('crm')).toEqual({ warnings: ['w'], nameFills: [] });
+    expect(url).toBe('/api/v3/dynamic/apps/crm/export/warnings');
+  });
+});

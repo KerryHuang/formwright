@@ -90,6 +90,26 @@ public class AppExportNameFillTests
         JsonSerializer.Serialize(result.Package, TemplateJson.Options).Should().Be(JsonSerializer.Serialize(original, TemplateJson.Options));
     }
 
+    /// <summary>更新頁的補值清單用 ui.json 的 apps.exportFill.kind.&lt;種類&gt; 當分類標題，四語每一種都要有。</summary>
+    [Fact]
+    public void EveryFillKind_HasALabelInEveryBuiltInLanguage()
+    {
+        var kinds = typeof(MessageText).GetFields()
+            .Where(f => f.IsLiteral && f.Name.StartsWith(AppExportNameFill.KindPrefix, StringComparison.Ordinal))
+            .Select(f => f.Name[AppExportNameFill.KindPrefix.Length..]).ToList();
+        kinds.Should().NotBeEmpty();
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "shared", "i18n"))) dir = dir.Parent;
+        dir.Should().NotBeNull("要找得到 shared/i18n");
+
+        foreach (var code in new[] { "zh-TW", "en-US", "th", "vi" })
+        {
+            using var ui = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir!.FullName, "shared", "i18n", code, "ui.json")));
+            ui.RootElement.GetProperty("apps").TryGetProperty("exportFill", out var fill).Should().BeTrue(code);
+            fill.GetProperty("kind").EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(kinds, code);
+        }
+    }
+
     [Fact]
     public void NameAtMaxLocalesWithoutZhTw_IsAnError_NotSilentlyDropped()
     {
