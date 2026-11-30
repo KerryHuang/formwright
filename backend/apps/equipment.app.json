@@ -173,7 +173,6 @@
                 "vi": "Kiểu máy"
               },
               "config": {
-                "showInList": true,
                 "isFilterable": true
               }
             },
@@ -200,7 +199,6 @@
                 "vi": "Vị trí đặt"
               },
               "config": {
-                "showInList": true,
                 "isFilterable": true
               }
             },
