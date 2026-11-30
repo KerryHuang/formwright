@@ -4,6 +4,8 @@ import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import enUS from 'shared/i18n/en-US/ui.json';
 import th from 'shared/i18n/th/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
@@ -71,6 +73,25 @@ describe('ReportListPage', () => {
     expect(q('report-card-2')!.textContent).toContain('小王');
     expect(q('report-card-2')!.getAttribute('tabindex')).toBe('0');
     q('report-card-2')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/reports/2');
+  });
+
+  // #183：卡片整張是連結；很長又沒有空白的擁有者名稱要能斷行（jsdom 不排版，守 class 與樣式規則）
+  it('390 wide: a card is announced as a link and a long owner name can shrink and break', async () => {
+    const owner = 'W'.repeat(50);
+    api.getReports.mockResolvedValue([{ id: 2, name: { 'zh-TW': '別人的報表' }, ownerName: owner, isOwner: false, sharedGroupIds: [], mainModuleKey: 'orders' }]);
+    await mountPage('zh-TW', 390);
+    const card = q('report-card-2')!;
+    expect(card.getAttribute('role')).toBe('link');
+    expect(card.getAttribute('aria-label')).toBe('別人的報表');
+    const value = [...card.querySelectorAll('span')].find((s) => s.textContent === owner)!;
+    expect(value.classList.contains('report-card-owner')).toBe(true);
+    const source = readFileSync(resolve(process.cwd(), 'src/pages/reports/ReportListPage.vue'), 'utf8');
+    const rule = source.match(/\.report-card-owner\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(rule).toMatch(/min-width:\s*0/);
+    expect(rule).toMatch(/overflow-wrap:\s*anywhere/);
+    q('report-card-2')!.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/reports/2');
   });
