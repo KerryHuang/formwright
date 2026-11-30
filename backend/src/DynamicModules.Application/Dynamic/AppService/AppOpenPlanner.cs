@@ -109,31 +109,46 @@ public sealed partial class AppOpenPlanner(
                 ? new GroupSuggestion(g.Code, g.Name, "map", hit.Id)
                 : new GroupSuggestion(g.Code, g.Name, "create", null)).ToList();
 
-        var mapped = new Dictionary<string, long>();
-        foreach (var (code, entry) in body.GroupMap)
+        // 群組對應的檢查（對應不存在、建立撞同名、mode 不對）；at 是 body 裡的位置：自己的 groupMap，或一起開啟的主檔 masters.<id>
+        async Task<Dictionary<string, long>> CheckGroupsAsync(IReadOnlyList<AppGroup> groups, Dictionary<string, GroupMapEntry> map, string at)
         {
-            var group = package.Groups.FirstOrDefault(g => g.Code == code);
-            if (group is null) { errors.Add($"groupMap: 積木包沒有群組 {code}"); continue; }
-            switch (entry?.Mode)
+            var result = new Dictionary<string, long>();
+            foreach (var (code, entry) in map)
             {
-                case "map":
-                    if (entry.GroupId is { } id && existingGroups.Any(g => g.Id == id)) mapped[code] = id;
-                    else errors.Add($"groupMap.{code}: 對應的群組不存在");
-                    break;
-                case "create":
-                    var lc = requestLocale.For(body.Locale);
-                    if (await accounts.GroupNameExistsAsync(lc.Locale, group.Name.Resolve(lc).Trim(), null, ct))
-                        errors.Add(AppMessages.GroupNameTaken(code, group.Name.Resolve(lc)));
-                    break;
-                case "skip":
-                    break;
-                default:
-                    errors.Add($"groupMap.{code}: mode 必須是 map、create 或 skip");
-                    break;
+                var group = groups.FirstOrDefault(g => g.Code == code);
+                if (group is null) { errors.Add($"{at}: 積木包沒有群組 {code}"); continue; }
+                switch (entry?.Mode)
+                {
+                    case "map":
+                        if (entry.GroupId is { } id && existingGroups.Any(g => g.Id == id)) result[code] = id;
+                        else errors.Add($"{at}.{code}: 對應的群組不存在");
+                        break;
+                    case "create":
+                        var lc = requestLocale.For(body.Locale);
+                        if (await accounts.GroupNameExistsAsync(lc.Locale, group.Name.Resolve(lc).Trim(), null, ct))
+                            errors.Add(AppMessages.GroupNameTaken($"{at}.{code}", group.Name.Resolve(lc)));
+                        break;
+                    case "skip":
+                        break;
+                    default:
+                        errors.Add($"{at}.{code}: mode 必須是 map、create 或 skip");
+                        break;
+                }
             }
+            return result;
         }
+        var mapped = await CheckGroupsAsync(package.Groups, body.GroupMap, "groupMap");
         foreach (var g in package.Groups.Where(g => !body.GroupMap.ContainsKey(g.Code)))
             warnings.Add($"群組「{g.Code}」沒有對應，已略過（不給任何人權限）");
+        // 一起開啟的共用主檔：照 masters.<id> 做同一份檢查，預覽就擋，不等開啟遞迴到主檔才失敗（#168 審查必修 2）
+        foreach (var m in masters.Previews.Where(p => p.Action == "open" && knownMasters.ContainsKey(p.Id)))
+        {
+            var master = knownMasters[m.Id];
+            var map = body.Masters.GetValueOrDefault(m.Id) ?? [];
+            await CheckGroupsAsync(master.Groups, map, $"masters.{m.Id}");
+            foreach (var g in master.Groups.Where(g => !map.ContainsKey(g.Code)))
+                warnings.Add(AppMessages.MasterGroupSkipped(master.Manifest.Name.Resolve(requestLocale.Current), g.Code));
+        }
         // 簽核流程一律保留：被略過的群組由備援頂替，逐條列出（§14.4）；已對應＝groupMap 的 map 或 create，與開啟時的 groupIds 相同
         var mappedCodes = body.GroupMap.Where(kv => kv.Value?.Mode is "map" or "create").Select(kv => kv.Key).ToHashSet();
         var substitutions = package.ApprovalFlows.SelectMany(f => AppApprovalFlowCodec.Substitutions(f, mappedCodes, package.Groups)).ToList();
