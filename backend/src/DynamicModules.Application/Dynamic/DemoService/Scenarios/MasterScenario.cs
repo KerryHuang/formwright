@@ -29,6 +29,9 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     /// <summary>銷售走查指定的品項（示範單價 120、單位「盒」）。</summary>
     public const string ShowcaseItemNo = "A-100";
 
+    /// <summary>庫存不足走查用的品項（pb3 設計 D-15）：不進期初盤點，只有 <see cref="InventoryScenario"/> 另建的一張盤點調整入庫少量。</summary>
+    public const string ShortageItemNo = "A-200";
+
     public string Key => "master";
     public int Seed => 20261110;
 
@@ -100,6 +103,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     private static readonly string[] Stock = [DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId];
     private static readonly string[] Sold = [DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.InventoryAppId];
     private static readonly string[] SoldBought = [.. Sold, DemoCatalog.PurchaseAppId];
+    private static readonly string[] Traded = [DemoCatalog.SalesAppId, DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId];
     private static readonly string[] Made = [DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId, DemoCatalog.InventoryAppId];
 
     /// <summary>
@@ -130,7 +134,8 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         new("BR-09", "固定支架", "finished", "pcs", 90, 58, Made),
         new("SV-001", "安裝服務", "", "式", 3000, 1800, SoldBought, Service: true), new("SV-002", "運費", "", "式", 500, 350, Sold, Service: true),
         new("SV-003", "保固延長", "", "年", 2400, 1200, Sold, Service: true),
-        new(ShowcaseItemNo, "六角螺絲", "part", "盒", 120, 80, [DemoCatalog.SalesAppId])
+        new(ShowcaseItemNo, "六角螺絲", "part", "盒", 120, 80, Traded),
+        new(ShortageItemNo, "法蘭墊片", "part", "片", 45, 30, Traded)
     ];
 
     /// <summary>某個應用程式用的品項（依 <see cref="Items"/> 的順序）；那個應用程式沒開時是空的。</summary>

@@ -99,12 +99,12 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task InventoryPos_NineRecords_WithEveryOutcome()
+    public async Task InventoryPos_ElevenRecords_WithEveryOutcome()
     {
         var pos = await Pos();
-        pos.Should().HaveCount(9);
+        pos.Should().HaveCount(11, "採購劇本 9 張，加出貨劇本給走查用的已確認、草稿各一張");
         pos.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count())
-            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 2, ["已確認"] = 4, ["已結案"] = 3 }, "草稿含一張大額簽核中的單");
+            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 3, ["已確認"] = 5, ["已結案"] = 3 }, "草稿含一張大額簽核中的單");
         pos.Should().Contain(p => p.Total < MediumFrom, "小額一張");
         pos.Count(p => p.Total >= LargeFrom).Should().Be(2, "大額兩張");
     }

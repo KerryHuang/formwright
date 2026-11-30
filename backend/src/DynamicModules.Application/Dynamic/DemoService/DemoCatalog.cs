@@ -21,10 +21,10 @@ public static class DemoCatalog
 
     /// <summary>
     /// 情境的規劃順序（也是同一時刻步驟的執行順序）。共用主檔排第一：其他情境引用它建的往來對象與聯絡人；
-    /// 設備保養排在報修之前：報修參照它建的設備記錄；生產排在客戶開發之後：工令另外參照客戶開發劇本由報價轉出的銷售訂單；採購緊接在庫存之前：庫存的到貨由採購單轉出。<paramref name="openApps"/> 是這次實際開啟的應用程式，主檔情境照它決定建哪些公司與角色。
+    /// 設備保養排在報修之前：報修參照它建的設備記錄；生產排在客戶開發之後：工令另外參照客戶開發劇本由報價轉出的銷售訂單；採購緊接在庫存之前：庫存的到貨由採購單轉出；出貨排在採購、庫存、生產之後：訂單轉出貨用庫存備好的成品。<paramref name="openApps"/> 是這次實際開啟的應用程式，主檔情境照它決定建哪些公司與角色。
     /// </summary>
     public static IReadOnlyList<IDemoScenario> ScenariosFor(IReadOnlyCollection<string> openApps) =>
         [new MasterScenario(openApps), new OrderScenario(), new EquipmentCareScenario(), new RepairScenario(), new QualityScenario(), new CrmScenario(), new DesignCaseScenario(),
          new PurchaseScenario(), new InventoryScenario(), new QualityInspectionScenario(), new EventRegistrationScenario(), new MesProductionScenario(),
-         new TaskBoardScenario(), new TaskHistoryScenario()];
+         new ShipmentScenario(), new TaskBoardScenario(), new TaskHistoryScenario()];
 }

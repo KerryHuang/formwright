@@ -55,15 +55,21 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         var service = await fx.Opt("master-item", "品項類型", "服務");
         var services = (await fx.Records("master-item")).Where(i => DemoGeneratedFixture.Text(i, type) == service).Select(i => i.Id).ToHashSet();
 
+        // 兩張：採購劇本一張、pb3 走查用（A-100 加安裝服務）一張
         var mixed = (await Docs("pur-po", "pur-po-line"))
-            .Where(p => p.Status == "已確認" && p.Lines.Any(l => services.Contains(Number(l, item)!.Value))).Should().ContainSingle().Subject;
-        var goods = mixed.Lines.Where(l => !services.Contains(Number(l, item)!.Value)).ToList();
-        goods.Should().NotBeEmpty();
+            .Where(p => p.Status == "已確認" && p.Lines.Any(l => services.Contains(Number(l, item)!.Value))).ToList();
+        mixed.Should().HaveCount(2);
 
-        // PB1-09：清單只有實物列，剩餘量就是整列數量
-        var listed = await Lines(mixed.Record.Id, PoToReceipt, "keeper01");
-        listed.Select(l => l.LineId).Should().Equal(goods.Select(l => l.Id));
-        listed.Should().OnlyContain(l => l.Remaining == l.Quantity && l.Converted == 0);
+        foreach (var po in mixed)
+        {
+            var goods = po.Lines.Where(l => !services.Contains(Number(l, item)!.Value)).ToList();
+            goods.Should().NotBeEmpty();
+
+            // PB1-09：清單只有實物列，剩餘量就是整列數量
+            var listed = await Lines(po.Record.Id, PoToReceipt, "keeper01");
+            listed.Select(l => l.LineId).Should().Equal(goods.Select(l => l.Id));
+            listed.Should().OnlyContain(l => l.Remaining == l.Quantity && l.Converted == 0);
+        }
     }
 
     [Fact]

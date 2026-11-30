@@ -22,11 +22,13 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
 
     private void Generated() => fx.Generated();
 
-    /// <summary>OrderScenario 直接建立的 40 張銷售訂單（不含由報價單轉出的）。</summary>
+    /// <summary>OrderScenario 直接建立的 40 張銷售訂單（不含由報價單轉出的，也不含出貨情境建的——那些都有備註，訂單劇本不寫備註）。</summary>
     private async Task<List<DynamicRecordResponse>> StandardOrders(string userId = "admin")
     {
         var fromQuote = await fx.Key("sales-order", "來源報價單");
-        return [.. (await fx.Records("sales-order", userId)).Where(o => o.Values.GetValueOrDefault(fromQuote) is not { ValueKind: JsonValueKind.Number })];
+        var remark = await fx.Key("sales-order", "備註");
+        return [.. (await fx.Records("sales-order", userId)).Where(o => o.Values.GetValueOrDefault(fromQuote) is not { ValueKind: JsonValueKind.Number }
+            && string.IsNullOrEmpty(DemoGeneratedFixture.Text(o, remark)))];
     }
 
     private async Task<DynamicRecordResponse> Get(long id) => (DynamicRecordResponse)(await fx.Host.Send(new GetRecordRequest(id))).Data!;

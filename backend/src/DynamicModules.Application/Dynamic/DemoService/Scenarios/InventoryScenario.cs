@@ -7,13 +7,13 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「庫存」應用程式的虛構資料：2 個倉庫（品項、供應商、4 家客戶與送貨地址由 <see cref="MasterScenario"/> 建在共用主檔）；每個實物品項期初盤點入庫；<see cref="PurchaseScenario"/> 的 9 張採購單裡核准的那幾張，
+/// 「庫存」應用程式的虛構資料：2 個倉庫（品項、供應商、4 家客戶與送貨地址由 <see cref="MasterScenario"/> 建在共用主檔）；每個實物品項期初盤點入庫（庫存不足走查用的 <see cref="MasterScenario.ShortageItemNo"/> 只在主倉入 2）；<see cref="PurchaseScenario"/> 的 9 張採購單裡核准的那幾張，
 /// 到貨單由倉管從採購單轉出（庫存對採購的整合轉換，轉換時選入庫倉）並過帳（另有一張過帳後被主管取消、一張停在草稿），
-/// 全數到貨的由採購人員結案；4 張出貨單（過帳後庫存減少，其中一張出貨後被主管取消，沖回庫存）；一張盤點差異調整。
+/// 全數到貨的由採購人員結案；2 張不經訂單的出貨單（過帳後庫存減少，其中一張出貨後被主管取消，沖回庫存；訂單轉出貨在 <see cref="ShipmentScenario"/>）；一張盤點差異調整。
 /// 轉換核心的示範（pb1 D-19）：第 4 張的第二批到貨過帳後取消（採購單剩餘量回來）、第 5 張含一列服務（轉進貨只列實物）、
 /// 第 8 張轉出一張進貨草稿（改超過剩餘量會被擋）。沒開採購時不做到貨。
 /// 庫存異動由套件的事件在過帳、取消時自動寫入，全部走一般的建立、更新、轉換指令，權限與狀態機照常生效。
-/// 期初庫存每品每倉 500，出貨量遠低於庫存，所以不會出現負庫存。公司、人名、電話、Email 全是虛構（Email 一律 example.com）。
+/// 期初庫存每品每倉 500（上述品項除外），出貨量遠低於庫存，所以不會出現負庫存。公司、人名、電話、Email 全是虛構（Email 一律 example.com）。
 /// </summary>
 public sealed class InventoryScenario : IDemoScenario
 {
@@ -35,6 +35,8 @@ public sealed class InventoryScenario : IDemoScenario
         var start = plan.At(today.AddDays(-90));
         var stockItems = MasterScenario.ItemsForApp(plan, DemoCatalog.InventoryAppId)
             .Where(i => (string?)i.Facts["itemType"] == "goods").ToList();
+        // 庫存不足走查用的品項不備 500，另外只入少量
+        var openingItems = stockItems.Where(i => (string?)i.Facts["no"] != MasterScenario.ShortageItemNo).ToList();
         var warehouses = new List<DemoRecord>();
         for (var i = 0; i < Warehouses.Length; i++)
         {
@@ -56,10 +58,25 @@ public sealed class InventoryScenario : IDemoScenario
                     ("reason", ctx.Inventory.Opt("adjust", "opening")), ("status", ctx.Inventory.Opt("adjust", "draft"))),
                 Details: new()
                 {
-                    [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] = stockItems.Select(it => new DetailRowInput(null,
+                    [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] = openingItems.Select(it => new DetailRowInput(null,
                         ctx.Inventory.Values("adjust-line", ("item", it.Id), ("qty", 500m)), null)).ToList()
                 }));
             plan.Update(adjust, After(openingAt), Keeper, $"{Warehouses[w]} 期初盤點 過帳", Status("adjust", "posted"));
+        }
+
+        // 庫存不足走查用的品項：主倉只有 2（ShipmentScenario 另轉一張數量 3 的出貨單，過帳會被擋）
+        if (stockItems.SingleOrDefault(i => (string?)i.Facts["no"] == MasterScenario.ShortageItemNo) is { } shortage)
+        {
+            var adjust = plan.Create("inv-adjust", After(openingAt, 0), Keeper, "法蘭墊片 期初盤點 建立", ctx => new CreateRecordRequest(
+                ctx.Inventory!.Ids.ModuleKeys["adjust"],
+                ctx.Inventory.Values("adjust", ("warehouse", warehouses[0].Id), ("adjustDate", Iso(today.AddDays(-88))),
+                    ("reason", ctx.Inventory.Opt("adjust", "opening")), ("status", ctx.Inventory.Opt("adjust", "draft"))),
+                Details: new()
+                {
+                    [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] =
+                        [new DetailRowInput(null, ctx.Inventory.Values("adjust-line", ("item", shortage.Id), ("qty", 2m)), null)]
+                }));
+            plan.Update(adjust, After(openingAt), Keeper, "法蘭墊片 期初盤點 過帳", Status("adjust", "posted"));
         }
 
         // ---- 到貨：採購單（PurchaseScenario 建立並核准）由倉管轉進貨單，入庫倉選主倉 ----
@@ -111,11 +128,10 @@ public sealed class InventoryScenario : IDemoScenario
             }
         }
 
-        // ---- 出貨單：4 張，過帳後庫存減少；第 2 張過帳後被主管取消（沖回庫存）----
+        // ---- 出貨單：2 張不經訂單、手動建立（由訂單轉的在 ShipmentScenario），過帳後庫存減少；第 2 張過帳後被主管取消（沖回庫存）----
         var shipments = new (int DaysAgo, int Customer, (string Item, int Qty)[] Lines, bool Cancel)[]
         {
-            (40, 0, [("PT-001", 20), ("PT-002", 20)], false), (30, 1, [("FG-001", 2), ("PT-003", 10)], true),
-            (22, 2, [("RM-001", 80)], false), (11, 3, [("PT-001", 15), ("CS-001", 10)], false)
+            (40, 0, [("PT-001", 20), ("PT-002", 20)], false), (30, 1, [("FG-001", 2), ("PT-003", 10)], true)
         };
         for (var i = 0; i < shipments.Length; i++)
         {

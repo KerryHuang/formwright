@@ -69,7 +69,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         Of(crm, MasterScenario.StyleModule).Should().ContainSingle();
 
         var all = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId);
-        Nos(all).Should().HaveCount(30).And.OnlyHaveUniqueItems();
+        Nos(all).Should().HaveCount(32).And.OnlyHaveUniqueItems();
     }
 
     /// <summary>產生器用 <see cref="DemoCatalog.ScenariosFor"/> 組情境：主檔情境照傳入的已開啟應用程式決定角色，不看固定清單。</summary>
