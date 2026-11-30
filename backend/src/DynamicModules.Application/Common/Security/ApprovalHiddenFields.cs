@@ -41,7 +41,11 @@ public sealed class ApprovalHiddenFields(IPermissionRepository permissions, Roll
         return p.HiddenFieldIds.Union(p.ReadOnlyFieldIds).ToHashSet();
     }
 
-    /// <summary>彙總來源的遮罩（<see cref="RollupSourceMasks"/>）；任一來源讀不到權限輸入回 (false, null)（不放行）。</summary>
-    public Task<(bool Ok, RollupSourceMask? Source)> SourceAsync(Module module, PermissionInputs inputs, string userId, CancellationToken ct) =>
-        sources.LoadAsync(module, inputs, userId, ct);
+    /// <summary>
+    /// 彙總來源的遮罩（<see cref="RollupSourceMasks"/>）；任一來源讀不到權限輸入回 (false, null)（不放行）。
+    /// approvalGrant 只給簽核臨時讀取權打開的那一筆記錄用（#171）。
+    /// </summary>
+    public Task<(bool Ok, RollupSourceMask? Source)> SourceAsync(Module module, PermissionInputs inputs, string userId, CancellationToken ct,
+        bool approvalGrant = false) =>
+        sources.LoadAsync(module, inputs, userId, ct, approvalGrant: approvalGrant);
 }

@@ -7,6 +7,7 @@ namespace DynamicModules.Application.Dynamic.ApprovalService;
 /// <summary>
 /// 簽核人的臨時讀取權（設計 §10.1）：使用者是這筆記錄某個 open 任務的可動作者時，對這一筆記錄唯讀，另給 Pricing。
 /// 欄位可見性照使用者自己群組的欄位例外（限制優先）；只給單筆讀取與附件下載用，清單、匯出、反向關聯不經過這裡。
+/// 這一筆上引用他模組的彙總與引用彙總的公式照常顯示（#171），來源模組本身的清單與記錄不開放。
 /// 查詢失敗或資料缺漏一律不放行。
 /// </summary>
 public sealed class ApprovalReadGrant(
@@ -25,7 +26,7 @@ public sealed class ApprovalReadGrant(
             var inputs = await permissions.LoadInputsAsync(user.UserId, module, ct);
             if (inputs is null) return null;
             var elevated = Elevate(inputs, module);
-            var (ok, hiddenSource) = await hiddenFields.SourceAsync(module, elevated, user.UserId, ct);
+            var (ok, hiddenSource) = await hiddenFields.SourceAsync(module, elevated, user.UserId, ct, approvalGrant: true);
             if (!ok) return null;
             return await locks.ApplyAsync(module, Grant(PermissionResolver.Resolve(module, elevated, null, hiddenSource, PermissionAction.Read)), ct);
         }

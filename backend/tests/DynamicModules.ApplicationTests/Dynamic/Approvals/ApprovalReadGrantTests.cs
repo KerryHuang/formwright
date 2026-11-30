@@ -205,14 +205,7 @@ public class ApprovalReadGrantTests : ApprovalTestBase
         await MustSubmit(po.Id, _r.Confirmed);
         var body = (DynamicRecordResponse)(await Get("fin1", po.Id)).Data!;
         body.Values.Should().NotContainKey($"f_{_r.Memo}");
-        body.Values.Should().NotContainKey($"f_{_r.Total}", "臨時讀取權只給這張單據；總額引用追加費用合計，fin1 對追加費用沒有讀取權（#156）");
-        As("admin");
-        Db.Context.Add(new UserProgramPrivilege { UserId = "fin1", ProgramCode = (await Detail(_r.Extra)).ProgramCode, CanRead = true });
-        await Db.Context.SaveForTestsAsync();
-        Db.Context.ChangeTracker.Clear();
-        body = (DynamicRecordResponse)(await Get("fin1", po.Id)).Data!;
-        body.Values.Should().NotContainKey($"f_{_r.Memo}");
-        body.Values.Should().ContainKey($"f_{_r.Total}");
+        body.Values.Should().ContainKey($"f_{_r.Total}", "總額引用追加費用合計，簽核臨時讀取期間照常顯示（#171）");
     }
 
     [Fact]

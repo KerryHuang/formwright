@@ -69,7 +69,7 @@ public sealed class ApprovalNotifyAudience(
         if (_openActors.TryGetValue(record.Id, out var actors) ? actors.Contains(userId) : await repo.IsOpenActorAsync(record.Id, userId, ct))
         {
             var elevated = ApprovalReadGrant.Elevate(inputs, module);
-            var (ok, source) = await sources.LoadAsync(module, elevated, userId, ct, _rollupBatch);
+            var (ok, source) = await sources.LoadAsync(module, elevated, userId, ct, _rollupBatch, approvalGrant: true);
             if (ok)
             {
                 var granted = ApprovalReadGrant.Grant(PermissionResolver.Resolve(module, elevated, null, source, PermissionAction.Read));

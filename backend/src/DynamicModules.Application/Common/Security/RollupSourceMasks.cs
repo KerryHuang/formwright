@@ -1,3 +1,4 @@
+using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
@@ -92,8 +93,12 @@ public sealed class RollupSourceMasks(
     /// 沒有需要看來源的彙總回 (true, null)；任一來源模組讀不到權限輸入回 (false, null)，呼叫端不放行。
     /// 畫面通道的系統管理員直接回 (true, null)：<see cref="PermissionResolver.Resolve"/> 對他提早回傳，算了也用不到。
     /// </summary>
+    /// <param name="approvalGrant">
+    /// 這次是為簽核臨時讀取權打開的那一筆記錄算遮罩（#171，權限軸設計 §12.6）：來源模組（與明細來源的表頭）的權限輸入一併換成
+    /// 「讀取＋Pricing」，讀取權檢查視為通過；欄位例外、限定可見、「不提供給 AI」、模組與 program 停用照舊。呼叫端要先確認是可動作者。
+    /// </param>
     public async Task<(bool Ok, RollupSourceMask? Mask)> LoadAsync(Module module, PermissionInputs inputs, string userId, CancellationToken ct,
-        RollupSourceBatch? batch = null)
+        RollupSourceBatch? batch = null, bool approvalGrant = false)
     {
         if (inputs.User.IsSystemAdmin && !inputs.AiMasked) return (true, null);
         var rollups = NeedingRollups(module);
@@ -171,13 +176,15 @@ public sealed class RollupSourceMasks(
         }
         return (true, new RollupSourceMask(hidden, paths, conditionRefs, unreadable));
 
-        // 快取存原始值，依呼叫端的通道另外套 AiMasked
+        // 快取存原始值，依呼叫端的通道另外套 AiMasked、依臨時讀取另外提升
         async Task<PermissionInputs?> InputsAsync(Module m)
         {
             if (batch is null || !batch.Inputs.TryGetValue((m.Id, userId), out var raw))
                 if (!_inputs.TryGetValue((m.Id, userId), out raw))
                     _inputs[(m.Id, userId)] = raw = await permissions.LoadInputsAsync(userId, m, ct);
-            return raw is null ? null : raw with { AiMasked = inputs.AiMasked };
+            if (raw is null) return null;
+            var own = raw with { AiMasked = inputs.AiMasked };
+            return approvalGrant ? ApprovalReadGrant.Elevate(own, m) : own;
         }
     }
 
