@@ -1,8 +1,10 @@
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Dynamic.AppService.Queries;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
+using DynamicModules.Application.Dynamic.NotificationService;
 using DynamicModules.Application.Dynamic.PrintService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
@@ -190,10 +192,10 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Theory]
-    [InlineData("並行示範：兩條分支都待簽", "ops01:open,keeper01:open")]
-    [InlineData("並行示範：採購主管已同意，等倉管確認", "ops01:approved,keeper01:open")]
-    [InlineData("並行示範：兩條已匯合，等總經理", "ops01:approved,keeper01:approved,manager01:open")]
-    public async Task GraphPos_ParallelInstancesRunning(string remark, string expected)
+    [InlineData("並行示範：兩條分支都待簽", "ops01:open,keeper01:open", "lead:active,keeper:active,merge:notReached,gm:notReached")]
+    [InlineData("並行示範：採購主管已同意，等倉管確認", "ops01:approved,keeper01:open", "lead:passed,keeper:active,merge:active,gm:notReached")]
+    [InlineData("並行示範：兩條已匯合，等總經理", "ops01:approved,keeper01:approved,manager01:open", "lead:passed,keeper:passed,merge:passed,gm:active")]
+    public async Task GraphPos_ParallelInstancesRunning(string remark, string expected, string branches)
     {
         var (po, instance) = await GraphPo(remark);
 
@@ -202,7 +204,9 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         instance.Status.Should().Be(ApprovalInstanceStatus.Pending);
         (await TasksOf(instance.Id)).Select(t => $"{t.User}:{t.Status}").Should().BeEquivalentTo(expected.Split(','));
         var response = await fx.As("buyer01", new GetRecordApprovalRequest(po.Record.Id));
-        ((RecordApprovalResponse)response.Data!).Current!.Graph!.Nodes.Select(n => n.Kind).Should().Contain(["fork", "join"]);
+        // merge 是匯合節點：active 表示一支已到、還在等另一支；passed 表示兩支到齊
+        ((RecordApprovalResponse)response.Data!).Current!.Graph!.Nodes.Select(n => $"{n.Id}:{n.State}").Should().BeEquivalentTo(
+            $"start:passed,amount:passed,split:passed,{branches},lead-only:notReached,end:notReached".Split(','));
     }
 
     [Theory]
@@ -217,6 +221,23 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         var done = (await ActionsOf(instance.Id)).Single(a => a.Action == action);
         done.ActorUserId.Should().Be(actor);
         done.Comment.Should().NotBeNullOrWhiteSpace();
+
+        // 結束後沒有殘留：任務全關、簽核人待辦沒有這張、之後再補通知也不會出現新的待簽或逾期提醒
+        var tasks = await TasksOf(instance.Id);
+        tasks.Should().NotBeEmpty().And.NotContain(t => t.Status == ApprovalTaskStatus.Open);
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        foreach (var user in tasks.Select(t => t.User).Distinct())
+        {
+            using var _ = ActingScope.Begin(user);
+            (await host.Send(new EnsureNotificationUpkeepRequest())).IsSuccess.Should().BeTrue();
+            var inbox = await host.Send(new GetApprovalTasksRequest("todo", null, null, null, 1, 50));
+            inbox.IsSuccess.Should().BeTrue(inbox.Message);
+            ((PagedResponse<ApprovalInboxItem>)inbox.Data!).Items.Should().NotContain(i => i.InstanceId == instance.Id);
+        }
+        var notices = await host.Db.Context.Set<Notification>().AsNoTracking()
+            .Where(n => n.SourceType == ApprovalNotifier.SourceType && n.SourceId == instance.Id).ToListAsync();
+        notices.Should().NotContain(n => n.Kind == NotificationKinds.ApprovalOverdue);
+        notices.Where(n => n.Kind == NotificationKinds.ApprovalPending).Should().OnlyContain(n => n.CreatedTime <= instance.CompletedTime);
     }
 
     private async Task<List<ApprovalAction>> ActionsOf(long instanceId) =>

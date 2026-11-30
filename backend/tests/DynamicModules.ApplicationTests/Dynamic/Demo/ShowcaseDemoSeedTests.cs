@@ -46,7 +46,7 @@ public class ShowcaseDemoSeedTests(DemoGeneratedFixture fx)
     public async Task Demo_PersonalPrivilege_ShowsCostCardToFloor02Only()
     {
         fx.Generated();
-        async Task<bool> CostCardRuns(string user)
+        async Task<string> CostCardState(string user)
         {
             var list = (DashboardList)(await fx.As(user, new GetDashboardsRequest())).Data!;
             var id = list.Assigned.Single(d => d.Name.Resolve("zh-TW") == DemoDashboards.Equipment).Id;
@@ -54,11 +54,11 @@ public class ShowcaseDemoSeedTests(DemoGeneratedFixture fx)
             var card = detail.Layout.Cards.Single(c => c.Title?.Resolve("zh-TW") == "保養費用前 6 名的設備");
             var run = await fx.As(user, new RunCardRequest(id, card.Id, null, "zh-TW"));
             run.IsSuccess.Should().BeTrue(run.Message);
-            return ((ReportResult)run.Data!).State == "ok";
+            return ((ReportResult)run.Data!).State;
         }
 
-        (await CostCardRuns("floor02")).Should().BeTrue();
-        (await CostCardRuns("floor01")).Should().BeFalse();
+        (await CostCardState("floor02")).Should().Be("ok");
+        (await CostCardState("floor01")).Should().Be("restricted");
     }
 
     [Fact]
