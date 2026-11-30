@@ -6,7 +6,7 @@ import { useI18n } from 'vue-i18n';
 import type { DynamicRecord, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
 import { buildZodSchema } from 'src/presentation/dynamic/build-zod-schema';
 import DynamicField from 'src/presentation/dynamic/components/DynamicField.vue';
-import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
+import { ruleStateOf, serverWordedRequiredIds } from 'src/presentation/dynamic/rule-state';
 import { useDialogParents } from 'src/presentation/dynamic/use-dialog-parents';
 import { changedValues } from './approval-actions';
 
@@ -26,10 +26,16 @@ const formValues = ref<Record<string, unknown>>(initial);
 const requiredMessages = computed(() => ruleStateOf(
   props.schema, { ...props.record.values, ...formValues.value }, props.record.values, { skipComputed: true },
 ).requiredMessages);
+// A Required rule judged on a computed value is not evaluated here: leave that field's required check to the server, which
+// knows which message applies. Only the validator is relaxed; the field is still drawn as required.
+const checked = computed(() => {
+  const serverWorded = serverWordedRequiredIds(props.schema);
+  return fields.value.map((f) => (serverWorded.has(f.id) ? { ...f, config: { ...f.config, required: false } } : f));
+});
 const { values, validate, setErrors, setFieldValue } = useForm({
   validationSchema: computed(() => ({
     ...toTypedSchema(buildZodSchema(
-      { ...props.schema, blocks: [{ id: 0, label: {}, collapsed: false, columns: 1, fields: fields.value }] }, 'edit', props.record, undefined,
+      { ...props.schema, blocks: [{ id: 0, label: {}, collapsed: false, columns: 1, fields: checked.value }] }, 'edit', props.record, undefined,
       { locale: locale.value, t, requiredMessages: requiredMessages.value },
     )),
     cast: (v: unknown) => v,

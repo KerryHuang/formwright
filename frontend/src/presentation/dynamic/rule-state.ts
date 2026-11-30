@@ -1,5 +1,6 @@
 import { evaluateRules, type RuleState } from 'src/domain/dynamic/rule-engine';
-import type { ConditionNode, ModuleSchema } from 'src/domain/dynamic/types';
+import { compactI18n } from 'src/domain/dynamic/i18n-text';
+import type { ConditionNode, ModuleSchema, SchemaRule } from 'src/domain/dynamic/types';
 import { businessToday } from 'src/domain/dynamic/business-time';
 import { normalizeForRules } from './field-type-registry';
 
@@ -21,6 +22,22 @@ function referencedIds(node: ConditionNode, out: number[] = []): number[] {
   return out;
 }
 
+/** Whether a rule is one `skipComputed` leaves out: its condition looks at a formula, autonumber or rollup field. */
+function computedRuleTest(schema: ModuleSchema): (r: SchemaRule) => boolean {
+  const computedIds = new Set(schema.blocks.flatMap((b) => b.fields).filter((f) => COMPUTED.has(f.type)).map((f) => f.id));
+  return (r) => referencedIds(r.condition).some((id) => computedIds.has(id));
+}
+
+/**
+ * Field ids whose required wording only the server can tell: a Required rule with a message targets them and `skipComputed`
+ * leaves it out, so a client-side required error could show the generic text instead.
+ */
+export function serverWordedRequiredIds(schema: ModuleSchema): Set<number> {
+  const skipped = computedRuleTest(schema);
+  const targets = new Set(schema.rules.filter((r) => r.kind === 'required' && compactI18n(r.message) && skipped(r)).flatMap((r) => r.targets));
+  return new Set(schema.blocks.flatMap((b) => b.fields).filter((f) => targets.has(`field:${f.id}`)).map((f) => f.id));
+}
+
 /**
  * Rule state for a form model or stored record; `stored` is undefined on create (ReadOnly never holds then).
  * With `skipComputed` (the form), rules whose condition references a formula, autonumber or rollup field are not evaluated:
@@ -31,10 +48,8 @@ export function ruleStateOf(
   { skipComputed = false } = {},
 ): RuleState {
   const fields = schema.blocks.flatMap((b) => b.fields);
-  const computedIds = new Set(fields.filter((f) => COMPUTED.has(f.type)).map((f) => f.id));
-  const rules = skipComputed
-    ? schema.rules.filter((r) => !referencedIds(r.condition).some((id) => computedIds.has(id)))
-    : schema.rules;
+  const skipped = computedRuleTest(schema);
+  const rules = skipComputed ? schema.rules.filter((r) => !skipped(r)) : schema.rules;
   const normalized = (values: Record<string, unknown>) =>
     Object.fromEntries(fields.map((f) => [f.key, normalizeForRules(values[f.key], f.type)]));
   return evaluateRules(

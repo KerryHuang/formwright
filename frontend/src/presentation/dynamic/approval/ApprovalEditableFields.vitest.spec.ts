@@ -21,7 +21,10 @@ function mountFields(rules: SchemaRule[], { required = true, keys = ['f_2'], val
   const schema: ModuleSchema = {
     key: 'po', programCode: 'DYN_PO', name: { 'zh-TW': '採購單' }, titleFieldKey: 'f_1', version: 1, rules,
     permissions: { read: true, add: true, edit: true, delete: true, printExport: true, pricing: true },
-    blocks: [{ id: 1, label: { 'zh-TW': '區' }, collapsed: false, columns: 2, fields: [field(1, '類別'), field(2, '核定原因', required), field(3, '級距')] }],
+    blocks: [{
+      id: 1, label: { 'zh-TW': '區' }, collapsed: false, columns: 2,
+      fields: [field(1, '類別'), field(2, '核定原因', required), field(3, '級距'), { ...field(4, '總額'), type: 'formula' }],
+    }],
   };
   const record = { id: 9, values: { f_1: 'big', f_2: 'old', f_3: 'small', ...values }, references: {} } as unknown as DynamicRecord;
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
@@ -68,6 +71,28 @@ describe('ApprovalEditableFields 必填規則訊息（#181 D-05、D-07）', () =
     await type(w, 1, 'big');
     expect(await collect(w)).toBeNull();
     expect(w.text()).toContain('大額要寫原因');
+  });
+
+  const overTotal = (message?: string): SchemaRule => ({
+    kind: 'required', targets: ['field:2'], options: [], condition: { field: 4, op: 'gt', value: 100 },
+    ...(message && { message: { 'zh-TW': message } }),
+  });
+
+  it('帶訊息的必填規則條件看計算欄位時，前端不用通用句搶先擋，交後端回規則訊息', async () => {
+    const w = mountFields([overTotal('總額超過 100 要寫原因')], { values: { f_4: 200 } });
+    await type(w, 0, '');
+    expect(await collect(w)).toEqual({ f_2: null });
+    expect(w.text()).not.toContain('此欄位必填');
+    await w.setProps({ errors: { f_2: '總額超過 100 要寫原因' } });
+    await settle();
+    expect(w.text()).toContain('總額超過 100 要寫原因');
+  });
+
+  it('條件看計算欄位但沒有訊息的規則，欄位本身必填照舊在前端擋', async () => {
+    const w = mountFields([overTotal()], { values: { f_4: 200 } });
+    await type(w, 0, '');
+    expect(await collect(w)).toBeNull();
+    expect(w.text()).toContain('此欄位必填');
   });
 
   it('只靠規則必填的欄位照常送出，由後端裁定', async () => {
