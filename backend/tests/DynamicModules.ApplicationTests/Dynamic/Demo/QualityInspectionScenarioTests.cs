@@ -62,6 +62,18 @@ public class QualityInspectionScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
+    public async Task Demo_InspectionsHaveItem()
+    {
+        // pb4 D-16、D-10：4 筆檢驗紀錄都帶品項主檔
+        fx.Generated();
+        var item = await fx.Key(Inspection, "品項");
+        var items = (await fx.Records("master-item", "admin")).Select(r => r.Id).ToHashSet();
+
+        (await fx.Records(Inspection, "qa01")).Should().HaveCount(4)
+            .And.OnlyContain(r => r.Values.GetValueOrDefault(item) != null && items.Contains(r.Values[item]!.Value.GetInt64()));
+    }
+
+    [Fact]
     public async Task ResultStatsReport_HasData()
     {
         fx.Generated();

@@ -97,6 +97,8 @@ public sealed class DemoStructure(
             return (null, Fail("調整銷售訂單的權限", grantFailed));
         if (await AdjustProductionPermissionsAsync(opened[DemoCatalog.ProductionAppId], groupIds, ct) is { } productionFailed)
             return (null, Fail("調整生產的權限", productionFailed));
+        if (await ShareProductionReportsAsync(groupIds, ct) is { } shareFailed)
+            return (null, Fail("分享生產的工令報表", shareFailed));
 
         opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
         opened[DemoCatalog.QualityAppId] = await WithIntegrationFieldsAsync(DemoCatalog.QualityAppId, opened[DemoCatalog.QualityAppId], ct);
@@ -212,6 +214,23 @@ public sealed class DemoStructure(
                 .Append(new PermissionService.Data.GroupPermissionDto(manager, readOnly, Domain.Entities.Dynamic.DataScope.All)).ToList();
             var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
                 new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);
+            if (!saved.IsSuccess) return saved;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 生產的工令報表隨「生產查詢」分享給業務群組；業務主管不在生產查詢，以「客戶」身分把這兩張也分享給 sales-manager（pb4 D-12a）。
+    /// 報表分享是整份取代，先讀出現有群組再合併。
+    /// </summary>
+    private async Task<ServiceResult?> ShareProductionReportsAsync(IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+    {
+        var production = (await apps.GetByKeyAsync(DemoCatalog.ProductionAppId, ct))!;
+        foreach (var link in production.Reports.Where(r => r.Code is "mesWoStatus" or "mesOverdueWo"))
+        {
+            var report = (await reports.GetAsync(link.ReportId, ct))!;
+            var saved = await sender.Send(new SetReportSharesRequest(report.Id,
+                [.. report.Shares.Select(s => s.GroupId), groupIds["sales-manager"]]), ct);
             if (!saved.IsSuccess) return saved;
         }
         return null;

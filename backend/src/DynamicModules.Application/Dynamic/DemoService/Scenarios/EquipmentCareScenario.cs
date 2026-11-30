@@ -6,7 +6,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 今天前 180 天：maint01 在共用主檔設備建 12 台設備（保養週期、運轉時數是設備保養貢獻在主檔上的欄位，pb4 TD-05）；manager01 替生產的 8 家客戶（<see cref="MasterScenario"/> 建在共用主檔往來對象）
+/// 今天前 180 天：maint01 在共用主檔設備建 12 台設備（類別、型號、放置地點是主檔基本欄位；保養週期、運轉時數是設備保養貢獻在主檔上的欄位，pb4 TD-05），最後一台在昨天停用；manager01 替生產的 8 家客戶（<see cref="MasterScenario"/> 建在共用主檔往來對象）
 /// 補上銷售貢獻的信用等級與網站（pb2 起由銷售貢獻）。
 /// 之後每台設備每隔一個保養週期一筆設備保養的保養紀錄（含更換零件），每筆保養後 maint01 更新設備的上次保養日與累計運轉時數。
 /// 規劃順序排在報修之前：報修要參照這裡建的設備記錄。
@@ -32,6 +32,14 @@ public sealed class EquipmentCareScenario : IDemoScenario
         ("EQ-0001", "CNC 車床 A"), ("EQ-0002", "CNC 車床 B"), ("EQ-0003", "立式加工中心"), ("EQ-0004", "臥式加工中心"), ("EQ-0005", "平面研磨機"),
         ("EQ-0006", "雷射切割機"), ("EQ-0007", "折彎機"), ("EQ-0008", "焊接機器人"), ("EQ-0009", "空壓機"),
         ("EQ-0010", "三次元量測儀"), ("EQ-0011", "包裝機"), ("EQ-0012", "堆高機")
+    ];
+
+    /// <summary>依序對應 <see cref="Equipment"/> 的類別代號、型號、放置地點（虛構通用值）。</summary>
+    private static readonly (string Category, string Model, string Location)[] Specs =
+    [
+        ("machine", "LT-500", "一廠 A 區"), ("machine", "LT-500", "一廠 A 區"), ("machine", "MC-850", "一廠 B 區"), ("machine", "MC-630", "一廠 B 區"),
+        ("machine", "GR-300", "一廠 B 區"), ("machine", "LC-3015", "二廠 加工區"), ("machine", "PB-100", "二廠 加工區"), ("machine", "WR-6", "二廠 組裝區"),
+        ("machine", "AC-200", "一廠 A 區"), ("instrument", "CMM-700", "品管室"), ("machine", "PK-80", "出貨區"), ("vehicle", "FL-25", "倉庫")
     ];
 
     /// <summary>
@@ -69,13 +77,15 @@ public sealed class EquipmentCareScenario : IDemoScenario
         for (var m = 0; m < Deltas.Length; m++)
         {
             var (code, name) = Equipment[m];
+            var (category, model, location) = Specs[m];
             var cycle = Cycles[m % Cycles.Length];
             var hours = rnd.Next(500, 20_001);
             var initialHours = hours;
             var createdAt = plan.At(start);
             var info = plan.Create("equipment", createdAt, Maint, $"設備 {code} 建立", ctx =>
             {
-                var values = ctx.Masters!.Values(EquipmentSymbol, ("no", code), ("name", name));
+                var values = ctx.Masters!.Values(EquipmentSymbol, ("no", code), ("name", name),
+                    ("category", ctx.Masters.Opt(EquipmentSymbol, category)), ("model", model), ("location", location));
                 foreach (var (key, value) in ctx.Maintenance!.Values(EquipmentSymbol, ("cycleDays", cycle), ("runHours", initialHours))) values[key] = value;
                 return new CreateRecordRequest(ctx.Masters.Ids.ModuleKeys[EquipmentSymbol], values);
             });
@@ -125,6 +135,11 @@ public sealed class EquipmentCareScenario : IDemoScenario
                 plan.Update(info, at, Maint, $"{label} 更新設備", (ctx, r) => new UpdateRecordRequest(r.Id,
                     ctx.Maintenance!.Values(EquipmentSymbol, ("lastCareDate", Iso(careDate)), ("runHours", total)), r.RowVersion));
             }
+
+            // 一台停用示範（pb4 D-16）：放在最後一台保養完之後，不影響前面各台抽到的亂數
+            if (m == Deltas.Length - 1)
+                plan.Update(info, plan.At(today.AddDays(-1), previous), Maint, $"設備 {code} 停用", (ctx, r) =>
+                    new UpdateRecordRequest(r.Id, ctx.Masters!.Values(EquipmentSymbol, ("active", false)), r.RowVersion));
         }
     }
 

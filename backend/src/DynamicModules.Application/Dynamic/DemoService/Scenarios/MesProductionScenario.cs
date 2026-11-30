@@ -27,8 +27,8 @@ public sealed class MesProductionScenario : IDemoScenario
     /// <summary>工令依序走的工序（<see cref="Processes"/> 的位置），和 <see cref="Stations"/> 對齊。</summary>
     private static readonly int[] Route = [0, 1, 2, 3, 5, 6];
     private static readonly string[] Stations = ["SAW-1", "LSR-1", "MILL-2", "CNC-3", "SUR-1", "ASM-1"];
-    /// <summary>工令輪流生產的品號（共用主檔的自製成品）。</summary>
-    private static readonly string[] ItemNos = ["SH-01", "BS-02", "PN-03", "BP-04", "HS-05", "GR-06", "FL-07", "HP-08", "BR-09"];
+    /// <summary>工令輪流生產的品號（共用主檔的自製成品）；品質異常沒填工令的也從這裡挑品項。</summary>
+    internal static readonly string[] ItemNos = ["SH-01", "BS-02", "PN-03", "BP-04", "HS-05", "GR-06", "FL-07", "HP-08", "BR-09"];
 
     private enum End { Done, ShortClose, Running, Overdue, Hold, Released, Draft, Cancelled }
 
@@ -82,6 +82,8 @@ public sealed class MesProductionScenario : IDemoScenario
                         ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
                         ("plannedStart", Iso(start.AddDays(k * 2))), ("plannedEnd", Iso(start.AddDays(k * 2 + 1)))), null)).ToList()
                 }));
+            wo.Facts["order"] = order;
+            wo.Facts["item"] = item;
             if (end == End.Draft) continue;
 
             var at = After(createdAt);
@@ -91,6 +93,8 @@ public sealed class MesProductionScenario : IDemoScenario
                 continue;
             }
             plan.Update(wo, at, Planner, $"{label} 發放", Status("released"));
+            // 發放步驟落在今天以後會被丟掉（工令停在草稿），品質異常只挑發放得了的
+            wo.Facts["released"] = DateOnly.FromDateTime(at) < today;
             if (end == End.Released) continue;
 
             // 報工：每道工序一次；Hold 在第 2 道後暫停，Running／Overdue 只做到一半

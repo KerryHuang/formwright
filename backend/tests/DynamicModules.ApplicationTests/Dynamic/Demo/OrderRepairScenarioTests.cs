@@ -4,12 +4,16 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.DemoService;
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
 using DynamicModules.Application.Dynamic.DemoService.Commands.GenerateDemoData;
+using DynamicModules.Application.Dynamic.PermissionService.Data;
+using DynamicModules.Application.Dynamic.PermissionService.Queries.GetModulePermissions;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHistory;
 using DynamicModules.Application.Dynamic.SchemaService.Data;
 using DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSchema;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
@@ -199,6 +203,31 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
         var picked = (await fx.Records("maint-repair")).OrderBy(r => DemoGeneratedFixture.Text(r, reportDate))
             .Select(r => equipment[r.Values[machine]!.Value.GetInt64()]);
         string.Join(",", picked).Should().Be(EquipmentSequence);
+    }
+
+    [Fact]
+    public async Task Demo_FailureBranchesAvailable()
+    {
+        // pb4 D-16：Demo 上可操作的失敗分支要有資料
+        Generated();
+        // 報修結案沒填處理說明被擋：要有一張處理中、處理說明空的報修
+        var status = await fx.Key("maint-repair", "狀態");
+        var working = await fx.Opt("maint-repair", "狀態", "處理中");
+        var resolution = await fx.Key("maint-repair", "處理說明");
+        var repairs = await fx.Records("maint-repair");
+        repairs.Should().Contain(r => DemoGeneratedFixture.Text(r, status) == working
+                                      && string.IsNullOrEmpty(DemoGeneratedFixture.Text(r, resolution)));
+
+        // 回報群組選不到嚴重度「重大」：floor 在品質管理是回報（讀＋新增、本群組）
+        var groups = await fx.Host.Db.Context.Set<PermissionGroup>().AsNoTracking().ToDictionaryAsync(g => g.Key, g => g.Id);
+        var permissions = (ModulePermissionsResponse)(await fx.Host.Send(new GetModulePermissionsRequest("quality-issue"))).Data!;
+        var floor = permissions.Groups.Single(g => g.GroupId == groups["floor"]);
+        (floor.Privileges.Read, floor.Privileges.Add, floor.Privileges.Edit, floor.Scope).Should().Be((true, true, false, DataScope.Group));
+
+        // 有報修紀錄的設備刪除被擋：要有設備被報修參照
+        var machine = await fx.Key("maint-repair", "設備");
+        var equipment = (await fx.Records("master-equipment")).Select(r => r.Id).ToHashSet();
+        repairs.Should().Contain(r => equipment.Contains(r.Values[machine]!.Value.GetInt64()));
     }
 
     [Fact]

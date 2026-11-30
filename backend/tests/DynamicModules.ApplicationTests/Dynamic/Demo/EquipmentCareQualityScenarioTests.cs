@@ -166,6 +166,55 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
+    public async Task Demo_EquipmentHasCategoryAndOneInactive()
+    {
+        // pb4 D-16、PB4-28：設備主檔基本欄位有類別、型號、放置地點，其中一台停用
+        fx.Generated();
+        const string module = "master-equipment";
+        var category = await fx.Key(module, "類別");
+        var model = await fx.Key(module, "型號");
+        var location = await fx.Key(module, "放置地點");
+        var active = await fx.Key(module, "啟用");
+        var equipment = await fx.Records(module);
+
+        equipment.Should().OnlyContain(r => !string.IsNullOrEmpty(DemoGeneratedFixture.Text(r, category))
+                                            && !string.IsNullOrEmpty(DemoGeneratedFixture.Text(r, model))
+                                            && !string.IsNullOrEmpty(DemoGeneratedFixture.Text(r, location)));
+        equipment.Select(r => DemoGeneratedFixture.Text(r, category)).Distinct().Should().HaveCountGreaterThan(1);
+        equipment.Count(r => r.Values[active]!.Value.ValueKind == JsonValueKind.False).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Demo_QualityIssues_TenWithWorkOrder_AllWithItem()
+    {
+        // pb4 D-16、D-10：10 筆填工令（不是草稿或取消、建立日不晚於發現日期；品項、訂單跟著工令），30 筆都有品項
+        fx.Generated();
+        var workOrder = await fx.Key("quality-issue", "工令");
+        var item = await fx.Key("quality-issue", "品項");
+        var order = await fx.Key("quality-issue", "訂單");
+        var reportDate = await fx.Key("quality-issue", "發現日期");
+        var woStatus = await fx.Key("prod-workorder", "狀態");
+        var woItem = await fx.Key("prod-workorder", "品項");
+        var woOrder = await fx.Key("prod-workorder", "來源訂單");
+        string[] excluded = [await fx.Opt("prod-workorder", "狀態", "草稿"), await fx.Opt("prod-workorder", "狀態", "已取消")];
+        var workOrders = (await fx.Records("prod-workorder")).ToDictionary(w => w.Id);
+        var items = (await fx.Records("master-item")).Select(r => r.Id).ToHashSet();
+        var issues = await fx.Records("quality-issue");
+
+        issues.Should().HaveCount(30).And.OnlyContain(q => items.Contains(Id(q, item) ?? 0));
+        var linked = issues.Where(q => Id(q, workOrder) != null).ToList();
+        linked.Should().HaveCount(10);
+        foreach (var q in linked)
+        {
+            var wo = workOrders[Id(q, workOrder)!.Value];
+            excluded.Should().NotContain(DemoGeneratedFixture.Text(wo, woStatus)!, q.Title);
+            Date(DemoGeneratedFixture.Text(q, reportDate)).Should().BeOnOrAfter(DateOnly.FromDateTime(wo.CreatedTime), q.Title);
+            Id(q, item).Should().Be(Id(wo, woItem), q.Title);
+            Id(q, order).Should().Be(Id(wo, woOrder), q.Title);
+        }
+    }
+
+    [Fact]
     public async Task Quality_FieldPermissions()
     {
         fx.Generated();

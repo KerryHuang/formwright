@@ -10,6 +10,8 @@ using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.ModuleService.Queries.GetModule;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
+using DynamicModules.Application.Dynamic.ReportService.Data;
+using DynamicModules.Application.Dynamic.ReportService.Queries.GetReports;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Queries.GetModulePermissions;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -381,6 +383,24 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         full.References[customer].Title.Should().NotBeNullOrEmpty();
 
         (await fx.Records("prod-workorder", "manager01")).Should().NotBeEmpty("AdjustProductionPermissionsAsync 替業務主管補工令唯讀");
+    }
+
+    [Fact]
+    public async Task Demo_SalesManagerSeesProductionWorkOrderReports()
+    {
+        // pb4：生產報表 mesWoStatus、mesOverdueWo 隨生產查詢分享給業務，Demo 另外分享給業務主管，manager01 仍看得到
+        fx.Generated();
+        var visible = (List<ReportItem>)(await fx.As("manager01", new GetReportsRequest())).Data!;
+
+        visible.Select(r => r.Name.Resolve("zh-TW")).Should().Contain(["工令狀態分布", "逾期未完工工令"]);
+        var groups = await GroupIds();
+        foreach (var report in visible.Where(r => r.Name.Resolve("zh-TW") is "工令狀態分布" or "逾期未完工工令"))
+        {
+            var shared = await fx.Host.Db.Context.Set<Report>().AsNoTracking().Where(r => r.Id == report.Id).SelectMany(r => r.Shares)
+                .Select(s => s.GroupId).ToListAsync();
+            shared.Should().BeEquivalentTo([groups["planner"], groups["floor"], groups["sales"], groups["sales-manager"]],
+                "積木包分享的生管、現場、生產查詢（Demo 業務群組）不能被蓋掉，只多一個業務主管");
+        }
     }
 }
 
