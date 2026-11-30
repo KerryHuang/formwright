@@ -40,7 +40,7 @@ const headers = (w: Wrapper) => w.findAll('thead tr:first-child th').map((th) =>
 const cells = (w: Wrapper) => w.get('tr[data-testid="related-row"]').findAll('td').map((td) => td.text());
 
 let router: ReturnType<typeof createRouter>;
-async function mountTabs() {
+async function mountTabs(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { render: () => null } }] });
   await router.push('/');
   const w = mount(RelatedTabs, {
@@ -48,7 +48,7 @@ async function mountTabs() {
     global: {
       plugins: [[quasar.Quasar, { components: quasar, directives: quasar }], router,
         createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } }),
-        [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
+        [VueQueryPlugin, { queryClient }]],
     },
   });
   await flushPromises();
@@ -284,6 +284,31 @@ describe('RelatedTabs', () => {
     const wraps = w.get('tr[data-testid="related-row"]').findAll('td').map((td) => (td.element as HTMLElement).style.overflowWrap);
     expect(wraps).toEqual(['anywhere', 'anywhere', '', '']);
   });
+
+  // D-08：曾經載入成功、重抓失敗時查詢還留著舊資料，不能拿來畫欄（權限可能已收回）
+  it.each([['403', { status: 403 }], ['a network error', new Error('offline')]])(
+    'a schema refetch failing with %s drops the cached columns', async (_name, error) => {
+      api.related.mockResolvedValue([tab(1, true)]);
+      api.relatedPaged.mockResolvedValue(paged([{ ...rec(1), values: { note: '初訪' } }]));
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const w = await mountTabs(queryClient);
+      expect(headers(w)).toEqual(['主旨', '備註', '修改時間']);
+      api.getModuleSchema.mockRejectedValue(error);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      void queryClient.invalidateQueries({ queryKey: ['schema'] });
+      // 網路錯誤會重試三次才算失敗
+      await vi.advanceTimersByTimeAsync(10_000);
+      await flushPromises();
+      vi.useRealTimers();
+      expect(headers(w)).toEqual([zhTW.dynamic.titleColumn, '修改時間']);
+      expect(cells(w)).toEqual(['單1', '2026-01-02 03:04']);
+      expect(w.find('.text-negative').exists()).toBe(false);
+
+      useSchema();
+      await queryClient.invalidateQueries({ queryKey: ['schema'] });
+      await flushPromises();
+      expect(headers(w)).toEqual(['主旨', '備註', '修改時間']);
+    });
 
   it('shows the empty text when no record refers here', async () => {
     api.related.mockResolvedValue([tab(1, true)]);
