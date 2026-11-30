@@ -11,6 +11,7 @@ import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import { statusChipOf } from 'src/presentation/dynamic/status-chip';
 import StatusChip from './StatusChip.vue';
+import UrlValue from './UrlValue.vue';
 
 const props = defineProps<{ schema: ModuleSchema; record: DynamicRecord }>();
 const { locale, t } = useI18n();
@@ -65,6 +66,7 @@ const blockLocks = (fields: SchemaField[]) => [...new Set(fields.map((f) => f.lo
             />
             <!-- The wrapper keeps the chip at its own width: the section is a column that would stretch it -->
             <div v-else-if="f.key === schema.workflow?.statusFieldKey && statusChip"><StatusChip v-bind="statusChip" /></div>
+            <UrlValue v-else-if="f.type === 'url'" :value="record.values[f.key]" />
             <template v-else>{{ fieldTypeRegistry[f.type].format(record.values[f.key], f, locale) }}</template>
           </q-item-section>
         </q-item>

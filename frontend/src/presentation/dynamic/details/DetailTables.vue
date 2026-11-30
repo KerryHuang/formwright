@@ -6,6 +6,7 @@ import type { DynamicRecord, SchemaDetail } from 'src/domain/dynamic/types';
 import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
+import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
 
 defineProps<{ details: SchemaDetail[]; rows: Record<string, DynamicRecord[]> }>();
 const { locale, t } = useI18n();
@@ -29,6 +30,7 @@ const columnsOf = (d: SchemaDetail) => fieldsOf(d).map((f) => ({
             </template>
           </template>
           <span v-else-if="f.type === 'autonumber'" class="code">{{ fieldTypeRegistry[f.type].format(row.values[f.key], f, locale) }}</span>
+          <UrlValue v-else-if="f.type === 'url'" :value="row.values[f.key]" />
           <template v-else>{{ fieldTypeRegistry[f.type].format(row.values[f.key], f, locale) }}</template>
         </template>
       </InlineEditableDataTable>

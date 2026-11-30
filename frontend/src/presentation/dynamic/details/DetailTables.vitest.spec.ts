@@ -130,3 +130,12 @@ describe('DetailTables 明細追溯（pb1 D-17）', () => {
     expect(w.find('a').exists()).toBe(false);
   });
 });
+
+describe('DetailTables 網址欄（#161）', () => {
+  it('url 儲存格是另開分頁的連結', async () => {
+    const d = detail('訂單明細');
+    d.fields = [d.fields[0]!, field(1, 'url', '網站')];
+    const w = await mountTables([d], { line: [row(1, { f_1: 'https://example.com' })] });
+    expect(w.get('tbody a').attributes()).toMatchObject({ href: 'https://example.com', target: '_blank' });
+  });
+});

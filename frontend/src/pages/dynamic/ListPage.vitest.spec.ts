@@ -167,6 +167,27 @@ describe('ListPage', () => {
     expect(router.currentRoute.value.fullPath).toBe('/dynamic/m/1');
   });
 
+  it.each([['表格', 1366, 'tbody tr a'], ['手機卡片', 390, '[data-testid="record-card-fields"] a']])(
+    '%s的網址欄是連結，點它不會同時開記錄（#161）', async (_name, width, selector) => {
+      schemaPatch = { blocks: [{ ...schema.blocks[0]!, fields: [field(1, '標題'), { ...field(2, '網站'), type: 'url' }] }] };
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const w = await mountPage([], qc);
+      api.getPagedRecords.mockResolvedValue({ items: [{ ...row, values: { f_2: 'https://example.com' } }], totalCount: 1, currentPage: 1, pagesSize: 20 });
+      await qc.invalidateQueries();
+      window.innerWidth = width;
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 250));
+      await flushPromises();
+      const a = w.get(selector);
+      expect(a.attributes()).toMatchObject({ href: 'https://example.com', target: '_blank', rel: 'noopener noreferrer' });
+      await a.trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/dynamic/m');
+      window.innerWidth = 1366;
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 250));
+    });
+
   describe('工具列單列（#141）', () => {
     const btn = (w: Wrapper, name: string) => w.get(`[data-testid="toolbar-${name}"]`);
 

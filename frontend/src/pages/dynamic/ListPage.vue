@@ -18,6 +18,7 @@ import { referenceView } from 'src/presentation/dynamic/reference-display';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import { statusChipOf } from 'src/presentation/dynamic/status-chip';
 import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
+import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
 import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import ColumnChooser from 'src/presentation/dynamic/list/ColumnChooser.vue';
 import ExportMenu from 'src/presentation/dynamic/list/ExportMenu.vue';
@@ -166,6 +167,10 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
   ];
 });
 
+/** 網址欄的值顯示成連結（表格與手機卡片共用）；標題欄不算，它是開記錄用的。 */
+const urlColumns = computed(() => new Set(allFields.value
+  .filter((f) => f.type === 'url' && f.key !== schema.value?.titleFieldKey).map((f) => f.key)));
+
 /** 手機卡片：標題列放記錄標題與流程狀態，其餘欄以欄名／值排在下面（空值不顯示）。 */
 type CardColumn = { name: string; label: string; value: unknown; classes?: unknown };
 const cardColumns = (cols: CardColumn[]) => {
@@ -308,6 +313,9 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
         <template v-if="schema.workflow" #[`body-cell-${schema.workflow.statusFieldKey}`]="cell">
           <q-td :props="cell"><StatusChip v-if="statusChip(cell.row)" v-bind="statusChip(cell.row)!" /></q-td>
         </template>
+        <template v-for="key in urlColumns" :key="key" #[`body-cell-${key}`]="cell">
+          <q-td :props="cell"><UrlValue :value="cell.value" /></q-td>
+        </template>
         <template #no-data="{ message }">
           <!-- 只有目前條件的查詢成功回來才說沒有資料；載入中、失敗（含 400）、暫時沿用前次結果時照舊顯示表格的文字 -->
           <EmptyState
@@ -338,7 +346,10 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
                 <q-item v-for="c in cardColumns(cols)" :key="c.name">
                   <q-item-section>
                     <q-item-label caption>{{ c.label }}</q-item-label>
-                    <q-item-label :class="c.classes" style="overflow-wrap: anywhere">{{ c.value }}</q-item-label>
+                    <q-item-label :class="c.classes" style="overflow-wrap: anywhere">
+                      <UrlValue v-if="urlColumns.has(c.name)" :value="c.value" />
+                      <template v-else>{{ c.value }}</template>
+                    </q-item-label>
                   </q-item-section>
                 </q-item>
               </q-list>
