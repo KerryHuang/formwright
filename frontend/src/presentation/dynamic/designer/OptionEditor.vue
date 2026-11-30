@@ -12,7 +12,8 @@ import I18nTextInput from './I18nTextInput.vue';
 
 interface Draft { label: I18nText; color: string; active: boolean }
 
-const props = defineProps<{ moduleKey: string; fieldId: number; options: DesignerOption[] }>();
+// canAdd／canEdit：設計器的新增權與修改權（#169）；新增選項要新增權、修改既有選項要修改權，沒權限就不放按了只會 403 的入口
+const props = withDefaults(defineProps<{ moduleKey: string; fieldId: number; options: DesignerOption[]; canAdd?: boolean; canEdit?: boolean }>(), { canAdd: true, canEdit: true });
 const { t } = useI18n();
 const $q = useQuasar();
 
@@ -49,26 +50,26 @@ const onAdd = () => add.mutate(fresh.value, { onSuccess: () => { fresh.value = {
     <div class="text-subtitle2 q-mb-sm">{{ t('designer.options') }}</div>
     <div v-for="o in options" :key="o.id" class="row items-start q-col-gutter-sm q-mb-sm">
       <div class="col">
-        <I18nTextInput v-model="drafts[o.id]!.label" :original="originals[o.id]" :label="t('designer.optionLabel')" :error="errorFor(errors[o.id] ?? null, 'Label')" />
+        <I18nTextInput v-model="drafts[o.id]!.label" :original="originals[o.id]" :label="t('designer.optionLabel')" :error="errorFor(errors[o.id] ?? null, 'Label')" :disable="!canEdit" />
       </div>
       <div class="col-3">
-        <q-input v-model="drafts[o.id]!.color" :label="t('designer.color')" outlined dense clearable>
+        <q-input v-model="drafts[o.id]!.color" :label="t('designer.color')" outlined dense :clearable="canEdit" :disable="!canEdit">
           <template #append>
-            <q-icon name="colorize" class="cursor-pointer">
+            <q-icon v-if="canEdit" name="colorize" class="cursor-pointer">
               <q-popup-proxy><q-color v-model="drafts[o.id]!.color" format-model="hex" no-footer /></q-popup-proxy>
             </q-icon>
           </template>
         </q-input>
       </div>
       <div class="col-auto">
-        <q-toggle v-model="drafts[o.id]!.active" :label="t('designer.optionActive')" />
+        <q-toggle v-model="drafts[o.id]!.active" :label="t('designer.optionActive')" :disable="!canEdit" />
         <q-btn
-          flat dense color="primary" icon="save" :title="t('designer.saveOption')"
+          v-if="canEdit" flat dense color="primary" icon="save" :title="t('designer.saveOption')"
           :disable="missingRequired(drafts[o.id]!.label, originals[o.id]).length > 0" @click="update.mutate({ id: o.id, d: drafts[o.id]! }, { onSuccess: () => { errors[o.id] = null; }, onError: (e) => fail(e, o.id) })"
         />
       </div>
     </div>
-    <div class="row items-start q-col-gutter-sm">
+    <div v-if="canAdd" class="row items-start q-col-gutter-sm" data-testid="option-add-row">
       <div class="col"><I18nTextInput v-model="fresh.label" :label="t('designer.optionLabel')" :error="errorFor(freshError, 'Label')" /></div>
       <div class="col-3"><q-input v-model="fresh.color" :label="t('designer.color')" outlined dense /></div>
       <div class="col-auto">

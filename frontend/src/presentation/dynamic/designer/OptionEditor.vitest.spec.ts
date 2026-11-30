@@ -12,10 +12,10 @@ import OptionEditor from './OptionEditor.vue';
 
 const options: DesignerOption[] = [{ id: 1, value: 'opt_1', label: { 'zh-TW': '甲' }, active: true, sequence: 0 } as DesignerOption];
 
-function mountEditor() {
+function mountEditor(perm: { canAdd?: boolean; canEdit?: boolean } = {}) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   return mount(OptionEditor, {
-    props: { moduleKey: 'm', fieldId: 5, options },
+    props: { moduleKey: 'm', fieldId: 5, options, ...perm },
     attachTo: document.body,
     global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], createPinia(), i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
@@ -58,6 +58,31 @@ describe('OptionEditor 必填語系', () => {
     await inputs[1]!.vm.$emit('update:modelValue', { 'zh-TW': '丙', 'en-US': 'C' });
     await flushPromises();
     expect(disabled(add)).toBe(false);
+    w.unmount();
+  });
+});
+
+describe('OptionEditor 依設計器權限藏入口（#169）', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+  const addButton = () => buttons().find((b) => b.textContent?.includes('新增選項'));
+
+  it('只有新增權：可以新增選項，既有選項不能改也沒有儲存鈕', async () => {
+    const w = mountEditor({ canAdd: true, canEdit: false });
+    await flushPromises();
+    expect(addButton()).toBeDefined();
+    expect(document.body.querySelector('button[title="儲存選項"]')).toBeNull();
+    expect(w.findAllComponents({ name: 'I18nTextInput' })[0]!.props('disable')).toBe(true);
+    w.unmount();
+  });
+
+  it('只有修改權：看不到新增選項，既有選項可以改、可以儲存', async () => {
+    const w = mountEditor({ canAdd: false, canEdit: true });
+    await flushPromises();
+    expect(addButton()).toBeUndefined();
+    expect(w.find('[data-testid="option-add-row"]').exists()).toBe(false);
+    const save = document.body.querySelector('button[title="儲存選項"]')!;
+    expect(disabled(save)).toBe(false);
+    expect(w.findAllComponents({ name: 'I18nTextInput' })[0]!.props('disable')).toBe(false);
     w.unmount();
   });
 });

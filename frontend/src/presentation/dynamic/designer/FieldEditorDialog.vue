@@ -28,7 +28,10 @@ import OptionEditor from './OptionEditor.vue';
 import { rollupTainted, toSchemaFields } from './schema-fields';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 
-const props = defineProps<{ modelValue: boolean; moduleKey: string; blockId: number; field?: DesignerField }>();
+// canAdd／canEdit：設計器的新增權與修改權（#169，由模組頁依 designer.add／designer.edit 傳入）。新增欄位與選項要新增權、存既有欄位與選項要修改權；
+// 只有新增權時，新增的下拉欄位留在編輯模式只能加選項（後端仍會擋，這裡只是不放按了只會 403 的入口）
+const props = withDefaults(defineProps<{ modelValue: boolean; moduleKey: string; blockId: number; field?: DesignerField; canAdd?: boolean; canEdit?: boolean }>(),
+  { canAdd: true, canEdit: true });
 const emit = defineEmits<{ 'update:modelValue': [open: boolean]; created: [field: DesignerField] }>();
 const { t, locale } = useI18n();
 const codes = useDesignerCodesStore();
@@ -613,7 +616,7 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
           </div>
         </div>
 
-        <OptionEditor v-if="hasOptions && field" :module-key="moduleKey" :field-id="field.id" :options="field.options" />
+        <OptionEditor v-if="hasOptions && field" :module-key="moduleKey" :field-id="field.id" :options="field.options" :can-add="canAdd" :can-edit="canEdit" />
 
         <q-expansion-item v-if="field" :label="t('designer.advanced')" dense-toggle data-testid="field-advanced">
           <q-input :model-value="field.key" :label="t('designer.key')" readonly outlined dense class="q-mt-sm" />
@@ -621,7 +624,7 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
       </q-card-section>
       <q-card-actions align="right">
         <q-btn flat :label="t('designer.close')" @click="emit('update:modelValue', false)" />
-        <q-btn color="primary" :label="t('designer.save')" :loading="saving" @click="submit" />
+        <q-btn v-if="isEdit ? canEdit : canAdd" color="primary" :label="t('designer.save')" :loading="saving" data-testid="field-save" @click="submit" />
       </q-card-actions>
     </q-card>
   </q-dialog>

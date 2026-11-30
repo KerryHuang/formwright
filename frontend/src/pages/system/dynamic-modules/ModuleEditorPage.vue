@@ -619,7 +619,7 @@ function saveSection() {
       <DeleteDialog v-model="deleteDialog" :target="deleteTarget" :name="deleteName" @deleted="onDeleted" />
 
       <FieldEditorDialog
-        v-if="block" v-model="fieldDialog" :module-key="moduleKey" :block-id="block.id" :field="editingField" @created="onCreated"
+        v-if="block" v-model="fieldDialog" :module-key="moduleKey" :block-id="block.id" :field="editingField" :can-add="canAdd" :can-edit="canEditDesign" @created="onCreated"
       />
     </template>
   </q-page>

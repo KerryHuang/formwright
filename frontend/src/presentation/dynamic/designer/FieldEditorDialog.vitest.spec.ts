@@ -1247,4 +1247,32 @@ describe('FieldEditorDialog 明細追溯（pb1 D-17）', () => {
     expect(spy.mock.calls[0]![1].config).toMatchObject({ relation: 'lineTrace', readOnly: true });
     w.unmount();
   });
+
+  describe('依設計器權限藏入口（#169）', () => {
+    const enumField = (): DesignerField => ({ ...field('enum'), options: [{ id: 1, value: 'opt_1', label: { 'zh-TW': '甲' }, active: true, sequence: 0 }] as DesignerField['options'] });
+    const saveShown = () => q('field-save') !== null;
+    const addOptionShown = () => q('option-add-row') !== null;
+    const optionSaveShown = () => document.body.querySelector('button[title="儲存選項"]') !== null;
+
+    it('只有新增權：新增欄位可存；新增完留在編輯模式時沒有儲存鈕，仍可新增選項、不能改既有選項', async () => {
+      const w = mountDialog({ canAdd: true, canEdit: false });
+      await flushPromises();
+      expect(saveShown()).toBe(true);
+      await w.setProps({ field: enumField() });
+      await flushPromises();
+      expect(saveShown()).toBe(false);
+      expect(addOptionShown()).toBe(true);
+      expect(optionSaveShown()).toBe(false);
+      w.unmount();
+    });
+
+    it('只有修改權：既有欄位可存、可改既有選項，看不到新增選項', async () => {
+      const w = mountDialog({ field: enumField(), canAdd: false, canEdit: true });
+      await flushPromises();
+      expect(saveShown()).toBe(true);
+      expect(optionSaveShown()).toBe(true);
+      expect(addOptionShown()).toBe(false);
+      w.unmount();
+    });
+  });
 });
