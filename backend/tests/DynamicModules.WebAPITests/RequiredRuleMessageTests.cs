@@ -116,6 +116,47 @@ public sealed class RequiredRuleMessageTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("readOnly")]
+    public async Task Create_UnwritableByPermission_NotCheckedAndMessageNotExposed(string access)
+    {
+        // D-13：無權寫入的欄位不檢查必填，規則訊息不會露出
+        var m = await Module();
+        await PutRules(m.Key, Required($"field:{m.Note.Id}", message: Zh("機密：要寫備註")));
+        (await ErrorsOf(await Post(m.Key, new() { [m.Title] = "t" }), m.Note.Key)).Should().Equal("機密：要寫備註");
+        var salesId = (await JsonOf(await _admin.GetAsync($"{Base}/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
+        var privileges = new { read = true, add = true, edit = true, delete = true, printExport = true, pricing = true, approve = false };
+        (await _admin.PutAsJsonAsync($"{Base}/modules/{m.Key}/permissions", new
+        {
+            groups = new[] { new { groupId = salesId, privileges, scope = "all" } },
+            users = Array.Empty<object>(),
+            fields = new[] { new { fieldId = m.Note.Id, groupId = salesId, access } },
+            options = Array.Empty<object>()
+        })).EnsureSuccessStatusCode();
+
+        var res = await Post(m.Key, new() { [m.Title] = "t" });
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Created, body);
+        body.Should().NotContain("機密");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("th")]
+    public async Task Create_MessageFallsBackToSystemDefaultLocale_BeforeZhTw(string? locale)
+    {
+        // 系統預設語系是英文：沒指定語系、或規則訊息沒有要求的語系時，先退到英文再退繁中
+        var m = await Module();
+        await PutRules(m.Key, Required($"field:{m.Note.Id}", message: new() { ["zh-TW"] = "要寫備註", ["en-US"] = "Note required" }));
+        var set = await _admin.PutAsJsonAsync($"{Base}/system/policies/locale.default", new { value = "en-US" });
+        set.StatusCode.Should().Be(HttpStatusCode.OK, await set.Content.ReadAsStringAsync());
+
+        (await ErrorsOf(await Post(m.Key, new() { [m.Title] = "t" }, locale), m.Note.Key)).Should().Equal("Note required");
+    }
+
     [Fact]
     public async Task ConversionInputs_ListsRequiredFieldWithCustomMessage()
     {
