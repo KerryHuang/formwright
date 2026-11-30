@@ -691,7 +691,7 @@ public sealed class AppUpgradePreviewer(
             var next = n.Integrations.FirstOrDefault(d => d.Code == code);
             if (current.Integrations.FirstOrDefault(d => d.Code == code) is { } decl && rows.FirstOrDefault(r => r.Code == code) is { } row
                 && await integrations.ConflictAsync(app, row, decl, appList, ct) is { } conflict)
-                (reason, detail) = (UpgradeClassifier.ReasonIntegrationConflict, conflict);
+                (reason, detail) = (UpgradeClassifier.ReasonIntegrationConflict, UpgradeDetailText.Integration(messages, requestLocale.Current, conflict));
             else if (next is not null && await integrations.UnboundPartnerAsync(app, next, appList, ct) is { } partner)
                 (reason, detail) = (UpgradeClassifier.ReasonIntegrationUnbound, partner);
             // 已安裝的：用新宣告對安裝項目試走套用的同一份判斷（型別或參照改了、事件換來源模組、夥伴不存在），套用必定 400 的先標不能勾（審查 S5）
@@ -700,7 +700,7 @@ public sealed class AppUpgradePreviewer(
                 (reason, detail, affected) = InUse(failure) is { } inUse
                     // 整合轉換已轉出過單據又改追溯或數量欄位（T48）：和套件轉換同一個原因與張數
                     ? (UpgradeClassifier.ReasonConversionInUse, inUse.Code, (int?)inUse.Count)
-                    : (UpgradeClassifier.ReasonIntegrationConflict, failure, null);
+                    : (UpgradeClassifier.ReasonIntegrationConflict, UpgradeDetailText.Integration(messages, requestLocale.Current, failure), null);
             if (reason is not null)
                 items[k] = item with { Applicable = false, DefaultSelected = false, Reason = reason, Detail = detail, AffectedRecords = affected };
             // 新宣告拿掉、原本登記的事件、檢查與轉換：套用時停用（審查 S7、T6 必修 3）

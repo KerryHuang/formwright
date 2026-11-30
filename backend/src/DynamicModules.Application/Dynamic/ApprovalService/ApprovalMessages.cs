@@ -36,10 +36,10 @@ public static class ApprovalMessages
     public const string StageName = "關卡名稱";
     public static readonly string NodeNameRequired = Common.RequiredTextGuard.Message(NodeName, Common.PackageTextScope.RequiredLocales);
     public static readonly string EdgeLabelInvalid = Common.RequiredTextGuard.Message(EdgeLabel, Common.PackageTextScope.RequiredLocales);
-    public static string NotifyRecipientsCount(int max) => $"通知收件人設定必須有 1 到 {max} 項";
+    public static string NotifyRecipientsCount(int max) => MessageText.Get(null, MessageText.ApprovalNotifyRecipientsRange, max);
     public const string NotifyRecipientInvalid = "通知收件人的種類只能是 users、group、initiator、initiatorManager，而且只能帶該種類的參數";
     public static readonly string TemplateRequired = Common.RequiredTextGuard.Message(TemplateSubject, Common.PackageTextScope.RequiredLocales);
-    public static string TemplateTooLong(int max) => $"通知範本每個語系的文字不能超過 {max} 字";
+    public static string TemplateTooLong(int max) => MessageText.Get(null, MessageText.ApprovalTemplateLengthLimit, max);
     public static string TemplatePlaceholderUnknown(string text) => $"通知範本有不認得的佔位符 {text}，可用的是 {{title}}、{{flow}}、{{initiator}}、{{node}}、{{f:欄位編號}}";
     public const string TemplateFieldInvalid = "通知範本引用的欄位必須是本模組表頭、啟用中的欄位";
 
@@ -87,8 +87,8 @@ public static class ApprovalMessages
         "editableOverlap" => "並行的不同分支，簽核節點的可編輯欄位不能重複",
         // G13
         "approvalNodesNone" => "流程圖至少要有一個簽核節點",
-        "approvalNodesTooMany" => $"簽核節點必須有 1 到 {maxApprovalNodes} 個",
-        "branchesTooMany" => $"每個分支節點最多 {maxBranches} 條分支",
+        "approvalNodesTooMany" => MessageText.Get(null, MessageText.ApprovalApprovalNodesRange, maxApprovalNodes),
+        "branchesTooMany" => MessageText.Get(null, MessageText.ApprovalBranchLimit, maxBranches),
         "nodesTooMany" => $"節點總數不能超過 {ApprovalGraphLimits.MaxNodes} 個",
         "edgesTooMany" => $"連線總數不能超過 {ApprovalGraphLimits.MaxEdges} 條",
         "nestingTooDeep" => $"並行區最多巢狀 {ApprovalGraphLimits.MaxNesting} 層",
@@ -98,43 +98,43 @@ public static class ApprovalMessages
         "skipConditionOnConditionBranch" => "這個簽核節點同時有略過條件，又在條件節點的出線上，請確認是刻意的",
         _ => $"流程圖結構不正確（{code}）"
     };
-    public static string StagesCount(int max, bool existing = false) => $"關卡必須有 1 到 {max} 關{KeepOld(existing)}";
+    public static string StagesCount(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalStagesCount, max) + KeepOld(existing);
     public const string StageCodeInvalid = "關卡代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字";
     public const string StageCodeDuplicate = "關卡代號不能重複";
     public static readonly string StageNameRequired = Common.RequiredTextGuard.Message(StageName, Common.PackageTextScope.RequiredLocales);
     public const string ModeInvalid = "簽核模式只能是 all 或 any";
     public const string SourceInvalid = "簽核人來源只能是 users、group、manager、userField、initiatorPick";
-    public static string UsersCount(int max, bool existing = false) => $"指定使用者必須有 1 到 {max} 位{KeepOld(existing)}";
+    public static string UsersCount(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalUsersCount, max) + KeepOld(existing);
     public const string UsersInvalid = "指定的使用者必須存在且啟用中";
     public const string GroupsInvalid = "群組至少要有一個，而且都必須存在";
-    public static string ManagerLevel(int max, bool existing = false) => $"主管層級必須是 1 到 {max}{KeepOld(existing)}";
+    public static string ManagerLevel(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalManagerLevelRange, max) + KeepOld(existing);
     public const string UserFieldInvalid = "使用者欄位必須是本模組表頭、啟用中的使用者欄位";
     public const string UserFieldWithoutCandidates = "使用者欄位來源必須設定候選群組";
     public const string CandidateGroupsInvalid = "候選群組都必須存在";
     public const string PickCandidatesUnmatchedRemoved = "請至少選一個候選群組：這一關上一版的候選群組在開啟積木包時被略過。切換簽核人來源後略過提示不會再出現，但候選仍不能留空（留空代表任何使用者都可以被選為簽核人）";
-    public static string PickRange(int max, bool existing = false) => $"自選人數必須符合 1 ≤ 最少 ≤ 最多 ≤ {max}{KeepOld(existing)}";
-    public static string DueHours(int max, bool existing = false) => $"逾期時數必須是 1 到 {max}{KeepOld(existing)}";
+    public static string PickRange(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalPickRange, max) + KeepOld(existing);
+    public static string DueHours(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalDueHoursRange, max) + KeepOld(existing);
 
     /// <summary>只有既有流程（有舊版可比）才附這句；新建流程沒有舊版，附了反而誤導。</summary>
-    private static string KeepOld(bool existing) => existing ? "；已存在的流程沿用原本的數字仍可儲存" : "";
+    private static string KeepOld(bool existing) => existing ? MessageText.Get(null, MessageText.ApprovalKeepOld) : "";
     public const string OnEmptyInvalid = "找不到人時的處理只能是 fallback 或 skip";
     public const string OnEmptySkipUnmatched = "這一關的簽核人來源有對不上的群組，找不到人時只能交給備援簽核人，不能跳過";
     public const string EditableFieldInvalid =
         "可編輯欄位必須是本模組表頭、啟用中的欄位，不能是公式、彙總、自動編號、狀態、轉換追溯、流水帳沖銷或鎖定帶值的欄位";
 
     // ── 入口約束（§5.2、§9.2、§9.3） ──
-    public static string EntryMismatch(string s) => $"進入狀態「{s}」的轉移必須都需簽核";
-    public static string NoFlow(string s) => $"狀態「{s}」需要簽核，但還沒有任何簽核流程";
-    public static string DirectNeedsActive(string s) => $"狀態「{s}」有直接轉移的入口，至少要有一個啟用中的流程";
-    public static string LockEntry(string from, string to) => $"「{from} → {to}」進入簽核鎖定的狀態，必須設為需簽核";
+    public static string EntryMismatch(string s) => MessageText.Get(null, MessageText.ApprovalEntryMismatch, s);
+    public static string NoFlow(string s) => MessageText.Get(null, MessageText.ApprovalNoFlow, s);
+    public static string DirectNeedsActive(string s) => MessageText.Get(null, MessageText.ApprovalDirectNeedsActive, s);
+    public static string LockEntry(string from, string to) => MessageText.Get(null, MessageText.ApprovalLockEntry, from, to);
     public const string InitialLocked = "起始狀態不能是簽核鎖定狀態";
-    public static string LockedMarkedEditable(string s) => $"狀態「{s}」是需簽核轉移的目標，不能標記為可編輯";
-    public static string RejectToInvalid(string flow, string from, string rt) =>
-        $"流程「{flow}」退回到「{rt}」，但「{from} → {rt}」不是已定義、不需簽核的轉移";
-    public static string RejectToLocked(string flow) => $"流程「{flow}」的退回狀態是簽核鎖定狀態，會讓單據不簽就進入鎖定";
-    public static string EditableFromLocked(string flow) => $"流程「{flow}」套用的起始狀態是唯讀或簽核鎖定狀態，不能設可編輯欄位";
-    public static string EditableInClosure(string field, string via, string flow) => $"可編輯欄位「{field}」經由 {via} 影響流程「{flow}」的條件或簽核人";
-    public static string EventPushes(string ev, string s) => $"自動動作「{ev}」會把狀態改成需簽核的「{s}」";
+    public static string LockedMarkedEditable(string s) => MessageText.Get(null, MessageText.ApprovalLockedMarkedEditable, s);
+    public static string RejectToInvalid(string flow, string from, string rt) => MessageText.Get(null, MessageText.ApprovalRejectToInvalid, flow, from, rt);
+    public static string RejectToLocked(string flow) => MessageText.Get(null, MessageText.ApprovalRejectToLocked, flow);
+    public static string EditableFromLocked(string flow) => MessageText.Get(null, MessageText.ApprovalEditableFromLocked, flow);
+    public static string EditableInClosure(string field, string via, string flow) => MessageText.Get(null, MessageText.ApprovalEditableInClosure, field, via, flow);
+    public static string ViaCondition => MessageText.Get(null, MessageText.ApprovalViaCondition);
+    public static string EventPushes(string ev, string s) => MessageText.Get(null, MessageText.ApprovalEventPushes, ev, s);
 
     // ── 簽核人解析（§6.5） ──
     // 以下到「送出與動作」都是一般使用者執行期會看到的訊息：回 MessageRef（鍵在 MessageText），到 WebAPI 才依請求語系解析。

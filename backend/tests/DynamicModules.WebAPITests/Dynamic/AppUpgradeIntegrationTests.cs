@@ -150,6 +150,12 @@ public class AppUpgradeIntegrationTests : IDisposable
         var item = Item(await PreviewAsync(), ItemId);
         item.GetProperty("applicable").GetBoolean().Should().BeFalse();
         item.GetProperty("reason").GetString().Should().Be("integrationConflict");
+        item.GetProperty("detail").GetString().Should().StartWith($"itemConflict: 事件 {E.Post}");
+
+        // #100：英文請求的 detail 是英文
+        _admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        Item(await PreviewAsync(), ItemId).GetProperty("detail").GetString()
+            .Should().Be($"Event {E.Post} differs from the integration declaration");
     }
 
     /// <summary>A45：夥伴沒開過（啟用後是 Waiting、沒安裝過），套用只換宣告；之後開啟夥伴照新宣告安裝。</summary>
@@ -236,6 +242,9 @@ public class AppUpgradeIntegrationTests : IDisposable
         var row = Item(await PreviewAsync(), ItemId);
         row.GetProperty("applicable").GetBoolean().Should().BeFalse(row.ToString());
         row.GetProperty("reason").GetString().Should().Be("integrationConflict");
+        _admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        Item(await PreviewAsync(), ItemId).GetProperty("detail").GetString()
+            .Should().StartWith("Field ").And.NotContain("欄位");
     }
 
     /// <summary>

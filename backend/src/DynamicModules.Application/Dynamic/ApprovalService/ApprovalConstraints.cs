@@ -108,7 +108,7 @@ public static class ApprovalConstraints
             {
                 if (!closure.Paths.TryGetValue(id, out var path)) continue;
                 var owner = seedOwner[path[0]];
-                var via = path.Count > 1 ? string.Join(" → ", path.Take(path.Count - 1).Reverse().Select(p => $"「{F(p)}」")) : "條件直接引用";
+                var via = path.Count > 1 ? string.Join(" → ", path.Take(path.Count - 1).Reverse().Select(p => $"「{F(p)}」")) : ApprovalMessages.ViaCondition;
                 yield return new ClosureViolation(fs.Flow.Key, id, ApprovalMessages.EditableInClosure(F(id), via, owner.Flow.NameI18n.Resolve(Locale)));
             }
     }

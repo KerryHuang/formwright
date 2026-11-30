@@ -5,7 +5,13 @@ namespace DynamicModules.Application.Dynamic.WorkflowService;
 /// <summary>流程設計存檔的訊息；上限是政策 A16（design.maxWorkflowStates／maxWorkflowTransitions）的生效值。</summary>
 public static class WorkflowMessages
 {
-    public static string States(int max) => $"狀態必須是狀態欄位啟用中的選項，不重複，1 到 {max} 個";
+    public static string States(int max) => MessageText.Get(null, MessageText.WorkflowStatesInvalid, max);
+
+    public const string ModuleKind = "明細模組與擴充模組不能設定狀態流程";
+    public const string StatusField = "狀態欄位必須是本模組啟用中的單選下拉欄位";
+    public const string StatusFieldReadOnly = "狀態欄位不能設為唯讀，否則沒有人能轉移狀態";
+    public const string InitialNotListed = "起始狀態必須是狀態清單內的狀態";
+    public const string NoMatchInvalid = "沒有流程符合時的處理只能是 block 或 direct";
 
     /// <summary>轉換的兩端、重複、群組錯誤；條數超過上限改用 <see cref="TooManyTransitions"/>。</summary>
     public const string Transitions = "轉移的兩端必須是不同的狀態、不重複，群組必須存在";
