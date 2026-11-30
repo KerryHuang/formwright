@@ -876,6 +876,19 @@
       "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
       "permissions": [
         {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
           "group": "buyer",
           "scope": "all",
           "privileges": {

@@ -46,10 +46,10 @@ public class OrderToShipmentTests : IDisposable
     private sealed record Setup(InventoryRig Rig, long Main, long A100, long Service, long Customer);
 
     /// <summary>開銷售與庫存（不開採購）；主倉 A-100 期初 10。<paramref name="keeperSalesViewer"/> 為 true 時倉管加進銷售查詢。</summary>
-    private async Task<Setup> OpenAsync(bool keeperSalesViewer = true)
+    private async Task<Setup> OpenAsync(bool keeperSalesViewer = true, object? inventoryGroupMap = null)
     {
         await _sales.OpenAsync("sales");
-        var rig = await InventoryRig.OpenAsync(_admin, purchase: false);
+        var rig = await InventoryRig.OpenAsync(_admin, purchase: false, groupMap: inventoryGroupMap);
         if (keeperSalesViewer) await _sales.AddMemberAsync("銷售查詢", Keeper);
         var main = await rig.WarehouseAsync("WH-A", "主倉");
         var a100 = await ApiTestKit.ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "盒");
@@ -328,6 +328,36 @@ public class OrderToShipmentTests : IDisposable
 
         (await ConvertAsync(_app.AsUser(Keeper), s, order, Id(rows[0]), 1)).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
+        (await ShipmentCountAsync(s.Rig)).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task InventoryViewer_ReadsShipments_NoPricing_CannotAdd()
+    {
+        // D-12 補充（走查 PB3-30）：庫存查詢讀得到出貨單與明細，不看價、不能新增；業務掛進來就看得到出貨進度
+        var s = await OpenAsync(inventoryGroupMap: new
+        {
+            groupMap = new Dictionary<string, object>
+            {
+                ["buyer"] = new { mode = "create" }, ["keeper"] = new { mode = "create" },
+                ["manager"] = new { mode = "create" }, ["viewer"] = new { mode = "create" }
+            }
+        });
+        var (order, rows) = await OrderAsync(s.Customer, true, (s.A100, 5));
+        var shipment = await ConvertOk(_app.AsUser(Keeper), s, order, Id(rows[0]), 3);
+        await _sales.AddMemberAsync("庫存查詢", "sales02");
+        var viewer = _app.AsUser("sales02");
+
+        var read = await viewer.GetAsync($"{Base}/records/{Id(shipment)}");
+        read.StatusCode.Should().Be(HttpStatusCode.OK, await read.Content.ReadAsStringAsync());
+        var line = (await JsonOf(read)).GetProperty("details").GetProperty(s.Rig.Key("shipment-line")).EnumerateArray().Should().ContainSingle().Subject;
+        var l = await s.Rig.F("shipment-line");
+        Num(line, l["數量"]).Should().Be(3m);
+        Num(line, l["單價"]).Should().BeNull("庫存查詢不看價");
+
+        var before = await ShipmentCountAsync(s.Rig);
+        var add = await viewer.SendAsync(await s.Rig.ShipmentRequestAsync(s.Customer, s.Main, [(s.A100, 1)]));
+        add.StatusCode.Should().Be(HttpStatusCode.Forbidden, await add.Content.ReadAsStringAsync());
         (await ShipmentCountAsync(s.Rig)).Should().Be(before);
     }
 

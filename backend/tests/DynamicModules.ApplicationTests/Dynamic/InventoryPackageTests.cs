@@ -124,8 +124,8 @@ public class InventoryPackageTests
         move.Permissions.Should().OnlyContain(x => !x.Privileges.Add && !x.Privileges.Edit && !x.Privileges.Delete && x.Privileges.Read);
         p.Modules.SelectMany(m => m.Permissions).Where(x => x.Group != "viewer")
             .Should().OnlyContain(x => x.Privileges.Pricing, "會開單的三個群組都有金額權限，帶值才帶得到單價");
-        // 查詢群組只讀品項與倉庫（夥伴整合選品項用），不開單，也不看金額
-        p.Modules.Where(m => m.Permissions.Any(x => x.Group == "viewer")).Select(m => m.Code).Should().BeEquivalentTo("warehouse");
+        // 查詢群組只讀品項、倉庫（夥伴整合選品項用）與出貨單（業務、生管看出貨進度，pb3 走查 PB3-30 補），不開單，也不看金額
+        p.Modules.Where(m => m.Permissions.Any(x => x.Group == "viewer")).Select(m => m.Code).Should().BeEquivalentTo("warehouse", "shipment");
         var items = p.Contributions.Where(c => c.Master == "item").ToList();
         items.Should().HaveCount(2).And.OnlyContain(c => c.Permissions.Any(x => x.Group == "viewer"));
         items.SelectMany(c => c.Permissions).Where(x => x.Group != "viewer").Should().OnlyContain(x => x.Privileges.Pricing);

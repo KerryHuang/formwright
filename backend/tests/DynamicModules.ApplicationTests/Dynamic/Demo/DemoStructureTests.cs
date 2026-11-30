@@ -199,14 +199,14 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task Generate_InventoryViewers_OnlyReadItemsAndWarehouses()
+    public async Task Generate_InventoryViewers_OnlyReadItemsWarehousesAndShipments()
     {
         fx.Generated();
         var groups = await GroupIds();
         var readOnly = new PrivilegesDto(true, false, false, false, false, false, false);
-        foreach (var key in new[] { "master-item", "inv-warehouse" })
+        foreach (var key in new[] { "master-item", "inv-warehouse", "inv-shipment" })
             (await Permissions(key)).Groups.Single(g => g.GroupId == groups["inv-viewer"]).Privileges.Should().Be(readOnly, key);
-        foreach (var key in new[] { "inv-adjust", "inv-move", "inv-receipt", "inv-shipment", "pur-po" })
+        foreach (var key in new[] { "inv-adjust", "inv-move", "inv-receipt", "pur-po" })
             (await Permissions(key)).Groups.Where(g => g.GroupId == groups["inv-viewer"]).Should().OnlyContain(g => g.Privileges.IsEmpty, key);
 
         // 生管不再是倉管組成員（倉管能過帳調整單）
