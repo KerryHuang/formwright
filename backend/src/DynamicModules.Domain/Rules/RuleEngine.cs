@@ -8,7 +8,7 @@ namespace DynamicModules.Domain.Rules;
 
 /// <summary>
 /// 對一筆記錄求值模組的啟用中規則。語意（已定決策 3、4）：
-/// Visibility 全部成立才顯示；Required、ReadOnly 任一成立就生效；OptionFilter 成立的各給一組選項取交集；Validation 各自檢查。
+/// Visibility 全部成立才顯示；Required、ReadOnly 任一成立就生效（同一欄位的必填訊息取規則順序第一條成立且有訊息的）；OptionFilter 成立的各給一組選項取交集；Validation 各自檢查。
 /// ReadOnly 用已儲存的值求值（新增時 stored 為 null，一律不成立），其餘用 current。
 /// 條件解析失敗的規則略過：設計時已驗證過，只可能因資料被直接改動，不能讓存檔失敗。
 /// </summary>
@@ -29,6 +29,7 @@ public static class RuleEngine
         var readOnlyAll = false;
         var allowed = new Dictionary<long, IReadOnlySet<long>>();
         var failed = new List<(IReadOnlyList<long>, I18nText)>();
+        var requiredMessages = new Dictionary<long, I18nText>();
 
         foreach (var rule in module.Rules.Where(r => r.Active).OrderBy(r => r.Sequence))
         {
@@ -44,7 +45,11 @@ public static class RuleEngine
                     hidden.UnionWith(Expand(rule, module, fields));
                     break;
                 case RuleKind.Required when holds:
-                    required.UnionWith(Expand(rule, module, fields));
+                    foreach (var id in Expand(rule, module, fields))
+                    {
+                        required.Add(id);
+                        if (rule.MessageI18n is { } text && text.HasAnyText()) requiredMessages.TryAdd(id, text);
+                    }
                     break;
                 case RuleKind.ReadOnly when holds:
                     readOnly.UnionWith(Expand(rule, module, fields));
@@ -64,7 +69,8 @@ public static class RuleEngine
         }
 
         required.ExceptWith(hidden);
-        return new RuleOutcome(hidden, required, readOnly, readOnlyAll, allowed, failed);
+        foreach (var id in hidden) requiredMessages.Remove(id);
+        return new RuleOutcome(hidden, required, readOnly, readOnlyAll, allowed, failed, requiredMessages);
     }
 
     /// <summary>目標展開成欄位 Id（依目標順序）：block 變成區塊內的啟用欄位，不存在或停用的欄位略過，* 不產生欄位。</summary>

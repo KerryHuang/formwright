@@ -119,6 +119,12 @@ public class SharedRuleCasesTests
         var failed = e.GetProperty("failedValidations").EnumerateArray()
             .Select(t => t.EnumerateArray().Select(i => i.GetInt64()).ToList()).ToList();
         outcome.FailedValidations.Select(v => v.TargetFieldIds.ToList()).Should().Equal(failed, (x, y) => x.SequenceEqual(y), name);
+
+        // GetProperty：缺鍵就失敗，不當成空物件（D-08）
+        var messages = e.GetProperty("requiredMessages").EnumerateObject()
+            .ToDictionary(p => long.Parse(p.Name), p => p.Value.EnumerateObject().ToDictionary(l => l.Name, l => l.Value.GetString()!));
+        outcome.RequiredMessages.Keys.Should().BeEquivalentTo(messages.Keys, name);
+        foreach (var (id, text) in messages) outcome.RequiredMessages[id].Values.Should().BeEquivalentTo(text, name);
     }
 
     private static HashSet<long> Ids(JsonElement e, string name) =>

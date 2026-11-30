@@ -156,6 +156,21 @@ describe('DynamicForm', () => {
       await flushPromises();
     };
 
+    it('必填規則擋下時欄位顯示規則訊息，條件不成立就能送出（RRM-04）', async () => {
+      const w = mountForm({ schema: rulesSchema([rule({ kind: 'required', targets: ['field:2'], message: { 'zh-TW': '不合格時要寫處置說明' } })]) });
+      await flushPromises();
+      await w.findAll('input')[0]!.setValue('go');
+      await flushPromises();
+      expect(w.text()).not.toContain('不合格時要寫處置說明'); // D-06：不提前顯示
+      await submit(w);
+      expect(w.findAll('.q-field')[1]!.text()).toContain('不合格時要寫處置說明');
+      expect(w.emitted('submit')).toBeUndefined();
+      await w.findAll('input')[0]!.setValue('stop');
+      await flushPromises();
+      await submit(w);
+      expect(w.emitted('submit')).toBeTruthy();
+    });
+
     it('visibility target is shown only while the condition holds', async () => {
       const w = mountForm({ schema: rulesSchema([rule({ kind: 'visibility', targets: ['field:2'] })]) });
       await flushPromises();

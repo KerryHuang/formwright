@@ -49,7 +49,13 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
                 Condition = r.Condition.Clone(),
                 Targets = [.. r.Targets],
                 OptionIds = r.Kind == RuleKind.OptionFilter ? (r.OptionIds ?? []).Distinct().ToList() : [],
-                MessageI18n = r.Kind == RuleKind.Validation ? r.Message : null,
+                MessageI18n = r.Kind switch
+                {
+                    RuleKind.Validation => r.Message,
+                    // 必填的訊息選填：留白（含全空白）存 null，有字存去空白、去空語系的副本
+                    RuleKind.Required when r.Message?.HasAnyText() == true => r.Message.Compacted(),
+                    _ => null
+                },
                 Sequence = i + 1,
                 Active = r.Active
             };
@@ -78,14 +84,23 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
 
         if (r.Kind == RuleKind.Validation)
         {
-            var stored = unclaimed.FirstOrDefault(m => r.Message?.SameAs(m) == true);
-            if (stored is not null) unclaimed.Remove(stored);
-            if (requiredText.Check(r.Message, stored, "訊息") is not null) Err("message", "驗證規則必須有訊息");
+            if (requiredText.Check(r.Message, Claim(r.Message, unclaimed), "訊息") is not null) Err("message", "驗證規則必須有訊息");
         }
+        else if (r.Kind == RuleKind.Required && r.Message?.HasAnyText() == true
+            && requiredText.Check(r.Message, Claim(r.Message, unclaimed), "訊息") is { } missing)
+            Err("message", missing);
 
         if (r.Kind == RuleKind.OptionFilter && optionTarget is not null
             && (r.OptionIds ?? []).Any(id => optionTarget.Options.All(o => o.Id != id)))
             Err("optionIds", "選項不屬於目標欄位");
+    }
+
+    /// <summary>取走一則內容相同的既有訊息當舊值；沒有回 null。</summary>
+    private static I18nText? Claim(I18nText? incoming, List<I18nText> unclaimed)
+    {
+        var stored = unclaimed.FirstOrDefault(m => incoming?.SameAs(m) == true);
+        if (stored is not null) unclaimed.Remove(stored);
+        return stored;
     }
 
     /// <summary>檢查目標；OptionFilter 通過時 optionTarget 是它唯一的目標欄位。</summary>

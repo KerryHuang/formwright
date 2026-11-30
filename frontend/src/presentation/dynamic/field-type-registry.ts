@@ -136,14 +136,17 @@ export function normalizeForRules(raw: unknown, type: FieldType): unknown {
 
 /**
  * Builds the validator for one field; `previous` is the stored value in edit mode (keeps inactive options valid).
- * `required` overrides config.required (the rule engine decides it per record).
+ * `required` overrides config.required (the rule engine decides it per record);
+ * `requiredMessage` replaces the generic blank-value message.
  */
-export function zodFor(field: SchemaField, previous?: unknown, required = field.config.required, t: Translate = tFor(currentLocale())): ZodTypeAny {
+export function zodFor(
+  field: SchemaField, previous?: unknown, required = field.config.required, t: Translate = tFor(currentLocale()), requiredMessage?: string,
+): ZodTypeAny {
   // zod 4 rejects a missing key for a bare transform; map undefined to null first so "blank" still reaches normalize().
   return z.preprocess((raw) => (raw === undefined ? null : raw), z.unknown().transform((raw, ctx) => {
     const v = normalize(raw, field.type);
     if (v === null) {
-      if (required) ctx.addIssue({ code: 'custom', message: t(REQUIRED) });
+      if (required) ctx.addIssue({ code: 'custom', message: requiredMessage ?? t(REQUIRED) });
       return null;
     }
     const err = checks[field.type](v, field, previous);

@@ -33,6 +33,7 @@ public static class RecordValueProcessor
     /// <param name="frozen">這筆記錄已有事件事實（已記帳，設計 §4.7）：除狀態欄位外不能寫，公式不重算、保留記帳當時的值。</param>
     /// <param name="keepComputed">簽核鎖定中的記錄要保留舊值的計算欄位 Id（公式、彙總，設計 §9.3）：這次存檔不重算、不套用 rollupValues，依賴它們的公式用保留的值。</param>
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（null 值表示移除），在公式之前寫入，公式與規則看得到新值；沒給的彙總欄位保留舊值。</param>
+    /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵；呼叫端要分辨這類錯誤時用它，不比對訊息文字（必填訊息可自訂）。</param>
     public static (Dictionary<string, JsonElement?> values, Dictionary<string, string[]> errors) Process(
         Module module,
         IReadOnlyDictionary<string, JsonElement?> input,
@@ -46,7 +47,8 @@ public static class RecordValueProcessor
         IReadOnlyDictionary<string, JsonElement?>? parentValues = null,
         IReadOnlySet<string>? systemKeys = null,
         bool frozen = false,
-        IReadOnlySet<long>? keepComputed = null)
+        IReadOnlySet<long>? keepComputed = null,
+        ISet<string>? requiredMissing = null)
     {
         var values = previous is null ? [] : new Dictionary<string, JsonElement?>(previous);
         var errors = new Dictionary<string, string[]>();
@@ -106,7 +108,11 @@ public static class RecordValueProcessor
 
         foreach (var field in fields.Where(f => outcome.RequiredFieldIds.Contains(f.Id) && Writable(f)))
             if (!errors.ContainsKey(field.Key) && IsEmpty(values.GetValueOrDefault(field.Key)))
-                errors[field.Key] = [rules.Messages.Get(rules.Locale, MessageText.Required)];
+            {
+                var custom = outcome.RequiredMessages.GetValueOrDefault(field.Id)?.Resolve(rules.Locale);
+                errors[field.Key] = [string.IsNullOrEmpty(custom) ? rules.Messages.Get(rules.Locale, MessageText.Required) : custom];
+                requiredMissing?.Add(field.Key);
+            }
 
         // 無權寫入（含權限隱藏）的欄位不檢查範圍，值不會被這次存檔改動。可選範圍沒變（和舊值求值的結果相同）時，只檢查和舊值不同的選項
         // （multienum 即新加入的），舊的停用／超範圍值不擋存檔；範圍因這次存檔而變了（如上層被改掉），整個值都要重驗。

@@ -69,6 +69,9 @@ public class I18nText
     /// <summary>這個語系有非空白文字。</summary>
     public bool HasText(string locale) => !string.IsNullOrWhiteSpace(_values.GetValueOrDefault(locale));
 
+    /// <summary>至少一個語系有非空白文字。</summary>
+    public bool HasAnyText() => _values.Values.Any(v => !string.IsNullOrWhiteSpace(v));
+
     /// <summary><paramref name="required"/> 中沒有文字的語系（保留傳入順序）。</summary>
     public IReadOnlyList<string> MissingLocales(IEnumerable<string> required) => required.Where(l => !HasText(l)).ToList();
 

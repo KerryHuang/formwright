@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { isConditionGroup, pruneCondition } from 'src/domain/dynamic/condition';
-import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { compactI18n, resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ConditionNode, FieldCondition, I18nText, Rule, RuleKind, SchemaField } from 'src/domain/dynamic/types';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import ConditionEditor from 'src/presentation/dynamic/list/ConditionEditor.vue';
@@ -93,6 +93,8 @@ async function submit() {
   if (targets.value.length === 0) { error.value = t('designer.rules.targetRequired'); return; }
   if (kind.value === 'optionFilter' && optionIds.value.length === 0) { error.value = t('designer.rules.optionRequired'); return; }
   if (kind.value === 'validation' && !(await messageInput.value?.validate())) return;
+  // 必填的訊息是選填：留白就不送；其他種類不帶訊息
+  const requiredMessage = kind.value === 'required' ? compactI18n(message.value) : undefined;
   const rule: Rule = {
     ...(props.rule?.id !== undefined ? { id: props.rule.id } : {}),
     kind: kind.value,
@@ -100,6 +102,7 @@ async function submit() {
     targets: targets.value,
     optionIds: kind.value === 'optionFilter' ? optionIds.value : [],
     ...(kind.value === 'validation' ? { message: message.value } : {}),
+    ...(requiredMessage ? { message: requiredMessage } : {}),
     active: active.value,
   };
   emit('save', rule);
@@ -141,8 +144,12 @@ async function submit() {
           data-testid="rule-targets" @update:model-value="(v) => (targets = Array.isArray(v) ? v : [])"
         />
 
-        <div v-if="kind === 'validation'" data-testid="rule-message">
-          <I18nTextInput ref="messageInput" v-model="message" :original="originalMessage" :label="t('designer.rules.message')" />
+        <div v-if="kind === 'validation' || kind === 'required'" :key="kind" data-testid="rule-message">
+          <I18nTextInput
+            ref="messageInput" v-model="message" :original="originalMessage" :optional="kind === 'required'" :multiline="kind === 'required'"
+            :label="t(kind === 'required' ? 'designer.rules.requiredMessage' : 'designer.rules.message')"
+            :hint="kind === 'required' ? t('designer.rules.requiredMessageHint') : undefined"
+          />
         </div>
 
         <q-toggle v-model="active" :label="t('designer.rules.active')" />

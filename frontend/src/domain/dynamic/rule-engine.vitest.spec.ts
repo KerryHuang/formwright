@@ -13,6 +13,7 @@ interface CaseRule {
 interface Expected {
   hidden: number[]; required: number[]; readOnly: number[]; readOnlyAll: boolean;
   allowedOptions: Record<string, number[]>; failedValidations: number[][];
+  requiredMessages: Record<string, Record<string, string>>;
 }
 interface OutcomeCase {
   name: string; rules: CaseRule[]; values: Record<string, unknown>; stored: Record<string, unknown> | null;
@@ -56,6 +57,9 @@ describe('rule engine: shared outcomes', () => {
     );
     expect(allowed).toEqual(expectedAllowed);
     expect(state.failedValidations.map((v) => v.targets)).toEqual(e.failedValidations);
+    // 缺鍵就失敗，不當成空物件（D-08）
+    expect(e).toHaveProperty('requiredMessages');
+    expect(Object.fromEntries(state.requiredMessages)).toEqual(e.requiredMessages);
   });
 });
 
