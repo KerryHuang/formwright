@@ -10,5 +10,17 @@
     "en-US": "A field value no longer belongs to the parent selected on this record, so it was not carried over to {0}",
     "th": "ค่าของฟิลด์หนึ่งไม่ได้อยู่ภายใต้ข้อมูลหลักของเอกสารนี้แล้ว จึงไม่ได้นำไปใส่ใน{0}",
     "vi": "Giá trị của một trường không còn thuộc dữ liệu cấp trên của phiếu này nên không được chuyển sang {0}"
+  },
+  "ConvertGuardDropped": {
+    "zh-TW": "{0}{1}目前的狀態不能選，沒有帶到{2}",
+    "en-US": "{0} {1} is not in a selectable status, so it was not carried over to {2}",
+    "th": "{0} {1} อยู่ในสถานะที่เลือกไม่ได้ จึงไม่ได้นำไปใส่ใน{2}",
+    "vi": "{0} {1} đang ở trạng thái không thể chọn nên không được chuyển sang {2}"
+  },
+  "ConvertGuardDroppedUnnamed": {
+    "zh-TW": "有一個欄位的值目前的狀態不能選，沒有帶到{0}",
+    "en-US": "A field value is not in a selectable status, so it was not carried over to {0}",
+    "th": "ค่าของฟิลด์หนึ่งอยู่ในสถานะที่เลือกไม่ได้ จึงไม่ได้นำไปใส่ใน{0}",
+    "vi": "Giá trị của một trường đang ở trạng thái không thể chọn nên không được chuyển sang {0}"
   }
 }

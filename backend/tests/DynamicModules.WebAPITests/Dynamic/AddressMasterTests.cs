@@ -332,9 +332,40 @@ public class AddressMasterTests : IDisposable
     }
 
     [Fact]
-    public async Task OrderToShipment_AddressDeactivatedAfterOrder_Rejected()
+    public async Task OrderToShipment_AddressDeactivatedAfterOrder_BlankWithNotice()
     {
-        // 設計已知限制 11：訂單選了南部倉，之後南部倉停用；轉出貨時參照守衛照樣擋（不像改屬別家那樣留白），業務清掉訂單的送貨地址才轉得出去
+        // #178 RGB-01、RGB-02：訂單選了南部倉，之後南部倉停用；轉出貨時參照守衛不符的複製值留白建立並提示，文字快照照帶
+        var s = await OpenAsync();
+        var (_, south, _) = await AddressesAsync(s);
+        var (order, line) = await ConfirmedOrderAsync(s, south);
+        var (second, secondLine) = await ConfirmedOrderAsync(s, south);
+        var a = await _sales.KeysAsync(Address);
+        await UpdateAddressAsync(south, new() { [a["狀態"]] = await AddressOpt("停用") });
+
+        var (body, shipment) = await ConvertAsync(s, order, line);
+
+        Notices(body).Should().Equal("送貨地址南部倉目前的狀態不能選，沒有帶到出貨單");
+        var h = await s.Rig!.F("shipment");
+        Ref(shipment, h["送貨地址"]).Should().BeNull();
+        Ref(shipment, h["客戶"]).Should().Be(s.Dawn);
+        Str(shipment, h["送貨地址內容"]).Should().Be("示範市倉儲路 5 號", "文字快照不跟著參照清空");
+        shipment.GetProperty("details").GetProperty(s.Rig.Key("shipment-line")).EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("values").GetProperty((await s.Rig.F("shipment-line"))["數量"]).GetDecimal().Should().Be(2m);
+
+        var english = _app.AsUser(Keeper);
+        english.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        var translated = await R.OkAsync(await english.PostAsJsonAsync(R.ConvertUrl(R.Id(second), Conversion), new
+        {
+            values = new Dictionary<string, object> { [h["出庫倉"]] = s.Main },
+            lines = new[] { new { sourceLineId = secondLine, quantity = 2m } }
+        }));
+        Notices(translated).Should().ContainSingle().Which.Should().Contain("南部倉 is not in a selectable status, so it was not carried over to ");
+    }
+
+    [Fact]
+    public async Task OrderToShipment_InactiveAddressSentByTheUser_Rejected()
+    {
+        // #178 RGB-03：使用者自己送的值照驗
         var s = await OpenAsync();
         var (_, south, _) = await AddressesAsync(s);
         var (order, line) = await ConfirmedOrderAsync(s, south);
@@ -342,25 +373,15 @@ public class AddressMasterTests : IDisposable
         await UpdateAddressAsync(south, new() { [a["狀態"]] = await AddressOpt("停用") });
         var h = await s.Rig!.F("shipment");
         var before = await CountAsync(s.Rig.Key("shipment"));
-        var keeper = _app.AsUser(Keeper);
-        object Body() => new
-        {
-            values = new Dictionary<string, object> { [h["出庫倉"]] = s.Main },
-            lines = new[] { new { sourceLineId = line, quantity = 2m } }
-        };
 
-        var rejected = await keeper.PostAsJsonAsync(R.ConvertUrl(R.Id(order), Conversion), Body());
+        var rejected = await _app.AsUser(Keeper).PostAsJsonAsync(R.ConvertUrl(R.Id(order), Conversion), new
+        {
+            values = new Dictionary<string, object> { [h["出庫倉"]] = s.Main, [h["送貨地址"]] = south },
+            lines = new[] { new { sourceLineId = line, quantity = 2m } }
+        });
 
         (await Errors(rejected))[h["送貨地址"]].Should().Equal("目標記錄的狀態不符，不能選");
         (await CountAsync(s.Rig.Key("shipment"))).Should().Be(before);
-
-        var o = await _sales.KeysAsync(R.Order);
-        await R.OkAsync(await _sales.PutAsync(_app.AsUser("sales01"), R.Id(order), new() { [o["送貨地址"]] = null }), HttpStatusCode.OK);
-        var converted = await R.OkAsync(await keeper.PostAsJsonAsync(R.ConvertUrl(R.Id(order), Conversion), Body()));
-        var shipment = await s.Rig.GetAsync(R.Id(converted));
-        Ref(shipment, h["送貨地址"]).Should().BeNull();
-        Str(shipment, h["送貨地址內容"]).Should().Be("示範市倉儲路 5 號", "文字快照不跟著參照清空");
-        (await CountAsync(s.Rig.Key("shipment"))).Should().Be(before + 1);
     }
 
     [Fact]

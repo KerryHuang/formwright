@@ -116,17 +116,21 @@ public class ConversionParentFilter(
     /// <summary>操作者看得到兩個欄位與兩筆記錄的標題時才點名，否則用不帶任何名稱的句子。</summary>
     private async Task<MessageRef> NoticeAsync(Module target, Side own, Side parent, ParentMismatch mismatch, CancellationToken ct)
     {
-        var child = await TitleAsync(own, mismatch.Child, ct);
-        var above = await TitleAsync(parent, mismatch.Source!, ct);
+        var child = await TitleAsync(resolver, own.Module, own.Permissions, own.Values, mismatch.Child, ct);
+        var above = await TitleAsync(resolver, parent.Module, parent.Permissions, parent.Values, mismatch.Source!, ct);
         return child is not null && above is not null
             ? MessageRef.Of(MessageText.ConvertParentDropped, mismatch.Child.LabelI18n, child, above, target.NameI18n)
             : MessageRef.Of(MessageText.ConvertParentDroppedUnnamed, target.NameI18n);
     }
 
-    private async Task<string?> TitleAsync(Side side, Field field, CancellationToken ct)
+    /// <summary>
+    /// <paramref name="values"/> 裡 <paramref name="field"/> 指的記錄標題；看不到欄位、讀不到目標或沒有標題回 null（轉換提示不點名）。
+    /// </summary>
+    internal static async Task<string?> TitleAsync(ReferenceResolver resolver, Module module, EffectivePermissions permissions,
+        IReadOnlyDictionary<string, JsonElement?> values, Field field, CancellationToken ct)
     {
-        var probe = new Record { ValuesJson = RecordValueProcessor.Serialize(new Dictionary<string, JsonElement?>(side.Values)) };
-        var shown = await resolver.ResolveAsync(side.Module, side.Permissions, [probe], ct);
+        var probe = new Record { ValuesJson = RecordValueProcessor.Serialize(new Dictionary<string, JsonElement?>(values)) };
+        var shown = await resolver.ResolveAsync(module, permissions, [probe], ct);
         return shown.GetValueOrDefault(probe.Id)?.GetValueOrDefault(field.Key) is { Title: { Length: > 0 } title } ? title : null;
     }
 }

@@ -32,6 +32,8 @@ public static class MessageText
         RefParentBrokenHidden = nameof(RefParentBrokenHidden),
         // 轉換提示：複製來的下層參照不屬於本單上層，留白建立
         ConvertParentDropped = nameof(ConvertParentDropped), ConvertParentDroppedUnnamed = nameof(ConvertParentDroppedUnnamed),
+        // 轉換提示：複製來的參照值不符參照守衛，留白建立（#178）
+        ConvertGuardDropped = nameof(ConvertGuardDropped), ConvertGuardDroppedUnnamed = nameof(ConvertGuardDroppedUnnamed),
         AttachmentNotList = nameof(AttachmentNotList), AttachmentForged = nameof(AttachmentForged),
         // 記錄寫入、狀態轉移、刪除、唯讀鎖定
         Required = nameof(Required), RecordReadOnly = nameof(RecordReadOnly), OptionOutOfRange = nameof(OptionOutOfRange),
@@ -421,6 +423,10 @@ public static class MessageText
             "A field value no longer belongs to the parent selected on this record, so it was not carried over to {0}",
             "ค่าของฟิลด์หนึ่งไม่ได้อยู่ภายใต้ข้อมูลหลักของเอกสารนี้แล้ว จึงไม่ได้นำไปใส่ใน{0}",
             "Giá trị của một trường không còn thuộc dữ liệu cấp trên của phiếu này nên không được chuyển sang {0}"),
+        [ConvertGuardDropped] = ("{0}{1}目前的狀態不能選，沒有帶到{2}", "{0} {1} is not in a selectable status, so it was not carried over to {2}",
+            "{0} {1} อยู่ในสถานะที่เลือกไม่ได้ จึงไม่ได้นำไปใส่ใน{2}", "{0} {1} đang ở trạng thái không thể chọn nên không được chuyển sang {2}"),
+        [ConvertGuardDroppedUnnamed] = ("有一個欄位的值目前的狀態不能選，沒有帶到{0}", "A field value is not in a selectable status, so it was not carried over to {0}",
+            "ค่าของฟิลด์หนึ่งอยู่ในสถานะที่เลือกไม่ได้ จึงไม่ได้นำไปใส่ใน{0}", "Giá trị của một trường đang ở trạng thái không thể chọn nên không được chuyển sang {0}"),
         [AttachmentNotList] = ("附件的值必須是檔案清單", "The attachment value must be a file list", "ค่าของไฟล์แนบต้องเป็นรายการไฟล์", "Giá trị tệp đính kèm phải là danh sách tệp"),
         [AttachmentForged] = ("附件只能透過上傳加入", "Attachments can only be added by uploading", "เพิ่มไฟล์แนบได้โดยการอัปโหลดเท่านั้น", "Chỉ có thể thêm tệp đính kèm bằng cách tải lên"),
         [Required] = ("此欄位必填", "This field is required", "ต้องกรอกช่องนี้", "Trường này là bắt buộc"),

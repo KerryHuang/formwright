@@ -82,6 +82,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.WorkflowService.WorkflowEnforcer>();
         services.AddScoped<Dynamic.WorkflowService.TransitionAccess>();
         services.AddScoped<Dynamic.ConversionService.ConversionLedger>();
+        services.AddScoped<Dynamic.ConversionService.ConversionGuardFilter>();
         services.AddScoped<Dynamic.ConversionService.ConversionParentFilter>();
         services.AddScoped<Dynamic.ConversionService.ConversionLineFilter>();
         services.AddScoped<Dynamic.ConversionService.IntegrationConversionGate>();

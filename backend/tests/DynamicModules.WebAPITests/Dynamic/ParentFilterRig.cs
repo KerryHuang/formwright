@@ -35,8 +35,14 @@ public sealed class ParentFilterRig : IDisposable
     /// 轉換「訂貨單 → 提貨單」把主旨、客戶、聯絡人複製過去。
     /// </summary>
     /// <param name="chain">多一層下層：貨品有「保管人」，訂貨單與提貨單各有品項欄位，轉換一起複製。</param>
-    public static string Package(int formatVersion = 11, Dictionary<string, string>? filters = null, bool lines = false, bool chain = false)
+    /// <param name="states">公司加「往來狀態」、人員加「在職狀態」下拉，給參照守衛用（守衛本身經 filters 附到欄位上）。</param>
+    public static string Package(int formatVersion = 11, Dictionary<string, string>? filters = null, bool lines = false, bool chain = false,
+        bool states = false)
     {
+        string State(string label, string on, string off) => states ? $$"""
+            , { "code": "state", "type": "enum", "label": { "zh-TW": "{{label}}" }, "config": {}, "options": [
+              { "code": "on", "label": { "zh-TW": "{{on}}" }, "color": null }, { "code": "off", "label": { "zh-TW": "{{off}}" }, "color": null } ] }
+            """ : "";
         var keeper = chain ? """, { "code": "keeper", "type": "reference", "label": { "zh-TW": "保管人" }, "config": { "refTarget": { "kind": "module", "key": "person" } } }""" : "";
         var orderGoods = chain ? """, { "code": "goods", "type": "reference", "label": { "zh-TW": "訂貨品項" }, "config": { "refTarget": { "kind": "module", "key": "goods" } } }""" : "";
         var pickupGoods = chain ? """, { "code": "goods", "type": "reference", "label": { "zh-TW": "提貨品項" }, "config": { "refTarget": { "kind": "module", "key": "goods" } } }""" : "";
@@ -66,12 +72,12 @@ public sealed class ParentFilterRig : IDisposable
           "modules": [
             { "code": "firm", "key": "pick-firm", "name": { "zh-TW": "公司" }, "kind": "standalone", "titleField": "name",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
-                { "code": "name", "type": "text", "label": { "zh-TW": "公司名稱" }, "config": { "required": true } } ] } ] },
+                { "code": "name", "type": "text", "label": { "zh-TW": "公司名稱" }, "config": { "required": true } }{{State("往來狀態", "往來中", "停止往來")}} ] } ] },
             { "code": "person", "key": "pick-person", "name": { "zh-TW": "人員" }, "kind": "standalone", "titleField": "name",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "name", "type": "text", "label": { "zh-TW": "姓名" }, "config": { "required": true } },
                 { "code": "firm", "type": "reference", "label": { "zh-TW": "所屬公司" }, "config": { "refTarget": { "kind": "module", "key": "firm" } } },
-                { "code": "goods", "type": "reference", "label": { "zh-TW": "常用貨品" }, "config": { "refTarget": { "kind": "module", "key": "goods" } } } ] } ] },
+                { "code": "goods", "type": "reference", "label": { "zh-TW": "常用貨品" }, "config": { "refTarget": { "kind": "module", "key": "goods" } } }{{State("在職狀態", "在職", "離職")}} ] } ] },
             { "code": "goods", "key": "pick-goods", "name": { "zh-TW": "貨品" }, "kind": "standalone", "titleField": "name",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "name", "type": "text", "label": { "zh-TW": "品名" }, "config": { "required": true } }{{keeper}} ] } ] },
@@ -100,6 +106,21 @@ public sealed class ParentFilterRig : IDisposable
                 { "from": "order.contact", "to": "pickup.contact" }{{copyGoods}} ] }{{conversionRows}} } ]
         }
         """;
+    }
+
+    /// <summary>附到參照欄位 config 的守衛片段：目標模組（套件代碼）的狀態必須是啟用的那個選項。</summary>
+    public static string Guard(string module) => $$"""
+        "refGuard": { "field": "{{module}}.state", "in": [ "on" ] }
+        """;
+
+    /// <summary>把公司或人員的狀態改成停用的那個選項。</summary>
+    public async Task Disable(string module, long record)
+    {
+        var field = (await Module(module)).GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("type").GetString() == "enum");
+        var off = field.GetProperty("options").EnumerateArray().Last().GetProperty("value").GetString();
+        var res = await Put(record, new() { [field.GetProperty("key").GetString()!] = off });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
     public static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
@@ -169,12 +190,24 @@ public sealed class ParentFilterRig : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
-    public async Task<long> CreateFirm(string name) => await Create("pick-firm", new() { [await Key("pick-firm", "公司名稱")] = name });
+    public async Task<long> CreateFirm(string name, bool states = false)
+    {
+        var values = new Dictionary<string, object?> { [await Key("pick-firm", "公司名稱")] = name };
+        if (states) await Enable("pick-firm", "往來狀態", values);
+        return await Create("pick-firm", values);
+    }
 
-    public async Task<long> CreatePerson(string name, long? firm)
+    private async Task Enable(string module, string label, Dictionary<string, object?> values)
+    {
+        var field = await Field(module, label);
+        values[field.GetProperty("key").GetString()!] = field.GetProperty("options")[0].GetProperty("value").GetString();
+    }
+
+    public async Task<long> CreatePerson(string name, long? firm, bool states = false)
     {
         var values = new Dictionary<string, object?> { [await Key("pick-person", "姓名")] = name };
         if (firm is not null) values[await Key("pick-person", "所屬公司")] = firm;
+        if (states) await Enable("pick-person", "在職狀態", values);
         return await Create("pick-person", values);
     }
 

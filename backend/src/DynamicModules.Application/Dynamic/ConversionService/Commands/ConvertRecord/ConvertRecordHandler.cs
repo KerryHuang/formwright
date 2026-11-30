@@ -21,7 +21,7 @@ namespace DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertR
 /// </summary>
 public class ConvertRecordHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
-    IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionParentFilter parentFilter,
+    IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionGuardFilter guardFilter, ConversionParentFilter parentFilter,
     IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter, IntegrationConversionGate integrationGate)
     : IRequestHandler<ConvertRecordRequest, ServiceResult>
 {
@@ -105,12 +105,17 @@ public class ConvertRecordHandler(
             details = new Dictionary<string, List<DetailRowInput>> { [def.Lines.TargetModuleKey] = built.Rows! };
         }
 
-        // 複製來的下層參照不屬於本單上層：留白建立並提示（pb2 D-15）
-        var notices = await parentFilter.BlankHeaderAsync(target, addPerms, headerValues, headerCopied, systemKeys, ct);
+        // 複製來的參照值守衛不符（#178）、或下層不屬於本單上層（pb2 D-15）：留白建立並提示。
+        // 守衛的要先做完（表頭與明細）：它清掉的上層讓下層由上層過濾跟著處理
+        var rowCopied = def.Lines?.Copy.Where(m => m.To != def.Lines.Quantity.To && m.To != def.Lines.SourceLineFieldId)
+            .Select(m => $"f_{m.To}").ToHashSet();
+        var notices = await guardFilter.BlankHeaderAsync(target, addPerms, headerValues, headerCopied, ct);
+        if (def.Lines is { } guarded)
+            notices.AddRange(await guardFilter.BlankRowsAsync(target, guarded.TargetModuleKey, details![guarded.TargetModuleKey], rowCopied!, ct));
+        notices.AddRange(await parentFilter.BlankHeaderAsync(target, addPerms, headerValues, headerCopied, systemKeys, ct));
         if (def.Lines is { } lineDef)
             notices.AddRange(await parentFilter.BlankRowsAsync(target, addPerms, headerValues, systemKeys, lineDef.TargetModuleKey,
-                details![lineDef.TargetModuleKey],
-                lineDef.Copy.Where(m => m.To != lineDef.Quantity.To && m.To != lineDef.SourceLineFieldId).Select(m => $"f_{m.To}").ToHashSet(), ct));
+                details![lineDef.TargetModuleKey], rowCopied!, ct));
 
         var created = await create.Handle(new CreateRecordRequest(target.Key, headerValues, null, details, systemKeys), ct);
         if (!created.IsCreated) return created.WithExplanations(notices);

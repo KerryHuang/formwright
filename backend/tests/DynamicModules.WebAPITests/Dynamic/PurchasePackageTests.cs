@@ -168,6 +168,54 @@ public class PurchasePackageTests : IDisposable
     }
 
     [Fact]
+    public async Task PoToReceipt_SupplierNoLongerASupplier_RejectedAndSaysWhy()
+    {
+        // #178 RGB-04：供應商是必填，守衛不符時留白後整個轉換擋下，同一個欄位先說明為什麼是空的
+        var (rig, po, rows, supplier, _) = await ConfirmedPoAsync();
+        var r = await rig.F("receipt");
+        var url = $"{Base}/records/{Id(po)}/conversions";
+        var keeper = _app.AsUser(Keeper);
+        var main = await rig.WarehouseAsync("WH-A", "主倉");
+        object Body() => new
+        {
+            values = new Dictionary<string, object> { [r["入庫倉"]] = main },
+            lines = new[] { new { sourceLineId = Id(rows[0]), quantity = 10 } }
+        };
+        await SetPartnerRoleAsync(supplier, "客戶");
+        var before = await ReceiptCountAsync(rig);
+
+        var blocked = await keeper.PostAsJsonAsync($"{url}/{Conversion}/convert", Body());
+
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, await blocked.Content.ReadAsStringAsync());
+        var errors = (await JsonOf(blocked)).GetProperty("errors").EnumerateObject().Should().ContainSingle().Subject;
+        errors.Name.Should().Be(r["供應商"]);
+        errors.Value.EnumerateArray().Select(e => e.GetString()).Should().Equal("供應商甲供應商目前的狀態不能選，沒有帶到進貨單", "此欄位必填");
+        (await ReceiptCountAsync(rig)).Should().Be(before);
+        (await JsonOf(await keeper.GetAsync(url))).EnumerateArray().Single(c => c.GetProperty("key").GetString() == Conversion)
+            .GetProperty("lines")[0].GetProperty("remaining").GetDecimal().Should().Be(10m);
+
+        await SetPartnerRoleAsync(supplier, "供應商");
+        var converted = await PostOk(keeper, $"{url}/{Conversion}/convert", Body());
+
+        converted.GetProperty("notices").GetArrayLength().Should().Be(0);
+        Ref(await rig.GetAsync(Id(converted)), r["供應商"]).Should().Be(supplier);
+    }
+
+    private async Task SetPartnerRoleAsync(long partner, string role)
+    {
+        var field = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{BuiltInMasterTests.Partner}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => Zh(f.GetProperty("label")) == "角色");
+        var option = field.GetProperty("options").EnumerateArray().Single(o => Zh(o.GetProperty("label")) == role).GetProperty("value").GetString()!;
+        var current = await JsonOf(await _admin.GetAsync($"{Base}/records/{partner}"));
+        var res = await _admin.PutAsJsonAsync($"{Base}/records/{partner}", new
+        {
+            values = new Dictionary<string, object> { [field.GetProperty("key").GetString()!] = option },
+            rowVersion = current.GetProperty("rowVersion").GetString()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task PoPrint_HasNoWarehouse()
     {
         // PB3-05 後端

@@ -172,6 +172,15 @@ public class ReferenceValidator(
         return (await records.ListByIdsAsync(parent.Id, [headerId], ct)).Count > 0 ? new HashSet<string> { key } : none;
     }
 
+    /// <summary>
+    /// 設了參照守衛的模組參照欄位：呼叫端看得到 <paramref name="key"/> 指的記錄、但守衛不符時回 true；
+    /// 看不到、不存在、沒設守衛都回 false。判定和寫入管線同一份（#178：轉換用它決定要不要留白）。
+    /// </summary>
+    public async Task<bool> RejectedByGuardAsync(Field field, string key, CancellationToken ct) =>
+        field is { Type: FieldType.Reference, Status: FieldStatus.Active,
+            Config: { RefGuard: { } refGuard, RefTarget: { Kind: ReferenceTarget.ModuleKind } target } }
+        && ReferenceEquals(await ResolveAsync(target, refGuard, key, asCaller: true, ct), ReferenceHandler.RejectedByGuard);
+
     private async Task<IReadOnlySet<string>> ResolveAsync(
         ReferenceTarget target, RefGuardConfig? refGuard, string key, bool asCaller, CancellationToken ct)
     {
