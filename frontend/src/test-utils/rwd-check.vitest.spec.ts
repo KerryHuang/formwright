@@ -78,6 +78,24 @@ describe('rwd-check.js', () => {
     expect(r.results[0]).toMatchObject({ innerOverflow: [], allowed: ['div.table-wrap 1123/786'] });
   });
 
+  it('有箭頭的分頁列是刻意橫捲：預設列在 allowed，呼叫端另給清單也一樣', async () => {
+    document.querySelector('main')!.insertAdjacentHTML('beforeend',
+      '<div class="q-tabs q-tabs--mobile-with-arrows"><div class="q-tabs__content" style="overflow-x: auto"></div></div>');
+    size('.q-tabs__content', 842, 370);
+    for (const allow of [undefined, ['.table-wrap']]) {
+      const r = await run(390, [], allow);
+      expect(r.failed).toBe(false);
+      expect(r.results[0]).toMatchObject({ innerOverflow: [], allowed: ['div.q-tabs__content 842/370'] });
+    }
+  });
+
+  it('沒開手機箭頭的分頁列仍判失敗（看不出可以滑動）', async () => {
+    document.querySelector('main')!.insertAdjacentHTML('beforeend',
+      '<div class="q-tabs q-tabs--mobile-without-arrows"><div class="q-tabs__content" style="overflow-x: auto"></div></div>');
+    size('.q-tabs__content', 842, 370);
+    expect((await run(390)).failures).toEqual(['(目前畫面) 容器 div.q-tabs__content 842/370']);
+  });
+
   it('超過五個溢出元素仍然全部判定，清單只列前五個', async () => {
     document.querySelector('main')!.innerHTML = '<div class="w" style="overflow-x: scroll"></div>'.repeat(7);
     for (const e of document.querySelectorAll('.w')) {

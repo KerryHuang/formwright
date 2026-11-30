@@ -31,7 +31,8 @@ const tabLabel = (x: { moduleName: Record<string, string | undefined>; fieldLabe
 
 <template>
   <q-card v-if="tabs.length > 0 && active" flat bordered class="q-mt-md" data-testid="related-tabs">
-    <q-tabs :model-value="active.fieldId" align="left" dense @update:model-value="select">
+    <!-- 分頁多時左右滑動（#175）：兩側箭頭手機也顯示，看得出還有分頁 -->
+    <q-tabs :model-value="active.fieldId" align="left" dense outside-arrows mobile-arrows @update:model-value="select">
       <q-tab v-for="x in tabs" :key="x.fieldId" :name="x.fieldId" :label="tabLabel(x)" :data-testid="`related-tab-${x.fieldId}`" />
     </q-tabs>
     <q-separator />
