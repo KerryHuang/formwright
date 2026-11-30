@@ -208,6 +208,53 @@ public class ParentFilterConversionTests : IDisposable
             .Select(r => Ref(r.GetProperty("values"), target)).Should().BeEquivalentTo(new long?[] { _a1, null });
     }
 
+    /// <summary>連鎖（客戶 → 提貨人 → 提貨品項）：提貨人留白後，依提貨人過濾的品項也留白（#170）。</summary>
+    [Fact]
+    public async Task BlankingAParent_AlsoBlanksTheGrandchild()
+    {
+        await _rig.Open(ParentFilterRig.Package(chain: true));
+        await _rig.SetStandardFilters();
+        await Is(HttpStatusCode.OK, await _rig.SetFilter("pick-pickup", "提貨品項",
+            await _rig.Filter("pick-pickup", "提貨人", "pick-goods", "保管人")));
+        _alpha = await _rig.CreateFirm("甲公司");
+        _beta = await _rig.CreateFirm("乙公司");
+        _a1 = await _rig.CreatePerson("甲一", _alpha);
+        var goods = await _rig.Create("pick-goods", new()
+        {
+            [await _rig.Key("pick-goods", "品名")] = "墊片", [await _rig.Key("pick-goods", "保管人")] = _a1
+        });
+        var values = await _rig.Order("連鎖", _alpha, _a1);
+        values[await _rig.Key("pick-order", "訂貨品項")] = goods;
+        var order = await _rig.Create("pick-order", values);
+        // 品項仍屬於甲一；只有甲一不再屬於甲公司
+        await Move(_a1, _beta);
+
+        var res = await Convert(order);
+
+        await Is(HttpStatusCode.Created, res);
+        var body = await JsonOf(res);
+        // 品項的上層（提貨人）這時已經是空的，沒有記錄可以點名
+        Notices(body).Should().Equal("提貨人甲一已不屬於甲公司，沒有帶到提貨單", Generic);
+        var stored = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{body.GetProperty("id").GetInt64()}"))).GetProperty("values");
+        Ref(stored, await _rig.Key("pick-pickup", "提貨人")).Should().BeNull();
+        Ref(stored, await _rig.Key("pick-pickup", "提貨品項")).Should().BeNull();
+    }
+
+    /// <summary>過濾設定失效（比對欄位停用）：不留白，整個轉換照舊被擋（#170）。</summary>
+    [Fact]
+    public async Task BrokenFilter_IsNotBlanked_TheConversionIsRejected()
+    {
+        await Seed();
+        var order = await NewOrder(_a1);
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{await _rig.Id("pick-person", "所屬公司")}/status",
+            new { status = "inactive" }));
+
+        var errors = await Errors(await Convert(order));
+
+        errors[await _rig.Key("pick-pickup", "提貨人")].Should().ContainSingle().Which.Should().Contain("上層過濾設定已失效");
+        (await PickupCount()).Should().Be(0);
+    }
+
     /// <summary>
     /// 看得到上層欄位、讀不到上層記錄所在的模組：複製的客戶本身就過不了參照檢查，轉換不會成功，
     /// 所以讓下層必填，從錯誤裡看提示用的是不點名的句子。

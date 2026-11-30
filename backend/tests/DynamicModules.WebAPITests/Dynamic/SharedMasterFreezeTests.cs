@@ -184,6 +184,85 @@ public class SharedMasterFreezeTests : IDisposable
         _rig.Db(db => db.Set<Record>().Count(r => r.Title == "丙公司")).Should().Be(0);
     }
 
+    /// <summary>
+    /// 轉換複製的下層參照不屬於本單上層時通常留白（pb2 D-15），凍結欄位例外：不留白，照舊由寫入管線整筆擋下（#170）。
+    /// 同一份資料在貢獻者關閉前會留白建立，確認過濾本身有作用。
+    /// </summary>
+    [Fact]
+    public async Task Conversion_AFrozenFilteredChild_IsNotBlanked_FailsWhole()
+    {
+        await _rig.ImportAllAsync();
+        await _rig.OpenOkAsync("crmx");
+        await _rig.OpenOkAsync("stk");
+        await _rig.OpenOkAsync("cx");
+        var mainBlock = _rig.BlockId("bp", "partner.main");
+        var toPartner = new { refTarget = new { kind = "module", key = Partner }, onDelete = "setNull" };
+        // 主檔上層「母公司」，CRM 貢獻的「主要聯絡人」只能挑母公司的聯絡人
+        var parent = await _rig.AddDesignerFieldAsync(Partner, mainBlock, "reference", "母公司", toPartner);
+        var mainContact = _rig.FieldId("crmx", "bp/partner.mainContact");
+        var contactCompany = _rig.FieldId("ct", "contact.partner");
+        var field = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{Partner}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray().Select(f => (Block: b.GetProperty("id").GetInt64(), Field: f)))
+            .Single(x => x.Field.GetProperty("id").GetInt64() == mainContact);
+        var config = JsonSerializer.Deserialize<Dictionary<string, object?>>(field.Field.GetProperty("config").GetRawText())!;
+        config["parentFilter"] = new { sourceFieldId = parent, targetFieldId = contactCompany };
+        var filtered = await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{mainContact}", new
+        {
+            type = "reference", label = field.Field.GetProperty("label"), blockId = field.Block, config
+        });
+        filtered.StatusCode.Should().Be(HttpStatusCode.OK, await filtered.Content.ReadAsStringAsync() + _rig.LastError());
+
+        var shipBlock = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/stk-ship"))).GetProperty("blocks")[0].GetProperty("id").GetInt64();
+        var shipParent = await _rig.AddDesignerFieldAsync("stk-ship", shipBlock, "reference", "母公司", toPartner);
+        var contactModule = _rig.Db(db => db.Set<Module>().Single(m => m.Id == db.Set<Field>().Single(f => f.Id == contactCompany).ModuleId).Key);
+        var shipContact = await _rig.AddDesignerFieldAsync("stk-ship", shipBlock, "reference", "收件聯絡人",
+            new { refTarget = new { kind = "module", key = contactModule }, onDelete = "setNull" });
+        var key = "cv-" + Guid.NewGuid().ToString("N")[..8];
+        var saved = await _rig.Admin.PostAsJsonAsync($"{Base}/conversions", new
+        {
+            key, name = new Dictionary<string, string> { ["zh-TW"] = "出貨轉往來對象" },
+            sourceModuleKey = "stk-ship", targetModuleKey = Partner, active = true,
+            definition = new
+            {
+                sourceStates = Array.Empty<long>(),
+                header = new
+                {
+                    sourceFieldId = _rig.FieldId("stk", "bp/partner.fromShip"),
+                    copy = new[]
+                    {
+                        new { from = _rig.FieldId("stk", "ship.no"), to = _rig.FieldId("bp", "partner.name") },
+                        new { from = shipParent, to = parent }, new { from = shipContact, to = mainContact }
+                    }
+                }
+            }
+        });
+        saved.StatusCode.Should().Be(HttpStatusCode.Created, await saved.Content.ReadAsStringAsync());
+
+        var companyA = (await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object> { [Key("bp", "partner.name")] = "甲公司" })).GetProperty("id").GetInt64();
+        var companyB = (await _rig.CreateRecordAsync(_rig.Admin, Partner, new Dictionary<string, object> { [Key("bp", "partner.name")] = "乙公司" })).GetProperty("id").GetInt64();
+        var contact = (await _rig.CreateRecordAsync(_rig.Admin, contactModule, new Dictionary<string, object>
+            { [Key("ct", "contact.name")] = "王雅婷", [$"f_{contactCompany}"] = companyB })).GetProperty("id").GetInt64();
+        async Task<HttpResponseMessage> ConvertNewShipAsync(string no)
+        {
+            var ship = await _rig.CreateRecordAsync(_rig.Admin, "stk-ship", new Dictionary<string, object>
+                { [Key("stk", "ship.no")] = no, [$"f_{shipParent}"] = companyA, [$"f_{shipContact}"] = contact });
+            return await _rig.Admin.PostAsJsonAsync($"{Base}/records/{ship.GetProperty("id").GetInt64()}/conversions/{key}/convert", new { });
+        }
+
+        var open = await ConvertNewShipAsync("SH-1");
+        open.StatusCode.Should().Be(HttpStatusCode.Created, await open.Content.ReadAsStringAsync() + _rig.LastError());
+        var blanked = await JsonOf(open);
+        blanked.GetProperty("notices").GetArrayLength().Should().Be(1);
+        (blanked.GetProperty("values").TryGetProperty($"f_{mainContact}", out var left) && left.ValueKind != JsonValueKind.Null)
+            .Should().BeFalse("貢獻者開著時留白");
+
+        await _rig.CloseOkAsync("crmx");
+
+        await ShouldBeFrozenAsync(await ConvertNewShipAsync("SH-2"));
+        var partnerId = _rig.Db(db => db.Set<Module>().Single(m => m.Key == Partner).Id);
+        _rig.Db(db => db.Set<Record>().Count(r => r.ModuleId == partnerId && r.Title == "SH-2")).Should().Be(0, "目標記錄整筆不建立");
+    }
+
     [Fact]
     public async Task Conversion_WritingAFrozenField_FailsWhole()
     {
