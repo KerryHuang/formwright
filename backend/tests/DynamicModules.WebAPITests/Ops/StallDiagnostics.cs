@@ -13,6 +13,7 @@ internal static class StallDiagnostics
     public static async Task WithinAsync(TestApp app, params (string Name, Task Task)[] branches)
     {
         using var probe = new ContextProbe(SynchronizationContext.Current);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         LatencyTrace.Mark("#72 並行案例開始");
         try
         {
@@ -21,7 +22,8 @@ internal static class StallDiagnostics
         }
         catch (TimeoutException e)
         {
-            throw new TimeoutException(await DescribeAsync(app, branches, probe.Describe()), e);
+            var waited = $"  已等 {clock.Elapsed.TotalSeconds:F1} 秒（測試自己的等待上限 SchedulerTestKit.Within）\n";
+            throw new TimeoutException(await DescribeAsync(app, branches, waited + probe.Describe()), e);
         }
     }
 

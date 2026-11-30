@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Dynamic.NotificationService;
@@ -7,6 +8,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Ops.SchedulerTestKit;
 
 namespace DynamicModules.WebAPITests.Ops;
@@ -131,11 +133,13 @@ public class NotificationUpkeepJobTests : IDisposable
         var runner = await Ready();
         var client = _app.AsUser("sales01");
 
-        await StallDiagnostics.WithinAsync(_app,
-            ("job", runner.TickAsync(CancellationToken.None)),
-            ("get1", client.GetAsync("/api/v3/dynamic/notifications")),
-            ("get2", client.GetAsync("/api/v3/dynamic/notifications")));
+        var job = runner.TickAsync(CancellationToken.None);
+        var get1 = client.GetAsync("/api/v3/dynamic/notifications");
+        var get2 = client.GetAsync("/api/v3/dynamic/notifications");
+        await StallDiagnostics.WithinAsync(_app, ("job", job), ("get1", get1), ("get2", get2));
 
+        foreach (var get in new[] { await get1, await get2 })
+            get.StatusCode.Should().Be(HttpStatusCode.OK, "{0}", await get.Content.ReadAsStringAsync() + "\n" + ServerErrors(_app));
         (await Notifications("sales01", NotificationKinds.TaskDueSoon)).Should().HaveCount(1);
         (await Notifications("sales01", NotificationKinds.TaskOverdue)).Should().HaveCount(1);
     }
