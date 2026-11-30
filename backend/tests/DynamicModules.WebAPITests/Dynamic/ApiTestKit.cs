@@ -1,5 +1,9 @@
+using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FluentAssertions;
+using Microsoft.Extensions.Logging;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
@@ -11,6 +15,26 @@ internal static class ApiTestKit
 
     public static async Task<JsonElement> JsonOf(HttpResponseMessage res) =>
         (await res.Content.ReadFromJsonAsync<JsonElement>());
+
+    /// <summary>
+    /// 偶發失敗用的診斷（票 #123、#187）：後端 Error 以上的 log（含例外與堆疊）。500 的 body 只有通用訊息，原因要看這裡。
+    /// </summary>
+    public static string ServerErrors(TestApp app) => "後端錯誤 log：\n" + string.Join("\n---\n",
+        app.Logs.Records.Where(l => l.Level >= LogLevel.Error).Select(l => $"{l.Category}: {l.Message}\n{l.Exception}"));
+
+    /// <summary>
+    /// 先確認是 200 才解析：失敗訊息帶網址、狀態碼、body、已過秒數與後端錯誤。直接 <see cref="JsonOf"/> 取屬性時，
+    /// 錯誤回應只會變成看不出原因的 KeyNotFoundException（票 #187）。
+    /// </summary>
+    public static async Task<JsonElement> GetOkAsync(TestApp app, HttpClient client, string url)
+    {
+        var clock = Stopwatch.StartNew();
+        var res = await client.GetAsync(url);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, "{0}",
+            $"GET {url} 花了 {clock.Elapsed.TotalSeconds:F1} 秒，body：{body}\n{(res.IsSuccessStatusCode ? "" : ServerErrors(app))}");
+        return JsonSerializer.Deserialize<JsonElement>(body);
+    }
 
     public static async Task<string> CreateModule(HttpClient c, string? key = null)
     {

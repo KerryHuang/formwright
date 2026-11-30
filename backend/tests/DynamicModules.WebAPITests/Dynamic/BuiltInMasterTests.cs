@@ -138,17 +138,17 @@ public class BuiltInMasterTests : IDisposable
             }
         });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync() + _rig.LastError());
-        var contact = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{(await JsonOf(res)).GetProperty("id").GetInt64()}"));
+        var contact = await GetOkAsync(_rig.App, _rig.Admin, $"{Base}/records/{(await JsonOf(res)).GetProperty("id").GetInt64()}");
         contact.GetProperty("details").GetProperty(Employment).GetArrayLength().Should().Be(2, "聯絡人頁看得到他待過哪幾家");
 
         async Task<Dictionary<long, int>> Tabs(long partner)
         {
-            var tabs = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{partner}/related"));
+            var tabs = await GetOkAsync(_rig.App, _rig.Admin, $"{Base}/records/{partner}/related");
             var counts = new Dictionary<long, int>();
             foreach (var tab in tabs.EnumerateArray())
             {
                 var field = tab.GetProperty("fieldId").GetInt64();
-                var paged = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{partner}/related/{field}/paged?page=1&size=20"));
+                var paged = await GetOkAsync(_rig.App, _rig.Admin, $"{Base}/records/{partner}/related/{field}/paged?page=1&size=20");
                 counts[field] = paged.GetProperty("totalCount").GetInt32();
             }
             return counts;
