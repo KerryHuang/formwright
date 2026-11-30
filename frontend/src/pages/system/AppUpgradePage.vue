@@ -6,6 +6,7 @@ import { useQuasar } from 'quasar';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useAppUpgradePreview, useApplyAppUpgrade, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { MODULE_KEY_RE } from 'src/domain/dynamic/module-key';
 import {
@@ -13,7 +14,7 @@ import {
   localItemId, moduleNames, NOT_APPLICABLE, reconcileSelection, selectableItems, splitSelection, toggleItem,
 } from 'src/presentation/dynamic/upgrade/upgrade-view';
 import type { I18nText } from 'src/domain/dynamic/types';
-import { dynamicApi, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
+import { dynamicApi, type ExportNameFillGroup, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
@@ -217,20 +218,31 @@ async function apply() {
 }
 
 const downloading = ref(false);
+const nameFills = ref<ExportNameFillGroup[]>([]);
 async function download() {
   downloading.value = true;
   try {
-    const { blob, fileName } = await dynamicApi.exportApp(key);
+    const { blob, fileName, warningCount } = await dynamicApi.exportApp(key);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (warningCount > 0) await showNameFills();
   } catch (e) {
     $q.notify({ type: 'negative', message: (e as ApiError).message });
   } finally {
     downloading.value = false;
+  }
+}
+
+// 檔案已經下載：清單取不到只提示，不當成匯出失敗
+async function showNameFills() {
+  try {
+    nameFills.value = (await dynamicApi.getAppExportWarnings(key)).nameFills;
+  } catch (e) {
+    $q.notify({ type: 'warning', message: t('apps.exportFill.loadFailed', { message: (e as ApiError).message }) });
   }
 }
 
@@ -394,6 +406,8 @@ const viewing = ref<{ title: string; value: string } | null>(null);
           </q-card-actions>
         </q-card>
       </q-dialog>
+
+      <ExportNameFillDialog :groups="nameFills" @close="nameFills = []" />
 
       <q-dialog :model-value="!!viewing" @update:model-value="viewing = null">
         <q-card class="upgrade-dialog">

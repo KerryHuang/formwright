@@ -343,6 +343,10 @@ const boardSourceBody = (s: BoardSource) => ({ viewId: s.viewId ?? null, config:
 /** The server omits null properties; roots and vacant managers come back without parentId / managerUserId. */
 const withNulls = (d: Department): Department => ({ ...d, parentId: d.parentId ?? null, managerUserId: d.managerUserId ?? null });
 
+/** 匯出時缺繁中而補值的名稱，依種類分組；kind 對應 ui.json 的 apps.exportFill.kind。 */
+export interface ExportNameFillGroup { kind: string; names: string[] }
+export interface AppExportWarnings { warnings: string[]; nameFills: ExportNameFillGroup[] }
+
 /** One function per backend endpoint; names are the Task 10 Request names without the `Request` suffix. */
 export const dynamicApi = {
   getModules: () => http.get<ModuleSummary[]>('/modules').then(data),
@@ -657,7 +661,7 @@ export const dynamicApi = {
     http.post<UpgradePreview>(`/apps/${encodeURIComponent(key)}/upgrade/preview`, body).then(data),
   applyAppUpgrade: (key: string, body: UpgradeApplyBody) =>
     http.post<AppInfo & { warnings: string[] }>(`/apps/${encodeURIComponent(key)}/upgrade`, body).then(data),
-  /** 下載目前設計（套件更新設計 §10.2 第 1 點）：同 GET apps/{key}/export，存成 .app.json。 */
+  /** 下載目前設計（套件更新設計 §10.2 第 1 點）：同 GET apps/{key}/export，存成 .app.json。標頭只帶警告筆數。 */
   exportApp: async (key: string) => {
     const r = await http.get<Blob>(`/apps/${encodeURIComponent(key)}/export`, { responseType: 'blob', validateStatus: () => true });
     if (r.status >= 400) {
@@ -667,8 +671,14 @@ export const dynamicApi = {
       handleAuthFailure(err);
       throw err;
     }
-    return { blob: r.data, fileName: dispositionFileName(r.headers['content-disposition']) ?? `${key}.app.json` };
+    return {
+      blob: r.data,
+      fileName: dispositionFileName(r.headers['content-disposition']) ?? `${key}.app.json`,
+      warningCount: Number(r.headers['x-export-warning-count'] ?? 0),
+    };
   },
+  /** 匯出的完整警告與補值清單（#128）；清單可能很長，所以不放下載回應的標頭。 */
+  getAppExportWarnings: (key: string) => http.get<AppExportWarnings>(`/apps/${encodeURIComponent(key)}/export/warnings`).then(data),
   closeApp: (key: string, cascade: boolean) =>
     http.post<CloseAppResult>(`/apps/${encodeURIComponent(key)}/close`, { cascade }).then(data),
   getAppDeleteCheck: (key: string) => http.get<AppDeleteCheck>(`/apps/${encodeURIComponent(key)}/delete-check`).then(data),

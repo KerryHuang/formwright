@@ -6,10 +6,10 @@
     "vi": "Tên \"{0}\" đã có {1} ngôn ngữ nhưng chưa có tiếng Trung phồn thể. Khi xuất phải thêm tiếng Trung phồn thể và sẽ vượt giới hạn {1} ngôn ngữ. Hãy thêm tiếng Trung phồn thể hoặc xóa bớt một ngôn ngữ trước"
   },
   "ExportNameFilledApp": {
-    "zh-TW": "以下應用程式名稱缺繁體中文，匯出的積木包已用其他語系的文字補上：{0}",
-    "en-US": "These app names have no Traditional Chinese. The exported package filled it in with text from another language: {0}",
-    "th": "ชื่อแอปพลิเคชันต่อไปนี้ไม่มีภาษาจีนตัวเต็ม แพ็กเกจที่ส่งออกได้เติมด้วยข้อความจากภาษาอื่น: {0}",
-    "vi": "Các tên ứng dụng sau chưa có tiếng Trung phồn thể. Gói xuất ra đã điền bằng chữ của ngôn ngữ khác: {0}"
+    "zh-TW": "以下積木包名稱缺繁體中文，匯出的積木包已用其他語系的文字補上：{0}",
+    "en-US": "These block pack names have no Traditional Chinese. The exported package filled it in with text from another language: {0}",
+    "th": "ชื่อชุดบล็อกต่อไปนี้ไม่มีภาษาจีนตัวเต็ม แพ็กเกจที่ส่งออกได้เติมด้วยข้อความจากภาษาอื่น: {0}",
+    "vi": "Các tên gói khối sau chưa có tiếng Trung phồn thể. Gói xuất ra đã điền bằng chữ của ngôn ngữ khác: {0}"
   },
   "ExportNameFilledGroup": {
     "zh-TW": "以下群組名稱缺繁體中文，匯出的積木包已用其他語系的文字補上：{0}",
