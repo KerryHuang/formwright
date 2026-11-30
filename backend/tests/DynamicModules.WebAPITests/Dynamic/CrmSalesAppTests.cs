@@ -419,7 +419,7 @@ public class CrmSalesAppTests : IDisposable
 
         var text = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
-        text.Should().Contain(o["客戶"], "錯誤落在訂單的客戶欄位").And.Contain("目標記錄的狀態不符");
+        text.Should().Contain(o["客戶"], "錯誤落在訂單的客戶欄位").And.Contain("目前的狀態不能選").And.Contain("此欄位必填"); // #178：必填欄位先說明守衛原因
     }
 
     [Fact]

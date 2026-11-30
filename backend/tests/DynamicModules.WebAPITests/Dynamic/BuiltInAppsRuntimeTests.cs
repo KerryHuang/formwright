@@ -180,7 +180,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
             new { values, lines = new[] { new { sourceLineId = line2, quantity = 5 } } });
         var text = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
-        text.Should().Contain(receiptFields["供應商"], "錯誤落在進貨單的供應商欄位").And.Contain("目標記錄的狀態不符", "是角色守衛訊息");
+        text.Should().Contain(receiptFields["供應商"], "錯誤落在進貨單的供應商欄位").And.Contain("目前的狀態不能選", "是角色守衛說明（#178：必填欄位先說明原因）").And.Contain("此欄位必填");
         text.Should().NotContain(receiptFields["入庫倉"], "入庫倉有效，不應有錯");
     }
 
