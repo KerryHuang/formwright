@@ -155,6 +155,7 @@ public class AuthorizationWriteInventoryTests
         new($"{Repo}TaskRepositories.cs", "MarkAllReadAsync"),        // 通知（Notification）全部已讀
         new($"{Repo}TaskRepositories.cs", "PurgeOlderThanAsync"),     // 通知清除
         new($"{Repo}TaskRepositories.cs", "RemoveBySourceAsync"),     // 依來源刪通知
+        new($"{Repo}TaskRepositories.cs", "MarkReadBySourceAsync"),   // 簽核結束收回待簽通知：依來源標已讀（#193）
         new($"{Seed}SeedData.cs", "EnsureSeededAsync"),               // 匿名記錄與個人檢視的 OwnerUserId 改歸 admin（Record、ListView）
     ];
 
