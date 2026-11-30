@@ -262,8 +262,10 @@ public sealed class LocaleDefaultApiTests : IDisposable
     [Theory]
     [InlineData("xx")]
     [InlineData("th")]
+    [InlineData("ja")] // 匯入的語系：已安裝、未啟用（#77 原票情境「試看 ja 時改名」）
     public async Task RenameGroup_UnknownOrDisabledLocale_RejectedAndNamesUnchanged(string locale)
     {
+        await LocaleTestKit.InstallAsync(_app, "ja", "日本語");
         await EnglishDefault();
         var created = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "倉管", locale = "zh-TW" });
         created.EnsureSuccessStatusCode();
@@ -271,7 +273,7 @@ public sealed class LocaleDefaultApiTests : IDisposable
         var before = (await GroupName(id)).Values;
         var res = await _admin.SendAsync(Req(HttpMethod.Put, $"{Base}/admin/groups/{id}", "zh-TW", new { name = "Depot", locale }));
         await ShouldBeLocaleError(res, NotEnabled);
-        (await GroupName(id)).Values.Should().BeEquivalentTo(before);
+        (await GroupName(id)).Values.Should().BeEquivalentTo(before).And.Contain("zh-TW", "倉管");
     }
 
     [Fact]
