@@ -1,11 +1,11 @@
 {
   "format": "formwright-app",
-  "formatVersion": 8,
+  "formatVersion": 13,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "event-registration",
     "kind": "template",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "name": {
       "zh-TW": "活動報名",
       "en-US": "Event registration",
@@ -634,7 +634,12 @@
   "reports": [
     {
       "code": "eventStats",
-      "name": "活動報名統計",
+      "name": {
+        "zh-TW": "活動報名統計",
+        "en-US": "Event registrations",
+        "th": "สถิติการลงทะเบียนกิจกรรม",
+        "vi": "Thống kê đăng ký sự kiện"
+      },
       "shareWith": [
         "events"
       ],

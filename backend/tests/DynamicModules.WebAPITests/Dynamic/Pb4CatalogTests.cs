@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -80,6 +81,25 @@ public class Pb4CatalogTests : IDisposable
         var body = SalesRig.Text(await res.Content.ReadAsStringAsync());
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
         body.Should().Contain("範本開啟後屬於你，不提供更新");
+    }
+
+    [Fact]
+    public async Task EventRegistration_FormatAndReportNames()
+    {
+        // PB4-22、PB4-21 後端（#124）：活動報名升到目前格式，內建報表名稱四語
+        var package = _app.Services.GetRequiredService<AppCatalog>().BuiltIns.Single(p => p.Manifest.Id == "event-registration");
+        package.Manifest.Version.Should().Be("1.1.0");
+        package.FormatVersion.Should().Be(AppPackageData.CurrentFormatVersion);
+
+        foreach (var id in new[] { "event-registration", "quality" })
+            await Ok(await _admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", new { }), HttpStatusCode.Created);
+        _admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+
+        var reports = (await Ok(await _admin.GetAsync($"{Base}/reports"))).EnumerateArray().Select(r => r.GetProperty("name")).ToList();
+        reports.Select(n => n.GetProperty("en-US").GetString()).Should().Contain(["Inspection results", "Event registrations"]);
+        var events = reports.Single(n => n.GetProperty("zh-TW").GetString() == "活動報名統計");
+        Locales.Select(l => events.GetProperty(l).GetString()).Should()
+            .Equal("活動報名統計", "Event registrations", "สถิติการลงทะเบียนกิจกรรม", "Thống kê đăng ký sự kiện");
     }
 
     [Fact]

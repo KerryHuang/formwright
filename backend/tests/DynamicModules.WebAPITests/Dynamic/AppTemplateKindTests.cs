@@ -417,7 +417,7 @@ public class AppTemplateKindTests : IDisposable
 
         var list = JsonDocument.Parse(await _admin.GetStringAsync($"{Base}/apps/packages")).RootElement.EnumerateArray().ToList();
         var entry = list.Single(x => Prop(x, "id") == "event-registration");
-        Prop(entry, "version").Should().Be("1.0.0");
+        Prop(entry, "version").Should().Be("1.1.0");
         Prop(entry, "source").Should().Be("builtIn");
     }
 }
