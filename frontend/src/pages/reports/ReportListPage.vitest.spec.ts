@@ -16,7 +16,8 @@ const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) a
 let mounted: ReturnType<typeof mount> | undefined;
 let router: ReturnType<typeof createRouter>;
 
-async function mountPage(locale = 'zh-TW') {
+async function mountPage(locale = 'zh-TW', width = 1366) {
+  window.innerWidth = width;
   router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/reports', component: ReportListPage }, { path: '/reports/:id', component: { template: '<i/>' } }],
@@ -27,6 +28,10 @@ async function mountPage(locale = 'zh-TW') {
     attachTo: document.body,
     global: { plugins: [[quasar.Quasar, { components: quasar }], i18n, router, [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] },
   });
+  await flushPromises();
+  // Quasar Screen 靠 resize（有 debounce）更新；jsdom 起始寬 1024
+  window.dispatchEvent(new Event('resize'));
+  await new Promise((r) => setTimeout(r, 150));
   await flushPromises();
 }
 
@@ -49,6 +54,23 @@ describe('ReportListPage', () => {
     expect(q('report-row-2')!.textContent).not.toContain('已分享');
     expect(q('report-row-2')!.classList.contains('row-clickable')).toBe(true);
     q('report-row-2')!.click();
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/reports/2');
+  });
+
+  // #183：手機寬度的表格不換行，長英文名稱會讓表格內部橫捲；照畫面通則改卡片
+  it('390 wide: shows my reports as cards with name, owner and shared badge, and opens one', async () => {
+    api.getReports.mockResolvedValue([
+      { id: 1, name: { 'zh-TW': '我的月報' }, ownerName: '我', isOwner: true, sharedGroupIds: [2], mainModuleKey: 'orders' },
+      { id: 2, name: { 'zh-TW': '別人的報表' }, ownerName: '小王', isOwner: false, sharedGroupIds: [], mainModuleKey: 'orders' },
+    ]);
+    await mountPage('zh-TW', 390);
+    expect(q('report-row-1')).toBeNull();
+    expect(q('report-card-1')!.textContent).toContain('我的月報');
+    expect(q('report-card-1')!.textContent).toContain('已分享');
+    expect(q('report-card-2')!.textContent).toContain('小王');
+    expect(q('report-card-2')!.getAttribute('tabindex')).toBe('0');
+    q('report-card-2')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     await flushPromises();
     expect(router.currentRoute.value.path).toBe('/reports/2');
   });

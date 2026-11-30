@@ -49,7 +49,7 @@ const columns = computed<QTableColumn<ReportItem>[]>(() => [
       </div>
       <q-table
         v-if="!reports.isError.value" flat bordered row-key="id" :rows="others" :columns="columns" :loading="reports.isFetching.value"
-        :rows-per-page-options="[0]" hide-pagination :no-data-label="t('reports.empty')"
+        :rows-per-page-options="[0]" hide-pagination :no-data-label="t('reports.empty')" :grid="$q.screen.lt.sm"
       >
         <template #body="{ row, cols }">
           <q-tr class="row-clickable row-chevron" :data-testid="`report-row-${row.id}`" @click="router.push(`/reports/${row.id}`)">
@@ -58,6 +58,25 @@ const columns = computed<QTableColumn<ReportItem>[]>(() => [
               <q-badge v-if="c.name === 'name' && row.isOwner && row.sharedGroupIds.length" class="q-ml-sm" color="muted" :label="t('reports.shared')" />
             </q-td>
           </q-tr>
+        </template>
+        <!-- 手機寬度用卡片（#183）：表格儲存格不換行，長英文報表名稱會讓表格內部橫捲 -->
+        <template #item="{ row }">
+          <div class="col-12 q-pa-xs">
+            <q-card
+              flat bordered class="cursor-pointer card-clickable" tabindex="0" :data-testid="`report-card-${row.id}`"
+              @click="router.push(`/reports/${row.id}`)" @keydown.enter.prevent="router.push(`/reports/${row.id}`)" @keydown.space.prevent="router.push(`/reports/${row.id}`)"
+            >
+              <q-card-section>
+                <div style="overflow-wrap: anywhere">
+                  {{ resolveI18n(row.name, locale) }}
+                  <q-badge v-if="row.isOwner && row.sharedGroupIds.length" class="q-ml-sm" color="muted" :label="t('reports.shared')" />
+                </div>
+                <div class="row q-gutter-x-sm text-caption text-muted">
+                  <span>{{ t('reports.owner') }}</span><span>{{ row.isOwner ? t('reports.mine') : row.ownerName }}</span>
+                </div>
+              </q-card-section>
+            </q-card>
+          </div>
         </template>
       </q-table>
     </template>
