@@ -1,7 +1,7 @@
 # pb4 設備保養與品質管理設計
 
 票號：#124（roadmap 段 pb4，併入 eq1） · 狀態：草稿 · 2026-11-29
-> 實作前檢查：✅ 2026-11-29（內容 6649154e）
+> 實作前檢查：✅ 2026-11-30（內容 e5f14472）
 
 ## 起因
 
@@ -51,6 +51,25 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 | 正式程式 | 沒有寫死這些積木包 id 或模組 key（`grep` 只命中 `DemoService` 與 `bin/` 複本） |
 | 官網 `site/index.html` | :305-308「MES 生產製造」卡片寫「工單、製程、報工、出貨、品質異常，還有設備保養與報修」；:311-314 範本區寫「目前有『品質檢驗』…和『活動報名』」 |
 | 手冊 `docs/manual.md` | 44 行提到設備、品質、設計案、保養、報修：§6.7（:583-585 設計案、:592 MES 品質模組在「品管」區塊）、§10（:850、:868、:887 Demo 會產生的模組）、§18（:1463 內建範本、:1541-1543 積木包帶的簽核流程、:1652 更新頁示範）、§22（:2037-2113 設計案劇本） |
+
+### pb0～pb3 上線後的差異（2026-11-30 實作前檢查，main `5b75cca7`）
+
+上表是 pb0 之前的 main；實作以本節為準（行號以實作時 grep 為準）。
+
+- 檔名與版號：生產是 `production.app.json`（`production` 2.1.0、格式 13），客戶開發是 `crm.app.json`（`crm` 2.0.0、格式 13）；`CurrentFormatVersion` 是 13（`AppPackageData.cs:35`）。品質檢驗、活動報名範本仍是格式 8，報表 `name` 是單語字串（生產的報表已是四語物件）。
+- 生產的五個模組：`code` 是 `repair`、`equipment`、`care`、`part`、`quality`，key 仍是 `mes-*`；設備三模組與零件在分區「設備」，品質異常在「品管」。`equipment.cycleDays` 仍必填、標題樣板 `{no} {name}`。
+- 品質異常：沒有 `order` 基本欄位，`quality.order` 由生產的整合 `fromSales` 加（同一個整合還有 `workorder.order`）；`workOrder` 是基本欄位（參照 `workorder`、可篩選）；異常類型 `appearance`、`dimension`、`function`、`material`、`other`，不良原因 4M1E `man`、`machine`、`cause-material`、`method`、`environment`、`cause-other`。**三條 `optionFilter` pb2 已刪**（全部積木包 0 筆），D-09 只剩驗收（PB4-12）。`fieldAccess` 兩條（`quality.responsibleUnit` 對 `sales` 唯讀、`quality.defectRate` 對 `floor` 隱藏），`optionScopes` 一條（`quality.critical` 只給 `qa`）。
+- 生產的群組與依賴：拿掉五個模組後，`sales`「生產業務」、`salesManager`「生產業務主管」、`qa`「品保」只剩工令、報工、製程唯讀，`maint` 只剩工令、製程唯讀；`requires.masters` 是往來對象與品項（含款式），往來對象沒有欄位參照，只有一筆空欄位、只帶權限的貢獻（pb3 已知限制 12）。這兩項的處置見 D-12。
+- 客戶開發：群組 `designer` 現名「客戶開發產品設計」；設計案在分區「銷售」；工作流程、簽核 `crm-design-case-review`（單一關卡 `owner-manager`）、任務規則 `crm-design-case-intake`／`-draw`／`-confirm`、`designer` 四條欄位存取照現況盤點；往來對象貢獻（區塊 `crm`）的 `designer` 是唯讀。
+- 採購（pb3）：採購單 `draft → confirmed` 的 `groups` 是 `buyer`、`manager`，要簽核（`noMatch: direct`）；`inv-po-large`（小計 ≥ 100000）關卡 `buyer-lead`「採購主管」→ `gm`「總經理」；Demo 停在簽核中的單是 `PurchaseScenario.cs:65`（130,000，`End = "pending"`，走 `inv-po-large`，同意採購主管後停在總經理）。
+- Demo：
+  - `DemoCatalog` 常數是 `ProductionAppId`、`CrmAppId`、`SalesAppId`、`PurchaseAppId`、`InventoryAppId`、`QualityInspectionAppId`、`EventRegistrationAppId`、`AddressMasterId`；開啟順序客戶開發、銷售、生產、採購、庫存、品質檢驗、活動報名。
+  - `DemoContext` 有 `Crm`、`Sales`、`Masters`、`Purchase`、`Inventory`、`QualityInspection`、`EventRegistration`，生產用主 context。
+  - `AdjustSalesOrderPermissionsAsync`（`DemoStructure.cs`）已替 Demo 的 `qa`、`floor`、`planner` 補銷售訂單唯讀（不看價），D-16 的「替 `qa` 補銷售訂單 Read」沿用，不再加。
+  - 舊版推導 `DemoOldCrm.cs` 有 `Derive`（客戶開發，含設計案兩項）、`DeriveSales`、`DerivePartner`；沒有推導舊版採購，採購由目錄版直接開啟。D-17 要加 `DerivePurchase`，並讓 Demo 用推導的舊版開啟採購。
+  - `QualityScenario.cs` 85 行；`EquipmentCareScenario` 寫往來對象 `creditLevel` 用的是 `ctx.Sales!.Values(MasterScenario.PartnerSymbol, …)`。
+- 核心訊息原文（`MessageText.cs`）：凍結欄位 `FrozenField`「欄位「{0}」屬於已關閉的積木包「{1}」，不能修改」；`DeleteReferenced`「還有其他資料參照這筆記錄，不能刪除」；`AppTemplateNoUpgrade`「範本開啟後屬於你，不提供更新」；`Required`「此欄位必填」。PB4-25、26 照這句改。
+- 受影響的測試：舊代號在 26 個後端測試檔（含 fixture `backend/tests/Fixtures/templates/equipment-care.json`）、前端 0；另有用模組短碼寫的（`"quality.…"`、`"repair.…"`、`"equipment.…"`、`"care.…"`，例 `DemoTemplatesTests`、`MesMigrationEquivalenceTests`、`MesFlowTests`、`MesPackageTests`、`ProductionPackageTests`），以 TD-04 的兩道 grep 為準，不靠清單。
 
 ## 目標
 
@@ -122,7 +141,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
   | `quality` | 積木包 | 品質管理 | Quality | การจัดการคุณภาพ | Quản lý chất lượng | 1.0.0 | `fact_check` |
   | `design-case` | 範本 | 設計案 | Design cases | โครงการออกแบบ | Dự án thiết kế | 1.0.0 | `design_services` |
 
-  描述只列本積木包的內容（設備保養：設備報修、保養紀錄與更換零件，設備上記上次保養日、週期與運轉時數；品質管理：品質異常、檢驗項目與檢驗紀錄，生產或銷售也開時可記工令、訂單；設計案：需求、設計圖版次、客戶確認與主管簽核，開啟後屬於你）。`production`、`crm` 的描述拿掉已搬走的模組，版號照 pb3 之後的版號再加一個次版號。內建目錄移除 `quality-inspection`。否決：品質檢驗範本改名保留（與品質管理重複，做法比較）；英文用 MES、QMS 等縮寫（使用者 11-29 不用專有名詞）。（拍板：證據，邊界重劃 §3 第 6、7、10 點、§6.3；版號與圖示：自行決定，新 id 從 1.0.0 起）
+  描述只列本積木包的內容（設備保養：設備報修、保養紀錄與更換零件，設備上記上次保養日、週期與運轉時數；品質管理：品質異常、檢驗項目與檢驗紀錄，生產或銷售也開時可記工令、訂單；設計案：需求、設計圖版次、客戶確認與主管簽核，開啟後屬於你）。`production`、`crm` 的描述拿掉已搬走的模組，版號照 pb3 之後的版號再加一個次版號（`production` 2.1.0 → 2.2.0、`crm` 2.0.0 → 2.1.0）。內建目錄移除 `quality-inspection`。否決：品質檢驗範本改名保留（與品質管理重複，做法比較）；英文用 MES、QMS 等縮寫（使用者 11-29 不用專有名詞）。（拍板：證據，邊界重劃 §3 第 6、7、10 點、§6.3；版號與圖示：自行決定，新 id 從 1.0.0 起）
 
 - D-02 **模組代號（`key`）與套件內代號（`code`）**：
 
@@ -172,13 +191,15 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 
   名稱都以「品質管理」開頭（pb2 D-10 前綴慣例）。不良率對 `reporter` 隱藏、嚴重度「重大」只有 `qa` 能選（照現況，換群組代號）；責任單位對 `sales` 唯讀那條刪除（業務群組不存在）。原 MES `sales`「讀＋修改、不能新增」不保留：業務改當 `viewer`，要記客訴就由品管開單。往來對象、品項的貢獻只帶權限：三個群組唯讀、不看價。否決：照 MES 原樣五個群組（開品質管理會多建業務、生管性質的群組）；只有 `qa`（現場不能回報，偏離現況最多）；加第四個群組「品質管理協辦」（讀＋修改、不能新增、責任單位唯讀）保留業務現況（多一個群組；顧問列為另一條路，使用者要保留業務修改權就改這個）。顧問判 escalate（業務失去修改權是看得到的行為改變），無人值守照推薦先定。（拍板：主控裁決待確認）
 
-- D-09 **品質異常的選項**：異常類型、不良原因照 pb2 D-12（異常類型外觀、尺寸、功能、材料、其他；不良原因 4M1E：人員、設備、材料、方法、環境、其他）。現有三條 `optionFilter`（`mes.app.json:4633-4686`，依異常類型篩不良原因）刪除：4M1E 是原因分類，和外觀、尺寸這種現象分類無關。這三條引用的是舊代號（`scratch`、`oversize`、`no-power`），pb2 換成 4M1E 時就會失效，應在 pb2 刪（已回報主控改 pb2 D-12）；pb2 沒刪的話 pb4 刪。刪掉後內建積木包沒有下拉連動的示範，平台能力仍由 `shared/rule-cases.json` 與測試涵蓋，交付說明記一筆。否決：改寫成新的對照（任一種現象都可能出自任一種原因）。（拍板：顧問，待使用者確認）
+- D-09 **品質異常的選項**：異常類型、不良原因照 pb2 D-12（異常類型外觀、尺寸、功能、材料、其他；不良原因 4M1E：人員、設備、材料、方法、環境、其他）。現有三條 `optionFilter`（`mes.app.json:4633-4686`，依異常類型篩不良原因）刪除：4M1E 是原因分類，和外觀、尺寸這種現象分類無關。這三條引用的是舊代號（`scratch`、`oversize`、`no-power`），pb2 換成 4M1E 時就會失效，應在 pb2 刪（已回報主控改 pb2 D-12）；pb2 沒刪的話 pb4 刪。2026-11-30 實作前檢查：pb2 已刪（全部積木包 0 筆 `optionFilter`），pb4 只搬選項、跑 PB4-12。刪掉後內建積木包沒有下拉連動的示範，平台能力仍由 `shared/rule-cases.json` 與測試涵蓋，交付說明記一筆。否決：改寫成新的對照（任一種現象都可能出自任一種原因）。（拍板：顧問，待使用者確認）
 
 - D-10 **品質管理參照品項主檔**：檢驗紀錄加 `item`「品項」（參照 `item/item`，選填，列表顯示、可篩選），原本的 `target`「檢驗對象」文字保留，改名「批號或單號」；品質異常加 `item`「品項」（參照 `item/item`，選填，可篩選）與 `partner`「往來對象」（參照 `partner/partner`，選填，可篩選；記是哪個供應商或客戶的問題，Odoo `quality.alert` 也有 `partner_id`）。品項是共用主檔，開品質管理時自動開啟，不影響單獨開。不限實物或服務（服務也有品質問題）。品質異常選了工令後不會帶出品項（整合欄位不能帶值，`AppPackageValidator.V5.cs:18-25`），兩者可能不一致，列已知限制。否決：維持文字（範本設計 §11.3 原本就規劃改參照品項）；只加在檢驗紀錄（只開品質管理時品質異常沒有工令、訂單可串，品項是唯一能指出問題對象的欄位）。（拍板：品項是顧問，待使用者確認；往來對象是顧問額外提出、未分流，主控裁決待確認）
 
 - D-11 **檢驗紀錄不接工令、進貨單**：pb4 檢驗紀錄只參照往來對象與品項；製程檢驗對工令、進料檢驗對進貨單的整合排在邊界重劃 §5「第二批以後」。否決：pb4 一起做檢驗 × 工令（沒有使用者提出、驗收面變大）。（拍板：證據，邊界重劃 §5）
 
 - D-12 **生產積木包瘦身**：移除設備報修、設備資料、保養紀錄、更換零件、品質異常五個模組，以及引用它們的欄位存取、選項範圍；整合 `fromSales` 照 D-07 改；`requires.masters` 不加設備。群組：`maint` 拿掉（只剩工令唯讀，沒有存在理由）；`qa`「品保」保留（品管人員要查工令、報工，也是品質異常選工令的前提）；`sales`、`salesManager` 拿掉品質異常權限，群組去留照 pb3 的結果。否決：全部保留（開生產會建一個只能看工令的「設備」群組）；`qa` 也拿掉（品管人員選工令時沒有權限）。（拍板：顧問，待使用者確認）
+  - D-12a **業務兩個群組合成「生產查詢」**（2026-11-30 實作前檢查補，pb3 沒動）：`sales`「生產業務」、`salesManager`「生產業務主管」換成一個 `viewer`「生產查詢」（英泰越照 pb2 D-10 前綴），工令、報工、製程唯讀（不列印、不看價）；品項、款式的貢獻只給唯讀（原本的列印、看價是 MES 還有報價時留下的，業務看價由銷售提供）。Demo：`viewer`→`sales`；Demo 的業務主管 `manager01` 只屬 `sales-manager`，生產開啟後照 `AdjustSalesOrderPermissionsAsync` 的寫法替 `sales-manager` 補工令、報工、製程各一列唯讀，業務與業務主管看到的工令進度不變。否決：維持兩個群組（和拿掉 `maint` 的理由矛盾：開生產會建只能看工令的群組）；兩個都刪（訂單頁的「工令 · 來源訂單」分頁對業務消失）。（拍板：顧問，待使用者確認）
+  - D-12b **生產拿掉往來對象依賴，銷售查詢補讀主檔**（2026-11-30 實作前檢查補，pb3 已知限制 12）：生產沒有欄位參照往來對象，`requires.masters` 拿掉往來對象與那筆空欄位、只帶權限的貢獻（只開生產時不再多開往來對象；先例 pb3 D-14 庫存拿掉聯絡人）。拿掉後只開銷售＋生產時，被放進「銷售查詢」的生管讀訂單會看到客戶顯示「看不到」，原本是靠生產這筆貢獻剛好讀得到；而且銷售查詢對聯絡人、品項同樣沒有讀權（只有送貨地址唯讀），訂單的聯絡人、品項欄也一樣。所以銷售對往來對象、聯絡人、品項（含款式）的貢獻多給 `viewer` 唯讀（不列印、不看價），`sales` 1.1.0 → 1.2.0。理由：整合不代授權限，看訂單的群組自己要讀得到訂單引用的主檔，由銷售提供，不靠別的積木包剛好給。否決：拿掉依賴不補權限（只開銷售＋生產的客戶要管理員另外授權）；保留依賴（生產群組拿到用不到的權限，銷售查詢的缺口繼續被掩蓋）。顧問判 escalate（銷售查詢的成員新拿到主檔唯讀，是放寬權限；顧問只提往來對象，聯絡人、品項是主控照同一條理由延伸），無人值守照推薦先定。（拍板：主控裁決待確認）
 
 - D-13 **設計案範本**：新檔 `backend/apps/design-case.app.json`，`manifest.kind: "template"`，`requires.masters` 往來對象。模組、狀態機、簽核流程、三條任務規則、四條欄位存取照現況搬入（代號照 D-02）；分區「設計」。群組 `sales`「設計案業務」、`manager`「設計案主管」、`designer`「設計案設計人員」，權限照現況；往來對象的貢獻只帶權限（照現況：`sales`、`manager` 讀新增修改、`designer` 唯讀）。客戶開發移除設計案、設計圖、相關流程、任務規則、欄位存取與 `designer` 群組。範本照 tp1 規則：開啟後屬於客戶、不提供更新（V9）、不能被依賴或當整合夥伴。否決：分區仍叫「銷售」（和銷售積木包同區，看起來像銷售的功能）；做成正式積木包（不串接，邊界重劃 §3 第 9 點）。（拍板：顧問，待使用者確認）
 
@@ -198,7 +219,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 - D-17 **更新頁示範搬家**：設計案改範本後不提供更新，`DemoOldCrm` 的兩項都改到採購單，只推導一個舊版積木包：
   - 轉移縮減：採購單「草稿 → 已確認」在舊版少給主管（現況給採購人員、主管兩個群組；Demo 由採購人員送簽，不受影響）。
   - 簽核流程改名：採購單金額門檻流程 `inv-po-large`（關卡採購主管、總經理；pb3 後的代號照 pb3）的「總經理」關卡在舊版換舊名「總經理核准」；Demo 已有停在簽核中的採購單（`InventoryScenario.cs:69`，`End = pending`，同意採購主管後停在下一關），它走的是兩關的大額流程，示範「照原版本走完」。實作者先確認那張單確實走 `inv-po-large`。
-  - pb4 在 pb3 之後（限制「前置」），所以推導的是舊版採購；pb3 若已推導舊版採購，只加這兩項。推導邏輯從 `DemoOldCrm` 搬到新的推導函式（命名照 pb2 D-19 的 `DeriveSales` 慣例）。
+  - pb4 在 pb3 之後（限制「前置」），所以推導的是舊版採購；pb3 若已推導舊版採購，只加這兩項。推導邏輯從 `DemoOldCrm` 搬到新的推導函式（命名照 pb2 D-19 的 `DeriveSales` 慣例）。2026-11-30 實作前檢查：pb3 沒有推導舊版採購（採購由目錄版開啟），新增 `DerivePurchase`（版號減一＋這兩項），Demo 改用它開啟採購（開法照 `DeriveSales`）；`PurchaseScenario.cs:65` 那張 130,000 的單已確認走 `inv-po-large`、停在 `gm`。`Derive`（客戶開發）刪掉設計案兩項，其餘照舊。
   手冊 :1652 跟著改。原本想把轉移縮減放在客戶開發的商機狀態機，但商機與潛在客戶的轉移都沒設群組（`crm-sales.app.json` 的 opportunity workflow 8 條都是 `groups: []`），做不出「少給一個群組」，除非替商機加群組限制（行為改變）。否決：兩項都刪（更新頁不再示範「轉移群組只列出、不能勾」與「簽核中的單照原版本走完」，和套件升版設計 §9.6.5 的示範範圍不符）；轉移縮減放在銷售訂單「草稿 → 已確認」（顧問的次選，要多推導一個積木包的項目）。顧問判 escalate（原推薦做不出來），無人值守照顧問的新推薦先定。（拍板：主控裁決待確認）
 
 - D-18 **官網、手冊、README**：
@@ -209,10 +230,10 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 
 - D-19 **固定資產登記範本的接法**（範本本身不在 pb4）：之後新增範本 `fixed-asset`（`kind: template`），`requires.masters` 設備，`contributions` 一筆：區塊 `fixed-asset`「固定資產」，欄位 `assetNo` 資產編號（文字）、`acquiredDate` 取得日期（日期）、`acquiredCost` 取得成本（金額）、`custodian` 保管人（使用者），全部選填（貢獻欄位不得必填）；權限給範本自己的群組。不算折舊（使用者 11-23）。只開固定資產範本時設備主檔自動開啟，沒有保養區塊；和設備保養一起開時，設備頁有「設備保養」「固定資產」兩個區塊，依代號字典序排列（共用主檔 §4.3）。範本帶 `contributions` 的路徑 pb4 先以測試專用範本驗證（PB4-25），固定資產段開工時不必再驗。roadmap 的 eq1 併入 pb4 後，feature.md「固定資產登記範本」改寫成「等 pb4」。（拍板：證據，藍圖 §4 第 3 題、範本設計 §16）
 
-- TD-01 **格式版本**：pb4 不加新鍵。`maintenance`、`quality`、`design-case`、`event-registration` 用當時的 `CurrentFormatVersion`（pb1 預定 13；pb1、pb2、pb3 有順延就跟著）；設備主檔 `equipment` 用格式 7，與 `partner`、`contact`、`item` 一致（主檔用不到格式 8 以後的鍵；實作時確認分區的多語物件在 7 被接受，`partner` 已是同寫法）。（拍板：待實作）
+- TD-01 **格式版本**：pb4 不加新鍵。`maintenance`、`quality`、`design-case`、`event-registration` 用當時的 `CurrentFormatVersion`（2026-11-30 是 13）；設備主檔 `equipment` 用格式 7，與 `partner`、`contact`、`item` 一致（主檔用不到格式 8 以後的鍵；實作時確認分區的多語物件在 7 被接受，`partner` 已是同寫法）。（拍板：待實作）
 - TD-02 **主檔模組的標題樣板**：設備用 `titleTemplate` `{no} {name}`；格式 6 起支援標題樣板（`AppPackageValidator.V6.cs:38`），主檔的限制只針對頂層區段（`:80-95`），格式 7 的主檔可以用。（拍板：證據）
 - TD-03 **範本的貢獻**：`AppPackageValidator.V6` 沒有擋範本帶 `contributions`，範本設計 T3 已把範本算成主檔的使用者；pb4 加一個測試專用範本（`requires.masters` 設備＋一筆貢獻）的整合測試，驗開啟、關閉（貢獻欄位唯讀保留）、刪除（授權移除）（PB4-25）。不通過就是核心缺口，回報主控。（拍板：待實作）
-- TD-04 **改名的機械範圍**：判定基準：字串值等於舊模組 key（`mes-repair`、`mes-equipment`、`mes-equipment-care`、`mes-equipment-care-part`、`mes-quality`、`crm-design-case`、`crm-design-drawing`、`qc-item`、`qc-inspection`、`qc-inspection-line`）或舊 id `quality-inspection`、舊流程代號 `crm-design-case-*`。改完 `grep -rn 'mes-repair\|mes-equipment\|mes-quality\|crm-design-\|qc-item\|qc-inspection\|"quality-inspection"' backend frontend shared --include='*.cs' --include='*.ts' --include='*.vue' --include='*.json' | grep -v '/bin/'` 回 0 筆。`AppTemplateKindTests.cs:414-420` 改用 `event-registration` 當內建範本；`AppCatalogChecksTests.cs:178` 改成 `design-case`、`event-registration`；`AppsApiTests.cs:88` 改成新清單。（拍板：待實作）
+- TD-04 **改名的機械範圍**：判定基準：字串值等於舊模組 key（`mes-repair`、`mes-equipment`、`mes-equipment-care`、`mes-equipment-care-part`、`mes-quality`、`crm-design-case`、`crm-design-drawing`、`qc-item`、`qc-inspection`、`qc-inspection-line`）或舊 id `quality-inspection`、舊流程代號 `crm-design-case-*`。改完 `grep -rn 'mes-repair\|mes-equipment\|mes-quality\|crm-design-\|qc-item\|qc-inspection\|"quality-inspection"' backend frontend shared --include='*.cs' --include='*.ts' --include='*.vue' --include='*.json' | grep -v '/bin/'` 回 0 筆。第二道（pb3 交接：只掃 key 會漏掉測試裡的模組短碼）：測試裡以生產 `Load("production")`、`ProductionAppId` 或生產的 rig 讀取 `repair`、`equipment`、`care`、`part`、`quality` 模組或 `"quality.…"`、`"repair.…"`、`"equipment.…"`、`"care.…"` 符號的寫法，逐筆改到新積木包或刪除，結果列在交付說明。`AppTemplateKindTests.cs:414-420` 改用 `event-registration` 當內建範本；`AppCatalogChecksTests.cs:178` 改成 `design-case`、`event-registration`；`AppsApiTests.cs:88` 改成新清單。（拍板：待實作）
 - TD-05 **Demo 寫主檔貢獻欄位**：`EquipmentCareScenario` 回寫設備的上次保養日與運轉時數，寫的是設備保養貢獻在主檔上的欄位，符號是 `equipment/equipment.lastCareDate`，要用設備保養的 `DemoContext` 解析（貢獻欄位只在貢獻者的符號空間內可用，共用主檔 §4.4）。比照 `EquipmentCareScenario` 現在寫往來對象 `creditLevel` 的做法（`MasterScenario.PartnerSymbol`）。（拍板：待實作）
 
 ## 逐欄比對
@@ -440,14 +461,15 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 - 存檔成功，詳情頁品項顯示 A-100 六角螺絲，批號或單號「L-0611」
 - 篩選結果包含這一筆
 
-### PB4-17 生產不再有設備、報修、保養、品質異常（D-12） [api]
+### PB4-17 生產不再有設備、報修、保養、品質異常（D-12、D-12a、D-12b） [api]
 #### 前置條件
 - 空的測試資料庫，只開啟生產
 #### 步驟
 1. 讀生產的模組清單與群組
 #### 預期
 - 模組只有工令、製程、報工、工序；沒有 `mes-` 或 `maint-`、`quality-` 開頭的模組
-- 群組沒有「設備」；有「品保」
+- 群組沒有「設備」「生產業務」「生產業務主管」；有「品保」「生產查詢」
+- 主檔「往來對象」沒有開啟（生產只依賴品項）
 
 ### PB4-18 設計案範本不提供更新（D-13） [api]
 #### 前置條件
@@ -499,7 +521,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 #### 步驟
 1. 依序預覽開啟設備保養、品質管理、設計案、生產
 #### 預期
-- 建議新建的群組名稱：設備管理員（主檔）、設備保養人員、設備報修人員；品質管理人員、品質管理回報、品質管理查詢；設計案業務、設計案主管、設計案設計人員；生產照 pb2，沒有「設備」
+- 建議新建的群組名稱：設備管理員（主檔）、設備保養人員、設備報修人員；品質管理人員、品質管理回報、品質管理查詢；設計案業務、設計案主管、設計案設計人員；生產有「生產查詢」，沒有「設備」「生產業務」「生產業務主管」
 - 四個都照「新建」開啟時沒有「已有同名的群組」錯誤
 
 ### PB4-24 舊代號不在目錄（D-01） [api]
@@ -519,7 +541,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 3. 讀 E-3
 #### 預期
 - 步驟 1 設備主檔自動開啟，E-3 有「資產」區塊，值存進去
-- 步驟 2 回 409「欄位屬於已關閉的應用程式『資產測試』」（共用主檔 §7 凍結）
+- 步驟 2 回 409「欄位「取得成本」屬於已關閉的積木包「資產測試」，不能修改」（共用主檔 §7 凍結）
 - 步驟 3 取得日期 2026-01-15、取得成本 48000
 
 ### PB4-26 關閉設備保養後保養區塊唯讀保留（D-04） [api]
@@ -532,7 +554,7 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 #### 預期
 - 設備主檔仍開啟（`tpl-asset` 還在用）
 - 步驟 2 上次保養日 2026-11-01
-- 步驟 3 回 409「欄位屬於已關閉的應用程式『設備保養』」，值仍是 2026-11-01
+- 步驟 3 回 409「欄位「上次保養日」屬於已關閉的積木包「設備保養」，不能修改」，值仍是 2026-11-01
 
 ### PB4-27 更新頁示範搬到採購單（D-17） [ui]
 #### 前置條件
@@ -554,6 +576,18 @@ pb0（品項共用主檔）正在 `../formwright-pb0` 實作，pb1、pb2、pb3 �
 #### 預期
 - 設備清單看得到 Demo 的設備，其中一台「啟用」是否；詳情頁有「設備保養」區塊，沒有「編輯」「刪除」按鈕（報修人員對設備唯讀）
 - 嚴重度只有輕微、一般，沒有重大
+
+### PB4-29 銷售查詢讀得到訂單的客戶、聯絡人、品項（D-12b） [api]
+#### 前置條件
+- 空的測試資料庫，開啟銷售與生產；訂單 SO-D（客戶晨曦機械、聯絡人王小明、一列品項 A-100）；使用者 V 只屬於銷售的 `viewer`
+#### 步驟
+1. 以 V 讀 SO-D 與它的明細
+2. 以 V 讀品項 A-100
+3. 以 V 改 SO-D 的客戶
+#### 預期
+- 步驟 1 客戶顯示「晨曦機械」、聯絡人「王小明」、明細品項 A-100，都不是「看不到」
+- 步驟 2 讀得到，參考售價、成本隱藏（品項不看價）
+- 步驟 3 回 403
 
 ## ERP 對照
 
@@ -613,12 +647,14 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼與文件的理�
 9. D-13：設計案範本放在「設計」分區，群組加「設計案」前綴。
 10. D-15：報修、保養、品質異常不補狀態機。
 11. D-10 延伸（未分流）：品質異常加「往來對象」參照（選填）。
+12. D-12a（顧問 decided，2026-11-30）：生產的「生產業務」「生產業務主管」合成「生產查詢」；Demo 替業務主管補工令唯讀。
+13. D-12b（escalate，2026-11-30）：生產拿掉往來對象依賴；銷售查詢補往來對象、聯絡人、品項唯讀（放寬權限；聯絡人、品項是主控延伸）。
 
 ## 留給 builder
 
 **影響範圍與檔案：**
 
-- 積木包：新增 `backend/apps/equipment.app.json`（主檔）、`maintenance.app.json`、`quality.app.json`、`design-case.app.json`（範本）；刪除 `quality-inspection.app.json`；`production.app.json` 拿掉五個模組、欄位存取、選項範圍、`maint` 群組，改整合 `fromSales`；`crm.app.json` 拿掉設計案、設計圖、狀態機、簽核流程、三條任務規則、四條欄位存取、`designer` 群組與它在往來對象貢獻的權限；`event-registration.app.json` 升格式與版號、報表名稱四語；`app.schema.json` 不需改（沒有新鍵）。
+- 積木包：`sales.app.json` 對往來對象、聯絡人、品項（含款式）的貢獻加 `viewer` 唯讀、升 1.2.0（D-12b）；新增 `backend/apps/equipment.app.json`（主檔）、`maintenance.app.json`、`quality.app.json`、`design-case.app.json`（範本）；刪除 `quality-inspection.app.json`；`production.app.json` 拿掉五個模組、欄位存取、選項範圍、`maint` 群組，改整合 `fromSales`；`crm.app.json` 拿掉設計案、設計圖、狀態機、簽核流程、三條任務規則、四條欄位存取、`designer` 群組與它在往來對象貢獻的權限；`event-registration.app.json` 升格式與版號、報表名稱四語；`app.schema.json` 不需改（沒有新鍵）。
 - Demo：`DemoService/DemoCatalog.cs`、`DemoStructure.cs`（群組對應、開啟順序、`DemoContext`）、`DemoOldCrm.cs`（D-17，加推導舊版採購）、`Scenarios/EquipmentCareScenario.cs`、`RepairScenario.cs`、`QualityScenario.cs`、`QualityInspectionScenario.cs`、`DesignCaseScenario.cs`、`DemoDrawings.cs`、`DemoApprovalSteps.cs`。改種子前照 `.claude/rules/backend.md` 先 grep 既有斷言。
 - 測試：TD-04 的 grep 清單與三個斷言內建清單的測試；現況盤點列的 18 個測試檔改新代號；新增 PB4-25 的測試專用範本（放測試專案，不進 `backend/apps/`）。
 - 文件：`docs/manual.md`（§6.7、§10、§18、§22）、`site/index.html`、`README.md`、`README.en.md`、`CONTRIBUTING.md`。
@@ -634,7 +670,7 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼與文件的理�
 
 **測試切法：**
 
-- 整合（`dotnet test` 對應類別）：積木包目錄與開啟（PB4-01、17、23、24 的後端部分）；開關組合（PB4-02、08、11，比照 `AppCombinationTests`）；設備主檔與貢獻（PB4-02、07、25、26）；品質管理權限（PB4-13、14）；設計案範本（PB4-18、19，改 `CrmDesignCaseAppTests`、`DesignCaseFlowTests`）；格式（PB4-22）。
+- 整合（`dotnet test` 對應類別）：積木包目錄與開啟（PB4-01、17、23、24 的後端部分）；開關組合（PB4-02、08、11，比照 `AppCombinationTests`）；設備主檔與貢獻（PB4-02、07、25、26）；品質管理權限（PB4-13、14）；銷售查詢讀主檔（PB4-29）；設計案範本（PB4-18、19，改 `CrmDesignCaseAppTests`、`DesignCaseFlowTests`）；格式（PB4-22）。
 - 端到端（`formwright-demo-verify`，390、820、1366、1920 四種寬度）：PB4-01、03、04、05、06、09、10、12、15、16、20、21、27、28。
 - 官網：本機開 `site/index.html` 看四種寬度與淺色、深色主題，新卡片排版不破。
 - 標 `[api]` 的案例由上面的整合測試涵蓋，qa-verify 不執行。

@@ -1,6 +1,6 @@
 # Formwright ERP 功能總清單
 
-依據 origin/main a053a30b，2026-11-11。總計：完成 187／共 289（另有 22 項決定不做）；進行中 1、已規劃 69、構想 32；待確認 0 項。更新於 2026-11-30。
+依據 origin/main a053a30b，2026-11-11。總計：完成 187／共 289（另有 22 項決定不做）；進行中 4、已規劃 66、構想 32；待確認 0 項。更新於 2026-11-30。
 
 範圍只含 Formwright ERP 的功能（核心平台與各應用程式）；產品內建的維運能力（觀測、事件中心、告警、廠商維運中心與維運 agent）也是產品功能，列在「核心平台：維運與監控」；不含部署流程與開發流程。`[x]` 已完成（行尾括號內灰底是完成日（`YYYY/MM/DD`），取打勾那天；清單 2026/11/11 建立時已完成的記建立日）、`[ ] 🚧` 進行中、`[ ] 📋` 已規劃（有設計或已排進 roadmap 工作段）、`[ ] 💡` 構想（只討論過，還沒設計）、`[-]` 決定不做。部分完成的項目算未完成，說明寫「部分：已有 X，缺 Y」。
 
@@ -143,9 +143,9 @@
 - [x] 銷售積木包（段 pb2） — 報價與訂單只留一份，客戶開發與生產都不再自帶；商機轉報價、工令參照來源訂單經整合；只開生產時工令手動開；見 [pb2 設計](superpowers/specs/2026-11-29-pb2-sales-package-design.md)（`2026/11/30`）
 - [x] 積木包改用一般名稱（段 pb3） — CRM 改叫客戶開發、MES 改叫生產、進銷存拆成採購與庫存（pb3），各語系都不用專有名詞；客戶開發、生產已在 pb2 改好（2026/11/30），剩 pb3 的採購與庫存；見 [pb2 設計](superpowers/specs/2026-11-29-pb2-sales-package-design.md)（`2026/11/30`）
 - [x] 採購積木包（段 pb3） — 採購單從進銷存拆出，進銷存改名庫存；採購轉進貨、訂單轉出貨經整合，只轉實物列；出貨只歸庫存，生產不再有出貨單；見 [pb3 設計](superpowers/specs/2026-11-29-pb3-purchase-inventory-design.md)（`2026/11/30`）
-- [ ] 📋 設備保養積木包（段 pb4） — 設備報修與保養紀錄從生產拆出，設備升成共用主檔；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
-- [ ] 📋 品質管理積木包（段 pb4） — 品質異常與品質檢驗合成一個正式積木包，可參照工令與訂單；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
-- [ ] 📋 設計案範本（段 pb4） — 設計案從客戶開發移出，改成範本；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
+- [ ] 🚧 設備保養積木包（段 pb4） — 設備報修與保養紀錄從生產拆出，設備升成共用主檔；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
+- [ ] 🚧 品質管理積木包（段 pb4） — 品質異常與品質檢驗合成一個正式積木包，可參照工令與訂單；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
+- [ ] 🚧 設計案範本（段 pb4） — 設計案從客戶開發移出，改成範本；見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md)
 
 ## 單據流
 
