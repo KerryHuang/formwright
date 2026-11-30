@@ -296,6 +296,32 @@ public class AppUpgradeCodedTests : IDisposable
         await ApplyOkAsync(preview, ["event:uc-mark"]);
     }
 
+    /// <summary>#98（使用者 2026-11-24 裁決）：firedEffect 的 detail 是效果名稱、列出全部命中的效果，照請求語系。</summary>
+    [Fact]
+    public async Task FiredEffect_DetailNamesEveryHitEffect()
+    {
+        static void TwoEffects(JsonObject p) => Named(p, "events", "uc-mark")["effects"]!.AsArray().Add(JsonNode.Parse("""
+            { "code": "log2", "kind": "create", "target": "memo", "set": [ { "to": "memo.docNo", "from": { "side": "header", "field": "ord.no" } } ] }
+            """));
+        await OpenAsync(TwoEffects);
+        Fact("uc-mark", "log");
+        Fact("uc-mark", "log2");
+        await NewVersionAsync(p =>
+        {
+            Named(p, "events", "uc-mark")["effects"]![0]!["code"] = "log-v2";
+            Named(p, "events", "uc-mark")["effects"]![1]!["code"] = "log2-v2";
+        }, customize: TwoEffects);
+        var memo = Module(V1(), "memo")["name"]!["zh-TW"]!.GetValue<string>();
+
+        var item = Item(await PreviewAsync(), "event:uc-mark");
+        Reason(item).Should().Be("firedEffect");
+        item.GetProperty("detail").GetString().Should().Be($"新增「{memo}」記錄（效果 log）、新增「{memo}」記錄（效果 log2）");
+
+        _rig.Admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        Item(await PreviewAsync(), "event:uc-mark").GetProperty("detail").GetString()
+            .Should().Contain("(effect log)").And.Contain("(effect log2)").And.StartWith("create ");
+    }
+
     // ---- A35、A38：分錄 ----
 
     [Fact]
@@ -789,7 +815,7 @@ public class AppUpgradeCodedTests : IDisposable
         await NewVersionAsync(p => Named(p, "events", "uc-mark")["effects"]![0]!["each"] = "ord-line");
         var item = Item(await PreviewAsync(), "event:uc-mark");
         Reason(item).Should().Be("firedEffect");
-        item.GetProperty("detail").GetString().Should().Be("log");
+        item.GetProperty("detail").GetString().Should().EndWith("（效果 log）");
     }
 
     private static void SecondSheet(JsonObject p) => p["printTemplates"]!.AsArray().Add(JsonNode.Parse("""

@@ -388,5 +388,17 @@
     "en-US": "Each language of the notification template cannot exceed {0} characters",
     "th": "ข้อความเทมเพลตแต่ละภาษาต้องไม่เกิน {0} อักขระ",
     "vi": "Mỗi ngôn ngữ của mẫu thông báo không quá {0} ký tự"
+  },
+  "UpgradeEffectCreate": {
+    "zh-TW": "新增「{0}」記錄（效果 {1}）",
+    "en-US": "create \"{0}\" records (effect {1})",
+    "th": "สร้างระเบียน \"{0}\" (ผลลัพธ์ {1})",
+    "vi": "tạo bản ghi \"{0}\" (hiệu ứng {1})"
+  },
+  "UpgradeEffectReverse": {
+    "zh-TW": "沖銷「{0}」記錄（效果 {1}）",
+    "en-US": "reverse \"{0}\" records (effect {1})",
+    "th": "หักล้างระเบียน \"{0}\" (ผลลัพธ์ {1})",
+    "vi": "đảo bản ghi \"{0}\" (hiệu ứng {1})"
   }
 }

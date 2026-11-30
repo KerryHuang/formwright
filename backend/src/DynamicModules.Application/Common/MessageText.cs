@@ -245,6 +245,7 @@ public static class MessageText
         // approval-pick-candidates
         ApprovalPickCandidatesStillRequired = nameof(ApprovalPickCandidatesStillRequired),
         // 套件更新預覽的原因 detail（#100）：流程驗證器與整合調和回的繁中字面值，由 UpgradeDetailText 對回這些鍵
+        UpgradeEffectCreate = nameof(UpgradeEffectCreate), UpgradeEffectReverse = nameof(UpgradeEffectReverse),
         UpgradeDetailSeparator = nameof(UpgradeDetailSeparator),
         UpgradeDetailFlowOther = nameof(UpgradeDetailFlowOther),
         UpgradeDetailIntegrationOther = nameof(UpgradeDetailIntegrationOther),
@@ -1410,6 +1411,12 @@ public static class MessageText
         [ApprovalTemplateLengthLimit] = ("通知範本每個語系的文字不能超過 {0} 字", "Each language of the notification template cannot exceed {0} characters",
             "ข้อความเทมเพลตแต่ละภาษาต้องไม่เกิน {0} อักขระ",
             "Mỗi ngôn ngữ của mẫu thông báo không quá {0} ký tự"),
+        [UpgradeEffectCreate] = ("新增「{0}」記錄（效果 {1}）", "create \"{0}\" records (effect {1})",
+            "สร้างระเบียน \"{0}\" (ผลลัพธ์ {1})",
+            "tạo bản ghi \"{0}\" (hiệu ứng {1})"),
+        [UpgradeEffectReverse] = ("沖銷「{0}」記錄（效果 {1}）", "reverse \"{0}\" records (effect {1})",
+            "หักล้างระเบียน \"{0}\" (ผลลัพธ์ {1})",
+            "đảo bản ghi \"{0}\" (hiệu ứng {1})"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>
