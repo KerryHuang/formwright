@@ -763,7 +763,12 @@
      ],
      "active": true,
      "options": [],
-     "message": null,
+     "message": {
+      "zh-TW": "判定方式是數值時，單位必填",
+      "en-US": "Unit is required when the judgment method is numeric",
+      "th": "ต้องระบุหน่วยเมื่อวิธีการตัดสินเป็นตัวเลข",
+      "vi": "Phải nhập đơn vị khi phương pháp đánh giá là số liệu"
+     },
      "condition": {
       "field": "judgeType",
       "op": "eq",
@@ -1070,7 +1075,12 @@
      ],
      "active": true,
      "options": [],
-     "message": null,
+     "message": {
+      "zh-TW": "結果是不合格或特採時，處置說明必填",
+      "en-US": "Disposition is required when the result is fail or concession",
+      "th": "ต้องระบุคำอธิบายการจัดการเมื่อผลลัพธ์เป็นไม่ผ่านหรือยอมรับพิเศษ",
+      "vi": "Phải nhập mô tả xử lý khi kết quả là không đạt hoặc chấp nhận đặc biệt"
+     },
      "condition": {
       "any": [
        {

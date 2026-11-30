@@ -316,10 +316,8 @@ public class QualityPackageTests : IDisposable
 
         var res = await InspectionAsync("成品", "不合格");
         var body = await R.OkAsync(res, HttpStatusCode.BadRequest);
-        // ⚠️ 計畫寫的是積木包規則訊息「結果是不合格或特採時，處置說明必填」，但核心的必填規則不用規則自己的訊息
-        // （RecordValueProcessor 一律回 MessageText.Required，前端 rule-engine 也只對驗證規則用訊息），現行回應寫死進斷言，待主控裁決
         body.GetProperty("errors").GetProperty(k["處置說明"]).EnumerateArray().Select(e => e.GetString())
-            .Should().Equal("此欄位必填");
+            .Should().Equal("結果是不合格或特採時，處置說明必填");
         body.GetProperty("errors").EnumerateObject().Select(e => e.Name).Should().ContainSingle();
 
         await R.OkAsync(await InspectionAsync("成品", "不合格", new() { ["處置說明"] = "整批重工" }));
@@ -352,8 +350,42 @@ public class QualityPackageTests : IDisposable
             values = new Dictionary<string, object> { [k["名稱"]] = "外徑", [k["判定方式"]] = await _rig.OptionAsync(InspItem, "判定方式", "數值") }
         });
         numeric.StatusCode.Should().Be(HttpStatusCode.BadRequest, await TextOf(numeric));
-        (await TextOf(numeric)).Should().Contain(k["單位"]);
+        (await R.OkAsync(numeric, HttpStatusCode.BadRequest)).GetProperty("errors").GetProperty(k["單位"])[0].GetString()
+            .Should().Be("判定方式是數值時，單位必填");
         await InspItemAsync("外觀", "目視");
+    }
+
+    [Fact]
+    public async Task Open_And_Export_KeepRequiredRuleMessages()
+    {
+        // #181 RRM-10：開啟寫進資料庫、匯出帶回與套件原文相同的四語訊息
+        await _rig.OpenAsync("quality");
+        foreach (var (module, zh) in new[] { (Inspection, "結果是不合格或特採時，處置說明必填"), (InspItem, "判定方式是數值時，單位必填") })
+        {
+            var rules = await R.OkAsync(await Admin.GetAsync($"{Base}/modules/{module}/rules"), HttpStatusCode.OK);
+            var message = rules.EnumerateArray()
+                .Where(r => r.GetProperty("kind").GetString() == "required" && r.TryGetProperty("message", out _))
+                .Should().ContainSingle().Subject.GetProperty("message");
+            message.GetProperty("zh-TW").GetString().Should().Be(zh);
+            message.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("zh-TW", "en-US", "th", "vi");
+        }
+
+        var export = JsonNode.Parse(await (await Admin.GetAsync($"{R.Apps}/quality/export")).Content.ReadAsStringAsync())!;
+        var source = JsonNode.Parse(await File.ReadAllTextAsync(SourcePackagePath()))!;
+        List<string> Messages(JsonNode package) => [.. package["modules"]!.AsArray()
+            .SelectMany(m => m!["rules"]?.AsArray().ToList() ?? [])
+            .Where(r => (string)r!["kind"]! == "required" && r["message"] is not null)
+            .Select(r => JsonSerializer.Serialize(r!["message"]!.AsObject().OrderBy(p => p.Key, StringComparer.Ordinal).ToDictionary(p => p.Key, p => (string)p.Value!)))
+            .Order(StringComparer.Ordinal)];
+        Messages(source).Should().HaveCount(2);
+        Messages(export).Should().Equal(Messages(source));
+    }
+
+    private static string SourcePackagePath()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "apps", "quality.app.json"))) dir = dir.Parent;
+        return Path.Combine(dir?.FullName ?? throw new FileNotFoundException("找不到 apps/quality.app.json"), "apps", "quality.app.json");
     }
 
     [Fact]
