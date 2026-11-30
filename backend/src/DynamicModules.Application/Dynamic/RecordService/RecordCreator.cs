@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.References;
@@ -42,6 +43,7 @@ public class RecordCreator(
             module, filled, null, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, allRollups, systemKeys: systemKeys);
         await refs.AddParentErrorsAsync(module, result.values, null, perms, null, result.errors, ct, copiedAsIs);
         foreach (var (key, messages) in await workflow.CheckAsync(module, null, result.values, ct)) result.errors[key] = messages;
+        CopiedHidden.MaskErrors(result.errors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         return result;
     }
 

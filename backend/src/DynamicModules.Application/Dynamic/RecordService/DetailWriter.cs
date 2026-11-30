@@ -190,6 +190,7 @@ public class DetailWriter(
                 : null);
         await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct,
             mirrors ? row.SystemKeys : null);
+        CopiedHidden.MaskErrors(rowErrors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         set.Changes.Add(new DetailRowChange(record, previous, values));
         return false;

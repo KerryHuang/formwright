@@ -6,6 +6,7 @@ using System.Text.Json;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Mcp;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using DynamicModules.WebAPITests.Dynamic.Mcp;
 using FluentAssertions;
@@ -485,6 +486,19 @@ public class ParentFilterSaveTests : IDisposable
         stored.GetProperty(await _rig.Key("pick-order", "客戶")).GetInt64().Should().Be(_alpha);
     }
 
+    /// <summary>明細模組的動作權限沿用表頭，這裡只能設欄位隱藏。</summary>
+    private async Task HideRowField(string label)
+    {
+        var salesId = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-row/permissions", new
+        {
+            groups = Array.Empty<object>(), users = Array.Empty<object>(),
+            fields = new[] { new { fieldId = await _rig.Id("pick-row", label), groupId = salesId, access = "hidden" } },
+            options = Array.Empty<object>()
+        }));
+    }
+
     /// <summary>#172：看不到的明細欄位同樣照抄、回應不帶。</summary>
     [Fact]
     public async Task Reversal_CopiesAHiddenDetailField()
@@ -496,15 +510,7 @@ public class ParentFilterSaveTests : IDisposable
         await Is(HttpStatusCode.Created, created);
         var order = (await JsonOf(created)).GetProperty("id").GetInt64();
         var sales = await Sales("pick-order");
-        // 明細模組的動作權限沿用表頭，這裡只能設欄位隱藏
-        var salesId = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/groups"))).EnumerateArray()
-            .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
-        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-row/permissions", new
-        {
-            groups = Array.Empty<object>(), users = Array.Empty<object>(),
-            fields = new[] { new { fieldId = await _rig.Id("pick-row", "收件人"), groupId = salesId, access = "hidden" } },
-            options = Array.Empty<object>()
-        }));
+        await HideRowField("收件人");
 
         var reversed = await Reverse(sales, order);
 
@@ -564,6 +570,80 @@ public class ParentFilterSaveTests : IDisposable
         await Is(HttpStatusCode.Created, reversed);
         var stored = await StoredValues((await JsonOf(reversed)).GetProperty("id").GetInt64());
         stored.GetProperty(level.Key).GetString().Should().Be($"opt_{option}");
+    }
+
+    private const string HiddenCopyFailed = "有欄位和本單目前的資料不符，無法存檔，請聯絡系統管理員";
+
+    private async Task Configure(long fieldId, Func<FieldConfig, FieldConfig> change)
+    {
+        using var scope = _rig.App.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var field = db.Set<Field>().Single(f => f.Id == fieldId);
+        field.Config = change(field.Config);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>#172：看不到的照抄欄位驗證失敗時，錯誤掛整筆紀錄、訊息不帶欄名，不透露是哪個欄位。</summary>
+    [Theory]
+    [InlineData("備註")] // 照抄值超過後來縮短的長度上限
+    [InlineData("客戶")] // 上層過濾用到的欄位空白照抄，後來改成必填
+    [InlineData("收件人")] // 明細：同一條路徑，錯誤掛在那一列
+    public async Task Reversal_InvalidHiddenCopy_DoesNotNameTheField(string label)
+    {
+        await Seed();
+        await SetOrderLedger();
+        var onRow = label == "收件人";
+        var values = await _rig.Order("分錄", label == "客戶" ? null : _alpha, null);
+        values[await _rig.Key("pick-order", "備註")] = "內部備註";
+        var note = await _rig.Key("pick-row", "品項說明");
+        var created = await _rig.Post("pick-order", values, onRow
+            ? new Dictionary<string, object> { ["pick-row"] = new[] { new { values = new Dictionary<string, object?> { [note] = "明細內容" } } } }
+            : null);
+        await Is(HttpStatusCode.Created, created);
+        var order = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var sales = await Sales("pick-order", onRow ? [] : [label]);
+        if (onRow) await HideRowField(label);
+        await Configure(await _rig.Id(onRow ? "pick-row" : "pick-order", label),
+            c => label == "備註" ? c with { MaxLength = 2 } : c with { Required = true });
+
+        var res = await Reverse(sales, order);
+
+        var errors = await BlockedWithout(res, label);
+        var key = onRow ? "details.pick-row[0]._record" : "_record";
+        errors.Should().ContainSingle().Which.Key.Should().Be(key);
+        errors[key].Should().Equal(HiddenCopyFailed);
+        (await Count("pick-order")).Should().Be(1);
+    }
+
+    /// <summary>非上層過濾的欄位原紀錄空白時不照抄，隱藏的人不受後來加上的必填影響。</summary>
+    [Fact]
+    public async Task Reversal_ABlankHiddenFieldLaterRequired_StillReverses()
+    {
+        await Seed();
+        await SetOrderLedger();
+        var order = await _rig.Create("pick-order", await _rig.Order("分錄", _alpha, _a1));
+        var sales = await Sales("pick-order", "備註");
+        await Configure(await _rig.Id("pick-order", "備註"), c => c with { Required = true });
+
+        await Is(HttpStatusCode.Created, await Reverse(sales, order));
+    }
+
+    /// <summary>#172 的放行只限看不到的欄位：看得到客戶、讀不到客戶模組的人照舊擋在客戶欄。</summary>
+    [Fact]
+    public async Task Reversal_AVisibleReference_WhoseTargetTheOperatorCannotRead_IsStillRejected()
+    {
+        await Seed();
+        await SetOrderLedger();
+        var order = await _rig.Create("pick-order", await _rig.Order("分錄", _alpha, null));
+        await _rig.GrantSales("pick-person");
+        await _rig.GrantSales("pick-order");
+        var sales = _rig.App.AsUser("sales01");
+        (await sales.GetAsync($"{Base}/records/{_alpha}")).StatusCode.Should().NotBe(HttpStatusCode.OK);
+
+        var errors = await Errors(await Reverse(sales, order));
+
+        errors.Should().ContainKey(await _rig.Key("pick-order", "客戶"));
+        (await Count("pick-order")).Should().Be(1);
     }
 
     /// <summary>原分錄的上層本來就空白（過濾設定之前存的舊資料）：照原樣複製，沖得掉。</summary>
