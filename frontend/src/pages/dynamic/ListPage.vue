@@ -13,15 +13,15 @@ import { countConditions, pruneCondition, serializeFilter } from 'src/domain/dyn
 import type { ApprovalListFilter } from 'src/domain/dynamic/approval-types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import type { ConditionNode, DynamicRecord, FieldType, I18nText, ListView, PagedResponse, ViewSort } from 'src/domain/dynamic/types';
-import { referenceView } from 'src/presentation/dynamic/reference-display';
+import { listColumnFields } from 'src/domain/dynamic/list-columns';
+import type { ConditionNode, DynamicRecord, I18nText, ListView, PagedResponse, ViewSort } from 'src/domain/dynamic/types';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import { statusChipOf } from 'src/presentation/dynamic/status-chip';
 import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
-import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import ColumnChooser from 'src/presentation/dynamic/list/ColumnChooser.vue';
 import ExportMenu from 'src/presentation/dynamic/list/ExportMenu.vue';
+import { cardColumnsOf, cellClass, fieldColumn } from 'src/presentation/dynamic/list/field-column';
 import FilterPanel from 'src/presentation/dynamic/list/FilterPanel.vue';
 import ImportDialog from 'src/presentation/dynamic/list/ImportDialog.vue';
 import SortEditor from 'src/presentation/dynamic/list/SortEditor.vue';
@@ -74,7 +74,7 @@ const recordsQuery = usePagedRecords(moduleKey, state, initialized);
 
 const allFields = computed(() => schema.value?.blocks.flatMap((b) => b.fields) ?? []);
 const defaultColumns = computed(() =>
-  allFields.value.filter((f) => f.config.showInList && f.key !== schema.value?.titleFieldKey).map((f) => f.id));
+  schema.value ? listColumnFields(schema.value, [schema.value.titleFieldKey]).map((f) => f.id) : []);
 const effectiveColumns = computed(() => {
   const ids = (columnIds.value ?? []).filter((id) => allFields.value.some((f) => f.id === id && f.key !== schema.value?.titleFieldKey));
   return ids.length ? columnIds.value! : defaultColumns.value;
@@ -133,9 +133,6 @@ function notifyViewError(e: unknown) {
   else notifyApiError(e);
 }
 
-/** 單號欄掛 code（各風格都用等寬字）；數值欄掛 cell-code：指令台風格用等寬字對齊，其他風格不受影響。 */
-const CODE_TYPES = new Set<FieldType>(['integer', 'decimal', 'currency', 'percent', 'rollup', 'formula']);
-const cellClass = (type: FieldType) => (type === 'autonumber' ? 'code' : CODE_TYPES.has(type) ? 'cell-code' : undefined);
 const codeTitle = computed(() => !!schema.value && isCodeTitle(schema.value));
 
 const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
@@ -155,11 +152,7 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
       align: title && isNumericField(title) ? 'right' as const : 'left' as const, sortable: title?.config.isSortable,
       field: (r: DynamicRecord) => r.title, classes: codeTitle.value ? 'code' : title && cellClass(title.type) === 'cell-code' ? 'cell-code' : undefined,
     }] : []),
-    ...listed.map<QTableColumn<DynamicRecord>>((f) => ({
-      name: f.key, label: resolveI18n(f.label, locale.value), align: isNumericField(f) ? 'right' : 'left', sortable: f.config.isSortable,
-      classes: cellClass(f.type),
-      field: (r) => (f.type === 'reference' && referenceView(r, f, t)?.text) || fieldTypeRegistry[f.type].format(r.values[f.key], f, locale.value),
-    })),
+    ...listed.map((f) => fieldColumn(f, t, locale.value)),
     {
       name: 'modifiedTime', label: t('dynamic.modifiedTime'), align: 'left',
       field: (r) => date.formatDate(new Date(r.modifiedTime), 'YYYY-MM-DD HH:mm'),
@@ -171,13 +164,6 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
 const urlColumns = computed(() => new Set(allFields.value
   .filter((f) => f.type === 'url' && f.key !== schema.value?.titleFieldKey).map((f) => f.key)));
 
-/** 手機卡片：標題列放記錄標題與流程狀態，其餘欄以欄名／值排在下面（空值不顯示）。 */
-type CardColumn = { name: string; label: string; value: unknown; classes?: unknown };
-const cardColumns = (cols: CardColumn[]) => {
-  const s = schema.value;
-  const inHeader = new Set(['title', s?.titleFieldKey, s?.workflow?.statusFieldKey]);
-  return cols.filter((c) => !inHeader.has(c.name) && c.value !== '');
-};
 /** 狀態欄不在目前顯示的欄裡也要出現在卡片上，所以直接從記錄值取。 */
 const statusChip = (row: DynamicRecord) => statusChipOf(schema.value, row.values, locale.value);
 
@@ -343,7 +329,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
                 </div>
               </q-card-section>
               <q-list dense data-testid="record-card-fields">
-                <q-item v-for="c in cardColumns(cols)" :key="c.name">
+                <q-item v-for="c in cardColumnsOf(cols, schema)" :key="c.name">
                   <q-item-section>
                     <q-item-label caption>{{ c.label }}</q-item-label>
                     <q-item-label :class="c.classes" style="overflow-wrap: anywhere">
