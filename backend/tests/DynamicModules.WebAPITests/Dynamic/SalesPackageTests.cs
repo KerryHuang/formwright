@@ -54,7 +54,22 @@ public class SalesPackageTests : IDisposable
         sales.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should()
             .BeEquivalentTo(["sales-quote", "sales-quote-line", "sales-order", "sales-order-line"]);
         var menu = (await JsonOf(await Admin.GetAsync($"{Base}/menu"))).EnumerateArray().Select(i => i.GetProperty("key").GetString()).ToList();
-        menu.Should().Contain([R.Quote, R.Order]).And.NotContain(k => k!.StartsWith("crm-") || k.StartsWith("mes-"));
+        menu.Should().Contain([R.Quote, R.Order]);
+    }
+
+    [Fact]
+    public async Task CrmSalesProduction_MenuHasOneQuoteAndOneOrder()
+    {
+        // PB2-02：三個積木包全開，業務的選單只有一個報價單、一個訂單（名稱不重複，前端就不顯示所屬積木包的小字）
+        foreach (var id in new[] { "crm", "sales", "production" }) await _rig.OpenAsync(id);
+
+        var menu = (await R.OkAsync(await _app.AsUser("sales01").GetAsync($"{Base}/menu"), HttpStatusCode.OK)).EnumerateArray().ToList();
+
+        foreach (var (name, key) in new[] { ("報價單", R.Quote), ("訂單", R.Order) })
+        {
+            var item = menu.Where(i => i.GetProperty("name").GetProperty("zh-TW").GetString() == name).Should().ContainSingle(name).Subject;
+            item.GetProperty("key").GetString().Should().Be(key);
+        }
     }
 
     [Fact]

@@ -71,7 +71,7 @@ public class SalesIntegrationTests : IDisposable
     {
         // Review Focus 2：整合不代授權限
         var (_, opp) = await CrmAndSalesAsync();
-        _rig.SetPrivilege(R.Opportunity, "sales", p => { p!.CanRead = false; p.CanAdd = false; });
+        await _rig.RevokeAsync(R.Opportunity, "sales", "read", "add");
 
         var res = await _app.AsUser("sales01").PostAsJsonAsync(R.ConvertUrl(opp, R.OppToQuote), new { });
 
@@ -83,7 +83,7 @@ public class SalesIntegrationTests : IDisposable
     {
         // Review Focus 2
         var (_, opp) = await CrmAndSalesAsync();
-        _rig.SetPrivilege(R.Quote, "sales", p => p!.CanAdd = false);
+        await _rig.RevokeAsync(R.Quote, "sales", "add");
 
         var res = await _app.AsUser("sales01").PostAsJsonAsync(R.ConvertUrl(opp, R.OppToQuote), new { });
 

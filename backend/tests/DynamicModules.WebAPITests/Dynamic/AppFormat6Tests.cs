@@ -148,22 +148,30 @@ public class AppFormat6Tests
     [InlineData("en-US")]
     [InlineData("th")]
     [InlineData("vi")]
-    public async Task KindAndIntegrationErrors_AreLocalized(string locale)
+    public async Task KindError_IsLocalized(string locale) =>
+        await ImportErrorIsLocalizedAsync(AppTestPackagesTemplate.Template("tpl-a", kind: "tmpl"), locale,
+            "manifest.kind: must be app, master or template");
+
+    /// <summary>PB2-24：範本積木包帶整合的錯誤。</summary>
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("th")]
+    [InlineData("vi")]
+    public async Task TemplateIntegrationError_IsLocalized(string locale) =>
+        await ImportErrorIsLocalizedAsync(AppTestPackagesTemplate.Template("tpl-a", withApp: "app-b"), locale,
+            "integrations: a template pack cannot contain integrations");
+
+    private static async Task ImportErrorIsLocalizedAsync(string json, string locale, string english)
     {
         using var app = new TestApp();
-        var admin = app.AsUser();
-        foreach (var json in new[] { AppTestPackagesTemplate.Template("tpl-a", kind: "tmpl"), AppTestPackagesTemplate.Template("tpl-a", withApp: "app-b") })
-        {
-            var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/apps/packages/import") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
-            req.Headers.Add("X-Locale", locale);
-            var res = await admin.SendAsync(req);
-            res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-            var package = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("errors").GetProperty("package")
-                .EnumerateArray().Select(e => e.GetString()!).ToList();
-            package.Should().NotBeEmpty().And.OnlyContain(m => !Regex.IsMatch(m, "[一-鿿]"));
-            if (locale == "en-US")
-                package.Should().Contain(m => m == "manifest.kind: must be app, master or template" || m == "integrations: a template pack cannot contain integrations");
-        }
+        var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/apps/packages/import") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        req.Headers.Add("X-Locale", locale);
+        var res = await app.AsUser().SendAsync(req);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var package = JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("errors").GetProperty("package")
+            .EnumerateArray().Select(e => e.GetString()!).ToList();
+        package.Should().NotBeEmpty().And.OnlyContain(m => !Regex.IsMatch(m, "[一-鿿]"));
+        if (locale == "en-US") package.Should().Contain(english);
     }
 
     // ---- 主檔套件的限制（§4.1） ----

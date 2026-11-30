@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -76,16 +77,28 @@ internal sealed class SalesRig(TestApp app)
         return db.Set<AppIntegration>().AsNoTracking().Single(x => x.AppId == appId && x.Code == code).Status;
     });
 
-    /// <summary>群組對模組的權限列（測試直接改資料庫，模擬管理員收回權限）。</summary>
-    public void SetPrivilege(string moduleKey, string groupKey, Action<GroupProgramPrivilege?> change) => Db(db =>
+    /// <summary>
+    /// 模擬管理員收回群組在模組上的動作權限：走權限 API（整份讀出、改指定群組的動作、整份存回），權限之後若加快取也照正式路徑失效。
+    /// 動作全部收掉的群組列整列拿掉。
+    /// </summary>
+    public async Task RevokeAsync(string moduleKey, string groupKey, params string[] actions)
     {
-        var code = db.Set<Module>().Single(m => m.Key == moduleKey).ProgramCode;
-        var groupId = db.Set<PermissionGroup>().Single(g => g.Key == groupKey).Id;
-        var row = db.Set<GroupProgramPrivilege>().SingleOrDefault(x => x.ProgramCode == code && x.GroupId == groupId);
-        change(row);
-        if (row is not null && !row.CanRead && !row.CanAdd) db.Set<GroupProgramPrivilege>().Remove(row);
-        return 0;
-    });
+        var url = $"{Base}/modules/{moduleKey}/permissions";
+        var current = JsonNode.Parse((await OkAsync(await Admin.GetAsync(url), HttpStatusCode.OK)).GetRawText())!.AsObject();
+        var groups = current["groups"]!.AsArray();
+        var groupId = GroupIds()[groupKey];
+        var row = groups.Single(g => g!["groupId"]!.GetValue<long>() == groupId)!;
+        var privileges = row["privileges"]!.AsObject();
+        foreach (var action in actions)
+        {
+            privileges[action]!.GetValue<bool>().Should().BeTrue($"收回前 {groupKey} 在 {moduleKey} 要先有 {action}，否則這個案例證明不了任何事");
+            privileges[action] = false;
+        }
+        if (privileges.All(p => !p.Value!.GetValue<bool>())) groups.Remove(row);
+        var body = new JsonObject();
+        foreach (var name in new[] { "groups", "users", "fields", "options" }) body[name] = current[name]!.DeepClone();
+        await OkAsync(await Admin.PutAsJsonAsync(url, body), HttpStatusCode.OK);
+    }
 
     public async Task<List<JsonElement>> FieldsAsync(string moduleKey) =>
         (await JsonOf(await Admin.GetAsync($"{Base}/modules/{moduleKey}"))).GetProperty("blocks").EnumerateArray()

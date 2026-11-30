@@ -103,11 +103,28 @@ public class Pb2DemoSeedTests(DemoGeneratedFixture fx)
         var mine = await fx.Records("sales-order", "sales01");
 
         mine.Should().Contain(o => DemoGeneratedFixture.Text(o, status) == draft && Ref(o, customer) == chenxi, "SO-A：晨曦機械的草稿訂單");
-        mine.Count(o => DemoGeneratedFixture.Text(o, status) == confirmed).Should().BeGreaterThanOrEqualTo(1, "SO-C：業務看得到的已確認訂單");
+        mine.Should().Contain(o => o.OwnerUserId == "sales01" && DemoGeneratedFixture.Text(o, status) == confirmed,
+            "SO-C：sales01 名下的已確認訂單");
         var all = await fx.Records("sales-order", "manager01");
-        all.Where(o => DemoGeneratedFixture.Text(o, status) == confirmed && string.IsNullOrEmpty(DemoGeneratedFixture.Text(o, reason)))
-            .Should().HaveCountGreaterThanOrEqualTo(2, "SO-B 與 SO-C 各一張");
+        var soB = all.Where(o => o.OwnerUserId != "sales01" && DemoGeneratedFixture.Text(o, status) == confirmed
+            && string.IsNullOrEmpty(DemoGeneratedFixture.Text(o, reason))).ToList();
+        soB.Should().NotBeEmpty("SO-B：主管看得到、不屬於 sales01 的已確認訂單，取消原因空白");
+        mine.Select(o => o.Id).Should().NotIntersectWith(soB.Select(o => o.Id), "SO-B 不在業務的清單裡");
         all.Should().Contain(o => DemoGeneratedFixture.Text(o, status) == cancelled && !string.IsNullOrEmpty(DemoGeneratedFixture.Text(o, reason)));
+    }
+
+    /// <summary>業務群組在銷售訂單的資料範圍是「本人」（設計 D-19）：驗實際看到的記錄，不只驗權限列。</summary>
+    [Fact]
+    public async Task Demo_SalesSeesOnlyOwnOrders()
+    {
+        fx.Generated();
+        var all = await fx.Records("sales-order", "manager01");
+
+        var mine = await fx.Records("sales-order", "sales01");
+
+        mine.Should().NotBeEmpty().And.OnlyContain(o => o.OwnerUserId == "sales01");
+        mine.Count.Should().BeLessThan(all.Count, "主管看全部");
+        mine.Select(o => o.Id).Should().BeEquivalentTo(all.Where(o => o.OwnerUserId == "sales01").Select(o => o.Id), "自己的訂單一張不少");
     }
 
     [Fact]
