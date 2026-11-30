@@ -120,6 +120,26 @@ describe('RelatedTabs', () => {
     expect(router.currentRoute.value.fullPath).toBe('/dynamic/src1/1');
   });
 
+  // 標題是真正的連結：可以中鍵、Ctrl 點開新分頁
+  it('the title cell is a real link that does not also trigger the row', async () => {
+    api.related.mockResolvedValue([tab(1, true)]);
+    api.relatedPaged.mockResolvedValue(paged([{ ...rec(1), title: '' }]));
+    const w = await mountTabs();
+    const link = w.get('tr[data-testid="related-row"] td a');
+    expect(link.attributes('href')).toBe('/dynamic/src1/1');
+    expect(link.text()).toBe('#1');
+    const push = vi.spyOn(router, 'push');
+    // Ctrl 點：交給瀏覽器開新分頁，這一頁不能跟著換
+    await link.trigger('click', { ctrlKey: true });
+    await flushPromises();
+    expect(push).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.fullPath).toBe('/');
+    await link.trigger('click');
+    await flushPromises();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.fullPath).toBe('/dynamic/src1/1');
+  });
+
   // #180 RTC-01：欄是「標題、列表顯示的欄、修改時間」，扣掉標題欄位與指回目標的參照欄位
   it('shows the show-in-list fields without the title field and the field pointing back', async () => {
     api.related.mockResolvedValue([tab(1, true)]);
@@ -224,7 +244,7 @@ describe('RelatedTabs', () => {
     api.relatedPaged.mockResolvedValue(paged([{ ...rec(1), values: { owner: 5 }, references: { owner: { key: '5', title: null, state } } }]));
     const w = await mountTabs();
     expect(cells(w)[1]).toBe(text);
-    expect(w.find('tr[data-testid="related-row"] a').exists()).toBe(false);
+    expect(w.findAll('tr[data-testid="related-row"] td')[1]!.find('a').exists()).toBe(false);
   });
 
   it('a visible reference shows its title as plain text', async () => {
@@ -233,7 +253,7 @@ describe('RelatedTabs', () => {
     api.relatedPaged.mockResolvedValue(paged([{ ...rec(1), values: { owner: 5 }, references: { owner: { key: '5', title: '王小明', state: 'ok' } } }]));
     const w = await mountTabs();
     expect(cells(w)[1]).toBe('王小明');
-    expect(w.find('tr[data-testid="related-row"] a').exists()).toBe(false);
+    expect(w.findAll('tr[data-testid="related-row"] td')[1]!.find('a').exists()).toBe(false);
   });
 
   const statusSchema = () => useSchema(
@@ -250,7 +270,7 @@ describe('RelatedTabs', () => {
     const w = await mountTabs();
     const row = w.get('tr[data-testid="related-row"]');
     expect(row.get('[data-testid="status-chip"]').text()).toBe('草稿');
-    expect(row.get('a').attributes('href')).toBe('https://example.com');
+    expect(row.get('a[target="_blank"]').attributes('href')).toBe('https://example.com');
   });
 
   // RTC-10 與 D-08
