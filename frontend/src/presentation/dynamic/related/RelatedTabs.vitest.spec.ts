@@ -150,6 +150,42 @@ describe('RelatedTabs', () => {
     expect(w.find('[data-testid="related-row"]').exists()).toBe(false);
   });
 
+  // 同一來源模組兩個參照欄位都指向這筆（例如品質異常的品項、往來對象）：換分頁就是換關聯
+  it('switching to another field of the same source module shows neither the previous rows nor their total', async () => {
+    api.related.mockResolvedValue([tab(1, false), { ...tab(2, false), moduleKey: 'src1' }]);
+    api.relatedPaged.mockResolvedValue(paged([rec(1)], 25));
+    const w = await mountTabs();
+    expect(w.find('[data-testid="related-pagination"]').exists()).toBe(true);
+    api.relatedPaged.mockReturnValue(new Promise(() => {}));
+    await w.get('[data-testid="related-tab-2"]').trigger('click');
+    await flushPromises();
+    expect(api.relatedPaged).toHaveBeenLastCalledWith(7, 2, 1, 10);
+    expect(w.find('[data-testid="related-row"]').exists()).toBe(false);
+    expect(w.find('[data-testid="related-pagination"]').exists()).toBe(false);
+  });
+
+  it('another record shows neither the previous rows nor their total', async () => {
+    api.related.mockResolvedValue([tab(1, false)]);
+    api.relatedPaged.mockResolvedValue(paged([rec(1)], 25));
+    const w = await mountTabs();
+    api.relatedPaged.mockReturnValue(new Promise(() => {}));
+    await w.setProps({ recordId: 8 });
+    await flushPromises();
+    expect(w.find('[data-testid="related-row"]').exists()).toBe(false);
+    expect(w.find('[data-testid="related-pagination"]').exists()).toBe(false);
+  });
+
+  it('paging inside one relation keeps the previous rows and total until the next page arrives', async () => {
+    api.related.mockResolvedValue([tab(1, false)]);
+    api.relatedPaged.mockResolvedValue(paged([rec(1)], 25));
+    const w = await mountTabs();
+    api.relatedPaged.mockReturnValue(new Promise(() => {}));
+    await w.findAll('.q-pagination button').find((b) => b.text() === '2')!.trigger('click');
+    await flushPromises();
+    expect(w.findAll('[data-testid="related-row"]')).toHaveLength(1);
+    expect(w.find('[data-testid="related-pagination"]').exists()).toBe(true);
+  });
+
   it('numbers are right aligned and the autonumber title uses the code font', async () => {
     api.related.mockResolvedValue([tab(1, true)]);
     useSchema([field(10, 'subject', '單號', { type: 'autonumber' }), field(21, 'qty', '數量', { type: 'integer' })]);

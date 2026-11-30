@@ -19,7 +19,9 @@ export function useRelatedPaged(recordId: Ref<number>, fieldId: Ref<number | und
     queryKey: ['related-paged', recordId, fieldId, page, size],
     queryFn: () => dynamicApi.relatedPaged(recordId.value, fieldId.value!, page.value, size.value),
     enabled: computed(() => Number.isFinite(recordId.value) && fieldId.value !== undefined),
-    placeholderData: (prev) => prev,
+    // 只有同一筆記錄的同一個關聯換頁才沿用前次結果；換記錄或換參照欄位時，舊的列與總數都不屬於新的關聯
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === recordId.value && prevQuery.queryKey[2] === fieldId.value ? prev : undefined,
   });
 }
 

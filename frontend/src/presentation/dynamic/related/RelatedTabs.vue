@@ -28,8 +28,7 @@ const page = ref(1);
 const size = ref(SIZE);
 const activeId = computed(() => active.value?.fieldId);
 const pagedQuery = useRelatedPaged(recordId, activeId, page, size);
-// 換分頁時查詢暫時沿用上一頁籤的結果；別的來源模組的列不能套這個分頁的欄與連結
-const items = computed(() => (pagedQuery.data.value?.items ?? []).filter((r) => r.moduleKey === active.value?.moduleKey));
+const items = computed(() => pagedQuery.data.value?.items ?? []);
 const pageCount = computed(() => Math.max(1, Math.ceil((pagedQuery.data.value?.totalCount ?? 0) / SIZE)));
 
 // 欄位取來源模組的表單結構（後端只回讀者看得到的欄位）；取不到時只剩標題與修改時間
