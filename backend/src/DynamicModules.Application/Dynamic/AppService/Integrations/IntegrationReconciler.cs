@@ -200,7 +200,7 @@ public class IntegrationReconciler(
                 if (!activeChecks.Contains(key) && await checks.GetByKeyAsync(key, ct) is { Active: true }) activeChecks.Add(key);
             activeConversions = new List<string>(items.SuspendedActive?.Conversions ?? []);
             foreach (var key in items.Conversions)
-                if (!activeConversions.Contains(key) && await conversions.GetByKeyAsync(key, ct) is { Active: true }) activeConversions.Add(key);
+                if (!activeConversions.Contains(key) && await OwnedConversionAsync(items, key, ct) is { Active: true }) activeConversions.Add(key);
         }
         row.ItemsJson = (items with { SuspendedActive = new IntegrationSuspendedItems(activeEvents, activeChecks, activeConversions) }).ToJson();
         await SetActiveAsync(items, decl, false, ct);
@@ -236,7 +236,7 @@ public class IntegrationReconciler(
             }
         // 轉換（pb1 D-14）：停用全部；打開時只還原整合自己停用的（suspendedActive），客戶自己停用的不打開。Held 打開時不碰轉換（includeConversions: false）
         foreach (var key in on && !includeConversions ? [] : items.Conversions)
-            if (await conversions.GetByKeyAsync(key, ct) is { } c
+            if (await OwnedConversionAsync(items, key, ct) is { } c
                 && (on ? !c.Active && DeclaredActive(decl, key) && items.SuspendedActive?.Conversions.Contains(key) == true : c.Active))
             {
                 c.Active = on;
@@ -254,7 +254,7 @@ public class IntegrationReconciler(
     {
         var active = new List<string>(items.SuspendedActive?.Conversions ?? []);
         foreach (var key in items.Conversions)
-            if (await conversions.GetByKeyAsync(key, ct) is { Active: true } c)
+            if (await OwnedConversionAsync(items, key, ct) is { Active: true } c)
             {
                 if (!active.Contains(key)) active.Add(key);
                 c.Active = false;
@@ -274,6 +274,19 @@ public class IntegrationReconciler(
     /// <summary>登記裡記了這個代號的轉換 id，而目前同代號的是另一個實體（#179）。</summary>
     private static bool NotOwned(IntegrationItems items, string code, Conversion existing) =>
         items.ConversionIds.TryGetValue(code, out var known) && known != existing.Id;
+
+    /// <summary>整合要啟停的轉換：同代號但不屬於整合（<see cref="NotOwned"/>）回 null，開關不動（#194）。</summary>
+    private async Task<Conversion?> OwnedConversionAsync(IntegrationItems items, string code, CancellationToken ct) =>
+        await conversions.GetByKeyAsync(code, ct) is { } c && !NotOwned(items, code, c) ? c : null;
+
+    /// <summary>取消登記時真的會被停用（或本來就不在）的轉換代碼：預覽不列同代號但不屬於整合的（#194）。</summary>
+    public async Task<List<string>> RetiringConversionsAsync(IntegrationItems retired, CancellationToken ct)
+    {
+        var codes = new List<string>();
+        foreach (var code in retired.Conversions)
+            if (await conversions.GetByKeyAsync(code, ct) is not { } c || !NotOwned(retired, code, c)) codes.Add(code);
+        return codes;
+    }
 
     private static bool DeclaredActive(AppIntegrationDecl decl, string conversionKey) =>
         (decl.Conversions ?? []).FirstOrDefault(x => x.Code == conversionKey)?.Active ?? false;
@@ -773,7 +786,10 @@ public class IntegrationReconciler(
     public static IntegrationItems RetiredItems(IntegrationItems old, AppIntegrationDecl decl) => new([],
         old.Events.Where(code => decl.Events.All(e => e.Code != code)).ToList(),
         old.Checks.Where(code => decl.Checks.All(c => c.Code != code)).ToList(),
-        old.Conversions.Where(code => (decl.Conversions ?? []).All(c => c.Code != code)).ToList());
+        old.Conversions.Where(code => (decl.Conversions ?? []).All(c => c.Code != code)).ToList())
+    {
+        ConversionIds = old.ConversionIds   // 停用取消登記的轉換時照樣認 id（#194）
+    };
 
     private static string? ConfigString(AppIntegrationField f, string name) =>
         f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refTarget", out var t) && t.ValueKind == JsonValueKind.Object

@@ -709,11 +709,11 @@ public sealed class AppUpgradePreviewer(
             // 新宣告拿掉、原本登記的事件、檢查與轉換：套用時停用（審查 S7、T6 必修 3）
             if (next is not null && rows.FirstOrDefault(r => r.Code == code) is { Installed: true } row2
                 && Integrations.IntegrationReconciler.RetiredItems(Integrations.IntegrationItems.Parse(row2.ItemsJson), next) is { } retired
-                && retired.Events.Count + retired.Checks.Count + retired.Conversions.Count > 0)
+                && retired.Events.Concat(retired.Checks).Concat(await integrations.RetiringConversionsAsync(retired, ct)).ToList() is { Count: > 0 } codes)
                 items[k] = items[k] with
                 {
                     Impacts = [.. items[k].Impacts ?? [], new UpgradeImpact(UpgradeClassifier.ImpactIntegrationItemsRetired, null,
-                        string.Join("、", retired.Events.Concat(retired.Checks).Concat(retired.Conversions)))]
+                        string.Join("、", codes))]
                 };
         }
         return items;
