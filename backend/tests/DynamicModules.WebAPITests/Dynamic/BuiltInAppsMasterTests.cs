@@ -27,16 +27,16 @@ public class BuiltInAppsMasterTests
     }
 
     [Fact]
-    public async Task OpeningOnlyMes_OpensThePartnerMaster_WithTheMesBlock()
+    public async Task OpeningOnlyMes_DoesNotOpenThePartnerMaster()
     {
+        // pb4 D-12b：生產沒有欄位參照往來對象，依賴拿掉後只開生產不會開往來對象（PB4-17）
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("production", NoGroups);
         await rig.AssertIntegrityAsync();
 
-        rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open);
+        rig.StatusOf("partner").Should().BeNull("生產只依賴品項");
         rig.StatusOf("contact").Should().BeNull("MES 沒有用到聯絡人");
-        var blocks = rig.Blocks(Partner);
-        blocks.Select(b => b.Block).Should().Equal(["基本資料"], "pb2 D-18：生產對往來對象只授權限、不貢獻欄位（信用等級、網站改由銷售貢獻）");
+        (await rig.Admin.GetAsync($"{Base}/modules/{Partner}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await rig.Admin.GetAsync($"{Base}/modules/mes-customer-info")).StatusCode.Should().Be(HttpStatusCode.NotFound, "客戶擴充模組已移除");
     }
 
@@ -57,7 +57,7 @@ public class BuiltInAppsMasterTests
     }
 
     [Fact]
-    public async Task ExportingTheBuiltInMes_PutsPartnerInRequiresMasters_AndContributesNoPartnerFields()
+    public async Task ExportingTheBuiltInMes_RequiresOnlyTheItemMaster_AndContributesNothingToThePartner()
     {
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("production", NoGroups);
@@ -69,22 +69,22 @@ public class BuiltInAppsMasterTests
             .Should().NotContain("partner");
         (requires.TryGetProperty("entities", out var entities) ? entities.EnumerateArray().Select(e => e.GetString()).ToList() : [])
             .Should().BeEmpty("MES 不依賴任何既有實體");
-        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "item"]);
+        requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["item"], "pb4 D-12b：生產沒有欄位參照往來對象");
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain("customer");
-        package.GetProperty("contributions").EnumerateArray().SelectMany(c => c.GetProperty("fields").EnumerateArray())
-            .Should().BeEmpty("pb2 D-18：信用等級、網站改由銷售貢獻");
+        package.GetProperty("contributions").EnumerateArray().Select(c => c.GetProperty("master").GetString())
+            .Should().NotContain("partner", "pb4 D-12b：只帶權限的往來對象貢獻拿掉");
     }
 
     [Fact]
-    public async Task ShopFloorGroups_ReadThePartner_ButNotTheSalesOnlyCreditLevelAndWebsite()
+    public async Task ShopFloorGroups_NoLongerReadThePartnerThroughProduction_SalesSeesCreditLevelAndWebsite()
     {
-        // 信用等級、網站只給業務（pb2 起由銷售貢獻）；生管、現場、品保為了參照標題拿到生產給的讀取，不能連帶看到這兩欄
+        // 信用等級、網站只給業務（pb2 起由銷售貢獻）；pb4 D-12b 起生產不再替往來對象授權，只在生產群組的現場讀不到往來對象
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("production", new
         {
             groupMap = new Dictionary<string, object>
             {
-                ["sales"] = new { mode = "map", groupId = rig.GroupId("sales") }, ["floor"] = new { mode = "map", groupId = rig.GroupId("floor") }
+                ["viewer"] = new { mode = "map", groupId = rig.GroupId("sales") }, ["floor"] = new { mode = "map", groupId = rig.GroupId("floor") }
             }
         });
         await rig.OpenOkAsync("sales", new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "map", groupId = rig.GroupId("sales") } } });
@@ -112,8 +112,8 @@ public class BuiltInAppsMasterTests
             return (await JsonOf(res)).GetProperty("values").EnumerateObject().Select(v => v.Name).ToHashSet();
         }
 
-        (await Visible("floor01")).Should().Contain(p["名稱"]).And.NotContain([p["信用等級"], p["網站"]]);
-        (await Visible("sales01")).Should().Contain([p["信用等級"], p["網站"]]);
+        (await rig.App.AsUser("floor01").GetAsync($"{Base}/records/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound, "現場只在生產群組，讀不到的記錄回 404");
+        (await Visible("sales01")).Should().Contain([p["名稱"], p["信用等級"], p["網站"]]);
     }
 
     // ---- 庫存與採購 ----

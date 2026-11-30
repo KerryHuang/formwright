@@ -29,7 +29,7 @@ public class MesAppTests : IDisposable
     {
         var body = new
         {
-            groupMap = new[] { "sales", "salesManager", "floor", "qa", "planner" }
+            groupMap = new[] { "viewer", "floor", "qa", "planner" }
                 .ToDictionary(g => g, _ => (object)new { mode = "create" })
         };
         var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", body);

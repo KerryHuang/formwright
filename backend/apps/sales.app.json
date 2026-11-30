@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -1835,6 +1835,19 @@
             "pricing": true,
             "approve": false
           }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
         }
       ],
       "fieldAccess": []
@@ -1878,6 +1891,19 @@
             "pricing": true,
             "approve": false
           }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
         }
       ],
       "fieldAccess": []
@@ -1919,6 +1945,19 @@
             "delete": false,
             "printExport": true,
             "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
             "approve": false
           }
         }
@@ -1968,6 +2007,19 @@
             "delete": false,
             "printExport": true,
             "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
             "approve": false
           }
         }

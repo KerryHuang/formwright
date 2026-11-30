@@ -69,7 +69,8 @@ public sealed class DemoStructure(
             (DemoCatalog.CrmAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
             // 銷售查詢對到倉管：倉管從訂單轉出貨要讀得到訂單（含單價）；生管讀訂單改由 AdjustSalesOrderPermissionsAsync 補唯讀列
             (DemoCatalog.SalesAppId, [("sales", "sales"), ("manager", "sales-manager"), ("viewer", "warehouse")]),
-            (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")]),
+            // 生產查詢對到業務：訂單頁看工令進度；業務主管另由 AdjustProductionPermissionsAsync 補唯讀列（pb4 D-12a）
+            (DemoCatalog.ProductionAppId, [("viewer", "sales"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")]),
             // 採購查詢對到倉管：倉管從採購單轉進貨要讀得到採購單（含單價）
             (DemoCatalog.PurchaseAppId, [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "warehouse")]),
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
@@ -92,6 +93,8 @@ public sealed class DemoStructure(
         }
         if (await AdjustSalesOrderPermissionsAsync(opened[DemoCatalog.SalesAppId], groupIds, ct) is { } grantFailed)
             return (null, Fail("調整銷售訂單的權限", grantFailed));
+        if (await AdjustProductionPermissionsAsync(opened[DemoCatalog.ProductionAppId], groupIds, ct) is { } productionFailed)
+            return (null, Fail("調整生產的權限", productionFailed));
 
         opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
         opened[DemoCatalog.QualityAppId] = await WithIntegrationFieldsAsync(DemoCatalog.QualityAppId, opened[DemoCatalog.QualityAppId], ct);
@@ -185,6 +188,30 @@ public sealed class DemoStructure(
         var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
             new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);
         return saved.IsSuccess ? null : saved;
+    }
+
+    /// <summary>
+    /// 生產開啟後以「客戶」身分替 Demo 的業務主管群組 sales-manager 補工令、報工、製程各一列唯讀（全部範圍）：
+    /// 生產查詢只對到業務群組，業務主管 manager01 只屬 sales-manager，補上後業務與業務主管看到的工令進度不變（pb4 D-12a）。
+    /// 模組權限存檔是整份取代，照 <see cref="AdjustSalesOrderPermissionsAsync"/> 先讀出現有列再合併，不蓋掉開啟時建的列。
+    /// </summary>
+    private async Task<ServiceResult?> AdjustProductionPermissionsAsync(TemplateIdMap production, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+    {
+        var manager = groupIds["sales-manager"];
+        var readOnly = new PermissionService.Data.PrivilegesDto(true, false, false, false, false, false, false);
+        foreach (var code in new[] { "workorder", "report", "process" })
+        {
+            var key = production.ModuleKeys[code];
+            var read = await sender.Send(new PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(key), ct);
+            if (!read.IsSuccess) return read;
+            var current = (PermissionService.Data.ModulePermissionsResponse)read.Data!;
+            var groups = current.Groups.Where(g => g.GroupId != manager)
+                .Append(new PermissionService.Data.GroupPermissionDto(manager, readOnly, Domain.Entities.Dynamic.DataScope.All)).ToList();
+            var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
+                new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);
+            if (!saved.IsSuccess) return saved;
+        }
+        return null;
     }
 
     /// <summary>已開啟主檔的符號對照（&lt;主檔 id&gt;/&lt;模組&gt;.&lt;欄位&gt;），給 <see cref="Scenarios.MasterScenario"/> 用；沒有主檔時是 null。</summary>

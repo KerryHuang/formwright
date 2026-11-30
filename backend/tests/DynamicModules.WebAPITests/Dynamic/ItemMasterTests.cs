@@ -14,7 +14,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 共用主檔品項（apps/item.app.json）與改用它的內建積木包（共用主檔設計 §5.3、§11；方法名前綴 P0_n 是驗收案例編號）。
 /// 群組對應：銷售 sales→sales（sales01）、manager→sales-manager（manager01）；庫存與採購 buyer→purchasing（buyer01）、
 /// keeper→warehouse（keeper01，只有庫存）、manager→ops-manager（ops01）、viewer→design（designer01）；
-/// MES sales→floor（floor01）、salesManager→qa（qa01）、planner→planner（planner01），其餘略過。
+/// 生產 viewer→floor（floor01）、planner→planner（planner01），其餘略過。
 /// </summary>
 public class ItemMasterTests : IDisposable
 {
@@ -41,7 +41,7 @@ public class ItemMasterTests : IDisposable
         ["sales"] = [("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)],
         ["inventory"] = [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "design")],
         ["purchase"] = [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "design")],
-        ["production"] = [("sales", "floor"), ("salesManager", "qa"), ("planner", "planner"), ("floor", null), ("qa", null)]
+        ["production"] = [("viewer", "floor"), ("planner", "planner"), ("floor", null), ("qa", null)]
     };
 
     private async Task Open(string id, params (string Code, string? Group)[] map)
@@ -386,12 +386,12 @@ public class ItemMasterTests : IDisposable
         var item = await PartAsync(price: 100, cost: 60);
         var cost = await CostKey();
 
-        foreach (var user in new[] { "sales01", "floor01" })   // 銷售 sales、生產 sales
+        foreach (var user in new[] { "sales01", "floor01" })   // 銷售 sales（看價、進價隱藏）、生產 viewer（不看價）
         {
             Has(await Get(As(user), item), cost).Should().BeFalse(user);
             Has(await ListRow(user, item), cost).Should().BeFalse(user);
         }
-        foreach (var user in new[] { "manager01", "qa01" })    // 銷售 manager、生產 salesManager
+        foreach (var user in new[] { "manager01", "planner01" })    // 銷售 manager、生產 planner
         {
             Num(await Get(As(user), item), cost).Should().Be(60m, user);
             Num(await ListRow(user, item), cost).Should().Be(60m, user);
@@ -399,9 +399,9 @@ public class ItemMasterTests : IDisposable
             export.Status.Should().Be(HttpStatusCode.OK, export.Body);
             export.Body.Should().Contain("進價", user);
         }
-        var mesSales = await ExportItems("floor01");
-        mesSales.Status.Should().Be(HttpStatusCode.OK, mesSales.Body);
-        mesSales.Body.Should().Contain("參考售價").And.NotContain("進價");
+        // pb4 D-12a：生產查詢對品項只有唯讀，不看價也不匯出（原本生產業務看得到參考售價）
+        Has(await Get(As("floor01"), item), (await FieldsByLabel(_admin, ItemModule))["參考售價"]).Should().BeFalse("生產查詢不看價");
+        (await ExportItems("floor01")).Status.Should().Be(HttpStatusCode.Forbidden, "生產查詢對品項沒有匯出權");
         (await ExportItems("sales01")).Status.Should().Be(HttpStatusCode.Forbidden, "銷售業務對品項沒有匯出權");
     }
 

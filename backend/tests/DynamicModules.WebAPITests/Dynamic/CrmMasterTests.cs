@@ -132,7 +132,7 @@ public class CrmMasterTests
         await rig.OpenOkAsync("production", new { groupMap = new Dictionary<string, object>() });
 
         rig.StatusOf("contact").Should().BeNull("MES 沒有用到聯絡人");
-        rig.Db(db => db.Set<App>().Where(a => a.Kind == AppKind.Master).Select(a => a.Key).ToList()).Should().BeEquivalentTo(["partner", "item"], "MES 的客戶用往來對象、工令用品項");
+        rig.Db(db => db.Set<App>().Where(a => a.Kind == AppKind.Master).Select(a => a.Key).ToList()).Should().BeEquivalentTo(["item"], "工令用品項；pb4 D-12b 起生產不依賴往來對象");
         (await rig.Admin.GetAsync($"{ApiTestKit.Base}/modules/{BuiltInMasterTests.Contact}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

@@ -220,4 +220,66 @@ public class ProductionPackageTests : IDisposable
         var html = await (await Admin.GetAsync($"{Base}/records/{wo}/print/mes-wo-sheet?locale=zh-TW")).Content.ReadAsStringAsync();
         html.Should().Contain("組裝", "列印的製程明細印工序名稱");
     }
+
+    // ---- 群組合併與依賴（pb4 D-12、D-12a、D-12b）----
+
+    [Fact]
+    public async Task ProductionOnly_ModulesAndGroups()
+    {
+        // PB4-17
+        var preview = await R.OkAsync(await Admin.PostAsJsonAsync($"{R.Apps}/packages/production/preview", new { groupMap = new Dictionary<string, object>() }), HttpStatusCode.OK);
+        var names = preview.GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("name").GetProperty("zh-TW").GetString()).ToList();
+        names.Should().Contain(["品保", "生產查詢"]).And.NotContain(["設備", "生產業務", "生產業務主管"]);
+
+        var opened = await _rig.OpenAsync("production");
+        opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString())
+            .Should().BeEquivalentTo([R.Workorder, WoOp, Report, Process]);
+        var apps = (await R.OkAsync(await Admin.GetAsync(R.Apps), HttpStatusCode.OK)).EnumerateArray()
+            .ToDictionary(a => a.GetProperty("key").GetString()!, a => a.GetProperty("status").GetString());
+        apps.GetValueOrDefault("partner").Should().NotBe("Open", "生產只依賴品項，往來對象不跟著開");
+        apps["item"].Should().Be("Open");
+    }
+
+    [Fact]
+    public async Task SalesViewer_ReadsOrderMasters_NoEdit()
+    {
+        // PB4-29：V（designer01）只在銷售查詢；只開銷售與生產，生產不再替往來對象授權
+        await _rig.OpenAsync("sales");
+        await _rig.OpenAsync("production");
+        await _rig.AddMemberAsync("銷售查詢", "designer01");
+        var v = _app.AsUser("designer01");
+
+        var customer = await PartnerAsync(Admin, "晨曦機械");
+        var person = await FieldsByLabel(Admin, BuiltInMasterTests.Contact);
+        var contact = R.Id(await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{BuiltInMasterTests.Contact}/records",
+            new { values = new Dictionary<string, object> { [person["姓名"]] = "王小明", [person["目前公司"]] = customer } })));
+        var item = await _rig.A100Async();
+        var o = await _rig.KeysAsync(R.Order);
+        var ol = await _rig.KeysAsync(R.OrderLine);
+        var order = R.Id(await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{R.Order}/records", new
+        {
+            values = new Dictionary<string, object> { [o["客戶"]] = customer, [o["聯絡人"]] = contact },
+            details = new Dictionary<string, object[]> { [R.OrderLine] = [new { values = new Dictionary<string, object> { [ol["品項"]] = item, [ol["數量"]] = 2 } }] }
+        })));
+
+        var read = await R.OkAsync(await v.GetAsync($"{Base}/records/{order}"), HttpStatusCode.OK);
+        foreach (var (field, title) in new[] { ("客戶", "晨曦機械"), ("聯絡人", "王小明") })
+        {
+            var info = read.GetProperty("references").GetProperty(o[field]);
+            info.GetProperty("state").GetString().Should().NotBe("restricted", field);
+            info.GetProperty("title").GetString().Should().Be(title, field);
+        }
+        var line = read.GetProperty("details").GetProperty(R.OrderLine)[0].GetProperty("references").GetProperty(ol["品項"]);
+        line.GetProperty("state").GetString().Should().NotBe("restricted");
+        line.GetProperty("title").GetString().Should().Be("六角螺絲", "品項 A-100 的標題是名稱");
+
+        var seen = await R.OkAsync(await v.GetAsync($"{Base}/records/{item}"), HttpStatusCode.OK);
+        var i = await FieldsByLabel(Admin, ItemModule);
+        seen.GetProperty("values").TryGetProperty(i["品號"], out _).Should().BeTrue();
+        seen.GetProperty("values").TryGetProperty(i["參考售價"], out _).Should().BeFalse("銷售查詢對品項不看價");
+        seen.GetProperty("values").TryGetProperty(i["進價"], out _).Should().BeFalse("銷售查詢對品項不看價");
+
+        var other = await PartnerAsync(Admin, "遠見電子");
+        (await _rig.PutAsync(v, order, new() { [o["客戶"]] = other })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
 }

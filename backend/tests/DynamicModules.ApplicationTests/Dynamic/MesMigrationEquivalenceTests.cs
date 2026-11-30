@@ -237,8 +237,8 @@ public class MesMigrationEquivalenceTests
     private static void CustomerFields_AreContributedOrMergedIntoThePartner(JsonObject old)
     {
         Mes["modules"]!.AsArray().Should().NotContain(m => (string)m!["code"]! == MovedToMaster, "客戶擴充模組已移除");
-        // pb2：信用等級、網站改由銷售貢獻，生產的往來對象貢獻沒有欄位
-        Mes["contributions"]!.AsArray().Single(c => (string)c!["master"]! == "partner")!["fields"]!.AsArray().Should().BeEmpty();
+        // pb2：信用等級、網站改由銷售貢獻；pb4 D-12b：生產只帶權限的往來對象貢獻也拿掉
+        Mes["contributions"]!.AsArray().Should().NotContain(c => (string)c!["master"]! == "partner");
         var contribution = Sales["contributions"]!.AsArray().Select(c => c!).Single(c => (string)c["master"]! == "partner");
         var contributed = contribution["fields"]!.AsArray().ToDictionary(f => (string)f!["code"]!);
         var partner = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "partner.app.json")));

@@ -54,6 +54,11 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     /// 只有庫存或採購用的公司，客戶由庫存主管、供應商由採購人員負責。
     /// </summary>
     private static readonly string[] SalesOwners = ["sales01", "sales02"];
+
+    /// <summary>
+    /// 依賴往來對象主檔的應用程式。生產不在內（pb4 D-12b 拿掉依賴）：標著生產的公司是工令來源訂單的客戶，要有銷售開著才建；只開生產時往來對象不開、不建公司。
+    /// </summary>
+    private static readonly string[] PartnerApps = [DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId];
     private const string InventoryCustomerOwner = "ops01", InventorySupplierOwner = "buyer01";
 
     /// <summary>
@@ -173,7 +178,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         {
             var (name, role, companyApps, _) = Companies[i];
             var active = companyApps.Where(apps.Contains).ToArray();
-            if (active.Length == 0) continue;
+            if (!active.Any(PartnerApps.Contains)) continue;
             var primary = active.MinBy(a => Needs[a].FromDay)!;
             var k = perApp[primary] = perApp.GetValueOrDefault(primary) + 1;
             var (_, creators, fromDay) = Needs[primary];

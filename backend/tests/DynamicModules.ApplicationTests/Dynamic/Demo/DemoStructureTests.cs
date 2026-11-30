@@ -9,6 +9,7 @@ using DynamicModules.Application.Dynamic.ModuleService.Commands.CreateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.ModuleService.Queries.GetModule;
 using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Queries.GetModulePermissions;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -163,9 +164,9 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         inventory.CanApply.Should().BeTrue();
         ShouldListOnlyThePartnerLabel(inventory);
 
-        var mes = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.ProductionAppId, new UpgradeBody(null, null)))).Data!;
-        mes.Items.Should().BeEmpty("生產管理照目錄版開啟，自己已是最新（手冊 Demo 段）");
-        ShouldListOnlyThePartnerLabel(mes);
+        // 生產照目錄版開啟、自己已是最新；pb4 D-12b 起不依賴往來對象，也沒有主檔新版可列，整個積木包沒有可更新的東西
+        var mes = await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.ProductionAppId, new UpgradeBody(null, null)));
+        (mes.IsConflict, mes.Code).Should().Be((true, "upgradeUnavailable"), mes.Message);
     }
 
     private static void ShouldListOnlyThePartnerLabel(UpgradePreview preview)
@@ -345,6 +346,20 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
 
         (await preflight.ConflictsAsync(CancellationToken.None)).Count.Should().BeGreaterThanOrEqualTo(8);
         (await preflight.AllPresentAsync(CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Demo_PlannerReadsOrderCustomer_ManagerReadsWorkOrders()
+    {
+        // pb4 D-12a、D-12b 回歸鎖：生產拿掉往來對象貢獻與業務兩群組後，生管讀訂單仍看得到客戶名稱、業務主管仍列得到工令
+        fx.Generated();
+        var customer = await fx.Key("sales-order", "客戶");
+        var order = (await fx.Records("sales-order", "planner01")).First();
+        var full = (DynamicRecordResponse)(await fx.As("planner01", new GetRecordRequest(order.Id))).Data!;
+        full.References[customer].State.Should().NotBe("restricted");
+        full.References[customer].Title.Should().NotBeNullOrEmpty();
+
+        (await fx.Records("prod-workorder", "manager01")).Should().NotBeEmpty("AdjustProductionPermissionsAsync 替業務主管補工令唯讀");
     }
 }
 

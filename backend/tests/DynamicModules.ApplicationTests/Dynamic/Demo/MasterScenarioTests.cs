@@ -31,7 +31,8 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
 
         var mesPlan = PlanFor(DemoCatalog.ProductionAppId).Created;
         mesPlan.Should().NotContain(r => r.ModuleCode == MasterScenario.ContactModule, "MES 不用聯絡人");
-        var mes = mesPlan.Where(r => r.ModuleCode == MasterScenario.PartnerModule).ToList();
+        mesPlan.Should().NotContain(r => r.ModuleCode == MasterScenario.PartnerModule, "pb4 D-12b：生產不依賴往來對象，只開生產不建公司");
+        var mes = Of(PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId), DemoCatalog.ProductionAppId);
         mes.Should().HaveCount(8).And.OnlyContain(p => (string)p.Facts["role"]! == "customer");
         mes.Select(p => (string)p.Facts["name"]!).Should().Equal(["晨曦機械", "遠見電子", "新航物流", "綠野食品", "嵐岳精密", "恆川機械", "曜陽電子", "岳峰精機"],
             "前四家與 CRM 共用，後四家沿用 MES 原本的虛構客戶名稱");
@@ -84,20 +85,22 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         }
         static IEnumerable<string> Roles(List<DemoRecord> partners) => partners.Select(p => (string)p.Facts["role"]!).Distinct();
 
-        var onlyMes = Partners(DemoCatalog.ProductionAppId);
+        var mesSales = Partners(DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId);
         var all = Partners([.. DemoCatalog.AppIds]);
 
-        Roles(onlyMes).Should().BeEquivalentTo(["customer"]);
+        Partners(DemoCatalog.ProductionAppId).Should().BeEmpty("pb4 D-12b：生產不依賴往來對象");
+        Roles([.. mesSales.Where(p => ((string[])p.Facts["apps"]!).Contains(DemoCatalog.ProductionAppId))]).Should().BeEquivalentTo(["customer"]);
         Roles(all).Should().BeEquivalentTo(["customer", "supplier", "both"]);
-        onlyMes.Should().HaveCountLessThan(all.Count);
-        onlyMes.Should().OnlyContain(p => ((string[])p.Facts["apps"]!).SequenceEqual(new[] { DemoCatalog.ProductionAppId }), "沒開的應用程式不算進公司的使用者");
+        mesSales.Should().HaveCountLessThan(all.Count);
+        mesSales.Should().OnlyContain(p => ((string[])p.Facts["apps"]!).All(a => a == DemoCatalog.ProductionAppId || a == DemoCatalog.SalesAppId), "沒開的應用程式不算進公司的使用者");
         Partners().Should().BeEmpty();
     }
 
     [Fact]
     public void WithAllThreeApps_FourCrmCustomersAreAlsoMesAndInventoryCustomers_EighteenCompaniesInTotal()
     {
-        var plan = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId);
+        // 生產自己的四家客戶要有銷售開著才建（pb4 D-12b）
+        var plan = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId, DemoCatalog.PurchaseAppId);
         var partners = plan.Created.Where(r => r.ModuleCode == MasterScenario.PartnerModule).ToList();
         partners.Should().HaveCount(18, "25 家降到 18 家；採購的三家供應商也是庫存的");
         partners.Select(p => (string)p.Facts["name"]!).Should().OnlyHaveUniqueItems();
@@ -120,7 +123,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
     [Fact]
     public void Owners_SalesOwnTheCompaniesCrmOrMesUse_InventoryOnlyCustomersBelongToTheInventoryManager()
     {
-        var all = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId);
+        var all = PlanFor(DemoCatalog.ProductionAppId, DemoCatalog.SalesAppId, DemoCatalog.CrmAppId, DemoCatalog.InventoryAppId);
         Of(all, DemoCatalog.CrmAppId).Concat(Of(all, DemoCatalog.ProductionAppId)).Select(p => (string)p.Facts["owner"]!)
             .Should().OnlyContain(o => o == "sales01" || o == "sales02");
         Of(all, DemoCatalog.InventoryAppId).Where(p => (string)p.Facts["role"]! == "supplier").Select(p => (string)p.Facts["owner"]!)

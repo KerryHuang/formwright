@@ -196,7 +196,7 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.0.0");
-        Package("sales").Manifest.Version.Should().Be("1.1.0");
+        Package("sales").Manifest.Version.Should().Be("1.2.0");
         Package("purchase").Manifest.Version.Should().Be("1.0.0");
         Package("inventory").Manifest.Version.Should().Be("2.0.0");
         Package("production").Manifest.Version.Should().Be("2.2.0");
@@ -204,8 +204,8 @@ public class BuiltInMasterPackagesTests
         // 業務看不到進價
         Package("sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
             .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
-        Package("production").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess
-            .Select(a => (a.Field, a.Group, a.Access)).Should().Equal(("item/item.cost", "sales", FieldAccess.Hidden));
+        // pb4 D-12a：生產查詢對品項不看價，不必另外隱藏進價
+        Package("production").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess.Should().BeEmpty();
     }
 
     [Fact]

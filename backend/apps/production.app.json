@@ -21,12 +21,6 @@
   "requires": {
    "masters": [
     {
-     "id": "partner",
-     "modules": [
-      "partner"
-     ]
-    },
-    {
      "id": "item",
      "modules": [
       "item",
@@ -38,21 +32,12 @@
  },
  "groups": [
   {
-   "code": "sales",
+   "code": "viewer",
    "name": {
-    "zh-TW": "生產業務",
-    "en-US": "Production sales",
-    "th": "ฝ่ายขายการผลิต",
-    "vi": "Kinh doanh Sản xuất"
-   }
-  },
-  {
-   "code": "salesManager",
-   "name": {
-    "zh-TW": "生產業務主管",
-    "en-US": "Production sales manager",
-    "th": "ผู้จัดการฝ่ายขายการผลิต",
-    "vi": "Trưởng phòng kinh doanh Sản xuất"
+    "zh-TW": "生產查詢",
+    "en-US": "Production viewer",
+    "th": "ผู้ดูข้อมูลการผลิต",
+    "vi": "Tra cứu Sản xuất"
    }
   },
   {
@@ -727,20 +712,7 @@
      }
     },
     {
-     "group": "sales",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": false,
-      "pricing": false,
-      "approve": false
-     }
-    },
-    {
-     "group": "salesManager",
+     "group": "viewer",
      "scope": "all",
      "privileges": {
       "read": true,
@@ -1349,20 +1321,7 @@
      }
     },
     {
-     "group": "sales",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": false,
-      "pricing": false,
-      "approve": false
-     }
-    },
-    {
-     "group": "salesManager",
+     "group": "viewer",
      "scope": "all",
      "privileges": {
       "read": true,
@@ -1507,20 +1466,7 @@
      }
     },
     {
-     "group": "sales",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": false,
-      "pricing": false,
-      "approve": false
-     }
-    },
-    {
-     "group": "salesManager",
+     "group": "viewer",
      "scope": "all",
      "privileges": {
       "read": true,
@@ -1562,7 +1508,7 @@
    "shareWith": [
     "planner",
     "floor",
-    "salesManager"
+    "viewer"
    ],
    "definition": {
     "version": 1,
@@ -1762,7 +1708,7 @@
    "shareWith": [
     "planner",
     "floor",
-    "salesManager"
+    "viewer"
    ],
    "definition": {
     "version": 1,
@@ -2065,8 +2011,8 @@
  ],
  "contributions": [
   {
-   "master": "partner",
-   "module": "partner",
+   "master": "item",
+   "module": "item",
    "block": {
     "code": "production",
     "name": {
@@ -2079,33 +2025,20 @@
    "fields": [],
    "permissions": [
     {
-     "group": "sales",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": true,
-      "delete": false,
-      "printExport": false,
-      "pricing": false,
-      "approve": false
-     }
-    },
-    {
-     "group": "salesManager",
+     "group": "planner",
      "scope": "all",
      "privileges": {
       "read": true,
       "add": true,
       "edit": true,
       "delete": false,
-      "printExport": false,
-      "pricing": false,
+      "printExport": true,
+      "pricing": true,
       "approve": false
      }
     },
     {
-     "group": "planner",
+     "group": "viewer",
      "scope": "all",
      "privileges": {
       "read": true,
@@ -2148,94 +2081,6 @@
   },
   {
    "master": "item",
-   "module": "item",
-   "block": {
-    "code": "production",
-    "name": {
-     "zh-TW": "生產",
-     "en-US": "Production",
-     "th": "การผลิต",
-     "vi": "Sản xuất"
-    }
-   },
-   "fields": [],
-   "permissions": [
-    {
-     "group": "planner",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": true,
-      "edit": true,
-      "delete": false,
-      "printExport": true,
-      "pricing": true,
-      "approve": false
-     }
-    },
-    {
-     "group": "sales",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": true,
-      "pricing": true,
-      "approve": false
-     }
-    },
-    {
-     "group": "salesManager",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": true,
-      "pricing": true,
-      "approve": false
-     }
-    },
-    {
-     "group": "floor",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": false,
-      "pricing": false,
-      "approve": false
-     }
-    },
-    {
-     "group": "qa",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": false,
-      "pricing": false,
-      "approve": false
-     }
-    }
-   ],
-   "fieldAccess": [
-    {
-     "field": "item/item.cost",
-     "group": "sales",
-     "access": "hidden"
-    }
-   ]
-  },
-  {
-   "master": "item",
    "module": "style",
    "block": {
     "code": "production",
@@ -2262,28 +2107,15 @@
      }
     },
     {
-     "group": "sales",
+     "group": "viewer",
      "scope": "all",
      "privileges": {
       "read": true,
       "add": false,
       "edit": false,
       "delete": false,
-      "printExport": true,
-      "pricing": true,
-      "approve": false
-     }
-    },
-    {
-     "group": "salesManager",
-     "scope": "all",
-     "privileges": {
-      "read": true,
-      "add": false,
-      "edit": false,
-      "delete": false,
-      "printExport": true,
-      "pricing": true,
+      "printExport": false,
+      "pricing": false,
       "approve": false
      }
     },

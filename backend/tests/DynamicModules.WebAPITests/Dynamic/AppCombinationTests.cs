@@ -36,7 +36,7 @@ public class AppCombinationTests : IDisposable
     {
         var body = id switch
         {
-            "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
+            "production" => MapOf(("viewer", "sales"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
             "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager")),
             _ => MapOf(("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"))
         };

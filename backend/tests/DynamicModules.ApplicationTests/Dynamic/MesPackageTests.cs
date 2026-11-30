@@ -89,13 +89,13 @@ public class MesPackageTests
     public void Customers_AreThePartnerMaster_NotAnExtensionOfACoreEntity()
     {
         // s2d-1f（共用主檔設計 §11.2）：客戶改用往來對象。pb2 起報價、訂單在銷售積木包，信用等級與網站改由銷售貢獻；
-        // pb3 起出貨單只在庫存（D-08），往來對象貢獻沒有欄位、只留讀取權限（參照標題要有讀取權限才看得到）
+        // pb3 起出貨單只在庫存（D-08）；pb4 D-12b 起生產沒有欄位參照往來對象，依賴與只帶權限的貢獻都拿掉
         var p = Package.Value;
         var builtIns = AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns;
         var sales = builtIns.Single(x => x.Manifest.Id == "sales");
         var inventory = builtIns.Single(x => x.Manifest.Id == "inventory");
         p.Manifest.Requires.Entities.Should().BeEmpty();
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "item:item,style");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("item:item,style");
         p.Modules.Should().NotContain(m => m.Kind == ModuleKind.Extension || m.Code == "customer");
         foreach (var (package, module) in new[] { (inventory, "shipment"), (sales, "quote"), (sales, "order") })
         {
@@ -107,19 +107,7 @@ public class MesPackageTests
             config.GetProperty("refGuard").GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(["customer", "both"], module);
             config.GetProperty("required").GetBoolean().Should().BeTrue(module);
         }
-        var contribution = p.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
-        (contribution.Master, contribution.Module, contribution.Block.Code, contribution.Block.Name.Resolve("zh-TW"))
-            .Should().Be(("partner", "partner", "production", "生產"));
-        contribution.Fields.Should().BeEmpty("信用等級、網站 pb2 起由銷售貢獻");
-        contribution.FieldAccess.Should().BeEmpty();
-        // 會看或開含客戶欄位單據的群組（生管、現場、品保）只讀
-        contribution.Permissions.Select(x => x.Group).Should().Equal("sales", "salesManager", "planner", "floor", "qa");
-        contribution.Permissions.Should().OnlyContain(x => x.Privileges.Read && !x.Privileges.Delete && !x.Privileges.Approve,
-            "主檔的刪除與核准留給 steward");
-        var writers = contribution.Permissions.Where(x => x.Privileges.Add || x.Privileges.Edit).ToDictionary(x => x.Group, x => x.Privileges);
-        writers.Keys.Should().BeEquivalentTo(["sales", "salesManager"], "原本只有業務與業務主管能改客戶資料");
-        writers["sales"].Add.Should().BeFalse("業務原本就不能新增客戶資料");
-        writers["salesManager"].Add.Should().BeTrue();
+        p.Contributions.Should().NotContain(c => c.Master == "partner");
 
         var salesContribution = sales.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
         salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "website:Url");

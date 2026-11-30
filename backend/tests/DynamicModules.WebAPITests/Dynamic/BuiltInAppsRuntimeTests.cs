@@ -35,8 +35,6 @@ public class BuiltInAppsRuntimeTests : IDisposable
 
     private Task OpenCrmAsync() => _rig.OpenOkAsync("crm", CrmNewGroups);
 
-    private Task OpenMesAsync() => _rig.OpenOkAsync("production", Map(("sales", "sales")));
-
     /// <summary>銷售（pb2 起信用等級、網站由它貢獻）的業務對到 sales（sales01）。</summary>
     private Task OpenSalesAsync() => _rig.OpenOkAsync("sales", Map(("sales", "sales")));
 
@@ -235,7 +233,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
     public async Task ClosingCrm_FreezesIndustryAndSourceLead_DifferentValues409_SameOrOmittedPass()
     {
         await OpenCrmAsync();
-        await OpenMesAsync();   // 往來對象還有 MES 在用，維持開啟
+        await OpenSalesAsync();   // 往來對象還有銷售在用，維持開啟（pb4 D-12b 起生產不依賴往來對象）
         var (k, fields) = await PartnerSchemaAsync();
         var lead = await QualifiedLeadAsync("陳雅婷");
         var otherLead = (await QualifiedLeadAsync("林冠宇")).GetProperty("id").GetInt64();
@@ -248,7 +246,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         var source = lead.GetProperty("id").GetInt64();
 
         await _rig.CloseOkAsync("crm");
-        _rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "MES 還在用");
+        _rig.StatusOf("partner").Should().Be(Domain.Entities.Dynamic.AppStatus.Open, "銷售還在用");
 
         var other = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "產業").GetProperty("options").EnumerateArray()
             .Select(o => o.GetProperty("value").GetString()!).First(v => v != manufacturing);
@@ -312,7 +310,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
         await OpenCrmForSalesAsync();
         // 銷售、生產與庫存的群組都不對應到 sales01 所在、有往來對象權限的群組
         await _rig.OpenOkAsync("sales", Map(("sales", "floor")));
-        await _rig.OpenOkAsync("production", Map(("sales", "floor")));
+        await _rig.OpenOkAsync("production", Map(("viewer", "floor")));
         await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(
             ("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "floor")));
         var (k, _) = await PartnerSchemaAsync();

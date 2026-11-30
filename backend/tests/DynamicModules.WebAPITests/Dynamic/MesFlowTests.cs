@@ -30,14 +30,13 @@ public class MesFlowTests : IDisposable
             ids = scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<PermissionGroup>().ToDictionary(g => g.Key, g => g.Id);
         var map = new Dictionary<string, object>
         {
-            ["sales"] = new { mode = "map", groupId = ids["sales"] }, ["salesManager"] = new { mode = "map", groupId = ids["sales-manager"] },
+            ["viewer"] = new { mode = "map", groupId = ids["sales"] },
             ["floor"] = new { mode = "map", groupId = ids["floor"] },
             ["qa"] = new { mode = "map", groupId = ids["qa"] }, ["planner"] = new { mode = "map", groupId = ids["planner"] }
         };
         var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", new { groupMap = map });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         _opened = await JsonOf(res);
-        _customer = await PartnerAsync(_admin, "宏達科技");
     }
 
     private string Key(string code) =>
@@ -105,6 +104,8 @@ public class MesFlowTests : IDisposable
         };
         var res = await _admin.PostAsJsonAsync($"{Apps}/packages/sales/open", new { groupMap = map });
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        // pb4 D-12b：往來對象隨銷售開啟（生產不依賴它），客戶在這裡才建得了
+        _customer = await PartnerAsync(_admin, "宏達科技");
         return await JsonOf(res);
     }
 

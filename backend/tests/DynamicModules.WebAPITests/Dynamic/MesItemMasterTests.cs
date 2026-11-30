@@ -24,7 +24,7 @@ public class MesItemMasterTests : IDisposable
     {
         string[] groups = id switch
         {
-            "production" => ["sales", "salesManager", "floor", "qa", "planner"],
+            "production" => ["viewer", "floor", "qa", "planner"],
             "crm" => ["sales", "manager"],
             "sales" => ["sales", "manager", "viewer"],
             _ => ["buyer", "keeper", "manager"]

@@ -47,7 +47,7 @@ internal sealed class SalesRig(TestApp app)
         {
             "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")),
             "sales" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)),
-            "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
+            "production" => MapOf(("viewer", "sales"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
             // pb4 D-16：品質管理人員對品保、回報對現場、查詢對生管
             "quality" => MapOf(("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")),
             _ => throw new ArgumentException(id)
