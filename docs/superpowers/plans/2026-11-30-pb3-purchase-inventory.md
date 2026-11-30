@@ -32,7 +32,7 @@
 - 依賴（D-14）：採購 `requires.masters` 往來對象、聯絡人、品項（含款式照現況）；庫存往來對象、品項（含款式照現況）、送貨地址（Task 4 才加），**拿掉聯絡人**；銷售加送貨地址（Task 4）；生產不變。
 - 訂單狀態機（D-07）：銷售訂單加轉移 `shipped → confirmed`，`groups: ["manager"]`。
 - 正式程式不寫死積木包 id（宗旨檢查 6）；`DemoCatalog` 常數是唯一允許的地方（新增 `PurchaseAppId = "purchase"`、`AddressMasterId = "address"`）。
-- 繁中可見文字逐字照設計：「採購單轉進貨單」「訂單轉出貨單」「來源採購單」「來源訂單」「來源明細」「送貨地址」「收件人」「收件電話」「送貨地址內容」「使用中」「停用」「送貨地址管理員」「此欄位必填」「小數最多 3 位」「庫存不足，不能出庫」「訂單轉出貨單：來源單據目前的狀態不能轉換」「送貨地址必須屬於本單的客戶」「目標記錄的狀態不符，不能選」「送貨地址已清空，因為客戶改了」「送貨地址台中廠已不屬於晨曦機械，沒有帶到出貨單」。最後四句由核心既有模板組字（`RefParentMismatch`、`RefStateMismatch`、`dynamic.reference.parentCleared`、`ConvertParentDropped`），欄位標籤要讓組出來的句子逐字吻合。「庫存不足，不能出庫」若與 `inv-no-negative-stock` 現行訊息不同，以現行訊息為準並回報。
+- 繁中可見文字逐字照設計：「採購單轉進貨單」「訂單轉出貨單」「來源採購單」「來源訂單」「來源明細」「送貨地址」「收件人」「收件電話」「送貨地址內容」「使用中」「停用」「送貨地址管理員」「此欄位必填」「小數最多 3 位」「庫存不足，不能出庫」「訂單轉出貨單：來源單據目前的狀態不能轉換」「送貨地址必須屬於本單的客戶」「目標記錄的狀態不符，不能選」「送貨地址已清空，因為客戶改了」「送貨地址中部廠已不屬於晨曦機械，沒有帶到出貨單」。最後四句由核心既有模板組字（`RefParentMismatch`、`RefStateMismatch`、`dynamic.reference.parentCleared`、`ConvertParentDropped`），欄位標籤要讓組出來的句子逐字吻合。「庫存不足，不能出庫」若與 `inv-no-negative-stock` 現行訊息不同，以現行訊息為準並回報。
 - 既有核心行為（寫測試時照它，不改產品程式去配合計畫）：轉換超過剩餘量回 **409**（`ConversionQuantityStage`，`ConflictAsync`）；轉移不在狀態機回 `WorkflowNotAllowed`、群組不符回 `WorkflowNotPermitted`（`WorkflowEnforcer`）；採購單「草稿 → 已確認」要簽核，只能經送簽端點（金額低於門檻直接確認，`InventoryRig` 有輔助方法）；已出貨的出貨單取消只有庫存主管能做（Demo 是 `ops01`）；自製（匯入）套件的整合開啟後預設停用，內建套件才自動啟用（`OpenApp`、`AppUpgrader`）。
 - 同代號整合：庫存的 `fromSales` 與生產的 `fromSales` 同名（唯一鍵是 AppId＋Code），測試撈整合時一律同時比 AppId 與 Code。
 - 改名對照（使用者看得到的 Demo 名稱與區塊）：庫存四語名稱的舊值「進銷存」「ระบบซื้อขายและคลังสินค้า」「Mua bán và tồn kho」全部換新（積木包名稱、群組前綴、貢獻區塊名稱、介面文字）；庫存對品項、款式的貢獻區塊名稱「進銷存」改「庫存」；Demo 使用者 `ops01` 的顯示名「進銷存主管」改「庫存主管」；Demo 群組「進銷存管理組」（`ops-manager`）改「營運管理組」、「進銷存查詢組」（`inv-viewer`）改「庫存查詢組」（四語跟著改，代號不變）；簽核節點用到群組名的跟著改。前端 vitest 的假資料（`MainLayout`、`HomePage`、`menu-nav`、`ApprovalPanel`、`ReassignDialog`、`ApprovalActionLog`、`ModuleListPage` 的 spec）是任意字串，**刻意保留**，不改。
@@ -149,7 +149,7 @@
 - Create: `backend/apps/address.app.json`：照設計 D-09 的欄位表（`name` 標題、`partner` 參照 `partner/partner` 必填 `onDelete: "restrict"` 可篩選、`recipient`、`phone` 電話、`address` 必填、`status` 下拉 `active`「使用中」／`inactive`「停用」預設使用中可篩選），群組 `steward`；寫法照 `contact.app.json`。
 - Modify: `backend/apps/sales.app.json`：訂單表頭在客戶之後加 `shipAddress`（參照 `address/address`、`parentFilter: { sourceField: "order.customer", targetField: "address/address.partner" }`、`refGuard: { field: "address/address.status", in: ["active"] }`、刪除地址時清空、`fill` default：`recipient→shipToName`、`phone→shipToPhone`、`address→shipToAddress`）、`shipToName`、`shipToPhone`（電話）、`shipToAddress`；`requires.masters` 加 `address`；對送貨地址的權限貢獻（業務、主管讀增改，查詢唯讀）。
 - Modify: `backend/apps/inventory.app.json`：出貨單表頭同四欄（`sourceField: "shipment.customer"`）；`requires.masters` 加 `address`、權限貢獻（倉管、主管讀增改，採購、查詢唯讀）；刪往來對象貢獻的 `shipAddress` 欄位（往來對象貢獻只剩權限）；`inv-order-to-shipment` 表頭 copy 加 `shipAddress`、`shipToName`、`shipToPhone`、`shipToAddress`；列印 `inv-ship-sheet` 加收件人、收件電話、送貨地址內容。
-- Modify: Demo：`DemoCatalog.AddressMasterId`；`DemoStructure` 的主檔群組對應（masterMap）加 `steward→mis`、`MastersAsync` 加送貨地址；`MasterScenario` 建晨曦機械「台中廠」（林志明、04-2355-0101、台中市西屯區工業區一路 10 號）、「高雄倉」（地址「高雄市前鎮區倉儲路 5 號」，收件人電話虛構）、遠見電子「新竹倉」（虛構）；`InventoryScenario` 填 `shipAddress` 的步驟刪除。
+- Modify: Demo：`DemoCatalog.AddressMasterId`；`DemoStructure` 的主檔群組對應（masterMap）加 `steward→mis`、`MastersAsync` 加送貨地址；`MasterScenario` 建晨曦機械「中部廠」（林志明、02-5550-0101、示範市工業一路 10 號）、「南部倉」（地址「示範市倉儲路 5 號」，收件人電話虛構）、遠見電子「北部倉」（虛構）；`InventoryScenario` 填 `shipAddress` 的步驟刪除。
 - Modify: 測試：`BuiltInAppsMasterTests`、`InventoryPackageTests`、`SharedMasterPermissionTests`、`SharedMasterFreezeTests` 中內建 `shipAddress` 的斷言（`SharedMasterPackages.cs` 測試專用的 `shipAddress` 不動）；`SalesPackageTests.PartnerBlocks_Order` 改「基本資料、客戶開發、銷售」。
 - Test: `backend/tests/DynamicModules.WebAPITests/Dynamic/AddressMasterTests.cs`（新）。
 
@@ -160,13 +160,13 @@
 - [ ] **Step 1: 寫失敗測試**（`AddressMasterTests`）：
   - `Catalog_AddressMaster_OpensWithSalesOrInventory`：內建主檔有 `address`；只開銷售、只開庫存時都自動開啟；只開採購、只開生產時沒有（PB3-03、14 後半、開關組合表）
   - `PartnerPage_AddressTab_NoInventoryBlock`：往來對象的反向關聯分頁「送貨地址 · 往來對象」列出兩筆；往來對象表單沒有「庫存」區塊、沒有「出貨地址」（PB3-18 後端）
-  - `Order_AddressPicker_ParentFiltered_FillsSnapshot`：客戶晨曦機械時候選只有台中廠、高雄倉；選台中廠存檔，三個文字欄位等於地址內容（PB3-19 後端）
-  - `Order_InactiveAddress_NotPickable`（PB3-19A 後端）、`Order_InactiveAddress_Rejected_OldValueKept`：新建選停用的高雄倉 → 400「目標記錄的狀態不符，不能選」、筆數不變；停用前就選了的草稿改備註 → 200、送貨地址仍是高雄倉（PB3-19B）
-  - `Order_OtherPartnersAddress_Rejected`：晨曦機械選新竹倉 → 400「送貨地址必須屬於本單的客戶」（PB3-21）
+  - `Order_AddressPicker_ParentFiltered_FillsSnapshot`：客戶晨曦機械時候選只有中部廠、南部倉；選中部廠存檔，三個文字欄位等於地址內容（PB3-19 後端）
+  - `Order_InactiveAddress_NotPickable`（PB3-19A 後端）、`Order_InactiveAddress_Rejected_OldValueKept`：新建選停用的南部倉 → 400「目標記錄的狀態不符，不能選」、筆數不變；停用前就選了的草稿改備註 → 200、送貨地址仍是南部倉（PB3-19B）
+  - `Order_OtherPartnersAddress_Rejected`：晨曦機械選北部倉 → 400「送貨地址必須屬於本單的客戶」（PB3-21）
   - PB3-20（換客戶清空送貨地址、三個文字保留）是前端 rf1 的既有行為（`DynamicForm.parent.vitest.spec.ts`），不另寫後端測試，靠走查；後端只由上一條保證換客戶後沒清空就存不進去
   - `Order_OneOffAddress_Saves`（PB3-22）
   - `OrderToShipment_CopiesAddress`：出貨單的送貨地址與三個文字等於訂單（PB3-23 後端）；`ShipmentPrint_HasShipTo`：`inv-ship-sheet` 本文含三個文字欄位
-  - `OrderToShipment_OneOffAddress`（PB3-24）、`OrderToShipment_AddressMoved_BlankWithNotice`：notices 逐字「送貨地址台中廠已不屬於晨曦機械，沒有帶到出貨單」、`shipAddress` 空、`shipToAddress` 照訂單（PB3-25）、`OrderToShipment_SnapshotNotOverwritten`（PB3-26，TD-03）
+  - `OrderToShipment_OneOffAddress`（PB3-24）、`OrderToShipment_AddressMoved_BlankWithNotice`：notices 逐字「送貨地址中部廠已不屬於晨曦機械，沒有帶到出貨單」、`shipAddress` 空、`shipToAddress` 照訂單（PB3-25）、`OrderToShipment_SnapshotNotOverwritten`（PB3-26，TD-03）
   - `OpenSalesPurchaseInventory_GroupNames_NoClash`：空資料庫依序預覽開啟銷售、採購、庫存，建議新建的群組名照 PB3-29 逐字，含「送貨地址管理員」；三個都照新建開啟成功（PB3-29）
 - [ ] **Step 2:** 改三個套件、新增主檔；`AppCatalogChecks` 綠。
 - [ ] **Step 3:** Demo 與既有測試改寫；`Demo` 命名空間、`SeedDataTests` 綠。
@@ -175,11 +175,11 @@
 ### Task 5: Demo 示範出貨與失敗分支（D-15；PB3-30 與各 [ui] 案例的種子）
 
 **Files:**
-- Create: `backend/src/DynamicModules.Application/Dynamic/DemoService/Scenarios/ShipmentScenario.cs`：排在採購、庫存、生產之後（`DemoCatalog` 情境順序）；成品先由期初盤點有庫存；從 6 張已確認銷售訂單轉出貨：兩張分兩批出完後業務改「已出貨」、一張只出一部分、一張出貨後取消沖回庫存並重轉、一張含服務列只轉實物列、一張選晨曦機械「台中廠」帶入地址。轉換以 Demo 倉管身分、出貨過帳照狀態轉移；已出貨的取消以庫存主管（`ops01`）身分。
+- Create: `backend/src/DynamicModules.Application/Dynamic/DemoService/Scenarios/ShipmentScenario.cs`：排在採購、庫存、生產之後（`DemoCatalog` 情境順序）；成品先由期初盤點有庫存；從 6 張已確認銷售訂單轉出貨：兩張分兩批出完後業務改「已出貨」、一張只出一部分、一張出貨後取消沖回庫存並重轉、一張含服務列只轉實物列、一張選晨曦機械「中部廠」帶入地址。轉換以 Demo 倉管身分、出貨過帳照狀態轉移；已出貨的取消以庫存主管（`ops01`）身分。
 - Modify: `InventoryScenario`：不經訂單的 4 張出貨單留 2 張。
 - Modify: 種子（供走查）：
   - 品項：A-100「六角螺絲」（`MasterScenario` 現在只屬銷售）的 Apps 加採購、庫存，走期初盤點每品每倉 500 的既有迴圈；服務列一律用既有 SV-001「安裝服務」，**不新建**服務品項；新增 A-200「法蘭墊片」（實物，屬銷售、採購、庫存），**排除在 500 的期初迴圈外**，另做一張盤點調整讓主倉 A-200 是 2。
-  - 單據：已確認訂單 A-200×3 已轉出草稿出貨單（PB3-11）；草稿訂單一張（PB3-13）；已確認訂單 A-100×5 已出貨 3（PB3-13A）；已確認訂單晨曦機械 A-100×5 單價 120＋SV-001×1 未轉（PB3-09）；已確認採購單 A-100×10＋SV-001×1 未轉（PB3-04）；草稿採購單含 A-100（PB3-27）；晨曦機械已確認訂單選台中廠、未轉（PB3-23）。
+  - 單據：已確認訂單 A-200×3 已轉出草稿出貨單（PB3-11）；草稿訂單一張（PB3-13）；已確認訂單 A-100×5 已出貨 3（PB3-13A）；已確認訂單晨曦機械 A-100×5 單價 120＋SV-001×1 未轉（PB3-09）；已確認採購單 A-100×10＋SV-001×1 未轉（PB3-04）；草稿採購單含 A-100（PB3-27）；晨曦機械已確認訂單選中部廠、未轉（PB3-23）。
   - 扣量順序：`ShipmentScenario` 的出貨都在上列走查用單據建好之前完成；走查只驗增減（設計 PB3-09 以 N 記期初）。
   - 轉出貨用的 6 張訂單與上列走查用訂單都在 `ShipmentScenario` 另建（以 Demo 業務身分建、確認），不改 `OrderScenario` 既有訂單。
 - Modify: `DemoOldCrm` 的更新頁說明「進銷存」改「庫存」「採購」（`DemoOldCrm` 推導項若有）。
