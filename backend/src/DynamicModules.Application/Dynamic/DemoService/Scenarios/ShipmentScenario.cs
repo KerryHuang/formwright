@@ -133,6 +133,11 @@ public sealed class ShipmentScenario : IDemoScenario
         Order(4, MasterScenario.ShowcaseCompany, "含安裝服務，尚未轉出貨", [(MasterScenario.ShowcaseItemNo, 5), ("SV-001", 1)]);
         Order(4, MasterScenario.ShowcaseCompany, "指定送中部廠，尚未轉出貨", [(MasterScenario.ShowcaseItemNo, 2)], address: central);
         Order(3, "綠野食品", "尚未確認，不能轉出貨", [(MasterScenario.ShowcaseItemNo, 2)], confirm: false);
+        // 停用的送貨地址（#178）：訂單確認後管理者才停用東部倉，走查轉出貨單時送貨地址留白並提示
+        var east = plan.Records[MasterScenario.AddressModule].Single(a => (string?)a.Facts["name"] == "東部倉");
+        var (_, eastAt) = Order(3, MasterScenario.ShowcaseCompany, "指定送東部倉，地址之後停用", [(MasterScenario.ShowcaseItemNo, 2)], address: east);
+        plan.Update(east, After(eastAt, 0), Admin, "送貨地址 東部倉 停用", (ctx, r) => new UpdateRecordRequest(r.Id,
+            ctx.Masters!.Values(MasterScenario.AddressSymbol, ("status", ctx.Masters.Opt(MasterScenario.AddressSymbol, "inactive"))), r.RowVersion));
 
         // 採購單轉進貨用：一張已確認（小額，送出即確認）、一張草稿
         var supplier = MasterScenario.ForApp(plan, DemoCatalog.PurchaseAppId).First(p => (string?)p.Facts["role"] == "supplier");

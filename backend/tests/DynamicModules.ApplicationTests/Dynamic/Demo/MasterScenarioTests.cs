@@ -180,8 +180,8 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
     {
         // pb3 D-09、D-15：送貨地址主檔隨銷售或庫存開啟
         static int Count(params string[] openApps) => PlanFor(openApps).Created.Count(r => r.ModuleCode == MasterScenario.AddressModule);
-        Count(DemoCatalog.SalesAppId).Should().Be(3);
-        Count(DemoCatalog.InventoryAppId).Should().Be(3);
+        Count(DemoCatalog.SalesAppId).Should().Be(4);
+        Count(DemoCatalog.InventoryAppId).Should().Be(4);
         Count(DemoCatalog.PurchaseAppId, DemoCatalog.ProductionAppId).Should().Be(0);
 
         // 建立者：銷售開著由業務建，只開庫存時由倉管建（不寫死成業務，只開庫存時業務沒有送貨地址權限）
@@ -192,9 +192,9 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task Generated_DawnHasTwoAddresses_VisionOne()
+    public async Task Generated_DawnHasThreeAddresses_VisionOne()
     {
-        // pb3 D-15：晨曦機械「中部廠」「南部倉」、遠見電子「北部倉」；業務、倉管看得到（銷售、庫存的權限貢獻）
+        // pb3 D-15、#178：晨曦機械「中部廠」「南部倉」「東部倉」、遠見電子「北部倉」；業務、倉管看得到（銷售、庫存的權限貢獻）
         fx.Generated();
         const string address = "master-address";
         var name = await fx.Key(address, "名稱");
@@ -205,11 +205,11 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         var partners = (await fx.Records("master-partner")).ToDictionary(p => p.Id, p => p.Title);
         var rows = await fx.Records(address);
         rows.Select(r => $"{partners[r.Values[partner]!.Value.GetInt64()]}/{DemoGeneratedFixture.Text(r, name)}")
-            .Should().BeEquivalentTo(["晨曦機械/中部廠", "晨曦機械/南部倉", "遠見電子/北部倉"]);
+            .Should().BeEquivalentTo(["晨曦機械/中部廠", "晨曦機械/南部倉", "晨曦機械/東部倉", "遠見電子/北部倉"]);
         var central = rows.Single(r => DemoGeneratedFixture.Text(r, name) == "中部廠");
         (DemoGeneratedFixture.Text(central, recipient), DemoGeneratedFixture.Text(central, phone), DemoGeneratedFixture.Text(central, detail))
             .Should().Be(("林志明", "02-5550-0101", "示範市工業一路 10 號"));
-        (await fx.Records(address, "sales01")).Should().HaveCount(3);
-        (await fx.Records(address, "keeper01")).Should().HaveCount(3);
+        (await fx.Records(address, "sales01")).Should().HaveCount(4);
+        (await fx.Records(address, "keeper01")).Should().HaveCount(4);
     }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
@@ -207,6 +208,39 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         var moveItem = await fx.Key("inv-move", "品項");
         (await DemoDb.Records(fx.Host.Db.Context, "inv-move"))
             .Count(r => JsonDocument.Parse(r.ValuesJson).RootElement.GetProperty(moveItem).GetInt64() == gasket.Id).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Demo_OrderWithDeactivatedAddress_ConvertsWithNotice()
+    {
+        // #178 D-10、RGB-11：訂單選了東部倉，之後東部倉停用；倉管轉出貨單成功、送貨地址留白並提示、地址文字照帶
+        fx.Generated();
+        var order = (await RemarkedOrders())["指定送東部倉，地址之後停用"];
+        order.Status.Should().Be("已確認");
+        order.Record.References[await fx.Key("sales-order", "送貨地址")].Title.Should().Be("東部倉");
+        (await ShipmentsOf(order)).Should().BeEmpty();
+        var name = await fx.Key("master-address", "名稱");
+        var east = (await fx.Records("master-address")).Single(a => DemoGeneratedFixture.Text(a, name) == "東部倉");
+        DemoGeneratedFixture.Text(east, await fx.Key("master-address", "狀態")).Should().Be(await fx.Opt("master-address", "狀態", "停用"));
+        var warehouseName = await fx.Key("inv-warehouse", "名稱");
+        var main = (await fx.Records("inv-warehouse")).Single(w => DemoGeneratedFixture.Text(w, warehouseName) == "主倉").Id;
+
+        // 鍵要在切成倉管身分之前取（讀模組定義用目前身分）
+        var warehouseKey = await fx.Key("inv-shipment", "出庫倉");
+        var addressKey = await fx.Key("inv-shipment", "送貨地址");
+        var textKey = await fx.Key("inv-shipment", "送貨地址內容");
+
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        using var _ = ActingScope.Begin("keeper01");
+        var result = await host.Send(new ConvertRecordRequest(order.Record.Id, OrderToShipment, null,
+            new() { [warehouseKey] = JsonSerializer.SerializeToElement(main) },
+            [new ConvertLineInput(order.Lines.Single().Id, 2)]));
+
+        result.IsSuccess.Should().BeTrue(result.Message + string.Join(";", result.Errors.SelectMany(e => e.Value)));
+        var converted = (ConvertedRecordResponse)result.Data!;
+        converted.Notices.Should().Equal("送貨地址東部倉目前的狀態不能選，沒有帶到出貨單");
+        (converted.Values.GetValueOrDefault(addressKey) is { ValueKind: not JsonValueKind.Null }).Should().BeFalse();
+        DemoGeneratedFixture.Text(converted, textKey).Should().Be("示範市港口路 7 號");
     }
 
     [Fact]

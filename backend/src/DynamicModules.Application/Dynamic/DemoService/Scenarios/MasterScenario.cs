@@ -232,7 +232,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     }
 
     /// <summary>
-    /// 送貨地址（pb3 D-09、D-15）：送貨地址主檔隨銷售或庫存開啟；晨曦機械兩個（中部廠、南部倉）、遠見電子一個（北部倉），其他客戶不建。
+    /// 送貨地址（pb3 D-09、D-15）：送貨地址主檔隨銷售或庫存開啟；晨曦機械三個（中部廠、南部倉、東部倉）、遠見電子一個（北部倉），其他客戶不建。東部倉由 <see cref="ShipmentScenario"/> 在訂單選了之後停用（#178）。
     /// 建立者見 <see cref="AddressCreators"/>，排在公司建立之後、訂單之前。
     /// </summary>
     private static void PlanAddresses(DemoPlan plan, IEnumerable<DemoRecord> partners, string creator)
@@ -243,6 +243,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         {
             (ShowcaseCompany, "中部廠", "林志明", "02-5550-0101", "示範市工業一路 10 號"),
             (ShowcaseCompany, "南部倉", "陳美玲", "02-5550-0202", "示範市倉儲路 5 號"),
+            (ShowcaseCompany, "東部倉", "王建宏", "02-5550-0404", "示範市港口路 7 號"),
             (ShowcaseNewCompany, "北部倉", "黃俊傑", "02-5550-0303", "示範市科學路 3 號")
         })
         {
