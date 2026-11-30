@@ -28,6 +28,7 @@
   <ItemGroup>
     <EmbeddedResource Include="$(BuiltinI18nDir)\**\ui.json;$(BuiltinI18nDir)\**\locale.json" LogicalName="i18n/%(RecursiveDir)%(Filename)%(Extension)" BuiltinI18n="true" />
     <EmbeddedResource Include="$(SharedDir)\quasar-langs.json" LogicalName="quasar-langs.json" />
+    <EmbeddedResource Include="$(SharedDir)\formula-result-types.json" LogicalName="formula-result-types.json" />
   </ItemGroup>
 
   <!-- 檢查實際要內嵌的項目：ui.json 少於 4 份、資源名重複、或缺 quasar-langs.json 就讓建置失敗（Docker 漏 COPY shared/ 時在 dotnet publish 就擋下）。 -->

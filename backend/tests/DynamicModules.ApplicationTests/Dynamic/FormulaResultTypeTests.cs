@@ -7,7 +7,7 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 
 public class FormulaResultTypeTests
 {
-    private static string[] Shared()
+    private static string[] SharedFile()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "formula-result-types.json")))
@@ -19,10 +19,15 @@ public class FormulaResultTypeTests
     }
 
     [Fact]
-    public void ResultTypes_MatchSharedList()
+    public void ResultTypes_ComeFromTheEmbeddedSharedList()
     {
-        FieldRules.FormulaResultTypes.Should().Equal(Shared());
-        Shared().Should().OnlyContain(t => FieldRules.IsFormulaResultType(t));
+        using var stream = typeof(FieldRules).Assembly.GetManifestResourceStream("formula-result-types.json");
+        stream.Should().NotBeNull("後端執行期讀內嵌的 shared/formula-result-types.json");
+        var embedded = JsonSerializer.Deserialize<string[]>(stream!)!;
+
+        embedded.Should().NotBeEmpty().And.Equal(SharedFile());
+        FieldRules.FormulaResultTypes.Should().Equal(embedded);
+        embedded.Should().OnlyContain(t => FieldRules.IsFormulaResultType(t));
         FieldRules.IsFormulaResultType("text").Should().BeFalse();
         FieldRules.IsFormulaResultType(null).Should().BeFalse();
     }

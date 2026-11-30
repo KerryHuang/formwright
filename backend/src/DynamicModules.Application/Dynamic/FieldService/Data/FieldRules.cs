@@ -24,8 +24,8 @@ public static class FieldRules
     public const string AutoNumberFormatError = "自動編號格式不正確";
     public const string ResultTypeError = "結果型別必須是 number、currency 或 date";
 
-    /// <summary>公式欄位可用的結果型別（設計器與套件驗證共用）；和前端清單一起比對 shared/formula-result-types.json。</summary>
-    public static readonly IReadOnlyList<string> FormulaResultTypes = ["number", "currency", "date"];
+    /// <summary>公式欄位可用的結果型別（設計器與套件驗證共用）；來源是內嵌的 shared/formula-result-types.json，前端讀同一個檔。</summary>
+    public static readonly IReadOnlyList<string> FormulaResultTypes = ReadFormulaResultTypes();
     public static bool IsFormulaResultType(string? resultType) => resultType is not null && FormulaResultTypes.Contains(resultType);
     /// <summary>小數位數的技術上限（索引換算與顯示格式）；欄位 Scale 與報表量值的小數位數共用。</summary>
     public const int MaxScale = 6;
@@ -461,4 +461,15 @@ public static class FieldRules
 
     public static ServiceResult Invalid(string key, string message) =>
         ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
+
+    /// <summary>讀不到或清單是空的就拋例外，不退回寫死的後備值。</summary>
+    private static IReadOnlyList<string> ReadFormulaResultTypes()
+    {
+        using var stream = typeof(FieldRules).Assembly.GetManifestResourceStream("formula-result-types.json")
+            ?? throw new InvalidOperationException("缺少內嵌資源 formula-result-types.json");
+        var types = JsonSerializer.Deserialize<string[]>(stream);
+        return types is { Length: > 0 }
+            ? Array.AsReadOnly(types)
+            : throw new InvalidOperationException("formula-result-types.json 沒有任何結果型別");
+    }
 }
