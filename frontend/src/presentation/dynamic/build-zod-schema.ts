@@ -14,6 +14,8 @@ export interface RuleOptions {
   locale?: string;
   /** Translator from the caller (useI18n().t); without it the messages follow `locale`. */
   t?: Translate;
+  /** Required-rule messages for a caller without a RuleState: only the wording changes, what is required stays config.required. */
+  requiredMessages?: RuleState['requiredMessages'];
 }
 
 const sameSet = (a: Set<string> | undefined, b: Set<string> | undefined) =>
@@ -29,13 +31,13 @@ export function buildZodSchema(
   mode: 'create' | 'edit',
   existing?: DynamicRecord,
   ruleState?: RuleState,
-  { storedRuleState, locale = currentLocale(), t = tFor(locale) }: RuleOptions = {},
+  { storedRuleState, locale = currentLocale(), t = tFor(locale), requiredMessages }: RuleOptions = {},
 ) {
   const shape: Record<string, ZodTypeAny> = {};
   const fields: SchemaField[] = schema.blocks.flatMap((b) => b.fields);
   for (const field of fields) {
     const required = ruleState ? ruleState.required.has(field.id) && isWritable(field, ruleState) : field.config.required;
-    const requiredMessage = resolveI18n(ruleState?.requiredMessages.get(field.id), locale) || undefined;
+    const requiredMessage = resolveI18n((ruleState?.requiredMessages ?? requiredMessages)?.get(field.id), locale) || undefined;
     shape[field.key] = zodFor(field, mode === 'edit' ? existing?.values[field.key] : undefined, required, t, requiredMessage);
   }
   return z.object(shape).superRefine((data, ctx) => {

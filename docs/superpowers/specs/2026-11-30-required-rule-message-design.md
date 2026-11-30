@@ -218,6 +218,8 @@
 
 - RRM-05 的語系標頭原寫 `Accept-Language`，核心讀的是 `X-Locale`，案例已改（主控暫定）。
 - 規則設計器的提示字串在介面上用「」：「留白時顯示「此欄位必填」」，與其他介面文字一致；D-12 內文的『』是引號巢狀寫法（主控暫定）。
+- 簽核可編輯欄位（D-07）：`ApprovalEditableFields.vue` 原本不帶 `RuleState`，只改 `buildZodSchema` 不會生效。改成用整份 schema 與記錄值求規則，只取必填訊息（`buildZodSchema` 的 `requiredMessages` 選項）；前端擋哪些欄位維持 `config.required`，只靠規則必填的欄位照常送出、顯示後端訊息（主控暫定）。
+- 匯入範本時驗證規則與有字的必填訊息缺繁中就回 400；同版比對對規則訊息套用與存檔相同的正規化（主控暫定，跨家族審查後修正）。
 
 ## ERP 對照
 
