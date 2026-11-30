@@ -209,8 +209,7 @@ public sealed partial class AppExporter(
         var masterTargets = views.ToDictionary(v => v.Source.Id, v => v.Symbol);
         var workflows = ExportWorkflows(members, codeOfModule, names, GroupCode, warnings);
         var conversionList = await ExportConversionsAsync(members, codeOfModule, masterTargets, names, warnings, excludedConversions, ct);
-        var reportErrors = new List<string>();
-        var reportList = await ExportReportsAsync(app, names, GroupCode, warnings, reportErrors, compare, ct);
+        var reportList = await ExportReportsAsync(app, names, GroupCode, warnings, ct);
         var printList = await ExportPrintTemplatesAsync(members, codeOfModule, keyToCode, names, warnings, ct);
         var ledgerList = await ExportLedgersAsync(members, codeOfModule, names, warnings, ct);
         var eventList = await ExportEventsAsync(members, keyToCode, names, warnings, excludedEvents, ct);
@@ -249,7 +248,7 @@ public sealed partial class AppExporter(
             groups, moduleList, fieldAccess, optionScopes, reportList, null, workflows, conversionList, eventList, printList,
             checkList, ledgerList, await ExportIntegrationsAsync(app, excludedConversions, ct), contributions, taskRuleList, approvalList);
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
-        return new Exported(package, warnings, [.. approvalErrors, .. reportErrors]) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
+        return new Exported(package, warnings, approvalErrors) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
     }
 
     /// <summary>
@@ -661,9 +660,8 @@ public sealed partial class AppExporter(
     }
 
     private async Task<List<AppPackageReport>> ExportReportsAsync(
-        App app, AppReportCodec.Names names, Func<long, string> groupCode, List<string> warnings, List<string> errors, bool compare, CancellationToken ct)
+        App app, AppReportCodec.Names names, Func<long, string> groupCode, List<string> warnings, CancellationToken ct)
     {
-        // 比對模式（升級預覽的現況）照資料庫原樣，不補繁中：補了會把其他語系的字當成客戶改過的繁中（i3c 複審 N2）
         var result = new List<AppPackageReport>();
         foreach (var link in app.Reports.OrderBy(r => r.Code, StringComparer.Ordinal))
         {
@@ -681,25 +679,26 @@ public sealed partial class AppExporter(
                 warnings.Add($"報表「{report.NameI18n.Resolve(I18nText.FallbackLocale)}」未匯出（{string.Join("；", codecErrors)}）");
                 continue;
             }
-            if (!compare)
-            {
-                // 補了繁中會超過語系數上限、匯不回去：整份拒絕並指出報表與量值，不默默刪原有語系（kr3 複審 R3）
-                var shown = report.NameI18n.Resolve(requestLocale.Current);
-                if (FillOverflows(report.NameI18n))
-                    errors.Add(messages.Get(requestLocale.Current, MessageText.ExportReportNameTooManyLocales, shown, I18nNameRules.MaxLocales));
-                foreach (var m in converted.Measures.Where(m => m.Label is { } l && FillOverflows(l)))
-                    errors.Add(messages.Get(requestLocale.Current, MessageText.ExportMeasureLabelTooManyLocales, shown, m.Id, I18nNameRules.MaxLocales));
-            }
-            // 量值名稱同報表名稱：匯出補繁中、比對模式照原樣（格式 11，kr3 審查 R1）
-            if (!compare)
-                converted = converted with { Measures = converted.Measures.Select(m => m.Label is { } l ? m with { Label = PackageName(l) } : m).ToList() };
-            result.Add(new AppPackageReport(link.Code, compare ? report.NameI18n.Compacted() : PackageName(report.NameI18n), report.Shares.Select(s => groupCode(s.GroupId)).ToList(), converted));
+            result.Add(new AppPackageReport(link.Code, report.NameI18n.Compacted(), report.Shares.Select(s => groupCode(s.GroupId)).ToList(), converted));
         }
         return result;
     }
 
     /// <summary>
-    /// 套件的報表名稱一定要有繁中（格式規則），必填語系不含繁中時建的報表可能沒有：補上退回鏈的值當繁中，其他語系照留，
+    /// 下載用的套件：缺繁中的名稱補值並列警告（<see cref="AppExportNameFill"/>）。比對模式與主檔合併不走這裡，照資料庫原樣：
+    /// 補了會把其他語系的字當成客戶改過的繁中（i3c 複審 N2）。
+    /// </summary>
+    public Exported FillNames(Exported exported)
+    {
+        var filled = AppExportNameFill.Apply(exported.Package, requestLocale.Current, messages);
+        return exported with
+        {
+            Package = filled.Package, Warnings = [.. exported.Warnings, .. filled.Warnings], Errors = [.. exported.Errors, .. filled.Errors]
+        };
+    }
+
+    /// <summary>
+    /// 套件的名稱一定要有繁中（格式規則），必填語系不含繁中時建的名稱可能沒有：補上退回鏈的值當繁中，其他語系照留，
     /// 匯出的套件才匯得回去（i3c 審查 🟡2）。退回鏈也找不到（只有沒安裝的語系）就取第一個有值的。
     /// </summary>
     internal static I18nText PackageName(I18nText name)
@@ -709,12 +708,5 @@ public sealed partial class AppExporter(
         var fill = compact.Resolve(I18nText.FallbackLocale);
         compact.Set(I18nText.FallbackLocale, fill.Length > 0 ? fill : compact.Values.Values.First());
         return compact;
-    }
-
-    /// <summary><see cref="PackageName"/> 補上繁中後會超過 <see cref="I18nNameRules.MaxLocales"/> 個語系（套件的格式規則，超過就匯不回去）。</summary>
-    internal static bool FillOverflows(I18nText name)
-    {
-        var compact = name.Compacted();
-        return !compact.HasText(I18nText.FallbackLocale) && compact.Values.Count >= I18nNameRules.MaxLocales;
     }
 }
