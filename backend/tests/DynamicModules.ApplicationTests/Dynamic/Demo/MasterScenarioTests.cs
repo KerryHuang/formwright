@@ -180,6 +180,12 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         Count(DemoCatalog.SalesAppId).Should().Be(3);
         Count(DemoCatalog.InventoryAppId).Should().Be(3);
         Count(DemoCatalog.PurchaseAppId, DemoCatalog.ProductionAppId).Should().Be(0);
+
+        // 建立者：銷售開著由業務建，只開庫存時由倉管建（不寫死成業務，只開庫存時業務沒有送貨地址權限）
+        static List<string> Creators(params string[] openApps) =>
+            PlanFor(openApps).Steps.Where(s => s.Label.StartsWith("送貨地址 ")).Select(s => s.UserId).Distinct().ToList();
+        Creators(DemoCatalog.SalesAppId, DemoCatalog.InventoryAppId).Should().Equal("sales01");
+        Creators(DemoCatalog.InventoryAppId).Should().Equal("keeper01");
     }
 
     [Fact]

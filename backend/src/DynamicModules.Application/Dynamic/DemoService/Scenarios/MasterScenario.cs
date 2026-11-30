@@ -97,6 +97,12 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         (DemoCatalog.SalesAppId, "manager01", -77)
     ];
 
+    /// <summary>送貨地址的建立者：依序取第一個開著的應用程式（銷售業務、只開庫存時是庫存倉管；兩邊的群組都有送貨地址的新增權）。</summary>
+    private static readonly (string App, string Creator)[] AddressCreators =
+    [
+        (DemoCatalog.SalesAppId, "sales01"), (DemoCatalog.InventoryAppId, "keeper01")
+    ];
+
     private const string ClassicStyleNo = "ST-001", ClassicStyleName = "經典款";
 
     // 會出現在採購單上的品項（PurchaseScenario）也列採購
@@ -216,14 +222,15 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         if (apps.Contains(DemoCatalog.CrmAppId) && Needs[DemoCatalog.CrmAppId].Contacts) PlanCrmContacts(plan, partners);
         PlanItems(plan, apps);
         if (apps.Contains(DemoCatalog.SalesAppId)) PlanShowcaseContacts(plan, partners.Values);
-        if (apps.Contains(DemoCatalog.SalesAppId) || apps.Contains(DemoCatalog.InventoryAppId)) PlanAddresses(plan, partners.Values);
+        if (AddressCreators.FirstOrDefault(c => apps.Contains(c.App)).Creator is { } addressCreator)
+            PlanAddresses(plan, partners.Values, addressCreator);
     }
 
     /// <summary>
     /// 送貨地址（pb3 D-09、D-15）：送貨地址主檔隨銷售或庫存開啟；晨曦機械兩個（中部廠、南部倉）、遠見電子一個（北部倉），其他客戶不建。
-    /// 由業務建立，排在公司建立之後、訂單之前。
+    /// 建立者見 <see cref="AddressCreators"/>，排在公司建立之後、訂單之前。
     /// </summary>
-    private static void PlanAddresses(DemoPlan plan, IEnumerable<DemoRecord> partners)
+    private static void PlanAddresses(DemoPlan plan, IEnumerable<DemoRecord> partners, string creator)
     {
         var today = plan.Today;
         var byName = partners.ToDictionary(p => (string)p.Facts["name"]!);
@@ -235,7 +242,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         })
         {
             if (!byName.TryGetValue(company, out var partner)) continue;
-            var record = plan.Create(AddressModule, plan.At(today.AddDays(-70)), "sales01", $"送貨地址 {company} {name} 建立", ctx =>
+            var record = plan.Create(AddressModule, plan.At(today.AddDays(-70)), creator, $"送貨地址 {company} {name} 建立", ctx =>
             {
                 var m = ctx.Masters!;
                 return new CreateRecordRequest(m.Ids.ModuleKeys[AddressSymbol], m.Values(AddressSymbol,
