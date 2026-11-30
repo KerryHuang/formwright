@@ -24,8 +24,10 @@ import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { MODULE_KEY_RE } from 'src/domain/dynamic/module-key';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const codes = useDesignerCodesStore();
 const $q = useQuasar();
 const router = useRouter();
@@ -227,7 +229,7 @@ async function submit() {
           />
           <I18nTextInput ref="nameInput" v-model="form.name" :label="t('designer.name')" :error="errorFor(error, 'Name')" />
           <IconSelect v-model="form.icon" :label="t('designer.icon')" />
-          <I18nTextInput v-model="form.section" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="100" optional
+          <I18nTextInput v-model="form.section" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="identity.nameLimits?.moduleSection" optional
             data-testid="module-section" :error="errorFor(error, 'Section')" />
           <div data-testid="module-kind">
             <div class="text-caption text-muted">{{ t('designer.extension.kind') }}</div>

@@ -60,10 +60,11 @@ public record MeResponse(
     NameLimitsResponse? Limits = null);
 
 /// <summary>多語名稱每個語系的字數上限（技術限制）：前端輸入框的 maxlength 從這裡取，不另寫一份。</summary>
-public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int TaskViewName)
+public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int TaskViewName, int ModuleSection)
 {
     public static NameLimitsResponse Current { get; } = new(ReportService.Data.ReportRules.MaxNameLength,
-        DashboardService.Data.DashboardRules.MaxTitleLength, TaskViewService.TaskViewRules.MaxName);
+        DashboardService.Data.DashboardRules.MaxTitleLength, TaskViewService.TaskViewRules.MaxName,
+        ModuleService.Data.ModuleRules.SectionMaxLength);
 }
 
 /// <summary>

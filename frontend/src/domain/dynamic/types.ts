@@ -500,6 +500,7 @@ export interface NameLimits {
   reportName: number;
   dashboardCardTitle: number;
   taskViewName: number;
+  moduleSection: number;
 }
 
 /** GetModule response: every status of field and option, for the designer. */

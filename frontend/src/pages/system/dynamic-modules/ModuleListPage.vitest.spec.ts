@@ -33,6 +33,8 @@ async function mountPage(modules: unknown[] = [], add = true, edit = true) {
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(ModuleListPage))) };
   const pinia = createPinia();
   useIdentityStore(pinia).setSession('amy');
+  // 分區上限由 GET /me 提供；刻意用不是 100 的值，證明畫面沒有寫死
+  useIdentityStore(pinia).setNameLimits({ reportName: 100, dashboardCardTitle: 100, taskViewName: 100, moduleSection: 12 });
   const w = mount(Host, {
     attachTo: document.body,
     global: {
@@ -159,7 +161,7 @@ describe('ModuleListPage create dialog', () => {
       input.dispatchEvent(new Event('input'));
       await w.findComponent({ name: 'I18nTextInput' }).vm.$emit('update:modelValue', { 'zh-TW': '名' });
       const sec = document.body.querySelector('[data-testid="module-section"] [data-testid="i18n-zh-TW"] input') as HTMLInputElement;
-      expect(sec.getAttribute('maxlength')).toBe('100');
+      expect(sec.getAttribute('maxlength')).toBe('12');
       sec.value = section;
       sec.dispatchEvent(new Event('input'));
       await flushPromises();

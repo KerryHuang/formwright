@@ -190,7 +190,7 @@ public class NameI18nApiTests : IDisposable
         (await View("gantt", "本週出貨")).Should().Be("Gantt chart name must include Thai, Vietnamese");
     }
 
-    /// <summary>票 #121：名稱長度上限由 GET /me 提供給前端（單一來源）。</summary>
+    /// <summary>票 #121、#164：名稱與模組分區長度上限由 GET /me 提供給前端（單一來源）。</summary>
     [Fact]
     public async Task Me_CarriesNameLengthLimits()
     {
@@ -198,6 +198,7 @@ public class NameI18nApiTests : IDisposable
         limits.GetProperty("reportName").GetInt32().Should().Be(100);
         limits.GetProperty("dashboardCardTitle").GetInt32().Should().Be(100);
         limits.GetProperty("taskViewName").GetInt32().Should().Be(100);
+        limits.GetProperty("moduleSection").GetInt32().Should().Be(100);
     }
 
     [Fact]

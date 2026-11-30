@@ -177,7 +177,7 @@ describe('DashboardPage', () => {
   // 票 #121：名稱的 maxlength 取自 GET /me 的 limits，前端不另寫一份
   it('the new dashboard name uses the length limit from the server', async () => {
     await mountDash();
-    useIdentityStore().setNameLimits({ reportName: 12, dashboardCardTitle: 8, taskViewName: 9 });
+    useIdentityStore().setNameLimits({ reportName: 12, dashboardCardTitle: 8, taskViewName: 9, moduleSection: 100 });
     await click('dashboard-create');
     const input = document.querySelector('[data-testid="dashboard-new-name"] [data-testid="i18n-zh-TW"] input') as HTMLInputElement;
     expect(input.getAttribute('maxlength')).toBe('12');

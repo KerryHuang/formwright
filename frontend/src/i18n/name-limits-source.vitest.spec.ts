@@ -19,3 +19,19 @@ describe('name length limits come from the server', () => {
 
   it('covers all seven screens', () => expect(Object.keys(files)).toHaveLength(7));
 });
+
+/** 票 #164：模組分區名稱的上限同樣只有後端一份。模組名稱沒有字數上限，這兩頁只檢查分區輸入框。 */
+const sectionFiles = import.meta.glob(
+  ['../pages/system/dynamic-modules/ModuleListPage.vue', '../pages/system/dynamic-modules/ModuleEditorPage.vue'],
+  { query: '?raw', import: 'default', eager: true },
+) as Record<string, string>;
+
+describe('module section length limit comes from the server', () => {
+  it.each(Object.entries(sectionFiles))('%s takes maxlength of the section input from the identity store', (_, source) => {
+    const sections = source.match(/<I18nTextInput\b[^>]*?designer\.section'.*?\/>/gs) ?? [];
+    expect(sections).toHaveLength(1);
+    expect(sections[0]).toContain(':maxlength="identity.nameLimits?.moduleSection"');
+  });
+
+  it('covers both screens', () => expect(Object.keys(sectionFiles)).toHaveLength(2));
+});

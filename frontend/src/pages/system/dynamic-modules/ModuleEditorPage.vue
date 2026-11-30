@@ -486,7 +486,7 @@ function saveSection() {
           <!-- 多語系輸入比一行高，展開「其他語系」會更高：自成一列靠上對齊，不撐高上面那列 -->
           <div class="row items-start q-col-gutter-md q-mt-none">
             <div class="col-12 col-md-6">
-              <I18nTextInput :model-value="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="100" optional
+              <I18nTextInput :model-value="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="identity.nameLimits?.moduleSection" optional
                 data-testid="module-section" @update:model-value="sectionSetting.edit" @change="saveSection" />
             </div>
           </div>

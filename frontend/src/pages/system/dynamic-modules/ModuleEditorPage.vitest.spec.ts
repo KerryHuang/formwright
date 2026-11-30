@@ -42,6 +42,8 @@ async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = t
   const pinia = createPinia();
   lastPinia = pinia;
   useIdentityStore(pinia).setSession('amy');
+  // 分區上限由 GET /me 提供；刻意用不是 100 的值，證明畫面沒有寫死
+  useIdentityStore(pinia).setNameLimits({ reportName: 100, dashboardCardTitle: 100, taskViewName: 100, moduleSection: 12 });
   const w = mount(Host, {
     global: {
       plugins: [pinia, [quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n,
@@ -164,7 +166,7 @@ describe('ModuleEditorPage', () => {
     const field = w.get('[data-testid="module-section"]');
     const zh = field.get('[data-testid="i18n-zh-TW"] input');
     expect((zh.element as HTMLInputElement).value).toBe('s');
-    expect(zh.attributes('maxlength')).toBe('100');
+    expect(zh.attributes('maxlength')).toBe('12');
     expect(field.text()).toContain(zhTW.designer.sectionHint);
     await zh.setValue('  銷售 ');
     await zh.trigger('change');
