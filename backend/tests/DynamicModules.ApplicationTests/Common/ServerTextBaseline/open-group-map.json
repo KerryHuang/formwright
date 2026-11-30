@@ -1,0 +1,14 @@
+{
+  "AppGroupNameTaken": {
+    "zh-TW": "已有同名的群組「{0}」，不能再建立新群組。請改選「對應現有群組」指向它（直接呼叫 API 時 mode 用 map）",
+    "en-US": "A group named \"{0}\" already exists, so a new group can't be created. Choose \"Map to existing group\" and pick it instead (API callers: use mode map)",
+    "th": "มีกลุ่มชื่อ \"{0}\" อยู่แล้ว จึงสร้างกลุ่มใหม่ไม่ได้ โปรดเลือก \"จับคู่กับกลุ่มที่มีอยู่\" แล้วเลือกกลุ่มนั้น (เรียก API โดยตรงให้ใช้ mode เป็น map)",
+    "vi": "Đã có nhóm tên \"{0}\", không thể tạo nhóm mới. Hãy chọn \"Ánh xạ tới nhóm hiện có\" và chọn nhóm đó (gọi API trực tiếp thì dùng mode là map)"
+  },
+  "AppMasterGroupSkipped": {
+    "zh-TW": "共用主檔「{0}」的群組「{1}」沒有對應，已略過（不給任何人權限）",
+    "en-US": "Group \"{1}\" of shared master \"{0}\" is not mapped and was skipped (no one gets its permissions)",
+    "th": "กลุ่ม \"{1}\" ของมาสเตอร์ที่ใช้ร่วมกัน \"{0}\" ไม่ได้จับคู่ จึงถูกข้าม (ไม่มีใครได้รับสิทธิ์)",
+    "vi": "Nhóm \"{1}\" của danh mục dùng chung \"{0}\" chưa được ánh xạ nên đã bỏ qua (không ai nhận quyền)"
+  }
+}

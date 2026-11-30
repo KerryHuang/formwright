@@ -65,6 +65,23 @@ public class CrmSalesAppTests : IDisposable
         open.GetProperty("errors").GetProperty("package").EnumerateArray().Select(e => e.GetString()).Should().Equal(guidance);
     }
 
+    /// <summary>#168 審查建議：撞名訊息走訊息表，照請求語系回（位置前綴 groupMap.&lt;代號&gt; 不翻）。</summary>
+    [Fact]
+    public async Task 建立新群組撞同名_訊息照請求語系()
+    {
+        await PostOk(_admin, $"{Base}/admin/groups", new { name = "客戶開發業務" });
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{Apps}/packages/crm/preview") {
+            // 介面語系英文、建群組用繁中名稱（body.locale）：撞的是繁中名稱，訊息照介面語系
+            Content = JsonContent.Create(new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" }, ["manager"] = new { mode = "create" } }, locale = "zh-TW" })
+        };
+        req.Headers.Add("X-Locale", "en-US");
+        var res = await _admin.SendAsync(req);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var error = (await JsonOf(res)).GetProperty("errors").EnumerateArray().Single().GetString()!;
+        error.Should().StartWith("groupMap.sales: ").And.Contain("客戶開發業務").And.Contain("already exists");
+        error.Should().NotContain("不能再建立新群組");
+    }
+
     private static async Task<Dictionary<string, string>> FieldKeys(HttpClient c, string moduleKey)
     {
         var module = await JsonOf(await c.GetAsync($"{Base}/modules/{moduleKey}"));

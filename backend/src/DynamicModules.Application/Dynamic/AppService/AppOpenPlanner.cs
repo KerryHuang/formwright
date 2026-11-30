@@ -126,7 +126,8 @@ public sealed partial class AppOpenPlanner(
                     case "create":
                         var lc = requestLocale.For(body.Locale);
                         if (await accounts.GroupNameExistsAsync(lc.Locale, group.Name.Resolve(lc).Trim(), null, ct))
-                            errors.Add(AppMessages.GroupNameTaken($"{at}.{code}", group.Name.Resolve(lc)));
+                            // 開啟對話框可以改群組對應（#168），畫面與 API 同一條路；句子走訊息表（照請求語系），位置前綴不翻
+                            errors.Add($"{at}.{code}: {messages.Get(requestLocale.Current, MessageText.AppGroupNameTaken, group.Name.Resolve(lc))}");
                         break;
                     case "skip":
                         break;
@@ -147,7 +148,7 @@ public sealed partial class AppOpenPlanner(
             var map = body.Masters.GetValueOrDefault(m.Id) ?? [];
             await CheckGroupsAsync(master.Groups, map, $"masters.{m.Id}");
             foreach (var g in master.Groups.Where(g => !map.ContainsKey(g.Code)))
-                warnings.Add(AppMessages.MasterGroupSkipped(master.Manifest.Name.Resolve(requestLocale.Current), g.Code));
+                warnings.Add(messages.Get(requestLocale.Current, MessageText.AppMasterGroupSkipped, master.Manifest.Name.Resolve(requestLocale.Current), g.Code));
         }
         // 簽核流程一律保留：被略過的群組由備援頂替，逐條列出（§14.4）；已對應＝groupMap 的 map 或 create，與開啟時的 groupIds 相同
         var mappedCodes = body.GroupMap.Where(kv => kv.Value?.Mode is "map" or "create").Select(kv => kv.Key).ToHashSet();
