@@ -14,6 +14,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public sealed class AppExportNameFillApiTests : IDisposable
 {
     private const string AppId = "t11";
+    private const string Apps = SharedMasterRig.Apps;
 
     private readonly SharedMasterRig _rig = new();
 
@@ -99,6 +100,50 @@ public sealed class AppExportNameFillApiTests : IDisposable
     }
 
     [Fact]
+    public async Task ManyLongNames_HeaderCarriesOnlyTheCount_AndTheListIsComplete()
+    {
+        await OpenAsync();
+        await VietnameseOnlyNamesAsync();
+        var block = _rig.Db(db => db.Set<Block>().Single().Id);
+        // 非 ASCII 的長名稱：全部編碼塞進標頭會超過一般 proxy 的回應標頭上限（約 16 KB）
+        var names = Enumerable.Range(0, 30).Select(i => new string('ệ', 98) + i.ToString("00")).ToList();
+        foreach (var name in names)
+        {
+            var field = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/t11-doc/fields",
+                new { blockId = block, type = "text", label = new Dictionary<string, string> { ["vi"] = name }, config = new { } });
+            field.StatusCode.Should().Be(HttpStatusCode.Created, await field.Content.ReadAsStringAsync() + _rig.LastError());
+        }
+
+        var res = await _rig.Admin.GetAsync($"{Apps}/{AppId}/export");
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Headers.Concat(res.Content.Headers).Sum(h => h.Key.Length + h.Value.Sum(v => v.Length)).Should().BeLessThan(4096);
+
+        var list = await JsonOf(await _rig.Admin.GetAsync($"{Apps}/{AppId}/export/warnings"));
+        var warnings = list.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
+        res.Headers.GetValues("X-Export-Warning-Count").Single().Should().Be(warnings.Count.ToString());
+        var fills = list.GetProperty("nameFills").EnumerateArray().ToDictionary(
+            g => g.GetProperty("kind").GetString()!, g => g.GetProperty("names").EnumerateArray().Select(n => n.GetString()!).ToList());
+        fills.Keys.Should().BeEquivalentTo("Report", "Field");
+        fills["Report"].Should().Equal("Phân bố trạng thái");
+        fills["Field"].Should().BeEquivalentTo(names.Append("Ghi chú").Select(n => $"文件 / {n}"));
+    }
+
+    [Fact]
+    public async Task WarningList_HasTheSamePermissionAsExport()
+    {
+        await OpenAsync();
+
+        foreach (var client in new[] { _rig.App.AsUser("planner01"), _rig.App.AsUser(null) })
+        {
+            var export = await client.GetAsync($"{Apps}/{AppId}/export");
+            var list = await client.GetAsync($"{Apps}/{AppId}/export/warnings");
+            export.IsSuccessStatusCode.Should().BeFalse();
+            list.StatusCode.Should().Be(export.StatusCode);
+        }
+        (await _rig.Admin.GetAsync($"{Apps}/no-such-app/export/warnings")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task CompleteTraditionalChinese_NoNameWarnings()
     {
         await OpenAsync();
@@ -106,5 +151,7 @@ public sealed class AppExportNameFillApiTests : IDisposable
         var (_, warnings) = await _rig.ExportAsync(AppId);
 
         warnings.Should().NotContain(w => w.Contains("缺繁體中文"));
+        var list = await JsonOf(await _rig.Admin.GetAsync($"{Apps}/{AppId}/export/warnings"));
+        list.GetProperty("nameFills").GetArrayLength().Should().Be(0);
     }
 }

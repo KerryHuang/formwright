@@ -253,7 +253,7 @@ public class RefGuardTests : IDisposable
 
         var res = await _admin.GetAsync($"{Apps}/gate-lite/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var warnings = Uri.UnescapeDataString(string.Join('|', res.Headers.GetValues("X-Export-Warnings")));
+        var warnings = string.Join('|', await ExportWarningsAsync(_admin, "gate-lite"));
         warnings.Should().Contain("目標狀態守衛").And.Contain("匯入後不再限制目標狀態");
         var package = await JsonOf(res);
         package.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == "note")

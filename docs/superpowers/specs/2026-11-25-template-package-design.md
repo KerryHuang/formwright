@@ -202,7 +202,7 @@ tp1 在應用程式套件格式上加一個「範本」種類，沿用開啟精�
 
 - `AppExporter` 第 242 行的 `kind` 目前只寫 `master` 或省略；改成依 `App.Kind` 寫三值，否則範本匯出後再匯入會變成一般應用程式（T5）。匯出檔保留原 id，拿到同一個資料庫再匯入會被「套件代碼已存在」或 V7 擋，這是預期行為；換 id 另存是 💡。
 - **指向範本的參照**（主控裁決 11）：一般應用程式匯出時，`external` 裡屬於 `Kind == Template` 的模組不能當成合法目標。改 `AppExporter.ExportAsync` 的外部參照分支：`external` 多記應用程式種類，`Target` 遇到範本模組回 `null` 且不記 `requires.apps`，`TemplateExporter.WhyOmit` 照既有路徑整欄略過；warning 換成專用句「「○○」指向範本「△△」的模組，範本不能被依賴，未匯出」，不用「不屬於任何應用程式」那句。依賴這個欄位的公式、規則、檢視照既有的「重複到穩定」一起略過，各寫 warning（T10）。
-- 例：客戶在 CRM 的商機加一個參照欄位「檢驗紀錄」指向品質檢驗範本，匯出 CRM 時這欄不在檔案裡，`X-Export-Warnings` 列出它；原資料庫的欄位與資料不動。
+- 例：客戶在 CRM 的商機加一個參照欄位「檢驗紀錄」指向品質檢驗範本，匯出 CRM 時這欄不在檔案裡，匯出警告列出它；原資料庫的欄位與資料不動。
 - 範本自己匯出時，指向正式應用程式的參照照常寫 `requires.apps`；範本內部互相參照照常。
 - 客戶自建、不屬於任何應用程式的模組走舊的「匯出範本」（`TemplateExporter`，v1），不經 `AppExporter`；它對指向範本模組的參照照 v1 現行行為（寫字面 `Module.Key`），本段不改。
 
@@ -220,7 +220,7 @@ tp1 在應用程式套件格式上加一個「範本」種類，沿用開啟精�
 | `POST apps/packages/import` | V6、V7；範本取代原文時的成功訊息（§7.4 第 4 點） |
 | `GET apps/{key}/delete-check`（新增，tp1c） | 唯讀，回 `DeleteAppCheck`（`canDelete`、`blockers`、`purge`、`purgedTotal`、`cleared`、`orphaned`、`reports`——會一起刪的自有報表 `id`、`name`）；權限是系統管理員＋設計器 Read（T9） |
 | `DELETE apps/{key}` | 行為不變（409 回應同樣多帶 `reports`）；畫面送出時帶 delete-check 回的 `purgedTotal` |
-| `GET apps/{key}/export` | 範本寫 `kind: template`；一般應用程式指向範本模組的參照欄位略過，warning 在 `X-Export-Warnings`（§7.7） |
+| `GET apps/{key}/export` | 範本寫 `kind: template`；一般應用程式指向範本模組的參照欄位略過，warning 在匯出警告（§7.7；#128 起下載回應只帶 `X-Export-Warning-Count`，內容由 `GET apps/{key}/export/warnings` 取得） |
 | `close`、`reopen` | 不變 |
 
 前端型別 `AppPackageSummary`、`AppInfo` 加 `kind: 'app' | 'template'`；新增 `getAppDeleteCheck`、`deleteApp`。
@@ -423,7 +423,7 @@ tp1 在應用程式套件格式上加一個「範本」種類，沿用開啟精�
 - **TP-24a** 同上但 `onPartnerClosed: block` → 仍是 `Waiting`，不是 `Held`；`app-i` 的來源單據照常新增成功。
 - **TP-24b** 整合已安裝且 `Active`，再直接把夥伴的 `Dynamic_App.Kind` 改成 `Template`，觸發調和 → 狀態 `Waiting`，照 §7.5 的暫停做法：整合的事件、檢查停用，欄位保留（主控裁決 2026-11-25，與夥伴關閉時的暫停一致）；`skip`、`block` 結果相同。
 - **TP-25** 匯出已開啟的 `tpl-a` → 檔案 `manifest.kind = "template"`；拿到另一個全新資料庫匯入 → 201 且仍是範本。
-- **TP-25a** CRM、`tpl-a` 都已開啟，客戶在 CRM 的商機加參照欄位「檢驗紀錄」指向 `tpl-a` 的模組，再加一個公式欄位引用它 → 匯出 CRM：檔案沒有這兩欄、`requires.apps` 不含 `tpl-a`，`X-Export-Warnings` 含「指向範本「tpl-a」的模組，範本不能被依賴，未匯出」與公式欄位的略過說明；把檔案改 id 後匯入全新資料庫 → 201，沒被 V4 擋。
+- **TP-25a** CRM、`tpl-a` 都已開啟，客戶在 CRM 的商機加參照欄位「檢驗紀錄」指向 `tpl-a` 的模組，再加一個公式欄位引用它 → 匯出 CRM：檔案沒有這兩欄、`requires.apps` 不含 `tpl-a`，匯出警告含「指向範本「tpl-a」的模組，範本不能被依賴，未匯出」與公式欄位的略過說明；把檔案改 id 後匯入全新資料庫 → 201，沒被 V4 擋。
 - **TP-25b** 範本 `tpl-r`（`requires.apps` CRM，有欄位參照 CRM 的模組）匯出 → `requires.apps` 含 CRM，該參照欄位照常在檔案裡。
 
 **畫面與 Demo**（tp1b）

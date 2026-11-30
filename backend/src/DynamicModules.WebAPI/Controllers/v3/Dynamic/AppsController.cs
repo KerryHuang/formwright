@@ -1,3 +1,5 @@
+using System.Globalization;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Commands;
 using DynamicModules.Application.Dynamic.AppService.Data;
@@ -79,14 +81,24 @@ public class AppsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Delete(string key, [FromQuery] int? purged) =>
         (await mediator.Send(new DeleteAppRequest(key, purged))).ToActionResult(this);
 
-    /// <summary>由目前的成員模組重新產生套件檔；表達不了而略過的項目放在 X-Export-Warnings 標頭（URL 編碼、| 分隔）。</summary>
+    /// <summary>由目前的成員模組重新產生套件檔；有警告時標頭 X-Export-Warning-Count 放筆數（清單無上限，不放標頭），內容用 export/warnings 取。</summary>
     [HttpGet("apps/{key}/export")]
     public async Task<IActionResult> Export(string key)
     {
         var result = await mediator.Send(new ExportAppRequest(key));
         if (!result.IsSuccess || result.Data is not AppExportResult export) return result.ToActionResult(this);
-        if (export.Warnings.Count > 0)
-            Response.Headers["X-Export-Warnings"] = string.Join('|', export.Warnings.Select(Uri.EscapeDataString));
+        if (export.Notes.Warnings.Count > 0)
+            Response.Headers["X-Export-Warning-Count"] = export.Notes.Warnings.Count.ToString(CultureInfo.InvariantCulture);
         return File(export.File.Content, export.File.ContentType, export.File.FileName);
+    }
+
+    /// <summary>同一次匯出計算的完整警告（唯讀）；權限與匯出相同，匯不出時回同一個錯誤。</summary>
+    [HttpGet("apps/{key}/export/warnings")]
+    public async Task<IActionResult> ExportWarnings(string key)
+    {
+        var result = await mediator.Send(new ExportAppRequest(key));
+        return result.IsSuccess && result.Data is AppExportResult export
+            ? ServiceResult.Success(export.Notes).ToActionResult(this)
+            : result.ToActionResult(this);
     }
 }

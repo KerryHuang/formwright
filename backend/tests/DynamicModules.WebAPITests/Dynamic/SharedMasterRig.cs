@@ -147,15 +147,12 @@ internal sealed class SharedMasterRig : IDisposable
                     .Select(f => $"{f.LabelI18n.Resolve("zh-TW")}:{f.Type}:{f.Status}").ToList())).ToList();
     });
 
-    /// <summary>GET /apps/{key}/export：回傳套件檔與 X-Export-Warnings 標頭裡的警告。</summary>
+    /// <summary>GET /apps/{key}/export 的套件檔，與 export/warnings 的警告。</summary>
     public async Task<(JsonElement Package, List<string> Warnings)> ExportAsync(string key)
     {
         var res = await Admin.GetAsync($"{Apps}/{key}/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + LastError());
-        var warnings = res.Headers.TryGetValues("X-Export-Warnings", out var values)
-            ? values.SelectMany(v => v.Split('|')).Where(w => w.Length > 0).Select(Uri.UnescapeDataString).ToList()
-            : [];
-        return (await JsonOf(res), warnings);
+        return (await JsonOf(res), await ExportWarningsAsync(Admin, key));
     }
 
     /// <summary>欄位 API 把「不提供給 AI」設成 true（要權限設定，系統管理員有；mcp1a 計畫判斷 4）。</summary>

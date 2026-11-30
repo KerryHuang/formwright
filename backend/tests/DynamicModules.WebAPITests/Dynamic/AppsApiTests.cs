@@ -152,8 +152,8 @@ public class AppsApiTests : IDisposable
         return await _admin.SendAsync(req);
     }
 
-    private static string WarningsOf(HttpResponseMessage res) =>
-        Uri.UnescapeDataString(string.Join('|', res.Headers.GetValues("X-Export-Warnings")));
+    private async Task<string> WarningsOf(string? locale = null) =>
+        string.Join('|', await ExportWarningsAsync(_admin, "crm-lite", locale));
 
     [Fact]
     public async Task ExportTemplate_KeepsKind_RoundTrips_TP25()
@@ -180,7 +180,7 @@ public class AppsApiTests : IDisposable
         var crm = await OpenCrmAndTplA();
         var res = await ExportCrmWithRefToTemplate(crm);
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var warnings = WarningsOf(res);
+        var warnings = await WarningsOf();
         warnings.Should().Contain("指向範本「tpl-a」的模組，範本不能被依賴，未匯出");  // 公式不能引用參照欄位，依賴略過走既有 fixpoint，不另測
         var file = await res.Content.ReadAsStringAsync();
         file.Should().NotContain("檢驗紀錄");
@@ -202,7 +202,7 @@ public class AppsApiTests : IDisposable
         var crm = await OpenCrmAndTplA();
         var res = await ExportCrmWithRefToTemplate(crm, "en-US");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var line = WarningsOf(res).Split('|').Single(w => w.Contains("tpl-a"));
+        var line = (await WarningsOf("en-US")).Split('|').Single(w => w.Contains("tpl-a"));
         line.Should().Contain("template").And.Contain("tpl-a");
         System.Text.RegularExpressions.Regex.IsMatch(line, "[一-鿿]").Should().BeFalse(line);
     }

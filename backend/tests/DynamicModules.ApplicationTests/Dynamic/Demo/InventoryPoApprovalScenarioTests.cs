@@ -87,7 +87,7 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
 
         result.IsSuccess.Should().BeTrue(result.Message);
         var export = (AppExportResult)result.Data!;
-        export.Warnings.Should().NotContain(w => w.Contains("採購單（流程圖範例）"));
+        export.Notes.Warnings.Should().NotContain(w => w.Contains("採購單（流程圖範例）"));
         using var package = System.Text.Json.JsonDocument.Parse(export.File.Content);
         package.RootElement.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var example = package.RootElement.GetProperty("approvalFlows").EnumerateArray()
