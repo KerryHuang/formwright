@@ -200,6 +200,7 @@ public static class MessageText
         LocaleMaxInstalled = nameof(LocaleMaxInstalled), LocalePackPreviewExpired = nameof(LocalePackPreviewExpired),
         LocalePackStale = nameof(LocalePackStale), LocaleNotFound = nameof(LocaleNotFound),
         LocaleBuiltinNotRemovable = nameof(LocaleBuiltinNotRemovable), LocaleInUse = nameof(LocaleInUse),
+        NameLocaleNotEnabled = nameof(NameLocaleNotEnabled),
         LocaleIsFallback = nameof(LocaleIsFallback), LocaleNoPrevious = nameof(LocaleNoPrevious),
         LocaleNoOverrides = nameof(LocaleNoOverrides), LocaleBooleanCollision = nameof(LocaleBooleanCollision),
         // 翻譯樣板匯出（語系包 i4d2 計畫判斷 9）
@@ -1188,6 +1189,8 @@ public static class MessageText
             "ภาษาในตัวลบไม่ได้ ทำได้เพียงปิดใช้งาน", "Không thể xóa ngôn ngữ có sẵn, chỉ có thể tắt"),
         [LocaleInUse] = ("請先在政策設定停用這個語系", "Turn off this locale in the policy settings first",
             "โปรดปิดใช้งานภาษานี้ในการตั้งค่านโยบายก่อน", "Vui lòng tắt ngôn ngữ này trong cài đặt chính sách trước"),
+        [NameLocaleNotEnabled] = ("這個語言沒有啟用，名稱不能存成這個語言", "This language is not turned on, so the name cannot be saved in it",
+            "ภาษานี้ไม่ได้เปิดใช้งาน จึงบันทึกชื่อเป็นภาษานี้ไม่ได้", "Ngôn ngữ này chưa được bật nên không thể lưu tên bằng ngôn ngữ này"),
         [LocaleIsFallback] = ("請先改掉{0}的上層語系", "First change the parent locale of {0}",
             "โปรดเปลี่ยนภาษาหลักของ {0} ก่อน", "Vui lòng đổi ngôn ngữ cha của {0} trước"),
         [LocaleNoPrevious] = ("沒有上一版可以回復", "There is no previous version to restore",

@@ -13,8 +13,9 @@ public class CreateGroupHandler(IAccountRepository accounts, IUnitOfWork uow, Re
     public async Task<ServiceResult> Handle(CreateGroupRequest request, CancellationToken ct)
     {
         var name = request.Name.Trim();
-        // 沒指定語系用請求語系、指定了停用或不認得的用預設語系（D4）；同名檢查用決定後的語系
-        var locale = requestLocale.For(request.Locale).Locale;
+        // 沒指定語系用請求語系、指定了停用或不認得的回 400（E1）；同名檢查用決定後的語系
+        var locale = requestLocale.ForWrite(request.Locale)?.Locale;
+        if (locale is null) return RequestLocale.LocaleNotEnabled();
         if (await accounts.GroupNameExistsAsync(locale, name, null, ct))
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["name"] = ["已有同名的群組"] });
 

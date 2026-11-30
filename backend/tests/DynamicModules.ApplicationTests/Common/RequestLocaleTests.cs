@@ -80,4 +80,14 @@ public class RequestLocaleTests
         lc.Locale.Should().Be("th");
         lc.Fallbacks.Should().Equal(r.SystemDefault.Fallbacks);
     }
+
+    /// <summary>#77 E1：寫入端不套用讀取退回，明確指定停用或不認得的語系回 null。</summary>
+    [Theory]
+    [InlineData(null, "zh-TW")]
+    [InlineData("  ", "zh-TW")]
+    [InlineData("en-US", "en-US")]
+    [InlineData("th", null)]
+    [InlineData("xx", null)]
+    public void ForWrite_RejectsExplicitLocaleThatIsNotEnabled(string? requested, string? expected) =>
+        (Create().ForWrite(requested)?.Locale).Should().Be(expected);
 }

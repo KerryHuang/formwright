@@ -13,7 +13,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// 請求沒指定語系時用預設語系政策（p3 計畫 Task 10）。D4（使用者 2026-11-20 裁決）：沒指定 → 請求語系（X-Locale，沒有時是預設語系）；
-/// 明確指定但已停用或不認得 → 系統預設語系，不看標頭。
+/// 明確指定但已停用或不認得 → 系統預設語系，不看標頭。寫入（群組建立、改名）不退回，回 400（#77，使用者 2026-11-21 裁決 E1）。
 /// </summary>
 [Trait("Category", "Postgres")]
 public sealed class LocaleDefaultApiTests : IDisposable
@@ -232,31 +232,70 @@ public sealed class LocaleDefaultApiTests : IDisposable
 
     private sealed record I18nTextValues(IReadOnlyDictionary<string, string> Values);
 
-    /// <summary>D4：建立與改名群組時，給了不認得（xx）或停用（th）的語系 → 用預設語系 en-US，不回 400（審查修正 3）。</summary>
+    private const string NotEnabled = "這個語言沒有啟用，名稱不能存成這個語言";
+
+    private static async Task ShouldBeLocaleError(HttpResponseMessage res, string message)
+    {
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("errors").GetProperty("locale")[0].GetString().Should().Be(message);
+    }
+
+    private async Task<List<PermissionGroup>> Groups()
+    {
+        using var scope = _app.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<PermissionGroup>().AsNoTracking().ToListAsync();
+    }
+
+    /// <summary>#77（使用者 2026-11-21 裁決 E1）：寫入不套用 D4 的讀取退回，停用（th）或不認得（xx）的語系回 400，不建群組。</summary>
     [Theory]
     [InlineData("xx")]
     [InlineData("th")]
-    public async Task CreateGroup_UnknownOrDisabledLocale_WritesDefaultLocale(string locale)
+    public async Task CreateGroup_UnknownOrDisabledLocale_Rejected(string locale)
     {
         await EnglishDefault();
-        var res = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "Loading Dock", locale });
-        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
-        var name = await GroupName((await JsonOf(res)).GetProperty("id").GetInt64());
-        name.Values.Should().Contain("en-US", "Loading Dock").And.NotContainKey(locale);
+        var before = (await Groups()).Count;
+        var res = await _admin.SendAsync(Req(HttpMethod.Post, $"{Base}/admin/groups", "zh-TW", new { name = "Loading Dock", locale }));
+        await ShouldBeLocaleError(res, NotEnabled);
+        (await Groups()).Should().HaveCount(before);
     }
 
     [Theory]
     [InlineData("xx")]
     [InlineData("th")]
-    public async Task RenameGroup_UnknownOrDisabledLocale_WritesDefaultLocale(string locale)
+    public async Task RenameGroup_UnknownOrDisabledLocale_RejectedAndNamesUnchanged(string locale)
     {
         await EnglishDefault();
-        var created = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "Store", locale = "zh-TW" });
+        var created = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "倉管", locale = "zh-TW" });
         created.EnsureSuccessStatusCode();
         var id = (await JsonOf(created)).GetProperty("id").GetInt64();
-        var res = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{id}", new { name = "Depot", locale });
+        var before = (await GroupName(id)).Values;
+        var res = await _admin.SendAsync(Req(HttpMethod.Put, $"{Base}/admin/groups/{id}", "zh-TW", new { name = "Depot", locale }));
+        await ShouldBeLocaleError(res, NotEnabled);
+        (await GroupName(id)).Values.Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task RenameGroup_EnabledLocale_ChangesOnlyThatLocale()
+    {
+        await EnglishDefault();
+        var created = await _admin.PostAsJsonAsync($"{Base}/admin/groups", new { name = "倉管", locale = "zh-TW" });
+        created.EnsureSuccessStatusCode();
+        var id = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var expected = new Dictionary<string, string>((await GroupName(id)).Values) { ["en-US"] = "Depot" };
+        var res = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{id}", new { name = "Depot", locale = "en-US" });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        var name = await GroupName(id);
-        name.Values.Should().Contain("en-US", "Depot").And.NotContainKey(locale);
+        (await GroupName(id)).Values.Should().BeEquivalentTo(expected);
+    }
+
+    /// <summary>錯誤訊息依請求語系（X-Locale）回四語。</summary>
+    [Theory]
+    [InlineData("zh-TW", NotEnabled)]
+    [InlineData("en-US", "This language is not turned on, so the name cannot be saved in it")]
+    [InlineData("vi", "Ngôn ngữ này chưa được bật nên không thể lưu tên bằng ngôn ngữ này")]
+    [InlineData("th", "ภาษานี้ไม่ได้เปิดใช้งาน จึงบันทึกชื่อเป็นภาษานี้ไม่ได้")]
+    public async Task GroupWrite_UnknownLocale_MessageFollowsRequestLocale(string header, string message)
+    {
+        var res = await _admin.SendAsync(Req(HttpMethod.Post, $"{Base}/admin/groups", header, new { name = "Loading Dock", locale = "ja" }));
+        await ShouldBeLocaleError(res, message);
     }
 }

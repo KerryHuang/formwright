@@ -13,7 +13,8 @@ public class RenameGroupHandler(IAccountRepository accounts, IUnitOfWork uow, Re
         var group = await accounts.GetGroupTrackedAsync(request.GroupId, ct);
         if (group is null) return ServiceResult.NotFound("群組不存在");
         var name = request.Name.Trim();
-        var locale = requestLocale.For(request.Locale).Locale;
+        var locale = requestLocale.ForWrite(request.Locale)?.Locale;
+        if (locale is null) return RequestLocale.LocaleNotEnabled();
         if (await accounts.GroupNameExistsAsync(locale, name, group.Id, ct))
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["name"] = ["已有同名的群組"] });
 

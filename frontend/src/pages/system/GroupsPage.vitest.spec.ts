@@ -130,6 +130,16 @@ describe('GroupsPage', () => {
     expect(api.setGroupMembers).not.toHaveBeenCalled();
   });
 
+  it('shows the locale error when the backend rejects a locale that is not enabled (#77)', async () => {
+    api.renameGroup.mockRejectedValue({ status: 400, errors: { locale: ['這個語言沒有啟用，名稱不能存成這個語言'] } });
+    await mountPage();
+    await click('group-row-1');
+    await fill('group-name', 'Depot');
+    await click('group-save');
+    expect(q('group-error')!.textContent).toBe('這個語言沒有啟用，名稱不能存成這個語言');
+    expect(q('group-name')).not.toBeNull();
+  });
+
   it('members failure after a successful rename keeps the dialog open and the retry does not rename again', async () => {
     api.renameGroup.mockResolvedValue(GROUPS[0]);
     api.setGroupMembers.mockRejectedValueOnce({ status: 500 }).mockResolvedValueOnce(undefined as never);
