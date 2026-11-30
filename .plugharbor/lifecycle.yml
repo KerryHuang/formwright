@@ -11,3 +11,5 @@ ticket:
 qa:
   environments:
     - {name: local, url: "http://127.0.0.1:9180/", writable: true}
+spec:
+  dir: docs/superpowers/specs

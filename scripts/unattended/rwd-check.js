@@ -6,7 +6,7 @@
 // allow：刻意橫捲的容器（CSS selector，例如寬報表的 '.report-table-scroll'），溢出改列在 allowed、不算失敗；回報要寫為什麼是刻意的。
 // 判失敗：整頁橫捲、對話框（.q-dialog *）橫捲——任何寬度；頁面容器橫捲——1024 以下（390、820），更寬只列在 innerOverflow 由人判斷。
 // 判定規則的測試：frontend/src/test-utils/rwd-check.vitest.spec.ts。
-async (paths = ['/dynamic/mes-equipment'], allow = [], expect = null) => {
+async (paths = ['/dynamic/master-equipment'], allow = [], expect = null) => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const heading = () => document.querySelector('main h1, main .text-h5, main .text-h6');
   const describe = (e) => `${[e.tagName.toLowerCase(), ...[...e.classList].slice(0, 2)].join('.')} ${e.scrollWidth}/${e.clientWidth}`;
