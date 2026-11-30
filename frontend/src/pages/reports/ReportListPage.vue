@@ -63,7 +63,7 @@ const columns = computed<QTableColumn<ReportItem>[]>(() => [
         <template #item="{ row }">
           <div class="col-12 q-pa-xs">
             <q-card
-              flat bordered class="cursor-pointer card-clickable" tabindex="0" :data-testid="`report-card-${row.id}`"
+              flat bordered class="cursor-pointer card-clickable" tabindex="0" role="link" :aria-label="resolveI18n(row.name, locale)" :data-testid="`report-card-${row.id}`"
               @click="router.push(`/reports/${row.id}`)" @keydown.enter.prevent="router.push(`/reports/${row.id}`)" @keydown.space.prevent="router.push(`/reports/${row.id}`)"
             >
               <q-card-section>
@@ -72,7 +72,7 @@ const columns = computed<QTableColumn<ReportItem>[]>(() => [
                   <q-badge v-if="row.isOwner && row.sharedGroupIds.length" class="q-ml-sm" color="muted" :label="t('reports.shared')" />
                 </div>
                 <div class="row q-gutter-x-sm text-caption text-muted">
-                  <span>{{ t('reports.owner') }}</span><span>{{ row.isOwner ? t('reports.mine') : row.ownerName }}</span>
+                  <span>{{ t('reports.owner') }}</span><span class="report-card-owner">{{ row.isOwner ? t('reports.mine') : row.ownerName }}</span>
                 </div>
               </q-card-section>
             </q-card>
@@ -82,3 +82,8 @@ const columns = computed<QTableColumn<ReportItem>[]>(() => [
     </template>
   </q-page>
 </template>
+
+<style scoped>
+/* 擁有者名稱是 flex 子項目：沒有空白的長名稱要能縮、能斷行，否則手機寬度橫向溢出 */
+.report-card-owner { min-width: 0; overflow-wrap: anywhere; }
+</style>
