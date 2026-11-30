@@ -35,7 +35,8 @@ export function buildZodSchema(
   const fields: SchemaField[] = schema.blocks.flatMap((b) => b.fields);
   for (const field of fields) {
     const required = ruleState ? ruleState.required.has(field.id) && isWritable(field, ruleState) : field.config.required;
-    shape[field.key] = zodFor(field, mode === 'edit' ? existing?.values[field.key] : undefined, required, t);
+    const requiredMessage = resolveI18n(ruleState?.requiredMessages.get(field.id), locale) || undefined;
+    shape[field.key] = zodFor(field, mode === 'edit' ? existing?.values[field.key] : undefined, required, t, requiredMessage);
   }
   return z.object(shape).superRefine((data, ctx) => {
     if (!ruleState) return;

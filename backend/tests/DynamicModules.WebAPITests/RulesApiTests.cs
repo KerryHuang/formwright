@@ -120,6 +120,49 @@ public class RulesApiTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task PutRules_BlankRequiredMessage_AndOtherKinds_StoredAsNull()
+    {
+        // RRM-02（#181 D-01、D-02）
+        var key = await CreateModule(_admin);
+        var a = await AddField(_admin, key, "text");
+        var blank = new Dictionary<string, string> { ["zh-TW"] = "  ", ["en-US"] = "" };
+        foreach (var rule in new[]
+                 {
+                     Rule("required", [$"field:{a.Id}"]),
+                     Rule("required", [$"field:{a.Id}"], message: blank),
+                     Rule("visibility", [$"field:{a.Id}"], message: Zh("x")),
+                 })
+        {
+            var res = await Put(key, rule);
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            (await JsonOf(res))[0].TryGetProperty("message", out _).Should().BeFalse("API 省略 null 欄位");
+        }
+    }
+
+    [Fact]
+    public async Task PutRules_RequiredMessage_StoredCompacted()
+    {
+        var key = await CreateModule(_admin);
+        var a = await AddField(_admin, key, "text");
+        var res = await Put(key, Rule("required", [$"field:{a.Id}"],
+            message: new Dictionary<string, string> { ["zh-TW"] = " 要寫原因 ", ["en-US"] = " " }));
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var message = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}/rules")))[0].GetProperty("message");
+        message.EnumerateObject().Select(p => (p.Name, p.Value.GetString())).Should().Equal(("zh-TW", "要寫原因"));
+    }
+
+    [Fact]
+    public async Task PutRules_RequiredMessageMissingRequiredLocale_Rejected()
+    {
+        // RRM-03（#181 D-03）
+        var key = await CreateModule(_admin);
+        var a = await AddField(_admin, key, "text");
+        await ExpectInvalid(await Put(key, Rule("required", [$"field:{a.Id}"], message: new Dictionary<string, string> { ["en-US"] = "Need disposition" })),
+            "rules[0].message", "訊息必須有繁體中文");
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}/rules"))).GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
     public async Task PutRules_OptionNotOfTarget_Rejected()
     {
         var key = await CreateModule(_admin);

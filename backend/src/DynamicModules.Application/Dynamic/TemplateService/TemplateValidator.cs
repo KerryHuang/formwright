@@ -274,6 +274,10 @@ public static partial class TemplateValidator
         foreach (var o in rule.Options.Where(o => !allowed.Contains(o)))
             errors.Add($"{at}的選項 {o} 不存在");
 
+        // 其他種類存檔時訊息會被丟掉，收下會讓同版比對永遠有差異
+        if (rule.Kind is not (RuleKind.Validation or RuleKind.Required) && rule.Message?.HasAnyText() == true)
+            errors.Add($"{at}：只有驗證與必填規則能帶訊息");
+
         if (rule.Condition.ValueKind != JsonValueKind.Undefined)
             ValidateCondition(rule.Condition, fields, $"{at}的條件", errors);
     }

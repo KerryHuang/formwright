@@ -84,6 +84,8 @@ describe('RuleEditorDialog', () => {
   it('validation shows the message input and sends the message with the rule', async () => {
     const w = mountDialog();
     await flushPromises();
+    sel(w, 'rule-kind').vm.$emit('update:modelValue', 'visibility');
+    await flushPromises();
     expect(document.body.querySelector('[data-testid="rule-message"]')).toBeNull();
     sel(w, 'rule-kind').vm.$emit('update:modelValue', 'validation');
     await flushPromises();
@@ -99,6 +101,70 @@ describe('RuleEditorDialog', () => {
       kind: 'validation', condition: { all: [] }, targets: ['field:1'], optionIds: [], message: { 'zh-TW': '數量不可為負' }, active: true,
     }]);
     w.unmount();
+  });
+
+  const typeMessage = async (value: string) => {
+    const zh = document.body.querySelector('[data-testid="i18n-zh-TW"] textarea, [data-testid="i18n-zh-TW"] input') as HTMLInputElement;
+    zh.value = value;
+    zh.dispatchEvent(new Event('input'));
+    await flushPromises();
+  };
+
+  it('必填顯示選填的提示訊息框，填了隨規則送出（RRM-01）', async () => {
+    const w = mountDialog();
+    await flushPromises();
+    const box = document.body.querySelector('[data-testid="rule-message"]')!;
+    expect(box.textContent).toContain(`${zhTW.designer.rules.requiredMessage} (zh-TW)`);
+    expect(box.textContent).not.toContain('*');
+    expect(box.textContent).toContain(zhTW.designer.rules.requiredMessageHint);
+    expect(box.querySelector('textarea')).not.toBeNull();
+    sel(w, 'rule-targets').vm.$emit('update:modelValue', ['field:1']);
+    await typeMessage(' 要寫數量 ');
+    click('rule-save');
+    await flushPromises();
+    expect(w.emitted('save')![0]).toEqual([{
+      kind: 'required', condition: { all: [] }, targets: ['field:1'], optionIds: [], message: { 'zh-TW': '要寫數量' }, active: true,
+    }]);
+    w.unmount();
+  });
+
+  it('必填訊息留白不送 message 鍵', async () => {
+    const w = mountDialog({ id: 5, kind: 'required', condition: { all: [] }, targets: ['field:1'], optionIds: [], message: { 'zh-TW': '舊' }, active: true });
+    await flushPromises();
+    await typeMessage('   ');
+    click('rule-save');
+    await flushPromises();
+    expect((w.emitted('save')![0] as [Rule])[0]).not.toHaveProperty('message');
+    w.unmount();
+  });
+
+  it('驗證與必填之間切換保留訊息，切到其他種類不帶', async () => {
+    const w = mountDialog();
+    await flushPromises();
+    await typeMessage('同一句');
+    sel(w, 'rule-kind').vm.$emit('update:modelValue', 'validation');
+    await flushPromises();
+    sel(w, 'rule-kind').vm.$emit('update:modelValue', 'required');
+    await flushPromises();
+    sel(w, 'rule-targets').vm.$emit('update:modelValue', ['field:1']);
+    click('rule-save');
+    await flushPromises();
+    expect((w.emitted('save')![0] as [Rule])[0].message).toEqual({ 'zh-TW': '同一句' });
+    sel(w, 'rule-kind').vm.$emit('update:modelValue', 'visibility');
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="rule-message"]')).toBeNull();
+    sel(w, 'rule-targets').vm.$emit('update:modelValue', ['field:1']);
+    click('rule-save');
+    await flushPromises();
+    expect((w.emitted('save')![1] as [Rule])[0]).not.toHaveProperty('message');
+    w.unmount();
+  });
+
+  it('has the required-message strings in every locale', () => {
+    for (const m of [zhTW, enUS, th, vi18n]) {
+      expect(m.designer.rules.requiredMessage).toBeTruthy();
+      expect(m.designer.rules.requiredMessageHint).toBeTruthy();
+    }
   });
 
   it('requires a target', async () => {

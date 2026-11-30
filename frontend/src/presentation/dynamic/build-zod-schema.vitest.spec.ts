@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DynamicRecord, FieldType, ModuleSchema, SchemaField } from 'src/domain/dynamic/types';
+import type { DynamicRecord, FieldType, ModuleSchema, SchemaField, SchemaRule } from 'src/domain/dynamic/types';
 import { evaluateRules } from 'src/domain/dynamic/rule-engine';
 import { buildZodSchema } from './build-zod-schema';
 
@@ -108,6 +108,21 @@ describe('buildZodSchema', () => {
       expect(buildZodSchema(s, 'create', undefined, hiddenState).safeParse({ a: null, b: null }).success).toBe(true);
       const shownState = stateOf(s, { a: 'x', b: null });
       expect(msg(buildZodSchema(s, 'create', undefined, shownState).safeParse({ a: 'x', b: null }))).toBe('此欄位必填');
+    });
+
+    it('必填規則有訊息就用它（依語系退回），沒有就用通用句（D-07）', () => {
+      const s = schemaOf(f1, f2);
+      const need: SchemaRule = { kind: 'required', condition: { field: 1, op: 'eq', value: 'x' }, targets: ['field:2'], options: [], message: { 'zh-TW': '要寫原因', 'en-US': 'Reason needed' } };
+      s.rules = [need];
+      const st = stateOf(s, { a: 'x', b: null });
+      const parse = (locale: string, state = st) => msg(buildZodSchema(s, 'create', undefined, state, { locale }).safeParse({ a: 'x', b: null }));
+      expect(parse('zh-TW')).toBe('要寫原因');
+      expect(parse('en-US')).toBe('Reason needed');
+      expect(parse('th')).toBe('要寫原因');
+      s.rules = [{ ...need, message: undefined }];
+      expect(parse('zh-TW', stateOf(s, { a: 'x', b: null }))).toBe('此欄位必填');
+      s.rules = [{ ...need, message: { 'zh-TW': '  ' } }];
+      expect(parse('zh-TW', stateOf(s, { a: 'x', b: null }))).toBe('此欄位必填');
     });
 
     it('does not require a field that is read-only', () => {

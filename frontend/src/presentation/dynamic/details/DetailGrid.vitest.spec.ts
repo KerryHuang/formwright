@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import type { SchemaDetail, SchemaField, SchemaRule } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import type { DetailRowState } from './detail-rows';
+import { validateRows, type DetailRowState } from './detail-rows';
 import DetailGrid from './DetailGrid.vue';
 
 const field = (id: number, type: SchemaField['type'], label: string): SchemaField => ({
@@ -125,6 +125,17 @@ describe('DetailGrid', () => {
     expect(cells[1]!.text()).toContain('必須是數字');
     expect(cells[0]!.text()).not.toContain('必須是數字');
     expect(second!.find('[data-testid="row-error"]').text()).toContain('此記錄目前不可修改');
+  });
+
+  it('明細列的必填規則訊息顯示在該格（RRM-12）', async () => {
+    const req: SchemaRule = { kind: 'required', targets: ['field:1'], condition: { field: 2, op: 'gt', value: 0 }, options: [], message: { 'zh-TW': '有數量就要填單位' } };
+    const d = detail([req], [field(1, 'text', '單位'), field(2, 'decimal', '數量')]);
+    const row: DetailRowState = { uid: 'n1', values: { f_2: 3 }, deleted: false };
+    const w = mountGrid({ detail: d, modelValue: [row], errors: validateRows(d, [row]) });
+    await flushPromises();
+    const cells = w.find('tbody tr').findAll('.q-field');
+    expect(cells[0]!.text()).toContain('有數量就要填單位');
+    expect(cells[1]!.text()).not.toContain('有數量就要填單位');
   });
 
   it('rule-required cell is marked required', () => {

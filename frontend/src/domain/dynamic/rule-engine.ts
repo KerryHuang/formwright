@@ -1,5 +1,6 @@
 import sharedOperators from '../../../../shared/filter-operators.json';
 import { businessOffsetMs } from './business-time';
+import { compactI18n } from './i18n-text';
 import type {
   ConditionNode, FieldCondition, FieldConfig, FilterOperator, I18nText, SchemaField, SchemaRule,
 } from './types';
@@ -10,6 +11,8 @@ export type SchemaFieldLike = Pick<SchemaField, 'id' | 'key' | 'type'> & { confi
 export interface RuleState {
   hidden: Set<number>;
   required: Set<number>;
+  /** Field.Id -> message of the first holding Required rule (rule order) that has one; hidden fields have none. */
+  requiredMessages: Map<number, I18nText>;
   readOnly: Set<number>;
   readOnlyAll: boolean;
   /** Field.Id -> opt_<id> values; a key with an empty set means the filters do not overlap. */
@@ -248,6 +251,7 @@ export function evaluateRules(
   const state: RuleState = {
     hidden: new Set(),
     required: new Set(fields.filter((f) => f.config?.required).map((f) => f.id)),
+    requiredMessages: new Map(),
     readOnly: new Set(),
     readOnlyAll: false,
     allowedOptions: new Map(),
@@ -262,7 +266,13 @@ export function evaluateRules(
     const targets = () => expandTargets(rule.targets, byId, blocks);
 
     if (rule.kind === 'visibility' && !holds) targets().forEach((id) => state.hidden.add(id));
-    else if (rule.kind === 'required' && holds) targets().forEach((id) => state.required.add(id));
+    else if (rule.kind === 'required' && holds) {
+      const message = compactI18n(rule.message) ? rule.message : undefined;
+      for (const id of targets()) {
+        state.required.add(id);
+        if (message && !state.requiredMessages.has(id)) state.requiredMessages.set(id, message);
+      }
+    }
     else if (rule.kind === 'readOnly' && holds) {
       targets().forEach((id) => state.readOnly.add(id));
       if (rule.targets.includes('*')) state.readOnlyAll = true;
@@ -277,6 +287,9 @@ export function evaluateRules(
     }
   }
 
-  state.hidden.forEach((id) => state.required.delete(id));
+  state.hidden.forEach((id) => {
+    state.required.delete(id);
+    state.requiredMessages.delete(id);
+  });
   return state;
 }
