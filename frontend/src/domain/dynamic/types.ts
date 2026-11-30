@@ -3,6 +3,7 @@ import type { MeTheme } from 'src/domain/theme/theme-model';
 
 import type { LocaleCode } from 'src/i18n/locale';
 import type { LocaleInfo } from 'src/i18n/locale-settings';
+import formulaResultTypes from 'shared/formula-result-types.json';
 
 export type Locale = LocaleCode;
 export type I18nText = Partial<Record<string, string>>;
@@ -47,9 +48,8 @@ export interface UploadedAttachment extends AttachmentFile {
   rowVersion: string;
 }
 
-/** 公式欄位可用的結果型別；和後端清單一起比對 shared/formula-result-types.json。 */
-export const FORMULA_RESULT_TYPES = ['number', 'currency', 'date'] as const;
-export type FormulaResultType = (typeof FORMULA_RESULT_TYPES)[number];
+/** 公式欄位可用的結果型別；來源是 shared/formula-result-types.json，後端內嵌同一個檔。 */
+export const FORMULA_RESULT_TYPES: readonly string[] = formulaResultTypes;
 
 export interface FieldConfig {
   required: boolean;
@@ -59,7 +59,7 @@ export interface FieldConfig {
   scale?: number;
   /** formula: expression with `{<fieldId>}` references. */
   formula?: string;
-  resultType?: FormulaResultType;
+  resultType?: string;
   /** autonumber: e.g. REP-{yyyyMM}-{0000}. */
   format?: string;
   defaultValue?: unknown;
