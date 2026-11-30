@@ -45,13 +45,19 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         var ctx = new Context(members, codeOf, refTargets, codes ?? ExportCodes.Default, requestLocale.Current, includeInactive, external, templateOf, messages);
         var groups = (await permissions.ListGroupsAsync(ct)).OrderBy(g => g.Id).ToList();
         var result = new List<TemplateModule>();
+        var fieldIds = new Dictionary<TemplateField, long>(ReferenceEqualityComparer.Instance);
+        TemplateField Tracked(Field f, TemplateField exported)
+        {
+            fieldIds[exported] = f.Id;
+            return exported;
+        }
         foreach (var m in members)
         {
             var blocks = Blocks(m).Select(b => new TemplateBlock(ctx.BlockCode(b.Id), b.LabelI18n, b.Collapsed,
                 ctx.FieldsOf(b).Where(f => ctx.Exported.Contains(f.Id))
-                    .Select(f => new TemplateField(ctx.FieldCode(f), f.Type, f.LabelI18n, ctx.Config(f), ActiveOptions(f)
+                    .Select(f => Tracked(f, new TemplateField(ctx.FieldCode(f), f.Type, f.LabelI18n, ctx.Config(f), ActiveOptions(f)
                         .Select(o => new TemplateOption(ctx.OptionCode(o.Id), o.LabelI18n, o.Color)).ToList(),
-                        f.Status == FieldStatus.Active ? null : false, f.ExcludeFromAi ? true : null)).ToList(), b.Columns)).ToList();
+                        f.Status == FieldStatus.Active ? null : false, f.ExcludeFromAi ? true : null))).ToList(), b.Columns)).ToList();
             var rules = m.Rules.OrderBy(r => r.Sequence).Select((r, i) => ctx.Rule(m, r, i)).OfType<TemplateRule>().ToList();
             var shared = (await views.ListByScopeAsync(m.Id, null, ct)).OrderBy(v => v.Id).Select(ctx.View).ToList();
             var title = m.TitleFieldId is { } t && ctx.Exported.Contains(t) ? ctx.FieldCode(ctx.Fields[t]) : null;
@@ -62,7 +68,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 blocks, rules, shared, IsDetail(m) ? [] : await PermissionsAsync(m, groups, ct), TitleTemplate: titleTemplate,
                 TasksEnabled: m.TasksEnabled ? null : false));
         }
-        return new ExportedModules(result, ctx.Warnings, ctx.Names());
+        return new ExportedModules(result, ctx.Warnings, ctx.Names()) { FieldIds = fieldIds };
     }
 
     /// <summary>只有群組層的動作權限與資料範圍；個人、欄位層、選項範圍不匯出。</summary>
@@ -81,6 +87,9 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
     {
         /// <summary>欄位 Id → 限定欄位名（只含實際匯出的）。</summary>
         public Func<long, string?> Field => Names.Field;
+
+        /// <summary>匯出的欄位定義（比物件參考，不比內容）→ 欄位 Id：代號可能重複時仍分得出是哪一個欄位。</summary>
+        public Dictionary<TemplateField, long> FieldIds { get; init; } = [];
     }
 
     private static bool IsDetail(Module m) =>

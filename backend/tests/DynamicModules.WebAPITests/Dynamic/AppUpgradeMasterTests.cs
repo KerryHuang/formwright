@@ -865,16 +865,70 @@ public class AppUpgradeMasterTests
         rig.Db(db => db.Set<Field>().Single(f => f.Id == rig.FieldId("ux", "memo.org")).Config.Fill!.Map.Select(m => m.From)).Should().Contain(faxField);
     }
 
+    /// <summary>銷售的三個群組照 SalesBody 建，但銷售查詢對到示範群組（planner01 在裡面），才能用它的帳號看欄位。</summary>
+    private static object SalesWithViewer(SharedMasterRig rig) => new
+    {
+        groupMap = new Dictionary<string, object>
+        {
+            ["sales"] = new { mode = "create" }, ["manager"] = new { mode = "create" },
+            ["viewer"] = new { mode = "map", groupId = rig.GroupId("inv-viewer") }
+        },
+        masters = new Dictionary<string, object>
+        {
+            ["partner"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+            ["contact"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+            ["item"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } }
+        }
+    };
+
+    private static string[] Applicable(JsonElement section) => section.GetProperty("items").EnumerateArray()
+        .Where(i => i.GetProperty("applicable").GetBoolean()).Select(i => i.GetProperty("id").GetString()!).ToArray();
+
+    /// <summary>銷售升級頁勾所有可勾的項目（含往來對象）套用。</summary>
+    private static async Task UpgradeSalesAsync(SharedMasterRig rig)
+    {
+        var preview = await PreviewAsync(rig, "sales");
+        var res = await ApplyAsync(rig, preview, Applicable(preview),
+            new Dictionary<string, string[]> { ["partner"] = Applicable(MasterOf(preview)) }, "sales");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + rig.LastError());
+    }
+
+    private static async Task SetPartnerAsync(SharedMasterRig rig, long id, Dictionary<string, object> values)
+    {
+        var current = await JsonOf(await rig.Admin.GetAsync($"{Base}/records/{id}"));
+        var res = await rig.Admin.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = current.GetProperty("rowVersion").GetString() });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + rig.LastError());
+    }
+
+    private static async Task<JsonElement> PartnerValuesAsync(HttpClient c, long id)
+    {
+        var res = await c.GetAsync($"{Base}/records/{id}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("values");
+    }
+
     /// <summary>
     /// PWB-09（#161）：網站從銷售的貢獻升成往來對象基本欄位。舊版（partner 1.0.1、sales 1.2.0）升上來，
-    /// 基本欄位新增網站；銷售原本那個「網站」照「只新增不刪除」列成新版移除、不能勾、套用後保留。
+    /// 基本欄位新增網站；銷售原本那個「網站」照「只新增不刪除」列成新版移除、不能勾、套用後保留，
+    /// 舊值與舊的欄位權限（銷售查詢看不到）都不動，值不搬到基本欄位。
     /// </summary>
     [Fact]
     public async Task WebsiteMovedFromSalesToThePartner_PWB09()
     {
         using var rig = new SharedMasterRig();
-        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
+        await rig.OpenOkAsync("sales", SalesWithViewer(rig));
         WebsiteContributedBySales(rig);
+        var viewer = rig.App.AsUser("planner01");
+        var customer = await PartnerAsync(rig.Admin, "晨曦機械");
+        var oldWebsite = rig.FieldKey("sales", "partner/partner.website");
+        var credit = rig.FieldKey("sales", "partner/partner.creditLevel");
+        var module = await JsonOf(await rig.Admin.GetAsync($"{Base}/modules/{Partner}"));
+        var levelA = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("key").GetString() == credit).GetProperty("options")[0].GetProperty("value").GetString()!;
+        await SetPartnerAsync(rig, customer, new() { [oldWebsite] = "https://old.example.test", [credit] = levelA });
+        var before = await PartnerValuesAsync(viewer, customer);
+        before.TryGetProperty(oldWebsite, out _).Should().BeFalse("舊版的銷售查詢看不到網站");
+        before.TryGetProperty(credit, out _).Should().BeFalse();
 
         var preview = await PreviewAsync(rig, "sales");
         preview.GetProperty("toVersion").GetString().Should().Be("1.3.0");
@@ -882,12 +936,7 @@ public class AppUpgradeMasterTests
         (master.GetProperty("fromVersion").GetString(), master.GetProperty("toVersion").GetString()).Should().Be(("1.0.1", "1.1.0"));
         Category(master, "field:partner.website").Should().Be("added");
         Category(preview, "field:partner/partner.website").Should().Be("removedInNew");
-
-        static string[] Applicable(JsonElement section) => section.GetProperty("items").EnumerateArray()
-            .Where(i => i.GetProperty("applicable").GetBoolean()).Select(i => i.GetProperty("id").GetString()!).ToArray();
-        var res = await ApplyAsync(rig, preview, Applicable(preview),
-            new Dictionary<string, string[]> { ["partner"] = Applicable(master) }, "sales");
-        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + rig.LastError());
+        await UpgradeSalesAsync(rig);
 
         var blocks = rig.Blocks(Partner);
         blocks.Select(b => b.Block).Should().Equal("基本資料", "銷售");
@@ -896,9 +945,134 @@ public class AppUpgradeMasterTests
         rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion).Should().Be("1.1.0");
         rig.Db(db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.3.0");
         await rig.AssertIntegrityAsync();
+
+        var website = rig.FieldKey("partner", "partner.website");
+        var kept = await PartnerValuesAsync(rig.Admin, customer);
+        kept.GetProperty(oldWebsite).GetString().Should().Be("https://old.example.test", "舊值保留");
+        (kept.TryGetProperty(website, out var moved) && moved.ValueKind != JsonValueKind.Null).Should().BeFalse("舊值不搬到基本欄位");
+        await SetPartnerAsync(rig, customer, new() { [website] = "https://new.example.test" });
+        var seen = await PartnerValuesAsync(viewer, customer);
+        seen.GetProperty(website).GetString().Should().Be("https://new.example.test");
+        seen.TryGetProperty(oldWebsite, out _).Should().BeFalse("舊欄位照原本的權限");
+        seen.TryGetProperty(credit, out _).Should().BeFalse("銷售查詢仍看不到信用等級");
     }
 
-    /// <summary>剛開啟的銷售改回舊版樣子：網站欄位搬進銷售區塊、改記在銷售名下，兩份基準與版號跟著改回。</summary>
+    /// <summary>
+    /// #161：升級後基本欄位與銷售的舊欄位代號都是 website。匯出時舊欄位改用固定的別名（欄位權限跟著改），匯出檔匯得回去；
+    /// 停用舊欄位後也一樣（匯出含停用欄位）。套件代碼 sales 是內建的，匯回時換一個代碼。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExportAfterTheUpgrade_AliasesTheOldWebsite_AndImportsBack(bool deactivateOld)
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
+        WebsiteContributedBySales(rig);
+        await UpgradeSalesAsync(rig);
+        if (deactivateOld)
+        {
+            var off = await rig.Admin.PutAsJsonAsync($"{Base}/fields/{rig.FieldId("sales", "partner/partner.website")}/status", new { status = "inactive" });
+            off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync() + rig.LastError());
+        }
+
+        var (package, _) = await rig.ExportAsync("sales");
+        var contribution = package.GetProperty("contributions").EnumerateArray().Single(c => c.GetProperty("master").GetString() == "partner");
+        contribution.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString())
+            .Should().BeEquivalentTo(["creditLevel", "website_2"]);
+        contribution.GetProperty("fieldAccess").EnumerateArray().Select(a => a.GetProperty("field").GetString())
+            .Should().BeEquivalentTo(["partner/partner.creditLevel", "partner/partner.website_2"]);
+        (await rig.ExportAsync("sales")).Package.GetRawText().Should().Be(package.GetRawText(), "同一個資料庫匯出結果固定");
+
+        await ImportAsCopyAndOpenAsync(package, target =>
+        {
+            target.Blocks(Partner)[1].Fields.Should().BeEquivalentTo(
+                ["信用等級:Enum:Active", deactivateOld ? "網站:Url:Inactive" : "網站:Url:Active"]);
+            var alias = target.FieldId("sales-copy", "partner/partner.website_2");
+            target.Db(db => db.Set<FieldPermission>().Count(p => p.FieldId == alias && p.Access == FieldAccess.Hidden)).Should().Be(1);
+        });
+    }
+
+    /// <summary>#161：往來對象先升到有基本「網站」、銷售還在舊版時，銷售的更新頁照原代號比對舊欄位，不把基本欄位算進貢獻。</summary>
+    [Fact]
+    public async Task PreviewWithBothWebsites_ComparesTheContributedOneUnderItsOwnCode()
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
+        WebsiteContributedBySales(rig);
+        await UpgradeSalesAsync(rig);
+        // 銷售退回舊版：基準重新帶舊的貢獻欄位，欄位本來就還在
+        rig.Db(db =>
+        {
+            var sales = db.Set<App>().Single(a => a.Key == "sales");
+            RewriteVersion(db, sales, "1.2.0", p => p["contributions"]!.AsArray().Single(c => (string?)c!["master"] == "partner")!["fields"]!.AsArray()
+                .Add(JsonNode.Parse("""{ "code": "website", "type": "url", "label": { "zh-TW": "網站", "en-US": "Website", "th": "เว็บไซต์", "vi": "Trang web" }, "config": {} }""")));
+        });
+
+        var preview = await PreviewAsync(rig, "sales");
+
+        var website = preview.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()!).Where(id => id.Contains("website")).ToList();
+        website.Should().Equal("field:partner/partner.website");
+        Category(preview, "field:partner/partner.website").Should().Be("removedInNew");
+    }
+
+    /// <summary>#161：選項代號撞到主檔基本欄位的選項時（下拉欄位升成基本欄位的情形）同樣改用別名。</summary>
+    [Fact]
+    public async Task ExportAliasesAContributedOptionThatClashesWithABaseOption()
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
+        rig.Db(db =>
+        {
+            var sales = db.Set<App>().Single(a => a.Key == "sales");
+            var option = db.Set<AppOption>().Single(o => o.AppId == sales.Id && o.Name == "partner/partner.a");
+            db.Set<AppOption>().Remove(option);
+            db.Set<AppOption>().Add(new AppOption { AppId = sales.Id, Name = "partner/partner.customer", OptionId = option.OptionId });
+        });
+
+        var (package, _) = await rig.ExportAsync("sales");
+        var contribution = package.GetProperty("contributions").EnumerateArray().Single(c => c.GetProperty("master").GetString() == "partner");
+        contribution.GetProperty("fields")[0].GetProperty("options").EnumerateArray().Select(o => o.GetProperty("code").GetString())
+            .Should().Equal("customer_2", "b", "c");
+
+        await ImportAsCopyAndOpenAsync(package, _ => { });
+    }
+
+    private static async Task ImportAsCopyAndOpenAsync(JsonElement package, Action<SharedMasterRig> verify)
+    {
+        var node = JsonNode.Parse(package.GetRawText())!;
+        node["manifest"]!["id"] = "sales-copy";
+        using var target = new SharedMasterRig();
+        await target.ImportAsync(node.ToJsonString());
+        // 匯出檔的群組代號是來源資料庫的群組代碼，開啟時照檔案裡的代號全部新建
+        await target.OpenOkAsync("sales-copy", new
+        {
+            groupMap = node["groups"]!.AsArray().ToDictionary(g => (string)g!["code"]!, _ => (object)new { mode = "create" }),
+            masters = new Dictionary<string, object>
+            {
+                ["partner"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+                ["contact"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } },
+                ["item"] = new Dictionary<string, object> { ["steward"] = new { mode = "create" } }
+            }
+        });
+        await target.AssertIntegrityAsync();
+        verify(target);
+    }
+
+    private static void RewriteVersion(DynamicModules.Domain.Data.DynamicDbContext db, App app, string version, Action<JsonNode> edit)
+    {
+        app.PackageVersion = version;
+        var baseline = db.Set<AppBaseline>().Single(b => b.AppId == app.Id);
+        var node = JsonNode.Parse(baseline.PackageJson)!;
+        node["manifest"]!["version"] = version;
+        edit(node);
+        baseline.PackageJson = node.ToJsonString();
+    }
+
+    /// <summary>
+    /// 剛開啟的銷售改回舊版樣子：網站欄位搬進銷售區塊、改記在銷售名下，欄位權限照舊版（和信用等級同一組：只給貢獻者看、銷售查詢隱藏），
+    /// 兩份基準與版號跟著改回。
+    /// </summary>
     private static void WebsiteContributedBySales(SharedMasterRig rig) => rig.Db(db =>
     {
         var partner = db.Set<App>().Single(a => a.Key == "partner");
@@ -908,26 +1082,23 @@ public class AppUpgradeMasterTests
         var creditId = db.Set<AppField>().Single(f => f.AppId == sales.Id && f.Name == "partner/partner.creditLevel").FieldId;
         db.Set<AppField>().Remove(binding);
         db.Set<AppField>().Add(new AppField { AppId = sales.Id, Name = "partner/partner.website", FieldId = fieldId });
-        db.Set<Field>().Single(f => f.Id == fieldId).BlockId = db.Set<Field>().Single(f => f.Id == creditId).BlockId;
-
-        void Rewrite(App app, string version, Action<JsonNode> edit)
-        {
-            app.PackageVersion = version;
-            var baseline = db.Set<AppBaseline>().Single(b => b.AppId == app.Id);
-            var node = JsonNode.Parse(baseline.PackageJson)!;
-            node["manifest"]!["version"] = version;
-            edit(node);
-            baseline.PackageJson = node.ToJsonString();
-        }
+        var field = db.Set<Field>().Single(f => f.Id == fieldId);
+        var credit = db.Set<Field>().Single(f => f.Id == creditId);
+        field.BlockId = credit.BlockId;
+        field.VisibilityRestricted = credit.VisibilityRestricted;
+        foreach (var p in db.Set<FieldPermission>().Where(p => p.FieldId == creditId).ToList())
+            db.Set<FieldPermission>().Add(new FieldPermission { FieldId = fieldId, GroupId = p.GroupId, Access = p.Access });
+        foreach (var g in db.Set<FieldGrant>().Where(g => g.FieldId == creditId).ToList())
+            db.Set<FieldGrant>().Add(new FieldGrant { FieldId = fieldId, GroupId = g.GroupId, AppId = g.AppId, SourceKind = g.SourceKind });
 
         JsonNode? website = null;
-        Rewrite(partner, "1.0.1", p =>
+        RewriteVersion(db, partner, "1.0.1", p =>
         {
             var fields = p["modules"]![0]!["blocks"]![0]!["fields"]!.AsArray();
             website = fields.Single(f => (string?)f!["code"] == "website");
             fields.Remove(website);
         });
-        Rewrite(sales, "1.2.0", p =>
+        RewriteVersion(db, sales, "1.2.0", p =>
         {
             var contribution = p["contributions"]!.AsArray().Single(c => (string?)c!["master"] == "partner")!;
             contribution["fields"]!.AsArray().Add(website!.DeepClone());

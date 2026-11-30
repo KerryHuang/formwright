@@ -41,7 +41,7 @@ public sealed partial class AppExporter(
     /// </summary>
     private sealed record MasterView(
         App Master, string MemberCode, Module Source, string Symbol, TemplateModule Module, AppReportCodec.Names Names,
-        Dictionary<long, string> OwnFields, Dictionary<long, string> OwnBlocks);
+        Dictionary<long, string> OwnFields, Dictionary<long, string> OwnBlocks, Dictionary<TemplateField, long> FieldIds);
 
     /// <param name="compare">
     /// 比對模式（套件更新設計 §6.1，T4）：升級預覽的現況 C。一般應用程式也帶停用欄位（停用是「啟用狀態」這個屬性，不是刪除）。
@@ -83,7 +83,7 @@ public sealed partial class AppExporter(
 
         var bindings = await apps.GetBindingsAsync(app.Id, ct);
         var warnings = new List<string>();
-        var views = isMaster ? [] : await MasterViewsAsync(app, allApps, bindings, key => Target(key, record: false), ct);
+        var views = isMaster ? [] : await MasterViewsAsync(app, allApps, bindings, key => Target(key, record: false), compare, ct);
         var masterNames = views.Count == 0 ? null : views.Select(v => v.Names).Aggregate(AppReportCodec.Names.Or);
 
         // 整合建立的欄位、事件、檢查不進一般 section（它們屬於 integrations 宣告）；其餘欄位、區塊、選項保留開啟時的代號
@@ -287,7 +287,7 @@ public sealed partial class AppExporter(
 
     /// <summary>應用程式直接用到的每個主檔模組，各匯出一次（基本欄位＋本應用程式的貢獻，停用的也算）。</summary>
     private async Task<List<MasterView>> MasterViewsAsync(
-        App app, IReadOnlyList<App> allApps, AppBindings own, Func<string, (string Code, string? App)?> target, CancellationToken ct)
+        App app, IReadOnlyList<App> allApps, AppBindings own, Func<string, (string Code, string? App)?> target, bool compare, CancellationToken ct)
     {
         var views = new List<MasterView>();
         foreach (var use in (await shared.ListUsesAsync(ct)).Where(u => u.AppId == app.Id))
@@ -298,9 +298,10 @@ public sealed partial class AppExporter(
             {
                 if (await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is not { } module) continue;
                 var symbol = $"{master.Key}/{member.Code}";
-                var book = ContributionCodeBook(module, $"{member.Code}.", $"{symbol}.", baseBindings, own);
+                var book = ContributionCodeBook(module, $"{member.Code}.", $"{symbol}.", baseBindings, own, alias: !compare);
                 var exported = await templates.ExportMembersAsync([module], _ => symbol, target, ct, book.Codes, includeInactive: true);
-                views.Add(new MasterView(master, member.Code, module, symbol, exported.Modules.Single(), exported.Names, book.OwnFields, book.OwnBlocks));
+                views.Add(new MasterView(master, member.Code, module, symbol, exported.Modules.Single(), exported.Names, book.OwnFields, book.OwnBlocks,
+                    exported.FieldIds));
             }
         }
         return views;
@@ -309,9 +310,11 @@ public sealed partial class AppExporter(
     /// <summary>
     /// 主檔模組上的代號：基本的用主檔名下的對照列、本應用程式的貢獻用自己名下的（含 /）；別人的貢獻與孤兒不匯出。
     /// 沒有對照列的選項退回 o_&lt;id&gt;，已佔用集合先放入基本代號，退回的代號不會和基本代號相同（§5.4 撞名第 3 點）。
+    /// <paramref name="alias"/>（下載與匯出檔）：貢獻的欄位、選項代號撞到基本代號時改用別名（<see cref="AliasClashes"/>）。
+    /// 升級比對傳 false，保留對照列的代號才對得上基準的項目。
     /// </summary>
     private static (ExportCodes Codes, Dictionary<long, string> OwnFields, Dictionary<long, string> OwnBlocks) ContributionCodeBook(
-        Module module, string basePrefix, string ownPrefix, AppBindings master, AppBindings own)
+        Module module, string basePrefix, string ownPrefix, AppBindings master, AppBindings own, bool alias)
     {
         static Dictionary<long, string> Pick(IReadOnlyDictionary<string, long> names, string prefix, bool contributed) =>
             names.Where(x => x.Key.StartsWith(prefix, StringComparison.Ordinal) && x.Key.Contains('/') == contributed)
@@ -319,11 +322,14 @@ public sealed partial class AppExporter(
         var ownFields = Pick(own.Fields, ownPrefix, true);
         var ownBlocks = Pick(own.Blocks, ownPrefix, true);
         var fields = Pick(master.Fields, basePrefix, false);
+        if (alias) AliasClashes(ownFields, fields.Values);
         foreach (var (id, code) in ownFields) fields[id] = code;
         var blocks = Pick(master.Blocks, basePrefix, false);
         foreach (var (id, code) in ownBlocks) blocks[id] = code;
         var options = Pick(master.Options, basePrefix, false);
-        foreach (var (id, code) in Pick(own.Options, ownPrefix, true)) options[id] = code;
+        var ownOptions = Pick(own.Options, ownPrefix, true);
+        if (alias) AliasClashes(ownOptions, options.Values);
+        foreach (var (id, code) in ownOptions) options[id] = code;
         var taken = options.Values.ToHashSet(StringComparer.Ordinal);
         foreach (var o in module.Blocks.SelectMany(b => b.Fields).Where(f => fields.ContainsKey(f.Id)).SelectMany(f => f.Options))
         {
@@ -337,6 +343,29 @@ public sealed partial class AppExporter(
     }
 
     /// <summary>
+    /// 套件裡貢獻的代號不能和主檔基本代號相同、彼此也不能重複（匯入驗證會退回）。基本欄位升格後舊的貢獻欄位仍在資料庫（升級只新增不刪除），
+    /// 兩邊代號就會一樣：撞到的貢獻代號依 Id 順序改成 &lt;代號&gt;_2、_3…（避開所有原代號），同一個資料庫每次匯出結果相同。
+    /// </summary>
+    private static void AliasClashes(Dictionary<long, string> own, IEnumerable<string> reserved)
+    {
+        var taken = reserved.ToHashSet(StringComparer.Ordinal);
+        var originals = own.Values.ToHashSet(StringComparer.Ordinal);
+        var clashes = own.OrderBy(x => x.Key).Where(x => !taken.Add(x.Value)).ToList();
+        foreach (var (id, code) in clashes)
+            for (var i = 2; ; i++)
+            {
+                var suffix = $"_{i}";
+                var candidate = code[..Math.Min(code.Length, MaxCodeLength - suffix.Length)] + suffix;
+                if (originals.Contains(candidate) || !taken.Add(candidate)) continue;
+                own[id] = candidate;
+                break;
+            }
+    }
+
+    /// <summary>套件欄位與選項代號的長度上限（格式限制，同 <see cref="AppPackageValidator"/> 的代號格式）。</summary>
+    private const int MaxCodeLength = 40;
+
+    /// <summary>
     /// 從資料庫重建一筆貢獻（§9）：本應用程式名下的區塊與欄位（含設計器加在它區塊裡的、停用的），反映客戶事後的修改；
     /// 權限只帶它自己授予的（Dynamic_AppGrant 來源為它），欄位例外只帶它的欄位、它的群組。沒有任何貢獻時回 null。
     /// </summary>
@@ -348,10 +377,11 @@ public sealed partial class AppExporter(
         var restricted = (await shared.ListFieldRestrictionsOfAppAsync(app.Id, view.Source.Id, ct)).Where(r => r.SourceKind == GrantSource.App).ToList();
         // 只授予權限、沒有欄位的貢獻（例如客戶開發對聯絡人）也要匯出，否則換庫後它的群組沒有權限
         if (view.OwnFields.Count == 0 && view.OwnBlocks.Count == 0 && grants.Count == 0 && restricted.Count == 0) return null;
-        var ownCodes = view.OwnFields.Values.ToHashSet(StringComparer.Ordinal);
-        var fields = view.Module.Blocks.SelectMany(b => b.Fields).Where(f => ownCodes.Contains(f.Code)).ToList();
+        // 依欄位 Id 判定歸屬：比對模式下基本欄位和舊的貢獻欄位代號可能相同，不能用代號挑
+        var fields = view.Module.Blocks.SelectMany(b => b.Fields).Where(f => view.OwnFields.ContainsKey(view.FieldIds[f])).ToList();
+        var exportedIds = fields.Select(f => view.FieldIds[f]).ToHashSet();
         foreach (var f in view.Source.Blocks.SelectMany(b => b.Fields)
-                     .Where(f => view.OwnFields.ContainsKey(f.Id) && fields.All(x => x.Code != view.OwnFields[f.Id])))
+                     .Where(f => view.OwnFields.ContainsKey(f.Id) && !exportedIds.Contains(f.Id)))
             warnings.Add($"貢獻欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」引用了停用、未匯出或別的積木包的欄位，未匯出");
         var (blockId, blockCode) = view.OwnBlocks.Count > 0 ? (view.OwnBlocks.First().Key, view.OwnBlocks.First().Value) : (0L, "main");
         var block = view.Source.Blocks.FirstOrDefault(b => b.Id == blockId);
