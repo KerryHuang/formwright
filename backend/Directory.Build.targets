@@ -1,0 +1,14 @@
+<Project>
+
+  <!-- 內建應用程式套件：刪掉輸出目錄 apps/ 裡來源（backend/apps/）已不存在的 *.app.json，
+       讓增量建置和乾淨建置載到同一份積木包目錄（#182）。輸出沒有 apps/ 的專案不受影響。 -->
+  <Target Name="RemoveStaleAppPackages" AfterTargets="CopyFilesToOutputDirectory" Condition="Exists('$(OutDir)apps')">
+    <ItemGroup>
+      <_FwAppSource Include="$(MSBuildThisFileDirectory)apps\*.app.json" />
+      <_FwAppOutput Include="$(OutDir)apps\*.app.json" />
+      <_FwAppStale Include="@(_FwAppOutput)" Exclude="@(_FwAppSource->'$(OutDir)apps\%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Delete Files="@(_FwAppStale)" />
+  </Target>
+
+</Project>
