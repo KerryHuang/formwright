@@ -27,7 +27,16 @@ public sealed class AuditContext
 
     private readonly List<string> _securityEvents = [];
 
+    /// <summary>請求成功但沒有任何變更（例如空的部分更新）：這次不寫稽核。</summary>
+    public bool Skipped { get; private set; }
+
     private bool Outermost => Depth <= 1;
+
+    /// <summary>標記這次沒有變更、不寫稽核（只在最外層生效）。</summary>
+    public void Skip()
+    {
+        if (Outermost) Skipped = true;
+    }
 
     /// <summary>換掉這次的動作代碼（只在最外層生效）；代碼要登記在 <see cref="AuditActions"/>，沒登記的由 <see cref="Behaviors.AuditBehavior{TReq,TRes}"/> 丟例外。</summary>
     public void Action(string code)
@@ -77,6 +86,7 @@ public sealed class AuditContext
     {
         _securityEvents.Clear();
         ActionCode = null;
+        Skipped = false;
         AdminChanged = null;
         PrivilegeChanged = null;
         TargetId = null;

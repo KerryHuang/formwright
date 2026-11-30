@@ -5,11 +5,13 @@ using DynamicModules.Application.Dynamic.FieldService.Queries.GetRollupSources;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.CreateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.DeactivateModule;
+using DynamicModules.Application.Dynamic.ModuleService.Commands.PatchModule;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.UpdateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Queries.GetModule;
 using DynamicModules.Application.Dynamic.ModuleService.Queries.GetModules;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -40,10 +42,19 @@ public class ModulesController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Create(CreateModuleBody body) =>
         (await mediator.Send(new CreateModuleRequest(body.Key, body.Name, body.Icon, body.Section, body.Kind, body.HostEntityKey))).ToActionResult(this);
 
+    /// <summary>整份覆蓋模組設定：沒帶或 null 的欄位會清空（tasksEnabled 除外，沒帶代表不改）。多人或多分頁並行編輯請用 PATCH。</summary>
     [HttpPut("modules/{key}")]
     public async Task<IActionResult> Update(string key, UpdateModuleBody body) =>
         (await mediator.Send(new UpdateModuleRequest(key, body.Name, body.Icon, body.Section, body.TitleFieldId, body.TitleTemplate, body.TasksEnabled)))
         .ToActionResult(this);
+
+    /// <summary>
+    /// 部分更新模組設定（name、icon、section、titleFieldId、titleTemplate、tasksEnabled）：沒送的鍵不改，送 null 代表清除；
+    /// 所以收原始 JSON，不綁定成 DTO。表外的鍵回 400。
+    /// </summary>
+    [HttpPatch("modules/{key}")]
+    public async Task<IActionResult> Patch(string key, [FromBody] JsonElement body) =>
+        (await mediator.Send(new PatchModuleRequest(key, body))).ToActionResult(this);
 
     [HttpGet("modules/{key}/rollup-sources")]
     public async Task<IActionResult> RollupSources(string key) =>

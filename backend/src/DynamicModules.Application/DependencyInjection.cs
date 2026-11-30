@@ -110,6 +110,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.LedgerService.LedgerGate>();
         services.AddScoped<Dynamic.LedgerService.ImmutableDataGuard>();
         services.AddScoped<Dynamic.ModuleService.TitleRewriteGuard>();
+        services.AddScoped<Dynamic.ModuleService.ModuleSettingsApplier>();
         services.AddScoped<Dynamic.ApprovalService.PendingApprovalGuard>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowSaveValidator>();
         services.AddScoped<Dynamic.ApprovalService.LockedDataGuard>();

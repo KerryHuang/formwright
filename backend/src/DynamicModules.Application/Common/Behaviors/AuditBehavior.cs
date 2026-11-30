@@ -26,7 +26,7 @@ public class AuditBehavior<TReq, TRes>(AuditContext context, IAuditLog audit, IU
         try
         {
             var response = await next();
-            if (context.Depth != 1 || response is not ServiceResult { IsSuccess: true }) return response;
+            if (context.Depth != 1 || context.Skipped || response is not ServiceResult { IsSuccess: true }) return response;
             var action = audited.Audit;
             var code = context.ActionCode ?? action.Code;
             if (context.ActionCode is not null && AuditActions.Find(code) is null)

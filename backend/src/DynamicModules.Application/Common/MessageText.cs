@@ -133,6 +133,9 @@ public static class MessageText
         ExportNameFilledRuleMessage = nameof(ExportNameFilledRuleMessage), ExportRuleMessageTooManyLocales = nameof(ExportRuleMessageTooManyLocales),
         // 模組選單分區（名稱多語設計 §9 第 4 點；模組設計器其餘驗證訊息仍是字面值）
         ModuleSectionZhRequired = nameof(ModuleSectionZhRequired),
+        // 模組設定部分更新（#162）
+        ModulePatchNotObject = nameof(ModulePatchNotObject), ModulePatchUnknownKey = nameof(ModulePatchUnknownKey),
+        ModulePatchBadType = nameof(ModulePatchBadType),
         // 自動動作在解鎖前改簽核鎖定欄位的提醒（#5）
         EventLockedFieldWarning = nameof(EventLockedFieldWarning), EventRelockedFieldWarning = nameof(EventRelockedFieldWarning),
         // 甘特設定的驗證錯誤（鍵同 Domain 的 TaskGanttConfigErrors）
@@ -869,6 +872,10 @@ public static class MessageText
             "Thông báo quy tắc \"{0}\" đã có {1} ngôn ngữ nhưng không có tiếng Trung phồn thể. Khi xuất phải thêm tiếng Trung phồn thể, vượt quá giới hạn {1} ngôn ngữ. Hãy thêm tiếng Trung phồn thể hoặc xóa bớt một ngôn ngữ trước"),
         [ModuleSectionZhRequired] = ("選單分區有其他語系時必須有繁體中文", "The menu section must have Traditional Chinese when other languages are filled in",
             "เมื่อกรอกส่วนเมนูในภาษาอื่น ต้องมีภาษาจีนตัวเต็มด้วย", "Khi nhập phần menu bằng ngôn ngữ khác, phải có tiếng Trung phồn thể"),
+        [ModulePatchNotObject] = ("請求內容必須是物件", "The request body must be an object",
+            "เนื้อหาคำขอต้องเป็นออบเจกต์", "Nội dung yêu cầu phải là một đối tượng"),
+        [ModulePatchUnknownKey] = ("不認得的設定：{0}", "Unknown setting: {0}", "ไม่รู้จักการตั้งค่า: {0}", "Không nhận ra cài đặt: {0}"),
+        [ModulePatchBadType] = ("{0} 的格式不正確", "The format of {0} is not valid", "รูปแบบของ {0} ไม่ถูกต้อง", "Định dạng của {0} không hợp lệ"),
         [TaskGanttNameRequired] = ("甘特圖名稱必填", "Gantt chart name is required", "ต้องระบุชื่อแผนภูมิแกนต์", "Tên biểu đồ Gantt là bắt buộc"),
         [TaskGanttNameTooLong] = ("甘特圖名稱最多 {0} 字", "Gantt chart name can be at most {0} characters",
             "ชื่อแผนภูมิแกนต์ยาวได้ไม่เกิน {0} ตัวอักษร", "Tên biểu đồ Gantt tối đa {0} ký tự"),
