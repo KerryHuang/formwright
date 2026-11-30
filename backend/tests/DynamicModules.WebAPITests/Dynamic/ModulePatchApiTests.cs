@@ -7,6 +7,8 @@ using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -111,6 +113,82 @@ public class ModulePatchApiTests(TestApp app) : IClassFixture<TestApp>
         got.GetProperty("name").GetProperty("zh-TW").GetString().Should().Be("設備主檔");
         got.GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("生產", "分區也收字串（只有繁中）");
         got.GetProperty("tasksEnabled").GetBoolean().Should().BeFalse();
+    }
+
+    /// <summary>兩個請求同時送（寫入照正式站序列化）：檔案型 SQLite 或 PostgreSQL，多跑幾輪讓先後順序有變化。</summary>
+    [Fact]
+    public async Task ConcurrentPatches_OnDifferentKeys_BothStay()
+    {
+        using var own = new TestApp(fileDatabase: true);
+        own.Settings["Logging:LogLevel:Default"] = "Warning"; // console 的鎖會把請求排成一列，蓋掉真正的併發
+        var admin = own.AsUser();
+        var other = own.AsUser();
+        var key = await CreateModule(admin);
+        (await Patch(key, """{"icon":"build"}""", admin)).EnsureSuccessStatusCode();
+
+        for (var round = 0; round < 10; round++)
+        {
+            var results = await Task.WhenAll(
+                Patch(key, $$"""{"icon":"icon-{{round}}"}""", admin),
+                Patch(key, JsonSerializer.Serialize(new { name = Zh($"名稱{round}") }), other));
+
+            foreach (var res in results)
+                res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + ServerErrors(own));
+            var got = await GetOkAsync(own, admin, $"{Base}/modules/{key}");
+            got.GetProperty("icon").GetString().Should().Be($"icon-{round}");
+            got.GetProperty("name").GetProperty("zh-TW").GetString().Should().Be($"名稱{round}");
+        }
+    }
+
+    /// <summary>
+    /// 不靠寫入序列化也不互蓋（D-03）：無鎖模式下讓兩個請求都讀完舊值、都走到存檔才放行，
+    /// 各自只更新自己那幾欄，兩項都留下。
+    /// </summary>
+    [PostgresFact]
+    public async Task Postgres_InterleavedPatches_BothReadBeforeEitherWrites_BothStay()
+    {
+        var barrier = new ModuleSaveBarrier(2);
+        using var own = new TestApp { WithoutWriteSerialization = true };
+        own.Interceptors.Add(barrier);
+        var admin = own.AsUser();
+        var other = own.AsUser();
+        var key = await CreateModule(admin);
+        (await Patch(key, """{"icon":"build"}""", admin)).EnsureSuccessStatusCode();
+        barrier.Arm();
+
+        var results = await Task.WhenAll(
+            Patch(key, """{"icon":"settings"}""", admin),
+            Patch(key, """{"name":{"zh-TW":"設備主檔"}}""", other));
+
+        foreach (var res in results)
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + ServerErrors(own));
+        barrier.Arrived.Should().Be(2, "兩個請求要在任一個寫入前都讀完模組");
+        var got = await GetOkAsync(own, admin, $"{Base}/modules/{key}");
+        got.GetProperty("icon").GetString().Should().Be("settings");
+        got.GetProperty("name").GetProperty("zh-TW").GetString().Should().Be("設備主檔");
+    }
+
+    /// <summary>啟用後，要存模組的請求等到齊了才一起寫；等不到（代表請求被排成一列）10 秒後丟例外。</summary>
+    private sealed class ModuleSaveBarrier(int parties) : SaveChangesInterceptor
+    {
+        private readonly TaskCompletionSource _all = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private volatile bool _armed;
+        private int _arrived;
+
+        public int Arrived => _arrived;
+
+        public void Arm() => _armed = true;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (_armed && eventData.Context!.ChangeTracker.Entries<Module>().Any(e => e.State == EntityState.Modified))
+            {
+                if (Interlocked.Increment(ref _arrived) == parties) _all.SetResult();
+                await _all.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            }
+            return result;
+        }
     }
 
     // MSC-02
