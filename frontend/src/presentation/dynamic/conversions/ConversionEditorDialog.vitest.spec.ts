@@ -47,7 +47,7 @@ const conversion = (where?: NonNullable<Conversion['definition']['lines']>['wher
   definition: {
     sourceStates: [], header: { sourceFieldId: 71, copy: [] },
     lines: {
-      sourceModuleKey: 'po-line', targetModuleKey: 'receipt-line', sourceLineFieldId: 81, quantity: { from: 32, to: 82 }, copy: [],
+      sourceModuleKey: 'po-line', targetModuleKey: 'receipt-line', sourceLineFieldId: 81, quantity: { from: 32, to: 82 }, copy: [], tolerancePercent: null,
       ...(where !== undefined && { where }),
     },
   },
@@ -202,6 +202,64 @@ describe('ConversionEditorDialog 明細條件（pb1 D-12）', () => {
     for (const id of ['conversion-where-via', 'conversion-where-field']) {
       expect(select(w, id).element.closest('.col-12')).not.toBeNull();
     }
+    w.unmount();
+  });
+});
+
+describe('ConversionEditorDialog 允許超轉比例（#184）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    api.getModules.mockResolvedValue(Object.values(modules).map((m) => ({
+      id: m.id, key: m.key, programCode: 'P', name: m.name, status: 'Active', version: 1, kind: 'standalone', detailOf: m.detailOf,
+    })) as never);
+    api.getModule.mockImplementation(async (k) => modules[k]!);
+    api.getWorkflow.mockRejectedValue({ status: 404 });
+    api.getConversionWhereOptions.mockResolvedValue(whereOptions);
+    api.updateConversion.mockImplementation(async (_k, c) => c);
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  const field = () => document.body.querySelector('input[data-testid="conversion-tolerance"]') as HTMLInputElement | null;
+  const fill = async (v: string) => { field()!.value = v; field()!.dispatchEvent(new Event('input')); await flushPromises(); };
+  const withTolerance = (percent: number) => {
+    const c = conversion();
+    c.definition.lines!.tolerancePercent = percent;
+    return c;
+  };
+
+  it('TOL-01: 填 5 存檔送出，重新開啟讀回 5', async () => {
+    const w = await mountDialog(conversion());
+    expect(field()!.closest('.q-field')!.textContent).toContain('允許超轉比例（%）');
+    expect(document.body.textContent).toContain('0 代表不能超過來源數量；來源明細的數量也不能改到讓已轉出的量超過這個上限。');
+    await fill('5');
+    await save();
+    expect(sent().definition.lines!.tolerancePercent).toBe(5);
+    w.unmount();
+    document.body.innerHTML = '';
+    const again = await mountDialog(withTolerance(5));
+    expect(field()!.value).toBe('5');
+    again.unmount();
+  });
+
+  it('清空送 null；超出範圍照送，顯示後端訊息', async () => {
+    api.updateConversion.mockRejectedValueOnce({ status: 400, errors: { 'definition.lines.tolerancePercent': ['允許超轉比例必須介於 0 到 100，小數最多兩位'] } });
+    const w = await mountDialog(withTolerance(5));
+    await fill('101');
+    await save();
+    expect(sent().definition.lines!.tolerancePercent).toBe(101);
+    expect(q('conversion-errors')!.textContent).toContain('允許超轉比例必須介於 0 到 100，小數最多兩位');
+    await fill('');
+    await save();
+    expect(sent().definition.lines!.tolerancePercent).toBeNull();
+    w.unmount();
+  });
+
+  it('TOL-01: 沒有轉換明細的轉換看不到比例欄位', async () => {
+    const c = conversion();
+    delete c.definition.lines;
+    const w = await mountDialog(c);
+    expect(field()).toBeNull();
     w.unmount();
   });
 });

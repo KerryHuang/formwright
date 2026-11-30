@@ -28,10 +28,11 @@ vi.mock('src/services/api/dynamic-api', () => ({
 }));
 const api = vi.mocked(dynamicApi);
 
-const line = (lineId: number, quantity: number, converted: number) => ({ lineId, title: `品項${lineId}`, quantity, converted, remaining: quantity - converted });
+const line = (lineId: number, quantity: number, converted: number, maxQuantity = Math.max(0, quantity - converted)) =>
+  ({ lineId, title: `品項${lineId}`, quantity, converted, remaining: quantity - converted, maxQuantity });
 const conversion = (extra: Partial<RecordConversion> = {}): RecordConversion => ({
   key: 'q2o', name: { 'zh-TW': '報價轉訂單' }, targetModuleKey: 'order', targetName: { 'zh-TW': '訂單' }, allowed: true, targets: [],
-  lines: [line(1, 10, 4), line(2, 5, 5)], ...extra,
+  tolerancePercent: 0, lines: [line(1, 10, 4), line(2, 5, 5)], ...extra,
 });
 
 async function mountDialog(c: RecordConversion) {
@@ -76,6 +77,51 @@ describe('ConvertDialog', () => {
     expect(submitBtn().disabled).toBe(true); // at least one line must be converted
     await type(1, '2.5');
     expect(submitBtn().disabled).toBe(false);
+    w.unmount();
+  });
+
+  const hint = () => document.body.querySelector('[data-testid="convert-tolerance-hint"]');
+  const tolerant = (...lines: ReturnType<typeof line>[]) => conversion({ tolerancePercent: 5, lines });
+
+  it('TOL-03: with a tolerance the line starts at what is left, accepts up to the maximum and says so', async () => {
+    api.convertRecord.mockResolvedValue({ id: 99, moduleKey: 'order' } as never);
+    const { w } = await mountDialog(tolerant(line(1, 100, 0, 105)));
+    expect(input(1).value).toBe('100');
+    expect(input(1).max).toBe('105');
+    expect(hint()!.textContent).toContain('這個轉換允許超轉 5%：每列最多可轉到來源數量加 5%。');
+    await type(1, '105');
+    expect(submitBtn().disabled).toBe(false);
+    submitBtn().click();
+    await flushPromises();
+    expect(api.convertRecord).toHaveBeenCalledWith(5, 'q2o', { rowVersion: 'rv1', lines: [{ sourceLineId: 1, quantity: 105 }] }, expect.any(String));
+    w.unmount();
+  });
+
+  it('TOL-04: more than the maximum names the limit and blocks convert', async () => {
+    const { w } = await mountDialog(tolerant(line(1, 100, 0, 105)));
+    await type(1, '106');
+    expect(document.body.textContent).toContain('超過上限 105（含允許超轉 5%）');
+    expect(submitBtn().disabled).toBe(true);
+    w.unmount();
+  });
+
+  it('TOL-06: a fully received line can still take the tolerance; an exhausted one cannot', async () => {
+    const { w } = await mountDialog(tolerant(line(1, 100, 100, 5), line(2, 100, 105, 0)));
+    expect(input(1).value).toBe('0');
+    expect(input(1).disabled).toBe(false);
+    expect(input(2).value).toBe('0');
+    expect(input(2).disabled).toBe(true);
+    expect(document.body.querySelector('[data-testid="convert-line-2"] .text-negative')!.textContent).toContain('-5');
+    await type(1, '5');
+    expect(submitBtn().disabled).toBe(false);
+    w.unmount();
+  });
+
+  it('without a tolerance there is no extra line and the old wording stays', async () => {
+    const { w } = await mountDialog(conversion());
+    expect(hint()).toBeNull();
+    await type(1, '7');
+    expect(document.body.textContent).toContain(zhTW.docflow.convert.error.exceeds);
     w.unmount();
   });
 

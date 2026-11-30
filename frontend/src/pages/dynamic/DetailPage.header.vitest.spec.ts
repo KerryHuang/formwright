@@ -31,7 +31,7 @@ const schema = (permissions: SchemaPermissions): ModuleSchema => ({
 });
 const record: DynamicRecord = { id: 5, moduleKey: 'm', title: '記錄五', values: { f_1: '記錄五' }, ownerUserId: 'a', createdUserId: 'a', createdTime: '', modifiedUserId: 'a', modifiedTime: '', rowVersion: 'v', references: {}, hostKey: null };
 const conversion = (extra: Partial<RecordConversion> = {}): RecordConversion => ({
-  key: 'q2o', name: { 'zh-TW': '轉訂單' }, targetModuleKey: 'order', targetName: { 'zh-TW': '訂單' }, allowed: true, targets: [], ...extra,
+  key: 'q2o', name: { 'zh-TW': '轉訂單' }, targetModuleKey: 'order', targetName: { 'zh-TW': '訂單' }, allowed: true, targets: [], tolerancePercent: 0, ...extra,
 });
 
 interface Setup { schemaFail?: number; recordModule?: string; recordFail?: number; permissions?: SchemaPermissions; conversions?: RecordConversion[]; templates?: boolean; current?: ApprovalInstanceView | null; rec?: DynamicRecord }

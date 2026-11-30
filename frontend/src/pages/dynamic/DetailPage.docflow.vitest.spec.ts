@@ -63,7 +63,7 @@ async function mountPage(s: ModuleSchema, rec: DynamicRecord, conversions: Recor
 }
 
 const conversion = (extra: Partial<RecordConversion> = {}): RecordConversion => ({
-  key: 'q2o', name: { 'zh-TW': '報價轉訂單' }, targetModuleKey: 'order', targetName: { 'zh-TW': '訂單' }, allowed: true, targets: [], ...extra,
+  key: 'q2o', name: { 'zh-TW': '報價轉訂單' }, targetModuleKey: 'order', targetName: { 'zh-TW': '訂單' }, allowed: true, targets: [], tolerancePercent: 0, ...extra,
 });
 
 describe('DetailPage document flow', () => {

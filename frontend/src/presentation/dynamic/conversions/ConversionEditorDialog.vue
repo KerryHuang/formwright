@@ -251,6 +251,11 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
                   </q-select>
                 </div>
               </div>
+              <q-input
+                :model-value="form.tolerancePercent" :label="t('docflow.conversion.tolerance')" :hint="t('docflow.conversion.toleranceHint')"
+                type="number" min="0" max="100" step="0.01" outlined dense data-testid="conversion-tolerance"
+                @update:model-value="(v) => (form.tolerancePercent = v === '' || v === null ? null : Number(v))"
+              />
               <div class="text-caption text-muted">{{ t('docflow.conversion.linesCopy') }}</div>
               <FieldMapEditor
                 v-model="form.linesCopy" :from-options="linesFromOptions" :to-options="linesToOptions"

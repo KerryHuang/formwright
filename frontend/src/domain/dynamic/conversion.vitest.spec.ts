@@ -5,15 +5,15 @@ import {
 } from './conversion';
 import type { Conversion, ConversionLineStatus } from './types';
 
-const line = (lineId: number, quantity: number, converted: number): ConversionLineStatus =>
-  ({ lineId, title: `L${lineId}`, quantity, converted, remaining: quantity - converted });
+const line = (lineId: number, quantity: number, converted: number, maxQuantity = Math.max(0, quantity - converted)): ConversionLineStatus =>
+  ({ lineId, title: `L${lineId}`, quantity, converted, remaining: quantity - converted, maxQuantity });
 const lines = [line(1, 10, 4), line(2, 5, 5), line(3, 3, 4)];
 
 describe('quantities', () => {
   it('defaults to the remaining quantity, never below 0', () => {
     expect(defaultQuantities(lines)).toEqual({ 1: 6, 2: 0, 3: 0 });
   });
-  it('validates against the remaining quantity', () => {
+  it('validates against the line maximum', () => {
     expect(quantityError(6, 6)).toBeNull();
     expect(quantityError(0, 6)).toBeNull();
     expect(quantityError(6.5, 6)).toBe('exceeds');
@@ -25,6 +25,13 @@ describe('quantities', () => {
   });
   it('maps errors per line', () => {
     expect([...quantityErrors(lines, { 1: 7, 2: 0, 3: 0 })]).toEqual([[1, 'exceeds']]);
+  });
+  it('TOL-03/04/06: the server maximum is the limit, not the remaining quantity', () => {
+    const tolerant = [line(1, 100, 0, 105), line(2, 100, 100, 5)];
+    expect(defaultQuantities(tolerant)).toEqual({ 1: 100, 2: 0 });
+    expect([...quantityErrors(tolerant, { 1: 105, 2: 5 })]).toEqual([]);
+    expect([...quantityErrors(tolerant, { 1: 106, 2: 6 })]).toEqual([[1, 'exceeds'], [2, 'exceeds']]);
+    expect(canConvert(tolerant, { 1: 0, 2: 5 })).toBe(true);
   });
   it('can convert when nothing is wrong and at least one line is above 0', () => {
     expect(canConvert(lines, { 1: 6, 2: 0, 3: 0 })).toBe(true);
@@ -47,12 +54,21 @@ describe('conversion draft', () => {
     definition: {
       sourceStates: [12],
       header: { sourceFieldId: 80, copy: [{ from: 21, to: 71 }] },
-      lines: { sourceModuleKey: 'quoteLine', targetModuleKey: 'orderLine', sourceLineFieldId: 90, quantity: { from: 41, to: 91 }, copy: [{ from: 42, to: 92 }] },
+      lines: { sourceModuleKey: 'quoteLine', targetModuleKey: 'orderLine', sourceLineFieldId: 90, quantity: { from: 41, to: 91 }, copy: [{ from: 42, to: 92 }], tolerancePercent: null },
     },
   };
 
   it('round-trips a saved conversion', () => {
     expect(buildConversion(draftFromConversion(conversion))).toEqual(conversion);
+  });
+  it('TOL-01: carries the tolerance through the draft; blank or 0 is sent as null', () => {
+    const saved: Conversion = { ...conversion, definition: { ...conversion.definition, lines: { ...conversion.definition.lines!, tolerancePercent: 5 } } };
+    const d = draftFromConversion(saved);
+    expect(d.tolerancePercent).toBe(5);
+    expect(buildConversion(d)).toEqual(saved);
+    for (const empty of [0, null]) expect(buildConversion({ ...d, tolerancePercent: empty })!.definition.lines!.tolerancePercent).toBeNull();
+    // Out of range goes to the server as typed, which answers with the message.
+    expect(buildConversion({ ...d, tolerancePercent: 101 })!.definition.lines!.tolerancePercent).toBe(101);
   });
   it('builds a header-only conversion without lines', () => {
     const header: Conversion = { ...conversion, definition: { sourceStates: [], header: conversion.definition.header } };

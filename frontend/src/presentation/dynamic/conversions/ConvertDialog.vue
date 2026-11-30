@@ -66,6 +66,10 @@ watch(() => [props.modelValue, props.conversion] as const, ([open]) => {
 const errors = computed(() => quantityErrors(lines.value ?? [], quantities));
 const errorText = (lineId: number) => {
   const e = errors.value.get(lineId);
+  if (e === 'exceeds' && props.conversion.tolerancePercent > 0) {
+    const max = lines.value!.find((l) => l.lineId === lineId)!.maxQuantity;
+    return t('docflow.convert.error.exceedsTolerance', { max, p: props.conversion.tolerancePercent });
+  }
   if (e) return t(`docflow.convert.error.${e}`);
   const server = serverErrors.value.get(lineId);
   return server ? joinList(server) : undefined;
@@ -182,14 +186,17 @@ async function submit() {
               <td class="text-right" :class="{ 'text-negative': l.remaining < 0 }">{{ l.remaining }}</td>
               <td class="text-right">
                 <q-input
-                  :model-value="quantities[l.lineId]" type="number" min="0" :max="Math.max(0, l.remaining)" step="any" dense outlined
-                  :disable="l.remaining <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
+                  :model-value="quantities[l.lineId]" type="number" min="0" :max="l.maxQuantity" step="any" dense outlined
+                  :disable="l.maxQuantity <= 0" :error="!!errorText(l.lineId)" :error-message="errorText(l.lineId)" hide-bottom-space
                   :data-testid="`convert-quantity-${l.lineId}`" @update:model-value="(v) => setQuantity(l.lineId, v)"
                 />
               </td>
             </tr>
           </tbody>
         </q-markup-table>
+        <div v-if="lines.length && conversion.tolerancePercent > 0" class="text-caption q-mt-sm" data-testid="convert-tolerance-hint">
+          {{ t('docflow.convert.toleranceHint', { p: conversion.tolerancePercent }) }}
+        </div>
         <div class="text-caption text-muted q-mt-sm">{{ t('docflow.convert.hint') }}</div>
       </q-card-section>
       <q-card-section v-else>{{ t('docflow.convert.headerOnly', { name: resolveI18n(conversion.targetName, locale) }) }}</q-card-section>

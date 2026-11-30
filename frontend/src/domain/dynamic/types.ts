@@ -692,6 +692,8 @@ export interface ConversionLines {
   copy: FillMap[];
   /** Only matching source lines are converted. The server omits it when unset; saving without it (or with null) clears it. */
   where?: ConversionLineWhere | null;
+  /** How far over the source quantity lines may be converted, in percent; unset or 0 means not at all. */
+  tolerancePercent?: number | null;
 }
 
 /** Without `viaFieldId` the dropdown `fieldId` is on the source line itself; with it, on the module that reference points at. */
@@ -726,6 +728,8 @@ export interface ConversionLineStatus {
   quantity: number;
   converted: number;
   remaining: number;
+  /** The most this line can still take, tolerance included (computed by the server). */
+  maxQuantity: number;
 }
 
 export interface ConvertedTarget { id: number; title: string; moduleKey: string }
@@ -740,6 +744,8 @@ export interface RecordConversion {
   reason?: string;
   lines?: ConversionLineStatus[];
   targets: ConvertedTarget[];
+  /** The conversion's over-conversion tolerance; 0 when unset. */
+  tolerancePercent: number;
 }
 
 /** The record a conversion created, plus one sentence per copied value that was not carried over. */

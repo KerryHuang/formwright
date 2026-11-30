@@ -9,16 +9,16 @@ export function defaultQuantities(lines: ConversionLineStatus[]): Record<number,
 }
 
 /** null means fine; 0 is fine (the line is not converted). A blank or NaN input is invalid. */
-export function quantityError(quantity: unknown, remaining: number): QuantityError | null {
+export function quantityError(quantity: unknown, maxQuantity: number): QuantityError | null {
   if (typeof quantity !== 'number' || !Number.isFinite(quantity)) return 'invalid';
   if (quantity < 0) return 'negative';
-  return quantity > Math.max(0, remaining) ? 'exceeds' : null;
+  return quantity > Math.max(0, maxQuantity) ? 'exceeds' : null;
 }
 
 export function quantityErrors(lines: ConversionLineStatus[], quantities: Record<number, unknown>): Map<number, QuantityError> {
   const out = new Map<number, QuantityError>();
   for (const l of lines) {
-    const e = quantityError(quantities[l.lineId], l.remaining);
+    const e = quantityError(quantities[l.lineId], l.maxQuantity);
     if (e) out.set(l.lineId, e);
   }
   return out;
@@ -82,6 +82,7 @@ export interface ConversionDraft {
   quantityFrom: number | null;
   quantityTo: number | null;
   linesCopy: MapRow[];
+  tolerancePercent: number | null;
   /** undefined: the conversion has no line condition; null: the user cleared it. */
   where?: WhereDraft | null;
 }
@@ -92,7 +93,7 @@ export type WhereDraft = Omit<ConversionLineWhere, 'fieldId'> & { fieldId: numbe
 export const emptyConversionDraft = (): ConversionDraft => ({
   key: '', name: {}, sourceModuleKey: null, targetModuleKey: null, active: true, sourceStates: [],
   headerSourceFieldId: null, headerCopy: [], withLines: false, linesSourceModuleKey: null, linesTargetModuleKey: null,
-  sourceLineFieldId: null, quantityFrom: null, quantityTo: null, linesCopy: [],
+  sourceLineFieldId: null, quantityFrom: null, quantityTo: null, linesCopy: [], tolerancePercent: null,
 });
 
 export function draftFromConversion(c: Conversion): ConversionDraft {
@@ -103,7 +104,7 @@ export function draftFromConversion(c: Conversion): ConversionDraft {
     sourceStates: [...d.sourceStates], headerSourceFieldId: d.header.sourceFieldId, headerCopy: d.header.copy.map((m) => ({ ...m })),
     withLines: !!l, linesSourceModuleKey: l?.sourceModuleKey ?? null, linesTargetModuleKey: l?.targetModuleKey ?? null,
     sourceLineFieldId: l?.sourceLineFieldId ?? null, quantityFrom: l?.quantity.from ?? null, quantityTo: l?.quantity.to ?? null,
-    linesCopy: l ? l.copy.map((m) => ({ ...m })) : [],
+    linesCopy: l ? l.copy.map((m) => ({ ...m })) : [], tolerancePercent: l?.tolerancePercent ?? null,
     ...(l?.where && { where: { ...l.where, optionIds: [...l.where.optionIds] } }),
   };
 }
@@ -117,6 +118,8 @@ export function buildConversion(d: ConversionDraft): Conversion | undefined {
     lines = {
       sourceModuleKey: d.linesSourceModuleKey, targetModuleKey: d.linesTargetModuleKey, sourceLineFieldId: d.sourceLineFieldId,
       quantity: { from: d.quantityFrom, to: d.quantityTo }, copy: completeMap(d.linesCopy),
+      // 0 and blank both mean no tolerance; anything else goes as typed and the server checks the range.
+      tolerancePercent: d.tolerancePercent || null,
       // Saving without the condition clears it, so a loaded one always goes back. A half-filled one is sent as is (field 0)
       // so the server says what is missing.
       ...(d.where !== undefined && { where: d.where && { ...d.where, fieldId: d.where.fieldId ?? 0 } }),
