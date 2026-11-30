@@ -465,6 +465,12 @@ public class NotificationRepository(DynamicDbContext db) : INotificationReposito
         db.Set<Notification>().Where(n => n.UserId == userId && n.ReadTime == null)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadTime, now), ct);
 
+    public Task MarkReadBySourceAsync(string sourceType, long sourceId, IReadOnlyCollection<string> kinds, IReadOnlyCollection<string> keepUserIds,
+        DateTime now, CancellationToken ct) =>
+        db.Set<Notification>().Where(n => n.SourceType == sourceType && n.SourceId == sourceId && n.ReadTime == null
+                && kinds.Contains(n.Kind) && !keepUserIds.Contains(n.UserId))
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadTime, now), ct);
+
     public Task<bool> AnyOlderThanAsync(string userId, DateTime cutoff, CancellationToken ct) =>
         db.Set<Notification>().AsNoTracking().AnyAsync(n => n.UserId == userId && n.CreatedTime < cutoff, ct);
 

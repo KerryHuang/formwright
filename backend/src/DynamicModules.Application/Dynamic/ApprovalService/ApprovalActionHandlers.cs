@@ -157,7 +157,8 @@ public sealed record AddSignPlan(IReadOnlyList<string> UserIds, string Mode);
 public sealed class ApprovalApprover(
     IApprovalInstanceRepository repo, ApprovalActionSupport support, ApprovalEngine engine, ApprovalTransitionRunner runner,
     ICurrentUser user, IBusinessTime time, IUnitOfWork uow, IModuleRepository modules, FieldTypeRegistry registry,
-    IDynamicAccessGuard guard, IRecordRepository records, ApprovalReadGrant grant, ApprovalPolicies policies, IMessageCatalog messages)
+    IDynamicAccessGuard guard, IRecordRepository records, ApprovalReadGrant grant, ApprovalPolicies policies, IMessageCatalog messages,
+    ApprovalNotifier notifier)
 {
     public async Task<ServiceResult> ApproveAsync(long taskId, string rowVersion, string? comment, Dictionary<string, JsonElement?>? requestValues,
         AddSignPlan? addSign, CancellationToken ct)
@@ -276,6 +277,7 @@ public sealed class ApprovalApprover(
             if (completed) outcome = ApprovalOutcomes.Approved;
         }
         await uow.CommitAsync(ct);
+        await notifier.RetractPendingAsync(inst, ct);
         return ServiceResult.Success(new ApprovalActionResponse(outcome, inst.Id, inst.RowVersion));
     }
 
@@ -406,6 +408,7 @@ public class RejectTaskHandler(
             // 設計 §12「被退回」：發起人也要知道（上一關的新負責人由 RestartStageAsync 通知）
             await notifier.NotifyAsync(NotificationKinds.ApprovalReturned, inst, [inst.InitiatorUserId], user.UserId, ct);
             await uow.CommitAsync(ct);
+            await notifier.RetractPendingAsync(inst, ct);
             return ServiceResult.Success(new ApprovalActionResponse(ApprovalOutcomes.Returned, inst.Id, inst.RowVersion));
         }
 
@@ -425,6 +428,7 @@ public class RejectTaskHandler(
         }
         await notifier.NotifyAsync(NotificationKinds.ApprovalRejected, inst, [inst.InitiatorUserId], user.UserId, ct);
         await uow.CommitAsync(ct);
+        await notifier.RetractPendingAsync(inst, ct);
         return ServiceResult.Success(new ApprovalActionResponse(ApprovalOutcomes.Rejected, inst.Id, inst.RowVersion));
     }
 
@@ -500,6 +504,7 @@ public class WithdrawApprovalHandler(
         engine.Log(inst, ApprovalActions.Withdraw, user.UserId, current?.Id, comment: ApproveTaskHandler.Clean(request.Comment));
         await notifier.NotifyAsync(NotificationKinds.ApprovalWithdrawn, inst, notify, user.UserId, ct);
         await uow.CommitAsync(ct);
+        await notifier.RetractPendingAsync(inst, ct);
         return ServiceResult.Success(new ApprovalActionResponse(ApprovalOutcomes.Withdrawn, inst.Id, inst.RowVersion));
     }
 }
@@ -507,7 +512,8 @@ public class WithdrawApprovalHandler(
 /// <summary>轉交（設計 §7.5）：把自己這個任務交給另一位使用者；對象規則見 <see cref="ApprovalActionRules.TargetError"/>。</summary>
 public class TransferTaskHandler(
     IApprovalInstanceRepository repo, ApprovalActionSupport support, ApprovalHandover handover, ApprovalPolicies policies,
-    IPermissionRepository permissions, ICurrentUser user, IUnitOfWork uow) : IRequestHandler<TransferTaskRequest, ServiceResult>
+    IPermissionRepository permissions, ICurrentUser user, IUnitOfWork uow, ApprovalNotifier notifier)
+    : IRequestHandler<TransferTaskRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(TransferTaskRequest request, CancellationToken ct)
     {
@@ -531,6 +537,7 @@ public class TransferTaskHandler(
         await handover.HandOverAsync(inst, me, request.UserId, ApprovalActions.Transfer, user.UserId, ApprovalActionRules.OnBehalfOf(me, user.UserId),
             ApproveTaskHandler.Clean(request.Comment), ct);
         await uow.CommitAsync(ct);
+        await notifier.RetractPendingAsync(inst, ct);
         return ServiceResult.Success(new ApprovalActionResponse(ApprovalOutcomes.Transferred, inst.Id, inst.RowVersion));
     }
 }
@@ -566,6 +573,7 @@ public class CancelApprovalHandler(
         engine.Log(inst, ApprovalActions.Cancel, user.UserId, currentRun, comment: ApproveTaskHandler.Clean(request.Comment));
         await notifier.NotifyAsync(NotificationKinds.ApprovalCancelled, inst, notify, user.UserId, ct);
         await uow.CommitAsync(ct);
+        await notifier.RetractPendingAsync(inst, ct);
         return ServiceResult.Success(new ApprovalActionResponse(ApprovalOutcomes.Cancelled, inst.Id, inst.RowVersion));
     }
 }
@@ -605,6 +613,7 @@ public class ReassignTaskHandler(
         await notifier.NotifyAsync(NotificationKinds.ApprovalReassignedAway, inst, [previous], user.UserId, ct,
             title: $"{inst.TitleSnapshot} → {targetName}", withLink: false);
         await uow.CommitAsync(ct);
+        await notifier.RetractPendingAsync(inst, ct);
         return ServiceResult.Success(new ApprovalActionResponse(ApprovalOutcomes.Reassigned, inst.Id, inst.RowVersion));
     }
 }

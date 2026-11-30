@@ -128,6 +128,9 @@ public interface INotificationRepository
     Task PurgeOlderThanAsync(string userId, DateTime cutoff, CancellationToken ct);
     /// <summary>來源被刪除時，刪掉所有人指向它的通知。</summary>
     Task RemoveBySourceAsync(string sourceType, long sourceId, CancellationToken ct);
+    /// <summary>指向這個來源、種類在 kinds、還沒讀、收件人不在 keepUserIds 的通知標為已讀（不刪）。</summary>
+    Task MarkReadBySourceAsync(string sourceType, long sourceId, IReadOnlyCollection<string> kinds, IReadOnlyCollection<string> keepUserIds,
+        DateTime now, CancellationToken ct);
     /// <summary>這個人有沒有指向這個來源、這種通知、還沒讀的通知。</summary>
     Task<bool> AnyUnreadBySourceAsync(string userId, string sourceType, long sourceId, string kind, CancellationToken ct);
 }
