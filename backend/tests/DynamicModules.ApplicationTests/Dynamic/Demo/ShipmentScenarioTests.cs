@@ -227,6 +227,31 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         (result.Message + string.Join(";", result.Errors.SelectMany(e => e.Value))).Should().Contain("庫存不足，不能出庫");
     }
 
+    /// <summary>docs/demo.md §20 第 3 步（#51）：數量改成庫存夠的 2 就能出貨。</summary>
+    [Fact]
+    public async Task Demo_ShortageShipment_ReducedToStock_CanBePosted()
+    {
+        fx.Generated();
+        var draft = (await ShipmentsOf((await RemarkedOrders())["法蘭墊片庫存不足"])).Should().ContainSingle().Subject;
+        var status = await fx.Key("inv-shipment", "狀態");
+        var shipped = await fx.Opt("inv-shipment", "狀態", "已出貨");
+        var qty = await fx.Key("inv-shipment-line", "數量");
+
+        await using var host = await DemoSnapshot.CreateHostAsync();
+        using var _ = ActingScope.Begin("keeper01");
+        var full = (DynamicRecordResponse)(await host.Send(new GetRecordRequest(draft.Record.Id))).Data!;
+        var line = full.Details!["inv-shipment-line"].Single();
+        var reduced = await host.Send(new UpdateRecordRequest(full.Id, [], full.RowVersion, new()
+        {
+            ["inv-shipment-line"] = [new DetailRowInput(line.Id, new() { [qty] = JsonSerializer.SerializeToElement(2) }, line.RowVersion)]
+        }));
+        reduced.IsSuccess.Should().BeTrue(reduced.Message + string.Join(";", reduced.Errors.SelectMany(e => e.Value)));
+        var result = await host.Send(new UpdateRecordRequest(full.Id,
+            new() { [status] = JsonSerializer.SerializeToElement(shipped) }, ((DynamicRecordResponse)reduced.Data!).RowVersion));
+
+        result.IsSuccess.Should().BeTrue(result.Message + string.Join(";", result.Errors.SelectMany(e => e.Value)));
+    }
+
     [Fact]
     public async Task Demo_KeeperHasSalesAndPurchaseViewer()
     {
