@@ -8,6 +8,13 @@ export function enqueueModuleSave<T>(qc: QueryClient, moduleKey: string, send: (
   const byKey = queues.get(qc) ?? new Map<string, Promise<unknown>>();
   queues.set(qc, byKey);
   const sent = (byKey.get(moduleKey) ?? Promise.resolve()).then(send);
-  byKey.set(moduleKey, sent.catch(() => {}));
+  // 這個模組最後一筆結束就移除鍵；後面還排著別筆時 Map 指向的是那一筆，不動
+  const tail: Promise<void> = sent.catch(() => {}).then(() => {
+    if (byKey.get(moduleKey) === tail) byKey.delete(moduleKey);
+  });
+  byKey.set(moduleKey, tail);
   return sent;
 }
+
+/** 還有存檔沒結束的模組鍵（測試用）。 */
+export const queuedModuleKeys = (qc: QueryClient): string[] => [...(queues.get(qc)?.keys() ?? [])];
