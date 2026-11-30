@@ -54,6 +54,14 @@ describe('FieldEditorDialog', () => {
   const toggle = (id: string) => q(id) as HTMLElement;
   const isDisabled = (id: string) => toggle(id).getAttribute('aria-disabled') === 'true';
 
+  // #180 D-09：一個開關影響列表頁與反向關聯分頁兩處
+  it('says the show-in-list switch also affects related record tabs', async () => {
+    const w = mountDialog({ field: field('text') });
+    await flushPromises();
+    expect(q('showinlist-hint')?.textContent).toBe('也會顯示在參照這個模組的記錄頁分頁裡');
+    w.unmount();
+  });
+
   it('textarea disables both toggles', async () => {
     const w = mountDialog({ field: field('textarea') });
     await flushPromises();

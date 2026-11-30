@@ -423,7 +423,10 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
             :label="t('designer.required')" @update:model-value="(v) => form.required = v"
           />
           <q-toggle v-if="!isComputed" v-model="form.readOnly" data-testid="readonly-toggle" :label="t('designer.readOnly')" :disable="isLineTrace" />
-          <q-toggle v-model="form.showInList" :label="t('designer.showInList')" />
+          <div>
+            <q-toggle v-model="form.showInList" :label="t('designer.showInList')" />
+            <div class="text-caption text-muted" data-testid="showinlist-hint">{{ t('designer.showInListHint') }}</div>
+          </div>
           <q-toggle v-model="form.fullWidth" data-testid="fullwidth-toggle" :label="t('designer.fullWidth')" />
         </div>
         <div class="row q-gutter-md">
