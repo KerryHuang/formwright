@@ -11,6 +11,9 @@
     </PackageReference>
     <PackageReference Include="Dapper" Version="2.1.35" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.11" />
+    <!-- 釘到修正版：EF Core Sqlite 8.0.11 帶的 SQLitePCLRaw 2.1.6 有已公告弱點（GHSA-2m69-gcr7-jv3q，<= 2.1.11）。
+         升 EF Core 到 SQLitePCLRaw >= 2.1.12 的版本後可拿掉這行。 -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
   </ItemGroup>
 
   <PropertyGroup>
