@@ -167,10 +167,16 @@ public sealed class RequiredRuleMessageTests : IDisposable
     // ── 套件與範本（D-10、RRM-11）──
 
     [Theory]
-    [InlineData("visibility", false)]
-    [InlineData("readOnly", false)]
-    [InlineData("required", true)]
-    public async Task ImportTemplate_MessageOnlyOnValidationAndRequired(string kind, bool accepted)
+    [InlineData("visibility", """{"zh-TW":"x"}""", "只有驗證與必填規則能帶訊息")]
+    [InlineData("readOnly", """{"zh-TW":"x"}""", "只有驗證與必填規則能帶訊息")]
+    [InlineData("required", """{"zh-TW":"x"}""", null)]
+    [InlineData("required", """{"zh-TW":" ","en-US":""}""", null)]
+    [InlineData("required", """{"en-US":"x"}""", "的訊息必須有繁體中文")]
+    [InlineData("required", """{"zh-TW":" ","en-US":"x"}""", "的訊息必須有繁體中文")]
+    [InlineData("validation", """{"zh-TW":"x"}""", null)]
+    [InlineData("validation", """{"en-US":"x"}""", "的訊息必須有繁體中文")]
+    [InlineData("validation", "null", "的訊息必須有繁體中文")]
+    public async Task ImportTemplate_ChecksRuleMessage(string kind, string message, string? error)
     {
         (await _admin.PostAsJsonAsync($"{Base}/templates/order/instantiate", new { })).EnsureSuccessStatusCode();
         var pkg = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/order/export-template")).Content.ReadAsStringAsync())!.AsObject();
@@ -178,14 +184,14 @@ public sealed class RequiredRuleMessageTests : IDisposable
         var module = pkg["modules"]!.AsArray()[0]!;
         var field = (string)module["blocks"]![0]!["fields"]![0]!["code"]!;
         module["rules"] = System.Text.Json.Nodes.JsonNode.Parse(
-            $$$"""[{"kind":"{{{kind}}}","condition":{"all":[]},"targets":["field:{{{field}}}"],"message":{"zh-TW":"x"}}]""");
+            $$$"""[{"kind":"{{{kind}}}","condition":{"all":[]},"targets":["field:{{{field}}}"],"message":{{{message}}}}]""");
 
         var res = await _admin.PostAsync($"{Base}/templates/import", new StringContent(pkg.ToJsonString(), Encoding.UTF8, "application/json"));
 
         var body = await res.Content.ReadAsStringAsync();
-        if (accepted) { res.StatusCode.Should().Be(HttpStatusCode.Created, body); return; }
+        if (error is null) { res.StatusCode.Should().Be(HttpStatusCode.Created, body); return; }
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         JsonDocument.Parse(body).RootElement.GetProperty("errors").GetProperty("template").EnumerateArray().Select(e => e.GetString())
-            .Should().ContainSingle().Which.Should().EndWith("規則 1：只有驗證與必填規則能帶訊息");
+            .Should().ContainSingle().Which.Should().Contain("規則 1").And.EndWith(error);
     }
 }

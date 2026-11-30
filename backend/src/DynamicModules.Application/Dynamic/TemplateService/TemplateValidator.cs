@@ -277,6 +277,9 @@ public static partial class TemplateValidator
         // 其他種類存檔時訊息會被丟掉，收下會讓同版比對永遠有差異
         if (rule.Kind is not (RuleKind.Validation or RuleKind.Required) && rule.Message?.HasAnyText() == true)
             errors.Add($"{at}：只有驗證與必填規則能帶訊息");
+        // 開啟時 SaveRules 會要求必填語系（開啟套件期間是繁中），匯入就擋，不收進目錄後才開不起來
+        if ((rule.Kind == RuleKind.Validation || (rule.Kind == RuleKind.Required && rule.Message?.HasAnyText() == true)) && !HasZhTw(rule.Message))
+            errors.Add($"{at}的訊息必須有繁體中文");
 
         if (rule.Condition.ValueKind != JsonValueKind.Undefined)
             ValidateCondition(rule.Condition, fields, $"{at}的條件", errors);
