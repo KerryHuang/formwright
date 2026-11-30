@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const PALETTE =
@@ -85,7 +85,7 @@ const SRC = resolve(process.cwd(), 'src');
 const EXCEPTIONS: Record<string, string[]> = { 'layouts/MainLayout.vue': ['text-white'] };
 
 describe('原始碼', () => {
-  const files = vueFiles(SRC).map((f) => [relative(SRC, f), readFileSync(f, 'utf8')] as const);
+  const files = vueFiles(SRC).map((f) => [relative(SRC, f).split(sep).join('/'), readFileSync(f, 'utf8')] as const);
 
   it('src 底下所有 .vue 都沒有寫死的顏色（例外清單除外）', () => {
     const offenders = files

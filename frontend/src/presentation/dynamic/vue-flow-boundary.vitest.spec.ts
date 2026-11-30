@@ -1,5 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+
+// 比對一律用 '/'：Windows 的 relative 產生 '\\'（#189）
+const rel = (from: string, to: string) => relative(from, to).split(sep).join('/');
 import { describe, expect, it } from 'vitest';
 
 // Vue Flow 動態載入邊界（fg3 J69 第 1 層）：runtime 引用 @vue-flow 只允許出現在下面這份清單，
@@ -21,7 +24,7 @@ const files: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) walk(p);
-    else if (/\.(ts|vue)$/.test(e.name) && !/\.spec\.ts$/.test(e.name)) files.push(relative(SRC, p));
+    else if (/\.(ts|vue)$/.test(e.name) && !/\.spec\.ts$/.test(e.name)) files.push(rel(SRC, p));
   }
 })(SRC);
 const read = (f: string) => readFileSync(join(SRC, f), 'utf8');
@@ -126,8 +129,8 @@ describe('vue flow boundary', () => {
         if (raw.startsWith('!')) continue;
         // pattern 相對於引用它的檔案；'/…' 是專案根（frontend/），其餘（含 'src/…'）當作專案根下
         const abs = raw.startsWith('.') ? resolve(dirname(join(SRC, f)), raw) : resolve(SRC, '..', raw.replace(/^\//, ''));
-        const rel = relative(SRC, abs);
-        for (const g of guarded) if (globToRegExp(rel).test(g)) hits.push(`${f}: ${raw} covers ${g}`);
+        const relPath = rel(SRC, abs);
+        for (const g of guarded) if (globToRegExp(relPath).test(g)) hits.push(`${f}: ${raw} covers ${g}`);
       }
     }
     expect(hits).toEqual([]);
