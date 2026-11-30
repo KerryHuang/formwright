@@ -403,7 +403,7 @@
 - [x] 品質檢驗範本（段 tp1） — 檢驗項目與檢驗紀錄（使用者 11-17 裁決）；tp1 的首個內建範本 `2026/11/25`
 - [x] 活動報名範本（段 tp2） — 活動（含名額）與報名明細、滿額擋下、取消不佔名額、一份統計報表；內部登錄，對外報名不含；見 [活動報名範本](superpowers/specs/2026-11-25-event-registration-template-design.md) `2026/11/25`
 - [x] 範本套件開啟機制（段 tp1） — 應用程式套件加「範本」種類，開啟後屬於客戶、不參與整合與升級；首個內建範本為品質檢驗；見 [範本套件](superpowers/specs/2026-11-25-template-package-design.md) `2026/11/25`
-- [ ] 💡 固定資產登記範本 — 用同一份設備主檔加取得日期、取得成本、保管人，不算折舊（使用者 11-23 裁決）；設備要先升格為共用主檔（原段 eq1，2026-11-29 併入 pb4；使用者 11-25 裁決）；接法見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md) D-19；見 [ERP 模組藍圖](superpowers/specs/2026-11-23-erp-module-blueprint-design.md) §4 題 3
+- [ ] 💡 固定資產登記範本 — 用同一份設備主檔加取得日期、取得成本、保管人，不算折舊（使用者 11-23 裁決）；設備主檔已在 pb4 成立（原段 eq1，2026-11-29 併入 pb4；使用者 11-25 裁決）；接法見 [pb4 設計](superpowers/specs/2026-11-29-pb4-maintenance-quality-design.md) D-19；見 [ERP 模組藍圖](superpowers/specs/2026-11-23-erp-module-blueprint-design.md) §4 題 3
 
 ## Demo 與文件
 

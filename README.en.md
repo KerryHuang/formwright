@@ -22,11 +22,13 @@ Each application can be enabled on its own, or you can enable none and build up 
 
 | Application | Status | Contents |
 |---|---|---|
-| Customer Development | Done | Leads, opportunities, interactions, campaigns (tasks assigned automatically on creation), design cases; customers and contacts are shared master data |
+| Customer Development | Done | Leads, opportunities, interactions, campaigns (tasks assigned automatically on creation); customers and contacts are shared master data |
 | Sales | Done | Quotes and orders with line items and tax-inclusive totals; quote-to-order conversion; opportunity-to-quote when Customer Development is also enabled |
 | Purchasing | Done | Purchase orders with amount-threshold approval, purchasing reports and printouts; purchase-order-to-receipt conversion when Inventory is also enabled; suppliers and contacts are shared master data |
 | Inventory | Done | Warehouses, receipts, shipments, stock movements and adjustments; stock is posted from documents; order-to-shipment conversion when Sales is also enabled; delivery addresses are shared master data |
-| Production | Done | Work orders and operations, processes, production reports, quality issues, equipment maintenance and repair requests |
+| Production | Done | Work orders and operations, processes, production reports |
+| Equipment maintenance | Done | Equipment repair requests, maintenance records and replaced parts; equipment is shared master data |
+| Quality management | Done | Quality issues, inspection items and inspection records; can link to work orders and orders when Production and Sales are also enabled |
 | Accounting | Planned | Journal entries and income statement |
 | HRM | Planned | Staff, leave and approvals |
 | Project time tracking | Planned | Projects and timesheets |
