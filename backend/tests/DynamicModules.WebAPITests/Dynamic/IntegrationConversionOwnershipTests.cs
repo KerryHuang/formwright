@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
@@ -107,6 +108,21 @@ public partial class IntegrationConversionTests
     }
 
     [Fact]
+    public async Task CustomerRecreated_RetryWhileSuspended_NotRecorded_194()
+    {
+        // 管理員修復（retry）時暫停紀錄照宣告重寫，同樣不記客戶的轉換
+        await SetupAsync();
+        await CloseAsync(P.Partner);
+        var id = Recreate();
+        var res = await _admin.PostAsync($"{Apps}/{P.Owner}/integrations/{P.Integration}/retry", null);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        Row().Status.Should().Be(IntegrationStatus.Suspended, Row().Reason);
+        ShouldBeUntouched(id);
+        SuspendedActive()!.Conversions.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task CustomerRecreated_UpgradeRetiresCode_NotDisabled_194()
     {
         const string second = "t-p-to-doc2";
@@ -117,6 +133,52 @@ public partial class IntegrationConversionTests
         Impacts(item).Should().NotContainKey("integrationItemsRetired", "客戶的轉換不會被停用，預覽不能說會");
         IntegrationItems.Parse(Row().ItemsJson).Conversions.Should().Equal(P.Conversion);
         ShouldBeUntouched(id, code: second);
+    }
+
+    [Fact]
+    public async Task LegacyItemsWithoutConversionIdsKey_TogglesByCode_194()
+    {
+        // 舊登記的 JSON 連 conversionIds 這個鍵都沒有（不是空字典）
+        await SetupAsync();
+        Db(db =>
+        {
+            var row = db.Set<AppIntegration>().Single(x => x.Code == P.Integration);
+            var json = JsonNode.Parse(row.ItemsJson!)!.AsObject();
+            json.Remove("conversionIds").Should().BeTrue(row.ItemsJson);
+            row.ItemsJson = json.ToJsonString();
+            return 0;
+        });
+        await CloseAsync(P.Partner);
+        StoredConversion().Active.Should().BeFalse();
+        SuspendedActive()!.Conversions.Should().Equal(P.Conversion);
+
+        await ReopenAsync(P.Partner);
+        Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
+        StoredConversion().Active.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ItemsMissingOneConversionId_ThatCodeTogglesByCode_194()
+    {
+        // 字典只缺其中一個代號：缺的照代號啟停，有 id 的照 id 認
+        const string second = "t-p-to-doc2";
+        await SetupAsync(P.OwnerPackage(conversions: $"[ {P.ConversionJson()}, {P.ConversionJson(code: second)} ]"));
+        Db(db =>
+        {
+            var row = db.Set<AppIntegration>().Single(x => x.Code == P.Integration);
+            var items = IntegrationItems.Parse(row.ItemsJson);
+            items.ConversionIds.Remove(P.Conversion).Should().BeTrue();
+            items.ConversionIds.Should().ContainKey(second);
+            row.ItemsJson = items.ToJson();
+            return 0;
+        });
+        var legacy = Recreate();   // 沒有 id 可比：同代號就是整合的
+        var foreign = Recreate(second);
+        await CloseAsync(P.Partner);
+
+        Db(db => db.Set<Conversion>().AsNoTracking().Single(c => c.Id == legacy).Active).Should().BeFalse();
+        ShouldBeUntouched(foreign, code: second);
+        SuspendedActive()!.Conversions.Should().Equal(P.Conversion);
     }
 
     [Theory]

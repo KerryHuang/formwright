@@ -188,7 +188,7 @@ public class IntegrationReconciler(
         {
             activeEvents = items.Events.Where(k => decl.Events.FirstOrDefault(x => x.Code == k)?.Active ?? false).ToList();
             activeChecks = items.Checks.Where(k => decl.Checks.FirstOrDefault(x => x.Code == k)?.Active ?? false).ToList();
-            activeConversions = items.Conversions.Where(k => DeclaredActive(decl, k)).ToList();
+            activeConversions = (await NotForeignConversionsAsync(items, ct)).Where(k => DeclaredActive(decl, k)).ToList();
         }
         else
         {
@@ -279,12 +279,14 @@ public class IntegrationReconciler(
     private async Task<Conversion?> OwnedConversionAsync(IntegrationItems items, string code, CancellationToken ct) =>
         await conversions.GetByKeyAsync(code, ct) is { } c && !NotOwned(items, code, c) ? c : null;
 
-    /// <summary>取消登記時真的會被停用（或本來就不在）的轉換代碼：預覽不列同代號但不屬於整合的（#194）。</summary>
-    public async Task<List<string>> RetiringConversionsAsync(IntegrationItems retired, CancellationToken ct)
+    /// <summary>
+    /// 登記的轉換代碼裡排除「存在但不屬於整合」的（不在的照列）：retry 的暫停紀錄與升級預覽的停用清單用（#194）。
+    /// </summary>
+    public async Task<List<string>> NotForeignConversionsAsync(IntegrationItems items, CancellationToken ct)
     {
         var codes = new List<string>();
-        foreach (var code in retired.Conversions)
-            if (await conversions.GetByKeyAsync(code, ct) is not { } c || !NotOwned(retired, code, c)) codes.Add(code);
+        foreach (var code in items.Conversions)
+            if (await conversions.GetByKeyAsync(code, ct) is not { } c || !NotOwned(items, code, c)) codes.Add(code);
         return codes;
     }
 
