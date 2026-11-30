@@ -1,0 +1,8 @@
+{
+  "NameLocaleNotEnabled": {
+    "zh-TW": "這個語言沒有啟用，名稱不能存成這個語言",
+    "en-US": "This language is not turned on, so the name cannot be saved in it",
+    "th": "ภาษานี้ไม่ได้เปิดใช้งาน จึงบันทึกชื่อเป็นภาษานี้ไม่ได้",
+    "vi": "Ngôn ngữ này chưa được bật nên không thể lưu tên bằng ngôn ngữ này"
+  }
+}
