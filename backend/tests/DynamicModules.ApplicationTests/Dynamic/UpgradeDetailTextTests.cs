@@ -22,32 +22,82 @@ public class UpgradeDetailTextTests
         return UpgradeDetailText.Flow(Catalog, lc, errors, errors);
     }
 
-    public static TheoryData<string> FlowMessages() =>
-    [
-        ApprovalMessages.EntryMismatch("A"), ApprovalMessages.NoFlow("A"), ApprovalMessages.DirectNeedsActive("A"),
-        ApprovalMessages.LockEntry("A", "B"), ApprovalMessages.InitialLocked, ApprovalMessages.LockedMarkedEditable("A"),
-        ApprovalMessages.RejectToInvalid("F", "A", "B"), ApprovalMessages.RejectToLocked("F"), ApprovalMessages.EditableFromLocked("F"),
-        ApprovalMessages.EditableInClosure("X", ApprovalMessages.ViaCondition, "F"), ApprovalMessages.EditableInClosure("X", "「Y」 → 「Z」", "F"),
-        ApprovalMessages.EventPushes("e", "A"), ApprovalMessages.StagesCount(3), ApprovalMessages.StagesCount(3, true),
-        ApprovalMessages.DueHours(24), ApprovalMessages.DueHours(24, true), ApprovalMessages.UsersCount(5, true), ApprovalMessages.ManagerLevel(2),
-        ApprovalMessages.PickRange(5, true), ApprovalMessages.UsersInvalid, ApprovalMessages.GroupsInvalid, ApprovalMessages.CandidateGroupsInvalid,
-        ApprovalMessages.UserFieldInvalid, ApprovalMessages.UserFieldWithoutCandidates, ApprovalMessages.OnEmptySkipUnmatched,
-        ApprovalMessages.EditableFieldInvalid, ApprovalMessages.EditableFieldHidden, ApprovalMessages.TemplateFieldInvalid,
-        ApprovalMessages.PickCandidatesUnmatchedRemoved, ApprovalMessages.Graph("approvalNodesTooMany", 3), ApprovalMessages.Graph("branchesTooMany", 3, 2),
-        ApprovalMessages.NotifyRecipientsCount(20), ApprovalMessages.TemplateTooLong(500), WorkflowMessages.States(20), WorkflowMessages.Transitions,
-        WorkflowMessages.ModuleKind, WorkflowMessages.StatusField, WorkflowMessages.StatusFieldReadOnly, WorkflowMessages.InitialNotListed,
-        WorkflowMessages.NoMatchInvalid,
-    ];
+    /// <summary>左邊是產生端（驗證器實際用的訊息函式與常數），右邊是反推必須命中的訊息鍵。</summary>
+    public static TheoryData<string, string[]> FlowMessages() => new()
+    {
+        { ApprovalMessages.EntryMismatch("A"), [MessageText.ApprovalEntryMismatch] },
+        { ApprovalMessages.NoFlow("A"), [MessageText.ApprovalNoFlow] },
+        { ApprovalMessages.DirectNeedsActive("A"), [MessageText.ApprovalDirectNeedsActive] },
+        { ApprovalMessages.LockEntry("A", "B"), [MessageText.ApprovalLockEntry] },
+        { ApprovalMessages.InitialLocked, [MessageText.ApprovalInitialLocked] },
+        { ApprovalMessages.LockedMarkedEditable("A"), [MessageText.ApprovalLockedMarkedEditable] },
+        { ApprovalMessages.RejectToInvalid("F", "A", "B"), [MessageText.ApprovalRejectToInvalid] },
+        { ApprovalMessages.RejectToLocked("F"), [MessageText.ApprovalRejectToLocked] },
+        { ApprovalMessages.EditableFromLocked("F"), [MessageText.ApprovalEditableFromLocked] },
+        { ApprovalMessages.EditableInClosure("X", ApprovalMessages.ViaCondition, "F"), [MessageText.ApprovalViaCondition, MessageText.ApprovalEditableInClosure] },
+        { ApprovalMessages.EditableInClosure("X", "「Y」 → 「Z」", "F"), [MessageText.ApprovalEditableInClosure] },
+        { ApprovalMessages.EventPushes("e", "A"), [MessageText.ApprovalEventPushes] },
+        { ApprovalMessages.StagesCount(3), [MessageText.ApprovalStagesCount] },
+        { ApprovalMessages.StagesCount(3, true), [MessageText.ApprovalStagesCount, MessageText.ApprovalKeepOld] },
+        { ApprovalMessages.DueHours(24), [MessageText.ApprovalDueHoursRange] },
+        { ApprovalMessages.DueHours(24, true), [MessageText.ApprovalDueHoursRange, MessageText.ApprovalKeepOld] },
+        { ApprovalMessages.UsersCount(5, true), [MessageText.ApprovalUsersCount, MessageText.ApprovalKeepOld] },
+        { ApprovalMessages.ManagerLevel(2), [MessageText.ApprovalManagerLevelRange] },
+        { ApprovalMessages.PickRange(5, true), [MessageText.ApprovalPickRange, MessageText.ApprovalKeepOld] },
+        { ApprovalMessages.UsersInvalid, [MessageText.ApprovalUsersInactive] },
+        { ApprovalMessages.GroupsInvalid, [MessageText.ApprovalGroupsMissing] },
+        { ApprovalMessages.CandidateGroupsInvalid, [MessageText.ApprovalCandidateGroupsMissing] },
+        { ApprovalMessages.UserFieldInvalid, [MessageText.ApprovalUserFieldMissing] },
+        { ApprovalMessages.UserFieldWithoutCandidates, [MessageText.ApprovalUserFieldNeedsCandidates] },
+        { ApprovalMessages.OnEmptySkipUnmatched, [MessageText.ApprovalSkipUnmatched] },
+        { ApprovalMessages.EditableFieldInvalid, [MessageText.ApprovalEditableFieldNotAllowed] },
+        { ApprovalMessages.EditableFieldHidden, [MessageText.ApprovalEditableFieldRestricted] },
+        { ApprovalMessages.TemplateFieldInvalid, [MessageText.ApprovalTemplateFieldMissing] },
+        { ApprovalMessages.Graph("approvalNodesTooMany", 3), [MessageText.ApprovalApprovalNodesRange] },
+        { ApprovalMessages.Graph("branchesTooMany", 3, 2), [MessageText.ApprovalBranchLimit] },
+        { ApprovalMessages.NotifyRecipientsCount(20), [MessageText.ApprovalNotifyRecipientsRange] },
+        { ApprovalMessages.TemplateTooLong(500), [MessageText.ApprovalTemplateLengthLimit] },
+        { WorkflowMessages.States(20), [MessageText.WorkflowStatesInvalid] },
+        { WorkflowMessages.Transitions, [MessageText.WorkflowTransitionsInvalid] },
+        { WorkflowMessages.ModuleKind, [MessageText.WorkflowModuleKind] },
+        { WorkflowMessages.StatusField, [MessageText.WorkflowStatusField] },
+        { WorkflowMessages.StatusFieldReadOnly, [MessageText.WorkflowStatusFieldReadOnly] },
+        { WorkflowMessages.InitialNotListed, [MessageText.WorkflowInitialNotListed] },
+        { WorkflowMessages.NoMatchInvalid, [MessageText.WorkflowNoMatchInvalid] },
+    };
+
+    /// <summary>記下反推時向訊息表要了哪些鍵。</summary>
+    private sealed class Recording : IMessageCatalog
+    {
+        public List<string> Asked { get; } = [];
+        public string Get(LocaleContext lc, string key, params object[] args)
+        {
+            // 判斷「請求語系是不是繁中」的探測帶單一空字串參數，不算命中
+            if (args is not [""] && key != MessageText.UpgradeDetailSeparator) Asked.Add(key);
+            return Catalog.Get(lc, key, args);
+        }
+        public I18nText AsI18n(string key, params object[] args) => Catalog.AsI18n(key, args);
+    }
 
     [Theory]
     [MemberData(nameof(FlowMessages))]
-    public void KnownFlowMessage_IsTranslated(string zh)
+    public void KnownFlowMessage_HitsItsKey(string zh, string[] keys)
     {
-        var en = Flow(En, zh);
-        en.Should().NotStartWith("The flow definition did not pass validation").And.NotBe(zh);
+        var catalog = new Recording();
+        var errors = new Dictionary<string, string[]> { ["k"] = [zh] };
+
+        var en = UpgradeDetailText.Flow(catalog, En, errors, errors);
+
+        catalog.Asked.Should().Equal(keys);
         en.Any(c => c is >= '　' and <= '鿿').Should().BeFalse(en);
         Flow(Zh, zh).Should().Be(zh);
     }
+
+    [Theory]
+    [InlineData("關卡必須有 1 到 很多 關")]
+    [InlineData("狀態「A」需要簽核，但「B」還沒有任何簽核流程」需要簽核，但還沒有任何簽核流程")]
+    public void DriftedFlowMessage_FallsBackToTheGenericSentence(string zh) =>
+        Flow(En, zh, "k").Should().Be("The flow definition did not pass validation (at k)");
 
     [Fact]
     public void ArgumentsKeepTheirPlaces()
@@ -62,25 +112,19 @@ public class UpgradeDetailTextTests
     public void UnknownFlowMessage_FallsBackToTheErrorKey() =>
         Flow(En, "沒見過的訊息", "stages[0].mode").Should().Be("The flow definition did not pass validation (at stages[0].mode)");
 
-    public static TheoryData<string, string> IntegrationReasons() => new()
-    {
-        { "itemConflict: 欄位 a.b", "Field a.b differs from the integration declaration" },
-        { "itemConflict: 欄位 a.b 的型別或參照目標被改過；請還原成宣告的定義（保留原欄位）後重試",
-            "Field a.b was changed; restore the declared definition (keep the original field) and retry" },
-        { "itemConflict: 事件 e 的來源模組不同", "Event e has a different source module" },
-        { "itemConflict: 轉換 c 的定義被改過；請還原成宣告的定義後重試", "Conversion c was changed; restore the declared definition and retry" },
-        { "itemMissing: 檢查 c 不見了；確認要重建後請重試整合", "Check c is missing; retry the integration to rebuild it" },
-        { "itemDisabled: 事件 e 被停用", "Event e is disabled" },
-        { "codeConflict: 事件代碼 e 已被其他來源使用", "Event code e is already used by another source" },
-        { "approval: 事件 e 會把狀態改成需簽核的狀態", "Event e would move the status into a state that requires approval" },
-        { "unbound: 找不到整合宣告", "The integration cannot be updated to the new version (unbound); see the integrations tab for the reason" },
-    };
-
+    /// <summary>
+    /// 產生端改過字（或訊息表沒跟上）時要退回通用句：短範本「itemConflict: 欄位 {0}」不能把整段中文當欄位名稱吞進譯文。
+    /// 各分支實際產生的原因由 WebAPITests 的 IntegrationReasonKeyTests 驅動調和器驗證。
+    /// </summary>
     [Theory]
-    [MemberData(nameof(IntegrationReasons))]
-    public void IntegrationReason_IsTranslated(string zh, string en)
+    [InlineData("itemConflict: 欄位 a.b 的型別或參照目標被改過；請還原成宣告的設定（保留原欄位）後重試", "itemConflict")]
+    [InlineData("itemConflict: 事件 e 的定義被改過了", "itemConflict")]
+    [InlineData("itemMissing: 檢查 c 不見了；請重建", "itemMissing")]
+    [InlineData("unbound: 找不到整合宣告", "unbound")]
+    public void UnmatchedIntegrationReason_FallsBackToTheGenericSentence(string zh, string code)
     {
-        UpgradeDetailText.Integration(Catalog, En, zh).Should().Be(en);
+        UpgradeDetailText.Integration(Catalog, En, zh)
+            .Should().Be($"The integration cannot be updated to the new version ({code}); see the integrations tab for the reason");
         UpgradeDetailText.Integration(Catalog, Zh, zh).Should().Be(zh);
     }
 }

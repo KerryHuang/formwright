@@ -111,7 +111,7 @@ public class IntegrationReconciler(
         items = await HoldConversionsAsync(row, items, ct);
         if (await SetActiveAsync(items, decl, true, ct, includeConversions: false) is not { Count: > 0 } pushing) return null;
         row.Status = IntegrationStatus.Blocked;
-        row.Reason = $"approval: 事件 {string.Join("、", pushing)} 會把狀態改成需簽核的狀態";
+        row.Reason = Why(MessageText.IntegrationEventNeedsApproval, string.Join("、", pushing));
         await uow.CommitAsync(ct);
         await SetActiveAsync(items, decl, false, ct);   // 和 EnsureInSavepointAsync 的 Blocked 路徑一致：全部項目停用
         return $"整合「{decl.Name.Resolve(requestLocale.Current)}」無法啟用：{row.Reason}，已維持停用";
@@ -322,15 +322,15 @@ public class IntegrationReconciler(
             var existing = old.Fields.FirstOrDefault(x => x.Module == f.Module && x.Code == f.Code);
             if (existing is not null && world.Fields.TryGetValue(existing.FieldId, out var field))
             {
-                if (field.Status != FieldStatus.Active) return $"itemDisabled: 欄位 {name} 已被停用";
+                if (field.Status != FieldStatus.Active) return Why(MessageText.IntegrationFieldDisabled, name);
                 if (FieldConflicts(field, f, config))
-                    return $"itemConflict: 欄位 {name} 的型別或參照目標被改過；請還原成宣告的定義（保留原欄位）後重試";
+                    return Why(MessageText.IntegrationFieldChanged, name);
                 created.Fields.Add(existing);
                 world.FieldIds[name] = existing.FieldId;
                 world.FieldTypes[name] = f.Type;
                 continue;
             }
-            if (!allowCreate) return $"itemMissing: 欄位 {name} 不見了；確認要重建後請重試整合";
+            if (!allowCreate) return Why(MessageText.IntegrationFieldMissingRetry, name);
             if (!world.OwnerBlocks.TryGetValue($"{f.Module}.{f.Block}", out var blockId)) return $"unbound: 區塊 {f.Module}.{f.Block} 解析不到";
             var added = await sender.Send(new AddFieldRequest(world.ModuleKeys[f.Module], blockId, f.Type, f.Label, config), ct);
             if (!added.IsSuccess) return $"欄位 {name}：{Describe(added)}";
@@ -350,19 +350,19 @@ public class IntegrationReconciler(
             var existing = await events.GetByKeyAsync(e.Code, ct);
             if (existing is null)
             {
-                if (old.Events.Contains(e.Code) && !allowCreate) return $"itemMissing: 事件 {e.Code} 不見了；確認要重建後請重試整合";
+                if (old.Events.Contains(e.Code) && !allowCreate) return Why(MessageText.IntegrationEventMissingRetry, e.Code);
                 var made = await sender.Send(new CreateEventRequest(input), ct);
                 if (!made.IsSuccess) return $"事件 {e.Code}：{Describe(made)}";
             }
             else
             {
-                if (!old.Events.Contains(e.Code)) return $"codeConflict: 事件代碼 {e.Code} 已被其他來源使用";
+                if (!old.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
                 if (EventConflicts(existing, input, world.OwnerModules[e.Source].Id))
-                    return $"itemConflict: 事件 {e.Code} 的定義被改過；請還原成宣告的定義後重試";
+                    return Why(MessageText.IntegrationEventChanged, e.Code);
                 if (!existing.Active && input.Active)
                 {
                     // 只還原整合自己停用的；客戶停用的（不在 suspendedActive）要管理員 retry
-                    if (!allowCreate && old.SuspendedActive?.Events.Contains(e.Code) != true) return $"itemDisabled: 事件 {e.Code} 被停用";
+                    if (!allowCreate && old.SuspendedActive?.Events.Contains(e.Code) != true) return Why(MessageText.IntegrationEventDisabled, e.Code);
                     var enabled = await sender.Send(new UpdateEventRequest(e.Code, input), ct);
                     if (!enabled.IsSuccess) return $"事件 {e.Code}：{Describe(enabled)}";
                 }
@@ -380,17 +380,17 @@ public class IntegrationReconciler(
             var existing = await checks.GetByKeyAsync(c.Code, ct);
             if (existing is null)
             {
-                if (old.Checks.Contains(c.Code) && !allowCreate) return $"itemMissing: 檢查 {c.Code} 不見了；確認要重建後請重試整合";
+                if (old.Checks.Contains(c.Code) && !allowCreate) return Why(MessageText.IntegrationCheckMissingRetry, c.Code);
                 var made = await sender.Send(new CreateCheckRequest(input), ct);
                 if (!made.IsSuccess) return $"檢查 {c.Code}：{Describe(made)}";
             }
             else
             {
-                if (!old.Checks.Contains(c.Code)) return $"codeConflict: 檢查代碼 {c.Code} 已被其他來源使用";
-                if (CheckConflicts(existing, input)) return $"itemConflict: 檢查 {c.Code} 的定義被改過；請還原成宣告的定義後重試";
+                if (!old.Checks.Contains(c.Code)) return Why(MessageText.IntegrationCheckCodeTaken, c.Code);
+                if (CheckConflicts(existing, input)) return Why(MessageText.IntegrationCheckChanged, c.Code);
                 if (!existing.Active && input.Active)
                 {
-                    if (!allowCreate && old.SuspendedActive?.Checks.Contains(c.Code) != true) return $"itemDisabled: 檢查 {c.Code} 被停用";
+                    if (!allowCreate && old.SuspendedActive?.Checks.Contains(c.Code) != true) return Why(MessageText.IntegrationCheckDisabled, c.Code);
                     var enabled = await sender.Send(new UpdateCheckRequest(c.Code, input), ct);
                     if (!enabled.IsSuccess) return $"檢查 {c.Code}：{Describe(enabled)}";
                 }
@@ -406,14 +406,14 @@ public class IntegrationReconciler(
             var existing = await conversions.GetByKeyAsync(c.Code, ct);
             if (existing is null)
             {
-                if (old.Conversions.Contains(c.Code) && !allowCreate) return $"itemMissing: 轉換 {c.Code} 不見了；確認要重建後請重試整合";
+                if (old.Conversions.Contains(c.Code) && !allowCreate) return Why(MessageText.IntegrationConversionMissingRetry, c.Code);
                 var made = await sender.Send(new CreateConversionRequest(input), ct);
                 if (!made.IsSuccess) return $"轉換 {c.Code}：{Describe(made)}";
             }
             else
             {
-                if (!old.Conversions.Contains(c.Code)) return $"codeConflict: 轉換代碼 {c.Code} 已被其他來源使用";
-                if (await ConversionConflictsAsync(existing, input, ct)) return $"itemConflict: 轉換 {c.Code} 的定義被改過；請還原成宣告的定義後重試";
+                if (!old.Conversions.Contains(c.Code)) return Why(MessageText.IntegrationConversionCodeTaken, c.Code);
+                if (await ConversionConflictsAsync(existing, input, ct)) return Why(MessageText.IntegrationConversionChanged, c.Code);
                 // 只還原整合自己停用的（suspendedActive）與管理員 retry；客戶自己停用的維持停用、不判 Blocked：
                 // 轉換停用只少一個按鈕，不會讓兩邊資料對不上（和事件不同）
                 if (!existing.Active && input.Active && (allowCreate || old.SuspendedActive?.Conversions.Contains(c.Code) == true))
@@ -450,16 +450,16 @@ public class IntegrationReconciler(
         {
             var name = $"{f.Module}.{f.Code}";
             var item = items.Fields.FirstOrDefault(x => x.Module == f.Module && x.Code == f.Code);
-            if (item is null || !world.Fields.TryGetValue(item.FieldId, out var field)) return $"itemMissing: 欄位 {name} 不見了";
-            if (field.Status != FieldStatus.Active) return $"itemDisabled: 欄位 {name} 已被停用";
+            if (item is null || !world.Fields.TryGetValue(item.FieldId, out var field)) return Why(MessageText.IntegrationFieldMissing, name);
+            if (field.Status != FieldStatus.Active) return Why(MessageText.IntegrationFieldDisabled, name);
             world.FieldIds[name] = item.FieldId;
             world.FieldTypes[name] = f.Type;
         }
         foreach (var e in decl.Events)
         {
             var existing = await events.GetByKeyAsync(e.Code, ct);
-            if (existing is null || !items.Events.Contains(e.Code)) return $"itemMissing: 事件 {e.Code} 不見了";
-            if (e.Active && !existing.Active) return $"itemDisabled: 事件 {e.Code} 被停用";
+            if (existing is null || !items.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventMissing, e.Code);
+            if (e.Active && !existing.Active) return Why(MessageText.IntegrationEventDisabled, e.Code);
             var used = new HashSet<string>();
             var (input, errors) = AppEffectsCodec.ToInput(e, world.Lookups(used));
             if (input is null) return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}";
@@ -468,8 +468,8 @@ public class IntegrationReconciler(
         foreach (var c in decl.Checks)
         {
             var existing = await checks.GetByKeyAsync(c.Code, ct);
-            if (existing is null || !items.Checks.Contains(c.Code)) return $"itemMissing: 檢查 {c.Code} 不見了";
-            if (c.Active && !existing.Active) return $"itemDisabled: 檢查 {c.Code} 被停用";
+            if (existing is null || !items.Checks.Contains(c.Code)) return Why(MessageText.IntegrationCheckMissing, c.Code);
+            if (c.Active && !existing.Active) return Why(MessageText.IntegrationCheckDisabled, c.Code);
             var used = new HashSet<string>();
             var (input, errors) = AppEffectsCodec.ToInput(c, world.Lookups(used));
             if (input is null) return $"unbound: 檢查 {c.Code}：{string.Join("；", errors)}";
@@ -478,7 +478,7 @@ public class IntegrationReconciler(
         // 轉換：在、有登記、符號解析得到（客戶自己停用不算不完整，見 EnsureAsync）
         foreach (var c in decl.Conversions ?? [])
         {
-            if (!items.Conversions.Contains(c.Code) || await conversions.GetByKeyAsync(c.Code, ct) is null) return $"itemMissing: 轉換 {c.Code} 不見了";
+            if (!items.Conversions.Contains(c.Code) || await conversions.GetByKeyAsync(c.Code, ct) is null) return Why(MessageText.IntegrationConversionMissing, c.Code);
             if (AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing) is null)
                 return $"unbound: 轉換 {c.Code} 用到解析不到的 {string.Join("、", missing)}";
         }
@@ -486,6 +486,12 @@ public class IntegrationReconciler(
     }
 
     private static string Serialize<T>(T value) => JsonSerializer.Serialize(value);
+
+    /// <summary>
+    /// 整合原因一律由訊息表的繁中範本產生（存進資料的是繁中）：預覽用同一份範本反推回鍵（<see cref="Upgrade.UpgradeDetailText"/>），
+    /// 兩邊不會各改各的（#100）。參數只能是代號。
+    /// </summary>
+    private static string Why(string key, string code) => MessageText.Get(null, key, code);
 
     // ---- 一致性比對（EnsureAsync 與升級預覽共用，套件更新設計 §9.6.2 整合、Q24）----
 
@@ -535,21 +541,21 @@ public class IntegrationReconciler(
         {
             var name = $"{f.Module}.{f.Code}";
             if (items.Fields.FirstOrDefault(x => x.Module == f.Module && x.Code == f.Code) is not { } item || !world.Fields.TryGetValue(item.FieldId, out var field)) continue;
-            if (ConfigOf(f, world) is { } config && FieldConflicts(field, f, config)) return $"itemConflict: 欄位 {name}";
+            if (ConfigOf(f, world) is { } config && FieldConflicts(field, f, config)) return Why(MessageText.IntegrationFieldConflict, name);
             world.FieldIds[name] = item.FieldId;
             world.FieldTypes[name] = f.Type;
         }
         foreach (var e in decl.Events.Where(e => items.Events.Contains(e.Code)))
             if (await events.GetByKeyAsync(e.Code, ct) is { } existing && AppEffectsCodec.ToInput(e, world.Lookups([])).Input is { } input
                 && world.OwnerModules.TryGetValue(e.Source, out var source) && EventConflicts(existing, input, source.Id))
-                return $"itemConflict: 事件 {e.Code}";
+                return Why(MessageText.IntegrationEventConflict, e.Code);
         foreach (var c in decl.Checks.Where(c => items.Checks.Contains(c.Code)))
             if (await checks.GetByKeyAsync(c.Code, ct) is { } existing && AppEffectsCodec.ToInput(c, world.Lookups([])).Input is { } input && CheckConflicts(existing, input))
-                return $"itemConflict: 檢查 {c.Code}";
+                return Why(MessageText.IntegrationCheckConflict, c.Code);
         foreach (var c in (decl.Conversions ?? []).Where(c => items.Conversions.Contains(c.Code)))
             if (await conversions.GetByKeyAsync(c.Code, ct) is { } existing && AppFlowInstaller.ConversionInputOf(c, world.IdMap()) is { } input
                 && await ConversionConflictsAsync(existing, input, ct))
-                return $"itemConflict: 轉換 {c.Code}";
+                return Why(MessageText.IntegrationConversionConflict, c.Code);
         return null;
     }
 
@@ -622,7 +628,7 @@ public class IntegrationReconciler(
             if (config is null) { if (dryRun) continue; return $"unbound: 欄位 {name}"; }
             if (old.Fields.FirstOrDefault(x => x.Module == f.Module && x.Code == f.Code) is { } item && world.Fields.TryGetValue(item.FieldId, out var field))
             {
-                if (FieldConflicts(field, f, config)) return $"itemConflict: 欄位 {name}";
+                if (FieldConflicts(field, f, config)) return Why(MessageText.IntegrationFieldConflict, name);
                 // EnsureAsync 只比型別與參照對象：標籤等其他屬性換成新宣告
                 if (!dryRun && (JsonSerializer.Serialize(field.LabelI18n) != JsonSerializer.Serialize(f.Label) || Serialize(field.Config) != Serialize(config)))
                 {
@@ -655,11 +661,11 @@ public class IntegrationReconciler(
             ServiceResult r;
             if (existing is not null && old.Events.Contains(e.Code))
             {
-                if (!world.OwnerModules.TryGetValue(e.Source, out var source) || existing.SourceModuleId != source.Id) return $"itemConflict: 事件 {e.Code} 的來源模組不同";
+                if (!world.OwnerModules.TryGetValue(e.Source, out var source) || existing.SourceModuleId != source.Id) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
                 if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Events.Add(e.Code); continue; }
                 r = await sender.Send(new UpdateEventRequest(e.Code, input with { Active = existing.Active }), ct);
             }
-            else if (existing is not null) return $"codeConflict: 事件代碼 {e.Code} 已被其他來源使用";
+            else if (existing is not null) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
             else if (!present || dryRun) continue;
             else
             {
@@ -681,7 +687,7 @@ public class IntegrationReconciler(
                 if (dryRun || (!CheckConflicts(existing, input) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Checks.Add(c.Code); continue; }
                 r = await sender.Send(new UpdateCheckRequest(c.Code, input with { Active = existing.Active }), ct);
             }
-            else if (existing is not null) return $"codeConflict: 檢查代碼 {c.Code} 已被其他來源使用";
+            else if (existing is not null) return Why(MessageText.IntegrationCheckCodeTaken, c.Code);
             else if (!present || dryRun) continue;
             else
             {
@@ -709,7 +715,7 @@ public class IntegrationReconciler(
                 r = await sender.Send(
                     new UpdateConversionRequest(c.Code, KeepsTolerance(ClearsSet(input), existing) with { Active = existing.Active }), ct);
             }
-            else if (existing is not null) return $"codeConflict: 轉換代碼 {c.Code} 已被其他來源使用";
+            else if (existing is not null) return Why(MessageText.IntegrationConversionCodeTaken, c.Code);
             else if (!present || dryRun) continue;
             else
             {
