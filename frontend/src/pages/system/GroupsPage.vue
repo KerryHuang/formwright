@@ -105,7 +105,7 @@ const conflictOptions = ref<BlockingOption[] | null>(null);
 const deleteError = ref('');
 const impact = useGroupImpact(computed(() => deleteTarget.value?.id ?? null));
 const remove = useDeleteGroup();
-/** 刪除會移除的系統權限：「設計器（讀取、修改）、權限設定」，沒有就是空字串。 */
+/** 刪除會移除的系統權限：「動態模組設計（讀取、修改）、權限設定」，沒有就是空字串。 */
 const impactPrivileges = computed(() => {
   const p = impact.data.value?.systemPrivileges;
   if (!p) return '';
