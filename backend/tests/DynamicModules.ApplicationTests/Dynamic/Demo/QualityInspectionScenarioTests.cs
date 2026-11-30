@@ -9,11 +9,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
-/// <summary>品質檢驗範本的示範資料：5 筆檢驗項目、4 筆檢驗紀錄（日期相對 Demo 今天）。</summary>
+/// <summary>品質管理積木包檢驗三模組的示範資料（pb4 從品質檢驗範本併入）：5 筆檢驗項目、4 筆檢驗紀錄（日期相對 Demo 今天）。</summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class QualityInspectionScenarioTests(DemoGeneratedFixture fx)
 {
-    private const string Item = "qc-item", Inspection = "qc-inspection", Line = "qc-inspection-line";
+    private const string Item = "quality-insp-item", Inspection = "quality-insp", Line = "quality-insp-line";
 
     private async Task<string> OptionLabelOf(string module, string field, DynamicRecordResponse r)
     {

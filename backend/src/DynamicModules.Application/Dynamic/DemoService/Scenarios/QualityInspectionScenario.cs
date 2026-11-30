@@ -6,13 +6,13 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「品質檢驗」範本的虛構資料：5 項檢驗項目（尺寸、重量用數值判定，外觀、包裝用目視），4 筆檢驗紀錄，日期都是相對今天的天數：
+/// 品質管理積木包檢驗三模組的虛構資料（pb4 從品質檢驗範本併入）：5 項檢驗項目（尺寸、重量用數值判定，外觀、包裝用目視），4 筆檢驗紀錄，日期都是相對今天的天數：
 /// 進料合格（供應商是共用主檔既有的）、製程合格、成品不合格（一個項目不合格，寫處置說明）、進料特採（數值略超出上限，經主管特採）。
 /// 全部由品管 qa01 建立；明細的「項目名稱」由項目名稱帶入（畫面是用戶端自動帶，這裡直接寫）。
 /// </summary>
 public sealed class QualityInspectionScenario : IDemoScenario
 {
-    public string Key => "quality-inspection";
+    public string Key => "quality-insp";
     public int Seed => 20261125;
 
     private const string Qa = "qa01";
@@ -50,13 +50,14 @@ public sealed class QualityInspectionScenario : IDemoScenario
         foreach (var spec in Items)
         {
             var s = spec;
-            items.Add(plan.Create("qc-item", start, Qa, $"檢驗項目 {s.Name} 建立", ctx =>
+            items.Add(plan.Create("insp-item", start, Qa, $"檢驗項目 {s.Name} 建立", ctx =>
             {
-                var values = ctx.QualityInspection!.Values("item", ("name", s.Name), ("method", s.Method), ("judgeType", ctx.QualityInspection.Opt("item", s.Code)));
-                if (s.Lower is { } lower) values[ctx.QualityInspection.Key("item.lower")] = JsonSerializer.SerializeToElement(lower);
-                if (s.Upper is { } upper) values[ctx.QualityInspection.Key("item.upper")] = JsonSerializer.SerializeToElement(upper);
-                if (s.Unit is { } unit) values[ctx.QualityInspection.Key("item.unit")] = JsonSerializer.SerializeToElement(unit);
-                return new CreateRecordRequest(ctx.QualityInspection.Ids.ModuleKeys["item"], values);
+                var q = ctx.Quality!;
+                var values = q.Values("insp-item", ("name", s.Name), ("method", s.Method), ("judgeType", q.Opt("insp-item", s.Code)));
+                if (s.Lower is { } lower) values[q.Key("insp-item.lower")] = JsonSerializer.SerializeToElement(lower);
+                if (s.Upper is { } upper) values[q.Key("insp-item.upper")] = JsonSerializer.SerializeToElement(upper);
+                if (s.Unit is { } unit) values[q.Key("insp-item.unit")] = JsonSerializer.SerializeToElement(unit);
+                return new CreateRecordRequest(q.Ids.ModuleKeys["insp-item"], values);
             }));
         }
 
@@ -65,20 +66,20 @@ public sealed class QualityInspectionScenario : IDemoScenario
         {
             var spec = Inspections[i];
             var date = today.AddDays(-spec.DaysAgo);
-            plan.Create("qc-inspection", plan.At(date), Qa, $"檢驗紀錄第 {i + 1} 筆 建立", ctx =>
+            plan.Create("inspection", plan.At(date), Qa, $"檢驗紀錄第 {i + 1} 筆 建立", ctx =>
             {
-                var q = ctx.QualityInspection!;
+                var q = ctx.Quality!;
                 var values = q.Values("inspection", ("date", Iso(date)), ("type", q.Opt("inspection", spec.Type)), ("target", spec.Target),
                     ("inspector", Qa), ("result", q.Opt("inspection", spec.Result)));
                 if (spec.Supplier is { } s) values[q.Key("inspection.partner")] = JsonSerializer.SerializeToElement(suppliers[s].Id);
                 if (spec.Resolution is { } r) values[q.Key("inspection.resolution")] = JsonSerializer.SerializeToElement(r);
                 return new CreateRecordRequest(q.Ids.ModuleKeys["inspection"], values, Details: new()
                 {
-                    [q.Ids.ModuleKeys["line"]] = spec.Lines.Select(l =>
+                    [q.Ids.ModuleKeys["insp-line"]] = spec.Lines.Select(l =>
                     {
-                        var row = q.Values("line", ("item", items[l.Item].Id), ("itemName", Items[l.Item].Name),
-                            ("judgement", q.Opt("line", l.Pass ? "pass" : "fail")));
-                        if (l.Measured is { } m) row[q.Key("line.measured")] = JsonSerializer.SerializeToElement(m);
+                        var row = q.Values("insp-line", ("item", items[l.Item].Id), ("itemName", Items[l.Item].Name),
+                            ("judgement", q.Opt("insp-line", l.Pass ? "pass" : "fail")));
+                        if (l.Measured is { } m) row[q.Key("insp-line.measured")] = JsonSerializer.SerializeToElement(m);
                         return new DetailRowInput(null, row, null);
                     }).ToList()
                 });

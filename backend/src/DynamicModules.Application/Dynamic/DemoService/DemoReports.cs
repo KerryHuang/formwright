@@ -6,7 +6,7 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
 /// Demo 的示範報表定義：每個情境至少兩張，分享給該情境的主管群組；訂單狀態分布另分享給業務（Demo 把業務的銷售訂單範圍改成本人，同一張報表數字比主管小）；各客戶訂單金額另分享給現場人員，示範沒有金額權限時整張無權限。名稱四語（th、vi 為機器翻譯，待母語者校對）；繁中名稱是衝突檢查（<see cref="DemoPreflight"/>）與儀表板卡片引用的依據。
-/// module 參數與欄位引用用範本的模組代號（不是 Module.Key），對照取自 <see cref="Spec.AppId"/> 那個應用程式（訂單在銷售，報修與保養在設備保養，其他在生產）。日期區間的天數涵蓋各情境產生的資料跨度（訂單 79 天、報修 90 天、保養 180 天、品質異常 60 天）。
+/// module 參數與欄位引用用範本的模組代號（不是 Module.Key），對照取自 <see cref="Spec.AppId"/> 那個應用程式（訂單在銷售，報修與保養在設備保養，品質異常在品質管理，其他在生產）。日期區間的天數涵蓋各情境產生的資料跨度（訂單 79 天、報修 90 天、保養 180 天、品質異常 60 天）。
 /// </summary>
 public static class DemoReports
 {
@@ -46,12 +46,12 @@ public static class DemoReports
 
         new(DemoText.Of("近 60 天品質異常嚴重度", "Quality issue severity (last 60 days)", "ระดับความรุนแรงของปัญหาคุณภาพ (60 วันล่าสุด)", "Mức độ nghiêm trọng của sự cố chất lượng (60 ngày gần nhất)"), ["qa"], ids => Def(ids, "quality", "donut",
             groups: [Group(Main(ids, "quality.severity"))],
-            measures: [Count()], primary: Main(ids, "quality.reportDate"), range: Last(60))),
+            measures: [Count()], primary: Main(ids, "quality.reportDate"), range: Last(60)), DemoCatalog.QualityAppId),
         new(DemoText.Of("近 60 天重大異常（依類型）", "Major issues by type (last 60 days)", "ปัญหาร้ายแรงตามประเภท (60 วันล่าสุด)", "Sự cố nghiêm trọng theo loại (60 ngày gần nhất)"), ["qa"], ids => Def(ids, "quality", "bar",
             groups: [Group(Main(ids, "quality.kind"))],
             measures: [Count()],
             filters: [new ReportFilter(Main(ids, "quality.severity"), "eq", Json(ids, "quality.critical"))],
-            primary: Main(ids, "quality.reportDate"), range: Last(60))),
+            primary: Main(ids, "quality.reportDate"), range: Last(60)), DemoCatalog.QualityAppId),
 
         // 以下幾張主要給儀表板卡片用：沒有自己的日期區間時由卡片指定（指標卡的期間比較、前 N 名與累計占比）
         new(DemoText.Of("訂單筆數", "Order count", "จำนวนคำสั่งซื้อ", "Số đơn hàng"), ["sales-manager", "sales"], ids => Def(ids, "order", "indicator",
@@ -65,10 +65,10 @@ public static class DemoReports
         new(DemoText.Of("報修筆數", "Repair request count", "จำนวนการแจ้งซ่อม", "Số yêu cầu sửa chữa"), ["maint", "floor"], ids => Def(ids, "repair", "indicator",
             groups: [], measures: [Count()], primary: Main(ids, "repair.reportDate"), range: null), DemoCatalog.MaintenanceAppId),
         new(DemoText.Of("品質異常筆數", "Quality issue count", "จำนวนปัญหาคุณภาพ", "Số sự cố chất lượng"), ["qa"], ids => Def(ids, "quality", "indicator",
-            groups: [], measures: [Count()], primary: Main(ids, "quality.reportDate"), range: null)),
+            groups: [], measures: [Count()], primary: Main(ids, "quality.reportDate"), range: null), DemoCatalog.QualityAppId),
         new(DemoText.Of("近 3 個月品質異常筆數趨勢", "Quality issue trend (last 3 months)", "แนวโน้มจำนวนปัญหาคุณภาพ (3 เดือนล่าสุด)", "Xu hướng số sự cố chất lượng (3 tháng gần nhất)"), ["qa"], ids => Def(ids, "quality", "line",
             groups: [Group(Main(ids, "quality.reportDate"), "month")],
-            measures: [Count()], primary: Main(ids, "quality.reportDate"), range: new ReportDateRange("lastMonths", 3))),
+            measures: [Count()], primary: Main(ids, "quality.reportDate"), range: new ReportDateRange("lastMonths", 3)), DemoCatalog.QualityAppId),
     ];
 
     /// <summary>繁中名稱（衝突檢查與卡片引用用）。</summary>

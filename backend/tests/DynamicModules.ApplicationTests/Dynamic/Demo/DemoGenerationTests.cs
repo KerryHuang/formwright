@@ -143,9 +143,9 @@ public class DemoGenerationSharedTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
         var db = fx.Host.Db.Context;
-        // 生產與設備保養（pb4 從生產搬出）的模組，加上它們用的共用主檔往來對象與設備（客戶與貢獻的欄位在那裡，s2d-1f、pb4 D-04）
+        // 生產、設備保養與品質管理（pb4 從生產搬出）的模組，加上它們用的共用主檔往來對象與設備（客戶與貢獻的欄位在那裡，s2d-1f、pb4 D-04）
         var mesKeys = fx.Host.Services.GetRequiredService<AppCatalog>().BuiltIns
-            .Where(p => p.Manifest.Id is DemoCatalog.ProductionAppId or DemoCatalog.MaintenanceAppId)
+            .Where(p => p.Manifest.Id is DemoCatalog.ProductionAppId or DemoCatalog.MaintenanceAppId or DemoCatalog.QualityAppId)
             .SelectMany(p => p.Modules).Select(m => m.Key).Append("master-partner").Append("master-equipment").ToList();
         var moduleIds = await db.Set<Module>().AsNoTracking().Where(m => mesKeys.Contains(m.Key)).Select(m => m.Id).ToListAsync();
         moduleIds.Should().HaveCount(mesKeys.Count);

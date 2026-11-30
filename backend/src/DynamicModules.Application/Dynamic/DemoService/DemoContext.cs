@@ -36,8 +36,8 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     /// <summary>「設備保養」積木包的對照（報修 repair、保養紀錄 care、更換零件 part，以及它貢獻在設備主檔上的欄位 equipment/equipment.lastCareDate 之類）；沒有開啟時是 null。</summary>
     public DemoContext? Maintenance { get; set; }
 
-    /// <summary>「品質檢驗」範本的對照（模組代號 item、line 等與其他應用程式重名，所以另放一份）；沒有開啟時是 null。</summary>
-    public DemoContext? QualityInspection { get; set; }
+    /// <summary>「品質管理」積木包的對照（品質異常 quality、檢驗 insp-item、inspection、insp-line，含整合欄位 quality.workOrder、quality.order）；沒有開啟時是 null。</summary>
+    public DemoContext? Quality { get; set; }
 
     /// <summary>「活動報名」範本的對照（模組代號 event、registration）；沒有開啟時是 null。</summary>
     public DemoContext? EventRegistration { get; set; }

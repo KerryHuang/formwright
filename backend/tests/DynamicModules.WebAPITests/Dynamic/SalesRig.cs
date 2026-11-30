@@ -13,14 +13,14 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// pb2 銷售積木包測試的共用工具：開啟客戶開發 crm、銷售 sales、生產 production（群組對到測試種子群組，銷售查詢 viewer 新建），
-/// 讀整合狀態、欄位鍵、選項值，建報價與訂單。模組鍵固定（sales-*、crm-*、prod-*、mes-*）。
+/// pb2 銷售積木包測試的共用工具：開啟客戶開發 crm、銷售 sales、生產 production、品質管理 quality（群組對到測試種子群組，銷售查詢 viewer 新建），
+/// 讀整合狀態、欄位鍵、選項值，建報價與訂單。模組鍵固定（sales-*、crm-*、prod-*、quality-*）。
 /// </summary>
 internal sealed class SalesRig(TestApp app)
 {
     public const string Apps = Base + "/apps";
     public const string Quote = "sales-quote", QuoteLine = "sales-quote-line", Order = "sales-order", OrderLine = "sales-order-line";
-    public const string Opportunity = "crm-opportunity", Workorder = "prod-workorder", Quality = "mes-quality";
+    public const string Opportunity = "crm-opportunity", Workorder = "prod-workorder", Quality = "quality-issue";
     public const string OppToQuote = "sales-opportunity-to-quote", QuoteToOrder = "sales-quote-to-order";
 
     public HttpClient Admin { get; } = app.AsUser();
@@ -40,13 +40,16 @@ internal sealed class SalesRig(TestApp app)
         };
     }
 
-    public async Task<JsonElement> OpenAsync(string id)
+    /// <param name="map">覆寫預設的群組對照；Group 是 null 表示新建。</param>
+    public async Task<JsonElement> OpenAsync(string id, params (string Code, string? Group)[] map)
     {
-        var body = id switch
+        var body = map.Length > 0 ? MapOf(map) : id switch
         {
             "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")),
             "sales" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)),
             "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
+            // pb4 D-16：品質管理人員對品保、回報對現場、查詢對生管
+            "quality" => MapOf(("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")),
             _ => throw new ArgumentException(id)
         };
         var res = await Admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", body);
@@ -67,6 +70,13 @@ internal sealed class SalesRig(TestApp app)
     }
 
     public string IntegrationStatusOf(string code) => Db(db => db.Set<AppIntegration>().AsNoTracking().Single(x => x.Code == code).Status);
+
+    /// <summary>整合代號不是全系統唯一（唯一鍵是積木包＋代號；品質管理、庫存、生產都有 fromSales），同時比積木包。</summary>
+    public string IntegrationStatusOf(string appKey, string code) => Db(db =>
+    {
+        var appId = db.Set<App>().AsNoTracking().Single(a => a.Key == appKey).Id;
+        return db.Set<AppIntegration>().AsNoTracking().Single(x => x.AppId == appId && x.Code == code).Status;
+    });
 
     /// <summary>群組對模組的權限列（測試直接改資料庫，模擬管理員收回權限）。</summary>
     public void SetPrivilege(string moduleKey, string groupKey, Action<GroupProgramPrivilege?> change) => Db(db =>

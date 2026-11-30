@@ -74,7 +74,7 @@ public sealed class DemoStructure(
             (DemoCatalog.PurchaseAppId, [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "warehouse")]),
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
             (DemoCatalog.MaintenanceAppId, [("maint", "maint"), ("floor", "floor")]),
-            (DemoCatalog.QualityInspectionAppId, [("qa", "qa")]),
+            (DemoCatalog.QualityAppId, [("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")]),
             (DemoCatalog.EventRegistrationAppId, [("events", "sales")])
         })
         {
@@ -94,6 +94,7 @@ public sealed class DemoStructure(
             return (null, Fail("調整銷售訂單的權限", grantFailed));
 
         opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
+        opened[DemoCatalog.QualityAppId] = await WithIntegrationFieldsAsync(DemoCatalog.QualityAppId, opened[DemoCatalog.QualityAppId], ct);
         var ids = opened[DemoCatalog.ProductionAppId];
         var (reportIds, reportFailure) = await CreateReportsAsync(opened, groupIds, ct);
         if (reportFailure is not null) return (null, reportFailure);
@@ -114,7 +115,7 @@ public sealed class DemoStructure(
             Purchase = new DemoContext(today, sender, opened[DemoCatalog.PurchaseAppId], groupIds),
             Inventory = new DemoContext(today, sender, opened[DemoCatalog.InventoryAppId], groupIds),
             Maintenance = new DemoContext(today, sender, opened[DemoCatalog.MaintenanceAppId], groupIds),
-            QualityInspection = new DemoContext(today, sender, opened[DemoCatalog.QualityInspectionAppId], groupIds),
+            Quality = new DemoContext(today, sender, opened[DemoCatalog.QualityAppId], groupIds),
             EventRegistration = new DemoContext(today, sender, opened[DemoCatalog.EventRegistrationAppId], groupIds),
             Masters = masters is null ? null : new DemoContext(today, sender, masters, groupIds)
         }, null);
@@ -164,7 +165,7 @@ public sealed class DemoStructure(
     /// <summary>
     /// 銷售訂單開啟後以「客戶」身分改兩件事（明細跟隨表頭）：
     /// <list type="bullet">
-    /// <item>品保、現場開品質異常要選訂單，生管開工令要選來源訂單：替 Demo 的 qa、floor、planner 群組各補一列唯讀權限（不看價）；</item>
+    /// <item>品保、現場開品質異常要選訂單（品質管理對銷售的整合欄位，整合不代授權限），生管開工令要選來源訂單：替 Demo 的 qa、floor、planner 群組各補一列唯讀權限（不看價）；</item>
     /// <item>業務群組的資料範圍改成「本人」（積木包預設是全部，pb2 設計 D-19）：示範同一張報表、儀表板依權限數字不同，也示範客戶自己改設定。</item>
     /// </list>
     /// 模組權限存檔是整份取代，先讀出現有的群組列、欄位權限與選項範圍再合併送出，不蓋掉開啟時建的業務、主管、查詢三列。
@@ -200,7 +201,7 @@ public sealed class DemoStructure(
 
     /// <summary>
     /// 整合欄位不在套件的 id 對照裡（夥伴應用程式開啟後才建），所以從整合的 ItemsJson 取欄位 id，補進 FieldKeys，
-    /// 讓情境可以用 ctx.Values("workorder", ("order", ...)) 一樣的寫法填值（生產的工令來源訂單）。
+    /// 讓情境可以用 ctx.Values("workorder", ("order", ...)) 一樣的寫法填值（生產的工令來源訂單；品質管理的品質異常工令、訂單）。
     /// </summary>
     private async Task<TemplateIdMap> WithIntegrationFieldsAsync(string appId, TemplateIdMap ids, CancellationToken ct)
     {

@@ -409,20 +409,6 @@ public class AppTemplateKindTests : IDisposable
     }
 
     [Fact]
-    public async Task ReimportBuiltInTemplateId_Is409_TP09a()
-    {
-        var json = AppTestPackagesTemplate.Template("quality-inspection", "2.0.0");
-        var res = await ImportAsync(json);
-        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await Body(res));
-        (await Body(res)).Should().Contain("積木包代碼已存在");
-
-        var list = JsonDocument.Parse(await _admin.GetStringAsync($"{Base}/apps/packages")).RootElement.EnumerateArray().ToList();
-        var entry = list.Single(x => Prop(x, "id") == "quality-inspection");
-        Prop(entry, "version").Should().Be("1.0.0");
-        Prop(entry, "source").Should().Be("builtIn");
-    }
-
-    [Fact]
     public async Task ReimportEventRegistrationId_Is409_ER11()
     {
         var res = await ImportAsync(AppTestPackagesTemplate.Template("event-registration", "2.0.0"));

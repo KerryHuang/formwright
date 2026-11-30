@@ -150,8 +150,8 @@ public class MesAppTests : IDisposable
         (await _admin.GetAsync($"{Base}/modules/prod-workorder")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         await OpenMes();
         var keys = _opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()!).ToList();
-        keys.Should().HaveCount(5, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存；pb4 設備、報修、保養、零件搬到設備保養").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
-        keys.Should().Contain(["prod-workorder", "prod-wo-op", "prod-report", "mes-quality"]);
+        keys.Should().HaveCount(4, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存；pb4 設備、報修、保養、零件搬到設備保養，品質異常搬到品質管理").And.OnlyContain(k => k.StartsWith("prod-"));
+        keys.Should().Contain(["prod-workorder", "prod-wo-op", "prod-report", "prod-process"]);
     }
 
     /// <summary>MES 的分組併入通用的「銷售」「品管」（導覽首頁設計 §3）；選單帶積木包名稱，同名模組才分得出來（§2.1）。</summary>
@@ -165,7 +165,6 @@ public class MesAppTests : IDisposable
 
         Item("prod-workorder").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("生產");
         Item("prod-report").GetProperty("section").GetProperty("en-US").GetString().Should().Be("Production");
-        Item("mes-quality").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("品管");
         menu.Select(m => m.GetProperty("section").GetProperty("zh-TW").GetString()).Should().NotContain("業務").And.NotContain("品質");
         Item("prod-workorder").GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產");
         Item("prod-workorder").GetProperty("appName").GetProperty("en-US").GetString().Should().Be("Production");

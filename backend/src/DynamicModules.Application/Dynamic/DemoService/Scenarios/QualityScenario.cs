@@ -7,6 +7,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// <summary>
 /// 品質異常 30 筆（今天前 1–60 天均勻分布）：第 3、6…30 筆由 floor01、floor02 輪流建立（不選重大、不填不良率），
 /// 其他 20 筆由 qa01 建立（其中 6 筆重大）；qa01 在 +1 天處置、+5 天結案。文中「第 n 筆」從 1 起算。
+/// 模組在品質管理積木包（pb4），訂單是品質管理對銷售的整合欄位。
 /// </summary>
 public sealed class QualityScenario : IDemoScenario
 {
@@ -57,11 +58,11 @@ public sealed class QualityScenario : IDemoScenario
 
             var createdAt = plan.At(date);
             var issue = plan.Create("quality", createdAt, creator, $"{label} 開立", ctx => new CreateRecordRequest(
-                ctx.Ids.ModuleKeys["quality"],
-                ctx.Values("quality",
-                    ("order", order.Id), ("reportDate", Iso(date)), ("kind", ctx.Opt("quality", kind)),
-                    ("cause", ctx.Opt("quality", cause)), ("severity", ctx.Opt("quality", severity)),
-                    ("status", ctx.Opt("quality", "open")))));
+                ctx.Quality!.Ids.ModuleKeys["quality"],
+                ctx.Quality.Values("quality",
+                    ("order", order.Id), ("reportDate", Iso(date)), ("kind", ctx.Quality.Opt("quality", kind)),
+                    ("cause", ctx.Quality.Opt("quality", cause)), ("severity", ctx.Quality.Opt("quality", severity)),
+                    ("status", ctx.Quality.Opt("quality", "open")))));
             // 訂單後面還有推進步驟，重讀一次拿最新的 RowVersion（這一步也固定了時間軸的順序）
             plan.Refresh(order, createdAt, "admin", $"{label} 重讀訂單");
 
@@ -71,13 +72,13 @@ public sealed class QualityScenario : IDemoScenario
             var unit = Units[rnd.Next(Units.Length)];
             var handlingAt = plan.At(date.AddDays(1), createdAt);
             plan.Update(issue, handlingAt, Qa, $"{label} 處置中", (ctx, r) => new UpdateRecordRequest(r.Id,
-                ctx.Values("quality",
-                    ("status", ctx.Opt("quality", "handling")), ("actions", ctx.Opts("quality", actions)),
+                ctx.Quality!.Values("quality",
+                    ("status", ctx.Quality.Opt("quality", "handling")), ("actions", ctx.Quality.Opts("quality", actions)),
                     ("defectRate", rate), ("responsibleUnit", unit)), r.RowVersion));
             if (status == "handling") continue;
 
             plan.Update(issue, plan.At(date.AddDays(5), handlingAt), Qa, $"{label} 結案", (ctx, r) => new UpdateRecordRequest(r.Id,
-                ctx.Values("quality", ("status", ctx.Opt("quality", "closed"))), r.RowVersion));
+                ctx.Quality!.Values("quality", ("status", ctx.Quality.Opt("quality", "closed"))), r.RowVersion));
         }
     }
 

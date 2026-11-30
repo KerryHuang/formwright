@@ -112,13 +112,12 @@ public class SalesPackageTests : IDisposable
     }
 
     [Fact]
-    public async Task ProductionOnly_WorkorderAndQualityHaveNoOrder()
+    public async Task ProductionOnly_WorkorderHasNoOrder()
     {
-        // PB2-13
+        // PB2-13（pb4 品質異常搬到品質管理，只開品質管理的部分見 QualityPackageTests.QualityOnly_NoWorkOrderOrOrder）
         await _rig.OpenAsync("production");
 
-        foreach (var m in new[] { R.Workorder, R.Quality })
-            (await _rig.FieldsAsync(m)).Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString()).Should().NotContain(["來源訂單", "訂單"], m);
+        (await _rig.FieldsAsync(R.Workorder)).Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString()).Should().NotContain(["來源訂單", "訂單"]);
         _rig.IntegrationStatusOf("fromSales").Should().Be(IntegrationStatus.Waiting);
         await R.OkAsync(await _rig.CreateWorkorderAsync(Admin));
     }

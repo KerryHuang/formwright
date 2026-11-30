@@ -9,7 +9,9 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// pb2 起訂單與明細搬到銷售積木包（以客戶開發的報價、訂單為準重組，不再逐項等價），品質異常的訂單改成整合欄位，客戶的貢獻欄位改由銷售貢獻；
 /// 品質異常的異常類型、不良原因改成跨產業的選項，依異常類型篩不良原因的規則拿掉（設計 D-12）。
 /// pb4 起報修、保養紀錄、更換零件搬到設備保養積木包（apps/maintenance.app.json，模組 key 換成 maint-*、分區「設備保養」，設備參照改指設備主檔），
-/// 設備的保養欄位改成設備保養對設備主檔的貢獻（保養週期依 pb4 D-04 改選填）。
+/// 設備的保養欄位改成設備保養對設備主檔的貢獻（保養週期依 pb4 D-04 改選填）；
+/// 品質異常搬到品質管理積木包（apps/quality.app.json，模組 key 換成 quality-issue），訂單、工令改成品質管理對銷售、生產的整合欄位，
+/// 加品項、往來對象，群組換成品質管理三群組（pb4 D-07、D-08、D-10）。
 /// </summary>
 public class MesMigrationEquivalenceTests
 {
@@ -19,6 +21,7 @@ public class MesMigrationEquivalenceTests
     private static readonly JsonNode Mes = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "production.app.json")));
     private static readonly JsonNode Sales = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "sales.app.json")));
     private static readonly JsonNode Maintenance = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "maintenance.app.json")));
+    private static readonly JsonNode Quality = StripAddedLocales(Load(Path.Combine(AppContext.BaseDirectory, "apps", "quality.app.json")));
 
     private static JsonNode StripAddedLocales(JsonNode node)
     {
@@ -40,9 +43,15 @@ public class MesMigrationEquivalenceTests
     // pb4：搬到設備保養的模組（代號 → 新的模組 key）
     private static readonly Dictionary<string, string> MovedToMaintenance =
         new() { ["repair"] = "maint-repair", ["care"] = "maint-care", ["part"] = "maint-care-part" };
+    // pb4：搬到品質管理的模組
+    private static readonly Dictionary<string, string> MovedToQuality = new() { ["quality"] = "quality-issue" };
+
+    /// <summary>模組現在所在的積木包（生產、設備保養或品質管理）。</summary>
+    private static JsonNode PackageOf(string code) =>
+        MovedToMaintenance.ContainsKey(code) ? Maintenance : MovedToQuality.ContainsKey(code) ? Quality : Mes;
 
     private static JsonObject MesModule(string code) =>
-        (MovedToMaintenance.ContainsKey(code) ? Maintenance : Mes)["modules"]!.AsArray().Select(m => m!.AsObject()).Single(m => (string)m["code"]! == code);
+        PackageOf(code)["modules"]!.AsArray().Select(m => m!.AsObject()).Single(m => (string)m["code"]! == code);
 
     private static bool Same(JsonNode? a, JsonNode? b) => JsonNode.DeepEquals(a, b);
 
@@ -65,7 +74,7 @@ public class MesMigrationEquivalenceTests
     private static readonly Dictionary<string, string> MasterRefs = [];
     // pb2：訂單與明細搬到銷售積木包（模組代號 order、order-line）
     private static readonly Dictionary<string, string> MovedToSales = new() { ["order"] = "order", ["line"] = "order-line" };
-    // pb2：參照訂單的欄位改成生產 fromSales 整合的欄位（標籤、型別不變，參照目標改指銷售訂單）
+    // pb2：參照訂單的欄位改成 fromSales 整合的欄位（標籤、型別不變，參照目標改指銷售訂單）；pb4 起由品質管理宣告
     private static readonly HashSet<string> MovedToIntegration = ["quality.order"];
     // 客戶擴充模組移除（s2d-1f，共用主檔設計 §11.2）：欄位變 MES 在往來對象上的貢獻欄位，或併入往來對象的基本欄位（舊代號 → 基本欄位代號）
     private const string MovedToMaster = "customer";
@@ -77,10 +86,15 @@ public class MesMigrationEquivalenceTests
     private static readonly Dictionary<string, string> AddedSections = new() { ["part"] = "設備保養" };
     // 選單分組併入通用名稱（導覽首頁設計 §3）、pb4 搬到設備保養：只比對期望的新繁中分組
     private static readonly Dictionary<string, string> RenamedSections = new() { ["quality"] = "品管", ["repair"] = "設備保養", ["care"] = "設備保養" };
-    private static readonly HashSet<string> AddedFields =
-        ["quality.workOrder"];                                                                   // 掛工令
+    // 掛工令（s2d-0 加的基本欄位）pb4 改成品質管理 fromProduction 的整合欄位，不再是模組欄位；pb4 D-10 加品項、往來對象
+    private static readonly HashSet<string> AddedFields = ["quality.item", "quality.partner"];
     private static readonly Dictionary<string, string[]> AddedPermissionGroups =
-        new() { ["quality"] = ["planner"] };                                                     // 生管可讀
+        new() { ["quality"] = ["viewer"] };                                                      // pb4 D-08：品質管理查詢（原生管、業務、業務主管）唯讀
+    // pb4 D-08：群組換成品質管理的群組（舊代號 → 新代號，權限內容不變）；業務、業務主管不保留（改當 viewer）
+    private static readonly Dictionary<string, Dictionary<string, string>> RenamedPermissionGroups =
+        new() { ["quality"] = new() { ["floor"] = "reporter" } };
+    private static readonly Dictionary<string, string[]> DroppedPermissionGroups =
+        new() { ["quality"] = ["sales", "salesManager"] };
     // pb2 D-12：選項換成通用用語（內容由 ProductionPackageTests.Options_AreGeneric 斷言），型別與設定照比
     private static readonly HashSet<string> ChangedOptions = ["quality.kind", "quality.cause"];
     // pb2 D-12：依異常類型篩不良原因的三條選項篩選規則引用舊代號，整批拿掉
@@ -117,7 +131,9 @@ public class MesMigrationEquivalenceTests
             }
             var now = MesModule(code);
 
-            ((string)now["key"]!).Should().Be(MovedToMaintenance.GetValueOrDefault(code, "mes-" + (string)old["key"]!), code);
+            ((string)now["key"]!).Should().Be(MovedToMaintenance.GetValueOrDefault(code) ?? MovedToQuality.GetValueOrDefault(code, "mes-" + (string)old["key"]!), code);
+            if (MovedToQuality.ContainsKey(code))
+                Mes["modules"]!.AsArray().Should().NotContain(m => (string)m!["code"]! == code, $"{code} 搬到品質管理");
             foreach (var prop in new[] { "name", "icon", "section", "kind", "hostEntityKey", "titleField" })
                 if (prop == "section" && AddedSections.TryGetValue(code, out var section))
                 {
@@ -145,12 +161,12 @@ public class MesMigrationEquivalenceTests
                     var fieldCode = (string)oldField!["code"]!;
                     if (MovedToIntegration.Contains($"{code}.{fieldCode}"))
                     {
-                        var integrated = Mes["integrations"]!.AsArray().SelectMany(i => i!["fields"]!.AsArray())
+                        var integrated = PackageOf(code)["integrations"]!.AsArray().SelectMany(i => i!["fields"]!.AsArray())
                             .Single(f => (string)f!["module"]! == code && (string)f["code"]! == fieldCode)!;
                         Same(oldField["label"], integrated["label"]).Should().BeTrue($"{code}.{fieldCode} 標籤");
                         Same(oldField["type"], integrated["type"]).Should().BeTrue($"{code}.{fieldCode} 型別");
                         ((string?)integrated["config"]?["refTarget"]?["app"]).Should().Be("sales", $"{code}.{fieldCode} 參照銷售訂單");
-                        nowFields.Should().NotContainKey(fieldCode, $"{code}.{fieldCode} 不再是生產自己的欄位");
+                        nowFields.Should().NotContainKey(fieldCode, $"{code}.{fieldCode} 不再是模組自己的欄位");
                         continue;
                     }
                     var nowField = nowFields[fieldCode]!;
@@ -200,11 +216,19 @@ public class MesMigrationEquivalenceTests
                     foreach (var c in columns.Where(c => MovedToIntegration.Contains($"{code}.{(string?)c}")).ToList()) columns.Remove(c);
             Same(oldViews, now["views"]).Should().BeTrue($"{code} 檢視");
 
-            // 權限：舊的每一筆都在，多出來的只能是白名單的群組
+            // 權限：舊的每一筆都在（群組換代號的比對新代號、拿掉的不比），多出來的只能是白名單的群組
             var nowPerms = now["permissions"]!.AsArray();
-            foreach (var p in old["permissions"]!.AsArray())
-                nowPerms.Any(x => Same(p, x)).Should().BeTrue($"{code} 權限 {p!["group"]}");
-            var oldGroups = old["permissions"]!.AsArray().Select(p => (string)p!["group"]!).ToHashSet();
+            var renamed = RenamedPermissionGroups.GetValueOrDefault(code) ?? new Dictionary<string, string>();
+            var dropped = DroppedPermissionGroups.GetValueOrDefault(code, []);
+            foreach (var p in old["permissions"]!.AsArray().Where(p => !dropped.Contains((string)p!["group"]!)))
+            {
+                var expected = p!.DeepClone();
+                expected["group"] = renamed.GetValueOrDefault((string)p["group"]!, (string)p["group"]!);
+                nowPerms.Any(x => Same(expected, x)).Should().BeTrue($"{code} 權限 {expected["group"]}");
+            }
+            foreach (var g in dropped)
+                nowPerms.Should().NotContain(x => (string)x!["group"]! == g, $"{code} 不再有群組 {g}");
+            var oldGroups = old["permissions"]!.AsArray().Select(p => renamed.GetValueOrDefault((string)p!["group"]!, (string)p["group"]!)).ToHashSet();
             nowPerms.Select(p => (string)p!["group"]!).Where(g => !oldGroups.Contains(g))
                 .Should().BeSubsetOf(AddedPermissionGroups.GetValueOrDefault(code, []), $"{code} 多出的權限群組");
         }
@@ -270,12 +294,25 @@ public class MesMigrationEquivalenceTests
     [Fact]
     public void QualityOnlyRules_AndFieldAccess_FromTheOldDemoSetup_AreNowPartOfThePackage()
     {
-        // 原本 Demo 在套用範本後用指令補的：責任單位對業務唯讀、不良率對現場隱藏、重大嚴重度選項只開給品保
-        Mes["fieldAccess"]!.AsArray().Any(a => (string)a!["field"]! == "quality.responsibleUnit" && (string)a["group"]! == "sales" && (string)a["access"]! == "readOnly")
-            .Should().BeTrue();
-        Mes["fieldAccess"]!.AsArray().Any(a => (string)a!["field"]! == "quality.defectRate" && (string)a["group"]! == "floor" && (string)a["access"]! == "hidden")
-            .Should().BeTrue();
-        Mes["optionScopes"]!.AsArray().Any(o => (string)o!["option"]! == "quality.critical" && o["groups"]!.AsArray().Select(g => (string)g!).SequenceEqual(["qa"]))
-            .Should().BeTrue();
+        // 原本 Demo 在套用範本後用指令補的：不良率對現場隱藏、重大嚴重度選項只開給品保。
+        // pb4 搬到品質管理（D-08）：現場換成回報 reporter；責任單位對業務唯讀那條刪除（業務群組不在品質管理）
+        Quality["fieldAccess"]!.AsArray().Select(a => ((string)a!["field"]!, (string)a["group"]!, (string)a["access"]!))
+            .Should().Equal(("quality.defectRate", "reporter", "hidden"));
+        Quality["optionScopes"]!.AsArray().Select(o => ((string)o!["option"]!, string.Join(",", o["groups"]!.AsArray().Select(g => (string)g!))))
+            .Should().Equal(("quality.critical", "qa"));
+        Mes["fieldAccess"]!.AsArray().Should().BeEmpty("生產沒有品質異常了");
+        Mes["optionScopes"]!.AsArray().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void WorkOrderAndOrder_AreQualityIntegrations_ProductionKeepsOnlyTheWorkorderOrder()
+    {
+        // pb4 D-07：品質管理宣告 fromProduction（工令）、fromSales（訂單）；生產的 fromSales 只留工令的來源訂單
+        string Fields(JsonNode package, string code) => string.Join(",", package["integrations"]!.AsArray().Single(i => (string)i!["code"]! == code)!["fields"]!
+            .AsArray().Select(f => $"{(string)f!["module"]!}.{(string)f["code"]!}->{(string?)f["config"]?["refTarget"]?["app"]}/{(string?)f["config"]?["refTarget"]?["key"]}"));
+        Fields(Quality, "fromProduction").Should().Be("quality.workOrder->production/workorder");
+        Fields(Quality, "fromSales").Should().Be("quality.order->sales/order");
+        Fields(Mes, "fromSales").Should().Be("workorder.order->sales/order");
+        Quality["integrations"]!.AsArray().Select(i => (string)i!["onPartnerClosed"]!).Should().OnlyContain(x => x == "skip");
     }
 }

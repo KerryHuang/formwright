@@ -121,11 +121,11 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
     public async Task Quality_30_CriticalOpen_AtLeast2()
     {
         fx.Generated();
-        var severity = await fx.Key("mes-quality", "嚴重度");
-        var status = await fx.Key("mes-quality", "狀態");
-        var critical = await fx.Opt("mes-quality", "嚴重度", "重大");
-        var closed = await fx.Opt("mes-quality", "狀態", "結案");
-        var issues = await fx.Records("mes-quality");
+        var severity = await fx.Key("quality-issue", "嚴重度");
+        var status = await fx.Key("quality-issue", "狀態");
+        var critical = await fx.Opt("quality-issue", "嚴重度", "重大");
+        var closed = await fx.Opt("quality-issue", "狀態", "結案");
+        var issues = await fx.Records("quality-issue");
 
         issues.Should().HaveCount(30);
         issues.Count(q => q.CreatedUserId == "qa01").Should().Be(20);
@@ -133,11 +133,11 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
         issues.Where(q => DemoGeneratedFixture.Text(q, severity) == critical).Should().OnlyContain(q => q.CreatedUserId == "qa01");
         issues.Count(q => DemoGeneratedFixture.Text(q, severity) == critical && DemoGeneratedFixture.Text(q, status) != closed)
             .Should().BeGreaterThanOrEqualTo(2);
-        var reportDate = await fx.Key("mes-quality", "發現日期");
+        var reportDate = await fx.Key("quality-issue", "發現日期");
         var expected = new Dictionary<string, string>
         {
-            ["開立"] = await fx.Opt("mes-quality", "狀態", "開立"),
-            ["處置中"] = await fx.Opt("mes-quality", "狀態", "處置中"),
+            ["開立"] = await fx.Opt("quality-issue", "狀態", "開立"),
+            ["處置中"] = await fx.Opt("quality-issue", "狀態", "處置中"),
             ["結案"] = closed
         };
         foreach (var q in issues)
@@ -152,12 +152,12 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
     public async Task Quality_OrderBeforeReportDate()
     {
         fx.Generated();
-        var order = await fx.Key("mes-quality", "訂單");
-        var reportDate = await fx.Key("mes-quality", "發現日期");
+        var order = await fx.Key("quality-issue", "訂單");
+        var reportDate = await fx.Key("quality-issue", "發現日期");
         var orderDate = await fx.Key("sales-order", "訂單日期");
         var orders = (await fx.Records("sales-order")).ToDictionary(o => o.Id);
 
-        foreach (var q in await fx.Records("mes-quality"))
+        foreach (var q in await fx.Records("quality-issue"))
         {
             var found = Date(DemoGeneratedFixture.Text(q, reportDate));
             found.Should().BeOnOrAfter(Today.AddDays(-60)).And.BeBefore(Today);
@@ -169,27 +169,26 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
     public async Task Quality_FieldPermissions()
     {
         fx.Generated();
-        var defectRate = await fx.Key("mes-quality", "不良率");
-        var floor = await fx.Records("mes-quality", "floor01");
+        var defectRate = await fx.Key("quality-issue", "不良率");
+        var floor = await fx.Records("quality-issue", "floor01");
         floor.Should().NotBeEmpty().And.OnlyContain(q => !q.Values.ContainsKey(defectRate));
-        (await fx.Records("mes-quality", "qa01")).Should().Contain(q => q.Values.GetValueOrDefault(defectRate) != null);
+        (await fx.Records("quality-issue", "qa01")).Should().Contain(q => q.Values.GetValueOrDefault(defectRate) != null);
 
-        var sales = await Schema("sales01", "mes-quality");
-        sales.Blocks.SelectMany(b => b.Fields).Single(f => f.Label.Resolve("zh-TW") == "責任單位").Config.ReadOnly.Should().BeTrue();
-        var floorSchema = await Schema("floor01", "mes-quality");
+        // pb4 D-08：業務群組不在品質管理，「責任單位對業務唯讀」那條刪除（見 DemoStructureTests.Generate_SupplementsPermissions）
+        var floorSchema = await Schema("floor01", "quality-issue");
         // schema 仍列出選項（顯示既有值用），不能選的 Active = false
         floorSchema.Blocks.SelectMany(b => b.Fields).Single(f => f.Label.Resolve("zh-TW") == "嚴重度").Options
             .Where(o => o.Active).Select(o => o.Label.Resolve("zh-TW")).Should().NotContain("重大").And.Contain("輕微");
     }
 
-    /// <summary>pb2：銷售訂單不再有「品質異常筆數」彙總（來源在生產）；品質異常的「訂單」是生產參照銷售訂單的整合欄位，30 筆都指到銷售訂單。</summary>
+    /// <summary>pb2：銷售訂單不再有「品質異常筆數」彙總；品質異常的「訂單」是整合欄位（pb4 起由品質管理對銷售的整合提供），30 筆都指到銷售訂單。</summary>
     [Fact]
     public async Task Quality_RefersToSalesOrders_ThroughTheIntegration()
     {
         fx.Generated();
-        var order = await fx.Key("mes-quality", "訂單");
+        var order = await fx.Key("quality-issue", "訂單");
         var orders = (await fx.Records("sales-order")).Select(o => o.Id).ToHashSet();
-        var issues = await fx.Records("mes-quality");
+        var issues = await fx.Records("quality-issue");
 
         issues.Should().HaveCount(30);
         issues.Should().OnlyContain(q => orders.Contains(Id(q, order) ?? 0));

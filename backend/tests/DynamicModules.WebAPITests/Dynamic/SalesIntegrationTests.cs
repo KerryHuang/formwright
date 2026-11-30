@@ -10,7 +10,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// pb2 銷售積木包的整合（設計 D-06、D-07、TD-04、Review Focus 2、3、6）：銷售 from-crm 宣告商機轉報價（整合轉換、追溯欄位「來源商機」），
-/// 生產 from-sales 讓工令、品質異常參照銷售訂單（整合欄位，不帶值）。整合不代授權限；夥伴關閉時轉換消失、已存的參照保留。
+/// 生產 from-sales 讓工令參照銷售訂單（整合欄位，不帶值；pb4 起品質異常的訂單由品質管理的整合提供，見 QualityPackageTests）。整合不代授權限；夥伴關閉時轉換消失、已存的參照保留。
 /// </summary>
 public class SalesIntegrationTests : IDisposable
 {
@@ -179,7 +179,7 @@ public class SalesIntegrationTests : IDisposable
         (await OrderCountAsync()).Should().Be(before);
     }
 
-    // ---- 工令、品質異常參照訂單（S＋P）----
+    // ---- 工令參照訂單（S＋P）----
 
     private async Task SalesAndProductionAsync()
     {
@@ -189,7 +189,7 @@ public class SalesIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task SalesAndProduction_OrderHasWorkorderAndQualityTabs()
+    public async Task SalesAndProduction_OrderHasWorkorderTab()
     {
         // PB2-12 後端
         await SalesAndProductionAsync();
@@ -199,7 +199,9 @@ public class SalesIntegrationTests : IDisposable
 
         var w = await _rig.KeysAsync(R.Workorder);
         (await _rig.GetAsync(R.Id(wo))).GetProperty("values").GetProperty(w["來源訂單"]).GetInt64().Should().Be(order);
-        (await _rig.RelatedTabsAsync(order)).Should().Contain([("工令", "來源訂單"), ("品質異常", "訂單")]);
+        var tabs = await _rig.RelatedTabsAsync(order);
+        tabs.Should().Contain(("工令", "來源訂單"));
+        tabs.Select(t => t.Module).Should().NotContain("品質異常", "品質異常在品質管理，沒開就沒有這個分頁");
     }
 
     [Fact]

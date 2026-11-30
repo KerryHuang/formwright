@@ -45,29 +45,37 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         foreach (var id in DemoCatalog.AppIds)
             foreach (var module in apps.BuiltIns.Single(p => p.Manifest.Id == id).Modules)
                 (await Module(module.Key)).Status.Should().Be("Active", module.Key);
-        // pb2：銷售訂單不再有品質異常筆數彙總；工令、品質異常參照銷售訂單是生產 fromSales 整合的欄位
-        foreach (var (module, label) in new[] { ("prod-workorder", "來源訂單"), ("mes-quality", "訂單") })
+        // pb2：銷售訂單不再有品質異常筆數彙總；工令參照銷售訂單是生產 fromSales 整合的欄位。
+        // pb4：品質異常的訂單、工令是品質管理 fromSales、fromProduction 整合的欄位
+        foreach (var (module, label, target) in new[]
+                 { ("prod-workorder", "來源訂單", "sales-order"), ("quality-issue", "訂單", "sales-order"), ("quality-issue", "工令", "prod-workorder") })
         {
             var field = Field(await Module(module), label);
             field.Type.Should().Be(FieldType.Reference, module);
-            field.Config.RefTarget!.Key.Should().Be("sales-order", module);
+            field.Config.RefTarget!.Key.Should().Be(target, $"{module}.{label}");
         }
     }
 
     [Fact]
-    public async Task Generate_OpensTheQualityInspectionTemplate_WithItsGroupMappedToTheDemoQaGroup()
+    public async Task Generate_OpensQuality_WithItsGroupsMappedToTheDemoGroups()
     {
         fx.Generated();
 
         var db = fx.Host.Db.Context;
-        var app = await db.Set<App>().AsNoTracking().SingleAsync(a => a.Key == DemoCatalog.QualityInspectionAppId);
-        app.Kind.Should().Be(AppKind.Template);
+        var app = await db.Set<App>().AsNoTracking().SingleAsync(a => a.Key == DemoCatalog.QualityAppId);
+        app.Kind.Should().Be(AppKind.App);
+        // pb4 D-16：排在生產、銷售之後（兩個整合開啟時就 Active）、設備保養之後
         DemoCatalog.AppIds.Should().ContainInOrder(DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId,
-            DemoCatalog.QualityInspectionAppId);   // 排在客戶開發、銷售、生產、採購、庫存之後
+            DemoCatalog.MaintenanceAppId, DemoCatalog.QualityAppId, DemoCatalog.EventRegistrationAppId);
         var groups = await GroupIds();
-        foreach (var key in new[] { "qc-item", "qc-inspection" })
-            (await Permissions(key)).Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Add.Should().BeTrue($"{key}：套件的 qa 群組對應到 Demo 的 qa");
-        (await db.Set<AppBaseline>().AsNoTracking().AnyAsync(x => x.AppId == app.Id)).Should().BeFalse("範本開啟後屬於客戶，不留升級基準");
+        foreach (var key in new[] { "quality-issue", "quality-insp-item", "quality-insp" })
+            (await Permissions(key)).Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Delete.Should().BeTrue($"{key}：品質管理人員 qa 對到 Demo 的 qa");
+        var issue = await Permissions("quality-issue");
+        issue.Groups.Single(g => g.GroupId == groups["floor"]).Should().Be(
+            new GroupPermissionDto(groups["floor"], new PrivilegesDto(true, true, false, false, false, false, false), DataScope.Group), "回報 reporter 對到 Demo 的 floor");
+        issue.Groups.Single(g => g.GroupId == groups["planner"]).Privileges.Should().Be(
+            new PrivilegesDto(true, false, false, false, false, false, false), "查詢 viewer 對到 Demo 的 planner");
+        (await Permissions("quality-insp")).Groups.Single(g => g.GroupId == groups["floor"]).Privileges.IsEmpty.Should().BeTrue("回報群組沒有檢驗權限");
     }
 
     [Fact]
@@ -174,13 +182,13 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         fx.Generated();
         var groups = await GroupIds();
 
-        var quality = await Module("mes-quality");
-        var qp = await Permissions("mes-quality");
-        qp.Fields.Should().Contain(new FieldPermissionDto(Field(quality, "責任單位").Id, groups["sales"], FieldAccess.ReadOnly));
-        qp.Fields.Should().Contain(new FieldPermissionDto(Field(quality, "不良率").Id, groups["floor"], FieldAccess.Hidden));
+        var quality = await Module("quality-issue");
+        var qp = await Permissions("quality-issue");
+        // pb4 D-08：不良率對回報 reporter（Demo 的 floor）隱藏；責任單位對業務唯讀那條刪除（業務群組不在品質管理）
+        qp.Fields.Should().Equal(new FieldPermissionDto(Field(quality, "不良率").Id, groups["floor"], FieldAccess.Hidden));
         var critical = Field(quality, "嚴重度").Options.Single(o => o.Label.Resolve("zh-TW") == "重大");
         qp.Options.Single(o => o.OptionId == critical.Id).GroupIds.Should().Equal(groups["qa"]);
-        qp.Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Add.Should().BeTrue("範本帶的 qa 權限仍在");
+        qp.Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Add.Should().BeTrue("積木包帶的 qa 權限仍在");
 
         // 銷售訂單：開啟後補 qa、floor、planner 唯讀（不看價）；套件的業務、主管、查詢（對到倉管）三列不被蓋掉
         var op = await Permissions("sales-order");

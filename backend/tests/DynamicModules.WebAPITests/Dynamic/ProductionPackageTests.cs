@@ -117,11 +117,8 @@ public class ProductionPackageTests : IDisposable
         var cases = new (string Module, string ModuleKey, string Field, string Label, (string Code, string Label)[] Options)[]
         {
             ("report", Report, "defectReason", "不良原因",
-                [("dimension", "尺寸不符"), ("appearance", "外觀不良"), ("function", "功能不良"), ("material", "材料不良"), ("other", "其他")]),
-            ("quality", R.Quality, "kind", "異常類型",
-                [("appearance", "外觀"), ("dimension", "尺寸"), ("function", "功能"), ("material", "材料"), ("other", "其他")]),
-            ("quality", R.Quality, "cause", "不良原因",
-                [("man", "人員"), ("machine", "設備"), ("cause-material", "材料"), ("method", "方法"), ("environment", "環境"), ("cause-other", "其他")])
+                [("dimension", "尺寸不符"), ("appearance", "外觀不良"), ("function", "功能不良"), ("material", "材料不良"), ("other", "其他")])
+            // 品質異常的異常類型、不良原因 pb4 搬到品質管理：QualityPackageTests.Cause_NotFilteredByKind
         };
         foreach (var c in cases)
         {
