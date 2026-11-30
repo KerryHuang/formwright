@@ -13,7 +13,7 @@ import AppsPage from './AppsPage.vue';
 vi.mock('src/services/api/dynamic-api', () => ({
   dynamicApi: {
     getMe: vi.fn(), getAppPackages: vi.fn(), getApps: vi.fn(), importAppPackage: vi.fn(),
-    previewOpenApp: vi.fn(), openApp: vi.fn(), closeApp: vi.fn(), reopenApp: vi.fn(), getAppDeleteCheck: vi.fn(), deleteApp: vi.fn(),
+    previewOpenApp: vi.fn(), openApp: vi.fn(), getAdminGroups: vi.fn(), closeApp: vi.fn(), reopenApp: vi.fn(), getAppDeleteCheck: vi.fn(), deleteApp: vi.fn(),
   },
 }));
 const api = vi.mocked(dynamicApi);
@@ -35,6 +35,7 @@ async function mountPage(packages: AppPackageSummary[], apps: AppInfo[], designe
   api.getMe.mockResolvedValue({ isSystemAdmin, designer, permissionAdmin } as never);
   api.getAppPackages.mockResolvedValue(packages);
   api.getApps.mockResolvedValue(apps);
+  api.getAdminGroups.mockResolvedValue([{ id: 7, nameI18n: { 'zh-TW': '業務部' } }, { id: 9, nameI18n: { 'zh-TW': '營運部' } }] as never);
   const i18n = createI18n({ legacy: false, locale: loc, messages: { 'zh-TW': zhTW, 'en-US': enUS } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(AppsPage))) };
   mounted = mount(Host, {
@@ -105,6 +106,58 @@ describe('AppsPage', () => {
     await click('open-confirm');
     expect(api.openApp).toHaveBeenCalledWith('a', {
       groupMap: { sales: { mode: 'map', groupId: 7 }, ops: { mode: 'create' } }, locale: 'zh-TW',
+    });
+  });
+
+  describe('群組對應可改選（#168）', () => {
+    const select = (testid: string, index = 0) =>
+      mounted!.findAllComponents(quasar.QSelect).filter((s) => s.vm.$attrs['data-testid'] === testid)[index]!;
+    const choose = async (testid: string, value: string, index = 0) => { select(testid, index).vm.$emit('update:modelValue', value); await flushPromises(); };
+
+    it('每個群組可選對應哪個現有群組、建立新群組或略過；改了帶新的對應重新預覽，開啟照改過的送出', async () => {
+      api.previewOpenApp.mockResolvedValue(okPreview);
+      api.openApp.mockResolvedValue(app('a', 'Open'));
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      expect(select('open-group-choice', 0).props('modelValue')).toBe('map:7');
+      expect(select('open-group-choice', 1).props('modelValue')).toBe('create');
+      expect((select('open-group-choice', 1).props('options') as { value: string }[]).map((o) => o.value)).toEqual(['map:7', 'map:9', 'create', 'skip']);
+
+      await choose('open-group-choice', 'map:9', 1);
+      const changed = { groupMap: { sales: { mode: 'map', groupId: 7 }, ops: { mode: 'map', groupId: 9 } }, locale: 'zh-TW' };
+      expect(api.previewOpenApp).toHaveBeenNthCalledWith(3, 'a', changed);
+      expect(select('open-group-choice', 1).props('modelValue')).toBe('map:9');
+      await choose('open-group-choice', 'skip', 0);
+      expect(api.previewOpenApp).toHaveBeenLastCalledWith('a', { ...changed, groupMap: { sales: { mode: 'skip' }, ops: { mode: 'map', groupId: 9 } } });
+
+      await click('open-confirm');
+      expect(api.openApp).toHaveBeenCalledWith('a', { groupMap: { sales: { mode: 'skip' }, ops: { mode: 'map', groupId: 9 } }, locale: 'zh-TW' });
+    });
+
+    it('建立新群組撞同名被擋下時仍列出群組下拉，改選對應現有群組就能開啟', async () => {
+      const taken = { ...okPreview, canOpen: false, errors: ['groupMap.ops: 已有同名的群組「營運」，不能再建立新群組。請改選「對應現有群組」指向它（直接呼叫 API 時 mode 用 map）'] };
+      api.previewOpenApp.mockResolvedValueOnce(okPreview).mockResolvedValueOnce(taken).mockResolvedValueOnce(okPreview);
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      expect(q('open-blockers')).not.toBeNull();
+      expect(q('open-confirm')!.disabled).toBe(true);
+      await choose('open-group-choice', 'map:9', 1);
+      expect(q('open-blockers')).toBeNull();
+      expect(q('open-confirm')!.disabled).toBe(false);
+    });
+
+    it('一起開啟的共用主檔群組同樣可改，送在 masters 底下', async () => {
+      api.previewOpenApp.mockResolvedValue({
+        ...okPreview, groups: [],
+        masters: [{ id: 'bp', name: { 'zh-TW': '往來對象' }, action: 'open', groups: [{ code: 'steward', name: { 'zh-TW': '往來對象管理員' }, suggestion: 'create' }] }],
+      });
+      api.openApp.mockResolvedValue(app('a', 'Open'));
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      await choose('open-master-group-choice', 'map:7');
+      expect(api.previewOpenApp).toHaveBeenLastCalledWith('a', { groupMap: {}, masters: { bp: { steward: { mode: 'map', groupId: 7 } } }, locale: 'zh-TW' });
+      await click('open-confirm');
+      expect(api.openApp).toHaveBeenCalledWith('a', { groupMap: {}, masters: { bp: { steward: { mode: 'map', groupId: 7 } } }, locale: 'zh-TW' });
     });
   });
 

@@ -134,10 +134,9 @@ public static class AppMessages
 
     public static string FlowCodeTaken(string code) => $"approvalFlows.{code}: 流程代碼已被使用";
 
-    /// <summary>開啟對話框不能改群組對應，所以同時寫出 API 與畫面兩條路（#112）。</summary>
+    /// <summary>開啟對話框可以改群組對應（#168），畫面與 API 同一條路（#112 原本另寫的改名退路已拿掉）。</summary>
     public static string GroupNameTaken(string code, string name) =>
-        $"groupMap.{code}: 已有同名的群組「{name}」，不能再建立新群組。請改選「對應現有群組」指向它（直接呼叫 API 時 mode 用 map）；"
-        + "開啟對話框沒有這個選項時，先到「系統管理 → 群組」把既有的群組改名，再開啟一次";
+        $"groupMap.{code}: 已有同名的群組「{name}」，不能再建立新群組。請改選「對應現有群組」指向它（直接呼叫 API 時 mode 用 map）";
 
     public static string RejectTransitionSkipped(string group, string from, string to, string flow) =>
         $"groupMap.{group}: 略過後「{from} → {to}」沒有任何群組，簽核流程「{flow}」無法退回，請對應這個群組";

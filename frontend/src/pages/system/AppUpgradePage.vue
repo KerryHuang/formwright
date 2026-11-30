@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { useAppUpgradePreview, useApplyAppUpgrade, useApps } from 'src/application/dynamic/queries/apps-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
+import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { MODULE_KEY_RE } from 'src/domain/dynamic/module-key';
 import {
@@ -126,14 +127,10 @@ function tick(i: UpgradeItem, on: boolean) {
 
 // 群組對應（§10.2 第 3 點）：只列後端給的代號（新代號、失效的、略過過而新物件用得到的），改了就帶 groupMap 重新預覽；
 // 共用主檔的代號另放 masterGroupMap.<主檔 id>（§9.6.3）
-const groupOptions = computed(() => [
-  ...(adminGroups.data.value ?? []).map((g) => ({ label: `${t('apps.upgrade.mapTo')}：${name(g.nameI18n)}`, value: `map:${g.id}` })),
-  { label: t('apps.upgrade.groupChoice.create'), value: 'create' },
-  { label: t('apps.upgrade.groupChoice.skip'), value: 'skip' },
-]);
-const choiceValue = (c: { mode: string; groupId?: number | null }) => (c.mode === 'map' ? `map:${c.groupId}` : c.mode);
+const groupOptions = computed(() => groupChoiceOptions(adminGroups.data.value ?? [],
+  { mapTo: t('apps.upgrade.mapTo'), create: t('apps.upgrade.groupChoice.create'), skip: t('apps.upgrade.groupChoice.skip') }, name));
 function choose(master: string | null, code: string, value: string) {
-  const choice: UpgradeGroupChoice = value.startsWith('map:') ? { mode: 'map', groupId: Number(value.slice(4)) } : { mode: value as 'create' | 'skip' };
+  const choice: UpgradeGroupChoice = parseChoice(value);
   if (master === null) body.value = { ...body.value, groupMap: { ...(body.value.groupMap ?? {}), [code]: choice } };
   else {
     const all = body.value.masterGroupMap ?? {};

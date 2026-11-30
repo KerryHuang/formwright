@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useQuasar } from 'quasar';
+import { useQuery } from '@tanstack/vue-query';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -7,10 +8,11 @@ import {
 } from 'src/application/dynamic/queries/apps-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import AppDeleteDialog from 'src/presentation/dynamic/apps/AppDeleteDialog.vue';
+import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { notifyApiError } from 'src/presentation/dynamic/designer/api-error';
-import type { AppInfo, AppPackageSummary, OpenAppBody, OpenPreview } from 'src/services/api/dynamic-api';
+import { dynamicApi, type AppInfo, type AppPackageSummary, type GroupMap, type GroupSuggestion, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
 
@@ -63,25 +65,46 @@ async function onFile(ev: Event) {
 // ── 開啟 ──
 const opening = ref<AppPackageSummary | null>(null);
 const result = ref<OpenPreview | null>(null);
-// 預設照伺服器建議：找得到同名群組就對應，否則建立
-const groupMapOf = (groups: OpenPreview['groups']): OpenAppBody['groupMap'] => Object.fromEntries(groups.map((g) => [
-  g.code, g.suggestion === 'map' ? { mode: 'map' as const, groupId: g.suggestedGroupId } : { mode: g.suggestion },
-]));
+// 預設照伺服器建議：找得到同名群組就對應，否則建立；畫面上改選過的（#168）蓋過建議
+const suggested = (g: GroupSuggestion): GroupMap[string] => (g.suggestion === 'map' ? { mode: 'map', groupId: g.suggestedGroupId } : { mode: g.suggestion });
+const chosen = ref<{ groupMap: GroupMap; masters: Record<string, GroupMap> }>({ groupMap: {}, masters: {} });
+const groupMapOf = (groups: GroupSuggestion[], picked: GroupMap = {}): GroupMap =>
+  Object.fromEntries(groups.map((g) => [g.code, picked[g.code] ?? suggested(g)]));
 // 一起開啟的共用主檔各有自己的群組（如 steward），同樣照建議對應；不列就會被略過、沒人有主檔權限
 const mastersOf = (masters: OpenPreview['masters']): OpenAppBody['masters'] => {
   const opened = (masters ?? []).filter((m) => m.action === 'open' && m.groups.length);
-  return opened.length ? Object.fromEntries(opened.map((m) => [m.id, groupMapOf(m.groups)!])) : undefined;
+  return opened.length ? Object.fromEntries(opened.map((m) => [m.id, groupMapOf(m.groups, chosen.value.masters[m.id])])) : undefined;
 };
 const bodyOf = (r: OpenPreview): OpenAppBody => {
   const masters = mastersOf(r.masters);
-  return { groupMap: groupMapOf(r.groups), ...(masters ? { masters } : {}), locale: locale.value };
+  return { groupMap: groupMapOf(r.groups, chosen.value.groupMap), ...(masters ? { masters } : {}), locale: locale.value };
 };
+// 群組對應可改選（#168，比照更新頁）：對應現有群組（指定哪一個）、建立新群組、略過；改了就帶新的對應重新預覽
+const adminGroups = useQuery({ queryKey: ['admin-groups'], queryFn: dynamicApi.getAdminGroups, enabled: computed(() => !!opening.value) });
+const groupOptions = computed(() => groupChoiceOptions(adminGroups.data.value ?? [],
+  { mapTo: t('apps.group.map'), create: t('apps.group.create'), skip: t('apps.group.skip') }, name));
+const currentChoice = (g: GroupSuggestion, master: string | null) =>
+  choiceValue((master === null ? chosen.value.groupMap : chosen.value.masters[master] ?? {})[g.code] ?? suggested(g));
+function choose(master: string | null, code: string, value: string) {
+  const c = chosen.value;
+  chosen.value = master === null
+    ? { ...c, groupMap: { ...c.groupMap, [code]: parseChoice(value) } }
+    : { ...c, masters: { ...c.masters, [master]: { ...(c.masters[master] ?? {}), [code]: parseChoice(value) } } };
+  const p = opening.value;
+  const r = result.value;
+  if (!p || !r) return;
+  preview.mutate({ id: p.id, body: bodyOf(r) }, {
+    onSuccess: (x) => { if (opening.value?.id === p.id) result.value = x; },
+    onError: (e) => fail(e, t('apps.previewFailed')),
+  });
+}
 const openBody = computed<OpenAppBody>(() => (result.value ? bodyOf(result.value) : { groupMap: {}, locale: locale.value }));
 const masterGroups = computed(() => (result.value?.masters ?? []).filter((m) => m.action === 'open' && m.groups.length));
 
 function startOpen(p: AppPackageSummary) {
   opening.value = p;
   result.value = null;
+  chosen.value = { groupMap: {}, masters: {} };
   const failed = (e: unknown) => { opening.value = null; fail(e, t('apps.previewFailed')); };
   // 第一次不帶對應只為取得建議；警告要以「套用建議後」的結果為準，所以再預覽一次
   preview.mutate({ id: p.id, body: { locale: locale.value } }, {
@@ -199,13 +222,24 @@ const reopen = (key: string) => reopenApp.mutate(key, {
             <template v-else>
               <p>{{ t('apps.openHint') }}</p>
               <p v-if="opening?.kind === 'template'" data-testid="open-template-hint">{{ t('apps.template.openHint') }}</p>
-              <ul v-if="result.groups.length" data-testid="open-groups">
-                <li v-for="g in result.groups" :key="g.code">{{ name(g.name) }}：{{ t(`apps.group.${g.suggestion}`) }}</li>
-              </ul>
-              <div v-for="m in masterGroups" :key="m.id" data-testid="open-masters">
-                <div class="text-caption text-muted">{{ t('apps.masterGroups', { name: name(m.name) }) }}</div>
-                <ul><li v-for="g in m.groups" :key="g.code">{{ name(g.name) }}：{{ t(`apps.group.${g.suggestion}`) }}</li></ul>
+            </template>
+            <!-- 群組對應在被擋下時也列出：撞名等原因要在這裡改選才能解（#168） -->
+            <div v-if="result.groups.length" class="q-mb-sm" data-testid="open-groups">
+              <div v-for="g in result.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
+                <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
+                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, null)"
+                  :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
               </div>
+            </div>
+            <div v-for="m in masterGroups" :key="m.id" class="q-mb-sm" data-testid="open-masters">
+              <div class="text-caption text-muted">{{ t('apps.masterGroups', { name: name(m.name) }) }}</div>
+              <div v-for="g in m.groups" :key="g.code" class="row items-center q-col-gutter-sm q-mb-xs" data-testid="open-group">
+                <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
+                <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, m.id)"
+                  :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-master-group-choice" @update:model-value="(v: string) => choose(m.id, g.code, v)" />
+              </div>
+            </div>
+            <template v-if="!blockers.length">
               <q-expansion-item v-if="result.aiExcludedFields?.length" dense data-testid="open-ai-excluded"
                 :label="t('apps.aiExcluded', { n: result.aiExcludedFields.length })">
                 <ul><li v-for="f in result.aiExcludedFields" :key="f.field">{{ t('apps.aiExcludedItem', { module: name(f.module), field: name(f.label) }) }}</li></ul>
@@ -215,7 +249,7 @@ const reopen = (key: string) => reopenApp.mutate(key, {
           </q-card-section>
           <q-card-actions align="right">
             <q-btn flat no-caps :label="t('dynamic.cancel')" @click="opening = null" />
-            <q-btn color="primary" no-caps :label="t('apps.open')" :disable="!result?.canOpen" :loading="openApp.isPending.value" data-testid="open-confirm" @click="confirmOpen" />
+            <q-btn color="primary" no-caps :label="t('apps.open')" :disable="!result?.canOpen || preview.isPending.value" :loading="openApp.isPending.value" data-testid="open-confirm" @click="confirmOpen" />
           </q-card-actions>
         </q-card>
       </q-dialog>
