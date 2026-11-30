@@ -79,7 +79,7 @@ public class MesMigrationEquivalenceTests
     // 客戶擴充模組移除（s2d-1f，共用主檔設計 §11.2）：欄位變 MES 在往來對象上的貢獻欄位，或併入往來對象的基本欄位（舊代號 → 基本欄位代號）
     private const string MovedToMaster = "customer";
     private static readonly Dictionary<string, string> MergedIntoBaseFields =
-        new() { ["paymentTerms"] = "salesPaymentTerms", ["accountRep"] = "owner", ["email"] = "email", ["phone"] = "phone" };
+        new() { ["paymentTerms"] = "salesPaymentTerms", ["accountRep"] = "owner", ["email"] = "email", ["phone"] = "phone", ["website"] = "website" };
     // 設備從核心實體的擴充模組改為共用主檔設備（pb4 D-03、D-04）：保養欄位是設備保養的貢獻，逐一比對
     private const string MovedToEquipmentMaster = "equipment";
     // 舊範本沒有分區、選單歸到「自訂功能」的模組，套件補上分區：只比對期望的新值
@@ -237,7 +237,7 @@ public class MesMigrationEquivalenceTests
     private static void CustomerFields_AreContributedOrMergedIntoThePartner(JsonObject old)
     {
         Mes["modules"]!.AsArray().Should().NotContain(m => (string)m!["code"]! == MovedToMaster, "客戶擴充模組已移除");
-        // pb2：信用等級、網站改由銷售貢獻；pb4 D-12b：生產只帶權限的往來對象貢獻也拿掉
+        // pb2：信用等級改由銷售貢獻；網站 #161 起併入基本欄位；pb4 D-12b：生產只帶權限的往來對象貢獻也拿掉
         Mes["contributions"]!.AsArray().Should().NotContain(c => (string)c!["master"]! == "partner");
         var contribution = Sales["contributions"]!.AsArray().Select(c => c!).Single(c => (string)c["master"]! == "partner");
         var contributed = contribution["fields"]!.AsArray().ToDictionary(f => (string)f!["code"]!);
@@ -256,7 +256,7 @@ public class MesMigrationEquivalenceTests
             foreach (var prop in new[] { "type", "label", "config", "options" })
                 Same(oldField[prop], nowField[prop]).Should().BeTrue($"貢獻欄位 {fieldCode}.{prop}");
         }
-        contributed.Keys.Should().BeEquivalentTo(["creditLevel", "website"]);
+        contributed.Keys.Should().BeEquivalentTo(["creditLevel"]);
     }
 
     private static void CareFields_AreContributedToTheEquipmentMaster(JsonObject old)

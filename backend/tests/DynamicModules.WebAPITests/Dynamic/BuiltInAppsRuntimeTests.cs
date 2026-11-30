@@ -35,7 +35,7 @@ public class BuiltInAppsRuntimeTests : IDisposable
 
     private Task OpenCrmAsync() => _rig.OpenOkAsync("crm", CrmNewGroups);
 
-    /// <summary>銷售（pb2 起信用等級、網站由它貢獻）的業務對到 sales（sales01）。</summary>
+    /// <summary>銷售（pb2 起信用等級由它貢獻）的業務對到 sales（sales01）。</summary>
     private Task OpenSalesAsync() => _rig.OpenOkAsync("sales", Map(("sales", "sales")));
 
     private async Task<InventoryRig> OpenInventoryAsync() => await InventoryRig.OpenAsync(_rig.Admin, assignMembers: false, groupMap: Map(
@@ -87,9 +87,11 @@ public class BuiltInAppsRuntimeTests : IDisposable
         await OpenInventoryAsync();
         var (k, _) = await PartnerSchemaAsync();
         var id = await FullPartnerAsync();
+        (await PutPartnerAsync(_rig.Admin, id, new() { [k["網站"]] = "https://example.test" })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var buyer = await ValuesSeenAsync(_rig.App.AsUser(Buyer), id);
-        buyer.Should().Contain(k["名稱"]).And.NotContain([k["產業"], k["信用等級"], k["網站"]], "採購看不到客戶開發的產業與銷售的信用等級");
+        buyer.Should().Contain(k["名稱"]).And.NotContain([k["產業"], k["信用等級"]], "採購看不到客戶開發的產業與銷售的信用等級");
+        buyer.Should().Contain(k["網站"], "網站是基本欄位（#161）");
 
         var sales = await ValuesSeenAsync(_rig.App.AsUser(MesSales), id);
         sales.Should().Contain([k["名稱"], k["信用等級"]]).And.NotContain(k["產業"], "銷售業務看不到客戶開發的產業");
@@ -316,11 +318,11 @@ public class BuiltInAppsRuntimeTests : IDisposable
         var (k, _) = await PartnerSchemaAsync();
         var id = await FullPartnerAsync();
         (await PutPartnerAsync(_rig.Admin, id, new() { [k["網站"]] = "https://example.test" })).StatusCode.Should().Be(HttpStatusCode.OK);
-        var restricted = new[] { k["信用等級"], k["網站"] };
+        var restricted = new[] { k["信用等級"] };
         (await ValuesSeenAsync(_rig.Admin, id)).Should().Contain(restricted, "對照：值確實存在");
         var sales = _rig.App.AsUser(MesSales);
 
-        (await ValuesSeenAsync(sales, id)).Should().Contain([k["名稱"], k["產業"]]).And.NotContain(restricted);
+        (await ValuesSeenAsync(sales, id)).Should().Contain([k["名稱"], k["產業"], k["網站"]]).And.NotContain(restricted);
 
         var schema = await JsonOf(await sales.GetAsync($"{Base}/modules/{Partner}/schema"));
         schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())

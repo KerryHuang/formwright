@@ -36,7 +36,7 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
         equipment.Select(r => DemoGeneratedFixture.Text(r, no)).Should().BeEquivalentTo(Enumerable.Range(1, 12).Select(i => $"EQ-{i:0000}"));
         equipment.Should().OnlyContain(r => r.HostKey == null);
 
-        // MES 的客戶是共用主檔往來對象（s2d-1f），信用等級與網站是 MES 貢獻的欄位
+        // MES 的客戶是共用主檔往來對象（s2d-1f），信用等級是銷售貢獻的欄位、網站是基本欄位
         const string partner = "master-partner";
         var credit = await fx.Key(partner, "信用等級");
         var site = await fx.Key(partner, "網站");
@@ -44,6 +44,12 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
         customers.Should().HaveCount(8);
         customers.Select(c => DemoGeneratedFixture.Text(c, credit)).Distinct().Should().HaveCount(3);
         customers.Select(c => DemoGeneratedFixture.Text(c, site)).Should().OnlyHaveUniqueItems().And.OnlyContain(s => s!.EndsWith(".example.com"));
+        // 供應商也有網站（#161）；採購付款條件只有主檔情境替供應商填
+        var terms = await fx.Key(partner, "採購付款條件");
+        var suppliers = (await fx.Records(partner)).Where(p => DemoGeneratedFixture.Text(p, terms) is not null).ToList();
+        suppliers.Should().NotBeEmpty();
+        suppliers.Select(s => DemoGeneratedFixture.Text(s, site)).Should().OnlyHaveUniqueItems()
+            .And.OnlyContain(s => s != null && s.EndsWith(".example.com"));
         var name = await fx.Key(partner, "名稱");
         customers.Select(c => DemoGeneratedFixture.Text(c, name)).Should().Contain(["嵐岳精密", "晨曦機械"], "MES 自己的客戶沿用原本的虛構名稱，另外有與 CRM 共用的公司");
     }

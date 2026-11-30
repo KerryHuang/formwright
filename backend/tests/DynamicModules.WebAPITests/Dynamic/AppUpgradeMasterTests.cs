@@ -865,6 +865,79 @@ public class AppUpgradeMasterTests
         rig.Db(db => db.Set<Field>().Single(f => f.Id == rig.FieldId("ux", "memo.org")).Config.Fill!.Map.Select(m => m.From)).Should().Contain(faxField);
     }
 
+    /// <summary>
+    /// PWB-09（#161）：網站從銷售的貢獻升成往來對象基本欄位。舊版（partner 1.0.1、sales 1.2.0）升上來，
+    /// 基本欄位新增網站；銷售原本那個「網站」照「只新增不刪除」列成新版移除、不能勾、套用後保留。
+    /// </summary>
+    [Fact]
+    public async Task WebsiteMovedFromSalesToThePartner_PWB09()
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
+        WebsiteContributedBySales(rig);
+
+        var preview = await PreviewAsync(rig, "sales");
+        preview.GetProperty("toVersion").GetString().Should().Be("1.3.0");
+        var master = MasterOf(preview);
+        (master.GetProperty("fromVersion").GetString(), master.GetProperty("toVersion").GetString()).Should().Be(("1.0.1", "1.1.0"));
+        Category(master, "field:partner.website").Should().Be("added");
+        Category(preview, "field:partner/partner.website").Should().Be("removedInNew");
+
+        static string[] Applicable(JsonElement section) => section.GetProperty("items").EnumerateArray()
+            .Where(i => i.GetProperty("applicable").GetBoolean()).Select(i => i.GetProperty("id").GetString()!).ToArray();
+        var res = await ApplyAsync(rig, preview, Applicable(preview),
+            new Dictionary<string, string[]> { ["partner"] = Applicable(master) }, "sales");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + rig.LastError());
+
+        var blocks = rig.Blocks(Partner);
+        blocks.Select(b => b.Block).Should().Equal("基本資料", "銷售");
+        blocks[0].Fields.Should().Contain("網站:Url:Active");
+        blocks[1].Fields.Should().BeEquivalentTo(["信用等級:Enum:Active", "網站:Url:Active"], "新版移除的欄位只列出、不刪（套件更新設計 Q4）");
+        rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion).Should().Be("1.1.0");
+        rig.Db(db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.3.0");
+        await rig.AssertIntegrityAsync();
+    }
+
+    /// <summary>剛開啟的銷售改回舊版樣子：網站欄位搬進銷售區塊、改記在銷售名下，兩份基準與版號跟著改回。</summary>
+    private static void WebsiteContributedBySales(SharedMasterRig rig) => rig.Db(db =>
+    {
+        var partner = db.Set<App>().Single(a => a.Key == "partner");
+        var sales = db.Set<App>().Single(a => a.Key == "sales");
+        var binding = db.Set<AppField>().Single(f => f.AppId == partner.Id && f.Name == "partner.website");
+        var fieldId = binding.FieldId;
+        var creditId = db.Set<AppField>().Single(f => f.AppId == sales.Id && f.Name == "partner/partner.creditLevel").FieldId;
+        db.Set<AppField>().Remove(binding);
+        db.Set<AppField>().Add(new AppField { AppId = sales.Id, Name = "partner/partner.website", FieldId = fieldId });
+        db.Set<Field>().Single(f => f.Id == fieldId).BlockId = db.Set<Field>().Single(f => f.Id == creditId).BlockId;
+
+        void Rewrite(App app, string version, Action<JsonNode> edit)
+        {
+            app.PackageVersion = version;
+            var baseline = db.Set<AppBaseline>().Single(b => b.AppId == app.Id);
+            var node = JsonNode.Parse(baseline.PackageJson)!;
+            node["manifest"]!["version"] = version;
+            edit(node);
+            baseline.PackageJson = node.ToJsonString();
+        }
+
+        JsonNode? website = null;
+        Rewrite(partner, "1.0.1", p =>
+        {
+            var fields = p["modules"]![0]!["blocks"]![0]!["fields"]!.AsArray();
+            website = fields.Single(f => (string?)f!["code"] == "website");
+            fields.Remove(website);
+        });
+        Rewrite(sales, "1.2.0", p =>
+        {
+            var contribution = p["contributions"]!.AsArray().Single(c => (string?)c!["master"] == "partner")!;
+            contribution["fields"]!.AsArray().Add(website!.DeepClone());
+            contribution["fieldAccess"]!.AsArray().Add(new JsonObject
+            {
+                ["field"] = "partner/partner.website", ["group"] = "viewer", ["access"] = "hidden"
+            });
+        });
+    });
+
     /// <summary>主檔的版號、匯入副本的版號都改小，內建目錄版就是新版（同 BuiltInMasterRoundTripTests 的做法）。</summary>
     private static void MakeMasterOlder(SharedMasterRig rig) => rig.Db(db =>
     {

@@ -30,7 +30,7 @@ public class BuiltInMasterPackagesTests
         p.Groups.Select(g => g.Code).Should().Equal("steward");
         var m = p.Modules.Should().ContainSingle().Which;
         (m.Code, m.Key, m.Extensible, m.TitleField).Should().Be(("partner", "master-partner", true, "name"));
-        Fields(m).Should().Equal("no:autonumber", "name:text", "role:enum", "taxid:text", "phone:phone", "email:email", "address:text",
+        Fields(m).Should().Equal("no:autonumber", "name:text", "role:enum", "taxid:text", "phone:phone", "email:email", "website:url", "address:text",
             "owner:user", "salespaymentterms:text", "purchasepaymentterms:text", "active:boolean");
         Field(m, "role").Options.Select(o => o.Code).Should().Equal("customer", "supplier", "both");
         Field(m, "role").Config.TryGetProperty("required", out _).Should().BeFalse("角色可以空白，轉換時由固定值補上");
@@ -81,7 +81,7 @@ public class BuiltInMasterPackagesTests
         contact.FormatVersion.Should().Be(7);
         contact.Modules.Single(m => m.Code == "contact").TasksEnabled.Should().BeFalse();
         contact.Modules.Single(m => m.Code == "employment").TasksEnabled.Should().BeNull();
-        Package("partner").Manifest.Version.Should().Be("1.0.1", "格式 7 只改格式不升版；區塊預設 4 欄時升 1.0.1；只改描述不升版（#139）");
+        Package("partner").Manifest.Version.Should().Be("1.1.0", "格式 7 只改格式不升版；區塊預設 4 欄時升 1.0.1；只改描述不升版（#139）；網站升基本欄位升 1.1.0（#161）");
         var item = Package("item");
         (item.FormatVersion, item.Manifest.Version).Should().Be((7, "1.0.0"));
         item.Modules.Should().OnlyContain(m => m.TasksEnabled == false);
@@ -196,7 +196,7 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.1.0");
-        Package("sales").Manifest.Version.Should().Be("1.2.0");
+        Package("sales").Manifest.Version.Should().Be("1.3.0");
         Package("purchase").Manifest.Version.Should().Be("1.0.0");
         Package("inventory").Manifest.Version.Should().Be("2.0.0");
         Package("production").Manifest.Version.Should().Be("2.2.0");

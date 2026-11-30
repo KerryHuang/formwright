@@ -88,7 +88,7 @@ public class MesPackageTests
     [Fact]
     public void Customers_AreThePartnerMaster_NotAnExtensionOfACoreEntity()
     {
-        // s2d-1f（共用主檔設計 §11.2）：客戶改用往來對象。pb2 起報價、訂單在銷售積木包，信用等級與網站改由銷售貢獻；
+        // s2d-1f（共用主檔設計 §11.2）：客戶改用往來對象。pb2 起報價、訂單在銷售積木包，信用等級改由銷售貢獻（網站 #161 起是往來對象基本欄位）；
         // pb3 起出貨單只在庫存（D-08）；pb4 D-12b 起生產沒有欄位參照往來對象，依賴與只帶權限的貢獻都拿掉
         var p = Package.Value;
         var builtIns = AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns;
@@ -110,7 +110,9 @@ public class MesPackageTests
         p.Contributions.Should().NotContain(c => c.Master == "partner");
 
         var salesContribution = sales.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
-        salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "website:Url");
+        salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum");
+        salesContribution.FieldAccess!.Select(a => $"{a.Field}:{a.Group}:{a.Access}".ToLowerInvariant())
+            .Should().Equal(["partner/partner.creditlevel:viewer:hidden"], "網站是公司公開資訊，不對銷售查詢隱藏（#161）");
         salesContribution.Fields[0].Options.Select(o => o.Code).Should().Equal("a", "b", "c");
     }
 }

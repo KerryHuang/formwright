@@ -8,7 +8,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// <see cref="DemoPlan.Records"/> 的 <see cref="PartnerModule"/>、<see cref="ContactModule"/>、<see cref="ItemModule"/> 引用
 /// （公司用 <see cref="ForApp"/>、品項用 <see cref="ItemsForApp"/> 挑自己的那幾筆，指定某一項品項時用 <see cref="ItemByNo"/>）。
 /// 只建立當下已開啟、而且已改用主檔的應用程式需要的公司、角色與品項（<see cref="Needs"/>）；沒有任何應用程式需要時什麼都不建。
-/// 公司、人名、電話、Email 全是虛構（Email 一律 example.com），公司名稱沿用各情境原本的虛構名稱。
+/// 公司、人名、電話、Email、網站全是虛構（Email 與網站一律 example.com），公司名稱沿用各情境原本的虛構名稱。
 /// </summary>
 public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemoScenario
 {
@@ -190,7 +190,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
                 var m = ctx.Masters!;
                 var values = m.Values(PartnerSymbol,
                     ("name", name), ("role", m.Opt(PartnerSymbol, role)), ("taxId", $"{90000000 + n * 1371:00000000}"),
-                    ("phone", $"02-5550-{1000 + n * 37:0000}"), ("email", $"service{n + 1}@example.com"),
+                    ("phone", $"02-5550-{1000 + n * 37:0000}"), ("email", $"service{n + 1}@example.com"), ("website", $"https://p{n + 1:000}.example.com"),
                     ("address", $"示範市中山路 {100 + n * 8} 號"), ("owner", owner), ("active", true));
                 if (role != "supplier") values[m.Key($"{PartnerSymbol}.salesPaymentTerms")] = Json(n % 2 == 0 ? "月結 30 天" : "月結 60 天");
                 if (role != "customer") values[m.Key($"{PartnerSymbol}.purchasePaymentTerms")] = Json(n % 2 == 0 ? "月結 30 天" : "月結 60 天");

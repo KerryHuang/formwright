@@ -78,7 +78,7 @@ public class BuiltInAppsMasterTests
     [Fact]
     public async Task ShopFloorGroups_NoLongerReadThePartnerThroughProduction_SalesSeesCreditLevelAndWebsite()
     {
-        // 信用等級、網站只給業務（pb2 起由銷售貢獻）；pb4 D-12b 起生產不再替往來對象授權，只在生產群組的現場讀不到往來對象
+        // 信用等級只給業務（pb2 起由銷售貢獻）；pb4 D-12b 起生產不再替往來對象授權，只在生產群組的現場讀不到往來對象
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("production", new
         {
@@ -249,11 +249,148 @@ public class BuiltInAppsMasterTests
         var partner = rig.Blocks(Partner);
         partner.Select(b => b.Block).Should().Equal(["基本資料", "客戶開發", "銷售"], "基本區塊在前，貢獻區塊依應用程式 id（crm、sales）排序；生產、庫存沒有欄位，不成區塊");
         partner[0].Fields.Should().Equal("編號:AutoNumber:Active", "名稱:Text:Active", "角色:Enum:Active", "統一編號:Text:Active", "電話:Phone:Active",
-            "Email:Email:Active", "地址:Text:Active", "負責人:User:Active", "銷售付款條件:Text:Active", "採購付款條件:Text:Active", "啟用:Boolean:Active");
+            "Email:Email:Active", "網站:Url:Active", "地址:Text:Active", "負責人:User:Active", "銷售付款條件:Text:Active", "採購付款條件:Text:Active", "啟用:Boolean:Active");
         partner[1].Fields.Should().Equal("產業:Enum:Active", "來源潛在客戶:Reference:Active");
-        partner[2].Fields.Should().Equal("信用等級:Enum:Active", "網站:Url:Active");
+        partner[2].Fields.Should().Equal("信用等級:Enum:Active");
         rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("客戶開發與銷售對聯絡人只授予權限");
         rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(4, "往來對象、聯絡人、品項、送貨地址");
+    }
+}
+
+/// <summary>往來對象「網站」是基本欄位（#161，PWB-02～04、07、08）。</summary>
+public class PartnerWebsiteTests
+{
+    private const string Partner = BuiltInMasterTests.Partner;
+
+    private static readonly object NoGroups = new { groupMap = new Dictionary<string, object>() };
+
+    private static object MapTo(SharedMasterRig rig, string code, string groupKey) =>
+        new { groupMap = new Dictionary<string, object> { [code] = new { mode = "map", groupId = rig.GroupId(groupKey) } } };
+
+    private static async Task<(Dictionary<string, string> Keys, JsonElement[] Fields)> SchemaAsync(HttpClient c)
+    {
+        var module = await JsonOf(await c.GetAsync($"{Base}/modules/{Partner}"));
+        var fields = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToArray();
+        return (fields.ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("key").GetString()!), fields);
+    }
+
+    private static async Task<HttpResponseMessage> PutAsync(HttpClient c, long id, string key, string? value)
+    {
+        var current = await JsonOf(await c.GetAsync($"{Base}/records/{id}"));
+        return await c.PutAsJsonAsync($"{Base}/records/{id}",
+            new { values = new Dictionary<string, object?> { [key] = value }, rowVersion = current.GetProperty("rowVersion").GetString() });
+    }
+
+    private static async Task<string?> ValueAsync(HttpClient c, long id, string key)
+    {
+        var values = (await JsonOf(await c.GetAsync($"{Base}/records/{id}"))).GetProperty("values");
+        return values.TryGetProperty(key, out var v) ? v.GetString() : null;
+    }
+
+    [Fact]
+    public async Task OnlyPurchase_TheBuyerFillsASupplierWebsite_PWB02()
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("purchase", MapTo(rig, "buyer", "purchasing"));
+
+        var block = rig.Blocks(Partner).Should().ContainSingle().Which;
+        block.Block.Should().Be("基本資料");
+        block.Fields.SkipWhile(f => f != "Email:Email:Active").Skip(1).First().Should().Be("網站:Url:Active");
+
+        var (k, fields) = await SchemaAsync(rig.Admin);
+        var supplier = fields.Single(f => f.GetProperty("key").GetString() == k["角色"]).GetProperty("options").EnumerateArray()
+            .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "供應商").GetProperty("value").GetString()!;
+        var buyer = rig.App.AsUser("buyer01");
+        var res = await buyer.PostAsJsonAsync($"{Base}/modules/{Partner}/records", new
+        {
+            values = new Dictionary<string, object> { [k["名稱"]] = "青嶂五金", [k["角色"]] = supplier, [k["網站"]] = "https://supplier.example.com" }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var id = (await JsonOf(res)).GetProperty("id").GetInt64();
+
+        (await ValueAsync(buyer, id, k["網站"])).Should().Be("https://supplier.example.com");
+    }
+
+    [Fact]
+    public async Task OnlyCrm_TheSalesRepFillsTheWebsite_PWB03()
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("crm", MapTo(rig, "sales", "sales"));
+        rig.Blocks(Partner).Select(b => b.Block).Should().Equal("基本資料", "客戶開發");
+        rig.Blocks(Partner)[0].Fields.Should().Contain("網站:Url:Active");
+        var (k, _) = await SchemaAsync(rig.Admin);
+        var id = await PartnerAsync(rig.Admin, "晨曦機械");
+        var sales = rig.App.AsUser("sales01");
+
+        var res = await PutAsync(sales, id, k["網站"], "https://customer.example.com");
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await ValueAsync(sales, id, k["網站"])).Should().Be("https://customer.example.com");
+    }
+
+    [Fact]
+    public async Task Website_MustStartWithHttp_PWB04()
+    {
+        using var rig = new SharedMasterRig();
+        await rig.OpenOkAsync("sales", NoGroups);
+        var (k, _) = await SchemaAsync(rig.Admin);
+        var id = await PartnerAsync(rig.Admin, "晨曦機械");
+
+        foreach (var bad in new[] { "www.example.com", "ftp://example.com" })
+        {
+            var res = await PutAsync(rig.Admin, id, k["網站"], bad);
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+            using var doc = JsonDocument.Parse(body);
+            var error = doc.RootElement.GetProperty("errors").EnumerateObject().Should().ContainSingle().Which;
+            error.Name.Should().Contain(k["網站"]);
+            error.Value[0].GetString().Should().Be("網址必須以 http:// 或 https:// 開頭", bad);
+        }
+
+        var english = rig.App.AsUser();
+        english.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        (await (await PutAsync(english, id, k["網站"], "www.example.com")).Content.ReadAsStringAsync())
+            .Should().Contain("The URL must start with http:// or https://");
+
+        // 清空欄位時前端送 null
+        foreach (var good in new[] { null, "https://www.example.com" })
+        {
+            var res = await PutAsync(rig.Admin, id, k["網站"], good);
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task NoPackagesOpened_ThereIsNoPartnerModule_PWB07()
+    {
+        using var rig = new SharedMasterRig();
+
+        (await rig.Admin.GetAsync($"{SharedMasterRig.Apps}/packages")).StatusCode.Should().Be(HttpStatusCode.OK);
+        rig.StatusOf("partner").Should().BeNull();
+        var modules = await rig.Admin.GetAsync($"{Base}/modules");
+        modules.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await modules.Content.ReadAsStringAsync()).Should().NotContain(Partner);
+    }
+
+    [Fact]
+    public async Task Export_TheWebsiteBelongsToTheMaster_NotToSales_PWB08()
+    {
+        using var rig = new SharedMasterRig();
+        // 銷售的三個群組都要建：沒對應到群組的欄位權限不會出現在匯出檔
+        await rig.OpenOkAsync("sales", CrmMasterTests.SalesBody);
+        var (k, _) = await SchemaAsync(rig.Admin);
+        var id = await PartnerAsync(rig.Admin, "晨曦機械");
+        (await PutAsync(rig.Admin, id, k["網站"], "https://www.example.com")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var (master, _) = await rig.ExportAsync("partner");
+        var main = master.GetProperty("modules")[0].GetProperty("blocks")[0].GetProperty("fields").EnumerateArray();
+        main.Where(f => f.GetProperty("type").GetString() == "url").Select(f => f.GetProperty("code").GetString()).Should().Equal("website");
+
+        var (sales, _) = await rig.ExportAsync("sales");
+        var contribution = sales.GetProperty("contributions").EnumerateArray().Single(c => c.GetProperty("master").GetString() == "partner");
+        contribution.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString()).Should().Equal("creditLevel");
+        contribution.GetProperty("fieldAccess").EnumerateArray().Select(a => a.GetProperty("field").GetString())
+            .Should().Equal("partner/partner.creditLevel");
     }
 }
 

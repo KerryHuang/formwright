@@ -267,6 +267,6 @@ public class SalesPackageTests : IDisposable
 
         blocks.Select(b => b.GetProperty("label").GetProperty("zh-TW").GetString()).Should().Equal("基本資料", "客戶開發", "銷售");
         blocks[^1].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString())
-            .Should().BeEquivalentTo(["信用等級", "網站"]);
+            .Should().Equal("信用等級");
     }
 }

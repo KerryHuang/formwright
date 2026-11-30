@@ -17,7 +17,7 @@ public class Pb1PackagesTests
     [Theory]
     [InlineData("crm", "2.1.0", new string[0])]
     [InlineData("design-case", "1.0.0", new[] { "design-case.cancelled" })]
-    [InlineData("sales", "1.2.0", new[] { "order.cancelled" })]
+    [InlineData("sales", "1.3.0", new[] { "order.cancelled" })]
     [InlineData("purchase", "1.0.0", new[] { "po.cancelled" })]
     [InlineData("inventory", "2.0.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
     [InlineData("production", "2.2.0", new[] { "workorder.cancelled" })]

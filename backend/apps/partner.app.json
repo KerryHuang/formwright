@@ -4,7 +4,7 @@
   "manifest": {
     "id": "partner",
     "kind": "master",
-    "version": "1.0.1",
+    "version": "1.1.0",
     "name": {
       "zh-TW": "往來對象",
       "en-US": "Business partners",
@@ -167,6 +167,17 @@
                 "en-US": "Email",
                 "th": "อีเมล",
                 "vi": "Email"
+              },
+              "config": {}
+            },
+            {
+              "code": "website",
+              "type": "url",
+              "label": {
+                "zh-TW": "網站",
+                "en-US": "Website",
+                "th": "เว็บไซต์",
+                "vi": "Trang web"
               },
               "config": {}
             },
