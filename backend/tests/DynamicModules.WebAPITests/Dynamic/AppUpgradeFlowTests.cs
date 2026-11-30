@@ -308,6 +308,54 @@ public partial class AppUpgradeFlowTests : IDisposable
         Step(definition).Name.Resolve("zh-TW").Should().Be("主管核准");
     }
 
+    /// <summary>#98 S4（A65 後一格）：新轉移的群組在開啟時全部被略過：預覽不列、套用不建，warnings 說明，不是 400。</summary>
+    [Fact]
+    public async Task A65_NewTransitionWithAllGroupsSkipped_NotBuilt_Warned()
+    {
+        await OpenAsync(skipWh: true);
+        await NewVersionAsync(p =>
+        {
+            Wf(p)["transitions"]!.AsArray().Add(JsonNode.Parse("""{ "from": "check", "to": "returned", "groups": ["wh"] }"""));
+            Flow(p, "uf-win")["stages"]![0]!["name"] = new JsonObject { ["zh-TW"] = "主管核准" };
+        });
+        var preview = await PreviewAsync();
+        preview.GetProperty("items").EnumerateArray().Should().NotContain(i => i.GetProperty("id").GetString() == "transition:deal:check>returned");
+
+        var res = await ApplyAsync(preview, Defaults(preview));
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+        (await JsonOf(res)).GetProperty("warnings").EnumerateArray().Select(w => w.GetString())
+            .Should().ContainSingle(w => w!.Contains("check → returned") && w.Contains("已略過這條轉移"));
+        WorkflowOf().Transitions.Should().NotContain(t => t.From == Option("check") && t.To == Option("returned"));
+    }
+
+    /// <summary>#98 S6：同一目標的兩個入口這次都取消需簽核：彼此列進 dependsOn，候選照閉包判斷，不會各自被擋成 workflowInvalid。</summary>
+    [Fact]
+    public async Task ApprovalRemovedFromBothEntries_ApplicableTogether()
+    {
+        await OpenAsync(BothEntriesNeedApproval);
+        await NewVersionAsync(p =>
+        {
+            Transition(p, "draft", "sent").Remove("approval");
+            Transition(p, "review", "sent").Remove("approval");
+        }, BothEntriesNeedApproval);
+        var preview = await PreviewAsync();
+        foreach (var (id, other) in new[] { ("transition:deal:draft>sent", "transition:deal:review>sent"), ("transition:deal:review>sent", "transition:deal:draft>sent") })
+        {
+            var item = Item(preview, id);
+            Reason(item).Should().BeNull(item.ToString());
+            item.GetProperty("applicable").GetBoolean().Should().BeTrue(item.ToString());
+            DependsOn(item).Should().Contain(other);
+        }
+
+        var one = await ApplyAsync(preview, ["transition:deal:draft>sent"]);
+        one.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await one.Content.ReadAsStringAsync()).Should().Contain("transition:deal:review>sent");
+
+        await ApplyOkAsync(preview, Defaults(preview));
+        WorkflowOf().RequiresApproval(Option("draft"), Option("sent")).Should().BeFalse();
+        WorkflowOf().RequiresApproval(Option("review"), Option("sent")).Should().BeFalse();
+    }
+
     // ---- A55、A72、A31、§22.2 ----
 
     [Fact]

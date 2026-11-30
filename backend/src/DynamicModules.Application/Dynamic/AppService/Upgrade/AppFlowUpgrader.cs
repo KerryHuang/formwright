@@ -39,6 +39,12 @@ public sealed class AppFlowUpgrader(
         var newModuleWorkflows = n.Workflows.Where(w => newModules.Contains(w.Module)).ToList();
         // 新模組的分錄設定隨模組一起裝、不另列（§9.6.2 分錄）
         var newModuleLedgers = n.Ledgers.Where(l => newModules.Contains(l.Module)).ToList();
+        // 既有狀態機的新轉移、群組全部對到略過：同開啟的 fail closed 不建（預覽不列），套用時在 warnings 說明（A65、#98 S4）。
+        // 這次才有狀態機的模組由下面存檔那一趟警告
+        foreach (var w in n.Workflows.Where(w => !newModules.Contains(w.Module) && ctx.C.ContainsKey($"workflow:{w.Module}")))
+            warnings.AddRange(w.Transitions
+                .Where(t => AppFlowInstaller.TransitionSkipped(t, groupIds.ContainsKey) && !ctx.C.ContainsKey($"transition:{w.Module}:{t.From}>{t.To}"))
+                .Select(t => AppMessages.TransitionSkippedAll(w.Module, t.From, t.To)));
         if (picked.Count == 0 && newModuleWorkflows.Count == 0 && newModuleLedgers.Count == 0) return null;
         bool IsNew(UpgradeItemResponse i) => !ctx.C.ContainsKey(i.Id);
         HashSet<string> NewCodes(string section) =>

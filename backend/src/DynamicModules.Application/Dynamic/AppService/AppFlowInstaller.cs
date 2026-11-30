@@ -74,10 +74,14 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         var passes = new List<WorkflowPass>();
         foreach (var w in p.Workflows)
         {
-            if (!ids.FieldIds.TryGetValue(Qualify(w.Module, w.StatusField), out var statusId)
-                || w.States.Any(s => !ids.OptionIds.ContainsKey($"{w.Module}.{s.Option}")))
+            var hasStatus = ids.FieldIds.TryGetValue(Qualify(w.Module, w.StatusField), out var statusId);
+            var missingOptions = w.States.Select(s => $"{w.Module}.{s.Option}").Where(o => !ids.OptionIds.ContainsKey(o)).ToList();
+            if (!hasStatus || missingOptions.Count > 0)
             {
-                if (strict) return (Missing($"workflow:{w.Module}", AppMessages.UpgradeStrictMissing(w.StatusField)), passes);
+                // 缺哪一項就指哪一項：欄位在、狀態選項缺時指選項（#98）
+                if (strict)
+                    return (Missing($"workflow:{w.Module}",
+                        AppMessages.UpgradeStrictMissing(hasStatus ? string.Join("、", missingOptions) : w.StatusField)), passes);
                 warnings.Add($"模組「{w.Module}」的狀態欄位或狀態被排除，已略過它的狀態流程");
                 continue;
             }

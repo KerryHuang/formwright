@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.SharedMasters;
 using DynamicModules.Application.Dynamic.CheckService;
@@ -23,9 +24,19 @@ namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
 /// </summary>
 public sealed class UpgradeCodedGuards(
     IModuleRepository modules, IAppRepository apps, ConversionLedger converted, IEventFactRepository facts,
-    CheckIndexer indexer, ILedgerRepository ledgers, IRecordRepository records, MasterSymbols symbols, RequestLocale requestLocale)
+    CheckIndexer indexer, ILedgerRepository ledgers, IRecordRepository records, MasterSymbols symbols, RequestLocale requestLocale,
+    IMessageCatalog messages)
 {
     private static readonly HashSet<string> Sections = ["conversions", "events", "checks", "ledgers", "taskRules", "printTemplates"];
+
+    /// <summary>效果沒有自己的名稱：用種類加目標模組名稱，後面附代號（同模組多個效果靠它分辨）。</summary>
+    private string EffectName(AppUpgradePreviewer.CompareContext ctx, AppEffect effect)
+    {
+        var target = effect.Target ?? effect.OfEvent ?? effect.Code;
+        var name = ctx.Current.Modules.Concat(ctx.New.Modules).FirstOrDefault(m => m.Code == target)?.Name.Resolve(requestLocale.Current) ?? target;
+        var key = effect.Kind == "reverse" ? MessageText.UpgradeEffectReverse : MessageText.UpgradeEffectCreate;
+        return messages.Get(requestLocale.Current, key, name, effect.Code);
+    }
 
     public async Task<List<UpgradeItemResponse>> CheckAsync(App app, AppUpgradePreviewer.CompareContext ctx, List<UpgradeItemResponse> items, CancellationToken ct)
     {
@@ -93,14 +104,16 @@ public sealed class UpgradeCodedGuards(
                     var c = isNew ? FromBaseline<AppEvent>(ctx, item.Id) : ctx.Current.Events.First(x => x.Code == code);
                     var merged = Merged(c, ctx.New.Events.First(x => x.Code == code));
                     // 已留過事實的效果代號被拿掉，或同代號換了種類、目標、逐明細（T49；冪等鍵含明細 id，審查 M1）：之後再觸發會重複記帳或沖銷對不上
+                    var fired = new List<string>();
                     foreach (var effect in c.Effects.Where(x => x.Kind is "create" or "reverse"))
                     {
                         var now = merged.Effects.FirstOrDefault(x => x.Code == effect.Code);
                         if (now is not null && now.Kind == effect.Kind && now.Target == effect.Target && now.Each == effect.Each) continue;
-                        if (!await facts.AnyByEffectAsync(code, effect.Code, ct)) continue;
-                        item = Block(item, ReasonFiredEffect, null, effect.Code);
-                        break;
+                        if (await facts.AnyByEffectAsync(code, effect.Code, ct)) fired.Add(EffectName(ctx, effect));
                     }
+                    // detail 列出全部命中的效果名稱（使用者 2026-11-24 裁決，#98）
+                    if (fired.Count > 0)
+                        item = Block(item, ReasonFiredEffect, null, string.Join(messages.Get(requestLocale.Current, MessageText.ListSeparator), fired));
                     break;
                 }
                 case "checks":
