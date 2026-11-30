@@ -50,7 +50,7 @@ public class UpgradeNormalizationReverseTests
         new("crm", p => Block(p, "lead", "main").Remove("columns"), p => Block(p, "lead", "main")["columns"] = 3, "block:lead.main", "columns"),
         // 13–14：檢查用到的欄位自動可篩選；沒被檢查用到的欄位改可篩選、被用到的欄位改可排序都照列
         new("crm", None, p => Config(p, "lead.phone")["isFilterable"] = true, "field:lead.phone", "config.isFilterable"),
-        new("production", None, p => Config(p, "shipment.status")["isSortable"] = true, "field:shipment.status", "config.isSortable"),
+        new("production", None, p => Config(p, "report.opSeq")["isSortable"] = true, "field:report.opSeq", "config.isSortable"),
     ];
 
     public static TheoryData<int> CaseNumbers => new(Enumerable.Range(0, Cases.Length));
