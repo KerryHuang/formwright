@@ -30,6 +30,8 @@ public sealed partial class AppExporter(
     public sealed record Exported(AppPackageData Package, List<string> Warnings, List<string>? Errors = null)
     {
         public List<string> Errors { get; init; } = Errors ?? [];
+        /// <summary>下載用套件補了繁中的名稱（<see cref="FillNames"/> 才有）。</summary>
+        public IReadOnlyList<AppExportNameFill.Group> NameFills { get; init; } = [];
         /// <summary>匯出用的群組代號 → 群組 id；比對模式把現況的權限換回客戶群組（套件更新設計 §6.2.1）。</summary>
         public IReadOnlyDictionary<string, long> GroupIds { get; init; } = new Dictionary<string, long>();
     }
@@ -723,7 +725,8 @@ public sealed partial class AppExporter(
         var filled = AppExportNameFill.Apply(exported.Package, requestLocale.Current, messages);
         return exported with
         {
-            Package = filled.Package, Warnings = [.. exported.Warnings, .. filled.Warnings], Errors = [.. exported.Errors, .. filled.Errors]
+            Package = filled.Package, Warnings = [.. exported.Warnings, .. filled.Warnings], Errors = [.. exported.Errors, .. filled.Errors],
+            NameFills = filled.Fills
         };
     }
 

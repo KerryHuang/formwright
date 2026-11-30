@@ -458,7 +458,7 @@ public class AppV3Tests : IDisposable
 
         var res = await _admin.GetAsync($"{Apps}/sales-flow/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var warnings = Uri.UnescapeDataString(string.Join('|', res.Headers.GetValues("X-Export-Warnings")));
+        var warnings = string.Join('|', await ExportWarningsAsync(_admin, "sales-flow"));
         warnings.Should().Contain("報價狀態分布").And.Contain("具體記錄");
         (await JsonOf(res)).GetProperty("reports").GetArrayLength().Should().Be(0);
     }
@@ -536,7 +536,7 @@ public class AppV3Tests : IDisposable
 
         var res = await _admin.GetAsync($"{Apps}/sales-flow/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        var warnings = Uri.UnescapeDataString(string.Join('|', res.Headers.GetValues("X-Export-Warnings")));
+        var warnings = string.Join('|', await ExportWarningsAsync(_admin, "sales-flow"));
         warnings.Should().Contain("報價狀態分布").And.Contain("具體");
         var body = await res.Content.ReadAsStringAsync();
         body.Should().NotContain("sales01");
@@ -590,7 +590,7 @@ public class AppV3Tests : IDisposable
 
         var res = await _admin.GetAsync($"{Apps}/sales-flow/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
-        Uri.UnescapeDataString(string.Join('|', res.Headers.GetValues("X-Export-Warnings"))).Should().Contain("報價狀態分布");
+        (await ExportWarningsAsync(_admin, "sales-flow")).Should().Contain(w => w.Contains("報價狀態分布"));
         (await JsonOf(res)).GetProperty("reports").GetArrayLength().Should().Be(0);
     }
 

@@ -15,7 +15,13 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// </summary>
 public static class AppExportNameFill
 {
-    public sealed record Result(AppPackageData Package, List<string> Warnings, List<string> Errors);
+    /// <summary>同一種類補了值的名稱；<see cref="Kind"/> 是訊息鍵去掉前綴（例如 Field），畫面的分類標籤用它查。</summary>
+    public sealed record Group(string Kind, IReadOnlyList<string> Names);
+
+    public sealed record Result(AppPackageData Package, List<string> Warnings, List<string> Errors, List<Group> Fills);
+
+    /// <summary>每一種補值警告的訊息鍵都以它開頭。</summary>
+    public const string KindPrefix = "ExportNameFilled";
 
     public static Result Apply(AppPackageData p, LocaleContext locale, IMessageCatalog messages)
     {
@@ -106,9 +112,12 @@ public static class AppExportNameFill
             }).ToList(),
             ApprovalFlows = p.ApprovalFlows.Select(Flow).ToList()
         };
-        var warnings = filled.GroupBy(f => f.Kind)
-            .Select(g => messages.Get(locale, g.Key, string.Join(messages.Get(locale, MessageText.ListSeparator), g.Select(f => f.Name).Distinct())))
+        var groups = filled.GroupBy(f => f.Kind, f => f.Name)
+            .Select(g => (g.Key, Names: g.Distinct().ToList()))
             .ToList();
-        return new Result(package, warnings, errors);
+        var warnings = groups
+            .Select(g => messages.Get(locale, g.Key, string.Join(messages.Get(locale, MessageText.ListSeparator), g.Names)))
+            .ToList();
+        return new Result(package, warnings, errors, groups.Select(g => new Group(g.Key[KindPrefix.Length..], g.Names)).ToList());
     }
 }

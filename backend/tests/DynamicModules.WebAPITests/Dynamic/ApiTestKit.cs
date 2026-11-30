@@ -11,6 +11,16 @@ internal static class ApiTestKit
 {
     public const string Base = "/api/v3/dynamic";
 
+    /// <summary>GET /apps/{key}/export/warnings：匯出的完整警告（下載回應的標頭只有筆數，#128）。</summary>
+    public static async Task<List<string>> ExportWarningsAsync(HttpClient client, string appKey, string? locale = null)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, $"{Base}/apps/{appKey}/export/warnings");
+        if (locale is not null) req.Headers.Add("X-Locale", locale);
+        var res = await client.SendAsync(req);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
+    }
+
     public static string NewKey() => "m-" + Guid.NewGuid().ToString("N")[..10];
 
     public static async Task<JsonElement> JsonOf(HttpResponseMessage res) =>

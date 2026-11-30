@@ -120,7 +120,7 @@ public class ParentFilterPackageTests : IDisposable
             .StatusCode.Should().Be(HttpStatusCode.OK);
         var exported = await _rig.Admin.GetAsync($"{ParentFilterRig.Apps}/{ParentFilterRig.AppId}/export");
         exported.StatusCode.Should().Be(HttpStatusCode.OK);
-        Uri.UnescapeDataString(string.Join('|', exported.Headers.GetValues("X-Export-Warnings"))).Should().Contain("上層過濾");
+        (await ExportWarningsAsync(_rig.Admin, ParentFilterRig.AppId)).Should().Contain(w => w.Contains("上層過濾"));
         var package = await JsonOf(exported);
         package.GetRawText().Should().NotContain("parentFilter");
         using var fresh = new ParentFilterRig();
