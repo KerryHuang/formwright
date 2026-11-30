@@ -31,8 +31,9 @@ public record AppPackageData(
     /// 11：報表量值可帶 label（量值名稱，看板設計 §8.3、kr3 審查 R1；10 以下帶了整份拒絕）。
     /// 12：參照欄位的 config.parentFilter（上層過濾，11 以下帶了整份拒絕）。
     /// 13：狀態的 cancelled（取消類狀態，pb1；之後同版再加 lineTrace、lines.where、整合轉換），12 以下帶了整份拒絕。
+    /// 14：轉換明細的 lines.tolerancePercent（允許超轉比例，#184），13 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 13;
+    public const int CurrentFormatVersion = 14;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -147,9 +148,13 @@ public record AppConversionHeader(string SourceField, List<AppCopy> Copy, List<A
 /// <summary>轉換建立目標時寫入的固定值：To 是目標的限定欄位名（可以是主檔符號），Option 是該下拉欄位的選項代號。</summary>
 public record AppConversionSet(string To, string Option);
 
-/// <summary>Where 是格式 13 的明細條件（pb1 D-09）；沒有時保持 null，舊格式匯出不多出 where。</summary>
+/// <summary>
+/// Where 是格式 13 的明細條件（pb1 D-09）；沒有時保持 null，舊格式匯出不多出 where。
+/// TolerancePercent 是格式 14 的允許超轉比例（%）；只在建立轉換時套用，比例大於 0 才匯出（超轉容許設計 D-08、D-11）。
+/// </summary>
 public record AppConversionLines(
-    string SourceModule, string TargetModule, string SourceLineField, AppCopy Quantity, List<AppCopy> Copy, AppConversionWhere? Where = null)
+    string SourceModule, string TargetModule, string SourceLineField, AppCopy Quantity, List<AppCopy> Copy, AppConversionWhere? Where = null,
+    decimal? TolerancePercent = null)
 {
     public List<AppCopy> Copy { get; init; } = Copy ?? [];
 }

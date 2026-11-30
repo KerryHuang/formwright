@@ -226,7 +226,8 @@ public static class UpgradeItems
             // 明細條件的選項也是依賴（<條件欄位所屬模組>.<選項代號>），新版新增的選項要先建才能被轉換引用
             var whereOptions = c.Lines?.Where is { Field: { } wf } w && wf.LastIndexOf('.') > 0
                 ? w.In.Select(code => $"{wf[..wf.LastIndexOf('.')]}.{code}") : [];
-            Add(Coded("conversions", "conversion", c.Code, c.Source, c.Name, c, c.SourceStates.Select(x => $"{c.Source}.{x}").Concat(whereOptions)));
+            Add(Coded("conversions", "conversion", c.Code, c.Source, c.Name, WithoutTolerance(c),
+                c.SourceStates.Select(x => $"{c.Source}.{x}").Concat(whereOptions)));
         }
         foreach (var e in p.Events)
             Add(Coded("events", "event", e.Code, e.Source, e.Name, e,
@@ -265,7 +266,8 @@ public static class UpgradeItems
         foreach (var l in p.Ledgers)
             Add(new UpgradeItem($"ledger:{l.Module}", "ledgers", l.Module, null, Generic(l)) { Parent = $"module:{l.Module}", Refs = RefsOf(l) });
         foreach (var i in p.Integrations)
-            Add(new UpgradeItem($"integration:{i.Code}", "integrations", null, i.Name, Generic(i)) { Refs = RefsOf(i) });
+            Add(new UpgradeItem($"integration:{i.Code}", "integrations", null, i.Name,
+                    Generic(i with { Conversions = i.Conversions?.Select(WithoutTolerance).ToList() })) { Refs = RefsOf(i) });
 
         foreach (var c in p.Contributions)
         {
@@ -330,6 +332,13 @@ public static class UpgradeItems
             new($"fieldAccess:{field}:{group}", "fieldAccess", ModuleOf(field), null, Single("access", access))
                 { IsPermission = true, Owner = $"field:{field}", GroupId = group };
     }
+
+    /// <summary>
+    /// 允許超轉比例屬於客戶（超轉容許設計 D-08、TD-02）：三方比對前把基準、新版、現況的比例都清掉。
+    /// 套用端一定要把現值補回去（<see cref="AppFlowUpgrader"/>、整合調和器），否則勾了別的明細修改會把比例洗成 0。
+    /// </summary>
+    private static AppConversion WithoutTolerance(AppConversion c) =>
+        c?.Lines is { } l ? c with { Lines = l with { TolerancePercent = null } } : c!;
 
     private static UpgradeItem Coded(string section, string prefix, string code, string module, I18nText? name, object value, IEnumerable<string>? extra = null)
     {

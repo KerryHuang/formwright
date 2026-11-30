@@ -559,10 +559,10 @@ internal sealed class ConversionQuantityRig(TestApp app)
         db.SaveForTests();
     }
 
-    public async Task<string> DefineAsync(Chain c, bool headerOnly = false)
+    public async Task<string> DefineAsync(Chain c, bool headerOnly = false, decimal? tolerance = null)
     {
         var key = "cv-" + Guid.NewGuid().ToString("N")[..8];
-        var res = await Admin.PostAsJsonAsync($"{Base}/conversions", Body(c, key, headerOnly, active: true));
+        var res = await Admin.PostAsJsonAsync($"{Base}/conversions", Body(c, key, headerOnly, active: true, tolerance));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return key;
     }
@@ -574,7 +574,11 @@ internal sealed class ConversionQuantityRig(TestApp app)
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
-    private static object Body(Chain c, string key, bool headerOnly, bool active)
+    /// <summary>設計器改明細轉換的允許超轉比例（超轉容許設計 D-01），回傳原始回應。</summary>
+    public Task<HttpResponseMessage> SetToleranceAsync(Chain c, string key, decimal? tolerance) =>
+        Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: false, active: true, tolerance));
+
+    private static object Body(Chain c, string key, bool headerOnly, bool active, decimal? tolerance = null)
     {
         object definition = headerOnly
             ? new
@@ -590,7 +594,8 @@ internal sealed class ConversionQuantityRig(TestApp app)
                 {
                     sourceModuleKey = c.SrcLine, targetModuleKey = c.DstLine, sourceLineFieldId = c.DstLineFromId,
                     quantity = new { from = c.LineQtyId, to = c.DstQtyId },
-                    copy = new[] { new { from = c.LineTitleId, to = c.DstLineTitleId } }
+                    copy = new[] { new { from = c.LineTitleId, to = c.DstLineTitleId } },
+                    tolerancePercent = tolerance
                 }
             };
         return new { key, name = Zh("轉換"), sourceModuleKey = c.Src, targetModuleKey = c.Dst, active, definition };

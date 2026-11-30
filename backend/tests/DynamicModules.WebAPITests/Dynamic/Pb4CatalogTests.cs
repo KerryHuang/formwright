@@ -86,10 +86,10 @@ public class Pb4CatalogTests : IDisposable
     [Fact]
     public async Task EventRegistration_FormatAndReportNames()
     {
-        // PB4-22、PB4-21 後端（#124）：活動報名升到目前格式，內建報表名稱四語
+        // PB4-22、PB4-21 後端（#124）：活動報名升到格式 13，內建報表名稱四語
         var package = _app.Services.GetRequiredService<AppCatalog>().BuiltIns.Single(p => p.Manifest.Id == "event-registration");
         package.Manifest.Version.Should().Be("1.1.0");
-        package.FormatVersion.Should().Be(AppPackageData.CurrentFormatVersion);
+        package.FormatVersion.Should().Be(13, "內建積木包沒有用到格式 14 的欄位，不跟著升格式（超轉容許設計 D-10）");
 
         foreach (var id in new[] { "event-registration", "quality" })
             await Ok(await _admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", new { }), HttpStatusCode.Created);

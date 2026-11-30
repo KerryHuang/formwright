@@ -399,7 +399,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             ? new ConversionLines(ids.ModuleKeys[ln.SourceModule], ids.ModuleKeys[ln.TargetModule], Id(ln.SourceLineField),
                 Map(ln.Quantity), ln.Copy.Select(Map).ToList(),
                 ln.Where is { } wh ? new ConversionLineWhere(wh.Via is null ? null : Id(wh.Via), Id(wh.Field),
-                    wh.In.Select(code => ids.OptionIds[WhereOption(wh, code)]).ToList()) : null)
+                    wh.In.Select(code => ids.OptionIds[WhereOption(wh, code)]).ToList()) : null, ln.TolerancePercent)
             : null;
         var definition = new ConversionDefinition(
             c.SourceStates.Select(s => ids.OptionIds[$"{c.Source}.{s}"]).ToList(),

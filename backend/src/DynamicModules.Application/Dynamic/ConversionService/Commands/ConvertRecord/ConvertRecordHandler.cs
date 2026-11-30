@@ -170,7 +170,7 @@ public class ConvertRecordHandler(
 
         var converted = await ledger.ConvertedAsync(conversion, target, targetLineModule, sourceRecord.Id, ct);
         var takenInRequest = new Dictionary<long, decimal>();
-        var errors = new Dictionary<string, string[]>();
+        var errors = new Dictionary<string, MessageRef[]>();
         var rows = new List<DetailRowInput>();
         for (var i = 0; i < requested.Count; i++)
         {
@@ -180,20 +180,21 @@ public class ConvertRecordHandler(
             if (line is null || line.ModuleId != sourceLineModule.Id
                 || ConversionLedger.NumberOf(values!, parentField.Key) != sourceRecord.Id)
             {
-                errors[$"lines[{i}].sourceLineId"] = [LineNotOfSource];
+                errors[$"lines[{i}].sourceLineId"] = [MessageRef.Literal(LineNotOfSource)];
                 continue;
             }
             // 明細條件（D-09、D-10）：不符合（含判斷不到）的列不能轉
             if (lines.Where is { } where && !await filter.MatchesAsync(where, sourceLineModule, values!, ct))
             {
-                errors[$"lines[{i}].sourceLineId"] = [ConversionMessages.LineNotMatched];
+                errors[$"lines[{i}].sourceLineId"] = [MessageRef.Literal(ConversionMessages.LineNotMatched)];
                 continue;
             }
-            var available = (ConversionLedger.NumberOf(values!, qtyField.Key) ?? 0)
+            // 可轉量 ＝ 上限（含允許超轉）− 已轉 − 本次已取（超轉容許設計 D-02）
+            var available = ConversionTolerance.Limit(ConversionLedger.NumberOf(values!, qtyField.Key) ?? 0, lines.TolerancePercent)
                             - converted.GetValueOrDefault(lineId) - takenInRequest.GetValueOrDefault(lineId);
             if (quantity <= 0 || quantity > available)
             {
-                errors[$"lines[{i}].quantity"] = [OverRemaining];
+                errors[$"lines[{i}].quantity"] = [lines.TolerancePercent > 0 ? ConversionMessages.OverLimit : MessageRef.Literal(OverRemaining)];
                 continue;
             }
             takenInRequest[lineId] = takenInRequest.GetValueOrDefault(lineId) + quantity;

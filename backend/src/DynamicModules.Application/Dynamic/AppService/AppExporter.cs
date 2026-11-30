@@ -247,7 +247,7 @@ public sealed partial class AppExporter(
             AppPackageData.FormatName, AppPackageData.CurrentFormatVersion,
             new AppManifest(app.Key, app.PackageVersion, app.NameI18n, null, app.Icon, null, requires, app.Kind == AppKind.App ? null : AppManifest.KindNameOf(app.Kind)),
             groups, moduleList, fieldAccess, optionScopes, reportList, null, workflows, conversionList, eventList, printList,
-            checkList, ledgerList, IntegrationDeclarations.Parse(app.IntegrationsJson), contributions, taskRuleList, approvalList);
+            checkList, ledgerList, await ExportIntegrationsAsync(app, excludedConversions, ct), contributions, taskRuleList, approvalList);
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, [.. approvalErrors, .. reportErrors]) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
     }
@@ -570,6 +570,30 @@ public sealed partial class AppExporter(
     }
 
     /// <param name="masterTargets">應用程式用到的主檔模組 Id → 主檔符號：目標是它們的轉換照樣匯出（§4.5），來源仍必須是成員。</param>
+    /// <summary>
+    /// 整合段照開啟時存的宣告匯出；唯一照現值的是整合轉換的允許超轉比例（超轉容許設計 D-08、D-11：比例屬於客戶，大於 0 才寫出）。
+    /// 沒安裝（<paramref name="installed"/> 沒有登記）或已刪除的轉換保留宣告值。
+    /// </summary>
+    private async Task<List<AppIntegrationDecl>> ExportIntegrationsAsync(App app, IReadOnlySet<string> installed, CancellationToken ct)
+    {
+        var result = new List<AppIntegrationDecl>();
+        foreach (var decl in IntegrationDeclarations.Parse(app.IntegrationsJson))
+        {
+            if (decl.Conversions is not { } list)
+            {
+                result.Add(decl);
+                continue;
+            }
+            var current = new List<AppConversion>();
+            foreach (var c in list)
+                current.Add(c.Lines is { } lines && installed.Contains(c.Code) && await conversions.GetByKeyAsync(c.Code, ct) is { } stored
+                    ? c with { Lines = lines with { TolerancePercent = stored.Definition.Lines?.TolerancePercent is > 0 and var p ? p : null } }
+                    : c);
+            result.Add(decl with { Conversions = current });
+        }
+        return result;
+    }
+
     private async Task<List<AppConversion>> ExportConversionsAsync(
         List<Module> members, Dictionary<long, string> codeOf, IReadOnlyDictionary<long, string> masterTargets,
         AppReportCodec.Names names, List<string> warnings, IReadOnlySet<string> excluded, CancellationToken ct)
@@ -612,7 +636,8 @@ public sealed partial class AppExporter(
                         where = new AppConversionWhere(via, field, codes.OfType<string>().ToList());
                 }
                 if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null) || (l.Where is not null && where is null)) ok = false;
-                else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList(), where);
+                else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList(), where,
+                    l.TolerancePercent > 0 ? l.TolerancePercent : null);   // D-11：0 與沒設不寫出
             }
             if (!ok)
             {

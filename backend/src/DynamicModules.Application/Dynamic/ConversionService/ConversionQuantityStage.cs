@@ -12,8 +12,8 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.ConversionService;
 
 /// <summary>
-/// 寫入後重驗轉換數量上限（pb1 設計 D-02、D-06、D-07、D-08、TD-03）：對本次寫入影響到的每個來源明細列，
-/// 算寫入前、後的已轉量與來源數量；「寫入後已轉量 &gt; 來源數量」而且這次讓情況變糟（已轉量變多或來源數量變少）才整筆 409。
+/// 寫入後重驗轉換數量上限（pb1 設計 D-02、D-06、D-07、D-08、TD-03；超轉容許設計 D-02、D-06、D-07）：對本次寫入影響到的每個來源明細列，
+/// 算寫入前、後的已轉量與來源數量；「寫入後已轉量 &gt; 上限（<see cref="ConversionTolerance.Limit"/>）」而且這次讓情況變糟（已轉量變多或來源數量變少）才整筆 409。
 /// 看所有轉換（含停用、整合暫停的），不看開關（事實優先）。寫入後已轉量走 <see cref="ConversionLedger.ConvertedForLinesAsync"/>，
 /// 和轉換時的剩餘量同一條路徑；寫入前已轉量由它扣掉日誌裡受影響目標列的寫入後貢獻、加回寫入前貢獻，不另查歷史。
 /// 互斥：SQLite 由 WriteGate（BEGIN IMMEDIATE）、PostgreSQL 由閘門加全庫 advisory lock 序列化所有寫入交易（TD-04），這裡只在同一交易、寫完之後求值。
@@ -153,8 +153,9 @@ public class ConversionQuantityStage(
             var qtyAfter = Qty(lineValues, sourceQtyKey);
             var qtyBefore = se?.BeforeValues is { } sb ? Qty(RecordValueProcessor.Parse(sb), sourceQtyKey) : qtyAfter;
 
-            if (afterQty <= qtyAfter || (afterQty <= beforeQty && qtyAfter >= qtyBefore)) continue;
-            if (qtyAfter < qtyBefore) return ServiceResult.Conflict(ConversionMessages.BelowConverted(afterQty));
+            if (afterQty <= ConversionTolerance.Limit(qtyAfter, lines.TolerancePercent) || (afterQty <= beforeQty && qtyAfter >= qtyBefore)) continue;
+            if (qtyAfter < qtyBefore)
+                return ServiceResult.Conflict(ConversionMessages.BelowConverted(afterQty, qtyAfter, lines.TolerancePercent));
             return ServiceResult.Conflict(await OverSourceMessageAsync(sourceLine, lines, (long)sourceHeader, line, lineValues, qtyAfter, afterQty, ct));
 
             async Task<decimal> ContributionAsync(Snapshot? row, bool before)
@@ -199,7 +200,7 @@ public class ConversionQuantityStage(
         if (fields.FirstOrDefault(f => f.Id == lines.Quantity.From) is not { } qtyField || !linePerms.CanSee(qtyField))
             return ConversionMessages.OverSourceHidden;
         var lineNo = RecordAutoNumbers.LineNoOf(sourceLine, linePerms, line.Id, lineValues);
-        return ConversionMessages.OverSource(seen.Record.Title, lineNo, sourceQty, converted);
+        return ConversionMessages.OverSource(seen.Record.Title, lineNo, sourceQty, converted, lines.TolerancePercent);
     }
 
     /// <summary>佔量：未刪除、不在目標模組狀態機的取消類狀態。</summary>

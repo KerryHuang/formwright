@@ -54,6 +54,9 @@ public static class MessageText
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
+        // 轉換超轉容許（#184）：比例大於 0 時的訊息與比例範圍
+        ConversionBelowLimit = nameof(ConversionBelowLimit), ConversionOverSourceTolerance = nameof(ConversionOverSourceTolerance),
+        ConversionOverLimit = nameof(ConversionOverLimit), ConversionToleranceOutOfRange = nameof(ConversionToleranceOutOfRange),
         // 明細條件（pb1 D-09、D-10）
         ConversionLineNotMatched = nameof(ConversionLineNotMatched), ConversionWhereInvalid = nameof(ConversionWhereInvalid),
         // 明細追溯欄位（pb1 D-17）
@@ -436,6 +439,20 @@ public static class MessageText
         [ConversionOverSourceHidden] = ("超過來源明細的數量（你無權檢視該單據）",
             "Exceeds the source line quantity (you do not have permission to view that document)",
             "เกินจำนวนของรายการต้นทาง (คุณไม่มีสิทธิ์ดูเอกสารนั้น)", "Vượt quá số lượng dòng nguồn (bạn không có quyền xem chứng từ đó)"),
+        [ConversionBelowLimit] = ("已轉出 {0}，數量改成 {1} 會超過允許超轉 {2}% 的上限",
+            "{0} already converted; changing the quantity to {1} would exceed the limit with {2}% over-conversion allowed",
+            "แปลงออกไปแล้ว {0} การเปลี่ยนจำนวนเป็น {1} จะเกินขีดจำกัดที่อนุญาตให้แปลงเกิน {2}%",
+            "Đã chuyển {0}; đổi số lượng thành {1} sẽ vượt giới hạn cho phép chuyển vượt {2}%"),
+        [ConversionOverSourceTolerance] = ("超過來源明細的數量：{0} 第 {1} 列共 {2}（允許超轉 {3}%，上限 {4}），轉出合計會是 {5}",
+            "Exceeds the source line quantity: {0} line {1} has {2} (over-conversion of {3}% allowed, limit {4}), but the converted total would be {5}",
+            "เกินจำนวนของรายการต้นทาง: {0} รายการที่ {1} มี {2} (อนุญาตให้แปลงเกิน {3}% ขีดจำกัด {4}) แต่ยอดที่แปลงออกรวมจะเป็น {5}",
+            "Vượt quá số lượng dòng nguồn: {0} dòng {1} có {2} (cho phép chuyển vượt {3}%, giới hạn {4}), nhưng tổng đã chuyển sẽ là {5}"),
+        [ConversionOverLimit] = ("轉換數量超過剩餘量加允許超轉的上限", "The quantity exceeds the remaining quantity plus the allowed over-conversion",
+            "จำนวนที่แปลงเกินจำนวนคงเหลือรวมกับส่วนที่อนุญาตให้แปลงเกิน", "Số lượng chuyển vượt quá số còn lại cộng mức cho phép chuyển vượt"),
+        [ConversionToleranceOutOfRange] = ("允許超轉比例必須介於 0 到 100，小數最多兩位",
+            "The over-conversion tolerance must be between 0 and 100, with at most two decimal places",
+            "อัตราที่อนุญาตให้แปลงเกินต้องอยู่ระหว่าง 0 ถึง 100 และมีทศนิยมไม่เกินสองตำแหน่ง",
+            "Tỷ lệ cho phép chuyển vượt phải từ 0 đến 100, tối đa hai chữ số thập phân"),
         [ConversionLineNotMatched] = ("這一列不符合轉換條件", "This line does not meet the conversion condition",
             "รายการนี้ไม่ตรงตามเงื่อนไขการแปลง", "Dòng này không đáp ứng điều kiện chuyển đổi"),
         [ConversionWhereInvalid] = ("明細條件必須是來源明細（或它的一個參照欄位指向的模組）上啟用中的下拉欄位，並至少勾選一個啟用中的選項",

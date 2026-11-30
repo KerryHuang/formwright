@@ -418,8 +418,10 @@ public class IntegrationReconciler(
                 // 轉換停用只少一個按鈕，不會讓兩邊資料對不上（和事件不同）
                 if (!existing.Active && input.Active && (allowCreate || old.SuspendedActive?.Conversions.Contains(c.Code) == true))
                 {
-                    // 名稱保留現值：客戶改過的名稱不算定義衝突，恢復時不蓋回宣告值（同升級段保留開關，審查 T6 建議 6）
-                    var enabled = await sender.Send(new UpdateConversionRequest(c.Code, ClearsSet(input) with { Name = existing.NameI18n }), ct);
+                    // 名稱保留現值：客戶改過的名稱不算定義衝突，恢復時不蓋回宣告值（同升級段保留開關，審查 T6 建議 6）；
+                    // 允許超轉比例同樣是客戶的（超轉容許設計 D-08）
+                    var enabled = await sender.Send(
+                        new UpdateConversionRequest(c.Code, KeepsTolerance(ClearsSet(input), existing) with { Name = existing.NameI18n }), ct);
                     if (!enabled.IsSuccess) return $"轉換 {c.Code}：{Describe(enabled)}";
                 }
             }
@@ -495,15 +497,19 @@ public class IntegrationReconciler(
 
     private static bool CheckConflicts(ModuleCheck existing, CheckInput input) => Serialize(existing.Definition) != Serialize(input.Definition);
 
-    /// <summary>轉換的定義、來源與目標模組和宣告不同（名稱、開關不算）。</summary>
+    /// <summary>轉換的定義、來源與目標模組和宣告不同（名稱、開關、允許超轉比例不算：比例屬於客戶，超轉容許設計 D-08）。</summary>
     private async Task<bool> ConversionConflictsAsync(Conversion existing, ConversionInput input, CancellationToken ct) =>
-        Serialize(NoEmptySet(existing.Definition)) != Serialize(NoEmptySet(input.Definition))
+        Serialize(NoEmptySet(existing.Definition).WithTolerance(null)) != Serialize(NoEmptySet(input.Definition).WithTolerance(null))
         || (await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: false, ct))?.Id != existing.SourceModuleId
         || (await modules.GetByKeyAsync(input.TargetModuleKey, includeChildren: false, ct))?.Id != existing.TargetModuleId;
 
     /// <summary>固定值（header.set）空陣列與沒有視為相同：宣告沒寫 set 解析成 null，清掉後存的是空陣列（審查 T6 必修 5）。</summary>
     private static ConversionDefinition NoEmptySet(ConversionDefinition d) =>
         d.Header.Set is { Count: 0 } ? d with { Header = d.Header with { Set = null } } : d;
+
+    /// <summary>照宣告更新整合轉換時保留資料庫現有的允許超轉比例（超轉容許設計 D-08、TD-02）。</summary>
+    private static ConversionInput KeepsTolerance(ConversionInput input, Conversion existing) =>
+        input with { Definition = input.Definition.WithTolerance(existing.Definition.Lines?.TolerancePercent) };
 
     /// <summary>
     /// 照宣告更新整合轉換：宣告沒有 set 時明確送空陣列。更新 handler 收到 null 會保留舊的固定值（設計器不編輯它），
@@ -700,7 +706,8 @@ public class IntegrationReconciler(
             if (existing is not null && old.Conversions.Contains(c.Code))
             {
                 if (dryRun || (!await ConversionConflictsAsync(existing, input, ct) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Conversions.Add(c.Code); continue; }
-                r = await sender.Send(new UpdateConversionRequest(c.Code, ClearsSet(input) with { Active = existing.Active }), ct);
+                r = await sender.Send(
+                    new UpdateConversionRequest(c.Code, KeepsTolerance(ClearsSet(input), existing) with { Active = existing.Active }), ct);
             }
             else if (existing is not null) return $"codeConflict: 轉換代碼 {c.Code} 已被其他來源使用";
             else if (!present || dryRun) continue;

@@ -27,7 +27,8 @@ namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
 /// 狀態機以資料庫現有的 Workflow 為底，只把勾選的狀態、轉移換成 id 合進去，一個模組每一趟只存一次（T29、T44）。
 /// 第一趟保留現況每條轉移的需簽核原樣；這次才加上需簽核、而目標上還沒有流程的，等流程建好再於第二趟補上（T31、複核 R1）。
 /// </summary>
-public sealed class AppFlowUpgrader(ISender sender, IModuleRepository modules, IApprovalFlowRepository flows, AppFlowInstaller installer)
+public sealed class AppFlowUpgrader(
+    ISender sender, IModuleRepository modules, IApprovalFlowRepository flows, IConversionRepository conversions, AppFlowInstaller installer)
 {
     public async Task<ServiceResult?> ApplyAsync(
         List<UpgradeItemResponse> chosen, AppUpgradePreviewer.CompareContext ctx, TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds,
@@ -127,6 +128,9 @@ public sealed class AppFlowUpgrader(ISender sender, IModuleRepository modules, I
             var merged = Merge(item, ctx.Current.Conversions.First(c => c.Code == code), n.Conversions.First(c => c.Code == code));
             if (AppFlowInstaller.ConversionInputOf(merged, ids, out var missing) is not { } input)
                 return Missing(item.Id, [AppMessages.UpgradeStrictMissing(string.Join("、", missing.DefaultIfEmpty(code)))]);
+            // 允許超轉比例屬於客戶：套用修改時保留資料庫現值（超轉容許設計 D-08、TD-02）
+            var existing = await conversions.GetByKeyAsync(code, ct);
+            input = input with { Definition = input.Definition.WithTolerance(existing?.Definition.Lines?.TolerancePercent) };
             if ((failure = Fail(await sender.Send(new UpdateConversionRequest(code, input), ct), item.Id)) is not null) return failure;
         }
 

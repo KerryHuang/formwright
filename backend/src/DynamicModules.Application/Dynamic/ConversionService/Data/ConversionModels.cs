@@ -13,13 +13,16 @@ public record ConversionResponse(
 /// <summary>轉換請求的一列：要轉的來源明細列與數量。</summary>
 public record ConvertLineInput(long SourceLineId, decimal Quantity);
 
-/// <summary>某來源記錄上一個轉換的可用狀況。Lines 為 null 是表頭轉換。</summary>
+/// <summary>某來源記錄上一個轉換的可用狀況。Lines 為 null 是表頭轉換。TolerancePercent 是允許超轉比例（%，沒設是 0）。</summary>
 public record ConversionAvailability(
     string Key, I18nText Name, string TargetModuleKey, I18nText TargetName, bool Allowed, string? Reason,
-    List<ConversionLineStatus>? Lines, List<ConvertedTarget> Targets);
+    List<ConversionLineStatus>? Lines, List<ConvertedTarget> Targets, decimal TolerancePercent);
 
-/// <summary>Remaining = Quantity − Converted（即時計算；來源後來改量時可能是負數）。</summary>
-public record ConversionLineStatus(long LineId, string Title, decimal Quantity, decimal Converted, decimal Remaining);
+/// <summary>
+/// Remaining = Quantity − Converted（即時計算；來源後來改量時可能是負數）。
+/// MaxQuantity 是這一列最多還能轉多少：max(0, 上限（含允許超轉）− Converted)，前端不另算公式（超轉容許設計 D-05）。
+/// </summary>
+public record ConversionLineStatus(long LineId, string Title, decimal Quantity, decimal Converted, decimal Remaining, decimal MaxQuantity);
 
 public record ConvertedTarget(long Id, string Title, string ModuleKey);
 

@@ -21,6 +21,10 @@ public class Conversion : AuditableEntity
 public record ConversionDefinition(List<long> SourceStates, ConversionHeader Header, ConversionLines? Lines)
 {
     public ConversionDefinition() : this([], new ConversionHeader(0, []), null) { }
+
+    /// <summary>換掉明細轉換的允許超轉比例（比例屬於客戶，超轉容許設計 D-08）；表頭轉換原樣回傳。</summary>
+    public ConversionDefinition WithTolerance(decimal? percent) =>
+        Lines is { } l ? this with { Lines = l with { TolerancePercent = percent } } : this;
 }
 
 /// <summary>
@@ -36,10 +40,29 @@ public record ConversionFixedValue(long FieldId, long OptionId);
 /// 明細轉換。SourceModuleKey／TargetModuleKey 是來源與目標的明細模組；SourceLineFieldId 是目標明細上存來源明細列 Id 的唯讀整數欄位；
 /// Quantity：來源明細的數量欄位 → 目標明細的數量欄位，剩餘量就是用這個欄位算。
 /// Where：明細條件（pb1 D-09），只轉符合的來源明細列；null 是不限。
+/// TolerancePercent：允許超轉比例（%，超轉容許設計 D-01）；null 與 0 都是不能超過來源數量。
 /// </summary>
 public record ConversionLines(
     string SourceModuleKey, string TargetModuleKey, long SourceLineFieldId, FillMapping Quantity, List<FillMapping> Copy,
-    ConversionLineWhere? Where = null);
+    ConversionLineWhere? Where = null, decimal? TolerancePercent = null);
+
+/// <summary>
+/// 轉換超轉容許（超轉容許設計 D-02～D-04、TD-01）：不變式「佔量的已轉量 ≤ <see cref="Limit"/>」。
+/// 上限算法與範圍檢查只寫在這裡；比例的範圍是格式上限（可寫死清單），比例本身是轉換定義裡的設定。
+/// </summary>
+public static class ConversionTolerance
+{
+    private const decimal MaxPercent = 100m;
+    private const int Decimals = 2;
+
+    /// <summary>0～100、小數最多兩位；沒設（null）合法。</summary>
+    public static bool IsValid(decimal? percent) =>
+        percent is not { } p || (p >= 0 && p <= MaxPercent && decimal.Round(p, Decimals) == p);
+
+    /// <summary>可轉出的上限：來源數量 ×（1＋比例／100），不捨入；比例 null 或 0 時就是來源數量。</summary>
+    public static decimal Limit(decimal sourceQuantity, decimal? percent) =>
+        percent is { } p && p != 0 ? sourceQuantity + sourceQuantity * p / 100m : sourceQuantity;
+}
 
 /// <summary>
 /// 明細條件（pb1 D-09）：ViaFieldId 為 null 時 FieldId 是來源明細自己的下拉欄位；否則 ViaFieldId 是來源明細的參照欄位、

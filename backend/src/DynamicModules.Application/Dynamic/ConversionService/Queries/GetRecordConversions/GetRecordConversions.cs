@@ -63,7 +63,7 @@ public class GetRecordConversionsHandler(
                         targets.Add(new ConvertedTarget(t.Id, target.TitleVisibleTo(tp) ? t.Title : "", target.Key));
 
             result.Add(new ConversionAvailability(conversion.Key, conversion.NameI18n, target.Key, target.NameI18n,
-                reason is null, reason, lines, targets));
+                reason is null, reason, lines, targets, def.Lines?.TolerancePercent ?? 0));
         }
         return ServiceResult.Success(result);
     }
@@ -90,7 +90,8 @@ public class GetRecordConversionsHandler(
             if (cfg.Where is { } where && !await filter.MatchesAsync(where, sourceLine, values, ct)) continue;
             var qty = ConversionLedger.NumberOf(values, qtyField.Key) ?? 0;
             var done = converted.GetValueOrDefault(row.Id);
-            list.Add(new ConversionLineStatus(row.Id, sourceLine.TitleVisibleTo(p) ? row.Title : "", qty, done, qty - done));
+            var max = Math.Max(0, ConversionTolerance.Limit(qty, cfg.TolerancePercent) - done);
+            list.Add(new ConversionLineStatus(row.Id, sourceLine.TitleVisibleTo(p) ? row.Title : "", qty, done, qty - done, max));
         }
         return (list, false);
     }

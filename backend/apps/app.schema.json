@@ -18,7 +18,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -32,17 +32,24 @@
     "reports": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/report" } },
     "dashboards": { "type": "array", "maxItems": 0 },
     "workflows": { "type": "array", "maxItems": 30 },
-    "conversions": { "type": "array", "maxItems": 50 },
+    "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
     "events": { "type": "array", "maxItems": 100 },
     "checks": { "type": "array", "maxItems": 100 },
     "ledgers": { "type": "array", "maxItems": 30 },
     "printTemplates": { "type": "array", "maxItems": 100 },
-    "integrations": { "type": "array", "maxItems": 20 },
+    "integrations": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "conversions": { "type": "array", "items": { "$ref": "#/$defs/conversion" } } } } },
     "contributions": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } } } } },
     "taskRules": { "type": "array" },
     "approvalFlows": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/approvalFlow" } }
   },
   "$defs": {
+    "conversion": {
+      "type": "object",
+      "properties": {
+        "lines": { "type": ["object", "null"], "properties": {
+          "tolerancePercent": { "type": "number", "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），小數最多兩位；沒寫等於 0（不能超過來源數量）。只在建立轉換時套用。" } } }
+      }
+    },
     "code": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_]{0,39}$" },
     "appId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,39}$" },
     "localeCode": {

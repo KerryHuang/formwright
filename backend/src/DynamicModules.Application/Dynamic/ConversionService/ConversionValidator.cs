@@ -33,7 +33,11 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         if (errors.Count > 0 || source is null || target is null) return ServiceResult.Invalid(errors);
 
         await CheckDefinitionAsync(source, target, input.Definition, errors, ct);
-        return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
+        // 欄位錯誤的字面值不翻譯：比例範圍那一句換成訊息鍵
+        return errors.Count > 0
+            ? ServiceResult.Invalid(errors.ToDictionary(e => e.Key, e => e.Value.Select(m => m == ConversionMessages.ToleranceOutOfRange
+                ? MessageRef.Of(MessageText.ConversionToleranceOutOfRange) : MessageRef.Literal(m)).ToArray()))
+            : null;
     }
 
     /// <summary>
@@ -86,6 +90,8 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
     private async Task CheckLinesAsync(ConversionLines lines, Module source, Module target, HashSet<long> traceKeys, Dictionary<string, string[]> errors, CancellationToken ct)
     {
         void Err(string key, string message) => errors.TryAdd(key, [message]);
+        if (!ConversionTolerance.IsValid(lines.TolerancePercent))
+            Err("definition.lines.tolerancePercent", ConversionMessages.ToleranceOutOfRange);
         var sourceLine = await modules.GetByKeyAsync(lines.SourceModuleKey ?? "", includeChildren: true, ct);
         var targetLine = await modules.GetByKeyAsync(lines.TargetModuleKey ?? "", includeChildren: true, ct);
         if (sourceLine is null || ModuleRelations.ParentKeyOf(sourceLine) != source.Key)

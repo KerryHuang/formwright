@@ -1,0 +1,26 @@
+{
+  "ConversionBelowLimit": {
+    "zh-TW": "已轉出 {0}，數量改成 {1} 會超過允許超轉 {2}% 的上限",
+    "en-US": "{0} already converted; changing the quantity to {1} would exceed the limit with {2}% over-conversion allowed",
+    "th": "แปลงออกไปแล้ว {0} การเปลี่ยนจำนวนเป็น {1} จะเกินขีดจำกัดที่อนุญาตให้แปลงเกิน {2}%",
+    "vi": "Đã chuyển {0}; đổi số lượng thành {1} sẽ vượt giới hạn cho phép chuyển vượt {2}%"
+  },
+  "ConversionOverSourceTolerance": {
+    "zh-TW": "超過來源明細的數量：{0} 第 {1} 列共 {2}（允許超轉 {3}%，上限 {4}），轉出合計會是 {5}",
+    "en-US": "Exceeds the source line quantity: {0} line {1} has {2} (over-conversion of {3}% allowed, limit {4}), but the converted total would be {5}",
+    "th": "เกินจำนวนของรายการต้นทาง: {0} รายการที่ {1} มี {2} (อนุญาตให้แปลงเกิน {3}% ขีดจำกัด {4}) แต่ยอดที่แปลงออกรวมจะเป็น {5}",
+    "vi": "Vượt quá số lượng dòng nguồn: {0} dòng {1} có {2} (cho phép chuyển vượt {3}%, giới hạn {4}), nhưng tổng đã chuyển sẽ là {5}"
+  },
+  "ConversionOverLimit": {
+    "zh-TW": "轉換數量超過剩餘量加允許超轉的上限",
+    "en-US": "The quantity exceeds the remaining quantity plus the allowed over-conversion",
+    "th": "จำนวนที่แปลงเกินจำนวนคงเหลือรวมกับส่วนที่อนุญาตให้แปลงเกิน",
+    "vi": "Số lượng chuyển vượt quá số còn lại cộng mức cho phép chuyển vượt"
+  },
+  "ConversionToleranceOutOfRange": {
+    "zh-TW": "允許超轉比例必須介於 0 到 100，小數最多兩位",
+    "en-US": "The over-conversion tolerance must be between 0 and 100, with at most two decimal places",
+    "th": "อัตราที่อนุญาตให้แปลงเกินต้องอยู่ระหว่าง 0 ถึง 100 และมีทศนิยมไม่เกินสองตำแหน่ง",
+    "vi": "Tỷ lệ cho phép chuyển vượt phải từ 0 đến 100, tối đa hai chữ số thập phân"
+  }
+}
