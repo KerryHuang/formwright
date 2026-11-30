@@ -33,7 +33,8 @@ const pageCount = computed(() => Math.max(1, Math.ceil((pagedQuery.data.value?.t
 
 // 欄位取來源模組的表單結構（後端只回讀者看得到的欄位）；取不到時只剩標題與修改時間
 const schemaQuery = useModuleSchema(computed(() => active.value?.moduleKey ?? ''), computed(() => !!active.value));
-const schema = computed(() => schemaQuery.data.value);
+// 重抓失敗時查詢仍留著上次的資料（權限可能已收回），不能拿來畫欄
+const schema = computed(() => (schemaQuery.isError.value ? undefined : schemaQuery.data.value));
 const fields = computed(() =>
   schema.value && active.value ? listColumnFields(schema.value, [schema.value.titleFieldKey, active.value.fieldKey]) : []);
 const urlColumns = computed(() => new Set(fields.value.filter((f) => f.type === 'url').map((f) => f.key)));
