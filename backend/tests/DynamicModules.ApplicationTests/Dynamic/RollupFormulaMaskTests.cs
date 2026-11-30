@@ -395,6 +395,55 @@ public class RollupFormulaMaskTests : ApprovalTestBase
     }
 
     /// <summary>
+    /// #165：來源是明細模組、經一般參照（明細上的「供應商別」）的無條件筆數。emp3 讀得到供應商與採購單（表頭），
+    /// 表頭模組停用或表頭 program 停用後就讀不到明細，筆數要隱藏；用 <see cref="RollupSourceMasks.PrepareAsync"/>
+    /// 預載的批次路徑與單人路徑（guard）結果一致。
+    /// </summary>
+    [Theory]
+    [InlineData("module")]
+    [InlineData("program")]
+    public async Task DetailSourceViaRegularRef_HeaderOff_CountHidden_BatchSameAsSingle(string off)
+    {
+        await Rig();
+        var vendorRef = (await MustAdd(_r.Line, FieldType.Reference, RefTo(_r.Vendor), "供應商別")).Id;
+        var lineCount = (await MustAdd(_r.Vendor, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(vendorRef, RollupFunction.Count, null, null) }, "明細筆數")).Id;
+        var header = await NewGroup("header", "emp3");
+        As("admin");
+        var res = await Send(new SaveModulePermissionsRequest(_r.Vendor, new ModulePermissionsDto(
+            [new GroupPermissionDto(header, new PrivilegesDto(true, false, false, false, false, false, false), DataScope.All)], [], [], [])));
+        res.IsSuccess.Should().BeTrue(Dump(res));
+        await GrantProgramRead(header, _r.Module);
+
+        async Task<IReadOnlySet<long>> Batched()
+        {
+            As("emp3");
+            using var scope = NewScope();
+            var sp = scope.ServiceProvider;
+            var vendor = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(_r.Vendor, includeChildren: true, CancellationToken.None))!;
+            var inputs = (await sp.GetRequiredService<IPermissionRepository>().LoadInputsAsync("emp3", vendor, CancellationToken.None))!;
+            var masks = sp.GetRequiredService<RollupSourceMasks>();
+            var batch = await masks.PrepareAsync(vendor, ["emp3"], CancellationToken.None);
+            var (ok, mask) = await masks.LoadAsync(vendor, inputs, "emp3", CancellationToken.None, batch);
+            ok.Should().BeTrue();
+            return PermissionResolver.Resolve(vendor, inputs, null, mask).HiddenFieldIds;
+        }
+
+        (await PermsOf("emp3", _r.Vendor)).HiddenFieldIds.Should().NotContain(lineCount, "對照：表頭讀得到");
+        (await Batched()).Should().NotContain(lineCount, "對照：批次路徑同樣顯示");
+
+        var head = await Db.Context.Set<Module>().SingleAsync(m => m.Key == _r.Module);
+        if (off == "module") head.Status = ModuleStatus.Inactive;
+        else (await Db.Context.Set<DynamicProgram>().SingleAsync(p => p.ProgramCode == head.ProgramCode)).Active = false;
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+
+        var single = (await PermsOf("emp3", _r.Vendor)).HiddenFieldIds;
+        single.Should().Contain(lineCount, $"表頭{(off == "module" ? "模組" : " program ")}停用，讀不到明細");
+        (await Batched()).Should().BeEquivalentTo(single, "批次預載與單人路徑結果一致");
+    }
+
+    /// <summary>
     /// #156 審查必修 2：附加費用（B）上有「備註筆數」＝對備註模組（C）的無條件筆數，buyers 讀得到 A、B，讀不到 C。
     /// 採購單（A）的彙總以「備註筆數 &gt; 0」為條件（設計器已擋，直接改資料庫模擬既存定義）：不能經它推知 C 有沒有資料，讀者端隱藏。
     /// </summary>

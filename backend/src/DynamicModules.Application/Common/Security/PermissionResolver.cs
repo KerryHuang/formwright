@@ -14,7 +14,7 @@ public static class PermissionResolver
     /// <param name="accessModule">動作軸、資料範圍取自哪個模組的 ProgramCode 與資料範圍；明細模組傳表頭，其餘為 null（取 module 自己）。</param>
     /// <param name="sources">
     /// 彙總來源的遮罩（<see cref="RollupSourceMasks"/>）：以來源模組裡看不到的欄位為加總對象或條件的彙總一併隱藏。
-    /// 沒給時，有加總對象或條件的彙總一律隱藏（fail closed）。
+    /// 沒給時，彙總一律隱藏，含無條件筆數（fail closed，#165）。
     /// </param>
     /// <param name="forAction">
     /// 要執行的動作。模組有逐動作範圍列（共用主檔模組，設計 §6）時，資料範圍取「使用者所屬群組中授予這個動作者」的最寬範圍；
@@ -85,7 +85,7 @@ public static class PermissionResolver
     /// <summary>
     /// 明細模組的有效權限：動作軸、資料範圍、Pricing 取表頭，欄位例外、選項範圍、限定可見的可見列取明細。
     /// 讀明細、簽核臨時讀取、檢查訊息遮罩、彙總來源遮罩共用這一條規則（#96：檢查訊息不得露得比讀取時多）；
-    /// 不給彙總來源遮罩，明細上有加總對象或條件的彙總一律隱藏（fail closed）。
+    /// 不給彙總來源遮罩，明細上的彙總一律隱藏，含無條件筆數（fail closed，#165）。
     /// </summary>
     public static EffectivePermissions ResolveDetail(
         Module parent, Module child, PermissionInputs parentInputs, PermissionInputs childInputs, PermissionAction? forAction = null) =>
@@ -108,8 +108,7 @@ public static class PermissionResolver
         {
             if (f is not { Type: FieldType.Rollup, Config.Rollup: { } rollup }) continue;
             var countAll = rollup.AggregateFieldId is null && rollup.Condition is null;
-            // 沒給來源遮罩時，無條件筆數彙總照舊顯示（已知限制：明細模組上的彙總、來源模組自己的彙總）
-            if (countAll && sources is null) continue;
+            // 沒給來源遮罩就不知道讀不讀得到來源：一律隱藏，含無條件筆數彙總（fail closed，#165）
             if (sources is null)
             {
                 hidden.Add(f.Id);
