@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -1107,7 +1107,7 @@
             "edit": false,
             "delete": false,
             "printExport": true,
-            "pricing": false,
+            "pricing": true,
             "approve": false
           }
         }
@@ -1417,6 +1417,13 @@
           "from": "shipped",
           "to": "completed",
           "groups": []
+        },
+        {
+          "from": "shipped",
+          "to": "confirmed",
+          "groups": [
+            "manager"
+          ]
         },
         {
           "from": "draft",

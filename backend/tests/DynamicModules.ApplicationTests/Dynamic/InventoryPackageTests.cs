@@ -94,10 +94,14 @@ public class InventoryPackageTests
         p.Checks.Should().ContainSingle().Which.Code.Should().Be("inv-no-negative-stock");
         p.Ledgers.Should().ContainSingle().Which.Module.Should().Be("move");
         p.Conversions.Should().BeEmpty("採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）");
-        var fromPurchase = p.Integrations.Should().ContainSingle().Subject;
-        (fromPurchase.Code, fromPurchase.OnPartnerClosed).Should().Be(("fromPurchase", "skip"));
+        p.Integrations.Select(i => (i.Code, i.OnPartnerClosed)).Should().Equal(("fromPurchase", "skip"), ("fromSales", "skip"));
+        var fromPurchase = p.Integrations.Single(i => i.Code == "fromPurchase");
         fromPurchase.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-po-to-receipt");
         fromPurchase.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("receipt.fromPo", "receipt-line.sourceLine");
+        // 訂單轉出貨也是庫存對銷售的整合轉換（pb3 D-06）
+        var fromSales = p.Integrations.Single(i => i.Code == "fromSales");
+        fromSales.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-order-to-shipment");
+        fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine");
         p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer");
         p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet");
         Purchase.Value.Reports.Select(r => r.Code).Should().BeEquivalentTo("invPoStatus", "invPurchaseBySupplier");

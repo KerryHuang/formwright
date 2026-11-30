@@ -353,8 +353,10 @@ public class InventoryAppTests : IDisposable
         exported.GetProperty("events").GetArrayLength().Should().Be(6);
         exported.GetProperty("checks").GetArrayLength().Should().Be(1);
         exported.GetProperty("ledgers").GetArrayLength().Should().Be(1);
-        exported.GetProperty("integrations").EnumerateArray().Single().GetProperty("conversions").GetArrayLength()
-            .Should().Be(1, "採購轉進貨是對採購的整合轉換（pb3 D-05）");
+        var integrations = exported.GetProperty("integrations").EnumerateArray().ToDictionary(i => i.GetProperty("code").GetString()!);
+        integrations.Keys.Should().BeEquivalentTo(["fromPurchase", "fromSales"]);
+        integrations["fromPurchase"].GetProperty("conversions").GetArrayLength().Should().Be(1, "採購轉進貨是對採購的整合轉換（pb3 D-05）");
+        integrations["fromSales"].GetProperty("conversions").GetArrayLength().Should().Be(1, "訂單轉出貨是對銷售的整合轉換（pb3 D-06）");
         exported.GetProperty("reports").GetArrayLength().Should().Be(3, "採購的兩張報表搬到採購");
         exported.GetProperty("printTemplates").GetArrayLength().Should().Be(1);
 

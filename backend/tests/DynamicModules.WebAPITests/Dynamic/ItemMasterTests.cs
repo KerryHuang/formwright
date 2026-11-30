@@ -430,12 +430,12 @@ public class ItemMasterTests : IDisposable
         (await As("sales01").PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", NewItem("P-2"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
-    /// <summary>g1 是群組「業務」（sales01），同時對應銷售 sales 與庫存、採購的 buyer。</summary>
-    private async Task OpenWithOneGroupForBoth()
+    /// <summary>g1 是群組「業務」（sales01），同時對應銷售 sales 與庫存、採購的 buyer。<paramref name="inventory"/> 為 false 時不開庫存。</summary>
+    private async Task OpenWithOneGroupForBoth(bool inventory = true)
     {
         await Open("sales");
         await Open("purchase", ("buyer", "sales"), ("manager", "ops-manager"), ("viewer", null));
-        await Open("inventory", ("buyer", "sales"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", null));
+        if (inventory) await Open("inventory", ("buyer", "sales"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", null));
     }
 
     [Fact]
@@ -451,7 +451,8 @@ public class ItemMasterTests : IDisposable
     [Fact]
     public async Task P0_16_CloseAndDeleteContributor_CostVisibility()
     {
-        await OpenWithOneGroupForBoth();
+        // 不開庫存：庫存對銷售有整合（訂單轉出貨，pb3 D-06）時銷售刪不掉；sales01 靠採購人員看進價
+        await OpenWithOneGroupForBoth(inventory: false);
         var item = await PartAsync(cost: 60);
 
         var close = await _admin.PostAsJsonAsync($"{Apps}/sales/close", new { cascade = false });

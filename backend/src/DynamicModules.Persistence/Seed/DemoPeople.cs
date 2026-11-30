@@ -36,7 +36,7 @@ public static class DemoPeople
         ("purchasing", Name("採購組", "Purchasing", "ฝ่ายจัดซื้อ", "Mua hàng"), ["buyer01"]),
         ("warehouse", Name("倉管組", "Warehouse", "คลังสินค้า", "Kho"), ["keeper01"]),
         ("ops-manager", Name("營運管理組", "Operations manager", "ผู้จัดการฝ่ายปฏิบัติการ", "Quản lý vận hành"), ["ops01"]),
-        // 只讀庫存的品項與倉庫：生產出貨單要選庫存品項與出庫倉（整合），出貨的生管與業務需要這份讀取權限
+        // 庫存查詢（對到庫存的 viewer）：只讀倉庫、品項與款式，給生管與業務查資料用；成員沿用 pb3 前的設定
         ("inv-viewer", Name("庫存查詢組", "Inventory viewer", "ผู้ดูข้อมูลคลังสินค้า", "Người xem tồn kho"), ["planner01", "sales01", "sales02"]),
         // 產品設計人員（Demo 開客戶開發時對應其 designer 群組）
         ("design", Name("產品設計", "Product design", "ฝ่ายออกแบบผลิตภัณฑ์", "Thiết kế sản phẩm"), ["designer01"])

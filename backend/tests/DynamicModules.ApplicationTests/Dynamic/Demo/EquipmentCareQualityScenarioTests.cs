@@ -56,16 +56,13 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
         const string partner = "master-partner";
         var credit = await fx.Key(partner, "信用等級");
         var mesCustomers = (await fx.Records(partner)).Where(p => DemoGeneratedFixture.Text(p, credit) is not null).Select(p => p.Id).ToHashSet();
-        // pb2：訂單在銷售；訂單劇本直接建的訂單與出貨單都是生產的客戶（報價轉出的訂單屬客戶開發的客戶，另由客戶開發情境測）
+        // pb2：訂單在銷售；訂單劇本直接建的訂單都是生產的客戶（報價轉出的訂單屬客戶開發的客戶，另由客戶開發情境測）。pb3 起生產沒有出貨單（D-08）
         var fromQuote = await fx.Key("sales-order", "來源報價單");
-        foreach (var module in new[] { "sales-order", "mes-shipment" })
-        {
-            var customer = await fx.Key(module, "客戶");
-            var records = (await fx.Records(module))
-                .Where(r => module != "sales-order" || r.Values.GetValueOrDefault(fromQuote) is not { ValueKind: System.Text.Json.JsonValueKind.Number }).ToList();
-            records.Should().NotBeEmpty(module);
-            records.Should().OnlyContain(r => mesCustomers.Contains(Id(r, customer) ?? 0), module);
-        }
+        var customer = await fx.Key("sales-order", "客戶");
+        var records = (await fx.Records("sales-order"))
+            .Where(r => r.Values.GetValueOrDefault(fromQuote) is not { ValueKind: System.Text.Json.JsonValueKind.Number }).ToList();
+        records.Should().NotBeEmpty();
+        records.Should().OnlyContain(r => mesCustomers.Contains(Id(r, customer) ?? 0));
     }
 
     [Fact]

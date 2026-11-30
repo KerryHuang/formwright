@@ -243,21 +243,6 @@ public class MesFlowTests : IDisposable
     }
 
     [Fact]
-    public async Task ShipmentSheet_Prints()
-    {
-        await OpenMes();
-        var planner = _app.AsUser("planner01");
-        var (w, _) = await Layout("workorder"); var (r, _) = await Layout("report"); var (s, _) = await Layout("shipment");
-        var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 10, [w["末道工序序號"]] = 1 });
-        var wo = await Move(planner, draft, "workorder", "已發放");
-        await Create(planner, "report", new() { [r["工令"]] = Id(wo), [r["工序序號"]] = 1, [r["工序"]] = await ProcessAsync(_admin), [r["良品數"]] = 10 });
-        await Move(planner, wo, "workorder", "完工");
-        var ship = await Create(planner, "shipment", new() { [s["工令"]] = Id(wo), [s["客戶"]] = _customer, [s["出貨數量"]] = 10, [s["運送方式"]] = "貨運" });
-        var html = await (await planner.GetAsync($"{Base}/records/{Id(ship)}/print/mes-ship-sheet?locale=zh-TW")).Content.ReadAsStringAsync();
-        html.Should().Contain("出貨單").And.Contain("貨運").And.Contain("10");
-    }
-
-    [Fact]
     public async Task MesAlone_EquipmentIsItsOwnModule_RepairAndCarePickEquipmentRecords()
     {
         // s2d-0：設備歸 MES 自己的模組 mes-equipment，報修與保養的設備參照指向它

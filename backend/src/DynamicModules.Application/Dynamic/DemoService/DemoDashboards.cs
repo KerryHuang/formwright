@@ -72,7 +72,7 @@ public static class DemoDashboards
             new("工令狀態分布", "donut", 0, 0, 4, 4, Plain, null),
             new("月別完工量", "line", 4, 0, 8, 4, Plain, null),
             new("逾期未完工工令", "table", 0, 4, 6, 4, Plain, null),
-            new("月別出貨量", "bar", 6, 4, 6, 4, Plain, null),
+            new("不良原因分布", "donut", 6, 4, 6, 4, Plain, null),
         ]),
         new(DemoText.Of(Inventory, "Inventory and purchasing dashboard", "แดชบอร์ดคลังสินค้าและการจัดซื้อ", "Bảng điều khiển kho hàng và mua hàng"), ["ops-manager", "warehouse", "purchasing", "mis"],
         [

@@ -65,8 +65,8 @@ public sealed class DemoStructure(
         foreach (var (appId, map) in new (string, (string Code, string Group)[])[]
         {
             (DemoCatalog.CrmAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
-            // 銷售查詢對到生管：工令選來源訂單要讀得到訂單（不看價）
-            (DemoCatalog.SalesAppId, [("sales", "sales"), ("manager", "sales-manager"), ("viewer", "planner")]),
+            // 銷售查詢對到倉管：倉管從訂單轉出貨要讀得到訂單（含單價）；生管讀訂單改由 AdjustSalesOrderPermissionsAsync 補唯讀列
+            (DemoCatalog.SalesAppId, [("sales", "sales"), ("manager", "sales-manager"), ("viewer", "warehouse")]),
             (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")]),
             // 採購查詢對到倉管：倉管從採購單轉進貨要讀得到採購單（含單價）
             (DemoCatalog.PurchaseAppId, [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "warehouse")]),
@@ -160,7 +160,7 @@ public sealed class DemoStructure(
     /// <summary>
     /// 銷售訂單開啟後以「客戶」身分改兩件事（明細跟隨表頭）：
     /// <list type="bullet">
-    /// <item>品保、現場開品質異常要選訂單：替 Demo 的 qa、floor 群組各補一列唯讀權限（不看價）；</item>
+    /// <item>品保、現場開品質異常要選訂單，生管開工令要選來源訂單：替 Demo 的 qa、floor、planner 群組各補一列唯讀權限（不看價）；</item>
     /// <item>業務群組的資料範圍改成「本人」（積木包預設是全部，pb2 設計 D-19）：示範同一張報表、儀表板依權限數字不同，也示範客戶自己改設定。</item>
     /// </list>
     /// 模組權限存檔是整份取代，先讀出現有的群組列、欄位權限與選項範圍再合併送出，不蓋掉開啟時建的業務、主管、查詢三列。
@@ -171,7 +171,7 @@ public sealed class DemoStructure(
         var read = await sender.Send(new PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(key), ct);
         if (!read.IsSuccess) return read;
         var current = (PermissionService.Data.ModulePermissionsResponse)read.Data!;
-        var added = new[] { "qa", "floor" }.Select(g => groupIds[g]).ToHashSet();
+        var added = new[] { "qa", "floor", "planner" }.Select(g => groupIds[g]).ToHashSet();
         var readOnly = new PermissionService.Data.PrivilegesDto(true, false, false, false, false, false, false);
         var salesGroup = groupIds["sales"];
         var groups = current.Groups.Where(g => !added.Contains(g.GroupId))
@@ -196,7 +196,7 @@ public sealed class DemoStructure(
 
     /// <summary>
     /// 整合欄位不在套件的 id 對照裡（夥伴應用程式開啟後才建），所以從整合的 ItemsJson 取欄位 id，補進 FieldKeys，
-    /// 讓情境可以用 ctx.Values("shipment", ("stockWarehouse", ...)) 一樣的寫法填值。
+    /// 讓情境可以用 ctx.Values("workorder", ("order", ...)) 一樣的寫法填值（生產的工令來源訂單）。
     /// </summary>
     private async Task<TemplateIdMap> WithIntegrationFieldsAsync(string appId, TemplateIdMap ids, CancellationToken ct)
     {

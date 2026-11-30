@@ -1909,6 +1909,131 @@
           }
         }
       ]
+    },
+    {
+      "code": "fromSales",
+      "name": {
+        "zh-TW": "訂單轉出貨",
+        "en-US": "Sales orders from Sales to shipments",
+        "th": "แปลงคำสั่งซื้อจากการขายเป็นใบส่งสินค้า",
+        "vi": "Chuyển đơn hàng từ Bán hàng thành phiếu xuất hàng"
+      },
+      "with": [
+        {
+          "id": "sales",
+          "modules": [
+            "order",
+            "order-line"
+          ]
+        }
+      ],
+      "onPartnerClosed": "skip",
+      "fields": [
+        {
+          "module": "shipment",
+          "block": "main",
+          "code": "fromOrder",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源訂單",
+            "en-US": "Source order",
+            "th": "คำสั่งซื้อต้นทาง",
+            "vi": "Đơn hàng nguồn"
+          },
+          "config": {
+            "readOnly": true,
+            "showInList": true,
+            "isFilterable": true,
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order"
+            }
+          }
+        },
+        {
+          "module": "shipment-line",
+          "block": "main",
+          "code": "sourceLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源明細",
+            "en-US": "Source line",
+            "th": "รายการต้นทาง",
+            "vi": "Dòng nguồn"
+          },
+          "config": {
+            "readOnly": true,
+            "showInList": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            }
+          }
+        }
+      ],
+      "conversions": [
+        {
+          "code": "inv-order-to-shipment",
+          "name": {
+            "zh-TW": "訂單轉出貨單",
+            "en-US": "Sales order to shipment",
+            "th": "แปลงคำสั่งซื้อเป็นใบส่งสินค้า",
+            "vi": "Chuyển đơn hàng thành phiếu xuất hàng"
+          },
+          "active": true,
+          "source": "sales/order",
+          "target": "shipment",
+          "sourceStates": [
+            "confirmed"
+          ],
+          "header": {
+            "sourceField": "shipment.fromOrder",
+            "copy": [
+              {
+                "from": "sales/order.customer",
+                "to": "shipment.customer"
+              }
+            ]
+          },
+          "lines": {
+            "sourceModule": "sales/order-line",
+            "targetModule": "shipment-line",
+            "sourceLineField": "shipment-line.sourceLine",
+            "quantity": {
+              "from": "sales/order-line.qty",
+              "to": "shipment-line.qty"
+            },
+            "copy": [
+              {
+                "from": "sales/order-line.item",
+                "to": "shipment-line.item"
+              },
+              {
+                "from": "sales/order-line.itemName",
+                "to": "shipment-line.itemName"
+              },
+              {
+                "from": "sales/order-line.unit",
+                "to": "shipment-line.unit"
+              },
+              {
+                "from": "sales/order-line.price",
+                "to": "shipment-line.price"
+              }
+            ],
+            "where": {
+              "via": "sales/order-line.item",
+              "field": "item/item.itemType",
+              "in": [
+                "goods"
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "events": [

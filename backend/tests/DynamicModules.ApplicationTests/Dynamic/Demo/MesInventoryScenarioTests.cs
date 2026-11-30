@@ -4,7 +4,7 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
-/// <summary>MES 報價與生產、進銷存三個情境產生的資料（用共用的產生結果）。</summary>
+/// <summary>生產、採購與庫存情境產生的資料（用共用的產生結果）。</summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
 {
@@ -42,7 +42,7 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task WorkOrders_CoverEveryEnding_AndShipmentsNeverExceedWhatWasCompleted()
+    public async Task WorkOrders_CoverEveryEnding_DoneOnesHaveOutput_NoShipmentInProduction()
     {
         fx.Generated();
 
@@ -51,20 +51,15 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
 
         var workOrders = await fx.Records("prod-workorder");
         var completed = await fx.Key("prod-workorder", "已完工量");
-        var qty = await fx.Key("prod-workorder", "工令數量");
-        var shipped = await fx.Key("prod-workorder", "已出貨量");
         var doneLabel = (await fx.Module("prod-workorder")).Blocks.SelectMany(b => b.Fields).Single(f => f.Label.Resolve("zh-TW") == "狀態")
             .Options.Single(o => o.Label.Resolve("zh-TW") == "完工").Value;
         var status = await fx.Key("prod-workorder", "狀態");
         var done = workOrders.Where(w => DemoGeneratedFixture.Text(w, status) == doneLabel).ToList();
         done.Should().NotBeEmpty();
-        foreach (var w in done)
-        {
-            Num(w, completed).Should().BeGreaterThan(0);
-            Num(w, shipped).Should().BeLessThanOrEqualTo(Num(w, completed), "出貨量不超過完工量");
-        }
-        done.Should().Contain(w => Num(w, shipped) == Num(w, qty), "至少一張全數出貨");
-        done.Should().Contain(w => Num(w, shipped) > 0 && Num(w, shipped) < Num(w, completed), "至少一張只出一部分");
+        done.Should().OnlyContain(w => Num(w, completed) > 0);
+        // pb3 D-08：出貨只歸庫存，工令沒有已出貨量與未取消出貨單
+        (await fx.Module("prod-workorder")).Blocks.SelectMany(b => b.Fields).Select(f => f.Label.Resolve("zh-TW"))
+            .Should().NotContain(["已出貨量", "未取消出貨單"]);
     }
 
     [Fact]

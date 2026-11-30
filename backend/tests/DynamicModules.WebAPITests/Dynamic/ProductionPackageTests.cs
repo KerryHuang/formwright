@@ -14,7 +14,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// </summary>
 public class ProductionPackageTests : IDisposable
 {
-    private const string Process = "prod-process", WoOp = "prod-wo-op", Report = "prod-report", Shipment = "mes-shipment";
+    private const string Process = "prod-process", WoOp = "prod-wo-op", Report = "prod-report";
 
     private readonly TestApp _app = new();
     private readonly R _rig;
@@ -195,38 +195,6 @@ public class ProductionPackageTests : IDisposable
         var q = await _rig.KeysAsync(R.QuoteLine);
         var (quote, _) = await _rig.ApprovedQuoteAsync(a100, 2.125m, customer);
         Num((await _rig.GetAsync(quote)).GetProperty("details").GetProperty(R.QuoteLine)[0], q["數量"]).Should().Be(2.125m, "報價明細同樣 3 位");
-    }
-
-    [Fact]
-    public async Task Shipment_ThreeDecimals_StockOutCurrentBehavior()
-    {
-        // 已知限制 4 已解除：pb3 D-13 把庫存異動 qty 改成 3 位，出貨 1.125 照實扣。stockOut 整合在 pb3 Task 3 刪除時一起移除這個案例
-        await _rig.OpenAsync("production");
-        var inventory = await InventoryRig.OpenAsync(Admin, assignMembers: false);
-        var item = await inventory.ItemAsync("傳動軸成品");
-        var warehouse = await inventory.WarehouseAsync("WH-F", "成品倉");
-        await inventory.OpeningAsync(warehouse, item, 10);
-        var assemble = await ProcessAsync("AS", "組裝", 1.5m);
-        var op = await _rig.KeysAsync(WoOp);
-        var wo = R.Id(await R.OkAsync(await TryWorkorder(1.125m, new Dictionary<string, object> { [op["工序"]] = assemble })));
-        await _rig.MoveAsync(wo, R.Workorder, "狀態", "已發放");
-        var r = await _rig.KeysAsync(Report);
-        await Create(Report, new() { [r["工令"]] = wo, [r["工序序號"]] = 1, [r["工序"]] = assemble, [r["良品數"]] = 1.125m });
-        await _rig.MoveAsync(wo, R.Workorder, "狀態", "完工");
-        var s = await _rig.KeysAsync(Shipment);
-        var shipment = await Create(Shipment, new()
-        {
-            [s["工令"]] = wo, [s["客戶"]] = await PartnerAsync(Admin, "宏達科技"), [s["出貨數量"]] = 1.125m,
-            [s["品項"]] = item, [s["出庫倉"]] = warehouse
-        });
-        Num(await _rig.GetAsync(shipment), s["工令完工量"]).Should().Be(1.125m);
-
-        await _rig.MoveAsync(shipment, Shipment, "狀態", "已出貨");
-
-        (await inventory.BalanceAsync(item, warehouse)).Should().Be(8.875m, "庫存異動 3 位，照實扣 1.125");
-
-        await _rig.MoveAsync(shipment, Shipment, "狀態", "已取消");
-        (await inventory.BalanceAsync(item, warehouse)).Should().Be(10m, "沖銷照原異動抵銷，不留尾差");
     }
 
     // ---- 依工序分組與列印（D-11）----

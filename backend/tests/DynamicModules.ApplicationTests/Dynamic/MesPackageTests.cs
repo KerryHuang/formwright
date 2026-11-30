@@ -21,7 +21,7 @@ public class MesPackageTests
         p.Modules.Single(m => m.Code == "equipment").TitleTemplate.Should().Be("{no} {name}");
         p.Manifest.Requires.Apps.Should().BeEmpty("三個應用程式彼此獨立");
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(10, "客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔");
+        p.Modules.Should().HaveCount(9, "客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("mes-") || m.Key.StartsWith("prod-"));
         p.Events.Should().OnlyContain(e => e.Code.StartsWith("mes-"));
         p.Checks.Should().OnlyContain(c => c.Code.StartsWith("mes-"));
@@ -109,13 +109,15 @@ public class MesPackageTests
     public void Customers_AreThePartnerMaster_NotAnExtensionOfACoreEntity()
     {
         // s2d-1f（共用主檔設計 §11.2）：客戶改用往來對象。pb2 起報價、訂單在銷售積木包，信用等級與網站改由銷售貢獻；
-        // 生產只剩出貨單有客戶欄位，往來對象貢獻沒有欄位、只留讀取權限（參照標題要有讀取權限才看得到）
+        // pb3 起出貨單只在庫存（D-08），往來對象貢獻沒有欄位、只留讀取權限（參照標題要有讀取權限才看得到）
         var p = Package.Value;
-        var sales = AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(x => x.Manifest.Id == "sales");
+        var builtIns = AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns;
+        var sales = builtIns.Single(x => x.Manifest.Id == "sales");
+        var inventory = builtIns.Single(x => x.Manifest.Id == "inventory");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "item:item,style");
         p.Modules.Should().NotContain(m => m.Kind == ModuleKind.Extension || m.Code == "customer");
-        foreach (var (package, module) in new[] { (p, "shipment"), (sales, "quote"), (sales, "order") })
+        foreach (var (package, module) in new[] { (inventory, "shipment"), (sales, "quote"), (sales, "order") })
         {
             var config = package.Modules.Single(m => m.Code == module).Blocks.SelectMany(b => b.Fields).Single(f => f.Code == "customer").Config;
             var target = config.GetProperty("refTarget");

@@ -5,8 +5,8 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「生產」的工序到出貨：生管先建九道工序，再從前面情境建立的訂單挑 9 張開工令（生管建立、發放，現場報工，生管完工，生管出貨）。
-/// 各種結局都有：全數出貨、只出一部分、短交結案、進行中、逾期未完工、暫停（缺料）、已發放未開工、草稿、取消。
+/// 「生產」的工序到完工：生管先建九道工序，再從前面情境建立的訂單挑 10 張開工令（生管建立、發放，現場報工，生管完工）。
+/// 各種結局都有：完工、短交結案、進行中、逾期未完工、暫停（缺料）、已發放未開工、草稿、取消。出貨歸庫存（pb3 D-08），生產沒有出貨單。
 /// 現場每道工序報工一次（良品數 = 工令數量），第二道工序（裁切）有不良品；其中一張有一筆報錯後沖銷再重報。
 /// 全部走一般的建立、更新與沖銷指令，狀態機、檢查、事件與彙總照常生效；步驟一律晚於訂單的建立，且 At ≥ 今天的步驟會被丟掉。
 /// </summary>
@@ -17,7 +17,6 @@ public sealed class MesProductionScenario : IDemoScenario
 
     private const string Planner = "planner01";
     private const string Floor = "floor01";
-    private const int FinishedWarehouse = 1; // InventoryScenario.Warehouses 的「成品倉」
 
     /// <summary>工序主檔（代號、名稱、標準工時）。</summary>
     private static readonly (string No, string Name, decimal Hours)[] Processes =
@@ -31,11 +30,11 @@ public sealed class MesProductionScenario : IDemoScenario
     /// <summary>工令輪流生產的品號（共用主檔的自製成品）。</summary>
     private static readonly string[] ItemNos = ["SH-01", "BS-02", "PN-03", "BP-04", "HS-05", "GR-06", "FL-07", "HP-08", "BR-09"];
 
-    private enum End { Shipped, ShippedPartly, ShortClose, Running, Overdue, Hold, Released, Draft, Cancelled }
+    private enum End { Done, ShortClose, Running, Overdue, Hold, Released, Draft, Cancelled }
 
     private static readonly End[] Ends =
     [
-        End.Shipped, End.ShippedPartly, End.ShortClose, End.Shipped, End.Running, End.Overdue, End.Hold, End.Released, End.Cancelled, End.Draft
+        End.Done, End.Done, End.ShortClose, End.Done, End.Running, End.Overdue, End.Hold, End.Released, End.Cancelled, End.Draft
     ];
 
     public void Plan(DemoPlan plan)
@@ -44,7 +43,7 @@ public sealed class MesProductionScenario : IDemoScenario
         var rnd = plan.Random;
         DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
 
-        // 較早的訂單先開工（出貨與完工才有時間走完）：客戶開發劇本由報價轉出、沒取消的銷售訂單最多 4 張，
+        // 較早的訂單先開工（完工才有時間走完）：客戶開發劇本由報價轉出、沒取消的銷售訂單最多 4 張，
         // 其餘取訂單劇本已出貨／已完成的，合計 10 張（工令來源訂單是生產參照銷售的整合欄位）
         var fromQuote = plan.Records.GetValueOrDefault(CrmScenario.OrderCode, []).Where(o => o.Facts["status"] is not "cancelled")
             .OrderBy(o => o.Date).Take(4).ToList();
@@ -66,7 +65,6 @@ public sealed class MesProductionScenario : IDemoScenario
             var item = MasterScenario.ItemByNo(plan, ItemNos[i % ItemNos.Length]);
             var qty = rnd.Next(2, 13) * 10;
             var opCount = rnd.Next(4, 7);
-            var customer = (DemoRecord)order.Facts["customer"]!;
             var label = $"工令第 {i + 1} 張";
 
             var createdAt = plan.At(order.Date.AddDays(1 + rnd.Next(2)));
@@ -143,37 +141,6 @@ public sealed class MesProductionScenario : IDemoScenario
                 shortClose
                     ? ctx.Values("workorder", ("status", ctx.Opt("workorder", "done")), ("shortClose", true))
                     : ctx.Values("workorder", ("status", ctx.Opt("workorder", "done"))), r.RowVersion));
-
-            // 出貨：全數出貨分兩批，只出一部分的出 60%，短交結案出完工量
-            var completed = shortClose ? qty * 8 / 10 : qty;
-            var batches = end switch
-            {
-                End.Shipped => new[] { completed * 6 / 10, completed - completed * 6 / 10 },
-                End.ShippedPartly => [completed * 6 / 10],
-                _ => new[] { completed }
-            };
-            // 第一張工令另有一張樣品出貨單：出貨扣庫存後被生管取消（沖回庫存），所以放在正式出貨之前，不佔完工量
-            if (i == 0)
-            {
-                at = After(at, 1);
-                var sample = CreateShipment(plan, wo, item, customer, DateOnly.FromDateTime(at), 1, "快遞", at, $"{label} 樣品出貨單");
-                at = After(at, 0);
-                plan.Update(sample, at, Planner, $"{label} 樣品出貨", Status("shipment", "shipped"));
-                at = After(at, 1);
-                plan.Refresh(sample, at, Planner, $"{label} 樣品取消前重讀");
-                at = After(at, 0);
-                plan.Update(sample, at, Planner, $"{label} 樣品出貨取消（沖回庫存）", Status("shipment", "cancelled"));
-            }
-
-            for (var b = 0; b < batches.Length; b++)
-            {
-                var shipQty = batches[b];
-                at = After(at, b == 0 ? 1 : 3);
-                var shipDate = DateOnly.FromDateTime(at);
-                var shipment = CreateShipment(plan, wo, item, customer, shipDate, shipQty, b == 0 ? "貨運" : "自取", at, $"{label} 第 {b + 1} 批出貨單");
-                at = After(at, 0);
-                plan.Update(shipment, at, Planner, $"{label} 第 {b + 1} 批出貨", Status("shipment", "shipped"));
-            }
         }
     }
 
@@ -188,19 +155,6 @@ public sealed class MesProductionScenario : IDemoScenario
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> Status(string module, string code) =>
         (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Values(module, ("status", ctx.Opt(module, code))), r.RowVersion);
-
-    /// <summary>
-    /// 出貨單的品項就是工令生產的那一項。進銷存同時開啟時，「出貨扣庫存」整合另要求倉庫：一律從進銷存情境建立的「成品倉」扣
-    /// （期初每個實物品項每倉 500，同一品項的出貨量遠小於此）。進銷存情境排在本情境之前，所以倉庫記錄的 Id 執行時已回填。
-    /// </summary>
-    private static DemoRecord CreateShipment(DemoPlan plan, DemoRecord wo, DemoRecord item, DemoRecord customer, DateOnly date, int qty, string carrier, DateTime at, string label)
-    {
-        var stockWarehouse = plan.Records["inv-warehouse"][FinishedWarehouse];
-        return plan.Create("mes-shipment", at, Planner, label, ctx => new CreateRecordRequest(
-            ctx.Ids.ModuleKeys["shipment"],
-            ctx.Values("shipment", ("workOrder", wo.Id), ("customer", customer.Id), ("shipDate", Iso(date)), ("qty", qty), ("carrier", carrier),
-                ("item", item.Id), ("stockWarehouse", stockWarehouse.Id), ("status", ctx.Opt("shipment", "draft")))));
-    }
 
     private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

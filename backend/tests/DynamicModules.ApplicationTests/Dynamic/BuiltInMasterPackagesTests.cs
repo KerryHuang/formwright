@@ -165,8 +165,7 @@ public class BuiltInMasterPackagesTests
         {
             ("sales", "quote-line", "item", false), ("sales", "order-line", "item", false),
             ("purchase", "po-line", "item", false), ("inventory", "receipt-line", "item", true), ("inventory", "shipment-line", "item", true),
-            ("inventory", "adjust-line", "item", true), ("inventory", "move", "item", true), ("production", "workorder", "item", true),
-            ("production", "shipment", "item", true)
+            ("inventory", "adjust-line", "item", true), ("inventory", "move", "item", true), ("production", "workorder", "item", true)
         };
         foreach (var (app, module, code, guarded) in references)
         {
@@ -179,10 +178,10 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.0.0");
-        Package("sales").Manifest.Version.Should().Be("1.0.0");
+        Package("sales").Manifest.Version.Should().Be("1.1.0");
         Package("purchase").Manifest.Version.Should().Be("1.0.0");
         Package("inventory").Manifest.Version.Should().Be("2.0.0");
-        Package("production").Manifest.Version.Should().Be("2.0.0");
+        Package("production").Manifest.Version.Should().Be("2.1.0");
 
         // 業務看不到進價
         Package("sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess

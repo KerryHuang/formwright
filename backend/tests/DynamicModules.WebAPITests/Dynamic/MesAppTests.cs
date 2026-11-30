@@ -7,7 +7,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
-/// 內建應用程式「生產」（apps/production.app.json）的工令、報工、出貨流程。
+/// 內建應用程式「生產」（apps/production.app.json）的工令與報工流程（pb3 起出貨只歸庫存，D-08）。
 /// 程式碼裡沒有任何 MES 專用邏輯，這些行為全來自套件宣告（狀態機、規則、彙總、事件、檢查、分錄）。
 /// 同時是設計 §8 可行性假設的驗證。
 /// </summary>
@@ -18,7 +18,6 @@ public class MesAppTests : IDisposable
     private readonly HttpClient _admin;
     private readonly Dictionary<string, (Dictionary<string, string> Keys, Dictionary<string, string> Options)> _layouts = new();
     private JsonElement _opened;
-    private long _customer;
 
     public MesAppTests() => _admin = _app.AsUser();
 
@@ -36,7 +35,6 @@ public class MesAppTests : IDisposable
         var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", body);
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         _opened = await JsonOf(res);
-        _customer = await PartnerAsync(_admin, "宏達科技");
     }
 
     private string Key(string code) =>
@@ -134,19 +132,6 @@ public class MesAppTests : IDisposable
         return await JsonOf(res);
     }
 
-    private async Task<HttpResponseMessage> TryShipment(JsonElement wo, int qty)
-    {
-        var (s, _) = await Layout("shipment");
-        return await TryCreate("shipment", new() { [s["工令"]] = Id(wo), [s["客戶"]] = _customer, [s["出貨數量"]] = qty });
-    }
-
-    private async Task<JsonElement> Shipment(JsonElement wo, int qty)
-    {
-        var res = await TryShipment(wo, qty);
-        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
-        return await JsonOf(res);
-    }
-
     private async Task<JsonElement> DoneWorkOrder(int qty = 100)
     {
         var wo = await ReleasedWorkOrder(qty);
@@ -165,8 +150,8 @@ public class MesAppTests : IDisposable
         (await _admin.GetAsync($"{Base}/modules/prod-workorder")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         await OpenMes();
         var keys = _opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()!).ToList();
-        keys.Should().HaveCount(10, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包、加工序主檔").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
-        keys.Should().Contain(["prod-workorder", "prod-wo-op", "prod-report", "mes-shipment", "mes-quality"]);
+        keys.Should().HaveCount(9, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
+        keys.Should().Contain(["prod-workorder", "prod-wo-op", "prod-report", "mes-quality"]);
     }
 
     /// <summary>MES 的分組併入通用的「銷售」「品管」（導覽首頁設計 §3）；選單帶積木包名稱，同名模組才分得出來（§2.1）。</summary>
@@ -179,7 +164,7 @@ public class MesAppTests : IDisposable
         JsonElement Item(string key) => menu.Single(m => m.GetProperty("key").GetString() == key);
 
         Item("prod-workorder").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("生產");
-        Item("mes-shipment").GetProperty("section").GetProperty("en-US").GetString().Should().Be("Production");
+        Item("prod-report").GetProperty("section").GetProperty("en-US").GetString().Should().Be("Production");
         Item("mes-quality").GetProperty("section").GetProperty("zh-TW").GetString().Should().Be("品管");
         menu.Select(m => m.GetProperty("section").GetProperty("zh-TW").GetString()).Should().NotContain("業務").And.NotContain("品質");
         Item("prod-workorder").GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產");
@@ -196,7 +181,7 @@ public class MesAppTests : IDisposable
         var list = (await JsonOf(await _admin.GetAsync($"{Base}/modules"))).EnumerateArray().ToList();
         JsonElement Item(string key) => list.Single(m => m.GetProperty("key").GetString() == key);
 
-        foreach (var key in new[] { "prod-workorder", "mes-shipment", "prod-wo-op" })
+        foreach (var key in new[] { "prod-workorder", "prod-report", "prod-wo-op" })
             Item(key).GetProperty("appName").GetProperty("zh-TW").GetString().Should().Be("生產", key);
         Item(custom).TryGetProperty("appName", out _).Should().BeFalse();
     }
@@ -349,117 +334,16 @@ public class MesAppTests : IDisposable
         (await Num(wo, "workorder", "已完工量")).Should().Be(0);
     }
 
-    // ---- 出貨：只限完工的工令（審查第二輪） ----
+    // ---- 重開：pb3 起沒有出貨單，完工後改回生產中不受限制（D-08） ----
 
     [Fact]
-    public async Task Shipment_OnlyForFinishedWorkOrders()
-    {
-        await OpenMes();
-        var released = await ReleasedWorkOrder(100);
-        var notStarted = await TryShipment(released, 10);
-        notStarted.StatusCode.Should().NotBe(HttpStatusCode.Created);
-        await Body(notStarted, "目標記錄的狀態不符");
-
-        await Report(released, 3, 60);   // 生產中，完工量不足
-        var partial = await TryShipment(released, 10);
-        partial.StatusCode.Should().NotBe(HttpStatusCode.Created);
-        (await StatusOf(released, "workorder")).Should().Be("生產中");
-
-        var done = await DoneWorkOrder(50);
-        var ok = await Shipment(done, 50);
-        (await Num(ok, "shipment", "工令完工量")).Should().Be(50);
-    }
-
-    [Fact]
-    public async Task Shipment_RepointingADraftToAnUnfinishedWorkOrder_IsBlocked()
-    {
-        await OpenMes();
-        var done = await DoneWorkOrder(50);
-        var draft = await Shipment(done, 50);
-        var running = await ReleasedWorkOrder(100);
-        await Report(running, 3, 50);   // 生產中，完工量 50／100
-
-        var (s, _) = await Layout("shipment");
-        var current = await Get(draft);
-        var repoint = await _admin.PutAsJsonAsync($"{Base}/records/{Id(draft)}",
-            new { values = new Dictionary<string, object?> { [s["工令"]] = Id(running) }, rowVersion = current.GetProperty("rowVersion").GetString() });
-        repoint.StatusCode.Should().NotBe(HttpStatusCode.OK);
-        await Body(repoint, "目標記錄的狀態不符");
-        (await StatusOf(running, "workorder")).Should().Be("生產中");
-
-        var otherDone = await DoneWorkOrder(30);
-        current = await Get(draft);
-        var ok = await _admin.PutAsJsonAsync($"{Base}/records/{Id(draft)}",
-            new { values = new Dictionary<string, object?> { [s["工令"]] = Id(otherDone), [s["出貨數量"]] = 30 }, rowVersion = current.GetProperty("rowVersion").GetString() });
-        ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
-        (await Num(draft, "shipment", "工令完工量")).Should().Be(30);
-    }
-
-    [Fact]
-    public async Task Shipment_CannotShipMoreThanCompleted_DraftsAreFree_CancelFreesTheQty()
+    public async Task WorkOrder_Reopen_IsAllowedWithoutShipmentRule()
     {
         await OpenMes();
         var wo = await DoneWorkOrder(100);
-        var a = await Shipment(wo, 60);
-        var b = await Shipment(wo, 40);
-        var c = await Shipment(wo, 10);   // 草稿不占用，存得進去
-        await Move(a, "shipment", "已出貨");
-        await Move(b, "shipment", "已出貨");
-        var over = await TryMove(c, "shipment", "已出貨");
-        over.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        await Body(over, "出貨數量超過工令已完工量");
-        (await Num(wo, "workorder", "已出貨量")).Should().Be(100);
 
-        await Move(a, "shipment", "已取消");   // 退貨：加總 40 ≤ 100，不被擋（審查第二輪 #1）
-        (await Num(wo, "workorder", "已出貨量")).Should().Be(40);
-        await Move(c, "shipment", "已出貨");
-        (await Num(wo, "workorder", "已出貨量")).Should().Be(50);
-    }
-
-    [Fact]
-    public async Task WorkOrder_Reopen_IsBlockedWhileThereAreOpenShipments_AndAllowedAfterCancelling()
-    {
-        await OpenMes();
-        var wo = await DoneWorkOrder(100);
-        var ship = await Shipment(wo, 100);
-        var draftBlocks = await TryMove(wo, "workorder", "生產中");
-        draftBlocks.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        await Body(draftBlocks, "請先取消出貨單");
-
-        await Move(ship, "shipment", "已出貨");
-        (await TryMove(wo, "workorder", "生產中")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-
-        await Move(ship, "shipment", "已取消");
         await Move(wo, "workorder", "生產中");
+
         (await StatusOf(wo, "workorder")).Should().Be("生產中");
-    }
-
-    [Fact]
-    public async Task WorkOrder_ShortClosed_CanBeShippedUpToWhatWasCompleted()
-    {
-        await OpenMes();
-        var (w, _) = await Layout("workorder");
-        var wo = await ReleasedWorkOrder(100);
-        await Report(wo, 3, 70);
-        await Move(wo, "workorder", "完工", new() { [w["短交結案"]] = true });
-        var s = await Shipment(wo, 70);
-        await Move(s, "shipment", "已出貨");
-        var more = await Shipment(wo, 1);
-        (await TryMove(more, "shipment", "已出貨")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-    }
-
-    [Fact]
-    public async Task Shipment_IsReadOnlyOnceShippedOrCancelled()
-    {
-        await OpenMes();
-        var wo = await DoneWorkOrder(100);
-        var s = await Move(await Shipment(wo, 10), "shipment", "已出貨");
-        var (sk, _) = await Layout("shipment");
-        var edit = await _admin.PutAsJsonAsync($"{Base}/records/{Id(s)}", new
-        {
-            values = new Dictionary<string, object?> { [sk["出貨數量"]] = 99 }, rowVersion = s.GetProperty("rowVersion").GetString()
-        });
-        edit.StatusCode.Should().BeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.Conflict, HttpStatusCode.OK);
-        (await Num(s, "shipment", "出貨數量")).Should().Be(10);   // 唯讀狀態：數量變更不生效
     }
 }

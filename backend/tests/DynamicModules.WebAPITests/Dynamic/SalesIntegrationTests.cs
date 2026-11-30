@@ -235,7 +235,7 @@ public class SalesIntegrationTests : IDisposable
     [Fact]
     public async Task Workorder_OrderPick_RequiresSalesViewer()
     {
-        // Review Focus 6：生管（測試種子 planner01）不在銷售查詢 → 選訂單 400；加進去 → 成功、讀訂單看不到價
+        // Review Focus 6：生管（測試種子 planner01）不在銷售查詢 → 選訂單 400；加進去 → 成功、讀得到訂單（pb3 D-12 起銷售查詢含看價）
         await SalesAndProductionAsync();
         var order = await _rig.ConfirmedOrderAsync();
         var planner = _app.AsUser("planner01");
@@ -248,7 +248,7 @@ public class SalesIntegrationTests : IDisposable
         var o = await _rig.KeysAsync(R.Order);
         var read = await R.OkAsync(await planner.GetAsync($"{Base}/records/{order}"), HttpStatusCode.OK);
         var total = read.GetProperty("values").TryGetProperty(o["含稅總計"], out var t) ? t : default;
-        total.ValueKind.Should().BeOneOf([JsonValueKind.Undefined, JsonValueKind.Null], "銷售查詢不看價");
+        total.ValueKind.Should().Be(JsonValueKind.Number, "銷售查詢含看價，倉管轉出貨才複製得到單價（pb3 TD-04）");
         read.GetProperty("values").GetProperty(o["訂單號"]).GetString().Should().StartWith("SO-");
     }
 }

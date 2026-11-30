@@ -182,9 +182,9 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         qp.Options.Single(o => o.OptionId == critical.Id).GroupIds.Should().Equal(groups["qa"]);
         qp.Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Add.Should().BeTrue("範本帶的 qa 權限仍在");
 
-        // 銷售訂單：開啟後補 qa、floor 唯讀（不看價）；套件的業務、主管、查詢（對到生管）三列不被蓋掉
+        // 銷售訂單：開啟後補 qa、floor、planner 唯讀（不看價）；套件的業務、主管、查詢（對到倉管）三列不被蓋掉
         var op = await Permissions("sales-order");
-        foreach (var key in new[] { "qa", "floor" })
+        foreach (var key in new[] { "qa", "floor", "planner" })
         {
             var row = op.Groups.Single(g => g.GroupId == groups[key]);
             row.Privileges.Should().Be(new PrivilegesDto(true, false, false, false, false, false, false), key);
@@ -194,7 +194,8 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         op.Groups.Single(g => g.GroupId == groups["sales-manager"]).Scope.Should().Be(DataScope.All);
         op.Groups.Single(g => g.GroupId == groups["sales"]).Privileges.Pricing.Should().BeTrue();
         op.Groups.Single(g => g.GroupId == groups["sales-manager"]).Privileges.Delete.Should().BeTrue();
-        op.Groups.Single(g => g.GroupId == groups["planner"]).Privileges.Should().Be(new PrivilegesDto(true, false, false, false, true, false, false), "銷售查詢對到生管");
+        op.Groups.Single(g => g.GroupId == groups["warehouse"]).Privileges.Should().Be(new PrivilegesDto(true, false, false, false, true, true, false),
+            "銷售查詢對到倉管：讀＋列印＋看價，倉管轉出貨才複製得到訂單單價（pb3 TD-04）");
     }
 
     [Fact]
@@ -247,7 +248,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
 
         // 期初盤點與所有庫存單據明細（含 MES 出貨單）沒有服務品項
         var serviceIds = services.Select(i => i.Id).ToHashSet();
-        foreach (var key in new[] { "inv-adjust-line", "inv-receipt-line", "inv-shipment-line", "inv-move", "mes-shipment" })
+        foreach (var key in new[] { "inv-adjust-line", "inv-receipt-line", "inv-shipment-line", "inv-move" })
         {
             var referenced = (await ItemRefs(key)).ToList();
             referenced.Should().NotBeEmpty(key).And.NotContain(id => serviceIds.Contains(id), key);

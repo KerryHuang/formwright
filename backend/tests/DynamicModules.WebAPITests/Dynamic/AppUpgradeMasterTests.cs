@@ -20,7 +20,7 @@ public class AppUpgradeMasterTests
 {
     private const string Partner = BuiltInMasterTests.Partner;
     private const string Older = "1.0.0";
-    /// <summary>銷售積木包現版是 1.0.0，比它舊才有升級可看。</summary>
+    /// <summary>銷售積木包現版是 1.1.0，比它舊才有升級可看。</summary>
     private const string SalesOlder = "0.9.0";
 
     private static async Task<JsonElement> PreviewAsync(SharedMasterRig rig, string key = "crm", object? body = null)

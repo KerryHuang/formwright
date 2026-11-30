@@ -15,7 +15,6 @@ public class MesItemMasterTests : IDisposable
     private const string Apps = Base + "/apps";
     private readonly TestApp _app = new(seedDemoPeople: false, fileDatabase: true);
     private readonly HttpClient _admin;
-    private InventoryRig? _inv;
 
     public MesItemMasterTests() => _admin = _app.AsUser();
 
@@ -35,8 +34,6 @@ public class MesItemMasterTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
-    private async Task OpenInventory() => _inv = await InventoryRig.OpenAsync(_admin, assignMembers: false);
-
     private static long Id(JsonElement record) => record.GetProperty("id").GetInt64();
 
     private static string? Str(JsonElement record, string key) =>
@@ -46,14 +43,6 @@ public class MesItemMasterTests : IDisposable
         record.GetProperty("values").TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : null;
 
     private async Task<JsonElement> Get(long id) => await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"));
-
-    private async Task<string> Option(string module, string field, string label)
-    {
-        var m = await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}"));
-        return m.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
-            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == field).GetProperty("options").EnumerateArray()
-            .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("value").GetString()!;
-    }
 
     private async Task<HttpResponseMessage> Post(string module, Dictionary<string, object> byLabel)
     {
@@ -65,44 +54,6 @@ public class MesItemMasterTests : IDisposable
     {
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return await JsonOf(res);
-    }
-
-    private async Task<HttpResponseMessage> TryMove(long id, string module, string status, Dictionary<string, object>? extra = null)
-    {
-        var f = await FieldsByLabel(_admin, module);
-        var values = (extra ?? []).ToDictionary(v => f[v.Key], v => v.Value);
-        values[f["狀態"]] = await Option(module, "狀態", status);
-        return await _admin.PutAsJsonAsync($"{Base}/records/{id}", new { values, rowVersion = (await Get(id)).GetProperty("rowVersion").GetString() });
-    }
-
-    private async Task Move(long id, string module, string status)
-    {
-        var res = await TryMove(id, module, status);
-        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-    }
-
-    /// <summary>品項 item 的完工工令（只有一道工序，報工完就能完工）。</summary>
-    private async Task<long> DoneWorkOrder(long item, int qty = 10)
-    {
-        var id = Id(await Created(await Post("prod-workorder", new() { ["品項"] = item, ["工令數量"] = qty, ["末道工序序號"] = 1 })));
-        await Move(id, "prod-workorder", "已發放");
-        await Created(await Post("prod-report", new()
-        {
-            ["工令"] = id, ["工序序號"] = 1, ["工序"] = await ProcessAsync(_admin), ["良品數"] = qty, ["不良數"] = 0
-        }));
-        await Move(id, "prod-workorder", "完工");
-        return id;
-    }
-
-    private long? _customer;
-
-    private async Task<long> Shipment(long workOrder, int qty, long? item = null, long? warehouse = null)
-    {
-        _customer ??= await PartnerAsync(_admin, "宏達科技");
-        var values = new Dictionary<string, object> { ["工令"] = workOrder, ["客戶"] = _customer.Value, ["出貨數量"] = qty };
-        if (item is { } i) values["品項"] = i;
-        if (warehouse is { } w) values["出庫倉"] = w;
-        return Id(await Created(await Post("mes-shipment", values)));
     }
 
     // ---- P0-3 ----
@@ -199,99 +150,5 @@ public class MesItemMasterTests : IDisposable
         (await JsonOf(missing)).GetProperty("errors").EnumerateObject().Select(e => e.Name).Should().Equal(w["品項"]);
 
         await Created(await Post("prod-workorder", new() { ["品項"] = part, ["工令數量"] = 1 }));
-    }
-
-    // ---- 出貨單 ----
-
-    [Fact]
-    public async Task MesShipment_RejectsServiceItems()
-    {
-        await Open(_admin, "production");
-        var part = await ItemAsync(_admin, "示範品", "A-100");
-        var service = await ItemAsync(_admin, "安裝服務", "S-1", type: "服務");
-        var wo = await DoneWorkOrder(part);
-        var customer = await PartnerAsync(_admin, "宏達科技");
-
-        var res = await Post("mes-shipment", new() { ["工令"] = wo, ["客戶"] = customer, ["出貨數量"] = 1, ["品項"] = service });
-
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var s = await FieldsByLabel(_admin, "mes-shipment");
-        (await JsonOf(res)).GetProperty("errors").TryGetProperty(s["品項"], out _).Should().BeTrue(await res.Content.ReadAsStringAsync());
-    }
-
-    [Fact]
-    public async Task MesShipment_ItemIsNotFilledFromTheWorkOrder()
-    {
-        await Open(_admin, "production");
-        var part = await ItemAsync(_admin, "示範品", "A-100");
-
-        var shipment = await Shipment(await DoneWorkOrder(part), 3);
-
-        Num(await Get(shipment), (await FieldsByLabel(_admin, "mes-shipment"))["品項"]).Should().BeNull();
-    }
-
-    [Fact]
-    public async Task P0_17_MesShipment_DeductsStockWithItsOwnItem()
-    {
-        await Open(_admin, "production");
-        await OpenInventory();
-        var a = await ItemAsync(_admin, "示範品", "A-100");
-        var b = await ItemAsync(_admin, "另一個示範品", "B-200");
-        var w1 = await _inv!.WarehouseAsync("W1", "成品倉");
-        await _inv.OpeningAsync(w1, a, 10);
-        await _inv.OpeningAsync(w1, b, 10);
-        var wo = await DoneWorkOrder(a, 20);
-
-        // 工令是 A-100、出貨選 B-200：扣出貨單自己選的品項
-        var shipment = await Shipment(wo, 3, b, w1);
-        await Move(shipment, "mes-shipment", "已出貨");
-        (await _inv.BalanceAsync(b, w1)).Should().Be(7);
-        (await _inv.BalanceAsync(a, w1)).Should().Be(10);
-        var m = await _inv.F("move");
-        var move = (await _inv.MovesAsync()).Last();
-        (InventoryRig.Ref(move, m["品項"]), InventoryRig.Ref(move, m["倉庫"]), InventoryRig.Num(move, m["數量（入正出負）"]))
-            .Should().Be((b, w1, -3m));
-
-        await Move(shipment, "mes-shipment", "已取消");
-        (await _inv.BalanceAsync(b, w1)).Should().Be(10);
-
-        // 不選品項出貨：擋下
-        var bare = await Shipment(wo, 2, warehouse: w1);
-        var blocked = await TryMove(bare, "mes-shipment", "已出貨");
-        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await _inv.BalanceAsync(a, w1)).Should().Be(10);
-
-        // 夥伴異動的品項必填先擋下；整合自己的檢查是第二道。放寬異動的必填後，要由檢查擋
-        var moveField = long.Parse(m["品項"]["f_".Length..]);
-        var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/inv-move"));
-        var block = module.GetProperty("blocks")[0];
-        var field = System.Text.Json.Nodes.JsonNode.Parse(block.GetProperty("fields").EnumerateArray()
-            .Single(x => x.GetProperty("id").GetInt64() == moveField).GetRawText())!.AsObject();
-        field["config"]!["required"] = false;
-        var relaxed = await _admin.PutAsJsonAsync($"{Base}/fields/{moveField}", new
-        {
-            type = "reference", label = field["label"], config = field["config"], blockId = block.GetProperty("id").GetInt64()
-        });
-        relaxed.StatusCode.Should().Be(HttpStatusCode.OK, await relaxed.Content.ReadAsStringAsync());
-        var checkedRes = await TryMove(bare, "mes-shipment", "已出貨");
-        checkedRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await checkedRes.Content.ReadAsStringAsync()).Should().NotContain("必填");
-        System.Text.RegularExpressions.Regex.Unescape(await checkedRes.Content.ReadAsStringAsync())
-            .Should().Contain("整合啟用中，已出貨的出貨單必須指定庫存品項");
-
-        var shipmentFields = await FieldsByLabel(_admin, "mes-shipment");
-        shipmentFields.Keys.Should().Contain("出庫倉").And.NotContain("庫存品項");
-    }
-
-    [Fact]
-    public async Task P0_18_MesAlone_ShipmentSaves()
-    {
-        await Open(_admin, "production");
-        var part = await ItemAsync(_admin, "示範品", "A-100");
-
-        var shipment = await Shipment(await DoneWorkOrder(part), 3);
-        await Move(shipment, "mes-shipment", "已出貨");
-
-        (await _admin.GetAsync($"{Base}/modules/inv-move")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 }

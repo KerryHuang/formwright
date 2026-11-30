@@ -179,9 +179,9 @@ function actUpdateActivity() {
 // 新增採購單（含一列明細，金額達簽核門檻）後送簽核
 function actPoSubmit() {
   const jar = writeJar('poUser', 'poJar')
-  const created = call('POST', '/modules/inv-po/records', {
+  const created = call('POST', '/modules/pur-po/records', {
     values: { f_276: 61, f_277: 95, f_278: today(), f_279: '2099-12-31', f_280: 'opt_140', f_281: 5 },
-    details: { 'inv-po-line': [{ values: { f_285: 93, f_288: 10, f_289: 5200 } }] },
+    details: { 'pur-po-line': [{ values: { f_285: 93, f_288: 10, f_289: 5200 } }] },
   }, jar, 'write')
   if (created.status !== 201) return
   const d = created.json()
