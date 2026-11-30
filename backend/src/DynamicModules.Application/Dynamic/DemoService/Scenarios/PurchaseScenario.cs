@@ -17,7 +17,8 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 到貨（轉進貨單、過帳、取消）與到貨後的結案在 <see cref="InventoryScenario"/>：它讀 <see cref="Pos"/> 與這裡建的記錄（<see cref="PoModule"/>），
 /// 從每張的 <see cref="ReadyAtFact"/> 之後接著做；沒開庫存時已確認的採購單就停在已確認。
 /// 其中 4 張帶新動作的歷程（簽核 a3g）：35 天前轉交、12 天前同意並加簽、18 天前由代理人同意（代理期間已過）、9 天前被終止。
-/// 另外有一條停用的「流程圖格式」範例流程（<see cref="GraphExampleKey"/>，已發布第 1 版、不參與比對），讓 Demo 能點進設計頁與試算，見 <see cref="CreateGraphExample"/>。
+/// 另外有一條「流程圖格式」範例流程（<see cref="GraphExampleKey"/>，含並行與匯合，見 <see cref="CreateGraphExample"/>）：85 天前建立時停用，上面 9 張照原本兩條金額門檻流程走完；
+/// 昨天上午啟用（優先序 0，之後 10,000 以上的採購單都走它），啟用後再送 <see cref="GraphPos"/> 幾張，停在簽核中的看得到並行進度圖，另含退回與撤回。
 /// 公司、人名全是虛構。
 /// </summary>
 public sealed class PurchaseScenario : IDemoScenario
@@ -36,9 +37,28 @@ public sealed class PurchaseScenario : IDemoScenario
     private const string Buyer = "buyer01";
     private const string Sales = "sales01";
     private const string Admin = "admin";
+    private const string Keeper = "keeper01";
 
-    /// <summary>流程圖格式的範例流程代碼；優先序 0 排在套件兩條關卡格式流程（1、2）前面：流程停用所以不影響送簽，但設計頁試算時（編輯中的流程視為啟用）才會先命中自己，而不是被金額門檻較低的流程搶走。</summary>
+    /// <summary>流程圖格式的範例流程代碼；優先序 0 排在套件兩條金額門檻流程（1、2）前面，啟用後未稅小計 10,000 以上的採購單都先命中它。</summary>
     public const string GraphExampleKey = "inv-po-graph-example";
+
+    /// <summary>範例流程啟用後送簽的採購單在 <see cref="DemoPlan.Records"/> 的鍵；刻意不混進 <see cref="PoModule"/>（到貨只讀那 9 張）。</summary>
+    public const string GraphPoModule = "pur-graph-po";
+
+    /// <param name="Remark">單頭備註，走查時用它找單。</param>
+    /// <param name="Approvers">送簽後依序同意的人。</param>
+    /// <param name="End">pending（停在簽核中）、reject（採購主管退回）、withdraw（申請人撤回）。</param>
+    private sealed record GraphPoSpec(string Remark, string Item, int Qty, string[] Approvers, string End);
+
+    /// <summary>未稅小計（參考進價 × 數量）刻意避開 100,000 以上：大額兩張仍是上面照舊流程走的那兩張。</summary>
+    private static readonly GraphPoSpec[] GraphPos =
+    [
+        new("並行示範：兩條分支都待簽", "FG-001", 12, [], "pending"),
+        new("並行示範：採購主管已同意，等倉管確認", "FG-001", 11, [Manager], "pending"),
+        new("並行示範：兩條已匯合，等總經理", "FG-001", 13, [Manager, Keeper], "pending"),
+        new("退回示範：採購主管退回", "PT-003", 30, [], "reject"),
+        new("撤回示範：申請人撤回", "PT-003", 20, [], "withdraw")
+    ];
 
     /// <param name="Supplier">供應商編號。</param>
     /// <param name="Lines">（品號, 數量）。</param>
@@ -135,13 +155,59 @@ public sealed class PurchaseScenario : IDemoScenario
             }
             if (spec.End != "pending") po.Facts[ReadyAtFact] = at;
         }
+        PlanGraph(plan, suppliers[0]); // 放最後：不改動上面 9 張的隨機時間
+    }
+
+    /// <summary>昨天上午啟用範例流程後依固定時刻送簽：其他情境的送簽都在前天以前，不會被這條流程攔到。</summary>
+    private static void PlanGraph(DemoPlan plan, DemoRecord supplier)
+    {
+        var date = plan.Today.AddDays(-1);
+        DateTime Clock(int hour, int minute = 0) => date.ToDateTime(new TimeOnly(hour, minute));
+        plan.Run(Clock(8), Admin, "採購 流程圖範例流程 啟用", ActivateGraphExample);
+        for (var i = 0; i < GraphPos.Length; i++)
+        {
+            var spec = GraphPos[i];
+            var label = $"流程圖示範採購單第 {i + 1} 張";
+            var po = plan.Create(GraphPoModule, Clock(9 + i), Buyer, $"{label} 建立", ctx =>
+            {
+                var values = ctx.Purchase!.Values("po", ("supplier", supplier.Id), ("orderDate", Iso(date)),
+                    ("expectedDate", Iso(date.AddDays(14))), ("status", ctx.Purchase.Opt("po", "draft")), ("remark", spec.Remark));
+                return new CreateRecordRequest(ctx.Purchase.Ids.ModuleKeys["po"], values, Details: new()
+                {
+                    [ctx.Purchase.Ids.ModuleKeys["po-line"]] = [new RecordService.Commands.UpdateRecord.DetailRowInput(null,
+                        ctx.Purchase.Values("po-line", ("item", MasterScenario.ItemByNo(plan, spec.Item).Id), ("qty", (decimal)spec.Qty)), null)]
+                });
+            });
+            plan.Run(Clock(9 + i, 5), Buyer, $"{label} 送簽", (ctx, ct) => DemoApprovalSteps.Submit(ctx, po,
+                ctx.Purchase!.Ids.OptionIds["po.confirmed"], "請核准採購", ct));
+            for (var k = 0; k < spec.Approvers.Length; k++)
+                plan.Run(Clock(9 + i, 15 + k * 10), spec.Approvers[k], $"{label} {spec.Approvers[k]} 同意",
+                    (ctx, ct) => DemoApprovalSteps.Approve(ctx, po, "同意", ct));
+            if (spec.End == "reject")
+                plan.Run(Clock(9 + i, 40), Manager, $"{label} 退回", (ctx, ct) => DemoApprovalSteps.Reject(ctx, po, "數量超過本月用量，請調整後再送", ct));
+            if (spec.End == "withdraw")
+                plan.Run(Clock(9 + i, 40), Buyer, $"{label} 撤回", (ctx, ct) => DemoApprovalSteps.Withdraw(ctx, po, "供應商更新報價，撤回重填", ct));
+        }
     }
 
     /// <summary>
-    /// 範例流程：開始 → 條件（未稅小計 ≥ 50,000 走並行、其他走預設線只過採購主管一關）→ 並行兩條（採購主管、營運管理組）→ 匯合（全部到齊）→ 總經理 → 結束。
-    /// 走設計器的草稿與發布（只驗格式，再跑完整規則），發布後仍停用：沒有版本的流程不能啟用，而範例不該影響既有的送簽情境，所以不啟用。座標不給，設計頁自動排版。
+    /// 範例流程：開始 → 條件（未稅小計 ≥ 50,000 走並行、其他走預設線只過採購主管一關）→ 並行兩條（採購主管、倉管確認）→ 匯合（全部到齊）→ 總經理 → 結束。
+    /// 走設計器的草稿與發布（只驗格式，再跑完整規則），發布後先停用：既有的送簽情境照原本的流程走，之後由 <see cref="ActivateGraphExample"/> 啟用。座標不給，設計頁自動排版。
     /// </summary>
     private static async Task<ServiceResult> CreateGraphExample(DemoContext demo, CancellationToken ct)
+    {
+        var input = GraphExample(demo);
+        var moduleKey = demo.Purchase!.Ids.ModuleKeys["po"];
+        var created = await demo.Sender.Send(new CreateApprovalFlowDraftRequest(moduleKey, input), ct);
+        if (!created.IsSuccess) return created;
+        var draft = (ApprovalFlowResponse)created.Data!;
+        return await demo.Sender.Send(new PublishApprovalFlowRequest(GraphExampleKey, input with { BaseRev = draft.DraftRev, BaseVersionId = draft.VersionId }), ct);
+    }
+
+    private static async Task<ServiceResult> ActivateGraphExample(DemoContext demo, CancellationToken ct) =>
+        await demo.Sender.Send(new UpdateApprovalFlowRequest(GraphExampleKey, GraphExample(demo).ToFlowInput(true)), ct);
+
+    private static ApprovalFlowDraftInput GraphExample(DemoContext demo)
     {
         var ctx = demo.Purchase!;
         static I18nText Text(string zh, string en, string th, string vi) => new([new("zh-TW", zh), new("en-US", en), new("th", th), new("vi", vi)]);
@@ -158,8 +224,8 @@ public sealed class PurchaseScenario : IDemoScenario
             new("amount", ApprovalNodeKinds.Condition, Text("金額判斷", "Amount check", "ตรวจสอบจำนวนเงิน", "Kiểm tra số tiền")),
             new("split", ApprovalNodeKinds.Fork),
             Approval("lead", lead, manager, ApprovalModes.Any),
-            Approval("ops", Text("營運管理組", "Operations management group", "กลุ่มบริหารการดำเนินงาน", "Nhóm quản lý vận hành"),
-                new ApproverSource(ApprovalSources.Group, GroupIds: [demo.GroupIds["ops-manager"]]), ApprovalModes.Any),
+            Approval("keeper", Text("倉管確認", "Warehouse check", "คลังสินค้ายืนยัน", "Kho xác nhận"),
+                new ApproverSource(ApprovalSources.Group, GroupIds: [demo.GroupIds["warehouse"]]), ApprovalModes.Any),
             new("merge", ApprovalNodeKinds.Join, Mode: ApprovalModes.All, ForkId: "split"),
             Approval("gm", Text("總經理", "General manager", "ผู้จัดการทั่วไป", "Tổng giám đốc"), new ApproverSource(ApprovalSources.Manager, Level: 2), ApprovalModes.Any),
             Approval("lead-only", lead, manager, ApprovalModes.Any),
@@ -171,19 +237,13 @@ public sealed class PurchaseScenario : IDemoScenario
             new("e1", "start", "amount"),
             new("e2", "amount", "split", Text("未稅小計 ≥ 50,000", "Subtotal ≥ 50,000", "ยอดรวมก่อนภาษี ≥ 50,000", "Tạm tính ≥ 50.000"), big, Order: 1),
             new("e3", "amount", "lead-only", Default: true),
-            new("e4", "split", "lead"), new("e5", "split", "ops"), new("e6", "lead", "merge"), new("e7", "ops", "merge"),
+            new("e4", "split", "lead"), new("e5", "split", "keeper"), new("e6", "lead", "merge"), new("e7", "keeper", "merge"),
             new("e8", "merge", "gm"), new("e9", "gm", "end"), new("e10", "lead-only", "end")
         };
         var definition = new ApprovalDefinition(ApprovalShapes.Graph, atLeast, null, new ApproverSource(ApprovalSources.Group, GroupIds: [demo.GroupIds["ops-manager"]]), [], nodes, edges);
-        var input = new ApprovalFlowDraftInput(GraphExampleKey,
+        return new ApprovalFlowDraftInput(GraphExampleKey,
             Text("採購單（流程圖範例）", "Purchase order (flow graph example)", "ใบสั่งซื้อ (ตัวอย่างแผนภาพโฟลว์)", "Đơn mua hàng (ví dụ sơ đồ luồng)"),
             ctx.Ids.OptionIds["po.confirmed"], 0, definition);
-
-        var moduleKey = ctx.Ids.ModuleKeys["po"];
-        var created = await demo.Sender.Send(new CreateApprovalFlowDraftRequest(moduleKey, input), ct);
-        if (!created.IsSuccess) return created;
-        var draft = (ApprovalFlowResponse)created.Data!;
-        return await demo.Sender.Send(new PublishApprovalFlowRequest(GraphExampleKey, input with { BaseRev = draft.DraftRev, BaseVersionId = draft.VersionId }), ct);
     }
 
     private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

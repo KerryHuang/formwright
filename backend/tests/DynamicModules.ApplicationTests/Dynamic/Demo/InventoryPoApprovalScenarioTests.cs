@@ -16,6 +16,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 /// <summary>
 /// Demo 的採購單（簽核 a5c）：草稿 → 已確認 由套件宣告成需簽核，採購劇本的 9 張採購單一律經送簽確認（出貨情境另建 3 張走查用，見 ShipmentScenario）；
 /// 未稅小計 10,000 以上一關（ops01）、100,000 以上兩關（ops01、manager01）、不到門檻送出即確認，另有一張大額停在第二關。
+/// 昨天啟用「流程圖格式」範例流程後另送 5 張（#43、#54、#56）：3 張停在並行流程的不同位置、1 張退回、1 張撤回。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
 public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
@@ -52,12 +53,12 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task GraphExampleFlow_IsPublishedGraphButInactive_AndNeverUsedBySubmissions()
+    public async Task GraphExampleFlow_IsActivePublishedGraph_UsedOnlyByLaterSubmissions()
     {
         fx.Generated();
         var db = fx.Host.Db.Context;
         var flow = await db.Set<ApprovalFlow>().AsNoTracking().SingleAsync(f => f.Key == PurchaseScenario.GraphExampleKey);
-        flow.Active.Should().BeFalse("範例只給設計頁與試算，不影響既有送簽情境");
+        flow.Active.Should().BeTrue("#43：啟用並實際送簽");
         flow.CurrentVersionId.Should().NotBeNull("已發布第 1 版");
         flow.NameI18n.Resolve("zh-TW").Should().Be("採購單（流程圖範例）");
         flow.NameI18n.Values.Keys.Should().BeEquivalentTo("zh-TW", "en-US", "th", "vi");
@@ -74,14 +75,18 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         version.Definition.Edges!.Count(e => e.From == "amount").Should().Be(2, "條件節點一條有條件、一條預設");
 
         var others = await db.Set<ApprovalFlow>().AsNoTracking().Where(f => f.ToOptionId == flow.ToOptionId && f.Key != flow.Key).ToListAsync();
-        others.Should().OnlyContain(f => f.Active, "既有兩條關卡格式流程維持啟用");
-        (await Instances()).Should().NotContain(i => i.FlowKey == PurchaseScenario.GraphExampleKey);
+        others.Should().OnlyContain(f => f.Active, "套件的兩條金額門檻流程維持啟用");
+        var instances = await Instances();
+        var viaGraph = instances.Where(i => i.FlowKey == PurchaseScenario.GraphExampleKey).ToList();
+        viaGraph.Should().HaveCount(5);
+        var later = viaGraph.Min(i => i.Instance.Id);
+        instances.Where(i => i.FlowKey is "inv-po-large" or "inv-po-medium").Should().OnlyContain(i => i.Instance.Id < later, "啟用前送簽的單照原流程");
     }
 
     [Fact]
-    public async Task ExportInventoryApp_IncludesInactiveGraphFlow_AsFormat9Graph()
+    public async Task ExportPurchaseApp_IncludesActiveGraphFlow_AsGraph()
     {
-        // 流程圖設計 §13 第 5 點、U24 移除：套件格式 9 收流程圖，停用的範例流程照常匯出，不再略過並警告
+        // 流程圖設計 §13 第 5 點、U24 移除：套件格式 9 收流程圖，啟用中的範例流程照常匯出，不再略過並警告
         fx.Generated();
         var result = await fx.As("admin", new ExportAppRequest("purchase"));
 
@@ -92,19 +97,19 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         package.RootElement.GetProperty("formatVersion").GetInt32().Should().Be(AppPackageData.CurrentFormatVersion);
         var example = package.RootElement.GetProperty("approvalFlows").EnumerateArray()
             .Single(f => f.GetProperty("code").GetString() == PurchaseScenario.GraphExampleKey);
-        example.GetProperty("active").GetBoolean().Should().BeFalse();
+        example.GetProperty("active").GetBoolean().Should().BeTrue();
         example.GetProperty("shape").GetString().Should().Be("graph");
         example.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("kind").GetString())
             .Should().BeEquivalentTo(["start", "condition", "fork", "approval", "approval", "join", "approval", "approval", "end"]);
     }
 
     [Fact]
-    public async Task InventoryPos_TwelveRecords_WithEveryOutcome()
+    public async Task InventoryPos_SeventeenRecords_WithEveryOutcome()
     {
         var pos = await Pos();
-        pos.Should().HaveCount(12, "採購劇本 9 張，加出貨劇本給走查用的已確認、草稿與超收示範（已確認）各一張");
+        pos.Should().HaveCount(17, "採購劇本 9 張＋流程圖示範 5 張，加出貨劇本給走查用的已確認、草稿與超收示範（已確認）各一張");
         pos.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count())
-            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 3, ["已確認"] = 6, ["已結案"] = 3 }, "草稿含一張大額簽核中的單");
+            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 8, ["已確認"] = 6, ["已結案"] = 3 }, "草稿含簽核中、退回與撤回的單");
         pos.Should().Contain(p => p.Total < MediumFrom, "小額一張");
         pos.Count(p => p.Total >= LargeFrom).Should().Be(2, "大額兩張");
     }
@@ -175,6 +180,43 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
 
         // 同一個人對已簽完的單據：任務已結束，臨時讀取收回；看不到這筆就和不存在相同（#15）
         (await fx.As("manager01", new PrintRecordRequest(done.Record.Id, "inv-po-sheet", "zh-TW"))).IsNotFound.Should().BeTrue();
+    }
+
+    private async Task<(PoRow Po, ApprovalInstance Instance)> GraphPo(string remark)
+    {
+        var key = await fx.Key(Po, "備註");
+        var po = (await Pos()).Single(p => DemoGeneratedFixture.Text(p.Record, key) == remark);
+        return (po, (await Instances()).Single(i => i.Instance.RecordId == po.Record.Id).Instance);
+    }
+
+    [Theory]
+    [InlineData("並行示範：兩條分支都待簽", "ops01:open,keeper01:open")]
+    [InlineData("並行示範：採購主管已同意，等倉管確認", "ops01:approved,keeper01:open")]
+    [InlineData("並行示範：兩條已匯合，等總經理", "ops01:approved,keeper01:approved,manager01:open")]
+    public async Task GraphPos_ParallelInstancesRunning(string remark, string expected)
+    {
+        var (po, instance) = await GraphPo(remark);
+
+        po.Status.Should().Be("草稿");
+        po.Total.Should().BeInRange(50000, LargeFrom - 1);
+        instance.Status.Should().Be(ApprovalInstanceStatus.Pending);
+        (await TasksOf(instance.Id)).Select(t => $"{t.User}:{t.Status}").Should().BeEquivalentTo(expected.Split(','));
+        var response = await fx.As("buyer01", new GetRecordApprovalRequest(po.Record.Id));
+        ((RecordApprovalResponse)response.Data!).Current!.Graph!.Nodes.Select(n => n.Kind).Should().Contain(["fork", "join"]);
+    }
+
+    [Theory]
+    [InlineData("退回示範：採購主管退回", ApprovalInstanceStatus.Rejected, ApprovalActions.Reject, "ops01")]
+    [InlineData("撤回示範：申請人撤回", ApprovalInstanceStatus.Withdrawn, ApprovalActions.Withdraw, "buyer01")]
+    public async Task GraphPos_RejectedAndWithdrawn(string remark, string status, string action, string actor)
+    {
+        var (po, instance) = await GraphPo(remark);
+
+        po.Status.Should().Be("草稿", "退回、撤回後單據回到可修改");
+        instance.Status.Should().Be(status);
+        var done = (await ActionsOf(instance.Id)).Single(a => a.Action == action);
+        done.ActorUserId.Should().Be(actor);
+        done.Comment.Should().NotBeNullOrWhiteSpace();
     }
 
     private async Task<List<ApprovalAction>> ActionsOf(long instanceId) =>

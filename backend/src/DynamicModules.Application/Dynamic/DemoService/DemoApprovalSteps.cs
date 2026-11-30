@@ -3,7 +3,7 @@ using DynamicModules.Application.Dynamic.ApprovalService;
 
 namespace DynamicModules.Application.Dynamic.DemoService;
 
-/// <summary>Demo 情境共用的簽核步驟：送簽、同意（設計案與採購單都用）。以 <see cref="DemoPlan"/> 的 Run 排進時間軸，由排程的使用者身分執行。</summary>
+/// <summary>Demo 情境共用的簽核步驟：送簽、同意、退回、撤回等（設計案、採購單、活動都用）。以 <see cref="DemoPlan"/> 的 Run 排進時間軸，由排程的使用者身分執行。</summary>
 public static class DemoApprovalSteps
 {
     /// <summary>送出簽核到 toOptionId（狀態機的目標選項 Id）；入口是 direct 且沒有流程符合時，送出就直接轉移。</summary>
@@ -44,6 +44,23 @@ public static class DemoApprovalSteps
     {
         var (failure, taskId, _, rowVersion) = await ActionableAsync(ctx, rec, ct);
         return failure ?? await ctx.Sender.Send(new AddSignTaskRequest(taskId, rowVersion, comment, null, [.. userIds], mode), ct);
+    }
+
+    /// <summary>把排程使用者的待簽任務退回給申請人。</summary>
+    public static async Task<ServiceResult> Reject(DemoContext ctx, DemoRecord rec, string comment, CancellationToken ct)
+    {
+        var (failure, taskId, _, rowVersion) = await ActionableAsync(ctx, rec, ct);
+        return failure ?? await ctx.Sender.Send(new RejectTaskRequest(taskId, rowVersion, comment, RejectTaskHandler.ToInitiator), ct);
+    }
+
+    /// <summary>申請人撤回進行中的實例。</summary>
+    public static async Task<ServiceResult> Withdraw(DemoContext ctx, DemoRecord rec, string comment, CancellationToken ct)
+    {
+        var current = await ctx.Sender.Send(new GetRecordApprovalRequest(rec.Id), ct);
+        if (!current.IsSuccess) return current;
+        var instance = ((RecordApprovalResponse)current.Data!).Current;
+        if (instance is null) return ServiceResult.Conflict("沒有進行中的簽核");
+        return await ctx.Sender.Send(new WithdrawApprovalRequest(instance.Id, instance.RowVersion, comment), ct);
     }
 
     /// <summary>簽核管理員終止進行中的實例。</summary>
