@@ -47,6 +47,13 @@ describe('RelatedTabs', () => {
     expect(w.find('[data-testid="related-tab-2"]').text()).toContain('訂單2 · 客戶2');
   });
 
+  // #175：分頁多時在窄畫面左右滑動，兩側要有箭頭讓人看得出來（手機也要）
+  it('shows scroll arrows outside the tab row, also on mobile', async () => {
+    api.related.mockResolvedValue([tab(1, true), tab(2, true)]);
+    const w = await mountTabs();
+    expect(w.find('.q-tabs').classes()).toEqual(expect.arrayContaining(['q-tabs__arrows--outside', 'q-tabs--mobile-with-arrows']));
+  });
+
   it('tab lists source records with paging', async () => {
     api.related.mockResolvedValue([tab(1, true)]);
     api.relatedPaged.mockResolvedValue(paged([rec(1), rec(2)], 25));

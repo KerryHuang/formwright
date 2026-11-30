@@ -30,6 +30,7 @@ description: Use when checking a Formwright change in a browser — on a local D
      - 第一個參數是路徑清單（用 pushState 換頁，只拿來量版面，不拿來驗資料或 schema 行為）；**對話框打開時傳空陣列 `[]`**，只量目前畫面。
      - 第三個參數是量測目標 selector（預設 null）；**量對話框時傳 expect `'.q-dialog'`**（`[]`、第二個參數、`'.q-dialog'`），對話框沒打開或沒畫出來就判失敗。
      - 第二個參數列刻意橫捲的容器 selector（例：寬報表 `['.report-table-scroll']`），回報寫明列了哪些、為什麼；一般列表不得列入。
+     - 有箭頭的分頁列（`q-tabs` 開了 `mobile-arrows`）腳本固定放行、列在 `allowed`，不必另外帶；走查時看得到左右箭頭即可。沒開手機箭頭的分頁列橫捲仍判失敗。
 5. **收尾**：清掉 emulate、導回 `about:blank`；若切過語系，把 `formwright.locale` 改回 zh-TW。
 
 ## 回報

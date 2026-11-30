@@ -4,9 +4,11 @@
 // paths：要檢查的路徑（逐一 pushState 換頁）；給空陣列只量目前畫面——對話框打開時用這個，換頁會把它關掉。
 // expect：這次要量的目標（selector，預設 null）；給了就要找得到且有尺寸，否則判失敗。量對話框傳 '.q-dialog'，沒打開時才不會量空氣還通過。
 // allow：刻意橫捲的容器（CSS selector，例如寬報表的 '.report-table-scroll'），溢出改列在 allowed、不算失敗；回報要寫為什麼是刻意的。
+// 一律放行：有箭頭的分頁列（q-tabs 開了 mobile-arrows 的 .q-tabs__content）是 Quasar 刻意的左右滑動；沒開手機箭頭的照樣判失敗。
 // 判失敗：整頁橫捲、對話框（.q-dialog *）橫捲——任何寬度；頁面容器橫捲——1024 以下（390、820），更寬只列在 innerOverflow 由人判斷。
 // 判定規則的測試：frontend/src/test-utils/rwd-check.vitest.spec.ts。
 async (paths = ['/dynamic/master-equipment'], allow = [], expect = null) => {
+  const intendedScroll = ['.q-tabs--mobile-with-arrows > .q-tabs__content', ...allow];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const heading = () => document.querySelector('main h1, main .text-h5, main .text-h6');
   const describe = (e) => `${[e.tagName.toLowerCase(), ...[...e.classList].slice(0, 2)].join('.')} ${e.scrollWidth}/${e.clientWidth}`;
@@ -28,7 +30,7 @@ async (paths = ['/dynamic/master-equipment'], allow = [], expect = null) => {
     const allowed = [];
     // 整頁沒捲軸，表格等容器內部仍可能自己橫捲；對話框掛在 body 底下，main * 量不到，另外量。
     const measure = (selector) => wide(selector).filter((e) => {
-      const intended = allow.some((s) => e.matches(s));
+      const intended = intendedScroll.some((s) => e.matches(s));
       if (intended) allowed.push(describe(e));
       return !intended;
     }).map(describe);
