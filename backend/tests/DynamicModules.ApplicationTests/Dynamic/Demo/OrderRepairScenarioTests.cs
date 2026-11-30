@@ -126,16 +126,16 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Repairs_50_AllStatuses_GroupScope()
     {
         Generated();
-        var status = await fx.Key("mes-repair", "狀態");
+        var status = await fx.Key("maint-repair", "狀態");
         var labels = new[] { "待處理", "處理中", "待驗收", "結案" };
         var opts = new Dictionary<string, string>();
-        foreach (var l in labels) opts[await fx.Opt("mes-repair", "狀態", l)] = l;
-        var repairs = await fx.Records("mes-repair");
+        foreach (var l in labels) opts[await fx.Opt("maint-repair", "狀態", l)] = l;
+        var repairs = await fx.Records("maint-repair");
 
         repairs.Should().HaveCount(50);
         repairs.Select(r => opts[DemoGeneratedFixture.Text(r, status)!]).Distinct().Should().BeEquivalentTo(labels);
         repairs.Count(r => r.CreatedUserId == "maint01").Should().Be(5);
-        var floor = await fx.Records("mes-repair", "floor01");
+        var floor = await fx.Records("maint-repair", "floor01");
         floor.Should().HaveCount(45).And.OnlyContain(r => r.CreatedUserId != "maint01");
     }
 
@@ -143,14 +143,14 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Repairs_ClosedHaveResolutionAndFinishDate()
     {
         Generated();
-        var status = await fx.Key("mes-repair", "狀態");
-        var closed = await fx.Opt("mes-repair", "狀態", "結案");
-        var resolution = await fx.Key("mes-repair", "處理說明");
-        var finish = await fx.Key("mes-repair", "完成日期");
-        var reportDate = await fx.Key("mes-repair", "報修日期");
-        var handler = await fx.Key("mes-repair", "處理人");
+        var status = await fx.Key("maint-repair", "狀態");
+        var closed = await fx.Opt("maint-repair", "狀態", "結案");
+        var resolution = await fx.Key("maint-repair", "處理說明");
+        var finish = await fx.Key("maint-repair", "完成日期");
+        var reportDate = await fx.Key("maint-repair", "報修日期");
+        var handler = await fx.Key("maint-repair", "處理人");
 
-        var rows = (await fx.Records("mes-repair")).Where(r => DemoGeneratedFixture.Text(r, status) == closed).ToList();
+        var rows = (await fx.Records("maint-repair")).Where(r => DemoGeneratedFixture.Text(r, status) == closed).ToList();
         rows.Should().NotBeEmpty();
         foreach (var r in rows)
         {
@@ -166,9 +166,9 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Repairs_RelatedRepair_Set()
     {
         Generated();
-        var related = await fx.Key("mes-repair", "關聯報修單");
-        var machine = await fx.Key("mes-repair", "設備");
-        var repairs = (await fx.Records("mes-repair")).ToDictionary(r => r.Id);
+        var related = await fx.Key("maint-repair", "關聯報修單");
+        var machine = await fx.Key("maint-repair", "設備");
+        var repairs = (await fx.Records("maint-repair")).ToDictionary(r => r.Id);
 
         var linked = repairs.Values.Where(r => r.Values.GetValueOrDefault(related) is { ValueKind: JsonValueKind.Number }).ToList();
         linked.Should().HaveCount(3);
@@ -191,12 +191,12 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
     public async Task Repairs_EquipmentSequence_Unchanged()
     {
         Generated();
-        var machine = await fx.Key("mes-repair", "設備");
-        var reportDate = await fx.Key("mes-repair", "報修日期");
-        var no = await fx.Key("mes-equipment", "設備編號");
-        var equipment = (await fx.Records("mes-equipment")).ToDictionary(m => m.Id, m => DemoGeneratedFixture.Text(m, no));
+        var machine = await fx.Key("maint-repair", "設備");
+        var reportDate = await fx.Key("maint-repair", "報修日期");
+        var no = await fx.Key("master-equipment", "設備編號");
+        var equipment = (await fx.Records("master-equipment")).ToDictionary(m => m.Id, m => DemoGeneratedFixture.Text(m, no));
 
-        var picked = (await fx.Records("mes-repair")).OrderBy(r => DemoGeneratedFixture.Text(r, reportDate))
+        var picked = (await fx.Records("maint-repair")).OrderBy(r => DemoGeneratedFixture.Text(r, reportDate))
             .Select(r => equipment[r.Values[machine]!.Value.GetInt64()]);
         string.Join(",", picked).Should().Be(EquipmentSequence);
     }

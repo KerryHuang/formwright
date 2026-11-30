@@ -122,10 +122,10 @@ public class DemoGenerationNewYearsTests
         var december = orders.Where(o => DemoDb.Date(DemoDb.Text(o, orderDate)).Month == 12).ToList();
         december.Should().NotBeEmpty().And.OnlyContain(o => o.Title.StartsWith("SO-202612-"));
 
-        var machine = await DemoDb.FieldKey(db, "mes-equipment-care", "設備");
-        var careDate = await DemoDb.FieldKey(db, "mes-equipment-care", "保養日期");
-        var next = await DemoDb.FieldKey(db, "mes-equipment-care", "下次保養日");
-        (await DemoDb.Records(db, "mes-equipment-care")).GroupBy(c => JsonDocument.Parse(c.ValuesJson).RootElement.GetProperty(machine).GetInt64())
+        var machine = await DemoDb.FieldKey(db, "maint-care", "設備");
+        var careDate = await DemoDb.FieldKey(db, "maint-care", "保養日期");
+        var next = await DemoDb.FieldKey(db, "maint-care", "下次保養日");
+        (await DemoDb.Records(db, "maint-care")).GroupBy(c => JsonDocument.Parse(c.ValuesJson).RootElement.GetProperty(machine).GetInt64())
             .Select(g => DemoDb.Date(DemoDb.Text(g.MaxBy(c => DemoDb.Date(DemoDb.Text(c, careDate)))!, next)))
             .Count(d => d >= today && d <= today.AddDays(6)).Should().BeGreaterThanOrEqualTo(2);
     }
@@ -143,9 +143,10 @@ public class DemoGenerationSharedTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
         var db = fx.Host.Db.Context;
-        // MES 的模組加上它用的共用主檔往來對象（MES 的客戶與它貢獻的欄位在那裡，s2d-1f）
-        var mesKeys = fx.Host.Services.GetRequiredService<AppCatalog>().BuiltIns.Single(p => p.Manifest.Id == DemoCatalog.ProductionAppId)
-            .Modules.Select(m => m.Key).Append("master-partner").ToList();
+        // 生產與設備保養（pb4 從生產搬出）的模組，加上它們用的共用主檔往來對象與設備（客戶與貢獻的欄位在那裡，s2d-1f、pb4 D-04）
+        var mesKeys = fx.Host.Services.GetRequiredService<AppCatalog>().BuiltIns
+            .Where(p => p.Manifest.Id is DemoCatalog.ProductionAppId or DemoCatalog.MaintenanceAppId)
+            .SelectMany(p => p.Modules).Select(m => m.Key).Append("master-partner").Append("master-equipment").ToList();
         var moduleIds = await db.Set<Module>().AsNoTracking().Where(m => mesKeys.Contains(m.Key)).Select(m => m.Id).ToListAsync();
         moduleIds.Should().HaveCount(mesKeys.Count);
         var fields = await db.Set<Field>().AsNoTracking()

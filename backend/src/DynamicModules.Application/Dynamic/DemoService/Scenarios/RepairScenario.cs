@@ -37,6 +37,9 @@ public sealed class RepairScenario : IDemoScenario
     private static readonly string[] Resolutions =
         ["更換密封圈並試車確認", "研磨修補後試車正常", "更換軸承與彈簧", "清理管路並更換接頭", "調整導軌間隙後試車正常"];
 
+    /// <summary>報修在設備保養積木包，模組代號與欄位都用它的對照。</summary>
+    private static DemoContext M(DemoContext ctx) => ctx.Maintenance!;
+
     public void Plan(DemoPlan plan)
     {
         var today = plan.Today;
@@ -77,13 +80,13 @@ public sealed class RepairScenario : IDemoScenario
             var createdAt = plan.At(date);
             var record = plan.Create("repair", createdAt, creator, $"{label} 提報", ctx =>
             {
-                var values = ctx.Values("repair",
+                var values = M(ctx).Values("repair",
                     ("equipment", machine.Id), ("requester", creator), ("reportDate", Iso(date)), ("occurredAt", occurredAt),
-                    ("urgent", urgent), ("category", ctx.Opt("repair", category)),
-                    ("status", ctx.Opt("repair", "pending")), ("description", description));
-                if (otherNote is not null) values[ctx.Key("repair.otherNote")] = Json(otherNote);
-                if (related is not null) values[ctx.Key("repair.relatedRepair")] = Json(related.Id);
-                return new CreateRecordRequest(ctx.Ids.ModuleKeys["repair"], values);
+                    ("urgent", urgent), ("category", M(ctx).Opt("repair", category)),
+                    ("status", M(ctx).Opt("repair", "pending")), ("description", description));
+                if (otherNote is not null) values[M(ctx).Key("repair.otherNote")] = Json(otherNote);
+                if (related is not null) values[M(ctx).Key("repair.relatedRepair")] = Json(related.Id);
+                return new CreateRecordRequest(M(ctx).Ids.ModuleKeys["repair"], values);
             });
             record.Facts["status"] = status;
             planned.Add((n, creator, machine, record));
@@ -91,7 +94,7 @@ public sealed class RepairScenario : IDemoScenario
             if (status == "pending") continue;
             var workingAt = plan.At(date.AddDays(rnd.Next(2)), createdAt);
             plan.Update(record, workingAt, Maint, $"{label} 處理中", (ctx, r) => new UpdateRecordRequest(r.Id,
-                ctx.Values("repair", ("status", ctx.Opt("repair", "working")), ("handler", Maint)), r.RowVersion));
+                M(ctx).Values("repair", ("status", M(ctx).Opt("repair", "working")), ("handler", Maint)), r.RowVersion));
             if (status == "working") continue;
 
             var resolution = Resolutions[rnd.Next(Resolutions.Length)];
@@ -100,12 +103,12 @@ public sealed class RepairScenario : IDemoScenario
             var downtime = Math.Round(0.5m + (decimal)rnd.NextDouble() * 15.5m, 1);
             var verifyAt = plan.At(date.AddDays(2), workingAt);
             plan.Update(record, verifyAt, Maint, $"{label} 待驗收", (ctx, r) => new UpdateRecordRequest(r.Id,
-                ctx.Values("repair", ("status", ctx.Opt("repair", "verify")), ("resolution", resolution),
+                M(ctx).Values("repair", ("status", M(ctx).Opt("repair", "verify")), ("resolution", resolution),
                     ("finishDate", Iso(finish)), ("downtime", downtime)), r.RowVersion));
             if (status == "verify") continue;
 
             plan.Update(record, plan.At(date.AddDays(3), verifyAt), creator, $"{label} 結案", (ctx, r) => new UpdateRecordRequest(r.Id,
-                ctx.Values("repair", ("status", ctx.Opt("repair", "closed"))), r.RowVersion));
+                M(ctx).Values("repair", ("status", M(ctx).Opt("repair", "closed"))), r.RowVersion));
         }
     }
 

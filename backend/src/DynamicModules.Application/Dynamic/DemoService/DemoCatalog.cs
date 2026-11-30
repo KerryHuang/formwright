@@ -10,14 +10,18 @@ public static class DemoCatalog
     public const string SalesAppId = "sales";
     public const string PurchaseAppId = "purchase";
     public const string InventoryAppId = "inventory";
+    public const string MaintenanceAppId = "maintenance";
     public const string QualityInspectionAppId = "quality-inspection";
     public const string EventRegistrationAppId = "event-registration";
 
     /// <summary>共用主檔「送貨地址」（pb3 D-09）：隨銷售或庫存自動開啟。</summary>
     public const string AddressMasterId = "address";
 
+    /// <summary>共用主檔「設備」（pb4 D-03）：隨設備保養自動開啟。</summary>
+    public const string EquipmentMasterId = "equipment";
+
     /// <summary>Demo 開啟的內建應用程式（固定順序）。</summary>
-    public static IReadOnlyList<string> AppIds { get; } = [CrmAppId, SalesAppId, ProductionAppId, PurchaseAppId, InventoryAppId, QualityInspectionAppId, EventRegistrationAppId];
+    public static IReadOnlyList<string> AppIds { get; } = [CrmAppId, SalesAppId, ProductionAppId, PurchaseAppId, InventoryAppId, MaintenanceAppId, QualityInspectionAppId, EventRegistrationAppId];
 
     /// <summary>
     /// 情境的規劃順序（也是同一時刻步驟的執行順序）。共用主檔排第一：其他情境引用它建的往來對象與聯絡人；

@@ -151,7 +151,7 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         s.GetProperty("done").GetInt32().Should().Be(s.GetProperty("total").GetInt32());
 
         var menu = (await JsonOf(await gen.Admin.GetAsync($"{Base}/menu"))).GetRawText();
-        menu.Should().Contain("\"mes-repair\"").And.Contain("\"mes-quality\"");
+        menu.Should().Contain("\"maint-repair\"").And.Contain("\"mes-quality\"");
         (await gen.App.AsUser("floor01").GetAsync($"{Base}/me")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 

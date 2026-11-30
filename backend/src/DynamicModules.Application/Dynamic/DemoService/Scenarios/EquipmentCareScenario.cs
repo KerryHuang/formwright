@@ -6,9 +6,9 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 今天前 180 天：maint01 在生產的設備資料建 12 台設備；manager01 替生產的 8 家客戶（<see cref="MasterScenario"/> 建在共用主檔往來對象）
+/// 今天前 180 天：maint01 在共用主檔設備建 12 台設備（保養週期、運轉時數是設備保養貢獻在主檔上的欄位，pb4 TD-05）；manager01 替生產的 8 家客戶（<see cref="MasterScenario"/> 建在共用主檔往來對象）
 /// 補上銷售貢獻的信用等級與網站（pb2 起由銷售貢獻）。
-/// 之後每台設備每隔一個保養週期一筆保養紀錄（含更換零件），每筆保養後 maint01 更新設備的上次保養日與累計運轉時數。
+/// 之後每台設備每隔一個保養週期一筆設備保養的保養紀錄（含更換零件），每筆保養後 maint01 更新設備的上次保養日與累計運轉時數。
 /// 規劃順序排在報修之前：報修要參照這裡建的設備記錄。
 /// </summary>
 public sealed class EquipmentCareScenario : IDemoScenario
@@ -19,6 +19,9 @@ public sealed class EquipmentCareScenario : IDemoScenario
     private const string Maint = "maint01";
     private const string Manager = "manager01";
     private const int HistoryDays = 180;
+
+    /// <summary>設備主檔模組的符號（基本欄位用 <see cref="DemoContext.Masters"/> 解析，設備保養貢獻的欄位用 <see cref="DemoContext.Maintenance"/> 解析）。</summary>
+    public const string EquipmentSymbol = "equipment/equipment";
 
     /// <summary>第 n 台設備最後一筆保養的下次保養日 = 今天 + δ。</summary>
     private static readonly int[] Deltas = [-10, -3, 0, 2, 4, 6, 9, 15, 20, 25, 30, 40];
@@ -70,9 +73,12 @@ public sealed class EquipmentCareScenario : IDemoScenario
             var hours = rnd.Next(500, 20_001);
             var initialHours = hours;
             var createdAt = plan.At(start);
-            var info = plan.Create("equipment", createdAt, Maint, $"設備資料 {code} 建立", ctx => new CreateRecordRequest(
-                ctx.Ids.ModuleKeys["equipment"],
-                ctx.Values("equipment", ("no", code), ("name", name), ("cycleDays", cycle), ("runHours", initialHours))));
+            var info = plan.Create("equipment", createdAt, Maint, $"設備 {code} 建立", ctx =>
+            {
+                var values = ctx.Masters!.Values(EquipmentSymbol, ("no", code), ("name", name));
+                foreach (var (key, value) in ctx.Maintenance!.Values(EquipmentSymbol, ("cycleDays", cycle), ("runHours", initialHours))) values[key] = value;
+                return new CreateRecordRequest(ctx.Masters.Ids.ModuleKeys[EquipmentSymbol], values);
+            });
 
             // 最後一筆往前每隔一個週期一筆，不早於今天前 180 天；由舊到新規劃
             var dates = new List<DateOnly>();
@@ -92,11 +98,12 @@ public sealed class EquipmentCareScenario : IDemoScenario
 
                 var care = plan.Create("care", at, Maint, label, ctx =>
                 {
-                    var values = ctx.Values("care",
-                        ("equipment", info.Id), ("categories", ctx.Opts("care", categories)), ("technician", Maint),
+                    var m = ctx.Maintenance!;
+                    var values = m.Values("care",
+                        ("equipment", info.Id), ("categories", m.Opts("care", categories)), ("technician", Maint),
                         ("careDate", Iso(careDate)), ("startTime", startTime), ("cycleDays", cycle), ("cost", (decimal)cost));
-                    if (note is not null) values[ctx.Key("care.note")] = JsonSerializer.SerializeToElement(note);
-                    return new CreateRecordRequest(ctx.Ids.ModuleKeys["care"], values);
+                    if (note is not null) values[m.Key("care.note")] = JsonSerializer.SerializeToElement(note);
+                    return new CreateRecordRequest(m.Ids.ModuleKeys["care"], values);
                 });
 
                 if (categories.Contains("parts"))
@@ -108,15 +115,15 @@ public sealed class EquipmentCareScenario : IDemoScenario
                         var qty = rnd.Next(1, 5);
                         var unitCost = rnd.Next(part.MinCost, part.MaxCost + 1);
                         plan.Create("part", at, Maint, $"{label} 更換零件 {p + 1}", ctx => new CreateRecordRequest(
-                            ctx.Ids.ModuleKeys["part"],
-                            ctx.Values("part", ("care", care.Id), ("partName", part.Name), ("qty", qty), ("unitCost", (decimal)unitCost))));
+                            ctx.Maintenance!.Ids.ModuleKeys["part"],
+                            ctx.Maintenance.Values("part", ("care", care.Id), ("partName", part.Name), ("qty", qty), ("unitCost", (decimal)unitCost))));
                     }
                 }
 
                 hours += rnd.Next(100, 801);
                 var total = hours;
-                plan.Update(info, at, Maint, $"{label} 更新設備資料", (ctx, r) => new UpdateRecordRequest(r.Id,
-                    ctx.Values("equipment", ("lastCareDate", Iso(careDate)), ("runHours", total)), r.RowVersion));
+                plan.Update(info, at, Maint, $"{label} 更新設備", (ctx, r) => new UpdateRecordRequest(r.Id,
+                    ctx.Maintenance!.Values(EquipmentSymbol, ("lastCareDate", Iso(careDate)), ("runHours", total)), r.RowVersion));
             }
         }
     }

@@ -36,7 +36,7 @@ public class AppCombinationTests : IDisposable
     {
         var body = id switch
         {
-            "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")),
+            "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
             "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager")),
             _ => MapOf(("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"))
         };
@@ -148,15 +148,13 @@ public class AppCombinationTests : IDisposable
         var inv = await Open("inventory");
         (await _admin.PostAsJsonAsync($"{Apps}/inventory/close", new { cascade = false })).EnsureSuccessStatusCode();
 
-        var key = KeyOf(mes, "equipment");
-        var equipment = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records", new
+        // 生產自己的模組照常可寫（pb4 起設備搬到設備保養，改用工序主檔示範）
+        var key = KeyOf(mes, "process");
+        var process = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records", new
         {
-            values = new Dictionary<string, object?>
-            {
-                [await FieldKey(key, "設備編號")] = "EQ-1", [await FieldKey(key, "名稱")] = "沖床", [await FieldKey(key, "保養週期（天）")] = 30
-            }
+            values = new Dictionary<string, object?> { [await FieldKey(key, "代碼")] = "P-1", [await FieldKey(key, "名稱")] = "沖壓" }
         });
-        equipment.StatusCode.Should().Be(HttpStatusCode.Created, await equipment.Content.ReadAsStringAsync());
+        process.StatusCode.Should().Be(HttpStatusCode.Created, await process.Content.ReadAsStringAsync());
         // 品項主檔 MES 還在用、照常可寫；庫存自己的模組唯讀
         (await CreateItem("MES 還在用的品項")).StatusCode.Should().Be(HttpStatusCode.Created);
         ((int)(await CreateWarehouse(inv, "WH-9", "不該成功")).StatusCode).Should().BeInRange(400, 499);

@@ -18,10 +18,9 @@ public class MesPackageTests
     {
         var p = Package.Value;
         p.FormatVersion.Should().Be(13);
-        p.Modules.Single(m => m.Code == "equipment").TitleTemplate.Should().Be("{no} {name}");
         p.Manifest.Requires.Apps.Should().BeEmpty("三個應用程式彼此獨立");
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(9, "客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存");
+        p.Modules.Should().HaveCount(5, "客戶擴充模組改為往來對象的貢獻；pb2 報價、訂單與明細搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存；pb4 設備、報修、保養、零件搬到設備保養");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("mes-") || m.Key.StartsWith("prod-"));
         p.Events.Should().OnlyContain(e => e.Code.StartsWith("mes-"));
         p.Checks.Should().OnlyContain(c => c.Code.StartsWith("mes-"));
@@ -70,25 +69,6 @@ public class MesPackageTests
 
         foreach (var (where, text) in texts)
             text.Values.Keys.Should().BeEquivalentTo(BuiltinLocales.Codes, where);
-    }
-
-    [Fact]
-    public void Equipment_IsMesOwnModule_NotAnExtensionOfACoreEntity()
-    {
-        // s2d-0：設備歸 MES 自己的模組，不依賴核心的模擬實體
-        var p = Package.Value;
-        p.Manifest.Requires.Entities.Should().BeEmpty();
-        var equipment = p.Modules.Single(m => m.Code == "equipment");
-        equipment.Key.Should().Be("mes-equipment");
-        equipment.Kind.Should().Be(ModuleKind.Standalone);
-        equipment.HostEntityKey.Should().BeNull();
-        equipment.TitleField.Should().Be("name");
-        var fields = equipment.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Code);
-        fields.Keys.Should().BeEquivalentTo("no", "name", "lastCareDate", "cycleDays", "runHours");
-        fields["no"].Type.Should().Be(FieldType.Text);
-        fields["no"].Config.GetProperty("required").GetBoolean().Should().BeTrue();
-        fields["name"].Config.GetProperty("required").GetBoolean().Should().BeTrue();
-        equipment.Blocks.Single(b => b.Code == "care").Fields.Select(f => f.Code).Should().Equal("lastCareDate", "cycleDays", "runHours");
     }
 
     [Fact]
@@ -144,16 +124,5 @@ public class MesPackageTests
         var salesContribution = sales.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
         salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "website:Url");
         salesContribution.Fields[0].Options.Select(o => o.Code).Should().Equal("a", "b", "c");
-    }
-
-    [Theory]
-    [InlineData("repair")]
-    [InlineData("care")]
-    public void RepairAndCare_ReferToTheEquipmentModule(string module)
-    {
-        var field = Package.Value.Modules.Single(m => m.Code == module).Blocks.SelectMany(b => b.Fields).Single(f => f.Code == "equipment");
-        var target = field.Config.GetProperty("refTarget");
-        target.GetProperty("kind").GetString().Should().Be("module");
-        target.GetProperty("key").GetString().Should().Be("equipment");
     }
 }

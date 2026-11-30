@@ -41,7 +41,7 @@ public class ItemMasterTests : IDisposable
         ["sales"] = [("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)],
         ["inventory"] = [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "design")],
         ["purchase"] = [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "design")],
-        ["production"] = [("sales", "floor"), ("salesManager", "qa"), ("planner", "planner"), ("floor", null), ("maint", null), ("qa", null)]
+        ["production"] = [("sales", "floor"), ("salesManager", "qa"), ("planner", "planner"), ("floor", null), ("qa", null)]
     };
 
     private async Task Open(string id, params (string Code, string? Group)[] map)

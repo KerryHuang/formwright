@@ -46,7 +46,7 @@ internal sealed class SalesRig(TestApp app)
         {
             "crm" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")),
             "sales" => MapOf(("sales", "sales"), ("manager", "sales-manager"), ("viewer", null)),
-            "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")),
+            "production" => MapOf(("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")),
             _ => throw new ArgumentException(id)
         };
         var res = await Admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", body);

@@ -31,8 +31,8 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
         fx.Generated();
 
         // 設備是 MES 自己的模組（s2d-0），不是核心實體的擴充資料
-        var no = await fx.Key("mes-equipment", "設備編號");
-        var equipment = await fx.Records("mes-equipment");
+        var no = await fx.Key("master-equipment", "設備編號");
+        var equipment = await fx.Records("master-equipment");
         equipment.Select(r => DemoGeneratedFixture.Text(r, no)).Should().BeEquivalentTo(Enumerable.Range(1, 12).Select(i => $"EQ-{i:0000}"));
         equipment.Should().OnlyContain(r => r.HostKey == null);
 
@@ -69,13 +69,13 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
     public async Task Care_30To80_AtLeast2PerEquipment_NextDateSpread()
     {
         fx.Generated();
-        var machine = await fx.Key("mes-equipment-care", "設備");
-        var careDate = await fx.Key("mes-equipment-care", "保養日期");
-        var next = await fx.Key("mes-equipment-care", "下次保養日");
-        var cares = await fx.Records("mes-equipment-care");
+        var machine = await fx.Key("maint-care", "設備");
+        var careDate = await fx.Key("maint-care", "保養日期");
+        var next = await fx.Key("maint-care", "下次保養日");
+        var cares = await fx.Records("maint-care");
 
         cares.Count.Should().BeInRange(30, 80);
-        var equipmentIds = (await fx.Records("mes-equipment")).Select(r => r.Id).ToHashSet();
+        var equipmentIds = (await fx.Records("master-equipment")).Select(r => r.Id).ToHashSet();
         cares.Should().OnlyContain(c => equipmentIds.Contains(Id(c, machine) ?? 0));
         var byEquipment = cares.GroupBy(c => Id(c, machine)).ToList();
         byEquipment.Should().HaveCount(12).And.OnlyContain(g => g.Count() >= 2 && g.Count() <= 6);
@@ -91,9 +91,9 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
     public async Task Care_Parts_CascadeTargetExists()
     {
         fx.Generated();
-        var care = await fx.Key("mes-equipment-care-part", "保養紀錄");
-        var careIds = (await fx.Records("mes-equipment-care")).Select(c => c.Id).ToHashSet();
-        var parts = await fx.Records("mes-equipment-care-part");
+        var care = await fx.Key("maint-care-part", "保養紀錄");
+        var careIds = (await fx.Records("maint-care")).Select(c => c.Id).ToHashSet();
+        var parts = await fx.Records("maint-care-part");
 
         parts.Count.Should().BeGreaterThanOrEqualTo(5);
         parts.Should().OnlyContain(p => careIds.Contains(Id(p, care) ?? 0));
@@ -103,13 +103,13 @@ public class EquipmentCareQualityScenarioTests(DemoGeneratedFixture fx)
     public async Task Equipment_LastCareDate_MatchesLatestCare()
     {
         fx.Generated();
-        var machine = await fx.Key("mes-equipment-care", "設備");
-        var careDate = await fx.Key("mes-equipment-care", "保養日期");
-        var last = await fx.Key("mes-equipment", "上次保養日");
-        var latest = (await fx.Records("mes-equipment-care")).GroupBy(c => Id(c, machine)!.Value)
+        var machine = await fx.Key("maint-care", "設備");
+        var careDate = await fx.Key("maint-care", "保養日期");
+        var last = await fx.Key("master-equipment", "上次保養日");
+        var latest = (await fx.Records("maint-care")).GroupBy(c => Id(c, machine)!.Value)
             .ToDictionary(g => g.Key, g => g.Max(c => Date(DemoGeneratedFixture.Text(c, careDate))));
 
-        foreach (var info in await fx.Records("mes-equipment"))
+        foreach (var info in await fx.Records("master-equipment"))
         {
             Date(DemoGeneratedFixture.Text(info, last)).Should().Be(latest[info.Id], info.Title);
             (await History(info.Id)).Should().Contain(h => h.Operation == "update" && h.ChangedUserId == "maint01"

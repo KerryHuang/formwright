@@ -29,7 +29,7 @@ public class MesAppTests : IDisposable
     {
         var body = new
         {
-            groupMap = new[] { "sales", "salesManager", "floor", "maint", "qa", "planner" }
+            groupMap = new[] { "sales", "salesManager", "floor", "qa", "planner" }
                 .ToDictionary(g => g, _ => (object)new { mode = "create" })
         };
         var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", body);
@@ -150,7 +150,7 @@ public class MesAppTests : IDisposable
         (await _admin.GetAsync($"{Base}/modules/prod-workorder")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         await OpenMes();
         var keys = _opened.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()!).ToList();
-        keys.Should().HaveCount(9, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
+        keys.Should().HaveCount(5, "客戶擴充改為共用主檔往來對象的貢獻；pb2 報價、訂單搬到銷售積木包、加工序主檔；pb3 出貨單只歸庫存；pb4 設備、報修、保養、零件搬到設備保養").And.OnlyContain(k => k.StartsWith("mes-") || k.StartsWith("prod-"));
         keys.Should().Contain(["prod-workorder", "prod-wo-op", "prod-report", "mes-quality"]);
     }
 

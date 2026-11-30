@@ -56,7 +56,8 @@ public sealed class DemoStructure(
             ["partner"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
             ["contact"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
             ["item"] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
-            [DemoCatalog.AddressMasterId] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) }
+            [DemoCatalog.AddressMasterId] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) },
+            [DemoCatalog.EquipmentMasterId] = new() { ["steward"] = new GroupMapEntry("map", groupIds["mis"]) }
         };
         // 往來對象先以推導舊版開啟，之後的應用程式直接綁定它，更新頁才有主檔段可示範（§9.6.5 pkg1d2）
         var partner = await appOpener.OpenTextAsync(DemoOldCrm.DerivePartner(catalog.OriginalOf(DemoOldCrm.PartnerId)!),
@@ -68,10 +69,11 @@ public sealed class DemoStructure(
             (DemoCatalog.CrmAppId, [("sales", "sales"), ("manager", "sales-manager"), ("designer", "design")]),
             // 銷售查詢對到倉管：倉管從訂單轉出貨要讀得到訂單（含單價）；生管讀訂單改由 AdjustSalesOrderPermissionsAsync 補唯讀列
             (DemoCatalog.SalesAppId, [("sales", "sales"), ("manager", "sales-manager"), ("viewer", "warehouse")]),
-            (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("maint", "maint"), ("qa", "qa"), ("planner", "planner")]),
+            (DemoCatalog.ProductionAppId, [("sales", "sales"), ("salesManager", "sales-manager"), ("floor", "floor"), ("qa", "qa"), ("planner", "planner")]),
             // 採購查詢對到倉管：倉管從採購單轉進貨要讀得到採購單（含單價）
             (DemoCatalog.PurchaseAppId, [("buyer", "purchasing"), ("manager", "ops-manager"), ("viewer", "warehouse")]),
             (DemoCatalog.InventoryAppId, [("buyer", "purchasing"), ("keeper", "warehouse"), ("manager", "ops-manager"), ("viewer", "inv-viewer")]),
+            (DemoCatalog.MaintenanceAppId, [("maint", "maint"), ("floor", "floor")]),
             (DemoCatalog.QualityInspectionAppId, [("qa", "qa")]),
             (DemoCatalog.EventRegistrationAppId, [("events", "sales")])
         })
@@ -111,6 +113,7 @@ public sealed class DemoStructure(
             Sales = new DemoContext(today, sender, opened[DemoCatalog.SalesAppId], groupIds),
             Purchase = new DemoContext(today, sender, opened[DemoCatalog.PurchaseAppId], groupIds),
             Inventory = new DemoContext(today, sender, opened[DemoCatalog.InventoryAppId], groupIds),
+            Maintenance = new DemoContext(today, sender, opened[DemoCatalog.MaintenanceAppId], groupIds),
             QualityInspection = new DemoContext(today, sender, opened[DemoCatalog.QualityInspectionAppId], groupIds),
             EventRegistration = new DemoContext(today, sender, opened[DemoCatalog.EventRegistrationAppId], groupIds),
             Masters = masters is null ? null : new DemoContext(today, sender, masters, groupIds)
@@ -187,7 +190,7 @@ public sealed class DemoStructure(
     private async Task<TemplateIdMap?> MastersAsync(CancellationToken ct)
     {
         var masters = new List<Domain.Entities.Dynamic.App>();
-        foreach (var id in new[] { "partner", "contact", "item", DemoCatalog.AddressMasterId })
+        foreach (var id in new[] { "partner", "contact", "item", DemoCatalog.AddressMasterId, DemoCatalog.EquipmentMasterId })
             if (await apps.GetByKeyAsync(id, ct) is { } master) masters.Add(master);
         if (masters.Count == 0) return null;
         var seeds = await masterSymbols.SeedsAsync(masters, ct);

@@ -31,7 +31,7 @@ public class MesFlowTests : IDisposable
         var map = new Dictionary<string, object>
         {
             ["sales"] = new { mode = "map", groupId = ids["sales"] }, ["salesManager"] = new { mode = "map", groupId = ids["sales-manager"] },
-            ["floor"] = new { mode = "map", groupId = ids["floor"] }, ["maint"] = new { mode = "map", groupId = ids["maint"] },
+            ["floor"] = new { mode = "map", groupId = ids["floor"] },
             ["qa"] = new { mode = "map", groupId = ids["qa"] }, ["planner"] = new { mode = "map", groupId = ids["planner"] }
         };
         var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", new { groupMap = map });
@@ -240,46 +240,6 @@ public class MesFlowTests : IDisposable
         run.StatusCode.Should().Be(HttpStatusCode.OK, await run.Content.ReadAsStringAsync());
         var body = await run.Content.ReadAsStringAsync();
         body.Should().Contain("逾期傳動軸").And.NotContain("未到期定位銷").And.NotContain("逾期但還是草稿");
-    }
-
-    [Fact]
-    public async Task MesAlone_EquipmentIsItsOwnModule_RepairAndCarePickEquipmentRecords()
-    {
-        // s2d-0：設備歸 MES 自己的模組 mes-equipment，報修與保養的設備參照指向它
-        await OpenMes();
-        Key("equipment").Should().Be("mes-equipment");
-        var maint = _app.AsUser("maint01"); var floor = _app.AsUser("floor01");
-        var (m, _) = await Layout("equipment");
-        var equip = await Create(maint, "equipment", new() { [m["設備編號"]] = "EQ-01", [m["名稱"]] = "測試車床", [m["保養週期（天）"]] = 30 });
-        (await TryCreate(maint, "equipment", new() { [m["名稱"]] = "缺編號", [m["保養週期（天）"]] = 30 })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-
-        foreach (var (module, user) in new[] { ("repair", floor), ("care", maint) })
-        {
-            var schema = await JsonOf(await user.GetAsync($"{Base}/modules/{Key(module)}/schema"));
-            var reference = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
-                .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "設備").GetProperty("reference");
-            reference.GetProperty("kind").GetString().Should().Be("module");
-            reference.GetProperty("key").GetString().Should().Be("mes-equipment");
-            // 標題樣板 {no} {name}：用編號或名稱都找得到
-            foreach (var keyword in new[] { "車床", "EQ-01" })
-            {
-                var light = await JsonOf(await user.GetAsync($"{Base}{reference.GetProperty("lightUrl").GetString()}?keyword={keyword}"));
-                light.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("key").GetString()).Should().Equal(Id(equip).ToString());
-                light.GetProperty("items")[0].GetProperty("title").GetString().Should().Be("EQ-01 測試車床");
-            }
-        }
-
-        var (r, _) = await Layout("repair");
-        var repair = await Create(floor, "repair", new() { [r["設備"]] = Id(equip), [r["申請人"]] = "floor01", [r["故障說明"]] = "油壓管漏油" });
-        var info = (await JsonOf(await floor.GetAsync($"{Base}/records/{Id(repair)}"))).GetProperty("references").GetProperty(r["設備"]);
-        info.GetProperty("title").GetString().Should().Be("EQ-01 測試車床");
-        var (c, _) = await Layout("care");
-        await Create(maint, "care", new() { [c["設備"]] = Id(equip), [c["保養日期"]] = "2026-11-01", [c["保養週期（天）"]] = 30 });
-
-        // 被報修參照的設備不能刪（參照預設 restrict）
-        var current = await JsonOf(await _admin.GetAsync($"{Base}/records/{Id(equip)}"));
-        (await _admin.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"{Base}/records/{Id(equip)}?rowVersion={Uri.EscapeDataString(current.GetProperty("rowVersion").GetString()!)}")))
-            .StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     [Fact]

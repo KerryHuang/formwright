@@ -6,7 +6,7 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 
 /// <summary>
 /// Demo 的示範報表定義：每個情境至少兩張，分享給該情境的主管群組；訂單狀態分布另分享給業務（Demo 把業務的銷售訂單範圍改成本人，同一張報表數字比主管小）；各客戶訂單金額另分享給現場人員，示範沒有金額權限時整張無權限。名稱四語（th、vi 為機器翻譯，待母語者校對）；繁中名稱是衝突檢查（<see cref="DemoPreflight"/>）與儀表板卡片引用的依據。
-/// module 參數與欄位引用用範本的模組代號（不是 Module.Key），對照取自 <see cref="Spec.AppId"/> 那個應用程式（訂單在銷售，其他在生產）。日期區間的天數涵蓋各情境產生的資料跨度（訂單 79 天、報修 90 天、保養 180 天、品質異常 60 天）。
+/// module 參數與欄位引用用範本的模組代號（不是 Module.Key），對照取自 <see cref="Spec.AppId"/> 那個應用程式（訂單在銷售，報修與保養在設備保養，其他在生產）。日期區間的天數涵蓋各情境產生的資料跨度（訂單 79 天、報修 90 天、保養 180 天、品質異常 60 天）。
 /// </summary>
 public static class DemoReports
 {
@@ -29,20 +29,20 @@ public static class DemoReports
 
         new(DemoText.Of("近 90 天報修狀態", "Repair request status (last 90 days)", "สถานะการแจ้งซ่อม (90 วันล่าสุด)", "Trạng thái yêu cầu sửa chữa (90 ngày gần nhất)"), ["maint"], ids => Def(ids, "repair", "donut",
             groups: [Group(Main(ids, "repair.status"))],
-            measures: [Count()], primary: Main(ids, "repair.reportDate"), range: Last(90))),
+            measures: [Count()], primary: Main(ids, "repair.reportDate"), range: Last(90)), DemoCatalog.MaintenanceAppId),
         new(DemoText.Of("近 90 天各類別報修與停機時數", "Repairs and downtime hours by category (last 90 days)", "การแจ้งซ่อมและชั่วโมงหยุดเครื่องตามประเภท (90 วันล่าสุด)", "Sửa chữa và giờ dừng máy theo loại (90 ngày gần nhất)"), ["maint"], ids => Def(ids, "repair", "table",
             groups: [Group(Main(ids, "repair.category"))],
             measures: [Count(), Sum("downtime", Main(ids, "repair.downtime"))],
-            primary: Main(ids, "repair.reportDate"), range: Last(90))),
+            primary: Main(ids, "repair.reportDate"), range: Last(90)), DemoCatalog.MaintenanceAppId),
 
         new(DemoText.Of("近 180 天各設備保養費用", "Maintenance cost by equipment (last 180 days)", "ค่าบำรุงรักษาตามอุปกรณ์ (180 วันล่าสุด)", "Chi phí bảo trì theo thiết bị (180 ngày gần nhất)"), ["maint"], ids => Def(ids, "care", "bar",
             groups: [Group(Main(ids, "care.equipment"))],
             measures: [Count(), Sum("cost", Main(ids, "care.cost"))],
-            primary: Main(ids, "care.careDate"), range: Last(180))),
+            primary: Main(ids, "care.careDate"), range: Last(180)), DemoCatalog.MaintenanceAppId),
         new(DemoText.Of("近 6 個月保養次數趨勢", "Maintenance count trend (last 6 months)", "แนวโน้มจำนวนครั้งการบำรุงรักษา (6 เดือนล่าสุด)", "Xu hướng số lần bảo trì (6 tháng gần nhất)"), ["maint"], ids => Def(ids, "care", "line",
             groups: [Group(Main(ids, "care.careDate"), "month")],
             measures: [Count()], primary: Main(ids, "care.careDate"),
-            range: new ReportDateRange("lastMonths", 6))),
+            range: new ReportDateRange("lastMonths", 6)), DemoCatalog.MaintenanceAppId),
 
         new(DemoText.Of("近 60 天品質異常嚴重度", "Quality issue severity (last 60 days)", "ระดับความรุนแรงของปัญหาคุณภาพ (60 วันล่าสุด)", "Mức độ nghiêm trọng của sự cố chất lượng (60 ngày gần nhất)"), ["qa"], ids => Def(ids, "quality", "donut",
             groups: [Group(Main(ids, "quality.severity"))],
@@ -63,7 +63,7 @@ public static class DemoReports
             groups: [Group(new ReportFieldRef("main", ids.FieldIds["partner/partner.name"], ids.FieldIds["order.customer"]))],
             measures: [Count()], primary: Main(ids, "order.orderDate"), range: Last(90)), DemoCatalog.SalesAppId),
         new(DemoText.Of("報修筆數", "Repair request count", "จำนวนการแจ้งซ่อม", "Số yêu cầu sửa chữa"), ["maint", "floor"], ids => Def(ids, "repair", "indicator",
-            groups: [], measures: [Count()], primary: Main(ids, "repair.reportDate"), range: null)),
+            groups: [], measures: [Count()], primary: Main(ids, "repair.reportDate"), range: null), DemoCatalog.MaintenanceAppId),
         new(DemoText.Of("品質異常筆數", "Quality issue count", "จำนวนปัญหาคุณภาพ", "Số sự cố chất lượng"), ["qa"], ids => Def(ids, "quality", "indicator",
             groups: [], measures: [Count()], primary: Main(ids, "quality.reportDate"), range: null)),
         new(DemoText.Of("近 3 個月品質異常筆數趨勢", "Quality issue trend (last 3 months)", "แนวโน้มจำนวนปัญหาคุณภาพ (3 เดือนล่าสุด)", "Xu hướng số sự cố chất lượng (3 tháng gần nhất)"), ["qa"], ids => Def(ids, "quality", "line",
