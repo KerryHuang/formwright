@@ -32,7 +32,7 @@ public class SqliteReportSqlSnapshotTests
         }
         finally
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            DynamicModules.TestSupport.SqlitePools.Clear($"DataSource={path}");
             File.Delete(path);
         }
     }

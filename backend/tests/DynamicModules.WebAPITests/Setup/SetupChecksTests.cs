@@ -91,7 +91,7 @@ public class SetupChecksTests
             conn.Open();
             MigratedDatabaseTemplate.RestoreInto(conn);
         }
-        SqliteConnection.ClearAllPools();
+        SqlitePools.Clear($"Data Source={db}");
         var before = new FileInfo(db);
         var (mtime, size) = (before.LastWriteTimeUtc, before.Length);
         var filesBefore = Directory.GetFiles(f.DataDirectory).OrderBy(x => x).ToArray();
@@ -113,12 +113,13 @@ public class SetupChecksTests
     public async Task ExistingSqliteDatabase_BlocksEvenWhenPostgresChosen()
     {
         using var f = new SetupHostFactory();
-        using (var conn = new SqliteConnection($"Data Source={Path.Combine(f.DataDirectory, InstallInitializer.DatabaseFileName)}"))
+        var connectionString = $"Data Source={Path.Combine(f.DataDirectory, InstallInitializer.DatabaseFileName)}";
+        using (var conn = new SqliteConnection(connectionString))
         {
             conn.Open();
             MigratedDatabaseTemplate.RestoreInto(conn);
         }
-        SqliteConnection.ClearAllPools();
+        SqlitePools.Clear(connectionString);
 
         var (_, _, json) = await Check(f, new { Provider = "postgres", ConnectionString = "Host=127.0.0.1;Port=1;Database=x;Username=u;Password=p" });
 

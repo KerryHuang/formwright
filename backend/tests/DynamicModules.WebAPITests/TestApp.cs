@@ -31,6 +31,8 @@ public class TestApp : WebApplicationFactory<Program>
     private readonly SqliteConnection? _keepAlive;
     /// <summary>PostgreSQL 模式下由這個主機建立、Dispose 時要刪掉的資料庫；接別人的庫（sharedConnectionString）時是 false。</summary>
     private readonly bool _ownsPostgresDatabase;
+    /// <summary>SQLite 模式下資料庫是這個主機建立的、Dispose 時要放掉它的連線池；接別人的庫（sharedConnectionString）時是 false。</summary>
+    private readonly bool _ownsSqliteDatabase;
     private readonly string _connectionString;
     private readonly string? _databaseFile;
 
@@ -67,6 +69,7 @@ public class TestApp : WebApplicationFactory<Program>
             _connectionString = $"Data Source={_databaseFile}";
         }
         else _connectionString = $"Data Source=file:test{Guid.NewGuid():N}?mode=memory&cache=shared";
+        _ownsSqliteDatabase = sharedConnectionString is null;
         _keepAlive = new SqliteConnection(_connectionString);
         _keepAlive.Open();
         // 從已 migrate 的範本整份複製（host 啟動時的 MigrateAsync 只剩檢查歷程）；接別人的庫時對方已經有資料，不覆蓋
@@ -302,8 +305,13 @@ public class TestApp : WebApplicationFactory<Program>
         if (_ownsPostgresDatabase) PostgresTestServer.DropDatabase(_connectionString);
         if (Directory.Exists(AttachmentRoot)) Directory.Delete(AttachmentRoot, recursive: true);
         try { if (Directory.Exists(KeysRoot)) Directory.Delete(KeysRoot, recursive: true); } catch (IOException) { }
+        if (_ownsSqliteDatabase)
+        {
+            // 記憶體庫也要清：池裡的閒置連線會讓整個庫留在記憶體。測試用 Settings 換掉連線字串時，產品開的是另一個池
+            SqlitePools.Clear(_connectionString);
+            if (Settings.GetValueOrDefault("ConnectionStrings:Dynamic") is { } overridden) SqlitePools.Clear(overridden);
+        }
         if (_databaseFile is null) return;
-        SqliteConnection.ClearAllPools();
         foreach (var f in Directory.GetFiles(Path.GetDirectoryName(_databaseFile)!, Path.GetFileName(_databaseFile) + "*"))
             File.Delete(f);
     }

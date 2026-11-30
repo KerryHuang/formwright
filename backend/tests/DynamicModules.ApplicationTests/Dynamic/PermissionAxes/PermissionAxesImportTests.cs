@@ -76,7 +76,7 @@ public class PermissionAxesImportTests
             await Second.DisposeAsync();
             if (_db is not null) { await _db.DisposeAsync(); return; }
             await First.DisposeAsync();
-            SqliteConnection.ClearAllPools();
+            SqlitePools.Clear($"Data Source={_file}");
             foreach (var f in Directory.GetFiles(Path.GetDirectoryName(_file!)!, Path.GetFileName(_file!) + "*")) File.Delete(f);
         }
     }

@@ -1,3 +1,4 @@
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Data.Sqlite;
 
@@ -40,7 +41,7 @@ public class FileDatabaseModeTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
+            SqlitePools.Clear($"Data Source={file}");
             foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(file) + "*")) File.Delete(f);
         }
     }

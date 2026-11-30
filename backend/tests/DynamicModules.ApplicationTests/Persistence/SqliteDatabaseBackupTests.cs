@@ -19,9 +19,11 @@ public sealed class SqliteDatabaseBackupTests : IDisposable
     private readonly string _dbDir = Directory.CreateTempSubdirectory("dm-bkdb-").FullName;
     private readonly string _outDir = Directory.CreateTempSubdirectory("dm-bkout-").FullName;
 
+    private string ConnectionString => $"Data Source={Path.Combine(_dbDir, "app.db")}";
+
     public void Dispose()
     {
-        SqliteConnection.ClearAllPools();
+        SqlitePools.Clear(ConnectionString);
         Directory.Delete(_dbDir, recursive: true);
         Directory.Delete(_outDir, recursive: true);
     }
@@ -30,7 +32,7 @@ public sealed class SqliteDatabaseBackupTests : IDisposable
     public async Task VacuumInto_DoesNotBlockWriters_InWalMode()
     {
         if (TestDatabase.IsPostgres) return;
-        var cs = $"Data Source={Path.Combine(_dbDir, "app.db")}";
+        var cs = ConnectionString;
         await using (var setup = new SqliteConnection(cs))
         {
             await setup.OpenAsync();

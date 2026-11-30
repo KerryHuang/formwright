@@ -151,7 +151,7 @@ public class SetupCompleteTests
             conn.Open();
             DynamicModules.TestSupport.MigratedDatabaseTemplate.RestoreInto(conn);
         }
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        DynamicModules.TestSupport.SqlitePools.Clear($"Data Source={db}");
         var info = new FileInfo(db);
         var (mtime, size) = (info.LastWriteTimeUtc, info.Length);
         var configBefore = File.ReadAllText(f.ConfigFile);

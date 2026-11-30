@@ -60,7 +60,7 @@ public class EfTransactionManagerTests
         }
         finally
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            DynamicModules.TestSupport.SqlitePools.Clear($"Data Source={file}", $"Data Source={file};Default Timeout=1");
             foreach (var f in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(file) + "*")) File.Delete(f);
         }
     }
