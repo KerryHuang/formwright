@@ -111,7 +111,7 @@
 - 同 RGB-01 的資料
 #### 步驟
 1. 以倉管呼叫 `inv-order-to-shipment` 轉換，`values` 只帶出庫倉，`lines` 一列數量 2
-2. 同樣資料，請求標頭 `Accept-Language: en-US` 再轉一張（另一張相同條件的訂單）
+2. 同樣資料，請求標頭 `X-Locale: en-US`（系統讀的語系標頭）再轉一張（另一張相同條件的訂單）
 #### 預期
 - 步驟 1 回 201；`notices` 等於 `["送貨地址南部倉目前的狀態不能選，沒有帶到出貨單"]`；新出貨單送貨地址 null
 - 步驟 2 的 `notices` 是英文句「… is not in a selectable status, so it was not carried over to …」
