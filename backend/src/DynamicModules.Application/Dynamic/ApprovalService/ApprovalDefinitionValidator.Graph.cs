@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using System.Text.Json;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -36,7 +37,7 @@ public sealed partial class ApprovalDefinitionValidator
             switch (n.Kind)
             {
                 case ApprovalNodeKinds.Approval:
-                    if (x.Text(n.Name, before?.Name, ApprovalMessages.NodeName) is { } nameError) x.Err($"{p}.name", nameError);
+                    if (x.Text(n.Name, before?.Name, MessageRef.Of(MessageText.SubjectNodeName)) is { } nameError) x.Err($"{p}.name", nameError);
                     x.StageErrors(n.AsStage(), p, before is { Kind: ApprovalNodeKinds.Approval } ? before.AsStage() : null);
                     break;
                 case ApprovalNodeKinds.Notify:
@@ -44,7 +45,7 @@ public sealed partial class ApprovalDefinitionValidator
                     break;
                 default:
                     // 條件、分支、匯合、開始、結束：名稱選填，有填才驗（U6）
-                    if (n.Name is not null && x.Text(n.Name, before?.Name, ApprovalMessages.NodeName) is { } optionalError) x.Err($"{p}.name", optionalError);
+                    if (n.Name is not null && x.Text(n.Name, before?.Name, MessageRef.Of(MessageText.SubjectNodeName)) is { } optionalError) x.Err($"{p}.name", optionalError);
                     break;
             }
         }
@@ -56,7 +57,7 @@ public sealed partial class ApprovalDefinitionValidator
             if (edges[i] is not { } e) continue;
             var k = ApprovalCodes.IsValid(e.Id) && seenEdges.Add(e.Id) ? $"edges.{e.Id}" : $"edges[{i}]";
             var beforeEdge = k.StartsWith("edges.", StringComparison.Ordinal) ? old?.Edges?.FirstOrDefault(o => o?.Id == e.Id) : null;
-            if (e.Label is not null && x.Text(e.Label, beforeEdge?.Label, ApprovalMessages.EdgeLabel) is { } labelError) x.Err($"{k}.label", labelError);
+            if (e.Label is not null && x.Text(e.Label, beforeEdge?.Label, MessageRef.Of(MessageText.SubjectEdgeLabel)) is { } labelError) x.Err($"{k}.label", labelError);
             // 只有條件節點的出線有條件；其他節點出線帶條件是 Domain 的 conditionAttrNotAllowed
             if (e.When is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } w
                 && e.From is not null && kindOf.GetValueOrDefault(e.From) == ApprovalNodeKinds.Condition
@@ -68,7 +69,7 @@ public sealed partial class ApprovalDefinitionValidator
     /// <summary>通知節點（G10）：名稱必填、收件人 1 到 20 項且參數合法、範本標題必填、內文選填、語法正確並只引用本模組啟用中的欄位。</summary>
     private static void NotifyErrors(Run x, ApprovalNodeDef n, string p, ApprovalNodeDef? before)
     {
-        if (x.Text(n.Name, before?.Name, ApprovalMessages.NodeName) is { } nameError) x.Err($"{p}.name", nameError);
+        if (x.Text(n.Name, before?.Name, MessageRef.Of(MessageText.SubjectNodeName)) is { } nameError) x.Err($"{p}.name", nameError);
 
         var recipients = n.Recipients;
         if (recipients is null || recipients.Count == 0 || recipients.Count > ApprovalGraphLimits.MaxNotifyRecipients)
@@ -82,7 +83,7 @@ public sealed partial class ApprovalDefinitionValidator
         TemplateText(x, n.Template?.Body, before?.Template?.Body, ApprovalGraphLimits.MaxTemplateBodyLength, $"{p}.template.body", required: false);
     }
 
-    private static string? RecipientError(Run x, NotifyRecipientDef? r, int oldLevel)
+    private static MessageRef? RecipientError(Run x, NotifyRecipientDef? r, int oldLevel)
     {
         if (r is null) return ApprovalMessages.NotifyRecipientInvalid;
         var (hasUsers, hasGroups, hasLevel) = (r.UserIds is not null, r.GroupIds is not null, r.Level is not null);
@@ -110,7 +111,7 @@ public sealed partial class ApprovalDefinitionValidator
     private static void TemplateText(Run x, Domain.ValueObjects.I18nText? text, Domain.ValueObjects.I18nText? stored, int max, string key, bool required = true)
     {
         // 內文選填（U-d）：沒填就不驗；有填的語系照樣驗長度與語法
-        if (required && x.Text(text, stored, ApprovalMessages.TemplateSubject) is { } missing) { x.Err(key, missing); return; }
+        if (required && x.Text(text, stored, MessageRef.Of(MessageText.SubjectNotifyTemplate)) is { } missing) { x.Err(key, missing); return; }
         if (text is null) return;
         foreach (var s in text.Values.Values.Select(v => v ?? ""))
         {

@@ -63,15 +63,15 @@ public static partial class DepartmentRules
 public sealed class DepartmentValidator(
     IOrganizationRepository org, IPermissionRepository permissions, IPolicyReader policies, RequiredTextGuard requiredText)
 {
-    public async Task<Dictionary<string, string[]>> ValidateAsync(
+    public async Task<Dictionary<string, MessageRef[]>> ValidateAsync(
         long? selfId, DepartmentInput input, CancellationToken ct, string? currentManager = null, long? currentParentId = null,
         DynamicModules.Domain.ValueObjects.I18nText? currentName = null)
     {
-        var errors = new Dictionary<string, string[]>();
+        var errors = new Dictionary<string, MessageRef[]>();
         var code = input.Code?.Trim();
         if (!DepartmentRules.IsValidCode(code)) errors["code"] = [OrganizationMessages.CodeInvalid];
         else if (await org.CodeExistsAsync(code!, selfId, ct)) errors["code"] = [OrganizationMessages.CodeExists];
-        if (requiredText.Check(input.Name, currentName, "名稱") is { } nameError) errors["name"] = [nameError];
+        if (requiredText.CheckRef(input.Name, currentName, MessageRef.Of(MessageText.SubjectName)) is { } nameError) errors["name"] = [nameError];
         var checkDepth = selfId is null || input.ParentId != currentParentId;
         if (await ParentErrorAsync(selfId, input.ParentId, checkDepth, ct) is { } parent) errors["parentId"] = [parent];
         if (CreateDepartmentHandler.NullIfBlank(input.ManagerUserId) is { } manager && manager != currentManager
@@ -187,5 +187,5 @@ public class SetUserDepartmentHandler(IOrganizationRepository org, IPermissionRe
     }
 
     private static ServiceResult Invalid(string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { ["departmentId"] = [message] });
+        ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["departmentId"] = [message] });
 }

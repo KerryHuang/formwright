@@ -23,7 +23,7 @@ public class ApprovalGraphDefinitionValidatorTests : ApprovalTestBase
         using var scope = NewScope();
         var module = (await scope.ServiceProvider.GetRequiredService<IModuleRepository>().GetByKeyAsync(_r.Module, includeChildren: true, CancellationToken.None))!;
         return await scope.ServiceProvider.GetRequiredService<ApprovalDefinitionValidator>()
-            .ValidateAsync(module, module.Workflow!, d, previous, CancellationToken.None);
+            .ValidateAsync(module, module.Workflow!, d, previous, CancellationToken.None).InZh();
     }
 
     private static string E(Dictionary<string, string[]> errors, string key)

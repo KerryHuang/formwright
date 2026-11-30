@@ -147,7 +147,7 @@ public sealed class UpgradeFlowGuards(
         {
             var previous = row?.CurrentVersionId is { } versionId ? (await flows.GetVersionAsync(versionId, ct))?.Definition : null;
             if ((await definitionValidator.ValidateAsync(module, flowWorkflow, definition, previous, ct)) is { Count: > 0 } errors)
-                return Block(item, ReasonWorkflowInvalid, null, Detail(ServiceResult.Invalid(ApprovalDefinitionValidator.ToRefs(errors))));
+                return Block(item, ReasonWorkflowInvalid, null, Detail(ServiceResult.Invalid(errors)));
         }
         // 定義有變：被用過的版本會產生新版本，簽核中的單照原版本走完（§9.4）
         if (row is not null && item.Properties.Any(p => p.Result != CustomerOnly && p.Name is not ("name" or "active" or "priority" or "to"))

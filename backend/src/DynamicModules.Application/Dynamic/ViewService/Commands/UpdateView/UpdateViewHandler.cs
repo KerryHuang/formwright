@@ -33,8 +33,8 @@ public class UpdateViewHandler(
         if (view.OwnerUserId is null && ViewRules.ReferencesHiddenField(view, module, p.CanSee))
             return ServiceResult.Forbidden();
 
-        if (requiredText.Check(request.Name, view.NameI18n, "名稱") is { } nameError)
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["Name"] = [nameError] });
+        if (requiredText.CheckRef(request.Name, view.NameI18n, MessageRef.Of(MessageText.SubjectName)) is { } nameError)
+            return ServiceResult.Invalid("Name", nameError);
         var errors = ViewRules.Check(module, registry, await modules.ListUserIdsAsync(ct),
             request.Columns, request.Filter, request.Sort, p.CanSee);
         if (errors.Count > 0) return ServiceResult.Invalid(errors);

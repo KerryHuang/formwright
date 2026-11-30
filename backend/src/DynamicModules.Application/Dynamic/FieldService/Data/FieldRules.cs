@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Dynamic.References;
 using DynamicModules.Domain.AutoNumbers;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -62,10 +63,12 @@ public static class FieldRules
     public static void ValidLabel<T>(this IRuleBuilder<T, I18nText> rule, RequiredTextGuard? guard, bool isNew) =>
         rule.Custom((v, ctx) =>
         {
+            var subject = MessageRef.Of(MessageText.SubjectName);
             var error = guard is null
-                ? (v is not null && v.IsWellFormed(out _) && v.HasText(I18nText.FallbackLocale) ? null : "名稱必須有繁體中文")
-                : isNew ? guard.Check(v, null, "名稱") : guard.CheckWellFormed(v, "名稱");
-            if (error is not null) ctx.AddFailure(error);
+                ? (v is not null && v.IsWellFormed(out _) && v.HasText(I18nText.FallbackLocale)
+                    ? null : RequiredTextGuard.MissingMessage(subject, PackageTextScope.RequiredLocales))
+                : isNew ? guard.CheckRef(v, null, subject) : guard.CheckWellFormedRef(v, subject);
+            if (error is not null) ctx.AddFailure(MessageRuleExtensions.RefFailure(ctx.PropertyPath, error));
         });
 
     /// <summary>系統計算欄位：公式、自動編號與彙總，值由系統產生、不接受輸入。</summary>
@@ -459,8 +462,7 @@ public static class FieldRules
         return null;
     }
 
-    public static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
+    public static ServiceResult Invalid(string key, MessageRef message) => ServiceResult.Invalid(key, message);
 
     /// <summary>讀不到或清單是空的就拋例外，不退回寫死的後備值。</summary>
     private static IReadOnlyList<string> ReadFormulaResultTypes()

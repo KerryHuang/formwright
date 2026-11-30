@@ -32,7 +32,7 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
         if (input.Count > max && input.Count > module.Rules.Count) return FieldRules.Invalid("rules", RuleMessages.TooManyRules(max));
 
         var userIds = await modules.ListUserIdsAsync(ct);
-        var errors = new Dictionary<string, string[]>();
+        var errors = new Dictionary<string, MessageRef[]>();
         // 規則整批替換、沒有穩定的識別：每則既有訊息最多配給一條訊息相同的規則當「舊值」，一則舊訊息不能讓多條新規則都算沒改（§3.5）
         var unclaimed = module.Rules.OrderBy(x => x.Sequence).Select(x => x.MessageI18n).Where(m => m is not null).Select(m => m!).ToList();
         for (var i = 0; i < input.Count; i++) Check(module, input[i], i, userIds, errors, unclaimed);
@@ -73,9 +73,9 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
         _ => null
     };
 
-    private void Check(Module module, RuleInput r, int i, IReadOnlySet<string> userIds, Dictionary<string, string[]> errors, List<I18nText> unclaimed)
+    private void Check(Module module, RuleInput r, int i, IReadOnlySet<string> userIds, Dictionary<string, MessageRef[]> errors, List<I18nText> unclaimed)
     {
-        void Err(string prop, string message) => errors.TryAdd($"rules[{i}].{prop}", [message]);
+        void Err(string prop, MessageRef message) => errors.TryAdd($"rules[{i}].{prop}", [message]);
 
         if (!CheckTargets(module, r, out var optionTarget)) Err("targets", BadTargets);
 
@@ -89,10 +89,11 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
 
         if (r.Kind == RuleKind.Validation)
         {
-            if (requiredText.Check(r.Message, Claim(r.Message, unclaimed), "訊息") is not null) Err("message", "驗證規則必須有訊息");
+            if (requiredText.CheckRef(r.Message, Claim(r.Message, unclaimed), MessageRef.Of(MessageText.SubjectMessage)) is not null)
+                Err("message", MessageRef.Of(MessageText.RuleMessageRequired));
         }
         else if (r.Kind == RuleKind.Required && r.Message?.HasAnyText() == true
-            && requiredText.Check(r.Message, Claim(r.Message, unclaimed), "訊息") is { } missing)
+            && requiredText.CheckRef(r.Message, Claim(r.Message, unclaimed), MessageRef.Of(MessageText.SubjectMessage)) is { } missing)
             Err("message", missing);
 
         if (r.Kind == RuleKind.OptionFilter && optionTarget is not null

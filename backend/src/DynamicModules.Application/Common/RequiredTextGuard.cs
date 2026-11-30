@@ -10,15 +10,16 @@ namespace DynamicModules.Application.Common;
 /// </summary>
 public sealed class RequiredTextGuard(CachedSystemPolicy cache)
 {
-    /// <summary>不合格回 <c>{subject}必須有{語系名稱}</c>，否則 null。出廠值時與政策化前的訊息逐字相同（例：名稱必須有繁體中文）。</summary>
-    public string? Check(I18nText? incoming, I18nText? stored, string subject) =>
-        Missing(incoming, stored) is { } missing ? Message(subject, missing) : null;
-
-    /// <summary>同 <see cref="Check"/>，回四語訊息（主詞與語系名稱依請求語系解析）。</summary>
+    /// <summary>
+    /// 不合格回四語訊息 <c>{主詞}必須有{語系名稱}</c>（主詞與語系名稱依請求語系解析），否則 null。
+    /// 出廠值時繁中與政策化前的訊息逐字相同（例：名稱必須有繁體中文）。
+    /// </summary>
     public MessageRef? CheckRef(I18nText? incoming, I18nText? stored, MessageRef subject) =>
-        Missing(incoming, stored) is { } missing
-            ? MessageRef.Of(MessageText.RequiredTextMissing, subject, missing.Select(LocaleNames.Ref).ToArray())
-            : null;
+        Missing(incoming, stored) is { } missing ? MissingMessage(subject, missing) : null;
+
+    /// <summary>「{主詞}必須有{語系名稱}」的四語訊息。</summary>
+    public static MessageRef MissingMessage(MessageRef subject, IEnumerable<string> locales) =>
+        MessageRef.Of(MessageText.RequiredTextMissing, subject, locales.Select(LocaleNames.Ref).ToArray());
 
     /// <summary>缺的必填語系；合格回 null。</summary>
     private IReadOnlyList<string>? Missing(I18nText? incoming, I18nText? stored)
@@ -29,9 +30,9 @@ public sealed class RequiredTextGuard(CachedSystemPolicy cache)
         return incoming.MissingLocales(required) is { Count: > 0 } missing ? [.. missing] : null;
     }
 
-    /// <summary>只檢查格式（修改類的 FluentValidation 用；必填語系在 handler 載入舊值後以 <see cref="Check"/> 檢查）。</summary>
-    public string? CheckWellFormed(I18nText? incoming, string subject) =>
-        incoming is null || !incoming.IsWellFormed(out _) ? Message(subject, RequiredLocales) : null;
+    /// <summary>只檢查格式（修改類的 FluentValidation 用；必填語系在 handler 載入舊值後以 <see cref="CheckRef"/> 檢查）。</summary>
+    public MessageRef? CheckWellFormedRef(I18nText? incoming, MessageRef subject) =>
+        incoming is null || !incoming.IsWellFormed(out _) ? MissingMessage(subject, RequiredLocales) : null;
 
     /// <summary>目前要求的必填語系：開啟套件或樣板期間是繁中（<see cref="PackageTextScope"/>），其餘照政策。</summary>
     public IReadOnlyList<string> RequiredLocales => PackageTextScope.Active ? PackageTextScope.RequiredLocales : cache.RequiredTextLocales;

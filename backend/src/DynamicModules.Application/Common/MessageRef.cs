@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.ValueObjects;
@@ -30,6 +31,7 @@ public sealed class MessageRef
     public static MessageRef Literal(string text) => new(null, [], text);
 
     /// <summary>null 轉成 null，與原本傳 null 訊息的行為相同。</summary>
+    [return: NotNullIfNotNull(nameof(text))]
     public static implicit operator MessageRef?(string? text) => text is null ? null : Literal(text);
 
     /// <summary>

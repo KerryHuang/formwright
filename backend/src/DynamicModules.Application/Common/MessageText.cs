@@ -320,7 +320,16 @@ public static class MessageText
         ApprovalApprovalNodesRange = nameof(ApprovalApprovalNodesRange),
         ApprovalBranchLimit = nameof(ApprovalBranchLimit),
         ApprovalNotifyRecipientsRange = nameof(ApprovalNotifyRecipientsRange),
-        ApprovalTemplateLengthLimit = nameof(ApprovalTemplateLengthLimit);
+        ApprovalTemplateLengthLimit = nameof(ApprovalTemplateLengthLimit),
+        // 必填多語文字的主詞與固定訊息（#164）
+        SubjectMessage = nameof(SubjectMessage),
+        SubjectTitle = nameof(SubjectTitle),
+        SubjectNodeName = nameof(SubjectNodeName),
+        SubjectEdgeLabel = nameof(SubjectEdgeLabel),
+        SubjectNotifyTemplate = nameof(SubjectNotifyTemplate),
+        SubjectStageName = nameof(SubjectStageName),
+        RuleMessageRequired = nameof(RuleMessageRequired),
+        TaskTitleRequired = nameof(TaskTitleRequired);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -1531,6 +1540,30 @@ public static class MessageText
         [UpgradeEffectReverse] = ("沖銷「{0}」記錄（效果 {1}）", "reverse \"{0}\" records (effect {1})",
             "หักล้างระเบียน \"{0}\" (ผลลัพธ์ {1})",
             "đảo bản ghi \"{0}\" (hiệu ứng {1})"),
+        [SubjectMessage] = ("訊息", "Message",
+            "ข้อความ",
+            "Thông báo"),
+        [SubjectTitle] = ("標題", "Title",
+            "หัวเรื่อง",
+            "Tiêu đề"),
+        [SubjectNodeName] = ("節點名稱", "Node name",
+            "ชื่อโหนด",
+            "Tên nút"),
+        [SubjectEdgeLabel] = ("連線標籤", "Connection label",
+            "ป้ายเส้นเชื่อม",
+            "Nhãn đường nối"),
+        [SubjectNotifyTemplate] = ("通知範本的標題與內文都", "The notification template title and body",
+            "หัวเรื่องและเนื้อหาของเทมเพลตการแจ้งเตือน",
+            "Tiêu đề và nội dung mẫu thông báo"),
+        [SubjectStageName] = ("關卡名稱", "Step name",
+            "ชื่อขั้นอนุมัติ",
+            "Tên bước"),
+        [RuleMessageRequired] = ("驗證規則必須有訊息", "A validation rule must have a message",
+            "กฎตรวจสอบต้องมีข้อความ",
+            "Quy tắc kiểm tra phải có thông báo"),
+        [TaskTitleRequired] = (Dynamic.TaskService.TaskMessages.TitleRequired, "Title is required",
+            "ต้องระบุหัวเรื่อง",
+            "Bắt buộc nhập tiêu đề"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

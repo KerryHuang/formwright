@@ -35,8 +35,8 @@ public class ModuleSettingsApplier(
             return ServiceResult.Success(module.ToResponse());
         }
         if (TextErrors(change, keys) is { } invalid) return invalid;
-        if (change.Name.Sent && requiredText.Check(change.Name.Value, module.NameI18n, "名稱") is { } nameError)
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { [keys.Name] = [nameError] });
+        if (change.Name.Sent && requiredText.CheckRef(change.Name.Value, module.NameI18n, MessageRef.Of(MessageText.SubjectName)) is { } nameError)
+            return ServiceResult.Invalid(keys.Name, nameError);
 
         // 換標題欄位或標題樣板會重寫全部既有記錄的 Title；Closed 的資料唯讀、已固定的記錄不能改，其餘欄位（名稱、圖示、區段）照常可改
         var titleChanged = (change.TitleFieldId.Sent && module.TitleFieldId != change.TitleFieldId.Value)

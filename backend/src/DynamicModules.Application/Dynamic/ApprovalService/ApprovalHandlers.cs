@@ -191,9 +191,9 @@ public class PreviewApprovalDraftHandler(IApprovalFlowRepository flows, IModuleR
 
         var current = await flows.ListCurrentByModuleAsync(module.Id, ct);
         var existing = current.FirstOrDefault(f => f.Flow.Key == draft.Key);
-        var errors = new Dictionary<string, string[]>();
+        var errors = new Dictionary<string, MessageRef[]>();
         foreach (var (k, v) in await validator.ValidateAsync(module, wf, draft.Definition, existing?.Definition, ct)) errors.TryAdd($"definition.{k}", v);
-        if (errors.Count > 0) return ServiceResult.Invalid(ApprovalDefinitionValidator.ToRefs(errors));
+        if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
         var (values, failure) = await DesignerPreviewInputs.ValuesAsync(records, guard, module, request.RecordId, request.Values, ct);
         if (failure is not null) return failure;

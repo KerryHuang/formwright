@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Domain.ValueObjects;
 using FluentValidation;
 
@@ -19,7 +20,9 @@ public static class ModuleRules
     public static void ValidModuleName<T>(this IRuleBuilder<T, I18nText> rule, RequiredTextGuard guard, bool isNew) =>
         rule.Custom((v, ctx) =>
         {
-            if ((isNew ? guard.Check(v, null, "名稱") : guard.CheckWellFormed(v, "名稱")) is { } error) ctx.AddFailure(error);
+            var subject = MessageRef.Of(MessageText.SubjectName);
+            if ((isNew ? guard.CheckRef(v, null, subject) : guard.CheckWellFormedRef(v, subject)) is { } error)
+                ctx.AddFailure(MessageRuleExtensions.RefFailure(ctx.PropertyPath, error));
         });
 
     public const int SectionMaxLength = 100;

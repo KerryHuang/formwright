@@ -16,7 +16,7 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
     {
         _r ??= await BuildPurchase();
         var module = (await Svc<IModuleRepository>().GetByKeyAsync(_r.Module, includeChildren: true, CancellationToken.None))!;
-        return await Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, d, null, CancellationToken.None);
+        return await Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, d, null, CancellationToken.None).InZh();
     }
 
     private static string E(Dictionary<string, string[]> errors, string key)
@@ -54,7 +54,7 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
         var flagged = new ApproverSource(ApprovalSources.InitiatorPick, CandidateGroupIds: [], Min: 1, Max: 1, CandidatesUnmatched: true);
         var previous = Valid(Stage("pick", flagged));
         Task<Dictionary<string, string[]>> Save(ApproverSource next) =>
-            Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, Valid(Stage("pick", next)), previous, CancellationToken.None);
+            Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, Valid(Stage("pick", next)), previous, CancellationToken.None).InZh();
 
         E(await Save(flagged with { CandidatesUnmatched = false }), "stages[0].approvers").Should().Be(ApprovalMessages.PickCandidatesUnmatchedRemoved);
         (await Save(flagged)).Should().BeEmpty("標記還在，執行時交給備援");
@@ -73,7 +73,7 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
         var flagged = new ApproverSource(ApprovalSources.InitiatorPick, CandidateGroupIds: [], Min: 1, Max: 1, CandidatesUnmatched: true);
         var previous = Valid(Stage("pick", flagged));
         Task<Dictionary<string, string[]>> Save(params ApprovalStageDef[] stages) =>
-            Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, Valid(stages), previous, CancellationToken.None);
+            Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, Valid(stages), previous, CancellationToken.None).InZh();
         var cleared = flagged with { CandidatesUnmatched = false };
 
         E(await Save(Stage("pick2", cleared)), "stages[0].approvers").Should().Be(ApprovalMessages.PickCandidatesUnmatchedRemoved);

@@ -1,0 +1,50 @@
+{
+  "SubjectMessage": {
+    "zh-TW": "訊息",
+    "en-US": "Message",
+    "th": "ข้อความ",
+    "vi": "Thông báo"
+  },
+  "SubjectTitle": {
+    "zh-TW": "標題",
+    "en-US": "Title",
+    "th": "หัวเรื่อง",
+    "vi": "Tiêu đề"
+  },
+  "SubjectNodeName": {
+    "zh-TW": "節點名稱",
+    "en-US": "Node name",
+    "th": "ชื่อโหนด",
+    "vi": "Tên nút"
+  },
+  "SubjectEdgeLabel": {
+    "zh-TW": "連線標籤",
+    "en-US": "Connection label",
+    "th": "ป้ายเส้นเชื่อม",
+    "vi": "Nhãn đường nối"
+  },
+  "SubjectNotifyTemplate": {
+    "zh-TW": "通知範本的標題與內文都",
+    "en-US": "The notification template title and body",
+    "th": "หัวเรื่องและเนื้อหาของเทมเพลตการแจ้งเตือน",
+    "vi": "Tiêu đề và nội dung mẫu thông báo"
+  },
+  "SubjectStageName": {
+    "zh-TW": "關卡名稱",
+    "en-US": "Step name",
+    "th": "ชื่อขั้นอนุมัติ",
+    "vi": "Tên bước"
+  },
+  "RuleMessageRequired": {
+    "zh-TW": "驗證規則必須有訊息",
+    "en-US": "A validation rule must have a message",
+    "th": "กฎตรวจสอบต้องมีข้อความ",
+    "vi": "Quy tắc kiểm tra phải có thông báo"
+  },
+  "TaskTitleRequired": {
+    "zh-TW": "標題必填",
+    "en-US": "Title is required",
+    "th": "ต้องระบุหัวเรื่อง",
+    "vi": "Bắt buộc nhập tiêu đề"
+  }
+}

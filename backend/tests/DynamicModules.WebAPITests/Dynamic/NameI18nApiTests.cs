@@ -112,6 +112,28 @@ public class NameI18nApiTests : IDisposable
         (await FirstError(res, "name")).Should().Be("語系 en-US 的文字不能是空值");
     }
 
+    /// <summary>#164：英文介面新增、修改模組缺必填語系時，訊息是英文。</summary>
+    [Fact]
+    public async Task Module_MissingRequiredLocale_EnglishUi_EnglishMessage()
+    {
+        var en = Client(locale: "en-US");
+        var created = await en.PostAsJsonAsync($"{Base}/modules", new { key = "memo", name = new Dictionary<string, string> { ["zh-TW"] = "備忘" }, kind = "standalone" });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var englishOnly = await en.PostAsJsonAsync($"{Base}/modules", new { key = "note", name = new Dictionary<string, string> { ["en-US"] = "Note" }, kind = "standalone" });
+        (await FirstError(englishOnly, "Name")).Should().Be("Name must include Traditional Chinese");
+
+        await SetRequired("zh-TW", "en-US");
+        var missing = new Dictionary<string, string> { ["zh-TW"] = "改名" };
+        var post = await en.PostAsJsonAsync($"{Base}/modules", new { key = "note", name = missing, kind = "standalone" });
+        (await FirstError(post, "Name")).Should().Be("Name must include English");
+        var put = await en.PutAsJsonAsync($"{Base}/modules/memo", new { name = missing });
+        (await FirstError(put, "Name")).Should().Be("Name must include English");
+        var blank = await en.PutAsJsonAsync($"{Base}/modules/memo", new { name = new Dictionary<string, string>() });
+        (await FirstError(blank, "Name")).Should().Be("Name must include Traditional Chinese, English");
+        var patch = await en.PatchAsJsonAsync($"{Base}/modules/memo", new { name = missing });
+        (await FirstError(patch, "name")).Should().Be("Name must include English");
+    }
+
     /// <summary>zh-TW 加上 n−1 個格式合法、沒安裝的語系鍵（aa、ab、…）。</summary>
     private static Dictionary<string, string> ManyLocales(int n)
     {

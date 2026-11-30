@@ -26,7 +26,7 @@ public sealed class ApprovalFlowEditor(
 
     public static ServiceResult? CheckModule(Module module) =>
         module.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(module) || module.Workflow is null
-            ? ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["簽核流程只能掛在有狀態流程的獨立模組上"] })
+            ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["moduleKey"] = ["簽核流程只能掛在有狀態流程的獨立模組上"] })
             : null;
 
     /// <summary>self 是更新中的流程（新增時為 null）；通過時回 null。</summary>
@@ -47,7 +47,7 @@ public sealed class ApprovalFlowEditor(
         var previous = self?.CurrentVersionId is { } vid ? (await flows.GetVersionAsync(vid, ct))?.Definition : null;
         // 目前版本是流程圖就不能存回關卡格式（U4）：舊的流程對話框存檔一律組 sequence，會靜默把整張圖換成一串關卡
         if (previous is { Shape: ApprovalShapes.Graph } && input.Definition!.Shape != ApprovalShapes.Graph)
-            return Fail(ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition.shape"] = [ApprovalMessages.GraphCannotRevert] }));
+            return Fail(ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition.shape"] = [ApprovalMessages.GraphCannotRevert] }));
         // 定義沒變、而且是從啟用改成停用：定義裡引用的群組或欄位可能已被刪除或停用，這時仍要讓設計者先把流程停下來，所以不重跑定義驗證。啟用時照常驗證。
         var deactivatingOnly = self is { Active: true } && !input.Active && previous is not null && ApprovalDefinitionJson.SameAs(previous, input.Definition!);
         var warnings = new List<ApprovalFlowWarning>();
@@ -55,7 +55,7 @@ public sealed class ApprovalFlowEditor(
         {
             var (defErrors, defWarnings) = await validator.ValidateWithWarningsAsync(module, wf, input.Definition!, previous, ct);
             foreach (var (k, v) in defErrors) errors.TryAdd($"definition.{k}", v);
-            if (errors.Count > 0) return Fail(ServiceResult.Invalid(ApprovalDefinitionValidator.ToRefs(errors)));
+            if (errors.Count > 0) return Fail(ServiceResult.Invalid(errors));
             warnings.AddRange(defWarnings.Select(w => w with { Key = $"definition.{w.Key}" }));
         }
 
@@ -83,18 +83,18 @@ public sealed class ApprovalFlowEditor(
     /// <summary>被用過的流程不能改目標狀態（簽核設計 §5.2）；沒改或沒用過回 null。</summary>
     public async Task<ServiceResult?> CheckRetargetAsync(ApprovalFlow flow, long toOptionId, CancellationToken ct) =>
         toOptionId != flow.ToOptionId && await flows.IsUsedAsync(flow.Id, ct)
-            ? ServiceResult.Invalid(new Dictionary<string, string[]> { ["toOptionId"] = [UsedCannotRetarget] })
+            ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["toOptionId"] = [UsedCannotRetarget] })
             : null;
 
     private static FlowCheck Fail(ServiceResult failure) => new(failure, []);
 
-    private Dictionary<string, string[]> RowErrors(Workflow wf, string? key, I18nText? name, I18nText? storedName, long toOptionId, int priority)
+    private Dictionary<string, MessageRef[]> RowErrors(Workflow wf, string? key, I18nText? name, I18nText? storedName, long toOptionId, int priority)
     {
-        var errors = new Dictionary<string, string[]>();
-        void Err(string k, string message) => errors.TryAdd(k, [message]);
+        var errors = new Dictionary<string, MessageRef[]>();
+        void Err(string k, MessageRef message) => errors.TryAdd(k, [message]);
         if (!Regex.IsMatch(key ?? "", ModuleRules.ModuleKeyPattern)) Err("key", "流程代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭");
         else if (ReservedKeys.Contains(key!)) Err("key", ApprovalMessages.FlowKeyReserved);
-        if (requiredText.Check(name, storedName, "名稱") is { } nameError) Err("name", nameError);
+        if (requiredText.CheckRef(name, storedName, Common.MessageRef.Of(Common.MessageText.SubjectName)) is { } nameError) Err("name", nameError);
         if (toOptionId == wf.InitialOptionId || wf.States.All(s => s.OptionId != toOptionId))
             Err("toOptionId", ApprovalMessages.TargetStateInvalid);
         if (priority < 0) Err("priority", "優先序不能是負數");
@@ -104,7 +104,7 @@ public sealed class ApprovalFlowEditor(
     /// <summary>優先序唯一索引含沒有已發布版本的流程，所以這裡要看全部流程列；入口約束只看已發布的。設計器與升級預覽共用（套件更新設計 T32）。</summary>
     public async Task<ServiceResult?> PriorityTakenAsync(Module module, long toOptionId, int priority, ApprovalFlow? self, CancellationToken ct) =>
         (await flows.ListByModuleAsync(module.Id, ct)).Any(f => f.Flow.Id != self?.Id && f.Flow.ToOptionId == toOptionId && f.Flow.Priority == priority)
-            ? ServiceResult.Invalid(new Dictionary<string, string[]> { ["priority"] = ["同一目標狀態上的流程優先序不能重複"] })
+            ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["priority"] = ["同一目標狀態上的流程優先序不能重複"] })
             : null;
 
     /// <summary>流程集合改變後（例如刪除）重算入口約束。</summary>
@@ -181,9 +181,9 @@ public class UpdateApprovalFlowHandler(
         // 沒有版本的流程：要啟用是 400（先發布，§10.8），其餘維持 fg1 的 409
         if (flow.CurrentVersionId is null)
             return input.Active
-                ? ServiceResult.Invalid(new Dictionary<string, string[]> { ["active"] = [ApprovalMessages.FlowNotPublished] })
+                ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["active"] = [ApprovalMessages.FlowNotPublished] })
                 : ServiceResult.Conflict(ApprovalMessages.FlowNotPublished);
-        if (input.Key != flow.Key) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["key"] = ["流程代碼不能更改"] });
+        if (input.Key != flow.Key) return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["key"] = ["流程代碼不能更改"] });
         var module = (await modules.GetByIdAsync(flow.ModuleId, includeChildren: true, ct))!;
         if (ApprovalFlowEditor.CheckModule(module) is { } bad) return bad;
         if (await editor.CheckRetargetAsync(flow, input.ToOptionId, ct) is { } retarget) return retarget;
@@ -254,7 +254,7 @@ public class ReorderApprovalFlowsHandler(IModuleRepository modules, IApprovalFlo
         var list = await flows.ListByTargetTrackedAsync(module.Id, request.ToOptionId, ct);
         var keys = request.Keys ?? [];
         if (keys.Count != list.Count || keys.Distinct().Count() != keys.Count || !keys.ToHashSet().SetEquals(list.Select(f => f.Key)))
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["keys"] = ["必須剛好列出這個目標狀態上的全部流程"] });
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["keys"] = ["必須剛好列出這個目標狀態上的全部流程"] });
 
         // 先改成負值再改成 1..n，避開 (ModuleId, ToOptionId, Priority) 唯一索引。
         foreach (var f in list) f.Priority = -f.Priority - 1;

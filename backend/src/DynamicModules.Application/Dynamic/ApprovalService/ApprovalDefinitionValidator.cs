@@ -22,21 +22,16 @@ public sealed partial class ApprovalDefinitionValidator(
     /// previous 是這個流程目前版本的定義（新流程為 null）：數值上限「改嚴只管之後」，超過上限而且比舊版大才擋（政策設計 §3.5）。
     /// shape 是 graph 時走 ApprovalDefinitionValidator.Graph.cs。
     /// </summary>
-    /// <summary>給畫面的錯誤：有四語鍵的訊息換成鍵（依介面語系解析），其餘照原字串。</summary>
-    public static Dictionary<string, MessageRef[]> ToRefs(Dictionary<string, string[]> errors) =>
-        errors.ToDictionary(e => e.Key, e => e.Value.Select(m => m == ApprovalMessages.PickCandidatesUnmatchedRemoved
-            ? MessageRef.Of(MessageText.ApprovalPickCandidatesStillRequired) : MessageRef.Literal(m)).ToArray());
-
-    public async Task<Dictionary<string, string[]>> ValidateAsync(
+    public async Task<Dictionary<string, MessageRef[]>> ValidateAsync(
         Module module, Workflow wf, ApprovalDefinition d, ApprovalDefinition? previous, CancellationToken ct) =>
         (await ValidateWithWarningsAsync(module, wf, d, previous, ct)).Errors;
 
     /// <summary>同 <see cref="ValidateAsync"/>，另回警告 W1–W3（鍵不含 definition. 前綴，同錯誤鍵）；有任何錯誤時警告為空。</summary>
-    public async Task<(Dictionary<string, string[]> Errors, List<ApprovalFlowWarning> Warnings)> ValidateWithWarningsAsync(
+    public async Task<(Dictionary<string, MessageRef[]> Errors, List<ApprovalFlowWarning> Warnings)> ValidateWithWarningsAsync(
         Module module, Workflow wf, ApprovalDefinition d, ApprovalDefinition? previous, CancellationToken ct)
     {
         var limits = await approvalPolicies.LimitsAsync(module.Id, ct);
-        var errors = new Dictionary<string, string[]>();
+        var errors = new Dictionary<string, MessageRef[]>();
         var warnings = new List<ApprovalFlowWarning>();
 
         var users = await permissions.ListUsersAsync(ct);
@@ -86,7 +81,7 @@ public sealed partial class ApprovalDefinitionValidator(
             var p = $"stages[{i}]";
             var before = s.Code is null ? null : previous?.Stages?.FirstOrDefault(y => y.Code == s.Code);
             if (!ApprovalCodes.IsValid(s.Code)) x.Err($"{p}.code", ApprovalMessages.StageCodeInvalid);
-            if (x.Text(s.Name, before?.Name, ApprovalMessages.StageName) is { } nameError) x.Err($"{p}.name", nameError);
+            if (x.Text(s.Name, before?.Name, MessageRef.Of(MessageText.SubjectStageName)) is { } nameError) x.Err($"{p}.name", nameError);
             x.StageErrors(s, p, before);
         }
     }
@@ -94,14 +89,14 @@ public sealed partial class ApprovalDefinitionValidator(
     /// <summary>一次驗證要用的資料與檢查方法：sequence 的關卡與 graph 的簽核節點共用同一組屬性規則（G9）。</summary>
     private sealed class Run(
         Module module, ApprovalDefinition d, ApprovalDefinition? previous, ApprovalLimitSet limits, FieldTypeRegistry registry,
-        Dictionary<string, string[]> errors, HashSet<string> allUserIds, HashSet<string> activeUsers, HashSet<long> groupIds,
+        Dictionary<string, MessageRef[]> errors, HashSet<string> allUserIds, HashSet<string> activeUsers, HashSet<long> groupIds,
         Dictionary<long, Field> fields, HashSet<long> nonEditable, List<FieldPermission> hiddenRows,
         Dictionary<long, HashSet<long>> grants, ILookup<string, long> groupsOf, List<Field> restricted, List<ApprovalFlowWarning> warnings,
         Common.RequiredTextGuard requiredText)
     {
         /// <summary>必填的多語文字（政策 locale.requiredText）；stored 是舊版同一節點或關卡的值，沒改就不檢查新增的必填語系（§3.5）。</summary>
-        public string? Text(Domain.ValueObjects.I18nText? incoming, Domain.ValueObjects.I18nText? stored, string subject) =>
-            requiredText.Check(incoming, stored, subject);
+        public MessageRef? Text(Domain.ValueObjects.I18nText? incoming, Domain.ValueObjects.I18nText? stored, MessageRef subject) =>
+            requiredText.CheckRef(incoming, stored, subject);
 
         public ApprovalDefinition D => d;
         public ApprovalDefinition? Previous => previous;
@@ -110,7 +105,7 @@ public sealed partial class ApprovalDefinitionValidator(
         public HashSet<string> ActiveUsers => activeUsers;
         public HashSet<long> GroupIds => groupIds;
 
-        public void Err(string key, string message) => errors.TryAdd(key, [message]);
+        public void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
 
         public void Warn(string key, string rule, string message) => warnings.Add(new ApprovalFlowWarning(key, rule, message));
 
@@ -150,7 +145,7 @@ public sealed partial class ApprovalDefinitionValidator(
         }
 
         /// <summary>newCode：這一關在上一版找不到同代碼（新增或改了代碼），略過標記的檢查改看「上一版有標記、這一版已不存在的關卡」（票 #9）。</summary>
-        public string? SourceError(ApproverSource a, ApproverSource? old, bool newCode = false)
+        public MessageRef? SourceError(ApproverSource a, ApproverSource? old, bool newCode = false)
         {
             switch (a.Source)
             {
@@ -181,7 +176,7 @@ public sealed partial class ApprovalDefinitionValidator(
                     // 改關卡代碼時上一版同代碼比對不到：上一版有標記的自選關卡若已不在這一版，保守當成它改名而來（防誤操作，寧可擋；先選候選群組或保留標記即可）
                     var wasUnmatched = old is { Source: ApprovalSources.InitiatorPick, CandidatesUnmatched: true } || (newCode && RenamedUnmatchedPick());
                     if (wasUnmatched && !a.CandidatesUnmatched && (a.CandidateGroupIds ?? []).Count == 0)
-                        return ApprovalMessages.PickCandidatesUnmatchedRemoved;
+                        return MessageRef.Of(MessageText.ApprovalPickCandidatesStillRequired);
                     return (a.CandidateGroupIds ?? []).All(groupIds.Contains) ? null : ApprovalMessages.CandidateGroupsInvalid;
                 default:
                     return ApprovalMessages.SourceInvalid;

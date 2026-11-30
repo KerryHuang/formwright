@@ -24,16 +24,16 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
     /// <param name="stored">修改時資料庫裡的檢查（名稱與訊息沒改就不檢查新增的必填語系，§3.5）；新增為 null。</param>
     public async Task<ServiceResult?> ValidateAsync(CheckInput input, CancellationToken ct, (I18nText? Name, I18nText? Message)? stored = null)
     {
-        var errors = new Dictionary<string, string[]>();
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        var errors = new Dictionary<string, MessageRef[]>();
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
 
         if (!Regex.IsMatch(input.Key ?? "", ModuleRules.ModuleKeyPattern)) Err("key", BadKey);
-        if (requiredText.Check(input.Name, stored?.Name, "名稱") is { } nameError) Err("name", nameError);
-        if (input.Definition?.Assert?.Limit is null) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = ["缺少檢查定義"] });
+        if (requiredText.CheckRef(input.Name, stored?.Name, MessageRef.Of(MessageText.SubjectName)) is { } nameError) Err("name", nameError);
+        if (input.Definition?.Assert?.Limit is null) return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition"] = ["缺少檢查定義"] });
 
         var module = await modules.GetByKeyAsync(input.ModuleKey ?? "", includeChildren: true, ct);
         if (module is null || !module.IsWritable() || module.Kind != ModuleKind.Standalone)
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["模組必須是啟用中的模組（獨立或明細）"] });
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["moduleKey"] = ["模組必須是啟用中的模組（獨立或明細）"] });
 
         var def = input.Definition;
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
@@ -67,11 +67,11 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
         if (!Ops.Contains(def.Assert.Op)) Err("definition.assert.op", "運算子必須是 gte、gt、lte、lt 或 eq");
         await CheckLimitAsync(def.Assert.Limit, fields, errors, ct);
 
-        if (requiredText.Check(def.Message, stored?.Message, "訊息") is { } messageError) Err("definition.message", messageError);
+        if (requiredText.CheckRef(def.Message, stored?.Message, MessageRef.Of(MessageText.SubjectMessage)) is { } messageError) Err("definition.message", messageError);
         return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
     }
 
-    private async Task CheckLimitAsync(CheckLimit limit, Dictionary<long, Field> fields, Dictionary<string, string[]> errors, CancellationToken ct)
+    private async Task CheckLimitAsync(CheckLimit limit, Dictionary<long, Field> fields, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
     {
         void Err(string message) => errors.TryAdd("definition.assert.limit", [message]);
         var forms = (limit.Const is not null ? 1 : 0) + (limit.Field is not null && limit.Via is null ? 1 : 0) + (limit.Via is not null ? 1 : 0);

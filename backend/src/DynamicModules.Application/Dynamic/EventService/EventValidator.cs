@@ -35,14 +35,14 @@ public class EventValidator(
     /// <param name="storedName">修改時資料庫裡的名稱：沒改就不檢查新增的必填語系（§3.5）；新增為 null。</param>
     public async Task<(ServiceResult? Result, List<string> Warnings)> ValidateCoreAsync(EventInput input, CancellationToken ct, I18nText? storedName = null)
     {
-        var errors = new Dictionary<string, string[]>();
+        var errors = new Dictionary<string, MessageRef[]>();
         var warnings = new List<string>();
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
 
         if (!Regex.IsMatch(input.Key ?? "", ModuleRules.ModuleKeyPattern)) Err("key", BadKey);
-        if (requiredText.Check(input.Name, storedName, "名稱") is { } nameError) Err("name", nameError);
+        if (requiredText.CheckRef(input.Name, storedName, MessageRef.Of(MessageText.SubjectName)) is { } nameError) Err("name", nameError);
         if (input.Definition?.Trigger is null || input.Definition.Effects is null)
-            return (ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = ["缺少自動動作定義"] }), warnings);
+            return (ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition"] = ["缺少自動動作定義"] }), warnings);
 
         var source = await modules.GetByKeyAsync(input.SourceModuleKey ?? "", includeChildren: true, ct);
         if (source is null) Err("sourceModuleKey", "來源模組不存在");
@@ -84,9 +84,9 @@ public class EventValidator(
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
     }
 
-    private static void CheckTrigger(Module source, EventTrigger t, Dictionary<string, string[]> errors)
+    private static void CheckTrigger(Module source, EventTrigger t, Dictionary<string, MessageRef[]> errors)
     {
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         var fieldIds = source.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).Select(f => f.Id).ToHashSet();
         switch (t.On)
         {
@@ -104,7 +104,7 @@ public class EventValidator(
         }
     }
 
-    private async Task CheckWhenAsync(Module source, JsonElement? when, Dictionary<string, string[]> errors, CancellationToken ct)
+    private async Task CheckWhenAsync(Module source, JsonElement? when, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
     {
         if (when is null or { ValueKind: JsonValueKind.Null }) return;
         if (when.Value.ValueKind != JsonValueKind.Object) { errors.TryAdd("definition.when", ["條件格式錯誤"]); return; }
@@ -114,9 +114,9 @@ public class EventValidator(
 
     private async Task CheckEffectAsync(
         EventInput input, Module source, EventEffect fx, string path,
-        Dictionary<string, string[]> errors, List<string> warnings, CancellationToken ct)
+        Dictionary<string, MessageRef[]> errors, List<string> warnings, CancellationToken ct)
     {
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         if (fx.Kind == "custom")
         {
             var handler = handlers.Find(fx.Handler);
@@ -161,9 +161,9 @@ public class EventValidator(
         await CheckSetsAsync(source, eachModule, target, fx, path, errors, warnings, ct);
     }
 
-    private async Task CheckReverseRefAsync(EventInput input, EventEffect fx, Module target, string path, Dictionary<string, string[]> errors, CancellationToken ct)
+    private async Task CheckReverseRefAsync(EventInput input, EventEffect fx, Module target, string path, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
     {
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         EventDefinition? of = null;
         if (fx.OfEvent == input.Key) of = input.Definition;
         else if (!string.IsNullOrEmpty(fx.OfEvent) && await events.GetByKeyAsync(fx.OfEvent, ct) is { } e) of = e.Definition;
@@ -174,9 +174,9 @@ public class EventValidator(
 
     private async Task CheckSetsAsync(
         Module source, Module? each, Module target, EventEffect fx, string path,
-        Dictionary<string, string[]> errors, List<string> warnings, CancellationToken ct)
+        Dictionary<string, MessageRef[]> errors, List<string> warnings, CancellationToken ct)
     {
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         var sets = fx.Set ?? [];
         if (sets.Count > MaxSets) { Err($"{path}.set", $"每個效果至多 {MaxSets} 個對應"); return; }
         var targetFields = target.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
@@ -251,7 +251,7 @@ public class EventValidator(
     }
 
     /// <summary>事件的 update 效果不能把目標的狀態改成需簽核轉移的目標狀態（簽核設計 §5.3）。</summary>
-    private async Task CheckApprovalPushAsync(EventInput input, Dictionary<string, string[]> errors, CancellationToken ct)
+    private async Task CheckApprovalPushAsync(EventInput input, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
     {
         var ev = new ModuleEvent { Key = input.Key, Definition = input.Definition };
         for (var i = 0; i < input.Definition.Effects.Count; i++)

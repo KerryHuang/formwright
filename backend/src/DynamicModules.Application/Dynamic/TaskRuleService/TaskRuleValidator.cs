@@ -27,18 +27,18 @@ public sealed class TaskRuleValidator(
 
     public static ServiceResult? CheckModule(Module module) =>
         ModuleRelations.IsDetail(module)
-            ? ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = [TaskRuleMessages.DetailModule] })
+            ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["moduleKey"] = [TaskRuleMessages.DetailModule] })
             : null;
 
     /// <summary>existing 是更新中的規則（含 Tasks），新增時為 null；通過時回 null。</summary>
     public async Task<ServiceResult?> ValidateAsync(Module module, TaskRuleInput input, TaskRule? existing, CancellationToken ct)
     {
         var maxTasks = await policies.IntAsync(PolicyCatalog.TaskMaxTasksPerRule, module.Id, ct);
-        var errors = new Dictionary<string, string[]>();
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        var errors = new Dictionary<string, MessageRef[]>();
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
 
         if (!Regex.IsMatch(input.Key ?? "", ModuleRules.ModuleKeyPattern)) Err("key", TaskRuleMessages.BadKey);
-        if (requiredText.Check(input.Name, existing?.NameI18n, "名稱") is { } nameError) Err("name", nameError);
+        if (requiredText.CheckRef(input.Name, existing?.NameI18n, MessageRef.Of(MessageText.SubjectName)) is { } nameError) Err("name", nameError);
         else if (input.Name.Values.Values.Any(v => v is null || v.Length is 0 or > TaskRuleMessages.NameMaxLength)) Err("name", TaskRuleMessages.NameLength);
         if (input.Trigger is null) Err("trigger", TaskRuleMessages.BadTriggerOn);
         if (input.Tasks is null || input.Tasks.Count == 0
@@ -88,7 +88,7 @@ public sealed class TaskRuleValidator(
         return parsed.Error is null ? null : $"條件不正確：{parsed.Error}";
     }
 
-    private static void CheckTrigger(TaskRuleInput input, IReadOnlyDictionary<long, Field> fields, Action<string, string> err)
+    private static void CheckTrigger(TaskRuleInput input, IReadOnlyDictionary<long, Field> fields, Action<string, MessageRef> err)
     {
         var t = input.Trigger;
         if (!TriggerKinds.Contains(t.On)) { err("trigger.on", TaskRuleMessages.BadTriggerOn); return; }
@@ -114,11 +114,11 @@ public sealed class TaskRuleValidator(
     /// 多語系文字：每個語系的值不超過上限、語系代碼格式正確（沒安裝的語系也收，M1）；必填時要有政策 locale.requiredText 的每個語系
     /// （<paramref name="stored"/> 是同代碼舊任務的值，沒改不重驗，§3.5）。
     /// </summary>
-    private void CheckText(I18nText? text, I18nText? stored, string key, bool required, int max, string tooLong, Action<string, string> err)
+    private void CheckText(I18nText? text, I18nText? stored, string key, bool required, int max, string tooLong, Action<string, MessageRef> err)
     {
         if (text is null || text.Values.Count == 0)
         {
-            if (required) err(key, TaskMessages.TitleRequired);
+            if (required) err(key, MessageRef.Of(MessageText.TaskTitleRequired));
             return;
         }
         if (I18nText.InvalidLocale(text.Values.Keys) is { } unknown)
@@ -132,6 +132,6 @@ public sealed class TaskRuleValidator(
             return;
         }
         if (text.Values.Values.Any(v => v.Trim().Length > max)) { err(key, tooLong); return; }
-        if (required && requiredText.Check(text, stored, "標題") is not null) err(key, TaskMessages.TitleRequired);
+        if (required && requiredText.CheckRef(text, stored, MessageRef.Of(MessageText.SubjectTitle)) is not null) err(key, MessageRef.Of(MessageText.TaskTitleRequired));
     }
 }

@@ -18,12 +18,12 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
     /// <param name="storedName">修改時資料庫裡的名稱（沒改就不檢查新增的必填語系，§3.5）；新增為 null。</param>
     public async Task<ServiceResult?> ValidateAsync(ConversionInput input, CancellationToken ct, I18nText? storedName = null)
     {
-        var errors = new Dictionary<string, string[]>();
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        var errors = new Dictionary<string, MessageRef[]>();
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
 
         if (!Regex.IsMatch(input.Key ?? "", ModuleRules.ModuleKeyPattern)) Err("key", BadKey);
-        if (requiredText.Check(input.Name, storedName, "名稱") is { } nameError) Err("name", nameError);
-        if (input.Definition is null) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = ["缺少轉換定義"] });
+        if (requiredText.CheckRef(input.Name, storedName, MessageRef.Of(MessageText.SubjectName)) is { } nameError) Err("name", nameError);
+        if (input.Definition is null) return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition"] = ["缺少轉換定義"] });
 
         var source = await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: true, ct);
         var target = await modules.GetByKeyAsync(input.TargetModuleKey, includeChildren: true, ct);
@@ -33,11 +33,7 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         if (errors.Count > 0 || source is null || target is null) return ServiceResult.Invalid(errors);
 
         await CheckDefinitionAsync(source, target, input.Definition, errors, ct);
-        // 欄位錯誤的字面值不翻譯：比例範圍那一句換成訊息鍵
-        return errors.Count > 0
-            ? ServiceResult.Invalid(errors.ToDictionary(e => e.Key, e => e.Value.Select(m => m == ConversionMessages.ToleranceOutOfRange
-                ? MessageRef.Of(MessageText.ConversionToleranceOutOfRange) : MessageRef.Literal(m)).ToArray()))
-            : null;
+        return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
     }
 
     /// <summary>
@@ -47,14 +43,14 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
     public async Task<bool> IsDefinitionValidAsync(Module source, Module target, ConversionDefinition definition, CancellationToken ct)
     {
         if (!IsDocument(source) || !IsDocument(target) || source.Id == target.Id) return false;
-        var errors = new Dictionary<string, string[]>();
+        var errors = new Dictionary<string, MessageRef[]>();
         await CheckDefinitionAsync(source, target, definition, errors, ct);
         return errors.Count == 0;
     }
 
-    private async Task CheckDefinitionAsync(Module source, Module target, ConversionDefinition def, Dictionary<string, string[]> errors, CancellationToken ct)
+    private async Task CheckDefinitionAsync(Module source, Module target, ConversionDefinition def, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
     {
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         if (def.SourceStates is { Count: > 0 })
         {
             var states = source.Workflow?.States.Select(s => s.OptionId).ToHashSet() ?? [];
@@ -87,11 +83,11 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         ((await modules.GetByKeyAsync(input.SourceModuleKey, includeChildren: false, ct))!,
          (await modules.GetByKeyAsync(input.TargetModuleKey, includeChildren: false, ct))!);
 
-    private async Task CheckLinesAsync(ConversionLines lines, Module source, Module target, HashSet<long> traceKeys, Dictionary<string, string[]> errors, CancellationToken ct)
+    private async Task CheckLinesAsync(ConversionLines lines, Module source, Module target, HashSet<long> traceKeys, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
     {
-        void Err(string key, string message) => errors.TryAdd(key, [message]);
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         if (!ConversionTolerance.IsValid(lines.TolerancePercent))
-            Err("definition.lines.tolerancePercent", ConversionMessages.ToleranceOutOfRange);
+            Err("definition.lines.tolerancePercent", MessageRef.Of(MessageText.ConversionToleranceOutOfRange));
         var sourceLine = await modules.GetByKeyAsync(lines.SourceModuleKey ?? "", includeChildren: true, ct);
         var targetLine = await modules.GetByKeyAsync(lines.TargetModuleKey ?? "", includeChildren: true, ct);
         if (sourceLine is null || ModuleRelations.ParentKeyOf(sourceLine) != source.Key)
@@ -162,7 +158,7 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
 
     private static void CheckCopy(
         List<FillMapping>? copy, Dictionary<long, Field> from, Dictionary<long, Field> to, HashSet<long> protectedTargets,
-        string path, Dictionary<string, string[]> errors)
+        string path, Dictionary<string, MessageRef[]> errors)
     {
         if (copy is null) return;
         var seen = new HashSet<long>();
@@ -191,7 +187,7 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
 
     /// <summary>固定值（共用主檔設計 §4.5 的 header.set）：目標表頭的下拉欄位與它的選項，一個欄位只設一次，不和複製或追溯欄位重疊。</summary>
     private static void CheckFixedValues(
-        ConversionHeader header, Dictionary<long, Field> targetFields, HashSet<long> traceKeys, Dictionary<string, string[]> errors)
+        ConversionHeader header, Dictionary<long, Field> targetFields, HashSet<long> traceKeys, Dictionary<string, MessageRef[]> errors)
     {
         if (header.Set is not { Count: > 0 } set) return;
         var copied = (header.Copy ?? []).Select(m => m.To).ToHashSet();
