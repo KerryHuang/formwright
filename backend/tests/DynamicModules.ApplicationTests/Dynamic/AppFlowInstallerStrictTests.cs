@@ -13,7 +13,7 @@ public class AppFlowInstallerStrictTests
 {
     private static async Task<string> StrictFailureAsync(Dictionary<string, long> fields, Dictionary<string, long> options)
     {
-        var installer = new AppFlowInstaller(null!, null!, null!, null!, null!);   // 嚴格模式缺引用時在用到任何相依前就回失敗
+        var installer = new AppFlowInstaller(null!, null!, null!, null!, null!, null!);   // 嚴格模式缺引用時在用到任何相依前就回失敗
         var workflow = new AppWorkflow("deal", "status", "draft",
             [new AppWorkflowState("draft", false, null, null), new AppWorkflowState("sent", false, null, null)], []);
         var package = (AppPackageData)System.Text.Json.JsonSerializer.Deserialize<AppPackageData>("{}")! with { Workflows = [workflow] };

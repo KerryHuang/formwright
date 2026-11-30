@@ -140,7 +140,7 @@ public sealed partial class AppOpenPlanner(
         }
         var mapped = await CheckGroupsAsync(package.Groups, body.GroupMap, "groupMap");
         foreach (var g in package.Groups.Where(g => !body.GroupMap.ContainsKey(g.Code)))
-            warnings.Add($"群組「{g.Code}」沒有對應，已略過（不給任何人權限）");
+            warnings.Add(messages.Get(requestLocale.Current, MessageText.AppGroupSkipped, g.Code));
         // 一起開啟的共用主檔：照 masters.<id> 做同一份檢查，預覽就擋，不等開啟遞迴到主檔才失敗（#168 審查必修 2）
         foreach (var m in masters.Previews.Where(p => p.Action == "open" && knownMasters.ContainsKey(p.Id)))
         {
@@ -153,7 +153,7 @@ public sealed partial class AppOpenPlanner(
         // 簽核流程一律保留：被略過的群組由備援頂替，逐條列出（§14.4）；已對應＝groupMap 的 map 或 create，與開啟時的 groupIds 相同
         var mappedCodes = body.GroupMap.Where(kv => kv.Value?.Mode is "map" or "create").Select(kv => kv.Key).ToHashSet();
         var substitutions = package.ApprovalFlows.SelectMany(f => AppApprovalFlowCodec.Substitutions(f, mappedCodes, package.Groups)).ToList();
-        warnings.AddRange(substitutions.Select(s => AppMessages.ApprovalSubstituted(s, requestLocale.Current)));
+        warnings.AddRange(substitutions.Select(s => AppMessages.ApprovalSubstituted(s).Resolve(messages, requestLocale.Current)));
         errors.AddRange(RejectTransitionErrors(package, mappedCodes));
         // 通知收件人群組略過後的流程圖再驗一次結構（拿掉節點可能產生重複的線、留下沒有收件人的節點）：預覽就列出，不等開啟才失敗
         errors.AddRange(package.ApprovalFlows.SelectMany(f => AppPackageValidator.SkippedGroupErrors(f, mappedCodes)));
@@ -288,7 +288,7 @@ public sealed partial class AppOpenPlanner(
             else if (package.Modules.FirstOrDefault(m => m.Code == target) is { } local)
                 state = (local.TasksEnabled != false, local.Name);
             if (state is { Enabled: false } off && seen.Add(target))
-                result.Add(AppFlowInstaller.TaskRuleWillAutoEnable(r.Code, off.Name.Resolve(requestLocale.Current)));
+                result.Add(MessageRef.Of(MessageText.AppTaskRuleWillAutoEnable, r.Code, off.Name).Resolve(messages, requestLocale.Current));
         }
         return result;
     }

@@ -1,0 +1,140 @@
+{
+  "AppGroupSkipped": {
+    "zh-TW": "群組「{0}」沒有對應，已略過（不給任何人權限）",
+    "en-US": "Group \"{0}\" is not mapped and was skipped (no one gets its permissions)",
+    "th": "กลุ่ม \"{0}\" ไม่ได้จับคู่ จึงถูกข้าม (ไม่มีใครได้รับสิทธิ์)",
+    "vi": "Nhóm \"{0}\" chưa được ánh xạ nên đã bỏ qua (không ai nhận quyền)"
+  },
+  "AppWorkflowSkipped": {
+    "zh-TW": "模組「{0}」的狀態欄位或狀態被排除，已略過它的狀態流程",
+    "en-US": "The status field or a status of module \"{0}\" is excluded, so its status workflow was skipped",
+    "th": "ฟิลด์สถานะหรือสถานะของโมดูล \"{0}\" ถูกตัดออก จึงข้ามโฟลว์สถานะของโมดูลนี้",
+    "vi": "Trường trạng thái hoặc trạng thái của module \"{0}\" đã bị loại nên đã bỏ qua luồng trạng thái của module"
+  },
+  "AppTransitionSkippedAll": {
+    "zh-TW": "模組「{0}」的轉移 {1} → {2} 的群組都沒有對應，已略過這條轉移",
+    "en-US": "Module \"{0}\": none of the groups of transition {1} → {2} is mapped, so this transition was skipped",
+    "th": "โมดูล \"{0}\": ไม่มีกลุ่มของการเปลี่ยนสถานะ {1} → {2} ที่จับคู่ได้ จึงข้ามการเปลี่ยนสถานะนี้",
+    "vi": "Module \"{0}\": không nhóm nào của chuyển trạng thái {1} → {2} được ánh xạ nên đã bỏ qua chuyển trạng thái này"
+  },
+  "AppTransitionGroupsPartial": {
+    "zh-TW": "模組「{0}」的轉移 {1} → {2} 有群組沒有對應，只開放給有對應的群組",
+    "en-US": "Module \"{0}\": some groups of transition {1} → {2} are not mapped, so only the mapped groups can use it",
+    "th": "โมดูล \"{0}\": บางกลุ่มของการเปลี่ยนสถานะ {1} → {2} ไม่ได้จับคู่ จึงเปิดให้เฉพาะกลุ่มที่จับคู่แล้ว",
+    "vi": "Module \"{0}\": một số nhóm của chuyển trạng thái {1} → {2} chưa được ánh xạ nên chỉ mở cho các nhóm đã ánh xạ"
+  },
+  "AppConversionSkipped": {
+    "zh-TW": "轉換「{0}」引用了被排除的欄位，已略過",
+    "en-US": "Conversion \"{0}\" refers to an excluded field and was skipped",
+    "th": "การแปลง \"{0}\" อ้างถึงฟิลด์ที่ถูกตัดออก จึงถูกข้าม",
+    "vi": "Chuyển đổi \"{0}\" tham chiếu trường đã bị loại nên đã bỏ qua"
+  },
+  "AppPrintModuleSkipped": {
+    "zh-TW": "列印範本「{0}.{1}」引用了被排除的模組，已略過",
+    "en-US": "Print template \"{0}.{1}\" refers to an excluded module and was skipped",
+    "th": "แม่แบบการพิมพ์ \"{0}.{1}\" อ้างถึงโมดูลที่ถูกตัดออก จึงถูกข้าม",
+    "vi": "Mẫu in \"{0}.{1}\" tham chiếu module đã bị loại nên đã bỏ qua"
+  },
+  "AppPrintFieldBlank": {
+    "zh-TW": "列印範本「{0}.{1}」引用了被排除的欄位 {2}，該處將印空白",
+    "en-US": "Print template \"{0}.{1}\" refers to the excluded field {2}; that spot will print blank",
+    "th": "แม่แบบการพิมพ์ \"{0}.{1}\" อ้างถึงฟิลด์ที่ถูกตัดออก {2} ตำแหน่งนั้นจะพิมพ์เป็นช่องว่าง",
+    "vi": "Mẫu in \"{0}.{1}\" tham chiếu trường đã bị loại {2}; chỗ đó sẽ in trống"
+  },
+  "AppReportSkipped": {
+    "zh-TW": "報表「{0}」引用了被排除的欄位，已略過",
+    "en-US": "Report \"{0}\" refers to an excluded field and was skipped",
+    "th": "รายงาน \"{0}\" อ้างถึงฟิลด์ที่ถูกตัดออก จึงถูกข้าม",
+    "vi": "Báo cáo \"{0}\" tham chiếu trường đã bị loại nên đã bỏ qua"
+  },
+  "AppReportShareSkipped": {
+    "zh-TW": "報表「{0}」有分享群組沒有對應，已略過",
+    "en-US": "Report \"{0}\": some groups it is shared with are not mapped and were skipped",
+    "th": "รายงาน \"{0}\": บางกลุ่มที่แชร์ให้ไม่ได้จับคู่ จึงถูกข้าม",
+    "vi": "Báo cáo \"{0}\": một số nhóm được chia sẻ chưa được ánh xạ nên đã bỏ qua"
+  },
+  "AppLedgerSkipped": {
+    "zh-TW": "模組「{0}」的流水帳設定引用了被排除的欄位，已略過",
+    "en-US": "The ledger setting of module \"{0}\" refers to an excluded field and was skipped",
+    "th": "การตั้งค่าบัญชีเคลื่อนไหวของโมดูล \"{0}\" อ้างถึงฟิลด์ที่ถูกตัดออก จึงถูกข้าม",
+    "vi": "Thiết lập sổ phát sinh của module \"{0}\" tham chiếu trường đã bị loại nên đã bỏ qua"
+  },
+  "AppEventSkipped": {
+    "zh-TW": "自動動作「{0}」引用了被排除的欄位或模組，已略過",
+    "en-US": "Automatic action \"{0}\" refers to an excluded field or module and was skipped",
+    "th": "การทำงานอัตโนมัติ \"{0}\" อ้างถึงฟิลด์หรือโมดูลที่ถูกตัดออก จึงถูกข้าม",
+    "vi": "Hành động tự động \"{0}\" tham chiếu trường hoặc module đã bị loại nên đã bỏ qua"
+  },
+  "AppCheckSkipped": {
+    "zh-TW": "存檔檢查「{0}」引用了被排除的欄位，已略過",
+    "en-US": "Save check \"{0}\" refers to an excluded field and was skipped",
+    "th": "การตรวจสอบเมื่อบันทึก \"{0}\" อ้างถึงฟิลด์ที่ถูกตัดออก จึงถูกข้าม",
+    "vi": "Kiểm tra khi lưu \"{0}\" tham chiếu trường đã bị loại nên đã bỏ qua"
+  },
+  "AppTaskRuleSkipped": {
+    "zh-TW": "任務規則「{0}」引用了被排除的欄位，已略過",
+    "en-US": "Task rule \"{0}\" refers to an excluded field and was skipped",
+    "th": "กฎงาน \"{0}\" อ้างถึงฟิลด์ที่ถูกตัดออก จึงถูกข้าม",
+    "vi": "Quy tắc công việc \"{0}\" tham chiếu trường đã bị loại nên đã bỏ qua"
+  },
+  "AppTaskRuleAutoEnabled": {
+    "zh-TW": "任務規則「{0}」所在的模組「{1}」原本未啟用任務，已自動啟用",
+    "en-US": "Task rule \"{0}\": tasks were turned off in module \"{1}\" and have been turned on automatically",
+    "th": "กฎงาน \"{0}\": โมดูล \"{1}\" ปิดงานอยู่ ระบบเปิดให้อัตโนมัติแล้ว",
+    "vi": "Quy tắc công việc \"{0}\": module \"{1}\" chưa bật công việc, đã được bật tự động"
+  },
+  "AppTaskRuleWillAutoEnable": {
+    "zh-TW": "任務規則「{0}」所在的模組「{1}」未啟用任務，開啟時會自動啟用",
+    "en-US": "Task rule \"{0}\": tasks are turned off in module \"{1}\" and will be turned on automatically when the package is opened",
+    "th": "กฎงาน \"{0}\": โมดูล \"{1}\" ปิดงานอยู่ ระบบจะเปิดให้อัตโนมัติเมื่อเปิดแพ็กเกจ",
+    "vi": "Quy tắc công việc \"{0}\": module \"{1}\" chưa bật công việc, sẽ được bật tự động khi mở gói"
+  },
+  "AppMasterWarning": {
+    "zh-TW": "共用主檔 {0}：{1}",
+    "en-US": "Shared master {0}: {1}",
+    "th": "มาสเตอร์ที่ใช้ร่วมกัน {0}: {1}",
+    "vi": "Danh mục dùng chung {0}: {1}"
+  },
+  "AppSubstNotify": {
+    "zh-TW": "簽核流程「{0}」通知節點「{1}」的收件人「{2}」已略過，不會通知這個群組（沒有其他收件人時不發這則通知）",
+    "en-US": "Approval flow \"{0}\": recipient \"{2}\" of notification node \"{1}\" was skipped and will not be notified (the notification is not sent when there is no other recipient)",
+    "th": "โฟลว์อนุมัติ \"{0}\": ข้ามผู้รับ \"{2}\" ของโหนดแจ้งเตือน \"{1}\" กลุ่มนี้จะไม่ได้รับแจ้ง (ถ้าไม่มีผู้รับอื่นจะไม่ส่งการแจ้งเตือนนี้)",
+    "vi": "Luồng phê duyệt \"{0}\": người nhận \"{2}\" của nút thông báo \"{1}\" đã bị bỏ qua, nhóm này không được thông báo (không còn người nhận khác thì không gửi thông báo này)"
+  },
+  "AppSubstReplaced": {
+    "zh-TW": "簽核流程「{0}」{1}「{2}」已略過，改由{3}頂替",
+    "en-US": "Approval flow \"{0}\": in {1}, \"{2}\" was skipped and replaced by {3}",
+    "th": "โฟลว์อนุมัติ \"{0}\": ใน{1} \"{2}\" ถูกข้าม และใช้{3}แทน",
+    "vi": "Luồng phê duyệt \"{0}\": trong {1}, \"{2}\" đã bị bỏ qua và được thay bằng {3}"
+  },
+  "AppSubstApproversAt": {
+    "zh-TW": "簽核節點「{0}」的簽核人來源",
+    "en-US": "the approver source of approval node \"{0}\"",
+    "th": "แหล่งผู้อนุมัติของโหนดอนุมัติ \"{0}\"",
+    "vi": "nguồn người duyệt của nút phê duyệt \"{0}\""
+  },
+  "AppSubstCandidatesAt": {
+    "zh-TW": "簽核節點「{0}」的候選群組",
+    "en-US": "the candidate groups of approval node \"{0}\"",
+    "th": "กลุ่มผู้มีสิทธิ์ของโหนดอนุมัติ \"{0}\"",
+    "vi": "nhóm ứng viên của nút phê duyệt \"{0}\""
+  },
+  "AppSubstFallbackAt": {
+    "zh-TW": "的備援簽核人",
+    "en-US": "the fallback approvers",
+    "th": "ผู้อนุมัติสำรอง",
+    "vi": "người duyệt dự phòng"
+  },
+  "AppSubstByFlowFallback": {
+    "zh-TW": "流程的備援簽核人",
+    "en-US": "the flow's fallback approvers",
+    "th": "ผู้อนุมัติสำรองของโฟลว์",
+    "vi": "người duyệt dự phòng của luồng"
+  },
+  "AppSubstByDefaultFallback": {
+    "zh-TW": "預設備援簽核人（簽核政策）",
+    "en-US": "the default fallback approvers (approval policy)",
+    "th": "ผู้อนุมัติสำรองเริ่มต้น (นโยบายการอนุมัติ)",
+    "vi": "người duyệt dự phòng mặc định (chính sách phê duyệt)"
+  }
+}

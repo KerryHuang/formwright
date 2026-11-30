@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Application.Dynamic.CheckService;
@@ -28,8 +29,11 @@ namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
 /// 第一趟保留現況每條轉移的需簽核原樣；這次才加上需簽核、而目標上還沒有流程的，等流程建好再於第二趟補上（T31、複核 R1）。
 /// </summary>
 public sealed class AppFlowUpgrader(
-    ISender sender, IModuleRepository modules, IApprovalFlowRepository flows, IConversionRepository conversions, AppFlowInstaller installer)
+    ISender sender, IModuleRepository modules, IApprovalFlowRepository flows, IConversionRepository conversions, AppFlowInstaller installer,
+    RequestLocale requestLocale, IMessageCatalog messages)
 {
+    private string Warning(MessageRef message) => message.Resolve(messages, requestLocale.Current);
+
     public async Task<ServiceResult?> ApplyAsync(
         List<UpgradeItemResponse> chosen, AppUpgradePreviewer.CompareContext ctx, TemplateIdMap ids, IReadOnlyDictionary<string, long> groupIds,
         IReadOnlySet<string> newModules, LocaleContext lc, List<string> warnings, CancellationToken ct)
@@ -44,7 +48,7 @@ public sealed class AppFlowUpgrader(
         foreach (var w in n.Workflows.Where(w => !newModules.Contains(w.Module) && ctx.C.ContainsKey($"workflow:{w.Module}")))
             warnings.AddRange(w.Transitions
                 .Where(t => AppFlowInstaller.TransitionSkipped(t, groupIds.ContainsKey) && !ctx.C.ContainsKey($"transition:{w.Module}:{t.From}>{t.To}"))
-                .Select(t => AppMessages.TransitionSkippedAll(w.Module, t.From, t.To)));
+                .Select(t => Warning(AppMessages.TransitionSkippedAll(w.Module, t.From, t.To))));
         if (picked.Count == 0 && newModuleWorkflows.Count == 0 && newModuleLedgers.Count == 0) return null;
         bool IsNew(UpgradeItemResponse i) => !ctx.C.ContainsKey(i.Id);
         HashSet<string> NewCodes(string section) =>
@@ -292,11 +296,11 @@ public sealed class AppFlowUpgrader(
                 // 群組全部對到略過的整條不建（同開啟的 fail closed）；預覽本來就不列這種轉移，這裡是防禦
                 if (AppFlowInstaller.TransitionSkipped(nt, groupIds.ContainsKey))
                 {
-                    warnings.Add(AppMessages.TransitionSkippedAll(code, nt.From, nt.To));
+                    warnings.Add(Warning(AppMessages.TransitionSkippedAll(code, nt.From, nt.To)));
                     continue;
                 }
                 var mapped = Groups(nt.Groups);
-                if (mapped.Count < nt.Groups.Distinct().Count()) warnings.Add(AppMessages.TransitionGroupsPartial(code, nt.From, nt.To));
+                if (mapped.Count < nt.Groups.Distinct().Count()) warnings.Add(Warning(AppMessages.TransitionGroupsPartial(code, nt.From, nt.To)));
                 transitions.Add(new WorkflowTransition(from, to, mapped, approval));
             }
             else transitions[index] = transitions[index] with

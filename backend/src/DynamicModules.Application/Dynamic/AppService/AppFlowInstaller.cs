@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.AppService.Data;
@@ -29,8 +30,22 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// 代號用實例化回傳的 id 對照換成 id。呼叫端在交易內，任一步失敗回傳失敗，由外層回滾。
 /// 欄位被使用者取消勾選（沒有 id）的項目整個略過並警告，不是失敗。
 /// </summary>
-public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, ICurrentUser user, IBusinessTime time, DynamicModules.Application.Common.RequestLocale requestLocale)
+public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, ICurrentUser user, IBusinessTime time, DynamicModules.Application.Common.RequestLocale requestLocale,
+    IMessageCatalog messages)
 {
+    /// <summary>警告依請求語系產生。</summary>
+    private string Warning(string key, params object[] args) => MessageRef.Of(key, args).Resolve(messages, requestLocale.Current);
+
+    /// <summary>
+    /// 帶原因細節的略過警告：轉換器回的細節只有繁中，只在這句解析出來就是繁中（繁中介面，或沒有譯文而退回繁中）時附上，
+    /// 其他語系不夾中文（同 <see cref="Upgrade.UpgradeDetailText"/> 的做法）。
+    /// </summary>
+    private string Warning(string key, object arg, IEnumerable<string> details)
+    {
+        var text = Warning(key, arg);
+        return text == MessageText.Get(null, key, arg) ? $"{text}（{string.Join("；", details)}）" : text;
+    }
+
     /// <param name="ApprovalSubstitutions">開啟時被略過的群組由備援頂替的來源（簽核設計 §14.4）；警告由預覽帶入，這裡不重複加。</param>
     public sealed record Result(
         ServiceResult? Failure, List<AppReport> Reports, List<string> Warnings, List<AppApprovalFlowCodec.Substitution>? ApprovalSubstitutions = null)
@@ -82,7 +97,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 if (strict)
                     return (Missing($"workflow:{w.Module}",
                         AppMessages.UpgradeStrictMissing(hasStatus ? string.Join("、", missingOptions) : w.StatusField)), passes);
-                warnings.Add($"模組「{w.Module}」的狀態欄位或狀態被排除，已略過它的狀態流程");
+                warnings.Add(Warning(MessageText.AppWorkflowSkipped, w.Module));
                 continue;
             }
             long Option(string code) => ids.OptionIds[$"{w.Module}.{code}"];
@@ -94,11 +109,11 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 // 空群組代表「有 Edit 權限的人都可以」：群組都沒對應時不能退化成空清單，那會放寬權限，整條轉移不建
                 if (TransitionSkipped(t, groupIds.ContainsKey))
                 {
-                    warnings.Add(AppMessages.TransitionSkippedAll(w.Module, t.From, t.To));
+                    warnings.Add(AppMessages.TransitionSkippedAll(w.Module, t.From, t.To).Resolve(messages, requestLocale.Current));
                     continue;
                 }
                 if (mapped.Count < t.Groups.Distinct().Count())
-                    warnings.Add(AppMessages.TransitionGroupsPartial(w.Module, t.From, t.To));
+                    warnings.Add(AppMessages.TransitionGroupsPartial(w.Module, t.From, t.To).Resolve(messages, requestLocale.Current));
                 transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped));
                 approvals.Add(t.Approval);
             }
@@ -134,7 +149,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             if (ConversionInputOf(c, ids) is not { } input)
             {
                 if (strict) return Missing($"conversion:{c.Code}", AppMessages.UpgradeStrictMissing(c.Code));
-                warnings.Add($"轉換「{c.Code}」引用了被排除的欄位，已略過");
+                warnings.Add(Warning(MessageText.AppConversionSkipped, c.Code));
                 continue;
             }
             var created = await sender.Send(new CreateConversionRequest(input), ct);
@@ -152,11 +167,11 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             if (converted.Body is null || !ids.ModuleKeys.TryGetValue(t.Module, out var moduleKey) || (strict && converted.Dropped.Count > 0))
             {
                 if (strict) return Missing($"printTemplate:{t.Code}", AppMessages.UpgradeStrictMissing(string.Join("、", converted.Dropped.DefaultIfEmpty(t.Module))));
-                warnings.Add($"列印範本「{t.Module}.{t.Code}」引用了被排除的模組，已略過");
+                warnings.Add(Warning(MessageText.AppPrintModuleSkipped, t.Module, t.Code));
                 continue;
             }
             foreach (var field in converted.Dropped.Distinct())
-                warnings.Add($"列印範本「{t.Module}.{t.Code}」引用了被排除的欄位 {field}，該處將印空白");
+                warnings.Add(Warning(MessageText.AppPrintFieldBlank, t.Module, t.Code, field));
             var created = await sender.Send(new CreatePrintTemplateRequest(moduleKey, new PrintTemplateInput(t.Code, t.Name, converted.Body, t.Active)), ct);
             if (!created.IsSuccess) return Prefixed(created, $"printTemplates.{t.Module}.{t.Code}");
         }
@@ -176,14 +191,14 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             var (definition, errors) = AppReportCodec.ToDefinition(r.Definition, lookups);
             if (definition is null)
             {
-                warnings.Add($"報表「{r.Name.Resolve(I18nText.FallbackLocale)}」引用了被排除的欄位，已略過（{string.Join("；", errors)}）");
+                warnings.Add(Warning(MessageText.AppReportSkipped, r.Name, (IEnumerable<string>)errors));
                 continue;
             }
             var created = await sender.Send(new CreateReportRequest(r.Name, definition), ct);
             if (!created.IsSuccess) return Prefixed(created, $"reports.{r.Code}");
             var reportId = ((ReportDetail)created.Data!).Id;
             var shares = r.ShareWith.Where(groupIds.ContainsKey).Select(g => groupIds[g]).Distinct().ToList();
-            if (r.ShareWith.Count > shares.Count) warnings.Add($"報表「{r.Name.Resolve(I18nText.FallbackLocale)}」有分享群組沒有對應，已略過");
+            if (r.ShareWith.Count > shares.Count) warnings.Add(Warning(MessageText.AppReportShareSkipped, r.Name));
             if (shares.Count > 0)
             {
                 var shared = await sender.Send(new SetReportSharesRequest(reportId, shares), ct);
@@ -250,7 +265,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             {
                 if (strict) return (Missing($"ledger:{g.Module}", string.Join("；", errors)), skippedLedgers);
                 skippedLedgers.Add(g.Module);
-                warnings.Add($"模組「{g.Module}」的流水帳設定引用了被排除的欄位，已略過（{string.Join("；", errors)}）");
+                warnings.Add(Warning(MessageText.AppLedgerSkipped, g.Module, (IEnumerable<string>)errors));
                 continue;
             }
             var saved = await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[g.Module], input), ct);
@@ -275,7 +290,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             {
                 if (strict) return Missing($"event:{e.Code}", string.Join("；", errors));
                 skippedEvents.Add(e.Code);
-                warnings.Add($"自動動作「{e.Code}」引用了被排除的欄位或模組，已略過（{string.Join("；", errors)}）");
+                warnings.Add(Warning(MessageText.AppEventSkipped, e.Code, (IEnumerable<string>)errors));
                 continue;
             }
             var created = await sender.Send(new CreateEventRequest(input), ct);
@@ -293,7 +308,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             if (input is null)
             {
                 if (strict) return Missing($"check:{c.Code}", string.Join("；", errors));
-                warnings.Add($"存檔檢查「{c.Code}」引用了被排除的欄位，已略過（{string.Join("；", errors)}）");
+                warnings.Add(Warning(MessageText.AppCheckSkipped, c.Code, (IEnumerable<string>)errors));
                 continue;
             }
             var created = await sender.Send(new CreateCheckRequest(input), ct);
@@ -321,14 +336,14 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             if (input is null || lookups.ModuleKey(r.Module) is not { } moduleKey)
             {
                 if (strict) return Missing($"taskRule:{r.Code}", AppMessages.UpgradeStrictMissing(r.Module));
-                warnings.Add($"任務規則「{r.Code}」引用了被排除的欄位，已略過");
+                warnings.Add(Warning(MessageText.AppTaskRuleSkipped, r.Code));
                 continue;
             }
             if (await modules.GetByKeyAsync(moduleKey, includeChildren: false, ct) is { TasksEnabled: false } off)
             {
                 off.TasksEnabled = true;
                 off.TouchVersion(user.UserId, time.Now);
-                warnings.Add(TaskRuleAutoEnabled(r.Code, off.NameI18n.Resolve(requestLocale.Current)));
+                warnings.Add(Warning(MessageText.AppTaskRuleAutoEnabled, r.Code, off.NameI18n));
             }
             var created = await sender.Send(new CreateTaskRuleRequest(moduleKey, input, AppId: appId), ct);
             if (!created.IsSuccess) return Prefixed(created, $"taskRules.{r.Code}");
@@ -338,10 +353,6 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
 
     /// <summary>開啟時整條略過的轉移：有指定群組、卻一個都沒對應。預覽（<see cref="AppOpenPlanner"/>）用同一條規則預告。</summary>
     internal static bool TransitionSkipped(AppWorkflowTransition t, Func<string, bool> isMapped) => t.Groups.Count > 0 && !t.Groups.Any(isMapped);
-
-    internal static string TaskRuleAutoEnabled(string code, string module) => $"任務規則「{code}」所在的模組「{module}」原本未啟用任務，已自動啟用";
-
-    internal static string TaskRuleWillAutoEnable(string code, string module) => $"任務規則「{code}」所在的模組「{module}」未啟用任務，開啟時會自動啟用";
 
     /// <summary>
     /// 沖銷別的事件的事件排在被沖銷的事件之後。匯出按名稱排序，沖銷者的代號可能排在前面；

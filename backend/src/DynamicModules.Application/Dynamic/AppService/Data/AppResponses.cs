@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -125,8 +126,10 @@ public static class AppMessages
     public static string UpgradeItemMissingDependency(string ids) => $"要一起套用：{ids}";
     public static string UpgradeStrictMissing(string what) => $"引用的項目不存在：{what}，請一起勾選它";
     public static string UpgradeModulePass(string ids) => $"這一趟包含的項目：{ids}";
-    public static string TransitionSkippedAll(string module, string from, string to) => $"模組「{module}」的轉移 {from} → {to} 的群組都沒有對應，已略過這條轉移";
-    public static string TransitionGroupsPartial(string module, string from, string to) => $"模組「{module}」的轉移 {from} → {to} 有群組沒有對應，只開放給有對應的群組";
+    public static MessageRef TransitionSkippedAll(string module, string from, string to) =>
+        MessageRef.Of(MessageText.AppTransitionSkippedAll, module, from, to);
+    public static MessageRef TransitionGroupsPartial(string module, string from, string to) =>
+        MessageRef.Of(MessageText.AppTransitionGroupsPartial, module, from, to);
     public static string FlowGroupSubstituted(string flow, string group) => $"簽核流程「{flow}」的群組「{group}」沒有對應，已由備援簽核人頂替";
     public static string FlowNotifyGroupSkipped(string flow, string group) => $"簽核流程「{flow}」的通知群組「{group}」沒有對應，不會通知這個群組";
     public static string UpgradeTitleFieldMissing(string title) => $"標題用到的欄位不存在：{title}，請一起勾選它";
@@ -153,22 +156,21 @@ public static class AppMessages
 
     public static string ExportWorkflowMissing(string module) => $"模組「{module}」的狀態流程未匯出，簽核設定無法單獨匯出";
 
-    /// <summary>開啟預覽的頂替警告（繁中），與 <see cref="AppApprovalFlowCodec.Substitution"/> 一一對應。</summary>
-    public static string ApprovalSubstituted(AppApprovalFlowCodec.Substitution s, LocaleContext lc)
+    /// <summary>開啟預覽的頂替警告，與 <see cref="AppApprovalFlowCodec.Substitution"/> 一一對應；名稱依請求語系解析。</summary>
+    public static MessageRef ApprovalSubstituted(AppApprovalFlowCodec.Substitution s)
     {
-        string Zh(I18nText t) => t.Resolve(lc);
-        string Node() => s.StageName is { } name ? Zh(name) : s.Stage ?? "";
+        object node = s.StageName is { } name ? name : s.Stage ?? "";
         // 通知節點的收件人沒有備援：拿掉這個群組，節點沒有其他收件人時整個略過（AppApprovalFlowCodec.WithoutSkippedRecipients）
-        if (s.Kind == AppApprovalFlowCodec.KindNotify)
-            return $"簽核流程「{Zh(s.FlowName)}」通知節點「{Node()}」的收件人「{Zh(s.GroupName)}」已略過，不會通知這個群組（沒有其他收件人時不發這則通知）";
+        if (s.Kind == AppApprovalFlowCodec.KindNotify) return MessageRef.Of(MessageText.AppSubstNotify, s.FlowName, node, s.GroupName);
         var where = s.Kind switch
         {
-            AppApprovalFlowCodec.KindApprovers => $"簽核節點「{Node()}」的簽核人來源",
-            AppApprovalFlowCodec.KindCandidates => $"簽核節點「{Node()}」的候選群組",
-            _ => "的備援簽核人"
+            AppApprovalFlowCodec.KindApprovers => MessageRef.Of(MessageText.AppSubstApproversAt, node),
+            AppApprovalFlowCodec.KindCandidates => MessageRef.Of(MessageText.AppSubstCandidatesAt, node),
+            _ => MessageRef.Of(MessageText.AppSubstFallbackAt)
         };
-        var by = s.ReplacedBy == AppApprovalFlowCodec.ByFlowFallback ? "流程的備援簽核人" : "預設備援簽核人（簽核政策）";
-        return $"簽核流程「{Zh(s.FlowName)}」{where}「{Zh(s.GroupName)}」已略過，改由{by}頂替";
+        var by = MessageRef.Of(s.ReplacedBy == AppApprovalFlowCodec.ByFlowFallback
+            ? MessageText.AppSubstByFlowFallback : MessageText.AppSubstByDefaultFallback);
+        return MessageRef.Of(MessageText.AppSubstReplaced, s.FlowName, where, s.GroupName, by);
     }
 }
 

@@ -216,6 +216,25 @@ public class AppFormat8Tests : IDisposable
         _rig.Db(db => db.Set<ApprovalInstance>().Single().FlowId).Should().Be(flowId);
     }
 
+    /// <summary>#164：英文介面的簽核頂替與群組略過警告是英文。</summary>
+    [Fact]
+    public async Task Preview_SkippedGroup_EnglishUi_EnglishWarnings()
+    {
+        await _rig.ImportAsync(Package());
+        _rig.Admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        // board 不列進 groupMap：除了簽核頂替，還會有「群組沒有對應」的警告（mode: skip 不出這句）
+        var groupMap = new Dictionary<string, object>
+        {
+            ["purchaseLead"] = new { mode = "map", groupId = _rig.GroupId("ops-manager") },
+            ["buyers"] = new { mode = "map", groupId = _rig.GroupId("purchasing") },
+        };
+        var warnings = (await PreviewAsync(new { groupMap })).GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
+
+        warnings.Should().Contain(w => w.StartsWith("Approval flow \"") && w.Contains("the approver source of approval node")
+            && w.Contains("was skipped") && w.EndsWith("the flow's fallback approvers"));
+        warnings.Should().Contain("Group \"board\" is not mapped and was skipped (no one gets its permissions)");
+    }
+
     [Fact]
     public async Task Preview_SkippedGroup_ListsSubstitutions_OpenKeepsFlow()
     {

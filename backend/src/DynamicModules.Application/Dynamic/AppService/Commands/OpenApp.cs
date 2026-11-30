@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Audit;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.AccountService.Commands.CreateGroup;
@@ -47,7 +48,7 @@ public class AppOpener(
     AppResponseBuilder builder, AppFlowInstaller flows, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     IntegrationReconciler integrations, ISharedMasterRepository shared, IModuleRepository modules, IPermissionRepository permissions,
     MasterSymbols symbols, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
-    AppPackageSource packages, MasterFieldRestrictions restrictions)
+    AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages)
 {
     public async Task<AppOpenOutcome> OpenAsync(string packageId, OpenAppBody body, CancellationToken ct)
     {
@@ -98,7 +99,7 @@ public class AppOpener(
                 var opened = await OpenCoreAsync(id, new OpenAppBody(null, null, body.Masters.GetValueOrDefault(id), body.Locale, body.Masters),
                     asMaster: true, _ => { }, ct);
                 if (!opened.IsSuccess) return opened;
-                if (opened.Data is AppResponse r) warnings.AddRange(r.Warnings.Select(w => $"共用主檔 {id}：{w}"));
+                if (opened.Data is AppResponse r) warnings.AddRange(r.Warnings.Select(w => messages.Get(requestLocale.Current, MessageText.AppMasterWarning, id, w)));
                 master = (await apps.GetByKeyAsync(id, ct))!;
             }
             else if (master.Status == AppStatus.Closed)

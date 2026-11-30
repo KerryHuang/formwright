@@ -234,6 +234,24 @@ public class AppTaskToggleTests : IDisposable
         Warnings(opened).Should().Contain($"任務規則「{OffRuleCode}」所在的模組「關著」原本未啟用任務，已自動啟用");
     }
 
+    /// <summary>#164：英文介面的開啟預覽與開啟警告是英文（模組名稱是套件資料，照語系退回）。</summary>
+    [Fact]
+    public async Task OpenWarnings_EnglishUi_English()
+    {
+        await _rig.ImportAsync(BpOff());
+        await _rig.ImportAsync(Tt(DueRule, PartnerRule));
+        var body = JsonSerializer.SerializeToNode(_rig.BodyFor("tt"))!.AsObject();
+        body["excludeFields"] = new JsonArray("off.due");
+        _rig.Admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+
+        var preview = await JsonOf(await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/packages/tt/preview", body));
+        Warnings(preview).Should().Contain(w => w.StartsWith($"Task rule \"{PartnerRuleCode}\": tasks are turned off in module"));
+
+        var opened = await _rig.OpenOkAsync("tt", body);
+        Warnings(opened).Should().Contain("Task rule \"tt-off-due\" refers to an excluded field and was skipped")
+            .And.Contain(w => w.StartsWith($"Task rule \"{PartnerRuleCode}\": tasks were turned off in module"));
+    }
+
     [Fact]
     public async Task OpenFails_AutoEnableRolledBack()
     {
