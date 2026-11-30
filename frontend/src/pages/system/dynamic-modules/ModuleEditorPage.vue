@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { enqueueModuleSave } from 'src/application/dynamic/module-save-queue';
@@ -261,35 +261,50 @@ async function putModule(save: ModuleSave): Promise<boolean> {
   return true;
 }
 /** 逾時不知道伺服器存了沒：不重送，重抓讓畫面以伺服器為準（名稱打過的字照失敗分支留在欄位上）。 */
-async function reloadAfterTimeout(save: ModuleSave) {
+async function reloadAfterTimeout(key: string, afterReload?: () => void) {
   $q.notify({
     type: 'warning', message: t('designer.saveUncertain'), timeout: 10000, multiLine: true,
     attrs: { 'data-testid': 'module-save-uncertain' },
   });
-  await qc.invalidateQueries({ queryKey: ['module', save.key] });
-  if (!alive || save.key !== moduleKey.value) return;
-  // 分區與標題樣板有自己的草稿，伺服器值沒變時重抓不會帶動它；之後又改過同一項的就不動
-  const edited = (k: keyof ModulePatch) => k in save.patch && !saves.some((s) => s.key === save.key && k in s.patch);
-  if (edited('section')) sectionDraft.value = { ...mod.value?.section };
-  if (edited('titleTemplate')) templateDraft.value = mod.value?.titleTemplate ?? '';
+  await qc.invalidateQueries({ queryKey: ['module', key] });
+  if (alive && key === moduleKey.value) afterReload?.();
 }
 // The menu shows the icon, so module updates also refresh it.
 const updateModule = useDesignerMutation((v: { key: string; sent: Promise<boolean> }) => v.sent, (v) => v.key, ['menu']);
 let alive = true;
 onBeforeUnmount(() => { alive = false; });
 // 成功與失敗接在存檔本身上，不用 mutate 的回呼：緊接著下一次存檔時它會被略過；mutation 只負責成功後的查詢失效
-function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?: () => void) {
+function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?: () => void, afterTimeoutReload?: () => void) {
   const save: ModuleSave = { key: moduleKey.value, patch, userId: identity.userId, done: false };
   saves.push(save);
   // 離頁後排隊中的照樣送完
   const sent = enqueueModuleSave(qc, save.key, () => putModule(save));
   // 離頁後欄位已經不在，錯誤全部改用通知
   sent.then((ok) => { if (ok) onSaved?.(); }).catch((e: unknown) => {
-    if ((e as ApiError).code === 'timeout') void reloadAfterTimeout(save);
+    if ((e as ApiError).code === 'timeout') void reloadAfterTimeout(save.key, afterTimeoutReload);
     if (alive) onError(e);
     else fail(e);
   });
   updateModule.mutateAsync({ key: save.key, sent }).catch(() => {});
+}
+/**
+ * 有自己輸入草稿的設定（分區、標題樣板）。正在輸入、還沒離開欄位送出的草稿，重抓不蓋掉；其餘跟著伺服器值。
+ * 伺服器值沒變時重抓不會帶動草稿，逾時後要用 `restoreUnlessEdited` 設回去。
+ */
+function settingDraft<T>(server: () => unknown, copy: () => T) {
+  const value = ref(copy()) as Ref<T>;
+  let edits = 0; // 使用者改過幾次
+  let submittedAt = 0; // 最後一次送出（或確定不用送）時的 edits；兩者不同＝正在輸入
+  const restore = () => { value.value = copy(); submittedAt = edits; };
+  watch([() => mod.value?.key, server], ([key], [oldKey]) => { if (key !== oldKey || edits === submittedAt) restore(); });
+  return {
+    value,
+    edit(next: T) { edits += 1; value.value = next; },
+    /** 收下整理過的草稿準備送出；回傳這時的修改序號。 */
+    submit(next: T) { value.value = next; submittedAt = edits; return edits; },
+    /** 送出（序號 `since`）之後沒再改過，才設回伺服器值。 */
+    restoreUnlessEdited(since: number) { if (edits === since) restore(); },
+  };
 }
 // ---- name: saved on leaving the field; a duplicate only warns, it never blocks the save ----
 const nameDraft = ref<I18nText>({});
@@ -361,8 +376,8 @@ const templateFields = computed(() => (mod.value?.blocks ?? []).flatMap((b) => b
 const templateInsertOptions = computed(() => templateFields.value.filter((f) => TEMPLATE_TYPES.has(f.type))
   .map((f) => ({ value: f.id, label: resolveI18n(f.label, locale.value) })));
 const templateInsertSel = useSelectFilter(templateInsertOptions);
-const templateDraft = ref('');
-watch(() => mod.value?.titleTemplate, (v) => { templateDraft.value = v ?? ''; }, { immediate: true });
+const templateSetting = settingDraft(() => mod.value?.titleTemplate, () => mod.value?.titleTemplate ?? '');
+const templateDraft = templateSetting.value;
 const templateError = ref<ApiError | null>(null);
 const templatePreview = computed(() => templateDraft.value.trim()
   && templateDraft.value.replace(/\{\s*(\d+)\s*\}/g, (all, id: string) => {
@@ -371,15 +386,16 @@ const templatePreview = computed(() => templateDraft.value.trim()
   }).trim());
 function saveTemplate() {
   const titleTemplate = templateDraft.value.trim() || null;
-  templateDraft.value = titleTemplate ?? '';
+  const edit = templateSetting.submit(titleTemplate ?? '');
   if (titleTemplate === (latest().titleTemplate ?? null)) return;
   templateError.value = null;
-  saveModule({ titleTemplate }, (e) => { templateError.value = e as ApiError; fail(e, ['titleTemplate']); });
+  saveModule({ titleTemplate }, (e) => { templateError.value = e as ApiError; fail(e, ['titleTemplate']); },
+    undefined, () => templateSetting.restoreUnlessEdited(edit));
 }
 function insertTemplateField(id: number | null) {
   if (id == null) return;
   const current = templateDraft.value.trim();
-  templateDraft.value = current ? `${current} {${id}}` : `{${id}}`;
+  templateSetting.edit(current ? `${current} {${id}}` : `{${id}}`);
   saveTemplate();
 }
 
@@ -396,13 +412,13 @@ const settingsSummary = computed(() => [
   resolveI18n(mod.value?.section, locale.value),
 ].filter(Boolean).join(' · '));
 // Blank in every locale clears the section: PATCH clears a setting only when it is sent as null.
-const sectionDraft = ref<I18nText>({});
-watch(() => mod.value?.section, (s) => { sectionDraft.value = { ...s }; }, { immediate: true });
+const sectionSetting = settingDraft<I18nText>(() => mod.value?.section, () => ({ ...mod.value?.section }));
+const sectionDraft = sectionSetting.value;
 function saveSection() {
-  const section = compactI18n(sectionDraft.value);
-  sectionDraft.value = { ...section };
-  if (JSON.stringify(section) === JSON.stringify(compactI18n(latest().section))) return;
-  saveModule({ section: section ?? null }, (e) => fail(e, ['section']));
+  const next = compactI18n(sectionDraft.value);
+  const edit = sectionSetting.submit({ ...next });
+  if (JSON.stringify(next) === JSON.stringify(compactI18n(latest().section))) return;
+  saveModule({ section: next ?? null }, (e) => fail(e, ['section']), undefined, () => sectionSetting.restoreUnlessEdited(edit));
 }
 </script>
 
@@ -468,16 +484,16 @@ function saveSection() {
           <!-- 多語系輸入比一行高，展開「其他語系」會更高：自成一列靠上對齊，不撐高上面那列 -->
           <div class="row items-start q-col-gutter-md q-mt-none">
             <div class="col-12 col-md-6">
-              <I18nTextInput v-model="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="100" optional
-                data-testid="module-section" @change="saveSection" />
+              <I18nTextInput :model-value="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="100" optional
+                data-testid="module-section" @update:model-value="sectionSetting.edit" @change="saveSection" />
             </div>
           </div>
           <div v-if="!isExtension" class="row items-start q-col-gutter-md q-mt-none">
             <div class="col-12 col-md-6" data-testid="title-template-field">
-              <q-input v-model="templateDraft" :label="t('designer.titleTemplate')" outlined dense data-testid="title-template"
+              <q-input :model-value="templateDraft" :label="t('designer.titleTemplate')" outlined dense data-testid="title-template"
                 :hint="templatePreview ? t('designer.titleTemplatePreview', { text: templatePreview }) : t('designer.titleTemplateHint')"
                 :error="!!errorFor(templateError, 'titleTemplate') || undefined" :error-message="errorFor(templateError, 'titleTemplate')"
-                @change="saveTemplate" />
+                @update:model-value="(v) => templateSetting.edit(String(v ?? ''))" @change="saveTemplate" />
             </div>
             <div class="col-12 col-sm-6 col-md-3">
               <q-select :model-value="null" :options="templateInsertSel.filtered.value" :label="t('designer.titleTemplateInsert')"

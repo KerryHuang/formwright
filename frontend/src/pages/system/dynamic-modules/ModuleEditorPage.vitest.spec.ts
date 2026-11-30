@@ -1162,6 +1162,52 @@ describe('ModuleEditorPage', () => {
       w.unmount();
     });
 
+    // 審查必修：重抓還沒回來時又打字、還沒離開欄位（不觸發 change）
+    const drafts = [
+      ['分區', '[data-testid="module-section"] [data-testid="i18n-zh-TW"] input', { section: { 'zh-TW': '別人改的' } }],
+      ['標題樣板', 'input[data-testid="title-template"]', { titleTemplate: '別人改的' }],
+    ] as const;
+    async function typeOnly(w: Awaited<ReturnType<typeof mountPage>>, selector: string, v: string) {
+      const input = w.get(selector);
+      (input.element as HTMLInputElement).value = v;
+      await input.trigger('input');
+      await flushPromises();
+    }
+    const valueOf = (w: Awaited<ReturnType<typeof mountPage>>, selector: string) => (w.get(selector).element as HTMLInputElement).value;
+
+    it.each(drafts.flatMap(([label, selector, changed]) => [
+      [label, '伺服器值沒變', selector, {}],
+      [label, '伺服器值被改過', selector, changed],
+    ] as const))('%s逾時、重抓期間又打字（%s）：打到一半的字保留', async (_label, _case, selector, serverPatch) => {
+      const w = await mountPage();
+      let finish!: (d: ModuleDetail) => void;
+      api.getModule.mockReturnValue(new Promise((r) => { finish = r; }));
+      api.patchModule.mockRejectedValueOnce(timedOut);
+      await w.get(selector).setValue('第一次');
+      await flushPromises();
+      await typeOnly(w, selector, '打到一半');
+      finish({ ...detail, ...serverPatch });
+      await flushPromises();
+      expect(valueOf(w, selector)).toBe('打到一半');
+      w.unmount();
+    });
+
+    it.each(drafts)('%s正在輸入時別的存檔引發重抓：不蓋掉；離開欄位送出後恢復跟著伺服器', async (_label, selector, changed) => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      api.getModule.mockResolvedValue({ ...detail, ...changed });
+      await typeOnly(w, selector, '打到一半');
+      w.getComponent(IconSelect).vm.$emit('update:modelValue', 'settings');
+      await flushPromises();
+      expect(valueOf(w, selector)).toBe('打到一半');
+      api.getModule.mockResolvedValue({ ...detail, section: { 'zh-TW': '又改了' }, titleTemplate: '又改了' });
+      await w.get(selector).trigger('change');
+      await flushPromises();
+      expect(bodies()).toHaveLength(2);
+      expect(valueOf(w, selector)).toBe('又改了');
+      w.unmount();
+    });
+
     it('離頁後才逾時：照樣通知，不另跳網路失敗', async () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
