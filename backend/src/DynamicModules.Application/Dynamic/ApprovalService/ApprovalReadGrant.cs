@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.ApprovalService;
@@ -34,6 +35,46 @@ public sealed class ApprovalReadGrant(
         {
             return null;   // 查詢失敗不放行（設計 §10.1）
         }
+    }
+
+    /// <summary>
+    /// 可動作者本來就有一般權限讀這張單時（#171）：這一筆的彙總與引用彙總的公式，來源讀取檢查改成和臨時讀取一樣。
+    /// 只拿掉因此多藏的欄位，動作、資料範圍、本模組的金額權限與欄位例外都照 <paramref name="own"/>；
+    /// 沒有放寬（沒有被藏的彙總、不是可動作者、讀不到權限輸入、查詢失敗）回傳同一個物件。
+    /// </summary>
+    /// <param name="action">算出 <paramref name="own"/> 時用的動作。</param>
+    public async Task<EffectivePermissions> WithRollupsAsync(
+        Module module, Record record, EffectivePermissions own, PermissionAction action, CancellationToken ct)
+    {
+        if (!HidesRollups(module, own)) return own;
+        try
+        {
+            if (!await repo.IsOpenActorAsync(record.Id, user.UserId, ct)) return own;
+            var inputs = await permissions.LoadInputsAsync(user.UserId, module, ct);
+            if (inputs is null) return own;
+            var (ok, source) = await hiddenFields.SourceAsync(module, inputs, user.UserId, ct, approvalGrant: true);
+            return ok ? RelaxRollups(own, PermissionResolver.Resolve(module, inputs, null, source, action)) : own;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return own;   // 查詢失敗不放寬
+        }
+    }
+
+    internal static bool HidesRollups(Module module, EffectivePermissions p) =>
+        module.Blocks.SelectMany(b => b.Fields).Any(f => f.Type == FieldType.Rollup && p.HiddenFieldIds.Contains(f.Id));
+
+    /// <summary>
+    /// <paramref name="relaxed"/> 與 <paramref name="own"/> 的權限輸入相同、只有彙總來源遮罩換成臨時讀取版；
+    /// 取兩邊都藏的欄位，所以只會放寬、不會多藏，也不會動到彙總與公式以外的欄位。
+    /// </summary>
+    internal static EffectivePermissions RelaxRollups(EffectivePermissions own, EffectivePermissions relaxed)
+    {
+        var hidden = own.HiddenFieldIds.Where(relaxed.HiddenFieldIds.Contains).ToHashSet();
+        if (hidden.Count == own.HiddenFieldIds.Count) return own;
+        var readOnly = own.ReadOnlyFieldIds
+            .Union(relaxed.ReadOnlyFieldIds.Where(id => own.HiddenFieldIds.Contains(id) && !hidden.Contains(id))).ToHashSet();
+        return own with { HiddenFieldIds = hidden, ReadOnlyFieldIds = readOnly, Hash = $"{own.Hash}-ar{relaxed.Hash}" };
     }
 
     /// <summary>

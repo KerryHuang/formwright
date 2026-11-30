@@ -164,6 +164,8 @@ public class GetRecordApprovalHandler(
         var me = user.UserId;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
         var canRead = read is not null && ApprovalReader.InScope(read, record.OwnerUserId);
+        // 可動作者的彙總照臨時讀取的來源檢查（#171），歷程遮蔽與記錄頁一致
+        if (read is not null) read = await grant.WithRollupsAsync(module, record, read, PermissionAction.Read, ct);
         var manager = await reader.IsManagerAsync(module, record, ct);
 
         var instances = await repo.ListByRecordAsync(record.Id, ct);

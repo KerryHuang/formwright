@@ -63,10 +63,18 @@ public sealed class ApprovalNotifyAudience(
         // 一般讀取權＋資料範圍（RecordReadGate.InScope）
         var read = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Read);
         if (read.Can(PermissionAction.Read) && RecordReadGate.InScope(read, record.OwnerUserId))
+        {
+            // 可動作者的彙總照臨時讀取的來源檢查（#171，同 ApprovalReadGrant.WithRollupsAsync）
+            if (ApprovalReadGrant.HidesRollups(module, read) && await IsOpenActorAsync(record.Id, userId, ct))
+            {
+                var (ok, source) = await sources.LoadAsync(module, inputs, userId, ct, _rollupBatch, approvalGrant: true);
+                if (ok) read = ApprovalReadGrant.RelaxRollups(read, PermissionResolver.Resolve(module, inputs, null, source, PermissionAction.Read));
+            }
             return new NotifyAccess(true, participant || module.TitleVisibleTo(read) || IsManager(module, inputs, mask, record), read.HiddenFieldIds, read);
+        }
 
         // 簽核臨時讀取權（ApprovalReadGrant.ForRecordAsync）：這筆記錄 open 任務的可動作者，含代理任務的本人、轉交出去的不算
-        if (_openActors.TryGetValue(record.Id, out var actors) ? actors.Contains(userId) : await repo.IsOpenActorAsync(record.Id, userId, ct))
+        if (await IsOpenActorAsync(record.Id, userId, ct))
         {
             var elevated = ApprovalReadGrant.Elevate(inputs, module);
             var (ok, source) = await sources.LoadAsync(module, elevated, userId, ct, _rollupBatch, approvalGrant: true);
@@ -78,6 +86,9 @@ public sealed class ApprovalNotifyAudience(
         }
         return Denied(module, participant || IsManager(module, inputs, mask, record));
     }
+
+    private async Task<bool> IsOpenActorAsync(long recordId, string userId, CancellationToken ct) =>
+        _openActors.TryGetValue(recordId, out var actors) ? actors.Contains(userId) : await repo.IsOpenActorAsync(recordId, userId, ct);
 
     /// <summary>
     /// 收件人對任一模組的讀取權（不看資料範圍），給被參照模組的 Restricted 判斷用（fg5 U-f）；同 guard 的順序：

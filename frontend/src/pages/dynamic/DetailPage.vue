@@ -54,12 +54,15 @@ const recordId = computed(() => Number(route.params.id));
 const viaApproval = computed(() => route.query.via === 'approval');
 const schemaQuery = useModuleSchema(moduleKey, computed(() => !viaApproval.value));
 const viaGrant = computed(() => viaApproval.value || isForbidden(schemaQuery.error.value));
-const grantSchemaQuery = useRecordScopedSchema(moduleKey, recordId, viaGrant);
-const schema = computed(() => schemaQuery.data.value ?? grantSchemaQuery.data.value);
+const recordQuery = useRecord(recordId);
+// An approver who can read the module anyway may see more rollups on this one record than the plain schema lists (approvalRollups).
+const rollupScoped = computed(() => !!recordQuery.data.value?.approvalRollups);
+const grantSchemaQuery = useRecordScopedSchema(moduleKey, recordId, computed(() => viaGrant.value || rollupScoped.value));
+const schema = computed(() => (rollupScoped.value ? grantSchemaQuery.data.value : undefined)
+  ?? schemaQuery.data.value ?? grantSchemaQuery.data.value);
 const moduleName = computed(() => resolveI18n(schema.value?.name, locale.value));
 // While the plain schema is refused (or skipped), the record-scoped request decides what went wrong.
 const schemaError = computed(() => (viaGrant.value ? grantSchemaQuery.error.value : schemaQuery.error.value));
-const recordQuery = useRecord(recordId);
 const del = useDeleteRecord();
 const identity = useIdentityStore();
 const confirming = ref(false);

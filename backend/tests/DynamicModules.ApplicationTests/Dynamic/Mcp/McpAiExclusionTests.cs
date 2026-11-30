@@ -417,13 +417,7 @@ public class McpAiExclusionTests : ApprovalTestBase
         }));
         created.IsCreated.Should().BeTrue(Dump(created));
         await MustSubmit(po.Id, _r.Confirmed);
-        // 對照組要 fin1 對附加費用有讀取權（臨時讀取權只給這張單據，不給來源模組；沒讀取權的彙總一律隱藏，#156）
-        As("admin");
-        var all = new PrivilegesDto(true, true, true, true, true, true, false);
-        var granted = await Send(new SaveModulePermissionsRequest(_r.Extra, new ModulePermissionsDto(
-            [new GroupPermissionDto(_buyers, all, DataScope.All), new GroupPermissionDto(FinanceGroup, all, DataScope.All)], [], [], [])));
-        granted.IsSuccess.Should().BeTrue(Dump(granted));
-
+        // fin1 對附加費用沒有讀取權：簽核臨時讀取期間這張單的彙總照常顯示（#171），AI 通道仍遮「不提供給 AI」的來源欄位
         var keys = new[] { $"f_{_refSum}", $"f_{_refCount}", $"f_{_refSumX}" };
         var ui = (DynamicRecordResponse)(await Ui("fin1", new GetRecordRequest(po.Id))).Data!;
         ui.ApprovalGrant.Should().BeTrue("fin1 只靠簽核的臨時讀取權讀這筆");

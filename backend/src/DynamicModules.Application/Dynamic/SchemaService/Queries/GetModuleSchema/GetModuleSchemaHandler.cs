@@ -31,6 +31,10 @@ public class GetModuleSchemaHandler(
                 module, g, child => grant.ForDetailAsync(module, child, ct), ct, [], guardedPickers: false));
         }
 
+        // 指定記錄而且是它的可動作者：彙總欄位照臨時讀取的來源檢查帶出來（#171），不然畫面看不到單筆讀取回的值
+        if (request.RecordId is { } id && await records.GetAsync(id, ct) is { } scoped && scoped.ModuleId == module.Id)
+            p = await grant.WithRollupsAsync(module, scoped, p, PermissionAction.Read, ct);
+
         return ServiceResult.Success(await builder.BuildAsync(module, p, async child =>
             (await guard.AuthorizeDetailAsync(module, child, PermissionAction.Read, ct)).Permissions, ct,
             await workflow.PermittedTransitionsAsync(module, p, ct)));

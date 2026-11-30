@@ -23,6 +23,12 @@ public record DynamicRecordResponse(
 
     /// <summary>這次讀取是靠簽核任務的臨時讀取權（簽核設計 §10.1）。</summary>
     public bool ApprovalGrant { get; init; }
+
+    /// <summary>
+    /// 讀者有模組讀取權、又是這筆的可動作者，彙總因此比一般權限多看得到（#171）：
+    /// 欄位清單要改拿指定記錄的表單結構（<c>schema?recordId=</c>）。只有單筆讀取會填。
+    /// </summary>
+    public bool ApprovalRollups { get; init; }
 }
 
 public static class RecordMapper

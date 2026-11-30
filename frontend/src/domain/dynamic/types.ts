@@ -289,6 +289,8 @@ export interface DynamicRecord {
   approvalLock?: RecordApprovalLock | null;
   /** This read relies on the temporary read right of an open approval task. */
   approvalGrant?: boolean;
+  /** An open approval task shows rollups the plain schema leaves out: ask for the record-scoped schema. */
+  approvalRollups?: boolean;
 }
 
 /** One detail row in a save body; omitted rows are left untouched by the server. */

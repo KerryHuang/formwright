@@ -143,15 +143,31 @@ public class ApprovalGrantSchemaTests : ApprovalTestBase
     }
 
     [Fact]
-    public async Task Schema_WithRead_RecordIdIgnored()
+    public async Task Schema_WithRead_NotOpenActor_RecordIdIgnored()
     {
         var po = await Rig();
         await GrantEveryone(_r.Module);
 
-        var plain = (ModuleSchemaResponse)(await Schema("buyer2", null)).Data!;
-        var withId = (ModuleSchemaResponse)(await Schema("buyer2", po)).Data!;
+        var plain = (ModuleSchemaResponse)(await Schema("emp1", null)).Data!;
+        var withId = (ModuleSchemaResponse)(await Schema("emp1", po)).Data!;
 
         JsonSerializer.Serialize(withId).Should().Be(JsonSerializer.Serialize(plain));
         withId.PermHash.Should().Be(plain.PermHash);
+    }
+
+    [Fact]
+    public async Task Schema_WithRead_OpenActor_RecordIdAddsRollupsOnly()
+    {
+        var po = await Rig();
+        await GrantEveryone(_r.Module);   // 沒有追加費用的讀取權
+
+        var plain = (ModuleSchemaResponse)(await Schema("buyer2", null)).Data!;
+        var withId = (ModuleSchemaResponse)(await Schema("buyer2", po)).Data!;
+
+        static List<long> Ids(ModuleSchemaResponse s) => s.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToList();
+        Ids(plain).Should().NotContain([_r.ExtraSum, _r.Total, _r.NetTotal]);
+        Ids(withId).Except(Ids(plain)).Should().BeEquivalentTo([_r.ExtraSum, _r.Total, _r.NetTotal]);
+        withId.Permissions.Should().Be(plain.Permissions);
+        withId.PermHash.Should().NotBe(plain.PermHash);
     }
 }

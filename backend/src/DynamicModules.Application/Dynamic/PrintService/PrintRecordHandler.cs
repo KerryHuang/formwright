@@ -103,7 +103,9 @@ public class PrintRecordHandler(
         if (readPerms is null || !RecordReadGate.InScope(readPerms, record.OwnerUserId)) return (null, RecordReadGate.NotFound());
         var printAccess = await guard.AuthorizeAsync(module, PermissionAction.PrintExport, ct);
         if (printAccess.Permissions is not { } printPerms) return (null, printAccess.Denied!);
-        var perms = readPerms.Within(printPerms);
+        // 可動作者的彙總照臨時讀取的來源檢查（#171）；兩個動作各自放寬後再取交集，列印軸的金額權限照舊
+        var perms = (await grant.WithRollupsAsync(module, record, readPerms, PermissionAction.Read, ct))
+            .Within(await grant.WithRollupsAsync(module, record, printPerms, PermissionAction.PrintExport, ct));
         return perms.OwnerUserIds is not null && !perms.OwnerUserIds.Contains(record.OwnerUserId)
             ? (null, ServiceResult.NotFound(RecordMapper.RecordNotFound))
             : (perms, null);

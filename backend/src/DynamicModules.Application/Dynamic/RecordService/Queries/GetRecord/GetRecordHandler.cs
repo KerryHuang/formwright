@@ -24,6 +24,13 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
         var p = access.Permissions;
         var outOfScope = p?.OwnerUserIds is { } owners && !owners.Contains(record.OwnerUserId);
         var granted = false;
+        // 可動作者經一般權限讀這張單時，彙總照臨時讀取的來源檢查（#171）；有放寬時前端要改拿指定記錄的表單結構
+        var rollupsRelaxed = false;
+        if (p is not null)
+        {
+            var widened = await grant.WithRollupsAsync(module, record, p, PermissionAction.Read, ct);
+            (p, rollupsRelaxed) = (widened, !ReferenceEquals(widened, p));
+        }
         if (p is null || outOfScope)
         {
             // 簽核人的臨時讀取權（簽核設計 §10.1）：只對這一筆。沒有時：參與過這筆簽核的人（看得到簽核歷程）沒有 Read 維持 403，
@@ -43,6 +50,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
                     granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess), FrozenByEffects = await factLock.IsFrozenAsync(record.Id, ct),
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
+                ApprovalRollups = rollupsRelaxed,
                 ApprovalLock = await LockOfAsync(module, record, p, ct)
             });
     }

@@ -271,6 +271,29 @@ describe('DetailPage temporary read', () => {
     expect(api.getModuleSchema).toHaveBeenCalledWith('m');
   });
 
+  it('approvalRollups: a reader with an open task gets the rollup columns from the record-scoped schema, and loses them when the task ends', async () => {
+    const full = { read: true, add: false, edit: false, delete: false, printExport: false, pricing: true };
+    const rollup: SchemaField = { id: 3, key: 'f_3', type: 'text', label: { 'zh-TW': '追加費用合計' }, options: [], config: base };
+    const plain: ModuleSchema = { ...grantSchema(), permissions: full };
+    const scoped: ModuleSchema = { ...plain, blocks: [{ ...plain.blocks[0]!, fields: [title, amount, rollup] }] };
+    const withRollups = { ...record(false), values: { f_1: '記錄五', f_2: 'old', f_3: '合計五百' }, approvalRollups: true };
+    const w = await mountPage(() => {
+      api.getModuleSchema.mockImplementation((_k, recordId) => Promise.resolve(recordId === undefined ? plain : scoped));
+      api.getRecord.mockResolvedValue(withRollups);
+      api.getRecordApproval.mockResolvedValue(approvalOf(instance()));
+    });
+    expect(api.getModuleSchema).toHaveBeenCalledWith('m', 5);
+    expect(w.text()).toContain('追加費用合計');
+    expect(w.text()).toContain('合計五百');
+    expect(has(w, 'approval-grant-banner')).toBe(false);
+
+    api.getRecord.mockResolvedValue(record(false));
+    await qc.invalidateQueries();
+    await settle();
+    expect(w.text()).not.toContain('追加費用合計');
+    w.unmount();
+  });
+
   it('opened from the approval center (via=approval): the plain schema is never requested', async () => {
     const w = await mountPage(() => {
       api.getModuleSchema.mockImplementation((_k, recordId) => (recordId === undefined ? gone(403) : Promise.resolve(grantSchema())));

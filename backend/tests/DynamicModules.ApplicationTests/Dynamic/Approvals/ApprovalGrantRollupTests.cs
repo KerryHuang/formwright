@@ -7,7 +7,10 @@ using DynamicModules.Application.Dynamic.McpService.Tools;
 using DynamicModules.Application.Dynamic.McpService.Tools.Read;
 using DynamicModules.Application.Dynamic.PermissionService.Commands.SaveModulePermissions;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
+using DynamicModules.Application.Dynamic.PrintService;
+using DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
@@ -247,14 +250,215 @@ public class ApprovalGrantRollupTests : ApprovalTestBase
         await Rig();
         var (po, id) = await Pending();
 
-        using var scope = NewScope();
-        var sp = scope.ServiceProvider;
-        var module = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(_r.Module, includeChildren: true, CancellationToken.None))!;
-        var record = (await sp.GetRequiredService<IRecordRepository>().GetAsync(po, CancellationToken.None))!;
-        var access = await sp.GetRequiredService<ApprovalNotifyAudience>()
-            .ForAsync(module, record, Inst(id), TasksOf(id), "fin1", CancellationToken.None);
+        var access = await Audience(po, id, "fin1");
 
         access.CanReadRecord.Should().BeTrue();
         access.HiddenFieldIds.Should().NotContain([_r.ExtraSum, _taxSum, _r.Total, _r.NetTotal]);
+    }
+
+    private async Task<NotifyAccess> Audience(long recordId, long instanceId, string user)
+    {
+        using var scope = NewScope();
+        var sp = scope.ServiceProvider;
+        var module = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(_r.Module, includeChildren: true, CancellationToken.None))!;
+        var record = (await sp.GetRequiredService<IRecordRepository>().GetAsync(recordId, CancellationToken.None))!;
+        return await sp.GetRequiredService<ApprovalNotifyAudience>()
+            .ForAsync(module, record, Inst(instanceId), TasksOf(instanceId), user, CancellationToken.None);
+    }
+
+    // ───────── 簽核人本來就讀得到這張單（一般讀取路徑）─────────
+
+    /// <summary>讀＋列印＋金額，沒有寫入。</summary>
+    private static readonly PrivilegesDto Reader = new(true, false, false, false, true, true, false);
+
+    private async Task<string> SchemaJson(string user, long recordId)
+    {
+        As(user);
+        var res = await Send(new GetModuleSchemaRequest(_r.Module, recordId));
+        res.IsSuccess.Should().BeTrue(Dump(res));
+        return JsonSerializer.Serialize(res.Data);
+    }
+
+    [Fact]
+    public async Task ActorWithModuleRead_SeesRollups_OnEveryReadPath()
+    {
+        await Rig();
+        await Permissions(_r.Module, Reader);
+        var (po, id) = await Pending();
+
+        foreach (var body in new[] { await Get("fin1", po), await McpGet("fin1", po) })
+        {
+            body.ApprovalGrant.Should().BeFalse("走一般讀取路徑");
+            body.Values[$"f_{_r.ExtraSum}"]!.Value.GetDecimal().Should().Be(500);
+            body.Values[$"f_{_taxSum}"]!.Value.GetDecimal().Should().Be(25);
+            body.Values[$"f_{_r.Total}"]!.Value.GetDecimal().Should().Be(1100);
+            body.Values[$"f_{_r.NetTotal}"]!.Value.GetDecimal().Should().Be(1000);
+        }
+        var schema = await SchemaJson("fin1", po);
+        foreach (var key in SourceKeys) schema.Should().Contain($"\"{key}\"");
+        (await Audience(po, id, "fin1")).HiddenFieldIds.Should().NotContain([_r.ExtraSum, _taxSum, _r.Total, _r.NetTotal]);
+        As("fin1");
+        var list = await Send(new GetPagedRecordsRequest(_r.Extra, 1, 20, null, [], [], null));
+        list.IsForbidden.Should().BeTrue(Dump(list));
+    }
+
+    [Fact]
+    public async Task ActorWithModuleRead_AfterApprovalEnds_Hidden()
+    {
+        await Rig();
+        await Permissions(_r.Module, Reader);
+        var (po, id) = await Pending();
+        (await Get("fin1", po)).Values.Should().ContainKey($"f_{_r.Total}");
+
+        As("fin1");
+        var task = TasksOf(id).Single(t => t.AssigneeUserId == "fin1");
+        var approved = await Send(new ApproveTaskRequest(task.Id, Inst(id).RowVersion, null, null));
+        approved.IsSuccess.Should().BeTrue(Dump(approved));
+
+        foreach (var body in new[] { await Get("fin1", po), await McpGet("fin1", po) })
+            body.Values.Keys.Should().NotContain(SourceKeys);
+        var schema = await SchemaJson("fin1", po);
+        foreach (var key in SourceKeys) schema.Should().NotContain($"\"{key}\"");
+    }
+
+    [Fact]
+    public async Task NonActorWithModuleRead_StillHidden()
+    {
+        await Rig();
+        // emp1 讀得到單據模組，但不是簽核人
+        var viewers = new PermissionGroup { Key = "viewers", NameI18n = Text("viewers") };
+        Db.Context.Add(viewers);
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.Add(new UserGroupMapping { GroupId = viewers.Id, UserId = "emp1" });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+        As("admin");
+        (await Send(new SaveModulePermissionsRequest(_r.Module, new ModulePermissionsDto(
+            [new GroupPermissionDto(_buyers, All, DataScope.All), new GroupPermissionDto(viewers.Id, Reader, DataScope.All)], [], [], []))))
+            .IsSuccess.Should().BeTrue();
+        var (po, id) = await Pending();
+
+        foreach (var body in new[] { await Get("emp1", po), await McpGet("emp1", po) })
+            body.Values.Keys.Should().NotContain(SourceKeys);
+        var schema = await SchemaJson("emp1", po);
+        foreach (var key in SourceKeys) schema.Should().NotContain($"\"{key}\"");
+        (await Audience(po, id, "emp1")).HiddenFieldIds.Should().Contain([_r.ExtraSum, _taxSum, _r.Total, _r.NetTotal]);
+    }
+
+    /// <summary>只放寬彙總的來源讀取檢查：這張單自己的欄位權限（金額權限、欄位例外）照舊。</summary>
+    [Fact]
+    public async Task ActorWithModuleRead_OtherFieldPermissionsUnchanged()
+    {
+        await Rig();
+        var money = (await MustAdd(_r.Module, FieldType.Currency, label: "本體金額")).Id;
+        await Permissions(_r.Module, Reader with { Pricing = false }, fields: new FieldPermissionDto(_r.Memo, FinanceGroup, FieldAccess.Hidden));
+        As("buyer1");
+        var po = await NewPo(_r, qty: 2, price: 300, extra: V((money, 900), (_r.Memo, "內部備註"), (_r.Discount, 100)));
+        await AddExtra(po.Id);
+        As("buyer1");
+        await MustSubmit(po.Id, _r.Confirmed);
+
+        var body = await Get("fin1", po.Id);
+
+        body.Values[$"f_{_r.Total}"]!.Value.GetDecimal().Should().Be(1100);
+        body.Values.Keys.Should().NotContain([$"f_{money}", $"f_{_taxSum}", $"f_{_r.Memo}"], "沒有這個模組的金額權限、備註被隱藏");
+    }
+
+    /// <summary>有讀取權但這一筆在資料範圍外（走臨時讀取）：指定記錄的表單結構也要帶彙總，畫面才顯示得出來。</summary>
+    [Fact]
+    public async Task ActorOutOfScope_RecordSchema_IncludesRollups()
+    {
+        await Rig();
+        await Permissions(_r.Module, Reader, DataScope.Own);
+        var (po, _) = await Pending();
+
+        var schema = await SchemaJson("fin1", po);
+
+        foreach (var key in SourceKeys) schema.Should().Contain($"\"{key}\"");
+    }
+
+    // ───────── 列印 ─────────
+
+    private async Task AddSheet()
+    {
+        var body = $"<p>追加：{{{{f_{_r.ExtraSum}}}}}</p><p>總額：{{{{f_{_r.Total}}}}}</p>";
+        var moduleId = Db.Context.Set<Module>().AsNoTracking().Single(m => m.Key == _r.Module).Id;
+        Db.Context.Add(new PrintTemplate { ModuleId = moduleId, Key = "po-sheet", NameI18n = Text("採購單"), Body = body, Active = true });
+        await Db.Context.SaveForTestsAsync();
+        Db.Context.ChangeTracker.Clear();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Print_OpenActor_PrintsTotals(bool moduleRead)
+    {
+        await Rig();
+        if (moduleRead) await Permissions(_r.Module, Reader);
+        await AddSheet();
+        var (po, _) = await Pending();
+
+        As("fin1");
+        var res = await Send(new PrintRecordRequest(po, "po-sheet", "zh-TW"));
+
+        res.IsSuccess.Should().BeTrue(Dump(res));
+        var html = ((PrintedDocument)res.Data!).Html;
+        html.Should().Contain("追加：500").And.Contain("總額：1100");
+    }
+
+    // ───────── 來源是其他表頭的明細模組、經一般參照 ─────────
+
+    /// <summary>工單（表頭）的明細有一個一般參照指回單據；單據上加總那個明細的數量。回傳（彙總欄位、工單的 program 代碼）。</summary>
+    private async Task<(long Rollup, string HeaderProgram)> ForeignDetailRollup(long po)
+    {
+        As("admin");
+        await NewModule("po-job");
+        (await Send(new ActivateModuleRequest("po-job"))).IsSuccess.Should().BeTrue();
+        await NewModule("po-jobline");
+        var head = await MustAdd("po-jobline", FieldType.Reference, RefTo("po-job", ReferenceRelation.Detail), "工單");
+        var orderRef = await MustAdd("po-jobline", FieldType.Reference, RefTo(_r.Module), "單據");
+        var hours = await MustAdd("po-jobline", FieldType.Decimal, new FieldConfig { Scale = 0 }, "工時");
+        (await Send(new ActivateModuleRequest("po-jobline"))).IsSuccess.Should().BeTrue();
+        var rollup = (await MustAdd(_r.Module, FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(orderRef.Id, RollupFunction.Sum, hours.Id, null) }, "工時合計")).Id;
+        await Permissions("po-job");
+        As("buyer1");
+        var line = new DetailRowInput(null, new Dictionary<string, JsonElement?>
+        {
+            [$"f_{TitleId("po-jobline")}"] = JsonSerializer.SerializeToElement("工序"),
+            [$"f_{orderRef.Id}"] = JsonSerializer.SerializeToElement(po), [$"f_{hours.Id}"] = JsonSerializer.SerializeToElement(8)
+        }, null);
+        var created = await Send(new CreateRecordRequest("po-job",
+            new Dictionary<string, JsonElement?> { [$"f_{TitleId("po-job")}"] = JsonSerializer.SerializeToElement("工單一") },
+            null, new() { ["po-jobline"] = [line] }));
+        created.IsCreated.Should().BeTrue(Dump(created));
+        return (rollup, Db.Context.Set<Module>().AsNoTracking().Single(m => m.Key == "po-job").ProgramCode);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task ForeignDetailSource_ViaRegularRef_FollowsHeaderProgram(bool moduleRead, bool headerActive)
+    {
+        await Rig();
+        if (moduleRead) await Permissions(_r.Module, Reader);
+        As("buyer1");
+        var po = await NewPo(_r, qty: 2, price: 300);
+        var (rollup, headerProgram) = await ForeignDetailRollup(po.Id);
+        if (!headerActive)
+        {
+            (await Db.Context.Set<DynamicProgram>().SingleAsync(p => p.ProgramCode == headerProgram)).Active = false;
+            await Db.Context.SaveForTestsAsync();
+            Db.Context.ChangeTracker.Clear();
+        }
+        As("buyer1");
+        await MustSubmit(po.Id, _r.Confirmed);
+
+        var body = await Get("fin1", po.Id);
+
+        if (headerActive) body.Values[$"f_{rollup}"]!.Value.GetDecimal().Should().Be(8);
+        else body.Values.Should().NotContainKey($"f_{rollup}", "表頭的 program 停用照直接讀取的 guard 算讀不到");
     }
 }
