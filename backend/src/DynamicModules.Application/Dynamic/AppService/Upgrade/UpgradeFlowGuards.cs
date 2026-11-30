@@ -45,11 +45,16 @@ public sealed class UpgradeFlowGuards(
                 fieldIds[$"{codeOf[m.Id]}.{codes.Field(f)}"] = f.Id;
                 foreach (var o in f.Options) optionIds[$"{codeOf[m.Id]}.{codes.Option(o.Id)}"] = o.Id;
             }
-        long next = 0;
+        // 將建立的群組用預覽給的負數暫代 id（ctx.Pseudo）；臨時 id 從它們之下開始配，兩者不撞號（#166）
+        long next = ctx.Pseudo.Values.DefaultIfEmpty(0).Min();
         var temp = new HashSet<long>();
         long Temp() { temp.Add(--next); return next; }
         long Option(string qualified) => optionIds.TryGetValue(qualified, out var id) ? id : optionIds[qualified] = Temp();
         var groups = ctx.PackageGroups.Where(x => x.Value is > 0).ToDictionary(x => x.Key, x => x.Value!.Value);
+        // 簽核流程的候選定義把將建立的群組視為有效（#166）：否則通知節點被當成沒有收件人而移除，連線指向不存在的節點。
+        // 定義用到暫代 id 時查不到實體，定義驗證交給套用時兜底（同新欄位、新選項）
+        var flowGroups = ctx.PackageGroups.Where(x => x.Value is not null).ToDictionary(x => x.Key, x => x.Value!.Value);
+        var pendingGroups = ctx.Pseudo.Values.ToHashSet();
         var lookups = new AppReportCodec.Lookups(
             code => members.FirstOrDefault(x => codeOf[x.Id] == code)?.Key,
             name => fieldIds.TryGetValue(name, out var id) ? id : Temp(),
@@ -80,10 +85,10 @@ public sealed class UpgradeFlowGuards(
                 if (!item.Applicable) continue;
                 var closure = Closure(item.Id, byId);
                 var candidate = Candidate(ctx, module, code, closure, byId, Option, fieldIds, groups);
-                var flowSet = FlowSet(ctx, module, code, closure, byId, current, rows, lookups, groups, Temp);
+                var flowSet = FlowSet(ctx, module, code, closure, byId, current, rows, lookups, flowGroups, Temp);
                 result[k] = item.Section == "workflows"
                     ? await JudgeWorkflowAsync(item, module, code, candidate, flowSet, states, Option, temp, ctx, ct)
-                    : await JudgeFlowAsync(item, module, code, candidate, flowSet, rows, Option, temp, ctx, ct);
+                    : await JudgeFlowAsync(item, module, code, candidate, flowSet, rows, Option, temp.Concat(pendingGroups).ToHashSet(), ctx, ct);
             }
         }
         return result;
@@ -136,7 +141,7 @@ public sealed class UpgradeFlowGuards(
         if ((candidate ?? module.Workflow) is { } wf && await validator.ApprovalErrorsAsync(module, wf, flowSet, ct) is { } invalid)
             return Block(item, ReasonWorkflowInvalid, null, Detail(invalid));
         // 流程定義本身的驗證（關卡數、簽核人數、逾期時數等政策上限，#98 S1）：套用時 UpdateApprovalFlow／CreateApprovalFlow 會跑，預覽先跑同一份。
-        // 定義引用這次才新增的欄位或選項（臨時 id）時查不到實體，不判斷（由套用時兜底）
+        // 定義引用這次才新增的欄位、選項或群組（臨時 id）時查不到實體，不判斷（由套用時兜底）
         if ((candidate ?? module.Workflow) is { } flowWorkflow && flowSet.FirstOrDefault(f => f.Flow.Key == key)?.Definition is { } definition
             && !UsesTemp(definition, temp))
         {

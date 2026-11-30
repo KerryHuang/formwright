@@ -74,4 +74,23 @@ public partial class AppUpgradeFlowTests
         FlowGroupCount().Should().Be(before + 1);
         DefinitionOf("uf-check").Nodes!.Single(n => n.Id == "tell2").Recipients![0].GroupIds.Should().Equal(GroupNamed("知會組"));
     }
+
+    /// <summary>#166：既有通知節點的收件群組改成這次才建立的群組，預覽把將建立的群組當成有效（暫代 id），流程可勾；套用後指向新群組。</summary>
+    [Fact]
+    public async Task ExistingNotifyNodeRetargetedToNewGroup_FlowApplicable_166()
+    {
+        await OpenAsync(Format9WithNotify);
+        await NewVersionAsync(p =>
+        {
+            AddFlowGroup(p, "info", "知會組");
+            Flow(p, "uf-check")["nodes"]![2]!["recipients"]![0]!["groups"] = new JsonArray("info");
+        }, Format9WithNotify);
+        var preview = await PreviewAsync();
+
+        var item = Item(preview, "approvalFlow:uf-check");
+        item.GetProperty("applicable").GetBoolean().Should().BeTrue(item.ToString());
+        await ApplyOkAsync(preview, [.. DependsOn(item), "approvalFlow:uf-check"]);
+
+        DefinitionOf("uf-check").Nodes!.Single(n => n.Id == "tell").Recipients![0].GroupIds.Should().Equal(GroupNamed("知會組"));
+    }
 }

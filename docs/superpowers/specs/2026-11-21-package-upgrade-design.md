@@ -469,6 +469,7 @@ pkg1c 實作補記（2026-11-22）：
 - **候選要帶上相依的新東西**（T58，主控已定，可推翻；複核 N2）：只用「現況加上這一項」會誤判兩種常見情況。新轉移指向這次新增的狀態（A25），候選裡沒有那個狀態（它是另一項），`stateIds.Contains(t.To)` 不成立，被判 `workflowInvalid`；新狀態的選項這時也還沒有 id，候選根本組不出來。需簽核的轉移以這次新增的流程為目標（A52、A56），`ApprovalConstraints.Validate` 的 `flows` 取自 `flows.ListCurrentByModuleAsync`，只有資料庫裡的流程，會報 `NoFlow`，`rejectTo` 與閉包檢查也跑不到新流程的定義。所以：
   - 候選等於現況，加上這一項，再加上它 `dependsOn` 的遞移閉包（N 裡的新選項、新狀態、新流程，以及 T43 第 2 點的改了 `to` 的既有流程）。
   - 還沒建立的物件給臨時負數 id（同一次預覽內唯一）。`Validate` 的標籤查不到時退回 `id.ToString()`，不會壞。
+  - 群組對應選「建立新群組」的群組，在簽核流程的候選定義裡用預覽的負數暫代 id 視為有效（#166）：否則通知節點的收件群組被當成略過而移除，連線指向不存在的節點，整條流程被誤判 `workflowInvalid`。定義用到暫代群組時，定義本身的驗證（群組存在等）交給套用時兜底，同新欄位、新選項；臨時 id 從暫代群組 id 之下開始配，不撞號。
   - 交給 `ApprovalConstraints` 的流程清單是現況的流程，加上閉包裡 N 的新流程與改了 `to` 的既有流程（以修改後的定義取代現況那一份），經 codec 轉成 `FlowState`。
   - `PendingApprovalGuard`、`LockedDataGuard`、`PriorityTakenAsync`、`CheckRetargetAsync` 用同一套候選：新狀態上沒有記錄、新流程沒有實例，不影響判斷。
 - **失敗**：同 §9.1，第一個失敗就停、整批回滾。修改的錯誤鍵前面加項目識別（pkg1c 的 `Fail`）；新物件沿用 `AppFlowInstaller` 的前綴（`<模組代號>.workflow.…`、`events.<代號>.…`、`approvalFlows.<代號>.…`）。
