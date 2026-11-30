@@ -2,11 +2,15 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions;
+using DynamicModules.Application.Dynamic.DemoService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
@@ -118,15 +122,18 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         var (ordered, taken) = (Decimal(source, poQty), Decimal(line, qty));
         taken.Should().BeLessThan(ordered, "草稿只佔一部分，改大一點才看得出邊界");
 
-        // PB1-03：進貨草稿改超過剩餘量。會寫入的嘗試用自己的一份複本，不污染其他測試共用的結果
+        // PB1-03：進貨草稿改超過上限（Demo 的採購單轉進貨單允許超轉 5%，超容設計 D-10）。會寫入的嘗試用自己的一份複本，不污染其他測試共用的結果
+        var limit = ordered * 1.05m;
+        var tooMany = decimal.Floor(limit) + 1;
         await using var host = await DemoSnapshot.CreateHostAsync();
         using var _ = ActingScope.Begin("keeper01");
         var over = await host.Send(new UpdateRecordRequest(draft.Record.Id, [], draft.Record.RowVersion, new()
         {
-            ["inv-receipt-line"] = [new DetailRowInput(line.Id, new() { [qty] = JsonSerializer.SerializeToElement(ordered + 1) }, line.RowVersion)]
+            ["inv-receipt-line"] = [new DetailRowInput(line.Id, new() { [qty] = JsonSerializer.SerializeToElement(tooMany) }, line.RowVersion)]
         }));
         over.IsSuccess.Should().BeFalse();
-        over.Message.Should().Be($"超過來源明細的數量：{DemoGeneratedFixture.Text(po.Record, poNo)} 第 1 列共 {ordered:0}，轉出合計會是 {ordered + 1:0}");
+        over.Message.Should().Be(
+            $"超過來源明細的數量：{DemoGeneratedFixture.Text(po.Record, poNo)} 第 1 列共 {ordered:0}（允許超轉 5%，上限 {limit:0.##}），轉出合計會是 {tooMany:0}");
     }
 
     [Fact]
@@ -160,6 +167,31 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
                 }
             }
         }
+    }
+
+    [Fact]
+    public async Task Tol17_PoToReceipt_AllowsFivePercent_AndTheShowcasePoCanTake105()
+    {
+        // #184 TOL-17：採購轉進貨允許超轉 5%，一張已確認、未轉出的採購單數量 100，走查轉 105 成功、106 被擋
+        fx.Generated();
+        var remark = await fx.Key("pur-po", "備註");
+        var po = (await Docs("pur-po", "pur-po-line"))
+            .Where(p => DemoGeneratedFixture.Text(p.Record, remark)?.StartsWith("超收示範") == true).Should().ContainSingle().Subject;
+        po.Status.Should().Be("已確認");
+
+        var conversions = (List<ConversionAvailability>)(await fx.As("keeper01", new GetRecordConversionsRequest(po.Record.Id))).Data!;
+        var toReceipt = conversions.Single(c => c.Key == PoToReceipt);
+        toReceipt.TolerancePercent.Should().Be(5m);
+        toReceipt.Allowed.Should().BeTrue(toReceipt.Reason);
+        toReceipt.Targets.Should().BeEmpty();
+        var line = toReceipt.Lines.Should().ContainSingle().Subject;
+        (line.Quantity, line.Converted, line.Remaining, line.MaxQuantity).Should().Be((100m, 0m, 100m, 105m));
+
+        // 庫存對採購的整合照常運作（改比例不算定義衝突，D-08）
+        var inventory = await fx.Host.Db.Context.Set<App>().AsNoTracking().SingleAsync(a => a.Key == DemoCatalog.InventoryAppId);
+        var integration = await fx.Host.Db.Context.Set<AppIntegration>().AsNoTracking()
+            .SingleAsync(x => x.AppId == inventory.Id && x.Code == "fromPurchase");
+        integration.Status.Should().Be(IntegrationStatus.Active, integration.Reason);
     }
 
     [Fact]

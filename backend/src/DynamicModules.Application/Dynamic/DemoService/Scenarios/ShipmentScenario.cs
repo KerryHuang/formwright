@@ -1,6 +1,9 @@
 using System.Globalization;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
+using DynamicModules.Application.Dynamic.ConversionService.Commands.SaveConversion;
 using DynamicModules.Application.Dynamic.ConversionService.Data;
+using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversions;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 
@@ -10,6 +13,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 訂單到出貨的虛構資料（pb3 設計 D-15），排在採購、庫存、生產之後：業務建立並確認銷售訂單，倉管以庫存對銷售的整合轉換轉出貨單（出庫倉選主倉）並過帳。
 /// 先做 6 張出貨示範：兩張分兩批出完後業務改「已出貨」、一張只出一部分、一張出貨後被主管取消（沖回庫存）再重轉、一張含服務列只轉實物列、一張送晨曦機械中部廠；
 /// 出完之後才建走查用的單據（草稿訂單、未轉出貨的訂單、只出一部分的訂單、庫存不足的草稿出貨單、已確認與草稿採購單各一張），走查看到的庫存只受走查自己影響。
+/// 超收示範（超轉容許設計 D-10）：管理者把「採購單轉進貨單」設成允許超轉 5%，另建一張已確認、尚未轉進貨、數量 100 的採購單（備註開頭「超收示範」）。
 /// 庫存由 <see cref="InventoryScenario"/> 的期初盤點先備好。訂單的備註各不相同，用來辨認每一張示範什麼。公司、地址全是虛構。
 /// </summary>
 public sealed class ShipmentScenario : IDemoScenario
@@ -21,6 +25,7 @@ public sealed class ShipmentScenario : IDemoScenario
     private const string Keeper = "keeper01";
     private const string Manager = "ops01";
     private const string Buyer = "buyer01";
+    private const string Admin = "admin";
 
     public void Plan(DemoPlan plan)
     {
@@ -131,19 +136,21 @@ public sealed class ShipmentScenario : IDemoScenario
 
         // 採購單轉進貨用：一張已確認（小額，送出即確認）、一張草稿
         var supplier = MasterScenario.ForApp(plan, DemoCatalog.PurchaseAppId).First(p => (string?)p.Facts["role"] == "supplier");
-        (DemoRecord Po, DateTime At) PurchaseOrder(int daysAgo, string label, (string Item, int Qty)[] lines)
+        (DemoRecord Po, DateTime At) PurchaseOrder(int daysAgo, string label, (string Item, int Qty)[] lines, string? remark = null)
         {
             var date = today.AddDays(-daysAgo);
             var at = plan.At(date);
-            var po = plan.Create("shipment-po", at, Buyer, $"{label} 建立", ctx => new CreateRecordRequest(
-                ctx.Purchase!.Ids.ModuleKeys["po"],
-                ctx.Purchase.Values("po", ("supplier", supplier.Id), ("orderDate", Iso(date)),
-                    ("expectedDate", Iso(date.AddDays(14))), ("status", ctx.Purchase.Opt("po", "draft"))),
-                Details: new()
+            var po = plan.Create("shipment-po", at, Buyer, $"{label} 建立", ctx =>
+            {
+                var values = ctx.Purchase!.Values("po", ("supplier", supplier.Id), ("orderDate", Iso(date)),
+                    ("expectedDate", Iso(date.AddDays(14))), ("status", ctx.Purchase.Opt("po", "draft")));
+                if (remark is not null) values[ctx.Purchase.Key("po.remark")] = System.Text.Json.JsonSerializer.SerializeToElement(remark);
+                return new CreateRecordRequest(ctx.Purchase.Ids.ModuleKeys["po"], values, Details: new()
                 {
                     [ctx.Purchase.Ids.ModuleKeys["po-line"]] = lines.Select(l => new DetailRowInput(null,
                         ctx.Purchase.Values("po-line", ("item", MasterScenario.ItemByNo(plan, l.Item).Id), ("qty", (decimal)l.Qty)), null)).ToList()
-                }));
+                });
+            });
             return (po, at);
         }
 
@@ -151,6 +158,23 @@ public sealed class ShipmentScenario : IDemoScenario
         plan.Run(After(toReceiveAt, 0), Buyer, "待進貨採購單 送出", (ctx, ct) =>
             DemoApprovalSteps.Submit(ctx, toReceive, ctx.Purchase!.Ids.OptionIds["po.confirmed"], null, ct));
         PurchaseOrder(2, "草稿採購單", [(MasterScenario.ShowcaseItemNo, 8)]);
+
+        // 超收示範：管理者在設計器把採購轉進貨的允許超轉比例設成 5%（積木包出廠是 0%）；數量 100 的小額單，送出即確認，走查轉 105 成功、106 被擋
+        plan.Run(plan.At(today.AddDays(-2)), Admin, "採購單轉進貨單 允許超轉 5%",
+            (ctx, ct) => SetTolerance(ctx, "inv-po-to-receipt", 5, ct));
+        var (over, overAt) = PurchaseOrder(2, "超收示範採購單", [("CS-002", 100)], "超收示範：訂 100，採購單轉進貨單允許超轉 5%，最多可收 105");
+        plan.Run(After(overAt, 0), Buyer, "超收示範採購單 送出", (ctx, ct) =>
+            DemoApprovalSteps.Submit(ctx, over, ctx.Purchase!.Ids.OptionIds["po.confirmed"], null, ct));
+    }
+
+    /// <summary>同設計器：讀出轉換現值、只改允許超轉比例、整份存回。</summary>
+    private static async Task<ServiceResult> SetTolerance(DemoContext ctx, string key, decimal percent, CancellationToken ct)
+    {
+        var read = await ctx.Sender.Send(new GetConversionsRequest(key), ct);
+        if (!read.IsSuccess) return read;
+        var c = (ConversionResponse)read.Data!;
+        return await ctx.Sender.Send(new UpdateConversionRequest(key,
+            new ConversionInput(c.Key, c.Name, c.SourceModuleKey, c.TargetModuleKey, c.Active, c.Definition.WithTolerance(percent))), ct);
     }
 
     private static Func<DemoContext, DemoRecord, UpdateRecordRequest> OrderStatus(string code) =>

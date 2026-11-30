@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
 /// <summary>
-/// Demo 的採購單（簽核 a5c）：草稿 → 已確認 由套件宣告成需簽核，採購劇本的 9 張採購單一律經送簽確認（出貨情境另建 2 張走查用，見 ShipmentScenario）；
+/// Demo 的採購單（簽核 a5c）：草稿 → 已確認 由套件宣告成需簽核，採購劇本的 9 張採購單一律經送簽確認（出貨情境另建 3 張走查用，見 ShipmentScenario）；
 /// 未稅小計 10,000 以上一關（ops01）、100,000 以上兩關（ops01、manager01）、不到門檻送出即確認，另有一張大額停在第二關。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
@@ -99,12 +99,12 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task InventoryPos_ElevenRecords_WithEveryOutcome()
+    public async Task InventoryPos_TwelveRecords_WithEveryOutcome()
     {
         var pos = await Pos();
-        pos.Should().HaveCount(11, "採購劇本 9 張，加出貨劇本給走查用的已確認、草稿各一張");
+        pos.Should().HaveCount(12, "採購劇本 9 張，加出貨劇本給走查用的已確認、草稿與超收示範（已確認）各一張");
         pos.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count())
-            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 3, ["已確認"] = 5, ["已結案"] = 3 }, "草稿含一張大額簽核中的單");
+            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 3, ["已確認"] = 6, ["已結案"] = 3 }, "草稿含一張大額簽核中的單");
         pos.Should().Contain(p => p.Total < MediumFrom, "小額一張");
         pos.Count(p => p.Total >= LargeFrom).Should().Be(2, "大額兩張");
     }
