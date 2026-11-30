@@ -1,7 +1,10 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using FluentAssertions;
+using Json.Schema;
 
 namespace DynamicModules.ApplicationTests.Dynamic;
 
@@ -11,15 +14,70 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// </summary>
 public class AppSchemaTests
 {
-    private static JsonElement Schema()
+    private static string SchemaPath()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             var path = Path.Combine(dir.FullName, "apps", "app.schema.json");
-            if (File.Exists(path)) return JsonDocument.Parse(File.ReadAllText(path)).RootElement.Clone();
+            if (File.Exists(path)) return path;
         }
         throw new FileNotFoundException("找不到 apps/app.schema.json");
     }
+
+    private static JsonElement Schema() => JsonDocument.Parse(File.ReadAllText(SchemaPath())).RootElement.Clone();
+
+    private static readonly JsonSchema Evaluator = JsonSchema.FromText(File.ReadAllText(SchemaPath()));
+
+    /// <summary>
+    /// 拿內建積木包改 formatVersion 與第一個明細轉換的 lines.tolerancePercent，回傳 schema 與後端各自的判定。
+    /// percent 是要寫進去的 JSON 字面值，C# null 表示不加鍵。後端只看指到這個鍵的錯誤；schema 判整份（不加鍵的案例保證基底整份合法）。
+    /// </summary>
+    private static (bool Schema, bool Server) Judge(bool integration, int format, string? percent)
+    {
+        var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, integration ? "inventory.app.json" : "sales.app.json");
+        var package = JsonNode.Parse(File.ReadAllText(file))!;
+        package["formatVersion"] = format;
+        var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
+        var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();
+        if (percent is not null) lines["tolerancePercent"] = JsonNode.Parse(percent);
+
+        var parsed = AppJson.Parse(package.ToJsonString());
+        parsed.Errors.Should().BeEmpty();
+        var server = !AppPackageValidator.Validate(parsed.V2!).Errors.Any(e => e.Contains("lines.tolerancePercent"));
+        return (Evaluator.Evaluate(package).IsValid, server);
+    }
+
+    [Theory]
+    [InlineData(14, null, true)]
+    [InlineData(14, "5", true)]
+    [InlineData(14, "2.5", true)]
+    [InlineData(14, "2.55", true)]
+    [InlineData(14, "0.07", true)]
+    [InlineData(14, "99.99", true)]
+    [InlineData(14, "0", true)]
+    [InlineData(14, "100", true)]
+    [InlineData(14, "null", true)]
+    [InlineData(13, null, true)]
+    [InlineData(13, "null", true)]   // 同 lines.where：顯式 null 視同沒寫
+    [InlineData(13, "5", false)]
+    [InlineData(13, "0", false)]
+    [InlineData(14, "101", false)]
+    [InlineData(14, "-1", false)]
+    public void AppSchema_TolerancePercent_AgreesWithServer(int format, string? percent, bool valid)
+    {
+        foreach (var integration in new[] { false, true })
+            Judge(integration, format, percent).Should().Be((valid, valid), $"integration={integration}");
+    }
+
+    /// <summary>
+    /// 已知差異（#185）：兩位小數只寫在 description。multipleOf: 0.01 在 ajv 會把 0.07、2.55 這類合法值判錯
+    /// （0.00～100.00 有 1363 個），標錯合法值比漏標嚴重；匯入時後端照樣拒絕。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AppSchema_TolerancePercent_ThreeDecimals_OnlyServerRejects(bool integration) =>
+        Judge(integration, 14, "2.555").Should().Be((true, false));
 
     /// <summary>會寫進檔案的屬性：可設定的公開屬性（IsMaster 這類計算屬性不序列化）。</summary>
     private static IEnumerable<string> Properties(Type type) =>

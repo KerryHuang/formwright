@@ -14,6 +14,13 @@
       "$comment": "格式 8 以下的 approvalFlows 只收關卡（shape sequence）",
       "if": { "properties": { "formatVersion": { "maximum": 8 } }, "required": ["formatVersion"] },
       "then": { "properties": { "approvalFlows": { "items": { "properties": { "shape": { "const": "sequence" } } } } } }
+    },
+    {
+      "$comment": "格式 13 以下的一般與整合轉換不收 lines.tolerancePercent（顯式 null 視同沒寫），與伺服器驗證一致",
+      "if": { "properties": { "formatVersion": { "maximum": 13 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "conversions": { "items": { "$ref": "#/$defs/conversionWithoutTolerance" } },
+        "integrations": { "items": { "properties": { "conversions": { "items": { "$ref": "#/$defs/conversionWithoutTolerance" } } } } } } }
     }
   ],
   "properties": {
@@ -47,8 +54,11 @@
       "type": "object",
       "properties": {
         "lines": { "type": ["object", "null"], "properties": {
-          "tolerancePercent": { "type": "number", "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），小數最多兩位；沒寫等於 0（不能超過來源數量）。只在建立轉換時套用。" } } }
+          "tolerancePercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），0～100、小數最多兩位（位數由伺服器檢查）；沒寫或 null 等於 0（不能超過來源數量）。只在建立轉換時套用。" } } }
       }
+    },
+    "conversionWithoutTolerance": {
+      "properties": { "lines": { "properties": { "tolerancePercent": { "type": "null" } } } }
     },
     "code": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_]{0,39}$" },
     "appId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,39}$" },
