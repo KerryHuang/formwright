@@ -8,7 +8,7 @@ export interface ApiError {
   status: number;
   errors?: Record<string, string[]>;
   message?: string;
-  /** Machine-readable reason: passwordChangeRequired / twoFactorEnrollmentRequired on 403, stale / ledgerFreezeConfirm on 409, network when the request never got a response. */
+  /** Machine-readable reason: passwordChangeRequired / twoFactorEnrollmentRequired on 403, stale / ledgerFreezeConfirm on 409, network when the request never got a response, timeout when it gave up waiting (a network failure too). */
   code?: string;
   /** Values that go with code, e.g. { count } for ledgerFreezeConfirm. */
   params?: Record<string, unknown>;
@@ -24,6 +24,9 @@ export interface ApiError {
   /** 後端的 X-Request-Id（沒有標頭時取主體的 traceId）；5xx 的 message 尾端附前 8 碼當錯誤代碼。 */
   requestId?: string;
 }
+
+/** 沒拿到回應的連線問題（斷線或逾時）。 */
+export const isNetworkFailure = (e: ApiError): boolean => e.code === 'network' || e.code === 'timeout';
 
 export const isForbidden = (e: unknown): boolean => (e as ApiError | null)?.status === 403;
 
@@ -67,11 +70,15 @@ function serverErrorMessage(message: string | undefined, requestId: string | und
   return requestId ? text + t('common.errorCode', { code: requestId.slice(0, 8) }) : text;
 }
 
+/** 等回應等到放棄（請求設了 timeout）：XHR adapter 用 ECONNABORTED 加 "timeout of …ms exceeded"，fetch 用 ETIMEDOUT。 */
+const isTimeout = (err: { code?: string; message?: string } | undefined) =>
+  err?.code === 'ETIMEDOUT' || (err?.code === 'ECONNABORTED' && !!err.message?.startsWith('timeout'));
+
 export function toApiError(e: unknown): ApiError {
   const err = e as AxiosError<{ traceId?: string; errors?: Record<string, string[]>; message?: string; code?: string; params?: Record<string, unknown>; title?: string; references?: BlockingRef[]; total?: number; blockingOptions?: BlockingOption[] } & Partial<DeleteCheck>>;
   if (!err?.response) {
     return NETWORK_CODES.includes(err?.code ?? '') && !isBrowserAbort(err)
-      ? { status: 0, code: 'network', message: tFor(currentLocale())('common.networkError') }
+      ? { status: 0, code: isTimeout(err) ? 'timeout' : 'network', message: tFor(currentLocale())('common.networkError') }
       : { status: 0, message: err?.message };
   }
   const { status, headers } = err.response;

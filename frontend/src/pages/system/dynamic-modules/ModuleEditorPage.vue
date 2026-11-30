@@ -4,6 +4,7 @@ import { useQuasar } from 'quasar';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
+import { enqueueModuleSave } from 'src/application/dynamic/module-save-queue';
 import { useDesignerMutation, useModuleDetail } from 'src/application/dynamic/queries/modules-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
@@ -28,7 +29,7 @@ import PermissionsTab from 'src/presentation/dynamic/permissions/PermissionsTab.
 import PrintTab from 'src/presentation/dynamic/print/PrintTab.vue';
 import ApprovalFlowsTab from 'src/presentation/dynamic/approval-designer/ApprovalFlowsTab.vue';
 import WorkflowTab from 'src/presentation/dynamic/workflow/WorkflowTab.vue';
-import { dynamicApi } from 'src/services/api/dynamic-api';
+import { dynamicApi, type ModulePatch } from 'src/services/api/dynamic-api';
 import RowActionMenu, { type RowAction } from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
@@ -100,8 +101,10 @@ async function exportTemplate() {
   }
 }
 
-const fail = (e: unknown, shown: string[] = []) =>
+const fail = (e: unknown, shown: string[] = []) => {
+  if ((e as ApiError).code === 'timeout') return; // 只有模組設定存檔有逾時，另有「不確定是否已存好」的通知
   notifyApiError((o) => $q.notify(o), e as ApiError, shown, t('designer.saveFailed'));
+};
 const mutation = <V, R>(fn: (v: V) => Promise<R>) => useDesignerMutation(fn, () => moduleKey.value);
 
 // ---- delete (module / block / field) ----
@@ -233,15 +236,14 @@ const titleOptions = computed(() =>
     .map((f) => ({ value: f.id, label: resolveI18n(f.label, locale.value) })));
 const titleSel = useSelectFilter(titleOptions);
 const titleError = ref<ApiError | null>(null);
-// ---- module settings: every save sends the whole module, so it is built from the latest known values, not the cache alone ----
-// 只在本頁排隊；離頁再進來、跨瀏覽器分頁的並行存檔見 #162
-type ModulePatch = { name?: I18nText; titleFieldId?: number; titleTemplate?: string; icon?: string; section?: I18nText; tasksEnabled?: boolean };
-type ModuleSave = { key: string; loaded: ModuleDetail; patch: ModulePatch; userId: string; done: boolean };
+// ---- module settings: each save sends only what changed (PATCH); saves of one module go one at a time, across page visits ----
+type ModuleSave = { key: string; patch: ModulePatch; userId: string; done: boolean };
 const identity = useIdentityStore();
-// 排隊中、送出中，以及已成功但模組還沒重抓回來的存檔，依送出順序
+// 本頁排隊中、送出中，以及已成功但模組還沒重抓回來的存檔，依送出順序；只用來判斷「值有沒有變」，不拿來組請求
 let saves: ModuleSave[] = [];
-let queue: Promise<unknown> = Promise.resolve();
-const overlay = (base: ModuleDetail, list: ModuleSave[]): ModuleDetail => list.reduce((m, s) => ({ ...m, ...s.patch }), base);
+/** 疊上暫存值；清除（null）在模組資料裡就是沒有這個值。 */
+const overlay = (base: ModuleDetail, list: ModuleSave[]): ModuleDetail => list.reduce(
+  (m, s) => ({ ...m, ...Object.fromEntries(Object.entries(s.patch).map(([k, v]) => [k, v ?? undefined])) }), base);
 const latest = () => overlay(mod.value!, saves.filter((s) => s.key === moduleKey.value));
 /** 回 false：提交的人已經登出或換人，不送（否則會用現在這個人的身分寫入）。 */
 async function putModule(save: ModuleSave): Promise<boolean> {
@@ -249,18 +251,27 @@ async function putModule(save: ModuleSave): Promise<boolean> {
     saves = saves.filter((s) => s !== save);
     return false;
   }
-  const sameModule = saves.slice(0, saves.indexOf(save) + 1).filter((s) => s.key === save.key);
-  const m = overlay(qc.getQueryData<ModuleDetail>(['module', save.key]) ?? save.loaded, sameModule);
   try {
-    await dynamicApi.updateModule(save.key, {
-      name: m.name, icon: m.icon, section: m.section, titleFieldId: m.titleFieldId, titleTemplate: m.titleTemplate, tasksEnabled: m.tasksEnabled,
-    });
+    await dynamicApi.patchModule(save.key, save.patch);
   } catch (e) {
-    saves = saves.filter((s) => s !== save); // 沒存成功的值不能帶進下一次存檔
+    saves = saves.filter((s) => s !== save); // 沒存成功的值不算已知的值
     throw e;
   }
   save.done = true;
   return true;
+}
+/** 逾時不知道伺服器存了沒：不重送，重抓讓畫面以伺服器為準（名稱打過的字照失敗分支留在欄位上）。 */
+async function reloadAfterTimeout(save: ModuleSave) {
+  $q.notify({
+    type: 'warning', message: t('designer.saveUncertain'), timeout: 10000, multiLine: true,
+    attrs: { 'data-testid': 'module-save-uncertain' },
+  });
+  await qc.invalidateQueries({ queryKey: ['module', save.key] });
+  if (!alive || save.key !== moduleKey.value) return;
+  // 分區與標題樣板有自己的草稿，伺服器值沒變時重抓不會帶動它；之後又改過同一項的就不動
+  const edited = (k: keyof ModulePatch) => k in save.patch && !saves.some((s) => s.key === save.key && k in s.patch);
+  if (edited('section')) sectionDraft.value = { ...mod.value?.section };
+  if (edited('titleTemplate')) templateDraft.value = mod.value?.titleTemplate ?? '';
 }
 // The menu shows the icon, so module updates also refresh it.
 const updateModule = useDesignerMutation((v: { key: string; sent: Promise<boolean> }) => v.sent, (v) => v.key, ['menu']);
@@ -268,13 +279,16 @@ let alive = true;
 onBeforeUnmount(() => { alive = false; });
 // 成功與失敗接在存檔本身上，不用 mutate 的回呼：緊接著下一次存檔時它會被略過；mutation 只負責成功後的查詢失效
 function saveModule(patch: ModulePatch, onError: (e: unknown) => void, onSaved?: () => void) {
-  const save: ModuleSave = { key: moduleKey.value, loaded: mod.value!, patch, userId: identity.userId, done: false };
+  const save: ModuleSave = { key: moduleKey.value, patch, userId: identity.userId, done: false };
   saves.push(save);
-  // 一次送一個：後一次要知道前一次有沒有成功。離頁後排隊中的照樣送完
-  const sent = queue.then(() => putModule(save));
-  queue = sent.catch(() => {});
+  // 離頁後排隊中的照樣送完
+  const sent = enqueueModuleSave(qc, save.key, () => putModule(save));
   // 離頁後欄位已經不在，錯誤全部改用通知
-  sent.then((ok) => { if (ok) onSaved?.(); }).catch((e: unknown) => (alive ? onError(e) : fail(e)));
+  sent.then((ok) => { if (ok) onSaved?.(); }).catch((e: unknown) => {
+    if ((e as ApiError).code === 'timeout') void reloadAfterTimeout(save);
+    if (alive) onError(e);
+    else fail(e);
+  });
   updateModule.mutateAsync({ key: save.key, sent }).catch(() => {});
 }
 // ---- name: saved on leaving the field; a duplicate only warns, it never blocks the save ----
@@ -331,7 +345,7 @@ async function saveName() {
       nameError.value = e as ApiError;
       submitted.forEach((l) => nameDirty.add(l)); // 沒存進去，打過的字留在欄位上
     }
-    fail(e, ['Name']);
+    fail(e, ['name']);
   }, () => {
     if (seq === nameSeq) nameError.value = null;
     void warnIfDuplicate(seq, key, name, lang);
@@ -339,7 +353,7 @@ async function saveName() {
 }
 function setTitle(id: number) {
   titleError.value = null;
-  saveModule({ titleFieldId: id }, (e) => { titleError.value = e as ApiError; fail(e, ['TitleFieldId']); });
+  saveModule({ titleFieldId: id }, (e) => { titleError.value = e as ApiError; fail(e, ['titleFieldId']); });
 }
 // ---- title template: field ids in braces, like formulas; the preview shows labels ----
 const TEMPLATE_TYPES = new Set(['text', 'email', 'phone', 'url', 'autonumber', 'date', 'enum']);
@@ -356,11 +370,11 @@ const templatePreview = computed(() => templateDraft.value.trim()
     return f ? resolveI18n(f.label, locale.value) : all;
   }).trim());
 function saveTemplate() {
-  const titleTemplate = templateDraft.value.trim() || undefined;
+  const titleTemplate = templateDraft.value.trim() || null;
   templateDraft.value = titleTemplate ?? '';
-  if (titleTemplate === latest().titleTemplate) return;
+  if (titleTemplate === (latest().titleTemplate ?? null)) return;
   templateError.value = null;
-  saveModule({ titleTemplate }, (e) => { templateError.value = e as ApiError; fail(e, ['TitleTemplate']); });
+  saveModule({ titleTemplate }, (e) => { templateError.value = e as ApiError; fail(e, ['titleTemplate']); });
 }
 function insertTemplateField(id: number | null) {
   if (id == null) return;
@@ -381,14 +395,14 @@ const settingsSummary = computed(() => [
   MODULE_ICONS.includes(settingsIcon.value) ? t(`designer.icons.${settingsIcon.value}`) : null,
   resolveI18n(mod.value?.section, locale.value),
 ].filter(Boolean).join(' · '));
-// Blank in every locale clears the section: `section: undefined` overrides the current value and is dropped from the JSON body.
+// Blank in every locale clears the section: PATCH clears a setting only when it is sent as null.
 const sectionDraft = ref<I18nText>({});
 watch(() => mod.value?.section, (s) => { sectionDraft.value = { ...s }; }, { immediate: true });
 function saveSection() {
   const section = compactI18n(sectionDraft.value);
   sectionDraft.value = { ...section };
   if (JSON.stringify(section) === JSON.stringify(compactI18n(latest().section))) return;
-  saveModule({ section }, (e) => fail(e, ['Section']));
+  saveModule({ section: section ?? null }, (e) => fail(e, ['section']));
 }
 </script>
 
@@ -425,7 +439,7 @@ function saveSection() {
         <div class="q-pa-sm">
           <div class="row items-start q-col-gutter-md">
             <div class="col-12 col-md-6">
-              <I18nTextInput ref="nameInput" :model-value="nameDraft" :original="mod.name" :label="t('designer.name')" :error="errorFor(nameError, 'Name')"
+              <I18nTextInput ref="nameInput" :model-value="nameDraft" :original="mod.name" :label="t('designer.name')" :error="errorFor(nameError, 'name')"
                 :disable="!canEditDesign" data-testid="module-name" @update:model-value="editName" @change="saveName" />
             </div>
           </div>
@@ -440,8 +454,8 @@ function saveSection() {
               />
               <q-select v-else :model-value="mod.titleFieldId ?? null" :options="titleSel.filtered.value" :label="t('designer.titleField')"
                 :hint="t('designer.titleFieldHint')" emit-value map-options outlined dense
-                data-testid="title-field" :error="!!errorFor(titleError, 'TitleFieldId') || undefined"
-                :error-message="errorFor(titleError, 'TitleFieldId')" @update:model-value="setTitle" use-input input-debounce="0" fill-input hide-selected @filter="titleSel.onFilter" @popup-hide="titleSel.reset">
+                data-testid="title-field" :error="!!errorFor(titleError, 'titleFieldId') || undefined"
+                :error-message="errorFor(titleError, 'titleFieldId')" @update:model-value="setTitle" use-input input-debounce="0" fill-input hide-selected @filter="titleSel.onFilter" @popup-hide="titleSel.reset">
                 <template #no-option><SelectNoOption /></template>
               </q-select>
             </div>
@@ -462,7 +476,7 @@ function saveSection() {
             <div class="col-12 col-md-6" data-testid="title-template-field">
               <q-input v-model="templateDraft" :label="t('designer.titleTemplate')" outlined dense data-testid="title-template"
                 :hint="templatePreview ? t('designer.titleTemplatePreview', { text: templatePreview }) : t('designer.titleTemplateHint')"
-                :error="!!errorFor(templateError, 'TitleTemplate') || undefined" :error-message="errorFor(templateError, 'TitleTemplate')"
+                :error="!!errorFor(templateError, 'titleTemplate') || undefined" :error-message="errorFor(templateError, 'titleTemplate')"
                 @change="saveTemplate" />
             </div>
             <div class="col-12 col-sm-6 col-md-3">

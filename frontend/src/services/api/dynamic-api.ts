@@ -347,14 +347,27 @@ const withNulls = (d: Department): Department => ({ ...d, parentId: d.parentId ?
 export interface ExportNameFillGroup { kind: string; names: string[] }
 export interface AppExportWarnings { warnings: string[]; nameFills: ExportNameFillGroup[] }
 
+/** PATCH modules/{key} 的主體：沒帶的鍵不改，null 代表清除。 */
+export interface ModulePatch {
+  name?: I18nText;
+  icon?: string | null;
+  section?: I18nText | null;
+  titleFieldId?: number | null;
+  titleTemplate?: string | null;
+  tasksEnabled?: boolean;
+}
+/** 模組設定存檔等回應的上限（網路參數，判斷請求掛住）。 */
+export const MODULE_SAVE_TIMEOUT_MS = 30_000;
+
 /** One function per backend endpoint; names are the Task 10 Request names without the `Request` suffix. */
 export const dynamicApi = {
   getModules: () => http.get<ModuleSummary[]>('/modules').then(data),
   getModule: (key: string) => http.get<ModuleDetail>(`/modules/${key}`).then(data),
   createModule: (body: { key: string; name: I18nText; icon?: string; section?: I18nText; kind?: 'standalone' | 'extension'; hostEntityKey?: string }) =>
     http.post<ModuleSummary>('/modules', body).then(data),
-  updateModule: (key: string, body: { name: I18nText; icon?: string; section?: I18nText; titleFieldId?: number; titleTemplate?: string; tasksEnabled?: boolean }) =>
-    http.put<ModuleSummary>(`/modules/${key}`, body).then(data),
+  /** 模組設定部分更新（#162）。逾時只設在這支：請求掛住時放行後面排隊的存檔。 */
+  patchModule: (key: string, patch: ModulePatch) =>
+    http.patch<ModuleSummary>(`/modules/${key}`, patch, { timeout: MODULE_SAVE_TIMEOUT_MS }).then(data),
   activateModule: (key: string) => http.post<void>(`/modules/${key}/activate`).then(data),
   deactivateModule: (key: string) => http.post<void>(`/modules/${key}/deactivate`).then(data),
 

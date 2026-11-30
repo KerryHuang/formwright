@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from 'src/boot/i18n';
 import { recentFailedRequestId } from 'src/services/ops/last-failure';
-import { http, setAuthHandlers, toApiError } from './http';
+import { http, setAuthHandlers, isNetworkFailure, toApiError } from './http';
 
 describe('http', () => {
   beforeEach(() => setActivePinia(createPinia()));
@@ -141,9 +141,16 @@ describe('toApiError 網路失敗', () => {
     expect(toApiError(e)).toEqual({ status: 0, code: 'network', message: 'Network error. Check your connection and try again.' });
   });
 
-  it('逾時也算網路失敗', () => {
-    for (const code of ['ECONNABORTED', 'ETIMEDOUT'])
-      expect(toApiError({ code, message: 'timeout of 1ms exceeded' })).toMatchObject({ status: 0, code: 'network' });
+  it('逾時另有 code timeout，訊息同網路失敗、也算網路失敗', () => {
+    for (const code of ['ECONNABORTED', 'ETIMEDOUT']) {
+      const e = toApiError({ code, message: 'timeout of 1ms exceeded' });
+      expect(e).toEqual({ status: 0, code: 'timeout', message: '網路連線失敗，請檢查網路後再試' });
+      expect(isNetworkFailure(e)).toBe(true);
+    }
+    // 沒說是逾時的 ECONNABORTED 仍是一般網路失敗
+    expect(toApiError({ code: 'ECONNABORTED', message: 'socket hang up' })).toMatchObject({ status: 0, code: 'network' });
+    expect(isNetworkFailure(toApiError({ code: 'ERR_NETWORK', message: 'Network Error' }))).toBe(true);
+    expect(isNetworkFailure({ status: 500 })).toBe(false);
   });
 
   it('瀏覽器自己中止的請求（換頁、卸載，ECONNABORTED 加 "Request aborted"）不顯示網路錯誤', () => {

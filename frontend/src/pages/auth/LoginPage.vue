@@ -10,7 +10,7 @@ import { isTwoFactorChallenge, type AuthUser, type LoginResult, type TwoFactorCh
 import BrandMark from 'src/presentation/brand/BrandMark.vue';
 import LocaleSwitcher from 'src/presentation/locale/LocaleSwitcher.vue';
 import { safeRedirect } from 'src/router/auth-guard';
-import type { ApiError } from 'src/services/api/http';
+import { isNetworkFailure, type ApiError } from 'src/services/api/http';
 import { deviceLabel } from 'src/services/ops/error-reporter';
 
 const { t } = useI18n();
@@ -56,7 +56,7 @@ const done = (r: LoginResult) => {
 // 只顯示已依語系產生的訊息：後端字串表的 401（登入失敗）、503（系統忙碌）與前端的網路錯誤；其餘（如 500 的英文標題）一律「登入失敗」
 const fail = (e: unknown) => {
   const err = e as ApiError;
-  const localized = err.status === 401 || err.status === 503 || err.code === 'network';
+  const localized = err.status === 401 || err.status === 503 || isNetworkFailure(err);
   error.value = (localized && err.message) || t('auth.loginFailed');
 };
 
@@ -64,7 +64,7 @@ const fail = (e: unknown) => {
 // 憑證失效（逾時、錯太多次）回到第一步重新輸入密碼
 const failSecond = (e: unknown) => {
   const err = e as ApiError;
-  const localized = err.status === 429 || err.status === 503 || err.code === 'network';
+  const localized = err.status === 429 || err.status === 503 || isNetworkFailure(err);
   const message = err.status === 400 ? Object.values(err.errors ?? {}).flat()[0] ?? err.message : localized ? err.message : undefined;
   error.value = message || t('auth.loginFailed');
   if (err.code === 'twoFactorExpired') challenge.value = null;

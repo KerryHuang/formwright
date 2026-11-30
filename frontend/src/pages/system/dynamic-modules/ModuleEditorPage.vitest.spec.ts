@@ -18,7 +18,7 @@ import TaskRulesTab from 'src/presentation/dynamic/tasks/TaskRulesTab.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import ModuleEditorPage from './ModuleEditorPage.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getModule: vi.fn(), updateModule: vi.fn(), entities: vi.fn(), getPreviewSchema: vi.fn(), exportTemplate: vi.fn(), deleteCheck: vi.fn(), deleteTarget: vi.fn(), getMe: vi.fn(),
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getModule: vi.fn(), patchModule: vi.fn(), entities: vi.fn(), getPreviewSchema: vi.fn(), exportTemplate: vi.fn(), deleteCheck: vi.fn(), deleteTarget: vi.fn(), getMe: vi.fn(),
   getEvents: vi.fn(), getChecks: vi.fn(), getLedger: vi.fn(), getWorkflow: vi.fn(), getApprovalFlows: vi.fn(), getModules: vi.fn(), getModulePolicies: vi.fn(), saveModulePolicy: vi.fn(), getTaskRules: vi.fn(), getEffectivePolicies: vi.fn(), addBlock: vi.fn(), updateBlock: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
@@ -34,7 +34,7 @@ async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = t
   api.getModule.mockResolvedValue(d);
   api.getMe.mockResolvedValue({ designer: { read: canRead, add: opts.canAdd ?? true, edit: canEdit, delete: canDelete } } as never);
   api.entities.mockResolvedValue([{ key: 'test.entity', name: { 'zh-TW': '測試實體' } }]);
-  api.updateModule.mockResolvedValue({} as never);
+  api.patchModule.mockResolvedValue({} as never);
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/m/:moduleKey', component: ModuleEditorPage }, { path: '/d/:moduleKey/_new', name: 'flow-designer-new', component: { template: '<i/>' } }] });
   await router.push(url);
   const i18n = createI18n({ legacy: false, locale: opts.locale ?? 'zh-TW', messages: { 'zh-TW': zhTW, 'en-US': enUS } });
@@ -152,14 +152,14 @@ describe('ModuleEditorPage', () => {
     w.unmount();
   });
 
-  it('picking an icon saves it and keeps the other module settings', async () => {
+  it('picking an icon saves only the icon', async () => {
     const w = await mountPage();
     w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
     await flushPromises();
-    expect(api.updateModule).toHaveBeenCalledWith('m', { name: detail.name, icon: 'factory', section: { 'zh-TW': 's' }, titleFieldId: 5 });
+    expect(api.patchModule).toHaveBeenCalledWith('m', { icon: 'factory' });
   });
 
-  it('saves the menu section with the module settings; emptying it clears the section', async () => {
+  it('saves only the menu section; emptying it clears the section with null', async () => {
     const w = await mountPage();
     const field = w.get('[data-testid="module-section"]');
     const zh = field.get('[data-testid="i18n-zh-TW"] input');
@@ -169,11 +169,11 @@ describe('ModuleEditorPage', () => {
     await zh.setValue('  銷售 ');
     await zh.trigger('change');
     await flushPromises();
-    expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: undefined, section: { 'zh-TW': '銷售' }, titleFieldId: 5 });
+    expect(api.patchModule).toHaveBeenLastCalledWith('m', { section: { 'zh-TW': '銷售' } });
     await zh.setValue('  ');
     await zh.trigger('change');
     await flushPromises();
-    expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: undefined, section: undefined, titleFieldId: 5 });
+    expect(api.patchModule).toHaveBeenLastCalledWith('m', { section: null });
   });
 
   it('the menu section is multilingual like the name: other locales sit under the expansion and save with zh-TW', async () => {
@@ -188,8 +188,7 @@ describe('ModuleEditorPage', () => {
     await inputs[2]!.setValue('ข้อมูลหลัก');
     await inputs[2]!.trigger('change');
     await flushPromises();
-    expect(api.updateModule).toHaveBeenLastCalledWith('m',
-      { name: detail.name, icon: undefined, section: { 'zh-TW': '主檔', 'en-US': 'Master data', th: 'ข้อมูลหลัก' }, titleFieldId: 5 });
+    expect(api.patchModule).toHaveBeenLastCalledWith('m', { section: { 'zh-TW': '主檔', 'en-US': 'Master data', th: 'ข้อมูลหลัก' } });
   });
 
   it('has tabs for linked events, cross-record checks and the ledger, each showing its own panel', async () => {
@@ -233,20 +232,20 @@ describe('ModuleEditorPage', () => {
   describe('tasks toggle', () => {
     const toggle = (w: Awaited<ReturnType<typeof mountPage>>) => w.findComponent<typeof quasar.QToggle>('[data-testid="tasks-enabled"]');
 
-    it('is on when absent; switching it off saves tasksEnabled:false with the other settings', async () => {
+    it('is on when absent; switching it off saves only tasksEnabled:false', async () => {
       const w = await mountPage();
       expect(toggle(w).props('modelValue')).toBe(true);
       toggle(w).vm.$emit('update:modelValue', false);
       await flushPromises();
-      expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5, tasksEnabled: false });
+      expect(api.patchModule).toHaveBeenLastCalledWith('m', { tasksEnabled: false });
     });
 
-    it('other saves keep tasksEnabled:false', async () => {
+    it('other saves do not send tasksEnabled', async () => {
       const w = await mountPage({ ...detail, tasksEnabled: false });
       expect(toggle(w).props('modelValue')).toBe(false);
       w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
       await flushPromises();
-      expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: 'factory', section: { 'zh-TW': 's' }, titleFieldId: 5, tasksEnabled: false });
+      expect(api.patchModule).toHaveBeenLastCalledWith('m', { icon: 'factory' });
     });
 
     it('detail modules have no toggle', async () => {
@@ -299,13 +298,13 @@ describe('ModuleEditorPage', () => {
     });
     const input = (w: Awaited<ReturnType<typeof mountPage>>) => w.find('input[data-testid="title-template"]');
 
-    it('shows the template and a preview with field labels; other saves keep it', async () => {
+    it('shows the template and a preview with field labels; other saves do not send it', async () => {
       const w = await mountPage(withFields('{6} {5}'));
       expect((input(w).element as HTMLInputElement).value).toBe('{6} {5}');
       expect(w.find('[data-testid="title-template-field"]').text()).toContain('標題會像：編號 名稱');
       w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
       await flushPromises();
-      expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: 'factory', section: { 'zh-TW': 's' }, titleFieldId: 5, titleTemplate: '{6} {5}' });
+      expect(api.patchModule).toHaveBeenLastCalledWith('m', { icon: 'factory' });
     });
 
     it('saves on change; blank clears it', async () => {
@@ -314,12 +313,12 @@ describe('ModuleEditorPage', () => {
       await input(w).setValue(' {6}-{5} ');
       await input(w).trigger('change');
       await flushPromises();
-      expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5, titleTemplate: '{6}-{5}' });
+      expect(api.patchModule).toHaveBeenLastCalledWith('m', { titleTemplate: '{6}-{5}' });
       const w2 = await mountPage(withFields('{6}'));
       await input(w2).setValue('  ');
       await input(w2).trigger('change');
       await flushPromises();
-      expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5, titleTemplate: undefined });
+      expect(api.patchModule).toHaveBeenLastCalledWith('m', { titleTemplate: null });
     });
 
     it('insert field offers only text-like fields and adds {id} to the template', async () => {
@@ -330,7 +329,7 @@ describe('ModuleEditorPage', () => {
       expect(options).toEqual([5, 6, 8]);
       select.vm.$emit('update:modelValue', 5);
       await flushPromises();
-      expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5, titleTemplate: '{6} {5}' });
+      expect(api.patchModule).toHaveBeenLastCalledWith('m', { titleTemplate: '{6} {5}' });
     });
 
     // 上限由伺服器量（文字加上每個欄位算 1 字）：輸入框存的是欄位 Id，長度跟代號不同，不能在前端以字元數截斷
@@ -341,12 +340,12 @@ describe('ModuleEditorPage', () => {
       await input(w).setValue(long);
       await input(w).trigger('change');
       await flushPromises();
-      expect(api.updateModule).toHaveBeenLastCalledWith('m', { name: detail.name, icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5, titleTemplate: long });
+      expect(api.patchModule).toHaveBeenLastCalledWith('m', { titleTemplate: long });
     });
 
     it('shows the server error under the template', async () => {
       const w = await mountPage(withFields());
-      api.updateModule.mockRejectedValue({ status: 400, errors: { TitleTemplate: ['標題樣板的大括號沒有成對'] } });
+      api.patchModule.mockRejectedValue({ status: 400, errors: { titleTemplate: ['標題樣板的大括號沒有成對'] } });
       await input(w).setValue('{6');
       await input(w).trigger('change');
       await vi.waitFor(() => expect(w.find('[data-testid="title-template-field"]').text()).toContain('標題樣板的大括號沒有成對'));
@@ -652,13 +651,13 @@ describe('ModuleEditorPage', () => {
       expect((zh.element as HTMLInputElement).value).toBe('模組');
       expect(zh.attributes('maxlength')).toBeUndefined();
       expect(field.text()).toContain(`${zhTW.designer.name} (zh-TW) *`);
-      api.updateModule.mockImplementation(async (_k, body) => {
-        api.getModule.mockResolvedValue({ ...detail, name: body.name });
+      api.patchModule.mockImplementation(async (_k, body) => {
+        api.getModule.mockResolvedValue({ ...detail, name: body.name! });
         return {} as never;
       });
       await type(zh, '  進貨單 ');
-      expect(api.updateModule).toHaveBeenCalledTimes(1);
-      expect(api.updateModule).toHaveBeenCalledWith('m', { name: { 'zh-TW': '進貨單' }, icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5 });
+      expect(api.patchModule).toHaveBeenCalledTimes(1);
+      expect(api.patchModule).toHaveBeenCalledWith('m', { name: { 'zh-TW': '進貨單' } });
       expect(w.get('.text-h6').text()).toContain('進貨單');
       w.unmount();
     });
@@ -666,7 +665,7 @@ describe('ModuleEditorPage', () => {
     it.each([['Active'], ['Inactive'], ['Closed']])('改成和 %s 的模組同名：照樣存檔並提示', async (status) => {
       const { w, notify, zh } = await mountRename([other({ status })]);
       await type(zh, '出貨單');
-      expect(api.updateModule).toHaveBeenCalledWith('m', expect.objectContaining({ name: { 'zh-TW': '出貨單' } }));
+      expect(api.patchModule).toHaveBeenCalledWith('m', expect.objectContaining({ name: { 'zh-TW': '出貨單' } }));
       expect(notify).toHaveBeenCalledWith(expect.objectContaining(warning));
       w.unmount();
     });
@@ -678,7 +677,7 @@ describe('ModuleEditorPage', () => {
     ])('%s：存檔、不提示', async (_label, patch) => {
       const { w, notify, zh } = await mountRename([other(patch)]);
       await type(zh, '出貨單');
-      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(api.patchModule).toHaveBeenCalledTimes(1);
       expect(notify).not.toHaveBeenCalled();
       w.unmount();
     });
@@ -688,7 +687,7 @@ describe('ModuleEditorPage', () => {
       await field.get('.q-expansion-item .q-item').trigger('click');
       await flushPromises();
       await type(field.get('input[data-testid="i18n-en-US"]') as never, 'Module');
-      expect(api.updateModule).toHaveBeenCalledWith('m', expect.objectContaining({ name: { 'zh-TW': '模組', 'en-US': 'Module' } }));
+      expect(api.patchModule).toHaveBeenCalledWith('m', expect.objectContaining({ name: { 'zh-TW': '模組', 'en-US': 'Module' } }));
       expect(notify).not.toHaveBeenCalled();
       w.unmount();
     });
@@ -698,7 +697,7 @@ describe('ModuleEditorPage', () => {
       await field.get('.q-expansion-item .q-item').trigger('click');
       await flushPromises();
       await type(field.get('input[data-testid="i18n-en-US"]') as never, 'Shipment');
-      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(api.patchModule).toHaveBeenCalledTimes(1);
       expect(notify).toHaveBeenCalledWith(expect.objectContaining(warning));
       w.unmount();
     });
@@ -714,7 +713,7 @@ describe('ModuleEditorPage', () => {
       const { w, notify, zh } = await mountRename([other()], { ...detail, name: { 'zh-TW': '出貨單' } });
       await type(zh, ' 出貨單 ');
       expect((zh.element as HTMLInputElement).value).toBe('出貨單');
-      expect(api.updateModule).not.toHaveBeenCalled();
+      expect(api.patchModule).not.toHaveBeenCalled();
       expect(notify).not.toHaveBeenCalled();
       w.unmount();
     });
@@ -723,18 +722,18 @@ describe('ModuleEditorPage', () => {
       const { w, field, zh } = await mountRename();
       await type(zh, '');
       expect(field.text()).toContain(zhTW.designer.localeRequired.replace('{locale}', 'zh-TW'));
-      expect(api.updateModule).not.toHaveBeenCalled();
+      expect(api.patchModule).not.toHaveBeenCalled();
       w.unmount();
       const old = await mountRename([], { ...detail, name: { 'en-US': 'Legacy' } });
       await type(old.zh, '');
       expect(old.field.text()).not.toContain(zhTW.designer.localeRequired.replace('{locale}', 'zh-TW'));
-      expect(api.updateModule).not.toHaveBeenCalled();
+      expect(api.patchModule).not.toHaveBeenCalled();
       old.w.unmount();
     });
 
     it('後端擋下：訊息顯示在名稱欄位下，不提示撞名', async () => {
       const { w, notify, field, zh } = await mountRename();
-      api.updateModule.mockRejectedValue({ status: 400, errors: { Name: ['名稱必須有英文'] } });
+      api.patchModule.mockRejectedValue({ status: 400, errors: { name: ['名稱必須有英文'] } });
       await type(zh, '出貨單');
       await vi.waitFor(() => expect(field.text()).toContain('名稱必須有英文'));
       expect(notify).not.toHaveBeenCalled();
@@ -751,9 +750,8 @@ describe('ModuleEditorPage', () => {
     });
   });
 
-  describe('連續存模組設定不互相蓋掉（#155）', () => {
+  describe('連續存模組設定：每次只送改到的那一欄（#155、#162）', () => {
     type Page = Awaited<ReturnType<typeof mountPage>>;
-    const base = { icon: undefined, section: { 'zh-TW': 's' }, titleFieldId: 5 };
     const input = (w: Page, testid: string) => w.get(`[data-testid="${testid}"] [data-testid="i18n-zh-TW"] input`);
     async function type(el: ReturnType<typeof input>, value: string) {
       await el.setValue(value);
@@ -770,42 +768,42 @@ describe('ModuleEditorPage', () => {
       api.getModule.mockReturnValue(new Promise(() => {}));
       return { w, notify: vi.spyOn(w.vm.$q, 'notify') };
     }
-    const bodies = () => api.updateModule.mock.calls.map((c) => c[1]);
+    const bodies = () => api.patchModule.mock.calls.map((c) => c[1]);
     const duplicateHint = expect.objectContaining({ attrs: { 'data-testid': 'module-name-duplicate-hint' } });
 
-    it('改名後清單還沒重抓就切任務開關：第二次送新名，撞名提示照跳', async () => {
+    it('改名後清單還沒重抓就切任務開關：第二次不帶名稱，撞名提示照跳', async () => {
       const { w, notify } = await mountStale();
       await type(input(w, 'module-name'), '出貨單');
       await toggleTasks(w);
-      expect(bodies()[1]).toEqual({ ...base, name: { 'zh-TW': '出貨單' }, tasksEnabled: false });
+      expect(bodies()[1]).toEqual({ tasksEnabled: false });
       expect(notify).toHaveBeenCalledWith(duplicateHint);
       w.unmount();
     });
 
-    it('改名還在送出中就切開關：排在後面送、帶新名，撞名提示照跳', async () => {
+    it('改名還在送出中就切開關：排在後面送，撞名提示照跳', async () => {
       const { w, notify } = await mountStale();
       let finish!: () => void;
-      api.updateModule.mockImplementationOnce(() => new Promise((r) => { finish = () => r({} as never); }));
+      api.patchModule.mockImplementationOnce(() => new Promise((r) => { finish = () => r({} as never); }));
       await type(input(w, 'module-name'), '出貨單');
       await toggleTasks(w);
-      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(api.patchModule).toHaveBeenCalledTimes(1);
       expect(notify).not.toHaveBeenCalled();
       finish();
       await flushPromises();
-      expect(bodies()[1]).toEqual({ ...base, name: { 'zh-TW': '出貨單' }, tasksEnabled: false });
+      expect(bodies()[1]).toEqual({ tasksEnabled: false });
       expect(notify).toHaveBeenCalledWith(duplicateHint);
       w.unmount();
     });
 
-    it('改名被後端擋：排在後面的存檔帶舊名，名稱欄位照樣顯示錯誤、不提示撞名', async () => {
+    it('改名被後端擋：排在後面的照送，名稱欄位照樣顯示錯誤、不提示撞名', async () => {
       const { w, notify } = await mountStale();
       let reject!: () => void;
-      api.updateModule.mockImplementationOnce(() => new Promise((_r, j) => { reject = () => j({ status: 400, errors: { Name: ['名稱必須有英文'] } }); }));
+      api.patchModule.mockImplementationOnce(() => new Promise((_r, j) => { reject = () => j({ status: 400, errors: { name: ['名稱必須有英文'] } }); }));
       await type(input(w, 'module-name'), '出貨單');
       await toggleTasks(w);
       reject();
       await flushPromises();
-      expect(bodies()[1]).toEqual({ ...base, name: detail.name, tasksEnabled: false });
+      expect(bodies()[1]).toEqual({ tasksEnabled: false });
       expect(w.get('[data-testid="module-name"]').text()).toContain('名稱必須有英文');
       expect(notify).not.toHaveBeenCalledWith(duplicateHint);
       w.unmount();
@@ -819,44 +817,44 @@ describe('ModuleEditorPage', () => {
       w.unmount();
     });
 
-    it('分區：存完接著換圖示帶新分區；清掉的分區不會被帶回來；改回原值照樣送', async () => {
+    it('分區：清掉送 null，清掉後再清不重送；改回原值照樣送', async () => {
       const { w } = await mountStale();
       await type(input(w, 'module-section'), '銷售');
       w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
       await flushPromises();
-      expect(bodies()[1]).toEqual({ ...base, name: detail.name, section: { 'zh-TW': '銷售' }, icon: 'factory' });
       await type(input(w, 'module-section'), '');
-      await toggleTasks(w);
-      expect(bodies()[3]).toEqual({ ...base, name: detail.name, section: undefined, icon: 'factory', tasksEnabled: false });
+      await type(input(w, 'module-section'), ' ');
       await type(input(w, 'module-section'), 's');
-      expect(bodies()[4]!.section).toEqual({ 'zh-TW': 's' });
+      expect(bodies()).toEqual([{ section: { 'zh-TW': '銷售' } }, { icon: 'factory' }, { section: null }, { section: { 'zh-TW': 's' } }]);
       w.unmount();
     });
 
-    it('標題樣板與標題欄位：接著存別的設定帶新值；樣板改回原值照樣送', async () => {
+    it('標題樣板與標題欄位各送各的；清掉的樣板再清不重送、改回原值照樣送', async () => {
       const { w } = await mountStale({ ...detail, titleTemplate: '{5}' });
       const template = () => w.get('input[data-testid="title-template"]');
-      await template().setValue('{5}-{6}');
-      await template().trigger('change');
-      await flushPromises();
+      async function setTemplate(v: string) {
+        await template().setValue(v);
+        await template().trigger('change');
+        await flushPromises();
+      }
+      await setTemplate('{5}-{6}');
       const el = w.get('[data-testid="title-field"]').element;
       w.findAllComponents(quasar.QSelect).find((c) => c.element.contains(el))!.vm.$emit('update:modelValue', 6);
       await flushPromises();
-      await toggleTasks(w);
-      expect(bodies()[2]).toEqual({ ...base, name: detail.name, titleFieldId: 6, titleTemplate: '{5}-{6}', tasksEnabled: false });
-      await template().setValue('{5}');
-      await template().trigger('change');
-      await flushPromises();
-      expect(bodies().at(-1)!.titleTemplate).toBe('{5}');
+      await setTemplate('');
+      await setTemplate(' ');
+      await setTemplate('{5}');
+      expect(bodies()).toEqual([{ titleTemplate: '{5}-{6}' }, { titleFieldId: 6 }, { titleTemplate: null }, { titleTemplate: '{5}' }]);
       w.unmount();
     });
 
-    it('重抓回來後以伺服器的值為準，不拿自己存過的舊值蓋掉別處的修改', async () => {
+    it('重抓回來後以伺服器的值判斷有沒有變，別的存檔不帶舊值', async () => {
       const { w } = await mountStale();
       api.getModule.mockResolvedValue({ ...detail, name: { 'zh-TW': '別人改的' } });
       await type(input(w, 'module-name'), '我改的');
       await toggleTasks(w);
-      expect(bodies()[1]!.name).toEqual({ 'zh-TW': '別人改的' });
+      expect(bodies()[1]).toEqual({ tasksEnabled: false });
+      expect((input(w, 'module-name').element as HTMLInputElement).value).toBe('別人改的');
       w.unmount();
     });
   });
@@ -887,10 +885,10 @@ describe('ModuleEditorPage', () => {
       const promise = new Promise<T>((r, j) => { resolve = r; reject = j; });
       return { promise, resolve, reject };
     }
-    const nameRejected = { status: 400, errors: { Name: ['名稱必須有英文'] } };
+    const nameRejected = { status: 400, errors: { name: ['名稱必須有英文'] } };
     const duplicateHint = (message: unknown = expect.any(String)) =>
       expect.objectContaining({ message, attrs: { 'data-testid': 'module-name-duplicate-hint' } });
-    const bodies = () => api.updateModule.mock.calls.map((c) => c[1]);
+    const bodies = () => api.patchModule.mock.calls.map((c) => c[1]);
 
     it('重抓回來時還沒離開欄位的輸入保留，離開後一起送出', async () => {
       api.getModules.mockResolvedValue([]);
@@ -929,7 +927,7 @@ describe('ModuleEditorPage', () => {
       const w = await mountPage();
       const notify = vi.spyOn(w.vm.$q, 'notify');
       await type(zh(w), '出貨單');
-      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(api.patchModule).toHaveBeenCalledTimes(1);
       expect(notify).not.toHaveBeenCalled();
       list.resolve(others as never);
       await flushPromises();
@@ -955,7 +953,7 @@ describe('ModuleEditorPage', () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
       const first = deferred<never>();
-      api.updateModule.mockReturnValueOnce(first.promise);
+      api.patchModule.mockReturnValueOnce(first.promise);
       await type(zh(w), '甲');
       await type(zh(w), '乙');
       first.reject(nameRejected);
@@ -995,7 +993,7 @@ describe('ModuleEditorPage', () => {
     it('改名被擋後，別的存檔引發重抓不吃掉打過的名稱', async () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
-      api.updateModule.mockRejectedValueOnce(nameRejected);
+      api.patchModule.mockRejectedValueOnce(nameRejected);
       await type(zh(w), '被擋的名字');
       api.getModule.mockResolvedValue({ ...detail, icon: 'factory' });
       w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
@@ -1012,19 +1010,18 @@ describe('ModuleEditorPage', () => {
       const w = await mountPage(detail, true, true, true, '/m/m', { client });
       const notify = vi.spyOn(w.vm.$q, 'notify');
       await type(zh(w), '出貨單');
-      expect(api.updateModule).toHaveBeenCalledTimes(1);
+      expect(api.patchModule).toHaveBeenCalledTimes(1);
       list.resolve(others as never);
       await flushPromises();
       expect(notify).toHaveBeenCalledWith(duplicateHint(zhTW.designer.duplicateName.replace('{name}', '出貨單')));
       w.unmount();
     });
 
-    // 離頁再進來、跨瀏覽器分頁的並行存檔仍可能互相覆蓋：本頁只在元件內排隊，見 #162
     async function queueTwoThenLeave() {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
       const slow = deferred<never>();
-      api.updateModule.mockReturnValueOnce(slow.promise);
+      api.patchModule.mockReturnValueOnce(slow.promise);
       w.getComponent(IconSelect).vm.$emit('update:modelValue', 'factory');
       await flushPromises();
       await type(zh(w), '排隊中');
@@ -1052,13 +1049,131 @@ describe('ModuleEditorPage', () => {
       api.getModules.mockResolvedValue([]);
       const w = await mountPage();
       const slow = deferred<never>();
-      api.updateModule.mockReturnValueOnce(slow.promise);
+      api.patchModule.mockReturnValueOnce(slow.promise);
       const notify = vi.spyOn(w.vm.$q, 'notify');
       await type(zh(w), '甲');
       w.unmount();
       slow.reject(nameRejected);
       await flushPromises();
       expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'negative', message: '名稱必須有英文' }));
+    });
+  });
+
+  describe('離頁重入與逾時（#162）', () => {
+    const zh = (w: Awaited<ReturnType<typeof mountPage>>) => w.get('[data-testid="module-name"] [data-testid="i18n-zh-TW"] input');
+    async function type(w: Awaited<ReturnType<typeof mountPage>>, v: string) {
+      await zh(w).setValue(v);
+      await flushPromises();
+    }
+    function deferred() {
+      let resolve!: () => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise<never>((r, j) => { resolve = () => r(undefined as never); reject = j; });
+      return { promise, resolve, reject };
+    }
+    const bodies = () => api.patchModule.mock.calls.map((c) => c[1]);
+    const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const timedOut = { status: 0, code: 'timeout', message: zhTW.common.networkError };
+    const uncertain = {
+      type: 'warning', message: zhTW.designer.saveUncertain, multiLine: true, attrs: { 'data-testid': 'module-save-uncertain' },
+    };
+
+    // MSC-08
+    it('離頁再進來：新頁面的存檔排在舊頁面還沒送完的後面', async () => {
+      api.getModules.mockResolvedValue([]);
+      const client = newClient();
+      const old = await mountPage(detail, true, true, true, '/m/m', { client });
+      const slow = deferred();
+      api.patchModule.mockReturnValueOnce(slow.promise);
+      await type(old, '甲');
+      old.unmount();
+      const again = await mountPage(detail, true, true, true, '/m/m', { client });
+      api.patchModule.mockClear();
+      await type(again, '乙');
+      expect(api.patchModule).not.toHaveBeenCalled();
+      slow.resolve();
+      await flushPromises();
+      expect(bodies()).toEqual([{ name: { 'zh-TW': '乙' } }]);
+      again.unmount();
+    });
+
+    it('不同模組不互相排隊', async () => {
+      api.getModules.mockResolvedValue([]);
+      const client = newClient();
+      const first = await mountPage(detail, true, true, true, '/m/m', { client });
+      api.patchModule.mockReturnValueOnce(deferred().promise);
+      await type(first, '甲');
+      first.unmount();
+      const other = await mountPage({ ...detail, key: 'n' }, true, true, true, '/m/n', { client });
+      api.patchModule.mockClear();
+      await type(other, '乙');
+      expect(api.patchModule).toHaveBeenCalledWith('n', { name: { 'zh-TW': '乙' } });
+      other.unmount();
+    });
+
+    // MSC-09
+    it('存檔逾時：通知不確定是否存好、重抓一次、放行下一筆，名稱草稿保留且離開欄位會重送', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      const slow = deferred();
+      api.patchModule.mockReturnValueOnce(slow.promise);
+      await type(w, '甲');
+      w.getComponent(IconSelect).vm.$emit('update:modelValue', 'settings');
+      await flushPromises();
+      expect(bodies()).toEqual([{ name: { 'zh-TW': '甲' } }]);
+      expect(notify).not.toHaveBeenCalled();
+      api.patchModule.mockReturnValueOnce(deferred().promise); // 圖示的請求停在送出中，才數得出逾時造成的那次重抓
+      api.getModule.mockClear();
+      slow.reject(timedOut);
+      await flushPromises();
+      expect(notify).toHaveBeenCalledTimes(1); // 只有這一則，不另跳網路失敗
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining(uncertain));
+      expect(api.getModule).toHaveBeenCalledTimes(1);
+      expect(bodies()).toEqual([{ name: { 'zh-TW': '甲' } }, { icon: 'settings' }]);
+      expect((zh(w).element as HTMLInputElement).value).toBe('甲');
+      w.unmount();
+    });
+
+    it('名稱逾時後再離開欄位：伺服器沒有這個值就重送', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      api.patchModule.mockRejectedValueOnce(timedOut);
+      await type(w, '甲');
+      await zh(w).trigger('change');
+      await flushPromises();
+      expect(bodies()).toEqual([{ name: { 'zh-TW': '甲' } }, { name: { 'zh-TW': '甲' } }]);
+      w.unmount();
+    });
+
+    it('分區與標題樣板逾時：重抓後草稿回到伺服器的值', async () => {
+      const w = await mountPage();
+      const section = () => w.get('[data-testid="module-section"] [data-testid="i18n-zh-TW"] input');
+      const template = () => w.get('input[data-testid="title-template"]');
+      api.patchModule.mockRejectedValue(timedOut);
+      await section().setValue('銷售');
+      await section().trigger('change');
+      await flushPromises();
+      expect((section().element as HTMLInputElement).value).toBe('s');
+      await template().setValue('{5}');
+      await template().trigger('change');
+      await flushPromises();
+      expect((template().element as HTMLInputElement).value).toBe('');
+      w.unmount();
+    });
+
+    it('離頁後才逾時：照樣通知，不另跳網路失敗', async () => {
+      api.getModules.mockResolvedValue([]);
+      const w = await mountPage();
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      const slow = deferred();
+      api.patchModule.mockReturnValueOnce(slow.promise);
+      await type(w, '甲');
+      w.unmount();
+      slow.reject(timedOut);
+      await flushPromises();
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining(uncertain));
     });
   });
 
