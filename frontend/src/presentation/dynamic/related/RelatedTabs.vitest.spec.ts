@@ -206,6 +206,24 @@ describe('RelatedTabs', () => {
     expect(w.find('[data-testid="related-pagination"]').exists()).toBe(true);
   });
 
+  // 複審必修：換頁還沒回來就換關聯，TanStack 會直接沿用前一個 placeholder，不再比對關聯
+  it.each([
+    ['another field of the same source module', async (w: Awaited<ReturnType<typeof mountTabs>>) => w.get('[data-testid="related-tab-2"]').trigger('click')],
+    ['another record', async (w: Awaited<ReturnType<typeof mountTabs>>) => w.setProps({ recordId: 8 })],
+  ])('paging then switching to %s before the page arrives shows neither the previous rows nor their total', async (_label, switchTo) => {
+    api.related.mockResolvedValue([tab(1, false), { ...tab(2, false), moduleKey: 'src1' }]);
+    api.relatedPaged.mockResolvedValue(paged([rec(1)], 25));
+    const w = await mountTabs();
+    api.relatedPaged.mockReturnValue(new Promise(() => {}));
+    await w.findAll('.q-pagination button').find((b) => b.text() === '2')!.trigger('click');
+    await flushPromises();
+    expect(w.findAll('[data-testid="related-row"]')).toHaveLength(1);
+    await switchTo(w);
+    await flushPromises();
+    expect(w.find('[data-testid="related-row"]').exists()).toBe(false);
+    expect(w.find('[data-testid="related-pagination"]').exists()).toBe(false);
+  });
+
   it('numbers are right aligned and the autonumber title uses the code font', async () => {
     api.related.mockResolvedValue([tab(1, true)]);
     useSchema([field(10, 'subject', '單號', { type: 'autonumber' }), field(21, 'qty', '數量', { type: 'integer' })]);
