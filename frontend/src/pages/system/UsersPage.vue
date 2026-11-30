@@ -266,9 +266,10 @@ function runSetActive(u: AdminUser, active: boolean) {
           data-testid="user-filter-department"
         />
       </div>
+      <!-- 表格儲存格與表頭可換行（#177：英文群組名、部門路徑很長，1366 寬要橫捲）；帳號不拆行 -->
       <q-table
         flat bordered row-key="userId" :rows="rows" :columns="columns" :loading="users.isFetching.value"
-        :rows-per-page-options="[0]" hide-pagination :no-data-label="t('dynamic.noData')" :grid="$q.screen.lt.md"
+        :rows-per-page-options="[0]" hide-pagination :no-data-label="t('dynamic.noData')" :grid="$q.screen.lt.md" wrap-cells
       >
         <template #body="{ row, cols }">
           <q-tr
@@ -279,13 +280,13 @@ function runSetActive(u: AdminUser, active: boolean) {
               <q-td v-if="c.name === 'actions'" :align="c.align" :class="c.classes" @click.stop>
                 <RowActionMenu :testid="`user-more-${row.userId}`" :actions="rowActions(row)" />
               </q-td>
-              <q-td v-else-if="c.name === 'systemPrivileges'" :align="c.align" style="white-space: normal" :data-testid="`user-sp-${row.userId}`">
+              <q-td v-else-if="c.name === 'systemPrivileges'" :align="c.align" :data-testid="`user-sp-${row.userId}`">
                 <q-badge v-for="tag in sysTags(row)" :key="tag" outline color="primary" class="q-mr-xs" :label="tag" />
               </q-td>
-              <q-td v-else-if="c.name === 'email'" :align="c.align" style="overflow-wrap: anywhere">
+              <q-td v-else-if="c.name === 'email'" :align="c.align" style="overflow-wrap: anywhere; min-width: 10em">
                 {{ c.value }}<q-badge v-if="row.email && !row.emailVerified" outline color="warning" class="q-ml-xs" :label="t('users.emailUnverified')" />
               </q-td>
-              <q-td v-else :align="c.align">{{ c.value }}</q-td>
+              <q-td v-else :align="c.align" :style="c.name === 'userId' ? 'white-space: nowrap' : undefined">{{ c.value }}</q-td>
             </template>
           </q-tr>
         </template>
