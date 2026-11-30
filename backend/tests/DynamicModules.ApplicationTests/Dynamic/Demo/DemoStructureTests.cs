@@ -63,7 +63,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         var app = await db.Set<App>().AsNoTracking().SingleAsync(a => a.Key == DemoCatalog.QualityInspectionAppId);
         app.Kind.Should().Be(AppKind.Template);
         DemoCatalog.AppIds.Should().ContainInOrder(DemoCatalog.CrmAppId, DemoCatalog.SalesAppId, DemoCatalog.ProductionAppId, DemoCatalog.InventoryAppId,
-            DemoCatalog.QualityInspectionAppId);   // 排在客戶開發、銷售、生產、進銷存之後
+            DemoCatalog.QualityInspectionAppId);   // 排在客戶開發、銷售、生產、採購、庫存之後
         var groups = await GroupIds();
         foreach (var key in new[] { "qc-item", "qc-inspection" })
             (await Permissions(key)).Groups.Single(g => g.GroupId == groups["qa"]).Privileges.Add.Should().BeTrue($"{key}：套件的 qa 群組對應到 Demo 的 qa");
@@ -106,7 +106,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
 
     /// <summary>
     /// U21 與 §11.2 pkg1b、pkg1d2 的示範路徑：CRM 有新版，預覽列出各分類與往來對象的主檔段；銷售有新版，可勾的只有列印範本「報價單」（pb2 從客戶開發搬過來），另列出 Demo 改過的業務訂單範圍（只有客戶改）；
-    /// 進銷存自己已是最新、只有主檔段。
+    /// 庫存自己已是最新、只有主檔段。
     /// </summary>
     [Fact]
     public async Task Generate_CrmPreview_ShowsEveryDemoCategory_AndInventoryOnlyHasTheMaster()
@@ -150,7 +150,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         ShouldListOnlyThePartnerLabel(sales);
 
         var inventory = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.InventoryAppId, new UpgradeBody(null, null)))).Data!;
-        inventory.Items.Should().BeEmpty("進銷存照目錄版開啟，自己已是最新");
+        inventory.Items.Should().BeEmpty("庫存照目錄版開啟，自己已是最新");
         inventory.FromVersion.Should().Be(inventory.ToVersion);
         inventory.CanApply.Should().BeTrue();
         ShouldListOnlyThePartnerLabel(inventory);

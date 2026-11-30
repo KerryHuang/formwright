@@ -61,7 +61,7 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         static string[] Nos(DemoPlan plan) => [.. Of(plan, MasterScenario.ItemModule).Select(i => (string)i.Facts["no"]!)];
 
         var mes = PlanFor(DemoCatalog.ProductionAppId);
-        Nos(mes).Should().Contain(["SH-01", "BR-09", "RM-003"]).And.NotContain(["RM-001", "FG-101", "SV-001"], "沒開進銷存與 CRM 就不建它們的原料、成品與服務");
+        Nos(mes).Should().Contain(["SH-01", "BR-09", "RM-003"]).And.NotContain(["RM-001", "FG-101", "SV-001"], "沒開庫存與 CRM 就不建它們的原料、成品與服務");
         Of(mes, MasterScenario.StyleModule).Should().BeEmpty("沒有任何品項屬於款式");
 
         var crm = PlanFor(DemoCatalog.CrmAppId);
@@ -126,11 +126,11 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         Of(all, DemoCatalog.InventoryAppId).Where(p => (string)p.Facts["role"]! == "supplier").Select(p => (string)p.Facts["owner"]!)
             .Should().OnlyContain(o => o == "buyer01");
 
-        Of(all, DemoCatalog.InventoryAppId).Single(p => (string)p.Facts["name"]! == "恆久工業").Facts["owner"].Should().Be("ops01", "只有進銷存用的客戶由進銷存主管負責");
+        Of(all, DemoCatalog.InventoryAppId).Single(p => (string)p.Facts["name"]! == "恆久工業").Facts["owner"].Should().Be("ops01", "只有庫存用的客戶由庫存主管負責");
 
         var onlyInventory = Of(PlanFor(DemoCatalog.InventoryAppId), DemoCatalog.InventoryAppId);
         onlyInventory.Where(p => (string)p.Facts["role"]! == "customer").Select(p => (string)p.Facts["owner"]!)
-            .Should().HaveCount(5).And.OnlyContain(o => o == "ops01", "只開進銷存時客戶的負責人是進銷存主管，不是採購人員");
+            .Should().HaveCount(5).And.OnlyContain(o => o == "ops01", "只開庫存時客戶的負責人是庫存主管，不是採購人員");
     }
 
     [Fact]
@@ -150,16 +150,16 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         var role = await fx.Key(partner, "角色");
         var industry = await fx.Key(partner, "產業");
         var partners = await fx.Records(partner);
-        partners.Should().HaveCount(20, "共 18 家（CRM 十家，其中四家兼 MES 與進銷存客戶；MES 另四家、進銷存另三家供應商與一家客戶），加上兩筆由潛在客戶轉出的客戶");
+        partners.Should().HaveCount(20, "共 18 家（CRM 十家，其中四家兼 MES 與庫存客戶；MES 另四家、採購與庫存另三家供應商、庫存另一家客戶），加上兩筆由潛在客戶轉出的客戶");
         var customer = await fx.Opt(partner, "角色", "客戶");
         var both = await fx.Opt(partner, "角色", "客戶與供應商");
         var supplier = await fx.Opt(partner, "角色", "供應商");
         partners.Select(p => DemoGeneratedFixture.Text(p, role)).Should().OnlyContain(r => r == customer || r == both || r == supplier);
-        partners.Count(p => DemoGeneratedFixture.Text(p, role) == supplier).Should().Be(3, "只有進銷存需要供應商");
+        partners.Count(p => DemoGeneratedFixture.Text(p, role) == supplier).Should().Be(3, "只有採購與庫存需要供應商");
         partners.Count(p => DemoGeneratedFixture.Text(p, industry) is not null).Should().BeGreaterThanOrEqualTo(10, "CRM 補上產業");
 
         var contacts = await fx.Records(contact);
-        contacts.Should().HaveCount(20, "CRM 十位、進銷存八位，加銷售示範分支的王雅婷、李家豪");
+        contacts.Should().HaveCount(20, "CRM 十位、採購八位，加銷售示範分支的王雅婷、李家豪");
         var rows = new List<int>();
         foreach (var c in contacts)
         {

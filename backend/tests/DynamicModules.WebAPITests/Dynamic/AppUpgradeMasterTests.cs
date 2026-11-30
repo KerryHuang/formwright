@@ -90,7 +90,7 @@ public class AppUpgradeMasterTests
 
     /// <summary>
     /// A46、A70（T55）：CRM 自己沒有新版、往來對象有新版。預覽只有 masters、可以套；套用後主檔版號與基準換新、沒勾的記進略過，
-    /// CRM 的版號與基準不變，進銷存的更新頁不再列往來對象；稽核兩筆 app.upgrade 同一個請求。
+    /// CRM 的版號與基準不變，庫存的更新頁不再列往來對象；稽核兩筆 app.upgrade 同一個請求。
     /// </summary>
     [Fact]
     public async Task OnlyTheMasterHasANewVersion_AppliesTheMasterAlone_A46_A70()
@@ -126,7 +126,7 @@ public class AppUpgradeMasterTests
         rig.Db(db => db.Set<AppBaseline>().Single(b => b.AppId == db.Set<App>().Single(a => a.Key == "crm").Id).PackageJson).Should().Be(crmBaseline);
 
         var inventory = await rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/inventory/upgrade/preview", new { });
-        inventory.StatusCode.Should().Be(HttpStatusCode.Conflict, "主檔已前進，進銷存的更新頁不再列往來對象");
+        inventory.StatusCode.Should().Be(HttpStatusCode.Conflict, "主檔已前進，庫存的更新頁不再列往來對象");
 
         var audits = rig.Db(db => db.Set<AuditLogEntry>().Where(a => a.Action == "app.upgrade").ToList());
         audits.Should().HaveCount(2);
@@ -188,7 +188,7 @@ public class AppUpgradeMasterTests
     }
 
     /// <summary>
-    /// A3b：CRM 與進銷存的更新頁都列出往來對象；甲在進銷存頁套了主檔，乙用 CRM 頁的舊 token 套用 → 409 upgradeStale，主檔沒被再改。
+    /// A3b：CRM 與庫存的更新頁都列出往來對象；甲在庫存頁套了主檔，乙用 CRM 頁的舊 token 套用 → 409 upgradeStale，主檔沒被再改。
     /// </summary>
     [Fact]
     public async Task MasterAppliedFromAnotherApp_OldTokenIsStale_A3b()

@@ -352,7 +352,7 @@ WebAPITests.Dynamic.Mcp.McpWriteParityTests	3
 WebAPITests.Dynamic.Mcp.McpWriteToolsApiTests	10
 WebAPITests.Dynamic.MesAppTests	164
 WebAPITests.Dynamic.MesFlowTests	139
-WebAPITests.Dynamic.IntegrationEventLifecycleTests	307
+WebAPITests.Dynamic.IntegrationEventLifecycleTests	56
 WebAPITests.Dynamic.ModulesApiTests	3
 WebAPITests.Dynamic.NameI18nApiTests	11
 WebAPITests.Dynamic.NotificationsApiTests	2

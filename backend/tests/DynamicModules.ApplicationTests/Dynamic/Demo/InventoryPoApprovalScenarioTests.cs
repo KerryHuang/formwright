@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
 /// <summary>
-/// Demo 的進銷存採購單（簽核 a5c）：草稿 → 已確認 由套件宣告成需簽核，9 張採購單一律經送簽確認；
+/// Demo 的採購單（簽核 a5c）：草稿 → 已確認 由套件宣告成需簽核，採購劇本的 9 張採購單一律經送簽確認（出貨情境另建 2 張走查用，見 ShipmentScenario）；
 /// 未稅小計 10,000 以上一關（ops01）、100,000 以上兩關（ops01、manager01）、不到門檻送出即確認，另有一張大額停在第二關。
 /// </summary>
 [Collection(DemoGeneratedCollection.Name)]
@@ -153,7 +153,7 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         inbox.IsSuccess.Should().BeTrue(inbox.Message);
         ((PagedResponse<ApprovalInboxItem>)inbox.Data!).Items.Should().Contain(i => i.RecordId == pending.Record.Id, "manager01 的簽核中心有這一張待簽");
 
-        // manager01 不在任何進銷存群組：靠待簽任務的臨時讀取打開單據，看得到含稅總計（金額軸一併開放）
+        // manager01 不在任何採購群組：靠待簽任務的臨時讀取打開單據，看得到含稅總計（金額軸一併開放）
         var read = await fx.As("manager01", new GetRecordRequest(pending.Record.Id));
         read.IsSuccess.Should().BeTrue(read.Message);
         var detail = (DynamicRecordResponse)read.Data!;
@@ -168,7 +168,7 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         var pending = pos.Single(p => p.Total >= LargeFrom && p.Status == "草稿" && instances.Any(i => i.Instance.RecordId == p.Record.Id && i.Instance.Status == ApprovalInstanceStatus.Pending));
         var done = pos.First(p => p.Total >= LargeFrom && p.Status == "已確認");
 
-        // manager01 沒有任何進銷存模組權限：待簽期間靠臨時讀取列印採購單範本
+        // manager01 沒有任何採購模組權限：待簽期間靠臨時讀取列印採購單範本
         var printed = await fx.As("manager01", new PrintRecordRequest(pending.Record.Id, "inv-po-sheet", "zh-TW"));
         printed.IsSuccess.Should().BeTrue(printed.Message);
         ((PrintedDocument)printed.Data!).Html.Should().Contain("採購單").And.Contain("含稅總計");

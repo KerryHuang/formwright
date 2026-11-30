@@ -9,7 +9,7 @@ using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
-/// <summary>三個內建應用程式（客戶開發、生產、進銷存）彼此獨立：只開其中一個、兩個、三個都能用；關掉一個，其他的與既有資料不受影響。</summary>
+/// <summary>三個內建應用程式（客戶開發、生產、庫存）彼此獨立：只開其中一個、兩個、三個都能用；關掉一個，其他的與既有資料不受影響。</summary>
 public class AppCombinationTests : IDisposable
 {
     private const string Apps = Base + "/apps";
@@ -129,7 +129,7 @@ public class AppCombinationTests : IDisposable
 
         (await _admin.PostAsJsonAsync($"{Apps}/production/close", new { cascade = false })).EnsureSuccessStatusCode();
 
-        // 進銷存不受影響，MES 的模組唯讀
+        // 庫存不受影響，MES 的模組唯讀
         (await CreateItem("關閉後新增的品項")).StatusCode.Should().Be(HttpStatusCode.Created);
         (await Count(ItemModule)).Should().Be(2);
         var woKey = KeyOf(mes, "workorder");
@@ -157,7 +157,7 @@ public class AppCombinationTests : IDisposable
             }
         });
         equipment.StatusCode.Should().Be(HttpStatusCode.Created, await equipment.Content.ReadAsStringAsync());
-        // 品項主檔 MES 還在用、照常可寫；進銷存自己的模組唯讀
+        // 品項主檔 MES 還在用、照常可寫；庫存自己的模組唯讀
         (await CreateItem("MES 還在用的品項")).StatusCode.Should().Be(HttpStatusCode.Created);
         ((int)(await CreateWarehouse(inv, "WH-9", "不該成功")).StatusCode).Should().BeInRange(400, 499);
     }
