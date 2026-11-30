@@ -97,6 +97,48 @@ public class PermissionResolverTests
     private static Field Formula(long id, string expr, string resultType = "number") =>
         new() { Id = id, Type = FieldType.Formula, Status = FieldStatus.Active, Config = new FieldConfig { Formula = expr, ResultType = resultType } };
 
+    // ---- 彙總來源遮罩缺失時 fail closed（#165）----
+
+    private static Field CountAll(long id, long sourceFieldId = 90) => new()
+    {
+        Id = id, Type = FieldType.Rollup, Status = FieldStatus.Active,
+        Config = new FieldConfig { Rollup = new RollupConfig(sourceFieldId, RollupFunction.Count, null, null) }
+    };
+
+    [Fact]
+    public void Resolve_NoSourceMask_CountAllRollupAndDependentFormulaHidden()
+    {
+        var module = MakeModule(CountAll(1), Formula(2, "{1}+1"), new Field { Id = 3, Type = FieldType.Text, Status = FieldStatus.Active });
+
+        var r = PermissionResolver.Resolve(module, Inputs([1], [G(1, p => p.CanRead = true)]));
+
+        r.HiddenFieldIds.Should().BeEquivalentTo([1L, 2L], "沒有來源遮罩就不知道讀不讀得到來源，無條件筆數也不放行");
+    }
+
+    [Fact]
+    public void ResolveDetail_CountAllRollupOnDetail_Hidden()
+    {
+        var parent = MakeModule();
+        var child = new Module { Id = 2, ProgramCode = "DYN00008", Blocks = [new Block { Fields = [CountAll(1)] }] };
+        var inputs = Inputs([1], [G(1, p => p.CanRead = true)]);
+
+        PermissionResolver.ResolveDetail(parent, child, inputs, inputs).HiddenFieldIds.Should().Contain(1L);
+    }
+
+    [Fact]
+    public void Resolve_ReadableSourceMask_CountAllRollupStillVisible()
+    {
+        var module = MakeModule(CountAll(1), Formula(2, "{1}+1"));
+        var mask = new RollupSourceMask(
+            new Dictionary<(long, bool), IReadOnlySet<long>> { [(5, false)] = new HashSet<long>() },
+            new Dictionary<long, (long, bool)> { [1] = (5, false) },
+            new Dictionary<long, IReadOnlySet<long>?> { [1] = new HashSet<long>() },
+            new HashSet<(long, bool)>());
+
+        PermissionResolver.Resolve(module, Inputs([1], [G(1, p => p.CanRead = true)]), sources: mask)
+            .HiddenFieldIds.Should().BeEmpty("讀得到來源模組的無條件筆數照常顯示");
+    }
+
     [Fact]
     public void Resolve_FormulaWithHiddenInput_Hidden()
     {
