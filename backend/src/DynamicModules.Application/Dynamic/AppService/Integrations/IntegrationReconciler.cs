@@ -409,6 +409,7 @@ public class IntegrationReconciler(
                 if (old.Conversions.Contains(c.Code) && !allowCreate) return Why(MessageText.IntegrationConversionMissingRetry, c.Code);
                 var made = await sender.Send(new CreateConversionRequest(input), ct);
                 if (!made.IsSuccess) return $"轉換 {c.Code}：{Describe(made)}";
+                created.ConversionIds[c.Code] = ((ConversionResponse)made.Data!).Id;
             }
             else
             {
@@ -424,6 +425,7 @@ public class IntegrationReconciler(
                         new UpdateConversionRequest(c.Code, KeepsTolerance(ClearsSet(input), existing) with { Name = existing.NameI18n }), ct);
                     if (!enabled.IsSuccess) return $"轉換 {c.Code}：{Describe(enabled)}";
                 }
+                created.ConversionIds[c.Code] = existing.Id;
             }
             created.Conversions.Add(c.Code);
         }
@@ -711,6 +713,7 @@ public class IntegrationReconciler(
             ServiceResult r;
             if (existing is not null && old.Conversions.Contains(c.Code))
             {
+                next.ConversionIds[c.Code] = existing.Id;
                 if (dryRun || (!await ConversionConflictsAsync(existing, input, ct) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Conversions.Add(c.Code); continue; }
                 r = await sender.Send(
                     new UpdateConversionRequest(c.Code, KeepsTolerance(ClearsSet(input), existing) with { Active = existing.Active }), ct);
@@ -723,6 +726,7 @@ public class IntegrationReconciler(
                 var usable = row.Status == IntegrationStatus.Active;
                 r = await sender.Send(new CreateConversionRequest(input with { Active = usable && input.Active }), ct);
                 if (!usable && input.Active) suspended.Conversions.Add(c.Code);
+                if (r.IsSuccess) next.ConversionIds[c.Code] = ((ConversionResponse)r.Data!).Id;
             }
             if (!r.IsSuccess) return $"轉換 {c.Code}：{Describe(r)}";
             next.Conversions.Add(c.Code);

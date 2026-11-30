@@ -35,6 +35,12 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     public List<string> Checks { get; init; } = Checks ?? [];
     public List<string> Conversions { get; init; } = Conversions ?? [];
 
+    /// <summary>
+    /// 整合建立（或認領）的轉換代碼 → 轉換 id（#179 審查必修 1），比照 <see cref="IntegrationFieldItem.FieldId"/>：
+    /// 刪除擁有者時以 id 認所有權，客戶刪掉整合轉換後用同一個代號自建的不會被當成整合的。沒有這個鍵的舊資料一律不認（照一般轉換擋）。
+    /// </summary>
+    public Dictionary<string, long> ConversionIds { get; init; } = [];
+
     /// <summary>整合自己停用（Suspended、Disabled）當下原本啟用的事件、檢查與轉換；恢復時只還原這些，客戶自己停用的不被打開（設計 §4、pb1 D-14）。</summary>
     public IntegrationSuspendedItems? SuspendedActive { get; init; }
 

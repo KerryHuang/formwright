@@ -93,9 +93,11 @@ public class DeleteAppHandler(
         // 先提交：之後的模組清除在清除許可內 SaveChanges，只准刪除，待寫入的欄位權限會被拒
         await uow.CommitAsync(ct);
         foreach (var id in moduleIds) await remover.RemoveAsync(id, ct);
-        // 整合宣告的轉換跟著擁有者移除（#179）：碰到成員模組的已由 ModuleRemover 移除，只掛在其他模組之間的在這裡補刪
-        foreach (var key in inventory.OwnedConversionKeys)
-            if (await conversions.GetByKeyAsync(key, ct) is { } conversion) conversions.Remove(conversion);
+        // 整合建立的轉換跟著擁有者移除（#179）：碰到成員模組的已由 ModuleRemover 移除，只掛在其他模組之間的在這裡補刪；
+        // 以盤點時認定的 id 刪，同代號的其他轉換不碰（審查必修 1）
+        if (inventory.OwnedConversionIds.Count > 0)
+            foreach (var conversion in (await conversions.ListAsync(ct)).Where(c => inventory.OwnedConversionIds.Contains(c.Id)))
+                conversions.Remove(conversion);
         await uow.CommitAsync(ct);
         await integrations.ReconcileAsync(ct);
 

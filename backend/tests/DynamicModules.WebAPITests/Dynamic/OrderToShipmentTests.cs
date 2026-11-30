@@ -502,4 +502,39 @@ public class OrderToShipmentTests : IDisposable
         preview.GetProperty("canDelete").GetBoolean().Should().BeFalse();
         BlockerKinds(preview).Should().Contain("appDependent", preview.ToString());
     }
+
+    /// <summary>
+    /// #179 審查必修 1：整合轉換被刪掉、客戶在其他模組之間用同一個代號自建轉換後，刪除擁有者不能把客戶的轉換當成整合的刪掉，
+    /// 也不能拿它豁免阻擋（所有權看實體，不只看代號）。
+    /// </summary>
+    [Fact]
+    public async Task DeleteOwner_AfterIntegrationConversionRecreatedWithSameKey_KeepsCustomerConversion_179()
+    {
+        await _sales.OpenAsync("sales");
+        await InventoryRig.OpenAsync(_admin, purchase: false);
+        (await _admin.PostAsJsonAsync($"{Base}/apps/inventory/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var removed = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
+        removed.IsSuccessStatusCode.Should().BeTrue(await removed.Content.ReadAsStringAsync());
+        ConversionCount(Conversion).Should().Be(0);
+        using (var scope = _app.Services.CreateScope())
+        {
+            // 客戶在銷售的報價與訂單之間自建同代號的轉換（直接寫資料庫，只為重現代號相同）
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var quote = db.Set<Module>().Single(m => m.Key == R.Quote).Id;
+            var order = db.Set<Module>().Single(m => m.Key == R.Order).Id;
+            db.Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().Add(new DynamicModules.Domain.Entities.Dynamic.Conversion
+            {
+                Key = Conversion, NameI18n = new DynamicModules.Domain.ValueObjects.I18nText([KeyValuePair.Create("zh-TW", "客戶自建")]),
+                SourceModuleId = quote, TargetModuleId = order
+            });
+            db.SaveChanges();
+        }
+
+        var preview = await DeletePreviewAsync("inventory");
+        preview.GetProperty("canDelete").GetBoolean().Should().BeTrue(preview.ToString());
+        var deleted = await _admin.DeleteAsync($"{Base}/apps/inventory?purged={preview.GetProperty("purgedTotal").GetInt32()}");
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+
+        ConversionCount(Conversion).Should().Be(1, "客戶自建的同代號轉換不屬於整合，不能被刪");
+    }
 }
