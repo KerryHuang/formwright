@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 /// 每個任務都由負責人自己建立（不產生「指派給你」通知）；到期日相對 plan.Today，建立與後續變更都在昨天上班時間內。
 /// 「整理樣品櫃」建立後清空負責人，留下「未指派、建立者是部屬」的情況；「確認標準軸承庫存」掛在庫存的倉庫記錄（主倉）上，
 /// 業務主管讀不到那個模組，示範「相關記錄（無權限查看）」。
-/// 業務主管另建兩個看板：「業務部負載」（依負責人、不分享）與「業務部任務」（依狀態、分享給業務部）。
+/// 業務主管另建兩個看板：「業務部負載」（依負責人、不分享）與「業務部任務」（依狀態、分享給業務部），以及一張存檔甘特圖「業務部時程」（依負責人、分享給業務部）。
 /// </summary>
 public sealed class TaskBoardScenario : IDemoScenario
 {
@@ -84,6 +84,7 @@ public sealed class TaskBoardScenario : IDemoScenario
         }
 
         PlanBoards(plan, Next);
+        PlanGantt(plan, Next);
     }
 
     private static readonly string[] SalesPeople = ["sales01", "sales02", "sales03"];
@@ -110,14 +111,33 @@ public sealed class TaskBoardScenario : IDemoScenario
             if (r.IsCreated) board.Id = ((TaskViewDetail)r.Data!).Id;
             return r;
         });
-        plan.Run(next(), "manager01", "看板 業務部任務 分享給業務部", async (ctx, ct) =>
+        plan.Run(next(), "manager01", "看板 業務部任務 分享給業務部", (ctx, ct) => ShareWithSales(ctx, board, ct));
+    }
+
+    private static void PlanGantt(DemoPlan plan, Func<DateTime> next)
+    {
+        var gantt = new Holder();
+        plan.Run(next(), "manager01", "甘特圖 業務部時程 建立", async (ctx, ct) =>
         {
-            var targets = (TaskViewShareTargets)(await ctx.Sender.Send(new GetTaskViewShareTargetsRequest(), ct)).Data!;
-            var department = targets.Departments.FirstOrDefault(d => d.Name.Resolve("zh-TW") == SalesDepartment);
-            if (department is null) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["department"] = [$"找不到部門「{SalesDepartment}」"] });
-            return await ctx.Sender.Send(new SetTaskViewSharesRequest(board.Id,
-                [new TaskViewShareInput("department", department.Id.ToString(CultureInfo.InvariantCulture))]), ct);
+            var r = await ctx.Sender.Send(new CreateTaskViewRequest("gantt", DemoText.Of("業務部時程", "Sales team schedule", "กำหนดการฝ่ายขาย", "Lịch trình phòng Kinh doanh"),
+                JsonSerializer.SerializeToElement(new
+                {
+                    version = 1, groupBy = "assignee", scope = "visible", scale = "week",
+                    filters = new { assigneeUserIds = SalesPeople, statuses = new[] { "todo", "inProgress", "done" } }
+                })), ct);
+            if (r.IsCreated) gantt.Id = ((TaskViewDetail)r.Data!).Id;
+            return r;
         });
+        plan.Run(next(), "manager01", "甘特圖 業務部時程 分享給業務部", (ctx, ct) => ShareWithSales(ctx, gantt, ct));
+    }
+
+    private static async Task<ServiceResult> ShareWithSales(DemoContext ctx, Holder view, CancellationToken ct)
+    {
+        var targets = (TaskViewShareTargets)(await ctx.Sender.Send(new GetTaskViewShareTargetsRequest(), ct)).Data!;
+        var department = targets.Departments.FirstOrDefault(d => d.Name.Resolve("zh-TW") == SalesDepartment);
+        if (department is null) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["department"] = [$"找不到部門「{SalesDepartment}」"] });
+        return await ctx.Sender.Send(new SetTaskViewSharesRequest(view.Id,
+            [new TaskViewShareInput("department", department.Id.ToString(CultureInfo.InvariantCulture))]), ct);
     }
 
     /// <summary>步驟之間傳遞建立後才知道的任務 Id。</summary>

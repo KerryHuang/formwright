@@ -175,4 +175,21 @@ public class TaskBoardScenarioTests(DemoGeneratedFixture fx)
         titles.Should().NotContain(Expected.Where(e => e.Owner is "sales02" or "sales03").Select(e => e.Title).Append("整理樣品櫃"));
         cards.Should().OnlyContain(c => c.AssigneeUserId == "sales01" || c.AssigneeUserId == "sales02" || c.AssigneeUserId == "sales03");
     }
+
+    [Fact]
+    public async Task Manager01_HasSavedGantt_SharedToSalesDepartment()
+    {
+        fx.Generated();
+        async Task<TaskViewListResponse> Gantts(string user) => (TaskViewListResponse)(await fx.As(user, new GetTaskViewsRequest("gantt"))).Data!;
+
+        var mine = (await Gantts("manager01")).Mine.Should().ContainSingle().Subject;
+        mine.Name.Resolve("zh-TW").Should().Be("業務部時程");
+        var detail = await DetailOf("manager01", mine.Id);
+        detail.Config.GetProperty("groupBy").GetString().Should().Be("assignee");
+        detail.Shares.Should().ContainSingle().Which.NameI18n!.Resolve("zh-TW").Should().Be("業務部");
+        var shared = await Gantts("sales01");
+        shared.Mine.Should().BeEmpty();
+        shared.Shared.Should().ContainSingle(v => v.Id == mine.Id).Which.OwnerUserId.Should().Be("manager01");
+        (await Gantts("floor01")).Shared.Should().BeEmpty("只分享給業務部");
+    }
 }
