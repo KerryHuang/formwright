@@ -1,0 +1,20 @@
+{
+  "ModulePatchNotObject": {
+    "zh-TW": "請求內容必須是物件",
+    "en-US": "The request body must be an object",
+    "th": "เนื้อหาคำขอต้องเป็นออบเจกต์",
+    "vi": "Nội dung yêu cầu phải là một đối tượng"
+  },
+  "ModulePatchUnknownKey": {
+    "zh-TW": "不認得的設定：{0}",
+    "en-US": "Unknown setting: {0}",
+    "th": "ไม่รู้จักการตั้งค่า: {0}",
+    "vi": "Không nhận ra cài đặt: {0}"
+  },
+  "ModulePatchBadType": {
+    "zh-TW": "{0} 的格式不正確",
+    "en-US": "The format of {0} is not valid",
+    "th": "รูปแบบของ {0} ไม่ถูกต้อง",
+    "vi": "Định dạng của {0} không hợp lệ"
+  }
+}
