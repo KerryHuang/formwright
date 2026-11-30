@@ -61,6 +61,7 @@ public class AppSchemaTests
     [InlineData(13, "null", true)]   // 同 lines.where：顯式 null 視同沒寫
     [InlineData(13, "5", false)]
     [InlineData(13, "0", false)]
+    [InlineData(12, "5", false)]
     [InlineData(14, "101", false)]
     [InlineData(14, "-1", false)]
     public void AppSchema_TolerancePercent_AgreesWithServer(int format, string? percent, bool valid)
@@ -78,6 +79,13 @@ public class AppSchemaTests
     [InlineData(true)]
     public void AppSchema_TolerancePercent_ThreeDecimals_OnlyServerRejects(bool integration) =>
         Judge(integration, 14, "2.555").Should().Be((true, false));
+
+    /// <summary>已知差異（#185）：後端的 JSON 讀取器整份套件都收「字串寫的數字」，schema 只收數字（照正規寫法提示）。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AppSchema_TolerancePercent_NumberAsString_OnlySchemaRejects(bool integration) =>
+        Judge(integration, 14, "\"5\"").Should().Be((false, true));
 
     /// <summary>會寫進檔案的屬性：可設定的公開屬性（IsMaster 這類計算屬性不序列化）。</summary>
     private static IEnumerable<string> Properties(Type type) =>
