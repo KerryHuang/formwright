@@ -89,6 +89,30 @@ public class AppUpgradeCompareTests : IDisposable
     }
 
     [Fact]
+    public async Task RequiredRuleMessage_UntidyInPackage_SameVersionHasNoDifferences()
+    {
+        // #181：存檔會去前後空白、去空語系、全空白存 null；比對要套用同一套正規化，否則沒改過也判成客戶差異
+        const string empty = "\"rules\": [], \"views\": [],";
+        const string rules = """
+            "rules": [
+              { "kind": "required", "targets": ["field:email"], "active": true, "options": [],
+                "message": { "zh-TW": " 要寫原因 ", "en-US": " " }, "condition": { "all": [] } },
+              { "kind": "required", "targets": ["field:email"], "active": true, "options": [],
+                "message": { "zh-TW": "  " }, "condition": { "all": [] } } ], "views": [],
+            """;
+        AppTestPackages.Crm.Should().Contain(empty);
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(AppTestPackages.Crm.Replace(empty, rules), System.Text.Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        await OpenOk("crm-lite", new { groupMap = new Dictionary<string, object> { ["sales"] = new { mode = "create" }, ["salesLead"] = new { mode = "create" } } });
+
+        var comparison = (await CompareSameVersionAsync())["crm-lite"];
+
+        comparison.Errors.Should().BeEmpty();
+        comparison.Items.Select(Describe).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task U1b_GroupSkippedAtOpen_StillNoDifferences_AndItsPermissionsAreNotListed()
     {
         await OpenAllBuiltInsAsync("designer", "manager");

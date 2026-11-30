@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Data;
+using DynamicModules.Application.Dynamic.RuleService.Commands.SaveRules;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Approvals;
@@ -152,7 +153,7 @@ public static class UpgradeItems
             Add(new UpgradeItem(moduleId, "modules", m.Code, m.Name, Generic(m)) { Refs = RefsOf(m.TitleField, m.TitleTemplate) });
             AddBlocks(m.Code, m.Blocks, moduleId);
             if (m.Rules.Count > 0)
-                Add(new UpgradeItem($"rules:{m.Code}", "rules", m.Code, m.Name, Single("rules", m.Rules)) { Parent = moduleId, Refs = RefsOf(m.Rules) });
+                Add(new UpgradeItem($"rules:{m.Code}", "rules", m.Code, m.Name, Single("rules", m.Rules.Select(r => r with { Message = SaveRulesHandler.StoredMessage(r.Kind, r.Message) }).ToList())) { Parent = moduleId, Refs = RefsOf(m.Rules) });
             foreach (var v in m.Views.GroupBy(v => v.Name.Resolve(I18nText.FallbackLocale)).Select(g => g.First()))
             {
                 var name = v.Name.Resolve(I18nText.FallbackLocale);

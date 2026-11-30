@@ -49,13 +49,7 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
                 Condition = r.Condition.Clone(),
                 Targets = [.. r.Targets],
                 OptionIds = r.Kind == RuleKind.OptionFilter ? (r.OptionIds ?? []).Distinct().ToList() : [],
-                MessageI18n = r.Kind switch
-                {
-                    RuleKind.Validation => r.Message,
-                    // 必填的訊息選填：留白（含全空白）存 null，有字存去空白、去空語系的副本
-                    RuleKind.Required when r.Message?.HasAnyText() == true => r.Message.Compacted(),
-                    _ => null
-                },
+                MessageI18n = StoredMessage(r.Kind, r.Message),
                 Sequence = i + 1,
                 Active = r.Active
             };
@@ -67,6 +61,17 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
         await uow.CommitAsync(ct);
         return ServiceResult.Success(module.Rules.ToResponse());
     }
+
+    /// <summary>
+    /// 規則訊息實際存進資料庫的值：驗證照原樣；必填選填，留白（含全空白）存 null、有字存去空白、去空語系的副本；其他種類不存。
+    /// 套件的同版比對也套用它，原文寫法不整齊才不會比出假差異。
+    /// </summary>
+    internal static I18nText? StoredMessage(RuleKind kind, I18nText? message) => kind switch
+    {
+        RuleKind.Validation => message,
+        RuleKind.Required when message?.HasAnyText() == true => message.Compacted(),
+        _ => null
+    };
 
     private void Check(Module module, RuleInput r, int i, IReadOnlySet<string> userIds, Dictionary<string, string[]> errors, List<I18nText> unclaimed)
     {
