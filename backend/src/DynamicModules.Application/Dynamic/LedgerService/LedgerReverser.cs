@@ -20,7 +20,8 @@ public sealed record ReversalPlan(
 
 /// <summary>
 /// 算出沖銷分錄的值（設計 §6.3）：複製原分錄，negate 取負、swap 互換，明細列同樣處理；公式、彙總、自動編號不複製（照定義重算）。
-/// 使用者沖銷與事件的 reverse 效果共用：事件以系統身分執行（perms 為 null，不受欄位可見性限制）。
+/// 使用者沖銷與事件的 reverse 效果共用：事件以系統身分執行（perms 為 null）。
+/// 使用者看不到的欄位一樣照抄（#172，他本來就改不到）：值只在伺服器內部，回應照欄位權限遮罩；決定抵銷的欄位看不到仍整個擋下。
 /// </summary>
 public class LedgerReverser(
     IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IEventRepository events, IDynamicAccessGuard guard)
@@ -63,7 +64,6 @@ public class LedgerReverser(
         foreach (var f in fields.Values)
         {
             if (FieldRulesComputed(f.Type) || f.Id == def.ReversalFieldId) continue;
-            if (perms is not null && !perms.CanSee(f)) continue;
             // 互換要在「自己是空值」的判斷之前：這一邊空、另一邊有值時，這一邊要拿到另一邊的值；另一邊空則這一邊清空
             if (swapOf.TryGetValue(f.Id, out var other))
             {
@@ -148,7 +148,6 @@ public class LedgerReverser(
                 var vals = new Dictionary<string, JsonElement?>();
                 foreach (var f in fields.Values.Where(f => !FieldRulesComputed(f.Type) && f.Id != parentField.Id))
                 {
-                    if (childPerms is not null && !childPerms.CanSee(f)) continue;
                     if (swapOf.TryGetValue(f.Id, out var other))
                     {
                         vals[f.Key] = src.TryGetValue($"f_{other}", out var o) && o is { ValueKind: not JsonValueKind.Null } ? o : null;
@@ -161,7 +160,7 @@ public class LedgerReverser(
                     }
                     vals[f.Key] = negate.Contains(f.Id) ? Negated(v.Value) : v;
                 }
-                // 這些值是照原分錄鏡像過來的，使用者看得到才會走到這裡；欄位對他唯讀也要照寫，不然預設值會蓋掉沖銷值
+                // 這些值是照原分錄鏡像過來的；欄位對使用者隱藏或唯讀也要照寫，不然預設值會蓋掉沖銷值
                 list.Add(new DetailRowInput(null, vals, null, SystemKeys: vals.Keys.ToHashSet()));
             }
             if (list.Count > 0) result[childModule.Key] = list;

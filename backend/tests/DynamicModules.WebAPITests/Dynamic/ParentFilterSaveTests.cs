@@ -413,26 +413,157 @@ public class ParentFilterSaveTests : IDisposable
     private object Receivers(string key, long person) =>
         new Dictionary<string, object> { ["pick-row"] = new[] { new { values = new Dictionary<string, object?> { [key] = person } } } };
 
-    /// <summary>上層沒有照原分錄複製（操作者看不到）時，下層照驗：不能寫出「上層空白、下層照舊」的沖銷紀錄。</summary>
+    private static bool HasValue(JsonElement values, string key) =>
+        values.TryGetProperty(key, out var v) && v.ValueKind != JsonValueKind.Null;
+
+    private async Task<JsonElement> StoredValues(long id) =>
+        (await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}"))).GetProperty("values");
+
+    private static Task<HttpResponseMessage> Reverse(HttpClient client, long id, object? body = null) =>
+        client.PostAsJsonAsync($"{Base}/records/{id}/reverse", body ?? new { });
+
+    /// <summary>#172：操作者看不到的上層欄位照抄原值，聯絡人之後換了公司也沖得掉；回應照欄位權限遮罩。</summary>
     [Theory]
     [InlineData(false)] // 同一筆的上層
     [InlineData(true)]  // 明細依表頭的上層
-    public async Task Reversal_WithAParentTheOperatorCannotSee_IsStillChecked(bool onDetailRow)
+    public async Task Reversal_WithAParentTheOperatorCannotSee_CopiesIt(bool onDetailRow)
     {
         await Seed();
         await SetOrderLedger();
         var receiver = await _rig.Key("pick-row", "收件人");
+        var contact = await _rig.Key("pick-order", "聯絡人");
+        var customer = await _rig.Key("pick-order", "客戶");
         var created = await _rig.Post("pick-order", await _rig.Order("分錄", _alpha, onDetailRow ? null : _a1),
             onDetailRow ? Receivers(receiver, _a2) : null);
         await Is(HttpStatusCode.Created, created);
         var order = (await JsonOf(created)).GetProperty("id").GetInt64();
+        await Is(HttpStatusCode.OK, await _rig.Put(onDetailRow ? _a2 : _a1, new() { [await _rig.Key("pick-person", "所屬公司")] = _beta }));
         var sales = await Sales("pick-order", "客戶");
 
-        var errors = await BlockedWithout(await sales.PostAsJsonAsync($"{Base}/records/{order}/reverse", new { }), "客戶");
+        var reversed = await Reverse(sales, order);
 
-        var key = onDetailRow ? $"details.pick-row[0].{receiver}" : await _rig.Key("pick-order", "聯絡人");
-        errors[key].Single().Should().StartWith(onDetailRow ? "收件人" : "聯絡人");
+        await Is(HttpStatusCode.Created, reversed);
+        var body = await JsonOf(reversed);
+        body.GetProperty("values").TryGetProperty(customer, out _).Should().BeFalse();
+        body.GetProperty("references").TryGetProperty(customer, out _).Should().BeFalse();
+        System.Text.RegularExpressions.Regex.Unescape(body.GetRawText()).Should().NotContain("甲公司");
+        var id = body.GetProperty("id").GetInt64();
+        var stored = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{id}"));
+        stored.GetProperty("values").GetProperty(customer).GetInt64().Should().Be(_alpha);
+        if (onDetailRow)
+            stored.GetProperty("details").GetProperty("pick-row")[0].GetProperty("values").GetProperty(receiver).GetInt64().Should().Be(_a2);
+        else stored.GetProperty("values").GetProperty(contact).GetInt64().Should().Be(_a1);
+    }
+
+    /// <summary>#172：看不到的欄位照抄原值，請求的 values 蓋不掉。</summary>
+    [Theory]
+    [InlineData("客戶", "沖銷必須精確抵銷原紀錄，這個欄位不能覆寫；只能覆寫說明性欄位（文字、日期、布林、附件等）")]
+    [InlineData("備註", "沒有權限修改這個欄位")]
+    public async Task Reversal_CannotOverrideAHiddenField(string label, string message)
+    {
+        await Seed();
+        await SetOrderLedger();
+        var key = await _rig.Key("pick-order", label);
+        var values = await _rig.Order("分錄", _alpha, _a1);
+        var memo = await _rig.Key("pick-order", "備註");
+        values[memo] = "內部備註";
+        var order = await _rig.Create("pick-order", values);
+        var sales = await Sales("pick-order", label);
+
+        var errors = await Errors(await Reverse(sales, order,
+            new { values = new Dictionary<string, object?> { [key] = label == "客戶" ? _beta : "改掉" } }));
+
+        errors[$"values.{key}"].Should().Equal(message);
         (await Count("pick-order")).Should().Be(1);
+
+        var reversed = await Reverse(sales, order);
+        await Is(HttpStatusCode.Created, reversed);
+        var body = await JsonOf(reversed);
+        body.GetProperty("values").TryGetProperty(key, out _).Should().BeFalse();
+        var stored = await StoredValues(body.GetProperty("id").GetInt64());
+        stored.GetProperty(memo).GetString().Should().Be("內部備註");
+        stored.GetProperty(await _rig.Key("pick-order", "客戶")).GetInt64().Should().Be(_alpha);
+    }
+
+    /// <summary>#172：看不到的明細欄位同樣照抄、回應不帶。</summary>
+    [Fact]
+    public async Task Reversal_CopiesAHiddenDetailField()
+    {
+        await Seed();
+        await SetOrderLedger();
+        var receiver = await _rig.Key("pick-row", "收件人");
+        var created = await _rig.Post("pick-order", await _rig.Order("分錄", _alpha, _a1), Receivers(receiver, _a2));
+        await Is(HttpStatusCode.Created, created);
+        var order = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var sales = await Sales("pick-order");
+        // 明細模組的動作權限沿用表頭，這裡只能設欄位隱藏
+        var salesId = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-row/permissions", new
+        {
+            groups = Array.Empty<object>(), users = Array.Empty<object>(),
+            fields = new[] { new { fieldId = await _rig.Id("pick-row", "收件人"), groupId = salesId, access = "hidden" } },
+            options = Array.Empty<object>()
+        }));
+
+        var reversed = await Reverse(sales, order);
+
+        await Is(HttpStatusCode.Created, reversed);
+        var body = await JsonOf(reversed);
+        body.GetProperty("details").GetProperty("pick-row")[0].GetProperty("values").TryGetProperty(receiver, out _).Should().BeFalse();
+        var stored = await JsonOf(await _rig.Admin.GetAsync($"{Base}/records/{body.GetProperty("id").GetInt64()}"));
+        stored.GetProperty("details").GetProperty("pick-row")[0].GetProperty("values").GetProperty(receiver).GetInt64().Should().Be(_a2);
+    }
+
+    /// <summary>#172：看不到的參照欄位照抄時，不看操作者讀不讀得到目標模組。</summary>
+    [Fact]
+    public async Task Reversal_CopiesAHiddenReference_WhoseTargetTheOperatorCannotRead()
+    {
+        await Seed();
+        await SetOrderLedger();
+        var order = await _rig.Create("pick-order", await _rig.Order("分錄", _alpha, _a1));
+        await _rig.GrantSales("pick-person");
+        await _rig.GrantSales("pick-order", "客戶");
+        var sales = _rig.App.AsUser("sales01");
+        (await sales.GetAsync($"{Base}/records/{_alpha}")).StatusCode.Should().NotBe(HttpStatusCode.OK);
+
+        var reversed = await Reverse(sales, order);
+
+        await Is(HttpStatusCode.Created, reversed);
+        var stored = await StoredValues((await JsonOf(reversed)).GetProperty("id").GetInt64());
+        stored.GetProperty(await _rig.Key("pick-order", "客戶")).GetInt64().Should().Be(_alpha);
+    }
+
+    /// <summary>#172：看不到的選項欄位照抄時，不看操作者能不能選那個選項。</summary>
+    [Fact]
+    public async Task Reversal_CopiesAHiddenOption_TheOperatorCannotSelect()
+    {
+        await Seed();
+        await SetOrderLedger();
+        var level = await AddField(_rig.Admin, "pick-order", "enum");
+        var option = (await JsonOf(await _rig.Admin.PostAsJsonAsync($"{Base}/fields/{level.Id}/options",
+            new { label = Zh("限定"), color = (string?)null }))).GetProperty("id").GetInt64();
+        var values = await _rig.Order("分錄", _alpha, _a1);
+        values[level.Key] = $"opt_{option}";
+        var order = await _rig.Create("pick-order", values);
+        await _rig.GrantSales("pick-firm");
+        await _rig.GrantSales("pick-person");
+        var groups = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/groups"))).EnumerateArray().ToList();
+        long GroupId(JsonElement g) => g.GetProperty("id").GetInt64();
+        var salesId = GroupId(groups.Single(g => g.GetProperty("key").GetString() == "sales"));
+        var otherId = GroupId(groups.First(g => g.GetProperty("key").GetString() != "sales"));
+        await Is(HttpStatusCode.OK, await _rig.Admin.PutAsJsonAsync($"{Base}/modules/pick-order/permissions", new
+        {
+            groups = new[] { new { groupId = salesId, privileges = new { read = true, add = true, edit = true, delete = false, printExport = false, pricing = false, approve = false }, scope = "all" } },
+            users = Array.Empty<object>(), fields = new[] { new { fieldId = level.Id, groupId = salesId, access = "hidden" } },
+            options = new[] { new { optionId = option, groupIds = new[] { otherId } } }
+        }));
+
+        var reversed = await Reverse(_rig.App.AsUser("sales01"), order);
+
+        await Is(HttpStatusCode.Created, reversed);
+        var stored = await StoredValues((await JsonOf(reversed)).GetProperty("id").GetInt64());
+        stored.GetProperty(level.Key).GetString().Should().Be($"opt_{option}");
     }
 
     /// <summary>原分錄的上層本來就空白（過濾設定之前存的舊資料）：照原樣複製，沖得掉。</summary>

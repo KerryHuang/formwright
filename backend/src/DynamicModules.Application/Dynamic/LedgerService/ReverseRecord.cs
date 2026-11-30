@@ -55,7 +55,7 @@ public class ReverseRecordHandler(
         if (plan.Errors.Count > 0) return ServiceResult.Invalid(plan.Errors);
 
         var created = await create.Handle(
-            // 鏡射值（含沖銷欄位）以系統填入處理：使用者看得到才會進計畫；欄位對他唯讀時，一般新增會忽略該欄位而套預設值，
+            // 鏡射值（含沖銷欄位）以系統填入處理：欄位對使用者隱藏或唯讀時，一般新增會忽略該欄位而套預設值，
             // 沖銷就不再是精確抵銷。使用者覆寫的值不在 Mirrored 裡，照他自己的欄位權限與唯讀設定走一般新增。
             new CreateRecordRequest(module.Key, plan.Values, null, plan.Details.Count > 0 ? plan.Details : null, plan.Mirrored, Mirrors: true), ct);
         if (!created.IsSuccess) return created;

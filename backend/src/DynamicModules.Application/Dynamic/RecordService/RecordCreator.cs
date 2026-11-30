@@ -30,7 +30,8 @@ public class RecordCreator(
         var allRollups = rollupValues is null ? [] : new Dictionary<string, JsonElement?>(rollupValues);
         foreach (var (key, value) in await rollups.EmptyValuesAsync(module, time.Today, ct)) allRollups.TryAdd(key, value);
         var userIds = await modules.ListUserIdsAsync(ct);
-        var validRefKeys = await refs.ValidKeysAsync(module, input, null, ct);
+        var hidden = CopiedHidden.Of(module, perms, copiedAsIs);
+        var validRefKeys = await refs.ValidKeysAsync(module, input, null, ct, hidden.FieldIds);
         RecordValueProcessor.RejectFrozenInput(module, input, null, userIds, registry, perms, validRefKeys, extraSystemKeys, locale.SystemDefault);
         var filled = new Dictionary<string, JsonElement?>(input);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(
@@ -38,7 +39,7 @@ public class RecordCreator(
         if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
         WorkflowEnforcer.SeedInitial(module, filled, systemKeys);
         var result = RecordValueProcessor.Process(
-            module, filled, null, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, allRollups, systemKeys: systemKeys);
+            module, filled, null, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, allRollups, systemKeys: systemKeys);
         await refs.AddParentErrorsAsync(module, result.values, null, perms, null, result.errors, ct, copiedAsIs);
         foreach (var (key, messages) in await workflow.CheckAsync(module, null, result.values, ct)) result.errors[key] = messages;
         return result;

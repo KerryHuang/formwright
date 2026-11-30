@@ -39,7 +39,7 @@ public class ReferenceValidator(
     /// <param name="header">明細列的表頭；其他情況 null。</param>
     /// <param name="copiedAsIs">
     /// 照原分錄鏡像過來的欄位鍵（沖銷）：下層和它的上層都是鏡像值時視同沒有變動的舊值，不檢查；
-    /// 上層沒有照抄（例如操作者看不到，改帶預設值或空白）就照驗。依表頭過濾的看 <see cref="HeaderState.CopiedAsIs"/>。
+    /// 上層沒有照抄就照驗。依表頭過濾的看 <see cref="HeaderState.CopiedAsIs"/>。
     /// </param>
     public async Task<IReadOnlyList<ParentMismatch>> MismatchesAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
@@ -127,9 +127,13 @@ public class ReferenceValidator(
 
 
     /// <summary>鍵是 Field.Id；只含有送值、值非 null、且和 previous 不同的啟用中參照欄位。目標模組未啟用或 Read 被拒時集合為空。</summary>
+    /// <param name="copiedHidden">
+    /// 照原分錄鏡像、而呼叫端看不到的欄位（<see cref="CopiedHidden"/>）：值不是呼叫端挑的，不看他對目標模組的讀取權與資料範圍；
+    /// 目標仍須存在，並符合目標狀態守衛。
+    /// </param>
     public async Task<IReadOnlyDictionary<long, IReadOnlySet<string>>> ValidKeysAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> input,
-        IReadOnlyDictionary<string, JsonElement?>? previous, CancellationToken ct)
+        IReadOnlyDictionary<string, JsonElement?>? previous, CancellationToken ct, IReadOnlySet<long>? copiedHidden = null)
     {
         var result = new Dictionary<long, IReadOnlySet<string>>();
         var fields = module.Blocks.SelectMany(b => b.Fields)
@@ -142,7 +146,7 @@ public class ReferenceValidator(
             if (previous is not null && previous.TryGetValue(field.Key, out var prev) && prev is { } p && ReferenceHandler.KeyOf(p) == key) continue;
             result[field.Id] = field.Config.Relation == ReferenceRelation.LineTrace
                 ? await LineTraceKeysAsync(field, key, ct)
-                : await ResolveAsync(field.Config.RefTarget!, field.Config.RefGuard, key, ct);
+                : await ResolveAsync(field.Config.RefTarget!, field.Config.RefGuard, key, copiedHidden?.Contains(field.Id) != true, ct);
         }
         return result;
     }
@@ -168,7 +172,8 @@ public class ReferenceValidator(
         return (await records.ListByIdsAsync(parent.Id, [headerId], ct)).Count > 0 ? new HashSet<string> { key } : none;
     }
 
-    private async Task<IReadOnlySet<string>> ResolveAsync(ReferenceTarget target, RefGuardConfig? refGuard, string key, CancellationToken ct)
+    private async Task<IReadOnlySet<string>> ResolveAsync(
+        ReferenceTarget target, RefGuardConfig? refGuard, string key, bool asCaller, CancellationToken ct)
     {
         if (target.Kind == ReferenceTarget.EntityKind)
         {
@@ -181,9 +186,14 @@ public class ReferenceValidator(
         if (!targetModule.IsWritable()
             || !long.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
             return new HashSet<string>();
-        var access = await guard.AuthorizeAsync(targetModule, PermissionAction.Read, ct);
-        if (access.Permissions is not { } perms) return new HashSet<string>();
-        var visible = await records.ListVisibleIdsAsync(targetModule.Id, [id], perms.OwnerUserIds, ct);
+        IReadOnlySet<string>? owners = null;
+        if (asCaller)
+        {
+            var access = await guard.AuthorizeAsync(targetModule, PermissionAction.Read, ct);
+            if (access.Permissions is not { } perms) return new HashSet<string>();
+            owners = perms.OwnerUserIds;
+        }
+        var visible = await records.ListVisibleIdsAsync(targetModule.Id, [id], owners, ct);
         if (refGuard is not null && visible.Count > 0 && !await InAllowedStateAsync(targetModule, refGuard, id, ct)) return ReferenceHandler.RejectedByGuard;
         return visible.Select(v => v.ToString()).ToHashSet();
     }

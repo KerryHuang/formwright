@@ -168,7 +168,9 @@ public class DetailWriter(
         // 表頭欄位一律由伺服器填入，請求帶的值忽略
         var parentKey = set.ParentField.Key;
         var input = (row.Values ?? []).Where(kv => kv.Key != parentKey).ToDictionary(kv => kv.Key, kv => kv.Value);
-        var validRefKeys = new Dictionary<long, IReadOnlySet<string>>(await refs.ValidKeysAsync(set.Child, input, previous, ct));
+        var hidden = CopiedHidden.Of(set.Child, set.Permissions, mirrors ? row.SystemKeys : null);
+        var validRefKeys = new Dictionary<long, IReadOnlySet<string>>(
+            await refs.ValidKeysAsync(set.Child, input, previous, ct, hidden.FieldIds));
         if (previous is null)
         {
             // 新增表頭時還沒有 Id：先用 0 通過必填與參照檢查，寫入時換成表頭的 Id
@@ -181,7 +183,7 @@ public class DetailWriter(
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
         if (row.SystemKeys is not null) systemKeys.UnionWith(row.SystemKeys);
         var (values, rowErrors) = RecordValueProcessor.Process(
-            set.Child, input, previous, userIds, registry, set.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
+            set.Child, input, previous, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
             parentValues: parentValues, systemKeys: systemKeys,
             keepComputed: keepComputedRows && previous is not null
                 ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
