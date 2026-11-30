@@ -277,6 +277,7 @@ WebAPITests.DashboardCardsApiTests	13
 WebAPITests.DashboardReviewFixesApiTests	28
 WebAPITests.DashboardsApiTests	12
 WebAPITests.DemoLoginApiTests	8
+WebAPITests.Dynamic.AddressMasterTests	90
 WebAPITests.Dynamic.AppBaselineTests	12
 WebAPITests.Dynamic.AppCombinationTests	67
 WebAPITests.Dynamic.AppFormat10ApiTests	7
@@ -351,10 +352,11 @@ WebAPITests.Dynamic.Mcp.McpWriteParityTests	3
 WebAPITests.Dynamic.Mcp.McpWriteToolsApiTests	10
 WebAPITests.Dynamic.MesAppTests	164
 WebAPITests.Dynamic.MesFlowTests	139
-WebAPITests.Dynamic.MesInventoryIntegrationTests	307
+WebAPITests.Dynamic.IntegrationEventLifecycleTests	307
 WebAPITests.Dynamic.ModulesApiTests	3
 WebAPITests.Dynamic.NameI18nApiTests	11
 WebAPITests.Dynamic.NotificationsApiTests	2
+WebAPITests.Dynamic.OrderToShipmentTests	79
 WebAPITests.Dynamic.ParentFilterDesignerTests	9
 WebAPITests.Dynamic.ParentFilterLightTests	17
 WebAPITests.Dynamic.ParentFilterPackageTests	20
@@ -364,6 +366,7 @@ WebAPITests.Dynamic.PermissionAxes.SystemPrivilegesApiTests	3
 WebAPITests.Dynamic.PermissionsApiTests	3
 WebAPITests.Dynamic.PolicyApiTests	16
 WebAPITests.Dynamic.PrintApiTests	33
+WebAPITests.Dynamic.PurchasePackageTests	30
 WebAPITests.Dynamic.RecordExistenceLeakTests	8
 WebAPITests.Dynamic.RecordsApiTests	5
 WebAPITests.Dynamic.RefGuardTests	20

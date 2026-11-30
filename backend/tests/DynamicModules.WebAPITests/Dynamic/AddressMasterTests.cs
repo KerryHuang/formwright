@@ -332,6 +332,38 @@ public class AddressMasterTests : IDisposable
     }
 
     [Fact]
+    public async Task OrderToShipment_AddressDeactivatedAfterOrder_Rejected()
+    {
+        // 設計已知限制 11：訂單選了南部倉，之後南部倉停用；轉出貨時參照守衛照樣擋（不像改屬別家那樣留白），業務清掉訂單的送貨地址才轉得出去
+        var s = await OpenAsync();
+        var (_, south, _) = await AddressesAsync(s);
+        var (order, line) = await ConfirmedOrderAsync(s, south);
+        var a = await _sales.KeysAsync(Address);
+        await UpdateAddressAsync(south, new() { [a["狀態"]] = await AddressOpt("停用") });
+        var h = await s.Rig!.F("shipment");
+        var before = await CountAsync(s.Rig.Key("shipment"));
+        var keeper = _app.AsUser(Keeper);
+        object Body() => new
+        {
+            values = new Dictionary<string, object> { [h["出庫倉"]] = s.Main },
+            lines = new[] { new { sourceLineId = line, quantity = 2m } }
+        };
+
+        var rejected = await keeper.PostAsJsonAsync(R.ConvertUrl(R.Id(order), Conversion), Body());
+
+        (await Errors(rejected))[h["送貨地址"]].Should().Equal("目標記錄的狀態不符，不能選");
+        (await CountAsync(s.Rig.Key("shipment"))).Should().Be(before);
+
+        var o = await _sales.KeysAsync(R.Order);
+        await R.OkAsync(await _sales.PutAsync(_app.AsUser("sales01"), R.Id(order), new() { [o["送貨地址"]] = null }), HttpStatusCode.OK);
+        var converted = await R.OkAsync(await keeper.PostAsJsonAsync(R.ConvertUrl(R.Id(order), Conversion), Body()));
+        var shipment = await s.Rig.GetAsync(R.Id(converted));
+        Ref(shipment, h["送貨地址"]).Should().BeNull();
+        Str(shipment, h["送貨地址內容"]).Should().Be("示範市倉儲路 5 號", "文字快照不跟著參照清空");
+        (await CountAsync(s.Rig.Key("shipment"))).Should().Be(before + 1);
+    }
+
+    [Fact]
     public async Task OrderToShipment_SnapshotNotOverwritten()
     {
         // PB3-26、TD-03：出貨單的帶值在轉換建立時也會跑，但複製來的文字不是空的，default 模式不覆寫成主檔現值

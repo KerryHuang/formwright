@@ -20,8 +20,11 @@ internal static class AppTestPackagesEvents
 
     public const string ItemCheckMessage = "整合啟用中，已過帳的單據必須有品名";
 
-    /// <summary>夥伴：倉別 s-bin（名稱）與異動 s-move（品名、倉別、數量 3 位小數、類別、日期、單號、沖銷）。</summary>
-    public static string StockPackage(string version = "1.0.0") => $$"""
+    /// <summary>
+    /// 夥伴：倉別 s-bin（名稱）與異動 s-move（品名、倉別、數量 3 位小數、類別、日期、單號、沖銷）。
+    /// <paramref name="itemRequired"/> 為 false 時異動的品名不必填（驗整合自己的檢查是第二道防線）。
+    /// </summary>
+    public static string StockPackage(string version = "1.0.0", bool itemRequired = true) => $$"""
         {
           "format": "formwright-app", "formatVersion": 13,
           "manifest": { "id": "{{Stock}}", "version": "{{version}}", "name": { "zh-TW": "整合事件夥伴（測試）" } },
@@ -32,7 +35,7 @@ internal static class AppTestPackagesEvents
                 { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": { "required": true } } ] } ] },
             { "code": "s-move", "key": "{{Move}}", "name": { "zh-TW": "異動" }, "kind": "standalone", "titleField": "docNo",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
-                { "code": "item", "type": "text", "label": { "zh-TW": "品名" }, "config": { "required": true, "isFilterable": true } },
+                { "code": "item", "type": "text", "label": { "zh-TW": "品名" }, "config": { "required": {{(itemRequired ? "true" : "false")}}, "isFilterable": true } },
                 { "code": "bin", "type": "reference", "label": { "zh-TW": "倉別" },
                   "config": { "refTarget": { "kind": "module", "key": "s-bin" }, "required": true, "isFilterable": true } },
                 { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3, "required": true } },

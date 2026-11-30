@@ -52,9 +52,9 @@ public class IntegrationEventLifecycleTests : IDisposable
     }
 
     /// <summary>匯入兩個套件（都不開）。</summary>
-    private async Task ImportBoth(string? shipper = null)
+    private async Task ImportBoth(string? shipper = null, string? stock = null)
     {
-        await ImportOn(_admin, E.StockPackage());
+        await ImportOn(_admin, stock ?? E.StockPackage());
         await ImportOn(_admin, shipper ?? E.ShipperPackage());
     }
 
@@ -66,9 +66,9 @@ public class IntegrationEventLifecycleTests : IDisposable
     private Task Enable() => SetEnabledOn(_admin, _owner, true);
 
     /// <summary>匯入並開啟兩個套件、啟用整合。</summary>
-    private async Task OpenBoth(bool ownerFirst = true, string? shipper = null)
+    private async Task OpenBoth(bool ownerFirst = true, string? shipper = null, string? stock = null)
     {
-        await ImportBoth(shipper);
+        await ImportBoth(shipper, stock);
         if (ownerFirst) { await OpenOwner(); await OpenPartner(); }
         else { await OpenPartner(); await OpenOwner(); }
         await Enable();
@@ -263,6 +263,31 @@ public class IntegrationEventLifecycleTests : IDisposable
     }
 
     [Fact]
+    public async Task Active_IntegrationCheck_BlocksPostWithoutItem_EvenWhenPartnerFieldIsOptional()
+    {
+        // 夥伴把異動的品名改成不必填：連動事件照樣建得出異動，由整合自己的檢查擋下（原 MesItemMasterTests.P0_17）
+        await OpenBoth(stock: E.StockPackage(itemRequired: false));
+        var stock = await Stocked(10);
+        var (s, o) = await Layout(E.Ship);
+        var doc = await Doc(4);
+        var put = await _admin.PutAsJsonAsync($"{Base}/records/{doc}", new
+        {
+            values = new Dictionary<string, object?> { [s["倉別"]] = stock.Bin },
+            rowVersion = (await Get(doc)).GetProperty("rowVersion").GetString()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await Body(put));
+        var moves = (await Moves()).Count;
+
+        var res = await TryMove(doc, "已過帳");
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await Body(res));
+        (await Body(res)).Should().Contain(E.ItemCheckMessage).And.NotContain("必填");
+        InventoryRig.Str(await Get(doc), s["狀態"]).Should().Be(o["狀態/草稿"]);
+        (await Moves()).Should().HaveCount(moves, "連動事件建的異動隨交易一起撤回");
+        (await Balance(stock)).Should().Be(10);
+    }
+
+    [Fact]
     public async Task DocsPostedBeforeTheIntegration_CanEachBeCancelled_AfterThePartnerOpens()
     {
         // 只開擁有者時過帳了兩張沒有品名的單據；之後開夥伴並啟用，整合 Active
@@ -290,6 +315,9 @@ public class IntegrationEventLifecycleTests : IDisposable
         var res = await TryMove(doc, "已過帳");
         res.StatusCode.Should().BeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.Conflict);
         (await Body(res)).Should().Contain(E.NotEnough);
+        var (s, o) = await Layout(E.Ship);
+        InventoryRig.Str(await Get(doc), s["狀態"]).Should().Be(o["狀態/草稿"]);
+        (await Balance(stock)).Should().Be(5);
     }
 
     // ---- 關閉與重新開啟 ----

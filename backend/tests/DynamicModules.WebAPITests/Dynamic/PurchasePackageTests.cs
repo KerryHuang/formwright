@@ -78,10 +78,14 @@ public class PurchasePackageTests : IDisposable
     {
         // PB3-06
         var rig = await OpenAsync(_admin, inventory: false);
-        var fieldCodes = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{rig.Key("po")}"))).GetProperty("blocks").EnumerateArray()
-            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Select(f => Zh(f.GetProperty("label"))).ToList();
-        fieldCodes.Should().NotContain("預定入庫倉");
-        (await rig.F("po")).Keys.Should().Contain("供應商");
+        // 欄位代號只在套件檔裡（模組 schema 只有 f_<Id> 鍵），所以從匯出讀採購單的欄位代號
+        var export = await _admin.GetAsync($"{Apps}/purchase/export");
+        export.StatusCode.Should().Be(HttpStatusCode.OK, await export.Content.ReadAsStringAsync());
+        var fieldCodes = JsonNode.Parse(await export.Content.ReadAsStringAsync())!["modules"]!.AsArray()
+            .Single(m => (string?)m!["code"] == "po")!["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray()).Select(f => (string?)f!["code"]).ToList();
+        fieldCodes.Should().Contain("supplier").And.NotContain("warehouse");
+        (await rig.F("po")).Keys.Should().Contain("供應商").And.NotContain("預定入庫倉");
 
         var supplier = await rig.SupplierAsync("甲供應商");
         var a100 = await ApiTestKit.ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "盒");
@@ -197,11 +201,13 @@ public class PurchasePackageTests : IDisposable
         var full = await rig.GetAsync(Id(receipt));
         Ref(full, r["來源採購單"]).Should().Be(Id(po));
         Ref(full.GetProperty("details").GetProperty(rig.Key("receipt-line"))[0], rl["來源明細"]).Should().Be(Id(rows[0]));
+        var receipts = await ReceiptCountAsync(rig);
         (await _admin.PostAsJsonAsync(url, new
         {
             values = new Dictionary<string, object> { [r["入庫倉"]] = Ref(full, r["入庫倉"])! },
             lines = new[] { new { sourceLineId = Id(rows[0]), quantity = 1 } }
         })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ReceiptCountAsync(rig)).Should().Be(receipts, "轉換不存在，沒有建出進貨單");
     }
 
     [Fact]

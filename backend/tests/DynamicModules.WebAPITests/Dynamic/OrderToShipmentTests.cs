@@ -342,7 +342,9 @@ public class OrderToShipmentTests : IDisposable
         await _sales.CloseAsync("sales");
 
         StatusOf("inventory", "fromSales").Should().Be(IntegrationStatus.Suspended);
+        var shipments = await ShipmentCountAsync(s.Rig);
         (await ConvertAsync(_admin, s, order, Id(rows[0]), 1)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await ShipmentCountAsync(s.Rig)).Should().Be(shipments, "轉換不存在，沒有建出出貨單");
         var over = await SetLineQtyAsync(s.Rig, Id(shipment), 6);
         over.StatusCode.Should().Be(HttpStatusCode.Conflict, await BodyOf(over));
         (await LineQtyAsync(s.Rig, Id(shipment))).Should().Be(3m);
