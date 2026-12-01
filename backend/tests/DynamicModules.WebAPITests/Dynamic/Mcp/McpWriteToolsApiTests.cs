@@ -290,6 +290,34 @@ public class McpWriteToolsApiTests : IAsyncLifetime
         row.SummaryJson.Should().NotContain("稽核用標題值").And.NotContain("機密內文");
     }
 
+    /// <summary>
+    /// #201：多帶數十個未宣告的頂層參數，呼叫照舊（多帶的不採用），稽核摘要超過上限仍查得到動了哪一筆；
+    /// 工具沒執行（冪等鍵格式不符）時目標 id 欄是空的，參數摘要裡的 <c>recordId</c> 是唯一線索。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdateRecord_ManyUndeclaredArgs_AuditKeepsRecordId(bool validKey)
+    {
+        var created = await RestCreate(new Dictionary<string, object> { [_titleKey] = "多帶參數" });
+        var id = created.GetProperty("id").GetInt64();
+        var args = Enumerable.Range(0, 60).ToDictionary(i => $"undeclared_argument_{i}", i => (object)"多帶的值");
+        args["recordId"] = id;
+        args["rowVersion"] = created.GetProperty("rowVersion").GetString()!;
+        args["idempotencyKey"] = validKey ? NewIdem() : "x";
+        args["values"] = new Dictionary<string, object> { [_textKey] = "照常改" };
+
+        var r = await Call("update_record", args);
+
+        Code(r).Should().Be(validKey ? null : McpErrorCodes.InvalidArguments, r.GetRawText());
+        var row = Query(_app, db => db.Set<AuditLogEntry>().Single(e => e.Action == "mcp.updateRecord"));
+        row.TargetId.Should().Be(validKey ? id.ToString() : null);
+        var summary = JsonDocument.Parse(row.SummaryJson!).RootElement.GetProperty("args");
+        summary.GetProperty("truncated").GetBoolean().Should().BeTrue();
+        summary.GetProperty("recordId").GetInt64().Should().Be(id);
+        row.SummaryJson.Should().NotContain("照常改");
+    }
+
     [Fact]
     public async Task CreateRecord_ModuleClosed_Conflict()
     {

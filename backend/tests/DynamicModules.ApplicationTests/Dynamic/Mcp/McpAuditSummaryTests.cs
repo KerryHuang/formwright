@@ -132,6 +132,63 @@ public class McpAuditSummaryTests
         JsonDocument.Parse(Of("""{"module":"orders","pageSize":20}""")).RootElement.GetProperty("pageSize").GetInt32().Should().Be(20);
     }
 
+    /// <summary>多帶未宣告的參數把摘要撐過上限時，目標記錄 id 不能跟著消失（#201）。</summary>
+    [Theory]
+    [InlineData("recordId")]
+    [InlineData("taskId")]
+    [InlineData("parentTaskId")]
+    [InlineData("instanceId")]
+    public void Strict_Oversized_ExtraArgs_TargetIdKept(string target)
+    {
+        var s = Strict($$$"""{"{{{target}}}":42,{{{ExtraArgs()}}}}""");
+
+        s.Length.Should().BeLessThanOrEqualTo(McpLimits.AuditArgsMax);
+        s.Should().NotContain("xxxx");
+        var root = JsonDocument.Parse(s).RootElement;
+        root.GetProperty("truncated").GetBoolean().Should().BeTrue();
+        root.GetProperty(target).GetInt64().Should().Be(42);
+    }
+
+    /// <summary>不帶多餘參數也會超過上限（明細列多）：目標與其他保留鍵照樣留著（#201）。</summary>
+    [Fact]
+    public void Strict_Oversized_ManyDetailRows_KeptKeysSurvive()
+    {
+        var rows = string.Join(",", Enumerable.Range(1, 200).Select(i => $$$"""{"id":{{{i}}},"values":{"qty":"{{{Secret}}}"}}"""));
+        var s = Strict($$$"""{"recordId":42,"rowVersion":"rv1","idempotencyKey":"key-12345678","details":{"lines":[{{{rows}}}]}}""");
+
+        s.Length.Should().BeLessThanOrEqualTo(McpLimits.AuditArgsMax);
+        s.Should().NotContain(Secret);
+        var root = JsonDocument.Parse(s).RootElement;
+        (root.GetProperty("recordId").GetInt64(), root.GetProperty("rowVersion").GetString(), root.GetProperty("idempotencyKey").GetString())
+            .Should().Be((42L, "rv1", "key-12345678"));
+        root.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).Should().Equal("recordId", "rowVersion", "idempotencyKey", "details");
+    }
+
+    /// <summary>其他保留鍵塞滿長字串，也不能把目標 id 擠掉；整份仍在上限內（#201）。</summary>
+    [Fact]
+    public void Strict_Oversized_LongKeptStrings_DoNotCrowdOutTargetId()
+    {
+        var junk = new string('擠', McpAuditSummary.KeptMax);
+        var others = string.Join(",", McpAuditSummary.Kept.Except(["recordId", "taskId", "parentTaskId", "instanceId"])
+            .Select(k => $"\"{k}\":\"{junk}\""));
+        var s = Strict($$$"""{{{{others}}},"recordId":42}""");
+
+        s.Length.Should().BeLessThanOrEqualTo(McpLimits.AuditArgsMax);
+        JsonDocument.Parse(s).RootElement.GetProperty("recordId").GetInt64().Should().Be(42);
+    }
+
+    /// <summary>唯讀工具的截斷行為不變（#201）。</summary>
+    [Fact]
+    public void NonStrict_Oversized_KeysOnly()
+    {
+        var s = Of($$$"""{"recordId":42,{{{ExtraArgs()}}}}""");
+        var root = JsonDocument.Parse(s).RootElement;
+        root.GetProperty("truncated").GetBoolean().Should().BeTrue();
+        root.TryGetProperty("recordId", out _).Should().BeFalse();
+    }
+
+    private static string ExtraArgs() => string.Join(",", Enumerable.Range(0, 60).Select(i => $"\"extra_{i}\":\"{new string('x', 40)}\""));
+
     /// <summary>鍵名是 AI 給的字串（可能把值塞進鍵名），頂層、values、明細模組與 other、picks 的鍵都截到 ClientMax（mcp2a 審查建議 3）。</summary>
     [Fact]
     public void Strict_KeyNames_CutToClientMax()

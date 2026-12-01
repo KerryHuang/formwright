@@ -7,11 +7,12 @@ namespace DynamicModules.Application.Dynamic.McpService;
 /// <summary>
 /// 工具呼叫稽核摘要的參數部分（mcp1a 計畫判斷 17）：保留結構與代碼、拿掉欄位值。純函式。
 /// <c>filter</c> 條件樹每個節點只留 <c>field</c>、<c>op</c>、<c>fieldRef</c>，<c>value</c> 換成 <c>"…"</c>；<c>keyword</c> 只記長度；
-/// 頂層 <c>confirmationCode</c> 拿掉。序列化後超過 <see cref="McpLimits.AuditArgsMax"/> 字時只留參數名稱，仍是合法 JSON。
+/// 頂層 <c>confirmationCode</c> 拿掉。序列化後超過 <see cref="McpLimits.AuditArgsMax"/> 字時只留參數名稱，仍是合法 JSON；
+/// strict 模式另外保留放得下的 <see cref="Kept"/>（目標 id 優先），事後才查得出動了哪一筆（#201）。
 /// <para>
 /// strict 模式（寫入、高風險、不存在的工具，mcp2a 判斷 15）逐參數去值：<c>values</c> 只留排序後的鍵；<c>details</c> 只留明細模組 key、
 /// 每列有無 <c>id</c> 與鍵；<c>title</c>／<c>description</c>／<c>body</c>／<c>comment</c> 只記長度；<c>picks</c> 只留代碼與人數；
-/// <c>dueDate</c>／<c>startDate</c> 只記有或清除；<c>notificationIds</c> 保留去重排序的數字（通知 id，事後查得出標了哪幾則；超過長度上限時也留著）；id、版本、代碼類參數（<see cref="Kept"/>）只有純量且不超過 <see cref="KeptMax"/> 字才存原值；
+/// <c>dueDate</c>／<c>startDate</c> 只記有或清除；<c>notificationIds</c> 保留去重排序的數字（通知 id，事後查得出標了哪幾則；超過整份長度上限時也留著）；id、版本、代碼類參數（<see cref="Kept"/>）只有純量且不超過 <see cref="KeptMax"/> 字才存原值；
 /// 其餘的鍵、型別不對的值一律只記型別與長度。
 /// </para>
 /// <para>所有鍵名（頂層參數、<c>values</c>、明細模組與 <c>other</c>、<c>picks</c>、條件樹）都截到 <see cref="ClientMax"/> 字：鍵名是 AI 給的，可能夾帶值。</para>
@@ -30,6 +31,9 @@ public static class McpAuditSummary
     };
 
     private const string NotificationIds = "notificationIds";
+
+    /// <summary>截斷時依序優先保留的鍵：先是指得出目標的 id，再是新增類工具定位用的模組代碼。</summary>
+    private static readonly string[] KeptFirst = ["recordId", "taskId", "parentTaskId", "instanceId", "moduleKey"];
 
     /// <summary>保留原值的字數上限（技術限制）：超過只記型別與長度。</summary>
     public const int KeptMax = 100;
@@ -63,12 +67,32 @@ public static class McpAuditSummary
                 _ => TypeOnly(p.Value),
             };
         }
-        if (o.ToJsonString().Length <= McpLimits.AuditArgsMax) return o;
-        var keys = new JsonObject { ["truncated"] = true, ["keys"] = new JsonArray([.. o.Select(kv => (JsonNode?)kv.Key)]) };
-        var fallback = keys.ToJsonString().Length <= McpLimits.AuditArgsMax ? keys : new JsonObject { ["truncated"] = true };
-        // 通知 id 是這次動到哪些資料的唯一紀錄（多則時目標 id 是空的）：項數有上限（見 Ids），照樣保留
-        if (strict && o[NotificationIds] is JsonArray ids) fallback[NotificationIds] = ids.DeepClone();
-        return fallback;
+        return o.ToJsonString().Length <= McpLimits.AuditArgsMax ? o : Truncated(o, strict);
+    }
+
+    /// <summary>
+    /// 超過長度上限時的形式：<c>truncated</c>，strict 模式再逐一放進放得下的保留鍵（<see cref="KeptFirst"/> 在前；值照未截斷時的樣子），
+    /// 最後參數名稱清單放得下才附。AI 多帶參數或正常的大量明細都會走到這裡，目標 id 不能跟著消失（#201）。
+    /// </summary>
+    private static JsonObject Truncated(JsonObject o, bool strict)
+    {
+        var result = new JsonObject { ["truncated"] = true };
+        if (strict)
+        {
+            foreach (var name in KeptFirst.Concat(Kept.Except(KeptFirst).Order(StringComparer.Ordinal)))
+                if (o.TryGetPropertyValue(name, out var v)) AddIfFits(result, name, v?.DeepClone());
+        }
+        AddIfFits(result, "keys", new JsonArray([.. o.Select(kv => (JsonNode?)kv.Key)]));
+        // 通知 id 是這次動到哪些資料的唯一紀錄（多則時目標 id 是空的）：項數有上限（見 Ids），放不下也照樣保留
+        if (strict && o[NotificationIds] is JsonArray ids) result[NotificationIds] = ids.DeepClone();
+        return result;
+    }
+
+    /// <summary>加進去之後整份仍在長度上限內才留下。</summary>
+    private static void AddIfFits(JsonObject o, string name, JsonNode? value)
+    {
+        o[name] = value;
+        if (o.ToJsonString().Length > McpLimits.AuditArgsMax) o.Remove(name);
     }
 
     private static bool IsShortScalar(JsonElement v) => v.ValueKind switch
