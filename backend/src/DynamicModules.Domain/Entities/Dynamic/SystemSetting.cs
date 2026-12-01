@@ -19,6 +19,8 @@ public class SystemSetting
     /// 不是維運資訊（<c>GET system/ops/info</c>、log scope）裡的 <c>instanceId</c>：那個是每次啟動都換、帶機器名稱的執行個體識別，兩者不可互換（審查 r3 N2）。
     /// </summary>
     public const string InstanceId = "system.instanceId";
+    /// <summary>帳號信寄送紀錄清理刪掉的列裡最晚的寄出時間（UTC，ISO 8601；只往後推）：清掉之後仍看得出最後一次寄成功（維運設計 §17.2.12）。</summary>
+    public const string MailPurgedLastSentUtc = "mail.purgedLastSentUtc";
     public const string ThemeDefaultMode = "theme.defaultMode";
     public const string ThemeDefaultStyle = "theme.defaultStyle";
 

@@ -16,6 +16,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Xunit;
 using static DynamicModules.WebAPITests.Ops.AlertKit;
@@ -168,6 +169,54 @@ public class AlertChannelTests
         await RestoreIncidentWrites(app);
         await FlushIncidents(app);
         (await Incident(app, CompleteAlertHandler.ChannelFingerprint)).Status.Should().Be(IncidentStatus.Resolved);
+    }
+
+    /// <summary>#197：結果交易提交失敗時不送事件（結果沒記上，信稍後重領重寄）。</summary>
+    [Fact]
+    public async Task ResultCommitFails_NoIncidentPosted()
+    {
+        var fault = new ThrowBeforeCommit();
+        using var app = App(new FakeMailSender());
+        app.Interceptors.Add(fault);
+        await Configure(app);
+        await Open(app, "fp-197-rollback");
+        var claim = ((AlertClaimResult)(await Send(app, new ClaimAlertRequest(null, "X"))).Data!).Claim!;
+        fault.Armed = true;
+
+        await FluentActions.Awaiting(() => Send(app, new CompleteAlertRequest(claim.Id, "X", claim.Attempts, MailSendResult.Success)))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        (await Outbox(app)).Single().Status.Should().Be(AlertOutboxStatus.Sending);
+        app.Services.GetRequiredService<IncidentInbox>().Count.Should().Be(0);
+    }
+
+    /// <summary>#197：提交後送事件丟例外，寄送結果仍保留、留下警告 log。</summary>
+    [Fact]
+    public async Task PostThrowsAfterCommit_ResultKept_WarningLogged()
+    {
+        using var app = new TestApp
+        {
+            ExtraServices = s =>
+            {
+                UseFakeMail(s, new FakeMailSender());
+                s.RemoveAll<IIncidentInbox>();
+                s.AddSingleton<IIncidentInbox, ThrowingInbox>();
+            },
+        };
+        await Configure(app);
+        await Open(app, "fp-197-post");
+
+        await Dispatch(app);
+
+        (await Outbox(app)).Single().Status.Should().Be(AlertOutboxStatus.Sent);
+        app.Logs.Records.Should().Contain(r => r.Level == LogLevel.Warning && r.Exception != null && r.Exception.Message == ThrowingInbox.Message);
+    }
+
+    private sealed class ThrowingInbox : IIncidentInbox
+    {
+        public const string Message = "收件匣壞了（測試注入）";
+
+        public void Post(IncidentSignal signal) => throw new InvalidOperationException(Message);
     }
 
     [Fact]
