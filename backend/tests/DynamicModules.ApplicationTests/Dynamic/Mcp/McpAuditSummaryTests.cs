@@ -177,14 +177,29 @@ public class McpAuditSummaryTests
         JsonDocument.Parse(s).RootElement.GetProperty("recordId").GetInt64().Should().Be(42);
     }
 
+    /// <summary>
+    /// 最壞情況：排在前面的三個目標鍵各塞最長、跳脫後最肥的誘餌，排最後的目標 id 仍放得下（#201）。
+    /// <see cref="McpAuditSummary.KeptMax"/> 調高或目標鍵增加時，這裡會先紅。
+    /// </summary>
+    [Fact]
+    public void Strict_Oversized_DecoyTargetIds_LastTargetStillKept()
+    {
+        var decoy = string.Concat(Enumerable.Repeat("\\\"", McpAuditSummary.KeptMax));
+        var s = Strict($$$"""{"recordId":"{{{decoy}}}","taskId":"{{{decoy}}}","parentTaskId":"{{{decoy}}}","instanceId":{{{long.MaxValue}}},{{{ExtraArgs()}}}}""");
+
+        s.Length.Should().BeLessThanOrEqualTo(McpLimits.AuditArgsMax);
+        var root = JsonDocument.Parse(s).RootElement;
+        root.GetProperty("truncated").GetBoolean().Should().BeTrue();
+        root.GetProperty("instanceId").GetInt64().Should().Be(long.MaxValue);
+    }
+
     /// <summary>唯讀工具的截斷行為不變（#201）。</summary>
     [Fact]
     public void NonStrict_Oversized_KeysOnly()
     {
         var s = Of($$$"""{"recordId":42,{{{ExtraArgs()}}}}""");
         var root = JsonDocument.Parse(s).RootElement;
-        root.GetProperty("truncated").GetBoolean().Should().BeTrue();
-        root.TryGetProperty("recordId", out _).Should().BeFalse();
+        root.EnumerateObject().Select(p => p.Name).Should().Equal("truncated", "keys");
     }
 
     private static string ExtraArgs() => string.Join(",", Enumerable.Range(0, 60).Select(i => $"\"extra_{i}\":\"{new string('x', 40)}\""));

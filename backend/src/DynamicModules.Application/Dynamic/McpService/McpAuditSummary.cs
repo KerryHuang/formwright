@@ -32,8 +32,8 @@ public static class McpAuditSummary
 
     private const string NotificationIds = "notificationIds";
 
-    /// <summary>截斷時依序優先保留的鍵：先是指得出目標的 id，再是新增類工具定位用的模組代碼。</summary>
-    private static readonly string[] KeptFirst = ["recordId", "taskId", "parentTaskId", "instanceId", "moduleKey"];
+    /// <summary>截斷時依序優先保留的鍵：先是指得出目標的 id，再是新增類工具定位用的模組代碼與延伸對象。</summary>
+    private static readonly string[] KeptFirst = ["recordId", "taskId", "parentTaskId", "instanceId", "moduleKey", "hostKey"];
 
     /// <summary>保留原值的字數上限（技術限制）：超過只記型別與長度。</summary>
     public const int KeptMax = 100;

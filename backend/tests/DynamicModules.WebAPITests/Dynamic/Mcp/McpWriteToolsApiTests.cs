@@ -315,7 +315,8 @@ public class McpWriteToolsApiTests : IAsyncLifetime
         var summary = JsonDocument.Parse(row.SummaryJson!).RootElement.GetProperty("args");
         summary.GetProperty("truncated").GetBoolean().Should().BeTrue();
         summary.GetProperty("recordId").GetInt64().Should().Be(id);
-        row.SummaryJson.Should().NotContain("照常改");
+        // 截斷後只剩這幾個鍵：values 與多帶參數的值都沒有落地
+        summary.EnumerateObject().Select(p => p.Name).Should().BeSubsetOf(["truncated", "recordId", "rowVersion", "idempotencyKey", "keys"]);
     }
 
     [Fact]
