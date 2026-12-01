@@ -43,7 +43,9 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
     private string Warning(string key, object arg, IEnumerable<string> details)
     {
         var text = Warning(key, arg);
-        return text == MessageText.Get(null, key, arg) ? $"{text}（{string.Join("；", details)}）" : text;
+        // 只比範本（參數帶空字串）：參數是多語名稱時，整句比對會因為格式化方式不同而永遠不相等
+        var chinese = messages.Get(requestLocale.Current, key, "") == MessageText.Get(null, key, "");
+        return chinese ? $"{text}（{string.Join("；", details)}）" : text;
     }
 
     /// <param name="ApprovalSubstitutions">開啟時被略過的群組由備援頂替的來源（簽核設計 §14.4）；警告由預覽帶入，這裡不重複加。</param>
