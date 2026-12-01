@@ -46,7 +46,7 @@ public static class McpTexts
         "Searches records of one module with an optional filter tree, sort, keyword and paging. Each record has id, title, values (by field key), references (display names of referenced records) and rowVersion.";
     public const string GetRecordDescription =
         "Returns one record by id, including details (child rows) unless includeDetails is false.";
-    public const string GetRecordHistoryDescription = "Returns the change history of one record, newest first, with paging.";
+    public const string GetRecordHistoryDescription = "Returns the change history of one record, newest first, with paging. Each entry's channel tells how it was written: ui (screen), mcp (through AI access), job or opsCenter; entries without a channel were written before sources were recorded and their source is unknown.";
     public const string ListReportsDescription = "Lists the reports you can run: id, name and main module key. Takes no arguments.";
     public const string RunReportDescription =
         "Runs one report. Optional rangeKind/rangeN override the report's date range. Detail rows are truncated to the row limit (meta.truncated); use the export in the web UI for all rows.";

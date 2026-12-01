@@ -1,6 +1,6 @@
 # 記錄歷程標示「經 AI」的寫入
 
-票號：#81 · 狀態：草稿 · 2026-12-01
+票號：#81 · 狀態：已實作（2026-12-01） · 2026-12-01
 > 實作前檢查：✅ 2026-12-01（內容 c4121fa3）
 
 ## 起因
@@ -96,7 +96,7 @@ mcp2a 時使用者裁決（2026-11-21，D7）這段先不標、另開票 #81；�
 #### 步驟
 1. 讀這筆的歷程（API 與畫面）
 #### 預期
-- API 的 `channel` 是 null
+- API 的 `channel` 是 null（JSON 輸出省略這個鍵）；MCP 歷程工具的說明寫明「沒有 channel＝來源不明」
 - 畫面上沒有「經 AI」標籤
 
 ### AC-06 權限照舊（反例，限制） [api]
@@ -118,6 +118,24 @@ mcp2a 時使用者裁決（2026-11-21，D7）這段先不標、另開票 #81；�
 - 頁面沒有橫向捲動
 
 `[api]` 案例由整合測試涵蓋：AC-03、AC-04 在 `McpWriteParityTests`（真的走 `/mcp`）；AC-05、AC-06 在 `RecordHistoryReadTests`（ApplicationTests）。
+
+## 實作紀錄（2026-12-01）
+
+- 照設計實作，未另寫計畫（設計夠細）；D-01～D-07 都照原案。
+- D-03 實作細節：回應型別直接用 `AuditChannel?`，由 WebAPI 與 MCP 共用的 camelCase 列舉轉換器輸出 `ui`、`mcp`、`job`、`opsCenter`（和稽核回應同一個做法），不另寫轉換。MCP 輸出省略 null 屬性，所以舊列在 `get_record_history` 裡沒有 `channel` 鍵。
+- D-07 Demo：客戶開發第 5 筆潛在客戶的「已聯繫」改在 MCP 來源下寫入（`DemoPlan.Update` 的 `viaAi`）；修改記錄本身不寫稽核，Demo 不會多出沒有權杖的 MCP 稽核列。
+- 測試：`RecordHistoryChannelTests`（ApplicationTests，雙跑集）涵蓋畫面寫入、MCP 來源的建立／修改／刪除、舊列 null、隱藏欄位（AC-05、AC-06）；`McpWriteParityTests.History_Channel_MarksMcpOnly` 真的走 `/mcp` 涵蓋明細列、REST 與 MCP 歷程都帶 channel（AC-03、AC-04）；`CrmScenarioTests.OneLeadStatusChangeIsViaAi` 驗 Demo 示範；前端 `RecordHistory.vitest.spec.ts` 驗表格與卡片的標籤。
+
+## 代為決定的事（待使用者確認）
+
+設計題交 `lifecycle:domain-advisor` 分流，四題都由顧問決定、沒有轉交；無人值守照推薦做。
+
+| # | 決定（推薦） | 理由 | 選錯代價 |
+|---|---|---|---|
+| 1 | 只有 AI（MCP）寫入標「經 AI」，其他來源不標（D-04） | 票的範圍；排程與維運中心目前不寫業務記錄 | 之後要標別的來源只改前端與文案，資料已存 |
+| 2 | 標籤放在使用者名稱旁，不另開「來源」欄（D-05） | 絕大多數列是畫面寫入，另開一欄資訊密度低、820 寬更擠 | 純前端呈現，可改 |
+| 3 | 上線前的舊歷程不標、也不標「來源不明」（D-06） | 每筆舊歷程都標「來源不明」會讓人誤以為有問題；目前沒有客戶，舊資料只在 Demo | 純前端呈現，可改 |
+| 4 | MCP 的 `get_record_history` 也帶來源（D-03） | 同一個回應型別；AI 代權杖擁有者讀，本人畫面上也看得到，不放寬可見範圍 | 要拿掉時另做投影型別 |
 
 ## ERP 對照
 

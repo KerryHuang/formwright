@@ -473,7 +473,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 
 **決策狀態**
 
-- D1（被遮欄位 AI 不能寫，當成看不到）、D7（記錄歷程這段先不標「經 AI」，票 #81）：使用者裁決（2026-11-21）。
+- D1（被遮欄位 AI 不能寫，當成看不到）、D7（記錄歷程這段先不標「經 AI」，票 #81）：使用者裁決（2026-11-21）。#81 已於 2026-12-01 補上，見[歷程標示經 AI](2026-12-01-history-ai-source-design.md)。
 - D8（被擋、失敗、取消都計入每日名額）：使用者裁決（2026-11-21）。
 - D6（不做 `mark_notifications_read`，票 #82）：使用者裁決。
 - D2（被遮的必填欄位 AI 建立時不擋）、D3（`update_record` 不收 `_delete`）、D4（迴圈處理方式）、D5（迴圈時間窗用新政策）、D9（四個子段一起上線）：顧問拍板，待使用者確認。
@@ -485,7 +485,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - §7.2 冪等「自動接手」只對記錄寫入成立，改以 `IIdempotentRequest` 涵蓋任務與留言。
 - §8.1 寫入稽核不走 `IWriteStage`（它只由 `RecordEffectsBehavior` 對記錄寫入請求執行，任務與留言不跑），改用 `McpWriteAuditBehavior`。
 - §6.5 補 `conflict`、`idempotency_key_reused`、`write_loop`。
-- §8.1 的 operation id 只串得到事件事實；`RecordHistory` 沒有通道欄也沒有 OperationId，要標「經 AI」得加 migration，隨票 #81。
+- §8.1 的 operation id 只串得到事件事實；`RecordHistory` 沒有 OperationId。來源管道欄已由 #81（2026-12-01）補上，歷程標得出「經 AI」，但仍串不到那一次呼叫的稽核列。
 - §7.2 `submit_approval` 不先預覽再送：先預覽會讓第一次成功之後的同 key 重送被預覽擋下，冪等無法回放。
 
 **寫入工具的行為**
@@ -526,7 +526,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - 冪等回放不重新判斷遮罩與權限：保留期內欄位才被標成「不提供給 AI」、或使用者被拿掉權限，同 key 重送仍回第一次的結果（同 §5.5 已知限制，與畫面通道相同）。
 - 檢查規則若引用被遮欄位，AI 仍可以藉「改別的欄位後有沒有被擋」試探被遮欄位的值（畫面上看不到隱藏欄位的使用者也是同樣語意，不擋）。檢查訊息裡的 `{value}`、`{limit}` 直接帶出數字的部分已處理（#87，commit d08729cf）：MCP 通道上，彙總用到的欄位（加總對象、條件、組鍵）有任一看不到時 `{value}` 顯示「…」；上限讀自看不到的欄位（本筆的上限欄位、參照欄位、被參照記錄的上限欄位）時 `{limit}` 顯示「…」。「看不到」沿用權限解析（`Common/Security` 的 `ApprovalHiddenFields`，含「不提供給 AI」與依賴它的公式、彙總，也含群組隱藏欄位；檢查掛在明細模組時比照 `AuthorizeDetailAsync`，動作軸與 Pricing 取表頭、欄位例外取明細，#89；與讀明細共用 `PermissionResolver.ResolveDetail`，有加總對象或條件的明細彙總一律當看不到，檢查訊息不露得比讀取時多，#96），讀不到權限輸入一律不給；同一次求值內各違規組共用一次判斷。#85 起畫面通道也套用：群組隱藏的欄位（與依賴它的公式、彙總）同樣顯示「…」，只是不含「不提供給 AI」；畫面通道的系統管理員照看得到數字。
 - 被遮的必填欄位在 AI 建立時不檢查（D2）。
-- 記錄歷程不標「經 AI」（D7，票 #81），要到稽核頁用來源管道「MCP」查。
+- 記錄歷程 2026-12-01 起標「經 AI」（#81）；之前 AI 改過的歷程不補標，要到稽核頁用來源管道「MCP」查。
 - 留言不收附件；不做 `mark_notifications_read`（D6，票 #82）。
 - mcp2b 的伏筆：`McpWriteAuditBehavior` 遇到 `IMcpConfirmedRequest` 會丟例外。C7 允許管理員把刪除移出高風險清單、改成一般寫入，到時要決定是讓確認請求在「不要求確認」時改走寫入稽核，還是另做一個不帶確認的請求。→ mcp2b 的解法：刪除與簽核不實作 `IMcpConfirmedRequest`，確認碼改在寫入稽核裡驗，見 §7.4。
 
@@ -605,7 +605,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 | 摘要與差異 | 參數摘要：保留結構與代碼、拿掉欄位值，最多 2000 字；另存參數雜湊。寫入類的新舊值已在記錄歷程，不重複存。寫入、高風險、不存在工具的摘要逐參數去值：`values` 只留鍵、`details` 只留明細模組與列的鍵、標題／描述／內文／留言只記長度、`picks` 只記關卡與人數、日期只記有或清除；未列的鍵只記型別與長度（mcp2a） |
 | 預演關聯 | 確認 id 與結果（預演、已確認、逾時未確認、不符） |
 | 結果 | 成功、被拒（權限、範圍、速率、確認碼）、驗證錯誤、失敗，含原因代碼 |
-| 關聯 | request id、operation id（可串到事件事實；記錄歷程沒有 OperationId，隨票 #81）、來源 IP、client 自報的名稱與版本（不可信）、耗時 |
+| 關聯 | request id、operation id（可串到事件事實；記錄歷程沒有 OperationId，只記來源管道，#81）、來源 IP、client 自報的名稱與版本（不可信）、耗時 |
 
 - **寫不進稽核就不回資料**（fail closed，寫死）：
   - 唯讀工具：先用 `IAuditLog.WriteNowAsync` 寫稽核再回結果；它在寫不進去時丟 `AuditWriteException`，工具就回錯誤、不回資料。不用 `TryWriteNowAsync`（那是登入用的、失敗只記 log）。
