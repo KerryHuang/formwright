@@ -84,6 +84,7 @@ ApplicationTests.Dynamic.Demo.DemoDashboardsTests	1
 ApplicationTests.Dynamic.Demo.DemoDrawingsTests	0
 ApplicationTests.Dynamic.Demo.DemoGenerationNewYearsTests	324
 ApplicationTests.Dynamic.Demo.DemoGenerationSharedTests	3
+ApplicationTests.Dynamic.Demo.DemoGenerationStepScopeTests	25
 ApplicationTests.Dynamic.Demo.DemoGenerationShiftedTodayTests	504
 ApplicationTests.Dynamic.Demo.DemoGenerationTests	539
 ApplicationTests.Dynamic.Demo.DemoOrganizationSetupTests	1

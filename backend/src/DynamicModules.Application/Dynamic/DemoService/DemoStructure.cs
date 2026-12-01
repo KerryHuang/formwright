@@ -25,7 +25,7 @@ public sealed class DemoStructure(
     EventService.EffectBudget budget, IWriteJournal journal, AppService.SharedMasters.MasterSymbols masterSymbols,
     ApprovalService.ApprovalWriteContext approvalContext, ApprovalService.ApprovalLockService approvalLock,
     AttachmentService.AttachmentUploadTracker uploadTracker, TaskService.TaskVisibilityService taskVisibility,
-    ReportService.TaskReportSource taskReports, AppService.AppCatalog catalog)
+    ReportService.TaskReportSource taskReports, AppService.AppCatalog catalog, IUnitOfWork uow)
 {
     public const string CrmAppId = DemoCatalog.CrmAppId;
 
@@ -116,7 +116,12 @@ public sealed class DemoStructure(
         return (new DemoContext(today, sender, ids, groupIds)
         {
             OpenApps = [.. opened.Keys],
-            BeginStep = () => ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports),
+            BeginStep = () =>
+            {
+                ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports);
+                // 每步各自存檔，上一步追蹤的實體用不到了；累積下來每次 SaveChanges 都要掃一遍，產生時間約三倍（#200）
+                uow.Discard();
+            },
             Crm = new DemoContext(today, sender, opened[DemoCatalog.CrmAppId], groupIds),
             Sales = new DemoContext(today, sender, opened[DemoCatalog.SalesAppId], groupIds),
             Purchase = new DemoContext(today, sender, opened[DemoCatalog.PurchaseAppId], groupIds),

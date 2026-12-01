@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.DemoService;
 using DynamicModules.Application.Dynamic.DemoService.Commands.GenerateDemoData;
@@ -97,6 +98,33 @@ public class DemoGenerationTests
         (await db.Set<Module>().AsNoTracking().CountAsync()).Should().Be(modules);
         (await db.Set<Record>().AsNoTracking().CountAsync()).Should().Be(records);
         (await db.Set<NumberSequence>().AsNoTracking().CountAsync()).Should().Be(sequences);
+    }
+}
+
+/// <summary>每一步清掉 change tracker（#200）：只建結構、不跑時間軸，自己一個類別。</summary>
+public class DemoGenerationStepScopeTests
+{
+    [Fact]
+    public async Task BeginStep_DropsEntitiesTrackedByEarlierSteps()
+    {
+        await using var host = await DemoTestHost.CreateAsync();
+        var db = host.Db.Context;
+        DemoContext? context = null;
+        // 和正式的產生指令一樣：一個交易，建示範人員與結構要寫授權資料所以走授權閘門
+        await using var tx = await host.Services.GetRequiredService<ITransactionManager>().BeginAsync(CancellationToken.None);
+        var built = await host.Services.GetRequiredService<PermissionAdminGate>().RunAsync(async () =>
+        {
+            await host.Services.GetRequiredService<IDemoPeople>().AddAsync(CancellationToken.None);
+            (context, var failed) = await host.Services.GetRequiredService<DemoStructure>().BuildAsync(DemoTestHost.Today, CancellationToken.None);
+            return failed ?? ServiceResult.Success();
+        }, CancellationToken.None, systemAdminVerified: true);
+        built.IsSuccess.Should().BeTrue(built.Message);
+        db.ChangeTracker.Entries().Should().NotBeEmpty("建結構會留下追蹤中的實體，否則這個測試驗不到東西");
+
+        context!.BeginStep!();
+
+        // 整段產生共用一個 DbContext：不清掉的話每步的 SaveChanges 要掃過先前所有實體，耗時是清掉的三倍
+        db.ChangeTracker.Entries().Should().BeEmpty();
     }
 }
 
