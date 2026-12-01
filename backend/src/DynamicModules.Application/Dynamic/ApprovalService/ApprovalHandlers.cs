@@ -186,8 +186,8 @@ public class PreviewApprovalDraftHandler(IApprovalFlowRepository flows, IModuleR
         var wf = module.Workflow!;
         var draft = request.Draft;
         if (draft.ToOptionId == wf.InitialOptionId || wf.States.All(s => s.OptionId != draft.ToOptionId))
-            return ServiceResult.Invalid(new Dictionary<string, string[]> { ["toOptionId"] = [ApprovalMessages.TargetStateInvalid] });
-        if (draft.Definition is null) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = [ApprovalMessages.DefinitionMissing] });
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["toOptionId"] = [MessageRef.Of(MessageText.ApprovalTargetStateInvalid)] });
+        if (draft.Definition is null) return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition"] = [MessageRef.Of(MessageText.ApprovalDefinitionMissing)] });
 
         var current = await flows.ListCurrentByModuleAsync(module.Id, ct);
         var existing = current.FirstOrDefault(f => f.Flow.Key == draft.Key);

@@ -110,6 +110,35 @@ public class ApprovalFlowValidateTests : ApprovalTestBase
         saved.ErrorsIn(locale)["definition.nodes.a.approvers"].Should().Equal(expected);
     }
 
+    /// <summary>#164：英文介面的定義驗證錯誤、流程列錯誤與警告 W1–W3 都是英文（乾跑驗證與存檔）。</summary>
+    [Fact]
+    public async Task EnglishUi_DefinitionRowAndWarningMessages_AreEnglish()
+    {
+        var r = await Rig();
+        _locale.Locale = "en-US";
+        var broken = G([Start(), Approval("a", Users("nobody")) with { Mode = "x", DueHours = 0, OnEmpty = "x" }, Condition("c"), End()],
+            [E("e0", "start", "a"), E("e1", "a", "c"), E("e2", "c", "end")]) with { RejectTo = 999999 };
+
+        var bad = await Validate(r, Draft("po-g", r.Confirmed, 1, broken));
+        var row = await Validate(r, Draft("order", 999999, -1, DesignExample(r)));
+        var shape = await Send(new CreateApprovalFlowRequest(r.Module,
+            new("po-g", Text("po-g"), r.Confirmed, 1, true, DesignExample(r) with { Shape = "mesh" })));
+
+        bad.Errors.Should().ContainKeys("definition.rejectTo", "definition.nodes.a.mode", "definition.nodes.c");
+        bad.Errors.SelectMany(e => e.Value).Should().OnlyContain(m => !m.Any(c => c >= '一' && c <= '鿿'));
+        bad.Errors["definition.nodes.a.mode"].Should().Equal("The approval mode must be all or any");
+        row.Errors["key"].Should().Equal("The flow code \"order\" is reserved; use another code");
+        row.Errors["priority"].Should().Equal("Priority cannot be negative");
+        row.Errors.SelectMany(e => e.Value).Should().OnlyContain(m => !m.Any(c => c >= '一' && c <= '鿿'));
+        shape.ErrorsIn("en-US")["definition.shape"].Should().Equal("The flow shape must be sequence or graph");
+
+        var warned = G([Start(), Approval("a", Users("fin1")), Condition("c"), Approval("b", Users("fin2")), End()],
+            [E("e0", "start", "a"), E("e1", "a", "c"), E("e2", "c", "b", Cond(r.Total, "gte", 1), order: 1),
+             E("e3", "c", "end", isDefault: true), E("e4", "b", "end")]);
+        var got = await Validate(r, Draft("po-g", r.Confirmed, 1, warned));
+        got.Warnings.Should().ContainSingle().Which.Message.Should().Be("The default path ends without any approval");
+    }
+
     [Fact]
     public async Task Messages_EveryWarningCodeHasText()
     {

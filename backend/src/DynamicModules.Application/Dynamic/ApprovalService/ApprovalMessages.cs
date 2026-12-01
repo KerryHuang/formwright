@@ -40,83 +40,84 @@ public static class ApprovalMessages
     public const string NotifyRecipientInvalid = "通知收件人的種類只能是 users、group、initiator、initiatorManager，而且只能帶該種類的參數";
     public static readonly string TemplateRequired = Common.RequiredTextGuard.Message(TemplateSubject, Common.PackageTextScope.RequiredLocales);
     public static string TemplateTooLong(int max) => MessageText.Get(null, MessageText.ApprovalTemplateLengthLimit, max);
-    public static string TemplatePlaceholderUnknown(string text) => $"通知範本有不認得的佔位符 {text}，可用的是 {{title}}、{{flow}}、{{initiator}}、{{node}}、{{f:欄位編號}}";
+    public static string TemplatePlaceholderUnknown(string text) => MessageText.Get(null, MessageText.ApprovalTemplatePlaceholderUnknown, text);
     public const string TemplateFieldInvalid = "通知範本引用的欄位必須是本模組表頭、啟用中的欄位";
 
     /// <summary>流程圖結構驗證（Domain ApprovalGraphValidator）的代碼對照；代碼與規則見流程圖設計 §9。數量上限的訊息要帶政策值。</summary>
-    public static string Graph(string code, int maxApprovalNodes = 0, int maxBranches = 0) => code switch
+    public static MessageRef GraphRef(string code, int maxApprovalNodes = 0, int maxBranches = 0) => code switch
     {
-        // G1
-        "idInvalid" => "節點與連線的代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字",
-        "idDuplicate" => "節點與連線的代號不能重複",
-        "kindInvalid" => "節點種類只能是 start、approval、condition、fork、join、end、notify",
-        "stagesNotAllowed" => "流程圖格式不能同時有關卡（stages 必須是空的）",
-        "nodesMissing" => "流程圖缺少節點",
-        "edgeEndpointMissing" => "連線的起點與終點必須是存在的節點",
-        "selfLoop" => "連線不能連回自己",
-        "edgeDuplicate" => "同一對節點之間不能有兩條連線",
-        "attrNotAllowed" => "這種節點不能設定這個屬性",
-        // G2
-        "startCount" => "必須恰有一個開始節點",
-        "endMissing" => "至少要有一個結束節點",
-        "inCount" => "這個節點的入線數量不符合規定",
-        "outCount" => "這個節點的出線數量不符合規定",
-        // G3、G4、G5
-        "unreachable" => "這個節點無法從開始節點到達",
-        "deadEnd" => "這個節點走不到任何結束節點",
-        "cycle" => "流程圖不能有環",
-        // G6
-        "defaultCount" => "條件節點必須恰有一條預設線",
-        "whenMissing" => "條件節點的非預設線必須設定條件",
-        "orderInvalid" => "條件節點的非預設線必須有順序（正整數）",
-        "orderDuplicate" => "同一個條件節點的順序不能重複",
-        "defaultHasWhen" => "預設線不能有條件",
-        "conditionAttrNotAllowed" => "只有條件節點的出線可以設定條件、順序與預設",
-        // G7
-        "forkWithoutJoin" => "每個分支節點都要有一個匯合節點配對",
-        "joinForkInvalid" => "匯合節點必須指向一個存在的分支節點，而且一個分支節點只能有一個匯合節點",
-        "joinModeInvalid" => "匯合方式只能是 all（全部到齊）或 any（任一到齊）",
-        "edgeIntoRegion" => "並行區外的連線不能連進並行區內",
-        "edgeOutOfRegion" => "並行區內的連線不能連到並行區外",
-        "joinInEdgeOutside" => "匯合節點的入線必須都來自自己的並行區",
-        "branchesMerge" => "同一個分支節點的各分支不能在匯合節點以外的地方會合",
-        "regionCross" => "並行區可以巢狀，但不能交錯",
-        // G8
-        "endInRegion" => "結束節點不能在並行區內",
-        // G12
-        "editableOverlap" => "並行的不同分支，簽核節點的可編輯欄位不能重複",
-        // G13
-        "approvalNodesNone" => "流程圖至少要有一個簽核節點",
-        "approvalNodesTooMany" => MessageText.Get(null, MessageText.ApprovalApprovalNodesRange, maxApprovalNodes),
-        "branchesTooMany" => MessageText.Get(null, MessageText.ApprovalBranchLimit, maxBranches),
-        "nodesTooMany" => $"節點總數不能超過 {ApprovalGraphLimits.MaxNodes} 個",
-        "edgesTooMany" => $"連線總數不能超過 {ApprovalGraphLimits.MaxEdges} 條",
-        "nestingTooDeep" => $"並行區最多巢狀 {ApprovalGraphLimits.MaxNesting} 層",
+        "idInvalid" => MessageRef.Of(MessageText.ApprovalGraphIdInvalid),
+        "idDuplicate" => MessageRef.Of(MessageText.ApprovalGraphIdDuplicate),
+        "kindInvalid" => MessageRef.Of(MessageText.ApprovalGraphKindInvalid),
+        "stagesNotAllowed" => MessageRef.Of(MessageText.ApprovalGraphStagesNotAllowed),
+        "nodesMissing" => MessageRef.Of(MessageText.ApprovalGraphNodesMissing),
+        "edgeEndpointMissing" => MessageRef.Of(MessageText.ApprovalGraphEdgeEndpointMissing),
+        "selfLoop" => MessageRef.Of(MessageText.ApprovalGraphSelfLoop),
+        "edgeDuplicate" => MessageRef.Of(MessageText.ApprovalGraphEdgeDuplicate),
+        "attrNotAllowed" => MessageRef.Of(MessageText.ApprovalGraphAttrNotAllowed),
+        "startCount" => MessageRef.Of(MessageText.ApprovalGraphStartCount),
+        "endMissing" => MessageRef.Of(MessageText.ApprovalGraphEndMissing),
+        "inCount" => MessageRef.Of(MessageText.ApprovalGraphInCount),
+        "outCount" => MessageRef.Of(MessageText.ApprovalGraphOutCount),
+        "unreachable" => MessageRef.Of(MessageText.ApprovalGraphUnreachable),
+        "deadEnd" => MessageRef.Of(MessageText.ApprovalGraphDeadEnd),
+        "cycle" => MessageRef.Of(MessageText.ApprovalGraphCycle),
+        "defaultCount" => MessageRef.Of(MessageText.ApprovalGraphDefaultCount),
+        "whenMissing" => MessageRef.Of(MessageText.ApprovalGraphWhenMissing),
+        "orderInvalid" => MessageRef.Of(MessageText.ApprovalGraphOrderInvalid),
+        "orderDuplicate" => MessageRef.Of(MessageText.ApprovalGraphOrderDuplicate),
+        "defaultHasWhen" => MessageRef.Of(MessageText.ApprovalGraphDefaultHasWhen),
+        "conditionAttrNotAllowed" => MessageRef.Of(MessageText.ApprovalGraphConditionAttrNotAllowed),
+        "forkWithoutJoin" => MessageRef.Of(MessageText.ApprovalGraphForkWithoutJoin),
+        "joinForkInvalid" => MessageRef.Of(MessageText.ApprovalGraphJoinForkInvalid),
+        "joinModeInvalid" => MessageRef.Of(MessageText.ApprovalGraphJoinModeInvalid),
+        "edgeIntoRegion" => MessageRef.Of(MessageText.ApprovalGraphEdgeIntoRegion),
+        "edgeOutOfRegion" => MessageRef.Of(MessageText.ApprovalGraphEdgeOutOfRegion),
+        "joinInEdgeOutside" => MessageRef.Of(MessageText.ApprovalGraphJoinInEdgeOutside),
+        "branchesMerge" => MessageRef.Of(MessageText.ApprovalGraphBranchesMerge),
+        "regionCross" => MessageRef.Of(MessageText.ApprovalGraphRegionCross),
+        "endInRegion" => MessageRef.Of(MessageText.ApprovalGraphEndInRegion),
+        "editableOverlap" => MessageRef.Of(MessageText.ApprovalGraphEditableOverlap),
+        "approvalNodesNone" => MessageRef.Of(MessageText.ApprovalGraphApprovalNodesNone),
+        "approvalNodesTooMany" => MessageRef.Of(MessageText.ApprovalApprovalNodesRange, maxApprovalNodes),
+        "branchesTooMany" => MessageRef.Of(MessageText.ApprovalBranchLimit, maxBranches),
+        "nodesTooMany" => MessageRef.Of(MessageText.ApprovalGraphNodesTooMany, ApprovalGraphLimits.MaxNodes),
+        "edgesTooMany" => MessageRef.Of(MessageText.ApprovalGraphEdgesTooMany, ApprovalGraphLimits.MaxEdges),
+        "nestingTooDeep" => MessageRef.Of(MessageText.ApprovalGraphNestingTooDeep, ApprovalGraphLimits.MaxNesting),
         // 警告 W1–W3（發布回應在 fg3 才帶出）
-        "anyJoinWithoutApproval" => "此並行區可能不需簽核就通過",
-        "defaultToEndWithoutApproval" => "預設路線不經任何簽核就結束",
-        "skipConditionOnConditionBranch" => "這個簽核節點同時有略過條件，又在條件節點的出線上，請確認是刻意的",
-        _ => $"流程圖結構不正確（{code}）"
+        "anyJoinWithoutApproval" => MessageRef.Of(MessageText.ApprovalGraphAnyJoinWithoutApproval),
+        "defaultToEndWithoutApproval" => MessageRef.Of(MessageText.ApprovalGraphDefaultToEndWithoutApproval),
+        "skipConditionOnConditionBranch" => MessageRef.Of(MessageText.ApprovalGraphSkipConditionOnConditionBranch),
+        _ => MessageRef.Of(MessageText.ApprovalGraphOther, code)
     };
-    public static string StagesCount(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalStagesCount, max) + KeepOld(existing);
+    /// <summary>同 <see cref="GraphRef"/> 的繁中，給套件格式驗證用。</summary>
+    public static string Graph(string code, int maxApprovalNodes = 0, int maxBranches = 0) => GraphRef(code, maxApprovalNodes, maxBranches).Resolve(null);
+    public static MessageRef StagesCountRef(int max, bool existing = false) => Limit(MessageText.ApprovalStagesCount, max, existing);
+    public static string StagesCount(int max, bool existing = false) => StagesCountRef(max, existing).Resolve(null);
     public const string StageCodeInvalid = "關卡代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字";
     public const string StageCodeDuplicate = "關卡代號不能重複";
     public static readonly string StageNameRequired = Common.RequiredTextGuard.Message(StageName, Common.PackageTextScope.RequiredLocales);
     public const string ModeInvalid = "簽核模式只能是 all 或 any";
     public const string SourceInvalid = "簽核人來源只能是 users、group、manager、userField、initiatorPick";
-    public static string UsersCount(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalUsersCount, max) + KeepOld(existing);
+    public static MessageRef UsersCountRef(int max, bool existing = false) => Limit(MessageText.ApprovalUsersCount, max, existing);
+    public static string UsersCount(int max, bool existing = false) => UsersCountRef(max, existing).Resolve(null);
     public const string UsersInvalid = "指定的使用者必須存在且啟用中";
     public const string GroupsInvalid = "群組至少要有一個，而且都必須存在";
-    public static string ManagerLevel(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalManagerLevelRange, max) + KeepOld(existing);
+    public static MessageRef ManagerLevelRef(int max, bool existing = false) => Limit(MessageText.ApprovalManagerLevelRange, max, existing);
+    public static string ManagerLevel(int max, bool existing = false) => ManagerLevelRef(max, existing).Resolve(null);
     public const string UserFieldInvalid = "使用者欄位必須是本模組表頭、啟用中的使用者欄位";
     public const string UserFieldWithoutCandidates = "使用者欄位來源必須設定候選群組";
     public const string CandidateGroupsInvalid = "候選群組都必須存在";
     public const string PickCandidatesUnmatchedRemoved = "請至少選一個候選群組：這一關上一版的候選群組在開啟積木包時被略過。切換簽核人來源後略過提示不會再出現，但候選仍不能留空（留空代表任何使用者都可以被選為簽核人）";
-    public static string PickRange(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalPickRange, max) + KeepOld(existing);
-    public static string DueHours(int max, bool existing = false) => MessageText.Get(null, MessageText.ApprovalDueHoursRange, max) + KeepOld(existing);
+    public static MessageRef PickRangeRef(int max, bool existing = false) => Limit(MessageText.ApprovalPickRange, max, existing);
+    public static string PickRange(int max, bool existing = false) => PickRangeRef(max, existing).Resolve(null);
+    public static MessageRef DueHoursRef(int max, bool existing = false) => Limit(MessageText.ApprovalDueHoursRange, max, existing);
+    public static string DueHours(int max, bool existing = false) => DueHoursRef(max, existing).Resolve(null);
 
-    /// <summary>只有既有流程（有舊版可比）才附這句；新建流程沒有舊版，附了反而誤導。</summary>
-    private static string KeepOld(bool existing) => existing ? MessageText.Get(null, MessageText.ApprovalKeepOld) : "";
+    /// <summary>只有既有流程（有舊版可比）才附「保留舊值」那句；新建流程沒有舊版，附了反而誤導。</summary>
+    private static MessageRef Limit(string key, int max, bool existing) => existing
+        ? MessageRef.Of(MessageText.ApprovalWithKeepOld, MessageRef.Of(key, max), MessageRef.Of(MessageText.ApprovalKeepOld))
+        : MessageRef.Of(key, max);
     public const string OnEmptyInvalid = "找不到人時的處理只能是 fallback 或 skip";
     public const string OnEmptySkipUnmatched = "這一關的簽核人來源有對不上的群組，找不到人時只能交給備援簽核人，不能跳過";
     public const string EditableFieldInvalid =
@@ -246,7 +247,7 @@ public static class ApprovalMessages
     public static readonly MessageRef BoxInvalid = MessageRef.Of(MessageText.ApprovalBoxInvalid);
     public static readonly MessageRef StatusInvalid = MessageRef.Of(MessageText.ApprovalStatusInvalid);
 
-    // 設計器的定義驗證訊息（管理類，不在執行期語系化範圍）
+    // 設計器的定義驗證訊息
     public const string EditableFieldHidden = "可編輯欄位不能是對這一關簽核人（或備援）所屬群組隱藏或限定可見的欄位";
 }
 

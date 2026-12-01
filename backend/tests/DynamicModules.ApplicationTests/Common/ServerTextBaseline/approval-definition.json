@@ -1,0 +1,392 @@
+{
+  "ApprovalShapeInvalid": {
+    "zh-TW": "流程形狀只能是 sequence 或 graph",
+    "en-US": "The flow shape must be sequence or graph",
+    "th": "รูปแบบโฟลว์ต้องเป็น sequence หรือ graph",
+    "vi": "Dạng luồng chỉ được là sequence hoặc graph"
+  },
+  "ApprovalWhenInvalid": {
+    "zh-TW": "條件不正確：{0}",
+    "en-US": "Invalid condition: {0}",
+    "th": "เงื่อนไขไม่ถูกต้อง: {0}",
+    "vi": "Điều kiện không hợp lệ: {0}"
+  },
+  "ApprovalRejectToInvalidState": {
+    "zh-TW": "退回狀態必須是狀態流程的狀態",
+    "en-US": "The return status must be a status of the status workflow",
+    "th": "สถานะที่ส่งกลับต้องเป็นสถานะในโฟลว์สถานะ",
+    "vi": "Trạng thái trả lại phải là trạng thái của luồng trạng thái"
+  },
+  "ApprovalFallbackSourceInvalid": {
+    "zh-TW": "備援簽核人只能是指定使用者、群組或主管",
+    "en-US": "Fallback approvers can only be specific users, groups or the manager",
+    "th": "ผู้อนุมัติสำรองกำหนดได้เฉพาะผู้ใช้ที่ระบุ กลุ่ม หรือหัวหน้างาน",
+    "vi": "Người duyệt dự phòng chỉ có thể là người dùng chỉ định, nhóm hoặc quản lý"
+  },
+  "ApprovalTargetStateInvalid": {
+    "zh-TW": "目標狀態必須是狀態流程的狀態，而且不是起始狀態",
+    "en-US": "The target status must be a status of the status workflow and not the initial status",
+    "th": "สถานะเป้าหมายต้องเป็นสถานะในโฟลว์สถานะและไม่ใช่สถานะเริ่มต้น",
+    "vi": "Trạng thái đích phải thuộc luồng trạng thái và không phải trạng thái ban đầu"
+  },
+  "ApprovalDefinitionMissing": {
+    "zh-TW": "缺少流程定義",
+    "en-US": "The flow definition is missing",
+    "th": "ไม่มีนิยามของโฟลว์",
+    "vi": "Thiếu định nghĩa luồng"
+  },
+  "ApprovalFlowKeyReserved": {
+    "zh-TW": "流程代碼 order 是保留字，請改用其他代碼",
+    "en-US": "The flow code \"order\" is reserved; use another code",
+    "th": "รหัสโฟลว์ order เป็นคำสงวน โปรดใช้รหัสอื่น",
+    "vi": "Mã luồng order là từ dành riêng; hãy dùng mã khác"
+  },
+  "ApprovalGraphCannotRevert": {
+    "zh-TW": "這條流程已是流程圖格式，不能改回關卡格式",
+    "en-US": "This flow already uses the diagram format and cannot be changed back to the step format",
+    "th": "โฟลว์นี้เป็นรูปแบบแผนผังแล้ว เปลี่ยนกลับเป็นรูปแบบขั้นตอนไม่ได้",
+    "vi": "Luồng này đã ở dạng sơ đồ, không thể đổi lại dạng các bước"
+  },
+  "ApprovalNotifyRecipientInvalid": {
+    "zh-TW": "通知收件人的種類只能是 users、group、initiator、initiatorManager，而且只能帶該種類的參數",
+    "en-US": "A notification recipient must be users, group, initiator or initiatorManager, with only the parameters of that kind",
+    "th": "ชนิดผู้รับการแจ้งเตือนต้องเป็น users, group, initiator หรือ initiatorManager และใส่ได้เฉพาะพารามิเตอร์ของชนิดนั้น",
+    "vi": "Loại người nhận thông báo chỉ được là users, group, initiator hoặc initiatorManager, và chỉ kèm tham số của loại đó"
+  },
+  "ApprovalTemplatePlaceholderUnknown": {
+    "zh-TW": "通知範本有不認得的佔位符 {0}，可用的是 {{title}}、{{flow}}、{{initiator}}、{{node}}、{{f:欄位編號}}",
+    "en-US": "The notification template has an unknown placeholder {0}; the available ones are {{title}}, {{flow}}, {{initiator}}, {{node}}, {{f:fieldId}}",
+    "th": "แม่แบบการแจ้งเตือนมีตัวยึดตำแหน่งที่ไม่รู้จัก {0} ที่ใช้ได้คือ {{title}}, {{flow}}, {{initiator}}, {{node}}, {{f:fieldId}}",
+    "vi": "Mẫu thông báo có chỗ giữ chỗ không nhận diện được {0}; có thể dùng {{title}}, {{flow}}, {{initiator}}, {{node}}, {{f:fieldId}}"
+  },
+  "ApprovalStageCodeInvalid": {
+    "zh-TW": "關卡代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字",
+    "en-US": "A step code can only use lowercase letters, digits and hyphens, must start with a letter and be at most 40 characters",
+    "th": "รหัสขั้นตอนใช้ได้เฉพาะตัวอักษรอังกฤษพิมพ์เล็ก ตัวเลข และขีดกลาง ขึ้นต้นด้วยตัวอักษร ไม่เกิน 40 ตัวอักษร",
+    "vi": "Mã bước chỉ gồm chữ thường, chữ số và dấu gạch nối, bắt đầu bằng chữ cái, tối đa 40 ký tự"
+  },
+  "ApprovalStageCodeDuplicate": {
+    "zh-TW": "關卡代號不能重複",
+    "en-US": "Step codes must be unique",
+    "th": "รหัสขั้นตอนต้องไม่ซ้ำกัน",
+    "vi": "Mã bước không được trùng"
+  },
+  "ApprovalModeInvalid": {
+    "zh-TW": "簽核模式只能是 all 或 any",
+    "en-US": "The approval mode must be all or any",
+    "th": "โหมดการอนุมัติต้องเป็น all หรือ any",
+    "vi": "Chế độ phê duyệt chỉ được là all hoặc any"
+  },
+  "ApprovalSourceInvalid": {
+    "zh-TW": "簽核人來源只能是 users、group、manager、userField、initiatorPick",
+    "en-US": "The approver source must be users, group, manager, userField or initiatorPick",
+    "th": "แหล่งผู้อนุมัติต้องเป็น users, group, manager, userField หรือ initiatorPick",
+    "vi": "Nguồn người duyệt chỉ được là users, group, manager, userField hoặc initiatorPick"
+  },
+  "ApprovalOnEmptyInvalid": {
+    "zh-TW": "找不到人時的處理只能是 fallback 或 skip",
+    "en-US": "The action when no approver is found must be fallback or skip",
+    "th": "การจัดการเมื่อไม่พบผู้อนุมัติต้องเป็น fallback หรือ skip",
+    "vi": "Cách xử lý khi không tìm thấy người duyệt chỉ được là fallback hoặc skip"
+  },
+  "ApprovalWithKeepOld": {
+    "zh-TW": "{0}{1}",
+    "en-US": "{0}{1}",
+    "th": "{0}{1}",
+    "vi": "{0}{1}"
+  },
+  "ApprovalGraphIdInvalid": {
+    "zh-TW": "節點與連線的代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字",
+    "en-US": "Node and connection codes can only use lowercase letters, digits and hyphens, must start with a letter and be at most 40 characters",
+    "th": "รหัสโหนดและเส้นเชื่อมใช้ได้เฉพาะตัวอักษรอังกฤษพิมพ์เล็ก ตัวเลข และขีดกลาง ขึ้นต้นด้วยตัวอักษร ไม่เกิน 40 ตัวอักษร",
+    "vi": "Mã nút và đường nối chỉ gồm chữ thường, chữ số và dấu gạch nối, bắt đầu bằng chữ cái, tối đa 40 ký tự"
+  },
+  "ApprovalGraphIdDuplicate": {
+    "zh-TW": "節點與連線的代號不能重複",
+    "en-US": "Node and connection codes must be unique",
+    "th": "รหัสโหนดและเส้นเชื่อมต้องไม่ซ้ำกัน",
+    "vi": "Mã nút và đường nối không được trùng"
+  },
+  "ApprovalGraphKindInvalid": {
+    "zh-TW": "節點種類只能是 start、approval、condition、fork、join、end、notify",
+    "en-US": "The node kind must be start, approval, condition, fork, join, end or notify",
+    "th": "ชนิดโหนดต้องเป็น start, approval, condition, fork, join, end หรือ notify",
+    "vi": "Loại nút chỉ được là start, approval, condition, fork, join, end hoặc notify"
+  },
+  "ApprovalGraphStagesNotAllowed": {
+    "zh-TW": "流程圖格式不能同時有關卡（stages 必須是空的）",
+    "en-US": "The diagram format cannot also have steps (stages must be empty)",
+    "th": "รูปแบบแผนผังจะมีขั้นตอนพร้อมกันไม่ได้ (stages ต้องว่าง)",
+    "vi": "Dạng sơ đồ không được kèm các bước (stages phải để trống)"
+  },
+  "ApprovalGraphNodesMissing": {
+    "zh-TW": "流程圖缺少節點",
+    "en-US": "The diagram has no nodes",
+    "th": "แผนผังไม่มีโหนด",
+    "vi": "Sơ đồ thiếu nút"
+  },
+  "ApprovalGraphEdgeEndpointMissing": {
+    "zh-TW": "連線的起點與終點必須是存在的節點",
+    "en-US": "The start and end of a connection must be existing nodes",
+    "th": "จุดเริ่มและจุดสิ้นสุดของเส้นเชื่อมต้องเป็นโหนดที่มีอยู่",
+    "vi": "Điểm đầu và điểm cuối của đường nối phải là nút tồn tại"
+  },
+  "ApprovalGraphSelfLoop": {
+    "zh-TW": "連線不能連回自己",
+    "en-US": "A node cannot connect to itself",
+    "th": "เส้นเชื่อมต่อกลับเข้าตัวเองไม่ได้",
+    "vi": "Đường nối không được nối về chính nút đó"
+  },
+  "ApprovalGraphEdgeDuplicate": {
+    "zh-TW": "同一對節點之間不能有兩條連線",
+    "en-US": "There cannot be two connections between the same pair of nodes",
+    "th": "โหนดคู่เดียวกันมีเส้นเชื่อมสองเส้นไม่ได้",
+    "vi": "Không được có hai đường nối giữa cùng một cặp nút"
+  },
+  "ApprovalGraphAttrNotAllowed": {
+    "zh-TW": "這種節點不能設定這個屬性",
+    "en-US": "This kind of node cannot have this property",
+    "th": "โหนดชนิดนี้กำหนดคุณสมบัตินี้ไม่ได้",
+    "vi": "Loại nút này không được đặt thuộc tính này"
+  },
+  "ApprovalGraphStartCount": {
+    "zh-TW": "必須恰有一個開始節點",
+    "en-US": "There must be exactly one start node",
+    "th": "ต้องมีโหนดเริ่มต้นหนึ่งโหนดพอดี",
+    "vi": "Phải có đúng một nút bắt đầu"
+  },
+  "ApprovalGraphEndMissing": {
+    "zh-TW": "至少要有一個結束節點",
+    "en-US": "There must be at least one end node",
+    "th": "ต้องมีโหนดสิ้นสุดอย่างน้อยหนึ่งโหนด",
+    "vi": "Phải có ít nhất một nút kết thúc"
+  },
+  "ApprovalGraphInCount": {
+    "zh-TW": "這個節點的入線數量不符合規定",
+    "en-US": "This node has an invalid number of incoming connections",
+    "th": "จำนวนเส้นขาเข้าของโหนดนี้ไม่ถูกต้อง",
+    "vi": "Số đường nối vào của nút này không hợp lệ"
+  },
+  "ApprovalGraphOutCount": {
+    "zh-TW": "這個節點的出線數量不符合規定",
+    "en-US": "This node has an invalid number of outgoing connections",
+    "th": "จำนวนเส้นขาออกของโหนดนี้ไม่ถูกต้อง",
+    "vi": "Số đường nối ra của nút này không hợp lệ"
+  },
+  "ApprovalGraphUnreachable": {
+    "zh-TW": "這個節點無法從開始節點到達",
+    "en-US": "This node cannot be reached from the start node",
+    "th": "ไปถึงโหนดนี้จากโหนดเริ่มต้นไม่ได้",
+    "vi": "Không thể đi đến nút này từ nút bắt đầu"
+  },
+  "ApprovalGraphDeadEnd": {
+    "zh-TW": "這個節點走不到任何結束節點",
+    "en-US": "No end node can be reached from this node",
+    "th": "จากโหนดนี้ไปไม่ถึงโหนดสิ้นสุดใดเลย",
+    "vi": "Từ nút này không đi được đến nút kết thúc nào"
+  },
+  "ApprovalGraphCycle": {
+    "zh-TW": "流程圖不能有環",
+    "en-US": "The diagram cannot contain a loop",
+    "th": "แผนผังมีวงวนไม่ได้",
+    "vi": "Sơ đồ không được có vòng lặp"
+  },
+  "ApprovalGraphDefaultCount": {
+    "zh-TW": "條件節點必須恰有一條預設線",
+    "en-US": "A condition node must have exactly one default connection",
+    "th": "โหนดเงื่อนไขต้องมีเส้นค่าเริ่มต้นหนึ่งเส้นพอดี",
+    "vi": "Nút điều kiện phải có đúng một đường mặc định"
+  },
+  "ApprovalGraphWhenMissing": {
+    "zh-TW": "條件節點的非預設線必須設定條件",
+    "en-US": "A non-default connection of a condition node needs a condition",
+    "th": "เส้นที่ไม่ใช่ค่าเริ่มต้นของโหนดเงื่อนไขต้องกำหนดเงื่อนไข",
+    "vi": "Đường không mặc định của nút điều kiện phải đặt điều kiện"
+  },
+  "ApprovalGraphOrderInvalid": {
+    "zh-TW": "條件節點的非預設線必須有順序（正整數）",
+    "en-US": "A non-default connection of a condition node needs an order (positive integer)",
+    "th": "เส้นที่ไม่ใช่ค่าเริ่มต้นของโหนดเงื่อนไขต้องมีลำดับ (จำนวนเต็มบวก)",
+    "vi": "Đường không mặc định của nút điều kiện phải có thứ tự (số nguyên dương)"
+  },
+  "ApprovalGraphOrderDuplicate": {
+    "zh-TW": "同一個條件節點的順序不能重複",
+    "en-US": "The order must be unique within a condition node",
+    "th": "ลำดับในโหนดเงื่อนไขเดียวกันต้องไม่ซ้ำกัน",
+    "vi": "Thứ tự trong cùng một nút điều kiện không được trùng"
+  },
+  "ApprovalGraphDefaultHasWhen": {
+    "zh-TW": "預設線不能有條件",
+    "en-US": "The default connection cannot have a condition",
+    "th": "เส้นค่าเริ่มต้นมีเงื่อนไขไม่ได้",
+    "vi": "Đường mặc định không được có điều kiện"
+  },
+  "ApprovalGraphConditionAttrNotAllowed": {
+    "zh-TW": "只有條件節點的出線可以設定條件、順序與預設",
+    "en-US": "Only connections leaving a condition node can have a condition, order or default",
+    "th": "กำหนดเงื่อนไข ลำดับ และค่าเริ่มต้นได้เฉพาะเส้นขาออกของโหนดเงื่อนไข",
+    "vi": "Chỉ đường ra của nút điều kiện mới được đặt điều kiện, thứ tự và mặc định"
+  },
+  "ApprovalGraphForkWithoutJoin": {
+    "zh-TW": "每個分支節點都要有一個匯合節點配對",
+    "en-US": "Every fork node needs a matching join node",
+    "th": "โหนดแยกทุกโหนดต้องมีโหนดรวมคู่กัน",
+    "vi": "Mỗi nút rẽ nhánh phải có một nút hợp nhánh tương ứng"
+  },
+  "ApprovalGraphJoinForkInvalid": {
+    "zh-TW": "匯合節點必須指向一個存在的分支節點，而且一個分支節點只能有一個匯合節點",
+    "en-US": "A join node must point to an existing fork node, and a fork node can have only one join node",
+    "th": "โหนดรวมต้องชี้ไปยังโหนดแยกที่มีอยู่ และโหนดแยกหนึ่งโหนดมีโหนดรวมได้เพียงหนึ่งเดียว",
+    "vi": "Nút hợp nhánh phải trỏ đến một nút rẽ nhánh tồn tại, và mỗi nút rẽ nhánh chỉ có một nút hợp nhánh"
+  },
+  "ApprovalGraphJoinModeInvalid": {
+    "zh-TW": "匯合方式只能是 all（全部到齊）或 any（任一到齊）",
+    "en-US": "The join mode must be all (all branches) or any (any branch)",
+    "th": "วิธีรวมต้องเป็น all (ครบทุกสาขา) หรือ any (สาขาใดก็ได้)",
+    "vi": "Cách hợp nhánh chỉ được là all (đủ mọi nhánh) hoặc any (một nhánh bất kỳ)"
+  },
+  "ApprovalGraphEdgeIntoRegion": {
+    "zh-TW": "並行區外的連線不能連進並行區內",
+    "en-US": "A connection from outside a parallel section cannot enter it",
+    "th": "เส้นจากนอกส่วนขนานเชื่อมเข้าไปในส่วนขนานไม่ได้",
+    "vi": "Đường nối bên ngoài vùng song song không được nối vào trong"
+  },
+  "ApprovalGraphEdgeOutOfRegion": {
+    "zh-TW": "並行區內的連線不能連到並行區外",
+    "en-US": "A connection inside a parallel section cannot leave it",
+    "th": "เส้นในส่วนขนานเชื่อมออกนอกส่วนขนานไม่ได้",
+    "vi": "Đường nối trong vùng song song không được nối ra ngoài"
+  },
+  "ApprovalGraphJoinInEdgeOutside": {
+    "zh-TW": "匯合節點的入線必須都來自自己的並行區",
+    "en-US": "All incoming connections of a join node must come from its own parallel section",
+    "th": "เส้นขาเข้าของโหนดรวมต้องมาจากส่วนขนานของตัวเองทั้งหมด",
+    "vi": "Mọi đường vào nút hợp nhánh phải đến từ vùng song song của chính nó"
+  },
+  "ApprovalGraphBranchesMerge": {
+    "zh-TW": "同一個分支節點的各分支不能在匯合節點以外的地方會合",
+    "en-US": "Branches of the same fork node cannot meet anywhere except the join node",
+    "th": "สาขาของโหนดแยกเดียวกันบรรจบกันที่อื่นนอกจากโหนดรวมไม่ได้",
+    "vi": "Các nhánh của cùng một nút rẽ nhánh chỉ được gặp nhau tại nút hợp nhánh"
+  },
+  "ApprovalGraphRegionCross": {
+    "zh-TW": "並行區可以巢狀，但不能交錯",
+    "en-US": "Parallel sections can be nested but cannot cross",
+    "th": "ส่วนขนานซ้อนกันได้ แต่ไขว้กันไม่ได้",
+    "vi": "Các vùng song song được lồng nhau nhưng không được đan chéo"
+  },
+  "ApprovalGraphEndInRegion": {
+    "zh-TW": "結束節點不能在並行區內",
+    "en-US": "An end node cannot be inside a parallel section",
+    "th": "โหนดสิ้นสุดอยู่ในส่วนขนานไม่ได้",
+    "vi": "Nút kết thúc không được nằm trong vùng song song"
+  },
+  "ApprovalGraphEditableOverlap": {
+    "zh-TW": "並行的不同分支，簽核節點的可編輯欄位不能重複",
+    "en-US": "Approval nodes in different parallel branches cannot share editable fields",
+    "th": "โหนดอนุมัติในสาขาขนานต่างกันมีฟิลด์ที่แก้ไขได้ซ้ำกันไม่ได้",
+    "vi": "Nút phê duyệt ở các nhánh song song khác nhau không được trùng trường được sửa"
+  },
+  "ApprovalGraphApprovalNodesNone": {
+    "zh-TW": "流程圖至少要有一個簽核節點",
+    "en-US": "The diagram needs at least one approval node",
+    "th": "แผนผังต้องมีโหนดอนุมัติอย่างน้อยหนึ่งโหนด",
+    "vi": "Sơ đồ phải có ít nhất một nút phê duyệt"
+  },
+  "ApprovalGraphNodesTooMany": {
+    "zh-TW": "節點總數不能超過 {0} 個",
+    "en-US": "There cannot be more than {0} nodes",
+    "th": "จำนวนโหนดรวมต้องไม่เกิน {0}",
+    "vi": "Tổng số nút không được quá {0}"
+  },
+  "ApprovalGraphEdgesTooMany": {
+    "zh-TW": "連線總數不能超過 {0} 條",
+    "en-US": "There cannot be more than {0} connections",
+    "th": "จำนวนเส้นเชื่อมรวมต้องไม่เกิน {0}",
+    "vi": "Tổng số đường nối không được quá {0}"
+  },
+  "ApprovalGraphNestingTooDeep": {
+    "zh-TW": "並行區最多巢狀 {0} 層",
+    "en-US": "Parallel sections can be nested at most {0} levels deep",
+    "th": "ส่วนขนานซ้อนกันได้ไม่เกิน {0} ชั้น",
+    "vi": "Vùng song song lồng nhau tối đa {0} cấp"
+  },
+  "ApprovalGraphAnyJoinWithoutApproval": {
+    "zh-TW": "此並行區可能不需簽核就通過",
+    "en-US": "This parallel section may pass without any approval",
+    "th": "ส่วนขนานนี้อาจผ่านโดยไม่ต้องอนุมัติ",
+    "vi": "Vùng song song này có thể được thông qua mà không cần phê duyệt"
+  },
+  "ApprovalGraphDefaultToEndWithoutApproval": {
+    "zh-TW": "預設路線不經任何簽核就結束",
+    "en-US": "The default path ends without any approval",
+    "th": "เส้นทางค่าเริ่มต้นจบโดยไม่ผ่านการอนุมัติใดเลย",
+    "vi": "Đường mặc định kết thúc mà không qua phê duyệt nào"
+  },
+  "ApprovalGraphSkipConditionOnConditionBranch": {
+    "zh-TW": "這個簽核節點同時有略過條件，又在條件節點的出線上，請確認是刻意的",
+    "en-US": "This approval node has a skip condition and also sits on a branch of a condition node; make sure this is intended",
+    "th": "โหนดอนุมัตินี้มีเงื่อนไขข้ามและอยู่บนเส้นของโหนดเงื่อนไขด้วย โปรดยืนยันว่าตั้งใจ",
+    "vi": "Nút phê duyệt này vừa có điều kiện bỏ qua vừa nằm trên nhánh của nút điều kiện; hãy xác nhận đây là chủ ý"
+  },
+  "ApprovalGraphOther": {
+    "zh-TW": "流程圖結構不正確（{0}）",
+    "en-US": "The diagram structure is invalid ({0})",
+    "th": "โครงสร้างแผนผังไม่ถูกต้อง ({0})",
+    "vi": "Cấu trúc sơ đồ không hợp lệ ({0})"
+  },
+  "ApprovalFlowModuleKind": {
+    "zh-TW": "簽核流程只能掛在有狀態流程的獨立模組上",
+    "en-US": "An approval flow can only be added to a standalone module with a status workflow",
+    "th": "โฟลว์อนุมัติใช้ได้เฉพาะกับโมดูลเดี่ยวที่มีโฟลว์สถานะ",
+    "vi": "Luồng phê duyệt chỉ gắn được vào module độc lập có luồng trạng thái"
+  },
+  "ApprovalFlowKeyFormat": {
+    "zh-TW": "流程代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭",
+    "en-US": "A flow code can only use lowercase letters, digits and hyphens, 2 to 40 characters, starting with a letter",
+    "th": "รหัสโฟลว์ใช้ได้เฉพาะตัวอักษรอังกฤษพิมพ์เล็ก ตัวเลข และขีดกลาง ยาว 2 ถึง 40 ตัวอักษร ขึ้นต้นด้วยตัวอักษร",
+    "vi": "Mã luồng chỉ gồm chữ thường, chữ số và dấu gạch nối, dài 2 đến 40 ký tự, bắt đầu bằng chữ cái"
+  },
+  "ApprovalFlowKeyImmutable": {
+    "zh-TW": "流程代碼不能更改",
+    "en-US": "The flow code cannot be changed",
+    "th": "เปลี่ยนรหัสโฟลว์ไม่ได้",
+    "vi": "Không thể đổi mã luồng"
+  },
+  "ApprovalFlowPriorityNegative": {
+    "zh-TW": "優先序不能是負數",
+    "en-US": "Priority cannot be negative",
+    "th": "ลำดับความสำคัญต้องไม่ติดลบ",
+    "vi": "Thứ tự ưu tiên không được là số âm"
+  },
+  "ApprovalFlowPriorityTaken": {
+    "zh-TW": "同一目標狀態上的流程優先序不能重複",
+    "en-US": "Flows on the same target status cannot share a priority",
+    "th": "โฟลว์บนสถานะเป้าหมายเดียวกันมีลำดับความสำคัญซ้ำกันไม่ได้",
+    "vi": "Các luồng cùng trạng thái đích không được trùng thứ tự ưu tiên"
+  },
+  "ApprovalFlowOrderKeys": {
+    "zh-TW": "必須剛好列出這個目標狀態上的全部流程",
+    "en-US": "The list must contain exactly all flows on this target status",
+    "th": "รายการต้องมีโฟลว์ทั้งหมดบนสถานะเป้าหมายนี้พอดี",
+    "vi": "Danh sách phải gồm đúng tất cả luồng của trạng thái đích này"
+  },
+  "ApprovalFlowUsedCannotRetarget": {
+    "zh-TW": "被使用過的流程不能改目標狀態，請另建流程",
+    "en-US": "A flow that has been used cannot change its target status; create another flow",
+    "th": "โฟลว์ที่ใช้งานแล้วเปลี่ยนสถานะเป้าหมายไม่ได้ โปรดสร้างโฟลว์ใหม่",
+    "vi": "Luồng đã được dùng không thể đổi trạng thái đích; hãy tạo luồng khác"
+  },
+  "ApprovalFlowUsedCannotDelete": {
+    "zh-TW": "流程已被使用，只能停用",
+    "en-US": "The flow has been used and can only be deactivated",
+    "th": "โฟลว์ถูกใช้งานแล้ว ทำได้เพียงปิดใช้งาน",
+    "vi": "Luồng đã được dùng, chỉ có thể ngừng kích hoạt"
+  },
+  "ApprovalFlowNotPublished": {
+    "zh-TW": "這條流程還沒有發布的版本，請先發布",
+    "en-US": "This flow has no published version yet; publish it first",
+    "th": "โฟลว์นี้ยังไม่มีเวอร์ชันที่เผยแพร่ โปรดเผยแพร่ก่อน",
+    "vi": "Luồng này chưa có phiên bản phát hành; hãy phát hành trước"
+  }
+}

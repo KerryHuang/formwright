@@ -19,8 +19,8 @@ public sealed partial class ApprovalDefinitionValidator
         // 結構錯誤先加：同一個鍵有多則時取第一則，結構問題比屬性細節更根本。
         var check = ApprovalGraphValidator.Check(d, new GraphPolicyLimits(limits.MaxStages, limits.MaxBranches), x.Previous);
         foreach (var issue in check.Errors)
-            x.Err(issue.Key, ApprovalMessages.Graph(issue.Code, limits.MaxStages, limits.MaxBranches));
-        foreach (var w in check.Warnings) x.Warn(w.Key, w.Rule, ApprovalMessages.Graph(w.Code));
+            x.Err(issue.Key, ApprovalMessages.GraphRef(issue.Code, limits.MaxStages, limits.MaxBranches));
+        foreach (var w in check.Warnings) x.Warn(w.Key, w.Rule, ApprovalMessages.GraphRef(w.Code));
 
         var old = x.Previous is null ? null : ApprovalGraphConversion.FromSequence(x.Previous);
         var kindOf = new Dictionary<string, string?>();
@@ -62,7 +62,7 @@ public sealed partial class ApprovalDefinitionValidator
             if (e.When is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } w
                 && e.From is not null && kindOf.GetValueOrDefault(e.From) == ApprovalNodeKinds.Condition
                 && x.ConditionError(w) is { } we)
-                x.Err($"{k}.when", ApprovalMessages.WhenInvalid(we));
+                x.Err($"{k}.when", MessageRef.Of(MessageText.ApprovalWhenInvalid, we));
         }
     }
 
@@ -73,7 +73,7 @@ public sealed partial class ApprovalDefinitionValidator
 
         var recipients = n.Recipients;
         if (recipients is null || recipients.Count == 0 || recipients.Count > ApprovalGraphLimits.MaxNotifyRecipients)
-            x.Err($"{p}.recipients", ApprovalMessages.NotifyRecipientsCount(ApprovalGraphLimits.MaxNotifyRecipients));
+            x.Err($"{p}.recipients", MessageRef.Of(MessageText.ApprovalNotifyRecipientsRange, ApprovalGraphLimits.MaxNotifyRecipients));
         // 改嚴只管之後：主管層數超過政策但不比舊版同一節點的大就放行
         var oldLevel = (before?.Recipients ?? []).Where(o => o is { Kind: ApprovalNotifyRecipientKinds.InitiatorManager }).Select(o => o.Level ?? 1).DefaultIfEmpty(0).Max();
         foreach (var r in recipients ?? [])
@@ -85,25 +85,25 @@ public sealed partial class ApprovalDefinitionValidator
 
     private static MessageRef? RecipientError(Run x, NotifyRecipientDef? r, int oldLevel)
     {
-        if (r is null) return ApprovalMessages.NotifyRecipientInvalid;
+        if (r is null) return MessageRef.Of(MessageText.ApprovalNotifyRecipientInvalid);
         var (hasUsers, hasGroups, hasLevel) = (r.UserIds is not null, r.GroupIds is not null, r.Level is not null);
         switch (r.Kind)
         {
             case ApprovalNotifyRecipientKinds.Users:
-                if (hasGroups || hasLevel) return ApprovalMessages.NotifyRecipientInvalid;
-                return r.UserIds is { Count: > 0 } ids && ids.All(x.ActiveUsers.Contains) ? null : ApprovalMessages.UsersInvalid;
+                if (hasGroups || hasLevel) return MessageRef.Of(MessageText.ApprovalNotifyRecipientInvalid);
+                return r.UserIds is { Count: > 0 } ids && ids.All(x.ActiveUsers.Contains) ? null : MessageRef.Of(MessageText.ApprovalUsersInactive);
             case ApprovalNotifyRecipientKinds.Group:
-                if (hasUsers || hasLevel) return ApprovalMessages.NotifyRecipientInvalid;
-                return r.GroupIds is { Count: > 0 } g && g.All(x.GroupIds.Contains) ? null : ApprovalMessages.GroupsInvalid;
+                if (hasUsers || hasLevel) return MessageRef.Of(MessageText.ApprovalNotifyRecipientInvalid);
+                return r.GroupIds is { Count: > 0 } g && g.All(x.GroupIds.Contains) ? null : MessageRef.Of(MessageText.ApprovalGroupsMissing);
             case ApprovalNotifyRecipientKinds.Initiator:
-                return hasUsers || hasGroups || hasLevel ? ApprovalMessages.NotifyRecipientInvalid : null;
+                return hasUsers || hasGroups || hasLevel ? MessageRef.Of(MessageText.ApprovalNotifyRecipientInvalid) : null;
             case ApprovalNotifyRecipientKinds.InitiatorManager:
-                if (hasUsers || hasGroups) return ApprovalMessages.NotifyRecipientInvalid;
+                if (hasUsers || hasGroups) return MessageRef.Of(MessageText.ApprovalNotifyRecipientInvalid);
                 // 層數沒填照設計 §12.1 預設第 1 層，再驗政策上限
                 return (r.Level ?? 1) is var lv && lv >= 1 && (lv <= x.Limits.MaxManagerLevel || lv <= oldLevel)
-                    ? null : ApprovalMessages.ManagerLevel(x.Limits.MaxManagerLevel, x.Previous is not null);
+                    ? null : ApprovalMessages.ManagerLevelRef(x.Limits.MaxManagerLevel, x.Previous is not null);
             default:
-                return ApprovalMessages.NotifyRecipientInvalid;
+                return MessageRef.Of(MessageText.ApprovalNotifyRecipientInvalid);
         }
     }
 
@@ -115,11 +115,11 @@ public sealed partial class ApprovalDefinitionValidator
         if (text is null) return;
         foreach (var s in text.Values.Values.Select(v => v ?? ""))
         {
-            if (s.Length > max) { x.Err(key, ApprovalMessages.TemplateTooLong(max)); return; }
+            if (s.Length > max) { x.Err(key, MessageRef.Of(MessageText.ApprovalTemplateLengthLimit, max)); return; }
             var (_, error) = ApprovalNotifyTemplate.Parse(s);
-            if (error is not null) { x.Err(key, ApprovalMessages.TemplatePlaceholderUnknown(error)); return; }
+            if (error is not null) { x.Err(key, MessageRef.Of(MessageText.ApprovalTemplatePlaceholderUnknown, error)); return; }
             if (ApprovalNotifyTemplate.FieldIds(s).Any(id => !x.Fields.TryGetValue(id, out var f) || f.Status != FieldStatus.Active))
-            { x.Err(key, ApprovalMessages.TemplateFieldInvalid); return; }
+            { x.Err(key, MessageRef.Of(MessageText.ApprovalTemplateFieldMissing)); return; }
         }
     }
 }
