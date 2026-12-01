@@ -74,7 +74,7 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 一個 job，跑 `e2e/` 的 Playwright 案例（[設計](superpowers/specs/2026-12-01-playwright-e2e-design.md)）：登入與登出、建記錄、缺必填被擋、送簽到同意、退回、任務留言。
 
 1. `e2e/build.sh` 照 `Dockerfile.demo` 的組法建站台：前端正式建置放進後端發佈目錄的 `wwwroot`。
-2. `e2e/serve.sh`（Playwright 的 `webServer` 啟動）產生全新 Demo 資料，再以單一後端行程在 `127.0.0.1:5181` 提供。大部分時間花在產生資料。
+2. `e2e/serve.sh`（Playwright 的 `webServer` 啟動）產生全新 Demo 資料，再以單一後端行程在 `127.0.0.1:5181` 提供。整個 job 約 9 分鐘（2026-12-01 實測：建置 80 秒、產生資料約 7 分鐘、案例本身不到 1 分鐘）；和後端分片平行，只改前端時它是最久的 job。
 3. 只用 Chromium、單一 worker、**不自動重試**（案例會改資料）。失敗時上傳 `e2e-report` artifact（HTML 報告、trace、截圖），下載後用 `bunx playwright show-trace <trace.zip>` 看。
 
 ### 結論 job `gate`

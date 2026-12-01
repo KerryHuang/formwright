@@ -162,7 +162,8 @@ jobs:
     needs: scope
     if: needs.scope.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 正常約 9 分（多數是產生 Demo 資料）
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
