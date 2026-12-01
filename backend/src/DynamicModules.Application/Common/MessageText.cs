@@ -419,7 +419,17 @@ public static class MessageText
         ApprovalFlowOrderKeys = nameof(ApprovalFlowOrderKeys),
         ApprovalFlowUsedCannotRetarget = nameof(ApprovalFlowUsedCannotRetarget),
         ApprovalFlowUsedCannotDelete = nameof(ApprovalFlowUsedCannotDelete),
-        ApprovalFlowNotPublished = nameof(ApprovalFlowNotPublished);
+        ApprovalFlowNotPublished = nameof(ApprovalFlowNotPublished),
+        // 條件解析的原因（#164）
+        ConditionMalformed = nameof(ConditionMalformed),
+        ConditionTooDeep = nameof(ConditionTooDeep),
+        ConditionTooMany = nameof(ConditionTooMany),
+        ConditionFieldRefInList = nameof(ConditionFieldRefInList),
+        ConditionFieldMissing = nameof(ConditionFieldMissing),
+        ConditionFieldNotFilterable = nameof(ConditionFieldNotFilterable),
+        ConditionOperatorUnsupported = nameof(ConditionOperatorUnsupported),
+        ConditionValueInvalid = nameof(ConditionValueInvalid),
+        ConditionFieldRefTypeMismatch = nameof(ConditionFieldRefTypeMismatch);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -1918,6 +1928,33 @@ public static class MessageText
         [ApprovalFlowNotPublished] = (Dynamic.ApprovalService.ApprovalMessages.FlowNotPublished, "This flow has no published version yet; publish it first",
             "โฟลว์นี้ยังไม่มีเวอร์ชันที่เผยแพร่ โปรดเผยแพร่ก่อน",
             "Luồng này chưa có phiên bản phát hành; hãy phát hành trước"),
+        [ConditionMalformed] = (DynamicModules.Domain.Conditions.ConditionErrors.Malformed.Zh, "The filter condition is malformed",
+            "รูปแบบเงื่อนไขการกรองไม่ถูกต้อง",
+            "Điều kiện lọc sai định dạng"),
+        [ConditionTooDeep] = (DynamicModules.Domain.Conditions.ConditionErrors.TooDeep.Zh, "Filter conditions can be nested at most {0} levels deep",
+            "เงื่อนไขการกรองซ้อนกันได้ไม่เกิน {0} ชั้น",
+            "Điều kiện lọc lồng nhau tối đa {0} cấp"),
+        [ConditionTooMany] = (DynamicModules.Domain.Conditions.ConditionErrors.TooMany.Zh, "There can be at most {0} filter conditions",
+            "เงื่อนไขการกรองมีได้ไม่เกิน {0} ข้อ",
+            "Tối đa {0} điều kiện lọc"),
+        [ConditionFieldRefInList] = (DynamicModules.Domain.Conditions.ConditionErrors.FieldRefInList.Zh, "List filters do not support fieldRef",
+            "การกรองในรายการไม่รองรับ fieldRef",
+            "Bộ lọc danh sách không hỗ trợ fieldRef"),
+        [ConditionFieldMissing] = (DynamicModules.Domain.Conditions.ConditionErrors.FieldMissing.Zh, "Field {0} does not exist or is not active",
+            "ไม่มีฟิลด์ {0} หรือยังไม่เปิดใช้งาน",
+            "Trường {0} không tồn tại hoặc chưa được kích hoạt"),
+        [ConditionFieldNotFilterable] = (DynamicModules.Domain.Conditions.ConditionErrors.FieldNotFilterable.Zh, "Field {0} is not available for filtering",
+            "ฟิลด์ {0} ไม่เปิดให้กรอง",
+            "Trường {0} không được phép lọc"),
+        [ConditionOperatorUnsupported] = (DynamicModules.Domain.Conditions.ConditionErrors.OperatorUnsupported.Zh, "Field {0} does not support the operator {1}",
+            "ฟิลด์ {0} ไม่รองรับตัวดำเนินการ {1}",
+            "Trường {0} không hỗ trợ toán tử {1}"),
+        [ConditionValueInvalid] = (DynamicModules.Domain.Conditions.ConditionErrors.ValueInvalid.Zh, "The condition value of field {0} is malformed",
+            "รูปแบบค่าเงื่อนไขของฟิลด์ {0} ไม่ถูกต้อง",
+            "Giá trị điều kiện của trường {0} sai định dạng"),
+        [ConditionFieldRefTypeMismatch] = (DynamicModules.Domain.Conditions.ConditionErrors.FieldRefTypeMismatch.Zh, "The fieldRef type does not match field {0}",
+            "ชนิดของ fieldRef ไม่ตรงกับฟิลด์ {0}",
+            "Kiểu của fieldRef không khớp với trường {0}"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

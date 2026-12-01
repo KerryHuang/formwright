@@ -139,6 +139,31 @@ public class ApprovalFlowValidateTests : ApprovalTestBase
         got.Warnings.Should().ContainSingle().Which.Message.Should().Be("The default path ends without any approval");
     }
 
+    /// <summary>#164：條件錯誤連原因一起依介面語系回；流程、關卡與連線條件同一路徑，繁中原句不變。</summary>
+    [Theory]
+    [InlineData("zh-TW", "條件不正確：篩選條件格式錯誤", "條件不正確：欄位 999999 不存在或未啟用")]
+    [InlineData("en-US", "Invalid condition: The filter condition is malformed", "Invalid condition: Field 999999 does not exist or is not active")]
+    public async Task ConditionErrors_ReasonFollowsUiLocale(string locale, string malformed, string missingField)
+    {
+        var r = await Rig();
+        _locale.Locale = locale;
+        var one = JsonSerializer.SerializeToElement(1);
+        var def = G(
+            [Start(), Approval("a", Users("fin1"), when: one), Condition("c"), Approval("b", Users("fin2")), End()],
+            [E("e0", "start", "a"), E("e1", "a", "c"), E("e2", "c", "b", Cond(999999, "gte", 1), order: 1),
+             E("e3", "c", "end", isDefault: true), E("e4", "b", "end")]) with { When = one };
+
+        var dryRun = await Validate(r, Draft("po-g", r.Confirmed, 1, def));
+        var saved = await Send(new CreateApprovalFlowRequest(r.Module, new("po-g", Text("po-g"), r.Confirmed, 1, true, def)));
+
+        foreach (var errors in new[] { dryRun.Errors, saved.ErrorsIn(locale) })
+        {
+            errors["definition.when"].Should().Equal(malformed);
+            errors["definition.nodes.a.when"].Should().Equal(malformed);
+            errors["definition.edges.e2.when"].Should().Equal(missingField);
+        }
+    }
+
     [Fact]
     public async Task Messages_EveryWarningCodeHasText()
     {

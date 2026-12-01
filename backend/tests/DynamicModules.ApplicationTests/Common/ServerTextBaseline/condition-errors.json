@@ -1,0 +1,56 @@
+{
+  "ConditionMalformed": {
+    "zh-TW": "篩選條件格式錯誤",
+    "en-US": "The filter condition is malformed",
+    "th": "รูปแบบเงื่อนไขการกรองไม่ถูกต้อง",
+    "vi": "Điều kiện lọc sai định dạng"
+  },
+  "ConditionTooDeep": {
+    "zh-TW": "篩選條件最多 {0} 層",
+    "en-US": "Filter conditions can be nested at most {0} levels deep",
+    "th": "เงื่อนไขการกรองซ้อนกันได้ไม่เกิน {0} ชั้น",
+    "vi": "Điều kiện lọc lồng nhau tối đa {0} cấp"
+  },
+  "ConditionTooMany": {
+    "zh-TW": "篩選條件最多 {0} 個",
+    "en-US": "There can be at most {0} filter conditions",
+    "th": "เงื่อนไขการกรองมีได้ไม่เกิน {0} ข้อ",
+    "vi": "Tối đa {0} điều kiện lọc"
+  },
+  "ConditionFieldRefInList": {
+    "zh-TW": "列表篩選不支援 fieldRef",
+    "en-US": "List filters do not support fieldRef",
+    "th": "การกรองในรายการไม่รองรับ fieldRef",
+    "vi": "Bộ lọc danh sách không hỗ trợ fieldRef"
+  },
+  "ConditionFieldMissing": {
+    "zh-TW": "欄位 {0} 不存在或未啟用",
+    "en-US": "Field {0} does not exist or is not active",
+    "th": "ไม่มีฟิลด์ {0} หรือยังไม่เปิดใช้งาน",
+    "vi": "Trường {0} không tồn tại hoặc chưa được kích hoạt"
+  },
+  "ConditionFieldNotFilterable": {
+    "zh-TW": "欄位 {0} 未開放篩選",
+    "en-US": "Field {0} is not available for filtering",
+    "th": "ฟิลด์ {0} ไม่เปิดให้กรอง",
+    "vi": "Trường {0} không được phép lọc"
+  },
+  "ConditionOperatorUnsupported": {
+    "zh-TW": "欄位 {0} 不支援運算子 {1}",
+    "en-US": "Field {0} does not support the operator {1}",
+    "th": "ฟิลด์ {0} ไม่รองรับตัวดำเนินการ {1}",
+    "vi": "Trường {0} không hỗ trợ toán tử {1}"
+  },
+  "ConditionValueInvalid": {
+    "zh-TW": "欄位 {0} 的條件值格式錯誤",
+    "en-US": "The condition value of field {0} is malformed",
+    "th": "รูปแบบค่าเงื่อนไขของฟิลด์ {0} ไม่ถูกต้อง",
+    "vi": "Giá trị điều kiện của trường {0} sai định dạng"
+  },
+  "ConditionFieldRefTypeMismatch": {
+    "zh-TW": "欄位 {0} 的 fieldRef 型別不符",
+    "en-US": "The fieldRef type does not match field {0}",
+    "th": "ชนิดของ fieldRef ไม่ตรงกับฟิลด์ {0}",
+    "vi": "Kiểu của fieldRef không khớp với trường {0}"
+  }
+}

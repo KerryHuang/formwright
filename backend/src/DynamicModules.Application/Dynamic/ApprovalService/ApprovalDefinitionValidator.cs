@@ -141,10 +141,11 @@ public sealed partial class ApprovalDefinitionValidator(
             return oldMarked.Any(c => !current.Contains(c));
         }
 
-        public string? ConditionError(JsonElement? when)
+        public MessageRef? ConditionError(JsonElement? when)
         {
             if (when is not { } w || w.ValueKind == JsonValueKind.Null) return null;
-            return ConditionParser.Parse(w, module, registry, ConditionUsage.Rule, allUserIds).Error;
+            var parsed = ConditionParser.Parse(w, module, registry, ConditionUsage.Rule, allUserIds);
+            return parsed.ErrorKey is { } key ? MessageRef.Of(key, parsed.ErrorArgs ?? []) : null;
         }
 
         /// <summary>newCode：這一關在上一版找不到同代碼（新增或改了代碼），略過標記的檢查改看「上一版有標記、這一版已不存在的關卡」（票 #9）。</summary>

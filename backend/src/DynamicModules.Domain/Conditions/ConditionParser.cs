@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
@@ -8,7 +9,8 @@ namespace DynamicModules.Domain.Conditions;
 /// <summary>條件的用途；Rule 不看 IsFilterable，另支援 fieldRef 與 textarea 的空值運算子。</summary>
 public enum ConditionUsage { ListFilter, Rule }
 
-public sealed record ConditionParseResult(ConditionNode? Node, string? Error);
+/// <param name="Error">繁中原因；要依語系回給使用者時用 <paramref name="ErrorKey"/> 與 <paramref name="ErrorArgs"/>（兩者隨 Error 一起有值）。</param>
+public sealed record ConditionParseResult(ConditionNode? Node, string? Error, string? ErrorKey = null, object[]? ErrorArgs = null);
 
 /// <summary>把 §8 條件 JSON 解析成 AST 並依模組 metadata 驗證；純函式，不碰資料庫。</summary>
 public static class ConditionParser
@@ -21,7 +23,12 @@ public static class ConditionParser
     private static readonly Dictionary<string, FilterOperator> OperatorsByName =
         Enum.GetValues<FilterOperator>().ToDictionary(o => char.ToLowerInvariant(o.ToString()[0]) + o.ToString()[1..]);
 
-    private sealed class ParseException(string message) : Exception(message);
+    private sealed class ParseException(ConditionMessage reason, params object[] args)
+        : Exception(string.Format(CultureInfo.InvariantCulture, reason.Zh, args))
+    {
+        public string Key { get; } = reason.Key;
+        public object[] Args { get; } = args;
+    }
 
     /// <param name="isVisible">呼叫端看不到的欄位視同不存在（在型別、運算子、可篩選檢查之前），不洩漏欄位存在；null 表示全部可見。</param>
     /// <param name="userIds">user 欄位的有效使用者 id；Domain 沒有 repository，由呼叫端（handler）提供。</param>
@@ -37,7 +44,7 @@ public static class ConditionParser
         }
         catch (ParseException e)
         {
-            return new ConditionParseResult(null, e.Message);
+            return new ConditionParseResult(null, e.Message, e.Key, e.Args);
         }
     }
 
@@ -54,14 +61,14 @@ public static class ConditionParser
     /// <summary>回 null 代表空群組（沒有條件）。</summary>
     private static ConditionNode? ParseNode(JsonElement el, Context ctx, int depth)
     {
-        if (el.ValueKind != JsonValueKind.Object) throw new ParseException("篩選條件格式錯誤");
+        if (el.ValueKind != JsonValueKind.Object) throw new ParseException(ConditionErrors.Malformed);
         var props = el.EnumerateObject().ToList();
 
         if (props.Count == 1 && props[0].Name is "all" or "any")
         {
             var group = props[0];
-            if (group.Value.ValueKind != JsonValueKind.Array) throw new ParseException("篩選條件格式錯誤");
-            if (depth + 1 > MaxDepth) throw new ParseException("篩選條件最多 3 層");
+            if (group.Value.ValueKind != JsonValueKind.Array) throw new ParseException(ConditionErrors.Malformed);
+            if (depth + 1 > MaxDepth) throw new ParseException(ConditionErrors.TooDeep, MaxDepth);
             var children = new List<ConditionNode>();
             foreach (var child in group.Value.EnumerateArray())
                 if (ParseNode(child, ctx, depth + 1) is { } node) children.Add(node);
@@ -74,23 +81,23 @@ public static class ConditionParser
     private static FieldCondition ParseCondition(JsonElement el, List<JsonProperty> props, Context ctx)
     {
         if (props.Any(p => p.Name is not ("field" or "op" or "value" or "fieldRef")))
-            throw new ParseException("篩選條件格式錯誤");
-        if (++ctx.Count > MaxConditions) throw new ParseException("篩選條件最多 20 個");
+            throw new ParseException(ConditionErrors.Malformed);
+        if (++ctx.Count > MaxConditions) throw new ParseException(ConditionErrors.TooMany, MaxConditions);
 
         if (!el.TryGetProperty("field", out var fieldEl) || fieldEl.ValueKind != JsonValueKind.Number
             || !fieldEl.TryGetInt64(out var id)
             || !el.TryGetProperty("op", out var opEl) || opEl.ValueKind != JsonValueKind.String)
-            throw new ParseException("篩選條件格式錯誤");
+            throw new ParseException(ConditionErrors.Malformed);
 
         var hasValue = el.TryGetProperty("value", out var value) && value.ValueKind != JsonValueKind.Null;
         var isRule = ctx.Usage == ConditionUsage.Rule;
         var hasRef = hasValue && value.ValueKind == JsonValueKind.Object && value.TryGetProperty("fieldRef", out _);
         if (el.TryGetProperty("fieldRef", out _) || (hasRef && !isRule))
-            throw new ParseException(isRule ? "篩選條件格式錯誤" : "列表篩選不支援 fieldRef");
+            throw new ParseException(isRule ? ConditionErrors.Malformed : ConditionErrors.FieldRefInList);
 
-        var field = FindField(ctx, id) ?? throw new ParseException($"欄位 {id} 不存在或未啟用");
+        var field = FindField(ctx, id) ?? throw new ParseException(ConditionErrors.FieldMissing, id);
         if (!isRule && (!field.Config.IsFilterable || !FieldTypeCapabilities.SupportsFilter(field.Type)))
-            throw new ParseException($"欄位 {id} 未開放篩選");
+            throw new ParseException(ConditionErrors.FieldNotFilterable, id);
 
         var opName = opEl.GetString()!;
         var handler = ctx.Registry.Get(field.Type);
@@ -98,9 +105,9 @@ public static class ConditionParser
             ? [FilterOperator.IsEmpty, FilterOperator.IsNotEmpty]
             : handler.OperatorsFor(field);
         if (!OperatorsByName.TryGetValue(opName, out var op) || !allowed.Contains(op))
-            throw new ParseException($"欄位 {id} 不支援運算子 {opName}");
+            throw new ParseException(ConditionErrors.OperatorUnsupported, id, opName);
 
-        var bad = new ParseException($"欄位 {id} 的條件值格式錯誤");
+        var bad = new ParseException(ConditionErrors.ValueInvalid, id);
         if (hasRef) return ParseFieldRef(field, op, opName, value, ctx, bad);
 
         var (values, days) = ParseValue(field, handler, op, hasValue ? value : null, ctx, bad);
@@ -117,14 +124,14 @@ public static class ConditionParser
     private static FieldCondition ParseFieldRef(
         Field field, FilterOperator op, string opName, JsonElement value, Context ctx, ParseException bad)
     {
-        if (!RefOperators.Contains(op)) throw new ParseException($"欄位 {field.Id} 不支援運算子 {opName}");
+        if (!RefOperators.Contains(op)) throw new ParseException(ConditionErrors.OperatorUnsupported, field.Id, opName);
         if (value.EnumerateObject().Count() != 1 || !value.TryGetProperty("fieldRef", out var r)
             || r.ValueKind != JsonValueKind.Number || !r.TryGetInt64(out var refId))
             throw bad;
-        var refField = FindField(ctx, refId) ?? throw new ParseException($"欄位 {refId} 不存在或未啟用");
+        var refField = FindField(ctx, refId) ?? throw new ParseException(ConditionErrors.FieldMissing, refId);
         var kind = IndexKindOf(field);
         if (kind is null || kind != IndexKindOf(refField))
-            throw new ParseException($"欄位 {field.Id} 的 fieldRef 型別不符");
+            throw new ParseException(ConditionErrors.FieldRefTypeMismatch, field.Id);
         return new FieldCondition(field, op, [], null, refField);
     }
 
