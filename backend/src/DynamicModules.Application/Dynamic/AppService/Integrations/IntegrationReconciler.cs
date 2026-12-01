@@ -272,7 +272,7 @@ public class IntegrationReconciler(
     }
 
     /// <summary>登記裡記了這個代號的轉換 id，而目前同代號的是另一個實體（#179）。</summary>
-    private static bool NotOwned(IntegrationItems items, string code, Conversion existing) =>
+    internal static bool NotOwned(IntegrationItems items, string code, Conversion existing) =>
         items.ConversionIds.TryGetValue(code, out var known) && known != existing.Id;
 
     /// <summary>整合要啟停的轉換：同代號但不屬於整合（<see cref="NotOwned"/>）回 null，開關不動（#194）。</summary>
@@ -550,7 +550,8 @@ public class IntegrationReconciler(
 
     /// <summary>
     /// 唯讀的一致性比對（升級預覽用，不建不改）：整合被擋下，或已安裝的欄位、事件、檢查和保存的宣告不一致，回原因；一致回 null。
-    /// 判斷和 <see cref="EnsureAsync"/> 同一份（型別與參照目標、事件與檢查的定義）。夥伴不在、符號解析不到時不在這裡判斷。
+    /// 判斷和 <see cref="EnsureAsync"/> 同一份（型別與參照目標、事件與檢查的定義）。夥伴不在、符號解析不到時不在這裡判斷；
+    /// 同代號但不屬於整合的轉換（<see cref="NotOwned"/>）定義不比對（#196）。
     /// </summary>
     public async Task<string?> ConflictAsync(App owner, AppIntegration row, AppIntegrationDecl decl, List<App> appList, CancellationToken ct)
     {
@@ -575,7 +576,7 @@ public class IntegrationReconciler(
             if (await checks.GetByKeyAsync(c.Code, ct) is { } existing && AppEffectsCodec.ToInput(c, world.Lookups([])).Input is { } input && CheckConflicts(existing, input))
                 return Why(MessageText.IntegrationCheckConflict, c.Code);
         foreach (var c in (decl.Conversions ?? []).Where(c => items.Conversions.Contains(c.Code)))
-            if (await conversions.GetByKeyAsync(c.Code, ct) is { } existing && AppFlowInstaller.ConversionInputOf(c, world.IdMap()) is { } input
+            if (await OwnedConversionAsync(items, c.Code, ct) is { } existing && AppFlowInstaller.ConversionInputOf(c, world.IdMap()) is { } input
                 && await ConversionConflictsAsync(existing, input, ct))
                 return Why(MessageText.IntegrationConversionConflict, c.Code);
         return null;
