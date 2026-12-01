@@ -945,7 +945,7 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
   - 錯誤摘要另遮家目錄與暫存目錄（#94，#90 審查 S2）：libpq 對 `~/.pgpass`、`~/.postgresql/postgresql.key` 的權限警告帶出家目錄，寫暫存 PGPASSFILE 失敗帶出暫存目錄。家目錄取 `UserProfile`、`ApplicationData`、`LocalApplicationData` 與環境變數 `HOME`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA`，暫存目錄取 `Path.GetTempPath()`，都去尾斜線；和工作目錄同一套「長的先換」，互相包含時遮成最精確的那個（Windows 的暫存目錄在家目錄底下，遮成 `<暫存目錄>`）。
 - **T32** #90 原審查三個未收建議（#94，主控暫定）：
   - `pg_restore` 全讀驗證：**做**（§5.6）。
-  - `Check Certificate Revocation` 對應：**不做**，只在 `deploy.md` 寫明。libpq 沒有「連線時查撤銷」的開關，只有 `sslcrl`／`sslcrldir`（要本機撤銷清單檔），Npgsql 連線字串沒有對應的值可轉；改成回 `pgDumpConfig` 會讓現在備份正常的部署全部停止備份。已知限制：開了這個設定的部署，`pg_dump` 的連線不檢查憑證撤銷。
+  - `Check Certificate Revocation` 對應：**不做**，只在 `deploy.md` 寫明。libpq 沒有「連線時查撤銷」的開關，只有 `sslcrl`／`sslcrldir`（要本機撤銷清單檔），Npgsql 連線字串沒有對應的值可轉；改成回 `pgDumpConfig` 會讓現在備份正常的部署全部停止備份。已知限制：開了這個設定的部署，`pg_dump` 的連線不檢查憑證撤銷。（使用者 2026-12-01 確認維持）
   - `--lock-wait-timeout`：**不做**。產品不做執行期 DDL，會長時間擋住 `pg_dump` 的只有啟動時的 migration 或管理員手動改結構；整份備份已有 6 小時上限，關站與逾時會砍掉整個程序樹（P8）。秒數是時間規則，要做就得多一個設定，目前沒有實際案例。
 - **映像大小**（#94，2026-12-01 本機 `docker build` 客戶用 `Dockerfile`）：安裝 `postgresql-client-16`（16.16）這一層，arm64 解開後多約 60 MB（`docker history` 該層 65.5 MB）、下載多約 15 MB（整個映像壓縮後 129 → 144 MB）；amd64 只建基底加這一層比較，解開後多約 57 MB、下載多約 15 MB（92 → 107 MB）。
 
