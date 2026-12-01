@@ -94,11 +94,11 @@ internal static class AppTestPackagesConversion
     /// <summary>
     /// 擁有者：目標單 t-doc（單號、備註、類別 kind：a／b）與明細 t-doc-line（品名、數量）；整合 fromPartner。
     /// <paramref name="conversions"/> 是 integrations[0].conversions 的 JSON 陣列（null＝只有 t-p-to-doc），
-    /// <paramref name="ownConversions"/> 是一般 conversions 段（null＝省略）；<paramref name="onPartnerClosed"/> 是整合的 onPartnerClosed（null＝省略，預設 skip），<paramref name="withNote"/> 時多一張 t-note。
+    /// <paramref name="ownConversions"/> 是一般 conversions 段（null＝省略）；<paramref name="onPartnerClosed"/> 是整合的 onPartnerClosed（null＝省略，預設 skip），<paramref name="withNote"/> 時多一張 t-note，<paramref name="requiresItem"/> 時 manifest 列 requires.masters 的品項主檔。
     /// </summary>
     public static string OwnerPackage(
         int formatVersion = 13, string? conversions = null, string fields = Fields, string? ownConversions = null, string version = "1.0.0",
-        string? onPartnerClosed = null, bool withNote = false)
+        string? onPartnerClosed = null, bool withNote = false, bool requiresItem = false)
     {
         var note = withNote ? NoteModule : "";
         conversions ??= $"[ {ConversionJson()} ]";
@@ -106,7 +106,7 @@ internal static class AppTestPackagesConversion
         return $$"""
             {
               "format": "formwright-app", "formatVersion": {{formatVersion}},
-              "manifest": { "id": "{{Owner}}", "version": "{{version}}", "name": { "zh-TW": "整合轉換擁有者（測試）" } },
+              "manifest": { "id": "{{Owner}}", "version": "{{version}}", "name": { "zh-TW": "整合轉換擁有者（測試）" }{{(requiresItem ? RequiresItem : "")}} },
               "groups": [],
               "integrations": [ { "code": "{{Integration}}", "name": { "zh-TW": "夥伴單據轉入" },{{(onPartnerClosed is null ? "" : $" \"onPartnerClosed\": \"{onPartnerClosed}\",")}}
                 "with": [ { "id": "{{Partner}}", "modules": ["p-doc", "p-doc-line"] } ],

@@ -1,10 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesConversion;
 
@@ -98,6 +101,105 @@ public partial class IntegrationConversionTests
         await ReimportOkAsync(package);
     }
 
+    private void SetTolerance(long id, decimal percent) => Db(db =>
+    {
+        var c = db.Set<Conversion>().Single(x => x.Id == id);
+        c.Definition = c.Definition with { Lines = c.Definition.Lines! with { TolerancePercent = percent } };
+        return 0;
+    });
+
+    private long ModuleId(string key) => Db(db => db.Set<Module>().Single(m => m.Key == key).Id);
+
+    [Fact]
+    public async Task Export_DeclaredTolerance_KeptOverCustomerValue_198()
+    {
+        var declared = P.ConversionJson().Replace("\"quantity\":", "\"tolerancePercent\": 5, \"quantity\":");
+        await SetupAsync(P.OwnerPackage(formatVersion: 14, conversions: $"[ {declared} ]"));
+        SetTolerance(Recreate(), 25);
+
+        var (package, _) = await ExportOwnerAsync();
+
+        ((decimal?)DeclaredConversion(package)["lines"]!["tolerancePercent"]).Should().Be(5m);
+    }
+
+    [Fact]
+    public async Task CustomerRecreatedTargetingUsedMaster_Export_Warns_198()
+    {
+        await SetupAsync(P.OwnerPackage(requiresItem: true));
+        var id = Recreate();
+        var source = ModuleId(P.TDoc);
+        var target = Db(db => db.Set<App>().Include(a => a.Modules).Single(a => a.Key == "item").Modules.Single(m => m.Code == "item").ModuleId);
+        // 匯出只看兩端模組判斷範圍，直接改資料庫即可
+        Db(db =>
+        {
+            var c = db.Set<Conversion>().Single(x => x.Id == id);
+            c.SourceModuleId = source;
+            c.TargetModuleId = target;
+            return 0;
+        });
+
+        var (package, warnings) = await ExportOwnerAsync();
+
+        GeneralConversions(package).Should().NotContain(P.Conversion);
+        warnings.Should().ContainSingle(w => w.Contains(P.Conversion)).Which.Should().Contain("代號和整合的單據轉換相同");
+        await ReimportOkAsync(package);
+    }
+
+    [Fact]
+    public async Task ConversionRecreatedDuringExport_ExportUsesOneSnapshot_198()
+    {
+        // 匯出沒有交易：讀完轉換清單後，另一個請求刪掉整合轉換、同代號重建。歸屬與比例都要取自同一次讀到的實體
+        await SetupAsync(P.OwnerPackage(withNote: true));
+        SetTolerance(StoredConversion().Id, 5);
+        var note = ModuleId(P.TNote);
+        var source = ModuleId(P.TDoc);
+        using var scope = _app.Services.CreateScope();
+        var repository = new ChangeAfterListConversions(scope.ServiceProvider.GetRequiredService<IConversionRepository>(), () =>
+        {
+            var id = Recreate();
+            SetTolerance(id, 25);
+            Db(db =>
+            {
+                var c = db.Set<Conversion>().Single(x => x.Id == id);
+                c.SourceModuleId = source;
+                c.TargetModuleId = note;
+                return 0;
+            });
+        });
+        var exporter = ActivatorUtilities.CreateInstance<AppExporter>(scope.ServiceProvider, repository);
+        var app = await scope.ServiceProvider.GetRequiredService<IAppRepository>().GetByKeyAsync(P.Owner, default);
+
+        var exported = await exporter.ExportAsync(app!, default);
+
+        repository.Changed.Should().BeTrue();
+        exported.Package.Integrations.Single().Conversions!.Single().Lines!.TolerancePercent.Should().Be(5m);
+        exported.Package.Conversions.Should().BeEmpty();
+        exported.Warnings.Should().NotContain(w => w.Contains(P.Conversion), "快照裡的同代號轉換屬於整合");
+    }
+
+    /// <summary>第一次讀完轉換清單後執行 <paramref name="change"/>（模擬匯出途中的並行寫入）。</summary>
+    private sealed class ChangeAfterListConversions(IConversionRepository inner, Action change) : IConversionRepository
+    {
+        public bool Changed { get; private set; }
+
+        public async Task<List<Conversion>> ListAsync(CancellationToken ct)
+        {
+            var list = await inner.ListAsync(ct);
+            if (!Changed)
+            {
+                Changed = true;
+                change();
+            }
+            return list;
+        }
+
+        public Task<Conversion?> GetByKeyAsync(string key, CancellationToken ct) => inner.GetByKeyAsync(key, ct);
+        public Task<List<Conversion>> ListBySourceAsync(long sourceModuleId, CancellationToken ct) => inner.ListBySourceAsync(sourceModuleId, ct);
+        public Task<List<Conversion>> ListTouchingAsync(long moduleId, CancellationToken ct) => inner.ListTouchingAsync(moduleId, ct);
+        public void Add(Conversion c) => inner.Add(c);
+        public void Remove(Conversion c) => inner.Remove(c);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -111,13 +213,7 @@ public partial class IntegrationConversionTests
                 row.ItemsJson = (IntegrationItems.Parse(row.ItemsJson) with { ConversionIds = [] }).ToJson();
                 return 0;
             });
-        var id = Recreate();
-        Db(db =>
-        {
-            var c = db.Set<Conversion>().Single(x => x.Id == id);
-            c.Definition = c.Definition with { Lines = c.Definition.Lines! with { TolerancePercent = 25 } };
-            return 0;
-        });
+        SetTolerance(Recreate(), 25);
 
         var (package, warnings) = await ExportOwnerAsync();
 
