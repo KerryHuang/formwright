@@ -128,6 +128,103 @@ public sealed class TemplateExportNameFillApiTests : IDisposable
         list.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
+    private static readonly int LocaleCap = DynamicModules.Application.Common.I18nNameRules.MaxLocales;
+
+    /// <summary><paramref name="count"/> 個沒安裝、也沒有繁中的語系，文字都是 <paramref name="text"/>。</summary>
+    private static I18nText Uninstalled(int count, string text) => new(Enumerable.Range(0, count)
+        .Select(i => KeyValuePair.Create($"x{(char)('a' + i / 26)}{(char)('a' + i % 26)}", text)));
+
+    /// <summary>
+    /// 模組名稱、一個欄位標籤、一條驗證規則的訊息改成只有沒安裝語系的文字；<paramref name="overflowing"/> 指定的那一個有 30 個語系，其餘 29 個。
+    /// </summary>
+    private async Task UninstalledOnlyTextsAsync(string? overflowing = null)
+    {
+        await VietnameseOnlyModuleAsync();
+        var fieldId = 0L;
+        Db(db => fieldId = db.Set<Field>().AsEnumerable().Single(f => f.LabelI18n.Values.GetValueOrDefault("vi") == "Mã").Id);
+        var rules = await _admin.PutAsJsonAsync($"{Base}/modules/{Key}/rules", new
+        {
+            rules = new[]
+            {
+                new { kind = "validation", condition = new { all = Array.Empty<object>() }, targets = new[] { $"field:{fieldId}" },
+                    message = Vi("Sai"), active = true }
+            }
+        });
+        rules.StatusCode.Should().Be(HttpStatusCode.OK, await rules.Content.ReadAsStringAsync());
+        I18nText Text(string which, string text) => Uninstalled(which == overflowing ? LocaleCap : LocaleCap - 1, text);
+        Db(db =>
+        {
+            db.Set<Module>().Single(m => m.Key == Key).NameI18n = Text("module", "Auftrag");
+            db.Set<Field>().Single(f => f.Id == fieldId).LabelI18n = Text("field", "Menge");
+            db.Set<Rule>().Single().MessageI18n = Text("rule", "Falsch");
+        });
+    }
+
+    /// <summary>資料庫裡的模組名稱、欄位標籤、規則訊息原文。</summary>
+    private string StoredTexts()
+    {
+        var snapshot = "";
+        Db(db => snapshot = JsonSerializer.Serialize(new
+        {
+            Modules = db.Set<Module>().OrderBy(m => m.Id).AsEnumerable().Select(m => m.NameI18n.Values).ToList(),
+            Fields = db.Set<Field>().OrderBy(f => f.Id).AsEnumerable().Select(f => f.LabelI18n.Values).ToList(),
+            Rules = db.Set<Rule>().OrderBy(r => r.Id).AsEnumerable().Select(r => r.MessageI18n?.Values).ToList()
+        }));
+        return snapshot;
+    }
+
+    [Fact]
+    public async Task TwentyNineLocales_AreFilledToThirty_ImportBack_AndTheDatabaseIsUnchanged()
+    {
+        await UninstalledOnlyTextsAsync();
+        var before = StoredTexts();
+
+        var (res, json) = await ExportAsync();
+        var list = await JsonOf(await _admin.GetAsync($"{Export}/warnings"));
+
+        res.StatusCode.Should().Be(HttpStatusCode.OK, json);
+        var module = JsonDocument.Parse(json).RootElement.GetProperty("modules")[0];
+        var field = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").TryGetProperty("xaa", out var x) && x.GetString() == "Menge");
+        foreach (var (text, filled) in new[]
+        {
+            (module.GetProperty("name"), "Auftrag"), (field.GetProperty("label"), "Menge"),
+            (module.GetProperty("rules")[0].GetProperty("message"), "Falsch")
+        })
+        {
+            text.EnumerateObject().Should().HaveCount(LocaleCap);
+            text.GetProperty("zh-TW").GetString().Should().Be(filled);
+        }
+        var fills = list.GetProperty("nameFills").EnumerateArray().ToDictionary(
+            g => g.GetProperty("kind").GetString()!, g => g.GetProperty("names").EnumerateArray().Select(n => n.GetString()!).ToList());
+        fills["Module"].Should().Equal("Auftrag");
+        fills["Field"].Should().Contain("Auftrag / Menge");
+        fills["RuleMessage"].Should().Equal("Auftrag / Falsch");
+
+        using var other = new TestApp();
+        var imported = await other.AsUser("admin").PostAsync($"{Base}/templates/import",
+            new StringContent(json, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync() + json);
+        StoredTexts().Should().Be(before, "補值只改匯出的檔案");
+    }
+
+    [Theory]
+    [InlineData("module", "Auftrag")]
+    [InlineData("field", "Auftrag / Menge")]
+    [InlineData("rule", "Auftrag / Falsch")]
+    public async Task ThirtyLocalesWithoutZhTw_IsRejected_NamingTheItem_AndTheDatabaseIsUnchanged(string overflowing, string shown)
+    {
+        await UninstalledOnlyTextsAsync(overflowing);
+        var before = StoredTexts();
+
+        var (res, body) = await ExportAsync();
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        JsonDocument.Parse(body).RootElement.GetProperty("errors").EnumerateArray().Select(e => e.GetString())
+            .Should().ContainSingle().Which.Should().Contain(shown).And.Contain(LocaleCap.ToString());
+        StoredTexts().Should().Be(before);
+    }
+
     [Fact]
     public async Task WarningList_HasTheSamePermissionAsExport()
     {
