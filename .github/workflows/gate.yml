@@ -186,14 +186,14 @@ jobs:
       # apt 鏡像慢時要兩分多鐘；只裝畫面要用的中文字型（失敗截圖與 trace 才讀得懂）
       - name: build and install playwright
         run: |
+          # 建置失敗時也要看得到安裝的輸出，所以結束時一律印
+          trap 'cat "$RUNNER_TEMP/install.log"' EXIT
           (cd e2e && bun install --frozen-lockfile && bunx playwright install --only-shell chromium \
             && sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-wqy-zenhei) \
             > "$RUNNER_TEMP/install.log" 2>&1 &
           install=$!
           bash e2e/build.sh
-          code=0; wait "$install" || code=$?
-          cat "$RUNNER_TEMP/install.log"
-          exit "$code"
+          wait "$install"
       - name: playwright test
         working-directory: e2e
         run: bunx playwright test
