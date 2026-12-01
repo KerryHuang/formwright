@@ -17,7 +17,7 @@ public interface IMailOutboxRepository
     Task<bool> TryCompleteAsync(long id, string claimedBy, MailOutboxStatus status, DateTime nextAttemptUtc, string? error, DateTime? sentUtc,
         string? previewBody, CancellationToken ct);
 
-    /// <summary>最後一封寄成功的時間；沒有寄成功過回 null。<c>channel.accountMail</c> 事件判斷失敗訊號是不是過期用。</summary>
+    /// <summary>最後一封寄成功的時間（寄送紀錄清掉後仍保留）；沒有寄成功過回 null。<c>channel.accountMail</c> 事件判斷失敗訊號是不是過期用。</summary>
     Task<DateTime?> LastSentUtcAsync(CancellationToken ct);
 
     /// <summary>把這個帳號還沒寄（pending、sending）的指定種類信標 skipped 並記原因代碼；回傳筆數。</summary>
@@ -29,7 +29,7 @@ public interface IMailOutboxRepository
     /// <summary>寄送紀錄一頁（新到舊，Id 遞減打破同時間）與總筆數。</summary>
     Task<(List<MailOutbox> Items, int Total)> ListPageAsync(int page, int pageSize, CancellationToken ct);
 
-    /// <summary>刪一批建立時間早於 cutoff 的終態列（sent、failed、skipped、expired）；pending、sending 不清（§6.6）。</summary>
+    /// <summary>刪一批建立時間早於 cutoff 的終態列（sent、failed、skipped、expired）；pending、sending 不清（§6.6）。刪掉的最後寄出時間另外留下，由呼叫端存檔。</summary>
     Task<int> PurgeBatchAsync(DateTime cutoffUtc, int batchSize, CancellationToken ct);
 }
 

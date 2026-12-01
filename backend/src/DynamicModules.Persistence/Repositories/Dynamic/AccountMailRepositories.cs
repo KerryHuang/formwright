@@ -1,3 +1,4 @@
+using System.Globalization;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -20,7 +21,17 @@ public class MailOutboxRepository(DynamicDbContext db) : IMailOutboxRepository
                 || (r.Status == MailOutboxStatus.Sending && r.ClaimedUntilUtc < nowUtc))
             .OrderBy(r => r.Id).FirstOrDefaultAsync(ct);
 
-    public Task<DateTime?> LastSentUtcAsync(CancellationToken ct) => Rows.Where(r => r.Status == MailOutboxStatus.Sent).MaxAsync(r => r.SentUtc, ct);
+    public async Task<DateTime?> LastSentUtcAsync(CancellationToken ct)
+    {
+        // 先讀佇列、再讀清理留下的值：兩次讀取之間清理提交了，時間一定在其中一邊
+        var queued = await Rows.Where(r => r.Status == MailOutboxStatus.Sent).MaxAsync(r => r.SentUtc, ct);
+        var purged = await PurgedLastSent.AsNoTracking().FirstOrDefaultAsync(ct) is { } row ? ParseUtc(row.Value) : (DateTime?)null;
+        return purged is null || queued >= purged ? queued : purged;
+    }
+
+    private IQueryable<SystemSetting> PurgedLastSent => db.Set<SystemSetting>().Where(s => s.Key == SystemSetting.MailPurgedLastSentUtc);
+
+    private static DateTime ParseUtc(string value) => DateTime.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
     public async Task<bool> TryClaimAsync(long id, string claimedBy, DateTime nowUtc, DateTime claimedUntilUtc, CancellationToken ct) =>
         await Rows.Where(r => r.Id == id
@@ -69,7 +80,19 @@ public class MailOutboxRepository(DynamicDbContext db) : IMailOutboxRepository
         var upper = await Rows.Where(r => r.CreatedUtc < cutoffUtc && Terminal.Contains(r.Status))
             .OrderBy(r => r.Id).Take(batchSize).Select(r => (long?)r.Id).MaxAsync(ct);
         if (upper is not { } max) return 0;
-        return await Rows.Where(r => r.CreatedUtc < cutoffUtc && Terminal.Contains(r.Status) && r.Id <= max).ExecuteDeleteAsync(ct);
+        var batch = Rows.Where(r => r.CreatedUtc < cutoffUtc && Terminal.Contains(r.Status) && r.Id <= max);
+        await KeepLastSentAsync(await batch.Where(r => r.Status == MailOutboxStatus.Sent).MaxAsync(r => r.SentUtc, ct), ct);
+        return await batch.ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>要刪掉的最後寄出時間比留下的值晚就換掉（只往後推）；清理只有持租約的排程工作在跑，由呼叫端在同一交易存檔。</summary>
+    private async Task KeepLastSentAsync(DateTime? sentUtc, CancellationToken ct)
+    {
+        if (sentUtc is not { } sent) return;
+        var value = DateTime.SpecifyKind(sent, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture);
+        if (await PurgedLastSent.FirstOrDefaultAsync(ct) is not { } row)
+            db.Set<SystemSetting>().Add(new SystemSetting { Key = SystemSetting.MailPurgedLastSentUtc, Value = value });
+        else if (ParseUtc(row.Value) < sent) row.Value = value;
     }
 }
 
