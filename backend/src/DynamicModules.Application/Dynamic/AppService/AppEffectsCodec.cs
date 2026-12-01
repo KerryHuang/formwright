@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.CheckService;
 using DynamicModules.Application.Dynamic.EventService;
@@ -11,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 
 /// <summary>
 /// 連動事件、跨記錄檢查、分錄設定在套件（代號）與資料庫（Id）之間互轉。
-/// 解析不了的引用累積成錯誤，不丟例外也不猜；呼叫端決定是整包拒絕（驗證）、略過並警告（開啟時欄位被排除）或不匯出（匯出）。
+/// 解析不了的引用累積成錯誤（匯出方向回 <see cref="MessageRef"/>，呼叫端依語系解析並去重），不丟例外也不猜；呼叫端決定是整包拒絕（驗證）、略過並警告（開啟時欄位被排除）或不匯出（匯出）。
 /// </summary>
 public static partial class AppEffectsCodec
 {
@@ -31,26 +32,26 @@ public static partial class AppEffectsCodec
     // ---- 匯出方向：Id → 代號 ----
 
     /// <summary>模組鍵 → 模組代號，加上 <see cref="AppReportCodec.Names"/> 的欄位與選項查表。</summary>
-    public static (AppEvent? Event, List<string> Errors) ToPackage(
+    public static (AppEvent? Event, List<MessageRef> Errors) ToPackage(
         ModuleEvent e, Module source, Func<string, string?> moduleCode, AppReportCodec.Names n)
     {
-        var errors = new List<string>();
+        var errors = new List<MessageRef>();
         string Module(string? key)
         {
             var code = key is null ? null : moduleCode(key);
-            if (code is null) errors.Add($"引用了積木包外的模組 {key}");
+            if (code is null) errors.Add(MessageRef.Of(MessageText.ExportReasonModuleOutside, key ?? ""));
             return code ?? "";
         }
         string Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("引用了積木包外或已停用的欄位");
+            if (name is null) errors.Add(MessageRef.Of(MessageText.ExportReasonFieldUnavailable));
             return name ?? "";
         }
         string? State(long? id) =>
             id is null ? null : source.Workflow is { } w && n.Option(w.StatusFieldId, id.Value) is { } code
-                ? code : Fail<string>("狀態流程的狀態未匯出");
-        T? Fail<T>(string message) { errors.Add(message); return default; }
+                ? code : Fail<string>(MessageRef.Of(MessageText.ExportReasonStateNotExported));
+        T? Fail<T>(MessageRef message) { errors.Add(message); return default; }
 
         var d = e.Definition;
         var trigger = new AppEventTrigger(d.Trigger.On, d.Trigger.FromStates?.Select(s => State(s)!).ToList(), State(d.Trigger.ToState),
@@ -58,10 +59,10 @@ public static partial class AppEffectsCodec
         var effects = new List<AppEffect>();
         foreach (var fx in d.Effects)
         {
-            if (fx.Kind == "custom") { errors.Add($"{CustomMessage}（效果 {fx.Code}）"); continue; }
+            if (fx.Kind == "custom") { errors.Add(MessageRef.Of(MessageText.ExportReasonCustomEffect, fx.Code)); continue; }
             foreach (var s in fx.Set ?? [])
                 if (s.Const is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && n.IdentityTypeOf(s.To) is not null)
-                    errors.Add($"{ConstantRecordMessage}（效果 {fx.Code}）");
+                    errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, fx.Code));
             var set = (fx.Set ?? []).Select(s => new AppEventSet(
                 Field(s.To),
                 s.From is { } f ? new AppEventFrom(f.Side, Field(f.FieldId)) : null,
@@ -73,17 +74,17 @@ public static partial class AppEffectsCodec
         }
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
             d.When is { } when ? ExportCondition(when, n, errors) : null, effects);
-        return (errors.Count == 0 ? package : null, errors.Distinct().ToList());
+        return (errors.Count == 0 ? package : null, errors);
     }
 
-    public static (AppCheck? Check, List<string> Errors) ToPackage(
+    public static (AppCheck? Check, List<MessageRef> Errors) ToPackage(
         ModuleCheck c, string moduleCode, AppReportCodec.Names n)
     {
-        var errors = new List<string>();
+        var errors = new List<MessageRef>();
         string Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("引用了積木包外或已停用的欄位");
+            if (name is null) errors.Add(MessageRef.Of(MessageText.ExportReasonFieldUnavailable));
             return name ?? "";
         }
         var d = c.Definition;
@@ -92,25 +93,25 @@ public static partial class AppEffectsCodec
             d.FieldId is { } f ? Field(f) : null, d.Where is { } w ? ExportCondition(w, n, errors) : null,
             new AppCheckAssert(d.Assert.Op, new AppCheckLimit(limit.Const, limit.Field is { } lf ? Field(lf) : null, limit.Via is { } lv ? Field(lv) : null)),
             d.Message);
-        return (errors.Count == 0 ? package : null, errors.Distinct().ToList());
+        return (errors.Count == 0 ? package : null, errors);
     }
 
-    public static (AppLedger? Ledger, List<string> Errors) ToPackage(ModuleLedger l, string moduleCode, AppReportCodec.Names n)
+    public static (AppLedger? Ledger, List<MessageRef> Errors) ToPackage(ModuleLedger l, string moduleCode, AppReportCodec.Names n)
     {
-        var errors = new List<string>();
+        var errors = new List<MessageRef>();
         string Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("引用了積木包外或已停用的欄位");
+            if (name is null) errors.Add(MessageRef.Of(MessageText.ExportReasonFieldUnavailable));
             return name ?? "";
         }
         var d = l.Definition;
         var package = new AppLedger(moduleCode, Field(d.ReversalFieldId), d.Negate.Select(Field).ToList(),
             d.Swap.Select(pair => pair.Select(Field).ToList()).ToList());
-        return (errors.Count == 0 ? package : null, errors.Distinct().ToList());
+        return (errors.Count == 0 ? package : null, errors);
     }
 
-    internal static JsonElement ExportCondition(JsonElement json, AppReportCodec.Names n, List<string> errors)
+    internal static JsonElement ExportCondition(JsonElement json, AppReportCodec.Names n, List<MessageRef> errors)
     {
         JsonNode? Walk(JsonNode? node)
         {
@@ -127,7 +128,7 @@ public static partial class AppEffectsCodec
                         {
                             if (key == "field") fieldId = id;
                             var name = n.Field(id);
-                            if (name is null) errors.Add("條件引用了積木包外或已停用的欄位");
+                            if (name is null) errors.Add(MessageRef.Of(MessageText.ExportReasonConditionField));
                             copy[key] = name;
                         }
                         else copy[key] = Walk(value);
@@ -136,7 +137,7 @@ public static partial class AppEffectsCodec
                     {
                         var op = obj["op"]?.GetValue<string>() ?? "";
                         if (n.IdentityTypeOf(fieldId) is not null && AppReportCodec.PicksConcreteRecord(op, JsonSerializer.SerializeToElement(raw)))
-                            errors.Add(ConcreteRecordMessage);
+                            errors.Add(MessageRef.Of(MessageText.ExportReasonConcreteRecord));
                         copy["value"] = JsonNode.Parse(AppReportCodec.ExportValue(JsonSerializer.SerializeToElement(raw), fieldId, n).GetRawText());
                     }
                     return copy;

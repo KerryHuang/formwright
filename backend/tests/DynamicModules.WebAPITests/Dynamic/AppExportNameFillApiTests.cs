@@ -99,6 +99,22 @@ public sealed class AppExportNameFillApiTests : IDisposable
         warnings.Should().Contain("These report names have no Traditional Chinese. The exported package filled it in with text from another language: Phân bố trạng thái");
     }
 
+    /// <summary>#199：略過設定的警告（含巢狀原因）依請求語系；回應清單與下載對話框用的是同一份。</summary>
+    [Fact]
+    public async Task SkippedSettingWarnings_FollowRequestLocale()
+    {
+        await OpenAsync();
+        var status = _rig.Db(db => db.Set<Field>().AsEnumerable().Single(f => f.LabelI18n.Resolve("zh-TW") == "狀態").Id);
+        (await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{status}/status", new { status = "Inactive" })).EnsureSuccessStatusCode();
+        _rig.Admin.DefaultRequestHeaders.Remove("X-Locale");
+        _rig.Admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+
+        var list = await JsonOf(await _rig.Admin.GetAsync($"{Apps}/{AppId}/export/warnings"));
+
+        list.GetProperty("otherWarnings").EnumerateArray().Select(w => w.GetString())
+            .Should().Equal("Report \"狀態分布\" was not exported (The report refers to a field that is outside the block pack or inactive)");
+    }
+
     [Fact]
     public async Task ManyLongNames_HeaderCarriesOnlyTheCount_AndTheListIsComplete()
     {

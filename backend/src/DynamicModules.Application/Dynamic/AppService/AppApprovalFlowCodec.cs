@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Domain.Approvals;
@@ -235,9 +236,10 @@ public static partial class AppApprovalFlowCodec
         JsonElement? When(JsonElement? json)
         {
             if (json is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } w) return null;
-            var errors = new List<string>();
+            var errors = new List<MessageRef>();
             var converted = AppEffectsCodec.ExportCondition(w, n, errors);
-            details.AddRange(errors.Select(AppMessages.ExportFlowCondition));
+            // 簽核匯出失敗是整份 409，訊息整句仍只有繁中，原因跟著用繁中
+            details.AddRange(errors.Select(e => AppMessages.ExportFlowCondition(e.Resolve(I18nText.FallbackLocale))));
             foreach (var (field, text) in UnexportedOptions(JsonNode.Parse(w.GetRawText()), n).Distinct())
                 Add(AppMessages.ExportFlowOptionMissing(n.Field(field) ?? field.ToString(), text));
             return converted;

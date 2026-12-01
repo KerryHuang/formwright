@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TaskRuleService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -13,13 +14,13 @@ public static class AppTaskRuleCodec
 {
     // ---- 匯出方向：Id → 代號 ----
 
-    public static (AppTaskRule? Rule, List<string> Errors) ToPackage(TaskRule r, string moduleCode, AppReportCodec.Names n)
+    public static (AppTaskRule? Rule, List<MessageRef> Errors) ToPackage(TaskRule r, string moduleCode, AppReportCodec.Names n)
     {
-        var errors = new List<string>();
+        var errors = new List<MessageRef>();
         string Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("引用了積木包外或已停用的欄位");
+            if (name is null) errors.Add(MessageRef.Of(MessageText.ExportReasonFieldUnavailable));
             return name ?? "";
         }
         JsonElement? When(string? json) =>
@@ -33,7 +34,7 @@ public static class AppTaskRuleCodec
             if (value is { ValueKind: JsonValueKind.String } v && AppPackageValidator.OptionCodeOf(v.GetString()) is { } raw)
             {
                 var code = long.TryParse(raw, out var optionId) ? n.Option(fieldId, optionId) : null;
-                if (code is null) errors.Add("觸發值引用了積木包外或已停用的選項");
+                if (code is null) errors.Add(MessageRef.Of(MessageText.ExportReasonTriggerOption));
                 value = JsonSerializer.SerializeToElement($"opt_{code}");
             }
             trigger = new AppTaskTrigger(r.Trigger.On, Field(fieldId), value);
@@ -46,7 +47,7 @@ public static class AppTaskRuleCodec
             When(t.WhenJson))).ToList();
         var rule = new AppTaskRule(r.Key, r.NameI18n, r.Active, moduleCode,
             r.Repeat == TaskRuleRepeat.EveryTime ? AppTaskRule.EveryTime : null, trigger, When(r.WhenJson), tasks);
-        return (errors.Count == 0 ? rule : null, errors.Distinct().ToList());
+        return (errors.Count == 0 ? rule : null, errors);
     }
 
     // ---- 匯入方向：代號 → Id ----

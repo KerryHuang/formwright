@@ -440,6 +440,13 @@ public sealed partial class TemplateExportTests : IDisposable
         view.Columns.Should().Equal(Field(m, "標題").Code, Field(m, "保留").Code);
         view.Sort.Should().BeEmpty();
         p.Warnings.Should().Equal("檢視「共用」引用了停用或未匯出的欄位，已略過");
+
+        // #199：檔案裡的警告依請求語系
+        var english = new HttpRequestMessage(HttpMethod.Get, $"{Base}/modules/skip/export-template");
+        english.Headers.Add("X-Locale", "en-US");
+        var body = await (await _admin.SendAsync(english)).Content.ReadAsStringAsync();
+        TemplateJson.Parse(body).Package!.Warnings.Should()
+            .Equal("View \"共用\" refers to an inactive field or one that was not exported, so it was skipped");
     }
 
     [Fact]
