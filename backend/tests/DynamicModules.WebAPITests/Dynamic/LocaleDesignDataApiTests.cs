@@ -23,7 +23,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
 /// 設計資料翻譯（語系包設計 §10.3、§10.4、§23；i4e）：樣板帶出綁定路徑與 <c>local:</c> 路徑、套用只換目標語系並逐物件稽核、
-/// 原文已改預設略過／勾選後套用、只補日文不受英文必填影響、新安裝語系不套用、預覽後目標被改 409、寫到一半失敗整批回滾、
+/// 原文已改預設略過／勾選後套用、只補日文不受英文必填影響、新安裝語系同一次套用（#127）、預覽後目標被改 409、寫到一半失敗整批回滾、
 /// 權限與 Demo、Excel 往返與公式列、壓縮炸彈。
 /// </summary>
 [Trait("Category", "Postgres")]
@@ -237,19 +237,119 @@ public class LocaleDesignDataApiTests : IDisposable
         FieldRow(_app, fieldId).LabelI18n.Values.Should().BeEquivalentTo(new Dictionary<string, string> { ["zh-TW"] = "欄位", ["ja"] = "フィールド" });
     }
 
+    // ── 這次才安裝的語系：同一次套用（#127） ──
+
+    /// <summary>韓文（系統還沒安裝）的語系包：一句介面文字，加自建欄位與「活動報名」應用程式名稱的譯名。</summary>
+    private static byte[] NewLocalePack(TestApp app, long fieldId) => DesignPack(app, "ko", new Dictionary<string, string> { ["menu.home"] = "홈" },
+        (FieldPath(fieldId), "필드", "欄位"), ("app:event-registration/name", "행사", null));
+
+    /// <summary>這次套用什麼都沒留下：語系列、版本、設計資料、設計稽核都沒有，預覽還在。</summary>
+    private static void AssertNothingKept(TestApp app, long fieldId)
+    {
+        Db(app, db => db.Set<InstalledLocale>().Count(l => l.Code == "ko")).Should().Be(0, "語系列也要回滾");
+        Db(app, db => db.Set<LocalePack>().Count(p => p.Code == "ko")).Should().Be(0);
+        FieldRow(app, fieldId).LabelI18n.Values.Should().NotContainKey("ko");
+        Db(app, db => db.Set<App>().AsNoTracking().Single(a => a.Key == Ev).NameI18n.Values).Should().NotContainKey("ko");
+        Db(app, db => db.Set<LocalePackPreview>().Count()).Should().Be(1, "預覽的消耗也回復");
+        DesignAudits(app).Should().BeEmpty();
+    }
+
     [Fact]
-    public async Task NewLocale_InstalledButDesignDataNotApplied()
+    public async Task NewLocale_InstalledAndDesignDataAppliedTogether()
     {
         var admin = _app.AsUser();
+        await OpenEventsAsync(admin);
         var (fieldId, _) = await CustomFieldAsync(admin);
-        var report = await PreviewOkAsync(admin, DesignPack(_app, "ko", new Dictionary<string, string> { ["menu.home"] = "홈" }, (FieldPath(fieldId), "필드", null)));
-        report.GetProperty("designData").GetProperty("localeNotInstalled").GetBoolean().Should().BeTrue();
+        var report = await PreviewOkAsync(admin, NewLocalePack(_app, fieldId));
+        report.GetProperty("locale").GetProperty("isNew").GetBoolean().Should().BeTrue("報告同時呈現會安裝");
+        var design = report.GetProperty("designData");
+        (design.GetProperty("count").GetInt32(), design.GetProperty("changed").GetInt32(), design.GetProperty("sourceChanged").GetInt32(),
+            design.GetProperty("rejected").GetInt32()).Should().Be((2, 2, 0, 0), "預覽把這次要安裝的語系當作已安裝計算");
+        design.TryGetProperty("localeNotInstalled", out _).Should().BeFalse();
 
         var res = await Apply(admin, report, false);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
-        Db(_app, db => db.Set<InstalledLocale>().Any(l => l.Code == "ko")).Should().BeTrue();
-        FieldRow(_app, fieldId).LabelI18n.Values.Should().NotContainKey("ko");
-        DesignAudits(_app).Should().BeEmpty();
+        var applied = await JsonOf(res);
+        (applied.GetProperty("isNew").GetBoolean(), applied.GetProperty("designDataApplied").GetInt32()).Should().Be((true, 2));
+        Db(_app, db => db.Set<InstalledLocale>().Count(l => l.Code == "ko")).Should().Be(1);
+        FieldRow(_app, fieldId).LabelI18n.Values["ko"].Should().Be("필드");
+        Db(_app, db => db.Set<App>().AsNoTracking().Single(a => a.Key == Ev).NameI18n.Values["ko"]).Should().Be("행사");
+        DesignAudits(_app).Should().HaveCount(2);
+        var install = Db(_app, db => db.Set<AuditLogEntry>().AsNoTracking().Single(a => a.Action == "locale.install"));
+        Regex.Unescape(install.SummaryJson!).Should().Contain("\"applied\":2");
+    }
+
+    [Fact]
+    public async Task NewLocale_TargetChangedAfterPreview_409_NotInstalled()
+    {
+        var admin = _app.AsUser();
+        await OpenEventsAsync(admin);
+        var (fieldId, _) = await CustomFieldAsync(admin);
+        var report = await PreviewOkAsync(admin, NewLocalePack(_app, fieldId));
+
+        SetFieldLabel(_app, fieldId, new([KeyValuePair.Create("zh-TW", "欄位"), KeyValuePair.Create("en-US", "Changed meanwhile")]));
+        var res = await Apply(admin, report, false);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        AssertNothingKept(_app, fieldId);
+    }
+
+    [Fact]
+    public async Task NewLocale_DesignWriteFails_LocaleNotKept()
+    {
+        using var app = new TestApp { ExtraServices = s => s.AddScoped<DesignTextCatalog, ThrowingCatalog>() };
+        var admin = app.AsUser();
+        await OpenEventsAsync(admin);
+        var (fieldId, _) = await CustomFieldAsync(admin);
+        var report = await PreviewOkAsync(admin, NewLocalePack(app, fieldId));
+
+        (await Apply(admin, report, false)).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        AssertNothingKept(app, fieldId);
+    }
+
+    /// <summary>存檔（語系列、版本、設計資料）都送進資料庫之後、交易提交之前失敗：靠交易回滾，兩種資料庫都要什麼都不留。</summary>
+    [Fact]
+    public async Task NewLocale_FailsAfterSave_TransactionRolledBack()
+    {
+        var fault = new SaveFault();
+        using var app = new TestApp
+        {
+            ExtraServices = s =>
+            {
+                s.AddSingleton(fault);
+                s.AddScoped<IUnitOfWork>(sp => new FailAfterSaveUnitOfWork(
+                    ActivatorUtilities.CreateInstance<DynamicModules.Persistence.UnitOfWork>(sp), fault));
+            },
+        };
+        var admin = app.AsUser();
+        await OpenEventsAsync(admin);
+        var (fieldId, _) = await CustomFieldAsync(admin);
+        var report = await PreviewOkAsync(admin, NewLocalePack(app, fieldId));
+
+        fault.Armed = true;
+        (await Apply(admin, report, false)).StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        fault.SavedBeforeThrow.Should().BeTrue("要真的存過檔才失敗，否則測不到交易回滾");
+        AssertNothingKept(app, fieldId);
+    }
+
+    private sealed class SaveFault
+    {
+        public bool Armed { get; set; }
+        public bool SavedBeforeThrow { get; set; }
+    }
+
+    /// <summary>開啟時，下一次存檔完成後丟例外（只丟一次，失敗稽核的另一次存檔照常）。</summary>
+    private sealed class FailAfterSaveUnitOfWork(IUnitOfWork inner, SaveFault fault) : IUnitOfWork
+    {
+        public async Task CommitAsync(CancellationToken ct)
+        {
+            await inner.CommitAsync(ct);
+            if (!fault.Armed) return;
+            fault.Armed = false;
+            fault.SavedBeforeThrow = true;
+            throw new InvalidOperationException("模擬存檔後失敗");
+        }
+
+        public void Discard() => inner.Discard();
     }
 
     [Fact]

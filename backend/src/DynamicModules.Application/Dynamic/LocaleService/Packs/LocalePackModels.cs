@@ -127,7 +127,7 @@ public sealed record OrphanedDroppedReport(int Ui, int Server);
 /// <summary>
 /// <c>designData</c> 段的預覽計數（§6.3、§23.2）：<see cref="Count"/> 是檔案裡的列數（含形狀不對的）；<see cref="Changed"/> 會改、
 /// <see cref="SourceChanged"/> 原文已改（預設略過）、<see cref="NotFound"/> 找不到路徑；清單只列前 <see cref="LocalePackLimits.MaxListedItems"/> 筆。
-/// <see cref="LocaleNotInstalled"/>：這次匯入才新安裝的語系，整段不套用。i4d 形狀的報告只有 <c>count</c>，其他欄正規化成 0 與空清單。
+/// 這次匯入才新安裝的語系照樣計算（#127）。i4d 形狀的報告只有 <c>count</c>，其他欄正規化成 0 與空清單。
 /// </summary>
 public sealed record DesignDataReport(int Count)
 {
@@ -141,7 +141,6 @@ public sealed record DesignDataReport(int Count)
     public int NotFound { get; init; }
     public int SourceChanged { get; init; }
     public int Rejected { get; init; }
-    public bool LocaleNotInstalled { get; init; }
     public IReadOnlyList<string> NotFoundPaths { get => _notFoundPaths; init => _notFoundPaths = value ?? []; }
     public IReadOnlyList<DesignDataSourceChange> SourceChangedItems { get => _sourceChangedItems; init => _sourceChangedItems = value ?? []; }
     public IReadOnlyList<RejectedItem> RejectedItems { get => _rejectedItems; init => _rejectedItems = value ?? []; }

@@ -58,8 +58,6 @@ export interface DesignScopes { apps: { key: string; name: I18nText; modules: De
 /** 預覽報告的設計資料段（§10.3、§23.2）：清單只列前 50 筆，總數看計數。 */
 export interface LocalePackDesignData {
   count: number; changed: number; unchanged: number; skipped: number; notFound: number; sourceChanged: number; rejected: number;
-  /** 這次匯入才新安裝的語系：設計資料整段不套用。 */
-  localeNotInstalled: boolean;
   notFoundPaths: string[];
   sourceChangedItems: { path: string; fileSource: string; currentSource: string }[];
   rejectedItems: LocalePackRejectedItem[];

@@ -19,7 +19,7 @@ const section = (o: Record<string, unknown> = {}) => ({
   added: 0, changed: 0, unchanged: 0, skipped: 0, sameAsBuiltin: 0, extra: 0, extraKeys: [], rejected: 0, rejectedItems: [], confirmed: 0, ...o,
 });
 const design = (o: Record<string, unknown> = {}) => ({
-  count: 0, changed: 0, unchanged: 0, skipped: 0, notFound: 0, sourceChanged: 0, rejected: 0, localeNotInstalled: false,
+  count: 0, changed: 0, unchanged: 0, skipped: 0, notFound: 0, sourceChanged: 0, rejected: 0,
   notFoundPaths: [], sourceChangedItems: [], rejectedItems: [], ...o,
 });
 const report = (o: Record<string, unknown> = {}) => ({
@@ -527,11 +527,12 @@ describe('LocalePackImportDialog 設計資料（i4e）', () => {
     w.unmount();
   });
 
-  it('新安裝語系：說明設計資料這次不套用，不列計數', async () => {
-    const w = await mountDialog((c) => (c.url === '/i18n/packs/preview' ? report({ designData: design({ count: 5, localeNotInstalled: true }) }) : undefined));
+  it('新安裝語系：同一份報告呈現會安裝與會改的設計資料（#127）', async () => {
+    const w = await mountDialog();
     await pick();
-    expect(q('report-design-not-installed')!.textContent).toContain('5');
-    expect(q('report-design-changed')).toBeNull();
+    expect(q('pack-report')!.textContent).toContain(zhTW.localePacks.report.installNew.replace('{name}', '日本語').replace('{code}', 'ja'));
+    expect(q('report-design-changed')!.textContent).toContain('9');
+    expect(q('report-design-data')!.textContent).not.toContain('安裝後再匯入');
     w.unmount();
   });
 

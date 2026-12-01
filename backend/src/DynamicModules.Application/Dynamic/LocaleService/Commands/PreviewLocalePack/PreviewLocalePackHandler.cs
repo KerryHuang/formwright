@@ -41,13 +41,13 @@ public sealed class PreviewLocalePackHandler(
         var analysis = LocalePackAnalyzer.Analyze(pack, world, maxInstalled, ops.Version, review);
         if (analysis.Error is not null) return Invalid(analysis.Error);
 
-        // designData（i4e，§23.2）：這次才新安裝的語系整段不套用；原文語系是已安裝的 baseLocale，否則繁中；
+        // designData（i4e，§23.2）：這次要安裝的語系當作已安裝一起算（#127）；原文語系是已安裝（含這次要安裝）的 baseLocale，否則繁中；
         // local: 列只收同一套系統匯出的（pack.instance 與本系統識別相同，兩邊都要有值；審查 r1 🔴3）
         var plan = analysis.Plan!;
         var instance = pack.DesignDataCount == 0 ? null : await systemSettings.GetValueAsync(SystemSetting.InstanceId, ct);
         var sameSystem = instance is { Length: > 0 } && string.Equals(pack.Instance, instance, StringComparison.Ordinal);
-        var design = DesignDataAnalyzer.Analyze(pack, pack.DesignDataCount == 0 || plan.IsNew ? [] : await catalog.BuildReadOnlyAsync(ct), pack.Code, plan.IsNew,
-            pack.BaseLocale is { } b && LocaleCode.TryNormalize(b, out var nb) && world.Installed.Any(i => i.Code == nb) ? nb : I18nText.FallbackLocale,
+        var design = DesignDataAnalyzer.Analyze(pack, pack.DesignDataCount == 0 ? [] : await catalog.BuildReadOnlyAsync(ct), pack.Code,
+            pack.BaseLocale is { } b && LocaleCode.TryNormalize(b, out var nb) && (nb == pack.Code || world.Installed.Any(i => i.Code == nb)) ? nb : I18nText.FallbackLocale,
             world.DefaultLocale, sameSystem);
         plan = plan with { DesignData = design.Plan };
 
