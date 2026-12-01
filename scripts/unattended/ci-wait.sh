@@ -9,7 +9,7 @@
 #   bash scripts/unattended/ci-wait.sh --can-reuse <已綠 sha> <sha>  只比對 tree（離線），exit 0 可沿用、1 要重跑
 # 程式碼範圍＝下面 CODE_PATHS；rebase 帶進的 main 新 commit 碰到這些路徑時 tree 就不同，照規則重跑。
 set -u
-CODE_PATHS=(backend frontend shared scripts .github Dockerfile)
+CODE_PATHS=(backend frontend shared e2e scripts .github Dockerfile)
 same_code() { git diff --quiet "$1" "$2" -- "${CODE_PATHS[@]}"; }
 case "${1:-}" in
   --can-reuse) same_code "${2:?缺已綠 sha}" "${3:?缺 sha}"; exit ;;

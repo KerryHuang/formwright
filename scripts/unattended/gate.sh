@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 合併前關卡：後端三個測試專案依序跑（不平行、不跑 sln），再在 PostgreSQL 上跑雙跑集（Category=Postgres），最後跑前端 test／typecheck／build。
+# 合併前關卡：後端三個測試專案依序跑（不平行、不跑 sln），再在 PostgreSQL 上跑雙跑集（Category=Postgres），再跑前端 test／typecheck／build，最後跑 Playwright 主線（e2e/）。
 # 用法：bash scripts/unattended/gate.sh [worktree 根目錄，預設目前 repo]
 # 每一步都印 exit code；失敗時另列失敗的測試名稱（各最多數行）；任一步非 0，整支以 1 結束。
 # PostgreSQL 由 Testcontainers 起容器（要 Docker）；設了 FORMWRIGHT_TEST_PG（可 CREATE DATABASE 的連線字串）就改用它、不碰 Docker。
@@ -61,5 +61,13 @@ cd "$ROOT/frontend" || exit 2
 bun run test 2>&1 | grep -E "Tests +[0-9]|^ *(FAIL|×) " | tail -6; code=${PIPESTATUS[0]}; echo "test exit=$code"; [ "$code" -ne 0 ] && fail=1
 bun run typecheck >/dev/null 2>&1; code=$?; echo "typecheck exit=$code"; [ "$code" -ne 0 ] && fail=1
 bun run build >/dev/null 2>&1; code=$?; echo "build exit=$code"; [ "$code" -ne 0 ] && fail=1
+
+cd "$ROOT/e2e" || exit 2
+start=$(date +%s)
+{ bun install --frozen-lockfile && bunx playwright install --only-shell chromium && bun run e2e; } 2>&1 \
+  | grep -E "✘|^ +[0-9]+ (passed|failed|flaky|did not run)|^Error" | tail -12
+code=${PIPESTATUS[0]}
+echo "e2e exit=$code ($(( $(date +%s) - start ))s)"
+[ "$code" -ne 0 ] && fail=1
 
 exit $fail

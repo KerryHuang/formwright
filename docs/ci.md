@@ -4,7 +4,7 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 
 | Workflow | 什麼時候跑 | 做什麼 |
 |---|---|---|
-| `gate.yml` | 推任何**非 main** 分支；或手動觸發 | 合併前總檢查：後端測試（SQLite、PostgreSQL）、前端 test／typecheck／build |
+| `gate.yml` | 推任何**非 main** 分支；或手動觸發 | 合併前總檢查：後端測試（SQLite、PostgreSQL）、前端 test／typecheck／build、Playwright 主線 |
 | `demo-refresh.yml` | 每天台北 02:00；或手動觸發 | 建 Demo 映像推上 GHCR，再部署 Render 與 Azure 備案 |
 | `site.yml` | main 上 `site/**` 有變動；或手動觸發 | 把官網靜態檔部署到 GitHub Pages |
 
@@ -26,7 +26,7 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 2. **推分支**：推上去就觸發 gate。
 3. **等結果**：`bash scripts/unattended/ci-wait.sh <sha>` 每 30 秒查一次。任一 job 失敗就提早回報 `failure`，不等其他 job 跑完；最後一行是 gate 的結論，只有 `success` 才算通過（exit 0）。失敗原因用 `gh run view <run id> --log-failed` 看。
 4. **合併**：只用 fast-forward。`git merge-base --is-ancestor origin/main HEAD` 成立就 `git push origin HEAD:main`；不成立就先 rebase 到 origin/main。
-   - rebase 後用 `bash scripts/unattended/ci-wait.sh --reuse <已綠 sha> <新 sha>` 判斷：`backend/`、`frontend/`、`shared/`、`scripts/`、`.github/`、Dockerfile 和已綠的 commit 完全相同就沿用那次結果（印出沿用的 run，帳本記來源 commit），不同就照常等新的 CI（#120）。
+   - rebase 後用 `bash scripts/unattended/ci-wait.sh --reuse <已綠 sha> <新 sha>` 判斷：`backend/`、`frontend/`、`shared/`、`e2e/`、`scripts/`、`.github/`、Dockerfile 和已綠的 commit 完全相同就沿用那次結果（印出沿用的 run，帳本記來源 commit），不同就照常等新的 CI（#120）。
    - 分支已經推過遠端時，rebase 後推到新分支名（例如 `feature/xxx-r2`），不對原分支 force push。
    - 不用 merge commit。
 
@@ -46,7 +46,9 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 | `DeleteResponses.cs`、`ModuleStatus.cs`（前端缺鍵守衛讀它們） | 跑 | 跑 |
 | 只有文件（`docs/`、`site/` 等） | — | — |
 
-只改文件時，後端與前端 job 都略過，gate 照樣判通過。手動觸發（`workflow_dispatch`）預設 `full: true`，不看改動、全部都跑。
+`e2e` job 另外判定：`backend/`、`frontend/`、`shared/`、`e2e/`、`.github/workflows/`、`Dockerfile*` 任一有改就跑。
+
+只改文件時，後端、前端與 e2e job 都略過，gate 照樣判通過。手動觸發（`workflow_dispatch`）預設 `full: true`，不看改動、全部都跑。
 
 ### 後端：15 個平行 job
 
@@ -67,9 +69,17 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 
 `bun install --frozen-lockfile` 之後分別跑 `bun run test`、`bun run typecheck`、`bun run build`。
 
+### e2e：瀏覽器主線
+
+一個 job，跑 `e2e/` 的 Playwright 案例（[設計](superpowers/specs/2026-12-01-playwright-e2e-design.md)）：登入與登出、建記錄、缺必填被擋、送簽到同意、退回、任務留言。
+
+1. `e2e/build.sh` 照 `Dockerfile.demo` 的組法建站台：前端正式建置放進後端發佈目錄的 `wwwroot`。
+2. `e2e/serve.sh`（Playwright 的 `webServer` 啟動）產生全新 Demo 資料，再以單一後端行程在 `127.0.0.1:5181` 提供。大部分時間花在產生資料。
+3. 只用 Chromium、單一 worker、**不自動重試**（案例會改資料）。失敗時上傳 `e2e-report` artifact（HTML 報告、trace、截圖），下載後用 `bunx playwright show-trace <trace.zip>` 看。
+
 ### 結論 job `gate`
 
-`gate` 在最後彙總：`scope` 要成功，後端與前端的結果要是 `success` 或 `skipped`。只要有一個 job 是 `failure` 或 `cancelled`，gate 就失敗。看 CI 結果時只看這個 job。
+`gate` 在最後彙總：`scope` 要成功，後端、前端與 e2e 的結果要是 `success` 或 `skipped`。只要有一個 job 是 `failure` 或 `cancelled`，gate 就失敗。看 CI 結果時只看這個 job。
 
 ### 同一分支推新 commit
 
@@ -90,7 +100,7 @@ main 上 `site/**` 有變動才跑：`build` 上傳 `site/` 資料夾，`deploy`
 
 ## 本機備援
 
-GitHub 不能用時，跑 `bash scripts/unattended/gate.sh <worktree 絕對路徑>`。它依序跑三個後端測試專案、PostgreSQL 雙跑集（要 Docker，或設 `FORMWRIGHT_TEST_PG`），最後跑前端 test／typecheck／build。跑的時候同一台機器不要跑其他測試或 build。
+GitHub 不能用時，跑 `bash scripts/unattended/gate.sh <worktree 絕對路徑>`。它依序跑三個後端測試專案、PostgreSQL 雙跑集（要 Docker，或設 `FORMWRIGHT_TEST_PG`），再跑前端 test／typecheck／build，最後跑 Playwright 主線。跑的時候同一台機器不要跑其他測試或 build。
 
 ## 失敗怎麼看
 

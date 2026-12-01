@@ -16,3 +16,4 @@ backend/tests
 .tmp
 docs
 scripts
+e2e

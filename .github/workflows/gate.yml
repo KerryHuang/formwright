@@ -1,5 +1,5 @@
 # 合併前總檢查（gate）。功能分支推上來就跑，依改動決定範圍：
-# 只改文件不跑；只改前端只跑前端；動到後端、共用檔、Dockerfile 或本檔就全跑。
+# 只改文件不跑；只改前端只跑前端與 e2e；動到後端、共用檔、Dockerfile 或本檔就全跑。
 # 結果看最後的 gate job：全部通過或略過才算過。
 name: gate
 
@@ -26,6 +26,7 @@ jobs:
     outputs:
       backend: ${{ steps.s.outputs.backend }}
       frontend: ${{ steps.s.outputs.frontend }}
+      e2e: ${{ steps.s.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +36,7 @@ jobs:
           FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
         run: |
           if [ "$FULL" = "true" ]; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"; echo "frontend=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "backend=true" >> "$GITHUB_OUTPUT"; echo "frontend=true" >> "$GITHUB_OUTPUT"; echo "e2e=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           base=$(git merge-base origin/main HEAD)
           files=$(git diff --name-only "$base" HEAD)
@@ -48,7 +49,10 @@ jobs:
           if echo "$files" | grep -qE '^scripts/unattended/rwd-check\.js$'; then fe=true; fi
           # 缺鍵守衛 delete-blocker-keys.vitest.spec.ts 讀這兩個後端檔：只改後端也要跑前端
           if echo "$files" | grep -qE '/(DeleteResponses|ModuleStatus)\.cs$'; then fe=true; fi
-          echo "backend=$be" >> "$GITHUB_OUTPUT"; echo "frontend=$fe" >> "$GITHUB_OUTPUT"
+          # 瀏覽器主線測試啟動整站：產品程式、共用檔、workflow 或測試本身有改就跑
+          e2e=false
+          if echo "$files" | grep -qE '^((backend|frontend|shared|e2e)/|\.github/workflows/|Dockerfile)'; then e2e=true; fi
+          echo "backend=$be" >> "$GITHUB_OUTPUT"; echo "frontend=$fe" >> "$GITHUB_OUTPUT"; echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
 
   backend:
     name: backend (${{ matrix.name }})
@@ -153,8 +157,50 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run ${{ matrix.step }}
 
+  # Playwright 主線（e2e/）：正式建置的前端放進後端發佈目錄，產生 Demo 資料後用瀏覽器跑。不自動重試（案例會改資料）
+  e2e:
+    needs: scope
+    if: needs.scope.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('backend/**/*.csproj', 'backend/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock', 'e2e/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - name: install playwright
+        working-directory: e2e
+        run: bun install --frozen-lockfile && bunx playwright install --with-deps --only-shell chromium
+      - name: build
+        run: bash e2e/build.sh
+      - name: playwright test
+        working-directory: e2e
+        run: bunx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   gate:
-    needs: [scope, backend, frontend]
+    needs: [scope, backend, frontend, e2e]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -162,7 +208,8 @@ jobs:
           SCOPE: ${{ needs.scope.result }}
           BE: ${{ needs.backend.result }}
           FE: ${{ needs.frontend.result }}
+          E2E: ${{ needs.e2e.result }}
         run: |
-          echo "scope=$SCOPE backend=$BE frontend=$FE"
+          echo "scope=$SCOPE backend=$BE frontend=$FE e2e=$E2E"
           [ "$SCOPE" = success ] || exit 1
-          for r in "$BE" "$FE"; do case "$r" in success|skipped) ;; *) exit 1 ;; esac; done
+          for r in "$BE" "$FE" "$E2E"; do case "$r" in success|skipped) ;; *) exit 1 ;; esac; done

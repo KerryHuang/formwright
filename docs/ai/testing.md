@@ -10,6 +10,7 @@
 | ApplicationTests | `backend/tests/DynamicModules.ApplicationTests` | 服務層、EF＋SQLite（雙跑集另跑 PostgreSQL） |
 | WebAPITests | `backend/tests/DynamicModules.WebAPITests` | 整合測試，最慢、最怕 CPU 爭用 |
 | 前端 | `frontend`（`*.vitest.spec.ts`） | vitest、vue-tsc、quasar build |
+| 瀏覽器主線 | `e2e`（`tests/*.spec.ts`） | Playwright 打本機正式建置＋Demo 資料 |
 
 - 後端 `[Theory]` 的資料（`MemberData`、`TheoryData`）只放可序列化的值（字串、數字、列舉等）；要用 request 物件或 `JsonElement` 時，資料放在靜態陣列、Theory 參數改用編號。否則 `--list-tests` 把整組收成一筆，CI 切份比對「清單數＝執行數」會失敗（2026-11-21 mcp2a `McpWriteTargetsTests`）。
 
@@ -29,6 +30,20 @@ bun run typecheck
 改到日期時間解析或報表日期時，本機加跑一次 `TZ=UTC dotnet test ... --filter ...`（開發機是台北時區，會掩蓋誤用主機時區的錯；CI 跑 UTC）。
 
 改到共用的種子資料、應用程式套件或 i18n 檔，就擴大到 `SeedDataTests`、`AppCatalogChecks`、`locales.vitest.spec.ts`。
+
+## 瀏覽器主線（Playwright）
+
+```bash
+cd e2e
+bun install && bunx playwright install --only-shell chromium   # 第一次
+bun run e2e                       # 建站台＋跑全部
+bunx playwright test tests/task.spec.ts   # 沒改產品程式時不必重建
+```
+
+- 站台在 `127.0.0.1:5181`，和本機 Demo（5180／9180）不相撞；埠被占用會直接失敗，不沿用別人的站台。
+- 每次執行都重新產生 Demo 資料（要幾分鐘，很吃 CPU，不和其他重測試同時跑），資料放 `e2e/.data/`。
+- `PATH` 上的 `dotnet` 沒有 8.0 執行階段時，加 `DOTNET=<8.0 的 dotnet 路徑>`。
+- 案例依賴 Demo 劇本的記錄與任務名稱；改劇本時一起改案例。定位用 `data-testid` 與畫面文字，不用 CSS class；不寫固定秒數等待、不加重試。
 
 ## PostgreSQL 雙跑集
 
@@ -55,7 +70,7 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 ## 合併前：gate（GitHub Actions）
 
-功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案、PostgreSQL 雙跑集（ApplicationTests 一個 job、WebAPITests 切 3 份）、前端 test／typecheck／build 分開平行跑，範圍依改動決定（只改文件不跑、只改前端只跑前端、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
+功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案、PostgreSQL 雙跑集（ApplicationTests 一個 job、WebAPITests 切 3 份）、前端 test／typecheck／build 分開平行跑，另有 Playwright 主線；範圍依改動決定（只改文件不跑、只改前端只跑前端與主線、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。
 
 - 公開 repo：推分支前先跑外洩掃描。
 - 本機完整 gate `bash scripts/unattended/gate.sh <worktree 絕對路徑>` 留作備援；跑的時候同一台機器不跑其他測試或 build。

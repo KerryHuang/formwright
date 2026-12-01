@@ -26,3 +26,9 @@ video/**/.tts-cache/
 
 # 本機計畫與暫存（使用者層規則放 .tmp/）
 .tmp/
+
+# Playwright e2e 的建置結果、資料庫與報告
+e2e/.build/
+e2e/.data/
+e2e/test-results/
+e2e/playwright-report/

@@ -1,0 +1,13 @@
+{
+  "name": "formwright-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bash build.sh",
+    "test": "playwright test",
+    "e2e": "bash build.sh && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

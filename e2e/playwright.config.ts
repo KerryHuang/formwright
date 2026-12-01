@@ -1,0 +1,32 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// 只打本機起的站台。案例會改資料，所以每次執行用全新資料庫、單一 worker、不重試。
+const baseURL = `http://127.0.0.1:${process.env.E2E_PORT || '5181'}`;
+
+export default defineConfig({
+  testDir: './tests',
+  workers: 1,
+  retries: 0,
+  forbidOnly: !!process.env.CI,
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  use: {
+    ...devices['Desktop Chrome'],
+    viewport: { width: 1366, height: 768 },
+    baseURL,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  // 埠已經有人在聽就直接失敗：沿用別人的站台等於打到別人的資料庫
+  webServer: {
+    command: 'bash serve.sh',
+    url: `${baseURL}/api/health`,
+    reuseExistingServer: false,
+    // 含 Demo 資料產生（本機實測約 130 秒）
+    timeout: 600_000,
+    stderr: 'pipe',
+  },
+});
