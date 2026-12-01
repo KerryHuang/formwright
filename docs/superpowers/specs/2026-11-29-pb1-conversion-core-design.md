@@ -448,6 +448,8 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼的理解，本�
 
 啟停只動整合自己的轉換（#194）：暫停、擱置、停用、判 `Blocked` 與升級取消登記時，比對整合登記的 `items.conversionIds`（和調和認領同一個判準）。客戶刪掉整合轉換後用同代號自建的，開關不動、不記進 `suspendedActive`，升級預覽的停用清單也不列；沒有 `conversionIds` 的舊登記照舊依代號啟停。
 
+執行時閘門（TD-02）用同一個判準（#196）：只有屬於整合的轉換（id 相符，或登記沒有該代號的 id）受整合狀態閘控；客戶同代號、不同 id 的轉換照一般轉換規則可用。升級預覽的唯讀衝突比對（`ConflictAsync`）也不比對它的定義。
+
 刪除 O（擁有者）時，它的整合宣告的轉換（整合項目 `items.conversions`）跟著刪除，掛在 P 的來源模組上也不構成 `conversion` 阻擋（#179，主控暫定 2026-12-01，待使用者確認）：`AppDeleteScope.OwnedConversionIds` 讓 `DeletePlanner` 把它們視為刪除集合內；碰到 O 成員模組的由 `ModuleRemover` 移除，其餘由 `DeleteAppHandler` 補刪。所有權以轉換 id 認（整合登記 `items.conversionIds`，安裝與升級時寫入，比照整合欄位的 `fieldId`），不只看代號：客戶刪掉整合轉換後用同代號自建的，不豁免也不刪；沒有 `conversionIds` 的舊登記一律不認，照一般轉換擋（審查必修 1）。刪除 P 時不另加新阻擋，照上一段既有規則。
 
 ## 格式改動
