@@ -211,6 +211,35 @@ public class McpWriteParityTests : IAsyncLifetime
         mcpHistory.Should().OnlyContain(h => h.User == User, "歷程記在權杖擁有者名下（D7）");
     }
 
+    /// <summary>#81：MCP 建立（含明細列）的歷程來源是 mcp、畫面接著改的是 ui；REST 與 get_record_history 都回 channel。</summary>
+    [Fact]
+    public async Task History_Channel_MarksMcpOnly()
+    {
+        var mcp = Data(await Mcp("create_record", new { moduleKey = _doc, values = Values("來源單", 1, item: "C"), details = Rows(), idempotencyKey = NewIdem() }));
+        var id = mcp.GetProperty("id").GetInt64();
+        var put = await _rest.PutAsJsonAsync($"{Base}/records/{id}",
+            new { values = new Dictionary<string, object?> { [_amount] = 2 }, rowVersion = mcp.GetProperty("rowVersion").GetString() });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+
+        var rows = Query(_app, db => db.Set<RecordHistory>().Where(h => h.RecordId == id).AsEnumerable()
+            .Select(h => (h.Operation, h.Channel)).ToList());
+        rows.Where(h => h.Operation == RecordHistoryOperation.Create).Should().OnlyContain(h => h.Channel == AuditChannel.Mcp).And.HaveCount(1);
+        rows.Where(h => h.Operation == RecordHistoryOperation.Update).Should().NotBeEmpty().And.OnlyContain(h => h.Channel == AuditChannel.Ui);
+        var lineIds = mcp.GetProperty("details").GetProperty(_child).EnumerateArray().Select(r => r.GetProperty("id").GetInt64()).ToList();
+        lineIds.Should().HaveCount(2);
+        Query(_app, db => db.Set<RecordHistory>().Where(h => lineIds.Contains(h.RecordId)).Select(h => h.Channel).ToList())
+            .Should().HaveCount(2).And.OnlyContain(c => c == AuditChannel.Mcp, "明細列的建立也是經 AI");
+
+        // 畫面讀歷程（REST）與 AI 讀歷程（MCP）都帶 channel：新的在前，畫面修改是 ui、建立是 mcp
+        string[] Channels(JsonElement items) => [.. items.EnumerateArray()
+            .Where(i => !i.TryGetProperty("detail", out var d) || d.ValueKind == JsonValueKind.Null) // MCP 輸出省略 null
+            .Select(i => $"{i.GetProperty("operation").GetString()}:{i.GetProperty("channel").GetString()}")];
+        var rest = await JsonOf(await _rest.GetAsync($"{Base}/records/{id}/history?currentPage=1&pagesSize=50"));
+        Channels(rest.GetProperty("items")).Should().EndWith("create:mcp").And.Contain("update:ui").And.NotContain("update:mcp");
+        var viaMcp = Data(await Mcp("get_record_history", new { recordId = id }));
+        Channels(viaMcp.GetProperty("items")).Should().Equal(Channels(rest.GetProperty("items")));
+    }
+
     [Fact]
     public async Task Create_SameEventFacts()
     {

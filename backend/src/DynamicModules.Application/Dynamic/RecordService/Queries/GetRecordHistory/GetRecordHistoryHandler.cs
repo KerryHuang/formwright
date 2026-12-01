@@ -70,7 +70,7 @@ public class GetRecordHistoryHandler(
                 : null;
             return new RecordHistoryResponse(h.Id, h.Operation.ToString().ToLowerInvariant(), field?.Key, field?.LabelI18n,
                 Text(h.OldValue, oldRefs), Text(h.NewValue, newRefs), h.ChangedUserId,
-                userNames.GetValueOrDefault(h.ChangedUserId, h.ChangedUserId), h.ChangedTime, detail);
+                userNames.GetValueOrDefault(h.ChangedUserId, h.ChangedUserId), h.ChangedTime, detail, h.Channel);
         }).ToList();
         return ServiceResult.Success(new PagedResponse<RecordHistoryResponse>(result, total, page, size));
     }

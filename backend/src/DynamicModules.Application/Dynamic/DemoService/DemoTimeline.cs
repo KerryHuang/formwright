@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecord;
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
 using DynamicModules.Application.Dynamic.LedgerService;
@@ -7,6 +8,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
+using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.DemoService;
 
@@ -49,8 +51,16 @@ public sealed class DemoPlan(DateOnly today, Random random, IReadOnlyDictionary<
         return record;
     }
 
-    public void Update(DemoRecord r, DateTime at, string userId, string label, Func<DemoContext, DemoRecord, UpdateRecordRequest> build) =>
-        Add(at, userId, label, async (ctx, ct) => Fill(r, await ctx.Sender.Send(build(ctx, r), ct)));
+    /// <param name="viaAi">
+    /// 在 MCP 來源下送出，歷程標「經 AI」（#81 的 Demo 示範）。Demo 不經權杖，稽核頁不會有對應的 MCP 呼叫；修改記錄本身不寫稽核。
+    /// </param>
+    public void Update(DemoRecord r, DateTime at, string userId, string label, Func<DemoContext, DemoRecord, UpdateRecordRequest> build,
+        bool viaAi = false) =>
+        Add(at, userId, label, async (ctx, ct) =>
+        {
+            using var origin = viaAi ? AuditOrigin.Begin(AuditChannel.Mcp, actorKind: AuditActorKind.User) : null;
+            return Fill(r, await ctx.Sender.Send(build(ctx, r), ct));
+        });
 
     /// <summary>沖銷不可改的分錄記錄（反向分錄由系統建立，不回填到 DemoRecord）。</summary>
     public void Reverse(DemoRecord r, DateTime at, string userId, string label) =>

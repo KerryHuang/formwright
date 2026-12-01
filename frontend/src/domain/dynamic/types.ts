@@ -331,6 +331,8 @@ export interface RecordHistoryEntry {
   changedUserName: string;
   changedTime: string;
   detail?: { moduleKey: string; moduleName: I18nText; recordId: number; title: string };
+  /** 寫入的來源管道（#81，同稽核的來源管道）；功能上線前的舊列沒有值。 */
+  channel?: 'ui' | 'mcp' | 'job' | 'opsCenter' | null;
 }
 
 export interface MenuItem {

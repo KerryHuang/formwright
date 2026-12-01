@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common.Acting;
+using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.FieldService.Data;
@@ -54,7 +55,9 @@ public class RecordHistoryWriter(IRecordHistoryRepository histories, ICurrentUse
             OldValue = oldValue,
             NewValue = newValue,
             ChangedUserId = user.UserId,
-            ChangedTime = _now.Value
+            ChangedTime = _now.Value,
+            // 來源管道與稽核同一個來源（#81）：MCP 閘門開 Mcp、排程開 Job，其餘是畫面
+            Channel = AuditOrigin.Channel
         });
     }
 }

@@ -17,4 +17,6 @@ public class RecordHistory
     public string? NewValue { get; set; }
     public string ChangedUserId { get; set; } = "";
     public DateTime ChangedTime { get; set; }
+    /// <summary>寫入的來源管道（#81，沿用稽核的 <see cref="AuditChannel"/>）；功能上線前的舊列為 null。</summary>
+    public AuditChannel? Channel { get; set; }
 }

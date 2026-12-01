@@ -3328,6 +3328,10 @@ namespace DynamicModules.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Channel")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("FieldId")
                         .HasColumnType("INTEGER");
 

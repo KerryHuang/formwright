@@ -2,6 +2,10 @@ using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetRecordConversions;
 using DynamicModules.Application.Dynamic.DemoService;
 using DynamicModules.Application.Dynamic.DemoService.Commands.GenerateDemoData;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHistory;
+using DynamicModules.Application.Common;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
@@ -20,6 +24,25 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
         var mod = await fx.Module(module);
         var labels = mod.Blocks.SelectMany(b => b.Fields).Single(f => f.Key == key).Options.ToDictionary(o => o.Value, o => o.Label.Resolve("zh-TW"));
         return (await fx.Records(module, user)).GroupBy(r => labels[DemoGeneratedFixture.Text(r, key)!]).ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <summary>#81 示範：恰好一筆潛在客戶的狀態推進是經 AI 寫入（歷程來源 MCP），其餘都是畫面。</summary>
+    [Fact]
+    public async Task OneLeadStatusChangeIsViaAi()
+    {
+        fx.Generated();
+        var statusKey = await fx.Key("crm-lead", "狀態");
+        var viaAi = new List<RecordHistoryResponse>();
+        foreach (var lead in await fx.Records("crm-lead"))
+        {
+            var page = (PagedResponse<RecordHistoryResponse>)(await fx.As("admin", new GetRecordHistoryRequest(lead.Id, 1, 50, "zh-TW"))).Data!;
+            page.Items.Should().OnlyContain(h => h.Channel == AuditChannel.Ui || h.Channel == AuditChannel.Mcp);
+            viaAi.AddRange(page.Items.Where(h => h.Channel == AuditChannel.Mcp));
+        }
+        viaAi.Should().ContainSingle();
+        viaAi[0].Operation.Should().Be("update");
+        viaAi[0].FieldKey.Should().Be(statusKey);
+        viaAi[0].NewText.Should().Be("已聯繫");
     }
 
     [Fact]

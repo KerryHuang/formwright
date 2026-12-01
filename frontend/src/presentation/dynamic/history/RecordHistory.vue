@@ -50,7 +50,12 @@ function fieldText(x: RecordHistoryEntry) {
       <template #body="{ row }">
         <q-tr :props="{ row }" data-testid="history-row">
           <q-td>{{ timeText(row) }}</q-td>
-          <q-td>{{ row.changedUserName }}</q-td>
+          <!-- AI（MCP）代使用者寫入的列，在名稱旁標「經 AI」（#81）；其他來源與舊列不標 -->
+          <q-td>
+            {{ row.changedUserName }}
+            <q-badge v-if="row.channel === 'mcp'" outline color="primary" class="q-ml-xs" role="img" :label="t('dynamic.history.viaAi')"
+              :aria-label="t('dynamic.history.viaAiHint')" data-testid="history-via-ai"><q-tooltip>{{ t('dynamic.history.viaAiHint') }}</q-tooltip></q-badge>
+          </q-td>
           <q-td v-if="row.operation === 'update'">{{ fieldText(row) }}</q-td>
           <q-td v-else colspan="3">{{ fieldText(row) }}</q-td>
           <template v-if="row.operation === 'update'">
@@ -69,7 +74,10 @@ function fieldText(x: RecordHistoryEntry) {
                 <div><span class="text-muted">{{ t('dynamic.history.oldValue') }}：</span>{{ row.oldText }}</div>
                 <div><span class="text-muted">{{ t('dynamic.history.newValue') }}：</span>{{ row.newText }}</div>
               </template>
-              <div class="text-caption text-muted">{{ row.changedUserName }}・{{ timeText(row) }}</div>
+              <div class="text-caption text-muted">
+                {{ row.changedUserName }}<q-badge v-if="row.channel === 'mcp'" outline color="primary" class="q-mx-xs" role="img"
+                  :label="t('dynamic.history.viaAi')" :aria-label="t('dynamic.history.viaAiHint')" data-testid="history-via-ai"><q-tooltip>{{ t('dynamic.history.viaAiHint') }}</q-tooltip></q-badge>・{{ timeText(row) }}
+              </div>
             </q-card-section>
           </q-card>
         </div>

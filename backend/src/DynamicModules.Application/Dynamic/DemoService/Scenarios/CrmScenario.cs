@@ -87,8 +87,10 @@ public sealed class CrmScenario : IDemoScenario
             {
                 at = After(at);
                 var target = next;
+                // 第 5 筆（第一筆已聯繫）的「已聯繫」由業務請 AI 代改，示範歷程的「經 AI」（#81）
                 plan.Update(lead, at, Rep(i), $"潛在客戶 {i + 1} → {next}", (ctx, r) =>
-                    new UpdateRecordRequest(r.Id, ctx.Crm!.Values("lead", ("status", ctx.Crm.Opt("lead", target))), r.RowVersion));
+                    new UpdateRecordRequest(r.Id, ctx.Crm!.Values("lead", ("status", ctx.Crm.Opt("lead", target))), r.RowVersion),
+                    viaAi: i == 4 && target == "contacted");
             }
             if (leadStates[i] == "qualified" && newCustomers.Count < 2)
             {

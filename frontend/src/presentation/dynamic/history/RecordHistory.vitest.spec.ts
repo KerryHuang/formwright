@@ -93,6 +93,22 @@ describe('RecordHistory', () => {
     expect(rows[1]!.text()).toContain('明細 › 品名 A：建立了這筆記錄');
   });
 
+  it('marks AI (MCP) writes next to the user name; screen writes and old rows without a channel are not marked', async () => {
+    api.recordHistory.mockResolvedValue(paged([
+      entry({ id: 3, channel: 'mcp' }),
+      entry({ id: 2, channel: 'ui' }),
+      entry({ id: 1, channel: null }),
+    ]));
+    const { w } = await mountHistory();
+    const rows = w.findAll('tbody tr');
+    const mark = rows[0]!.get('[data-testid="history-via-ai"]');
+    expect(mark.text()).toBe(zhTW.dynamic.history.viaAi);
+    expect(mark.attributes('aria-label')).toBe(zhTW.dynamic.history.viaAiHint);
+    expect(rows[0]!.findAll('td')[1]!.text()).toContain('王小明');
+    expect(rows[1]!.find('[data-testid="history-via-ai"]').exists()).toBe(false);
+    expect(rows[2]!.find('[data-testid="history-via-ai"]').exists()).toBe(false);
+  });
+
   it('shows empty state', async () => {
     api.recordHistory.mockResolvedValue(paged([]));
     const { w } = await mountHistory();
@@ -199,6 +215,14 @@ describe('RecordHistory', () => {
       for (const part of ['狀態', '修改前', '草稿', '修改後', '已送出', '王小明', '2026-03-04 05:06']) expect(text).toContain(part);
       expect(cards[1]!.text()).toContain('建立了這筆記錄');
       expect(cards[1]!.text()).not.toContain('修改前');
+    });
+
+    it('marks AI writes on the card next to the user and time', async () => {
+      api.recordHistory.mockResolvedValue(paged([entry({ id: 2, channel: 'mcp' }), entry({ id: 1, channel: 'ui' })]));
+      const { w } = await mountHistory();
+      const cards = w.findAll('[data-testid="history-row"]');
+      expect(cards[0]!.get('[data-testid="history-via-ai"]').text()).toBe(zhTW.dynamic.history.viaAi);
+      expect(cards[1]!.find('[data-testid="history-via-ai"]').exists()).toBe(false);
     });
 
     it('keeps the empty state', async () => {
