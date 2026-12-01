@@ -7,7 +7,8 @@ export default defineConfig({
   testDir: './tests',
   workers: 1,
   retries: 0,
-  forbidOnly: !!process.env.CI,
+  // 遺留的 test.only 會讓關卡只跑一條就通過；本機只跑單條用檔名或 --grep
+  forbidOnly: true,
   timeout: 60_000,
   expect: { timeout: 15_000 },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

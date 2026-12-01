@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 合併前關卡：後端三個測試專案依序跑（不平行、不跑 sln），再在 PostgreSQL 上跑雙跑集（Category=Postgres），再跑前端 test／typecheck／build，最後跑 Playwright 主線（e2e/）。
 # 用法：bash scripts/unattended/gate.sh [worktree 根目錄，預設目前 repo]
+# e2e 需要 .NET 8 執行階段：PATH 上的 dotnet 沒有時設 DOTNET=<8.0 的 dotnet 路徑>。
 # 每一步都印 exit code；失敗時另列失敗的測試名稱（各最多數行）；任一步非 0，整支以 1 結束。
 # PostgreSQL 由 Testcontainers 起容器（要 Docker）；設了 FORMWRIGHT_TEST_PG（可 CREATE DATABASE 的連線字串）就改用它、不碰 Docker。
 set -u

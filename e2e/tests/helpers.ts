@@ -14,6 +14,10 @@ export async function loginAs(page: Page, userId: string) {
 /** 簽核中心「待我簽核」裡標題符合的那一列（桌機寬度）。 */
 export const approvalRow = (page: Page, title: string) => page.locator('[data-testid^="approval-row-"]').filter({ hasText: title });
 
+/** 清單載完（有列，或顯示空清單）之後，斷言某筆「不在」才有意義。 */
+export const expectApprovalListLoaded = (page: Page) =>
+  expect(page.locator('[data-testid^="approval-row-"]').first().or(page.getByTestId('approval-empty'))).toBeVisible();
+
 /** 從簽核中心點開待簽單據，停在詳情頁。 */
 export async function openPendingApproval(page: Page, title: string) {
   await page.goto('/approvals');

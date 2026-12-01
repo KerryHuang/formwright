@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { approvalRow, loginAs, openPendingApproval } from './helpers';
+import { approvalRow, expectApprovalListLoaded, loginAs, openPendingApproval } from './helpers';
 
 test('AC-04 業務送簽、主管同意', async ({ page, browser }) => {
   const title = '控制箱面板改版';
@@ -26,8 +26,7 @@ test('AC-04 業務送簽、主管同意', async ({ page, browser }) => {
   await approve.getByTestId('approve-send').click();
   await expect(approve).toBeHidden();
   await manager.goto('/approvals');
-  // 另一筆種子待簽仍在，代表清單已載入，才斷言這筆不見了
-  await expect(manager.locator('[data-testid^="approval-row-"]').first()).toBeVisible();
+  await expectApprovalListLoaded(manager);
   await expect(approvalRow(manager, title)).toHaveCount(0);
   await managerContext.close();
 
@@ -50,8 +49,7 @@ test('AC-05 主管退回', async ({ page }) => {
   await expect(reject).toBeHidden();
 
   await page.goto('/approvals');
-  await expect(page.getByTestId('approval-tab-todo')).toBeVisible();
-  await expect(page.locator('[data-testid^="approval-row-"]').first()).toBeVisible();
+  await expectApprovalListLoaded(page);
   await expect(approvalRow(page, title)).toHaveCount(0);
 
   await page.goto(recordUrl);

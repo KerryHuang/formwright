@@ -40,6 +40,8 @@ test('AC-02 業務建立一筆設計案', async ({ page }) => {
 
   await expect(page.getByTestId('record-title')).toContainText(name);
   await searchList(page, name);
+  // 不符合的種子列消失，代表搜尋已生效
+  await expect(page.getByRole('row').filter({ hasText: '控制箱面板改版' })).toHaveCount(0);
   await expect(page.getByRole('row').filter({ hasText: name })).toBeVisible();
 });
 
