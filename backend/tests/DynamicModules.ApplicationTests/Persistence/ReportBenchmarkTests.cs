@@ -26,7 +26,8 @@ using DynamicModules.TestSupport;
 namespace DynamicModules.ApplicationTests.Persistence;
 
 /// <summary>
-/// 效能基準（spec §5）：1 萬筆主記錄、每筆 3 列子記錄、含分組與去重，5 次中位數要在 1 秒內。
+/// 效能基準（spec §5）：1 萬筆主記錄、每筆 3 列子記錄、含分組與去重，暖身 1 次後量 5 次，中位數要在 1 秒內。
+/// 暖身那次不計時（排除 JIT、EF 查詢編譯、資料庫快取的冷啟動）；中位數擋不住整段期間的機器負載，要在沒有其他吃 CPU 工作時跑。
 /// 預設不跑，用 <c>dotnet test backend --filter Category=Benchmark</c> 執行。
 /// </summary>
 [Trait("Category", "Benchmark")]
@@ -111,12 +112,13 @@ public class ReportBenchmarkTests(ITestOutputHelper output)
 
         var runner = sp.GetRequiredService<ReportRunner>();
         var times = new List<double>();
-        for (var i = 0; i < Runs; i++)
+        for (var i = -1; i < Runs; i++) // i = -1 是暖身，只驗正確性、不計時
         {
             var sw = Stopwatch.StartNew();
             var r = await runner.RunAsync(definition, new ReportRunOptions(null, null), CancellationToken.None);
             sw.Stop();
-            times.Add(sw.Elapsed.TotalMilliseconds);
+            if (i >= 0) times.Add(sw.Elapsed.TotalMilliseconds);
+            else output.WriteLine($"暖身（ms，不計）：{sw.Elapsed.TotalMilliseconds:F0}");
             r.State.Should().Be("ok");
             r.Total!["sum"].Should().Be(MainCount * 10m); // 去重：3 列子記錄不會讓金額變 3 倍
             r.Total["qty"].Should().Be(MainCount * ChildPerMain * 2m);
