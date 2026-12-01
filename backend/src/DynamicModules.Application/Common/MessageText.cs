@@ -131,6 +131,8 @@ public static class MessageText
         // 匯出套件時缺繁中的名稱補值（#128）
         ExportNameTooManyLocales = nameof(ExportNameTooManyLocales), ExportNameFilledApp = nameof(ExportNameFilledApp), ExportNameFilledGroup = nameof(ExportNameFilledGroup), ExportNameFilledModule = nameof(ExportNameFilledModule), ExportNameFilledSection = nameof(ExportNameFilledSection), ExportNameFilledBlock = nameof(ExportNameFilledBlock), ExportNameFilledField = nameof(ExportNameFilledField), ExportNameFilledOption = nameof(ExportNameFilledOption), ExportNameFilledView = nameof(ExportNameFilledView), ExportNameFilledReport = nameof(ExportNameFilledReport), ExportNameFilledMeasure = nameof(ExportNameFilledMeasure), ExportNameFilledConversion = nameof(ExportNameFilledConversion), ExportNameFilledPrintTemplate = nameof(ExportNameFilledPrintTemplate), ExportNameFilledEvent = nameof(ExportNameFilledEvent), ExportNameFilledCheck = nameof(ExportNameFilledCheck), ExportNameFilledTaskRule = nameof(ExportNameFilledTaskRule), ExportNameFilledTaskTitle = nameof(ExportNameFilledTaskTitle), ExportNameFilledApprovalFlow = nameof(ExportNameFilledApprovalFlow), ExportNameFilledApprovalNode = nameof(ExportNameFilledApprovalNode), ExportNameFilledNotifyTitle = nameof(ExportNameFilledNotifyTitle),
         ExportNameFilledRuleMessage = nameof(ExportNameFilledRuleMessage), ExportRuleMessageTooManyLocales = nameof(ExportRuleMessageTooManyLocales),
+        // 積木包匯出：轉換代號被整合宣告用掉（#198）
+        ExportConversionCodeInIntegration = nameof(ExportConversionCodeInIntegration),
         // 模組選單分區（名稱多語設計 §9 第 4 點；模組設計器其餘驗證訊息仍是字面值）
         ModuleSectionZhRequired = nameof(ModuleSectionZhRequired),
         // 模組設定部分更新（#162）
@@ -979,6 +981,10 @@ public static class MessageText
             "The rule message \"{0}\" already has {1} languages but no Traditional Chinese. Exporting must add Traditional Chinese, which would exceed the limit of {1} languages. Add Traditional Chinese or remove a language first",
             "ข้อความของกฎ \"{0}\" มีครบ {1} ภาษาแล้วแต่ไม่มีภาษาจีนตัวเต็ม การส่งออกต้องเพิ่มภาษาจีนตัวเต็มซึ่งจะเกินขีดจำกัด {1} ภาษา โปรดเพิ่มภาษาจีนตัวเต็มหรือลบภาษาหนึ่งออกก่อน",
             "Thông báo quy tắc \"{0}\" đã có {1} ngôn ngữ nhưng không có tiếng Trung phồn thể. Khi xuất phải thêm tiếng Trung phồn thể, vượt quá giới hạn {1} ngôn ngữ. Hãy thêm tiếng Trung phồn thể hoặc xóa bớt một ngôn ngữ trước"),
+        [ExportConversionCodeInIntegration] = ("轉換「{0}」的代號和整合的單據轉換相同，積木包檔案放不下兩個同代號的轉換，未匯出；要一起匯出請改用另一個代號重建",
+            "Conversion \"{0}\" uses the same code as an integration's document conversion. A package file cannot hold two conversions with one code, so it was not exported. To include it, recreate it under another code",
+            "การแปลง \"{0}\" ใช้รหัสเดียวกับการแปลงเอกสารของการเชื่อมต่อ ไฟล์แพ็กเกจเก็บการแปลงรหัสเดียวกันสองรายการไม่ได้ จึงไม่ได้ส่งออก หากต้องการส่งออกด้วย โปรดสร้างใหม่โดยใช้รหัสอื่น",
+            "Chuyển đổi \"{0}\" dùng cùng mã với chuyển đổi chứng từ của một tích hợp. Tệp gói không chứa được hai chuyển đổi cùng mã nên chuyển đổi này không được xuất. Muốn xuất kèm, hãy tạo lại bằng mã khác"),
         [ModuleSectionZhRequired] = ("選單分區有其他語系時必須有繁體中文", "The menu section must have Traditional Chinese when other languages are filled in",
             "เมื่อกรอกส่วนเมนูในภาษาอื่น ต้องมีภาษาจีนตัวเต็มด้วย", "Khi nhập phần menu bằng ngôn ngữ khác, phải có tiếng Trung phồn thể"),
         [ModulePatchNotObject] = ("請求內容必須是物件", "The request body must be an object",

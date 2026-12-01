@@ -94,7 +94,10 @@ public sealed partial class AppExporter(
         var excludedFields = integrationItems.SelectMany(i => i.Fields.Select(f => f.FieldId)).ToHashSet();
         var excludedEvents = integrationItems.SelectMany(i => i.Events).ToHashSet();
         var excludedChecks = integrationItems.SelectMany(i => i.Checks).ToHashSet();
-        var excludedConversions = integrationItems.SelectMany(i => i.Conversions).ToHashSet();
+        // 轉換依 id 認擁有權（#198，同 #194／#196）：客戶刪掉整合轉換後同代號自建的不屬於整合
+        var integrationConversions = (await conversions.ListAsync(ct))
+            .Where(c => integrationItems.Any(i => i.Conversions.Contains(c.Key) && !IntegrationReconciler.NotOwned(i, c.Key, c)))
+            .Select(c => c.Key).ToHashSet();
         // 主檔匯出依歸屬：貢獻欄位與它們的區塊屬於貢獻者，孤兒沒有任何一份套件擁有，都不匯出（孤兒列在警告）
         var foreignBlocks = new HashSet<long>();
         if (isMaster)
@@ -210,7 +213,7 @@ public sealed partial class AppExporter(
 
         var masterTargets = views.ToDictionary(v => v.Source.Id, v => v.Symbol);
         var workflows = ExportWorkflows(members, codeOfModule, names, GroupCode, warnings);
-        var conversionList = await ExportConversionsAsync(members, codeOfModule, masterTargets, names, warnings, excludedConversions, ct);
+        var conversionList = await ExportConversionsAsync(app, members, codeOfModule, masterTargets, names, warnings, integrationConversions, ct);
         var reportList = await ExportReportsAsync(app, names, GroupCode, warnings, ct);
         var printList = await ExportPrintTemplatesAsync(members, codeOfModule, keyToCode, names, warnings, ct);
         var ledgerList = await ExportLedgersAsync(members, codeOfModule, names, warnings, ct);
@@ -248,7 +251,7 @@ public sealed partial class AppExporter(
             AppPackageData.FormatName, AppPackageData.CurrentFormatVersion,
             new AppManifest(app.Key, app.PackageVersion, app.NameI18n, null, app.Icon, null, requires, app.Kind == AppKind.App ? null : AppManifest.KindNameOf(app.Kind)),
             groups, moduleList, fieldAccess, optionScopes, reportList, null, workflows, conversionList, eventList, printList,
-            checkList, ledgerList, await ExportIntegrationsAsync(app, excludedConversions, ct), contributions, taskRuleList, approvalList);
+            checkList, ledgerList, await ExportIntegrationsAsync(app, integrationConversions, ct), contributions, taskRuleList, approvalList);
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, approvalErrors) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
     }
@@ -602,7 +605,7 @@ public sealed partial class AppExporter(
 
     /// <summary>
     /// 整合段照開啟時存的宣告匯出；唯一照現值的是整合轉換的允許超轉比例（超轉容許設計 D-08：比例屬於客戶）。
-    /// 沒安裝（<paramref name="installed"/> 沒有登記）或已刪除的轉換用宣告值；兩種來源都只在大於 0 時寫出（D-11）。
+    /// 沒安裝、已刪除或同代號但不屬於整合（不在 <paramref name="installed"/>）的轉換用宣告值；兩種來源都只在大於 0 時寫出（D-11）。
     /// </summary>
     private async Task<List<AppIntegrationDecl>> ExportIntegrationsAsync(App app, IReadOnlySet<string> installed, CancellationToken ct)
     {
@@ -633,20 +636,28 @@ public sealed partial class AppExporter(
     }
 
     /// <param name="masterTargets">應用程式用到的主檔模組 Id → 主檔符號：目標是它們的轉換照樣匯出（§4.5），來源仍必須是成員。</param>
-
+    /// <param name="integrationOwned">屬於整合的轉換代碼：由整合宣告匯出。</param>
     private async Task<List<AppConversion>> ExportConversionsAsync(
-        List<Module> members, Dictionary<long, string> codeOf, IReadOnlyDictionary<long, string> masterTargets,
-        AppReportCodec.Names names, List<string> warnings, IReadOnlySet<string> excluded, CancellationToken ct)
+        App app, List<Module> members, Dictionary<long, string> codeOf, IReadOnlyDictionary<long, string> masterTargets,
+        AppReportCodec.Names names, List<string> warnings, IReadOnlySet<string> integrationOwned, CancellationToken ct)
     {
         var result = new List<AppConversion>();
         var byKey = members.ToDictionary(m => m.Key);
+        var declared = IntegrationDeclarations.Parse(app.IntegrationsJson)
+            .SelectMany(d => d.Conversions ?? []).Select(x => x.Code).ToHashSet();
         // 整合建立的轉換屬於 integrations 宣告（pb1 TD-06），不進一般 conversions
-        foreach (var c in (await conversions.ListAsync(ct)).Where(c => !excluded.Contains(c.Key)).OrderBy(c => c.Key, StringComparer.Ordinal))
+        foreach (var c in (await conversions.ListAsync(ct)).Where(c => !integrationOwned.Contains(c.Key)).OrderBy(c => c.Key, StringComparer.Ordinal))
         {
             var source = members.FirstOrDefault(m => m.Id == c.SourceModuleId);
             var target = members.FirstOrDefault(m => m.Id == c.TargetModuleId);
             var targetCode = target is not null ? codeOf[target.Id] : masterTargets.GetValueOrDefault(c.TargetModuleId);
             if (source is null || targetCode is null) continue; // 不屬於這個應用程式
+            // 整合宣告用掉的代號放不進一般 conversions（匯入驗證會判代碼重複）：不匯出並告知（#198）
+            if (declared.Contains(c.Key))
+            {
+                warnings.Add(messages.Get(requestLocale.Current, MessageText.ExportConversionCodeInIntegration, c.Key));
+                continue;
+            }
             var d = c.Definition;
             var states = d.SourceStates.Select(s => source.Workflow is { } w ? names.Option(w.StatusFieldId, s) : null).ToList();
             AppCopy? Copy(FillMapping x) => names.Field(x.From) is { } from && names.Field(x.To) is { } to ? new AppCopy(from, to) : null;

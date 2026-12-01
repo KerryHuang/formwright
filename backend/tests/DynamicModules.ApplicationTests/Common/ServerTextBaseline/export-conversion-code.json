@@ -1,0 +1,8 @@
+{
+  "ExportConversionCodeInIntegration": {
+    "zh-TW": "轉換「{0}」的代號和整合的單據轉換相同，積木包檔案放不下兩個同代號的轉換，未匯出；要一起匯出請改用另一個代號重建",
+    "en-US": "Conversion \"{0}\" uses the same code as an integration's document conversion. A package file cannot hold two conversions with one code, so it was not exported. To include it, recreate it under another code",
+    "th": "การแปลง \"{0}\" ใช้รหัสเดียวกับการแปลงเอกสารของการเชื่อมต่อ ไฟล์แพ็กเกจเก็บการแปลงรหัสเดียวกันสองรายการไม่ได้ จึงไม่ได้ส่งออก หากต้องการส่งออกด้วย โปรดสร้างใหม่โดยใช้รหัสอื่น",
+    "vi": "Chuyển đổi \"{0}\" dùng cùng mã với chuyển đổi chứng từ của một tích hợp. Tệp gói không chứa được hai chuyển đổi cùng mã nên chuyển đổi này không được xuất. Muốn xuất kèm, hãy tạo lại bằng mã khác"
+  }
+}

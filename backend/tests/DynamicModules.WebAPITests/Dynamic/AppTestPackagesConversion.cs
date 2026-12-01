@@ -79,15 +79,28 @@ internal static class AppTestPackagesConversion
                      "copy": [ { "from": "{{Partner}}/p-doc-line.item", "to": "t-doc-line.item" } ]{{(linesWhere is null ? "" : $", \"where\": {linesWhere}")}} } }
         """;
 
+    public const string TNote = "tow-note";
+
+    /// <summary>擁有者多一張單據 t-note（唯讀參照 fromDoc → t-doc）：給兩端都是擁有者模組的一般轉換用（#198）。</summary>
+    private const string NoteModule = $$"""
+        ,
+                { "code": "t-note", "key": "{{TNote}}", "name": { "zh-TW": "附註單" }, "kind": "standalone", "titleField": "no",
+                  "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                    { "code": "no", "type": "text", "label": { "zh-TW": "no" }, "config": {} },
+                    { "code": "fromDoc", "type": "reference", "label": { "zh-TW": "fromDoc" },
+                      "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "t-doc" } } } ] } ] }
+        """;
+
     /// <summary>
     /// 擁有者：目標單 t-doc（單號、備註、類別 kind：a／b）與明細 t-doc-line（品名、數量）；整合 fromPartner。
     /// <paramref name="conversions"/> 是 integrations[0].conversions 的 JSON 陣列（null＝只有 t-p-to-doc），
-    /// <paramref name="ownConversions"/> 是一般 conversions 段（null＝省略）；<paramref name="onPartnerClosed"/> 是整合的 onPartnerClosed（null＝省略，預設 skip）。
+    /// <paramref name="ownConversions"/> 是一般 conversions 段（null＝省略）；<paramref name="onPartnerClosed"/> 是整合的 onPartnerClosed（null＝省略，預設 skip），<paramref name="withNote"/> 時多一張 t-note。
     /// </summary>
     public static string OwnerPackage(
         int formatVersion = 13, string? conversions = null, string fields = Fields, string? ownConversions = null, string version = "1.0.0",
-        string? onPartnerClosed = null)
+        string? onPartnerClosed = null, bool withNote = false)
     {
+        var note = withNote ? NoteModule : "";
         conversions ??= $"[ {ConversionJson()} ]";
         var own = ownConversions is null ? "" : $$""", "conversions": {{ownConversions}}""";
         return $$"""
@@ -112,7 +125,7 @@ internal static class AppTestPackagesConversion
                     { "code": "doc", "type": "reference", "label": { "zh-TW": "doc" },
                       "config": { "refTarget": { "kind": "module", "key": "t-doc" }, "relation": "detail" } },
                     { "code": "item", "type": "text", "label": { "zh-TW": "item" }, "config": {} },
-                    { "code": "qty", "type": "decimal", "label": { "zh-TW": "qty" }, "config": { "scale": 2 } } ] } ] }
+                    { "code": "qty", "type": "decimal", "label": { "zh-TW": "qty" }, "config": { "scale": 2 } } ] } ] }{{note}}
               ]{{own}}
             }
             """;

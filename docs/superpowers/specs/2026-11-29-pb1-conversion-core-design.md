@@ -126,7 +126,7 @@
 - TD-03 **轉換數量階段**：新的 `IWriteStage`，排在事件（8）之後、檢查（10）之前或同層，讀 `IWriteJournal` 的寫入前後值。受影響的來源列照 D-06 收集；目標表頭的狀態變化要展開它的所有明細（日誌只有表頭）。已轉量照 `ConversionLedger` 的路徑算，但要能拿到寫入前與寫入後兩份（判斷「變糟」）。陷阱：同一筆請求裡多張目標指到同一來源列要合併計算；轉換本身（`ConvertRecordHandler`）也會經過這個階段，結果要和 handler 內的剩餘量檢查一致，不能雙重扣量。（拍板：待實作）
 - TD-04 **PostgreSQL 併發**：SQLite 由 `WriteGate` 序列化。PostgreSQL provider 下，兩個人同時改兩張不同進貨單、指向同一採購列，可能各自通過重驗而超轉。實作者先查 `Persistence.Postgres` 現有的寫入序列化（交易隔離、鎖），不夠就對受影響的來源表頭取鎖（例如沿用 `ConvertRecordHandler` 的 `RowVersion` 條件更新）；並寫一個 PG 的併發測試。（拍板：待實作）
 - TD-05 **`ConversionLedger` 的查法**：`lineTrace` 是參照欄位、有索引，可以直接以追溯欄位等於來源列 Id 查目標明細，再過濾表頭未刪除且不在取消類狀態；整數欄位維持現有路徑。兩種追溯欄位都存數字，`NumberOf` 照用。（拍板：待實作）
-- TD-06 **匯出、刪除、升級**：整合建立的轉換不進一般 `conversions[]`（比照 `AppExporter.cs:89-94`），以整合宣告匯出；`DeletePlanner` 的轉換阻擋要含 `where` 引用的欄位與選項；`UpgradeInstalledAsync`、`ConflictAsync`、`CheckIntegrityAsync` 都加轉換項。（拍板：待實作）
+- TD-06 **匯出、刪除、升級**：整合建立的轉換不進一般 `conversions[]`（比照 `AppExporter.cs:89-94`），以整合宣告匯出（「整合建立的」判準同 TD-02：依轉換 id，舊登記照代號；#198）。代號被任一整合宣告用掉、但不屬於整合的轉換（客戶自建）仍不進 `conversions[]`（匯入驗證不收重複代號），落在匯出範圍時列匯出警告；宣告的允許超轉比例只取屬於整合的轉換現值；`DeletePlanner` 的轉換阻擋要含 `where` 引用的欄位與選項；`UpgradeInstalledAsync`、`ConflictAsync`、`CheckIntegrityAsync` 都加轉換項。（拍板：待實作）
 
 ## 驗收
 
