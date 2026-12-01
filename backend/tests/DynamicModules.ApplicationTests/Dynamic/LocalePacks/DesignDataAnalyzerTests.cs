@@ -7,7 +7,7 @@ using FluentAssertions;
 namespace DynamicModules.ApplicationTests.Dynamic.LocalePacks;
 
 /// <summary>
-/// <c>designData</c> 段的分析（語系包設計 §10.3、§10.4、§23.2）：略過、找不到、拒收、不變、原文已改、標題選項、群組重名，以及新安裝語系整段不套用。
+/// <c>designData</c> 段的分析（語系包設計 §10.3、§10.4、§23.2）：略過、找不到、拒收、不變、原文已改、標題選項、群組重名。
 /// </summary>
 public class DesignDataAnalyzerTests
 {
@@ -31,9 +31,9 @@ public class DesignDataAnalyzerTests
             DesignData = rows.ToDictionary(r => r.Path, r => new DesignDataEntry(r.Text, r.Source), StringComparer.Ordinal),
         };
 
-    private static DesignDataAnalyzer.Result Run(ParsedLocalePack pack, IReadOnlyList<DesignTextItem> items, bool isNew = false,
+    private static DesignDataAnalyzer.Result Run(ParsedLocalePack pack, IReadOnlyList<DesignTextItem> items,
         string sourceLocale = "zh-TW", string systemDefault = "zh-TW", bool sameSystem = true) =>
-        DesignDataAnalyzer.Analyze(pack, items, "ja", isNew, sourceLocale, systemDefault, sameSystem);
+        DesignDataAnalyzer.Analyze(pack, items, "ja", sourceLocale, systemDefault, sameSystem);
 
     private const string Field = "app:crm/module:order/field:status/label";
 
@@ -218,15 +218,6 @@ public class DesignDataAnalyzerTests
         var r = Run(Pack(("group:sales/name", " 営業 ", null), ("group:hr/name", "人事", null)), items);
         r.Report.RejectedItems.Should().ContainSingle().Which.Should().Be(new RejectedItem("group:sales/name", LocalePackReasons.DuplicateName, []));
         r.Plan.Select(p => p.Path).Should().Equal("group:hr/name");
-    }
-
-    [Fact]
-    public void NewLocale_NotApplied()
-    {
-        var r = Run(Pack((Field, "状態", null)), [Item(Field, T(("zh-TW", "狀態")))], isNew: true);
-        r.Report.LocaleNotInstalled.Should().BeTrue();
-        r.Report.Count.Should().Be(1);
-        r.Plan.Should().BeEmpty();
     }
 
     [Fact]

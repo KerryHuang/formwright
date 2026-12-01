@@ -147,7 +147,7 @@ public class LocalePackXlsxTests
             wb => wb.Worksheet("設計資料").Cell(4, 6).FormulaA1 = "1+1");
         var (pack, error) = LocalePackParser.Parse(bytes.AsMemory());
         error.Should().BeNull();
-        var report = Application.Dynamic.LocaleService.DesignData.DesignDataAnalyzer.Analyze(pack!, [], "ja", false, "zh-TW", "zh-TW", true).Report;
+        var report = Application.Dynamic.LocaleService.DesignData.DesignDataAnalyzer.Analyze(pack!, [], "ja", "zh-TW", "zh-TW", true).Report;
         report.RejectedItems.Select(r => (r.Key, r.Reason)).Should().BeEquivalentTo([
             ("a\uFFFDb", LocalePackReasons.Duplicate), ("c\uFFFDd", LocalePackReasons.Formula)]);
     }

@@ -16,16 +16,14 @@ public static class DesignDataAnalyzer
     public sealed record Result(DesignDataReport Report, IReadOnlyList<DesignDataPlanRow> Plan);
 
     /// <param name="locale">目標語系（語系包的 <c>locale.code</c>）。</param>
-    /// <param name="isNewLocale">這次匯入才新安裝：整段不套用（§23.2）。</param>
-    /// <param name="sourceLocale">原文語系（<c>pack.baseLocale</c> 已安裝才用，否則繁中）。</param>
+    /// <param name="sourceLocale">原文語系（<c>pack.baseLocale</c> 已安裝或就是目標語系才用，否則繁中）。</param>
     /// <param name="systemDefault">系統預設語系（標題選項的判斷）。</param>
     /// <param name="sameSystem">語系包的 <c>pack.instance</c> 與本系統識別相同（審查 r1 🔴3）；否則或沒帶時 <c>local:</c> 列一律拒收（<c>otherSystem</c>）。</param>
-    public static Result Analyze(ParsedLocalePack pack, IReadOnlyList<DesignTextItem> items, string locale, bool isNewLocale,
+    public static Result Analyze(ParsedLocalePack pack, IReadOnlyList<DesignTextItem> items, string locale,
         string sourceLocale, string systemDefault, bool sameSystem)
     {
         var count = pack.DesignDataCount;
         if (count == 0) return new Result(new DesignDataReport(0), []);
-        if (isNewLocale) return new Result(new DesignDataReport(count) { LocaleNotInstalled = true }, []);
 
         var byPath = items.ToDictionary(i => i.Path, StringComparer.Ordinal);
         var rejected = new List<RejectedItem>(pack.DesignDataProblems);
