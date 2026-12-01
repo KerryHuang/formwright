@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.MailService;
 using DynamicModules.Application.Dynamic.OpsService.Alerts;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Ops;
@@ -13,10 +14,12 @@ namespace DynamicModules.Application.Dynamic.OpsService.Incidents;
 /// 全部是條件式更新（<c>WHERE Status = 讀到的狀態</c>），影響 0 列或新增撞唯一鍵就重讀再判斷，最多三次（§17.7）；
 /// 順序是「先 ExecuteUpdate、後 SaveChanges 新增」，撞鍵是 SaveChanges 的錯誤、有 savepoint 保護。
 /// 通知、寄送佇列與事件同一交易，交易失敗三者都不會出現（不會有「信寄了、事件沒寫」）。
+/// 寫入順序不等於發生順序（各實例各自寫、健康檢查補寫；§17.2.12）：比事件現況舊的訊號不改狀態；比資料庫已記下的恢復結果
+/// （<see cref="RecoveredAtAsync"/>）舊的失敗，照常開啟或回歸後在同一交易結案。
 /// </summary>
 public sealed class IncidentRecorder(
     IOpsIncidentRepository incidents, OpsNotifier notifier, AlertOutboxWriter alerts, IUnitOfWork uow, IDatabaseErrors errors, TimeProvider time,
-    ILogger<IncidentRecorder> logger)
+    IAlertChannelRepository channels, IMailOutboxRepository mailOutbox, IHealthCheckRepository checks, ILogger<IncidentRecorder> logger)
 {
     /// <summary>條件式更新的重試次數（技術限制，§17.9）。</summary>
     public const int MaxAttempts = 3;
@@ -28,9 +31,13 @@ public sealed class IncidentRecorder(
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             var row = await incidents.FindByFingerprintAsync(s.Fingerprint, ct);
-            // 健康檢查補寫的舊結果：事件已有更晚的轉換（別台已寫入較新的結果）就只留歷史，不把它當成新的回歸（§17.2.4 第 2 步）
-            if (row is not null && s.Source == IncidentSource.Health && (row.LastSeenUtc > s.OccurredUtc || row.ResolvedUtc > s.OccurredUtc))
-                return (IncidentTransition.History, row.Id);
+            // 事件已經記到更晚的轉換，這個訊號只留歷史：舊失敗不把已結案的事件當成新的回歸，舊恢復不結掉較晚失敗的事件（§17.2.12）。
+            // 健康檢查的舊異常對未結事件也一樣（§17.2.4 第 2 步）；通道的舊失敗若事件未結，仍算進次數
+            if (row is not null && s.Source is IncidentSource.Health or IncidentSource.Channel)
+            {
+                var staleAgainstSeen = (s.Recovered || s.Source == IncidentSource.Health) && row.LastSeenUtc > s.OccurredUtc;
+                if (staleAgainstSeen || row.ResolvedUtc > s.OccurredUtc) return (IncidentTransition.History, row.Id);
+            }
 
             if (s.Recovered)
             {
@@ -40,6 +47,9 @@ public sealed class IncidentRecorder(
                 continue;
             }
 
+            // 比已記下的恢復結果舊的失敗：這次中斷已經結束
+            var recoveredAt = s.Recovered ? null : await RecoveredAtAsync(s, ct);
+            var over = recoveredAt > s.OccurredUtc;
             var bump = new IncidentBump(s.Count, s.OccurredUtc, s.Version, s.RequestId, s.Severity, IncidentTitles.ToJson(s.TitleParams));
             IncidentTransition transition;
             long id;
@@ -84,13 +94,39 @@ public sealed class IncidentRecorder(
                 await notifier.NotifyAsync(id, s.TitleKey, s.TitleParams, s.Link, ct, s.Category, s.RuleEditor, s.NotificationKind);
                 await incidents.MarkNotifiedAsync(id, time.GetUtcNow().UtcDateTime, ct);
                 // 告警信觸發的轉換和站內通知相同（§17.2.6「寄哪些」）
-                await alerts.EnqueueAsync(id, MailTransition(s, transition), s.Backfill, ct);
+                var backfill = over && s.Backfill is { } b ? b with { Superseded = true } : s.Backfill;
+                await alerts.EnqueueAsync(id, MailTransition(s, transition), backfill, ct);
                 await uow.CommitAsync(ct);
+            }
+            // 放在通知之後：通知與告警信照這次轉換處理，事件本身停在已結案。事件還記著比恢復更晚的失敗就不結。
+            // 事件列本交易剛寫過（握有列鎖），條件式更新不會落空
+            if (over && !(row?.LastSeenUtc >= recoveredAt))
+            {
+                var current = transition == IncidentTransition.Updated ? row!.Status : IncidentStatus.Open;
+                await incidents.TryResolveAsync(id, current, IncidentResolvedReason.Recovered, null, recoveredAt!.Value, ct);
             }
             return (transition, id);
         }
         logger.LogWarning("維運事件 {Fingerprint} 的條件式更新重試 {Attempts} 次仍落空", s.Fingerprint, MaxAttempts);
         throw new InvalidOperationException($"維運事件 {s.Fingerprint} 並行更新重試 {MaxAttempts} 次仍落空");
+    }
+
+    /// <summary>
+    /// 資料庫已記下的最後一次恢復時間（和結果同一交易寫入，所有實例看得到，事件列還沒有時也有）：帳號信看佇列的最後寄出時間，
+    /// 告警信看通道列的最後成功時間，健康檢查看目前投影為正常時的檢查時間。其他來源沒有恢復訊號，回 null。
+    /// </summary>
+    private async Task<DateTime?> RecoveredAtAsync(IncidentSignal s, CancellationToken ct)
+    {
+        var at = s.Source switch
+        {
+            IncidentSource.Channel when s.Code == CompleteMailHandler.ChannelCode => await mailOutbox.LastSentUtcAsync(ct),
+            IncidentSource.Channel when s.Code == CompleteAlertHandler.ChannelCode =>
+                (await channels.GetAsync(AlertChannel.Smtp, ct))?.LastSuccessUtc,
+            IncidentSource.Health => (await checks.ListAsync(ct))
+                .FirstOrDefault(c => c.Code == s.Code && c.LastStatus == HealthStatus.Ok)?.LastCheckedUtc,
+            _ => null,
+        };
+        return at is { } value ? StorageTime.ToMicroseconds(value) : null;
     }
 
     /// <summary>新開（警告以上）、回歸、升級會通知；安全類每次發生都通知（O2-U11）；資訊級一律不通知。</summary>

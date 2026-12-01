@@ -20,6 +20,8 @@ public class MailOutboxRepository(DynamicDbContext db) : IMailOutboxRepository
                 || (r.Status == MailOutboxStatus.Sending && r.ClaimedUntilUtc < nowUtc))
             .OrderBy(r => r.Id).FirstOrDefaultAsync(ct);
 
+    public Task<DateTime?> LastSentUtcAsync(CancellationToken ct) => Rows.Where(r => r.Status == MailOutboxStatus.Sent).MaxAsync(r => r.SentUtc, ct);
+
     public async Task<bool> TryClaimAsync(long id, string claimedBy, DateTime nowUtc, DateTime claimedUntilUtc, CancellationToken ct) =>
         await Rows.Where(r => r.Id == id
                 && ((r.Status == MailOutboxStatus.Pending && r.NextAttemptUtc <= nowUtc)

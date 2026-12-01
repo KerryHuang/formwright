@@ -96,13 +96,14 @@ public sealed class ClaimAlertHandler(
 /// <summary>
 /// 第 3 步「記結果」（短交易）：<c>WHERE Id = ? AND ClaimedBy = 我</c>。成功記 <c>sent</c>，並把通道失敗事件結案（<c>recovered</c>）；
 /// 失敗依重試表記 <c>pending</c> 與下次時間，第 5 次（或 <paramref name="GiveUp"/>）記 <c>failed</c> 並開或更新 <c>channel.smtp</c> 事件（只站內）。
+/// 事件在結果提交後經 <see cref="IIncidentInbox"/> 寫入（§17.2.12）。
 /// 影響 0 列＝領取已過期、被別人接手，只記 Warning（這封可能重複寄出）。
 /// </summary>
 public sealed record CompleteAlertRequest(long Id, string ClaimedBy, int Attempts, MailSendResult Result, bool GiveUp = false)
     : IRequest<ServiceResult>, ITransactionalRequest;
 
 public sealed class CompleteAlertHandler(
-    IAlertChannelRepository channels, IAlertOutboxRepository outbox, IncidentRecorder recorder, IOpsEnvironment env, IUnitOfWork uow,
+    IAlertChannelRepository channels, IAlertOutboxRepository outbox, IIncidentInbox incidents, AfterCommitActions afterCommit, IOpsEnvironment env,
     TimeProvider time, ILogger<CompleteAlertHandler> logger) : IRequestHandler<CompleteAlertRequest, ServiceResult>
 {
     public const string ChannelCode = "channel.smtp";
@@ -121,21 +122,15 @@ public sealed class CompleteAlertHandler(
             logger.LogWarning("告警信 {OutboxId} 的領取已過期、被別人接手，結果沒記上（這封可能重複寄出）", r.Id);
             return ServiceResult.Success(false);
         }
-        if (r.Result.Ok)
+        if (r.Result.Ok) await channels.RecordSuccessAsync(AlertChannel.Smtp, now, ct);
+        else await channels.RecordFailureAsync(AlertChannel.Smtp, now, error!, ct);
+        if (final) logger.LogWarning("告警信 {OutboxId} 第 {Attempts} 次仍寄不出去（{Error}），標失敗", r.Id, r.Attempts, error);
+        if (r.Result.Ok || final)
         {
-            await channels.RecordSuccessAsync(AlertChannel.Smtp, now, ct);
-            await recorder.RecordAsync(Signal(now, r.Result) with { Recovered = true }, ct);
+            // 事件提交後交收件匣另外寫：維運寫入失敗時不能回滾這次寄送結果，否則同一封信會重寄
+            var signal = Signal(now, r.Result) with { Recovered = r.Result.Ok };
+            afterCommit.Add("告警信寄送結果事件", () => incidents.Post(signal));
         }
-        else
-        {
-            await channels.RecordFailureAsync(AlertChannel.Smtp, now, error!, ct);
-            if (final)
-            {
-                logger.LogWarning("告警信 {OutboxId} 第 {Attempts} 次仍寄不出去（{Error}），標失敗", r.Id, r.Attempts, error);
-                await recorder.RecordAsync(Signal(now, r.Result), ct);
-            }
-        }
-        await uow.CommitAsync(ct);
         return ServiceResult.Success(true);
     }
 

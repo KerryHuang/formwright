@@ -101,6 +101,28 @@ internal static class OpsIncidentKit
             app.Services.GetRequiredService<ILogger<IncidentInboxDrain>>()));
     }
 
+    /// <summary>把主機收件匣累積的事件寫進資料庫（主機沒有跑定時 flush）。</summary>
+    public static Task<int> FlushIncidents(TestApp app) => app.Services.GetRequiredService<IncidentInboxDrain>().FlushAsync(CancellationToken.None);
+
+    /// <summary>讓事件列的寫入（<paramref name="operation"/>：INSERT 或 UPDATE）丟真的資料庫錯誤，模擬維運寫入失敗。</summary>
+    public static Task FailIncidentWrites(TestApp app, string operation) => IncidentTableSql(app, table => TestDatabase.IsPostgres
+        ? $"""
+           CREATE FUNCTION fail_incident() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''ops down''; END';
+           CREATE TRIGGER fail_incident BEFORE {operation} ON "{table}" FOR EACH ROW EXECUTE FUNCTION fail_incident();
+           """
+        : $"CREATE TRIGGER fail_incident BEFORE {operation} ON \"{table}\" BEGIN SELECT RAISE(ABORT, 'ops down'); END");
+
+    public static Task RestoreIncidentWrites(TestApp app) => IncidentTableSql(app, table => TestDatabase.IsPostgres
+        ? $"DROP TRIGGER fail_incident ON \"{table}\"; DROP FUNCTION fail_incident();"
+        : "DROP TRIGGER fail_incident");
+
+    private static async Task IncidentTableSql(TestApp app, Func<string, string> sql)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        await db.Database.ExecuteSqlRawAsync(sql(db.Model.FindEntityType(typeof(OpsIncident))!.GetTableName()!));
+    }
+
     /// <summary>直接造一筆檢查結果（跳過探測），經彙總交易寫入。</summary>
     public static HealthObservation Observation(string code, DateTime at, HealthStatus status, long? value, string instance) =>
         new(code, Guid.NewGuid().ToString("N"), at, status, value, null, 1, instance);
