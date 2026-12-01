@@ -713,8 +713,13 @@ export const dynamicApi = {
       handleAuthFailure(err);
       throw err;
     }
-    return { blob: r.data, fileName: dispositionFileName(r.headers['content-disposition']) ?? `${key}.template.json` };
+    return {
+      blob: r.data,
+      fileName: dispositionFileName(r.headers['content-disposition']) ?? `${key}.template.json`,
+      warningCount: Number(r.headers['x-export-warning-count'] ?? 0),
+    };
   },
+  getTemplateExportWarnings: (key: string) => http.get<AppExportWarnings>(`/modules/${key}/export-template/warnings`).then(data),
   previewImport: (key: string, file: File) =>
     http.post<ImportPreview>(`/modules/${key}/import`, importForm(file), { params: { commit: false } }).then(data),
   commitImport: (key: string, file: File, idempotencyKey?: string) =>

@@ -23,13 +23,14 @@ import EventsTab from 'src/presentation/dynamic/events/EventsTab.vue';
 import LedgerTab from 'src/presentation/dynamic/ledger/LedgerTab.vue';
 import RulesTab from 'src/presentation/dynamic/rules/RulesTab.vue';
 import TaskRulesTab from 'src/presentation/dynamic/tasks/TaskRulesTab.vue';
+import ExportNameFillDialog from 'src/presentation/dynamic/upgrade/ExportNameFillDialog.vue';
 import ModulePoliciesTab from 'src/presentation/policies/ModulePoliciesTab.vue';
 import PreviewTab from 'src/presentation/dynamic/designer/PreviewTab.vue';
 import PermissionsTab from 'src/presentation/dynamic/permissions/PermissionsTab.vue';
 import PrintTab from 'src/presentation/dynamic/print/PrintTab.vue';
 import ApprovalFlowsTab from 'src/presentation/dynamic/approval-designer/ApprovalFlowsTab.vue';
 import WorkflowTab from 'src/presentation/dynamic/workflow/WorkflowTab.vue';
-import { dynamicApi, type ModulePatch } from 'src/services/api/dynamic-api';
+import { dynamicApi, type ModulePatch, type ExportNameFillGroup } from 'src/services/api/dynamic-api';
 import RowActionMenu, { type RowAction } from 'src/components/framework/RowActionMenu.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
@@ -86,7 +87,8 @@ const exporting = ref(false);
 async function exportTemplate() {
   exporting.value = true;
   try {
-    const { blob, fileName } = await dynamicApi.exportTemplate(moduleKey.value);
+    const key = moduleKey.value;
+    const { blob, fileName, warningCount } = await dynamicApi.exportTemplate(key);
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -94,10 +96,21 @@ async function exportTemplate() {
     a.click();
     // 立刻 revoke 可能讓瀏覽器還沒開始下載就失效，延後釋放
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (warningCount > 0) await showNameFills(key);
   } catch (e) {
     fail(e);
   } finally {
     exporting.value = false;
+  }
+}
+
+// 缺繁中而補值的名稱（#190）；其他範本警告照舊只寫在檔案裡。檔案已經下載：清單取不到只提示，不當成匯出失敗
+const nameFills = ref<ExportNameFillGroup[]>([]);
+async function showNameFills(key: string) {
+  try {
+    nameFills.value = (await dynamicApi.getTemplateExportWarnings(key)).nameFills;
+  } catch (e) {
+    $q.notify({ type: 'warning', message: t('apps.exportFill.loadFailed', { message: (e as ApiError).message }) });
   }
 }
 
@@ -652,6 +665,8 @@ function saveSection() {
       </q-dialog>
 
       <DeleteDialog v-model="deleteDialog" :target="deleteTarget" :name="deleteName" @deleted="onDeleted" />
+
+      <ExportNameFillDialog :groups="nameFills" @close="nameFills = []" />
 
       <FieldEditorDialog
         v-if="block" v-model="fieldDialog" :module-key="moduleKey" :block-id="block.id" :field="editingField" :can-add="canAdd" :can-edit="canEditDesign" @created="onCreated"

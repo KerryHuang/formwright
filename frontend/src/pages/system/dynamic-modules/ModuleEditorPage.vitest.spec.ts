@@ -18,7 +18,7 @@ import TaskRulesTab from 'src/presentation/dynamic/tasks/TaskRulesTab.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import ModuleEditorPage from './ModuleEditorPage.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getModule: vi.fn(), patchModule: vi.fn(), entities: vi.fn(), getPreviewSchema: vi.fn(), exportTemplate: vi.fn(), deleteCheck: vi.fn(), deleteTarget: vi.fn(), getMe: vi.fn(),
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getModule: vi.fn(), patchModule: vi.fn(), entities: vi.fn(), getPreviewSchema: vi.fn(), exportTemplate: vi.fn(), getTemplateExportWarnings: vi.fn(), deleteCheck: vi.fn(), deleteTarget: vi.fn(), getMe: vi.fn(),
   getEvents: vi.fn(), getChecks: vi.fn(), getLedger: vi.fn(), getWorkflow: vi.fn(), getApprovalFlows: vi.fn(), getModules: vi.fn(), getModulePolicies: vi.fn(), saveModulePolicy: vi.fn(), getTaskRules: vi.fn(), getEffectivePolicies: vi.fn(), addBlock: vi.fn(), updateBlock: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
@@ -290,7 +290,7 @@ describe('ModuleEditorPage', () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     const w = await mountPage();
     const blob = new Blob(['{}']);
-    api.exportTemplate.mockResolvedValue({ blob, fileName: 'm.template.json' });
+    api.exportTemplate.mockResolvedValue({ blob, fileName: 'm.template.json', warningCount: 0 });
     URL.createObjectURL = vi.fn(() => 'blob:x');
     URL.revokeObjectURL = vi.fn();
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -303,6 +303,62 @@ describe('ModuleEditorPage', () => {
     vi.useRealTimers();
     click.mockRestore();
   });
+  describe('匯出範本補了繁中的名稱（#190）', () => {
+    const find = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    async function exportWith(warningCount: number) {
+      const w = await mountPage();
+      api.exportTemplate.mockResolvedValue({ blob: new Blob(['{}']), fileName: 'm.template.json', warningCount });
+      URL.createObjectURL = vi.fn(() => 'blob:x');
+      URL.revokeObjectURL = vi.fn();
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      (w.get('[data-testid="export-template"]').element as HTMLElement).click();
+      await flushPromises();
+      expect(click).toHaveBeenCalled();
+      click.mockRestore();
+      return w;
+    }
+    afterEach(() => { document.body.innerHTML = ''; });
+
+    it('下載後對話框依類別列出補值名稱，可關閉', async () => {
+      api.getTemplateExportWarnings.mockResolvedValue({ warnings: ['a'], nameFills: [{ kind: 'Field', names: ['模組 / Ghi chú'] }], otherWarnings: [] });
+      const w = await exportWith(1);
+      expect(api.getTemplateExportWarnings).toHaveBeenCalledWith('m');
+      expect(find('export-fill-kind')!.textContent!.trim()).toBe('欄位（1）');
+      expect(find('export-fill-name')!.textContent!.trim()).toBe('模組 / Ghi chú');
+      find('export-fill-close')!.click();
+      await vi.waitFor(() => expect(find('export-fill-dialog')).toBeNull());
+      w.unmount();
+    });
+
+    it('沒有警告：不取清單、不跳對話框', async () => {
+      const w = await exportWith(0);
+      expect(api.getTemplateExportWarnings).not.toHaveBeenCalled();
+      expect(find('export-fill-dialog')).toBeNull();
+      w.unmount();
+    });
+
+    it('只有其他警告（略過的設定寫在檔案裡）：不跳對話框', async () => {
+      api.getTemplateExportWarnings.mockResolvedValue({ warnings: ['略過'], nameFills: [], otherWarnings: ['略過'] });
+      const w = await exportWith(1);
+      expect(find('export-fill-dialog')).toBeNull();
+      w.unmount();
+    });
+
+    it('清單取不到：提示檔案已下載', async () => {
+      api.getTemplateExportWarnings.mockRejectedValue(new Error('伺服器忙線'));
+      const w = await mountPage();
+      const notify = vi.spyOn(w.vm.$q, 'notify');
+      api.exportTemplate.mockResolvedValue({ blob: new Blob(['{}']), fileName: 'm.template.json', warningCount: 1 });
+      URL.createObjectURL = vi.fn(() => 'blob:x');
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      (w.get('[data-testid="export-template"]').element as HTMLElement).click();
+      await flushPromises();
+      expect(notify.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: '檔案已下載，但取不到匯出警告：伺服器忙線' })]]);
+      click.mockRestore();
+      w.unmount();
+    });
+  });
+
   describe('title template', () => {
     const f = (id: number, type: 'text' | 'integer' | 'enum', label: string) => ({
       id, key: `f_${id}`, type, label: { 'zh-TW': label }, blockId: 9, sequence: id, status: 'Active' as const, options: [],

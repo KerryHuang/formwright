@@ -1,4 +1,5 @@
-using DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords;
+using System.Globalization;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.TemplateService.Commands.ImportTemplate;
 using DynamicModules.Application.Dynamic.TemplateService.Commands.InstantiateTemplate;
 using DynamicModules.Application.Dynamic.TemplateService.Queries.ExportTemplate;
@@ -31,12 +32,24 @@ public class TemplatesController(IMediator mediator) : ControllerBase
         return (await mediator.Send(new ImportTemplateRequest(await reader.ReadToEndAsync()))).ToActionResult(this);
     }
 
+    /// <summary>有警告時標頭 X-Export-Warning-Count 放筆數，內容用 export-template/warnings 取。</summary>
     [HttpGet("modules/{key}/export-template")]
     public async Task<IActionResult> Export(string key)
     {
         var result = await mediator.Send(new ExportTemplateRequest(key));
-        return result.IsSuccess && result.Data is ExportFile file
-            ? File(file.Content, file.ContentType, file.FileName)
+        if (!result.IsSuccess || result.Data is not ExportTemplateResult export) return result.ToActionResult(this);
+        if (export.Notes.Warnings.Count > 0)
+            Response.Headers["X-Export-Warning-Count"] = export.Notes.Warnings.Count.ToString(CultureInfo.InvariantCulture);
+        return File(export.File.Content, export.File.ContentType, export.File.FileName);
+    }
+
+    /// <summary>同一次匯出計算的完整警告（唯讀）；權限與匯出相同，匯不出時回同一個錯誤。</summary>
+    [HttpGet("modules/{key}/export-template/warnings")]
+    public async Task<IActionResult> ExportWarnings(string key)
+    {
+        var result = await mediator.Send(new ExportTemplateRequest(key));
+        return result.IsSuccess && result.Data is ExportTemplateResult export
+            ? ServiceResult.Success(export.Notes).ToActionResult(this)
             : result.ToActionResult(this);
     }
 }

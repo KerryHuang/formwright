@@ -1,0 +1,8 @@
+{
+  "ExportTemplateNameFilled": {
+    "zh-TW": "以下名稱缺繁體中文，匯出的範本已用其他語系的文字補上：{0}",
+    "en-US": "These names have no Traditional Chinese. The exported template filled it in with text from another language: {0}",
+    "th": "ชื่อต่อไปนี้ไม่มีภาษาจีนตัวเต็ม แม่แบบที่ส่งออกได้เติมด้วยข้อความจากภาษาอื่น: {0}",
+    "vi": "Các tên sau chưa có tiếng Trung phồn thể. Mẫu xuất ra đã điền bằng chữ của ngôn ngữ khác: {0}"
+  }
+}
