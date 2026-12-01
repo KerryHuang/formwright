@@ -156,4 +156,34 @@ public class AppExportNameFillTests
 
         Fill(p).Errors.Should().NotBeEmpty().And.OnlyContain(e => e.Contains("Thông báo quy tắc") && e.Contains(I18nNameRules.MaxLocales.ToString()));
     }
+
+    private static I18nText Name(string locale, string text) => new([KeyValuePair.Create(locale, text)]);
+
+    /// <summary>名稱只有沒安裝語系的文字（例如 de）：清單與上層路徑照樣寫得出名稱，同層兩個欄位不會併成一筆。</summary>
+    [Fact]
+    public void NamesInAnUninstalledLocale_AreListedWithTheTextThatWasFilledIn()
+    {
+        var config = JsonDocument.Parse("{}").RootElement;
+        var fields = new[] { "Menge", "Preis" }
+            .Select((text, i) => new TemplateField($"f{i}", FieldType.Text, Name("de", text), config, [])).ToList();
+        var module = new TemplateModule("m", "m", Name("de", "Auftrag"), null, null, ModuleKind.Standalone, null, "f0",
+            [new TemplateBlock("b", Name("zh-TW", "主要"), false, fields)], [], [], []);
+        var template = new TemplatePackage(TemplatePackage.CurrentFormatVersion, "m", module.Name, null, [module], null);
+
+        var result = AppExportNameFill.ApplyTemplate(template, Vi, BuiltinMessageCatalog.Instance);
+
+        result.Fills.Single(g => g.Kind == "Module").Names.Should().Equal("Auftrag");
+        result.Fills.Single(g => g.Kind == "Field").Names.Should().Equal("Auftrag / Menge", "Auftrag / Preis");
+    }
+
+    [Fact]
+    public void OverflowError_NamesTheItem_EvenWhenOnlyUninstalledLocalesHaveText()
+    {
+        var original = BuiltIns.Value.Single(p => p.Manifest.Id == "crm");
+        var name = new I18nText(Enumerable.Range(0, I18nNameRules.MaxLocales)
+            .Select(i => KeyValuePair.Create($"x{(char)('a' + i / 26)}{(char)('a' + i % 26)}", "Zu lang")));
+        var p = original with { Manifest = original.Manifest with { Name = name } };
+
+        Fill(p).Errors.Should().ContainSingle().Which.Should().Contain("Zu lang");
+    }
 }

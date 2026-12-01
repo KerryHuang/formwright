@@ -103,7 +103,13 @@ public static class AppExportNameFill
 
         public List<string> Errors { get; } = [];
 
-        public string Shown(I18nText name) => name.Resolve(locale);
+        /// <summary>警告與錯誤裡顯示的名稱：請求語系的退回鏈只認內建語系，都沒有就取第一個有值的（和 <see cref="AppExporter.PackageName"/> 補值同一套）。</summary>
+        public string Shown(I18nText name)
+        {
+            var compact = name.Compacted();
+            var shown = compact.Resolve(locale);
+            return shown.Length > 0 ? shown : compact.Values.Values.FirstOrDefault() ?? "";
+        }
 
         public List<Group> Filled() => _filled.GroupBy(f => f.Kind, f => f.Name)
             .Select(g => new Group(g.Key[KindPrefix.Length..], g.Distinct().ToList()))
