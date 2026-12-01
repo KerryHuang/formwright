@@ -166,7 +166,7 @@ bk1 讓產品自己做備份：
 寫完、搬進 `sets/` 之前：
 
 - SQLite：唯讀開啟備份檔，`PRAGMA quick_check` 要回 `ok`，`__EFMigrationsHistory` 最新一筆要等於 `manifest.migrationId`（provider 專屬類別內）。
-- PostgreSQL：`pg_restore --list` 成功，而且列得出資料表。
+- PostgreSQL：`pg_restore --list` 成功，而且列得出資料表；通過後再跑 `pg_restore --file=/dev/null`（Windows 是 `NUL`）把所有資料區塊解開一遍，任一步失敗都算驗證失敗（#94，主控暫定）。目錄在檔案前段，只列目錄抓不到資料截斷或損毀；SQLite 的 `quick_check` 本來就讀整個檔。代價：驗證時間隨資料量增加（不連資料庫、不佔鎖，含在 6 小時上限內）。
 - 兩者都重新計算資料庫檔與 `attachments.txt` 的 SHA-256，和寫入時算的一致。
 - 附件：清單裡每個 id 在附件池的完整路徑（`attachments/ab/cd/<id>`，放在別處的同名檔不算，備份時也會照完整路徑重新複製）都存在、大小相符（只比大小，不逐檔重算雜湊；第一次寫入池時已算過）。
 - 驗證失敗：狀態 `failed`、代碼 `verifyFailed`，暫存刪掉，不進 `sets/`。
@@ -531,7 +531,7 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 `shared/i18n/<code>/ui.json` 四語要加的鍵分兩段：
 
 - **bk1a 加**：
-  - `ops.health.message.{lastRunFailed,neverSucceeded,locationInvalid,locationMismatch,destinationUnwritable,firstBackupPending,providerUnsupported}`。理由：bk1a 合併後健康卡就會出現這些代碼，`HealthCheckCard.vue:22` 的 `labelOr` 找不到鍵時會顯示原始代碼。
+  - `ops.health.message.{lastRunFailed,neverSucceeded,locationInvalid,locationMismatch,destinationUnwritable,firstBackupPending,providerUnsupported}`（`providerUnsupported` 在 bk1b 之後沒有用途，#94 清掉）。理由：bk1a 合併後健康卡就會出現這些代碼，`HealthCheckCard.vue:22` 的 `labelOr` 找不到鍵時會顯示原始代碼。
   - 三條政策的名稱與說明。
   - 單位 `ops.unit.hourOfDay`（§13.1）與政策頁的時刻顯示。
   - 兩個稽核動作名稱。
@@ -776,7 +776,7 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 
 | # | Given | When | Then |
 |---|---|---|---|
-| P1 | PostgreSQL 16、`pg_dump` 16 可用 | 備份 | `database.pgdump`；`pg_restore --list` 成功 |
+| P1 | PostgreSQL 16、`pg_dump` 16 可用 | 備份 | `database.pgdump`；`pg_restore --list` 與全讀驗證（§5.6）成功 |
 | P2 | `Backup:PgDumpPath` 指到不存在的檔 | 備份 | `failed`／`pgDumpMissing` |
 | P3 | 用戶端主版本小於伺服器 | 備份 | `failed`／`pgDumpVersion`，訊息帶兩個版本 |
 | P4 | 備份執行中 | 看子程序的命令列與環境變數（`ps`、`/proc/<pid>/environ`） | 都沒有密碼；結束後暫存 `PGPASSFILE` 已刪 |
@@ -910,7 +910,7 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 - **T1** 備份不走排程器，另開 `BackupWorker` hosted service；排程器單次 10 分鐘上限與「一次一個工作」不適合長工作（§6.1）。
 - **T2** 新表 `Dynamic_BackupRun`；`ActiveSlot` 可空欄＋唯一索引保證同時只一份，不用部分索引；一個 migration（§10）。
 - **T3** SQLite 用 `VACUUM INTO`（不用 Online Backup API：一句 SQL、產出獨立檔、讀取交易不擋寫）；驗證用 `quick_check` 與 migration 比對；放 SQLite 專屬類別（§5.3、§5.6）。
-- **T4** PostgreSQL 用 `pg_dump -Fc`，密碼走 0600 暫存 `PGPASSFILE`（不用 `PGPASSWORD`）、版本先比、`pg_restore --list` 驗證；客戶 `Dockerfile` 裝 PGDG `postgresql-client-16`；時間點還原與託管快照是雲端部署的事、產品不管（§5.4）。
+- **T4** PostgreSQL 用 `pg_dump -Fc`，密碼走 0600 暫存 `PGPASSFILE`（不用 `PGPASSWORD`）、版本先比、`pg_restore --list` 加全讀驗證（#94）；客戶 `Dockerfile` 裝 PGDG `postgresql-client-16`；時間點還原與託管快照是雲端部署的事、產品不管（§5.4）。
 - **T5** `IBackupStore`：只寫一次、可列出、可查存在、刪除看 `CanDelete`；bk1 只做本機目錄（§7.1）。
 - **T6** 位置版面：`sets/` 每份一個目錄、`manifest.json` 最後寫、附件池與附件根目錄同版面、`.staging/` 改名搬入（§5.2）。
 - **T7** 位置不能和資料庫、附件、金鑰目錄重疊；目錄 0700、檔案 0600（§7.4、§7.1）。
@@ -943,6 +943,11 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
   - Unix 白名單帶 `LD_LIBRARY_PATH`、`DYLD_LIBRARY_PATH`，不改成在 deploy.md 說明不帶。理由：它們只是函式庫搜尋路徑、不含機密，站台自己啟動時本來就用同一組值；不帶的話，用戶端裝在非標準位置的主機會因載不到 libpq 而以 `pgDumpMissing` 失敗，原因難查。macOS 對系統保護的執行檔會自行剝掉 `DYLD_*`，帶了也無害。
   - Windows 白名單帶 `OPENSSL_CONF`（#94）。它能指定 OpenSSL 載入的設定檔與引擎模組，等於能讓 libpq 載入任意程式碼；信任前提是子程序拿的是站台自己的同一組環境，能改這個變數的人本來就能改 `PATH` 或直接劫持 dotnet 行程，帶它沒有多開權限。Unix 的同名變數同理。
   - 錯誤摘要另遮家目錄與暫存目錄（#94，#90 審查 S2）：libpq 對 `~/.pgpass`、`~/.postgresql/postgresql.key` 的權限警告帶出家目錄，寫暫存 PGPASSFILE 失敗帶出暫存目錄。家目錄取 `UserProfile`、`ApplicationData`、`LocalApplicationData` 與環境變數 `HOME`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA`，暫存目錄取 `Path.GetTempPath()`，都去尾斜線；和工作目錄同一套「長的先換」，互相包含時遮成最精確的那個（Windows 的暫存目錄在家目錄底下，遮成 `<暫存目錄>`）。
+- **T32** #90 原審查三個未收建議（#94，主控暫定）：
+  - `pg_restore` 全讀驗證：**做**（§5.6）。
+  - `Check Certificate Revocation` 對應：**不做**，只在 `deploy.md` 寫明。libpq 沒有「連線時查撤銷」的開關，只有 `sslcrl`／`sslcrldir`（要本機撤銷清單檔），Npgsql 連線字串沒有對應的值可轉；改成回 `pgDumpConfig` 會讓現在備份正常的部署全部停止備份。已知限制：開了這個設定的部署，`pg_dump` 的連線不檢查憑證撤銷。
+  - `--lock-wait-timeout`：**不做**。產品不做執行期 DDL，會長時間擋住 `pg_dump` 的只有啟動時的 migration 或管理員手動改結構；整份備份已有 6 小時上限，關站與逾時會砍掉整個程序樹（P8）。秒數是時間規則，要做就得多一個設定，目前沒有實際案例。
+- **映像大小**（#94，2026-12-01 本機 `docker build` 客戶用 `Dockerfile`）：安裝 `postgresql-client-16`（16.16）這一層，arm64 解開後多約 60 MB（`docker history` 該層 65.5 MB）、下載多約 15 MB（整個映像壓縮後 129 → 144 MB）；amd64 只建基底加這一層比較，解開後多約 57 MB、下載多約 15 MB（92 → 107 MB）。
 
 ## 25. 留給實作者
 

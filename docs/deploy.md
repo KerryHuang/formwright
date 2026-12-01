@@ -102,7 +102,7 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
 | `Mail__Delivery__Enabled` | 帳號信寄送服務，預設 `true`；設 `false` 時信留在寄送紀錄的「等待寄送」不寄出（多台部署可以只讓一台開著，同一封信靠資料表領取只寄一次） |
 | `Ops__Edition` | 版別，`Cloud` 或 `OnPrem`（區分大小寫，其他值記 Warning 並當 `OnPrem`）；顯示在系統管理員的 ops info。⚠️ 雲端主機填錯（例如 `cloud`）會被當成地端版，備份狀態會把備份路徑顯示給客戶管理員 |
 | `Backup__Root` | 產品內備份的位置（本機目錄）；沒設就不備份。見下方「產品內備份」 |
-| `Backup__PgDumpPath` | 只在 `Postgres` 用：`pg_dump` 的路徑，`pg_restore` 要在同一個目錄；沒設就找 `PATH`。客戶用 `Dockerfile` 已裝好並設成 `/usr/lib/postgresql/16/bin/pg_dump` |
+| `Backup__PgDumpPath` | 只在 `Postgres` 用：`pg_dump` 的路徑，`pg_restore` 要在同一個目錄；沒設就找 `PATH`。客戶用 `Dockerfile` 已裝好並設成 `/usr/lib/postgresql/16/bin/pg_dump`（用戶端工具讓映像下載多約 15 MB、解開後多約 60 MB） |
 | `Ops__TrustIncomingTraceParent` | 預設 `false`：忽略外來的 `traceparent`，request id 由伺服器產生；放在自家反向代理後面、要串接上游 trace 時才設 `true` |
 | `Ops__Scheduler__Enabled` | 背景排程器（通知維護等），預設 `true`；設 `false` 整個不跑。多實例時同一工作靠資料表租約只跑一份，也可以只讓其中一台開著；實例之間的時鐘誤差由 5 分鐘租約吸收，主機請開 NTP 校時 |
 | `Sqlite__MmapSizeMb` | SQLite 每條連線的記憶體對映大小，單位 MB，預設 `0`（關閉）；也可寫在 `appsettings.json` 的 `Sqlite:MmapSizeMb` |
@@ -164,7 +164,8 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
     - Linux、macOS：`PATH`、`HOME`、語系（`LANG`、`LC_*`）、`TZ`、`TMPDIR`、OpenSSL 憑證（`SSL_CERT_FILE`、`SSL_CERT_DIR`、`OPENSSL_CONF`）、Kerberos（`KRB5CCNAME`、`KRB5_CONFIG`）、動態連結器的搜尋路徑（`LD_LIBRARY_PATH`、`DYLD_LIBRARY_PATH`，PostgreSQL 用戶端裝在非標準位置、要靠它找到 libpq 時用得到）。
     - Windows（名稱不分大小寫）：`PATH`、`PATHEXT`、`SystemRoot`、`windir`、`SystemDrive`、`TEMP`、`TMP`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA`、`COMSPEC`、OpenSSL 憑證（`SSL_CERT_FILE`、`SSL_CERT_DIR`、`OPENSSL_CONF`）、Kerberos（`KRB5CCNAME`、`KRB5_CONFIG`）。不帶 `LD_*`、`DYLD_*`、`LC_*`、`HOME`。
   - 備份歷程的錯誤摘要會遮掉資料庫主機、IP、帳號、資料庫名、`pg_dump` 路徑（設定的或從 `PATH` 找到的）、站台的工作目錄、家目錄（`HOME`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA`，換成 `<家目錄>`）、暫存目錄（換成 `<暫存目錄>`），以及連線字串的 `Root Certificate`、`SSL Certificate`、`SSL Key`、`Passfile` 路徑；完整訊息記在站台 log 的 Warning「備份失敗」。遮罩本身出錯時，摘要只寫一句固定文字，這份照樣記成失敗。
-  - SSL：`SSL Mode` 照同名對應；`Trust Server Certificate=true` 只能配 `SSL Mode=Require`（不驗憑證）；`VerifyCA` 要設 `Root Certificate`；不支援 `SSL Password`。對不上時是 `pgDumpConfig`，訊息寫出是哪個設定。
+  - SSL：`SSL Mode` 照同名對應；`Trust Server Certificate=true` 只能配 `SSL Mode=Require`（不驗憑證）；`VerifyCA` 要設 `Root Certificate`；不支援 `SSL Password`。對不上時是 `pgDumpConfig`，訊息寫出是哪個設定。`Check Certificate Revocation=true` 只對站台自己的連線有效：`pg_dump` 沒有對應的開關，備份的連線**不檢查憑證撤銷**。
+  - 備份寫完會用 `pg_restore` 把整份快照讀過一遍（不連資料庫），資料截斷或損毀會記成「備份驗證失敗」；資料量大時「正在驗證」會花比較久。
 - **PostgreSQL 部署前**：先確認沒有執行中的備份（同上）。`pg_dump` 不擋一般寫入，但會擋住新版啟動時的 migration（DDL 要等它的鎖）：排程備份避開備份時段部署即可；立即備份任何時刻都可能在跑，有的話等它結束再部署，否則新版會卡在啟動。站台關閉或備份逾時時，產品會結束整個 `pg_dump` 程序。
 
 ### 從備份還原（SQLite）

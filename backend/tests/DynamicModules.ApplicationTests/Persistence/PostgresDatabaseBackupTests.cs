@@ -207,6 +207,24 @@ public sealed class PostgresDatabaseBackupTests : IAsyncLifetime
         await FluentActions.Awaiting(() => Backup(pgDump).VerifyAsync(path, "x", Ct)).Should().ThrowAsync<InvalidDataException>();
     }
 
+    /// <summary>#94：目錄列得出來、但資料區塊讀不完（pg_restore 全讀失敗）也算驗證失敗。</summary>
+    [PostgresUnixFact]
+    public async Task Verify_DataUnreadable_Throws()
+    {
+        var pgDump = FakeTools("99.0", "exit 0");
+        var pgRestore = Path.Combine(Path.GetDirectoryName(pgDump)!, "pg_restore");
+        await File.WriteAllTextAsync(pgRestore, """
+            #!/bin/sh
+            if [ "$1" = "--list" ]; then echo '215; 1259 16390 TABLE public __EFMigrationsHistory postgres'; exit 0; fi
+            echo 'pg_restore: error: could not read from input file: end of file' >&2
+            exit 1
+            """ + "\n");
+        var path = Path.Combine(_dir, "database.pgdump");
+        await File.WriteAllTextAsync(path, "x");
+        (await FluentActions.Awaiting(() => Backup(pgDump).VerifyAsync(path, "x", Ct)).Should().ThrowAsync<InvalidDataException>())
+            .Which.Message.Should().Contain("could not read from input file");
+    }
+
     /// <summary>B1：啟動時先找一次用戶端；找不到回一句給 Warning 的話，找得到回 null。</summary>
     [PostgresUnixFact]
     public void ToolsProblem_ReportsMissing()
@@ -299,6 +317,19 @@ public sealed class PostgresDatabaseBackupTests : IAsyncLifetime
         var path = Path.Combine(_dir, "database.pgdump");
         await File.WriteAllTextAsync(path, "not a dump");
         await FluentActions.Awaiting(() => Backup(PgDumpTool.Path).VerifyAsync(path, "x", Ct)).Should().ThrowAsync<InvalidDataException>();
+    }
+
+    /// <summary>#94：截掉尾端資料的備份檔，<c>--list</c> 仍列得出目錄，全讀驗證要抓到。</summary>
+    [PgDumpFact]
+    public async Task Verify_TruncatedData_Throws()
+    {
+        var backup = Backup(PgDumpTool.Path);
+        var path = Path.Combine(_dir, "database.pgdump");
+        await backup.SnapshotAsync(path, Ct);
+        await using (var file = new FileStream(path, FileMode.Open, FileAccess.Write))
+            file.SetLength(file.Length - 20);
+        (await FluentActions.Awaiting(() => backup.VerifyAsync(path, "x", Ct)).Should().ThrowAsync<InvalidDataException>())
+            .Which.Message.Should().NotContain("--list", "目錄在檔案前段，截尾端不影響");
     }
 
     /// <summary>
