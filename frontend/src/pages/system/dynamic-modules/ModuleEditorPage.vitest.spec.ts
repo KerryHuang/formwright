@@ -199,12 +199,47 @@ describe('ModuleEditorPage', () => {
     const zh = field.get('[data-testid="i18n-zh-TW"] input');
     api.patchModule.mockRejectedValueOnce({ status: 400, errors: { section: ['選單分區需要繁中'] } });
     await zh.setValue('銷售');
-    await zh.trigger('change');
     await vi.waitFor(() => expect(field.text()).toContain('選單分區需要繁中'));
     await zh.setValue('主檔');
-    await zh.trigger('change');
     await flushPromises();
     await vi.waitFor(() => expect(field.text()).not.toContain('選單分區需要繁中'));
+    w.unmount();
+  });
+
+  it('分區被擋後改回已存的值（不用送出）：錯誤清掉（#195）', async () => {
+    const w = await mountPage();
+    const field = w.get('[data-testid="module-section"]');
+    const zh = field.get('[data-testid="i18n-zh-TW"] input');
+    api.patchModule.mockRejectedValueOnce({ status: 400, errors: { section: ['選單分區需要繁中'] } });
+    await zh.setValue('銷售');
+    await vi.waitFor(() => expect(field.text()).toContain('選單分區需要繁中'));
+    api.patchModule.mockClear();
+    await zh.setValue('s');
+    await flushPromises();
+    expect(api.patchModule).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(field.text()).not.toContain('選單分區需要繁中'));
+    w.unmount();
+  });
+
+  it('分區前一次存檔晚回的失敗，不寫到後一次提交的欄位上（#195）', async () => {
+    const w = await mountPage();
+    const field = w.get('[data-testid="module-section"]');
+    const zh = field.get('[data-testid="i18n-zh-TW"] input');
+    let reject!: () => void;
+    let finish!: () => void;
+    api.patchModule
+      .mockImplementationOnce(() => new Promise((_r, j) => { reject = () => j({ status: 400, errors: { section: ['選單分區需要繁中'] } }); }))
+      .mockImplementationOnce(() => new Promise((r) => { finish = () => r({} as never); }));
+    await zh.setValue('銷售');
+    await zh.setValue('主檔');
+    await flushPromises();
+    reject();
+    await flushPromises();
+    expect(api.patchModule).toHaveBeenCalledTimes(2);
+    expect(field.text()).not.toContain('選單分區需要繁中');
+    finish();
+    await flushPromises();
+    expect(field.text()).not.toContain('選單分區需要繁中');
     w.unmount();
   });
 

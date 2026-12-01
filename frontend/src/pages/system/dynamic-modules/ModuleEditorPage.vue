@@ -430,13 +430,17 @@ const sectionSetting = settingDraft<I18nText>(() => mod.value?.section, () => ({
   (a, b) => JSON.stringify(compactI18n(a)) === JSON.stringify(compactI18n(b)));
 const sectionDraft = sectionSetting.value;
 const sectionError = ref<ApiError | null>(null);
+let sectionSeq = 0; // 只有最新一次分區提交的結果能動欄位錯誤
 function saveSection() {
+  sectionError.value = null; // 改回已存的值（不送出）也要清掉舊錯誤
   const next = compactI18n(sectionDraft.value);
   const edit = sectionSetting.submit({ ...next });
   if (JSON.stringify(next) === JSON.stringify(compactI18n(latest().section))) return;
-  sectionError.value = null;
-  saveModule({ section: next ?? null }, (e) => { sectionError.value = e as ApiError; fail(e, ['section']); },
-    undefined, () => sectionSetting.restoreUnlessEdited(edit));
+  const seq = ++sectionSeq;
+  saveModule({ section: next ?? null }, (e) => {
+    if (seq === sectionSeq) sectionError.value = e as ApiError;
+    fail(e, ['section']);
+  }, undefined, () => sectionSetting.restoreUnlessEdited(edit));
 }
 </script>
 
