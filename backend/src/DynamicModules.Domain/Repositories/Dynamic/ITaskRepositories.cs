@@ -122,6 +122,16 @@ public interface INotificationRepository
     Task<int> CountUnreadAsync(string userId, CancellationToken ct);
     /// <summary>追蹤；不是這個人的通知回 null。</summary>
     Task<Notification?> GetOwnAsync(long id, string userId, CancellationToken ct);
+    /// <summary>不追蹤；種類在 kinds、CreatedTime 不早於 since 的通知，CreatedTime、Id 降冪分頁（page 從 1 起）。回本頁與總數。</summary>
+    Task<(List<Notification> Items, int Total)> PageOwnAsync(string userId, IReadOnlyCollection<string> kinds, DateTime since, bool unreadOnly,
+        int page, int pageSize, CancellationToken ct);
+    /// <summary>不追蹤；ids 之中是這個人的、種類在 kinds、CreatedTime 不早於 since 的通知，依 Id。</summary>
+    Task<List<Notification>> ListOwnByIdsAsync(string userId, IReadOnlyCollection<long> ids, IReadOnlyCollection<string> kinds, DateTime since,
+        CancellationToken ct);
+    /// <summary>種類在 kinds、CreatedTime 不早於 since 的未讀數。</summary>
+    Task<int> CountOwnUnreadAsync(string userId, IReadOnlyCollection<string> kinds, DateTime since, CancellationToken ct);
+    /// <summary>ids 之中這個人還沒讀的通知標為已讀（條件式更新，已讀的時間不動）；回實際標了幾則。</summary>
+    Task<int> MarkReadByIdsAsync(string userId, IReadOnlyCollection<long> ids, DateTime now, CancellationToken ct);
     Task MarkAllReadAsync(string userId, DateTime now, CancellationToken ct);
     Task<bool> AnyOlderThanAsync(string userId, DateTime cutoff, CancellationToken ct);
     /// <summary>刪掉 CreatedTime 早於 cutoff 的通知。</summary>

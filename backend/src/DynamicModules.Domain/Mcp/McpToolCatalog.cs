@@ -11,7 +11,7 @@ public enum McpRisk { Read, Write, HighRisk }
 public sealed record McpToolDescriptor(string Name, string AuditCode, string? Scope, McpRisk Risk, bool HighRiskFloor = false,
     string? LoopTargetArg = null);
 
-/// <summary>正式的工具清單（設計 §7.1、§7.2）：平台功能清單，寫在程式、不是政策（§5.2、§15）。mcp1a 12 個唯讀、mcp2a 7 個一般寫入、mcp2b 3 個出廠高風險。</summary>
+/// <summary>正式的工具清單（設計 §7.1、§7.2）：平台功能清單，寫在程式、不是政策（§5.2、§15）。mcp1a 12 個唯讀、mcp2a 7 個一般寫入、mcp2b 3 個出廠高風險；通知工具唯讀與一般寫入各 1 個（#82）。</summary>
 public static class McpToolCatalog
 {
     /// <summary>呼叫不存在的工具時的稽核動作。</summary>
@@ -41,6 +41,7 @@ public static class McpToolCatalog
         Read("get_task", "mcp.getTask"),
         Read("list_approval_tasks", "mcp.listApprovalTasks"),
         Read("get_record_approval", "mcp.getRecordApproval"),
+        Read("list_notifications", "mcp.listNotifications"),
         Write("create_record", "mcp.createRecord"),
         Write("update_record", "mcp.updateRecord", loopTargetArg: "recordId"),
         Write("create_task", "mcp.createTask"),
@@ -48,6 +49,7 @@ public static class McpToolCatalog
         Write("add_task_comment", "mcp.addTaskComment"),
         Write("submit_approval", "mcp.submitApproval", loopTargetArg: "recordId"),
         Write("withdraw_approval", "mcp.withdrawApproval"),
+        Write("mark_notifications_read", "mcp.markNotificationsRead"),
         HighRisk("delete_record", "mcp.deleteRecord"),
         HighRisk("approve", "mcp.approve"),
         HighRisk("reject", "mcp.reject"),

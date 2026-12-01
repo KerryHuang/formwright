@@ -83,7 +83,7 @@ public class McpTransportTests : IDisposable
         var tools = await client.ListToolsAsync();
 
         tools.Select(t => t.Name).Order(StringComparer.Ordinal).Should().Equal(McpToolCatalog.Production.Select(t => t.Name).Order(StringComparer.Ordinal));
-        tools.Should().HaveCount(22);
+        tools.Should().HaveCount(24);
         foreach (var tool in tools.Where(t => McpToolCatalog.Find(t.Name)!.Risk == McpRisk.Write))
         {
             var a = tool.ProtocolTool.Annotations!;

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Application.Dynamic.McpService.Tools;
+using DynamicModules.Application.Dynamic.NotificationService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.DeleteRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
@@ -14,7 +15,8 @@ namespace DynamicModules.Application.Dynamic.McpService.Writes;
 /// </summary>
 public static class McpWriteTargets
 {
-    public const string Record = "record", Task = "task", ApprovalInstance = "approvalInstance", ApprovalTask = "approvalTask";
+    public const string Record = "record", Task = "task", ApprovalInstance = "approvalInstance", ApprovalTask = "approvalTask",
+        Notification = "notification";
 
     /// <summary>涵蓋的請求型別（架構測試據此檢查：不是稽核請求、不是確認請求、都是 <c>IIdempotentRequest</c>）。</summary>
     public static IReadOnlyList<Type> Covered { get; } =
@@ -22,6 +24,7 @@ public static class McpWriteTargets
         typeof(CreateRecordRequest), typeof(UpdateRecordRequest), typeof(CreateTaskRequest), typeof(CreateRecordTaskRequest),
         typeof(CreateSubtaskRequest), typeof(UpdateTaskRequest), typeof(AddTaskCommentRequest), typeof(SubmitApprovalRequest),
         typeof(WithdrawApprovalRequest), typeof(DeleteRecordRequest), typeof(ApproveTaskRequest), typeof(RejectTaskRequest),
+        typeof(MarkNotificationsReadRequest),
     ];
 
     public static (string? Kind, string? Id) Of(object request, object? data) => request switch
@@ -36,6 +39,8 @@ public static class McpWriteTargets
         DeleteRecordRequest r => (Record, r.Id.ToString()),
         ApproveTaskRequest r => (ApprovalTask, r.TaskId.ToString()),
         RejectTaskRequest r => (ApprovalTask, r.TaskId.ToString()),
+        // 多則時目標 id 留空，逐則 id 在稽核摘要
+        MarkNotificationsReadRequest r => (Notification, r.Ids.Count == 1 ? r.Ids[0].ToString() : null),
         _ => (null, null),
     };
 

@@ -223,4 +223,23 @@ public static class McpTexts
 
     /// <summary>沒有參數的工具的 JSON Schema。</summary>
     public const string NoArgumentsSchema = """{"type":"object","properties":{},"additionalProperties":false}""";
+
+    public const string ListNotificationsDescription =
+        "Lists your task and approval notifications, newest first, with paging; unread only unless unreadOnly is false. "
+        + "Each item has id, kind, createdTime, read, title and, when you can open it, target: {type: task, id} for get_task, "
+        + "or {type: record, id, moduleKey} for get_record. title may be empty when it cannot be shown to AI tools. "
+        + "System operation notifications are not included. Listing does not mark anything as read. Marking items as read shifts later pages: "
+        + "collect the ids first, or list again from page 1.";
+    public const string ListNotificationsSchema = """{"type":"object","properties":{"unreadOnly":{"type":"boolean","default":true},"page":{"type":"integer","minimum":1},"pageSize":{"type":"integer","minimum":1,"maximum":200}},"additionalProperties":false}""";
+
+    public const string MarkNotificationsReadDescription =
+        "Marks the given notifications (ids from list_notifications) as read; all other notifications stay as they are. "
+        + "If any id is not found, nothing is marked and the error code is not_found. Ids already read are accepted and counted in alreadyRead. "
+        + "data is {marked, alreadyRead, unreadCount}. There is no way to mark a notification unread again, so only pass ids the user wants cleared. "
+        + "Requires idempotencyKey: reuse the same key only when resending the same call.";
+
+    public static readonly string MarkNotificationsReadSchema =
+        "{\"type\":\"object\",\"properties\":{\"notificationIds\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":200,"
+        + "\"items\":{\"type\":\"integer\",\"minimum\":1},\"description\":\"Notification ids from list_notifications\"},"
+        + IdempotencyKeyProperty + "},\"required\":[\"notificationIds\",\"idempotencyKey\"],\"additionalProperties\":false}";
 }

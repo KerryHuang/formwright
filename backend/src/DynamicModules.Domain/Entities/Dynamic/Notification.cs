@@ -44,4 +44,22 @@ public static class NotificationKinds
     public const string OpsIncident = "opsIncident";
     /// <summary>任務規則被自動暫停（o2d 寫入）。</summary>
     public const string OpsRulePaused = "opsRulePaused";
+
+    /// <summary>
+    /// 簽核類種類：<c>TitleSnapshot</c> 是記錄標題快照（寫死清單：安全）。
+    /// </summary>
+    public static IReadOnlyList<string> Approval { get; } =
+    [
+        ApprovalPending, ApprovalTransferred, ApprovalAddSigned, ApprovalRejected, ApprovalReturned, ApprovalApproved, ApprovalWithdrawn,
+        ApprovalCancelled, ApprovalReassignedAway, ApprovalRerouted, ApprovalOverdue, ApprovalAdminAlert, ApprovalNotify,
+    ];
+
+    /// <summary>
+    /// AI 通知工具看得到、標得到的種類（#82 設計 D-04；寫死清單：安全）：任務類與簽核類。維運類屬 <c>ops.read</c> 範圍（尚未開放）；
+    /// 新增的種類不列進來就看不到（fail closed）。
+    /// </summary>
+    public static IReadOnlyList<string> AiVisible { get; } =
+    [
+        TaskAssigned, TaskMentioned, TaskCommented, TaskDueSoon, TaskOverdue, TaskCompleted, TaskCancelled, TaskSubtasksDone, .. Approval,
+    ];
 }

@@ -1,0 +1,14 @@
+{
+  "NotificationNotFound": {
+    "zh-TW": "找不到通知",
+    "en-US": "Notification not found",
+    "th": "ไม่พบการแจ้งเตือน",
+    "vi": "Không tìm thấy thông báo"
+  },
+  "McpTooManyNotificationIds": {
+    "zh-TW": "一次最多標記 {0} 則通知",
+    "en-US": "At most {0} notifications can be marked in one call",
+    "th": "ทำเครื่องหมายได้สูงสุด {0} การแจ้งเตือนต่อครั้ง",
+    "vi": "Mỗi lần chỉ đánh dấu tối đa {0} thông báo"
+  }
+}

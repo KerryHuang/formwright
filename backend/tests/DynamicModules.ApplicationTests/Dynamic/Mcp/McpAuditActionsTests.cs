@@ -7,26 +7,27 @@ using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Mcp;
 
-/// <summary>mcp1a 判斷 17：稽核目錄的 mcp 分組 17 個代碼；工具代碼與正式工具清單一致。</summary>
+/// <summary>mcp1a 判斷 17：稽核目錄的 mcp 分組的代碼清單；工具代碼與正式工具清單一致。</summary>
 public class McpAuditActionsTests
 {
     private static readonly string[] Tools =
     [
         "mcp.whoami", "mcp.listModules", "mcp.describeModule", "mcp.queryRecords", "mcp.getRecord", "mcp.getRecordHistory",
         "mcp.listReports", "mcp.runReport", "mcp.listMyTasks", "mcp.getTask", "mcp.listApprovalTasks", "mcp.getRecordApproval",
+        "mcp.listNotifications",
     ];
 
     private static readonly string[] WriteTools =
     [
         "mcp.createRecord", "mcp.updateRecord", "mcp.createTask", "mcp.updateTask", "mcp.addTaskComment", "mcp.submitApproval",
-        "mcp.withdrawApproval",
+        "mcp.withdrawApproval", "mcp.markNotificationsRead",
     ];
 
     /// <summary>mcp2b：出廠高風險工具，登記級別 HighRisk（實際級別由執行器依政策 mcp.highRiskTools 覆寫）。</summary>
     private static readonly string[] HighRiskTools = ["mcp.deleteRecord", "mcp.approve", "mcp.reject"];
 
     [Fact]
-    public void McpGroup_HasTwentySevenCodes()
+    public void McpGroup_HasTwentyNineCodes()
     {
         AuditActions.CodesOf(AuditActions.Mcp).Should().BeEquivalentTo(
             Tools.Concat(WriteTools).Concat(HighRiskTools).Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll", "mcp.unknownTool"]));

@@ -19,7 +19,7 @@ public class McpHighRiskPolicyTests
         // 唯讀工具不能選
         McpToolCatalog.HighRiskOptions.Should().NotContain(["whoami", "query_records", "get_record"]);
         McpToolCatalog.HighRiskOptions.Should().Contain(["create_record", "update_record", "delete_record", "approve", "reject"]);
-        McpToolCatalog.HighRiskOptions.Should().HaveCount(10);
+        McpToolCatalog.HighRiskOptions.Should().HaveCount(11);
         PolicyCatalog.McpHighRiskTools.Normalize(PolicyCatalog.McpHighRiskTools.Factory, McpToolCatalog.HighRiskOptions)
             .Should().Be("delete_record,approve,reject");
     }

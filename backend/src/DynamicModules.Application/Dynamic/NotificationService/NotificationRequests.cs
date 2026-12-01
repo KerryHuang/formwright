@@ -17,3 +17,15 @@ public record EnsureNotificationUpkeepRequest(JobLeaseFence? Fence = null) : IRe
 public record MarkNotificationReadRequest(long Id) : IRequest<ServiceResult>, ITransactionalRequest;
 
 public record MarkAllNotificationsReadRequest() : IRequest<ServiceResult>, ITransactionalRequest;
+
+/// <summary>
+/// 下面三個是 AI 通知工具用的請求（#82）。範圍一律是「自己的、種類在 <c>NotificationKinds.AiVisible</c>、在保留天數內」。
+/// 分頁列出；純讀，不補提醒也不清舊通知。
+/// </summary>
+public sealed record GetNotificationPageRequest(bool UnreadOnly, int Page, int PageSize) : IRequest<ServiceResult>;
+
+/// <summary>指定的幾則現在的已讀狀態；任一則不在範圍內回 NotFound。</summary>
+public sealed record GetNotificationStatesRequest(IReadOnlyList<long> Ids) : IRequest<ServiceResult>;
+
+/// <summary>只把指定的幾則標為已讀；任一則不在範圍內整批不寫、回 NotFound。<paramref name="Ids"/> 由呼叫端去重並排序。</summary>
+public sealed record MarkNotificationsReadRequest(IReadOnlyList<long> Ids) : IRequest<ServiceResult>, IIdempotentRequest;

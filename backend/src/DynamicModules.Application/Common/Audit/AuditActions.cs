@@ -165,6 +165,7 @@ public static class AuditActions
         new("mcp.getTask", Mcp, R),
         new("mcp.listApprovalTasks", Mcp, R),
         new("mcp.getRecordApproval", Mcp, R),
+        new("mcp.listNotifications", Mcp, R),
         new("mcp.createRecord", Mcp, W),
         new("mcp.updateRecord", Mcp, W),
         new("mcp.createTask", Mcp, W),
@@ -172,6 +173,7 @@ public static class AuditActions
         new("mcp.addTaskComment", Mcp, W),
         new("mcp.submitApproval", Mcp, W),
         new("mcp.withdrawApproval", Mcp, W),
+        new("mcp.markNotificationsRead", Mcp, W),
         // mcp2b：出廠高風險；移出政策 mcp.highRiskTools 後由呼叫端傳一般寫入（AuditEntry.Risk）
         new("mcp.deleteRecord", Mcp, H),
         new("mcp.approve", Mcp, H),

@@ -284,6 +284,8 @@ public static class MessageText
         McpElicitationTruncated = nameof(McpElicitationTruncated), McpElicitationTooLarge = nameof(McpElicitationTooLarge),
         McpElicitationValueTooLong = nameof(McpElicitationValueTooLong),
         McpApprovalUnlistedEffects = nameof(McpApprovalUnlistedEffects), DeletePreviewRestricted = nameof(DeletePreviewRestricted),
+        // AI 通知工具（#82）
+        NotificationNotFound = nameof(NotificationNotFound), McpTooManyNotificationIds = nameof(McpTooManyNotificationIds),
         // 共用主檔基本欄位的參照目標（使用者裁決 2026-11-10；組 MessageRef 在 AppService/SharedMasters/MasterDesigner.cs）
         MasterBaseRefTarget = nameof(MasterBaseRefTarget),
         // 產品內備份（備份設計 §11、§5.5）
@@ -1544,6 +1546,9 @@ public static class MessageText
         [McpElicitationMessage] = ("AI 要執行高風險動作「{0}」，請確認以下內容：\n{1}", "The AI wants to perform the high-risk action \"{0}\". Please review:\n{1}",
             "AI ต้องการดำเนินการความเสี่ยงสูง \"{0}\" โปรดตรวจสอบ:\n{1}", "AI muốn thực hiện thao tác rủi ro cao \"{0}\". Vui lòng kiểm tra:\n{1}"),
         [McpElicitationConfirm] = ("確認執行", "Confirm and run", "ยืนยันและดำเนินการ", "Xác nhận và thực hiện"),
+        [NotificationNotFound] = ("找不到通知", "Notification not found", "ไม่พบการแจ้งเตือน", "Không tìm thấy thông báo"),
+        [McpTooManyNotificationIds] = ("一次最多標記 {0} 則通知", "At most {0} notifications can be marked in one call",
+            "ทำเครื่องหมายได้สูงสุด {0} การแจ้งเตือนต่อครั้ง", "Mỗi lần chỉ đánh dấu tối đa {0} thông báo"),
         [McpElicitationTruncated] = ("…（已截短，全文 {0} 字）", "… (shortened; full text is {0} characters)",
             "… (ตัดให้สั้นลงแล้ว ข้อความเต็มมี {0} อักขระ)", "… (đã rút gọn; toàn văn có {0} ký tự)"),
         [DeletePreviewRestricted] = ("這筆刪除會連帶影響你在這裡看不到的資料，無法列出完整影響；請改在畫面上刪除",

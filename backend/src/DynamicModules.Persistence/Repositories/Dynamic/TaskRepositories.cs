@@ -461,6 +461,32 @@ public class NotificationRepository(DynamicDbContext db) : INotificationReposito
     public Task<Notification?> GetOwnAsync(long id, string userId, CancellationToken ct) =>
         db.Set<Notification>().FirstOrDefaultAsync(n => n.Id == id && n.UserId == userId, ct);
 
+    public async Task<(List<Notification> Items, int Total)> PageOwnAsync(string userId, IReadOnlyCollection<string> kinds, DateTime since,
+        bool unreadOnly, int page, int pageSize, CancellationToken ct)
+    {
+        var query = Own(userId, kinds, since);
+        if (unreadOnly) query = query.Where(n => n.ReadTime == null);
+        var total = await query.CountAsync(ct);
+        // 頁碼是呼叫端給的：相乘可能超過 int，夾住（查回空頁）
+        var skip = (int)Math.Min((long)(page - 1) * pageSize, int.MaxValue);
+        var items = await query.OrderByDescending(n => n.CreatedTime).ThenByDescending(n => n.Id).Skip(skip).Take(pageSize).ToListAsync(ct);
+        return (items, total);
+    }
+
+    public Task<List<Notification>> ListOwnByIdsAsync(string userId, IReadOnlyCollection<long> ids, IReadOnlyCollection<string> kinds,
+        DateTime since, CancellationToken ct) =>
+        Own(userId, kinds, since).Where(n => ids.Contains(n.Id)).OrderBy(n => n.Id).ToListAsync(ct);
+
+    public Task<int> CountOwnUnreadAsync(string userId, IReadOnlyCollection<string> kinds, DateTime since, CancellationToken ct) =>
+        Own(userId, kinds, since).CountAsync(n => n.ReadTime == null, ct);
+
+    public Task<int> MarkReadByIdsAsync(string userId, IReadOnlyCollection<long> ids, DateTime now, CancellationToken ct) =>
+        db.Set<Notification>().Where(n => n.UserId == userId && ids.Contains(n.Id) && n.ReadTime == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadTime, now), ct);
+
+    private IQueryable<Notification> Own(string userId, IReadOnlyCollection<string> kinds, DateTime since) =>
+        db.Set<Notification>().AsNoTracking().Where(n => n.UserId == userId && kinds.Contains(n.Kind) && n.CreatedTime >= since);
+
     public Task MarkAllReadAsync(string userId, DateTime now, CancellationToken ct) =>
         db.Set<Notification>().Where(n => n.UserId == userId && n.ReadTime == null)
             .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadTime, now), ct);

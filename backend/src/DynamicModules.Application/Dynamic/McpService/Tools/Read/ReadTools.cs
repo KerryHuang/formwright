@@ -1,6 +1,8 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
+using DynamicModules.Application.Dynamic.McpService.Writes;
+using DynamicModules.Application.Dynamic.NotificationService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
@@ -18,7 +20,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.McpService.Tools.Read;
 
 /// <summary>
-/// 11 個唯讀工具（mcp1a 計畫判斷 20、21；<c>whoami</c> 在 <see cref="WhoAmITool"/>）。全部只送既有 request、結果以既有 response 原樣
+/// 唯讀工具（mcp1a 計畫判斷 20、21；<c>list_notifications</c> 是 #82 加的；<c>whoami</c> 在 <see cref="WhoAmITool"/>）。全部只送既有 request、結果以既有 response 原樣
 /// 進 <c>data</c>，只做判斷 20 表上的投影；權限與「不提供給 AI」遮罩全在既有 handler 與權限解析，工具不另遮。
 /// </summary>
 public abstract class ReadTool(ISender sender, string name, string schema, string description) : IMcpTool
@@ -268,5 +270,21 @@ public sealed class GetRecordApprovalTool(ISender sender)
         var r = await Sender.Send(new GetRecordApprovalRequest(id.Value), ct);
         return (r.IsSuccess ? McpToolOutcome.Ok(r.Data) with { ResultCount = 1, RecordIds = [id.Value] } : Fail(r))
             with { TargetKind = "record", TargetId = targetId };
+    }
+}
+
+public sealed class ListNotificationsTool(ISender sender)
+    : ReadTool(sender, "list_notifications", McpTexts.ListNotificationsSchema, McpTexts.ListNotificationsDescription)
+{
+    public override async Task<McpToolOutcome> RunAsync(McpToolCall call, CancellationToken ct)
+    {
+        var a = McpArgs.Of(call.Arguments);
+        var unreadOnly = a.Bool("unreadOnly") ?? true;
+        var page = a.Int("page", 1, int.MaxValue) ?? 1;
+        var size = a.PageSize(PagedRequest.MaxPagesSize, call.Limits.MaxRows);
+        if (a.HasErrors) return a.Invalid();
+        var r = await Sender.Send(new GetNotificationPageRequest(unreadOnly, page, size), ct);
+        if (!r.IsSuccess) return Fail(r) with { TargetKind = McpWriteTargets.Notification };
+        return Paged((PagedResponse<NotificationSummary>)r.Data!, x => x) with { TargetKind = McpWriteTargets.Notification };
     }
 }

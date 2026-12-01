@@ -63,13 +63,13 @@ public class McpToolsApiTests : IAsyncLifetime
     private static JsonElement Items(JsonElement r) => r.GetProperty("data").GetProperty("items");
 
     [Fact]
-    public async Task ToolsList_Lists12ProductionTools()
+    public async Task ToolsList_ListsReadOnlyProductionTools()
     {
         var tools = await _mcp.ListToolsAsync();
         // business.read 權杖只看得到唯讀工具（寫入工具在 McpTransportTests）
         tools.Select(t => t.Name).Should().BeEquivalentTo(
             McpToolCatalog.Production.Where(t => t.Scope is null || t.Scope == McpScopes.BusinessRead).Select(t => t.Name));
-        tools.Should().HaveCount(12);
+        tools.Should().HaveCount(13);
         foreach (var t in tools) t.ProtocolTool.Annotations!.ReadOnlyHint.Should().BeTrue();
     }
 

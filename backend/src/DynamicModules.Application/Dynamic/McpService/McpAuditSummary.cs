@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.McpService;
 /// <para>
 /// strict 模式（寫入、高風險、不存在的工具，mcp2a 判斷 15）逐參數去值：<c>values</c> 只留排序後的鍵；<c>details</c> 只留明細模組 key、
 /// 每列有無 <c>id</c> 與鍵；<c>title</c>／<c>description</c>／<c>body</c>／<c>comment</c> 只記長度；<c>picks</c> 只留代碼與人數；
-/// <c>dueDate</c>／<c>startDate</c> 只記有或清除；id、版本、代碼類參數（<see cref="Kept"/>）只有純量且不超過 <see cref="KeptMax"/> 字才存原值；
+/// <c>dueDate</c>／<c>startDate</c> 只記有或清除；<c>notificationIds</c> 保留數字（通知 id，事後查得出標了哪幾則）；id、版本、代碼類參數（<see cref="Kept"/>）只有純量且不超過 <see cref="KeptMax"/> 字才存原值；
 /// 其餘的鍵、型別不對的值一律只記型別與長度。
 /// </para>
 /// <para>所有鍵名（頂層參數、<c>values</c>、明細模組與 <c>other</c>、<c>picks</c>、條件樹）都截到 <see cref="ClientMax"/> 字：鍵名是 AI 給的，可能夾帶值。</para>
@@ -50,6 +50,7 @@ public static class McpAuditSummary
                 "title" or "description" or "body" or "comment" => p.Value.ValueKind == JsonValueKind.String
                     ? new JsonObject { ["length"] = p.Value.GetString()!.Length } : TypeOnly(p.Value),
                 "picks" => Picks(p.Value),
+                "notificationIds" => Ids(p.Value),
                 "dueDate" or "startDate" => p.Value.ValueKind switch
                 {
                     JsonValueKind.Null => "clear",
@@ -122,6 +123,11 @@ public static class McpAuditSummary
             o[Cut(p.Name)!] = p.Value.ValueKind == JsonValueKind.Array ? p.Value.GetArrayLength() : TypeOnly(p.Value);
         return o;
     }
+
+    /// <summary>id 陣列：數字原樣、其他元素只記型別與長度；不是陣列只記型別。</summary>
+    private static JsonNode Ids(JsonElement v) => v.ValueKind != JsonValueKind.Array ? TypeOnly(v)
+        : new JsonArray([.. v.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out var id)
+            ? (JsonNode?)JsonValue.Create(id) : TypeOnly(e))]);
 
     private static JsonNode? Filter(JsonElement node)
     {

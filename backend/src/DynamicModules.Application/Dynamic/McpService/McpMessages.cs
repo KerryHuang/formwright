@@ -59,6 +59,8 @@ public static class McpMessages
     public static MessageRef ResultTooLarge => MessageRef.Of(MessageText.McpResultTooLarge, McpLimits.MaxResultChars);
     public static MessageRef UnknownTool => MessageRef.Of(MessageText.McpUnknownTool);
     public static MessageRef InvalidArgument(string name) => MessageRef.Of(MessageText.McpInvalidArgument, name);
+    /// <summary>一次標記的通知超過政策 <c>mcp.maxRows</c>（#82）。</summary>
+    public static MessageRef TooManyNotificationIds(int max) => MessageRef.Of(MessageText.McpTooManyNotificationIds, max);
     /// <summary>寫入工具的 <c>idempotencyKey</c> 沒帶或格式不符（mcp2a 判斷 5、13）。</summary>
     public static MessageRef IdempotencyKeyRequired => MessageRef.Of(MessageText.McpIdempotencyKeyRequired);
     /// <summary>寫入迴圈被擋（mcp2a 判斷 8）：時間窗內已成功修改 <paramref name="count"/> 次。</summary>
