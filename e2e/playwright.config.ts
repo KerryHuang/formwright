@@ -26,7 +26,7 @@ export default defineConfig({
     command: 'bash serve.sh',
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
-    // 含 Demo 資料產生（實測本機約 2 分鐘、CI runner 約 7 分鐘），留一倍餘裕
+    // 含 Demo 資料產生（實測本機約 1 分鐘、CI runner 約 2 分半鐘）；留大餘裕，卡住才會碰到
     timeout: 900_000,
     stderr: 'pipe',
   },

@@ -162,7 +162,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    # 正常約 9 分（多數是產生 Demo 資料）
+    # 正常 5 分內（建置、產生 Demo 資料各占一大段）
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -182,11 +182,18 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ runner.os }}-${{ hashFiles('frontend/bun.lock', 'e2e/bun.lock') }}
           restore-keys: bun-${{ runner.os }}-
-      - name: install playwright
-        working-directory: e2e
-        run: bun install --frozen-lockfile && bunx playwright install --with-deps --only-shell chromium
-      - name: build
-        run: bash e2e/build.sh
+      # 安裝和建置平行跑（#200）。不用 --with-deps：Chromium 要的函式庫 runner 映像已有，它實際多裝的只有各國字型，
+      # apt 鏡像慢時要兩分多鐘；只裝畫面要用的中文字型（失敗截圖與 trace 才讀得懂）
+      - name: build and install playwright
+        run: |
+          (cd e2e && bun install --frozen-lockfile && bunx playwright install --only-shell chromium \
+            && sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends fonts-wqy-zenhei) \
+            > "$RUNNER_TEMP/install.log" 2>&1 &
+          install=$!
+          bash e2e/build.sh
+          code=0; wait "$install" || code=$?
+          cat "$RUNNER_TEMP/install.log"
+          exit "$code"
       - name: playwright test
         working-directory: e2e
         run: bunx playwright test
