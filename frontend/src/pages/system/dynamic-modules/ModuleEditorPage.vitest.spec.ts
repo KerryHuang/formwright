@@ -193,6 +193,21 @@ describe('ModuleEditorPage', () => {
     expect(api.patchModule).toHaveBeenLastCalledWith('m', { section: { 'zh-TW': '主檔', 'en-US': 'Master data', th: 'ข้อมูลหลัก' } });
   });
 
+  it('後端擋下分區：訊息顯示在分區欄位下，下一次存檔清掉（#195）', async () => {
+    const w = await mountPage();
+    const field = w.get('[data-testid="module-section"]');
+    const zh = field.get('[data-testid="i18n-zh-TW"] input');
+    api.patchModule.mockRejectedValueOnce({ status: 400, errors: { section: ['選單分區需要繁中'] } });
+    await zh.setValue('銷售');
+    await zh.trigger('change');
+    await vi.waitFor(() => expect(field.text()).toContain('選單分區需要繁中'));
+    await zh.setValue('主檔');
+    await zh.trigger('change');
+    await flushPromises();
+    await vi.waitFor(() => expect(field.text()).not.toContain('選單分區需要繁中'));
+    w.unmount();
+  });
+
   it('has tabs for linked events, cross-record checks and the ledger, each showing its own panel', async () => {
     api.getEvents.mockResolvedValue([]);
     api.getChecks.mockResolvedValue([]);

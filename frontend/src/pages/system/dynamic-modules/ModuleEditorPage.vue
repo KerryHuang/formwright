@@ -416,11 +416,14 @@ const settingsSummary = computed(() => [
 const sectionSetting = settingDraft<I18nText>(() => mod.value?.section, () => ({ ...mod.value?.section }),
   (a, b) => JSON.stringify(compactI18n(a)) === JSON.stringify(compactI18n(b)));
 const sectionDraft = sectionSetting.value;
+const sectionError = ref<ApiError | null>(null);
 function saveSection() {
   const next = compactI18n(sectionDraft.value);
   const edit = sectionSetting.submit({ ...next });
   if (JSON.stringify(next) === JSON.stringify(compactI18n(latest().section))) return;
-  saveModule({ section: next ?? null }, (e) => fail(e, ['section']), undefined, () => sectionSetting.restoreUnlessEdited(edit));
+  sectionError.value = null;
+  saveModule({ section: next ?? null }, (e) => { sectionError.value = e as ApiError; fail(e, ['section']); },
+    undefined, () => sectionSetting.restoreUnlessEdited(edit));
 }
 </script>
 
@@ -486,7 +489,7 @@ function saveSection() {
           <!-- 多語系輸入比一行高，展開「其他語系」會更高：自成一列靠上對齊，不撐高上面那列 -->
           <div class="row items-start q-col-gutter-md q-mt-none">
             <div class="col-12 col-md-6">
-              <I18nTextInput :model-value="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="identity.nameLimits?.moduleSection" optional
+              <I18nTextInput :model-value="sectionDraft" :label="t('designer.section')" :hint="t('designer.sectionHint')" :maxlength="identity.nameLimits?.moduleSection" optional :error="errorFor(sectionError, 'section')"
                 data-testid="module-section" @update:model-value="sectionSetting.edit" @change="saveSection" />
             </div>
           </div>
