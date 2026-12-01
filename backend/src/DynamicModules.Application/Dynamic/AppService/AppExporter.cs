@@ -26,6 +26,13 @@ public sealed partial class AppExporter(
     [GeneratedRegex("[^a-zA-Z0-9_]")]
     private static partial Regex NotCode();
 
+    /// <summary>依請求語系的訊息：下載對話框顯示的警告和檔案裡的是同一句（#199）。</summary>
+    private string Text(string key, params object[] args) => messages.Get(requestLocale.Current, key, args);
+
+    /// <summary>編解碼器回的略過原因：依請求語系解析、去掉重複後接成一串。</summary>
+    private string Reasons(IEnumerable<MessageRef> errors) => string.Join(Text(MessageText.UpgradeDetailSeparator),
+        errors.Select(e => e.Resolve(messages, requestLocale.Current)).Distinct());
+
     /// <summary>Errors 不為空時整份不能匯出（呼叫端回 409），Package 只供內部合併路徑使用。</summary>
     public sealed record Exported(AppPackageData Package, List<string> Warnings, List<string>? Errors = null)
     {
@@ -112,7 +119,7 @@ public sealed partial class AppExporter(
                 foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => orphans.Any(o => o.FieldId == f.Id)))
                 {
                     excludedFields.Add(f.Id);
-                    warnings.Add($"{m.NameI18n.Resolve(requestLocale.Current)}的「{f.LabelI18n.Resolve(requestLocale.Current)}」是已刪除積木包留下的停用欄位，未匯出，資料仍保留在資料庫");
+                    warnings.Add(Text(MessageText.ExportOrphanField, m.NameI18n.Resolve(requestLocale.Current), f.LabelI18n.Resolve(requestLocale.Current)));
                 }
             }
         }
@@ -160,7 +167,7 @@ public sealed partial class AppExporter(
             moduleList.Add(module with
             {
                 Blocks = module.Blocks.Where(b => !blockCodes.Contains(b.Code)).ToList(),
-                Permissions = GrantPermissions(own, GroupCode, $"模組「{module.Code}」", warnings),
+                Permissions = GrantPermissions(own, GroupCode, MessageText.ExportModuleScopeNarrowed, module.Code, warnings),
                 Extensible = declared?.Modules.FirstOrDefault(x => x.Code == module.Code)?.Extensible ?? true
             });
         }
@@ -193,7 +200,7 @@ public sealed partial class AppExporter(
                 // 範圍指向的群組都已不存在（殘留資料）：匯出空範圍會被匯入驗證退回，所以不匯出並告知
                 if (scopeGroups.Count == 0)
                 {
-                    warnings.Add($"選項「{module}.{codes.Option(option.Id)}」的限定群組都已不存在，選項範圍未匯出");
+                    warnings.Add(Text(MessageText.ExportOptionScopeSkipped, module, codes.Option(option.Id)));
                     continue;
                 }
                 optionScopes.Add(new AppOptionScope($"{module}.{codes.Option(option.Id)}", scopeGroups));
@@ -228,7 +235,7 @@ public sealed partial class AppExporter(
         if (isMaster && workflows.Count + conversionList.Count + printList.Count + ledgerList.Count + eventList.Count + checkList.Count > 0)
         {
             // 主檔套件不收流程（§4.1）：客戶在設計器加的就留在資料庫，不寫進檔案，否則匯出的檔案會被匯入驗證退回
-            warnings.Add("共用主檔不帶狀態流程、簽核流程、轉換、自動動作、存檔檢查、流水帳與列印範本，這些設定未匯出");
+            warnings.Add(Text(MessageText.ExportMasterFlowsOmitted));
             workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = []; checkList = [];
         }
 
@@ -388,7 +395,7 @@ public sealed partial class AppExporter(
         var exportedIds = fields.Select(f => view.FieldIds[f]).ToHashSet();
         foreach (var f in view.Source.Blocks.SelectMany(b => b.Fields)
                      .Where(f => view.OwnFields.ContainsKey(f.Id) && !exportedIds.Contains(f.Id)))
-            warnings.Add($"貢獻欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」引用了停用、未匯出或別的積木包的欄位，未匯出");
+            warnings.Add(Text(MessageText.ExportContributionFieldSkipped, f.LabelI18n.Resolve(requestLocale.Current)));
         var (blockId, blockCode) = view.OwnBlocks.Count > 0 ? (view.OwnBlocks.First().Key, view.OwnBlocks.First().Value) : (0L, "main");
         var block = view.Source.Blocks.FirstOrDefault(b => b.Id == blockId);
         var groups = grants.Select(g => g.GroupId).ToHashSet();
@@ -401,14 +408,14 @@ public sealed partial class AppExporter(
                 access.Add(new AppFieldAccess(symbol, groupCode(r.GroupId), r.Access));
         return new AppContribution(view.Master.Key, view.MemberCode,
             new AppContributionBlock(blockCode, block?.LabelI18n ?? app.NameI18n), fields,
-            GrantPermissions(grants, groupCode, $"貢獻「{view.Symbol}」", warnings), access);
+            GrantPermissions(grants, groupCode, MessageText.ExportContributionScopeNarrowed, view.Symbol, warnings), access);
     }
 
     /// <summary>
     /// 權限來源記錄（一個動作一列）組回套件的群組權限。套件一個群組只有一個範圍：各動作範圍不同時取最窄的（只收緊，不放寬）並警告。
     /// </summary>
-    private static List<TemplatePermission> GrantPermissions(
-        IEnumerable<AppGrant> grants, Func<long, string> groupCode, string where, List<string> warnings)
+    private List<TemplatePermission> GrantPermissions(
+        IEnumerable<AppGrant> grants, Func<long, string> groupCode, string scopeNarrowedKey, string scopeOwner, List<string> warnings)
     {
         var result = new List<TemplatePermission>();
         foreach (var g in grants.GroupBy(x => x.GroupId).OrderBy(g => g.Key))
@@ -417,7 +424,7 @@ public sealed partial class AppExporter(
             var scope = g.Min(x => x.Scope);
             var code = groupCode(g.Key);
             if (g.Select(x => x.Scope).Distinct().Count() > 1)
-                warnings.Add($"{where}的群組「{code}」各動作的資料範圍不同，積木包一個群組只能有一個範圍，匯出時取最窄的");
+                warnings.Add(Text(scopeNarrowedKey, scopeOwner, code));
             result.Add(new TemplatePermission(code, new PermissionService.Data.PrivilegesDto(
                 actions.Contains(PermissionAction.Read), actions.Contains(PermissionAction.Add), actions.Contains(PermissionAction.Edit),
                 actions.Contains(PermissionAction.Delete), actions.Contains(PermissionAction.PrintExport), actions.Contains(PermissionAction.Pricing),
@@ -473,7 +480,7 @@ public sealed partial class AppExporter(
         {
             if (members.FirstOrDefault(m => m.Id == l.ModuleId) is not { } module) continue;   // 不屬於這個應用程式
             var (ledger, errors) = AppEffectsCodec.ToPackage(l, codeOf[module.Id], names);
-            if (ledger is null) warnings.Add($"模組「{codeOf[module.Id]}」的流水帳設定未匯出（{string.Join("；", errors)}）");
+            if (ledger is null) warnings.Add(Text(MessageText.ExportLedgerSkipped, codeOf[module.Id], Reasons(errors)));
             else result.Add(ledger);
         }
         return result;
@@ -489,7 +496,7 @@ public sealed partial class AppExporter(
             if (excluded.Contains(e.Key)) continue;
             if (members.FirstOrDefault(m => m.Id == e.SourceModuleId) is not { } source) continue;
             var (package, errors) = AppEffectsCodec.ToPackage(e, source, key => keyToCode.GetValueOrDefault(key), names);
-            if (package is null) warnings.Add($"自動動作「{e.Key}」未匯出（{string.Join("；", errors)}）");
+            if (package is null) warnings.Add(Text(MessageText.ExportEventSkipped, e.Key, Reasons(errors)));
             else result.Add(package);
         }
         // 沖銷效果指向的事件沒匯出時，套件重新匯入會被拒：連同它一起不匯出，直到穩定
@@ -499,7 +506,7 @@ public sealed partial class AppExporter(
             var codes = result.Select(e => e.Code).ToHashSet();
             foreach (var e in result.Where(e => e.Effects.Any(x => x.OfEvent is { } of && !codes.Contains(of))).ToList())
             {
-                warnings.Add($"自動動作「{e.Code}」沖銷的自動動作未匯出，這個自動動作也未匯出");
+                warnings.Add(Text(MessageText.ExportEventReversalSkipped, e.Code));
                 result.Remove(e);
                 changed = true;
             }
@@ -517,7 +524,7 @@ public sealed partial class AppExporter(
             if (excluded.Contains(c.Key)) continue;
             if (members.FirstOrDefault(m => m.Id == c.ModuleId) is not { } module) continue;
             var (package, errors) = AppEffectsCodec.ToPackage(c, codeOf[module.Id], names);
-            if (package is null) warnings.Add($"存檔檢查「{c.Key}」未匯出（{string.Join("；", errors)}）");
+            if (package is null) warnings.Add(Text(MessageText.ExportCheckSkipped, c.Key, Reasons(errors)));
             else result.Add(package);
         }
         return result;
@@ -537,7 +544,7 @@ public sealed partial class AppExporter(
             foreach (var m in members)
                 if ((await taskRules.ListByModuleAsync(m.Id, ct)).Any(r => r.AppId is null || r.AppId == app.Id))
                 {
-                    warnings.Add("共用主檔不帶任務規則，這些設定未匯出");
+                    warnings.Add(Text(MessageText.ExportMasterTaskRulesOmitted));
                     break;
                 }
             return [];
@@ -551,7 +558,7 @@ public sealed partial class AppExporter(
                 // 別的應用程式裝的（主檔模組上）一律不算；手動建的只在成員模組上算
                 if (r.AppId is { } owner ? owner != app.Id : ownOnly) continue;
                 var (rule, errors) = AppTaskRuleCodec.ToPackage(r, code, names);
-                if (rule is null) warnings.Add($"任務規則「{r.Key}」未匯出（{string.Join("；", errors)}）");
+                if (rule is null) warnings.Add(Text(MessageText.ExportTaskRuleSkipped, r.Key, Reasons(errors)));
                 else result.Add(rule);
             }
         return result.OrderBy(r => r.Code, StringComparer.Ordinal).ToList();
@@ -570,18 +577,18 @@ public sealed partial class AppExporter(
                 var converted = AppPrintCodec.ToPackage(t.Body, module, key => keyToCode.GetValueOrDefault(key), names.Field);
                 if (converted.Body is null)
                 {
-                    warnings.Add($"列印範本「{module}.{t.Key}」引用了積木包外的明細模組，未匯出");
+                    warnings.Add(Text(MessageText.ExportPrintModuleOutside, module, t.Key));
                     continue;
                 }
                 foreach (var field in converted.Dropped.Distinct())
-                    warnings.Add($"列印範本「{module}.{t.Key}」引用了停用或未匯出的欄位 {field}，匯出時已拿掉");
+                    warnings.Add(Text(MessageText.ExportPrintFieldDropped, module, t.Key, field));
                 result.Add(new AppPrintTemplate(module, t.Key, t.NameI18n, t.Active, converted.Body));
             }
         }
         return result;
     }
 
-    private static List<AppWorkflow> ExportWorkflows(
+    private List<AppWorkflow> ExportWorkflows(
         List<Module> members, Dictionary<long, string> codeOf, AppReportCodec.Names names, Func<long, string> groupCode, List<string> warnings)
     {
         var result = new List<AppWorkflow>();
@@ -594,7 +601,7 @@ public sealed partial class AppExporter(
             if (status is null || Option(w.InitialOptionId) is not { } initial || w.States.Any(s => Option(s.OptionId) is null)
                 || w.Transitions.Any(t => Option(t.From) is null || Option(t.To) is null))
             {
-                warnings.Add($"模組「{module}」的狀態流程引用了停用或未匯出的欄位、選項，未匯出");
+                warnings.Add(Text(MessageText.ExportWorkflowSkipped, module));
                 continue;
             }
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
@@ -658,7 +665,7 @@ public sealed partial class AppExporter(
             // 整合宣告用掉的代號放不進一般 conversions（匯入驗證會判代碼重複）：不匯出並告知（#198）
             if (declared.Contains(c.Key))
             {
-                warnings.Add(messages.Get(requestLocale.Current, MessageText.ExportConversionCodeInIntegration, c.Key));
+                warnings.Add(Text(MessageText.ExportConversionCodeInIntegration, c.Key));
                 continue;
             }
             var d = c.Definition;
@@ -695,7 +702,7 @@ public sealed partial class AppExporter(
             }
             if (!ok)
             {
-                warnings.Add($"轉換「{c.Key}」引用了停用或未匯出的欄位，未匯出");
+                warnings.Add(Text(MessageText.ExportConversionSkipped, c.Key));
                 continue;
             }
             result.Add(new AppConversion(c.Key, c.NameI18n, c.Active, codeOf[source.Id], targetCode,
@@ -716,13 +723,13 @@ public sealed partial class AppExporter(
             try { definition = ReportDefinition.Parse(report.DefinitionJson); }
             catch (System.Text.Json.JsonException)
             {
-                warnings.Add($"報表「{report.NameI18n.Resolve(I18nText.FallbackLocale)}」的定義無法讀取，未匯出");
+                warnings.Add(Text(MessageText.ExportReportUnreadable, report.NameI18n.Resolve(requestLocale.Current)));
                 continue;
             }
             var (converted, codecErrors) = AppReportCodec.ToPackage(definition, names);
             if (converted is null)
             {
-                warnings.Add($"報表「{report.NameI18n.Resolve(I18nText.FallbackLocale)}」未匯出（{string.Join("；", codecErrors)}）");
+                warnings.Add(Text(MessageText.ExportReportSkipped, report.NameI18n.Resolve(requestLocale.Current), Reasons(codecErrors)));
                 continue;
             }
             result.Add(new AppPackageReport(link.Code, report.NameI18n.Compacted(), report.Shares.Select(s => groupCode(s.GroupId)).ToList(), converted));

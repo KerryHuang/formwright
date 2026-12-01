@@ -42,7 +42,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         ExportCodes? codes = null, bool includeInactive = false, AppReportCodec.Names? external = null,
         Func<string, string?>? templateOf = null)
     {
-        var ctx = new Context(members, codeOf, refTargets, codes ?? ExportCodes.Default, requestLocale.Current, includeInactive, external, templateOf, messages);
+        var ctx = new Context(members, codeOf, refTargets, codes ?? ExportCodes.Default, requestLocale.Current, messages, includeInactive, external, templateOf);
         var groups = (await permissions.ListGroupsAsync(ct)).OrderBy(g => g.Id).ToList();
         var result = new List<TemplateModule>();
         var fieldIds = new Dictionary<TemplateField, long>(ReferenceEqualityComparer.Instance);
@@ -134,7 +134,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         private readonly bool _includeInactive;
         private readonly AppReportCodec.Names? _external;
         private readonly Func<string, string?>? _templateOf;
-        private readonly Common.Localization.IMessageCatalog? _messages;
+        private readonly Common.Localization.IMessageCatalog _messages;
 
         public IEnumerable<Field> FieldsOf(Block b) => _includeInactive
             ? b.Fields.Where(f => f.Status is FieldStatus.Active or FieldStatus.Inactive).OrderBy(f => f.Sequence).ThenBy(f => f.Id)
@@ -145,8 +145,8 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         public string OptionCode(long id) => _codes.Option(id);
 
         public Context(List<Module> members, Func<Module, string> codeOf, Func<string, (string Code, string? App)?>? refTargets, ExportCodes codes, LocaleContext lc,
-            bool includeInactive = false, AppReportCodec.Names? external = null,
-            Func<string, string?>? templateOf = null, Common.Localization.IMessageCatalog? messages = null)
+            Common.Localization.IMessageCatalog messages, bool includeInactive = false, AppReportCodec.Names? external = null,
+            Func<string, string?>? templateOf = null)
         {
             _lc = lc;
             _templateOf = templateOf;
@@ -186,6 +186,8 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
 
         private string Label(Field f) => f.LabelI18n.Resolve(_lc);
 
+        private string Text(string key, params object[] args) => _messages.Get(_lc, key, args);
+
         private string Code(long fieldId) => _codes.Field(Fields[fieldId]);
 
         private string Qualified(long fieldId) => $"{_codeOf(_moduleOf[fieldId])}.{_codes.Field(Fields[fieldId])}";
@@ -209,23 +211,23 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
 
         private string? WhyOmit(Field f)
         {
-            var unresolved = $"「{Label(f)}」引用了停用或未匯出的欄位，未匯出";
+            var unresolved = Text(Common.MessageText.ExportFieldRefUnresolved, Label(f));
             // 範本（沒有 refTargets）表達不了明細追溯，匯入也會拒絕（D-17）；應用程式套件照常匯出
             if (_refTargets is null && f.Config.Relation == ReferenceRelation.LineTrace)
-                return $"「{Label(f)}」是明細追溯欄位，範本不支援，未匯出";
+                return Text(Common.MessageText.ExportFieldLineTraceUnsupported, Label(f));
             if (_refTargets is not null && f.Type == FieldType.Reference && f.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } target
                 && _refTargets(target.Key) is null)
             {
-                if (_templateOf?.Invoke(target.Key) is { } templateId && _messages is not null)
-                    return _messages.Get(_lc, Common.MessageText.ExportRefToTemplate, Label(f), templateId);
-                return $"「{Label(f)}」指向不屬於任何積木包的模組，未匯出";
+                return _templateOf?.Invoke(target.Key) is { } templateId
+                    ? Text(Common.MessageText.ExportRefToTemplate, Label(f), templateId)
+                    : Text(Common.MessageText.ExportFieldRefOutsidePackages, Label(f));
             }
             if (f.Config.Formula is { } formula
                 && FormulaReference().Matches(formula).Any(x => !Exported.Contains(long.Parse(x.Groups[1].Value))))
                 return unresolved;
             if (f.Type == FieldType.Rollup && f.Config.Rollup is { } rollup)
             {
-                if (!_allFieldIds.Contains(rollup.SourceFieldId)) return $"「{Label(f)}」彙總了範本外的模組，未匯出";
+                if (!_allFieldIds.Contains(rollup.SourceFieldId)) return Text(Common.MessageText.ExportFieldRollupOutside, Label(f));
                 if (!Exported.Contains(rollup.SourceFieldId)
                     || rollup.AggregateFieldId is { } agg && !Exported.Contains(agg)
                     || rollup.Condition is { ValueKind: JsonValueKind.Object } c && Condition(c) is null)
@@ -246,7 +248,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 else
                 {
                     node.Remove("defaultValue");
-                    Warnings.Add($"「{Label(f)}」的預設值是停用的選項，未匯出這個設定");
+                    Warnings.Add(Text(Common.MessageText.ExportDefaultOptionInactive, Label(f)));
                 }
             }
             if (f.Config.Rollup is { } rollup)
@@ -277,7 +279,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 else
                 {
                     node.Remove("fill");
-                    Warnings.Add($"「{Label(f)}」的帶值引用了停用、未匯出或積木包外的欄位，未匯出這個設定");
+                    Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
                 }
             }
             if (f.Config.RefGuard is { } guard)
@@ -286,7 +288,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 var codes = guard.OptionIds.Select(id => OptionCodeOrNull(id) ?? _external?.Option(guard.FieldId, id)).ToList();
                 if (Symbol(guard.FieldId) is { } guarded && codes.All(c => c is not null))
                     node["refGuard"] = new JsonObject { ["field"] = guarded, ["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()) };
-                else Warnings.Add($"「{Label(f)}」的目標狀態守衛引用了停用、未匯出或積木包外的欄位或選項，未匯出這個設定，匯入後不再限制目標狀態");
+                else Warnings.Add(Text(Common.MessageText.ExportRefGuardSkipped, Label(f)));
             }
             if (f.Config.ParentFilter is { } filter)
             {
@@ -297,13 +299,13 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     if (filter.Scope is not null) converted["scope"] = filter.Scope;
                     node["parentFilter"] = converted;
                 }
-                else Warnings.Add($"「{Label(f)}」的上層過濾引用了停用、未匯出或積木包外的欄位，未匯出這個設定，匯入後不再依上層過濾");
+                else Warnings.Add(Text(Common.MessageText.ExportParentFilterSkipped, Label(f)));
             }
             if (f.Config.ParentDefaultFieldId is { } parent)
             {
                 node.Remove("parentDefaultFieldId");
                 if (Exported.Contains(parent)) node["parentDefaultField"] = Qualified(parent);
-                else Warnings.Add($"「{Label(f)}」帶入的表頭欄位在範本外，未匯出這個設定");
+                else Warnings.Add(Text(Common.MessageText.ExportParentDefaultSkipped, Label(f)));
             }
             return JsonSerializer.SerializeToElement(node);
         }
@@ -328,7 +330,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 : new JsonObject { ["all"] = new JsonArray() };
             if (!ok || condition is null)
             {
-                Warnings.Add($"模組「{m.Key}」的規則 {index + 1} 引用了停用或未匯出的欄位，未匯出");
+                Warnings.Add(Text(Common.MessageText.ExportRuleSkipped, m.Key, index + 1));
                 return null;
             }
             return new TemplateRule(r.Kind, targets, JsonSerializer.SerializeToElement(condition),
@@ -343,7 +345,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
             var filter = v.Filter is { ValueKind: JsonValueKind.Object } raw ? Condition(raw) : null;
             var filterLost = v.Filter is { ValueKind: JsonValueKind.Object } && filter is null;
             if (columns.Count < v.Columns.Count || sort.Count < v.Sort.Count || filterLost)
-                Warnings.Add($"檢視「{v.NameI18n.Resolve(_lc)}」引用了停用或未匯出的欄位，已略過");
+                Warnings.Add(Text(Common.MessageText.ExportViewSkipped, v.NameI18n.Resolve(_lc)));
             return new TemplateView(v.NameI18n, columns, filter is null ? null : JsonSerializer.SerializeToElement(filter), sort, v.IsDefault);
         }
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -131,19 +132,19 @@ public static partial class AppReportCodec
             id => first.IdentityTypeOf(id) ?? second.IdentityTypeOf(id));
     }
 
-    public static (AppReportDefinition? Definition, List<string> Errors) ToPackage(ReportDefinition d, Names n)
+    public static (AppReportDefinition? Definition, List<MessageRef> Errors) ToPackage(ReportDefinition d, Names n)
     {
-        var errors = new List<string>();
+        var errors = new List<MessageRef>();
         string Module(string key)
         {
             var code = n.Module(key);
-            if (code is null) errors.Add($"報表引用了積木包外的模組 {key}");
+            if (code is null) errors.Add(MessageRef.Of(MessageText.ExportReasonReportModuleOutside, key));
             return code ?? "";
         }
         string? Field(long id)
         {
             var name = n.Field(id);
-            if (name is null) errors.Add("報表引用了積木包外或已停用的欄位");
+            if (name is null) errors.Add(MessageRef.Of(MessageText.ExportReasonReportField));
             return name;
         }
         AppReportFieldRef? Ref(ReportFieldRef? r)
@@ -158,7 +159,8 @@ public static partial class AppReportCodec
             var field = Ref(f.Field);
             if (field is null) return null;
             if (f.Field.FieldId != 0 && n.IdentityTypeOf(f.Field.FieldId) is { } identity && PicksConcreteRecord(f.Op, f.Value))
-                errors.Add($"{MessageFor(identity)}（{field.Field}）");
+                errors.Add(MessageRef.Of(identity == FieldType.User
+                    ? MessageText.ExportReasonReportConcreteUser : MessageText.ExportReasonReportConcreteRecord, field.Field ?? ""));
             return new AppReportFilter(field, f.Op, f.Value is { } v ? ExportValue(v, f.Field.FieldId, n) : null);
         }
 
@@ -171,7 +173,7 @@ public static partial class AppReportCodec
             (d.Filters ?? []).Select(Filter).OfType<AppReportFilter>().ToList(),
             Ref(d.PrimaryDateField), d.DateRange,
             (d.Sort ?? []).Select(s => new AppReportSort(ExportSortKey(s.Key, d, Field), s.Desc)).ToList(), d.Viz);
-        return (errors.Count == 0 ? def : null, errors.Distinct().ToList());
+        return (errors.Count == 0 ? def : null, errors);
     }
 
     private static string ExportSortKey(string key, ReportDefinition d, Func<long, string?> field)
