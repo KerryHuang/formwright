@@ -122,7 +122,7 @@
   否決：pb1 就把 `inv-po-to-receipt` 搬成整合（採購還沒拆出，pb3 做）。（拍板：證據）
 - D-19 **Demo**：Demo 種子要示範成功路徑與主要失敗分支：採購單含實物與服務各一列，轉進貨只列實物列；進貨單取消後採購單剩餘量回來；進貨明細改超過剩餘量被擋；進貨明細看得到「來源明細」。整合轉換在 pb1 沒有內建用途，Demo 不示範，pb3 接上時補。否決：Demo 也做測試套件的整合轉換（Demo 只放內建積木包）。（拍板：證據，AGENTS.md「Demo 資料」）
 - TD-01 **格式版本**：新鍵 `workflows[].states[].cancelled`、參照 `config.relation: "lineTrace"`、`conversions[].lines.where`、`integrations[].conversions[]`、整合欄位的 `config.relation` 歸同一個新版本，預設 13；pb0 若先升到 13，pb1 順延為 pb0 之後的下一號。新鍵出現在舊版本檔案裡整份拒絕；`AppJson.StrictOptions` 本來就拒絕未知成員。`UpgradeItems` 的狀態項目要比 `cancelled`（覆蓋率測試會擋沒比的屬性），轉換項目要比 `where`，整合項目要比 `conversions`。（拍板：待實作）
-- TD-02 **執行時的整合檢查**：`ConvertRecordHandler`、`GetRecordConversions`、`GetConversionInputs` 對「登記在某個整合 `ItemsJson.Conversions` 裡」的轉換，除了 `Conversion.Active`，還要確認該整合目前推導為 `Active`（不信任儲存的狀態，比照 `IntegrationGuardStage`）；不是就當不存在。陷阱：調和還沒跑（例如剛關掉夥伴）時 `Active` 旗標還是開的。（拍板：待實作）
+- TD-02 **執行時的整合檢查**：`ConvertRecordHandler`、`GetRecordConversions`、`GetConversionInputs` 對「登記在某個整合 `ItemsJson.Conversions` 裡、且屬於該整合（`ConversionIds` 的 id 相符，或登記沒有該代號的 id；#196）」的轉換，除了 `Conversion.Active`，還要確認該整合目前推導為 `Active`（不信任儲存的狀態，比照 `IntegrationGuardStage`）；不是就當不存在。陷阱：調和還沒跑（例如剛關掉夥伴）時 `Active` 旗標還是開的。（拍板：待實作）
 - TD-03 **轉換數量階段**：新的 `IWriteStage`，排在事件（8）之後、檢查（10）之前或同層，讀 `IWriteJournal` 的寫入前後值。受影響的來源列照 D-06 收集；目標表頭的狀態變化要展開它的所有明細（日誌只有表頭）。已轉量照 `ConversionLedger` 的路徑算，但要能拿到寫入前與寫入後兩份（判斷「變糟」）。陷阱：同一筆請求裡多張目標指到同一來源列要合併計算；轉換本身（`ConvertRecordHandler`）也會經過這個階段，結果要和 handler 內的剩餘量檢查一致，不能雙重扣量。（拍板：待實作）
 - TD-04 **PostgreSQL 併發**：SQLite 由 `WriteGate` 序列化。PostgreSQL provider 下，兩個人同時改兩張不同進貨單、指向同一採購列，可能各自通過重驗而超轉。實作者先查 `Persistence.Postgres` 現有的寫入序列化（交易隔離、鎖），不夠就對受影響的來源表頭取鎖（例如沿用 `ConvertRecordHandler` 的 `RowVersion` 條件更新）；並寫一個 PG 的併發測試。（拍板：待實作）
 - TD-05 **`ConversionLedger` 的查法**：`lineTrace` 是參照欄位、有索引，可以直接以追溯欄位等於來源列 Id 查目標明細，再過濾表頭未刪除且不在取消類狀態；整數欄位維持現有路徑。兩種追溯欄位都存數字，`NumberOf` 照用。（拍板：待實作）
@@ -505,7 +505,7 @@ Odoo（17／18）的做法 ⚠️ 依過去閱讀 Odoo 原始碼的理解，本�
 ## 權限
 
 - 轉換照操作者自己的權限（限制「權限」）；整合不加任何群組權限。
-- 整合轉換只有在整合推導為 `Active` 時存在（TD-02），否則 404，與「不存在」相同（#15 的不洩漏規則）。
+- 整合轉換（屬於該整合的，見 TD-02）只有在整合推導為 `Active` 時存在，否則 404，與「不存在」相同（#15 的不洩漏規則）。
 - 超量訊息依讀者權限組成（D-08）；`lineTrace` 的顯示照參照隱藏規則（D-17）。
 - 條件判斷用系統讀取，只會減少可轉的列（D-11）。
 
