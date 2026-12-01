@@ -22,7 +22,7 @@ public sealed record PgDumpSettings(string? PgDumpPath)
 /// <item><c>pg_dump --format=custom --no-owner --no-privileges --no-password --file=…</c>，參數用 <see cref="ProcessStartInfo.ArgumentList"/> 逐項傳、不經 shell；
 /// 子程序環境只帶白名單，連線走 <c>PG*</c> 環境變數（<see cref="PgDumpConnection"/>），密碼寫進 0600 的暫存 <c>PGPASSFILE</c>，子程序結束（含逾時、被砍）就刪。</item>
 /// <item>取消（站台關閉、逾時）時 <c>Kill(entireProcessTree: true)</c>：殘留的 <c>pg_dump</c> 會一直持有鎖，下次啟動的 migration 會卡住。</item>
-/// <item>驗證：<c>pg_restore --list</c> 成功，而且列得出資料表與 migration 歷程表。</item>
+/// <item>驗證：<c>pg_restore --list</c> 成功，而且列得出資料表與 migration 歷程表；再把整份備份全讀一遍寫到空裝置。</item>
 /// </list>
 /// 錯誤訊息先遮掉密碼；寫進歷程的摘要再經 <see cref="MaskSummary"/> 遮連線識別資訊，由執行器遮路徑、截斷。
 /// </summary>
@@ -74,8 +74,9 @@ public sealed partial class PostgresDatabaseBackup(DynamicDbContext db, PgDumpSe
     }
 
     /// <summary>
-    /// <c>pg_restore --list</c> 成功，而且列得出資料表定義（<c>TABLE</c>，不算 <c>TABLE DATA</c>）與 migration 歷程表（§5.6）。
-    /// 只讀目錄、不解開資料區塊；PostgreSQL 版不比對 <paramref name="expectedMigration"/>（要還原才讀得到，設計沒要求）。
+    /// <c>pg_restore --list</c> 成功，而且列得出資料表定義（<c>TABLE</c>，不算 <c>TABLE DATA</c>）與 migration 歷程表（§5.6）；
+    /// 通過後 <c>pg_restore --file=空裝置</c> 解開所有資料區塊（#94）：目錄在檔案前段，只列目錄抓不到資料截斷或損毀。不連資料庫。
+    /// PostgreSQL 版不比對 <paramref name="expectedMigration"/>（要還原才讀得到，設計沒要求）。
     /// </summary>
     public async Task VerifyAsync(string path, string expectedMigration, CancellationToken ct)
     {
@@ -89,6 +90,9 @@ public sealed partial class PostgresDatabaseBackup(DynamicDbContext db, PgDumpSe
         if (tables.Count == 0) throw new InvalidDataException("pg_restore --list 列不出任何資料表");
         if (!tables.Any(l => l.Contains(MigrationsTable, StringComparison.Ordinal)))
             throw new InvalidDataException($"備份裡沒有 {MigrationsTable}");
+        // 輸出丟到空裝置、不經 stdout：整份 SQL 不進記憶體
+        var read = await RunAsync(pgRestore, [$"--file={(OperatingSystem.IsWindows() ? "NUL" : "/dev/null")}", path], new Dictionary<string, string>(), ct);
+        if (read.ExitCode != 0) throw new InvalidDataException($"pg_restore 全讀備份失敗，結束代碼 {read.ExitCode}：{read.Error.Trim()}");
     }
 
     /// <summary>啟動時先找一次用戶端（審查 B1）：找不到回給 Warning 的一句話，找得到回 null。不擋啟動。</summary>
