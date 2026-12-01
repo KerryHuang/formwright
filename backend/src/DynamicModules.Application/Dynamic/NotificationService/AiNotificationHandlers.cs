@@ -110,6 +110,10 @@ public class MarkNotificationsReadHandler(INotificationRepository notifications,
         // 不存在、別人的、看不到的種類、超過保留天數：同一個回應，整批不寫（設計 D-07）
         if (rows.Count != request.Ids.Count) return ServiceResult.NotFound(MessageRef.Of(MessageText.NotificationNotFound));
         var marked = await notifications.MarkReadByIdsAsync(user.UserId, request.Ids, time.Now, ct);
+        // 標到的比檢查當下的未讀少：可能在別處讀掉了（算已讀），也可能剛被刪掉（照找不到處理，整筆回滾）
+        if (marked < rows.Count(n => n.ReadTime is null)
+            && (await notifications.ListOwnByIdsAsync(user.UserId, request.Ids, NotificationKinds.AiVisible, since, ct)).Count != rows.Count)
+            return ServiceResult.NotFound(MessageRef.Of(MessageText.NotificationNotFound));
         var unread = await notifications.CountOwnUnreadAsync(user.UserId, NotificationKinds.AiVisible, since, ct);
         return ServiceResult.Success(new NotificationsReadResult(marked, rows.Count - marked, unread));
     }

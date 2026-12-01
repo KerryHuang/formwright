@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.McpService;
 /// <para>
 /// strict 模式（寫入、高風險、不存在的工具，mcp2a 判斷 15）逐參數去值：<c>values</c> 只留排序後的鍵；<c>details</c> 只留明細模組 key、
 /// 每列有無 <c>id</c> 與鍵；<c>title</c>／<c>description</c>／<c>body</c>／<c>comment</c> 只記長度；<c>picks</c> 只留代碼與人數；
-/// <c>dueDate</c>／<c>startDate</c> 只記有或清除；<c>notificationIds</c> 保留數字（通知 id，事後查得出標了哪幾則）；id、版本、代碼類參數（<see cref="Kept"/>）只有純量且不超過 <see cref="KeptMax"/> 字才存原值；
+/// <c>dueDate</c>／<c>startDate</c> 只記有或清除；<c>notificationIds</c> 保留去重排序的數字（通知 id，事後查得出標了哪幾則；超過長度上限時也留著）；id、版本、代碼類參數（<see cref="Kept"/>）只有純量且不超過 <see cref="KeptMax"/> 字才存原值；
 /// 其餘的鍵、型別不對的值一律只記型別與長度。
 /// </para>
 /// <para>所有鍵名（頂層參數、<c>values</c>、明細模組與 <c>other</c>、<c>picks</c>、條件樹）都截到 <see cref="ClientMax"/> 字：鍵名是 AI 給的，可能夾帶值。</para>
@@ -28,6 +28,8 @@ public static class McpAuditSummary
         "idempotencyKey", "recordId", "taskId", "parentTaskId", "instanceId", "assigneeUserId", "rowVersion", "status", "cascade", "to",
         "previewOnly", "moduleKey", "hostKey",
     };
+
+    private const string NotificationIds = "notificationIds";
 
     /// <summary>保留原值的字數上限（技術限制）：超過只記型別與長度。</summary>
     public const int KeptMax = 100;
@@ -50,7 +52,7 @@ public static class McpAuditSummary
                 "title" or "description" or "body" or "comment" => p.Value.ValueKind == JsonValueKind.String
                     ? new JsonObject { ["length"] = p.Value.GetString()!.Length } : TypeOnly(p.Value),
                 "picks" => Picks(p.Value),
-                "notificationIds" => Ids(p.Value),
+                NotificationIds => Ids(p.Value),
                 "dueDate" or "startDate" => p.Value.ValueKind switch
                 {
                     JsonValueKind.Null => "clear",
@@ -63,7 +65,10 @@ public static class McpAuditSummary
         }
         if (o.ToJsonString().Length <= McpLimits.AuditArgsMax) return o;
         var keys = new JsonObject { ["truncated"] = true, ["keys"] = new JsonArray([.. o.Select(kv => (JsonNode?)kv.Key)]) };
-        return keys.ToJsonString().Length <= McpLimits.AuditArgsMax ? keys : new JsonObject { ["truncated"] = true };
+        var fallback = keys.ToJsonString().Length <= McpLimits.AuditArgsMax ? keys : new JsonObject { ["truncated"] = true };
+        // 通知 id 是這次動到哪些資料的唯一紀錄（多則時目標 id 是空的）：項數有上限（見 Ids），照樣保留
+        if (strict && o[NotificationIds] is JsonArray ids) fallback[NotificationIds] = ids.DeepClone();
+        return fallback;
     }
 
     private static bool IsShortScalar(JsonElement v) => v.ValueKind switch
@@ -124,10 +129,19 @@ public static class McpAuditSummary
         return o;
     }
 
-    /// <summary>id 陣列：數字原樣、其他元素只記型別與長度；不是陣列只記型別。</summary>
-    private static JsonNode Ids(JsonElement v) => v.ValueKind != JsonValueKind.Array ? TypeOnly(v)
-        : new JsonArray([.. v.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out var id)
-            ? (JsonNode?)JsonValue.Create(id) : TypeOnly(e))]);
+    /// <summary>
+    /// id 陣列：去重排序後的整數，其他元素只記型別與長度。不是陣列、或項數超過工具收的上限（這種呼叫整次被拒絕）只記型別與長度。
+    /// </summary>
+    private static JsonNode Ids(JsonElement v)
+    {
+        if (v.ValueKind != JsonValueKind.Array || v.GetArrayLength() > Common.PagedRequest.MaxPagesSize) return TypeOnly(v);
+        var ids = new SortedSet<long>();
+        var others = new List<JsonNode?>();
+        foreach (var e in v.EnumerateArray())
+            if (e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out var id)) ids.Add(id);
+            else others.Add(TypeOnly(e));
+        return new JsonArray([.. ids.Select(id => (JsonNode?)JsonValue.Create(id)), .. others]);
+    }
 
     private static JsonNode? Filter(JsonElement node)
     {

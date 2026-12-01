@@ -239,7 +239,8 @@ public static class McpTexts
         + "Requires idempotencyKey: reuse the same key only when resending the same call.";
 
     public static readonly string MarkNotificationsReadSchema =
-        "{\"type\":\"object\",\"properties\":{\"notificationIds\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":200,"
+        "{\"type\":\"object\",\"properties\":{\"notificationIds\":{\"type\":\"array\",\"minItems\":1,"
+        + $"\"maxItems\":{Common.PagedRequest.MaxPagesSize},"
         + "\"items\":{\"type\":\"integer\",\"minimum\":1},\"description\":\"Notification ids from list_notifications\"},"
         + IdempotencyKeyProperty + "},\"required\":[\"notificationIds\",\"idempotencyKey\"],\"additionalProperties\":false}";
 }

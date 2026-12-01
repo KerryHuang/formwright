@@ -57,7 +57,10 @@ public sealed class MarkNotificationsReadTool(ISender sender)
         }));
     }
 
-    /// <summary>至少一個正整數；去重並排序（同一批 id 換順序重送仍是同一個請求）。</summary>
+    /// <summary>
+    /// 至少一個正整數；去重並排序（同一批 id 換順序重送仍是同一個請求）。原始陣列最多 <see cref="PagedRequest.MaxPagesSize"/> 項（含重複的；
+    /// schema 的 maxItems，伺服器不另驗 schema，在這裡擋）。
+    /// </summary>
     private static IReadOnlyList<long> ReadIds(McpArgs a)
     {
         var items = a.Array(IdsArgument);
@@ -65,7 +68,7 @@ public sealed class MarkNotificationsReadTool(ISender sender)
         foreach (var e in items ?? [])
             if (e.ValueKind == JsonValueKind.Number && e.TryGetInt64(out var id) && id > 0) ids.Add(id);
             else a.Fail(IdsArgument);
-        if (items is null || items.Count == 0) a.Fail(IdsArgument);
+        if (items is null || items.Count is 0 or > PagedRequest.MaxPagesSize) a.Fail(IdsArgument);
         return [.. ids];
     }
 

@@ -342,6 +342,37 @@ public class McpNotificationToolsApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Audit_RepeatedIds_ListEveryMarkedId_RawCountCapped()
+    {
+        var (a, b, c) = (Add(), Add(), Add());
+
+        // 原始陣列超過 schema 上限 200：整次拒絕、什麼都不標
+        Code(await Mark([.. Enumerable.Repeat(a, 199), b, c])).Should().Be(McpErrorCodes.InvalidArguments);
+        new[] { a, b, c }.Select(ReadTime).Should().OnlyContain(t => t == null);
+
+        Ok(await Mark([.. Enumerable.Repeat(a, 198), c, b]));
+
+        AuditOf("mcp.markNotificationsRead").Last().SummaryJson.Should().Contain($"\"notificationIds\":[{a},{b},{c}]");
+    }
+
+    /// <summary>政策調到 200、id 位數很大時參數摘要超過長度上限：通知 id 仍要留著，否則事後查不出標了哪幾則。</summary>
+    [Fact]
+    public async Task Audit_MaxBatchOfLongIds_KeepsEveryId()
+    {
+        SetPolicy(_app, PolicyCatalog.McpMaxRows, "200");
+        var ids = Enumerable.Range(0, 200).Select(i => 900_000_000_000L + i).ToArray();
+        Db(_app, db => db.Set<Notification>().AddRange(ids.Select(id => new Notification
+        {
+            Id = id, UserId = UserId, Kind = NotificationKinds.TaskAssigned, TitleSnapshot = "虛構任務", Link = "", CreatedTime = _base,
+        })));
+
+        Ok(await Mark(ids)).GetProperty("data").GetProperty("marked").GetInt32().Should().Be(200);
+
+        AuditOf("mcp.markNotificationsRead").Should().ContainSingle().Which.SummaryJson
+            .Should().Contain($"\"notificationIds\":[{string.Join(",", ids)}]");
+    }
+
+    [Fact]
     public async Task Mark_AsHighRisk_PreviewThenConfirm_TargetChangeInvalidates()
     {
         SetPolicy(_app, PolicyCatalog.McpHighRiskTools, "mark_notifications_read,delete_record,approve,reject");
