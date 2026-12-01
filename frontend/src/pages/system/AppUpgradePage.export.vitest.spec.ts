@@ -38,6 +38,7 @@ describe('AppUpgradePage 匯出的補值清單 (#128)', () => {
     api.getAppExportWarnings.mockResolvedValue({
       warnings: ['a', 'b', 'c'],
       nameFills: [{ kind: 'Report', names: ['Phân bố'] }, { kind: 'Field', names: ['文件 / Ghi chú', '文件 / Mã'] }],
+      otherWarnings: [],
     });
     mounted = await mountUpgradePage(AppUpgradePage, 'crm');
   });
@@ -63,10 +64,30 @@ describe('AppUpgradePage 匯出的補值清單 (#128)', () => {
     expect(find('export-fill-dialog')).toBeNull();
   });
 
-  it('有其他警告但沒有補值：不跳對話框', async () => {
-    api.getAppExportWarnings.mockResolvedValue({ warnings: ['略過一個設定'], nameFills: [] });
+  it('只有其他警告（略過的設定等）：同一個對話框列出，不寫補值的說明（#191）', async () => {
+    api.getAppExportWarnings.mockResolvedValue({ warnings: ['略過一個設定', '另一個設定'], nameFills: [], otherWarnings: ['略過一個設定', '另一個設定'] });
     await download();
-    expect(find('export-fill-dialog')).toBeNull();
+    expect(findAll('export-other-warning').map((n) => n.textContent!.trim())).toEqual(['略過一個設定', '另一個設定']);
+    const text = find('export-fill-dialog')!.textContent!;
+    expect(text).toContain('匯出警告');
+    expect(text).not.toContain('匯出時補了繁體中文的名稱');
+    expect(text).not.toContain('下列名稱沒有繁體中文');
+    expect(findAll('export-fill-group')).toEqual([]);
+
+    find('export-fill-close')!.click();
+    await vi.waitFor(() => expect(find('export-fill-dialog')).toBeNull());
+  });
+
+  it('補值名稱與其他警告分開列（#191）', async () => {
+    api.getAppExportWarnings.mockResolvedValue({
+      warnings: ['略過一個設定', '補值警告'], nameFills: [{ kind: 'Report', names: ['Phân bố'] }], otherWarnings: ['略過一個設定'],
+    });
+    await download();
+    const text = find('export-fill-dialog')!.textContent!;
+    expect(text).toContain('下列名稱沒有繁體中文');
+    expect(text).toContain('其他匯出警告（1）');
+    expect(findAll('export-fill-name').map((n) => n.textContent!.trim())).toEqual(['Phân bố']);
+    expect(findAll('export-other-warning').map((n) => n.textContent!.trim())).toEqual(['略過一個設定']);
   });
 
   it('清單取不到：檔案照樣下載，提示取不到清單', async () => {
@@ -75,6 +96,6 @@ describe('AppUpgradePage 匯出的補值清單 (#128)', () => {
     await download();
     expect(clicked).toEqual(['crm.app.json']);
     expect(find('export-fill-dialog')).toBeNull();
-    expect(notify.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: '檔案已下載，但取不到補值清單：伺服器忙線' })]]);
+    expect(notify.mock.calls).toEqual([[expect.objectContaining({ type: 'warning', message: '檔案已下載，但取不到匯出警告：伺服器忙線' })]]);
   });
 });

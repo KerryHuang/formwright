@@ -144,6 +144,24 @@ public sealed class AppExportNameFillApiTests : IDisposable
     }
 
     [Fact]
+    public async Task OtherWarnings_ListEverythingButTheNameFills()
+    {
+        await OpenAsync();
+        await VietnameseOnlyNamesAsync();
+        // 報表分組用到的欄位停用：報表匯不出（略過的設定），同時還有越南文欄位名稱要補值
+        var status = _rig.Db(db => db.Set<Field>().AsEnumerable().Single(f => f.LabelI18n.Resolve("zh-TW") == "狀態").Id);
+        (await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{status}/status", new { status = "Inactive" })).EnsureSuccessStatusCode();
+
+        var list = await JsonOf(await _rig.Admin.GetAsync($"{Apps}/{AppId}/export/warnings"));
+
+        var all = list.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
+        var others = list.GetProperty("otherWarnings").EnumerateArray().Select(w => w.GetString()!).ToList();
+        others.Should().Contain(w => w.Contains("Phân bố trạng thái") && w.Contains("未匯出"));
+        others.Should().NotContain(w => w.Contains("缺繁體中文"));
+        all.Should().BeEquivalentTo(others.Append("以下欄位名稱缺繁體中文，匯出的積木包已用其他語系的文字補上：文件 / Ghi chú"));
+    }
+
+    [Fact]
     public async Task CompleteTraditionalChinese_NoNameWarnings()
     {
         await OpenAsync();

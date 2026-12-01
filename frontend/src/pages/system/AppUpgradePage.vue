@@ -216,6 +216,11 @@ async function apply() {
 
 const downloading = ref(false);
 const nameFills = ref<ExportNameFillGroup[]>([]);
+const otherWarnings = ref<string[]>([]);
+function closeExportWarnings() {
+  nameFills.value = [];
+  otherWarnings.value = [];
+}
 async function download() {
   downloading.value = true;
   try {
@@ -226,7 +231,7 @@ async function download() {
     a.download = fileName;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    if (warningCount > 0) await showNameFills();
+    if (warningCount > 0) await showExportWarnings();
   } catch (e) {
     $q.notify({ type: 'negative', message: (e as ApiError).message });
   } finally {
@@ -235,9 +240,9 @@ async function download() {
 }
 
 // 檔案已經下載：清單取不到只提示，不當成匯出失敗
-async function showNameFills() {
+async function showExportWarnings() {
   try {
-    nameFills.value = (await dynamicApi.getAppExportWarnings(key)).nameFills;
+    ({ nameFills: nameFills.value, otherWarnings: otherWarnings.value } = await dynamicApi.getAppExportWarnings(key));
   } catch (e) {
     $q.notify({ type: 'warning', message: t('apps.exportFill.loadFailed', { message: (e as ApiError).message }) });
   }
@@ -404,7 +409,7 @@ const viewing = ref<{ title: string; value: string } | null>(null);
         </q-card>
       </q-dialog>
 
-      <ExportNameFillDialog :groups="nameFills" @close="nameFills = []" />
+      <ExportNameFillDialog :groups="nameFills" :others="otherWarnings" @close="closeExportWarnings" />
 
       <q-dialog :model-value="!!viewing" @update:model-value="viewing = null">
         <q-card class="upgrade-dialog">

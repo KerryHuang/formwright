@@ -345,7 +345,7 @@ const withNulls = (d: Department): Department => ({ ...d, parentId: d.parentId ?
 
 /** 匯出時缺繁中而補值的名稱，依種類分組；kind 對應 ui.json 的 apps.exportFill.kind。 */
 export interface ExportNameFillGroup { kind: string; names: string[] }
-export interface AppExportWarnings { warnings: string[]; nameFills: ExportNameFillGroup[] }
+export interface AppExportWarnings { warnings: string[]; nameFills: ExportNameFillGroup[]; otherWarnings: string[] }
 
 /** PATCH modules/{key} 的主體：沒帶的鍵不改，null 代表清除。 */
 export interface ModulePatch {

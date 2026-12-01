@@ -108,8 +108,12 @@ public class PreviewOpenAppHandler(AppOpenPlanner planner) : IRequestHandler<Pre
 /// <summary>匯出結果：檔案本身保持乾淨。下載回應只在標頭放警告筆數，完整內容由控制器的 export/warnings 端點回（<see cref="AppExportWarnings"/>）。</summary>
 public record AppExportResult(ExportFile File, AppExportWarnings Notes);
 
-/// <summary><see cref="Warnings"/> 是全部警告（表達不了而略過的項目、補值的名稱）；<see cref="NameFills"/> 是補了繁中的名稱依種類分組。</summary>
-public record AppExportWarnings(IReadOnlyList<string> Warnings, IReadOnlyList<AppExportNameFill.Group> NameFills);
+/// <summary>
+/// <see cref="Warnings"/> 是全部警告（表達不了而略過的項目、補值的名稱）；<see cref="NameFills"/> 是補了繁中的名稱依種類分組；
+/// <see cref="OtherWarnings"/> 是補值以外的警告，畫面和分組清單分開列（#191）。
+/// </summary>
+public record AppExportWarnings(
+    IReadOnlyList<string> Warnings, IReadOnlyList<AppExportNameFill.Group> NameFills, IReadOnlyList<string> OtherWarnings);
 
 /// <summary>由目前的成員模組重新產生套件檔；成功時 Data 是 AppExportResult。</summary>
 public record ExportAppRequest(string Key) : IRequest<ServiceResult>, IDesignerRequest, ISystemAdminRequest
@@ -123,10 +127,11 @@ public class ExportAppHandler(IAppRepository apps, AppExporter exporter) : IRequ
     {
         var app = await apps.GetByKeyAsync(request.Key, ct);
         if (app is null) return ServiceResult.NotFound(AppMessages.NotFound);
-        var exported = exporter.FillNames(await exporter.ExportAsync(app, ct));
+        var raw = await exporter.ExportAsync(app, ct);
+        var exported = exporter.FillNames(raw);
         if (exported.Errors.Count > 0) return ServiceResult.ConflictWith(exported.Errors[0], new { errors = exported.Errors });
         return ServiceResult.Success(new AppExportResult(new ExportFile(
             $"{app.Key}.app.json", "application/json", JsonSerializer.SerializeToUtf8Bytes(exported.Package, TemplateJson.Options)),
-            new AppExportWarnings(exported.Warnings, exported.NameFills)));
+            new AppExportWarnings(exported.Warnings, exported.NameFills, raw.Warnings)));
     }
 }
