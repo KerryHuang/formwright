@@ -17,6 +17,9 @@ public interface IMailOutboxRepository
     Task<bool> TryCompleteAsync(long id, string claimedBy, MailOutboxStatus status, DateTime nextAttemptUtc, string? error, DateTime? sentUtc,
         string? previewBody, CancellationToken ct);
 
+    /// <summary>最後一封寄成功的時間；沒有寄成功過回 null。<c>channel.accountMail</c> 事件判斷失敗訊號是不是過期用。</summary>
+    Task<DateTime?> LastSentUtcAsync(CancellationToken ct);
+
     /// <summary>把這個帳號還沒寄（pending、sending）的指定種類信標 skipped 並記原因代碼；回傳筆數。</summary>
     Task<int> SkipUnsentAsync(string userId, IReadOnlyCollection<string> kinds, string reason, CancellationToken ct);
 

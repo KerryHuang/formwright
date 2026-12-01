@@ -152,6 +152,7 @@ public class AccountMailTests
         row.Status.Should().Be(MailOutboxStatus.Failed);
         row.Attempts.Should().Be(5);
         row.LastError.Should().Be("auth:535");
+        await FlushIncidents(app);
         var incident = await Incident(app, CompleteMailHandler.ChannelFingerprint);
         incident.Source.Should().Be(IncidentSource.Channel);
         incident.Code.Should().Be("channel.accountMail");
@@ -161,6 +162,7 @@ public class AccountMailTests
         mail.Result = null;
         (await SetEmail(app, "sales02", "b@example.com")).EnsureSuccessStatusCode();
         await Dispatch(app);
+        await FlushIncidents(app);
         incident = await Incident(app, CompleteMailHandler.ChannelFingerprint);
         incident.Status.Should().Be(IncidentStatus.Resolved);
         incident.ResolvedReason.Should().Be(IncidentResolvedReason.Recovered);
@@ -582,6 +584,52 @@ public class AccountMailTests
         var rows = await Rows(app);
         rows[0].Status.Should().Be(MailOutboxStatus.Failed);
         rows[1].Status.Should().Be(MailOutboxStatus.Sent);
+    }
+
+    /// <summary>#164：最後一次寄送失敗時維運事件寫不進去，結果照樣記上（不回滾），事件留在收件匣下一輪再寫。</summary>
+    [Fact]
+    public async Task IncidentWriteFails_FinalFailureStillRecorded_IncidentRetried()
+    {
+        var mail = new FakeMailSender { Result = _ => new MailSendResult(false, MailSendResult.Auth, 535) };
+        using var app = App(mail);
+        await ConfigureMail(app);
+        (await SetEmail(app, "sales01", "a@example.com")).EnsureSuccessStatusCode();
+        await Db(app, db => db.Set<MailOutbox>().ExecuteUpdateAsync(u => u.SetProperty(m => m.Attempts, AlertLimits.MaxAttempts - 1)));
+        await FailIncidentWrites(app, "INSERT");
+
+        await Dispatch(app);
+        await FlushIncidents(app);
+
+        var row = (await Rows(app)).Single();
+        row.Status.Should().Be(MailOutboxStatus.Failed);
+        row.LastError.Should().Be("auth:535");
+        await RestoreIncidentWrites(app);
+        await FlushIncidents(app);
+        (await Incident(app, CompleteMailHandler.ChannelFingerprint)).Status.Should().Be(IncidentStatus.Open);
+    }
+
+    /// <summary>#164：寄成功但結案事件寫不進去時，信記 sent、不會重寄。</summary>
+    [Fact]
+    public async Task IncidentWriteFails_SentMailStaysSent_NotResent()
+    {
+        var mail = new FakeMailSender { Result = _ => new MailSendResult(false, MailSendResult.Auth, 535) };
+        using var app = App(mail);
+        await ConfigureMail(app);
+        (await SetEmail(app, "sales01", "a@example.com")).EnsureSuccessStatusCode();
+        await Db(app, db => db.Set<MailOutbox>().ExecuteUpdateAsync(u => u.SetProperty(m => m.Attempts, AlertLimits.MaxAttempts - 1)));
+        await Dispatch(app);
+        await FlushIncidents(app);
+        await FailIncidentWrites(app, "UPDATE");
+        mail.Result = null;
+        (await SetEmail(app, "sales02", "b@example.com")).EnsureSuccessStatusCode();
+
+        await Dispatch(app);
+        await FlushIncidents(app);
+        app.Time.Advance(AlertLimits.ClaimTimeout + TimeSpan.FromMinutes(1));
+        await Dispatch(app);
+
+        (await Rows(app))[1].Status.Should().Be(MailOutboxStatus.Sent);
+        mail.Calls.Should().HaveCount(2, "寄成功的那封不重寄");
     }
 
     [Fact]

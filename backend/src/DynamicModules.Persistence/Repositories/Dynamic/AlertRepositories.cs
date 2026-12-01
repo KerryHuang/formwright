@@ -21,7 +21,7 @@ public class AlertChannelRepository(DynamicDbContext db) : IAlertChannelReposito
 
     public Task RecordSuccessAsync(string kind, DateTime nowUtc, CancellationToken ct) =>
         Channels.Where(c => c.Kind == kind).ExecuteUpdateAsync(s => s
-            .SetProperty(c => c.LastSuccessUtc, nowUtc)
+            .SetProperty(c => c.LastSuccessUtc, c => c.LastSuccessUtc > nowUtc ? c.LastSuccessUtc : nowUtc)
             .SetProperty(c => c.ConsecutiveFailures, 0), ct);
 
     public Task RecordFailureAsync(string kind, DateTime nowUtc, string error, CancellationToken ct) =>

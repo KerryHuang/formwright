@@ -250,7 +250,7 @@ public sealed record CompleteMailRequest(long Id, string ClaimedBy, int Attempts
     : IRequest<ServiceResult>, ITransactionalRequest;
 
 public sealed class CompleteMailHandler(
-    IMailOutboxRepository outbox, IncidentRecorder recorder, IOpsEnvironment env, IUnitOfWork uow, TimeProvider time,
+    IMailOutboxRepository outbox, IIncidentInbox incidents, AfterCommitActions afterCommit, IOpsEnvironment env, TimeProvider time,
     ILogger<CompleteMailHandler> logger) : IRequestHandler<CompleteMailRequest, ServiceResult>
 {
     public const string ChannelCode = "channel.accountMail";
@@ -269,13 +269,13 @@ public sealed class CompleteMailHandler(
             logger.LogWarning("帳號信 {OutboxId} 的領取已過期或已被取消，結果沒記上", r.Id);
             return ServiceResult.Success(false);
         }
-        if (r.Result.Ok) await recorder.RecordAsync(Signal(now, r.Result, env.Version) with { Recovered = true }, ct);
-        else if (final)
+        if (final) logger.LogWarning("帳號信 {OutboxId} 第 {Attempts} 次仍寄不出去（{Error}），標失敗", r.Id, r.Attempts, r.Result.Describe());
+        if (r.Result.Ok || final)
         {
-            logger.LogWarning("帳號信 {OutboxId} 第 {Attempts} 次仍寄不出去（{Error}），標失敗", r.Id, r.Attempts, r.Result.Describe());
-            await recorder.RecordAsync(Signal(now, r.Result, env.Version), ct);
+            // 事件提交後交收件匣另外寫：維運寫入失敗時不能回滾這次寄送結果，否則同一封信會重寄
+            var signal = Signal(now, r.Result, env.Version) with { Recovered = r.Result.Ok };
+            afterCommit.Add("帳號信寄送結果事件", () => incidents.Post(signal));
         }
-        await uow.CommitAsync(ct);
         return ServiceResult.Success(true);
     }
 
