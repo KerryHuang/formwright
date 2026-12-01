@@ -416,6 +416,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 | get_task | 任務與留言 | taskId | 任務內容、留言（附件只給中繼資料） |
 | list_approval_tasks | 我的簽核匣 | box（待我簽／我送出的…）、moduleKey、日期範圍、page | 待簽項目、關卡、期限 |
 | get_record_approval | 一筆記錄的簽核狀態與歷程 | recordId | 目前關卡、簽核人、歷程 |
+| list_notifications | 我的任務與簽核通知（#82，[通知工具設計](2026-12-01-mcp-notifications-design.md)） | unreadOnly（預設 true）、page、pageSize | 通知 id、種類、時間、已讀、標題、目標任務或記錄 |
 
 - **篩選**：filter 沿用列表的條件樹 JSON（`ConditionParser`、`ConditionUsage.ListFilter`）。describe_module 回傳這個語法的說明與一個範例。驗證錯誤原樣回給模型。
 - **篩選欄位**：條件樹的 `field` 是欄位的數字 id（describe_module 給），只能用可篩選的欄位；排序用欄位 key。
@@ -431,7 +432,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - create_task、update_task（狀態、負責人、到期日；不開放標題與描述）、add_task_comment（文字，不含附件上傳）。`create_task` 一個工具涵蓋三種建法：個人任務、記錄任務（帶 `recordId`）、子任務（帶 `parentTaskId`），兩者同時帶回 `invalid_arguments`。
 - submit_approval：預覽是 `previewOnly: true` 的那一次呼叫（只回預覽，不寫入；不需要 rowVersion），不是每次送簽都先預覽；沒帶 `previewOnly` 就直接送簽。預覽不是高風險確認。
 - withdraw_approval（撤回）。
-- `mark_notifications_read` 不做（D6，票 #82）：mcp1 沒有列出通知的唯讀工具，AI 只能「全部標已讀」，使用者回到畫面就看不到哪些沒處理；等有唯讀工具時一起做。
+- mark_notifications_read（#82，使用者 2026-12-01 要求處理）：只標指定 id；唯讀工具 `list_notifications` 同時加入（§7.1）。mcp2a 當時沒做（D6）是因為沒有列出通知的唯讀工具。細節見[通知工具設計](2026-12-01-mcp-notifications-design.md)。
 - 每個寫入工具的 `idempotencyKey` 必填，接到 `IOperationContext.ClientKey`，由 `IdempotencyBehavior` 接手。原本只有記錄寫入，mcp2a 把任務與留言也納入（新 marker `IIdempotentRequest`）；附件留言（畫面專用，MCP 不收附件）放行，不做請求層冪等。MCP 通道的請求雜湊加通道後綴，畫面送出的 key 被 AI 以相同內容重送時回 `idempotency_key_reused`，不會回放畫面通道的結果。
 - 寫入迴圈偵測：同一權杖在時間窗內反覆修改同一筆記錄，見 §7.3 與 §20 C3。
 
@@ -475,7 +476,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 
 - D1（被遮欄位 AI 不能寫，當成看不到）、D7（記錄歷程這段先不標「經 AI」，票 #81）：使用者裁決（2026-11-21）。#81 已於 2026-12-01 補上，見[歷程標示經 AI](2026-12-01-history-ai-source-design.md)。
 - D8（被擋、失敗、取消都計入每日名額）：使用者裁決（2026-11-21）。
-- D6（不做 `mark_notifications_read`，票 #82）：使用者裁決。
+- D6（mcp2a 不做 `mark_notifications_read`，票 #82）：使用者裁決；使用者 2026-12-01 要求處理，已隨 `list_notifications` 加入（[通知工具設計](2026-12-01-mcp-notifications-design.md)）。
 - D2（被遮的必填欄位 AI 建立時不擋）、D3（`update_record` 不收 `_delete`）、D4（迴圈處理方式）、D5（迴圈時間窗用新政策）、D9（四個子段一起上線）：顧問拍板，待使用者確認。
 - 寫入範圍必須連同讀取（§5.2）：顧問拍板，待使用者確認（2026-11-21）。
 - 迴圈事件歸安全類、來源維持客戶設定（第 4 批審查 S1）；權杖卡片顯示權杖 id（M1）：主控裁決，待使用者確認（2026-11-21）。
@@ -527,7 +528,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - 檢查規則若引用被遮欄位，AI 仍可以藉「改別的欄位後有沒有被擋」試探被遮欄位的值（畫面上看不到隱藏欄位的使用者也是同樣語意，不擋）。檢查訊息裡的 `{value}`、`{limit}` 直接帶出數字的部分已處理（#87，commit d08729cf）：MCP 通道上，彙總用到的欄位（加總對象、條件、組鍵）有任一看不到時 `{value}` 顯示「…」；上限讀自看不到的欄位（本筆的上限欄位、參照欄位、被參照記錄的上限欄位）時 `{limit}` 顯示「…」。「看不到」沿用權限解析（`Common/Security` 的 `ApprovalHiddenFields`，含「不提供給 AI」與依賴它的公式、彙總，也含群組隱藏欄位；檢查掛在明細模組時比照 `AuthorizeDetailAsync`，動作軸與 Pricing 取表頭、欄位例外取明細，#89；與讀明細共用 `PermissionResolver.ResolveDetail`，有加總對象或條件的明細彙總一律當看不到，檢查訊息不露得比讀取時多，#96），讀不到權限輸入一律不給；同一次求值內各違規組共用一次判斷。#85 起畫面通道也套用：群組隱藏的欄位（與依賴它的公式、彙總）同樣顯示「…」，只是不含「不提供給 AI」；畫面通道的系統管理員照看得到數字。
 - 被遮的必填欄位在 AI 建立時不檢查（D2）。
 - 記錄歷程 2026-12-01 起標「經 AI」（#81）；之前 AI 改過的歷程不補標，要到稽核頁用來源管道「MCP」查。
-- 留言不收附件；不做 `mark_notifications_read`（D6，票 #82）。
+- 留言不收附件。
 - mcp2b 的伏筆：`McpWriteAuditBehavior` 遇到 `IMcpConfirmedRequest` 會丟例外。C7 允許管理員把刪除移出高風險清單、改成一般寫入，到時要決定是讓確認請求在「不要求確認」時改走寫入稽核，還是另做一個不帶確認的請求。→ mcp2b 的解法：刪除與簽核不實作 `IMcpConfirmedRequest`，確認碼改在寫入稽核裡驗，見 §7.4。
 
 ### 7.4 mcp2b 實作回填
@@ -927,7 +928,7 @@ mcp1 分兩小段（主控判斷 T11）。只有 mcp1a 有 migration。mcp1b 是
 | `mcp.tokenMaxPerUser` | 每人同時有效的權杖數 | 10 | S | 1–50 |
 | `mcp.callsPerMinute` | 每把權杖每分鐘呼叫上限 | 60 | S | 1–600 |
 | `mcp.callsPerDay` | 每把權杖每日呼叫上限 | 5000 | S | 100–100000 |
-| `mcp.maxRows` | 單次回傳筆數上限 | 50 | S | 1–200 |
+| `mcp.maxRows` | 單次回傳筆數上限（也是一次最多標記已讀的通知數，#82） | 50 | S | 1–200 |
 | `mcp.confirmTtlSeconds` | 確認碼有效時間（秒） | 300 | S | 60–1800 |
 
 - 預設效期大於最長效期時，取用時以最長效期為準，政策頁在該列顯示提示。政策登記目前沒有跨項驗證，所以不擋存檔（主控判斷 T15）。
@@ -1038,7 +1039,7 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 | `mcp.tokenMaxPerUser` | 每人權杖數 | 10 | S | 1–50 | mcp1a |
 | `mcp.callsPerMinute` | 每分鐘呼叫上限 | 60 | S | 1–600 | mcp1a |
 | `mcp.callsPerDay` | 每日呼叫上限 | 5000 | S | 100–100000 | mcp1a |
-| `mcp.maxRows` | 單次回傳筆數 | 50 | S | 1–200 | mcp1a |
+| `mcp.maxRows` | 單次回傳筆數（也是一次最多標記已讀的通知數，#82） | 50 | S | 1–200 | mcp1a |
 | `mcp.confirmTtlSeconds` | 確認碼有效時間 | 300 | S | 60–1800 | mcp1a |
 | `mcp.highRiskTools` | 高風險工具清單（多選代碼） | 刪除記錄、簽核同意、簽核退回，加上地板項目 | S | 只能選寫入類工具；地板項目移不出（依 C7 使用者裁決（2026-11-12）） | mcp2b |
 | `mcp.highRiskWithoutElicitation` | client 不支援 elicitation 時：退回確認碼（`code`）或拒絕高風險工具（`reject`） | `code` | S | 兩個選項 | mcp2b（主控裁決，待使用者確認） |
