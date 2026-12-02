@@ -23,6 +23,9 @@ public sealed class DetailRowChange(Record? record, IReadOnlyDictionary<string, 
     public Record? Record { get; internal set; } = record;
     public IReadOnlyDictionary<string, JsonElement?>? Before { get; } = before;
     public Dictionary<string, JsonElement?>? After { get; } = after;
+
+    /// <summary>履約欄位的人工輸入（欄位 Id → 輸入值，s2e §4.4）：和保存值不同才有；寫入後交給 <see cref="TraceService.TraceTotalInputs"/>。</summary>
+    public Dictionary<long, decimal>? TraceInputs { get; init; }
 }
 
 /// <summary>一個啟用中的明細模組：Existing 是寫入前資料庫裡這張表頭的未刪除列，Changes 是這次請求的變更（依請求順序）。</summary>
@@ -44,7 +47,8 @@ public sealed class DetailPlan
 public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
-    RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick)
+    RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
+    TraceService.TraceTotalInputs traceInputs)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -202,8 +206,37 @@ public class DetailWriter(
             mirrors ? row.SystemKeys : null);
         CopiedHidden.MaskErrors(rowErrors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
-        set.Changes.Add(new DetailRowChange(record, previous, values));
+        set.Changes.Add(new DetailRowChange(record, previous, values)
+        {
+            TraceInputs = TraceInputsOf(set.Child, input, previous, set.Permissions, userIds)
+        });
         return false;
+    }
+
+    /// <summary>
+    /// 履約欄位的人工輸入（s2e §4.4「人工輸入的寫入路徑」第 1、2 點）：只豁免 Config.ReadOnly——權限不可寫、規則唯讀、生命週期鎖照舊忽略；
+    /// 送來的值和保存值相等（同位數比較，沒有值當 0）或沒送都不算輸入。值本身照唯讀保留舊值，由履約階段決定基準量。
+    /// </summary>
+    private Dictionary<long, decimal>? TraceInputsOf(
+        Module child, IReadOnlyDictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
+        EffectivePermissions perms, IReadOnlySet<string> userIds)
+    {
+        Dictionary<long, decimal>? result = null;
+        RuleOutcome? rules = null;
+        foreach (var f in child.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && f.Config.TraceTotal is not null))
+        {
+            if (!input.TryGetValue(f.Key, out var raw) || !perms.CanWrite(f) || perms.Frozen.ContainsKey(f.Id)) continue;
+            if (previous is not null && (rules ??= RuleEngine.Evaluate(child, previous, previous, registry, userIds, time.Today)).ReadOnlyFieldIds.Contains(f.Id)) continue;
+            decimal value;
+            if (raw is null || raw.Value.ValueKind == JsonValueKind.Null) value = 0;
+            else if (raw.Value.ValueKind == JsonValueKind.Number) value = raw.Value.GetDecimal();
+            else if (raw.Value.ValueKind == JsonValueKind.String && decimal.TryParse(raw.Value.GetString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var parsed)) value = parsed;
+            else continue;
+            var saved = previous is null ? 0 : ConversionService.ConversionLedger.NumberOf(previous, f.Key) ?? 0;
+            if (value == saved) continue;
+            (result ??= [])[f.Id] = value;
+        }
+        return result;
     }
 
     /// <summary>資料庫裡沒被這次請求修改或刪除的列，加上這次新增與修改後的列（決策 4 第 4 步）。</summary>
@@ -262,6 +295,7 @@ public class DetailWriter(
                     change.Record = record;
                 }
                 else history.Updated(record, set.Child, change.Before, values);
+                foreach (var (fieldId, input) in change.TraceInputs ?? []) traceInputs.Add(record, fieldId, input);
             }
     }
 

@@ -1,0 +1,200 @@
+using System.Net;
+using System.Net.Http.Json;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.TraceTotalRig;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 履約欄位核心（s2e 設計 §4.4；驗收 T-A6、T-A7、T-A8、T-A9(4)、T-A10 的模組層、T-A14(6)）。夾具見 <see cref="TraceTotalRig"/>：
+/// got（可手記，max = qty）由過帳的來源明細計入；done（不能手記，min = got）由作業計入。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class TraceTotalTests : IClassFixture<TestApp>
+{
+    private readonly TraceTotalRig _rig;
+
+    public TraceTotalTests(TestApp app) => _rig = new TraceTotalRig(app);
+
+    private static Dictionary<string, object?> V(string key, object? value) => new() { [key] = value };
+
+    [Fact]
+    public async Task Recalc_HeaderPostVoidDelete_FollowsSourceState()   // T-A6(1)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        var ship = await _rig.ShipOkAsync(r, r.Draft, (t.Lines[0], 4));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got) ?? 0).Should().Be(0);   // 草稿不計入
+
+        await OkAsync(await _rig.SetAsync(ship, V(r.ShipStatus, $"opt_{r.Posted}")));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(4);
+
+        await OkAsync(await _rig.SetAsync(ship, V(r.ShipStatus, $"opt_{r.Void}")));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(0);
+
+        var other = await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 3));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(3);
+        var rv = Rv(await _rig.GetAsync(other));
+        await OkAsync(await _rig.Admin.DeleteAsync($"{ApiTestKit.Base}/records/{other}?rowVersion={rv}"));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Recalc_RetargetAndQtyInOneRequest_BothRowsCorrect()   // T-A6(2)(3)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10, 10);
+        var ship = await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 4));
+        var lineId = (await _rig.GetAsync(ship)).GetProperty("details").GetProperty(r.ShipLine)[0].GetProperty("id").GetInt64();
+        await OkAsync(await _rig.SetLinesAsync(ship, r.ShipLine, (lineId, new Dictionary<string, object?> { [r.ShipTrace] = t.Lines[1], [r.ShipQty] = 5 })));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(0);
+        (await _rig.SavedAsync(r, t.Id, t.Lines[1], r.Got)).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Recalc_SavedValueWrong_JudgedFromSourcesAndFixed()   // T-A6(5)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 4));
+        _rig.Db(db =>
+        {
+            var row = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(x => x.Id == t.Lines[0]);
+            row.ValuesJson = row.ValuesJson.Replace($"\"{r.Got}\":4", $"\"{r.Got}\":9");
+        });
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(9);
+        // 存的 9 不參與判斷：再出 6（合計 10）不超過上限，寫回後被修正
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 6));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Manual_NoneField_Rejected()   // T-A7(1)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        var body = await StatusBodyAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Done, 3))), HttpStatusCode.BadRequest);
+        body.Should().Contain("由系統依下游單據計算");
+    }
+
+    [Fact]
+    public async Task Manual_Baseline_RecordedAndBelowSourcesRejected()   // T-A7(2)(5)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 6))));
+        _rig.Baseline(t.Lines[0], r.GotId).Should().Be(6);
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(6);
+
+        // 原值送回（位數不同）不算輸入
+        await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], new Dictionary<string, object?> { [r.Got] = 6.000m, [r.Qty] = 10 })));
+
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 2));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(8);
+        var body = await StatusBodyAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 1))), HttpStatusCode.BadRequest);
+        body.Should().Contain("不能小於下游單據已記的 2");
+        await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 3))));
+        _rig.Baseline(t.Lines[0], r.GotId).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Max_IncreaseOverQtyOrQtyBelowValue_Conflict()   // T-A8(1)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 10));
+        var res = await _rig.ShipAsync(r, r.Posted, (t.Lines[0], 1));
+        (await ConversionQuantityRig.ConflictAsync(res, null)).Should().Be("超過上限：T 第 1 列的欄位會是 11，上限 10");
+
+        var t2 = await _rig.TargetAsync(r, 10);
+        await OkAsync(await _rig.SetLinesAsync(t2.Id, r.TgtLine, (t2.Lines[0], V(r.Got, 6))));
+        (await ConversionQuantityRig.ConflictAsync(await _rig.SetLinesAsync(t2.Id, r.TgtLine, (t2.Lines[0], V(r.Qty, 5))), null))
+            .Should().Be("超過上限：T 第 1 列的欄位會是 6，上限 5");
+        await OkAsync(await _rig.SetLinesAsync(t2.Id, r.TgtLine, (t2.Lines[0], V(r.Qty, 6))));
+    }
+
+    [Fact]
+    public async Task Min_OnlyCrossingBlocks()   // T-A8(3)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 20);
+        var job = (await ApiTestKit.JsonOf(await _rig.JobAsync(r, t.Lines[0], 10))).GetProperty("id").GetInt64();
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Done)).Should().Be(10);
+        await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 10))));
+        // 寫入前 10 ≥ 10、寫入後 0 < 10 → 擋
+        (await ConversionQuantityRig.ConflictAsync(await _rig.SetAsync(job, V(r.JobAmount, 0)), null))
+            .Should().Be("低於下限：T 第 1 列的欄位會是 0，不能低於欄位 10");
+        // 下限增加到超過 F：放行
+        await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 15))));
+        // 已低於下限再減少、增加但仍低於：放行
+        await OkAsync(await _rig.SetAsync(job, V(r.JobAmount, 9)));
+        await OkAsync(await _rig.SetAsync(job, V(r.JobAmount, 12)));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Done)).Should().Be(12);
+    }
+
+    [Fact]
+    public async Task Bound_MessageHiddenWhenFieldNotVisible()   // T-A8(4)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 10));
+        _rig.Db(db =>
+        {
+            var f = db.Set<Field>().Single(x => x.Id == r.GotId);
+            f.VisibilityRestricted = true;
+        });
+        var res = await _rig.ShipAsync(r, r.Posted, (t.Lines[0], 1));
+        // 管理員看得到全部欄位：仍是完整訊息；一般業務群組看不到受限欄位 → 無權版本
+        var sales = _rig.App.AsUser("sales01");
+        var draft = await _rig.ShipOkAsync(r, r.Draft, (t.Lines[0], 1));
+        var res2 = await _rig.SetAsync(draft, V(r.ShipStatus, $"opt_{r.Posted}"), sales);
+        (await ConversionQuantityRig.ConflictAsync(res2, null)).Should().Be("超過來源單據明細的上下限（你無權檢視該單據）");
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Dependency_BrokenSource_ConflictsOnlyTouchingWrites()   // T-A9(4)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        _rig.Db(db => db.Set<TraceTotalSource>().Single(s => s.Id == r.S1).SumFieldId = 999999);
+        (await ConversionQuantityRig.ConflictAsync(await _rig.ShipAsync(r, r.Posted, (t.Lines[0], 1)), null))
+            .Should().StartWith("履約計算的設定已失效");
+        // 沒碰到任何來源或目標的寫入照常
+        await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtTitle, "T2")));
+    }
+
+    [Fact]
+    public async Task TargetClosed_ChecksButDoesNotWriteBack_RecomputeRestores()   // T-A10（模組層）
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        var first = await _rig.ShipOkAsync(r, r.Draft, (t.Lines[0], 10));
+        var second = await _rig.ShipOkAsync(r, r.Draft, (t.Lines[0], 1));
+        _rig.Db(db => db.Set<Module>().Single(m => m.Id == r.TgtLineModuleId).Status = ModuleStatus.Closed);
+        await OkAsync(await _rig.SetAsync(first, V(r.ShipStatus, $"opt_{r.Posted}")));
+        (await ConversionQuantityRig.ConflictAsync(await _rig.SetAsync(second, V(r.ShipStatus, $"opt_{r.Posted}")), null)).Should().StartWith("超過上限");
+        _rig.Db(db => db.Set<Module>().Single(m => m.Id == r.TgtLineModuleId).Status = ModuleStatus.Active);
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got) ?? 0).Should().Be(0);   // 關閉期間沒寫回
+
+        using (var scope = _rig.App.Services.CreateScope())
+        {
+            var recompute = scope.ServiceProvider.GetRequiredService<DynamicModules.Application.Dynamic.TraceService.TraceTotalRecompute>();
+            (await recompute.RecomputeModulesAsync([r.TgtLineModuleId], CancellationToken.None)).Should().BeNull();
+        }
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(10);
+    }
+
+    [Fact]
+    public async Task SoftDeletedRow_KeepsBaseline()   // T-A14(6)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10, 5);
+        await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[1], V(r.Got, 2))));
+        await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[1], null)));
+        _rig.Baseline(t.Lines[1], r.GotId).Should().Be(2);
+    }
+}

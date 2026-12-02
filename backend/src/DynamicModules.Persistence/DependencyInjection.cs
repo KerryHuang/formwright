@@ -52,6 +52,7 @@ public static class DependencyInjection
         services.AddScoped<IProgramRepository, ProgramRepository>();
         services.AddScoped<IListViewRepository, ListViewRepository>();
         services.AddScoped<IConversionRepository, ConversionRepository>();
+        services.AddScoped<ITraceTotalRepository, TraceTotalRepository>();
         services.AddScoped<IEventRepository, EventRepository>();
         services.AddScoped<IEventFactRepository, EventFactRepository>();
         services.AddScoped<ICheckRepository, CheckRepository>();

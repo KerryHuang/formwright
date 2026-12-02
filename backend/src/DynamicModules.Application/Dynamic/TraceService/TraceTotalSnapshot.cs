@@ -1,0 +1,124 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.TraceService;
+
+/// <summary>一個被追溯列的一個履約欄位：基準量與各來源（依來源列 Id）合計的寫入前、後值。</summary>
+public sealed record TraceTotalRow(
+    long RowId, Module Module, Field Field, decimal BaseBefore, decimal BaseAfter,
+    IReadOnlyDictionary<long, decimal> SumsBefore, IReadOnlyDictionary<long, decimal> SumsAfter, bool HasInput)
+{
+    public decimal Before => BaseBefore + SumsBefore.Values.Sum();
+    public decimal After => BaseAfter + SumsAfter.Values.Sum();
+}
+
+/// <summary>快照結果：受影響列的前後值；Failure 是人工輸入不合法或依賴失效（整筆回錯）。</summary>
+public sealed record TraceTotalView(IReadOnlyList<TraceTotalRow> Rows, IReadOnlyList<TraceSource> Sources, ServiceResult? Failure)
+{
+    public static readonly TraceTotalView Empty = new([], [], null);
+}
+
+/// <summary>
+/// 請求範圍的履約快照（s2e 設計 §4.4「人工輸入的寫入路徑」第 4、5 點、「判斷用的快照」）：第一次被呼叫時依寫入日誌與
+/// <see cref="TraceTotalInputs"/> 算出受影響列的基準量與來源合計前後值並快取，同一請求內再呼叫回同一份。
+/// <see cref="TraceTotalStage"/> 與轉換數量階段都向它取值，不讀對方寫出的結果，兩者誰先跑結果相同。
+/// </summary>
+public sealed class TraceTotalSnapshot(
+    IWriteJournal journal, IUnitOfWork uow, ITraceTotalRepository repo, IModuleRepository modules,
+    TraceTotalCalculator calculator, TraceTotalInputs inputs, TraceTotalActivity activity)
+{
+    private TraceTotalView? _view;
+    private int _generation = -1;
+
+    public async Task<TraceTotalView> GetAsync(CancellationToken ct)
+    {
+        if (_view is not null && _generation == journal.Generation) return _view;
+        _generation = journal.Generation;
+        return _view = await ComputeAsync(ct);
+    }
+
+    private async Task<TraceTotalView> ComputeAsync(CancellationToken ct)
+    {
+        await uow.CommitAsync(ct);   // 先把本次請求的變更刷進資料庫，來源查詢才看得到（比照轉換數量階段）
+        var merged = JournalView.Merge(journal.Entries).ToDictionary(e => e.RecordId);
+        var typed = inputs.Items.Where(i => i.Record.Id != 0).ToList();
+        var all = await repo.ListSourcesAsync(ct);
+        if (merged.Count == 0 && typed.Count == 0) return TraceTotalView.Empty;
+
+        // 候選模組：有來源的目標模組、有人工輸入的模組、本次寫入碰到而且有履約欄位的模組
+        var moduleIds = all.Select(s => s.TargetModuleId).Concat(typed.Select(i => i.Record.ModuleId)).ToHashSet();
+        foreach (var id in merged.Values.Select(e => e.ModuleId).Distinct())
+            if (!moduleIds.Contains(id) && await modules.GetByIdAsync(id, includeChildren: true, ct) is { } m && TraceFields(m).Count > 0)
+                moduleIds.Add(id);
+        if (moduleIds.Count == 0) return TraceTotalView.Empty;
+
+        var rows = new List<TraceTotalRow>();
+        var used = new List<TraceSource>();
+        HashSet<long>? active = null;
+        foreach (var moduleId in moduleIds.Order())
+        {
+            if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module) continue;
+            var fields = TraceFields(module);
+            if (fields.Count == 0) continue;
+            var affected = merged.Values.Where(e => e.ModuleId == moduleId).Select(e => e.RecordId).ToHashSet();
+            affected.UnionWith(typed.Where(i => i.Record.ModuleId == moduleId).Select(i => i.Record.Id));
+            var sources = new List<TraceSource>();
+            string? broken = null;
+            foreach (var row in all.Where(s => s.TargetModuleId == moduleId))
+            {
+                var (source, reason) = await calculator.ResolveAsync(row, ct);
+                if (source is null)
+                {
+                    // 讀不到依賴：本次寫入碰到它的來源或狀態模組，或碰到目標模組，才算「會重算到」
+                    if (merged.Values.Any(e => e.ModuleId == row.SourceModuleId || e.ModuleId == row.StateModuleId) || affected.Count > 0)
+                        broken ??= reason;
+                    continue;
+                }
+                if (fields.All(f => f.Id != row.TargetFieldId)) { broken ??= $"target field {row.TargetFieldId}"; continue; }
+                sources.Add(source);
+                affected.UnionWith(await calculator.AffectedRowsAsync(source, merged, ct));
+            }
+            if (broken is not null) return new TraceTotalView([], [], TraceTotalMessages.DependencyBroken(broken));
+            if (affected.Count == 0) continue;
+            used.AddRange(sources);
+
+            var ids = affected.Order().ToList();
+            var baselines = (await repo.ListBaselinesAsync(ids, fields.Select(f => f.Id).ToList(), ct))
+                .ToDictionary(b => (b.RecordId, b.FieldId), b => b.Qty);
+            var sums = new Dictionary<long, (Dictionary<long, decimal> Before, Dictionary<long, decimal> After)>();
+            foreach (var s in sources) sums[s.Row.Id] = await calculator.SumsAsync(s, ids, merged, ct);
+
+            foreach (var id in ids)
+                foreach (var field in fields)
+                {
+                    var mine = sources.Where(s => s.Row.TargetFieldId == field.Id).ToList();
+                    var sumsBefore = mine.ToDictionary(s => s.Row.Id, s => sums[s.Row.Id].Before[id]);
+                    var sumsAfter = mine.ToDictionary(s => s.Row.Id, s => sums[s.Row.Id].After[id]);
+                    var baseBefore = baselines.GetValueOrDefault((id, field.Id));
+                    var baseAfter = baseBefore;
+                    var input = typed.LastOrDefault(i => i.Record.Id == id && i.FieldId == field.Id);
+                    var hasInput = input.Record is not null;
+                    if (hasInput)
+                    {
+                        if (!field.Config.TraceTotal!.AllowsBaseline)
+                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.NotManual(field)));
+                        active ??= await activity.ActiveTargetFieldsAsync(all, ct);
+                        if (active.Contains(field.Id))
+                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.Locked(field)));
+                        var sourcesAfter = sumsAfter.Values.Sum();
+                        baseAfter = input.Value - sourcesAfter;
+                        if (baseAfter < 0)
+                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.BelowSources(field, sourcesAfter)));
+                    }
+                    rows.Add(new TraceTotalRow(id, module, field, baseBefore, baseAfter, sumsBefore, sumsAfter, hasInput));
+                }
+        }
+        return new TraceTotalView(rows, used, null);
+    }
+
+    /// <summary>模組裡啟用中的履約欄位。</summary>
+    public static List<Field> TraceFields(Module m) =>
+        m.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && f.Config.TraceTotal is not null).ToList();
+}

@@ -1,0 +1,27 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Domain.Entities.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.TraceService;
+
+/// <summary>履約欄位的訊息（s2e 設計 §4.4、§5.5）；數字一律 invariant 格式、去掉尾零。</summary>
+public static class TraceTotalMessages
+{
+    public static MessageRef NotManual(Field f) => MessageRef.Of(MessageText.TraceTotalNotManual, f.LabelI18n);
+
+    public static MessageRef Locked(Field f) => MessageRef.Of(MessageText.TraceTotalLocked, f.LabelI18n);
+
+    public static MessageRef BelowSources(Field f, decimal sources) =>
+        MessageRef.Of(MessageText.TraceTotalBelowSources, f.LabelI18n, ConversionMessages.Number(sources));
+
+    public static ServiceResult DependencyBroken(string reason) =>
+        ServiceResult.Conflict(MessageRef.Of(MessageText.TraceTotalDependencyBroken, reason));
+
+    public static MessageRef OverMax(string title, string lineNo, Field f, decimal value, decimal limit) =>
+        MessageRef.Of(MessageText.TraceTotalOverMax, title, lineNo, f.LabelI18n, ConversionMessages.Number(value), ConversionMessages.Number(limit));
+
+    public static MessageRef BelowMin(string title, string lineNo, Field f, decimal value, Field bound, decimal lower) =>
+        MessageRef.Of(MessageText.TraceTotalBelowMin, title, lineNo, f.LabelI18n, ConversionMessages.Number(value), bound.LabelI18n, ConversionMessages.Number(lower));
+
+    public static MessageRef BoundHidden => MessageRef.Of(MessageText.TraceTotalBoundHidden);
+}

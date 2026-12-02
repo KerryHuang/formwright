@@ -27,6 +27,9 @@ public interface IWriteJournal
 
     void MarkInputEnd();
 
+    /// <summary>每次 <see cref="Clear"/> 加一：請求範圍的快取（履約快照、人工輸入）據此判斷是不是同一個請求。</summary>
+    int Generation { get; }
+
     /// <summary>由 UnitOfWork 呼叫。</summary>
     void Add(Func<int, JournalEntry> create);
 
@@ -54,6 +57,8 @@ public sealed class WriteJournal : IWriteJournal
 
     public void MarkInputEnd() => InputSeqEnd = _entries.Count;
 
+    public int Generation { get; private set; }
+
     public void Add(Func<int, JournalEntry> create) => _entries.Add(create(_entries.Count + 1));
 
     public void MarkSilent(object trackedRecord) => _silent.Add(trackedRecord);
@@ -67,6 +72,7 @@ public sealed class WriteJournal : IWriteJournal
         _entries.Clear();
         _silent.Clear();
         InputSeqEnd = 0;
+        Generation++;
     }
 }
 

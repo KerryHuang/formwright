@@ -4618,6 +4618,115 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     b.ToTable("Dynamic_TaskViewShare", (string)null);
                 });
 
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.TraceTotalBaseline", b =>
+                {
+                    b.Property<long>("RecordId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("FieldId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("numeric(28,8)");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<DateTime>("UpdatedTimeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("RecordId", "FieldId");
+
+                    b.HasIndex("FieldId");
+
+                    b.ToTable("Dynamic_TraceTotalBaseline", (string)null);
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.TraceTotalSource", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AppId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedTime")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedUserId")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<string>("IntegrationCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<DateTime?>("ModifiedTime")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("ModifiedUserId")
+                        .HasMaxLength(50)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<long>("SourceModuleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("StateModuleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("States")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("StatesJson")
+                        .UseCollation("C");
+
+                    b.Property<string>("StatesMode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<long>("SumFieldId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TargetFieldId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TargetModuleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("TraceFieldId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceModuleId");
+
+                    b.HasIndex("StateModuleId");
+
+                    b.HasIndex("SumFieldId");
+
+                    b.HasIndex("TargetFieldId");
+
+                    b.HasIndex("TargetModuleId");
+
+                    b.HasIndex("TraceFieldId");
+
+                    b.ToTable("Dynamic_TraceTotalSource", (string)null);
+                });
+
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.TrustedDevice", b =>
                 {
                     b.Property<long>("Id")

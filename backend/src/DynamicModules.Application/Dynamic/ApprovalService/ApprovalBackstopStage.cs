@@ -80,7 +80,7 @@ public class ApprovalBackstopStage(
             if (inApproval.Contains(e.RecordId) && e.Kind == JournalKind.Modified)
             {
                 if (deleted) return ServiceResult.Conflict(ApprovalMessages.EventBlocked(e.RecordId));
-                var computed = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Rollup or FieldType.Formula)
+                var computed = module.Blocks.SelectMany(b => b.Fields).Where(f => (f.Type is FieldType.Rollup or FieldType.Formula || f.Config.TraceTotal is not null))
                     .Select(f => f.Key).ToHashSet();
                 if (changed.Any(k => !computed.Contains(k) && !context.IsExempt(e.RecordId, k, Raw(after, k))))
                     return ServiceResult.Conflict(ApprovalMessages.EventBlocked(e.RecordId));
@@ -106,7 +106,8 @@ public class ApprovalBackstopStage(
         return null;
     }
 
-    private static bool IsComputed(Field f) => f.Type is FieldType.Formula or FieldType.Rollup;
+    /// <summary>系統算出的欄位：公式、彙總、履約欄位（s2e §4.4）。</summary>
+    private static bool IsComputed(Field f) => f.Type is FieldType.Formula or FieldType.Rollup || f.Config.TraceTotal is not null;
 
     /// <summary>
     /// 鎖定檢查（見類別說明）。簽核中的記錄已在前面處理，這裡跳過。
@@ -240,7 +241,7 @@ public class ApprovalBackstopStage(
             var before = RecordValueProcessor.Parse(e.BeforeValues!);
             var after = RecordValueProcessor.Parse(e.AfterValues);
             if (!changes.TryGetValue(e.RecordId, out var map)) changes[e.RecordId] = map = [];
-            foreach (var key in module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Rollup or FieldType.Formula).Select(f => f.Key))
+            foreach (var key in module.Blocks.SelectMany(b => b.Fields).Where(f => (f.Type is FieldType.Rollup or FieldType.Formula || f.Config.TraceTotal is not null)).Select(f => f.Key))
             {
                 var (b, a) = (Raw(before, key), Raw(after, key));
                 if (b == a) continue;

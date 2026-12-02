@@ -4096,6 +4096,107 @@ namespace DynamicModules.Persistence.Migrations
                     b.ToTable("Dynamic_TaskViewShare", (string)null);
                 });
 
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.TraceTotalBaseline", b =>
+                {
+                    b.Property<long>("RecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("FieldId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<decimal>("Qty")
+                        .HasPrecision(28, 8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedTimeUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("RecordId", "FieldId");
+
+                    b.HasIndex("FieldId");
+
+                    b.ToTable("Dynamic_TraceTotalBaseline", (string)null);
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.TraceTotalSource", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("AppId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedUserId")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("IntegrationCode")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("ModifiedTime")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ModifiedUserId")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SourceModuleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("StateModuleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("States")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("StatesJson");
+
+                    b.Property<string>("StatesMode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SumFieldId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("TargetFieldId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("TargetModuleId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("TraceFieldId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SourceModuleId");
+
+                    b.HasIndex("StateModuleId");
+
+                    b.HasIndex("SumFieldId");
+
+                    b.HasIndex("TargetFieldId");
+
+                    b.HasIndex("TargetModuleId");
+
+                    b.HasIndex("TraceFieldId");
+
+                    b.ToTable("Dynamic_TraceTotalSource", (string)null);
+                });
+
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.TrustedDevice", b =>
                 {
                     b.Property<long>("Id")

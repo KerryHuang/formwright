@@ -1,0 +1,131 @@
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.TraceService;
+
+/// <summary>
+/// 履約欄位的寫入階段（s2e 設計 §4.4「重算步驟」，Order 9，與轉換數量階段同層）：向 <see cref="TraceTotalSnapshot"/> 取受影響列的前後值，
+/// 處理人工輸入的結果、檢查上下限（max：變多或上限變小時；min：越界才擋，T-19），再以系統身分寫回基準量與欄位值（值相同不寫）。
+/// 寫回標成靜默，不觸發事件；事實後盾、簽核後盾豁免履約欄位。目標模組不可寫（擁有者關閉）時只檢查不寫回，重開時整批重算。
+/// 寫回不改變任何來源合計（履約欄位不能當合計），所以快照不會過期。
+/// </summary>
+public sealed class TraceTotalStage(
+    TraceTotalSnapshot snapshot, IRecordRepository records, IModuleRepository modules, IConversionRepository conversions,
+    ITraceTotalRepository repo, IWriteJournal journal, IUnitOfWork uow, FieldTypeRegistry registry, IDynamicAccessGuard guard,
+    ICurrentUser user)
+    : IWriteStage
+{
+    public int Order => 9;
+
+    public async Task<ServiceResult?> RunAsync(CancellationToken ct)
+    {
+        var view = await snapshot.GetAsync(ct);
+        if (view.Failure is not null) return view.Failure;
+        if (view.Rows.Count == 0) return null;
+        var merged = JournalView.Merge(journal.Entries).ToDictionary(e => e.RecordId);
+        var percents = await PercentsAsync(ct);
+
+        foreach (var group in view.Rows.GroupBy(r => r.RowId))
+        {
+            var current = await records.GetAsync(group.Key, ct);
+            if (current is null) continue;   // 列已刪除：不檢查、不寫回
+            var module = group.First().Module;
+            var after = RecordValueProcessor.Parse(current.ValuesJson);
+            var before = merged.TryGetValue(group.Key, out var e) ? TraceTotalCalculator.BeforeOf(e)?.Values : after;
+            var byField = group.ToDictionary(r => r.Field.Id);
+            foreach (var row in group)
+            {
+                var cfg = row.Field.Config.TraceTotal!;
+                if (cfg.MaxFieldId is { } maxId && Field(module, maxId) is { } maxField)
+                {
+                    var p = percents.GetValueOrDefault(row.Field.Id);
+                    var limitAfter = ConversionTolerance.Limit(Value(maxField, after, byField, true), p);
+                    var limitBefore = before is null ? limitAfter : ConversionTolerance.Limit(Value(maxField, before, byField, false), p);
+                    if ((row.After > row.Before || limitAfter < limitBefore) && row.After > limitAfter)
+                        return ServiceResult.Conflict(await MessageAsync(current, module, row, maxField, limitAfter, true, ct));
+                }
+                if (cfg.MinFieldId is { } minId && Field(module, minId) is { } minField)
+                {
+                    var lowerAfter = Value(minField, after, byField, true);
+                    var lowerBefore = before is null ? 0 : Value(minField, before, byField, false);
+                    if (row.After < row.Before && row.Before >= lowerBefore && row.After < lowerAfter)
+                        return ServiceResult.Conflict(await MessageAsync(current, module, row, minField, lowerAfter, false, ct));
+                }
+            }
+            if (!module.IsWritable()) continue;   // 目標擁有者關閉：只檢查不寫回（T-9）
+            await WriteBackAsync(current, module, group.ToList(), after, ct);
+        }
+        await uow.CommitAsync(ct);
+        return null;
+    }
+
+    /// <summary>寫回基準量與欄位值（靜默）。整批重算（<see cref="TraceTotalRecompute"/>）也用這裡。</summary>
+    internal async Task WriteBackAsync(Record record, Module module, IReadOnlyList<TraceTotalRow> rows, Dictionary<string, JsonElement?> values, CancellationToken ct)
+    {
+        foreach (var row in rows.Where(r => r.HasInput && r.BaseAfter != r.BaseBefore))
+        {
+            var saved = (await repo.ListBaselinesAsync([record.Id], [row.Field.Id], ct)).FirstOrDefault();
+            if (saved is null) repo.AddBaseline(saved = new TraceTotalBaseline { RecordId = record.Id, FieldId = row.Field.Id });
+            saved.Qty = row.BaseAfter;
+            saved.UpdatedTimeUtc = DateTime.UtcNow;
+            saved.UpdatedBy = user.UserId;
+        }
+        var changed = false;
+        foreach (var row in rows)
+        {
+            var stored = ConversionLedger.NumberOf(values, row.Field.Key);
+            if (stored == row.After) continue;
+            values[row.Field.Key] = JsonSerializer.SerializeToElement(row.After);
+            changed = true;
+        }
+        if (!changed) return;
+        record.ValuesJson = RecordValueProcessor.Serialize(values);
+        record.RowVersion = Guid.NewGuid().ToString();
+        journal.MarkSilent(record);   // 履約寫回不觸發事件（§4.4），但仍列入驗證
+        await records.ReplaceIndexAsync(record, RecordIndexer.Build(module, values, registry), ct);
+    }
+
+    /// <summary>max 的允許超轉比例：宣告 fulfills 指向本欄位的轉換（含停用的）取最大值；沒有時 0（§4.4「max」）。</summary>
+    private async Task<Dictionary<long, decimal?>> PercentsAsync(CancellationToken ct)
+    {
+        var result = new Dictionary<long, decimal?>();
+        foreach (var c in await conversions.ListAsync(ct))
+            if (c.Definition.Lines is { FulfillsFieldId: { } fid } lines)
+                result[fid] = Math.Max(result.GetValueOrDefault(fid) ?? 0, lines.TolerancePercent ?? 0);
+        return result;
+    }
+
+    private static Field? Field(Module m, long id) => m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
+
+    /// <summary>上下限欄位的值；它本身也是履約欄位時用快照算的值。</summary>
+    private static decimal Value(Field f, IReadOnlyDictionary<string, JsonElement?> values, Dictionary<long, TraceTotalRow> byField, bool after) =>
+        byField.TryGetValue(f.Id, out var r) ? (after ? r.After : r.Before) : ConversionLedger.NumberOf(values, f.Key) ?? 0;
+
+    /// <summary>
+    /// 讀者讀得到表頭（Read＋範圍）、看得到標題、對明細有 Read 且看得到兩個欄位時帶標題、列次與數字，否則用無權版本（同 pb1 D-08）。
+    /// </summary>
+    private async Task<MessageRef> MessageAsync(Record line, Module lineModule, TraceTotalRow row, Field bound, decimal boundValue, bool max, CancellationToken ct)
+    {
+        var values = RecordValueProcessor.Parse(line.ValuesJson);
+        if (ModuleRelations.DetailFieldOf(lineModule) is not { } parent
+            || ConversionLedger.NumberOf(values, parent.Key) is not { } headerId
+            || await RecordReadGate.ReadAsync((long)headerId, records, modules, guard, ct) is not { } seen
+            || !seen.Module.TitleVisibleTo(seen.Read)
+            || (await guard.AuthorizeDetailAsync(seen.Module, lineModule, PermissionAction.Read, ct)).Permissions is not { } perms
+            || !perms.CanSee(row.Field) || !perms.CanSee(bound))
+            return TraceTotalMessages.BoundHidden;
+        var lineNo = RecordAutoNumbers.LineNoOf(lineModule, perms, line.Id, values);
+        return max
+            ? TraceTotalMessages.OverMax(seen.Record.Title, lineNo, row.Field, row.After, boundValue)
+            : TraceTotalMessages.BelowMin(seen.Record.Title, lineNo, row.Field, row.After, bound, boundValue);
+    }
+}

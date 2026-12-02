@@ -40,9 +40,9 @@ public class FactBackstopStage(IWriteJournal journal, IEventFactRepository facts
             if (entry.AfterDeleted) return ServiceResult.Conflict(message);
             var module = modulesById[entry.ModuleId];
             if (module is null) continue;
-            // 狀態欄位與彙總照常可變；公式不在豁免內：已記帳的來源公式保留記帳當時的值（§4.7），不隨彙總重算
+            // 狀態欄位、彙總與履約欄位（s2e §4.4，同彙總由系統寫回）照常可變；公式不在豁免內：已記帳的來源公式保留記帳當時的值（§4.7），不隨彙總重算
             var skip = module.Blocks.SelectMany(b => b.Fields)
-                .Where(f => f.Id == module.Workflow?.StatusFieldId || f.Type == FieldType.Rollup)
+                .Where(f => f.Id == module.Workflow?.StatusFieldId || f.Type == FieldType.Rollup || f.Config.TraceTotal is not null)
                 .Select(f => f.Key).ToHashSet();
             var before = RecordValueProcessor.Parse(entry.BeforeValues!);
             var after = RecordValueProcessor.Parse(entry.AfterValues);

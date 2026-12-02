@@ -337,6 +337,14 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.TraceService.TraceMessages>();
         services.AddScoped<Dynamic.TraceService.TraceGuardStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.TraceService.TraceGuardStage>());
+        // s2e-a 履約欄位（Order 9）：請求範圍的人工輸入與快照，兩個 Order 9 階段（履約、轉換數量）共用，不靠執行順序
+        services.AddScoped<Dynamic.TraceService.TraceTotalInputs>();
+        services.AddScoped<Dynamic.TraceService.TraceTotalActivity>();
+        services.AddScoped<Dynamic.TraceService.TraceTotalCalculator>();
+        services.AddScoped<Dynamic.TraceService.TraceTotalSnapshot>();
+        services.AddScoped<Dynamic.TraceService.TraceTotalRecompute>();
+        services.AddScoped<Dynamic.TraceService.TraceTotalStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.TraceService.TraceTotalStage>());
         services.AddScoped<Dynamic.ApprovalService.ApprovalLockService>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowApprovals>();
         services.AddScoped<Dynamic.TaskService.TaskRecordStage>();

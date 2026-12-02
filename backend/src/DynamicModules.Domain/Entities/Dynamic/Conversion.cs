@@ -44,7 +44,7 @@ public record ConversionFixedValue(long FieldId, long OptionId);
 /// </summary>
 public record ConversionLines(
     string SourceModuleKey, string TargetModuleKey, long SourceLineFieldId, FillMapping Quantity, List<FillMapping> Copy,
-    ConversionLineWhere? Where = null, decimal? TolerancePercent = null);
+    ConversionLineWhere? Where = null, decimal? TolerancePercent = null, long? FulfillsFieldId = null);
 
 /// <summary>
 /// 轉換超轉容許（超轉容許設計 D-02～D-04、TD-01）：不變式「佔量的已轉量 ≤ <see cref="Limit"/>」。

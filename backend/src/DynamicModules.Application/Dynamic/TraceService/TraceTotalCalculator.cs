@@ -1,0 +1,149 @@
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.TraceService;
+
+/// <summary>一筆記錄某一刻的值；Deleted 為 true 表示已刪除。</summary>
+public sealed record TraceSnap(IReadOnlyDictionary<string, JsonElement?> Values, bool Deleted);
+
+/// <summary>解析好的履約來源：來源模組、追溯欄位、合計欄位、狀態判斷所在模組（ParentField 不是 null 時狀態看表頭）。</summary>
+public sealed record TraceSource(TraceTotalSource Row, Module Source, Field Trace, Field Sum, Module StateModule, Field? ParentField)
+{
+    /// <summary>這一刻的值是否計入（只看狀態；刪除、追溯另外判斷）。</summary>
+    public bool Eligible(IReadOnlyDictionary<string, JsonElement?> stateValues)
+    {
+        var wf = StateModule.Workflow;
+        return Row.StatesMode == TraceTotalSource.Explicit
+            ? wf?.StateOf(stateValues) is { } st && Row.States.Contains(st)
+            : wf is null || !wf.IsCancelled(stateValues);
+    }
+}
+
+/// <summary>
+/// 履約欄位的來源合計（s2e 設計 §4.4「值的定義」）：來源模組中追溯指向被追溯列、未刪除、狀態符合的記錄的合計欄位加總，
+/// 在 C# 以 decimal 加總、只讀一層追溯。寫入前的值依寫入日誌（第一次寫入前）重建，不讀保存的履約值。
+/// </summary>
+public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepository records)
+{
+    /// <summary>解析來源；任一依賴不可用回失效原因（依賴失效時 fail closed，§4.4「來源失效」）。</summary>
+    public async Task<(TraceSource? Source, string? Broken)> ResolveAsync(TraceTotalSource row, CancellationToken ct)
+    {
+        var source = await modules.GetByIdAsync(row.SourceModuleId, includeChildren: true, ct);
+        if (source is null) return (null, $"source module {row.SourceModuleId}");
+        var fields = source.Blocks.SelectMany(b => b.Fields).ToList();
+        var trace = fields.FirstOrDefault(f => f.Id == row.TraceFieldId);
+        if (trace is not { Status: FieldStatus.Active, Type: FieldType.Reference }) return (null, $"trace field {row.TraceFieldId}");
+        var sum = fields.FirstOrDefault(f => f.Id == row.SumFieldId);
+        if (sum is null || sum.Status != FieldStatus.Active || !IsNumeric(sum)) return (null, $"sum field {row.SumFieldId}");
+        Field? parent = null;
+        var stateModule = source;
+        if (row.StateModuleId != source.Id)
+        {
+            parent = ModuleRelations.DetailFieldOf(source);
+            stateModule = await modules.GetByIdAsync(row.StateModuleId, includeChildren: true, ct);
+            if (parent is null || stateModule is null || parent.Config.RefTarget?.Key != stateModule.Key)
+                return (null, $"state module {row.StateModuleId}");
+        }
+        if (row.StatesMode == TraceTotalSource.Explicit
+            && (stateModule.Workflow is not { } wf || row.States.Any(s => wf.States.All(x => x.OptionId != s))))
+            return (null, $"states of module {stateModule.Id}");
+        return (new TraceSource(row, source, trace, sum, stateModule, parent), null);
+    }
+
+    public static bool IsNumeric(Field f) =>
+        f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent or FieldType.Rollup
+        || f.Type == FieldType.Formula && f.Config.ResultType is null or "number";
+
+    /// <summary>
+    /// 每個被追溯列在寫入前、後的來源合計。<paramref name="journal"/> 是合併後的日誌（依記錄 Id）；null 表示沒有寫入（整批重算），寫入前＝寫入後。
+    /// 呼叫端要先把變更刷進資料庫。
+    /// </summary>
+    public async Task<(Dictionary<long, decimal> Before, Dictionary<long, decimal> After)> SumsAsync(
+        TraceSource s, IReadOnlyCollection<long> rowIds, IReadOnlyDictionary<long, JournalEntry>? journal, CancellationToken ct)
+    {
+        var before = rowIds.ToDictionary(id => id, _ => 0m);
+        var after = rowIds.ToDictionary(id => id, _ => 0m);
+        if (rowIds.Count == 0) return (before, after);
+        var candidates = new Dictionary<long, (TraceSnap? Before, TraceSnap? After)>();
+        foreach (var r in await records.ListByRefKeysAsync(s.Trace.Id, rowIds.Select(id => id.ToString()).ToList(), ct))
+        {
+            if (r.ModuleId != s.Source.Id) continue;
+            var now = new TraceSnap(RecordValueProcessor.Parse(r.ValuesJson), r.DeleteFlag);
+            candidates[r.Id] = (journal is not null && journal.TryGetValue(r.Id, out var e) ? BeforeOf(e) : now, now);
+        }
+        if (journal is not null)
+            foreach (var e in journal.Values.Where(e => e.ModuleId == s.Source.Id && !candidates.ContainsKey(e.RecordId)))
+                candidates[e.RecordId] = (BeforeOf(e), AfterOf(e));
+
+        var headers = new Dictionary<long, (TraceSnap? Before, TraceSnap? After)>();
+        foreach (var (before0, after0) in candidates.Values)
+        {
+            await AddAsync(before0, before, true);
+            await AddAsync(after0, after, false);
+        }
+        return (before, after);
+
+        async Task AddAsync(TraceSnap? snap, Dictionary<long, decimal> into, bool isBefore)
+        {
+            if (snap is null || snap.Deleted) return;
+            if (ConversionLedger.NumberOf(snap.Values, s.Trace.Key) is not { } traced || !into.ContainsKey((long)traced)) return;
+            var stateValues = snap.Values;
+            if (s.ParentField is { } parent)
+            {
+                if (ConversionLedger.NumberOf(snap.Values, parent.Key) is not { } headerId) return;
+                var header = await HeaderAsync((long)headerId);
+                var h = isBefore ? header.Before : header.After;
+                if (h is null || h.Deleted) return;
+                stateValues = h.Values;
+            }
+            if (!s.Eligible(stateValues)) return;
+            into[(long)traced] += ConversionLedger.NumberOf(snap.Values, s.Sum.Key) ?? 0;
+        }
+
+        async Task<(TraceSnap? Before, TraceSnap? After)> HeaderAsync(long id)
+        {
+            if (headers.TryGetValue(id, out var cached)) return cached;
+            if (journal is not null && journal.TryGetValue(id, out var e)) return headers[id] = (BeforeOf(e), AfterOf(e));
+            var r = await records.GetAsync(id, ct);
+            var now = r is null || r.ModuleId != s.StateModule.Id ? null : new TraceSnap(RecordValueProcessor.Parse(r.ValuesJson), r.DeleteFlag);
+            return headers[id] = (now, now);
+        }
+    }
+
+    public static TraceSnap? BeforeOf(JournalEntry e) =>
+        e.BeforeValues is null ? null : new TraceSnap(RecordValueProcessor.Parse(e.BeforeValues), e.BeforeDeleted);
+
+    public static TraceSnap AfterOf(JournalEntry e) => new(RecordValueProcessor.Parse(e.AfterValues), e.AfterDeleted);
+
+    /// <summary>
+    /// 受影響的被追溯列（§4.4「受影響的列」）：日誌中來源模組記錄寫入前後的追溯值；來源是明細、它的表頭狀態改變、刪除或還原時，展開表頭目前的明細。
+    /// </summary>
+    public async Task<HashSet<long>> AffectedRowsAsync(TraceSource s, IReadOnlyDictionary<long, JournalEntry> journal, CancellationToken ct)
+    {
+        var rows = new HashSet<long>();
+        void Add(TraceSnap? snap)
+        {
+            if (snap is not null && ConversionLedger.NumberOf(snap.Values, s.Trace.Key) is { } id) rows.Add((long)id);
+        }
+        foreach (var e in journal.Values.Where(e => e.ModuleId == s.Source.Id))
+        {
+            Add(BeforeOf(e));
+            Add(AfterOf(e));
+        }
+        if (s.ParentField is not { } parent) return rows;
+        foreach (var e in journal.Values.Where(e => e.ModuleId == s.StateModule.Id))
+        {
+            var b = BeforeOf(e);
+            var a = AfterOf(e);
+            if (b is not null && b.Deleted == a.Deleted && s.Eligible(b.Values) == s.Eligible(a.Values)) continue;
+            foreach (var child in await records.ListByRefAsync(parent.Id, e.RecordId.ToString(), ct))
+                if (child.ModuleId == s.Source.Id) Add(new TraceSnap(RecordValueProcessor.Parse(child.ValuesJson), false));
+        }
+        return rows;
+    }
+}
