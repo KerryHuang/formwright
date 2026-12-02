@@ -124,6 +124,8 @@ public sealed class AppUpgrader(
         if (built.Masters.Count > 0 || selected.Any(i => i.Contains('/'))) await lifecycle.RecomputeAsync(ct);
         // 11. 調和（T52）：主檔與應用程式都套完、最後一次 CommitAsync 之後，只調和這次動到的整合；失敗只進 warnings，不讓套用失敗。
         // 每次包一層 savepoint，失敗回滾到它再記警告：PostgreSQL 交易裡的資料庫錯誤會讓整個交易失效，不回滾就連前面的套用一起丟（審查 S4）
+        // 整個升級請求是一個批次：各整合的來源同步、重算與自動轉移都做完，才統一檢查一次（s2e §4.9，複審 R9）
+        using var batch = integrations.BeginRecomputeBatch();
         foreach (var code in touched)
         {
             var savepoint = await savepoints.CreateAsync(ct);
@@ -139,6 +141,7 @@ public sealed class AppUpgrader(
                 warnings.Add($"integration {code}: {ex.Message}");
             }
         }
+        await batch.CompleteAsync(ct);
         // 回滾會清掉 change tracker，回應用重新讀的應用程式
         if (touched.Count > 0) app = (await apps.GetByKeyAsync(app.Key, ct))!;
         return ServiceResult.Success(await builder.BuildAsync(app, withDependents: false, warnings, ct));

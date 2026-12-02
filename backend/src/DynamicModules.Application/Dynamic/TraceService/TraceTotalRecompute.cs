@@ -90,10 +90,62 @@ public sealed class TraceTotalRecompute(
                 written.Add(w.RecordId);
         if (written.Count == 0) return;
         await uow.CommitAsync(ct);
+        // 批次範圍內（跨整合的升級、重開、刪除積木包）只累積，整個請求寫完才由 Batch.CompleteAsync 檢查一次（複審 R9）
+        if (_batchDepth > 0) { _batchWritten.UnionWith(written); return; }
+        await CheckAsync(mark, written, ct);
+    }
+
+    /// <summary>以 <paramref name="mark"/> 之後、<paramref name="written"/> 這些表頭的轉移前後值統一跑一次檢查；違規或評估失敗丟自動轉移失敗。</summary>
+    private async Task CheckAsync(long mark, IReadOnlySet<long> written, CancellationToken ct)
+    {
+        if (written.Count == 0) return;
+        await uow.CommitAsync(ct);
         var batch = JournalView.Merge(journal.Entries.Where(e => e.Seq > mark && written.Contains(e.RecordId)));
         if (await checks.EvaluateAsync(batch, ct) is { } failure)
             throw new WorkflowService.Auto.AutoTransitionFailedException(failure.IsConflict ? failure
                 : ServiceResult.Conflict(MessageRef.Literal(string.Join("；", failure.Errors.Values.SelectMany(v => v)))));
+    }
+
+    private int _batchDepth;
+    private long _batchMark;
+    private readonly HashSet<long> _batchWritten = [];
+
+    /// <summary>
+    /// 開一個批次範圍（s2e §4.9「整批完成後統一跑」，複審 R9）：範圍內多次整批重算的自動轉移照常寫入，但寫入後檢查延到最外層
+    /// <see cref="Batch.CompleteAsync"/> 一次跑，以整批第一筆前值與最後一筆後值判斷；可巢狀，只有最外層會檢查。
+    /// 沒有 Complete 就離開（例外）時只關閉範圍、不檢查，交外層整筆回滾。
+    /// </summary>
+    public Batch BeginBatch()
+    {
+        if (_batchDepth++ == 0)
+        {
+            _batchMark = journal.Entries.Count == 0 ? 0 : journal.Entries.Max(e => e.Seq);
+            _batchWritten.Clear();
+        }
+        return new Batch(this);
+    }
+
+    public sealed class Batch(TraceTotalRecompute owner) : IDisposable
+    {
+        private bool _closed;
+
+        /// <summary>關閉範圍；是最外層時以整批的轉移跑一次檢查。</summary>
+        public async Task CompleteAsync(CancellationToken ct)
+        {
+            if (_closed) return;
+            _closed = true;
+            if (--owner._batchDepth > 0) return;
+            var written = owner._batchWritten.ToHashSet();
+            owner._batchWritten.Clear();
+            await owner.CheckAsync(owner._batchMark, written, ct);
+        }
+
+        public void Dispose()
+        {
+            if (_closed) return;
+            _closed = true;
+            if (--owner._batchDepth == 0) owner._batchWritten.Clear();
+        }
     }
 
     /// <summary>某些來源列所屬的目標模組（來源列增刪後要重算的範圍）。</summary>

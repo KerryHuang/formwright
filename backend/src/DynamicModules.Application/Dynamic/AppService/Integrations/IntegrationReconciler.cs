@@ -49,11 +49,14 @@ public class IntegrationReconciler(
         var keys = (await apps.ListIntegrationsAsync(ct)).Select(r => (r.AppId, r.Code)).ToList();
         if (keys.Count == 0) return warnings;
         var appKeys = (await apps.ListAsync(ct)).ToDictionary(a => a.Id, a => a.Key);
+        // 各整合的重算與自動轉移寫完，才統一檢查一次（複審 R9）；呼叫端已開批次時併入它
+        using var batch = BeginRecomputeBatch();
         foreach (var (appId, code) in keys)
         {
             if (only is { } o && (appKeys[appId] != o.AppKey || code != o.Code)) continue;
             if (await ReconcileOneAsync(appId, code, retry, ct) is { } warning) warnings.Add(warning);
         }
+        await batch.CompleteAsync(ct);
         return warnings;
     }
 
@@ -583,6 +586,10 @@ public class IntegrationReconciler(
         if (await RecomputeAsync(TraceService.TraceTotalRecompute.TargetsOf(removed.Concat(added)), ct) is { } broken)
             services.GetRequiredService<ILogger<IntegrationReconciler>>().LogWarning("履約來源列同步後的重算有目標模組依賴失效、未寫回（{App}/{Integration}）：{Reason}", appId, code, broken.Resolve(I18nText.FallbackLocale));
     }
+
+    /// <summary>開一個重算批次範圍（見 <see cref="TraceService.TraceTotalRecompute.BeginBatch"/>）：跨多個整合或多次重算的入口包住整段，最後呼叫 CompleteAsync。</summary>
+    internal TraceService.TraceTotalRecompute.Batch BeginRecomputeBatch() =>
+        services.GetRequiredService<TraceService.TraceTotalRecompute>().BeginBatch();
 
     /// <summary>整批重算（延遲取得：重算服務經履約快照間接依賴本調和器）。</summary>
     internal Task<MessageRef?> RecomputeAsync(IEnumerable<long> moduleIds, CancellationToken ct, string cause = Domain.Entities.Dynamic.HistoryCauses.Recompute) =>

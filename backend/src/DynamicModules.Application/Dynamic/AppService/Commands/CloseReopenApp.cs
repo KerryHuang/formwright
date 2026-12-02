@@ -108,10 +108,13 @@ public class ReopenAppHandler(
         await uow.CommitAsync(ct);
         // 主檔若已關閉先重開（閉包重算），它授予的寫入動作恢復（§6、§7）
         await lifecycle.RecomputeAsync(ct);
+        // 調和與重開重算是同一批：全部寫完才統一檢查一次（s2e §4.9，複審 R9）
+        using var batch = integrations.BeginRecomputeBatch();
         var warnings = await integrations.ReconcileAsync(ct);
         // 履約欄位整批重算（s2e §4.4「重開的接點」）：調和之後、同一交易；依賴失效整個回 409，積木包維持關閉
         if (await integrations.RecomputeAsync(app.Modules.Select(m => m.ModuleId), ct, Domain.Entities.Dynamic.HistoryCauses.AppReopen) is { } broken)
             return ServiceResult.Conflict(MessageRef.Of(MessageText.TraceTotalDependencyBroken, broken));
+        await batch.CompleteAsync(ct);
         return ServiceResult.Success(await builder.BuildAsync(app, true, warnings, ct));
     }
 }

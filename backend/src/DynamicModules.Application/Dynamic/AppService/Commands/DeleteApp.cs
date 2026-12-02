@@ -102,9 +102,14 @@ public class DeleteAppHandler(
             foreach (var conversion in (await conversions.ListAsync(ct)).Where(c => inventory.OwnedConversionIds.Contains(c.Id)))
                 conversions.Remove(conversion);
         await uow.CommitAsync(ct);
-        await integrations.ReconcileAsync(ct);
-        // 依賴失效的目標模組不寫回，刪除照常完成並回警告（不靜默，審查建議 2）
-        var traceBroken = traceTargets.Count > 0 ? await integrations.RecomputeAsync(traceTargets, ct) : null;
+        // 調和與刪除後重算是同一批：全部寫完才統一檢查一次（s2e §4.9，複審 R9）；依賴失效的目標模組不寫回，刪除照常完成並回警告（不靜默，審查建議 2）
+        MessageRef? traceBroken;
+        using (var batch = integrations.BeginRecomputeBatch())
+        {
+            await integrations.ReconcileAsync(ct);
+            traceBroken = traceTargets.Count > 0 ? await integrations.RecomputeAsync(traceTargets, ct) : null;
+            await batch.CompleteAsync(ct);
+        }
 
         // 權限重算要在對照列與來源記錄隨應用程式刪除之後（設計 §15.1 實作注意）；主檔狀態跟著閉包走
         await lifecycle.RecomputeAsync(ct);
