@@ -309,4 +309,24 @@ public class TraceTotalTests : IClassFixture<TestApp>
             res.Errors.Keys.Should().Contain(k => k.StartsWith("Config.TraceTotal", StringComparison.Ordinal) || k == "Config.ReadOnly", why);
         }
     }
+    [Fact]
+    public async Task Event_FromTraceTotalField_Rejected()   // 審查 M4：事件 from 不能讀履約欄位（§4.4「其他」）
+    {
+        var r = await _rig.SetupAsync();
+        var res = await _rig.Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = Zh("事件"), sourceModuleKey = r.Tgt, active = true,
+            definition = new
+            {
+                trigger = new { on = "update" },
+                effects = new[]
+                {
+                    new { code = "mk", kind = "create", targetModuleKey = r.Job, each = r.TgtLine, set = new object[] { new { to = r.JobAmountId, from = new { side = "line", fieldId = r.GotId } } } }
+                }
+            }
+        });
+        var body = await JsonOf(res);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body.GetRawText());
+        body.GetRawText().Should().Contain("definition.effects[0].set[0].from.fieldId").And.Contain("是履約欄位");
+    }
 }

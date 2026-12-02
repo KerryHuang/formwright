@@ -482,14 +482,15 @@ public class IntegrationReconciler(
 
     /// <summary>
     /// 一條 traceTotals 宣告解析成來源列：target 是夥伴欄位、module 與 trace、sum 是擁有者（含本整合新增的欄位）；
-    /// module 是明細時狀態看它的表頭。任一符號解析不到回 null（整合 unbound）。
+    /// module 是明細時狀態看它的表頭。任一符號解析不到、或 sum 是履約欄位回 null（整合 unbound）。
     /// </summary>
     private static TraceTotalSource? TraceSourceOf(App owner, AppIntegrationDecl decl, AppTraceTotal t, IntegrationWorld world)
     {
         if (!world.FieldIds.TryGetValue(t.Target, out var targetId) || !world.Fields.TryGetValue(targetId, out var target)
             || target.Status != FieldStatus.Active
             || !world.OwnerModules.TryGetValue(t.Module, out var source)
-            || !world.FieldIds.TryGetValue(t.Trace, out var traceId) || !world.FieldIds.TryGetValue(t.Sum, out var sumId))
+            || !world.FieldIds.TryGetValue(t.Trace, out var traceId) || !world.FieldIds.TryGetValue(t.Sum, out var sumId)
+            || world.Fields.TryGetValue(sumId, out var sum) && sum.Config.TraceTotal is not null)   // 履約欄位不能當合計（§4.4「其他」）
             return null;
         var stateModule = source;
         var stateCode = t.Module;

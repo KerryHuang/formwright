@@ -207,6 +207,7 @@ public class EventValidator(
                 if (!FieldRules.CopyCompatible(src, dst, allowReference: true)) Err($"{sp}.from", "來源與目的欄位型別不相容");
                 if (hidden.Contains(src.Id) && !s.AllowHiddenSource) Err($"{sp}.allowHiddenSource", HiddenMessage(src));
                 if (ModuleRelations.DependsOnRollup(from.Side == "line" ? each! : source, src)) Err($"{sp}.from.fieldId", RollupMessage(src));
+                if (src.Config.TraceTotal is not null) Err($"{sp}.from.fieldId", TraceTotalMessage(src));
             }
             else if (s.Formula is { } formula)
             {
@@ -222,6 +223,8 @@ public class EventValidator(
                     Err($"{sp}.allowHiddenSource", HiddenMessage(fields[h]));
                 if (parsed.FieldRefs.Where(fields.ContainsKey).Select(id => fields[id]).FirstOrDefault(f => ModuleRelations.DependsOnRollup(module, f)) is { } rolled)
                     Err($"{sp}.formula", RollupMessage(rolled));
+                if (parsed.FieldRefs.Where(fields.ContainsKey).Select(id => fields[id]).FirstOrDefault(f => f.Config.TraceTotal is not null) is { } total)
+                    Err($"{sp}.formula", TraceTotalMessage(total));
             }
             else if (s.Const is { ValueKind: JsonValueKind.String } c && c.GetString() == "today" && dst.Type is not FieldType.Date)
                 Err($"{sp}.const", "\"today\" 只能用在日期欄位");
@@ -234,6 +237,10 @@ public class EventValidator(
                 warnings.Add($"效果 {fx.Code}：目標模組的必填欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」沒有對應也沒有預設值");
         }
     }
+
+    /// <summary>履約欄位不能被事件讀取（s2e §4.4「其他」）：它隨來源單據重算，複製出去的事實會漂移。</summary>
+    private string TraceTotalMessage(Field f) =>
+        $"來源欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」是履約欄位；履約量會隨來源單據重算，複製出去會與事實不符，不能當來源";
 
     private string RollupMessage(Field f) =>
         $"來源欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」是彙總欄位或依賴彙總的公式；彙總會隨子記錄變動，複製後與已記帳的帳務失配，不能當來源";

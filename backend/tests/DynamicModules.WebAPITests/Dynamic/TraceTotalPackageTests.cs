@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -207,6 +208,38 @@ public class TraceTotalPackageTests : IDisposable
             .Should().Contain(".sum:");
         (await RejectedAsync(P.PartnerPackage(traceTotals: $$"""[ { "target": "{{P.Owner}}/plan-line.got", "module": "hand-line", "trace": "hand-line.planLine", "sum": "hand-line.qty", "states": ["nope"] } ]""")))
             .Should().Contain(".states:");
+    }
+
+    /// <summary>夥伴的交付明細 qty 本身宣告成履約欄位（唯讀小數、在明細模組，形狀合法）。</summary>
+    private static string PartnerWithTraceTotalQty() => P.PartnerPackage().Replace(
+        "{ \"code\": \"qty\", \"type\": \"decimal\", \"label\": { \"zh-TW\": \"qty\" }, \"config\": { \"scale\": 3 } }",
+        $$"""{ "code": "qty", "type": "decimal", "label": { "zh-TW": "qty" }, "config": { "scale": 3, "readOnly": true, "traceTotal": { "manual": "none", "accepts": [ { "app": "{{P.Owner}}", "integration": "x" } ] } } }""");
+
+    [Fact]
+    public async Task Package_SumIsTraceTotal_Rejected()   // 審查 M4：履約欄位不能當其他來源的 sum（§4.4「其他」）
+    {
+        PartnerWithTraceTotalQty().Should().NotBe(P.PartnerPackage());
+        (await RejectedAsync(PartnerWithTraceTotalQty())).Should().Contain(".sum:").And.Contain("履約欄位");
+    }
+
+    [Fact]
+    public async Task Reconcile_SumBecameTraceTotal_Unbound()   // 審查 M4：調和時 sum 是履約欄位（定義後才變成）→ 整合不綁、不建來源列
+    {
+        await ImportOkAsync(P.OwnerPackage());
+        await ImportOkAsync(P.PartnerPackage());
+        await OpenAsync(P.Owner);
+        await OpenAsync(P.Partner);
+        var qtyKey = (await FieldsByLabel(_admin, P.HandLine))["qty"];
+        Db(db =>
+        {
+            var lineId = db.Set<Module>().Single(m => m.Key == P.HandLine).Id;
+            var qty = db.Set<Field>().Single(f => f.Key == qtyKey && f.ModuleId == lineId);
+            qty.Config = qty.Config with { ReadOnly = true, TraceTotal = new TraceTotalConfig(TraceTotalConfig.None, null, null, [new(P.Owner, "x")]) };
+            return 0;
+        });
+        await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{P.Integration}", new { enabled = true });
+        Row().Status.Should().NotBe(IntegrationStatus.Active);
+        Sources().Should().Be(0);
     }
 
     [Theory]

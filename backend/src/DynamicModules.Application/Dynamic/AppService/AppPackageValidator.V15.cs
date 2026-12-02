@@ -191,6 +191,8 @@ public static partial class AppPackageValidator
             if (!fields.TryGetValue(Qualify(t.Module, t.Sum?.Split('.').LastOrDefault() ?? ""), out var sum) || !t.Sum!.StartsWith(t.Module + ".", StringComparison.Ordinal)
                 || !IsNumericField(sum))
                 errors.Add($"{tat}.sum: 要是 {t.Module} 的數字欄位");
+            else if (ConfigObject(sum.Config, "traceTotal") is not null)
+                errors.Add($"{tat}.sum: {t.Sum} 是履約欄位，不能當其他履約來源的合計（s2e §4.4）");
             if (t.States is null) continue;
             var parent = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => RelationOf(f.Config) == Domain.Entities.Dynamic.ReferenceRelation.Detail);
             var stateModule = parent is not null && ConfigObject(parent.Config, "refTarget") is { } pt ? ConfigString(pt, "key") ?? t.Module! : t.Module!;
