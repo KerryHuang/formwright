@@ -360,11 +360,11 @@ export interface ModulePatch {
 export const MODULE_SAVE_TIMEOUT_MS = 30_000;
 
 /** One function per backend endpoint; names are the Task 10 Request names without the `Request` suffix. */
-/** line-options rows (id, label, pickerFields) become picker items; records/light pages pass through. */
+/** line-options rows (id, label, pickerFields) become picker items (empty values skipped); records/light pages pass through. */
 function toLightPage(page: LightPage | LineOptionPage): LightPage {
   return {
     total: page.total,
-    items: page.items.map((i) => ('label' in i ? { key: i.id, title: [i.label, ...Object.values(i.fields ?? {})].join(' · ') } : i)),
+    items: page.items.map((i) => ('label' in i ? { key: i.id, title: [i.label, ...Object.values(i.fields ?? {})].filter(Boolean).join(' · ') } : i)),
   };
 }
 

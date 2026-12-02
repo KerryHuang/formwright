@@ -166,7 +166,7 @@ public class LinePickTests : IClassFixture<TestApp>
         item.GetProperty("headerId").GetString().Should().Be(h1.Id.ToString());
         item.GetProperty("label").GetString().Should().Be("SO-A1 #1 · 齒輪箱");
         var fields = item.GetProperty("fields");
-        fields.GetProperty(r.LineQty).GetString().Should().Be("5.00");
+        fields.GetProperty(r.LineQty).GetString().Should().Be("5");   // 走查 W2：小數去尾零，和明細表格一致
         fields.GetProperty(r.Kind).GetString().Should().Be("實物");
 
         (await OptionsAsync(r, "?keyword=齒輪")).GetProperty("total").GetInt32().Should().Be(1);

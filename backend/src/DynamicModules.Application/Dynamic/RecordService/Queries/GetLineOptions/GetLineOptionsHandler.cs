@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
@@ -59,7 +61,7 @@ public class GetLineOptionsHandler(
         var all = await selector.CandidatesAsync(scope, keyword, null, ct);
         var slice = all.Skip((page - 1) * size).Take(size).ToList();
 
-        // pickerFields：依追溯列模組的欄位可見性逐欄決定，值與記錄列表同一套顯示格式
+        // pickerFields：依追溯列模組的欄位可見性逐欄決定，值與記錄列表同一套顯示格式（小數例外：去尾零）
         var shown = (field.Config.LinePick!.PickerFieldIds ?? [])
             .Select(id => scope.LineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active))
             .OfType<Field>().Where(f => scope.LinePerms!.CanSee(f)).ToList();
@@ -73,8 +75,10 @@ public class GetLineOptionsHandler(
         var refs = lineRows.Count > 0 ? await resolver.ResolveAsync(scope.LineModule, scope.LinePerms!, lineRows, ct) : null;
 
         var items = slice.Select(c => new LineOptionItem(c.Id.ToString(), c.Label, c.HeaderId.ToString(),
-            shown.ToDictionary(f => f.Key, f => FieldDisplay.Format(f, c.Values.GetValueOrDefault(f.Key), display,
-                refs?.GetValueOrDefault(c.Id)?.GetValueOrDefault(f.Key), userNames)))).ToList();
+            shown.ToDictionary(f => f.Key, f => f.Type == FieldType.Decimal && c.Values.GetValueOrDefault(f.Key) is { ValueKind: JsonValueKind.Number } n
+                ? n.GetDecimal().ToString("0.############################", CultureInfo.InvariantCulture)   // 走查 W2：小數去尾零，和表單明細表格一致
+                : FieldDisplay.Format(f, c.Values.GetValueOrDefault(f.Key), display,
+                    refs?.GetValueOrDefault(c.Id)?.GetValueOrDefault(f.Key), userNames)))).ToList();
         return ServiceResult.Success(new LineOptionPage(items, all.Count));
     }
 }
