@@ -31,7 +31,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
 
     public async Task<Outcome> ApplyAsync(
         Module module, long? recordId, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
-        IReadOnlySet<string>? requestSystemKeys, bool mirror, CancellationToken ct)
+        IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct)
     {
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
         var picks = fields.Where(f => f is { Type: FieldType.Reference, Config.LinePick: not null }).ToList();
@@ -42,7 +42,8 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         foreach (var field in picks)
         {
             var before = KeyIn(previous, field.Key);
-            var sent = input.TryGetValue(field.Key, out var raw);
+            // 追溯欄位對操作者不可寫（權限、唯讀規則、狀態機唯讀）又不是系統寫入：送來的值視同沒送，不推得、不清空（審查 M1）
+            var sent = input.TryGetValue(field.Key, out var raw) && (writable(field) || requestSystemKeys?.Contains(field.Key) == true);
             var after = sent ? KeyOf(raw) : before;
             var maps = (field.Config.Derive ?? []).Select(m => (m.From, To: fields.FirstOrDefault(f => f.Id == m.To)))
                 .Where(m => m.To is not null).ToList();

@@ -52,7 +52,8 @@ public class UpdateRecordHandler(
 
         // 可手選明細追溯的推得、鎖與凍結（s2e §4.3）排在參照驗證與帶值之前：推得的參照以系統身分驗證，推得的品項仍觸發它自己的帶值
         var input = new Dictionary<string, JsonElement?>(request.Values);
-        var picked = await linePick.ApplyAsync(module, record.Id, input, previous, request.SystemKeys, mirror: false, ct);
+        var picked = await linePick.ApplyAsync(module, record.Id, input, previous, request.SystemKeys, mirror: false,
+            RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct);
         if (picked.Result is { } pickFailed) return pickFailed;
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds);
         RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);

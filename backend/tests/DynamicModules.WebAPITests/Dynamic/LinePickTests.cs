@@ -301,6 +301,40 @@ public class LinePickTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task Derive_TraceNotWritable_SentValueIgnored_NoDerive()   // 審查 M1：規則唯讀、欄位權限唯讀各一
+    {
+        var r = await SetupAsync();
+        var h1 = await SourceAsync(r, "SO-M1", r.Confirmed, null, ("齒輪箱", 5, true), ("馬達", 2, true));
+        var wo = await CreatedAsync(await NewDstAsync(r, new() { [r.Pick] = h1.Lines[0] }));
+
+        // 規則唯讀：備註有值時追溯唯讀；改選另一列 → 追溯照唯讀忽略，order／name 不能被推得改掉
+        (await _admin.PutAsJsonAsync($"{Base}/modules/{r.Dst}/rules", new
+        {
+            rules = new object[] { new { kind = "readOnly", targets = new[] { $"field:{r.PickId}" }, active = true, condition = new { field = IdOf(r.Note), op = "isNotEmpty" } } }
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        await StatusAsync(await PutDstAsync(wo, new() { [r.Note] = "鎖住" }), HttpStatusCode.OK);
+        await StatusAsync(await PutDstAsync(wo, new() { [r.Pick] = h1.Lines[1] }), HttpStatusCode.OK);
+        var rec = await GetAsync(wo);
+        RefKey(rec, r.Pick).Should().Be(h1.Lines[0].ToString());
+        Text(rec, r.Name).Should().Be("齒輪箱");
+        await StatusAsync(await PutDstAsync(wo, new() { [r.Pick] = null }), HttpStatusCode.OK);
+        RefKey(await GetAsync(wo), r.Order).Should().Be(h1.Id.ToString(), "清空也照唯讀忽略");
+
+        // 欄位權限唯讀：受限欄位一般業務不可寫
+        (await _admin.PutAsJsonAsync($"{Base}/modules/{r.Dst}/rules", new { rules = Array.Empty<object>() })).StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicModules.Domain.Data.DynamicDbContext>();
+            db.Set<DynamicModules.Domain.Entities.Dynamic.Field>().Single(f => f.Id == r.PickId).VisibilityRestricted = true;
+            db.SaveForTests();
+        }
+        await StatusAsync(await PutDstAsync(wo, new() { [r.Pick] = h1.Lines[1] }, _app.AsUser("sales01")), HttpStatusCode.OK);
+        rec = await GetAsync(wo);
+        RefKey(rec, r.Pick).Should().Be(h1.Lines[0].ToString());
+        Text(rec, r.Name).Should().Be("齒輪箱");
+    }
+
+    [Fact]
     public async Task Derive_LockedWhileUnchanged_Reselect_Clear_Backorder()
     {
         var r = await SetupAsync();
