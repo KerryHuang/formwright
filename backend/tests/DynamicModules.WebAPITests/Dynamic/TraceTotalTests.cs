@@ -357,6 +357,55 @@ public class TraceTotalTests : IClassFixture<TestApp>
         body.GetRawText().Should().Contain("definition.effects[0].set[0].from.fieldId").And.Contain("是履約欄位");
     }
     [Fact]
+    public async Task Event_FromTraceTotalField_EnglishLocale_MessageInEnglish()   // #203：事件驗證訊息走四語鍵
+    {
+        var r = await _rig.SetupAsync();
+        var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/events")
+        {
+            Content = JsonContent.Create(new
+            {
+                key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = Zh("事件"), sourceModuleKey = r.Tgt, active = true,
+                definition = new
+                {
+                    trigger = new { on = "update" },
+                    effects = new[]
+                    {
+                        new { code = "mk", kind = "create", targetModuleKey = r.Job, each = r.TgtLine, set = new object[] { new { to = r.JobAmountId, from = new { side = "line", fieldId = r.GotId } } } }
+                    }
+                }
+            })
+        };
+        req.Headers.Add("X-Locale", "en-US");
+        var body = await StatusBodyAsync(await _rig.Admin.SendAsync(req), HttpStatusCode.BadRequest);
+        body.Should().Contain("is a fulfillment field").And.NotContain("是履約欄位");
+    }
+
+    [Fact]
+    public async Task FieldRules_TraceTotalAndLinePick_EnglishLocale_MessagesInEnglish()   // #203：欄位層驗證訊息走四語鍵
+    {
+        var r = await _rig.SetupAsync();
+        var blockId = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{r.TgtLine}"))).GetProperty("blocks")[0].GetProperty("id").GetInt64();
+        async Task<DynamicModules.Application.Common.ServiceResult> AddAsync(FieldType type, FieldConfig config)
+        {
+            using var scope = _rig.App.Services.CreateScope();
+            using var acting = DynamicModules.Application.Common.Acting.ActingScope.Begin("admin");
+            return await scope.ServiceProvider.GetRequiredService<MediatR.ISender>().Send(
+                new DynamicModules.Application.Dynamic.FieldService.Commands.AddField.AddFieldRequest(
+                    r.TgtLine, blockId, type, new I18nText(Zh("欄")), config));
+        }
+        var tt = new TraceTotalConfig(TraceTotalConfig.None, r.QtyId, null, [new("test-src", "x")]);
+        var notReadOnly = await AddAsync(FieldType.Decimal, new FieldConfig { Scale = 3, ReadOnly = false, TraceTotal = tt });
+        notReadOnly.Errors["Config.TraceTotal"].Should().Contain("履約欄位必須唯讀");
+        notReadOnly.ErrorsIn("en-US")["Config.TraceTotal"].Should().ContainSingle().Which.Should().Be("A fulfillment field must be read-only");
+
+        var pick = await AddAsync(FieldType.Reference, new FieldConfig
+        {
+            RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, r.Tgt), Relation = ReferenceRelation.LineTrace, LinePick = new LinePickConfig(null, null),
+        });
+        pick.IsSuccess.Should().BeFalse();
+        pick.ErrorsIn("en-US").Values.SelectMany(v => v).Should().Contain(m => m.StartsWith("A pickable line trace must point to a detail module"), string.Join("|", pick.ErrorsIn("en-US").Values.SelectMany(v => v)));
+    }
+    [Fact]
     public async Task SumRollupWithCondition_RelabelAllowed()   // 審查建議 1：帶條件的彙總當 sum 時，只改標籤不該被「位數與計算設定」擋
     {
         var r = await _rig.SetupAsync();

@@ -92,7 +92,7 @@ public static partial class AppPackageValidator
                 IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
             }
             IntegrationConversions(g, at, modules, fields, ownFields, partners, conversionCodes, p.FormatVersion, errors);
-            IntegrationTraceTotals(g, at, modules, fields, partners, workflowOf, p.FormatVersion, errors);
+            IntegrationTraceTotals(g, at, modules, fields, partners, workflowOf, p.FormatVersion, errors, refs);
 
             // ---- events、checks：符號空間 = 擁有者（含本整合新增的欄位）+ 夥伴符號 ----
             var typeOf = (string name) => ownFields.TryGetValue(name, out var t) ? t : baseTypes(name);

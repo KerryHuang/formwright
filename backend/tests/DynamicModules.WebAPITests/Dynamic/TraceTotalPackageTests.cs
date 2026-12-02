@@ -42,6 +42,29 @@ public class TraceTotalPackageTests : IDisposable
         return body;
     }
 
+    [Fact]
+    public async Task SumIsTraceTotalField_MessageFollowsLocale()   // #203：.sum 指向履約欄位的套件驗證訊息走四語鍵
+    {
+        const string plain = "{ \"code\": \"qty\", \"type\": \"decimal\", \"label\": { \"zh-TW\": \"qty\" }, \"config\": { \"scale\": 3 } } ] } ] },";
+        var json = P.PartnerPackage();
+        json.Should().Contain(plain);
+        json = json.Replace(plain, plain.Replace("\"scale\": 3 }", $$"""
+            "scale": 3, "readOnly": true, "traceTotal": { "manual": "none", "accepts": [ { "app": "{{P.Owner}}", "integration": "x" } ] } }
+            """.Trim()));
+        async Task<string> BodyAsync(string? locale)
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"{Apps}/packages/import") { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            if (locale is not null) req.Headers.Add("X-Locale", locale);
+            var res = await _admin.SendAsync(req);
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+            return body;
+        }
+        (await BodyAsync(null)).Should().Contain("hand-line.qty 是履約欄位，不能當其他履約來源的合計");
+        var en = await BodyAsync("en-US");
+        en.Should().Contain("hand-line.qty is a fulfillment field and cannot be the total of another fulfillment source").And.NotContain("是履約欄位，不能當");
+    }
+
     private async Task ImportOkAsync(string json)
     {
         var res = await ImportAsync(json);

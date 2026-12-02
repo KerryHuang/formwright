@@ -165,7 +165,8 @@ public static partial class AppPackageValidator
     /// </summary>
     private static void IntegrationTraceTotals(
         AppIntegrationDecl g, string at, IReadOnlyDictionary<string, TemplateModule> modules, Dictionary<string, TemplateField> fields,
-        Dictionary<string, HashSet<string>> partners, Dictionary<string, AppWorkflow> workflowOf, int formatVersion, List<string> errors)
+        Dictionary<string, HashSet<string>> partners, Dictionary<string, AppWorkflow> workflowOf, int formatVersion, List<string> errors,
+        Dictionary<string, MessageRef> refs)
     {
         var list = g.TraceTotals ?? [];
         if (list.Count == 0) return;
@@ -192,7 +193,7 @@ public static partial class AppPackageValidator
                 || !IsNumericField(sum))
                 errors.Add($"{tat}.sum: 要是 {t.Module} 的數字欄位");
             else if (ConfigObject(sum.Config, "traceTotal") is not null)
-                errors.Add($"{tat}.sum: {t.Sum} 是履約欄位，不能當其他履約來源的合計（s2e §4.4）");
+                Keyed(errors, refs, MessageText.TraceTotalSumIsFulfillment, tat, t.Sum!);
             if (t.States is null) continue;
             var parent = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => RelationOf(f.Config) == Domain.Entities.Dynamic.ReferenceRelation.Detail);
             var stateModule = parent is not null && ConfigObject(parent.Config, "refTarget") is { } pt ? ConfigString(pt, "key") ?? t.Module! : t.Module!;

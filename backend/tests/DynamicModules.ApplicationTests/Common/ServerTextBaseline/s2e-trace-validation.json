@@ -1,0 +1,116 @@
+{
+  "TraceTotalNotDetail": {
+    "zh-TW": "履約欄位只能在明細模組",
+    "en-US": "A fulfillment field can only be in a detail module",
+    "th": "ฟิลด์การส่งมอบอยู่ได้เฉพาะในโมดูลรายการย่อย",
+    "vi": "Trường thực hiện chỉ có thể nằm trong mô-đun chi tiết"
+  },
+  "TraceTotalNotDecimal": {
+    "zh-TW": "履約欄位必須是小數欄位",
+    "en-US": "A fulfillment field must be a decimal field",
+    "th": "ฟิลด์การส่งมอบต้องเป็นฟิลด์ทศนิยม",
+    "vi": "Trường thực hiện phải là trường số thập phân"
+  },
+  "TraceTotalNotReadOnly": {
+    "zh-TW": "履約欄位必須唯讀",
+    "en-US": "A fulfillment field must be read-only",
+    "th": "ฟิลด์การส่งมอบต้องเป็นแบบอ่านอย่างเดียว",
+    "vi": "Trường thực hiện phải ở chế độ chỉ đọc"
+  },
+  "TraceTotalManualInvalid": {
+    "zh-TW": "config.traceTotal.manual 必須是 baseline 或 none",
+    "en-US": "config.traceTotal.manual must be baseline or none",
+    "th": "config.traceTotal.manual ต้องเป็น baseline หรือ none",
+    "vi": "config.traceTotal.manual phải là baseline hoặc none"
+  },
+  "TraceTotalAcceptsEmpty": {
+    "zh-TW": "config.traceTotal.accepts 至少要有一個 {0}",
+    "en-US": "config.traceTotal.accepts must have at least one {0}",
+    "th": "config.traceTotal.accepts ต้องมีอย่างน้อยหนึ่ง {0}",
+    "vi": "config.traceTotal.accepts phải có ít nhất một {0}"
+  },
+  "TraceTotalBoundInvalid": {
+    "zh-TW": "config.traceTotal.{0} 必須是同模組啟用中的數字欄位",
+    "en-US": "config.traceTotal.{0} must be an active numeric field of the same module",
+    "th": "config.traceTotal.{0} ต้องเป็นฟิลด์ตัวเลขที่ใช้งานอยู่ในโมดูลเดียวกัน",
+    "vi": "config.traceTotal.{0} phải là trường số đang dùng của cùng mô-đun"
+  },
+  "TraceTotalInLedger": {
+    "zh-TW": "分錄模組不能有履約欄位",
+    "en-US": "A ledger module cannot have a fulfillment field",
+    "th": "โมดูลสมุดรายวันมีฟิลด์การส่งมอบไม่ได้",
+    "vi": "Mô-đun bút toán không được có trường thực hiện"
+  },
+  "LinePickNeedsDetailTarget": {
+    "zh-TW": "可手選的明細追溯要指向有表頭的明細模組",
+    "en-US": "A pickable line trace must point to a detail module that has a header",
+    "th": "การติดตามรายการที่เลือกได้ต้องชี้ไปยังโมดูลรายการย่อยที่มีส่วนหัว",
+    "vi": "Truy vết dòng có thể chọn phải trỏ tới mô-đun chi tiết có phần đầu"
+  },
+  "LinePickGuardFieldInvalid": {
+    "zh-TW": "headerGuard 的欄位必須是表頭模組啟用中的下拉欄位",
+    "en-US": "The headerGuard field must be an active dropdown field of the header module",
+    "th": "ฟิลด์ของ headerGuard ต้องเป็นฟิลด์ดรอปดาวน์ที่ใช้งานอยู่ของโมดูลส่วนหัว",
+    "vi": "Trường của headerGuard phải là trường danh sách thả xuống đang dùng của mô-đun phần đầu"
+  },
+  "LinePickGuardOptionsInvalid": {
+    "zh-TW": "headerGuard 至少要列一個選項，且必須是該欄位的選項",
+    "en-US": "headerGuard must list at least one option, and each must be an option of that field",
+    "th": "headerGuard ต้องระบุอย่างน้อยหนึ่งตัวเลือก และต้องเป็นตัวเลือกของฟิลด์นั้น",
+    "vi": "headerGuard phải liệt kê ít nhất một lựa chọn và phải là lựa chọn của trường đó"
+  },
+  "LinePickViaInvalid": {
+    "zh-TW": "where.via 必須是追溯列模組啟用中、參照動態模組的欄位",
+    "en-US": "where.via must be an active field of the trace line module that references a dynamic module",
+    "th": "where.via ต้องเป็นฟิลด์ที่ใช้งานอยู่ของโมดูลรายการติดตามและอ้างอิงโมดูลไดนามิก",
+    "vi": "where.via phải là trường đang dùng của mô-đun dòng truy vết và tham chiếu tới mô-đun động"
+  },
+  "LinePickWhereInvalid": {
+    "zh-TW": "where 的條件欄位必須是下拉欄位，且至少列一個它的選項",
+    "en-US": "The where condition field must be a dropdown field, with at least one of its options listed",
+    "th": "ฟิลด์เงื่อนไขของ where ต้องเป็นฟิลด์ดรอปดาวน์ และระบุอย่างน้อยหนึ่งตัวเลือกของฟิลด์นั้น",
+    "vi": "Trường điều kiện của where phải là trường danh sách thả xuống và liệt kê ít nhất một lựa chọn của nó"
+  },
+  "LinePickPickerInvalid": {
+    "zh-TW": "pickerFields 必須是追溯列模組啟用中的欄位",
+    "en-US": "pickerFields must be active fields of the trace line module",
+    "th": "pickerFields ต้องเป็นฟิลด์ที่ใช้งานอยู่ของโมดูลรายการติดตาม",
+    "vi": "pickerFields phải là các trường đang dùng của mô-đun dòng truy vết"
+  },
+  "DeriveFromInvalid": {
+    "zh-TW": "derive.from 必須是追溯列模組啟用中的欄位",
+    "en-US": "derive.from must be an active field of the trace line module",
+    "th": "derive.from ต้องเป็นฟิลด์ที่ใช้งานอยู่ของโมดูลรายการติดตาม",
+    "vi": "derive.from phải là trường đang dùng của mô-đun dòng truy vết"
+  },
+  "DeriveToInvalid": {
+    "zh-TW": "derive.to 必須是本模組的其他欄位",
+    "en-US": "derive.to must be another field of this module",
+    "th": "derive.to ต้องเป็นฟิลด์อื่นของโมดูลนี้",
+    "vi": "derive.to phải là một trường khác của mô-đun này"
+  },
+  "DeriveTypeMismatch": {
+    "zh-TW": "derive 兩邊的欄位型別必須相同",
+    "en-US": "Both sides of derive must have the same field type",
+    "th": "ฟิลด์ทั้งสองด้านของ derive ต้องมีชนิดเดียวกัน",
+    "vi": "Hai vế của derive phải có cùng kiểu trường"
+  },
+  "DeriveRefMismatch": {
+    "zh-TW": "derive 兩邊參照的目標模組必須相同",
+    "en-US": "Both sides of derive must reference the same target module",
+    "th": "ฟิลด์ทั้งสองด้านของ derive ต้องอ้างอิงโมดูลปลายทางเดียวกัน",
+    "vi": "Hai vế của derive phải tham chiếu tới cùng một mô-đun đích"
+  },
+  "TraceTotalEventSource": {
+    "zh-TW": "來源欄位「{0}」是履約欄位；履約量會隨來源單據重算，複製出去會與事實不符，不能當來源",
+    "en-US": "Source field \"{0}\" is a fulfillment field; the fulfilled quantity is recalculated from source documents, so a copied value would drift from the facts and it cannot be used as a source",
+    "th": "ฟิลด์ต้นทาง \"{0}\" เป็นฟิลด์การส่งมอบ ปริมาณการส่งมอบจะคำนวณใหม่ตามเอกสารต้นทาง ค่าที่คัดลอกไปจะไม่ตรงกับข้อเท็จจริง จึงใช้เป็นต้นทางไม่ได้",
+    "vi": "Trường nguồn \"{0}\" là trường thực hiện; lượng thực hiện được tính lại theo chứng từ nguồn nên giá trị sao chép sẽ không khớp thực tế, không thể dùng làm nguồn"
+  },
+  "TraceTotalSumIsFulfillment": {
+    "zh-TW": "{0}.sum: {1} 是履約欄位，不能當其他履約來源的合計（s2e §4.4）",
+    "en-US": "{0}.sum: {1} is a fulfillment field and cannot be the total of another fulfillment source (s2e §4.4)",
+    "th": "{0}.sum: {1} เป็นฟิลด์การส่งมอบ จึงใช้เป็นผลรวมของแหล่งการส่งมอบอื่นไม่ได้ (s2e §4.4)",
+    "vi": "{0}.sum: {1} là trường thực hiện nên không thể dùng làm tổng của nguồn thực hiện khác (s2e §4.4)"
+  }
+}

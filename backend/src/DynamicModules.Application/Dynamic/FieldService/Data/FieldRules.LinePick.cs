@@ -49,17 +49,17 @@ public static partial class FieldRules
     {
         if (config.TraceTotal is not { } tt) return null;
         const string key = "Config.TraceTotal";
-        if (!ModuleRelations.IsDetail(module)) return Invalid(key, "履約欄位只能在明細模組");
-        if (type != FieldType.Decimal) return Invalid(key, "履約欄位必須是小數欄位");
-        if (!config.ReadOnly) return Invalid(key, "履約欄位必須唯讀");
-        if (tt.Manual is not (TraceTotalConfig.Baseline or TraceTotalConfig.None)) return Invalid(key, "config.traceTotal.manual 必須是 baseline 或 none");
-        if (tt.Accepts is not { Count: > 0 }) return Invalid(key, "config.traceTotal.accepts 至少要有一個 { app, integration }");
+        if (!ModuleRelations.IsDetail(module)) return Invalid(key, MessageRef.Of(MessageText.TraceTotalNotDetail));
+        if (type != FieldType.Decimal) return Invalid(key, MessageRef.Of(MessageText.TraceTotalNotDecimal));
+        if (!config.ReadOnly) return Invalid(key, MessageRef.Of(MessageText.TraceTotalNotReadOnly));
+        if (tt.Manual is not (TraceTotalConfig.Baseline or TraceTotalConfig.None)) return Invalid(key, MessageRef.Of(MessageText.TraceTotalManualInvalid));
+        if (tt.Accepts is not { Count: > 0 }) return Invalid(key, MessageRef.Of(MessageText.TraceTotalAcceptsEmpty, "{ app, integration }"));
         foreach (var (bound, id) in new[] { ("max", tt.MaxFieldId), ("min", tt.MinFieldId) })
             if (id is { } boundId && (boundId == fieldId || module.Blocks.SelectMany(b => b.Fields)
                     .FirstOrDefault(f => f.Id == boundId && f.Status == FieldStatus.Active) is not { } target
                     || !TraceService.TraceTotalCalculator.IsNumeric(target)))
-                return Invalid(key, $"config.traceTotal.{bound} 必須是同模組啟用中的數字欄位");
-        if (await ledgers.IsLedgerModuleAsync(module.Id, ct)) return Invalid(key, "分錄模組不能有履約欄位");
+                return Invalid(key, MessageRef.Of(MessageText.TraceTotalBoundInvalid, bound));
+        if (await ledgers.IsLedgerModuleAsync(module.Id, ct)) return Invalid(key, MessageRef.Of(MessageText.TraceTotalInLedger));
         return null;
     }
 
@@ -85,16 +85,16 @@ public static partial class FieldRules
             || await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is not { } line
             || ModuleRelations.ParentKeyOf(line) is not { } headerKey
             || await modules.GetByKeyAsync(headerKey, includeChildren: true, ct) is not { } header)
-            return Invalid(LinePickKey, "可手選的明細追溯要指向有表頭的明細模組");
+            return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickNeedsDetailTarget));
         static Field? Active(Module m, long id) =>
             m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
 
         if (pick.HeaderGuard is { } guard)
         {
             var status = Active(header, guard.FieldId);
-            if (status is not { Type: FieldType.Enum }) return Invalid(LinePickKey, "headerGuard 的欄位必須是表頭模組啟用中的下拉欄位");
+            if (status is not { Type: FieldType.Enum }) return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickGuardFieldInvalid));
             if (guard.OptionIds is not { Count: > 0 } || guard.OptionIds.Any(id => status.Options.All(o => o.Id != id)))
-                return Invalid(LinePickKey, "headerGuard 至少要列一個選項，且必須是該欄位的選項");
+                return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickGuardOptionsInvalid));
         }
         if (pick.Where is { } where)
         {
@@ -103,26 +103,26 @@ public static partial class FieldRules
             {
                 if (Active(line, viaId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } viaTarget }
                     || await modules.GetByKeyAsync(viaTarget.Key, includeChildren: true, ct) is not { } viaModule)
-                    return Invalid(LinePickKey, "where.via 必須是追溯列模組啟用中、參照動態模組的欄位");
+                    return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickViaInvalid));
                 holder = viaModule;
             }
             var cond = Active(holder, where.FieldId);
             if (cond is not { Type: FieldType.Enum } || where.OptionIds is not { Count: > 0 }
                 || where.OptionIds.Any(id => cond.Options.All(o => o.Id != id)))
-                return Invalid(LinePickKey, "where 的條件欄位必須是下拉欄位，且至少列一個它的選項");
+                return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickWhereInvalid));
         }
         if ((pick.PickerFieldIds ?? []).Any(id => Active(line, id) is null))
-            return Invalid(LinePickKey, "pickerFields 必須是追溯列模組啟用中的欄位");
+            return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickPickerInvalid));
 
         foreach (var map in config.Derive ?? [])
         {
             var from = Active(line, map.From);
             var to = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == map.To);
-            if (from is null) return Invalid(DeriveKey, "derive.from 必須是追溯列模組啟用中的欄位");
-            if (to is null || to.Id == fieldId) return Invalid(DeriveKey, "derive.to 必須是本模組的其他欄位");
-            if (from.Type != to.Type) return Invalid(DeriveKey, "derive 兩邊的欄位型別必須相同");
+            if (from is null) return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveFromInvalid));
+            if (to is null || to.Id == fieldId) return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveToInvalid));
+            if (from.Type != to.Type) return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveTypeMismatch));
             if (from.Type == FieldType.Reference && from.Config.RefTarget?.Key != to.Config.RefTarget?.Key)
-                return Invalid(DeriveKey, "derive 兩邊參照的目標模組必須相同");
+                return Invalid(DeriveKey, MessageRef.Of(MessageText.DeriveRefMismatch));
         }
         return null;
     }

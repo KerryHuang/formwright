@@ -240,7 +240,7 @@ public class EventValidator(
 
     /// <summary>履約欄位不能被事件讀取（s2e §4.4「其他」）：它隨來源單據重算，複製出去的事實會漂移。</summary>
     private string TraceTotalMessage(Field f) =>
-        $"來源欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」是履約欄位；履約量會隨來源單據重算，複製出去會與事實不符，不能當來源";
+        messages.Get(requestLocale.Current, MessageText.TraceTotalEventSource, f.LabelI18n.Resolve(requestLocale.Current));
 
     private string RollupMessage(Field f) =>
         $"來源欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」是彙總欄位或依賴彙總的公式；彙總會隨子記錄變動，複製後與已記帳的帳務失配，不能當來源";
