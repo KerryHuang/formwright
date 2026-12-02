@@ -187,6 +187,49 @@ public class AutoTransitionTests(TestApp app) : IClassFixture<TestApp>
         transitions.Should().Contain(($"opt_{a.Done}", $"opt_{r.Closed}"));
     }
 
+    /// <summary>另一個模組：建立記錄時事件 update 效果經參照把 tgt 狀態改成 state（真正的事件入口，不直接呼叫 handler）。</summary>
+    private async Task<(string Module, Func<long, Task<HttpResponseMessage>> Fire)> ChainedTargetStatusAsync(AutoTransitionRig.Auto a, long state)
+    {
+        var module = await CreateModule(T.Admin);
+        var toTgt = await AddField(T.Admin, module, "reference", new { refTarget = new { kind = "module", key = a.R.Tgt } });
+        await Activate(T.Admin, module);
+        var title = await TitleKey(T.Admin, module);
+        var ev = await T.Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = new Dictionary<string, string> { ["zh-TW"] = "經參照改狀態" },
+            sourceModuleKey = module, active = true,
+            definition = new
+            {
+                trigger = new { on = "create" },
+                effects = new[] { new { code = "push", kind = "update", targetModuleKey = a.R.Tgt, via = toTgt.Id, set = new object[] { new { to = a.StatusFieldId, @const = $"opt_{state}" } } } }
+            }
+        });
+        ev.StatusCode.Should().Be(HttpStatusCode.Created, await ev.Content.ReadAsStringAsync());
+        return (module, id => T.Admin.PostAsJsonAsync($"{Base}/modules/{module}/records",
+            new { values = new Dictionary<string, object?> { [title] = "連鎖", [toTgt.Key] = id } }));
+    }
+
+    [Fact]
+    public async Task TB2_7_ViaEventUpdateEffect_BothDirections_409AutoTransitionManual_NoResidue()
+    {
+        var a = await _rig.SetupAsync();
+        var r = a.R;
+        var h = await T.TargetAsync(r, 2);
+        var (forwardModule, forward) = await ChainedTargetStatusAsync(a, a.Done);
+        var (code, _) = await ConflictOf(await forward(h.Id));
+        code.Should().Be("AutoTransitionManual");
+        (await _rig.StateAsync(a, h.Id)).Should().Be(r.Open);
+        T.Query(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(x => x.ModuleId == db.Set<Module>().Single(m => m.Key == forwardModule).Id)).Should().Be(0, "觸發寫入整筆回滾");
+
+        await T.ShipOkAsync(r, r.Posted, (h.Lines[0], 2));
+        (await _rig.StateAsync(a, h.Id)).Should().Be(a.Done);
+        var (backModule, back) = await ChainedTargetStatusAsync(a, r.Open);
+        (code, _) = await ConflictOf(await back(h.Id));
+        code.Should().Be("AutoTransitionManual");
+        (await _rig.StateAsync(a, h.Id)).Should().Be(a.Done);
+        T.Query(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(x => x.ModuleId == db.Set<Module>().Single(m => m.Key == backModule).Id)).Should().Be(0);
+    }
+
     [Fact]
     public async Task TB2_7_16_SystemIdentityWithoutGrant_409_GrantOnlyCoversRecordAndDirection_AndRestores()
     {

@@ -49,7 +49,7 @@ public class EffectApplier(
         var message = $"自動動作「{run.Event.Key}」的效果「{fx.Code}」失敗：{reason}";
         return inner.IsInvalid
             ? ServiceResult.Invalid(new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [message] })
-            : ServiceResult.Conflict(message, inner.Code is { } code && RuleErrorCodes.All.Contains(code) ? code : null);
+            : ServiceResult.Conflict(message, inner.Code);   // 內層的公開錯誤碼原樣保留（如 AutoTransitionManual）；要不要記規則維運事件由 EventStage 另判
     }
 
     // ---- create ----
