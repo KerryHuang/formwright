@@ -30,6 +30,10 @@ public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRe
         return ids;
     }
 
+    /// <summary>以 <paramref name="moduleId"/> 為來源模組的來源列（刪模組時的依賴保護）。</summary>
+    public async Task<List<TraceTotalSource>> SourcesOfModuleAsync(long moduleId, CancellationToken ct) =>
+        (await repo.ListSourcesAsync(ct)).Where(s => s.SourceModuleId == moduleId).ToList();
+
     /// <summary>以 <paramref name="moduleId"/> 為狀態判斷模組的來源列。</summary>
     public async Task<List<TraceTotalSource>> StateSourcesAsync(long moduleId, CancellationToken ct) =>
         (await repo.ListSourcesAsync(ct)).Where(s => s.StateModuleId == moduleId).ToList();

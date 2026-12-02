@@ -147,6 +147,19 @@ public class TraceTotalTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task DeleteSourceModule_BlockedByTraceTotalSource()   // §4.4 依賴保護：模組層（比照欄位層的 TraceTotalSource）
+    {
+        var r = await _rig.SetupAsync();
+        await OkAsync(await _rig.Admin.PostAsync($"{Base}/modules/{r.Job}/deactivate", null));
+        var check = await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{r.Job}/delete-check"));
+        check.GetProperty("canDelete").GetBoolean().Should().BeFalse();
+        var kinds = check.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("kind").GetString()).ToList();
+        kinds.Should().Contain("traceTotalSource", check.ToString());
+        (await _rig.Admin.DeleteAsync($"{Base}/modules/{r.Job}?purged=0")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        _rig.Query(db => db.Set<TraceTotalSource>().Count(s => s.Id == r.S2)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Max_IncreaseOverQtyOrQtyBelowValue_Conflict()   // T-A8(1)
     {
         var r = await _rig.SetupAsync();

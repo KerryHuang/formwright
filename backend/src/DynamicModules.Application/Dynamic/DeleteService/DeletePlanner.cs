@@ -119,6 +119,14 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
                 AddFieldSourceBlockers(other, f, ownIds, blockers);
             }
 
+        // 履約來源的模組（s2e §4.4 依賴保護）：列出被引用的追溯與加總欄位，同欄位層。刪整個積木包時由刪除流程一併清掉來源列，不擋
+        if (alsoDeleting is null)
+        {
+            var used = (await traceTotals.SourcesOfModuleAsync(module.Id, ct)).SelectMany(s => new[] { s.TraceFieldId, s.SumFieldId }).ToHashSet();
+            foreach (var f in fields.Where(f => used.Contains(f.Id)))
+                blockers.Add(FieldBlocker(DeleteBlockerKind.TraceTotalSource, module, f));
+        }
+
         AddReportBlockers(reports, ownIds, [module.Key], blockers);
         AddDashboardBlockers(dashboards, ownIds, blockers);
         // 轉換定義的來源、目標與明細模組全在這次一起刪除的集合內：定義跟著應用程式一起移除（ModuleRemover），不算引用
