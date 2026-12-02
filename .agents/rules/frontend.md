@@ -10,6 +10,7 @@ trigger: always_on
 - **i18n**：內建介面文字在 `shared/i18n/{zh-TW,en-US,th,vi}/ui.json`（前端以 alias `shared/...` import），四語鍵集合必須一致，維持既有單行 JSON 格式；前端只打包繁中，其他語系執行期從 `GET i18n/ui/{code}` 載入（`src/i18n/ui-messages.ts`、`startup.ts`），元件不要 import 其他語系的 JSON，一次產生多語文字前先 `ensureLocaleMessages`；訊息含 `@`、`{`、`}`、`|` 要用 vue-i18n 字面量寫法（`locales.vitest.spec.ts` 會編譯檢查）。新增句子要給四語，不留中文當英文。
 - **RWD**（四種寬度見 AGENTS.md）：可捲動容器（`scroll` 加 `max-height`）裡用 Quasar `column` 時一定加 `no-wrap`，否則內容超高會折成第二欄往右溢出。
 - **無障礙**：輸入框要有可讀名稱（`label` 或 `aria-label`），只靠 placeholder 不算。
+- **domain 層不依賴 UI 框架**（使用者 2026-12-02 裁決，保留將來換框架只重寫畫面的退路）：`src/domain/` 正式程式碼只 import domain 內的檔與 `shared/`，型別 import 不限；要用 `src/i18n` 等其他層的值，改由呼叫端傳入。`src/domain/framework-free.vitest.spec.ts` 守住，既有例外列在檔內名單，清掉一處就刪一行。
 - **測試**：vitest；跟後端測試或 gate 同時跑時加 `--maxWorkers=2`。改完跑相關 spec 與 `bun run typecheck`。
 - **畫面通則**（使用者 2026-11-20 裁決，從個案提升為規範）：
   - 清單在手機寬度（390）改用卡片呈現，不用會在表格內橫捲的表格；操作鈕放卡片下方。
