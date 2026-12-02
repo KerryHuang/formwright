@@ -210,6 +210,18 @@ public class TraceTotalPackageTests : IDisposable
             .Should().Contain(".states:");
     }
 
+    [Fact]
+    public async Task LineOptions_IntegrationNotRunningByDerivation_404()   // 審查建議 10：挑選端點和基準量開放用同一份「運作中」推導
+    {
+        await SetupAsync();
+        var pickId = await FieldIdAsync(P.Task, "planLine");
+        (await _admin.GetAsync($"{Base}/fields/{pickId}/line-options")).StatusCode.Should().Be(HttpStatusCode.OK);
+        // 夥伴模組不在（直接改庫，不經調和）：儲存的狀態仍是 Active，推導已不是運作中
+        Db(db => db.Set<Module>().Single(m => m.Key == P.Plan).Status = ModuleStatus.Inactive);
+        Row().Status.Should().Be(IntegrationStatus.Active);
+        (await _admin.GetAsync($"{Base}/fields/{pickId}/line-options")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
     /// <summary>夥伴的交付明細 qty 本身宣告成履約欄位（唯讀小數、在明細模組，形狀合法）。</summary>
     private static string PartnerWithTraceTotalQty() => P.PartnerPackage().Replace(
         "{ \"code\": \"qty\", \"type\": \"decimal\", \"label\": { \"zh-TW\": \"qty\" }, \"config\": { \"scale\": 3 } }",

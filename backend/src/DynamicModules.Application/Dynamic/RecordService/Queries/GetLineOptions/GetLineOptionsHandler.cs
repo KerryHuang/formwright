@@ -28,7 +28,7 @@ public record LineOptionPage(IReadOnlyList<LineOptionItem> Items, int Total);
 public class GetLineOptionsHandler(
     IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard, LinePickSelector selector,
     ReferenceResolver resolver, IPermissionRepository permissions, PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale,
-    Common.Localization.IMessageCatalog messages)
+    Common.Localization.IMessageCatalog messages, IntegrationReconciler reconciler)
     : IRequestHandler<GetLineOptionsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetLineOptionsRequest request, CancellationToken ct)
@@ -37,8 +37,11 @@ public class GetLineOptionsHandler(
         var field = module?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == request.FieldId);
         if (module is null || !module.IsWritable() || field is not { Status: FieldStatus.Active, Config.LinePick: not null })
             return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+        // 整合建立的欄位：整合此刻要推導為運作中（同基準量開放的判斷，審查建議 10），儲存的狀態也要是 Active
+        List<App>? appList = null;
         foreach (var row in await apps.ListIntegrationsAsync(ct))
-            if (IntegrationItems.Parse(row.ItemsJson).Fields.Any(f => f.FieldId == field.Id) && row.Status != IntegrationStatus.Active)
+            if (IntegrationItems.Parse(row.ItemsJson).Fields.Any(f => f.FieldId == field.Id)
+                && (row.Status != IntegrationStatus.Active || !await reconciler.IsRunningAsync(row, appList ??= await apps.ListAsync(ct), ct)))
                 return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
 
         // 明細模組的欄位看表頭的授權（同明細寫入）
