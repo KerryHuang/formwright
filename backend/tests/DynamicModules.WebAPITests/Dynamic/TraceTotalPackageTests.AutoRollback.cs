@@ -171,4 +171,59 @@ public partial class TraceTotalPackageTests
         (await PlanStateAsync(p.Id)).Should().Be("open");
         (await PlanStatusHistoryAsync(p.Id)).First().GetProperty("cause").GetString().Should().Be("recompute");
     }
+
+    /// <summary>
+    /// T-B2(17)(18)：重開時整批重算的兩張表頭交換 open／full。檢查「full 的筆數 ≤ 1」中途（先轉的那張到 full 時）會是 2，
+    /// 整批寫完才檢查所以合法；不交換（只多一張到 full）則最終違規，整筆 409 回滾。
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TB2_17_18_Reopen_BatchSwapOpenFull_CheckedAfterWholeBatch(bool swap)
+    {
+        await SetupAsync(owner: P.OwnerAutoPackage());
+        var (fieldId, _, options) = PlanStatus();
+        var p1 = await PlanAsync(2);
+        var p2 = await PlanAsync(2);
+        var d1 = await HandAsync(p1.Line, 2, post: false);
+        var h2 = await HandAsync(p2.Line, 2);
+        (await PlanStateAsync(p1.Id)).Should().Be("open");
+        (await PlanStateAsync(p2.Id)).Should().Be("full");
+        var key = "chk-" + Guid.NewGuid().ToString("N")[..8];
+        var created = await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key, name = new Dictionary<string, string> { ["zh-TW"] = key }, moduleKey = P.Plan, active = true,
+            definition = new
+            {
+                where = new { all = new object[] { new { field = fieldId, op = "eq", value = $"opt_{options["full"]}" } } },
+                function = "count", assert = new { op = "lte", limit = new { @const = 1 } },
+                message = new Dictionary<string, string> { ["zh-TW"] = "同時只能一張足量" }
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+
+        await CloseAsync(P.Owner);
+        (await SetHandStatusAsync(d1, "posted")).StatusCode.Should().Be(HttpStatusCode.OK);
+        if (swap) (await SetHandStatusAsync(h2, "draft")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var before1 = await SnapAsync(p1);
+        var before2 = await SnapAsync(p2);
+
+        var res = await ReopenAsync(P.Owner);
+        if (swap)
+        {
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            (await PlanStateAsync(p1.Id)).Should().Be("full");
+            (await PlanStateAsync(p2.Id)).Should().Be("open");
+            foreach (var id in new[] { p1.Id, p2.Id })
+                (await PlanStatusHistoryAsync(id)).First().GetProperty("cause").GetString().Should().Be("appReopen");
+        }
+        else
+        {
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+            body.Should().Contain("同時只能一張足量");
+            (await SnapAsync(p1)).Should().Be(before1);
+            (await SnapAsync(p2)).Should().Be(before2);
+        }
+    }
 }

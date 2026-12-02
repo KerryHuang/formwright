@@ -297,4 +297,128 @@ public class AutoTransitionTests(TestApp app) : IClassFixture<TestApp>
         // 授權離開即還原
         grant.Allows(h1.Id, r.Open, a.Done).Should().BeFalse();
     }
+
+    /// <summary>T-B2(10)(16)：實際執行器的生命週期——寫入失敗、成功、例外離開後同 scope 重試必拒；一般歷程三欄為空、巢狀來由還原外層。</summary>
+    [Fact]
+    public async Task TB2_10_16_Executor_FailThenSucceed_GrantAndCauseRestored_RetryRejected()
+    {
+        var a = await _rig.SetupAsync();
+        var r = a.R;
+        var h = await T.TargetAsync(r, 2);
+        using var scope = app.Services.CreateScope();
+        var sp = scope.ServiceProvider;
+        var executor = sp.GetRequiredService<AutoTransitionExecutor>();
+        var grant = sp.GetRequiredService<AutoTransitionGrant>();
+        var cause = sp.GetRequiredService<Application.Dynamic.RecordService.HistoryCause>();
+        var system = sp.GetRequiredService<ISystemIdentity>();
+        var handler = sp.GetRequiredService<MediatR.IRequestHandler<UpdateRecordRequest, Application.Common.ServiceResult>>();
+        var module = (await sp.GetRequiredService<Domain.Repositories.Dynamic.IModuleRepository>().GetByIdAsync(a.TgtModuleId, includeChildren: true, CancellationToken.None))!;
+        AutoLineValues full = (_, lines, _) => Task.FromResult<Dictionary<long, decimal>?>(lines.ToDictionary(l => l.Id, _ => 2m));
+        async Task<Application.Common.ServiceResult> Retry(long state)
+        {
+            var rv = Rv(await T.GetAsync(h.Id));
+            using var _ = system.Enter(null);
+            return await handler.Handle(new UpdateRecordRequest(h.Id,
+                new Dictionary<string, JsonElement?> { [r.TgtStatus] = JsonSerializer.SerializeToElement($"opt_{state}") }, rv, null,
+                new HashSet<string> { r.TgtStatus }), CancellationToken.None);
+        }
+        var outer = new Application.Dynamic.RecordService.HistoryCauseInfo("appReopen", "op-outer", null);
+        var info = new Application.Dynamic.RecordService.HistoryCauseInfo("autoTransition", "op-auto-1", h.Lines[0]);
+
+        // 寫入失敗（表頭簽核中）：丟例外，授權與來由都還原，同 scope 以系統身分重試仍被擋
+        var pending = new ApprovalInstance
+        {
+            RecordId = h.Id, ModuleId = a.TgtModuleId, FromOptionId = r.Open, ToOptionId = r.Closed, Status = ApprovalInstanceStatus.Pending,
+            TitleSnapshot = "T", SubmittedTime = DateTime.Now, RowVersion = "x", OperationId = Guid.NewGuid().ToString()
+        };
+        T.Db(db => db.Set<ApprovalInstance>().Add(pending));
+        using (cause.Enter(outer))
+        {
+            await FluentActions.Awaiting(() => executor.ApplyAsync(module, h.Id, full, info, CancellationToken.None))
+                .Should().ThrowAsync<AutoTransitionFailedException>().WithMessage("*簽核*");
+            cause.Current.Should().Be(outer, "巢狀來由離開後還原外層");
+        }
+        cause.Current.Should().BeNull();
+        grant.Allows(h.Id, r.Open, a.Done).Should().BeFalse();
+        T.Db(db => db.Set<ApprovalInstance>().Remove(db.Set<ApprovalInstance>().Single(x => x.Id == pending.Id)));
+        (await Retry(a.Done)).Code.Should().Be("AutoTransitionManual");
+        (await _rig.StateAsync(a, h.Id)).Should().Be(r.Open);
+
+        // 成功：只寫狀態、歷程帶來由；離開後同記錄反方向重試必拒
+        AutoTransitionWrite? write;
+        using (cause.Enter(outer))
+        {
+            write = await executor.ApplyAsync(module, h.Id, full, info, CancellationToken.None);
+            cause.Current.Should().Be(outer);
+        }
+        write.Should().Be(new AutoTransitionWrite(h.Id, a.TgtModuleId, r.Open, a.Done));
+        grant.Allows(h.Id, r.Open, a.Done).Should().BeFalse();
+        (await _rig.StateAsync(a, h.Id)).Should().Be(a.Done);
+        var row = (await _rig.StatusHistoryAsync(a, h.Id)).First();
+        row.GetProperty("cause").GetString().Should().Be("autoTransition");
+        row.GetProperty("operationId").GetString().Should().Be("op-auto-1");
+        (await Retry(r.Open)).Code.Should().Be("AutoTransitionManual");
+        (await _rig.StateAsync(a, h.Id)).Should().Be(a.Done);
+        // 已相符再跑一次：不寫
+        (await executor.ApplyAsync(module, h.Id, full, info, CancellationToken.None)).Should().BeNull();
+
+        // 一般寫入的歷程：來由、操作代號、觸發單據三欄為空
+        await OkAsync(await T.SetAsync(h.Id, new Dictionary<string, object?> { [r.TgtTitle] = "改名" }));
+        var plain = (await _rig.HistoryAsync(h.Id)).First(x => x.TryGetProperty("fieldKey", out var k) && k.GetString() == r.TgtTitle);
+        Absent(plain, "cause").Should().BeTrue();
+        Absent(plain, "operationId").Should().BeTrue();
+        Absent(plain, "trigger").Should().BeTrue();
+    }
+
+    /// <summary>T-B2(6)：帶 Idempotency-Key 重送同一個過帳請求，回放不重算、不多記歷程。</summary>
+    [Fact]
+    public async Task TB2_6_IdempotencyKeyResend_ReplaysWithoutExtraTransitionOrHistory()
+    {
+        var a = await _rig.SetupAsync();
+        var r = a.R;
+        var h = await T.TargetAsync(r, 2);
+        var ship = await T.ShipOkAsync(r, r.Draft, (h.Lines[0], 2));
+        var rv = Rv(await T.GetAsync(ship));
+        async Task<HttpResponseMessage> PostAsync()
+        {
+            var req = new HttpRequestMessage(HttpMethod.Put, $"{Base}/records/{ship}")
+            {
+                Content = JsonContent.Create(new { values = new Dictionary<string, object> { [r.ShipStatus] = $"opt_{r.Posted}" }, rowVersion = rv })
+            };
+            req.Headers.Add("Idempotency-Key", "auto-post-once-" + ship);
+            return await T.Admin.SendAsync(req);
+        }
+        await OkAsync(await PostAsync());
+        (await _rig.StateAsync(a, h.Id)).Should().Be(a.Done);
+        var before = await _rig.HistoryAsync(h.Id);
+
+        var replay = await PostAsync();
+        replay.StatusCode.Should().Be(HttpStatusCode.OK, await replay.Content.ReadAsStringAsync());
+        replay.Headers.GetValues("Idempotent-Replay").Should().Equal("true");
+        (await _rig.StateAsync(a, h.Id)).Should().Be(a.Done);
+        (await _rig.HistoryAsync(h.Id)).Length.Should().Be(before.Length);
+        (await _rig.StatusHistoryAsync(a, h.Id)).Count(x => x.GetProperty("cause").GetString() == "autoTransition").Should().Be(1);
+    }
+
+    /// <summary>匯入只能新增、經起始狀態驗證：直接匯入「完成」狀態沿用既有的 400，一筆都不新增（不要求 409）。</summary>
+    [Fact]
+    public async Task TB2_ImportInDoneState_400_NothingCreated()
+    {
+        var a = await _rig.SetupAsync();
+        var r = a.R;
+        T.Db(db =>
+        {
+            var labels = new Dictionary<string, string> { [r.TgtTitle] = "單據名稱", [r.TgtStatus] = "單據狀態" };
+            foreach (var f in db.Set<Field>().Where(f => f.ModuleId == a.TgtModuleId).ToList())
+                if (labels.TryGetValue(f.Key, out var label)) f.LabelI18n = new Domain.ValueObjects.I18nText(new Dictionary<string, string> { ["zh-TW"] = label });
+        });
+        int Count() => T.Query(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(x => x.ModuleId == a.TgtModuleId));
+        var before = Count();
+
+        var file = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("單據名稱,單據狀態\nIMP-1,完成\n"));
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/csv");
+        var res = await T.Admin.PostAsync($"{Base}/modules/{r.Tgt}/import?commit=true", new MultipartFormDataContent { { file, "file", "import.csv" } });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        Count().Should().Be(before);
+    }
 }
