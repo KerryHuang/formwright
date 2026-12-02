@@ -75,7 +75,7 @@ public sealed class AutoTransitionStage(
         {
             foreach (var (headerId, module) in headers.OrderBy(h => h.Key))
             {
-                var trigger = await TriggerAsync(module, headerId, sources, ModuleAsync);
+                var trigger = await TriggerAsync(module, headerId, sources, ModuleAsync, ct);
                 await executor.ApplyAsync(module, headerId, (field, lines, token) => snapshot.AfterForRowsAsync(field, lines.Select(l => l.Id).ToList(), token),
                     new HistoryCauseInfo(HistoryCauses.AutoTransition, operation.OperationId, trigger), ct);
             }
@@ -91,19 +91,37 @@ public sealed class AutoTransitionStage(
         await records.GetAsync(id, CancellationToken.None) is { DeleteFlag: false } r ? RecordValueProcessor.Parse(r.ValuesJson) : null;
 
     /// <summary>
-    /// 觸發記錄（§4.9「歷程」）：本次寫入日誌中，條件所用明細的履約來源（來源模組或狀態判斷模組）的第一筆記錄，明細來源記它的表頭；
+    /// 觸發記錄（§4.9「歷程」，審查 7）：本次寫入日誌中，真正讓這張表頭受影響的第一筆履約來源——
+    /// 來源列（寫入前或後）追溯到本表頭的明細列，或狀態判斷模組的記錄底下有這種來源列；明細來源記它的表頭。
     /// 沒有（記基準量、確認、重開、增刪列）時是表頭自己。
     /// </summary>
-    private async Task<long> TriggerAsync(Module header, long headerId, IReadOnlyList<TraceTotalSource> sources, Func<long, Task<Module?>> moduleOf)
+    private async Task<long> TriggerAsync(Module header, long headerId, IReadOnlyList<TraceTotalSource> sources, Func<long, Task<Module?>> moduleOf,
+        CancellationToken ct)
     {
         var lineModules = header.Workflow!.AutoTransitions.Select(t => t.Auto!.LinesModuleId).ToHashSet();
-        var related = sources.Where(s => lineModules.Contains(s.TargetModuleId)).SelectMany(s => new[] { s.SourceModuleId, s.StateModuleId }).ToHashSet();
-        foreach (var e in journal.Entries.OrderBy(x => x.Seq).Where(x => related.Contains(x.ModuleId)))
-        {
-            if (await moduleOf(e.ModuleId) is { } m && ModuleRelations.DetailFieldOf(m) is { } parent)
-                return ConversionLedger.NumberOf(RecordValueProcessor.Parse(e.AfterValues), parent.Key) is { } id ? (long)id : e.RecordId;
-            return e.RecordId;
-        }
+        var mine = sources.Where(s => lineModules.Contains(s.TargetModuleId)).ToList();
+        if (mine.Count == 0) return headerId;
+        var lineIds = new HashSet<long>();
+        foreach (var id in lineModules)
+            if (await moduleOf(id) is { } lineModule && ModuleRelations.DetailFieldOf(lineModule) is { } parent)
+                foreach (var r in await records.ListByRefAsync(parent.Id, headerId.ToString(), ct))
+                    if (r.ModuleId == lineModule.Id) lineIds.Add(r.Id);
+        bool Traces(Module source, TraceTotalSource s, string? json) =>
+            json is not null && source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == s.TraceFieldId) is { } trace
+            && ConversionLedger.NumberOf(RecordValueProcessor.Parse(json), trace.Key) is { } line && lineIds.Contains((long)line);
+
+        foreach (var e in journal.Entries.OrderBy(x => x.Seq))
+            foreach (var s in mine)
+            {
+                if (await moduleOf(s.SourceModuleId) is not { } source) continue;
+                if (e.ModuleId == s.SourceModuleId && (Traces(source, s, e.AfterValues) || Traces(source, s, e.BeforeValues)))
+                    return ModuleRelations.DetailFieldOf(source) is { } p
+                        && ConversionLedger.NumberOf(RecordValueProcessor.Parse(e.AfterValues), p.Key) is { } owner ? (long)owner : e.RecordId;
+                // 狀態判斷模組（來源的表頭）：只改了它的狀態時，看它底下的來源列有沒有追溯到本表頭
+                if (e.ModuleId == s.StateModuleId && s.StateModuleId != s.SourceModuleId && ModuleRelations.DetailFieldOf(source) is { } sp
+                    && (await records.ListByRefAsync(sp.Id, e.RecordId.ToString(), ct)).Any(r => r.ModuleId == source.Id && Traces(source, s, r.ValuesJson)))
+                    return e.RecordId;
+            }
         return headerId;
     }
 }

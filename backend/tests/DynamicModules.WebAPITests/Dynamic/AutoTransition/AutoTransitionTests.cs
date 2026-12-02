@@ -231,6 +231,41 @@ public class AutoTransitionTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task TB2_History_SameRequestTwoHeaders_EachTriggerIsItsOwnSource()   // 審查 7
+    {
+        var a = await _rig.SetupAsync();
+        var r = a.R;
+        // 條件改看作業（job）計入的 done：同一次匯入寫兩張作業，各自指向不同表頭
+        T.Db(db =>
+        {
+            var wf = db.Set<Workflow>().Single(w => w.ModuleId == a.TgtModuleId);
+            wf.Transitions = [.. wf.Transitions.Select(t => t.Auto is { } rule ? t with { Auto = rule with { FieldId = r.DoneId } } : t)];
+            var jobId = db.Set<Module>().Single(m => m.Key == r.Job).Id;
+            var labels = new Dictionary<string, string> { [r.JobTitle] = "作業名稱", [r.JobTrace] = "追溯明細", [r.JobAmount] = "作業數量" };
+            foreach (var f in db.Set<Field>().Where(f => f.ModuleId == jobId).ToList())
+                if (labels.TryGetValue(f.Key, out var label)) f.LabelI18n = new Domain.ValueObjects.I18nText(new Dictionary<string, string> { ["zh-TW"] = label });
+        });
+        var h1 = await T.TargetAsync(r, 1);
+        var h2 = await T.TargetAsync(r, 1);
+        await OkAsync(await T.SetLinesAsync(h1.Id, r.TgtLine, (h1.Lines[0], new Dictionary<string, object?> { [r.TgtLineTitle] = "甲列" })));
+        await OkAsync(await T.SetLinesAsync(h2.Id, r.TgtLine, (h2.Lines[0], new Dictionary<string, object?> { [r.TgtLineTitle] = "乙列" })));
+
+        var csv = System.Text.Encoding.UTF8.GetBytes("作業名稱,追溯明細,作業數量\nJ-甲,甲列,1\nJ-乙,乙列,1\n");
+        var file = new ByteArrayContent(csv);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/csv");
+        var res = await T.Admin.PostAsync($"{Base}/modules/{r.Job}/import?commit=true", new MultipartFormDataContent { { file, "file", "import.csv" } });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        var jobs = T.Query(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>()
+            .Where(x => x.ModuleId == db.Set<Module>().Single(m => m.Key == r.Job).Id).ToDictionary(x => x.Title, x => x.Id));
+        foreach (var (head, job) in new[] { (h1.Id, jobs["J-甲"]), (h2.Id, jobs["J-乙"]) })
+        {
+            (await _rig.StateAsync(a, head)).Should().Be(a.Done);
+            (await _rig.StatusHistoryAsync(a, head)).First().GetProperty("trigger").GetProperty("recordId").GetInt64().Should().Be(job, $"表頭 {head}");
+        }
+    }
+
+    [Fact]
     public async Task TB2_7_16_SystemIdentityWithoutGrant_409_GrantOnlyCoversRecordAndDirection_AndRestores()
     {
         var a = await _rig.SetupAsync();
