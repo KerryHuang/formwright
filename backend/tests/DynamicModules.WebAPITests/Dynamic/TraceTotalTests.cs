@@ -430,4 +430,49 @@ public class TraceTotalTests : IClassFixture<TestApp>
         lines[t.Lines[0]].Should().BeEmpty();
         lines[t.Lines[1]].Should().Equal(r.Got);
     }
+    [Fact]
+    public async Task Recalc_SameIdempotencyKey_NotCountedTwice()   // T-A6(6)（審查 M5，替既有實作補測）
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        async Task<HttpResponseMessage> SendAsync()
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}/modules/{r.Job}/records")
+            {
+                Content = JsonContent.Create(new { values = new Dictionary<string, object> { [r.JobTitle] = "J", [r.JobTrace] = t.Lines[0], [r.JobAmount] = 3 } })
+            };
+            req.Headers.Add("Idempotency-Key", "tt-job-once-1");
+            return await _rig.Admin.SendAsync(req);
+        }
+        (await SendAsync()).StatusCode.Should().Be(HttpStatusCode.Created);
+        var replay = await SendAsync();
+        replay.StatusCode.Should().Be(HttpStatusCode.Created);
+        replay.Headers.GetValues("Idempotent-Replay").Should().Equal("true");
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Done)).Should().Be(3);
+        _rig.Query(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(x => x.ModuleId == db.Set<Module>().Single(m => m.Key == r.Job).Id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Recalc_WriteBackDoesNotTriggerEvents()   // T-A6(7) 寫回不觸發事件（審查 M5，替既有實作補測）
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        var ev = await _rig.Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = Zh("表頭異動就建作業"), sourceModuleKey = r.Tgt, active = true,
+            definition = new
+            {
+                trigger = new { on = "update" },
+                effects = new[] { new { code = "mk", kind = "create", targetModuleKey = r.Job, set = new object[] { new { to = r.JobAmountId, @const = 1 }, new { to = long.Parse(r.JobTitle[2..]), @const = "J" } } } }
+            }
+        });
+        ev.StatusCode.Should().Be(HttpStatusCode.Created, await ev.Content.ReadAsStringAsync());
+        int Jobs() => _rig.Query(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(x => x.ModuleId == db.Set<Module>().Single(m => m.Key == r.Job).Id));
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 4));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(4);
+        Jobs().Should().Be(0);
+        // 對照：真的改表頭會觸發，證明事件有效
+        await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtTitle, "T2")));
+        Jobs().Should().Be(1);
+    }
 }

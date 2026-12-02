@@ -481,4 +481,24 @@ public class LinePickTests : IClassFixture<TestApp>
         (await SystemCreateAsync(h2.Lines[0])).IsSuccess.Should().BeTrue();
         (await SystemCreateAsync(h3.Lines[0])).IsSuccess.Should().BeFalse();
     }
+    [Fact]
+    public async Task MirrorReversal_PickNotRevalidated()   // T-A3 鏡像沖銷不重驗挑選條件（審查 M5，替既有實作補測）
+    {
+        var r = await SetupAsync();
+        var draft = await SourceAsync(r, "SO-M1", r.Draft, null, ("軸承", 2, true));   // headerGuard 不符：一般寫入會 400
+        async Task<DynamicModules.Application.Common.ServiceResult> SystemCreateAsync(bool mirrors)
+        {
+            using var scope = _app.Services.CreateScope();
+            var mediator = scope.ServiceProvider.GetRequiredService<MediatR.IMediator>();
+            using var acting = DynamicModules.Application.Common.Acting.ActingScope.Begin("admin");
+            return await mediator.Send(new DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord.CreateRecordRequest(
+                r.Dst, new Dictionary<string, JsonElement?>
+                {
+                    [r.DstTitle] = JsonSerializer.SerializeToElement("WO-M"), [r.Pick] = JsonSerializer.SerializeToElement(draft.Lines[0])
+                }, SystemKeys: new HashSet<string> { r.Pick }, Mirrors: mirrors));
+        }
+        (await SystemCreateAsync(mirrors: false)).IsSuccess.Should().BeFalse();
+        var mirrored = await SystemCreateAsync(mirrors: true);
+        mirrored.IsSuccess.Should().BeTrue(string.Join("；", mirrored.Errors.SelectMany(e => e.Value)));
+    }
 }

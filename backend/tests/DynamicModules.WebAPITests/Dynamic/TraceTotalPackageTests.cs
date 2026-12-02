@@ -542,6 +542,33 @@ public class TraceTotalPackageTests : IDisposable
 
     // ---- 鐵則 3：和銷售無關的積木包跑完整機制（套件宣告 → 整合安裝 → 執行期）----
 
+    [Fact]
+    public async Task LockedUpstream_RetargetOrClearDownstreamTrace_409()   // T-A13(1) API 層：改掛、清空（審查 M5，替既有實作補測）
+    {
+        await SetupAsync();
+        var p1 = await PlanAsync();
+        var p2 = await PlanAsync();
+        var task = (await TaskAsync(p1.Line, 2)).GetProperty("id").GetInt64();
+        (await SetPlanStatusAsync(p1.Id, "done")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var pick = (await FieldsByLabel(_admin, P.Task))["planLine"];
+        async Task<HttpResponseMessage> SetPickAsync(object? value)
+        {
+            var rv = (await JsonOf(await _admin.GetAsync($"{Base}/records/{task}"))).GetProperty("rowVersion").GetString();
+            return await _admin.PutAsJsonAsync($"{Base}/records/{task}", new { values = new Dictionary<string, object?> { [pick] = value }, rowVersion = rv });
+        }
+        foreach (var value in new object?[] { p2.Line, null })
+        {
+            var res = await SetPickAsync(value);
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await res.Content.ReadAsStringAsync()).Should().Contain("上游單據已結案");
+        }
+        (await SavedAsync(p1, "made")).Should().Be(2);   // 整筆回滾、履約不變
+        (await SetPlanStatusAsync(p1.Id, "open")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SetPickAsync(p2.Line)).StatusCode.Should().Be(HttpStatusCode.OK);   // T-A13(2) 重開後放行
+        (await SavedAsync(p1, "made") ?? 0).Should().Be(0);
+        (await SavedAsync(p2, "made")).Should().Be(2);
+    }
+
     private async Task<HttpResponseMessage> SetStatusAsync(string module, string[] options, long id, string option)
     {
         var key = (await FieldsByLabel(_admin, module))["status"];
