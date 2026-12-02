@@ -35,6 +35,9 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     public List<string> Checks { get; init; } = Checks ?? [];
     public List<string> Conversions { get; init; } = Conversions ?? [];
 
+    /// <summary>整合宣告的履約來源（target 符號，s2e §4.4）；格式 15 之前存的 ItemsJson 沒有這個鍵，讀成空的。</summary>
+    public List<string> TraceTotals { get; init; } = [];
+
     /// <summary>
     /// 整合建立（或認領）的轉換代碼 → 轉換 id（#179 審查必修 1），比照 <see cref="IntegrationFieldItem.FieldId"/>：
     /// 刪除擁有者時以 id 認所有權，客戶刪掉整合轉換後用同一個代號自建的不會被當成整合的。沒有這個鍵的舊資料一律不認（照一般轉換擋）。

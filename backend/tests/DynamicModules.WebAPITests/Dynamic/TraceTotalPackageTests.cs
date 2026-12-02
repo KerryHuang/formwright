@@ -1,0 +1,323 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesTraceTotal;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 履約欄位的套件與整合層（s2e 設計 §4.4、§5.1；驗收 T-A1(4)、T-A5、T-A7(3)、T-A10、T-A14(1)(3)(4)）。
+/// 測試積木包見 <see cref="AppTestPackagesTraceTotal"/>：目標擁有者 test-tt-owner、來源積木包 test-tt-partner。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class TraceTotalPackageTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+
+    public TraceTotalPackageTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    private Task<HttpResponseMessage> ImportAsync(string json) =>
+        _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+
+    private async Task<string> RejectedAsync(string json)
+    {
+        var res = await ImportAsync(json);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        return body;
+    }
+
+    private async Task ImportOkAsync(string json)
+    {
+        var res = await ImportAsync(json);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task OpenAsync(string id)
+    {
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", new { groupMap = new Dictionary<string, object>() });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task CloseAsync(string app) =>
+        (await _admin.PostAsJsonAsync($"{Apps}/{app}/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+    private Task<HttpResponseMessage> ReopenAsync(string app) => _admin.PostAsync($"{Apps}/{app}/reopen", null);
+
+    private async Task SetIntegrationAsync(bool enabled)
+    {
+        var res = await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{P.Integration}", new { enabled });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task DeleteAppAsync(string app)
+    {
+        var check = await JsonOf(await _admin.GetAsync($"{Apps}/{app}/delete-check"));
+        var res = await _admin.DeleteAsync($"{Apps}/{app}?purged={check.GetProperty("purgedTotal").GetInt32()}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private T Db<T>(Func<DynamicDbContext, T> body)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var result = body(db);
+        db.SaveForTests();
+        return result;
+    }
+
+    private AppIntegration Row() => Db(db => db.Set<AppIntegration>().AsNoTracking().Single(x => x.Code == P.Integration));
+
+    private void SoftDelete(params string[] moduleKeys) => Db(db =>
+    {
+        var ids = db.Set<Module>().Where(m => moduleKeys.Contains(m.Key)).Select(m => m.Id).ToList();
+        foreach (var r in db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => ids.Contains(r.ModuleId)).ToList()) r.DeleteFlag = true;
+        return 0;
+    });
+
+    private int Sources() => Db(db => db.Set<TraceTotalSource>().Count());
+
+    private void Grant(string moduleKey) => Db(db =>
+    {
+        var code = db.Set<Module>().Single(m => m.Key == moduleKey).ProgramCode;
+        var granted = db.Set<GroupProgramPrivilege>().Where(x => x.ProgramCode == code).Select(x => x.GroupId).ToHashSet();
+        foreach (var group in db.Set<PermissionGroup>().Where(g => g.Key != "mis").ToList().Where(g => !granted.Contains(g.Id)))
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege
+            {
+                GroupId = group.Id, ProgramCode = code, CanRead = true, CanAdd = true, CanEdit = true, CanDelete = true, CanPrint = true, CanAmt = true
+            });
+        return 0;
+    });
+
+    /// <summary>開兩邊並啟用整合；<paramref name="partnerFirst"/> 時先開來源積木包。</summary>
+    private async Task SetupAsync(bool partnerFirst = false, string? owner = null)
+    {
+        await ImportOkAsync(owner ?? P.OwnerPackage());
+        await ImportOkAsync(P.PartnerPackage());
+        foreach (var id in partnerFirst ? new[] { P.Partner, P.Owner } : [P.Owner, P.Partner]) await OpenAsync(id);
+        await SetIntegrationAsync(true);
+        foreach (var m in new[] { P.Plan, P.PlanLine, P.Hand, P.HandLine, P.Task }) Grant(m);
+    }
+
+    private sealed record PlanDoc(long Id, long Line);
+
+    private async Task<PlanDoc> PlanAsync(decimal qty = 10)
+    {
+        var head = await FieldsByLabel(_admin, P.Plan);
+        var line = await FieldsByLabel(_admin, P.PlanLine);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{P.Plan}/records", new
+        {
+            values = new Dictionary<string, object> { [head["no"]] = "PL-1" },
+            details = new Dictionary<string, object[]> { [P.PlanLine] = [new { values = new Dictionary<string, object> { [line["item"]] = "零件", [line["qty"]] = qty } }] }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = await JsonOf(res);
+        return new PlanDoc(body.GetProperty("id").GetInt64(), body.GetProperty("details").GetProperty(P.PlanLine)[0].GetProperty("id").GetInt64());
+    }
+
+    /// <summary>交付單（草稿）一列；<paramref name="post"/> 時轉已交付。回單據 Id。</summary>
+    private async Task<long> HandAsync(long planLine, decimal qty, bool post = true)
+    {
+        var head = await FieldsByLabel(_admin, P.Hand);
+        var line = await FieldsByLabel(_admin, P.HandLine);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{P.Hand}/records", new
+        {
+            values = new Dictionary<string, object> { [head["no"]] = "H-1" },
+            details = new Dictionary<string, object[]>
+            {
+                [P.HandLine] = [new { values = new Dictionary<string, object> { [line["item"]] = "零件", [line["planLine"]] = planLine, [line["qty"]] = qty } }]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var id = (await JsonOf(res)).GetProperty("id").GetInt64();
+        if (post) (await SetHandStatusAsync(id, "posted")).StatusCode.Should().Be(HttpStatusCode.OK);
+        return id;
+    }
+
+    private async Task<HttpResponseMessage> SetHandStatusAsync(long id, string option)
+    {
+        var head = await FieldsByLabel(_admin, P.Hand);
+        var index = Array.IndexOf(["draft", "posted", "void"], option);
+        var key = head["status"];
+        var optionId = Db(db =>
+        {
+            var fieldId = db.Set<Field>().Single(f => f.Key == key).Id;
+            return db.Set<FieldOption>().Where(o => o.FieldId == fieldId).OrderBy(o => o.Sequence).ThenBy(o => o.Id).ToList()[index].Id;
+        });
+        var rv = (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("rowVersion").GetString();
+        return await _admin.PutAsJsonAsync($"{Base}/records/{id}", new { values = new Dictionary<string, object> { [head["status"]] = $"opt_{optionId}" }, rowVersion = rv });
+    }
+
+    private async Task<decimal?> SavedAsync(PlanDoc p, string code)
+    {
+        var line = await FieldsByLabel(_admin, P.PlanLine);
+        var stored = Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().Single(r => r.Id == p.Line).ValuesJson);
+        var values = JsonDocument.Parse(stored).RootElement;
+        return values.TryGetProperty(line[code], out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : null;
+    }
+
+    private async Task<HttpResponseMessage> SetGotAsync(PlanDoc p, decimal value)
+    {
+        var line = await FieldsByLabel(_admin, P.PlanLine);
+        var head = await JsonOf(await _admin.GetAsync($"{Base}/records/{p.Id}"));
+        var row = head.GetProperty("details").GetProperty(P.PlanLine)[0];
+        return await _admin.PutAsJsonAsync($"{Base}/records/{p.Id}", new
+        {
+            values = new { }, rowVersion = head.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [P.PlanLine] = [new { id = p.Line, rowVersion = row.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [line["got"]] = value } }]
+            }
+        });
+    }
+
+    [Fact]
+    public async Task Package_TraceTotalShapeAndPlacement_Rejected()   // T-A1(1)(4)
+    {
+        (await RejectedAsync(P.OwnerPackage(formatVersion: 14))).Should().Contain("config.traceTotal 要 formatVersion 15");
+        (await RejectedAsync(P.OwnerPackage(accepts: "[]"))).Should().Contain("accepts 至少要有一個");
+        (await RejectedAsync(P.OwnerPackage().Replace("\"scale\": 3, \"readOnly\": true,", "\"scale\": 3,"))).Should().Contain("履約欄位必須唯讀");
+        (await RejectedAsync(P.OwnerPackage().Replace("\"max\": { \"field\": \"qty\" }", "\"max\": { \"field\": \"item\" }"))).Should().Contain("max.field");
+        (await RejectedAsync(P.PartnerPackage(formatVersion: 14))).Should().Contain("15");
+        (await RejectedAsync(P.PartnerPackage(traceTotals: $$"""[ { "target": "{{P.Owner}}/plan-line.got", "module": "hand-line", "trace": "task.planLine", "sum": "hand-line.qty" } ]""")))
+            .Should().Contain(".trace:");
+        (await RejectedAsync(P.PartnerPackage(traceTotals: """[ { "target": "other/plan-line.got", "module": "hand-line", "trace": "hand-line.planLine", "sum": "hand-line.qty" } ]""")))
+            .Should().Contain(".target:");
+        (await RejectedAsync(P.PartnerPackage(traceTotals: $$"""[ { "target": "{{P.Owner}}/plan-line.got", "module": "hand-line", "trace": "hand-line.planLine", "sum": "hand-line.item" } ]""")))
+            .Should().Contain(".sum:");
+        (await RejectedAsync(P.PartnerPackage(traceTotals: $$"""[ { "target": "{{P.Owner}}/plan-line.got", "module": "hand-line", "trace": "hand-line.planLine", "sum": "hand-line.qty", "states": ["nope"] } ]""")))
+            .Should().Contain(".states:");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Install_EitherOrder_ActiveWithSources(bool partnerFirst)   // T-A5(3)
+    {
+        await SetupAsync(partnerFirst);
+        Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
+        Sources().Should().Be(2);
+        var p = await PlanAsync();
+        await HandAsync(p.Line, 4);
+        (await SavedAsync(p, "got")).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Install_NotAccepted_Blocked()   // T-A5(1)
+    {
+        await SetupAsync(owner: P.OwnerPackage(accepts: """[ { "app": "someone-else", "integration": "x" } ]"""));
+        var row = Row();
+        row.Status.Should().Be(IntegrationStatus.Blocked);
+        row.Reason.Should().Contain("沒有接受這個整合當來源");
+        Sources().Should().Be(0);
+        // 接受清單改好後重試 → Active
+        Db(db =>
+        {
+            foreach (var f in db.Set<Field>().ToList().Where(f => f.Config.TraceTotal is not null))
+                f.Config = f.Config with { TraceTotal = f.Config.TraceTotal! with { Accepts = [new(P.Partner, P.Integration)] } };
+            return 0;
+        });
+        (await _admin.PostAsync($"{Apps}/{P.Partner}/integrations/{P.Integration}/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
+        Sources().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ActiveSource_LocksBaseline_DisabledReopens()   // T-A5(4)、T-A7(3)
+    {
+        await SetupAsync();
+        var p = await PlanAsync();
+        await HandAsync(p.Line, 4);
+        (await SetGotAsync(p, 6)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await SetIntegrationAsync(false);
+        Row().Status.Should().Be(IntegrationStatus.Disabled);
+        Sources().Should().Be(2);
+        (await SetGotAsync(p, 6)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SavedAsync(p, "got")).Should().Be(6);   // 基準量 2 ＋ 已交付 4
+    }
+
+    [Fact]
+    public async Task OwnerClosed_NoWriteBack_ReopenRecomputes()   // T-A10
+    {
+        await SetupAsync();
+        var p = await PlanAsync();
+        var draft = await HandAsync(p.Line, 4, post: false);
+        await CloseAsync(P.Owner);
+        (await SetHandStatusAsync(draft, "posted")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SavedAsync(p, "got") ?? 0).Should().Be(0);
+        var res = await ReopenAsync(P.Owner);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await SavedAsync(p, "got")).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task DeletePartner_SourcesRemovedAndRecomputed()   // T-A14(3)
+    {
+        await SetupAsync();
+        var p = await PlanAsync();
+        await HandAsync(p.Line, 4);
+        (await SavedAsync(p, "got")).Should().Be(4);
+        SoftDelete(P.Hand, P.HandLine);   // 夾具：單據直接標刪除（不經寫入，履約量還留著 4），刪積木包時才重算
+        (await SavedAsync(p, "got")).Should().Be(4);
+        await CloseAsync(P.Partner);
+        await DeleteAppAsync(P.Partner);
+        Sources().Should().Be(0);
+        (await SavedAsync(p, "got")).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DeleteOwner_AfterPartner_BaselinesRemoved()   // T-A14(1)：夥伴還引用擁有者時既有守衛擋刪除，所以先刪夥伴
+    {
+        await SetupAsync();
+        await SetIntegrationAsync(false);
+        var p = await PlanAsync();
+        (await SetGotAsync(p, 3)).StatusCode.Should().Be(HttpStatusCode.OK);
+        Db(db => db.Set<TraceTotalBaseline>().Count()).Should().Be(1);
+        await CloseAsync(P.Partner);
+        await DeleteAppAsync(P.Partner);
+        Sources().Should().Be(0);
+        (await SavedAsync(p, "got")).Should().Be(3);   // 基準量還在
+        SoftDelete(P.Plan, P.PlanLine);
+        await CloseAsync(P.Owner);
+        await DeleteAppAsync(P.Owner);
+        Db(db => db.Set<TraceTotalBaseline>().Count()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SourcesAddedLater_RecomputedWithoutBoundCheck()   // T-A14(4)
+    {
+        await SetupAsync();
+        var p = await PlanAsync(qty: 3);
+        await HandAsync(p.Line, 3);
+        // 夾具：拿掉來源列、把已交付量改大（超過上限），再重試調和 → 來源列寫回、同一交易重算，照實寫回、不失敗
+        Db(db =>
+        {
+            db.Set<TraceTotalSource>().RemoveRange(db.Set<TraceTotalSource>());
+            var line = db.Set<Field>().AsNoTracking().ToList().Single(f => f.Config.TraceTotal?.MaxFieldId is not null);
+            return 0;
+        });
+        var qtyKey = (await FieldsByLabel(_admin, P.HandLine))["qty"];
+        Db(db =>
+        {
+            foreach (var r in db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => r.ValuesJson.Contains(qtyKey)).ToList())
+                r.ValuesJson = r.ValuesJson.Replace($"\"{qtyKey}\":3", $"\"{qtyKey}\":5");
+            return 0;
+        });
+        (await _admin.PostAsync($"{Apps}/{P.Partner}/integrations/{P.Integration}/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        Sources().Should().Be(2);
+        (await SavedAsync(p, "got")).Should().Be(5);
+    }
+}

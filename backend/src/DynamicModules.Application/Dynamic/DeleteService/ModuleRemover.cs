@@ -12,7 +12,8 @@ namespace DynamicModules.Application.Dynamic.DeleteService;
 public class ModuleRemover(
     IModuleRepository modules, IRecordRepository records, IDeletionRepository deletion, IConversionRepository conversions,
     IEventRepository events, ICheckRepository checks, ILedgerRepository ledgers, ITaskRepository tasks, IAttachmentStore store,
-    AfterCommitActions afterCommit, IUnitOfWork uow, ITaskRuleRepository taskRules, OpsService.RulePause.RulePauseCleanup rulePause)
+    AfterCommitActions afterCommit, IUnitOfWork uow, ITaskRuleRepository taskRules, OpsService.RulePause.RulePauseCleanup rulePause,
+    ITraceTotalRepository traceTotals)
 {
     /// <summary>清除與移除包在清除許可內（權限軸設計 §7.4）；結束後由 repository 確認模組已不存在。</summary>
     public Task RemoveAsync(long moduleId, CancellationToken ct) =>
@@ -34,6 +35,10 @@ public class ModuleRemover(
                 events.Remove((await events.GetByKeyAsync(e.Key, ct))!);
         foreach (var c in await checks.ListByModuleAsync(moduleId, ct)) checks.Remove((await checks.GetByKeyAsync(c.Key, ct))!);
         if (await ledgers.GetByModuleAsync(moduleId, ct) is { } ledger) ledgers.Remove(ledger);
+        // 履約來源與基準量沒有外鍵（s2e §4.4「來源列的增刪」）：模組是目標、來源或狀態判斷所在時一起刪，欄位的基準量一起清
+        var fieldIds = module.Blocks.SelectMany(b => b.Fields).Select(f => f.Id).ToList();
+        foreach (var source in await traceTotals.ListSourcesTouchingAsync(fieldIds, [moduleId], ct)) traceTotals.RemoveSource(source);
+        await traceTotals.RemoveBaselinesOfFieldsAsync(fieldIds, ct);
         modules.Remove(module);
         await uow.CommitAsync(ct);
         // 事後條件：讀已提交的資料庫上，檢查與清除之間可能有人寫入

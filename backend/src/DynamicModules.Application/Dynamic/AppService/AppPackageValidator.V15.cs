@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Application.Dynamic.WorkflowService;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
@@ -77,6 +78,93 @@ public static partial class AppPackageValidator
             var pairs = w.Transitions.Where(t => t is not null && ids.ContainsKey(t.From) && ids.ContainsKey(t.To))
                 .Select(t => (ids[t.From], ids[t.To])).ToList();
             if (StateLockRules.Invalid(shapes, pairs, deadlock: false).Count > 0) Keyed(errors, refs, MessageText.StateLockInvalid);
+        }
+    }
+
+    private static readonly HashSet<string> TraceTotalKeys = new(StringComparer.Ordinal) { "manual", "max", "min", "accepts" };
+
+    /// <summary>欄位 config.traceTotal 的形狀（s2e §4.4）：manual 是 baseline／none；max、min 是 {{ field }}；accepts 至少一個 {{ app, integration }}。</summary>
+    private static void TraceTotalShape(string at, JsonElement v, List<string> errors)
+    {
+        if (v.ValueKind != JsonValueKind.Object) { errors.Add($"{at}: config.traceTotal 必須是物件"); return; }
+        foreach (var inner in v.EnumerateObject().Where(x => !TraceTotalKeys.Contains(x.Name)))
+            errors.Add($"{at}: config.traceTotal 不認得 \"{inner.Name}\"");
+        if (ConfigString(v, "manual") is { } manual && manual is not ("baseline" or "none"))
+            errors.Add($"{at}: config.traceTotal.manual 必須是 baseline 或 none");
+        foreach (var bound in new[] { "max", "min" })
+            if (v.TryGetProperty(bound, out var b) && (b.ValueKind != JsonValueKind.Object || ConfigString(b, "field") is null))
+                errors.Add($"{at}: config.traceTotal.{bound} 要寫 {{ \"field\": <同模組欄位代號> }}");
+        if (!v.TryGetProperty("accepts", out var accepts) || accepts.ValueKind != JsonValueKind.Array || accepts.GetArrayLength() == 0
+            || accepts.EnumerateArray().Any(a => a.ValueKind != JsonValueKind.Object || ConfigString(a, "app") is null || ConfigString(a, "integration") is null))
+            errors.Add($"{at}: config.traceTotal.accepts 至少要有一個 {{ app, integration }}");
+    }
+
+    /// <summary>
+    /// 履約欄位的引用（s2e §4.4）：只能在明細模組的唯讀小數欄位、不能在分錄模組；max、min 是同一模組的數字欄位。
+    /// </summary>
+    private static void TraceTotalReferences(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors)
+    {
+        var ledgers = p.Ledgers.Where(l => l is not null).Select(l => l.Module).ToHashSet();
+        foreach (var m in p.Modules)
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields))
+            {
+                if (ConfigObject(f.Config, "traceTotal") is not { } tt) continue;
+                var at = $"{m.Code}.{f.Code}.traceTotal";
+                var detail = m.Blocks.SelectMany(b => b.Fields).Any(x => RelationOf(x.Config) == Domain.Entities.Dynamic.ReferenceRelation.Detail);
+                if (!detail) errors.Add($"{at}: 履約欄位只能在明細模組");
+                if (f.Type != Domain.Entities.Dynamic.FieldType.Decimal) errors.Add($"{at}: 履約欄位必須是小數欄位");
+                if (!f.Config.TryGetProperty("readOnly", out var ro) || ro.ValueKind != JsonValueKind.True) errors.Add($"{at}: 履約欄位必須唯讀");
+                if (ledgers.Contains(m.Code)) errors.Add($"{at}: 分錄模組不能有履約欄位");
+                foreach (var bound in new[] { "max", "min" })
+                    if (ConfigObject(tt, bound) is { } b && ConfigString(b, "field") is { } code
+                        && (!fields.TryGetValue(Qualify(m.Code, code), out var target) || !IsNumericField(target)))
+                        errors.Add($"{at}.{bound}.field: {code} 必須是 {m.Code} 的數字欄位");
+            }
+    }
+
+    private static bool IsNumericField(TemplateField f) =>
+        f.Type is Domain.Entities.Dynamic.FieldType.Integer or Domain.Entities.Dynamic.FieldType.Decimal or Domain.Entities.Dynamic.FieldType.Currency
+            or Domain.Entities.Dynamic.FieldType.Percent or Domain.Entities.Dynamic.FieldType.Rollup
+        || f.Type == Domain.Entities.Dynamic.FieldType.Formula && ConfigString(f.Config, "resultType") is null or "number";
+
+    /// <summary>
+    /// 整合的 traceTotals（s2e §4.4「來源宣告」，套件驗證 400）：target 是 with 列出的夥伴模組的欄位；module 是本積木包模組；
+    /// trace 是本整合新增、指向 target 模組的 lineTrace 欄位且在 module；sum 是 module 的數字欄位；states 是狀態判斷所在模組的選項；同一個 target 不能宣告兩次。
+    /// </summary>
+    private static void IntegrationTraceTotals(
+        AppIntegrationDecl g, string at, IReadOnlyDictionary<string, TemplateModule> modules, Dictionary<string, TemplateField> fields,
+        Dictionary<string, HashSet<string>> partners, Dictionary<string, AppWorkflow> workflowOf, int formatVersion, List<string> errors)
+    {
+        var list = g.TraceTotals ?? [];
+        if (list.Count == 0) return;
+        if (formatVersion < TraceFormatVersion) { errors.Add($"{at}.traceTotals: formatVersion {TraceFormatVersion} 才支援 traceTotals"); return; }
+        var seen = new HashSet<string>();
+        for (var i = 0; i < list.Count; i++)
+        {
+            var t = list[i];
+            var tat = $"{at}.traceTotals[{i}]";
+            if (t is null) { errors.Add($"{tat}: 不能是 null"); continue; }
+            var target = SplitPartner(t.Target);
+            var targetModule = target?.Remainder.Split('.') is [var tm, _] ? tm : null;
+            if (target is null || targetModule is null || !partners.TryGetValue(target.Value.App, out var allowed) || !allowed.Contains(targetModule))
+                errors.Add($"{tat}.target: 要寫 with 列出的夥伴模組欄位 <積木包 id>/<模組>.<欄位>");
+            else if (!seen.Add(t.Target)) errors.Add($"{tat}.target: 同一個整合重複宣告 {t.Target}");
+            if (!modules.TryGetValue(t.Module ?? "", out var module)) { errors.Add($"{tat}.module: {t.Module} 不在積木包內"); continue; }
+            var trace = g.Fields.FirstOrDefault(f => f is not null && Qualify(f.Module, f.Code) == t.Trace);
+            var traceTarget = trace is null ? null : ConfigObject(trace.Config, "refTarget");
+            if (trace is null || trace.Module != t.Module || RelationOf(trace.Config) != Domain.Entities.Dynamic.ReferenceRelation.LineTrace
+                || traceTarget is null || target is null || ConfigString(traceTarget.Value, "app") != target.Value.App
+                || ConfigString(traceTarget.Value, "key") != targetModule)
+                errors.Add($"{tat}.trace: 要是本整合新增、在 {t.Module}、指向 {t.Target?.Split('.')[0]} 的 lineTrace 欄位");
+            if (!fields.TryGetValue(Qualify(t.Module, t.Sum?.Split('.').LastOrDefault() ?? ""), out var sum) || !t.Sum!.StartsWith(t.Module + ".", StringComparison.Ordinal)
+                || !IsNumericField(sum))
+                errors.Add($"{tat}.sum: 要是 {t.Module} 的數字欄位");
+            if (t.States is null) continue;
+            var parent = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => RelationOf(f.Config) == Domain.Entities.Dynamic.ReferenceRelation.Detail);
+            var stateModule = parent is not null && ConfigObject(parent.Config, "refTarget") is { } pt ? ConfigString(pt, "key") ?? t.Module! : t.Module!;
+            var options = workflowOf.TryGetValue(stateModule, out var wf) ? wf.States.Where(x => x is not null).Select(x => x.Option).ToHashSet() : [];
+            if (t.States.Count == 0 || t.States.Any(x => !options.Contains(x)))
+                errors.Add($"{tat}.states: 要是 {stateModule} 狀態流程的狀態代號");
         }
     }
 }

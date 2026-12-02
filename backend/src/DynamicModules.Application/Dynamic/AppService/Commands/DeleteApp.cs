@@ -49,7 +49,7 @@ public record DeleteAppResponse(List<string> Warnings);
 public class DeleteAppHandler(
     IAppRepository apps, AppDeleteInspector inspector, ModuleRemover remover,
     IReportRepository reports, IUnitOfWork uow,
-    Integrations.IntegrationReconciler integrations, ISharedMasterRepository shared, IDeletionRepository deletion,
+    Integrations.IntegrationReconciler integrations, ITraceTotalRepository traceTotals, ISharedMasterRepository shared, IDeletionRepository deletion,
     SharedMasters.MasterLifecycle lifecycle, ICurrentUser user, Common.Time.IBusinessTime time, ITaskRuleRepository taskRules,
     OpsService.RulePause.RulePauseCleanup rulePause, DynamicModules.Application.Common.RequestLocale requestLocale,
     Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions, IConversionRepository conversions)
@@ -79,6 +79,9 @@ public class DeleteAppHandler(
 
         // 先移除應用程式（連帶它的 AppModule 列），再移除模組：反過來的話模組的級聯刪除會先把 AppModule 列刪掉，EF 再刪一次就會失敗
         var moduleIds = members.Select(m => m.Id).ToList();
+        // 本積木包宣告的履約來源指向的目標模組：來源列隨模組刪除後，同一交易對留下來的目標整批重算（s2e §4.4，T-A14(3)）
+        var traceTargets = (await traceTotals.ListSourcesAsync(ct)).Where(s => s.AppId == app.Id || moduleIds.Contains(s.SourceModuleId))
+            .Select(s => s.TargetModuleId).Where(id => !moduleIds.Contains(id)).Distinct().ToList();
         foreach (var reportId in ownReportIds)
             if (await reports.GetAsync(reportId, ct) is { } report) reports.Remove(report);
         // 這個應用程式開啟時裝的任務規則，包括掛在共用主檔上的（成員模組上的另由模組清除時一併移除）；已產生的任務保留
@@ -100,6 +103,7 @@ public class DeleteAppHandler(
                 conversions.Remove(conversion);
         await uow.CommitAsync(ct);
         await integrations.ReconcileAsync(ct);
+        if (traceTargets.Count > 0) await integrations.RecomputeAsync(traceTargets, ct);
 
         // 權限重算要在對照列與來源記錄隨應用程式刪除之後（設計 §15.1 實作注意）；主檔狀態跟著閉包走
         await lifecycle.RecomputeAsync(ct);

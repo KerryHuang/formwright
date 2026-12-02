@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
@@ -28,7 +29,8 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 public class IntegrationReconciler(
     IAppRepository apps, IModuleRepository modules, IEventRepository events, ICheckRepository checks, ISender sender,
     IUnitOfWork uow, IWorkSavepoints savepoints, ICurrentUser user, IBusinessTime time, RequestLocale requestLocale,
-    IMessageCatalog messages, IConversionRepository conversions, ConversionLedger ledger)
+    IMessageCatalog messages, IConversionRepository conversions, ConversionLedger ledger, ITraceTotalRepository traceTotals,
+    IServiceProvider services)
 {
     /// <summary>
     /// 升級失敗原因：已轉出過單據的整合轉換，新版改了追溯或數量欄位（T48）。格式「conversionInUse:&lt;張數&gt;: 轉換 &lt;代碼&gt;」，
@@ -450,6 +452,20 @@ public class IntegrationReconciler(
             created.Conversions.Add(c.Code);
         }
 
+        // ---- 履約來源（s2e §4.4）：夥伴欄位要宣告 traceTotal 並在 accepts 同意本整合；來源列與宣告同步，增刪時同一交易整批重算 ----
+        var desired = new List<TraceTotalSource>();
+        foreach (var t in decl.TraceTotals ?? [])
+        {
+            if (TraceSourceOf(owner, decl, t, world) is not { } source)
+                return $"unbound: 履約來源 {t.Target} 用到解析不到的欄位或模組";
+            if (world.Fields.GetValueOrDefault(source.TargetFieldId)?.Config.TraceTotal is not { } total
+                || !total.Accepts.Any(a => a.App == owner.Key && a.Integration == decl.Code))
+                return Why(MessageText.IntegrationTraceTotalNotAccepted, t.Target);
+            desired.Add(source);
+            created.TraceTotals.Add(t.Target);
+        }
+        await SyncTraceSourcesAsync(owner.Id, decl.Code, desired, ct);
+
         var fresh = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == owner.Id && r.Code == decl.Code);
         fresh.ItemsJson = created.ToJson();
         fresh.Installed = true;
@@ -458,6 +474,66 @@ public class IntegrationReconciler(
         await uow.CommitAsync(ct);
         return null;
     }
+
+    /// <summary>
+    /// 一條 traceTotals 宣告解析成來源列：target 是夥伴欄位、module 與 trace、sum 是擁有者（含本整合新增的欄位）；
+    /// module 是明細時狀態看它的表頭。任一符號解析不到回 null（整合 unbound）。
+    /// </summary>
+    private static TraceTotalSource? TraceSourceOf(App owner, AppIntegrationDecl decl, AppTraceTotal t, IntegrationWorld world)
+    {
+        if (!world.FieldIds.TryGetValue(t.Target, out var targetId) || !world.Fields.TryGetValue(targetId, out var target)
+            || target.Status != FieldStatus.Active
+            || !world.OwnerModules.TryGetValue(t.Module, out var source)
+            || !world.FieldIds.TryGetValue(t.Trace, out var traceId) || !world.FieldIds.TryGetValue(t.Sum, out var sumId))
+            return null;
+        var stateModule = source;
+        var stateCode = t.Module;
+        if (Domain.Modules.ModuleRelations.ParentKeyOf(source) is { } parentKey)
+        {
+            var parent = world.OwnerModules.FirstOrDefault(kv => kv.Value.Key == parentKey);
+            if (parent.Value is null) return null;
+            (stateCode, stateModule) = (parent.Key, parent.Value);
+        }
+        var states = new List<long>();
+        foreach (var code in t.States ?? [])
+        {
+            if (!world.OptionIds.TryGetValue($"{stateCode}.{code}", out var optionId)) return null;
+            states.Add(optionId);
+        }
+        return new TraceTotalSource
+        {
+            TargetFieldId = targetId, TargetModuleId = target.ModuleId, AppId = owner.Id, IntegrationCode = decl.Code,
+            SourceModuleId = source.Id, TraceFieldId = traceId, SumFieldId = sumId,
+            StatesMode = t.States is null ? TraceTotalSource.NonCancelled : TraceTotalSource.Explicit, States = states, StateModuleId = stateModule.Id
+        };
+    }
+
+    /// <summary>
+    /// 來源列與宣告同步（§4.4「來源列的增刪」）：多的刪、少的加；有增刪時同一交易對受影響目標模組整批重算（只寫回、不檢查上下限）。
+    /// </summary>
+    private async Task SyncTraceSourcesAsync(long appId, string code, List<TraceTotalSource> desired, CancellationToken ct)
+    {
+        static string Sig(TraceTotalSource s) =>
+            $"{s.TargetFieldId}|{s.SourceModuleId}|{s.TraceFieldId}|{s.SumFieldId}|{s.StatesMode}|{string.Join(',', s.States)}|{s.StateModuleId}";
+        var existing = await traceTotals.ListSourcesOfAsync(appId, code, ct);
+        var want = desired.Select(Sig).ToHashSet();
+        var have = existing.Select(Sig).ToHashSet();
+        var removed = existing.Where(s => !want.Contains(Sig(s))).ToList();
+        var added = desired.Where(s => !have.Contains(Sig(s))).ToList();
+        if (removed.Count == 0 && added.Count == 0) return;
+        foreach (var s in removed) traceTotals.RemoveSource(s);
+        foreach (var s in added)
+        {
+            s.StampCreated(user.UserId, time.Now);
+            traceTotals.AddSource(s);
+        }
+        await uow.CommitAsync(ct);
+        await RecomputeAsync(TraceService.TraceTotalRecompute.TargetsOf(removed.Concat(added)), ct);
+    }
+
+    /// <summary>整批重算（延遲取得：重算服務經履約快照間接依賴本調和器）。</summary>
+    internal Task<string?> RecomputeAsync(IEnumerable<long> moduleIds, CancellationToken ct) =>
+        services.GetRequiredService<TraceService.TraceTotalRecompute>().RecomputeModulesAsync(moduleIds, ct);
 
     /// <summary>
     /// 輕量完整性檢查（入口守衛用，不寫任何東西）：整合建立的欄位、事件、檢查都在、為啟用，夥伴符號解析得到且欄位啟用。

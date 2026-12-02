@@ -47,7 +47,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -273,6 +273,11 @@ public static partial class AppPackageValidator
                     foreach (var inner in prop.Value.EnumerateObject().Where(x => !RefGuardKeys.Contains(x.Name)))
                         errors.Add($"{at}: config.refGuard 不認得 \"{inner.Name}\"");
             }
+            if (prop.Name == "traceTotal")
+            {
+                if (formatVersion < TraceFormatVersion) { errors.Add($"{at}: config.traceTotal 要 formatVersion {TraceFormatVersion}"); continue; }
+                TraceTotalShape(at, prop.Value, errors);
+            }
             if (prop.Name == "parentFilter")
             {
                 if (formatVersion < ParentFilterFormatVersion) { errors.Add($"{at}: config.parentFilter 要 formatVersion {ParentFilterFormatVersion}"); continue; }
@@ -413,6 +418,7 @@ public static partial class AppPackageValidator
         V6References(p, groupCodes, scope, errors);
         Format13References(p, fieldNames, scope, errors);
         ParentFilterReferences(p, scope, errors);
+        TraceTotalReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);
         PrintTemplateReferences(p, fieldNames, errors);

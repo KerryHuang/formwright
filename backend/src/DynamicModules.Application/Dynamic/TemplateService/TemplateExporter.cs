@@ -301,6 +301,16 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 }
                 else Warnings.Add(Text(Common.MessageText.ExportParentFilterSkipped, Label(f)));
             }
+            if (f.Config.TraceTotal is { } total)
+            {
+                // 履約欄位（s2e §4.4、§5.1）：上下限換回同模組欄位代號，accepts 原樣
+                node.Remove("traceTotal");
+                var converted = new JsonObject { ["manual"] = total.Manual };
+                if (total.MaxFieldId is { } maxId && Exported.Contains(maxId)) converted["max"] = new JsonObject { ["field"] = Qualified(maxId).Split('.').Last() };
+                if (total.MinFieldId is { } minId && Exported.Contains(minId)) converted["min"] = new JsonObject { ["field"] = Qualified(minId).Split('.').Last() };
+                converted["accepts"] = new JsonArray(total.Accepts.Select(a => (JsonNode?)new JsonObject { ["app"] = a.App, ["integration"] = a.Integration }).ToArray());
+                node["traceTotal"] = converted;
+            }
             if (f.Config.ParentDefaultFieldId is { } parent)
             {
                 node.Remove("parentDefaultFieldId");

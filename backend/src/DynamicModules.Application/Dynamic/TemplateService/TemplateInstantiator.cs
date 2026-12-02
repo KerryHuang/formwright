@@ -424,7 +424,8 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigString(f.Config, "parentDefaultField") is not null
             || TemplateGraph.ConfigObject(f.Config, "fill") is not null
             || TemplateGraph.ConfigObject(f.Config, "refGuard") is not null
-            || TemplateGraph.ConfigObject(f.Config, "parentFilter") is not null);
+            || TemplateGraph.ConfigObject(f.Config, "parentFilter") is not null
+            || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null);
 
     /// <summary>內層指令失敗：400 的鍵加前綴，404／409 的訊息前面加模組代號，其他原樣。</summary>
     private static ServiceResult? Fail(ServiceResult r, string moduleCode, string keyPrefix)
@@ -492,12 +493,14 @@ public sealed class TemplateInstantiator(
                 node.Remove("fill"); // 帶值引用其他欄位，等所有欄位都建好才寫入
                 node.Remove("refGuard"); // 守衛引用目標模組的欄位與選項，同樣等全部建好
                 node.Remove("parentFilter"); // 上層過濾引用本模組與目標模組的欄位，同樣等全部建好
+                node.Remove("traceTotal"); // 履約欄位的上下限引用同模組欄位，同樣等全部建好（s2e §4.4）
             }
             else
             {
                 if (node["fill"] is JsonObject fill) node["fill"] = Fill(m, fill);
                 if (node["refGuard"] is JsonObject guard) node["refGuard"] = RefGuard(guard);
                 if (node["parentFilter"] is JsonObject filter) node["parentFilter"] = ParentFilter(filter);
+                if (node["traceTotal"] is JsonObject total) node["traceTotal"] = TraceTotal(m, total);
             }
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
@@ -542,6 +545,20 @@ public sealed class TemplateInstantiator(
             return field is not null && Fields.TryGetValue(field, out var fieldId)
                 ? new JsonObject { ["fieldId"] = fieldId, ["optionIds"] = options }
                 : new JsonObject { ["fieldId"] = 0, ["optionIds"] = new JsonArray() };
+        }
+
+        /// <summary>履約欄位（s2e §4.4）：max、min 是同模組欄位代號，換成 id；解析不了給 0，由欄位建立時的驗證回錯（不默默拿掉上下限）。</summary>
+        private JsonNode TraceTotal(string m, JsonObject total)
+        {
+            long? Id(string bound) => total[bound] is JsonObject b && Str(b["field"]) is { } code
+                ? Fields.TryGetValue(TemplateGraph.Qualify(m, code), out var id) ? id : 0
+                : null;
+            return new JsonObject
+            {
+                ["manual"] = Str(total["manual"]) ?? Domain.ValueObjects.TraceTotalConfig.None,
+                ["maxFieldId"] = Id("max"), ["minFieldId"] = Id("min"),
+                ["accepts"] = total["accepts"]?.DeepClone() ?? new JsonArray()
+            };
         }
 
         /// <summary>上層過濾：兩個限定欄位名換成 id。解析不了就給 0（過濾不能默默拿掉），由欄位建立時的驗證回錯。</summary>

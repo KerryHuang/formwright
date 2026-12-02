@@ -202,11 +202,18 @@ public static class UpgradeItems
             // 初始狀態要已在狀態機裡（SaveWorkflow 驗證）：限定名讓它依賴得到新狀態（T43 第 6 點）
             Add(new UpgradeItem(workflowId, "workflows", w.Module, moduleNames.GetValueOrDefault(w.Module), Generic(w))
                 { Parent = $"module:{w.Module}", Refs = RefsOf(w.Module, w.StatusField, w.Initial, $"{w.Module}.{w.Initial}") });
+            // 重開轉移因群組全略過而不建時，開啟會拿掉鎖定下游旗標（同 AppFlowInstaller），這裡照同一規則
+            var code = w.States.Select((s, i) => (s.Option, Id: (long)i)).ToDictionary(x => x.Option, x => x.Id);
+            var kept = w.Transitions.Where(t => t.Groups.Count == 0 || GroupSet(t.Groups, groupOf).Count > 0)
+                .Where(t => code.ContainsKey(t.From) && code.ContainsKey(t.To)).Select(t => (code[t.From], code[t.To])).ToList();
+            var dropped = WorkflowService.StateLockRules.Invalid(
+                w.States.Select(s => new WorkflowService.StateLockRules.StateShape(code[s.Option], s.ReadOnly, s.Cancelled == true, s.LocksDownstream == true)).ToList(),
+                kept, false).ToHashSet();
             // editable、cancelled 只有 true 有意義（匯出把 false 寫成省略）
             foreach (var s in w.States)
                 Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option),
                         Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null,
-                            LocksDownstream = s.LocksDownstream == true ? true : null }))
+                            LocksDownstream = s.LocksDownstream == true && !dropped.Contains(code[s.Option]) ? true : null }))
                     { Parent = workflowId, Refs = RefsOf(w.Module, s.Option) });
             foreach (var t in w.Transitions)
             {
