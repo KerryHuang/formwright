@@ -441,6 +441,75 @@ public class TraceTotalPackageTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());   // 佔量 16 > 10
     }
 
+    // ---- 鐵則 3：和銷售無關的積木包跑完整機制（套件宣告 → 整合安裝 → 執行期）----
+
+    private async Task<HttpResponseMessage> SetStatusAsync(string module, string[] options, long id, string option)
+    {
+        var key = (await FieldsByLabel(_admin, module))["status"];
+        var optionId = Db(db =>
+        {
+            var fieldId = db.Set<Field>().Single(f => f.Key == key).Id;
+            return db.Set<FieldOption>().Where(o => o.FieldId == fieldId).OrderBy(o => o.Sequence).ThenBy(o => o.Id).ToList()[Array.IndexOf(options, option)].Id;
+        });
+        var rv = (await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("rowVersion").GetString();
+        return await _admin.PutAsJsonAsync($"{Base}/records/{id}", new { values = new Dictionary<string, object> { [key] = $"opt_{optionId}" }, rowVersion = rv });
+    }
+
+    private Task<HttpResponseMessage> SetPlanStatusAsync(long id, string option) => SetStatusAsync(P.Plan, ["open", "done"], id, option);
+
+    private async Task<JsonElement> TaskAsync(long planLine, decimal amount)
+    {
+        var f = await FieldsByLabel(_admin, P.Task);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{P.Task}/records", new
+        {
+            values = new Dictionary<string, object> { [f["no"]] = "T-1", [f["planLine"]] = planLine, [f["amount"]] = amount, [f["name"]] = "送來的值會被覆蓋" }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    private async Task<HttpResponseMessage> DeleteRecordAsync(long id) =>
+        await _admin.DeleteAsync($"{Base}/records/{id}?rowVersion={(await JsonOf(await _admin.GetAsync($"{Base}/records/{id}"))).GetProperty("rowVersion").GetString()}");
+
+    [Fact]
+    public async Task NonSalesPackages_LinePickDeriveLockTraceTotal_EndToEnd()   // 鐵則 3（B-7 分流備忘）
+    {
+        await SetupAsync();
+        var p = await PlanAsync(10);
+        var task = await FieldsByLabel(_admin, P.Task);
+        var pickId = await FieldIdAsync(P.Task, "planLine");
+
+        // linePick：挑選清單列出委託明細（headerGuard 限 open），顯示 pickerFields
+        var page = await JsonOf(await _admin.GetAsync($"{Base}/fields/{pickId}/line-options"));
+        page.GetProperty("total").GetInt32().Should().Be(1);
+        page.GetProperty("items")[0].GetProperty("label").GetString().Should().Be("PL-1 #1 · 零件");
+        page.GetProperty("items")[0].GetProperty("fields").TryGetProperty((await FieldsByLabel(_admin, P.PlanLine))["qty"], out _).Should().BeTrue();
+
+        // derive：表頭與標題由選到的列推得，送來的值被覆蓋
+        var created = await TaskAsync(p.Line, 3);
+        var values = created.GetProperty("values");
+        values.GetProperty(task["plan"]).GetInt64().Should().Be(p.Id);
+        values.GetProperty(task["name"]).GetString().Should().Be("零件");
+
+        // traceTotal：作業計入 made（none）、已交付的交付單計入 got（baseline，只算 posted）
+        (await SavedAsync(p, "made")).Should().Be(3);
+        await HandAsync(p.Line, 4);
+        (await SavedAsync(p, "got")).Should().Be(4);
+
+        // locksDownstream：委託單結案後不能刪下游作業；headerGuard 讓挑選清單排除結案的委託單
+        (await SetPlanStatusAsync(p.Id, "done")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var locked = await DeleteRecordAsync(created.GetProperty("id").GetInt64());
+        locked.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await locked.Content.ReadAsStringAsync()).Should().Contain("上游單據已結案");
+        (await SavedAsync(p, "made")).Should().Be(3);
+        (await JsonOf(await _admin.GetAsync($"{Base}/fields/{pickId}/line-options"))).GetProperty("total").GetInt32().Should().Be(0);
+
+        // 重開後刪除放行，made 減少（min = got：made 3 → 0 前已低於下限 4，越界才擋，放行）
+        (await SetPlanStatusAsync(p.Id, "open")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DeleteRecordAsync(created.GetProperty("id").GetInt64())).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SavedAsync(p, "made") ?? 0).Should().Be(0);
+    }
+
     [Fact]
     public async Task Fulfills_PackageValidation()   // D-F1
     {
