@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesTraceTotal;
 
@@ -93,6 +95,64 @@ public partial class TraceTotalPackageTests
             body.Should().Contain("恰好一張足量");
             (await SnapAsync(a)).Should().Be(beforeA);
             (await SnapAsync(b)).Should().Be(beforeB);
+        }
+    }
+
+    /// <summary>
+    /// 複審 R9-a：同一張表頭在兩個整合間往返（fromPlan 讓 H full→open、fromPlan2 再讓它 open→full），fromPlan2 重算後
+    /// 登記存檔失敗、回滾到它的 savepoint 並標 Blocked。資料庫裡 H 停在 open，寫入日誌也要撤回 fromPlan2 的項目，
+    /// 否則合併成 full→full、檢查「open 筆數 ≤ 0」被跳過。應整筆 409 回滾。
+    /// </summary>
+    [Fact]
+    public async Task R9a_SameHeaderRoundTripAcrossIntegrations_LaterOneRolledBack_StillChecked_409()
+    {
+        await SetupAsync(owner: TwoIntegrationOwner(), partner: TwoIntegrationPartner("1.0.0", "\"posted\"", taskGot: false));
+        (await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{Integration2}", new { enabled = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var (fieldId, _, options) = PlanStatus();
+        var h = await PlanAsync(2);
+        await TaskAsync(h.Line, 2);   // 作業只能挑進行中的委託單，先建
+        await HandAsync(h.Line, 2);
+        (await PlanStateAsync(h.Id)).Should().Be("full");
+        var key = "chk-" + Guid.NewGuid().ToString("N")[..8];
+        var created = await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key, name = new Dictionary<string, string> { ["zh-TW"] = key }, moduleKey = P.Plan, active = true,
+            definition = new
+            {
+                where = new { all = new object[] { new { field = fieldId, op = "eq", value = $"opt_{options["open"]}" } } },
+                function = "count", assert = new { op = "lte", limit = new { @const = 0 } },
+                message = new Dictionary<string, string> { ["zh-TW"] = "不能有進行中" }
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+
+        // 夾具：fromPlan2 調和時登記新的 got 來源（ItemsJson 首次出現 got）存檔報錯，模擬重算之後才發生的可恢復 DB 錯誤
+        var trigger = "trg_" + Guid.NewGuid().ToString("N")[..8];
+        Db(db => db.Database.ExecuteSqlRaw(TestDatabase.IsPostgres
+            ? $$"""
+              CREATE FUNCTION {{trigger}}_fn() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'injected'; END $$ LANGUAGE plpgsql;
+              CREATE TRIGGER {{trigger}} BEFORE UPDATE ON "Dynamic_AppIntegration" FOR EACH ROW
+                WHEN (NEW."Code" = '{{Integration2}}' AND strpos(NEW."ItemsJson", 'plan-line.got') > 0 AND strpos(OLD."ItemsJson", 'plan-line.got') = 0) EXECUTE FUNCTION {{trigger}}_fn();
+              """
+            : $"""
+              CREATE TRIGGER {trigger} BEFORE UPDATE ON "Dynamic_AppIntegration"
+                WHEN NEW."Code" = '{Integration2}' AND instr(NEW."ItemsJson", 'plan-line.got') > 0 AND instr(OLD."ItemsJson", 'plan-line.got') = 0 BEGIN SELECT RAISE(ABORT, 'injected'); END;
+              """));
+        try
+        {
+            var before = await SnapAsync(h);
+            var res = await UpgradePartnerRawAsync(TwoIntegrationPartner("1.1.0", "\"draft\"", taskGot: true));
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+            body.Should().Contain("不能有進行中");
+            (await SnapAsync(h)).Should().Be(before);
+            (await PlanStateAsync(h.Id)).Should().Be("full");
+        }
+        finally
+        {
+            Db(db => db.Database.ExecuteSqlRaw(TestDatabase.IsPostgres
+                ? $"DROP TRIGGER {trigger} ON \"Dynamic_AppIntegration\"; DROP FUNCTION {trigger}_fn();"
+                : $"DROP TRIGGER {trigger};"));
         }
     }
 }

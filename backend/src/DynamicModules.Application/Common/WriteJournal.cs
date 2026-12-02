@@ -44,6 +44,15 @@ public interface IWriteJournal
 
     /// <summary>標記只管「下一次」寫入：該次儲存成功後由 UnitOfWork 呼叫，之後同一物件的寫入恢復正常觸發。</summary>
     void ClearSilent(object trackedRecord);
+
+    /// <summary>目前的項目數，給 savepoint 記位置（見 <see cref="RollbackTo"/>）。</summary>
+    int Checkpoint { get; }
+
+    /// <summary>
+    /// 撤回 <paramref name="checkpoint"/> 之後的項目（複審 R9-a）：savepoint 回滾後資料庫已還原，那段寫入不能再留在日誌，
+    /// 否則合併前後值時會拿到被回滾的後值、漏掉該跑的檢查。之前的項目保留。
+    /// </summary>
+    void RollbackTo(int checkpoint);
 }
 
 public sealed class WriteJournal : IWriteJournal
@@ -66,6 +75,15 @@ public sealed class WriteJournal : IWriteJournal
     public bool IsMarkedSilent(object trackedRecord) => _silent.Contains(trackedRecord);
 
     public void ClearSilent(object trackedRecord) => _silent.Remove(trackedRecord);
+
+    public int Checkpoint => _entries.Count;
+
+    public void RollbackTo(int checkpoint)
+    {
+        if (checkpoint < 0 || checkpoint > _entries.Count) throw new ArgumentOutOfRangeException(nameof(checkpoint));
+        _entries.RemoveRange(checkpoint, _entries.Count - checkpoint);
+        InputSeqEnd = Math.Min(InputSeqEnd, checkpoint);
+    }
 
     public void Clear()
     {
