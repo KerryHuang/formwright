@@ -8,6 +8,3 @@
 
 - 持續追蹤 vitest 在 jsdom 拆除後 Quasar 計時器觸發「window is not defined」：本機無法重現，根因未證實；已做局部修正（ApproverSourceEditor spec 每個測試後卸載元件，QSelect 卸載時清 filter／input 計時器），曾試全域包裝 setTimeout 但可能吞掉真實錯誤已撤。CI 再出現時看是哪個 spec、哪個計時器；其他用 QSelect use-input 的 spec 尚未處理
 
-以下是 2026-11-29 整合 GitHub 票後的成批項目（使用者要求「能一起做的一起做」）：不碰 `backend/apps/*.app.json`，可以和 pb0–pb4 平行；每批一條分支、一次合併，批內每張票各自 commit、合併後各自關票。
-
-- 穩定 CI 偶發失敗：目標與驗收＝ObjectDisposedException、WriteGate 排隊順序、DemoDataApiTests 等關卡二逾時、SetupMode 設定碼 Warning 四項各找出根因並修，同一測試本機重跑 20 次不失敗；找不到根因的在票上寫排除過的假設｜依賴：無｜基準 bf267a6a｜預計路徑：對應測試與 fixture｜資源：吃 CPU 的重跑測試，不和 gate 或全套並行｜可暫停點：每張票一個 commit｜狀態：未開工｜owner：未指派 #3 #14 #126 #133
