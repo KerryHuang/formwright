@@ -110,6 +110,13 @@ function clearLineFields() {
   const traced = !target || target.blocks.flatMap((b) => b.fields).find((f) => f.id === form.sourceLineFieldId)?.config.relation === 'lineTrace';
   Object.assign(form, { quantityFrom: null, linesCopy: [], where: undefined, ...(traced && { sourceLineFieldId: null }) });
 }
+// 扣量履約欄位只能由積木包宣告（s2e §5.6、D-F3）：唯讀顯示名稱，存檔不帶、後端保留原值
+const fulfillsLabel = computed(() => {
+  const id = props.conversion?.definition.lines?.fulfillsFieldId;
+  if (id == null) return null;
+  const field = lineSource.data.value?.blocks.flatMap((b) => b.fields).find((f) => f.id === id);
+  return field ? resolveI18n(field.label, locale.value) : `#${id}`;
+});
 const clearLineTargetFields = () => Object.assign(form, { sourceLineFieldId: null, quantityTo: null, linesCopy: [] });
 
 // ---- save ----
@@ -256,6 +263,10 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
                 type="number" min="0" max="100" step="0.01" outlined dense data-testid="conversion-tolerance"
                 @update:model-value="(v) => (form.tolerancePercent = v === '' || v === null ? null : Number(v))"
               />
+              <div v-if="fulfillsLabel" class="text-body2" data-testid="conversion-fulfills">
+                {{ t('docflow.conversion.fulfills', { field: fulfillsLabel }) }}
+                <div class="text-caption text-muted">{{ t('docflow.conversion.fulfillsHint') }}</div>
+              </div>
               <div class="text-caption text-muted">{{ t('docflow.conversion.linesCopy') }}</div>
               <FieldMapEditor
                 v-model="form.linesCopy" :from-options="linesFromOptions" :to-options="linesToOptions"

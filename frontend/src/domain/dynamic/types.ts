@@ -711,6 +711,8 @@ export interface ConversionLines {
   where?: ConversionLineWhere | null;
   /** How far over the source quantity lines may be converted, in percent; unset or 0 means not at all. */
   tolerancePercent?: number | null;
+  /** Fulfillment field on the source line whose recorded amount is deducted from the remaining quantity. Declared by block packs only; the designer shows it read-only and saving without it keeps it. */
+  fulfillsFieldId?: number | null;
 }
 
 /** Without `viaFieldId` the dropdown `fieldId` is on the source line itself; with it, on the module that reference points at. */

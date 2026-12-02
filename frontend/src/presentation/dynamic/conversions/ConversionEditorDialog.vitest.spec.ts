@@ -263,3 +263,30 @@ describe('ConversionEditorDialog 允許超轉比例（#184）', () => {
     w.unmount();
   });
 });
+
+describe('ConversionEditorDialog 扣量履約欄位（s2e §5.6、D-F3）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    api.getModules.mockResolvedValue(Object.values(modules).map((m) => ({
+      id: m.id, key: m.key, programCode: 'P', name: m.name, status: 'Active', version: 1, kind: 'standalone', detailOf: m.detailOf,
+    })) as never);
+    api.getModule.mockImplementation(async (k) => modules[k]!);
+    api.getWorkflow.mockRejectedValue({ status: 404 });
+    api.getConversionWhereOptions.mockResolvedValue(whereOptions);
+  });
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('唯讀顯示積木包宣告的扣量履約欄位名稱', async () => {
+    const c = conversion();
+    c.definition.lines!.fulfillsFieldId = 32;
+    await mountDialog(c);
+    expect(q('conversion-fulfills')?.textContent).toContain('數量');
+    expect(q('conversion-fulfills')?.querySelector('input, select')).toBeNull();
+  });
+
+  it('沒有宣告時不顯示', async () => {
+    await mountDialog(conversion());
+    expect(q('conversion-fulfills')).toBeNull();
+  });
+});
