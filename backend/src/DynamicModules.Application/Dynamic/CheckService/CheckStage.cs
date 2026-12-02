@@ -24,9 +24,14 @@ public class CheckStage(
 
     public int Order => 11;
 
-    public async Task<ServiceResult?> RunAsync(CancellationToken ct)
+    public Task<ServiceResult?> RunAsync(CancellationToken ct) => EvaluateAsync(JournalView.Merge(journal.Entries), ct);
+
+    /// <summary>
+    /// 對指定的（已合併）日誌項目跑檢查：寫入前與寫入後兩邊的組都驗。管線外的自動轉移協調者（s2e §4.9「管線外的狀態後檢查」）
+    /// 在整批狀態寫入完成後，以本批的項目呼叫同一份評估，語意與這個階段相同。
+    /// </summary>
+    public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
     {
-        var merged = JournalView.Merge(journal.Entries);
         if (merged.Count == 0) return null;
 
         var violations = new List<string>();

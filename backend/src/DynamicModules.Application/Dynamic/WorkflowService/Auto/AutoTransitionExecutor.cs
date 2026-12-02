@@ -1,0 +1,99 @@
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DynamicModules.Application.Dynamic.WorkflowService.Auto;
+
+/// <summary>
+/// 自動轉移失敗（s2e 設計 §4.9「管線外的失敗傳遞」，複審 R2）：狀態寫入失敗、表頭簽核中、管線外寫入後的檢查違規。
+/// 調和的 savepoint 與重開、升級、刪除積木包的外層都不攔它；最外層交易回滾並回 <see cref="Result"/>（409）。
+/// </summary>
+public sealed class AutoTransitionFailedException(ServiceResult result) : Exception(result.Message ?? "auto transition failed")
+{
+    public ServiceResult Result { get; } = result;
+}
+
+/// <summary>取明細列某個履約欄位的交易後值；null 表示判斷不到（不動狀態）。</summary>
+public delegate Task<Dictionary<long, decimal>?> AutoLineValues(Field field, IReadOnlyList<Record> lines, CancellationToken ct);
+
+/// <summary>一筆實際寫入的自動轉移。</summary>
+public sealed record AutoTransitionWrite(long RecordId, long ModuleId, long From, long To);
+
+/// <summary>
+/// 共用的自動轉移執行器（s2e 設計 §4.9「寫入」，複審 R2）：<see cref="AutoTransitionStage"/> 與管線外的整批重算都呼叫這裡，不各寫一份。
+/// 評估一張表頭的自動轉移條件，狀態要改時以系統身分只寫狀態欄位；寫入前設定單筆授權（記錄＋方向）與歷程來由，離開即還原。
+/// 不跑檢查（管線內由 Order 11 的檢查、管線外由協調者在整批寫完後檢查）。失敗丟 <see cref="AutoTransitionFailedException"/>。
+/// </summary>
+public sealed class AutoTransitionExecutor(
+    IModuleRepository modules, IRecordRepository records, ISystemIdentity system, AutoTransitionGrant grant, HistoryCause cause,
+    IApprovalInstanceRepository instances, IDynamicAccessGuard guard, IServiceProvider services)
+{
+    /// <summary>從保存值取值（管線外：整批重算剛寫回，保存值就是重算結果）。</summary>
+    public static AutoLineValues Saved => (field, lines, _) => Task.FromResult<Dictionary<long, decimal>?>(
+        lines.ToDictionary(l => l.Id, l => ConversionLedger.NumberOf(RecordValueProcessor.Parse(l.ValuesJson), field.Key) ?? 0));
+
+    /// <summary>評估一張表頭並在需要時寫入；回實際的寫入（沒有變更回 null）。</summary>
+    public async Task<AutoTransitionWrite?> ApplyAsync(Module module, long headerId, AutoLineValues lineValues, HistoryCauseInfo info, CancellationToken ct)
+    {
+        if (module.Workflow is not { } wf || !wf.AutoTransitions.Any() || !module.IsWritable()) return null;
+        var record = await records.GetAsync(headerId, ct);
+        if (record is null || record.DeleteFlag || record.ModuleId != module.Id) return null;
+        var state = wf.StateOf(RecordValueProcessor.Parse(record.ValuesJson)) ?? wf.InitialOptionId;
+        var transition = wf.AutoTransitions.FirstOrDefault(t => t.From == state || t.To == state);
+        if (transition?.Auto is not { } rule) return null;
+        if (await HoldsAsync(rule, headerId, lineValues, ct) is not { } holds) return null;
+        long? target = state == transition.From && holds ? transition.To : state == transition.To && !holds ? transition.From : null;
+        if (target is not { } to) return null;   // 狀態已相符：不寫、不記歷程（冪等）
+
+        // 簽核中的表頭：簽核後盾在 Order 9 看不到這筆寫入，由這裡自己擋（fail closed）
+        if (await instances.GetPendingByRecordAsync(headerId, ct) is not null)
+            throw new AutoTransitionFailedException(ServiceResult.Conflict(
+                MessageRef.Of(MessageText.AutoTransitionApprovalPending, await TitleAsync(headerId, ct)), MessageText.AutoTransitionApprovalPending));
+
+        var handler = services.GetRequiredService<MediatR.IRequestHandler<UpdateRecordRequest, ServiceResult>>();
+        var status = wf.StatusFieldKey;
+        ServiceResult result;
+        using (grant.Enter(headerId, state, to))
+        using (cause.Enter(info))
+        using (system.Enter(null))
+            result = await handler.Handle(new UpdateRecordRequest(headerId,
+                new Dictionary<string, JsonElement?> { [status] = JsonSerializer.SerializeToElement($"opt_{to}") },
+                record.RowVersion, null, new HashSet<string> { status }), ct);
+        if (!result.IsSuccess)
+            throw new AutoTransitionFailedException(result.IsConflict ? result : ServiceResult.Conflict(MessageRef.Literal(
+                result.Message ?? string.Join("；", result.Errors.Values.SelectMany(v => v)))));
+        return new AutoTransitionWrite(headerId, module.Id, state, to);
+    }
+
+    /// <summary>條件成不成立；判斷不到回 null。沒有未刪除的明細列時不成立（空表頭不會被推進）。</summary>
+    private async Task<bool?> HoldsAsync(AutoTransitionRule rule, long headerId, AutoLineValues lineValues, CancellationToken ct)
+    {
+        if (await modules.GetByIdAsync(rule.LinesModuleId, includeChildren: true, ct) is not { } lineModule
+            || ModuleRelations.DetailFieldOf(lineModule) is not { } parent) return null;
+        var fields = lineModule.Blocks.SelectMany(b => b.Fields).ToList();
+        if (fields.FirstOrDefault(f => f.Id == rule.FieldId) is not { } field) return null;
+        var compare = rule.CompareFieldId is { } cid ? fields.FirstOrDefault(f => f.Id == cid) : null;
+        if (rule.CompareFieldId is not null && compare is null) return null;
+        var lines = (await records.ListByRefAsync(parent.Id, headerId.ToString(), ct))
+            .Where(r => r.ModuleId == lineModule.Id && !r.DeleteFlag).OrderBy(r => r.Id).ToList();
+        if (lines.Count == 0) return false;
+        if (await lineValues(field, lines, ct) is not { } got) return null;
+        var rows = lines.Select(l => (got.GetValueOrDefault(l.Id),
+            compare is null ? rule.CompareValue ?? 0 : ConversionLedger.NumberOf(RecordValueProcessor.Parse(l.ValuesJson), compare.Key) ?? 0)).ToList();
+        return rule.HoldsFor(rows);
+    }
+
+    /// <summary>依讀者權限組成單據標題；讀不到時用「上游單據」。</summary>
+    private async Task<object> TitleAsync(long headerId, CancellationToken ct) =>
+        await RecordReadGate.ReadAsync(headerId, records, modules, guard, ct) is { } seen && seen.Module.TitleVisibleTo(seen.Read)
+            ? seen.Record.Title
+            : MessageRef.Of(MessageText.AutoTransitionRecordHidden);
+}

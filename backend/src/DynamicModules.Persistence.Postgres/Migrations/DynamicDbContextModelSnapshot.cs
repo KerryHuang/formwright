@@ -3751,6 +3751,11 @@ namespace DynamicModules.Persistence.Postgres.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("Cause")
+                        .HasMaxLength(32)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
                     b.Property<DateTime>("ChangedTime")
                         .HasColumnType("timestamp without time zone");
 
@@ -3782,7 +3787,15 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .HasColumnType("text")
                         .UseCollation("C");
 
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(64)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
                     b.Property<long>("RecordId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("TriggerRecordId")
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
@@ -4709,6 +4722,11 @@ namespace DynamicModules.Persistence.Postgres.Migrations
 
                     b.Property<long>("TraceFieldId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("Where")
+                        .HasColumnType("text")
+                        .HasColumnName("WhereJson")
+                        .UseCollation("C");
 
                     b.HasKey("Id");
 

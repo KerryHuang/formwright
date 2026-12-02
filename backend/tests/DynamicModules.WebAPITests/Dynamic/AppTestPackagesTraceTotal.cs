@@ -52,6 +52,26 @@ internal static class AppTestPackagesTraceTotal
         """;
     }
 
+    /// <summary>
+    /// 格式 16 的擁有者：委託單多一個狀態 full（已交齊），宣告自動轉移 open ⇄ full（每一列 got ≥ qty；s2e §4.9、T-B9）；
+    /// 另有 open → done、full → done 手動結案與 done → open 重開。<paramref name="auto"/> 可整段換掉 auto 宣告。
+    /// </summary>
+    public static string OwnerAutoPackage(string version = "1.0.0", int formatVersion = 16, string? auto = null, string? extraTransitions = null)
+    {
+        auto ??= """{ "lines": "plan-line", "match": "all", "field": "plan-line.got", "op": "gte", "compareTo": { "field": "plan-line.qty" } }""";
+        return Swap(Swap(Swap(OwnerPackage(version: version, formatVersion: formatVersion),
+            """{ "code": "done", "label": { "zh-TW": "已結案" }, "color": null } ],""",
+            """{ "code": "full", "label": { "zh-TW": "已交齊" }, "color": null }, { "code": "done", "label": { "zh-TW": "已結案" }, "color": null } ],"""),
+            """ "states": [ { "option": "open" }, { "option": "done", "readOnly": true, "locksDownstream": true } ],""",
+            """ "states": [ { "option": "open" }, { "option": "full" }, { "option": "done", "readOnly": true, "locksDownstream": true } ],"""),
+            """ "transitions": [ { "from": "open", "to": "done", "groups": [] }, { "from": "done", "to": "open", "groups": [] } ] } ]""",
+            $$""" "transitions": [ { "from": "open", "to": "full", "groups": [], "auto": {{auto}} }, { "from": "open", "to": "done", "groups": [] }, { "from": "full", "to": "done", "groups": [] }, { "from": "done", "to": "open", "groups": [] }{{extraTransitions}} ] } ]""");
+    }
+
+    /// <summary>字串替換；找不到原文就丟例外（測試夾具寫錯時不默默產出原檔）。</summary>
+    public static string Swap(string json, string from, string to) =>
+        json.Contains(from, StringComparison.Ordinal) ? json.Replace(from, to, StringComparison.Ordinal) : throw new InvalidOperationException($"夾具找不到：{from}");
+
     /// <summary><paramref name="traceTotals"/> 是整合的 traceTotals 陣列（JSON，null＝兩條都有）。</summary>
     public const string Conversion = "tt-plan-to-hand";
 

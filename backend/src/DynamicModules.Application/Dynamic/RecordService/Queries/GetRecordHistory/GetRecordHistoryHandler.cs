@@ -55,6 +55,12 @@ public class GetRecordHistoryHandler(
         var fieldsById = sources.SelectMany(s => s.Module.Blocks.SelectMany(b => b.Fields)).ToDictionary(f => f.Id);
         var (oldRefs, newRefs) = await ResolveReferencesAsync(items, sourceOf, fieldsById, ct);
         var rowTitles = await DetailRowTitlesAsync(items, sourceOf, ct);
+        // 觸發記錄依讀者權限決定帶不帶（s2e §4.9）
+        var triggers = new Dictionary<long, HistoryTrigger>();
+        foreach (var tid in items.Where(h => h.TriggerRecordId is not null).Select(h => h.TriggerRecordId!.Value).Distinct())
+            triggers[tid] = await RecordReadGate.ReadAsync(tid, records, modules, guard, ct) is { } t
+                ? new HistoryTrigger(true, t.Module.Key, t.Module.NameI18n, t.Record.Id, t.Module.TitleVisibleTo(t.Read) ? t.Record.Title : "")
+                : new HistoryTrigger(false);
 
         var result = items.Select(h =>
         {
@@ -70,7 +76,8 @@ public class GetRecordHistoryHandler(
                 : null;
             return new RecordHistoryResponse(h.Id, h.Operation.ToString().ToLowerInvariant(), field?.Key, field?.LabelI18n,
                 Text(h.OldValue, oldRefs), Text(h.NewValue, newRefs), h.ChangedUserId,
-                userNames.GetValueOrDefault(h.ChangedUserId, h.ChangedUserId), h.ChangedTime, detail, h.Channel);
+                userNames.GetValueOrDefault(h.ChangedUserId, h.ChangedUserId), h.ChangedTime, detail, h.Channel,
+                h.Cause, h.OperationId, h.TriggerRecordId is { } tr ? triggers[tr] : null);
         }).ToList();
         return ServiceResult.Success(new PagedResponse<RecordHistoryResponse>(result, total, page, size));
     }

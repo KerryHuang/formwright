@@ -26,6 +26,13 @@ public class TransactionBehavior<TReq, TRes>(ITransactionManager transactions, A
                 }
                 return response;
             }
+            catch (Dynamic.WorkflowService.Auto.AutoTransitionFailedException failed)
+                when (afterCommit.TransactionDepth == 1 && failed.Result is TRes result)
+            {
+                // 管線外的自動轉移失敗（s2e §4.9，複審 R2）：最外層交易整筆回滾並回 409
+                await tx.RollbackAsync(CancellationToken.None);
+                return result;
+            }
             catch
             {
                 await tx.RollbackAsync(CancellationToken.None);

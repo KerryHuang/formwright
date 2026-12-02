@@ -62,6 +62,10 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
                 .FirstOrDefault(r => TaskRuleReferences.FieldIdsOf(r).Contains(request.FieldId)) is { Key: { } ruleKey })
             return ServiceResult.Conflict($"欄位被任務規則「{ruleKey}」使用");
 
+        // 自動轉移條件引用的欄位（s2e §4.9「依賴保護」）
+        if (request.Status == FieldStatus.Inactive
+            && (await WorkflowService.Auto.AutoTransitionRules.FieldIdsOnLinesAsync(module, modules, ct)).Contains(request.FieldId))
+            return FieldRules.InvalidRef("Status", MessageText.FieldUsedByAutoTransition);
         // 履約來源引用的欄位、可手選追溯 derive 的目標欄位（s2e §4.3、§4.4、T-A9）
         if (request.Status == FieldStatus.Inactive && (await traceTotals.FieldIdsAsync(ct)).Contains(request.FieldId))
             return FieldRules.InvalidRef("Status", MessageText.FieldUsedByTraceTotal);

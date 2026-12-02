@@ -33,8 +33,9 @@ public record AppPackageData(
     /// 13：狀態的 cancelled（取消類狀態，pb1；之後同版再加 lineTrace、lines.where、整合轉換），12 以下帶了整份拒絕。
     /// 14：轉換明細的 lines.tolerancePercent（允許超轉比例，#184），13 以下帶了整份拒絕。
     /// 15：狀態的 locksDownstream、lineTrace 的 linePick／derive、欄位的 traceTotal、整合的 traceTotals、轉換明細的 fulfills（s2e-a），14 以下帶了整份拒絕。
+    /// 16：轉移的 auto（自動轉移）、整合 traceTotals[].where（來源適用條件）（s2e-b1），15 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 15;
+    public const int CurrentFormatVersion = 16;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -121,13 +122,22 @@ public record AppWorkflow(
 public record AppWorkflowState(string Option, bool ReadOnly = false, bool? Editable = null, bool? Cancelled = null, bool? LocksDownstream = null);
 
 /// <summary>Groups 是 groups[].code；空陣列代表有該模組 Edit 權限的人都可以。Approval 是格式 8 的需簽核設定，不需簽核就省略。</summary>
-public record AppWorkflowTransition(string From, string To, List<string> Groups, AppTransitionApproval? Approval = null)
+public record AppWorkflowTransition(string From, string To, List<string> Groups, AppTransitionApproval? Approval = null, AppAutoTransition? Auto = null)
 {
     public List<string> Groups { get; init; } = Groups ?? [];
 }
 
 /// <summary>NoMatch 是 block（省略時）或 direct；Required 只能是 true（不需簽核就省略整個 approval）。</summary>
 public record AppTransitionApproval(bool Required, string? NoMatch);
+
+/// <summary>
+/// 格式 16 的自動轉移（s2e 設計 §4.9）：Lines 是本模組的明細模組代號；Field、CompareTo.Field 是限定名 &lt;明細模組&gt;.&lt;欄位&gt;；
+/// Match 為 all／any、Op 為 gte／gt；CompareTo 的 Field 與 Value 二擇一。
+/// </summary>
+public record AppAutoTransition(string Lines, string Match, string Field, string Op, AppAutoCompare CompareTo);
+
+/// <summary>自動轉移的比較對象：同一明細的數字欄位（限定名）或常數，二擇一。</summary>
+public record AppAutoCompare(string? Field = null, decimal? Value = null);
 
 /// <summary>
 /// 單據轉換。Code 就是 Conversion.Key（全站唯一，慣例以應用程式 id 當前綴）。

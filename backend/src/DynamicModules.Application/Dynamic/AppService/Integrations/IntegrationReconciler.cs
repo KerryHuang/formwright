@@ -15,6 +15,7 @@ using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.FieldService.Commands.AddField;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
+using DynamicModules.Application.Dynamic.WorkflowService.Auto;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
@@ -307,7 +308,8 @@ public class IntegrationReconciler(
         {
             failure = await EnsureAsync(owner, row, decl, items, appList, allowCreate, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // 自動轉移失敗（s2e §4.9，複審 R2）不攔：穿過調和、讓最外層整筆 409 回滾，不降成這個整合的 Blocked
+        catch (Exception ex) when (ex is not OperationCanceledException and not WorkflowService.Auto.AutoTransitionFailedException)
         {
             failure = $"error: {ex.Message}";
         }
@@ -369,6 +371,11 @@ public class IntegrationReconciler(
             var (input, errors) = AppEffectsCodec.ToInput(e, world.Lookups(used));
             if (input is null) return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}";
             if (world.InactiveSymbol(used) is { } inactive) return $"unbound: 事件 {e.Code} 用到已停用或不存在的 {inactive}";
+            // 自動轉移驗證第 4 條（跨積木包，s2e §4.9）：事件以自動轉移的任一方向為觸發 → Blocked
+            if (input.Definition.Trigger is { On: "transition" } tr
+                && (await modules.GetByKeyAsync(input.SourceModuleKey, true, ct))?.Workflow is { } triggerFlow
+                && triggerFlow.AutoTransitions.Any(a => AutoTransitionRules.TriggeredBy(a.From, a.To, tr.FromStates, tr.ToState)))
+                return AutoConflict(e.Code, input.SourceModuleKey);
             var existing = await events.GetByKeyAsync(e.Code, ct);
             if (existing is null)
             {
@@ -467,6 +474,9 @@ public class IntegrationReconciler(
             if (world.Fields.GetValueOrDefault(source.TargetFieldId)?.Config.TraceTotal is not { } total
                 || !total.Accepts.Any(a => a.App == owner.Key && a.Integration == decl.Code))
                 return Why(MessageText.IntegrationTraceTotalNotAccepted, t.Target);
+            // 自動轉移驗證第 3 條（跨積木包）：履約來源的狀態判斷模組不能有自動轉移（否則來源狀態會被系統依數量切換，形成迴圈）
+            if ((await modules.GetByIdAsync(source.StateModuleId, true, ct)) is { Workflow: { } stateFlow } stateModule && stateFlow.AutoTransitions.Any())
+                return AutoConflict(t.Target, stateModule.Key);
             desired.Add(source);
             created.TraceTotals.Add(t.Target);
         }
@@ -540,8 +550,8 @@ public class IntegrationReconciler(
     }
 
     /// <summary>整批重算（延遲取得：重算服務經履約快照間接依賴本調和器）。</summary>
-    internal Task<MessageRef?> RecomputeAsync(IEnumerable<long> moduleIds, CancellationToken ct) =>
-        services.GetRequiredService<TraceService.TraceTotalRecompute>().RecomputeModulesAsync(moduleIds, ct);
+    internal Task<MessageRef?> RecomputeAsync(IEnumerable<long> moduleIds, CancellationToken ct, string cause = Domain.Entities.Dynamic.HistoryCauses.Recompute) =>
+        services.GetRequiredService<TraceService.TraceTotalRecompute>().RecomputeModulesAsync(moduleIds, ct, cause);
 
     /// <summary>
     /// 輕量完整性檢查（入口守衛用，不寫任何東西）：整合建立的欄位、事件、檢查都在、為啟用，夥伴符號解析得到且欄位啟用。
@@ -598,6 +608,9 @@ public class IntegrationReconciler(
     /// 兩邊不會各改各的（#100）。參數只能是代號。
     /// </summary>
     private static string Why(string key, string code) => MessageText.Get(null, key, code);
+
+    /// <summary>與自動轉移衝突（s2e §4.9 驗證第 3、4 條）：參數是整合項目代號與模組代號。</summary>
+    private static string AutoConflict(string code, string moduleKey) => MessageText.Get(null, MessageText.IntegrationAutoTransitionConflict, code, moduleKey);
 
     // ---- 一致性比對（EnsureAsync 與升級預覽共用，套件更新設計 §9.6.2 整合、Q24）----
 

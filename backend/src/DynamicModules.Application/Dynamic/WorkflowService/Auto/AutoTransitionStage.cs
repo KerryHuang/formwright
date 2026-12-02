@@ -1,0 +1,109 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.TraceService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.WorkflowService.Auto;
+
+/// <summary>
+/// 依履約量自動轉移狀態（s2e 設計 §4.9「觸發點與執行」，Order 10：履約寫回之後、檢查之前）。
+/// 評估的表頭：履約快照本次受影響的列所屬的表頭，加上本次寫入日誌中宣告了自動轉移的模組的記錄、與它們明細模組的記錄所屬的表頭。
+/// 條件的履約值一律用交易後快照（同一張表頭沒受影響的列也重算），經共用的 <see cref="AutoTransitionExecutor"/> 寫入。
+/// 只評估一次、不連鎖（狀態不是條件的輸入，本模組也不能是履約來源的狀態判斷模組）。
+/// </summary>
+public sealed class AutoTransitionStage(
+    TraceTotalSnapshot snapshot, IWriteJournal journal, IModuleRepository modules, ITraceTotalRepository traceTotals,
+    AutoTransitionExecutor executor, IOperationContext operation, IRecordRepository records)
+    : IWriteStage
+{
+    public int Order => 10;
+
+    public async Task<ServiceResult?> RunAsync(CancellationToken ct)
+    {
+        var merged = JournalView.Merge(journal.Entries);
+        if (merged.Count == 0) return null;
+        var view = await snapshot.GetAsync(ct);
+        if (view.Failure is not null) return null;   // 履約階段已回錯
+
+        var cache = new Dictionary<long, Module?>();
+        async Task<Module?> ModuleAsync(long id) =>
+            cache.TryGetValue(id, out var m) ? m : cache[id] = await modules.GetByIdAsync(id, includeChildren: true, ct);
+
+        // 表頭 Id → 表頭模組
+        var headers = new Dictionary<long, Module>();
+        async Task AddLineAsync(Module lineModule, IReadOnlyDictionary<string, System.Text.Json.JsonElement?>? values)
+        {
+            if (values is null || ModuleRelations.DetailFieldOf(lineModule) is not { } parent
+                || ConversionLedger.NumberOf(values, parent.Key) is not { } headerId) return;
+            if (await HeaderOfAsync(lineModule, parent) is { } header) headers.TryAdd((long)headerId, header);
+        }
+        async Task<Module?> HeaderOfAsync(Module lineModule, Field parent)
+        {
+            if (parent.Config.RefTarget?.Key is not { } key) return null;
+            var header = cache.Values.FirstOrDefault(m => m?.Key == key) ?? await modules.GetByKeyAsync(key, includeChildren: true, ct);
+            if (header is null) return null;
+            cache[header.Id] = header;
+            return header.Workflow?.AutoTransitions.Any(t => t.Auto!.LinesModuleId == lineModule.Id) == true ? header : null;
+        }
+
+        foreach (var row in view.Rows)
+            if (await ModuleAsync(row.Module.Id) is { } lineModule && merged.FirstOrDefault(e => e.RecordId == row.RowId) is var e)
+            {
+                // 受影響列的表頭：本次寫入碰到它就用日誌的值，否則讀目前的值
+                if (e is not null) await AddLineAsync(lineModule, RecordValueProcessor.Parse(e.AfterValues));
+                else await AddLineAsync(lineModule, await LineValuesAsync(row.RowId));
+            }
+        foreach (var entry in merged)
+        {
+            if (await ModuleAsync(entry.ModuleId) is not { } m) continue;
+            if (m.Workflow?.AutoTransitions.Any() == true)
+            {
+                if (!entry.AfterDeleted) headers.TryAdd(entry.RecordId, m);
+                continue;
+            }
+            await AddLineAsync(m, RecordValueProcessor.Parse(entry.AfterValues));
+            if (entry.BeforeValues is not null) await AddLineAsync(m, RecordValueProcessor.Parse(entry.BeforeValues));
+        }
+        if (headers.Count == 0) return null;
+
+        var sources = await traceTotals.ListSourcesAsync(ct);
+        try
+        {
+            foreach (var (headerId, module) in headers.OrderBy(h => h.Key))
+            {
+                var trigger = await TriggerAsync(module, headerId, sources, ModuleAsync);
+                await executor.ApplyAsync(module, headerId, (field, lines, token) => snapshot.AfterForRowsAsync(field, lines.Select(l => l.Id).ToList(), token),
+                    new HistoryCauseInfo(HistoryCauses.AutoTransition, operation.OperationId, trigger), ct);
+            }
+        }
+        catch (AutoTransitionFailedException failed)
+        {
+            return failed.Result;
+        }
+        return null;
+    }
+
+    private async Task<IReadOnlyDictionary<string, System.Text.Json.JsonElement?>?> LineValuesAsync(long id) =>
+        await records.GetAsync(id, CancellationToken.None) is { DeleteFlag: false } r ? RecordValueProcessor.Parse(r.ValuesJson) : null;
+
+    /// <summary>
+    /// 觸發記錄（§4.9「歷程」）：本次寫入日誌中，條件所用明細的履約來源（來源模組或狀態判斷模組）的第一筆記錄，明細來源記它的表頭；
+    /// 沒有（記基準量、確認、重開、增刪列）時是表頭自己。
+    /// </summary>
+    private async Task<long> TriggerAsync(Module header, long headerId, IReadOnlyList<TraceTotalSource> sources, Func<long, Task<Module?>> moduleOf)
+    {
+        var lineModules = header.Workflow!.AutoTransitions.Select(t => t.Auto!.LinesModuleId).ToHashSet();
+        var related = sources.Where(s => lineModules.Contains(s.TargetModuleId)).SelectMany(s => new[] { s.SourceModuleId, s.StateModuleId }).ToHashSet();
+        foreach (var e in journal.Entries.OrderBy(x => x.Seq).Where(x => related.Contains(x.ModuleId)))
+        {
+            if (await moduleOf(e.ModuleId) is { } m && ModuleRelations.DetailFieldOf(m) is { } parent)
+                return ConversionLedger.NumberOf(RecordValueProcessor.Parse(e.AfterValues), parent.Key) is { } id ? (long)id : e.RecordId;
+            return e.RecordId;
+        }
+        return headerId;
+    }
+}

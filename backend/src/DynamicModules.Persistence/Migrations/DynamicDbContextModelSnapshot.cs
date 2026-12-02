@@ -3320,6 +3320,10 @@ namespace DynamicModules.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("Cause")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("ChangedTime")
                         .HasColumnType("TEXT");
 
@@ -3346,7 +3350,14 @@ namespace DynamicModules.Persistence.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("OperationId")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("RecordId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("TriggerRecordId")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
@@ -4179,6 +4190,10 @@ namespace DynamicModules.Persistence.Migrations
 
                     b.Property<long>("TraceFieldId")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Where")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("WhereJson");
 
                     b.HasKey("Id");
 

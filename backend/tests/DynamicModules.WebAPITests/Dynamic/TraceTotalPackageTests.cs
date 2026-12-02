@@ -21,7 +21,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 測試積木包見 <see cref="AppTestPackagesTraceTotal"/>：目標擁有者 test-tt-owner、來源積木包 test-tt-partner。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class TraceTotalPackageTests : IDisposable
+public partial class TraceTotalPackageTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private TestApp _app = new();

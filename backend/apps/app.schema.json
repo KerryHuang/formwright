@@ -25,7 +25,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -40,7 +40,13 @@
     "dashboards": { "type": "array", "maxItems": 0 },
     "workflows": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": {
       "states": { "type": "array", "items": { "type": "object", "properties": {
-        "locksDownstream": { "type": "boolean", "description": "格式 15 起：鎖定下游（s2e §4.7）。處於這個狀態的上游擋下游取消、刪除、沖銷與改掛；只能標在唯讀、非取消類、至少有一條轉到可編輯狀態的重開轉移的狀態（伺服器檢查）。14 以下帶了整份拒絕。" } } } } } } },
+        "locksDownstream": { "type": "boolean", "description": "格式 15 起：鎖定下游（s2e §4.7）。處於這個狀態的上游擋下游取消、刪除、沖銷與改掛；只能標在唯讀、非取消類、至少有一條轉到可編輯狀態的重開轉移的狀態（伺服器檢查）。14 以下帶了整份拒絕。" } } } },
+      "transitions": { "type": "array", "items": { "type": "object", "properties": {
+        "auto": { "type": "object", "description": "格式 16 起：自動轉移（s2e §4.9）。lines 是本模組的明細模組；field 是該明細宣告了 traceTotal 的欄位（<明細>.<欄位>）；match 為 all（每一列）或 any（至少一列）；op 為 gte 或 gt；compareTo 是同一明細的數字欄位 { field } 或常數 { value }，二擇一。條件成立時 from → to、不再成立時退回 from；任何人都不能手動執行這一對。有 auto 的轉移不收 groups（或空陣列）與 approval。15 以下帶了整份拒絕。",
+          "required": ["lines", "match", "field", "op", "compareTo"], "additionalProperties": false,
+          "properties": {
+            "lines": { "type": "string" }, "match": { "enum": ["all", "any"] }, "field": { "type": "string" }, "op": { "enum": ["gte", "gt"] },
+            "compareTo": { "type": "object", "additionalProperties": false, "properties": { "field": { "type": "string" }, "value": { "type": "number" } } } } } } } } } } },
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
     "events": { "type": "array", "maxItems": 100 },
     "checks": { "type": "array", "maxItems": 100 },
@@ -52,7 +58,10 @@
         "type": "object", "required": ["target", "module", "trace", "sum"], "additionalProperties": false,
         "properties": {
           "target": { "type": "string" }, "module": { "type": "string" }, "trace": { "type": "string" }, "sum": { "type": "string" },
-          "states": { "type": "array", "minItems": 1, "items": { "type": "string" } } } } } } } },
+          "states": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "where": { "type": "object", "description": "格式 16 起：來源適用條件（s2e §4.12）。作用在目標列（被追溯的列）：via 是目標模組的參照欄位（夥伴符號，省略時直接讀目標列）、field 是下拉欄位、in 是它的選項代號。只決定基準量鎖不鎖，不改來源合計；判斷不到當不符合（可手記）。15 以下帶了整份拒絕。",
+            "required": ["field", "in"], "additionalProperties": false,
+            "properties": { "via": { "type": "string" }, "field": { "type": "string" }, "in": { "type": "array", "minItems": 1, "items": { "type": "string" } } } } } } } } } },
     "contributions": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } } } } },
     "taskRules": { "type": "array" },
     "approvalFlows": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/approvalFlow" } }

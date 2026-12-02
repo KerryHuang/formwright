@@ -14,6 +14,7 @@ public class TraceTotalSourceConfiguration : IEntityTypeConfiguration<TraceTotal
         b.Property(x => x.IntegrationCode).HasMaxLength(40).IsRequired();
         b.Property(x => x.StatesMode).HasMaxLength(20).IsRequired();
         b.Property(x => x.States).HasColumnName("StatesJson").HasJsonConversion();
+        b.Property(x => x.Where).HasColumnName("WhereJson").HasJsonNullableConversion();
         b.HasIndex(x => x.TargetFieldId);
         b.HasIndex(x => x.TargetModuleId);
         b.HasIndex(x => x.SourceModuleId);

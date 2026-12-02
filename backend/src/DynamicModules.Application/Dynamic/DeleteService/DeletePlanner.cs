@@ -122,6 +122,9 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         // 履約來源的模組（s2e §4.4 依賴保護）：列出被引用的追溯與加總欄位，同欄位層。刪整個積木包時由刪除流程一併清掉來源列，不擋
         if (alsoDeleting is null)
         {
+            // 自動轉移的明細模組（s2e §4.9）：表頭不在這次一起刪除時擋
+            if (WorkflowService.Auto.AutoTransitionRules.FieldIdsOnLines(module, all).Count > 0)
+                blockers.Add(new(DeleteBlockerKind.AutoTransition, module.Key, module.Id, Name(module.NameI18n, module.Key)));
             var used = (await traceTotals.SourcesOfModuleAsync(module.Id, ct)).SelectMany(s => new[] { s.TraceFieldId, s.SumFieldId }).ToHashSet();
             foreach (var f in fields.Where(f => used.Contains(f.Id)))
                 blockers.Add(FieldBlocker(DeleteBlockerKind.TraceTotalSource, module, f));
@@ -285,6 +288,10 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         foreach (var (flowId, flowKey, def) in await approvalFlows.ListDefinitionsInUseAsync(module.Id, ct))
             if (FieldClosure.ReferencedFields(def).Any(ids.Contains))
                 blockers.Add(new(DeleteBlockerKind.ApprovalFlow, module.Key, flowId, flowKey));
+        // 自動轉移條件引用的欄位與明細的表頭參照（s2e §4.9）
+        var autoUsed = WorkflowService.Auto.AutoTransitionRules.FieldIdsOnLines(module, all);
+        foreach (var f in targetFields.Where(f => autoUsed.Contains(f.Id)))
+            blockers.Add(FieldBlocker(DeleteBlockerKind.AutoTransition, module, f));
         // 履約來源引用的欄位（追溯、加總、目標與其上下限，s2e §4.4）；可手選追溯 derive 的目標欄位（§4.3）
         var traced = await traceTotals.FieldIdsAsync(ct);
         foreach (var f in targetFields.Where(f => traced.Contains(f.Id)))

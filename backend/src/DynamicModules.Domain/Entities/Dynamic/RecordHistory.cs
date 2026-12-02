@@ -1,7 +1,7 @@
 namespace DynamicModules.Domain.Entities.Dynamic;
 
 /// <summary>歷程的操作；存字串。</summary>
-public enum RecordHistoryOperation { Create, Update, Delete }
+public enum RecordHistoryOperation { Create, Update, Delete, Note }
 
 /// <summary>記錄的欄位層級歷程（只新增、不修改，不繼承 AuditableEntity）。Create、Delete 列的 FieldId 為 null。</summary>
 public class RecordHistory
@@ -19,4 +19,16 @@ public class RecordHistory
     public DateTime ChangedTime { get; set; }
     /// <summary>寫入的來源管道（#81，沿用稽核的 <see cref="AuditChannel"/>）；功能上線前的舊列為 null。</summary>
     public AuditChannel? Channel { get; set; }
+    /// <summary>來由（s2e 設計 §4.9「歷程」）：autoTransition、appReopen、recompute、catchUp；null 是一般寫入。</summary>
+    public string? Cause { get; set; }
+    /// <summary>造成這列的操作識別（同事件事實）；一般寫入為 null。</summary>
+    public string? OperationId { get; set; }
+    /// <summary>觸發這列的記錄（例：出貨單）；沒有觸發記錄時為 null。</summary>
+    public long? TriggerRecordId { get; set; }
+}
+
+/// <summary>歷程來由的值（<see cref="RecordHistory.Cause"/>）。</summary>
+public static class HistoryCauses
+{
+    public const string AutoTransition = "autoTransition", AppReopen = "appReopen", Recompute = "recompute", CatchUp = "catchUp";
 }

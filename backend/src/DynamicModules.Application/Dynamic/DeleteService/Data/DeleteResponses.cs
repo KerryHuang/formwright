@@ -43,4 +43,6 @@ public static class DeleteBlockerKind
     public const string TaskRule = "taskRule";
     public const string TraceTotalSource = "traceTotalSource";
     public const string LineTraceDerive = "lineTraceDerive";
+    /// <summary>被自動轉移引用的明細模組或欄位（s2e §4.9「依賴保護」）。</summary>
+    public const string AutoTransition = "autoTransition";
 }

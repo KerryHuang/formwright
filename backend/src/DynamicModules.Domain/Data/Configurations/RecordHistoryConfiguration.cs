@@ -13,6 +13,8 @@ public class RecordHistoryConfiguration : IEntityTypeConfiguration<RecordHistory
         b.Property(x => x.Operation).HasConversion<string>().HasMaxLength(10);
         b.Property(x => x.ChangedUserId).HasMaxLength(50).IsRequired();
         b.Property(x => x.Channel).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Cause).HasMaxLength(32);
+        b.Property(x => x.OperationId).HasMaxLength(64);
         b.HasIndex(x => new { x.RecordId, x.ChangedTime });
         b.HasOne(x => x.Record).WithMany().HasForeignKey(x => x.RecordId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Field>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Restrict);

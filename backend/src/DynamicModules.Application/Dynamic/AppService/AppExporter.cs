@@ -604,10 +604,16 @@ public sealed partial class AppExporter(
                 warnings.Add(Text(MessageText.ExportWorkflowSkipped, module));
                 continue;
             }
+            // 自動轉移照原樣輸出（s2e §4.9、§5.1）；引用的明細或欄位不在本積木包時省略
+            AppAutoTransition? AutoOf(AutoTransitionRule? r) =>
+                r is null || !codeOf.TryGetValue(r.LinesModuleId, out var lines) || names.Field(r.FieldId) is not { } f ? null
+                : new AppAutoTransition(lines, r.Match, f, r.Op,
+                    r.CompareFieldId is { } c ? new AppAutoCompare(names.Field(c)) : new AppAutoCompare(null, r.CompareValue));
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
                 w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null)).ToList(),
                 w.Transitions.Select(t => new AppWorkflowTransition(Option(t.From)!, Option(t.To)!, t.GroupIds.Select(groupCode).ToList(),
-                    t.Approval is { Required: true } a ? new AppTransitionApproval(true, a.NoMatch == ApprovalNoMatch.Direct ? ApprovalNoMatch.Direct : null) : null)).ToList()));
+                    t.Approval is { Required: true } a ? new AppTransitionApproval(true, a.NoMatch == ApprovalNoMatch.Direct ? ApprovalNoMatch.Direct : null) : null,
+                    AutoOf(t.Auto))).ToList()));
         }
         return result;
     }

@@ -28,6 +28,13 @@ public class SaveWorkflowHandler(
         if (await validator.StructureErrorsAsync(module, input, null, ct) is { } invalid) return invalid;
         var states = input.States ?? [];
         var transitions = input.Transitions ?? [];
+        // 自動轉移只由積木包宣告：設計器沒帶保留、帶了不同 400（s2e §4.9）
+        if (!request.FromPackage)
+        {
+            var (merged, autoLocked) = Auto.AutoTransitionRules.MergeDesigner(module.Workflow, transitions);
+            if (autoLocked is not null) return autoLocked;
+            transitions = merged;
+        }
 
         var candidate = new Workflow
         {

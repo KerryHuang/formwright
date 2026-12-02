@@ -21,7 +21,15 @@ public class TraceTotalSource : AuditableEntity
     public string StatesMode { get; set; } = NonCancelled;
     public List<long> States { get; set; } = [];
     public long StateModuleId { get; set; }
+    /// <summary>適用條件（s2e 設計 §4.12）：null 表示一律適用；有值時只對符合的目標列鎖住基準量。存解析後的欄位與選項 Id。</summary>
+    public TraceTotalWhere? Where { get; set; }
 }
+
+/// <summary>
+/// 來源適用條件（s2e 設計 §4.12，格式沿用 pb1 D-09）：目標列的 ViaFieldId（參照欄位，null 時直接讀目標列）所指記錄的 FieldId（下拉）在 In 之中。
+/// 判斷不到（參照空白、記錄已刪、下拉沒值）當不符合。
+/// </summary>
+public record TraceTotalWhere(long? ViaFieldId, long FieldId, List<long> In);
 
 /// <summary>履約欄位的人工基準量（§4.4）：只在人工改時寫；隨欄位或所在模組刪除清除，明細列軟刪時保留。</summary>
 public class TraceTotalBaseline

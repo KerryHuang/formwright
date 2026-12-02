@@ -1,0 +1,50 @@
+{
+  "AutoTransitionManual": {
+    "zh-TW": "「{0}」由系統依明細的{1}自動切換，不能手動執行",
+    "en-US": "\"{0}\" is switched automatically from the lines' {1} and cannot be run by hand",
+    "th": "\"{0}\" ระบบเปลี่ยนอัตโนมัติตาม{1}ของรายการ จึงดำเนินการเองไม่ได้",
+    "vi": "\"{0}\" được hệ thống tự động chuyển theo {1} của các dòng, không thể thực hiện thủ công"
+  },
+  "AutoTransitionApprovalPending": {
+    "zh-TW": "{0}正在簽核，系統不能依數量改狀態；請先完成或撤回簽核",
+    "en-US": "{0} is under approval, so its status cannot follow the quantities; finish or withdraw the approval first",
+    "th": "{0} อยู่ระหว่างการอนุมัติ ระบบจึงเปลี่ยนสถานะตามปริมาณไม่ได้ กรุณาอนุมัติให้เสร็จหรือถอนการอนุมัติก่อน",
+    "vi": "{0} đang chờ phê duyệt nên hệ thống không thể đổi trạng thái theo số lượng; hãy hoàn tất hoặc rút lại phê duyệt trước"
+  },
+  "AutoTransitionRecordHidden": {
+    "zh-TW": "上游單據",
+    "en-US": "The upstream document",
+    "th": "เอกสารต้นทาง",
+    "vi": "Chứng từ gốc"
+  },
+  "WorkflowAutoDesignerLocked": {
+    "zh-TW": "自動轉移由積木包定義，不能在設計器修改",
+    "en-US": "Automatic transitions are defined by the app package and cannot be changed in the designer",
+    "th": "การเปลี่ยนสถานะอัตโนมัติกำหนดโดยแพ็กเกจแอป แก้ไขในตัวออกแบบไม่ได้",
+    "vi": "Chuyển trạng thái tự động do gói ứng dụng định nghĩa, không thể sửa trong trình thiết kế"
+  },
+  "FieldUsedByAutoTransition": {
+    "zh-TW": "此欄位被自動轉移引用，不能停用、刪除或變更型別與位數",
+    "en-US": "This field is used by an automatic transition and cannot be disabled, deleted, or change type or decimals",
+    "th": "ฟิลด์นี้ถูกใช้โดยการเปลี่ยนสถานะอัตโนมัติ จึงปิดใช้งาน ลบ หรือเปลี่ยนชนิดและทศนิยมไม่ได้",
+    "vi": "Trường này được dùng bởi chuyển trạng thái tự động, không thể tắt, xóa hoặc đổi kiểu và số chữ số thập phân"
+  },
+  "WorkflowUsedByAutoTransition": {
+    "zh-TW": "這個狀態流程有自動轉移，不能刪除或改動它用到的狀態",
+    "en-US": "This workflow has an automatic transition; the states it uses cannot be deleted or changed",
+    "th": "เวิร์กโฟลว์นี้มีการเปลี่ยนสถานะอัตโนมัติ จึงลบหรือแก้ไขสถานะที่ใช้อยู่ไม่ได้",
+    "vi": "Quy trình trạng thái này có chuyển trạng thái tự động, không thể xóa hoặc thay đổi các trạng thái nó dùng"
+  },
+  "IntegrationAutoTransitionConflict": {
+    "zh-TW": "{0}與自動轉移衝突（{1}）",
+    "en-US": "{0} conflicts with an automatic transition ({1})",
+    "th": "{0} ขัดแย้งกับการเปลี่ยนสถานะอัตโนมัติ ({1})",
+    "vi": "{0} xung đột với chuyển trạng thái tự động ({1})"
+  },
+  "EventTriggeredByAutoTransition": {
+    "zh-TW": "這個觸發條件是自動轉移，系統依數量切換時不會觸發事件",
+    "en-US": "This trigger is an automatic transition; switching by quantity never fires events",
+    "th": "ทริกเกอร์นี้เป็นการเปลี่ยนสถานะอัตโนมัติ เมื่อระบบเปลี่ยนตามปริมาณจะไม่เรียกเหตุการณ์",
+    "vi": "Điều kiện kích hoạt này là chuyển trạng thái tự động; khi hệ thống chuyển theo số lượng sẽ không kích hoạt sự kiện"
+  }
+}

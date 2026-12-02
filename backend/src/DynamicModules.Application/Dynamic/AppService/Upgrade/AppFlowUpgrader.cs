@@ -124,7 +124,7 @@ public sealed class AppFlowUpgrader(
             var wf = module.Workflow!;
             var transitions = wf.Transitions.Select(t => list.FirstOrDefault(d => d.From == t.From && d.To == t.To) is { Approval: not null } d
                 ? t with { Approval = d.Approval } : t).ToList();
-            var saved = await sender.Send(new SaveWorkflowRequest(module.Key, new WorkflowInput(wf.StatusFieldId, wf.InitialOptionId, [.. wf.States], transitions)), ct);
+            var saved = await sender.Send(new SaveWorkflowRequest(module.Key, new WorkflowInput(wf.StatusFieldId, wf.InitialOptionId, [.. wf.States], transitions), FromPackage: true), ct);
             if (PassFailure(saved, picked.Where(i => i.Section == "workflows" && i.Module == code)) is { } f) return f;
         }
 
@@ -302,15 +302,17 @@ public sealed class AppFlowUpgrader(
                 }
                 var mapped = Groups(nt.Groups);
                 if (mapped.Count < nt.Groups.Distinct().Count()) warnings.Add(Warning(AppMessages.TransitionGroupsPartial(code, nt.From, nt.To)));
-                transitions.Add(new WorkflowTransition(from, to, mapped, approval));
+                transitions.Add(new WorkflowTransition(from, to, mapped, approval, await installer.AutoRuleAsync(nt.Auto, ids, ct)));
             }
             else transitions[index] = transitions[index] with
             {
                 GroupIds = Applied("groups") ? Groups(nt.Groups) : transitions[index].GroupIds,
-                Approval = writeApproval ? approval : transitions[index].Approval
+                Approval = writeApproval ? approval : transitions[index].Approval,
+                // 自動轉移照新版（s2e §4.9；設計器不能改，所以沒有客戶自訂值要保留）
+                Auto = Applied("auto") ? await installer.AutoRuleAsync(nt.Auto, ids, ct) : transitions[index].Auto
             };
         }
-        var saved = await sender.Send(new SaveWorkflowRequest(module.Key, new WorkflowInput(statusField, initial, states, transitions)), ct);
+        var saved = await sender.Send(new SaveWorkflowRequest(module.Key, new WorkflowInput(statusField, initial, states, transitions), FromPackage: true), ct);
         if (PassFailure(saved, items.Where(i => i.Properties.Count > 0 || i.Id.StartsWith("workflow:", StringComparison.Ordinal))) is { } failure) return failure;
         if (later.Count > 0) deferred[code] = later;
         return null;

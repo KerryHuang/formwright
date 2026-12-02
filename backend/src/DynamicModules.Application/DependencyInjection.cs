@@ -347,6 +347,12 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.TraceService.TraceTotalRecompute>();
         services.AddScoped<Dynamic.TraceService.TraceTotalStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.TraceService.TraceTotalStage>());
+        // s2e-b1 自動轉移（Order 10）：單筆授權、歷程來由、共用執行器（Stage 與管線外的整批重算都用）
+        services.AddScoped<Dynamic.WorkflowService.Auto.AutoTransitionGrant>();
+        services.AddScoped<Dynamic.RecordService.HistoryCause>();
+        services.AddScoped<Dynamic.WorkflowService.Auto.AutoTransitionExecutor>();
+        services.AddScoped<Dynamic.WorkflowService.Auto.AutoTransitionStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.WorkflowService.Auto.AutoTransitionStage>());
         services.AddScoped<Dynamic.ApprovalService.ApprovalLockService>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowApprovals>();
         services.AddScoped<Dynamic.TaskService.TaskRecordStage>();

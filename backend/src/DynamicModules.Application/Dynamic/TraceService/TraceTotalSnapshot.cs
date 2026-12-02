@@ -126,6 +126,28 @@ public sealed class TraceTotalSnapshot(
         return new TraceTotalView(rows, used, null);
     }
 
+    /// <summary>
+    /// 指定列某個履約欄位的交易後值（s2e 設計 §4.9「取值」，V-B2）：受影響的列用快照，本次沒受影響（但同一張表頭）的列由來源事實重算，
+    /// 不讀保存值。來源依賴失效回 null（呼叫端不動狀態；寫入的失效已由履約階段擋下）。
+    /// </summary>
+    public async Task<Dictionary<long, decimal>?> AfterForRowsAsync(Field field, IReadOnlyCollection<long> ids, CancellationToken ct)
+    {
+        var view = await GetAsync(ct);
+        var result = view.Rows.Where(r => r.Field.Id == field.Id && ids.Contains(r.RowId)).ToDictionary(r => r.RowId, r => r.After);
+        var rest = ids.Where(id => !result.ContainsKey(id)).Distinct().Order().ToList();
+        if (rest.Count == 0) return result;
+        var merged = JournalView.Merge(journal.Entries).ToDictionary(e => e.RecordId);
+        var baselines = (await repo.ListBaselinesAsync(rest, [field.Id], ct)).ToDictionary(b => b.RecordId, b => b.Qty);
+        foreach (var id in rest) result[id] = baselines.GetValueOrDefault(id);
+        foreach (var row in (await repo.ListSourcesAsync(ct)).Where(s => s.TargetFieldId == field.Id))
+        {
+            var (source, _) = await calculator.ResolveAsync(row, ct);
+            if (source is null) return null;
+            foreach (var (id, sum) in (await calculator.SumsAsync(source, rest, merged, ct)).After) result[id] += sum;
+        }
+        return result;
+    }
+
     /// <summary>模組裡啟用中的履約欄位。</summary>
     public static List<Field> TraceFields(Module m) =>
         m.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && f.Config.TraceTotal is not null).ToList();

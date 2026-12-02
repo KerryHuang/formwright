@@ -568,7 +568,7 @@ public class ConversionTolerancePackageTests : IDisposable
         (await ToleranceKit.StoredAsync(_admin, key)).Should().Be(5m);
 
         var exported = await ExportAsync(app);
-        exported["formatVersion"]!.GetValue<int>().Should().Be(15);
+        exported["formatVersion"]!.GetValue<int>().Should().Be(16);
         ((decimal?)ExportedLines(exported, integration)["tolerancePercent"]).Should().Be(5m);
 
         await ToleranceKit.SetAsync(_admin, key, 0);

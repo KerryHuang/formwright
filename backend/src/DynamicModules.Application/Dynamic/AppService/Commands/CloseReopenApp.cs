@@ -110,7 +110,7 @@ public class ReopenAppHandler(
         await lifecycle.RecomputeAsync(ct);
         var warnings = await integrations.ReconcileAsync(ct);
         // 履約欄位整批重算（s2e §4.4「重開的接點」）：調和之後、同一交易；依賴失效整個回 409，積木包維持關閉
-        if (await integrations.RecomputeAsync(app.Modules.Select(m => m.ModuleId), ct) is { } broken)
+        if (await integrations.RecomputeAsync(app.Modules.Select(m => m.ModuleId), ct, Domain.Entities.Dynamic.HistoryCauses.AppReopen) is { } broken)
             return ServiceResult.Conflict(MessageRef.Of(MessageText.TraceTotalDependencyBroken, broken));
         return ServiceResult.Success(await builder.BuildAsync(app, true, warnings, ct));
     }

@@ -39,6 +39,7 @@ public static partial class UpgradeDetailText
         MessageText.IntegrationEventDisabled,
         MessageText.IntegrationCheckDisabled,
         MessageText.IntegrationEventNeedsApproval,
+        MessageText.IntegrationAutoTransitionConflict,
         MessageText.WorkflowStatesInvalid,
         MessageText.ApprovalEntryMismatch,
         MessageText.ApprovalNoFlow,

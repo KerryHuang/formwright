@@ -160,8 +160,8 @@ public class TransitionAccessTests : ApprovalTestBase
         var previous = Rec(id).Values;
         var next = new Dictionary<string, JsonElement?>(previous) { [$"f_{r.Status}"] = JsonSerializer.SerializeToElement($"opt_{r.Partial}") };
         var enforcer = scope.ServiceProvider.GetRequiredService<WorkflowEnforcer>();
-        (await enforcer.CheckAsync(module, previous, next, default)).Should().NotBeEmpty();   // 一般使用者被擋（對照）
+        (await enforcer.CheckAsync(module, id, previous, next, default)).Errors.Should().NotBeEmpty();   // 一般使用者被擋（對照）
         using (scope.ServiceProvider.GetRequiredService<ISystemIdentity>().Enter(null))
-            (await enforcer.CheckAsync(module, previous, next, default)).Should().BeEmpty();
+            (await enforcer.CheckAsync(module, id, previous, next, default)).Errors.Should().BeEmpty();
     }
 }

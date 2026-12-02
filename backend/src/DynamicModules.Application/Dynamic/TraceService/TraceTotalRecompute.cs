@@ -1,6 +1,7 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.TraceService;
@@ -11,10 +12,16 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// </summary>
 public sealed class TraceTotalRecompute(
     ITraceTotalRepository repo, IModuleRepository modules, IRecordRepository records, TraceTotalCalculator calculator,
-    TraceTotalStage stage, IUnitOfWork uow)
+    TraceTotalStage stage, IUnitOfWork uow, WorkflowService.Auto.AutoTransitionExecutor autoTransitions, IWriteJournal journal,
+    CheckService.CheckStage checks, IOperationContext operation)
 {
-    public async Task<MessageRef?> RecomputeModulesAsync(IEnumerable<long> moduleIds, CancellationToken ct)
+    /// <param name="cause">
+    /// 重算後自動轉移的歷程來由（s2e §4.9）：重開是 appReopen，其他（升級、刪除積木包、卸除）是 recompute。
+    /// 自動轉移失敗（寫入失敗、簽核中、寫入後檢查違規）丟 <see cref="WorkflowService.Auto.AutoTransitionFailedException"/>，不轉成回傳值。
+    /// </param>
+    public async Task<MessageRef?> RecomputeModulesAsync(IEnumerable<long> moduleIds, CancellationToken ct, string cause = HistoryCauses.Recompute)
     {
+        var lineModules = new List<(Module Module, List<Record> Live)>();
         await uow.CommitAsync(ct);
         var all = await repo.ListSourcesAsync(ct);
         MessageRef? firstBroken = null;
@@ -35,6 +42,7 @@ public sealed class TraceTotalRecompute(
             if (broken is not null) { firstBroken ??= broken; continue; }
             var live = (await records.ListAllByModuleAsync(moduleId, ct)).Where(r => !r.DeleteFlag).ToList();
             if (live.Count == 0) continue;
+            lineModules.Add((module, live));
             var ids = live.Select(r => r.Id).ToList();
             var baselines = (await repo.ListBaselinesAsync(ids, fields.Select(f => f.Id).ToList(), ct))
                 .ToDictionary(b => (b.RecordId, b.FieldId), b => b.Qty);
@@ -52,7 +60,40 @@ public sealed class TraceTotalRecompute(
             }
         }
         await uow.CommitAsync(ct);
+        await AutoTransitionsAsync(lineModules, cause, ct);
         return firstBroken;
+    }
+
+    /// <summary>
+    /// 管線外的自動轉移（s2e §4.9「管線外的整批重算」「管線外的狀態後檢查」，複審 R2、複審 2 R2-a／R2-b）：被重算列所屬、
+    /// 宣告了自動轉移的表頭各評估一次，經共用執行器寫入；本批全部寫完並 flush 之後，以本批的轉移前後值統一跑一次檢查。
+    /// 違規或評估失敗算自動轉移失敗，丟例外讓外層整筆 409 回滾。
+    /// </summary>
+    private async Task AutoTransitionsAsync(List<(Module Module, List<Record> Live)> lineModules, string cause, CancellationToken ct)
+    {
+        var headers = new SortedDictionary<long, Module>();
+        foreach (var (lineModule, live) in lineModules)
+        {
+            if (ModuleRelations.DetailFieldOf(lineModule) is not { Config.RefTarget.Key: { } headerKey } parent
+                || await modules.GetByKeyAsync(headerKey, includeChildren: true, ct) is not { Workflow: { } wf } header
+                || !wf.AutoTransitions.Any(t => t.Auto!.LinesModuleId == lineModule.Id)) continue;
+            foreach (var line in live)
+                if (ConversionService.ConversionLedger.NumberOf(RecordValueProcessor.Parse(line.ValuesJson), parent.Key) is { } id)
+                    headers.TryAdd((long)id, header);
+        }
+        if (headers.Count == 0) return;
+        var mark = journal.Entries.Count == 0 ? 0 : journal.Entries.Max(e => e.Seq);
+        var written = new HashSet<long>();
+        var info = new RecordService.HistoryCauseInfo(cause, operation.OperationId, null);
+        foreach (var (headerId, header) in headers)
+            if (await autoTransitions.ApplyAsync(header, headerId, WorkflowService.Auto.AutoTransitionExecutor.Saved, info, ct) is { } w)
+                written.Add(w.RecordId);
+        if (written.Count == 0) return;
+        await uow.CommitAsync(ct);
+        var batch = JournalView.Merge(journal.Entries.Where(e => e.Seq > mark && written.Contains(e.RecordId)));
+        if (await checks.EvaluateAsync(batch, ct) is { } failure)
+            throw new WorkflowService.Auto.AutoTransitionFailedException(failure.IsConflict ? failure
+                : ServiceResult.Conflict(MessageRef.Literal(string.Join("；", failure.Errors.Values.SelectMany(v => v)))));
     }
 
     /// <summary>某些來源列所屬的目標模組（來源列增刪後要重算的範圍）。</summary>

@@ -18,6 +18,8 @@ public sealed class StateLockGuard(ICheckRepository checks, IRecordRepository re
         Module module, Workflow? candidate, IEnumerable<Rule>? rules, IEnumerable<ModuleCheck>? moduleChecks, CancellationToken ct)
     {
         var old = module.Workflow;
+        // 自動轉移的狀態與狀態機（s2e §4.9「依賴保護」）
+        if (Auto.AutoTransitionRules.CheckWorkflow(old, candidate) is { } autoFailure) return autoFailure;
         // 履約來源以本模組判斷狀態時，會改變計入集合的變更一律擋（s2e §4.4「狀態定義」）
         if (TraceTotalDependencies.ChangesCounting(await traceTotals.StateSourcesAsync(module.Id, ct), old, candidate))
             return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["states"] = [MessageRef.Of(MessageText.WorkflowUsedByTraceTotal)] });

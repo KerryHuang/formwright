@@ -73,8 +73,11 @@ public class UpdateRecordHandler(
             module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed);
         await refs.AddParentErrorsAsync(module, values, previous, perms, null, errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
+        // 自動轉移的手動執行一律 409（s2e §4.9），不論其他欄位有沒有錯
+        var flow = await workflow.CheckAsync(module, record.Id, previous, values, ct);
+        if (flow.Conflict is { } autoManual) return autoManual;
         if (errors.Count == 0)
-            foreach (var (key, messages) in await workflow.CheckAsync(module, previous, values, ct)) errors[key] = messages;
+            foreach (var (key, messages) in flow.Errors) errors[key] = messages;
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
         FieldLocks.Restore(module, perms.Frozen, previous, values);   // 生命週期鎖第二道：凍結欄位落地時蓋回舊值

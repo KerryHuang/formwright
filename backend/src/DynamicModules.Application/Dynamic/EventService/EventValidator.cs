@@ -99,6 +99,9 @@ public class EventValidator(
                 var states = source.Workflow.States.Select(s => s.OptionId).ToHashSet();
                 if (t.ToState is not { } to || !states.Contains(to)) Err("definition.trigger.toState", "目標狀態必須是來源模組狀態流程裡的狀態");
                 if (t.FromStates?.Any(s => !states.Contains(s)) == true) Err("definition.trigger.fromStates", "來源狀態必須是來源模組狀態流程裡的狀態");
+                // 自動轉移驗證第 4 條（s2e §4.9）：排在事件之後，以它為觸發的事件永遠不會執行
+                if (source.Workflow.AutoTransitions.Any(a => WorkflowService.Auto.AutoTransitionRules.TriggeredBy(a.From, a.To, t.FromStates, t.ToState)))
+                    Err("definition.trigger.toState", EventMessages.TriggeredByAutoTransition);
                 break;
             default: Err("definition.trigger.on", "觸發種類必須是 create、update 或 transition"); break;
         }

@@ -6,7 +6,8 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.WorkflowService.Commands.SaveWorkflow;
 
-public record SaveWorkflowRequest(string ModuleKey, WorkflowInput Workflow)
+/// <param name="FromPackage">積木包開啟與升級：照輸入寫自動轉移（設計器存檔為 false，自動轉移不能改，s2e §4.9）。只供內部使用。</param>
+public record SaveWorkflowRequest(string ModuleKey, WorkflowInput Workflow, bool FromPackage = false)
     : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
 {
     public AuditAction Audit => AuditAction.For("workflow.save", AuditTargets.Module, ModuleKey);

@@ -116,7 +116,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 }
                 if (mapped.Count < t.Groups.Distinct().Count())
                     warnings.Add(AppMessages.TransitionGroupsPartial(w.Module, t.From, t.To).Resolve(messages, requestLocale.Current));
-                transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped));
+                transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped, null, await AutoRuleAsync(t.Auto, ids, ct)));
                 approvals.Add(t.Approval);
             }
             var states = w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false)).ToList();
@@ -128,11 +128,26 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 warnings.Add(AppMessages.StateLockSkipped(w.Module, w.States.First(x => Option(x.Option) == bad).Option).Resolve(messages, requestLocale.Current));
             }
             var input = new WorkflowInput(statusId, Option(w.Initial), states, transitions);
-            var saved = await sender.Send(new SaveWorkflowRequest(ids.ModuleKeys[w.Module], input), ct);
+            var saved = await sender.Send(new SaveWorkflowRequest(ids.ModuleKeys[w.Module], input, FromPackage: true), ct);
             if (!saved.IsSuccess) return (Prefixed(saved, $"{w.Module}.workflow"), passes);
             passes.Add(new WorkflowPass(w.Module, ids.ModuleKeys[w.Module], input, approvals));
         }
         return (null, passes);
+    }
+
+    /// <summary>套件的自動轉移轉成實體（s2e §4.9）；明細模組或欄位解析不到時回 null（套件驗證已擋，這裡是防禦）。</summary>
+    internal async Task<AutoTransitionRule?> AutoRuleAsync(AppAutoTransition? a, TemplateIdMap ids, CancellationToken ct)
+    {
+        if (a is null || !ids.ModuleKeys.TryGetValue(a.Lines, out var linesKey)
+            || await modules.GetByKeyAsync(linesKey, includeChildren: false, ct) is not { } lines
+            || !ids.FieldIds.TryGetValue(a.Field, out var field)) return null;
+        long? compare = null;
+        if (a.CompareTo.Field is { } cf)
+        {
+            if (!ids.FieldIds.TryGetValue(cf, out var cid)) return null;
+            compare = cid;
+        }
+        return new AutoTransitionRule(lines.Id, a.Match, field, a.Op, compare, compare is null ? a.CompareTo.Value : null);
     }
 
     /// <summary>狀態機第二趟：帶 approval 再存，入口約束、事件交叉檢查、鎖定規則都照設計器規則跑；任何一項失敗整批回滾。</summary>
@@ -145,7 +160,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 Transitions = input.Transitions.Select((t, i) => approvals[i] is { Required: true } a
                     ? t with { Approval = new TransitionApproval(true, a.NoMatch ?? Domain.Approvals.ApprovalNoMatch.Block) } : t).ToList()
             };
-            var saved = await sender.Send(new SaveWorkflowRequest(moduleKey, withApproval), ct);
+            var saved = await sender.Send(new SaveWorkflowRequest(moduleKey, withApproval, FromPackage: true), ct);
             if (!saved.IsSuccess) return Prefixed(saved, $"{module}.workflow");
         }
         return null;

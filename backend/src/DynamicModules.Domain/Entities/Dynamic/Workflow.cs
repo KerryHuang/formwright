@@ -49,6 +49,23 @@ public class Workflow : AuditableEntity
 
     /// <summary>以 to 為目標狀態的所有轉移（入口）。</summary>
     public IEnumerable<WorkflowTransition> EntriesOf(long to) => Transitions.Where(t => t.To == to);
+
+    /// <summary>宣告了自動轉移的轉移（s2e 設計 §4.9）。</summary>
+    public IEnumerable<WorkflowTransition> AutoTransitions => Transitions.Where(t => t.Auto is not null);
+
+    /// <summary>
+    /// before → after 是不是某個自動轉移的正向（from → to）或反向（to → from）；是的話回那條自動轉移與方向（Forward 為 true 是正向）。
+    /// 反向不是存下來的轉移，所以要先用這裡辨識，不能靠 <see cref="Find"/>（複審 R1）。
+    /// </summary>
+    public (WorkflowTransition Transition, bool Forward)? AutoPairOf(long before, long after)
+    {
+        foreach (var t in AutoTransitions)
+        {
+            if (t.From == before && t.To == after) return (t, true);
+            if (t.To == before && t.From == after) return (t, false);
+        }
+        return null;
+    }
 }
 
 /// <summary>
@@ -59,8 +76,27 @@ public class Workflow : AuditableEntity
 /// </summary>
 public record WorkflowState(long OptionId, bool ReadOnly = false, bool Editable = false, bool Cancelled = false, bool LocksDownstream = false);
 
-/// <summary>From → To 的轉移；GroupIds 是能推進的群組，空陣列代表有該模組 Edit 權限的人都可以。Approval 不為 null 時是需簽核的設定。</summary>
-public record WorkflowTransition(long From, long To, List<long> GroupIds, TransitionApproval? Approval = null);
+/// <summary>
+/// From → To 的轉移；GroupIds 是能推進的群組，空陣列代表有該模組 Edit 權限的人都可以。Approval 不為 null 時是需簽核的設定。
+/// Auto 不為 null 時是自動轉移（s2e 設計 §4.9）：只由系統依明細的履約量推進與退回，任何人都不能手動執行。
+/// </summary>
+public record WorkflowTransition(long From, long To, List<long> GroupIds, TransitionApproval? Approval = null, AutoTransitionRule? Auto = null);
+
+/// <summary>
+/// 自動轉移的條件（s2e 設計 §4.9）：LinesModuleId 的明細列中，FieldId（履約欄位）以 Op（gte／gt）比 CompareFieldId（同一明細的數字欄位）
+/// 或 CompareValue（常數）；Match 為 all（每一列）或 any（至少一列）。沒有未刪除的明細列時一律不成立。
+/// </summary>
+public record AutoTransitionRule(long LinesModuleId, string Match, long FieldId, string Op, long? CompareFieldId = null, decimal? CompareValue = null)
+{
+    public const string All = "all", Any = "any", Gte = "gte", Gt = "gt";
+
+    /// <summary>一列是否成立。</summary>
+    public bool Holds(decimal value, decimal compareTo) => Op == Gt ? value > compareTo : value >= compareTo;
+
+    /// <summary>整張表頭是否成立；rows 是每一列的（值, 比較值）。</summary>
+    public bool HoldsFor(IReadOnlyCollection<(decimal Value, decimal Limit)> rows) =>
+        rows.Count > 0 && (Match == Any ? rows.Any(r => Holds(r.Value, r.Limit)) : rows.All(r => Holds(r.Value, r.Limit)));
+}
 
 /// <summary>轉移的簽核設定；NoMatch 是沒有流程符合時的處理：block（擋下）或 direct（直接轉移）。</summary>
 public record TransitionApproval(bool Required, string NoMatch = "block");
