@@ -220,5 +220,23 @@
     "en-US": "Module \"{0}\": status {1} has no usable reopen transition, so its \"lock downstream\" setting was skipped",
     "th": "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเปิดใหม่ที่ใช้ได้ จึงข้ามการตั้งค่า \"ล็อกเอกสารปลายทาง\"",
     "vi": "Module \"{0}\": trạng thái {1} không có chuyển trạng thái mở lại dùng được nên đã bỏ qua thiết lập \"khóa chứng từ sau\""
+  },
+  "TraceTotalBrokenField": {
+    "zh-TW": "欄位「{0}」",
+    "en-US": "field \"{0}\"",
+    "th": "ฟิลด์ \"{0}\"",
+    "vi": "trường \"{0}\""
+  },
+  "TraceTotalBrokenStates": {
+    "zh-TW": "「{0}」的狀態",
+    "en-US": "statuses of \"{0}\"",
+    "th": "สถานะของ \"{0}\"",
+    "vi": "trạng thái của \"{0}\""
+  },
+  "TraceTotalBrokenMissing": {
+    "zh-TW": "已刪除的模組或欄位",
+    "en-US": "a deleted module or field",
+    "th": "โมดูลหรือฟิลด์ที่ถูกลบแล้ว",
+    "vi": "mô-đun hoặc trường đã bị xóa"
   }
 }
