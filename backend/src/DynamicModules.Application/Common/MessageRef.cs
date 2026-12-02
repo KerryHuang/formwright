@@ -50,6 +50,7 @@ public sealed class MessageRef
         I18nText text => text.Resolve(lc),
         MessageRef message => message.Resolve(messages, lc),
         MessageRef[] list => string.Join(messages.Get(lc, MessageText.ListSeparator), list.Select(m => m.Resolve(messages, lc))),
+        MessageJoin join => string.Join(messages.Get(lc, join.SeparatorKey), join.Items.Select(m => m.Resolve(messages, lc))),
         _ => arg,
     };
 
@@ -60,3 +61,6 @@ public sealed class MessageRef
     public string Resolve(string? locale, bool translateLiteral = false, IReadOnlyList<string>? fallbacks = null) =>
         Resolve(BuiltinMessageCatalog.Instance, new LocaleContext(locale ?? I18nText.FallbackLocale, fallbacks ?? [I18nText.FallbackLocale]), translateLiteral);
 }
+
+/// <summary>以指定分隔鍵（例 <see cref="MessageText.ListSeparator"/>）串接的一串訊息，當 <see cref="MessageRef"/> 的參數用。</summary>
+public sealed record MessageJoin(string SeparatorKey, IReadOnlyList<MessageRef> Items);

@@ -16,7 +16,7 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.RuleService.Commands.SaveRules;
 
 public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldTypeRegistry registry,
-    ICurrentUser user, IBusinessTime time, IPolicyReader policies, RequiredTextGuard requiredText)
+    ICurrentUser user, IBusinessTime time, IPolicyReader policies, RequiredTextGuard requiredText, WorkflowService.StateLockGuard stateLocks)
     : IRequestHandler<SaveRulesRequest, ServiceResult>
 {
     private const string BadTargets = "規則目標不正確";
@@ -37,6 +37,13 @@ public class SaveRulesHandler(IModuleRepository modules, IUnitOfWork uow, FieldT
         var unclaimed = module.Rules.OrderBy(x => x.Sequence).Select(x => x.MessageI18n).Where(m => m is not null).Select(m => m!).ToList();
         for (var i = 0; i < input.Count; i++) Check(module, input[i], i, userIds, errors, unclaimed);
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
+
+        // s2e §4.7 規則 2、3：新規則讓鎖定下游的重開失效時擋下
+        if (module.Workflow is { } wf)
+        {
+            var candidateRules = input.Select(r => new Rule { Kind = r.Kind, Condition = r.Condition, Targets = [.. r.Targets], Active = r.Active }).ToList();
+            if (await stateLocks.CheckAsync(module, wf, candidateRules, null, ct) is { } lockFailure) return lockFailure;
+        }
 
         var now = time.Now;
         module.Rules.Clear();

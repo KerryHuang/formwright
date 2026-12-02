@@ -1,0 +1,224 @@
+{
+  "LineTraceNotSelectable": {
+    "zh-TW": "這一列不能選為{0}（不存在、看不到，或不符合挑選條件）",
+    "en-US": "This line cannot be selected as {0} (it does not exist, is not visible to you, or does not meet the pick conditions)",
+    "th": "ไม่สามารถเลือกรายการนี้เป็น{0}ได้ (ไม่มีอยู่ มองไม่เห็น หรือไม่ตรงตามเงื่อนไขการเลือก)",
+    "vi": "Không thể chọn dòng này làm {0} (không tồn tại, không xem được hoặc không đáp ứng điều kiện chọn)"
+  },
+  "LineTraceDerivedLocked": {
+    "zh-TW": "{0}由{1}帶入，不能修改",
+    "en-US": "{0} is filled in from {1} and cannot be changed",
+    "th": "{0} ถูกเติมจาก {1} และแก้ไขไม่ได้",
+    "vi": "{0} được lấy từ {1} và không thể sửa"
+  },
+  "LineTraceDeriveBroken": {
+    "zh-TW": "{0}的帶入設定已失效（{1}），請聯絡管理者",
+    "en-US": "The fill-in setting of {0} is no longer valid ({1}). Please contact an administrator",
+    "th": "การตั้งค่าการเติมค่าของ {0} ใช้ไม่ได้แล้ว ({1}) โปรดติดต่อผู้ดูแลระบบ",
+    "vi": "Thiết lập lấy giá trị của {0} không còn hợp lệ ({1}), vui lòng liên hệ quản trị viên"
+  },
+  "LineTraceFrozen": {
+    "zh-TW": "這筆記錄已有其他單據參照，不能再改{0}",
+    "en-US": "Other documents already reference this record, so {0} can no longer be changed",
+    "th": "มีเอกสารอื่นอ้างอิงระเบียนนี้แล้ว จึงเปลี่ยน{0}ไม่ได้อีก",
+    "vi": "Bản ghi này đã được chứng từ khác tham chiếu nên không thể đổi {0} nữa"
+  },
+  "FieldLinePickDesignerLocked": {
+    "zh-TW": "可手選的來源明細與帶入設定由積木包定義，不能在設計器修改",
+    "en-US": "The pickable source line and fill-in settings are defined by the block pack and cannot be changed in the designer",
+    "th": "การตั้งค่ารายการต้นทางที่เลือกได้และการเติมค่ากำหนดโดยแพ็กบล็อก แก้ไขในตัวออกแบบไม่ได้",
+    "vi": "Thiết lập dòng nguồn có thể chọn và lấy giá trị do gói khối định nghĩa, không thể sửa trong trình thiết kế"
+  },
+  "TraceTotalNotManual": {
+    "zh-TW": "{0}由系統依下游單據計算，不能手動修改",
+    "en-US": "{0} is calculated by the system from downstream documents and cannot be edited manually",
+    "th": "{0} คำนวณโดยระบบจากเอกสารปลายทาง แก้ไขเองไม่ได้",
+    "vi": "{0} do hệ thống tính từ chứng từ sau, không thể sửa thủ công"
+  },
+  "TraceTotalLocked": {
+    "zh-TW": "{0}目前由其他積木包的單據自動計算，不能手動修改",
+    "en-US": "{0} is currently calculated automatically from documents in another block pack and cannot be edited manually",
+    "th": "{0} ขณะนี้คำนวณอัตโนมัติจากเอกสารของแพ็กบล็อกอื่น แก้ไขเองไม่ได้",
+    "vi": "{0} hiện được tính tự động từ chứng từ của gói khối khác, không thể sửa thủ công"
+  },
+  "TraceTotalBelowSources": {
+    "zh-TW": "{0}不能小於下游單據已記的 {1}",
+    "en-US": "{0} cannot be less than the {1} already recorded by downstream documents",
+    "th": "{0} ต้องไม่น้อยกว่า {1} ที่เอกสารปลายทางบันทึกไว้แล้ว",
+    "vi": "{0} không được nhỏ hơn {1} đã ghi nhận ở chứng từ sau"
+  },
+  "TraceTotalOverMax": {
+    "zh-TW": "超過上限：{0} 第 {1} 列的{2}會是 {3}，上限 {4}",
+    "en-US": "Over the limit: {2} on line {1} of {0} would be {3}; the limit is {4}",
+    "th": "เกินขีดจำกัด: {2} ของรายการที่ {1} ใน {0} จะเป็น {3} ขีดจำกัดคือ {4}",
+    "vi": "Vượt giới hạn: {2} ở dòng {1} của {0} sẽ là {3}, giới hạn {4}"
+  },
+  "TraceTotalBelowMin": {
+    "zh-TW": "低於下限：{0} 第 {1} 列的{2}會是 {3}，不能低於{4} {5}",
+    "en-US": "Below the minimum: {2} on line {1} of {0} would be {3}; it cannot be less than {4} {5}",
+    "th": "ต่ำกว่าขีดจำกัดล่าง: {2} ของรายการที่ {1} ใน {0} จะเป็น {3} ต้องไม่น้อยกว่า {4} {5}",
+    "vi": "Dưới giới hạn: {2} ở dòng {1} của {0} sẽ là {3}, không được thấp hơn {4} {5}"
+  },
+  "TraceTotalBoundHidden": {
+    "zh-TW": "超過來源單據明細的上下限（你無權檢視該單據）",
+    "en-US": "Exceeds the limits of a source document line (you do not have permission to view that document)",
+    "th": "เกินขีดจำกัดของรายการในเอกสารต้นทาง (คุณไม่มีสิทธิ์ดูเอกสารนั้น)",
+    "vi": "Vượt giới hạn của dòng chứng từ nguồn (bạn không có quyền xem chứng từ đó)"
+  },
+  "TraceTotalDependencyBroken": {
+    "zh-TW": "履約計算的設定已失效（{0}），請聯絡管理者",
+    "en-US": "The fulfillment calculation settings are no longer valid ({0}). Please contact an administrator",
+    "th": "การตั้งค่าการคำนวณการส่งมอบใช้ไม่ได้แล้ว ({0}) โปรดติดต่อผู้ดูแลระบบ",
+    "vi": "Thiết lập tính lượng thực hiện không còn hợp lệ ({0}), vui lòng liên hệ quản trị viên"
+  },
+  "TraceTotalDesignerLocked": {
+    "zh-TW": "履約計算由積木包定義，不能在設計器修改",
+    "en-US": "Fulfillment calculations are defined by the block pack and cannot be changed in the designer",
+    "th": "การคำนวณการส่งมอบกำหนดโดยแพ็กบล็อก แก้ไขในตัวออกแบบไม่ได้",
+    "vi": "Cách tính lượng thực hiện do gói khối định nghĩa, không thể sửa trong trình thiết kế"
+  },
+  "FieldUsedByTraceTotal": {
+    "zh-TW": "此欄位被履約計算引用，不能停用、刪除或變更型別、位數與計算設定",
+    "en-US": "This field is used by a fulfillment calculation, so it cannot be deactivated, deleted, or have its type, decimal places or calculation settings changed",
+    "th": "ฟิลด์นี้ถูกใช้ในการคำนวณการส่งมอบ จึงปิดใช้งาน ลบ หรือเปลี่ยนชนิด ตำแหน่งทศนิยม และการตั้งค่าการคำนวณไม่ได้",
+    "vi": "Trường này được dùng trong cách tính lượng thực hiện nên không thể ngừng dùng, xóa hoặc đổi kiểu, số chữ số thập phân và thiết lập tính toán"
+  },
+  "WorkflowUsedByTraceTotal": {
+    "zh-TW": "這個狀態流程被履約計算引用，不能做會改變計入範圍的變更",
+    "en-US": "This workflow is used by a fulfillment calculation, so changes that alter which records are counted are not allowed",
+    "th": "เวิร์กโฟลว์นี้ถูกใช้ในการคำนวณการส่งมอบ จึงเปลี่ยนแปลงที่ทำให้ขอบเขตการนับเปลี่ยนไปไม่ได้",
+    "vi": "Quy trình trạng thái này được dùng trong cách tính lượng thực hiện nên không thể thay đổi làm đổi phạm vi được tính"
+  },
+  "TraceDownstreamExists": {
+    "zh-TW": "還有下游單據，請先取消：{0}",
+    "en-US": "There are still downstream documents. Cancel them first: {0}",
+    "th": "ยังมีเอกสารปลายทางอยู่ โปรดยกเลิกก่อน: {0}",
+    "vi": "Vẫn còn chứng từ sau, vui lòng hủy trước: {0}"
+  },
+  "TraceDownstreamExistsDelete": {
+    "zh-TW": "還有下游單據（含已取消的），不能刪除：{0}",
+    "en-US": "There are still downstream documents (including cancelled ones), so this cannot be deleted: {0}",
+    "th": "ยังมีเอกสารปลายทาง (รวมที่ยกเลิกแล้ว) จึงลบไม่ได้: {0}",
+    "vi": "Vẫn còn chứng từ sau (kể cả đã hủy) nên không thể xóa: {0}"
+  },
+  "TraceDownstreamHidden": {
+    "zh-TW": "另有 {0} 筆你無權檢視的下游單據",
+    "en-US": "{0} more downstream documents that you do not have permission to view",
+    "th": "มีเอกสารปลายทางอีก {0} รายการที่คุณไม่มีสิทธิ์ดู",
+    "vi": "Còn {0} chứng từ sau mà bạn không có quyền xem"
+  },
+  "TraceUpstreamLocked": {
+    "zh-TW": "上游單據已結案：{0}。請先將上游重開（退出唯讀狀態），再取消、刪除或改掛這筆",
+    "en-US": "The upstream document is closed: {0}. Reopen the upstream document (move it out of its read-only status) before cancelling, deleting or re-linking this one",
+    "th": "เอกสารต้นทางปิดแล้ว: {0} โปรดเปิดเอกสารต้นทางใหม่ (ออกจากสถานะอ่านอย่างเดียว) ก่อนยกเลิก ลบ หรือเปลี่ยนการเชื่อมโยงรายการนี้",
+    "vi": "Chứng từ trước đã kết thúc: {0}. Hãy mở lại chứng từ trước (thoát trạng thái chỉ đọc) rồi mới hủy, xóa hoặc đổi liên kết chứng từ này"
+  },
+  "TraceUpstreamHidden": {
+    "zh-TW": "另有 {0} 筆你無權檢視的上游單據",
+    "en-US": "{0} more upstream documents that you do not have permission to view",
+    "th": "มีเอกสารต้นทางอีก {0} รายการที่คุณไม่มีสิทธิ์ดู",
+    "vi": "Còn {0} chứng từ trước mà bạn không có quyền xem"
+  },
+  "TraceListMore": {
+    "zh-TW": "…共 {0} 筆",
+    "en-US": "… {0} in total",
+    "th": "… รวม {0} รายการ",
+    "vi": "… tổng cộng {0}"
+  },
+  "TraceListItem": {
+    "zh-TW": "{0} {1}（{2}）",
+    "en-US": "{0} {1} ({2})",
+    "th": "{0} {1} ({2})",
+    "vi": "{0} {1} ({2})"
+  },
+  "TraceListItemNoState": {
+    "zh-TW": "{0} {1}",
+    "en-US": "{0} {1}",
+    "th": "{0} {1}",
+    "vi": "{0} {1}"
+  },
+  "TraceListItemNoTitle": {
+    "zh-TW": "{0}（{1}）",
+    "en-US": "{0} ({1})",
+    "th": "{0} ({1})",
+    "vi": "{0} ({1})"
+  },
+  "StateLockInvalid": {
+    "zh-TW": "鎖定下游的狀態必須是唯讀、不是取消類，且至少有一條轉到可編輯狀態的重開轉移",
+    "en-US": "A status that locks downstream documents must be read-only, not a cancelled-type status, and have at least one reopen transition to an editable status",
+    "th": "สถานะที่ล็อกเอกสารปลายทางต้องเป็นแบบอ่านอย่างเดียว ไม่ใช่สถานะประเภทยกเลิก และมีการเปลี่ยนสถานะเปิดใหม่ไปยังสถานะที่แก้ไขได้อย่างน้อยหนึ่งรายการ",
+    "vi": "Trạng thái khóa chứng từ sau phải là chỉ đọc, không phải loại hủy và có ít nhất một chuyển trạng thái mở lại sang trạng thái sửa được"
+  },
+  "StateLockProtected": {
+    "zh-TW": "這個狀態有記錄還有下游單據，不能{0}",
+    "en-US": "Records in this status still have downstream documents, so you cannot {0}",
+    "th": "ระเบียนในสถานะนี้ยังมีเอกสารปลายทาง จึง{0}ไม่ได้",
+    "vi": "Bản ghi ở trạng thái này vẫn còn chứng từ sau nên không thể {0}"
+  },
+  "StateLockActionDeleteReopen": {
+    "zh-TW": "刪除最後一條重開轉移",
+    "en-US": "delete the last reopen transition",
+    "th": "ลบการเปลี่ยนสถานะเปิดใหม่รายการสุดท้าย",
+    "vi": "xóa chuyển trạng thái mở lại cuối cùng"
+  },
+  "StateLockActionRetargetReopen": {
+    "zh-TW": "把重開轉移改到唯讀、取消類或鎖定下游的狀態",
+    "en-US": "point the reopen transition to a read-only, cancelled or locking state",
+    "th": "เปลี่ยนปลายทางของการเปิดใหม่ไปยังสถานะอ่านอย่างเดียว ยกเลิก หรือล็อกเอกสารปลายทาง",
+    "vi": "chuyển đích mở lại sang trạng thái chỉ đọc, hủy hoặc khóa chứng từ sau"
+  },
+  "StateLockActionClearFlag": {
+    "zh-TW": "取消「鎖定下游」",
+    "en-US": "turn off \"Lock downstream\"",
+    "th": "ปิด \"ล็อกเอกสารปลายทาง\"",
+    "vi": "tắt \"Khóa chứng từ sau\""
+  },
+  "StateLockActionMakeCancelled": {
+    "zh-TW": "把這個狀態改成取消類",
+    "en-US": "make this state a cancelled state",
+    "th": "ตั้งสถานะนี้เป็นสถานะยกเลิก",
+    "vi": "đặt trạng thái này là trạng thái hủy"
+  },
+  "StateLockActionDeleteState": {
+    "zh-TW": "刪除這個狀態",
+    "en-US": "delete this state",
+    "th": "ลบสถานะนี้",
+    "vi": "xóa trạng thái này"
+  },
+  "StateLockActionDeleteWorkflow": {
+    "zh-TW": "刪除狀態流程",
+    "en-US": "delete the workflow",
+    "th": "ลบเวิร์กโฟลว์",
+    "vi": "xóa quy trình trạng thái"
+  },
+  "StateLockActionChangeStateField": {
+    "zh-TW": "更換狀態欄位",
+    "en-US": "change the status field",
+    "th": "เปลี่ยนฟิลด์สถานะ",
+    "vi": "đổi trường trạng thái"
+  },
+  "StateLockActionAddRule": {
+    "zh-TW": "新增會讓重開失效的規則或檢查",
+    "en-US": "add a rule or check that blocks reopening",
+    "th": "เพิ่มกฎหรือการตรวจสอบที่ทำให้เปิดใหม่ไม่ได้",
+    "vi": "thêm quy tắc hoặc kiểm tra khiến không mở lại được"
+  },
+  "IntegrationTraceTotalNotAccepted": {
+    "zh-TW": "{0} 沒有接受這個整合當來源",
+    "en-US": "{0} does not accept this integration as a source",
+    "th": "{0} ไม่ยอมรับการเชื่อมโยงนี้เป็นแหล่งที่มา",
+    "vi": "{0} không chấp nhận tích hợp này làm nguồn"
+  },
+  "IntegrationFulfillsInvalid": {
+    "zh-TW": "{0} 不是可扣量的履約欄位",
+    "en-US": "{0} is not a fulfillment field that can be deducted",
+    "th": "{0} ไม่ใช่ฟิลด์การส่งมอบที่หักจำนวนได้",
+    "vi": "{0} không phải trường thực hiện có thể trừ lượng"
+  },
+  "AppStateLockSkipped": {
+    "zh-TW": "模組「{0}」的狀態 {1} 沒有可用的重開轉移，已略過它的「鎖定下游」設定",
+    "en-US": "Module \"{0}\": status {1} has no usable reopen transition, so its \"lock downstream\" setting was skipped",
+    "th": "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเปิดใหม่ที่ใช้ได้ จึงข้ามการตั้งค่า \"ล็อกเอกสารปลายทาง\"",
+    "vi": "Module \"{0}\": trạng thái {1} không có chuyển trạng thái mở lại dùng được nên đã bỏ qua thiết lập \"khóa chứng từ sau\""
+  }
+}

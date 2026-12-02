@@ -16,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.WorkflowService.Commands.SaveWorkfl
 
 public class SaveWorkflowHandler(
     IModuleRepository modules, IUnitOfWork uow, ICurrentUser user, IBusinessTime time, WorkflowApprovals approvals,
-    PendingApprovalGuard pending, LockedDataGuard lockedData, WorkflowSaveValidator validator)
+    PendingApprovalGuard pending, LockedDataGuard lockedData, WorkflowSaveValidator validator, StateLockGuard stateLocks)
     : IRequestHandler<SaveWorkflowRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SaveWorkflowRequest request, CancellationToken ct)
@@ -36,6 +36,7 @@ public class SaveWorkflowHandler(
         };
         if (await pending.RejectWorkflowChangeAsync(module, candidate, ct) is { } pendingApproval) return pendingApproval;
         if (await lockedData.RejectUnlockAsync(module, candidate, ct) is { } lockedRecords) return lockedRecords;
+        if (await stateLocks.CheckAsync(module, candidate, null, null, ct) is { } lockFailure) return lockFailure;
         if (await validator.CancelledFlipRecordsAsync(module, candidate, null, ct) > 0)
             return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["states"] = [WorkflowMessages.CancelledHasRecords] });
 

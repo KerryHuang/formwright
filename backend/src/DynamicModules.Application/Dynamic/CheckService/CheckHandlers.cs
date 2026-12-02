@@ -10,7 +10,8 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.CheckService;
 
 public class CreateCheckHandler(
-    ICheckRepository checks, IModuleRepository modules, CheckValidator validator, CheckIndexer indexer, IUnitOfWork uow, ICurrentUser user, IBusinessTime time)
+    ICheckRepository checks, IModuleRepository modules, CheckValidator validator, CheckIndexer indexer, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
+    WorkflowService.StateLockGuard stateLocks)
     : IRequestHandler<CreateCheckRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateCheckRequest request, CancellationToken ct)
@@ -22,6 +23,10 @@ public class CreateCheckHandler(
         var (indexFailure, notices) = await indexer.PrepareAsync(module, input.Definition, ct);
         if (indexFailure is not null) return indexFailure;
         var c = new ModuleCheck { Key = input.Key, NameI18n = input.Name, ModuleId = module.Id, Active = input.Active, Definition = input.Definition };
+        // s2e §4.7 規則 2、3：新檢查讓鎖定下游的重開失效時擋下
+        if (module.Workflow is { } wf
+            && await stateLocks.CheckAsync(module, wf, null, [.. await checks.ListByModuleAsync(module.Id, ct), c], ct) is { } lockFailure)
+            return lockFailure;
         c.StampCreated(user.UserId, time.Now);
         checks.Add(c);
         await uow.CommitAsync(ct);
@@ -30,7 +35,8 @@ public class CreateCheckHandler(
 }
 
 public class UpdateCheckHandler(
-    ICheckRepository checks, IModuleRepository modules, CheckValidator validator, CheckIndexer indexer, IUnitOfWork uow, ICurrentUser user, IBusinessTime time)
+    ICheckRepository checks, IModuleRepository modules, CheckValidator validator, CheckIndexer indexer, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
+    WorkflowService.StateLockGuard stateLocks)
     : IRequestHandler<UpdateCheckRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateCheckRequest request, CancellationToken ct)
@@ -44,6 +50,12 @@ public class UpdateCheckHandler(
         if (await validator.ValidateAsync(input, ct, (c.NameI18n, c.Definition.Message)) is { } invalid) return invalid;
         var (indexFailure, notices) = await indexer.PrepareAsync(module, input.Definition, ct);
         if (indexFailure is not null) return indexFailure;
+        if (module.Workflow is { } wf)
+        {
+            var after = (await checks.ListByModuleAsync(module.Id, ct)).Where(x => x.Id != c.Id)
+                .Append(new ModuleCheck { Id = c.Id, Key = c.Key, ModuleId = c.ModuleId, Active = input.Active, Definition = input.Definition });
+            if (await stateLocks.CheckAsync(module, wf, null, after, ct) is { } lockFailure) return lockFailure;
+        }
         c.NameI18n = input.Name;
         c.Active = input.Active;
         c.Definition = input.Definition;

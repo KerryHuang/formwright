@@ -557,3 +557,54 @@ describe('WorkflowTab 取消類（pb1 D-04）', () => {
     }
   });
 });
+
+describe('WorkflowTab 鎖定下游（s2e §4.7）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  type Wrapper = Awaited<ReturnType<typeof mountTab>>;
+  const box = (w: Wrapper, id: number) => w.find(`[data-testid="state-locks-${id}"]`);
+  const reason = (w: Wrapper, id: number) => w.find(`[data-testid="state-locks-reason-${id}"]`);
+  const click = async (w: Wrapper, id: string) => { await w.find(`[data-testid="${id}"]`).trigger('click'); await flushPromises(); };
+  const sentStates = () => (api.putWorkflow.mock.calls.at(-1)![1] as Workflow).states;
+
+  it('非唯讀或取消類時停用並顯示原因', async () => {
+    const w = await mountTab(mod(), { ...saved, states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: false }] });
+    expect(box(w, 12).attributes('aria-disabled')).toBe('true');
+    expect(reason(w, 12).text()).toBe('鎖定下游的狀態必須是唯讀狀態');
+    await click(w, 'state-readonly-12');
+    expect(box(w, 12).attributes('aria-disabled')).toBeUndefined();
+    await click(w, 'state-cancelled-12');
+    expect(box(w, 12).attributes('aria-disabled')).toBe('true');
+    expect(reason(w, 12).text()).toBe('取消類狀態不能鎖定下游');
+  });
+
+  it('存檔帶 locksDownstream，讀回原樣存回', async () => {
+    api.putWorkflow.mockResolvedValue(saved);
+    const w = await mountTab(mod(), saved);
+    await click(w, 'state-locks-12');
+    await click(w, 'save-workflow');
+    expect(sentStates()).toEqual([{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: true, locksDownstream: true }]);
+
+    const stored: Workflow = { ...saved, states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: true, locksDownstream: true }] };
+    api.putWorkflow.mockResolvedValue(stored);
+    const again = await mountTab(mod(), stored);
+    expect(box(again, 12).attributes('aria-checked')).toBe('true');
+    await click(again, 'save-workflow');
+    expect(sentStates()).toEqual(stored.states);
+  });
+
+  it('取消唯讀或改成取消類時，鎖定下游一併取消', async () => {
+    const stored: Workflow = { ...saved, states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: true, locksDownstream: true }] };
+    api.putWorkflow.mockResolvedValue(stored);
+    const w = await mountTab(mod(), stored);
+    await click(w, 'state-cancelled-12');
+    expect(box(w, 12).attributes('aria-checked')).toBe('false');
+    await click(w, 'state-cancelled-12');
+    await click(w, 'state-locks-12');
+    await click(w, 'state-readonly-12');
+    await click(w, 'save-workflow');
+    expect(sentStates()[1]).toEqual({ optionId: 12, readOnly: false });
+  });
+});

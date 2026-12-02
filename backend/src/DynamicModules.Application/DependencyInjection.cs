@@ -113,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.ModuleService.ModuleSettingsApplier>();
         services.AddScoped<Dynamic.ApprovalService.PendingApprovalGuard>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowSaveValidator>();
+        services.AddScoped<Dynamic.WorkflowService.StateLockGuard>();
         services.AddScoped<Dynamic.ApprovalService.LockedDataGuard>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalClosureRecheck>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalPolicies>();
@@ -329,6 +330,11 @@ public static class DependencyInjection
         // 轉換數量重驗（pb1 TD-03）：Order 9，排在既有 Order 9 後盾之後；只讀不寫、不依賴同層結果，同值順序不影響結果
         services.AddScoped<Dynamic.ConversionService.ConversionQuantityStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.ConversionService.ConversionQuantityStage>());
+        // s2e-a 追溯守衛（Order 7）：下游擋上游取消與刪除、鎖定上游擋下游
+        services.AddScoped<Dynamic.TraceService.TraceGraph>();
+        services.AddScoped<Dynamic.TraceService.TraceMessages>();
+        services.AddScoped<Dynamic.TraceService.TraceGuardStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.TraceService.TraceGuardStage>());
         services.AddScoped<Dynamic.ApprovalService.ApprovalLockService>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowApprovals>();
         services.AddScoped<Dynamic.TaskService.TaskRecordStage>();

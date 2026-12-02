@@ -275,7 +275,7 @@ public class RefGuardTests : IDisposable
         var exported = await _admin.GetAsync($"{Apps}/gate-lite/export");
         exported.StatusCode.Should().Be(HttpStatusCode.OK);
         var package = await JsonOf(exported);
-        package.GetProperty("formatVersion").GetInt32().Should().Be(14, "匯出寫目前格式（格式 14：轉換超轉容許）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(15, "匯出寫目前格式（格式 15：s2e-a 追溯與履約）");
         var guarded = package.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == "note")
             .GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
             .Single(f => f.GetProperty("type").GetString() == "reference").GetProperty("config").GetProperty("refGuard");

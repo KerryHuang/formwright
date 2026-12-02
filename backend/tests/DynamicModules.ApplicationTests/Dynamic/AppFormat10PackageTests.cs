@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is14_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is15_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(14, "格式 14：轉換超轉容許（#184）");
+        AppPackageData.CurrentFormatVersion.Should().Be(15, "格式 15：s2e-a 追溯與履約");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

@@ -25,7 +25,7 @@
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -38,13 +38,21 @@
     "optionScopes": { "type": "array", "maxItems": 2000 },
     "reports": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/report" } },
     "dashboards": { "type": "array", "maxItems": 0 },
-    "workflows": { "type": "array", "maxItems": 30 },
+    "workflows": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": {
+      "states": { "type": "array", "items": { "type": "object", "properties": {
+        "locksDownstream": { "type": "boolean", "description": "格式 15 起：鎖定下游（s2e §4.7）。處於這個狀態的上游擋下游取消、刪除、沖銷與改掛；只能標在唯讀、非取消類、至少有一條轉到可編輯狀態的重開轉移的狀態（伺服器檢查）。14 以下帶了整份拒絕。" } } } } } } },
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
     "events": { "type": "array", "maxItems": 100 },
     "checks": { "type": "array", "maxItems": 100 },
     "ledgers": { "type": "array", "maxItems": 30 },
     "printTemplates": { "type": "array", "maxItems": 100 },
-    "integrations": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "conversions": { "type": "array", "items": { "$ref": "#/$defs/conversion" } } } } },
+    "integrations": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {
+      "conversions": { "type": "array", "items": { "$ref": "#/$defs/conversion" } },
+      "traceTotals": { "type": "array", "description": "格式 15 起：履約來源（s2e §4.4）。target 是夥伴宣告了 traceTotal 的欄位（夥伴符號 <積木包 id>/<模組>.<欄位>）；module 是本積木包的模組；trace 是本整合新增、指向 target 所在明細模組的 lineTrace；sum 是 module 的數字欄位；states 省略＝所有非取消類狀態。夥伴的 accepts 要列出本整合，否則整合 Blocked。", "items": {
+        "type": "object", "required": ["target", "module", "trace", "sum"], "additionalProperties": false,
+        "properties": {
+          "target": { "type": "string" }, "module": { "type": "string" }, "trace": { "type": "string" }, "sum": { "type": "string" },
+          "states": { "type": "array", "minItems": 1, "items": { "type": "string" } } } } } } } },
     "contributions": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } } } } },
     "taskRules": { "type": "array" },
     "approvalFlows": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/approvalFlow" } }
@@ -54,7 +62,8 @@
       "type": "object",
       "properties": {
         "lines": { "type": ["object", "null"], "properties": {
-          "tolerancePercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），0～100、小數最多兩位（位數由伺服器檢查）；沒寫或 null 等於 0（不能超過來源數量）。只在建立轉換時套用。" } } }
+          "tolerancePercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），0～100、小數最多兩位（位數由伺服器檢查）；沒寫或 null 等於 0（不能超過來源數量）。只在建立轉換時套用。" },
+          "fulfills": { "type": "string", "description": "格式 15 起：剩餘量扣基準量與其他來源（s2e §4.5）。一般轉換寫 <模組>.<欄位>、整合轉換寫夥伴符號 <積木包 id>/<模組>.<欄位>，模組要等於 lines.sourceModule，欄位要宣告 traceTotal。設計器不能修改。" } } }
       }
     },
     "conversionWithoutTolerance": {
@@ -98,7 +107,7 @@
       }
     },
     "field": {
-      "description": "模組與貢獻的欄位。config 的形狀由伺服器驗證。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。",
+      "description": "模組與貢獻的欄位。config 的形狀由伺服器驗證；格式 15 起 config 可帶 linePick、derive（relation lineTrace 的可手選追溯與推得，s2e §4.3）與 traceTotal（明細模組唯讀小數欄位的履約設定：manual baseline／none、max、min、accepts[{app, integration}]，§4.4），14 以下帶了整份拒絕。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。",
       "type": "object",
       "required": ["code", "type", "label"],
       "additionalProperties": false,

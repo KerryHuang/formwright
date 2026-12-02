@@ -678,7 +678,7 @@ export interface DeleteCheck {
 export interface Workflow {
   statusFieldId: number;
   initialOptionId: number;
-  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean }[];
+  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean }[];
   transitions: { from: number; to: number; groupIds: number[]; approval?: { required: boolean; noMatch: 'block' | 'direct' } | null }[];
 }
 

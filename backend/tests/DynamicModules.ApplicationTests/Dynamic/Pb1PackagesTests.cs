@@ -15,17 +15,17 @@ public class Pb1PackagesTests
     private static AppPackageData Package(string id) => Catalog.Value.BuiltIns.Single(p => p.Manifest.Id == id);
 
     [Theory]
-    [InlineData("crm", "2.1.0", new string[0])]
-    [InlineData("design-case", "1.0.0", new[] { "design-case.cancelled" })]
-    [InlineData("sales", "1.3.0", new[] { "order.cancelled" })]
-    [InlineData("purchase", "1.0.0", new[] { "po.cancelled" })]
-    [InlineData("inventory", "2.0.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
-    [InlineData("production", "2.2.0", new[] { "workorder.cancelled" })]
-    public void CancelledStates_AreFlagged(string id, string version, string[] expected)
+    [InlineData("crm", 13, "2.1.0", new string[0])]
+    [InlineData("design-case", 13, "1.0.0", new[] { "design-case.cancelled" })]
+    [InlineData("sales", 15, "1.4.0", new[] { "order.cancelled" })]
+    [InlineData("purchase", 13, "1.0.0", new[] { "po.cancelled" })]
+    [InlineData("inventory", 13, "2.0.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
+    [InlineData("production", 13, "2.2.0", new[] { "workorder.cancelled" })]
+    public void CancelledStates_AreFlagged(string id, int format, string version, string[] expected)
     {
         var p = Package(id);
 
-        (p.FormatVersion, p.Manifest.Version).Should().Be((13, version));
+        (p.FormatVersion, p.Manifest.Version).Should().Be((format, version), "s2e-a：銷售、生產、庫存升格式 15");
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
         p.Workflows.SelectMany(w => w.States.Where(s => s.Cancelled == true).Select(s => $"{w.Module}.{s.Option}"))
             .Should().BeEquivalentTo(expected, "潛在客戶、商機的 lost 不是唯讀，不標");

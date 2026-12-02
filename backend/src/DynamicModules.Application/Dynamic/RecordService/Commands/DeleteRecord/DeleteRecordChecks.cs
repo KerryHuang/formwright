@@ -20,7 +20,8 @@ public sealed record DeleteRecordCheck(Record Record, Module Module, DeletePlan 
 public sealed class DeleteRecordChecks(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceDeletePlanner planner,
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, FieldLocks locks,
-    Dynamic.ApprovalService.ApprovalGate approvalGate, DeleteSourceDisclosure disclosure)
+    Dynamic.ApprovalService.ApprovalGate approvalGate, DeleteSourceDisclosure disclosure,
+    Dynamic.TraceService.TraceGraph traceGraph, Dynamic.TraceService.TraceMessages traceMessages)
 {
     /// <param name="requireDisclosable">
     /// 預演（要把影響列給 AI）時為 true：連帶刪除或清空的來源有任一筆使用者看不到，就在其他會帶出來源資訊的檢查（凍結欄位）之前整次拒絕、請改用畫面（複審 N2）。
@@ -43,6 +44,10 @@ public sealed class DeleteRecordChecks(
 
         if (module.Workflow is { } wf && wf.IsLocked(RecordValueProcessor.Parse(record.ValuesJson)))
             return (null, ServiceResult.Conflict(MessageRef.Of(MessageText.WorkflowLockedDelete)));
+
+        // 追溯守衛（s2e §4.7）：有任何下游（含已取消的）就不能刪，排在一般參照限制之前，訊息才列得出下游單據
+        if (await traceGraph.DownstreamAsync(record, module, ct) is { Count: > 0 } downstream)
+            return (null, ServiceResult.Conflict(await traceMessages.DownstreamExistsDeleteAsync(downstream, ct)));
 
         var plan = await planner.PlanAsync(record, module, ct);
         if (plan.DepthExceeded) return (null, ServiceResult.Conflict(MessageRef.Of(MessageText.DeleteTooDeep))); // 提早停止時 Blocking 不完整，先判深度

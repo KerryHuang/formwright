@@ -1,0 +1,131 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.TraceService;
+
+/// <summary>
+/// 追溯守衛（s2e 設計 §4.7，Order 7，同整合入口守衛、事件之前）。只看使用者這次的寫入（日誌中 <see cref="IWriteJournal.InputSeqEnd"/> 以內的項目），
+/// 事件效果造成的取消與刪除不經過這裡：
+/// - 下游擋上游：表頭轉到取消類而它或明細列有未取消的下游 → 409；刪除記錄或明細列而有任何下游（含已取消的）→ 409。
+/// - 上游擋下游：直接上游處於鎖定下游（locksDownstream）的狀態時，下游轉到取消類、刪除、追溯欄位改掛、建立分錄沖銷 → 409。
+///   下游原本就在取消類狀態時，取消與刪除不再改變任何量，放行。
+/// 判斷不看操作者權限；訊息依權限過濾（<see cref="TraceMessages"/>）。沒有相關寫入時不載入追溯拓撲。
+/// </summary>
+public sealed class TraceGuardStage(
+    IWriteJournal journal, TraceGraph graph, TraceMessages messages, IRecordRepository records, ILedgerRepository ledgers)
+    : IWriteStage
+{
+    public int Order => 7;
+
+    public async Task<ServiceResult?> RunAsync(CancellationToken ct)
+    {
+        var input = JournalView.Merge(journal.Entries.Where(e => e.Seq <= journal.InputSeqEnd));
+        foreach (var e in input)
+        {
+            if (await graph.ModuleAsync(e.ModuleId, ct) is not { } module) continue;
+            if (e.Kind == JournalKind.Added || e.BeforeValues is null)
+            {
+                if (await ReversalAsync(e, module, ct) is { } reversal) return reversal;
+                continue;
+            }
+            var before = RecordValueProcessor.Parse(e.BeforeValues);
+            var after = RecordValueProcessor.Parse(e.AfterValues);
+            if (!e.BeforeDeleted && e.AfterDeleted)
+            {
+                if (await DeletedAsync(e, module, before, ct) is { } deleted) return deleted;
+                continue;
+            }
+            if (e.AfterDeleted) continue;
+            if (module.Workflow is { } wf && !wf.IsCancelled(before) && wf.IsCancelled(after))
+            {
+                if (await CancelledAsync(e, module, after, ct) is { } cancelled) return cancelled;
+                continue;
+            }
+            if (await RelinkedAsync(module, before, after, ct) is { } relinked) return relinked;
+        }
+        return null;
+    }
+
+    private async Task<ServiceResult?> CancelledAsync(JournalEntry e, Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> after, CancellationToken ct)
+    {
+        if (await records.GetAsync(e.RecordId, ct) is not { } record) return null;
+        var live = (await graph.DownstreamAsync(record, module, ct)).Where(d => !d.Cancelled).ToList();
+        if (live.Count > 0) return ServiceResult.Conflict(await messages.DownstreamExistsAsync(live, ct));
+        var locked = (await graph.UpstreamAsync(module, after, record.Id, withRows: true, ct)).Where(Locked).ToList();
+        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+    }
+
+    private async Task<ServiceResult?> DeletedAsync(JournalEntry e, Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> before, CancellationToken ct)
+    {
+        // 已提交軟刪，資料庫讀不到這筆；用日誌的寫入前值代替
+        var record = new Record { Id = e.RecordId, ModuleId = e.ModuleId, ValuesJson = e.BeforeValues! };
+        var down = await graph.DownstreamAsync(record, module, ct);
+        if (down.Count > 0) return ServiceResult.Conflict(await messages.DownstreamExistsDeleteAsync(down, ct));
+
+        // 下游原本就在取消類（明細列看表頭寫入前的狀態）：刪除不改變任何量，放行
+        var holders = new List<(Module Module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> Values)> { (module, before) };
+        if (ModuleRelations.DetailFieldOf(module) is { } parent)
+        {
+            if (ConversionLedger.NumberOf(before, parent.Key) is { } headerId && await HeaderBeforeAsync((long)headerId, ct) is { } header)
+            {
+                if (header.Module.Workflow?.IsCancelled(header.Values) == true) return null;
+                holders.Add(header);
+            }
+        }
+        else if (module.Workflow?.IsCancelled(before) == true) return null;
+
+        var locked = new List<TraceDoc>();
+        foreach (var (m, v) in holders)
+            locked.AddRange((await graph.UpstreamAsync(m, v, null, withRows: false, ct)).Where(Locked));
+        locked = locked.DistinctBy(d => d.Record.Id).ToList();
+        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+    }
+
+    /// <summary>改掛：追溯欄位從指向鎖定上游的列改成別的值或清空。改成指向鎖定上游不擋。</summary>
+    private async Task<ServiceResult?> RelinkedAsync(
+        Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> before, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> after,
+        CancellationToken ct)
+    {
+        var candidates = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f is { Type: FieldType.Reference or FieldType.Integer })
+            .Select(f => f.Id)
+            .Where(id => ConversionLedger.NumberOf(before, $"f_{id}") is not null
+                         && ConversionLedger.NumberOf(before, $"f_{id}") != ConversionLedger.NumberOf(after, $"f_{id}"))
+            .ToList();
+        if (candidates.Count == 0) return null;
+        var held = await graph.HeldTraceFieldsAsync(module, ct);
+        var locked = new List<TraceDoc>();
+        foreach (var id in candidates.Where(held.Contains))
+            locked.AddRange((await graph.UpstreamOfValueAsync(module, id, ConversionLedger.NumberOf(before, $"f_{id}")!.Value, ct)).Where(Locked));
+        locked = locked.DistinctBy(d => d.Record.Id).ToList();
+        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+    }
+
+    /// <summary>分錄沖銷：新增的沖銷記錄指向的原分錄 R1 追溯到鎖定上游 → 擋。</summary>
+    private async Task<ServiceResult?> ReversalAsync(JournalEntry e, Module module, CancellationToken ct)
+    {
+        if (!await ledgers.IsLedgerModuleAsync(module.Id, ct) || await ledgers.GetByModuleAsync(module.Id, ct) is not { } ledger) return null;
+        var values = RecordValueProcessor.Parse(e.AfterValues);
+        if (ConversionLedger.NumberOf(values, $"f_{ledger.Definition.ReversalFieldId}") is not { } originalId
+            || await records.GetAsync((long)originalId, ct) is not { } original) return null;
+        var locked = (await graph.UpstreamAsync(module, RecordValueProcessor.Parse(original.ValuesJson), original.Id, withRows: true, ct))
+            .Where(Locked).ToList();
+        return locked.Count > 0 ? ServiceResult.Conflict(await messages.UpstreamLockedAsync(locked, ct)) : null;
+    }
+
+    private static bool Locked(TraceDoc d) => d.Module.Workflow?.LocksDownstream(RecordValueProcessor.Parse(d.Record.ValuesJson)) == true;
+
+    /// <summary>表頭寫入前的值：日誌裡有就取第一筆寫入前的值，否則資料庫現值。</summary>
+    private async Task<(Module Module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> Values)?> HeaderBeforeAsync(long headerId, CancellationToken ct)
+    {
+        if (await records.GetAsync(headerId, ct) is not { } header || await graph.ModuleAsync(header.ModuleId, ct) is not { } hm) return null;
+        var first = journal.Entries.FirstOrDefault(x => x.RecordId == headerId);
+        var json = first is null ? header.ValuesJson : first.BeforeValues ?? first.AfterValues;
+        return (hm, RecordValueProcessor.Parse(json));
+    }
+}

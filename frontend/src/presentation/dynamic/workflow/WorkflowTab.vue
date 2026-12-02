@@ -10,7 +10,7 @@ import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import {
-  buildWorkflow, draftFromWorkflow, draftTargets, emptyWorkflowDraft, isDraftDirty, setInitialState, setStateCancelled, setStateEditable,
+  buildWorkflow, draftFromWorkflow, draftTargets, emptyWorkflowDraft, isDraftDirty, setInitialState, setStateCancelled, setStateEditable, setStateLocksDownstream,
   setStateIncluded, setStateReadOnly, setTransitionApproval, withStatusField, type WorkflowDraft,
 } from 'src/domain/dynamic/workflow';
 import { fieldOptions } from 'src/presentation/dynamic/designer/field-options';
@@ -119,6 +119,10 @@ const isCancelled = (id: number) => !!draft.value!.states.find((s) => s.optionId
 // The server rejects a cancelled state that is not read-only or is the initial one; say why instead of letting the save fail.
 const cancelledReason = (id: number) => (isInitial(id) ? t('docflow.workflow.cancel.initial')
   : isReadOnly(id) ? null : t('docflow.workflow.cancel.needsReadOnly'));
+const isLocksDownstream = (id: number) => !!draft.value!.states.find((s) => s.optionId === id)?.locksDownstream;
+// Rule 1 of s2e §4.7: only a read-only, non-cancelled state may lock downstream documents; the reopen path is checked by the server.
+const locksReason = (id: number) => (isCancelled(id) ? t('docflow.workflow.locksDownstream.cancelled')
+  : isReadOnly(id) ? null : t('docflow.workflow.locksDownstream.needsReadOnly'));
 const dirty = computed(() => !!draft.value && isDraftDirty(draft.value, query.data.value));
 const lockedFieldNames = computed(() => {
   const ids = new Set(savedOf('lockedFieldIds'));
@@ -213,6 +217,7 @@ function removeWorkflow() {
               <th>{{ t('docflow.workflow.readOnly') }}</th>
               <th>{{ t('docflow.workflow.lock.editableColumn') }}</th>
               <th>{{ t('docflow.workflow.cancel.column') }}</th>
+              <th :title="t('docflow.workflow.locksDownstream.hint')">{{ t('docflow.workflow.locksDownstream.column') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -259,8 +264,16 @@ function removeWorkflow() {
                 />
                 <div v-if="isIncluded(o.value) && cancelledReason(o.value)" class="text-caption text-muted" :data-testid="`state-cancelled-reason-${o.value}`">{{ cancelledReason(o.value) }}</div>
               </td>
+              <td class="text-center">
+                <q-checkbox
+                  :model-value="isLocksDownstream(o.value)" dense :aria-label="t('docflow.workflow.locksDownstream.column')"
+                  :disable="readonly || !isIncluded(o.value) || locksReason(o.value) !== null" :data-testid="`state-locks-${o.value}`"
+                  @update:model-value="(v: boolean) => edit(setStateLocksDownstream(draft!, o.value, v))"
+                />
+                <div v-if="isIncluded(o.value) && locksReason(o.value)" class="text-caption text-muted" :data-testid="`state-locks-reason-${o.value}`">{{ locksReason(o.value) }}</div>
+              </td>
             </tr>
-            <tr v-if="!stateOptions.length"><td colspan="6" class="text-muted">{{ t('docflow.workflow.noOptions') }}</td></tr>
+            <tr v-if="!stateOptions.length"><td colspan="7" class="text-muted">{{ t('docflow.workflow.noOptions') }}</td></tr>
           </tbody>
         </q-markup-table>
         <div v-else class="column no-wrap q-gutter-y-sm" data-testid="state-cards">
@@ -295,9 +308,15 @@ function removeWorkflow() {
                 :disable="readonly || !isIncluded(o.value) || cancelledReason(o.value) !== null" :data-testid="`state-cancelled-${o.value}`"
                 @update:model-value="(v: boolean) => edit(setStateCancelled(draft!, o.value, v))"
               />
+              <q-checkbox
+                :model-value="isLocksDownstream(o.value)" dense :label="t('docflow.workflow.locksDownstream.column')"
+                :disable="readonly || !isIncluded(o.value) || locksReason(o.value) !== null" :data-testid="`state-locks-${o.value}`"
+                @update:model-value="(v: boolean) => edit(setStateLocksDownstream(draft!, o.value, v))"
+              />
             </div>
             <div v-if="isIncluded(o.value) && editableReason(o.value)" class="text-caption text-muted" :data-testid="`state-editable-reason-${o.value}`">{{ editableReason(o.value) }}</div>
             <div v-if="isIncluded(o.value) && cancelledReason(o.value)" class="text-caption text-muted" :data-testid="`state-cancelled-reason-${o.value}`">{{ cancelledReason(o.value) }}</div>
+            <div v-if="isIncluded(o.value) && locksReason(o.value)" class="text-caption text-muted" :data-testid="`state-locks-reason-${o.value}`">{{ locksReason(o.value) }}</div>
             <div v-for="m in stateError(o.value) ?? []" :key="m" class="text-caption text-negative" :data-testid="`state-error-${o.value}`">{{ m }}</div>
           </q-card>
           <div v-if="!stateOptions.length" class="text-muted">{{ t('docflow.workflow.noOptions') }}</div>

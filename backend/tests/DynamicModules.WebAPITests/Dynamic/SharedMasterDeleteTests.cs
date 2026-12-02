@@ -42,6 +42,26 @@ public class SharedMasterDeleteTests : IDisposable
         res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
     }
 
+    /// <summary>
+    /// 刪除已轉出往來對象的潛在客戶：往來對象 fromLead 是轉換的表頭追溯（s2e §4.7），有下游時不能刪，
+    /// 先把往來對象的 fromLead 清掉（改掛，上游沒有鎖定狀態時放行）再刪。
+    /// </summary>
+    private async Task UnlinkThenDeleteLeadAsync(JsonElement partner, JsonElement lead)
+    {
+        // fromLead 是唯讀的轉換來源欄位，畫面上清不掉；直接改庫，等同 s2e 前刪除潛在客戶時 setNull 的結果
+        var id = partner.GetProperty("id").GetInt64();
+        var fieldId = _rig.FieldId("crmx", "bp/partner.fromLead");
+        _rig.Db(db =>
+        {
+            var row = db.Set<Record>().Single(r => r.Id == id);
+            var values = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(row.ValuesJson)!;
+            values.Remove($"f_{fieldId}");
+            row.ValuesJson = JsonSerializer.Serialize(values);
+            db.Set<RecordIndex>().RemoveRange(db.Set<RecordIndex>().Where(x => x.RecordId == id && x.FieldId == fieldId));
+        });
+        await SoftDeleteAsync(lead);
+    }
+
     private async Task UpdateAsync(JsonElement record, Dictionary<string, object?> values)
     {
         var id = record.GetProperty("id").GetInt64();
@@ -85,8 +105,8 @@ public class SharedMasterDeleteTests : IDisposable
         await UpdateAsync(partner, new() { [Key("crmx", "bp/partner.industry")] = $"opt_{option}" });
         var ids = (industry, _rig.FieldId("crmx", "bp/partner.fromLead"), _rig.FieldId("crmx", "bp/partner.score"));
         Raw(partner.GetProperty("id").GetInt64(), Key("crmx", "bp/partner.fromLead")).Should().NotBeNull();
-        await SoftDeleteAsync(lead);
-        Raw(partner.GetProperty("id").GetInt64(), Key("crmx", "bp/partner.fromLead")).Should().BeNull("setNull 已清空");
+        await UnlinkThenDeleteLeadAsync(partner, lead);
+        Raw(partner.GetProperty("id").GetInt64(), Key("crmx", "bp/partner.fromLead")).Should().BeNull("已清空");
         await _rig.CloseOkAsync("crmx");
         return (partner, ids.industry, ids.Item2, ids.Item3);
     }
@@ -336,8 +356,7 @@ public class SharedMasterDeleteTests : IDisposable
         var fromLead = _rig.FieldId("crmx", "bp/partner.fromLead");
         _rig.Db(db => db.Set<Field>().Single(f => f.Id == fromLead).Config.Fill).Should().NotBeNull();
         var lead = await CreateLeadAsync("甲公司");
-        await ConvertAsync(lead);
-        await SoftDeleteAsync(lead);
+        await UnlinkThenDeleteLeadAsync(await ConvertAsync(lead), lead);
         await _rig.CloseOkAsync("crmx");
 
         await DeleteOkAsync("crmx");
@@ -412,7 +431,7 @@ public class SharedMasterDeleteTests : IDisposable
         FieldById(industry).ExcludeFromAi.Should().BeTrue("重新開啟不碰旗標");
         FieldById(company).ExcludeFromAi.Should().BeTrue("重新開啟不碰旗標");
 
-        await SoftDeleteAsync(lead);
+        await UnlinkThenDeleteLeadAsync(partner, lead);
         await _rig.CloseOkAsync("crmx");
         await DeleteOkAsync("crmx");
         await _rig.OpenOkAsync("crmx");

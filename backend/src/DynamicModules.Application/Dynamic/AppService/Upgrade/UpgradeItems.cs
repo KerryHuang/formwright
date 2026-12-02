@@ -205,7 +205,8 @@ public static class UpgradeItems
             // editable、cancelled 只有 true 有意義（匯出把 false 寫成省略）
             foreach (var s in w.States)
                 Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option),
-                        Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null }))
+                        Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null,
+                            LocksDownstream = s.LocksDownstream == true ? true : null }))
                     { Parent = workflowId, Refs = RefsOf(w.Module, s.Option) });
             foreach (var t in w.Transitions)
             {

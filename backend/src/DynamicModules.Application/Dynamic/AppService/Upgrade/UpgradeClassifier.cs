@@ -28,7 +28,9 @@ public static class UpgradeClassifier
         ReasonLedgerLocked = "ledgerLocked", ReasonLedgerFreeze = "ledgerFreeze", ReasonCodeAmbiguous = "codeAmbiguous",
         ReasonIntegrationConflict = "integrationConflict", ReasonIntegrationUnbound = "integrationUnbound",
         // pb1 D-05：狀態已有記錄時改 cancelled（取消類），AffectedRecords 是會改變取消類歸屬的記錄數
-        ReasonCancelledInUse = "cancelledInUse";
+        ReasonCancelledInUse = "cancelledInUse",
+        // s2e §4.7 規則 3：鎖定下游的狀態有受保護資料時改旗標或拆重開轉移
+        ReasonStateLockProtected = "stateLockProtected";
 
     /// <summary>不擋、只說明的影響代碼（§9.6.4 impacts，前端 apps.upgrade.impact.*）。</summary>
     public const string ImpactRecordsInState = "recordsInState", ImpactInFlightApprovals = "inFlightApprovals",

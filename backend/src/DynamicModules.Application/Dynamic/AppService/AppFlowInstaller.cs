@@ -119,8 +119,15 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped));
                 approvals.Add(t.Approval);
             }
-            var input = new WorkflowInput(statusId, Option(w.Initial),
-                w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false)).ToList(), transitions);
+            var states = w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false)).ToList();
+            // 重開轉移因群組都沒對應而略過時，鎖定下游旗標跟著不套用（否則旗標違反規則 1、整包裝不起來），並警告
+            foreach (var bad in WorkflowService.StateLockRules.Invalid(WorkflowService.StateLockRules.Shapes(states), WorkflowService.StateLockRules.Pairs(transitions), false))
+            {
+                var at = states.FindIndex(x => x.OptionId == bad);
+                states[at] = states[at] with { LocksDownstream = false };
+                warnings.Add(AppMessages.StateLockSkipped(w.Module, w.States.First(x => Option(x.Option) == bad).Option).Resolve(messages, requestLocale.Current));
+            }
+            var input = new WorkflowInput(statusId, Option(w.Initial), states, transitions);
             var saved = await sender.Send(new SaveWorkflowRequest(ids.ModuleKeys[w.Module], input), ct);
             if (!saved.IsSuccess) return (Prefixed(saved, $"{w.Module}.workflow"), passes);
             passes.Add(new WorkflowPass(w.Module, ids.ModuleKeys[w.Module], input, approvals));

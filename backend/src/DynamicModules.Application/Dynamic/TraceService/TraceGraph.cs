@@ -1,0 +1,185 @@
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.TraceService;
+
+/// <summary>下游（或上游）單據：表頭或獨立模組的記錄；明細列一律歸到它的表頭。</summary>
+public sealed record TraceDoc(Record Record, Module Module, bool Cancelled);
+
+/// <summary>
+/// 追溯關係（s2e 設計 §4.7「下游」的定義）：
+/// 1. 轉換的表頭追溯（header.sourceField，欄位在目標表頭、指向來源表頭）；
+/// 2. 轉換的整數明細追溯（lines.sourceLineField 不是 lineTrace 時，走 ConversionLedger 既有的表頭 → 明細路徑，T-14）；
+/// 3. 任何 lineTrace 欄位（含可手選的），走參照索引。
+/// 一般參照不是追溯。只看直接上下游，不沿鏈。請求範圍：拓撲第一次用到才載入，同一請求共用。
+/// </summary>
+public sealed class TraceGraph(IConversionRepository conversions, IModuleRepository modules, IRecordRepository records)
+{
+    private sealed record HeaderLink(long FieldId, long HolderModuleId, long UpstreamModuleId);
+    private sealed record LineLink(long FieldId, long HolderModuleId, string UpstreamLineModuleKey);
+    private sealed record IntLineLink(long HeaderFieldId, long HolderHeaderModuleId, string HolderLineModuleKey, long LineFieldId, string UpstreamLineModuleKey);
+
+    private sealed record Topology(
+        IReadOnlyList<HeaderLink> Headers, IReadOnlyList<LineLink> Lines, IReadOnlyList<IntLineLink> IntLines);
+
+    private Topology? _topology;
+    private readonly Dictionary<long, Module?> _modules = [];
+
+    private async Task<Topology> LoadAsync(CancellationToken ct)
+    {
+        if (_topology is not null) return _topology;
+        var all = await modules.ListReadableAsync(ct);
+        var byKey = all.ToDictionary(m => m.Key, StringComparer.Ordinal);
+        var headers = new List<HeaderLink>();
+        var ints = new List<IntLineLink>();
+        foreach (var c in await conversions.ListAsync(ct))
+        {
+            if (c.Definition.Header.SourceFieldId != 0)
+                headers.Add(new HeaderLink(c.Definition.Header.SourceFieldId, c.TargetModuleId, c.SourceModuleId));
+            if (c.Definition.Lines is not { } l || !byKey.TryGetValue(l.TargetModuleKey, out var targetLine)) continue;
+            if (ConversionLedger.IsLineTrace(c, targetLine)) continue;   // lineTrace 由第 3 種涵蓋
+            ints.Add(new IntLineLink(c.Definition.Header.SourceFieldId, c.TargetModuleId, l.TargetModuleKey, l.SourceLineFieldId, l.SourceModuleKey));
+        }
+        var lines = all.SelectMany(m => m.Blocks.SelectMany(b => b.Fields)
+                .Where(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace }
+                            && f.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind })
+                .Select(f => new LineLink(f.Id, m.Id, f.Config.RefTarget!.Key)))
+            .ToList();
+        return _topology = new Topology(headers.DistinctBy(h => h.FieldId).ToList(), lines, ints);
+    }
+
+    public async Task<Module?> ModuleAsync(long id, CancellationToken ct)
+    {
+        if (!_modules.TryGetValue(id, out var m)) _modules[id] = m = await modules.GetByIdAsync(id, includeChildren: true, ct);
+        return m;
+    }
+
+    /// <summary>
+    /// 不必載入拓撲就能判斷「這個模組有沒有持有追溯欄位」：lineTrace 欄位看模組本身；表頭追溯與整數明細追溯看轉換目標。
+    /// 回傳持有的追溯欄位 Id（空集合＝沒有）。
+    /// </summary>
+    public async Task<IReadOnlySet<long>> HeldTraceFieldsAsync(Module module, CancellationToken ct)
+    {
+        var ids = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace }).Select(f => f.Id).ToHashSet();
+        var topo = await LoadAsync(ct);
+        foreach (var h in topo.Headers.Where(h => h.HolderModuleId == module.Id)) ids.Add(h.FieldId);
+        foreach (var i in topo.IntLines.Where(i => i.HolderLineModuleKey == module.Key)) ids.Add(i.LineFieldId);
+        return ids;
+    }
+
+    /// <summary>一筆記錄所屬的單據：明細列回表頭，其他回自己。找不到表頭回 null。</summary>
+    public async Task<(Record Record, Module Module)?> DocOfAsync(Record record, Module module, CancellationToken ct)
+    {
+        if (ModuleRelations.DetailFieldOf(module) is not { } parent) return (record, module);
+        if (ConversionLedger.NumberOf(RecordValueProcessor.Parse(record.ValuesJson), parent.Key) is not { } headerId) return null;
+        if (await records.GetAsync((long)headerId, ct) is not { } header) return null;
+        return await ModuleAsync(header.ModuleId, ct) is { } hm ? (header, hm) : null;
+    }
+
+    /// <summary>
+    /// 直接下游單據（未刪除，含取消類的；依單據 Id 去重、遞增）。<paramref name="record"/> 是表頭或獨立模組時含它所有未刪除的明細列；
+    /// 是明細列時只看這一列（刪單一明細列）。
+    /// </summary>
+    public async Task<IReadOnlyList<TraceDoc>> DownstreamAsync(Record record, Module module, CancellationToken ct)
+    {
+        var topo = await LoadAsync(ct);
+        var found = new List<Record>();
+        var detail = ModuleRelations.DetailFieldOf(module);
+        var lines = new List<(Record Line, Module LineModule, long HeaderId)>();
+        if (detail is null)
+        {
+            foreach (var h in topo.Headers.Where(h => h.UpstreamModuleId == module.Id))
+                found.AddRange(await records.ListByRefAsync(h.FieldId, record.Id.ToString(), ct));
+            foreach (var (child, parent) in await modules.ListDetailModulesAsync(module.Key, ct))
+                foreach (var row in await records.ListByRefAsync(parent.Id, record.Id.ToString(), ct))
+                    lines.Add((row, child, record.Id));
+        }
+        else if (ConversionLedger.NumberOf(RecordValueProcessor.Parse(record.ValuesJson), detail.Key) is { } headerId)
+            lines.Add((record, module, (long)headerId));
+
+        foreach (var group in lines.GroupBy(l => l.LineModule.Key))
+        {
+            var ids = group.Select(l => l.Line.Id.ToString()).ToList();
+            foreach (var link in topo.Lines.Where(l => l.UpstreamLineModuleKey == group.Key))
+                found.AddRange(await records.ListByRefKeysAsync(link.FieldId, ids, ct));
+            foreach (var link in topo.IntLines.Where(l => l.UpstreamLineModuleKey == group.Key))
+            {
+                if (await ModuleAsync(link.HolderHeaderModuleId, ct) is null) continue;
+                var holderLine = await modules.GetByKeyAsync(link.HolderLineModuleKey, includeChildren: true, ct);
+                if (holderLine is null || ModuleRelations.DetailFieldOf(holderLine) is not { } holderParent) continue;
+                var wanted = group.Select(l => (decimal)l.Line.Id).ToHashSet();
+                foreach (var headerId in group.Select(l => l.HeaderId).Distinct())
+                    foreach (var target in await records.ListByRefAsync(link.HeaderFieldId, headerId.ToString(), ct))
+                    {
+                        var rows = await records.ListByRefAsync(holderParent.Id, target.Id.ToString(), ct);
+                        if (rows.Any(r => ConversionLedger.NumberOf(RecordValueProcessor.Parse(r.ValuesJson), $"f_{link.LineFieldId}") is { } from
+                                          && wanted.Contains(from)))
+                            found.Add(target);
+                    }
+            }
+        }
+        return await DocsAsync(found.Where(r => r.Id != record.Id), ct);
+    }
+
+    /// <summary>
+    /// 直接上游表頭（未刪除；依 Id 去重）。看 <paramref name="values"/> 裡本模組持有的追溯欄位；
+    /// <paramref name="withRows"/> 時一併看它未刪除的明細列（取消整張單據時）。
+    /// </summary>
+    public async Task<IReadOnlyList<TraceDoc>> UpstreamAsync(
+        Module module, IReadOnlyDictionary<string, JsonElement?> values, long? recordId, bool withRows, CancellationToken ct)
+    {
+        var topo = await LoadAsync(ct);
+        var found = new List<Record>();
+        await CollectAsync(module, values);
+        if (withRows && recordId is { } id && ModuleRelations.DetailFieldOf(module) is null)
+            foreach (var (child, parent) in await modules.ListDetailModulesAsync(module.Key, ct))
+                foreach (var row in await records.ListByRefAsync(parent.Id, id.ToString(), ct))
+                    await CollectAsync(child, RecordValueProcessor.Parse(row.ValuesJson));
+        return await DocsAsync(found, ct);
+
+        async Task CollectAsync(Module m, IReadOnlyDictionary<string, JsonElement?> v)
+        {
+            foreach (var h in topo.Headers.Where(h => h.HolderModuleId == m.Id))
+                if (ConversionLedger.NumberOf(v, $"f_{h.FieldId}") is { } up && await records.GetAsync((long)up, ct) is { DeleteFlag: false } r)
+                    found.Add(r);
+            var lineFields = topo.Lines.Where(l => l.HolderModuleId == m.Id).Select(l => l.FieldId)
+                .Concat(topo.IntLines.Where(i => i.HolderLineModuleKey == m.Key).Select(i => i.LineFieldId)).Distinct();
+            foreach (var f in lineFields)
+                if (ConversionLedger.NumberOf(v, $"f_{f}") is { } lineId)
+                    found.AddRange(await LineHeaderAsync((long)lineId));
+        }
+
+        async Task<IEnumerable<Record>> LineHeaderAsync(long lineId)
+        {
+            if (await records.GetAsync(lineId, ct) is not { } line || await ModuleAsync(line.ModuleId, ct) is not { } lm) return [];
+            return await DocOfAsync(line, lm, ct) is { } doc && !doc.Record.DeleteFlag ? [doc.Record] : [];
+        }
+    }
+
+    /// <summary>上游表頭（單一追溯值）：追溯欄位 <paramref name="fieldId"/> 的值 <paramref name="value"/> 指到的表頭。</summary>
+    public async Task<IReadOnlyList<TraceDoc>> UpstreamOfValueAsync(Module holder, long fieldId, decimal value, CancellationToken ct)
+    {
+        var json = JsonSerializer.SerializeToElement(value);
+        var values = new Dictionary<string, JsonElement?> { [$"f_{fieldId}"] = json };
+        return await UpstreamAsync(holder, values, null, false, ct);
+    }
+
+    private async Task<IReadOnlyList<TraceDoc>> DocsAsync(IEnumerable<Record> found, CancellationToken ct)
+    {
+        var docs = new Dictionary<long, TraceDoc>();
+        foreach (var r in found.DistinctBy(r => r.Id).ToList())
+        {
+            if (r.DeleteFlag || await ModuleAsync(r.ModuleId, ct) is not { } m) continue;
+            if (await DocOfAsync(r, m, ct) is not { } doc || doc.Record.DeleteFlag || docs.ContainsKey(doc.Record.Id)) continue;
+            var cancelled = doc.Module.Workflow?.IsCancelled(RecordValueProcessor.Parse(doc.Record.ValuesJson)) == true;
+            docs[doc.Record.Id] = new TraceDoc(doc.Record, doc.Module, cancelled);
+        }
+        return docs.Values.OrderBy(d => d.Record.Id).ToList();
+    }
+}

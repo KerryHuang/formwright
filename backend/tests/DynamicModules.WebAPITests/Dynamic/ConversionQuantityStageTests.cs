@@ -385,8 +385,8 @@ public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStag
         var s = await _rig.NewSourceAsync(c, "PO-0117", 10);
         await _rig.ConvertAsync(s, key, (s.LineId, 8));
 
-        // 來源整列刪除不在 D-06 範圍（數量變 0 也不報超量）
-        await ConversionQuantityRig.OkAsync(await _rig.DeleteSourceLineAsync(c, s));
+        // 來源整列刪除不在 D-06 範圍（數量變 0 也不報超量）；有下游時改由追溯守衛擋（s2e §4.7，訊息不是超量）
+        (await ConversionQuantityRig.ConflictAsync(await _rig.DeleteSourceLineAsync(c, s), null)).Should().StartWith("還有下游單據（含已取消的），不能刪除：");
     }
 
     [Fact]
