@@ -29,7 +29,8 @@ public record DeletePlan(DeleteCheckResponse Check, long ModuleId, IReadOnlyList
 /// 盤點模組、欄位、區塊能不能刪（未啟用、無資料、未被引用，規則見設計文件）並算出清除筆數。
 /// 只讀取，不修改；命令與預檢共用，確保預告與實際行為一致。
 /// </summary>
-public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository approvalFlows, DynamicModules.Application.Common.RequestLocale requestLocale)
+public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository approvalFlows, DynamicModules.Application.Common.RequestLocale requestLocale,
+    TraceService.TraceTotalDependencies traceTotals)
 {
     /// <param name="alsoDeleting">
     /// 同一個動作一起刪除的模組鍵（刪除整個應用程式時是全部成員）。集合內的模組彼此的引用不算被引用，
@@ -276,6 +277,13 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         foreach (var (flowId, flowKey, def) in await approvalFlows.ListDefinitionsInUseAsync(module.Id, ct))
             if (FieldClosure.ReferencedFields(def).Any(ids.Contains))
                 blockers.Add(new(DeleteBlockerKind.ApprovalFlow, module.Key, flowId, flowKey));
+        // 履約來源引用的欄位（追溯、加總、目標與其上下限，s2e §4.4）；可手選追溯 derive 的目標欄位（§4.3）
+        var traced = await traceTotals.FieldIdsAsync(ct);
+        foreach (var f in targetFields.Where(f => traced.Contains(f.Id)))
+            blockers.Add(FieldBlocker(DeleteBlockerKind.TraceTotalSource, module, f));
+        foreach (var m in all)
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !ids.Contains(f.Id) && f.Config.Derive?.Any(d => ids.Contains(d.To)) == true))
+                blockers.Add(FieldBlocker(DeleteBlockerKind.LineTraceDerive, m, f));
         // 任務規則的觸發欄位、負責人、到期基準與條件（停用的規則也算，重新啟用時會壞掉）
         foreach (var rule in await data.ListTaskRulesAsync(ct))
             if (rule.ModuleId == module.Id && TaskRuleReferences.FieldIdsOf(rule).Overlaps(ids))

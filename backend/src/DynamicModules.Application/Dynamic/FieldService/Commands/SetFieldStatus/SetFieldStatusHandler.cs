@@ -19,7 +19,7 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
     ICurrentUser user, IBusinessTime time, RollupRecalc rollups, Rollups.FrozenRecordsLoader loader,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Common.Security.FieldLocks locks, IApprovalFlowRepository approvalFlows,
     ITaskRuleRepository taskRules, Dynamic.ApprovalService.PendingApprovalGuard pending,
-    Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck)
+    Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals)
     : IRequestHandler<SetFieldStatusRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetFieldStatusRequest request, CancellationToken ct)
@@ -61,6 +61,13 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
             && (await taskRules.ListByModuleAsync(module.Id, ct))
                 .FirstOrDefault(r => TaskRuleReferences.FieldIdsOf(r).Contains(request.FieldId)) is { Key: { } ruleKey })
             return ServiceResult.Conflict($"欄位被任務規則「{ruleKey}」使用");
+
+        // 履約來源引用的欄位、可手選追溯 derive 的目標欄位（s2e §4.3、§4.4、T-A9）
+        if (request.Status == FieldStatus.Inactive && (await traceTotals.FieldIdsAsync(ct)).Contains(request.FieldId))
+            return FieldRules.InvalidRef("Status", MessageText.FieldUsedByTraceTotal);
+        if (request.Status == FieldStatus.Inactive
+            && module.Blocks.SelectMany(b => b.Fields).Any(f => f.Status == FieldStatus.Active && f.Config.Derive?.Any(d => d.To == request.FieldId) == true))
+            return FieldRules.InvalidRef("Status", MessageText.FieldUsedByTraceTotal);
 
         if (request.Status == FieldStatus.Active && field.Status == FieldStatus.Inactive && field.Type == FieldType.Rollup)
         {

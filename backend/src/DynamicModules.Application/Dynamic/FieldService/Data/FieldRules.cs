@@ -175,7 +175,7 @@ public static partial class FieldRules
     public static ServiceResult? CheckLineTraceValueSettings(FieldConfig config) =>
         LineTraceValueSettings.Any(s => s.IsSet(config)) ? InvalidRef("Config", MessageText.FieldLineTraceValueSetting) : null;
 
-    private static ServiceResult InvalidRef(string key, string messageKey) =>
+    internal static ServiceResult InvalidRef(string key, string messageKey) =>
         ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { [key] = [MessageRef.Of(messageKey)] });
 
     /// <summary>參照欄位的目標與刪除方式；targetOk 由 handler 查好。</summary>

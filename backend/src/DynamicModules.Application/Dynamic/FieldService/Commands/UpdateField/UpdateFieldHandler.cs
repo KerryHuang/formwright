@@ -21,7 +21,7 @@ public class UpdateFieldHandler(
     Dynamic.CheckService.CheckFieldGuard checkGuard, Common.Security.FieldLocks locks,
     Dynamic.EventService.EventValidator eventValidator, Dynamic.EventService.EventHiddenGuard hiddenGuard,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
-    Common.Security.PermissionAdminGate gate)
+    Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateFieldRequest request, CancellationToken ct)
@@ -58,6 +58,11 @@ public class UpdateFieldHandler(
         var invalid = FieldRules.CheckDefault(registry, field, requested, await modules.ListUserIdsAsync(ct), out var config);
         if (invalid is not null) return invalid;
         if (request.Designer && await masterDesigner.RejectUpdateAsync(module, field, config, ct) is { } masterRule) return masterRule;
+        // 履約來源引用的欄位不能改位數與計算設定（s2e §4.4、T-A9）
+        if ((field.Config.Scale != config.Scale || field.Config.Formula != config.Formula || field.Config.ResultType != config.ResultType
+                || !Equals(field.Config.Rollup, config.Rollup))
+            && (await traceTotals.FieldIdsAsync(ct)).Contains(field.Id))
+            return FieldRules.InvalidRef("Config", MessageText.FieldUsedByTraceTotal);
 
         var badDynamic = FieldRules.CheckDynamicDefaults(
             module, field, config, await FieldRules.ParentOfAsync(module, modules, ct));

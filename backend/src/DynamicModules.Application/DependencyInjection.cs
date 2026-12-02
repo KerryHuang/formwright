@@ -115,6 +115,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.ModuleService.ModuleSettingsApplier>();
         services.AddScoped<Dynamic.ApprovalService.PendingApprovalGuard>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowSaveValidator>();
+        services.AddScoped<Dynamic.TraceService.TraceTotalDependencies>();
         services.AddScoped<Dynamic.WorkflowService.StateLockGuard>();
         services.AddScoped<Dynamic.ApprovalService.LockedDataGuard>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalClosureRecheck>();

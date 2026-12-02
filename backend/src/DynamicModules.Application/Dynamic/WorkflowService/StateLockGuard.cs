@@ -9,7 +9,7 @@ namespace DynamicModules.Application.Dynamic.WorkflowService;
 /// 鎖定下游旗標的存檔守衛（s2e 設計 §4.7 規則 1～3）：設計器存狀態流程、刪狀態流程、存規則、存檢查、套件升級共用。
 /// 規則 3「受保護時不能拆」先判斷（訊息說明是哪個動作），再判斷規則 1、2（旗標的結構）。保護在變更時即時查，不存推得資料。
 /// </summary>
-public sealed class StateLockGuard(ICheckRepository checks, IRecordRepository records, TraceGraph graph)
+public sealed class StateLockGuard(ICheckRepository checks, IRecordRepository records, TraceGraph graph, TraceTotalDependencies traceTotals)
 {
     /// <summary>
     /// 候選狀態流程（null＝刪掉狀態流程）是否違反規則 1～3。<paramref name="rules"/>、<paramref name="moduleChecks"/> 是存檔後的規則與檢查（null＝用現有的）。
@@ -18,6 +18,9 @@ public sealed class StateLockGuard(ICheckRepository checks, IRecordRepository re
         Module module, Workflow? candidate, IEnumerable<Rule>? rules, IEnumerable<ModuleCheck>? moduleChecks, CancellationToken ct)
     {
         var old = module.Workflow;
+        // 履約來源以本模組判斷狀態時，會改變計入集合的變更一律擋（s2e §4.4「狀態定義」）
+        if (TraceTotalDependencies.ChangesCounting(await traceTotals.StateSourcesAsync(module.Id, ct), old, candidate))
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["states"] = [MessageRef.Of(MessageText.WorkflowUsedByTraceTotal)] });
         if (old?.States.Any(s => s.LocksDownstream) != true && candidate?.States.Any(s => s.LocksDownstream) != true) return null;
         var deadlock = candidate is not null && await DeadlockAsync(module, candidate.StatusFieldId, rules, moduleChecks, ct);
         if (await ProtectedActionAsync(module, candidate, deadlock, ct) is { } action)

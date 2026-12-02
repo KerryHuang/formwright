@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -169,6 +170,12 @@ public class TraceTotalPackageTests : IDisposable
         return values.TryGetProperty(line[code], out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : null;
     }
 
+    private async Task<List<string>> ManualAsync(PlanDoc p)
+    {
+        var row = (await JsonOf(await _admin.GetAsync($"{Base}/records/{p.Id}"))).GetProperty("details").GetProperty(P.PlanLine)[0];
+        return row.GetProperty("manualTraceFields").EnumerateArray().Select(x => x.GetString()!).ToList();
+    }
+
     private async Task<HttpResponseMessage> SetGotAsync(PlanDoc p, decimal value)
     {
         var line = await FieldsByLabel(_admin, P.PlanLine);
@@ -242,7 +249,9 @@ public class TraceTotalPackageTests : IDisposable
         var p = await PlanAsync();
         await HandAsync(p.Line, 4);
         (await SetGotAsync(p, 6)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ManualAsync(p)).Should().BeEmpty("有 Active 來源");   // T-A7(4)
         await SetIntegrationAsync(false);
+        (await ManualAsync(p)).Should().Equal((await FieldsByLabel(_admin, P.PlanLine))["got"]);   // made 是 none，不列
         Row().Status.Should().Be(IntegrationStatus.Disabled);
         Sources().Should().Be(2);
         (await SetGotAsync(p, 6)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -319,5 +328,53 @@ public class TraceTotalPackageTests : IDisposable
         (await _admin.PostAsync($"{Apps}/{P.Partner}/integrations/{P.Integration}/retry", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         Sources().Should().Be(2);
         (await SavedAsync(p, "got")).Should().Be(5);
+    }
+
+    private async Task<long> FieldIdAsync(string module, string label) =>
+        long.Parse((await FieldsByLabel(_admin, module))[label].Substring(2));
+
+    private async Task<HttpResponseMessage> DeactivateAsync(string module, string label) =>
+        await _admin.PutAsJsonAsync($"{Base}/fields/{await FieldIdAsync(module, label)}/status", new { status = "Inactive" });
+
+    /// <summary>取現有狀態流程、改 states 後存回。</summary>
+    private async Task<HttpResponseMessage> EditWorkflowAsync(string module, Action<JsonArray> edit)
+    {
+        var wf = JsonNode.Parse(await _admin.GetStringAsync($"{Base}/modules/{module}/workflow"))!.AsObject();
+        edit(wf["states"]!.AsArray());
+        return await _admin.PutAsJsonAsync($"{Base}/modules/{module}/workflow", new
+        {
+            statusFieldId = wf["statusFieldId"]!.GetValue<long>(), initialOptionId = wf["initialOptionId"]!.GetValue<long>(),
+            states = wf["states"], transitions = wf["transitions"]
+        });
+    }
+
+    [Fact]
+    public async Task ReferencedFields_Protected()   // T-A9(1)
+    {
+        await SetupAsync();
+        foreach (var (module, label) in new[] { (P.HandLine, "qty"), (P.HandLine, "planLine"), (P.PlanLine, "qty"), (P.Task, "amount"), (P.Task, "name") })
+        {
+            var res = await DeactivateAsync(module, label);
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{module}.{label}");
+            (await res.Content.ReadAsStringAsync()).Should().Contain("履約計算引用");
+        }
+        var check = await _admin.GetStringAsync($"{Base}/fields/{await FieldIdAsync(P.HandLine, "qty")}/delete-check");
+        check.Should().Contain("traceTotalSource");
+        check = await _admin.GetStringAsync($"{Base}/fields/{await FieldIdAsync(P.Task, "name")}/delete-check");
+        check.Should().Contain("lineTraceDerive");
+    }
+
+    [Fact]
+    public async Task StateModule_CountingChanges_Rejected()   // T-A9(2)(3)
+    {
+        await SetupAsync();
+        // explicit（只算 posted）：改 posted 的取消旗標擋、改 draft 的放行
+        var posted = await EditWorkflowAsync(P.Hand, states => { states[1]!["cancelled"] = true; states[1]!["readOnly"] = true; });
+        posted.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await posted.Content.ReadAsStringAsync()).Should().Contain("履約計算引用");
+        (await EditWorkflowAsync(P.Hand, states => states[0]!["editable"] = true)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.DeleteAsync($"{Base}/modules/{P.Hand}/workflow")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // 刪狀態（void）
+        (await EditWorkflowAsync(P.Hand, states => states.RemoveAt(2))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 }

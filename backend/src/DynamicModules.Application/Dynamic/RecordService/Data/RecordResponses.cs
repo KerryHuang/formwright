@@ -29,6 +29,9 @@ public record DynamicRecordResponse(
     /// 欄位清單要改拿指定記錄的表單結構（<c>schema?recordId=</c>）。只有單筆讀取會填。
     /// </summary>
     public bool ApprovalRollups { get; init; }
+
+    /// <summary>明細列目前可人工改的履約欄位代號（s2e §4.4）；模組沒有履約欄位時是 null。</summary>
+    public IReadOnlyList<string>? ManualTraceFields { get; init; }
 }
 
 public static class RecordMapper

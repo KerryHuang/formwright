@@ -41,4 +41,6 @@ public static class DeleteBlockerKind
     public const string PersonalDashboard = "personalDashboard";
     public const string ApprovalFlow = "approvalFlow";
     public const string TaskRule = "taskRule";
+    public const string TraceTotalSource = "traceTotalSource";
+    public const string LineTraceDerive = "lineTraceDerive";
 }
