@@ -46,6 +46,12 @@ public class UpdateFieldHandler(
         var requested = request.Config.RefGuard is null && field.Config.RefGuard is { } kept
             ? request.Config with { RefGuard = kept }
             : request.Config;
+        // 可手選追溯與履約設定只能由積木包定義（s2e T-23）：沒帶保留、帶了不同 400
+        var (keptPick, pickLocked) = FieldRules.KeepLinePick(field, requested, request.Designer);
+        if (pickLocked is not null) return pickLocked;
+        var (keptTotal, totalLocked) = FieldRules.KeepTraceTotal(field, keptPick, request.Designer);
+        if (totalLocked is not null) return totalLocked;
+        requested = keptTotal;
         // 明細追溯欄位（D-17）：會寫值的設定最先擋，訊息才講得出原因（後面的通用檢查會先以別的理由拒絕，審查 T6 建議 9）
         if (field.Type == FieldType.Reference && (field.Config.Relation == ReferenceRelation.LineTrace || requested.Relation == ReferenceRelation.LineTrace)
             && FieldRules.CheckLineTraceValueSettings(requested) is { } traceValue) return traceValue;
@@ -73,6 +79,7 @@ public class UpdateFieldHandler(
         {
             var wasLineTrace = field.Config.Relation == ReferenceRelation.LineTrace;
             if (FieldRules.CheckLineTrace(config, request.Designer, wasLineTrace) is { } badTrace) return badTrace;
+            if (await FieldRules.CheckLinePickAsync(module, field.Id, config, modules, ct) is { } badPick) return badPick;
             if (config.RefTarget != field.Config.RefTarget)
                 return FieldRules.Invalid("Config.RefTarget", FieldRules.RefTargetLockedError);
             if ((config.Relation ?? ReferenceRelation.Lookup) != (field.Config.Relation ?? ReferenceRelation.Lookup))

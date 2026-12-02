@@ -79,6 +79,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.References.ReferenceValidator>();
         services.AddScoped<Dynamic.References.ReferenceResolver>();
         services.AddScoped<Dynamic.References.ReferenceFill>();
+        services.AddScoped<Dynamic.References.LinePickSelector>();
+        services.AddScoped<Dynamic.References.LinePickStep>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowEnforcer>();
         services.AddScoped<Dynamic.WorkflowService.TransitionAccess>();
         services.AddScoped<Dynamic.ConversionService.ConversionLedger>();

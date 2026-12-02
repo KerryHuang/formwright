@@ -199,7 +199,7 @@ public class BuiltInMasterPackagesTests
         Package("sales").Manifest.Version.Should().Be("1.4.0");
         Package("purchase").Manifest.Version.Should().Be("1.0.0");
         Package("inventory").Manifest.Version.Should().Be("2.0.0");
-        Package("production").Manifest.Version.Should().Be("2.2.0");
+        Package("production").Manifest.Version.Should().Be("2.3.0");
 
         // 業務看不到進價
         Package("sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess

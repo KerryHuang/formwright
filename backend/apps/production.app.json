@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 13,
+ "formatVersion": 15,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -1979,7 +1979,8 @@
     {
      "id": "sales",
      "modules": [
-      "order"
+      "order",
+      "order-line"
      ]
     }
    ],
@@ -1997,6 +1998,7 @@
       "vi": "Đơn hàng nguồn"
      },
      "config": {
+      "readOnly": true,
       "isFilterable": true,
       "showInList": true,
       "refTarget": {
@@ -2004,6 +2006,57 @@
        "app": "sales",
        "key": "order"
       }
+     }
+    },
+    {
+     "module": "workorder",
+     "block": "main",
+     "code": "orderLine",
+     "type": "reference",
+     "label": {
+      "zh-TW": "來源訂單明細",
+      "en-US": "Source order line",
+      "th": "รายการใบสั่งขายต้นทาง",
+      "vi": "Dòng đơn hàng nguồn"
+     },
+     "config": {
+      "relation": "lineTrace",
+      "showInList": true,
+      "isFilterable": true,
+      "refTarget": {
+       "kind": "module",
+       "app": "sales",
+       "key": "order-line"
+      },
+      "linePick": {
+       "headerGuard": {
+        "field": "sales/order.status",
+        "in": [
+         "confirmed"
+        ]
+       },
+       "where": {
+        "via": "sales/order-line.item",
+        "field": "item/item.itemType",
+        "in": [
+         "goods"
+        ]
+       },
+       "pickerFields": [
+        "qty",
+        "dueDate"
+       ]
+      },
+      "derive": [
+       {
+        "from": "sales/order-line.order",
+        "to": "workorder.order"
+       },
+       {
+        "from": "sales/order-line.item",
+        "to": "workorder.item"
+       }
+      ]
      }
     }
    ]

@@ -44,7 +44,7 @@ public sealed class DetailPlan
 public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
-    RequestLocale locale, IPolicyReader policies, IMessageCatalog messages)
+    RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -169,8 +169,17 @@ public class DetailWriter(
         var parentKey = set.ParentField.Key;
         var input = (row.Values ?? []).Where(kv => kv.Key != parentKey).ToDictionary(kv => kv.Key, kv => kv.Value);
         var hidden = CopiedHidden.Of(set.Child, set.Permissions, mirrors ? row.SystemKeys : null);
+        // 可手選明細追溯（s2e §4.3）：明細列上的推得、鎖與凍結；錯誤掛在該列（明細列的凍結也以列錯誤回報）
+        var picked = await linePick.ApplyAsync(set.Child, record?.Id, input, previous, row.SystemKeys, mirrors, ct);
+        if (picked.Error is { } pickError)
+        {
+            errors[prefix + picked.ErrorKey] = [pickError.Resolve(messages, locale.Current)];
+            return false;
+        }
+        var refHidden = new HashSet<long>(hidden.FieldIds);
+        refHidden.UnionWith(picked.DerivedReferenceIds);
         var validRefKeys = new Dictionary<long, IReadOnlySet<string>>(
-            await refs.ValidKeysAsync(set.Child, input, previous, ct, hidden.FieldIds));
+            await refs.ValidKeysAsync(set.Child, input, previous, ct, refHidden));
         if (previous is null)
         {
             // 新增表頭時還沒有 Id：先用 0 通過必填與參照檢查，寫入時換成表頭的 Id
@@ -181,6 +190,7 @@ public class DetailWriter(
         RecordValueProcessor.RejectFrozenInput(set.Child, input, previous, userIds, registry, set.Permissions, validRefKeys, row.SystemKeys, locale.SystemDefault);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(set.Child, input, previous, validRefKeys,
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
+        systemKeys.UnionWith(picked.SystemKeys);
         if (row.SystemKeys is not null) systemKeys.UnionWith(row.SystemKeys);
         var (values, rowErrors) = RecordValueProcessor.Process(
             set.Child, input, previous, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,

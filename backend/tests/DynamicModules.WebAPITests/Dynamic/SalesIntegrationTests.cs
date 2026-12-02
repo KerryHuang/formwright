@@ -230,7 +230,7 @@ public class SalesIntegrationTests : IDisposable
         var res = await _rig.CreateWorkorderAsync(Admin, order);
 
         var body = await R.OkAsync(res, HttpStatusCode.BadRequest);
-        body.GetProperty("errors").EnumerateObject().Single().Name.Should().EndWith((await _rig.KeysAsync(R.Workorder))["來源訂單"], "擋在來源訂單欄位，不是別的必填");
+        body.GetProperty("errors").EnumerateObject().Single().Name.Should().EndWith((await _rig.KeysAsync(R.Workorder))["來源訂單明細"], "s2e-a：擋在來源訂單明細，銷售唯讀時不能挑新列");
         await R.OkAsync(await _rig.CreateWorkorderAsync(Admin), HttpStatusCode.Created);
     }
 
@@ -243,7 +243,7 @@ public class SalesIntegrationTests : IDisposable
         var planner = _app.AsUser("planner01");
 
         var blocked = await R.OkAsync(await _rig.CreateWorkorderAsync(planner, order), HttpStatusCode.BadRequest);
-        blocked.GetProperty("errors").EnumerateObject().Single().Name.Should().EndWith((await _rig.KeysAsync(R.Workorder))["來源訂單"], "擋在來源訂單欄位，不是別的必填");
+        blocked.GetProperty("errors").EnumerateObject().Single().Name.Should().EndWith((await _rig.KeysAsync(R.Workorder))["來源訂單明細"], "擋在來源訂單明細欄位，不是別的必填");
 
         await _rig.AddMemberAsync("銷售查詢", "planner01");
         await R.OkAsync(await _rig.CreateWorkorderAsync(planner, order));

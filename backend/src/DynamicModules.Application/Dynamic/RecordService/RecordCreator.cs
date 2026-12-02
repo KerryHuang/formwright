@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public class RecordCreator(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     ICurrentUser user, ISystemIdentity system, IBusinessTime time, ReferenceValidator refs, ReferenceFill fill, WorkflowEnforcer workflow, RollupRecalc rollups, RecordHistoryWriter history,
-    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages)
+    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick)
 {
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（明細彙總）；沒給的一般參照彙總取空集合的值（第 6 階段 R13）。</param>
     /// <param name="copiedAsIs">照原分錄鏡像過來的欄位鍵（沖銷）：不重驗上層過濾。</param>
@@ -33,11 +33,18 @@ public class RecordCreator(
         foreach (var (key, value) in await rollups.EmptyValuesAsync(module, time.Today, ct)) allRollups.TryAdd(key, value);
         var userIds = await modules.ListUserIdsAsync(ct);
         var hidden = CopiedHidden.Of(module, perms, copiedAsIs);
-        var validRefKeys = await refs.ValidKeysAsync(module, input, null, ct, hidden.FieldIds);
-        RecordValueProcessor.RejectFrozenInput(module, input, null, userIds, registry, perms, validRefKeys, extraSystemKeys, locale.SystemDefault);
+        // 可手選明細追溯（s2e §4.3）：鏡像沖銷（copiedAsIs）照抄、不重驗不重推
         var filled = new Dictionary<string, JsonElement?>(input);
+        var picked = await linePick.ApplyAsync(module, null, filled, null, extraSystemKeys, mirror: copiedAsIs is not null, ct);
+        if (picked.Error is { } pickError)
+            return (filled, new Dictionary<string, string[]> { [picked.ErrorKey!] = [pickError.Resolve(messages, locale.Current)] });
+        var refHidden = new HashSet<long>(hidden.FieldIds);
+        refHidden.UnionWith(picked.DerivedReferenceIds);
+        var validRefKeys = await refs.ValidKeysAsync(module, filled, null, ct, refHidden);
+        RecordValueProcessor.RejectFrozenInput(module, input, null, userIds, registry, perms, validRefKeys, extraSystemKeys, locale.SystemDefault);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(
             module, filled, null, validRefKeys, RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct));
+        systemKeys.UnionWith(picked.SystemKeys);
         if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
         WorkflowEnforcer.SeedInitial(module, filled, systemKeys);
         var result = RecordValueProcessor.Process(

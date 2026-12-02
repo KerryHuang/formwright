@@ -159,7 +159,8 @@ public class ReferenceValidator(
     private async Task<IReadOnlySet<string>> LineTraceKeysAsync(Field field, string key, CancellationToken ct)
     {
         var none = new HashSet<string>();
-        if (!field.Config.ReadOnly || field.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target
+        // 可手選的（s2e §4.3）不唯讀：挑選條件、讀取權與範圍已由 LinePickStep 以挑選端點的同一個判斷驗過，這裡只確認列與表頭還在
+        if (!field.Config.ReadOnly && field.Config.LinePick is null || field.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target
             || !long.TryParse(key, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id))
             return none;
         var lineModule = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);

@@ -1,0 +1,130 @@
+using System.Globalization;
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes.Handlers;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.References;
+
+/// <summary>
+/// 可手選明細追溯的寫入步驟（s2e 設計 §4.3），排在參照驗證與帶值（ReferenceFill）之前：
+/// - 追溯欄位有值且改變：先查凍結（有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆 → 409 LineTraceFrozen），
+///   再以挑選端點同一個判斷驗證（不符 400 LineTraceNotSelectable），最後以系統讀取取追溯列的 from 值寫進每個 to，覆蓋請求送來的值。
+/// - 追溯欄位有值且沒變：to 欄位送了和保存值不同的值 → 400 LineTraceDerivedLocked。
+/// - 被清空：唯讀的 to 由系統清空，可編輯的保留。
+/// 分錄沖銷的鏡像新增（mirror）照抄原分錄，不重驗、不重跑推得。
+/// 回傳推得寫入的參照欄位 Id（參照驗證以系統身分判斷它們，不看操作者的 Read）與寫進 input 的系統鍵。
+/// </summary>
+public class LinePickStep(LinePickSelector selector, IRecordRepository records, IModuleRepository modules, EventService.EventFactLock factLock)
+{
+    /// <summary>ErrorKey 是錯誤掛的欄位鍵；Conflict 時是 409（凍結），否則 400。</summary>
+    public sealed record Outcome(IReadOnlySet<long> DerivedReferenceIds, IReadOnlySet<string> SystemKeys,
+        string? ErrorKey = null, MessageRef? Error = null, bool Conflict = false)
+    {
+        public ServiceResult? Result => Error is null ? null : Conflict ? ServiceResult.Conflict(Error) : ServiceResult.Invalid(ErrorKey!, Error);
+    }
+
+    private static readonly Outcome None = new(new HashSet<long>(), new HashSet<string>());
+
+    public async Task<Outcome> ApplyAsync(
+        Module module, long? recordId, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
+        IReadOnlySet<string>? requestSystemKeys, bool mirror, CancellationToken ct)
+    {
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
+        var picks = fields.Where(f => f is { Type: FieldType.Reference, Config.LinePick: not null }).ToList();
+        if (picks.Count == 0 || mirror) return None;
+        var derivedRefs = new HashSet<long>();
+        var systemKeys = new HashSet<string>();
+
+        foreach (var field in picks)
+        {
+            var before = KeyIn(previous, field.Key);
+            var sent = input.TryGetValue(field.Key, out var raw);
+            var after = sent ? KeyOf(raw) : before;
+            var maps = (field.Config.Derive ?? []).Select(m => (m.From, To: fields.FirstOrDefault(f => f.Id == m.To)))
+                .Where(m => m.To is not null).ToList();
+
+            if (after == before)
+            {
+                if (before is null) continue;
+                // 規則 2：追溯沒變時 to 鎖住；送回原值或沒送不檢查
+                foreach (var (_, to) in maps)
+                    if (input.TryGetValue(to!.Key, out var typed) && !Same(typed, previous?.GetValueOrDefault(to.Key)))
+                        return Fail(to.Key, MessageRef.Of(MessageText.LineTraceDerivedLocked, to.LabelI18n, field.LabelI18n));
+                continue;
+            }
+
+            if (recordId is { } id && await FrozenAsync(module, id, ct))
+                return Fail(field.Key, MessageRef.Of(MessageText.LineTraceFrozen, field.LabelI18n), conflict: true);
+
+            if (after is null)
+            {
+                // 規則 3：唯讀的 to 隨追溯清空，可編輯的保留
+                foreach (var (_, to) in maps.Where(m => m.To!.Config.ReadOnly))
+                {
+                    input[to!.Key] = null;
+                    systemKeys.Add(to.Key);
+                }
+                continue;
+            }
+
+            var asSystem = requestSystemKeys?.Contains(field.Key) == true;
+            if (!long.TryParse(after, NumberStyles.None, CultureInfo.InvariantCulture, out var lineId)
+                || !await selector.IsSelectableAsync(field, lineId, asSystem, ct))
+                return Fail(field.Key, MessageRef.Of(MessageText.LineTraceNotSelectable, field.LabelI18n));
+
+            // 規則 1：系統讀取追溯列，覆蓋送來的 to；from 不是啟用中的欄位時 fail closed
+            var lineModule = await modules.GetByKeyAsync(field.Config.RefTarget!.Key, includeChildren: true, ct);
+            var line = lineModule is null ? null : (await records.ListByIdsAsync(lineModule.Id, [lineId], ct)).FirstOrDefault();
+            var values = line is null ? null : RecordValueProcessor.Parse(line.ValuesJson);
+            foreach (var (fromId, to) in maps)
+            {
+                var from = lineModule?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fromId);
+                if (from is not { Status: FieldStatus.Active } || values is null)
+                    return Fail(field.Key, MessageRef.Of(MessageText.LineTraceDeriveBroken, field.LabelI18n,
+                        (object?)from?.LabelI18n ?? fromId.ToString(CultureInfo.InvariantCulture)));
+                input[to!.Key] = values.TryGetValue(from.Key, out var v) ? v : null;
+                systemKeys.Add(to.Key);
+                if (to.Type == FieldType.Reference) derivedRefs.Add(to.Id);
+            }
+        }
+        return new Outcome(derivedRefs, systemKeys);
+    }
+
+    private static Outcome Fail(string key, MessageRef error, bool conflict = false) => new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
+
+    /// <summary>凍結（T-13）：有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆（明細關係不算）。</summary>
+    private async Task<bool> FrozenAsync(Module module, long recordId, CancellationToken ct)
+    {
+        if (await factLock.IsFrozenAsync(recordId, ct)) return true;
+        foreach (var (source, field) in await modules.ListIncomingReferenceFieldsAsync(module.Key, ct))
+        {
+            if (source.Id == module.Id || field.Config.Relation == ReferenceRelation.Detail) continue;
+            if ((await records.ListByRefAsync(field.Id, recordId.ToString(CultureInfo.InvariantCulture), ct)).Count > 0) return true;
+        }
+        return false;
+    }
+
+    private static string? KeyIn(IReadOnlyDictionary<string, JsonElement?>? values, string key) =>
+        values is not null && values.TryGetValue(key, out var v) ? KeyOf(v) : null;
+
+    private static string? KeyOf(JsonElement? v) =>
+        v is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } e && ReferenceHandler.KeyOf(e) is { Length: > 0 } k
+            ? (long.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n.ToString(CultureInfo.InvariantCulture) : k)
+            : null;
+
+    private static bool Same(JsonElement? a, JsonElement? b)
+    {
+        static bool Empty(JsonElement? v) => v is null || v.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+            || v.Value.ValueKind == JsonValueKind.String && string.IsNullOrEmpty(v.Value.GetString());
+        if (Empty(a) || Empty(b)) return Empty(a) && Empty(b);
+        var x = a!.Value; var y = b!.Value;
+        if (ReferenceHandler.KeyOf(x) is { } kx && ReferenceHandler.KeyOf(y) is { } ky) return KeyOf(x) == KeyOf(y);
+        if (x.ValueKind == JsonValueKind.Number && y.ValueKind == JsonValueKind.Number) return x.GetDecimal() == y.GetDecimal();
+        if (x.ValueKind == JsonValueKind.String && y.ValueKind == JsonValueKind.String) return x.GetString() == y.GetString();
+        return x.GetRawText() == y.GetRawText();
+    }
+}

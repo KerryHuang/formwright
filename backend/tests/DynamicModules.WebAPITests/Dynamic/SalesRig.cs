@@ -190,9 +190,15 @@ internal sealed class SalesRig(TestApp app)
         {
             [w["品項"]] = await ItemAsync(Admin, "傳動軸"), [w["品名"]] = "傳動軸", [w["工令數量"]] = 10
         };
-        if (order is { } o) values[w["來源訂單"]] = o;
+        // s2e-a：來源訂單改唯讀、由來源訂單明細推得；給了訂單就挑它的第 1 列
+        if (order is { } o) values[w["來源訂單明細"]] = await FirstOrderLineAsync(o);
         return await c.PostAsJsonAsync($"{Base}/modules/{Workorder}/records", new { values });
     }
+
+    /// <summary>訂單第 1 列（依 Id）的 Id。</summary>
+    public async Task<long> FirstOrderLineAsync(long order) =>
+        (await GetAsync(order)).GetProperty("details").GetProperty(OrderLine).EnumerateArray()
+            .Select(r => r.GetProperty("id").GetInt64()).Min();
 
     public async Task AddMemberAsync(string groupName, string userId)
     {

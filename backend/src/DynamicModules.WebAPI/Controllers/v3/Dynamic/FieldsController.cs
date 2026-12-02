@@ -25,6 +25,12 @@ public class FieldsController(IMediator mediator) : ControllerBase
         (await mediator.Send(new UpdateFieldRequest(id, body.Type, body.Label, body.Config, body.BlockId, Designer: true, ExcludeFromAi: body.ExcludeFromAi)))
         .ToActionResult(this);
 
+    /// <summary>可手選明細追溯的挑選清單（s2e 設計 §4.3）。</summary>
+    [HttpGet("fields/{id:long}/line-options")]
+    public async Task<IActionResult> LineOptions(long id, [FromQuery] string? keyword, [FromQuery] int page = 1, [FromQuery] int size = 0) =>
+        (await mediator.Send(new DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions.GetLineOptionsRequest(id, keyword, page, size)))
+        .ToActionResult(this);
+
     [HttpPut("fields/{id:long}/status")]
     public async Task<IActionResult> SetStatus(long id, SetStatusBody body) =>
         (await mediator.Send(new SetFieldStatusRequest(id, body.Status))).ToActionResult(this);

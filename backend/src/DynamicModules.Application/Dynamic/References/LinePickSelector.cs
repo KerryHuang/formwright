@@ -1,0 +1,120 @@
+using System.Globalization;
+using System.Text.Json;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.ConversionService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes.Handlers;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.References;
+
+/// <summary>可手選的一列：Label 是「表頭標題 #列次 · 列標題」。</summary>
+public sealed record LinePickCandidate(long Id, long HeaderId, string HeaderTitle, string LineNo, string Label, IReadOnlyDictionary<string, JsonElement?> Values);
+
+/// <summary>挑選的環境：追溯列模組、表頭模組與呼叫者的權限（系統身分時權限為 null）。</summary>
+public sealed record LinePickScope(Field Field, Module LineModule, Module HeaderModule, Field ParentField,
+    EffectivePermissions? HeaderPerms, EffectivePermissions? LinePerms);
+
+/// <summary>
+/// 可手選明細追溯的候選判斷（s2e 設計 §4.3，T-25）：挑選端點與寫入驗證共用同一個判斷。候選＝追溯列模組中未刪除、表頭未刪除、
+/// 呼叫者對表頭模組有 Read、明細模組授權（Read）、表頭在呼叫者的資料範圍內、表頭與明細的標題都可見、符合 headerGuard 與 where 的列。
+/// 系統身分（asSystem）不看讀取權、資料範圍與標題可見性，仍驗 headerGuard 與 where。判斷不到（欄位停用、值不在）一律不符合。
+/// 先查表頭（受範圍限制）再查列（V5 的兩次查詢做法），在記憶體依表頭標題、列次排序。
+/// </summary>
+public class LinePickSelector(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ConversionLineFilter filter)
+{
+    /// <summary>呼叫者讀不到表頭或明細（或標題看不到）時回 null：沒有任何候選。</summary>
+    public async Task<LinePickScope?> ScopeAsync(Field field, bool asSystem, CancellationToken ct)
+    {
+        if (field.Config is not { LinePick: not null, RefTarget: { Kind: ReferenceTarget.ModuleKind } target }) return null;
+        var line = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
+        // 追溯列所屬積木包關閉（模組唯讀）時不能再挑（同一般參照「目標模組唯讀不能選新值」）
+        if (!line.IsWritable() || ModuleRelations.DetailFieldOf(line!) is not { } parentField
+            || ModuleRelations.ParentKeyOf(line!) is not { } headerKey) return null;
+        var header = await modules.GetByKeyAsync(headerKey, includeChildren: true, ct);
+        if (!header.IsWritable()) return null;
+        if (asSystem) return new LinePickScope(field, line!, header!, parentField, null, null);
+        if ((await guard.AuthorizeAsync(header!, PermissionAction.Read, ct)).Permissions is not { } headerPerms
+            || !header!.TitleVisibleTo(headerPerms)) return null;
+        if ((await guard.AuthorizeDetailAsync(header, line!, PermissionAction.Read, ct)).Permissions is not { } linePerms
+            || !line!.TitleVisibleTo(linePerms)) return null;
+        return new LinePickScope(field, line, header, parentField, headerPerms, linePerms);
+    }
+
+    /// <summary>這一列能不能選（寫入驗證）。</summary>
+    public async Task<bool> IsSelectableAsync(Field field, long lineId, bool asSystem, CancellationToken ct) =>
+        await ScopeAsync(field, asSystem, ct) is { } scope && (await CandidatesAsync(scope, null, lineId, ct)).Count > 0;
+
+    /// <summary>候選列，依表頭標題、列次遞增；<paramref name="onlyLineId"/> 只判斷那一列。</summary>
+    public async Task<IReadOnlyList<LinePickCandidate>> CandidatesAsync(LinePickScope scope, string? keyword, long? onlyLineId, CancellationToken ct)
+    {
+        var pick = scope.Field.Config.LinePick!;
+        var empty = Array.Empty<LinePickCandidate>();
+        Field? Active(Module m, long id) => m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
+
+        // 表頭：未刪除、在範圍內、符合 headerGuard（欄位停用＝判斷不到＝不符合）
+        Field? guardField = null;
+        if (pick.HeaderGuard is { } hg && (guardField = Active(scope.HeaderModule, hg.FieldId)) is null) return empty;
+        if (pick.Where is { } w && (w.ViaFieldId is { } via && Active(scope.LineModule, via) is null || !await WhereFieldActiveAsync(scope, w, ct)))
+            return empty;
+
+        IReadOnlyList<Record> lines;
+        Dictionary<long, Record> headers;
+        if (onlyLineId is { } only)
+        {
+            lines = await records.ListByIdsAsync(scope.LineModule.Id, [only], ct);
+            var ids = lines.Select(l => HeaderOf(scope, RecordValueProcessor.Parse(l.ValuesJson))).OfType<long>().ToList();
+            headers = (await records.ListByIdsAsync(scope.HeaderModule.Id, ids, ct)).ToDictionary(h => h.Id);
+        }
+        else
+        {
+            headers = (await records.ListForReportAsync(scope.HeaderModule.Id, scope.HeaderPerms?.OwnerUserIds, int.MaxValue, ct))
+                .ToDictionary(h => h.Id);
+            lines = headers.Count == 0 ? [] : await records.ListByRefKeysAsync(scope.ParentField.Id,
+                headers.Keys.Select(k => k.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
+        }
+
+        var result = new List<LinePickCandidate>();
+        foreach (var line in lines)
+        {
+            var values = RecordValueProcessor.Parse(line.ValuesJson);
+            if (HeaderOf(scope, values) is not { } headerId || !headers.TryGetValue(headerId, out var header)) continue;
+            if (scope.HeaderPerms is { } hp && (!RecordReadGate.InScope(hp, header.OwnerUserId)
+                || !RecordReadGate.InScope(scope.LinePerms!, header.OwnerUserId))) continue;
+            if (guardField is not null && !InOptions(RecordValueProcessor.Parse(header.ValuesJson), guardField, pick.HeaderGuard!.OptionIds)) continue;
+            if (pick.Where is { } where && !await filter.MatchesAsync(where, scope.LineModule, values, ct)) continue;
+            var lineNo = scope.LinePerms is { } lp ? RecordAutoNumbers.LineNoOf(scope.LineModule, lp, line.Id, values) : line.Id.ToString(CultureInfo.InvariantCulture);
+            var label = $"{header.Title} #{lineNo} · {line.Title}";
+            if (keyword is not null && !header.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+                && !line.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase)) continue;
+            result.Add(new LinePickCandidate(line.Id, headerId, header.Title, lineNo, label, values));
+        }
+        return result.OrderBy(c => c.HeaderTitle, StringComparer.Ordinal).ThenBy(c => c.HeaderId)
+            .ThenBy(c => decimal.TryParse(c.LineNo, NumberStyles.Number, CultureInfo.InvariantCulture, out var n) ? n : decimal.MaxValue)
+            .ThenBy(c => c.Id).ToList();
+    }
+
+    private async Task<bool> WhereFieldActiveAsync(LinePickScope scope, ConversionLineWhere where, CancellationToken ct)
+    {
+        var holder = scope.LineModule;
+        if (where.ViaFieldId is { } viaId)
+        {
+            var via = scope.LineModule.Blocks.SelectMany(b => b.Fields).First(f => f.Id == viaId);
+            if (via.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } t
+                || await modules.GetByKeyAsync(t.Key, includeChildren: true, ct) is not { } target) return false;
+            holder = target;
+        }
+        return holder.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == where.FieldId && f.Status == FieldStatus.Active);
+    }
+
+    private static long? HeaderOf(LinePickScope scope, IReadOnlyDictionary<string, JsonElement?> values) =>
+        values.TryGetValue(scope.ParentField.Key, out var v) && v is { } h && ReferenceHandler.KeyOf(h) is { } k
+            && long.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+
+    private static bool InOptions(IReadOnlyDictionary<string, JsonElement?> values, Field field, IReadOnlyCollection<long> optionIds) =>
+        values.TryGetValue(field.Key, out var v) && v is { ValueKind: JsonValueKind.String } s && optionIds.Any(o => s.GetString() == $"opt_{o}");
+}

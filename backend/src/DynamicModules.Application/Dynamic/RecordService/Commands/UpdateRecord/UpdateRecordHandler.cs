@@ -20,7 +20,8 @@ public class UpdateRecordHandler(
     ICurrentUser user, IBusinessTime time, IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ReferenceResolver resolver,
     DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordHistoryWriter history, WorkflowEnforcer workflow,
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
-    RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages)
+    RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
+    LinePickStep linePick)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -49,11 +50,15 @@ public class UpdateRecordHandler(
         if (module.Workflow is { } wf && wf.IsLocked(previous) && request.Details?.Values.Any(rows => rows.Count > 0) == true)
             return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.WorkflowLockedDetails));
 
-        var validRefKeys = await refs.ValidKeysAsync(module, request.Values, previous, ct);
-        RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);
+        // 可手選明細追溯的推得、鎖與凍結（s2e §4.3）排在參照驗證與帶值之前：推得的參照以系統身分驗證，推得的品項仍觸發它自己的帶值
         var input = new Dictionary<string, JsonElement?>(request.Values);
+        var picked = await linePick.ApplyAsync(module, record.Id, input, previous, request.SystemKeys, mirror: false, ct);
+        if (picked.Result is { } pickFailed) return pickFailed;
+        var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds);
+        RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys,
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
+        systemKeys.UnionWith(picked.SystemKeys);
         if (request.SystemKeys is not null) systemKeys.UnionWith(request.SystemKeys);
         WorkflowEnforcer.SeedMissingState(module, previous, input, systemKeys);
         // 簽核鎖定中的記錄（寫入前與寫入後都在鎖定狀態）：鎖定的計算欄位保留舊值（設計 §9.3，第一道）

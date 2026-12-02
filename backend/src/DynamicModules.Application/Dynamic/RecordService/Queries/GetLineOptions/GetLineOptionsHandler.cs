@@ -1,0 +1,80 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
+using DynamicModules.Application.Dynamic.Display;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.References;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecords;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+using MediatR;
+
+namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetLineOptions;
+
+public record GetLineOptionsRequest(long FieldId, string? Keyword, int Page, int Size) : IRequest<ServiceResult>;
+
+/// <summary>挑選清單的一列：Fields 的鍵是 pickerFields 中呼叫者看得到的欄位代號，值是顯示文字（前端只顯示）。</summary>
+public record LineOptionItem(string Id, string Label, string HeaderId, IReadOnlyDictionary<string, string> Fields);
+
+public record LineOptionPage(IReadOnlyList<LineOptionItem> Items, int Total);
+
+/// <summary>
+/// 可手選明細追溯的挑選清單（s2e 設計 §4.3）：<c>GET fields/{fieldId}/line-options</c>。只接受宣告了 linePick 的啟用中欄位（其他 404）；
+/// 欄位屬於整合而整合不是 Active 時 404。呼叫者要對欄位所在模組有 Add 或 Edit、而且欄位對他可編輯，否則 403。
+/// 候選判斷與寫入驗證同一份（<see cref="LinePickSelector"/>）。size 預設 20、上限 50（同 records/light），page 從 1 起。
+/// </summary>
+public class GetLineOptionsHandler(
+    IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard, LinePickSelector selector,
+    ReferenceResolver resolver, IPermissionRepository permissions, PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale,
+    Common.Localization.IMessageCatalog messages)
+    : IRequestHandler<GetLineOptionsRequest, ServiceResult>
+{
+    public async Task<ServiceResult> Handle(GetLineOptionsRequest request, CancellationToken ct)
+    {
+        var module = await modules.GetByFieldIdAsync(request.FieldId, ct);
+        var field = module?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == request.FieldId);
+        if (module is null || !module.IsWritable() || field is not { Status: FieldStatus.Active, Config.LinePick: not null })
+            return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+        foreach (var row in await apps.ListIntegrationsAsync(ct))
+            if (IntegrationItems.Parse(row.ItemsJson).Fields.Any(f => f.FieldId == field.Id) && row.Status != IntegrationStatus.Active)
+                return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+
+        // 明細模組的欄位看表頭的授權（同明細寫入）
+        EffectivePermissions? perms = null;
+        foreach (var action in new[] { PermissionAction.Add, PermissionAction.Edit })
+        {
+            var access = Domain.Modules.ModuleRelations.ParentKeyOf(module) is { } parentKey
+                         && await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is { } parent
+                ? await guard.AuthorizeDetailAsync(parent, module, action, ct)
+                : await guard.AuthorizeAsync(module, action, ct);
+            if (access.Permissions is { } p && p.CanWrite(field)) { perms = p; break; }
+        }
+        if (perms is null) return ServiceResult.Forbidden();
+
+        var page = Math.Max(request.Page, 1);
+        var size = request.Size <= 0 ? GetLightRecordsHandler.DefaultSize : Math.Min(request.Size, GetLightRecordsHandler.MaxSize);
+        if (await selector.ScopeAsync(field, asSystem: false, ct) is not { } scope)
+            return ServiceResult.Success(new LineOptionPage([], 0));
+        var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
+        var all = await selector.CandidatesAsync(scope, keyword, null, ct);
+        var slice = all.Skip((page - 1) * size).Take(size).ToList();
+
+        // pickerFields：依追溯列模組的欄位可見性逐欄決定，值與記錄列表同一套顯示格式
+        var shown = (field.Config.LinePick!.PickerFieldIds ?? [])
+            .Select(id => scope.LineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active))
+            .OfType<Field>().Where(f => scope.LinePerms!.CanSee(f)).ToList();
+        var display = policy.Display(requestLocale.Current.Locale, messages);
+        var userNames = shown.Any(f => f.Type == FieldType.User)
+            ? (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName)
+            : new Dictionary<string, string>();
+        var lineRows = shown.Any(f => f.Type == FieldType.Reference) && slice.Count > 0
+            ? await records.ListByIdsAsync(scope.LineModule.Id, slice.Select(c => c.Id).ToList(), ct)
+            : [];
+        var refs = lineRows.Count > 0 ? await resolver.ResolveAsync(scope.LineModule, scope.LinePerms!, lineRows, ct) : null;
+
+        var items = slice.Select(c => new LineOptionItem(c.Id.ToString(), c.Label, c.HeaderId.ToString(),
+            shown.ToDictionary(f => f.Key, f => FieldDisplay.Format(f, c.Values.GetValueOrDefault(f.Key), display,
+                refs?.GetValueOrDefault(c.Id)?.GetValueOrDefault(f.Key), userNames)))).ToList();
+        return ServiceResult.Success(new LineOptionPage(items, all.Count));
+    }
+}

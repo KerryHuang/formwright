@@ -64,7 +64,8 @@ public sealed class QualityScenario : IDemoScenario
             var creator = n % 3 != 0 ? Qa : n / 3 % 2 == 1 ? "floor01" : "floor02";
             var candidates = orders.Where(o => o.Date <= date.AddDays(-1) && o.Facts["status"] is not ("draft" or "cancelled")).ToList();
             var wo = workOrders.GetValueOrDefault(n);
-            var order = wo is null ? candidates[rnd.Next(candidates.Count)] : (DemoRecord)wo.Facts["order"]!;
+            // 備庫工令沒有來源訂單：照沒填工令的一樣從訂單裡挑
+            var order = wo?.Facts.GetValueOrDefault("order") as DemoRecord ?? candidates[rnd.Next(candidates.Count)];
             var item = wo is null
                 ? MasterScenario.ItemByNo(plan, MesProductionScenario.ItemNos[rnd.Next(MesProductionScenario.ItemNos.Length)])
                 : (DemoRecord)wo.Facts["item"]!;

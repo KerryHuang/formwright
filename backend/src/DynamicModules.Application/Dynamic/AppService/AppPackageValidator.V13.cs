@@ -67,6 +67,12 @@ public static partial class AppPackageValidator
         if (formatVersion < CancelledFormatVersion) errors.Add($"{at}.config.relation: formatVersion {CancelledFormatVersion} 才支援 lineTrace");
         else if (RelationOf(f.Config) != ReferenceRelation.LineTrace) errors.Add($"{at}.config.relation: 整合欄位的 relation 只收 lineTrace");
         else if (f.Type != FieldType.Reference) errors.Add($"{at}.config.relation: 只有參照欄位可以設為 lineTrace");
+        else if (f.Config.TryGetProperty("linePick", out _))
+        {
+            // 可手選（格式 15，s2e §4.3）：不可唯讀；形狀與符號前綴見 IntegrationLinePick
+            if (f.Config.TryGetProperty("readOnly", out var pro) && pro.ValueKind == System.Text.Json.JsonValueKind.True)
+                errors.Add($"{at}.config.readOnly: 可手選的 lineTrace（linePick）不能唯讀");
+        }
         else if (!(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == System.Text.Json.JsonValueKind.True))
             errors.Add($"{at}.config.readOnly: lineTrace 欄位必須唯讀");
         else if (ConfigObject(f.Config, "refTarget") is not { } t || ConfigString(t, "app") is not { } app || !partners.ContainsKey(app))

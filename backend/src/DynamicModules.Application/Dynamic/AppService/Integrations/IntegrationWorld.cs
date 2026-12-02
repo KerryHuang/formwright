@@ -73,7 +73,10 @@ internal sealed class IntegrationWorld
         }
         // 主檔符號（<主檔 id>/<模組>.<欄位>）：轉換明細條件經參照看主檔的下拉欄位（D-09，例如 item/item.itemType）。
         // 照開啟時存下的主檔對照解析（同升級預覽的 MasterSymbols）；夥伴、擁有者的符號優先，主檔不在就留給轉換判 unbound
-        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).OfType<string>()
+        // 可手選追溯的 linePick.where 同樣可能用主檔符號（s2e §4.3）
+        var pickWhere = decl.Fields.Select(f => TemplateService.TemplateGraph.ConfigObject(f.Config, "linePick") is { } pick
+            && TemplateService.TemplateGraph.ConfigObject(pick, "where") is { } where ? TemplateService.TemplateGraph.ConfigString(where, "field") : null);
+        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).OfType<string>()
             .Select(f => f.IndexOf('/') is > 0 and var slash ? f[..slash] : null).OfType<string>()
             .Where(id => decl.With.All(w => w.Id != id)).ToHashSet(StringComparer.Ordinal);
         var masters = appList.Where(a => a.Kind == AppKind.Master && masterIds.Contains(a.Key)).ToList();

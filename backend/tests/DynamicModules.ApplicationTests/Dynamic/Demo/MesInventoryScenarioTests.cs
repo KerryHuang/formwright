@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 using FluentAssertions;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
@@ -23,22 +24,39 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
     }
 
     /// <summary>
-    /// pb2：生產不再有自己的報價與訂單（MES 報價劇本刪除）。工令的「來源訂單」是參照銷售訂單的整合欄位：
-    /// 10 張工令都指到銷售訂單，其中有客戶開發劇本由報價轉出的訂單（轉出後確認）。
+    /// s2e-a：工令的「來源訂單明細」是參照銷售訂單明細的可手選追溯（生產 fromSales 整合欄位）。10 張工令中 8 張選了訂單明細列，
+    /// 來源訂單與品項由所選列帶入，數量不超過該列訂購量；另 2 張是備庫工令（不選來源、自選品項）。
+    /// 只有已確認的訂單明細能選，寫得進去就代表建立排在訂單確認之後、轉已出貨之前。
     /// </summary>
     [Fact]
-    public async Task WorkOrders_ReferToSalesOrders_SomeConvertedFromQuotes()
+    public async Task WorkOrders_PickSalesOrderLines_TwoForStock()
     {
         fx.Generated();
 
         var source = await fx.Key("prod-workorder", "來源訂單");
-        var fromQuote = await fx.Key("sales-order", "來源報價單");
-        var orders = (await fx.Records("sales-order")).ToDictionary(o => o.Id);
+        var sourceLine = await fx.Key("prod-workorder", "來源訂單明細");
+        var woItem = await fx.Key("prod-workorder", "品項");
+        var woQty = await fx.Key("prod-workorder", "工令數量");
+        var lineItem = await fx.Key("sales-order-line", "品項");
+        var lineQty = await fx.Key("sales-order-line", "數量");
+        var lines = new Dictionary<long, (long Order, DynamicRecordResponse Line)>();
+        foreach (var o in await fx.Records("sales-order"))
+            foreach (var l in ((DynamicRecordResponse)(await fx.Host.Send(new GetRecordRequest(o.Id))).Data!)
+                     .Details!["sales-order-line"])
+                lines[l.Id] = (o.Id, l);
         var workOrders = await fx.Records("prod-workorder");
 
         workOrders.Should().HaveCount(10);
-        workOrders.Select(w => Ref(w, source) ?? 0).Should().OnlyContain(id => orders.ContainsKey(id));
-        workOrders.Count(w => Ref(orders[Ref(w, source)!.Value], fromQuote) is not null).Should().BeInRange(1, 4);
+        var picked = workOrders.Where(w => Ref(w, sourceLine) is not null).ToList();
+        picked.Should().HaveCount(8);
+        foreach (var w in picked)
+        {
+            var (order, line) = lines[Ref(w, sourceLine)!.Value];
+            Ref(w, source).Should().Be(order);
+            Ref(w, woItem).Should().Be(Ref(line, lineItem)).And.NotBeNull();
+            Num(w, woQty).Should().BeLessThanOrEqualTo(Num(line, lineQty));
+        }
+        workOrders.Except(picked).Should().OnlyContain(w => Ref(w, source) == null && Ref(w, woItem) != null);
     }
 
     [Fact]

@@ -805,10 +805,73 @@ public class IntegrationReconciler(
         if (node["refTarget"] is JsonObject target && target["app"]?.GetValue<string>() is { } app)
         {
             target.Remove("app");
-            if (!world.ModuleKeys.TryGetValue($"{app}/{target["key"]?.GetValue<string>()}", out var key)) return null;
+            var lineModule = $"{app}/{target["key"]?.GetValue<string>()}";
+            if (!world.ModuleKeys.TryGetValue(lineModule, out var key)) return null;
             target["key"] = key;
+            if ((node["linePick"] is not null || node["derive"] is not null) && !LinePickSymbols(node, lineModule, f.Module, world)) return null;
         }
         return node.Deserialize<FieldConfig>(TemplateJson.Options);
+    }
+
+    /// <summary>
+    /// 可手選追溯（s2e §4.3）的符號換成 Id：headerGuard 的夥伴欄位與選項、where（同轉換明細條件，可用主檔符號）、pickerFields（追溯列模組的欄位代號）、
+    /// derive 的 from（夥伴欄位）與 to（擁有者欄位，含同一個整合先宣告的欄位）。任一符號解析不到回 false（整合 unbound，不默默放寬）。
+    /// </summary>
+    private static bool LinePickSymbols(JsonObject node, string lineModule, string ownerModule, IntegrationWorld world)
+    {
+        static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        bool Field(string? symbol, out long id) { id = 0; return symbol is not null && world.FieldIds.TryGetValue(symbol, out id); }
+        static string ModuleOf(string symbol) => symbol[..symbol.LastIndexOf('.')];
+        bool Options(JsonNode? codes, string symbol, out JsonArray ids)
+        {
+            ids = new JsonArray();
+            foreach (var code in codes as JsonArray ?? [])
+            {
+                if (Str(code) is not { } c || !world.OptionIds.TryGetValue($"{ModuleOf(symbol)}.{c}", out var id)) return false;
+                ids.Add(id);
+            }
+            return ids.Count > 0;
+        }
+
+        if (node["linePick"] is JsonObject pick)
+        {
+            var converted = new JsonObject();
+            if (pick["headerGuard"] is JsonObject guard)
+            {
+                if (!Field(Str(guard["field"]), out var gid) || !Options(guard["in"], Str(guard["field"])!, out var gopts)) return false;
+                converted["headerGuard"] = new JsonObject { ["fieldId"] = gid, ["optionIds"] = gopts };
+            }
+            if (pick["where"] is JsonObject where)
+            {
+                long? via = null;
+                if (Str(where["via"]) is { } viaSymbol) { if (!Field(viaSymbol, out var vid)) return false; via = vid; }
+                if (!Field(Str(where["field"]), out var wid) || !Options(where["in"], Str(where["field"])!, out var wopts)) return false;
+                converted["where"] = new JsonObject { ["viaFieldId"] = via, ["fieldId"] = wid, ["optionIds"] = wopts };
+            }
+            if (pick["pickerFields"] is JsonArray pickers)
+            {
+                var ids = new JsonArray();
+                foreach (var code in pickers)
+                {
+                    if (!Field(Str(code) is { } c ? $"{lineModule}.{c}" : null, out var pid)) return false;
+                    ids.Add(pid);
+                }
+                converted["pickerFieldIds"] = ids;
+            }
+            node["linePick"] = converted;
+        }
+        if (node["derive"] is JsonArray derive)
+        {
+            var maps = new JsonArray();
+            foreach (var map in derive)
+            {
+                if (!Field(Str(map?["from"]), out var from) || Str(map?["to"]) is not { } to || !to.StartsWith(ownerModule + ".", StringComparison.Ordinal)
+                    || !Field(to, out var toId)) return false;
+                maps.Add(new JsonObject { ["from"] = from, ["to"] = toId });
+            }
+            node["derive"] = maps;
+        }
+        return true;
     }
 
     internal static string Describe(ServiceResult r) =>

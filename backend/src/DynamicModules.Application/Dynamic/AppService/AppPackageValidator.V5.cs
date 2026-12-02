@@ -23,7 +23,7 @@ public static partial class AppPackageValidator
     private static readonly HashSet<string> IntegrationConfigKeys = new(StringComparer.Ordinal)
     {
         "required", "readOnly", "maxLength", "precision", "scale", "fullWidth", "showInList", "isFilterable", "isSortable", "refTarget", "onDelete",
-        "relation"
+        "relation", "linePick", "derive"
     };
 
     /// <summary>夥伴符號 &lt;應用程式 id&gt;/&lt;模組代號&gt;[.&lt;欄位或選項代號&gt;] 拆成 (id, 其餘)；不是夥伴符號回 null。</summary>
@@ -179,6 +179,7 @@ public static partial class AppPackageValidator
                     errors.Add($"{at}: config.refTarget 不認得 \"{inner.Name}\"");
         }
         if (f.Config.TryGetProperty("relation", out _)) IntegrationLineTrace(at, f, partners, errors, formatVersion);
+        IntegrationLinePick(at, f, partners, errors, formatVersion);
         if (f.Type != FieldType.Reference) return;
         var target = ConfigObject(f.Config, "refTarget");
         if (target is null) { errors.Add($"{at}: 參照欄位缺少 refTarget"); return; }

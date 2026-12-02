@@ -5,7 +5,7 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「生產」的工序到完工：生管先建九道工序，再從前面情境建立的訂單挑 10 張開工令（生管建立、發放，現場報工，生管完工）。
+/// 「生產」的工序到完工：生管先建九道工序，再開 10 張工令：有來源的選前面情境建立的訂單明細列（s2e-a），另留備庫工令（生管建立、發放，現場報工，生管完工）。
 /// 各種結局都有：完工、短交結案、進行中、逾期未完工、暫停（缺料）、已發放未開工、草稿、取消。出貨歸庫存（pb3 D-08），生產沒有出貨單。
 /// 現場每道工序報工一次（良品數 = 工令數量），第二道工序（裁切）有不良品；其中一張有一筆報錯後沖銷再重報。
 /// 全部走一般的建立、更新與沖銷指令，狀態機、檢查、事件與彙總照常生效；步驟一律晚於訂單的建立，且 At ≥ 今天的步驟會被丟掉。
@@ -30,6 +30,9 @@ public sealed class MesProductionScenario : IDemoScenario
     /// <summary>工令輪流生產的品號（共用主檔的自製成品）；品質異常沒填工令的也從這裡挑品項。</summary>
     internal static readonly string[] ItemNos = ["SH-01", "BS-02", "PN-03", "BP-04", "HS-05", "GR-06", "FL-07", "HP-08", "BR-09"];
 
+    /// <summary>備庫工令張數（不選來源訂單明細）。</summary>
+    private const int StockCount = 2;
+
     private enum End { Done, ShortClose, Running, Overdue, Hold, Released, Draft, Cancelled }
 
     private static readonly End[] Ends =
@@ -43,39 +46,44 @@ public sealed class MesProductionScenario : IDemoScenario
         var rnd = plan.Random;
         DateTime After(DateTime t, int days = 1) => plan.At(DateOnly.FromDateTime(t).AddDays(days), t);
 
-        // 較早的訂單先開工（完工才有時間走完）：客戶開發劇本由報價轉出、沒取消的銷售訂單最多 4 張，
-        // 其餘取訂單劇本已出貨／已完成的，合計 10 張（工令來源訂單是生產參照銷售的整合欄位）
-        var fromQuote = plan.Records.GetValueOrDefault(CrmScenario.OrderCode, []).Where(o => o.Facts["status"] is not "cancelled")
-            .OrderBy(o => o.Date).Take(4).ToList();
-        var standard = plan.Records.GetValueOrDefault("order", []).Where(o => o.Facts["status"] is "shipped" or "completed")
-            .OrderBy(o => o.Date).Take(Ends.Length - fromQuote.Count);
-        var orders = standard.Concat(fromQuote).ToList();
+        // 有來源的工令選訂單明細（s2e-a）：取訂單劇本已出貨／已完成、有連到共用主檔自製成品明細列的訂單，較早的先開工；
+        // 最後 StockCount 張（含取消、草稿）是備庫工令（不選來源明細、自選品項）。客戶開發轉出的訂單沒有記可挑的列，不取。
+        var linked = plan.Records.GetValueOrDefault("order", [])
+            .Where(o => o.Facts["status"] is "shipped" or "completed" && o.Facts.ContainsKey("confirmedAt")
+                && o.Facts.GetValueOrDefault("pickRows") is List<(int Row, string ItemNo, int Qty)> { Count: > 0 })
+            .OrderBy(o => o.Date).Take(Ends.Length - StockCount).ToList();
+        var orders = linked.Cast<DemoRecord?>().Concat(Enumerable.Repeat<DemoRecord?>(null, Ends.Length - linked.Count)).ToList();
+        DateTime StockCreatedAt(int i) => plan.At(today.AddDays(-30 + i));
 
-        // 工序要早於第一張工令（工令最早在訂單隔天建立）；時刻固定，不動亂數序列
-        var processDay = orders.Count > 0 ? orders.Min(o => o.Date) : today.AddDays(-90);
+        // 工序要早於第一張工令；時刻固定，不動亂數序列
+        var processDay = linked.Select(o => DateOnly.FromDateTime((DateTime)o.Facts["confirmedAt"]!))
+            .Append(DateOnly.FromDateTime(StockCreatedAt(0)).AddDays(-1)).Min();
         var processes = Processes.Select((p, i) => plan.Create("prod-process", processDay.ToDateTime(new TimeOnly(8, i)), Planner, $"工序 {p.Name} 建立",
             ctx => new CreateRecordRequest(ctx.Ids.ModuleKeys["process"],
                 ctx.Values("process", ("no", p.No), ("name", p.Name), ("standardHours", p.Hours), ("active", true))))).ToList();
 
-        for (var i = 0; i < Math.Min(orders.Count, Ends.Length); i++)
+        for (var i = 0; i < Ends.Length; i++)
         {
             var n = i;
             var order = orders[i];
             var end = Ends[i];
-            var item = MasterScenario.ItemByNo(plan, ItemNos[i % ItemNos.Length]);
+            var pick = order is null ? default : ((List<(int Row, string ItemNo, int Qty)>)order.Facts["pickRows"]!)[0];
+            var item = MasterScenario.ItemByNo(plan, order is null ? ItemNos[i % ItemNos.Length] : pick.ItemNo);
             var qty = rnd.Next(2, 13) * 10;
+            if (order is not null) qty = Math.Min(qty, pick.Qty);
             var opCount = rnd.Next(4, 7);
             var label = $"工令第 {i + 1} 張";
 
-            var createdAt = plan.At(order.Date.AddDays(1 + rnd.Next(2)));
+            // 建立排在訂單實際確認之後、轉已出貨之前（挑選只收已確認的訂單）；備庫工令不看訂單
+            var confirmedAt = order is null ? (DateTime?)null : (DateTime)order.Facts["confirmedAt"]!;
+            var createdAt = confirmedAt is { } c ? plan.At(DateOnly.FromDateTime(c), c) : StockCreatedAt(i);
+            rnd.Next(2);
             var start = DateOnly.FromDateTime(createdAt).AddDays(2);
             var due = end == End.Overdue ? today.AddDays(-4 - rnd.Next(10)) : DateOnly.FromDateTime(createdAt).AddDays(25 + rnd.Next(15));
             if (due <= start) due = start.AddDays(5);
             var wo = plan.Create("prod-workorder", createdAt, Planner, $"{label} 建立", ctx => new CreateRecordRequest(
                 ctx.Ids.ModuleKeys["workorder"],
-                ctx.Values("workorder", ("order", order.Id), ("item", item.Id), ("itemNo", item.Facts["no"]), ("itemName", item.Facts["name"]), ("qty", qty), ("unit", "pcs"),
-                    ("plannedStart", Iso(start)), ("dueDate", Iso(due)), ("priority", ctx.Opt("workorder", n % 4 == 1 ? "urgent" : "normal")),
-                    ("status", ctx.Opt("workorder", "draft")), ("finalSeq", opCount)),
+                WorkorderValues(ctx, order, pick.Row, item, qty, start, due, n, opCount),
                 Details: new()
                 {
                     [ctx.Ids.ModuleKeys["wo-op"]] = Enumerable.Range(0, opCount).Select(k => new DetailRowInput(null, ctx.Values("wo-op",
@@ -146,6 +154,20 @@ public sealed class MesProductionScenario : IDemoScenario
                     ? ctx.Values("workorder", ("status", ctx.Opt("workorder", "done")), ("shortClose", true))
                     : ctx.Values("workorder", ("status", ctx.Opt("workorder", "done"))), r.RowVersion));
         }
+    }
+
+    /// <summary>工令的建立值：有來源訂單時選它的明細列（來源訂單、品項由系統帶入，不送）；備庫工令自選品項。</summary>
+    private static Dictionary<string, System.Text.Json.JsonElement?> WorkorderValues(DemoContext ctx, DemoRecord? order, int row, DemoRecord item,
+        int qty, DateOnly start, DateOnly due, int n, int opCount)
+    {
+        var values = ctx.Values("workorder", ("itemNo", item.Facts["no"]), ("itemName", item.Facts["name"]), ("qty", qty), ("unit", "pcs"),
+            ("plannedStart", Iso(start)), ("dueDate", Iso(due)), ("priority", ctx.Opt("workorder", n % 4 == 1 ? "urgent" : "normal")),
+            ("status", ctx.Opt("workorder", "draft")), ("finalSeq", opCount));
+        foreach (var (key, value) in order is null
+            ? ctx.Values("workorder", ("item", item.Id))
+            : ctx.Values("workorder", ("orderLine", order.DetailRows[ctx.Sales!.Ids.ModuleKeys["order-line"]][row].Id)))
+            values[key] = value;
+        return values;
     }
 
     private static CreateRecordRequest Report(DemoContext ctx, DemoRecord wo, int seq, DemoRecord process, DateOnly date, int good, int defect) =>

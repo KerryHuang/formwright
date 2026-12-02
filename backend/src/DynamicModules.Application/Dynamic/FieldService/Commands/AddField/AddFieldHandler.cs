@@ -60,6 +60,7 @@ public class AddFieldHandler(
         if (request.Type == FieldType.Reference)
         {
             if (FieldRules.CheckLineTrace(config, request.Designer, wasLineTrace: false) is { } badTrace) return badTrace;
+            if (await FieldRules.CheckLinePickAsync(module, 0, config, modules, ct) is { } badPick) return badPick;
             if (config.Relation == ReferenceRelation.Detail)
             {
                 var notDetail = await FieldRules.CheckDetailAsync(module, config, modules, records, ct);

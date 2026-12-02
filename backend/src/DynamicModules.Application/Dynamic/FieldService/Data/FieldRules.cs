@@ -14,7 +14,7 @@ using FluentValidation;
 
 namespace DynamicModules.Application.Dynamic.FieldService.Data;
 
-public static class FieldRules
+public static partial class FieldRules
 {
     public const string MaxLengthError = "長度上限只適用文字欄位，文字欄位最多 4000";
     /// <summary>區塊每列欄數超過政策 form.maxColumns 的生效值。</summary>
@@ -147,9 +147,14 @@ public static class FieldRules
     /// </summary>
     public static ServiceResult? CheckLineTrace(FieldConfig config, bool designer, bool wasLineTrace)
     {
-        if (config.Relation != ReferenceRelation.LineTrace) return null;
+        if (config.Relation != ReferenceRelation.LineTrace)
+            return config.LinePick is null && config.Derive is null ? null : Invalid(LinePickKey, "只有明細追溯欄位可以設定可手選與帶入");
         if (designer && !wasLineTrace) return InvalidRef("Config.Relation", MessageText.FieldLineTraceDesignerLocked);
         if (CheckLineTraceValueSettings(config) is { } valueSetting) return valueSetting;
+        // 可手選（s2e 設計 §4.3）：不可唯讀；沒有 linePick 的照 D-17 必須唯讀、不收 derive
+        if (config.LinePick is not null)
+            return config.ReadOnly ? InvalidRef("Config.ReadOnly", MessageText.FieldLinePickDesignerLocked) : null;
+        if (config.Derive is not null) return Invalid(LinePickKey, "帶入（derive）只能設在可手選的明細追溯欄位");
         return config.ReadOnly ? null : InvalidRef("Config.ReadOnly", MessageText.FieldLineTraceReadOnly);
     }
 

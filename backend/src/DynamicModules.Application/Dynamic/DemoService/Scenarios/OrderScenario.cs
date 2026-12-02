@@ -83,12 +83,14 @@ public sealed class OrderScenario : IDemoScenario
             order.Facts["status"] = status;
             order.Facts["dueDate"] = due;
             order.Facts["customer"] = customer;
+            var finalQty = lines.Select(l => l.Qty).ToArray();
 
             // 每第 5 張在 +1 天由建立者改一列明細的數量（留下明細歷程）
             if (i % 5 == 4)
             {
                 var row = rnd.Next(lines.Count);
                 var qty = lines[row].Qty % 50 + 1;
+                finalQty[row] = qty;
                 plan.Update(order, plan.At(date.AddDays(1), createdAt), creator, $"{label} 改明細數量", (ctx, r) =>
                 {
                     var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
@@ -100,9 +102,13 @@ public sealed class OrderScenario : IDemoScenario
                 });
             }
 
+            // 生產劇本挑來源訂單明細用（s2e-a）：連到共用主檔自製成品的明細列（列位置、品號、改數量前後較小的數量）
+            order.Facts["pickRows"] = lines.Select((l, k) => (Row: k, l.ItemNo, Qty: Math.Min(l.Qty, finalQty[k])))
+                .Where(x => MesProductionScenario.ItemNos.Contains(x.ItemNo) && InMaster.Contains(x.ItemNo)).ToList();
             if (status == "draft") continue;
             var confirmedAt = plan.At(date.AddDays(1), createdAt);
             plan.Update(order, confirmedAt, Manager, $"{label} 確認", SetStatus("confirmed"));
+            order.Facts["confirmedAt"] = confirmedAt;
             if (status == "confirmed") continue;
 
             if (status == "cancelled")
@@ -115,6 +121,7 @@ public sealed class OrderScenario : IDemoScenario
 
             var shippedAt = plan.At(date.AddDays(3), confirmedAt);
             plan.Update(order, shippedAt, Manager, $"{label} 出貨", SetStatus("shipped"));
+            order.Facts["shippedAt"] = shippedAt;
             if (status == "completed")
                 plan.Update(order, plan.At(due, shippedAt), Manager, $"{label} 完成", SetStatus("completed"));
         }
