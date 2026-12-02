@@ -33,7 +33,8 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
     private async Task<Topology> LoadAsync(CancellationToken ct)
     {
         if (_topology is not null) return _topology;
-        var all = await modules.ListReadableAsync(ct);
+        // 含停用模組：停用模組裡的下游仍存在，漏掉就會 fail-open（審查 M2；轉換的表頭連結本來就不看啟用狀態）
+        var all = await modules.ListWithFieldsAsync(ct);
         var byKey = all.ToDictionary(m => m.Key, StringComparer.Ordinal);
         var headers = new List<HeaderLink>();
         var ints = new List<IntLineLink>();

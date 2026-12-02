@@ -510,6 +510,21 @@ public class TraceTotalPackageTests : IDisposable
         (await SavedAsync(p, "made") ?? 0).Should().Be(0);
     }
 
+    [Fact]
+    public async Task DeactivatedDownstreamModule_StillGuardsUpstream()   // 審查 M2：停用的下游模組不能讓追溯守衛 fail-open
+    {
+        await SetupAsync();
+        var p = await PlanAsync(10);
+        await HandAsync(p.Line, 4);
+        (await SetPlanStatusAsync(p.Id, "done")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.PostAsync($"{Base}/modules/{P.HandLine}/deactivate", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        // 結案的委託單還有（停用模組裡的）下游：不能清鎖定下游旗標（刪除另由既有參照守衛擋，不經追溯拓撲）
+        var res = await EditWorkflowAsync(P.Plan, states => states[1]!["locksDownstream"] = false);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("還有下游單據");
+    }
+
     // ---- T-A7(7)：兩個 Order 9 階段對調 DI 註冊順序，結果相同 ----
 
     /// <summary>換一個把轉換數量階段與履約階段的 <see cref="DynamicModules.Application.Common.Behaviors.IWriteStage"/> 註冊順序對調的主機。</summary>

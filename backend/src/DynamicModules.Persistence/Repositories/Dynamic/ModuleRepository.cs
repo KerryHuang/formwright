@@ -106,4 +106,7 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
     public Task<List<Module>> ListReadableAsync(CancellationToken ct) =>
         db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields)
             .Where(m => m.Status == ModuleStatus.Active || m.Status == ModuleStatus.Closed).OrderBy(m => m.Id).ToListAsync(ct);
+
+    public Task<List<Module>> ListWithFieldsAsync(CancellationToken ct) =>
+        db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields).OrderBy(m => m.Id).ToListAsync(ct);
 }

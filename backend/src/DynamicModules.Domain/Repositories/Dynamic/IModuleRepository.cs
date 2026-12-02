@@ -32,4 +32,7 @@ public interface IModuleRepository
     Task<List<Module>> ListAsync(CancellationToken ct);
     /// <summary>Active 或 Closed（能查閱）的模組，含區塊與欄位。</summary>
     Task<List<Module>> ListReadableAsync(CancellationToken ct);
+
+    /// <summary>所有模組（含停用、草稿）連同區塊與欄位；給不能因模組停用而漏判的守衛用（例：追溯拓撲）。</summary>
+    Task<List<Module>> ListWithFieldsAsync(CancellationToken ct);
 }
