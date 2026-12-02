@@ -75,23 +75,9 @@ public sealed class TraceTotalActivity(IAppRepository apps, IntegrationReconcile
         foreach (var s in mine)
         {
             var w = s.Where!;
-            if (!await WhereValidAsync(target, w, ct)) return null;
+            if (await TraceTotalCalculator.WhereBrokenAsync(target, w, modules, ct) is not null) return null;
             if (await filter.MatchesAsync(new ConversionLineWhere(w.ViaFieldId, w.FieldId, w.In), target, values, ct)) return true;
         }
         return false;
-    }
-
-    /// <summary>適用條件引用的欄位都還在：via 是本模組啟用中的模組參照、條件欄位在 via 目標（或本模組）啟用中。</summary>
-    private async Task<bool> WhereValidAsync(Module target, TraceTotalWhere w, CancellationToken ct)
-    {
-        var holder = target;
-        if (w.ViaFieldId is { } viaId)
-        {
-            var via = target.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaId && f.Status == FieldStatus.Active);
-            if (via is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } rt }
-                || await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct) is not { } refModule) return false;
-            holder = refModule;
-        }
-        return holder.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == w.FieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Enum);
     }
 }

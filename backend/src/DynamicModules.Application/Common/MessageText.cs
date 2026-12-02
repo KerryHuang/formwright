@@ -62,7 +62,7 @@ public static class MessageText
         AutoTransitionRecordHidden = nameof(AutoTransitionRecordHidden), WorkflowAutoDesignerLocked = nameof(WorkflowAutoDesignerLocked),
         FieldUsedByAutoTransition = nameof(FieldUsedByAutoTransition), WorkflowUsedByAutoTransition = nameof(WorkflowUsedByAutoTransition),
         IntegrationAutoTransitionConflict = nameof(IntegrationAutoTransitionConflict), EventTriggeredByAutoTransition = nameof(EventTriggeredByAutoTransition),
-        WorkflowAutoTransitionShape = nameof(WorkflowAutoTransitionShape),
+        WorkflowAutoTransitionShape = nameof(WorkflowAutoTransitionShape), OptionUsedByTraceTotal = nameof(OptionUsedByTraceTotal),
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
@@ -813,6 +813,8 @@ public static class MessageText
             "The automatic transition \"{0} → {1}\" cannot have a manual transition between its two states or another transition into \"{1}\", and cannot have groups or approval",
             "การเปลี่ยนสถานะอัตโนมัติ \"{0} → {1}\" ต้องไม่มีการเปลี่ยนสถานะด้วยมือระหว่างสองสถานะนี้หรือการเปลี่ยนสถานะอื่นที่เข้าสู่ \"{1}\" และตั้งกลุ่มหรือการอนุมัติไม่ได้",
             "Chuyển trạng thái tự động \"{0} → {1}\" không được có chuyển thủ công giữa hai trạng thái của nó hay chuyển khác vào \"{1}\", và không được đặt nhóm hoặc phê duyệt"),
+        [OptionUsedByTraceTotal] = ("此選項被履約來源的適用條件引用，不能停用", "This option is used by a fulfillment source's applicability condition and cannot be disabled",
+            "ตัวเลือกนี้ถูกใช้ในเงื่อนไขการใช้ของแหล่งการส่งมอบ จึงปิดใช้งานไม่ได้", "Tùy chọn này được dùng trong điều kiện áp dụng của nguồn thực hiện, không thể tắt"),
         [IntegrationAutoTransitionConflict] = ("{0}與自動轉移衝突（{1}）", "{0} conflicts with an automatic transition ({1})",
             "{0} ขัดแย้งกับการเปลี่ยนสถานะอัตโนมัติ ({1})", "{0} xung đột với chuyển trạng thái tự động ({1})"),
         [EventTriggeredByAutoTransition] = ("這個觸發條件是自動轉移，系統依數量切換時不會觸發事件", "This trigger is an automatic transition; switching by quantity never fires events",

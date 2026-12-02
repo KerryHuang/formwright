@@ -130,6 +130,66 @@ public partial class TraceTotalPackageTests
         (await ManualAsync(p)).Should().BeEmpty("判斷不到的列不列入可手記（fail closed）");
     }
 
+    public enum WhereBreak { FieldInactive, ViaInactive, OptionInactive }
+
+    /// <summary>夾具弄壞 where 的依賴（設計器擋得住的，直接改庫）。</summary>
+    private async Task BreakWhereAsync(WhereBreak how)
+    {
+        var typeKey = (await FieldsByLabel(_admin, P.Kind))["type"];
+        var kindKey = (await FieldsByLabel(_admin, P.PlanLine))["kind"];
+        Db(db =>
+        {
+            var type = db.Set<Field>().Single(f => f.Key == typeKey);
+            switch (how)
+            {
+                case WhereBreak.FieldInactive: type.Status = FieldStatus.Inactive; break;
+                case WhereBreak.ViaInactive: db.Set<Field>().Single(f => f.Key == kindKey).Status = FieldStatus.Inactive; break;
+                case WhereBreak.OptionInactive:
+                    db.Set<FieldOption>().Where(o => o.FieldId == type.Id).OrderBy(o => o.Sequence).ThenBy(o => o.Id).First().Active = false; break;
+            }
+            return 0;
+        });
+    }
+
+    [Theory]
+    [InlineData(WhereBreak.FieldInactive)]
+    [InlineData(WhereBreak.ViaInactive)]
+    [InlineData(WhereBreak.OptionInactive)]
+    public async Task TB3_4_WhereBroken_SourceOnlyPost_409_AndNotManual(WhereBreak how)   // 審查 3：只過帳來源、不手記也要 409
+    {
+        await SetupWhereAsync();
+        var goods = await KindAsync("goods");
+        var service = await KindAsync("service");
+        var g = await KindPlanAsync(goods);
+        var s = await KindPlanAsync(service);
+        (await ManualAsync(s)).Should().NotBeEmpty();
+        var draft = await HandAsync(g.Line, 2, post: false);
+        await BreakWhereAsync(how);
+
+        (await SetHandStatusAsync(draft, "posted")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await SavedAsync(g, "got") ?? 0).Should().Be(0);
+        (await ManualAsync(s)).Should().BeEmpty("判斷不到就不列可手記（fail closed）");
+        (await SetGotAsync(s, 1)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task TB3_4_WhereOption_DeactivateViaApi_400()   // 審查 3：選項移除保護
+    {
+        await SetupWhereAsync();
+        var typeKey = (await FieldsByLabel(_admin, P.Kind))["type"];
+        var (goodsId, serviceId) = Db(db =>
+        {
+            var fieldId = db.Set<Field>().Single(f => f.Key == typeKey).Id;
+            var ids = db.Set<FieldOption>().Where(o => o.FieldId == fieldId).OrderBy(o => o.Sequence).ThenBy(o => o.Id).Select(o => o.Id).ToList();
+            return (ids[0], ids[1]);
+        });
+        async Task<HttpResponseMessage> Deactivate(long id) => await _admin.PutAsJsonAsync($"{Base}/options/{id}",
+            new { label = new Dictionary<string, string> { ["zh-TW"] = "x" }, color = (string?)null, active = false });
+        (await StatusBodyAsync(await Deactivate(goodsId), HttpStatusCode.BadRequest)).Should().Contain("適用條件");
+        Db(db => db.Set<FieldOption>().Single(o => o.Id == goodsId).Active).Should().BeTrue();
+        (await Deactivate(serviceId)).StatusCode.Should().Be(HttpStatusCode.OK, "沒被引用的選項照常可停用");
+    }
+
     [Fact]
     public async Task TB3_6_UpgradeOnlyWhere_SyncsSourceRow()
     {

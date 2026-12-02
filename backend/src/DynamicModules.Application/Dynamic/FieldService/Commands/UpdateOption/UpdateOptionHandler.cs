@@ -13,7 +13,7 @@ public class UpdateOptionHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ModuleService.TitleRewriteGuard fixedRecords,
     Dynamic.ApprovalService.PendingApprovalGuard pending, RequiredTextGuard requiredText,
-    RequestLocale requestLocale)
+    RequestLocale requestLocale, ITraceTotalRepository traceTotals)
     : IRequestHandler<UpdateOptionRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateOptionRequest request, CancellationToken ct)
@@ -26,6 +26,10 @@ public class UpdateOptionHandler(
         var option = field.Options.Single(o => o.Id == request.OptionId);
         if (requiredText.CheckRef(request.Label, option.LabelI18n, MessageRef.Of(MessageText.SubjectName)) is { } labelError) return Data.FieldRules.Invalid("Label", labelError);
         if (option.Active && !request.Active && await pending.RejectOptionDeactivateAsync(module, option.Id, ct) is { } optionInUse) return optionInUse;
+        // 履約來源適用條件引用的選項（s2e §4.12，審查 3）：停用會讓條件判斷失效，同被引用欄位不能停用的守衛（鐵則 2 可寫死的完整性守衛）
+        if (option.Active && !request.Active
+            && (await traceTotals.ListSourcesAsync(ct)).Any(s => s.Where is { } w && w.FieldId == field.Id && w.In.Contains(option.Id)))
+            return Data.FieldRules.InvalidRef("Active", MessageText.OptionUsedByTraceTotal);
         // 標題樣板用到這個下拉欄位時，改名會重寫既有記錄的 Title（跟換標題欄位一樣受 Closed、帳本凍結與已固定的記錄限制）
         var retitle = module.TitleTemplate is not null && module.TitleFieldIds().Contains(field.Id)
             // 與 TitleTemplate.Render 用同一個語系（系統預設語系，N1），否則改名判斷會錯

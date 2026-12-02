@@ -52,5 +52,11 @@
     "en-US": "The automatic transition \"{0} → {1}\" cannot have a manual transition between its two states or another transition into \"{1}\", and cannot have groups or approval",
     "th": "การเปลี่ยนสถานะอัตโนมัติ \"{0} → {1}\" ต้องไม่มีการเปลี่ยนสถานะด้วยมือระหว่างสองสถานะนี้หรือการเปลี่ยนสถานะอื่นที่เข้าสู่ \"{1}\" และตั้งกลุ่มหรือการอนุมัติไม่ได้",
     "vi": "Chuyển trạng thái tự động \"{0} → {1}\" không được có chuyển thủ công giữa hai trạng thái của nó hay chuyển khác vào \"{1}\", và không được đặt nhóm hoặc phê duyệt"
+  },
+  "OptionUsedByTraceTotal": {
+    "zh-TW": "此選項被履約來源的適用條件引用，不能停用",
+    "en-US": "This option is used by a fulfillment source's applicability condition and cannot be disabled",
+    "th": "ตัวเลือกนี้ถูกใช้ในเงื่อนไขการใช้ของแหล่งการส่งมอบ จึงปิดใช้งานไม่ได้",
+    "vi": "Tùy chọn này được dùng trong điều kiện áp dụng của nguồn thực hiện, không thể tắt"
   }
 }

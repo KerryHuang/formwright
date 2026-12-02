@@ -5,6 +5,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.TraceService;
 
@@ -52,7 +53,34 @@ public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepos
         if (row.StatesMode == TraceTotalSource.Explicit
             && (stateModule.Workflow is not { } wf || row.States.Any(s => wf.States.All(x => x.OptionId != s))))
             return (null, TraceTotalMessages.BrokenStates(stateModule));
+        // 適用條件的依賴（s2e §4.12，審查 3）：來源解析、重算、人工寫入與可手記清單都經這裡或 WhereBrokenAsync，同一份判斷
+        if (row.Where is { } where)
+        {
+            if (await modules.GetByIdAsync(row.TargetModuleId, includeChildren: true, ct) is not { } target) return (null, TraceTotalMessages.BrokenMissing);
+            if (await WhereBrokenAsync(target, where, modules, ct) is { } broken) return (null, broken);
+        }
         return (new TraceSource(row, source, trace, sum, stateModule, parent), null);
+    }
+
+    /// <summary>
+    /// 適用條件引用的東西都還在（s2e §4.12，審查 3）：via 是目標模組啟用中的模組參照（沒有 via 時看目標模組自己）、
+    /// 條件欄位是參照對象（或目標模組）啟用中的下拉欄位、in 非空且每個選項都還屬於那個欄位並啟用。失效回原因，fail closed。
+    /// </summary>
+    public static async Task<MessageRef?> WhereBrokenAsync(Module target, TraceTotalWhere w, IModuleRepository modules, CancellationToken ct)
+    {
+        var holder = target;
+        if (w.ViaFieldId is { } viaId)
+        {
+            var via = target.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaId);
+            if (via is not { Status: FieldStatus.Active, Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } rt })
+                return TraceTotalMessages.BrokenField(via);
+            if (await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct) is not { } refModule) return TraceTotalMessages.BrokenMissing;
+            holder = refModule;
+        }
+        var field = holder.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == w.FieldId);
+        if (field is not { Status: FieldStatus.Active, Type: FieldType.Enum }) return TraceTotalMessages.BrokenField(field);
+        if (w.In.Count == 0 || w.In.Any(id => field.Options.FirstOrDefault(o => o.Id == id) is not { Active: true })) return TraceTotalMessages.BrokenField(field);
+        return null;
     }
 
     public static bool IsNumeric(Field f) =>
