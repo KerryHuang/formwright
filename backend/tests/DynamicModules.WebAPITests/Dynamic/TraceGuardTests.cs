@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -234,6 +235,55 @@ public class TraceGuardTests : IClassFixture<TestApp>
 
         await OkAsync(await SetUpStatusAsync(s.Id, up, up.Open));
         await OkAsync(await _rig.SetStatusAsync(c, target, c.Void));
+    }
+
+    [Fact]
+    public async Task LockedUpstream_BlocksLedgerReversal_ReopenAllows()
+    {
+        // T-A13 (1)：建立 reverses 指向「追溯到鎖定上游」的分錄沖銷 → 409，整筆回滾；重開上游後放行（#204，替既有實作補測）
+        // 最小分錄模組：沖銷欄位、數量、指向來源明細的明細追溯（設計器不能建明細追溯，先建唯讀一般參照再直接改庫，同夾具做法）
+        var c = await _rig.SetupAsync();
+        var led = await CreateModule(Admin);
+        var reversal = await AddField(Admin, led, "reference", new { refTarget = new { kind = "module", key = led }, readOnly = true });
+        var amount = await AddField(Admin, led, "decimal");
+        var trace = await AddField(Admin, led, "reference", new { refTarget = new { kind = "module", key = c.Src }, readOnly = true });
+        await Activate(Admin, led);
+        _app.GrantBusinessGroups(led);
+        await OkAsync(await Admin.PutAsJsonAsync($"{Base}/modules/{led}/ledger",
+            new { reversalFieldId = reversal.Id, negate = new[] { amount.Id }, swap = Array.Empty<long[]>(), confirmFreeze = false }));
+        var up = await UpstreamWorkflowAsync(c);
+        var s = await _rig.NewSourceAsync(c, "PO-1103", 10);
+        var title = await TitleKey(Admin, led);
+        var created = await Admin.PostAsJsonAsync($"{Base}/modules/{led}/records", new { values = new Dictionary<string, object> { [title] = "L1", [amount.Key] = 5 } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var original = (await JsonOf(created)).GetProperty("id").GetInt64();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var field = db.Set<Field>().Single(f => f.Id == trace.Id);
+            field.Config = field.Config with { RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, c.SrcLine), Relation = ReferenceRelation.LineTrace };
+            var record = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == original);
+            var values = System.Text.Json.Nodes.JsonNode.Parse(record.ValuesJson)!.AsObject();
+            values[trace.Key] = s.LineId;
+            record.ValuesJson = values.ToJsonString();
+            db.SaveForTests();
+        }
+        await OkAsync(await SetUpStatusAsync(s.Id, up, up.Closed));
+        int Count()
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var moduleId = db.Set<Module>().Single(m => m.Key == led).Id;
+            return db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(r => r.ModuleId == moduleId);
+        }
+
+        var message = await ConflictAsync(await Admin.PostAsJsonAsync($"{Base}/records/{original}/reverse", new { }));
+        message.Should().StartWith("上游單據已結案：").And.Contain("PO-1103");
+        Count().Should().Be(1, "整筆回滾，沒有留下沖銷記錄");
+
+        await OkAsync(await SetUpStatusAsync(s.Id, up, up.Open));
+        (await Admin.PostAsJsonAsync($"{Base}/records/{original}/reverse", new { })).StatusCode.Should().Be(HttpStatusCode.Created);
+        Count().Should().Be(2);
     }
 
     [Fact]
