@@ -172,6 +172,28 @@ describe('DynamicForm', () => {
       expect(dynOf(w, 12).props('readonly')).toBe(false);
       expect(w.find('[data-testid="derived-hint-f_12"]').exists()).toBe(false);
     });
+
+    // 走查 W1：挑完明細後推得的必填欄位還是空的（值由伺服器存檔時帶出），前端不能擋
+    const req: ModuleSchema = { ...s, blocks: [{ ...s.blocks[0]!, fields: [field(1, 'text', '名稱'), trace, field(11, 'text', '單號'), field(12, 'text', '品名', true)] }] };
+    const submitOf = async (values: Record<string, unknown>) => {
+      const w = mountForm({ schema: req, mode: 'edit', record: { ...record, values } }, 'zh-TW', true);
+      await flushPromises();
+      await w.findAll('input')[0]!.setValue('b');
+      await w.find('form').trigger('submit');
+      await new Promise((r) => setTimeout(r, 30));
+      await flushPromises();
+      return w;
+    };
+
+    it('does not block submit on an empty required derived field while the trace has a value', async () => {
+      const w = await submitOf({ f_1: 'a', f_10: 5, f_12: null });
+      expect(w.emitted('submit')).toBeTruthy();
+    });
+
+    it('still requires it while the trace is empty', async () => {
+      const w = await submitOf({ f_1: 'a', f_10: null, f_12: null });
+      expect(w.emitted('submit')).toBeFalsy();
+    });
   });
 
   describe('rules', () => {

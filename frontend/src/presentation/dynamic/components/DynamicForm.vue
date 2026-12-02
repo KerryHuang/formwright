@@ -108,11 +108,15 @@ const stored = computed(() => (props.mode === 'edit' ? props.record?.values : un
 const ruleState = computed(() => ruleStateOf(props.schema, formValues.value, stored.value, { skipComputed: true }));
 const storedRuleState = computed(() => stored.value && ruleStateOf(props.schema, stored.value, stored.value, { skipComputed: true }));
 
+// Line-trace derive (s2e §4.3): while the trace has a value its derived fields are locked and filled by the server on save
+// (not required-checked here, 走查 W1); the server is the real guard.
+const derivedFrom = computed(() => derivedLocks(fields.value, formValues.value));
+
 const { handleSubmit, values, errors, setErrors, setFieldValue, resetForm } = useForm({
   // Identity `cast`: vee-validate would otherwise rewrite the model with zod-normalized values (e.g. trimmed text).
   validationSchema: computed(() => ({
     ...toTypedSchema(buildZodSchema(props.schema, props.mode, props.record, ruleState.value, {
-      storedRuleState: storedRuleState.value, locale: locale.value, t,
+      storedRuleState: storedRuleState.value, locale: locale.value, t, serverFilled: new Set(derivedFrom.value.keys()),
     })),
     cast: (v: unknown) => v,
   })),
@@ -145,8 +149,6 @@ const allowedFor = (f: SchemaField) => {
 
 // Fill: after a reference with a `fill` config changes, copy values of the picked record into the form (a preview; the server recomputes).
 const lockedKeys = computed(() => lockedFillKeys(fields.value));
-// Line-trace derive (s2e §4.3): while the trace has a value its derived fields are locked; the server is the real guard.
-const derivedFrom = computed(() => derivedLocks(fields.value, values));
 const fillFields = computed(() => fields.value.filter((f) => f.type === 'reference' && f.reference?.kind === 'module' && f.config.fill?.map.length));
 const appliedRef: Record<string, unknown> = Object.fromEntries(fillFields.value.map((f) => [f.key, (props.mode === 'edit' ? snapshot[f.key] : null) ?? null]));
 const fillReferences = ref<Record<string, ReferenceInfo>>({});
