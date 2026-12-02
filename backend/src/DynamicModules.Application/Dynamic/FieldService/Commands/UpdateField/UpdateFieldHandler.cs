@@ -60,7 +60,7 @@ public class UpdateFieldHandler(
         if (request.Designer && await masterDesigner.RejectUpdateAsync(module, field, config, ct) is { } masterRule) return masterRule;
         // 履約來源引用的欄位不能改位數與計算設定（s2e §4.4、T-A9）
         if ((field.Config.Scale != config.Scale || field.Config.Formula != config.Formula || field.Config.ResultType != config.ResultType
-                || !Equals(field.Config.Rollup, config.Rollup))
+                || RollupChanged(field.Config.Rollup, config.Rollup))
             && (await traceTotals.FieldIdsAsync(ct)).Contains(field.Id))
             return FieldRules.InvalidRef("Config", MessageText.FieldUsedByTraceTotal);
         // 樣板與套件路徑改履約設定時驗欄位層規則（審查 M3）；設計器路徑已由 KeepTraceTotal 鎖住

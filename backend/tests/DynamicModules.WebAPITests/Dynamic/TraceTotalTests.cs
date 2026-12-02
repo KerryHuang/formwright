@@ -329,4 +329,21 @@ public class TraceTotalTests : IClassFixture<TestApp>
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body.GetRawText());
         body.GetRawText().Should().Contain("definition.effects[0].set[0].from.fieldId").And.Contain("是履約欄位");
     }
+    [Fact]
+    public async Task SumRollupWithCondition_RelabelAllowed()   // 審查建議 1：帶條件的彙總當 sum 時，只改標籤不該被「位數與計算設定」擋
+    {
+        var r = await _rig.SetupAsync();
+        var tgtLine = await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{r.TgtLine}"));
+        var parentRef = tgtLine.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("config").TryGetProperty("relation", out var rel) && rel.GetString() == "detail").GetProperty("id").GetInt64();
+        var config = new { rollup = new { sourceFieldId = parentRef, function = "sum", aggregateFieldId = r.QtyId,
+            condition = new { all = new object[] { new { field = r.QtyId, op = "gt", value = 0 } } } } };
+        var rollup = await AddField(_rig.Admin, r.Tgt, "rollup", config);
+        _rig.Db(db => db.Set<TraceTotalSource>().Single(s => s.Id == r.S2).SumFieldId = rollup.Id);
+
+        var saved = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{r.Tgt}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => f.GetProperty("id").GetInt64() == rollup.Id).GetProperty("config");
+        var res = await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{rollup.Id}", new { type = "rollup", label = Zh("改名"), config = saved, blockId = rollup.BlockId });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
 }
