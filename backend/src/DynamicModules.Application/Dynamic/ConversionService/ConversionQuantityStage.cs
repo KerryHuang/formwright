@@ -21,7 +21,7 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 /// </summary>
 public class ConversionQuantityStage(
     IWriteJournal journal, IConversionRepository conversions, IModuleRepository modules, IRecordRepository records,
-    IDynamicAccessGuard guard, IUnitOfWork uow, ConversionLedger ledger)
+    IDynamicAccessGuard guard, IUnitOfWork uow, ConversionLedger ledger, TraceService.FulfillsOffset fulfills)
     : IWriteStage
 {
     public int Order => 9;
@@ -122,7 +122,11 @@ public class ConversionQuantityStage(
             if (e.BeforeValues is not null && !e.AfterDeleted
                 && Qty(RecordValueProcessor.Parse(e.AfterValues), sourceQtyKey) < Qty(RecordValueProcessor.Parse(e.BeforeValues), sourceQtyKey))
                 affected.Add(id);
+        // fulfills（s2e §4.5）：履約欄位的基準量或其他來源合計變大的來源列也要檢查
+        foreach (var id in await fulfills.GrownAsync(conversion, sourceLine.Id, ct)) affected.Add(id);
         if (affected.Count == 0) return null;
+        var (offsets, broken) = await fulfills.ChangeAsync(conversion, affected, ct);
+        if (broken is not null) return TraceService.TraceTotalMessages.DependencyBroken(broken);
 
         // 3. 寫入後已轉量走帳本；寫入前 ＝ 寫入後 − Σ受影響列的寫入後貢獻 ＋ Σ寫入前貢獻
         var after = await ledger.ConvertedForLinesAsync(conversion, target, targetLine, affected, ct);
@@ -148,6 +152,11 @@ public class ConversionQuantityStage(
             {
                 beforeQty -= await ContributionAsync(state.After, false);
                 beforeQty += await ContributionAsync(state.Before, true);
+            }
+            if (offsets?.GetValueOrDefault(lineId) is { } offset)
+            {
+                afterQty += offset.After;
+                beforeQty += offset.Before;
             }
             // 來源數量：日誌裡有就取寫入前值，否則寫入前＝寫入後＝目前值（已刷進資料庫）；null 當 0
             var qtyAfter = Qty(lineValues, sourceQtyKey);

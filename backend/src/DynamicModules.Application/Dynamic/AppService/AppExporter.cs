@@ -696,9 +696,11 @@ public sealed partial class AppExporter(
                     if ((w.ViaFieldId is null || via is not null) && field is not null && codes.All(x => x is not null))
                         where = new AppConversionWhere(via, field, codes.OfType<string>().ToList());
                 }
-                if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null) || (l.Where is not null && where is null)) ok = false;
+                var fulfills = l.FulfillsFieldId is { } fulfillsId ? names.Field(fulfillsId) : null;   // s2e D-F4：有值才寫出
+                if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null) || (l.Where is not null && where is null)
+                    || (l.FulfillsFieldId is not null && fulfills is null)) ok = false;
                 else lines = new AppConversionLines(codeOf[sm.Id], codeOf[tm.Id], trace, qty, copies.OfType<AppCopy>().ToList(), where,
-                    l.TolerancePercent > 0 ? l.TolerancePercent : null);   // D-11：0 與沒設不寫出
+                    l.TolerancePercent > 0 ? l.TolerancePercent : null, fulfills);   // D-11：0 與沒設不寫出
             }
             if (!ok)
             {

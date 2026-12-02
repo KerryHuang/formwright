@@ -4,10 +4,10 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.TraceService;
 
 /// <summary>
-/// 履約計算的依賴（s2e 設計 §4.4「依賴保護」）：被任何來源列引用的欄位（追溯、加總、目標欄位與目標的上下限欄位），
+/// 履約計算的依賴（s2e 設計 §4.4「依賴保護」、§4.5 D-F5）：被任何來源列引用的欄位（追溯、加總、目標欄位與目標的上下限欄位）與轉換 fulfills 指向的欄位，
 /// 不論整合狀態都不能停用、刪除、改位數或計算設定；來源的狀態判斷模組不能做會改變計入集合的狀態流程變更。
 /// </summary>
-public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRepository modules)
+public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRepository modules, IConversionRepository conversions)
 {
     /// <summary>被履約來源引用的欄位 Id。</summary>
     public async Task<HashSet<long>> FieldIdsAsync(CancellationToken ct)
@@ -15,6 +15,9 @@ public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRe
         var ids = new HashSet<long>();
         var sources = await repo.ListSourcesAsync(ct);
         foreach (var s in sources) ids.UnionWith([s.TraceFieldId, s.SumFieldId, s.TargetFieldId]);
+        // 轉換明細 fulfills 指向的欄位（§4.5 D-F5，含停用的轉換）
+        foreach (var c in await conversions.ListAsync(ct))
+            if (c.Definition.Lines?.FulfillsFieldId is { } fulfills) ids.Add(fulfills);
         foreach (var moduleId in sources.Select(s => s.TargetModuleId).Distinct().Order())
         {
             if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } m) continue;

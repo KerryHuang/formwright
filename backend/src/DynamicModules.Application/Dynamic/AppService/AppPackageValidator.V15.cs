@@ -122,6 +122,38 @@ public static partial class AppPackageValidator
             }
     }
 
+    /// <summary>
+    /// 轉換明細的 fulfills（s2e §4.5 D-F1）：格式 15；模組要等於 lines.sourceModule；一般轉換的欄位要在本積木包且宣告 traceTotal
+    /// （整合轉換的夥伴欄位在調和時才看得到，D-F2）；同一整合的 traceTotals 指向同一欄位時，恰好一條是經本轉換的來源
+    /// （module＝lines.targetModule、trace＝lines.sourceLineField）。
+    /// </summary>
+    private static void FulfillsReferences(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors)
+    {
+        void Check(AppConversion? c, string at, AppIntegrationDecl? g)
+        {
+            if (c?.Lines is not { Fulfills: { } fulfills } l) return;
+            var fat = $"{at}.lines.fulfills";
+            if (p.FormatVersion < TraceFormatVersion) { errors.Add($"{fat}: formatVersion {TraceFormatVersion} 才支援 lines.fulfills"); return; }
+            var dot = fulfills.LastIndexOf('.');
+            if (dot <= 0 || fulfills[..dot] != l.SourceModule) { errors.Add($"{fat}: 要寫 lines.sourceModule（{l.SourceModule}）的欄位"); return; }
+            if (g is null)
+            {
+                if (!fields.TryGetValue(fulfills, out var f) || ConfigObject(f.Config, "traceTotal") is null)
+                    errors.Add($"{fat}: {fulfills} 要是宣告了 traceTotal 的欄位");
+                return;
+            }
+            var same = (g.TraceTotals ?? []).Where(t => t is not null && t.Target == fulfills).ToList();
+            if (same.Count > 0 && same.Count(t => t.Module == l.TargetModule && t.Trace == l.SourceLineField) != 1)
+                errors.Add($"{fat}: 同一整合的 traceTotals 指向 {fulfills} 時，要恰好一條的 module、trace 是本轉換的目標明細與來源明細欄位");
+        }
+        for (var i = 0; i < p.Conversions.Count; i++) Check(p.Conversions[i], $"conversions[{i}]", null);
+        for (var i = 0; i < p.Integrations.Count; i++)
+        {
+            var list = p.Integrations[i]?.Conversions ?? [];
+            for (var j = 0; j < list.Count; j++) Check(list[j], $"integrations[{i}].conversions[{j}]", p.Integrations[i]);
+        }
+    }
+
     private static bool IsNumericField(TemplateField f) =>
         f.Type is Domain.Entities.Dynamic.FieldType.Integer or Domain.Entities.Dynamic.FieldType.Decimal or Domain.Entities.Dynamic.FieldType.Currency
             or Domain.Entities.Dynamic.FieldType.Percent or Domain.Entities.Dynamic.FieldType.Rollup

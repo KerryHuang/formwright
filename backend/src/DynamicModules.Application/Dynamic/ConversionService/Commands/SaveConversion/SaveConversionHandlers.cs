@@ -47,6 +47,13 @@ public class UpdateConversionHandler(
         // 設計器畫面不編輯固定值（套件的 header.set）：沒帶 set 時保留原本的，帶空陣列才是清掉
         if (input.Definition is { Header: { Set: null } header } definition && conversion.Definition.Header.Set is { } kept)
             input = input with { Definition = definition with { Header = header with { Set = kept } } };
+        // 扣量履約欄位（s2e §4.5 D-F3）：設計器不能改；沒帶保留原值，帶了且不同回 400
+        if (input.Definition.Lines is { } inLines && conversion.Definition.Lines?.FulfillsFieldId is { } keptFulfills)
+        {
+            if (inLines.FulfillsFieldId is null) input = input with { Definition = input.Definition with { Lines = inLines with { FulfillsFieldId = keptFulfills } } };
+            else if (inLines.FulfillsFieldId != keptFulfills)
+                return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition.lines.fulfillsFieldId"] = [MessageRef.Of(MessageText.TraceTotalDesignerLocked)] });
+        }
         if (await validator.ValidateAsync(input, ct, conversion.NameI18n) is { } invalid) return invalid;
 
         var modules = await validator.ModulesOfAsync(input, ct);

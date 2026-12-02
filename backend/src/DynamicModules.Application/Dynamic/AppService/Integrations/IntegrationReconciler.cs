@@ -422,6 +422,11 @@ public class IntegrationReconciler(
         // ---- 轉換（pb1 D-14）：來源是夥伴、目標是擁有者，符號照套件轉換的同一套解析 ----
         foreach (var c in decl.Conversions ?? [])
         {
+            // fulfills（s2e §4.5 D-F2）：夥伴欄位不存在或沒宣告 traceTotal → Blocked
+            if (c.Lines?.Fulfills is { } fulfills
+                && !(world.IdMap().FieldIds.TryGetValue(fulfills, out var fulfillsId) && world.Fields.TryGetValue(fulfillsId, out var fulfillsField)
+                     && fulfillsField.Config.TraceTotal is not null))
+                return Why(MessageText.IntegrationFulfillsInvalid, fulfills);
             var input = AppFlowInstaller.ConversionInputOf(c, world.IdMap(), out var missing);
             if (input is null) return $"unbound: 轉換 {c.Code} 用到解析不到的 {string.Join("、", missing)}";
             var existing = await conversions.GetByKeyAsync(c.Code, ct);

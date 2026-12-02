@@ -53,8 +53,32 @@ internal static class AppTestPackagesTraceTotal
     }
 
     /// <summary><paramref name="traceTotals"/> 是整合的 traceTotals 陣列（JSON，null＝兩條都有）。</summary>
-    public static string PartnerPackage(string? traceTotals = null, string version = "1.0.0", int formatVersion = 15)
+    public const string Conversion = "tt-plan-to-hand";
+
+    /// <summary>整合轉換 委託單 → 交付單（明細追溯 hand-line.planLine，fulfills 指向 got；s2e §4.5）。<paramref name="fulfills"/> null＝不宣告。</summary>
+    public static string ConversionJson(string? fulfills = $"{Owner}/plan-line.got", decimal? tolerance = null) => $$"""
+        { "code": "{{Conversion}}", "name": { "zh-TW": "委託轉交付" }, "active": true,
+          "source": "{{Owner}}/plan", "target": "hand", "sourceStates": ["open"],
+          "header": { "sourceField": "hand.plan", "copy": [ { "from": "{{Owner}}/plan.no", "to": "hand.no" } ] },
+          "lines": { "sourceModule": "{{Owner}}/plan-line", "targetModule": "hand-line", "sourceLineField": "hand-line.planLine",
+                     "quantity": { "from": "{{Owner}}/plan-line.qty", "to": "hand-line.qty" },
+                     "copy": [ { "from": "{{Owner}}/plan-line.item", "to": "hand-line.item" } ]{{(tolerance is null ? "" : $", \"tolerancePercent\": {tolerance}")}}{{(fulfills is null ? "" : $", \"fulfills\": \"{fulfills}\"")}} } }
+        """;
+
+    /// <summary><paramref name="conversions"/> 是整合的 conversions 陣列（JSON，null＝省略）；有值時交付單多一個唯讀表頭追溯 hand.plan。</summary>
+    public static string PartnerPackage(string? traceTotals = null, string version = "1.0.0", int formatVersion = 15, string? conversions = null)
     {
+        var headerTrace = conversions is null ? "" : $$"""
+              { "module": "hand", "block": "main", "code": "plan", "type": "reference", "label": { "zh-TW": "plan" },
+                "config": { "readOnly": true, "refTarget": { "kind": "module", "app": "{{Owner}}", "key": "plan" } } },
+            """;
+        // 有轉換時交付明細的追溯改由轉換寫入（唯讀、不可手選，同庫存出貨明細）
+        var handPick = conversions is null
+            ? $$"""
+            "linePick": { "headerGuard": { "field": "{{Owner}}/plan.status", "in": ["open"] } }
+            """.Trim()
+            : "\"readOnly\": true";
+        var conversionPart = conversions is null ? "" : $$""", "conversions": {{conversions}}""";
         traceTotals ??= $$"""
             [ { "target": "{{Owner}}/plan-line.got", "module": "hand-line", "trace": "hand-line.planLine", "sum": "hand-line.qty", "states": ["posted"] },
               { "target": "{{Owner}}/plan-line.made", "module": "task", "trace": "task.planLine", "sum": "task.amount" } ]
@@ -66,17 +90,17 @@ internal static class AppTestPackagesTraceTotal
           "groups": [],
           "integrations": [ { "code": "{{Integration}}", "name": { "zh-TW": "委託單履約" },
             "with": [ { "id": "{{Owner}}", "modules": ["plan", "plan-line"] } ],
-            "fields": [
+            "fields": [{{headerTrace}}
               { "module": "hand-line", "block": "main", "code": "planLine", "type": "reference", "label": { "zh-TW": "planLine" },
                 "config": { "showInList": true, "relation": "lineTrace", "refTarget": { "kind": "module", "app": "{{Owner}}", "key": "plan-line" },
-                            "linePick": { "headerGuard": { "field": "{{Owner}}/plan.status", "in": ["open"] } } } },
+                            {{handPick}} } },
               { "module": "task", "block": "main", "code": "plan", "type": "reference", "label": { "zh-TW": "plan" },
                 "config": { "readOnly": true, "refTarget": { "kind": "module", "app": "{{Owner}}", "key": "plan" } } },
               { "module": "task", "block": "main", "code": "planLine", "type": "reference", "label": { "zh-TW": "planLine" },
                 "config": { "showInList": true, "relation": "lineTrace", "refTarget": { "kind": "module", "app": "{{Owner}}", "key": "plan-line" },
                             "linePick": { "headerGuard": { "field": "{{Owner}}/plan.status", "in": ["open"] }, "pickerFields": ["qty"] },
                             "derive": [ { "from": "{{Owner}}/plan-line.plan", "to": "task.plan" }, { "from": "{{Owner}}/plan-line.item", "to": "task.name" } ] } } ],
-            "traceTotals": {{traceTotals}} } ],
+            "traceTotals": {{traceTotals}}{{conversionPart}} } ],
           "modules": [
             { "code": "hand", "key": "{{Hand}}", "name": { "zh-TW": "交付單" }, "kind": "standalone", "titleField": "no",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [

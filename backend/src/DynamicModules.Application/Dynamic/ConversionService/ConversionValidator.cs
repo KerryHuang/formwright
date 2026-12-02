@@ -90,6 +90,10 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
             Err("definition.lines.tolerancePercent", MessageRef.Of(MessageText.ConversionToleranceOutOfRange));
         var sourceLine = await modules.GetByKeyAsync(lines.SourceModuleKey ?? "", includeChildren: true, ct);
         var targetLine = await modules.GetByKeyAsync(lines.TargetModuleKey ?? "", includeChildren: true, ct);
+        // 扣量履約欄位（s2e §4.5）：要是來源明細上宣告了 traceTotal 的欄位
+        if (lines.FulfillsFieldId is { } fulfills
+            && sourceLine?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fulfills)?.Config.TraceTotal is null)
+            Err("definition.lines.fulfillsFieldId", MessageRef.Of(MessageText.TraceTotalDesignerLocked));
         if (sourceLine is null || ModuleRelations.ParentKeyOf(sourceLine) != source.Key)
         {
             Err("definition.lines.sourceModuleKey", "必須是來源模組的明細模組");

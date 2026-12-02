@@ -419,6 +419,7 @@ public static partial class AppPackageValidator
         Format13References(p, fieldNames, scope, errors);
         ParentFilterReferences(p, scope, errors);
         TraceTotalReferences(p, fieldNames, errors);
+        FulfillsReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);
         PrintTemplateReferences(p, fieldNames, errors);

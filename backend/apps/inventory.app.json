@@ -2115,6 +2115,7 @@
             "sourceModule": "sales/order-line",
             "targetModule": "shipment-line",
             "sourceLineField": "shipment-line.sourceLine",
+            "fulfills": "sales/order-line.deliveredQty",
             "quantity": {
               "from": "sales/order-line.qty",
               "to": "shipment-line.qty"

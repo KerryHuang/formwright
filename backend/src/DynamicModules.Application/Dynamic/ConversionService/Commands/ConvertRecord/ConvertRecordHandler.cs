@@ -22,7 +22,8 @@ namespace DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertR
 public class ConvertRecordHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     IUnitOfWork uow, ConversionLedger ledger, ConversionValidator validator, ConversionGuardFilter guardFilter, ConversionParentFilter parentFilter,
-    IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter, IntegrationConversionGate integrationGate)
+    IRequestHandler<CreateRecordRequest, ServiceResult> create, ConversionLineFilter filter, IntegrationConversionGate integrationGate,
+    TraceService.FulfillsOffset fulfills)
     : IRequestHandler<ConvertRecordRequest, ServiceResult>
 {
     public const string NotFound = "轉換定義不存在或已停用";
@@ -174,6 +175,10 @@ public class ConvertRecordHandler(
         if (!linePerms.CanSee(qtyField)) return (ServiceResult.Forbidden(), null);
 
         var converted = await ledger.ConvertedAsync(conversion, target, targetLineModule, sourceRecord.Id, ct);
+        // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源
+        var (offsets, broken) = await fulfills.CurrentAsync(conversion, requested.Select(x => x.SourceLineId).ToList(), ct);
+        if (broken is not null) return (TraceService.TraceTotalMessages.DependencyBroken(broken), null);
+        foreach (var (id, qty) in offsets ?? []) converted[id] = converted.GetValueOrDefault(id) + qty;
         var takenInRequest = new Dictionary<long, decimal>();
         var errors = new Dictionary<string, MessageRef[]>();
         var rows = new List<DetailRowInput>();

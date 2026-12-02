@@ -104,10 +104,10 @@ public class TraceTotalPackageTests : IDisposable
     });
 
     /// <summary>開兩邊並啟用整合；<paramref name="partnerFirst"/> 時先開來源積木包。</summary>
-    private async Task SetupAsync(bool partnerFirst = false, string? owner = null)
+    private async Task SetupAsync(bool partnerFirst = false, string? owner = null, string? partner = null)
     {
         await ImportOkAsync(owner ?? P.OwnerPackage());
-        await ImportOkAsync(P.PartnerPackage());
+        await ImportOkAsync(partner ?? P.PartnerPackage());
         foreach (var id in partnerFirst ? new[] { P.Partner, P.Owner } : [P.Owner, P.Partner]) await OpenAsync(id);
         await SetIntegrationAsync(true);
         foreach (var m in new[] { P.Plan, P.PlanLine, P.Hand, P.HandLine, P.Task }) Grant(m);
@@ -376,5 +376,84 @@ public class TraceTotalPackageTests : IDisposable
         (await _admin.DeleteAsync($"{Base}/modules/{P.Hand}/workflow")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         // 刪狀態（void）
         (await EditWorkflowAsync(P.Hand, states => states.RemoveAt(2))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    private async Task<JsonElement> ConversionLineAsync(PlanDoc p)
+    {
+        var res = await _admin.GetAsync($"{Base}/records/{p.Id}/conversions");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).EnumerateArray().Single(c => c.GetProperty("key").GetString() == P.Conversion).GetProperty("lines")[0];
+    }
+
+    private Task<HttpResponseMessage> ConvertAsync(PlanDoc p, decimal qty) =>
+        _admin.PostAsJsonAsync($"{Base}/records/{p.Id}/conversions/{P.Conversion}/convert", new { lines = new[] { new { sourceLineId = p.Line, quantity = qty } } });
+
+    /// <summary>來源 10、基準量 6：整合停用時記基準量，再啟用。</summary>
+    private async Task<PlanDoc> BaselineSixAsync(string conversion)
+    {
+        await SetupAsync(partner: P.PartnerPackage(conversions: $"[ {conversion} ]"));
+        Grant(P.Hand);
+        await SetIntegrationAsync(false);
+        var p = await PlanAsync(10);
+        (await SetGotAsync(p, 6)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await SetIntegrationAsync(true);
+        Row().Status.Should().Be(IntegrationStatus.Active, Row().Reason);
+        return p;
+    }
+
+    [Fact]
+    public async Task Fulfills_RemainingDeductsBaseline()   // T-A11 前段
+    {
+        var p = await BaselineSixAsync(P.ConversionJson());
+        var line = await ConversionLineAsync(p);
+        line.GetProperty("remaining").GetDecimal().Should().Be(4);
+        line.GetProperty("maxQuantity").GetDecimal().Should().Be(4);
+        (await ConvertAsync(p, 5)).IsSuccessStatusCode.Should().BeFalse();
+        var ok = await ConvertAsync(p, 4);
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Fulfills_Tolerance_MaxUsesPercent()   // T-A11 比例
+    {
+        var p = await BaselineSixAsync(P.ConversionJson(tolerance: 5));
+        var line = await ConversionLineAsync(p);
+        line.GetProperty("remaining").GetDecimal().Should().Be(4);
+        line.GetProperty("maxQuantity").GetDecimal().Should().Be(4.5m);
+    }
+
+    [Fact]
+    public async Task NoFulfills_RemainingIgnoresBaseline()   // T-A11 沒有 fulfills
+    {
+        var p = await BaselineSixAsync(P.ConversionJson(fulfills: null));
+        (await ConversionLineAsync(p)).GetProperty("remaining").GetDecimal().Should().Be(10);
+    }
+
+    [Fact]
+    public async Task Fulfills_BaselineRaisedOverDraft_Conflict()   // T-A11 草稿 10 存在時改基準量
+    {
+        await SetupAsync(partner: P.PartnerPackage(conversions: $"[ {P.ConversionJson()} ]"));
+        Grant(P.Hand);
+        var p = await PlanAsync(10);
+        (await ConvertAsync(p, 10)).StatusCode.Should().Be(HttpStatusCode.Created);   // 草稿，不計入 got（只算 posted）
+        await SetIntegrationAsync(false);
+        var res = await SetGotAsync(p, 6);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());   // 佔量 16 > 10
+    }
+
+    [Fact]
+    public async Task Fulfills_PackageValidation()   // D-F1
+    {
+        (await RejectedAsync(P.PartnerPackage(conversions: $"[ {P.ConversionJson(fulfills: $"{P.Owner}/plan.no")} ]")))
+            .Should().Contain("lines.fulfills");
+        (await RejectedAsync(P.PartnerPackage(formatVersion: 14, conversions: $"[ {P.ConversionJson()} ]"))).Should().Contain("15");
+    }
+
+    [Fact]
+    public async Task Fulfills_PartnerFieldWithoutTraceTotal_Blocked()   // D-F2
+    {
+        await SetupAsync(partner: P.PartnerPackage(conversions: $"[ {P.ConversionJson(fulfills: $"{P.Owner}/plan-line.qty")} ]"));
+        Row().Status.Should().Be(IntegrationStatus.Blocked);
+        Row().Reason.Should().Contain("不是可扣量的履約欄位");
     }
 }

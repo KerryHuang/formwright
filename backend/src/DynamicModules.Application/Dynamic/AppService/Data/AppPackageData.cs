@@ -152,10 +152,11 @@ public record AppConversionSet(string To, string Option);
 /// <summary>
 /// Where 是格式 13 的明細條件（pb1 D-09）；沒有時保持 null，舊格式匯出不多出 where。
 /// TolerancePercent 是格式 14 的允許超轉比例（%）；只在建立轉換時套用，比例大於 0 才匯出（超轉容許設計 D-08、D-11）。
+/// Fulfills 是格式 15 的扣量履約欄位（來源明細上宣告了 traceTotal 的欄位，s2e §4.5）；有值才匯出。
 /// </summary>
 public record AppConversionLines(
     string SourceModule, string TargetModule, string SourceLineField, AppCopy Quantity, List<AppCopy> Copy, AppConversionWhere? Where = null,
-    decimal? TolerancePercent = null)
+    decimal? TolerancePercent = null, string? Fulfills = null)
 {
     public List<AppCopy> Copy { get; init; } = Copy ?? [];
 }

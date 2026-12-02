@@ -15,7 +15,8 @@ public record GetRecordConversionsRequest(long RecordId) : IRequest<ServiceResul
 /// <summary>這張來源記錄可以做的轉換（只列啟用中的定義）、每個來源明細列的已轉量與剩餘量，以及已轉出的目標單據。</summary>
 public class GetRecordConversionsHandler(
     IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ConversionLedger ledger,
-    ConversionValidator validator, ConversionLineFilter filter, IntegrationConversionGate integrationGate)
+    ConversionValidator validator, ConversionLineFilter filter, IntegrationConversionGate integrationGate,
+    TraceService.FulfillsOffset fulfills)
     : IRequestHandler<GetRecordConversionsRequest, ServiceResult>
 {
     public const string TargetAddDenied = "沒有目標模組的新增權限";
@@ -82,6 +83,10 @@ public class GetRecordConversionsHandler(
         var converted = await ledger.ConvertedAsync(conversion, target, targetLine, sourceRecord.Id, ct);
         var parentField = ModuleRelations.DetailFieldOf(sourceLine)!;
         var rows = (await records.ListByRefAsync(parentField.Id, sourceRecord.Id.ToString(), ct)).OrderBy(r => r.Id);
+        // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源；依賴失效時不列明細（fail closed，送出時回 409）
+        var (offsets, broken) = await fulfills.CurrentAsync(conversion, rows.Select(r => r.Id).ToList(), ct);
+        if (broken is not null) return (null, true);
+        foreach (var (id, qty) in offsets ?? []) converted[id] = converted.GetValueOrDefault(id) + qty;
         var list = new List<ConversionLineStatus>();
         foreach (var row in rows)
         {
