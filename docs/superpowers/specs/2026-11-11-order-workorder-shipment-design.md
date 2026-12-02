@@ -228,7 +228,7 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 **上下限（都比較寫入後的值）：**
 
 - **`max`：** 寫入後 `F ≤ 上限`，上限＝ `max.field` 的值 ×（1＋p／100）。p 取宣告 `fulfills` 指向本欄位的轉換（含停用、整合暫停的）的允許超轉比例；有多條轉換都宣告時取其中最大值；沒有宣告 `fulfills` 的轉換不算，就算它也轉到同一種目標（例：客戶自建第二條「訂單轉出貨單」但沒宣告 `fulfills`，它的比例不放寬上限）；一條都沒有時 p ＝ 0（§4.5、§10.2 B-5）。在 `F` 增加（含基準量增加）或上限減少時檢查。例：只開銷售，訂購 10、人工已出貨 6，把訂購量改成 5 → 409。
-- **`min`（越界才擋，§10.3 T-19）：** 只在「寫入前 `F` ≥ 寫入前下限，而且寫入後 `F` < 寫入後下限」時擋。寫入前已經低於下限的列，再減少也放行；下限欄位增加讓它低於下限也放行（先從庫存出貨、工令後完工時，已出貨量大於已完工量是合法的中間狀態）。這和 pb1 D-06「變糟才擋」同一個精神：不讓合法的中間狀態永遠沖不掉。例：工令完工 10、出貨 10 後沖銷報工 → `producedQty` 10 → 0，寫入前 10 ≥ 10、寫入後 0 < 10 → 409（情境 3）。例：先從庫存出貨 10，該列工令只完工 3，沖銷一筆打錯的報工 1 → `producedQty` 3 → 2，寫入前已低於下限 → 放行。
+- **`min`（越界才擋，§10.3 T-19）：** 只在「`F` 減少（寫入後 `F` < 寫入前 `F`），而且寫入前 `F` ≥ 寫入前下限、寫入後 `F` < 寫入後下限」時擋（2026-12-02 依實作與審查改寫：少了「`F` 減少」，下面「下限欄位增加放行」的例子會被擋）。寫入前已經低於下限的列，再減少也放行；下限欄位增加讓它低於下限也放行（先從庫存出貨、工令後完工時，已出貨量大於已完工量是合法的中間狀態）。這和 pb1 D-06「變糟才擋」同一個精神：不讓合法的中間狀態永遠沖不掉。例：工令完工 10、出貨 10 後沖銷報工 → `producedQty` 10 → 0，寫入前 10 ≥ 10、寫入後 0 < 10 → 409（情境 3）。例：先從庫存出貨 10，該列工令只完工 3，沖銷一筆打錯的報工 1 → `producedQty` 3 → 2，寫入前已低於下限 → 放行。
 - 上下限欄位本身是另一個履約欄位時，它的前後值同樣由快照算。
 - **訊息依讀者權限組成：** 讀者能讀該訂單（表頭 Read、資料範圍）時，回 `TraceTotalOverMax`「超過上限：{0} 第 {1} 列的{2}會是 {3}，上限 {4}」或 `TraceTotalBelowMin`「低於下限：{0} 第 {1} 列的{2}會是 {3}，不能低於{4} {5}」；單據標題、欄位名稱、數字各自依讀者的欄位可見性決定，任一項看不到就改用 `TraceTotalBoundHidden`「超過來源單據明細的上下限（你無權檢視該單據）」，不帶標題與數量（同 pb1 D-08 的 fail closed 做法）。
 
@@ -362,8 +362,8 @@ s2e-a 把 `CurrentFormatVersion` 從 14 提高到 **15**；s2e-b 再提高到 **
 | 位置 | 新鍵 | 用途 | 版本 |
 |---|---|---|---|
 | `workflows[].states[]` | `locksDownstream: true` | 上游唯讀守衛的鎖定狀態（§4.7） | 15 |
-| 參照欄位 `config`（`relation: "lineTrace"`） | `linePick: { headerGuard?, where?, pickerFields? }` | 可手選的明細追溯（§4.3） | 15 |
-| 參照欄位 `config`（有 `linePick`） | `derive: [{ from, to }]` | 由追溯列推得並鎖住（§4.3） | 15 |
+| 參照欄位 `config`（`relation: "lineTrace"`） | `linePick: { headerGuard?, where?, pickerFields? }` | 可手選的明細追溯（§4.3）；只收在整合新增的欄位（`integrations[].fields[].config`），積木包模組自己的欄位不收（s2e-a 實作範圍，審查建議 8 回寫） | 15 |
+| 參照欄位 `config`（有 `linePick`） | `derive: [{ from, to }]` | 由追溯列推得並鎖住（§4.3）；收的位置同 `linePick` | 15 |
 | 欄位 `config` | `traceTotal: { manual?, max?, min?, accepts[] }` | 履約欄位（§4.4） | 15 |
 | `integrations[]` | `traceTotals[]: { target, module, trace, sum, states? }` | 整合宣告履約來源（§4.4） | 15 |
 | `conversions[].lines`、`integrations[].conversions[].lines` | `fulfills` | 剩餘量扣基準量與其他來源（§4.5） | 15 |
@@ -430,7 +430,7 @@ s2e-b 預定的鍵（版本 16，開工時定案）：事件 `eachWhere`、`set[
 | `TraceTotalOverMax` | 409 | 超過上限：{0} 第 {1} 列的{2}會是 {3}，上限 {4} |
 | `TraceTotalBelowMin` | 409 | 低於下限：{0} 第 {1} 列的{2}會是 {3}，不能低於{4} {5} |
 | `TraceTotalBoundHidden` | 409 | 超過來源單據明細的上下限（你無權檢視該單據） |
-| `TraceTotalDependencyBroken` | 409 | 履約計算的設定已失效（{0}），請聯絡管理者 |
+| `TraceTotalDependencyBroken` | 409 | 履約計算的設定已失效（{0}），請聯絡管理者；{0} 是 `TraceTotalBrokenField`「欄位「{名稱}」」、`TraceTotalBrokenStates`「「{模組}」的狀態」或 `TraceTotalBrokenMissing`「已刪除的模組或欄位」，不寫內部 Id（審查建議 7） |
 | `TraceTotalDesignerLocked` | 400 | 履約計算由積木包定義，不能在設計器修改 |
 | `FieldUsedByTraceTotal` | 400 | 此欄位被履約計算引用，不能停用、刪除或變更型別、位數與計算設定 |
 | `WorkflowUsedByTraceTotal` | 400 | 這個狀態流程被履約計算引用，不能做會改變計入範圍的變更 |
@@ -452,7 +452,6 @@ s2e-b 預定的鍵（版本 16，開工時定案）：事件 `eachWhere`、`set[
 | `TraceListItem` | 一筆（模組、標題、狀態都可見） | {0} {1}（{2}） | {0} {1} ({2}) | {0} {1} ({2}) | {0} {1} ({2}) |
 | `TraceListItemNoState` | 狀態看不到 | {0} {1} | {0} {1} | {0} {1} | {0} {1} |
 | `TraceListItemNoTitle` | 標題看不到 | {0}（{2}） | {0} ({2}) | {0} ({2}) | {0} ({2}) |
-| `TraceListSeparator` | 筆與筆之間 | 、 | `, ` | `, ` | `, ` |
 | `StateLockActionDeleteReopen` | 刪最後一條有效重開轉移 | 刪除最後一條重開轉移 | delete the last reopen transition | ลบการเปลี่ยนสถานะเปิดใหม่รายการสุดท้าย | xóa chuyển trạng thái mở lại cuối cùng |
 | `StateLockActionRetargetReopen` | 重開轉移的目的改成唯讀、取消類或有旗標 | 把重開轉移改到唯讀、取消類或鎖定下游的狀態 | point the reopen transition to a read-only, cancelled or locking state | เปลี่ยนปลายทางของการเปิดใหม่ไปยังสถานะอ่านอย่างเดียว ยกเลิก หรือล็อกเอกสารปลายทาง | chuyển đích mở lại sang trạng thái chỉ đọc, hủy hoặc khóa chứng từ sau |
 | `StateLockActionClearFlag` | 清除旗標 | 取消「鎖定下游」 | turn off "Lock downstream" | ปิด "ล็อกเอกสารปลายทาง" | tắt "Khóa chứng từ sau" |
@@ -462,7 +461,7 @@ s2e-b 預定的鍵（版本 16，開工時定案）：事件 `eachWhere`、`set[
 | `StateLockActionChangeStateField` | 換狀態欄位 | 更換狀態欄位 | change the status field | เปลี่ยนฟิลด์สถานะ | đổi trường trạng thái |
 | `StateLockActionAddRule` | 新增規則 2 的規則或檢查 | 新增會讓重開失效的規則或檢查 | add a rule or check that blocks reopening | เพิ่มกฎหรือการตรวจสอบที่ทำให้เปิดใหม่ไม่ได้ | thêm quy tắc hoặc kiểm tra khiến không mở lại được |
 
-{0} 模組名稱、{1} 單據標題、{2} 目前狀態名稱。模組名稱一定輸出（操作者已通過模組 Read 才會列出）；標題與狀態都看不到時只輸出模組名稱。超過 20 筆時最後接 `TraceListMore`，不可讀的另接 `TraceDownstreamHidden`／`TraceUpstreamHidden`，片段之間用 `TraceListSeparator`。
+{0} 模組名稱、{1} 單據標題、{2} 目前狀態名稱。模組名稱一定輸出（操作者已通過模組 Read 才會列出）；標題與狀態都看不到時只輸出模組名稱。超過 20 筆時最後接 `TraceListMore`，不可讀的另接 `TraceDownstreamHidden`／`TraceUpstreamHidden`，片段之間用既有的 `ListSeparator`（內容相同，不另加鍵；審查建議 9 回寫）。
 
 `DeleteBlockerKind` 新增 `TraceTotalSource`（欄位或模組被履約來源引用）、`LineTraceDerive`（欄位被 `derive` 引用）；前端刪除阻擋清單補兩種的顯示文字（`shared/i18n/<code>/ui.json`）。
 
@@ -731,7 +730,7 @@ s2e 不產生傳票：完工入庫、出貨都是庫存異動（資料模型 §3
 
 以下是 2026-12-01 改寫後審查（§12.7）的技術裁決：
 
-19. **T-19 `min` 越界才擋**：寫入前 ≥ 下限、寫入後 < 下限才 409；已低於下限的列再減少放行。和 pb1 D-06「變糟才擋」同一個精神。理由：先出貨後完工是合法的中間狀態，照原寫法「減少且寫入後低於下限就擋」，一筆打錯的報工會永遠沖不掉（§4.4）。否決：維持原寫法；列給使用者決定（不是使用者感覺得到的取捨，只有「沖得掉」與「沖不掉」，後者是錯誤）。
+19. **T-19 `min` 越界才擋**：`F` 減少，而且寫入前 ≥ 下限、寫入後 < 下限才 409（下限欄位增加不擋）；已低於下限的列再減少放行。和 pb1 D-06「變糟才擋」同一個精神。理由：先出貨後完工是合法的中間狀態，照原寫法「減少且寫入後低於下限就擋」，一筆打錯的報工會永遠沖不掉（§4.4）。否決：維持原寫法；列給使用者決定（不是使用者感覺得到的取捨，只有「沖得掉」與「沖不掉」，後者是錯誤）。
 20. **T-20 `fulfills` 的契約（D-F1～D-F5）**：套件驗證要求恰好一條同整合的來源對上這條轉換的目標模組與追溯欄位；夥伴欄位在調和時驗證、不符 `Blocked`；設計器不可設定或清除（清掉會重複扣量，屬資料完整性）；整合轉換的 `fulfills` 進調和比對（與 `tolerancePercent` 不同：比例屬於客戶，`fulfills` 不是）；有值才匯出（§4.5）。
 21. **T-21 基準量的寫入路徑與階段關係**：處理器只豁免履約欄位的 `Config.ReadOnly`，把輸入記進請求範圍的 `TraceTotalInputs`；與保存值相等不算輸入；基準量與來源合計的前後值集中在請求範圍的 `TraceTotalSnapshot`，兩個 Order 9 階段都向它取值。否決：把 `TraceTotalStage` 改成 Order 8.5 之類的新層（`Order` 是整數，要重編全部階段）；靠 DI 註冊順序（脆弱、測試抓不到）（§4.4）。
 22. **T-22 來源列的增刪**：目標欄位、模組或目標擁有者刪除時同一交易刪來源列與基準量；來源列增刪時同一交易整批重算，只寫回不擋上下限；基準量明細列軟刪時保留（§4.4）。
