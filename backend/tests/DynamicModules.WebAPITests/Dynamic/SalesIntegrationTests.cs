@@ -34,6 +34,32 @@ public class SalesIntegrationTests : IDisposable
         return (customer, await _rig.OpportunityAsync("晨曦機械 產線擴充", customer, stage));
     }
 
+    private async Task<HttpResponseMessage> DeleteAsync(long id) =>
+        await Admin.DeleteAsync($"{Base}/records/{id}?rowVersion={(await _rig.GetAsync(id)).GetProperty("rowVersion").GetString()}");
+
+    [Fact]
+    public async Task DeleteUpstreamWithDownstream_ConflictListsDownstream_ThenAllowed()   // s2e T-S13
+    {
+        var (_, opp) = await CrmAndSalesAsync();
+        var quote = await R.OkAsync(await Admin.PostAsJsonAsync(R.ConvertUrl(opp, R.OppToQuote), new { }));
+        var blocked = await DeleteAsync(opp);
+        var body = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("還有下游單據").And.Contain(quote.GetProperty("title").GetString()!);
+        (await DeleteAsync(R.Id(quote))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DeleteAsync(opp)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var (approved, line) = await _rig.ApprovedQuoteAsync(await _rig.A100Async(), 5);
+        var order = await _rig.QuoteToOrderAsync(approved, line, 5);
+        // 已轉出訂單的報價一定是已核准（唯讀狀態、沒有出口）：既有的唯讀刪除守衛先擋，追溯守衛走不到；訂單刪了也一樣不能刪（設計 T-S13 依實作改寫）
+        blocked = await DeleteAsync(approved);
+        body = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("此狀態的單據不可刪除");
+        (await DeleteAsync(R.Id(order))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DeleteAsync(approved)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
     [Fact]
     public async Task OpportunityToQuote_FromProposal_CreatesDraftQuote()
     {

@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Dynamic.TraceTotalRig;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -98,6 +100,50 @@ public class TraceTotalTests : IClassFixture<TestApp>
         body.Should().Contain("不能小於下游單據已記的 2");
         await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 3))));
         _rig.Baseline(t.Lines[0], r.GotId).Should().Be(1);
+    }
+
+    private static List<string> ManualOf(JsonElement record, TraceTotalRig.Rig r) =>
+        record.GetProperty("details").GetProperty(r.TgtLine)[0].GetProperty("manualTraceFields").EnumerateArray().Select(x => x.GetString()!).ToList();
+
+    [Fact]
+    public async Task Manual_HeaderReadOnlyOrFieldNotEditable_InputNotRecorded()   // T-A7(6)
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        ManualOf(await _rig.GetAsync(t.Id), r).Should().Equal(r.Got);
+        await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtStatus, $"opt_{r.Closed}")));
+        // 表頭在唯讀狀態：明細整個不能送（既有的 WorkflowLockedDetails，設計 §4.4 依實作改寫），基準量不變、沒有可人工改的格子
+        (await StatusBodyAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 6))), HttpStatusCode.BadRequest))
+            .Should().Contain("此狀態的單據不可修改明細");
+        _rig.Baseline(t.Lines[0], r.GotId).Should().BeNull();
+        ManualOf(await _rig.GetAsync(t.Id), r).Should().BeEmpty();
+
+        // 欄位對操作者不可編輯（受限欄位，一般業務看不到）：輸入照唯讀規則忽略、不報錯
+        await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtStatus, $"opt_{r.Open}")));
+        _rig.Db(db => db.Set<Field>().Single(x => x.Id == r.GotId).VisibilityRestricted = true);
+        var sales = _rig.App.AsUser("sales01");
+        ManualOf(await JsonOf(await sales.GetAsync($"{Base}/records/{t.Id}")), r).Should().BeEmpty();
+        await OkAsync(await _rig.SetLinesAsAsync(sales, t.Id, r.TgtLine, (t.Lines[0], V(r.Got, 6))));
+        _rig.Baseline(t.Lines[0], r.GotId).Should().BeNull();
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got) ?? 0).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task StateSource_WithoutWorkflow_AddingOneRejected()   // T-A9(2)：來源模組原本沒有狀態機時新增
+    {
+        var r = await _rig.SetupAsync();
+        var status = await AddField(_rig.Admin, r.Job, "enum");
+        async Task<long> Option(string label) => (await JsonOf(await _rig.Admin.PostAsJsonAsync($"{Base}/fields/{status.Id}/options",
+            new { label = new Dictionary<string, string> { ["zh-TW"] = label }, color = (string?)null }))).GetProperty("id").GetInt64();
+        var a = await Option("進行");
+        var b = await Option("作廢");
+        var res = await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{r.Job}/workflow", new
+        {
+            statusFieldId = status.Id, initialOptionId = a,
+            states = new object[] { new { optionId = a }, new { optionId = b, readOnly = true, cancelled = true } },
+            transitions = new object[] { new { from = a, to = b, groupIds = Array.Empty<long>() } }
+        });
+        (await StatusBodyAsync(res, HttpStatusCode.BadRequest)).Should().Contain("履約計算引用");
     }
 
     [Fact]

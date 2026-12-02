@@ -203,14 +203,17 @@ public sealed class TraceTotalRig(TestApp app)
     }
 
     /// <summary>改明細列：(列 Id, 值) 或刪列（values 為 null）。</summary>
-    public async Task<HttpResponseMessage> SetLinesAsync(long headerId, string lineModule, params (long Id, Dictionary<string, object?>? Values)[] changes)
+    public Task<HttpResponseMessage> SetLinesAsync(long headerId, string lineModule, params (long Id, Dictionary<string, object?>? Values)[] changes) =>
+        SetLinesAsAsync(Admin, headerId, lineModule, changes);
+
+    public async Task<HttpResponseMessage> SetLinesAsAsync(HttpClient client, long headerId, string lineModule, params (long Id, Dictionary<string, object?>? Values)[] changes)
     {
-        var record = await GetAsync(headerId);
+        var record = await JsonOf(await client.GetAsync($"{Base}/records/{headerId}"));
         var existing = record.GetProperty("details").GetProperty(lineModule).EnumerateArray().ToDictionary(x => x.GetProperty("id").GetInt64());
         var rows = changes.Select(ch => ch.Values is null
             ? (object)new { id = ch.Id, rowVersion = Rv(existing[ch.Id]), _delete = true }
             : new { id = ch.Id, rowVersion = Rv(existing[ch.Id]), values = ch.Values }).ToArray();
-        return await Admin.PutAsJsonAsync($"{Base}/records/{headerId}",
+        return await client.PutAsJsonAsync($"{Base}/records/{headerId}",
             new { values = new { }, rowVersion = Rv(record), details = new Dictionary<string, object[]> { [lineModule] = rows } });
     }
 

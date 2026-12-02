@@ -23,8 +23,8 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public class TraceTotalPackageTests : IDisposable
 {
     private const string Apps = Base + "/apps";
-    private readonly TestApp _app = new();
-    private readonly HttpClient _admin;
+    private TestApp _app = new();
+    private HttpClient _admin;
 
     public TraceTotalPackageTests() => _admin = _app.AsUser();
 
@@ -508,6 +508,123 @@ public class TraceTotalPackageTests : IDisposable
         (await SetPlanStatusAsync(p.Id, "open")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await DeleteRecordAsync(created.GetProperty("id").GetInt64())).StatusCode.Should().Be(HttpStatusCode.OK);
         (await SavedAsync(p, "made") ?? 0).Should().Be(0);
+    }
+
+    // ---- T-A7(7)：兩個 Order 9 階段對調 DI 註冊順序，結果相同 ----
+
+    /// <summary>換一個把轉換數量階段與履約階段的 <see cref="DynamicModules.Application.Common.Behaviors.IWriteStage"/> 註冊順序對調的主機。</summary>
+    private void SwapOrderNineStages()
+    {
+        _app.Dispose();
+        _app = new TestApp
+        {
+            ExtraServices = s =>
+            {
+                int StageAfter(Type concrete) => s.ToList().FindIndex(d => d.ServiceType == concrete) + 1;
+                var conv = StageAfter(typeof(DynamicModules.Application.Dynamic.ConversionService.ConversionQuantityStage));
+                var tt = StageAfter(typeof(DynamicModules.Application.Dynamic.TraceService.TraceTotalStage));
+                s[conv].ServiceType.Should().Be(typeof(DynamicModules.Application.Common.Behaviors.IWriteStage));
+                s[tt].ServiceType.Should().Be(typeof(DynamicModules.Application.Common.Behaviors.IWriteStage));
+                (s[conv], s[tt]) = (s[tt], s[conv]);
+            }
+        };
+        _admin = _app.AsUser();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fulfills_BaselineAndConversionCheck_IndependentOfStageOrder(bool swapped)   // T-A7(7)
+    {
+        if (swapped) SwapOrderNineStages();
+        await SetupAsync(partner: P.PartnerPackage(conversions: $"[ {P.ConversionJson()} ]"));
+        var p = await PlanAsync(10);
+        (await ConvertAsync(p, 4)).StatusCode.Should().Be(HttpStatusCode.Created);   // 草稿 4，不計入 got
+        await SetIntegrationAsync(false);
+        // 同一請求記基準量：佔量 4 + 6 = 10 放行；再改成 7 → 佔量 11 > 10（轉換數量階段要讀到履約階段同一份基準量後值）
+        (await SetGotAsync(p, 6)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await SetGotAsync(p, 7);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await SavedAsync(p, "got")).Should().Be(6);
+    }
+
+    // ---- T-A11 補：其他來源合計增加、多條轉換的比例 ----
+
+    private const string Integration2 = "fromPlan2";
+
+    /// <summary>來源積木包多一個整合 fromPlan2：作業的第二個可手選追溯 planLine2，作業金額經它計入 got（不經轉換的「其他來源」）。</summary>
+    private static string PartnerWithSecondSource(string conversions)
+    {
+        var node = JsonNode.Parse(P.PartnerPackage(conversions: conversions))!;
+        node["integrations"]!.AsArray().Add(JsonNode.Parse($$"""
+            { "code": "{{Integration2}}", "name": { "zh-TW": "委託單履約（作業）" },
+              "with": [ { "id": "{{P.Owner}}", "modules": ["plan", "plan-line"] } ],
+              "fields": [ { "module": "task", "block": "main", "code": "planLine2", "type": "reference", "label": { "zh-TW": "planLine2" },
+                  "config": { "relation": "lineTrace", "refTarget": { "kind": "module", "app": "{{P.Owner}}", "key": "plan-line" },
+                              "linePick": { "headerGuard": { "field": "{{P.Owner}}/plan.status", "in": ["open"] } } } } ],
+              "traceTotals": [ { "target": "{{P.Owner}}/plan-line.got", "module": "task", "trace": "task.planLine2", "sum": "task.amount" } ] }
+            """));
+        return node.ToJsonString();
+    }
+
+    [Fact]
+    public async Task Fulfills_OtherSourceIncreaseOverDraft_Conflict()   // T-A11 觸發條件「其他來源合計增加」
+    {
+        var accepts = $$"""[ { "app": "{{P.Partner}}", "integration": "{{P.Integration}}" }, { "app": "{{P.Partner}}", "integration": "{{Integration2}}" } ]""";
+        await SetupAsync(owner: P.OwnerPackage(accepts: accepts), partner: PartnerWithSecondSource($"[ {P.ConversionJson()} ]"));
+        (await _admin.PutAsJsonAsync($"{Apps}/{P.Partner}/integrations/{Integration2}", new { enabled = true })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var p = await PlanAsync(10);
+        (await ConvertAsync(p, 10)).StatusCode.Should().Be(HttpStatusCode.Created);   // 草稿 10
+        var f = await FieldsByLabel(_admin, P.Task);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{P.Task}/records", new
+        {
+            values = new Dictionary<string, object> { [f["no"]] = "T-2", [f["planLine2"]] = p.Line, [f["amount"]] = 1 }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());   // 佔量 11 > 10
+        (await SavedAsync(p, "got") ?? 0).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.OK)]          // 5% 與 10% 都宣告 → 上限 11
+    [InlineData(false, HttpStatusCode.Conflict)]   // 只有 5% 宣告 → 上限 10.5
+    public async Task Fulfills_TwoConversions_MaxUsesLargestDeclaredPercent(bool tenDeclares, HttpStatusCode expected)   // T-A11 兩條轉換
+    {
+        var five = P.ConversionJson(tolerance: 5);
+        var ten = P.ConversionJson(fulfills: tenDeclares ? $"{P.Owner}/plan-line.got" : null, tolerance: 10).Replace(P.Conversion, P.Conversion + "-b");
+        await SetupAsync(partner: P.PartnerPackage(conversions: $"[ {five}, {ten} ]"));
+        var p = await PlanAsync(10);
+        // 兩條轉換共用同一份已轉量，5% 那條的超轉檢查會先擋住 > 10.5 的轉出；夾具先轉 10、再直接改庫成 11，過帳時只剩履約上限在檢查
+        var converted = await _admin.PostAsJsonAsync($"{Base}/records/{p.Id}/conversions/{P.Conversion}-b/convert",
+            new { lines = new[] { new { sourceLineId = p.Line, quantity = 10 } } });
+        converted.StatusCode.Should().Be(HttpStatusCode.Created, await converted.Content.ReadAsStringAsync());
+        var qtyKey = (await FieldsByLabel(_admin, P.HandLine))["qty"];
+        Db(db =>
+        {
+            foreach (var r in db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => r.ValuesJson.Contains(qtyKey)).ToList())
+                r.ValuesJson = r.ValuesJson.Replace($"\"{qtyKey}\":10", $"\"{qtyKey}\":11");
+            return 0;
+        });
+        var res = await SetHandStatusAsync((await JsonOf(converted)).GetProperty("id").GetInt64(), "posted");
+        res.StatusCode.Should().Be(expected, await res.Content.ReadAsStringAsync());
+        (await SavedAsync(p, "got") ?? 0).Should().Be(expected == HttpStatusCode.OK ? 11 : 0);
+    }
+
+    // ---- T-A13(6)：升級預覽把有受保護資料時的旗標變更歸「會影響既有資料」----
+
+    [Fact]
+    public async Task Upgrade_ClearingLockFlagWithProtectedData_NotApplicable()   // T-A13(6)
+    {
+        await SetupAsync();
+        var p = await PlanAsync(10);
+        await HandAsync(p.Line, 4);
+        (await SetPlanStatusAsync(p.Id, "done")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var newer = P.OwnerPackage(version: "1.1.0").Replace("\"readOnly\": true, \"locksDownstream\": true", "\"readOnly\": true");
+        (await ImportAsync(newer)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await _admin.PostAsJsonAsync($"{Apps}/{P.Owner}/upgrade/preview", new { });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var item = (await JsonOf(res)).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == "state:plan.done");
+        item.GetProperty("applicable").GetBoolean().Should().BeFalse(item.ToString());
+        item.GetProperty("reason").GetString().Should().Be("stateLockProtected");
     }
 
     [Fact]

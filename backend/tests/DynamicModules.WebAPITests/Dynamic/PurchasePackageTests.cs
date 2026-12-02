@@ -168,6 +168,34 @@ public class PurchasePackageTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelPo_WithLiveReceipt_ConflictListsReceipt_ThenAllowed()   // s2e T-S12
+    {
+        var (rig, po, rows, _, _) = await ConfirmedPoAsync();
+        var url = $"{Base}/records/{Id(po)}/conversions";
+        async Task<decimal> RemainingAsync() => (await JsonOf(await _admin.GetAsync(url))).EnumerateArray()
+            .Single(c => c.GetProperty("key").GetString() == Conversion).GetProperty("lines").EnumerateArray()
+            .Single(l => l.GetProperty("lineId").GetInt64() == Id(rows[0])).GetProperty("remaining").GetDecimal();
+        var r = await rig.F("receipt");
+        var receipt = await PostOk(_admin, $"{url}/{Conversion}/convert", new
+        {
+            values = new Dictionary<string, object> { [r["入庫倉"]] = await rig.WarehouseAsync("WH-A", "主倉") },
+            lines = new[] { new { sourceLineId = Id(rows[0]), quantity = 4 } }
+        });
+        (await RemainingAsync()).Should().Be(6m);
+
+        var note = new Dictionary<string, object> { [(await rig.F("po"))["備註"]] = "供應商停產" };   // 取消要填備註
+        var blocked = await rig.TransitionAsync(_admin, await rig.GetAsync(Id(po)), "po", "已取消", note);
+        var body = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("還有下游單據，請先取消").And.Contain(receipt.GetProperty("title").GetString()!);
+
+        await rig.TransitionOk(_admin, await rig.GetAsync(Id(receipt)), "receipt", "已取消");
+        (await RemainingAsync()).Should().Be(10m);
+        var cancelled = await rig.TransitionAsync(_admin, await rig.GetAsync(Id(po)), "po", "已取消", note);
+        cancelled.StatusCode.Should().Be(HttpStatusCode.OK, await cancelled.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task PoToReceipt_SupplierNoLongerASupplier_RejectedAndSaysWhy()
     {
         // #178 RGB-04：供應商是必填，守衛不符時留白後整個轉換擋下，同一個欄位先說明為什麼是空的

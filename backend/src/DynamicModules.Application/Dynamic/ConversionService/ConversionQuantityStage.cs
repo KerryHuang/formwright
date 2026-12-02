@@ -49,6 +49,9 @@ public class ConversionQuantityStage(
             var lines = conversion.Definition.Lines;
             var touched = touchedKeys.ContainsKey(conversion.TargetModuleId)
                           || (lines is not null && (keys.Contains(lines.TargetModuleKey) || keys.Contains(lines.SourceModuleKey)));
+            // fulfills（s2e §4.5）：本次只寫了該履約欄位的其他來源（另一個積木包的來源記錄）時，轉換的模組都沒碰到，仍要檢查
+            if (!touched && lines is { FulfillsFieldId: not null } && await modules.GetByKeyAsync(lines.SourceModuleKey, includeChildren: false, ct) is { } source)
+                touched = (await fulfills.GrownAsync(conversion, source.Id, ct)).Any();
             if (!touched) continue;
             if (!flushed)
             {
