@@ -35,16 +35,18 @@ function fieldText(x: RecordHistoryEntry) {
   return `${name}${x.detail.title ? ` › ${x.detail.title}` : ''}：${label}`;
 }
 
-/** 系統寫入的來由與觸發的單據（s2e §4.9）；一般寫入回空字串。 */
-function causeText(x: RecordHistoryEntry) {
-  if (!x.cause) return '';
-  const cause = t(`dynamic.history.cause.${x.cause}`);
-  if (!x.trigger) return cause;
-  const by = x.trigger.readable
-    ? `${resolveI18n(x.trigger.moduleName, locale.value)}${x.trigger.title ? ` ${x.trigger.title}` : ''}`
-    : t('dynamic.history.triggerHidden');
-  return t('dynamic.history.causeBy', { cause, by });
+/** 系統寫入的來由文字（s2e §4.9）；觸發單據另由 triggerText／triggerLink 呈現。 */
+const causeLabel = (x: RecordHistoryEntry) => t(`dynamic.history.cause.${x.cause}`);
+
+/** 觸發的單據：可讀時寫模組名稱與標題，不可讀時遮蔽。 */
+function triggerText(x: RecordHistoryEntry) {
+  if (!x.trigger?.readable) return t('dynamic.history.triggerHidden');
+  return `${resolveI18n(x.trigger.moduleName, locale.value)}${x.trigger.title ? ` ${x.trigger.title}` : ''}`;
 }
+
+/** 可讀且帶得出位置的觸發單據才給連結；遮蔽的不給（審查 8）。 */
+const triggerLink = (x: RecordHistoryEntry) => x.trigger?.readable && x.trigger.moduleKey && x.trigger.recordId
+  ? `/dynamic/${x.trigger.moduleKey}/${x.trigger.recordId}` : null;
 </script>
 
 <template>
@@ -69,7 +71,13 @@ function causeText(x: RecordHistoryEntry) {
           </q-td>
           <q-td v-if="row.operation === 'update'">
             {{ fieldText(row) }}
-            <div v-if="row.cause" class="text-caption text-muted" data-testid="history-cause">{{ causeText(row) }}</div>
+            <div v-if="row.cause" class="text-caption text-muted" style="overflow-wrap: anywhere; white-space: normal" data-testid="history-cause">
+              <template v-if="!row.trigger">{{ causeLabel(row) }}</template>
+              <i18n-t v-else keypath="dynamic.history.causeBy" tag="span" scope="global">
+                <template #cause>{{ causeLabel(row) }}</template>
+                <template #by><router-link v-if="triggerLink(row)" :to="triggerLink(row)!" data-testid="history-trigger-link">{{ triggerText(row) }}</router-link><template v-else>{{ triggerText(row) }}</template></template>
+              </i18n-t>
+            </div>
           </q-td>
           <q-td v-else colspan="3">{{ fieldText(row) }}</q-td>
           <template v-if="row.operation === 'update'">
@@ -84,7 +92,13 @@ function causeText(x: RecordHistoryEntry) {
           <q-card flat bordered data-testid="history-row">
             <q-card-section class="q-py-sm" style="overflow-wrap: anywhere">
               <div class="text-weight-medium">{{ fieldText(row) }}</div>
-              <div v-if="row.cause" class="text-caption text-muted" data-testid="history-cause">{{ causeText(row) }}</div>
+              <div v-if="row.cause" class="text-caption text-muted" style="overflow-wrap: anywhere; white-space: normal" data-testid="history-cause">
+              <template v-if="!row.trigger">{{ causeLabel(row) }}</template>
+              <i18n-t v-else keypath="dynamic.history.causeBy" tag="span" scope="global">
+                <template #cause>{{ causeLabel(row) }}</template>
+                <template #by><router-link v-if="triggerLink(row)" :to="triggerLink(row)!" data-testid="history-trigger-link">{{ triggerText(row) }}</router-link><template v-else>{{ triggerText(row) }}</template></template>
+              </i18n-t>
+            </div>
               <template v-if="row.operation === 'update'">
                 <div><span class="text-muted">{{ t('dynamic.history.oldValue') }}：</span>{{ row.oldText }}</div>
                 <div><span class="text-muted">{{ t('dynamic.history.newValue') }}：</span>{{ row.newText }}</div>

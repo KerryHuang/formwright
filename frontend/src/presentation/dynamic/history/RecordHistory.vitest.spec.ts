@@ -1,5 +1,5 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
@@ -25,6 +25,7 @@ async function mountHistory() {
     global: {
       plugins: [[quasar.Quasar, { components: quasar, directives: quasar }], i18n,
         [VueQueryPlugin, { queryClient: client }]],
+      stubs: { RouterLink: RouterLinkStub },
     },
   });
   await flushPromises();
@@ -69,6 +70,21 @@ describe('RecordHistory', () => {
       '系統依數量自動轉移（觸發：另一張你無權檢視的單據）',
       '積木包重開時重算',
     ]);
+    // 可讀的觸發單據做成連結；無權檢視的只顯示遮蔽文字、不給連結（審查 8）
+    const links = w.findAllComponents(RouterLinkStub);
+    expect(links).toHaveLength(1);
+    expect(links[0]!.props('to')).toBe('/dynamic/shipment/9');
+    expect(links[0]!.text()).toBe('出貨單 SH-001');
+  });
+
+  it('wraps a long cause in the desktop table instead of scrolling sideways (審查 8)', async () => {
+    api.recordHistory.mockResolvedValue(paged([
+      entry({ id: 1, cause: 'autoTransition', trigger: { readable: true, moduleKey: 'shipment', moduleName: { 'zh-TW': '出貨單' }, recordId: 9, title: 'X'.repeat(200) } }),
+    ]));
+    const { w } = await mountHistory();
+    const cause = w.find('[data-testid="history-cause"]');
+    expect(cause.attributes('style') ?? '').toContain('overflow-wrap: anywhere');
+    expect(cause.attributes('style') ?? '').toContain('white-space: normal');
   });
 
   it('shows create and delete as sentences, not as field rows', async () => {
