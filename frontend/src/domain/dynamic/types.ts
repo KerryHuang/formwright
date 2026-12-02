@@ -300,6 +300,8 @@ export interface DynamicRecord {
   approvalGrant?: boolean;
   /** An open approval task shows rollups the plain schema leaves out: ask for the record-scoped schema. */
   approvalRollups?: boolean;
+  /** Detail rows only: fulfillment fields (traceTotal) the reader may type a baseline into right now (s2e §4.4). */
+  manualTraceFields?: string[] | null;
 }
 
 /** One detail row in a save body; omitted rows are left untouched by the server. */

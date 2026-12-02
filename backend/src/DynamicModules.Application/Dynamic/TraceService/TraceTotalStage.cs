@@ -82,7 +82,8 @@ public sealed class TraceTotalStage(
         var changed = false;
         foreach (var row in rows)
         {
-            var stored = ConversionLedger.NumberOf(values, row.Field.Key);
+            // 沒存過值視同 0：新列算出 0 時不寫，免得建立後列的 rowVersion 被靜默改掉、緊接的編輯撞版本
+            var stored = ConversionLedger.NumberOf(values, row.Field.Key) ?? 0;
             if (stored == row.After) continue;
             values[row.Field.Key] = JsonSerializer.SerializeToElement(row.After);
             changed = true;

@@ -19,7 +19,7 @@ public class Pb1PackagesTests
     [InlineData("design-case", 13, "1.0.0", new[] { "design-case.cancelled" })]
     [InlineData("sales", 15, "1.4.0", new[] { "order.cancelled" })]
     [InlineData("purchase", 13, "1.0.0", new[] { "po.cancelled" })]
-    [InlineData("inventory", 13, "2.0.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
+    [InlineData("inventory", 15, "2.1.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
     [InlineData("production", 15, "2.3.0", new[] { "workorder.cancelled" })]
     public void CancelledStates_AreFlagged(string id, int format, string version, string[] expected)
     {

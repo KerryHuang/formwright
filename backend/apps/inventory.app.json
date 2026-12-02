@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 13,
+  "formatVersion": 15,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -2145,6 +2145,17 @@
               ]
             }
           }
+        }
+      ],
+      "traceTotals": [
+        {
+          "target": "sales/order-line.deliveredQty",
+          "module": "shipment-line",
+          "trace": "shipment-line.sourceLine",
+          "sum": "shipment-line.qty",
+          "states": [
+            "shipped"
+          ]
         }
       ]
     }

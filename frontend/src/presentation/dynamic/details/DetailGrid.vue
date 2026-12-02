@@ -9,6 +9,7 @@ import type { DynamicRecord, LightItem, SchemaDetail, SchemaField } from 'src/do
 import { fieldTypeRegistry, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
+import type { RuleState } from 'src/domain/dynamic/rule-engine';
 import { isWritable } from 'src/presentation/dynamic/rule-state';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { clearRowChildren, newRowState, notifyParentCleared, rowRuleState, type DetailRowState } from './detail-rows';
@@ -37,6 +38,9 @@ const stateOf = (r: DetailRowState) => states.value.get(r.uid)!;
 const rowLocked = (r: DetailRowState) => props.readonly || stateOf(r).readOnlyAll;
 const lockedKeys = computed(() => lockedFillKeys(fields.value));
 const hiddenCell = (f: SchemaField, r: DetailRowState) => stateOf(r).hidden.has(f.id);
+/** A fulfillment cell the server opened for manual entry (manualTraceFields); rules can still lock the row or the cell. */
+const manualCell = (f: SchemaField, r: DetailRowState, state: RuleState) =>
+  !!r.manualTraceFields?.includes(f.key) && !state.readOnlyAll && !state.readOnly.has(f.id);
 
 /** Field key -> value -> title of references picked in this grid (the row's stored info only covers saved and filled values). */
 const pickedTitles = ref<Record<string, Record<string, string>>>({});
@@ -70,7 +74,7 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     label: '',
     // Per row (rules can require it); the column header marks only config.required.
     required: !props.readonly && state.required.has(f.id) && isWritable(f, state),
-    readonly: props.readonly || !isWritable(f, state) || lockedKeys.value.has(f.key),
+    readonly: props.readonly || (!manualCell(f, r, state) && (!isWritable(f, state) || lockedKeys.value.has(f.key))),
     ...(f.type === 'reference' && {
       reference: r.references?.[f.key], knownTitles: pickedTitles.value[f.key],
       ...parentPickerProps(f, parentValueOf(f, r), locale.value, t),

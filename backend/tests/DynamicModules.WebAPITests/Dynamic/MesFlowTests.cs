@@ -145,7 +145,8 @@ public class MesFlowTests : IDisposable
             new { values = new Dictionary<string, object?> { [o["客戶"]] = _customer, [o["交期"]] = "2026-12-20" } }));
 
         var wo = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 5, [w["來源訂單"]] = Id(order) });
-        wo.GetProperty("values").GetProperty(w["來源訂單"]).GetInt64().Should().Be(Id(order));
+        // s2e-a：來源訂單改唯讀、由來源訂單明細推得（T-A4(5)），直接送的值被丟掉
+        (wo.GetProperty("values").TryGetProperty(w["來源訂單"], out var src) ? src.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
         (wo.GetProperty("values").TryGetProperty(w["交期"], out var due) ? due.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
         var custom = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "定位銷", [w["工令數量"]] = 5, [w["來源訂單"]] = Id(order), [w["交期"]] = "2026-12-25" });
         custom.GetProperty("values").GetProperty(w["交期"]).GetString().Should().Be("2026-12-25");

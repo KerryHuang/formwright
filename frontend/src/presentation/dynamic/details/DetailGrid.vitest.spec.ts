@@ -93,6 +93,15 @@ describe('DetailGrid', () => {
     expect(w.text()).not.toContain('螺絲');
   });
 
+  it('履約欄位只在伺服器列入 manualTraceFields 的列可編輯（s2e T-A7(4)）', () => {
+    const done = { ...field(3, 'decimal', '已出貨量'), config: { ...field(3, 'decimal', '').config, readOnly: true } };
+    const open = { ...existing(1, { f_1: '螺絲', f_3: 2 }), manualTraceFields: ['f_3'] };
+    const w = mountGrid({ detail: detail([], [field(1, 'text', '品名'), done]), modelValue: [open, existing(2, { f_1: '螺帽', f_3: 1 })] });
+    const ro = (row: number) => w.findAll('tbody tr')[row]!.findAll('input').map((i) => i.attributes('readonly') !== undefined);
+    expect(ro(0)).toEqual([false, false]);
+    expect(ro(1)).toEqual([false, true]);
+  });
+
   it('row rule readOnlyAll locks that row', () => {
     const lock: SchemaRule = { kind: 'readOnly', targets: ['*'], condition: { field: 1, op: 'eq', value: 'closed' }, options: [] };
     const w = mountGrid({ detail: detail([lock]), modelValue: [existing(1, { f_1: 'closed' }), existing(2, { f_1: 'open' })] });

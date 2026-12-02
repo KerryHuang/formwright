@@ -1340,6 +1340,46 @@
               }
             },
             {
+              "code": "producedQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已完工量",
+                "en-US": "Produced qty",
+                "th": "ปริมาณที่ผลิตเสร็จ",
+                "vi": "Số lượng đã sản xuất"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true,
+                "traceTotal": {
+                  "manual": "none",
+                  "min": { "field": "deliveredQty" },
+                  "accepts": [ { "app": "production", "integration": "fromSales" } ]
+                }
+              }
+            },
+            {
+              "code": "deliveredQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已出貨量",
+                "en-US": "Delivered qty",
+                "th": "ปริมาณที่จัดส่งแล้ว",
+                "vi": "Số lượng đã giao"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true,
+                "traceTotal": {
+                  "manual": "baseline",
+                  "max": { "field": "qty" },
+                  "accepts": [ { "app": "inventory", "integration": "fromSales" } ]
+                }
+              }
+            },
+            {
               "code": "price",
               "type": "currency",
               "label": {

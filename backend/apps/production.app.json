@@ -2059,6 +2059,14 @@
       ]
      }
     }
+   ],
+   "traceTotals": [
+    {
+     "target": "sales/order-line.producedQty",
+     "module": "workorder",
+     "trace": "workorder.orderLine",
+     "sum": "workorder.completedQty"
+    }
    ]
   }
  ],

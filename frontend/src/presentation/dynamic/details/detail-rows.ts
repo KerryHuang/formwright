@@ -19,6 +19,8 @@ export type DetailRowState = {
   deleted: boolean;
   /** Reference titles of an existing row, for PopupSelect. */
   references?: Record<string, ReferenceInfo>;
+  /** Fulfillment fields the server says this row may take a manual value for (they are read-only otherwise). */
+  manualTraceFields?: string[];
 };
 
 let seq = 0;
@@ -27,6 +29,7 @@ const nextUid = () => `row${++seq}`;
 export function toRowStates(rows: DynamicRecord[] | undefined): DetailRowState[] {
   return (rows ?? []).map((r) => ({
     uid: nextUid(), id: r.id, rowVersion: r.rowVersion, values: { ...r.values }, original: r.values, deleted: false, references: r.references,
+    ...(r.manualTraceFields?.length && { manualTraceFields: r.manualTraceFields }),
   }));
 }
 
