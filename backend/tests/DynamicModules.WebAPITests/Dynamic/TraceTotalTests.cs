@@ -357,6 +357,27 @@ public class TraceTotalTests : IClassFixture<TestApp>
         body.GetRawText().Should().Contain("definition.effects[0].set[0].from.fieldId").And.Contain("是履約欄位");
     }
     [Fact]
+    public async Task Event_FormulaReadsTraceTotalField_Rejected()   // #204：事件 formula 讀履約欄位也要拒絕（EventValidator 的 formula 分支）
+    {
+        var r = await _rig.SetupAsync();
+        var res = await _rig.Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = Zh("事件"), sourceModuleKey = r.Tgt, active = true,
+            definition = new
+            {
+                trigger = new { on = "update" },
+                effects = new[]
+                {
+                    new { code = "mk", kind = "create", targetModuleKey = r.Job, each = r.TgtLine, set = new object[] { new { to = r.JobAmountId, formula = new { side = "line", expr = $"{{{r.GotId}}} * 1" } } } }
+                }
+            }
+        });
+        var body = await JsonOf(res);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body.GetRawText());
+        body.GetRawText().Should().Contain("definition.effects[0].set[0].formula").And.Contain("是履約欄位");
+    }
+
+    [Fact]
     public async Task Event_FromTraceTotalField_EnglishLocale_MessageInEnglish()   // #203：事件驗證訊息走四語鍵
     {
         var r = await _rig.SetupAsync();
@@ -523,5 +544,28 @@ public class TraceTotalTests : IClassFixture<TestApp>
         // 對照：真的改表頭會觸發，證明事件有效
         await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtTitle, "T2")));
         Jobs().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Recalc_TargetHeaderFrozenByFacts_WriteBackStillApplies()   // T-A6(7) 目標表頭有事實時寫回不被事實後盾擋（審查 M5，#204）
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        var ev = await _rig.Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = Zh("表頭異動就建作業"), sourceModuleKey = r.Tgt, active = true,
+            definition = new
+            {
+                trigger = new { on = "update" },
+                effects = new[] { new { code = "mk", kind = "create", targetModuleKey = r.Job, set = new object[] { new { to = r.JobAmountId, @const = 1 }, new { to = long.Parse(r.JobTitle[2..]), @const = "J" } } } }
+            }
+        });
+        ev.StatusCode.Should().Be(HttpStatusCode.Created, await ev.Content.ReadAsStringAsync());
+        await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtTitle, "T2")));   // 事件觸發，目標表頭成為事實來源
+        (await _rig.GetAsync(t.Id)).GetProperty("frozenByEffects").GetBoolean().Should().BeTrue("前置：目標表頭已有事件事實");
+        (await _rig.SetAsync(t.Id, V(r.TgtTitle, "T3"))).StatusCode.Should().Be(HttpStatusCode.Conflict, "對照：一般編輯被事實後盾擋，證明鎖真的有效");
+
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 4));
+        (await _rig.SavedAsync(r, t.Id, t.Lines[0], r.Got)).Should().Be(4, "系統寫回不被事實後盾擋");
     }
 }
