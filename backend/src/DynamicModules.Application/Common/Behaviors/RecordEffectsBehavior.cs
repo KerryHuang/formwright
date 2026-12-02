@@ -4,7 +4,7 @@ using MediatR;
 namespace DynamicModules.Application.Common.Behaviors;
 
 /// <summary>
-/// 寫入後的階段（設計 §2 步驟 8 到 10）。依 <see cref="Order"/> 執行：事件（8）、寫入後盾（9）、跨記錄驗證（10）。
+/// 寫入後的階段（設計 §2 步驟 8 到 10）。依 <see cref="Order"/> 執行：事件（8）、寫入後盾與履約寫回（9）、自動轉移（10，s2e §4.9）、跨記錄驗證（11）、任務（12）、任務規則（13）。
 /// 回傳非 null 就是失敗，整筆回滾（TransactionBehavior 看到非成功的 ServiceResult）。
 /// </summary>
 public interface IWriteStage

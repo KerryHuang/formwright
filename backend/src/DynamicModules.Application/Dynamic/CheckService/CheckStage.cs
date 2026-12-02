@@ -22,7 +22,7 @@ public class CheckStage(
 {
     public const string TooBig = "數值太大，無法精確加總（此欄位被存檔檢查引用）";
 
-    public int Order => 10;
+    public int Order => 11;
 
     public async Task<ServiceResult?> RunAsync(CancellationToken ct)
     {

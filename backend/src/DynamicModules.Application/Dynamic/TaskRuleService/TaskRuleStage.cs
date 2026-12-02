@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DynamicModules.Application.Dynamic.TaskRuleService;
 
 /// <summary>
-/// 記錄寫入後的任務規則（Order 12，排在事件、後盾、跨記錄檢查、任務同步之後；設計 §5.2、§5.4、§5.5）。
+/// 記錄寫入後的任務規則（Order 13，排在事件、後盾、自動轉移、跨記錄檢查、任務同步之後；設計 §5.2、§5.4、§5.5）。
 /// 讀整個請求合併後的日誌，靜默寫入也算，略過寫入後已刪除的記錄。每條啟用中、應用程式開啟中的規則：
 /// 沒觸發過就看這次是否觸發；once 只同步；everyTime 再次觸發時，上一輪還有未完成的任務就留系統記錄、不產生新批次。
 /// 模組關閉任務時整個略過（任務設計 §4.4）。快取只放在單次 <see cref="RunAsync"/> 的區域變數，不跨請求。
@@ -25,7 +25,7 @@ public class TaskRuleStage(
     IAppRepository apps, IPermissionRepository permissions, ITaskRepository tasks, TaskRuleApplier applier, TaskWriter writer,
     FieldTypeRegistry registry, IBusinessTime time, IDatabaseErrors errors, TaskRuleHealthGate gate) : IWriteStage
 {
-    public int Order => 12;
+    public int Order => 13;
 
     public async Task<ServiceResult?> RunAsync(CancellationToken ct)
     {
