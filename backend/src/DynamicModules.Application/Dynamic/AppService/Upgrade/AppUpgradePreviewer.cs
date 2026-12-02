@@ -646,6 +646,7 @@ public sealed class AppUpgradePreviewer(
             N.ContainsKey(x.Item.Id) ? DependsOn(N[x.Item.Id]) : [], x.Result.Properties,
             C.ContainsKey(x.Item.Id) || !N.ContainsKey(x.Item.Id) ? [] : Attached(x.Item.Id, N, groupNames, ContributionVisible))
             { AffectedRecords = affected.TryGetValue(x.Item.Id, out var a) ? a : null, InCurrent = C.ContainsKey(x.Item.Id) }).ToList();
+        items = AutoReplacements(items, B, N, C, hasBaseline);
         var context = new CompareContext(n, exported.Package, baselineRow, B, N, C, packageGroup, pseudo, bindings) { CurrentGroups = exported.GroupIds };
         // 狀態機與簽核流程的守衛（T32、T46、T47、T58）：用設計器同一份判斷先算，不能套的標原因
         items = await flowGuards.CheckAsync(app, context, items, ct);
@@ -741,6 +742,49 @@ public sealed class AppUpgradePreviewer(
     /// 被移除的狀態在現況仍有轉移可以進入就註明 retiredStateReachable。RefsOf 分不出哪個屬性引用了哪個狀態，所以逐屬性以字串比對
     /// 屬性的 JSON（裸代號、opt_代號、模組.代號都算）；只是資訊型提示，誤判可以接受。
     /// </summary>
+    /// <summary>
+    /// 舊手動轉自動（s2e §4.9 第 2 條，審查 4）：新版替一條轉移加上 auto 時，現況裡和它衝突、新版已移除的手動轉移
+    /// （反向 to → from，或其他進入 to 的）要一起拿掉，否則套用後的狀態機違反第 2 條。
+    /// 衝突的轉移和基準（舊版套件）一模一樣＝沒有客製：列成可套用、跟著 auto 那一項預設勾選，auto 那一項依賴它（勾一個連帶勾另一個）；
+    /// 客戶改過或自己加的：auto 那一項不能套（autoReplacesCustomized，detail 是衝突的項目 id），不動客戶的設定、也不擋其他項目。
+    /// </summary>
+    private static List<UpgradeItemResponse> AutoReplacements(List<UpgradeItemResponse> items, IReadOnlyDictionary<string, UpgradeItem> B,
+        IReadOnlyDictionary<string, UpgradeItem> N, IReadOnlyDictionary<string, UpgradeItem> C, bool hasBaseline)
+    {
+        static (string Module, string From, string To) Parse(string id)
+        {
+            var body = id["transition:".Length..];
+            var colon = body.LastIndexOf(':');
+            var arrow = body.LastIndexOf('>');
+            return (body[..colon], body[(colon + 1)..arrow], body[(arrow + 1)..]);
+        }
+        var result = items.ToList();
+        var at = result.Select((x, i) => (x.Id, i)).ToDictionary(x => x.Id, x => x.i, StringComparer.Ordinal);
+        foreach (var (id, nt) in N.Where(x => x.Key.StartsWith("transition:", StringComparison.Ordinal) && x.Value.Props.GetValueOrDefault("auto") is JsonObject))
+        {
+            if (!at.TryGetValue(id, out var k) || !result[k].Applicable) continue;
+            var (module, from, to) = Parse(id);
+            var conflicts = C.Keys.Where(c => c.StartsWith($"transition:{module}:", StringComparison.Ordinal) && !N.ContainsKey(c) && c != id)
+                .Where(c => Parse(c) is var p && ((p.From == to && p.To == from) || (p.To == to && p.From != from)))
+                .Order(StringComparer.Ordinal).ToList();
+            if (conflicts.Count == 0) continue;
+            var customized = conflicts.Where(c => !hasBaseline || B.GetValueOrDefault(c) is not { } b || !at.ContainsKey(c)
+                || b.Props.Keys.Union(C[c].Props.Keys).Any(key => !UpgradeItems.Same(b.Props.GetValueOrDefault(key), C[c].Props.GetValueOrDefault(key)))).ToList();
+            if (customized.Count > 0)
+            {
+                result[k] = result[k] with
+                {
+                    Applicable = false, DefaultSelected = false, Reason = UpgradeClassifier.ReasonAutoReplacesCustomized, Detail = string.Join("、", customized)
+                };
+                continue;
+            }
+            foreach (var c in conflicts)
+                result[at[c]] = result[at[c]] with { Applicable = true, DefaultSelected = result[k].DefaultSelected, Reason = null };
+            result[k] = result[k] with { DependsOn = [.. result[k].DependsOn, .. conflicts.Where(c => !result[k].DependsOn.Contains(c))] };
+        }
+        return result;
+    }
+
     private static List<UpgradeItemResponse> StateMoves(
         List<UpgradeItemResponse> items, IReadOnlyDictionary<string, UpgradeItem> b, IReadOnlyDictionary<string, UpgradeItem> n,
         IReadOnlyDictionary<string, UpgradeItem> c, bool hasBaseline, LocaleContext lc)

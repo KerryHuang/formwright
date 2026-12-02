@@ -1,0 +1,209 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 內建銷售 1.4.0 → 1.5.0、庫存 2.1.0 → 2.2.0 的升級回歸（s2e §4.9 第 2 條、§4.12；審查 4）。
+/// 舊版由目前的內建檔倒推（本段對這兩份檔只改了這幾處：版號、格式 15、訂單 confirmed → shipped 的 auto、
+/// confirmed → completed 換回 shipped → confirmed、庫存 fromSales 來源的 where），用舊版目錄的主機開啟，
+/// 再接同一個資料庫、用目前的內建目錄升級（同「重新啟動」）。
+/// </summary>
+public sealed class BuiltinAutoUpgradeTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private readonly string _oldDir = Path.Combine(Path.GetTempPath(), $"dm-oldapps-{Guid.NewGuid():N}");
+    private readonly TestApp _old;
+    private TestApp? _new;
+
+    public BuiltinAutoUpgradeTests()
+    {
+        Directory.CreateDirectory(_oldDir);
+        foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json"))
+            File.Copy(file, Path.Combine(_oldDir, Path.GetFileName(file)));
+        Rewrite("sales.app.json", OldSales);
+        Rewrite("inventory.app.json", OldInventory);
+        var catalog = AppCatalog.Load(_oldDir);
+        _old = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
+    }
+
+    public void Dispose()
+    {
+        _new?.Dispose();
+        _old.Dispose();
+        Directory.Delete(_oldDir, true);
+    }
+
+    private void Rewrite(string file, Action<JsonNode> change)
+    {
+        var path = Path.Combine(_oldDir, file);
+        var node = JsonNode.Parse(File.ReadAllText(path))!;
+        change(node);
+        File.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static void OldSales(JsonNode p)
+    {
+        p["formatVersion"] = 15;
+        p["manifest"]!["version"] = "1.4.0";
+        var transitions = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!["transitions"]!.AsArray();
+        transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "shipped")!.AsObject().Remove("auto").Should().BeTrue();
+        var completed = transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "completed")!;
+        completed["from"] = "shipped";
+        completed["to"] = "confirmed";
+    }
+
+    private static void OldInventory(JsonNode p)
+    {
+        p["formatVersion"] = 15;
+        p["manifest"]!["version"] = "2.1.0";
+        var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
+        foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
+    }
+
+    private T Db<T>(TestApp app, Func<DynamicDbContext, T> body)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var result = body(db);
+        db.SaveForTests();
+        return result;
+    }
+
+    private long OptionOf(TestApp app, string name) => Db(app, db =>
+        db.Set<AppOption>().Single(o => o.AppId == db.Set<App>().Single(a => a.Key == "sales").Id && o.Name == name).OptionId);
+
+    private Workflow OrderWorkflow(TestApp app) => Db(app, db =>
+        db.Set<Workflow>().AsNoTracking().Single(w => w.ModuleId == db.Set<Module>().Single(m => m.Key == SalesRig.Order).Id));
+
+    /// <summary>開舊版銷售與庫存（不開採購），回訂單狀態的幾個選項 id。</summary>
+    private async Task<(long Confirmed, long Shipped, long Completed, long Cancelled, long Draft)> OpenOldAsync()
+    {
+        await new SalesRig(_old).OpenAsync("sales");
+        await InventoryRig.OpenAsync(_old.AsUser(), purchase: false);
+        Db(_old, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.4.0");
+        Db(_old, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("2.1.0");
+        return (OptionOf(_old, "order.confirmed"), OptionOf(_old, "order.shipped"), OptionOf(_old, "order.completed"),
+            OptionOf(_old, "order.cancelled"), OptionOf(_old, "order.draft"));
+    }
+
+    private HttpClient NewAdmin()
+    {
+        _new ??= new TestApp(seedDemoPeople: false, sharedConnectionString: _old.ConnectionString);
+        return _new.AsUser();
+    }
+
+    private static async Task<JsonElement> PreviewAsync(HttpClient admin, string app)
+    {
+        var res = await admin.PostAsJsonAsync($"{Apps}/{app}/upgrade/preview", new { });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    private static JsonElement Item(JsonElement preview, string id) =>
+        preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == id);
+
+    private static async Task<HttpResponseMessage> ApplyDefaultsAsync(HttpClient admin, string app, JsonElement preview)
+    {
+        var items = preview.GetProperty("items").EnumerateArray()
+            .Where(i => i.GetProperty("applicable").GetBoolean() && i.GetProperty("defaultSelected").GetBoolean())
+            .Select(i => i.GetProperty("id").GetString()).ToArray();
+        return await admin.PostAsJsonAsync($"{Apps}/{app}/upgrade", new { token = preview.GetProperty("token").GetString(), items });
+    }
+
+    private const string Auto = "transition:order:confirmed>shipped", Reverse = "transition:order:shipped>confirmed";
+
+    [Fact]
+    public async Task Sales140To150_Uncustomized_ReverseRemoved_CustomizationsKept_ExportReimports()
+    {
+        var s = await OpenOldAsync();
+        // 客製：取消狀態改名、草稿 → 取消多一個群組、自己加一條取消 → 草稿、出貨轉換的超轉容許
+        var salesGroup = Db(_old, db => db.Set<PermissionGroup>().Single(g => g.Key == "sales").Id);
+        Db(_old, db =>
+        {
+            db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n = new Domain.ValueObjects.I18nText(new Dictionary<string, string> { ["zh-TW"] = "作廢" });
+            var wf = db.Set<Workflow>().Single(w => w.ModuleId == db.Set<Module>().Single(m => m.Key == SalesRig.Order).Id);
+            wf.Transitions = [.. wf.Transitions.Select(t => t.From == s.Draft && t.To == s.Cancelled ? t with { GroupIds = [.. t.GroupIds, salesGroup] } : t),
+                new WorkflowTransition(s.Cancelled, s.Draft, [salesGroup])];
+            var conversion = db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment");
+            conversion.Definition = conversion.Definition.WithTolerance(5);
+            return 0;
+        });
+        var admin = NewAdmin();
+
+        var preview = await PreviewAsync(admin, "sales");
+        var reverse = Item(preview, Reverse);
+        reverse.GetProperty("category").GetString().Should().Be("removedInNew");
+        reverse.GetProperty("applicable").GetBoolean().Should().BeTrue(reverse.ToString());
+        reverse.GetProperty("defaultSelected").GetBoolean().Should().BeTrue();
+        var auto = Item(preview, Auto);
+        auto.GetProperty("applicable").GetBoolean().Should().BeTrue(auto.ToString());
+        auto.GetProperty("dependsOn").EnumerateArray().Select(d => d.GetString()).Should().Contain(Reverse);
+        var res = await ApplyDefaultsAsync(admin, "sales", preview);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        var wf = OrderWorkflow(_new!);
+        wf.Find(s.Confirmed, s.Shipped)!.Auto.Should().NotBeNull();
+        wf.Find(s.Shipped, s.Confirmed).Should().BeNull("未客製的舊反向跟著移除");
+        wf.Find(s.Confirmed, s.Completed).Should().NotBeNull();
+        wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
+        wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
+        Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.5.0");
+
+        // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
+        var inventory = await PreviewAsync(admin, "inventory");
+        (await ApplyDefaultsAsync(admin, "inventory", inventory)).StatusCode.Should().Be(HttpStatusCode.OK);
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("2.2.0");
+        Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(1);
+        Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
+
+        // 匯出再匯入（換個 id 才不撞內建）：新版的反向互斥規則照樣過
+        var exported = JsonNode.Parse(await (await admin.GetAsync($"{Apps}/sales/export")).Content.ReadAsStringAsync())!;
+        var order = exported["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!["transitions"]!.AsArray();
+        order.Should().NotContain(t => (string?)t!["from"] == "shipped" && (string?)t!["to"] == "confirmed");
+        order.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "shipped")!["auto"].Should().NotBeNull();
+        exported["manifest"]!["id"] = "sales-copy";
+        var reimport = await admin.PostAsync($"{Apps}/packages/import", new StringContent(exported.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        reimport.StatusCode.Should().Be(HttpStatusCode.Created, await reimport.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Sales140To150_ReverseCustomized_AutoBlockedWithReason_OthersApply()
+    {
+        var s = await OpenOldAsync();
+        var salesGroup = Db(_old, db => db.Set<PermissionGroup>().Single(g => g.Key == "sales").Id);
+        // 客戶讓業務也能把已出貨退回已確認
+        Db(_old, db =>
+        {
+            var wf = db.Set<Workflow>().Single(w => w.ModuleId == db.Set<Module>().Single(m => m.Key == SalesRig.Order).Id);
+            wf.Transitions = [.. wf.Transitions.Select(t => t.From == s.Shipped && t.To == s.Confirmed ? t with { GroupIds = [.. t.GroupIds, salesGroup] } : t)];
+            return 0;
+        });
+        var admin = NewAdmin();
+
+        var preview = await PreviewAsync(admin, "sales");
+        var auto = Item(preview, Auto);
+        auto.GetProperty("applicable").GetBoolean().Should().BeFalse();
+        auto.GetProperty("reason").GetString().Should().Be("autoReplacesCustomized");
+        auto.GetProperty("detail").GetString().Should().Contain(Reverse);
+        Item(preview, Reverse).GetProperty("applicable").GetBoolean().Should().BeFalse("客製過的不替客戶移除");
+
+        var res = await ApplyDefaultsAsync(admin, "sales", preview);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var wf = OrderWorkflow(_new!);
+        wf.AutoTransitions.Should().BeEmpty("沒套 auto，也沒有違反第 2 條的組合");
+        wf.Find(s.Shipped, s.Confirmed)!.GroupIds.Should().Contain(salesGroup);
+    }
+}

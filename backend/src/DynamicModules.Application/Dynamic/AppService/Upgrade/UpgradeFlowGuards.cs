@@ -246,7 +246,13 @@ public sealed class UpgradeFlowGuards(
                 };
                 continue;
             }
-            if (nw.Transitions.FirstOrDefault(t => $"transition:{code}:{t.From}>{t.To}" == id) is not { } nt) continue;
+            if (nw.Transitions.FirstOrDefault(t => $"transition:{code}:{t.From}>{t.To}" == id) is not { } nt)
+            {
+                // 被新版 auto 取代、可套用的舊手動轉移（審查 4）：套用時移除，候選照樣拿掉
+                if (it.Category == RemovedInNew && it.Applicable && RemovedTransition(id, code, option) is var (rf, rt))
+                    cand.Transitions.RemoveAll(t => t.From == rf && t.To == rt);
+                continue;
+            }
             var (from, to) = (option($"{code}.{nt.From}"), option($"{code}.{nt.To}"));
             var at = cand.Transitions.FindIndex(t => t.From == from && t.To == to);
             if (at < 0) cand.Transitions.Add(new WorkflowTransition(from, to, Groups(nt.Groups), Approval(nt.Approval), Auto(nt.Auto)));
@@ -258,6 +264,14 @@ public sealed class UpgradeFlowGuards(
             };
         }
         return cand;
+    }
+
+    /// <summary>「transition:模組:from&gt;to」的兩端選項 id。</summary>
+    internal static (long From, long To) RemovedTransition(string id, string code, Func<string, long> option)
+    {
+        var pair = id[$"transition:{code}:".Length..];
+        var arrow = pair.LastIndexOf('>');
+        return (option($"{code}.{pair[..arrow]}"), option($"{code}.{pair[(arrow + 1)..]}"));
     }
 
     /// <summary>交給入口約束的流程清單：現況的流程，加上閉包裡新版的流程（修改的以套用後的定義取代現況那一份，T58、審查 S5）。</summary>

@@ -280,6 +280,13 @@ public sealed class AppFlowUpgrader(
                 };
                 continue;
             }
+            if (item.Category == RemovedInNew)
+            {
+                // 被新版 auto 取代的舊手動轉移（審查 4；預覽只在沒有客製時讓它可套用）：移除
+                var (rf, rt) = UpgradeFlowGuards.RemovedTransition(item.Id, code, o => Option(o[(code.Length + 1)..]) ?? 0);
+                transitions.RemoveAll(t => t.From == rf && t.To == rt);
+                continue;
+            }
             var nt = nw.Transitions.First(t => $"transition:{code}:{t.From}>{t.To}" == item.Id);
             if (Option(nt.From) is not { } from || Option(nt.To) is not { } to) return Missing(item.Id, $"{nt.From} → {nt.To}");
             var (auto, unresolved) = await installer.AutoRuleAsync(nt.Auto, ids, ct);
