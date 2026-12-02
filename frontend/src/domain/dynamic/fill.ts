@@ -1,4 +1,4 @@
-import type { FillConfig, FillMap } from './types';
+import type { FillConfig, FillMap, I18nText } from './types';
 
 export const fieldKeyOf = (id: number) => `f_${id}`;
 
@@ -44,3 +44,14 @@ export function lockedFillKeys(fields: { config: { fill?: FillConfig } }[]): Set
 /** Rows of the editor with both sides picked, as the saved map. */
 export const completeMap = (rows: { from: number | null; to: number | null }[]): FillMap[] =>
   rows.flatMap((r) => (r.from == null || r.to == null ? [] : [{ from: r.from, to: r.to }]));
+
+/**
+ * Fields derived from a pickable line trace (s2e §4.3): while the trace holds a value, each `to` field is locked (the server
+ * rejects a change). Maps the locked key to the trace field's label for the hint under the field.
+ */
+export function derivedLocks(
+  fields: { key: string; label: I18nText; config: { derive?: FillMap[] } }[], values: Record<string, unknown>,
+): Map<string, I18nText> {
+  return new Map(fields.flatMap((f) => (f.config.derive?.length && !isEmpty(values[f.key])
+    ? f.config.derive.map((d) => [fieldKeyOf(d.to), f.label] as [string, I18nText]) : [])));
+}

@@ -1,3 +1,4 @@
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import * as quasar from 'quasar';
@@ -26,11 +27,14 @@ const record: DynamicRecord = {
   createdUserId: 'admin', createdTime: '', modifiedUserId: 'admin', modifiedTime: '', rowVersion: 'rv1', references: {}, hostKey: null,
 };
 
-function mountForm(props: Record<string, unknown>, locale = 'zh-TW') {
+function mountForm(props: Record<string, unknown>, locale = 'zh-TW', query = false) {
   const i18n = createI18n({ legacy: false, locale, messages: { 'zh-TW': zhTW } });
+  // 參照欄位會用 vue-query 取候選，有參照欄位的案例才掛
+  const vueQuery: [typeof VueQueryPlugin, { queryClient: QueryClient }][] = query
+    ? [[VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]] : [];
   return mount(DynamicForm, {
     props: { schema, mode: 'create', ...props },
-    global: { plugins: [[quasar.Quasar, { components: quasar }], createPinia(), i18n] },
+    global: { plugins: [[quasar.Quasar, { components: quasar }], createPinia(), i18n, ...vueQuery] },
   });
 }
 
@@ -138,6 +142,35 @@ describe('DynamicForm', () => {
       await vi.waitFor(() => expect(w.emitted('submit')).toBeTruthy());
       const sent = (w.emitted('submit')![0] as [Record<string, unknown>])[0];
       expect(sent.f_3 ?? null).toBeNull();
+    });
+  });
+
+  describe('line-trace derive (s2e §4.3)', () => {
+    const trace: SchemaField = {
+      ...field(10, 'reference', '來源明細'),
+      config: { ...field(10, 'reference', '來源明細').config, relation: 'lineTrace', derive: [{ from: 98, to: 11 }, { from: 99, to: 12 }] },
+      reference: { kind: 'module', key: 'src-line', name: { 'zh-TW': '來源明細' }, lightUrl: 'x', pickUrl: 'fields/10/line-options', linePick: true },
+    };
+    const s: ModuleSchema = { ...schema, blocks: [{ id: 1, label: { 'zh-TW': 'b' }, collapsed: false, columns: 2,
+      fields: [field(1, 'text', '名稱'), trace, field(11, 'text', '單號'), field(12, 'text', '品名')] }] };
+    const dynOf = (w: ReturnType<typeof mountForm>, id: number) =>
+      w.findAllComponents({ name: 'DynamicField' }).find((c) => (c.props('field') as SchemaField).id === id)!;
+
+    it('locks the derived fields with a hint while the trace has a value', async () => {
+      const w = mountForm({ schema: s, mode: 'edit', record: { ...record, values: { f_1: 'a', f_10: 5, f_11: 'SO-1', f_12: '零件' },
+        references: { f_10: { key: '5', title: 'SO-1 #1 · 零件', state: 'ok' } } } }, 'zh-TW', true);
+      await flushPromises();
+      expect(dynOf(w, 11).props('readonly')).toBe(true);
+      expect(dynOf(w, 12).props('readonly')).toBe(true);
+      expect(w.find('[data-testid="derived-hint-f_12"]').text()).toBe('由來源明細帶入');
+      expect(dynOf(w, 1).props('readonly')).toBe(false);
+    });
+
+    it('leaves them editable without a hint while the trace is empty', async () => {
+      const w = mountForm({ schema: s, mode: 'edit', record: { ...record, values: { f_1: 'a', f_10: null, f_12: '自選' } } }, 'zh-TW', true);
+      await flushPromises();
+      expect(dynOf(w, 12).props('readonly')).toBe(false);
+      expect(w.find('[data-testid="derived-hint-f_12"]').exists()).toBe(false);
     });
   });
 

@@ -84,6 +84,8 @@ export interface FieldConfig {
   scope?: 'parent';
   /** reference (module target): copies values of the picked record into this record. */
   fill?: FillConfig;
+  /** reference (pickable line trace): fields of this module derived from the picked row (`from` on the row's module, `to` here); the server writes them. */
+  derive?: FillMap[];
   /** reference (module target): candidates must point at the same record as the parent field of this record (or its header). */
   parentFilter?: ParentFilterConfig;
   /** rollup: aggregates child records; resultType and scale are derived by the server. */

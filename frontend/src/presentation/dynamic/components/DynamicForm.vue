@@ -4,7 +4,7 @@ import { useQuasar } from 'quasar';
 import { useForm } from 'vee-validate';
 import { computed, onMounted, provide, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
+import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
@@ -145,6 +145,8 @@ const allowedFor = (f: SchemaField) => {
 
 // Fill: after a reference with a `fill` config changes, copy values of the picked record into the form (a preview; the server recomputes).
 const lockedKeys = computed(() => lockedFillKeys(fields.value));
+// Line-trace derive (s2e §4.3): while the trace has a value its derived fields are locked; the server is the real guard.
+const derivedFrom = computed(() => derivedLocks(fields.value, values));
 const fillFields = computed(() => fields.value.filter((f) => f.type === 'reference' && f.reference?.kind === 'module' && f.config.fill?.map.length));
 const appliedRef: Record<string, unknown> = Object.fromEntries(fillFields.value.map((f) => [f.key, (props.mode === 'edit' ? snapshot[f.key] : null) ?? null]));
 const fillReferences = ref<Record<string, ReferenceInfo>>({});
@@ -200,7 +202,7 @@ watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), (
 // After an approval the server locks these fields (and the detail rows); the status field is never on the list, so unlocking transitions stay possible.
 const approvalLockedKeys = computed(() => new Set(props.mode === 'edit' ? props.record?.approvalLock?.fieldKeys ?? [] : []));
 const detailRowsLocked = computed(() => props.mode === 'edit' && !!props.record?.approvalLock?.detailRowsLocked);
-const fieldReadonly = (f: SchemaField) => !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value);
+const fieldReadonly = (f: SchemaField) => !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value);
 /** Names of the closed apps whose fields are shown in this block. */
 const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hiddenField(f)).map(lockOf)
   .filter((l) => l !== null).map((l) => resolveI18n(l.appName, locale.value)))];
@@ -299,6 +301,9 @@ watch(() => props.record, () => {
                 :reference="fillReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
                 :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined"
               />
+              <div v-if="derivedFrom.get(f.key)" class="text-caption text-muted q-mt-xs" :data-testid="`derived-hint-${f.key}`">
+                {{ t('dynamic.derivedFrom', { field: resolveI18n(derivedFrom.get(f.key), locale) }) }}
+              </div>
               <div v-if="f.key === statusKey && approvalHint" class="text-caption text-muted q-mt-xs" data-testid="approval-use-submit-hint">{{ approvalHint }}</div>
             </div>
           </template>
