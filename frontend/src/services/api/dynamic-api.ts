@@ -1,5 +1,5 @@
 import type {
-  AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
+  AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, LineOptionPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
   ImportPreview, ImportResult, PagedResponse, RecordHistoryEntry, RelatedTab, Rule, RollupSource, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse,
 } from 'src/domain/dynamic/types';
 import type {
@@ -360,6 +360,14 @@ export interface ModulePatch {
 export const MODULE_SAVE_TIMEOUT_MS = 30_000;
 
 /** One function per backend endpoint; names are the Task 10 Request names without the `Request` suffix. */
+/** line-options rows (id, label, pickerFields) become picker items; records/light pages pass through. */
+function toLightPage(page: LightPage | LineOptionPage): LightPage {
+  return {
+    total: page.total,
+    items: page.items.map((i) => ('label' in i ? { key: i.id, title: [i.label, ...Object.values(i.fields ?? {})].join(' · ') } : i)),
+  };
+}
+
 export const dynamicApi = {
   getModules: () => http.get<ModuleSummary[]>('/modules').then(data),
   getModule: (key: string) => http.get<ModuleDetail>(`/modules/${key}`).then(data),
@@ -564,7 +572,7 @@ export const dynamicApi = {
   deleteView: (id: number) => http.delete<void>(`/views/${id}`).then(data),
   /** `lightUrl` comes from SchemaReference and is relative to the API base. */
   light: (lightUrl: string, { keyword, page, size }: { keyword?: string; page: number; size: number }) =>
-    http.get<LightPage>(lightUrl, { params: { keyword, page, size } }).then(data),
+    http.get<LightPage | LineOptionPage>(lightUrl, { params: { keyword, page, size } }).then(data).then(toLightPage),
   entities: () => http.get<EntitySummary[]>('/entities').then(data),
   related: (recordId: number) => http.get<RelatedTab[]>(`/records/${recordId}/related`).then(data),
   relatedPaged: (recordId: number, fieldId: number, page: number, size: number) =>

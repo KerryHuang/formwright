@@ -113,6 +113,15 @@ describe('PopupSelect', () => {
     w.unmount();
   });
 
+  it('linePick 沒有候選時顯示明細列的空狀態', async () => {
+    light.mockResolvedValue({ items: [], total: 0 });
+    const w = mountSelect({ linePick: true });
+    await openDialog(w);
+    expect(dialogText()).toContain(zhTW.dynamic.reference.lineEmpty);
+    expect(dialogText()).not.toContain(zhTW.dynamic.reference.empty);
+    w.unmount();
+  });
+
   it('clear emits null', async () => {
     const w = mountSelect({ modelValue: 1 });
     await openDialog(w);

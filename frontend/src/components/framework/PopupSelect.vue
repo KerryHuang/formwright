@@ -27,6 +27,8 @@ const props = defineProps<{
   blocked?: string;
   /** 畫面上另有欄名元素時，用它的 id 當輸入框名稱。 */
   ariaLabelledby?: string;
+  /** 可手選的明細追溯：沒有候選時說明只列符合挑選條件的來源明細。 */
+  linePick?: boolean;
 }>();
 const emit = defineEmits<{
   'update:modelValue': [value: Key | Key[] | null];
@@ -125,7 +127,7 @@ const isPicked = (item: LightItem) => (props.multiple ? picked.value : current.v
           <q-item-section v-if="isPicked(i)" side><q-icon name="check" /></q-item-section>
         </q-item>
         <q-item v-if="!items.length && !blocked">
-          <q-item-section class="text-muted">{{ isError ? t('dynamic.reference.restricted') : t('dynamic.reference.empty') }}</q-item-section>
+          <q-item-section class="text-muted">{{ isError ? t('dynamic.reference.restricted') : linePick ? t('dynamic.reference.lineEmpty') : t('dynamic.reference.empty') }}</q-item-section>
         </q-item>
       </q-list>
       <q-card-section v-if="pageCount > 1 && !blocked" class="flex flex-center">

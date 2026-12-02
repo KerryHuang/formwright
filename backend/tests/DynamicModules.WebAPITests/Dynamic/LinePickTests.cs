@@ -218,6 +218,19 @@ public class LinePickTests : IClassFixture<TestApp>
         (await OptionsAsync(r, "?size=80")).GetProperty("items").GetArrayLength().Should().Be(50);
     }
 
+    /// <summary>§4.3：填寫表單的挑選器走挑選端點；schema 給可手選追溯欄位 pickUrl（fields/{id}/line-options）並標 linePick。</summary>
+    [Fact]
+    public async Task Schema_PickUrlPointsToLineOptions()
+    {
+        var r = await SetupAsync();
+        var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{r.Dst}/schema"));
+        var field = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("key").GetString() == r.Pick);
+        var reference = field.GetProperty("reference");
+        reference.GetProperty("pickUrl").GetString().Should().Be($"/fields/{r.PickId}/line-options");
+        reference.GetProperty("linePick").GetBoolean().Should().BeTrue();
+    }
+
     [Fact]
     public async Task Options_NonPickField_404_NoAddOrEdit_403_LightOnDetail_404()
     {

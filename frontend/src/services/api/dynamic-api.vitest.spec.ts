@@ -361,3 +361,24 @@ describe('dynamicApi.exportApp (#128)', () => {
     expect(url).toBe('/api/v3/dynamic/apps/crm/export/warnings');
   });
 });
+
+describe('dynamicApi.light (line-options)', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  it('turns line-options rows into picker items: label then pickerFields values', async () => {
+    http.defaults.adapter = async (config) => ({
+      data: { items: [{ id: '42', label: 'SO-001 #1 · 軸承座', headerId: '7', fields: { f_3: '20', f_4: '2026-12-10' } }], total: 1 },
+      status: 200, statusText: 'OK', headers: {}, config,
+    });
+    const page = await dynamicApi.light('/fields/9/line-options', { page: 1, size: 10 });
+    expect(page).toEqual({ items: [{ key: '42', title: 'SO-001 #1 · 軸承座 · 20 · 2026-12-10' }], total: 1 });
+  });
+
+  it('keeps records/light pages as they are', async () => {
+    http.defaults.adapter = async (config) => ({
+      data: { items: [{ key: '1', title: '嵐岳精密' }], total: 1 }, status: 200, statusText: 'OK', headers: {}, config,
+    });
+    expect(await dynamicApi.light('/modules/c/records/light', { page: 1, size: 10 }))
+      .toEqual({ items: [{ key: '1', title: '嵐岳精密' }], total: 1 });
+  });
+});

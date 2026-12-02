@@ -162,10 +162,12 @@ public class ModuleSchemaBuilder(
                 var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: f.Config.ParentFilter is not null, ct);
                 if (targetModule is null) continue;
                 var lightUrl = $"/modules/{target.Key}/records/light";
-                var pickUrl = guardedPickers && (f.Config.RefGuard is not null || f.Config.ParentFilter is not null)
+                var linePick = guardedPickers && f.Config.LinePick is not null;
+                var pickUrl = linePick ? $"/fields/{f.Id}/line-options"
+                    : guardedPickers && (f.Config.RefGuard is not null || f.Config.ParentFilter is not null)
                     ? $"{lightUrl}?sourceModule={Uri.EscapeDataString(module.Key)}&sourceField={Uri.EscapeDataString(f.Key)}" : null;
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, targetModule.NameI18n, lightUrl, pickUrl,
-                    guardedPickers ? ParentOf(f, module, p, header, targetModule) : null);
+                    guardedPickers ? ParentOf(f, module, p, header, targetModule) : null, linePick ? true : null);
             }
             else if (providers.Get(target.Key) is { } provider)
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, provider.Name, $"/entities/{target.Key}/light");

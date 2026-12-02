@@ -52,9 +52,10 @@ public record SchemaLock(string AppKey, I18nText AppName);
 /// 參照欄位的目標資訊；網址相對於 API 根路徑。LightUrl 列出全部可讀的目標（篩選條件用）；
 /// PickUrl 只在欄位有目標狀態守衛或上層過濾時有值，填寫表單的挑選器用它，只列符合條件的目標。
 /// Parent 只在欄位有上層過濾、而且上層欄位呼叫端看得到時有值：表單看它監聽上層、帶 parentValue 與清空本欄。
+/// LinePick 是可手選的明細追溯（s2e §4.3）：PickUrl 指向 fields/{id}/line-options，回應的列是 id、label、fields。
 /// </summary>
 public record SchemaReference(
-    string Kind, string Key, I18nText Name, string LightUrl, string? PickUrl = null, SchemaParent? Parent = null);
+    string Kind, string Key, I18nText Name, string LightUrl, string? PickUrl = null, SchemaParent? Parent = null, bool? LinePick = null);
 
 /// <summary>上層欄位的鍵與名稱；Scope 為 header 時是表頭模組的欄位，否則是同一筆（同一列）的欄位。</summary>
 public record SchemaParent(string Field, string? Scope, I18nText Label);

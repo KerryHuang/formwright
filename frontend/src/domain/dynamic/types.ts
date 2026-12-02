@@ -120,6 +120,8 @@ export interface SchemaReference {
   pickUrl?: string | null;
   /** Parent filter: the editing picker sends this field's value as `parentValue`. Absent in the designer preview. */
   parent?: SchemaParent | null;
+  /** Pickable line trace: `pickUrl` is `fields/{id}/line-options` (rows are id, label, pickerFields values). */
+  linePick?: boolean | null;
 }
 
 export interface SchemaParent {
@@ -241,6 +243,9 @@ export interface ReferenceInfo {
 
 export interface LightItem { key: string; title: string }
 export interface LightPage { items: LightItem[]; total: number }
+/** A row of `fields/{id}/line-options`: `fields` holds the visible pickerFields' display texts. */
+export interface LineOptionItem { id: string; label: string; headerId: string; fields: Record<string, string> }
+export interface LineOptionPage { items: LineOptionItem[]; total: number }
 
 export interface RelatedTab {
   fieldId: number;

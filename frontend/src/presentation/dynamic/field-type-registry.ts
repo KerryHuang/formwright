@@ -225,7 +225,9 @@ const popupProps = (f: SchemaField) => ({
   valueKind: f.reference?.kind === 'module' ? 'number' : 'string',
 });
 /** Editing narrows the candidates to what saving would accept; filters keep the full list (existing records may point anywhere). */
-const editPopupProps = (f: SchemaField) => ({ ...popupProps(f), ...(f.reference?.pickUrl && { lightUrl: f.reference.pickUrl }) });
+const editPopupProps = (f: SchemaField) => ({
+  ...popupProps(f), ...(f.reference?.pickUrl && { lightUrl: f.reference.pickUrl }), ...(f.reference?.linePick && { linePick: true }),
+});
 /**
  * Picker props of a parent-filtered field: the candidates of `parentValue`, or only the "pick the parent first" hint while it is blank.
  * Empty for fields without a parent filter.
