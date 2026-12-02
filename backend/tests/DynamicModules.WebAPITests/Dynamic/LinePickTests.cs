@@ -353,6 +353,53 @@ public class LinePickTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task Derive_TraceNotWritable_OnCreate_SentValueIgnored_NoDerive()   // 審查 M1：新增路徑（RecordCreator）也不繞過可寫性
+    {
+        var r = await SetupAsync();
+        var h1 = await SourceAsync(r, "SO-M1C", r.Confirmed, null, ("齒輪箱", 5, true));
+        Db(db => db.Set<Field>().Single(f => f.Id == r.PickId).VisibilityRestricted = true);
+        var wo = await CreatedAsync(await NewDstAsync(r, new() { [r.Pick] = h1.Lines[0] }, _app.AsUser("sales01")));
+        var rec = await GetAsync(wo);
+        RefKey(rec, r.Pick).Should().BeNull("受限欄位對一般業務不可寫，送來的追溯值忽略");
+        RefKey(rec, r.Order).Should().BeNull("沒有追溯就沒有推得");
+        Text(rec, r.Name).Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Derive_TraceNotWritable_OnDetailRow_SentValueIgnored_NoDerive()   // 審查 M1：明細列路徑（DetailWriter）也不繞過可寫性
+    {
+        var r = await SetupAsync();
+        var h1 = await SourceAsync(r, "SO-M1D", r.Confirmed, null, ("齒輪箱", 5, true));
+        var dstLine = await CreateModule(_admin);
+        var parent = await AddField(_admin, dstLine, "reference", new { refTarget = new { kind = "module", key = r.Dst }, relation = "detail" });
+        var name = await AddField(_admin, dstLine, "text");
+        var pick = await AddField(_admin, dstLine, "reference", new { refTarget = new { kind = "module", key = r.Src }, readOnly = true });
+        await Activate(_admin, dstLine);
+        _app.GrantBusinessGroups(dstLine);
+        Db(db =>
+        {
+            var f = db.Set<Field>().Single(x => x.Id == pick.Id);
+            f.VisibilityRestricted = true;
+            f.Config = f.Config with
+            {
+                ReadOnly = false, RefTarget = new ReferenceTarget(ReferenceTarget.ModuleKind, r.SrcLine), Relation = ReferenceRelation.LineTrace,
+                LinePick = new LinePickConfig(null, null), Derive = [new FillMapping(r.LineTitleId, name.Id)]
+            };
+        });
+        var lineTitleKey = await TitleKey(_admin, dstLine);
+        var res = await _app.AsUser("sales01").PostAsJsonAsync($"{Base}/modules/{r.Dst}/records", new
+        {
+            values = new Dictionary<string, object?> { [r.DstTitle] = "WO" },
+            details = new Dictionary<string, object[]> { [dstLine] = [new { values = new Dictionary<string, object?> { [lineTitleKey] = "L1", [pick.Key] = h1.Lines[0] } }] }
+        });
+        var woId = await CreatedAsync(res);
+        var row = (await GetAsync(woId)).GetProperty("details").GetProperty(dstLine)[0];
+        var values = row.GetProperty("values");
+        (values.TryGetProperty(pick.Key, out var p) ? p.ToString() : "").Should().NotContain(h1.Lines[0].ToString(), "受限欄位不可寫，追溯值忽略");
+        (values.TryGetProperty(name.Key, out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null).Should().BeNullOrEmpty("沒有追溯就沒有推得");
+    }
+
+    [Fact]
     public async Task Derive_LockedWhileUnchanged_Reselect_Clear_Backorder()
     {
         var r = await SetupAsync();
