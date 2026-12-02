@@ -19,6 +19,9 @@ const split = (raw) => {
   return { meta: text.slice(4, end), body: text.slice(end + 5) }
 }
 
+// 產出物以 LF 比對：Windows autocrlf 把副本 checkout 成 CRLF，逐字比對會每次重寫、讓 git status 一直顯示改動
+const sameText = (to, text) => existsSync(to) && readFileSync(to, 'utf8').replace(/\r\n/g, '\n') === text
+
 const walk = (root) => {
   const out = []
   const rec = (dir) => {
@@ -103,7 +106,7 @@ export function mirrorRules(src, dest) {
     const newBody = '---\n' + newMeta.trim() + '\n---\n' + text
     
     const to = join(dest, rel)
-    if (existsSync(to) && readFileSync(to, 'utf8') === newBody) continue
+    if (sameText(to, newBody)) continue
     mkdirSync(dirname(to), { recursive: true })
     writeFileSync(to, newBody)
     changed.push(rel)
@@ -135,7 +138,7 @@ export function mirrorAgents(src, dest) {
   mkdirSync(dest, { recursive: true })
   for (const [name, toml] of wanted) {
     const to = join(dest, name)
-    if (existsSync(to) && readFileSync(to, 'utf8') === toml) continue
+    if (sameText(to, toml)) continue
     writeFileSync(to, toml)
     changed.push(name)
   }
