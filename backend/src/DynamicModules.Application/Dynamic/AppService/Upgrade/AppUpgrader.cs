@@ -132,7 +132,8 @@ public sealed class AppUpgrader(
                 warnings.AddRange(await integrations.ReconcileAsync(ct, (app.Key, code)));
                 await savepoint.ReleaseAsync(ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            // 自動轉移失敗不在這裡吞（s2e §4.9，T-B2(15)）：交最外層 TransactionBehavior 整筆回滾並回 409
+            catch (Exception ex) when (ex is not OperationCanceledException and not WorkflowService.Auto.AutoTransitionFailedException)
             {
                 await savepoint.RollbackAsync(ct);
                 warnings.Add($"integration {code}: {ex.Message}");
