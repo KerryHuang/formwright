@@ -59,7 +59,7 @@ public sealed class TraceTotalSnapshot(
 
         var rows = new List<TraceTotalRow>();
         var used = new List<TraceSource>();
-        HashSet<long>? active = null;
+        List<TraceTotalSource>? active = null;
         foreach (var moduleId in moduleIds.Order())
         {
             if (await modules.GetByIdAsync(moduleId, includeChildren: true, ct) is not { } module) continue;
@@ -112,9 +112,15 @@ public sealed class TraceTotalSnapshot(
                     {
                         if (!field.Config.TraceTotal!.AllowsBaseline)
                             return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.NotManual(field)));
-                        active ??= await activity.ActiveTargetFieldsAsync(all, ct);
-                        if (active.Contains(field.Id))
-                            return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.Locked(field)));
+                        active ??= await activity.ActiveSourcesAsync(all, ct);
+                        // 適用條件看這一列寫入後的值（s2e §4.12）；判斷用的欄位失效 → 409（不當不符合：那是放寬）
+                        var rowValues = merged.TryGetValue(id, out var entry)
+                            ? TraceTotalCalculator.AfterOf(entry).Values : RecordValueProcessor.Parse(input.Record!.ValuesJson);   // hasInput 已確認非 null
+                        switch (await activity.LockedAsync(module, field, active, rowValues, ct))
+                        {
+                            case null: return new TraceTotalView([], [], TraceTotalMessages.DependencyBroken(TraceTotalMessages.BrokenMissing));
+                            case true: return new TraceTotalView([], [], ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, TraceTotalMessages.Locked(field)));
+                        }
                         var sourcesAfter = sumsAfter.Values.Sum();
                         baseAfter = input.Value - sourcesAfter;
                         if (baseAfter < 0)

@@ -15,6 +15,17 @@ public static partial class AppPackageValidator
 
     private static void Format16Structure(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors)
     {
+        // 履約來源的適用條件（§4.12）：夥伴欄位在調和時才看得到，這裡只驗版本與形狀
+        foreach (var g in p.Integrations.Where(g => g is not null))
+            foreach (var (t, i) in (g.TraceTotals ?? []).Select((t, i) => (t, i)))
+            {
+                if (t?.Where is not { } w) continue;
+                var at = $"integrations[{g.Code}].traceTotals[{i}].where";
+                if (p.FormatVersion < AutoFormatVersion) errors.Add($"{at}: formatVersion {AutoFormatVersion} 才支援 where");
+                else if (string.IsNullOrWhiteSpace(w.Field)) errors.Add($"{at}.field: 必填");
+                else if (w.In is not { Count: > 0 } || w.In.Any(string.IsNullOrWhiteSpace) || w.In.Distinct().Count() != w.In.Count)
+                    errors.Add($"{at}.in: 至少一個選項代號、不能重複");
+            }
         foreach (var w in p.Workflows.Where(w => w is not null))
         {
             var autos = w.Transitions.Where(t => t?.Auto is not null).ToList();

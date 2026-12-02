@@ -76,7 +76,9 @@ internal sealed class IntegrationWorld
         // 可手選追溯的 linePick.where 同樣可能用主檔符號（s2e §4.3）
         var pickWhere = decl.Fields.Select(f => TemplateService.TemplateGraph.ConfigObject(f.Config, "linePick") is { } pick
             && TemplateService.TemplateGraph.ConfigObject(pick, "where") is { } where ? TemplateService.TemplateGraph.ConfigString(where, "field") : null);
-        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).OfType<string>()
+        // 履約來源的適用條件同樣可能用主檔符號（s2e §4.12，例如 item/item.itemType）
+        var traceWhere = (decl.TraceTotals ?? []).Select(t => t?.Where?.Field);
+        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).Concat(traceWhere).OfType<string>()
             .Select(f => f.IndexOf('/') is > 0 and var slash ? f[..slash] : null).OfType<string>()
             .Where(id => decl.With.All(w => w.Id != id)).ToHashSet(StringComparer.Ordinal);
         var masters = appList.Where(a => a.Kind == AppKind.Master && masterIds.Contains(a.Key)).ToList();

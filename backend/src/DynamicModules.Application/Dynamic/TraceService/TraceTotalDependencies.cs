@@ -14,7 +14,16 @@ public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRe
     {
         var ids = new HashSet<long>();
         var sources = await repo.ListSourcesAsync(ct);
-        foreach (var s in sources) ids.UnionWith([s.TraceFieldId, s.SumFieldId, s.TargetFieldId]);
+        foreach (var s in sources)
+        {
+            ids.UnionWith([s.TraceFieldId, s.SumFieldId, s.TargetFieldId]);
+            // 適用條件（s2e §4.12）：via 與條件欄位
+            if (s.Where is { } w)
+            {
+                if (w.ViaFieldId is { } via) ids.Add(via);
+                ids.Add(w.FieldId);
+            }
+        }
         // 轉換明細 fulfills 指向的欄位（§4.5 D-F5，含停用的轉換）
         foreach (var c in await conversions.ListAsync(ct))
             if (c.Definition.Lines?.FulfillsFieldId is { } fulfills) ids.Add(fulfills);

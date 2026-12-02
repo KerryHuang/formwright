@@ -469,7 +469,7 @@ public class IntegrationReconciler(
         var desired = new List<TraceTotalSource>();
         foreach (var t in decl.TraceTotals ?? [])
         {
-            if (TraceSourceOf(owner, decl, t, world) is not { } source)
+            if (await TraceSourceOfAsync(owner, decl, t, world, ct) is not { } source)
                 return $"unbound: 履約來源 {t.Target} 用到解析不到的欄位或模組";
             if (world.Fields.GetValueOrDefault(source.TargetFieldId)?.Config.TraceTotal is not { } total
                 || !total.Accepts.Any(a => a.App == owner.Key && a.Integration == decl.Code))
@@ -495,7 +495,7 @@ public class IntegrationReconciler(
     /// 一條 traceTotals 宣告解析成來源列：target 是夥伴欄位、module 與 trace、sum 是擁有者（含本整合新增的欄位）；
     /// module 是明細時狀態看它的表頭。任一符號解析不到、或 sum 是履約欄位回 null（整合 unbound）。
     /// </summary>
-    private static TraceTotalSource? TraceSourceOf(App owner, AppIntegrationDecl decl, AppTraceTotal t, IntegrationWorld world)
+    private async Task<TraceTotalSource?> TraceSourceOfAsync(App owner, AppIntegrationDecl decl, AppTraceTotal t, IntegrationWorld world, CancellationToken ct)
     {
         if (!world.FieldIds.TryGetValue(t.Target, out var targetId) || !world.Fields.TryGetValue(targetId, out var target)
             || target.Status != FieldStatus.Active
@@ -517,12 +517,46 @@ public class IntegrationReconciler(
             if (!world.OptionIds.TryGetValue($"{stateCode}.{code}", out var optionId)) return null;
             states.Add(optionId);
         }
+        TraceTotalWhere? where = null;
+        if (t.Where is not null && (where = await WhereOfAsync(t.Where, target, world, ct)) is null) return null;
         return new TraceTotalSource
         {
             TargetFieldId = targetId, TargetModuleId = target.ModuleId, AppId = owner.Id, IntegrationCode = decl.Code,
             SourceModuleId = source.Id, TraceFieldId = traceId, SumFieldId = sumId,
-            StatesMode = t.States is null ? TraceTotalSource.NonCancelled : TraceTotalSource.Explicit, States = states, StateModuleId = stateModule.Id
+            StatesMode = t.States is null ? TraceTotalSource.NonCancelled : TraceTotalSource.Explicit, States = states, StateModuleId = stateModule.Id,
+            Where = where
         };
+    }
+
+    /// <summary>
+    /// 適用條件解析（s2e §4.12）：via 是目標欄位所在模組的模組參照、條件欄位是 via 目標模組（沒有 via 時是目標模組）的下拉、
+    /// in 都是它的選項。任一不成立回 null（整合 unbound）。
+    /// </summary>
+    private async Task<TraceTotalWhere?> WhereOfAsync(AppConversionWhere w, Field target, IntegrationWorld world, CancellationToken ct)
+    {
+        var dot = w.Field.LastIndexOf('.');
+        if (dot <= 0 || !world.FieldIds.TryGetValue(w.Field, out var fieldId)) return null;
+        // 主檔符號只有 Id（IntegrationWorld 不載入主檔模組），從模組讀欄位定義
+        var field = world.Fields.GetValueOrDefault(fieldId)
+            ?? (await modules.GetByFieldIdAsync(fieldId, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId);
+        if (field is null || field.Status != FieldStatus.Active || field.Type != FieldType.Enum) return null;
+        var prefix = w.Field[..dot];
+        long? viaId = null;
+        if (w.Via is not null)
+        {
+            if (!world.FieldIds.TryGetValue(w.Via, out var v) || !world.Fields.TryGetValue(v, out var via) || via.ModuleId != target.ModuleId
+                || via.Status != FieldStatus.Active || via.Type != FieldType.Reference || via.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } rt
+                || !world.ModuleKeys.TryGetValue(prefix, out var holderKey) || rt.Key != holderKey) return null;
+            viaId = v;
+        }
+        else if (field.ModuleId != target.ModuleId) return null;
+        var options = new List<long>();
+        foreach (var code in w.In)
+        {
+            if (!world.OptionIds.TryGetValue($"{prefix}.{code}", out var optionId)) return null;
+            options.Add(optionId);
+        }
+        return options.Count == 0 ? null : new TraceTotalWhere(viaId, fieldId, options);
     }
 
     /// <summary>
@@ -531,7 +565,8 @@ public class IntegrationReconciler(
     private async Task SyncTraceSourcesAsync(long appId, string code, List<TraceTotalSource> desired, CancellationToken ct)
     {
         static string Sig(TraceTotalSource s) =>
-            $"{s.TargetFieldId}|{s.SourceModuleId}|{s.TraceFieldId}|{s.SumFieldId}|{s.StatesMode}|{string.Join(',', s.States)}|{s.StateModuleId}";
+            $"{s.TargetFieldId}|{s.SourceModuleId}|{s.TraceFieldId}|{s.SumFieldId}|{s.StatesMode}|{string.Join(',', s.States)}|{s.StateModuleId}"
+            + (s.Where is { } w ? $"|{w.ViaFieldId}:{w.FieldId}:{string.Join(',', w.In)}" : "");   // 適用條件（審查 M2：只差 where 的升級也要更新來源列）
         var existing = await traceTotals.ListSourcesOfAsync(appId, code, ct);
         var want = desired.Select(Sig).ToHashSet();
         var have = existing.Select(Sig).ToHashSet();

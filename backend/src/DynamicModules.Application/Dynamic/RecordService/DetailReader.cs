@@ -32,10 +32,10 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
             var refs = referenceAccess is null
                 ? await resolver.ResolveAsync(child, p, rows, ct)
                 : await resolver.ResolveAsync(child, p, rows, referenceAccess, ct);
-            var manual = await ManualTraceFieldsAsync(parent, parentRecord, child, p, ct);
-            var ruleReadOnly = manual is { Count: > 0 } ? await RuleReadOnlyAsync(child, ct) : null;
+            var manual = await ManualTraceFieldsAsync(parent, parentRecord, child, p, rows, ct);
+            var ruleReadOnly = manual is not null && manual.Values.Any(m => m.Count > 0) ? await RuleReadOnlyAsync(child, ct) : null;
             result[child.Key] = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
-                with { ManualTraceFields = ruleReadOnly is null ? manual : ruleReadOnly(r, manual!) }).ToList();
+                with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r, manual[r.Id]) }).ToList();
         }
         return result;
     }
@@ -54,15 +54,28 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
     }
 
     /// <summary>
-    /// 明細列目前可人工改的履約欄位代號（s2e §4.4「讀取」）：manual 是 baseline、沒有 Active 來源、讀者可寫（履約欄位本身是唯讀設定，不看它）、
+    /// 每一列目前可人工改的履約欄位代號（s2e §4.4「讀取」）：manual 是 baseline、沒有適用的 Active 來源（§4.12 逐列看 where）、讀者可寫（履約欄位本身是唯讀設定，不看它）、
     /// 有編輯權、表頭不在唯讀狀態。沒有履約欄位時回 null（回應省略）。規則唯讀逐列另外排除（<see cref="RuleReadOnlyAsync"/>）。
     /// </summary>
-    private async Task<IReadOnlyList<string>?> ManualTraceFieldsAsync(Module parent, Record parentRecord, Module child, EffectivePermissions p, CancellationToken ct)
+    private async Task<Dictionary<long, IReadOnlyList<string>>?> ManualTraceFieldsAsync(
+        Module parent, Record parentRecord, Module child, EffectivePermissions p, IReadOnlyList<Record> rows, CancellationToken ct)
     {
         var fields = TraceService.TraceTotalSnapshot.TraceFields(child);
         if (fields.Count == 0) return null;
-        if (!p.Can(PermissionAction.Edit) || parent.Workflow?.IsLocked(RecordValueProcessor.Parse(parentRecord.ValuesJson)) == true) return [];
-        var active = await traceActivity.ActiveTargetFieldsAsync(await traceTotals.ListSourcesAsync(ct), ct);
-        return fields.Where(f => f.Config.TraceTotal!.AllowsBaseline && !active.Contains(f.Id) && p.CanWrite(f)).Select(f => f.Key).ToList();
+        if (!p.Can(PermissionAction.Edit) || parent.Workflow?.IsLocked(RecordValueProcessor.Parse(parentRecord.ValuesJson)) == true)
+            return rows.ToDictionary(r => r.Id, _ => (IReadOnlyList<string>)[]);
+        var candidates = fields.Where(f => f.Config.TraceTotal!.AllowsBaseline && p.CanWrite(f)).ToList();
+        var active = candidates.Count == 0 ? [] : await traceActivity.ActiveSourcesAsync(await traceTotals.ListSourcesAsync(ct), ct);
+        var result = new Dictionary<long, IReadOnlyList<string>>();
+        foreach (var row in rows)
+        {
+            var values = RecordValueProcessor.Parse(row.ValuesJson);
+            var open = new List<string>();
+            // 逐列看適用條件（s2e §4.12）；判斷用的欄位失效（null）不列入（讀取不回 409，fail closed）
+            foreach (var f in candidates)
+                if (await traceActivity.LockedAsync(child, f, active, values, ct) == false) open.Add(f.Key);
+            result[row.Id] = open;
+        }
+        return result;
     }
 }

@@ -304,7 +304,7 @@ public record AppIntegrationDecl(
 /// 整合宣告的履約來源（格式 15，s2e §4.4）：Target 是夥伴符號 &lt;積木包 id&gt;/&lt;模組&gt;.&lt;履約欄位&gt;；Module 是本積木包的來源模組；
 /// Trace 是本整合新增的 lineTrace 欄位（&lt;模組&gt;.&lt;欄位&gt;）；Sum 是來源模組的數字欄位；States 是計入的狀態選項代號（省略＝非取消類）。
 /// </summary>
-public record AppTraceTotal(string Target, string Module, string Trace, string Sum, List<string>? States = null);
+public record AppTraceTotal(string Target, string Module, string Trace, string Sum, List<string>? States = null, AppConversionWhere? Where = null);
 
 public record AppIntegrationPartner(string Id, List<string> Modules)
 {

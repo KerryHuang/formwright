@@ -68,6 +68,34 @@ internal static class AppTestPackagesTraceTotal
             $$""" "transitions": [ { "from": "open", "to": "full", "groups": [], "auto": {{auto}} }, { "from": "open", "to": "done", "groups": [] }, { "from": "full", "to": "done", "groups": [] }, { "from": "done", "to": "open", "groups": [] }{{extraTransitions}} ] } ]""");
     }
 
+    public const string Kind = "tt-kind";
+
+    /// <summary>
+    /// 格式 16 的擁有者（s2e §4.12、T-B3）：多一個主檔 kind（類型 type：goods／service）與委託明細的參照 plan-line.kind。
+    /// </summary>
+    public static string OwnerKindPackage(string version = "1.0.0") =>
+        Swap(Swap(OwnerPackage(version: version, formatVersion: 16),
+            "\"modules\": [",
+            $$"""
+            "modules": [
+                { "code": "kind", "key": "{{Kind}}", "name": { "zh-TW": "類型主檔" }, "kind": "standalone", "titleField": "name",
+                  "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                    { "code": "name", "type": "text", "label": { "zh-TW": "name" }, "config": { "required": true } },
+                    { "code": "type", "type": "enum", "label": { "zh-TW": "type" },
+                      "options": [ { "code": "goods", "label": { "zh-TW": "實物" }, "color": null },
+                                   { "code": "service", "label": { "zh-TW": "服務" }, "color": null } ], "config": {} } ] } ] },
+            """),
+            """{ "code": "qty", "type": "decimal", "label": { "zh-TW": "qty" }, "config": { "scale": 3 } },""",
+            """{ "code": "qty", "type": "decimal", "label": { "zh-TW": "qty" }, "config": { "scale": 3 } }, { "code": "kind", "type": "reference", "label": { "zh-TW": "kind" }, "config": { "refTarget": { "kind": "module", "key": "kind" } } },""");
+
+    public const string GoodsWhere = $$"""{ "via": "{{Owner}}/plan-line.kind", "field": "{{Owner}}/kind.type", "in": ["goods"] }""";
+
+    /// <summary>格式 16 的來源積木包：got 的來源帶 <paramref name="where"/>（null＝不帶），made 照舊。</summary>
+    public static string PartnerWherePackage(string? where = GoodsWhere, string version = "1.0.0") => Swap(PartnerPackage(formatVersion: 16, version: version, traceTotals: $$"""
+        [ { "target": "{{Owner}}/plan-line.got", "module": "hand-line", "trace": "hand-line.planLine", "sum": "hand-line.qty", "states": ["posted"]{{(where is null ? "" : $", \"where\": {where}")}} },
+          { "target": "{{Owner}}/plan-line.made", "module": "task", "trace": "task.planLine", "sum": "task.amount" } ]
+        """), "\"modules\": [\"plan\", \"plan-line\"]", "\"modules\": [\"plan\", \"plan-line\", \"kind\"]");
+
     /// <summary>字串替換；找不到原文就丟例外（測試夾具寫錯時不默默產出原檔）。</summary>
     public static string Swap(string json, string from, string to) =>
         json.Contains(from, StringComparison.Ordinal) ? json.Replace(from, to, StringComparison.Ordinal) : throw new InvalidOperationException($"夾具找不到：{from}");
