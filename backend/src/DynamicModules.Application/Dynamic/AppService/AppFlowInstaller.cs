@@ -116,7 +116,9 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 }
                 if (mapped.Count < t.Groups.Distinct().Count())
                     warnings.Add(AppMessages.TransitionGroupsPartial(w.Module, t.From, t.To).Resolve(messages, requestLocale.Current));
-                transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped, null, await AutoRuleAsync(t.Auto, ids, ct)));
+                var (auto, unresolved) = await AutoRuleAsync(t.Auto, ids, ct);
+                if (unresolved is not null) return (Missing($"workflow:{w.Module}", AppMessages.UpgradeStrictMissing(unresolved)), passes);
+                transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped, null, auto));
                 approvals.Add(t.Approval);
             }
             var states = w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false)).ToList();
@@ -135,19 +137,23 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         return (null, passes);
     }
 
-    /// <summary>套件的自動轉移轉成實體（s2e §4.9）；明細模組或欄位解析不到時回 null（套件驗證已擋，這裡是防禦）。</summary>
-    internal async Task<AutoTransitionRule?> AutoRuleAsync(AppAutoTransition? a, TemplateIdMap ids, CancellationToken ct)
+    /// <summary>
+    /// 套件的自動轉移轉成實體（s2e §4.9）。沒有宣告回 (null, null)；有宣告但明細模組或欄位解析不到時回 (null, 解析不到的代號)，
+    /// 呼叫端一律失敗回滾，不降成手動轉移（審查 5：降成手動等於放寬權限）。
+    /// </summary>
+    internal async Task<(AutoTransitionRule? Rule, string? Unresolved)> AutoRuleAsync(AppAutoTransition? a, TemplateIdMap ids, CancellationToken ct)
     {
-        if (a is null || !ids.ModuleKeys.TryGetValue(a.Lines, out var linesKey)
-            || await modules.GetByKeyAsync(linesKey, includeChildren: false, ct) is not { } lines
-            || !ids.FieldIds.TryGetValue(a.Field, out var field)) return null;
+        if (a is null) return (null, null);
+        if (!ids.ModuleKeys.TryGetValue(a.Lines, out var linesKey) || await modules.GetByKeyAsync(linesKey, includeChildren: false, ct) is not { } lines)
+            return (null, a.Lines);
+        if (!ids.FieldIds.TryGetValue(a.Field, out var field)) return (null, a.Field);
         long? compare = null;
         if (a.CompareTo.Field is { } cf)
         {
-            if (!ids.FieldIds.TryGetValue(cf, out var cid)) return null;
+            if (!ids.FieldIds.TryGetValue(cf, out var cid)) return (null, cf);
             compare = cid;
         }
-        return new AutoTransitionRule(lines.Id, a.Match, field, a.Op, compare, compare is null ? a.CompareTo.Value : null);
+        return (new AutoTransitionRule(lines.Id, a.Match, field, a.Op, compare, compare is null ? a.CompareTo.Value : null), null);
     }
 
     /// <summary>狀態機第二趟：帶 approval 再存，入口約束、事件交叉檢查、鎖定規則都照設計器規則跑；任何一項失敗整批回滾。</summary>

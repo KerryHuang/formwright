@@ -25,14 +25,47 @@ public static class AutoTransitionRules
         return false;
     }
 
-    /// <summary>存或刪狀態機（candidate 為 null）時的依賴保護：400 WorkflowUsedByAutoTransition。</summary>
-    public static ServiceResult? CheckWorkflow(Workflow? old, Workflow? candidate)
+    /// <summary>
+    /// 第 2 條與 auto 列的形狀（s2e §4.9，審查 2）：一個狀態只出現在一個自動轉移；沒有其他進入 to 的轉移、沒有 to → from 的轉移；
+    /// 自動轉移不收群組與簽核。回第一條違反的自動轉移，沒有回 null。設計器存檔、升級預覽與套用都對合併後的完整候選跑這一份。
+    /// </summary>
+    public static WorkflowTransition? BreaksPairs(Workflow candidate)
+    {
+        var used = new HashSet<long>();
+        foreach (var t in candidate.AutoTransitions)
+        {
+            if (!used.Add(t.From) | !used.Add(t.To)
+                || t.GroupIds.Count > 0 || t.Approval is not null
+                || candidate.Transitions.Any(x => !ReferenceEquals(x, t) && x.To == t.To)
+                || candidate.Transitions.Any(x => x.From == t.To && x.To == t.From))
+                return t;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 存或刪狀態機（candidate 為 null）時的依賴保護：400 WorkflowUsedByAutoTransition；第 2 條與形狀違反 400 WorkflowAutoTransitionShape。
+    /// <paramref name="label"/> 給訊息用的選項標籤（null 時用 id）。
+    /// </summary>
+    public static ServiceResult? CheckWorkflow(Workflow? old, Workflow? candidate, Func<long, object>? label = null)
     {
         var broken = old?.AutoTransitions.Any() == true && (candidate is null || candidate.StatusFieldId != old.StatusFieldId);
         if (!broken && candidate is not null) broken = BreaksStates(candidate);
-        return broken
-            ? ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["states"] = [MessageRef.Of(MessageText.WorkflowUsedByAutoTransition)] })
-            : null;
+        if (broken) return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["states"] = [MessageRef.Of(MessageText.WorkflowUsedByAutoTransition)] });
+        if (candidate is not null && BreaksPairs(candidate) is { } bad)
+        {
+            label ??= id => id;
+            return ServiceResult.Invalid(new Dictionary<string, MessageRef[]>
+                { ["transitions"] = [MessageRef.Of(MessageText.WorkflowAutoTransitionShape, label(bad.From), label(bad.To))] });
+        }
+        return null;
+    }
+
+    /// <summary>狀態欄位選項的多語標籤（找不到用 id）。</summary>
+    public static Func<long, object> OptionLabels(Module module, long statusFieldId)
+    {
+        var status = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == statusFieldId);
+        return id => (object?)status?.Options.FirstOrDefault(o => o.Id == id)?.LabelI18n ?? id;
     }
 
     /// <summary>

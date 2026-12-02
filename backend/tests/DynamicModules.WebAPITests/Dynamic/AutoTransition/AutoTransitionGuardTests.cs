@@ -63,6 +63,42 @@ public class AutoTransitionGuardTests(TestApp app) : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task TB1_3_DesignerConflictingTransitions_OrAutoGroups_400_OtherManualKept()   // 審查 2：合併後的完整候選跑第 2 條
+    {
+        var a = await _rig.SetupAsync();
+        var r = a.R;
+        var wf = await WorkflowAsync(a);
+        IEnumerable<object> Same(JsonElement w) => w.GetProperty("transitions").EnumerateArray()
+            .Select(t => (object)new { from = t.GetProperty("from").GetInt64(), to = t.GetProperty("to").GetInt64(), groupIds = Array.Empty<long>() });
+
+        // 另加進入 done 的手動轉移（closed → done）→ 400
+        var into = await SaveAsync(a, wf, w => Same(w).Append(new { from = r.Closed, to = a.Done, groupIds = Array.Empty<long>() }));
+        (await StatusBodyAsync(into, HttpStatusCode.BadRequest)).Should().Contain("不能另有進入");
+        // 顯式反向（done → open）→ 400
+        var reverse = await SaveAsync(a, wf, w => Same(w).Append(new { from = a.Done, to = r.Open, groupIds = Array.Empty<long>() }));
+        (await StatusBodyAsync(reverse, HttpStatusCode.BadRequest)).Should().Contain("不能另有手動轉移");
+        // auto 列改群組 → 400
+        var group = T.Query(db => db.Set<PermissionGroup>().OrderBy(g => g.Id).First().Id);
+        var grouped = await SaveAsync(a, wf, w => w.GetProperty("transitions").EnumerateArray().Select(t => (object)new
+        {
+            from = t.GetProperty("from").GetInt64(), to = t.GetProperty("to").GetInt64(),
+            groupIds = t.GetProperty("to").GetInt64() == a.Done && t.GetProperty("from").GetInt64() == r.Open ? new[] { group } : Array.Empty<long>()
+        }));
+        (await StatusBodyAsync(grouped, HttpStatusCode.BadRequest)).Should().Contain("群組或簽核");
+        var stored = Stored(a);
+        stored.Transitions.Should().HaveCount(4, "全部被擋，原樣保留");
+        stored.Find(a.Done, r.Closed).Should().NotBeNull();
+        // 合法的其他手動轉移照常可加（closed → done 以外，例如 done → closed 改群組）
+        await OkAsync(await SaveAsync(a, wf, w => w.GetProperty("transitions").EnumerateArray().Select(t => (object)new
+        {
+            from = t.GetProperty("from").GetInt64(), to = t.GetProperty("to").GetInt64(),
+            groupIds = t.GetProperty("from").GetInt64() == a.Done ? new[] { group } : Array.Empty<long>()
+        })));
+        Stored(a).Find(a.Done, r.Closed)!.GroupIds.Should().Equal(group);
+        Stored(a).Find(r.Open, a.Done)!.Auto.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task TB2_11_WorkflowDependencies_400()
     {
         var a = await _rig.SetupAsync();

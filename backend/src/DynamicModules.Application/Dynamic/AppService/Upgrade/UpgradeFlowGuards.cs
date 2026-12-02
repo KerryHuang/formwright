@@ -84,7 +84,8 @@ public sealed class UpgradeFlowGuards(
                 }
                 if (!item.Applicable) continue;
                 var closure = Closure(item.Id, byId);
-                var candidate = Candidate(ctx, module, code, closure, byId, Option, fieldIds, groups);
+                var candidate = Candidate(ctx, module, code, closure, byId, Option, fieldIds, groups,
+                    c => members.FirstOrDefault(x => codeOf[x.Id] == c)?.Id ?? Temp(), name => fieldIds.TryGetValue(name, out var fid) ? fid : Temp());
                 var flowSet = FlowSet(ctx, module, code, closure, byId, current, rows, lookups, flowGroups, Temp);
                 result[k] = item.Section == "workflows"
                     ? await JudgeWorkflowAsync(item, module, code, candidate, flowSet, states, Option, temp, ctx, ct)
@@ -119,7 +120,10 @@ public sealed class UpgradeFlowGuards(
             if (old.IsReadOnlyState(id) && !candidate.IsReadOnlyState(id) && InStates([id]) is > 0 and var n) return Block(item, ReasonUnlocksRecords, n);
         }
         var input = new WorkflowInput(candidate.StatusFieldId, candidate.InitialOptionId, candidate.States, candidate.Transitions);
-        var invalid = await validator.StructureErrorsAsync(module, input, temp, ct) ?? await validator.ApprovalErrorsAsync(module, candidate, flowSet, ct);
+        // 自動轉移的結構（s2e §4.9 第 1、2 條，審查 2）：與設計器、套用同一份
+        var invalid = await validator.StructureErrorsAsync(module, input, temp, ct)
+            ?? WorkflowService.Auto.AutoTransitionRules.CheckWorkflow(old, candidate, WorkflowService.Auto.AutoTransitionRules.OptionLabels(module, candidate.StatusFieldId))
+            ?? await validator.ApprovalErrorsAsync(module, candidate, flowSet, ct);
         if (invalid is not null)
             return Block(item, ReasonWorkflowInvalid, null, Detail(invalid));
         // 改成唯讀、或加上需簽核而變成鎖定的狀態上有記錄：可以套，註明筆數（Q14、Q16）
@@ -196,10 +200,13 @@ public sealed class UpgradeFlowGuards(
     private static Workflow? Candidate(
         AppUpgradePreviewer.CompareContext ctx, Module module, string code, IReadOnlySet<string> closure,
         IReadOnlyDictionary<string, UpgradeItemResponse> byId, Func<string, long> option, IReadOnlyDictionary<string, long> fieldIds,
-        IReadOnlyDictionary<string, long> groups)
+        IReadOnlyDictionary<string, long> groups, Func<string, long> moduleIdOf, Func<string, long> fieldIdOf)
     {
         var nw = ctx.New.Workflows.FirstOrDefault(w => w.Module == code);
         if (nw is null) return module.Workflow;
+        // 自動轉移照新版帶入候選（審查 5）：預覽與套用看同一份，結構規則（審查 2）才判得到；新欄位、新模組用臨時 id
+        AutoTransitionRule? Auto(AppAutoTransition? a) => a is null ? null : new AutoTransitionRule(moduleIdOf(a.Lines), a.Match, fieldIdOf(a.Field), a.Op,
+            a.CompareTo.Field is { } cf ? fieldIdOf(cf) : null, a.CompareTo.Field is null ? a.CompareTo.Value : null);
         List<long> Groups(IEnumerable<string> g) => g.Where(groups.ContainsKey).Select(x => groups[x]).Distinct().ToList();
         static TransitionApproval? Approval(AppTransitionApproval? a) =>
             a is { Required: true } ? new TransitionApproval(true, a.NoMatch ?? ApprovalNoMatch.Block) : null;
@@ -211,7 +218,7 @@ public sealed class UpgradeFlowGuards(
                 ModuleId = module.Id, StatusFieldId = status, InitialOptionId = option($"{code}.{nw.Initial}"),
                 States = nw.States.Select(s => new WorkflowState(option($"{code}.{s.Option}"), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false)).ToList(),
                 Transitions = nw.Transitions.Where(t => !AppFlowInstaller.TransitionSkipped(t, groups.ContainsKey))
-                    .Select(t => new WorkflowTransition(option($"{code}.{t.From}"), option($"{code}.{t.To}"), Groups(t.Groups), Approval(t.Approval))).ToList()
+                    .Select(t => new WorkflowTransition(option($"{code}.{t.From}"), option($"{code}.{t.To}"), Groups(t.Groups), Approval(t.Approval), Auto(t.Auto))).ToList()
             };
         }
         var cand = new Workflow
@@ -242,11 +249,12 @@ public sealed class UpgradeFlowGuards(
             if (nw.Transitions.FirstOrDefault(t => $"transition:{code}:{t.From}>{t.To}" == id) is not { } nt) continue;
             var (from, to) = (option($"{code}.{nt.From}"), option($"{code}.{nt.To}"));
             var at = cand.Transitions.FindIndex(t => t.From == from && t.To == to);
-            if (at < 0) cand.Transitions.Add(new WorkflowTransition(from, to, Groups(nt.Groups), Approval(nt.Approval)));
+            if (at < 0) cand.Transitions.Add(new WorkflowTransition(from, to, Groups(nt.Groups), Approval(nt.Approval), Auto(nt.Auto)));
             else cand.Transitions[at] = cand.Transitions[at] with
             {
                 GroupIds = Applied("groups") ? Groups(nt.Groups) : cand.Transitions[at].GroupIds,
-                Approval = Applied("approval") ? Approval(nt.Approval) : cand.Transitions[at].Approval
+                Approval = Applied("approval") ? Approval(nt.Approval) : cand.Transitions[at].Approval,
+                Auto = Applied("auto") ? Auto(nt.Auto) : cand.Transitions[at].Auto
             };
         }
         return cand;

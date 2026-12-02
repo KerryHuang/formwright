@@ -62,6 +62,7 @@ public static class MessageText
         AutoTransitionRecordHidden = nameof(AutoTransitionRecordHidden), WorkflowAutoDesignerLocked = nameof(WorkflowAutoDesignerLocked),
         FieldUsedByAutoTransition = nameof(FieldUsedByAutoTransition), WorkflowUsedByAutoTransition = nameof(WorkflowUsedByAutoTransition),
         IntegrationAutoTransitionConflict = nameof(IntegrationAutoTransitionConflict), EventTriggeredByAutoTransition = nameof(EventTriggeredByAutoTransition),
+        WorkflowAutoTransitionShape = nameof(WorkflowAutoTransitionShape),
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
@@ -808,6 +809,10 @@ public static class MessageText
             "ฟิลด์นี้ถูกใช้โดยการเปลี่ยนสถานะอัตโนมัติ จึงปิดใช้งาน ลบ หรือเปลี่ยนชนิดและทศนิยมไม่ได้", "Trường này được dùng bởi chuyển trạng thái tự động, không thể tắt, xóa hoặc đổi kiểu và số chữ số thập phân"),
         [WorkflowUsedByAutoTransition] = ("這個狀態流程有自動轉移，不能刪除或改動它用到的狀態", "This workflow has an automatic transition; the states it uses cannot be deleted or changed",
             "เวิร์กโฟลว์นี้มีการเปลี่ยนสถานะอัตโนมัติ จึงลบหรือแก้ไขสถานะที่ใช้อยู่ไม่ได้", "Quy trình trạng thái này có chuyển trạng thái tự động, không thể xóa hoặc thay đổi các trạng thái nó dùng"),
+        [WorkflowAutoTransitionShape] = ("自動轉移「{0} → {1}」的兩個狀態之間不能另有手動轉移、不能另有進入「{1}」的轉移，自動轉移也不能設定群組或簽核",
+            "The automatic transition \"{0} → {1}\" cannot have a manual transition between its two states or another transition into \"{1}\", and cannot have groups or approval",
+            "การเปลี่ยนสถานะอัตโนมัติ \"{0} → {1}\" ต้องไม่มีการเปลี่ยนสถานะด้วยมือระหว่างสองสถานะนี้หรือการเปลี่ยนสถานะอื่นที่เข้าสู่ \"{1}\" และตั้งกลุ่มหรือการอนุมัติไม่ได้",
+            "Chuyển trạng thái tự động \"{0} → {1}\" không được có chuyển thủ công giữa hai trạng thái của nó hay chuyển khác vào \"{1}\", và không được đặt nhóm hoặc phê duyệt"),
         [IntegrationAutoTransitionConflict] = ("{0}與自動轉移衝突（{1}）", "{0} conflicts with an automatic transition ({1})",
             "{0} ขัดแย้งกับการเปลี่ยนสถานะอัตโนมัติ ({1})", "{0} xung đột với chuyển trạng thái tự động ({1})"),
         [EventTriggeredByAutoTransition] = ("這個觸發條件是自動轉移，系統依數量切換時不會觸發事件", "This trigger is an automatic transition; switching by quantity never fires events",

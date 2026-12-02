@@ -5,6 +5,8 @@ using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using static DynamicModules.WebAPITests.Dynamic.TraceTotalRig;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesTraceTotal;
 
@@ -122,5 +124,40 @@ public partial class TraceTotalPackageTests
         var row = Row();
         row.Status.Should().Be(IntegrationStatus.Blocked);
         row.Reason.Should().Contain("與自動轉移衝突").And.Contain(P.Hand);
+    }
+}
+
+public partial class TraceTotalPackageTests
+{
+    private const string DefaultAuto = """{ "lines": "plan-line", "match": "all", "field": "plan-line.got", "op": "gte", "compareTo": { "field": "plan-line.qty" } }""";
+
+    /// <summary>升級某個積木包：<paramref name="pick"/> 從可套用項目裡挑要勾的（null＝全部可套用的）。回升級回應與預覽。</summary>
+    private async Task<(HttpResponseMessage Res, JsonElement Preview)> UpgradeAppAsync(string appId, string json, Func<string, bool>? pick = null)
+    {
+        var imported = await ImportAsync(json);
+        imported.IsSuccessStatusCode.Should().BeTrue(await imported.Content.ReadAsStringAsync());
+        var preview = await JsonOf(await _admin.PostAsJsonAsync($"{Apps}/{appId}/upgrade/preview", new { }));
+        var items = preview.GetProperty("items").EnumerateArray().Where(i => i.GetProperty("applicable").GetBoolean())
+            .Select(i => i.GetProperty("id").GetString()!).Where(id => pick?.Invoke(id) ?? true).ToArray();
+        var res = await _admin.PostAsJsonAsync($"{Apps}/{appId}/upgrade", new { token = preview.GetProperty("token").GetString(), items });
+        return (res, preview);
+    }
+
+    [Fact]
+    public async Task TB1_UpgradeAddsAutoWithNewCompareField_TransitionDependsOnField_UncheckedBlocked()   // 審查 5
+    {
+        var manual = P.Swap(P.OwnerAutoPackage(), $", \"auto\": {DefaultAuto}", "");
+        await SetupAsync(owner: manual);
+        var v2 = P.Swap(P.OwnerAutoPackage(version: "1.1.0",
+                auto: """{ "lines": "plan-line", "match": "all", "field": "plan-line.got", "op": "gte", "compareTo": { "field": "plan-line.target" } }"""),
+            """{ "code": "qty", "type": "decimal", "label": { "zh-TW": "qty" }, "config": { "scale": 3 } },""",
+            """{ "code": "qty", "type": "decimal", "label": { "zh-TW": "qty" }, "config": { "scale": 3 } }, { "code": "target", "type": "decimal", "label": { "zh-TW": "target" }, "config": { "scale": 3 } },""");
+        var transition = "transition:plan:open>full";
+        var (res, preview) = await UpgradeAppAsync(P.Owner, v2, id => id == transition);
+        var item = preview.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == transition);
+        item.GetProperty("dependsOn").EnumerateArray().Select(d => d.GetString()).Should().Contain(d => d!.Contains("plan-line.target"), item.ToString());
+        (await StatusBodyAsync(res, HttpStatusCode.BadRequest)).Should().Contain(transition);
+        Db(db => db.Set<Workflow>().AsNoTracking().Single(w => w.ModuleId == db.Set<Module>().Single(m => m.Key == P.Plan).Id).Transitions.Count(t => t.Auto != null))
+            .Should().Be(0, "沒有套用、也沒有降成手動");
     }
 }

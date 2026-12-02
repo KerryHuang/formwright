@@ -282,6 +282,8 @@ public sealed class AppFlowUpgrader(
             }
             var nt = nw.Transitions.First(t => $"transition:{code}:{t.From}>{t.To}" == item.Id);
             if (Option(nt.From) is not { } from || Option(nt.To) is not { } to) return Missing(item.Id, $"{nt.From} → {nt.To}");
+            var (auto, unresolved) = await installer.AutoRuleAsync(nt.Auto, ids, ct);
+            if (unresolved is not null) return Missing(item.Id, unresolved);
             var index = transitions.FindIndex(t => t.From == from && t.To == to);
             var approval = nt.Approval is { Required: true } a ? new TransitionApproval(true, a.NoMatch ?? ApprovalNoMatch.Block) : null;
             var hadApproval = index >= 0 && transitions[index].Approval is { Required: true };
@@ -302,14 +304,14 @@ public sealed class AppFlowUpgrader(
                 }
                 var mapped = Groups(nt.Groups);
                 if (mapped.Count < nt.Groups.Distinct().Count()) warnings.Add(Warning(AppMessages.TransitionGroupsPartial(code, nt.From, nt.To)));
-                transitions.Add(new WorkflowTransition(from, to, mapped, approval, await installer.AutoRuleAsync(nt.Auto, ids, ct)));
+                transitions.Add(new WorkflowTransition(from, to, mapped, approval, auto));
             }
             else transitions[index] = transitions[index] with
             {
                 GroupIds = Applied("groups") ? Groups(nt.Groups) : transitions[index].GroupIds,
                 Approval = writeApproval ? approval : transitions[index].Approval,
                 // 自動轉移照新版（s2e §4.9；設計器不能改，所以沒有客戶自訂值要保留）
-                Auto = Applied("auto") ? await installer.AutoRuleAsync(nt.Auto, ids, ct) : transitions[index].Auto
+                Auto = Applied("auto") ? auto : transitions[index].Auto
             };
         }
         var saved = await sender.Send(new SaveWorkflowRequest(module.Key, new WorkflowInput(statusField, initial, states, transitions), FromPackage: true), ct);

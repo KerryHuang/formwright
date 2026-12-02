@@ -225,7 +225,8 @@ public static class UpgradeItems
                 var props = Generic(t with { Groups = [], Approval = approval });
                 props["groups"] = Normalize(JsonSerializer.SerializeToNode(transitionGroups));
                 Add(new UpgradeItem($"transition:{w.Module}:{t.From}>{t.To}", "workflows", w.Module, FlowLabel(w.Module, t.From, t.To), props)
-                    { Parent = workflowId, Refs = RefsOf(w.Module, t.From, t.To, $"{w.Module}.{t.From}", $"{w.Module}.{t.To}") });
+                    // 自動轉移的明細模組、條件與比較欄位也是依賴（審查 5）：新版新增的欄位要一起勾，否則解析不到
+                    { Parent = workflowId, Refs = RefsOf(w.Module, t.From, t.To, $"{w.Module}.{t.From}", $"{w.Module}.{t.To}", t.Auto?.Lines, t.Auto?.Field, t.Auto?.CompareTo?.Field) });
             }
         }
 

@@ -46,5 +46,11 @@
     "en-US": "This trigger is an automatic transition; switching by quantity never fires events",
     "th": "ทริกเกอร์นี้เป็นการเปลี่ยนสถานะอัตโนมัติ เมื่อระบบเปลี่ยนตามปริมาณจะไม่เรียกเหตุการณ์",
     "vi": "Điều kiện kích hoạt này là chuyển trạng thái tự động; khi hệ thống chuyển theo số lượng sẽ không kích hoạt sự kiện"
+  },
+  "WorkflowAutoTransitionShape": {
+    "zh-TW": "自動轉移「{0} → {1}」的兩個狀態之間不能另有手動轉移、不能另有進入「{1}」的轉移，自動轉移也不能設定群組或簽核",
+    "en-US": "The automatic transition \"{0} → {1}\" cannot have a manual transition between its two states or another transition into \"{1}\", and cannot have groups or approval",
+    "th": "การเปลี่ยนสถานะอัตโนมัติ \"{0} → {1}\" ต้องไม่มีการเปลี่ยนสถานะด้วยมือระหว่างสองสถานะนี้หรือการเปลี่ยนสถานะอื่นที่เข้าสู่ \"{1}\" และตั้งกลุ่มหรือการอนุมัติไม่ได้",
+    "vi": "Chuyển trạng thái tự động \"{0} → {1}\" không được có chuyển thủ công giữa hai trạng thái của nó hay chuyển khác vào \"{1}\", và không được đặt nhóm hoặc phê duyệt"
   }
 }
