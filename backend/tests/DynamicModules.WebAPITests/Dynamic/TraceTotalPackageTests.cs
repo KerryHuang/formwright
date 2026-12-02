@@ -211,6 +211,17 @@ public class TraceTotalPackageTests : IDisposable
     }
 
     [Fact]
+    public async Task LineOptions_IntegrationSuspended_404()   // T-A2：欄位所屬整合 Suspended 時 404（審查 M5）
+    {
+        await SetupAsync();
+        var pickId = await FieldIdAsync(P.Task, "planLine");
+        (await _admin.GetAsync($"{Base}/fields/{pickId}/line-options")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await CloseAsync(P.Owner);
+        Row().Status.Should().Be(IntegrationStatus.Suspended);
+        (await _admin.GetAsync($"{Base}/fields/{pickId}/line-options")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task LineOptions_IntegrationNotRunningByDerivation_404()   // 審查建議 10：挑選端點和基準量開放用同一份「運作中」推導
     {
         await SetupAsync();
@@ -315,6 +326,49 @@ public class TraceTotalPackageTests : IDisposable
         var res = await ReopenAsync(P.Owner);
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         (await SavedAsync(p, "got")).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Reopen_DependencyBroken_409AndStaysClosed()   // T-A10：依賴失效時重開 409 並說明原因、擁有者仍關閉（審查 M5）
+    {
+        await SetupAsync();
+        var p = await PlanAsync();
+        await HandAsync(p.Line, 4);
+        await CloseAsync(P.Owner);
+        // 改來源列的 Id 會被重開時的調和照宣告修好，所以讓 sum 欄位本身停用（調和不看它的狀態，重算時才讀不到）
+        var qtyKey = (await FieldsByLabel(_admin, P.HandLine))["qty"];
+        Db(db => db.Set<Field>().Single(f => f.Key == qtyKey).Status = FieldStatus.Inactive);
+        var res = await ReopenAsync(P.Owner);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("履約計算的設定已失效（欄位「qty」）");
+        Db(db => db.Set<App>().Single(a => a.Key == P.Owner).Status).Should().Be(AppStatus.Closed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CloseBoth_ReopenEitherOrder_SameValues(bool ownerFirst)   // T-A10：兩邊都關閉後兩種重開順序結果相同（審查 M5；整合夥伴不是 requires 依賴，連帶關閉不會關到它，所以分別關閉）
+    {
+        await SetupAsync();
+        var p = await PlanAsync();
+        await HandAsync(p.Line, 4);
+        await CloseAsync(P.Partner);
+        await CloseAsync(P.Owner);
+        // 關閉期間來源事實變了（夾具直接改交付量 4 → 6），重開後要算回 6
+        var qtyKey = (await FieldsByLabel(_admin, P.HandLine))["qty"];
+        Db(db =>
+        {
+            foreach (var r in db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => r.ValuesJson.Contains(qtyKey)).ToList())
+                r.ValuesJson = r.ValuesJson.Replace($"\"{qtyKey}\":4", $"\"{qtyKey}\":6");
+            return 0;
+        });
+        foreach (var app in ownerFirst ? new[] { P.Owner, P.Partner } : [P.Partner, P.Owner])
+        {
+            var res = await ReopenAsync(app);
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        }
+        Row().Status.Should().Be(IntegrationStatus.Active);
+        (await SavedAsync(p, "got")).Should().Be(6);
     }
 
     [Fact]

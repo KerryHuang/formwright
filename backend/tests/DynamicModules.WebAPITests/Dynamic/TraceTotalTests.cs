@@ -212,7 +212,34 @@ public class TraceTotalTests : IClassFixture<TestApp>
         var draft = await _rig.ShipOkAsync(r, r.Draft, (t.Lines[0], 1));
         var res2 = await _rig.SetAsync(draft, V(r.ShipStatus, $"opt_{r.Posted}"), sales);
         (await ConversionQuantityRig.ConflictAsync(res2, null)).Should().Be("超過來源單據明細的上下限（你無權檢視該單據）");
-        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await ConversionQuantityRig.ConflictAsync(res, null)).Should().Be("超過上限：T 第 1 列的欄位會是 11，上限 10");   // 審查 M5：管理員分支斷言全文
+    }
+
+    [Fact]
+    public async Task Bound_MessageHidden_TitleHiddenOrHeaderUnreadable()   // T-A8(4) 標題不可見、表頭不可讀（審查 M5）
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        await _rig.ShipOkAsync(r, r.Posted, (t.Lines[0], 10));
+        var sales = _rig.App.AsUser("sales01");
+        async Task<string> PostAsSalesAsync()
+        {
+            var draft = await _rig.ShipOkAsync(r, r.Draft, (t.Lines[0], 1));
+            return await ConversionQuantityRig.ConflictAsync(await _rig.SetAsync(draft, V(r.ShipStatus, $"opt_{r.Posted}"), sales), null);
+        }
+        const string hidden = "超過來源單據明細的上下限（你無權檢視該單據）";
+
+        _rig.Db(db => db.Set<Field>().Single(f => f.Key == r.TgtTitle).VisibilityRestricted = true);
+        (await PostAsSalesAsync()).Should().Be(hidden);
+
+        _rig.Db(db =>
+        {
+            db.Set<Field>().Single(f => f.Key == r.TgtTitle).VisibilityRestricted = false;
+            var code = db.Set<Module>().Single(m => m.Key == r.Tgt).ProgramCode;
+            db.Set<GroupProgramPrivilege>().RemoveRange(db.Set<GroupProgramPrivilege>().Where(p => p.ProgramCode == code
+                && db.Set<PermissionGroup>().Any(g => g.Id == p.GroupId && g.Key != "mis")));
+        });
+        (await PostAsSalesAsync()).Should().Be(hidden);
     }
 
     [Fact]

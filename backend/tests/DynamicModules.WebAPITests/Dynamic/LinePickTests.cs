@@ -175,6 +175,24 @@ public class LinePickTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task Options_HeaderModuleNotReadable_NothingListed()   // T-A2 H4：操作者對表頭模組沒有 Read → 不列（審查 M5）
+    {
+        var r = await SetupAsync();
+        await SourceAsync(r, "SO-H4", r.Confirmed, null, ("齒輪箱", 5, true));
+        var sales = _app.AsUser("sales01");
+        (await OptionsAsync(r, "", sales)).GetProperty("total").GetInt32().Should().Be(1);
+        Db(db =>
+        {
+            var code = db.Set<Module>().Single(m => m.Key == r.Src).ProgramCode;
+            db.Set<GroupProgramPrivilege>().RemoveRange(db.Set<GroupProgramPrivilege>().Where(p => p.ProgramCode == code
+                && db.Set<PermissionGroup>().Any(g => g.Id == p.GroupId && g.Key != "mis")));
+        });
+        var page = await OptionsAsync(r, "", sales);
+        page.GetProperty("total").GetInt32().Should().Be(0);
+        page.GetProperty("items").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
     public async Task Options_OutOfScopeHeader_HiddenPickerField_NotListed()
     {
         // T-A2：H2 不在操作者資料範圍；看不到的 pickerFields 不出現
