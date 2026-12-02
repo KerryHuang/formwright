@@ -59,6 +59,15 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         return await query.OrderBy(r => r.Id).Take(limit).ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<Record>> ListWhereValuesInAsync(
+        long moduleId, IReadOnlyList<FieldValueIn> filters, IReadOnlyCollection<string>? ownerUserIds, CancellationToken ct)
+    {
+        if (filters.Any(f => f.Values.Count == 0)) return [];
+        var query = (filters.Count > 0 ? WhereValuesIn(filters) : db.Set<Record>()).AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
+        if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
+        return await query.OrderBy(r => r.Id).ToListAsync(ct);
+    }
+
     public async Task<IReadOnlyList<Record>> ListByIdsAsync(long moduleId, IReadOnlyCollection<long> ids, CancellationToken ct) =>
         await db.Set<Record>().AsNoTracking().Where(r => r.ModuleId == moduleId && !r.DeleteFlag && ids.Contains(r.Id)).ToListAsync(ct);
 

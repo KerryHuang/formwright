@@ -72,7 +72,10 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         }
         else
         {
-            headers = (await records.ListForReportAsync(scope.HeaderModule.Id, scope.HeaderPerms?.OwnerUserIds, int.MaxValue, ct))
+            // headerGuard 放進查詢，不把所有表頭載入記憶體再篩（審查建議 6）；下面逐列判斷仍保留，onlyLineId 路徑靠它
+            IReadOnlyList<FieldValueIn> guardFilter = guardField is null ? []
+                : [new FieldValueIn(guardField.Key, pick.HeaderGuard!.OptionIds.Select(o => $"opt_{o}").ToList())];
+            headers = (await records.ListWhereValuesInAsync(scope.HeaderModule.Id, guardFilter, scope.HeaderPerms?.OwnerUserIds, ct))
                 .ToDictionary(h => h.Id);
             lines = headers.Count == 0 ? [] : await records.ListByRefKeysAsync(scope.ParentField.Id,
                 headers.Keys.Select(k => k.ToString(CultureInfo.InvariantCulture)).ToList(), ct);
