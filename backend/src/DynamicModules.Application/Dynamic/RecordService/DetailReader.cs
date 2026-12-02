@@ -9,7 +9,8 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 
 /// <summary>表頭回應裡的明細（已定決策 3）：每個啟用中明細模組的未刪除列，依 Id 遞增，照明細模組的權限過濾欄位。</summary>
 public class DetailReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver,
-    ITraceTotalRepository traceTotals, TraceService.TraceTotalActivity traceActivity)
+    ITraceTotalRepository traceTotals, TraceService.TraceTotalActivity traceActivity,
+    Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)
 {
     /// <param name="permissionsOf">給了就用它算每個明細模組的權限，不經過 guard（簽核人的臨時讀取權，設計 §10.1）。</param>
     /// <param name="referenceAccess">給了就用它判斷被參照模組能不能顯示標題（簽核人的臨時讀取，設計 §10.1）。</param>
@@ -32,14 +33,29 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
                 ? await resolver.ResolveAsync(child, p, rows, ct)
                 : await resolver.ResolveAsync(child, p, rows, referenceAccess, ct);
             var manual = await ManualTraceFieldsAsync(parent, parentRecord, child, p, ct);
-            result[child.Key] = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id)) with { ManualTraceFields = manual }).ToList();
+            var ruleReadOnly = manual is { Count: > 0 } ? await RuleReadOnlyAsync(child, ct) : null;
+            result[child.Key] = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
+                with { ManualTraceFields = ruleReadOnly is null ? manual : ruleReadOnly(r, manual!) }).ToList();
         }
         return result;
     }
 
+    /// <summary>規則唯讀（審查建議 4）：每一列以它的保存值算規則，被唯讀的履約欄位不開放，同人工輸入寫入路徑。</summary>
+    private async Task<Func<Record, IReadOnlyList<string>, IReadOnlyList<string>>> RuleReadOnlyAsync(Module child, CancellationToken ct)
+    {
+        var userIds = await modules.ListUserIdsAsync(ct);
+        var today = time.Today;
+        return (row, manual) =>
+        {
+            var values = RecordValueProcessor.Parse(row.ValuesJson);
+            var locked = Domain.Rules.RuleEngine.Evaluate(child, values, values, registry, userIds, today).ReadOnlyFieldIds;
+            return locked.Count == 0 ? manual : manual.Where(k => child.Blocks.SelectMany(b => b.Fields).First(f => f.Key == k) is var f && !locked.Contains(f.Id)).ToList();
+        };
+    }
+
     /// <summary>
     /// 明細列目前可人工改的履約欄位代號（s2e §4.4「讀取」）：manual 是 baseline、沒有 Active 來源、讀者可寫（履約欄位本身是唯讀設定，不看它）、
-    /// 有編輯權、表頭不在唯讀狀態。沒有履約欄位時回 null（回應省略）。同一張表頭底下每列相同。
+    /// 有編輯權、表頭不在唯讀狀態。沒有履約欄位時回 null（回應省略）。規則唯讀逐列另外排除（<see cref="RuleReadOnlyAsync"/>）。
     /// </summary>
     private async Task<IReadOnlyList<string>?> ManualTraceFieldsAsync(Module parent, Record parentRecord, Module child, EffectivePermissions p, CancellationToken ct)
     {

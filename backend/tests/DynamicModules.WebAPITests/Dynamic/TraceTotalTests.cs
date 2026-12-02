@@ -389,4 +389,18 @@ public class TraceTotalTests : IClassFixture<TestApp>
         var message = await ConversionQuantityRig.ConflictAsync(await _rig.ShipAsync(r, r.Posted, (t.Lines[0], 1)), null);
         message.Should().Contain("出貨數量").And.NotContain("field");
     }
+    [Fact]
+    public async Task ManualTraceFields_RuleReadOnlyRow_Excluded()   // 審查建議 4：列被規則唯讀時不開放人工格子（§4.4「讀取」）
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10, 3);
+        (await _rig.Admin.PutAsJsonAsync($"{Base}/modules/{r.TgtLine}/rules", new
+        {
+            rules = new object[] { new { kind = "readOnly", targets = new[] { $"field:{r.GotId}" }, active = true, condition = new { field = r.QtyId, op = "gt", value = 5 } } }
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var lines = (await _rig.GetAsync(t.Id)).GetProperty("details").GetProperty(r.TgtLine).EnumerateArray()
+            .ToDictionary(l => l.GetProperty("id").GetInt64(), l => l.GetProperty("manualTraceFields").EnumerateArray().Select(x => x.GetString()).ToList());
+        lines[t.Lines[0]].Should().BeEmpty();
+        lines[t.Lines[1]].Should().Equal(r.Got);
+    }
 }
