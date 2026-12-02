@@ -11,13 +11,24 @@ cd "$ROOT" || exit 2
 
 # 印出占用某埠的行程（PID 與工作目錄），讓人知道是哪個 worktree 的
 show_owner() {
-  for p in $(lsof -t -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null); do
-    echo "  PID ${p}：$(ps -o command= -p "$p" 2>/dev/null | cut -c1-120)" >&2
-    echo "    cwd $(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" >&2
-  done
+  if [ -z "$WIN" ]; then
+    for p in $(lsof -t -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null); do
+      echo "  PID ${p}：$(ps -o command= -p "$p" 2>/dev/null | cut -c1-120)" >&2
+      echo "    cwd $(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')" >&2
+    done
+  else
+    for p in $(listen_pids "$1"); do echo "  PID ${p}：$(win_cmd "$p" | cut -c1-160)" >&2; done
+  fi
 }
+# Windows（Git Bash）沒有 lsof：埠用 netstat 查、行程身分用命令列比對（PID 是 Windows 的，不能沿 bash 行程樹追）
+WIN=""; command -v lsof >/dev/null 2>&1 || WIN=1
+listen_pids() {
+  if [ -z "$WIN" ]; then lsof -t -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null
+  else netstat -ano -p TCP | awk -v p=":$1" '$2 ~ p"$" && $4 == "LISTENING" { print $5 }' | sort -u; fi
+}
+win_cmd() { powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter 'ProcessId=$1').CommandLine" | tr -d '\r'; }
 for port in 5180 9180; do
-  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+  if [ -n "$(listen_pids "$port")" ]; then
     echo "port $port 已被占用（可能有另一份 POC 在跑），請先停掉再試" >&2
     show_owner "$port"
     exit 2
@@ -66,6 +77,11 @@ done
 # 啟動前檢查到綁埠之間可能被別人先占（#125）：READY 前確認兩個埠都是本腳本的子孫行程在聽，否則前端 proxy 會接到別人的後端
 is_ours() {
   p=$1
+  if [ -n "$WIN" ]; then
+    # 後端 exe 與前端 quasar.js 都在本 repo 底下；結尾補 \ 避免同名前綴的其他 worktree 誤判
+    win_cmd "$p" | grep -qiF "$(cygpath -w "$ROOT")\\"
+    return
+  fi
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
     [ "$p" = "$$" ] && return 0
     p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')
@@ -73,7 +89,7 @@ is_ours() {
   return 1
 }
 for port in 5180 9180; do
-  owners=$(lsof -t -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null)
+  owners=$(listen_pids "$port")
   [ -n "$owners" ] || { echo "port $port 沒有行程在聽" >&2; exit 1; }
   for p in $owners; do
     is_ours "$p" || { echo "port $port 被別的行程占用，不是本腳本啟動的（後端或前端多半綁埠失敗，見 ${LOG}）" >&2; show_owner "$port"; exit 1; }
