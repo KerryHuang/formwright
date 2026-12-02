@@ -47,8 +47,11 @@ public sealed class TraceTotalSnapshot(
         var all = await repo.ListSourcesAsync(ct);
         if (merged.Count == 0 && typed.Count == 0) return TraceTotalView.Empty;
 
-        // 候選模組：有來源的目標模組、有人工輸入的模組、本次寫入碰到而且有履約欄位的模組
-        var moduleIds = all.Select(s => s.TargetModuleId).Concat(typed.Select(i => i.Record.ModuleId)).ToHashSet();
+        // 候選模組：來源、狀態或目標模組被本次寫入碰到的目標模組、有人工輸入的模組、本次寫入碰到而且有履約欄位的模組
+        // （都沒碰到的目標模組不會重算到，不解析它的來源：§4.4「沒碰到只多一次查詢」，審查建議 3）
+        var touched = merged.Values.Select(e => e.ModuleId).ToHashSet();
+        var moduleIds = all.Where(s => touched.Contains(s.SourceModuleId) || touched.Contains(s.StateModuleId) || touched.Contains(s.TargetModuleId))
+            .Select(s => s.TargetModuleId).Concat(typed.Select(i => i.Record.ModuleId)).ToHashSet();
         foreach (var id in merged.Values.Select(e => e.ModuleId).Distinct())
             if (!moduleIds.Contains(id) && await modules.GetByIdAsync(id, includeChildren: true, ct) is { } m && TraceFields(m).Count > 0)
                 moduleIds.Add(id);
@@ -65,7 +68,7 @@ public sealed class TraceTotalSnapshot(
             var affected = merged.Values.Where(e => e.ModuleId == moduleId).Select(e => e.RecordId).ToHashSet();
             affected.UnionWith(typed.Where(i => i.Record.ModuleId == moduleId).Select(i => i.Record.Id));
             var sources = new List<TraceSource>();
-            string? broken = null;
+            MessageRef? broken = null;
             foreach (var row in all.Where(s => s.TargetModuleId == moduleId))
             {
                 var (source, reason) = await calculator.ResolveAsync(row, ct);
@@ -76,7 +79,12 @@ public sealed class TraceTotalSnapshot(
                         broken ??= reason;
                     continue;
                 }
-                if (fields.All(f => f.Id != row.TargetFieldId)) { broken ??= $"target field {row.TargetFieldId}"; continue; }
+                if (fields.All(f => f.Id != row.TargetFieldId))
+                {
+                    if (merged.Values.Any(e => e.ModuleId == row.SourceModuleId || e.ModuleId == row.StateModuleId) || affected.Count > 0)
+                        broken ??= TraceTotalMessages.BrokenMissing;
+                    continue;
+                }
                 sources.Add(source);
                 affected.UnionWith(await calculator.AffectedRowsAsync(source, merged, ct));
             }

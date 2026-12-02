@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Application.Common;
@@ -534,11 +535,12 @@ public class IntegrationReconciler(
             traceTotals.AddSource(s);
         }
         await uow.CommitAsync(ct);
-        await RecomputeAsync(TraceService.TraceTotalRecompute.TargetsOf(removed.Concat(added)), ct);
+        if (await RecomputeAsync(TraceService.TraceTotalRecompute.TargetsOf(removed.Concat(added)), ct) is { } broken)
+            services.GetRequiredService<ILogger<IntegrationReconciler>>().LogWarning("履約來源列同步後的重算有目標模組依賴失效、未寫回（{App}/{Integration}）：{Reason}", appId, code, broken.Resolve(I18nText.FallbackLocale));
     }
 
     /// <summary>整批重算（延遲取得：重算服務經履約快照間接依賴本調和器）。</summary>
-    internal Task<string?> RecomputeAsync(IEnumerable<long> moduleIds, CancellationToken ct) =>
+    internal Task<MessageRef?> RecomputeAsync(IEnumerable<long> moduleIds, CancellationToken ct) =>
         services.GetRequiredService<TraceService.TraceTotalRecompute>().RecomputeModulesAsync(moduleIds, ct);
 
     /// <summary>

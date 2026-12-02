@@ -14,7 +14,12 @@ public static class TraceTotalMessages
     public static MessageRef BelowSources(Field f, decimal sources) =>
         MessageRef.Of(MessageText.TraceTotalBelowSources, f.LabelI18n, ConversionMessages.Number(sources));
 
-    public static ServiceResult DependencyBroken(string reason) =>
+    /// <summary>失效原因（{0}）：寫欄位或模組名稱，不寫內部 Id（審查建議 7）。</summary>
+    public static readonly MessageRef BrokenMissing = MessageRef.Of(MessageText.TraceTotalBrokenMissing);
+    public static MessageRef BrokenField(Field? field) => field is null ? BrokenMissing : MessageRef.Of(MessageText.TraceTotalBrokenField, field.LabelI18n);
+    public static MessageRef BrokenStates(Module module) => MessageRef.Of(MessageText.TraceTotalBrokenStates, module.NameI18n);
+
+    public static ServiceResult DependencyBroken(MessageRef reason) =>
         ServiceResult.Conflict(MessageRef.Of(MessageText.TraceTotalDependencyBroken, reason));
 
     public static MessageRef OverMax(string title, string lineNo, Field f, decimal value, decimal limit) =>

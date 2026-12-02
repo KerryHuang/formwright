@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -11,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 public sealed class FulfillsOffset(ITraceTotalRepository repo, IModuleRepository modules, TraceTotalCalculator calculator, TraceTotalSnapshot snapshot)
 {
     /// <summary>沒有 fulfills 的轉換回 null。依賴失效時回原因字串（呼叫端回 409 TraceTotalDependencyBroken）。</summary>
-    public async Task<(Dictionary<long, decimal>? Offsets, string? Broken)> CurrentAsync(Conversion c, IReadOnlyCollection<long> lineIds, CancellationToken ct)
+    public async Task<(Dictionary<long, decimal>? Offsets, MessageRef? Broken)> CurrentAsync(Conversion c, IReadOnlyCollection<long> lineIds, CancellationToken ct)
     {
         if (c.Definition.Lines is not { FulfillsFieldId: { } fieldId } lines) return (null, null);
         var result = lineIds.Distinct().ToDictionary(id => id, _ => 0m);
@@ -29,7 +30,7 @@ public sealed class FulfillsOffset(ITraceTotalRepository repo, IModuleRepository
     }
 
     /// <summary>寫入前後的偏移（向快照取）：快照沒涵蓋的列前後相同、取目前值。</summary>
-    public async Task<(Dictionary<long, (decimal Before, decimal After)>? Offsets, string? Broken)> ChangeAsync(
+    public async Task<(Dictionary<long, (decimal Before, decimal After)>? Offsets, MessageRef? Broken)> ChangeAsync(
         Conversion c, IReadOnlyCollection<long> lineIds, CancellationToken ct)
     {
         if (c.Definition.Lines is not { FulfillsFieldId: { } fieldId } lines) return (null, null);

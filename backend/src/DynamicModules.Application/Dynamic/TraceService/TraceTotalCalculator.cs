@@ -31,15 +31,15 @@ public sealed record TraceSource(TraceTotalSource Row, Module Source, Field Trac
 public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepository records)
 {
     /// <summary>解析來源；任一依賴不可用回失效原因（依賴失效時 fail closed，§4.4「來源失效」）。</summary>
-    public async Task<(TraceSource? Source, string? Broken)> ResolveAsync(TraceTotalSource row, CancellationToken ct)
+    public async Task<(TraceSource? Source, MessageRef? Broken)> ResolveAsync(TraceTotalSource row, CancellationToken ct)
     {
         var source = await modules.GetByIdAsync(row.SourceModuleId, includeChildren: true, ct);
-        if (source is null) return (null, $"source module {row.SourceModuleId}");
+        if (source is null) return (null, TraceTotalMessages.BrokenMissing);
         var fields = source.Blocks.SelectMany(b => b.Fields).ToList();
         var trace = fields.FirstOrDefault(f => f.Id == row.TraceFieldId);
-        if (trace is not { Status: FieldStatus.Active, Type: FieldType.Reference }) return (null, $"trace field {row.TraceFieldId}");
+        if (trace is not { Status: FieldStatus.Active, Type: FieldType.Reference }) return (null, TraceTotalMessages.BrokenField(trace));
         var sum = fields.FirstOrDefault(f => f.Id == row.SumFieldId);
-        if (sum is null || sum.Status != FieldStatus.Active || !IsNumeric(sum)) return (null, $"sum field {row.SumFieldId}");
+        if (sum is null || sum.Status != FieldStatus.Active || !IsNumeric(sum)) return (null, TraceTotalMessages.BrokenField(sum));
         Field? parent = null;
         var stateModule = source;
         if (row.StateModuleId != source.Id)
@@ -47,11 +47,11 @@ public sealed class TraceTotalCalculator(IModuleRepository modules, IRecordRepos
             parent = ModuleRelations.DetailFieldOf(source);
             stateModule = await modules.GetByIdAsync(row.StateModuleId, includeChildren: true, ct);
             if (parent is null || stateModule is null || parent.Config.RefTarget?.Key != stateModule.Key)
-                return (null, $"state module {row.StateModuleId}");
+                return (null, stateModule is null ? TraceTotalMessages.BrokenMissing : TraceTotalMessages.BrokenStates(stateModule));
         }
         if (row.StatesMode == TraceTotalSource.Explicit
             && (stateModule.Workflow is not { } wf || row.States.Any(s => wf.States.All(x => x.OptionId != s))))
-            return (null, $"states of module {stateModule.Id}");
+            return (null, TraceTotalMessages.BrokenStates(stateModule));
         return (new TraceSource(row, source, trace, sum, stateModule, parent), null);
     }
 

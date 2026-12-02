@@ -346,4 +346,47 @@ public class TraceTotalTests : IClassFixture<TestApp>
         var res = await _rig.Admin.PutAsJsonAsync($"{Base}/fields/{rollup.Id}", new { type = "rollup", label = Zh("改名"), config = saved, blockId = rollup.BlockId });
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
+    [Fact]
+    public async Task Recompute_OneModuleBroken_OthersStillFixed_ReasonReturned()   // 審查建議 2：不因一個失效就中途停下、只做部分寫回
+    {
+        var a = await _rig.SetupAsync();
+        var b = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(b, 10);
+        await _rig.ShipOkAsync(b, b.Posted, (t.Lines[0], 4));
+        _rig.Db(db =>
+        {
+            var row = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(x => x.Id == t.Lines[0]);
+            row.ValuesJson = row.ValuesJson.Replace($"\"{b.Got}\":4", $"\"{b.Got}\":9");
+            db.Set<TraceTotalSource>().Single(s => s.Id == a.S1).SumFieldId = 999999;
+        });
+        using var scope = _rig.App.Services.CreateScope();
+        var recompute = scope.ServiceProvider.GetRequiredService<DynamicModules.Application.Dynamic.TraceService.TraceTotalRecompute>();
+        (await recompute.RecomputeModulesAsync([a.TgtLineModuleId, b.TgtLineModuleId], CancellationToken.None)).Should().NotBeNull();
+        (await _rig.SavedAsync(b, t.Id, t.Lines[0], b.Got)).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Dependency_TargetFieldGone_OnlyTouchingWritesConflict()   // 審查建議 3：目標欄位失效時，沒碰到的寫入照常
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        _rig.Db(db => db.Set<TraceTotalSource>().Single(s => s.Id == r.S1).TargetFieldId = 999999);
+        await OkAsync(await _rig.SetAsync(t.Id, V(r.TgtTitle, "T2")));
+        (await ConversionQuantityRig.ConflictAsync(await _rig.ShipAsync(r, r.Posted, (t.Lines[0], 1)), null)).Should().StartWith("履約計算的設定已失效");
+    }
+
+    [Fact]
+    public async Task Dependency_BrokenReason_NamesTheField()   // 審查建議 7：失效原因寫欄位名稱，不夾英文內部 Id
+    {
+        var r = await _rig.SetupAsync();
+        var t = await _rig.TargetAsync(r, 10);
+        _rig.Db(db =>
+        {
+            var sum = db.Set<Field>().Single(f => f.Id == r.ShipQtyId);
+            sum.LabelI18n = new I18nText([KeyValuePair.Create("zh-TW", "出貨數量")]);
+            sum.Status = FieldStatus.Inactive;
+        });
+        var message = await ConversionQuantityRig.ConflictAsync(await _rig.ShipAsync(r, r.Posted, (t.Lines[0], 1)), null);
+        message.Should().Contain("出貨數量").And.NotContain("field");
+    }
 }

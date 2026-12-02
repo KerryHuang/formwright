@@ -103,13 +103,16 @@ public class DeleteAppHandler(
                 conversions.Remove(conversion);
         await uow.CommitAsync(ct);
         await integrations.ReconcileAsync(ct);
-        if (traceTargets.Count > 0) await integrations.RecomputeAsync(traceTargets, ct);
+        // 依賴失效的目標模組不寫回，刪除照常完成並回警告（不靜默，審查建議 2）
+        var traceBroken = traceTargets.Count > 0 ? await integrations.RecomputeAsync(traceTargets, ct) : null;
 
         // 權限重算要在對照列與來源記錄隨應用程式刪除之後（設計 §15.1 實作注意）；主檔狀態跟著閉包走
         await lifecycle.RecomputeAsync(ct);
         foreach (var m in masterModules) await lifecycle.ResequenceBlocksAsync(m.Id, ct);
         await uow.CommitAsync(ct);
         var warnings = new List<string>();
+        if (traceBroken is not null)
+            warnings.Add(messages.Get(requestLocale.Current, MessageText.TraceTotalDependencyBroken, traceBroken.Resolve(messages, requestLocale.Current)));
         // 直接或經其他主檔間接用到、而剩下的應用程式（不論開關）都不再用到的主檔
         var all = await apps.ListAsync(ct);
         var stillUsed = SharedMasters.MasterLifecycle.Reachable(all.Where(a => a.Kind is AppKind.App or AppKind.Template).Select(a => a.Id), await shared.ListUsesAsync(ct));
