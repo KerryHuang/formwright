@@ -34,6 +34,17 @@ function fieldText(x: RecordHistoryEntry) {
   const name = resolveI18n(x.detail.moduleName, locale.value);
   return `${name}${x.detail.title ? ` › ${x.detail.title}` : ''}：${label}`;
 }
+
+/** 系統寫入的來由與觸發的單據（s2e §4.9）；一般寫入回空字串。 */
+function causeText(x: RecordHistoryEntry) {
+  if (!x.cause) return '';
+  const cause = t(`dynamic.history.cause.${x.cause}`);
+  if (!x.trigger) return cause;
+  const by = x.trigger.readable
+    ? `${resolveI18n(x.trigger.moduleName, locale.value)}${x.trigger.title ? ` ${x.trigger.title}` : ''}`
+    : t('dynamic.history.triggerHidden');
+  return t('dynamic.history.causeBy', { cause, by });
+}
 </script>
 
 <template>
@@ -56,7 +67,10 @@ function fieldText(x: RecordHistoryEntry) {
             <q-badge v-if="row.channel === 'mcp'" outline color="primary" class="q-ml-xs" role="img" :label="t('dynamic.history.viaAi')"
               :aria-label="t('dynamic.history.viaAiHint')" data-testid="history-via-ai"><q-tooltip>{{ t('dynamic.history.viaAiHint') }}</q-tooltip></q-badge>
           </q-td>
-          <q-td v-if="row.operation === 'update'">{{ fieldText(row) }}</q-td>
+          <q-td v-if="row.operation === 'update'">
+            {{ fieldText(row) }}
+            <div v-if="row.cause" class="text-caption text-muted" data-testid="history-cause">{{ causeText(row) }}</div>
+          </q-td>
           <q-td v-else colspan="3">{{ fieldText(row) }}</q-td>
           <template v-if="row.operation === 'update'">
             <q-td>{{ row.oldText }}</q-td>
@@ -70,6 +84,7 @@ function fieldText(x: RecordHistoryEntry) {
           <q-card flat bordered data-testid="history-row">
             <q-card-section class="q-py-sm" style="overflow-wrap: anywhere">
               <div class="text-weight-medium">{{ fieldText(row) }}</div>
+              <div v-if="row.cause" class="text-caption text-muted" data-testid="history-cause">{{ causeText(row) }}</div>
               <template v-if="row.operation === 'update'">
                 <div><span class="text-muted">{{ t('dynamic.history.oldValue') }}：</span>{{ row.oldText }}</div>
                 <div><span class="text-muted">{{ t('dynamic.history.newValue') }}：</span>{{ row.newText }}</div>

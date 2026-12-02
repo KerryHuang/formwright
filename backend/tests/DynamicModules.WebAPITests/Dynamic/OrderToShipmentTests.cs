@@ -273,28 +273,47 @@ public class OrderToShipmentTests : IDisposable
     }
 
     [Fact]
-    public async Task ShippedBackToConfirmed_ManagerOnly()
+    public async Task TS15_FullyShipped_AutoShipped_CancelMovesBack_ManualBothWays409()
     {
-        // PB3-13A 後端
+        // s2e-b1 T-S15（期初庫存 10，數量縮成 3、2；pb3 D-07「已出貨 → 已確認」的手動退回已拿掉）
         var s = await OpenAsync();
-        var (order, rows) = await OrderAsync(s.Customer, true, (s.A100, 5));
+        var (order, rows) = await OrderAsync(s.Customer, true, (s.A100, 3), (s.A100, 2));
         var keeper = _app.AsUser(Keeper);
-        await s.Rig.TransitionOk(keeper, await ConvertOk(keeper, s, order, Id(rows[0]), 3), "shipment", "已出貨");
-        var salesUser = _app.AsUser(Buyer);
-        await _sales.MoveAsync(Id(order), R.Order, "狀態", "已出貨", salesUser);
-
+        var manager = _app.AsUser(Manager);
         var o = await _sales.KeysAsync(R.Order);
-        var back = await _sales.PutAsync(salesUser, Id(order),
-            new Dictionary<string, object?> { [o["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "已確認") });
-        var body = await BodyOf(back);
-        back.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain("你沒有權限執行這個狀態轉移");
+        async Task<string> StateAsync()
+        {
+            var value = (await _sales.GetAsync(Id(order))).GetProperty("values").GetProperty(o["狀態"]).GetString();
+            foreach (var label in new[] { "已確認", "已出貨" })
+                if (await _sales.OptionAsync(R.Order, "狀態", label) == value) return label;
+            return value ?? "";
+        }
 
-        await _sales.MoveAsync(Id(order), R.Order, "狀態", "已確認", _app.AsUser(Manager));
-        var fresh = await _sales.GetAsync(Id(order));
-        var listed = (await ListedAsync(keeper, fresh))!.Value;
-        listed.GetProperty("allowed").GetBoolean().Should().BeTrue();
-        listed.GetProperty("lines")[0].GetProperty("remaining").GetDecimal().Should().Be(2m);
+        await s.Rig.TransitionOk(keeper, await ConvertOk(keeper, s, order, Id(rows[0]), 3), "shipment", "已出貨");
+        (await StateAsync()).Should().Be("已確認");
+        var second = await ConvertOk(keeper, s, order, Id(rows[1]), 2);
+        await s.Rig.TransitionOk(keeper, second, "shipment", "已出貨");
+        (await StateAsync()).Should().Be("已出貨");
+        var history = (await JsonOf(await _admin.GetAsync($"{Base}/records/{Id(order)}/history?currentPage=1&pagesSize=100"))).GetProperty("items")
+            .EnumerateArray().First(h => h.TryGetProperty("fieldKey", out var k) && k.GetString() == o["狀態"]);
+        history.GetProperty("cause").GetString().Should().Be("autoTransition");
+        history.GetProperty("trigger").GetProperty("recordId").GetInt64().Should().Be(Id(second));
+
+        await s.Rig.TransitionOk(manager, await s.Rig.GetAsync(Id(second)), "shipment", "已取消");
+        (await StateAsync()).Should().Be("已確認");
+        var third = await ConvertOk(keeper, s, order, Id(rows[1]), 2);
+        await s.Rig.TransitionOk(keeper, third, "shipment", "已出貨");
+        (await StateAsync()).Should().Be("已出貨");
+
+        var back = await _sales.PutAsync(manager, Id(order), new Dictionary<string, object?> { [o["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "已確認") });
+        back.StatusCode.Should().Be(HttpStatusCode.Conflict, await back.Content.ReadAsStringAsync());
+        (await back.Content.ReadAsStringAsync()).Should().Contain("AutoTransitionManual");
+
+        await s.Rig.TransitionOk(manager, await s.Rig.GetAsync(Id(third)), "shipment", "已取消");
+        (await StateAsync()).Should().Be("已確認");
+        var forward = await _sales.PutAsync(manager, Id(order), new Dictionary<string, object?> { [o["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "已出貨") });
+        forward.StatusCode.Should().Be(HttpStatusCode.Conflict, await forward.Content.ReadAsStringAsync());
+        (await StateAsync()).Should().Be("已確認");
     }
 
     // ---- 查詢群組不代授權限（PB3-16、17）----

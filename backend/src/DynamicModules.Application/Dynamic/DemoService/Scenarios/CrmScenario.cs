@@ -293,10 +293,20 @@ public sealed class CrmScenario : IDemoScenario
                 plan.Update(order, at, rep, $"報價單 {i + 1} 轉出的訂單確認", Status("order", "confirmed"));
                 if (lines == orders[^1] && orderEnd is not null)
                 {
+                    var confirmedAt = at;
                     foreach (var step in OrderPath(orderEnd, rep))
                     {
                         var (target, who) = step;
                         at = After(at);
+                        if (target == "shipped")
+                        {
+                            // s2e-b1：「已出貨」由系統依出貨量自動切換；出貨劇本（排在庫存之後）照這裡記的列轉出貨單過帳
+                            var taken = lineQuantities.Select((q, k) => (q, k)).Where(x => x.q > 0).Select(x => x.q).ToList();
+                            order.Facts["shipRows"] = taken.Select((q, row) => (row, q)).ToList();
+                            order.Facts["shipAfter"] = confirmedAt;
+                            order.Facts["owner"] = rep;
+                            continue;
+                        }
                         plan.Refresh(order, at, who, "訂單重讀");
                         at = After(at, 0);
                         // 銷售訂單取消要填取消原因（規則：狀態是已取消時必填）

@@ -350,7 +350,7 @@ function removeWorkflow() {
           <div class="col column no-wrap q-gutter-y-xs">
             <div class="row items-start q-col-gutter-sm">
               <q-select
-                class="col-12 col-sm-5 col-md" :model-value="tr.from" :options="fromSel.filterBy(includedOptions)" :label="t('docflow.workflow.from')" :disable="readonly"
+                class="col-12 col-sm-5 col-md" :model-value="tr.from" :options="fromSel.filterBy(includedOptions)" :label="t('docflow.workflow.from')" :disable="readonly || !!tr.auto"
                 emit-value map-options outlined dense use-input input-debounce="0" fill-input hide-selected :data-testid="`transition-from-${i}`"
                 @filter="fromSel.onFilter" @popup-hide="fromSel.reset" @update:model-value="(v: number) => setTransition(i, { from: v })"
               >
@@ -358,7 +358,7 @@ function removeWorkflow() {
               </q-select>
               <q-icon name="arrow_forward" class="gt-xs q-mt-md" />
               <q-select
-                class="col-12 col-sm-5 col-md" :model-value="tr.to" :options="toSel.filterBy(includedOptions)" :label="t('docflow.workflow.to')" :disable="readonly"
+                class="col-12 col-sm-5 col-md" :model-value="tr.to" :options="toSel.filterBy(includedOptions)" :label="t('docflow.workflow.to')" :disable="readonly || !!tr.auto"
                 emit-value map-options outlined dense use-input input-debounce="0" fill-input hide-selected :data-testid="`transition-to-${i}`"
                 @filter="toSel.onFilter" @popup-hide="toSel.reset" @update:model-value="(v: number) => setTransition(i, { to: v })"
               >
@@ -366,7 +366,7 @@ function removeWorkflow() {
               </q-select>
               <q-select
                 class="col-12 col-md-4" :model-value="tr.groupIds" :options="groupSel.filterBy(groupOptions)" :label="t('docflow.workflow.groups')"
-                :hint="tr.groupIds.length ? undefined : t('docflow.workflow.anyoneWithEdit')" :disable="readonly"
+                :hint="tr.groupIds.length ? undefined : t('docflow.workflow.anyoneWithEdit')" :disable="readonly || !!tr.auto"
                 multiple use-chips emit-value map-options outlined dense use-input input-debounce="0" :data-testid="`transition-groups-${i}`"
                 @filter="groupSel.onFilter" @popup-hide="groupSel.reset" @update:model-value="(v: number[]) => setTransition(i, { groupIds: v })"
               >
@@ -377,7 +377,7 @@ function removeWorkflow() {
               <div class="col-12 col-sm-auto">
                 <q-toggle
                   :model-value="!!tr.approval?.required" :label="t('docflow.workflow.approval.toggle')" :aria-label="t('docflow.workflow.approval.toggleAria')"
-                  :disable="readonly" dense :data-testid="`transition-approval-toggle-${i}`" @update:model-value="(v: boolean) => setApproval(i, v)"
+                  :disable="readonly || !!tr.auto" dense :data-testid="`transition-approval-toggle-${i}`" @update:model-value="(v: boolean) => setApproval(i, v)"
                 />
               </div>
               <template v-if="tr.approval?.required">
@@ -394,12 +394,14 @@ function removeWorkflow() {
                 </div>
               </template>
             </div>
+            <!-- 積木包宣告的自動轉移（s2e §4.9）：唯讀，系統依明細數量切換兩個方向 -->
+            <div v-if="tr.auto" class="text-caption text-info" :data-testid="`transition-auto-${i}`">{{ t('docflow.workflow.autoHint') }}</div>
             <div v-for="m in transitionError(tr) ?? []" :key="m" class="text-caption text-negative" :data-testid="`transition-error-${i}`">{{ m }}</div>
             <div v-if="tr.approval?.required && tr.approval.noMatch === 'direct'" class="text-caption text-warning" :data-testid="`transition-direct-warning-${i}`">
               {{ t('docflow.workflow.approval.directWarning') }}
             </div>
           </div>
-          <q-btn flat dense round icon="delete" color="negative" :title="t('docflow.workflow.removeTransition')" :aria-label="t('docflow.workflow.removeTransition')" :disable="readonly" :data-testid="`transition-remove-${i}`" @click="askRemoveTransition(i)" />
+          <q-btn flat dense round icon="delete" color="negative" :title="t('docflow.workflow.removeTransition')" :aria-label="t('docflow.workflow.removeTransition')" :disable="readonly || !!tr.auto" :data-testid="`transition-remove-${i}`" @click="askRemoveTransition(i)" />
         </component>
       </div>
     </template>

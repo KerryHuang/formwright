@@ -104,7 +104,7 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         var redo = orders["出貨後取消、重新出貨"];
         Number(cancelled.Record, from).Should().Be(redo.Record.Id);
         (await ShipmentsOf(redo)).Select(s => s.Status).Should().Equal("已取消", "已出貨");
-        redo.Status.Should().Be("已確認", "轉換區要看得到剩餘量 0");
+        redo.Status.Should().Be("已出貨", "重新出完後系統自動轉已出貨（s2e-b1）");
         (await Remaining(redo)).Should().ContainSingle().Which.Remaining.Should().Be(0);
 
         foreach (var remark in new[] { "分兩批出貨（第一單）", "分兩批出貨（第二單）" })
@@ -119,7 +119,8 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         partial.Status.Should().Be("已確認");
         (await Remaining(partial)).Should().ContainSingle().Which.Should().Match<ConversionLineStatus>(l => l.Converted > 0 && l.Remaining > 0);
 
-        var service = orders["含安裝服務，只出實物"];
+        var service = orders["含安裝服務，實物出貨、服務手記"];
+        service.Status.Should().Be("已出貨", "實物出貨＋服務列手記 1 → 全部足量自動轉已出貨（s2e-b1）");
         (await Lines(service, "sales-order-line")).Select(l => l.No).Should().Contain("SV-001").And.HaveCount(2);
         var shipped = (await ShipmentsOf(service)).Should().ContainSingle().Subject;
         shipped.Status.Should().Be("已出貨");
@@ -129,6 +130,27 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         addressed.Status.Should().Be("已出貨");
         addressed.Record.References[await fx.Key("inv-shipment", "送貨地址")].Title.Should().Be("中部廠");
         DemoGeneratedFixture.Text(addressed.Record, await fx.Key("inv-shipment", "送貨地址內容")).Should().Be("示範市工業一路 10 號");
+
+        // 短交結案（s2e-b1）：訂 10、出 6，主管結案
+        var shortClosed = orders["短交結案：訂 10、出 6"];
+        shortClosed.Status.Should().Be("已完成");
+        Decimal(shortClosed.Lines[0], await fx.Key("sales-order-line", "已出貨量")).Should().Be(6m);
+    }
+
+    [Fact]
+    public async Task Demo_EveryShippedOrCompletedOrder_IsFullyDelivered()
+    {
+        // s2e-b1 §7.1：每張已出貨、已完成的訂單都有實際的履約（短交結案那張除外）；沒有訂單停在已出貨卻有列不足量
+        fx.Generated();
+        var qty = await fx.Key("sales-order-line", "數量");
+        var delivered = await fx.Key("sales-order-line", "已出貨量");
+        var remark = await fx.Key("sales-order", "備註");
+        var orders = (await Docs("sales-order")).Where(o => o.Status is "已出貨" or "已完成"
+            && DemoGeneratedFixture.Text(o.Record, remark)?.StartsWith("短交結案", StringComparison.Ordinal) != true).ToList();
+        orders.Should().NotBeEmpty();
+        foreach (var o in orders)
+            o.Lines.Should().OnlyContain(l => l.Values.ContainsKey(delivered) && l.Values[delivered] != null
+                && Decimal(l, delivered) >= Decimal(l, qty), $"{o.Record.Title}（{o.Status}）");
     }
 
     [Fact]

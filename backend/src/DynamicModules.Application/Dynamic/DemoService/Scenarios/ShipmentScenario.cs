@@ -11,7 +11,8 @@ namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
 /// 訂單到出貨的虛構資料（pb3 設計 D-15），排在採購、庫存、生產之後：業務建立並確認銷售訂單，倉管以庫存對銷售的整合轉換轉出貨單（出庫倉選主倉）並過帳。
-/// 先做 6 張出貨示範：兩張分兩批出完後業務改「已出貨」、一張只出一部分、一張出貨後被主管取消（沖回庫存）再重轉、一張含服務列只轉實物列、一張送晨曦機械中部廠；
+/// 先替訂單劇本的已出貨、已完成訂單補實物列的出貨（s2e-b1：全部足量時訂單自動轉「已出貨」），再做 7 張出貨示範：兩張分兩批出完（自動轉已出貨）、
+/// 一張只出一部分、一張出貨後被主管取消（沖回庫存）再重轉、一張含服務列（實物出貨、服務手記）、一張送晨曦機械中部廠、一張短交結案（訂 10、出 6）；
 /// 出完之後才建走查用的單據（草稿訂單、未轉出貨的訂單、只出一部分的訂單、庫存不足的草稿出貨單、已確認與草稿採購單各一張），走查看到的庫存只受走查自己影響。
 /// 超收示範（超轉容許設計 D-10）：管理者把「採購單轉進貨單」設成允許超轉 5%，另建一張已確認、尚未轉進貨、數量 100 的採購單（備註開頭「超收示範」）。
 /// 庫存由 <see cref="InventoryScenario"/> 的期初盤點先備好。訂單的備註各不相同，用來辨認每一張示範什麼。公司、地址全是虛構。
@@ -31,7 +32,17 @@ public sealed class ShipmentScenario : IDemoScenario
     {
         var today = plan.Today;
         var warehouses = plan.Records.GetValueOrDefault("inv-warehouse", []);
-        if (warehouses.Count == 0) return;
+        // 一般訂單（OrderScenario）連到實物品項的列：庫存沒開時沒有出貨來源，由業務手記（s2e-b1）
+        // （訂單劇本與客戶開發劇本轉出的訂單；Facts 的 shipRows 是要出的列與數量、shipAfter 之後才出）
+        var fulfil = plan.Records.Values.SelectMany(r => r).Distinct()
+            .Where(o => o.Facts.GetValueOrDefault("shipRows") is List<(int Row, int Qty)> { Count: > 0 }).ToList();
+        if (warehouses.Count == 0)
+        {
+            foreach (var o in fulfil)
+                OrderScenario.RecordDelivered(plan, o, plan.At(DateOnly.FromDateTime((DateTime)o.Facts["shipAfter"]!).AddDays(1), (DateTime)o.Facts["shipAfter"]!),
+                    (string)o.Facts["owner"]!, "訂單手記已出貨量（庫存未開）", (List<(int Row, int Qty)>)o.Facts["shipRows"]!);
+            return;
+        }
         var main = warehouses[0];
         var customers = MasterScenario.ForApp(plan, DemoCatalog.SalesAppId).ToDictionary(c => (string)c.Facts["name"]!);
         var central = plan.Records[MasterScenario.AddressModule].Single(a => (string?)a.Facts["name"] == "中部廠");
@@ -84,13 +95,13 @@ public sealed class ShipmentScenario : IDemoScenario
             return (shipment, at);
         }
 
-        // 全部出完後業務把訂單改成已出貨（轉出貨與取消都會動到訂單的版本，先重讀）
-        void MarkShipped(DemoRecord order, DateTime after, string label)
+        // ---- 一般訂單的實物列：倉管轉出貨單過帳（s2e-b1）；全部足量時訂單自動轉「已出貨」，已完成的由訂單劇本在交期那天結案 ----
+        foreach (var o in fulfil)
         {
-            var at = After(after);
-            plan.Refresh(order, at, Sales, $"{label} 改已出貨前重讀");
-            at = After(at, 0);
-            plan.Update(order, at, Sales, $"{label} 改已出貨", OrderStatus("shipped"));
+            var rows = (List<(int Row, int Qty)>)o.Facts["shipRows"]!;
+            var qtys = new int[rows.Max(x => x.Row) + 1];
+            foreach (var (row, qty) in rows) qtys[row] = qty;
+            Ship(o, (DateTime)o.Facts["shipAfter"]!, "訂單實物列", qtys);
         }
 
         // ---- 出貨示範 ----
@@ -102,8 +113,7 @@ public sealed class ShipmentScenario : IDemoScenario
         {
             var (order, at) = Order(daysAgo, customer, remark, lines);
             (_, at) = Ship(order, at, $"{remark} 第一批", first);
-            (_, at) = Ship(order, After(at), $"{remark} 第二批", second);
-            MarkShipped(order, at, remark);
+            Ship(order, After(at), $"{remark} 第二批", second);   // 全數出完 → 訂單自動轉「已出貨」
         }
 
         var (partial, partialAt) = Order(26, "綠野食品", "部分出貨，餘量待出", [("P-2004", 30)]);
@@ -117,8 +127,17 @@ public sealed class ShipmentScenario : IDemoScenario
         plan.Update(voided, cancelAt, Manager, "出貨取消（沖回庫存）", ShipmentStatus("cancelled"));
         Ship(redo, cancelAt, "重新出貨", 6);
 
-        var (service, serviceAt) = Order(19, "新航物流", "含安裝服務，只出實物", [("P-2002", 2), ("SV-001", 1)]);
-        Ship(service, serviceAt, "只出實物", 2);
+        var (service, serviceAt) = Order(19, "新航物流", "含安裝服務，實物出貨、服務手記", [("P-2002", 2), ("SV-001", 1)]);
+        var (_, serviceShipped) = Ship(service, serviceAt, "只出實物", 2);
+        // 服務列沒有適用的出貨來源（§4.12）：業務記 1 → 全部足量，訂單自動轉「已出貨」
+        OrderScenario.RecordDelivered(plan, service, After(serviceShipped), Sales, "安裝服務手記已出貨量", [(1, 1)]);
+
+        // 短交結案（s2e-b1）：訂 10、出 6，客戶不要了，主管短交結案（已確認 → 已完成）
+        var (shortClose, shortCloseAt) = Order(17, "綠野食品", "短交結案：訂 10、出 6", [("P-2004", 10)]);
+        var (_, shortShipped) = Ship(shortClose, shortCloseAt, "短交前出貨", 6);
+        var closeAt = After(shortShipped);
+        plan.Refresh(shortClose, closeAt, "manager01", "短交結案前重讀");
+        plan.Update(shortClose, closeAt, "manager01", "短交結案", OrderStatus("completed"));
 
         var (toCentral, centralAt) = Order(16, MasterScenario.ShowcaseCompany, "指定送中部廠", [(MasterScenario.ShowcaseItemNo, 20)], address: central);
         Ship(toCentral, centralAt, "送中部廠", 20);

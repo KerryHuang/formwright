@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 15,
+  "formatVersion": 16,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -1536,7 +1536,16 @@
         {
           "from": "confirmed",
           "to": "shipped",
-          "groups": []
+          "groups": [],
+          "auto": {
+            "lines": "order-line",
+            "match": "all",
+            "field": "order-line.deliveredQty",
+            "op": "gte",
+            "compareTo": {
+              "field": "order-line.qty"
+            }
+          }
         },
         {
           "from": "completed",
@@ -1551,8 +1560,8 @@
           "groups": []
         },
         {
-          "from": "shipped",
-          "to": "confirmed",
+          "from": "confirmed",
+          "to": "completed",
           "groups": [
             "manager"
           ]

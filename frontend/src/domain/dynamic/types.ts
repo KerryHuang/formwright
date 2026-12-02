@@ -329,6 +329,16 @@ export interface PagedResponse<T> {
   pagesSize: number;
 }
 
+/** 自動轉移的條件（s2e §4.9）：明細模組每一列（all）或任一列（any）的 field 與 compareFieldId 或 compareValue 比較。 */
+export interface AutoTransitionRule {
+  linesModuleId: number;
+  match: 'all' | 'any';
+  fieldId: number;
+  op: 'gte' | 'gt';
+  compareFieldId?: number | null;
+  compareValue?: number | null;
+}
+
 export interface RecordHistoryEntry {
   id: number;
   operation: 'create' | 'update' | 'delete';
@@ -342,6 +352,11 @@ export interface RecordHistoryEntry {
   detail?: { moduleKey: string; moduleName: I18nText; recordId: number; title: string };
   /** 寫入的來源管道（#81，同稽核的來源管道）；功能上線前的舊列沒有值。 */
   channel?: 'ui' | 'mcp' | 'job' | 'opsCenter' | null;
+  /** 系統寫入的來由（s2e §4.9）：自動轉移、重開重算、其他重算；一般寫入沒有。 */
+  cause?: 'autoTransition' | 'appReopen' | 'recompute' | 'catchUp' | null;
+  operationId?: string | null;
+  /** 觸發的單據；讀者無權檢視時只有 readable: false。 */
+  trigger?: { readable: boolean; moduleKey?: string; moduleName?: I18nText; recordId?: number; title?: string } | null;
 }
 
 export interface MenuItem {
@@ -662,7 +677,7 @@ export type DeleteBlockerKind =
   | 'moduleActive' | 'liveRecords' | 'fieldActive' | 'fieldData' | 'titleField' | 'lastBlock' | 'referenceField'
   | 'rollup' | 'formula' | 'parentDefault' | 'fill' | 'parentFilter' | 'workflow' | 'conversion' | 'rule' | 'view' | 'report' | 'dashboard' | 'personalDashboard'
   | 'event' | 'check' | 'ledger' | 'approvalFlow' | 'taskRule' | 'appNotClosed' | 'appDependent' | 'masterInUse'
-  | 'traceTotalSource' | 'lineTraceDerive';
+  | 'traceTotalSource' | 'lineTraceDerive' | 'autoTransition';
 
 /** 擋下刪除的原因或引用來源；count 只用於 liveRecords 與 fieldData。 */
 export interface DeleteBlocker {
@@ -689,7 +704,8 @@ export interface Workflow {
   statusFieldId: number;
   initialOptionId: number;
   states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean }[];
-  transitions: { from: number; to: number; groupIds: number[]; approval?: { required: boolean; noMatch: 'block' | 'direct' } | null }[];
+  /** auto：積木包宣告的自動轉移（s2e §4.9），設計器唯讀，存檔原樣帶回。 */
+  transitions: { from: number; to: number; groupIds: number[]; approval?: { required: boolean; noMatch: 'block' | 'direct' } | null; auto?: AutoTransitionRule | null }[];
 }
 
 /** GET/PUT /modules/{key}/workflow: the workflow plus what the approval topology derives from it (computed by the backend on save). */

@@ -185,7 +185,7 @@ public class MesFlowTests : IDisposable
             new { values = new Dictionary<string, object?> { [o["客戶"]] = _customer } }));
         (await TryMoveOrder(planner, Id(order), "已確認")).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.BadRequest);
         await MoveOrder(manager, Id(order), "已確認");
-        await MoveOrder(manager, Id(order), "已出貨");
+        // s2e-b1：已出貨改由系統依出貨量自動切換；沒有明細的訂單由主管短交結案（已確認 → 已完成）
         var closed = await MoveOrder(manager, Id(order), "已完成");
         var edit = await manager.PutAsJsonAsync($"{Base}/records/{Id(closed)}", new
         {

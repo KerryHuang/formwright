@@ -81,6 +81,21 @@ describe('WorkflowTab', () => {
     expect(api.putWorkflow).toHaveBeenCalledWith('doc', withApproval);
   });
 
+  it('shows an automatic transition read-only and saves it back unchanged (s2e §4.9)', async () => {
+    const withAuto: Workflow = {
+      ...saved,
+      states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: false }],
+      transitions: [{ from: 11, to: 12, groupIds: [], auto: { linesModuleId: 2, match: 'all', fieldId: 7, op: 'gte', compareFieldId: 8 } }],
+    };
+    api.putWorkflow.mockResolvedValue(withAuto);
+    const w = await mountTab(mod(), withAuto);
+    expect(w.find('[data-testid="transition-auto-0"]').text()).toContain('自動轉移');
+    expect(w.find('[data-testid="transition-remove-0"]').attributes('disabled')).toBeDefined();
+    await w.find('[data-testid="save-workflow"]').trigger('click');
+    await flushPromises();
+    expect(api.putWorkflow).toHaveBeenCalledWith('doc', withAuto);
+  });
+
   it('shows read-only approval and editable marks; edits to other parts keep them on save', async () => {
     const withApproval: WorkflowResponse = {
       ...saved, lockedStates: [12], editableStates: [11], lockedFieldIds: [],

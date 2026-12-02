@@ -5,7 +5,8 @@ using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 銷售訂單 40 張（今天前 1–79 天，每兩天一張）：sales01、sales02 交替建立，manager01 推進狀態。客戶沿用生產的八家客戶
+/// 銷售訂單 40 張（今天前 1–79 天，每兩天一張）：sales01、sales02 交替建立，manager01 確認、取消與完成；
+/// 已出貨、已完成的訂單每一列都有實際的已出貨量（s2e-b1），「已出貨」由系統依出貨量自動切換。客戶沿用生產的八家客戶
 /// （工令與品質異常會引用這些訂單）。文中「第 n 張」從 1 起算，對應 i = n − 1。
 /// </summary>
 public sealed class OrderScenario : IDemoScenario
@@ -119,12 +120,39 @@ public sealed class OrderScenario : IDemoScenario
                 continue;
             }
 
+            // 履約（s2e-b1）：不再手動改「已出貨」，每一列都補實際的已出貨量，全部足量時系統自動轉「已出貨」。
+            // 手打品名的列由建立者手記；連到共用主檔實物品項的列記在 Facts，由出貨劇本轉出貨單過帳（庫存沒開時改手記）
             var shippedAt = plan.At(date.AddDays(3), confirmedAt);
-            plan.Update(order, shippedAt, Manager, $"{label} 出貨", SetStatus("shipped"));
+            var rows = lines.Select((l, k) => (Row: k, Qty: finalQty[k], l.ItemNo)).ToList();
+            order.Facts["shipRows"] = rows.Where(x => InMaster.Contains(x.ItemNo)).Select(x => (x.Row, x.Qty)).ToList();
+            order.Facts["owner"] = creator;
             order.Facts["shippedAt"] = shippedAt;
-            if (status == "completed")
-                plan.Update(order, plan.At(due, shippedAt), Manager, $"{label} 完成", SetStatus("completed"));
+            order.Facts["shipAfter"] = plan.At(date.AddDays(2), confirmedAt);
+            var manual = rows.Where(x => !InMaster.Contains(x.ItemNo)).Select(x => (x.Row, x.Qty)).ToList();
+            if (manual.Count > 0) RecordDelivered(plan, order, shippedAt, creator, $"{label} 手記已出貨量", manual);
+            if (status != "completed") continue;
+            var completedAt = plan.At(due, shippedAt);
+            plan.Refresh(order, completedAt, Manager, $"{label} 完成前重讀");   // 出貨、手記與自動轉移都換過訂單的版本
+            plan.Update(order, completedAt, Manager, $"{label} 完成", SetStatus("completed"));
         }
+    }
+
+    /// <summary>
+    /// 業務在訂單明細手記已出貨量（s2e §4.12：沒有適用的出貨來源的列，例如手打品名、服務品項、或庫存沒開）。
+    /// 先重讀訂單再寫（前面的轉換、改數量都會換掉明細列的版本）。
+    /// </summary>
+    internal static void RecordDelivered(DemoPlan plan, DemoRecord order, DateTime at, string userId, string label, IReadOnlyList<(int Row, int Qty)> rows)
+    {
+        plan.Refresh(order, at, userId, $"{label}前重讀");
+        plan.Update(order, at, userId, label, (ctx, r) =>
+        {
+            var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
+            return new UpdateRecordRequest(r.Id, [], r.RowVersion, new()
+            {
+                [lineKey] = rows.Select(x => new DetailRowInput(r.DetailRows[lineKey][x.Row].Id,
+                    ctx.Sales.Values("order-line", ("deliveredQty", (decimal)x.Qty)), r.DetailRows[lineKey][x.Row].RowVersion)).ToList()
+            });
+        });
     }
 
     /// <summary>依訂單日期距今的天數：大於 45 已完成（第 3、17 張取消）、20–45 已出貨、7–20 已確認、小於 7 草稿。</summary>

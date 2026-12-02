@@ -56,6 +56,21 @@ describe('RecordHistory', () => {
     expect(w.text()).toContain('歷程');
   });
 
+  it('shows the system cause and the trigger document; a hidden trigger is not named (s2e §4.9)', async () => {
+    api.recordHistory.mockResolvedValue(paged([
+      entry({ id: 3, cause: 'autoTransition', trigger: { readable: true, moduleKey: 'shipment', moduleName: { 'zh-TW': '出貨單' }, recordId: 9, title: 'SH-001' } }),
+      entry({ id: 2, cause: 'autoTransition', trigger: { readable: false } }),
+      entry({ id: 1, cause: 'appReopen', trigger: null }),
+    ]));
+    const { w } = await mountHistory();
+    const causes = w.findAll('[data-testid="history-cause"]').map((x) => x.text());
+    expect(causes).toEqual([
+      '系統依數量自動轉移（觸發：出貨單 SH-001）',
+      '系統依數量自動轉移（觸發：另一張你無權檢視的單據）',
+      '積木包重開時重算',
+    ]);
+  });
+
   it('shows create and delete as sentences, not as field rows', async () => {
     api.recordHistory.mockResolvedValue(paged([
       entry({ id: 2, operation: 'delete', fieldKey: undefined, fieldLabel: undefined, oldText: undefined, newText: undefined }),

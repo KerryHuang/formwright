@@ -16,7 +16,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 業務 sales01、倉管 floor01、庫存／銷售主管 manager01、生管 planner01 用測試種子的示範帳號。
 /// </summary>
 [Trait("Category", "Postgres")]
-public class BuiltinTraceTotalTests : IDisposable
+public partial class BuiltinTraceTotalTests : IDisposable
 {
     private const string Conversion = "inv-order-to-shipment";
     private const string Planner = "planner01", Sales = "sales01";
@@ -257,9 +257,9 @@ public class BuiltinTraceTotalTests : IDisposable
         (await RemainingAsync(orderId, line)).Should().Be(0m);
         var over = await ConvertAsync(_app.AsUser(Keeper), s, orderId, line, 5);
         var body = await BodyOf(over);
-        // 設計 T-S10 寫 409；實際轉換入口（pb1 PB1-02）對超過剩餘量的請求先以 400 欄位錯誤擋下，409 ConversionOverSource 是改草稿列數量的路徑
+        // s2e-b1 起全數出完（基準 6 ＋ 出貨 4）訂單自動轉「已出貨」（§4.9），再轉出貨先被來源狀態擋下（400）
         over.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain("轉換數量超過剩餘量");
+        body.Should().Contain("來源單據目前的狀態不能轉換");
         (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
     }
 

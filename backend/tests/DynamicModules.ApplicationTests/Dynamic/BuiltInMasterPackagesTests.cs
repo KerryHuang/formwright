@@ -196,9 +196,9 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.1.0");
-        Package("sales").Manifest.Version.Should().Be("1.4.0");
+        Package("sales").Manifest.Version.Should().Be("1.5.0");
         Package("purchase").Manifest.Version.Should().Be("1.0.0");
-        Package("inventory").Manifest.Version.Should().Be("2.1.0");
+        Package("inventory").Manifest.Version.Should().Be("2.2.0");
         Package("production").Manifest.Version.Should().Be("2.3.0");
 
         // 業務看不到進價

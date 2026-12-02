@@ -43,7 +43,7 @@ export interface WorkflowDraft {
   statusFieldId: number | null;
   initialOptionId: number | null;
   states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean }[];
-  transitions: { from: number | null; to: number | null; groupIds: number[]; approval?: Workflow['transitions'][number]['approval'] }[];
+  transitions: { from: number | null; to: number | null; groupIds: number[]; approval?: Workflow['transitions'][number]['approval']; auto?: Workflow['transitions'][number]['auto'] }[];
 }
 
 export const emptyWorkflowDraft = (): WorkflowDraft => ({ statusFieldId: null, initialOptionId: null, states: [], transitions: [] });
@@ -116,7 +116,8 @@ export function buildWorkflow(d: WorkflowDraft): Workflow | undefined {
       ...(s.locksDownstream !== undefined && { locksDownstream: s.locksDownstream }),
     })),
     transitions: d.transitions.flatMap((t) => (t.from == null || t.to == null ? []
-      : [{ from: t.from, to: t.to, groupIds: [...t.groupIds], ...(t.approval !== undefined && { approval: t.approval }) }])),
+      // auto 由積木包定義（s2e §4.9）：原樣帶回，後端比對沒變才放行
+      : [{ from: t.from, to: t.to, groupIds: [...t.groupIds], ...(t.approval !== undefined && { approval: t.approval }), ...(t.auto && { auto: t.auto }) }])),
   };
 }
 
