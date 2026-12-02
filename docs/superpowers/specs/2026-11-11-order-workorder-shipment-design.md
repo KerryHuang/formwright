@@ -1,6 +1,6 @@
 # s2e 設計：訂單到出貨——履約量、追溯守衛與訂單建工令（銷售、生產、庫存）
 
-> 起草 2026-11-11｜五輪審查與使用者裁決修訂｜**2026-12-01 依積木包邊界改寫**（見下方說明，修訂紀錄 §12.6）＋改寫後審查修正（§12.7）｜**2026-12-02 s2e-b 細化**（§12.9）＋審查修正（§12.10）｜路線階段 2 的訂單到出貨段，分兩個依序交付的工作單元 **s2e-a**（§9.2，已上線）、**s2e-b**（§9.3，建議再拆成 s2e-b1、s2e-b2）｜前置：[ERP 資料模型](2026-11-10-erp-data-model-design.md)（下稱「資料模型」）、[積木包邊界重劃](2026-11-29-package-boundary-design.md)（下稱「邊界重劃」）、[pb1 轉換核心](2026-11-29-pb1-conversion-core-design.md)、[超轉容許](2026-11-30-conversion-tolerance-design.md)、[pb2 銷售](2026-11-29-pb2-sales-package-design.md)、[pb3 採購與庫存](2026-11-29-pb3-purchase-inventory-design.md)、[pb4 設備保養與品質](2026-11-29-pb4-maintenance-quality-design.md)、[應用程式整合層（s2c）](2026-11-09-app-integration-design.md)、[事件、檢查、分錄](2026-11-08-events-ledger-design.md)
+> 起草 2026-11-11｜五輪審查與使用者裁決修訂｜**2026-12-01 依積木包邊界改寫**（見下方說明，修訂紀錄 §12.6）＋改寫後審查修正（§12.7）｜**2026-12-02 s2e-b 細化**（§12.9）＋審查修正（§12.10）＋跨家族複審修正（§12.11）｜路線階段 2 的訂單到出貨段，分兩個依序交付的工作單元 **s2e-a**（§9.2，已上線）、**s2e-b**（§9.3，建議再拆成 s2e-b1、s2e-b2）｜前置：[ERP 資料模型](2026-11-10-erp-data-model-design.md)（下稱「資料模型」）、[積木包邊界重劃](2026-11-29-package-boundary-design.md)（下稱「邊界重劃」）、[pb1 轉換核心](2026-11-29-pb1-conversion-core-design.md)、[超轉容許](2026-11-30-conversion-tolerance-design.md)、[pb2 銷售](2026-11-29-pb2-sales-package-design.md)、[pb3 採購與庫存](2026-11-29-pb3-purchase-inventory-design.md)、[pb4 設備保養與品質](2026-11-29-pb4-maintenance-quality-design.md)、[應用程式整合層（s2c）](2026-11-09-app-integration-design.md)、[事件、檢查、分錄](2026-11-08-events-ledger-design.md)
 > 本文件**只寫設計，不改程式**。現況以 main `f98dee72` 的 `backend/apps/*.app.json` 與程式為準。
 > 標「（主控判斷，待確認）」的是使用者看得到的取捨，彙整在 §10.2；技術判斷在 §10.3。文中「情境 N」指資料模型 §11 的驗收情境；T-A、T-S、T-B 是 §9 的測試編號。
 
@@ -398,13 +398,17 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 - **階段位置：** 現行 Order 9 有事實後盾、簽核後盾、分錄後盾、轉換數量、`TraceTotalStage`；Order 10 是檢查。自動轉移要在履約寫回之後、檢查之前，所以 `AutoTransitionStage` 用 Order 10，**檢查改 11、任務 12、任務規則 13**（`CheckStage`、`TaskRecordStage`、`TaskRuleStage` 的 `Order` 與 `RecordEffectsBehavior` 的註解一起改；§10.5 T-34）。檢查看得到自動轉移後的狀態。
 - **評估哪些表頭：** `TraceTotalSnapshot` 本次受影響的列所屬的表頭（只取宣告了自動轉移的表頭模組），加上本次寫入日誌中宣告了自動轉移的模組的記錄（手動 `draft → confirmed`、重開 `completed → confirmed`、增刪明細列、改 `qty`，明細列換算成它的表頭）。
 - **取值：** 條件裡的履約欄位一律用交易後快照（由來源事實重算），同一張表頭裡本次沒受影響的列也重算，不讀保存值（同 §4.4）；`TraceTotalSnapshot` 加一個「對指定列算交易後值」的方法給它用。`compareTo` 欄位用交易後的值（寫入日誌的最終值，日誌外用資料庫現值）。
-- **寫入：** 狀態要改時以系統身分只寫狀態欄位（同 `EffectWriter.UpdateAsync` 的 `system.Enter(null)` 路徑），經 `WorkflowEnforcer.CheckAsync` 時以本階段專屬的請求範圍旗標放行（見「權限與操作者」），進寫入日誌（不標靜默，檢查看得到）；稽核欄位與歷程的 `ChangedUserId` 記觸發的使用者（`SystemIdentity` 只換記錄擁有者，`ICurrentUser` 不變）。不觸發事件（事件在 Order 8 已跑完；驗證第 4 條保證沒有事件以這一對為觸發）。V-B1 已由審查讀程式確認成立（§9.3）。
+- **寫入（共用執行器，複審 R2）：** 狀態要改時由內部的**自動轉移執行器**（`AutoTransitionExecutor`）以系統身分只寫狀態欄位（同 `EffectWriter.UpdateAsync` 的 `system.Enter(null)` 路徑）；`AutoTransitionStage` 與管線外的整批重算（重開、升級、刪除積木包、卸除）都呼叫同一個執行器，不各寫一份。執行器每次寫入前設定請求範圍的**授權**（記錄 Id＋方向 `from → to` 或 `to → from`），只包住這一筆狀態寫入，離開（成功或例外）即還原；`HistoryCause` 用同一個範圍設定與還原，不污染之後的一般歷程。`WorkflowEnforcer.CheckAsync` 只對「授權裡那筆記錄、那個方向」放行（見「權限與操作者」）；授權範圍外的事件、外掛、一般系統寫入，即使發生在重算之後，也沒有自動轉移授權。寫入進寫入日誌（不標靜默，檢查看得到）；稽核欄位與歷程的 `ChangedUserId` 記觸發的使用者（`SystemIdentity` 只換記錄擁有者，`ICurrentUser` 不變）。不觸發事件（事件在 Order 8 已跑完；驗證第 4 條保證沒有事件以這一對為觸發）。V-B1 已由審查讀程式確認成立（§9.3）。
 - **只評估一次、不連鎖：** 狀態不是條件的輸入，本模組又不能是履約來源的狀態判斷模組（驗證第 3 條），改狀態不會回頭改變任何履約值。
 - **冪等：** 結果只由交易結束時的事實決定；狀態已相符就不寫、不記歷程。重送同一請求（Idempotency-Key）、目標重開時整批重算，都不會多一筆轉移；取消再重轉，每次實際改變各記一筆。
 - **簽核中的表頭：** 表頭有進行中的簽核實例時，狀態要改就整筆回 409 `AutoTransitionApprovalPending`「{0}正在簽核，系統不能依數量改狀態；請先完成或撤回簽核」（{0} 依讀者權限組成單據標題，看不到時用「上游單據」）。簽核後盾在 Order 9 看不到這筆寫入，所以由本階段自己擋（fail closed）。內建銷售訂單沒有簽核，不會發生。
 - **目標唯讀時：** 表頭模組不可寫（目標擁有者關閉）時照 §4.4 只檢查、不寫回，自動轉移也不寫。目標擁有者重開時整批重算（§4.4「重開的接點」）之後、同一交易內對每一張表頭評估一次，狀態隨數量歸位；歷程記為重開造成（見下方「歷程」）。
-- **管線外的整批重算（審查建議 1）：** 評估掛在 `TraceTotalRecompute.RecomputeModulesAsync` 的結尾，不只掛在 `ReopenAppHandler`：管線外改到履約值的路徑除了重開（`ReopenApp` 也經過它），還有套件升級改來源的 `states`／`sum`（`IntegrationReconciler.SyncTraceSourcesAsync`）、`DeleteApp` 的來源列刪除重算、b2 的整合卸除（§4.15）。每次重算後對被重算列所屬、宣告了自動轉移的表頭評估一次，同一交易寫入。不這樣做時，升級後會留下「已出貨但數量不足」的訂單。
-- **失敗時 fail closed：** 狀態寫入失敗（記錄不存在以外的任何錯誤）時整筆回 409，觸發它的過帳或取消也不成立。
+- **管線外的整批重算（審查建議 1）：** 評估掛在 `TraceTotalRecompute.RecomputeModulesAsync` 的結尾，不只掛在 `ReopenAppHandler`：管線外改到履約值的路徑除了重開（`ReopenApp` 也經過它），還有套件升級改來源的 `states`／`sum`（`IntegrationReconciler.SyncTraceSourcesAsync`）、`DeleteApp` 的來源列刪除重算、b2 的整合卸除（§4.15）。每次重算後對被重算列所屬、宣告了自動轉移的表頭評估一次，經共用執行器在同一交易寫入。不這樣做時，升級後會留下「已出貨但數量不足」的訂單。
+- **管線外的失敗傳遞（複審 R2）：** `RecomputeModulesAsync` 現在回 `MessageRef?`，`SyncTraceSourcesAsync` 對它只寫 log、`DeleteAppHandler` 降成警告；調和的 `EnsureInSavepointAsync` 捕捉一般例外後回滾該整合、標 `Blocked`、外層繼續。兩類失敗分開傳遞：
+  - **履約依賴失效**（既有）：照現行回 `MessageRef?`，各入口照舊處理（log、警告、`Blocked`）。
+  - **自動轉移失敗**（新增：狀態寫入失敗、表頭簽核中、寫入後的檢查違規）：執行器丟專用例外（`AutoTransitionFailedException`，帶錯誤碼與訊息）；`EnsureInSavepointAsync` 不攔它、讓它穿過，`ReopenAppHandler`、升級、`DeleteAppHandler` 的外層也不轉成 log、警告或 `Blocked`，最後整筆 409、交易回滾（來源列、套件狀態與版號、履約值、歷程全部不變）。不以 `system.Active` 或放寬授權讓它通過。
+- **管線外的狀態後檢查（複審 R2）：** 管線內由 `CheckStage`（Order 11）檢查自動轉移後的狀態；管線外沒有 `CheckStage`，所以執行器寫完後對被改到的記錄跑同一個檢查評估器（只評估這些記錄所在的組），違規算自動轉移失敗、整筆 409，訊息是該檢查自己的訊息。
+- **失敗時 fail closed：** 狀態寫入失敗（記錄不存在以外的任何錯誤）時整筆回 409，觸發它的過帳或取消也不成立；管線外的入口同樣整筆 409 回滾（上一點）。
 
 **與其他守衛的互動：**
 
@@ -415,7 +419,11 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 **權限與操作者：**
 
 - **不代授權限**（s2c §7）：自動轉移不屬於任何群組；不改任何群組的權限列。
-- **攔截點（審查 M1，主控裁決）：** 系統沒有獨立的轉移端點，改狀態都走記錄寫入（`UpdateRecord`、匯入、MCP、事件的 `update` 效果、外掛）→ `WorkflowEnforcer.CheckAsync`。攔截放在 `CheckAsync`：狀態欄位的變更若是某個自動轉移的任一方向（`from → to` 或 `to → from`），一律擋下，**手動與系統身分的寫入都擋**（現行 `system.Active` 會放行群組檢查，這條不看 `system.Active`）；只放行 `AutoTransitionStage` 自己的寫入，判斷用本階段寫入時設定的請求範圍專屬旗標（不是 `system.Active`）。所以事件的 `update` 效果把訂單設成 `shipped`，會在 Order 8 被擋、觸發它的寫入整筆不成立，不會留下一筆繞過的轉移。
+- **攔截點（審查 M1、複審 R1，主控裁決）：** 系統沒有獨立的轉移端點，改既有記錄的狀態都走 `UpdateRecordHandler`（手動 API、MCP；事件的 `update` 效果與外掛經 `IEffectWriter.UpdateAsync` 走同一個 handler 並開系統身分）→ `WorkflowEnforcer.CheckAsync`。攔截放在 `CheckAsync`，而且**排在一般的 `wf.Find(before, to)` 與「找不到轉移」分支之前**：先用狀態機上的 `auto` 定義辨識這次變更是不是某個自動轉移的正向（`from → to`）或反向（`to → from`）。反向不是存下來的轉移（§5.7 刪除了顯式的 `shipped → confirmed`），`wf.Find` 只找正向相等，不先辨識的話，自動退回會先撞到一般 400，手動退回也拿不到 409。辨識到之後：
+  - 沒有內部授權（見「寫入」：記錄 Id 與方向都要對上）→ 409 `AutoTransitionManual`，**手動與系統身分都擋**（現行 `system.Active` 會放行群組檢查，這條不看 `system.Active`）。所以事件的 `update` 效果把訂單設成 `shipped`，會在 Order 8 被擋、觸發它的寫入整筆不成立，不會留下一筆繞過的轉移。
+  - 有授權 → 只允許這一對（含轉移表裡沒有的反向），之後照常做唯讀等其他檢查，不略過整個狀態驗證。
+  - 不是自動轉移的變更照舊走 `wf.Find`；其他未定義的轉移即使發生在授權範圍內（同一請求、同一記錄）也照舊 400，授權不是「略過狀態驗證」的旗標。
+- **匯入（複審 R3）：** 匯入只新增記錄，經 `ImportPlanner` → `RecordCreator.ValidateAsync` → `CheckAsync(previous: null)`，受起始狀態限制（`to` 不是起始狀態，帶 `to` 新增照既有規則 400、整批零新增）；有啟用事件的來源模組照既有規則整批拒絕匯入。匯入沒有「更新既有記錄」的功能，**不為自動轉移新增**，所以匯入不是手動改狀態的入口。
 - **錯誤碼：** 409 `AutoTransitionManual`「「{0}」由系統依明細的{1}自動切換，不能手動執行」（{0} 是轉移名稱「已確認 → 已出貨」，{1} 是 `field` 的欄位名稱），系統管理員也一樣。`CheckAsync` 現在回的是以狀態欄位為鍵的錯誤字典（400）；這一條改成 Conflict、走錯誤碼（同其他 409 的回應形狀），其他轉移錯誤照舊 400。
 - **可執行清單：** `GroupIds.Count == 0` 在現行語意是「所有有 Edit 權限的人都能做」，`PermittedTransitionsAsync` 會把自動轉移列進去；改成在伺服器端排除帶 `auto` 的轉移，前端不必自己過濾。
 - **觸發權限就是觸發操作本身的權限**（過帳或取消出貨單、記基準量、確認訂單）：觸發者不需要表頭模組的轉移權限或 Read，也不因此取得。
@@ -423,7 +431,7 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 **歷程（migration `FulfillmentFlow`，§5.8）：**
 
 - 自動轉移的歷程就是狀態欄位的一筆 `Update` 歷程列（`FieldId` 為狀態欄位、前後值為狀態選項），`Dynamic_RecordHistory` 加三個可空欄位標明來由：`Cause`（字串，空值是一般寫入）、`OperationId`（長度 64，同事件事實）、`TriggerRecordId`（long）。`ChangedUserId` 記觸發的使用者。
-- **寫入管道：** 這三欄現在沒有寫入管道（V-B1 審查讀出），加一個請求範圍的「歷程來由」狀態（`HistoryCause`：來由、操作識別、觸發記錄），`AutoTransitionStage`、整批重算、補連動在寫入前設定，`RecordHistoryWriter` 寫歷程列時讀它；沒設定時三欄為空（一般寫入不變）。
+- **寫入管道：** 這三欄現在沒有寫入管道（V-B1 審查讀出），加一個請求範圍的「歷程來由」狀態（`HistoryCause`：來由、操作識別、觸發記錄），自動轉移執行器（Stage 與整批重算共用）、補連動在寫入前設定，`RecordHistoryWriter` 寫歷程列時讀它；設定只包住那一次寫入，離開即還原（同執行器的授權範圍，複審 R2）；沒設定時三欄為空（一般寫入不變）。
   - 一般觸發：`Cause = autoTransition`；`TriggerRecordId` 是本次寫入日誌中造成受影響列的第一筆來源記錄（明細來源記它的表頭，例：出貨單）；記基準量時是表頭自己；手動進入 `from`（確認、重開）時是表頭自己。
   - 目標擁有者重開的整批重算：`Cause = appReopen`，`OperationId` 是重開請求的操作識別，`ChangedUserId` 是執行重開的人，`TriggerRecordId` 為空。
   - 其他管線外的整批重算（套件升級、刪除積木包、整合卸除）：`Cause = recompute`，`OperationId` 是那次請求的操作識別，`ChangedUserId` 是執行者，`TriggerRecordId` 為空。
@@ -628,7 +636,11 @@ pb1 的 `lineTrace` 只能唯讀、只由轉換寫入。s2e-a 讓套件或整合
 **規則：** `DeleteApp` 刪除積木包 X 時，對**別的積木包**宣告、`with` 含 X 的每個已安裝整合，在同一交易做卸除判斷：
 
 - **沒有歷史資料**（這個整合新增的欄位在任何記錄（含軟刪除）都沒有值、它的事件沒有任何事實）**而且沒有使用者建的引用**（下一點）→ 同一交易卸除：刪掉它建立的欄位、事件、檢查、轉換、來源列（`Dynamic_TraceTotalSource`，連同 §4.4「來源列的增刪」的重算與 §4.9 的自動轉移評估），`Installed = 否`、`ItemsJson` 清空、`IntegrationsJson` 保留宣告，狀態回 `Waiting`。之後 X 再開，調和重新安裝。`DeletePlanner` 把這些項目當成「一起刪除的集合」（同 `alsoDeleting`），不再列成 `ReferenceField`、`Conversion`、`Event` 阻擋。
-- **整合欄位的其他引用（審查 M6）：** 卸除要刪的整合欄位（例：`workorder.order`、`orderLine`）可能已被使用者在擁有者端用來建檢視欄、篩選、報表、儀表板、規則、列印範本、任務規則。卸除前對每個要刪的整合欄位跑欄位層的 `DeletePlanner`：整合自己產生的引用（整合宣告的檢查、事件、轉換、來源列）一起刪；**使用者建的引用列成阻擋**，沿用既有的阻擋種類（檢視、報表、規則等），整個刪除 409，進刪除預檢（預覽）列出。不這樣做時，會留下懸空引用，或到 `FieldPurge` 才失敗（500 或含糊的 409）。
+- **整合欄位的其他引用（審查 M6、複審 R4）：** 卸除要刪的整合欄位（例：`workorder.order`、`orderLine`）可能已被使用者在擁有者端用來建檢視欄、篩選、報表、儀表板、規則、列印範本、任務規則。做法：
+  - **卸除集合：** 每個要卸除的整合先組出完整的項目集合：欄位 Id、事件、檢查、轉換、來源列的識別（取自 `ItemsJson`）。
+  - **規劃：** `DeletePlanner` 新增「卸除集合」輸入（現在的 `alsoDeleting` 只是模組 key 集合，傳不進欄位層）。對集合內的欄位**只豁免兩件事**：啟用狀態（`FieldBlockersAsync` 現在無條件把啟用欄位列成 `FieldActive`）與集合內項目之間的引用（例：`orderLine` 的 `derive` 引用 `order`、整合自己的檢查引用整合欄位）。集合外的引用照常阻擋：標題欄設定、使用者的規則、檢視、篩選、報表、儀表板、列印範本、任務規則，沿用既有阻擋種類，整個刪除 409。
+  - **預檢與執行同一份規劃：** 刪除預檢（預覽）與 `DeleteApp` 執行呼叫同一個規劃函式、同一份卸除集合；執行時在交易內重算一次，結果有阻擋就 409。不先停用欄位再規劃（那樣預檢看到的和執行不同，也會掩蓋原本的阻擋）。
+  - 不這樣做時，會留下懸空引用，或到 `FieldPurge` 才失敗（500 或含糊的 409）；若改成「忽略該模組全部阻擋」，又會漏掉使用者引用。
 - **有歷史資料** → 整個刪除 409，阻擋種類 `IntegrationHistory`「「{0}」的整合「{1}」已有資料（{2}），不能刪除；只能關閉」（{0} 是宣告整合的積木包，{2} 用 `IntegrationHistoryField`「欄位「{名稱}」有 {N} 筆值」、`IntegrationHistoryEvent`「自動動作「{名稱}」有 {N} 筆連動紀錄」以 `ListSeparator` 串接）。刪除確認對話框列出同樣內容。
 - 已確認現況：`DeleteApp` 要求被刪的積木包已關閉、沒有未軟刪除的記錄；本規則只多處理「別人掛在它身上的整合」。實作時先寫失敗測試把現況（擋下）固定，再改成卸除。
 - 擁有者自己被刪除時，它的整合照現行規則一起刪（#179）；另外把它的**夥伴觸發事件**（來源掛在夥伴模組上）一起刪，不擋。
@@ -838,7 +850,7 @@ s2e-b2 不需要 migration（`Note` 與歷程三欄在 b1 已建；b2 才開始�
 | `CatchUpNotAllowed` | 409 | 這筆記錄目前不能補連動：{0} | This record cannot be caught up now: {0} | b2 |
 | `IntegrationHistory`（刪除阻擋） | 409 | 「{0}」的整合「{1}」已有資料（{2}），不能刪除；只能關閉 | Integration "{1}" of "{0}" already has data ({2}); it cannot be deleted, only closed | b2 |
 
-`AutoTransitionManual` 由 `WorkflowEnforcer.CheckAsync` 發出，現行這個方法的錯誤是以狀態欄位為鍵的字典（400）；這一條要改成 Conflict 走錯誤碼（審查 M1，§4.9「錯誤碼」），其他轉移錯誤不變。
+`AutoTransitionManual` 由 `WorkflowEnforcer.CheckAsync` 發出，現行這個方法的錯誤是以狀態欄位為鍵的字典（400）；這一條要改成 Conflict 走錯誤碼（審查 M1，§4.9「錯誤碼」），而且在一般的 `wf.Find` 與「找不到轉移」分支之前發出，反向（`to → from`）也拿得到它（複審 R1）；其他轉移錯誤不變（400）。管線外的自動轉移失敗（重開、升級、刪除積木包、卸除時）以專用例外傳到外層，整筆 409：寫入失敗、簽核中沿用本表的鍵，寫入後檢查違規用該檢查自己的訊息（複審 R2）。一般寫入的檢查違規照舊 400（`CheckStage` 回 `ServiceResult.Invalid`）。
 
 **主表的泰文、越南文（審查建議 7）：**
 
@@ -877,7 +889,7 @@ s2e-b2 不需要 migration（`Note` 與歷程三欄在 b1 已建；b2 才開始�
 
 - Domain：`WorkflowTransition` 加 `Auto`（`AutoTransitionRule`：明細模組 Id、`match`、欄位 Id、`op`、比較欄位 Id 或常數；JSON 讀寫與相等比較）；`RecordHistory` 加 `Cause`、`OperationId`、`TriggerRecordId`；`RecordHistoryOperation.Note`；`TraceTotalSource` 加 `WhereJson`。
 - Persistence：migration `FulfillmentFlow`；`DbContext` 欄位設定；歷程 repository 讀寫三欄（加進 PostgreSQL 雙跑集）。
-- Application：新階段 `WorkflowService/AutoTransitionStage.cs`（Order 10）與 DI；`CheckStage` 11、`TaskRecordStage` 12、`TaskRuleStage` 13；請求範圍的歷程來由 `HistoryCause` 與 `RecordHistoryWriter` 讀它寫三欄；`WorkflowService/WorkflowEnforcer.cs`：`CheckAsync` 擋自動轉移的兩個方向（手動與系統身分都擋、只放行 `AutoTransitionStage` 的專屬旗標、這條錯誤改走 Conflict 錯誤碼）、`PermittedTransitionsAsync` 排除 `auto` 轉移（審查 M1）；`TraceService/TraceTotalSnapshot`（對指定列算交易後值；適用條件判斷）、`TraceTotalStage`、`TraceTotalCalculator`（`Active` 來源改「適用的 `Active` 來源」）、`manualTraceFields` 計算（判斷不到不列入）；`TraceTotalRecompute.RecomputeModulesAsync`（重算後評估自動轉移，涵蓋重開、升級、刪除積木包、卸除）；`AppService/Data/AppPackageData.cs`（格式 16）、`AppPackageValidator`（`auto` 四條、`where`）、`EventService/EventValidator.cs`（驗證第 4 條）、`Integrations/IntegrationReconciler.cs`（`where` 解析、`SyncTraceSourcesAsync` 的 `Sig()` 納入 `WhereJson`、`IntegrationAutoTransitionConflict`）、`IntegrationModels.cs`、`AppExporter.cs`、`Upgrade/UpgradeItems.cs`；`WorkflowSaveValidator`、`DeleteWorkflowHandler`、`FieldService` 停用與修改、`DeleteService/DeletePlanner.cs`（`AutoTransition`）；歷程查詢 `RecordHistoryResponse` 加 `cause`、`operationId`、`trigger`；`Common/MessageText.cs`。
+- Application：新階段 `WorkflowService/AutoTransitionStage.cs`（Order 10）與 DI；`CheckStage` 11、`TaskRecordStage` 12、`TaskRuleStage` 13；共用的 `WorkflowService/AutoTransitionExecutor.cs`（Stage 與整批重算都呼叫；授權與 `HistoryCause` 只包住單筆狀態寫入、離開即還原；寫入後的檢查評估；失敗丟 `AutoTransitionFailedException`，複審 R2）；請求範圍的歷程來由 `HistoryCause` 與 `RecordHistoryWriter` 讀它寫三欄；`WorkflowService/WorkflowEnforcer.cs`：`CheckAsync` 在一般 `wf.Find`／找不到轉移分支之前以 `auto` 定義辨識正反兩方向，沒有授權（記錄 Id＋方向）回 409、有授權只允許這一對，其他未定義轉移照舊 400（審查 M1、複審 R1）、`PermittedTransitionsAsync` 排除 `auto` 轉移；`IntegrationReconciler.EnsureInSavepointAsync`、`ReopenAppHandler`、升級與 `DeleteAppHandler` 的外層讓 `AutoTransitionFailedException` 穿過成 409，不轉成 log、警告或 `Blocked`（複審 R2）；`TraceService/TraceTotalSnapshot`（對指定列算交易後值；適用條件判斷）、`TraceTotalStage`、`TraceTotalCalculator`（`Active` 來源改「適用的 `Active` 來源」）、`manualTraceFields` 計算（判斷不到不列入）；`TraceTotalRecompute.RecomputeModulesAsync`（重算後評估自動轉移，涵蓋重開、升級、刪除積木包、卸除）；`AppService/Data/AppPackageData.cs`（格式 16）、`AppPackageValidator`（`auto` 四條、`where`）、`EventService/EventValidator.cs`（驗證第 4 條）、`Integrations/IntegrationReconciler.cs`（`where` 解析、`SyncTraceSourcesAsync` 的 `Sig()` 納入 `WhereJson`、`IntegrationAutoTransitionConflict`）、`IntegrationModels.cs`、`AppExporter.cs`、`Upgrade/UpgradeItems.cs`；`WorkflowSaveValidator`、`DeleteWorkflowHandler`、`FieldService` 停用與修改、`DeleteService/DeletePlanner.cs`（`AutoTransition`）；歷程查詢 `RecordHistoryResponse` 加 `cause`、`operationId`、`trigger`；`Common/MessageText.cs`。
 - WebAPI：只轉接（沒有新端點）。
 - 前端：狀態選單照伺服器的可執行清單（已排除 `auto` 轉移），不自己過濾；`presentation/dynamic/workflow/WorkflowTab.vue` 顯示自動轉移（唯讀、條件文字）；歷程分頁顯示來由與觸發單據；刪除阻擋 `AutoTransition`；四語 `ui.json`。
 - 套件：`sales.app.json`、`inventory.app.json`、`app.schema.json`（格式 16 的鍵）。
@@ -885,7 +897,7 @@ s2e-b2 不需要 migration（`Note` 與歷程三欄在 b1 已建；b2 才開始�
 **s2e-b2：**
 
 - Domain：`EventEffect` 加 `EachWhere`（清單）、`OfRecordFieldId`；`EventFrom` 加 `ViaFieldId`、`Row`（`$row`）；`ModuleEvent` 或事件定義加 `CatchUp`（`States`）；公式：`FormulaFieldTypes.ValueTypeOf` 對布林欄位回 `FormulaValueType.Boolean`、解析器只允許它當 `IF` 的條件、求值時 null 視為 false（審查 M3，§4.11），含 Domain 測試。
-- Application：`EventService/EffectApplier.cs`（`eachWhere`、`$row` 與「已有追溯的列略過」、`via`、`ofRecord`）、`EventValidator.cs`（新鍵驗證、夥伴觸發事件的限制）、`EventGraph.cs`（夥伴來源的邊）；`AppService/Integrations/IntegrationGuardStage.cs`（夥伴來源模組、`ofRecord` 查 R1）、`IntegrationReconciler.cs`（夥伴觸發事件的安裝與停用、`catchUp` 登記）；`AppExporter`（排除任何整合登記的事件）；`AppService/Data/AppPackageData.cs`（格式 17、`AppEffect`／`AppEventFrom`／`AppEvent` 新屬性）、`AppEffectsCodec`（夥伴符號的來源與 `$row`）、`AppPackageValidator`；新功能資料夾 `EventService/CatchUp/`（`CatchUpRecordRequest` 交易請求，實作 `IRecordWriteRequest`；前提判斷與執行共用的「這次會建立的列」函式；授權；候選查詢（`after` 游標、單次最多掃 500 筆））；`Upgrade/UpgradeItems.cs`（比對現況時排除任何整合登記的事件）；設計器公式驗證（布林只當 `IF` 條件）；記錄回應 `DynamicRecordResponse` 加 `CatchUp`；`RecordService/Commands/UpdateRecord/UpdateRecordHandler.cs` 與 `EventService/EventFactLock.cs`（§4.13 例外）；歷程註記列寫入；`AppService/Commands/DeleteApp.cs`、`AppDeleteInspector.cs`、`DeleteService/DeletePlanner.cs`（§4.15：卸除項目併入刪除集合、每個整合欄位跑欄位層規劃、`IntegrationHistory`）；`Common/MessageText.cs`。
+- Application：`EventService/EffectApplier.cs`（`eachWhere`、`$row` 與「已有追溯的列略過」、`via`、`ofRecord`）、`EventValidator.cs`（新鍵驗證、夥伴觸發事件的限制）、`EventGraph.cs`（夥伴來源的邊）；`AppService/Integrations/IntegrationGuardStage.cs`（夥伴來源模組、`ofRecord` 查 R1）、`IntegrationReconciler.cs`（夥伴觸發事件的安裝與停用、`catchUp` 登記）；`AppExporter`（排除任何整合登記的事件）；`AppService/Data/AppPackageData.cs`（格式 17、`AppEffect`／`AppEventFrom`／`AppEvent` 新屬性）、`AppEffectsCodec`（夥伴符號的來源與 `$row`）、`AppPackageValidator`；新功能資料夾 `EventService/CatchUp/`（`CatchUpRecordRequest` 交易請求，實作 `IRecordWriteRequest`；前提判斷與執行共用的「這次會建立的列」函式；授權；候選查詢（`after` 游標、單次最多掃 500 筆））；`Upgrade/UpgradeItems.cs`（比對現況時排除任何整合登記的事件）；設計器公式驗證（布林只當 `IF` 條件）；記錄回應 `DynamicRecordResponse` 加 `CatchUp`；`RecordService/Commands/UpdateRecord/UpdateRecordHandler.cs` 與 `EventService/EventFactLock.cs`（§4.13 例外）；歷程註記列寫入；`AppService/Commands/DeleteApp.cs`、`AppDeleteInspector.cs`、`DeleteService/DeletePlanner.cs`（§4.15：新增「卸除集合」輸入（欄位 Id、事件、檢查、轉換、來源列識別），只對集合豁免 `FieldActive` 與集合內引用，集合外引用照常阻擋；預檢與執行同一個規劃函式；`IntegrationHistory`，複審 R4）；`Common/MessageText.cs`。
 - WebAPI：`POST /api/v3/dynamic/records/{id}/catch-up`、`GET /api/v3/dynamic/apps/{key}/integrations/{code}/catch-up-candidates` 只轉接。
 - 前端：記錄頁的補連動按鈕與確認對話框；已記帳記錄的履約格子（只開 `manualTraceFields`、只送改過的列）；事件編輯器保留新鍵並顯示「由「{0}」的整合建立」；歷程註記列；刪除阻擋 `IntegrationHistory`；四語 `ui.json`。
 - 套件：`production.app.json`、`app.schema.json`（格式 17 的鍵）。
@@ -904,7 +916,7 @@ s2e-b2 不需要 migration（`Note` 與歷程三欄在 b1 已建；b2 才開始�
 
 **s2e-b 的權限與 fail closed：**
 
-- **自動轉移：** 不屬於任何群組；在 `WorkflowEnforcer.CheckAsync` 擋兩個方向，手動與系統身分的寫入（含系統管理員、匯入、MCP、事件 `update` 效果、外掛）一律 409，只放行 `AutoTransitionStage` 的專屬旗標；可執行清單不列它；觸發者不需要也不取得訂單的轉移權限或 Read；狀態寫入以系統身分進行。簽核中的表頭要改狀態 → 409，不繞過簽核。
+- **自動轉移：** 不屬於任何群組；在 `WorkflowEnforcer.CheckAsync`（一般轉移查找之前）辨識兩個方向，手動與系統身分的寫入（含系統管理員、直接 API、MCP、事件 `update` 效果、外掛）一律 409，只放行自動轉移執行器對「指定記錄＋方向」的授權，授權只包住那一筆寫入、離開即還原；匯入只新增、受起始狀態限制，不是改狀態的入口；管線外的自動轉移失敗整筆 409 回滾，不降成警告；可執行清單不列它；觸發者不需要也不取得訂單的轉移權限或 Read；狀態寫入以系統身分進行。簽核中的表頭要改狀態 → 409，不繞過簽核。
 - **短交結案** `confirmed → completed`：只有銷售主管。
 - **夥伴觸發事件、完工入庫：** 以系統身分寫入（s2c §7），觸發權限就是確認訂單、新增報工本身的權限；整合不替任何群組授權。建出的工令擁有者是訂單擁有者；生管要看得到、改得動這些工令，生產的權限範圍要是「全部」（內建生管群組本來就是，Demo 照舊；客戶若把生管設成「只看自己的」，看不到業務確認出的工令，寫進手冊）。夥伴觸發事件的 `set[].from` 以系統讀取夥伴欄位，不受夥伴的欄位權限（例：`pricing`）約束；啟用整合就是同意，開啟預覽與手冊寫明（§4.10）。
 - **補連動：** 呼叫者要有觸發操作的權限且記錄在資料範圍內，不符 403；效果系統身分寫入。
@@ -1186,13 +1198,13 @@ s2e 不產生傳票：完工入庫、出貨都是庫存異動（資料模型 §3
 | 步驟 | 內容 | 同步改的 Demo 與回歸 |
 |---|---|---|
 | b1-1 可行性 | V-B2、V-B7 的失敗測試；V-B1 已定案，寫一個測試把讀出的行為鎖住 | 無 |
-| b1-2 自動轉移核心 | 格式 16 的 `auto`；驗證（含 `EventValidator`）與設計器保存；`AutoTransitionStage` 與改號；`CheckAsync` 攔截、Conflict 錯誤碼、可執行清單排除；冪等、簽核中、依賴保護；整批重算後評估（`RecomputeModulesAsync`）；migration `FulfillmentFlow`、歷程來由狀態與歷程 API；測試套件 | 內建套件仍是 s2e-a 狀態，Demo 不變；既有測試全綠；既有測試若以系統身分或事件把狀態寫進後來宣告 `auto` 的轉移，照新規則改 |
+| b1-2 自動轉移核心 | 格式 16 的 `auto`；驗證（含 `EventValidator`）與設計器保存；`AutoTransitionStage` 與改號；共用的 `AutoTransitionExecutor`（單筆授權與 `HistoryCause` 的範圍與還原、寫入後檢查、`AutoTransitionFailedException`）；`CheckAsync` 在一般轉移查找前辨識正反兩方向、Conflict 錯誤碼、可執行清單排除；冪等、簽核中、依賴保護；整批重算後評估（`RecomputeModulesAsync`）與失敗穿過調和 savepoint 及重開、升級、刪除的外層；migration `FulfillmentFlow`、歷程來由狀態與歷程 API；測試套件 | 內建套件仍是 s2e-a 狀態，Demo 不變；既有測試全綠；既有測試若以系統身分或事件把狀態寫進後來宣告 `auto` 的轉移，照新規則改 |
 | b1-3 來源適用條件 | `traceTotals[].where`（驗證、調和、`WhereJson`、`Sig()` 納入、適用判斷、依賴保護、`manualTraceFields` 判斷不到不列入） | 同上 |
 | b1-4 套件、Demo、前端 | 銷售、庫存套件（§5.7）；前端狀態選單、狀態流程分頁、歷程；Demo（§7.1 b1）；手冊、官網 | 既有測試中手動推進 `confirmed → shipped`、執行 `shipped → confirmed` 的改成由出貨或手記推進；`ShipmentScenario`、`OrderScenario` 的狀態分布斷言照舊通過（由數量推進得到同樣的分布） |
 | b2-1 可行性 | V-B4、V-B5 的失敗測試；V-B3、V-B6 已定案，各寫一個測試把讀出的行為鎖住（V-B6 鎖「現在是擋」，b2-4 再改成卸除） | 無 |
 | b2-2 夥伴觸發事件 | 格式 17；夥伴來源的驗證、安裝、守衛、事件圖、匯出與升級排除；`eachWhere`、`$row`；事件編輯器保留新鍵；事實鎖例外（§4.13） | 內建套件不變 |
 | b2-3 完工入庫 | 公式引擎：布林欄位當 `IF` 條件（Domain、解析、設計器驗證、測試）；`via`、`ofRecord` 與守衛；生產 `toInventory`（檢查逐張分組）、`countAllReports`、`finalGood` 公式 | 生產套件測試（`ProductionPackageTests` 一類）對 `finalGood`、`finalSeq` 必填規則的斷言改寫 |
-| b2-4 補連動與卸除 | 補連動（`IRecordWriteRequest`、端點、前提與執行共用函式、授權、候選（`after` 游標）、歷程註記列、記錄回應 `catchUp`）；整合卸除（§4.15，含庫存 `fromSales`、整合欄位的使用者引用） | 同上 |
+| b2-4 補連動與卸除 | 補連動（`IRecordWriteRequest`、端點、前提與執行共用函式、授權、候選（`after` 游標）、歷程註記列、記錄回應 `catchUp`）；整合卸除（§4.15，含庫存 `fromSales`；`DeletePlanner` 的卸除集合輸入，只豁免集合內的啟用狀態與互相引用，預檢與執行同一份規劃） | 同上 |
 | b2-5 建工令上線與 Demo | 生產 `fromSales` 的建工令事件；前端補連動按鈕、已記帳記錄的履約格子；Demo（§7.1 b2）；手冊、官網 | `MesProductionScenario` 改接手自動建出的工令；取消訂單前先取消工令；既有「確認訂單」的測試在生產開著時多出工令，逐一檢查斷言 |
 
 **可行性驗證：**
@@ -1210,20 +1222,20 @@ s2e 不產生傳票：完工入庫、出貨都是庫存異動（資料模型 §3
 
 **定案說明（審查從程式讀出，2026-12-02）：**
 
-- **V-B1：** `EffectWriter.UpdateAsync` 以 `system.Enter(null)` 呼叫更新 handler，只有表頭在唯讀狀態而且寫的不只是狀態欄位時才擋（`confirmed`、`shipped` 都不是唯讀）；`WorkflowEnforcer` 對系統身分只要求轉移有定義；寫入經 `UnitOfWork.CommitAsync` 進日誌，Order 11 的檢查看得到。`SystemIdentity` 只換記錄擁有者，`ICurrentUser` 不變，所以 `ChangedUserId` 是觸發的使用者。歷程三欄目前沒有寫入管道，另加請求範圍的歷程來由狀態。M1 的攔截要和這條系統寫入區分開（專屬旗標）。
+- **V-B1：** `EffectWriter.UpdateAsync` 以 `system.Enter(null)` 呼叫更新 handler，只有表頭在唯讀狀態而且寫的不只是狀態欄位時才擋（`confirmed`、`shipped` 都不是唯讀）；`WorkflowEnforcer` 對系統身分只要求轉移有定義（反向 `to → from` 不是存下來的轉移，要靠 §4.9 攔截點先以 `auto` 辨識，複審 R1）；寫入經 `UnitOfWork.CommitAsync` 進日誌，Order 11 的檢查看得到。`SystemIdentity` 只換記錄擁有者，`ICurrentUser` 不變，所以 `ChangedUserId` 是觸發的使用者。歷程三欄目前沒有寫入管道，另加請求範圍的歷程來由狀態。M1 的攔截要和這條系統寫入區分開：用執行器對「指定記錄＋方向」的單筆授權（複審 R2）。
 - **V-B3：** `EffectWriter.CreateAsync` 把 `values.Keys` 全部當系統鍵傳入，`LinePickStep` 的 `asSystem` 為真，`LinePickSelector` 略過讀取權，但照樣驗 `headerGuard` 與 `where`。表頭用 `ListByIdsAsync`（AsNoTracking）查資料庫；日誌在 `CommitAsync`（SaveChanges）之後才寫，`EventStage` 讀日誌時轉移已 flush 進同一個交易，讀得到 `confirmed`。推得 `order`、`item` 後，`item` 的帶值在後面的 ReferenceFill 照跑。`EventStage` 用 `ListActiveBySourceAsync(entry.ModuleId)` 選事件，`SourceModuleId` 存夥伴模組就會觸發。
 - **V-B6：** `DeletePlanner.ModuleBlockersAsync` 掃所有不在刪除集合裡的模組，參照到被刪模組的欄位都會產生 `ReferenceField` 阻擋，整合轉換產生 `Conversion`，夥伴觸發事件會產生 `Event`；`ExemptFieldIds` 只豁免共用主檔的貢獻欄位（§4.15「現況」）。
 
 **驗收案例（核心，用測試專用套件，放在測試專案；`test-owner`、`test-partner` 這類與業務無關的 id）：** 每條寫輸入、操作、預期。
 
 - **T-B1 格式與宣告驗證：** (1) 格式 15 的檔案帶 `auto` 或 `traceTotals[].where` → 匯入 400、整份拒絕；格式 16 的檔案帶 `eachWhere`、`$row`、`via`、`ofRecord`、`catchUp`、夥伴來源任一項 → 400（拆段時）。(2) `auto` 驗證：`from`／`to` 唯讀、取消類、`locksDownstream`、`to` 是起始、同一狀態在兩個自動轉移、另有以 `to` 為目標的手動轉移、有 `to → from` 手動轉移、`field` 不是履約欄位、`compareTo` 同時給欄位與常數、`lines` 不是本模組的明細、有 `groups` 或簽核設定、本模組是履約來源的狀態判斷模組、有事件以這一對任一方向為觸發 → 各 400；整合安裝時遇到後兩種 → 整合 `Blocked`，原因 `IntegrationAutoTransitionConflict`；設計器新增一個以 `open → done` 為觸發的事件、把既有事件的觸發改成 `done → open` → 各 400（`EventValidator`）。(3) 設計器保存狀態機：沒帶 `auto` → 保留；帶不同（含移除）→ 400 `WorkflowAutoDesignerLocked`；帶相同 → 成功。(4) `traceTotals[].where`：`via` 不是目標模組的參照、`field` 不是下拉、`in` 空或不是它的選項 → 400；夥伴欄位解析不到 → 調和 `Blocked`（`unbound`）。(5) 夥伴觸發事件：效果是 `update`、`reverse`、`custom`，目標是夥伴模組，來源模組不在 `with[].modules`，一般事件寫夥伴符號 → 各 400。(6) `eachWhere` 用在沒有 `each` 的效果、`$row` 寫到非 `lineTrace` 或指向別的模組的欄位、`via` 不是來源的參照或讀彙總、`ofRecord` 不是指向來源模組自己的參照或用在非 `reverse`、`catchUp` 用在非整合事件或有 `reverse` 效果的事件、`states` 含取消類 → 各 400。(7) 匯出再匯入空庫，新鍵原樣保留；匯出夥伴（被掛夥伴觸發事件的那一份）不含別人的整合事件；升級預覽列出 `auto`、`where`、事件新鍵的變更；升級夥伴（新版與現版只差一個無關欄位標籤）時，升級預覽與執行都不把擁有者掛在夥伴模組上的夥伴觸發事件列成移除，升級後事件仍在、仍會觸發。
-- **T-B2 自動轉移執行：** 前置：擁有者表頭＋明細（明細有履約欄位 `F`、`max` 是數量），夥伴來源 `states: ["posted"]`；表頭 `open ⇄ done` 自動轉移（`match: all`、`gte`、比數量）。(1) 兩列都過帳到足量 → 同一交易轉 `done`；歷程一筆 `cause = autoTransition`、`operationId`、`trigger` 是來源表頭、使用者是過帳者。(2) 一列足量、一列不足 → 停在 `open`；表頭沒有列 → 不轉。(3) 取消一張來源 → 退回 `open`；再過帳一張 → 回 `done`；只轉來源表頭的狀態（不改明細）同樣退回。(4) 在 `done` 時新增明細列或調高數量 → 退回；草稿已記足量基準量時手動 `draft → open` → 同一交易轉 `done`，`trigger` 是表頭自己；鎖定狀態重開回 `open` 且仍足量 → 直接回 `done`。(5) `match: any`、`op: gt`、`compareTo: { value: 0 }` 各一組。(6) 重送同一 Idempotency-Key 不多寫、不多記歷程；狀態已相符不寫。(7) 手動執行 `open → done`、`done → open` → 各 409 `AutoTransitionManual`（系統管理員也是；回應是錯誤碼形狀，不是以狀態欄位為鍵的 400 字典）；經匯入（更新既有記錄的狀態）與 MCP 的記錄更新工具各做一次 → 同樣 409、狀態不變；另一個模組的事件以 `update` 效果把表頭狀態設成 `done`（系統身分）→ 觸發它的寫入整筆 409，寫入日誌與歷程都沒有那筆轉移；`PermittedTransitionsAsync`（可執行清單）對任何使用者都不含這兩條；工作流程結構回應的這兩條轉移帶 `auto: true`。(8) 表頭有進行中的簽核實例時足量 → 409 `AutoTransitionApprovalPending`，過帳不成立。(9) 擁有者關閉時夥伴過帳到足量 → 狀態不變；重開 → 同一交易轉 `done`，歷程 `cause = appReopen`、`trigger` null、使用者是重開者；關閉期間取消到不足 → 重開後退回。(10) 夾具讓狀態寫入失敗 → 觸發的過帳整筆 409。(11) 依賴保護：刪狀態機、刪 `from`／`to`、標唯讀或取消類或 `locksDownstream`、換狀態欄位 → 400 `WorkflowUsedByAutoTransition`；停用、改型別、改位數、刪 `field`／`compareTo` → 400 `FieldUsedByAutoTransition`；刪明細模組 → `DeletePlanner` 列 `AutoTransition`；新增狀態放行。(12) 階段順序：一個「狀態是 `done` 而備註空白的筆數 ≤ 0」的檢查，讓自動轉到 `done` 的過帳整筆 409（檢查看得到自動轉移後的狀態）。(13) 歷程 API：可讀者的 `trigger` 帶模組、Id、標題（標題不可見時空字串）；不可讀者只有 `{ readable: false }`；看不到狀態欄位的讀者整列不回；重建 `DbContext` 後讀回不變；一般寫入三欄都是 null。(14) 管線外重算：表頭在 `done`，夥伴升級把來源的 `states` 從 `["posted"]` 改成 `["closed"]`（既有來源都還在 `posted`）→ 升級的同一交易內 `F` 歸零、表頭退回 `open`，歷程 `cause = recompute`、使用者是執行升級的人；刪除夥伴積木包（夥伴沒有記錄、只有來源列）同樣評估。
-- **T-B3 來源適用條件：** 來源 `where` 收「類型 = 甲」（測試主檔的下拉）。(1) 類型甲的列有 `Active` 來源 → 手記 400 `TraceTotalLocked`；類型乙的列 → 手記成功；參照空白、指向已刪除記錄、類型沒值的列 → 手記成功。(2) 類型甲的列已有來源 2，把它改成類型乙 → `F` 仍含來源 2；手記 1 → 400 `TraceTotalBelowSources`；手記 5 → 基準量 3。(3) 讀取回應的 `manualTraceFields` 依上述變化。(4) 停用 `where` 的欄位 → 400 `FieldUsedByTraceTotal`；夾具弄壞 → 手記與會重算到它的寫入 409 `TraceTotalDependencyBroken`（不開放手記），讀取記錄照常 200、`manualTraceFields` 不含那些列。(5) 沒有 `where` 的來源行為與 s2e-a 相同（既有 T-A7 全綠）。(6) 升級只改 `where`：夥伴先以沒有 `where` 的版本安裝（類型乙的列手記 400 `TraceTotalLocked`），升級到只多了 `where` 的版本 → 來源列的 `WhereJson` 更新，類型乙的列手記成功、類型甲仍 400；再升回沒有 `where` 的版本 → 類型乙又鎖住。
+- **T-B2 自動轉移執行：** 前置：擁有者表頭＋明細（明細有履約欄位 `F`、`max` 是數量），夥伴來源 `states: ["posted"]`；表頭 `open ⇄ done` 自動轉移（`match: all`、`gte`、比數量）。(1) 兩列都過帳到足量 → 同一交易轉 `done`；歷程一筆 `cause = autoTransition`、`operationId`、`trigger` 是來源表頭、使用者是過帳者。(2) 一列足量、一列不足 → 停在 `open`；表頭沒有列 → 不轉。(3) 取消一張來源 → 退回 `open`；再過帳一張 → 回 `done`；只轉來源表頭的狀態（不改明細）同樣退回。夾具的狀態機只存正向 `open → done`（帶 `auto`），**沒有** `done → open` 這條轉移，退回照樣成功（§4.9 攔截點先以 `auto` 辨識反向，複審 R1）。(4) 在 `done` 時新增明細列或調高數量 → 退回；草稿已記足量基準量時手動 `draft → open` → 同一交易轉 `done`，`trigger` 是表頭自己；鎖定狀態重開回 `open` 且仍足量 → 直接回 `done`。(5) `match: any`、`op: gt`、`compareTo: { value: 0 }` 各一組。(6) 重送同一 Idempotency-Key 不多寫、不多記歷程；狀態已相符不寫。(7) 直接 API 手動執行 `open → done`、`done → open` → 各 409 `AutoTransitionManual`（系統管理員也是；回應是錯誤碼形狀，不是以狀態欄位為鍵的 400 字典；反向在狀態機裡沒有轉移，仍是 409 不是 400）；MCP 的記錄更新工具兩個方向各做一次 → 同樣 409、狀態不變；另一個模組的事件以 `update` 效果把表頭狀態設成 `done`、把在 `done` 的表頭設成 `open`（系統身分）→ 觸發它的寫入各整筆 409，寫入日誌與歷程都沒有那筆轉移；匯入（只新增，複審 R3）：帶非起始狀態 `done` 新增 → 既有 400、整批零新增；對有啟用來源事件的模組匯入 → 既有的不支援匯入錯誤；授權範圍內（測試直接以執行器對記錄 R 設定 `open → done` 的授權）對 R 做未定義轉移 `open → draft`、對另一筆記錄做 `open → done` → 前者 400、後者 409（授權只認記錄與方向，不略過狀態驗證）；`PermittedTransitionsAsync`（可執行清單）對任何使用者都不含這兩條；工作流程結構回應的這兩條轉移帶 `auto: true`。(8) 表頭有進行中的簽核實例時足量 → 409 `AutoTransitionApprovalPending`，過帳不成立。(9) 擁有者關閉時夥伴過帳到足量 → 狀態不變；重開 → 同一交易轉 `done`，歷程 `cause = appReopen`、`trigger` null、使用者是重開者；關閉期間取消到不足 → 重開後退回。(10) 夾具讓狀態寫入失敗 → 觸發的過帳整筆 409。(11) 依賴保護：刪狀態機、刪 `from`／`to`、標唯讀或取消類或 `locksDownstream`、換狀態欄位 → 400 `WorkflowUsedByAutoTransition`；停用、改型別、改位數、刪 `field`／`compareTo` → 400 `FieldUsedByAutoTransition`；刪明細模組 → `DeletePlanner` 列 `AutoTransition`；新增狀態放行。(12) 階段順序：一個「狀態是 `done` 而備註空白的筆數 ≤ 0」的檢查，讓自動轉到 `done` 的過帳整筆 400（一般檢查違規，`CheckStage` 回 `ServiceResult.Invalid`；整筆回滾、狀態與 `F` 都不變；檢查看得到自動轉移後的狀態，複審 R5）。(13) 歷程 API：可讀者的 `trigger` 帶模組、Id、標題（標題不可見時空字串）；不可讀者只有 `{ readable: false }`；看不到狀態欄位的讀者整列不回；重建 `DbContext` 後讀回不變；一般寫入三欄都是 null。(14) 管線外重算：表頭在 `done`，夥伴升級把來源的 `states` 從 `["posted"]` 改成 `["closed"]`（既有來源都還在 `posted`）→ 升級的同一交易內 `F` 歸零、表頭退回 `open`，歷程 `cause = recompute`、使用者是執行升級的人；刪除夥伴積木包（夥伴沒有記錄、只有來源列）同樣評估。(15) 管線外的失敗傳遞（複審 R2）：重開、升級、刪除積木包三個入口各讓自動轉移失敗一次（夾具讓狀態寫入失敗；另各跑一次「表頭簽核中」與「寫入後檢查違規」）→ 外層整筆 409，來源列、套件狀態與版號、`F`、表頭狀態、歷程全部回滾；升級不把整合標 `Blocked`、刪除不降成警告。同一情境改成只有履約依賴失效（夾具弄壞來源定義）→ 照現行行為（升級寫 log、刪除回警告），兩類失敗互不混用。(16) 授權還原：執行器返回後，同一請求範圍內以系統身分把同一記錄寫成 `open → done`、以事件 `update` 效果寫 → 都 409；之後一般寫入的歷程三欄為 null（`HistoryCause` 已還原）。
+- **T-B3 來源適用條件：** 來源 `where` 收「類型 = 甲」（測試主檔的下拉）。(1) 類型甲的列有 `Active` 來源 → 手記 400 `TraceTotalLocked`；類型乙的列 → 手記成功；參照空白、指向已刪除記錄、類型沒值的列 → 手記成功。(2) 類型甲的列已有來源 2，把它改成類型乙 → `F` 仍含來源 2；手記 1 → 400 `TraceTotalBelowSources`；手記 5 → 基準量 3。(3) 讀取回應的 `manualTraceFields` 依上述變化。(4) 停用 `where` 的欄位 → 400 `FieldUsedByTraceTotal`；夾具弄壞 → 手記與會重算到它的寫入 409 `TraceTotalDependencyBroken`（不開放手記），讀取記錄照常 200、`manualTraceFields` 不含那些列。(5) 沒有 `where` 的來源行為與 s2e-a 相同（既有 T-A7 全綠）。(6) 升級只改 `where`：夥伴先以沒有 `where` 的版本安裝（類型乙的列手記 400 `TraceTotalLocked`），升級到只多了 `where` 的版本 → 來源列的 `WhereJson` 更新，類型乙的列手記成功、類型甲仍 400；再發一個 **manifest version 更高**、內容移除 `where` 的版本升級（不是拿舊版降版，降版會被既有的降版守衛擋下）→ 來源列的 `WhereJson` 清空，類型乙又鎖住。
 - **T-B4 夥伴觸發事件、`eachWhere`、`$row`：** 前置：夥伴 Y 有表頭＋明細（明細參照測試主檔，主檔有「類型」「方式」兩個下拉）；擁有者 X 的整合新增可手選 `lineTrace` 欄位（`headerGuard` 收 Y 表頭 `approved`、`where` 收類型甲），宣告夥伴觸發事件（Y `draft → approved` 時，`eachWhere` 類型甲且方式＝「建」（`onEmpty: fail`），`$row` 寫追溯欄位）。(1) Y 核准 → X 對符合的列各建一筆，帶推得值；每列一筆事實。(2) 類型乙、參照空白的列 → 不建、不報錯；類型甲而方式沒值的列 → 409 `EventEachValueMissing`，訊息列出「標題 #列次」，Y 的核准不成立；25 列都沒值 → 列 20 列加「…共 25 筆」。(3) X 已有未取消記錄指向某列 → 該列略過；指向它的記錄已取消 → 照建。(4) X 關閉（整合 `Suspended`）→ Y 核准成功、不建；整合 `Disabled` → 同；整合 `Blocked` → Y 核准 409。(5) 再加一個 X → Y 方向的事件形成環 → 安裝 `Blocked`。(6) Y 的記錄有事實後改表頭欄位 → 409（事實鎖）。(7) 重送同一請求不重建。
 - **T-B5 `via` 與 `ofRecord`：** 前置：X 的分錄模組（報工型）參照 X 的主表（工令型），主表有整合欄位「倉」參照夥伴；事件 `create` 時經 `via` 讀主表的品項與倉，寫夥伴流水帳；沖銷事件 `ofRecord`。(1) 建 R1 → 夥伴流水帳一筆，品項與倉來自主表（操作者對主表沒有 Read 也成功）；主表的倉空白 → 409，R1 不成立。(2) 沖銷 R1 → 建 R2，沖掉 R1 的流水帳；事實記在 R2；再沖一次（重送）不重複。(3) 整合 `Suspended`、`Disabled` 時沖銷已連動的 R1 → 409、R2 不成立；R1 沒連動過 → R2 成立、什麼都不沖。(4) 沒有 `ofRecord` 的 `reverse` 行為不變（既有事件測試全綠）。
 - **T-B6 列層級事實鎖例外：** 前置：表頭有事實（T-B4 的 Y），明細有 `manual: baseline` 的履約欄位、沒有適用的 `Active` 來源。(1) 只送既有列的履約欄位 → 基準量更新。(2) 整列送回、其他欄位與保存值相同 → 成功。(3) 改其他欄位、新增列、刪除列、表頭送狀態以外的欄位 → 各 409（事實鎖訊息）。(4) 有適用的 `Active` 來源的列 → 400 `TraceTotalLocked`。(5) 表頭在唯讀狀態 → 400 `WorkflowLockedDetails`。(6) 讀取回應的 `frozenByEffects` 為真且 `manualTraceFields` 照常列出。
-- **T-B7 補連動：** (1) X 關閉期間 Y 核准 → 不建；X 重開 → 讀 Y 的記錄回應 `catchUp` 列出該事件；POST → 照常建立，事實的 `operationId` 等於這次請求，Y 的歷程有一筆 `operation = note`、`cause = catchUp`、`trigger` null、`newText` 是事件名稱；重送不重建、不多一列。(2) 前提逐條：整合不 `Active`、已全部連動、狀態不在 `states`（含取消類）、已被 `ofRecord` 沖銷、`when` 不成立 → 各 409 `CatchUpNotAllowed` 帶對應原因；Y 的記錄已正常連動，另有被 `eachWhere` 排除的列（類型乙、參照空白）與已有追溯而略過的列，都沒有事實 → 記錄回應的 `catchUp` 為空、POST 409 `CatchUpNotAllowed`（`CatchUpReasonDone`），不是 200 什麼都沒做；有一列類型甲而方式沒值（`onEmpty: fail`）→ 記錄回應列出可補、POST 409 `EventEachValueMissing`；事件不存在、沒有 `catchUp`、不是整合事件 → 404。(3) 沒有觸發轉移權限、記錄不在資料範圍 → 403；記錄回應的 `catchUp` 對他是空的。(4) 補之前已手動建了指向某列的記錄 → 該列略過。(5) T-B5 型：R1 在夥伴關閉期間建立，重開後補連動入帳；之後沖銷 R1 依事實沖回；R1 已在關閉期間被沖銷 → 409（已被沖銷）。(6) 候選 API：只列可補且呼叫者有權的記錄，`size` 上限 50；回應沒有 `total`，有 `hasMore`、`next`；夾具放 600 筆來源記錄、只有第 550 筆可補 → 第一次請求掃 500 筆回空的 `items`、`hasMore: true`、`next` 為第 500 筆的 Id，帶 `after` 再查一次回第 550 筆。(7) 讀得到 Y、看不到 Y 狀態欄位的讀者仍看得到註記列。(8) 補連動走寫入管線：擁有者 X 有一個「建出的記錄某欄位空白的筆數 ≤ 0」的檢查，補連動建出的記錄違反它 → 409、什麼都沒建、沒有註記列（證明檢查階段有跑）。
-- **T-B8 整合卸除：** (1) Y 關閉、沒有記錄、X 的整合沒有歷史資料 → 刪除 Y 成功，同一交易刪掉 X 整合建立的欄位、事件、來源列，整合回 `Waiting`；再從目錄開 Y → 整合重新安裝、`Active`。(2) X 的整合欄位在一筆軟刪除記錄上有值、或事件有事實 → 刪除 Y 409 `IntegrationHistory`，列出欄位與筆數，什麼都沒刪；刪除檢查（預覽）列出同樣內容。(3) 刪除 X → 它掛在 Y 模組上的夥伴觸發事件一起刪，Y 不受影響。(4) 夾具讓卸除中途失敗 → 整筆回滾。(5) X 的使用者在 X 的模組建了一個檢視欄、一個篩選與一張報表引用整合欄位 → 刪除 Y 409，阻擋清單列出那三項（既有阻擋種類），什麼都沒刪；刪除預檢列出同樣內容；使用者移除那三項後刪除成功。整合自己宣告的檢查引用整合欄位 → 不列成阻擋，跟著卸除。(6) 現況固定（實作前先寫、先綠）：卸除做之前，X 的整合已安裝時刪除 Y → 409，阻擋含 `ReferenceField`（以及有轉換時的 `Conversion`）。
+- **T-B7 補連動：** (1) X 關閉期間 Y 核准 → 不建；X 重開 → 讀 Y 的記錄回應 `catchUp` 列出該事件；POST → 照常建立，事實的 `operationId` 等於這次請求，Y 的歷程有一筆 `operation = note`、`cause = catchUp`、`trigger` null、`newText` 是事件名稱；重送不重建、不多一列。(2) 前提逐條：整合不 `Active`、已全部連動、狀態不在 `states`（含取消類）、已被 `ofRecord` 沖銷、`when` 不成立 → 各 409 `CatchUpNotAllowed` 帶對應原因；Y 的記錄已正常連動，另有被 `eachWhere` 排除的列（類型乙、參照空白）與已有追溯而略過的列，都沒有事實 → 記錄回應的 `catchUp` 為空、POST 409 `CatchUpNotAllowed`（`CatchUpReasonDone`），不是 200 什麼都沒做；有一列類型甲而方式沒值（`onEmpty: fail`）→ 記錄回應列出可補、POST 409 `EventEachValueMissing`；事件不存在、沒有 `catchUp`、不是整合事件 → 404。(3) 沒有觸發轉移權限、記錄不在資料範圍 → 403；記錄回應的 `catchUp` 對他是空的。(4) 補之前已手動建了指向某列的記錄 → 該列略過。(5) T-B5 型：R1 在夥伴關閉期間建立，重開後補連動入帳；之後沖銷 R1 依事實沖回；R1 已在關閉期間被沖銷 → 409（已被沖銷）。(6) 候選 API：只列可補且呼叫者有權的記錄，`size` 上限 50；回應沒有 `total`，有 `hasMore`、`next`；夾具放 600 筆來源記錄、只有第 550 筆可補 → 第一次請求掃 500 筆回空的 `items`、`hasMore: true`、`next` 為第 500 筆的 Id，帶 `after` 再查一次回第 550 筆。(7) 讀得到 Y、看不到 Y 狀態欄位的讀者仍看得到註記列。(8) 補連動走寫入管線：擁有者 X 有一個「建出的記錄某欄位空白的筆數 ≤ 0」的檢查，補連動建出的記錄違反它 → 400（一般檢查違規，複審 R5）、什麼都沒建、沒有註記列（整筆回滾，證明檢查階段有跑）。
+- **T-B8 整合卸除：** (1) Y 關閉、沒有記錄、X 的整合沒有歷史資料 → 刪除 Y 成功，同一交易刪掉 X 整合建立的欄位、事件、來源列，整合回 `Waiting`；再從目錄開 Y → 整合重新安裝、`Active`。夾具的整合欄位刪除前都是啟用狀態，集合內有 `derive`（可手選追溯欄位推得另一個整合欄位，同 `orderLine` → `order`）與整合自己宣告、引用整合欄位的檢查 → 照樣卸除，不回 `FieldActive` 或集合內引用的阻擋；實作不得先停用欄位再規劃（複審 R4）。(2) X 的整合欄位在一筆軟刪除記錄上有值、或事件有事實 → 刪除 Y 409 `IntegrationHistory`，列出欄位與筆數，什麼都沒刪；刪除檢查（預覽）列出同樣內容。(3) 刪除 X → 它掛在 Y 模組上的夥伴觸發事件一起刪，Y 不受影響。(4) 夾具讓卸除中途失敗 → 整筆回滾。(5) X 的使用者在 X 的模組建了一個檢視欄、一個篩選與一張報表引用整合欄位 → 刪除 Y 409，阻擋清單列出那三項（既有阻擋種類），什麼都沒刪；刪除預檢列出同樣內容；使用者移除那三項後刪除成功。整合自己宣告的檢查引用整合欄位 → 不列成阻擋，跟著卸除。只加一個集合外引用（使用者建的規則引用整合欄位）→ 409；刪除預檢與執行列出的阻擋相同（同一個規劃函式）。(6) 現況固定（實作前先寫、先綠）：卸除做之前，X 的整合已安裝時刪除 Y → 409，阻擋含 `ReferenceField`（以及有轉換時的 `Conversion`）。
 - **T-B9 第二用途（鐵則 3）：** 用一組與銷售、生產無關的測試套件跑同一組能力，形狀刻意不同：「申請單 → 派工」：申請單（擁有者）明細的履約欄位「已派量」，自動轉移 `open ⇄ dispatched` 用 `match: any`、`op: gt`、`compareTo: { value: 0 }`（至少派出一件就算派工中）；派工套件（夥伴）以夥伴觸發事件在申請單核准時對「需外派」的列建派工單（`eachWhere` 只用 `onEmpty: skip`）；派工單的耗用分錄以 `via` 讀派工單的倉、以 `ofRecord` 沖回；來源適用條件只對「實體」類型的列鎖住手記。全部照預期運作，核心程式沒有任何為銷售、生產加的分支（`NoBusinessWordsTests` 通過）。
 - **T-B10 布林欄位當 `IF` 條件（Domain 與欄位驗證）：** 測試模組有布林欄位 `b`、數字欄位 `n`。(1) 公式 `IF({b}, {n}, 0)`：`b` 為 true → `n`；false → 0；未填（null）→ 0。巢狀 `IF({b}, IF({b2}, 1, 2), 3)` 四種組合正確。(2) `{b} + 1`、`{b} = 1`、`IF({n} > 0, {b}, 0)`（布林在結果位置）、`SUM` 類彙總引用布林 → 設計器保存公式欄位 400，訊息指出欄位與位置；同樣的公式寫在套件檔 → 套件驗證 400。(3) 下拉欄位仍不能用在公式（行為不變）。(4) 被公式引用的布林欄位停用、刪除、改型別 → 400（既有依賴保護）。(5) 公式欄位重算：改 `b` 後同一請求內公式值更新；彙總引用這個公式（工令 `completedQty` 型）跟著更新。(6) 前端若有同一公式的試算，共用案例兩邊都跑。
 
@@ -1231,12 +1243,12 @@ s2e 不產生傳票：完工入庫、出貨都是庫存異動（資料模型 §3
 
 | # | 前置 | 操作 | 預期 | 段 |
 |---|---|---|---|---|
-| T-S15 | 銷售＋庫存，訂單兩列實物 10、5，已確認 | 第一列轉出貨 10 過帳；第二列轉 5 過帳；主管取消第二張出貨單；再轉 5 過帳；主管手動執行「已確認 → 已出貨」 | 第一張後仍「已確認」；第二張後自動「已出貨」，歷程有自動轉移列、觸發是那張出貨單；取消後自動退回「已確認」；再出後回「已出貨」；手動執行 409 `AutoTransitionManual` | b1 |
+| T-S15 | 銷售＋庫存，訂單兩列實物 10、5，已確認 | 第一列轉出貨 10 過帳；第二列轉 5 過帳；主管取消第二張出貨單；再轉 5 過帳；主管手動執行「已出貨 → 已確認」；倉管取消最後那張出貨單；訂單回「已確認」後，主管手動執行「已確認 → 已出貨」 | 第一張後仍「已確認」；第二張後自動「已出貨」，歷程有自動轉移列、觸發是那張出貨單；取消後自動退回「已確認」；再出後回「已出貨」；手動退回 409 `AutoTransitionManual`；取消後自動退回「已確認」；手動推進 409 `AutoTransitionManual`（先回到「已確認」再驗，避免寫相同狀態走到無變更返回） | b1 |
 | T-S16 | 銷售＋庫存，訂單三列：實物 2、安裝服務 1、手打品名「驅動軸」3（沒有品項） | 實物轉出貨 2 過帳；業務手記服務列 1；手記手打列 3；業務手記實物列 | 實物出完仍「已確認」；服務列記 1 後仍「已確認」；手打列記 3 後自動「已出貨」；實物列手記 400 `TraceTotalLocked` | b1 |
 | T-S17 | 銷售＋庫存，訂單 10 件 | 出貨 6 過帳；業務執行短交結案；主管執行短交結案；倉管取消那張出貨單；主管重開訂單 | 業務被拒（既有的轉移權限錯誤）；主管成功、`deliveredQty` 6、歷程沒有自動轉移；取消出貨 409 `TraceUpstreamLocked`；重開後停在「已確認」（6 < 10），之後取消出貨成功 | b1 |
 | T-S18 | 只開銷售 | 草稿訂單手記全數後確認；改小一列的已出貨量；記回全數 | 確認同一交易轉「已出貨」；改小後退回「已確認」；記回後再轉「已出貨」；轉移選單沒有「已確認 → 已出貨」「已出貨 → 已確認」 | b1 |
 | T-S1 | 生產＋庫存（情境 1），工令完工工序 2、入庫倉 W1 | 第 2 道報工 R1 良品 10；停用整合「完工入庫」後沖銷 R1；恢復後沖銷 R1 | R1 → W1 入庫 10；停用時沖銷 409、R2 不成立；恢復後沖銷成功，入庫被沖回，庫存回原值 | b2 |
-| T-S19 | 生產＋庫存；另有一張先開生產、後開庫存而沒有入庫倉的已發放舊工令 W0 | 發放沒有入庫倉的工令 W1；補倉後發放；對 W1 第 1 道（非完工工序）報工；勾「每筆報工都算完工」的工令報工兩次；已出貨到庫存不夠時沖銷報工 | W1 沒倉發放 400（檢查訊息「生產與庫存都開著時，已發放的工令要指定入庫倉」）；W0 沒倉不影響 W1 的發放與報工（檢查逐張分組）；補倉後非完工工序的報工不入庫、`completedQty` 不變；兩次報工各入庫、`completedQty` 為兩次合計；沖銷 409（庫存不足，`inv-no-negative-stock`）；對 W0 本身報工（會更新 W0）→ 400，補倉後成功 | b2 |
+| T-S19 | 生產＋庫存；另有一張先開生產、後開庫存而沒有入庫倉的已發放舊工令 W0 | 發放沒有入庫倉的工令 W1；補倉後發放；對 W1 第 1 道（非完工工序）報工；勾「每筆報工都算完工」的工令報工兩次；已出貨到庫存不夠時沖銷報工 | W1 沒倉發放 400（檢查訊息「生產與庫存都開著時，已發放的工令要指定入庫倉」）；W0 沒倉不影響 W1 的發放與報工（檢查逐張分組）；補倉後非完工工序的報工不入庫、`completedQty` 不變；兩次報工各入庫、`completedQty` 為兩次合計；沖銷 409（庫存不足，`inv-no-negative-stock`）；W0 本身（複審 R5）：非完工工序的報工（`finalGood` = 0，不入庫，但 `mes-report-progress` 會更新 W0）→ 400（入庫倉檢查）；完工工序的報工（`finalGood` > 0）→ 409（Order 8 完工入庫經 `via` 讀到空倉，庫存異動的倉庫必填擋下，到不了工令檢查）；補倉後兩種報工都成功 | b2 |
 | T-S20 | 銷售＋生產，品項：自製 A、外購 B、服務 S、實物但沒填供應方式 C | 訂單 A×3、B×2、S×1、手打品名 1 列確認；另一張含 C 的訂單確認 | 第一張建出一張草稿工令（A、3、交期＝列交期、來源訂單明細＝該列）；第二張 409 `EventEachValueMissing`「…SO-… #1：品項的「供應方式」沒有設定」，訂單仍是草稿 | b2 |
 | T-S21 | 銷售＋生產，T-S20 第一張訂單 | 業務改備註；業務在四列手記已出貨量至全數 | 改備註 409（事實鎖）；手記成功（§4.13），全數後自動「已出貨」 | b2 |
 | T-S22 | 銷售＋生產，生產關閉 | 確認含自製品的訂單；重開生產；生管讀訂單；業務對訂單補連動；再補一次 | 確認成功、沒有工令；生管的記錄回應沒有補連動（沒有確認權限）；業務補連動建出工令、訂單歷程多一筆補連動註記；再補 409（已經連動過） | b2 |
@@ -1257,15 +1269,15 @@ s2e-a 的 T-S3、T-S8、T-S11 在 s2e-b2 合併前於三者全開下再跑一次
 
 | 段 | 後端（含測試約一半） | 前端 | 套件與 Demo | 合計 |
 |---|---|---|---|---|
-| s2e-b1 | 2,250～3,050 | 300～450 | 300～400 | 約 2,850～3,900 |
-| s2e-b2 | 3,300～4,400 | 250～500 | 420～620 | 約 3,970～5,520 |
-| 不拆 | 5,550～7,450 | 550～950 | 720～1,020 | 約 6,820～9,420 |
+| s2e-b1 | 2,500～3,450 | 300～450 | 300～400 | 約 3,100～4,300 |
+| s2e-b2 | 3,400～4,600 | 250～500 | 420～620 | 約 4,070～5,720 |
+| 不拆 | 5,900～8,050 | 550～950 | 720～1,020 | 約 7,170～10,020 |
 
-2026-12-02 修正輪（§12.10）的增量：b1 多了 `CheckAsync` 攔截與可執行清單排除、`Sig()`、整批重算後評估、`EventValidator`、歷程來由狀態與對應測試，約 +450～650；b2 多了公式引擎布林 `IF`（含測試）、檢查分組、補連動前提共用函式與游標候選、卸除的欄位層規劃、升級排除測試，約 +520～920。
+2026-12-02 修正輪（§12.10）的增量：b1 多了 `CheckAsync` 攔截與可執行清單排除、`Sig()`、整批重算後評估、`EventValidator`、歷程來由狀態與對應測試，約 +450～650；b2 多了公式引擎布林 `IF`（含測試）、檢查分組、補連動前提共用函式與游標候選、卸除的欄位層規劃、升級排除測試，約 +520～920。修正輪 2（§12.11）再加：b1 的共用執行器、授權範圍與還原、失敗穿過調和與外層、管線外的寫入後檢查與 T-B2(15)(16)，約 +250～400；b2 的卸除集合規劃，約 +100～200。
 
 不拆遠超過一段約 4k 行的量，建議照上表拆（§10.5 T-41）：b1 先做，它解掉 pb3 已知限制 6 與 s2e-a 的 B-6、Demo 已知差異，和生產無關；b2 是生產的兩條事件與四個事件能力，b1 合併後開工。兩段都能各自上線：只有 b1 時，訂單靠出貨與手記自動轉移，工令照 s2e-a 手動挑列，完工入庫仍是 pb3 已知限制 2。b2 依賴 b1：用 b1 建的歷程欄位寫補連動註記，T-S21、T-S23 的預期用到 b1 的自動轉移，順序固定 b1 → b2。
 
-**b2 修正後上緣超過 4k（主控判斷，待確認，§10.5 T-48）：** 中位約 4.7k。推薦**不再拆**：b2 內部已分五個各自全綠的 commit，增量多半是測試；再拆要多一次格式升版（18）、多一次合併與 Demo 重跑。若主控要再拆，切點是 b2-3「完工入庫」獨立成 b3（格式 18）：布林 `IF`、`via`、`ofRecord`、`toInventory`、`countAllReports` 與 T-B5、T-B10、T-S1、T-S19 搬過去，它不依賴建工令；補連動對 `prod-receipt` 的部分跟著 b3。拆後 b2 約 2.6k～3.6k、b3 約 1.4k～1.9k。
+**b2 修正後上緣超過 4k（主控判斷，待確認，§10.5 T-48）：** 中位約 4.9k（修正輪 2 後）。b1 上緣 4.3k、中位約 3.7k，不再拆。推薦**不再拆**：b2 內部已分五個各自全綠的 commit，增量多半是測試；再拆要多一次格式升版（18）、多一次合併與 Demo 重跑。若主控要再拆，切點是 b2-3「完工入庫」獨立成 b3（格式 18）：布林 `IF`、`via`、`ofRecord`、`toInventory`、`countAllReports` 與 T-B5、T-B10、T-S1、T-S19 搬過去，它不依賴建工令；補連動對 `prod-receipt` 的部分跟著 b3。拆後 b2 約 2.7k～3.8k、b3 約 1.4k～1.9k。
 
 ## 10. 使用者裁決與代為決定的事
 
@@ -1382,18 +1394,21 @@ s2e-a 的 T-S3、T-S8、T-S11 在 s2e-b2 合併前於三者全開下再跑一次
 38. **T-38 事實鎖例外只放行「既有列的履約欄位輸入」**，其他欄位與保存值相同才算沒改；前端只送改過的列。否決：已記帳表頭整個開放明細（破壞事實鎖）。
 39. **T-39 卸除只在刪除夥伴時、同一交易自動做，不做獨立端點。** s2c §5.7 的「移除整合先用停用」照舊；成對整合不做之後，需要卸除的只有「別人掛在被刪積木包上的整合」。
 40. **T-40 補連動入口是記錄層級的按鈕（記錄回應帶 `catchUp`）＋候選 API，不做清單頁。** 補連動是少見的補救；做清單頁要先有積木包管理畫面（階段 5）。
-41. **T-41 s2e-b 拆成 b1（格式 16）、b2（格式 17）**，估計各約 2.4k～3.3k、3.5k～4.6k 行，不拆約 5.9k～7.9k（§9.3）。b1 先做：它解掉已上線功能的已知限制（pb3 已知限制 6、s2e-a B-6、Demo 已知差異），而且與生產無關、風險低。使用者裁決 2 只定了 s2e-a、s2e-b 兩段，再拆是交付粒度的判斷；2026-12-02 domain-advisor 分流判「不必問」，主控裁決照推薦，待使用者確認（§10.4「拆段」）。2026-12-02 修正輪後規模改成 b1 約 2.9k～3.9k、b2 約 4.0k～5.5k（§9.3、T-48）。
+41. **T-41 s2e-b 拆成 b1（格式 16）、b2（格式 17）**，修正前估計各約 2.4k～3.3k、3.5k～4.6k 行，不拆約 5.9k～7.9k（§9.3）。b1 先做：它解掉已上線功能的已知限制（pb3 已知限制 6、s2e-a B-6、Demo 已知差異），而且與生產無關、風險低。使用者裁決 2 只定了 s2e-a、s2e-b 兩段，再拆是交付粒度的判斷；2026-12-02 domain-advisor 分流判「不必問」，主控裁決照推薦，待使用者確認（§10.4「拆段」）。修正輪（§12.10）後改成 b1 約 2.9k～3.9k、b2 約 4.0k～5.5k；修正輪 2（§12.11）後是現行估計 b1 約 3.1k～4.3k、b2 約 4.1k～5.7k（§9.3、T-48）。
 42. **T-42 事件編輯器保存時保留它看不懂的新鍵**（沒帶保留、帶了不同 400），避免設計器存一次就把整合事件改壞成 `itemConflict`。
 43. **T-43 `AppExporter` 排除任何整合登記的事件**（不只自己的整合），否則匯出銷售會帶出生產的夥伴觸發事件。
 44. **T-44 完工入庫依每筆報工、不依工令完工。** 庫存即時，可分批出貨；工令完工是生管的結案判斷。
 
 以下是 2026-12-02 審查修正輪（§12.10）的技術裁決：
 
-45. **T-45 自動轉移的手動攔截放在 `WorkflowEnforcer.CheckAsync`，手動與系統身分都擋，只放行 `AutoTransitionStage` 的專屬旗標；回 409（改走 Conflict 錯誤碼）；`PermittedTransitionsAsync` 伺服器端排除 `auto` 轉移**（審查 M1，主控裁決）。理由：系統沒有轉移端點，所有改狀態的路徑都經 `CheckAsync`；只在前端略過會讓 MCP、匯入、API、事件 `update` 效果繞過。否決：用 `system.Active` 判斷（事件與外掛也是系統身分，會被放行）；改成 400（§5.9 原意是 409，和其他「規則不允許這個操作」的衝突一致）。
+45. **T-45 自動轉移的手動攔截放在 `WorkflowEnforcer.CheckAsync`、排在一般 `wf.Find`／找不到轉移分支之前，以 `auto` 定義辨識正反兩方向；手動與系統身分都擋，只放行自動轉移執行器對「指定記錄＋方向」的授權，其他未定義轉移在授權範圍內照舊 400；回 409（改走 Conflict 錯誤碼）；`PermittedTransitionsAsync` 伺服器端排除 `auto` 轉移**（審查 M1、複審 R1，主控裁決）。理由：系統沒有轉移端點，改既有記錄的狀態都經 `UpdateRecordHandler` → `CheckAsync`；只在前端略過會讓 MCP、API、事件 `update` 效果繞過；反向不是存下來的轉移，不先辨識就會先撞一般 400。匯入只新增、受起始狀態限制，不新增匯入更新（複審 R3）。否決：用 `system.Active` 判斷（事件與外掛也是系統身分，會被放行）；改成 400（§5.9 原意是 409，和其他「規則不允許這個操作」的衝突一致）。
 46. **T-46 布林欄位當 `IF` 條件做成核心公式能力**（審查 M3，主控裁決，b2）：只能在 `IF` 條件位置，null 視為 false。否決：整數 0／1 旗標（使用者體驗差）；下拉比字串（引擎也不收，擴充更大）。
 47. **T-47 補連動的前提與執行共用「這次會建立的列」函式；候選 API 用 `after` 游標、不回 `total`、單次最多掃 500 筆；請求實作 `IRecordWriteRequest`**（審查 M5、建議 6）。否決：前提只看「有沒有沒事實的列」（被 `eachWhere` 排除的列也沒事實，恆成立）；逐筆判斷後回精確 `total`（要掃完全部來源記錄）。
-48. **T-48 b2 修正後上緣約 5.5k，仍不再拆**（主控判斷，待確認）：內部五個 commit 各自全綠，增量多是測試；再拆要多一次格式升版與合併。切點備好（b2-3 完工入庫獨立成 b3，§9.3）。
-49. **T-49 自動轉移在所有整批重算後評估**（審查建議 1）：掛在 `TraceTotalRecompute.RecomputeModulesAsync`，涵蓋重開、升級、刪除積木包、卸除；非重開的歷程 `Cause = recompute`。另外 `SyncTraceSourcesAsync` 的 `Sig()` 納入 `WhereJson`（審查 M2），升級只改 `where` 也會更新來源列並重算。
+48. **T-48 b2 修正後上緣約 5.7k（修正輪 2 後），仍不再拆**（主控判斷，待確認）：內部五個 commit 各自全綠，增量多是測試；再拆要多一次格式升版與合併。切點備好（b2-3 完工入庫獨立成 b3，§9.3）。
+49. **T-49 自動轉移在所有整批重算後評估**（審查建議 1）：掛在 `TraceTotalRecompute.RecomputeModulesAsync`，涵蓋重開、升級、刪除積木包、卸除；非重開的歷程 `Cause = recompute`。另外 `SyncTraceSourcesAsync` 的 `Sig()` 納入 `WhereJson`（審查 M2），升級只改 `where` 也會更新來源列並重算。Stage 與整批重算共用同一個執行器（複審 R2，T-50）。
+50. **T-50 自動轉移執行器共用、授權單筆、失敗分流**（複審 R2）：`AutoTransitionStage` 與整批重算共用 `AutoTransitionExecutor`；授權與 `HistoryCause` 只包住單筆狀態寫入、離開即還原；自動轉移失敗（寫入失敗、簽核中、寫入後檢查違規）丟專用例外，穿過調和 savepoint 與重開、升級、刪除的外層，整筆 409 回滾；既有的「履約依賴失效回 `MessageRef?`」照舊（log、警告、`Blocked`），兩類不混用；管線外寫完後跑同一個檢查評估器。否決：擴大 `system.Active` 的豁免（重開 M1 後門）；沿用 `MessageRef?` 回值（會被降成 log 或警告，升級／刪除照樣成功）；管線外不跑檢查（自動轉移後的狀態會繞過檢查）。
+51. **T-51 卸除用完整項目集合規劃**（複審 R4）：`DeletePlanner` 新增卸除集合輸入，只豁免集合內的啟用狀態與互相引用，集合外引用照常阻擋；預檢與執行同一個規劃函式，不先停用欄位。否決：逐欄直接跑既有規劃（乾淨的整合也被 `FieldActive` 與 `derive` 擋住）；忽略該模組全部阻擋（漏掉使用者引用）。
+52. **T-52 一般檢查違規維持 400**（複審 R5）：`CheckStage` 照現行回 `ServiceResult.Invalid`，不為測試把檢查改成 Conflict；只有自動轉移在管線外的失敗（含寫入後檢查違規）是 409（T-50）。
 
 ## 11. 風險與已知限制
 
@@ -1538,3 +1553,19 @@ GitHub #202（挑選條件不能在設計器改）：s2e-b 的自動轉移、適
 | 依賴與規模 | b2 依賴 b1（migration、T-S21、T-S23）；規模 b1 約 2.9k～3.9k、b2 約 4.0k～5.5k，b2 推薦不再拆、切點備好 | 開頭、§9.1、§9.3、T-41、T-48 |
 | 自查順修 | §7.1 Demo 失敗分支「沒有入庫倉時報工 409」改成檢查的 400；§5.1 註明布林 `IF` 沒有新鍵 | §7.1、§5.1 |
 | 同步修訂 | 上游加「依 s2e-b 修訂」註記：共用主檔設計（供應方式空值改成擋確認）、pb2 D-04（手動 `confirmed → shipped` 由自動轉移取代） | 各該文件 |
+
+### 12.11 跨家族複審修正（2026-12-02，自動駕駛背景 worker）
+
+複審（相對 `5afad8be`）判 M2、M3、M5 完整，M1、M4、M6 方向正確但接點未閉合；仍需修 R1～R5、建議 3 條，全部採用。業務裁決（B-9、B-15、§10.4 標記、b1 → b2 拆段）不動。
+
+| 項 | 怎麼改 | 位置 |
+|---|---|---|
+| R1 反向轉移不在查找結果內 | `CheckAsync` 在一般 `wf.Find`／找不到轉移分支之前以 `auto` 辨識正反兩方向；沒授權 409、有授權只允許這一對；其他未定義轉移在授權範圍內照舊 400 | §4.9「攔截點」、V-B1 說明、§5.9、§5.10、§6、T-45；T-B2(3)(7) |
+| R2 管線外的授權與失敗 | Stage 與整批重算共用 `AutoTransitionExecutor`；授權與 `HistoryCause` 只包單筆寫入、離開即還原；自動轉移失敗丟專用例外，穿過調和 savepoint 與外層整筆 409，與履約依賴失效的警告分開；管線外寫完跑檢查評估器 | §4.9「寫入」「管線外的失敗傳遞」「管線外的狀態後檢查」「寫入管道」、§5.9、§5.10、§6、§9.3 b1-2、T-49、T-50；T-B2(15)(16) |
+| R3 匯入沒有更新功能 | 匯入只新增、受起始狀態限制，不新增匯入更新；409 改以直接 API／MCP 驗 | §4.9「匯入」、§6、T-45；T-B2(7) |
+| R4 卸除規劃的豁免範圍 | `DeletePlanner` 新增卸除集合輸入，只豁免集合內的啟用狀態與互相引用；集合外引用照常擋；預檢與執行同一份規劃，不先停用欄位 | §4.15、§5.10、§9.3 b2-4、T-51；T-B8(1)(5) |
+| R5 檢查失敗的 HTTP | 一般檢查違規維持 400：T-B2(12)、T-B7(8) 改 400；T-S19 的 W0 拆成非完工報工 400、完工報工 409 | §5.9、T-52；T-B2(12)、T-B7(8)、T-S19 |
+| 建議：T-S15 | 先取消出貨回到「已確認」再驗手動推進，另驗手動退回 | T-S15 |
+| 建議：T-B3(6) | 明寫用 manifest version 更高、移除 `where` 的版本升級，不拿舊版降版 | T-B3(6) |
+| 建議：T-41 舊估算 | 舊數字標「修正前」，列出兩輪修正後的估計 | T-41 |
+| 規模 | b1 約 3.1k～4.3k（中位約 3.7k）、b2 約 4.1k～5.7k；b2 仍推薦不再拆，切點拆後 b2 約 2.7k～3.8k | 開頭、§9.3、T-41、T-48 |
