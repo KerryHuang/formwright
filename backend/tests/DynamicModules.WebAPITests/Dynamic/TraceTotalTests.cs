@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -255,5 +256,57 @@ public class TraceTotalTests : IClassFixture<TestApp>
         await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[1], V(r.Got, 2))));
         await OkAsync(await _rig.SetLinesAsync(t.Id, r.TgtLine, (t.Lines[1], null)));
         _rig.Baseline(t.Lines[1], r.GotId).Should().Be(2);
+    }
+    private static Dictionary<string, string> Zh(string s) => new() { ["zh-TW"] = s };
+
+    [Fact]
+    public async Task Designer_AddFieldWithTraceTotal_Rejected()   // 審查 M3：設計器新增欄位也不能帶 traceTotal（§4.4、D-F3）
+    {
+        var r = await _rig.SetupAsync();
+        var blockId = (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{r.TgtLine}"))).GetProperty("blocks")[0].GetProperty("id").GetInt64();
+        var res = await _rig.Admin.PostAsJsonAsync($"{Base}/modules/{r.TgtLine}/fields", new
+        {
+            blockId, type = "decimal", label = Zh("已交量"),
+            config = new { scale = 3, readOnly = true, traceTotal = new { manual = "none", maxFieldId = r.QtyId, accepts = new[] { new { app = "test-src", integration = "x" } } } }
+        });
+        (await StatusBodyAsync(res, HttpStatusCode.BadRequest)).Should().Contain("履約計算由積木包定義");
+    }
+
+    [Fact]
+    public async Task NonDesigner_AddFieldWithTraceTotal_FieldLevelChecks()   // 審查 M3：樣板／套件路徑建欄時驗 traceTotal 欄位層規則
+    {
+        var r = await _rig.SetupAsync();
+        async Task<long> BlockOf(string module) =>
+            (await JsonOf(await _rig.Admin.GetAsync($"{Base}/modules/{module}"))).GetProperty("blocks")[0].GetProperty("id").GetInt64();
+        var lineBlock = await BlockOf(r.TgtLine);
+        async Task<DynamicModules.Application.Common.ServiceResult> AddAsync(string module, long block, FieldType type, FieldConfig config)
+        {
+            using var scope = _rig.App.Services.CreateScope();
+            using var acting = DynamicModules.Application.Common.Acting.ActingScope.Begin("admin");
+            return await scope.ServiceProvider.GetRequiredService<MediatR.ISender>().Send(
+                new DynamicModules.Application.Dynamic.FieldService.Commands.AddField.AddFieldRequest(
+                    module, block, type, new I18nText(Zh("已交量")), config));
+        }
+        TraceTotalConfig Tt(long? max = null, long? min = null, string manual = TraceTotalConfig.None, List<TraceTotalAccept>? accepts = null) =>
+            new(manual, max, min, accepts ?? [new("test-src", "x")]);
+        var ok = new FieldConfig { Scale = 3, ReadOnly = true, TraceTotal = Tt(max: r.QtyId) };
+
+        (await AddAsync(r.TgtLine, lineBlock, FieldType.Decimal, ok)).IsCreated.Should().BeTrue();
+        var bad = new (string Why, string Module, long Block, FieldType Type, FieldConfig Config)[]
+        {
+            ("max 解析不了（0）", r.TgtLine, lineBlock, FieldType.Decimal, ok with { TraceTotal = Tt(max: 0) }),
+            ("min 不是同模組欄位", r.TgtLine, lineBlock, FieldType.Decimal, ok with { TraceTotal = Tt(min: r.ShipQtyId) }),
+            ("不是唯讀", r.TgtLine, lineBlock, FieldType.Decimal, ok with { ReadOnly = false }),
+            ("不是小數", r.TgtLine, lineBlock, FieldType.Integer, ok with { Scale = null }),
+            ("accepts 空", r.TgtLine, lineBlock, FieldType.Decimal, ok with { TraceTotal = Tt(accepts: []) }),
+            ("manual 不合法", r.TgtLine, lineBlock, FieldType.Decimal, ok with { TraceTotal = Tt(manual: "free") }),
+            ("不是明細模組", r.Tgt, await BlockOf(r.Tgt), FieldType.Decimal, ok with { TraceTotal = Tt() }),
+        };
+        foreach (var (why, module, block, type, config) in bad)
+        {
+            var res = await AddAsync(module, block, type, config);
+            res.IsSuccess.Should().BeFalse(why);
+            res.Errors.Keys.Should().Contain(k => k.StartsWith("Config.TraceTotal", StringComparison.Ordinal) || k == "Config.ReadOnly", why);
+        }
     }
 }

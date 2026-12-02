@@ -390,6 +390,21 @@ public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStag
     }
 
     [Fact]
+    public async Task Designer_FulfillsNewOrAdded_Rejected()   // 審查 M3：設計器新建帶 fulfills、或從沒有改成有值都擋（§4.5 D-F3）
+    {
+        var c = await _rig.SetupAsync();
+        _rig.MarkTraceTotal(c);
+        var created = await _rig.SaveWithFulfillsAsync(c, "cv-" + Guid.NewGuid().ToString("N")[..8], create: true);
+        created.StatusCode.Should().Be(HttpStatusCode.BadRequest, await created.Content.ReadAsStringAsync());
+        (await created.Content.ReadAsStringAsync()).Should().Contain("fulfillsFieldId");
+
+        var key = await _rig.DefineAsync(c);
+        var updated = await _rig.SaveWithFulfillsAsync(c, key, create: false);
+        updated.StatusCode.Should().Be(HttpStatusCode.BadRequest, await updated.Content.ReadAsStringAsync());
+        (await updated.Content.ReadAsStringAsync()).Should().Contain("fulfillsFieldId");
+    }
+
+    [Fact]
     public async Task QuantityStage_NoConversionModulesTouched_SingleQuery()
     {
         var c = await _rig.SetupAsync();
@@ -578,7 +593,22 @@ internal sealed class ConversionQuantityRig(TestApp app)
     public Task<HttpResponseMessage> SetToleranceAsync(Chain c, string key, decimal? tolerance) =>
         Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: false, active: true, tolerance));
 
-    private static object Body(Chain c, string key, bool headerOnly, bool active, decimal? tolerance = null)
+    /// <summary>直接改庫把來源明細的數量欄位標成履約欄位（等同套件宣告的結果；設計器不能建）。</summary>
+    public void MarkTraceTotal(Chain c)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var f = db.Set<DynamicModules.Domain.Entities.Dynamic.Field>().Single(x => x.Id == c.LineQtyId);
+        f.Config = f.Config with { TraceTotal = new DynamicModules.Domain.ValueObjects.TraceTotalConfig("none", null, null, [new("test-src", "x")]) };
+        db.SaveForTests();
+    }
+
+    /// <summary>設計器送出帶 fulfillsFieldId 的明細轉換（新建或更新），回傳原始回應。</summary>
+    public Task<HttpResponseMessage> SaveWithFulfillsAsync(Chain c, string key, bool create) => create
+        ? Admin.PostAsJsonAsync($"{Base}/conversions", Body(c, key, headerOnly: false, active: true, fulfills: c.LineQtyId))
+        : Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: false, active: true, fulfills: c.LineQtyId));
+
+    private static object Body(Chain c, string key, bool headerOnly, bool active, decimal? tolerance = null, long? fulfills = null)
     {
         object definition = headerOnly
             ? new
@@ -595,7 +625,7 @@ internal sealed class ConversionQuantityRig(TestApp app)
                     sourceModuleKey = c.SrcLine, targetModuleKey = c.DstLine, sourceLineFieldId = c.DstLineFromId,
                     quantity = new { from = c.LineQtyId, to = c.DstQtyId },
                     copy = new[] { new { from = c.LineTitleId, to = c.DstLineTitleId } },
-                    tolerancePercent = tolerance
+                    tolerancePercent = tolerance, fulfillsFieldId = fulfills
                 }
             };
         return new { key, name = Zh("轉換"), sourceModuleKey = c.Src, targetModuleKey = c.Dst, active, definition };

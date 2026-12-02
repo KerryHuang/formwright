@@ -40,6 +40,36 @@ public static partial class FieldRules
         return (config, null);
     }
 
+    /// <summary>
+    /// 履約欄位的欄位層規則（§4.4，審查 M3）：和套件驗證器同一組，給樣板與套件建欄、改欄時再驗一次（樣板解析不了的引用給 0，靠這裡擋）。
+    /// 明細模組、小數、唯讀、不是分錄模組、manual 是 baseline 或 none、accepts 非空、max／min 是同模組啟用中的其他數字欄位。沒有 traceTotal 回 null。
+    /// </summary>
+    public static async Task<ServiceResult?> CheckTraceTotalAsync(
+        Module module, long fieldId, FieldType type, FieldConfig config, ILedgerRepository ledgers, CancellationToken ct)
+    {
+        if (config.TraceTotal is not { } tt) return null;
+        const string key = "Config.TraceTotal";
+        if (!ModuleRelations.IsDetail(module)) return Invalid(key, "履約欄位只能在明細模組");
+        if (type != FieldType.Decimal) return Invalid(key, "履約欄位必須是小數欄位");
+        if (!config.ReadOnly) return Invalid(key, "履約欄位必須唯讀");
+        if (tt.Manual is not (TraceTotalConfig.Baseline or TraceTotalConfig.None)) return Invalid(key, "config.traceTotal.manual 必須是 baseline 或 none");
+        if (tt.Accepts is not { Count: > 0 }) return Invalid(key, "config.traceTotal.accepts 至少要有一個 { app, integration }");
+        foreach (var (bound, id) in new[] { ("max", tt.MaxFieldId), ("min", tt.MinFieldId) })
+            if (id is { } boundId && (boundId == fieldId || module.Blocks.SelectMany(b => b.Fields)
+                    .FirstOrDefault(f => f.Id == boundId && f.Status == FieldStatus.Active) is not { } target
+                    || !TraceService.TraceTotalCalculator.IsNumeric(target)))
+                return Invalid(key, $"config.traceTotal.{bound} 必須是同模組啟用中的數字欄位");
+        if (await ledgers.IsLedgerModuleAsync(module.Id, ct)) return Invalid(key, "分錄模組不能有履約欄位");
+        return null;
+    }
+
+    /// <summary>改欄（非設計器路徑）：traceTotal 或唯讀有變才驗，既有定義不因後來的規則突然存不了。</summary>
+    public static Task<ServiceResult?> CheckTraceTotalChangeAsync(
+        Module module, Field field, FieldConfig config, ILedgerRepository ledgers, CancellationToken ct) =>
+        SameJson(config.TraceTotal, field.Config.TraceTotal) && config.ReadOnly == field.Config.ReadOnly
+            ? Task.FromResult<ServiceResult?>(null)
+            : CheckTraceTotalAsync(module, field.Id, field.Type, config, ledgers, ct);
+
     private static bool SameJson<T>(T? a, T? b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
 
     /// <summary>

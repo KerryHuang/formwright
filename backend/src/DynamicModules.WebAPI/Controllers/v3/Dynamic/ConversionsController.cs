@@ -25,11 +25,11 @@ public class ConversionsController(IMediator mediator) : ControllerBase
 
     [HttpPost("conversions")]
     public async Task<IActionResult> Create(ConversionInput body) =>
-        (await mediator.Send(new CreateConversionRequest(body))).ToActionResult(this);
+        (await mediator.Send(new CreateConversionRequest(body, Designer: true))).ToActionResult(this);
 
     [HttpPut("conversions/{key}")]
     public async Task<IActionResult> Update(string key, ConversionInput body) =>
-        (await mediator.Send(new UpdateConversionRequest(key, body))).ToActionResult(this);
+        (await mediator.Send(new UpdateConversionRequest(key, body, Designer: true))).ToActionResult(this);
 
     [HttpDelete("conversions/{key}")]
     public async Task<IActionResult> Delete(string key) =>

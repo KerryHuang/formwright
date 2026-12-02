@@ -15,6 +15,8 @@ public class CreateConversionHandler(
     public async Task<ServiceResult> Handle(CreateConversionRequest request, CancellationToken ct)
     {
         var input = request.Input;
+        // 扣量履約欄位（s2e §4.5 D-F3、審查 M3）：只能由積木包宣告，設計器新建時帶了回 400
+        if (request.Designer && input.Definition.Lines?.FulfillsFieldId is not null) return FulfillsLocked();
         if (await validator.ValidateAsync(input, ct) is { } invalid) return invalid;
         if (await conversions.GetByKeyAsync(input.Key, ct) is not null) return ServiceResult.Conflict("轉換代碼已存在");
 
@@ -32,6 +34,9 @@ public class CreateConversionHandler(
         await uow.CommitAsync(ct);
         return ServiceResult.Created(conversion.ToResponse(input.SourceModuleKey, input.TargetModuleKey));
     }
+
+    internal static ServiceResult FulfillsLocked() =>
+        ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition.lines.fulfillsFieldId"] = [MessageRef.Of(MessageText.TraceTotalDesignerLocked)] });
 }
 
 public class UpdateConversionHandler(
@@ -47,12 +52,13 @@ public class UpdateConversionHandler(
         // 設計器畫面不編輯固定值（套件的 header.set）：沒帶 set 時保留原本的，帶空陣列才是清掉
         if (input.Definition is { Header: { Set: null } header } definition && conversion.Definition.Header.Set is { } kept)
             input = input with { Definition = definition with { Header = header with { Set = kept } } };
-        // 扣量履約欄位（s2e §4.5 D-F3）：設計器不能改；沒帶保留原值，帶了且不同回 400
-        if (input.Definition.Lines is { } inLines && conversion.Definition.Lines?.FulfillsFieldId is { } keptFulfills)
+        // 扣量履約欄位（s2e §4.5 D-F3、審查 M3）：設計器不能改；沒帶保留原值，帶了且和原值不同（含原本沒有）回 400。積木包升級與整合調和照送的值
+        if (request.Designer && input.Definition.Lines is { } inLines)
         {
-            if (inLines.FulfillsFieldId is null) input = input with { Definition = input.Definition with { Lines = inLines with { FulfillsFieldId = keptFulfills } } };
-            else if (inLines.FulfillsFieldId != keptFulfills)
-                return ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition.lines.fulfillsFieldId"] = [MessageRef.Of(MessageText.TraceTotalDesignerLocked)] });
+            var keptFulfills = conversion.Definition.Lines?.FulfillsFieldId;
+            if (inLines.FulfillsFieldId is null && keptFulfills is not null)
+                input = input with { Definition = input.Definition with { Lines = inLines with { FulfillsFieldId = keptFulfills } } };
+            else if (inLines.FulfillsFieldId is not null && inLines.FulfillsFieldId != keptFulfills) return CreateConversionHandler.FulfillsLocked();
         }
         if (await validator.ValidateAsync(input, ct, conversion.NameI18n) is { } invalid) return invalid;
 

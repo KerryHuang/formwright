@@ -17,7 +17,7 @@ public class AddFieldHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, FieldTypeRegistry registry, ICurrentUser user, IBusinessTime time,
     ReferenceProviderRegistry providers, RollupRecalc rollups, Rollups.FrozenRecordsLoader loader,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Dynamic.ApprovalService.PendingApprovalGuard pending, Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, Common.Security.FieldLocks locks,
-    Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, Common.RequestLocale requestLocale, PermissionAdminGate gate)
+    Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, Common.RequestLocale requestLocale, PermissionAdminGate gate, ILedgerRepository ledgers)
     : IRequestHandler<AddFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(AddFieldRequest request, CancellationToken ct)
@@ -43,6 +43,10 @@ public class AddFieldHandler(
         var field = new Field { ModuleId = module.Id, BlockId = block.Id, Type = request.Type };
         var invalid = FieldRules.CheckDefault(registry, field, request.Config, await modules.ListUserIdsAsync(ct), out var config);
         if (invalid is not null) return invalid;
+
+        // 履約欄位只能由積木包定義（§4.4 D-F3、審查 M3）：設計器帶 traceTotal 回 400；樣板與套件路徑驗欄位層規則
+        if (request.Designer && config.TraceTotal is not null) return FieldRules.InvalidRef("Config.TraceTotal", MessageText.TraceTotalDesignerLocked);
+        if (await FieldRules.CheckTraceTotalAsync(module, 0, request.Type, config, ledgers, ct) is { } badTotal) return badTotal;
 
         var badDynamic = FieldRules.CheckDynamicDefaults(
             module, field, config, await FieldRules.ParentOfAsync(module, modules, ct));

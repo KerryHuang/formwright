@@ -21,7 +21,7 @@ public class UpdateFieldHandler(
     Dynamic.CheckService.CheckFieldGuard checkGuard, Common.Security.FieldLocks locks,
     Dynamic.EventService.EventValidator eventValidator, Dynamic.EventService.EventHiddenGuard hiddenGuard,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
-    Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals)
+    Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateFieldRequest request, CancellationToken ct)
@@ -63,6 +63,8 @@ public class UpdateFieldHandler(
                 || !Equals(field.Config.Rollup, config.Rollup))
             && (await traceTotals.FieldIdsAsync(ct)).Contains(field.Id))
             return FieldRules.InvalidRef("Config", MessageText.FieldUsedByTraceTotal);
+        // 樣板與套件路徑改履約設定時驗欄位層規則（審查 M3）；設計器路徑已由 KeepTraceTotal 鎖住
+        if (!request.Designer && await FieldRules.CheckTraceTotalChangeAsync(module, field, config, ledgers, ct) is { } badTotal) return badTotal;
 
         var badDynamic = FieldRules.CheckDynamicDefaults(
             module, field, config, await FieldRules.ParentOfAsync(module, modules, ct));
