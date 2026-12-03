@@ -8,6 +8,7 @@ import type { AttachmentFile } from 'src/domain/dynamic/types';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { saveBlob } from 'src/services/file/save-blob';
 
 // Removing a file only edits the form value (saved with the record); uploading is its own request and
 // needs a saved record, because the server records a file by adding it to the stored value.
@@ -47,12 +48,7 @@ async function download(file: AttachmentFile) {
   if (recordId.value === null) return;
   try {
     const blob = await dynamicApi.downloadAttachment(recordId.value, props.fieldId, file.id);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file.name;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, file.name);
   } catch (e) {
     notifyFailure(e);
   }

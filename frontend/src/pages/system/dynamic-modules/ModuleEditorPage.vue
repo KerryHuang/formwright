@@ -36,6 +36,7 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { saveBlob } from 'src/services/file/save-blob';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
@@ -89,13 +90,7 @@ async function exportTemplate() {
   try {
     const key = moduleKey.value;
     const { blob, fileName, warningCount } = await dynamicApi.exportTemplate(key);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    // 立刻 revoke 可能讓瀏覽器還沒開始下載就失效，延後釋放
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(blob, fileName);
     if (warningCount > 0) await showNameFills(key);
   } catch (e) {
     fail(e);

@@ -17,6 +17,7 @@ import {
 import type { I18nText } from 'src/domain/dynamic/types';
 import { dynamicApi, type ExportNameFillGroup, type UpgradeBody, type UpgradeGroup, type UpgradeGroupChoice, type UpgradeItem } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { saveBlob } from 'src/services/file/save-blob';
 
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
 const { t, te, locale } = useI18n();
@@ -225,12 +226,7 @@ async function download() {
   downloading.value = true;
   try {
     const { blob, fileName, warningCount } = await dynamicApi.exportApp(key);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(blob, fileName);
     if (warningCount > 0) await showExportWarnings();
   } catch (e) {
     $q.notify({ type: 'negative', message: (e as ApiError).message });

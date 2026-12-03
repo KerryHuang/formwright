@@ -6,6 +6,7 @@ import type { ModuleSchema } from 'src/domain/dynamic/types';
 import { notifyApiError } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi, type ExportQuery } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { saveBlob } from 'src/services/file/save-blob';
 
 const props = defineProps<{ schema: ModuleSchema; query: ExportQuery }>();
 const { t, locale } = useI18n();
@@ -15,13 +16,7 @@ async function download(format: 'csv' | 'xlsx') {
   busy.value = true;
   try {
     const { blob, fileName } = await dynamicApi.exportRecords(props.schema.key, format, props.query, locale.value);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    // 立刻 revoke 可能讓瀏覽器還沒開始下載就失效，延後釋放
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(blob, fileName);
   } catch (e) {
     const err = e as ApiError;
     if (isForbidden(err)) Notify.create({ type: 'negative', message: t('dynamic.forbidden') });

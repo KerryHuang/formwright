@@ -10,6 +10,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { NO_RUN_FILTER, type ReportFilter, type ReportRunFilter } from 'src/domain/dynamic/report-types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { saveBlob } from 'src/services/file/save-blob';
 import TaskDialog from 'src/presentation/dynamic/tasks/TaskDialog.vue';
 import DrillDialog from 'src/presentation/reports/DrillDialog.vue';
 import ReportFilterBar from 'src/presentation/reports/ReportFilterBar.vue';
@@ -69,12 +70,7 @@ async function exportXlsx() {
   exportError.value = '';
   try {
     const { blob, fileName } = await dynamicApi.exportReport(id.value, locale.value, runFilter.value);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlob(blob, fileName);
   } catch (e) {
     exportError.value = isForbidden(e) ? t('reports.exportForbidden') : t('reports.exportFailed');
   } finally {
