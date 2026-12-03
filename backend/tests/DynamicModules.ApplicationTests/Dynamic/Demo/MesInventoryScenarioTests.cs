@@ -15,6 +15,10 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
     private static long? Ref(DynamicRecordResponse r, string key) =>
         r.Values.GetValueOrDefault(key) is { ValueKind: JsonValueKind.Number } v ? v.GetInt64() : null;
 
+    private async Task<Dictionary<string, string>> Labels(string module, string key) =>
+        (await fx.Module(module)).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == key).Options
+            .ToDictionary(o => o.Value, o => o.Label.Resolve("zh-TW"));
+
     private async Task<Dictionary<string, int>> StatusCounts(string module)
     {
         var status = await fx.Key(module, "狀態");
@@ -24,9 +28,10 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
     }
 
     /// <summary>
-    /// s2e-a：工令的「來源訂單明細」是參照銷售訂單明細的可手選追溯（生產 fromSales 整合欄位）。10 張工令中 8 張選了訂單明細列，
-    /// 來源訂單與品項由所選列帶入，數量不超過該列訂購量；另 2 張是備庫工令（不選來源、自選品項）。
-    /// 只有已確認的訂單明細能選，寫得進去就代表建立排在訂單確認之後、轉已出貨之前。
+    /// s2e-b2（§7.1 b2）：訂單確認時「訂單確認建工令」替每個實物、自製的訂單明細建一張草稿工令；劇本接手其中 8 張補工序後發放、報工，
+    /// 不自己挑列新建。不變式：每個訂單明細最多一張工令；有來源的工令恰好對應「已確認過（非草稿）訂單」的實物自製列；
+    /// 取消的訂單，它的工令都已取消；劇本接手（已離開草稿、訂單未取消）的有 8 張；另 1～2 張備庫工令（不選來源、自選品項）。
+    /// 來源訂單與品項由明細帶入，數量不超過該列訂購量。
     /// </summary>
     [Fact]
     public async Task WorkOrders_PickSalesOrderLines_TwoForStock()
@@ -37,18 +42,45 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
         var sourceLine = await fx.Key("prod-workorder", "來源訂單明細");
         var woItem = await fx.Key("prod-workorder", "品項");
         var woQty = await fx.Key("prod-workorder", "工令數量");
+        var woStatus = await fx.Key("prod-workorder", "狀態");
         var lineItem = await fx.Key("sales-order-line", "品項");
         var lineQty = await fx.Key("sales-order-line", "數量");
+        var orderStatus = await fx.Key("sales-order", "狀態");
+        var itemType = await fx.Key("master-item", "品項類型");
+        var supplyType = await fx.Key("master-item", "供應方式");
+        var woLabels = await Labels("prod-workorder", woStatus);
+        var orderLabels = await Labels("sales-order", orderStatus);
+        var typeLabels = await Labels("master-item", itemType);
+        var supplyLabels = await Labels("master-item", supplyType);
+        var items = (await fx.Records("master-item")).ToDictionary(r => r.Id);
+        bool IsMade(DynamicRecordResponse line) => Ref(line, lineItem) is { } id && items.TryGetValue(id, out var it)
+            && typeLabels.GetValueOrDefault(DemoGeneratedFixture.Text(it, itemType) ?? "") == "實物"
+            && supplyLabels.GetValueOrDefault(DemoGeneratedFixture.Text(it, supplyType) ?? "") == "自製";
+
         var lines = new Dictionary<long, (long Order, DynamicRecordResponse Line)>();
+        var orderState = new Dictionary<long, string>();
+        var expectedLines = new HashSet<long>();
         foreach (var o in await fx.Records("sales-order"))
+        {
+            orderState[o.Id] = orderLabels[DemoGeneratedFixture.Text(o, orderStatus)!];
             foreach (var l in ((DynamicRecordResponse)(await fx.Host.Send(new GetRecordRequest(o.Id))).Data!)
                      .Details!["sales-order-line"])
+            {
                 lines[l.Id] = (o.Id, l);
+                if (orderState[o.Id] != "草稿" && IsMade(l)) expectedLines.Add(l.Id);
+            }
+        }
         var workOrders = await fx.Records("prod-workorder");
+        string State(DynamicRecordResponse w) => woLabels[DemoGeneratedFixture.Text(w, woStatus)!];
 
-        workOrders.Should().HaveCount(10);
         var picked = workOrders.Where(w => Ref(w, sourceLine) is not null).ToList();
-        picked.Should().HaveCount(8);
+        picked.GroupBy(w => Ref(w, sourceLine)).Should().OnlyContain(g => g.Count() == 1, "同一訂單明細只會有一張工令（劇本接手、不另建）");
+        picked.Select(w => Ref(w, sourceLine)!.Value).Should().BeEquivalentTo(expectedLines, "非草稿訂單的實物自製列各有一張工令");
+        picked.Where(w => orderState[lines[Ref(w, sourceLine)!.Value].Order] == "已取消").Select(State)
+            .Should().NotBeEmpty().And.OnlyContain(s => s == "已取消", "取消訂單前先取消它的工令");
+        picked.Count(w => State(w) != "草稿" && orderState[lines[Ref(w, sourceLine)!.Value].Order] != "已取消")
+            .Should().Be(8, "劇本接手 8 張自動建出的工令");
+        (workOrders.Count - picked.Count).Should().BeInRange(1, 2, "另留一兩張備庫工令");
         foreach (var w in picked)
         {
             var (order, line) = lines[Ref(w, sourceLine)!.Value];
