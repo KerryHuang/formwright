@@ -103,6 +103,14 @@ describe('AppDeleteDialog', () => {
     expect(text).not.toContain('order');
   });
 
+  it('整合已有資料（s2e §4.15）：顯示後端給的完整句，不加種類前綴', async () => {
+    const sentence = '「生產」的整合「參照訂單」已有資料（欄位「來源訂單」有 1 筆值），不能刪除；只能關閉';
+    api.getAppDeleteCheck.mockResolvedValue({ ...blocked, blockers: [{ kind: 'integrationHistory', id: 3, name: sentence }] });
+    await mountDialog();
+    const text = q('app-delete-blockers')!.textContent!;
+    expect(text.trim()).toBe(sentence);
+  });
+
   it('unknown blocker kind falls back to the backend name', async () => {
     api.getAppDeleteCheck.mockResolvedValue({ ...blocked, blockers: [{ kind: 'someNewKind' as never, name: 'X' }] });
     await mountDialog();

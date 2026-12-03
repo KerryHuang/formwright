@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHist
 public class GetRecordHistoryHandler(
     IModuleRepository modules, IRecordRepository records, IRecordHistoryRepository histories,
     IPermissionRepository permissions, IDynamicAccessGuard guard, ReferenceResolver resolver, PolicyService.CachedSystemPolicy policy,
-    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
+    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, IEventRepository events)
     : IRequestHandler<GetRecordHistoryRequest, ServiceResult>
 {
     private const int DefaultPagesSize = 20;
@@ -62,6 +62,14 @@ public class GetRecordHistoryHandler(
                 ? new HistoryTrigger(true, t.Module.Key, t.Module.NameI18n, t.Record.Id, t.Module.TitleVisibleTo(t.Read) ? t.Record.Title : "")
                 : new HistoryTrigger(false);
 
+        // 補連動註記列（s2e §4.14）：沒有欄位，newText 是事件名稱（事件已不在時用存下的代號）
+        var notes = new Dictionary<long, string>();
+        foreach (var h in items.Where(h => h.Operation == RecordHistoryOperation.Note))
+        {
+            var key = Parse(h.NewValue) is { ValueKind: JsonValueKind.String } v ? v.GetString()! : "";
+            notes[h.Id] = await events.GetByKeyAsync(key, ct) is { } ev ? ev.NameI18n.Resolve(lc) : key;
+        }
+
         var result = items.Select(h =>
         {
             var source = sourceOf[h.RecordId];
@@ -75,7 +83,7 @@ public class GetRecordHistoryHandler(
                     source.Module.TitleVisibleTo(source.Perms) ? rowTitles.GetValueOrDefault(h.RecordId, "") : "")
                 : null;
             return new RecordHistoryResponse(h.Id, h.Operation.ToString().ToLowerInvariant(), field?.Key, field?.LabelI18n,
-                Text(h.OldValue, oldRefs), Text(h.NewValue, newRefs), h.ChangedUserId,
+                Text(h.OldValue, oldRefs), notes.TryGetValue(h.Id, out var note) ? note : Text(h.NewValue, newRefs), h.ChangedUserId,
                 userNames.GetValueOrDefault(h.ChangedUserId, h.ChangedUserId), h.ChangedTime, detail, h.Channel,
                 h.Cause, h.OperationId, h.TriggerRecordId is { } tr ? triggers[tr] : null);
         }).ToList();

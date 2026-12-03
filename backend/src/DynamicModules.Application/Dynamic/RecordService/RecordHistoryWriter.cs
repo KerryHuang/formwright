@@ -23,6 +23,12 @@ public class RecordHistoryWriter(IRecordHistoryRepository histories, ICurrentUse
 
     public void Deleted(Record r) => Add(r, RecordHistoryOperation.Delete, null, null, null);
 
+    /// <summary>
+    /// 註記列（s2e §4.14 補連動）：沒有欄位、NewValue 是 JSON 字串（事件代號）；來由與操作識別取目前的 <see cref="HistoryCause"/>，
+    /// 呼叫端要先 Enter 一個 catchUp 來由。
+    /// </summary>
+    public void Noted(Record r, string text) => Add(r, RecordHistoryOperation.Note, null, null, JsonSerializer.Serialize(text));
+
     /// <summary>每個實際有變的欄位一列；公式、彙總、自動編號不記。鍵不存在與 JSON null 視為相同。</summary>
     public void Updated(Record r, Module module, IReadOnlyDictionary<string, JsonElement?>? before,
         IReadOnlyDictionary<string, JsonElement?> after)

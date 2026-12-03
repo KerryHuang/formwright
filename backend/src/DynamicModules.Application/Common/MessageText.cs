@@ -64,7 +64,7 @@ public static class MessageText
         IntegrationAutoTransitionConflict = nameof(IntegrationAutoTransitionConflict), EventTriggeredByAutoTransition = nameof(EventTriggeredByAutoTransition),
         WorkflowAutoTransitionShape = nameof(WorkflowAutoTransitionShape), OptionUsedByTraceTotal = nameof(OptionUsedByTraceTotal),
         // s2e-b2：夥伴觸發事件的逐列條件、補連動、整合卸除
-        EventEachValueMissing = nameof(EventEachValueMissing), EventEachValueField = nameof(EventEachValueField), CatchUpNotAllowed = nameof(CatchUpNotAllowed), CatchUpReasonInactive = nameof(CatchUpReasonInactive), CatchUpReasonDone = nameof(CatchUpReasonDone), CatchUpReasonState = nameof(CatchUpReasonState), CatchUpReasonReversed = nameof(CatchUpReasonReversed), CatchUpReasonWhen = nameof(CatchUpReasonWhen), IntegrationHistory = nameof(IntegrationHistory), IntegrationHistoryField = nameof(IntegrationHistoryField), IntegrationHistoryEvent = nameof(IntegrationHistoryEvent),
+        EventEachValueMissing = nameof(EventEachValueMissing), EventEachValueField = nameof(EventEachValueField), CatchUpNotAllowed = nameof(CatchUpNotAllowed), CatchUpReasonInactive = nameof(CatchUpReasonInactive), CatchUpReasonDone = nameof(CatchUpReasonDone), CatchUpReasonState = nameof(CatchUpReasonState), CatchUpReasonReversed = nameof(CatchUpReasonReversed), CatchUpReasonWhen = nameof(CatchUpReasonWhen), CatchUpEventNotFound = nameof(CatchUpEventNotFound), IntegrationHistory = nameof(IntegrationHistory), IntegrationHistoryField = nameof(IntegrationHistoryField), IntegrationHistoryEvent = nameof(IntegrationHistoryEvent),
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
@@ -816,6 +816,8 @@ public static class MessageText
             "ถูกกลับรายการแล้ว", "đã bị đảo bút toán"),
         [CatchUpReasonWhen] = ("不符合連動條件", "it does not meet the automation condition",
             "ไม่ตรงตามเงื่อนไขการเชื่อมโยง", "không thỏa điều kiện liên kết"),
+        [CatchUpEventNotFound] = ("找不到可補連動的自動動作", "No automation that can be caught up was found",
+            "ไม่พบการทำงานอัตโนมัติที่เชื่อมโยงย้อนหลังได้", "Không tìm thấy tự động hóa có thể liên kết bổ sung"),
         [IntegrationHistory] = ("「{0}」的整合「{1}」已有資料（{2}），不能刪除；只能關閉", "Integration \"{1}\" of \"{0}\" already has data ({2}); it cannot be deleted, only closed",
             "การเชื่อมโยง \"{1}\" ของ \"{0}\" มีข้อมูลแล้ว ({2}) จึงลบไม่ได้ ทำได้เพียงปิด", "Tích hợp \"{1}\" của \"{0}\" đã có dữ liệu ({2}), không thể xóa, chỉ có thể đóng"),
         [IntegrationHistoryField] = ("欄位「{0}」有 {1} 筆值", "field \"{0}\" has {1} values",

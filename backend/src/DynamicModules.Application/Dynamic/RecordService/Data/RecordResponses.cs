@@ -32,6 +32,9 @@ public record DynamicRecordResponse(
 
     /// <summary>明細列目前可人工改的履約欄位代號（s2e §4.4）；模組沒有履約欄位時是 null。</summary>
     public IReadOnlyList<string>? ManualTraceFields { get; init; }
+
+    /// <summary>可補連動而且讀者有權補的整合事件（s2e §4.14）；沒有時是 null。只有單筆讀取會填。</summary>
+    public IReadOnlyList<EventService.CatchUp.CatchUpOption>? CatchUp { get; init; }
 }
 
 public static class RecordMapper

@@ -509,17 +509,20 @@ public class OrderToShipmentTests : IDisposable
         ConversionCount(Conversion).Should().Be(0);
     }
 
-    /// <summary>#179：刪除夥伴（銷售）照既有規則：庫存開啟中被 appDependent 擋（既有的參照欄位、轉換阻擋照舊，不另加新阻擋）。</summary>
+    /// <summary>
+    /// #179 起刪除夥伴（銷售）時庫存開啟中被 appDependent 擋；s2e §4.15 起改成整合卸除：庫存的 fromSales 沒有資料就一起卸除，
+    /// 整合欄位不再讓庫存變成依賴者（完整情境見 SalesUninstallTests，T-S24）。
+    /// </summary>
     [Fact]
-    public async Task DeletePartner_WhileOwnerOpen_BlockedByAppDependentOnly_179()
+    public async Task DeletePartner_WhileOwnerOpen_IntegrationUninstalled_NotAppDependent()
     {
         await _sales.OpenAsync("sales");
         await InventoryRig.OpenAsync(_admin, purchase: false);
         (await _admin.PostAsJsonAsync($"{Base}/apps/sales/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
 
         var preview = await DeletePreviewAsync("sales");
-        preview.GetProperty("canDelete").GetBoolean().Should().BeFalse();
-        BlockerKinds(preview).Should().Contain("appDependent", preview.ToString());
+        preview.GetProperty("canDelete").GetBoolean().Should().BeTrue(preview.ToString());
+        BlockerKinds(preview).Should().NotContain("appDependent");
     }
 
     /// <summary>

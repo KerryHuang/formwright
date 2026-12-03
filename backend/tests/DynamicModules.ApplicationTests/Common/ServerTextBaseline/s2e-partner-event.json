@@ -64,5 +64,11 @@
     "en-US": "automation \"{0}\" has {1} link records",
     "th": "การทำงานอัตโนมัติ \"{0}\" มีบันทึกการเชื่อมโยง {1} รายการ",
     "vi": "tự động hóa \"{0}\" có {1} bản ghi liên kết"
+  },
+  "CatchUpEventNotFound": {
+    "zh-TW": "找不到可補連動的自動動作",
+    "en-US": "No automation that can be caught up was found",
+    "th": "ไม่พบการทำงานอัตโนมัติที่เชื่อมโยงย้อนหลังได้",
+    "vi": "Không tìm thấy tự động hóa có thể liên kết bổ sung"
   }
 }

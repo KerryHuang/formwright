@@ -1,4 +1,5 @@
 using DynamicModules.Application.Dynamic.LedgerService;
+using DynamicModules.Application.Dynamic.EventService.CatchUp;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 
@@ -25,9 +26,16 @@ public class LedgerController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Reverse(long id, ReverseBody? body) =>
         (await mediator.Send(new ReverseRecordRequest(id, body?.Values))).ToActionResult(this);
 
+    /// <summary>補連動（s2e §4.14）：對這筆來源記錄執行一次整合事件的建立效果。</summary>
+    [HttpPost("records/{id:long}/catch-up")]
+    public async Task<IActionResult> CatchUp(long id, CatchUpBody body) =>
+        (await mediator.Send(new CatchUpRecordRequest(id, body.Event))).ToActionResult(this);
+
     [HttpGet("records/{id:long}/ledger")]
     public async Task<IActionResult> RecordLedger(long id) =>
         (await mediator.Send(new GetRecordLedgerRequest(id))).ToActionResult(this);
 }
 
 public record ReverseBody(Dictionary<string, System.Text.Json.JsonElement?>? Values);
+
+public record CatchUpBody(string Event);
