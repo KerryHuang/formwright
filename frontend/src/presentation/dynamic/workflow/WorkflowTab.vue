@@ -128,7 +128,9 @@ const amendingState = (id: number) => {
   const s = draft.value!.states.find((x) => x.optionId === id);
   return s ? amendingOf(s) : null;
 };
-const amendingDisabled = (id: number) => readonly.value || !isIncluded(id) || isReadOnly(id) || isCancelled(id) || isApprovalTarget(id);
+// 起始狀態不能是變更狀態（s2f §4.1 第 1 點）；已勾的仍可取消勾選，讓設計者自己修正
+const amendingDisabled = (id: number) => readonly.value || !isIncluded(id) || isReadOnly(id) || isCancelled(id) || isApprovalTarget(id)
+  || (isInitial(id) && !amendingState(id));
 const dirty = computed(() => !!draft.value && isDraftDirty(draft.value, query.data.value));
 const lockedFieldNames = computed(() => {
   const ids = new Set(savedOf('lockedFieldIds'));

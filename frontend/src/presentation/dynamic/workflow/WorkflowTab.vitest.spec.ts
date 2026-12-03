@@ -344,6 +344,12 @@ describe('WorkflowTab', () => {
       expect(lastBody().states.find((x) => x.optionId === 12)).toEqual({ optionId: 12, readOnly: false, editable: true, amending: { reasonRequired: true } });
     });
 
+    it('修正輪 2：起始狀態不能勾變更狀態（s2f §4.1 第 1 點），非起始的一般狀態可以', async () => {
+      const w = await mountTab(mod(), response({ states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: false }] }));
+      expect(w.find('[data-testid="state-amending-11"]').attributes('aria-disabled')).toBe('true');
+      expect(w.find('[data-testid="state-amending-12"]').attributes('aria-disabled')).not.toBe('true');
+    });
+
     it('locked states show the lock badge from the saved workflow', async () => {
       const w = await mountTab(mod(), response({ lockedStates: [12] }));
       expect(w.find('[data-testid="state-locked-12"]').text()).toContain('簽核鎖定');
