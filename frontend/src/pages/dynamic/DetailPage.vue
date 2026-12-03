@@ -180,10 +180,11 @@ async function onCatchUp() {
 }
 
 // 進入變更狀態（s2f §4.2）：獨立的動作，先填原因再只送狀態與 amendReason；狀態欄位本身不提供這個目標。
+// 已有下游事實（frozenByEffects）的單照樣顯示——那正是變更要處理的情境；能不能進由後端判斷（未宣告 amend 的事實回 409）。
 const amendment = computed(() => recordQuery.data.value?.amendment ?? null);
 const amendmentCount = computed(() => recordQuery.data.value?.amendmentCount ?? 0);
 const amendTo = ref<string | null>(null);
-const amendOptions = computed(() => (!grant.value && !!schema.value?.permissions.edit && !schema.value.readOnly && !approvalPending.value && !frozen.value
+const amendOptions = computed(() => (!grant.value && !!schema.value?.permissions.edit && !schema.value.readOnly && !approvalPending.value
   ? amendTargets(workflow.value, currentState.value) : []));
 const amendReasonRequired = computed(() => !!workflow.value?.states.find((s) => s.value === amendTo.value)?.amendReasonRequired);
 const optionLabel = (value: string) => resolveI18n(statusField.value?.options.find((o) => o.value === value)?.label, locale.value);

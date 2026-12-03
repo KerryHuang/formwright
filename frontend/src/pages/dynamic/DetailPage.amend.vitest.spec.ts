@@ -94,6 +94,11 @@ describe('DetailPage 變更（s2f §4）', () => {
     expect(api.updateRecord).toHaveBeenCalledWith(5, { f_5: 'opt_12' }, 'rv', undefined, expect.any(String), '客戶追加一項');
   });
 
+  it('修正輪 1：已有下游事實（frozenByEffects）的已確認單照樣有「進入變更中」——這正是變更要處理的情境', async () => {
+    const { w } = await mountPage(s(), record({ frozenByEffects: true }));
+    expect(w.find('[data-testid="amend-opt_12"]').exists()).toBe(true);
+  });
+
   it('變更中不再出現進入動作', async () => {
     const { w } = await mountPage(s(), record({ values: { f_1: '記錄五', f_5: 'opt_12' }, amendment: { seq: 3, reason: 'r', openedUserId: 'a', openedUserName: 'A', openedTime: '' } }));
     expect(w.find('[data-testid="amend-opt_12"]').exists()).toBe(false);
