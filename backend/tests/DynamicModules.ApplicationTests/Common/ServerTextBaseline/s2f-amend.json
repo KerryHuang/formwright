@@ -190,5 +190,11 @@
     "en-US": "Module \"{0}\": status {1} has no usable transition into or out of it, so its \"amending status\" setting was skipped",
     "th": "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเข้าหรือออกที่ใช้ได้ จึงข้ามการตั้งค่า \"สถานะแก้ไข\"",
     "vi": "Module \"{0}\": trạng thái {1} không có chuyển trạng thái vào hoặc ra dùng được nên đã bỏ qua thiết lập \"trạng thái điều chỉnh\""
+  },
+  "AppPackageErrorAt": {
+    "zh-TW": "{0}: {1}",
+    "en-US": "{0}: {1}",
+    "th": "{0}: {1}",
+    "vi": "{0}: {1}"
   }
 }

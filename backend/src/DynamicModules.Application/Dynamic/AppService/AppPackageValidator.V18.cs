@@ -76,9 +76,11 @@ public static partial class AppPackageValidator
                 errors.Add($"{at}.amend.notify.groups: 必須是 groups 裡的群組代號");
             if (shapeOk && errors.Count == before && AmendSemanticError(p, e.Effects[0], amend) is { } semantic)
             {
-                var text = $"{at}.amend: {semantic.Resolve(I18nText.FallbackLocale)}";
+                // 保留路徑包裝：匯入與預覽依請求語系解析時仍看得到錯誤在哪個事件
+                var wrapped = MessageRef.Of(MessageText.AppPackageErrorAt, $"{at}.amend", semantic);
+                var text = wrapped.Resolve(I18nText.FallbackLocale);
                 errors.Add(text);
-                refs[text] = semantic;
+                refs[text] = wrapped;
             }
         }
     }

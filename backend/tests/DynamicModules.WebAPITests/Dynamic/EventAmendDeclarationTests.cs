@@ -113,6 +113,20 @@ public class EventAmendDeclarationTests : AmendTestKit
     }
 
     [Fact]
+    public async Task Package_AmendSemanticError_English_KeepsPathPrefix()
+    {
+        // 修正輪 2 代做 #2：可翻譯的錯誤仍帶「events[代號].amend: 」路徑前綴（ErrorRefs 保留路徑包裝）
+        var p = A.Package().Replace("\"cancelWhenZero\": { \"field\": \"am-line.qty\", \"to\": \"cancelled\" }",
+            "\"cancelWhenZero\": { \"field\": \"am-job.qty\", \"to\": \"cancelled\" }");
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{Apps}/packages/import") { Content = new StringContent(p, System.Text.Encoding.UTF8, "application/json") };
+        req.Headers.Add("X-Locale", "en-US");
+        var res = await Admin.SendAsync(req);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain($"events[{A.Event}].amend: The field for cancel-on-zero");
+    }
+
+    [Fact]
     public async Task Format17_NullAmending_Rejected()
     {
         var body = await RejectedAsync(A.Package(withAmend: false, formatVersion: 17).Replace("\"amending\": { \"reasonRequired\": true }", "\"amending\": null"));

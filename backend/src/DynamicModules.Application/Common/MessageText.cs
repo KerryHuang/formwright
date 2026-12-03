@@ -392,7 +392,7 @@ public static class MessageText
         // 開啟積木包的警告（#164）
         AppGroupSkipped = nameof(AppGroupSkipped),
         AppWorkflowSkipped = nameof(AppWorkflowSkipped),
-        AppTransitionSkippedAll = nameof(AppTransitionSkippedAll), AppStateLockSkipped = nameof(AppStateLockSkipped), AppAmendingSkipped = nameof(AppAmendingSkipped),
+        AppTransitionSkippedAll = nameof(AppTransitionSkippedAll), AppStateLockSkipped = nameof(AppStateLockSkipped), AppAmendingSkipped = nameof(AppAmendingSkipped), AppPackageErrorAt = nameof(AppPackageErrorAt),
         AppTransitionGroupsPartial = nameof(AppTransitionGroupsPartial),
         AppConversionSkipped = nameof(AppConversionSkipped),
         AppPrintModuleSkipped = nameof(AppPrintModuleSkipped),
@@ -2105,6 +2105,8 @@ public static class MessageText
         [AppStateLockSkipped] = ("模組「{0}」的狀態 {1} 沒有可用的重開轉移，已略過它的「鎖定下游」設定", "Module \"{0}\": status {1} has no usable reopen transition, so its \"lock downstream\" setting was skipped",
             "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเปิดใหม่ที่ใช้ได้ จึงข้ามการตั้งค่า \"ล็อกเอกสารปลายทาง\"",
             "Module \"{0}\": trạng thái {1} không có chuyển trạng thái mở lại dùng được nên đã bỏ qua thiết lập \"khóa chứng từ sau\""),
+        // 套件錯誤的路徑包裝：{0} 是套件內的位置（代號路徑，不翻譯），{1} 是可翻譯的訊息
+        [AppPackageErrorAt] = ("{0}: {1}", "{0}: {1}", "{0}: {1}", "{0}: {1}"),
         [AppAmendingSkipped] = ("模組「{0}」的狀態 {1} 沒有可用的進入或回復轉移，已略過它的「變更狀態」設定", "Module \"{0}\": status {1} has no usable transition into or out of it, so its \"amending status\" setting was skipped",
             "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเข้าหรือออกที่ใช้ได้ จึงข้ามการตั้งค่า \"สถานะแก้ไข\"",
             "Module \"{0}\": trạng thái {1} không có chuyển trạng thái vào hoặc ra dùng được nên đã bỏ qua thiết lập \"trạng thái điều chỉnh\""),
