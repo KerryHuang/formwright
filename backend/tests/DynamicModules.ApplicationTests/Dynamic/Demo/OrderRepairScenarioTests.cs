@@ -48,8 +48,12 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
         var orders = await StandardOrders();
 
         orders.Should().HaveCount(40);
+        // 停在變更中的那張多追加一列（s2f Demo），所以上限是 7
         foreach (var o in orders)
-            (await Get(o.Id)).Details!["sales-order-line"].Count.Should().BeInRange(1, 6);
+        {
+            var full = await Get(o.Id);
+            full.Details!["sales-order-line"].Count.Should().BeInRange(1, full.Amendment is null ? 6 : 7);
+        }
     }
 
     [Fact]
@@ -74,7 +78,7 @@ public class OrderRepairScenarioTests(DemoGeneratedFixture fx)
         Generated();
         var status = await fx.Key("sales-order", "狀態");
         var due = await fx.Key("sales-order", "交期");
-        var labels = new[] { "草稿", "已確認", "已出貨", "已完成", "已取消" };
+        var labels = new[] { "草稿", "已確認", "已出貨", "已完成", "已取消", "變更中" };
         var opts = new Dictionary<string, string>();
         foreach (var l in labels) opts[await fx.Opt("sales-order", "狀態", l)] = l;
         var orders = await StandardOrders();

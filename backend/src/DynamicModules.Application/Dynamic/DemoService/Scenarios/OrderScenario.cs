@@ -52,6 +52,7 @@ public sealed class OrderScenario : IDemoScenario
             .Concat(Enumerable.Range(0, Count).Where(i => statuses[i] == "confirmed").Take(2)).ToHashSet();
 
         var customers = MasterScenario.ForApp(plan, DemoCatalog.ProductionAppId);
+        var orders = new DemoRecord[Count];
         for (var i = 0; i < Count; i++)
         {
             var date = dates[i];
@@ -81,10 +82,12 @@ public sealed class OrderScenario : IDemoScenario
                         values[ctx.Sales.Key("order-line.item")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.ItemByNo(plan, l.ItemNo).Id);
                     return new DetailRowInput(null, values, null);
                 }).ToList() }));
+            orders[i] = order;
             order.Facts["status"] = status;
             order.Facts["dueDate"] = due;
             order.Facts["customer"] = customer;
             var finalQty = lines.Select(l => l.Qty).ToArray();
+            order.Facts["finalQty"] = finalQty;
             var editedAt = createdAt;
 
             // 每第 5 張在 +1 天由建立者改一列明細的數量（留下明細歷程）
@@ -143,7 +146,60 @@ public sealed class OrderScenario : IDemoScenario
             plan.Refresh(order, completedAt, Manager, $"{label} 完成前重讀");   // 出貨、手記與自動轉移都換過訂單的版本
             plan.Update(order, completedAt, Manager, $"{label} 完成", SetStatus("completed"));
         }
+        PlanAmendments(plan, orders, statuses);
     }
+
+    /// <summary>
+    /// 訂單變更（s2f）：最後兩張已確認的訂單。前一張變更兩次（第 1 次延交期、第 2 次第一列加 2），後一張停在變更中、原因「客戶追加一項」、
+    /// 多一列自製品（未再確認）。時間固定在今天前 2、1 天，不多抽亂數（其他劇本的亂數序列不變）。
+    /// </summary>
+    private static void PlanAmendments(DemoPlan plan, DemoRecord[] orders, string[] statuses)
+    {
+        var confirmed = Enumerable.Range(0, Count).Where(i => statuses[i] == "confirmed").ToList();
+        if (confirmed.Count < 2) return;
+        var (twice, open) = (orders[confirmed[^2]], orders[confirmed[^1]]);
+        // 業務的訂單範圍是「本人」（pb2 D-19）：由建立者自己變更
+        string CreatorOf(int i) => i % 2 == 0 ? "sales01" : "sales02";
+        var (twiceBy, openBy) = (CreatorOf(confirmed[^2]), CreatorOf(confirmed[^1]));
+        twice.Facts["amendments"] = 2;
+        open.Facts["amending"] = AmendOpenReason;
+        var day = plan.Today.AddDays(-2).ToDateTime(new TimeOnly(10, 0));
+        var label = $"訂單第 {confirmed[^2] + 1} 張";
+        plan.Refresh(twice, day, Manager, $"{label} 變更前重讀");
+        plan.Update(twice, day.AddMinutes(1), twiceBy, $"{label} 第 1 次變更", Enter("客戶要求延後交期"));
+        plan.Update(twice, day.AddMinutes(2), twiceBy, $"{label} 延交期", (ctx, r) =>
+            new UpdateRecordRequest(r.Id, ctx.Sales!.Values("order", ("dueDate", Iso(((DateOnly)r.Facts["dueDate"]!).AddDays(7)))), r.RowVersion));
+        plan.Update(twice, day.AddMinutes(3), Manager, $"{label} 第 1 次再確認", SetStatus("confirmed"));
+        var next = day.AddDays(1);
+        plan.Refresh(twice, next, Manager, $"{label} 第 2 次變更前重讀");
+        plan.Update(twice, next.AddMinutes(1), twiceBy, $"{label} 第 2 次變更", Enter("客戶追加數量"));
+        plan.Update(twice, next.AddMinutes(2), twiceBy, $"{label} 第一列加 2", (ctx, r) =>
+        {
+            var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
+            var (id, rowVersion) = r.DetailRows[lineKey][0];
+            return new UpdateRecordRequest(r.Id, [], r.RowVersion, new()
+            {
+                [lineKey] = [new DetailRowInput(id, ctx.Sales.Values("order-line", ("qty", (decimal)((int[])r.Facts["finalQty"]!)[0] + 2)), rowVersion)]
+            });
+        });
+        plan.Update(twice, next.AddMinutes(3), Manager, $"{label} 第 2 次再確認", SetStatus("confirmed"));
+
+        var openLabel = $"訂單第 {confirmed[^1] + 1} 張";
+        plan.Refresh(open, next.AddMinutes(10), Manager, $"{openLabel} 變更前重讀");
+        plan.Update(open, next.AddMinutes(11), openBy, $"{openLabel} 進入變更", Enter(AmendOpenReason));
+        plan.Update(open, next.AddMinutes(12), openBy, $"{openLabel} 追加一列自製品", (ctx, r) =>
+        {
+            var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
+            var values = ctx.Sales.Values("order-line", ("itemNo", "BS-02"), ("itemName", "軸承座"), ("qty", 5m), ("unit", "pcs"), ("price", 150m));
+            values[ctx.Sales.Key("order-line.item")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.ItemByNo(plan, "BS-02").Id);
+            return new UpdateRecordRequest(r.Id, [], r.RowVersion, new() { [lineKey] = [new DetailRowInput(null, values, null)] });
+        });
+    }
+
+    public const string AmendOpenReason = "客戶追加一項";
+
+    private static Func<DemoContext, DemoRecord, UpdateRecordRequest> Enter(string reason) => (ctx, r) =>
+        new UpdateRecordRequest(r.Id, ctx.Sales!.Values("order", ("status", ctx.Sales.Opt("order", "changing"))), r.RowVersion) { AmendReason = reason };
 
     /// <summary>
     /// 業務在訂單明細手記已出貨量（s2e §4.12：沒有適用的出貨來源的列，例如手打品名、服務品項、或庫存沒開）。

@@ -32,6 +32,10 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     /// <summary>庫存不足走查用的品項（pb3 設計 D-15）：不進期初盤點，只有 <see cref="InventoryScenario"/> 另建的一張盤點調整入庫少量。</summary>
     public const string ShortageItemNo = "A-200";
 
+    /// <summary>容許比例示範（s2f §8）：示範客戶超交、精工材料超收（不用昌盛鋼鐵：出貨劇本的超收示範採購單要看轉換設定的 5%）。</summary>
+    public const decimal ShowcaseOverDelivery = 5m, ToleranceSupplierOverReceipt = 3m;
+    public const string ToleranceSupplier = "精工材料";
+
     public string Key => "master";
     public int Seed => 20261110;
 
@@ -194,6 +198,9 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
                     ("address", $"示範市中山路 {100 + n * 8} 號"), ("owner", owner), ("active", true));
                 if (role != "supplier") values[m.Key($"{PartnerSymbol}.salesPaymentTerms")] = Json(n % 2 == 0 ? "月結 30 天" : "月結 60 天");
                 if (role != "customer") values[m.Key($"{PartnerSymbol}.purchasePaymentTerms")] = Json(n % 2 == 0 ? "月結 30 天" : "月結 60 天");
+                // 超收容許 %（s2f §8）：示範供應商 3%（採購人員建立、有採購貢獻欄位的寫入權）；超交 % 見 PlanTolerances
+                if (name == ToleranceSupplier && ctx.Purchase is { } purchase)
+                    values[purchase.Key($"{PartnerSymbol}.overReceiptPercent")] = System.Text.Json.JsonSerializer.SerializeToElement(ToleranceSupplierOverReceipt);
                 return new CreateRecordRequest(m.Ids.ModuleKeys[PartnerSymbol], values);
             });
             record.Facts["name"] = name;
@@ -226,9 +233,22 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
 
         if (apps.Contains(DemoCatalog.CrmAppId) && Needs[DemoCatalog.CrmAppId].Contacts) PlanCrmContacts(plan, partners);
         PlanItems(plan, apps);
+        if (apps.Contains(DemoCatalog.SalesAppId)) PlanTolerances(plan, partners.Values);
         if (apps.Contains(DemoCatalog.SalesAppId)) PlanShowcaseContacts(plan, partners.Values);
         if (AddressCreators.FirstOrDefault(c => apps.Contains(c.App)).Creator is { } addressCreator)
             PlanAddresses(plan, partners.Values, addressCreator);
+    }
+
+    /// <summary>
+    /// 超交容許 %（s2f §8）：是銷售貢獻的欄位，建立者（常是採購、庫存人員）沒有寫入權，改由銷售主管在第一張訂單前補設：
+    /// 示範客戶 5%，其他留空（退回品項或轉換設定）。時間固定，不多抽亂數。
+    /// </summary>
+    private static void PlanTolerances(DemoPlan plan, IEnumerable<DemoRecord> partners)
+    {
+        var at = plan.Today.AddDays(-82).ToDateTime(new TimeOnly(9, 0));
+        if (partners.FirstOrDefault(p => (string?)p.Facts["name"] == ShowcaseCompany) is { } showcase)
+            plan.Update(showcase, at, "manager01", $"往來對象 {ShowcaseCompany} 設定超交容許 %", (ctx, r) =>
+                new UpdateRecordRequest(r.Id, ctx.Sales!.Values(PartnerSymbol, ("overDeliveryPercent", ShowcaseOverDelivery)), r.RowVersion));
     }
 
     /// <summary>

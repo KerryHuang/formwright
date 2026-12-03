@@ -63,11 +63,13 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
         foreach (var o in await fx.Records("sales-order"))
         {
             orderState[o.Id] = orderLabels[DemoGeneratedFixture.Text(o, orderStatus)!];
-            foreach (var l in ((DynamicRecordResponse)(await fx.Host.Send(new GetRecordRequest(o.Id))).Data!)
-                     .Details!["sales-order-line"])
+            var full = (DynamicRecordResponse)(await fx.Host.Send(new GetRecordRequest(o.Id))).Data!;
+            foreach (var l in full.Details!["sales-order-line"])
             {
                 lines[l.Id] = (o.Id, l);
-                if (orderState[o.Id] != "草稿" && IsMade(l)) expectedLines.Add(l.Id);
+                // 變更中才追加的列，要到再確認才建工令（s2f T-F17a）
+                var addedInOpenAmendment = full.Amendment is { } a && l.CreatedTime >= a.OpenedTime;
+                if (orderState[o.Id] != "草稿" && IsMade(l) && !addedInOpenAmendment) expectedLines.Add(l.Id);
             }
         }
         var workOrders = await fx.Records("prod-workorder");
