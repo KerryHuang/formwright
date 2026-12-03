@@ -210,6 +210,63 @@ public class ProductionReceiptTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
     }
 
+    /// <summary>
+    /// 修正輪 2 必修 2：via 讀到空值、目的欄位是選填，但同一欄位有驗證規則失敗。錯誤鍵落在 via 讀空的欄位，
+    /// 錯誤種類卻不是必填：仍是一般驗證錯誤 400，不轉 409。
+    /// </summary>
+    [Fact]
+    public async Task ViaEmpty_OptionalTargetWithFailedValidation_Stays400()
+    {
+        await OpenProductionAsync();
+        var a = await AddField(_admin, Workorder, "decimal");   // 工令上的空白欄位，via 讀到空值
+        var target = await CreateModule(_admin);
+        var copy = await AddField(_admin, target, "decimal");
+        await Activate(_admin, target);
+        // 新模組預設帶必填的標題欄位：以常數填上，錯誤才只落在 via 讀空的欄位
+        var title = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{target}"))).GetProperty("titleFieldId").GetInt64();
+        var rules = await _admin.PutAsJsonAsync($"{Base}/modules/{target}/rules", new
+        {
+            rules = new object[]
+            {
+                new
+                {
+                    kind = "validation", targets = new[] { $"field:{copy.Id}" }, active = true,
+                    message = new Dictionary<string, string> { ["zh-TW"] = "要有值" },
+                    condition = new { field = copy.Id, op = "isNotEmpty" }
+                }
+            }
+        });
+        rules.StatusCode.Should().Be(HttpStatusCode.OK, await rules.Content.ReadAsStringAsync());
+        var (r, _) = await Layout(ReportModule);
+        var save = await _admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = new Dictionary<string, string> { ["zh-TW"] = "抄工令欄位" },
+            sourceModuleKey = ReportModule, active = true,
+            definition = new
+            {
+                trigger = new { on = "create" },
+                effects = new[]
+                {
+                    new
+                    {
+                        code = "mk", kind = "create", targetModuleKey = target,
+                        set = new object[]
+                        {
+                            new { to = title, @const = "T" },
+                            new { to = copy.Id, from = new { side = "header", fieldId = a.Id, viaFieldId = long.Parse(r["工令"][2..]) }, allowHiddenSource = false }
+                        }
+                    }
+                }
+            }
+        });
+        save.StatusCode.Should().Be(HttpStatusCode.Created, await save.Content.ReadAsStringAsync());
+
+        var res = await TryReportAsync(await ReleasedAsync(null), 1, 3);
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        text.Should().Contain("要有值");
+    }
+
     [Fact]
     public async Task ProductionOnly_NoReceiptField_ReportsStillWork()   // §4.11 只開生產：整合 Waiting，工令沒有入庫倉
     {
@@ -239,5 +296,50 @@ public class ProductionReceiptTests : IDisposable
         var text = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
         text.Should().Contain("allowHiddenSource").And.Contain("prod-receipt");
+    }
+
+    /// <summary>
+    /// 修正輪 2 必修 1：from.via 複製的是工令上的公式 B（B 引用數字 A）。隱藏 A 時權限會連帶隱藏 B，
+    /// 守衛要用公式依賴閉包判斷，沒有 allowHiddenSource 就拒絕。
+    /// </summary>
+    [Fact]
+    public async Task HidingFieldUnderViaCopiedFormula_WithoutAllowHidden_Rejected()
+    {
+        await OpenProductionAsync();
+        var a = await AddField(_admin, Workorder, "decimal");
+        var b = await AddField(_admin, Workorder, "formula", new { formula = $"{{{a.Id}}} + 1", resultType = "number" });
+        var target = await CreateModule(_admin);
+        var copy = await AddField(_admin, target, "decimal");
+        await Activate(_admin, target);
+        var (r, _) = await Layout(ReportModule);
+        var save = await _admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = new Dictionary<string, string> { ["zh-TW"] = "抄工令公式" },
+            sourceModuleKey = ReportModule, active = true,
+            definition = new
+            {
+                trigger = new { on = "create" },
+                effects = new[]
+                {
+                    new
+                    {
+                        code = "mk", kind = "create", targetModuleKey = target,
+                        set = new object[] { new { to = copy.Id, from = new { side = "header", fieldId = b.Id, viaFieldId = long.Parse(r["工令"][2..]) }, allowHiddenSource = false } }
+                    }
+                }
+            }
+        });
+        save.StatusCode.Should().Be(HttpStatusCode.Created, await save.Content.ReadAsStringAsync());
+
+        var url = $"{Base}/modules/{Workorder}/permissions";
+        var current = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await _admin.GetAsync(url))).GetRawText())!.AsObject();
+        var groupId = current["groups"]!.AsArray()[0]!["groupId"]!.GetValue<long>();
+        current["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = a.Id, ["groupId"] = groupId, ["access"] = "hidden" });
+        var body = new System.Text.Json.Nodes.JsonObject();
+        foreach (var name in new[] { "groups", "users", "fields", "options" }) body[name] = current[name]!.DeepClone();
+        var res = await _admin.PutAsJsonAsync(url, body);
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        text.Should().Contain("allowHiddenSource");
     }
 }

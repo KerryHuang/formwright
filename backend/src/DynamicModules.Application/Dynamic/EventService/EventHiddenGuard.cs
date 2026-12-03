@@ -18,6 +18,7 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
     public async Task<string?> FindViolationAsync(Module module, IReadOnlySet<long> hiding, CancellationToken ct)
     {
         if (hiding.Count == 0) return null;
+        hiding = WithDependentFormulas(module, hiding);
         var all = await events.ListAsync(ct);
         foreach (var e in all)
         {
@@ -40,6 +41,24 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// 權限隱藏一個欄位時，直接或間接引用它的公式也會跟著隱藏（PermissionResolver）：守衛用同一個閉包判斷。
+    /// 含停用的公式（存過的值仍會回傳，引用鏈也可能經過它）。
+    /// </summary>
+    private static HashSet<long> WithDependentFormulas(Module module, IReadOnlySet<long> hiding)
+    {
+        var result = new HashSet<long>(hiding);
+        var formulas = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Formula).ToList();
+        bool grew;
+        do
+        {
+            grew = false;
+            foreach (var f in formulas)
+                if (!result.Contains(f.Id) && FormulaGraph.RefsOf(f).Overlaps(result)) grew = result.Add(f.Id);
+        } while (grew);
+        return result;
     }
 
     /// <summary>一個 set 對應引用的 (模組, 欄位 Id)；與 EventValidator 同一套解析（公式用 FormulaParser）。</summary>

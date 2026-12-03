@@ -41,13 +41,14 @@ public class EffectWriter(
     IRequestHandler<CreateRecordRequest, ServiceResult> create, IRequestHandler<UpdateRecordRequest, ServiceResult> update)
 {
     /// <param name="mirrors">值是照原分錄鏡像的（沖銷效果），不重驗上層過濾。</param>
+    /// <param name="requiredMissing">有給時收集「必填卻沒有值」的欄位鍵。</param>
     public async Task<ServiceResult> CreateAsync(
         string ownerUserId, string moduleKey, Dictionary<string, JsonElement?> values,
-        Dictionary<string, List<DetailRowInput>>? details, CancellationToken ct, bool mirrors = false)
+        Dictionary<string, List<DetailRowInput>>? details, CancellationToken ct, bool mirrors = false, ISet<string>? requiredMissing = null)
     {
         if (!await budget.TryUseAsync(ct)) return ServiceResult.Conflict(EventMessages.TooManyWrites(budget.Max!.Value));
         using var _ = system.Enter(ownerUserId);
-        return await create.Handle(new CreateRecordRequest(moduleKey, values, null, details, values.Keys.ToHashSet(), mirrors), ct);
+        return await create.Handle(new CreateRecordRequest(moduleKey, values, null, details, values.Keys.ToHashSet(), mirrors, requiredMissing), ct);
     }
 
     public async Task<ServiceResult> UpdateAsync(long recordId, Dictionary<string, JsonElement?> values, CancellationToken ct)
