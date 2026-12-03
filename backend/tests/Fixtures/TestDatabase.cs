@@ -64,7 +64,9 @@ public static class PostgresTestServer
         var name = $"fw_{Guid.NewGuid():N}";
         var source = migrated ? $"TEMPLATE \"{TemplateName}\" STRATEGY {CloneStrategy}" : "TEMPLATE template0";
         await ExecuteAsync(admin, $"CREATE DATABASE \"{name}\" {source}");
-        return new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
+        var connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
+        await CreatePoolOutsideCallerContextAsync(connectionString);
+        return connectionString;
     }
 
     /// <summary>
@@ -78,7 +80,27 @@ public static class PostgresTestServer
         var admin = await Admin.Value;
         var name = $"fw_{Guid.NewGuid():N}";
         await ExecuteAsync(admin, $"CREATE DATABASE \"{name}\" TEMPLATE \"{source}\" STRATEGY {CloneStrategy}");
-        return new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
+        var connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
+        await CreatePoolOutsideCallerContextAsync(connectionString);
+        return connectionString;
+    }
+
+    /// <summary>
+    /// 在沒有執行內容（ExecutionContext）的執行緒上先開一次新庫的連線，讓 Npgsql 在這裡建立它的連線池（#211）。
+    /// Npgsql 以連線字串為鍵把連線池放在靜態字典、行程結束前不移除（<c>ClearPool</c> 只關連線），連線池的清理計時器會抓住建立當下的執行內容；
+    /// 若第一次連線發生在測試主機啟動期間，抓到的是 WebApplicationFactory 的啟動內容，整個主機（DI、MVC、EF 模型）在 Dispose 後也收不回來，
+    /// 每個測試庫一份，雙跑集跑完一個行程會累積到十幾 GB。
+    /// </summary>
+    private static async Task CreatePoolOutsideCallerContextAsync(string connectionString)
+    {
+        Task open;
+        using (ExecutionContext.SuppressFlow())
+            open = Task.Run(async () =>
+            {
+                await using var connection = new NpgsqlConnection(connectionString);
+                await connection.OpenAsync();
+            });
+        await open;
     }
 
     /// <summary>同步版本：給建構函式（TestApp）用。在執行緒池上跑，理由同 <see cref="Admin"/>。</summary>
