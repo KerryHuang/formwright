@@ -86,4 +86,36 @@ public abstract class AmendTestKit : PartnerEventTestKit
 
     protected static async Task<string> ErrorCodeAsync(HttpResponseMessage res) =>
         (await JsonOf(res)).TryGetProperty("code", out var c) ? c.GetString() ?? "" : "";
+
+    /// <summary>明細列的異動：Id 為 null 是新增；Delete 是刪除；值以欄位標籤指定。</summary>
+    protected sealed record LineEdit(long? Id, Dictionary<string, object?>? Values = null, bool Delete = false);
+
+    /// <summary>改表頭（以標籤指定）與明細列。</summary>
+    protected async Task<HttpResponseMessage> EditAsync(long id, Dictionary<string, object?>? header = null, params LineEdit[] lines)
+    {
+        var f = await FieldsByLabel(Admin, A.Doc);
+        var lf = await FieldsByLabel(Admin, A.Line);
+        var record = await RecordAsync(id);
+        var rowVersions = record.GetProperty("details").GetProperty(A.Line).EnumerateArray()
+            .ToDictionary(r => r.GetProperty("id").GetInt64(), r => r.GetProperty("rowVersion").GetString());
+        var rows = lines.Select(l => (object)new Dictionary<string, object?>
+        {
+            ["id"] = l.Id, ["rowVersion"] = l.Id is { } rid ? rowVersions[rid] : null, ["_delete"] = l.Delete,
+            ["values"] = l.Values?.ToDictionary(kv => lf[kv.Key], kv => kv.Value),
+        }).ToArray();
+        return await Admin.PutAsJsonAsync($"{Base}/records/{id}", new
+        {
+            values = (header ?? []).ToDictionary(kv => f[kv.Key], kv => kv.Value),
+            rowVersion = record.GetProperty("rowVersion").GetString(),
+            details = rows.Length == 0 ? null : new Dictionary<string, object[]> { [A.Line] = rows },
+        });
+    }
+
+    /// <summary>明細列目前的值（以欄位標籤取）。</summary>
+    protected async Task<JsonElement?> LineValueAsync(long docId, long lineId, string label)
+    {
+        var key = await KeyAsync(A.Line, label);
+        var row = (await RecordAsync(docId)).GetProperty("details").GetProperty(A.Line).EnumerateArray().Single(r => r.GetProperty("id").GetInt64() == lineId);
+        return row.GetProperty("values").TryGetProperty(key, out var v) ? v : null;
+    }
 }

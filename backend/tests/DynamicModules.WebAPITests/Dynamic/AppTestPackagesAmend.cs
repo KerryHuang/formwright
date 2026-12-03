@@ -62,6 +62,7 @@ internal static class AppTestPackagesAmend
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
                 { "code": "no", "type": "text", "label": { "zh-TW": "no" }, "config": { "required": true } },
                 { "code": "note", "type": "text", "label": { "zh-TW": "note" }, "config": {} },
+                { "code": "files", "type": "attachment", "label": { "zh-TW": "files" }, "config": {} },
                 { "code": "status", "type": "enum", "label": { "zh-TW": "status" },
                   "options": [ { "code": "draft", "label": { "zh-TW": "草稿" }, "color": null },
                                { "code": "confirmed", "label": { "zh-TW": "已確認" }, "color": null },

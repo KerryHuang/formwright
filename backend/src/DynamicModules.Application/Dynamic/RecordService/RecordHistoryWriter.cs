@@ -14,7 +14,8 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 /// 同一個實例（一次請求）的所有列用同一個時間；ActingScope 換了模擬時間就重取
 /// （Demo 產生器在同一個 scope 內依時間軸送多個指令）。
 /// </summary>
-public class RecordHistoryWriter(IRecordHistoryRepository histories, ICurrentUser user, IBusinessTime time, HistoryCause cause)
+public class RecordHistoryWriter(
+    IRecordHistoryRepository histories, ICurrentUser user, IBusinessTime time, HistoryCause cause, AmendService.AmendmentHistoryScope amendment)
 {
     private DateTime? _now;
     private DateTime? _actingNow;
@@ -67,7 +68,9 @@ public class RecordHistoryWriter(IRecordHistoryRepository histories, ICurrentUse
             // 來由（s2e §4.9）：自動轉移、重開重算等在寫入前設定，一般寫入三欄為 null
             Cause = cause.Current?.Cause,
             OperationId = cause.Current?.OperationId,
-            TriggerRecordId = cause.Current?.TriggerRecordId
+            TriggerRecordId = cause.Current?.TriggerRecordId,
+            // 變更中存檔（s2f §4.6）：記下未結束的變更紀錄，歷程畫面標「第 N 次變更」
+            AmendmentId = amendment.Current
         });
     }
 }

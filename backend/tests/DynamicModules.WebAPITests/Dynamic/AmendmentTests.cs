@@ -4,6 +4,7 @@ using System.Text.Json;
 using DynamicModules.Domain.Amendments;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using A = DynamicModules.WebAPITests.Dynamic.AppTestPackagesAmend;
 
@@ -220,5 +221,174 @@ public class AmendmentTests : AmendTestKit
         enter.StatusCode.Should().Be(HttpStatusCode.OK, await enter.Content.ReadAsStringAsync());
         Amendments(id).Should().ContainSingle().Which.Reason.Should().Be("空系統也能變更");
         (await To(confirmed)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    // ---- Task 5：變更中豁免事實鎖、歷程 ----
+
+    private async Task<(long Id, List<long> Lines)> AmendingDocAsync(string no, params (string Kind, decimal Qty)[] lines)
+    {
+        var doc = await ConfirmedDocAsync(no, lines);
+        var res = await EnterAsync(doc.Id);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return doc;
+    }
+
+    [Fact]
+    public async Task Confirmed_WithFacts_EditNote_409()   // T-F6 第 1 步
+    {
+        await SetupAmendAsync();
+        var doc = await ConfirmedDocAsync("SO-10", ("a", 10));
+        (await EditAsync(doc.Id, new() { ["note"] = "改" })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Amending_EditHeaderLinesAddRow_Ok()   // T-F2 第 2 步、T-F6 第 2 步
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-11", ("a", 10), ("b", 5));
+        var res = await EditAsync(doc.Id, new() { ["note"] = "客戶改量" },
+            new LineEdit(doc.Lines[0], new() { ["qty"] = 12, ["due"] = "2030-02-01" }),
+            new LineEdit(null, new() { ["name"] = "L3", ["kind"] = await OptionAsync(A.Line, "kind", "甲"), ["qty"] = 3, ["price"] = 100 }));
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await LineValueAsync(doc.Id, doc.Lines[0], "qty"))!.Value.GetDecimal().Should().Be(12);
+        LineIds(await RecordAsync(doc.Id)).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Amending_QtyChange_RecomputesAmountAndTotal()   // T-F6 第 3 步
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-12", ("a", 10), ("b", 5));
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[0], new() { ["qty"] = 12 }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await LineValueAsync(doc.Id, doc.Lines[0], "amount"))!.Value.GetDecimal().Should().Be(1200);
+        var total = (await RecordAsync(doc.Id)).GetProperty("values").GetProperty(await KeyAsync(A.Doc, "total")).GetDecimal();
+        total.Should().Be(1700);
+    }
+
+    [Fact]
+    public async Task Amending_GetRecord_NotFrozen()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-13", ("a", 10));
+        (await RecordAsync(doc.Id)).GetProperty("frozenByEffects").GetBoolean().Should().BeFalse();
+        (await TransitAsync(doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await RecordAsync(doc.Id)).GetProperty("frozenByEffects").GetBoolean().Should().BeTrue();
+    }
+
+    private async Task<HttpResponseMessage> UploadAsync(long recordId, long fieldId)
+    {
+        var file = new ByteArrayContent("hello"u8.ToArray());
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        return await Admin.PostAsync($"{Base}/records/{recordId}/attachments/{fieldId}", new MultipartFormDataContent { { file, "file", "a.txt" } });
+    }
+
+    [Fact]
+    public async Task Amending_Attachment_UploadAndDelete_Ok_ThenConfirmed_409()   // T-F8b 第 1、2 步
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-14", ("a", 10));
+        var files = FieldIdOf("am-doc.files");
+        var up = await UploadAsync(doc.Id, files);
+        up.StatusCode.Should().Be(HttpStatusCode.Created, await up.Content.ReadAsStringAsync());
+        (await RecordAsync(doc.Id)).GetProperty("values").GetProperty($"f_{files}").GetArrayLength().Should().Be(1);
+        var removed = await EditAsync(doc.Id, new() { ["files"] = Array.Empty<object>() });
+        removed.StatusCode.Should().Be(HttpStatusCode.OK, await removed.Content.ReadAsStringAsync());
+
+        (await TransitAsync(doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var again = await UploadAsync(doc.Id, files);
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await again.Content.ReadAsStringAsync()).Should().Contain("已記帳的單據不能再增減附件");
+    }
+
+    [Fact]
+    public async Task LedgerModuleRecord_Attachment_StillBlocked()   // T-F8b 第 3 步
+    {
+        // 記帳類模組整筆不能改、進不了變更狀態；以受控夾具把它的記錄放進 amending 狀態，驗證豁免沒有放寬 ledgerGate
+        var module = await CreateModule(Admin);
+        var rev = await AddField(Admin, module, "reference", new { refTarget = new { kind = "module", key = module }, readOnly = true });
+        var qty = await AddField(Admin, module, "decimal");
+        var files = await AddField(Admin, module, "attachment");
+        var status = await AddField(Admin, module, "enum");
+        async Task<long> Option(string label) =>
+            (await JsonOf(await Admin.PostAsJsonAsync($"{Base}/fields/{status.Id}/options",
+                new { label = new Dictionary<string, string> { ["zh-TW"] = label }, color = (string?)null }))).GetProperty("id").GetInt64();
+        long draft = await Option("草稿"), changing = await Option("變更中");
+        await Activate(Admin, module);
+        App.GrantBusinessGroups(module);
+        (await Admin.PutAsJsonAsync($"{Base}/modules/{module}/ledger",
+            new { reversalFieldId = rev.Id, negate = new[] { qty.Id }, swap = Array.Empty<long[]>(), confirmFreeze = false }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var title = await TitleKey(Admin, module);
+        var created = await JsonOf(await Admin.PostAsJsonAsync($"{Base}/modules/{module}/records",
+            new { values = new Dictionary<string, object> { [title] = "帳", [qty.Key] = 5 } }));
+        var id = created.GetProperty("id").GetInt64();
+        Db(db =>
+        {
+            var moduleId = db.Set<Module>().Single(m => m.Key == module).Id;
+            var wf = new Workflow
+            {
+                ModuleId = moduleId, StatusFieldId = status.Id, InitialOptionId = draft,
+                States = [new WorkflowState(draft), new WorkflowState(changing, Editable: true, Amending: new AmendingFlag())],
+            };
+            wf.StampCreated("admin", DateTime.Now);
+            db.Set<Workflow>().Add(wf);
+            var record = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == id);
+            var values = JsonSerializer.Deserialize<Dictionary<string, object?>>(record.ValuesJson)!;
+            values[$"f_{status.Id}"] = $"opt_{changing}";
+            record.ValuesJson = JsonSerializer.Serialize(values);
+            return db.SaveChanges();
+        });
+        var res = await UploadAsync(id, files.Id);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("已記帳的單據不能再增減附件");
+    }
+
+    [Fact]
+    public async Task Amending_DeleteLines()   // T-F11
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-15", ("a", 10), ("a", 4), ("b", 5));
+        var jobs = Rows(A.Job);
+        jobs.Should().HaveCount(2);
+
+        // 有 am-job 的列 → 409
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[0], Delete: true))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // am-job 已取消的列 → 仍 409（下游記錄還在）
+        var jobOfSecond = jobs.Single(j => j.Values.GetProperty($"f_{FieldIdOf("am-job.docLine")}").GetInt64() == doc.Lines[1]).Id;
+        (await SetStatusAsync(A.Job, jobOfSecond, "已取消")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[1], Delete: true))).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        // 沒有下游的列 → 200
+        var ok = await EditAsync(doc.Id, null, new LineEdit(doc.Lines[2], Delete: true));
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        LineIds(await RecordAsync(doc.Id)).Should().Equal(doc.Lines[0], doc.Lines[1]);
+    }
+
+    [Fact]
+    public async Task Amending_DeleteWholeRecord_409()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-16", ("a", 10));
+        var rv = (await RecordAsync(doc.Id)).GetProperty("rowVersion").GetString();
+        (await Admin.DeleteAsync($"{Base}/records/{doc.Id}?rowVersion={rv}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Amending_HistoryRowsCarryAmendmentId()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-17", ("a", 10));
+        var amendmentId = Amendments(doc.Id).Single().Id;
+        (await EditAsync(doc.Id, new() { ["note"] = "改" }, new LineEdit(doc.Lines[0], new() { ["qty"] = 11 }))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var noteField = FieldIdOf("am-doc.note");
+        var statusField = FieldIdOf("am-doc.status");
+        var qtyField = FieldIdOf("am-line.qty");
+        var rows = Db(db => db.Set<RecordHistory>().AsNoTracking().Where(h => h.RecordId == doc.Id || h.RecordId == doc.Lines[0]).ToList());
+        rows.Single(h => h.RecordId == doc.Id && h.FieldId == noteField).AmendmentId.Should().Be(amendmentId);
+        rows.Single(h => h.RecordId == doc.Lines[0] && h.FieldId == qtyField && h.Operation == RecordHistoryOperation.Update).AmendmentId.Should().Be(amendmentId);
+        var changingValue = $"\"opt_{OptionIdOf("am-doc.changing")}\"";
+        rows.Single(h => h.RecordId == doc.Id && h.FieldId == statusField && h.NewValue == changingValue).AmendmentId.Should().BeNull("進入那次的狀態變更不屬於變更內容");
     }
 }

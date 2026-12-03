@@ -22,7 +22,10 @@ public class TitleRewriteGuard(IModuleRepository modules, IRecordRepository reco
         if (rows.Count == 0) return null;
         if (module.Workflow is { } wf && rows.Any(r => wf.IsLocked(RecordValueProcessor.Parse(r.ValuesJson))))
             return ServiceResult.Conflict(Message);
-        if ((await facts.ListSourceIdsInModuleAsync(module.Id, ct)).Count > 0) return ServiceResult.Conflict(Message);
+        // 事實來源扣掉目前在變更狀態的記錄（s2f §4.3：變更中的內容可改）
+        var withFacts = await facts.ListSourceIdsInModuleAsync(module.Id, ct);
+        if (withFacts.Count > 0 && rows.Any(r => withFacts.Contains(r.Id) && !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(r.ValuesJson))))
+            return ServiceResult.Conflict(Message);
 
         if (ModuleRelations.DetailFieldOf(module) is not { } parentField
             || ModuleRelations.ParentKeyOf(module) is not { } parentKey
@@ -32,9 +35,12 @@ public class TitleRewriteGuard(IModuleRepository modules, IRecordRepository reco
                 && v is { ValueKind: System.Text.Json.JsonValueKind.Number } n && n.TryGetInt64(out var id) ? id : (long?)null)
             .OfType<long>().Distinct().ToList();
         if (headerIds.Count == 0) return null;
-        if ((await facts.ListFrozenBeforeAsync(headerIds, ct)).Count > 0) return ServiceResult.Conflict(Message);
-        if (parent.Workflow is { } hwf
-            && (await records.ListByIdsAsync(parent.Id, headerIds, ct)).Any(h => hwf.IsLocked(RecordValueProcessor.Parse(h.ValuesJson))))
+        var frozenHeaders = await facts.ListFrozenBeforeAsync(headerIds, ct);
+        var headers = await records.ListByIdsAsync(parent.Id, headerIds, ct);
+        if (headers.Any(h => frozenHeaders.Contains(h.Id) && !AmendService.AmendGate.IsAmending(parent.Workflow, RecordValueProcessor.Parse(h.ValuesJson)))
+            || frozenHeaders.Any(id => headers.All(h => h.Id != id)))
+            return ServiceResult.Conflict(Message);
+        if (parent.Workflow is { } hwf && headers.Any(h => hwf.IsLocked(RecordValueProcessor.Parse(h.ValuesJson))))
             return ServiceResult.Conflict(Message);
         return null;
     }

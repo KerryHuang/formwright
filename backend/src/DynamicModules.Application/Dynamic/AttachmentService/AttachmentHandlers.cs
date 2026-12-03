@@ -71,7 +71,8 @@ public sealed class AttachmentUploadGate(
         if (await instances.GetPendingByRecordAsync(record.Id, ct) is not null) return (ServiceResult.Conflict(ApprovalMessages.Pending), null);
         if (module.Workflow is { } lockWf && (await approvalLock.ForModuleAsync(module, null, ct)).IsLockedState(lockWf.StateOf(previous)))
             return (ServiceResult.Conflict(ApprovalMessages.AttachmentLocked), null);
-        if (await factLock.IsFrozenAsync(record.Id, ct) || await ledgerGate.IsLedgerAsync(module, ct))
+        // 變更中可增減附件（s2f §4.3）：只豁免事實那一項，記帳類模組照擋
+        if ((!AmendService.AmendGate.IsAmending(module.Workflow, previous) && await factLock.IsFrozenAsync(record.Id, ct)) || await ledgerGate.IsLedgerAsync(module, ct))
             return (ServiceResult.Conflict(MessageRef.Of(MessageText.AttachmentPosted)), null);
         if (!RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, today)(field))
             return (Invalid(field.Key, "此欄位目前不可修改"), null);

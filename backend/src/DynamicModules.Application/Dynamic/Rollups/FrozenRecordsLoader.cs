@@ -16,14 +16,18 @@ public sealed class FrozenRecordsLoader(
 {
     public async Task<FrozenRecords> LoadAsync(Module module, IReadOnlyCollection<Record> rows, CancellationToken ct)
     {
+        // 變更中的記錄不列入事實凍結（s2f §4.3：公式、內容照常可變）
         var withFacts = await facts.ListSourceIdsInModuleAsync(module.Id, ct);
+        if (withFacts.Count > 0 && module.Workflow is { } ownWf)
+            withFacts.ExceptWith(rows.Where(r => AmendService.AmendGate.IsAmending(ownWf, RecordService.RecordValueProcessor.Parse(r.ValuesJson))).Select(r => r.Id));
         var frozenHeaders = new HashSet<long>();
+        var factHeaders = new HashSet<long>();
         var moduleIds = new List<long> { module.Id };
 
         Module? header = null;
         if (ModuleRelations.ParentKeyOf(module) is { } headerKey)
         {
-            frozenHeaders.UnionWith(await facts.ListSourceIdsInModuleKeyAsync(headerKey, ct));
+            factHeaders.UnionWith(await facts.ListSourceIdsInModuleKeyAsync(headerKey, ct));
             header = await modules.GetByKeyAsync(headerKey, includeChildren: true, ct);
             if (header is not null) moduleIds.Add(header.Id);
         }
@@ -44,9 +48,11 @@ public sealed class FrozenRecordsLoader(
                 {
                     var hv = RecordService.RecordValueProcessor.Parse(h.ValuesJson);
                     if (wf.IsLocked(hv) || headerLock.IsLockedState(wf.StateOf(hv))) frozenHeaders.Add(h.Id);
+                    if (AmendService.AmendGate.IsAmending(wf, hv)) factHeaders.Remove(h.Id);
                 }
             }
         }
+        frozenHeaders.UnionWith(factHeaders);
         return new FrozenRecords(module, withFacts, frozenHeaders, pending, await locks.ForModuleAsync(module, null, ct));
     }
 }

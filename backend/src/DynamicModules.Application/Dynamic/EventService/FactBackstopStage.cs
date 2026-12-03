@@ -12,7 +12,8 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// 整筆回滾 409。本次請求才剛記帳的來源不誤擋（以本請求自己加入的事實判斷，不看 OperationId：Idempotency-Key 是客戶端給的，別的請求可以重用）。不依賴每個 handler 都記得擋。
 /// </summary>
 public class FactBackstopStage(
-    IWriteJournal journal, IEventFactRepository facts, IModuleRepository modules, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)
+    IWriteJournal journal, IEventFactRepository facts, IModuleRepository modules, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time,
+    IRecordRepository records)
     : IWriteStage
 {
     public int Order => 9;
@@ -35,10 +36,14 @@ public class FactBackstopStage(
         }
         var frozen = await facts.ListFrozenBeforeAsync(candidates.Select(c => c.RecordId).Concat(headerOf.Values).Distinct().ToList(), ct);
         IReadOnlySet<string>? userIds = null;
+        var amendingHeaders = new Dictionary<long, bool>();
         foreach (var entry in candidates)
         {
             var viaHeader = headerOf.TryGetValue(entry.RecordId, out var header) && frozen.Contains(header);
             if (!frozen.Contains(entry.RecordId) && !viaHeader) continue;
+            // 變更狀態中（s2f §4.3）：以請求開始前的狀態判定，項目本身或它的表頭在變更中就不擋（整筆刪除另由 DeleteRecordChecks 擋）
+            if (AmendService.AmendGate.IsAmending(modulesById[entry.ModuleId]?.Workflow, RecordValueProcessor.Parse(entry.BeforeValues!))) continue;
+            if (viaHeader && await HeaderAmendingAsync(header, candidates, amendingHeaders, modulesById, ct)) continue;
             var message = $"記錄 {entry.RecordId} 已經記帳（產生過連動記錄），這次請求改動了它的內容，已取消";
             if (entry.AfterDeleted) return ServiceResult.Conflict(message);
             var module = modulesById[entry.ModuleId];
@@ -57,6 +62,22 @@ public class FactBackstopStage(
                 return ServiceResult.Conflict(message);
         }
         return null;
+    }
+
+    /// <summary>表頭在這次請求開始前是否在變更狀態：表頭在日誌就看它的寫入前值，否則讀表頭目前的值。</summary>
+    private async Task<bool> HeaderAmendingAsync(
+        long headerId, List<JournalEntry> candidates, Dictionary<long, bool> cache, Dictionary<long, Module?> modulesById, CancellationToken ct)
+    {
+        if (cache.TryGetValue(headerId, out var known)) return known;
+        string? values;
+        long moduleId;
+        if (JournalView.Merge(journal.Entries).FirstOrDefault(e => e.RecordId == headerId) is { } inJournal)
+            (values, moduleId) = (inJournal.Kind == JournalKind.Added ? null : inJournal.BeforeValues, inJournal.ModuleId);
+        else if (await records.GetAsync(headerId, ct) is { } stored)
+            (values, moduleId) = (stored.ValuesJson, stored.ModuleId);
+        else return cache[headerId] = false;
+        if (!modulesById.TryGetValue(moduleId, out var module)) modulesById[moduleId] = module = await modules.GetByIdAsync(moduleId, includeChildren: true, ct);
+        return cache[headerId] = values is not null && AmendService.AmendGate.IsAmending(module?.Workflow, RecordValueProcessor.Parse(values));
     }
 
     private static string? Raw(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> d, string key) =>

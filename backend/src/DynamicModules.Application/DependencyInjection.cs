@@ -100,6 +100,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.CatchUp.CatchUpPlanner>();
         services.AddScoped<Dynamic.AmendService.AmendRequestContext>();
         services.AddScoped<Dynamic.AmendService.AmendmentScope>();
+        services.AddScoped<Dynamic.AmendService.AmendmentHistoryScope>();
         services.AddScoped<Dynamic.AmendService.AmendmentRecorder>();
         services.AddScoped<Dynamic.AmendService.AmendmentStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.AmendService.AmendmentStage>());

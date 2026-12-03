@@ -48,7 +48,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
             with
             {
                 Details = await details.ReadAsync(module, record, PermissionAction.Read, ct,
-                    granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess), FrozenByEffects = await factLock.IsFrozenAsync(record.Id, ct),
+                    granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess), FrozenByEffects = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct),
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
                 ApprovalRollups = rollupsRelaxed,
                 ApprovalLock = await LockOfAsync(module, record, p, ct),

@@ -21,7 +21,8 @@ public class UpdateRecordHandler(
     DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordHistoryWriter history, WorkflowEnforcer workflow,
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
-    LinePickStep linePick, AmendService.AmendRequestContext amendContext)
+    LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
+    IRecordAmendmentRepository amendments)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -37,9 +38,12 @@ public class UpdateRecordHandler(
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
         amendContext.Reason = request.AmendReason;
+        var saved = RecordValueProcessor.Parse(record.ValuesJson);
         // 進入變更狀態的請求只能改狀態（s2f 設計 §4.2 第 4 條），排在事實鎖之前：有事實的單改了內容也回這句，不回事實鎖的 409
-        if (EntersAmendingWithEdits(module, RecordValueProcessor.Parse(record.ValuesJson), request)) return AmendService.AmendMessages.EditWithTransition();
-        var frozen = await factLock.IsFrozenAsync(record.Id, ct);
+        if (EntersAmendingWithEdits(module, saved, request)) return AmendService.AmendMessages.EditWithTransition();
+        // 變更狀態中事實鎖不擋（s2f 設計 §4.3）：以請求開始前的狀態判定
+        var amending = AmendService.AmendGate.IsAmending(module.Workflow, saved);
+        var frozen = !amending && await factLock.IsFrozenAsync(record.Id, ct);
         // 已記帳：表頭只改狀態（含隨狀態變更才必填的欄位，例如取消原因）；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
         IReadOnlySet<string>? withStatus = null;
         if (frozen)
@@ -52,6 +56,8 @@ public class UpdateRecordHandler(
 
         var userIds = await modules.ListUserIdsAsync(ct);
         var previous = RecordValueProcessor.Parse(record.ValuesJson);
+        // 變更中存檔的歷程列（含明細）記下未結束的變更紀錄（s2f 設計 §4.6）
+        using var inAmendment = amending && await amendments.GetOpenAsync(record.Id, ct) is { } open ? amendmentHistory.Enter(open.Id) : null;
         // 決策 4 第 2 步：表頭被全單唯讀鎖住時整個請求擋下，只改明細也一樣
         if (RuleEngine.Evaluate(module, previous, previous, registry, userIds, time.Today).ReadOnlyAll)
             return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.RecordReadOnly));

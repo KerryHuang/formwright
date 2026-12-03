@@ -58,7 +58,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                 continue;
             }
 
-            if (recordId is { } id && await FrozenAsync(module, id, ct))
+            if (recordId is { } id && await FrozenAsync(module, id, previous, ct))
                 return Fail(field.Key, MessageRef.Of(MessageText.LineTraceFrozen, field.LabelI18n), conflict: true);
 
             if (after is null)
@@ -98,9 +98,10 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
     private static Outcome Fail(string key, MessageRef error, bool conflict = false) => new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
 
     /// <summary>凍結（T-13）：有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆（明細關係不算）。</summary>
-    private async Task<bool> FrozenAsync(Module module, long recordId, CancellationToken ct)
+    private async Task<bool> FrozenAsync(Module module, long recordId, IReadOnlyDictionary<string, JsonElement?>? previous, CancellationToken ct)
     {
-        if (await factLock.IsFrozenAsync(recordId, ct)) return true;
+        // 變更中的記錄不算有事實（s2f §4.3）；被其他記錄參照照樣凍結
+        if (!AmendService.AmendGate.IsAmending(module.Workflow, previous) && await factLock.IsFrozenAsync(recordId, ct)) return true;
         foreach (var (source, field) in await modules.ListIncomingReferenceFieldsAsync(module.Key, ct))
         {
             if (source.Id == module.Id || field.Config.Relation == ReferenceRelation.Detail) continue;
