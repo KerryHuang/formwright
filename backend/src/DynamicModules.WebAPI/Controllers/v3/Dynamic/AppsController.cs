@@ -68,6 +68,11 @@ public class AppsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> RetryIntegration(string key, string code) =>
         (await mediator.Send(new RetryIntegrationRequest(key, code))).ToActionResult(this);
 
+    /// <summary>補連動的候選記錄（s2e §4.14）：after 游標分頁，回 hasMore 與 next，不回總數。</summary>
+    [HttpGet("apps/{key}/integrations/{code}/catch-up-candidates")]
+    public async Task<IActionResult> CatchUpCandidates(string key, string code, [FromQuery] string @event, [FromQuery] long? after, [FromQuery] int? size) =>
+        (await mediator.Send(new Application.Dynamic.EventService.CatchUp.GetCatchUpCandidatesRequest(key, code, @event, after, size))).ToActionResult(this);
+
     [HttpPut("apps/{key}/integrations/{code}")]
     public async Task<IActionResult> SetIntegrationEnabled(string key, string code, IntegrationEnabledBody body) =>
         (await mediator.Send(new SetIntegrationEnabledRequest(key, code, body.Enabled))).ToActionResult(this);

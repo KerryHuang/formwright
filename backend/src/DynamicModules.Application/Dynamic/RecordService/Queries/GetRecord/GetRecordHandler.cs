@@ -12,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 
 public class GetRecordHandler(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     ReferenceResolver resolver, DetailReader details, Dynamic.EventService.EventFactLock factLock, ApprovalService.ApprovalReader approvals,
-    ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks)
+    ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -51,7 +51,9 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                     granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess), FrozenByEffects = await factLock.IsFrozenAsync(record.Id, ct),
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
                 ApprovalRollups = rollupsRelaxed,
-                ApprovalLock = await LockOfAsync(module, record, p, ct)
+                ApprovalLock = await LockOfAsync(module, record, p, ct),
+                // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
+                CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null
             });
     }
 

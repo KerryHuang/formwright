@@ -4,7 +4,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.RecordService.Data;
 
 /// <summary>
-/// 歷程的一列（已定決策 3）；Operation 是 create／update／delete，Detail 只有明細列的歷程才有。
+/// 歷程的一列（已定決策 3）；Operation 是 create／update／delete／note（補連動註記，NewText 是事件名稱），Detail 只有明細列的歷程才有。
 /// Channel 是寫入的來源管道（#81，JSON 為 ui、mcp、job、opsCenter）；功能上線前的舊列為 null。
 /// </summary>
 public record RecordHistoryResponse(

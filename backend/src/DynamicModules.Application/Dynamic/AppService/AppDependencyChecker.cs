@@ -47,12 +47,13 @@ public sealed class AppDependencyChecker(IAppRepository apps, IModuleRepository 
     /// 不屬於任何應用程式的模組若有欄位參照它，列在 UnaffiliatedReferrers（只警告，不擋）。
     /// <paramref name="forClose"/>：關閉用。整合新增的參照欄位不算依賴（可選相依，夥伴關閉不該連帶關閉擁有者）；刪除不排除，整合欄位是真的參照。
     /// </summary>
-    public async Task<DependentsResult> DependentsOfAsync(App target, CancellationToken ct, bool forClose = false)
+    /// <param name="integrationFields">刪除時：掛在 target 上的整合欄位（由整合卸除判斷，s2e §4.15），不算向內參照；null 時沿用原規則。</param>
+    public async Task<DependentsResult> DependentsOfAsync(App target, CancellationToken ct, bool forClose = false, IReadOnlySet<long>? integrationFields = null)
     {
         var all = await apps.ListAsync(ct);
-        var integrationFields = forClose
+        integrationFields ??= forClose
             ? (await apps.ListIntegrationsAsync(ct)).SelectMany(r => Integrations.IntegrationItems.Parse(r.ItemsJson).Fields.Select(f => f.FieldId)).ToHashSet()
-            : [];
+            : new HashSet<long>();
         // 目標自己貢獻到主檔上的欄位（對照列含 /）不算入向參照：關閉時它們凍結、刪除時一起清除，不能讓主檔變成依賴者（共用主檔 §7）
         var ownContributions = (await apps.GetBindingsAsync(target.Id, ct)).Fields.Where(x => x.Key.Contains('/')).Select(x => x.Value).ToHashSet();
         var appOfModule = all.SelectMany(a => a.Modules.Select(m => (m.ModuleId, App: a))).ToDictionary(x => x.ModuleId, x => x.App);

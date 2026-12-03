@@ -52,7 +52,8 @@ public class DeleteAppHandler(
     Integrations.IntegrationReconciler integrations, ITraceTotalRepository traceTotals, ISharedMasterRepository shared, IDeletionRepository deletion,
     SharedMasters.MasterLifecycle lifecycle, ICurrentUser user, Common.Time.IBusinessTime time, ITaskRuleRepository taskRules,
     OpsService.RulePause.RulePauseCleanup rulePause, DynamicModules.Application.Common.RequestLocale requestLocale,
-    Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions, IConversionRepository conversions)
+    Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions, IConversionRepository conversions,
+    IEventRepository events, ICheckRepository checks, IModuleRepository modules)
     : IRequestHandler<DeleteAppRequest, ServiceResult>
 {
     public const string DependentKind = "appDependent";
@@ -75,13 +76,15 @@ public class DeleteAppHandler(
 
         // 孤兒與清除要在應用程式的對照列被 cascade 刪掉之前做（設計 §15.1 實作注意）
         await SettleContributionsAsync(app, bindings, contributions, ct);
+        // 別人掛在它身上的整合一起卸除、它自己的夥伴觸發事件一起刪（s2e §4.15）：用盤點時同一份卸除集合，同一交易
+        var uninstallTargets = await UninstallAsync(app, inventory.Uninstall, ct);
         var usedMasters = SharedMasters.MasterLifecycle.Reachable([app.Id], uses);
 
         // 先移除應用程式（連帶它的 AppModule 列），再移除模組：反過來的話模組的級聯刪除會先把 AppModule 列刪掉，EF 再刪一次就會失敗
         var moduleIds = members.Select(m => m.Id).ToList();
         // 本積木包宣告的履約來源指向的目標模組：來源列隨模組刪除後，同一交易對留下來的目標整批重算（s2e §4.4，T-A14(3)）
         var traceTargets = (await traceTotals.ListSourcesAsync(ct)).Where(s => s.AppId == app.Id || moduleIds.Contains(s.SourceModuleId))
-            .Select(s => s.TargetModuleId).Where(id => !moduleIds.Contains(id)).Distinct().ToList();
+            .Select(s => s.TargetModuleId).Concat(uninstallTargets).Where(id => !moduleIds.Contains(id)).Distinct().ToList();
         foreach (var reportId in ownReportIds)
             if (await reports.GetAsync(reportId, ct) is { } report) reports.Remove(report);
         // 這個應用程式開啟時裝的任務規則，包括掛在共用主檔上的（成員模組上的另由模組清除時一併移除）；已產生的任務保留
@@ -128,6 +131,51 @@ public class DeleteAppHandler(
             warnings.Add(messages.Get(requestLocale.Current, MessageText.AppDeleteMasterKept, master.NameI18n.Resolve(requestLocale.Current), count));
         }
         return ServiceResult.Success(new DeleteAppResponse(warnings));
+    }
+
+    /// <summary>
+    /// 卸除（s2e §4.15）：刪掉整合建立的事件、檢查、轉換、履約來源列與欄位（含記錄上的值鍵），整合列回 Waiting、ItemsJson 清空、宣告保留。
+    /// 擁有者自己被刪時只刪它的整合事件（其餘跟著模組移除）。回被移除來源列的目標模組（呼叫端同一批重算）。
+    /// </summary>
+    private async Task<List<long>> UninstallAsync(App app, IReadOnlyList<IntegrationUninstallSet> sets, CancellationToken ct)
+    {
+        var targets = new List<long>();
+        if (sets.Count == 0) return targets;
+        var conversionIds = sets.SelectMany(s => s.ConversionIds).ToHashSet();
+        foreach (var conversion in (await conversions.ListAsync(ct)).Where(c => conversionIds.Contains(c.Id))) conversions.Remove(conversion);
+        foreach (var set in sets)
+        {
+            foreach (var e in set.Events) if (await events.GetByKeyAsync(e.Key, ct) is { } tracked) events.Remove(tracked);
+            foreach (var c in set.Checks) if (await checks.GetByKeyAsync(c.Key, ct) is { } tracked) checks.Remove(tracked);
+            foreach (var source in set.Sources)
+            {
+                targets.Add(source.TargetModuleId);
+                if ((await traceTotals.ListSourcesOfAsync(source.AppId, source.IntegrationCode, ct)).FirstOrDefault(x => x.Id == source.Id) is { } tracked)
+                    traceTotals.RemoveSource(tracked);
+            }
+        }
+        await uow.CommitAsync(ct);
+
+        var now = time.Now;
+        foreach (var group in sets.SelectMany(s => s.Fields).GroupBy(x => x.Module.Id))
+        {
+            if (await modules.GetByIdAsync(group.Key, includeChildren: true, ct) is not { } module) continue;
+            module.TouchVersion(user.UserId, now);
+            await uow.CommitAsync(ct);
+            await FieldPurge.RemoveAsync(module, group.Select(x => x.Field.Id).ToList(), [], deletion, uow, user, time, ct);
+        }
+
+        var rows = await apps.ListIntegrationsAsync(ct);
+        foreach (var set in sets.Where(s => s.Row.AppId != app.Id))
+            if (rows.FirstOrDefault(r => r.AppId == set.Row.AppId && r.Code == set.Row.Code) is { } row)
+            {
+                row.Installed = false;
+                row.ItemsJson = Integrations.IntegrationItems.Empty.ToJson();
+                row.Status = Integrations.IntegrationStatus.Waiting;
+                row.Reason = null;
+            }
+        await uow.CommitAsync(ct);
+        return targets;
     }
 
     /// <summary>寫孤兒列、停用孤兒欄位；清除與刪除的欄位、空了的貢獻區塊交給 FieldPurge（以系統身分，不經 ClosedDataGuard）。</summary>

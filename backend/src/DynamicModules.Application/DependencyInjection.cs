@@ -97,6 +97,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.EffectBudget>();
         services.AddScoped<Dynamic.EventService.EffectWriter>();
         services.AddScoped<Dynamic.EventService.EffectApplier>();
+        services.AddScoped<Dynamic.EventService.CatchUp.CatchUpPlanner>();
         services.AddScoped<Dynamic.EventService.EventStage>();
         services.AddScoped<Dynamic.EventService.FactBackstopStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.EventService.FactBackstopStage>());
@@ -172,6 +173,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AttachmentService.AttachmentUploadTracker>();
         services.AddScoped<Dynamic.AppService.AppExporter>();
         services.AddScoped<Dynamic.AppService.AppDeleteInspector>();
+        services.AddScoped<Dynamic.AppService.IntegrationUninstallPlanner>();
         services.AddScoped<Dynamic.AppService.Upgrade.UpgradeFlowGuards>();
         services.AddScoped<Dynamic.AppService.Upgrade.UpgradeCodedGuards>();
         services.AddScoped<Dynamic.AppService.Upgrade.AppUpgradePreviewer>();

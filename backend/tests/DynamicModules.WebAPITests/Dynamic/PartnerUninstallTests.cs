@@ -1,24 +1,197 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesPartnerEvent;
 
 namespace DynamicModules.WebAPITests.Dynamic;
 
-/// <summary>整合卸除（s2e 設計 §4.15；驗收 T-B8）。</summary>
+/// <summary>
+/// 整合卸除（s2e 設計 §4.15；驗收 T-B8）。刪除夥伴 Y 時，X 的整合 fromY（欄位 job.req、job.reqLine（derive → job.req）、夥伴觸發事件 pe-make、
+/// 整合自己宣告的檢查、履約來源列）沒有歷史資料就同一交易卸除；有就 409 IntegrationHistory；集合外的使用者引用照常阻擋。
+/// </summary>
 [Trait("Category", "Postgres")]
 public class PartnerUninstallTests : PartnerEventTestKit
 {
-    /// <summary>格式 16 的 X（沒有 b2 的事件、沒有 toZ）：只有整合欄位與履約來源掛在 Y 身上。</summary>
-    private static string XWithoutEvents() => P.XPackage(events: "", toZ: false, formatVersion: 16);
+    private const string CheckCode = "pe-job-trace";
+
+    /// <summary>fromY 多宣告一個引用整合欄位的檢查（跟著卸除，不算阻擋）；不宣告 toZ。</summary>
+    private static string XWithCheck() => P.Swap(P.XPackage(toZ: false), "\"traceTotals\": [ { \"target\"", $$"""
+        "checks": [ { "code": "{{CheckCode}}", "name": { "zh-TW": "追溯列數" }, "active": true, "module": "job", "groupBy": ["job.no"],
+                      "function": "count", "field": null, "where": { "all": [ { "field": "job.reqLine", "op": "isNotEmpty" } ] },
+                      "assert": { "op": "lte", "limit": { "const": 1000 } }, "message": { "zh-TW": "追溯列數過多" } } ],
+        "traceTotals": [ { "target"
+        """);
+
+    private async Task<HttpResponseMessage> DeleteYAsync()
+    {
+        await CloseAsync(P.Y);
+        return await DeleteAppAsync(P.Y);
+    }
+
+    private async Task<long> FieldIdAsync(string module, string label) => long.Parse((await KeyAsync(module, label))[2..]);
+
+    private bool EventExists(string key) => Db(db => db.Set<ModuleEvent>().Any(e => e.Key == key));
 
     [Fact]
-    public async Task DeletePartner_IntegrationInstalled_BlockedByReference()   // T-B8(6)、V-B6：現況固定（卸除做之前是擋）
+    public async Task DeletePartner_NoHistory_Uninstalls_ReopenReinstalls()   // T-B8(1)、T-B8(6) 改成卸除
     {
-        await SetupAsync(x: XWithoutEvents(), withZ: false, y: P.YPackage(formatVersion: 16));
+        await SetupAsync(x: XWithCheck(), withZ: false);
+        (await FieldsByLabel(Admin, P.Job)).Keys.Should().Contain(["來源申請單", "來源申請明細"]);
+
         await CloseAsync(P.Y);
-        var res = await DeleteAppAsync(P.Y);
+        var check = await DeleteCheckAsync(P.Y);
+        check.GetProperty("canDelete").GetBoolean().Should().BeTrue(check.ToString());
+        var res = await DeleteAppAsync(P.Y);   // 只關閉、沒有刪除前另做任何停用
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        (await FieldsByLabel(Admin, P.Job)).Keys.Should().NotContain("來源申請單").And.NotContain("來源申請明細");
+        EventExists(P.Make).Should().BeFalse();
+        Db(db => db.Set<ModuleCheck>().Any(c => c.Key == CheckCode)).Should().BeFalse();
+        Db(db => db.Set<TraceTotalSource>().Count()).Should().Be(0);
+        var row = Integration(P.FromY);
+        (row.Installed, row.Status).Should().Be((false, IntegrationStatus.Waiting));
+        IntegrationItems.Parse(row.ItemsJson).Fields.Should().BeEmpty();
+
+        // 再從套件開 Y：調和重新安裝
+        await ImportAsync(P.YPackage());
+        await OpenAsync(P.Y);
+        Integration(P.FromY).Status.Should().Be(IntegrationStatus.Active);
+        (await FieldsByLabel(Admin, P.Job)).Keys.Should().Contain(["來源申請單", "來源申請明細"]);
+        EventExists(P.Make).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletePartner_WithHistory_IntegrationHistory409(bool softDeletedValue)   // T-B8(2)
+    {
+        await SetupAsync(withZ: false);
+        var job = await CreateAsync(P.Job, new() { ["qty"] = 1 });
+        string expected;
+        if (softDeletedValue)
+        {
+            var reqLine = await KeyAsync(P.Job, "來源申請明細");
+            Db(db =>
+            {
+                var r = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(x => x.Id == job);
+                r.ValuesJson = r.ValuesJson.TrimEnd('}') + $",\"{reqLine}\":\"999\"}}";
+                r.DeleteFlag = true;
+                return 0;
+            });
+            expected = "欄位「來源申請明細」有 1 筆值";
+        }
+        else
+        {
+            Db(db =>
+            {
+                db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(x => x.Id == job).DeleteFlag = true;
+                db.Set<EventFact>().Add(new EventFact { EventKey = P.Make, EffectCode = "create", SourceRecordId = 1, ItemKey = 1, TargetRecordId = job, OperationId = "x", CreatedTime = new DateTime(2030, 1, 1) });
+                return 0;
+            });
+            expected = "自動動作「核准建作業」有 1 筆連動紀錄";
+        }
+
+        var res = await DeleteYAsync();
         var body = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
-        body.Should().Contain("referenceField");
+        body.Should().Contain("integrationHistory").And.Contain($"「擁有者（測試）」的整合「參照申請單」已有資料（{expected}），不能刪除；只能關閉");
+        (await DeleteCheckAsync(P.Y)).ToString().Should().Contain(expected);
+        // 什麼都沒刪
+        Integration(P.FromY).Installed.Should().BeTrue();
+        EventExists(P.Make).Should().BeTrue();
+        (await Admin.GetAsync($"{Apps}/{P.Y}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task DeleteOwner_RemovesItsPartnerSourcedEvent()   // T-B8(3)
+    {
+        await SetupAsync(withZ: false);
+        EventExists(P.Make).Should().BeTrue();
+        await CloseAsync(P.X);
+        var res = await DeleteAppAsync(P.X);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        EventExists(P.Make).Should().BeFalse();
+        // Y 不受影響：照常建單、核准
+        var kind = await KindAsync("甲", "建");
+        var req = await ReqAsync("U-1", (kind, 1));
+        (await SetStatusAsync(P.Req, req.Id, "已核准")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task UserReferences_OutsideSet_Block_PreviewMatchesDelete()   // T-B8(5)
+    {
+        await SetupAsync(x: XWithCheck(), withZ: false);
+        var reqLine = await FieldIdAsync(P.Job, "來源申請明細");
+        async Task<JsonElement> Created(Task<HttpResponseMessage> call)
+        {
+            var r = await call;
+            r.StatusCode.Should().Be(HttpStatusCode.Created, await r.Content.ReadAsStringAsync());
+            return await JsonOf(r);
+        }
+        var view = await Created(Admin.PostAsJsonAsync($"{Base}/modules/{P.Job}/views", new
+        {
+            name = new Dictionary<string, string> { ["zh-TW"] = "欄" }, shared = true, columns = new[] { reqLine }, filter = (object?)null,
+            sort = Array.Empty<object>(), isDefault = false
+        }));
+        var filtered = await Created(Admin.PostAsJsonAsync($"{Base}/modules/{P.Job}/views", new
+        {
+            name = new Dictionary<string, string> { ["zh-TW"] = "篩" }, shared = true, columns = new[] { await FieldIdAsync(P.Job, "no") },
+            filter = new { all = new[] { new { field = reqLine, op = "isNotEmpty" } } }, sort = Array.Empty<object>(), isDefault = false
+        }));
+        var report = await Admin.PostAsJsonAsync($"{Base}/reports", new
+        {
+            name = "追溯",
+            definition = new Dictionary<string, object?>
+            {
+                ["version"] = 1, ["mainModuleKey"] = P.Job, ["child"] = null,
+                ["columns"] = new object[] { new { source = "main", fieldId = reqLine, viaFieldId = (long?)null } },
+                ["groups"] = Array.Empty<object>(),
+                ["measures"] = new object[] { new { id = "n", kind = "countMain", field = (object?)null, condition = (object?)null } },
+                ["filters"] = Array.Empty<object>(), ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table"
+            }
+        });
+        report.StatusCode.Should().Be(HttpStatusCode.Created, await report.Content.ReadAsStringAsync());
+        var reportId = (await JsonOf(report)).GetProperty("id").GetInt64();
+
+        static List<string> Kinds(JsonElement body) =>
+            body.GetProperty("blockers").EnumerateArray().Select(b => $"{b.GetProperty("kind").GetString()}#{(b.TryGetProperty("id", out var id) ? id.ToString() : "")}").Order().ToList();
+
+        await CloseAsync(P.Y);
+        var preview = Kinds(await DeleteCheckAsync(P.Y));
+        preview.Should().BeEquivalentTo([$"view#{view.GetProperty("id")}", $"view#{filtered.GetProperty("id")}", $"report#{reportId}"],
+            "整合自己的檢查、derive、欄位啟用狀態都不算阻擋");
+        var res = await DeleteAppAsync(P.Y);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Kinds(await JsonOf(res)).Should().Equal(preview);
+        Integration(P.FromY).Installed.Should().BeTrue();
+
+        // 移除那三項：只剩一個使用者規則引用整合欄位 → 409，預檢與執行相同
+        (await Admin.DeleteAsync($"{Base}/views/{view.GetProperty("id")}")).IsSuccessStatusCode.Should().BeTrue();
+        (await Admin.DeleteAsync($"{Base}/views/{filtered.GetProperty("id")}")).IsSuccessStatusCode.Should().BeTrue();
+        (await Admin.DeleteAsync($"{Base}/reports/{reportId}")).IsSuccessStatusCode.Should().BeTrue();
+        var note = await FieldIdAsync(P.Job, "note");
+        (await Admin.PutAsJsonAsync($"{Base}/modules/{P.Job}/rules", new
+        {
+            rules = new[]
+            {
+                new { kind = "required", condition = new { all = new[] { new { field = reqLine, op = "isNotEmpty" } } }, targets = new[] { $"field:{note}" },
+                      message = (object?)null, active = true }
+            }
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var rulePreview = Kinds(await DeleteCheckAsync(P.Y));
+        rulePreview.Should().ContainSingle().Which.Should().StartWith("rule#");
+        var ruleRes = await DeleteAppAsync(P.Y);
+        ruleRes.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Kinds(await JsonOf(ruleRes)).Should().Equal(rulePreview);
+
+        // 規則拿掉後刪除成功
+        (await Admin.PutAsJsonAsync($"{Base}/modules/{P.Job}/rules", new { rules = Array.Empty<object>() })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await DeleteAppAsync(P.Y)).StatusCode.Should().Be(HttpStatusCode.OK);
+        Integration(P.FromY).Status.Should().Be(IntegrationStatus.Waiting);
     }
 }

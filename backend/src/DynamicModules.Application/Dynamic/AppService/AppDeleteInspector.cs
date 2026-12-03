@@ -3,6 +3,7 @@ using DynamicModules.Application.Dynamic.DeleteService;
 using DynamicModules.Application.Dynamic.DeleteService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Rules;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService;
@@ -15,6 +16,9 @@ public sealed record AppDeleteInventory(
 
     /// <summary>它的整合建立的轉換 id（#179）：刪除時一起移除。</summary>
     internal IReadOnlySet<long> OwnedConversionIds { get; init; } = new HashSet<long>();
+
+    /// <summary>一起卸除的整合（s2e §4.15）；只有 Check.CanDelete 時才會執行。</summary>
+    internal IReadOnlyList<IntegrationUninstallSet> Uninstall { get; init; } = [];
 }
 
 /// <summary>一個貢獻欄位要怎麼處理。</summary>
@@ -29,7 +33,7 @@ internal sealed record AppDeleteContribution(Module Module, Field Field, string 
 public sealed class AppDeleteInspector(
     IAppRepository apps, IModuleRepository modules, DeletePlanner planner, AppDependencyChecker dependencies,
     IReportRepository reports, IDashboardRepository dashboards, ISharedMasterRepository shared, IDeletionRepository deletion,
-    DynamicModules.Application.Common.RequestLocale requestLocale)
+    DynamicModules.Application.Common.RequestLocale requestLocale, IntegrationUninstallPlanner uninstaller)
 {
     public async Task<AppDeleteInventory> InspectAsync(App app, CancellationToken ct)
     {
@@ -58,9 +62,16 @@ public sealed class AppDeleteInspector(
         var owned = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id)
             .Select(r => Integrations.IntegrationItems.Parse(r.ItemsJson))
             .SelectMany(items => items.ConversionIds.Where(x => items.Conversions.Contains(x.Key)).Select(x => x.Value)).ToHashSet();
+        // 卸除集合（s2e §4.15）：沒有歷史資料的整合一起卸除，有的列成 IntegrationHistory 阻擋
+        var (uninstall, historyBlockers, linkedFields) = await uninstaller.PlanAsync(app, ct);
+        blockers.AddRange(historyBlockers);
+        var uninstallFieldIds = uninstall.SelectMany(u => u.Fields).Select(x => x.Field.Id).ToHashSet();
         var scope = new AppDeleteScope(masterModules.Select(m => m.Key).ToHashSet(), contributions.Select(c => c.Field.Id).ToHashSet())
         {
-            OwnedConversionIds = owned
+            OwnedConversionIds = owned.Concat(uninstall.SelectMany(u => u.ConversionIds)).ToHashSet(),
+            UninstallFieldIds = uninstallFieldIds,
+            UninstallEventIds = uninstall.SelectMany(u => u.Events).Select(e => e.Id).ToHashSet(),
+            UninstallCheckIds = uninstall.SelectMany(u => u.Checks).Select(c => c.Id).ToHashSet()
         };
 
         // 應用程式自己的報表（AppReport）不算外部引用：它們跟著一起刪
@@ -88,9 +99,17 @@ public sealed class AppDeleteInspector(
                 blockers.Add(new(reference.IsPersonalVersion ? DeleteBlockerKind.PersonalDashboard : DeleteBlockerKind.Dashboard,
                     null, reference.DashboardId, reference.DashboardNameI18n.Resolve(requestLocale.Current), ReportName: reportName));
         }
-        foreach (var dependent in (await dependencies.DependentsOfAsync(app, ct)).Apps)
+        foreach (var dependent in (await dependencies.DependentsOfAsync(app, ct, integrationFields: linkedFields)).Apps)
             blockers.Add(new(DeleteAppHandler.DependentKind, null, null, dependent.Key));
         blockers.AddRange(await planner.ContributionBlockersAsync(scope.ExemptFieldIds, ownReportIds, keys, scope, ct));
+        // 卸除欄位的集合外引用（使用者建的檢視、篩選、報表、儀表板、規則、標題、轉換、事件、檢查）照常阻擋；任務規則也算（重新啟用時會壞掉）
+        if (uninstallFieldIds.Count > 0)
+        {
+            blockers.AddRange(await planner.ContributionBlockersAsync(uninstallFieldIds, ownReportIds, keys, scope, ct));
+            foreach (var rule in (await deletion.ListTaskRulesAsync(ct)).Where(r => TaskRuleReferences.FieldIdsOf(r).Overlaps(uninstallFieldIds)))
+                blockers.Add(new(DeleteBlockerKind.TaskRule, uninstall.SelectMany(u => u.Fields).FirstOrDefault(x => x.Module.Id == rule.ModuleId).Module?.Key,
+                    rule.Id, rule.NameI18n.Resolve(requestLocale.Current)));
+        }
 
         // 和 DELETE 一起刪的報表（找不到的略過）
         var ownReports = new List<DeleteAppReport>();
@@ -104,7 +123,10 @@ public sealed class AppDeleteInspector(
         var check = new DeleteAppCheck(blockers.Count == 0, blockers.DistinctBy(b => (b.Kind, b.ModuleKey, b.Id, b.Name, b.ReportName)).ToList(), purge,
             cleared, records + cleared, List(contributions.Where(c => c.Fate == ContributionFate.Purge)),
             List(contributions.Where(c => c.Fate == ContributionFate.Orphan)), ownReports);
-        return new AppDeleteInventory(check, members, bindings, masterModules, uses) { Contributions = contributions, OwnedConversionIds = owned };
+        return new AppDeleteInventory(check, members, bindings, masterModules, uses)
+        {
+            Contributions = contributions, OwnedConversionIds = owned, Uninstall = uninstall
+        };
     }
 
     /// <summary>

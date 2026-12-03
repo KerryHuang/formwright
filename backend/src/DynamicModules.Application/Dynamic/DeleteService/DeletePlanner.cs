@@ -20,6 +20,16 @@ namespace DynamicModules.Application.Dynamic.DeleteService;
 public record AppDeleteScope(IReadOnlySet<string> MasterModuleKeys, IReadOnlySet<long> ExemptFieldIds)
 {
     public IReadOnlySet<long> OwnedConversionIds { get; init; } = new HashSet<long>();
+
+    /// <summary>
+    /// 卸除集合（s2e §4.15）：一起卸除的整合欄位、事件、檢查（轉換併入 <see cref="OwnedConversionIds"/>）。只豁免兩件事：
+    /// 集合內欄位的啟用狀態，與集合內項目之間的引用；集合外引用另由 <see cref="DeletePlanner.ContributionBlockersAsync"/> 照常阻擋。
+    /// </summary>
+    public IReadOnlySet<long> UninstallFieldIds { get; init; } = new HashSet<long>();
+    public IReadOnlySet<long> UninstallEventIds { get; init; } = new HashSet<long>();
+    public IReadOnlySet<long> UninstallCheckIds { get; init; } = new HashSet<long>();
+
+    internal bool Exempt(long fieldId) => ExemptFieldIds.Contains(fieldId) || UninstallFieldIds.Contains(fieldId);
 }
 
 /// <summary>刪除計畫：檢查結果，加上實際要刪的目標 Id（執行時重新載入追蹤實體）。</summary>
@@ -112,7 +122,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
 
         var ownIds = fields.Select(f => f.Id).ToHashSet();
         foreach (var other in all.Where(m => m.Id != module.Id && alsoDeleting?.Contains(m.Key) != true))
-            foreach (var f in other.Blocks.SelectMany(b => b.Fields).Where(f => scope?.ExemptFieldIds.Contains(f.Id) != true))
+            foreach (var f in other.Blocks.SelectMany(b => b.Fields).Where(f => scope?.Exempt(f.Id) != true))
             {
                 if (f is { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } t } && t.Key == module.Key)
                     blockers.Add(FieldBlocker(DeleteBlockerKind.ReferenceField, other, f));
@@ -151,14 +161,14 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             alsoDeleting is not null && source is not null && alsoDeleting.Contains(source)
             && keys.All(k => alsoDeleting.Contains(k) || scope?.MasterModuleKeys.Contains(k) == true);
 
-        foreach (var e in await data.ListEventsAsync(ct))
+        foreach (var e in (await data.ListEventsAsync(ct)).Where(e => scope?.UninstallEventIds.Contains(e.Id) != true))
         {
             var refs = EffectReferences.Of(e, KeyOf(e.SourceModuleId) ?? "");
             if ((isModule && refs.ModuleKeys.Contains(module.Key) || refs.FieldIds.Overlaps(ids))
                 && !(isModule && (Inside(refs.ModuleKeys) || OwnedInside(KeyOf(e.SourceModuleId), refs.ModuleKeys))))
                 blockers.Add(new(DeleteBlockerKind.Event, KeyOf(e.SourceModuleId), e.Id, Name(e.NameI18n, e.Key)));
         }
-        foreach (var c in await data.ListChecksAsync(ct))
+        foreach (var c in (await data.ListChecksAsync(ct)).Where(c => scope?.UninstallCheckIds.Contains(c.Id) != true))
         {
             var key = KeyOf(c.ModuleId);
             if ((isModule && c.ModuleId == module.Id || EffectReferences.Of(c).Overlaps(ids)) && !(isModule && key is not null && Inside([key])))
@@ -203,7 +213,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         string? KeyOf(long moduleId) => all.FirstOrDefault(m => m.Id == moduleId)?.Key;
         foreach (var m in all.Where(m => !alsoDeleting.Contains(m.Key)))
         {
-            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !scope.ExemptFieldIds.Contains(f.Id)))
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !scope.Exempt(f.Id)))
                 AddFieldSourceBlockers(m, f, contributed, blockers);
             if (m.TitleFieldIds().Any(contributed.Contains)) blockers.Add(new(DeleteBlockerKind.TitleField, m.Key, m.Id, Name(m.NameI18n, m.Key)));
             foreach (var r in m.Rules.Where(r => RuleReferences.FieldIdsOf(r).Overlaps(contributed)))
@@ -221,7 +231,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         AddReportBlockers((await data.ListReportsAsync(ct)).Where(r => !ownReportIds.Contains(r.Id)).ToList(), contributed, [], blockers);
         AddDashboardBlockers(await data.ListDashboardLayoutsAsync(ct), contributed, blockers);
         AddConversionBlockers((await data.ListConversionsAsync(ct)).Where(c => !InsideSet(c, all, alsoDeleting, scope)).ToList(), all, contributed, [], [], blockers);
-        foreach (var e in await data.ListEventsAsync(ct))
+        foreach (var e in (await data.ListEventsAsync(ct)).Where(e => !scope.UninstallEventIds.Contains(e.Id)))
         {
             var source = KeyOf(e.SourceModuleId);
             if (source is not null && alsoDeleting.Contains(source)) continue;
@@ -230,7 +240,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         }
         // 檢查所屬的模組也在刪除集合內：它隨模組一起移除，不算外部引用（審查必修 9）；主檔模組上的檢查照樣阻擋
         foreach (var c in (await data.ListChecksAsync(ct))
-                     .Where(c => !(KeyOf(c.ModuleId) is { } ck && alsoDeleting.Contains(ck)) && EffectReferences.Of(c).Overlaps(contributed)))
+                     .Where(c => !scope.UninstallCheckIds.Contains(c.Id) && !(KeyOf(c.ModuleId) is { } ck && alsoDeleting.Contains(ck)) && EffectReferences.Of(c).Overlaps(contributed)))
             blockers.Add(new(DeleteBlockerKind.Check, KeyOf(c.ModuleId), c.Id, Name(c.NameI18n, c.Key)));
         // 帳簿同理：擁有者模組在刪除集合內就隨模組移除（待決 4）
         foreach (var l in (await data.ListLedgersAsync(ct))

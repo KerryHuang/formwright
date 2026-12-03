@@ -26,6 +26,9 @@ public class EventFactRepository(DynamicDbContext db) : IEventFactRepository
     public Task<bool> AnyByEffectAsync(string eventKey, string effectCode, CancellationToken ct) =>
         db.Set<EventFact>().AsNoTracking().AnyAsync(f => f.EventKey == eventKey && f.EffectCode == effectCode, ct);
 
+    public Task<int> CountByEventAsync(string eventKey, CancellationToken ct) =>
+        db.Set<EventFact>().AsNoTracking().CountAsync(f => f.EventKey == eventKey, ct);
+
     public async Task<HashSet<long>> ListFrozenBeforeAsync(IReadOnlyCollection<long> sourceRecordIds, CancellationToken ct)
     {
         var mine = _addedThisRequest.Where(f => f.Id != 0).Select(f => f.Id).ToList();   // 已儲存的才有 Id；沒儲存的也不在資料庫裡
