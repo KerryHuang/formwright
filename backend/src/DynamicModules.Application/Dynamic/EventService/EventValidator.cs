@@ -53,6 +53,7 @@ public class EventValidator(
         var def = input.Definition;
         CheckTrigger(source, def.Trigger, errors);
         await CheckWhenAsync(source, def.When, errors, ct);
+        CheckCatchUp(source, def, errors);
 
         // 政策 A22：編輯既有事件只在效果數比原本多時檢查（§3.5）；新增事件時才檢查事件數
         var sameSource = await events.ListBySourceAsync(source.Id, ct);
@@ -82,6 +83,18 @@ public class EventValidator(
         if (errors.Count == 0 && input.Active) await CheckApprovalPushAsync(input, errors, ct);
         if (errors.Count == 0) await WarnLockedChangesAsync(def, warnings, ct);
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
+    }
+
+    /// <summary>補連動（s2e §4.14）：效果全是 create；states 只在來源有狀態機時收，必須是狀態選項、不是取消類。是不是整合事件由執行時判斷（不是就 404）。</summary>
+    private static void CheckCatchUp(Module source, EventDefinition def, Dictionary<string, MessageRef[]> errors)
+    {
+        if (def.CatchUp is not { } catchUp) return;
+        if (def.Effects.Count == 0 || def.Effects.Any(fx => fx.Kind != "create"))
+            errors.TryAdd("definition.catchUp", ["補連動的自動動作效果必須全是新增（create）"]);
+        if (catchUp.States is not { } states) return;
+        if (source.Workflow is not { } wf || states.Count == 0
+            || states.Any(id => !wf.States.Any(st => st.OptionId == id) || wf.IsCancelledState(id)))
+            errors.TryAdd("definition.catchUp.states", ["補連動的狀態必須是來源模組狀態流程裡、不是取消類的狀態"]);
     }
 
     private static void CheckTrigger(Module source, EventTrigger t, Dictionary<string, MessageRef[]> errors)
@@ -140,8 +153,10 @@ public class EventValidator(
         {
             if (await ledgers.GetByModuleAsync(target.Id, ct) is null) { Err($"{path}.targetModuleKey", "沖銷的目標必須是流水帳模組"); return; }
             await CheckReverseRefAsync(input, fx, target, path, errors, ct);
+            if (fx.OfRecordFieldId is { } ofRecord) await CheckOfRecordAsync(input, source, fx, ofRecord, path, errors, ct);
             return;
         }
+        if (fx.OfRecordFieldId is not null) Err($"{path}.ofRecord", "ofRecord 只能用在 reverse 效果");
 
         Module? eachModule = null;
         if (fx.Kind == "create" && !string.IsNullOrEmpty(fx.Each))
@@ -201,6 +216,20 @@ public class EventValidator(
             Err($"{path}.ofEffect", "必須指向某個自動動作裡、目標相同的新增效果");
     }
 
+    /// <summary>
+    /// ofRecord（s2e §4.6）：來源模組上、指向來源模組自己的啟用參照欄位（沖銷記錄的「沖銷對象」）；ofEvent 必須是同一個來源模組上的事件。
+    /// </summary>
+    private async Task CheckOfRecordAsync(EventInput input, Module source, EventEffect fx, long ofRecord, string path,
+        Dictionary<string, MessageRef[]> errors, CancellationToken ct)
+    {
+        var field = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == ofRecord && f.Status == FieldStatus.Active);
+        if (field is not { Type: FieldType.Reference } || field.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } rt || rt.Key != source.Key)
+            errors.TryAdd($"{path}.ofRecord", ["ofRecord 必須是來源模組上、指向來源模組自己的啟用參照欄位"]);
+        var sameSource = fx.OfEvent == input.Key
+            || (!string.IsNullOrEmpty(fx.OfEvent) && await events.GetByKeyAsync(fx.OfEvent, ct) is { } e && e.SourceModuleId == source.Id);
+        if (!sameSource) errors.TryAdd($"{path}.ofEvent", ["有 ofRecord 時，ofEvent 必須是同一個來源模組上的自動動作"]);
+    }
+
     private async Task CheckSetsAsync(
         Module source, Module? each, Module target, EventEffect fx, string path,
         Dictionary<string, MessageRef[]> errors, List<string> warnings, CancellationToken ct)
@@ -238,7 +267,25 @@ public class EventValidator(
             var kinds = (s.From is not null ? 1 : 0) + (s.Formula is not null ? 1 : 0) + (s.Const is not null ? 1 : 0);
             if (kinds != 1) { Err(sp, "每個對應必須且只能指定 from、formula、const 其中之一"); continue; }
 
-            if (s.From is { } from)
+            if (s.From is { ViaFieldId: { } viaId } viaFrom)
+            {
+                // set[].from.via（s2e §4.11）：side header、來源上的一般參照（不含明細與明細追溯）指向模組，讀一層；目標欄位規則同一般複製
+                var via = sourceFields.GetValueOrDefault(viaId);
+                if (viaFrom.Side != "header" || via is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } viaTarget }
+                    || via.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace
+                    || await modules.GetByKeyAsync(viaTarget.Key, includeChildren: true, ct) is not { } viaModule)
+                {
+                    Err($"{sp}.from.via", "via 必須是來源模組上、指向某個模組的一般參照欄位，side 為 header");
+                    continue;
+                }
+                var viaFields = viaModule.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+                if (!viaFields.TryGetValue(viaFrom.FieldId, out var viaSrc)) { Err($"{sp}.from.fieldId", "來源欄位不屬於 via 指向的模組"); continue; }
+                if (!FieldRules.CopyCompatible(viaSrc, dst, allowReference: true)) Err($"{sp}.from", "來源與目的欄位型別不相容");
+                if ((await HiddenAsync(viaModule, ct)).Contains(viaSrc.Id) && !s.AllowHiddenSource) Err($"{sp}.allowHiddenSource", HiddenMessage(viaSrc));
+                if (ModuleRelations.DependsOnRollup(viaModule, viaSrc)) Err($"{sp}.from.fieldId", RollupMessage(viaSrc));
+                if (viaSrc.Config.TraceTotal is not null) Err($"{sp}.from.fieldId", TraceTotalMessage(viaSrc));
+            }
+            else if (s.From is { } from)
             {
                 var fields = SideFields(from.Side, fx, sourceFields, lineFields, out var hidden, hiddenSource, hiddenLine);
                 if (fields is null) { Err($"{sp}.from.side", "side 必須是 header，或有 each 的 line"); continue; }

@@ -54,6 +54,8 @@ public sealed class MesProductionScenario : IDemoScenario
             .OrderBy(o => o.Date).Take(Ends.Length - StockCount).ToList();
         var orders = linked.Cast<DemoRecord?>().Concat(Enumerable.Repeat<DemoRecord?>(null, Ends.Length - linked.Count)).ToList();
         DateTime StockCreatedAt(int i) => plan.At(today.AddDays(-30 + i));
+        // 完工入庫（s2e §4.11）：庫存也開著時，發放時指定入庫倉（庫存情境的最後一個倉＝成品倉）；只開生產時沒有這個欄位
+        var receiptWarehouse = plan.Records.GetValueOrDefault("inv-warehouse", []).LastOrDefault();
 
         // 工序要早於第一張工令；時刻固定，不動亂數序列
         var processDay = linked.Select(o => DateOnly.FromDateTime((DateTime)o.Facts["confirmedAt"]!))
@@ -100,7 +102,9 @@ public sealed class MesProductionScenario : IDemoScenario
                 plan.Update(wo, at, Planner, $"{label} 取消", Status("cancelled"));
                 continue;
             }
-            plan.Update(wo, at, Planner, $"{label} 發放", Status("released"));
+            plan.Update(wo, at, Planner, $"{label} 發放", receiptWarehouse is null ? Status("released")
+                : (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Values("workorder",
+                    ("status", ctx.Opt("workorder", "released")), ("receiptWarehouse", receiptWarehouse.Id)), r.RowVersion));
             // 發放步驟落在今天以後會被丟掉（工令停在草稿），品質異常只挑發放得了的
             wo.Facts["released"] = DateOnly.FromDateTime(at) < today;
             if (end == End.Released) continue;

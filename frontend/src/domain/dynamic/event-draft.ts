@@ -1,6 +1,6 @@
 import { pruneCondition } from './condition';
 import { missingRequired } from './i18n-text';
-import type { EffectKind, EventEffect, EventSetItem, EventTriggerOn, ModuleEvent } from './events-ledger';
+import type { EffectKind, EventDefinition, EventEffect, EventSetItem, EventTriggerOn, ModuleEvent } from './events-ledger';
 import type { ConditionNode, I18nText, ModulePermissions } from './types';
 
 /** One row of an effect's mapping: target field ← source field, constant or formula. */
@@ -12,6 +12,8 @@ export interface SetDraft {
   expr: string;
   value: unknown;
   allowHiddenSource: boolean;
+  /** 積木包定義的 from 附加鍵（row、viaFieldId）：編輯器不改，送出時原樣帶回。 */
+  fromExtra?: { row?: boolean; viaFieldId?: number };
 }
 
 export interface EffectDraft {
@@ -27,6 +29,8 @@ export interface EffectDraft {
   custom?: EventEffect;
   /** Came from the saved event: its code is fixed (effects can only be added or removed). */
   saved?: boolean;
+  /** 積木包定義的效果鍵（eachWhere、ofRecordFieldId）：編輯器不改，送出時原樣帶回。 */
+  packageKeys?: Pick<EventEffect, 'eachWhere' | 'ofRecordFieldId'>;
 }
 
 export interface EventDraft {
@@ -39,6 +43,8 @@ export interface EventDraft {
   watch: number[];
   when?: ConditionNode;
   effects: EffectDraft[];
+  /** 積木包定義的補連動設定：編輯器不改，送出時原樣帶回。 */
+  catchUp?: EventDefinition['catchUp'];
 }
 
 export const emptySet = (): SetDraft => ({
@@ -65,7 +71,11 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 function setDraft(s: EventSetItem): SetDraft {
   const base = { ...emptySet(), to: s.to, allowHiddenSource: s.allowHiddenSource };
-  if (s.from) return { ...base, source: 'from', side: s.from.side, fieldId: s.from.fieldId };
+  if (s.from) {
+    const { row, viaFieldId } = s.from;
+    const extra = { ...(row && { row }), ...(viaFieldId != null && { viaFieldId }) };
+    return { ...base, source: 'from', side: s.from.side, fieldId: s.from.fieldId, ...(Object.keys(extra).length && { fromExtra: extra }) };
+  }
   if (s.formula) return { ...base, source: 'formula', side: s.formula.side, expr: s.formula.expr };
   return { ...base, source: 'const', value: s.const ?? null };
 }
@@ -75,6 +85,9 @@ function effectDraft(e: EventEffect): EffectDraft {
   return {
     saved: true, code: e.code, kind: e.kind, targetModuleKey: e.targetModuleKey ?? null, each: e.each ?? null, via: e.via ?? null,
     set: (e.set ?? []).map(setDraft), ofEvent: e.ofEvent ?? null, ofEffect: e.ofEffect ?? null,
+    ...((e.eachWhere || e.ofRecordFieldId != null) && {
+      packageKeys: { ...(e.eachWhere && { eachWhere: clone(e.eachWhere) }), ...(e.ofRecordFieldId != null && { ofRecordFieldId: e.ofRecordFieldId }) },
+    }),
   };
 }
 
@@ -83,6 +96,7 @@ export function draftFromEvent(e: ModuleEvent): EventDraft {
   return {
     key: e.key, name: { ...e.name }, active: e.active, on: t.on, fromStates: [...(t.fromStates ?? [])], toState: t.toState ?? null,
     watch: [...(t.watch ?? [])], ...(e.definition.when && { when: clone(e.definition.when) }), effects: e.definition.effects.map(effectDraft),
+    ...(e.definition.catchUp && { catchUp: clone(e.definition.catchUp) }),
   };
 }
 
@@ -90,7 +104,7 @@ const filled = (v: unknown) => v !== undefined && v !== null && v !== '';
 
 export function setIsComplete(s: SetDraft): boolean {
   if (s.to == null) return false;
-  if (s.source === 'from') return s.fieldId != null;
+  if (s.source === 'from') return s.fieldId != null || !!s.fromExtra?.row;
   if (s.source === 'formula') return !!s.expr.trim();
   return filled(s.value);
 }
@@ -98,7 +112,9 @@ export function setIsComplete(s: SetDraft): boolean {
 function buildSet(s: SetDraft, header: boolean): EventSetItem {
   // An update effect has no detail rows to read from.
   const side = header ? 'header' : s.side;
-  if (s.source === 'from') return { to: s.to!, from: { side, fieldId: s.fieldId! }, allowHiddenSource: s.allowHiddenSource };
+  if (s.source === 'from') {
+    return { to: s.to!, from: { side, fieldId: s.fieldId ?? 0, ...s.fromExtra }, allowHiddenSource: s.allowHiddenSource };
+  }
   if (s.source === 'formula') return { to: s.to!, formula: { side, expr: s.expr.trim() }, allowHiddenSource: s.allowHiddenSource };
   return { to: s.to!, const: s.value, allowHiddenSource: false };
 }
@@ -108,7 +124,7 @@ function buildSet(s: SetDraft, header: boolean): EventSetItem {
 function buildEffect(e: EffectDraft): EventEffect | undefined {
   if (e.custom) return clone(e.custom);
   if (!e.code.trim() || !e.targetModuleKey) return undefined;
-  const base = { code: e.code.trim(), kind: e.kind, targetModuleKey: e.targetModuleKey };
+  const base = { code: e.code.trim(), kind: e.kind, targetModuleKey: e.targetModuleKey, ...(e.packageKeys && clone(e.packageKeys)) };
   if (e.kind === 'reverse') {
     return e.ofEvent && e.ofEffect ? { ...base, ofEvent: e.ofEvent, ofEffect: e.ofEffect } : undefined;
   }
@@ -134,7 +150,7 @@ export function buildEvent(d: EventDraft, sourceModuleKey: string, originalName?
   const when = pruneCondition(d.when);
   return {
     key: d.key.trim(), name: d.name, sourceModuleKey, active: d.active,
-    definition: { trigger, ...(when && { when }), effects: effects as EventEffect[] },
+    definition: { trigger, ...(when && { when }), effects: effects as EventEffect[], ...(d.catchUp && { catchUp: clone(d.catchUp) }) },
   };
 }
 

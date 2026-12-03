@@ -195,6 +195,39 @@ public class FieldServiceTests : IAsyncLifetime
         r.Errors["Status"].Should().Contain("此欄位被公式或規則引用，不能停用");
     }
 
+    // ---- 布林欄位當 IF 條件（s2e §4.11；T-B10(2)(4)） ----
+
+    [Fact]
+    public async Task AddField_Formula_BooleanAsIfCondition_Created_AndProtected()
+    {
+        var m = await CreateModule();
+        var b = await AddField(m, FieldType.Boolean);
+        var n = await AddField(m, FieldType.Integer);
+
+        await AddField(m, FieldType.Formula, new FieldConfig { Formula = $"IF({{{b.Id}}}, {{{n.Id}}}, 0)", ResultType = "number" });
+
+        // 被公式引用的布林欄位：停用擋下、改型別擋下（既有依賴保護）
+        (await Send(new SetFieldStatusRequest(b.Id, FieldStatus.Inactive))).Errors["Status"].Should().Contain("此欄位被公式或規則引用，不能停用");
+        (await Send(new UpdateFieldRequest(b.Id, FieldType.Integer, Text(), new FieldConfig(), m.Blocks[0].Id))).Errors["Type"]
+            .Should().Contain("欄位型別建立後不能更改");
+    }
+
+    [Theory]
+    [InlineData("{B} + 1")]
+    [InlineData("{B} = 1")]
+    [InlineData("IF({N} > 0, {B}, 0)")]
+    public async Task AddField_Formula_BooleanOutsideCondition_Rejected(string template)
+    {
+        var m = await CreateModule();
+        var b = await AddField(m, FieldType.Boolean);
+        var n = await AddField(m, FieldType.Integer);
+
+        var r = await Send(new AddFieldRequest(m.Key, m.Blocks[0].Id, FieldType.Formula, Text(),
+            new FieldConfig { Formula = template.Replace("{B}", $"{{{b.Id}}}").Replace("{N}", $"{{{n.Id}}}"), ResultType = "number" }));
+
+        r.Errors["Config.Formula"].Should().Contain($"公式不正確：布林欄位 {b.Id} 只能當 IF 的條件");
+    }
+
     [Fact]
     public async Task AddField_AutoNumber_BadFormat_Rejected()
     {

@@ -20,7 +20,7 @@ public class Pb1PackagesTests
     [InlineData("sales", 16, "1.5.0", new[] { "order.cancelled" })]
     [InlineData("purchase", 13, "1.0.0", new[] { "po.cancelled" })]
     [InlineData("inventory", 16, "2.2.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
-    [InlineData("production", 15, "2.3.0", new[] { "workorder.cancelled" })]
+    [InlineData("production", 17, "2.4.0", new[] { "workorder.cancelled" })]
     public void CancelledStates_AreFlagged(string id, int format, string version, string[] expected)
     {
         var p = Package(id);

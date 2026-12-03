@@ -161,7 +161,7 @@ public class MesFlowTests : IDisposable
 
         (await TryCreate(floor, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await TryCreate(sales, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "x", [w["工令數量"]] = 1 })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 50, [w["末道工序序號"]] = 2 });
+        var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = 50, [w["完工工序序號"]] = 2 });
         (await TryMove(floor, draft, "workorder", "已發放")).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.BadRequest);
         var released = await Move(planner, draft, "workorder", "已發放");
 
@@ -229,7 +229,7 @@ public class MesFlowTests : IDisposable
         var (w, _) = await Layout("workorder");
         async Task<JsonElement> Wo(string name, string due, bool release)
         {
-            var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = name, [w["工令數量"]] = 5, [w["交期"]] = due, [w["末道工序序號"]] = 1 });
+            var draft = await Create(planner, "workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = name, [w["工令數量"]] = 5, [w["交期"]] = due, [w["完工工序序號"]] = 1 });
             return release ? await Move(planner, draft, "workorder", "已發放") : draft;
         }
         await Wo("逾期傳動軸", "2026-01-05", release: true);

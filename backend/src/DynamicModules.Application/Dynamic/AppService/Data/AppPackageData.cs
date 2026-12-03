@@ -240,7 +240,13 @@ public record AppReportSort(string Key, bool Desc);
 public record AppEvent(string Code, I18nText Name, bool Active, string Source, AppEventTrigger Trigger, JsonElement? When, List<AppEffect> Effects)
 {
     public List<AppEffect> Effects { get; init; } = Effects ?? [];
+
+    /// <summary>補連動（格式 17，s2e §4.14）：只在整合事件；States 是來源模組的狀態代號。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppCatchUp? CatchUp { get; init; }
 }
+
+public record AppCatchUp([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? States = null);
 
 /// <summary>From、To 是來源模組狀態機的狀態（選項代號）；Watch 是來源模組的限定欄位名。</summary>
 public record AppEventTrigger(string On, List<string>? From, string? To, List<string>? Watch);
@@ -250,7 +256,8 @@ public record AppEventTrigger(string On, List<string>? From, string? To, List<st
 /// 自訂效果（kind = custom）的參數是外掛專屬的，不轉成代號，所以套件不收。
 /// </summary>
 public record AppEffect(string Code, string Kind, string? Target, string? Each, string? Via, List<AppEventSet>? Set, string? OfEvent, string? OfEffect,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<AppEachWhere>? EachWhere = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<AppEachWhere>? EachWhere = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OfRecord = null)
 {
     public List<AppEventSet> Set { get; init; } = Set ?? [];
 }
@@ -258,8 +265,12 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
 /// <summary>To 是目標模組的限定欄位名；From／Formula／Const 三擇一。公式裡的 {欄位} 寫成 {&lt;模組代號&gt;.&lt;欄位代號&gt;}。</summary>
 public record AppEventSet(string To, AppEventFrom? From, AppEventFormula? Formula, JsonElement? Const, bool AllowHiddenSource = false);
 
-/// <summary>Field 寫 <c>$row</c> 時值是目前列的記錄 Id（格式 17，s2e §4.10）。</summary>
-public record AppEventFrom(string Side, string Field);
+/// <summary>
+/// Field 寫 <c>$row</c> 時值是目前列的記錄 Id（格式 17，s2e §4.10）。Via（格式 17，§4.11）：side header 時經來源上的參照欄位讀一層，
+/// Field 是參照目標模組的欄位。
+/// </summary>
+public record AppEventFrom(string Side, string Field,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Via = null);
 
 /// <summary>逐列條件（格式 17，s2e §4.10）：Via、Field 是限定欄位名（夥伴寫夥伴符號），In 是選項代號，OnEmpty 是 skip（預設）或 fail。</summary>
 public record AppEachWhere(string? Via, string Field, List<string> In,

@@ -126,8 +126,18 @@ public class IntegrationGuardStage(
 
                 if (e.Effects.Any(x => x.Kind == "reverse"))
                 {
-                    var linked = await facts.ListBySourceAsync(entry.RecordId, ct);
-                    if (linked.Any(f => e.Effects.Any(x => x.Kind == "reverse" && x.OfEvent == f.EventKey))) reverse = true;
+                    // 有 ofRecord（s2e §4.6）的沖銷查沖銷對象 R1（寫入後值）的事實，不查這筆記錄自己；R1 沒連動過就不算反向項目
+                    foreach (var fx in e.Effects.Where(x => x.Kind == "reverse"))
+                    {
+                        var of = entry.RecordId;
+                        if (fx.OfRecord is { } ofRecord)
+                        {
+                            if (Field(ofRecord) is not { } ofField || EventService.EffectApplier.ReferenceId(after.GetValueOrDefault($"f_{ofField}")) is not { } original)
+                                continue;
+                            of = original;
+                        }
+                        if ((await facts.ListBySourceAsync(of, ct)).Any(f => f.EventKey == fx.OfEvent)) reverse = true;
+                    }
                 }
                 else forward = true;
             }

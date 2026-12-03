@@ -65,7 +65,7 @@ public static partial class AppEffectsCodec
                     errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, fx.Code));
             var set = (fx.Set ?? []).Select(s => new AppEventSet(
                 Field(s.To),
-                s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId)) : null,
+                s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null,
                 s.Formula is { } fo ? new AppEventFormula(fo.Side, IdReference().Replace(fo.Expr ?? "", m => $"{{{Field(long.Parse(m.Groups[1].Value))}}}")) : null,
                 s.Const is { } c ? AppReportCodec.ExportValue(c, s.To, n) : null,
                 s.AllowHiddenSource)).ToList();
@@ -74,10 +74,13 @@ public static partial class AppEffectsCodec
                 w.OnEmpty)).ToList();
             effects.Add(new AppEffect(fx.Code, fx.Kind, fx.TargetModuleKey is null ? null : Module(fx.TargetModuleKey),
                 string.IsNullOrEmpty(fx.Each) ? null : Module(fx.Each), fx.Via is { } via ? Field(via) : null, set, fx.OfEvent, fx.OfEffect,
-                eachWhere));
+                eachWhere, fx.OfRecordFieldId is { } ofRecord ? Field(ofRecord) : null));
         }
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
-            d.When is { } when ? ExportCondition(when, n, errors) : null, effects);
+            d.When is { } when ? ExportCondition(when, n, errors) : null, effects)
+        {
+            CatchUp = d.CatchUp is { } cu ? new AppCatchUp(cu.States?.Select(s => State(s)!).ToList()) : null
+        };
         return (errors.Count == 0 ? package : null, errors);
     }
 
@@ -196,15 +199,20 @@ public static partial class AppEffectsCodec
                     if (OptionModule(s.To, l) is { } module) CheckOptions(constant, module, l, errors);
                 }
                 return new EventSet(to,
-                    s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true) : new EventFrom(f.Side, Field(f.Field)) : null,
+                    s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
+                        : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null,
                     s.Formula is { } fo ? new EventFormula(fo.Side, NameReference().Replace(fo.Expr ?? "", m => $"{{{Field(m.Groups[1].Value)}}}")) : null,
                     s.Const is { } c ? AppReportCodec.ConvertValue(c, OptionModule(s.To, l), l.OptionId) : null,
                     s.AllowHiddenSource);
             }).ToList(),
             fx.OfEvent, fx.OfEffect, null, null,
             fx.EachWhere?.Select(w => new EventEachWhere(w.Via is null ? null : Field(w.Via), Field(w.Field),
-                (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty)).ToList())).ToList();
-        var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects);
+                (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty)).ToList(),
+            fx.OfRecord is null ? null : Field(fx.OfRecord))).ToList();
+        var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects)
+        {
+            CatchUp = e.CatchUp is { } cu ? new EventCatchUp(cu.States?.Select(s => State(s) ?? 0).ToList()) : null
+        };
         // 逐列條件的選項：<條件欄位所屬模組>.<選項代號>（夥伴、主檔符號含前綴，同轉換明細條件）
         long EachWhereOption(AppEachWhere w, string code)
         {

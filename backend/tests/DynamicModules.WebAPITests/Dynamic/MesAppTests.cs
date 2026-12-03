@@ -110,7 +110,7 @@ public class MesAppTests : IDisposable
     private async Task<JsonElement> ReleasedWorkOrder(int qty = 100, int finalSeq = 3)
     {
         var (w, _) = await Layout("workorder");
-        var draft = await Create("workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["末道工序序號"]] = finalSeq });
+        var draft = await Create("workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["完工工序序號"]] = finalSeq });
         return await Move(draft, "workorder", "已發放");
     }
 
@@ -244,14 +244,14 @@ public class MesAppTests : IDisposable
         var (w, _) = await Layout("workorder");
         var draft = await Create("workorder", new() { [w["品項"]] = await WoItem(), [w["品名"]] = "底板", [w["工令數量"]] = 10 });
         (await TryMove(draft, "workorder", "已發放")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var released = await Move(draft, "workorder", "已發放", new() { [w["末道工序序號"]] = 4 });
+        var released = await Move(draft, "workorder", "已發放", new() { [w["完工工序序號"]] = 4 });
         var change = await _admin.PutAsJsonAsync($"{Base}/records/{Id(released)}", new
         {
-            values = new Dictionary<string, object?> { [w["末道工序序號"]] = 5 },
+            values = new Dictionary<string, object?> { [w["完工工序序號"]] = 5 },
             rowVersion = (await Get(released)).GetProperty("rowVersion").GetString()
         });
         change.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.BadRequest);
-        (await Num(released, "workorder", "末道工序序號")).Should().Be(4);   // 唯讀規則：變更不生效
+        (await Num(released, "workorder", "完工工序序號")).Should().Be(4);   // 唯讀規則：變更不生效
     }
 
     // ---- 完工、短交、暫停 ----

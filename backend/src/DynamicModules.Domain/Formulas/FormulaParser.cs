@@ -104,7 +104,7 @@ public static class FormulaParser
         {
             var result = ParseComparison();
             if (Cur.Kind != Tk.End) throw Syntax();
-            if (result.Type == FormulaValueType.Boolean) throw new ParseException("比較只能用在 IF 裡");
+            RequireNotBoolean(result);
             return (result.Node, result.Type);
         }
 
@@ -132,7 +132,8 @@ public static class FormulaParser
                 var op = Cur.Text;
                 _pos++;
                 var right = ParseAdditive();
-                RequireNotBoolean(left.Type);
+                RequireNotBoolean(left);
+                RequireNotBoolean(right);
                 if (left.Type != right.Type) throw new ParseException("比較的兩邊型別必須相同");
                 left = (new CompareNode(op, left.Node, right.Node), FormulaValueType.Boolean);
             }
@@ -167,8 +168,8 @@ public static class FormulaParser
         private static (FormulaNode, FormulaValueType) Arithmetic(
             char op, (FormulaNode Node, FormulaValueType Type) l, (FormulaNode Node, FormulaValueType Type) r)
         {
-            RequireNotBoolean(l.Type);
-            RequireNotBoolean(r.Type);
+            RequireNotBoolean(l);
+            RequireNotBoolean(r);
             if (l.Type == FormulaValueType.Date || r.Type == FormulaValueType.Date)
                 throw new ParseException("日期不能直接加減，請用 DATEADD");
             return (new BinaryNode(op, l.Node, r.Node), FormulaValueType.Number);
@@ -181,7 +182,7 @@ public static class FormulaParser
             _pos++;
             var operand = ParseUnary();
             _depth--;
-            RequireNotBoolean(operand.Type);
+            RequireNotBoolean(operand);
             if (operand.Type == FormulaValueType.Date) throw new ParseException("日期不能直接加減，請用 DATEADD");
             return (new NegateNode(operand.Node), FormulaValueType.Number);
         }
@@ -245,43 +246,46 @@ public static class FormulaParser
                 case "TODAY":
                     return (new TodayNode(), FormulaValueType.Date);
                 case "ROUND":
-                    RequireNumber(args[0].Type, name);
+                    RequireNumber(args[0], name);
                     if (args[1].Node is not NumberNode { Value: var d } || d != decimal.Truncate(d) || d < 0 || d > 6)
                         throw new ParseException("ROUND 的位數必須是 0 到 6 的整數");
                     return (new RoundNode(args[0].Node, (int)d), FormulaValueType.Number);
                 case "DATEDIFF":
-                    RequireDate(args[0].Type, name);
-                    RequireDate(args[1].Type, name);
+                    RequireDate(args[0], name);
+                    RequireDate(args[1], name);
                     return (new DateDiffNode(args[0].Node, args[1].Node), FormulaValueType.Number);
                 case "DATEADD":
-                    RequireDate(args[0].Type, name);
-                    RequireNumber(args[1].Type, name);
+                    RequireDate(args[0], name);
+                    RequireNumber(args[1], name);
                     return (new DateAddNode(args[0].Node, args[1].Node), FormulaValueType.Date);
                 default: // IF
                     if (args[0].Type != FormulaValueType.Boolean)
-                        throw new ParseException("IF 的第一個參數必須是比較");
-                    RequireNotBoolean(args[1].Type);
-                    RequireNotBoolean(args[2].Type);
+                        throw new ParseException("IF 的第一個參數必須是比較或布林欄位");
+                    RequireNotBoolean(args[1]);
+                    RequireNotBoolean(args[2]);
                     if (args[1].Type != args[2].Type) throw new ParseException("IF 兩個結果的型別必須相同");
                     return (new IfNode(args[0].Node, args[1].Node, args[2].Node), args[1].Type);
             }
         }
 
-        private static void RequireNotBoolean(FormulaValueType t)
+        /// <summary>布林只能是 IF 的條件：比較的結果，或直接引用布林欄位（s2e §4.11）。</summary>
+        private static void RequireNotBoolean((FormulaNode Node, FormulaValueType Type) x)
         {
-            if (t == FormulaValueType.Boolean) throw new ParseException("比較只能用在 IF 裡");
+            if (x.Type != FormulaValueType.Boolean) return;
+            if (x.Node is FieldRefNode r) throw new ParseException($"布林欄位 {r.FieldId} 只能當 IF 的條件");
+            throw new ParseException("比較只能用在 IF 裡");
         }
 
-        private static void RequireNumber(FormulaValueType t, string fn)
+        private static void RequireNumber((FormulaNode Node, FormulaValueType Type) x, string fn)
         {
-            RequireNotBoolean(t);
-            if (t != FormulaValueType.Number) throw new ParseException($"{fn} 的參數必須是數字");
+            RequireNotBoolean(x);
+            if (x.Type != FormulaValueType.Number) throw new ParseException($"{fn} 的參數必須是數字");
         }
 
-        private static void RequireDate(FormulaValueType t, string fn)
+        private static void RequireDate((FormulaNode Node, FormulaValueType Type) x, string fn)
         {
-            RequireNotBoolean(t);
-            if (t != FormulaValueType.Date) throw new ParseException($"{fn} 的參數必須是日期");
+            RequireNotBoolean(x);
+            if (x.Type != FormulaValueType.Date) throw new ParseException($"{fn} 的參數必須是日期");
         }
     }
 }
@@ -293,6 +297,7 @@ internal static class FormulaFieldTypes
     {
         FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent => FormulaValueType.Number,
         FieldType.Date => FormulaValueType.Date,
+        FieldType.Boolean => FormulaValueType.Boolean,   // 只能當 IF 的條件（s2e §4.11），解析時檢查位置
         FieldType.Formula or FieldType.Rollup => f.Config.ResultType switch
         {
             "number" or "currency" => FormulaValueType.Number,

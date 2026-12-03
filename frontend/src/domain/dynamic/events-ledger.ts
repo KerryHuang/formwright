@@ -17,7 +17,11 @@ export interface EventTrigger {
 export interface EventSetItem {
   /** Target field Id. */
   to: number;
-  from?: { side: 'header' | 'line'; fieldId: number };
+  /**
+   * row（積木包的 `$row`）：值是目前明細列的 Id；viaFieldId：經來源上的參照欄位讀一層（s2e §4.10、§4.11）。
+   * 兩者由積木包定義，編輯器不提供設定，只原樣送回。
+   */
+  from?: { side: 'header' | 'line'; fieldId: number; row?: boolean; viaFieldId?: number };
   formula?: { side: 'header' | 'line'; expr: string };
   /** A value, `opt_<id>` for a dropdown, or "today" for a date. */
   const?: unknown;
@@ -36,6 +40,10 @@ export interface EventEffect {
   /** reverse */
   ofEvent?: string;
   ofEffect?: string;
+  /** reverse：改沖這個參照欄位所指原記錄的連動（積木包定義，編輯器原樣送回，s2e §4.6）。 */
+  ofRecordFieldId?: number;
+  /** create＋each：逐列條件（積木包定義，編輯器原樣送回，s2e §4.10）。 */
+  eachWhere?: unknown[];
   /** custom (API only) */
   handler?: string;
   args?: unknown;
@@ -45,6 +53,8 @@ export interface EventDefinition {
   trigger: EventTrigger;
   when?: ConditionNode;
   effects: EventEffect[];
+  /** 補連動（s2e §4.14）：積木包定義，設計器原樣送回。states 是選項 Id。 */
+  catchUp?: { states?: number[] };
 }
 
 export interface ModuleEvent {

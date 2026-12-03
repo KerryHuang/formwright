@@ -42,7 +42,7 @@ public class ProductionPackageTests : IDisposable
     {
         var w = await _rig.KeysAsync(R.Workorder);
         return await TryCreate(R.Workorder,
-            new() { [w["品項"]] = await ItemAsync(Admin, "傳動軸"), [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["末道工序序號"]] = 1 },
+            new() { [w["品項"]] = await ItemAsync(Admin, "傳動軸"), [w["品名"]] = "傳動軸", [w["工令數量"]] = qty, [w["完工工序序號"]] = 1 },
             new() { [WoOp] = ops.Select(v => (object)new { values = v }).ToArray() });
     }
 
