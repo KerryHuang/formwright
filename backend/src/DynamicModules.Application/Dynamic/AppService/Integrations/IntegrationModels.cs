@@ -52,6 +52,13 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     public static IntegrationItems Parse(string? json) =>
         string.IsNullOrWhiteSpace(json) ? Empty : JsonSerializer.Deserialize<IntegrationItems>(json, Options) ?? Empty;
 
+    /// <summary>讀不出來（JSON 損壞）時回 null，呼叫端 fail closed。</summary>
+    public static IntegrationItems? TryParse(string? json)
+    {
+        try { return Parse(json); }
+        catch (JsonException) { return null; }
+    }
+
     public string ToJson() => JsonSerializer.Serialize(this, Options);
 
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -74,4 +81,11 @@ public static class IntegrationDeclarations
     public static string ToJson(IEnumerable<AppIntegrationDecl> decls) => JsonSerializer.Serialize(decls, AppJson.StrictOptions);
 
     public static AppIntegrationDecl? Find(App app, string code) => Parse(app.IntegrationsJson).FirstOrDefault(d => d.Code == code);
+
+    /// <summary>宣告讀不出來（JSON 損壞）時 Corrupt 為 true、Decl 為 null。</summary>
+    public static (AppIntegrationDecl? Decl, bool Corrupt) TryFind(App app, string code)
+    {
+        try { return (Find(app, code), false); }
+        catch (JsonException) { return (null, true); }
+    }
 }

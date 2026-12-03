@@ -196,6 +196,28 @@ public class PartnerUninstallTests : PartnerEventTestKit
         Integration(P.FromY).Status.Should().Be(IntegrationStatus.Waiting);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CorruptDeclaration_ReportsCorrupt_NotHistory(bool declarations)   // 代做 #6：宣告讀不到時明確說「宣告損壞」，不冒充已有資料
+    {
+        await SetupAsync(withZ: false);
+        await CloseAsync(P.Y);
+        Db(db =>
+        {
+            if (declarations) db.Set<App>().Single(a => a.Key == P.X).IntegrationsJson = "{ broken";
+            else db.Set<AppIntegration>().Single(x => x.Code == P.FromY).ItemsJson = "{ broken";
+            return 0;
+        });
+        var preview = (await DeleteCheckAsync(P.Y)).ToString();
+        preview.Should().Contain("宣告損壞").And.NotContain("已有資料");
+        var res = await DeleteAppAsync(P.Y);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("integrationHistory").And.Contain("「擁有者（測試）」的整合「fromY」宣告損壞");
+        Integration(P.FromY).Installed.Should().BeTrue();
+    }
+
     [Fact]
     public async Task ApprovalFlowReferencingIntegrationField_BlocksUninstall()   // 修正輪 1 必修 3：卸除沿用完整欄位規劃
     {

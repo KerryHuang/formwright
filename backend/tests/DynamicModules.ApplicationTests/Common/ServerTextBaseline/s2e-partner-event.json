@@ -70,5 +70,11 @@
     "en-US": "No automation that can be caught up was found",
     "th": "ไม่พบการทำงานอัตโนมัติที่เชื่อมโยงย้อนหลังได้",
     "vi": "Không tìm thấy tự động hóa có thể liên kết bổ sung"
+  },
+  "IntegrationCorrupt": {
+    "zh-TW": "「{0}」的整合「{1}」宣告損壞，無法判斷能不能卸除，不能刪除；只能關閉",
+    "en-US": "The declaration of integration \"{1}\" of \"{0}\" is damaged, so it cannot be told whether it can be removed; it cannot be deleted, only closed",
+    "th": "การประกาศของการเชื่อมโยง \"{1}\" ของ \"{0}\" เสียหาย จึงตัดสินไม่ได้ว่าถอดออกได้หรือไม่ ลบไม่ได้ ทำได้เพียงปิด",
+    "vi": "Khai báo của tích hợp \"{1}\" của \"{0}\" bị hỏng nên không xác định được có gỡ được không; không thể xóa, chỉ có thể đóng"
   }
 }

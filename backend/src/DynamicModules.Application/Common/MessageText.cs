@@ -64,7 +64,7 @@ public static class MessageText
         IntegrationAutoTransitionConflict = nameof(IntegrationAutoTransitionConflict), EventTriggeredByAutoTransition = nameof(EventTriggeredByAutoTransition),
         WorkflowAutoTransitionShape = nameof(WorkflowAutoTransitionShape), OptionUsedByTraceTotal = nameof(OptionUsedByTraceTotal),
         // s2e-b2：夥伴觸發事件的逐列條件、補連動、整合卸除
-        EventEachValueMissing = nameof(EventEachValueMissing), EventEachValueField = nameof(EventEachValueField), CatchUpNotAllowed = nameof(CatchUpNotAllowed), CatchUpReasonInactive = nameof(CatchUpReasonInactive), CatchUpReasonDone = nameof(CatchUpReasonDone), CatchUpReasonState = nameof(CatchUpReasonState), CatchUpReasonReversed = nameof(CatchUpReasonReversed), CatchUpReasonWhen = nameof(CatchUpReasonWhen), CatchUpEventNotFound = nameof(CatchUpEventNotFound), IntegrationHistory = nameof(IntegrationHistory), IntegrationHistoryField = nameof(IntegrationHistoryField), IntegrationHistoryEvent = nameof(IntegrationHistoryEvent),
+        EventEachValueMissing = nameof(EventEachValueMissing), EventEachValueField = nameof(EventEachValueField), CatchUpNotAllowed = nameof(CatchUpNotAllowed), CatchUpReasonInactive = nameof(CatchUpReasonInactive), CatchUpReasonDone = nameof(CatchUpReasonDone), CatchUpReasonState = nameof(CatchUpReasonState), CatchUpReasonReversed = nameof(CatchUpReasonReversed), CatchUpReasonWhen = nameof(CatchUpReasonWhen), CatchUpEventNotFound = nameof(CatchUpEventNotFound), IntegrationHistory = nameof(IntegrationHistory), IntegrationCorrupt = nameof(IntegrationCorrupt), IntegrationHistoryField = nameof(IntegrationHistoryField), IntegrationHistoryEvent = nameof(IntegrationHistoryEvent),
         // 轉換數量上限重驗（pb1 D-02、D-08）
         ConversionBelowConverted = nameof(ConversionBelowConverted), ConversionOverSource = nameof(ConversionOverSource),
         ConversionOverSourceHidden = nameof(ConversionOverSourceHidden),
@@ -820,6 +820,8 @@ public static class MessageText
             "ไม่พบการทำงานอัตโนมัติที่เชื่อมโยงย้อนหลังได้", "Không tìm thấy tự động hóa có thể liên kết bổ sung"),
         [IntegrationHistory] = ("「{0}」的整合「{1}」已有資料（{2}），不能刪除；只能關閉", "Integration \"{1}\" of \"{0}\" already has data ({2}); it cannot be deleted, only closed",
             "การเชื่อมโยง \"{1}\" ของ \"{0}\" มีข้อมูลแล้ว ({2}) จึงลบไม่ได้ ทำได้เพียงปิด", "Tích hợp \"{1}\" của \"{0}\" đã có dữ liệu ({2}), không thể xóa, chỉ có thể đóng"),
+        [IntegrationCorrupt] = ("「{0}」的整合「{1}」宣告損壞，無法判斷能不能卸除，不能刪除；只能關閉", "The declaration of integration \"{1}\" of \"{0}\" is damaged, so it cannot be told whether it can be removed; it cannot be deleted, only closed",
+            "การประกาศของการเชื่อมโยง \"{1}\" ของ \"{0}\" เสียหาย จึงตัดสินไม่ได้ว่าถอดออกได้หรือไม่ ลบไม่ได้ ทำได้เพียงปิด", "Khai báo của tích hợp \"{1}\" của \"{0}\" bị hỏng nên không xác định được có gỡ được không; không thể xóa, chỉ có thể đóng"),
         [IntegrationHistoryField] = ("欄位「{0}」有 {1} 筆值", "field \"{0}\" has {1} values",
             "ฟิลด์ \"{0}\" มีค่า {1} รายการ", "trường \"{0}\" có {1} giá trị"),
         [IntegrationHistoryEvent] = ("自動動作「{0}」有 {1} 筆連動紀錄", "automation \"{0}\" has {1} link records",

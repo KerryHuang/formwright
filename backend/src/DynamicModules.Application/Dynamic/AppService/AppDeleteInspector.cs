@@ -59,7 +59,7 @@ public sealed class AppDeleteInspector(
         var contributions = await ContributionsAsync(bindings, masterModules, keys, ct);
         // 整合登記的轉換以 id 認（仍登記在 conversions 裡的才算）；登記的 id 已不存在或換成別的實體就不認，照一般轉換擋（#179 審查必修 1）
         var owned = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id)
-            .Select(r => Integrations.IntegrationItems.Parse(r.ItemsJson))
+            .Select(r => Integrations.IntegrationItems.TryParse(r.ItemsJson)).OfType<Integrations.IntegrationItems>()   // 損壞的由卸除規劃列成阻擋
             .SelectMany(items => items.ConversionIds.Where(x => items.Conversions.Contains(x.Key)).Select(x => x.Value)).ToHashSet();
         // 卸除集合（s2e §4.15）：沒有歷史資料的整合一起卸除，有的列成 IntegrationHistory 阻擋
         var (uninstall, historyBlockers, linkedFields) = await uninstaller.PlanAsync(app, ct);

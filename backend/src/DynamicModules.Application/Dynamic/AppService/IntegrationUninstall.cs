@@ -34,7 +34,15 @@ public sealed class IntegrationUninstallPlanner(
         {
             var owner = appList.FirstOrDefault(a => a.Id == row.AppId);
             if (owner is null) continue;
-            var items = IntegrationItems.Parse(row.ItemsJson);
+            // 宣告或登記項目讀不出來：無法判斷掛了什麼，整個刪除擋下並明說是宣告損壞（fail closed，不冒充「已有資料」）
+            var parsed = IntegrationItems.TryParse(row.ItemsJson);
+            var (decl, corrupt) = owner.Id == app.Id ? (null, false) : IntegrationDeclarations.TryFind(owner, row.Code);
+            if (parsed is not { } items || corrupt)
+            {
+                blockers.Add(new(DeleteBlockerKind.IntegrationHistory, null, row.AppId,
+                    messages.Get(requestLocale.Current, MessageText.IntegrationCorrupt, owner.NameI18n.Resolve(requestLocale.Current), row.Code)));
+                continue;
+            }
             if (owner.Id == app.Id)
             {
                 // 擁有者被刪：它的整合事件（含來源在夥伴模組上的）一起刪，其餘照 #179 跟著模組或轉換移除
@@ -43,13 +51,12 @@ public sealed class IntegrationUninstallPlanner(
                 sets.Add(new IntegrationUninstallSet(row, [], own, [], new HashSet<long>(), []));
                 continue;
             }
-            // 宣告讀不到時無法證明它沒掛在這個積木包上：照「掛著」處理（fail closed）
-            var decl = IntegrationDeclarations.Find(owner, row.Code);
+            // 宣告裡找不到這個整合：無法證明它沒掛在這個積木包上，照「掛著」處理（fail closed）
             if (decl is not null && decl.With.All(w => w.Id != app.Key)) continue;
             if (decl is null)
             {
                 blockers.Add(new(DeleteBlockerKind.IntegrationHistory, null, row.AppId,
-                    messages.Get(requestLocale.Current, MessageText.IntegrationHistory, owner.NameI18n.Resolve(requestLocale.Current), row.Code, "?")));
+                    messages.Get(requestLocale.Current, MessageText.IntegrationCorrupt, owner.NameI18n.Resolve(requestLocale.Current), row.Code)));
                 continue;
             }
 
