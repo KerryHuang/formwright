@@ -1,8 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
 
@@ -126,14 +132,16 @@ public class OrderAmendTests : OrderWorkorderKit
     private async Task<(long Order, List<long> Lines, List<long> Workorders)> ConfirmedWithWorkordersAsync(params decimal[] qtys)
     {
         await OpenAsync();
-        var (make, _, _) = await ItemsAsync();
-        var (order, lines) = await DraftOrderAsync(qtys.Select(q => new Line(make, q)).ToArray());
+        _items = await ItemsAsync();
+        var (order, lines) = await DraftOrderAsync(qtys.Select(q => new Line(_items.Make, q)).ToArray());
         (await ConfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
         var w = await _sales.KeysAsync(R.Workorder);
         var all = Workorders();
         var wos = lines.Select(l => all.Single(x => RefId(x.Values.GetProperty(w["來源訂單明細"])) == l).Id).ToList();
         return (order, lines, wos);
     }
+
+    private (long Make, long Buy, long Service) _items;
 
     private static long RefId(JsonElement v) => v.ValueKind == JsonValueKind.Number ? v.GetInt64() : long.Parse(v.GetString()!);
 
@@ -274,5 +282,237 @@ public class OrderAmendTests : OrderWorkorderKit
         notice.Lines.Should().HaveCount(21);
         notice.Lines.Take(20).Should().OnlyContain(l => l.EndsWith("：工令數量 1 → 2"));
         notice.Lines[20].Should().Be("…共 21 筆");
+    }
+
+    // ---- 補建、整合暫停、夥伴版本不符、出貨並行（Task 10，設計 §6.2、§4.4、§4.5、§10.1）----
+
+    /// <summary>變更中的訂單加一列（值以欄位標籤指定）；回傳回應。</summary>
+    private async Task<HttpResponseMessage> AddLineAsync(long order, long item, decimal qty, string due = "2030-05-01")
+    {
+        var current = await _sales.GetAsync(order);
+        var ol = await _sales.KeysAsync(R.OrderLine);
+        return await _admin.PutAsJsonAsync($"{Base}/records/{order}", new
+        {
+            values = new Dictionary<string, object>(),
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [R.OrderLine] = [new { values = new Dictionary<string, object> { [ol["品項"]] = item, [ol["數量"]] = qty, [ol["單價"]] = 100, [ol["交期"]] = due } }]
+            },
+        });
+    }
+
+    private async Task<decimal> WoQtyAsync(long wo) => (await WoAsync(wo)).GetProperty((await _sales.KeysAsync(R.Workorder))["工令數量"]).GetDecimal();
+
+    [Fact]
+    public async Task AddedMakeLine_CreatesOneDraft_ExistingNotRecreated()   // T-F17a
+    {
+        var (order, _, wos) = await ConfirmedWithWorkordersAsync(10);
+        var make = _items.Make;
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var add = await AddLineAsync(order, make, 3, "2030-05-01");
+        add.StatusCode.Should().Be(HttpStatusCode.OK, await add.Content.ReadAsStringAsync());
+        (await ReconfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var all = Workorders();
+        all.Should().HaveCount(2);
+        var w = await _sales.KeysAsync(R.Workorder);
+        var added = all.Single(x => x.Id != wos[0]).Values;
+        added.GetProperty(w["工令數量"]).GetDecimal().Should().Be(3);
+        added.GetProperty(w["交期"]).GetString().Should().Be("2030-05-01");
+        (await WoQtyAsync(wos[0])).Should().Be(10);
+        Notices().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AddedBuyLine_NoWorkorder()   // T-F17b
+    {
+        var (order, _, _) = await ConfirmedWithWorkordersAsync(10);
+        var buy = _items.Buy;
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AddLineAsync(order, buy, 4)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReconfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        Workorders().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AddedGoodsLine_NoSupplyType_409()   // T-F17c
+    {
+        var (order, _, _) = await ConfirmedWithWorkordersAsync(10);
+        var c = await ItemAsync(_admin, "未分類零件", no: "C-1");
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AddLineAsync(order, c, 1)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await ReconfirmAsync(order);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await CodeAsync(res)).Should().Be("EventEachValueMissing");
+        (await OrderStateAsync(order)).Should().Be(await StatusValueAsync("變更中"));
+        Workorders().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ProductionSuspended_ReconfirmNoAdjustNoCreate_CatchUpCreatesOnly()   // T-F19
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
+        var make = _items.Make;
+        await _sales.CloseAsync("production");
+        _sales.IntegrationStatusOf("production", "fromSales").Should().Be(IntegrationStatus.Suspended);
+
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditLinesAsync(order, Qty(lines[0], 12))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AddLineAsync(order, make, 3)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var reconfirm = await ReconfirmAsync(order);
+        reconfirm.StatusCode.Should().Be(HttpStatusCode.OK, await reconfirm.Content.ReadAsStringAsync());
+        Workorders().Should().ContainSingle();
+        (await WoQtyAsync(wos[0])).Should().Be(10);
+
+        (await _admin.PostAsync($"{R.Apps}/production/reopen", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var catchUp = await _admin.PostAsJsonAsync($"{Base}/records/{order}/catch-up", new { @event = Event });
+        catchUp.StatusCode.Should().Be(HttpStatusCode.OK, await catchUp.Content.ReadAsStringAsync());
+        Workorders().Should().HaveCount(2);
+        (await WoQtyAsync(wos[0])).Should().Be(10, "補連動只補建，不調和既有工令");
+    }
+
+    [Fact]
+    public async Task SalesWithoutChanging_ProductionBlocked()   // T-F20
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"dm-nochanging-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            foreach (var file in Directory.GetFiles(AppCatalog.DefaultDirectory, "*.app.json"))
+                File.Copy(file, Path.Combine(dir, Path.GetFileName(file)));
+            var path = Path.Combine(dir, "sales.app.json");
+            var p = JsonNode.Parse(File.ReadAllText(path))!;
+            var order = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!;
+            var transitions = order["transitions"]!.AsArray();
+            foreach (var t in transitions.Where(t => (string?)t!["from"] == "changing" || (string?)t!["to"] == "changing").ToList()) transitions.Remove(t);
+            var states = order["states"]!.AsArray();
+            states.Remove(states.Single(x => (string?)x!["option"] == "changing"));
+            var status = p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "order")!["blocks"]!.AsArray()
+                .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "status")!["options"]!.AsArray();
+            status.Remove(status.Single(o => (string?)o!["code"] == "changing"));
+            File.WriteAllText(path, p.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            var catalog = AppCatalog.Load(dir);
+
+            using var app = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
+            var rig = new R(app);
+            await rig.OpenAsync("sales");
+            await rig.OpenAsync("production");
+            rig.IntegrationStatusOf("production", "fromSales").Should().Be(IntegrationStatus.Blocked);
+            var reason = rig.Db(db =>
+            {
+                var appId = db.Set<App>().AsNoTracking().Single(a => a.Key == "production").Id;
+                return db.Set<AppIntegration>().AsNoTracking().Single(x => x.AppId == appId && x.Code == "fromSales").Reason;
+            });
+            reason.Should().Contain("changing");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    // ---- 庫存（出貨並行、變更中不能轉出貨）----
+
+    private sealed record Stock(InventoryRig Rig, long Main, long Item);
+
+    /// <summary>開銷售、生產、庫存；外購品項 A-100 主倉期初 10。</summary>
+    private async Task<Stock> OpenWithInventoryAsync()
+    {
+        await OpenAsync();
+        var rig = await InventoryRig.OpenAsync(_admin, purchase: false);
+        var main = await rig.WarehouseAsync("WH-A", "主倉");
+        var a100 = await ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "盒", supply: "外購");
+        await rig.OpeningAsync(main, a100, 10);
+        return new Stock(rig, main, a100);
+    }
+
+    private async Task<HttpResponseMessage> ConvertAsync(Stock s, long order, long line, decimal qty) =>
+        await _admin.PostAsJsonAsync(R.ConvertUrl(order, "inv-order-to-shipment"), new
+        {
+            values = new Dictionary<string, object> { [(await s.Rig.F("shipment"))["出庫倉"]] = s.Main },
+            lines = new[] { new { sourceLineId = line, quantity = qty } }
+        });
+
+    private async Task<decimal> LineValueAsync(long order, long line, string label)
+    {
+        var key = (await _sales.KeysAsync(R.OrderLine))[label];
+        var row = (await _sales.GetAsync(order)).GetProperty("details").GetProperty(R.OrderLine).EnumerateArray().Single(r => R.Id(r) == line);
+        return row.GetProperty("values").TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : 0;
+    }
+
+    [Fact]
+    public async Task Amending_ShipmentPostedMeanwhile_DeliveredWrites_LowerBoundRises()   // Review Focus 2
+    {
+        var s = await OpenWithInventoryAsync();
+        var (order, lines) = await DraftOrderAsync(new Line(s.Item, 5));
+        (await ConfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var shipment = await s.Rig.GetAsync(R.Id(await R.OkAsync(await ConvertAsync(s, order, lines[0], 2))));
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await s.Rig.TransitionOk(_admin, shipment, "shipment", "已出貨");
+        (await LineValueAsync(order, lines[0], "已出貨量")).Should().Be(2);
+        (await OrderStateAsync(order)).Should().Be(await StatusValueAsync("變更中"));
+
+        var below = await EditLinesAsync(order, Qty(lines[0], 1));
+        below.StatusCode.Should().Be(HttpStatusCode.Conflict, await below.Content.ReadAsStringAsync());
+        (await EditLinesAsync(order, Qty(lines[0], 2))).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Amending_CannotConvertToShipment()
+    {
+        var s = await OpenWithInventoryAsync();
+        var (order, lines) = await DraftOrderAsync(new Line(s.Item, 5));
+        (await ConfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await ConvertAsync(s, order, lines[0], 2);
+        res.IsSuccessStatusCode.Should().BeFalse(await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task BuiltIn_Amending_LineWithWorkorder_ChangeItem_409()   // T-F9a 內建版
+    {
+        var (order, lines, wos) = await ConfirmedWithWorkordersAsync(10);
+        var buy = _items.Buy;
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var blocked = await EditLinesAsync(order, (lines[0], new() { ["品項"] = buy }));
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, await blocked.Content.ReadAsStringAsync());
+        (await CodeAsync(blocked)).Should().Be("TracedLineFieldLocked");
+
+        await _sales.MoveAsync(wos[0], R.Workorder, "狀態", "已取消");
+        var ok = await EditLinesAsync(order, (lines[0], new() { ["品項"] = buy }));
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Amending_CancelWithWorkorder_Blocked_AmendmentStaysOpen()   // Review Focus 4 後半
+    {
+        var (order, _, _) = await ConfirmedWithWorkordersAsync(10);
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var o = await _sales.KeysAsync(R.Order);
+        var res = await _sales.PutAsync(_admin, order, new Dictionary<string, object?>
+        {
+            [o["狀態"]] = await StatusValueAsync("已取消"), [o["取消原因"]] = "客戶撤單",
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await OrderStateAsync(order)).Should().Be(await StatusValueAsync("變更中"));
+        _sales.Db(db => db.Set<RecordAmendment>().Single(a => a.RecordId == order).ClosedTime).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReconfirmToConfirmed_AutoTransitionToShipped()   // 設計 §4.5 第 4 條
+    {
+        await OpenAsync();
+        var (order, lines) = await DraftOrderAsync(new Line(null, 2, "驅動軸"));
+        (await ConfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditLinesAsync(order, (lines[0], new() { ["已出貨量"] = 2 }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await OrderStateAsync(order)).Should().Be(await StatusValueAsync("已出貨"));
+
+        (await EnterChangingAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await ReconfirmAsync(order);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await OrderStateAsync(order)).Should().Be(await StatusValueAsync("已出貨"), "再確認後自動轉移照常評估");
     }
 }
