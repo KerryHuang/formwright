@@ -204,7 +204,6 @@ watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), (
 // After an approval the server locks these fields (and the detail rows); the status field is never on the list, so unlocking transitions stay possible.
 const approvalLockedKeys = computed(() => new Set(props.mode === 'edit' ? props.record?.approvalLock?.fieldKeys ?? [] : []));
 const detailRowsLocked = computed(() => props.mode === 'edit' && !!props.record?.approvalLock?.detailRowsLocked);
-// 已記帳（非唯讀狀態）：改狀態才變必填的欄位（例如取消原因）跟著狀態一起開放，與後端事實鎖同一判斷
 // 已記帳記錄改狀態（s2e §4.13，代做 #8 主控裁決）：與後端 EventFactLock.RequiredByStatusChange 同一份判斷——
 // 以「保存值＋新狀態」投影求值（不看表單即時值；保存值含伺服器算好的公式，所以不略過計算欄位條件），
 // 只放行因這次改狀態才變必填、且保存值為空的欄位
@@ -227,7 +226,8 @@ const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hidde
 const visibleBlocks = computed(() => props.schema.blocks.filter((b) => b.fields.some((f) => !hiddenField(f))));
 const readOnlyForm = computed(() => ruleState.value.readOnlyAll);
 /** 已記帳的單據仍可手記履約欄位的列（s2e §4.13）：明細只開這些格子，存檔鈕照常可按。 */
-const manualTraceOpen = computed(() => frozen.value && !detailRowsLocked.value
+// 已記帳的表頭只開可手記的履約格子（s2e §4.13）；唯讀狀態時既有守衛先擋，例外不適用（第 4 點）
+const manualTraceOpen = computed(() => frozen.value && !detailRowsLocked.value && !isReadOnlyState(workflow.value, storedStatus.value)
   && Object.values(detailRows.value).some((rows) => rows.some((r) => !r.deleted && !!r.manualTraceFields?.length)));
 const canSave = computed(() => !readOnlyForm.value && (!workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value));
 defineExpose({ uidAt, canSave });

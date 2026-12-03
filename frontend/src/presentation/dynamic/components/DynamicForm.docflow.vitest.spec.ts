@@ -147,6 +147,19 @@ describe('DynamicForm workflow', () => {
     expect(fieldProps(w, 'f_6').readonly).toBe(true);
   });
 
+  it('已記帳：可手記的履約格子只在非唯讀狀態開放（唯讀狀態不開、也不能存）', async () => {
+    const qty = text(21, '已出貨量');
+    const details = [{ moduleKey: 'm-line', name: { 'zh-TW': '明細' }, parentFieldId: 20, parentFieldKey: 'f_20', titleFieldKey: null, fields: [qty], rules: [] }];
+    const lines = { 'm-line': [{ ...record('opt_11'), id: 71, moduleKey: 'm-line', values: { f_21: '1' }, manualTraceFields: ['f_21'] }] };
+    const open = mountForm({ schema: schema({ workflow, details }), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true, details: lines } });
+    await flushPromises();
+    expect((open.vm as unknown as { canSave: boolean }).canSave).toBe(true);
+    // opt_13 唯讀、沒有轉出：表頭在唯讀狀態時例外不適用（§4.13 第 4 點）
+    const locked = mountForm({ schema: schema({ workflow, details }), mode: 'edit', record: { ...record('opt_13'), frozenByEffects: true, details: lines } });
+    await flushPromises();
+    expect((locked.vm as unknown as { canSave: boolean }).canSave).toBe(false);
+  });
+
   it('a posted record without a state machine has nothing to save', async () => {
     const w = mountForm({ mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
     await flushPromises();
