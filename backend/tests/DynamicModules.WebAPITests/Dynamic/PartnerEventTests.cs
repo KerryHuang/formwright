@@ -328,4 +328,15 @@ public class PartnerEventTests : PartnerEventTestKit
         fx["eachWhere"] = JsonNode.Parse("[]");
         (await Admin.PutAsJsonAsync($"{Base}/events/{P.Make}", ev)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
+
+    [Fact]
+    public async Task EventList_MarksIntegrationOwner()   // §4.10「由「生產」的整合建立」
+    {
+        await SetupAsync(withZ: false);
+        var all = JsonNode.Parse(await Admin.GetStringAsync($"{Base}/events"))!.AsArray();
+        var make = all.Single(e => e!["key"]!.GetValue<string>() == P.Make)!;
+        make["integrationApp"]?["zh-TW"]?.GetValue<string>().Should().Be("擁有者（測試）");
+        make["integrationApp"].Should().NotBeNull();
+        all.Where(e => e!["key"]!.GetValue<string>() != P.Make).All(e => e!["integrationApp"] == null).Should().BeTrue("一般事件不標");
+    }
 }

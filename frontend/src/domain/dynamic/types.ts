@@ -290,6 +290,8 @@ export interface DynamicRecord {
   rowVersion: string;
   /** Already posted by an event: only the status field may change, and it cannot be deleted. */
   frozenByEffects?: boolean;
+  /** 這筆記錄目前可補、而且呼叫者有權補的整合事件（s2e §4.14）。 */
+  catchUp?: { event: string; name: I18nText }[] | null;
   /** 凍結的貢獻欄位，依欄位 key。 */
   lockedBy?: Record<string, FieldLock>;
   /** Detail rows by child module key; present on GET record of a header. */
@@ -341,7 +343,7 @@ export interface AutoTransitionRule {
 
 export interface RecordHistoryEntry {
   id: number;
-  operation: 'create' | 'update' | 'delete';
+  operation: 'create' | 'update' | 'delete' | 'note';
   fieldKey?: string;
   fieldLabel?: I18nText;
   oldText?: string;

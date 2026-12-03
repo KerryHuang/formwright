@@ -125,7 +125,7 @@ internal static class ApiTestKit
     /// 內建 CRM、進銷存、MES 的單據都選這裡的品項。
     /// </summary>
     public static async Task<long> ItemAsync(HttpClient c, string name, string? no = null, decimal? price = null, decimal? cost = null,
-        string? unit = null, string type = "實物", long? style = null)
+        string? unit = null, string type = "實物", long? style = null, string? supply = null)
     {
         var module = await JsonOf(await c.GetAsync($"{Base}/modules/{ItemModule}"));
         var fields = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
@@ -141,6 +141,10 @@ internal static class ApiTestKit
         if (cost is { } k) values[Key("進價")] = k;
         if (unit is not null) values[Key("單位")] = unit;
         if (style is { } s) values[Key("所屬款式")] = s;
+        // 供應方式（自製／外購）：生產開著時，實物品項沒填會讓含它的訂單確認被擋（s2e §4.10）
+        if (supply is not null)
+            values[Key("供應方式")] = Field("供應方式").GetProperty("options").EnumerateArray()
+                .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == supply).GetProperty("value").GetString()!;
         var res = await c.PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", new { values });
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException($"建立品項失敗 {(int)res.StatusCode}：{await res.Content.ReadAsStringAsync()}");

@@ -42,6 +42,18 @@ public sealed class DemoPlan(DateOnly today, Random random, IReadOnlyDictionary<
         return record;
     }
 
+    /// <summary>
+    /// 接手系統建立的記錄（例：訂單確認時由事件建出的工令）：find 找到並（可選）更新它，回應回填到回傳的 DemoRecord，
+    /// 後面的步驟與其他情境照 Create 的記錄使用。
+    /// </summary>
+    public DemoRecord Adopt(string moduleCode, DateTime at, string userId, string label, Func<DemoContext, CancellationToken, Task<ServiceResult>> find)
+    {
+        var record = new DemoRecord(moduleCode, DateOnly.FromDateTime(at));
+        if (Add(at, userId, label, async (ctx, ct) => Fill(record, await find(ctx, ct))))
+            _created.Add(record);
+        return record;
+    }
+
     /// <summary>單據轉換：產生的目標記錄回填到回傳的 DemoRecord，後面的步驟可以接著更新它。</summary>
     public DemoRecord Convert(string moduleCode, DateTime at, string userId, string label, Func<DemoContext, ConvertRecordRequest> build)
     {

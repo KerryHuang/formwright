@@ -1,11 +1,15 @@
 using System.Globalization;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
 /// <summary>
-/// 「生產」的工序到完工：生管先建九道工序，再開 10 張工令：有來源的選前面情境建立的訂單明細列（s2e-a），另留備庫工令（生管建立、發放，現場報工，生管完工）。
+/// 「生產」的工序到完工：生管先建九道工序，再處理 10 張工令：有來源的接手訂單確認時自動建出的草稿工令（s2e-b2），補工序與計畫；
+/// 另留備庫工令（生管建立）。之後發放、現場報工、生管完工。
 /// 各種結局都有：完工、短交結案、進行中、逾期未完工、暫停（缺料）、已發放未開工、草稿、取消。出貨歸庫存（pb3 D-08），生產沒有出貨單。
 /// 現場每道工序報工一次（良品數 = 工令數量），第二道工序（裁切）有不良品；其中一張有一筆報錯後沖銷再重報。
 /// 全部走一般的建立、更新與沖銷指令，狀態機、檢查、事件與彙總照常生效；步驟一律晚於訂單的建立，且 At ≥ 今天的步驟會被丟掉。
@@ -15,7 +19,7 @@ public sealed class MesProductionScenario : IDemoScenario
     public string Key => "mes-production";
     public int Seed => 20261109;
 
-    private const string Planner = "planner01";
+    internal const string Planner = "planner01";
     private const string Floor = "floor01";
 
     /// <summary>工序主檔（代號、名稱、標準工時）。</summary>
@@ -83,15 +87,24 @@ public sealed class MesProductionScenario : IDemoScenario
             var start = DateOnly.FromDateTime(createdAt).AddDays(2);
             var due = end == End.Overdue ? today.AddDays(-4 - rnd.Next(10)) : DateOnly.FromDateTime(createdAt).AddDays(25 + rnd.Next(15));
             if (due <= start) due = start.AddDays(5);
-            var wo = plan.Create("prod-workorder", createdAt, Planner, $"{label} 建立", ctx => new CreateRecordRequest(
-                ctx.Ids.ModuleKeys["workorder"],
-                WorkorderValues(ctx, order, pick.Row, item, qty, start, due, n, opCount),
-                Details: new()
+            List<DetailRowInput> Ops(DemoContext ctx) => Enumerable.Range(0, opCount).Select(k => new DetailRowInput(null, ctx.Values("wo-op",
+                ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
+                ("plannedStart", Iso(start.AddDays(k * 2))), ("plannedEnd", Iso(start.AddDays(k * 2 + 1)))), null)).ToList();
+            // 有來源訂單：訂單確認時「訂單確認建工令」已建出草稿工令（s2e §4.10），生管接手它補工序與計畫後發放；備庫工令自己建
+            var wo = order is null
+                ? plan.Create("prod-workorder", createdAt, Planner, $"{label} 建立", ctx => new CreateRecordRequest(
+                    ctx.Ids.ModuleKeys["workorder"], WorkorderValues(ctx, null, 0, item, qty, start, due, n, opCount),
+                    Details: new() { [ctx.Ids.ModuleKeys["wo-op"]] = Ops(ctx) }))
+                : plan.Adopt("prod-workorder", createdAt, Planner, $"{label} 接手訂單建出的工令", async (ctx, ct) =>
                 {
-                    [ctx.Ids.ModuleKeys["wo-op"]] = Enumerable.Range(0, opCount).Select(k => new DetailRowInput(null, ctx.Values("wo-op",
-                        ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
-                        ("plannedStart", Iso(start.AddDays(k * 2))), ("plannedEnd", Iso(start.AddDays(k * 2 + 1)))), null)).ToList()
-                }));
+                    var line = order.DetailRows[ctx.Sales!.Ids.ModuleKeys["order-line"]][pick.Row].Id;
+                    if (await AutoWorkorderAsync(ctx, line, ct) is not { } found)
+                        return ServiceResult.Conflict(MessageRef.Literal($"找不到訂單明細 {line} 自動建出的工令"));
+                    var values = ctx.Values("workorder", ("qty", qty), ("plannedStart", Iso(start)), ("dueDate", Iso(due)),
+                        ("priority", ctx.Opt("workorder", n % 4 == 1 ? "urgent" : "normal")), ("finalSeq", opCount));
+                    return await ctx.Sender.Send(new UpdateRecordRequest(found.Id, values, found.RowVersion,
+                        new() { [ctx.Ids.ModuleKeys["wo-op"]] = Ops(ctx) }), ct);
+                });
             wo.Facts["order"] = order;
             wo.Facts["item"] = item;
             if (end == End.Draft) continue;
@@ -158,6 +171,37 @@ public sealed class MesProductionScenario : IDemoScenario
                     ? ctx.Values("workorder", ("status", ctx.Opt("workorder", "done")), ("shortClose", true))
                     : ctx.Values("workorder", ("status", ctx.Opt("workorder", "done"))), r.RowVersion));
         }
+    }
+
+    /// <summary>訂單確認時由事件建出、來源訂單明細指向 line 的工令（未刪除）；找不到回 null。</summary>
+    private static async Task<DynamicRecordResponse?> AutoWorkorderAsync(DemoContext ctx, long line, CancellationToken ct) =>
+        (await AutoWorkordersAsync(ctx, [line], ct)).FirstOrDefault();
+
+    private static async Task<List<DynamicRecordResponse>> AutoWorkordersAsync(DemoContext ctx, IReadOnlyCollection<long> lines, CancellationToken ct)
+    {
+        var key = ctx.Values("workorder", ("orderLine", lines.First())).Keys.Single();
+        var ids = lines.Select(l => l.ToString(CultureInfo.InvariantCulture)).ToHashSet();
+        var page = await ctx.Sender.Send(new GetPagedRecordsRequest(ctx.Ids.ModuleKeys["workorder"], 1, PagedRequest.MaxPagesSize, null, [], [], null), ct);
+        if (!page.IsSuccess) return [];
+        return ((PagedResponse<DynamicRecordResponse>)page.Data!).Items
+            .Where(r => r.Values.TryGetValue(key, out var v) && v is { } e && ids.Contains(e.ToString().Trim('"'))).ToList();
+    }
+
+    /// <summary>
+    /// 取消訂單前先取消它確認時自動建出的工令（追溯守衛：有未取消的下游工令時訂單不能取消，s2e §7.1 b2）。
+    /// 生產沒開（沒有工令模組）時什麼都不做。
+    /// </summary>
+    internal static async Task<ServiceResult> CancelAutoWorkordersAsync(DemoContext ctx, DemoRecord order, CancellationToken ct)
+    {
+        if (!ctx.Ids.ModuleKeys.ContainsKey("workorder")) return ServiceResult.Success();
+        var lines = order.DetailRows[ctx.Sales!.Ids.ModuleKeys["order-line"]].Select(r => r.Id).ToList();
+        if (lines.Count == 0) return ServiceResult.Success();
+        foreach (var wo in await AutoWorkordersAsync(ctx, lines, ct))
+        {
+            var res = await ctx.Sender.Send(new UpdateRecordRequest(wo.Id, ctx.Values("workorder", ("status", ctx.Opt("workorder", "cancelled"))), wo.RowVersion), ct);
+            if (!res.IsSuccess) return res;
+        }
+        return ServiceResult.Success();
     }
 
     /// <summary>工令的建立值：有來源訂單時選它的明細列（來源訂單、品項由系統帶入，不送）；備庫工令自選品項。</summary>

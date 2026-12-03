@@ -65,6 +65,8 @@ export interface ModuleEvent {
   definition: EventDefinition;
   /** Present on responses of PUT and POST. */
   warnings?: string[];
+  /** 由哪個積木包的整合建立（s2e §4.10）；一般事件沒有。 */
+  integrationApp?: I18nText | null;
 }
 
 // ---- designer: checks ----

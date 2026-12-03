@@ -18,6 +18,8 @@ const props = defineProps<{
   detail: SchemaDetail;
   modelValue: DetailRowState[];
   readonly: boolean;
+  /** 單據已記帳（事實鎖，s2e §4.13）：整個明細唯讀，只有伺服器開放手記的履約格子（manualTraceFields）可以改。 */
+  manualOnly?: boolean;
   /** Row uid -> field key (`_record` for the row) -> message. */
   errors: Map<string, Record<string, string>>;
   /** The header form's current values and fields, for parent-default columns of a new row. */
@@ -74,7 +76,8 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     label: '',
     // Per row (rules can require it); the column header marks only config.required.
     required: !props.readonly && state.required.has(f.id) && isWritable(f, state),
-    readonly: props.readonly || (!manualCell(f, r, state) && (!isWritable(f, state) || lockedKeys.value.has(f.key))),
+    readonly: props.manualOnly ? !manualCell(f, r, state)
+      : props.readonly || (!manualCell(f, r, state) && (!isWritable(f, state) || lockedKeys.value.has(f.key))),
     ...(f.type === 'reference' && {
       reference: r.references?.[f.key], knownTitles: pickedTitles.value[f.key],
       ...parentPickerProps(f, parentValueOf(f, r), locale.value, t),

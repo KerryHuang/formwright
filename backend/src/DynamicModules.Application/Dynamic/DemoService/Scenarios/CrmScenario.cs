@@ -307,6 +307,10 @@ public sealed class CrmScenario : IDemoScenario
                             order.Facts["owner"] = rep;
                             continue;
                         }
+                        // 生產開著時確認會自動建工令（s2e-b2）：取消訂單前先由生管取消它們（同一時刻、排在重讀之前）
+                        if (target == "cancelled")
+                            plan.Run(at, MesProductionScenario.Planner, "訂單取消前先取消自動建出的工令",
+                                (ctx, ct) => MesProductionScenario.CancelAutoWorkordersAsync(ctx, order, ct));
                         plan.Refresh(order, at, who, "訂單重讀");
                         at = After(at, 0);
                         // 銷售訂單取消要填取消原因（規則：狀態是已取消時必填）

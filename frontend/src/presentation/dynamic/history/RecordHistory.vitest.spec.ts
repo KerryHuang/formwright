@@ -87,6 +87,16 @@ describe('RecordHistory', () => {
     expect(cause.attributes('style') ?? '').toContain('white-space: normal');
   });
 
+  it('補連動的註記列寫成「補連動：事件名稱」，不另標來由（s2e §4.14）', async () => {
+    api.recordHistory.mockResolvedValue(paged([
+      entry({ id: 3, operation: 'note', fieldKey: undefined, fieldLabel: undefined, oldText: undefined, newText: '訂單確認建工令', cause: 'catchUp' }),
+    ]));
+    const { w } = await mountHistory();
+    const row = w.findAll('tbody tr')[0]!;
+    expect(row.text()).toContain('補連動：訂單確認建工令');
+    expect(row.find('[data-testid="history-cause"]').exists()).toBe(false);
+  });
+
   it('shows create and delete as sentences, not as field rows', async () => {
     api.recordHistory.mockResolvedValue(paged([
       entry({ id: 2, operation: 'delete', fieldKey: undefined, fieldLabel: undefined, oldText: undefined, newText: undefined }),

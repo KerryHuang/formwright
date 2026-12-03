@@ -79,7 +79,7 @@ public class DeleteEventHandler(IEventRepository events, IUnitOfWork uow) : IReq
     }
 }
 
-public class GetEventsHandler(IEventRepository events, IModuleRepository modules) : IRequestHandler<GetEventsRequest, ServiceResult>
+public class GetEventsHandler(IEventRepository events, IModuleRepository modules, IAppRepository apps) : IRequestHandler<GetEventsRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetEventsRequest request, CancellationToken ct)
     {
@@ -100,8 +100,22 @@ public class GetEventsHandler(IEventRepository events, IModuleRepository modules
         var keys = new Dictionary<long, string>();
         foreach (var id in list.Select(e => e.SourceModuleId).Distinct())
             if (await modules.GetByIdAsync(id, includeChildren: false, ct) is { } m) keys[id] = m.Key;
-        var items = list.Select(e => e.ToResponse(keys.GetValueOrDefault(e.SourceModuleId, ""))).ToList();
+        var owners = await IntegrationOwnersAsync(ct);
+        var items = list.Select(e => e.ToResponse(keys.GetValueOrDefault(e.SourceModuleId, "")) with { IntegrationApp = owners.GetValueOrDefault(e.Key) }).ToList();
         return ServiceResult.Success(request.Key is not null ? items[0] : (IReadOnlyList<EventResponse>)items);
+    }
+
+    /// <summary>已安裝整合建立的事件 → 擁有者積木包名稱（取自整合的 ItemsJson）。</summary>
+    private async Task<Dictionary<string, DynamicModules.Domain.ValueObjects.I18nText>> IntegrationOwnersAsync(CancellationToken ct)
+    {
+        var map = new Dictionary<string, DynamicModules.Domain.ValueObjects.I18nText>(StringComparer.Ordinal);
+        var appList = await apps.ListAsync(ct);
+        foreach (var row in await apps.ListIntegrationsAsync(ct))
+        {
+            if (!row.Installed || appList.FirstOrDefault(a => a.Id == row.AppId) is not { } owner) continue;
+            foreach (var key in AppService.Integrations.IntegrationItems.Parse(row.ItemsJson).Events) map.TryAdd(key, owner.NameI18n);
+        }
+        return map;
     }
 }
 

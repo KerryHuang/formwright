@@ -204,13 +204,19 @@ watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), (
 // After an approval the server locks these fields (and the detail rows); the status field is never on the list, so unlocking transitions stay possible.
 const approvalLockedKeys = computed(() => new Set(props.mode === 'edit' ? props.record?.approvalLock?.fieldKeys ?? [] : []));
 const detailRowsLocked = computed(() => props.mode === 'edit' && !!props.record?.approvalLock?.detailRowsLocked);
-const fieldReadonly = (f: SchemaField) => !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value);
+// 已記帳（非唯讀狀態）：改狀態才變必填的欄位（例如取消原因）跟著狀態一起開放，與後端事實鎖同一判斷
+const requiredByStatus = (f: SchemaField) => frozen.value && !isReadOnlyState(workflow.value, storedStatus.value)
+  && ruleState.value.required.has(f.id) && !storedRuleState.value?.required.has(f.id);
+const fieldReadonly = (f: SchemaField) => !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f));
 /** Names of the closed apps whose fields are shown in this block. */
 const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hiddenField(f)).map(lockOf)
   .filter((l) => l !== null).map((l) => resolveI18n(l.appName, locale.value)))];
 const visibleBlocks = computed(() => props.schema.blocks.filter((b) => b.fields.some((f) => !hiddenField(f))));
 const readOnlyForm = computed(() => ruleState.value.readOnlyAll);
-const canSave = computed(() => !readOnlyForm.value && (!workflowLocked.value || canAdvance(workflow.value, storedStatus.value)));
+/** 已記帳的單據仍可手記履約欄位的列（s2e §4.13）：明細只開這些格子，存檔鈕照常可按。 */
+const manualTraceOpen = computed(() => frozen.value && !detailRowsLocked.value
+  && Object.values(detailRows.value).some((rows) => rows.some((r) => !r.deleted && !!r.manualTraceFields?.length)));
+const canSave = computed(() => !readOnlyForm.value && (!workflowLocked.value || canAdvance(workflow.value, storedStatus.value) || manualTraceOpen.value));
 defineExpose({ uidAt, canSave });
 // Server errors as last received. vee-validate rewrites its own error bag on every validation, so the ones that are
 // not shown inline (record-level, or keyed to a field that is not rendered) are kept here until the next submit.
@@ -314,7 +320,7 @@ watch(() => props.record, () => {
     </q-expansion-item>
     <DetailGrid
       v-for="d in schema.details ?? []" :key="d.moduleKey" :detail="d" :model-value="detailRows[d.moduleKey] ?? []"
-      :readonly="readOnlyForm || workflowLocked || detailRowsLocked" :errors="gridErrors(d.moduleKey)" :header-values="formValues" :header-fields="fields" @update:model-value="(rows) => (detailRows[d.moduleKey] = rows)"
+      :readonly="readOnlyForm || workflowLocked || detailRowsLocked" :manual-only="!readOnlyForm && manualTraceOpen" :errors="gridErrors(d.moduleKey)" :header-values="formValues" :header-fields="fields" @update:model-value="(rows) => (detailRows[d.moduleKey] = rows)"
       @edit-cell="(uid, key) => clearServerCell(d.moduleKey, uid, key)"
     />
     <q-btn v-if="canSave && !hideSubmit" type="submit" color="primary" :label="t('dynamic.save')" :loading="saving" />

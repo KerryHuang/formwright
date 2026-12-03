@@ -67,6 +67,12 @@ describe('EventsTab', () => {
     expect(w.find('[data-testid="event-row-off"]').text()).toContain(zhTW.events.off);
   });
 
+  it('整合建立的事件標「由「積木包」的整合建立」，一般事件不標（s2e §4.10）', async () => {
+    const w = await mountTab([event(), event({ key: 'pe', name: { 'zh-TW': '訂單確認建工令' }, integrationApp: { 'zh-TW': '生產' } })]);
+    expect(w.find('[data-testid="event-integration-pe"]').text()).toBe('由「生產」的整合建立');
+    expect(w.find('[data-testid="event-integration-ship-post"]').exists()).toBe(false);
+  });
+
   it('says so when there are no events, and opens the editor to add one', async () => {
     const w = await mountTab([]);
     expect(w.text()).toContain(zhTW.events.empty);

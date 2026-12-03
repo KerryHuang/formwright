@@ -46,7 +46,7 @@ public partial class BuiltinTraceTotalTests : IDisposable
         var viewer = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "銷售查詢");
         var members = await _admin.PutAsJsonAsync($"{Base}/admin/groups/{viewer.GetProperty("id").GetInt64()}/members", new { userIds = new[] { Keeper, Planner } });
         members.StatusCode.Should().Be(HttpStatusCode.OK, await members.Content.ReadAsStringAsync());
-        var a100 = await ApiTestKit.ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "盒");
+        var a100 = await ApiTestKit.ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "盒", supply: "外購");
         long main = 0;
         if (rig is not null)
         {

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useRecordApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useRecordConversions } from 'src/application/dynamic/queries/conversions-queries';
+import { useCatchUpRecord } from 'src/application/dynamic/queries/ledger-queries';
 import { useDeleteRecord, useRecord } from 'src/application/dynamic/queries/records-queries';
 import { useModuleSchema, useRecordScopedSchema } from 'src/application/dynamic/queries/schema-queries';
 import { recordRecentRecord } from 'src/application/dynamic/recent-records';
@@ -150,6 +151,21 @@ const convertKey = ref<string | null>(null);
 const convertOpen = computed(() => (conversionsQuery.data.value ?? []).find((c) => c.key === convertKey.value));
 const convertTargetName = (c: RecordConversion) => resolveI18n(c.targetName, locale.value);
 const print = usePrintAction(moduleKey, recordId);
+const catchUp = useCatchUpRecord();
+const catchUpEvent = ref<{ event: string; name: Record<string, string | undefined> } | null>(null);
+async function onCatchUp() {
+  const c = catchUpEvent.value;
+  if (!c) return;
+  try {
+    await catchUp.mutateAsync({ id: recordId.value, event: c.event });
+    $q.notify({ type: 'positive', message: t('dynamic.catchUp.done', { name: resolveI18n(c.name, locale.value) }) });
+  } catch (e) {
+    const err = e as ApiError;
+    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+  } finally {
+    catchUpEvent.value = null;
+  }
+}
 
 const headerActions = computed<HeaderAction[]>(() => {
   const list: HeaderAction[] = submitTargets.value.map((to) => ({
@@ -161,6 +177,15 @@ const headerActions = computed<HeaderAction[]>(() => {
       list.push({
         key: `convert-${c.key}`, label: t('docflow.convert.button', { name: convertTargetName(c) }), icon: 'swap_horiz', outline: true, color: 'primary',
         testid: `convert-open-${c.key}`, run: () => { convertKey.value = c.key; },
+      });
+    }
+  }
+  // 補連動（s2e §4.14）：伺服器只列這筆記錄現在可補、而且呼叫者有權補的事件
+  if (!grant.value) {
+    for (const c of recordQuery.data.value?.catchUp ?? []) {
+      list.push({
+        key: `catch-up-${c.event}`, label: t('dynamic.catchUp.button', { name: resolveI18n(c.name, locale.value) }), icon: 'sync', outline: true, color: 'primary',
+        testid: `catch-up-${c.event}`, run: () => { catchUpEvent.value = c; },
       });
     }
   }
@@ -262,6 +287,16 @@ async function onDelete() {
       />
       <PrintPreviewDialog v-if="print.items.value.length" v-model="print.open.value" :html="print.html.value" :title="print.title.value" />
       <DeleteBlockedDialog v-if="blocked" :model-value="true" :blocked="blocked" @update:model-value="blocked = null" />
+      <q-dialog :model-value="!!catchUpEvent" @update:model-value="(v: boolean) => { if (!v) catchUpEvent = null; }">
+        <q-card v-if="catchUpEvent" data-testid="catch-up-confirm">
+          <q-card-section class="text-subtitle1">{{ t('dynamic.catchUp.button', { name: resolveI18n(catchUpEvent.name, locale) }) }}</q-card-section>
+          <q-card-section class="q-pt-none">{{ t('dynamic.catchUp.confirm') }}</q-card-section>
+          <q-card-actions align="right">
+            <q-btn flat :label="t('dynamic.cancel')" v-close-popup />
+            <q-btn color="primary" :label="t('dynamic.catchUp.run')" :loading="catchUp.isPending.value" data-testid="catch-up-run" @click="onCatchUp" />
+          </q-card-actions>
+        </q-card>
+      </q-dialog>
       <q-dialog v-model="confirming">
         <q-card>
           <q-card-section>{{ t('dynamic.confirmDelete') }}</q-card-section>
