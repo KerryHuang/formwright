@@ -8,7 +8,8 @@ import PopupSelect from 'src/components/framework/PopupSelect.vue';
 import type { DynamicRecord, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import type { DetailRowState } from './detail-rows';
+import { buildDetailPayload, type DetailRowState } from './detail-rows';
+import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import DetailGrid from './DetailGrid.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn() } }));
@@ -103,6 +104,24 @@ describe('DetailGrid 帶值鏈（s2f §8.1）', () => {
     w.findComponent(PopupSelect).vm.$emit('update:modelValue', 201);
     await flushPromises();
     expect(rowsOf(w)[0]!.values.f_3).toBe(7);
+  });
+
+  it('修正輪 2：A 帶 10 → 手改 7 → 換 B 保留 7 → 手改回 10，存檔照送 10（手改即清掉自動來源標記）', async () => {
+    const w = mountGrid([], { f_50: 100 });
+    await w.find('[data-testid="add-row"]').trigger('click');
+    await flushPromises();
+    const pctCell = () => w.findComponent(fieldTypeRegistry.percent.component);
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 200);
+    await flushPromises();
+    expect(rowsOf(w)[0]!.values.f_3).toBe(10);
+    pctCell().vm.$emit('update:modelValue', 7);
+    await flushPromises();
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 201);
+    await flushPromises();
+    expect(rowsOf(w)[0]!.values.f_3).toBe(7);
+    pctCell().vm.$emit('update:modelValue', 10);
+    await flushPromises();
+    expect(buildDetailPayload(rowsOf(w)).items[0]!.values!.f_3).toBe(10);
   });
 
   it('blankPct_ShowsFallbackHintFromSchema：比例空白時提示退回轉換設定的比例（數字來自 schema）', async () => {

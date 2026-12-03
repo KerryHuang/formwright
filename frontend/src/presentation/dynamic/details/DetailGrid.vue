@@ -123,6 +123,11 @@ const deletedLines = computed(() => props.modelValue.filter((r) => r.deleted).fl
 function setCell(r: DetailRowState, key: string, value: unknown) {
   const same = JSON.stringify(r.values[key] ?? null) === JSON.stringify(value ?? null);
   const next = { ...r, values: { ...r.values, [key]: value } };
+  // 使用者動手改的格子不再算自動帶入（改回和自動值相同也一樣）：存檔照送、之後換參照也不重算
+  if (r.chained && key in r.chained) {
+    const { [key]: _manual, ...rest } = r.chained;
+    next.chained = rest;
+  }
   emit('update:modelValue', props.modelValue.map((x) => (x.uid === r.uid ? (same ? next : afterChange(next, [key])) : x)));
   emit('edit-cell', r.uid, key);
   const f = fields.value.find((x) => x.key === key);
