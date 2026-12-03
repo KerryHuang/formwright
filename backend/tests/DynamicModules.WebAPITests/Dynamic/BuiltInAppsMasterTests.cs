@@ -251,7 +251,7 @@ public class BuiltInAppsMasterTests
         partner[0].Fields.Should().Equal("編號:AutoNumber:Active", "名稱:Text:Active", "角色:Enum:Active", "統一編號:Text:Active", "電話:Phone:Active",
             "Email:Email:Active", "網站:Url:Active", "地址:Text:Active", "負責人:User:Active", "銷售付款條件:Text:Active", "採購付款條件:Text:Active", "啟用:Boolean:Active");
         partner[1].Fields.Should().Equal("產業:Enum:Active", "來源潛在客戶:Reference:Active");
-        partner[2].Fields.Should().Equal("信用等級:Enum:Active");
+        partner[2].Fields.Should().Equal("信用等級:Enum:Active", "超交容許 %:Percent:Active");
         rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("客戶開發與銷售對聯絡人只授予權限");
         rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(4, "往來對象、聯絡人、品項、送貨地址");
     }
@@ -293,8 +293,9 @@ public class PartnerWebsiteTests
         using var rig = new SharedMasterRig();
         await rig.OpenOkAsync("purchase", MapTo(rig, "buyer", "purchasing"));
 
-        var block = rig.Blocks(Partner).Should().ContainSingle().Which;
-        block.Block.Should().Be("基本資料");
+        var blocks = rig.Blocks(Partner);
+        blocks.Select(b => b.Block).Should().Equal(["基本資料", "採購"], "採購只貢獻超收容許 %（s2f §8），網站在基本資料");
+        var block = blocks[0];
         block.Fields.SkipWhile(f => f != "Email:Email:Active").Skip(1).First().Should().Be("網站:Url:Active");
 
         var (k, fields) = await SchemaAsync(rig.Admin);
@@ -388,7 +389,7 @@ public class PartnerWebsiteTests
 
         var (sales, _) = await rig.ExportAsync("sales");
         var contribution = sales.GetProperty("contributions").EnumerateArray().Single(c => c.GetProperty("master").GetString() == "partner");
-        contribution.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString()).Should().Equal("creditLevel");
+        contribution.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString()).Should().Equal("creditLevel", "overDeliveryPercent");
         contribution.GetProperty("fieldAccess").EnumerateArray().Select(a => a.GetProperty("field").GetString())
             .Should().Equal("partner/partner.creditLevel");
     }

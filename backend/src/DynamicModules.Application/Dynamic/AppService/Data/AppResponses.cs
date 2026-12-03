@@ -131,6 +131,9 @@ public static class AppMessages
     /// <summary>鎖定下游的狀態因重開轉移沒建立而不套用旗標（s2e §4.7）。</summary>
     public static MessageRef StateLockSkipped(string module, string state) =>
         MessageRef.Of(MessageText.AppStateLockSkipped, module, state);
+
+    public static MessageRef AmendingSkipped(string module, string state) =>
+        MessageRef.Of(MessageText.AppAmendingSkipped, module, state);
     public static MessageRef TransitionGroupsPartial(string module, string from, string to) =>
         MessageRef.Of(MessageText.AppTransitionGroupsPartial, module, from, to);
     public static string FlowGroupSubstituted(string flow, string group) => $"簽核流程「{flow}」的群組「{group}」沒有對應，已由備援簽核人頂替";

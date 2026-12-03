@@ -392,7 +392,7 @@ public static class MessageText
         // 開啟積木包的警告（#164）
         AppGroupSkipped = nameof(AppGroupSkipped),
         AppWorkflowSkipped = nameof(AppWorkflowSkipped),
-        AppTransitionSkippedAll = nameof(AppTransitionSkippedAll), AppStateLockSkipped = nameof(AppStateLockSkipped),
+        AppTransitionSkippedAll = nameof(AppTransitionSkippedAll), AppStateLockSkipped = nameof(AppStateLockSkipped), AppAmendingSkipped = nameof(AppAmendingSkipped),
         AppTransitionGroupsPartial = nameof(AppTransitionGroupsPartial),
         AppConversionSkipped = nameof(AppConversionSkipped),
         AppPrintModuleSkipped = nameof(AppPrintModuleSkipped),
@@ -2105,6 +2105,9 @@ public static class MessageText
         [AppStateLockSkipped] = ("模組「{0}」的狀態 {1} 沒有可用的重開轉移，已略過它的「鎖定下游」設定", "Module \"{0}\": status {1} has no usable reopen transition, so its \"lock downstream\" setting was skipped",
             "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเปิดใหม่ที่ใช้ได้ จึงข้ามการตั้งค่า \"ล็อกเอกสารปลายทาง\"",
             "Module \"{0}\": trạng thái {1} không có chuyển trạng thái mở lại dùng được nên đã bỏ qua thiết lập \"khóa chứng từ sau\""),
+        [AppAmendingSkipped] = ("模組「{0}」的狀態 {1} 沒有可用的進入或回復轉移，已略過它的「變更狀態」設定", "Module \"{0}\": status {1} has no usable transition into or out of it, so its \"amending status\" setting was skipped",
+            "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเข้าหรือออกที่ใช้ได้ จึงข้ามการตั้งค่า \"สถานะแก้ไข\"",
+            "Module \"{0}\": trạng thái {1} không có chuyển trạng thái vào hoặc ra dùng được nên đã bỏ qua thiết lập \"trạng thái điều chỉnh\""),
         [AppTransitionGroupsPartial] = ("模組「{0}」的轉移 {1} → {2} 有群組沒有對應，只開放給有對應的群組", "Module \"{0}\": some groups of transition {1} → {2} are not mapped, so only the mapped groups can use it",
             "โมดูล \"{0}\": บางกลุ่มของการเปลี่ยนสถานะ {1} → {2} ไม่ได้จับคู่ จึงเปิดให้เฉพาะกลุ่มที่จับคู่แล้ว",
             "Module \"{0}\": một số nhóm của chuyển trạng thái {1} → {2} chưa được ánh xạ nên chỉ mở cho các nhóm đã ánh xạ"),
