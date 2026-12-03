@@ -259,6 +259,33 @@ public record AppEvent(string Code, I18nText Name, bool Active, string Source, A
     /// <summary>補連動（格式 17，s2e §4.14）：只在整合事件；States 是來源模組的狀態代號。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppCatchUp? CatchUp { get; init; }
+
+    /// <summary>變更調和（格式 18，s2f §6.1）：只在有一個 create＋each 效果的事件。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AppAmend? Amend { get; init; }
+}
+
+/// <summary>
+/// 變更調和（s2f §6.1）：UpdateWhen.States 是目標模組的狀態代號；Set 是目標的限定欄位名（效果 set[].to 的子集合）；
+/// CancelWhenZero.Field 是來源明細的限定欄位名（夥伴寫夥伴符號）、To 是目標的取消類狀態代號；Notify.Groups 是 groups[].code。
+/// </summary>
+public record AppAmend(AppAmendWhen UpdateWhen, List<string> Set,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppAmendCancel? CancelWhenZero = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppAmendNotify? Notify = null)
+{
+    public List<string> Set { get; init; } = Set ?? [];
+}
+
+public record AppAmendWhen(List<string> States)
+{
+    public List<string> States { get; init; } = States ?? [];
+}
+
+public record AppAmendCancel(string Field, string To);
+
+public record AppAmendNotify(List<string> Groups)
+{
+    public List<string> Groups { get; init; } = Groups ?? [];
 }
 
 public record AppCatchUp([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? States = null);

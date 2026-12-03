@@ -228,7 +228,7 @@ public sealed partial class AppExporter(
         var reportList = await ExportReportsAsync(app, names, GroupCode, warnings, ct);
         var printList = await ExportPrintTemplatesAsync(members, codeOfModule, keyToCode, names, warnings, ct);
         var ledgerList = await ExportLedgersAsync(members, codeOfModule, names, warnings, ct);
-        var eventList = await ExportEventsAsync(members, keyToCode, names, warnings, excludedEvents, ct);
+        var eventList = await ExportEventsAsync(members, keyToCode, names, id => groupList.Any(g => g.Id == id) ? GroupCode(id) : null, warnings, excludedEvents, ct);
         var checkList = await ExportChecksAsync(members, codeOfModule, names, warnings, excludedChecks, ct);
         var taskRuleList = await ExportTaskRulesAsync(app, isMaster, members, codeOfModule, masterTargets, names, warnings, ct);
         // 主檔不帶狀態機，流程也不匯出（主檔模組本來就沒有套件帶來的狀態機，沿用下面的警告）
@@ -489,7 +489,7 @@ public sealed partial class AppExporter(
     }
 
     private async Task<List<AppEvent>> ExportEventsAsync(
-        List<Module> members, Dictionary<string, string> keyToCode, AppReportCodec.Names names, List<string> warnings,
+        List<Module> members, Dictionary<string, string> keyToCode, AppReportCodec.Names names, Func<long, string?> groupCode, List<string> warnings,
         HashSet<string> excluded, CancellationToken ct)
     {
         var result = new List<AppEvent>();
@@ -497,7 +497,8 @@ public sealed partial class AppExporter(
         {
             if (excluded.Contains(e.Key)) continue;
             if (members.FirstOrDefault(m => m.Id == e.SourceModuleId) is not { } source) continue;
-            var (package, errors) = AppEffectsCodec.ToPackage(e, source, key => keyToCode.GetValueOrDefault(key), names);
+            var (package, errors) = AppEffectsCodec.ToPackage(e, source, key => keyToCode.GetValueOrDefault(key), names,
+                key => members.FirstOrDefault(m => m.Key == key), groupCode);
             if (package is null) warnings.Add(Text(MessageText.ExportEventSkipped, e.Key, Reasons(errors)));
             else result.Add(package);
         }

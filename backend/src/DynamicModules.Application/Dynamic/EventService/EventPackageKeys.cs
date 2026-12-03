@@ -4,12 +4,12 @@ using DynamicModules.Domain.Entities.Dynamic;
 namespace DynamicModules.Application.Dynamic.EventService;
 
 /// <summary>
-/// 設計器的保存語意（s2e §4.10「設計器」、T-42）：事件編輯器看不懂的新鍵（效果的 eachWhere、ofRecord，對應的 $row、from.via，定義的 catchUp）由積木包定義，
+/// 設計器的保存語意（s2e §4.10「設計器」、T-42）：事件編輯器看不懂的新鍵（效果的 eachWhere、ofRecord，對應的 $row、from.via，定義的 catchUp、amend）由積木包定義，
 /// 請求沒帶就保留原值，帶了而且不同就 400（同 §4.3 的保存語意）。避免設計器存一次就把整合事件改壞成 itemConflict。
 /// </summary>
 public static class EventPackageKeys
 {
-    public const string LockedMessage = "逐列條件、$row、via、ofRecord、補連動這類設定由積木包定義，不能在設計器修改";
+    public const string LockedMessage = "逐列條件、$row、via、ofRecord、補連動、變更調和這類設定由積木包定義，不能在設計器修改";
 
     /// <summary>回（保留新鍵後的定義, 是否改到新鍵）。</summary>
     public static (EventDefinition Definition, bool Locked) Keep(EventDefinition stored, EventDefinition input)
@@ -48,7 +48,11 @@ public static class EventPackageKeys
         var catchUp = input.CatchUp;
         if (catchUp is null) catchUp = stored.CatchUp;
         else if (!Same(catchUp, stored.CatchUp)) locked = true;
-        return (input with { Effects = effects, CatchUp = catchUp }, locked);
+        // 變更調和（s2f §6.1）同樣由積木包定義：沒帶就保留，帶了而且不同算改
+        var amend = input.Amend;
+        if (amend is null) amend = stored.Amend;
+        else if (!Same(amend, stored.Amend)) locked = true;
+        return (input with { Effects = effects, CatchUp = catchUp, Amend = amend }, locked);
     }
 
     private static bool Same<T>(T a, T b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);

@@ -22,8 +22,10 @@ public static partial class AppReportCodec
     /// 代號 → Id 所需的查表。ModuleKey：模組代號 → Module.Key；FieldId：限定欄位名 → 欄位 Id；OptionId：「模組代號.選項代號」→ 選項 Id；
     /// TypeOf：限定欄位名 → 欄位型別（只有選項型欄位才做 opt_ 對應；參照型與使用者型欄位的條件值是這個資料庫專屬的記錄 Id／帳號）。
     /// </summary>
+    /// <param name="GroupId">套件群組代號 → 開啟時對應的群組 Id（事件 amend.notify 用，s2f §6.1）；null 或回 null 的代號略過（同轉移群組）。</param>
     public sealed record Lookups(
-        Func<string, string?> ModuleKey, Func<string, long?> FieldId, Func<string, long?> OptionId, Func<string, FieldType?> TypeOf);
+        Func<string, string?> ModuleKey, Func<string, long?> FieldId, Func<string, long?> OptionId, Func<string, FieldType?> TypeOf,
+        Func<string, long?>? GroupId = null);
 
     /// <summary>套件裡「模組代號.欄位代號」→ 欄位型別，給 <see cref="Lookups.TypeOf"/> 用。</summary>
     public static Func<string, FieldType?> TypesOf(IEnumerable<TemplateModule> modules)

@@ -34,5 +34,41 @@
     "en-US": "Amending status \"{0}\" needs at least one transition back to a regular status",
     "th": "สถานะแก้ไข \"{0}\" ต้องมีการเปลี่ยนสถานะกลับไปยังสถานะปกติอย่างน้อยหนึ่งรายการ",
     "vi": "Trạng thái điều chỉnh \"{0}\" cần ít nhất một chuyển đổi quay về trạng thái thông thường"
+  },
+  "EventAmendEffectShape": {
+    "zh-TW": "變更調和只能用在只有一個逐列新增（create＋each）效果的事件",
+    "en-US": "Amend reconciliation can only be used on an automation with exactly one per-line create (create + each) effect",
+    "th": "การปรับตามการแก้ไขใช้ได้เฉพาะกับการทำงานอัตโนมัติที่มีผลแบบสร้างทีละรายการ (create + each) เพียงหนึ่งรายการ",
+    "vi": "Đối chiếu điều chỉnh chỉ dùng được cho tự động hóa có đúng một hiệu ứng tạo theo từng dòng (create + each)"
+  },
+  "EventAmendUpdateWhen": {
+    "zh-TW": "自動調整的狀態必須是目標狀態流程的一般狀態（不是唯讀、不是取消類）",
+    "en-US": "Auto-adjust statuses must be regular statuses of the target workflow (not read-only, not cancelled-type)",
+    "th": "สถานะที่ปรับอัตโนมัติต้องเป็นสถานะปกติของโฟลว์สถานะปลายทาง (ไม่ใช่อ่านอย่างเดียว ไม่ใช่ประเภทยกเลิก)",
+    "vi": "Trạng thái tự điều chỉnh phải là trạng thái thông thường của quy trình đích (không chỉ đọc, không thuộc loại hủy)"
+  },
+  "EventAmendSet": {
+    "zh-TW": "要重新套用的欄位「{0}」不在這個效果的設定裡，或是追溯、狀態欄位",
+    "en-US": "Field \"{0}\" to re-apply is not set by this effect, or is a trace or status field",
+    "th": "ฟิลด์ \"{0}\" ที่จะใช้ซ้ำไม่ได้ถูกตั้งค่าในผลนี้ หรือเป็นฟิลด์ติดตามหรือสถานะ",
+    "vi": "Trường \"{0}\" cần áp dụng lại không được hiệu ứng này thiết lập, hoặc là trường truy vết hay trạng thái"
+  },
+  "EventAmendCancelField": {
+    "zh-TW": "歸零取消依據的欄位必須是來源明細的數字欄位",
+    "en-US": "The field for cancel-on-zero must be a number field of the source detail",
+    "th": "ฟิลด์ที่ใช้ยกเลิกเมื่อเป็นศูนย์ต้องเป็นฟิลด์ตัวเลขของรายการย่อยต้นทาง",
+    "vi": "Trường dùng để hủy khi về 0 phải là trường số của chi tiết nguồn"
+  },
+  "EventAmendCancelTo": {
+    "zh-TW": "歸零取消的目標狀態必須是取消類狀態，且每個自動調整的狀態都能轉移過去",
+    "en-US": "The cancel-on-zero status must be a cancelled-type status reachable from every auto-adjust status",
+    "th": "สถานะยกเลิกเมื่อเป็นศูนย์ต้องเป็นสถานะประเภทยกเลิกที่ทุกสถานะที่ปรับอัตโนมัติเปลี่ยนไปได้",
+    "vi": "Trạng thái hủy khi về 0 phải là trạng thái loại hủy và chuyển tới được từ mọi trạng thái tự điều chỉnh"
+  },
+  "EventAmendNotifyGroup": {
+    "zh-TW": "通知群組「{0}」不存在",
+    "en-US": "Notification group \"{0}\" does not exist",
+    "th": "ไม่มีกลุ่มแจ้งเตือน \"{0}\"",
+    "vi": "Nhóm thông báo \"{0}\" không tồn tại"
   }
 }

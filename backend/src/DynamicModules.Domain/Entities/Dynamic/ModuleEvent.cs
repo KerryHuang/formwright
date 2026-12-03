@@ -26,7 +26,22 @@ public record EventDefinition(EventTrigger Trigger, JsonElement? When, List<Even
     /// <summary>補連動（s2e §4.14）：有這個鍵的整合事件才能對漏掉的來源記錄人工補建；null 是不可補。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EventCatchUp? CatchUp { get; init; }
+
+    /// <summary>變更調和（s2f §6.1）：來源在變更狀態改了之後，這個事件已建出的目標怎麼跟；null 是不支援變更。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventAmend? Amend { get; init; }
 }
+
+/// <summary>
+/// 變更調和（s2f §6.1）：UpdateWhenStates 是目標狀態（選項 Id），在這些狀態才自動調整；SetFieldIds 是要重新套用的目標欄位（效果 set[].to 的子集合）；
+/// CancelWhenZero 是來源明細數量欄位變 0 時轉到的取消狀態；NotifyGroupIds 是不能自動調整時通知的權限群組。
+/// </summary>
+public record EventAmend(List<long> UpdateWhenStates, List<long> SetFieldIds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EventAmendCancel? CancelWhenZero = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? NotifyGroupIds = null);
+
+/// <summary>FieldId：來源明細的數量欄位；ToState：目標的取消類狀態（選項 Id）。</summary>
+public record EventAmendCancel(long FieldId, long ToState);
 
 /// <summary>States：可補的來源狀態（選項 Id）；null 時 transition 觸發預設為 [ToState]，其他觸發不限狀態。</summary>
 public record EventCatchUp([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? States = null);

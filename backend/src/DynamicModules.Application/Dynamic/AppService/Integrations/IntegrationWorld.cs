@@ -18,12 +18,15 @@ internal sealed class IntegrationWorld
     public Dictionary<string, long> OptionIds { get; } = new();
     public Dictionary<string, long> OwnerBlocks { get; } = new();
     public Dictionary<long, Field> Fields { get; } = new();
+    /// <summary>擁有者的套件群組代號 → 開啟時對應的群組 Id（升級基準的群組對應；略過的不列）。事件 amend.notify 用（s2f §6.1）。</summary>
+    public Dictionary<string, long> GroupIds { get; } = new(StringComparer.Ordinal);
 
     public AppReportCodec.Lookups Lookups(HashSet<string> used) => new(
         code => ModuleKeys.GetValueOrDefault(code),
         name => FieldIds.TryGetValue(name, out var id) ? Use(used, name, id) : null,
         name => OptionIds.TryGetValue(name, out var id) ? id : null,
-        name => FieldTypes.TryGetValue(name, out var type) ? type : null);
+        name => FieldTypes.TryGetValue(name, out var type) ? type : null,
+        code => GroupIds.TryGetValue(code, out var id) ? id : null);
 
     /// <summary>轉換的符號解析用（<see cref="AppFlowInstaller.ConversionInputOf(Data.AppConversion, TemplateService.Data.TemplateIdMap)"/>，pb1 D-15）。</summary>
     public TemplateService.Data.TemplateIdMap IdMap() => new(FieldIds, new Dictionary<string, string>(), OptionIds, OwnerBlocks, ModuleKeys);
@@ -68,6 +71,9 @@ internal sealed class IntegrationWorld
         }
 
         if (await Add(owner, "", null) is { } ownerProblem) return (null, ownerProblem);
+        if (await apps.GetBaselineAsync(owner.Id, ct) is { } baseline)
+            foreach (var (code, id) in System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, long?>>(baseline.GroupMapJson) ?? [])
+                if (id is { } groupId) world.GroupIds[code] = groupId;
         foreach (var w in decl.With)
         {
             var partner = appList.FirstOrDefault(a => a.Key == w.Id);

@@ -30,9 +30,12 @@
         "integrations": { "items": { "properties": { "events": { "items": { "$ref": "#/$defs/eventBefore17" } } } } } } }
     },
     {
-      "$comment": "格式 17 以下的狀態不收 amending（變更狀態，s2f §4.1），與伺服器驗證一致（整份拒絕）",
+      "$comment": "格式 17 以下不收格式 18 的鍵：狀態的 amending（s2f §4.1）、事件的 amend（§6.1），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 17 } }, "required": ["formatVersion"] },
-      "then": { "properties": { "workflows": { "items": { "properties": { "states": { "items": { "not": { "required": ["amending"] } } } } } } } }
+      "then": { "properties": {
+        "workflows": { "items": { "properties": { "states": { "items": { "not": { "required": ["amending"] } } } } } },
+        "events": { "items": { "not": { "required": ["amend"] } } },
+        "integrations": { "items": { "properties": { "events": { "items": { "not": { "required": ["amend"] } } } } } } } }
     }
   ],
   "properties": {
@@ -93,7 +96,17 @@
       "properties": {
         "effects": { "type": "array", "items": { "$ref": "#/$defs/eventEffect" } },
         "catchUp": { "type": "object", "additionalProperties": false, "description": "格式 17 起：補連動（s2e §4.14）。只在整合事件、效果全是 create。states 是來源模組可補的狀態代號（不能是取消類）；省略時 transition 觸發預設為 trigger.to，其他觸發不限狀態。",
-          "properties": { "states": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } } }
+          "properties": { "states": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } } },
+        "amend": { "type": "object", "additionalProperties": false, "required": ["updateWhen", "set"],
+          "description": "格式 18 起：變更調和（s2f §6.1）。只能用在只有一個 create＋each 效果的事件。updateWhen.states 是目標在這些狀態才自動調整（目標狀態流程的一般狀態）；set 是要重新套用的目標欄位（效果 set[].to 的子集合，不能是 $row 追溯或狀態欄位）；cancelWhenZero 是來源明細數量欄位變 0 時把目標轉到的取消類狀態；notify.groups 是不能自動調整時通知的群組代號。17 以下帶了整份拒絕。",
+          "properties": {
+            "updateWhen": { "type": "object", "additionalProperties": false, "required": ["states"],
+              "properties": { "states": { "type": "array", "items": { "type": "string", "minLength": 1 } } } },
+            "set": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "cancelWhenZero": { "type": "object", "additionalProperties": false, "required": ["field", "to"],
+              "properties": { "field": { "type": "string", "minLength": 1 }, "to": { "type": "string", "minLength": 1 } } },
+            "notify": { "type": "object", "additionalProperties": false, "required": ["groups"],
+              "properties": { "groups": { "type": "array", "items": { "type": "string", "minLength": 1 } } } } } }
       }
     },
     "eventEffect": {

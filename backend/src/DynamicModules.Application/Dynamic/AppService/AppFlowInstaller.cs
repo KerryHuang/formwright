@@ -68,7 +68,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         var (failure, passes) = await SaveWorkflowsAsync(p, ids, groupIds, warnings, strict: false, ct);
         if (failure is not null) return new Result(failure, reports, warnings);
         (failure, var skippedLedgers) = await InstallLedgersAsync(p, ids, warnings, strict: false, ct);
-        failure ??= await InstallEventsAsync(p, ids, skippedLedgers, warnings, strict: false, ct)
+        failure ??= await InstallEventsAsync(p, ids, skippedLedgers, warnings, strict: false, ct, groupIds)
             ?? await InstallChecksAsync(p, ids, warnings, strict: false, ct);
         if (failure is not null) return new Result(failure, reports, warnings);
 
@@ -272,11 +272,12 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         return null;
     }
 
-    private static AppReportCodec.Lookups LookupsOf(AppPackageData p, TemplateIdMap ids) => new(
+    private static AppReportCodec.Lookups LookupsOf(AppPackageData p, TemplateIdMap ids, IReadOnlyDictionary<string, long>? groupIds = null) => new(
         code => ids.ModuleKeys.GetValueOrDefault(code),
         name => ids.FieldIds.TryGetValue(name, out var id) ? id : null,
         name => ids.OptionIds.TryGetValue(name, out var id) ? id : null,
-        AppReportCodec.TypesOf(p.Modules));
+        AppReportCodec.TypesOf(p.Modules),
+        groupIds is null ? null : code => groupIds.TryGetValue(code, out var id) ? id : null);
 
     /// <summary>
     /// 分錄 → 事件 → 檢查（事件的沖銷效果需要分錄，狀態轉移需要上面裝好的狀態機）。引用被排除欄位的項目整個略過並警告；
@@ -305,9 +306,10 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
     }
 
     internal async Task<ServiceResult?> InstallEventsAsync(
-        AppPackageData p, TemplateIdMap ids, IReadOnlySet<string> skippedLedgers, List<string> warnings, bool strict, CancellationToken ct)
+        AppPackageData p, TemplateIdMap ids, IReadOnlySet<string> skippedLedgers, List<string> warnings, bool strict, CancellationToken ct,
+        IReadOnlyDictionary<string, long>? groupIds = null)
     {
-        var lookups = LookupsOf(p, ids);
+        var lookups = LookupsOf(p, ids, groupIds);
         var skippedEvents = new HashSet<string>();
         var effectTarget = p.Events.SelectMany(e => e.Effects.Select(x => (Key: $"{e.Code}.{x.Code}", x.Target))).ToDictionary(x => x.Key, x => x.Target);
         foreach (var e in InDependencyOrder(p.Events))

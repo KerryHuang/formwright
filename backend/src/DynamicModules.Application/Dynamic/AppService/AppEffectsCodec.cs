@@ -32,8 +32,11 @@ public static partial class AppEffectsCodec
     // ---- 匯出方向：Id → 代號 ----
 
     /// <summary>模組鍵 → 模組代號，加上 <see cref="AppReportCodec.Names"/> 的欄位與選項查表。</summary>
+    /// <param name="moduleOf">模組鍵 → 模組（amend 的目標狀態代號要看目標的狀態欄位）；null 時有 amend 的事件不匯出。</param>
+    /// <param name="groupCode">群組 Id → 套件群組代號（amend.notify）；null 或回 null 的群組不匯出該群組。</param>
     public static (AppEvent? Event, List<MessageRef> Errors) ToPackage(
-        ModuleEvent e, Module source, Func<string, string?> moduleCode, AppReportCodec.Names n)
+        ModuleEvent e, Module source, Func<string, string?> moduleCode, AppReportCodec.Names n,
+        Func<string, Module?>? moduleOf = null, Func<long, string?>? groupCode = null)
     {
         var errors = new List<MessageRef>();
         string Module(string? key)
@@ -79,9 +82,21 @@ public static partial class AppEffectsCodec
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
             d.When is { } when ? ExportCondition(when, n, errors) : null, effects)
         {
-            CatchUp = d.CatchUp is { } cu ? new AppCatchUp(cu.States?.Select(s => State(s)!).ToList()) : null
+            CatchUp = d.CatchUp is { } cu ? new AppCatchUp(cu.States?.Select(s => State(s)!).ToList()) : null,
+            Amend = d.Amend is { } am ? AmendToPackage(am) : null
         };
         return (errors.Count == 0 ? package : null, errors);
+
+        AppAmend? AmendToPackage(EventAmend am)
+        {
+            var targetKey = d.Effects.FirstOrDefault()?.TargetModuleKey;
+            if (targetKey is null || moduleOf?.Invoke(targetKey) is not { Workflow: { } tw })
+                return Fail<AppAmend>(MessageRef.Of(MessageText.ExportReasonStateNotExported));
+            string TargetState(long id) => n.Option(tw.StatusFieldId, id) ?? Fail<string>(MessageRef.Of(MessageText.ExportReasonStateNotExported)) ?? "";
+            return new AppAmend(new AppAmendWhen(am.UpdateWhenStates.Select(TargetState).ToList()), am.SetFieldIds.Select(Field).ToList(),
+                am.CancelWhenZero is { } c ? new AppAmendCancel(Field(c.FieldId), TargetState(c.ToState)) : null,
+                am.NotifyGroupIds is { } g ? new AppAmendNotify(g.Select(id => groupCode?.Invoke(id)).OfType<string>().ToList()) : null);
+        }
     }
 
     public static (AppCheck? Check, List<MessageRef> Errors) ToPackage(
@@ -211,8 +226,22 @@ public static partial class AppEffectsCodec
             fx.OfRecord is null ? null : Field(fx.OfRecord))).ToList();
         var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects)
         {
-            CatchUp = e.CatchUp is { } cu ? new EventCatchUp(cu.States?.Select(s => State(s) ?? 0).ToList()) : null
+            CatchUp = e.CatchUp is { } cu ? new EventCatchUp(cu.States?.Select(s => State(s) ?? 0).ToList()) : null,
+            Amend = e.Amend is { } am ? AmendToInput(am) : null
         };
+        EventAmend AmendToInput(AppAmend am)
+        {
+            var target = e.Effects.FirstOrDefault()?.Target;
+            long TargetState(string code)
+            {
+                var id = l.OptionId($"{target}.{code}");
+                if (id is null) errors.Add($"引用了積木包沒有的狀態 {target}.{code}");
+                return id ?? 0;
+            }
+            return new EventAmend(am.UpdateWhen.States.Select(TargetState).ToList(), am.Set.Select(Field).ToList(),
+                am.CancelWhenZero is { } c ? new EventAmendCancel(Field(c.Field), TargetState(c.To)) : null,
+                am.Notify is { } nt ? nt.Groups.Select(g => l.GroupId?.Invoke(g)).OfType<long>().Distinct().ToList() : null);
+        }
         // 逐列條件的選項：<條件欄位所屬模組>.<選項代號>（夥伴、主檔符號含前綴，同轉換明細條件）
         long EachWhereOption(AppEachWhere w, string code)
         {

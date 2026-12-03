@@ -13,6 +13,7 @@ public static partial class AppPackageValidator
 
     private static void Format18Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
     {
+        Format18Events(p, errors);
         foreach (var w in p.Workflows.Where(w => w is not null))
         {
             var wat = $"workflows[{w.Module}]";
@@ -40,6 +41,28 @@ public static partial class AppPackageValidator
             var initial = w.Initial is { } init && ids.TryGetValue(init, out var initId) ? initId : 0;
             foreach (var (key, id) in WorkflowSaveValidator.AmendingRuleErrors(shapes, transitions, initial))
                 Keyed(errors, refs, key, codes[id]);
+        }
+    }
+
+    /// <summary>事件的 amend（s2f §6.1）：17 以下帶了整份拒絕；形狀（只有一個 create＋each 效果、各鍵必填）在這裡，引用在安裝時由 EventValidator 驗。</summary>
+    private static void Format18Events(AppPackageData p, List<string> errors)
+    {
+        var events = p.Events.Where(e => e is not null).Select(e => (Event: e, At: $"events[{e.Code}]"))
+            .Concat(p.Integrations.Where(g => g is not null)
+                .SelectMany(g => g.Events.Where(e => e is not null).Select(e => (Event: e, At: $"integrations[{g.Code}].events[{e.Code}]"))));
+        foreach (var (e, at) in events)
+        {
+            if (e.Amend is not { } amend) continue;
+            if (p.FormatVersion < AmendFormatVersion) { errors.Add($"{at}: formatVersion {AmendFormatVersion} 才支援 amend"); continue; }
+            if (e.Effects.Count != 1 || e.Effects[0] is not { Kind: "create" } fx || string.IsNullOrEmpty(fx.Each))
+                errors.Add($"{at}.amend: 只能用在只有一個逐列新增（create＋each）效果的事件");
+            if (amend.UpdateWhen is null) errors.Add($"{at}.amend.updateWhen: 必填");
+            else if (amend.UpdateWhen.States.Any(string.IsNullOrWhiteSpace)) errors.Add($"{at}.amend.updateWhen.states: 不能有空白");
+            if (amend.Set.Any(string.IsNullOrWhiteSpace)) errors.Add($"{at}.amend.set: 不能有空白");
+            if (amend.CancelWhenZero is { } c && (string.IsNullOrWhiteSpace(c.Field) || string.IsNullOrWhiteSpace(c.To)))
+                errors.Add($"{at}.amend.cancelWhenZero: field 與 to 必填");
+            if (amend.Notify is { } n && n.Groups.Any(g => string.IsNullOrWhiteSpace(g) || !p.Groups.Any(x => x?.Code == g)))
+                errors.Add($"{at}.amend.notify.groups: 必須是 groups 裡的群組代號");
         }
     }
 

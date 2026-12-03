@@ -57,6 +57,7 @@ public class EventValidator(
         CheckTrigger(source, def.Trigger, errors);
         await CheckWhenAsync(source, def.When, errors, ct);
         CheckCatchUp(source, def, errors);
+        await CheckAmendAsync(def, errors, ct);
 
         // 政策 A22：編輯既有事件只在效果數比原本多時檢查（§3.5）；新增事件時才檢查事件數
         var sameSource = await events.ListBySourceAsync(source.Id, ct);
@@ -112,6 +113,61 @@ public class EventValidator(
         if (source.Workflow is not { } wf || states.Count == 0
             || states.Any(id => !wf.States.Any(st => st.OptionId == id) || wf.IsCancelledState(id)))
             errors.TryAdd("definition.catchUp.states", ["補連動的狀態必須是來源模組狀態流程裡、不是取消類的狀態"]);
+    }
+
+    /// <summary>
+    /// 變更調和（s2f §6.1）：只能用在只有一個 create＋each 效果的事件；updateWhen 是目標狀態流程的一般狀態；set 是效果 set[].to 的子集合
+    /// （不含 $row 追溯與狀態欄位）；cancelWhenZero 的欄位是來源明細的數字欄位、目標是取消類且每個 updateWhen 狀態都能轉過去；通知群組要存在。
+    /// 設計器與套件同一套，錯誤掛 definition.amend。
+    /// </summary>
+    private async Task CheckAmendAsync(EventDefinition def, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
+    {
+        if (def.Amend is not { } amend) return;
+        void Err(MessageRef message) => errors.TryAdd("definition.amend", [message]);
+        if (def.Effects.Count != 1 || def.Effects[0] is not { Kind: "create" } fx || string.IsNullOrEmpty(fx.Each))
+        {
+            Err(MessageRef.Of(MessageText.EventAmendEffectShape));
+            return;
+        }
+        var target = await modules.GetByKeyAsync(fx.TargetModuleKey ?? "", includeChildren: true, ct);
+        var each = await modules.GetByKeyAsync(fx.Each, includeChildren: true, ct);
+        if (target is null || each is null) return;   // 效果本身的驗證會報
+        var wf = target.Workflow;
+        if (wf is null || (amend.UpdateWhenStates ?? []).Any(id => wf.States.FirstOrDefault(s => s.OptionId == id) is not { ReadOnly: false, Cancelled: false }))
+        {
+            Err(MessageRef.Of(MessageText.EventAmendUpdateWhen));
+            return;
+        }
+        var targetFields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        foreach (var id in amend.SetFieldIds ?? [])
+        {
+            var set = fx.Set?.FirstOrDefault(s => s.To == id);
+            if (set is null || set.From is { Row: true } || id == wf.StatusFieldId)
+            {
+                Err(MessageRef.Of(MessageText.EventAmendSet, (object?)targetFields.GetValueOrDefault(id)?.LabelI18n ?? id.ToString()));
+                return;
+            }
+        }
+        if (amend.CancelWhenZero is { } cancel)
+        {
+            if (each.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == cancel.FieldId)
+                is not { Type: FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent })
+            {
+                Err(MessageRef.Of(MessageText.EventAmendCancelField));
+                return;
+            }
+            if (!wf.IsCancelledState(cancel.ToState) || (amend.UpdateWhenStates ?? []).Any(s => wf.Find(s, cancel.ToState) is null))
+            {
+                Err(MessageRef.Of(MessageText.EventAmendCancelTo));
+                return;
+            }
+        }
+        if (amend.NotifyGroupIds is { Count: > 0 } groupIds)
+        {
+            var existing = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
+            foreach (var missing in groupIds.Where(g => !existing.Contains(g)).Take(1))
+                Err(MessageRef.Of(MessageText.EventAmendNotifyGroup, missing.ToString()));
+        }
     }
 
     private static void CheckTrigger(Module source, EventTrigger t, Dictionary<string, MessageRef[]> errors)
