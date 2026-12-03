@@ -95,6 +95,12 @@ public class CatchUpTests : PartnerEventTestKit
         (await ConflictAsync(req, P.Make)).Should().Contain("CatchUpNotAllowed").And.Contain("這筆記錄目前不能補連動：已經連動過");
         Rows(P.Job).Should().HaveCount(2);
         (await NotesAsync(req)).Should().HaveCount(1);
+
+        // 同一把鍵重送（前端逾時重試）：回放成功結果，不回 409、不多建（修正輪 1 必修 6）
+        var replay = await CatchUpAsync(req, P.Make, key: "catchup-test-0001");
+        replay.StatusCode.Should().Be(HttpStatusCode.OK, await replay.Content.ReadAsStringAsync());
+        Rows(P.Job).Should().HaveCount(2);
+        (await NotesAsync(req)).Should().HaveCount(1);
     }
 
     [Fact]

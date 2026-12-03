@@ -92,8 +92,29 @@ describe('DetailPage 補連動（s2e §4.14）', () => {
     expect(api.catchUpRecord).not.toHaveBeenCalled();
     $('catch-up-run')!.click();
     await flushPromises();
-    expect(api.catchUpRecord).toHaveBeenCalledWith(5, 'prod-order-to-workorder');
+    expect(api.catchUpRecord).toHaveBeenCalledWith(5, 'prod-order-to-workorder', expect.any(String));
     expect(api.getRecord.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('帶 Idempotency-Key：網路失敗後重試沿用同一把，成功後才換鍵（修正輪 1 必修 6）', async () => {
+    api.catchUpRecord.mockRejectedValueOnce({ status: 0, message: 'Network Error' }).mockResolvedValue({});
+    const { w } = await mountPage(schema(), withCatchUp);
+    await w.find('[data-testid="catch-up-prod-order-to-workorder"]').trigger('click');
+    await flushPromises();
+    $('catch-up-run')!.click();
+    await flushPromises();
+    expect($('catch-up-confirm')).not.toBeNull();   // 網路失敗：確認框留著讓使用者重試
+    $('catch-up-run')!.click();
+    await flushPromises();
+    const keys = api.catchUpRecord.mock.calls.map((c) => c[2]);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    api.getRecord.mockResolvedValue(withCatchUp);
+    await w.find('[data-testid="catch-up-prod-order-to-workorder"]').trigger('click');
+    await flushPromises();
+    $('catch-up-run')!.click();
+    await flushPromises();
+    expect(api.catchUpRecord.mock.calls[2]?.[2]).not.toBe(keys[0]);
   });
 
   it('伺服器 409（前提不成立）顯示後端訊息、關閉確認框', async () => {

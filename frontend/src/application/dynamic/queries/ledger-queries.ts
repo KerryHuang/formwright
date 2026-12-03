@@ -72,7 +72,7 @@ export function useRecordEffects(id: MaybeRefOrGetter<number>) {
 export function useCatchUpRecord() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (v: { id: number; event: string }) => dynamicApi.catchUpRecord(v.id, v.event),
+    mutationFn: (v: { id: number; event: string; idempotencyKey?: string }) => dynamicApi.catchUpRecord(v.id, v.event, v.idempotencyKey),
     onSuccess: (_r, v) => Promise.all([
       qc.invalidateQueries({ queryKey: ['record', v.id] }),
       qc.invalidateQueries({ queryKey: ['record-history', v.id] }),
