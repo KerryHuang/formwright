@@ -71,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IDeletionRepository, DeletionRepository>();
         services.AddScoped<INumberSequenceRepository, NumberSequenceRepository>();
         services.AddScoped<IRecordHistoryRepository, RecordHistoryRepository>();
+        services.AddScoped<IRecordAmendmentRepository, RecordAmendmentRepository>();
         services.AddScoped<IModuleTemplateRepository, ModuleTemplateRepository>();
         services.AddScoped<IAppRepository, AppRepository>();
         services.AddScoped<IAppPackageRepository, AppPackageRepository>();

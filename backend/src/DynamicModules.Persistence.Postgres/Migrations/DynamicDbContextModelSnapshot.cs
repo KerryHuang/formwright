@@ -3743,6 +3743,76 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     b.ToTable("Dynamic_Record", (string)null);
                 });
 
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.RecordAmendment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("ClosedByCancel")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("ClosedTime")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<long?>("ClosedToOptionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ClosedUserId")
+                        .HasMaxLength(50)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<string>("DiffJson")
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<long>("ModuleId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("OpenedTime")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("OpenedUserId")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<long>("RecordId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<long>("StateOptionId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Dynamic_RecordAmendment_RecordId_Open")
+                        .HasFilter("\"ClosedTime\" IS NULL");
+
+                    b.HasIndex("RecordId", "Seq")
+                        .IsUnique();
+
+                    b.ToTable("Dynamic_RecordAmendment", (string)null);
+                });
+
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.RecordHistory", b =>
                 {
                     b.Property<long>("Id")
@@ -3750,6 +3820,9 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .HasColumnType("bigint");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("AmendmentId")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Cause")
                         .HasMaxLength(32)
@@ -3799,6 +3872,8 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .HasColumnType("bigint");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AmendmentId");
 
                     b.HasIndex("FieldId");
 
@@ -5343,6 +5418,15 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     b.HasOne("DynamicModules.Domain.Entities.Dynamic.Module", null)
                         .WithMany()
                         .HasForeignKey("ModuleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.RecordAmendment", b =>
+                {
+                    b.HasOne("DynamicModules.Domain.Entities.Dynamic.Record", null)
+                        .WithMany()
+                        .HasForeignKey("RecordId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

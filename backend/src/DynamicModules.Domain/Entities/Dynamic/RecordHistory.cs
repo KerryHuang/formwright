@@ -25,6 +25,8 @@ public class RecordHistory
     public string? OperationId { get; set; }
     /// <summary>觸發這列的記錄（例：出貨單）；沒有觸發記錄時為 null。</summary>
     public long? TriggerRecordId { get; set; }
+    /// <summary>變更狀態中寫的歷程（s2f 設計 §4.6）：所屬的變更紀錄 Id；其餘為 null。</summary>
+    public long? AmendmentId { get; set; }
 }
 
 /// <summary>歷程來由的值（<see cref="RecordHistory.Cause"/>）。</summary>

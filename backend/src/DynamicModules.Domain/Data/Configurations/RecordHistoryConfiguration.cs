@@ -16,6 +16,7 @@ public class RecordHistoryConfiguration : IEntityTypeConfiguration<RecordHistory
         b.Property(x => x.Cause).HasMaxLength(32);
         b.Property(x => x.OperationId).HasMaxLength(64);
         b.HasIndex(x => new { x.RecordId, x.ChangedTime });
+        b.HasIndex(x => x.AmendmentId);
         b.HasOne(x => x.Record).WithMany().HasForeignKey(x => x.RecordId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Field>().WithMany().HasForeignKey(x => x.FieldId).OnDelete(DeleteBehavior.Restrict);
     }

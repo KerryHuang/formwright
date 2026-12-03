@@ -152,6 +152,7 @@ public class DeletionRepository(DynamicDbContext db) : IDeletionRepository
         await db.Set<TaskRuleTask>().Where(t => ruleIds.Contains(t.RuleId)).ExecuteDeleteAsync(ct);
         await db.Set<TaskRule>().Where(r => r.ModuleId == module.Id).ExecuteDeleteAsync(ct);
         await db.Set<RecordHistory>().Where(h => recordIds.Contains(h.RecordId)).ExecuteDeleteAsync(ct);
+        await db.Set<RecordAmendment>().Where(a => recordIds.Contains(a.RecordId)).ExecuteDeleteAsync(ct);
         await db.Set<RecordIndex>().Where(i => recordIds.Contains(i.RecordId)).ExecuteDeleteAsync(ct);
         await db.Set<Record>().Where(r => r.ModuleId == module.Id).ExecuteDeleteAsync(ct);
         await db.Set<NumberSequence>().Where(n => n.ModuleId == module.Id).ExecuteDeleteAsync(ct);
