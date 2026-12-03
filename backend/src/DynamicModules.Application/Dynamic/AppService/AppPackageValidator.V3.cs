@@ -155,6 +155,8 @@ public static partial class AppPackageValidator
                 }
             }
 
+        Format18FieldReferences(p, fields, scope, TargetField, errors);
+
         // ---- config.refGuard ----
         foreach (var m in p.Modules)
             foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => ConfigObject(f.Config, "refGuard") is not null))

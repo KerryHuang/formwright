@@ -1,5 +1,7 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.TemplateService.Data;
+using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 using DynamicModules.Application.Dynamic.WorkflowService;
 using DynamicModules.Domain.Entities.Dynamic;
 
@@ -68,4 +70,88 @@ public static partial class AppPackageValidator
 
     /// <summary>只用來標示「這是自動轉移」，規則不讀內容。</summary>
     private static readonly AutoTransitionRule AutoPlaceholder = new(0, AutoTransitionRule.All, 0, AutoTransitionRule.Gte, CompareValue: 0);
+}
+
+// 格式 18（s2f §8）：欄位設定 toleranceField（逐列容許比例欄位）、defaultChain（依序帶值）。
+public static partial class AppPackageValidator
+{
+    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field" };
+
+    private static void ToleranceShape(string at, string key, System.Text.Json.JsonElement v, List<string> errors)
+    {
+        if (key == "toleranceField")
+        {
+            if (v.ValueKind != System.Text.Json.JsonValueKind.String) errors.Add($"{at}: config.toleranceField 要寫同模組欄位代號");
+            return;
+        }
+        if (v.ValueKind != System.Text.Json.JsonValueKind.Array || v.GetArrayLength() == 0)
+        {
+            errors.Add($"{at}: config.defaultChain 至少要有一層 {{ ref, field }}");
+            return;
+        }
+        foreach (var link in v.EnumerateArray())
+        {
+            if (link.ValueKind != System.Text.Json.JsonValueKind.Object) { errors.Add($"{at}: config.defaultChain 的每一層要是 {{ ref, field }}"); continue; }
+            foreach (var inner in link.EnumerateObject().Where(x => !DefaultChainKeys.Contains(x.Name)))
+                errors.Add($"{at}: config.defaultChain 不認得 \"{inner.Name}\"");
+            if (ConfigString(link, "ref") is null || ConfigString(link, "field") is null)
+                errors.Add($"{at}: config.defaultChain 的每一層都要有 ref 與 field");
+        }
+    }
+
+    /// <summary>
+    /// toleranceField 必須是同模組的百分比欄位；defaultChain 的 ref 是本模組的參照欄位或「$parent.表頭參照欄位」（只在明細模組），
+    /// field 屬於參照的目標模組（含主檔符號）、型別與本欄位相同。<paramref name="targetField"/> 是格式 3 引用層的欄位解析（主檔符號交給 MasterScope）。
+    /// </summary>
+    private static void Format18FieldReferences(AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope,
+        Func<string?, string, (bool Ok, TemplateField? Def, string? Error)> targetField, List<string> errors)
+    {
+        if (p.FormatVersion < AmendFormatVersion) return;
+        var modules = p.Modules.ToDictionary(m => m.Code, m => m);
+        // 參照欄位的目標：本套件模組代號，或主檔「app/模組」；不是參照或解析不了回 null
+        string? TargetOf(TemplateField? f)
+        {
+            if (f is not { Type: FieldType.Reference } || ConfigObject(f.Config, "refTarget") is not { } rt || ConfigString(rt, "kind") != "module") return null;
+            var key = ConfigString(rt, "key");
+            return ConfigString(rt, "app") is { } app ? scope.Declares(app) && key is not null ? $"{app}/{key}" : null : key;
+        }
+        foreach (var m in p.Modules)
+        {
+            var parent = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => ConfigString(f.Config, "relation") == "detail") is { } link
+                ? TargetOf(link) : null;
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields))
+            {
+                var at = $"{m.Code}.{f.Code}";
+                if (ConfigString(f.Config, "toleranceField") is { } tolerance
+                    && (!fields.TryGetValue(Qualify(m.Code, tolerance), out var pct) || pct.Type != FieldType.Percent))
+                    errors.Add($"{at}.toleranceField: {tolerance} 必須是 {m.Code} 的百分比欄位");
+                if (ConfigArray(f.Config, "defaultChain") is not { } chain) continue;
+                foreach (var entry in chain.EnumerateArray().Where(e => e.ValueKind == System.Text.Json.JsonValueKind.Object))
+                {
+                    var refName = ConfigString(entry, "ref");
+                    var source = ConfigString(entry, "field");
+                    if (refName is null || source is null) continue;
+                    string? target;
+                    if (refName.StartsWith("$parent.", StringComparison.Ordinal))
+                    {
+                        if (parent is null || !modules.ContainsKey(parent))
+                        {
+                            errors.Add($"{at}.defaultChain: 「$parent」只能用在明細模組");
+                            continue;
+                        }
+                        target = TargetOf(fields.GetValueOrDefault(Qualify(parent, refName["$parent.".Length..])));
+                    }
+                    else target = TargetOf(fields.GetValueOrDefault(Qualify(m.Code, refName)));
+                    if (target is null)
+                    {
+                        errors.Add($"{at}.defaultChain: 帶值來源 {refName} 必須是本模組（或 $parent 表頭）的參照欄位");
+                        continue;
+                    }
+                    var (ok, def, why) = targetField(source, target);
+                    if (!ok) errors.Add($"{at}.defaultChain: {why ?? $"帶值欄位 {source} 必須是 {target} 的欄位"}");
+                    else if (def is not null && def.Type != f.Type) errors.Add($"{at}.defaultChain: 帶值欄位 {source} 的型別與本欄位不相容");
+                }
+            }
+        }
+    }
 }

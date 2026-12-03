@@ -45,6 +45,8 @@ public static class DeleteBlockerKind
     public const string LineTraceDerive = "lineTraceDerive";
     /// <summary>被自動轉移引用的明細模組或欄位（s2e §4.9「依賴保護」）。</summary>
     public const string AutoTransition = "autoTransition";
+    public const string ToleranceField = "toleranceField";
+    public const string DefaultChain = "defaultChain";
     /// <summary>別的積木包掛在被刪積木包上的整合已有資料（s2e §4.15）：Name 是完整說明句。</summary>
     public const string IntegrationHistory = "integrationHistory";
 }

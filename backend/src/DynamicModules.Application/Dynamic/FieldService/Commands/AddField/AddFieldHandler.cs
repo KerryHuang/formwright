@@ -61,6 +61,10 @@ public class AddFieldHandler(
         var badParent = await FieldRules.CheckParentFilterAsync(module, field, 0, config, modules, ct);
         if (badParent is not null) return badParent;
 
+        config = FieldRules.KeepToleranceSettings(field, config);
+        if (FieldRules.CheckToleranceField(module, 0, config) is { } badTolerance) return badTolerance;
+        if (await FieldRules.CheckDefaultChainAsync(module, field, config, modules, requestLocale.Current, ct) is { } badChain) return badChain;
+
         if (request.Type == FieldType.Reference)
         {
             if (FieldRules.CheckLineTrace(config, request.Designer, wasLineTrace: false) is { } badTrace) return badTrace;

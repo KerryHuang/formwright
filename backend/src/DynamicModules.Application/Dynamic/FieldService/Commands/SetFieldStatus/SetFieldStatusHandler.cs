@@ -72,6 +72,10 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
         if (request.Status == FieldStatus.Inactive
             && module.Blocks.SelectMany(b => b.Fields).Any(f => f.Status == FieldStatus.Active && f.Config.Derive?.Any(d => d.To == request.FieldId) == true))
             return FieldRules.InvalidRef("Status", MessageText.FieldUsedByTraceTotal);
+        // 容許比例欄位與帶值鏈引用的欄位不能停用（s2f §8.1 依賴保護）
+        if (request.Status == FieldStatus.Inactive
+            && FieldRules.ToleranceReferences(await modules.ListWithFieldsAsync(ct)).FirstOrDefault(r => r.FieldId == request.FieldId) is { Owner: { } owner })
+            return ServiceResult.Invalid("Status", MessageRef.Of(MessageText.FieldUsedByTolerance, owner.NameI18n));
 
         if (request.Status == FieldStatus.Active && field.Status == FieldStatus.Inactive && field.Type == FieldType.Rollup)
         {

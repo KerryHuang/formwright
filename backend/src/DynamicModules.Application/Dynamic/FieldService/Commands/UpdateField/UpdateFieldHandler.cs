@@ -51,7 +51,7 @@ public class UpdateFieldHandler(
         if (pickLocked is not null) return pickLocked;
         var (keptTotal, totalLocked) = FieldRules.KeepTraceTotal(field, keptPick, request.Designer);
         if (totalLocked is not null) return totalLocked;
-        requested = keptTotal;
+        requested = FieldRules.KeepToleranceSettings(field, keptTotal);
         // 明細追溯欄位（D-17）：會寫值的設定最先擋，訊息才講得出原因（後面的通用檢查會先以別的理由拒絕，審查 T6 建議 9）
         if (field.Type == FieldType.Reference && (field.Config.Relation == ReferenceRelation.LineTrace || requested.Relation == ReferenceRelation.LineTrace)
             && FieldRules.CheckLineTraceValueSettings(requested) is { } traceValue) return traceValue;
@@ -85,6 +85,12 @@ public class UpdateFieldHandler(
 
         var badParent = await FieldRules.CheckParentFilterAsync(module, field, field.Id, config, modules, ct);
         if (badParent is not null) return badParent;
+
+        // 容許比例與帶值鏈有變才驗，既有定義不因後來被引用欄位的變化突然存不了
+        if (config.ToleranceFieldId != field.Config.ToleranceFieldId && FieldRules.CheckToleranceField(module, field.Id, config) is { } badTolerance)
+            return badTolerance;
+        if (!(config.DefaultChain ?? []).SequenceEqual(field.Config.DefaultChain ?? [])
+            && await FieldRules.CheckDefaultChainAsync(module, field, config, modules, requestLocale.Current, ct) is { } badChain) return badChain;
 
         if (field.Type == FieldType.Reference)
         {

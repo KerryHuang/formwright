@@ -362,6 +362,10 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             blockers.Add(FieldBlocker(DeleteBlockerKind.Fill, owner, f));
         if (f.Config.ParentFilter is { } filter && (targetIds.Contains(filter.SourceFieldId) || targetIds.Contains(filter.TargetFieldId)))
             blockers.Add(FieldBlocker(DeleteBlockerKind.ParentFilter, owner, f));
+        if (f.Config.ToleranceFieldId is { } t && targetIds.Contains(t))
+            blockers.Add(FieldBlocker(DeleteBlockerKind.ToleranceField, owner, f));
+        if (f.Config.DefaultChain?.Any(l => targetIds.Contains(l.RefFieldId) || targetIds.Contains(l.FieldId)) == true)
+            blockers.Add(FieldBlocker(DeleteBlockerKind.DefaultChain, owner, f));
     }
 
     /// <summary>轉換定義引用了這些欄位（對應、追溯、數量、固定值、明細條件欄位），或引用了這些模組（來源、目標、明細模組）。</summary>

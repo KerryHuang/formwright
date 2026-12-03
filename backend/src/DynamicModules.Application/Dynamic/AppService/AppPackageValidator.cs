@@ -47,7 +47,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -278,6 +278,11 @@ public static partial class AppPackageValidator
             {
                 if (formatVersion < TraceFormatVersion) { errors.Add($"{at}: config.traceTotal 要 formatVersion {TraceFormatVersion}"); continue; }
                 TraceTotalShape(at, prop.Value, errors);
+            }
+            if (prop.Name is "toleranceField" or "defaultChain")
+            {
+                if (formatVersion < AmendFormatVersion) { errors.Add($"{at}: formatVersion {AmendFormatVersion} 才支援 config.{prop.Name}"); continue; }
+                ToleranceShape(at, prop.Name, prop.Value, errors);
             }
             if (prop.Name == "parentFilter")
             {

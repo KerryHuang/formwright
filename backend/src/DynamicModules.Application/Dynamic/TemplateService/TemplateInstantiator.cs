@@ -425,7 +425,9 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigObject(f.Config, "fill") is not null
             || TemplateGraph.ConfigObject(f.Config, "refGuard") is not null
             || TemplateGraph.ConfigObject(f.Config, "parentFilter") is not null
-            || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null);
+            || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null
+            || TemplateGraph.ConfigString(f.Config, "toleranceField") is not null
+            || TemplateGraph.ConfigArray(f.Config, "defaultChain") is not null);
 
     /// <summary>內層指令失敗：400 的鍵加前綴，404／409 的訊息前面加模組代號，其他原樣。</summary>
     private static ServiceResult? Fail(ServiceResult r, string moduleCode, string keyPrefix)
@@ -494,6 +496,8 @@ public sealed class TemplateInstantiator(
                 node.Remove("refGuard"); // 守衛引用目標模組的欄位與選項，同樣等全部建好
                 node.Remove("parentFilter"); // 上層過濾引用本模組與目標模組的欄位，同樣等全部建好
                 node.Remove("traceTotal"); // 履約欄位的上下限引用同模組欄位，同樣等全部建好（s2e §4.4）
+                node.Remove("toleranceField"); // 容許比例欄位與帶值鏈引用其他欄位，同樣等全部建好（s2f §8）
+                node.Remove("defaultChain");
             }
             else
             {
@@ -501,6 +505,12 @@ public sealed class TemplateInstantiator(
                 if (node["refGuard"] is JsonObject guard) node["refGuard"] = RefGuard(guard);
                 if (node["parentFilter"] is JsonObject filter) node["parentFilter"] = ParentFilter(filter);
                 if (node["traceTotal"] is JsonObject total) node["traceTotal"] = TraceTotal(m, total);
+                if (Str(node["toleranceField"]) is { } tolerance)
+                {
+                    node.Remove("toleranceField");
+                    node["toleranceFieldId"] = Fields.TryGetValue(TemplateGraph.Qualify(m, tolerance), out var toleranceId) ? toleranceId : 0;
+                }
+                if (node["defaultChain"] is JsonArray chain) node["defaultChain"] = DefaultChain(m, chain);
             }
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
@@ -559,6 +569,31 @@ public sealed class TemplateInstantiator(
                 ["maxFieldId"] = Id("max"), ["minFieldId"] = Id("min"),
                 ["accepts"] = total["accepts"]?.DeepClone() ?? new JsonArray()
             };
+        }
+
+        /// <summary>
+        /// 帶值鏈（s2f §8.1）：ref 是本模組參照欄位代號或「$parent.表頭參照欄位代號」，field 是限定欄位名（含主檔符號），換成 id；
+        /// 解析不了給 0，由欄位建立時的驗證回錯（不默默拿掉一層）。
+        /// </summary>
+        private JsonNode DefaultChain(string m, JsonArray chain)
+        {
+            var parent = p.Modules.FirstOrDefault(x => x.Code == m)?.Blocks.SelectMany(b => b.Fields)
+                .FirstOrDefault(f => TemplateGraph.ConfigString(f.Config, "relation") == "detail") is { } link
+                && TemplateGraph.ConfigObject(link.Config, "refTarget") is { } rt ? TemplateGraph.ConfigString(rt, "key") : null;
+            var converted = new JsonArray();
+            foreach (var entry in chain)
+            {
+                var refName = Str(entry?["ref"]) ?? "";
+                var isParent = refName.StartsWith("$parent.", StringComparison.Ordinal);
+                var refQualified = isParent ? parent is null ? null : TemplateGraph.Qualify(parent, refName["$parent.".Length..]) : TemplateGraph.Qualify(m, refName);
+                converted.Add(new JsonObject
+                {
+                    ["refFieldId"] = refQualified is not null && Fields.TryGetValue(refQualified, out var refId) ? refId : 0,
+                    ["parent"] = isParent,
+                    ["fieldId"] = Str(entry?["field"]) is { } field && Fields.TryGetValue(field, out var fieldId) ? fieldId : 0,
+                });
+            }
+            return converted;
         }
 
         /// <summary>上層過濾：兩個限定欄位名換成 id。解析不了就給 0（過濾不能默默拿掉），由欄位建立時的驗證回錯。</summary>

@@ -159,7 +159,7 @@ public static partial class FieldRules
     }
 
     /// <summary>
-    /// 明細追溯欄位不收的設定（D-17：值只能由轉換寫入）：預設值、帶入表頭欄位、帶值、參照守衛、上層過濾。唯一一份清單：
+    /// 明細追溯欄位不收的設定（D-17：值只能由轉換寫入）：預設值、帶入表頭欄位、帶值、參照守衛、上層過濾、帶值鏈。唯一一份清單：
     /// Key 是套件原文的設定鍵（<c>AppPackageValidator</c> 格式 13 檢查用），IsSet 判斷設計器或整合送來的設定有沒有設（審查 S3、T6 建議 9）。
     /// </summary>
     public static readonly IReadOnlyList<(string Key, Func<FieldConfig, bool> IsSet)> LineTraceValueSettings =
@@ -169,6 +169,7 @@ public static partial class FieldRules
         ("fill", c => c.Fill is not null),
         ("refGuard", c => c.RefGuard is not null),
         ("parentFilter", c => c.ParentFilter is not null),
+        ("defaultChain", c => c.DefaultChain is { Count: > 0 }),
     ];
 
     /// <summary>設定裡有 <see cref="LineTraceValueSettings"/> 任一項時回 400；呼叫端先確認欄位是明細追溯。</summary>

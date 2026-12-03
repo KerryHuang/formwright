@@ -142,5 +142,47 @@
     "en-US": "#{0} the original {1} {2} was cancelled and needs to be reissued",
     "th": "#{0} {1} {2} เดิมถูกยกเลิกแล้ว ต้องออกใหม่",
     "vi": "#{0} {1} {2} ban đầu đã bị hủy, cần lập lại"
+  },
+  "FieldToleranceFieldInvalid": {
+    "zh-TW": "容許比例欄位必須是同一個模組的百分比欄位",
+    "en-US": "The tolerance field must be a percent field in the same module",
+    "th": "ฟิลด์ค่าเผื่อต้องเป็นฟิลด์เปอร์เซ็นต์ในโมดูลเดียวกัน",
+    "vi": "Trường dung sai phải là trường phần trăm trong cùng mô-đun"
+  },
+  "FieldDefaultChainParentNotDetail": {
+    "zh-TW": "「$parent」只能用在明細模組",
+    "en-US": "\"$parent\" can only be used in a detail module",
+    "th": "\"$parent\" ใช้ได้เฉพาะในโมดูลรายการย่อย",
+    "vi": "\"$parent\" chỉ dùng được trong mô-đun chi tiết"
+  },
+  "FieldDefaultChainRefInvalid": {
+    "zh-TW": "帶值來源「{0}」必須是本模組的參照欄位",
+    "en-US": "The fill source \"{0}\" must be a reference field in this module",
+    "th": "แหล่งเติมค่า \"{0}\" ต้องเป็นฟิลด์อ้างอิงในโมดูลนี้",
+    "vi": "Nguồn điền \"{0}\" phải là trường tham chiếu của mô-đun này"
+  },
+  "FieldDefaultChainFieldInvalid": {
+    "zh-TW": "帶值欄位「{0}」必須屬於參照的目標模組",
+    "en-US": "The fill field \"{0}\" must belong to the referenced module",
+    "th": "ฟิลด์เติมค่า \"{0}\" ต้องอยู่ในโมดูลที่อ้างอิง",
+    "vi": "Trường điền \"{0}\" phải thuộc mô-đun được tham chiếu"
+  },
+  "FieldDefaultChainTypeMismatch": {
+    "zh-TW": "帶值欄位「{0}」的型別與本欄位不相容",
+    "en-US": "The type of fill field \"{0}\" is not compatible with this field",
+    "th": "ชนิดของฟิลด์เติมค่า \"{0}\" ไม่เข้ากับฟิลด์นี้",
+    "vi": "Kiểu của trường điền \"{0}\" không tương thích với trường này"
+  },
+  "FieldUsedByTolerance": {
+    "zh-TW": "這個欄位被「{0}」的容許比例設定引用，不能停用或刪除",
+    "en-US": "This field is used by the tolerance settings of \"{0}\" and cannot be deactivated or deleted",
+    "th": "ฟิลด์นี้ถูกใช้ในการตั้งค่าค่าเผื่อของ \"{0}\" จึงปิดใช้งานหรือลบไม่ได้",
+    "vi": "Trường này được cài đặt dung sai của \"{0}\" sử dụng nên không thể ngừng dùng hoặc xóa"
+  },
+  "TolerancePercentOutOfRange": {
+    "zh-TW": "{0}必須介於 0 到 100，小數最多兩位",
+    "en-US": "{0} must be between 0 and 100 with at most two decimal places",
+    "th": "{0} ต้องอยู่ระหว่าง 0 ถึง 100 และมีทศนิยมไม่เกินสองตำแหน่ง",
+    "vi": "{0} phải từ 0 đến 100, tối đa hai chữ số thập phân"
   }
 }

@@ -72,6 +72,14 @@ public sealed partial class TemplateGraph
                 }
 
                 if (ConfigString(field.Config, "parentDefaultField") is { } parent) Add(parent);
+                // 容許比例欄位與帶值鏈（s2f §8）：同模組的比例欄位、鏈上的本模組參照與來源欄位（$parent 的表頭欄位由明細的 detail 參照帶著）
+                if (ConfigString(field.Config, "toleranceField") is { } tolerance) Add(Qualify(module.Code, tolerance));
+                if (ConfigArray(field.Config, "defaultChain") is { } chain)
+                    foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == System.Text.Json.JsonValueKind.Object))
+                    {
+                        if (ConfigString(link, "ref") is { } chainRef && !chainRef.StartsWith("$parent.", StringComparison.Ordinal)) Add(Qualify(module.Code, chainRef));
+                        if (ConfigString(link, "field") is { } chainField) Add(chainField);
+                    }
                 if (ConfigObject(field.Config, "parentFilter") is { } filter)
                 {
                     if (ConfigString(filter, "sourceField") is { } filterSource) Add(filterSource);
@@ -171,6 +179,11 @@ public sealed partial class TemplateGraph
 
     internal static JsonElement? ConfigObject(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object
+            ? v
+            : null;
+
+    internal static JsonElement? ConfigArray(JsonElement obj, string name) =>
+        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array
             ? v
             : null;
 

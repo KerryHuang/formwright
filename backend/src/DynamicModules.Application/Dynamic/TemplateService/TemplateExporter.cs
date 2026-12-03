@@ -311,6 +311,24 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 converted["accepts"] = new JsonArray(total.Accepts.Select(a => (JsonNode?)new JsonObject { ["app"] = a.App, ["integration"] = a.Integration }).ToArray());
                 node["traceTotal"] = converted;
             }
+            if (f.Config.ToleranceFieldId is { } toleranceId)
+            {
+                // 容許比例欄位（s2f §8.2）：同模組欄位代號
+                node.Remove("toleranceFieldId");
+                if (Exported.Contains(toleranceId) && _moduleOf[toleranceId] == _moduleOf[f.Id]) node["toleranceField"] = Code(toleranceId);
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
+            if (f.Config.DefaultChain is { } chain)
+            {
+                // 帶值鏈（s2f §8.1）：ref 換回本模組參照代號或「$parent.表頭參照代號」，field 換回限定名或主檔符號；任一層解析不了整個不匯出
+                node.Remove("defaultChain");
+                var links = new JsonArray();
+                foreach (var link in chain)
+                    if (Exported.Contains(link.RefFieldId) && Symbol(link.FieldId) is { } source)
+                        links.Add(new JsonObject { ["ref"] = (link.Parent ? "$parent." : "") + Code(link.RefFieldId), ["field"] = source });
+                if (links.Count == chain.Count) node["defaultChain"] = links;
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
             if (f.Config.ParentDefaultFieldId is { } parent)
             {
                 node.Remove("parentDefaultFieldId");

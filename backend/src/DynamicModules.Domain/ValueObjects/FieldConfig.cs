@@ -66,7 +66,16 @@ public record FieldConfig
 
     /// <summary>decimal（明細模組、唯讀）：履約欄位（s2e 設計 §4.4），值由夥伴整合宣告的來源推算。</summary>
     public TraceTotalConfig? TraceTotal { get; init; }
+
+    /// <summary>數字欄位（上限依據的數量）：逐列容許比例欄位（s2f 設計 §8.2），同模組的百分比欄位；空白時守衛退回轉換或履約的比例。</summary>
+    public long? ToleranceFieldId { get; init; }
+
+    /// <summary>依序取第一個有值的來源帶入本欄位（s2f 設計 §8.1）；語意同 fill 的 default 模式（快照，鏈上參照改了才重新求值）。</summary>
+    public List<DefaultChainLink>? DefaultChain { get; init; }
 }
+
+/// <summary>帶值鏈的一層：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位；FieldId 是參照目標模組的欄位。</summary>
+public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId);
 
 /// <summary>
 /// 可手選的明細追溯。HeaderGuard：追溯列表頭模組的下拉欄位與允許選項；Where：追溯列條件（同轉換明細條件，判斷不到當不符合）；
