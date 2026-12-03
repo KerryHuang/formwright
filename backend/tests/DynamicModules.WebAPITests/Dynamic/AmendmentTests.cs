@@ -631,6 +631,29 @@ public class AmendmentTests : AmendTestKit
         Rows(A.Job).Single(r => r.Id == job).Values.GetProperty(status).GetString().Should().Be($"opt_{draft}");
     }
 
+    /// <summary>修正輪 1：文字欄位照字串比較（"001" 和 "1" 不同），只有數值欄位用數值比較。</summary>
+    [Fact]
+    public async Task Reconcile_TextField_ComparedAsString()
+    {
+        await SetupAmendAsync();
+        var lf = await FieldsByLabel(Admin, A.Line);
+        var doc = await DocAsync("SO-33", ("a", 10));
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[0], new() { ["name"] = "001" }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await SetStatusAsync(A.Doc, doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var name = FieldIdOf("am-job.name");
+        Db(db =>
+        {
+            var ev = db.Set<ModuleEvent>().Single(e => e.Key == A.Event);
+            ev.Definition = ev.Definition with { Amend = ev.Definition.Amend! with { SetFieldIds = [.. ev.Definition.Amend.SetFieldIds, name] } };
+            return 0;
+        });
+        (await EnterAsync(doc.Id)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[0], new() { ["name"] = "1" }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TransitAsync(doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var jobName = (await FieldsByLabel(Admin, A.Job))["name"];
+        Rows(A.Job).Single().Values.GetProperty(jobName).GetString().Should().Be("1");
+    }
+
     [Fact]
     public async Task ReconcileEvalError_RollsBack_NoPartialUpdate()   // T-F18
     {

@@ -91,6 +91,8 @@ public class EffectApplier(
             var row = rows[i];
             if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, row.Id, ct) is not null) continue;   // 已經記過，不重複
             var values = RecordValueProcessor.Parse(row.ValuesJson);
+            // 宣告了歸零取消（s2f §6.3）：數量是 0 的列不建（不先建再取消、不留下擋住日後重建的事實）
+            if (run.Event.Definition.Amend?.CancelWhenZero is { } zero && IsZero(values.GetValueOrDefault($"f_{zero.FieldId}"))) continue;
             var verdict = await EachWhereAsync(fx.EachWhere, childModule, values, ct);
             if (verdict is EachVerdict.Skip) continue;
             if (verdict is EachVerdict.Missing { } m)
@@ -142,6 +144,10 @@ public class EffectApplier(
         return (fx.Set ?? []).Where(s => s.From?.ViaFieldId is not null && fields.ContainsKey(s.To))
             .Select(s => fields[s.To].Key).Where(k => values.GetValueOrDefault(k) is null).ToHashSet();
     }
+
+    private static bool IsZero(JsonElement? v) =>
+        v is { ValueKind: JsonValueKind.Number } n ? n.GetDecimal() == 0
+        : v is { ValueKind: JsonValueKind.String } s && decimal.TryParse(s.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) && d == 0;
 
     private abstract record EachVerdict
     {

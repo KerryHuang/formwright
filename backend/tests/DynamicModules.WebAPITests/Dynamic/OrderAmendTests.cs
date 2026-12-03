@@ -328,6 +328,39 @@ public class OrderAmendTests : OrderWorkorderKit
         Notices().Should().BeEmpty();
     }
 
+    /// <summary>修正輪 1：外購列改成自製並 10 → 12，再確認只補建一張 12 的工令，補建的不混進既有目標的調和（不誤通知）。</summary>
+    [Fact]
+    public async Task BuyLineToMake_CatchUpOnly_NoNotice()
+    {
+        await OpenAsync();
+        _items = await ItemsAsync();
+        var (order, lines) = await DraftOrderAsync(new Line(_items.Make, 10), new Line(_items.Buy, 10));
+        (await ConfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        Workorders().Should().ContainSingle();
+        await AmendAsync(order, (lines[1], new() { ["品項"] = _items.Make, ["數量"] = 12m }));
+        var all = Workorders();
+        all.Should().HaveCount(2);
+        var w = await _sales.KeysAsync(R.Workorder);
+        all.Select(x => x.Values.GetProperty(w["工令數量"]).GetDecimal()).Should().BeEquivalentTo([10m, 12m]);
+        Notices().Should().BeEmpty();
+    }
+
+    /// <summary>修正輪 1：外購列改成自製並歸零，不補建（不先建再取消、不留事實）；之後再改回 5 照常補建。</summary>
+    [Fact]
+    public async Task BuyLineToMakeZero_NoCatchUp_LaterCreates()
+    {
+        await OpenAsync();
+        _items = await ItemsAsync();
+        var (order, lines) = await DraftOrderAsync(new Line(_items.Make, 10), new Line(_items.Buy, 10));
+        (await ConfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await AmendAsync(order, (lines[1], new() { ["品項"] = _items.Make, ["數量"] = 0m }));
+        Workorders().Should().ContainSingle();
+        await AmendAsync(order, Qty(lines[1], 5));
+        var w = await _sales.KeysAsync(R.Workorder);
+        Workorders().Select(x => x.Values.GetProperty(w["工令數量"]).GetDecimal()).Should().BeEquivalentTo([10m, 5m]);
+        Notices().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task AddedBuyLine_NoWorkorder()   // T-F17b
     {

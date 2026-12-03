@@ -21,7 +21,17 @@ public sealed class AmendReconciler(
     HistoryCause cause, AmendmentHistoryScope amendHistory, IOperationContext operation, IWriteJournal journal,
     TraceService.TraceGuardStage traceGuard, AmendNotifier notifier, AmendmentScope scope, IUnitOfWork uow)
 {
-    public async Task<ServiceResult?> ReconcileAsync(EffectRun run, ClosedAmendment amendment, CancellationToken ct)
+    /// <summary>
+    /// 調和前（補建之前）已有事實的來源列（ItemKey）。EventStage 在套用效果前先取，調和只處理這些列：
+    /// 這次補建的列不混進既有目標的調和（例：外購列改自製並改量，不會把剛補建的拿去比舊快照而誤通知）。
+    /// </summary>
+    public async Task<IReadOnlySet<long>> ExistingItemsAsync(EffectRun run, CancellationToken ct)
+    {
+        if (run.Event.Definition.Effects.SingleOrDefault(e => e.Kind == "create" && !string.IsNullOrEmpty(e.Each)) is not { } fx) return new HashSet<long>();
+        return (await facts.ListByEffectAsync(run.Event.Key, fx.Code, run.SourceRecordId, ct)).Select(f => f.ItemKey).ToHashSet();
+    }
+
+    public async Task<ServiceResult?> ReconcileAsync(EffectRun run, ClosedAmendment amendment, IReadOnlySet<long> existingItems, CancellationToken ct)
     {
         if (run.Event.Definition.Amend is not { } amend) return null;
         // 宣告驗證保證只有一個逐列新增（create＋each）效果
@@ -45,7 +55,8 @@ public sealed class AmendReconciler(
 
         foreach (var fact in (await facts.ListByEffectAsync(run.Event.Key, fx.Code, run.SourceRecordId, ct)).OrderBy(f => f.ItemKey))
         {
-            // 只調和變更前就有的列；這次補建或快照後才加的列不動
+            // 只調和變更前就有的列、且補建前就有事實的；這次補建或快照後才加的列不動
+            if (!existingItems.Contains(fact.ItemKey)) continue;
             if (beforeRows.FirstOrDefault(r => r.Id == fact.ItemKey) is not { } beforeRow) continue;
             if (modified.FirstOrDefault(m => m.RowId == fact.ItemKey) is not { } change) continue;
             if (await records.GetAsync(fact.ItemKey, ct) is not { DeleteFlag: false } line) continue;
@@ -70,11 +81,11 @@ public sealed class AmendReconciler(
 
             var state = target.Workflow is { } wf ? wf.StateOf(targetValues!) ?? wf.InitialOptionId : (long?)null;
             var inUpdateWhen = state is { } s && amend.UpdateWhenStates.Contains(s);
-            var untouched = setFields.All(f => Same(targetValues!.GetValueOrDefault(f.Key), oldValues.GetValueOrDefault(f.Key)));
+            var untouched = setFields.All(f => Same(f, targetValues!.GetValueOrDefault(f.Key), oldValues.GetValueOrDefault(f.Key)));
             switch (AmendDecision.Decide(true, false, qtyAfter, amend.CancelWhenZero is not null, inUpdateWhen, untouched))
             {
                 case AmendAction.Update:
-                    var values = setFields.Where(f => !Same(targetValues!.GetValueOrDefault(f.Key), newValues.GetValueOrDefault(f.Key)))
+                    var values = setFields.Where(f => !Same(f, targetValues!.GetValueOrDefault(f.Key), newValues.GetValueOrDefault(f.Key)))
                         .ToDictionary(f => f.Key, f => newValues.GetValueOrDefault(f.Key));
                     if (values.Count > 0 && await WriteAsync(run, amendment, fact.TargetRecordId, values, ct) is { } updateFailed) return updateFailed;
                     break;
@@ -86,7 +97,7 @@ public sealed class AmendReconciler(
                     if (await WriteAsync(run, amendment, fact.TargetRecordId, cancel, ct) is { } cancelFailed) return cancelFailed;
                     break;
                 case AmendAction.NotifyChange:
-                    var changes = setFields.Where(f => !Same(oldValues.GetValueOrDefault(f.Key), newValues.GetValueOrDefault(f.Key)))
+                    var changes = setFields.Where(f => !Same(f, oldValues.GetValueOrDefault(f.Key), newValues.GetValueOrDefault(f.Key)))
                         .Select(f => MessageRef.Of(MessageText.AmendNoticeChange, f.LabelI18n, Text(oldValues.GetValueOrDefault(f.Key)), Text(newValues.GetValueOrDefault(f.Key))))
                         .ToList();
                     if (changes.Count == 0) break;   // 這次的修改不影響目標的欄位，沒有要人工確認的
@@ -127,13 +138,14 @@ public sealed class AmendReconciler(
         : v is { ValueKind: JsonValueKind.String } s && decimal.TryParse(s.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d
         : null;
 
-    /// <summary>兩個值相同：數字以 decimal 比（不看小數位數），其餘比原文；沒有值與 null 相同。</summary>
-    private static bool Same(JsonElement? a, JsonElement? b)
+    /// <summary>兩個值相同：數值欄位以 decimal 比（不看小數位數），字串照字串比（"001" 與 "1" 不同），其餘比原文；沒有值與 null 相同。</summary>
+    private static bool Same(Field field, JsonElement? a, JsonElement? b)
     {
         var x = a is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? a : null;
         var y = b is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? b : null;
         if (x is null || y is null) return x is null && y is null;
-        if (Number(x) is { } dx && Number(y) is { } dy) return dx == dy;
+        if (TraceService.TraceTotalCalculator.IsNumeric(field) && Number(x) is { } dx && Number(y) is { } dy) return dx == dy;
+        if (x.Value.ValueKind == JsonValueKind.String && y.Value.ValueKind == JsonValueKind.String) return x.Value.GetString() == y.Value.GetString();
         return x.Value.GetRawText() == y.Value.GetRawText();
     }
 
