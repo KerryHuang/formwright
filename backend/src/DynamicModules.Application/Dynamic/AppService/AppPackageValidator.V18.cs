@@ -107,17 +107,13 @@ public static partial class AppPackageValidator
         var effectSets = fx.Set.Where(x => x is not null && !string.IsNullOrEmpty(x.To)).GroupBy(x => Field(x.To))
             .ToDictionary(g => g.Key, g => g.Any(x => x.From is { Field: "$row" }));
         var cancel = amend.CancelWhenZero is { } c ? new EventAmendCancel(Field(c.Field), Option(c.To)) : null;
-        // 歸零取消依據欄位：在本套件的明細模組就看型別，否則（夥伴符號）交安裝時驗
-        bool CancelNumeric(long _)
-        {
-            var name = amend.CancelWhenZero!.Field;
-            var dot = name.IndexOf('.');
-            if (dot <= 0 || p.Modules.FirstOrDefault(m => m?.Code == name[..dot]) is not { } owner) return true;
-            return owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == name[(dot + 1)..]) is { } f && AmendRules.IsNumeric(f.Type);
-        }
+        // 歸零取消依據欄位：先比前綴是不是 each；each 在本套件就看型別，夥伴符號的型別交安裝時驗
+        var eachModule = p.Modules.FirstOrDefault(m => m?.Code == fx.Each);
+        bool CancelOfEach(long _) => AmendRules.CancelFieldOfEach(amend.CancelWhenZero!.Field, fx.Each!, code => eachModule is null ? null
+            : eachModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == code) is { } f && AmendRules.IsNumeric(f.Type));
         var names = fieldIds.ToDictionary(x => x.Value, x => x.Key);
         return AmendRules.FirstError(wf, amend.UpdateWhen!.States.Select(Option).ToList(), amend.Set.Select(Field).ToList(), effectSets, cancel,
-            CancelNumeric, id => names.GetValueOrDefault(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            CancelOfEach, id => names.GetValueOrDefault(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>只用來標示「這是自動轉移」，規則不讀內容。</summary>

@@ -104,6 +104,15 @@ public class EventAmendDeclarationTests : AmendTestKit
     }
 
     [Fact]
+    public async Task Package_AmendCancelFieldOfOtherModule_RejectedOnImport()
+    {
+        // 修正輪 2 R2：am-job.qty 是數字欄位，但不屬於 each（am-line）；建立事件時會被擋，匯入就要擋
+        var body = await RejectedAsync(A.Package().Replace("\"cancelWhenZero\": { \"field\": \"am-line.qty\", \"to\": \"cancelled\" }",
+            "\"cancelWhenZero\": { \"field\": \"am-job.qty\", \"to\": \"cancelled\" }"));
+        body.Should().Contain("歸零取消依據的欄位必須是來源明細的數字欄位");
+    }
+
+    [Fact]
     public async Task Format17_NullAmending_Rejected()
     {
         var body = await RejectedAsync(A.Package(withAmend: false, formatVersion: 17).Replace("\"amending\": { \"reasonRequired\": true }", "\"amending\": null"));
