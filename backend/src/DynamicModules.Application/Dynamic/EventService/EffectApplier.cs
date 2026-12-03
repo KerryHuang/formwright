@@ -187,6 +187,17 @@ public class EffectApplier(
             MessageText.EventEachValueMissing);
     }
 
+    /// <summary>
+    /// 變更調和（s2f §6.3）用：以指定的來源表頭（<paramref name="run"/>.Source）與明細列算效果 set 的值；求值錯誤轉成 409（同 update 效果），
+    /// 呼叫端自己只留 amend.set 的欄位。
+    /// </summary>
+    internal async Task<(Dictionary<string, JsonElement?> Values, ServiceResult? Error)> BuildSetValuesAsync(
+        EffectRun run, EventEffect fx, Module target, Module lineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, long itemKey, CancellationToken ct)
+    {
+        var (values, error) = await BuildValuesAsync(run, fx, target, lineModule, lineValues, ct, itemKey);
+        return (values, error is null ? null : ServiceResult.Conflict(error));
+    }
+
     private async Task<(Dictionary<string, JsonElement?> Values, string? Error)> BuildValuesAsync(
         EffectRun run, EventEffect fx, Module target, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, CancellationToken ct,
         long itemKey = 0)

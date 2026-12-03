@@ -97,6 +97,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.EffectBudget>();
         services.AddScoped<Dynamic.EventService.EffectWriter>();
         services.AddScoped<Dynamic.EventService.EffectApplier>();
+        services.AddScoped<Dynamic.EventService.Amend.AmendNotifier>();
+        services.AddScoped<Dynamic.EventService.Amend.AmendReconciler>();
         services.AddScoped<Dynamic.EventService.CatchUp.CatchUpPlanner>();
         services.AddScoped<Dynamic.AmendService.AmendRequestContext>();
         services.AddScoped<Dynamic.AmendService.AmendmentScope>();

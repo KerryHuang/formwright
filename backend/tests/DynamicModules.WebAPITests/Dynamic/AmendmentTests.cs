@@ -596,4 +596,66 @@ public class AmendmentTests : AmendTestKit
         items.Single(h => h.TryGetProperty("fieldKey", out var k) && k.GetString() == noteKey)
             .GetProperty("amendmentSeq").GetInt32().Should().Be(1);
     }
+
+    // ---- Task 9：調和失敗整筆回滾（T-F18）----
+
+    private async Task<decimal> JobQtyAsync(long jobId)
+    {
+        var qty = (await FieldsByLabel(Admin, A.Job))["qty"];
+        return Rows(A.Job).Single(r => r.Id == jobId).Values.GetProperty(qty).GetDecimal();
+    }
+
+    [Fact]
+    public async Task ReconcileCancelBlocked_WholeReconfirmRollsBack()   // T-F18
+    {
+        await SetupAmendAsync();
+        var doc = await ConfirmedDocAsync("SO-31", ("a", 10));
+        var job = Rows(A.Job).Single().Id;
+        // 目標的 draft → cancelled 轉移拿掉：歸零取消寫不進去
+        var (draft, cancelled) = (OptionIdOf("am-job.draft"), OptionIdOf("am-job.cancelled"));
+        Db(db =>
+        {
+            var moduleId = db.Set<Module>().Single(m => m.Key == A.Job).Id;
+            var wf = db.Set<Workflow>().Single(w => w.ModuleId == moduleId);
+            wf.Transitions = wf.Transitions.Where(t => !(t.From == draft && t.To == cancelled)).ToList();
+            return 0;
+        });
+        (await EnterAsync(doc.Id)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[0], new() { ["qty"] = 0 }))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var res = await TransitAsync(doc.Id, "已確認");
+        res.IsSuccessStatusCode.Should().BeFalse(await res.Content.ReadAsStringAsync());
+        (await StatusLabelAsync(doc.Id)).Should().Be("變更中");
+        Amendments(doc.Id).Single().ClosedTime.Should().BeNull();
+        var status = (await FieldsByLabel(Admin, A.Job))["status"];
+        Rows(A.Job).Single(r => r.Id == job).Values.GetProperty(status).GetString().Should().Be($"opt_{draft}");
+    }
+
+    [Fact]
+    public async Task ReconcileEvalError_RollsBack_NoPartialUpdate()   // T-F18
+    {
+        await SetupAmendAsync();
+        var doc = await ConfirmedDocAsync("SO-32", ("a", 10), ("a", 10));
+        var jobs = Rows(A.Job).Select(r => r.Id).ToList();
+        jobs.Should().HaveCount(2);
+        var due = FieldIdOf("am-job.due");
+        Db(db =>
+        {
+            var ev = db.Set<ModuleEvent>().Single(e => e.Key == A.Event);
+            var fx = ev.Definition.Effects[0];
+            var set = fx.Set!.Select(x => x.To == due ? new EventSet(due, null, new EventFormula("line", "qty *"), null, false) : x).ToList();
+            ev.Definition = ev.Definition with { Effects = [fx with { Set = set }] };
+            return 0;
+        });
+        (await EnterAsync(doc.Id)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[0], new() { ["qty"] = 12 }), new LineEdit(doc.Lines[1], new() { ["qty"] = 12 })))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var res = await TransitAsync(doc.Id, "已確認");
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        (await JsonOf(res)).GetProperty("message").GetString().Should().StartWith("公式不正確");
+        foreach (var job in jobs) (await JobQtyAsync(job)).Should().Be(10);
+        Amendments(doc.Id).Single().ClosedTime.Should().BeNull();
+    }
 }

@@ -502,6 +502,10 @@ public static class MessageText
         AmendEventName = nameof(AmendEventName),
         AmendmentMissing = nameof(AmendmentMissing),
         TracedLineFieldLocked = nameof(TracedLineFieldLocked),
+        AmendNoticeTitle = nameof(AmendNoticeTitle),
+        AmendNoticeItem = nameof(AmendNoticeItem),
+        AmendNoticeChange = nameof(AmendNoticeChange),
+        AmendNoticeReopen = nameof(AmendNoticeReopen),
         // s2f:end
         ConditionTooDeep = nameof(ConditionTooDeep),
         ConditionTooMany = nameof(ConditionTooMany),
@@ -2437,6 +2441,18 @@ public static class MessageText
         [TracedLineFieldLocked] = ("#{0} 已經有下游「{1}」，不能改「{2}」；要換品項請把這一列數量改成 0 或取消下游，再新增一列", "#{0} already has downstream records \"{1}\", so \"{2}\" cannot be changed; to switch items, set this line's quantity to 0 or cancel the downstream records, then add a new line",
             "#{0} มีเอกสารปลายทาง \"{1}\" แล้ว จึงเปลี่ยน \"{2}\" ไม่ได้ หากต้องการเปลี่ยนสินค้า ให้ตั้งจำนวนของรายการนี้เป็น 0 หรือยกเลิกเอกสารปลายทาง แล้วเพิ่มรายการใหม่",
             "#{0} đã có chứng từ phía sau \"{1}\" nên không thể đổi \"{2}\"; muốn đổi mặt hàng, hãy đặt số lượng dòng này về 0 hoặc hủy chứng từ phía sau, rồi thêm dòng mới"),
+        [AmendNoticeTitle] = ("{0} 第 {1} 次變更已確認，以下{2}需要人工確認：", "{0} change #{1} has been confirmed; the following {2} need manual review:",
+            "{0} การแก้ไขครั้งที่ {1} ได้รับการยืนยันแล้ว {2}ต่อไปนี้ต้องตรวจสอบด้วยตนเอง:",
+            "{0} đã xác nhận điều chỉnh lần {1}; các {2} sau cần kiểm tra thủ công:"),
+        [AmendNoticeItem] = ("{0}（{1}）：{2}", "{0} ({1}): {2}",
+            "{0} ({1}): {2}",
+            "{0} ({1}): {2}"),
+        [AmendNoticeChange] = ("{0} {1} → {2}", "{0} {1} → {2}",
+            "{0} {1} → {2}",
+            "{0} {1} → {2}"),
+        [AmendNoticeReopen] = ("#{0} 原{1} {2} 已取消，需重新開立", "#{0} the original {1} {2} was cancelled and needs to be reissued",
+            "#{0} {1} {2} เดิมถูกยกเลิกแล้ว ต้องออกใหม่",
+            "#{0} {1} {2} ban đầu đã bị hủy, cần lập lại"),
         // s2f:end
     };
 

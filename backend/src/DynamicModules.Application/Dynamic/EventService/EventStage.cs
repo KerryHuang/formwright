@@ -23,7 +23,8 @@ namespace DynamicModules.Application.Dynamic.EventService;
 public class EventStage(
     IWriteJournal journal, IEventRepository events, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time,
     EffectApplier applier, AppService.Integrations.IntegrationGuardStage integrationGuard, RuleFailureNote notes,
-    IPolicyReader policies, AppService.Integrations.TemplatePartnerScan templatePartners, AmendService.AmendmentStage amendmentStage) : IWriteStage
+    IPolicyReader policies, AppService.Integrations.TemplatePartnerScan templatePartners, AmendService.AmendmentStage amendmentStage,
+    AmendService.AmendmentScope amendmentScope, Amend.AmendReconciler reconciler) : IWriteStage
 {
     public const string Loop = "自動動作形成循環";
 
@@ -81,8 +82,13 @@ public class EventStage(
                         if (round >= maxDepth) return Known(ev, module, ServiceResult.Conflict(EventMessages.TooDeep(maxDepth), RuleErrorCodes.EventTooDeep));
                         if (!visited.Add($"{ev.Key}|{entry.RecordId}|{ev.Definition.Trigger.On}"))
                             return Known(ev, module, ServiceResult.Conflict(Loop, RuleErrorCodes.EventLoop));
-                        if (await applier.ApplyAsync(new EffectRun(ev, module, entry.RecordId, entry.OwnerUserId, after, round + 1), ct) is { } failure)
-                            return Known(ev, module, failure);
+                        var run = new EffectRun(ev, module, entry.RecordId, entry.OwnerUserId, after, round + 1);
+                        if (await applier.ApplyAsync(run, ct) is { } failure) return Known(ev, module, failure);
+                        // 變更再確認（這次轉移結束了變更紀錄、轉到的就是事件的目標狀態）：依差異調和既有目標（s2f §6.3）
+                        if (ev.Definition.Amend is not null && amendmentScope.ClosedFor(entry.RecordId) is { } closed
+                            && closed.Row.ClosedToOptionId == ev.Definition.Trigger.ToState
+                            && await reconciler.ReconcileAsync(run, closed, ct) is { } reconcileFailed)
+                            return Known(ev, module, reconcileFailed);
                     }
                     catch (Exception e) when (RuleFailureTag.Mark(e, RuleFailureTag.Event, ev.Id)) { throw; }
                 }

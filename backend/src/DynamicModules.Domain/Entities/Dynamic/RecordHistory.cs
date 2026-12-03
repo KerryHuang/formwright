@@ -33,4 +33,6 @@ public class RecordHistory
 public static class HistoryCauses
 {
     public const string AutoTransition = "autoTransition", AppReopen = "appReopen", Recompute = "recompute", CatchUp = "catchUp";
+    /// <summary>變更再確認時事件調和自動調整的目標（s2f 設計 §6.3）。</summary>
+    public const string Amend = "amend";
 }
