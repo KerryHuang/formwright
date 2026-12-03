@@ -184,5 +184,11 @@
     "en-US": "{0} must be between 0 and 100 with at most two decimal places",
     "th": "{0} ต้องอยู่ระหว่าง 0 ถึง 100 และมีทศนิยมไม่เกินสองตำแหน่ง",
     "vi": "{0} phải từ 0 đến 100, tối đa hai chữ số thập phân"
+  },
+  "AppAmendingSkipped": {
+    "zh-TW": "模組「{0}」的狀態 {1} 沒有可用的進入或回復轉移，已略過它的「變更狀態」設定",
+    "en-US": "Module \"{0}\": status {1} has no usable transition into or out of it, so its \"amending status\" setting was skipped",
+    "th": "โมดูล \"{0}\": สถานะ {1} ไม่มีการเปลี่ยนสถานะเข้าหรือออกที่ใช้ได้ จึงข้ามการตั้งค่า \"สถานะแก้ไข\"",
+    "vi": "Module \"{0}\": trạng thái {1} không có chuyển trạng thái vào hoặc ra dùng được nên đã bỏ qua thiết lập \"trạng thái điều chỉnh\""
   }
 }
