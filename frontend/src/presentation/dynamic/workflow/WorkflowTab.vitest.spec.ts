@@ -331,6 +331,19 @@ describe('WorkflowTab', () => {
       expect(lastBody().states.find((x) => x.optionId === 12)).toEqual({ optionId: 12, readOnly: true, editable: true });
     });
 
+    it('變更狀態勾選同時設可編輯，原因必填只在變更狀態時出現；唯讀狀態不能勾（s2f §4.1）', async () => {
+      api.putWorkflow.mockResolvedValue(response() as never);
+      const locked = await mountTab(mod(), response());
+      expect(locked.find('[data-testid="state-amending-12"]').attributes('aria-disabled')).toBe('true');
+      locked.unmount();
+      const w = await mountTab(mod(), response({ states: [{ optionId: 11, readOnly: false }, { optionId: 12, readOnly: false }] }));
+      expect(w.find('[data-testid="state-amend-reason-12"]').exists()).toBe(false);
+      await click(w, 'state-amending-12');
+      await click(w, 'state-amend-reason-12');
+      await saveClick(w);
+      expect(lastBody().states.find((x) => x.optionId === 12)).toEqual({ optionId: 12, readOnly: false, editable: true, amending: { reasonRequired: true } });
+    });
+
     it('locked states show the lock badge from the saved workflow', async () => {
       const w = await mountTab(mod(), response({ lockedStates: [12] }));
       expect(w.find('[data-testid="state-locked-12"]').text()).toContain('簽核鎖定');

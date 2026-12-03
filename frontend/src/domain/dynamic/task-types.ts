@@ -205,7 +205,7 @@ export const NOTIFICATION_KINDS = [
   'taskAssigned', 'taskMentioned', 'taskCommented', 'taskDueSoon', 'taskOverdue', 'taskCompleted', 'taskCancelled', 'taskSubtasksDone',
   'approvalPending', 'approvalTransferred', 'approvalAddSigned', 'approvalRejected', 'approvalReturned', 'approvalApproved',
   'approvalWithdrawn', 'approvalCancelled', 'approvalReassignedAway', 'approvalRerouted', 'approvalOverdue', 'approvalAdminAlert', 'approvalNotify',
-  'opsIncident', 'opsRulePaused',
+  'opsIncident', 'opsRulePaused', 'integrationAmendNotice',
 ] as const;
 
 export interface NotificationItem {
@@ -222,6 +222,8 @@ export interface NotificationItem {
   titleParams?: Record<string, string | number>;
   /** approvalNotify only: the server's whitelisted DataJson; the bell composes title and body from it in the reader's locale. Absent or malformed → show `title`. */
   data?: ApprovalNotifyData | null;
+  /** integrationAmendNotice only（s2f §6.3）：寫入時已組好的逐筆文字，鈴鐺當內文顯示。 */
+  lines?: string[];
 }
 
 export interface NotificationList {

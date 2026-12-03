@@ -207,7 +207,8 @@ export interface SchemaDetail {
 export interface SchemaWorkflow {
   statusFieldKey: string;
   initialState: string;
-  states: { value: string; readOnly: boolean }[];
+  /** amending：變更狀態（s2f §4），進入時要走變更原因對話框；amendReasonRequired：原因必填。 */
+  states: { value: string; readOnly: boolean; amending?: boolean; amendReasonRequired?: boolean }[];
   /** `approval`: the move needs a submitted approval, so the edit form must not offer it. */
   transitions: { from: string; to: string; approval?: boolean }[];
 }
@@ -296,6 +297,10 @@ export interface DynamicRecord {
   rowVersion: string;
   /** Already posted by an event: only the status field may change, and it cannot be deleted. */
   frozenByEffects?: boolean;
+  /** 目前未結束的變更（s2f §4.7）；不在變更狀態時沒有。 */
+  amendment?: AmendmentSummary | null;
+  /** 已結束的變更次數（s2f §4.7）。 */
+  amendmentCount?: number;
   /** 這筆記錄目前可補、而且呼叫者有權補的整合事件（s2e §4.14）。 */
   catchUp?: { event: string; name: I18nText }[] | null;
   /** 凍結的貢獻欄位，依欄位 key。 */
@@ -361,10 +366,40 @@ export interface RecordHistoryEntry {
   /** 寫入的來源管道（#81，同稽核的來源管道）；功能上線前的舊列沒有值。 */
   channel?: 'ui' | 'mcp' | 'job' | 'opsCenter' | null;
   /** 系統寫入的來由（s2e §4.9）：自動轉移、重開重算、其他重算；一般寫入沒有。 */
-  cause?: 'autoTransition' | 'appReopen' | 'recompute' | 'catchUp' | null;
+  cause?: 'autoTransition' | 'appReopen' | 'recompute' | 'catchUp' | 'amend' | null;
   operationId?: string | null;
+  /** 這列寫在第幾次變更期間（s2f §4.7）；不在變更期間沒有。 */
+  amendmentSeq?: number | null;
   /** 觸發的單據；讀者無權檢視時只有 readable: false。 */
   trigger?: { readable: boolean; moduleKey?: string; moduleName?: I18nText; recordId?: number; title?: string } | null;
+}
+
+/** 記錄回應裡目前未結束的變更（s2f §4.7）。 */
+export interface AmendmentSummary {
+  seq: number;
+  reason: string | null;
+  openedUserId: string;
+  openedUserName: string;
+  openedTime: string;
+}
+
+/** 差異的一個欄位；masked＝價格保護而讀者沒有價格權限，兩個文字都是 null。 */
+export interface AmendmentFieldText { fieldKey: string; fieldLabel: string; oldText: string | null; newText: string | null; masked: boolean }
+
+export interface AmendmentDiff {
+  header: AmendmentFieldText[];
+  lines: { moduleKey: string; rowId: number; seq: number; title: string | null; kind: 'added' | 'removed' | 'modified'; fields: AmendmentFieldText[] }[];
+  notifyGroupsEmpty: boolean;
+}
+
+/** 變更紀錄清單的一筆（GET records/{id}/amendments）；closedTo 是結束時轉到的狀態名稱。 */
+export interface RecordAmendment extends AmendmentSummary {
+  closedUserId: string | null;
+  closedUserName: string | null;
+  closedTime: string | null;
+  closedTo: string | null;
+  closedByCancel: boolean;
+  diff: AmendmentDiff | null;
 }
 
 export interface MenuItem {
@@ -707,11 +742,14 @@ export interface DeleteCheck {
   purge: { records: number; indexRows: number; historyRows: number };
 }
 
+export type AmendingFlag = true | { reasonRequired: boolean };
+
 /** Designer-side workflow (PUT /modules/{key}/workflow); ids are Field.Id / Option.Id, empty `groupIds` means anyone with Edit. */
 export interface Workflow {
   statusFieldId: number;
   initialOptionId: number;
-  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean }[];
+  /** amending：變更狀態（s2f §4.1）；true 等同 { reasonRequired: false }。 */
+  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean; amending?: AmendingFlag }[];
   /** auto：積木包宣告的自動轉移（s2e §4.9），設計器唯讀，存檔原樣帶回。 */
   transitions: { from: number; to: number; groupIds: number[]; approval?: { required: boolean; noMatch: 'block' | 'direct' } | null; auto?: AutoTransitionRule | null }[];
 }

@@ -6,13 +6,16 @@ import { useRoute, useRouter } from 'vue-router';
 import { useRecordApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useRecordConversions } from 'src/application/dynamic/queries/conversions-queries';
 import { useCatchUpRecord } from 'src/application/dynamic/queries/ledger-queries';
-import { useDeleteRecord, useRecord } from 'src/application/dynamic/queries/records-queries';
+import { useDeleteRecord, useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
 import { useModuleSchema, useRecordScopedSchema } from 'src/application/dynamic/queries/schema-queries';
 import { recordRecentRecord } from 'src/application/dynamic/recent-records';
 import { hasApprovalActions } from 'src/presentation/dynamic/approval/approval-actions';
 import ApprovalHistoryOnly from 'src/presentation/dynamic/approval/ApprovalHistoryOnly.vue';
 import ApprovalPanel from 'src/presentation/dynamic/approval/ApprovalPanel.vue';
 import ApprovalBadge from 'src/presentation/dynamic/approval/ApprovalBadge.vue';
+import AmendReasonDialog from 'src/presentation/dynamic/amendments/AmendReasonDialog.vue';
+import AmendmentBadge from 'src/presentation/dynamic/amendments/AmendmentBadge.vue';
+import RecordAmendments from 'src/presentation/dynamic/amendments/RecordAmendments.vue';
 import SubmitApprovalDialog from 'src/presentation/dynamic/approval/SubmitApprovalDialog.vue';
 import PrintPreviewDialog from 'src/presentation/dynamic/print/PrintPreviewDialog.vue';
 import { usePrintAction } from 'src/presentation/dynamic/print/use-print-action';
@@ -36,7 +39,7 @@ import type { SubmitApprovalResult } from 'src/domain/dynamic/approval-types';
 import type { DeleteBlocked, RecordConversion } from 'src/domain/dynamic/types';
 import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
+import { amendTargets, canAdvance, isReadOnlyState } from 'src/domain/dynamic/workflow';
 import { isStale } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -176,11 +179,44 @@ async function onCatchUp() {
   }
 }
 
+// 進入變更狀態（s2f §4.2）：獨立的動作，先填原因再只送狀態與 amendReason；狀態欄位本身不提供這個目標。
+const amendment = computed(() => recordQuery.data.value?.amendment ?? null);
+const amendmentCount = computed(() => recordQuery.data.value?.amendmentCount ?? 0);
+const amendTo = ref<string | null>(null);
+const amendOptions = computed(() => (!grant.value && !!schema.value?.permissions.edit && !schema.value.readOnly && !approvalPending.value && !frozen.value
+  ? amendTargets(workflow.value, currentState.value) : []));
+const amendReasonRequired = computed(() => !!workflow.value?.states.find((s) => s.value === amendTo.value)?.amendReasonRequired);
+const optionLabel = (value: string) => resolveI18n(statusField.value?.options.find((o) => o.value === value)?.label, locale.value);
+const save = useSaveRecord();
+// 同一次進入變更沿用同一把 Idempotency-Key（網路失敗重送），成功或 422 才換
+let amendKey = newIdempotencyKey();
+async function onAmend(reason: string) {
+  const to = amendTo.value;
+  const rec = recordQuery.data.value;
+  if (!to || !rec || !workflow.value) return;
+  try {
+    await save.mutateAsync({ moduleKey: moduleKey.value, id: rec.id, values: { [workflow.value.statusFieldKey]: to }, rowVersion: rec.rowVersion, idempotencyKey: amendKey, amendReason: reason });
+    amendKey = newIdempotencyKey();
+    amendTo.value = null;
+  } catch (e) {
+    const err = e as ApiError;
+    if (err.status === 422) amendKey = newIdempotencyKey();
+    if (err.status && err.status >= 400 && err.status < 500) amendTo.value = null;
+    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+  }
+}
+
 const headerActions = computed<HeaderAction[]>(() => {
   const list: HeaderAction[] = submitTargets.value.map((to) => ({
     key: `submit-${to}`, label: t('approval.submitTo', { state: stateLabel(to) }), icon: 'rule', color: 'primary',
     testid: `submit-approval-${to}`, run: () => { submitTo.value = to; },
   }));
+  for (const to of amendOptions.value.filter((x) => optionLabel(x))) {
+    list.push({
+      key: `amend-${to}`, label: t('dynamic.amend.action', { state: optionLabel(to) }), icon: 'edit_note', outline: true, color: 'primary',
+      testid: `amend-${to}`, run: () => { amendTo.value = to; },
+    });
+  }
   if (!grant.value) {
     for (const c of (conversionsQuery.data.value ?? []).filter((x) => x.allowed)) {
       list.push({
@@ -253,6 +289,7 @@ async function onDelete() {
       >
         <template #badge>
           <ApprovalBadge v-if="approval" :summary="approval" />
+          <AmendmentBadge :amendment="amendment" :count="amendmentCount" />
           <StatusChip v-if="statusChip" v-bind="statusChip" />
         </template>
       </RecordHeaderBar>
@@ -267,6 +304,10 @@ async function onDelete() {
       <div v-if="approvalPending" class="row items-center no-wrap q-mb-sm text-muted" data-testid="approval-pending-readonly">
         <q-icon name="lock" class="q-mr-sm" />
         <span>{{ t('approval.pendingReadOnly') }}</span>
+      </div>
+      <div v-if="amendment?.reason" class="row items-center no-wrap q-mb-sm text-muted" style="overflow-wrap: anywhere" data-testid="amend-reason-banner">
+        <q-icon name="edit_note" class="q-mr-sm" />
+        <span>{{ t('dynamic.amend.reasonBanner', { reason: amendment.reason }) }}</span>
       </div>
       <div v-if="frozen" class="row items-center no-wrap q-mb-sm text-muted" data-testid="frozen-notice">
         <q-icon name="lock" class="q-mr-sm" />
@@ -284,6 +325,7 @@ async function onDelete() {
       <template v-if="!grant">
         <RecordEffects :record-id="recordId" />
         <RelatedTabs :record-id="recordId" />
+        <RecordAmendments v-if="amendment || amendmentCount > 0" id="amendments" :record-id="recordId" />
         <RecordHistory :record-id="recordId" />
       </template>
       <SubmitApprovalDialog
@@ -293,6 +335,10 @@ async function onDelete() {
       <ConvertDialog
         v-if="convertOpen" :model-value="true" :record-id="recordId" :row-version="recordQuery.data.value.rowVersion" :conversion="convertOpen"
         @update:model-value="convertKey = null"
+      />
+      <AmendReasonDialog
+        v-if="amendTo !== null" :model-value="true" :state-label="optionLabel(amendTo)" :reason-required="amendReasonRequired" :loading="save.isPending.value"
+        @update:model-value="amendTo = null" @confirm="onAmend"
       />
       <PrintPreviewDialog v-if="print.items.value.length" v-model="print.open.value" :html="print.html.value" :title="print.title.value" />
       <DeleteBlockedDialog v-if="blocked" :model-value="true" :blocked="blocked" @update:model-value="blocked = null" />

@@ -126,6 +126,7 @@ export function normalizeNotificationList(l: unknown): NotificationList {
       id: n.id as number, kind: n.kind ?? '', title: n.title ?? '', link: n.link ?? '', read: !!n.read, createdTime: n.createdTime ?? '',
       ...(n.titleKey ? { titleKey: n.titleKey, titleParams: n.titleParams ?? {} } : {}),
       ...(n.data ? { data: parseNotifyData(n.data) } : {}),
+      ...(Array.isArray(n.lines) ? { lines: n.lines.filter((x): x is string => typeof x === 'string') } : {}),
     })),
     unreadCount: typeof raw.unreadCount === 'number' ? raw.unreadCount : 0,
   };

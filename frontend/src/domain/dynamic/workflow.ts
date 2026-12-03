@@ -1,4 +1,4 @@
-import type { SchemaWorkflow, Workflow } from './types';
+import type { AmendingFlag, SchemaWorkflow, Workflow } from './types';
 
 // ---- runtime (from the schema; the backend enforces, this only narrows the UI) ----
 
@@ -13,7 +13,9 @@ export function selectableStates(
   if (mode === 'create') return new Set([workflow.initialState]);
   if (typeof current !== 'string' || !current) return undefined;
   // A move that needs an approval is not a plain save: the server answers 400, so it is only offered via "submit approval".
-  return new Set([current, ...workflow.transitions.filter((t) => t.from === current && !t.approval).map((t) => t.to)]);
+  // Entering an amending state is its own action with a reason dialog (s2f §4.2), so the status field does not offer it either.
+  const amending = new Set(amendTargets(workflow, current));
+  return new Set([current, ...workflow.transitions.filter((t) => t.from === current && !t.approval && !amending.has(t.to)).map((t) => t.to)]);
 }
 
 export function isReadOnlyState(workflow: SchemaWorkflow | undefined, state: unknown): boolean {
@@ -23,6 +25,14 @@ export function isReadOnlyState(workflow: SchemaWorkflow | undefined, state: unk
 /** Whether the current user can move a record out of `state`. */
 export function canAdvance(workflow: SchemaWorkflow | undefined, state: unknown): boolean {
   return !!workflow && workflow.transitions.some((t) => t.from === state && !t.approval);
+}
+
+/** Amending states (s2f §4) the user may enter from `state`; empty when `state` is itself amending. */
+export function amendTargets(workflow: SchemaWorkflow | undefined, state: unknown): string[] {
+  if (!workflow) return [];
+  const amending = new Set(workflow.states.filter((s) => s.amending).map((s) => s.value));
+  if (amending.has(state as string)) return [];
+  return workflow.transitions.filter((t) => t.from === state && !t.approval && amending.has(t.to)).map((t) => t.to);
 }
 
 /** Target states reachable from `state` only by submitting an approval. */
@@ -42,7 +52,7 @@ export function intersectAllowed(a: Set<string> | undefined, b: Set<string> | un
 export interface WorkflowDraft {
   statusFieldId: number | null;
   initialOptionId: number | null;
-  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean }[];
+  states: { optionId: number; readOnly: boolean; editable?: boolean; cancelled?: boolean; locksDownstream?: boolean; amending?: AmendingFlag }[];
   transitions: { from: number | null; to: number | null; groupIds: number[]; approval?: Workflow['transitions'][number]['approval']; auto?: Workflow['transitions'][number]['auto'] }[];
 }
 
@@ -114,6 +124,7 @@ export function buildWorkflow(d: WorkflowDraft): Workflow | undefined {
       optionId: s.optionId, readOnly: s.readOnly,
       ...(s.editable !== undefined && { editable: s.editable }), ...(s.cancelled !== undefined && { cancelled: s.cancelled }),
       ...(s.locksDownstream !== undefined && { locksDownstream: s.locksDownstream }),
+      ...(s.amending !== undefined && { amending: s.amending }),
     })),
     transitions: d.transitions.flatMap((t) => (t.from == null || t.to == null ? []
       // auto 由積木包定義（s2e §4.9）：原樣帶回，後端比對沒變才放行
@@ -135,17 +146,35 @@ export function setTransitionApproval(d: WorkflowDraft, index: number, approval:
   };
 }
 
-/** Off removes the key (the server reads absent as false). */
+/** Off removes the key (the server reads absent as false); an amending state must stay editable, so turning editable off also drops amending. */
 export function setStateEditable(d: WorkflowDraft, optionId: number, editable: boolean): WorkflowDraft {
   return {
     ...d,
     states: d.states.map((s) => {
       if (s.optionId !== optionId) return s;
       const { editable: _drop, ...rest } = s;
-      return editable ? { ...rest, editable: true } : rest;
+      if (editable) return { ...rest, editable: true };
+      const { amending: _amending, ...plain } = rest;
+      return plain;
     }),
   };
 }
+
+/** Marks an amending state (s2f §4.1); `null` removes the flag. Marking also makes the state editable. */
+export function setStateAmending(d: WorkflowDraft, optionId: number, amending: { reasonRequired: boolean } | null): WorkflowDraft {
+  return {
+    ...d,
+    states: d.states.map((s) => {
+      if (s.optionId !== optionId) return s;
+      const { amending: _drop, ...rest } = s;
+      return amending ? { ...rest, editable: true, amending: { reasonRequired: amending.reasonRequired } } : rest;
+    }),
+  };
+}
+
+/** Whether a draft state is amending, and whether its reason is required. */
+export const amendingOf = (s: { amending?: AmendingFlag }): { reasonRequired: boolean } | null =>
+  s.amending === undefined ? null : s.amending === true ? { reasonRequired: false } : s.amending;
 
 /** Option ids that some transition in the draft reaches through an approval. */
 export const draftTargets = (d: WorkflowDraft): number[] =>
@@ -153,7 +182,7 @@ export const draftTargets = (d: WorkflowDraft): number[] =>
 
 const comparable = (d: WorkflowDraft) => JSON.stringify({
   s: d.statusFieldId, i: d.initialOptionId,
-  st: d.states.map((s) => [s.optionId, s.readOnly, !!s.editable, !!s.cancelled, !!s.locksDownstream]),
+  st: d.states.map((s) => [s.optionId, s.readOnly, !!s.editable, !!s.cancelled, !!s.locksDownstream, JSON.stringify(amendingOf(s))]),
   tr: d.transitions.map((t) => [t.from, t.to, t.groupIds, t.approval?.required ? t.approval.noMatch : null]),
 });
 

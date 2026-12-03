@@ -64,7 +64,10 @@ const triggerLink = (x: RecordHistoryEntry) => x.trigger?.readable && x.trigger.
       </template>
       <template #body="{ row }">
         <q-tr :props="{ row }" data-testid="history-row">
-          <q-td>{{ timeText(row) }}</q-td>
+          <q-td>
+            {{ timeText(row) }}
+            <q-badge v-if="row.amendmentSeq" outline color="accent" class="q-ml-xs" :label="t('dynamic.history.inAmendment', { n: row.amendmentSeq })" data-testid="history-amendment" />
+          </q-td>
           <!-- AI（MCP）代使用者寫入的列，在名稱旁標「經 AI」（#81）；其他來源與舊列不標 -->
           <q-td>
             {{ row.changedUserName }}
@@ -108,6 +111,7 @@ const triggerLink = (x: RecordHistoryEntry) => x.trigger?.readable && x.trigger.
               <div class="text-caption text-muted">
                 {{ row.changedUserName }}<q-badge v-if="row.channel === 'mcp'" outline color="primary" class="q-mx-xs" role="img"
                   :label="t('dynamic.history.viaAi')" :aria-label="t('dynamic.history.viaAiHint')" data-testid="history-via-ai"><q-tooltip>{{ t('dynamic.history.viaAiHint') }}</q-tooltip></q-badge>・{{ timeText(row) }}
+                <q-badge v-if="row.amendmentSeq" outline color="accent" class="q-ml-xs" :label="t('dynamic.history.inAmendment', { n: row.amendmentSeq })" data-testid="history-amendment" />
               </div>
             </q-card-section>
           </q-card>

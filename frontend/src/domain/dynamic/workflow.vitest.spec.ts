@@ -3,6 +3,7 @@ import type { SchemaWorkflow } from './types';
 import {
   approvalTargets, buildWorkflow, canAdvance, draftFromWorkflow, emptyWorkflowDraft, intersectAllowed, isReadOnlyState, selectableStates,
   draftTargets, isDraftDirty, setStateEditable, setStateIncluded, setStateReadOnly, setTransitionApproval, withStatusField,
+  amendTargets, setStateAmending,
 } from './workflow';
 
 const wf: SchemaWorkflow = {
@@ -161,5 +162,55 @@ describe('approval and editable edits', () => {
     const on = setStateEditable(draft, 12, true);
     expect(buildWorkflow(on)!.states[1]).toEqual({ optionId: 12, readOnly: true, editable: true });
     expect(Object.keys(buildWorkflow(setStateEditable(on, 12, false))!.states[1]!)).toEqual(['optionId', 'readOnly']);
+  });
+});
+
+describe('amending states (s2f §4)', () => {
+  const amendWf: SchemaWorkflow = {
+    statusFieldKey: 'f_5', initialState: 'opt_1',
+    states: [
+      { value: 'opt_1', readOnly: false }, { value: 'opt_2', readOnly: false },
+      { value: 'opt_3', readOnly: false, amending: true, amendReasonRequired: true }, { value: 'opt_4', readOnly: true },
+    ],
+    transitions: [
+      { from: 'opt_1', to: 'opt_2' }, { from: 'opt_2', to: 'opt_3' }, { from: 'opt_2', to: 'opt_4' },
+      { from: 'opt_3', to: 'opt_2' }, { from: 'opt_3', to: 'opt_4' },
+    ],
+  };
+
+  it('selectableStates_ExcludesAmendingTargets: entering an amending state goes through the reason dialog, not the status field', () => {
+    expect([...selectableStates(amendWf, 'edit', 'opt_2')!]).toEqual(['opt_2', 'opt_4']);
+  });
+  it('selectableStates keeps the moves out of an amending state', () => {
+    expect([...selectableStates(amendWf, 'edit', 'opt_3')!]).toEqual(['opt_3', 'opt_2', 'opt_4']);
+  });
+  it('amendTargets_ListsAmendingFromCurrent', () => {
+    expect(amendTargets(amendWf, 'opt_2')).toEqual(['opt_3']);
+    expect(amendTargets(amendWf, 'opt_3')).toEqual([]);
+    expect(amendTargets(undefined, 'opt_2')).toEqual([]);
+  });
+
+  const draft = () => draftFromWorkflow({
+    statusFieldId: 5, initialOptionId: 1,
+    states: [{ optionId: 1, readOnly: false }, { optionId: 3, readOnly: false }],
+    transitions: [{ from: 1, to: 3, groupIds: [] }],
+  });
+
+  it('setStateAmending_SetsEditable', () => {
+    const d = setStateAmending(draft(), 3, { reasonRequired: true });
+    expect(d.states[1]).toEqual({ optionId: 3, readOnly: false, editable: true, amending: { reasonRequired: true } });
+    expect(setStateAmending(d, 3, null).states[1]).toEqual({ optionId: 3, readOnly: false, editable: true });
+  });
+  it('clearEditable_ClearsAmending', () => {
+    const d = setStateEditable(setStateAmending(draft(), 3, { reasonRequired: false }), 3, false);
+    expect(d.states[1]).toEqual({ optionId: 3, readOnly: false });
+  });
+  it('buildWorkflow_KeepsAmendingObject', () => {
+    const built = buildWorkflow(setStateAmending(draft(), 3, { reasonRequired: true }))!;
+    expect(built.states[1]).toEqual({ optionId: 3, readOnly: false, editable: true, amending: { reasonRequired: true } });
+  });
+  it('isDraftDirty notices the amending flag', () => {
+    const saved = buildWorkflow(draft());
+    expect(isDraftDirty(setStateAmending(draft(), 3, { reasonRequired: false }), saved)).toBe(true);
   });
 });

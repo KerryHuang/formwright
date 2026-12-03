@@ -1,6 +1,6 @@
 import type {
   AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, LineOptionPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
-  ImportPreview, ImportResult, PagedResponse, RecordHistoryEntry, RelatedTab, Rule, RollupSource, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse,
+  ImportPreview, ImportResult, PagedResponse, RecordAmendment, RecordHistoryEntry, RelatedTab, Rule, RollupSource, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse,
 } from 'src/domain/dynamic/types';
 import type {
   AdminDashboardDetail, AdminDashboardItem, CardResult, DashboardCard, DashboardDetail, DashboardLayout, DashboardList,
@@ -581,8 +581,9 @@ export const dynamicApi = {
     http.get<PagedResponse<ApprovalInboxItem>>('/approval-tasks', {
       params: { box, module: filter.module, status: filter.status, from: filter.from, to: filter.to, currentPage: page, pagesSize: size },
     }).then(data),
-  updateRecord: (id: number, values: RecordValues, rowVersion: string, details?: DetailsPayload, idempotencyKey?: string) =>
-    http.put<DynamicRecord>(`/records/${id}`, { values, rowVersion, details }, idem(idempotencyKey)).then(data),
+  /** amendReason：進入變更狀態時的變更原因（s2f §4.2）；其他存檔不帶。 */
+  updateRecord: (id: number, values: RecordValues, rowVersion: string, details?: DetailsPayload, idempotencyKey?: string, amendReason?: string) =>
+    http.put<DynamicRecord>(`/records/${id}`, { values, rowVersion, details, ...(amendReason !== undefined && { amendReason }) }, idem(idempotencyKey)).then(data),
   getViews: (key: string) => http.get<ListView[]>(`/modules/${key}/views`).then(data),
   createView: (key: string, body: ViewBody & { shared: boolean }) =>
     http.post<ListView>(`/modules/${key}/views`, body).then(data),
@@ -601,6 +602,8 @@ export const dynamicApi = {
     http.get<PagedResponse<RecordHistoryEntry>>(`/records/${id}/history`, {
       params: { currentPage: page, pagesSize: size, locale },
     }).then(data),
+  recordAmendments: (id: number, locale: string) =>
+    http.get<RecordAmendment[]>(`/records/${id}/amendments`, { params: { locale } }).then(data),
   deleteRecord: (id: number, rowVersion: string, idempotencyKey?: string) =>
     http.delete<void>(`/records/${id}`, { params: { rowVersion }, ...idem(idempotencyKey) }).then(data),
   /** Blob download through axios (session cookie, base URL); validateStatus bypasses the interceptor, so the error body (a Blob) is parsed here and passed to handleAuthFailure by hand. */

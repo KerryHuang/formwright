@@ -97,6 +97,18 @@ describe('RecordHistory', () => {
     expect(row.find('[data-testid="history-cause"]').exists()).toBe(false);
   });
 
+  it('變更期間的列標「第 N 次變更」，調和的來由寫「訂單變更自動調整」（s2f §4.7、§6.3）', async () => {
+    api.recordHistory.mockResolvedValue(paged([
+      entry({ id: 2, amendmentSeq: 2, cause: 'amend' }),
+      entry({ id: 1 }),
+    ]));
+    const { w } = await mountHistory();
+    const marks = w.findAll('[data-testid="history-amendment"]');
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.text()).toBe('第 2 次變更');
+    expect(w.find('[data-testid="history-cause"]').text()).toBe('訂單變更自動調整');
+  });
+
   it('shows create and delete as sentences, not as field rows', async () => {
     api.recordHistory.mockResolvedValue(paged([
       entry({ id: 2, operation: 'delete', fieldKey: undefined, fieldLabel: undefined, oldText: undefined, newText: undefined }),

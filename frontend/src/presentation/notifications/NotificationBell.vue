@@ -70,7 +70,7 @@ function composed(n: NotificationItem) {
 
 /** 清單只顯示內文前 2 行，後面還有內容就加「…」（U-a）；過長的單行由 CSS 截斷。 */
 function preview(n: NotificationItem) {
-  const body = composed(n)?.body.trim();
+  const body = (composed(n)?.body ?? n.lines?.join('\n'))?.trim();
   if (!body) return '';
   const lines = body.split('\n');
   return lines.length > PREVIEW_LINES ? `${lines.slice(0, PREVIEW_LINES).join('\n')}…` : body;

@@ -8,16 +8,36 @@ namespace DynamicModules.Application.Dynamic.NotificationService;
 /// 一則通知。維運兩個種類（<c>opsIncident</c>、<c>opsRulePaused</c>）另帶標題代碼與白名單參數，鈴鐺依語系組字（維運設計 §17.2.5）；
 /// <see cref="Title"/> 是寫入時的繁中快照，只當前端沒有組字程式時的退路。
 /// 通知節點（<c>approvalNotify</c>）的 <see cref="Data"/> 是解析後重組的白名單結構（不原樣轉發 DataJson），格式不對就是 null、前端退回 Title。
+/// 變更需確認（<c>integrationAmendNotice</c>，s2f 設計 §6.3）的 <see cref="Lines"/> 是 DataJson 的 <c>lines</c> 字串陣列（寫入時已組好的文字）。
 /// 其他種類的 <c>DataJson</c> 不輸出。
 /// </summary>
 public sealed record NotificationResponse(long Id, string Kind, string Title, string Link, bool Read, DateTime CreatedTime,
-    string? TitleKey = null, IReadOnlyDictionary<string, object>? TitleParams = null, ApprovalNotifyData? Data = null)
+    string? TitleKey = null, IReadOnlyDictionary<string, object>? TitleParams = null, ApprovalNotifyData? Data = null,
+    IReadOnlyList<string>? Lines = null)
 {
     public static NotificationResponse From(Notification n)
     {
         var (key, p) = n.Kind is NotificationKinds.OpsIncident or NotificationKinds.OpsRulePaused ? OpsTitle(n.DataJson) : (null, null);
         var data = n.Kind == NotificationKinds.ApprovalNotify ? ApprovalNotifyData.Parse(n.DataJson) : null;
-        return new(n.Id, n.Kind, n.TitleSnapshot, n.Link, n.ReadTime is not null, n.CreatedTime, key, p, data);
+        var lines = n.Kind == NotificationKinds.IntegrationAmendNotice ? LinesOf(n.DataJson) : null;
+        return new(n.Id, n.Kind, n.TitleSnapshot, n.Link, n.ReadTime is not null, n.CreatedTime, key, p, data, lines);
+    }
+
+    /// <summary>讀 <c>{ lines: string[] }</c>，只取字串元素；格式不對就當沒有（鈴鐺只顯示標題）。</summary>
+    private static IReadOnlyList<string>? LinesOf(string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty("lines", out var a) && a.ValueKind == JsonValueKind.Array
+                ? a.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>讀 <c>{ titleKey, params }</c>：數字回 long、其他回字串；格式不對就當沒有（退回快照）。</summary>

@@ -47,20 +47,31 @@ export function useRecordHistory(id: Ref<number>, page: Ref<number>, size: Ref<n
   });
 }
 
+/** 變更紀錄（s2f §4.7）；只在記錄有變更時要（enabled 由呼叫端依 amendment／amendmentCount 決定）。 */
+export function useRecordAmendments(id: Ref<number>, locale: Ref<string>, enabled: Ref<boolean>) {
+  return useQuery({
+    queryKey: ['record-amendments', id, locale],
+    queryFn: () => dynamicApi.recordAmendments(id.value, locale.value),
+    enabled: computed(() => Number.isFinite(id.value) && enabled.value),
+  });
+}
+
 export type SaveRecordInput =
   | { moduleKey: string; id?: undefined; values: RecordValues; hostKey?: string; details?: DetailsPayload; idempotencyKey?: string }
-  | { moduleKey: string; id: number; values: RecordValues; rowVersion: string; details?: DetailsPayload; idempotencyKey?: string };
+  | { moduleKey: string; id: number; values: RecordValues; rowVersion: string; details?: DetailsPayload; idempotencyKey?: string; amendReason?: string };
 
 export function useSaveRecord() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (i: SaveRecordInput): Promise<DynamicRecord> =>
       i.id === undefined ? dynamicApi.createRecord(i.moduleKey, i.values, i.hostKey, i.details, i.idempotencyKey)
-      : dynamicApi.updateRecord(i.id, i.values, i.rowVersion, i.details, i.idempotencyKey),
+      : i.amendReason === undefined ? dynamicApi.updateRecord(i.id, i.values, i.rowVersion, i.details, i.idempotencyKey)
+        : dynamicApi.updateRecord(i.id, i.values, i.rowVersion, i.details, i.idempotencyKey, i.amendReason),
     onSuccess: (rec) => Promise.all([
       qc.invalidateQueries({ queryKey: ['records', rec.moduleKey] }),
       qc.invalidateQueries({ queryKey: ['record', rec.id] }),
       qc.invalidateQueries({ queryKey: ['record-history', rec.id] }),
+      qc.invalidateQueries({ queryKey: ['record-amendments', rec.id] }),
       // saving can change a task's title snapshot or its record link, and can fire task rules
       qc.invalidateQueries({ queryKey: ['record-tasks', rec.id] }),
     ]),

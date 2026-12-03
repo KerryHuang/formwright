@@ -208,6 +208,10 @@ public class OrderAmendTests : OrderWorkorderKit
         notice.Lines.Should().Equal($"{TitleOf(wos[1])}（已發放）：工令數量 10 → 0");
         var title = _sales.Db(db => db.Set<Notification>().Single(n => n.Kind == NoticeKind).TitleSnapshot);
         title.Should().Be($"{TitleOf(order)} 第 1 次變更已確認，以下工令需要人工確認：");
+        // 通知清單 API 輸出白名單的 lines，鈴鐺顯示內文（s2f §6.3）
+        var list = await JsonOf(await _app.AsUser("planner01").GetAsync($"{Base}/notifications?take=20"));
+        var item = list.GetProperty("items").EnumerateArray().Single(n => n.GetProperty("kind").GetString() == NoticeKind);
+        item.GetProperty("lines").EnumerateArray().Select(x => x.GetString()).Should().Equal($"{TitleOf(wos[1])}（已發放）：工令數量 10 → 0");
     }
 
     [Fact]
