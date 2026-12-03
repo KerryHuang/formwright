@@ -83,7 +83,7 @@ internal static class AppTestPackagesPartnerEvent
         """;
 
     /// <summary>pe-make 事件（夥伴觸發）；<paramref name="effect"/> 可整段換掉效果宣告。</summary>
-    public static string MakeEvent(string? eachWhere = null, string? catchUp = """{ "states": ["approved"] }""", string? effect = null, string source = $"{Y}/req")
+    public static string MakeEvent(string? eachWhere = null, string? catchUp = null, string? effect = null, string source = $"{Y}/req")
     {
         eachWhere ??= $$"""
             [ { "via": "{{Y}}/req-line.kind", "field": "{{Y}}/kind.type", "in": ["a"] },

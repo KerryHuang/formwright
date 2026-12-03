@@ -96,10 +96,12 @@ public sealed partial class AppExporter(
         var masterNames = views.Count == 0 ? null : views.Select(v => v.Names).Aggregate(AppReportCodec.Names.Or);
 
         // 整合建立的欄位、事件、檢查不進一般 section（它們屬於 integrations 宣告）；其餘欄位、區塊、選項保留開啟時的代號
-        var integrationRows = (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id).ToList();
+        var allIntegrationRows = await apps.ListIntegrationsAsync(ct);
+        var integrationRows = allIntegrationRows.Where(r => r.AppId == app.Id).ToList();
         var integrationItems = integrationRows.Select(r => IntegrationItems.Parse(r.ItemsJson)).ToList();
         var excludedFields = integrationItems.SelectMany(i => i.Fields.Select(f => f.FieldId)).ToHashSet();
-        var excludedEvents = integrationItems.SelectMany(i => i.Events).ToHashSet();
+        // 夥伴觸發事件（s2e §4.10、T-43）掛在夥伴的模組上：任何積木包的整合登記的事件都不屬於這份套件的 events
+        var excludedEvents = allIntegrationRows.SelectMany(r => IntegrationItems.Parse(r.ItemsJson).Events).ToHashSet();
         var excludedChecks = integrationItems.SelectMany(i => i.Checks).ToHashSet();
         // 轉換依 id 認擁有權（#198，同 #194／#196）：客戶刪掉整合轉換後同代號自建的不屬於整合
         // 匯出沒有交易：轉換只讀這一次，歸屬、一般轉換與整合比例都取自同一份快照，途中被刪掉重建也不會混用

@@ -37,7 +37,8 @@ public class UpdateRecordHandler(
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
         var frozen = await factLock.IsFrozenAsync(record.Id, ct);
-        if (frozen && factLock.RejectEdit(module, request.Values.Keys, request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } factLocked) return factLocked;
+        // 已記帳：表頭只改狀態；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
+        if (frozen && await factLock.RejectEditAsync(module, record.Id, request.Values.Keys, request.Details, ct) is { } factLocked) return factLocked;
         if (record.RowVersion != request.RowVersion) return ServiceResult.Stale();
 
         var userIds = await modules.ListUserIdsAsync(ct);

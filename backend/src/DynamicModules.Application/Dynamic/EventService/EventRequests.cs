@@ -12,8 +12,11 @@ public record CreateEventRequest(EventInput Input) : IRequest<ServiceResult>, IT
     public PermissionAction RequiredDesignerAction => PermissionAction.Edit;
 }
 
-/// <summary>更新時代碼與來源模組不能改（事件事實用代碼追溯）。</summary>
-public record UpdateEventRequest(string Key, EventInput Input) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
+/// <summary>
+/// 更新時代碼與來源模組不能改（事件事實用代碼追溯）。FromPackage：積木包安裝、調和、升級寫入（照宣告整份覆蓋）；
+/// 設計器（預設 false）看不懂的新鍵（eachWhere、$row 等，s2e §4.10、T-42）沒帶就保留原值、帶了不同 400。
+/// </summary>
+public record UpdateEventRequest(string Key, EventInput Input, bool FromPackage = false) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
 {
     public AuditAction Audit => AuditAction.For("event.update", AuditTargets.Event, Key);
     public IReadOnlyList<MasterDesignTarget> MasterTargets => [new(EventKey: Key), new(ModuleKey: Input.SourceModuleKey)];

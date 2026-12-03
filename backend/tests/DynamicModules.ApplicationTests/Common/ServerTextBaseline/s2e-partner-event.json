@@ -1,0 +1,68 @@
+{
+  "EventEachValueMissing": {
+    "zh-TW": "自動動作「{0}」無法判斷 {1}：{2}沒有設定，請先補上",
+    "en-US": "Automation \"{0}\" cannot evaluate {1}: {2} is not set; fill it in first",
+    "th": "การทำงานอัตโนมัติ \"{0}\" ประเมิน {1} ไม่ได้: ยังไม่ได้ตั้งค่า{2} กรุณากรอกก่อน",
+    "vi": "Tự động hóa \"{0}\" không thể đánh giá {1}: {2} chưa được thiết lập, hãy bổ sung trước"
+  },
+  "EventEachValueField": {
+    "zh-TW": "{0}的「{1}」",
+    "en-US": "{0} \"{1}\"",
+    "th": "\"{1}\" ของ{0}",
+    "vi": "\"{1}\" của {0}"
+  },
+  "CatchUpNotAllowed": {
+    "zh-TW": "這筆記錄目前不能補連動：{0}",
+    "en-US": "This record cannot be caught up now: {0}",
+    "th": "ระเบียนนี้ยังเชื่อมโยงย้อนหลังไม่ได้ในขณะนี้: {0}",
+    "vi": "Bản ghi này hiện không thể liên kết bổ sung: {0}"
+  },
+  "CatchUpReasonInactive": {
+    "zh-TW": "整合沒有運作",
+    "en-US": "the integration is not running",
+    "th": "การเชื่อมโยงไม่ได้ทำงาน",
+    "vi": "tích hợp không hoạt động"
+  },
+  "CatchUpReasonDone": {
+    "zh-TW": "已經連動過",
+    "en-US": "it has already been linked",
+    "th": "เชื่อมโยงไปแล้ว",
+    "vi": "đã liên kết rồi"
+  },
+  "CatchUpReasonState": {
+    "zh-TW": "目前的狀態不適用",
+    "en-US": "its current status does not qualify",
+    "th": "สถานะปัจจุบันใช้ไม่ได้",
+    "vi": "trạng thái hiện tại không phù hợp"
+  },
+  "CatchUpReasonReversed": {
+    "zh-TW": "已被沖銷",
+    "en-US": "it has been reversed",
+    "th": "ถูกกลับรายการแล้ว",
+    "vi": "đã bị đảo bút toán"
+  },
+  "CatchUpReasonWhen": {
+    "zh-TW": "不符合連動條件",
+    "en-US": "it does not meet the automation condition",
+    "th": "ไม่ตรงตามเงื่อนไขการเชื่อมโยง",
+    "vi": "không thỏa điều kiện liên kết"
+  },
+  "IntegrationHistory": {
+    "zh-TW": "「{0}」的整合「{1}」已有資料（{2}），不能刪除；只能關閉",
+    "en-US": "Integration \"{1}\" of \"{0}\" already has data ({2}); it cannot be deleted, only closed",
+    "th": "การเชื่อมโยง \"{1}\" ของ \"{0}\" มีข้อมูลแล้ว ({2}) จึงลบไม่ได้ ทำได้เพียงปิด",
+    "vi": "Tích hợp \"{1}\" của \"{0}\" đã có dữ liệu ({2}), không thể xóa, chỉ có thể đóng"
+  },
+  "IntegrationHistoryField": {
+    "zh-TW": "欄位「{0}」有 {1} 筆值",
+    "en-US": "field \"{0}\" has {1} values",
+    "th": "ฟิลด์ \"{0}\" มีค่า {1} รายการ",
+    "vi": "trường \"{0}\" có {1} giá trị"
+  },
+  "IntegrationHistoryEvent": {
+    "zh-TW": "自動動作「{0}」有 {1} 筆連動紀錄",
+    "en-US": "automation \"{0}\" has {1} link records",
+    "th": "การทำงานอัตโนมัติ \"{0}\" มีบันทึกการเชื่อมโยง {1} รายการ",
+    "vi": "tự động hóa \"{0}\" có {1} bản ghi liên kết"
+  }
+}

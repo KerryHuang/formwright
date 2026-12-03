@@ -34,8 +34,9 @@ public record AppPackageData(
     /// 14：轉換明細的 lines.tolerancePercent（允許超轉比例，#184），13 以下帶了整份拒絕。
     /// 15：狀態的 locksDownstream、lineTrace 的 linePick／derive、欄位的 traceTotal、整合的 traceTotals、轉換明細的 fulfills（s2e-a），14 以下帶了整份拒絕。
     /// 16：轉移的 auto（自動轉移）、整合 traceTotals[].where（來源適用條件）（s2e-b1），15 以下帶了整份拒絕。
+    /// 17：整合事件的夥伴來源、效果的 eachWhere、set[].from 的 $row 與 via、reverse 的 ofRecord、整合事件的 catchUp（s2e-b2），16 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 16;
+    public const int CurrentFormatVersion = 17;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -248,7 +249,8 @@ public record AppEventTrigger(string On, List<string>? From, string? To, List<st
 /// Target、Each 是模組代號；Via 是來源模組上的限定欄位名；OfEvent 是同一份套件的事件代號。
 /// 自訂效果（kind = custom）的參數是外掛專屬的，不轉成代號，所以套件不收。
 /// </summary>
-public record AppEffect(string Code, string Kind, string? Target, string? Each, string? Via, List<AppEventSet>? Set, string? OfEvent, string? OfEffect)
+public record AppEffect(string Code, string Kind, string? Target, string? Each, string? Via, List<AppEventSet>? Set, string? OfEvent, string? OfEffect,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<AppEachWhere>? EachWhere = null)
 {
     public List<AppEventSet> Set { get; init; } = Set ?? [];
 }
@@ -256,7 +258,12 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
 /// <summary>To 是目標模組的限定欄位名；From／Formula／Const 三擇一。公式裡的 {欄位} 寫成 {&lt;模組代號&gt;.&lt;欄位代號&gt;}。</summary>
 public record AppEventSet(string To, AppEventFrom? From, AppEventFormula? Formula, JsonElement? Const, bool AllowHiddenSource = false);
 
+/// <summary>Field 寫 <c>$row</c> 時值是目前列的記錄 Id（格式 17，s2e §4.10）。</summary>
 public record AppEventFrom(string Side, string Field);
+
+/// <summary>逐列條件（格式 17，s2e §4.10）：Via、Field 是限定欄位名（夥伴寫夥伴符號），In 是選項代號，OnEmpty 是 skip（預設）或 fail。</summary>
+public record AppEachWhere(string? Via, string Field, List<string> In,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OnEmpty = null);
 
 public record AppEventFormula(string Side, string Expr);
 

@@ -161,7 +161,33 @@ public class EventValidator(
                 Err($"{path}.via", "必須是來源模組上、指向目標模組的參照欄位");
         }
 
+        if (fx.EachWhere is { } eachWhere)
+        {
+            if (fx.Kind != "create" || eachModule is null) Err($"{path}.eachWhere", "逐列條件只能用在有 each 的新增效果");
+            else if (eachWhere.Count == 0) Err($"{path}.eachWhere", "逐列條件至少要有一項");
+            else
+                for (var k = 0; k < eachWhere.Count; k++)
+                    if (!await EachWhereValidAsync(eachWhere[k], eachModule, ct))
+                        Err($"{path}.eachWhere[{k}]", "逐列條件要是明細上的下拉欄位，或明細的一般參照指向模組上的下拉欄位（只讀一層），選項至少一個且都屬於該欄位；onEmpty 只能是 skip 或 fail");
+        }
         await CheckSetsAsync(source, eachModule, target, fx, path, errors, warnings, ct);
+    }
+
+    /// <summary>逐列條件（s2e §4.10）：同 pb1 D-09 的明細條件，via 是 each 模組的一般參照、field 是下拉欄位、in 是它的選項。</summary>
+    private async Task<bool> EachWhereValidAsync(EventEachWhere w, Module each, CancellationToken ct)
+    {
+        if (w is null || w.OnEmpty is not (null or EventEachWhere.Skip or EventEachWhere.Fail)) return false;
+        var owner = each;
+        if (w.ViaFieldId is { } viaId)
+        {
+            var via = each.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaId);
+            if (via is null || !ConversionService.ConversionValidator.IsWhereVia(via)
+                || await modules.GetByKeyAsync(via.Config.RefTarget!.Key, includeChildren: true, ct) is not { } target || ModuleRelations.IsDetail(target)) return false;
+            owner = target;
+        }
+        var field = owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == w.FieldId && f.Status == FieldStatus.Active);
+        return field is { Type: FieldType.Enum } && w.OptionIds is { Count: > 0 } ids && ids.Distinct().Count() == ids.Count
+               && ids.All(id => field.Options.Any(o => o.Id == id && o.Active));
     }
 
     private async Task CheckReverseRefAsync(EventInput input, EventEffect fx, Module target, string path, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
@@ -195,6 +221,17 @@ public class EventValidator(
             var sp = $"{path}.set[{j}]";
             if (!targetFields.TryGetValue(s.To, out var dst)) { Err($"{sp}.to", "目的欄位必須是目標模組的啟用欄位"); continue; }
             if (!seen.Add(s.To)) Err($"{sp}.to", "目的欄位不能重複");
+            // $row（s2e §4.10）：目前列的 Id 寫進指向 each 模組的明細追溯欄位；寫入走系統鍵，挑選條件照系統身分驗證
+            if (s.From is { Row: true } row)
+            {
+                if (fx.Kind != "create" || each is null || row.Side != "line")
+                    Err($"{sp}.from", "$row 只能用在有 each 的新增效果、side 為 line");
+                else if (dst is not { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } rowTarget }
+                         || rowTarget.Key != each.Key)
+                    Err($"{sp}.to", $"$row 只能寫到指向「{each.NameI18n.Resolve(requestLocale.Current)}」的明細追溯欄位");
+                if (s.Formula is not null || s.Const is not null) Err(sp, "每個對應必須且只能指定 from、formula、const 其中之一");
+                continue;
+            }
             if (FieldRules.IsComputed(dst.Type) || dst.Type == FieldType.Reference && dst.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace)
                 Err($"{sp}.to", "目的欄位不能是公式、彙總、自動編號、明細參照或明細追溯欄位");
 

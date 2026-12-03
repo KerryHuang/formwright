@@ -40,7 +40,7 @@ public class IntegrationGuardStage(
             if (decl is null) continue;
             // 夥伴是範本：整合一律等待、不連動，擁有者的來源單據照常寫入（範本套件設計 §7.5「不進 Held」）
             if (IntegrationReconciler.TemplatePartner(decl, appList) is not null) continue;
-            var (forward, reverse) = await TriggeredAsync(owner, row, decl, entries, ct);
+            var (forward, reverse) = await TriggeredAsync(owner, row, decl, entries, appList, ct);
             if (!forward && !reverse) continue;
 
             var name = decl.Name.Resolve(requestLocale.Current);
@@ -75,33 +75,49 @@ public class IntegrationGuardStage(
 
     /// <summary>這次寫入會觸發整合的哪些項目：正向（建立連動）與反向（沖銷，且這筆來源記錄確實已經連動過）。</summary>
     private async Task<(bool Forward, bool Reverse)> TriggeredAsync(
-        App owner, AppIntegration row, AppIntegrationDecl decl, List<JournalEntry> entries, CancellationToken ct)
+        App owner, AppIntegration row, AppIntegrationDecl decl, List<JournalEntry> entries, List<App> appList, CancellationToken ct)
     {
+        // 事件來源：擁有者的模組代號，或夥伴觸發事件的夥伴符號（s2e §4.10，用夥伴的對照，只多一次對照查詢）
+        (App App, string Code)? Origin(AppEvent e) =>
+            AppPackageValidator.SplitPartner(e.Source) is { } sp
+                ? decl.With.Any(w => w.Id == sp.App) && appList.FirstOrDefault(a => a.Key == sp.App) is { } partner ? (partner, sp.Remainder) : null
+                : (owner, e.Source);
+        long? ModuleIdOf(AppEvent e) => Origin(e) is { } o ? o.App.Modules.FirstOrDefault(m => m.Code == o.Code)?.ModuleId : null;
+
         // 絕大多數寫入跟這個整合無關：先看有沒有任何一筆落在事件的來源模組，沒有就不載入對照表
-        var sourceModules = decl.Events.Select(e => owner.Modules.FirstOrDefault(m => m.Code == e.Source)?.ModuleId).OfType<long>().ToHashSet();
+        var sourceModules = decl.Events.Select(ModuleIdOf).OfType<long>().ToHashSet();
         if (!entries.Any(x => sourceModules.Contains(x.ModuleId))) return (false, false);
 
-        var bindings = await apps.GetBindingsAsync(owner.Id, ct);
+        var bindingsOf = new Dictionary<long, AppBindings>();
+        async Task<AppBindings> BindingsAsync(App app)
+        {
+            if (!bindingsOf.TryGetValue(app.Id, out var b)) bindingsOf[app.Id] = b = await apps.GetBindingsAsync(app.Id, ct);
+            return b;
+        }
         var items = IntegrationItems.Parse(row.ItemsJson);
-        long? Field(string name) =>
-            bindings.Fields.TryGetValue(name, out var id) ? id
-            : name.Split('.') is [var m, var c] && items.Fields.FirstOrDefault(f => f.Module == m && f.Code == c) is { } item ? item.FieldId : null;
 
         var forward = false;
         var reverse = false;
         foreach (var e in decl.Events)
         {
-            var member = owner.Modules.FirstOrDefault(m => m.Code == e.Source);
-            if (member is null) continue;
-            foreach (var entry in entries.Where(x => x.ModuleId == member.ModuleId))
+            if (Origin(e) is not { } origin || ModuleIdOf(e) is not { } moduleId) continue;
+            var bindings = await BindingsAsync(origin.App);
+            var prefix = origin.App.Id == owner.Id ? "" : $"{origin.App.Key}/";
+            long? Field(string name)
+            {
+                var local = prefix.Length > 0 && name.StartsWith(prefix, StringComparison.Ordinal) ? name[prefix.Length..] : name;
+                return bindings.Fields.TryGetValue(local, out var id) ? id
+                    : prefix.Length == 0 && local.Split('.') is [var m, var c] && items.Fields.FirstOrDefault(f => f.Module == m && f.Code == c) is { } item ? item.FieldId : null;
+            }
+            foreach (var entry in entries.Where(x => x.ModuleId == moduleId))
             {
                 var module = await modules.GetByIdAsync(entry.ModuleId, includeChildren: true, ct);
                 if (module is null) continue;
                 var watch = e.Trigger.Watch?.Select(Field).ToList();
                 var trigger = new EventTrigger(
                     e.Trigger.On,
-                    e.Trigger.From?.Select(s => bindings.Options.GetValueOrDefault($"{e.Source}.{s}")).ToList(),
-                    e.Trigger.To is null ? null : bindings.Options.GetValueOrDefault($"{e.Source}.{e.Trigger.To}"),
+                    e.Trigger.From?.Select(s => bindings.Options.GetValueOrDefault($"{origin.Code}.{s}")).ToList(),
+                    e.Trigger.To is null ? null : bindings.Options.GetValueOrDefault($"{origin.Code}.{e.Trigger.To}"),
                     watch is null || watch.Any(w => w is null) ? null : watch.Select(w => w!.Value).ToList());
                 var transient = new ModuleEvent { Key = e.Code, Definition = new EventDefinition(trigger, null, []) };
                 var after = RecordValueProcessor.Parse(entry.AfterValues);

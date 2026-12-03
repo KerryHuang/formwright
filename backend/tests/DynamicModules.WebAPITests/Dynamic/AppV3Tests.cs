@@ -167,7 +167,7 @@ public class AppV3Tests : IDisposable
     {
         await ImportAndOpen(_admin, AppTestPackagesV3.Sales(), "sales-flow");
         var exported = await ExportOk("sales-flow");
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(16, "匯出寫目前格式（格式 16：s2e-b1 自動轉移與來源適用條件）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(17, "匯出寫目前格式（格式 17：s2e-b2 夥伴觸發事件、逐列條件、$row）");
         exported.GetProperty("workflows").GetArrayLength().Should().Be(1);
         exported.GetProperty("conversions").GetArrayLength().Should().Be(1);
         exported.GetProperty("reports").GetArrayLength().Should().Be(1);

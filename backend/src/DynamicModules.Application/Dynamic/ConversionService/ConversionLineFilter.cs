@@ -20,6 +20,14 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
 
     /// <param name="sourceLineModule">來源明細模組（要已載入區塊與欄位）。</param>
     public async Task<bool> MatchesAsync(
+        ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct) =>
+        await EvaluateAsync(where, sourceLineModule, lineValues, ct) == true;
+
+    /// <summary>
+    /// 三態判斷（事件的 eachWhere 用，s2e §4.10）：true 符合、false 有值但不在選項裡、null 判斷不到（via 空白、指向的記錄已刪除、
+    /// 條件欄位沒有值，或 via、條件欄位失效）。<see cref="MatchesAsync"/> 把 null 當不符合（D-10）。
+    /// </summary>
+    public async Task<bool?> EvaluateAsync(
         ConversionLineWhere where, Module sourceLineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, CancellationToken ct)
     {
         var values = lineValues;
@@ -29,13 +37,14 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
             if (via is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } target }
                 || !lineValues.TryGetValue(via.Key, out var raw) || raw is not { ValueKind: not JsonValueKind.Null } value
                 || ReferenceHandler.KeyOf(value) is not { } key
-                || !long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return false;
-            if (await TargetValuesAsync(target.Key, id, ct) is not { } targetValues) return false;
+                || !long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return null;
+            if (await TargetValuesAsync(target.Key, id, ct) is not { } targetValues) return null;
             values = targetValues;
         }
         // 條件欄位所屬模組（明細本身或 via 目標）的欄位狀態由定義重驗負責（ConversionValidator）；這裡只看值
-        return values.TryGetValue($"f_{where.FieldId}", out var v) && v is { ValueKind: JsonValueKind.String } option
-               && where.OptionIds.Any(o => option.GetString() == $"opt_{o}");
+        if (!values.TryGetValue($"f_{where.FieldId}", out var v) || v is not { ValueKind: JsonValueKind.String } option || string.IsNullOrEmpty(option.GetString()))
+            return null;
+        return where.OptionIds.Any(o => option.GetString() == $"opt_{o}");
     }
 
     /// <summary>via 指向的記錄（未刪除、屬於目標模組）的值；找不到時 null。</summary>

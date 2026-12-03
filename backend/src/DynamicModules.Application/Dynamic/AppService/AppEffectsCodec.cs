@@ -65,12 +65,16 @@ public static partial class AppEffectsCodec
                     errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, fx.Code));
             var set = (fx.Set ?? []).Select(s => new AppEventSet(
                 Field(s.To),
-                s.From is { } f ? new AppEventFrom(f.Side, Field(f.FieldId)) : null,
+                s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId)) : null,
                 s.Formula is { } fo ? new AppEventFormula(fo.Side, IdReference().Replace(fo.Expr ?? "", m => $"{{{Field(long.Parse(m.Groups[1].Value))}}}")) : null,
                 s.Const is { } c ? AppReportCodec.ExportValue(c, s.To, n) : null,
                 s.AllowHiddenSource)).ToList();
+            var eachWhere = fx.EachWhere?.Select(w => new AppEachWhere(w.ViaFieldId is { } v ? Field(v) : null, Field(w.FieldId),
+                w.OptionIds.Select(o => n.Option(w.FieldId, o) ?? Fail<string>(MessageRef.Of(MessageText.ExportReasonFieldUnavailable)) ?? "").ToList(),
+                w.OnEmpty)).ToList();
             effects.Add(new AppEffect(fx.Code, fx.Kind, fx.TargetModuleKey is null ? null : Module(fx.TargetModuleKey),
-                string.IsNullOrEmpty(fx.Each) ? null : Module(fx.Each), fx.Via is { } via ? Field(via) : null, set, fx.OfEvent, fx.OfEffect));
+                string.IsNullOrEmpty(fx.Each) ? null : Module(fx.Each), fx.Via is { } via ? Field(via) : null, set, fx.OfEvent, fx.OfEffect,
+                eachWhere));
         }
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
             d.When is { } when ? ExportCondition(when, n, errors) : null, effects);
@@ -192,13 +196,23 @@ public static partial class AppEffectsCodec
                     if (OptionModule(s.To, l) is { } module) CheckOptions(constant, module, l, errors);
                 }
                 return new EventSet(to,
-                    s.From is { } f ? new EventFrom(f.Side, Field(f.Field)) : null,
+                    s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true) : new EventFrom(f.Side, Field(f.Field)) : null,
                     s.Formula is { } fo ? new EventFormula(fo.Side, NameReference().Replace(fo.Expr ?? "", m => $"{{{Field(m.Groups[1].Value)}}}")) : null,
                     s.Const is { } c ? AppReportCodec.ConvertValue(c, OptionModule(s.To, l), l.OptionId) : null,
                     s.AllowHiddenSource);
             }).ToList(),
-            fx.OfEvent, fx.OfEffect, null, null)).ToList();
+            fx.OfEvent, fx.OfEffect, null, null,
+            fx.EachWhere?.Select(w => new EventEachWhere(w.Via is null ? null : Field(w.Via), Field(w.Field),
+                (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty)).ToList())).ToList();
         var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects);
+        // 逐列條件的選項：<條件欄位所屬模組>.<選項代號>（夥伴、主檔符號含前綴，同轉換明細條件）
+        long EachWhereOption(AppEachWhere w, string code)
+        {
+            var name = $"{w.Field[..Math.Max(0, w.Field.LastIndexOf('.'))]}.{code}";
+            var id = l.OptionId(name);
+            if (id is null) errors.Add($"引用了積木包沒有的選項 {name}");
+            return id ?? 0;
+        }
         var sourceKey = Module(e.Source);
         return errors.Count == 0 && sourceKey is not null
             ? (new EventInput(e.Code, e.Name, sourceKey, e.Active, definition), [])
