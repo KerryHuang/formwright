@@ -205,8 +205,21 @@ watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), (
 const approvalLockedKeys = computed(() => new Set(props.mode === 'edit' ? props.record?.approvalLock?.fieldKeys ?? [] : []));
 const detailRowsLocked = computed(() => props.mode === 'edit' && !!props.record?.approvalLock?.detailRowsLocked);
 // 已記帳（非唯讀狀態）：改狀態才變必填的欄位（例如取消原因）跟著狀態一起開放，與後端事實鎖同一判斷
-const requiredByStatus = (f: SchemaField) => frozen.value && !isReadOnlyState(workflow.value, storedStatus.value)
-  && ruleState.value.required.has(f.id) && !storedRuleState.value?.required.has(f.id);
+// 已記帳記錄改狀態（s2e §4.13，代做 #8 主控裁決）：與後端 EventFactLock.RequiredByStatusChange 同一份判斷——
+// 以「保存值＋新狀態」投影求值（不看表單即時值；保存值含伺服器算好的公式，所以不略過計算欄位條件），
+// 只放行因這次改狀態才變必填、且保存值為空的欄位
+const isEmptyValue = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
+const requiredByStatusIds = computed(() => {
+  const saved = stored.value;
+  const key = statusKey.value;
+  if (!frozen.value || !saved || !key || isReadOnlyState(workflow.value, storedStatus.value)) return new Set<number>();
+  const next = formValues.value[key];
+  if (next === saved[key]) return new Set<number>();
+  const now = ruleStateOf(props.schema, { ...saved, [key]: next }, saved).required;
+  const before = ruleStateOf(props.schema, saved, saved).required;
+  return new Set(fields.value.filter((f) => now.has(f.id) && !before.has(f.id) && isEmptyValue(saved[f.key])).map((f) => f.id));
+});
+const requiredByStatus = (f: SchemaField) => requiredByStatusIds.value.has(f.id);
 const fieldReadonly = (f: SchemaField) => !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f));
 /** Names of the closed apps whose fields are shown in this block. */
 const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hiddenField(f)).map(lockOf)

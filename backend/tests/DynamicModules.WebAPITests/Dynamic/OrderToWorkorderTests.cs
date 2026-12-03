@@ -167,6 +167,42 @@ public class OrderToWorkorderTests : IDisposable
     }
 
     [Fact]
+    public async Task OrderWithWorkorder_Cancel_StoredReasonNotOverwritten()   // 代做 #8 主控裁決：只放行保存值為空的新必填欄位
+    {
+        await OpenAsync();
+        var (make, _, _) = await ItemsAsync();
+        var (order, _) = await DraftOrderAsync(new Line(make, 2));
+        (await ConfirmAsync(order)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var o = await _sales.KeysAsync(R.Order);
+        // 保存值裡已經有取消原因（例：先前填過又改回）；用 ASCII，直接寫 ValuesJson 不受序列化跳脫差異影響
+        _sales.Db(db =>
+        {
+            var r = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(x => x.Id == order);
+            r.ValuesJson = r.ValuesJson.TrimEnd('}') + $",\"{o["取消原因"]}\":\"old-reason\"}}";
+            db.SaveChanges();
+            return 0;
+        });
+        var w = await _sales.KeysAsync(R.Workorder);
+        var wo = Workorders().Single().Id;
+        var woRec = await _sales.GetAsync(wo);
+        (await _admin.PutAsJsonAsync($"{Base}/records/{wo}", new
+        {
+            values = new Dictionary<string, object?> { [w["狀態"]] = await _sales.OptionAsync(R.Workorder, "狀態", "已取消") },
+            rowVersion = woRec.GetProperty("rowVersion").GetString()
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var cancelled = await _sales.OptionAsync(R.Order, "狀態", "已取消");
+
+        // 已有值 → 照擋（只能變更狀態）
+        var overwrite = await _sales.PutAsync(_admin, order, new Dictionary<string, object?> { [o["狀態"]] = cancelled, [o["取消原因"]] = "新原因" });
+        overwrite.StatusCode.Should().Be(HttpStatusCode.Conflict, await overwrite.Content.ReadAsStringAsync());
+        R.Text(await overwrite.Content.ReadAsStringAsync()).Should().Contain("只能變更狀態");
+        // 只帶狀態：保存的取消原因滿足必填 → 成功、值不變
+        var ok = await _sales.PutAsync(_admin, order, new Dictionary<string, object?> { [o["狀態"]] = cancelled });
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
+        (await _sales.GetAsync(order)).GetProperty("values").GetProperty(o["取消原因"]).GetString().Should().Be("old-reason");
+    }
+
+    [Fact]
     public async Task ProductionClosed_ConfirmSkips_CatchUpLater()   // T-S22
     {
         await OpenAsync();

@@ -107,16 +107,44 @@ describe('DynamicForm workflow', () => {
     expect(w.find('button[type="submit"]').exists()).toBe(true);
   });
 
-  it('已記帳：改狀態才變必填的欄位（例如取消原因）跟著狀態開放，其他欄位仍鎖住', async () => {
-    const rules = [{ kind: 'required' as const, targets: ['field:1'], condition: { field: 5, op: 'eq' as const, value: 'opt_12' }, options: [] }];
-    const w = mountForm({ schema: schema({ workflow, rules }), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
+  // 代做 #8 主控裁決（s2e §4.13）：以「保存值＋新狀態」投影判斷，只放行保存值為空、因這次改狀態才變必填的欄位
+  const withReason = (rules: ModuleSchema['rules']) => {
+    const s = schema({ workflow, rules });
+    s.blocks[0]!.fields.push(text(4, '取消原因'), text(6, '說明'));
+    return s;
+  };
+  const pickStatus = async (w: ReturnType<typeof mountForm>, value: string) => {
+    w.findAllComponents(DynamicField).find((c) => c.props('field').key === 'f_5')!.findComponent(GenericSelect).vm.$emit('update:modelValue', value);
     await flushPromises();
-    expect(fieldProps(w, 'f_1').readonly).toBe(true);
-    w.findAllComponents(DynamicField).find((c) => c.props('field').key === 'f_5')!.findComponent(GenericSelect).vm.$emit('update:modelValue', 'opt_12');
+  };
+  const toCancel = (field: number) => ({ kind: 'required' as const, targets: [`field:${field}`], condition: { field: 5, op: 'eq' as const, value: 'opt_12' }, options: [] });
+
+  it('已記帳：改狀態才變必填、保存值為空的欄位（例如取消原因）跟著狀態開放，其他欄位仍鎖住', async () => {
+    const w = mountForm({ schema: withReason([toCancel(4)]), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
     await flushPromises();
-    expect(fieldProps(w, 'f_1').readonly).toBe(false);
-    expect(fieldProps(w, 'f_1').required).toBe(true);
+    expect(fieldProps(w, 'f_4').readonly).toBe(true);
+    await pickStatus(w, 'opt_12');
+    expect(fieldProps(w, 'f_4').readonly).toBe(false);
+    expect(fieldProps(w, 'f_4').required).toBe(true);
     expect(fieldProps(w, 'f_10').readonly).toBe(true);
+  });
+
+  it('已記帳：改狀態才變必填但保存值已有值的欄位照鎖', async () => {
+    const w = mountForm({ schema: withReason([toCancel(1)]), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
+    await flushPromises();
+    await pickStatus(w, 'opt_12');
+    expect(fieldProps(w, 'f_1').readonly).toBe(true);
+  });
+
+  it('已記帳：只依保存值＋新狀態判斷，不看表單即時值（取消原因填「其他」才必填的說明不開放）', async () => {
+    const other = { kind: 'required' as const, targets: ['field:6'], options: [],
+      condition: { all: [{ field: 5, op: 'eq' as const, value: 'opt_12' }, { field: 4, op: 'eq' as const, value: '其他' }] } };
+    const w = mountForm({ schema: withReason([toCancel(4), other]), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
+    await flushPromises();
+    await pickStatus(w, 'opt_12');
+    w.findAllComponents(DynamicField).find((c) => c.props('field').key === 'f_4')!.findComponent(quasar.QInput).vm.$emit('update:modelValue', '其他');
+    await flushPromises();
+    expect(fieldProps(w, 'f_6').readonly).toBe(true);
   });
 
   it('a posted record without a state machine has nothing to save', async () => {

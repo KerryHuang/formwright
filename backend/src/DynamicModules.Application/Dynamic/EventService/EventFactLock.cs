@@ -30,8 +30,9 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
     }
 
     /// <summary>
-    /// 只因這次狀態變更才必填的表頭欄位：以保存值加上新狀態求值的必填集合，減去保存值本身的必填集合。
-    /// 只換狀態、不採用請求裡其他欄位的值，所以放行範圍只由狀態決定（例：已記帳的單據改成取消時才必填的取消原因）。
+    /// 只因這次狀態變更才必填、且保存值為空的表頭欄位：以保存值加上新狀態求值的必填集合，減去保存值本身的必填集合，再只留保存值為空的
+    /// （s2e §4.13，主控裁決：已有值的欄位一律照擋）。只換狀態、不採用請求裡其他欄位的值，所以放行範圍只由狀態決定
+    /// （例：已記帳的單據改成取消時才必填的取消原因）。前端表單以同一份「保存值＋新狀態」投影判斷。
     /// </summary>
     public static IReadOnlySet<string> RequiredByStatusChange(
         Module module, IReadOnlyDictionary<string, JsonElement?> stored, IReadOnlyDictionary<string, JsonElement?> request,
@@ -42,8 +43,15 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
         var before = Domain.Rules.RuleEngine.Evaluate(module, stored, stored, registry, userIds, today).RequiredFieldIds;
         var now = Domain.Rules.RuleEngine.Evaluate(module, after, stored, registry, userIds, today).RequiredFieldIds;
         var ids = now.Where(id => !before.Contains(id)).ToHashSet();
-        return module.Blocks.SelectMany(b => b.Fields).Where(f => ids.Contains(f.Id)).Select(f => f.Key).ToHashSet();
+        return module.Blocks.SelectMany(b => b.Fields).Where(f => ids.Contains(f.Id) && IsEmpty(stored.GetValueOrDefault(f.Key)))
+            .Select(f => f.Key).ToHashSet();
     }
+
+    /// <summary>空值：沒有、null、空字串、空陣列。</summary>
+    private static bool IsEmpty(JsonElement? v) => v is null
+        || v.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+        || v.Value.ValueKind == JsonValueKind.String && v.Value.GetString() == ""
+        || v.Value.ValueKind == JsonValueKind.Array && v.Value.GetArrayLength() == 0;
 
     /// <summary>
     /// 已記帳的記錄：表頭只能有狀態欄位；明細只放行「既有列、不刪除、履約欄位以外沒送或與保存值相同」（s2e §4.13）。違反回 409；否則 null。
