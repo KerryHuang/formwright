@@ -171,10 +171,10 @@ public class ProductionReceiptTests : IDisposable
         (await inv.BalanceAsync(await Item(), wh)).Should().Be(7);
         (await CompletedAsync(all)).Should().Be(7);
 
-        // 已出庫到庫存不夠時沖銷報工 → 被「庫存不可為負」擋下、R2 不成立。一般檢查違規照舊 400（複審 R5；設計 T-S19 原寫 409，見交付說明）
+        // 已出庫到庫存不夠時沖銷報工 → 被「庫存不可為負」擋下、R2 不成立：沖銷造成的檢查違規是單據狀態不允許，409（T-S19、修正輪 1 必修 5）
         await inv.TransitionOk(_admin, await inv.AdjustDraftAsync(wh, await Item(), -7), "adjust", "已過帳");
         var negative = await ReverseAsync(a1);
-        negative.StatusCode.Should().Be(HttpStatusCode.BadRequest, await negative.Content.ReadAsStringAsync());
+        negative.StatusCode.Should().Be(HttpStatusCode.Conflict, await negative.Content.ReadAsStringAsync());
         (await negative.Content.ReadAsStringAsync()).Should().Contain("庫存不足");
 
         // W0 本身：非完工工序的報工（不入庫，但報工推進工令會更新 W0）→ 400 入庫倉檢查；完工工序的報工 → 409（經 via 讀到空倉）

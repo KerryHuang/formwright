@@ -26,7 +26,9 @@ public class RecordEffectsBehavior<TReq, TRes>(IEnumerable<IWriteStage> stages, 
         templatePartners.Reset();  // 盤點結果只在這一筆寫入的各階段之間共用
         foreach (var stage in stages.OrderBy(s => s.Order))
             if (await stage.RunAsync(ct) is { } failure)
-                return (TRes)(object)failure;
+                return (TRes)(object)(request is IReversalRequest && stage is Dynamic.CheckService.CheckStage && failure.IsInvalid
+                    ? ServiceResult.Conflict(string.Join("；", failure.Errors.SelectMany(e => e.Value)))
+                    : failure);
         return response;
     }
 }

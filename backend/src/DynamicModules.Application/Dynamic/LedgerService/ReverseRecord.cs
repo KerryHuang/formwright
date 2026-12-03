@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DynamicModules.Application.Dynamic.LedgerService;
 
 /// <summary>沖銷一筆分錄：新增一筆鏡像分錄（設計 §6.3）。Values 只能覆寫說明性欄位。</summary>
-public record ReverseRecordRequest(long Id, Dictionary<string, JsonElement?>? Values) : IRequest<ServiceResult>, IRecordWriteRequest;
+public record ReverseRecordRequest(long Id, Dictionary<string, JsonElement?>? Values) : IRequest<ServiceResult>, IReversalRequest;
 
 public record LedgerLink(long Id, string Title);
 

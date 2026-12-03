@@ -239,11 +239,12 @@ public class InventoryAppTests : IDisposable
         (await cancel.Content.ReadAsStringAsync()).Should().Contain("庫存不足");
         Str(await rig.GetAsync(Id(receipt)), (await rig.F("receipt"))["狀態"]).Should().Be(await rig.Opt("receipt", "狀態", "已過帳"));
 
-        // 系統管理員直接沖銷那筆入庫異動也一樣被檢查擋下
+        // 系統管理員直接沖銷那筆入庫異動也一樣被檢查擋下；沖銷請求造成的檢查違規回 409（s2e T-S19、修正輪 1 必修 5）
         var m = await rig.F("move");
         var inMove = (await rig.MovesAsync()).First(x => Num(x, m["數量（入正出負）"]) == 5m);
         var reverse = await _admin.PostAsJsonAsync($"{Base}/records/{Id(inMove)}/reverse", new { values = new Dictionary<string, object>() });
-        reverse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        reverse.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await reverse.Content.ReadAsStringAsync()).Should().Contain("庫存不足");
         (await rig.BalanceAsync(item, wh)).Should().Be(1m);
     }
 
