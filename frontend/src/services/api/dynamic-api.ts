@@ -359,6 +359,23 @@ export interface ModulePatch {
 /** 模組設定存檔等回應的上限（網路參數，判斷請求掛住）。 */
 export const MODULE_SAVE_TIMEOUT_MS = 30_000;
 
+/** 設計匯出的共用下載：validateStatus 繞過 interceptor，錯誤本文（Blob）在這裡解析；標頭只帶警告筆數。 */
+async function getBlobFile(url: string, fallbackName: string) {
+  const r = await http.get<Blob>(url, { responseType: 'blob', validateStatus: () => true });
+  if (r.status >= 400) {
+    let body: unknown;
+    try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
+    const err = toApiError({ response: { status: r.status, data: body } });
+    handleAuthFailure(err);
+    throw err;
+  }
+  return {
+    blob: r.data,
+    fileName: dispositionFileName(r.headers['content-disposition']) ?? fallbackName,
+    warningCount: Number(r.headers['x-export-warning-count'] ?? 0),
+  };
+}
+
 /** One function per backend endpoint; names are the Task 10 Request names without the `Request` suffix. */
 /** line-options rows (id, label, pickerFields) become picker items (empty values skipped); records/light pages pass through. */
 function toLightPage(page: LightPage | LineOptionPage): LightPage {
@@ -686,21 +703,7 @@ export const dynamicApi = {
   applyAppUpgrade: (key: string, body: UpgradeApplyBody) =>
     http.post<AppInfo & { warnings: string[] }>(`/apps/${encodeURIComponent(key)}/upgrade`, body).then(data),
   /** 下載目前設計（套件更新設計 §10.2 第 1 點）：同 GET apps/{key}/export，存成 .app.json。標頭只帶警告筆數。 */
-  exportApp: async (key: string) => {
-    const r = await http.get<Blob>(`/apps/${encodeURIComponent(key)}/export`, { responseType: 'blob', validateStatus: () => true });
-    if (r.status >= 400) {
-      let body: unknown;
-      try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
-      const err = toApiError({ response: { status: r.status, data: body } });
-      handleAuthFailure(err);
-      throw err;
-    }
-    return {
-      blob: r.data,
-      fileName: dispositionFileName(r.headers['content-disposition']) ?? `${key}.app.json`,
-      warningCount: Number(r.headers['x-export-warning-count'] ?? 0),
-    };
-  },
+  exportApp: (key: string) => getBlobFile(`/apps/${encodeURIComponent(key)}/export`, `${key}.app.json`),
   /** 匯出的完整警告與補值清單（#128）；清單可能很長，所以不放下載回應的標頭。 */
   getAppExportWarnings: (key: string) => http.get<AppExportWarnings>(`/apps/${encodeURIComponent(key)}/export/warnings`).then(data),
   closeApp: (key: string, cascade: boolean) =>
@@ -715,21 +718,7 @@ export const dynamicApi = {
   /** Raw JSON text as the body (the server validates it); Content-Type must stay application/json. */
   importTemplate: (json: string) =>
     http.post<TemplateSummary>('/templates/import', json, { headers: { 'Content-Type': 'application/json' } }).then(data),
-  exportTemplate: async (key: string) => {
-    const r = await http.get<Blob>(`/modules/${key}/export-template`, { responseType: 'blob', validateStatus: () => true });
-    if (r.status >= 400) {
-      let body: unknown;
-      try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
-      const err = toApiError({ response: { status: r.status, data: body } });
-      handleAuthFailure(err);
-      throw err;
-    }
-    return {
-      blob: r.data,
-      fileName: dispositionFileName(r.headers['content-disposition']) ?? `${key}.template.json`,
-      warningCount: Number(r.headers['x-export-warning-count'] ?? 0),
-    };
-  },
+  exportTemplate: (key: string) => getBlobFile(`/modules/${key}/export-template`, `${key}.template.json`),
   getTemplateExportWarnings: (key: string) => http.get<AppExportWarnings>(`/modules/${key}/export-template/warnings`).then(data),
   previewImport: (key: string, file: File) =>
     http.post<ImportPreview>(`/modules/${key}/import`, importForm(file), { params: { commit: false } }).then(data),

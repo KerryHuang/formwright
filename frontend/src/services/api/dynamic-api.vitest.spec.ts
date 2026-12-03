@@ -391,3 +391,21 @@ describe('dynamicApi.light (line-options)', () => {
       .toEqual({ items: [{ key: '1', title: '嵐岳精密' }], total: 1 });
   });
 });
+
+describe('dynamicApi 設計匯出（exportApp／exportTemplate）', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  const respond = (status: number, body: string) => {
+    http.defaults.adapter = async (config) => ({ data: new Blob([body]), status, statusText: '', headers: {}, config });
+  };
+
+  it.each([
+    ['exportApp', 'crm.app.json'],
+    ['exportTemplate', 'crm.template.json'],
+  ] as const)('%s：沒有 Content-Disposition 用預設檔名；錯誤本文解析成 ApiError', async (method, fallback) => {
+    respond(200, '{}');
+    expect(await dynamicApi[method]('crm')).toMatchObject({ fileName: fallback, warningCount: 0 });
+    respond(404, JSON.stringify({ message: '找不到' }));
+    await expect(dynamicApi[method]('crm')).rejects.toMatchObject({ status: 404, message: '找不到' });
+  });
+});
