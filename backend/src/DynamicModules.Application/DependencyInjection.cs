@@ -98,6 +98,11 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.EffectWriter>();
         services.AddScoped<Dynamic.EventService.EffectApplier>();
         services.AddScoped<Dynamic.EventService.CatchUp.CatchUpPlanner>();
+        services.AddScoped<Dynamic.AmendService.AmendRequestContext>();
+        services.AddScoped<Dynamic.AmendService.AmendmentScope>();
+        services.AddScoped<Dynamic.AmendService.AmendmentRecorder>();
+        services.AddScoped<Dynamic.AmendService.AmendmentStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.AmendService.AmendmentStage>());
         services.AddScoped<Dynamic.EventService.EventStage>();
         services.AddScoped<Dynamic.EventService.FactBackstopStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.EventService.FactBackstopStage>());

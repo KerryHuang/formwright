@@ -10,7 +10,11 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord
 public record UpdateRecordRequest(
     long Id, Dictionary<string, JsonElement?> Values, string RowVersion, Dictionary<string, List<DetailRowInput>>? Details = null,
     IReadOnlySet<string>? SystemKeys = null)
-    : IRequest<ServiceResult>, IRecordWriteRequest;
+    : IRequest<ServiceResult>, IRecordWriteRequest
+{
+    /// <summary>進入變更狀態的原因（s2f 設計 §4.2 第 3 條）；其他請求忽略。</summary>
+    public string? AmendReason { get; init; }
+}
 
 /// <summary>明細列：沒有 Id 是新增；有 Id 而 Delete 為 false 是修改（Values 只帶改動的欄位）；有 Id 而 Delete 為 true 是軟刪除。</summary>
 /// <param name="SystemKeys">值由系統填入（單據轉換）的欄位鍵，不受唯讀限制。只供內部使用：JsonIgnore，用戶端送的不會被採用。</param>

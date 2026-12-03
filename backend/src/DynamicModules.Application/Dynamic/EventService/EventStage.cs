@@ -23,7 +23,7 @@ namespace DynamicModules.Application.Dynamic.EventService;
 public class EventStage(
     IWriteJournal journal, IEventRepository events, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time,
     EffectApplier applier, AppService.Integrations.IntegrationGuardStage integrationGuard, RuleFailureNote notes,
-    IPolicyReader policies, AppService.Integrations.TemplatePartnerScan templatePartners) : IWriteStage
+    IPolicyReader policies, AppService.Integrations.TemplatePartnerScan templatePartners, AmendService.AmendmentStage amendmentStage) : IWriteStage
 {
     public const string Loop = "自動動作形成循環";
 
@@ -47,6 +47,8 @@ public class EventStage(
             var merged = JournalView.Merge(slice);
             // 第 0 輪已由入口守衛判定過；之後每輪是事件效果寫入的記錄，同樣過一次整合守衛
             if (round > 0 && await integrationGuard.CheckAsync(merged, ct) is { } guarded) return guarded;
+            // 事件效果造成的進出變更狀態走同一套生命週期（s2f §4.2）；第 0 輪已由 AmendmentStage（Order 6）處理
+            if (round > 0 && await amendmentStage.ProcessAsync(merged, ct) is { } amendFailed) return amendFailed;
             foreach (var entry in merged)
             {
                 if (entry.Silent || entry.AfterDeleted) continue;

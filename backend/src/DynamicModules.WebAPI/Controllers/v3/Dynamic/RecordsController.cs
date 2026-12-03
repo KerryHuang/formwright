@@ -19,7 +19,7 @@ public class RecordsController(IMediator mediator) : ControllerBase
     public record CreateRecordBody(
         Dictionary<string, JsonElement?> Values, string? HostKey = null, Dictionary<string, List<DetailRowInput>>? Details = null);
     public record UpdateRecordBody(
-        Dictionary<string, JsonElement?> Values, string RowVersion, Dictionary<string, List<DetailRowInput>>? Details = null);
+        Dictionary<string, JsonElement?> Values, string RowVersion, Dictionary<string, List<DetailRowInput>>? Details = null, string? AmendReason = null);
 
     [HttpGet("modules/{key}/records/paged")]
     public async Task<IActionResult> Paged(
@@ -67,7 +67,7 @@ public class RecordsController(IMediator mediator) : ControllerBase
 
     [HttpPut("records/{id:long}")]
     public async Task<IActionResult> Update(long id, UpdateRecordBody body) =>
-        (await mediator.Send(new UpdateRecordRequest(id, body.Values, body.RowVersion, body.Details))).ToActionResult(this);
+        (await mediator.Send(new UpdateRecordRequest(id, body.Values, body.RowVersion, body.Details) { AmendReason = body.AmendReason })).ToActionResult(this);
 
     [HttpDelete("records/{id:long}")]
     public async Task<IActionResult> Delete(long id, [FromQuery] string rowVersion) =>

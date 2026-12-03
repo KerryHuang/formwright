@@ -70,5 +70,41 @@
     "en-US": "Notification group \"{0}\" does not exist",
     "th": "ไม่มีกลุ่มแจ้งเตือน \"{0}\"",
     "vi": "Nhóm thông báo \"{0}\" không tồn tại"
+  },
+  "AmendAlreadyOpen": {
+    "zh-TW": "這筆記錄已經在變更中",
+    "en-US": "This record is already being amended",
+    "th": "รายการนี้อยู่ระหว่างการแก้ไขอยู่แล้ว",
+    "vi": "Bản ghi này đang được điều chỉnh"
+  },
+  "AmendNotSupported": {
+    "zh-TW": "這筆記錄已經有「{0}」的連動，連動不支援變更，只能取消重開",
+    "en-US": "This record already has linked records from \"{0}\", which do not support amendment; cancel and reissue instead",
+    "th": "รายการนี้มีรายการที่เชื่อมโยงจาก \"{0}\" แล้ว ซึ่งไม่รองรับการแก้ไข ให้ยกเลิกแล้วออกใหม่แทน",
+    "vi": "Bản ghi này đã có liên kết từ \"{0}\", liên kết không hỗ trợ điều chỉnh; chỉ có thể hủy và lập lại"
+  },
+  "AmendReasonRequired": {
+    "zh-TW": "請填寫變更原因",
+    "en-US": "Please enter a reason for the amendment",
+    "th": "กรุณากรอกเหตุผลการแก้ไข",
+    "vi": "Vui lòng nhập lý do điều chỉnh"
+  },
+  "AmendReasonTooLong": {
+    "zh-TW": "變更原因最多 {0} 字",
+    "en-US": "The amendment reason can be at most {0} characters",
+    "th": "เหตุผลการแก้ไขยาวได้ไม่เกิน {0} ตัวอักษร",
+    "vi": "Lý do điều chỉnh tối đa {0} ký tự"
+  },
+  "AmendEditWithTransition": {
+    "zh-TW": "進入變更時不能同時修改內容，請先進入變更再修改",
+    "en-US": "You cannot change content while entering amendment; enter amendment first, then edit",
+    "th": "ไม่สามารถแก้ไขเนื้อหาพร้อมกับการเข้าสู่การแก้ไขได้ ให้เข้าสู่การแก้ไขก่อนแล้วจึงแก้ไข",
+    "vi": "Không thể sửa nội dung cùng lúc khi vào điều chỉnh; hãy vào điều chỉnh trước rồi mới sửa"
+  },
+  "AmendEventName": {
+    "zh-TW": "{0}",
+    "en-US": "{0}",
+    "th": "{0}",
+    "vi": "{0}"
   }
 }

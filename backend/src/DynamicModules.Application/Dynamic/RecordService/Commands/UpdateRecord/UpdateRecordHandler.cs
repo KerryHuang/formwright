@@ -21,7 +21,7 @@ public class UpdateRecordHandler(
     DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordHistoryWriter history, WorkflowEnforcer workflow,
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
-    LinePickStep linePick)
+    LinePickStep linePick, AmendService.AmendRequestContext amendContext)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -36,6 +36,9 @@ public class UpdateRecordHandler(
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
+        amendContext.Reason = request.AmendReason;
+        // 進入變更狀態的請求只能改狀態（s2f 設計 §4.2 第 4 條），排在事實鎖之前：有事實的單改了內容也回這句，不回事實鎖的 409
+        if (EntersAmendingWithEdits(module, RecordValueProcessor.Parse(record.ValuesJson), request)) return AmendService.AmendMessages.EditWithTransition();
         var frozen = await factLock.IsFrozenAsync(record.Id, ct);
         // 已記帳：表頭只改狀態（含隨狀態變更才必填的欄位，例如取消原因）；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
         IReadOnlySet<string>? withStatus = null;
@@ -100,6 +103,18 @@ public class UpdateRecordHandler(
         return ServiceResult.Success(record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
             with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Edit, ct) });
     }
+
+    /// <summary>目標狀態是另一個變更狀態，且請求同時改了狀態以外的表頭值（與保存值不同）或送了明細列。</summary>
+    private static bool EntersAmendingWithEdits(Module module, IReadOnlyDictionary<string, JsonElement?> saved, UpdateRecordRequest request)
+    {
+        if (module.Workflow is not { } wf || !request.Values.ContainsKey(wf.StatusFieldKey)) return false;
+        var to = wf.StateOf(request.Values);
+        if (to is null || to == wf.StateOf(saved) || !wf.IsAmendingState(to)) return false;
+        if (request.Details?.Values.Any(rows => rows.Count > 0) == true) return true;
+        return request.Values.Any(kv => kv.Key != wf.StatusFieldKey && Raw(kv.Value) != Raw(saved.GetValueOrDefault(kv.Key)));
+    }
+
+    private static string? Raw(JsonElement? v) => v is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } e ? e.GetRawText() : null;
 
     /// <summary>寫入前與寫入後都在簽核鎖定狀態時，回傳鎖定欄位中的公式與彙總；解鎖的那次寫入不保留，照目前公式重算。</summary>
     private async Task<(IReadOnlySet<long>? Keep, bool DetailRows)> KeptComputedAsync(
