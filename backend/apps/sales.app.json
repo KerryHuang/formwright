@@ -1346,7 +1346,31 @@
               },
               "config": {
                 "scale": 3,
-                "required": true
+                "required": true,
+                "toleranceField": "overDeliveryPercent"
+              }
+            },
+            {
+              "code": "overDeliveryPercent",
+              "type": "percent",
+              "label": {
+                "zh-TW": "超交容許 %",
+                "en-US": "Over-delivery tolerance %",
+                "th": "ค่าเผื่อส่งเกิน %",
+                "vi": "Dung sai giao vượt %"
+              },
+              "config": {
+                "scale": 2,
+                "defaultChain": [
+                  {
+                    "ref": "$parent.customer",
+                    "field": "partner/partner.overDeliveryPercent"
+                  },
+                  {
+                    "ref": "item",
+                    "field": "item/item.overDeliveryPercent"
+                  }
+                ]
               }
             },
             {
@@ -1902,6 +1926,19 @@
             "showInList": true,
             "isFilterable": true
           }
+        },
+        {
+          "code": "overDeliveryPercent",
+          "type": "percent",
+          "label": {
+            "zh-TW": "超交容許 %",
+            "en-US": "Over-delivery tolerance %",
+            "th": "ค่าเผื่อส่งเกิน %",
+            "vi": "Dung sai giao vượt %"
+          },
+          "config": {
+            "scale": 2
+          }
         }
       ],
       "permissions": [
@@ -2021,7 +2058,21 @@
           "vi": "Bán hàng"
         }
       },
-      "fields": [],
+      "fields": [
+        {
+          "code": "overDeliveryPercent",
+          "type": "percent",
+          "label": {
+            "zh-TW": "超交容許 %",
+            "en-US": "Over-delivery tolerance %",
+            "th": "ค่าเผื่อส่งเกิน %",
+            "vi": "Dung sai giao vượt %"
+          },
+          "config": {
+            "scale": 2
+          }
+        }
+      ],
       "permissions": [
         {
           "group": "sales",

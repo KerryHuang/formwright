@@ -36,7 +36,8 @@ public record TemplateFieldSummary(string Code, I18nText Label, string Type, boo
 public record AppInstantiation(
     IReadOnlyDictionary<string, long> GroupIds, IReadOnlyDictionary<string, string> ExternalModuleKeys,
     IReadOnlyList<AppFieldAccess> FieldAccess, IReadOnlyList<AppOptionScope> OptionScopes,
-    InstantiationSeeds? Seeds = null, IReadOnlyList<ContributionInput>? Contributions = null);
+    InstantiationSeeds? Seeds = null, IReadOnlyList<ContributionInput>? Contributions = null,
+    IReadOnlyDictionary<string, string>? DetailParents = null);
 
 /// <summary>預先放進對照的符號；鍵的寫法同 <see cref="TemplateIdMap"/>，Modules 的值是（Module.Id, Module.Key）。</summary>
 public record InstantiationSeeds(

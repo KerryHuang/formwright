@@ -941,7 +941,7 @@ public class AppUpgradeMasterTests
         var blocks = rig.Blocks(Partner);
         blocks.Select(b => b.Block).Should().Equal("基本資料", "銷售");
         blocks[0].Fields.Should().Contain("網站:Url:Active");
-        blocks[1].Fields.Should().BeEquivalentTo(["信用等級:Enum:Active", "網站:Url:Active"], "新版移除的欄位只列出、不刪（套件更新設計 Q4）");
+        blocks[1].Fields.Should().BeEquivalentTo(["信用等級:Enum:Active", "超交容許 %:Percent:Active", "網站:Url:Active"], "新版移除的欄位只列出、不刪（套件更新設計 Q4）");
         rig.Db(db => db.Set<App>().Single(a => a.Key == "partner").PackageVersion).Should().Be("1.1.0");
         rig.Db(db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.6.0");
         await rig.AssertIntegrityAsync();
@@ -979,7 +979,7 @@ public class AppUpgradeMasterTests
         var (package, _) = await rig.ExportAsync("sales");
         var contribution = package.GetProperty("contributions").EnumerateArray().Single(c => c.GetProperty("master").GetString() == "partner");
         contribution.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("code").GetString())
-            .Should().BeEquivalentTo(["creditLevel", "website_2"]);
+            .Should().BeEquivalentTo(["creditLevel", "overDeliveryPercent", "website_2"]);
         contribution.GetProperty("fieldAccess").EnumerateArray().Select(a => a.GetProperty("field").GetString())
             .Should().BeEquivalentTo(["partner/partner.creditLevel", "partner/partner.website_2"]);
         (await rig.ExportAsync("sales")).Package.GetRawText().Should().Be(package.GetRawText(), "同一個資料庫匯出結果固定");
@@ -987,7 +987,7 @@ public class AppUpgradeMasterTests
         await ImportAsCopyAndOpenAsync(package, target =>
         {
             target.Blocks(Partner)[1].Fields.Should().BeEquivalentTo(
-                ["信用等級:Enum:Active", deactivateOld ? "網站:Url:Inactive" : "網站:Url:Active"]);
+                ["信用等級:Enum:Active", "超交容許 %:Percent:Active", deactivateOld ? "網站:Url:Inactive" : "網站:Url:Active"]);
             var alias = target.FieldId("sales-copy", "partner/partner.website_2");
             target.Db(db => db.Set<FieldPermission>().Count(p => p.FieldId == alias && p.Access == FieldAccess.Hidden)).Should().Be(1);
         });

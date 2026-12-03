@@ -275,7 +275,8 @@ public sealed class AppUpgrader(
             var overrides = sub.Modules.ToDictionary(m => m.Code,
                 m => new InstantiateModuleInput(m.Code, moduleKeys.GetValueOrDefault(m.Code) ?? m.Key, null));
             var instantiated = await instantiator.InstantiateAsync(AppPackageAdapter.ToTemplate(sub), overrides, new HashSet<string>(), ct,
-                new AppInstantiation(groupIds, external, n.FieldAccess, n.OptionScopes, Seeds(state, masterSeeds), contributions));
+                new AppInstantiation(groupIds, external, n.FieldAccess, n.OptionScopes, Seeds(state, masterSeeds), contributions,
+                    TemplateInstantiator.DetailParentsOf(AppPackageAdapter.ToTemplate(n))));
             if (!instantiated.IsSuccess) return Stop(instantiated);
             var result = (InstantiateTemplateResponse)instantiated.Data!;
             warnings.AddRange(result.Warnings);

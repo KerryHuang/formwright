@@ -110,7 +110,7 @@ public class MesPackageTests
         p.Contributions.Should().NotContain(c => c.Master == "partner");
 
         var salesContribution = sales.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
-        salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum");
+        salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "overDeliveryPercent:Percent");
         salesContribution.FieldAccess!.Select(a => $"{a.Field}:{a.Group}:{a.Access}".ToLowerInvariant())
             .Should().Equal(["partner/partner.creditlevel:viewer:hidden"], "網站是公司公開資訊，不對銷售查詢隱藏（#161）");
         salesContribution.Fields[0].Options.Select(o => o.Code).Should().Equal("a", "b", "c");

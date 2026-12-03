@@ -31,7 +31,7 @@ public class InventoryPackageTests
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((13, "1.0.0"));
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((18, "1.1.0"));
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
@@ -81,7 +81,10 @@ public class InventoryPackageTests
         var purchase = Purchase.Value;
         purchase.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}")
             .Should().Equal("partner/partner:purchase", "contact/contact:purchase", "item/item:purchase", "item/style:purchase");
-        purchase.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "採購" && c.Fields.Count == 0);
+        purchase.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "採購");
+        // 超收容許 %（s2f §8.1）：往來對象與品項各加一個百分比欄位，其餘不加欄位
+        purchase.Contributions.Select(c => $"{c.Module}:{string.Join(",", c.Fields.Select(f => f.Code))}")
+            .Should().Equal("partner:overReceiptPercent", "contact:", "item:overReceiptPercent", "style:");
         purchase.Contributions.Should().OnlyContain(c => c.Permissions.Select(x => x.Group).SequenceEqual(new[] { "buyer", "manager", "viewer" })
             && c.Permissions.All(x => !x.Privileges.Delete && !x.Privileges.Approve));
         foreach (var c in purchase.Contributions)
@@ -191,8 +194,9 @@ public class InventoryPackageTests
     {
         var p = Purchase.Value;
         var po = p.Workflows.Single(w => w.Module == "po");
-        var entry = po.Transitions.Where(t => t.Approval is not null).Should().ContainSingle().Subject;
-        (entry.From, entry.To, entry.Approval!.Required, entry.Approval.NoMatch).Should().Be(("draft", "confirmed", true, "direct"), "小額直接確認");
+        // 草稿確認與變更中再確認（s2f §5）都走同一組金額流程，小額直接確認
+        po.Transitions.Where(t => t.Approval is not null).Select(t => (t.From, t.To, t.Approval!.Required, t.Approval.NoMatch))
+            .Should().Equal(("draft", "confirmed", true, "direct"), ("changing", "confirmed", true, "direct"));
 
         p.ApprovalFlows.Select(f => f.Code).Should().Equal("inv-po-large", "inv-po-medium");
         var large = p.ApprovalFlows[0];
@@ -229,7 +233,8 @@ public class InventoryPackageTests
         var po = Purchase.Value.Workflows.Single(w => w.Module == "po");
         var cancelled = po.States.Single(s => s.Option == "cancelled");
         (cancelled.Editable, cancelled.ReadOnly).Should().Be((true, true));
-        po.States.Where(s => s.Option != "cancelled").Should().OnlyContain(s => s.Editable == null);
+        po.States.Where(s => s.Option is not ("cancelled" or "changing")).Should().OnlyContain(s => s.Editable == null);
+        po.States.Single(s => s.Option == "changing").Editable.Should().BeTrue("變更狀態必須可編輯（s2f §4.1）");
         po.States.Single(s => s.Option == "closed").ReadOnly.Should().BeTrue();
         AppPackageValidator.Validate(Purchase.Value).Errors.Should().BeEmpty();
     }

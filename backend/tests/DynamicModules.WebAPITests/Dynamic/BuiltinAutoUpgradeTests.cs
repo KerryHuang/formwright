@@ -70,7 +70,21 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var status = p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "order")!["blocks"]!.AsArray()
             .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "status")!["options"]!.AsArray();
         status.Remove(status.Single(o => (string?)o!["code"] == "changing"));
+        // s2f（1.6.0）才有的超交容許 %：明細欄位、品項與夥伴貢獻、數量的 toleranceField 一併拿掉
+        foreach (var fields in p.AsObject().SelectMany(Fields).ToList())
+        {
+            foreach (var f in fields.Where(f => (string?)f!["code"] == "overDeliveryPercent").ToList()) fields.Remove(f);
+            foreach (var f in fields) (f!["config"] as JsonObject)?.Remove("toleranceField");
+        }
     }
+
+    private static IEnumerable<JsonArray> Fields(KeyValuePair<string, JsonNode?> property) => property.Value switch
+    {
+        JsonObject o when o["fields"] is JsonArray a => [a, .. o.SelectMany(Fields)],
+        JsonObject o => o.SelectMany(Fields),
+        JsonArray a => a.OfType<JsonObject>().SelectMany(n => Fields(new(property.Key, n))),
+        _ => []
+    };
 
     private static void OldInventory(JsonNode p)
     {

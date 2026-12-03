@@ -61,7 +61,7 @@ public sealed class TemplateInstantiator(
         var excludeErrors = CheckExclude(p, graph, exclude);
         if (excludeErrors.Count > 0) return ServiceResult.Invalid(new Dictionary<string, string[]> { [ExcludeKey] = [.. excludeErrors] });
 
-        var map = new IdMap(p, app?.ExternalModuleKeys);
+        var map = new IdMap(p, app?.ExternalModuleKeys) { DetailParents = app?.DetailParents };
         if (app?.Seeds is { } seeds) map.Seed(seeds);
         var contributions = app?.Contributions ?? [];
         var kept = p.Modules.ToDictionary(m => m.Code, m => m.Blocks.ToDictionary(b => b.Code,
@@ -443,6 +443,17 @@ public sealed class TemplateInstantiator(
     private static ServiceResult Invalid(string key, string message) =>
         ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
 
+    /// <summary>明細模組代號 → 表頭模組代號（明細關聯欄位的 refTarget）。</summary>
+    internal static Dictionary<string, string> DetailParentsOf(TemplatePackage p)
+    {
+        var parents = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var m in p.Modules)
+            if (m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => TemplateGraph.ConfigString(f.Config, "relation") == "detail") is { } link
+                && TemplateGraph.ConfigObject(link.Config, "refTarget") is { } rt && TemplateGraph.ConfigString(rt, "key") is { } key)
+                parents[m.Code] = key;
+        return parents;
+    }
+
     /// <summary>
     /// 升級套用（套件更新設計 §9.1）：既有物件的設定（欄位 config、規則、檢視條件）換成 id 時用同一份對照，不另寫一套代號解析。
     /// seeds 是既有的欄位、選項、模組；blocks 是既有的區塊（「模組代號.區塊代號」→ id）。
@@ -459,6 +470,11 @@ public sealed class TemplateInstantiator(
     /// <summary>範本代號對剛配發的 id；欄位一律用限定名，選項、區塊用「模組代號.代號」（選項代號在模組內唯一）。</summary>
     internal sealed class IdMap(TemplatePackage p, IReadOnlyDictionary<string, string>? externalModules)
     {
+        /// <summary>
+        /// 不在 p 裡的明細模組 → 表頭模組代號（升級只把新模組放進 p，既有明細模組新加的欄位靠這份解析 $parent）。
+        /// </summary>
+        public IReadOnlyDictionary<string, string>? DetailParents { get; init; }
+
         private readonly Dictionary<string, TemplateField> _templateFields = TemplateGraph.AllFields(p);
 
         public Dictionary<string, (long Id, string Key)> Modules { get; } = new();
@@ -577,9 +593,7 @@ public sealed class TemplateInstantiator(
         /// </summary>
         private JsonNode DefaultChain(string m, JsonArray chain)
         {
-            var parent = p.Modules.FirstOrDefault(x => x.Code == m)?.Blocks.SelectMany(b => b.Fields)
-                .FirstOrDefault(f => TemplateGraph.ConfigString(f.Config, "relation") == "detail") is { } link
-                && TemplateGraph.ConfigObject(link.Config, "refTarget") is { } rt ? TemplateGraph.ConfigString(rt, "key") : null;
+            var parent = DetailParentsOf(p).GetValueOrDefault(m) ?? DetailParents?.GetValueOrDefault(m);
             var converted = new JsonArray();
             foreach (var entry in chain)
             {

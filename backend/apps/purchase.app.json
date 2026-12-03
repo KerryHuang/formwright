@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 13,
+  "formatVersion": 18,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -224,6 +224,16 @@
                     "vi": "Đã hủy"
                   },
                   "color": "red"
+                },
+                {
+                  "code": "changing",
+                  "label": {
+                    "zh-TW": "變更中",
+                    "en-US": "Amending",
+                    "th": "กำลังแก้ไข",
+                    "vi": "Đang điều chỉnh"
+                  },
+                  "color": "purple"
                 }
               ]
             },
@@ -518,7 +528,31 @@
               "config": {
                 "scale": 3,
                 "required": true,
-                "showInList": true
+                "showInList": true,
+                "toleranceField": "overReceiptPercent"
+              }
+            },
+            {
+              "code": "overReceiptPercent",
+              "type": "percent",
+              "label": {
+                "zh-TW": "超收容許 %",
+                "en-US": "Over-receipt tolerance %",
+                "th": "ค่าเผื่อรับเกิน %",
+                "vi": "Dung sai nhận vượt %"
+              },
+              "config": {
+                "scale": 2,
+                "defaultChain": [
+                  {
+                    "ref": "$parent.supplier",
+                    "field": "partner/partner.overReceiptPercent"
+                  },
+                  {
+                    "ref": "item",
+                    "field": "item/item.overReceiptPercent"
+                  }
+                ]
               }
             },
             {
@@ -579,6 +613,13 @@
           "readOnly": true,
           "cancelled": true,
           "editable": true
+        },
+        {
+          "option": "changing",
+          "editable": true,
+          "amending": {
+            "reasonRequired": true
+          }
         }
       ],
       "transitions": [
@@ -611,6 +652,33 @@
         },
         {
           "from": "confirmed",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "confirmed",
+          "to": "changing",
+          "groups": [
+            "buyer",
+            "manager"
+          ]
+        },
+        {
+          "from": "changing",
+          "to": "confirmed",
+          "groups": [
+            "buyer",
+            "manager"
+          ],
+          "approval": {
+            "required": true,
+            "noMatch": "direct"
+          }
+        },
+        {
+          "from": "changing",
           "to": "cancelled",
           "groups": [
             "manager"
@@ -904,7 +972,21 @@
           "vi": "Mua hàng"
         }
       },
-      "fields": [],
+      "fields": [
+        {
+          "code": "overReceiptPercent",
+          "type": "percent",
+          "label": {
+            "zh-TW": "超收容許 %",
+            "en-US": "Over-receipt tolerance %",
+            "th": "ค่าเผื่อรับเกิน %",
+            "vi": "Dung sai nhận vượt %"
+          },
+          "config": {
+            "scale": 2
+          }
+        }
+      ],
       "permissions": [
         {
           "group": "buyer",
@@ -1016,7 +1098,21 @@
           "vi": "Mua hàng"
         }
       },
-      "fields": [],
+      "fields": [
+        {
+          "code": "overReceiptPercent",
+          "type": "percent",
+          "label": {
+            "zh-TW": "超收容許 %",
+            "en-US": "Over-receipt tolerance %",
+            "th": "ค่าเผื่อรับเกิน %",
+            "vi": "Dung sai nhận vượt %"
+          },
+          "config": {
+            "scale": 2
+          }
+        }
+      ],
       "permissions": [
         {
           "group": "buyer",
