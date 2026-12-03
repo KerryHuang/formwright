@@ -112,7 +112,7 @@ public class AppTaskToggleTests : IDisposable
         await _rig.OpenOkAsync("tt");
 
         var (package, _) = await _rig.ExportAsync("tt");
-        package.GetProperty("formatVersion").GetInt32().Should().Be(17, "匯出寫目前格式（格式 17：s2e-b2 夥伴觸發事件、逐列條件、$row）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(18, "匯出寫目前格式（格式 18：s2f 變更狀態、事件變更調和、容許比例欄位）");
         ModuleOf(package, "off").GetProperty("tasksEnabled").GetBoolean().Should().BeFalse();
         ModuleOf(package, "on").TryGetProperty("tasksEnabled", out _).Should().BeFalse("開著的模組不寫，既有匯出不變");
     }

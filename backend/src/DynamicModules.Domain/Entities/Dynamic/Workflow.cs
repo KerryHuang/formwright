@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DynamicModules.Domain.Entities.Dynamic;
 
@@ -42,6 +43,13 @@ public class Workflow : AuditableEntity
     /// <summary>記錄目前是否處於鎖定下游的狀態。</summary>
     public bool LocksDownstream(IReadOnlyDictionary<string, JsonElement?> values) => IsLocksDownstreamState(StateOf(values));
 
+    /// <summary>變更狀態（s2f 設計 §4.1）：進入時開變更紀錄、暫時解除事實鎖。null、不在狀態列都不算。</summary>
+    public bool IsAmendingState(long? optionId) => AmendingOf(optionId) is not null;
+
+    /// <summary>變更狀態的設定；不是變更狀態回 null。</summary>
+    public AmendingFlag? AmendingOf(long? optionId) =>
+        optionId is { } id ? States.FirstOrDefault(s => s.OptionId == id)?.Amending : null;
+
     public WorkflowTransition? Find(long from, long to) => Transitions.FirstOrDefault(t => t.From == from && t.To == to);
 
     /// <summary>From → To 是已定義且需簽核的轉移。</summary>
@@ -73,8 +81,62 @@ public class Workflow : AuditableEntity
 /// Editable 是設計者標記的可編輯狀態（退回重送），簽核鎖定的延伸到這裡為止（簽核設計 §9.3）。
 /// Cancelled 是取消類狀態：必須同時唯讀、不能是起始狀態，處於這裡的轉換目標不計已轉量（pb1 設計 D-04、D-07）。
 /// LocksDownstream 是鎖定下游的狀態：必須唯讀、非取消類，且至少有一條有效的重開轉移（s2e 設計 §4.7）。
+/// Amending 不為 null 時是變更狀態（s2f 設計 §4.1）：必須同時可編輯，不能是起始、唯讀、取消類、鎖定下游，也不能用在自動轉移。
 /// </summary>
-public record WorkflowState(long OptionId, bool ReadOnly = false, bool Editable = false, bool Cancelled = false, bool LocksDownstream = false);
+public record WorkflowState(long OptionId, bool ReadOnly = false, bool Editable = false, bool Cancelled = false, bool LocksDownstream = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AmendingFlag? Amending = null);
+
+/// <summary>
+/// 變更狀態的設定（s2f 設計 §4.1、§4.2）：ReasonRequired 為 true 時進入要填變更原因。
+/// JSON 寫成 <c>true</c>（等同不必填）或物件 <c>{ "reasonRequired": bool }</c>；<c>false</c>／null 代表不是變更狀態。
+/// 資料庫、設計器 API、套件三處共用這一份 converter。
+/// </summary>
+[JsonConverter(typeof(AmendingFlagJsonConverter))]
+public sealed record AmendingFlag(bool ReasonRequired = false);
+
+public sealed class AmendingFlagJsonConverter : JsonConverter<AmendingFlag?>
+{
+    public override bool HandleNull => true;
+
+    public override AmendingFlag? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.True: return new AmendingFlag(false);
+            case JsonTokenType.False or JsonTokenType.Null: return null;
+            case JsonTokenType.StartObject:
+                var required = false;
+                while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+                {
+                    if (reader.TokenType != JsonTokenType.PropertyName) throw new JsonException("amending 物件格式不正確");
+                    var name = reader.GetString();
+                    reader.Read();
+                    if (string.Equals(name, "reasonRequired", StringComparison.OrdinalIgnoreCase))
+                        required = reader.TokenType switch
+                        {
+                            JsonTokenType.True => true,
+                            JsonTokenType.False or JsonTokenType.Null => false,
+                            _ => throw new JsonException("amending.reasonRequired 必須是 true 或 false")
+                        };
+                    else throw new JsonException($"amending 不認得的鍵：{name}");
+                }
+                return new AmendingFlag(required);
+            default: throw new JsonException("amending 必須是 true、false 或 { reasonRequired }");
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, AmendingFlag? value, JsonSerializerOptions options)
+    {
+        if (value is null) writer.WriteNullValue();
+        else if (!value.ReasonRequired) writer.WriteBooleanValue(true);
+        else
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("reasonRequired", true);
+            writer.WriteEndObject();
+        }
+    }
+}
 
 /// <summary>
 /// From → To 的轉移；GroupIds 是能推進的群組，空陣列代表有該模組 Edit 權限的人都可以。Approval 不為 null 時是需簽核的設定。

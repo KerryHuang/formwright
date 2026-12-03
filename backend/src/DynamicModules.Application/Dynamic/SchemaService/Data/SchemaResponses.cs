@@ -26,7 +26,8 @@ public record ModuleSchemaResponse(
 /// <summary>狀態機：狀態值是 opt_&lt;id&gt;；Transitions 只列目前使用者能做的轉移（預覽為全部）。前端只用來縮小選項，後端另外強制。</summary>
 public record SchemaWorkflow(string StatusFieldKey, string InitialState, List<SchemaWorkflowState> States, List<SchemaWorkflowTransition> Transitions);
 
-public record SchemaWorkflowState(string Value, bool ReadOnly);
+/// <summary>Amending：變更狀態（s2f §4.1），AmendReasonRequired：進入時要填變更原因。</summary>
+public record SchemaWorkflowState(string Value, bool ReadOnly, bool Amending = false, bool AmendReasonRequired = false);
 
 /// <param name="Approval">這條轉移需要送出簽核（簽核設計 §15；ETag 納入）。</param>
 public record SchemaWorkflowTransition(string From, string To, bool Approval = false);

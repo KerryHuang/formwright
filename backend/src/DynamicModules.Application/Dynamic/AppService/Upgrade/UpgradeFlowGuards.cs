@@ -216,7 +216,7 @@ public sealed class UpgradeFlowGuards(
             return new Workflow
             {
                 ModuleId = module.Id, StatusFieldId = status, InitialOptionId = option($"{code}.{nw.Initial}"),
-                States = nw.States.Select(s => new WorkflowState(option($"{code}.{s.Option}"), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false)).ToList(),
+                States = nw.States.Select(s => new WorkflowState(option($"{code}.{s.Option}"), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false, s.AmendingFlagOf().Flag)).ToList(),
                 Transitions = nw.Transitions.Where(t => !AppFlowInstaller.TransitionSkipped(t, groups.ContainsKey))
                     .Select(t => new WorkflowTransition(option($"{code}.{t.From}"), option($"{code}.{t.To}"), Groups(t.Groups), Approval(t.Approval), Auto(t.Auto))).ToList()
             };
@@ -236,13 +236,14 @@ public sealed class UpgradeFlowGuards(
                 if (nw.States.FirstOrDefault(s => $"state:{code}.{s.Option}" == id) is not { } ns) continue;
                 var oid = option($"{code}.{ns.Option}");
                 var index = cand.States.FindIndex(s => s.OptionId == oid);
-                if (index < 0) cand.States.Add(new WorkflowState(oid, ns.ReadOnly, ns.Editable ?? false, ns.Cancelled ?? false, ns.LocksDownstream ?? false));
+                if (index < 0) cand.States.Add(new WorkflowState(oid, ns.ReadOnly, ns.Editable ?? false, ns.Cancelled ?? false, ns.LocksDownstream ?? false, ns.AmendingFlagOf().Flag));
                 else cand.States[index] = cand.States[index] with
                 {
                     ReadOnly = Applied("readOnly") ? ns.ReadOnly : cand.States[index].ReadOnly,
                     Editable = Applied("editable") ? ns.Editable ?? false : cand.States[index].Editable,
                     Cancelled = Applied("cancelled") ? ns.Cancelled ?? false : cand.States[index].Cancelled,
-                    LocksDownstream = Applied("locksDownstream") ? ns.LocksDownstream ?? false : cand.States[index].LocksDownstream
+                    LocksDownstream = Applied("locksDownstream") ? ns.LocksDownstream ?? false : cand.States[index].LocksDownstream,
+                    Amending = Applied("amending") ? ns.AmendingFlagOf().Flag : cand.States[index].Amending
                 };
                 continue;
             }

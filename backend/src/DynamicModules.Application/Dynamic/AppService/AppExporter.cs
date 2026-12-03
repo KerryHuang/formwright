@@ -612,7 +612,7 @@ public sealed partial class AppExporter(
                 : new AppAutoTransition(lines, r.Match, f, r.Op,
                     r.CompareFieldId is { } c ? new AppAutoCompare(names.Field(c)) : new AppAutoCompare(null, r.CompareValue));
             result.Add(new AppWorkflow(module, status[(module.Length + 1)..], initial,
-                w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null)).ToList(),
+                w.States.Select(s => new AppWorkflowState(Option(s.OptionId)!, s.ReadOnly, s.Editable ? true : null, s.Cancelled ? true : null, s.LocksDownstream ? true : null, AppWorkflowState.AmendingJson(s.Amending))).ToList(),
                 w.Transitions.Select(t => new AppWorkflowTransition(Option(t.From)!, Option(t.To)!, t.GroupIds.Select(groupCode).ToList(),
                     t.Approval is { Required: true } a ? new AppTransitionApproval(true, a.NoMatch == ApprovalNoMatch.Direct ? ApprovalNoMatch.Direct : null) : null,
                     AutoOf(t.Auto))).ToList()));

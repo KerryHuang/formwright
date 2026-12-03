@@ -33,6 +33,30 @@ public sealed class WorkflowSaveValidator(
     }
 
     /// <summary>
+    /// 變更狀態的結構規則（s2f 設計 §4.1）：必須可編輯；不能是起始、唯讀、取消類、鎖定下游；不能用在自動轉移；
+    /// 至少一條從一般狀態（非唯讀、非取消類、非變更狀態）進入、至少一條回到一般狀態。一個狀態機可以有多個變更狀態，各自判斷。
+    /// 設計器存檔與套件驗證（<c>AppPackageValidator.V18</c>）共用這一份，回傳違反的（訊息鍵, 狀態選項 Id）。
+    /// </summary>
+    public static List<(string MessageKey, long OptionId)> AmendingRuleErrors(
+        IReadOnlyList<WorkflowState> states, IReadOnlyList<WorkflowTransition> transitions, long initialOptionId)
+    {
+        var errors = new List<(string, long)>();
+        var byId = states.GroupBy(s => s.OptionId).ToDictionary(g => g.Key, g => g.First());
+        bool Normal(long id) => byId.TryGetValue(id, out var s) && !s.ReadOnly && !s.Cancelled && s.Amending is null;
+        foreach (var s in states.Where(s => s.Amending is not null))
+        {
+            var id = s.OptionId;
+            if (!s.Editable) errors.Add((MessageText.WorkflowAmendingNotEditable, id));
+            if (id == initialOptionId) errors.Add((MessageText.WorkflowAmendingInitial, id));
+            if (s.ReadOnly || s.Cancelled || s.LocksDownstream) errors.Add((MessageText.WorkflowAmendingFlagConflict, id));
+            if (transitions.Any(t => t.Auto is not null && (t.From == id || t.To == id))) errors.Add((MessageText.WorkflowAmendingAuto, id));
+            if (!transitions.Any(t => t.Auto is null && t.To == id && Normal(t.From))) errors.Add((MessageText.WorkflowAmendingNoEntry, id));
+            if (!transitions.Any(t => t.Auto is null && t.From == id && Normal(t.To))) errors.Add((MessageText.WorkflowAmendingNoExit, id));
+        }
+        return errors;
+    }
+
+    /// <summary>
     /// 狀態已有記錄時不能改取消類旗標（pb1 設計 D-05）：未刪除記錄裡，「在現有狀態機是取消類」與「在候選狀態機是取消類」不同的筆數。
     /// 開、關取消類，移除取消類狀態、換狀態欄位、刪掉或新建狀態機都照這個比法；candidate 為 null 代表沒有狀態機。
     /// <paramref name="states"/> 是呼叫端已讀好的「記錄 → 現有狀態」（升級預覽按模組快取），狀態欄位沒換時才用得上；null 時自己讀。
@@ -79,6 +103,8 @@ public sealed class WorkflowSaveValidator(
         if (!stateIds.Contains(input.InitialOptionId)) Err("initialOptionId", WorkflowMessages.InitialNotListed);
         foreach (var (at, key) in CancelledRuleErrors(states.Select(s => (s.ReadOnly, s.Cancelled, s.OptionId == input.InitialOptionId))))
             errors.TryAdd(at, [MessageRef.Of(key)]);
+        foreach (var (key, id) in AmendingRuleErrors(states, transitions, input.InitialOptionId))
+            errors.TryAdd($"states[{id}]", [MessageRef.Of(key, (object?)status?.Options.FirstOrDefault(o => o.Id == id)?.LabelI18n ?? id.ToString())]);
 
         var groupIds = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id).ToHashSet();
         if (transitions.Count > maxTransitions && transitions.Count > oldTransitions)

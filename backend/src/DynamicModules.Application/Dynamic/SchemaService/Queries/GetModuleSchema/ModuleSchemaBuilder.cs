@@ -63,7 +63,7 @@ public class ModuleSchemaBuilder(
         if (module.Workflow is not { } wf || !visibleBlocks.SelectMany(b => b.Fields).Any(f => f.Id == wf.StatusFieldId)) return null;
         var allowed = permitted ?? wf.Transitions.Where(t => t.Auto is null).ToList();   // 自動轉移不能手動執行（s2e §4.9）
         return new SchemaWorkflow(wf.StatusFieldKey, $"opt_{wf.InitialOptionId}",
-            wf.States.Select(s => new SchemaWorkflowState($"opt_{s.OptionId}", s.ReadOnly)).ToList(),
+            wf.States.Select(s => new SchemaWorkflowState($"opt_{s.OptionId}", s.ReadOnly, s.Amending is not null, s.Amending?.ReasonRequired == true)).ToList(),
             allowed.Select(t => new SchemaWorkflowTransition($"opt_{t.From}", $"opt_{t.To}", t.Approval is { Required: true })).ToList());
     }
 

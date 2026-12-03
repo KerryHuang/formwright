@@ -59,7 +59,7 @@ public class AppFormat10PackageTests
     [Fact]
     public void CurrentFormatVersion_Is17_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(17, "格式 17：s2e-b2 夥伴觸發事件、逐列條件、$row");
+        AppPackageData.CurrentFormatVersion.Should().Be(18, "格式 18：s2f 變更狀態、事件變更調和、容許比例欄位");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

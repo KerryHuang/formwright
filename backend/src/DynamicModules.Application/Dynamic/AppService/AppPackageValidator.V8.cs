@@ -293,7 +293,7 @@ public static partial class AppPackageValidator
         var wf = new Workflow
         {
             StatusFieldId = 0, InitialOptionId = ids[w.Initial],
-            States = w.States.Select(s => new WorkflowState(ids[s.Option], s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false)).ToList(),
+            States = w.States.Select(s => new WorkflowState(ids[s.Option], s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false, s.AmendingFlagOf().Flag)).ToList(),
             Transitions = w.Transitions.Select(t => new WorkflowTransition(ids[t.From], ids[t.To], [],
                 t.Approval is { Required: true } a ? new TransitionApproval(true, a.NoMatch ?? ApprovalNoMatch.Block) : null)).ToList()
         };

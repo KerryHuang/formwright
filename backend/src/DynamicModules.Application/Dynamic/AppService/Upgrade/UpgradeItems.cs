@@ -213,7 +213,8 @@ public static class UpgradeItems
             foreach (var s in w.States)
                 Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option),
                         Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null,
-                            LocksDownstream = s.LocksDownstream == true && !dropped.Contains(code[s.Option]) ? true : null }))
+                            LocksDownstream = s.LocksDownstream == true && !dropped.Contains(code[s.Option]) ? true : null,
+                            Amending = AppWorkflowState.AmendingJson(s.AmendingFlagOf().Flag) }))
                     { Parent = workflowId, Refs = RefsOf(w.Module, s.Option) });
             foreach (var t in w.Transitions)
             {

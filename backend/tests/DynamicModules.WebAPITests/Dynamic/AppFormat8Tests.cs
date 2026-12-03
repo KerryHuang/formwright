@@ -551,7 +551,7 @@ public class AppFormat8Tests : IDisposable
     {
         await ImportOpenAsync();
         var (package, _) = await _rig.ExportAsync(AppId);
-        package.GetProperty("formatVersion").GetInt32().Should().Be(17, "匯出寫目前格式（格式 17：s2e-b2 夥伴觸發事件、逐列條件、$row）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(18, "匯出寫目前格式（格式 18：s2f 變更狀態、事件變更調和、容許比例欄位）");
         var flows = package.GetProperty("approvalFlows").EnumerateArray().ToList();
         flows.Select(f => f.GetProperty("code").GetString()).Should().Equal(Large, Mid);
         var large = flows[0];
@@ -781,7 +781,7 @@ public class AppFormat8Tests : IDisposable
     {
         await ImportOpenAsync(Package(formatVersion: 7));
         var (package, _) = await _rig.ExportAsync(AppId);
-        package.GetProperty("formatVersion").GetInt32().Should().Be(17, "匯出寫目前格式（格式 17：s2e-b2 夥伴觸發事件、逐列條件、$row）");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(18, "匯出寫目前格式（格式 18：s2f 變更狀態、事件變更調和、容許比例欄位）");
         if (package.TryGetProperty("approvalFlows", out var flows)) flows.EnumerateArray().Should().BeEmpty();
         JsonNode.Parse(package.GetRawText())!["workflows"]![0]!["transitions"]!.AsArray()
             .Should().OnlyContain(t => t!["approval"] == null);

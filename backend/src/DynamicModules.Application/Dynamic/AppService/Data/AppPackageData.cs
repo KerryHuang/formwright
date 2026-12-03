@@ -35,8 +35,9 @@ public record AppPackageData(
     /// 15：狀態的 locksDownstream、lineTrace 的 linePick／derive、欄位的 traceTotal、整合的 traceTotals、轉換明細的 fulfills（s2e-a），14 以下帶了整份拒絕。
     /// 16：轉移的 auto（自動轉移）、整合 traceTotals[].where（來源適用條件）（s2e-b1），15 以下帶了整份拒絕。
     /// 17：整合事件的夥伴來源、效果的 eachWhere、set[].from 的 $row 與 via、reverse 的 ofRecord、整合事件的 catchUp（s2e-b2），16 以下帶了整份拒絕。
+    /// 18：狀態的 amending（變更狀態）、事件的 amend（變更調和）、欄位的 toleranceField 與 defaultChain（s2f），17 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 17;
+    public const int CurrentFormatVersion = 18;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -119,8 +120,22 @@ public record AppWorkflow(
 }
 
 /// <summary>Editable 是格式 8 的可編輯狀態（簽核設計 §9.3）；沒標時保持 null，匯出格式 7 以前的狀態不多出 editable。
-/// Cancelled 是格式 13 的取消類狀態（pb1 D-04），同樣只有 true 有意義、false 匯出成省略。</summary>
-public record AppWorkflowState(string Option, bool ReadOnly = false, bool? Editable = null, bool? Cancelled = null, bool? LocksDownstream = null);
+/// Cancelled 是格式 13 的取消類狀態（pb1 D-04），同樣只有 true 有意義、false 匯出成省略。
+/// Amending 是格式 18 的變更狀態（s2f §4.1）：<c>true</c> 或 <c>{ "reasonRequired": bool }</c>；保留原始 JSON，形狀錯誤由驗證回報，不在反序列化就丟例外。</summary>
+public record AppWorkflowState(string Option, bool ReadOnly = false, bool? Editable = null, bool? Cancelled = null, bool? LocksDownstream = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Amending = null)
+{
+    /// <summary>解析 <see cref="Amending"/>；形狀不對回 (null, false)。null、false 是「不是變更狀態」（null, true）。</summary>
+    public (AmendingFlag? Flag, bool Valid) AmendingFlagOf()
+    {
+        if (Amending is not { } e || e.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return (null, true);
+        try { return (e.Deserialize<AmendingFlag?>(), true); }
+        catch (JsonException) { return (null, false); }
+    }
+
+    /// <summary>設定轉回套件 JSON（null 時省略）。</summary>
+    public static JsonElement? AmendingJson(AmendingFlag? flag) => flag is null ? null : JsonSerializer.SerializeToElement(flag);
+}
 
 /// <summary>Groups 是 groups[].code；空陣列代表有該模組 Edit 權限的人都可以。Approval 是格式 8 的需簽核設定，不需簽核就省略。</summary>
 public record AppWorkflowTransition(string From, string To, List<string> Groups, AppTransitionApproval? Approval = null, AppAutoTransition? Auto = null)

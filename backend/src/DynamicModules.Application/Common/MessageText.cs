@@ -481,6 +481,14 @@ public static class MessageText
         ApprovalFlowNotPublished = nameof(ApprovalFlowNotPublished),
         // 條件解析的原因（#164）
         ConditionMalformed = nameof(ConditionMalformed),
+        // s2f:begin
+        WorkflowAmendingNotEditable = nameof(WorkflowAmendingNotEditable),
+        WorkflowAmendingInitial = nameof(WorkflowAmendingInitial),
+        WorkflowAmendingFlagConflict = nameof(WorkflowAmendingFlagConflict),
+        WorkflowAmendingAuto = nameof(WorkflowAmendingAuto),
+        WorkflowAmendingNoEntry = nameof(WorkflowAmendingNoEntry),
+        WorkflowAmendingNoExit = nameof(WorkflowAmendingNoExit),
+        // s2f:end
         ConditionTooDeep = nameof(ConditionTooDeep),
         ConditionTooMany = nameof(ConditionTooMany),
         ConditionFieldRefInList = nameof(ConditionFieldRefInList),
@@ -2354,6 +2362,26 @@ public static class MessageText
         [ConditionFieldRefTypeMismatch] = (DynamicModules.Domain.Conditions.ConditionErrors.FieldRefTypeMismatch.Zh, "The fieldRef type does not match field {0}",
             "ชนิดของ fieldRef ไม่ตรงกับฟิลด์ {0}",
             "Kiểu của fieldRef không khớp với trường {0}"),
+        // s2f:begin
+        [WorkflowAmendingNotEditable] = ("變更狀態「{0}」必須同時標成可編輯", "Amending status \"{0}\" must also be marked editable",
+            "สถานะแก้ไข \"{0}\" ต้องทำเครื่องหมายว่าแก้ไขได้ด้วย",
+            "Trạng thái điều chỉnh \"{0}\" cũng phải được đánh dấu là có thể chỉnh sửa"),
+        [WorkflowAmendingInitial] = ("變更狀態「{0}」不能是起始狀態", "Amending status \"{0}\" cannot be the initial status",
+            "สถานะแก้ไข \"{0}\" เป็นสถานะเริ่มต้นไม่ได้",
+            "Trạng thái điều chỉnh \"{0}\" không được là trạng thái ban đầu"),
+        [WorkflowAmendingFlagConflict] = ("變更狀態「{0}」不能是唯讀、取消類或鎖定下游的狀態", "Amending status \"{0}\" cannot be read-only, cancelled-type or lock downstream records",
+            "สถานะแก้ไข \"{0}\" เป็นสถานะอ่านอย่างเดียว ประเภทยกเลิก หรือล็อกเอกสารปลายทางไม่ได้",
+            "Trạng thái điều chỉnh \"{0}\" không được là trạng thái chỉ đọc, loại hủy hoặc khóa chứng từ phía sau"),
+        [WorkflowAmendingAuto] = ("變更狀態「{0}」不能用在自動轉移", "Amending status \"{0}\" cannot be used in an automatic transition",
+            "สถานะแก้ไข \"{0}\" ใช้ในการเปลี่ยนสถานะอัตโนมัติไม่ได้",
+            "Trạng thái điều chỉnh \"{0}\" không được dùng trong chuyển đổi tự động"),
+        [WorkflowAmendingNoEntry] = ("變更狀態「{0}」至少要有一條從一般狀態進入的轉移", "Amending status \"{0}\" needs at least one transition into it from a regular status",
+            "สถานะแก้ไข \"{0}\" ต้องมีการเปลี่ยนสถานะเข้ามาจากสถานะปกติอย่างน้อยหนึ่งรายการ",
+            "Trạng thái điều chỉnh \"{0}\" cần ít nhất một chuyển đổi đi vào từ trạng thái thông thường"),
+        [WorkflowAmendingNoExit] = ("變更狀態「{0}」至少要有一條回到一般狀態的轉移", "Amending status \"{0}\" needs at least one transition back to a regular status",
+            "สถานะแก้ไข \"{0}\" ต้องมีการเปลี่ยนสถานะกลับไปยังสถานะปกติอย่างน้อยหนึ่งรายการ",
+            "Trạng thái điều chỉnh \"{0}\" cần ít nhất một chuyển đổi quay về trạng thái thông thường"),
+        // s2f:end
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

@@ -121,7 +121,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 transitions.Add(new WorkflowTransition(Option(t.From), Option(t.To), mapped, null, auto));
                 approvals.Add(t.Approval);
             }
-            var states = w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false)).ToList();
+            var states = w.States.Select(s => new WorkflowState(Option(s.Option), s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false, s.AmendingFlagOf().Flag)).ToList();
             // 重開轉移因群組都沒對應而略過時，鎖定下游旗標跟著不套用（否則旗標違反規則 1、整包裝不起來），並警告
             foreach (var bad in WorkflowService.StateLockRules.Invalid(WorkflowService.StateLockRules.Shapes(states), WorkflowService.StateLockRules.Pairs(transitions), false))
             {
