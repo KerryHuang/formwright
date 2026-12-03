@@ -253,4 +253,86 @@ public class PartnerUninstallTests : PartnerEventTestKit
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
         Integration(P.FromY).Installed.Should().BeTrue();
     }
+
+    /// <summary>
+    /// fromY 另貢獻兩個指向內建品項主檔的參照欄位（作業上、作業明細上），X 多一個作業明細模組。品項主檔不隨 Y 刪除，
+    /// 經這兩個整合欄位讀主檔的引用只有整合層的卸除規劃看得到（模組層看不到被刪的欄位）。
+    /// </summary>
+    private static string XWithMasterRefs() =>
+        P.Swap(P.Swap(P.Swap(P.XPackage(toZ: false),
+            "\"name\": { \"zh-TW\": \"擁有者（測試）\" } }",
+            "\"name\": { \"zh-TW\": \"擁有者（測試）\" }, \"requires\": { \"masters\": [ { \"id\": \"item\", \"modules\": [\"item\"] } ] } }"),
+            "{ \"module\": \"job\", \"block\": \"main\", \"code\": \"req\",",
+            """
+            { "module": "job", "block": "main", "code": "mat", "type": "reference", "label": { "zh-TW": "材料" },
+              "config": { "refTarget": { "kind": "module", "app": "item", "key": "item" } } },
+            { "module": "job-line", "block": "main", "code": "mat", "type": "reference", "label": { "zh-TW": "明細材料" },
+              "config": { "refTarget": { "kind": "module", "app": "item", "key": "item" } } },
+            { "module": "job", "block": "main", "code": "req",
+            """),
+            $"{{ \"code\": \"job\", \"key\": \"{P.Job}\"",
+            $$"""
+            { "code": "job-line", "key": "{{JobLine}}", "name": { "zh-TW": "作業明細" }, "kind": "standalone", "titleField": "note",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "job", "type": "reference", "label": { "zh-TW": "job" }, "config": { "refTarget": { "kind": "module", "key": "job" }, "relation": "detail" } },
+                { "code": "note", "type": "text", "label": { "zh-TW": "note" }, "config": {} } ] } ] },
+            { "code": "job", "key": "{{P.Job}}"
+            """);
+
+    private const string JobLine = "pe-job-line";
+
+    /// <summary>
+    /// 修正輪 2 必修 4：留存模組（作業）上的使用者事件經整合欄位讀主檔——from.via（via＝作業.材料）、eachWhere（via＝作業明細.明細材料）。
+    /// 卸除整合會刪掉這兩個欄位，事件就壞了：預檢 canDelete=false，DELETE 409，整合保持已安裝。
+    /// </summary>
+    [Theory]
+    [InlineData("via")]
+    [InlineData("eachWhere")]
+    public async Task UserEventReadingThroughIntegrationField_BlocksUninstall(string kind)
+    {
+        await SetupAsync(x: XWithMasterRefs(), withZ: false);
+        var target = await CreateModule(Admin);
+        var text = await AddField(Admin, target, "text");
+        await Activate(Admin, target);
+        var title = (await JsonOf(await Admin.GetAsync($"{Base}/modules/{target}"))).GetProperty("titleFieldId").GetInt64();
+        var itemName = await FieldIdAsync("master-item", "名稱");
+        object effect = kind == "via"
+            ? new
+            {
+                code = "mk", kind = "create", targetModuleKey = target,
+                set = new object[]
+                {
+                    new { to = title, @const = "T" },
+                    new { to = text.Id, from = new { side = "header", fieldId = itemName, viaFieldId = await FieldIdAsync(P.Job, "材料") } }
+                }
+            }
+            : new
+            {
+                code = "mk", kind = "create", targetModuleKey = target, each = JobLine,
+                eachWhere = new[]
+                {
+                    new
+                    {
+                        viaFieldId = await FieldIdAsync(JobLine, "明細材料"), fieldId = await FieldIdAsync("master-item", "品項類型"),
+                        optionIds = new[] { long.Parse((await OptionAsync("master-item", "品項類型", "實物"))[4..]) }
+                    }
+                },
+                set = new object[] { new { to = title, @const = "T" } }
+            };
+        var save = await Admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = new Dictionary<string, string> { ["zh-TW"] = "經整合欄位讀主檔" },
+            sourceModuleKey = P.Job, active = true,
+            definition = new { trigger = new { on = "create" }, effects = new[] { effect } }
+        });
+        save.StatusCode.Should().Be(HttpStatusCode.Created, await save.Content.ReadAsStringAsync());
+
+        await CloseAsync(P.Y);
+        var preview = await DeleteCheckAsync(P.Y);
+        preview.GetProperty("canDelete").GetBoolean().Should().BeFalse(preview.ToString());
+        var res = await DeleteAppAsync(P.Y);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        Integration(P.FromY).Installed.Should().BeTrue();
+        (await FieldsByLabel(Admin, P.Job)).Keys.Should().Contain("材料");
+    }
 }

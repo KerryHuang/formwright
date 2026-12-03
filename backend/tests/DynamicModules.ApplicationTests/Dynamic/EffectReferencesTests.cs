@@ -19,8 +19,9 @@ public class EffectReferencesTests
                     [new EventSet(10, new EventFrom("header", 21, ViaFieldId: 20), null, null, false),
                      new EventSet(11, new EventFrom("line", 0, Row: true), null, null, false)],
                     null, null, null, null,
-                    EachWhere: [new EventEachWhere(30, 31, [1]), new EventEachWhere(null, 32, [2])],
-                    OfRecordFieldId: 40)
+                    EachWhere: [new EventEachWhere(30, 31, [1]), new EventEachWhere(null, 32, [2])]),
+                // ofRecord 只能用在 reverse 效果（EventValidator）
+                new EventEffect("r", "reverse", "dst", null, null, null, "e", "c", null, null, OfRecordFieldId: 40)
             ])
         };
 

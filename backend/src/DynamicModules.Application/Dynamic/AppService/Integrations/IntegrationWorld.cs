@@ -86,6 +86,9 @@ internal sealed class IntegrationWorld
             .SelectMany(fx => fx.EachWhere ?? []).Where(w => w is not null).Select(w => w.Field);
         var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).Concat(traceWhere).Concat(eachWhere).OfType<string>()
             .Select(f => f.IndexOf('/') is > 0 and var slash ? f[..slash] : null).OfType<string>()
+            // 整合的參照欄位也可以直接指向 requires.masters 的主檔模組（§10；套件驗證已放行）
+            .Concat(decl.Fields.Select(f => TemplateService.TemplateGraph.ConfigObject(f.Config, "refTarget") is { } t
+                ? TemplateService.TemplateGraph.ConfigString(t, "app") : null).OfType<string>())
             .Where(id => decl.With.All(w => w.Id != id)).ToHashSet(StringComparer.Ordinal);
         var masters = appList.Where(a => a.Kind == AppKind.Master && masterIds.Contains(a.Key)).ToList();
         if (masters.Count > 0)
