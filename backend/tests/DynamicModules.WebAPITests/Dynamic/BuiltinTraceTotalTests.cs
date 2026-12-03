@@ -74,6 +74,24 @@ public partial class BuiltinTraceTotalTests : IDisposable
         return (order, await _sales.FirstOrderLineAsync(R.Id(created)));
     }
 
+    /// <summary>一張訂單，每個數量一列、都是 <paramref name="item"/>，確認後回傳訂單與各列 Id（依建立順序）。</summary>
+    private async Task<(JsonElement Order, List<long> Lines)> MakeOrderAsync(Setup s, long item, params decimal[] qtys)
+    {
+        var o = await _sales.KeysAsync(R.Order);
+        var ol = await _sales.KeysAsync(R.OrderLine);
+        var created = await R.OkAsync(await _admin.PostAsJsonAsync($"{Base}/modules/{R.Order}/records", new
+        {
+            values = new Dictionary<string, object> { [o["客戶"]] = s.Customer },
+            details = new Dictionary<string, object[]>
+            {
+                [R.OrderLine] = qtys.Select(q => (object)new { values = new Dictionary<string, object> { [ol["品項"]] = item, [ol["數量"]] = q, [ol["單價"]] = 120 } }).ToArray()
+            }
+        }));
+        await _sales.MoveAsync(R.Id(created), R.Order, "狀態", "已確認");
+        var order = await _sales.GetAsync(R.Id(created));
+        return (order, order.GetProperty("details").GetProperty(R.OrderLine).EnumerateArray().Select(Id).OrderBy(x => x).ToList());
+    }
+
     private async Task<decimal?> LineQtyAsync(long order, string fieldLabel)
     {
         var key = (await _sales.KeysAsync(R.OrderLine))[fieldLabel];
@@ -350,23 +368,29 @@ public partial class BuiltinTraceTotalTests : IDisposable
     public async Task CompletedOrder_LocksDownstream_ReopenOnlyManager_ThenCancelShipment()   // T-S11
     {
         var s = await OpenAsync(production: true, inventory: true);
-        // 自製品：確認時自動建出工令（s2e-b2 修正輪 1 必修 9：T-S11 改用自動建出的工令）
-        var (order, line) = await OrderAsync(s with { A100 = await MakeItemAsync(s, opening: 10) }, 10);
+        // 自製品三列（10、1、1）：確認時每列自動建出一張工令（s2e-b2 修正輪 2 必修 3：暫停工令與草稿工令 B、C 都是自動建出的）
+        var make = await MakeItemAsync(s, opening: 12);
+        var (order, lines) = await MakeOrderAsync(s, make, 10, 1, 1);
+        var line = lines[0];
         var orderId = R.Id(order);
         var (other, otherLine) = await OrderAsync(s, 5);   // 草稿工令 C 之後改掛的另一張已確認訂單
         var orderNo = Str(order, (await _sales.KeysAsync(R.Order))["訂單號"])!;
 
-        // 暫停工令：自動建出的工令發放後暫停（暫停原因必填）；草稿工令 B、C 由生管另建、都選這張訂單的列
+        // 暫停工令：第 1 列自動建出的工令發放後暫停（暫停原因必填）；第 2、3 列自動建出的工令留在草稿當 B、C
         var w = await _sales.KeysAsync(R.Workorder);
         var holdWo = await AutoWorkorderAsync(line);
         await ReleaseAsync(holdWo, s);
         var holdReason = (await _sales.FieldsAsync(R.Workorder)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "暫停原因")
             .GetProperty("options")[0].GetProperty("value").GetString()!;
         await WoMoveAsync(await _sales.GetAsync(R.Id(holdWo)), "暫停", new() { [w["暫停原因"]] = holdReason });
-        var draftB = await WorkorderAsync(orderId);
-        var draftC = await WorkorderAsync(orderId);
+        var draftB = await AutoWorkorderAsync(lines[1]);
+        var draftC = await AutoWorkorderAsync(lines[2]);
+        Str(draftB, w["狀態"]).Should().Be(await _sales.OptionAsync(R.Workorder, "狀態", "草稿"));
+        Str(draftC, w["狀態"]).Should().Be(await _sales.OptionAsync(R.Workorder, "狀態", "草稿"));
 
         var shipment = await ShipAsync(s, orderId, line, 10);
+        await ShipAsync(s, orderId, lines[1], 1);
+        await ShipAsync(s, orderId, lines[2], 1);
         (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
         await _sales.MoveAsync(orderId, R.Order, "狀態", "已出貨");
         await _sales.MoveAsync(orderId, R.Order, "狀態", "已完成");
