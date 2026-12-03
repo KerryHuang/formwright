@@ -224,12 +224,6 @@ public sealed class TaskWriter(ICurrentUser user, IBusinessTime time, ITaskRepos
         comment.WithdrawnTime = time.Now;
     }
 
-    public Task EnsureParticipantAsync(TaskItem task, string userId, TaskParticipantReason reason, CancellationToken ct)
-    {
-        AddParticipant(task, userId, reason);
-        return Task.CompletedTask;
-    }
-
     /// <summary>Commit（新任務取得 Id）→ 送出待送的通知 → 再 Commit；送完清空。</summary>
     public async Task FlushAsync(CancellationToken ct)
     {

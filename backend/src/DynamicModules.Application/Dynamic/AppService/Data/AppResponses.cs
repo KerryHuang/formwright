@@ -109,7 +109,6 @@ public static class AppMessages
     public const string AlreadyClosedHint = "積木包已開啟但目前是關閉狀態，請改用重新開啟";
     public const string MasterManaged = "這是共用主檔，由使用它的積木包管理，不能直接開啟、關閉或重新開啟";
     public const string MasterNotAvailable = "masterNotAvailable";
-    public const string MasterInUse = "共用主檔還有積木包在使用，不能刪除";
     public const string UpgradeUpToDate = "已是最新";
     public const string UpgradeNoCandidate = "沒有可用的新版";
     public const string UpgradeDowngrade = "新版的版號比目前的小，不支援降版";

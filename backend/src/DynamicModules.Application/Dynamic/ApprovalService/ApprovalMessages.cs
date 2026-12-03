@@ -12,7 +12,6 @@ public static class ApprovalMessages
     /// <summary>執行期檢查（ApprovalRuntimeCheck）的原因：模組沒有狀態機；同一句三處共用。</summary>
     public const string NoWorkflowReason = "模組沒有狀態流程";
     public const string ShapeInvalid = "流程形狀只能是 sequence 或 graph";
-    public static string WhenInvalid(string reason) => $"條件不正確：{reason}";
     public const string RejectToInvalidState = "退回狀態必須是狀態流程的狀態";
     public const string FallbackSourceInvalid = "備援簽核人只能是指定使用者、群組或主管";
     public const string TargetStateInvalid = "目標狀態必須是狀態流程的狀態，而且不是起始狀態";
