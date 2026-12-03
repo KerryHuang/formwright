@@ -63,13 +63,15 @@ watch(() => [props.modelValue, props.conversion] as const, ([open]) => {
   Object.assign(quantities, defaultQuantities(lines.value ?? []));
 }, { immediate: true });
 
+// 逐列的有效容許比例（s2f §8.3，伺服器算好）；舊伺服器沒給就用轉換設定的
+const lineTolerance = (l: { tolerancePercent?: number }) => l.tolerancePercent ?? props.conversion.tolerancePercent;
+const perLine = computed(() => (lines.value ?? []).some((l) => l.tolerancePercent !== undefined));
 const errors = computed(() => quantityErrors(lines.value ?? [], quantities));
 const errorText = (lineId: number) => {
   const e = errors.value.get(lineId);
-  if (e === 'exceeds' && props.conversion.tolerancePercent > 0) {
-    const max = lines.value!.find((l) => l.lineId === lineId)!.maxQuantity;
-    return t('docflow.convert.error.exceedsTolerance', { max, p: props.conversion.tolerancePercent });
-  }
+  const line = lines.value?.find((l) => l.lineId === lineId);
+  const p = line ? lineTolerance(line) : 0;
+  if (e === 'exceeds' && p > 0) return t('docflow.convert.error.exceedsTolerance', { max: line!.maxQuantity, p });
   if (e) return t(`docflow.convert.error.${e}`);
   const server = serverErrors.value.get(lineId);
   return server ? joinList(server) : undefined;
@@ -180,7 +182,12 @@ async function submit() {
           </thead>
           <tbody>
             <tr v-for="l in lines" :key="l.lineId" :data-testid="`convert-line-${l.lineId}`">
-              <td class="text-left">{{ l.title }}</td>
+              <td class="text-left">
+                {{ l.title }}
+                <div v-if="perLine && lineTolerance(l) > 0" class="text-caption text-muted" :data-testid="`convert-line-tolerance-${l.lineId}`">
+                  {{ t('docflow.convert.lineTolerance', { p: lineTolerance(l) }) }}
+                </div>
+              </td>
               <td class="text-right">{{ l.quantity }}</td>
               <td class="text-right">{{ l.converted }}</td>
               <td class="text-right" :class="{ 'text-negative': l.remaining < 0 }">{{ l.remaining }}</td>
@@ -194,7 +201,7 @@ async function submit() {
             </tr>
           </tbody>
         </q-markup-table>
-        <div v-if="lines.length && conversion.tolerancePercent > 0" class="text-caption q-mt-sm" data-testid="convert-tolerance-hint">
+        <div v-if="lines.length && !perLine && conversion.tolerancePercent > 0" class="text-caption q-mt-sm" data-testid="convert-tolerance-hint">
           {{ t('docflow.convert.toleranceHint', { p: conversion.tolerancePercent }) }}
         </div>
         <div class="text-caption text-muted q-mt-sm">{{ t('docflow.convert.hint') }}</div>

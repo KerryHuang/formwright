@@ -117,6 +117,23 @@ describe('ConvertDialog', () => {
     w.unmount();
   });
 
+  it('perLineTolerance_Shown：伺服器給逐列比例時每列顯示自己的比例，不顯示全域提示（s2f §8.3）', async () => {
+    const { w } = await mountDialog(conversion({
+      tolerancePercent: 0, lines: [{ ...line(1, 100, 0, 105), tolerancePercent: 5 }, { ...line(2, 100, 0, 100), tolerancePercent: 0 }],
+    }));
+    expect(document.body.querySelector('[data-testid="convert-line-tolerance-1"]')!.textContent).toContain('容許 5%');
+    expect(document.body.querySelector('[data-testid="convert-line-tolerance-2"]')).toBeNull();
+    expect(hint()).toBeNull();
+    w.unmount();
+  });
+
+  it('exceeds_UsesLineTolerance：超量訊息帶該列的比例，不看轉換設定', async () => {
+    const { w } = await mountDialog(conversion({ tolerancePercent: 2, lines: [{ ...line(1, 100, 0, 103), tolerancePercent: 3 }] }));
+    await type(1, '104');
+    expect(document.body.textContent).toContain('超過上限 103（含允許超轉 3%）');
+    w.unmount();
+  });
+
   it('without a tolerance there is no extra line and the old wording stays', async () => {
     const { w } = await mountDialog(conversion());
     expect(hint()).toBeNull();

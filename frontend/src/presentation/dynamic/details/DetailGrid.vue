@@ -3,6 +3,7 @@ import { useQuasar } from 'quasar';
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import InlineEditableDataTable from 'src/components/framework/InlineEditableDataTable.vue';
+import { defaultChainPatch } from 'src/domain/dynamic/default-chain';
 import { fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, LightItem, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
@@ -84,6 +85,8 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     }),
     ...(options && allowed && { options: options.filter((o) => allowed.has(o.value)) }),
     error: props.errors.get(r.uid)?.[f.key],
+    // 容許比例空白時退回轉換設定的比例（s2f §8.3，伺服器算好放在 schema）
+    ...(f.toleranceFallbackPercent !== undefined && (r.values[f.key] ?? '') === '' && { hint: t('docflow.tolerance.fallbackHint', { p: f.toleranceFallbackPercent }) }),
   };
 }
 
@@ -124,7 +127,39 @@ function setCell(r: DetailRowState, key: string, value: unknown) {
   emit('edit-cell', r.uid, key);
   const f = fields.value.find((x) => x.key === key);
   if (f?.type === 'reference' && f.reference?.kind === 'module' && f.config.fill?.map.length) void fillRow(r.uid, f, value ?? null);
+  if (f && chainFields.value.some((c) => c.config.defaultChain!.some((l) => !l.parent && l.refFieldId === f.id))) void chainRow(r.uid);
 }
+
+const chainFields = computed(() => fields.value.filter((f) => f.config.defaultChain?.length));
+/**
+ * 帶值鏈預覽（s2f §8.1）：新增列、本列鏈上的參照改了時，依序讀來源記錄取第一個有值的帶入；$parent 從表頭目前值取。
+ * 讀不到的來源（沒權限、已刪）當空值；存檔時由伺服器重算。
+ */
+async function chainRow(uid: string) {
+  await nextTick();   // 新增列剛 emit，等 v-model 回到 props
+  const start = props.modelValue.find((x) => x.uid === uid);
+  if (!start || !chainFields.value.length) return;
+  const cache = new Map<number, Promise<DynamicRecord | undefined>>();
+  const source = (id: unknown) => {
+    const n = Number(id);
+    if (id === null || id === undefined || id === '' || !Number.isFinite(n)) return Promise.resolve(undefined);
+    if (!cache.has(n)) cache.set(n, dynamicApi.getRecord(n).catch(() => undefined));
+    return cache.get(n)!;
+  };
+  const refOf = (refFieldId: number, parent: boolean) => (parent ? props.headerValues : start.values)?.[`f_${refFieldId}`];
+  const candidates = await Promise.all(chainFields.value.map((f) => Promise.all(f.config.defaultChain!.map(
+    async (l) => (await source(refOf(l.refFieldId, l.parent)))?.values[`f_${l.fieldId}`] ?? null))));
+  await nextTick();
+  const row = props.modelValue.find((x) => x.uid === uid);
+  // 讀來源時使用者又改了鏈上的參照：放棄這次結果（下一次 setCell 會再算）
+  if (!row || chainFields.value.some((f) => f.config.defaultChain!.some((l) => !l.parent && !sameValue(row.values[`f_${l.refFieldId}`], start.values[`f_${l.refFieldId}`])))) return;
+  const patch = Object.assign({}, ...chainFields.value.map((f, i) => defaultChainPatch(f.key, candidates[i]!, row.values, row.original))) as Record<string, unknown>;
+  const changed = Object.keys(patch).filter((k) => !sameValue(row.values[k], patch[k]));
+  if (!changed.length) return;
+  const next = afterChange({ ...row, values: { ...row.values, ...patch } }, changed);
+  emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? next : x)));
+}
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Picking (or clearing) the reference copies the picked record's values into the row (a preview; the server recomputes on save). */
 async function fillRow(uid: string, f: SchemaField, value: unknown) {
@@ -142,7 +177,11 @@ async function fillRow(uid: string, f: SchemaField, value: unknown) {
   const after = changed.length ? afterChange(filled, changed) : filled;
   emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? after : x)));
 }
-const addRow = () => emit('update:modelValue', [...props.modelValue, newRowState(props.detail, props.headerValues, props.headerFields)]);
+function addRow() {
+  const row = newRowState(props.detail, props.headerValues, props.headerFields);
+  emit('update:modelValue', [...props.modelValue, row]);
+  if (chainFields.value.length) void chainRow(row.uid);
+}
 const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === undefined
   ? props.modelValue.filter((x) => x.uid !== r.uid)
   : props.modelValue.map((x) => (x.uid === r.uid ? { ...x, deleted: true } : x)));
