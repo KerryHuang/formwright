@@ -5,6 +5,7 @@
 # BACKUP_ROOT 預設 .tmp/local-e2e-backups（啟動前清空），走查備份分頁用；設成空字串＝不設 Backup:Root（走查「未設定」）；
 # 設成唯讀目錄可走查「寫不進去」（故障注入，備份設計 §15）。
 # 前景執行到被停止為止（請用背景執行）；就緒時印 READY。資料庫另放 local-e2e.db，不碰 poc.db。
+# 停止：kill -TERM "$(cat backend/data/local-e2e.pid)"。不要 kill -9／強制停背景工作：清理收不到，後端與前端會殘留占埠。
 set -u
 ROOT="${1:-$(git rev-parse --show-toplevel)}"
 cd "$ROOT" || exit 2
@@ -56,9 +57,12 @@ Demo__LoginEnabled="${DEMO_LOGIN:-true}" dotnet run --no-build --project "$API" 
 BACKEND=$!
 (cd frontend && exec bunx quasar dev >/dev/null 2>&1) &
 FRONTEND=$!
+PIDFILE="$ROOT/backend/data/local-e2e.pid"
+echo $$ >"$PIDFILE"
 
 cleanup() {
   trap - INT TERM HUP EXIT
+  rm -f "$PIDFILE"
   for pid in $BACKEND $FRONTEND; do
     pkill -TERM -P "$pid" 2>/dev/null
     kill -TERM "$pid" 2>/dev/null

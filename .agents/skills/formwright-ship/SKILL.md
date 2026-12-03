@@ -33,7 +33,7 @@ bash scripts/unattended/local-demo.sh <worktree 絕對路徑>
 - 背景跑，等到印出 `READY`。它會用全新 Demo 資料啟動，不碰 `poc.db`；port 5180、9180 被占用時會拒絕啟動，這時不要去停別人的程序，先問。
 - 用 `formwright-demo-verify` skill 在 `http://127.0.0.1:9180` 驗這次的改動與四種寬度。
 - 走查可以跟 CI 同時進行。發現問題就修、重跑相關測試，再推上分支讓 CI 重跑。
-- 驗完停掉這個背景工作。
+- 驗完用 `kill -TERM "$(cat <worktree>/backend/data/local-e2e.pid)"` 停掉，再確認 5180、9180 沒人在聽。不要強制停背景工作或 `kill -9`：腳本的清理收不到，後端與前端會殘留占埠。
 
 ## 2. 外洩掃描
 
