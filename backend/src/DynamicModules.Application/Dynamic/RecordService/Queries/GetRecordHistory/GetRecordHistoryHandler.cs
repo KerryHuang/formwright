@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetRecordHist
 public class GetRecordHistoryHandler(
     IModuleRepository modules, IRecordRepository records, IRecordHistoryRepository histories,
     IPermissionRepository permissions, IDynamicAccessGuard guard, ReferenceResolver resolver, PolicyService.CachedSystemPolicy policy,
-    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, IEventRepository events)
+    RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, IEventRepository events, IRecordAmendmentRepository amendments)
     : IRequestHandler<GetRecordHistoryRequest, ServiceResult>
 {
     private const int DefaultPagesSize = 20;
@@ -70,6 +70,8 @@ public class GetRecordHistoryHandler(
             notes[h.Id] = await events.GetByKeyAsync(key, ct) is { } ev ? ev.NameI18n.Resolve(lc) : key;
         }
 
+        // 變更期間的歷程標「第 N 次變更」（s2f §4.7）
+        var amendmentSeq = await amendments.SeqByIdsAsync(items.Where(h => h.AmendmentId is not null).Select(h => h.AmendmentId!.Value).Distinct().ToList(), ct);
         var result = items.Select(h =>
         {
             var source = sourceOf[h.RecordId];
@@ -85,13 +87,15 @@ public class GetRecordHistoryHandler(
             return new RecordHistoryResponse(h.Id, h.Operation.ToString().ToLowerInvariant(), field?.Key, field?.LabelI18n,
                 Text(h.OldValue, oldRefs), notes.TryGetValue(h.Id, out var note) ? note : Text(h.NewValue, newRefs), h.ChangedUserId,
                 userNames.GetValueOrDefault(h.ChangedUserId, h.ChangedUserId), h.ChangedTime, detail, h.Channel,
-                h.Cause, h.OperationId, h.TriggerRecordId is { } tr ? triggers[tr] : null);
+                h.Cause, h.OperationId, h.TriggerRecordId is { } tr ? triggers[tr] : null)
+            {
+                AmendmentSeq = h.AmendmentId is { } aid && amendmentSeq.TryGetValue(aid, out var seq) ? seq : null
+            };
         }).ToList();
         return ServiceResult.Success(new PagedResponse<RecordHistoryResponse>(result, total, page, size));
     }
 
-    private static JsonElement? Parse(string? raw) =>
-        raw is null ? null : JsonDocument.Parse(raw).RootElement.Clone();
+    private static JsonElement? Parse(string? raw) => HistoryValueText.Parse(raw);
 
     /// <summary>
     /// 參照欄位的舊值、新值依讀者目前的權限解析標題：組成暫時的 Record（Id 用歷程列的 Id、ValuesJson 只放該欄位）
@@ -106,14 +110,11 @@ public class GetRecordHistoryHandler(
         var refRows = items.Where(h => h.FieldId is { } fid && fieldsById.TryGetValue(fid, out var f) && f.Type == FieldType.Reference);
         foreach (var group in refRows.GroupBy(h => sourceOf[h.RecordId]))
         {
-            Record Temp(RecordHistory h, string? raw) => new()
-            {
-                Id = h.Id,
-                ValuesJson = raw is null ? "{}" : $"{{{JsonSerializer.Serialize(fieldsById[h.FieldId!.Value].Key)}:{raw}}}"
-            };
-            foreach (var kv in await resolver.ResolveAsync(group.Key.Module, group.Key.Perms, group.Select(h => Temp(h, h.OldValue)).ToList(), ct))
+            foreach (var kv in await HistoryValueText.ResolveReferencesAsync(resolver, group.Key.Module, group.Key.Perms,
+                         group.Select(h => (h.Id, fieldsById[h.FieldId!.Value], h.OldValue)), ct))
                 oldRefs[kv.Key] = kv.Value;
-            foreach (var kv in await resolver.ResolveAsync(group.Key.Module, group.Key.Perms, group.Select(h => Temp(h, h.NewValue)).ToList(), ct))
+            foreach (var kv in await HistoryValueText.ResolveReferencesAsync(resolver, group.Key.Module, group.Key.Perms,
+                         group.Select(h => (h.Id, fieldsById[h.FieldId!.Value], h.NewValue)), ct))
                 newRefs[kv.Key] = kv.Value;
         }
         return (oldRefs, newRefs);

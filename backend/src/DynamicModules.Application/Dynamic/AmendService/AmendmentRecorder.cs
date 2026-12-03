@@ -60,6 +60,41 @@ public class AmendmentRecorder(
         return null;
     }
 
+    /// <summary>
+    /// 離開變更狀態（再確認或取消，s2f 設計 §4.5）：以進入時的快照比對目前的值算差異，填確認人、時間、目標狀態與是否以取消結束。
+    /// 找不到未結束紀錄 → 409（整筆回滾；不當成「不必調和」放行）。
+    /// </summary>
+    public async Task<ServiceResult?> CloseAsync(Module module, JournalEntry entry, CancellationToken ct)
+    {
+        var wf = module.Workflow!;
+        if (await amendments.GetOpenAsync(entry.RecordId, ct) is not { } open) return AmendMessages.Missing();
+        var after = RecordValueProcessor.Parse(entry.AfterValues);
+        var before = AmendmentSnapshot.Parse(open.SnapshotJson);
+        var current = await SnapshotAsync(module, entry.RecordId, after, ct);
+        var (ignoredHeader, ignoredLines) = await IgnoredKeysAsync(module, ct);
+        var diff = AmendmentDiff.Compute(before, current, ignoredHeader, ignoredLines);
+        var to = wf.StateOf(after);
+        open.ClosedUserId = user.UserId;
+        open.ClosedTime = time.Now;
+        open.ClosedToOptionId = to;
+        open.ClosedByCancel = wf.IsCancelledState(to);
+        open.DiffJson = AmendmentDiffData.Serialize(diff);
+        await uow.CommitAsync(ct);
+        scope.Closed(entry.RecordId, new ClosedAmendment(open, before, diff));
+        return null;
+    }
+
+    /// <summary>差異忽略的鍵：狀態欄位、彙總、履約欄位（由系統或下游改動，不是這次變更的內容）；公式照列。</summary>
+    private async Task<(IReadOnlySet<string> Header, IReadOnlyDictionary<string, IReadOnlySet<string>> Lines)> IgnoredKeysAsync(Module module, CancellationToken ct)
+    {
+        static HashSet<string> Of(Module m) => m.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Id == m.Workflow?.StatusFieldId || f.Type == FieldType.Rollup || f.Config.TraceTotal is not null)
+            .Select(f => f.Key).ToHashSet();
+        var lines = new Dictionary<string, IReadOnlySet<string>>();
+        foreach (var child in await DetailWriter.ReadableDetailModulesAsync(modules, module, ct)) lines[child.Key] = Of(child);
+        return (Of(module), lines);
+    }
+
     /// <summary>表頭值＋各可讀明細模組的未刪除列（依列 Id 遞增）。</summary>
     internal async Task<AmendmentSnapshot> SnapshotAsync(
         Module module, long recordId, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> header, CancellationToken ct)

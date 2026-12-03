@@ -10,7 +10,11 @@ namespace DynamicModules.Application.Dynamic.RecordService.Data;
 public record RecordHistoryResponse(
     long Id, string Operation, string? FieldKey, I18nText? FieldLabel, string? OldText, string? NewText,
     string ChangedUserId, string ChangedUserName, DateTime ChangedTime, HistoryDetailRow? Detail, AuditChannel? Channel = null,
-    string? Cause = null, string? OperationId = null, HistoryTrigger? Trigger = null);
+    string? Cause = null, string? OperationId = null, HistoryTrigger? Trigger = null)
+{
+    /// <summary>這列寫在第幾次變更期間（s2f §4.7）；不在變更期間是 null。</summary>
+    public int? AmendmentSeq { get; init; }
+}
 
 /// <summary>
 /// 歷程列的觸發記錄（s2e 設計 §4.9「歷程 API」）：讀者讀得到（模組 Read＋資料範圍）時帶模組、Id 與標題（標題不可見時空字串）；

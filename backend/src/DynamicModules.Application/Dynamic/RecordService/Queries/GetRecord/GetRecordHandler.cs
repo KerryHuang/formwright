@@ -12,7 +12,8 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 
 public class GetRecordHandler(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     ReferenceResolver resolver, DetailReader details, Dynamic.EventService.EventFactLock factLock, ApprovalService.ApprovalReader approvals,
-    ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp)
+    ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp,
+    IRecordAmendmentRepository amendments, IPermissionRepository permissions)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -51,6 +52,8 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                     granted ? child => grant.ForDetailAsync(module, child, ct) : null, referenceAccess), FrozenByEffects = !AmendService.AmendGate.IsAmending(module.Workflow, RecordValueProcessor.Parse(record.ValuesJson)) && await factLock.IsFrozenAsync(record.Id, ct),
                 Approval = await approvals.SummaryAsync(module, record, ct), ApprovalGrant = granted,
                 ApprovalRollups = rollupsRelaxed,
+                Amendment = await AmendmentOfAsync(record.Id, ct),
+                AmendmentCount = await amendments.CountAsync(record.Id, ct),
                 ApprovalLock = await LockOfAsync(module, record, p, ct),
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null
@@ -66,5 +69,12 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
             .SelectMany(b => b.Fields.Where(f => f.Status == FieldStatus.Active).OrderBy(f => f.Sequence).ThenBy(f => f.Id))
             .Where(f => locked.FieldIds.Contains(f.Id) && p.CanSee(f)).Select(f => f.Key).ToList();
         return new(keys, locked.DetailRowsLocked);
+    }
+
+    private async Task<AmendService.Data.AmendmentSummary?> AmendmentOfAsync(long recordId, CancellationToken ct)
+    {
+        if (await amendments.GetOpenAsync(recordId, ct) is not { } open) return null;
+        var name = (await permissions.ListUsersAsync(ct)).FirstOrDefault(u => u.UserId == open.OpenedUserId)?.DisplayName ?? open.OpenedUserId;
+        return new AmendService.Data.AmendmentSummary(open.Seq, open.Reason, open.OpenedUserId, name, open.OpenedTime);
     }
 }

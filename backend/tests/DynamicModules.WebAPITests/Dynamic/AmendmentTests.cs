@@ -221,6 +221,10 @@ public class AmendmentTests : AmendTestKit
         enter.StatusCode.Should().Be(HttpStatusCode.OK, await enter.Content.ReadAsStringAsync());
         Amendments(id).Should().ContainSingle().Which.Reason.Should().Be("空系統也能變更");
         (await To(confirmed)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var closed = Amendments(id).Single();
+        closed.ClosedTime.Should().NotBeNull();
+        closed.ClosedToOptionId.Should().Be(confirmed);
+        AmendmentDiffData.Parse(closed.DiffJson!).IsEmpty.Should().BeTrue();
     }
 
     // ---- Task 5：變更中豁免事實鎖、歷程 ----
@@ -390,5 +394,206 @@ public class AmendmentTests : AmendTestKit
         rows.Single(h => h.RecordId == doc.Lines[0] && h.FieldId == qtyField && h.Operation == RecordHistoryOperation.Update).AmendmentId.Should().Be(amendmentId);
         var changingValue = $"\"opt_{OptionIdOf("am-doc.changing")}\"";
         rows.Single(h => h.RecordId == doc.Id && h.FieldId == statusField && h.NewValue == changingValue).AmendmentId.Should().BeNull("進入那次的狀態變更不屬於變更內容");
+    }
+
+    // ---- Task 6：再確認、差異、變更紀錄 API ----
+
+    private async Task<JsonElement> AmendmentsApiAsync(long id, HttpClient? as_ = null)
+    {
+        var res = await (as_ ?? Admin).GetAsync($"{Base}/records/{id}/amendments");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    [Fact]
+    public async Task Reconfirm_DiffHasHeaderModifiedAdded_CountOne()   // T-F2 第 3 步
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-20", ("a", 10), ("b", 5));
+        (await EditAsync(doc.Id, new() { ["note"] = "客戶改量" },
+            new LineEdit(doc.Lines[0], new() { ["qty"] = 12, ["due"] = "2030-02-01" }),
+            new LineEdit(null, new() { ["name"] = "L3", ["kind"] = await OptionAsync(A.Line, "kind", "乙"), ["qty"] = 3, ["price"] = 100 })))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await TransitAsync(doc.Id, "已確認");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+        var a = Amendments(doc.Id).Single();
+        a.ClosedTime.Should().NotBeNull();
+        a.ClosedToOptionId.Should().Be(OptionIdOf("am-doc.confirmed"));
+        a.ClosedByCancel.Should().BeFalse();
+        var diff = AmendmentDiffData.Parse(a.DiffJson!);
+        diff.Header.Select(h => h.Key).Should().Equal(await KeyAsync(A.Doc, "note"));
+        var lines = diff.Details[A.Line];
+        lines.Modified.Should().ContainSingle().Which.Fields.Select(f => f.Key)
+            .Should().BeEquivalentTo(await KeyAsync(A.Line, "qty"), await KeyAsync(A.Line, "due"), await KeyAsync(A.Line, "amount"));
+        lines.Added.Should().ContainSingle().Which.Seq.Should().Be(3);
+        lines.Removed.Should().BeEmpty();
+
+        var record = await RecordAsync(doc.Id);
+        record.GetProperty("amendmentCount").GetInt32().Should().Be(1);
+        record.TryGetProperty("amendment", out _).Should().BeFalse("沒有未結束的變更（null 不輸出）");
+
+        var api = (await AmendmentsApiAsync(doc.Id)).EnumerateArray().Single();
+        api.GetProperty("seq").GetInt32().Should().Be(1);
+        api.GetProperty("closedTo").GetString().Should().Be("已確認");
+        var header = api.GetProperty("diff").GetProperty("header").EnumerateArray().Single();
+        header.GetProperty("fieldLabel").GetString().Should().Be("note");
+        header.GetProperty("newText").GetString().Should().Be("客戶改量");
+        api.GetProperty("diff").GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("kind").GetString()).Should().BeEquivalentTo("modified", "added");
+    }
+
+    [Fact]
+    public async Task Reconfirm_WithEditsInSameRequest_DiffIncludesThem()   // Review Focus 1
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-21", ("b", 5));
+        var res = await TransitAsync(doc.Id, "已確認", extra: new() { ["note"] = "同請求改" });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        AmendmentDiffData.Parse(Amendments(doc.Id).Single().DiffJson!).Header.Should().ContainSingle(h => h.Key == $"f_{FieldIdOf("am-doc.note")}");
+    }
+
+    [Fact]
+    public async Task Reconfirm_NoChanges_ClosesWithEmptyDiff()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-22", ("a", 10));
+        (await TransitAsync(doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var a = Amendments(doc.Id).Single();
+        a.ClosedTime.Should().NotBeNull();
+        AmendmentDiffData.Parse(a.DiffJson!).IsEmpty.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SecondAmendment_SeqTwo_SnapshotFromReentry()   // Review Focus 3
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-23", ("b", 5));
+        (await EditAsync(doc.Id, new() { ["note"] = "第一次" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TransitAsync(doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstDiff = Amendments(doc.Id).Single().DiffJson;
+
+        (await EnterAsync(doc.Id, "第二次")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await EditAsync(doc.Id, new() { ["note"] = "第二次改" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TransitAsync(doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var all = Amendments(doc.Id);
+        all.Select(x => x.Seq).Should().Equal(1, 2);
+        all[0].DiffJson.Should().Be(firstDiff);
+        var change = AmendmentDiffData.Parse(all[1].DiffJson!).Header.Single();
+        change.Old!.Value.GetString().Should().Be("第一次");
+        change.New!.Value.GetString().Should().Be("第二次改");
+    }
+
+    [Fact]
+    public async Task Amending_ToCancelled_ClosesAsCancelled()   // Review Focus 4 前半
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-24", ("b", 5));
+        var res = await TransitAsync(doc.Id, "已取消");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var a = Amendments(doc.Id).Single();
+        a.ClosedByCancel.Should().BeTrue();
+        a.ClosedToOptionId.Should().Be(OptionIdOf("am-doc.cancelled"));
+        a.DiffJson.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Amending_MissingAmendmentRow_Reconfirm409_NothingChanges()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-25", ("a", 10));
+        var jobsBefore = Rows(A.Job).Select(r => r.Values.GetRawText()).ToList();
+        Db(db => db.Set<RecordAmendment>().Where(x => x.RecordId == doc.Id).ExecuteDelete());
+        var historyBefore = Db(db => db.Set<RecordHistory>().Count(h => h.RecordId == doc.Id));
+
+        var res = await TransitAsync(doc.Id, "已確認");
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        (await ErrorCodeAsync(res)).Should().Be("AmendmentMissing");
+        (await StatusLabelAsync(doc.Id)).Should().Be("變更中");
+        Rows(A.Job).Select(r => r.Values.GetRawText()).Should().Equal(jobsBefore);
+        Db(db => db.Set<RecordHistory>().Count(h => h.RecordId == doc.Id)).Should().Be(historyBefore);
+    }
+
+    [Theory]
+    [InlineData("confirmed", false)]
+    [InlineData("cancelled", true)]
+    public async Task EventEffectLeavesAmending_ClosesAmendment(string action, bool byCancel)
+    {
+        await SetupAmendAsync(A.Package(withStatusEvent: true, reasonRequired: false));
+        var doc = await AmendingDocAsync("SO-26", ("b", 5));
+        (await EditAsync(doc.Id, null, new LineEdit(doc.Lines[0], new() { ["qty"] = 6 }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var refId = await CreateAsync(A.Ref, new() { ["name"] = "R1", ["doc"] = doc.Id });
+        var res = await UpdateAsync(refId, new() { ["action"] = action }, A.Ref);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var a = Amendments(doc.Id).Single();
+        a.ClosedTime.Should().NotBeNull();
+        a.ClosedToOptionId.Should().Be(OptionIdOf($"am-doc.{action}"));
+        a.ClosedByCancel.Should().Be(byCancel);
+        if (!byCancel) (await EnterAsync(doc.Id, "再改一次")).StatusCode.Should().Be(HttpStatusCode.OK, "舊的紀錄已結束，可再進入變更");
+    }
+
+    [Fact]
+    public async Task Amending_GetRecord_ShowsOpenAmendment()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-27", ("a", 10));
+        var a = (await RecordAsync(doc.Id)).GetProperty("amendment");
+        a.GetProperty("seq").GetInt32().Should().Be(1);
+        a.GetProperty("reason").GetString().Should().Be("客戶改量");
+        a.GetProperty("openedUserName").GetString().Should().NotBeNullOrEmpty();
+        (await RecordAsync(doc.Id)).GetProperty("amendmentCount").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Amendments_PricingHidden_Masked()   // T-F8
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-28", ("b", 5));
+        (await EditAsync(doc.Id, new() { ["note"] = "改價" }, new LineEdit(doc.Lines[0], new() { ["price"] = 120 }))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TransitAsync(doc.Id, "已確認")).StatusCode.Should().Be(HttpStatusCode.OK);
+        Db(db =>
+        {
+            // 所有群組都拿掉這兩個模組的價格權限（sales01 可能同時在多個群組）；admin 是系統管理員不受影響
+            var codes = db.Set<Module>().Where(m => m.Key == A.Doc || m.Key == A.Line).Select(m => m.ProgramCode).ToList();
+            foreach (var row in db.Set<GroupProgramPrivilege>().Where(x => codes.Contains(x.ProgramCode))) row.CanAmt = false;
+            return 0;
+        });
+
+        var api = (await AmendmentsApiAsync(doc.Id, App.AsUser("sales01"))).EnumerateArray().Single().GetProperty("diff");
+        api.GetProperty("header").EnumerateArray().Single().GetProperty("newText").GetString().Should().Be("改價");
+        var fields = api.GetProperty("lines").EnumerateArray().Single().GetProperty("fields").EnumerateArray().ToList();
+        var price = fields.Single(f => f.GetProperty("fieldKey").GetString() == $"f_{FieldIdOf("am-line.price")}");
+        price.GetProperty("masked").GetBoolean().Should().BeTrue();
+        price.TryGetProperty("oldText", out _).Should().BeFalse();
+        price.TryGetProperty("newText", out _).Should().BeFalse();
+
+        // 管理員看得到金額
+        var adminPrice = (await AmendmentsApiAsync(doc.Id)).EnumerateArray().Single().GetProperty("diff").GetProperty("lines").EnumerateArray().Single()
+            .GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("fieldKey").GetString() == $"f_{FieldIdOf("am-line.price")}");
+        adminPrice.GetProperty("masked").GetBoolean().Should().BeFalse();
+        adminPrice.GetProperty("newText").GetString().Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Amendments_UnreadableRecord_404()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-29", ("a", 10));
+        (await App.AsUser(null).GetAsync($"{Base}/records/{doc.Id}/amendments")).StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Unauthorized);
+        (await Admin.GetAsync($"{Base}/records/999999999/amendments")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task History_RowsInAmendment_HaveAmendmentSeq()
+    {
+        await SetupAmendAsync();
+        var doc = await AmendingDocAsync("SO-30", ("a", 10));
+        (await EditAsync(doc.Id, new() { ["note"] = "改" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var history = await JsonOf(await Admin.GetAsync($"{Base}/records/{doc.Id}/history?pagesSize=100"));
+        var items = history.GetProperty("items").EnumerateArray().ToList();
+        var noteKey = await KeyAsync(A.Doc, "note");
+        items.Single(h => h.TryGetProperty("fieldKey", out var k) && k.GetString() == noteKey)
+            .GetProperty("amendmentSeq").GetInt32().Should().Be(1);
     }
 }

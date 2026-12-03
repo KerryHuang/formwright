@@ -65,6 +65,10 @@ public class RecordsController(IMediator mediator) : ControllerBase
         long id, [FromQuery] int currentPage = 1, [FromQuery] int pagesSize = 20, [FromQuery] string? locale = null) =>
         (await mediator.Send(new GetRecordHistoryRequest(id, currentPage, pagesSize, locale))).ToActionResult(this);
 
+    [HttpGet("records/{id:long}/amendments")]
+    public async Task<IActionResult> Amendments(long id, [FromQuery] string? locale = null) =>
+        (await mediator.Send(new DynamicModules.Application.Dynamic.AmendService.Queries.GetRecordAmendments.GetRecordAmendmentsRequest(id, locale))).ToActionResult(this);
+
     [HttpPut("records/{id:long}")]
     public async Task<IActionResult> Update(long id, UpdateRecordBody body) =>
         (await mediator.Send(new UpdateRecordRequest(id, body.Values, body.RowVersion, body.Details) { AmendReason = body.AmendReason })).ToActionResult(this);

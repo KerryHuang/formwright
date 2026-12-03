@@ -35,6 +35,12 @@ public record DynamicRecordResponse(
 
     /// <summary>可補連動而且讀者有權補的整合事件（s2e §4.14）；沒有時是 null。只有單筆讀取會填。</summary>
     public IReadOnlyList<EventService.CatchUp.CatchUpOption>? CatchUp { get; init; }
+
+    /// <summary>目前未結束的變更（s2f §4.7）；沒有時是 null。只有單筆讀取會填。</summary>
+    public AmendService.Data.AmendmentSummary? Amendment { get; init; }
+
+    /// <summary>變更次數（含未結束的那次）。只有單筆讀取會填。</summary>
+    public int AmendmentCount { get; init; }
 }
 
 public static class RecordMapper

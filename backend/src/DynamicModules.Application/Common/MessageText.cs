@@ -500,6 +500,7 @@ public static class MessageText
         AmendReasonTooLong = nameof(AmendReasonTooLong),
         AmendEditWithTransition = nameof(AmendEditWithTransition),
         AmendEventName = nameof(AmendEventName),
+        AmendmentMissing = nameof(AmendmentMissing),
         // s2f:end
         ConditionTooDeep = nameof(ConditionTooDeep),
         ConditionTooMany = nameof(ConditionTooMany),
@@ -2429,6 +2430,9 @@ public static class MessageText
         [AmendEventName] = ("{0}", "{0}",
             "{0}",
             "{0}"),
+        [AmendmentMissing] = ("這筆記錄在變更狀態，卻找不到未結束的變更紀錄，無法確認變更；請聯絡系統管理員", "This record is in an amending status but has no open amendment, so the amendment cannot be confirmed; contact your system administrator",
+            "รายการนี้อยู่ในสถานะแก้ไขแต่ไม่พบบันทึกการแก้ไขที่ยังเปิดอยู่ จึงยืนยันการแก้ไขไม่ได้ กรุณาติดต่อผู้ดูแลระบบ",
+            "Bản ghi này đang ở trạng thái điều chỉnh nhưng không tìm thấy bản ghi điều chỉnh đang mở nên không thể xác nhận; hãy liên hệ quản trị viên hệ thống"),
         // s2f:end
     };
 

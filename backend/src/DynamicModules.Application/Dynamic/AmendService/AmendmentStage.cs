@@ -38,7 +38,8 @@ public class AmendmentStage(IWriteJournal journal, IModuleRepository modules, Am
                 (false, true) => await recorder.OpenAsync(module, entry, reason, ct),
                 // 從一個變更狀態直接轉到另一個：一筆單同時只能有一筆未結束變更（設計 §4.2 第 1 條），整筆回滾
                 (true, true) when wf.StateOf(before) != wf.StateOf(after) => AmendMessages.AlreadyOpen(),
-                _ => null,   // 離開變更狀態：Task 6 接 CloseAsync
+                (true, false) => await recorder.CloseAsync(module, entry, ct),
+                _ => null,
             };
             if (failure is not null) return failure;
         }

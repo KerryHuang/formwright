@@ -21,6 +21,9 @@ public static class AmendMessages
     public static ServiceResult ReasonTooLong(string statusKey) =>
         ServiceResult.Invalid(statusKey, MessageRef.Of(MessageText.AmendReasonTooLong, RecordAmendment.MaxReasonLength), MessageText.AmendReasonTooLong);
 
+    public static ServiceResult Missing() =>
+        ServiceResult.Conflict(MessageRef.Of(MessageText.AmendmentMissing), MessageText.AmendmentMissing);
+
     public static ServiceResult EditWithTransition() =>
         ServiceResult.Invalid(RecordService.RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.AmendEditWithTransition),
             MessageText.AmendEditWithTransition);
