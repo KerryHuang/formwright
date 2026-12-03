@@ -4,7 +4,9 @@ using DynamicModules.Application.Dynamic.AmendService.Queries.GetRecordAmendment
 using DynamicModules.Application.Dynamic.DemoService.Scenarios;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
@@ -64,5 +66,50 @@ public class OrderAmendScenarioTests(DemoGeneratedFixture fx)
         Pct(partners.Single(p => DemoGeneratedFixture.Text(p, name) == MasterScenario.ToleranceSupplier), receipt).Should().Be(MasterScenario.ToleranceSupplierOverReceipt);
         partners.Count(p => Pct(p, over) is not null).Should().Be(1, "其他客戶留空，退回品項或轉換設定");
 
+        var items = await fx.Records("master-item");
+        var no = await fx.Key("master-item", "品號");
+        var itemOver = await fx.Key("master-item", "超交容許 %");
+        var bearing = items.Single(i => DemoGeneratedFixture.Text(i, no) == MasterScenario.ToleranceItemNo);
+        Pct(bearing, itemOver).Should().Be(MasterScenario.ToleranceItemOverDelivery);
+        bearing.ModifiedUserId.Should().Be("manager01", "銷售主管補設");
+        items.Count(i => Pct(i, itemOver) is not null).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PoAmended_ThroughApproval()
+    {
+        fx.Generated();
+        var amended = new List<RecordAmendmentResponse>();
+        foreach (var po in await fx.Records(PurchaseScenario.PoModule))
+            amended.AddRange((await Amendments(po.Id)).Where(a => a.Reason == PurchaseScenario.PoAmendReason));
+        var a = amended.Should().ContainSingle().Subject;
+        a.ClosedTime.Should().NotBeNull();
+        a.ClosedByCancel.Should().BeFalse();
+        a.ClosedUserId.Should().Be("ops01", "金額達門檻，再確認走原簽核由主管核准");
+        a.Diff!.Header.Select(f => f.FieldLabel).Should().Contain("預定交期");
+    }
+
+    [Fact]
+    public void ReleasedWorkorder_PlannerNotified()
+    {
+        fx.Generated();
+        var lines = fx.Host.Db.Context.Set<Notification>().AsNoTracking()
+            .Where(n => n.UserId == "planner01" && n.Kind == NotificationKinds.IntegrationAmendNotice).AsEnumerable()
+            .SelectMany(n => JsonDocument.Parse(n.DataJson!).RootElement.GetProperty("lines").EnumerateArray().Select(x => x.GetString()!))
+            .ToList();
+        lines.Should().Contain(l => l.Contains("已發放"), "發放後才改量，工令不自動調整、改通知生管");
+    }
+
+    [Fact]
+    public async Task SupplierToleranceShowcasePo_LinePctFromSupplier()
+    {
+        fx.Generated();
+        var remark = await fx.Key(PurchaseScenario.PoModule, "備註");
+        var po = (await fx.Records(PurchaseScenario.PoModule)).Should()
+            .ContainSingle(p => (DemoGeneratedFixture.Text(p, remark) ?? "").StartsWith(ShipmentScenario.SupplierToleranceRemark)).Subject;
+        var full = (DynamicRecordResponse)(await fx.Host.Send(new GetRecordRequest(po.Id))).Data!;
+        var pct = await fx.Key("pur-po-line", "超收容許 %");
+        full.Details!["pur-po-line"].Should().ContainSingle().Which.Values[pct]!.Value.GetDecimal()
+            .Should().Be(MasterScenario.ToleranceSupplierOverReceipt, "供應商的 3% 優先於轉換設定的 5%");
     }
 }

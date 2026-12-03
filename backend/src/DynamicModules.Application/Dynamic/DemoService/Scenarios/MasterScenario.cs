@@ -33,8 +33,8 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     public const string ShortageItemNo = "A-200";
 
     /// <summary>容許比例示範（s2f §8）：示範客戶超交、精工材料超收（不用昌盛鋼鐵：出貨劇本的超收示範採購單要看轉換設定的 5%）。</summary>
-    public const decimal ShowcaseOverDelivery = 5m, ToleranceSupplierOverReceipt = 3m;
-    public const string ToleranceSupplier = "精工材料";
+    public const decimal ShowcaseOverDelivery = 5m, ToleranceItemOverDelivery = 10m, ToleranceSupplierOverReceipt = 3m;
+    public const string ToleranceItemNo = "BS-02", ToleranceSupplier = "精工材料";
 
     public string Key => "master";
     public int Seed => 20261110;
@@ -241,7 +241,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
 
     /// <summary>
     /// 超交容許 %（s2f §8）：是銷售貢獻的欄位，建立者（常是採購、庫存人員）沒有寫入權，改由銷售主管在第一張訂單前補設：
-    /// 示範客戶 5%，其他留空（退回品項或轉換設定）。時間固定，不多抽亂數。
+    /// 示範客戶 5%、軸承座（BS-02）10%，其他留空（退回品項或轉換設定）。時間固定，不多抽亂數。
     /// </summary>
     private static void PlanTolerances(DemoPlan plan, IEnumerable<DemoRecord> partners)
     {
@@ -249,6 +249,10 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         if (partners.FirstOrDefault(p => (string?)p.Facts["name"] == ShowcaseCompany) is { } showcase)
             plan.Update(showcase, at, "manager01", $"往來對象 {ShowcaseCompany} 設定超交容許 %", (ctx, r) =>
                 new UpdateRecordRequest(r.Id, ctx.Sales!.Values(PartnerSymbol, ("overDeliveryPercent", ShowcaseOverDelivery)), r.RowVersion));
+        // 品項是本劇本建的：在 plan.Created，不在 plan.Records（那只有前面劇本的記錄）
+        if (plan.Created.FirstOrDefault(i => i.ModuleCode == ItemModule && (string?)i.Facts["no"] == ToleranceItemNo) is { } item)
+            plan.Update(item, at.AddMinutes(1), "manager01", $"品項 {ToleranceItemNo} 設定超交容許 %", (ctx, r) =>
+                new UpdateRecordRequest(r.Id, ctx.Sales!.Values(ItemSymbol, ("overDeliveryPercent", ToleranceItemOverDelivery)), r.RowVersion));
     }
 
     /// <summary>

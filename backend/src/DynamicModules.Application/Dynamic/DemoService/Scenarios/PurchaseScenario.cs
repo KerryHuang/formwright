@@ -3,6 +3,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.ValueObjects;
 
@@ -94,6 +95,7 @@ public sealed class PurchaseScenario : IDemoScenario
         // ---- 流程圖格式的範例流程（停用，只給設計頁與試算示範）----
         plan.Run(plan.At(today.AddDays(-85)), Admin, "採購 流程圖範例流程 建立並發布", CreateGraphExample);
 
+        DemoRecord? amendPo = null;
         for (var i = 0; i < Pos.Length; i++)
         {
             var spec = Pos[i];
@@ -154,8 +156,32 @@ public sealed class PurchaseScenario : IDemoScenario
                 }
             }
             if (spec.End != "pending") po.Facts[ReadyAtFact] = at;
+            if (i == AmendPoIndex) amendPo = po;
         }
         PlanGraph(plan, suppliers[0]); // 放最後：不改動上面 9 張的隨機時間
+        if (amendPo is not null) PlanPoAmend(plan, amendPo);
+    }
+
+    /// <summary>變更走原簽核示範的採購單（第 5 張：已確認、主管核准過、沒有到貨）。</summary>
+    private const int AmendPoIndex = 4;
+    public const string PoAmendReason = "供應商延後出貨";
+
+    /// <summary>
+    /// 採購單變更（s2f §5）：採購進入變更、延後預定交期，再確認要送簽、採購主管同意後回到已確認（走原本的簽核流程）。
+    /// 時刻固定（3 天前），不動亂數序列。
+    /// </summary>
+    private static void PlanPoAmend(DemoPlan plan, DemoRecord po)
+    {
+        var label = $"採購單第 {AmendPoIndex + 1} 張";
+        var at = plan.Today.AddDays(-3).ToDateTime(new TimeOnly(9, 0));
+        plan.Refresh(po, at, Buyer, $"{label} 變更前重讀");
+        plan.Update(po, at.AddMinutes(1), Buyer, $"{label} 進入變更", (ctx, r) =>
+            new UpdateRecordRequest(r.Id, ctx.Purchase!.Values("po", ("status", ctx.Purchase.Opt("po", "changing"))), r.RowVersion) { AmendReason = PoAmendReason });
+        plan.Update(po, at.AddMinutes(2), Buyer, $"{label} 延後預定交期", (ctx, r) =>
+            new UpdateRecordRequest(r.Id, ctx.Purchase!.Values("po", ("expectedDate", Iso(plan.Today.AddDays(10)))), r.RowVersion));
+        plan.Run(at.AddMinutes(3), Buyer, $"{label} 變更後送簽", (ctx, ct) => DemoApprovalSteps.Submit(ctx, po,
+            ctx.Purchase!.Ids.OptionIds["po.confirmed"], "交期延後，請核准", ct));
+        plan.Run(at.AddHours(1), Manager, $"{label} {Manager} 同意變更", (ctx, ct) => DemoApprovalSteps.Approve(ctx, po, "同意", ct));
     }
 
     /// <summary>昨天上午啟用範例流程後依固定時刻送簽：其他情境的送簽都在前天以前，不會被這條流程攔到。</summary>

@@ -172,6 +172,37 @@ public sealed class MesProductionScenario : IDemoScenario
                     ? ctx.Values("workorder", ("status", ctx.Opt("workorder", "done")), ("shortClose", true))
                     : ctx.Values("workorder", ("status", ctx.Opt("workorder", "done"))), r.RowVersion));
         }
+        PlanAmendRelease(plan, processes, receiptWarehouse);
+    }
+
+    /// <summary>
+    /// 訂單變更通知生管（s2f §6.3）：訂單劇本「變更兩次」那張第一個有自動工令的列，生管在兩次變更之間接手它的草稿工令並發放，列位置記回訂單的 releaseRow；
+    /// 第 2 次變更加量再確認時工令已發放、不自動改，列入通知。時刻固定（2 天前 14 點），不動亂數序列。
+    /// </summary>
+    private static void PlanAmendRelease(DemoPlan plan, List<DemoRecord> processes, DemoRecord? receiptWarehouse)
+    {
+        if (plan.Records.GetValueOrDefault("order", []).FirstOrDefault(o => o.Facts.ContainsKey("amendRelease")) is not { } order) return;
+        var at = plan.Today.AddDays(-2).ToDateTime(new TimeOnly(14, 0));
+        var start = plan.Today.AddDays(2);
+        const int opCount = 4;
+        var wo = plan.Adopt("prod-workorder", at, Planner, "變更示範訂單的工令 接手", async (ctx, ct) =>
+        {
+            var lines = order.DetailRows[ctx.Sales!.Ids.ModuleKeys["order-line"]].Select(d => d.Id).ToList();
+            DynamicRecordResponse? found = null;
+            for (var k = 0; k < lines.Count && found is null; k++)
+                if (await AutoWorkorderAsync(ctx, lines[k], ct) is { } wo) (found, order.Facts["releaseRow"]) = (wo, k);
+            if (found is null) return ServiceResult.Conflict(MessageRef.Literal($"訂單 {order.Id} 沒有自動建出的工令"));
+            var values = ctx.Values("workorder", ("plannedStart", Iso(start)), ("priority", ctx.Opt("workorder", "normal")), ("finalSeq", opCount));
+            var ops = Enumerable.Range(0, opCount).Select(k => new DetailRowInput(null, ctx.Values("wo-op",
+                ("process", processes[Route[k]].Id), ("workstation", Stations[k]), ("plannedHours", 2m + k),
+                ("plannedStart", Iso(start.AddDays(k * 2))), ("plannedEnd", Iso(start.AddDays(k * 2 + 1)))), null)).ToList();
+            return await ctx.Sender.Send(new UpdateRecordRequest(found.Id, values, found.RowVersion, new() { [ctx.Ids.ModuleKeys["wo-op"]] = ops }), ct);
+        });
+        wo.Facts["order"] = order;
+        wo.Facts["amendNotice"] = true;
+        plan.Update(wo, at.AddMinutes(10), Planner, "變更示範訂單的工令 發放", receiptWarehouse is null ? Status("released")
+            : (ctx, r) => new UpdateRecordRequest(r.Id, ctx.Values("workorder",
+                ("status", ctx.Opt("workorder", "released")), ("receiptWarehouse", receiptWarehouse.Id)), r.RowVersion));
     }
 
     /// <summary>訂單確認時由事件建出、來源訂單明細指向 line 的工令（未刪除）；找不到回 null。</summary>

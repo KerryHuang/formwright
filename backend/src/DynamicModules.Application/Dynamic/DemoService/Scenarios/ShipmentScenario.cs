@@ -160,13 +160,13 @@ public sealed class ShipmentScenario : IDemoScenario
 
         // 採購單轉進貨用：一張已確認（小額，送出即確認）、一張草稿
         var supplier = MasterScenario.ForApp(plan, DemoCatalog.PurchaseAppId).First(p => (string?)p.Facts["role"] == "supplier");
-        (DemoRecord Po, DateTime At) PurchaseOrder(int daysAgo, string label, (string Item, int Qty)[] lines, string? remark = null)
+        (DemoRecord Po, DateTime At) PurchaseOrder(int daysAgo, string label, (string Item, int Qty)[] lines, string? remark = null, DemoRecord? from = null)
         {
             var date = today.AddDays(-daysAgo);
             var at = plan.At(date);
             var po = plan.Create("shipment-po", at, Buyer, $"{label} 建立", ctx =>
             {
-                var values = ctx.Purchase!.Values("po", ("supplier", supplier.Id), ("orderDate", Iso(date)),
+                var values = ctx.Purchase!.Values("po", ("supplier", (from ?? supplier).Id), ("orderDate", Iso(date)),
                     ("expectedDate", Iso(date.AddDays(14))), ("status", ctx.Purchase.Opt("po", "draft")));
                 if (remark is not null) values[ctx.Purchase.Key("po.remark")] = System.Text.Json.JsonSerializer.SerializeToElement(remark);
                 return new CreateRecordRequest(ctx.Purchase.Ids.ModuleKeys["po"], values, Details: new()
@@ -189,7 +189,18 @@ public sealed class ShipmentScenario : IDemoScenario
         var (over, overAt) = PurchaseOrder(2, "超收示範採購單", [("CS-002", 100)], "超收示範：訂 100，採購單轉進貨單允許超轉 5%，最多可收 105");
         plan.Run(After(overAt, 0), Buyer, "超收示範採購單 送出", (ctx, ct) =>
             DemoApprovalSteps.Submit(ctx, over, ctx.Purchase!.Ids.OptionIds["po.confirmed"], null, ct));
+
+        // 供應商比例優先（s2f §8）：精工材料設了超收容許 3%，明細帶入 3%、優先於轉換設定的 5%，走查轉 103 成功、104 被擋
+        if (MasterScenario.ForApp(plan, DemoCatalog.PurchaseAppId).FirstOrDefault(p => (string?)p.Facts["name"] == MasterScenario.ToleranceSupplier) is { } preferred)
+        {
+            var (byPartner, byPartnerAt) = PurchaseOrder(2, "供應商超收示範採購單", [("CS-002", 100)],
+                $"{SupplierToleranceRemark}：訂 100，{MasterScenario.ToleranceSupplier}設超收容許 3%、優先於轉換設定的 5%，最多可收 103", preferred);
+            plan.Run(After(byPartnerAt, 0), Buyer, "供應商超收示範採購單 送出", (ctx, ct) =>
+                DemoApprovalSteps.Submit(ctx, byPartner, ctx.Purchase!.Ids.OptionIds["po.confirmed"], null, ct));
+        }
     }
+
+    public const string SupplierToleranceRemark = "供應商超收示範";
 
     /// <summary>同設計器：讀出轉換現值、只改允許超轉比例、整份存回。</summary>
     private static async Task<ServiceResult> SetTolerance(DemoContext ctx, string key, decimal percent, CancellationToken ct)

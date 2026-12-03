@@ -150,21 +150,29 @@ public sealed class OrderScenario : IDemoScenario
     }
 
     /// <summary>
-    /// 訂單變更（s2f）：最後兩張已確認的訂單。前一張變更兩次（第 1 次延交期、第 2 次第一列加 2），後一張停在變更中、原因「客戶追加一項」、
-    /// 多一列自製品（未再確認）。時間固定在今天前 2、1 天，不多抽亂數（其他劇本的亂數序列不變）。
+    /// 訂單變更（s2f）：最後一張已確認的訂單停在變更中、原因「客戶追加一項」、多一列自製品（未再確認）；在它之前最後一張有自製成品列（pickRows）的已確認訂單變更兩次
+    /// （第 1 次延交期、第 2 次自製品列加 2，那列的工令已由 MES 劇本發放 → 通知生管；沒有這樣的單時取倒數第二張），
+    /// 時間固定在今天前 2、1 天，不多抽亂數（其他劇本的亂數序列不變）。
     /// </summary>
     private static void PlanAmendments(DemoPlan plan, DemoRecord[] orders, string[] statuses)
     {
         var confirmed = Enumerable.Range(0, Count).Where(i => statuses[i] == "confirmed").ToList();
         if (confirmed.Count < 2) return;
-        var (twice, open) = (orders[confirmed[^2]], orders[confirmed[^1]]);
+        // 變更兩次的單要有自製成品列：生產開著時那列確認時建了工令，MES 劇本才能發放它、示範再確認時通知生管
+        var twiceAt = confirmed.SkipLast(1).LastOrDefault(i => orders[i].Facts.GetValueOrDefault("pickRows") is List<(int Row, string ItemNo, int Qty)> { Count: > 0 },
+            confirmed[^2]);
+        var (twice, open) = (orders[twiceAt], orders[confirmed[^1]]);
         // 業務的訂單範圍是「本人」（pb2 D-19）：由建立者自己變更
         string CreatorOf(int i) => i % 2 == 0 ? "sales01" : "sales02";
-        var (twiceBy, openBy) = (CreatorOf(confirmed[^2]), CreatorOf(confirmed[^1]));
+        var (twiceBy, openBy) = (CreatorOf(twiceAt), CreatorOf(confirmed[^1]));
         twice.Facts["amendments"] = 2;
+        // 第 2 次加量的列：生產開著時，MES 劇本在兩次變更之間發放這張單第一個有自動工令的列，執行時把列位置記在 releaseRow；
+        // 再確認時工令已發放、不自動改，通知生管。生產沒開時沒有這個事實，加在第一列
+        twice.Facts["amendRelease"] = true;
+        int Row(DemoRecord r) => r.Facts.GetValueOrDefault("releaseRow") as int? ?? 0;
         open.Facts["amending"] = AmendOpenReason;
         var day = plan.Today.AddDays(-2).ToDateTime(new TimeOnly(10, 0));
-        var label = $"訂單第 {confirmed[^2] + 1} 張";
+        var label = $"訂單第 {twiceAt + 1} 張";
         plan.Refresh(twice, day, Manager, $"{label} 變更前重讀");
         plan.Update(twice, day.AddMinutes(1), twiceBy, $"{label} 第 1 次變更", Enter("客戶要求延後交期"));
         plan.Update(twice, day.AddMinutes(2), twiceBy, $"{label} 延交期", (ctx, r) =>
@@ -173,13 +181,14 @@ public sealed class OrderScenario : IDemoScenario
         var next = day.AddDays(1);
         plan.Refresh(twice, next, Manager, $"{label} 第 2 次變更前重讀");
         plan.Update(twice, next.AddMinutes(1), twiceBy, $"{label} 第 2 次變更", Enter("客戶追加數量"));
-        plan.Update(twice, next.AddMinutes(2), twiceBy, $"{label} 第一列加 2", (ctx, r) =>
+        plan.Update(twice, next.AddMinutes(2), twiceBy, $"{label} 自製品列加 2", (ctx, r) =>
         {
             var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
-            var (id, rowVersion) = r.DetailRows[lineKey][0];
+            var row = Row(r);
+            var (id, rowVersion) = r.DetailRows[lineKey][row];
             return new UpdateRecordRequest(r.Id, [], r.RowVersion, new()
             {
-                [lineKey] = [new DetailRowInput(id, ctx.Sales.Values("order-line", ("qty", (decimal)((int[])r.Facts["finalQty"]!)[0] + 2)), rowVersion)]
+                [lineKey] = [new DetailRowInput(id, ctx.Sales.Values("order-line", ("qty", (decimal)((int[])r.Facts["finalQty"]!)[row] + 2)), rowVersion)]
             });
         });
         plan.Update(twice, next.AddMinutes(3), Manager, $"{label} 第 2 次再確認", SetStatus("confirmed"));

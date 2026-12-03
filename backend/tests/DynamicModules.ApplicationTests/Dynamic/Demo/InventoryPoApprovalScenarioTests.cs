@@ -106,12 +106,12 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task InventoryPos_SeventeenRecords_WithEveryOutcome()
+    public async Task InventoryPos_EighteenRecords_WithEveryOutcome()
     {
         var pos = await Pos();
-        pos.Should().HaveCount(17, "採購劇本 9 張＋流程圖示範 5 張，加出貨劇本給走查用的已確認、草稿與超收示範（已確認）各一張");
+        pos.Should().HaveCount(18, "採購劇本 9 張＋流程圖示範 5 張，加出貨劇本給走查用的已確認、草稿、超收示範與供應商超收示範（後兩張已確認）各一張");
         pos.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count())
-            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 8, ["已確認"] = 6, ["已結案"] = 3 }, "草稿含簽核中、退回與撤回的單");
+            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 8, ["已確認"] = 7, ["已結案"] = 3 }, "草稿含簽核中、退回與撤回的單");
         pos.Should().Contain(p => p.Total < MediumFrom, "小額一張");
         pos.Count(p => p.Total >= LargeFrom).Should().Be(2, "大額兩張");
     }
@@ -121,15 +121,16 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     {
         var pos = await Pos();
         var instances = await Instances();
+        var amendments = await fx.Host.Db.Context.Set<RecordAmendment>().AsNoTracking().Where(a => a.ClosedTime != null && !a.ClosedByCancel).ToListAsync();
         foreach (var p in pos.Where(p => p.Status is "已確認" or "已結案"))
         {
             var mine = instances.Where(i => i.Instance.RecordId == p.Record.Id).ToList();
             if (p.Total >= MediumFrom)
             {
-                var only = mine.Should().ContainSingle($"總額 {p.Total} 達門檻要有一個簽核實例").Subject;
-                only.Instance.Status.Should().Be(ApprovalInstanceStatus.Approved);
-                only.Instance.InitiatorUserId.Should().Be("buyer01");
-                only.FlowKey.Should().Be(p.Total >= LargeFrom ? "inv-po-large" : "inv-po-medium");
+                // 變更後再確認照樣走原簽核（s2f §6.4）：每次再確認多一個實例
+                mine.Should().HaveCount(1 + amendments.Count(a => a.RecordId == p.Record.Id), $"總額 {p.Total} 達門檻，每次確認各一個簽核實例");
+                mine.Should().OnlyContain(i => i.Instance.Status == ApprovalInstanceStatus.Approved && i.Instance.InitiatorUserId == "buyer01"
+                    && i.FlowKey == (p.Total >= LargeFrom ? "inv-po-large" : "inv-po-medium"));
             }
             else mine.Should().BeEmpty($"總額 {p.Total} 不到門檻，送出即確認，沒有簽核實例");
         }
