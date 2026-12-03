@@ -20,7 +20,14 @@ internal static class AppTestPackagesPartnerEvent
     public const string Kind = "pe-kind", Req = "pe-req", ReqLine = "pe-req-line", Job = "pe-job", Rep = "pe-rep", Store = "pe-store", Mv = "pe-mv";
     public const string Make = "pe-make", Post = "pe-post", Undo = "pe-undo";
 
-    public static string YPackage(string version = "1.0.0", int formatVersion = 17) => $$"""
+    private const string DispatchOption = """ { "code": "dispatched", "label": { "zh-TW": "派工中" }, "color": null },""";
+    private const string DispatchState = """ { "option": "dispatched" },""";
+    private const string DispatchTransition =
+        """ { "from": "approved", "to": "dispatched", "auto": { "lines": "req-line", "match": "any", "field": "req-line.got", "op": "gt", "compareTo": { "value": 0 } } },""";
+
+    /// <summary><paramref name="autoDispatch"/>：申請單多一個狀態 dispatched（派工中），approved ⇄ dispatched 依明細 got 自動轉移，
+    /// 形狀是 match any、op gt、常數 0（至少派出一件就算派工中；T-B9，與銷售的 all／gte／欄位比較刻意不同）。</summary>
+    public static string YPackage(string version = "1.0.0", int formatVersion = 17, bool autoDispatch = false) => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
           "manifest": { "id": "{{Y}}", "version": "{{version}}", "name": { "zh-TW": "觸發方（測試）" } },
@@ -39,7 +46,7 @@ internal static class AppTestPackagesPartnerEvent
                 { "code": "note", "type": "text", "label": { "zh-TW": "note" }, "config": {} },
                 { "code": "status", "type": "enum", "label": { "zh-TW": "status" },
                   "options": [ { "code": "draft", "label": { "zh-TW": "草稿" }, "color": null },
-                               { "code": "approved", "label": { "zh-TW": "已核准" }, "color": null },
+                               { "code": "approved", "label": { "zh-TW": "已核准" }, "color": null },{{(autoDispatch ? DispatchOption : "")}}
                                { "code": "void", "label": { "zh-TW": "作廢" }, "color": null } ],
                   "config": { "defaultValue": "opt_draft", "required": true } } ] } ] },
             { "code": "req-line", "key": "{{ReqLine}}", "name": { "zh-TW": "申請明細" }, "kind": "standalone", "titleField": "item",
@@ -56,8 +63,8 @@ internal static class AppTestPackagesPartnerEvent
                     "traceTotal": { "manual": "baseline", "max": { "field": "qty" }, "accepts": [ { "app": "{{X}}", "integration": "{{FromY}}" } ] } } } ] } ] }
           ],
           "workflows": [ { "module": "req", "statusField": "status", "initial": "draft",
-            "states": [ { "option": "draft" }, { "option": "approved" }, { "option": "void", "readOnly": true, "cancelled": true } ],
-            "transitions": [ { "from": "draft", "to": "approved", "groups": [] }, { "from": "approved", "to": "draft", "groups": [] },
+            "states": [ { "option": "draft" }, { "option": "approved" },{{(autoDispatch ? DispatchState : "")}} { "option": "void", "readOnly": true, "cancelled": true } ],
+            "transitions": [ { "from": "draft", "to": "approved", "groups": [] }, { "from": "approved", "to": "draft", "groups": [] },{{(autoDispatch ? DispatchTransition : "")}}
                              { "from": "draft", "to": "void", "groups": [] }, { "from": "approved", "to": "void", "groups": [] } ] } ]
         }
         """;

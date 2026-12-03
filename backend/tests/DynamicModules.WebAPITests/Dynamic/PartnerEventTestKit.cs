@@ -22,6 +22,13 @@ public abstract class PartnerEventTestKit : IDisposable
 
     protected PartnerEventTestKit() => Admin = App.AsUser();
 
+    /// <summary>主機啟動前先設定（例：加入 EF 攔截器注入失敗）。</summary>
+    protected PartnerEventTestKit(Action<TestApp> configure)
+    {
+        configure(App);
+        Admin = App.AsUser();
+    }
+
     public void Dispose()
     {
         App.Dispose();

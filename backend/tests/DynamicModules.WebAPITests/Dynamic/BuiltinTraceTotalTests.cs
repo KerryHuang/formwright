@@ -103,18 +103,18 @@ public partial class BuiltinTraceTotalTests : IDisposable
         });
     }
 
-    private async Task<HttpResponseMessage> ConvertAsync(HttpClient c, Setup s, long order, long line, decimal qty) =>
+    private async Task<HttpResponseMessage> ConvertAsync(HttpClient c, Setup s, long order, long line, decimal qty, long? warehouse = null) =>
         await c.PostAsJsonAsync(R.ConvertUrl(order, Conversion), new
         {
-            values = new Dictionary<string, object> { [(await s.Rig!.F("shipment"))["出庫倉"]] = s.Main },
+            values = new Dictionary<string, object> { [(await s.Rig!.F("shipment"))["出庫倉"]] = warehouse ?? s.Main },
             lines = new[] { new { sourceLineId = line, quantity = qty } }
         });
 
-    /// <summary>訂單轉出貨 <paramref name="qty"/> 並由倉管過帳（已出貨）。回傳出貨單。</summary>
-    private async Task<JsonElement> ShipAsync(Setup s, long order, long line, decimal qty)
+    /// <summary>訂單轉出貨 <paramref name="qty"/> 並由倉管過帳（已出貨）。回傳出貨單。<paramref name="warehouse"/> 省略時從主倉出。</summary>
+    private async Task<JsonElement> ShipAsync(Setup s, long order, long line, decimal qty, long? warehouse = null)
     {
         var keeper = _app.AsUser(Keeper);
-        var shipment = await s.Rig!.GetAsync(Id(await R.OkAsync(await ConvertAsync(keeper, s, order, line, qty))));
+        var shipment = await s.Rig!.GetAsync(Id(await R.OkAsync(await ConvertAsync(keeper, s, order, line, qty, warehouse))));
         return await s.Rig.TransitionOk(keeper, shipment, "shipment", "已出貨");
     }
 
@@ -132,6 +132,27 @@ public partial class BuiltinTraceTotalTests : IDisposable
 
     private async Task<JsonElement> WorkorderAsync(long order) =>
         await R.OkAsync(await _sales.CreateWorkorderAsync(_app.AsUser(Planner), order));
+
+    /// <summary>訂單確認時自動建出、指向這一列的工令（s2e §4.10）。</summary>
+    private async Task<JsonElement> AutoWorkorderAsync(long line)
+    {
+        var key = (await _sales.KeysAsync(R.Workorder))["來源訂單明細"];
+        var id = _sales.Db(db =>
+        {
+            var moduleId = db.Set<DynamicModules.Domain.Entities.Dynamic.Module>().Single(m => m.Key == R.Workorder).Id;
+            return db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Where(r => r.ModuleId == moduleId && !r.DeleteFlag).Select(r => new { r.Id, r.ValuesJson })
+                .ToList().Single(r => JsonDocument.Parse(r.ValuesJson).RootElement.TryGetProperty(key, out var v) && v.ToString() == line.ToString()).Id;
+        });
+        return await _sales.GetAsync(id);
+    }
+
+    /// <summary>自製品（訂單確認時自動建工令），主倉期初 <paramref name="opening"/>。</summary>
+    private async Task<long> MakeItemAsync(Setup s, decimal opening = 0)
+    {
+        var item = await ApiTestKit.ItemAsync(_admin, "齒輪箱", no: "MK-1", price: 100, cost: 80, unit: "個", supply: "自製");
+        if (opening > 0) await s.Rig!.OpeningAsync(s.Main, item, opening);
+        return item;
+    }
 
     private async Task<JsonElement> WoMoveAsync(JsonElement wo, string status, Dictionary<string, object?>? extra = null)
     {
@@ -277,17 +298,67 @@ public partial class BuiltinTraceTotalTests : IDisposable
     // ---- T-S11 ----
 
     [Fact]
+    public async Task FullChain_QuoteOrderAutoWorkorderReceiptTwoShipments_Reconciles()   // T-S23（修正輪 1 必修 9）
+    {
+        var s = await OpenAsync(production: true, inventory: true);
+        var make = await MakeItemAsync(s);
+        var keeper = _app.AsUser(Keeper);
+
+        // 報價轉訂單 → 確認：自動建出草稿工令
+        var (quote, quoteLine) = await _sales.ApprovedQuoteAsync(make, 10, s.Customer);
+        var orderId = R.Id(await _sales.QuoteToOrderAsync(quote, quoteLine, 10));
+        await _sales.MoveAsync(orderId, R.Order, "狀態", "已確認");
+        var line = await _sales.FirstOrderLineAsync(orderId);
+        var wo = await AutoWorkorderAsync(line);
+        var w = await _sales.KeysAsync(R.Workorder);
+        Num(wo, w["工令數量"]).Should().Be(10m);
+
+        // 生管補入庫倉、發放（完工工序 1）→ 兩次報工，各自完工入庫
+        wo = await ReleaseAsync(wo, s);
+        var finished = Ref(await _sales.GetAsync(R.Id(wo)), w["入庫倉"])!.Value;
+        await ReportAsync(R.Id(wo), 6);
+        await ReportAsync(R.Id(wo), 4);
+        Num(await _sales.GetAsync(R.Id(wo)), w["已完工量"]).Should().Be(10m);
+        (await s.Rig!.BalanceAsync(make, finished)).Should().Be(10m, "完工入庫：期初 0＋完工 10");
+        (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
+
+        // 轉出貨分兩批（從成品倉出）：第一批過帳後訂單仍是已確認；第二批過帳後自動轉已出貨
+        var status = (await _sales.KeysAsync(R.Order))["狀態"];
+        await ShipAsync(s, orderId, line, 4, finished);
+        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已確認"));
+        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(4m);
+        var second = await s.Rig.GetAsync(Id(await R.OkAsync(await ConvertAsync(keeper, s, orderId, line, 6, finished))));
+        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已確認"), "第二批還沒過帳");
+        await s.Rig.TransitionOk(keeper, second, "shipment", "已出貨");
+        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已出貨"));
+
+        // 對帳：已完工量、已出貨量都等於數量；成品庫存＝期初 0＋完工 10−出貨 10
+        (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
+        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
+        (await RemainingAsync(orderId, line)).Should().Be(0m);
+        (await s.Rig.BalanceAsync(make, finished)).Should().Be(0m);
+
+        // 主管結案
+        await _sales.MoveAsync(orderId, R.Order, "狀態", "已完成", _app.AsUser(Manager));
+        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已完成"));
+    }
+
+    private static long? Ref(JsonElement rec, string key) =>
+        rec.GetProperty("values").TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
+
+    [Fact]
     public async Task CompletedOrder_LocksDownstream_ReopenOnlyManager_ThenCancelShipment()   // T-S11
     {
         var s = await OpenAsync(production: true, inventory: true);
-        var (order, line) = await OrderAsync(s, 10);
+        // 自製品：確認時自動建出工令（s2e-b2 修正輪 1 必修 9：T-S11 改用自動建出的工令）
+        var (order, line) = await OrderAsync(s with { A100 = await MakeItemAsync(s, opening: 10) }, 10);
         var orderId = R.Id(order);
         var (other, otherLine) = await OrderAsync(s, 5);   // 草稿工令 C 之後改掛的另一張已確認訂單
         var orderNo = Str(order, (await _sales.KeysAsync(R.Order))["訂單號"])!;
 
-        // 暫停工令：發放後暫停（暫停原因必填）；草稿工令 B、C 都選這張訂單的列
+        // 暫停工令：自動建出的工令發放後暫停（暫停原因必填）；草稿工令 B、C 由生管另建、都選這張訂單的列
         var w = await _sales.KeysAsync(R.Workorder);
-        var holdWo = await WorkorderAsync(orderId);
+        var holdWo = await AutoWorkorderAsync(line);
         await ReleaseAsync(holdWo, s);
         var holdReason = (await _sales.FieldsAsync(R.Workorder)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "暫停原因")
             .GetProperty("options")[0].GetProperty("value").GetString()!;

@@ -75,6 +75,28 @@ public class PartnerEventTests : PartnerEventTestKit
             """{ "code": "mk", "kind": "create", "target": "job", "each": "test-pe-y/req-line", "set": [ null ] }""")))).Should().Contain("set");
     }
 
+    // ---- T-B9：自動轉移的另一種形狀（match any、gt、常數）＋夥伴觸發事件 ----
+
+    [Fact]
+    public async Task AutoDispatch_AnyLineGtZero_AdvancesOnOne_RevertsWhenLastCancelled()   // T-B9（修正輪 1 必修 9）
+    {
+        await SetupAsync(y: P.YPackage(autoDispatch: true), withZ: false);
+        var a = await KindAsync("甲", "建", "A");
+        var b = await KindAsync("乙", "建", "B");
+        var req = await ReqAsync("D-1", (a, 3), (b, 2));
+        var status = await KeyAsync(P.Req, "status");
+        async Task<string?> StatusAsync() => (await RecordAsync(req.Id)).GetProperty("values").GetProperty(status).GetString();
+
+        // 核准：只有甲類那一列建出作業（got 3），乙類那列 got 0 → 至少一列 > 0 → 自動推進「派工中」
+        (await SetStatusAsync(P.Req, req.Id, "已核准")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var job = Jobs().Should().ContainSingle().Which.Id;
+        (await StatusAsync()).Should().Be(await OptionAsync(P.Req, "status", "派工中"));
+
+        // 沖回最後一列（作業作廢，取消類不計入 got）→ 沒有任何一列 > 0 → 自動退回「已核准」
+        (await SetStatusAsync(P.Job, job, "作廢")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StatusAsync()).Should().Be(await OptionAsync(P.Req, "status", "已核准"));
+    }
+
     // ---- T-B4：夥伴觸發事件、eachWhere、$row ----
 
     [Fact]
