@@ -74,6 +74,25 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
         return ids;
     }
 
+    /// <summary>
+    /// 被下游追溯時不能改的參照欄位（s2f 設計 §5 第 3 條）：別的模組以 lineTrace 追溯本明細模組時，下游「由它推得」的來源欄位（derive 的 From），
+    /// 以及來源明細是本模組的轉換複製的來源欄位（Lines.Copy 的 From）。只收本模組的參照欄位。
+    /// </summary>
+    public async Task<IReadOnlySet<long>> LockedLineFieldIdsAsync(Module lineModule, CancellationToken ct)
+    {
+        var refs = lineModule.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Reference).Select(f => f.Id).ToHashSet();
+        if (refs.Count == 0) return refs;
+        var from = new HashSet<long>();
+        foreach (var m in await modules.ListWithFieldsAsync(ct))
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace }
+                                                                            && f.Config.RefTarget?.Key == lineModule.Key))
+                from.UnionWith((f.Config.Derive ?? []).Select(d => d.From));
+        foreach (var c in await conversions.ListAsync(ct))
+            if (c.Definition.Lines is { } l && l.SourceModuleKey == lineModule.Key) from.UnionWith(l.Copy.Select(x => x.From));
+        from.IntersectWith(refs);
+        return from;
+    }
+
     /// <summary>一筆記錄所屬的單據：明細列回表頭，其他回自己。找不到表頭回 null。</summary>
     public async Task<(Record Record, Module Module)?> DocOfAsync(Record record, Module module, CancellationToken ct)
     {

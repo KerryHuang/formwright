@@ -22,10 +22,13 @@ public sealed class TraceGuardStage(
 {
     public int Order => 7;
 
-    public async Task<ServiceResult?> RunAsync(CancellationToken ct)
+    public Task<ServiceResult?> RunAsync(CancellationToken ct) =>
+        CheckAsync(JournalView.Merge(journal.Entries.Where(e => e.Seq <= journal.InputSeqEnd)), ct);
+
+    /// <summary>逐項目檢查（已合併的日誌）。變更調和寫入目標後也呼叫它補跑目標的追溯守衛（s2f §6.3）。</summary>
+    public async Task<ServiceResult?> CheckAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
     {
-        var input = JournalView.Merge(journal.Entries.Where(e => e.Seq <= journal.InputSeqEnd));
-        foreach (var e in input)
+        foreach (var e in merged)
         {
             if (await graph.ModuleAsync(e.ModuleId, ct) is not { } module) continue;
             if (e.Kind == JournalKind.Added || e.BeforeValues is null)
@@ -46,9 +49,37 @@ public sealed class TraceGuardStage(
                 if (await CancelledAsync(e, module, after, ct) is { } cancelled) return cancelled;
                 continue;
             }
+            if (await LineFieldLockedAsync(e, module, before, after, ct) is { } lineLocked) return lineLocked;
             if (await RelinkedAsync(module, before, after, ct) is { } relinked) return relinked;
         }
         return null;
+    }
+
+    /// <summary>
+    /// 被下游追溯的明細列不能改推得或複製的參照欄位（s2f 設計 §5 第 3 條，錯誤碼 TracedLineFieldLocked）：
+    /// 欄位前後值不同、這一列有未取消的下游 → 409。不分表頭狀態（變更中、沒鎖的已確認都生效）。
+    /// </summary>
+    private async Task<ServiceResult?> LineFieldLockedAsync(
+        JournalEntry e, Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> before,
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement?> after, CancellationToken ct)
+    {
+        if (ModuleRelations.DetailFieldOf(module) is not { } parent) return null;
+        var changed = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Type == FieldType.Reference && ConversionLedger.NumberOf(before, f.Key) != ConversionLedger.NumberOf(after, f.Key)).ToList();
+        if (changed.Count == 0) return null;
+        var locked = await graph.LockedLineFieldIdsAsync(module, ct);
+        if (changed.FirstOrDefault(f => locked.Contains(f.Id)) is not { } field) return null;
+        var row = new Record { Id = e.RecordId, ModuleId = e.ModuleId, ValuesJson = e.BeforeValues! };
+        var live = (await graph.DownstreamAsync(row, module, ct)).Where(d => !d.Cancelled).ToList();
+        if (live.Count == 0) return null;
+        var seq = 0;
+        if (ConversionLedger.NumberOf(before, parent.Key) is { } headerId)
+        {
+            var ids = (await records.ListByRefAsync(parent.Id, ((long)headerId).ToString(System.Globalization.CultureInfo.InvariantCulture), ct))
+                .Select(r => r.Id).Append(e.RecordId).Distinct().Order().ToList();
+            seq = ids.IndexOf(e.RecordId) + 1;
+        }
+        return ServiceResult.Conflict(await messages.LineFieldLockedAsync(seq, live, field.LabelI18n, ct), MessageText.TracedLineFieldLocked);
     }
 
     private async Task<ServiceResult?> CancelledAsync(JournalEntry e, Module module, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> after, CancellationToken ct)

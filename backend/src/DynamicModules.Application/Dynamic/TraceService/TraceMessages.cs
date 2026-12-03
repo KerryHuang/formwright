@@ -4,6 +4,7 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.TraceService;
 
@@ -26,7 +27,14 @@ public sealed class TraceMessages(IRecordRepository records, IModuleRepository m
     public Task<MessageRef> UpstreamLockedAsync(IReadOnlyList<TraceDoc> docs, CancellationToken ct) =>
         BuildAsync(MessageText.TraceUpstreamLocked, MessageText.TraceUpstreamHidden, docs, ct);
 
-    private async Task<MessageRef> BuildAsync(string key, string hiddenKey, IReadOnlyList<TraceDoc> docs, CancellationToken ct)
+    /// <summary>被下游追溯的明細列改了推得或複製的參照欄位（s2f 設計 §5 第 3 條）：{0} 列的項次、{1} 下游清單、{2} 欄位名稱。</summary>
+    public async Task<MessageRef> LineFieldLockedAsync(int seq, IReadOnlyList<TraceDoc> downstream, I18nText fieldLabel, CancellationToken ct) =>
+        MessageRef.Of(MessageText.TracedLineFieldLocked, seq, await ListAsync(MessageText.TraceDownstreamHidden, downstream, ct), fieldLabel);
+
+    private async Task<MessageRef> BuildAsync(string key, string hiddenKey, IReadOnlyList<TraceDoc> docs, CancellationToken ct) =>
+        MessageRef.Of(key, await ListAsync(hiddenKey, docs, ct));
+
+    private async Task<MessageJoin> ListAsync(string hiddenKey, IReadOnlyList<TraceDoc> docs, CancellationToken ct)
     {
         var items = new List<MessageRef>();
         var readable = 0;
@@ -44,7 +52,7 @@ public sealed class TraceMessages(IRecordRepository records, IModuleRepository m
         var parts = new List<MessageRef>(items);
         if (readable > MaxListed) parts.Add(MessageRef.Of(MessageText.TraceListMore, readable));
         if (hidden > 0) parts.Add(MessageRef.Of(hiddenKey, hidden));
-        return MessageRef.Of(key, new MessageJoin(MessageText.ListSeparator, parts));
+        return new MessageJoin(MessageText.ListSeparator, parts);
     }
 
     private static MessageRef Item(RecordRead read)

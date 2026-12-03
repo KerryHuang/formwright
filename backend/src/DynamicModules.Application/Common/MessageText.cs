@@ -501,6 +501,7 @@ public static class MessageText
         AmendEditWithTransition = nameof(AmendEditWithTransition),
         AmendEventName = nameof(AmendEventName),
         AmendmentMissing = nameof(AmendmentMissing),
+        TracedLineFieldLocked = nameof(TracedLineFieldLocked),
         // s2f:end
         ConditionTooDeep = nameof(ConditionTooDeep),
         ConditionTooMany = nameof(ConditionTooMany),
@@ -2433,6 +2434,9 @@ public static class MessageText
         [AmendmentMissing] = ("這筆記錄在變更狀態，卻找不到未結束的變更紀錄，無法確認變更；請聯絡系統管理員", "This record is in an amending status but has no open amendment, so the amendment cannot be confirmed; contact your system administrator",
             "รายการนี้อยู่ในสถานะแก้ไขแต่ไม่พบบันทึกการแก้ไขที่ยังเปิดอยู่ จึงยืนยันการแก้ไขไม่ได้ กรุณาติดต่อผู้ดูแลระบบ",
             "Bản ghi này đang ở trạng thái điều chỉnh nhưng không tìm thấy bản ghi điều chỉnh đang mở nên không thể xác nhận; hãy liên hệ quản trị viên hệ thống"),
+        [TracedLineFieldLocked] = ("#{0} 已經有下游「{1}」，不能改「{2}」；要換品項請把這一列數量改成 0 或取消下游，再新增一列", "#{0} already has downstream records \"{1}\", so \"{2}\" cannot be changed; to switch items, set this line's quantity to 0 or cancel the downstream records, then add a new line",
+            "#{0} มีเอกสารปลายทาง \"{1}\" แล้ว จึงเปลี่ยน \"{2}\" ไม่ได้ หากต้องการเปลี่ยนสินค้า ให้ตั้งจำนวนของรายการนี้เป็น 0 หรือยกเลิกเอกสารปลายทาง แล้วเพิ่มรายการใหม่",
+            "#{0} đã có chứng từ phía sau \"{1}\" nên không thể đổi \"{2}\"; muốn đổi mặt hàng, hãy đặt số lượng dòng này về 0 hoặc hủy chứng từ phía sau, rồi thêm dòng mới"),
         // s2f:end
     };
 
