@@ -14,10 +14,18 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 /**
  * 本欄未手改才帶入：新列（沒有 baseline）只在空白時帶，已存的列在值和保存值相同時重算（求值為空也寫入空值，同後端的快照語意）。
+ * `auto` 是這一列上次自動帶入的值（只在畫面記憶體裡）：值還等於它就不算手改，照鏈重算。
  */
 export function defaultChainPatch(
   key: string, candidates: readonly unknown[], current: Record<string, unknown>, baseline?: Record<string, unknown>,
+  auto?: Record<string, unknown>,
 ): Record<string, unknown> {
-  const untouched = baseline === undefined ? isEmpty(current[key]) : same(current[key], baseline[key]);
+  const untouched = isAutoValue(key, current, auto)
+    || (baseline === undefined ? isEmpty(current[key]) : same(current[key], baseline[key]));
   return untouched ? { [key]: resolveDefaultChain(candidates) } : {};
+}
+
+/** 值仍是上次自動帶入的（使用者沒改過）；存檔時這種欄位不送，交後端重新求值。 */
+export function isAutoValue(key: string, current: Record<string, unknown>, auto?: Record<string, unknown>): boolean {
+  return auto !== undefined && key in auto && same(current[key], auto[key]);
 }

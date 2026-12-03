@@ -24,4 +24,11 @@ describe('defaultChainPatch（未手改才帶入，同 fillPatch 的 untouched �
   it('既有列已手改不覆蓋', () => {
     expect(defaultChainPatch('f_9', [8], { f_9: 6 }, { f_9: 5 })).toEqual({});
   });
+  it('修正輪 1：值等於上次自動帶入的值，視為未手改照鏈重算', () => {
+    expect(defaultChainPatch('f_9', [3], { f_9: 10 }, undefined, { f_9: 10 })).toEqual({ f_9: 3 });
+    expect(defaultChainPatch('f_9', [3], { f_9: 10 }, { f_9: 5 }, { f_9: 10 })).toEqual({ f_9: 3 });
+  });
+  it('修正輪 1：自動帶入後手改，不覆蓋', () => {
+    expect(defaultChainPatch('f_9', [3], { f_9: 7 }, undefined, { f_9: 10 })).toEqual({});
+  });
 });

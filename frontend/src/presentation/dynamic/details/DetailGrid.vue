@@ -153,10 +153,14 @@ async function chainRow(uid: string) {
   const row = props.modelValue.find((x) => x.uid === uid);
   // 讀來源時使用者又改了鏈上的參照：放棄這次結果（下一次 setCell 會再算）
   if (!row || chainFields.value.some((f) => f.config.defaultChain!.some((l) => !l.parent && !sameValue(row.values[`f_${l.refFieldId}`], start.values[`f_${l.refFieldId}`])))) return;
-  const patch = Object.assign({}, ...chainFields.value.map((f, i) => defaultChainPatch(f.key, candidates[i]!, row.values, row.original))) as Record<string, unknown>;
+  const patch = Object.assign({}, ...chainFields.value.map((f, i) => defaultChainPatch(f.key, candidates[i]!, row.values, row.original, row.chained))) as Record<string, unknown>;
   const changed = Object.keys(patch).filter((k) => !sameValue(row.values[k], patch[k]));
-  if (!changed.length) return;
-  const next = afterChange({ ...row, values: { ...row.values, ...patch } }, changed);
+  const chained = { ...row.chained, ...patch };   // 記下自動帶入的值：之後沒手改就照鏈重算、存檔不送
+  if (!changed.length) {
+    if (Object.keys(patch).length) emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? { ...row, chained } : x)));
+    return;
+  }
+  const next = { ...afterChange({ ...row, values: { ...row.values, ...patch } }, changed), chained };
   emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? next : x)));
 }
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

@@ -1,3 +1,4 @@
+import { isAutoValue } from 'src/domain/dynamic/default-chain';
 import { lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
@@ -21,6 +22,8 @@ export type DetailRowState = {
   references?: Record<string, ReferenceInfo>;
   /** Fulfillment fields the server says this row may take a manual value for (they are read-only otherwise). */
   manualTraceFields?: string[];
+  /** 帶值鏈上次自動帶入的值（s2f §8.1，只在畫面記憶體、不存）：值還等於它的欄位不算手改，存檔不送、交後端重新求值。 */
+  chained?: Record<string, unknown>;
 };
 
 let seq = 0;
@@ -58,10 +61,11 @@ export function buildDetailPayload(rows: DetailRowState[]): { items: DetailRowPa
   const uidAt: string[] = [];
   for (const r of rows) {
     let item: DetailRowPayload | undefined;
-    if (r.id === undefined) item = r.deleted ? undefined : { values: r.values };
+    const manual = (k: string) => !isAutoValue(k, r.values, r.chained);
+    if (r.id === undefined) item = r.deleted ? undefined : { values: Object.fromEntries(Object.entries(r.values).filter(([k]) => manual(k))) };
     else if (r.deleted) item = { id: r.id, rowVersion: r.rowVersion!, _delete: true };
     else {
-      const changed = changedKeys(r);
+      const changed = changedKeys(r).filter(manual);
       if (changed.length) item = { id: r.id, rowVersion: r.rowVersion!, values: Object.fromEntries(changed.map((k) => [k, r.values[k] ?? null])) };
     }
     if (item) {

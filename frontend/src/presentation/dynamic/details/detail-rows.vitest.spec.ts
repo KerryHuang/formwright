@@ -46,6 +46,20 @@ describe('detail-rows', () => {
     expect(buildDetailPayload(rows).items).toEqual([]);
   });
 
+  it('修正輪 1：帶值鏈自動帶入、沒手改的欄位不送，交後端重新求值', () => {
+    const fresh = { ...newRow({ f_1: '螺絲', f_3: 5 }), chained: { f_3: 5 } };
+    expect(buildDetailPayload([fresh]).items).toEqual([{ values: { f_1: '螺絲' } }]);
+    const [row] = toRowStates([rec(5, { f_1: '甲', f_3: 10 })]);
+    row!.values = { ...row!.values, f_1: '乙', f_3: 3 };
+    row!.chained = { f_3: 3 };
+    expect(buildDetailPayload([row!]).items).toEqual([{ id: 5, rowVersion: 'v5', values: { f_1: '乙' } }]);
+  });
+
+  it('修正輪 1：自動帶入後手改過的值照送', () => {
+    const fresh = { ...newRow({ f_1: '螺絲', f_3: 7 }), chained: { f_3: 5 } };
+    expect(buildDetailPayload([fresh]).items).toEqual([{ values: { f_1: '螺絲', f_3: 7 } }]);
+  });
+
   it('rowErrors maps payload index back to row uid', () => {
     const rows = toRowStates([rec(5, { f_1: 'a' }), rec(6, { f_1: 'b' }), rec(7, { f_1: 'c' })]);
     rows[0]!.deleted = true; // payload 0

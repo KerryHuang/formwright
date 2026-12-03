@@ -33,6 +33,7 @@ const records: Record<number, DynamicRecord> = {
   100: { id: 100, values: { f_60: null } } as unknown as DynamicRecord,   // 客戶沒設
   101: { id: 101, values: { f_60: 5 } } as unknown as DynamicRecord,      // 客戶 5%
   200: { id: 200, values: { f_70: 10 } } as unknown as DynamicRecord,     // 品項 10%
+  201: { id: 201, values: { f_70: 3 } } as unknown as DynamicRecord,      // 品項 3%
 };
 
 function mountGrid(rows: DetailRowState[], headerValues: Record<string, unknown>, d = detail()) {
@@ -75,6 +76,31 @@ describe('DetailGrid 帶值鏈（s2f §8.1）', () => {
   it('使用者手填的比例不被覆蓋', async () => {
     const w = mountGrid([{ uid: 'u1', values: { f_1: null, f_3: 7 }, deleted: false }], { f_50: 100 });
     w.findComponent(PopupSelect).vm.$emit('update:modelValue', 200);
+    await flushPromises();
+    expect(rowsOf(w)[0]!.values.f_3).toBe(7);
+  });
+
+  it('修正輪 1：新列先選品項 A（10%）再選 B（3%）→ 3%（自動帶入的值不算手改）', async () => {
+    const w = mountGrid([], { f_50: 100 });
+    await w.find('[data-testid="add-row"]').trigger('click');
+    await flushPromises();
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 200);
+    await flushPromises();
+    expect(rowsOf(w)[0]!.values.f_3).toBe(10);
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 201);
+    await flushPromises();
+    expect(rowsOf(w)[0]!.values.f_3).toBe(3);
+  });
+
+  it('修正輪 1：自動帶入後手改過，換品項保留手改值', async () => {
+    const w = mountGrid([], { f_50: 100 });
+    await w.find('[data-testid="add-row"]').trigger('click');
+    await flushPromises();
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 200);
+    await flushPromises();
+    const row = rowsOf(w)[0]!;
+    await w.setProps({ modelValue: [{ ...row, values: { ...row.values, f_3: 7 } }] });   // 使用者改成 7
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 201);
     await flushPromises();
     expect(rowsOf(w)[0]!.values.f_3).toBe(7);
   });
