@@ -43,6 +43,9 @@ public class EventValidator(
         if (requiredText.CheckRef(input.Name, storedName, MessageRef.Of(MessageText.SubjectName)) is { } nameError) Err("name", nameError);
         if (input.Definition?.Trigger is null || input.Definition.Effects is null)
             return (ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition"] = ["缺少自動動作定義"] }), warnings);
+        // 清單裡的 null 項目先做結構驗證（s2e-b2 修正輪 1 必修 7）：後面逐項解析時才不會撞例外變 500
+        if (NullItemPath(input.Definition) is { } nullAt)
+            return (ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { [nullAt] = ["缺少自動動作定義"] }), warnings);
 
         var source = await modules.GetByKeyAsync(input.SourceModuleKey ?? "", includeChildren: true, ct);
         if (source is null) Err("sourceModuleKey", "來源模組不存在");
@@ -83,6 +86,20 @@ public class EventValidator(
         if (errors.Count == 0 && input.Active) await CheckApprovalPushAsync(input, errors, ct);
         if (errors.Count == 0) await WarnLockedChangesAsync(def, warnings, ct);
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
+    }
+
+    /// <summary>第一個 null 項目的路徑（效果、效果的 set、eachWhere 與其 optionIds）；沒有時 null。</summary>
+    private static string? NullItemPath(EventDefinition def)
+    {
+        for (var i = 0; i < def.Effects.Count; i++)
+        {
+            var fx = def.Effects[i];
+            var path = $"definition.effects[{i}]";
+            if (fx is null) return path;
+            if (fx.Set?.FindIndex(s => s is null) is >= 0 and var s) return $"{path}.set[{s}]";
+            if (fx.EachWhere?.FindIndex(w => w is null || w.OptionIds is null) is >= 0 and var w) return $"{path}.eachWhere[{w}]";
+        }
+        return null;
     }
 
     /// <summary>補連動（s2e §4.14）：效果全是 create；states 只在來源有狀態機時收，必須是狀態選項、不是取消類。是不是整合事件由執行時判斷（不是就 404）。</summary>

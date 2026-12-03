@@ -13,6 +13,25 @@ public static partial class AppPackageValidator
 {
     private const int PartnerEventFormatVersion = 17;
 
+    /// <summary>
+    /// 清單裡的 null 項目（效果的 set、eachWhere 與其 in、catchUp.states）：先做結構驗證，後面解析參照時才不會撞例外變 500（修正輪 1 必修 7）。
+    /// 有錯時呼叫端跳過這個事件的其餘驗證。效果本身是 null 由呼叫端先擋。
+    /// </summary>
+    private static List<string> NullItemErrors(AppEvent e, string at)
+    {
+        var errors = new List<string>();
+        foreach (var fx in e.Effects.Where(x => x is not null))
+        {
+            var fat = $"{at}.effects[{fx.Code}]";
+            if (fx.Set.Any(s => s is null)) errors.Add($"{fat}.set: 不能有 null");
+            foreach (var (w, i) in (fx.EachWhere ?? []).Select((w, i) => (w, i)))
+                if (w is null) errors.Add($"{fat}.eachWhere[{i}]: 不能是 null");
+                else if (w.In?.Any(x => x is null) == true) errors.Add($"{fat}.eachWhere[{i}].in: 不能有 null");
+        }
+        if (e.CatchUp?.States?.Any(s => s is null) == true) errors.Add($"{at}.catchUp.states: 不能有 null");
+        return errors;
+    }
+
     private static void Format17Structure(AppPackageData p, Dictionary<string, TemplateField> fields, List<string> errors)
     {
         var events = p.Events.Where(e => e is not null).Select(e => (Event: e, At: $"events[{e.Code}]", Integration: (AppIntegrationDecl?)null))

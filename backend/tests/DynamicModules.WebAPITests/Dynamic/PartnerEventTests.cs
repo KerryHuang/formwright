@@ -64,6 +64,17 @@ public class PartnerEventTests : PartnerEventTestKit
             .Should().Contain("onEmpty: 只能是 skip 或 fail");
     }
 
+    [Fact]
+    public async Task Package_NullItems_Rejected400()   // 修正輪 1 必修 7：null 項目先做結構驗證，回 400 不是 500
+    {
+        (await RejectedAsync(P.XPackage(toZ: false, events: P.MakeEvent(eachWhere: "[ null ]")))).Should().Contain("eachWhere[0]");
+        (await RejectedAsync(P.XPackage(toZ: false, events: P.MakeEvent(eachWhere: """[ { "via": "test-pe-y/req-line.kind", "field": "test-pe-y/kind.type", "in": [ null ] } ]"""))))
+            .Should().Contain("eachWhere[0].in");
+        (await RejectedAsync(P.XPackage(toZ: false, events: P.MakeEvent(catchUp: """{ "states": [ null ] }""")))).Should().Contain("catchUp.states");
+        (await RejectedAsync(P.XPackage(toZ: false, events: P.MakeEvent(effect:
+            """{ "code": "mk", "kind": "create", "target": "job", "each": "test-pe-y/req-line", "set": [ null ] }""")))).Should().Contain("set");
+    }
+
     // ---- T-B4：夥伴觸發事件、eachWhere、$row ----
 
     [Fact]

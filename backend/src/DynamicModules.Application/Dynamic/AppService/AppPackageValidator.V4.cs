@@ -58,6 +58,7 @@ public static partial class AppPackageValidator
             if (e.Trigger is null) { errors.Add($"{at}.trigger: 缺少觸發設定"); continue; }
             if (e.Effects.Count == 0) errors.Add($"{at}.effects: 至少要有一個效果");
             if (e.Effects.Any(x => x is null)) { errors.Add($"{at}.effects: 不能有 null"); continue; }
+            if (NullItemErrors(e, at) is { Count: > 0 } nullItems) { errors.AddRange(nullItems); continue; }
             if (e.Effects.Any(x => x.Kind == "custom")) errors.Add($"{at}.effects: {AppEffectsCodec.CustomMessage}");
             foreach (var x in e.Effects)
                 if (!effectCodes.Add($"{e.Code}.{x.Code}")) errors.Add($"{at}.effects: 效果代號重複 {x.Code}");

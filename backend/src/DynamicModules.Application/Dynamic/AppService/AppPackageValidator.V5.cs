@@ -135,6 +135,7 @@ public static partial class AppPackageValidator
                 if (partnerSource) CheckPartnerModule(e.Source!);
                 else if (!modules.ContainsKey(e.Source ?? "")) { errors.Add($"{eat}.source: 事件的來源必須是擁有者的模組"); continue; }
                 if (e.Effects.Any(x => x is null || x.Kind == "custom")) { errors.Add($"{eat}.effects: 不收自訂效果，也不能有 null"); continue; }
+                if (NullItemErrors(e, eat) is { Count: > 0 } nullItems) { errors.AddRange(nullItems); continue; }
                 if (!partnerSource && e.Trigger.On == "transition" && !workflowOf.ContainsKey(e.Source!)) errors.Add($"{eat}.trigger: 來源模組 {e.Source} 沒有狀態機");
                 foreach (var w in e.Trigger.Watch ?? [])
                     if (partnerSource ? !(w ?? "").StartsWith(e.Source + ".", StringComparison.Ordinal)

@@ -41,6 +41,36 @@ public class EffectsDefinitionApiTests : IClassFixture<TestApp>
     }
 
     [Fact]
+    public async Task Event_null_items_are_400_not_500()   // s2e-b2 修正輪 1 必修 7：格式 17 的新鍵與既有清單的 null 項目
+    {
+        var m = await CreateModule(_admin);
+        var text = await AddField(_admin, m, "text");
+        await Activate(_admin, m);
+        object Ev(object effect) => new
+        {
+            key = "ev-" + Guid.NewGuid().ToString("N")[..8], name = Name("x"), sourceModuleKey = m, active = true,
+            definition = new { trigger = new { on = "create" }, effects = new[] { effect } }
+        };
+        var set = new[] { new { to = text.Id, @const = "x" } };
+        foreach (var (label, effect) in new (string, object)[]
+                 {
+                     ("eachWhere [null]", new { code = "c", kind = "create", targetModuleKey = m, eachWhere = new object?[] { null }, set }),
+                     ("optionIds [null]", new { code = "c", kind = "create", targetModuleKey = m, eachWhere = new[] { new { fieldId = text.Id, optionIds = new long?[] { null } } }, set }),
+                     ("set [null]", new { code = "c", kind = "create", targetModuleKey = m, set = new object?[] { null } }),
+                 })
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/events", Ev(effect));
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{label}: {await res.Content.ReadAsStringAsync()}");
+        }
+        var nullEffect = await _admin.PostAsJsonAsync($"{Base}/events", new
+        {
+            key = "ev-null", name = Name("x"), sourceModuleKey = m, active = true,
+            definition = new { trigger = new { on = "create" }, effects = new object?[] { null }, catchUp = new { states = new long?[] { null } } }
+        });
+        nullEffect.StatusCode.Should().Be(HttpStatusCode.BadRequest, await nullEffect.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Check_roundtrips_over_http_with_camelCase_json()
     {
         var m = await CreateModule(_admin);
