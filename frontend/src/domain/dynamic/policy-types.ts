@@ -1,5 +1,5 @@
-import { installedLocales, nativeName, type LocaleInfo } from 'src/i18n/locale-settings';
-import { joinList } from 'src/i18n/translate';
+import type { LocaleInfo } from 'src/i18n/locale-settings';
+import { localeSource } from './locale-source';
 
 export type PolicyKind = 'integer' | 'boolean' | 'choice' | 'roleSet' | 'codeList' | 'recipients' | 'utcOffset' | 'codeSet';
 export type PolicyValue = number | boolean | string | string[];
@@ -67,13 +67,15 @@ export type RecipientNames = ReadonlyMap<string, string>;
  */
 export const isLocalePolicy = (meta: PolicyMeta): boolean =>
   meta.category === 'locale' && (meta.kind === 'choice' || meta.kind === 'roleSet')
-  && !!meta.options?.length && meta.options.every((o) => installedLocales().includes(o));
+  && !!meta.options?.length && meta.options.every((o) => localeSource().installedLocales().includes(o));
 
 /** 選項顯示文字：語系類用 API 給的自稱（找不到回代碼），其餘取 policies.choices。 */
 export const choiceLabel = (meta: PolicyMeta, o: string, t: Translate): string =>
-  isLocalePolicy(meta) ? nativeName(o) : t(`policies.choices.${o}`);
+  isLocalePolicy(meta) ? localeSource().nativeName(o) : t(`policies.choices.${o}`);
 
 export function policyValueText(meta: PolicyMeta, v: PolicyValue, t: Translate, names?: RecipientNames | undefined): string {
+  // 清單分隔符取自呼叫端語系的 common.listSeparator
+  const joinList = (items: string[]) => items.join(t('common.listSeparator'));
   switch (meta.kind) {
     case 'boolean': return t(v ? 'policies.on' : 'policies.off');
     case 'choice': return choiceLabel(meta, String(v), t);

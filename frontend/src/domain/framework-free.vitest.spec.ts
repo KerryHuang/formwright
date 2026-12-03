@@ -12,12 +12,7 @@ const domainDir = resolve(process.cwd(), 'src/domain');
 const sharedDir = resolve(process.cwd(), '../shared');
 
 /** 既有例外（檔 → 模組）；清掉一處就從這裡刪掉，沒刪測試會失敗。 */
-const BASELINE = new Set([
-  'dynamic/i18n-text.ts -> src/i18n/locale-settings',
-  'dynamic/menu-nav.ts -> src/i18n/locale-settings',
-  'dynamic/policy-types.ts -> src/i18n/locale-settings',
-  'dynamic/policy-types.ts -> src/i18n/translate',
-]);
+const BASELINE = new Set<string>([]);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {

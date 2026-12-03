@@ -1,4 +1,5 @@
 import { computed, shallowRef } from 'vue';
+import { provideLocaleSource } from 'src/domain/dynamic/locale-source';
 import type { LocaleCode } from './locale';
 
 // 語系清單與語系政策的唯一入口（語系包設計 §4.4）。語系資訊（自稱、Quasar 語言包、上層語系）登入前來自 GET auth/options
@@ -95,3 +96,6 @@ export function applyLocalePolicies(values: Record<string, unknown>, locales?: L
   const r = toLocaleCodes(values['locale.requiredText']);
   setLocaleSettings({ defaultLocale: known(d) ? d : undefined, enabled: e.length ? e : undefined, requiredText: r.length ? r : undefined });
 }
+
+// domain 不依賴 src/i18n：它要用的語系清單由這裡傳入。
+provideLocaleSource({ installedLocales, requiredTextLocales, localeChain, nativeName });

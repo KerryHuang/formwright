@@ -1,4 +1,4 @@
-import { localeChain, requiredTextLocales } from 'src/i18n/locale-settings';
+import { localeSource } from './locale-source';
 import type { I18nText, Locale } from './types';
 
 /**
@@ -8,7 +8,7 @@ import type { I18nText, Locale } from './types';
 export function resolveI18n(text: I18nText | string | undefined, locale: string): string {
   // 舊資料或舊快取可能給純字串：照原文顯示，不要變成空白
   if (typeof text === 'string') return text;
-  for (const l of [locale, ...localeChain(locale)]) {
+  for (const l of [locale, ...localeSource().localeChain(locale)]) {
     const v = text?.[l];
     if (v) return v;
   }
@@ -36,5 +36,5 @@ export function sameI18n(a: I18nText | undefined, b: I18nText | undefined): bool
  */
 export function missingRequired(text: I18nText | undefined, original?: I18nText): Locale[] {
   if (original && sameI18n(text, original)) return [];
-  return requiredTextLocales().filter((l) => !text?.[l]?.trim());
+  return localeSource().requiredTextLocales().filter((l) => !text?.[l]?.trim());
 }
