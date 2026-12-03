@@ -742,4 +742,15 @@ public class AmendmentTests : AmendTestKit
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         (await JsonOf(res)).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().BeEmpty();
     }
+
+    // ---- 修正輪 2 代做 #1 收窄：「值為 0 不建立」只用在變更再確認 ----
+
+    [Fact]
+    public async Task FirstConfirm_ZeroQtyLine_StillCreates_AsBeforeS2f()
+    {
+        await SetupAmendAsync();
+        await ConfirmedDocAsync("SO-Z1", ("a", 10), ("a", 0));
+        Rows(A.Job).Should().HaveCount(2, "首次確認照 s2f 之前：每列各建一張，歸零列也建");
+        Facts(A.Event).Should().Be(2);
+    }
 }

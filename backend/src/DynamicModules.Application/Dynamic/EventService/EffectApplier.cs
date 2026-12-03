@@ -19,7 +19,11 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// <summary>某個事件被某筆來源記錄觸發後，要執行效果所需的一切。Source 是寫入後的來源值。</summary>
 public sealed record EffectRun(
     ModuleEvent Event, Module SourceModule, long SourceRecordId, string OwnerUserId,
-    IReadOnlyDictionary<string, JsonElement?> Source, int Depth);
+    IReadOnlyDictionary<string, JsonElement?> Source, int Depth)
+{
+    /// <summary>變更再確認（s2f §6.3）的補建：只有這條路徑略過數量歸零的列；首次確認、補連動照原規則逐列建立。</summary>
+    public bool AmendReconfirm { get; init; }
+}
 
 /// <summary>執行事件的效果（設計 §4.1、§4.4、§6.5）：create、update、reverse、custom。失敗回傳非 null 的 ServiceResult，整筆請求回滾。</summary>
 public class EffectApplier(
@@ -91,8 +95,8 @@ public class EffectApplier(
             var row = rows[i];
             if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, row.Id, ct) is not null) continue;   // 已經記過，不重複
             var values = RecordValueProcessor.Parse(row.ValuesJson);
-            // 宣告了歸零取消（s2f §6.3）：數量是 0 的列不建（不先建再取消、不留下擋住日後重建的事實）
-            if (run.Event.Definition.Amend?.CancelWhenZero is { } zero && IsZero(values.GetValueOrDefault($"f_{zero.FieldId}"))) continue;
+            // 變更再確認時宣告了歸零取消（s2f §6.3）：數量是 0 的列不補建（不先建再取消、不留下擋住日後重建的事實）
+            if (run.AmendReconfirm && run.Event.Definition.Amend?.CancelWhenZero is { } zero && IsZero(values.GetValueOrDefault($"f_{zero.FieldId}"))) continue;
             var verdict = await EachWhereAsync(fx.EachWhere, childModule, values, ct);
             if (verdict is EachVerdict.Skip) continue;
             if (verdict is EachVerdict.Missing { } m)

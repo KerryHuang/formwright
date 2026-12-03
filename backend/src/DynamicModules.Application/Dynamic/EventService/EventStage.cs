@@ -82,10 +82,10 @@ public class EventStage(
                         if (round >= maxDepth) return Known(ev, module, ServiceResult.Conflict(EventMessages.TooDeep(maxDepth), RuleErrorCodes.EventTooDeep));
                         if (!visited.Add($"{ev.Key}|{entry.RecordId}|{ev.Definition.Trigger.On}"))
                             return Known(ev, module, ServiceResult.Conflict(Loop, RuleErrorCodes.EventLoop));
-                        var run = new EffectRun(ev, module, entry.RecordId, entry.OwnerUserId, after, round + 1);
                         // 變更再確認（這次轉移結束了變更紀錄、轉到的就是事件的目標狀態）：補建前先固定既有事實，再依差異調和（s2f §6.3）
                         var closed = ev.Definition.Amend is not null && amendmentScope.ClosedFor(entry.RecordId) is { } c
                             && c.Row.ClosedToOptionId == ev.Definition.Trigger.ToState ? c : null;
+                        var run = new EffectRun(ev, module, entry.RecordId, entry.OwnerUserId, after, round + 1) { AmendReconfirm = closed is not null };
                         var existingItems = closed is null ? null : await reconciler.ExistingItemsAsync(run, ct);
                         if (await applier.ApplyAsync(run, ct) is { } failure) return Known(ev, module, failure);
                         if (closed is not null && await reconciler.ReconcileAsync(run, closed, existingItems!, ct) is { } reconcileFailed)
