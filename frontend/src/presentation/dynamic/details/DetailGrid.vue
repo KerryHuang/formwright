@@ -85,8 +85,12 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     }),
     ...(options && allowed && { options: options.filter((o) => allowed.has(o.value)) }),
     error: props.errors.get(r.uid)?.[f.key],
-    // 容許比例空白時退回轉換設定的比例（s2f §8.3，伺服器算好放在 schema）
-    ...(f.toleranceFallbackPercent !== undefined && (r.values[f.key] ?? '') === '' && { hint: t('docflow.tolerance.fallbackHint', { p: f.toleranceFallbackPercent }) }),
+    // 容許比例空白時退回轉換設定的比例（s2f §8.3，伺服器算好放在 schema）：窄欄只顯示精簡一行，滑過看完整說明
+    ...(f.toleranceFallbackPercent !== undefined && (r.values[f.key] ?? '') === '' && {
+      hint: t('docflow.tolerance.fallbackShort', { p: f.toleranceFallbackPercent }),
+      title: t('docflow.tolerance.fallbackHint', { p: f.toleranceFallbackPercent }),
+      class: 'tolerance-fallback',
+    }),
   };
 }
 
@@ -227,3 +231,12 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
     </InlineEditableDataTable>
   </div>
 </template>
+
+<style scoped>
+/* 退回比例的提示維持一行，欄寬不夠時省略，完整說明在 title */
+:deep(.tolerance-fallback .q-field__messages > div) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>

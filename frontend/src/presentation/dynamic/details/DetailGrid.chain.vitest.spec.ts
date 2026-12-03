@@ -127,12 +127,16 @@ describe('DetailGrid 帶值鏈（s2f §8.1）', () => {
   it('blankPct_ShowsFallbackHintFromSchema：比例空白時提示退回轉換設定的比例（數字來自 schema）', async () => {
     const w = mountGrid([{ uid: 'u1', id: 1, rowVersion: 'v', values: { f_1: 200, f_3: null }, original: { f_1: 200, f_3: null }, deleted: false }], {}, detail(pct(4)));
     await flushPromises();
-    expect(w.text()).toContain('未設定，依轉換設定 4%');
+    // 窄欄（1366 寬）不折成多行：畫面顯示精簡一行，完整說明放在 title
+    expect(w.text()).toContain('依轉換設定 4%');
+    expect(w.text()).not.toContain('未設定');
+    expect(w.find('.tolerance-fallback input').attributes('title')).toBe('未設定，依轉換設定 4%');
   });
 
   it('有值時不顯示退回提示', async () => {
     const w = mountGrid([{ uid: 'u1', id: 1, rowVersion: 'v', values: { f_1: 200, f_3: 3 }, original: { f_1: 200, f_3: 3 }, deleted: false }], {}, detail(pct(4)));
     await flushPromises();
-    expect(w.text()).not.toContain('未設定');
+    expect(w.text()).not.toContain('依轉換設定');
+    expect(w.find('.tolerance-fallback').exists()).toBe(false);
   });
 });
