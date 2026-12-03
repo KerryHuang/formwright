@@ -182,4 +182,88 @@ public class AppSchemaTests
     public void AppSchema_ManifestKind_ListsAppMasterTemplate() =>
         Schema().GetProperty("$defs").GetProperty("manifest").GetProperty("properties").GetProperty("kind").GetProperty("enum")
             .EnumerateArray().Select(v => v.GetString()).Should().Equal("app", "master", "template");
+
+    // ---- 格式 17 的事件鍵（s2e §5.1；修正輪 1 必修 8）----
+
+    private static JsonNode Production() =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "production.app.json")))!;
+
+    private static JsonNode IntegrationEvent(JsonNode p, string code) =>
+        p["integrations"]!.AsArray().SelectMany(g => g!["events"]?.AsArray() ?? []).First(e => (string?)e!["code"] == code)!;
+
+    [Fact]
+    public void AppSchema_BuiltinPackagesValid()
+    {
+        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(SchemaPath())!, "*.app.json"))
+        {
+            var r = Evaluator.Evaluate(JsonNode.Parse(File.ReadAllText(file)), new EvaluationOptions { OutputFormat = OutputFormat.List });
+            r.IsValid.Should().BeTrue(Path.GetFileName(file) + " " + string.Join(" | ", (r.Details ?? []).Where(d => d.Errors is { Count: > 0 })
+                .Select(d => $"{d.InstanceLocation} {d.EvaluationPath}: {string.Join(",", d.Errors!.Values)}")));
+        }
+    }
+
+    [Theory]
+    [InlineData("eachWhere.onEmpty", false)]
+    [InlineData("eachWhere.empty", false)]
+    [InlineData("eachWhere.inEmpty", false)]
+    [InlineData("eachWhere.extraKey", false)]
+    [InlineData("from.via.number", false)]
+    [InlineData("from.side", false)]
+    [InlineData("ofRecord.number", false)]
+    [InlineData("catchUp.statesEmpty", false)]
+    [InlineData("catchUp.extraKey", false)]
+    [InlineData("catchUp.topLevel", false)]
+    [InlineData("v16.eachWhere", false)]
+    [InlineData("v16.via", false)]
+    [InlineData("v16.row", false)]
+    [InlineData("v16.ofRecord", false)]
+    [InlineData("v16.catchUp", false)]
+    [InlineData("v16.partnerSource", false)]
+    [InlineData("v17.unchanged", true)]
+    [InlineData("v16.none", true)]
+    public void AppSchema_Format17EventKeys(string change, bool valid)
+    {
+        var p = Production();
+        var order = IntegrationEvent(p, "prod-order-to-workorder");
+        var receipt = IntegrationEvent(p, "prod-receipt");
+        var reverse = IntegrationEvent(p, "prod-receipt-reverse");
+        var each = order["effects"]![0]!["eachWhere"]!.AsArray();
+        var viaFrom = receipt["effects"]![0]!["set"]![0]!["from"]!;
+        var undo = reverse["effects"]![0]!;
+        void V16() => p["formatVersion"] = 16;
+        switch (change)
+        {
+            case "eachWhere.onEmpty": each[1]!["onEmpty"] = "nope"; break;
+            case "eachWhere.empty": order["effects"]![0]!["eachWhere"] = new JsonArray(); break;
+            case "eachWhere.inEmpty": each[0]!["in"] = new JsonArray(); break;
+            case "eachWhere.extraKey": each[0]!["x"] = 1; break;
+            case "from.via.number": viaFrom["via"] = 1; break;
+            case "from.side": viaFrom["side"] = "middle"; break;
+            case "ofRecord.number": undo["ofRecord"] = 1; break;
+            case "catchUp.statesEmpty": order["catchUp"]!["states"] = new JsonArray(); break;
+            case "catchUp.extraKey": order["catchUp"]!["offset"] = 1; break;
+            case "catchUp.topLevel":
+                p["events"] = new JsonArray(JsonNode.Parse("""{ "code": "x", "catchUp": {} }""")); break;
+            case "v16.eachWhere": V16(); receipt["effects"]![0]!["eachWhere"] = each.DeepClone(); viaFrom.AsObject().Remove("via"); RemoveOthers(); break;
+            case "v16.via": V16(); RemoveOthers(keep: "via"); break;
+            case "v16.row": V16(); RemoveOthers(keep: "row"); break;
+            case "v16.ofRecord": V16(); RemoveOthers(keep: "ofRecord"); break;
+            case "v16.catchUp": V16(); RemoveOthers(keep: "catchUp"); break;
+            case "v16.partnerSource": V16(); RemoveOthers(keep: "source"); break;
+            case "v16.none": V16(); RemoveOthers(); break;
+        }
+        Evaluator.Evaluate(p).IsValid.Should().Be(valid, change);
+
+        // 只留下要測的那一個新鍵，其餘格式 17 的鍵拿掉，確認是那個鍵讓 16 被拒
+        void RemoveOthers(string keep = "")
+        {
+            if (keep != "via") foreach (var s in receipt["effects"]![0]!["set"]!.AsArray()) s!["from"]?.AsObject().Remove("via");
+            if (keep != "ofRecord") undo.AsObject().Remove("ofRecord");
+            if (keep != "catchUp") order.AsObject().Remove("catchUp");
+            var fx = order["effects"]![0]!.AsObject();
+            if (keep != "eachWhere" && change != "v16.eachWhere") fx.Remove("eachWhere");
+            if (keep != "row") fx["set"]!.AsArray().RemoveAt(0);
+            if (keep != "source") order["source"] = "sales-order";
+        }
+    }
 }
