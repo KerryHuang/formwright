@@ -25,7 +25,7 @@ public class UpgradeDisplayKeyTests
     private static readonly string[] Synthetic = ["rules", "approvers"];
 
     /// <summary>套件寫法用代號時的欄位設定鍵：屬性是 <c>ParentDefaultFieldId</c>，套件裡是 <c>parentDefaultField</c>。</summary>
-    private static readonly Dictionary<string, string> ConfigRenames = new(StringComparer.Ordinal) { ["parentDefaultFieldId"] = "parentDefaultField" };
+    private static readonly Dictionary<string, string> ConfigRenames = new(StringComparer.Ordinal) { ["parentDefaultFieldId"] = "parentDefaultField", ["toleranceFieldId"] = "toleranceField" };
 
     private static IEnumerable<string> PropertyNames()
     {
