@@ -33,7 +33,7 @@
 2. **變更中出貨單照常過帳**：已出貨量回寫不被 `AmendGate` 或事實鎖擋，減量下限隨之提高（設計 §4.4）。→ Task 10 `Amending_ShipmentPostedMeanwhile_DeliveredWrites_LowerBoundRises`。
 3. **第二次變更**：序號 2、快照取第二次進入時的值，第一次的差異不被覆寫。→ Task 6 `SecondAmendment_SeqTwo_SnapshotFromReentry`。
 4. **變更中轉取消**：變更紀錄以取消結束、差異照算；有未取消工令時照取消守衛擋下，變更紀錄維持未結束。→ Task 6 `Amending_ToCancelled_ClosesAsCancelled`、Task 10 `Amending_CancelWithWorkorder_Blocked_AmendmentStaysOpen`。
-5. **採購再確認被退回到變更中**：退回後可再改、再送，同一筆變更紀錄在最終同意時才結束。→ Task 14 `PoAmend_ReturnedToChanging_EditAndResubmit_ClosesOnce`。
+5. **採購再確認被駁回、留在變更中**：駁回後可再改、再送，同一筆變更紀錄在最終同意時才結束。→ Task 14 `PoAmend_RejectedStaysChanging_EditAndResubmit_ClosesOnce`。
 
 ---
 
@@ -122,13 +122,14 @@
   - Domain：`public record EventAmend(List<long> UpdateWhenStates, List<long> SetFieldIds, EventAmendCancel? CancelWhenZero, List<long>? NotifyGroupIds)`、`public record EventAmendCancel(long FieldId, long ToState)`；`EventDefinition.Amend : EventAmend?`。`SetFieldIds` 是目標欄位 Id（`set[].to` 的子集合）；`CancelWhenZero.FieldId` 是來源明細的數量欄位 Id；`NotifyGroupIds` 是權限群組 Id。
   - 套件：`AppAmend(AppAmendWhen UpdateWhen, List<string> Set, AppAmendCancel? CancelWhenZero, AppAmendNotify? Notify)`、`AppAmendWhen(List<string> States)`、`AppAmendCancel(string Field, string To)`、`AppAmendNotify(List<string> Groups)`；JSON 形狀照設計 §6.1。群組代碼對照方式同轉移 `groups`（套件群組代碼 → 開啟時對應的群組 Id）。
   - 驗證（設計器與套件同一套，違反 400，鍵掛 `definition.amend`）：`EventAmendEffectShape`「變更調和只能用在只有一個逐列新增（create＋each）效果的事件」、`EventAmendUpdateWhen`「自動調整的狀態必須是目標狀態流程的一般狀態（不是唯讀、不是取消類）」、`EventAmendSet`「要重新套用的欄位「{0}」不在這個效果的設定裡，或是追溯、狀態欄位」、`EventAmendCancelField`「歸零取消依據的欄位必須是來源明細的數字欄位」、`EventAmendCancelTo`「歸零取消的目標狀態必須是取消類狀態，且每個自動調整的狀態都能轉移過去」、`EventAmendNotifyGroup`「通知群組「{0}」不存在」。
-  - 測試套件 `AppTestPackagesAmend.Package(bool withAmend = true, string version = "1.0.0", int formatVersion = 18)`（單一積木包 `test-amend`，用字不用業務詞，照 `NoBusinessWordsTests` 精神）：
+  - 測試套件 `AppTestPackagesAmend.Package(bool withAmend = true, string version = "1.0.0", int formatVersion = 18, bool reasonRequired = true, bool withSecondAmending = false, bool withStatusEvent = false)`（後三個參數給 Task 4、6 的變體用，本 task 一併做進夾具）（單一積木包 `test-amend`，用字不用業務詞，照 `NoBusinessWordsTests` 精神）：
     - `am-doc`（表頭：`no` 文字、`note` 文字、`status`、`total` 彙總 `am-line.amount` 加總）；狀態 `draft`（起始）、`confirmed`、`changing`（`editable`、`amending: { reasonRequired: true }`）、`cancelled`（唯讀、取消類）；轉移 draft→confirmed、confirmed→changing、changing→confirmed、changing→cancelled、confirmed→cancelled、draft→cancelled，群組皆空。
     - `am-ref`（兩欄的參照目標：`name`）。
     - `am-line`（明細：`name` 文字、`ref` 參照 `am-ref`、`kind` 下拉 `a`／`b`、`qty` decimal scale 2、`due` 日期、`price` 貨幣、`amount` 公式 `qty*price`）。
     - `am-job`（目標：`name`、`qty`、`due`、`docLine` lineTrace → `am-line`、`status`）；狀態 `draft`、`released`、`cancelled`（唯讀、取消類）；轉移 draft→released、draft→cancelled、released→cancelled。
-    - `am-ship`（下游：表頭 `fromDoc` 參照、明細 `am-ship-line` 的 `sourceLine` lineTrace、`name`、`qty`）；轉換 `am-doc-to-ship`（`sourceStates: ["confirmed"]`、lines 複製 `name` 與 `ref`，Task 7 用：`ref` 因此成為被追溯列的鎖定參照欄位）。
+    - `am-ship`（下游表頭：`no` 文字、`fromDoc` 參照 `am-doc`）；`am-ship-line`（下游明細：`ship` 明細關係指向 `am-ship`、`sourceLine` lineTrace → `am-line`（唯讀）、`name` 文字、`ref` 參照 `am-ref`、`qty` decimal scale 2）。轉換 `am-doc-to-ship`：`source: "am-doc"`、`target: "am-ship"`、`sourceStates: ["confirmed"]`、表頭 `sourceField: "am-ship.fromDoc"`、`lines: { sourceModule: "am-line", targetModule: "am-ship-line", sourceLineField: "am-ship-line.sourceLine", quantity: { from: "am-line.qty", to: "am-ship-line.qty" }, copy: [{ from: "am-line.name", to: "am-ship-line.name" }, { from: "am-line.ref", to: "am-ship-line.ref" }] }`（寫法照 `AppTestPackagesConversion.ConversionJson`）。Task 7 用：`ref` 因此成為被追溯列的鎖定參照欄位。
     - 群組 `a-planner`。
+    - `reasonRequired` 決定 `changing` 的 `amending.reasonRequired`；`withSecondAmending` 時 `am-doc` 多一個 `changing2`（`editable`、`amending`），轉移 confirmed→changing2、changing2→confirmed、changing→changing2；`withStatusEvent` 時 `am-ref` 多 `doc`（參照 `am-doc`）與 `action`（文字）兩欄，並加三個事件 `am-ref-to-changing`／`am-ref-to-confirmed`／`am-ref-to-cancelled`（`am-ref` 存檔觸發，`when` 分別是 `action` 等於 `changing`／`confirmed`／`cancelled`；效果 `{ code: "touch", kind: "update", target: "am-doc", via: "am-ref.doc", set: [{ to: "am-doc.status", const: "opt_<狀態>" }] }`，寫法照 `production.app.json` 的報工 `touch` 效果）。
     - 事件 `am-confirm-job`：`trigger: { on: "transition", from: ["draft", "changing"], to: "confirmed" }`、效果 `create` each `am-line` → `am-job`，`eachWhere` 只收 `kind = a`，`set`：`docLine ← $row`、`qty ← line.qty`、`due ← line.due`、`status ← opt_draft`；`withAmend` 時 `amend: { updateWhen: { states: ["draft"] }, set: ["am-job.qty", "am-job.due"], cancelWhenZero: { field: "am-line.qty", to: "cancelled" }, notify: { groups: ["a-planner"] } }`。
 
 - [ ] **Step 1: 寫失敗測試** `EventAmendDeclarationTests`：
@@ -146,6 +147,7 @@
 **Files:**
 - Create: `backend/src/DynamicModules.Application/Dynamic/AmendService/AmendGate.cs`、`AmendRequestContext.cs`、`AmendmentScope.cs`、`AmendmentStage.cs`、`AmendmentRecorder.cs`、`AmendMessages.cs`
 - Create: `backend/src/DynamicModules.Domain/Amendments/AmendmentSnapshot.cs`
+- Modify: `EventService/EventStage.cs`（第 1 輪起呼叫 `AmendmentStage.ProcessAsync`）
 - Modify: `RecordService/Commands/UpdateRecord/UpdateRecordRequest.cs`（init 屬性 `string? AmendReason`）、`UpdateRecordHandler.cs`（設 `AmendRequestContext.Reason`；`AmendEditWithTransition` 檢查）、`backend/src/DynamicModules.WebAPI/Controllers/v3/Dynamic/RecordsController.cs:68`（body 加 `AmendReason` 轉接）、`DependencyInjection.cs`（註冊 stage，照 `:103-127`）、`Common/MessageText.cs`
 - Test: `tests/DynamicModules.WebAPITests/Dynamic/AmendmentTests.cs`（新，`[Trait("Category", "Postgres")]`，Task 5、6 續加）
 
@@ -156,7 +158,8 @@
   - `AmendRequestContext`（scoped）：`string? Reason { get; set; }`。
   - `AmendmentSnapshot(Dictionary<string, JsonElement?> Header, Dictionary<string, List<AmendmentRow>> Details)`、`AmendmentRow(long Id, Dictionary<string, JsonElement?> Values)`；`static string Serialize(AmendmentSnapshot)`、`static AmendmentSnapshot Parse(string json)`。明細依列 Id 遞增排序。
   - `AmendmentRecorder.OpenAsync(Module module, JournalEntry entry, CancellationToken ct) : Task<ServiceResult?>`，依序：(1) `GetOpenAsync` 已有 → 409 `AmendAlreadyOpen`「這筆記錄已經在變更中」；(2) 有事實：逐事件 key 取定義（含停用的；定義不存在用 key 當名稱），沒宣告 `Amend` 的收集名稱 → 409 `AmendNotSupported`；(3) `AmendingFlag.ReasonRequired` 且 `Reason` 空白 → 400 `AmendReasonRequired`（鍵掛狀態欄位），原因超過 500 → 400 `AmendReasonTooLong`「變更原因最多 500 字」；(4) 新增 `RecordAmendment`（`Seq = CountAsync + 1`、快照＝`entry.AfterValues` 表頭＋各明細模組目前未刪除列）並 `CommitAsync`，唯一違反（`IDatabaseErrors`）→ 409 `AmendAlreadyOpen`。
-  - `AmendmentStage : IWriteStage`，`Order => 6`：對 `JournalView.Merge(journal.Entries)` 中 `Kind == Modified` 且模組狀態機有變更狀態的項目，「前不是變更狀態、後是」→ `OpenAsync`；「前是、後不是」→ Task 6 的 `CloseAsync`（本 task 先留 `return null`）。
+  - `AmendmentStage : IWriteStage`，`Order => 6`；`RunAsync` 呼叫 `public Task<ServiceResult?> ProcessAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)`，對 `JournalView.Merge(journal.Entries)` 處理一次（第 0 輪）。`ProcessAsync` 對 `Kind == Modified` 且模組狀態機有變更狀態的項目：「前不是變更狀態、後是」→ `OpenAsync`；「前是、後是**另一個**變更狀態」→ 409 `AmendAlreadyOpen`（設計 §4.2 第 1 條防呆，整筆回滾）；「前是、後不是」→ Task 6 的 `CloseAsync`（本 task 先留 `return null`）。
+  - `EventStage.RunAsync`：第 1 輪起、在 `integrationGuard.CheckAsync(merged)` 之後先呼叫 `amendmentStage.ProcessAsync(merged, ct)`，有結果就回傳——事件效果造成的進出變更狀態走同一套生命週期，每段日誌只處理一次（第 0 輪已由 Order 6 處理，`EventStage` 不重做）。事件效果進入的變更狀態沒有使用者原因，`reasonRequired` 時照樣 400（fail closed）。
   - `AmendmentScope`（scoped）：`void Opened(long recordId, RecordAmendment a)`、`RecordAmendment? OpenedFor(long recordId)`（Task 6 再加 Closed）。
 
 - [ ] **Step 1: 寫失敗測試**（`AmendmentTests`，夾具照 `PartnerEventTestKit` 的 `ImportAsync`、`CreateAsync`、`SetStatusAsync`）：
@@ -165,6 +168,8 @@
   - `Enter_AmendingTrue_BlankReason_Ok`（T-F3 第 2 步）：用 `amending: true` 的套件變體 → 成功、`Reason` 為 null。
   - `Enter_WithOtherFieldChange_400`（T-F4）：同請求改 `note` → 400 `AmendEditWithTransition`、文字逐字；送回與保存值相同的 `note` 不算改動 → 成功。
   - `Enter_WithFactsOfEventWithoutAmend_409`（T-F5）：`Package(withAmend: false)` 確認後轉 `changing` → 409 `AmendNotSupported`，訊息含事件名稱；狀態仍是 `confirmed`、沒有變更紀錄。
+  - `AmendingToAnotherAmending_409_StateUnchanged`：`Package(withSecondAmending: true)` → 從 `changing` 轉 `changing2` 回 409 `AmendAlreadyOpen`，狀態仍是 `changing`、未結束紀錄仍是原本那筆、原因不變。
+  - `EventEffectEntersAmending_ReasonRequired_400`：`Package(withStatusEvent: true)`（`EffectApplier.UpdateAsync` 只沿來源記錄自己的 `via` 參照更新單一目標，所以由 `am-ref.doc` 指向 `am-doc`）。已確認的 `am-doc`，存 `am-ref`（`doc` 指向它、`action = "changing"`） → `reasonRequired: true` 時 400 `AmendReasonRequired`、`am-ref` 與 `am-doc` 都回滾；`reasonRequired: false` 的變體成功、`am-doc` 有 1 筆未結束變更紀錄（驗證第 1 輪起也經 `ProcessAsync`）。
   - `Enter_Concurrent_OneWins`（T-F7）：同一 `rowVersion` 平行送兩個進入請求 → 一個 200、另一個 409；未結束變更只有 1 筆。SQLite 與 PostgreSQL 各跑（類別已在雙跑集）。
   - `EmptySystem_TempModule_EnterAndReconfirm`（T-F28）：不開任何積木包，用 `ApiTestKit.CreateModule`、`AddField`、設計器保存含變更狀態的工作流，建一筆 → 確認 → 進變更 → 再確認，兩次都 200（再確認的斷言在 Task 6 補上變更紀錄結束）。
 - [ ] **Step 2: 跑測試確認失敗**：`dotnet test backend/tests/DynamicModules.WebAPITests --filter "FullyQualifiedName~AmendmentTests"`。
@@ -199,7 +204,7 @@
   - `Amending_QtyChange_RecomputesAmountAndTotal`（T-F6 第 3 步）：改 `qty` 後該列 `amount` 與表頭 `total` 依新值重算。
   - `Amending_GetRecord_NotFrozen`：`frozenByEffects` 為 false；回到已確認後為 true。
   - `Amending_Attachment_UploadAndDelete_Ok_ThenConfirmed_409`（T-F8b 第 1、2 步）：變更中上傳、刪除附件都成功；再確認後上傳 → 409 `AttachmentPosted`。
-  - `LedgerModuleRecord_Attachment_StillBlocked`（T-F8b 第 3 步）：記帳類模組（`ledgerGate`）的記錄上傳 → 409 照舊。記帳類模組本來就整筆不能改、進不了變更狀態，所以這條驗的是豁免沒有放寬 `ledgerGate`（夾具照 `EffectsRuntimeApiTests` 的記帳模組）。
+  - `LedgerModuleRecord_Attachment_StillBlocked`（T-F8b 第 3 步）：記帳類模組（`ledgerGate`）的記錄上傳 → 409 照舊。記帳類模組本來就整筆不能改、進不了變更狀態，所以這條驗的是豁免沒有放寬 `ledgerGate`（夾具照 `EffectsRuntimeApiTests` 的記帳模組）。為保留「在變更中」的前提，用受控夾具：以 `Db<T>` 直接把記帳模組狀態流程的某狀態寫成 `amending: true`（繞過存檔驗證）並把記錄放進該狀態，再上傳 → 仍 409（防止附件程式寫成「在變更中就放行」）。
   - `Amending_DeleteLines`（T-F11）：刪有 `am-job` 的列 → 409；刪 `am-job` 已取消的列 → 409；刪沒有下游的列 → 200。
   - `Amending_DeleteWholeRecord_409`：整筆刪除照 `DeleteRecordChecks` 擋。
   - `Amending_HistoryRowsCarryAmendmentId`：變更中存檔寫的歷程列（含明細列）`AmendmentId` 等於未結束變更的 Id；進入那次的狀態變更列為 null。
@@ -222,7 +227,7 @@
 - Produces:
   - `AmendmentDiff.Compute(AmendmentSnapshot before, AmendmentSnapshot after, IReadOnlySet<string> ignoredHeaderKeys, IReadOnlyDictionary<string, IReadOnlySet<string>> ignoredLineKeys) : AmendmentDiffData`。忽略：狀態欄位、彙總、履約欄位（`TraceTotal` 不為 null）——它們由系統或下游改動，不是這次變更的內容；公式欄位照列（金額變化要看得到）。
   - `AmendmentDiffData(List<FieldChange> Header, Dictionary<string, AmendmentLinesDiff> Details)`，init `bool NotifyGroupsEmpty`；`FieldChange(string Key, JsonElement? Old, JsonElement? New)`；`AmendmentLinesDiff(List<AmendmentLineRef> Added, List<AmendmentLineRef> Removed, List<AmendmentLineChange> Modified)`；`AmendmentLineRef(long RowId, int Seq)`；`AmendmentLineChange(long RowId, int Seq, List<FieldChange> Fields)`。`Seq` 是列在「列所在那份快照」依 Id 排序的 1 起序號；新增列用變更後、刪除列用變更前。值比較數字以 decimal（`1` 與 `1.0` 相同）。
-  - `AmendmentRecorder.CloseAsync(Module module, JournalEntry entry, CancellationToken ct) : Task<ServiceResult?>`：取未結束紀錄（沒有就略過，防呆）、以目前表頭與明細組「變更後快照」、算差異、填 `ClosedUserId`、`ClosedTime`、`ClosedToOptionId`、`ClosedByCancel = wf.IsCancelledState(to)`、`DiffJson`，記進 `AmendmentScope.Closed(recordId, amendment, before, diff)`。
+  - `AmendmentRecorder.CloseAsync(Module module, JournalEntry entry, CancellationToken ct) : Task<ServiceResult?>`：取未結束紀錄（沒有 → 409 `AmendmentMissing`「這筆記錄在變更狀態，卻找不到未結束的變更紀錄，無法確認變更；請聯絡系統管理員」，整筆回滾，不當成「不必調和」放行）、以目前表頭與明細組「變更後快照」、算差異、填 `ClosedUserId`、`ClosedTime`、`ClosedToOptionId`、`ClosedByCancel = wf.IsCancelledState(to)`、`DiffJson`，記進 `AmendmentScope.Closed(recordId, amendment, before, diff)`。
   - `AmendmentScope.ClosedFor(long recordId) : ClosedAmendment?`，`ClosedAmendment(RecordAmendment Row, AmendmentSnapshot Before, AmendmentDiffData Diff)`；`void MarkNotifyGroupsEmpty(long recordId)`（Task 9 用，改寫 `DiffJson`）。
   - `DynamicRecordResponse` init：`AmendmentSummary? Amendment`（`int Seq, string? Reason, string OpenedUserId, string OpenedUserName, DateTime OpenedTime`）、`int AmendmentCount`。
   - `GetRecordAmendmentsRequest(long Id, string? Locale) : IRequest<ServiceResult>` → `List<RecordAmendmentResponse>`：`RecordAmendmentResponse(int Seq, string? Reason, string OpenedUserId, string OpenedUserName, DateTime OpenedTime, string? ClosedUserId, string? ClosedUserName, DateTime? ClosedTime, string? ClosedTo, bool ClosedByCancel, AmendmentDiffResponse? Diff)`；`AmendmentDiffResponse(List<AmendmentFieldText> Header, List<AmendmentLineText> Lines, bool NotifyGroupsEmpty)`；`AmendmentFieldText(string FieldKey, string FieldLabel, string? OldText, string? NewText, bool Masked)`；`AmendmentLineText(string ModuleKey, long RowId, int Seq, string? Title, string Kind /* added|removed|modified */, List<AmendmentFieldText> Fields)`。
@@ -237,6 +242,8 @@
   - `Reconfirm_NoChanges_ClosesWithEmptyDiff`（設計 §4.5 第 2 條）。
   - `SecondAmendment_SeqTwo_SnapshotFromReentry`（Review Focus 3）。
   - `Amending_ToCancelled_ClosesAsCancelled`（Review Focus 4 前半）：沒有下游的單從變更中轉取消 → `ClosedByCancel = true`、差異照算。
+  - `Amending_MissingAmendmentRow_Reconfirm409_NothingChanges`：以 `Db<T>` 刪掉未結束的變更紀錄後再確認 → 409 `AmendmentMissing`；狀態仍是 `changing`、`am-job` 不變、沒有新歷程列。
+  - `EventEffectReconfirms_ClosesAmendment` 與 `EventEffectCancels_ClosesAmendmentByCancel`：用 Task 4 的 `Package(withStatusEvent: true, reasonRequired: false)`，`am-doc` 先由使用者進入變更並改列數量，再存 `am-ref`（`action = "confirmed"`／`"cancelled"`）→ 該筆變更紀錄 `ClosedTime` 有值、`ClosedToOptionId` 是目標狀態、`ClosedByCancel` 分別為 false／true；再確認那案 `am-job` 已依 Task 9 調和（Task 9 完成前先只斷言紀錄結束）；再確認那案之後使用者可再次進入變更（不被舊的未結束紀錄擋住），取消那案沒有重入轉移、不測。
   - `Amending_GetRecord_ShowsOpenAmendment`：變更中 `amendment.seq`、`reason`、`openedUserName` 有值。
   - `Amendments_PricingHidden_Masked`（T-F8）：差異含 `price` 改動；以沒有 `Pricing` 權限的群組讀 `GET records/{id}/amendments` → 該欄 `masked: true`、文字 null，其餘差異可讀。
   - `Amendments_UnreadableRecord_404`。
@@ -298,7 +305,7 @@
 - Create: `backend/src/DynamicModules.Domain/Events/AmendDecision.cs`、`tests/DynamicModules.DomainTests/Events/AmendDecisionTests.cs`
 - Create: `backend/src/DynamicModules.Application/Dynamic/EventService/Amend/AmendReconciler.cs`、`EventService/Amend/AmendNotifier.cs`
 - Modify: `EventService/EventStage.cs`（事件觸發並套用效果後，若事件有 `Amend`、`AmendmentScope.ClosedFor(entry.RecordId)` 不為 null、且這次轉移的目標＝`ClosedToOptionId` → `reconciler.ReconcileAsync`）
-- Modify: `EventService/EffectApplier.cs`（新增 `internal Task<Dictionary<string, JsonElement?>> BuildSetValuesAsync(EffectRun run, EventEffect fx, Module target, Module lineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, long itemKey, CancellationToken ct)`，包既有 `BuildValuesAsync`；呼叫端自己只留 `amend.set` 的欄位）
+- Modify: `EventService/EffectApplier.cs`（新增 `internal Task<(Dictionary<string, JsonElement?> Values, ServiceResult? Error)> BuildSetValuesAsync(EffectRun run, EventEffect fx, Module target, Module lineModule, IReadOnlyDictionary<string, JsonElement?> lineValues, long itemKey, CancellationToken ct)`，包既有 `BuildValuesAsync`（`EffectApplier.cs:190-221`，回 `(Values, string? Error)`），`Error` 不是 null 時照 `UpdateAsync` 的寫法轉成 `ServiceResult.Conflict(error)` 回傳；呼叫端自己只留 `amend.set` 的欄位）
 - Modify: `backend/src/DynamicModules.Domain/Entities/Dynamic/RecordHistory.cs`（`HistoryCauses.Amend = "amend"`）、`Notification.cs`（`NotificationKinds.IntegrationAmendNotice = "integrationAmendNotice"`）、`Common/MessageText.cs`
 - Test: `OrderAmendTests.cs`（續）、`AmendmentTests.cs`（T-F18 用測試套件）
 
@@ -307,8 +314,8 @@
 - Produces:
   - `AmendDecision.Decide(bool lineChanged, bool targetGoneOrCancelled, decimal? lineQtyAfter, bool hasCancelWhenZero, bool targetInUpdateWhen, bool targetUntouched) : AmendAction`；`enum AmendAction { None, Update, Cancel, NotifyChange, NotifyReopen }`。順序照設計 §6.3：沒變 → None；目標已刪或取消類 → 數量 > 0 為 NotifyReopen、否則 None；數量變 0 且有 `cancelWhenZero` → 在 `updateWhen` 為 Cancel、否則 NotifyChange；其餘 → 在 `updateWhen` 且沒被改過為 Update、否則 NotifyChange。
   - `AmendReconciler.ReconcileAsync(EffectRun run, ClosedAmendment amendment, CancellationToken ct) : Task<ServiceResult?>`：
-    1. 取這個事件與效果在來源記錄上的事實（`facts.ListByEffectAsync`），每筆事實的 `ItemKey` 是來源列 Id、`TargetRecordId` 是目標。
-    2. 「沒被改過」：以**變更前快照**的那一列（與快照表頭當 `run.Source`）呼叫 `BuildSetValuesAsync` 算 `amend.set` 欄位，與目標目前值逐欄比（數字 decimal 比較）。新值以目前的列與表頭算。
+    1. 取這個事件與效果在來源記錄上的事實（`facts.ListByEffectAsync`），每筆事實的 `ItemKey` 是來源列 Id、`TargetRecordId` 是目標。**只調和 `ItemKey` 在變更前快照裡的事實**；不在快照的（這次再確認才補建、或快照之後新加的列）略過，不更新也不通知。來源列在差異的 `Modified` 才算「列變了」；不在 `Modified` 的一律 None（刪除列因有事實已被 §5 第 2 項擋下）。
+    2. 「沒被改過」：以**變更前快照**的那一列（與快照表頭當 `run.Source`）呼叫 `BuildSetValuesAsync` 算 `amend.set` 欄位，與目標目前值逐欄比（數字 decimal 比較）。新值以目前的列與表頭算。前後任一次求值回 `Error` → 原樣回傳、整個再確認回滾，不做部分更新。
     3. Update：`using cause.Enter(new HistoryCauseInfo(HistoryCauses.Amend, operation.OperationId, run.SourceRecordId))`、`using amendHistory.Enter(amendment.Row.Id)`，以 `EffectWriter.UpdateAsync(targetId, values)` 寫 `amend.set` 欄位。Cancel：同樣包裝，寫狀態欄位 `opt_{CancelWhenZero.ToState}`。寫入失敗（目標守衛、轉移不存在）→ 原樣回傳，整個再確認回滾（fail closed）。寫完對這段日誌呼叫 `TraceGuardStage.CheckAsync`（目標的追溯守衛：`TraceGuardStage` 在 Order 7 已跑過，事件寫入要補跑）。
     4. 收集 NotifyChange（目標標題、目前狀態標籤、`amend.set` 中前後算值不同的欄位與舊新值）、NotifyReopen（項次、目標模組名、目標標題）。
     5. 有要通知的 → `AmendNotifier.NotifyAsync`；群組展開後沒有人 → 不發，`amendmentScope.MarkNotifyGroupsEmpty(recordId)`。
@@ -324,7 +331,7 @@
   - `ZeroThenBack_NotRecreated_ReopenNotice`（T-F16b）：第 1 次歸零 → 草稿取消；第 2 次加回 5 → 工令張數不變，通知行「#1 原工令 WO-… 已取消，需重新開立」。
   - `NotifyGroupEmpty_NoError_DiffMarked`（T-F16c）：把 `planner` 群組成員清空（`IAccountRepository.SetGroupMembersAsync`），改已發放工令的列再確認 → 200、沒有通知、`GET records/{id}/amendments` 該筆 `diff.notifyGroupsEmpty = true`。
   - `MoreThanTwentyTargets_TraceListMore`：21 張已發放工令 → 通知 20 行加「…共 21 筆」句。
-- [ ] **Step 3: 寫 T-F18 失敗測試**（`AmendmentTests`，測試套件）`ReconcileCancelBlocked_WholeReconfirmRollsBack`：建好後以 `Db<T>` 直接把 `am-job` 狀態流程的 `draft→cancelled` 轉移移除，列改 0 再確認 → 失敗（`WorkflowNotAllowed` 的 400 或守衛的 409，斷言非 2xx）；訂單仍在 `changing`、變更紀錄 `ClosedTime` 為 null、工令仍是草稿。
+- [ ] **Step 3: 寫 T-F18 失敗測試**（`AmendmentTests`，測試套件）`ReconcileCancelBlocked_WholeReconfirmRollsBack`：建好後以 `Db<T>` 直接把 `am-job` 狀態流程的 `draft→cancelled` 轉移移除，列改 0 再確認 → 失敗（`WorkflowNotAllowed` 的 400 或守衛的 409，斷言非 2xx）；訂單仍在 `changing`、變更紀錄 `ClosedTime` 為 null、工令仍是草稿。另加 `ReconcileEvalError_RollsBack_NoPartialUpdate`：兩列各有草稿 `am-job`，建好後以 `Db<T>` 改寫事件 `am-confirm-job` 的定義 JSON，把 `set` 中寫 `am-job.due` 的那項換成 `formula: { expr: "qty *", side: "line" }`（`BuildValuesAsync` 的 `FormulaParser.Parse` 失敗回 `公式不正確：…`），兩列都改量再確認 → 409、訊息以「公式不正確」開頭（確認是求值錯誤，不是其他守衛）；兩張 `am-job` 的 `qty` 都沒變、變更紀錄未結束。
 - [ ] **Step 4: 實作** reconciler、notifier、`EventStage` 掛點、`EffectApplier` 開放方法、常數與訊息。
 - [ ] **Step 5: 跑測試**：`AmendDecisionTests`、`OrderAmendTests`、`AmendmentTests`、`OrderToWorkorderTests`、`PartnerEventTests`、`EffectsRuntimeApiTests`，全綠。
 - [ ] **Step 6: Commit** `feat(s2f-2): 再確認依差異調和草稿工令、歸零取消、其餘通知生管`
@@ -339,7 +346,7 @@
 - Consumes: Task 8 helper；Task 9 調和。
 
 - [ ] **Step 1: 寫測試**：
-  - `AddedMakeLine_CreatesOneDraft_ExistingNotRecreated`（T-F17a）。
+  - `AddedMakeLine_CreatesOneDraft_ExistingNotRecreated`（T-F17a）：另斷言新工令的數量、交期等於新列（沒被調和再改一次），既有工令沒動，生管沒有收到通知。
   - `AddedBuyLine_NoWorkorder`（T-F17b）。
   - `AddedGoodsLine_NoSupplyType_409`（T-F17c）：錯誤碼 `EventEachValueMissing`；訂單留在 `changing`。
   - `ProductionSuspended_ReconfirmNoAdjustNoCreate_CatchUpCreatesOnly`（T-F19）：關閉生產（`CloseAsync("production")`，整合 `Suspended`）→ 變更改量並加自製列 → 再確認 200，既有工令不變、沒有新工令；重開生產、跑補連動（`POST records/{id}/catch-up`）→ 只多出新列的工令，既有工令數量仍是舊值。
@@ -464,7 +471,7 @@
 - [ ] **Step 2: 寫失敗測試** `BuiltinAmendToleranceTests`：
   - `PoAmend_DirectReconfirm_NeedsSubmit_ThenApprove`（T-F12a）：總額 50000 的已確認採購單進變更、改交期 → 直接轉已確認 400 `NeedsSubmit` → 送簽、依既有金額流程同意 → 回到已確認、變更紀錄結束（`ClosedUserId` 是觸發同意的使用者）。
   - `PoAmend_BelowThreshold_DirectConfirm`（T-F12b）。
-  - `PoAmend_ReturnedToChanging_EditAndResubmit_ClosesOnce`（Review Focus 5）：退回目標照流程設定；若內建流程退回不到變更中，測試改成只驗「簽核中改內容 409、撤回後可改再送、最終同意只結束一筆變更紀錄」，並在回報註明。
+  - `PoAmend_RejectedStaysChanging_EditAndResubmit_ClosesOnce`（Review Focus 5）：內建採購流程沒有設駁回目標（`RejectTo`），駁回時記錄留在送簽來源狀態（`ApprovalActionHandlers.cs:421` 的 `rt != inst.FromOptionId` 判斷）。步驟：變更中改交期 → 送簽（總額 50000）→ 簽核中改內容 409 → 主管駁回 → 記錄仍在 `changing`、未結束變更紀錄仍是同一筆 → 改交期 → 再送簽 → 同意 → 回到已確認；`Dynamic_RecordAmendment` 這筆記錄只有 1 筆、`ClosedTime` 只被寫一次、差異含兩次改動的最終值。撤回另寫一案 `PoAmend_Withdrawn_EditAndResubmit`，不能取代本案。
   - `Order_TolerancePickup_CustomerItemBlank`（T-F21a 內建版：客戶 5／品項 10、客戶空／品項 10、都空）。
   - `OrderToShipment_LinePct5_Over105Blocked`（T-F22a 內建版，開銷售＋庫存）。
   - `PoToReceipt_LinePct3_Receive103`（T-F24，開採購＋庫存）。
@@ -482,7 +489,7 @@
 - Modify: `frontend/src/domain/dynamic/workflow.ts`（`selectableStates` 排除「目前不在變更狀態時的變更狀態目標」；新 `amendTargets(workflow, state): string[]`；設計器 `setStateAmending(d, optionId, on)`：勾選同時設 `editable`；`setStateEditable` 取消時一併移除 `amending`；`buildWorkflow` 保留 `amending`；髒檢查簽名加 `amending`）
 - Modify: `frontend/src/presentation/dynamic/workflow/WorkflowTab.vue`（桌機欄與手機版各一個「變更狀態」勾選，另一個「原因必填」勾選只在變更狀態時出現）
 - Create: `frontend/src/presentation/dynamic/amendments/AmendReasonDialog.vue`、`RecordAmendments.vue`、`AmendmentBadge.vue`
-- Modify: `frontend/src/pages/dynamic/DetailPage.vue`（`headerActions` 加 `amend-${to}`；`#badge` slot 放 `AmendmentBadge`；變更中的原因橫幅；`RecordHistory` 前放 `<RecordAmendments id="amendments">`）、`frontend/src/presentation/dynamic/history/RecordHistory.vue`（`amendmentSeq` 有值時列加「第 N 次變更」標籤；`cause.amend` 文字）、`frontend/src/services/api/dynamic-api.ts`（`recordAmendments(id, locale)`；更新記錄可帶 `amendReason`）、`frontend/src/application/queries/records-queries.ts`（查詢 hook）
+- Modify: `frontend/src/pages/dynamic/DetailPage.vue`（`headerActions` 加 `amend-${to}`；`#badge` slot 放 `AmendmentBadge`；變更中的原因橫幅；`RecordHistory` 前放 `<RecordAmendments id="amendments">`）、`frontend/src/presentation/dynamic/history/RecordHistory.vue`（`amendmentSeq` 有值時列加「第 N 次變更」標籤；`cause.amend` 文字）、`frontend/src/services/api/dynamic-api.ts`（`recordAmendments(id, locale)`；更新記錄可帶 `amendReason`）、`frontend/src/application/dynamic/queries/records-queries.ts`（查詢 hook）
 - Modify: 通知清單元件（grep `approvalNotify` 找到依種類呈現的位置）：`integrationAmendNotice` 顯示標題與 `DataJson.lines`
 - Modify: `shared/i18n/{zh-TW,en-US,th,vi}/ui.json`
 - Test: `frontend/src/domain/dynamic/workflow.vitest.spec.ts`（續）、`frontend/src/presentation/dynamic/amendments/AmendReasonDialog.vitest.spec.ts`、`RecordAmendments.vitest.spec.ts`、`frontend/src/pages/dynamic/DetailPage.amend.vitest.spec.ts`
@@ -538,12 +545,12 @@
 
 ### Task 18: 後段——對照驗收與回填
 
-照 `/Users/kerry/.claude/plugins/cache/plugharbor/lifecycle/4.3.7/skills/implement/references/after.md` 做（Spec 欄的設計文件；`<feature>` 用 `s2f`）。
+照 `<lifecycle 根>/skills/implement/references/after.md` 做（`<lifecycle 根>` 是已安裝的 lifecycle plugin 目錄，本計畫撰寫時為 4.3.7；Spec 欄的設計文件；`<feature>` 用 `s2f`）。
 
 - [ ] **Step 1:** `python3 <lifecycle 根>/skills/qa-verify/scripts/spec_to_cases.py docs/superpowers/specs/2026-12-03-order-change-design.md .tmp/implement/s2f/cases.md`，exit 非 0 就回報 stderr、停止。
 - [ ] **Step 2:** 逐案對到證據（測試名或走查截圖），寫 `.tmp/implement/s2f/acceptance-trace.md`；42 案用下方對照表起底。`[ui]` 案例（T-F29、T-F30）建議收尾後跑 `lifecycle:qa-verify`。有案例沒證據 → 本 task 不算完成，回報主控補做。
 - [ ] **Step 3:** `docs/feature.md` 把「超交容許量（段 s2f）」「訂單變更（段 s2f）」兩項打勾、行尾加 `` `YYYY/MM/DD` ``，跑 `python3 <lifecycle 根>/scripts/feature_checklist.py docs/feature.md --write`。
-- [ ] **Step 4:** `ticket.tool` 是 `github`：照 after.md「同步票」叫 `tickets:ticket-ops` 處理段裡的票（roadmap s2f 列沒有票號就回報「無對應票」）。
+- [ ] **Step 4:** `ticket.tool` 是 `github`：照 after.md 與 `<lifecycle 根>/references/feature-checklist.md`「同步票」的判定（看 `feature.md` 兩個項目尾端的票號與腳本 `--tickets` 的結果，不以 roadmap 有沒有票號決定），叫 `tickets:ticket-ops` 同步；判定沒有對應票就回報「無對應票」。roadmap s2f 列的狀態欄不在本 task 改（段上線時由 `formwright-ship` 收尾改成「✅ 已上線」），回報寫明。
 - [ ] **Step 5:** 逐檔 `git add` `docs/feature.md`，commit `docs(s2f): 功能清單打勾並重算`；`.tmp/` 不進 git。回報驗收對照、清單、同步票分開宣稱。push、合併交給 `formwright-ship`。
 
 ---
