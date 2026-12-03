@@ -17,11 +17,17 @@ async (paths = ['/dynamic/master-equipment'], allow = [], expect = null) => {
   const results = [];
   const failures = [];
   for (const p of paths.length ? paths : [null]) {
+    let stale = false;
     if (p !== null) {
+      // 換頁前記下舊標題：舊頁的標題本來就在，只等「有標題」會量到舊頁（#212）。要量的就是目前這頁時不必等它變。
+      const before = location.pathname === p ? null : heading();
+      const beforeText = before?.textContent;
+      const changed = () => { const h = heading(); return h !== null && (before === null || h !== before || h.textContent !== beforeText); };
       history.pushState({}, '', p);
       dispatchEvent(new PopStateEvent('popstate'));
-      // 等到頁面標題畫出來（最多 15 秒），固定等幾秒在冷啟動時會量到空頁。
-      for (let i = 0; i < 30 && !heading(); i++) await wait(500);
+      // 等到新頁的標題畫出來（最多 15 秒），固定等幾秒在冷啟動時會量到空頁。
+      for (let i = 0; i < 30 && !changed(); i++) await wait(500);
+      stale = heading() !== null && !changed();
     }
     await wait(1500);
     const name = p ?? '(目前畫面)';
@@ -38,6 +44,7 @@ async (paths = ['/dynamic/master-equipment'], allow = [], expect = null) => {
     const dialog = measure('.q-dialog *');
     const title = heading()?.textContent?.trim() ?? null;
     if (p !== null && title === null) failures.push(`${name} 找不到頁面標題（頁面沒畫出來，量測無效）`);
+    if (stale) failures.push(`${name} 換頁後標題沒換（量到的可能是舊頁，請整頁導航後再量）`);
     const drawn = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     if (expect !== null && ![...document.querySelectorAll(expect)].some(drawn)) failures.push(`${name} 找不到量測目標 ${expect}`);
     if (overflow) failures.push(`${name} 整頁 ${d.scrollWidth}/${d.clientWidth}`);

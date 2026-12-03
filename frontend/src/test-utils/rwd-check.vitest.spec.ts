@@ -107,11 +107,55 @@ describe('rwd-check.js', () => {
     expect(r.failures).toHaveLength(7);
   });
 
+  /** 模擬路由：popstate 時把標題換成新頁的（render 給 null 表示換頁後標題不動）。 */
+  const routeTo = (render: (path: string) => string | null) => {
+    const onPop = () => {
+      const html = render(location.pathname);
+      if (html !== null) document.querySelector('main h1')!.outerHTML = html;
+    };
+    addEventListener('popstate', onPop);
+    return () => removeEventListener('popstate', onPop);
+  };
+
   it('給路徑時逐一換頁並在失敗訊息帶路徑', async () => {
     size('html', 900, 820);
+    const off = routeTo((p) => `<h1>頁 ${p}</h1>`);
     const r = await run(820, ['/a', '/b']);
+    off();
     expect(r.results.map((x) => x.path)).toEqual(['/a', '/b']);
     expect(r.failures).toEqual(['/a 整頁 900/820', '/b 整頁 900/820']);
+  });
+
+  it('換頁後標題沒換（量到的是舊頁）判失敗，不拿舊頁的數字充數', async () => {
+    history.replaceState({}, '', '/');
+    const off = routeTo(() => null);
+    const r = await run(820, ['/next']);
+    off();
+    expect(r.failures).toEqual(['/next 換頁後標題沒換（量到的可能是舊頁，請整頁導航後再量）']);
+  });
+
+  it('新頁標題文字相同但元素換過了，也算換好', async () => {
+    history.replaceState({}, '', '/');
+    const off = routeTo(() => '<h1>使用者</h1>');
+    const r = await run(820, ['/same-title']);
+    off();
+    expect(r.failures).toEqual([]);
+  });
+
+  it('同一個元素只換文字，也算換好', async () => {
+    history.replaceState({}, '', '/');
+    const onPop = () => { document.querySelector('main h1')!.textContent = '設備'; };
+    addEventListener('popstate', onPop);
+    const r = await run(820, ['/equipment']);
+    removeEventListener('popstate', onPop);
+    expect(r.failures).toEqual([]);
+    expect(r.results[0]).toMatchObject({ title: '設備' });
+  });
+
+  it('要量的就是目前這頁時不必等標題變', async () => {
+    history.replaceState({}, '', '/here');
+    const r = await run(820, ['/here']);
+    expect(r.failures).toEqual([]);
   });
 
   /** jsdom 的元素沒有尺寸：指定量測目標畫出來的大小。 */
