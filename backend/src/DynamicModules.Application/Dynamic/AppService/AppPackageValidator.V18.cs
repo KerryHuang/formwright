@@ -85,9 +85,17 @@ public static partial class AppPackageValidator
         }
     }
 
-    /// <summary>目標模組在本套件時，以代號換成暫時 Id 跑共用的語意規則；目標不在本套件回 null（安裝時驗）。</summary>
+    /// <summary>
+    /// 歸零欄位屬於 each 來源明細（前綴與本套件型別）不看目標，一律先驗；目標模組在本套件時，再以代號換成暫時 Id 跑共用的語意規則，
+    /// 目標不在本套件時其餘（目標狀態、外部欄位型別）交安裝時驗。
+    /// </summary>
     private static MessageRef? AmendSemanticError(AppPackageData p, AppEffect fx, AppAmend amend)
     {
+        // 歸零取消依據欄位：先比前綴是不是 each；each 在本套件就看型別，夥伴符號的型別交安裝時驗
+        var eachModule = p.Modules.FirstOrDefault(m => m?.Code == fx.Each);
+        bool CancelOfEach(long _) => AmendRules.CancelFieldOfEach(amend.CancelWhenZero!.Field, fx.Each!, code => eachModule is null ? null
+            : eachModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == code) is { } f && AmendRules.IsNumeric(f.Type));
+        if (amend.CancelWhenZero is not null && !CancelOfEach(0)) return MessageRef.Of(MessageText.EventAmendCancelField);
         if (p.Modules.FirstOrDefault(m => m?.Code == fx.Target) is not { } target) return null;
         var fieldIds = new Dictionary<string, long>(StringComparer.Ordinal);
         long Field(string name) => fieldIds.TryGetValue(name, out var id) ? id : fieldIds[name] = fieldIds.Count + 1;
@@ -109,10 +117,6 @@ public static partial class AppPackageValidator
         var effectSets = fx.Set.Where(x => x is not null && !string.IsNullOrEmpty(x.To)).GroupBy(x => Field(x.To))
             .ToDictionary(g => g.Key, g => g.Any(x => x.From is { Field: "$row" }));
         var cancel = amend.CancelWhenZero is { } c ? new EventAmendCancel(Field(c.Field), Option(c.To)) : null;
-        // 歸零取消依據欄位：先比前綴是不是 each；each 在本套件就看型別，夥伴符號的型別交安裝時驗
-        var eachModule = p.Modules.FirstOrDefault(m => m?.Code == fx.Each);
-        bool CancelOfEach(long _) => AmendRules.CancelFieldOfEach(amend.CancelWhenZero!.Field, fx.Each!, code => eachModule is null ? null
-            : eachModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == code) is { } f && AmendRules.IsNumeric(f.Type));
         var names = fieldIds.ToDictionary(x => x.Value, x => x.Key);
         return AmendRules.FirstError(wf, amend.UpdateWhen!.States.Select(Option).ToList(), amend.Set.Select(Field).ToList(), effectSets, cancel,
             CancelOfEach, id => names.GetValueOrDefault(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));

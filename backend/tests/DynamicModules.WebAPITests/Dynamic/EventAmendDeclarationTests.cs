@@ -113,6 +113,16 @@ public class EventAmendDeclarationTests : AmendTestKit
     }
 
     [Fact]
+    public async Task Package_AmendCancelFieldOfOtherModule_PartnerTarget_RejectedOnImport()
+    {
+        // 修正輪 3 R2 收尾：目標是夥伴模組（不在本套件）時，歸零欄位屬於 each 的前綴檢查照樣先做
+        var body = await RejectedAsync(A.Package()
+            .Replace("\"kind\": \"create\", \"target\": \"am-job\", \"each\": \"am-line\"", "\"kind\": \"create\", \"target\": \"other-app/job\", \"each\": \"am-line\"")
+            .Replace("\"cancelWhenZero\": { \"field\": \"am-line.qty\", \"to\": \"cancelled\" }", "\"cancelWhenZero\": { \"field\": \"am-job.qty\", \"to\": \"cancelled\" }"));
+        body.Should().Contain("歸零取消依據的欄位必須是來源明細的數字欄位");
+    }
+
+    [Fact]
     public async Task Package_AmendSemanticError_English_KeepsPathPrefix()
     {
         // 修正輪 2 代做 #2：可翻譯的錯誤仍帶「events[代號].amend: 」路徑前綴（ErrorRefs 保留路徑包裝）
