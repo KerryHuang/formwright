@@ -198,4 +198,25 @@ public class ProductionReceiptTests : IDisposable
         await ReportAsync(wo, 2, 10);
         (await CompletedAsync(wo)).Should().Be(10);
     }
+    // ---- 修正輪 1 必修 1：from.via 的來源欄位也受事後隱藏守衛 ----
+
+    [Fact]
+    public async Task HidingViaSourceField_WithoutAllowHidden_Rejected()
+    {
+        await OpenProductionAsync();
+        await OpenInventoryAsync();
+        var (w, _) = await Layout(Workorder);
+        var url = $"{Base}/modules/{Workorder}/permissions";
+        var current = System.Text.Json.Nodes.JsonNode.Parse((await JsonOf(await _admin.GetAsync(url))).GetRawText())!.AsObject();
+        var groupId = current["groups"]!.AsArray()[0]!["groupId"]!.GetValue<long>();
+        var itemId = long.Parse(w["品項"][2..]);
+        var fields = current["fields"]!.AsArray();
+        fields.Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = itemId, ["groupId"] = groupId, ["access"] = "hidden" });
+        var body = new System.Text.Json.Nodes.JsonObject();
+        foreach (var name in new[] { "groups", "users", "fields", "options" }) body[name] = current[name]!.DeepClone();
+        var res = await _admin.PutAsJsonAsync(url, body);
+        var text = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        text.Should().Contain("allowHiddenSource").And.Contain("prod-receipt");
+    }
 }

@@ -50,7 +50,16 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
         if (side is null) return result;
         var module = side == "line" && !string.IsNullOrEmpty(fx.Each) ? await modules.GetByKeyAsync(fx.Each, includeChildren: true, ct) : source;
         if (module is null) return result;
-        if (s.From is { } from) result.Add((module, from.FieldId));
+        if (s.From is { ViaFieldId: { } viaId } viaFrom)
+        {
+            // from.via（s2e §4.11）：實際來源是 via 參照所指模組上的欄位；via 解析不到時 fail-closed，當成引用來源模組上的 via 欄位
+            var via = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaId);
+            if (via?.Config.RefTarget?.Key is { } targetKey && await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is { } viaModule)
+                result.Add((viaModule, viaFrom.FieldId));
+            else result.Add((module, viaId));
+        }
+        else if (s.From is { Row: true }) { }
+        else if (s.From is { } from) result.Add((module, from.FieldId));
         else if (s.Formula is { } formula)
         {
             // 公式因欄位被停用等原因解析失敗時 FieldRefs 是空的；守衛 fail-closed，一律另從原文抓 {欄位 Id}，
