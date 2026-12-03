@@ -209,12 +209,20 @@ public static class UpgradeItems
             var dropped = WorkflowService.StateLockRules.Invalid(
                 w.States.Select(s => new WorkflowService.StateLockRules.StateShape(code[s.Option], s.ReadOnly, s.Cancelled == true, s.LocksDownstream == true)).ToList(),
                 kept, false).ToHashSet();
+            // 進出變更狀態的轉移略過時，開啟會拿掉變更旗標（同 AppFlowInstaller，同一份 AmendingWithoutPath）
+            var keptTransitions = w.Transitions.Where(t => t.Groups.Count == 0 || GroupSet(t.Groups, groupOf).Count > 0)
+                .Where(t => code.ContainsKey(t.From) && code.ContainsKey(t.To))
+                .Select(t => new WorkflowTransition(code[t.From], code[t.To], [], null, t.Auto is null ? null : AppPackageValidator.AutoPlaceholder)).ToList();
+            var amendingDropped = WorkflowService.WorkflowSaveValidator.AmendingWithoutPath(
+                w.States.Select(s => new WorkflowState(code[s.Option], s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false, s.LocksDownstream ?? false,
+                    s.AmendingFlagOf().Flag)).ToList(),
+                keptTransitions, code.GetValueOrDefault(w.Initial, -1));
             // editable、cancelled 只有 true 有意義（匯出把 false 寫成省略）
             foreach (var s in w.States)
                 Add(new UpgradeItem($"state:{w.Module}.{s.Option}", "workflows", w.Module, FlowLabel(w.Module, s.Option),
                         Generic(s with { Editable = s.Editable == true ? true : null, Cancelled = s.Cancelled == true ? true : null,
                             LocksDownstream = s.LocksDownstream == true && !dropped.Contains(code[s.Option]) ? true : null,
-                            Amending = AppWorkflowState.AmendingJson(s.AmendingFlagOf().Flag) }))
+                            Amending = amendingDropped.Contains(code[s.Option]) ? null : AppWorkflowState.AmendingJson(s.AmendingFlagOf().Flag) }))
                     { Parent = workflowId, Refs = RefsOf(w.Module, s.Option) });
             foreach (var t in w.Transitions)
             {
@@ -240,7 +248,12 @@ public static class UpgradeItems
             Add(Coded("conversions", "conversion", c.Code, c.Source, c.Name, WithoutTolerance(c),
                 c.SourceStates.Select(x => $"{c.Source}.{x}").Concat(whereOptions)));
         }
-        foreach (var e in p.Events)
+        // amend 的通知群組（s2f §6.3）同轉移群組換成客戶群組 id 再比；整合裡的事件現況存的是宣告原文（群組代號），三邊本來一致，不換
+        AppEvent WithNotifyGroups(AppEvent e) => e.Amend is { Notify: { } n } amend
+            ? e with { Amend = amend with { Notify = new AppAmendNotify(GroupSet(n.Groups, groupOf)
+                .Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList()) } }
+            : e;
+        foreach (var e in p.Events.Select(WithNotifyGroups))
             Add(Coded("events", "event", e.Code, e.Source, e.Name, e,
                 (e.Trigger.From ?? []).Append(e.Trigger.To).OfType<string>().Select(x => $"{e.Source}.{x}")));
         foreach (var c in p.Checks) Add(Coded("checks", "check", c.Code, c.Module, c.Name, c));

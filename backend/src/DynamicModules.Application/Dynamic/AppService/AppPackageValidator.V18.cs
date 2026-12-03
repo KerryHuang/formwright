@@ -117,7 +117,7 @@ public static partial class AppPackageValidator
     }
 
     /// <summary>只用來標示「這是自動轉移」，規則不讀內容。</summary>
-    private static readonly AutoTransitionRule AutoPlaceholder = new(0, AutoTransitionRule.All, 0, AutoTransitionRule.Gte, CompareValue: 0);
+    internal static readonly AutoTransitionRule AutoPlaceholder = new(0, AutoTransitionRule.All, 0, AutoTransitionRule.Gte, CompareValue: 0);
 }
 
 // 格式 18（s2f §8）：欄位設定 toleranceField（逐列容許比例欄位）、defaultChain（依序帶值）。

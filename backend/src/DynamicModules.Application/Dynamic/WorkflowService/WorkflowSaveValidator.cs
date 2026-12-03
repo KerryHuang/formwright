@@ -57,6 +57,18 @@ public sealed class WorkflowSaveValidator(
     }
 
     /// <summary>
+    /// 開啟時變更旗標的有效值（s2f §4.1）：進出轉移因群組都沒對應而略過後，沒有入口或出口的變更狀態選項 Id。
+    /// AppFlowInstaller 拿掉這些旗標、UpgradeItems 比對時照同一份算，平台自行拿掉的旗標不會被當成客戶修改。
+    /// </summary>
+    public static HashSet<long> AmendingWithoutPath(IReadOnlyList<WorkflowState> states, IReadOnlyList<WorkflowTransition> transitions, long initialOptionId)
+    {
+        var amending = states.Where(s => s.Amending is not null).Select(s => s.OptionId).ToHashSet();
+        return AmendingRuleErrors(states, transitions, initialOptionId)
+            .Where(e => e.MessageKey is MessageText.WorkflowAmendingNoEntry or MessageText.WorkflowAmendingNoExit && amending.Contains(e.OptionId))
+            .Select(e => e.OptionId).ToHashSet();
+    }
+
+    /// <summary>
     /// 狀態已有記錄時不能改取消類旗標（pb1 設計 D-05）：未刪除記錄裡，「在現有狀態機是取消類」與「在候選狀態機是取消類」不同的筆數。
     /// 開、關取消類，移除取消類狀態、換狀態欄位、刪掉或新建狀態機都照這個比法；candidate 為 null 代表沒有狀態機。
     /// <paramref name="states"/> 是呼叫端已讀好的「記錄 → 現有狀態」（升級預覽按模組快取），狀態欄位沒換時才用得上；null 時自己讀。

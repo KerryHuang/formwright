@@ -708,4 +708,38 @@ public class AmendmentTests : AmendTestKit
         foreach (var job in jobs) (await JobQtyAsync(job)).Should().Be(10);
         Amendments(doc.Id).Single().ClosedTime.Should().BeNull();
     }
+
+    // ---- 修正輪 2 Y1：開啟時平台拿掉的變更旗標，升級比對不算客戶修改 ----
+
+    /// <summary>進入「變更中」的轉移只給 aSkip 群組，開啟時不對應 → 轉移略過、變更旗標拿掉。</summary>
+    private static string SkippedEntryPackage(string version) => A.Package(version: version)
+        .Replace("\"groups\": [ { \"code\": \"aPlanner\"", "\"groups\": [ { \"code\": \"aSkip\", \"name\": { \"zh-TW\": \"乙群組\" } }, { \"code\": \"aPlanner\"")
+        .Replace("{ \"from\": \"confirmed\", \"to\": \"changing\", \"groups\": [] }", "{ \"from\": \"confirmed\", \"to\": \"changing\", \"groups\": [\"aSkip\"] }");
+
+    [Fact]
+    public async Task Upgrade_AmendingDroppedAtOpen_UnchangedPackage_NoDiff()
+    {
+        var p = SkippedEntryPackage("1.0.0");
+        p.Should().Contain("[\"aSkip\"]");
+        await SetupAmendAsync(p);
+        Db(db => db.Set<Module>().AsNoTracking().Include(m => m.Workflow).Single(m => m.Key == A.Doc).Workflow!.States)
+            .Should().OnlyContain(s => s.Amending == null, "進入轉移略過，變更旗標不套用");
+        (await ImportAsync(SkippedEntryPackage("1.1.0"))).IsSuccessStatusCode.Should().BeTrue();
+        var res = await Admin.PostAsJsonAsync($"{Apps}/{A.Id}/upgrade/preview", new { });
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        (await JsonOf(res)).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString())
+            .Should().NotContain("state:am-doc.changing", "平台自行拿掉的旗標不是客戶修改，原封不動升級不報差異");
+    }
+
+    [Fact]
+    public async Task Upgrade_UnchangedPackage_AmendNotifyGroupsNotCustomerChange()
+    {
+        // 通知群組在現況是客戶群組、在套件是群組代號：比對前要同轉移一樣換成客戶群組 id，否則每次升級都誤報客戶修改
+        await SetupAmendAsync();
+        (await ImportAsync(A.Package(version: "1.1.0"))).IsSuccessStatusCode.Should().BeTrue();
+        var res = await Admin.PostAsJsonAsync($"{Apps}/{A.Id}/upgrade/preview", new { });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await JsonOf(res)).GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().BeEmpty();
+    }
 }

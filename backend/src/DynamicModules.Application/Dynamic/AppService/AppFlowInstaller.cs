@@ -131,10 +131,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             }
             // 同理（s2f §4.1）：進出變更狀態的轉移因群組都沒對應而略過時，它沒有入口或出口，變更旗標不套用並警告；
             // 套件本身的結構已在匯入驗證（V18）擋過，這裡只會是略過轉移造成的
-            var amendingIds = states.Where(s => s.Amending is not null).Select(s => s.OptionId).ToHashSet();
-            foreach (var bad in WorkflowService.WorkflowSaveValidator.AmendingRuleErrors(states, transitions, Option(w.Initial))
-                .Where(e => e.MessageKey is MessageText.WorkflowAmendingNoEntry or MessageText.WorkflowAmendingNoExit && amendingIds.Contains(e.OptionId))
-                .Select(e => e.OptionId).Distinct().ToList())
+            foreach (var bad in WorkflowService.WorkflowSaveValidator.AmendingWithoutPath(states, transitions, Option(w.Initial)))
             {
                 var at = states.FindIndex(x => x.OptionId == bad);
                 states[at] = states[at] with { Amending = null };
