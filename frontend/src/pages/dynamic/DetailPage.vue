@@ -153,20 +153,23 @@ const convertTargetName = (c: RecordConversion) => resolveI18n(c.targetName, loc
 const print = usePrintAction(moduleKey, recordId);
 const catchUp = useCatchUpRecord();
 const catchUpEvent = ref<{ event: string; name: Record<string, string | undefined> } | null>(null);
-// 一次補連動操作同一把 Idempotency-Key：網路失敗重試沿用（後端回放成功結果），成功、422（鍵用在別的內容）或換事件才換
-let catchUpKey = { event: '', key: newIdempotencyKey() };
+// 一次補連動操作同一把 Idempotency-Key：網路失敗重試沿用（後端回放成功結果），成功、422（鍵用在別的內容）或換記錄、換事件才換。
+// 依「記錄 Id＋事件」保存：頁面在記錄間重用，A 單回應遺失後到 B 單執行同一事件不能沿用 A 的鍵
+let catchUpKey = { scope: '', key: newIdempotencyKey() };
 async function onCatchUp() {
   const c = catchUpEvent.value;
   if (!c) return;
-  if (catchUpKey.event !== c.event) catchUpKey = { event: c.event, key: newIdempotencyKey() };
+  const id = recordId.value;
+  const scope = `${id}:${c.event}`;
+  if (catchUpKey.scope !== scope) catchUpKey = { scope, key: newIdempotencyKey() };
   try {
-    await catchUp.mutateAsync({ id: recordId.value, event: c.event, idempotencyKey: catchUpKey.key });
-    catchUpKey = { event: '', key: newIdempotencyKey() };
+    await catchUp.mutateAsync({ id, event: c.event, idempotencyKey: catchUpKey.key });
+    catchUpKey = { scope: '', key: newIdempotencyKey() };
     catchUpEvent.value = null;
     $q.notify({ type: 'positive', message: t('dynamic.catchUp.done', { name: resolveI18n(c.name, locale.value) }) });
   } catch (e) {
     const err = e as ApiError;
-    if (err.status === 422) catchUpKey = { event: '', key: newIdempotencyKey() };
+    if (err.status === 422) catchUpKey = { scope: '', key: newIdempotencyKey() };
     // 伺服器明確拒絕（前提不成立、沒權限、輸入錯）：關閉確認框；網路失敗留著讓使用者用同一把鍵重試
     if (err.status && err.status >= 400 && err.status < 500) catchUpEvent.value = null;
     $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });

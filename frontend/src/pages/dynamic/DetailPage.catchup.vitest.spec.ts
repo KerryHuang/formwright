@@ -117,6 +117,27 @@ describe('DetailPage 補連動（s2e §4.14）', () => {
     expect(api.catchUpRecord.mock.calls[2]?.[2]).not.toBe(keys[0]);
   });
 
+  it('冪等鍵依記錄＋事件保存：A 單回應遺失後到 B 單執行同一事件，B 用新鍵（修正輪 2 🟡）', async () => {
+    api.catchUpRecord.mockRejectedValueOnce({ status: 0, message: 'Network Error' }).mockResolvedValue({});
+    const { w, push } = await mountPage(schema(), withCatchUp);
+    await w.find('[data-testid="catch-up-prod-order-to-workorder"]').trigger('click');
+    await flushPromises();
+    $('catch-up-run')!.click();
+    await flushPromises();
+    const keyA = api.catchUpRecord.mock.calls[0]?.[2];
+
+    api.getRecord.mockResolvedValue({ ...withCatchUp, id: 6, title: '記錄六' });
+    await push('/dynamic/m/6');
+    await flushPromises();
+    await w.find('[data-testid="catch-up-prod-order-to-workorder"]').trigger('click');
+    await flushPromises();
+    $('catch-up-run')!.click();
+    await flushPromises();
+    expect(api.catchUpRecord.mock.calls[1]?.[0]).toBe(6);
+    expect(api.catchUpRecord.mock.calls[1]?.[2]).toBeTruthy();
+    expect(api.catchUpRecord.mock.calls[1]?.[2]).not.toBe(keyA);
+  });
+
   it('伺服器 409（前提不成立）顯示後端訊息、關閉確認框', async () => {
     api.catchUpRecord.mockRejectedValue({ status: 409, message: '這筆記錄目前不能補連動：已經連動過' });
     const { w } = await mountPage(schema(), withCatchUp);
