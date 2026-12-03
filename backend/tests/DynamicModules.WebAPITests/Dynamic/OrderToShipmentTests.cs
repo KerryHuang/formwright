@@ -447,7 +447,7 @@ public class OrderToShipmentTests : IDisposable
         {
             values = new Dictionary<string, object>
             {
-                [w["品項"]] = await ApiTestKit.ItemAsync(_admin, "傳動軸"), [w["品名"]] = "傳動軸", [w["工令數量"]] = 10, [w["末道工序序號"]] = 1
+                [w["品項"]] = await ApiTestKit.ItemAsync(_admin, "傳動軸"), [w["品名"]] = "傳動軸", [w["工令數量"]] = 10, [w["完工工序序號"]] = 1
             },
             details = new Dictionary<string, object[]> { ["prod-wo-op"] = [new { values = new Dictionary<string, object> { [op["工序"]] = process } }] }
         })));
@@ -477,7 +477,7 @@ public class OrderToShipmentTests : IDisposable
             .BeEquivalentTo(["workorder", "wo-op", "report", "process"], "生產沒有出貨單；pb4 設備、報修、保養、零件搬到設備保養，品質異常搬到品質管理");
         var export = await R.OkAsync(await _admin.GetAsync($"{R.Apps}/production/export"), HttpStatusCode.OK);
         export.GetProperty("integrations").EnumerateArray().Select(i => i.GetProperty("code").GetString()).Should()
-            .Equal(["fromSales"], "生產只剩參照銷售訂單的整合，出貨扣庫存的整合已刪");
+            .Equal(["fromSales", "toInventory"], "生產有參照銷售訂單與完工入庫（s2e-b2）兩個整合；出貨扣庫存的整合已刪");
         (await _sales.KeysAsync(R.Workorder)).Keys.Should().NotContain(["已出貨量", "未取消出貨單"]);
     }
 

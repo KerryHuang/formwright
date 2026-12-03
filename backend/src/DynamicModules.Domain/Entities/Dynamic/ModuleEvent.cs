@@ -22,7 +22,14 @@ public class ModuleEvent : AuditableEntity
 public record EventDefinition(EventTrigger Trigger, JsonElement? When, List<EventEffect> Effects)
 {
     public EventDefinition() : this(new EventTrigger("create", null, null, null), null, []) { }
+
+    /// <summary>補連動（s2e §4.14）：有這個鍵的整合事件才能對漏掉的來源記錄人工補建；null 是不可補。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EventCatchUp? CatchUp { get; init; }
 }
+
+/// <summary>States：可補的來源狀態（選項 Id）；null 時 transition 觸發預設為 [ToState]，其他觸發不限狀態。</summary>
+public record EventCatchUp([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? States = null);
 
 /// <summary>On：create、update、transition。FromStates 空代表任一狀態；Watch 空代表任一欄位。</summary>
 public record EventTrigger(string On, List<long>? FromStates, long? ToState, List<long>? Watch);
@@ -31,11 +38,13 @@ public record EventTrigger(string On, List<long>? FromStates, long? ToState, Lis
 /// Kind：create、update、reverse、custom。Each：來源的明細模組代號；Via：來源上指向目標的參照欄位（update）；
 /// OfEvent／OfEffect：reverse 要沖銷哪個事件效果新增的分錄；Handler／Args：custom 的擴充點。
 /// EachWhere（s2e §4.10）：有 Each 的 create 逐列篩選，依序判斷、全部成立才建、前一項不成立就不再判斷。
+/// OfRecordFieldId（s2e §4.6）：reverse 改查這個參照欄位（指向來源模組自己）所指原記錄的事實，新事實記在本記錄、ItemKey 是被沖的原目標。
 /// </summary>
 public record EventEffect(
     string Code, string Kind, string? TargetModuleKey, string? Each, long? Via, List<EventSet>? Set,
     string? OfEvent, string? OfEffect, string? Handler, JsonElement? Args,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EventEachWhere>? EachWhere = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EventEachWhere>? EachWhere = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? OfRecordFieldId = null);
 
 /// <summary>
 /// 逐列條件（pb1 D-09 的明細條件加 OnEmpty）：ViaFieldId 是明細上的參照欄位（null＝條件欄位就在明細上），FieldId 是下拉欄位，OptionIds 是符合的選項。
@@ -53,10 +62,12 @@ public record EventSet(long To, EventFrom? From, EventFormula? Formula, JsonElem
 
 /// <summary>
 /// Side：header 或 line（line 只能用在有 Each 的 create）。Row（s2e §4.10 的 $row）：值是目前列的記錄 Id，FieldId 為 0，
-/// 只能寫到指向 Each 模組的明細追溯欄位。
+/// 只能寫到指向 Each 模組的明細追溯欄位。ViaFieldId（s2e §4.11）：side header 時經來源上的這個參照欄位讀一層（系統讀取），
+/// FieldId 是參照目標模組的欄位；參照空白或目標已刪除時值為空。
 /// </summary>
 public record EventFrom(string Side, long FieldId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Row = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Row = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ViaFieldId = null)
 {
     public const string RowSymbol = "$row";
 }

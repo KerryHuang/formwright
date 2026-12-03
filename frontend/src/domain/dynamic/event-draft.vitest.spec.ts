@@ -28,6 +28,25 @@ describe('event draft', () => {
     expect(buildEvent(draftFromEvent(shipEvent), 'ship')).toEqual(shipEvent);
   });
 
+  it('原樣送回積木包定義的鍵：eachWhere、$row、from.via、ofRecord、catchUp（s2e T-42）', () => {
+    const packaged: ModuleEvent = {
+      ...shipEvent,
+      definition: {
+        trigger: { on: 'create' },
+        effects: [
+          { code: 'mk', kind: 'create', targetModuleKey: 'job', each: 'req-line',
+            eachWhere: [{ viaFieldId: 5, fieldId: 6, optionIds: [7], onEmpty: 'fail' }], set: [
+              { to: 81, from: { side: 'line', fieldId: 0, row: true }, allowHiddenSource: false },
+              { to: 82, from: { side: 'header', fieldId: 91, viaFieldId: 33 }, allowHiddenSource: false },
+            ] },
+          { code: 'undo', kind: 'reverse', targetModuleKey: 'stock-move', ofEvent: 'ship-post', ofEffect: 'post', ofRecordFieldId: 44 },
+        ],
+        catchUp: { states: [12] },
+      },
+    };
+    expect(buildEvent(draftFromEvent(packaged), 'ship')).toEqual(packaged);
+  });
+
   it('keeps a custom effect exactly as the API stored it', () => {
     const custom: ModuleEvent = {
       ...shipEvent, definition: { trigger: { on: 'create' }, effects: [{ code: 'x', kind: 'custom', handler: 'notify', args: { a: 1 } }] },

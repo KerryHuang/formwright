@@ -11,6 +11,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
 
 namespace DynamicModules.Application.Dynamic.EventService;
@@ -114,10 +115,13 @@ public class EffectApplier(
         if (failure is not null) return failure;
         foreach (var (itemKey, lineValues, lineModule) in lines)
         {
-            var (values, error) = BuildValues(run, fx, target, lineModule, lineValues, itemKey);
+            var (values, error) = await BuildValuesAsync(run, fx, target, lineModule, lineValues, ct, itemKey);
             if (error is not null) return ServiceResult.Conflict(error);
 
             var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, null, ct);
+            // 經 via 讀到空值被目標的必填擋下（s2e §4.11）：是單據狀態不允許（主表沒填），整筆 409，不是使用者輸入錯誤的 400
+            if (created is { IsSuccess: false, IsInvalid: true } && (fx.Set ?? []).Any(x => x.From?.ViaFieldId is not null))
+                return ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
             if (!created.IsSuccess) return created;
             AddFact(run, fx, itemKey, ((RecordService.Data.DynamicRecordResponse)created.Data!).Id);
             await CommitFactsAsync(ct);
@@ -169,8 +173,9 @@ public class EffectApplier(
             MessageText.EventEachValueMissing);
     }
 
-    private (Dictionary<string, JsonElement?> Values, string? Error) BuildValues(
-        EffectRun run, EventEffect fx, Module target, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey = 0)
+    private async Task<(Dictionary<string, JsonElement?> Values, string? Error)> BuildValuesAsync(
+        EffectRun run, EventEffect fx, Module target, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, CancellationToken ct,
+        long itemKey = 0)
     {
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var values = new Dictionary<string, JsonElement?>();
@@ -180,6 +185,8 @@ public class EffectApplier(
             JsonElement? value;
             if (set.From is { Row: true })
                 value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
+            else if (set.From is { ViaFieldId: { } viaId } viaFrom)
+                value = (await ViaValuesAsync(run, viaId, ct))?.GetValueOrDefault($"f_{viaFrom.FieldId}");   // 經參照讀一層（s2e §4.11）
             else if (set.From is { } from)
                 value = (from.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{from.FieldId}");
             else if (set.Formula is { } formula)
@@ -200,6 +207,31 @@ public class EffectApplier(
         return (values, null);
     }
 
+    private readonly Dictionary<(long Field, long Id), IReadOnlyDictionary<string, JsonElement?>?> _viaTargets = new();
+
+    /// <summary>
+    /// set[].from.via：來源上的參照欄位指向的記錄的值（系統讀取，不看操作者權限，同 pb1 D-11）。參照空白、目標已刪除或不屬於參照目標模組時 null，
+    /// 值留空、由目標欄位的必填檢查擋下（不靜默略過，s2e §4.11）。
+    /// </summary>
+    private async Task<IReadOnlyDictionary<string, JsonElement?>?> ViaValuesAsync(EffectRun run, long viaFieldId, CancellationToken ct)
+    {
+        if (ReferenceId(run.Source.GetValueOrDefault($"f_{viaFieldId}")) is not { } id) return null;
+        if (_viaTargets.TryGetValue((viaFieldId, id), out var cached)) return cached;
+        IReadOnlyDictionary<string, JsonElement?>? result = null;
+        var via = run.SourceModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaFieldId);
+        if (via?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } rt && await modules.GetByKeyAsync(rt.Key, includeChildren: false, ct) is { } module
+            && await records.GetAsync(id, ct) is { DeleteFlag: false } row && row.ModuleId == module.Id)
+            result = RecordValueProcessor.Parse(row.ValuesJson);
+        _viaTargets[(viaFieldId, id)] = result;
+        return result;
+    }
+
+    /// <summary>參照欄位的值 → 記錄 Id；空白或格式不對回 null。</summary>
+    internal static long? ReferenceId(JsonElement? value) =>
+        value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } v
+        && Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v) is { } key
+        && long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+
     // ---- update ----
 
     private async Task<ServiceResult?> UpdateAsync(EffectRun run, EventEffect fx, CancellationToken ct)
@@ -211,7 +243,7 @@ public class EffectApplier(
 
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct);
         if (target is null || !target.IsWritable()) return ServiceResult.Conflict($"目標模組「{fx.TargetModuleKey}」未啟用或已關閉", RuleErrorCodes.EffectTargetUnavailable);
-        var (values, error) = BuildValues(run, fx, target, null, null);
+        var (values, error) = await BuildValuesAsync(run, fx, target, null, null, ct);
         if (error is not null) return ServiceResult.Conflict(error);
         return await writer.UpdateAsync(targetId, values, ct) is { IsSuccess: false } failed ? failed : null;
     }
@@ -225,7 +257,14 @@ public class EffectApplier(
         var ledger = await ledgers.GetByModuleAsync(target.Id, ct);
         if (ledger is null) return ServiceResult.Conflict($"模組「{target.Key}」不是流水帳，無法沖銷");
 
-        var created = await facts.ListByEffectAsync(fx.OfEvent!, fx.OfEffect!, run.SourceRecordId, ct);
+        // ofRecord（s2e §4.6）：改查這筆記錄所沖銷的原記錄（R1）的事實；欄位空白就不沖、不報錯。新事實仍記在本記錄，ItemKey 是被沖的原目標
+        var ofSource = run.SourceRecordId;
+        if (fx.OfRecordFieldId is { } ofRecordField)
+        {
+            if (ReferenceId(run.Source.GetValueOrDefault($"f_{ofRecordField}")) is not { } original) return null;
+            ofSource = original;
+        }
+        var created = await facts.ListByEffectAsync(fx.OfEvent!, fx.OfEffect!, ofSource, ct);
         foreach (var fact in created)
         {
             if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, fact.TargetRecordId, ct) is not null) continue;

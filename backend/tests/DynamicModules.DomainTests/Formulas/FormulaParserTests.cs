@@ -13,7 +13,7 @@ public class FormulaParserTests
     [InlineData("{5} + 1", "欄位 5 的型別不能用在公式")]
     [InlineData("{7}", "欄位 7 的型別不能用在公式")]
     [InlineData("{4} + 1", "日期不能直接加減，請用 DATEADD")]
-    [InlineData("IF({1}, 1, 2)", "IF 的第一個參數必須是比較")]
+    [InlineData("IF({1}, 1, 2)", "IF 的第一個參數必須是比較或布林欄位")]
     [InlineData("IF({1} > 0, 1, TODAY())", "IF 兩個結果的型別必須相同")]
     [InlineData("ROUND({1}, 7)", "ROUND 的位數必須是 0 到 6 的整數")]
     [InlineData("FOO(1)", "不支援的函式 FOO")]

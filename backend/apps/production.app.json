@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 15,
+ "formatVersion": 17,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -406,10 +406,21 @@
        "code": "finalSeq",
        "type": "integer",
        "label": {
-        "zh-TW": "末道工序序號",
-        "en-US": "Final operation no.",
-        "th": "ลำดับขั้นตอนสุดท้าย",
-        "vi": "Số thứ tự công đoạn cuối"
+        "zh-TW": "完工工序序號",
+        "en-US": "Completion operation no.",
+        "th": "ลำดับขั้นตอนที่นับเป็นเสร็จ",
+        "vi": "STT công đoạn hoàn thành"
+       },
+       "config": {}
+      },
+      {
+       "code": "countAllReports",
+       "type": "boolean",
+       "label": {
+        "zh-TW": "每筆報工都算完工",
+        "en-US": "Every report counts as completion",
+        "th": "นับทุกการรายงานเป็นผลผลิตเสร็จ",
+        "vi": "Mọi báo cáo đều tính hoàn thành"
        },
        "config": {}
       },
@@ -598,20 +609,38 @@
      "options": [],
      "message": null,
      "condition": {
-      "field": "status",
-      "op": "in",
-      "value": [
-       "opt_released",
-       "opt_running",
-       "opt_hold",
-       "opt_done"
+      "all": [
+       {
+        "field": "status",
+        "op": "in",
+        "value": [
+         "opt_released",
+         "opt_running",
+         "opt_hold",
+         "opt_done"
+        ]
+       },
+       {
+        "any": [
+         {
+          "field": "countAllReports",
+          "op": "eq",
+          "value": false
+         },
+         {
+          "field": "countAllReports",
+          "op": "isEmpty"
+         }
+        ]
+       }
       ]
      }
     },
     {
      "kind": "readOnly",
      "targets": [
-      "field:finalSeq"
+      "field:finalSeq",
+      "field:countAllReports"
      ],
      "active": true,
      "options": [],
@@ -970,6 +999,10 @@
           {
            "from": "workorder.finalSeq",
            "to": "finalSeq"
+          },
+          {
+           "from": "workorder.countAllReports",
+           "to": "countAllReports"
           }
          ]
         }
@@ -1043,10 +1076,23 @@
        "code": "finalSeq",
        "type": "integer",
        "label": {
-        "zh-TW": "末道工序序號",
-        "en-US": "Final operation no.",
-        "th": "ลำดับขั้นตอนสุดท้าย",
-        "vi": "Số thứ tự công đoạn cuối"
+        "zh-TW": "完工工序序號",
+        "en-US": "Completion operation no.",
+        "th": "ลำดับขั้นตอนที่นับเป็นเสร็จ",
+        "vi": "STT công đoạn hoàn thành"
+       },
+       "config": {
+        "readOnly": true
+       }
+      },
+      {
+       "code": "countAllReports",
+       "type": "boolean",
+       "label": {
+        "zh-TW": "每筆報工都算完工",
+        "en-US": "Every report counts as completion",
+        "th": "นับทุกการรายงานเป็นผลผลิตเสร็จ",
+        "vi": "Mọi báo cáo đều tính hoàn thành"
        },
        "config": {
         "readOnly": true
@@ -1121,7 +1167,7 @@
         "vi": "Số lượng đạt ở công đoạn cuối"
        },
        "config": {
-        "formula": "IF({opSeq} = {finalSeq}, {goodQty}, 0)",
+        "formula": "IF({countAllReports}, {goodQty}, IF({opSeq} = {finalSeq}, {goodQty}, 0))",
         "resultType": "number",
         "scale": 3,
         "isFilterable": true
@@ -2066,6 +2112,201 @@
      "module": "workorder",
      "trace": "workorder.orderLine",
      "sum": "workorder.completedQty"
+    }
+   ]
+  },
+  {
+   "code": "toInventory",
+   "name": {
+    "zh-TW": "完工入庫",
+    "en-US": "Receive finished goods",
+    "th": "รับสินค้าสำเร็จรูปเข้าคลัง",
+    "vi": "Nhập kho thành phẩm"
+   },
+   "with": [
+    {
+     "id": "inventory",
+     "modules": [
+      "warehouse",
+      "move"
+     ]
+    }
+   ],
+   "onPartnerClosed": "skip",
+   "fields": [
+    {
+     "module": "workorder",
+     "block": "main",
+     "code": "receiptWarehouse",
+     "type": "reference",
+     "label": {
+      "zh-TW": "入庫倉",
+      "en-US": "Receiving warehouse",
+      "th": "คลังรับเข้า",
+      "vi": "Kho nhập"
+     },
+     "config": {
+      "showInList": true,
+      "refTarget": {
+       "kind": "module",
+       "app": "inventory",
+       "key": "warehouse"
+      }
+     }
+    }
+   ],
+   "checks": [
+    {
+     "code": "prod-receipt-warehouse-required",
+     "name": {
+      "zh-TW": "已發放的工令要指定入庫倉",
+      "en-US": "Released work orders need a receiving warehouse",
+      "th": "ใบสั่งผลิตที่ปล่อยแล้วต้องระบุคลังรับเข้า",
+      "vi": "Lệnh sản xuất đã phát hành phải chỉ định kho nhập"
+     },
+     "active": true,
+     "module": "workorder",
+     "groupBy": [
+      "workorder.no"
+     ],
+     "function": "count",
+     "field": null,
+     "where": {
+      "all": [
+       {
+        "field": "workorder.status",
+        "op": "in",
+        "value": [
+         "opt_released",
+         "opt_running",
+         "opt_hold"
+        ]
+       },
+       {
+        "field": "workorder.receiptWarehouse",
+        "op": "isEmpty"
+       }
+      ]
+     },
+     "assert": {
+      "op": "lte",
+      "limit": {
+       "const": 0
+      }
+     },
+     "message": {
+      "zh-TW": "生產與庫存都開著時，已發放的工令要指定入庫倉",
+      "en-US": "When Production and Inventory are both open, released work orders must have a receiving warehouse",
+      "th": "เมื่อเปิดทั้งการผลิตและสต็อก ใบสั่งผลิตที่ปล่อยแล้วต้องระบุคลังรับเข้า",
+      "vi": "Khi Sản xuất và Tồn kho đều mở, lệnh sản xuất đã phát hành phải chỉ định kho nhập"
+     }
+    }
+   ],
+   "events": [
+    {
+     "code": "prod-receipt",
+     "name": {
+      "zh-TW": "報工完工入庫",
+      "en-US": "Receive finished goods from work reports",
+      "th": "รับสินค้าสำเร็จรูปเข้าคลังจากรายงานผลผลิต",
+      "vi": "Nhập kho thành phẩm từ báo cáo sản lượng"
+     },
+     "active": true,
+     "source": "report",
+     "trigger": {
+      "on": "create"
+     },
+     "when": {
+      "all": [
+       {
+        "field": "report.finalGood",
+        "op": "gt",
+        "value": 0
+       }
+      ]
+     },
+     "effects": [
+      {
+       "code": "post",
+       "kind": "create",
+       "target": "inventory/move",
+       "set": [
+        {
+         "to": "inventory/move.item",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.item"
+         }
+        },
+        {
+         "to": "inventory/move.warehouse",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.receiptWarehouse"
+         }
+        },
+        {
+         "to": "inventory/move.qty",
+         "from": {
+          "side": "header",
+          "field": "report.finalGood"
+         }
+        },
+        {
+         "to": "inventory/move.kind",
+         "const": "opt_in"
+        },
+        {
+         "to": "inventory/move.moveDate",
+         "from": {
+          "side": "header",
+          "field": "report.reportDate"
+         }
+        },
+        {
+         "to": "inventory/move.docNo",
+         "from": {
+          "side": "header",
+          "field": "report.no"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "code": "prod-receipt-reverse",
+     "name": {
+      "zh-TW": "報工沖銷沖銷入庫",
+      "en-US": "Reverse receipt when a work report is reversed",
+      "th": "กลับรายการรับเข้าคลังเมื่อกลับรายการรายงานผลผลิต",
+      "vi": "Đảo phiếu nhập kho khi báo cáo sản lượng bị đảo"
+     },
+     "active": true,
+     "source": "report",
+     "trigger": {
+      "on": "create"
+     },
+     "when": {
+      "all": [
+       {
+        "field": "report.reverses",
+        "op": "isNotEmpty"
+       }
+      ]
+     },
+     "effects": [
+      {
+       "code": "undo",
+       "kind": "reverse",
+       "target": "inventory/move",
+       "ofEvent": "prod-receipt",
+       "ofEffect": "post",
+       "ofRecord": "report.reverses"
+      }
+     ]
     }
    ]
   }

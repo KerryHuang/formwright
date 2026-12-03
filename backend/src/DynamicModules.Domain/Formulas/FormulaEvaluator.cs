@@ -41,7 +41,12 @@ public static class FormulaEvaluator
         {
             case NumberNode n: return n.Value;
             case TodayNode: return today;
-            case FieldRefNode r: return fields.TryGetValue(r.FieldId, out var rf) ? ReadField(rf, values) : null;
+            case FieldRefNode r:
+                if (!fields.TryGetValue(r.FieldId, out var rf)) return null;
+                // 布林欄位只會是 IF 的條件；未填（null）視為 false（s2e §4.11）
+                if (rf.Type == FieldType.Boolean)
+                    return values.TryGetValue(rf.Key, out var bv) && bv is { ValueKind: JsonValueKind.True };
+                return ReadField(rf, values);
             case NegateNode neg: return Eval(neg.Operand, fields, values, today) is decimal v ? -v : null;
             case BinaryNode b:
                 if (Eval(b.Left, fields, values, today) is not decimal l

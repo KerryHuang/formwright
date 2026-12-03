@@ -140,8 +140,19 @@ public partial class BuiltinTraceTotalTests : IDisposable
         return await R.OkAsync(await _sales.PutAsync(_app.AsUser(Planner), R.Id(wo), values), HttpStatusCode.OK);
     }
 
-    private async Task<JsonElement> ReleaseAsync(JsonElement wo) =>
-        await WoMoveAsync(wo, "已發放", new() { [(await _sales.KeysAsync(R.Workorder))["末道工序序號"]] = 1 });
+    /// <summary>發放；庫存也開著時要指定入庫倉（s2e §4.11 的 prod-receipt-warehouse-required），用另一個倉，不動主倉的餘額斷言。</summary>
+    private async Task<JsonElement> ReleaseAsync(JsonElement wo, Setup s)
+    {
+        var w = await _sales.KeysAsync(R.Workorder);
+        if (s.Rig is { } rig)
+        {
+            // 生管看不到庫存的倉庫（不能選），由系統管理員先在草稿填入庫倉
+            var wh = await rig.WarehouseAsync($"WH-R{R.Id(wo)}", "成品倉");
+            await R.OkAsync(await _sales.PutAsync(_admin, R.Id(wo), new() { [w["入庫倉"]] = wh }), HttpStatusCode.OK);
+            wo = await _sales.GetAsync(R.Id(wo));
+        }
+        return await WoMoveAsync(wo, "已發放", new() { [w["完工工序序號"]] = 1 });
+    }
 
     private async Task<JsonElement> ReportAsync(long workorder, decimal good)
     {
@@ -163,7 +174,7 @@ public partial class BuiltinTraceTotalTests : IDisposable
         var s = await OpenAsync(production: true, inventory: true);
         var (order, line) = await OrderAsync(s, 10);
         var orderId = R.Id(order);
-        var wo = await ReleaseAsync(await WorkorderAsync(orderId));
+        var wo = await ReleaseAsync(await WorkorderAsync(orderId), s);
         var report = await ReportAsync(R.Id(wo), 10);
         await WoMoveAsync(await _sales.GetAsync(R.Id(wo)), "完工");
         (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m, "報工完工 10 → producedQty 10（生產 fromSales accepts）");
@@ -277,7 +288,7 @@ public partial class BuiltinTraceTotalTests : IDisposable
         // 暫停工令：發放後暫停（暫停原因必填）；草稿工令 B、C 都選這張訂單的列
         var w = await _sales.KeysAsync(R.Workorder);
         var holdWo = await WorkorderAsync(orderId);
-        await ReleaseAsync(holdWo);
+        await ReleaseAsync(holdWo, s);
         var holdReason = (await _sales.FieldsAsync(R.Workorder)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "暫停原因")
             .GetProperty("options")[0].GetProperty("value").GetString()!;
         await WoMoveAsync(await _sales.GetAsync(R.Id(holdWo)), "暫停", new() { [w["暫停原因"]] = holdReason });

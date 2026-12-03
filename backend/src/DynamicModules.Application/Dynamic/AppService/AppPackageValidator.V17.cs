@@ -6,7 +6,8 @@ using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
-// 格式 17（s2e-b2）：夥伴觸發事件（整合事件的 source 寫夥伴符號，§4.10）、效果的 eachWhere、set[].from 的 $row（§4.10）。
+// 格式 17（s2e-b2）：夥伴觸發事件（整合事件的 source 寫夥伴符號，§4.10）、效果的 eachWhere、set[].from 的 $row（§4.10）、
+// set[].from.via（§4.11）、reverse 的 ofRecord（§4.6）、整合事件的 catchUp（§4.14）。
 // 16 以下帶了整份拒絕（fail closed）。夥伴的欄位與選項在安裝時才解析（EventValidator 再驗一次）。
 public static partial class AppPackageValidator
 {
@@ -36,6 +37,19 @@ public static partial class AppPackageValidator
                         if (w.OnEmpty is not (null or EventEachWhere.Skip or EventEachWhere.Fail)) errors.Add($"{wat}.onEmpty: 只能是 skip 或 fail");
                     }
                 }
+                if (fx.OfRecord is not null)
+                {
+                    if (p.FormatVersion < PartnerEventFormatVersion) errors.Add($"{fat}: formatVersion {PartnerEventFormatVersion} 才支援 ofRecord");
+                    else if (fx.Kind != "reverse") errors.Add($"{fat}.ofRecord: 只能用在 reverse 效果");
+                    else if (TemplateQualified.ModuleOf(fx.OfRecord) != e.Source) errors.Add($"{fat}.ofRecord: 必須是來源模組 {e.Source} 上的參照欄位");
+                }
+                foreach (var s in fx.Set.Where(s => s?.From?.Via is not null))
+                {
+                    var sat = $"{fat}.set[{s.To}]";
+                    if (p.FormatVersion < PartnerEventFormatVersion) errors.Add($"{sat}: formatVersion {PartnerEventFormatVersion} 才支援 from.via");
+                    else if (s.From!.Side != "header" || TemplateQualified.ModuleOf(s.From.Via!) != e.Source)
+                        errors.Add($"{sat}.from.via: 必須是來源模組 {e.Source} 上的參照欄位、side 為 header");
+                }
                 foreach (var s in fx.Set.Where(s => s?.From?.Field == EventFrom.RowSymbol))
                 {
                     var sat = $"{fat}.set[{s.To}]";
@@ -47,6 +61,15 @@ public static partial class AppPackageValidator
                     }
                     if (!RowTargetOk(s.To, fx.Each!, p, fields, g)) errors.Add($"{sat}: $row 只能寫到指向 {fx.Each} 的明細追溯欄位（lineTrace）");
                 }
+            }
+            if (e.CatchUp is { } catchUp)
+            {
+                // 補連動（§4.14）：只在整合事件、效果全是 create；states 的狀態由安裝時的 EventValidator 驗（夥伴來源的狀態要夥伴對照）
+                if (p.FormatVersion < PartnerEventFormatVersion) errors.Add($"{at}.catchUp: formatVersion {PartnerEventFormatVersion} 才支援 catchUp");
+                else if (g is null) errors.Add($"{at}.catchUp: 只有整合事件可以補連動");
+                else if (e.Effects.Count == 0 || e.Effects.Any(fx => fx is null || fx.Kind != "create")) errors.Add($"{at}.catchUp: 補連動的事件效果必須全是 create");
+                else if (catchUp.States is { } states && (states.Count == 0 || states.Any(string.IsNullOrWhiteSpace)))
+                    errors.Add($"{at}.catchUp.states: 至少一個狀態代號");
             }
             if (SplitPartner(e.Source) is null) continue;
             // 夥伴觸發事件（§4.10）：只在整合裡、只能 create 擁有者自己的模組
