@@ -340,6 +340,28 @@ public class LineToleranceTests : PartnerEventTestKit
         (await LinePctAsync(added)).Should().Be(10);
     }
 
+    /// <summary>修正輪 1：來源記錄在操作者的讀取範圍外（Own、他人擁有）當成空值；自己擁有的照常帶入。</summary>
+    [Theory]
+    [InlineData("admin", null)]
+    [InlineData("sales01", 10)]
+    public async Task OwnScopeOnThing_OthersRecordTreatedEmpty(string thingOwner, int? expected)
+    {
+        await SetupAsync();
+        var thing = await ThingAsync(10);
+        var (doc, lines) = await DocAsync(await PartyAsync(null, "甲"), (thing, 10));
+        Db(db =>
+        {
+            db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == thing).OwnerUserId = thingOwner;
+            var moduleId = db.Set<DynamicModules.Domain.Entities.Dynamic.Module>().Single(m => m.Key == T.Thing).Id;
+            foreach (var g in db.Set<DynamicModules.Domain.Entities.Dynamic.PermissionGroup>().Select(g => g.Id).ToList())
+                db.Set<DynamicModules.Domain.Entities.Dynamic.ModuleDataScope>().Add(new() { ModuleId = moduleId, GroupId = g, Scope = DynamicModules.Domain.Entities.Dynamic.DataScope.Own });
+            return 0;
+        });
+        // 業務改表頭客戶（新客戶沒有比例）→ 退回列上既有品項的比例
+        await OkAsync(await EditDocAsync(doc, new() { ["party"] = await PartyAsync(null, "乙") }, as_: App.AsUser("sales01")));
+        (await LinePctAsync(lines[0])).Should().Be(expected);
+    }
+
     // ---- Task 13：有效容許比例與前後比例守衛（T-F10、T-F22a、T-F22b、T-F23、T-F26b） ----
 
     private async Task<HttpResponseMessage> ConvertAsync(long doc, long line, decimal qty) =>

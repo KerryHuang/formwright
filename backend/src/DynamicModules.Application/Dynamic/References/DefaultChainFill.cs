@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes.Handlers;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -11,7 +12,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// <summary>
 /// 帶值鏈（Config.DefaultChain，s2f 設計 §8.1）：依序取第一個有值的來源寫進 input，回傳這些系統填入的欄位鍵。語意同 fill 的 default 模式：
 /// 快照；新增列、鏈上本模組的參照被設定或改成另一筆、或表頭被 $parent 引用的參照改了時重新求值；
-/// 使用者在同一個請求把本欄位改成別的值（和保存值不同）就不覆蓋。來源依使用者對來源模組的有效權限讀，看不到當成空值。
+/// 使用者在同一個請求把本欄位改成別的值（和保存值不同）就不覆蓋。來源依使用者對來源模組的有效權限與讀取範圍讀，看不到當成空值。
 /// 在 <see cref="ReferenceFill"/> 之後、RecordValueProcessor.Process 之前呼叫。
 /// </summary>
 public class DefaultChainFill(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
@@ -79,6 +80,7 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
             if (from is null || !sourcePerms.CanSee(from)) return null;
             var record = await records.GetAsync(id, ct);
             if (record is null || record.DeleteFlag || record.ModuleId != sourceModule.Id) return null;
+            if (!RecordReadGate.InScope(sourcePerms, record.OwnerUserId)) return null;   // 讀取範圍外（例：Own、他人擁有）當成空值
             return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(from.Key);
         }
     }
