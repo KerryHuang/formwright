@@ -356,7 +356,7 @@ public static class AccountMailComposer
         var title = m.Get(locale, AccountMailText.SubjectOf(row.Kind));
         var subject = siteName is null ? title : m.Get(locale, AccountMailText.SubjectPrefix, siteName, title);
         var body = new StringBuilder();
-        if (siteName is not null) body.AppendLine(m.Get(locale, AccountMailText.Header, siteName)).AppendLine();
+        if (siteName is not null) body.AppendLf(m.Get(locale, AccountMailText.Header, siteName)).AppendLf();
         var intro = row.Kind switch
         {
             MailKinds.EmailChanged => m.Get(locale, AccountMailText.IntroOf(row.Kind),
@@ -364,21 +364,21 @@ public static class AccountMailComposer
             MailKinds.TwoFactorFailures => m.Get(locale, AccountMailText.IntroOf(row.Kind), p.GetValueOrDefault("minutes") ?? ""),
             _ => m.Get(locale, AccountMailText.IntroOf(row.Kind)),
         };
-        body.AppendLine(intro);
+        body.AppendLf(intro);
         // 雙因素被關閉時標出是誰做的（管理員重設或本人關閉，帳號安全設計 §8.8）
         if (row.Kind == MailKinds.TwoFactorDisabled && p.GetValueOrDefault("by") is { } by)
-            body.AppendLine(m.Get(locale, by == "admin" ? AccountMailText.ByAdmin : AccountMailText.BySelf));
+            body.AppendLf(m.Get(locale, by == "admin" ? AccountMailText.ByAdmin : AccountMailText.BySelf));
         if (link is not null)
         {
-            body.AppendLine(link);
-            if (validity is { } v) body.AppendLine(m.Get(locale, v.Key, v.Value));
+            body.AppendLf(link);
+            if (validity is { } v) body.AppendLf(m.Get(locale, v.Key, v.Value));
         }
-        body.AppendLine();
-        if (row.UserId is not null) body.AppendLine(m.Get(locale, AccountMailText.Account, row.UserId));
+        body.AppendLf();
+        if (row.UserId is not null) body.AppendLf(m.Get(locale, AccountMailText.Account, row.UserId));
         var local = row.CreatedUtc + businessOffset;
-        body.AppendLine(m.Get(locale, AccountMailText.Time,
+        body.AppendLf(m.Get(locale, AccountMailText.Time,
             local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " " + PolicyCatalog.FormatUtcOffset(businessOffset)));
-        body.AppendLine(m.Get(locale, AccountMailText.NotYou));
+        body.AppendLf(m.Get(locale, AccountMailText.NotYou));
         return new AlertMail(subject, body.ToString().TrimEnd());
     }
 }

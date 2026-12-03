@@ -46,10 +46,11 @@ public class TaskReportTextTests
         var ordered = rows.OrderBy(r => r.Section, StringComparer.Ordinal).ThenBy(r => r.Dataset, StringComparer.Ordinal)
             .ThenBy(r => r.Field).ThenBy(r => r.Option)
             .Select(r => new { section = r.Section, dataset = r.Dataset, field = r.Field, option = r.Option, values = r.Values });
-        return JsonSerializer.Serialize(ordered, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
+        return JsonSerializer.Serialize(ordered, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).ReplaceLineEndings("\n") + "\n";
     }
 
-    private static string Verified() => File.ReadAllText(Path("Dynamic/Tasks/task-report-texts.verified.json"));
+    // 縮排 JSON 的換行跟作業系統走，Windows 的 core.autocrlf 也會把快照檔取出成 CRLF；兩端都統一成 \n 再比
+    private static string Verified() => File.ReadAllText(Path("Dynamic/Tasks/task-report-texts.verified.json")).ReplaceLineEndings("\n");
 
     [Fact]
     public void BuiltinLabels_MatchSnapshot()

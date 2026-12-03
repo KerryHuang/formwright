@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.OpsService.Incidents;
 using DynamicModules.Application.Dynamic.OpsService.Monitor;
@@ -27,16 +28,16 @@ public static class AlertMailComposer
         var severity = AlertMailText.Label(m, mail, "severity." + Camel(i.Severity));
         var subject = FitSubject(t => m.Get(mail, AlertMailText.Subject, severity, t, i.Id), title);
         var body = new StringBuilder()
-            .AppendLine($"[{severity}] {Cut(title, TitleMaxInBody)}")
-            .AppendLine()
-            .AppendLine(m.Get(mail, AlertMailText.Category, AlertMailText.Label(m, mail, "category." + Camel(i.Category))))
-            .AppendLine(m.Get(mail, AlertMailText.Handler, AlertMailText.Label(m, mail, "handler." + OpsMonitorReader.HandlerOf(i.Category, edition))))
-            .AppendLine(m.Get(mail, AlertMailText.Transition, AlertMailText.Label(m, mail, "transition." + Camel(transition))))
-            .AppendLine(m.Get(mail, AlertMailText.Count, i.OccurrenceCount))
-            .AppendLine(m.Get(mail, AlertMailText.FirstSeen, Time(i.FirstSeenUtc)))
-            .AppendLine(m.Get(mail, AlertMailText.LastSeen, Time(i.LastSeenUtc)))
-            .AppendLine(m.Get(mail, AlertMailText.Version, i.LastVersion));
-        if (options.Link(OpsNotifier.IncidentLink(i.Id)) is { } link) body.AppendLine(m.Get(mail, AlertMailText.Link, link));
+            .AppendLf($"[{severity}] {Cut(title, TitleMaxInBody)}")
+            .AppendLf()
+            .AppendLf(m.Get(mail, AlertMailText.Category, AlertMailText.Label(m, mail, "category." + Camel(i.Category))))
+            .AppendLf(m.Get(mail, AlertMailText.Handler, AlertMailText.Label(m, mail, "handler." + OpsMonitorReader.HandlerOf(i.Category, edition))))
+            .AppendLf(m.Get(mail, AlertMailText.Transition, AlertMailText.Label(m, mail, "transition." + Camel(transition))))
+            .AppendLf(m.Get(mail, AlertMailText.Count, i.OccurrenceCount))
+            .AppendLf(m.Get(mail, AlertMailText.FirstSeen, Time(i.FirstSeenUtc)))
+            .AppendLf(m.Get(mail, AlertMailText.LastSeen, Time(i.LastSeenUtc)))
+            .AppendLf(m.Get(mail, AlertMailText.Version, i.LastVersion));
+        if (options.Link(OpsNotifier.IncidentLink(i.Id)) is { } link) body.AppendLf(m.Get(mail, AlertMailText.Link, link));
         return new AlertMail(subject, FitBody(body.ToString().TrimEnd(), m, mail));
     }
 
@@ -51,16 +52,16 @@ public static class AlertMailComposer
         var severity = AlertMailText.Label(m, mail, "severity." + Camel(severityValue));
         var subject = FitSubject(t => m.Get(mail, AlertMailText.SubjectDirect, severity, t), title);
         var body = new StringBuilder()
-            .AppendLine($"[{severity}] {Cut(title, TitleMaxInBody)}")
-            .AppendLine()
-            .AppendLine(m.Get(mail, AlertMailText.DirectNote))
-            .AppendLine()
-            .AppendLine(m.Get(mail, AlertMailText.Category, AlertMailText.Label(m, mail, "category." + Camel(category))))
-            .AppendLine(m.Get(mail, AlertMailText.Handler, AlertMailText.Label(m, mail, "handler." + OpsMonitorReader.HandlerOf(category, edition))))
-            .AppendLine(m.Get(mail, AlertMailText.Transition, AlertMailText.Label(m, mail, "transition." + Camel(transition))))
-            .AppendLine(m.Get(mail, AlertMailText.CheckedAt, Time(checkedUtc)))
-            .AppendLine(m.Get(mail, AlertMailText.Version, version));
-        if (options.Link("/system/ops?tab=health") is { } link) body.AppendLine(m.Get(mail, AlertMailText.Link, link));
+            .AppendLf($"[{severity}] {Cut(title, TitleMaxInBody)}")
+            .AppendLf()
+            .AppendLf(m.Get(mail, AlertMailText.DirectNote))
+            .AppendLf()
+            .AppendLf(m.Get(mail, AlertMailText.Category, AlertMailText.Label(m, mail, "category." + Camel(category))))
+            .AppendLf(m.Get(mail, AlertMailText.Handler, AlertMailText.Label(m, mail, "handler." + OpsMonitorReader.HandlerOf(category, edition))))
+            .AppendLf(m.Get(mail, AlertMailText.Transition, AlertMailText.Label(m, mail, "transition." + Camel(transition))))
+            .AppendLf(m.Get(mail, AlertMailText.CheckedAt, Time(checkedUtc)))
+            .AppendLf(m.Get(mail, AlertMailText.Version, version));
+        if (options.Link("/system/ops?tab=health") is { } link) body.AppendLf(m.Get(mail, AlertMailText.Link, link));
         return new AlertMail(subject, FitBody(body.ToString().TrimEnd(), m, mail));
     }
 
@@ -71,18 +72,18 @@ public static class AlertMailComposer
     public static AlertMail Digest(IReadOnlyList<DigestItem> items, IMessageCatalog m, LocaleContext mail)
     {
         var subject = m.Get(mail, AlertMailText.DigestSubject, items.Count);
-        var body = new StringBuilder(Cut(m.Get(mail, AlertMailText.DigestIntro, items.Count), DigestHeadMax)).AppendLine();
+        var body = new StringBuilder(Cut(m.Get(mail, AlertMailText.DigestIntro, items.Count), DigestHeadMax)).AppendLf();
         var listed = 0;
         foreach (var item in items.OrderByDescending(x => x.Severity).ThenBy(x => x.CreatedUtc))
         {
             if (listed == DigestMaxLines) break;
             var line = Line(item, m, mail);
-            if (body.Length + line.Length + Environment.NewLine.Length > AlertOutbox.BodyMax - DigestTailReserve) break;
-            body.AppendLine(line);
+            if (body.Length + line.Length + MailBody.NewLine.Length > AlertOutbox.BodyMax - DigestTailReserve) break;
+            body.AppendLf(line);
             listed++;
         }
         var more = items.Count - listed;
-        if (more > 0) body.AppendLine().Append(m.Get(mail, AlertMailText.DigestMore, more));
+        if (more > 0) body.AppendLf().Append(m.Get(mail, AlertMailText.DigestMore, more));
         return new AlertMail(subject, FitBody(body.ToString().TrimEnd(), m, mail));
     }
 

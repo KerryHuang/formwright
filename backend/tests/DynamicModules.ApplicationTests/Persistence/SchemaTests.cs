@@ -242,8 +242,10 @@ public class SqliteConnectionStringsTests
     [Fact]
     public void RelativeFile_IsResolvedAgainstContentRoot()
     {
-        var cs = SqliteConnectionStrings.ResolveDataSource("Data Source=../../data/poc.db", "/a/b/c");
-        new SqliteConnectionStringBuilder(cs).DataSource.Should().Be("/a/data/poc.db");
+        // 根目錄要是本平台的絕對路徑（Windows 上 /a/b/c 不算絕對路徑，GetFullPath 會拋例外）
+        var root = Path.Combine(Path.GetTempPath(), "a");
+        var cs = SqliteConnectionStrings.ResolveDataSource("Data Source=../../data/poc.db", Path.Combine(root, "b", "c"));
+        new SqliteConnectionStringBuilder(cs).DataSource.Should().Be(Path.GetFullPath(Path.Combine(root, "data", "poc.db")));
     }
 
     [Theory]

@@ -156,5 +156,5 @@ internal static class AlertMailCases
     /// <summary>四語 × 全部案例，JSON（鍵排序、縮排、不跳脫中文）。</summary>
     public static string Snapshot(IAlertTextApi api) =>
         JsonSerializer.Serialize(Locales.ToDictionary(l => l, l => Run(api, l)),
-            new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
+            new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).ReplaceLineEndings("\n") + "\n";
 }

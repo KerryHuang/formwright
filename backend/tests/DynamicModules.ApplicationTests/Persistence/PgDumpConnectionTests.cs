@@ -118,12 +118,14 @@ public sealed class PgDumpConnectionTests
             new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<DynamicModules.Domain.Data.DynamicDbContext>(),
             "Host=pg-prod-3.vendor.test,pg-b.vendor.test:5433;Database=tenant_db;Username=tenant_07;Password=Hunter2-9f3c",
             new PostgresWriteSettings(PostgresWriteSettings.DefaultLockTimeoutSeconds)).Options;
-        var backup = new PostgresDatabaseBackup(new DynamicModules.Domain.Data.DynamicDbContext(options), new PgDumpSettings("/opt/vendor/pg16/bin/pg_dump"));
+        // 工具目錄用本平台的絕對路徑：Windows 上 /opt/... 會被 GetFullPath 補成 D:\opt\...，和訊息裡的路徑對不上
+        var bin = OperatingSystem.IsWindows() ? @"C:\opt\vendor\pg16\bin" : "/opt/vendor/pg16/bin";
+        var backup = new PostgresDatabaseBackup(new DynamicModules.Domain.Data.DynamicDbContext(options), new PgDumpSettings(Path.Combine(bin, "pg_dump")));
         var text = backup.MaskSummary(
             "pg_dump: error: connection to server at \"pg-prod-3.vendor.test\" (203.0.113.9), port 5432 failed: FATAL: password authentication failed for user \"tenant_07\"; " +
-            "pg-b.vendor.test (fd00::1:2) database \"tenant_db\" does not exist; /opt/vendor/pg16/bin/pg_restore; Failed to connect to [2001:db8::7]:5432; pw Hunter2-9f3c; at 12:34:56");
+            $"pg-b.vendor.test (fd00::1:2) database \"tenant_db\" does not exist; {Path.Combine(bin, "pg_restore")}; Failed to connect to [2001:db8::7]:5432; pw Hunter2-9f3c; at 12:34:56");
         text.Should().NotContain("pg-prod-3").And.NotContain("pg-b.vendor").And.NotContain("203.0.113.9").And.NotContain("fd00::1:2")
-            .And.NotContain("2001:db8").And.NotContain("tenant_07").And.NotContain("tenant_db").And.NotContain("/opt/vendor").And.NotContain("Hunter2");
+            .And.NotContain("2001:db8").And.NotContain("tenant_07").And.NotContain("tenant_db").And.NotContain(bin).And.NotContain("Hunter2");
         text.Should().Contain("<Database:Host>").And.Contain("12:34:56").And.Contain("password authentication failed");
     }
 

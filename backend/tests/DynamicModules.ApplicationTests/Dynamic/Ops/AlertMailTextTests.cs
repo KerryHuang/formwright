@@ -34,7 +34,7 @@ public class AlertMailTextTests
     private static readonly IAlertTextApi Builtin = new Current(BuiltinMessageCatalog.Instance, l => new LocaleContext(l, []));
 
     private static string VerifiedText() => File.ReadAllText(Path.Combine(
-        BuiltinServerTextTests.RepoRoot(), "backend", "tests", "DynamicModules.ApplicationTests", "Dynamic", "Ops", "alert-mail.verified.json"));
+        BuiltinServerTextTests.RepoRoot(), "backend", "tests", "DynamicModules.ApplicationTests", "Dynamic", "Ops", "alert-mail.verified.json")).ReplaceLineEndings("\n");
 
     private static Dictionary<string, Dictionary<string, string>> Verified() =>
         JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(VerifiedText())!;
