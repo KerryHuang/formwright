@@ -9,11 +9,11 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// </summary>
 public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRepository modules, IConversionRepository conversions)
 {
-    /// <summary>被履約來源引用的欄位 Id。</summary>
-    public async Task<HashSet<long>> FieldIdsAsync(CancellationToken ct)
+    /// <summary>被履約來源引用的欄位 Id。exceptSources、exceptConversions：一起移除的來源列與轉換（卸除整合時），不算引用。</summary>
+    public async Task<HashSet<long>> FieldIdsAsync(CancellationToken ct, IReadOnlySet<long>? exceptSources = null, IReadOnlySet<long>? exceptConversions = null)
     {
         var ids = new HashSet<long>();
-        var sources = await repo.ListSourcesAsync(ct);
+        var sources = (await repo.ListSourcesAsync(ct)).Where(s => exceptSources?.Contains(s.Id) != true).ToList();
         foreach (var s in sources)
         {
             ids.UnionWith([s.TraceFieldId, s.SumFieldId, s.TargetFieldId]);
@@ -25,7 +25,7 @@ public sealed class TraceTotalDependencies(ITraceTotalRepository repo, IModuleRe
             }
         }
         // 轉換明細 fulfills 指向的欄位（§4.5 D-F5，含停用的轉換）
-        foreach (var c in await conversions.ListAsync(ct))
+        foreach (var c in (await conversions.ListAsync(ct)).Where(c => exceptConversions?.Contains(c.Id) != true))
             if (c.Definition.Lines?.FulfillsFieldId is { } fulfills) ids.Add(fulfills);
         foreach (var moduleId in sources.Select(s => s.TargetModuleId).Distinct().Order())
         {

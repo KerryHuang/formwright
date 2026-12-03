@@ -5,6 +5,7 @@ using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using DynamicModules.TestSupport;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesPartnerEvent;
 
@@ -193,5 +194,41 @@ public class PartnerUninstallTests : PartnerEventTestKit
         (await Admin.PutAsJsonAsync($"{Base}/modules/{P.Job}/rules", new { rules = Array.Empty<object>() })).StatusCode.Should().Be(HttpStatusCode.OK);
         (await DeleteAppAsync(P.Y)).StatusCode.Should().Be(HttpStatusCode.OK);
         Integration(P.FromY).Status.Should().Be(IntegrationStatus.Waiting);
+    }
+
+    [Fact]
+    public async Task ApprovalFlowReferencingIntegrationField_BlocksUninstall()   // 修正輪 1 必修 3：卸除沿用完整欄位規劃
+    {
+        await SetupAsync(withZ: false);
+        var reqLine = await FieldIdAsync(P.Job, "來源申請明細");
+        var open = long.Parse((await OptionAsync(P.Job, "status", "進行"))[4..]);
+        var when = JsonSerializer.SerializeToElement(new { all = new[] { new { field = reqLine, op = "isNotEmpty" } } });
+        Db(db =>
+        {
+            var moduleId = db.Set<Module>().Single(m => m.Key == P.Job).Id;
+            var flow = new ApprovalFlow { Key = "pe-job-flow", NameI18n = new(), ModuleId = moduleId, ToOptionId = open, Priority = 1, Active = true,
+                                          CreatedUserId = "admin", CreatedTime = new DateTime(2030, 1, 1) };
+            db.Add(flow);
+            db.SaveForTests();
+            var version = new ApprovalFlowVersion
+            {
+                FlowId = flow.Id, Version = 1, CreatedBy = "admin", CreatedTime = new DateTime(2030, 1, 1),
+                Definition = new DynamicModules.Domain.Approvals.ApprovalDefinition(DynamicModules.Domain.Approvals.ApprovalShapes.Sequence, when, null, null,
+                    [new("mgr", new(), null, new(DynamicModules.Domain.Approvals.ApprovalSources.Manager, Level: 1),
+                         DynamicModules.Domain.Approvals.ApprovalModes.Any, [], null, DynamicModules.Domain.Approvals.ApprovalOnEmpty.Fallback)])
+            };
+            db.Add(version);
+            db.SaveForTests();
+            flow.CurrentVersionId = version.Id;
+            return 0;
+        });
+
+        await CloseAsync(P.Y);
+        var preview = await DeleteCheckAsync(P.Y);
+        preview.GetProperty("canDelete").GetBoolean().Should().BeFalse(preview.ToString());
+        preview.ToString().Should().Contain("approvalFlow");
+        var res = await DeleteAppAsync(P.Y);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        Integration(P.FromY).Installed.Should().BeTrue();
     }
 }

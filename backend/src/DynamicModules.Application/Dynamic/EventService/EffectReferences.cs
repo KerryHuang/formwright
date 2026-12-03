@@ -33,10 +33,21 @@ public static partial class EffectReferences
             if (fx.TargetModuleKey is not null) keys.Add(fx.TargetModuleKey);
             if (!string.IsNullOrEmpty(fx.Each)) keys.Add(fx.Each);
             if (fx.Via is { } via) fields.Add(via);
+            if (fx.OfRecordFieldId is { } of) fields.Add(of);
+            foreach (var w in fx.EachWhere ?? [])
+            {
+                if (w.ViaFieldId is { } wv) fields.Add(wv);
+                fields.Add(w.FieldId);
+            }
             foreach (var s in fx.Set ?? [])
             {
                 fields.Add(s.To);
-                if (s.From is { } f) fields.Add(f.FieldId);
+                if (s.From is { Row: true }) { }
+                else if (s.From is { } f)
+                {
+                    fields.Add(f.FieldId);
+                    if (f.ViaFieldId is { } fv) fields.Add(fv);
+                }
                 if (s.Formula is { } fo)
                     foreach (Match m in FormulaField().Matches(fo.Expr ?? "")) fields.Add(long.Parse(m.Groups[1].Value));
             }

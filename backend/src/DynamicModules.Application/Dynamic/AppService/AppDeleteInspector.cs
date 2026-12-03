@@ -3,7 +3,6 @@ using DynamicModules.Application.Dynamic.DeleteService;
 using DynamicModules.Application.Dynamic.DeleteService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
-using DynamicModules.Domain.Rules;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService;
@@ -71,7 +70,8 @@ public sealed class AppDeleteInspector(
             OwnedConversionIds = owned.Concat(uninstall.SelectMany(u => u.ConversionIds)).ToHashSet(),
             UninstallFieldIds = uninstallFieldIds,
             UninstallEventIds = uninstall.SelectMany(u => u.Events).Select(e => e.Id).ToHashSet(),
-            UninstallCheckIds = uninstall.SelectMany(u => u.Checks).Select(c => c.Id).ToHashSet()
+            UninstallCheckIds = uninstall.SelectMany(u => u.Checks).Select(c => c.Id).ToHashSet(),
+            UninstallSourceIds = uninstall.SelectMany(u => u.Sources).Select(s => s.Id).ToHashSet()
         };
 
         // 應用程式自己的報表（AppReport）不算外部引用：它們跟著一起刪
@@ -102,14 +102,8 @@ public sealed class AppDeleteInspector(
         foreach (var dependent in (await dependencies.DependentsOfAsync(app, ct, integrationFields: linkedFields)).Apps)
             blockers.Add(new(DeleteAppHandler.DependentKind, null, null, dependent.Key));
         blockers.AddRange(await planner.ContributionBlockersAsync(scope.ExemptFieldIds, ownReportIds, keys, scope, ct));
-        // 卸除欄位的集合外引用（使用者建的檢視、篩選、報表、儀表板、規則、標題、轉換、事件、檢查）照常阻擋；任務規則也算（重新啟用時會壞掉）
-        if (uninstallFieldIds.Count > 0)
-        {
-            blockers.AddRange(await planner.ContributionBlockersAsync(uninstallFieldIds, ownReportIds, keys, scope, ct));
-            foreach (var rule in (await deletion.ListTaskRulesAsync(ct)).Where(r => TaskRuleReferences.FieldIdsOf(r).Overlaps(uninstallFieldIds)))
-                blockers.Add(new(DeleteBlockerKind.TaskRule, uninstall.SelectMany(u => u.Fields).FirstOrDefault(x => x.Module.Id == rule.ModuleId).Module?.Key,
-                    rule.Id, rule.NameI18n.Resolve(requestLocale.Current)));
-        }
+        // 卸除欄位的集合外引用：沿用刪欄位的完整規劃（檢視、報表、儀表板、規則、標題、轉換、事件、檢查、簽核流程、自動轉移、履約、任務規則…）
+        blockers.AddRange(await planner.UninstallFieldBlockersAsync(uninstall.SelectMany(u => u.Fields).ToList(), ownReportIds, keys, scope, ct));
 
         // 和 DELETE 一起刪的報表（找不到的略過）
         var ownReports = new List<DeleteAppReport>();

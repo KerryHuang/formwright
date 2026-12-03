@@ -23,9 +23,10 @@ public record AppDeleteScope(IReadOnlySet<string> MasterModuleKeys, IReadOnlySet
 
     /// <summary>
     /// 卸除集合（s2e §4.15）：一起卸除的整合欄位、事件、檢查（轉換併入 <see cref="OwnedConversionIds"/>）。只豁免兩件事：
-    /// 集合內欄位的啟用狀態，與集合內項目之間的引用；集合外引用另由 <see cref="DeletePlanner.ContributionBlockersAsync"/> 照常阻擋。
+    /// 集合內欄位的啟用狀態，與集合內項目之間的引用；集合外引用由 <see cref="DeletePlanner.UninstallFieldBlockersAsync"/> 以完整欄位規劃照常阻擋。
     /// </summary>
     public IReadOnlySet<long> UninstallFieldIds { get; init; } = new HashSet<long>();
+    public IReadOnlySet<long> UninstallSourceIds { get; init; } = new HashSet<long>();
     public IReadOnlySet<long> UninstallEventIds { get; init; } = new HashSet<long>();
     public IReadOnlySet<long> UninstallCheckIds { get; init; } = new HashSet<long>();
 
@@ -249,16 +250,46 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         return WithModuleNames(blockers, all);
     }
 
-    /// <summary>刪欄位或區塊：targetFields 是要刪的欄位，blockIds 是要刪的區塊（欄位刪除時為空）。</summary>
+    /// <summary>
+    /// 卸除整合欄位（s2e §4.15）：每個欄位走和刪欄位相同的完整規劃（<see cref="FieldBlockersAsync"/>、<see cref="AddEffectBlockersAsync"/>），
+    /// 只豁免集合內欄位的啟用狀態與集合內項目之間的引用；一起刪除的模組上的引用、它自己的報表跟著移除，不算阻擋。預檢與執行共用。
+    /// </summary>
+    public async Task<List<DeleteBlocker>> UninstallFieldBlockersAsync(
+        IReadOnlyList<(Module Module, Field Field)> uninstall, IReadOnlySet<long> ownReportIds, IReadOnlySet<string> alsoDeleting,
+        AppDeleteScope scope, CancellationToken ct)
+    {
+        var blockers = new List<DeleteBlocker>();
+        if (uninstall.Count == 0) return blockers;
+        var all = await data.ListModulesAsync(ct);
+        var views = await data.ListViewsAsync(ct);
+        var reports = (await data.ListReportsAsync(ct)).Where(r => !ownReportIds.Contains(r.Id)).ToList();
+        var dashboards = await data.ListDashboardLayoutsAsync(ct);
+        var conversions = (await data.ListConversionsAsync(ct)).Where(c => !InsideSet(c, all, alsoDeleting, scope)).ToList();
+        foreach (var group in uninstall.GroupBy(x => x.Module.Id))
+        {
+            if (all.FirstOrDefault(m => m.Id == group.Key) is not { } module) continue;
+            var ids = group.Select(x => x.Field.Id).ToHashSet();
+            var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => ids.Contains(f.Id)).ToList();
+            await FieldBlockersAsync(module, fields, [], all, views, reports, dashboards, conversions, blockers, ct, scope);
+            await AddEffectBlockersAsync(DeleteTarget.Field, module, fields, all, alsoDeleting, scope, blockers, ct);
+        }
+        return WithModuleNames(blockers.Where(b => b.ModuleKey is null || !alsoDeleting.Contains(b.ModuleKey)), all);
+    }
+
+    /// <summary>
+    /// 刪欄位或區塊：targetFields 是要刪的欄位，blockIds 是要刪的區塊（欄位刪除時為空）。
+    /// scope（卸除整合欄位時）：集合內欄位不擋啟用狀態，集合內欄位、履約來源、轉換之間的引用不算。
+    /// </summary>
     private async Task FieldBlockersAsync(
         Module module, IReadOnlyList<Field> targetFields, IReadOnlyCollection<long> blockIds, List<Module> all,
         List<ListView> views, List<Report> reports, List<DashboardLayoutSource> dashboards, List<Conversion> conversions,
-        List<DeleteBlocker> blockers, CancellationToken ct)
+        List<DeleteBlocker> blockers, CancellationToken ct, AppDeleteScope? scope = null)
     {
         var ids = targetFields.Select(f => f.Id).ToHashSet();
+        bool Inside(Field f) => ids.Contains(f.Id) || scope?.UninstallFieldIds.Contains(f.Id) == true;
         foreach (var f in targetFields)
         {
-            if (f.Status == FieldStatus.Active)
+            if (f.Status == FieldStatus.Active && scope?.UninstallFieldIds.Contains(f.Id) != true)
                 blockers.Add(FieldBlocker(DeleteBlockerKind.FieldActive, module, f));
             if (module.TitleFieldIds().Contains(f.Id))
                 blockers.Add(FieldBlocker(DeleteBlockerKind.TitleField, module, f));
@@ -272,7 +303,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
 
         // 引用來源：停用的公式、規則、欄位也算（重新啟用時會壞掉）；一起被刪的欄位互相引用不算
         foreach (var m in all)
-            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !ids.Contains(f.Id)))
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !Inside(f)))
                 AddFieldSourceBlockers(m, f, ids, blockers);
         foreach (var m in all)
             foreach (var r in m.Rules)
@@ -303,11 +334,11 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         foreach (var f in targetFields.Where(f => autoUsed.Contains(f.Id)))
             blockers.Add(FieldBlocker(DeleteBlockerKind.AutoTransition, module, f));
         // 履約來源引用的欄位（追溯、加總、目標與其上下限，s2e §4.4）；可手選追溯 derive 的目標欄位（§4.3）
-        var traced = await traceTotals.FieldIdsAsync(ct);
+        var traced = await traceTotals.FieldIdsAsync(ct, scope?.UninstallSourceIds, scope?.OwnedConversionIds);
         foreach (var f in targetFields.Where(f => traced.Contains(f.Id)))
             blockers.Add(FieldBlocker(DeleteBlockerKind.TraceTotalSource, module, f));
         foreach (var m in all)
-            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !ids.Contains(f.Id) && f.Config.Derive?.Any(d => ids.Contains(d.To)) == true))
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => !Inside(f) && f.Config.Derive?.Any(d => ids.Contains(d.To)) == true))
                 blockers.Add(FieldBlocker(DeleteBlockerKind.LineTraceDerive, m, f));
         // 任務規則的觸發欄位、負責人、到期基準與條件（停用的規則也算，重新啟用時會壞掉）
         foreach (var rule in await data.ListTaskRulesAsync(ct))
