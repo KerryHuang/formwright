@@ -14,14 +14,15 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// </summary>
 public class LineToleranceTests : PartnerEventTestKit
 {
-    private async Task SetupAsync(decimal? conversionPercent = 0, bool outChain = false)
+    private async Task SetupAsync(decimal? conversionPercent = 0, bool withCopy = false)
     {
-        await ImportOkAsync(T.OwnerPackage());
-        await ImportOkAsync(T.PartnerPackage(conversionPercent, outChain));
+        await ImportOkAsync(T.OwnerPackage(withCopy: withCopy));
+        await ImportOkAsync(T.PartnerPackage(conversionPercent));
         await OpenAsync(T.Owner);
         await OpenAsync(T.Partner);
         await SetIntegrationAsync(T.Partner, T.Integration, true);
         Grant(T.Party, T.Thing, T.Doc, T.Line, T.Out, T.OutLine);
+        if (withCopy) Grant("tl-copy", "tl-copy-line");
     }
 
     private async Task<long> FieldIdAsync(string module, string label) => long.Parse((await FieldsByLabel(Admin, module))[label][2..]);
@@ -172,5 +173,170 @@ public class LineToleranceTests : PartnerEventTestKit
         ((string?)fields["qty"]["config"]!["toleranceField"]).Should().Be("pct");
         var chain = fields["pct"]["config"]!["defaultChain"]!.AsArray();
         chain.Select(c => ((string?)c!["ref"], (string?)c!["field"])).Should().Equal(("$parent.party", "party.pct"), ("thing", "thing.pct"));
+    }
+
+    // ---- Task 12：defaultChain 求值（T-F21a～c） ----
+
+    private async Task<long> PartyAsync(decimal? pct, string name = "甲") =>
+        await CreateAsync(T.Party, new() { ["name"] = name, ["pct"] = pct });
+
+    private async Task<long> ThingAsync(decimal? pct, string name = "品") =>
+        await CreateAsync(T.Thing, new() { ["name"] = name, ["pct"] = pct });
+
+    /// <summary>單據一張；每列（物品、數量、手填比例或不填）。回（表頭 Id、列 Id 依建立順序）。</summary>
+    private async Task<(long Id, List<long> Lines)> DocAsync(long? party, params (long Thing, decimal Qty)[] lines)
+    {
+        var header = new Dictionary<string, object?> { ["no"] = $"D-{Guid.NewGuid():N}"[..10] };
+        if (party is { } p) header["party"] = p;
+        var rows = lines.Select(l => new Dictionary<string, object?> { ["thing"] = l.Thing, ["qty"] = l.Qty }).ToList();
+        var id = await CreateAsync(T.Doc, header, new() { [T.Line] = rows });
+        var ids = (await RecordAsync(id)).GetProperty("details").GetProperty(T.Line).EnumerateArray()
+            .Select(r => r.GetProperty("id").GetInt64()).OrderBy(x => x).ToList();
+        return (id, ids);
+    }
+
+    private async Task<decimal?> LinePctAsync(long lineId)
+    {
+        var key = await KeyAsync(T.Line, "pct");
+        var values = Rows(T.Line).Single(r => r.Id == lineId).Values;
+        return values.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : null;
+    }
+
+    /// <summary>改單據：表頭值（依標籤）與一列明細的值（依標籤）。</summary>
+    private async Task<HttpResponseMessage> EditDocAsync(long docId, Dictionary<string, object?> header, long? lineId = null,
+        Dictionary<string, object?>? line = null, HttpClient? as_ = null)
+    {
+        var record = await RecordAsync(docId);
+        var hf = await FieldsByLabel(Admin, T.Doc);
+        var body = new Dictionary<string, object?>
+        {
+            ["values"] = header.ToDictionary(kv => hf[kv.Key], kv => kv.Value),
+            ["rowVersion"] = record.GetProperty("rowVersion").GetString(),
+        };
+        if (lineId is { } lid && line is not null)
+        {
+            var lf = await FieldsByLabel(Admin, T.Line);
+            var rv = record.GetProperty("details").GetProperty(T.Line).EnumerateArray().Single(r => r.GetProperty("id").GetInt64() == lid)
+                .GetProperty("rowVersion").GetString();
+            body["details"] = new Dictionary<string, object[]>
+            {
+                [T.Line] = [new { id = lid, rowVersion = rv, values = line.ToDictionary(kv => lf[kv.Key], kv => kv.Value) }],
+            };
+        }
+        return await (as_ ?? Admin).PutAsJsonAsync($"{Base}/records/{docId}", body);
+    }
+
+    private static async Task OkAsync(HttpResponseMessage res) =>
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+
+    [Fact]
+    public async Task NewLine_PartyFive_ThingTen_TakesFive()   // T-F21a 步驟 1
+    {
+        await SetupAsync();
+        var (_, lines) = await DocAsync(await PartyAsync(5), (await ThingAsync(10), 10));
+        (await LinePctAsync(lines[0])).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task NewLine_PartyEmpty_TakesThingTen()   // T-F21a 步驟 2
+    {
+        await SetupAsync();
+        var thing = await ThingAsync(10);
+        var (_, lines) = await DocAsync(await PartyAsync(null), (thing, 10));
+        (await LinePctAsync(lines[0])).Should().Be(10);
+        var (_, noParty) = await DocAsync(null, (thing, 10));
+        (await LinePctAsync(noParty[0])).Should().Be(10);
+    }
+
+    [Fact]
+    public async Task NewLine_BothEmpty_Blank()   // T-F21a 步驟 3（上限用轉換比例在 Task 13 的 LineBlank_ConversionTen_Convert110_Ok 驗）
+    {
+        await SetupAsync();
+        var (_, lines) = await DocAsync(await PartyAsync(null), (await ThingAsync(null), 10));
+        (await LinePctAsync(lines[0])).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ChangeThing_Reevaluates()   // T-F21b 步驟 1
+    {
+        await SetupAsync();
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(10, "甲品"), 10));
+        await OkAsync(await EditDocAsync(doc, new(), lines[0], new() { ["thing"] = await ThingAsync(3, "乙品") }));
+        (await LinePctAsync(lines[0])).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ChangeThing_WithManualPctSameRequest_KeepsManual()   // T-F21b 步驟 2
+    {
+        await SetupAsync();
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(10, "甲品"), 10));
+        await OkAsync(await EditDocAsync(doc, new(), lines[0], new() { ["thing"] = await ThingAsync(3, "乙品"), ["pct"] = 7 }));
+        (await LinePctAsync(lines[0])).Should().Be(7);
+    }
+
+    [Fact]
+    public async Task ChangeParty_AllLinesReevaluated()   // T-F21c 步驟 1
+    {
+        await SetupAsync();
+        var thing = await ThingAsync(10);
+        var (doc, lines) = await DocAsync(await PartyAsync(5, "甲"), (thing, 10), (thing, 20));
+        lines.Should().HaveCount(2);
+        await OkAsync(await EditDocAsync(doc, new() { ["party"] = await PartyAsync(8, "乙") }));
+        foreach (var line in lines) (await LinePctAsync(line)).Should().Be(8);
+        await OkAsync(await EditDocAsync(doc, new() { ["party"] = await PartyAsync(null, "丙") }));
+        foreach (var line in lines) (await LinePctAsync(line)).Should().Be(10, "客戶沒有比例時退回品項");
+    }
+
+    [Fact]
+    public async Task ChangeMaster_ExistingLinesUnchanged()   // T-F21c 步驟 2
+    {
+        await SetupAsync();
+        var party = await PartyAsync(5);
+        var thing = await ThingAsync(10);
+        var (doc, lines) = await DocAsync(party, (thing, 10));
+        await OkAsync(await UpdateAsync(party, new() { ["pct"] = 9 }, T.Party));
+        await OkAsync(await UpdateAsync(thing, new() { ["pct"] = 2 }, T.Thing));
+        await OkAsync(await EditDocAsync(doc, new() { ["note"] = "改備註" }));
+        (await LinePctAsync(lines[0])).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task ConvertedLine_EvaluatedOnCreate()   // §8.1「含轉換建出的列」
+    {
+        await SetupAsync(withCopy: true);
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(4), 10));
+        var res = await Admin.PostAsJsonAsync($"{Base}/records/{doc}/conversions/tl-doc-to-copy/convert",
+            new { lines = new[] { new { sourceLineId = lines[0], quantity = 10 } } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var key = await KeyAsync("tl-copy-line", "pct");
+        Rows("tl-copy-line").Single().Values.GetProperty(key).GetDecimal().Should().Be(4);
+    }
+
+    [Fact]
+    public async Task NoReadOnParty_TreatedEmpty()   // §8.1：看不到來源當成空值
+    {
+        await SetupAsync();
+        var party = await PartyAsync(5);
+        var thing = await ThingAsync(10);
+        var (doc, _) = await DocAsync(party, (thing, 10));
+        Db(db =>
+        {
+            var code = db.Set<DynamicModules.Domain.Entities.Dynamic.Module>().Single(m => m.Key == T.Party).ProgramCode;
+            db.Set<DynamicModules.Domain.Entities.Dynamic.GroupProgramPrivilege>().RemoveRange(
+                db.Set<DynamicModules.Domain.Entities.Dynamic.GroupProgramPrivilege>().Where(x => x.ProgramCode == code));
+            return 0;
+        });
+        var sales = App.AsUser("sales01");
+        var record = await RecordAsync(doc);
+        var lf = await FieldsByLabel(Admin, T.Line);
+        var res = await sales.PutAsJsonAsync($"{Base}/records/{doc}", new
+        {
+            values = new Dictionary<string, object>(),
+            rowVersion = record.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]> { [T.Line] = [new { values = new Dictionary<string, object> { [lf["thing"]] = thing, [lf["qty"]] = 5 } }] },
+        });
+        await OkAsync(res);
+        var added = Rows(T.Line).Max(r => r.Id);
+        (await LinePctAsync(added)).Should().Be(10);
     }
 }

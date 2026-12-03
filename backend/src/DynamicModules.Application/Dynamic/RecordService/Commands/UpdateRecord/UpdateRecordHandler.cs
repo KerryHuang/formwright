@@ -22,7 +22,7 @@ public class UpdateRecordHandler(
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments)
+    IRecordAmendmentRepository amendments, DefaultChainFill chainFill)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -74,6 +74,8 @@ public class UpdateRecordHandler(
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds);
         RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys,
+            RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
+        systemKeys.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, null, new HashSet<long>(),
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
         systemKeys.UnionWith(picked.SystemKeys);
         if (request.SystemKeys is not null) systemKeys.UnionWith(request.SystemKeys);

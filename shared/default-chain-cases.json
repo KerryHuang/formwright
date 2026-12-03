@@ -1,0 +1,11 @@
+{
+  "description": "帶值鏈（defaultChain，s2f 設計 §8.1）：依序取第一個有值的來源；null、沒有值、空字串都算空，0 算有值。後端 DefaultChainCasesTests 與前端 vitest 讀同一份。",
+  "cases": [
+    { "name": "第一層有值取第一層", "candidates": [5, 10], "expected": 5 },
+    { "name": "第一層空取第二層", "candidates": [null, 10], "expected": 10 },
+    { "name": "都空回空", "candidates": [null, null], "expected": null },
+    { "name": "空字串算空", "candidates": ["", 7.5], "expected": 7.5 },
+    { "name": "零算有值", "candidates": [0, 10], "expected": 0 },
+    { "name": "沒有來源回空", "candidates": [], "expected": null }
+  ]
+}

@@ -48,7 +48,7 @@ public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
-    TraceService.TraceTotalInputs traceInputs)
+    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -92,8 +92,29 @@ public class DetailWriter(
             var existing = parentRecord is null ? [] : await records.ListByRefAsync(parentField.Id, parentRecord.Id.ToString(), ct);
             var set = new DetailSet(child, parentField, perms, existing, []);
             var needsHeader = child.Blocks.SelectMany(b => b.Fields).Any(f => f.Config.ParentDefaultFieldId is not null);
+            // 帶值鏈引用表頭參照（$parent，s2f §8.1）：表頭的這些參照這次改了，沒送上來的既有列也重新求值（系統寫入）
+            var parentLinks = child.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active)
+                .SelectMany(f => f.Config.DefaultChain ?? []).Where(l => l.Parent).Select(l => l.RefFieldId).ToHashSet();
+            IReadOnlyDictionary<string, JsonElement?>? chainHeader = null;
+            var changedParentRefs = new HashSet<long>();
+            if (parentLinks.Count > 0 && headerValues is not null)
+            {
+                chainHeader = await HeaderOnceAsync();
+                if (parentRecord is not null)
+                {
+                    var headerBefore = RecordValueProcessor.Parse(parentRecord.ValuesJson);
+                    var headerAfter = await SavedHeaderAsync();
+                    changedParentRefs.UnionWith(parentLinks.Where(id =>
+                        RefKey(headerBefore.GetValueOrDefault($"f_{id}")) != RefKey(headerAfter.GetValueOrDefault($"f_{id}"))));
+                }
+            }
 
             var rows = details?.GetValueOrDefault(child.Key) ?? [];
+            if (changedParentRefs.Count > 0)
+            {
+                var sentIds = rows.Where(r => r.Id is not null).Select(r => r.Id!.Value).ToHashSet();
+                rows = [.. rows, .. existing.Where(r => !sentIds.Contains(r.Id)).Select(r => new DetailRowInput(r.Id, [], r.RowVersion))];
+            }
             // 依表頭過濾的上層比對是伺服器內部的事：用沒有依欄位權限過濾的表頭值
             HeaderState? headerState = null;
             if (headerValues is not null && rows.Count + existing.Count > 0
@@ -103,7 +124,7 @@ public class DetailWriter(
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
                         needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
-                        headerState, mirroredHeader is not null))
+                        headerState, mirroredHeader is not null, chainHeader, changedParentRefs))
                     return new DetailPlan { Failure = ServiceResult.Stale() };
 
             // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層
@@ -144,7 +165,8 @@ public class DetailWriter(
     private async Task<bool> PrepareRowAsync(
         DetailSet set, DetailRowInput row, string prefix, Record? parentRecord, IReadOnlySet<string> userIds,
         Dictionary<string, string[]> errors, CancellationToken ct, IReadOnlyDictionary<string, JsonElement?>? parentValues = null,
-        bool keepComputedRows = false, HeaderState? header = null, bool mirrors = false)
+        bool keepComputedRows = false, HeaderState? header = null, bool mirrors = false,
+        IReadOnlyDictionary<string, JsonElement?>? chainHeader = null, IReadOnlySet<long>? changedParentRefs = null)
     {
         Record? record = null;
         Dictionary<string, JsonElement?>? previous = null;
@@ -194,6 +216,8 @@ public class DetailWriter(
         }
         RecordValueProcessor.RejectFrozenInput(set.Child, input, previous, userIds, registry, set.Permissions, validRefKeys, row.SystemKeys, locale.SystemDefault);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(set.Child, input, previous, validRefKeys,
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
+        systemKeys.UnionWith(await chainFill.ApplyAsync(set.Child, input, previous, validRefKeys, chainHeader, changedParentRefs ?? new HashSet<long>(),
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
         systemKeys.UnionWith(picked.SystemKeys);
         if (row.SystemKeys is not null) systemKeys.UnionWith(row.SystemKeys);
@@ -299,6 +323,9 @@ public class DetailWriter(
                 foreach (var (fieldId, input) in change.TraceInputs ?? []) traceInputs.Add(record, fieldId, input);
             }
     }
+
+    private static string? RefKey(JsonElement? v) =>
+        v is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } e ? Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(e) : null;
 
     private void Touch(Record r, DateTime now)
     {
