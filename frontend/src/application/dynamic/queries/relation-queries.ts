@@ -29,12 +29,3 @@ export function useRelatedPaged(recordId: Ref<number>, fieldId: Ref<number | und
     }),
   });
 }
-
-export function useRecordByHost(moduleKey: Ref<string>, hostKey: Ref<string | undefined>) {
-  return useQuery({
-    queryKey: ['record-by-host', moduleKey, hostKey],
-    queryFn: () => dynamicApi.recordByHost(moduleKey.value, hostKey.value!),
-    enabled: computed(() => !!hostKey.value),
-    retry: false,
-  });
-}

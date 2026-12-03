@@ -491,12 +491,10 @@ export const dynamicApi = {
     http.post<ConvertedRecord>(`/records/${id}/conversions/${encodeURIComponent(key)}/convert`, body, idem(idempotencyKey)).then(data),
 
   getEvents: (sourceModuleKey: string) => http.get<ModuleEvent[]>('/events', { params: { sourceModuleKey } }).then(data),
-  getEvent: (key: string) => http.get<ModuleEvent>(`/events/${encodeURIComponent(key)}`).then(data),
   createEvent: (body: ModuleEvent) => http.post<ModuleEvent>('/events', body).then(data),
   updateEvent: (key: string, body: ModuleEvent) => http.put<ModuleEvent>(`/events/${encodeURIComponent(key)}`, body).then(data),
   deleteEvent: (key: string) => http.delete(`/events/${encodeURIComponent(key)}`).then(data),
   getChecks: (moduleKey: string) => http.get<ModuleCheck[]>('/checks', { params: { moduleKey } }).then(data),
-  getCheck: (key: string) => http.get<ModuleCheck>(`/checks/${encodeURIComponent(key)}`).then(data),
   createCheck: (body: ModuleCheck) => http.post<ModuleCheck>('/checks', body).then(data),
   updateCheck: (key: string, body: ModuleCheck) => http.put<ModuleCheck>(`/checks/${encodeURIComponent(key)}`, body).then(data),
   deleteModuleCheck: (key: string) => http.delete(`/checks/${encodeURIComponent(key)}`).then(data),

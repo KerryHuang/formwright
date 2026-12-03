@@ -70,17 +70,6 @@ export function useReportCatalogModules(locale: MaybeRef<string>) {
   return useQuery({ queryKey: ['report-catalog-modules', locale], queryFn: () => dynamicApi.getReportCatalogModules(toValue(locale)) });
 }
 
-/** moduleKey 為空時不查；欄位目錄隨模組設計變動，設計器每次進頁重取。 */
-export function useReportCatalog(moduleKey: MaybeRef<string | null | undefined>, locale: MaybeRef<string>) {
-  return useQuery({
-    queryKey: ['report-catalog', moduleKey, locale],
-    queryFn: () => dynamicApi.getReportCatalog(toValue(moduleKey)!, toValue(locale)),
-    enabled: () => !!toValue(moduleKey),
-    staleTime: 0,
-    retry: false,
-  });
-}
-
 /** 系統資料來源（任務、任務事件）；空系統也有。 */
 export function useReportDatasets(locale: MaybeRef<string>) {
   return useQuery({ queryKey: ['report-datasets', locale], queryFn: () => dynamicApi.getReportDatasets(toValue(locale)) });

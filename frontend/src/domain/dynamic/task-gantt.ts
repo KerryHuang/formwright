@@ -7,9 +7,8 @@ import type { BoardCard, GanttParent, GanttSpan, TaskGanttConfig, TaskGanttData,
 export type GanttScale = TaskGanttConfig['scale'];
 export type GanttGroupBy = TaskGanttConfig['groupBy'];
 
-/** 畫面常數（技術限制，設計 §14、GT-T18）：左欄寬、列高、各刻度一屏的長度。 */
+/** 畫面常數（技術限制，設計 §14、GT-T18）：左欄寬、各刻度一屏的長度。 */
 export const GANTT_LEFT_WIDTH = 280;
-export const GANTT_ROW_HEIGHT = 36;
 export const GANTT_DAY_SPAN = 14;
 export const GANTT_WEEK_SPAN = 13;
 export const GANTT_MONTH_SPAN = 6;
