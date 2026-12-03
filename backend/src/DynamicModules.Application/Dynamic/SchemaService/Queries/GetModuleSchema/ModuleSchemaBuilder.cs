@@ -21,7 +21,8 @@ namespace DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSche
 /// 權限由呼叫端傳入，這裡不做授權。
 /// </summary>
 public class ModuleSchemaBuilder(
-    IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers)
+    IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers,
+    IConversionRepository conversions)
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
@@ -40,6 +41,12 @@ public class ModuleSchemaBuilder(
         if (workflow is not null)
             permHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 permHash + "|" + string.Join(",", workflow.Transitions.Select(t => $"{t.From}>{t.To}{(t.Approval ? "!" : "")}"))))) [..8].ToLowerInvariant();
+
+        // 容許比例的退回值（s2f §8.3）取自轉換定義：併進版本字串，改轉換比例後快取的 schema 不會被 304 沿用
+        var (withFallbacks, withFallbackDetails, fallbackTag) = await ToleranceFallbacksAsync(module, blocks, details, ct);
+        blocks = withFallbacks;
+        details = withFallbackDetails;
+        etagVersion += fallbackTag;
 
         // 帶 PickUrl 的 schema 換版本字串：模組版本沒變，升級前快取的舊 schema 才不會被 304 沿用
         if (blocks.SelectMany(b => b.Fields).Concat(details?.SelectMany(d => d.Fields) ?? []).Any(f => f.Reference?.PickUrl is not null))
@@ -186,6 +193,29 @@ public class ModuleSchemaBuilder(
     }
 
     /// <summary>唯讀欄位複製一份 Config 設 ReadOnly；選項 Active = 啟用且我能選（決策 3）。</summary>
+    /// <summary>被 toleranceField 指到的欄位補上 <see cref="SchemaField.ToleranceFallbackPercent"/>；沒有這種欄位時原樣回傳、版本字串不變。</summary>
+    private async Task<(List<SchemaBlock> Blocks, List<SchemaDetail>? Details, string Tag)> ToleranceFallbacksAsync(
+        Module module, List<SchemaBlock> blocks, List<SchemaDetail>? details, CancellationToken ct)
+    {
+        var targets = new Dictionary<long, (Module Line, Field Qty)>();
+        void Collect(Module m)
+        {
+            foreach (var qty in m.Blocks.SelectMany(b => b.Fields).Where(f => f.Config.ToleranceFieldId is not null))
+                targets[qty.Config.ToleranceFieldId!.Value] = (m, qty);
+        }
+        Collect(module);
+        foreach (var d in details ?? [])
+            if (await modules.GetByKeyAsync(d.ModuleKey, includeChildren: true, ct) is { } child) Collect(child);
+        if (targets.Count == 0) return (blocks, details, "");
+
+        var all = await conversions.ListAsync(ct);
+        var fallbacks = targets.ToDictionary(t => t.Key, t => ConversionService.TolerancePercent.FallbackOf(all, t.Value.Line, t.Value.Qty));
+        SchemaField With(SchemaField f) => fallbacks.TryGetValue(f.Id, out var v) ? f with { ToleranceFallbackPercent = v } : f;
+        var tag = ".tol" + string.Join("-", fallbacks.OrderBy(kv => kv.Key).Select(kv => kv.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return (blocks.Select(b => b with { Fields = b.Fields.Select(With).ToList() }).ToList(),
+            details?.Select(d => d with { Fields = d.Fields.Select(With).ToList() }).ToList(), tag);
+    }
+
     private static SchemaField ToSchemaField(Field f, EffectivePermissions p, SchemaReference? reference) =>
         new(f.Id, f.Key, f.Type, f.LabelI18n,
             p.CanWrite(f) || f.Config.ReadOnly ? f.Config : f.Config with { ReadOnly = true },

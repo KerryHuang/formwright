@@ -42,9 +42,12 @@ public record SchemaDetail(
 public record SchemaBlock(long Id, I18nText Label, bool Collapsed, int Columns, List<SchemaField> Fields);
 
 /// <param name="LockedBy">凍結的貢獻欄位（貢獻者應用程式已關閉，共用主檔設計 §7）：屬於哪個應用程式；其他欄位是 null。</param>
+/// <param name="ToleranceFallbackPercent">
+/// 只在被 toleranceField 指到的容許比例欄位有值：這一列比例空白時退回的轉換比例（s2f §8.3，前端顯示上限用，不另算）。
+/// </param>
 public record SchemaField(
     long Id, string Key, FieldType Type, I18nText Label, FieldConfig Config, List<SchemaOption> Options,
-    SchemaReference? Reference = null, SchemaLock? LockedBy = null);
+    SchemaReference? Reference = null, SchemaLock? LockedBy = null, decimal? ToleranceFallbackPercent = null);
 
 /// <summary>欄位凍結的原因：所屬應用程式的 id 與名稱。</summary>
 public record SchemaLock(string AppKey, I18nText AppName);

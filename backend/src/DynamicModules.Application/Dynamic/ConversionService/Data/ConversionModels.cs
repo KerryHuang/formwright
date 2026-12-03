@@ -21,8 +21,10 @@ public record ConversionAvailability(
 /// <summary>
 /// Remaining = Quantity − Converted（即時計算；來源後來改量時可能是負數）。
 /// MaxQuantity 是這一列最多還能轉多少：max(0, 上限（含允許超轉）− Converted)，前端不另算公式（超轉容許設計 D-05）。
+/// TolerancePercent 是這一列的有效容許比例（明細上的比例，空白退回轉換比例，s2f §8.2；沒設是 0）。
 /// </summary>
-public record ConversionLineStatus(long LineId, string Title, decimal Quantity, decimal Converted, decimal Remaining, decimal MaxQuantity);
+public record ConversionLineStatus(long LineId, string Title, decimal Quantity, decimal Converted, decimal Remaining, decimal MaxQuantity,
+    decimal TolerancePercent = 0);
 
 public record ConvertedTarget(long Id, string Title, string ModuleKey);
 

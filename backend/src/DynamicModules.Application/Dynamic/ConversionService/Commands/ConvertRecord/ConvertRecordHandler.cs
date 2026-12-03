@@ -200,11 +200,12 @@ public class ConvertRecordHandler(
                 continue;
             }
             // 可轉量 ＝ 上限（含允許超轉）− 已轉 − 本次已取（超轉容許設計 D-02）
-            var available = ConversionTolerance.Limit(ConversionLedger.NumberOf(values!, qtyField.Key) ?? 0, lines.TolerancePercent)
+            var percent = TolerancePercent.Of(qtyField, values!, lines.TolerancePercent);
+            var available = ConversionTolerance.Limit(ConversionLedger.NumberOf(values!, qtyField.Key) ?? 0, percent)
                             - converted.GetValueOrDefault(lineId) - takenInRequest.GetValueOrDefault(lineId);
             if (quantity <= 0 || quantity > available)
             {
-                errors[$"lines[{i}].quantity"] = [lines.TolerancePercent > 0 ? ConversionMessages.OverLimit : MessageRef.Literal(OverRemaining)];
+                errors[$"lines[{i}].quantity"] = [percent > 0 ? ConversionMessages.OverLimit : MessageRef.Literal(OverRemaining)];
                 continue;
             }
             takenInRequest[lineId] = takenInRequest.GetValueOrDefault(lineId) + quantity;

@@ -47,9 +47,11 @@ public sealed class TraceTotalStage(
                 var cfg = row.Field.Config.TraceTotal!;
                 if (cfg.MaxFieldId is { } maxId && Field(module, maxId) is { } maxField)
                 {
+                    // 有效容許比例（s2f §8.2）：明細上的比例優先，空白退回轉換比例；寫入前後各用自己的
                     var p = percents.GetValueOrDefault(row.Field.Id);
-                    var limitAfter = ConversionTolerance.Limit(Value(maxField, after, byField, true), p);
-                    var limitBefore = before is null ? limitAfter : ConversionTolerance.Limit(Value(maxField, before, byField, false), p);
+                    var limitAfter = ConversionTolerance.Limit(Value(maxField, after, byField, true), TolerancePercent.Of(maxField, after, p));
+                    var limitBefore = before is null ? limitAfter
+                        : ConversionTolerance.Limit(Value(maxField, before, byField, false), TolerancePercent.Of(maxField, before, p));
                     if ((row.After > row.Before || limitAfter < limitBefore) && row.After > limitAfter)
                         return ServiceResult.Conflict(await MessageAsync(current, module, row, maxField, limitAfter, true, ct));
                 }

@@ -62,6 +62,13 @@ public static class ConversionTolerance
     /// <summary>可轉出的上限：來源數量 ×（1＋比例／100），不捨入；比例 null 或 0 時就是來源數量。</summary>
     public static decimal Limit(decimal sourceQuantity, decimal? percent) =>
         percent is { } p && p != 0 ? sourceQuantity + sourceQuantity * p / 100m : sourceQuantity;
+
+    /// <summary>
+    /// 寫入前後各用自己的比例算出上限後的放行判斷（s2f 設計 §8.4）：寫入後在上限內放行；
+    /// 寫入前已超量的舊資料，只要量沒變多、上限沒變小也放行（政策調嚴不溯及既有資料）。
+    /// </summary>
+    public static bool Allows(decimal after, decimal before, decimal limitAfter, decimal limitBefore) =>
+        after <= limitAfter || (before > limitBefore && after <= before && limitAfter >= limitBefore);
 }
 
 /// <summary>

@@ -88,6 +88,10 @@ export interface FieldConfig {
   derive?: FillMap[];
   /** reference (module target): candidates must point at the same record as the parent field of this record (or its header). */
   parentFilter?: ParentFilterConfig;
+  /** 數量欄位：同模組的容許比例（percent）欄位 Id（s2f §8）。 */
+  toleranceFieldId?: number | null;
+  /** 帶值鏈：依序取第一個有值的來源（parent 為 true 時 refFieldId 是表頭的參照欄位）。 */
+  defaultChain?: { refFieldId: number; parent: boolean; fieldId: number }[] | null;
   /** rollup: aggregates child records; resultType and scale are derived by the server. */
   rollup?: {
     sourceFieldId: number;
@@ -143,6 +147,8 @@ export interface SchemaField {
   reference?: SchemaReference;
   /** 凍結的貢獻欄位：貢獻它的應用程式已關閉，任何人都不能改（共用主檔）。 */
   lockedBy?: FieldLock | null;
+  /** 只在被數量欄位 toleranceField 指到的容許比例欄位有值：這一列比例空白時退回的轉換比例（伺服器算好，s2f §8.3）。 */
+  toleranceFallbackPercent?: number;
 }
 
 /** 欄位屬於哪個已關閉的應用程式。 */
@@ -767,6 +773,8 @@ export interface ConversionLineStatus {
   remaining: number;
   /** The most this line can still take, tolerance included (computed by the server). */
   maxQuantity: number;
+  /** The line's effective tolerance percent (line value, else the conversion's; 0 when unset). */
+  tolerancePercent?: number;
 }
 
 export interface ConvertedTarget { id: number; title: string; moduleKey: string }

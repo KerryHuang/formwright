@@ -13,7 +13,8 @@ namespace DynamicModules.Application.Dynamic.ConversionService;
 
 /// <summary>
 /// 寫入後重驗轉換數量上限（pb1 設計 D-02、D-06、D-07、D-08、TD-03；超轉容許設計 D-02、D-06、D-07）：對本次寫入影響到的每個來源明細列，
-/// 算寫入前、後的已轉量與來源數量；「寫入後已轉量 &gt; 上限（<see cref="ConversionTolerance.Limit"/>）」而且這次讓情況變糟（已轉量變多或來源數量變少）才整筆 409。
+/// 算寫入前、後的已轉量、來源數量與有效容許比例（<see cref="TolerancePercent.Of"/>，s2f §8.4 前後各用自己的比例）；
+/// 不符 <see cref="ConversionTolerance.Allows"/>（寫入後超過上限，而且這次讓情況變糟：已轉量變多或上限變小）才整筆 409。
 /// 看所有轉換（含停用、整合暫停的），不看開關（事實優先）。寫入後已轉量走 <see cref="ConversionLedger.ConvertedForLinesAsync"/>，
 /// 和轉換時的剩餘量同一條路徑；寫入前已轉量由它扣掉日誌裡受影響目標列的寫入後貢獻、加回寫入前貢獻，不另查歷史。
 /// 互斥：SQLite 由 WriteGate（BEGIN IMMEDIATE）、PostgreSQL 由閘門加全庫 advisory lock 序列化所有寫入交易（TD-04），這裡只在同一交易、寫完之後求值。
@@ -93,6 +94,7 @@ public class ConversionQuantityStage(
             || ModuleRelations.DetailFieldOf(targetLine) is not { } targetParent
             || ModuleRelations.DetailFieldOf(sourceLine) is not { } sourceParent) return null;
 
+        if (sourceLine.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == lines.Quantity.From) is not { } sourceQtyField) return null;
         var fromKey = $"f_{lines.SourceLineFieldId}";
         var qtyKey = $"f_{lines.Quantity.To}";
         var sourceQtyKey = $"f_{lines.Quantity.From}";
@@ -121,10 +123,16 @@ public class ConversionQuantityStage(
         foreach (var state in rows.Values)
             foreach (var snap in new[] { state.Before, state.After })
                 if (snap is not null && ConversionLedger.NumberOf(snap.Values, fromKey) is { } from) affected.Add((long)from);
+        // 逐列容許比例（s2f §8.4）：比例調低的來源明細也要檢查
         foreach (var (id, e) in sourceEntries)
-            if (e.BeforeValues is not null && !e.AfterDeleted
-                && Qty(RecordValueProcessor.Parse(e.AfterValues), sourceQtyKey) < Qty(RecordValueProcessor.Parse(e.BeforeValues), sourceQtyKey))
+        {
+            if (e.BeforeValues is null || e.AfterDeleted) continue;
+            var afterValues = RecordValueProcessor.Parse(e.AfterValues);
+            var beforeValues = RecordValueProcessor.Parse(e.BeforeValues);
+            if (Qty(afterValues, sourceQtyKey) < Qty(beforeValues, sourceQtyKey)
+                || (TolerancePercent.Of(sourceQtyField, afterValues, lines.TolerancePercent) ?? 0) < (TolerancePercent.Of(sourceQtyField, beforeValues, lines.TolerancePercent) ?? 0))
                 affected.Add(id);
+        }
         // fulfills（s2e §4.5）：履約欄位的基準量或其他來源合計變大的來源列也要檢查
         foreach (var id in await fulfills.GrownAsync(conversion, sourceLine.Id, ct)) affected.Add(id);
         if (affected.Count == 0) return null;
@@ -161,14 +169,18 @@ public class ConversionQuantityStage(
                 afterQty += offset.After;
                 beforeQty += offset.Before;
             }
-            // 來源數量：日誌裡有就取寫入前值，否則寫入前＝寫入後＝目前值（已刷進資料庫）；null 當 0
+            // 來源數量與有效比例：日誌裡有就取寫入前值，否則寫入前＝寫入後＝目前值（已刷進資料庫）；null 當 0
+            var lineBefore = se?.BeforeValues is { } sb ? RecordValueProcessor.Parse(sb) : lineValues;
             var qtyAfter = Qty(lineValues, sourceQtyKey);
-            var qtyBefore = se?.BeforeValues is { } sb ? Qty(RecordValueProcessor.Parse(sb), sourceQtyKey) : qtyAfter;
+            var qtyBefore = Qty(lineBefore, sourceQtyKey);
+            var pAfter = TolerancePercent.Of(sourceQtyField, lineValues, lines.TolerancePercent);
+            var limitAfter = ConversionTolerance.Limit(qtyAfter, pAfter);
+            var limitBefore = ConversionTolerance.Limit(qtyBefore, TolerancePercent.Of(sourceQtyField, lineBefore, lines.TolerancePercent));
 
-            if (afterQty <= ConversionTolerance.Limit(qtyAfter, lines.TolerancePercent) || (afterQty <= beforeQty && qtyAfter >= qtyBefore)) continue;
-            if (qtyAfter < qtyBefore)
-                return ServiceResult.Conflict(ConversionMessages.BelowConverted(afterQty, qtyAfter, lines.TolerancePercent));
-            return ServiceResult.Conflict(await OverSourceMessageAsync(sourceLine, lines, (long)sourceHeader, line, lineValues, qtyAfter, afterQty, ct));
+            if (ConversionTolerance.Allows(afterQty, beforeQty, limitAfter, limitBefore)) continue;
+            if (limitAfter < limitBefore)
+                return ServiceResult.Conflict(ConversionMessages.BelowConverted(afterQty, qtyAfter, pAfter));
+            return ServiceResult.Conflict(await OverSourceMessageAsync(sourceLine, lines, (long)sourceHeader, line, lineValues, qtyAfter, afterQty, pAfter, ct));
 
             async Task<decimal> ContributionAsync(Snapshot? row, bool before)
             {
@@ -201,7 +213,7 @@ public class ConversionQuantityStage(
     /// </summary>
     private async Task<MessageRef> OverSourceMessageAsync(
         Module sourceLine, ConversionLines lines, long sourceHeaderId, Record line, IReadOnlyDictionary<string, JsonElement?> lineValues,
-        decimal sourceQty, decimal converted, CancellationToken ct)
+        decimal sourceQty, decimal converted, decimal? percent, CancellationToken ct)
     {
         if (await RecordReadGate.ReadAsync(sourceHeaderId, records, modules, guard, ct) is not { } seen
             || !seen.Module.TitleVisibleTo(seen.Read))
@@ -212,7 +224,7 @@ public class ConversionQuantityStage(
         if (fields.FirstOrDefault(f => f.Id == lines.Quantity.From) is not { } qtyField || !linePerms.CanSee(qtyField))
             return ConversionMessages.OverSourceHidden;
         var lineNo = RecordAutoNumbers.LineNoOf(sourceLine, linePerms, line.Id, lineValues);
-        return ConversionMessages.OverSource(seen.Record.Title, lineNo, sourceQty, converted, lines.TolerancePercent);
+        return ConversionMessages.OverSource(seen.Record.Title, lineNo, sourceQty, converted, percent);
     }
 
     /// <summary>佔量：未刪除、不在目標模組狀態機的取消類狀態。</summary>

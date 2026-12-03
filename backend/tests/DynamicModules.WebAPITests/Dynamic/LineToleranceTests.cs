@@ -339,4 +339,132 @@ public class LineToleranceTests : PartnerEventTestKit
         var added = Rows(T.Line).Max(r => r.Id);
         (await LinePctAsync(added)).Should().Be(10);
     }
+
+    // ---- Task 13：有效容許比例與前後比例守衛（T-F10、T-F22a、T-F22b、T-F23、T-F26b） ----
+
+    private async Task<HttpResponseMessage> ConvertAsync(long doc, long line, decimal qty) =>
+        await Admin.PostAsJsonAsync($"{Base}/records/{doc}/conversions/{T.Conversion}/convert",
+            new { lines = new[] { new { sourceLineId = line, quantity = qty } } });
+
+    /// <summary>轉出並過帳，回出單 Id。</summary>
+    private async Task<long> ShipAsync(long doc, long line, decimal qty)
+    {
+        var res = await ConvertAsync(doc, line, qty);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var id = (await JsonOf(res)).GetProperty("id").GetInt64();
+        await OkAsync(await SetStatusAsync(T.Out, id, "已過帳"));
+        return id;
+    }
+
+    private async Task<decimal?> LineNumberAsync(long lineId, string label)
+    {
+        var key = await KeyAsync(T.Line, label);
+        var values = Rows(T.Line).Single(r => r.Id == lineId).Values;
+        return values.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : null;
+    }
+
+    private static async Task RejectedAsync(HttpResponseMessage res, HttpStatusCode code = HttpStatusCode.Conflict) =>
+        res.StatusCode.Should().Be(code, await res.Content.ReadAsStringAsync());
+
+    [Fact]
+    public async Task LinePct5_ConversionZero_Convert105_ThenOneMore409()   // T-F22a（平台版）
+    {
+        await SetupAsync(0);
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(5), 100));
+        await ShipAsync(doc, lines[0], 105);
+        (await LineNumberAsync(lines[0], "done")).Should().Be(105);
+        (await ConvertAsync(doc, lines[0], 1)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task LineBlank_ConversionTen_Convert110_Ok()   // T-F22b
+    {
+        await SetupAsync(10);
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(null), 100));
+        (await LinePctAsync(lines[0])).Should().BeNull();
+        await ShipAsync(doc, lines[0], 110);
+        (await ConvertAsync(doc, lines[0], 1)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Done105_Pct5_LowerTo3_Blocked_RaiseTo8_Ok()   // T-F23
+    {
+        await SetupAsync(0);
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(5), 100));
+        await ShipAsync(doc, lines[0], 105);
+        await RejectedAsync(await EditDocAsync(doc, new(), lines[0], new() { ["pct"] = 3 }));
+        (await LinePctAsync(lines[0])).Should().Be(5);
+        await OkAsync(await EditDocAsync(doc, new(), lines[0], new() { ["pct"] = 8 }));
+        (await LinePctAsync(lines[0])).Should().Be(8);
+    }
+
+    [Fact]
+    public async Task Done10_Pct5_Qty9_6_Ok_9_5_409()   // T-F10 第 1、2 步
+    {
+        await SetupAsync(0);
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(5), 10));
+        await ShipAsync(doc, lines[0], 10);
+        await OkAsync(await EditDocAsync(doc, new(), lines[0], new() { ["qty"] = 9.6m }));
+        await RejectedAsync(await EditDocAsync(doc, new(), lines[0], new() { ["qty"] = 9.5m }));
+        (await LineNumberAsync(lines[0], "qty")).Should().Be(9.6m);
+    }
+
+    [Fact]
+    public async Task ManualDone_NoConversion_LinePct5_105Ok_106Blocked()   // T-F26b（平台版：手記履約、沒有轉換）
+    {
+        await SetupAsync(0);
+        await SetIntegrationAsync(T.Partner, T.Integration, false);   // 沒有夥伴的出單：履約只靠手記
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(5), 100));
+        await OkAsync(await EditDocAsync(doc, new(), lines[0], new() { ["done"] = 105 }));
+        (await LineNumberAsync(lines[0], "done")).Should().Be(105);
+        await RejectedAsync(await EditDocAsync(doc, new(), lines[0], new() { ["done"] = 106 }));
+    }
+
+    [Fact]
+    public async Task OverBefore_NotWorse_Allowed()   // 政策調嚴不溯及既有資料
+    {
+        await SetupAsync(0);
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(5), 100));
+        await ShipAsync(doc, lines[0], 105);
+        // 模擬舊資料：比例直接改成 0（不經守衛），已轉 105 超過上限 100
+        var pctKey = await KeyAsync(T.Line, "pct");
+        Db(db =>
+        {
+            var row = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == lines[0]);
+            var values = JsonNode.Parse(row.ValuesJson)!.AsObject();
+            values[pctKey] = 0;
+            row.ValuesJson = values.ToJsonString();
+            return 0;
+        });
+        await OkAsync(await EditDocAsync(doc, new(), lines[0], new() { ["note"] = "只改備註" }));
+        await OkAsync(await EditDocAsync(doc, new() { ["note"] = "表頭備註" }));
+    }
+
+    [Fact]
+    public async Task Availability_PerLineTolerance()
+    {
+        await SetupAsync(0);
+        var (doc, lines) = await DocAsync(null, (await ThingAsync(5), 100), (await ThingAsync(null, "空品"), 50));
+        var list = (await JsonOf(await Admin.GetAsync($"{Base}/records/{doc}/conversions"))).EnumerateArray()
+            .Single(c => c.GetProperty("key").GetString() == T.Conversion).GetProperty("lines").EnumerateArray()
+            .ToDictionary(l => l.GetProperty("lineId").GetInt64());
+        list[lines[0]].GetProperty("tolerancePercent").GetDecimal().Should().Be(5);
+        list[lines[0]].GetProperty("maxQuantity").GetDecimal().Should().Be(105);
+        list[lines[1]].GetProperty("tolerancePercent").GetDecimal().Should().Be(0);
+        list[lines[1]].GetProperty("maxQuantity").GetDecimal().Should().Be(50);
+    }
+
+    [Fact]
+    public async Task Schema_ToleranceFallbackPercent()
+    {
+        await SetupAsync(10);
+        var schema = await JsonOf(await Admin.GetAsync($"{Base}/modules/{T.Doc}/schema"));
+        var pctKey = await KeyAsync(T.Line, "pct");
+        var fields = schema.GetProperty("details").EnumerateArray().Single(d => d.GetProperty("moduleKey").GetString() == T.Line)
+            .GetProperty("fields").EnumerateArray().ToList();
+        fields.Single(f => f.GetProperty("key").GetString() == pctKey).GetProperty("toleranceFallbackPercent").GetDecimal().Should().Be(10);
+        var noteKey = await KeyAsync(T.Line, "note");
+        fields.Single(f => f.GetProperty("key").GetString() == noteKey).TryGetProperty("toleranceFallbackPercent", out _)
+            .Should().BeFalse();
+    }
 }
