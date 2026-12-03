@@ -11,4 +11,31 @@ public static class AmendGate
 {
     public static bool IsAmending(Workflow? wf, IReadOnlyDictionary<string, JsonElement?>? values) =>
         wf is not null && values is not null && wf.IsAmendingState(wf.StateOf(values) ?? wf.InitialOptionId);
+
+    /// <summary>
+    /// 進入變更時表頭內容有沒有被改（s2f 設計 §4.2：進入變更不能同時改內容）的唯一判斷：狀態欄位與系統算的欄位（公式、彙總、追溯合計）不算；
+    /// 值以值比較（字串比字串、數字比 decimal；已存的 JSON 會跳脫非 ASCII，不能比原文），沒有值與 null 相同。
+    /// 使用者請求（UpdateRecordHandler 的提早檢查）與整個請求的寫入日誌（<see cref="AmendmentRecorder"/>）都用它。
+    /// </summary>
+    public static bool HeaderEdited(Module module, IReadOnlyDictionary<string, JsonElement?> before, IReadOnlyDictionary<string, JsonElement?> after)
+    {
+        var skip = module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Id == module.Workflow?.StatusFieldId || f.Type is FieldType.Formula or FieldType.Rollup || f.Config.TraceTotal is not null)
+            .Select(f => f.Key).ToHashSet();
+        return before.Keys.Union(after.Keys).Where(k => !skip.Contains(k))
+            .Any(k => !Same(before.GetValueOrDefault(k), after.GetValueOrDefault(k)));
+    }
+
+    private static bool Same(JsonElement? a, JsonElement? b)
+    {
+        var x = a is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? a : null;
+        var y = b is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } ? b : null;
+        if (x is null || y is null) return x is null && y is null;
+        return (x.Value.ValueKind, y.Value.ValueKind) switch
+        {
+            (JsonValueKind.String, JsonValueKind.String) => x.Value.GetString() == y.Value.GetString(),
+            (JsonValueKind.Number, JsonValueKind.Number) => x.Value.GetDecimal() == y.Value.GetDecimal(),
+            _ => x.Value.GetRawText() == y.Value.GetRawText(),
+        };
+    }
 }

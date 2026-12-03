@@ -119,10 +119,11 @@ public class UpdateRecordHandler(
         var to = wf.StateOf(request.Values);
         if (to is null || to == wf.StateOf(saved) || !wf.IsAmendingState(to)) return false;
         if (request.Details?.Values.Any(rows => rows.Count > 0) == true) return true;
-        return request.Values.Any(kv => kv.Key != wf.StatusFieldKey && Raw(kv.Value) != Raw(saved.GetValueOrDefault(kv.Key)));
+        // 提早回錯（在事實鎖之前，訊息才精準）；整個請求的權威檢查在 AmendmentRecorder.OpenAsync，同一個判斷 AmendGate.HeaderEdited
+        var after = new Dictionary<string, JsonElement?>(saved);
+        foreach (var (k, v) in request.Values) after[k] = v;
+        return AmendService.AmendGate.HeaderEdited(module, saved, after);
     }
-
-    private static string? Raw(JsonElement? v) => v is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } e ? e.GetRawText() : null;
 
     /// <summary>寫入前與寫入後都在簽核鎖定狀態時，回傳鎖定欄位中的公式與彙總；解鎖的那次寫入不保留，照目前公式重算。</summary>
     private async Task<(IReadOnlySet<long>? Keep, bool DetailRows)> KeptComputedAsync(

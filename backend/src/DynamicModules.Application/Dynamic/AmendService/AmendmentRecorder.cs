@@ -14,11 +14,13 @@ namespace DynamicModules.Application.Dynamic.AmendService;
 /// <summary>變更紀錄的開啟與結束（s2f 設計 §4.2、§4.5、§4.6）。由 <see cref="AmendmentStage"/> 依寫入日誌呼叫。</summary>
 public class AmendmentRecorder(
     IRecordAmendmentRepository amendments, IEventFactRepository facts, IEventRepository events, IModuleRepository modules,
-    IRecordRepository records, AmendmentScope scope, IUnitOfWork uow, IDatabaseErrors dbErrors, ICurrentUser user, IBusinessTime time)
+    IRecordRepository records, AmendmentScope scope, IUnitOfWork uow, IDatabaseErrors dbErrors, ICurrentUser user, IBusinessTime time,
+    IWriteJournal journal)
 {
     /// <summary>
     /// 進入變更狀態：已有未結束紀錄 → 409；有事實但產生事實的事件沒宣告 amend → 409（fail closed，定義不存在也擋）；
-    /// 原因必填而空白、或過長 → 400；否則新增一筆變更紀錄（快照＝寫入後表頭＋各明細模組目前未刪除列）。
+    /// 這次請求（含先前的事件效果）改了表頭內容或明細 → 400（看整個請求的寫入日誌）；
+    /// 原因必填而空白、或過長 → 400；否則新增一筆變更紀錄（快照＝請求開始前的表頭＋各明細模組目前未刪除列）。
     /// </summary>
     /// <param name="reason">使用者的變更原因；事件效果進入時為 null。</param>
     public async Task<ServiceResult?> OpenAsync(Module module, JournalEntry entry, string? reason, CancellationToken ct)
@@ -27,6 +29,10 @@ public class AmendmentRecorder(
         var after = RecordValueProcessor.Parse(entry.AfterValues);
         var flag = wf.AmendingOf(wf.StateOf(after))!;
         if (await amendments.GetOpenAsync(entry.RecordId, ct) is not null) return AmendMessages.AlreadyOpen();
+        // 整個請求對這筆的第一個寫入前值（請求開始前），不是單次 handler 的輸入：同一事件先改內容、再以另一效果進入也擋
+        var requestBefore = RecordValueProcessor.Parse(journal.Entries.First(e => e.RecordId == entry.RecordId).BeforeValues ?? entry.AfterValues);
+        if (AmendGate.HeaderEdited(module, requestBefore, after) || await DetailsEditedAsync(module, entry.RecordId, ct))
+            return AmendMessages.EditWithTransition();
 
         var unsupported = new List<object>();
         foreach (var key in (await facts.ListBySourceAsync(entry.RecordId, ct)).Select(f => f.EventKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
@@ -44,7 +50,7 @@ public class AmendmentRecorder(
         {
             RecordId = entry.RecordId, ModuleId = module.Id, Seq = await amendments.CountAsync(entry.RecordId, ct) + 1,
             StateOptionId = wf.StateOf(after)!.Value, Reason = trimmed, OpenedUserId = user.UserId, OpenedTime = time.Now,
-            SnapshotJson = AmendmentSnapshot.Serialize(await SnapshotAsync(module, entry.RecordId, after, ct)),
+            SnapshotJson = AmendmentSnapshot.Serialize(await SnapshotAsync(module, entry.RecordId, requestBefore, ct)),
         };
         amendments.Add(amendment);
         try
@@ -82,6 +88,20 @@ public class AmendmentRecorder(
         await uow.CommitAsync(ct);
         scope.Closed(entry.RecordId, new ClosedAmendment(open, before, diff));
         return null;
+    }
+
+    /// <summary>這次請求有沒有新增、修改或刪除這筆的明細列（寫入日誌裡，明細模組的列前或後指向本表頭）。</summary>
+    private async Task<bool> DetailsEditedAsync(Module module, long recordId, CancellationToken ct)
+    {
+        var id = recordId.ToString(CultureInfo.InvariantCulture);
+        var parents = new Dictionary<long, string>();
+        foreach (var child in await DetailWriter.ReadableDetailModulesAsync(modules, module, ct))
+            if (ModuleRelations.DetailFieldOf(child) is { } pf) parents[child.Id] = pf.Key;
+        return journal.Entries.Any(e => parents.TryGetValue(e.ModuleId, out var key) && (Points(e.BeforeValues, key) || Points(e.AfterValues, key)));
+
+        bool Points(string? json, string key) =>
+            json is not null && RecordValueProcessor.Parse(json).GetValueOrDefault(key) is { ValueKind: not System.Text.Json.JsonValueKind.Null } r
+            && DynamicModules.Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(r) == id;
     }
 
     /// <summary>差異忽略的鍵：狀態欄位、彙總、履約欄位（由系統或下游改動，不是這次變更的內容）；公式照列。</summary>

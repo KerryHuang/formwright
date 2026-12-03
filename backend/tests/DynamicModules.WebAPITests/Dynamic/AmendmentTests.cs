@@ -168,6 +168,33 @@ public class AmendmentTests : AmendTestKit
         a.Reason.Should().BeNull();
     }
 
+    /// <summary>
+    /// 修正輪 1：同一事件先以一個效果改內容、再以另一個效果進入變更 → 400（檢查看整個請求的寫入日誌，不只單次 handler 輸入）；
+    /// 沒有被擋時快照會是改過的值。
+    /// </summary>
+    [Fact]
+    public async Task EventEffects_EditThenEnter_400()
+    {
+        await SetupAmendAsync(A.Package(withStatusEvent: true, reasonRequired: false));
+        var doc = await ConfirmedDocAsync("SO-8b", ("b", 10));
+        var note = FieldIdOf("am-doc.note");
+        Db(db =>
+        {
+            var ev = db.Set<ModuleEvent>().Single(e => e.Key == "am-ref-to-changing");
+            var touch = ev.Definition.Effects[0];
+            var edit = touch with { Code = "edit-note", Set = [new EventSet(note, null, null, JsonSerializer.SerializeToElement("事件改的"), false)] };
+            ev.Definition = ev.Definition with { Effects = [edit, touch] };
+            return 0;
+        });
+        var refId = await CreateAsync(A.Ref, new() { ["name"] = "R1", ["doc"] = doc.Id });
+        var res = await UpdateAsync(refId, new() { ["action"] = "changing" }, A.Ref);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        (await ErrorCodeAsync(res)).Should().Be("AmendEditWithTransition");
+        (await StatusLabelAsync(doc.Id)).Should().Be("已確認");
+        Amendments(doc.Id).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Enter_Concurrent_OneWins()   // T-F7
     {
