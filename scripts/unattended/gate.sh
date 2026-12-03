@@ -11,13 +11,18 @@ PG_IMAGE=postgres:16-alpine
 
 # Docker Desktop 冷啟動常超過 60 秒：一開始沒在跑就先叫起來（不等），和後面的 SQLite 測試重疊
 if [ -z "${FORMWRIGHT_TEST_PG:-}" ] && ! docker info >/dev/null 2>&1; then
-  if [ "$(uname)" = Darwin ]; then open -a Docker >/dev/null 2>&1 && echo "docker: 沒在跑，已啟動 Docker Desktop（不等）"; fi
+  case "$(uname)" in
+    Darwin) open -a Docker >/dev/null 2>&1 && echo "docker: 沒在跑，已啟動 Docker Desktop（不等）" ;;
+    MINGW*|MSYS*)
+      dd="/c/Program Files/Docker/Docker/Docker Desktop.exe"
+      [ -x "$dd" ] && { "$dd" >/dev/null 2>&1 & echo "docker: 沒在跑，已啟動 Docker Desktop（不等）"; } ;;
+  esac
 fi
 
 cd "$ROOT/backend" || exit 2
 for p in DomainTests ApplicationTests WebAPITests; do
   start=$(date +%s)
-  FORMWRIGHT_TEST_DB=sqlite dotnet test "tests/DynamicModules.$p" 2>&1 | grep -E "^(Passed|Failed)!|^ +Failed [A-Za-z]" | tail -6
+  FORMWRIGHT_TEST_DB=sqlite dotnet test "tests/DynamicModules.$p" 2>&1 | grep -E "^(Passed|Failed)!|^ +Failed [A-Za-z]|(已通過|失敗)!|^ +失敗 [A-Za-z]" | tail -6
   code=${PIPESTATUS[0]}
   echo "$p exit=$code ($(( $(date +%s) - start ))s)"
   [ "$code" -ne 0 ] && fail=1
