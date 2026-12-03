@@ -24,7 +24,9 @@ public sealed class InventoryScenario : IDemoScenario
     private const string Buyer = "buyer01";
     private const string Keeper = "keeper01";
 
-    private static readonly string[] Warehouses = ["主倉", "成品倉"];
+    /// <summary>成品倉的名稱；生產的完工入庫以 Facts["name"] 認它（不靠建立順序）。</summary>
+    internal const string FinishedGoodsWarehouse = "成品倉";
+    private static readonly string[] Warehouses = ["主倉", FinishedGoodsWarehouse];
 
     public void Plan(DemoPlan plan)
     {
@@ -41,8 +43,10 @@ public sealed class InventoryScenario : IDemoScenario
         for (var i = 0; i < Warehouses.Length; i++)
         {
             var n = i;
-            warehouses.Add(plan.Create("inv-warehouse", After(start, 0), Manager, $"倉庫 {Warehouses[i]} 建立", ctx => Create(ctx, "warehouse",
-                ("code", $"WH-{(char)('A' + n)}"), ("name", Warehouses[n]), ("location", $"示範市工業區 {n + 1} 號廠房"), ("active", true))));
+            var warehouse = plan.Create("inv-warehouse", After(start, 0), Manager, $"倉庫 {Warehouses[i]} 建立", ctx => Create(ctx, "warehouse",
+                ("code", $"WH-{(char)('A' + n)}"), ("name", Warehouses[n]), ("location", $"示範市工業區 {n + 1} 號廠房"), ("active", true)));
+            warehouse.Facts["name"] = Warehouses[n];
+            warehouses.Add(warehouse);
         }
         // 客戶：共用主檔往來對象（MasterScenario 建立；送貨地址在送貨地址主檔，也由 MasterScenario 建立）
         var customers = MasterScenario.ForApp(plan, DemoCatalog.InventoryAppId).Where(p => (string?)p.Facts["role"] == "customer").ToList();

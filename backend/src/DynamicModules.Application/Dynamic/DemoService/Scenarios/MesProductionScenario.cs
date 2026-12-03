@@ -58,8 +58,9 @@ public sealed class MesProductionScenario : IDemoScenario
             .OrderBy(o => o.Date).Take(Ends.Length - StockCount).ToList();
         var orders = linked.Cast<DemoRecord?>().Concat(Enumerable.Repeat<DemoRecord?>(null, Ends.Length - linked.Count)).ToList();
         DateTime StockCreatedAt(int i) => plan.At(today.AddDays(-30 + i));
-        // 完工入庫（s2e §4.11）：庫存也開著時，發放時指定入庫倉（庫存情境的最後一個倉＝成品倉）；只開生產時沒有這個欄位
-        var receiptWarehouse = plan.Records.GetValueOrDefault("inv-warehouse", []).LastOrDefault();
+        // 完工入庫（s2e §4.11）：庫存也開著時，發放時指定入庫倉（庫存情境的成品倉，以名稱認）；只開生產時沒有這個欄位
+        var receiptWarehouse = plan.Records.GetValueOrDefault("inv-warehouse", [])
+            .FirstOrDefault(w => (string?)w.Facts.GetValueOrDefault("name") == InventoryScenario.FinishedGoodsWarehouse);
 
         // 工序要早於第一張工令；時刻固定，不動亂數序列
         var processDay = linked.Select(o => DateOnly.FromDateTime((DateTime)o.Facts["confirmedAt"]!))

@@ -303,6 +303,17 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
             "取消的訂單，它自動建出的工令先被取消");
     }
 
+    [Fact]
+    public async Task S2eB2_WorkorderReceiptWarehouseIsFinishedGoods()
+    {
+        // 代做 #4：發放時指定的入庫倉明確是「成品倉」，不靠倉庫建立順序
+        var name = await fx.Key("inv-warehouse", "名稱");
+        var finished = (await fx.Records("inv-warehouse")).Single(w => DemoGeneratedFixture.Text(w, name) == "成品倉").Id;
+        var key = await fx.Key("prod-workorder", "入庫倉");
+        var chosen = (await fx.Records("prod-workorder")).Select(w => Ref(w, key)).OfType<long>().ToList();
+        chosen.Should().NotBeEmpty().And.OnlyContain(id => id == finished);
+    }
+
     private static long? Ref(DynamicRecordResponse r, string key) =>
         r.Values.GetValueOrDefault(key) is { ValueKind: JsonValueKind.Number } v ? v.GetInt64() : null;
 
