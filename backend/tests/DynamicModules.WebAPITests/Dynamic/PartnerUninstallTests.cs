@@ -18,10 +18,10 @@ namespace DynamicModules.WebAPITests.Dynamic;
 [Trait("Category", "Postgres")]
 public class PartnerUninstallTests : PartnerEventTestKit
 {
-    private const string CheckCode = "pe-job-trace";
+    internal const string CheckCode = "pe-job-trace";
 
     /// <summary>fromY 多宣告一個引用整合欄位的檢查（跟著卸除，不算阻擋）；不宣告 toZ。</summary>
-    private static string XWithCheck() => P.Swap(P.XPackage(toZ: false), "\"traceTotals\": [ { \"target\"", $$"""
+    internal static string XWithCheck() => P.Swap(P.XPackage(toZ: false), "\"traceTotals\": [ { \"target\"", $$"""
         "checks": [ { "code": "{{CheckCode}}", "name": { "zh-TW": "追溯列數" }, "active": true, "module": "job", "groupBy": ["job.no"],
                       "function": "count", "field": null, "where": { "all": [ { "field": "job.reqLine", "op": "isNotEmpty" } ] },
                       "assert": { "op": "lte", "limit": { "const": 1000 } }, "message": { "zh-TW": "追溯列數過多" } } ],

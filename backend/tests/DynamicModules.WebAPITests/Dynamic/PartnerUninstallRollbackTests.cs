@@ -33,7 +33,9 @@ public class PartnerUninstallRollbackTests : PartnerEventTestKit
     [Fact]
     public async Task FailureMidUninstall_RollsBackEverything()
     {
-        await SetupAsync(withZ: false);
+        await SetupAsync(x: PartnerUninstallTests.XWithCheck(), withZ: false);
+        bool CheckExists() => Db(db => db.Set<ModuleCheck>().Any(c => c.Key == PartnerUninstallTests.CheckCode));
+        CheckExists().Should().BeTrue("整合宣告的檢查已安裝");
         var fieldsBefore = (await FieldsByLabel(Admin, P.Job)).Keys.ToList();
         var sources = Db(db => db.Set<TraceTotalSource>().Count());
         sources.Should().BePositive();
@@ -49,11 +51,13 @@ public class PartnerUninstallRollbackTests : PartnerEventTestKit
 
         (await FieldsByLabel(Admin, P.Job)).Keys.Should().Contain(["來源申請單", "來源申請明細"]).And.BeEquivalentTo(fieldsBefore);
         Db(db => db.Set<ModuleEvent>().Any(e => e.Key == P.Make)).Should().BeTrue();
+        CheckExists().Should().BeTrue("整合檢查跟著回滾");
         Db(db => db.Set<TraceTotalSource>().Count()).Should().Be(sources);
         Integration(P.FromY).Installed.Should().BeTrue();
         (await Admin.GetAsync($"{Apps}/{P.Y}")).StatusCode.Should().Be(HttpStatusCode.OK);
         // 開關關掉後照常可以刪
         (await DeleteAppAsync(P.Y)).StatusCode.Should().Be(HttpStatusCode.OK);
         Integration(P.FromY).Installed.Should().BeFalse();
+        CheckExists().Should().BeFalse();
     }
 }
