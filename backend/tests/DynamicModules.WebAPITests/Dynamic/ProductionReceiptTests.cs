@@ -190,6 +190,27 @@ public class ProductionReceiptTests : IDisposable
     }
 
     [Fact]
+    public async Task ViaEffect_OtherValidationError_Stays400()   // 修正輪 1 必修 4（§5.9）：只有 via 讀空造成的必填失敗轉 409
+    {
+        await OpenProductionAsync();
+        var inv = await OpenInventoryAsync();
+        var wh = await inv.WarehouseAsync("W1", "成品倉");
+        var wo = await ReleasedAsync(wh);
+        // 目標模組加一條無條件「說明必填」：via 讀到的品項與倉都有值，被擋的是事件沒寫的欄位 → 一般驗證錯誤 400
+        var (m, _) = await Layout("inv-move");
+        (await _admin.PutAsJsonAsync($"{Base}/modules/inv-move/rules", new
+        {
+            rules = new[]
+            {
+                new { kind = "required", condition = new { all = new[] { new { field = long.Parse(m["數量（入正出負）"][2..]), op = "isNotEmpty" } } },
+                      targets = new[] { $"field:{m["說明"][2..]}" }, message = (object?)null, active = true }
+            }
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var res = await TryReportAsync(wo, 2, 3);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task ProductionOnly_NoReceiptField_ReportsStillWork()   // §4.11 只開生產：整合 Waiting，工令沒有入庫倉
     {
         await OpenProductionAsync();

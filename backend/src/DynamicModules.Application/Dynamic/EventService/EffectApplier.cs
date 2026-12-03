@@ -119,14 +119,24 @@ public class EffectApplier(
             if (error is not null) return ServiceResult.Conflict(error);
 
             var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, null, ct);
-            // 經 via 讀到空值被目標的必填擋下（s2e §4.11）：是單據狀態不允許（主表沒填），整筆 409，不是使用者輸入錯誤的 400
-            if (created is { IsSuccess: false, IsInvalid: true } && (fx.Set ?? []).Any(x => x.From?.ViaFieldId is not null))
+            // 經 via 讀到空值被目標的必填擋下（s2e §4.11、§5.9）：是單據狀態不允許（主表沒填），整筆 409，不是使用者輸入錯誤的 400。
+            // 只限錯誤全落在 via 讀空的目的欄位；其他驗證錯誤照舊 400
+            if (created is { IsSuccess: false, IsInvalid: true } && created.Errors.Count > 0
+                && created.Errors.Keys.All(ViaEmptyKeys(fx, target, values).Contains))
                 return ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
             if (!created.IsSuccess) return created;
             AddFact(run, fx, itemKey, ((RecordService.Data.DynamicRecordResponse)created.Data!).Id);
             await CommitFactsAsync(ct);
         }
         return null;
+    }
+
+    /// <summary>經 via 讀一層、結果是空值的目的欄位鍵。</summary>
+    private static HashSet<string> ViaEmptyKeys(EventEffect fx, Module target, IReadOnlyDictionary<string, JsonElement?> values)
+    {
+        var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        return (fx.Set ?? []).Where(s => s.From?.ViaFieldId is not null && fields.ContainsKey(s.To))
+            .Select(s => fields[s.To].Key).Where(k => values.GetValueOrDefault(k) is null).ToHashSet();
     }
 
     private abstract record EachVerdict
