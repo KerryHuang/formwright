@@ -1161,10 +1161,10 @@
        "code": "finalGood",
        "type": "formula",
        "label": {
-        "zh-TW": "末道良品數",
-        "en-US": "Final-operation good qty",
-        "th": "จำนวนของดีขั้นตอนสุดท้าย",
-        "vi": "Số lượng đạt ở công đoạn cuối"
+        "zh-TW": "完工良品數",
+        "en-US": "Completed good qty",
+        "th": "จำนวนของดีที่นับเป็นงานเสร็จ",
+        "vi": "Số lượng đạt tính hoàn thành"
        },
        "config": {
         "formula": "IF({countAllReports}, {goodQty}, IF({opSeq} = {finalSeq}, {goodQty}, 0))",
