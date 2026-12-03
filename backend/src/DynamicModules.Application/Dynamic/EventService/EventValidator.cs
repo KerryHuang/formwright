@@ -132,35 +132,15 @@ public class EventValidator(
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey ?? "", includeChildren: true, ct);
         var each = await modules.GetByKeyAsync(fx.Each, includeChildren: true, ct);
         if (target is null || each is null) return;   // 效果本身的驗證會報
-        var wf = target.Workflow;
-        if (wf is null || (amend.UpdateWhenStates ?? []).Any(id => wf.States.FirstOrDefault(s => s.OptionId == id) is not { ReadOnly: false, Cancelled: false }))
-        {
-            Err(MessageRef.Of(MessageText.EventAmendUpdateWhen));
-            return;
-        }
         var targetFields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
-        foreach (var id in amend.SetFieldIds ?? [])
+        var eachFields = each.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        var effectSets = (fx.Set ?? []).GroupBy(x => x.To).ToDictionary(g => g.Key, g => g.Any(x => x.From is { Row: true }));
+        if (Amend.AmendRules.FirstError(target.Workflow, amend.UpdateWhenStates ?? [], amend.SetFieldIds ?? [], effectSets, amend.CancelWhenZero,
+                id => eachFields.TryGetValue(id, out var f) && Amend.AmendRules.IsNumeric(f.Type),
+                id => (object?)targetFields.GetValueOrDefault(id)?.LabelI18n ?? id.ToString()) is { } amendError)
         {
-            var set = fx.Set?.FirstOrDefault(s => s.To == id);
-            if (set is null || set.From is { Row: true } || id == wf.StatusFieldId)
-            {
-                Err(MessageRef.Of(MessageText.EventAmendSet, (object?)targetFields.GetValueOrDefault(id)?.LabelI18n ?? id.ToString()));
-                return;
-            }
-        }
-        if (amend.CancelWhenZero is { } cancel)
-        {
-            if (each.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == cancel.FieldId)
-                is not { Type: FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent })
-            {
-                Err(MessageRef.Of(MessageText.EventAmendCancelField));
-                return;
-            }
-            if (!wf.IsCancelledState(cancel.ToState) || (amend.UpdateWhenStates ?? []).Any(s => wf.Find(s, cancel.ToState) is null))
-            {
-                Err(MessageRef.Of(MessageText.EventAmendCancelTo));
-                return;
-            }
+            Err(amendError);
+            return;
         }
         if (amend.NotifyGroupIds is { Count: > 0 } groupIds)
         {

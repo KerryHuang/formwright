@@ -37,9 +37,17 @@ public class AppSchemaTests
         var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, integration ? "inventory.app.json" : "sales.app.json");
         var package = JsonNode.Parse(File.ReadAllText(file))!;
         package["formatVersion"] = format;
-        // 格式 18 才有的狀態旗標 amending（s2f）先拿掉，基底才合舊格式
+        // 格式 18 才有的鍵（s2f：狀態 amending、事件 amend、欄位設定 toleranceField／defaultChain）先拿掉，基底才合舊格式
         foreach (var state in package["workflows"]!.AsArray().SelectMany(w => w!["states"]?.AsArray() ?? []))
             state!.AsObject().Remove("amending");
+        foreach (var ev in (package["events"]?.AsArray() ?? []).Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["events"]?.AsArray() ?? [])))
+            ev!.AsObject().Remove("amend");
+        foreach (var config in package["modules"]!.AsArray().SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
+                     .Select(f => f!["config"]).OfType<JsonObject>())
+        {
+            config.Remove("toleranceField");
+            config.Remove("defaultChain");
+        }
         var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
         var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();
         if (percent is not null) lines["tolerancePercent"] = JsonNode.Parse(percent);

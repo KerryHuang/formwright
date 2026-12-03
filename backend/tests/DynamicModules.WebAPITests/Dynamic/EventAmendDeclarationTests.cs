@@ -68,6 +68,57 @@ public class EventAmendDeclarationTests : AmendTestKit
         body.Should().Contain($"events[{A.Event}]: formatVersion 18 才支援 amend");
     }
 
+    // ---- 修正輪 1：必修 6（缺必填鍵）、7（語意驗證匯入就擋）、8（舊格式 null 新鍵）----
+
+    private static string AmendNull(string package) =>
+        System.Text.RegularExpressions.Regex.Replace(package, @"""amend"": \{.*?""notify"": \{ ""groups"": \[""aPlanner""\] \} \}", @"""amend"": null",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+    [Fact]
+    public async Task Package_AmendMissingStates_400()
+    {
+        var body = await RejectedAsync(A.Package().Replace("\"updateWhen\": { \"states\": [\"draft\"] }", "\"updateWhen\": {}"));
+        body.Should().Contain($"events[{A.Event}].amend.updateWhen.states: 必填");
+    }
+
+    [Fact]
+    public async Task Package_AmendMissingSet_400()
+    {
+        var body = await RejectedAsync(A.Package().Replace("\"set\": [\"am-job.qty\", \"am-job.due\"],", ""));
+        body.Should().Contain($"events[{A.Event}].amend.set: 必填");
+    }
+
+    [Fact]
+    public async Task Package_AmendSetStatusField_RejectedOnImport()
+    {
+        var body = await RejectedAsync(A.Package().Replace("\"set\": [\"am-job.qty\", \"am-job.due\"]", "\"set\": [\"am-job.qty\", \"am-job.status\"]"));
+        body.Should().Contain("不在這個效果的設定裡，或是追溯、狀態欄位");
+    }
+
+    [Fact]
+    public async Task Package_AmendCancelToNormalState_RejectedOnImport()
+    {
+        var body = await RejectedAsync(A.Package().Replace("\"cancelWhenZero\": { \"field\": \"am-line.qty\", \"to\": \"cancelled\" }",
+            "\"cancelWhenZero\": { \"field\": \"am-line.qty\", \"to\": \"released\" }"));
+        body.Should().Contain("歸零取消的目標狀態必須是取消類狀態");
+    }
+
+    [Fact]
+    public async Task Format17_NullAmending_Rejected()
+    {
+        var body = await RejectedAsync(A.Package(withAmend: false, formatVersion: 17).Replace("\"amending\": { \"reasonRequired\": true }", "\"amending\": null"));
+        body.Should().Contain("formatVersion 18 才支援 amending");
+    }
+
+    [Fact]
+    public async Task Format17_NullAmend_Rejected()
+    {
+        var p = AmendNull(A.Package(formatVersion: 17).Replace("\"amending\": { \"reasonRequired\": true }", "\"readOnly\": false"));
+        p.Should().Contain("\"amend\": null");
+        var body = await RejectedAsync(p);
+        body.Should().Contain("formatVersion 18 才支援 amend");
+    }
+
     [Fact]
     public async Task Amend_OnUpdateEffect_400()
     {

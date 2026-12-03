@@ -3,6 +3,8 @@ using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 using DynamicModules.Application.Dynamic.WorkflowService;
+using DynamicModules.Application.Dynamic.EventService.Amend;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.AppService;
@@ -15,7 +17,7 @@ public static partial class AppPackageValidator
 
     private static void Format18Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
     {
-        Format18Events(p, errors);
+        Format18Events(p, errors, refs);
         foreach (var w in p.Workflows.Where(w => w is not null))
         {
             var wat = $"workflows[{w.Module}]";
@@ -46,8 +48,12 @@ public static partial class AppPackageValidator
         }
     }
 
-    /// <summary>事件的 amend（s2f §6.1）：17 以下帶了整份拒絕；形狀（只有一個 create＋each 效果、各鍵必填）在這裡，引用在安裝時由 EventValidator 驗。</summary>
-    private static void Format18Events(AppPackageData p, List<string> errors)
+    /// <summary>
+    /// 事件的 amend（s2f §6.1）：17 以下帶了整份拒絕；形狀（只有一個 create＋each 效果、各鍵必填且要寫出來）在這裡；
+    /// 目標在本套件時，語意規則（updateWhen、set、cancelWhenZero）以代號換成暫時 Id 跑 <see cref="AmendRules"/>（與設計器同一份），
+    /// 匯入與開啟預覽就擋；目標在別的積木包時交安裝時的 EventValidator。
+    /// </summary>
+    private static void Format18Events(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
     {
         var events = p.Events.Where(e => e is not null).Select(e => (Event: e, At: $"events[{e.Code}]"))
             .Concat(p.Integrations.Where(g => g is not null)
@@ -56,16 +62,62 @@ public static partial class AppPackageValidator
         {
             if (e.Amend is not { } amend) continue;
             if (p.FormatVersion < AmendFormatVersion) { errors.Add($"{at}: formatVersion {AmendFormatVersion} 才支援 amend"); continue; }
-            if (e.Effects.Count != 1 || e.Effects[0] is not { Kind: "create" } fx || string.IsNullOrEmpty(fx.Each))
-                errors.Add($"{at}.amend: 只能用在只有一個逐列新增（create＋each）效果的事件");
+            var shapeOk = e.Effects.Count == 1 && e.Effects[0] is { Kind: "create" } && !string.IsNullOrEmpty(e.Effects[0].Each);
+            if (!shapeOk) errors.Add($"{at}.amend: 只能用在只有一個逐列新增（create＋each）效果的事件");
+            var before = errors.Count;
             if (amend.UpdateWhen is null) errors.Add($"{at}.amend.updateWhen: 必填");
+            else if (!amend.UpdateWhen.StatesDeclared) errors.Add($"{at}.amend.updateWhen.states: 必填");
             else if (amend.UpdateWhen.States.Any(string.IsNullOrWhiteSpace)) errors.Add($"{at}.amend.updateWhen.states: 不能有空白");
-            if (amend.Set.Any(string.IsNullOrWhiteSpace)) errors.Add($"{at}.amend.set: 不能有空白");
+            if (!amend.SetDeclared) errors.Add($"{at}.amend.set: 必填");
+            else if (amend.Set.Any(string.IsNullOrWhiteSpace)) errors.Add($"{at}.amend.set: 不能有空白");
             if (amend.CancelWhenZero is { } c && (string.IsNullOrWhiteSpace(c.Field) || string.IsNullOrWhiteSpace(c.To)))
                 errors.Add($"{at}.amend.cancelWhenZero: field 與 to 必填");
             if (amend.Notify is { } n && n.Groups.Any(g => string.IsNullOrWhiteSpace(g) || !p.Groups.Any(x => x?.Code == g)))
                 errors.Add($"{at}.amend.notify.groups: 必須是 groups 裡的群組代號");
+            if (shapeOk && errors.Count == before && AmendSemanticError(p, e.Effects[0], amend) is { } semantic)
+            {
+                var text = $"{at}.amend: {semantic.Resolve(I18nText.FallbackLocale)}";
+                errors.Add(text);
+                refs[text] = semantic;
+            }
         }
+    }
+
+    /// <summary>目標模組在本套件時，以代號換成暫時 Id 跑共用的語意規則；目標不在本套件回 null（安裝時驗）。</summary>
+    private static MessageRef? AmendSemanticError(AppPackageData p, AppEffect fx, AppAmend amend)
+    {
+        if (p.Modules.FirstOrDefault(m => m?.Code == fx.Target) is not { } target) return null;
+        var fieldIds = new Dictionary<string, long>(StringComparer.Ordinal);
+        long Field(string name) => fieldIds.TryGetValue(name, out var id) ? id : fieldIds[name] = fieldIds.Count + 1;
+        Workflow? wf = null;
+        var optionIds = new Dictionary<string, long>(StringComparer.Ordinal);
+        long Option(string code) => optionIds.TryGetValue(code, out var id) ? id : -1;
+        if (p.Workflows.FirstOrDefault(w => w?.Module == target.Code) is { } w)
+        {
+            var states = w.States.Where(s => s is not null).ToList();
+            for (var i = 0; i < states.Count; i++) optionIds.TryAdd(states[i].Option, i + 1);
+            wf = new Workflow
+            {
+                StatusFieldId = Field($"{target.Code}.{w.StatusField}"),
+                States = states.Select(s => new WorkflowState(optionIds[s.Option], s.ReadOnly, s.Editable ?? false, s.Cancelled ?? false)).ToList(),
+                Transitions = w.Transitions.Where(t => t is not null && optionIds.ContainsKey(t.From) && optionIds.ContainsKey(t.To))
+                    .Select(t => new WorkflowTransition(optionIds[t.From], optionIds[t.To], [])).ToList(),
+            };
+        }
+        var effectSets = fx.Set.Where(x => x is not null && !string.IsNullOrEmpty(x.To)).GroupBy(x => Field(x.To))
+            .ToDictionary(g => g.Key, g => g.Any(x => x.From is { Field: "$row" }));
+        var cancel = amend.CancelWhenZero is { } c ? new EventAmendCancel(Field(c.Field), Option(c.To)) : null;
+        // 歸零取消依據欄位：在本套件的明細模組就看型別，否則（夥伴符號）交安裝時驗
+        bool CancelNumeric(long _)
+        {
+            var name = amend.CancelWhenZero!.Field;
+            var dot = name.IndexOf('.');
+            if (dot <= 0 || p.Modules.FirstOrDefault(m => m?.Code == name[..dot]) is not { } owner) return true;
+            return owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == name[(dot + 1)..]) is { } f && AmendRules.IsNumeric(f.Type);
+        }
+        var names = fieldIds.ToDictionary(x => x.Value, x => x.Key);
+        return AmendRules.FirstError(wf, amend.UpdateWhen!.States.Select(Option).ToList(), amend.Set.Select(Field).ToList(), effectSets, cancel,
+            CancelNumeric, id => names.GetValueOrDefault(id) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>只用來標示「這是自動轉移」，規則不讀內容。</summary>

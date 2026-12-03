@@ -96,6 +96,7 @@ public static class AppJson
             foreach (var name in new[] { "id", "version", "name" })
                 if (m[name] is null) missing.Add($"manifest.{name}");
         if (missing.Count > 0) return Fail($"缺少必要屬性：{string.Join("、", missing)}");
+        if (Format18KeysInOlderFormat(obj, version) is { Count: > 0 } newer) return Fail(string.Join("；", newer));
 
         try
         {
@@ -109,6 +110,34 @@ public static class AppJson
     }
 
     public static AppParseResult Parse(string json) => Parse(Encoding.UTF8.GetBytes(json));
+
+    /// <summary>
+    /// 格式 18 的新鍵（狀態 amending、事件 amend、欄位設定 toleranceField、defaultChain）在 17 以下出現就拒絕（s2f §9.1）：
+    /// 依原始 JSON 的鍵存在性判斷，值是 null 也算，與 app.schema.json 一致（反序列化後 null 和沒寫分不出來）。
+    /// </summary>
+    internal static List<string> Format18KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.AmendFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.AmendFormatVersion} 才支援 {key}";
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        foreach (var w in Objects(obj["workflows"]))
+            foreach (var st in Objects(w["states"]).Where(st => st.ContainsKey("amending")))
+                errors.Add(Need($"workflows[{Code(w, "module")}].states[{Code(st, "option")}].amending", "amending"));
+        foreach (var ev in Objects(obj["events"]).Where(e => e.ContainsKey("amend")))
+            errors.Add(Need($"events[{Code(ev, "code")}]", "amend"));
+        foreach (var g in Objects(obj["integrations"]))
+            foreach (var ev in Objects(g["events"]).Where(e => e.ContainsKey("amend")))
+                errors.Add(Need($"integrations[{Code(g, "code")}].events[{Code(ev, "code")}]", "amend"));
+        foreach (var m in Objects(obj["modules"]))
+            foreach (var b in Objects(m["blocks"]))
+                foreach (var f in Objects(b["fields"]))
+                    if (f["config"] is JsonObject config)
+                        foreach (var key in new[] { "toleranceField", "defaultChain" }.Where(config.ContainsKey))
+                            errors.Add(Need($"{Code(m, "code")}.{Code(f, "code")}", $"config.{key}"));
+        return errors;
+    }
 
     private static void DropExtensionProperties(JsonObject obj)
     {

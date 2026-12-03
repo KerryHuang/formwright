@@ -274,11 +274,17 @@ public record AppAmend(AppAmendWhen UpdateWhen, List<string> Set,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppAmendNotify? Notify = null)
 {
     public List<string> Set { get; init; } = Set ?? [];
+
+    /// <summary>原始 JSON 有寫 set（缺鍵不能正規化成合法的空集合，s2f 修正輪 1）。</summary>
+    [JsonIgnore] public bool SetDeclared { get; init; } = Set is not null;
 }
 
 public record AppAmendWhen(List<string> States)
 {
     public List<string> States { get; init; } = States ?? [];
+
+    /// <summary>原始 JSON 有寫 states。</summary>
+    [JsonIgnore] public bool StatesDeclared { get; init; } = States is not null;
 }
 
 public record AppAmendCancel(string Field, string To);
