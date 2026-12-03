@@ -601,8 +601,6 @@ export const dynamicApi = {
     http.get<PagedResponse<RecordHistoryEntry>>(`/records/${id}/history`, {
       params: { currentPage: page, pagesSize: size, locale },
     }).then(data),
-  recordByHost: (moduleKey: string, hostKey: string) =>
-    http.get<DynamicRecord>(`/modules/${moduleKey}/records/by-host/${encodeURIComponent(hostKey)}`).then(data),
   deleteRecord: (id: number, rowVersion: string, idempotencyKey?: string) =>
     http.delete<void>(`/records/${id}`, { params: { rowVersion }, ...idem(idempotencyKey) }).then(data),
   /** Blob download through axios (session cookie, base URL); validateStatus bypasses the interceptor, so the error body (a Blob) is parsed here and passed to handleAuthFailure by hand. */
