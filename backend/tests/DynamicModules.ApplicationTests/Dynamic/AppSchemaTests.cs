@@ -37,6 +37,9 @@ public class AppSchemaTests
         var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, integration ? "inventory.app.json" : "sales.app.json");
         var package = JsonNode.Parse(File.ReadAllText(file))!;
         package["formatVersion"] = format;
+        // 格式 18 才有的狀態旗標 amending（s2f）先拿掉，基底才合舊格式
+        foreach (var state in package["workflows"]!.AsArray().SelectMany(w => w!["states"]?.AsArray() ?? []))
+            state!.AsObject().Remove("amending");
         var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
         var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();
         if (percent is not null) lines["tolerancePercent"] = JsonNode.Parse(percent);
@@ -260,6 +263,7 @@ public class AppSchemaTests
             if (keep != "via") foreach (var s in receipt["effects"]![0]!["set"]!.AsArray()) s!["from"]?.AsObject().Remove("via");
             if (keep != "ofRecord") undo.AsObject().Remove("ofRecord");
             if (keep != "catchUp") order.AsObject().Remove("catchUp");
+            order.AsObject().Remove("amend");   // 格式 18 的鍵（s2f），不在這組測試範圍
             var fx = order["effects"]![0]!.AsObject();
             if (keep != "eachWhere" && change != "v16.eachWhere") fx.Remove("eachWhere");
             if (keep != "row") fx["set"]!.AsArray().RemoveAt(0);

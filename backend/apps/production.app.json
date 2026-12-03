@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 17,
+ "formatVersion": 18,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -2035,7 +2035,8 @@
      "trigger": {
       "on": "transition",
       "from": [
-       "draft"
+       "draft",
+       "changing"
       ],
       "to": "confirmed"
      },
@@ -2096,7 +2097,27 @@
         }
        ]
       }
-     ]
+     ],
+     "amend": {
+      "updateWhen": {
+       "states": [
+        "draft"
+       ]
+      },
+      "set": [
+       "workorder.qty",
+       "workorder.dueDate"
+      ],
+      "cancelWhenZero": {
+       "field": "sales/order-line.qty",
+       "to": "cancelled"
+      },
+      "notify": {
+       "groups": [
+        "planner"
+       ]
+      }
+     }
     }
    ],
    "with": [

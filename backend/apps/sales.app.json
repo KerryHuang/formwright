@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 16,
+  "formatVersion": 18,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "1.5.0",
+    "version": "1.6.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -946,6 +946,16 @@
                   "color": "orange"
                 },
                 {
+                  "code": "changing",
+                  "label": {
+                    "zh-TW": "變更中",
+                    "en-US": "Amending",
+                    "th": "กำลังแก้ไข",
+                    "vi": "Đang điều chỉnh"
+                  },
+                  "color": "purple"
+                },
+                {
                   "code": "completed",
                   "label": {
                     "zh-TW": "已完成",
@@ -1514,6 +1524,13 @@
           "option": "shipped"
         },
         {
+          "option": "changing",
+          "editable": true,
+          "amending": {
+            "reasonRequired": true
+          }
+        },
+        {
           "option": "completed",
           "readOnly": true,
           "locksDownstream": true
@@ -1575,6 +1592,37 @@
         },
         {
           "from": "confirmed",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "confirmed",
+          "to": "changing",
+          "groups": [
+            "sales",
+            "manager"
+          ]
+        },
+        {
+          "from": "shipped",
+          "to": "changing",
+          "groups": [
+            "sales",
+            "manager"
+          ]
+        },
+        {
+          "from": "changing",
+          "to": "confirmed",
+          "groups": [
+            "sales",
+            "manager"
+          ]
+        },
+        {
+          "from": "changing",
           "to": "cancelled",
           "groups": [
             "manager"

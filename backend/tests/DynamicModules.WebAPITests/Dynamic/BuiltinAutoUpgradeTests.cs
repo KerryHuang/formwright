@@ -62,6 +62,14 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         var completed = transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "completed")!;
         completed["from"] = "shipped";
         completed["to"] = "confirmed";
+        // s2f（1.6.0）才有的變更中：狀態、轉移、選項一併拿掉
+        foreach (var t in transitions.Where(t => (string?)t!["from"] == "changing" || (string?)t!["to"] == "changing").ToList()) transitions.Remove(t);
+        var order = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!;
+        var states = order["states"]!.AsArray();
+        states.Remove(states.Single(s => (string?)s!["option"] == "changing"));
+        var status = p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "order")!["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "status")!["options"]!.AsArray();
+        status.Remove(status.Single(o => (string?)o!["code"] == "changing"));
     }
 
     private static void OldInventory(JsonNode p)
@@ -160,7 +168,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.5.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.6.0");
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");

@@ -17,10 +17,10 @@ public class Pb1PackagesTests
     [Theory]
     [InlineData("crm", 13, "2.1.0", new string[0])]
     [InlineData("design-case", 13, "1.0.0", new[] { "design-case.cancelled" })]
-    [InlineData("sales", 16, "1.5.0", new[] { "order.cancelled" })]
+    [InlineData("sales", 18, "1.6.0", new[] { "order.cancelled" })]
     [InlineData("purchase", 13, "1.0.0", new[] { "po.cancelled" })]
     [InlineData("inventory", 16, "2.2.0", new[] { "receipt.cancelled", "shipment.cancelled", "adjust.cancelled" })]
-    [InlineData("production", 17, "2.4.0", new[] { "workorder.cancelled" })]
+    [InlineData("production", 18, "2.5.0", new[] { "workorder.cancelled" })]
     public void CancelledStates_AreFlagged(string id, int format, string version, string[] expected)
     {
         var p = Package(id);
