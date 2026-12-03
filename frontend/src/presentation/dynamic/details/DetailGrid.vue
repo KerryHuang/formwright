@@ -86,7 +86,8 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     ...(options && allowed && { options: options.filter((o) => allowed.has(o.value)) }),
     error: props.errors.get(r.uid)?.[f.key],
     // 容許比例空白時退回轉換設定的比例（s2f §8.3，伺服器算好放在 schema）：窄欄只顯示精簡一行，滑過看完整說明
-    ...(f.toleranceFallbackPercent !== undefined && (r.values[f.key] ?? '') === '' && {
+    // 有錯誤時錯誤取代提示，完整換行顯示，不套單行省略也不帶退回說明的 title
+    ...(f.toleranceFallbackPercent !== undefined && (r.values[f.key] ?? '') === '' && !props.errors.get(r.uid)?.[f.key] && {
       hint: t('docflow.tolerance.fallbackShort', { p: f.toleranceFallbackPercent }),
       title: t('docflow.tolerance.fallbackHint', { p: f.toleranceFallbackPercent }),
       class: 'tolerance-fallback',

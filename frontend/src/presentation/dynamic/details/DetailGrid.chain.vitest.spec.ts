@@ -37,11 +37,11 @@ const records: Record<number, DynamicRecord> = {
   201: { id: 201, values: { f_70: 3 } } as unknown as DynamicRecord,      // 品項 3%
 };
 
-function mountGrid(rows: DetailRowState[], headerValues: Record<string, unknown>, d = detail()) {
+function mountGrid(rows: DetailRowState[], headerValues: Record<string, unknown>, d = detail(), errors = new Map<string, Record<string, string>>()) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const w = mount(DetailGrid, {
     props: {
-      detail: d, modelValue: rows, readonly: false, errors: new Map(), headerValues,
+      detail: d, modelValue: rows, readonly: false, errors, headerValues,
       'onUpdate:modelValue': (v: DetailRowState[]) => w.setProps({ modelValue: v }),
     },
     global: { plugins: [[quasar.Quasar, { components: quasar }], createPinia(), i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
@@ -131,6 +131,16 @@ describe('DetailGrid 帶值鏈（s2f §8.1）', () => {
     expect(w.text()).toContain('依轉換設定 4%');
     expect(w.text()).not.toContain('未設定');
     expect(w.find('.tolerance-fallback input').attributes('title')).toBe('未設定，依轉換設定 4%');
+  });
+
+  it('修正輪 3：比例空白但有錯誤時，錯誤完整顯示，不套單行省略與退回說明', async () => {
+    const long = '超交容許 % 必須介於 0 到 100 之間，最多兩位小數，請重新輸入這一列的比例';
+    const w = mountGrid([{ uid: 'u1', id: 1, rowVersion: 'v', values: { f_1: 200, f_3: null }, original: { f_1: 200, f_3: null }, deleted: false }], {},
+      detail(pct(4)), new Map([['u1', { f_3: long }]]));
+    await flushPromises();
+    expect(w.text()).toContain(long);
+    expect(w.find('.tolerance-fallback').exists()).toBe(false);
+    expect(w.find('input[title]').exists()).toBe(false);
   });
 
   it('有值時不顯示退回提示', async () => {
