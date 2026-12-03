@@ -26,13 +26,23 @@ case "${1:-}" in
     fi ;;
 esac
 sha=$(git rev-parse "${1:?用法：ci-wait.sh [--reuse <已綠 sha>] <sha>}")
-id=""
-for _ in $(seq 1 60); do
-  id=$(gh run list --workflow gate.yml --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null)
+id=""; gh_err=""
+errf=$(mktemp); trap 'rm -f "$errf"' EXIT
+# 輪詢次數與間隔可用環境變數調（測試用）；gh 的 stderr 保留最後一次，timeout 時分得出「gh 出錯」與「真的沒有 run」（#210）
+for _ in $(seq 1 "${CI_WAIT_TRIES:-60}"); do
+  if id=$(gh run list --workflow gate.yml --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId' 2>"$errf"); then
+    gh_err=""
+  else
+    id=""; gh_err=$(cat "$errf")
+  fi
   [ -n "$id" ] && break
-  sleep 10
+  sleep "${CI_WAIT_SLEEP:-10}"
 done
-[ -n "$id" ] || { echo "找不到 $sha 的 gate run（分支推上去了嗎？）"; echo timeout; exit 1; }
+if [ -z "$id" ]; then
+  if [ -n "$gh_err" ]; then echo "查不到 $sha 的 gate run：最後一次 gh 錯誤：$gh_err"
+  else echo "找不到 $sha 的 gate run（分支推上去了嗎？）"; fi
+  echo timeout; exit 1
+fi
 # 每 30 秒看一次：整個 run 完成，或任一 job 已失敗（不等其他 job 跑完）就往下報
 while :; do
   st=$(gh run view "$id" --json status,jobs -q '"\(.status) \([.jobs[] | select(.conclusion == "failure")] | length)"' 2>/dev/null)

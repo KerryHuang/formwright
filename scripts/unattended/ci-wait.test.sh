@@ -19,4 +19,19 @@ check 1 "程式碼範圍有變就重跑"
 green=$(git rev-parse HEAD)
 mkdir -p e2e && echo t > e2e/a.spec.ts && git add e2e && git commit -qm "改 e2e"
 check 1 "只改 e2e 測試也重跑"
+
+# #210：查 run 時 gh 出錯，timeout 訊息要帶出 gh 的錯誤，分得出「gh 出錯」與「真的沒有 run」
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\necho "HTTP 502: fake gh failure" >&2\nexit 1\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+out=$(PATH="$tmp/bin:$PATH" CI_WAIT_TRIES=2 CI_WAIT_SLEEP=0 bash "$here/ci-wait.sh" HEAD 2>&1) && got=0 || got=1
+case "$out" in
+  *"HTTP 502: fake gh failure"*) [ "$got" = 1 ] && echo "ok   gh 出錯時 timeout 訊息帶出錯誤" || { echo "FAIL gh 出錯時應 exit 1"; fail=1; } ;;
+  *) echo "FAIL gh 出錯時 timeout 訊息沒帶出錯誤：$out"; fail=1 ;;
+esac
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/gh"
+out=$(PATH="$tmp/bin:$PATH" CI_WAIT_TRIES=2 CI_WAIT_SLEEP=0 bash "$here/ci-wait.sh" HEAD 2>&1) || true
+case "$out" in
+  *"找不到"*) case "$out" in *"gh 錯誤"*) echo "FAIL 沒有 run 時不該報 gh 錯誤"; fail=1 ;; *) echo "ok   真的沒有 run 時照舊報找不到" ;; esac ;;
+  *) echo "FAIL 沒有 run 時應報找不到：$out"; fail=1 ;;
+esac
 exit $fail
