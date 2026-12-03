@@ -135,7 +135,7 @@ internal sealed class SalesRig(TestApp app)
     public static string ConvertUrl(long source, string conversion) => $"{Base}/records/{source}/conversions/{conversion}/convert";
 
     /// <summary>品項 A-100「六角螺絲」，單位盒、參考售價 120（PB2-08 的前置）。</summary>
-    public async Task<long> A100Async() => await ItemAsync(Admin, "六角螺絲", no: "A-100", price: 120, unit: "盒");
+    public async Task<long> A100Async() => await ItemAsync(Admin, "六角螺絲", no: "A-100", price: 120, unit: "盒", supply: "外購");
 
     /// <summary>已核准的報價單：客戶晨曦機械，一列品項 <paramref name="item"/> 數量 <paramref name="qty"/>。回傳（報價 id、第 1 列 id）。</summary>
     public async Task<(long Quote, long Line)> ApprovedQuoteAsync(long item, decimal qty, long? customer = null)

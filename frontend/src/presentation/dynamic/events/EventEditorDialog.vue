@@ -113,6 +113,9 @@ const joined = (lines: string[]) => joinList(lines) || undefined;
 
 <template>
   <DesignerDialog :model-value="modelValue" :title="isEdit ? t('events.edit') : t('events.create')" @update:model-value="(v) => emit('update:modelValue', v)">
+    <div v-if="event?.integrationApp" class="text-caption text-muted" data-testid="event-integration-app">
+      {{ t('events.byIntegration', { name: resolveI18n(event.integrationApp, locale) }) }}
+    </div>
     <div data-testid="event-key">
       <q-input
         v-model="form.key" :label="t('events.key')" :hint="t('events.keyHint')" :readonly="isEdit" outlined dense

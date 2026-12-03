@@ -287,6 +287,22 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         }
     }
 
+    [Fact]
+    public async Task S2eB2_ConfirmedOrdersHaveAutoWorkorders_NoLineHasTwoLiveWorkorders()
+    {
+        // s2e §7.1 b2：生產劇本接手訂單確認時自動建出的工令，不再另挑列新建；取消的訂單先取消它的工令
+        var workOrders = await fx.Records("prod-workorder");
+        var line = await fx.Key("prod-workorder", "來源訂單明細");
+        var status = await fx.Key("prod-workorder", "狀態");
+        var cancelled = (await Module("prod-workorder")).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == status)
+            .Options.Single(o => o.Label.Resolve("zh-TW") == "已取消").Value;
+        var live = workOrders.Where(w => DemoGeneratedFixture.Text(w, status) != cancelled).ToList();
+        live.Where(w => Ref(w, line) is not null).Should().NotBeEmpty("有訂單確認時自動建出的工令");
+        live.Select(w => Ref(w, line)).OfType<long>().GroupBy(x => x).Should().OnlyContain(g => g.Count() == 1, "同一訂單明細不會有兩張未取消的工令");
+        workOrders.Any(w => Ref(w, line) != null && DemoGeneratedFixture.Text(w, status) == cancelled).Should().BeTrue(
+            "取消的訂單，它自動建出的工令先被取消");
+    }
+
     private static long? Ref(DynamicRecordResponse r, string key) =>
         r.Values.GetValueOrDefault(key) is { ValueKind: JsonValueKind.Number } v ? v.GetInt64() : null;
 

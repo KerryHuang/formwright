@@ -2021,6 +2021,84 @@
     "th": "ใบสั่งผลิตอ้างอิงใบสั่งขาย",
     "vi": "Lệnh sản xuất tham chiếu đơn hàng bán"
    },
+   "events": [
+    {
+     "code": "prod-order-to-workorder",
+     "name": {
+      "zh-TW": "訂單確認建工令",
+      "en-US": "Create work orders on order confirmation",
+      "th": "สร้างใบสั่งผลิตเมื่อยืนยันคำสั่งขาย",
+      "vi": "Tạo lệnh sản xuất khi xác nhận đơn hàng"
+     },
+     "active": true,
+     "source": "sales/order",
+     "trigger": {
+      "on": "transition",
+      "from": [
+       "draft"
+      ],
+      "to": "confirmed"
+     },
+     "when": null,
+     "catchUp": {
+      "states": [
+       "confirmed"
+      ]
+     },
+     "effects": [
+      {
+       "code": "create",
+       "kind": "create",
+       "target": "workorder",
+       "each": "sales/order-line",
+       "eachWhere": [
+        {
+         "via": "sales/order-line.item",
+         "field": "item/item.itemType",
+         "in": [
+          "goods"
+         ]
+        },
+        {
+         "via": "sales/order-line.item",
+         "field": "item/item.supplyType",
+         "in": [
+          "make"
+         ],
+         "onEmpty": "fail"
+        }
+       ],
+       "set": [
+        {
+         "to": "workorder.orderLine",
+         "from": {
+          "side": "line",
+          "field": "$row"
+         }
+        },
+        {
+         "to": "workorder.qty",
+         "from": {
+          "side": "line",
+          "field": "sales/order-line.qty"
+         }
+        },
+        {
+         "to": "workorder.dueDate",
+         "from": {
+          "side": "line",
+          "field": "sales/order-line.dueDate"
+         }
+        },
+        {
+         "to": "workorder.status",
+         "const": "opt_draft"
+        }
+       ]
+      }
+     ]
+    }
+   ],
    "with": [
     {
      "id": "sales",

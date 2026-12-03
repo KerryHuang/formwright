@@ -68,6 +68,21 @@ export function useRecordEffects(id: MaybeRefOrGetter<number>) {
   });
 }
 
+/** 補連動會在別的模組建記錄、寫事實與歷程註記。 */
+export function useCatchUpRecord() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: number; event: string }) => dynamicApi.catchUpRecord(v.id, v.event),
+    onSuccess: (_r, v) => Promise.all([
+      qc.invalidateQueries({ queryKey: ['record', v.id] }),
+      qc.invalidateQueries({ queryKey: ['record-history', v.id] }),
+      qc.invalidateQueries({ queryKey: ['record-effects'] }),
+      qc.invalidateQueries({ queryKey: ['records'] }),
+      qc.invalidateQueries({ queryKey: ['related'] }),
+    ]),
+  });
+}
+
 /** Reversing adds a ledger entry and changes the original's `reversedBy`; events may also post elsewhere. */
 export function useReverseRecord() {
   const qc = useQueryClient();

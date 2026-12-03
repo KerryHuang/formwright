@@ -19,11 +19,30 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
 
     public Task<bool> IsFrozenAsync(long recordId, CancellationToken ct) => facts.AnyBySourceAsync(recordId, ct);
 
-    /// <summary>已記帳的記錄，請求若碰到狀態欄位以外的值就回 409；否則 null。明細只看有沒有帶（刪除流程等沒有明細內容的呼叫端用）。</summary>
-    public ServiceResult? RejectEdit(Module module, IEnumerable<string> touchedKeys, bool touchesDetails)
+    /// <summary>
+    /// 已記帳的記錄，請求若碰到狀態欄位以外的值就回 409；否則 null。明細只看有沒有帶（刪除流程等沒有明細內容的呼叫端用）。
+    /// <paramref name="withStatus"/>：隨這次狀態變更才必填的表頭欄位（例：取消原因），視同狀態變更的一部分，見 <see cref="RequiredByStatusChange"/>。
+    /// </summary>
+    public ServiceResult? RejectEdit(Module module, IEnumerable<string> touchedKeys, bool touchesDetails, IReadOnlySet<string>? withStatus = null)
     {
         var status = module.Workflow?.StatusFieldKey;
-        return touchesDetails || touchedKeys.Any(k => k != status) ? ServiceResult.Conflict(EditMessage) : null;
+        return touchesDetails || touchedKeys.Any(k => k != status && withStatus?.Contains(k) != true) ? ServiceResult.Conflict(EditMessage) : null;
+    }
+
+    /// <summary>
+    /// 只因這次狀態變更才必填的表頭欄位：以保存值加上新狀態求值的必填集合，減去保存值本身的必填集合。
+    /// 只換狀態、不採用請求裡其他欄位的值，所以放行範圍只由狀態決定（例：已記帳的單據改成取消時才必填的取消原因）。
+    /// </summary>
+    public static IReadOnlySet<string> RequiredByStatusChange(
+        Module module, IReadOnlyDictionary<string, JsonElement?> stored, IReadOnlyDictionary<string, JsonElement?> request,
+        Domain.FieldTypes.FieldTypeRegistry registry, IReadOnlySet<string> userIds, DateOnly today)
+    {
+        if (module.Workflow?.StatusFieldKey is not { } status || !request.TryGetValue(status, out var next)) return new HashSet<string>();
+        var after = new Dictionary<string, JsonElement?>(stored) { [status] = next };
+        var before = Domain.Rules.RuleEngine.Evaluate(module, stored, stored, registry, userIds, today).RequiredFieldIds;
+        var now = Domain.Rules.RuleEngine.Evaluate(module, after, stored, registry, userIds, today).RequiredFieldIds;
+        var ids = now.Where(id => !before.Contains(id)).ToHashSet();
+        return module.Blocks.SelectMany(b => b.Fields).Where(f => ids.Contains(f.Id)).Select(f => f.Key).ToHashSet();
     }
 
     /// <summary>
@@ -31,9 +50,10 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
     /// 能不能手記、上下限由 TraceTotalStage 照舊判斷。
     /// </summary>
     public async Task<ServiceResult?> RejectEditAsync(
-        Module module, long recordId, IEnumerable<string> touchedKeys, Dictionary<string, List<DetailRowInput>>? details, CancellationToken ct)
+        Module module, long recordId, IEnumerable<string> touchedKeys, Dictionary<string, List<DetailRowInput>>? details, CancellationToken ct,
+        IReadOnlySet<string>? withStatus = null)
     {
-        if (RejectEdit(module, touchedKeys, false) is { } header) return header;
+        if (RejectEdit(module, touchedKeys, false, withStatus) is { } header) return header;
         foreach (var (childKey, rows) in details ?? [])
         {
             if (rows.Count == 0) continue;

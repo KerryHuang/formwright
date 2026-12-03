@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { DynamicRecord, ModuleSchema, SchemaField, SchemaWorkflow } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import PopupSelect from 'src/components/framework/PopupSelect.vue';
+import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import DynamicField from './DynamicField.vue';
 import DynamicForm from './DynamicForm.vue';
@@ -104,6 +105,18 @@ describe('DynamicForm workflow', () => {
     expect(fieldProps(w, 'f_1').readonly).toBe(true);
     expect(fieldProps(w, 'f_5').readonly).toBe(false);
     expect(w.find('button[type="submit"]').exists()).toBe(true);
+  });
+
+  it('已記帳：改狀態才變必填的欄位（例如取消原因）跟著狀態開放，其他欄位仍鎖住', async () => {
+    const rules = [{ kind: 'required' as const, targets: ['field:1'], condition: { field: 5, op: 'eq' as const, value: 'opt_12' }, options: [] }];
+    const w = mountForm({ schema: schema({ workflow, rules }), mode: 'edit', record: { ...record('opt_11'), frozenByEffects: true } });
+    await flushPromises();
+    expect(fieldProps(w, 'f_1').readonly).toBe(true);
+    w.findAllComponents(DynamicField).find((c) => c.props('field').key === 'f_5')!.findComponent(GenericSelect).vm.$emit('update:modelValue', 'opt_12');
+    await flushPromises();
+    expect(fieldProps(w, 'f_1').readonly).toBe(false);
+    expect(fieldProps(w, 'f_1').required).toBe(true);
+    expect(fieldProps(w, 'f_10').readonly).toBe(true);
   });
 
   it('a posted record without a state machine has nothing to save', async () => {

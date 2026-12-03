@@ -490,6 +490,8 @@ export const dynamicApi = {
   /** Creates the reversing entry; `values` may only override descriptive fields (the server rejects the rest). */
   reverseRecord: (id: number, values: RecordValues, idempotencyKey?: string) =>
     http.post<DynamicRecord>(`/records/${id}/reverse`, { values }, idem(idempotencyKey)).then(data),
+  /** 補連動（s2e §4.14）：對這筆記錄補跑一次整合事件；事件鍵取自記錄回應的 catchUp。 */
+  catchUpRecord: (id: number, event: string) => http.post<unknown>(`/records/${id}/catch-up`, { event }).then(data),
   getRecordEffects: (id: number) => http.get<RecordEffects>(`/records/${id}/effects`).then(data),
   getAuthOptions: () => http.get<AuthOptions>('/auth/options').then(data),
   /** 補齊後的扁平介面文字；hash 取回應標頭 X-UI-Hash（實際內容的雜湊，可能和要求的 v 不同：打到還沒換新的另一台）。 */

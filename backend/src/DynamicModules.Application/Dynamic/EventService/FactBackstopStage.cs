@@ -11,7 +11,9 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// 事實鎖的後盾（設計 §2 步驟 9、§4.7）：請求開始前就有事實的來源記錄，除狀態欄位與彙總之外的值被改（含公式重算、連帶清空）或被軟刪除，
 /// 整筆回滾 409。本次請求才剛記帳的來源不誤擋（以本請求自己加入的事實判斷，不看 OperationId：Idempotency-Key 是客戶端給的，別的請求可以重用）。不依賴每個 handler 都記得擋。
 /// </summary>
-public class FactBackstopStage(IWriteJournal journal, IEventFactRepository facts, IModuleRepository modules) : IWriteStage
+public class FactBackstopStage(
+    IWriteJournal journal, IEventFactRepository facts, IModuleRepository modules, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)
+    : IWriteStage
 {
     public int Order => 9;
 
@@ -32,6 +34,7 @@ public class FactBackstopStage(IWriteJournal journal, IEventFactRepository facts
                 headerOf[c.RecordId] = headerId;
         }
         var frozen = await facts.ListFrozenBeforeAsync(candidates.Select(c => c.RecordId).Concat(headerOf.Values).Distinct().ToList(), ct);
+        IReadOnlySet<string>? userIds = null;
         foreach (var entry in candidates)
         {
             var viaHeader = headerOf.TryGetValue(entry.RecordId, out var header) && frozen.Contains(header);
@@ -46,6 +49,10 @@ public class FactBackstopStage(IWriteJournal journal, IEventFactRepository facts
                 .Select(f => f.Key).ToHashSet();
             var before = RecordValueProcessor.Parse(entry.BeforeValues!);
             var after = RecordValueProcessor.Parse(entry.AfterValues);
+            // 隨這次狀態變更才必填的欄位（例：取消原因）同屬狀態變更，與 EventFactLock 用同一個判斷
+            if (module.Workflow?.StatusFieldKey is { } status && after.TryGetValue(status, out var nextStatus) && Raw(before, status) != Raw(after, status))
+                skip.UnionWith(EventFactLock.RequiredByStatusChange(module, before, new Dictionary<string, System.Text.Json.JsonElement?> { [status] = nextStatus },
+                    registry, userIds ??= await modules.ListUserIdsAsync(ct), time.Today));
             if (before.Keys.Union(after.Keys).Where(k => !skip.Contains(k)).Any(k => Raw(before, k) != Raw(after, k)))
                 return ServiceResult.Conflict(message);
         }

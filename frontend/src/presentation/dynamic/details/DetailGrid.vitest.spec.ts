@@ -102,6 +102,17 @@ describe('DetailGrid', () => {
     expect(ro(1)).toEqual([false, true]);
   });
 
+  it('已記帳單據（manualOnly）只開手記履約格子，其餘全部唯讀、不能增刪列（s2e §4.13）', () => {
+    const done = { ...field(3, 'decimal', '已出貨量'), config: { ...field(3, 'decimal', '').config, readOnly: true } };
+    const open = { ...existing(1, { f_1: '螺絲', f_3: 2 }), manualTraceFields: ['f_3'] };
+    const w = mountGrid({ detail: detail([], [field(1, 'text', '品名'), done]), modelValue: [open, existing(2, { f_1: '螺帽', f_3: 1 })], readonly: true, manualOnly: true } as never);
+    const ro = (row: number) => w.findAll('tbody tr')[row]!.findAll('input').map((i) => i.attributes('readonly') !== undefined);
+    expect(ro(0)).toEqual([true, false]);
+    expect(ro(1)).toEqual([true, true]);
+    expect(w.find('[data-testid="add-row"]').exists()).toBe(false);
+    expect(w.findAll('[data-testid="delete-row"]')).toHaveLength(0);
+  });
+
   it('row rule readOnlyAll locks that row', () => {
     const lock: SchemaRule = { kind: 'readOnly', targets: ['*'], condition: { field: 1, op: 'eq', value: 'closed' }, options: [] };
     const w = mountGrid({ detail: detail([lock]), modelValue: [existing(1, { f_1: 'closed' }), existing(2, { f_1: 'open' })] });

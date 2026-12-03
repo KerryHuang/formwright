@@ -27,6 +27,8 @@ const columns = computed(() => ['time', 'user', 'field', 'oldValue', 'newValue']
 const timeText = (x: RecordHistoryEntry) => date.formatDate(new Date(x.changedTime), 'YYYY-MM-DD HH:mm');
 
 function fieldText(x: RecordHistoryEntry) {
+  // 註記列（補連動，s2e §4.14）沒有欄位：newText 是事件名稱
+  if (x.operation === 'note') return t('dynamic.history.note', { name: x.newText ?? '' });
   const label = x.operation === 'create' ? t('dynamic.history.created')
     : x.operation === 'delete' ? t('dynamic.history.deleted')
       : resolveI18n(x.fieldLabel, locale.value);
@@ -92,7 +94,7 @@ const triggerLink = (x: RecordHistoryEntry) => x.trigger?.readable && x.trigger.
           <q-card flat bordered data-testid="history-row">
             <q-card-section class="q-py-sm" style="overflow-wrap: anywhere">
               <div class="text-weight-medium">{{ fieldText(row) }}</div>
-              <div v-if="row.cause" class="text-caption text-muted" style="overflow-wrap: anywhere; white-space: normal" data-testid="history-cause">
+              <div v-if="row.cause && row.operation !== 'note'" class="text-caption text-muted" style="overflow-wrap: anywhere; white-space: normal" data-testid="history-cause">
               <template v-if="!row.trigger">{{ causeLabel(row) }}</template>
               <i18n-t v-else keypath="dynamic.history.causeBy" tag="span" scope="global">
                 <template #cause>{{ causeLabel(row) }}</template>

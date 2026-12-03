@@ -37,8 +37,14 @@ public class UpdateRecordHandler(
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;
         var frozen = await factLock.IsFrozenAsync(record.Id, ct);
-        // 已記帳：表頭只改狀態；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
-        if (frozen && await factLock.RejectEditAsync(module, record.Id, request.Values.Keys, request.Details, ct) is { } factLocked) return factLocked;
+        // 已記帳：表頭只改狀態（含隨狀態變更才必填的欄位，例如取消原因）；明細只放行既有列的履約欄位人工輸入（s2e §4.13）
+        IReadOnlySet<string>? withStatus = null;
+        if (frozen)
+        {
+            withStatus = Dynamic.EventService.EventFactLock.RequiredByStatusChange(module, RecordValueProcessor.Parse(record.ValuesJson), request.Values, registry,
+                await modules.ListUserIdsAsync(ct), time.Today);
+            if (await factLock.RejectEditAsync(module, record.Id, request.Values.Keys, request.Details, ct, withStatus) is { } factLocked) return factLocked;
+        }
         if (record.RowVersion != request.RowVersion) return ServiceResult.Stale();
 
         var userIds = await modules.ListUserIdsAsync(ct);
@@ -68,10 +74,10 @@ public class UpdateRecordHandler(
         var plan = await details.PrepareAsync(module, record, PermissionAction.Edit, request.Details, perms, ct,
             () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(RecordValueProcessor.Process(
                 module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, systemKeys: systemKeys,
-                frozen: frozen, keepComputed: keepComputed).values), keepDetailRows);
+                frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus).values), keepDetailRows);
         if (plan.Failure is { } failure) return failure;
         var (values, errors) = RecordValueProcessor.Process(
-            module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed);
+            module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus);
         await refs.AddParentErrorsAsync(module, values, previous, perms, null, errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         // 自動轉移的手動執行一律 409（s2e §4.9），不論其他欄位有沒有錯

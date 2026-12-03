@@ -85,6 +85,7 @@ public sealed class OrderScenario : IDemoScenario
             order.Facts["dueDate"] = due;
             order.Facts["customer"] = customer;
             var finalQty = lines.Select(l => l.Qty).ToArray();
+            var editedAt = createdAt;
 
             // 每第 5 張在 +1 天由建立者改一列明細的數量（留下明細歷程）
             if (i % 5 == 4)
@@ -92,7 +93,8 @@ public sealed class OrderScenario : IDemoScenario
                 var row = rnd.Next(lines.Count);
                 var qty = lines[row].Qty % 50 + 1;
                 finalQty[row] = qty;
-                plan.Update(order, plan.At(date.AddDays(1), createdAt), creator, $"{label} 改明細數量", (ctx, r) =>
+                editedAt = plan.At(date.AddDays(1), createdAt);
+                plan.Update(order, editedAt, creator, $"{label} 改明細數量", (ctx, r) =>
                 {
                     var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
                     var (id, rowVersion) = r.DetailRows[lineKey][row];
@@ -107,7 +109,8 @@ public sealed class OrderScenario : IDemoScenario
             order.Facts["pickRows"] = lines.Select((l, k) => (Row: k, l.ItemNo, Qty: Math.Min(l.Qty, finalQty[k])))
                 .Where(x => MesProductionScenario.ItemNos.Contains(x.ItemNo) && InMaster.Contains(x.ItemNo)).ToList();
             if (status == "draft") continue;
-            var confirmedAt = plan.At(date.AddDays(1), createdAt);
+            // 確認排在改數量之後：生產開著時確認會建工令、訂單跟著鎖住（s2e-b2），之後不能再改數量
+            var confirmedAt = plan.At(date.AddDays(1), editedAt);
             plan.Update(order, confirmedAt, Manager, $"{label} 確認", SetStatus("confirmed"));
             order.Facts["confirmedAt"] = confirmedAt;
             if (status == "confirmed") continue;
@@ -115,7 +118,12 @@ public sealed class OrderScenario : IDemoScenario
             if (status == "cancelled")
             {
                 var reason = CancelReasons[Array.IndexOf(Cancelled, i)];
-                plan.Update(order, plan.At(date.AddDays(2), confirmedAt), Manager, $"{label} 取消", (ctx, r) =>
+                var cancelAt = plan.At(date.AddDays(2), confirmedAt);
+                // 生產開著時確認會自動建工令（s2e-b2）：生管先取消它們；排在訂單取消前一刻，不多取亂數
+                plan.Run(cancelAt.AddSeconds(-30), MesProductionScenario.Planner, $"{label} 取消前先取消自動建出的工令",
+                    (ctx, ct) => MesProductionScenario.CancelAutoWorkordersAsync(ctx, order, ct));
+                plan.Refresh(order, cancelAt.AddSeconds(-20), Manager, $"{label} 取消前重讀");
+                plan.Update(order, cancelAt, Manager, $"{label} 取消", (ctx, r) =>
                     new UpdateRecordRequest(r.Id, ctx.Sales!.Values("order", ("status", ctx.Sales.Opt("order", "cancelled")), ("cancelReason", reason)), r.RowVersion));
                 continue;
             }
