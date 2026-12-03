@@ -12,14 +12,20 @@ export interface LocaleSource {
   nativeName(code: string): string;
 }
 
-let source: LocaleSource | null = null;
+// 沒提供時＝語系政策尚未載入：沒有已安裝語系、退回鏈只有平台基準語系、必填語系丟錯。
+let source: LocaleSource = {
+  installedLocales: () => [],
+  requiredTextLocales: () => {
+    throw new Error('locale setting not loaded: requiredText');
+  },
+  localeChain: () => ['zh-TW'],
+  nativeName: (code) => code,
+};
 
 export function provideLocaleSource(s: LocaleSource): void {
   source = s;
 }
 
-/** 沒提供就丟錯，不用空清單靜默顯示空白。 */
 export function localeSource(): LocaleSource {
-  if (!source) throw new Error('locale source not provided');
   return source;
 }

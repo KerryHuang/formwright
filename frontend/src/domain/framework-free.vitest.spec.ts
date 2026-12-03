@@ -29,14 +29,17 @@ export function valueImports(source: string): string[] {
     if (!m[1]) found.push(m[2]);
   }
   for (const m of source.matchAll(/^import\s+['"]([^'"]+)['"]/gm)) found.push(m[1]);
-  for (const m of source.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)) found.push(m[1]);
+  for (const m of source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) found.push(m[1]);
   return found;
 }
 
 function allowed(file: string, spec: string): boolean {
-  if (spec.startsWith('shared/') || spec.startsWith('src/domain/')) return true;
-  if (!spec.startsWith('.')) return false;
-  const target = resolve(dirname(file), spec);
+  // alias（src/、shared/）與相對路徑都先正規化成實際位置再判斷
+  let target: string;
+  if (spec.startsWith('src/')) target = resolve(process.cwd(), spec);
+  else if (spec.startsWith('shared/')) target = resolve(sharedDir, '..', spec);
+  else if (spec.startsWith('.')) target = resolve(dirname(file), spec);
+  else return false;
   return [domainDir, sharedDir].some((dir) => !relative(dir, target).startsWith('..'));
 }
 
@@ -69,7 +72,16 @@ describe('domain 層不依賴 UI 框架', () => {
       "export type { F } from 'x-type';",
       "import 'side-effect';",
       "const g = () => import('lazy');",
+      "const h = () => import ('spaced');",
     ].join('\n');
-    expect(valueImports(src).sort()).toEqual(['lazy', 'pinia', 'side-effect', 'vue', 'vue-i18n']);
+    expect(valueImports(src).sort()).toEqual(['lazy', 'pinia', 'side-effect', 'spaced', 'vue', 'vue-i18n']);
+  });
+
+  it('路徑正規化後才判斷，不能用 .. 繞出 domain 或 shared', () => {
+    const file = join(domainDir, 'dynamic/x.ts');
+    expect(allowed(file, 'src/domain/dynamic/types')).toBe(true);
+    expect(allowed(file, 'shared/rule-cases.json')).toBe(true);
+    expect(allowed(file, 'src/domain/../i18n/locale-settings')).toBe(false);
+    expect(allowed(file, 'shared/../frontend/src/i18n/locale-settings')).toBe(false);
   });
 });
