@@ -47,6 +47,12 @@ public class UpdateEventHandler(
         var source = (await modules.GetByIdAsync(e.SourceModuleId, includeChildren: false, ct))!;
         if (input.SourceModuleKey != source.Key)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { ["sourceModuleKey"] = ["來源模組不能更改"] });
+        if (!request.FromPackage)
+        {
+            var (kept, locked) = EventPackageKeys.Keep(e.Definition, input.Definition);
+            if (locked) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = [EventPackageKeys.LockedMessage] });
+            input = input with { Definition = kept };
+        }
         var (invalid, warnings) = await validator.ValidateCoreAsync(input, ct, e.NameI18n);
         if (invalid is not null) return invalid;
 

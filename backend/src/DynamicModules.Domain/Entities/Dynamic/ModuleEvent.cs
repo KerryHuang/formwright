@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Domain.Entities.Dynamic;
@@ -29,16 +30,36 @@ public record EventTrigger(string On, List<long>? FromStates, long? ToState, Lis
 /// <summary>
 /// Kind：create、update、reverse、custom。Each：來源的明細模組代號；Via：來源上指向目標的參照欄位（update）；
 /// OfEvent／OfEffect：reverse 要沖銷哪個事件效果新增的分錄；Handler／Args：custom 的擴充點。
+/// EachWhere（s2e §4.10）：有 Each 的 create 逐列篩選，依序判斷、全部成立才建、前一項不成立就不再判斷。
 /// </summary>
 public record EventEffect(
     string Code, string Kind, string? TargetModuleKey, string? Each, long? Via, List<EventSet>? Set,
-    string? OfEvent, string? OfEffect, string? Handler, JsonElement? Args);
+    string? OfEvent, string? OfEffect, string? Handler, JsonElement? Args,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EventEachWhere>? EachWhere = null);
+
+/// <summary>
+/// 逐列條件（pb1 D-09 的明細條件加 OnEmpty）：ViaFieldId 是明細上的參照欄位（null＝條件欄位就在明細上），FieldId 是下拉欄位，OptionIds 是符合的選項。
+/// OnEmpty：skip（預設，判斷不到當不符合）或 fail（判斷不到整個事件失敗）。
+/// </summary>
+public record EventEachWhere(long? ViaFieldId, long FieldId, List<long> OptionIds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OnEmpty = null)
+{
+    public const string Skip = "skip", Fail = "fail";
+    [JsonIgnore] public bool FailsOnEmpty => OnEmpty == Fail;
+}
 
 /// <summary>值來源三擇一：From（複製）、Formula（公式）、Const（常數）。AllowHiddenSource：明確允許複製被隱藏的來源欄位。</summary>
 public record EventSet(long To, EventFrom? From, EventFormula? Formula, JsonElement? Const, bool AllowHiddenSource);
 
-/// <summary>Side：header 或 line（line 只能用在有 Each 的 create）。</summary>
-public record EventFrom(string Side, long FieldId);
+/// <summary>
+/// Side：header 或 line（line 只能用在有 Each 的 create）。Row（s2e §4.10 的 $row）：值是目前列的記錄 Id，FieldId 為 0，
+/// 只能寫到指向 Each 模組的明細追溯欄位。
+/// </summary>
+public record EventFrom(string Side, long FieldId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Row = false)
+{
+    public const string RowSymbol = "$row";
+}
 
 public record EventFormula(string Side, string Expr);
 

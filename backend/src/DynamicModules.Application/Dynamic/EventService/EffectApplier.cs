@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.OpsService.RulePause;
 using DynamicModules.Application.Dynamic.LedgerService;
 using DynamicModules.Application.Dynamic.PolicyService;
@@ -23,7 +24,8 @@ public sealed record EffectRun(
 public class EffectApplier(
     IModuleRepository modules, IRecordRepository records, IEventFactRepository facts, ILedgerRepository ledgers,
     LedgerReverser reverser, IEffectHandlerRegistry handlers, EffectWriter writer, IOperationContext operation,
-    Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies)
+    Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
+    ConversionService.ConversionLineFilter lineFilter)
 {
 
     public async Task<ServiceResult?> ApplyAsync(EffectRun run, CancellationToken ct)
@@ -38,6 +40,8 @@ public class EffectApplier(
                 "custom" => await CustomAsync(run, fx, ct),
                 _ => ServiceResult.Conflict($"未知的效果種類 {fx.Kind}", RuleErrorCodes.EffectUnknownKind)
             };
+            // 逐列條件判斷不到（s2e §4.10）：訊息本身已指出自動動作與列次，不再包一層
+            if (failure is { Code: MessageText.EventEachValueMissing }) return failure;
             if (failure is not null) return Wrap(run, fx, failure);
         }
         return null;
@@ -54,28 +58,63 @@ public class EffectApplier(
 
     // ---- create ----
 
+    /// <summary>一列要建立的內容：ItemKey 是事實的列鍵（沒有 each 時 0），LineValues、LineModule 是明細列（沒有 each 時 null）。</summary>
+    public sealed record PlannedLine(long ItemKey, IReadOnlyDictionary<string, JsonElement?>? LineValues, Module? LineModule);
+
+    /// <summary>
+    /// 這次會建立的列（s2e §4.10、§4.14：一般觸發與補連動共用同一個判斷）：依目前的列與 eachWhere，扣掉已有事實的列與已有追溯的列（$row）。
+    /// 失敗（明細模組不見、列數超量、eachWhere 判斷不到且 onEmpty: fail）回 Failure；<paramref name="lenient"/> 時判斷不到的列算成「會建立」、不報錯（補連動的前提判斷用）。
+    /// </summary>
+    public async Task<(List<PlannedLine> Lines, ServiceResult? Failure)> PlanCreateAsync(
+        EffectRun run, EventEffect fx, Module target, CancellationToken ct, bool lenient = false)
+    {
+        var planned = new List<PlannedLine>();
+        if (string.IsNullOrEmpty(fx.Each))
+        {
+            if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, 0, ct) is null) planned.Add(new PlannedLine(0, null, null));
+            return (planned, null);
+        }
+        var (child, parentField) = (await modules.ListDetailModulesAsync(run.SourceModule.Key, ct)).FirstOrDefault(d => d.Child.Key == fx.Each);
+        if (child is null) return (planned, ServiceResult.Conflict($"來源沒有明細模組「{fx.Each}」", RuleErrorCodes.EffectMissingDetail));
+        var childModule = (await modules.GetByIdAsync(child.Id, includeChildren: true, ct))!;
+        var rows = (await records.ListByRefAsync(parentField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
+            .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
+        var maxEachRows = await policies.IntAsync(PolicyCatalog.EventMaxEachRows, null, ct);
+        if (rows.Count > maxEachRows) return (planned, ServiceResult.Conflict(EventMessages.TooManyEachRows(maxEachRows), RuleErrorCodes.EffectTooManyRows));
+
+        // $row 寫的追溯欄位：已有未刪除、不在取消類的目標指向這一列就略過（補連動前生管已手動挑列，T-31）
+        var rowField = (fx.Set ?? []).FirstOrDefault(x => x.From is { Row: true })?.To;
+        var missing = new List<(int Seq, EventEachWhere Where)>();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, row.Id, ct) is not null) continue;   // 已經記過，不重複
+            var values = RecordValueProcessor.Parse(row.ValuesJson);
+            var verdict = await EachWhereAsync(fx.EachWhere, childModule, values, ct);
+            if (verdict is EachVerdict.Skip) continue;
+            if (verdict is EachVerdict.Missing { } m)
+            {
+                if (lenient) { planned.Add(new PlannedLine(row.Id, values, childModule)); continue; }
+                missing.Add((i + 1, m.Where));
+                continue;
+            }
+            if (rowField is { } traceField && await TracedAsync(target, traceField, row.Id, ct)) continue;
+            planned.Add(new PlannedLine(row.Id, values, childModule));
+        }
+        if (missing.Count > 0) return (planned, await EachValueMissingAsync(run, childModule, missing, ct));
+        return (planned, null);
+    }
+
     private async Task<ServiceResult?> CreateAsync(EffectRun run, EventEffect fx, CancellationToken ct)
     {
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct);
         if (target is null || !target.IsWritable()) return ServiceResult.Conflict($"目標模組「{fx.TargetModuleKey}」未啟用或已關閉", RuleErrorCodes.EffectTargetUnavailable);
 
-        var lines = new List<(long ItemKey, IReadOnlyDictionary<string, JsonElement?>? Values, Module? Module)> { (0, null, null) };
-        if (!string.IsNullOrEmpty(fx.Each))
-        {
-            var (child, parentField) = (await modules.ListDetailModulesAsync(run.SourceModule.Key, ct)).FirstOrDefault(d => d.Child.Key == fx.Each);
-            if (child is null) return ServiceResult.Conflict($"來源沒有明細模組「{fx.Each}」", RuleErrorCodes.EffectMissingDetail);
-            var childModule = (await modules.GetByIdAsync(child.Id, includeChildren: true, ct))!;
-            var rows = (await records.ListByRefAsync(parentField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
-                .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
-            var maxEachRows = await policies.IntAsync(PolicyCatalog.EventMaxEachRows, null, ct);
-            if (rows.Count > maxEachRows) return ServiceResult.Conflict(EventMessages.TooManyEachRows(maxEachRows), RuleErrorCodes.EffectTooManyRows);
-            lines = rows.Select(r => (r.Id, (IReadOnlyDictionary<string, JsonElement?>?)RecordValueProcessor.Parse(r.ValuesJson), (Module?)childModule)).ToList();
-        }
-
+        var (lines, failure) = await PlanCreateAsync(run, fx, target, ct);
+        if (failure is not null) return failure;
         foreach (var (itemKey, lineValues, lineModule) in lines)
         {
-            if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, itemKey, ct) is not null) continue;   // 已經記過，不重複
-            var (values, error) = BuildValues(run, fx, target, lineModule, lineValues);
+            var (values, error) = BuildValues(run, fx, target, lineModule, lineValues, itemKey);
             if (error is not null) return ServiceResult.Conflict(error);
 
             var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, null, ct);
@@ -86,8 +125,52 @@ public class EffectApplier(
         return null;
     }
 
+    private abstract record EachVerdict
+    {
+        public sealed record Create : EachVerdict;
+        public sealed record Skip : EachVerdict;
+        public sealed record Missing(EventEachWhere Where) : EachVerdict;
+    }
+
+    /// <summary>逐列條件：依序判斷、短路；判斷不到時 onEmpty: fail 回 Missing，否則當不符合（pb1 D-10）。系統讀取、只讀一層（D-11）。</summary>
+    private async Task<EachVerdict> EachWhereAsync(
+        List<EventEachWhere>? eachWhere, Module lineModule, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct)
+    {
+        foreach (var w in eachWhere ?? [])
+        {
+            var match = await lineFilter.EvaluateAsync(new ConversionLineWhere(w.ViaFieldId, w.FieldId, w.OptionIds), lineModule, values, ct);
+            if (match is null) return w.FailsOnEmpty ? new EachVerdict.Missing(w) : new EachVerdict.Skip();
+            if (match is false) return new EachVerdict.Skip();
+        }
+        return new EachVerdict.Create();
+    }
+
+    private async Task<bool> TracedAsync(Module target, long traceFieldId, long lineId, CancellationToken ct)
+    {
+        foreach (var r in await records.ListByRefAsync(traceFieldId, lineId.ToString(CultureInfo.InvariantCulture), ct))
+            if (!r.DeleteFlag && r.ModuleId == target.Id && target.Workflow?.IsCancelled(RecordValueProcessor.Parse(r.ValuesJson)) != true) return true;
+        return false;
+    }
+
+    /// <summary>409 EventEachValueMissing：{0} 自動動作名稱、{1}「表頭標題 #列次」（最多 20 列）、{2} 第一個判斷不到的條件「{模組}的「{欄位}」」。</summary>
+    private async Task<ServiceResult> EachValueMissingAsync(EffectRun run, Module lineModule, List<(int Seq, EventEachWhere Where)> missing, CancellationToken ct)
+    {
+        var title = (await records.GetAsync(run.SourceRecordId, ct))?.Title ?? run.SourceRecordId.ToString(CultureInfo.InvariantCulture);
+        var parts = missing.Take(TraceService.TraceMessages.MaxListed).Select(m => MessageRef.Literal($"{title} #{m.Seq}")).ToList();
+        if (missing.Count > TraceService.TraceMessages.MaxListed) parts.Add(MessageRef.Of(MessageText.TraceListMore, missing.Count));
+        var where = missing[0].Where;
+        var owner = lineModule;
+        if (where.ViaFieldId is { } viaId && lineModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaId)?.Config.RefTarget?.Key is { } viaKey
+            && await modules.GetByKeyAsync(viaKey, includeChildren: true, ct) is { } viaModule) owner = viaModule;
+        var field = owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == where.FieldId);
+        var fieldRef = MessageRef.Of(MessageText.EventEachValueField, owner.NameI18n, (object?)field?.LabelI18n ?? where.FieldId.ToString(CultureInfo.InvariantCulture));
+        return ServiceResult.Conflict(
+            MessageRef.Of(MessageText.EventEachValueMissing, run.Event.NameI18n, new MessageJoin(MessageText.ListSeparator, parts), fieldRef),
+            MessageText.EventEachValueMissing);
+    }
+
     private (Dictionary<string, JsonElement?> Values, string? Error) BuildValues(
-        EffectRun run, EventEffect fx, Module target, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues)
+        EffectRun run, EventEffect fx, Module target, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, long itemKey = 0)
     {
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         var values = new Dictionary<string, JsonElement?>();
@@ -95,7 +178,9 @@ public class EffectApplier(
         {
             if (!fields.TryGetValue(set.To, out var to)) return (values, $"目標欄位 {set.To} 已不存在");
             JsonElement? value;
-            if (set.From is { } from)
+            if (set.From is { Row: true })
+                value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
+            else if (set.From is { } from)
                 value = (from.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{from.FieldId}");
             else if (set.Formula is { } formula)
             {

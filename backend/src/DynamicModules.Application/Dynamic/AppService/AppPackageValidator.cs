@@ -420,6 +420,7 @@ public static partial class AppPackageValidator
         ParentFilterReferences(p, scope, errors);
         TraceTotalReferences(p, fieldNames, errors);
         Format16Structure(p, fieldNames, errors);
+        Format17Structure(p, fieldNames, errors);
         FulfillsReferences(p, fieldNames, errors);
         TaskRuleReferences(p, fieldNames, scope, errors);
         ApprovalFlowReferences(p, fieldNames, groupCodes, errors, warnings);

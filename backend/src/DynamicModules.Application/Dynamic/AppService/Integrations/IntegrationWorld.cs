@@ -11,6 +11,8 @@ internal sealed class IntegrationWorld
 {
     public Dictionary<string, string> ModuleKeys { get; } = new();
     public Dictionary<string, Module> OwnerModules { get; } = new();
+    /// <summary>模組符號（擁有者代號或夥伴符號）→ 模組 Id；夥伴觸發事件的來源用（s2e §4.10）。</summary>
+    public Dictionary<string, long> ModuleIds { get; } = new();
     public Dictionary<string, long> FieldIds { get; } = new();
     public Dictionary<string, FieldType> FieldTypes { get; } = new();
     public Dictionary<string, long> OptionIds { get; } = new();
@@ -50,6 +52,7 @@ internal sealed class IntegrationWorld
                 var module = await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct);
                 if (module is null) return $"模組 {prefix}{member.Code} 不存在";
                 world.ModuleKeys[prefix + member.Code] = module.Key;
+                world.ModuleIds[prefix + member.Code] = module.Id;
                 if (prefix == "") world.OwnerModules[member.Code] = module;
                 foreach (var field in module.Blocks.SelectMany(b => b.Fields)) world.Fields[field.Id] = field;
             }
@@ -78,7 +81,10 @@ internal sealed class IntegrationWorld
             && TemplateService.TemplateGraph.ConfigObject(pick, "where") is { } where ? TemplateService.TemplateGraph.ConfigString(where, "field") : null);
         // 履約來源的適用條件同樣可能用主檔符號（s2e §4.12，例如 item/item.itemType）
         var traceWhere = (decl.TraceTotals ?? []).Select(t => t?.Where?.Field);
-        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).Concat(traceWhere).OfType<string>()
+        // 事件的逐列條件同樣可能用主檔符號（s2e §4.10，例如 item/item.supplyType）
+        var eachWhere = decl.Events.Where(e => e is not null).SelectMany(e => e.Effects.Where(fx => fx is not null))
+            .SelectMany(fx => fx.EachWhere ?? []).Where(w => w is not null).Select(w => w.Field);
+        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).Concat(traceWhere).Concat(eachWhere).OfType<string>()
             .Select(f => f.IndexOf('/') is > 0 and var slash ? f[..slash] : null).OfType<string>()
             .Where(id => decl.With.All(w => w.Id != id)).ToHashSet(StringComparer.Ordinal);
         var masters = appList.Where(a => a.Kind == AppKind.Master && masterIds.Contains(a.Key)).ToList();

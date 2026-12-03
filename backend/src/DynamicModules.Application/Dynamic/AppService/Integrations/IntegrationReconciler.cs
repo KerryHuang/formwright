@@ -389,13 +389,13 @@ public class IntegrationReconciler(
             else
             {
                 if (!old.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
-                if (EventConflicts(existing, input, world.OwnerModules[e.Source].Id))
+                if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId))
                     return Why(MessageText.IntegrationEventChanged, e.Code);
                 if (!existing.Active && input.Active)
                 {
                     // 只還原整合自己停用的；客戶停用的（不在 suspendedActive）要管理員 retry
                     if (!allowCreate && old.SuspendedActive?.Events.Contains(e.Code) != true) return Why(MessageText.IntegrationEventDisabled, e.Code);
-                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, input), ct);
+                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, input, FromPackage: true), ct);
                     if (!enabled.IsSuccess) return $"事件 {e.Code}：{Describe(enabled)}";
                 }
             }
@@ -709,7 +709,7 @@ public class IntegrationReconciler(
         }
         foreach (var e in decl.Events.Where(e => items.Events.Contains(e.Code)))
             if (await events.GetByKeyAsync(e.Code, ct) is { } existing && AppEffectsCodec.ToInput(e, world.Lookups([])).Input is { } input
-                && world.OwnerModules.TryGetValue(e.Source, out var source) && EventConflicts(existing, input, source.Id))
+                && world.ModuleIds.TryGetValue(e.Source, out var sourceId) && EventConflicts(existing, input, sourceId))
                 return Why(MessageText.IntegrationEventConflict, e.Code);
         foreach (var c in decl.Checks.Where(c => items.Checks.Contains(c.Code)))
             if (await checks.GetByKeyAsync(c.Code, ct) is { } existing && AppEffectsCodec.ToInput(c, world.Lookups([])).Input is { } input && CheckConflicts(existing, input))
@@ -823,9 +823,9 @@ public class IntegrationReconciler(
             ServiceResult r;
             if (existing is not null && old.Events.Contains(e.Code))
             {
-                if (!world.OwnerModules.TryGetValue(e.Source, out var source) || existing.SourceModuleId != source.Id) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
+                if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
                 if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Events.Add(e.Code); continue; }
-                r = await sender.Send(new UpdateEventRequest(e.Code, input with { Active = existing.Active }), ct);
+                r = await sender.Send(new UpdateEventRequest(e.Code, input with { Active = existing.Active }, FromPackage: true), ct);
             }
             else if (existing is not null) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
             else if (!present || dryRun) continue;

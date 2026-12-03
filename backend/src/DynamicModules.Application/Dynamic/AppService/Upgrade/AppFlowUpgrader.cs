@@ -88,7 +88,7 @@ public sealed class AppFlowUpgrader(
             var merged = Merge(item, ctx.Current.Events.First(e => e.Code == code), n.Events.First(e => e.Code == code));
             var (input, errors) = AppEffectsCodec.ToInput(merged, lookups);
             if (input is null) return Missing(item.Id, errors);
-            if ((failure = Fail(await sender.Send(new UpdateEventRequest(code, input), ct), item.Id)) is not null) return failure;
+            if ((failure = Fail(await sender.Send(new UpdateEventRequest(code, input, FromPackage: true), ct), item.Id)) is not null) return failure;
         }
 
         // 4. 檢查：設計器指令自動開可篩選、回填索引，notice 併進 warnings

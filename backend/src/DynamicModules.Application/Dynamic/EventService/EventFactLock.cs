@@ -1,4 +1,7 @@
+using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -7,18 +10,62 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// <summary>
 /// 事件事實鎖（設計 §4.7）：一筆來源記錄只要產生過事實就是「已記帳」，除狀態欄位外不能修改、不能刪除。
 /// 一律查事實表，不看模組現在有沒有事件定義：鎖的是資料（這筆已經產生連動記錄），不是定義。
+/// 列層級例外（s2e §4.13）：請求可以帶明細，但只能是對既有列的履約欄位人工輸入；其他欄位沒送或與保存值相同。
 /// </summary>
-public class EventFactLock(IEventFactRepository facts)
+public class EventFactLock(IEventFactRepository facts, IModuleRepository modules, IRecordRepository records)
 {
     public const string EditMessage = "這筆記錄已經產生連動記錄（已記帳），只能變更狀態；要更正請走轉移狀態與沖銷";
     public const string DeleteMessage = "這筆記錄已經產生連動記錄（已記帳），不能刪除；要作廢請轉移到作廢狀態";
 
     public Task<bool> IsFrozenAsync(long recordId, CancellationToken ct) => facts.AnyBySourceAsync(recordId, ct);
 
-    /// <summary>已記帳的記錄，請求若碰到狀態欄位以外的值或明細就回 409；否則 null。</summary>
+    /// <summary>已記帳的記錄，請求若碰到狀態欄位以外的值就回 409；否則 null。明細只看有沒有帶（刪除流程等沒有明細內容的呼叫端用）。</summary>
     public ServiceResult? RejectEdit(Module module, IEnumerable<string> touchedKeys, bool touchesDetails)
     {
         var status = module.Workflow?.StatusFieldKey;
         return touchesDetails || touchedKeys.Any(k => k != status) ? ServiceResult.Conflict(EditMessage) : null;
+    }
+
+    /// <summary>
+    /// 已記帳的記錄：表頭只能有狀態欄位；明細只放行「既有列、不刪除、履約欄位以外沒送或與保存值相同」（s2e §4.13）。違反回 409；否則 null。
+    /// 能不能手記、上下限由 TraceTotalStage 照舊判斷。
+    /// </summary>
+    public async Task<ServiceResult?> RejectEditAsync(
+        Module module, long recordId, IEnumerable<string> touchedKeys, Dictionary<string, List<DetailRowInput>>? details, CancellationToken ct)
+    {
+        if (RejectEdit(module, touchedKeys, false) is { } header) return header;
+        foreach (var (childKey, rows) in details ?? [])
+        {
+            if (rows.Count == 0) continue;
+            var child = await modules.GetByKeyAsync(childKey, includeChildren: true, ct);
+            if (child is null) return ServiceResult.Conflict(EditMessage);
+            var fields = child.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Key);
+            foreach (var row in rows)
+            {
+                if (row.Id is not { } id || row.Delete) return ServiceResult.Conflict(EditMessage);
+                var saved = await records.GetAsync(id, ct);
+                if (saved is null || saved.ModuleId != child.Id) return ServiceResult.Conflict(EditMessage);
+                var stored = RecordValueProcessor.Parse(saved.ValuesJson);
+                foreach (var (key, value) in row.Values ?? [])
+                {
+                    if (fields.TryGetValue(key, out var f) && f.Config.TraceTotal is not null) continue;
+                    if (!Same(value, stored.GetValueOrDefault(key))) return ServiceResult.Conflict(EditMessage);
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>與保存值相同：數字比數值（同位數，10 與 10.000 相同），空與沒有相同，其他比原始文字。</summary>
+    private static bool Same(JsonElement? a, JsonElement? b)
+    {
+        bool Empty(JsonElement? x) => x is null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } || x is { ValueKind: JsonValueKind.String } s && s.GetString() == "";
+        if (Empty(a) || Empty(b)) return Empty(a) && Empty(b);
+        if (a!.Value.ValueKind == JsonValueKind.Number && b!.Value.ValueKind == JsonValueKind.Number
+            && a.Value.TryGetDecimal(out var x) && b.Value.TryGetDecimal(out var y)) return x == y;
+        if (a.Value.ValueKind == JsonValueKind.String && b!.Value.ValueKind == JsonValueKind.Number
+            && decimal.TryParse(a.Value.GetString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var sx)
+            && b.Value.TryGetDecimal(out var sy)) return sx == sy;
+        return a.Value.GetRawText() == b!.Value.GetRawText();
     }
 }

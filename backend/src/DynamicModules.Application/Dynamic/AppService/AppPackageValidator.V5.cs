@@ -130,11 +130,15 @@ public static partial class AppPackageValidator
                 else if (!usedCodes.Add(e.Code!)) errors.Add($"{eat}.code: 事件代號與積木包內其他事件或檢查重複");
                 CheckText(e.Name, $"{eat}.name", errors, p.FormatVersion);
                 if (e.Trigger is null || e.Effects.Count == 0) { errors.Add($"{eat}: 缺少觸發設定或效果"); continue; }
-                if (!modules.ContainsKey(e.Source ?? "")) { errors.Add($"{eat}.source: 事件的來源必須是擁有者的模組"); continue; }
+                // 夥伴觸發事件（格式 17，§4.10）：來源寫夥伴符號，模組要列在 with；版本與效果限制在 Format17Structure
+                var partnerSource = SplitPartner(e.Source) is not null && p.FormatVersion >= PartnerEventFormatVersion;
+                if (partnerSource) CheckPartnerModule(e.Source!);
+                else if (!modules.ContainsKey(e.Source ?? "")) { errors.Add($"{eat}.source: 事件的來源必須是擁有者的模組"); continue; }
                 if (e.Effects.Any(x => x is null || x.Kind == "custom")) { errors.Add($"{eat}.effects: 不收自訂效果，也不能有 null"); continue; }
-                if (e.Trigger.On == "transition" && !workflowOf.ContainsKey(e.Source!)) errors.Add($"{eat}.trigger: 來源模組 {e.Source} 沒有狀態機");
+                if (!partnerSource && e.Trigger.On == "transition" && !workflowOf.ContainsKey(e.Source!)) errors.Add($"{eat}.trigger: 來源模組 {e.Source} 沒有狀態機");
                 foreach (var w in e.Trigger.Watch ?? [])
-                    if (!(fields.ContainsKey(w ?? "") || ownFields.ContainsKey(w ?? "")) || SplitQualified(w!)!.Value.Module != e.Source)
+                    if (partnerSource ? !(w ?? "").StartsWith(e.Source + ".", StringComparison.Ordinal)
+                        : !(fields.ContainsKey(w ?? "") || ownFields.ContainsKey(w ?? "")) || SplitQualified(w!)!.Value.Module != e.Source)
                         errors.Add($"{eat}.trigger.watch: {w} 必須是來源模組 {e.Source} 的欄位");
                 foreach (var error in AppEffectsCodec.ToInput(e, lookups).Errors) errors.Add($"{eat}: {error}");
             }

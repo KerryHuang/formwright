@@ -73,7 +73,7 @@ public sealed class AppMeasureLabelPackageTests : IDisposable
         await LabelAsync(new() { ["zh-TW"] = "件數", ["en-US"] = "Count" });
 
         var (exported, _) = await _rig.ExportAsync(AppId);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(16);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(17);
         var label = exported.GetProperty("reports")[0].GetProperty("definition").GetProperty("measures")[0].GetProperty("label");
         label.GetProperty("en-US").GetString().Should().Be("Count");
 

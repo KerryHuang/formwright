@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is16_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is17_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(16, "格式 16：s2e-b1 自動轉移與來源適用條件");
+        AppPackageData.CurrentFormatVersion.Should().Be(17, "格式 17：s2e-b2 夥伴觸發事件、逐列條件、$row");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }
