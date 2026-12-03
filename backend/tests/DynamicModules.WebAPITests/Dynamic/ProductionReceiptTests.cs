@@ -217,10 +217,29 @@ public class ProductionReceiptTests : IDisposable
     [Fact]
     public async Task ViaEmpty_OptionalTargetWithFailedValidation_Stays400()
     {
+        var (res, text) = await ViaEmptyIntoTargetAsync(required: false);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        text.Should().Contain("要有值");
+    }
+
+    /// <summary>
+    /// 修正輪 3：目的欄位必填，同欄位又有 isNotEmpty 驗證。via 讀空時兩則錯誤都源於同一個缺值（單據狀態不允許），整筆 409。
+    /// </summary>
+    [Fact]
+    public async Task ViaEmpty_RequiredTargetWithIsNotEmptyValidation_Is409()
+    {
+        var (res, text) = await ViaEmptyIntoTargetAsync(required: true);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, text);
+        text.Should().Contain("要有值");
+    }
+
+    /// <summary>報工建立時，事件經 via 讀工令上的空白欄位，寫進目標模組有 isNotEmpty 驗證的欄位（<paramref name="required"/>：欄位本身必填）。</summary>
+    private async Task<(HttpResponseMessage Res, string Text)> ViaEmptyIntoTargetAsync(bool required)
+    {
         await OpenProductionAsync();
         var a = await AddField(_admin, Workorder, "decimal");   // 工令上的空白欄位，via 讀到空值
         var target = await CreateModule(_admin);
-        var copy = await AddField(_admin, target, "decimal");
+        var copy = await AddField(_admin, target, "decimal", required ? new { required = true } : null);
         await Activate(_admin, target);
         // 新模組預設帶必填的標題欄位：以常數填上，錯誤才只落在 via 讀空的欄位
         var title = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{target}"))).GetProperty("titleFieldId").GetInt64();
@@ -262,9 +281,7 @@ public class ProductionReceiptTests : IDisposable
         save.StatusCode.Should().Be(HttpStatusCode.Created, await save.Content.ReadAsStringAsync());
 
         var res = await TryReportAsync(await ReleasedAsync(null), 1, 3);
-        var text = await res.Content.ReadAsStringAsync();
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
-        text.Should().Contain("要有值");
+        return (res, await res.Content.ReadAsStringAsync());
     }
 
     [Fact]

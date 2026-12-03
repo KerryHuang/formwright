@@ -121,10 +121,12 @@ public class EffectApplier(
             var requiredMissing = new HashSet<string>();
             var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, null, ct, requiredMissing: requiredMissing);
             // 經 via 讀到空值被目標的必填擋下（s2e §4.11、§5.9）：是單據狀態不允許（主表沒填），整筆 409，不是使用者輸入錯誤的 400。
-            // 只限每個錯誤欄位都是 via 讀空、且唯一的錯誤是必填缺值；同欄位的驗證規則、其他欄位的錯誤照舊 400
+            // 只限每個錯誤欄位都是 via 讀空、且這次寫入必填（欄位定義或狀態必填，由建立流程收進 requiredMissing）；
+            // 這種欄位上同時出現的其他錯誤（如 isNotEmpty 驗證）都源於同一個缺值，一併 409。
+            // 選填欄位只有驗證失敗、或任一錯誤欄位不是 via 讀空，照舊 400
             var viaEmpty = ViaEmptyKeys(fx, target, values);
             if (created is { IsSuccess: false, IsInvalid: true } && created.Errors.Count > 0
-                && created.Errors.All(e => viaEmpty.Contains(e.Key) && requiredMissing.Contains(e.Key) && e.Value.Length == 1))
+                && created.Errors.Keys.All(k => viaEmpty.Contains(k) && requiredMissing.Contains(k)))
                 return ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
             if (!created.IsSuccess) return created;
             AddFact(run, fx, itemKey, ((RecordService.Data.DynamicRecordResponse)created.Data!).Id);
