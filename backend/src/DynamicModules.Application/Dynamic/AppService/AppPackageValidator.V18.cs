@@ -129,7 +129,7 @@ public static partial class AppPackageValidator
 // 格式 18（s2f §8）：欄位設定 toleranceField（逐列容許比例欄位）、defaultChain（依序帶值）。
 public static partial class AppPackageValidator
 {
-    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field" };
+    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field", "lookup" };
 
     private static void ToleranceShape(string at, string key, System.Text.Json.JsonElement v, List<string> errors)
     {
@@ -148,7 +148,15 @@ public static partial class AppPackageValidator
             if (link.ValueKind != System.Text.Json.JsonValueKind.Object) { errors.Add($"{at}: config.defaultChain 的每一層要是 {{ ref, field }}"); continue; }
             foreach (var inner in link.EnumerateObject().Where(x => !DefaultChainKeys.Contains(x.Name)))
                 errors.Add($"{at}: config.defaultChain 不認得 \"{inner.Name}\"");
-            if (ConfigString(link, "ref") is null || ConfigString(link, "field") is null)
+            // 格式 19：一層是「ref＋field」或「lookup」二選一
+            if (link.TryGetProperty("lookup", out var table))
+            {
+                if (link.EnumerateObject().Count() > 1) errors.Add($"{at}: config.defaultChain 的查表層只能寫 lookup");
+                LookupShape($"{at}: config.defaultChain.lookup", table, errors);
+                if (table.ValueKind == System.Text.Json.JsonValueKind.Object && ConfigString(table, "value") is null)
+                    errors.Add($"{at}: config.defaultChain 的查表層要有 value");
+            }
+            else if (ConfigString(link, "ref") is null || ConfigString(link, "field") is null)
                 errors.Add($"{at}: config.defaultChain 的每一層都要有 ref 與 field");
         }
     }

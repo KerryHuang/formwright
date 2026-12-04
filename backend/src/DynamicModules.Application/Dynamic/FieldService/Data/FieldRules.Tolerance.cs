@@ -51,6 +51,12 @@ public static partial class FieldRules
         Module? parent = null;
         foreach (var link in chain)
         {
+            if (link.Lookup is { } table)
+            {
+                if (table.ValueFieldId is null) return InvalidRef(LookupKey, MessageText.FieldLookupNeedsTarget);
+                if (await CheckLookupAsync(module, field, config, table, modules, lc, ct) is { } badLookup) return badLookup;
+                continue;
+            }
             var holder = module;
             if (link.Parent)
             {
@@ -79,6 +85,7 @@ public static partial class FieldRules
         from f in m.Blocks.SelectMany(b => b.Fields)
         where f.Status == FieldStatus.Active
         from id in (f.Config.ToleranceFieldId is { } t ? new[] { t } : [])
-            .Concat((f.Config.DefaultChain ?? []).SelectMany(l => new[] { l.RefFieldId, l.FieldId }))
+            .Concat((f.Config.DefaultChain ?? []).SelectMany(l => l.Lookup?.FieldIds() ?? [l.RefFieldId, l.FieldId]))
+            .Concat(f.Config.Lookup?.FieldIds() ?? [])
         select (id, m);
 }

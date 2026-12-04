@@ -22,7 +22,7 @@ public class UpdateRecordHandler(
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments, DefaultChainFill chainFill)
+    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -79,6 +79,9 @@ public class UpdateRecordHandler(
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
         systemKeys.UnionWith(picked.SystemKeys);
         if (request.SystemKeys is not null) systemKeys.UnionWith(request.SystemKeys);
+        systemKeys.UnionWith(await lookupFill.ApplyAsync(module, input, previous, null, record.Id,
+            new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]),
+            RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
         WorkflowEnforcer.SeedMissingState(module, previous, input, systemKeys);
         // 簽核鎖定中的記錄（寫入前與寫入後都在鎖定狀態）：鎖定的計算欄位保留舊值（設計 §9.3，第一道）
         var (keepComputed, keepDetailRows) = await KeptComputedAsync(module, previous, input, ct);

@@ -207,6 +207,47 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         /// <summary>帶值來源、守衛欄位：套件內匯出的用限定名，套件外的看 external。</summary>
         private string? Symbol(long fieldId) => Exported.Contains(fieldId) ? Qualified(fieldId) : _external?.Field(fieldId);
 
+        /// <summary>查表（s2g1 C-01）的欄位 Id 換回代號；任一個表達不了回 null（整條不匯出）。</summary>
+        private JsonObject? Lookup(Field owner, LookupConfig lookup)
+        {
+            var ok = true;
+            string External(long id) { if (Symbol(id) is { } s) return s; ok = false; return ""; }
+            string Own(long id, bool parent)
+            {
+                if (Exported.Contains(id) && (parent || _moduleOf[id] == _moduleOf[owner.Id])) return (parent ? "$parent." : "") + Code(id);
+                ok = false;
+                return "";
+            }
+            var match = new JsonArray();
+            foreach (var item in lookup.Match)
+            {
+                var converted = new JsonObject { ["field"] = External(item.FieldId) };
+                if (item.EqSpecial is { } special) converted["eq"] = special;
+                else if (item.EqFieldId is { } eq) converted["eq"] = Own(eq, item.EqParent);
+                else converted["const"] = item.Const is { } c ? JsonNode.Parse(c.GetRawText()) : null;
+                match.Add(converted);
+            }
+            var first = lookup.Match.Count > 0 ? Symbol(lookup.Match[0].FieldId) : null;
+            if (first is null) return null;
+            var result = new JsonObject { ["module"] = first[..first.LastIndexOf('.')], ["match"] = match };
+            if (lookup.Date is { } date) result["date"] = new JsonObject { ["field"] = External(date.FieldId), ["onOrBefore"] = Own(date.OnOrBeforeFieldId, date.Parent) };
+            if (lookup.ValueFieldId is { } value) result["value"] = External(value);
+            if (lookup.CandidateFieldId is { } candidates) result["candidates"] = External(candidates);
+            if (lookup.Baseline is { } baseline)
+            {
+                var converted = new JsonObject();
+                if (baseline.RefFieldId is { } refId) { converted["ref"] = Own(refId, false); converted["field"] = External(baseline.FieldId); }
+                else converted["field"] = Own(baseline.FieldId, false);
+                if (baseline.Value is { } v) converted["value"] = JsonNode.Parse(v.GetRawText());
+                if (baseline.OnFieldId is { } on) converted["on"] = Own(on, false);
+                result["baseline"] = converted;
+            }
+            if (lookup.ActiveFieldId is { } active) result["activeField"] = External(active);
+            if (lookup.Except) result["except"] = true;
+            if (lookup.AsSystem) result["asSystem"] = true;
+            return ok ? result : null;
+        }
+
         public string? OptionCodeOrNull(long optionId) => _options.Contains(optionId) ? _codes.Option(optionId) : null;
 
         private string? WhyOmit(Field f)
@@ -324,9 +365,19 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 node.Remove("defaultChain");
                 var links = new JsonArray();
                 foreach (var link in chain)
-                    if (Exported.Contains(link.RefFieldId) && Symbol(link.FieldId) is { } source)
+                    if (link.Lookup is { } table)
+                    {
+                        if (Lookup(f, table) is { } converted) links.Add(new JsonObject { ["lookup"] = converted });
+                    }
+                    else if (Exported.Contains(link.RefFieldId) && Symbol(link.FieldId) is { } source)
                         links.Add(new JsonObject { ["ref"] = (link.Parent ? "$parent." : "") + Code(link.RefFieldId), ["field"] = source });
                 if (links.Count == chain.Count) node["defaultChain"] = links;
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
+            if (f.Config.Lookup is { } lookup)
+            {
+                node.Remove("lookup");
+                if (Lookup(f, lookup) is { } converted) node["lookup"] = converted;
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
             }
             if (f.Config.ParentDefaultFieldId is { } parent)

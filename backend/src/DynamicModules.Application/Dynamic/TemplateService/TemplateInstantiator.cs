@@ -427,6 +427,7 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigObject(f.Config, "parentFilter") is not null
             || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null
             || TemplateGraph.ConfigString(f.Config, "toleranceField") is not null
+            || TemplateGraph.ConfigObject(f.Config, "lookup") is not null
             || TemplateGraph.ConfigArray(f.Config, "defaultChain") is not null);
 
     /// <summary>內層指令失敗：400 的鍵加前綴，404／409 的訊息前面加模組代號，其他原樣。</summary>
@@ -511,6 +512,7 @@ public sealed class TemplateInstantiator(
                 node.Remove("traceTotal"); // 履約欄位的上下限引用同模組欄位，同樣等全部建好（s2e §4.4）
                 node.Remove("toleranceField"); // 容許比例欄位與帶值鏈引用其他欄位，同樣等全部建好（s2f §8）
                 node.Remove("defaultChain");
+                node.Remove("lookup"); // 查表引用本模組、表頭與查表模組的欄位（s2g1 C-01）
             }
             else
             {
@@ -524,6 +526,7 @@ public sealed class TemplateInstantiator(
                     node["toleranceFieldId"] = Fields.TryGetValue(TemplateGraph.Qualify(m, tolerance), out var toleranceId) ? toleranceId : 0;
                 }
                 if (node["defaultChain"] is JsonArray chain) node["defaultChain"] = DefaultChain(m, chain);
+                if (node["lookup"] is JsonObject lookup) node["lookup"] = Lookup(m, lookup);
             }
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
@@ -594,6 +597,11 @@ public sealed class TemplateInstantiator(
             var converted = new JsonArray();
             foreach (var entry in chain)
             {
+                if (entry?["lookup"] is JsonObject table)
+                {
+                    converted.Add(new JsonObject { ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["lookup"] = Lookup(m, table) });
+                    continue;
+                }
                 var refName = Str(entry?["ref"]) ?? "";
                 var isParent = refName.StartsWith("$parent.", StringComparison.Ordinal);
                 var refQualified = isParent ? parent is null ? null : TemplateGraph.Qualify(parent, refName["$parent.".Length..]) : TemplateGraph.Qualify(m, refName);
@@ -605,6 +613,62 @@ public sealed class TemplateInstantiator(
                 });
             }
             return converted;
+        }
+
+        /// <summary>
+        /// 查表（s2g1 C-01）：查表模組與它的欄位用限定名（本套件模組或「主檔 id/模組」）；eq、onOrBefore、baseline.on、baseline.ref 是本模組欄位代號
+        /// 或「$parent.表頭欄位代號」。解析不了給 0，由欄位建立時的驗證回錯（不默默拿掉一個條件）。
+        /// </summary>
+        private JsonNode Lookup(string m, JsonObject lookup)
+        {
+            const string parentPrefix = "$parent.";
+            var parent = DetailParentsOf(p).GetValueOrDefault(m) ?? DetailParents?.GetValueOrDefault(m);
+            long At(string? qualified) => qualified is not null && Fields.TryGetValue(qualified, out var id) ? id : 0;
+            bool OnParent(string? name) => name?.StartsWith(parentPrefix, StringComparison.Ordinal) == true;
+            long Own(string? name) => name is null ? 0
+                : OnParent(name) ? parent is null ? 0 : At(TemplateGraph.Qualify(parent, name[parentPrefix.Length..]))
+                : At(TemplateGraph.Qualify(m, name));
+            long? Optional(JsonNode? node) => Str(node) is { } name ? At(name) : null;
+
+            var match = new JsonArray();
+            foreach (var item in lookup["match"] as JsonArray ?? [])
+            {
+                var converted = new JsonObject { ["fieldId"] = At(Str(item?["field"])) };
+                if (Str(item?["eq"]) is { } eq)
+                {
+                    if (eq == LookupMatchItem.Self) converted["eqSpecial"] = eq;
+                    else { converted["eqFieldId"] = Own(eq); converted["eqParent"] = OnParent(eq); }
+                }
+                else converted["const"] = item?["const"]?.DeepClone();
+                match.Add(converted);
+            }
+            var result = new JsonObject
+            {
+                ["moduleId"] = Str(lookup["module"]) is { } module && Modules.TryGetValue(module, out var found) ? found.Id : 0,
+                ["match"] = match,
+                ["valueFieldId"] = Optional(lookup["value"]),
+                ["candidateFieldId"] = Optional(lookup["candidates"]),
+                ["activeFieldId"] = Optional(lookup["activeField"]),
+                ["except"] = lookup["except"]?.GetValue<bool>() ?? false,
+                ["asSystem"] = lookup["asSystem"]?.GetValue<bool>() ?? false
+            };
+            if (lookup["date"] is JsonObject date)
+                result["date"] = new JsonObject
+                {
+                    ["fieldId"] = At(Str(date["field"])), ["onOrBeforeFieldId"] = Own(Str(date["onOrBefore"])), ["parent"] = OnParent(Str(date["onOrBefore"]))
+                };
+            if (lookup["baseline"] is JsonObject baseline)
+            {
+                var refName = Str(baseline["ref"]);
+                result["baseline"] = new JsonObject
+                {
+                    ["refFieldId"] = refName is null ? null : (JsonNode)Own(refName),
+                    ["fieldId"] = refName is null ? Own(Str(baseline["field"])) : At(Str(baseline["field"])),
+                    ["value"] = baseline["value"]?.DeepClone(),
+                    ["onFieldId"] = Str(baseline["on"]) is { } on ? (JsonNode)Own(on) : null
+                };
+            }
+            return result;
         }
 
         /// <summary>上層過濾：兩個限定欄位名換成 id。解析不了就給 0（過濾不能默默拿掉），由欄位建立時的驗證回錯。</summary>

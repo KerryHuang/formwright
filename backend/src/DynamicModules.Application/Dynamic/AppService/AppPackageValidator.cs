@@ -47,7 +47,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -289,6 +289,11 @@ public static partial class AppPackageValidator
             {
                 if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
                 LockWhenReferencedShape(at, prop.Value, errors);
+            }
+            if (prop.Name == "lookup")
+            {
+                if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
+                LookupShape($"{at}: config.lookup", prop.Value, errors);
             }
             if (prop.Name == "parentFilter")
             {

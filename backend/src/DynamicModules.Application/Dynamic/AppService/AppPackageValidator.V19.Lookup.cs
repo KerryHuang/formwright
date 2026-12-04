@@ -1,0 +1,142 @@
+using System.Text.Json;
+using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.TemplateService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
+
+namespace DynamicModules.Application.Dynamic.AppService;
+
+// 格式 19（s2g1 C-01）：查表 config.lookup 與帶值鏈的查表層。形狀在這裡檢查一次，引用的欄位是否存在、型別是否相符在引用層。
+public static partial class AppPackageValidator
+{
+    private static readonly string[] LookupKeys =
+        ["module", "match", "date", "value", "candidates", "baseline", "activeField", "except", "asSystem"];
+
+    private static void LookupShape(string at, JsonElement v, List<string> errors)
+    {
+        if (v.ValueKind != JsonValueKind.Object) { errors.Add($"{at} 要是物件"); return; }
+        foreach (var p in v.EnumerateObject().Where(x => !LookupKeys.Contains(x.Name))) errors.Add($"{at} 不認得 \"{p.Name}\"");
+        if (ConfigString(v, "module") is null) errors.Add($"{at}.module 必填");
+        if (ConfigArray(v, "match") is not { } match || match.GetArrayLength() == 0
+            || !match.EnumerateArray().All(m => m.ValueKind == JsonValueKind.Object && ConfigString(m, "field") is not null
+                && (ConfigString(m, "eq") is not null ^ m.TryGetProperty("const", out _))
+                && m.EnumerateObject().All(x => x.Name is "field" or "eq" or "const")))
+            errors.Add($"{at}.match 至少一項，每項是 {{ field, eq }} 或 {{ field, const }}");
+        if (v.TryGetProperty("date", out var date)
+            && (date.ValueKind != JsonValueKind.Object || ConfigString(date, "field") is null || ConfigString(date, "onOrBefore") is null))
+            errors.Add($"{at}.date 要寫 {{ field, onOrBefore }}");
+        var hasValue = ConfigString(v, "value") is not null;
+        var hasCandidates = ConfigString(v, "candidates") is not null;
+        if (!hasValue && !hasCandidates) errors.Add($"{at}: 查表至少要設定取值或候選其中一項");
+        var except = v.TryGetProperty("except", out var e) && e.ValueKind == JsonValueKind.True;
+        var hasBaseline = v.TryGetProperty("baseline", out var baseline);
+        if (except && (!hasCandidates || hasValue || hasBaseline)) errors.Add($"{at}: 查表排除模式只能搭配候選，且不能同時設定基準");
+        if (hasBaseline && (baseline.ValueKind != JsonValueKind.Object || ConfigString(baseline, "field") is null
+                || hasValue && (!baseline.TryGetProperty("value", out _) || ConfigString(baseline, "on") is null)))
+            errors.Add($"{at}.baseline 要寫 {{ ref?, field }}，取值模式另要 value 與 on");
+    }
+
+    private static void Format19FieldReferences(AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope,
+        Func<string?, string, (bool Ok, TemplateField? Def, string? Error)> targetField, List<string> errors)
+    {
+        if (p.FormatVersion < UnitFormatVersion) return;
+        var modules = p.Modules.Select(m => m.Code).ToHashSet(StringComparer.Ordinal);
+        // 參照欄位指向的模組：本套件代號或「app/模組」。owner 是定義該欄位的模組（主檔裡的參照沒寫 app 時指同一個主檔）
+        string? TargetOf(TemplateField? f, string? owner)
+        {
+            if (f is not { Type: FieldType.Reference } || ConfigObject(f.Config, "refTarget") is not { } rt || ConfigString(rt, "kind") != "module") return null;
+            var key = ConfigString(rt, "key");
+            if (ConfigString(rt, "app") is { } app) return $"{app}/{key}";
+            return owner?.IndexOf('/') is int slash && slash > 0 ? $"{owner[..slash]}/{key}" : key;
+        }
+
+        foreach (var m in p.Modules)
+        {
+            var detail = m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => ConfigString(f.Config, "relation") == "detail");
+            var parent = TargetOf(detail, m.Code);
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields))
+            {
+                var tables = new List<JsonElement>();
+                if (ConfigObject(f.Config, "lookup") is { } own) tables.Add(own);
+                if (ConfigArray(f.Config, "defaultChain") is { } chain)
+                    foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
+                        if (ConfigObject(link, "lookup") is { } table) tables.Add(table);
+                foreach (var table in tables) Check($"{m.Code}.{f.Code}.lookup", m.Code, parent, f, table);
+            }
+        }
+
+        void Check(string at, string module, string? parent, TemplateField field, JsonElement lookup)
+        {
+            var source = ConfigString(lookup, "module");
+            if (source is null) return;
+            var external = source.IndexOf('/') is var slash && slash > 0;
+            if (external ? !scope.Declares(source[..slash]) : !modules.Contains(source))
+            {
+                errors.Add($"{at}: 查表模組「{source}」不存在或未啟用");
+                return;
+            }
+            // 本模組或 $parent 表頭的欄位；主檔定義未知時 Def 是 null
+            TemplateField? Own(string? name)
+            {
+                if (name is null) return null;
+                if (!name.StartsWith("$parent.", StringComparison.Ordinal)) return fields.GetValueOrDefault(Qualify(module, name));
+                return parent is null ? null : fields.GetValueOrDefault(Qualify(parent, name["$parent.".Length..]));
+            }
+            (bool Ok, TemplateField? Def) At(string? name)
+            {
+                var (ok, def, _) = targetField(name, source);
+                return (ok, def);
+            }
+            bool Same(TemplateField? left, TemplateField right) =>
+                left is null || left.Type == right.Type && (right.Type != FieldType.Reference || TargetOf(left, source) == TargetOf(right, module));
+            void BadMatch(string? name) => errors.Add($"{at}: 查表條件「{name}」的兩邊必須是同型別的欄位，參照要指向同一個模組");
+
+            foreach (var item in ConfigArray(lookup, "match")?.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.Object) ?? [])
+            {
+                var name = ConfigString(item, "field");
+                var (ok, def) = At(name);
+                var eq = ConfigString(item, "eq");
+                var matched = ok && eq switch
+                {
+                    null => true,
+                    LookupMatchItem.Self => def is null || TargetOf(def, source) == module,
+                    _ => Own(eq) is { } right && Same(def, right)
+                };
+                if (!matched) BadMatch(name);
+            }
+            if (ConfigObject(lookup, "date") is { } date)
+            {
+                var (ok, def) = At(ConfigString(date, "field"));
+                if (!ok || def is not null && def.Type != FieldType.Date || Own(ConfigString(date, "onOrBefore"))?.Type != FieldType.Date)
+                    BadMatch(ConfigString(date, "field"));
+            }
+            if (ConfigString(lookup, "activeField") is { } active && !At(active).Ok) BadMatch(active);
+            if (ConfigString(lookup, "value") is { } value)
+            {
+                var (ok, def) = At(value);
+                if (!ok || !Same(def, field)) errors.Add($"{at}: 查表取值欄位「{value}」的型別和本欄位不同");
+            }
+            var candidate = ConfigString(lookup, "candidates") is { } candidates ? At(candidates) : default;
+            if (ConfigObject(lookup, "baseline") is { } baseline && ConfigString(baseline, "field") is { } baseName)
+            {
+                var ok = ConfigString(baseline, "on") is not { } on || Own(on) is not null;
+                TemplateField? baseDef = null;
+                if (ConfigString(baseline, "ref") is { } refName)
+                {
+                    if (TargetOf(Own(refName), module) is not { } target) ok = false;
+                    else
+                    {
+                        var (found, def, _) = targetField(baseName, target);
+                        ok &= found;
+                        baseDef = def;
+                    }
+                }
+                else ok &= (baseDef = Own(baseName)) is not null;
+                if (ok && candidate.Def is { } c && baseDef is not null)
+                    ok = c.Type == baseDef.Type && (c.Type != FieldType.Reference || TargetOf(c, source) == TargetOf(baseDef, module));
+                if (!ok) errors.Add($"{at}: 查表基準「{baseName}」必須是本模組欄位或本模組參照欄位指向的欄位，且型別和候選相同");
+            }
+        }
+    }
+}

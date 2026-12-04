@@ -14,6 +14,9 @@ public static partial class FieldRules
         if (config.LockWhenReferenced is null && field.Config.LockWhenReferenced is { } kept) config = config with { LockWhenReferenced = kept };
         if (designer && !Equals(config.LockWhenReferenced, field.Config.LockWhenReferenced))
             return (config, InvalidRef("Config.LockWhenReferenced", MessageText.FieldPackageSettingLocked));
+        if (config.Lookup is null && field.Config.Lookup is { } lookup) config = config with { Lookup = lookup };
+        if (designer && !SameLookup(config.Lookup, field.Config.Lookup))
+            return (config, InvalidRef(LookupKey, MessageText.FieldPackageSettingLocked));
         return (config, null);
     }
 }

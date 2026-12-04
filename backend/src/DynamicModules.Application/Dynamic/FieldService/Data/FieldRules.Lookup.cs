@@ -1,0 +1,93 @@
+using System.Globalization;
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.FieldService.Data;
+
+/// <summary>查表（Config.Lookup 與帶值鏈的查表項）的定義規則（s2g1 C-01）。</summary>
+public static partial class FieldRules
+{
+    public const string LookupKey = "Config.Lookup";
+
+    /// <summary>
+    /// 查表模組存在且沒有停用（樣板實例化時可能還是草稿）；條件兩邊同型別、參照指向同一模組；取值欄位和本欄同型別。
+    /// <paramref name="module"/> 是本模組，$parent 的來源在它的表頭模組找。
+    /// </summary>
+    public static async Task<ServiceResult?> CheckLookupAsync(
+        Module module, Field field, FieldConfig config, LookupConfig lookup, IModuleRepository modules, LocaleContext lc, CancellationToken ct)
+    {
+        if (await modules.GetByIdAsync(lookup.ModuleId, includeChildren: true, ct) is not { Status: not ModuleStatus.Inactive } source)
+            return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupModuleInvalid, Number(lookup.ModuleId)));
+        if (lookup.ValueFieldId is null && lookup.CandidateFieldId is null) return InvalidRef(LookupKey, MessageText.FieldLookupNeedsTarget);
+        if (lookup.Except && (lookup.CandidateFieldId is null || lookup.Baseline is not null || lookup.ValueFieldId is not null))
+            return InvalidRef(LookupKey, MessageText.FieldLookupExceptInvalid);
+
+        Module? parent = null;
+        var needsParent = lookup.Match.Any(m => m.EqParent) || lookup.Date is { Parent: true };
+        if (needsParent && (parent = await ParentOfAsync(module, modules, ct)) is null)
+            return InvalidRef(LookupKey, MessageText.FieldDefaultChainParentNotDetail);
+
+        foreach (var match in lookup.Match)
+        {
+            var left = Active(source, match.FieldId);
+            var right = match.EqFieldId is { } eq ? Active(match.EqParent ? parent! : module, eq) : null;
+            var ok = left is not null && match switch
+            {
+                { EqSpecial: LookupMatchItem.Self } => left is { Type: FieldType.Reference } && left.Config.RefTarget?.Key == module.Key,
+                { EqFieldId: not null } => right is not null && SameShape(left, right.Type, right.Config),
+                _ => match.Const is not null
+            };
+            if (!ok) return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, left?.LabelI18n.Resolve(lc) ?? Number(match.FieldId)));
+        }
+        if (lookup.Date is { } date
+            && (Active(source, date.FieldId) is not { Type: FieldType.Date }
+                || Active(date.Parent ? parent! : module, date.OnOrBeforeFieldId) is not { Type: FieldType.Date }))
+            return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, Number(date.FieldId)));
+        if (lookup.ActiveFieldId is { } active && Active(source, active) is null)
+            return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, Number(active)));
+        if (lookup.ValueFieldId is { } valueId)
+        {
+            if (Active(source, valueId) is not { } value || !SameShape(value, field.Type, config))
+                return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupValueTypeMismatch,
+                    Active(source, valueId)?.LabelI18n.Resolve(lc) ?? Number(valueId)));
+        }
+        if (lookup.Baseline is { } baseline && !await BaselineValidAsync(module, field, config, source, lookup, baseline, modules, ct))
+            return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupBaselineInvalid, Number(baseline.FieldId)));
+        return null;
+    }
+
+    private static async Task<bool> BaselineValidAsync(
+        Module module, Field field, FieldConfig config, Module source, LookupConfig lookup, LookupBaseline baseline,
+        IModuleRepository modules, CancellationToken ct)
+    {
+        var holder = module;
+        if (baseline.RefFieldId is { } refId)
+        {
+            if (Active(module, refId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } target }
+                || await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is not { } referenced) return false;
+            holder = referenced;
+        }
+        if (Active(holder, baseline.FieldId) is not { } baseField) return false;
+        if (baseline.OnFieldId is { } on && Active(module, on) is null) return false;
+        // 候選模式：基準要能當候選，型別和候選欄位相同
+        return lookup.CandidateFieldId is not { } candidateId
+            || Active(source, candidateId) is { } candidate && SameShape(candidate, baseField.Type, baseField.Config);
+    }
+
+    private static Field? Active(Module module, long fieldId) =>
+        module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active);
+
+    private static bool SameShape(Field source, FieldType type, FieldConfig config) =>
+        source.Type == type && (type != FieldType.Reference || source.Config.RefTarget?.Key == config.RefTarget?.Key);
+
+    private static string Number(long id) => id.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>定義值比較（record 內含清單與 JsonElement，不能用 Equals）。</summary>
+    public static bool SameLookup(LookupConfig? a, LookupConfig? b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
+
+    public static bool SameDefaultChain(List<DefaultChainLink>? a, List<DefaultChainLink>? b) =>
+        JsonSerializer.Serialize(a ?? []) == JsonSerializer.Serialize(b ?? []);
+}

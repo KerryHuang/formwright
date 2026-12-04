@@ -18,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 public class RecordCreator(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     ICurrentUser user, ISystemIdentity system, IBusinessTime time, ReferenceValidator refs, ReferenceFill fill, WorkflowEnforcer workflow, RollupRecalc rollups, RecordHistoryWriter history,
-    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill)
+    FieldLocks locks, Common.RequestLocale locale, Common.Localization.IMessageCatalog messages, LinePickStep linePick, DefaultChainFill chainFill, LookupFill lookupFill)
 {
     /// <param name="rollupValues">這次存檔在記憶體算好的彙總值（明細彙總）；沒給的一般參照彙總取空集合的值（第 6 階段 R13）。</param>
     /// <param name="copiedAsIs">照原分錄鏡像過來的欄位鍵（沖銷）：不重驗上層過濾。</param>
@@ -49,6 +49,8 @@ public class RecordCreator(
             RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct));
         systemKeys.UnionWith(picked.SystemKeys);
         if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
+        systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys),
+            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct));
         WorkflowEnforcer.SeedInitial(module, filled, systemKeys);
         var result = RecordValueProcessor.Process(
             module, filled, null, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, allRollups, systemKeys: systemKeys, requiredMissing: requiredMissing);
@@ -57,6 +59,9 @@ public class RecordCreator(
         CopiedHidden.MaskErrors(result.errors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         return result;
     }
+
+    private static HashSet<string> SystemKeysOfRequest(IReadOnlySet<string>? extra, IEnumerable<string> derived) =>
+        [.. extra ?? new HashSet<string>(), .. derived];
 
     /// <summary>取自動編號、建記錄與索引、寫歷程 Create；擁有者是目前使用者。不 commit。</summary>
     public async Task<Record> InsertAsync(

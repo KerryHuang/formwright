@@ -16,7 +16,16 @@ internal static class AppTestPackagesLookup
 {
     public const string MasterId = "test-lk", DocId = "test-lk-doc", Conversion = "lk-doc-to-out", PostEvent = "lk-doc-post";
     public const string Measure = "master-lk-measure", Thing = "master-lk-thing", ThingAlt = "master-lk-thing-alt";
-    public const string Doc = "lk-doc", Line = "lk-line", Log = "lk-log", Out = "lk-out", OutLine = "lk-out-line";
+    public const string Doc = "lk-doc", Line = "lk-line", Log = "lk-log", Out = "lk-out", OutLine = "lk-out-line", Rate = "lk-rate";
+
+    /// <summary>換算率的查表：依品項與單位查 thing-alt，品項的基準單位固定是 1。</summary>
+    private static string FactorLookup => $$"""
+        { "scale": 6, "lookup": { "module": "{{MasterId}}/thing-alt",
+            "match": [ { "field": "{{MasterId}}/thing-alt.thing", "eq": "thing" }, { "field": "{{MasterId}}/thing-alt.measure", "eq": "measure" },
+                       { "field": "{{MasterId}}/thing-alt.active", "const": true } ],
+            "value": "{{MasterId}}/thing-alt.factor",
+            "baseline": { "ref": "thing", "field": "{{MasterId}}/thing.baseMeasure", "value": 1, "on": "measure" } } }
+        """;
 
     private static string Field(string code, string type, string config = "{}", string? options = null) =>
         $$"""{ "code": "{{code}}", "type": "{{type}}", "label": { "zh-TW": "{{code}}" }, "config": {{config}}{{(options is null ? "" : $", \"options\": {options}")}} }""";
@@ -82,7 +91,7 @@ internal static class AppTestPackagesLookup
             Field("thing", "reference", Ref("thing", MasterId,
                 $$""", "fill": { "mode": "default", "map": [ { "from": "{{MasterId}}/thing.price", "to": "price" } ] }""")),
             Field("measure", "reference", M("measure")),
-            Field("factor", "decimal", """{ "scale": 6, "readOnly": true }"""),
+            Field("factor", "decimal", FactorLookup.Replace("\"scale\": 6,", "\"scale\": 6, \"readOnly\": true,")),
             Field("qty", "decimal", """{ "scale": 3 }"""),
             Field("baseQty", "formula", """{ "formula": "ROUND({qty} * {factor}, 3)", "resultType": "number", "scale": 3 }"""),
             Field("price", "currency", """{ "scale": 0 }"""),
@@ -91,7 +100,14 @@ internal static class AppTestPackagesLookup
             Field("thing", "reference", M("thing")),
             Field("measure", "reference", M("measure")),
             Field("qty", "decimal", """{ "scale": 3 }"""),
-            Field("docNo", "text")));
+            Field("docNo", "text"),
+            Field("docDate", "date"),
+            Field("factor", "decimal", FactorLookup)));
+        var rate = Module("rate", Rate, "note", string.Join(", ",
+            Field("thing", "reference", M("thing")),
+            Field("from", "date"),
+            Field("factor", "decimal", """{ "scale": 6 }"""),
+            Field("note", "text")));
         var outDoc = Module("out", Out, "no", string.Join(", ",
             Field("no", "text"),
             Field("fromDoc", "reference", Ref("doc", extra: """, "readOnly": true""")),
@@ -99,8 +115,9 @@ internal static class AppTestPackagesLookup
         var outLine = Module("out-line", OutLine, "note", string.Join(", ",
             Field("out", "reference", Ref("out", extra: """, "relation": "detail" """)),
             Field("sourceLine", "reference", Ref("line", extra: """, "readOnly": true, "relation": "lineTrace" """)),
+            Field("thing", "reference", M("thing")),
             Field("measure", "reference", M("measure")),
-            Field("factor", "decimal", """{ "scale": 6 }"""),
+            Field("factor", "decimal", FactorLookup),
             Field("qty", "decimal", """{ "scale": 3 }"""),
             Field("note", "text")));
         return $$"""
@@ -109,7 +126,7 @@ internal static class AppTestPackagesLookup
           "manifest": { "id": "{{DocId}}", "version": "{{version}}", "name": { "zh-TW": "查表單據（測試）" },
             "requires": { "apps": [], "entities": [], "masters": [ { "id": "{{MasterId}}", "modules": ["measure", "thing", "thing-alt"] } ] } },
           "groups": [],
-          "modules": [ {{doc}}, {{line}}, {{log}}, {{outDoc}}, {{outLine}} ],
+          "modules": [ {{doc}}, {{line}}, {{log}}, {{outDoc}}, {{outLine}}, {{rate}} ],
           "workflows": [
             { "module": "doc", "statusField": "status", "initial": "draft",
               "states": [ { "option": "draft" }, { "option": "posted" }, { "option": "cancelled", "readOnly": true, "cancelled": true } ],
@@ -121,14 +138,15 @@ internal static class AppTestPackagesLookup
                 { "to": "log.thing", "from": { "side": "line", "field": "line.thing" } },
                 { "to": "log.measure", "from": { "side": "line", "field": "line.measure" } },
                 { "to": "log.qty", "from": { "side": "line", "field": "line.qty" } },
-                { "to": "log.docNo", "from": { "side": "header", "field": "doc.no" } } ] } ] } ],
+                { "to": "log.docNo", "from": { "side": "header", "field": "doc.no" } },
+                { "to": "log.factor", "from": { "side": "line", "field": "line.qty" } } ] } ] } ],
           "conversions": [
             { "code": "{{Conversion}}", "name": { "zh-TW": "單據轉出單" }, "active": true,
               "source": "doc", "target": "out", "sourceStates": ["posted"],
               "header": { "sourceField": "out.fromDoc", "copy": [ { "from": "doc.no", "to": "out.no" } ] },
               "lines": { "sourceModule": "line", "targetModule": "out-line", "sourceLineField": "out-line.sourceLine",
                          "quantity": { "from": "line.qty", "to": "out-line.qty" },
-                         "copy": [ { "from": "line.measure", "to": "out-line.measure" }, { "from": "line.factor", "to": "out-line.factor" } ] } } ]
+                         "copy": [ { "from": "line.thing", "to": "out-line.thing" }, { "from": "line.measure", "to": "out-line.measure" }, { "from": "line.factor", "to": "out-line.factor" } ] } } ]
         }
         """;
     }

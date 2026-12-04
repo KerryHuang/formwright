@@ -91,7 +91,9 @@ public class UpdateFieldHandler(
         // 容許比例與帶值鏈有變才驗，既有定義不因後來被引用欄位的變化突然存不了
         if (config.ToleranceFieldId != field.Config.ToleranceFieldId && FieldRules.CheckToleranceField(module, field.Id, config) is { } badTolerance)
             return badTolerance;
-        if (!(config.DefaultChain ?? []).SequenceEqual(field.Config.DefaultChain ?? [])
+        if (config.Lookup is { } lookup && !FieldRules.SameLookup(lookup, field.Config.Lookup)
+            && await FieldRules.CheckLookupAsync(module, field, config, lookup, modules, requestLocale.Current, ct) is { } badLookup) return badLookup;
+        if (!FieldRules.SameDefaultChain(config.DefaultChain, field.Config.DefaultChain)
             && await FieldRules.CheckDefaultChainAsync(module, field, config, modules, requestLocale.Current, ct) is { } badChain) return badChain;
 
         if (field.Type == FieldType.Reference)

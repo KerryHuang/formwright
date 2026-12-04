@@ -1,0 +1,125 @@
+using System.Globalization;
+using System.Text.Json;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Lookups;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.References;
+
+/// <summary>
+/// 查表的讀取（s2g1 C-01）。本模組與表頭的值以 Field.Key 為鍵。一般情形照操作者對查表模組的讀取權、資料範圍與欄位可見度
+/// （看不到當成沒查到）；AsSystem 時只讀需要的那一個值，不看權限。
+/// </summary>
+public class LookupReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
+{
+    private readonly Dictionary<long, Module?> _modules = new();
+
+    public static string KeyOfField(long fieldId) => $"f_{fieldId.ToString(CultureInfo.InvariantCulture)}";
+
+    public async Task<JsonElement?> ValueAsync(
+        Module module, Field field, LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row,
+        IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, CancellationToken ct)
+    {
+        if (lookup.ValueFieldId is not { } valueId) return null;
+        // 沒有查表條件的列（任一來源空白）：取基準值（計畫 P-05）
+        if (Conditions(lookup, row, header, selfId) is not { } conditions) return lookup.Baseline?.Value;
+        if (lookup.Baseline is { Value: { } baseValue, OnFieldId: { } on }
+            && LookupMatch.KeyOf(row.GetValueOrDefault(KeyOfField(on))) is { } chosen
+            && chosen == LookupMatch.KeyOf(await BaselineValueAsync(lookup, row, ct)))
+            return baseValue;
+
+        DateOnly? onOrBefore = null;
+        if (lookup.Date is { } date)
+        {
+            onOrBefore = DateOf((date.Parent ? header : row)?.GetValueOrDefault(KeyOfField(date.OnOrBeforeFieldId)));
+            if (onOrBefore is null) return null;
+        }
+        if (await ModuleAsync(lookup.ModuleId, ct) is not { } source) return null;
+        var perms = lookup.AsSystem ? null : await ReadPermissionsAsync(source, ct);
+        if (!lookup.AsSystem && (perms is null || Find(source, valueId) is not { } visible || !perms.CanSee(visible))) return null;
+
+        var rows = (await RowsAsync(source, conditions, ct))
+            .Where(r => perms is null || RecordReadGate.InScope(perms, r.Record.OwnerUserId))
+            .Select(r => new LookupRow(r.Record.Id,
+                lookup.Date is { } d ? DateOf(r.Values.GetValueOrDefault(KeyOfField(d.FieldId))) : null,
+                r.Record.ModifiedTime ?? r.Record.CreatedTime, r.Values.GetValueOrDefault(KeyOfField(valueId))))
+            .ToList();
+        return LookupMatch.Pick(rows, onOrBefore).Row?.Value;
+    }
+
+    /// <summary>查表列欄位 Id → 要等於的值；任一本模組（表頭、本筆）來源空白回 null。</summary>
+    public static List<(long FieldId, string Value)>? Conditions(
+        LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header, long? selfId)
+    {
+        var conditions = new List<(long, string)>();
+        foreach (var match in lookup.Match)
+        {
+            var value = match switch
+            {
+                { EqSpecial: LookupMatchItem.Self } => selfId?.ToString(CultureInfo.InvariantCulture),
+                { EqFieldId: { } eq } => LookupMatch.KeyOf((match.EqParent ? header : row)?.GetValueOrDefault(KeyOfField(eq))),
+                _ => LookupMatch.KeyOf(match.Const)
+            };
+            if (value is null) return null;
+            conditions.Add((match.FieldId, value));
+        }
+        return conditions;
+    }
+
+    /// <summary>基準值：有 RefFieldId 時讀它指向的記錄，否則是本模組欄位這次的值。</summary>
+    public async Task<JsonElement?> BaselineValueAsync(LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct)
+    {
+        if (lookup.Baseline is not { } baseline) return null;
+        if (baseline.RefFieldId is not { } refId) return row.GetValueOrDefault(KeyOfField(baseline.FieldId));
+        if (!long.TryParse(LookupMatch.KeyOf(row.GetValueOrDefault(KeyOfField(refId))), NumberStyles.None, CultureInfo.InvariantCulture, out var recordId))
+            return null;
+        var record = await records.GetAsync(recordId, ct);
+        if (record is null || record.DeleteFlag || await ModuleAsync(record.ModuleId, ct) is not { } target
+            || Find(target, baseline.FieldId) is not { } field) return null;
+        if (!lookup.AsSystem
+            && (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field) || !RecordReadGate.InScope(perms, record.OwnerUserId)))
+            return null;
+        return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(field.Key);
+    }
+
+    public async Task<Module?> ModuleAsync(long moduleId, CancellationToken ct)
+    {
+        if (!_modules.TryGetValue(moduleId, out var module))
+            _modules[moduleId] = module = await modules.GetByIdAsync(moduleId, includeChildren: true, ct);
+        return module;
+    }
+
+    /// <summary>符合全部條件的未刪除列。資料庫端只用參照欄位預篩（布林等型別在 JSON 裡的文字形式依資料庫不同），其餘在記憶體比。</summary>
+    public async Task<List<(Record Record, Dictionary<string, JsonElement?> Values)>> RowsAsync(
+        Module source, IReadOnlyList<(long FieldId, string Value)> conditions, CancellationToken ct)
+    {
+        var filters = conditions.Where(c => Find(source, c.FieldId) is { Type: FieldType.Reference })
+            .Select(c => new FieldValueIn(KeyOfField(c.FieldId), [c.Value])).ToList();
+        return (await records.ListWhereValuesInAsync(source.Id, filters, null, ct))
+            .Select(r => (Record: r, Values: RecordValueProcessor.Parse(r.ValuesJson)))
+            .Where(r => conditions.All(c => LookupMatch.KeyOf(r.Values.GetValueOrDefault(KeyOfField(c.FieldId))) == c.Value))
+            .ToList();
+    }
+
+    /// <summary>明細模組的權限來自表頭模組。</summary>
+    public async Task<EffectivePermissions?> ReadPermissionsAsync(Module source, CancellationToken ct)
+    {
+        var parentKey = ModuleRelations.DetailFieldOf(source)?.Config.RefTarget?.Key;
+        var access = parentKey is not null && await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is { } parent
+            ? await guard.AuthorizeDetailAsync(parent, source, PermissionAction.Read, ct)
+            : await guard.AuthorizeAsync(source, PermissionAction.Read, ct);
+        return access.Permissions;
+    }
+
+    private static Field? Find(Module module, long fieldId) =>
+        module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active);
+
+    private static DateOnly? DateOf(JsonElement? v) =>
+        LookupMatch.KeyOf(v) is { } text && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date : null;
+}

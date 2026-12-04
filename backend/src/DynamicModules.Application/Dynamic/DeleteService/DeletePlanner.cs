@@ -364,7 +364,8 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             blockers.Add(FieldBlocker(DeleteBlockerKind.ParentFilter, owner, f));
         if (f.Config.ToleranceFieldId is { } t && targetIds.Contains(t))
             blockers.Add(FieldBlocker(DeleteBlockerKind.ToleranceField, owner, f));
-        if (f.Config.DefaultChain?.Any(l => targetIds.Contains(l.RefFieldId) || targetIds.Contains(l.FieldId)) == true)
+        if (f.Config.DefaultChain?.Any(l => (l.Lookup?.FieldIds() ?? [l.RefFieldId, l.FieldId]).Any(targetIds.Contains)) == true
+            || f.Config.Lookup?.FieldIds().Any(targetIds.Contains) == true)
             blockers.Add(FieldBlocker(DeleteBlockerKind.DefaultChain, owner, f));
     }
 

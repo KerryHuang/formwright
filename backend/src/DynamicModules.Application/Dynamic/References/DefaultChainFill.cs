@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 使用者在同一個請求把本欄位改成別的值（和保存值不同）就不覆蓋。來源依使用者對來源模組的有效權限與讀取範圍讀，看不到當成空值。
 /// 在 <see cref="ReferenceFill"/> 之後、RecordValueProcessor.Process 之前呼叫。
 /// </summary>
-public class DefaultChainFill(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
+public class DefaultChainFill(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups)
 {
     /// <param name="parentValues">明細列的表頭值（這次存檔後）；表頭模組或不需要時 null。</param>
     /// <param name="changedParentRefIds">這次請求改了值的表頭參照欄位 Id。</param>
@@ -30,7 +30,8 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
         foreach (var field in fields.Where(f => f.Config.DefaultChain is { Count: > 0 }))
         {
             var chain = field.Config.DefaultChain!;
-            if (previous is not null && !chain.Any(l => l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId)))
+            if (previous is not null && !chain.Any(l => l.Lookup is { } t ? t.OwnFieldIds().Any(OwnValueChanged)
+                    : l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId)))
                 continue;
             // 使用者在同一個請求手改了本欄位：不覆蓋（ReferenceFill 的 untouched 判斷）
             if (userCanWrite(field) && input.TryGetValue(field.Key, out var typed) && !DefaultChain.IsEmpty(typed)
@@ -39,11 +40,24 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
 
             var candidates = new List<JsonElement?>();
             foreach (var link in chain)
-                candidates.Add(await SourceValueAsync(link, RefIdOf(link)));
+                candidates.Add(link.Lookup is { } table
+                    ? await lookups.ValueAsync(module, field, table, MergedRow(), parentValues, null, ct)
+                    : await SourceValueAsync(link, RefIdOf(link)));
             input[field.Key] = DefaultChain.Resolve(candidates);
             systemKeys.Add(field.Key);
         }
         return systemKeys;
+
+        bool OwnValueChanged(long fieldId) =>
+            input.TryGetValue(LookupReader.KeyOfField(fieldId), out var after)
+            && Domain.Lookups.LookupMatch.KeyOf(after) != Domain.Lookups.LookupMatch.KeyOf(previous?.GetValueOrDefault(LookupReader.KeyOfField(fieldId)));
+
+        Dictionary<string, JsonElement?> MergedRow()
+        {
+            var row = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
+            foreach (var (key, value) in input) row[key] = value;
+            return row;
+        }
 
         bool OwnRefChanged(long refFieldId)
         {

@@ -79,7 +79,11 @@ public sealed partial class TemplateGraph
                     {
                         if (ConfigString(link, "ref") is { } chainRef && !chainRef.StartsWith("$parent.", StringComparison.Ordinal)) Add(Qualify(module.Code, chainRef));
                         if (ConfigString(link, "field") is { } chainField) Add(chainField);
+                        if (ConfigObject(link, "lookup") is { } chainTable)
+                            foreach (var linked in LookupReferences(module.Code, chainTable)) Add(linked);
                     }
+                if (ConfigObject(field.Config, "lookup") is { } table)
+                    foreach (var referenced in LookupReferences(module.Code, table).Where(n => n != Qualify(module.Code, field.Code))) Add(referenced);
                 if (ConfigObject(field.Config, "parentFilter") is { } filter)
                 {
                     if (ConfigString(filter, "sourceField") is { } filterSource) Add(filterSource);
@@ -118,6 +122,23 @@ public sealed partial class TemplateGraph
         return (order, order.Count != computed.Count);
 
         List<string> DependsOnOf(string name) => dependsOn.GetValueOrDefault(name) ?? [];
+    }
+
+    /// <summary>查表設定引用到的欄位限定名；$parent 的表頭欄位由明細的 detail 參照帶著，不列。</summary>
+    private static IEnumerable<string> LookupReferences(string module, System.Text.Json.JsonElement lookup)
+    {
+        string? Own(string? code) => code is null || code.StartsWith('$') ? null : Qualify(module, code);
+        var names = new List<string?> { ConfigString(lookup, "value"), ConfigString(lookup, "candidates"), ConfigString(lookup, "activeField") };
+        if (ConfigArray(lookup, "match") is { } match)
+            foreach (var item in match.EnumerateArray().Where(i => i.ValueKind == System.Text.Json.JsonValueKind.Object))
+                names.AddRange([ConfigString(item, "field"), Own(ConfigString(item, "eq"))]);
+        if (ConfigObject(lookup, "date") is { } date) names.AddRange([ConfigString(date, "field"), Own(ConfigString(date, "onOrBefore"))]);
+        if (ConfigObject(lookup, "baseline") is { } baseline)
+        {
+            var refCode = ConfigString(baseline, "ref");
+            names.AddRange([Own(refCode), refCode is null ? Own(ConfigString(baseline, "field")) : ConfigString(baseline, "field"), Own(ConfigString(baseline, "on"))]);
+        }
+        return names.OfType<string>();
     }
 
     internal static string Qualify(string? module, string? field) => $"{module}.{field}";

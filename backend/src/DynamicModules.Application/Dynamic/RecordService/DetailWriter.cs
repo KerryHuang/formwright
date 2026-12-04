@@ -48,7 +48,7 @@ public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
-    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill)
+    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -108,6 +108,13 @@ public class DetailWriter(
                         RefKey(headerBefore.GetValueOrDefault($"f_{id}")) != RefKey(headerAfter.GetValueOrDefault($"f_{id}"))));
                 }
             }
+
+            // 查表條件引用表頭（$parent）：求值要用表頭這次的值；表頭改了不回頭重算既有列（快照）
+            if (chainHeader is null && headerValues is not null && child.Blocks.SelectMany(b => b.Fields)
+                    .Where(f => f.Status == FieldStatus.Active)
+                    .SelectMany(f => (f.Config.DefaultChain ?? []).Select(l => l.Lookup).Append(f.Config.Lookup))
+                    .Any(l => l is not null && (l.Match.Any(m => m.EqParent) || l.Date is { Parent: true })))
+                chainHeader = await HeaderOnceAsync();
 
             var rows = details?.GetValueOrDefault(child.Key) ?? [];
             if (changedParentRefs.Count > 0)
@@ -221,6 +228,9 @@ public class DetailWriter(
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
         systemKeys.UnionWith(picked.SystemKeys);
         if (row.SystemKeys is not null) systemKeys.UnionWith(row.SystemKeys);
+        systemKeys.UnionWith(await lookupFill.ApplyAsync(set.Child, input, previous, chainHeader, record?.Id,
+            new HashSet<string>([.. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]),
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
         var (values, rowErrors) = RecordValueProcessor.Process(
             set.Child, input, previous, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
             parentValues: parentValues, systemKeys: systemKeys,

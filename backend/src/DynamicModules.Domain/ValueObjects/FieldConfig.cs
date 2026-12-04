@@ -75,10 +75,55 @@ public record FieldConfig
 
     /// <summary>記錄被引用後本欄位不能改（s2g1 C-04）；只能由積木包宣告。</summary>
     public LockWhenReferencedConfig? LockWhenReferenced { get; init; }
+
+    /// <summary>查表（s2g1 C-01）：從另一個模組的列取值或限定候選；只能由積木包宣告。</summary>
+    public LookupConfig? Lookup { get; init; }
 }
 
 /// <summary>帶值鏈的一層：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位；FieldId 是參照目標模組的欄位。</summary>
-public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId);
+public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null);
+
+/// <summary>
+/// 查表設定（欄位 Id 版）。Match：查表列要符合的條件；Date：取日期不晚於指定欄位的最新一列；ValueFieldId：取值欄位；
+/// CandidateFieldId：候選欄位；Baseline：基準值或固定候選；ActiveFieldId：目標模組的啟用欄位；Except：候選改成「扣掉符合列的值」；
+/// AsSystem：取值不看操作者的讀取權。
+/// </summary>
+public record LookupConfig(
+    long ModuleId, List<LookupMatchItem> Match, LookupDate? Date, long? ValueFieldId, long? CandidateFieldId, LookupBaseline? Baseline,
+    long? ActiveFieldId, bool Except, bool AsSystem)
+{
+    /// <summary>本模組（不含表頭）被這個查表引用的欄位：這些值變了就要重新求值或重驗。</summary>
+    public IEnumerable<long> OwnFieldIds()
+    {
+        foreach (var m in Match)
+            if (m is { EqFieldId: { } eq, EqParent: false }) yield return eq;
+        if (Date is { Parent: false } date) yield return date.OnOrBeforeFieldId;
+        if (Baseline is { } b)
+        {
+            yield return b.RefFieldId ?? b.FieldId;
+            if (b.OnFieldId is { } on) yield return on;
+        }
+    }
+
+    /// <summary>定義上引用到的所有欄位（停用、刪除守衛用）。</summary>
+    public IEnumerable<long> FieldIds() =>
+        OwnFieldIds()
+            .Concat(Match.Select(m => m.FieldId)).Concat(Match.Where(m => m is { EqFieldId: not null, EqParent: true }).Select(m => m.EqFieldId!.Value))
+            .Concat(Date is { } d ? [d.FieldId, d.OnOrBeforeFieldId] : [])
+            .Concat(new[] { ValueFieldId, CandidateFieldId, ActiveFieldId, Baseline?.FieldId }.OfType<long>())
+            .Distinct();
+}
+
+/// <summary>FieldId：查表模組的欄位；右邊三擇一：本模組（EqParent 時是表頭）欄位、<c>$self</c>（本筆 Id）、常數。</summary>
+public record LookupMatchItem(long FieldId, long? EqFieldId, string? EqSpecial, bool EqParent, JsonElement? Const)
+{
+    public const string Self = "$self";
+}
+
+public record LookupDate(long FieldId, long OnOrBeforeFieldId, bool Parent);
+
+/// <summary>RefFieldId 有值時 FieldId 是它指向模組的欄位，否則 FieldId 是本模組欄位；Value、OnFieldId 只給取值模式。</summary>
+public record LookupBaseline(long? RefFieldId, long FieldId, JsonElement? Value, long? OnFieldId);
 
 /// <summary>
 /// 可手選的明細追溯。HeaderGuard：追溯列表頭模組的下拉欄位與允許選項；Where：追溯列條件（同轉換明細條件，判斷不到當不符合）；

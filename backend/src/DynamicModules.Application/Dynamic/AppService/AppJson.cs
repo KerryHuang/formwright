@@ -140,7 +140,7 @@ public static class AppJson
         return errors;
     }
 
-    private static readonly string[] Format19ConfigKeys = ["lockWhenReferenced"];
+    private static readonly string[] Format19ConfigKeys = ["lockWhenReferenced", "lookup"];
 
     /// <summary>套件裡所有欄位設定：模組欄位、主檔貢獻欄位、整合欄位；At 是錯誤訊息用的「模組.欄位」。</summary>
     private static IEnumerable<(string At, JsonObject Config)> FieldConfigs(JsonObject obj)
@@ -164,8 +164,12 @@ public static class AppJson
         if (isMaster && obj["checks"] is JsonArray { Count: > 0 }) errors.Add(Need("checks", "checks"));
         if (obj.ContainsKey("seedRecords")) errors.Add(Need("seedRecords", "seedRecords"));
         foreach (var (at, config) in FieldConfigs(obj))
+        {
             foreach (var key in Format19ConfigKeys.Where(config.ContainsKey))
                 errors.Add(Need(at, $"config.{key}"));
+            if (config["defaultChain"] is JsonArray chain && chain.OfType<JsonObject>().Any(l => l.ContainsKey("lookup")))
+                errors.Add(Need(at, "config.defaultChain[].lookup"));
+        }
         return errors;
     }
 

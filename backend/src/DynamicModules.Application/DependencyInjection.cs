@@ -80,6 +80,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.References.ReferenceResolver>();
         services.AddScoped<Dynamic.References.ReferenceFill>();
         services.AddScoped<Dynamic.References.DefaultChainFill>();
+        services.AddScoped<Dynamic.References.LookupReader>();
+        services.AddScoped<Dynamic.References.LookupFill>();
         services.AddScoped<Dynamic.References.LinePickSelector>();
         services.AddScoped<Dynamic.References.LinePickStep>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowEnforcer>();
