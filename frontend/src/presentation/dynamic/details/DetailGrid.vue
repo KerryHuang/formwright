@@ -52,12 +52,21 @@ const hiddenCell = (f: SchemaField, r: DetailRowState) => stateOf(r).hidden.has(
 const manualCell = (f: SchemaField, r: DetailRowState, state: RuleState) =>
   !!r.manualTraceFields?.includes(f.key) && !state.readOnlyAll && !state.readOnly.has(f.id);
 
+/** 帶值鏈裡有查表項的欄位只能由伺服器求值（走列試算）；其餘的鏈在前端預覽。 */
+const hasLookupLink = (f: SchemaField) => !!f.config.defaultChain?.some((l) => l.lookup);
+/** 查表鏈項引用的本列欄位。 */
+const lookupChainKeys = computed(() => fields.value.flatMap((f) => (f.config.defaultChain ?? []).flatMap(({ lookup }) => (!lookup ? [] : [
+  ...lookup.match.filter((m) => !m.eqParent).map((m) => m.eqFieldId),
+  lookup.date && !lookup.date.parent ? lookup.date.onOrBeforeFieldId : null,
+  lookup.baseline ? lookup.baseline.refFieldId ?? lookup.baseline.fieldId : null,
+  lookup.baseline?.onFieldId,
+]))).filter((id): id is number => !!id).map((id) => `f_${id}`));
 /** 查表帶值、候選條件或小數位會用到的欄位改了就試算：參照（品項、單位）與數量、單價這些依列而定的欄位。 */
 const previewTriggers = computed(() => {
-  if (!fields.value.some((f) => f.config.scaleFrom || f.config.lookup || f.config.perUnitOfFieldId)) return new Set<string>();
-  return new Set(fields.value
-    .filter((f) => f.type === 'reference' || f.config.scaleFrom || f.config.perUnitOfFieldId)
-    .map((f) => f.key));
+  const keys = new Set(lookupChainKeys.value);
+  if (!fields.value.some((f) => f.config.scaleFrom || f.config.lookup || f.config.perUnitOfFieldId)) return keys;
+  for (const f of fields.value) if (f.type === 'reference' || f.config.scaleFrom || f.config.perUnitOfFieldId) keys.add(f.key);
+  return keys;
 });
 const { preview, scales } = useRowPreview(
   computed(() => props.detail.moduleKey), computed(() => props.headerValues ?? {}),
@@ -172,7 +181,7 @@ function setCell(r: DetailRowState, key: string, value: unknown) {
   if (f && chainFields.value.some((c) => c.config.defaultChain!.some((l) => !l.parent && l.refFieldId === f.id))) void chainRow(r.uid);
 }
 
-const chainFields = computed(() => fields.value.filter((f) => f.config.defaultChain?.length));
+const chainFields = computed(() => fields.value.filter((f) => f.config.defaultChain?.length && !hasLookupLink(f)));
 /**
  * 帶值鏈預覽（s2f §8.1）：新增列、本列鏈上的參照改了時，依序讀來源記錄取第一個有值的帶入；$parent 從表頭目前值取。
  * 讀不到的來源（沒權限、已刪）當空值；存檔時由伺服器重算。
@@ -233,6 +242,7 @@ function addRow() {
   const row = newRowState(props.detail, props.headerValues, props.headerFields);
   emit('update:modelValue', [...props.modelValue, row]);
   if (chainFields.value.length) void chainRow(row.uid);
+  if (fields.value.some(hasLookupLink)) void previewLater(row.uid);
 }
 const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === undefined
   ? props.modelValue.filter((x) => x.uid !== r.uid)

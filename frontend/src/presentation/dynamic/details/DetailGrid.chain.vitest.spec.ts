@@ -12,7 +12,7 @@ import { buildDetailPayload, type DetailRowState } from './detail-rows';
 import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 import DetailGrid from './DetailGrid.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn() } }));
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn(), previewRow: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
 // 明細：品項（參照 f_1）、超交容許 %（f_3，帶值鏈：表頭客戶 f_50 → 客戶的 f_60，再品項 f_1 → 品項的 f_70）
@@ -148,5 +148,23 @@ describe('DetailGrid 帶值鏈（s2f §8.1）', () => {
     await flushPromises();
     expect(w.text()).not.toContain('依轉換設定');
     expect(w.find('.tolerance-fallback').exists()).toBe(false);
+  });
+
+  it('鏈項是查表（lookup）時走伺服器試算，不把欄位寫成空的', async () => {
+    const looked: SchemaField = {
+      ...pct(),
+      config: {
+        ...base, required: true,
+        defaultChain: [{ refFieldId: 0, parent: false, fieldId: 0, lookup: { moduleId: 8, match: [{ fieldId: 81, eqFieldId: 1, eqParent: false }] } }],
+      },
+    };
+    api.previewRow.mockResolvedValue({ patch: { f_3: 12 }, scales: {}, references: {} });
+    const w = mountGrid([{ uid: 'u1', values: { f_1: null, f_3: null }, deleted: false }], {}, detail(looked));
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 200);
+    await new Promise((r) => setTimeout(r, 400));
+    await flushPromises();
+    expect(api.previewRow).toHaveBeenCalled();
+    expect(rowsOf(w)[0]!.values.f_3).toBe(12);
+    expect(buildDetailPayload(rowsOf(w)).items[0]).toEqual({ values: { f_1: 200 } });
   });
 });

@@ -101,7 +101,7 @@ export interface FieldConfig {
   /** 數量欄位：同模組的容許比例（percent）欄位 Id（s2f §8）。 */
   toleranceFieldId?: number | null;
   /** 帶值鏈：依序取第一個有值的來源（parent 為 true 時 refFieldId 是表頭的參照欄位）。 */
-  defaultChain?: { refFieldId: number; parent: boolean; fieldId: number }[] | null;
+  defaultChain?: DefaultChainLink[] | null;
   /** rollup: aggregates child records; resultType and scale are derived by the server. */
   rollup?: {
     sourceFieldId: number;
@@ -109,6 +109,16 @@ export interface FieldConfig {
     aggregateFieldId?: number;
     condition?: ConditionNode;
   };
+}
+
+/** 帶值鏈的一項：經參照取值（refFieldId／fieldId），或查表（lookup 有值時前兩者不用，由伺服器求值）。 */
+export interface DefaultChainLink { refFieldId: number; parent: boolean; fieldId: number; lookup?: ChainLookup | null }
+/** 查表鏈項裡前端用得到的部分：哪些本列欄位變了要重新試算。 */
+export interface ChainLookup {
+  moduleId: number;
+  match: { fieldId: number; eqFieldId?: number | null; eqParent?: boolean }[];
+  date?: { fieldId: number; onOrBeforeFieldId: number; parent?: boolean } | null;
+  baseline?: { refFieldId?: number | null; fieldId: number; onFieldId?: number | null } | null;
 }
 
 /** `sourceFieldId` is the parent field, `targetFieldId` a reference field of the candidate module. */
