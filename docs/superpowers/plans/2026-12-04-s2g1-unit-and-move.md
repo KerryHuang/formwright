@@ -350,7 +350,7 @@
 - Produces:
   - `RecordOrigin.OfAsync(long recordId, CancellationToken ct) : Task<RecordOriginResponse?>`：沒有事實 → null。`public record RecordOriginResponse(bool Readable, string? ModuleKey, string? ModuleName, long? RecordId, string? Title, string? LineModuleKey, long? LineId, int? LineSeq)`；讀者對來源記錄沒有讀取權（`RecordReadGate`，含資料範圍）→ 只回 `Readable = false`，其餘 null（不洩漏來源存在哪個模組）。`LineId` 取 `EventFact.ItemKey`（非 0 時）；`LineSeq` 是該列在來源明細中依 Id 排序的 1 起序號。**沖銷建出的記錄**：`EffectApplier.cs:315` 的沖銷事實 `ItemKey` 放的是原記錄 Id，不是明細列，所以先用既有的 `ILedgerRepository.FindReversalByAsync(recordId)`（`IEffectsRepositories.cs:63`）判斷，是沖銷記錄就改用原記錄的建立事實（`FirstByTargetAsync(original.Id)`）求來源模組、記錄、明細列與項次。
   - 列表：`GET modules/{key}/records?origin={recordId}` 只列事件事實的 `TargetRecordId` 是本模組記錄、`SourceRecordId` 等於它的記錄；照常套讀取權與資料範圍；非數字 → 400 既有篩選錯誤。
-  - 報表依來源分組：**本段不做**（顧問分流裁決 2026-12-04，待使用者確認：沒有驗收案例、Demo 或內建報表用到；延到第一份用到的報表，預計 s2g5 批號追溯 `invLotTrace`）。使用者推翻時另開 task。
+  - 報表依來源分組：**本段不做**（顧問建議，使用者 2026-12-04 確認：沒有驗收案例、Demo 或內建報表用到；延到第一份用到的報表，預計 s2g5 批號追溯 `invLotTrace`）。
 
 - [ ] **Step 1: 寫失敗測試** `RecordOriginTests`：
   - `EventCreatedLog_HasOrigin_DocAndLine`（T-G8 第 1 步形狀）：`doc` 兩列過帳 → 每筆 `log` 的 `origin` 是 `doc`、`lineId` 對應、`lineSeq` 1、2、`title` 是單號。
@@ -660,7 +660,7 @@
 - **P-18** `ReferenceLockStage` 放 Order 9（事件之後）：事件效果經 `EffectWriter` 直接呼叫 handler、不進 MediatR 階段，放 Order 7 會漏掉事件 `set` 與鏡像沖銷改到鎖定欄位的情況（審查必修 2）。
 - **P-19** 內建積木包的 task 依「轉換兩端、選項與引用方」切：訂單與出貨明細同一個 task（12）、採購與進貨明細同一個（13）、異動類型與生產完工入庫同一個（14），每個 task 結束目錄都能載入（審查必修 7）。
 - **P-20** `seedRecords` 寫完直接呼叫 `CheckStage.RunAsync`：開啟主檔不是記錄寫入請求，`RecordEffectsBehavior` 不會跑檢查（審查必修 1）。
-- **P-17** 報表依來源分組延後（顧問裁決，待使用者確認），見 Task 9。
+- **P-17** 報表依來源分組延後到 s2g5（顧問建議，使用者 2026-12-04 確認），見 Task 9。
 - **P-16** 品項 `unit` 文字欄位在 Task 11 暫留、Task 15 才刪：中間的 Task 12～14 才能各自全綠（目錄載入時會驗所有 `fill` 來源存在）。
 
 ## 平行與共用檔
