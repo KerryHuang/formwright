@@ -1,6 +1,6 @@
 {
   "format": "formwright-app",
-  "formatVersion": 18,
+  "formatVersion": 19,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
@@ -37,7 +37,8 @@
           "modules": [
             "item",
             "style",
-            "unit"
+            "unit",
+            "item-uom"
           ]
         }
       ]
@@ -482,10 +483,6 @@
                       "to": "itemName"
                     },
                     {
-                      "from": "item/item.unit",
-                      "to": "unit"
-                    },
-                    {
                       "from": "item/item.cost",
                       "to": "price"
                     }
@@ -508,14 +505,85 @@
             },
             {
               "code": "unit",
-              "type": "text",
+              "type": "reference",
               "label": {
                 "zh-TW": "單位",
                 "en-US": "Unit",
                 "th": "หน่วย",
                 "vi": "Đơn vị"
               },
-              "config": {}
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "required": true,
+                "showInList": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.purchaseUnit"
+                  },
+                  {
+                    "ref": "item",
+                    "field": "item/item.stockUnit"
+                  }
+                ],
+                "lookup": {
+                  "module": "item/item-uom",
+                  "match": [
+                    {
+                      "field": "item/item-uom.item",
+                      "eq": "item"
+                    },
+                    {
+                      "field": "item/item-uom.active",
+                      "const": true
+                    }
+                  ],
+                  "candidates": "item/item-uom.unit",
+                  "baseline": {
+                    "ref": "item",
+                    "field": "item/item.stockUnit"
+                  },
+                  "activeField": "item/unit.active"
+                }
+              }
+            },
+            {
+              "code": "unitRatio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "lookup": {
+                  "module": "item/item-uom",
+                  "match": [
+                    {
+                      "field": "item/item-uom.item",
+                      "eq": "item"
+                    },
+                    {
+                      "field": "item/item-uom.unit",
+                      "eq": "unit"
+                    }
+                  ],
+                  "value": "item/item-uom.ratio",
+                  "baseline": {
+                    "ref": "item",
+                    "field": "item/item.stockUnit",
+                    "value": 1,
+                    "on": "unit"
+                  }
+                }
+              }
             },
             {
               "code": "qty",
@@ -530,7 +598,37 @@
                 "scale": 3,
                 "required": true,
                 "showInList": true,
-                "toleranceField": "overReceiptPercent"
+                "toleranceField": "overReceiptPercent",
+                "scaleFrom": {
+                  "via": [
+                    "unit"
+                  ],
+                  "field": "item/unit.decimals"
+                }
+              }
+            },
+            {
+              "code": "stockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "庫存單位數量",
+                "en-US": "Quantity in stock unit",
+                "th": "จำนวนตามหน่วยสต็อก",
+                "vi": "Số lượng theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "ROUND({qty} * {unitRatio}, 3)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "scaleFrom": {
+                  "via": [
+                    "item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals",
+                  "reject": true
+                }
               }
             },
             {
@@ -567,7 +665,8 @@
               },
               "config": {
                 "scale": 0,
-                "showInList": true
+                "showInList": true,
+                "perUnitOf": "unitRatio"
               }
             },
             {

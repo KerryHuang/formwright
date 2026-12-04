@@ -31,7 +31,7 @@ public class InventoryPackageTests
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((18, "2.0.0"));
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((19, "2.0.0"));
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
@@ -45,7 +45,7 @@ public class InventoryPackageTests
         var p = Package.Value;
         p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style,unit,item-uom");
         Purchase.Value.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}")
-            .Should().Equal("partner:partner", "contact:contact", "item:item,style,unit");
+            .Should().Equal("partner:partner", "contact:contact", "item:item,style,unit,item-uom");
         p.Modules.Select(m => m.Code).Should().NotContain(["supplier", "customer", "item"], "品項改用共用主檔（pb0）");
         foreach (var (pkg, module, field, roles) in new[]
                  {

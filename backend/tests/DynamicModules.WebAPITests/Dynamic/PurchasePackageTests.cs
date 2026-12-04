@@ -292,7 +292,7 @@ public class PurchasePackageTests : IDisposable
         // PB3-27 後端
         var rig = await OpenAsync(_admin, inventory: false);
         var supplier = await rig.SupplierAsync("甲供應商");
-        var a100 = await ApiTestKit.ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "盒");
+        var a100 = await ApiTestKit.ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "kg");
         var l = await rig.F("po-line");
 
         var saved = await rig.PoDraftAsync(supplier, a100, 2.125m);

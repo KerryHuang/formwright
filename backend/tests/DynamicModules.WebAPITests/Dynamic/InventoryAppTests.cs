@@ -117,7 +117,7 @@ public class InventoryAppTests : IDisposable
         var rLine = firstFull.GetProperty("details").GetProperty(rig.Key("receipt-line"))[0];
         Num(rLine, rl["數量"]).Should().Be(4m);
         Num(rLine, rl["單價"]).Should().Be(120m);
-        Str(rLine, rl["單位"]).Should().Be("kg");
+        Num(rLine, rl["單位"]).Should().Be(await ApiTestKit.UnitIdAsync(_admin, "KG"));
         Num(rLine, rl["來源明細"]).Should().Be(Id(poLine));
         await PostOk(keeper, ConvertUrl(po), Take(6));
         (await keeper.PostAsJsonAsync(ConvertUrl(po), Take(1)))
