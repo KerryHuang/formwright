@@ -47,6 +47,49 @@ public class AppFormat19Tests : PartnerEventTestKit
         body.Should().Contain("代碼已經有了");
     }
 
+    private async Task<JsonObject> ExportMasterAsync()
+    {
+        var res = await Admin.GetAsync($"{Apps}/{L.MasterId}/export");
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return L.Node(body);
+    }
+
+    [Fact]
+    public async Task Export_Master_KeepsUniquenessChecks()
+    {
+        await L.ImportBothAsync(Admin);
+        var exported = await ExportMasterAsync();
+        exported["checks"]!.AsArray().Select(c => (string)c!["code"]!).Should().Equal("lk-measure-code-unique");
+    }
+
+    [Fact]
+    public async Task Export_Master_KeepsDeclaredSeedRecords_NotUserData()
+    {
+        await L.ImportBothAsync(Admin);
+        (await NewMeasureAsync("C", "使用者自建")).EnsureSuccessStatusCode();
+        var exported = await ExportMasterAsync();
+        exported["seedRecords"].Should().NotBeNull();
+        exported["seedRecords"]!.AsArray().Select(r => (string)r!["values"]!["code"]!).Should().Equal("A", "B");
+    }
+
+    /// <summary>匯出檔放進空系統：檢查照樣擋、出廠記錄照樣建立。</summary>
+    [Fact]
+    public async Task Export_Master_ReimportIntoEmptySystem_ChecksAndSeedsWork()
+    {
+        await L.ImportBothAsync(Admin);
+        var exported = (await ExportMasterAsync()).ToJsonString();
+        using var other = new TestApp();
+        var admin = other.AsUser();
+        await L.ImportBothAsync(admin, master: exported);
+        var f = await FieldsByLabel(admin, L.Measure);
+        var dup = await admin.PostAsJsonAsync($"{Base}/modules/{L.Measure}/records",
+            new { values = new Dictionary<string, object> { [f["code"]] = "A", [f["name"]] = "重複", [f["places"]] = 0 } });
+        var body = await dup.Content.ReadAsStringAsync();
+        dup.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("代碼已經有了");
+    }
+
     [Fact]
     public async Task Format19_MasterSumCheck_Rejected()
     {

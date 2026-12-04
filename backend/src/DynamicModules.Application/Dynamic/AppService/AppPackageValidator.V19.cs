@@ -71,11 +71,17 @@ public static partial class AppPackageValidator
         {
             if (p.Checks[i] is not { } c) continue;
             if (c.Function != "count") errors.Add($"checks[{i}].function: 主檔積木包的檢查只收 count");
-            var fields = c.GroupBy.Concat(c.Where is { } where ? CheckWhereFields(where) : []).Append(c.Assert?.Limit?.Field).Append(c.Assert?.Limit?.Via);
-            if (c.Module is null || !own.Contains(c.Module)
-                || fields.Any(f => f is not null && !own.Contains(f.Split('.')[0])))
-                errors.Add($"checks[{i}].module: 只能檢查本主檔的模組");
+            if (!OnlyOwnModules(c, own)) errors.Add($"checks[{i}].module: 只能檢查本主檔的模組");
         }
+    }
+
+    /// <summary>主檔套件帶得走的檢查（匯入驗證與匯出共用同一個判準）。</summary>
+    public static bool FitsMaster(AppCheck c, IReadOnlySet<string> own) => c.Function == "count" && OnlyOwnModules(c, own);
+
+    private static bool OnlyOwnModules(AppCheck c, IReadOnlySet<string> own)
+    {
+        var fields = c.GroupBy.Concat(c.Where is { } where ? CheckWhereFields(where) : []).Append(c.Assert?.Limit?.Field).Append(c.Assert?.Limit?.Via);
+        return c.Module is not null && own.Contains(c.Module) && fields.All(f => f is null || own.Contains(f.Split('.')[0]));
     }
 
     /// <summary>條件樹裡所有 field 引用（限定名）。</summary>

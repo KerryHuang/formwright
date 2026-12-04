@@ -234,14 +234,17 @@ public sealed partial class AppExporter(
         // 主檔不帶狀態機，流程也不匯出（主檔模組本來就沒有套件帶來的狀態機，沿用下面的警告）
         var (approvalList, approvalErrors) = isMaster ? (new List<AppApprovalFlow>(), new List<string>()) : await ExportApprovalFlowsAsync(members, codeOfModule, names,
             workflows.Select(w => w.Module).ToHashSet(), id => groupList.Any(g => g.Id == id) ? GroupCode(id) : null, warnings, compare, ct);
-        if (isMaster && workflows.Count + conversionList.Count + printList.Count + ledgerList.Count + eventList.Count + checkList.Count > 0)
+        // 主檔套件格式 19 起可帶唯一類檢查（C-16）；其他種類的檢查和流程一樣帶不走
+        var ownCodes = moduleList.Select(m => m.Code).ToHashSet(StringComparer.Ordinal);
+        var carried = isMaster ? checkList.Where(c => AppPackageValidator.FitsMaster(c, ownCodes)).ToList() : checkList;
+        if (isMaster && workflows.Count + conversionList.Count + printList.Count + ledgerList.Count + eventList.Count + (checkList.Count - carried.Count) > 0)
         {
             // 主檔套件不收流程（§4.1）：客戶在設計器加的就留在資料庫，不寫進檔案，否則匯出的檔案會被匯入驗證退回
             warnings.Add(Text(MessageText.ExportMasterFlowsOmitted));
             workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = [];
-            // 格式 19 起主檔套件可帶唯一類檢查（C-16）：和基準比對時要看得到，否則開啟後同版比對就判成客戶刪掉了
-            if (!compare) checkList = [];
         }
+        // 和基準比對時全部留著，否則客戶加的檢查會看不到
+        if (!compare) checkList = carried;
 
         var entities = exported.Modules.Where(m => m.HostEntityKey is not null).Select(m => m.HostEntityKey!)
             .Concat(exported.Modules.SelectMany(m => m.Blocks).SelectMany(b => b.Fields)
@@ -264,9 +267,30 @@ public sealed partial class AppExporter(
             AppPackageData.FormatName, AppPackageData.CurrentFormatVersion,
             new AppManifest(app.Key, app.PackageVersion, app.NameI18n, null, app.Icon, null, requires, app.Kind == AppKind.App ? null : AppManifest.KindNameOf(app.Kind)),
             groups, moduleList, fieldAccess, optionScopes, reportList, null, workflows, conversionList, eventList, printList,
-            checkList, ledgerList, ExportIntegrations(app, integrationConversions), contributions, taskRuleList, approvalList);
+            checkList, ledgerList, ExportIntegrations(app, integrationConversions), contributions, taskRuleList, approvalList)
+        { SeedRecords = DeclaredSeeds(declared, moduleList) };
         // groups 在上面各步驟用到才加進 codeOfGroup，最後才組出來
         return new Exported(package, warnings, approvalErrors) { GroupIds = codeOfGroup.ToDictionary(g => g.Value, g => g.Key) };
+    }
+
+    /// <summary>
+    /// 出廠記錄照開啟用的套件宣告原樣帶出（C-17），不拿現在的主檔資料當出廠宣告。已經匯出不了的模組、欄位、選項拿掉，匯出檔才讀得回去。
+    /// </summary>
+    private static List<AppSeedRecord>? DeclaredSeeds(AppPackageData? declared, List<TemplateModule> exported)
+    {
+        var result = new List<AppSeedRecord>();
+        foreach (var seed in declared?.SeedRecords ?? [])
+        {
+            if (exported.FirstOrDefault(m => m.Code == seed.Module) is not { } module) continue;
+            var fields = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Code, StringComparer.Ordinal);
+            var values = new System.Text.Json.Nodes.JsonObject();
+            foreach (var (code, value) in seed.Values)
+                if (fields.TryGetValue(code, out var field)
+                    && (field.Type != FieldType.Enum || field.Options.Any(o => o.Code == value?.ToString())))
+                    values[code] = value?.DeepClone();
+            if (values.Count > 0) result.Add(new AppSeedRecord(seed.Module, values));
+        }
+        return result.Count == 0 ? null : result;
     }
 
     /// <summary>
