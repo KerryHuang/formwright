@@ -53,7 +53,7 @@ public partial class BuiltinTraceTotalTests
                 [
                     new { values = new Dictionary<string, object> { [ol["品項"]] = s.A100, [ol["數量"]] = 2, [ol["單價"]] = 120 } },
                     new { values = new Dictionary<string, object> { [ol["品項"]] = service, [ol["數量"]] = 1, [ol["單價"]] = 500 } },
-                    new { values = new Dictionary<string, object> { [ol["品名"]] = "驅動軸", [ol["數量"]] = 3, [ol["單價"]] = 80 } }
+                    new { values = new Dictionary<string, object> { [ol["品名"]] = "驅動軸", [ol["數量"]] = 3, [ol["單價"]] = 80, [ol["單位"]] = await ApiTestKit.UnitIdAsync(_admin) } }
                 ]
             }
         }));

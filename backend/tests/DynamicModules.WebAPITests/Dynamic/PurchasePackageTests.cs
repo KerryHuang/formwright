@@ -318,7 +318,7 @@ public class PurchasePackageTests : IDisposable
         // PB3-28
         var rig = await OpenAsync(_admin, purchase: false);
         var main = await rig.WarehouseAsync("WH-A", "主倉");
-        var a100 = await rig.ItemAsync("六角螺絲");
+        var a100 = await rig.ItemAsync("六角螺絲", unit: "kg");
         var customer = await rig.CustomerAsync("晨曦機械");
         await rig.TransitionOk(_admin, await rig.AdjustDraftAsync(main, a100, 1.5m), "adjust", "已過帳");
         var s = await rig.F("shipment");

@@ -23,7 +23,7 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(16, "取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）");
+        p.FormatVersion.Should().Be(19, "取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）");
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
@@ -43,7 +43,7 @@ public class InventoryPackageTests
     {
         // s2d-1f（共用主檔設計 §11.3）：供應商、客戶改為往來對象（角色供應商或客戶），聯絡人改用共用主檔聯絡人（pb3 起只有採購依賴聯絡人）
         var p = Package.Value;
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style,unit");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style,unit,item-uom");
         Purchase.Value.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}")
             .Should().Equal("partner:partner", "contact:contact", "item:item,style,unit");
         p.Modules.Select(m => m.Code).Should().NotContain(["supplier", "customer", "item"], "品項改用共用主檔（pb0）");

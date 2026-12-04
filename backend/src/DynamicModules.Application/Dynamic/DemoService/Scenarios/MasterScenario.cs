@@ -161,6 +161,10 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         plan.Records.GetValueOrDefault(ItemModule, [])
             .Where(i => i.Facts.GetValueOrDefault("apps") is string[] apps && apps.Contains(appId)).ToList();
 
+    /// <summary>用品項的單位文字（pcs、set、kg…）取單位主檔的那一筆。</summary>
+    public static DemoRecord UnitOf(DemoPlan plan, string text) =>
+        plan.Records[UnitModule].Single(u => (string?)u.Facts["code"] == Units[text].Code);
+
     /// <summary>用品號取品項；沒建立那一項時丟例外。</summary>
     public static DemoRecord ItemByNo(DemoPlan plan, string no) =>
         plan.Records[ItemModule].Single(i => (string?)i.Facts["no"] == no);
@@ -366,11 +370,15 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     private static Dictionary<string, DemoRecord> PlanUnits(DemoPlan plan, IReadOnlyCollection<string> apps)
     {
         var result = new Dictionary<string, DemoRecord>();
-        var specs = Items.Where(i => i.Apps.Any(apps.Contains)).Select(i => Units[i.Unit]).Distinct().ToList();
+        // 銷售的訂單劇本另有手打品名的列，單位用 pcs、set、kg
+        var texts = Items.Where(i => i.Apps.Any(apps.Contains)).Select(i => i.Unit);
+        if (apps.Contains(DemoCatalog.SalesAppId)) texts = texts.Concat(["pcs", "set", "kg"]);
+        var specs = texts.Select(t => Units[t]).Distinct().ToList();
         if (specs.Count == 0) return result;
         var creator = ItemCreators.First(c => apps.Contains(c.App)).Creator;
         var at = plan.Today.AddDays(ItemCreators.Min(c => c.FromDay) - 2).ToDateTime(new TimeOnly(8, 0));
         foreach (var (code, name) in specs)
+        {
             result[code] = name is null
                 ? plan.Adopt(UnitModule, at, creator, $"單位 {code} 接手", (ctx, ct) => FindUnitAsync(ctx.Masters!, code, ct))
                 : plan.Create(UnitModule, at, creator, $"單位 {code} 建立", ctx =>
@@ -379,6 +387,8 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
                     return new CreateRecordRequest(m.Ids.ModuleKeys[UnitModule],
                         m.Values(UnitModule, ("code", code), ("name", name), ("decimals", 0), ("active", true)));
                 });
+            result[code].Facts["code"] = code;
+        }
         return result;
     }
 

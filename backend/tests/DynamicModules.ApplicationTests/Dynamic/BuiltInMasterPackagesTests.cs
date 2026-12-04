@@ -177,7 +177,8 @@ public class BuiltInMasterPackagesTests
         foreach (var id in new[] { "sales", "purchase", "inventory", "production" })
         {
             var app = Package(id);
-            app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal("item", "style", "unit");
+            string[] expected = id is "sales" or "inventory" ? ["item", "style", "unit", "item-uom"] : ["item", "style", "unit"];
+            app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal(expected, id);
             app.Modules.Select(m => m.Code).Should().NotContain(["product", "item"]);
             app.Contributions.Where(c => c.Master == "item").Select(c => c.Module).Should().Equal("item", "style", "unit");
             app.Contributions.Single(c => c is { Master: "item", Module: "style" }).Fields.Should().BeEmpty();

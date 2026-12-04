@@ -736,6 +736,10 @@ public class IntegrationReconciler(
         if (world is null) return open[0].Id;
         foreach (var f in decl.Fields)
         {
+            // derive 寫到擁有者自己的欄位，可能是這次升版才新增、還沒有 Id：不能因此判成夥伴解析不到
+            if (f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("derive", out var derive) && derive.ValueKind == JsonValueKind.Array)
+                foreach (var map in derive.EnumerateArray())
+                    if (map.TryGetProperty("to", out var to) && to.GetString() is { } own && !own.Contains('/')) world.FieldIds.TryAdd(own, -1);
             if (ConfigString(f, "app") is { } app && open.Any(w => w.Id == app) && ConfigOf(f, world) is null) return app;
             world.FieldIds.TryAdd($"{f.Module}.{f.Code}", -1);
             world.FieldTypes.TryAdd($"{f.Module}.{f.Code}", f.Type);

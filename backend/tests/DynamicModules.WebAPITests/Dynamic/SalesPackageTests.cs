@@ -231,7 +231,7 @@ public class SalesPackageTests : IDisposable
         blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
         text.Should().Contain(ol["品名"]).And.Contain("此欄位必填");
 
-        var saved = await R.OkAsync(await CreateOrderAsync(new(), new() { [ol["數量"]] = 1, [ol["品名"]] = "臨時加工" }));
+        var saved = await R.OkAsync(await CreateOrderAsync(new(), new() { [ol["數量"]] = 1, [ol["品名"]] = "臨時加工", [ol["單位"]] = await UnitIdAsync(_rig.Admin) }));
         var row = (await _rig.GetAsync(R.Id(saved))).GetProperty("details").GetProperty(R.OrderLine)[0].GetProperty("values");
         row.GetProperty(ol["品名"]).GetString().Should().Be("臨時加工");
         (row.TryGetProperty(ol["品項"], out var item) ? item.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
@@ -250,7 +250,7 @@ public class SalesPackageTests : IDisposable
         var row = (await _rig.GetAsync(R.Id(saved))).GetProperty("details").GetProperty(R.OrderLine)[0].GetProperty("values");
         row.GetProperty(ol["品號"]).GetString().Should().Be("A-100");
         row.GetProperty(ol["品名"]).GetString().Should().Be("六角螺絲");
-        row.GetProperty(ol["單位"]).GetString().Should().Be("盒");
+        row.GetProperty(ol["單位"]).GetInt64().Should().Be(await UnitIdAsync(_rig.Admin), "沒設銷售單位時帶庫存單位（出廠沒有「盒」，測試品項用「個」）");
         row.GetProperty(ol["單價"]).GetDecimal().Should().Be(120m);
         row.GetProperty(ol["金額"]).GetDecimal().Should().Be(240m);
     }

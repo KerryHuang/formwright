@@ -77,9 +77,11 @@ public sealed class OrderScenario : IDemoScenario
                 Details: new() { [ctx.Sales.Ids.ModuleKeys["order-line"]] = lines.Select(l =>
                 {
                     var values = ctx.Sales.Values("order-line", ("itemNo", l.ItemNo), ("itemName", l.ItemName), ("qty", (decimal)l.Qty),
-                        ("unit", l.Unit), ("price", (decimal)l.Price));
+                        ("price", (decimal)l.Price));
                     if (InMaster.Contains(l.ItemNo))
                         values[ctx.Sales.Key("order-line.item")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.ItemByNo(plan, l.ItemNo).Id);
+                    else   // 手打品名的列沒有品項可帶單位，明確選單位
+                        values[ctx.Sales.Key("order-line.unit")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.UnitOf(plan, l.Unit).Id);
                     return new DetailRowInput(null, values, null);
                 }).ToList() }));
             orders[i] = order;
@@ -199,7 +201,7 @@ public sealed class OrderScenario : IDemoScenario
         plan.Update(open, next.AddMinutes(12), openBy, $"{openLabel} 追加一列自製品", (ctx, r) =>
         {
             var lineKey = ctx.Sales!.Ids.ModuleKeys["order-line"];
-            var values = ctx.Sales.Values("order-line", ("itemNo", "BS-02"), ("itemName", "軸承座"), ("qty", 5m), ("unit", "pcs"), ("price", 150m));
+            var values = ctx.Sales.Values("order-line", ("itemNo", "BS-02"), ("itemName", "軸承座"), ("qty", 5m), ("price", 150m));
             values[ctx.Sales.Key("order-line.item")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.ItemByNo(plan, "BS-02").Id);
             return new UpdateRecordRequest(r.Id, [], r.RowVersion, new() { [lineKey] = [new DetailRowInput(null, values, null)] });
         });

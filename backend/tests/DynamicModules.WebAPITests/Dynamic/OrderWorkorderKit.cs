@@ -35,6 +35,7 @@ public abstract class OrderWorkorderKit : IDisposable
     {
         var o = await _sales.KeysAsync(R.Order);
         var ol = await _sales.KeysAsync(R.OrderLine);
+        var unit = await UnitIdAsync(_admin);
         var created = await R.OkAsync(await _admin.PostAsJsonAsync($"{Base}/modules/{R.Order}/records", new
         {
             values = new Dictionary<string, object> { [o["客戶"]] = await PartnerAsync(_admin, "晨曦機械") },
@@ -45,6 +46,7 @@ public abstract class OrderWorkorderKit : IDisposable
                     var v = new Dictionary<string, object> { [ol["數量"]] = x.Qty, [ol["單價"]] = 100, [ol["交期"]] = "2030-03-01" };
                     if (x.Item is { } i) v[ol["品項"]] = i;
                     if (x.Name is { } n) v[ol["品名"]] = n;
+                    if (x.Item is null) v[ol["單位"]] = unit;   // 手打品名的列沒有品項可帶單位
                     return (object)new { values = v };
                 }).ToArray()
             }

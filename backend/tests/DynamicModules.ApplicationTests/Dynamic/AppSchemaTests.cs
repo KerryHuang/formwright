@@ -42,11 +42,14 @@ public class AppSchemaTests
             state!.AsObject().Remove("amending");
         foreach (var ev in (package["events"]?.AsArray() ?? []).Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["events"]?.AsArray() ?? [])))
             ev!.AsObject().Remove("amend");
+        var integrationFields = (package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["fields"]?.AsArray() ?? []);
         foreach (var config in package["modules"]!.AsArray().SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
-                     .Select(f => f!["config"]).OfType<JsonObject>())
+                     .Concat(integrationFields).Select(f => f!["config"]).OfType<JsonObject>())
         {
             config.Remove("toleranceField");
             config.Remove("defaultChain");
+            // 格式 19（s2g1）才有的鍵
+            foreach (var key in new[] { "lookup", "scaleFrom", "perUnitOf", "derive", "lockWhenReferenced" }) config.Remove(key);
         }
         var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
         var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();

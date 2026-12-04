@@ -173,7 +173,8 @@ public class ProductionPackageTests : IDisposable
         await _rig.OpenAsync("sales");
         var o = await _rig.KeysAsync(R.Order);
         var ol = await _rig.KeysAsync(R.OrderLine);
-        var a100 = await _rig.A100Async();
+        // 數量位數照單位：公斤 3 位
+        var a100 = await ItemAsync(Admin, "六角螺絲", no: "A-100", price: 120, unit: "kg", supply: "外購");
         var customer = await PartnerAsync(Admin, "晨曦機械");
         Task<HttpResponseMessage> Order(decimal qty) => TryCreate(R.Order, new() { [o["客戶"]] = customer },
             new() { [R.OrderLine] = [new { values = new Dictionary<string, object> { [ol["品項"]] = a100, [ol["數量"]] = qty } }] });

@@ -284,12 +284,13 @@ public class MesMigrationEquivalenceTests
     }
 
     [Fact]
-    public void LineUnit_IsNowFreeText_BecauseConversionsCannotCopyDropdowns()
+    public void LineUnit_IsReferenceToUnitMaster()
     {
-        // pb2：訂單明細在銷售積木包，單位仍是文字
+        // s2g1：單位改參照單位主檔（轉換可以照抄參照）
         var unit = Sales["modules"]!.AsArray().Single(m => (string)m!["code"]! == "order-line")!["blocks"]!.AsArray()
             .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string)f!["code"]! == "unit")!;
-        ((string)unit["type"]!).Should().Be("text");
+        ((string)unit["type"]!).Should().Be("reference");
+        ((string)unit["config"]!["refTarget"]!["key"]!).Should().Be("unit");
     }
 
     [Fact]

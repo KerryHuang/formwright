@@ -268,7 +268,7 @@ public class ItemMasterTests : IDisposable
             var line = LineOf(doc, $"sales-{kind}-line");
             Num(line, l["單價"]).Should().Be(100m, kind);
             Str(line, l["品名"]).Should().Be("示範品", kind);
-            Str(line, l["單位"]).Should().Be("個", kind);
+            Num(line, l["單位"]).Should().Be(await ApiTestKit.UnitIdAsync(_admin), kind);
         }
     }
 

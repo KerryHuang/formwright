@@ -53,8 +53,30 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         File.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
     }
 
+    /// <summary>s2g1（格式 19）才有的鍵：查表、位數來源、每單位價格、追溯 derive、被引用後鎖定，以及單位欄位的帶值鏈。</summary>
+    private static void StripUnitKeys(JsonNode? node)
+    {
+        if (node is JsonArray array)
+        {
+            // 舊版沒有換算率與庫存單位數量欄位，轉換也不照抄換算率
+            foreach (var added in array.Where(IsUnitAddition).ToList()) array.Remove(added);
+            foreach (var child in array) StripUnitKeys(child);
+        }
+        if (node is not JsonObject o) return;
+        if (o["config"] is JsonObject config)
+        {
+            foreach (var key in new[] { "lookup", "scaleFrom", "perUnitOf", "derive", "lockWhenReferenced" }) config.Remove(key);
+            if ((string?)o["code"] == "unit") config.Remove("defaultChain");
+        }
+        foreach (var (_, child) in o) StripUnitKeys(child);
+    }
+
+    private static bool IsUnitAddition(JsonNode? n) => n is JsonObject o
+        && ((string?)o["code"] is "unitRatio" or "stockQty" || ((string?)(o["from"] as JsonValue))?.EndsWith(".unitRatio", StringComparison.Ordinal) == true);
+
     private static void OldSales(JsonNode p)
     {
+        StripUnitKeys(p);
         p["formatVersion"] = 15;
         p["manifest"]!["version"] = "1.4.0";
         var transitions = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!["transitions"]!.AsArray();
@@ -88,6 +110,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
 
     private static void OldInventory(JsonNode p)
     {
+        StripUnitKeys(p);
         p["formatVersion"] = 15;
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;

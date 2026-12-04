@@ -110,11 +110,11 @@ public class MesItemMasterTests : IDisposable
         var (line, l) = await HeaderWithLine("sales-order", customer, "sales-order-line", new() { ["品項"] = item, ["數量"] = 2 });
         Str(line, l["品號"]).Should().Be("A-100");
         Str(line, l["品名"]).Should().Be("示範品");
-        Str(line, l["單位"]).Should().Be("個");
+        Num(line, l["單位"]).Should().Be(await ApiTestKit.UnitIdAsync(_admin), "單位帶品項的庫存單位");
         Num(line, l["單價"]).Should().Be(100m);
 
         var (quoteLine, q) = await HeaderWithLine("sales-quote", customer, "sales-quote-line",
-            new() { ["品號"] = "X-1", ["品名"] = "手打品", ["數量"] = 1 });
+            new() { ["品號"] = "X-1", ["品名"] = "手打品", ["數量"] = 1, ["單位"] = await ApiTestKit.UnitIdAsync(_admin) });
         Str(quoteLine, q["品號"]).Should().Be("X-1");
         Num(quoteLine, q["品項"]).Should().BeNull();
     }

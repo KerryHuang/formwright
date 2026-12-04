@@ -306,7 +306,7 @@ public class BuiltinAmendToleranceTests : IDisposable
         await sales.OpenAsync("sales");
         var rig = await InventoryRig.OpenAsync(_admin, purchase: false);
         var warehouse = await rig.WarehouseAsync("WH-A", "主倉");
-        var item = await ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "盒");
+        var item = await ItemAsync(_admin, "六角螺絲", no: "A-100", price: 100, cost: 80, unit: "kg");
         await SetMasterAsync(ItemModule, item, "超交容許 %", 5);
         var (_, order, line) = await OrderAsync(await PartnerAsync(_admin, "晨曦機械"), item, 10);
         await OkAsync(await _admin.PostAsJsonAsync(R.ConvertUrl(order, OrderToShipment), new
