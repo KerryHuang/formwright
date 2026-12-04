@@ -11,7 +11,7 @@ import { TEST_LIMITS } from 'src/stores/test-limits';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import ReportFilterBar from './ReportFilterBar.vue';
 
-vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getDepartments: vi.fn() } }));
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getDepartments: vi.fn(), getEffectivePolicies: vi.fn() } }));
 const api = vi.mocked(dynamicApi);
 
 const DEPT = (id: number, code: string, name: string, parentId: number | null, active = true) =>
@@ -37,6 +37,7 @@ const select = () => mounted!.findAllComponents(quasar.QSelect).find((c) => c.el
 describe('ReportFilterBar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    api.getEffectivePolicies.mockResolvedValue({ values: {}, locales: [] });
     api.getDepartments.mockResolvedValue([DEPT(1, 'hq', '總部', null), DEPT(2, 'sales', '業務部', 1, false), DEPT(3, 'sales1', '業務一課', 2)]);
   });
   afterEach(() => { mounted?.unmount(); document.body.innerHTML = ''; });
@@ -91,6 +92,15 @@ describe('ReportFilterBar', () => {
       nInput().vm.$emit('update:modelValue', '0');
       nInput().vm.$emit('blur');
       expect(emitted()[1]![0]).toMatchObject({ range: { kind: 'lastDays', n: 1 } });
+    });
+
+    it('the cap follows the report range policy (report.maxRangeDays) when it is lower than the technical limit', async () => {
+      api.getEffectivePolicies.mockResolvedValue({ values: { 'report.maxRangeDays': 30 }, locales: [] });
+      await mountBar({ modelValue: { ...NO_RUN_FILTER, range: { kind: 'lastDays', n: 10 } } });
+      expect(nNative().max).toBe('30');
+      nInput().vm.$emit('update:modelValue', '31');
+      nInput().vm.$emit('blur');
+      expect(emitted()[0]![0]).toMatchObject({ range: { kind: 'lastDays', n: 30 } });
     });
 
     it('an empty or fractional N reverts to the applied value and sends nothing', async () => {
