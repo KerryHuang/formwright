@@ -219,7 +219,12 @@ async function fillRow(uid: string, f: SchemaField, value: unknown) {
   const fill = f.config.fill!;
   const patch = fillPatch(fill, source?.values, row.values, row.original);
   const changed = Object.keys(patch).filter((k) => JSON.stringify(row.values[k] ?? null) !== JSON.stringify(patch[k] ?? null));
-  const filled = { ...row, values: { ...row.values, ...patch }, references: { ...row.references, ...fillReferenceInfos(fill, patch, source?.references) } };
+  // 依單位換算的單價：帶入的只是預覽，記成自動值（試算與存檔都不送），由伺服器依這一列的單位換算
+  const auto = Object.fromEntries(Object.entries(patch).filter(([key]) => fields.value.some((x) => x.key === key && x.config.perUnitOfFieldId)));
+  const filled = {
+    ...row, values: { ...row.values, ...patch }, references: { ...row.references, ...fillReferenceInfos(fill, patch, source?.references) },
+    ...(Object.keys(auto).length && { chained: { ...row.chained, ...auto } }),
+  };
   const after = changed.length ? afterChange(filled, changed) : filled;
   emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? after : x)));
   if (previewTriggers.value.size) void previewLater(uid);

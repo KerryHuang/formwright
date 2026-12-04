@@ -9,7 +9,7 @@ import PopupSelect from 'src/components/framework/PopupSelect.vue';
 import type { SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import type { DetailRowState } from './detail-rows';
+import { buildDetailPayload, type DetailRowState } from './detail-rows';
 import DetailGrid from './DetailGrid.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getRecord: vi.fn(), previewRow: vi.fn() } }));
@@ -29,10 +29,10 @@ const fields: SchemaField[] = [
 ];
 const detail: SchemaDetail = { moduleKey: 'line', name: { 'zh-TW': '明細' }, parentFieldId: 9, parentFieldKey: 'f_9', titleFieldKey: 'f_1', fields, rules: [] };
 
-function mountGrid(rows: DetailRowState[]) {
+function mountGrid(rows: DetailRowState[], shown: SchemaDetail = detail) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const w = mount(DetailGrid, {
-    props: { detail, modelValue: rows, readonly: false, errors: new Map(), headerValues: {}, 'onUpdate:modelValue': (v: DetailRowState[]) => w.setProps({ modelValue: v }) },
+    props: { detail: shown, modelValue: rows, readonly: false, errors: new Map(), headerValues: {}, 'onUpdate:modelValue': (v: DetailRowState[]) => w.setProps({ modelValue: v }) },
     global: { plugins: [[quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], createPinia(), i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
   return w;
@@ -77,5 +77,25 @@ describe('DetailGrid 單位（s2g1）', () => {
     const w = mountGrid([row({ f_1: null, f_2: null, f_3: 1, f_4: null })]);
     expect(picker(w, 1).props('readonly')).toBeFalsy();
     expect(picker(w, 1).props('blocked')).toBeFalsy();
+  });
+
+  it('filledPerUnitPrice_NotSentAsManual_ServerConverts', async () => {
+    // 選品項帶入的參考單價只是預覽：不能當手打值送出，否則換單位時伺服器不換算
+    const priced: SchemaDetail = {
+      ...detail,
+      fields: [
+        { ...fields[0]!, config: { ...base, fill: { mode: 'default', map: [{ from: 90, to: 5 }] } } },
+        fields[1]!, fields[2]!,
+        { id: 5, key: 'f_5', type: 'currency', label: { 'zh-TW': '單價' }, options: [], config: { ...base, perUnitOfFieldId: 6 } },
+      ],
+    };
+    api.getRecord.mockResolvedValue({ values: { f_90: 480 }, references: {} } as never);
+    const w = mountGrid([row({ f_1: null, f_2: null, f_3: 1, f_5: null })], priced);
+    picker(w, 0).vm.$emit('update:modelValue', 8);
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(rowsOf(w)[0]!.values.f_5).toBe(480);
+    expect(api.previewRow.mock.calls.at(-1)![1].values).not.toHaveProperty('f_5');
+    expect((buildDetailPayload(rowsOf(w)).items[0] as { values: object }).values).not.toHaveProperty('f_5');
   });
 });
