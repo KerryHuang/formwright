@@ -26,7 +26,8 @@ public sealed class TaskCommentUploadGuardFilter(AttachmentSettings settings, IM
         if (context.RouteData.Values["id"] is { } id && long.TryParse(id.ToString(), out var taskId))
         {
             var check = await mediator.Send(new CheckTaskCommentUploadRequest(taskId), context.HttpContext.RequestAborted);
-            if (!check.IsSuccess || check.IsNotFound || check.IsConflict)
+            // 任何失敗（未登入、無權限、不存在、凍結、驗證錯）都照原結果回應；IsSuccess 只有 Success／Created 為 true，不另列個別旗標
+            if (!check.IsSuccess)
             {
                 context.Result = Respond(context, check);
                 return;

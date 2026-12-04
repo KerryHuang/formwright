@@ -29,7 +29,8 @@ public sealed class UploadGuardFilter(AttachmentSettings settings, IMediator med
             && long.TryParse(recordId.ToString(), out var r) && long.TryParse(fieldId.ToString(), out var f))
         {
             var check = await mediator.Send(new CheckAttachmentUploadRequest(r, f), context.HttpContext.RequestAborted);
-            if (!check.IsSuccess || check.IsUnauthorized || check.IsForbidden || check.IsNotFound || check.IsConflict)
+            // 任何失敗（未登入、無權限、不存在、凍結、驗證錯）都照原結果回應；IsSuccess 只有 Success／Created 為 true，不另列個別旗標
+            if (!check.IsSuccess)
             {
                 context.Result = Respond(context, check);
                 return;
