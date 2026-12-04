@@ -1409,16 +1409,6 @@
                   "color": "blue"
                 },
                 {
-                  "code": "damage",
-                  "label": {
-                    "zh-TW": "損耗",
-                    "en-US": "Damage",
-                    "th": "เสียหาย",
-                    "vi": "Hư hỏng"
-                  },
-                  "color": "red"
-                },
-                {
                   "code": "opening",
                   "label": {
                     "zh-TW": "期初",
@@ -1648,6 +1638,84 @@
               }
             },
             {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "required": true,
+                "showInList": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.stockUnit"
+                  }
+                ],
+                "lookup": {
+                  "module": "item/item-uom",
+                  "match": [
+                    {
+                      "field": "item/item-uom.item",
+                      "eq": "item"
+                    },
+                    {
+                      "field": "item/item-uom.active",
+                      "const": true
+                    }
+                  ],
+                  "candidates": "item/item-uom.unit",
+                  "baseline": {
+                    "ref": "item",
+                    "field": "item/item.stockUnit"
+                  },
+                  "activeField": "item/unit.active"
+                }
+              }
+            },
+            {
+              "code": "unitRatio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true,
+                "lookup": {
+                  "module": "item/item-uom",
+                  "match": [
+                    {
+                      "field": "item/item-uom.item",
+                      "eq": "item"
+                    },
+                    {
+                      "field": "item/item-uom.unit",
+                      "eq": "unit"
+                    }
+                  ],
+                  "value": "item/item-uom.ratio",
+                  "baseline": {
+                    "ref": "item",
+                    "field": "item/item.stockUnit",
+                    "value": 1,
+                    "on": "unit"
+                  }
+                }
+              }
+            },
+            {
               "code": "qty",
               "type": "decimal",
               "label": {
@@ -1659,7 +1727,37 @@
               "config": {
                 "scale": 3,
                 "required": true,
-                "showInList": true
+                "showInList": true,
+                "scaleFrom": {
+                  "via": [
+                    "unit"
+                  ],
+                  "field": "item/unit.decimals"
+                }
+              }
+            },
+            {
+              "code": "stockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "庫存單位數量",
+                "en-US": "Quantity in stock unit",
+                "th": "จำนวนตามหน่วยสต็อก",
+                "vi": "Số lượng theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "ROUND({qty} * {unitRatio}, 3)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "scaleFrom": {
+                  "via": [
+                    "item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals",
+                  "reject": true
+                }
               }
             },
             {
@@ -1771,16 +1869,61 @@
               "code": "qty",
               "type": "decimal",
               "label": {
-                "zh-TW": "數量（入正出負）",
-                "en-US": "Qty (in +, out −)",
-                "th": "จำนวน (เข้า + ออก −)",
-                "vi": "Số lượng (nhập +, xuất −)"
+                "zh-TW": "數量（庫存單位，入正出負）",
+                "en-US": "Quantity (stock unit, in + / out -)",
+                "th": "จำนวน (หน่วยสต็อก เข้า + / ออก -)",
+                "vi": "Số lượng (đơn vị tồn kho, nhập + / xuất -)"
               },
               "config": {
                 "scale": 3,
                 "required": true,
                 "showInList": true,
                 "isFilterable": true
+              }
+            },
+            {
+              "code": "docUnit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單據單位",
+                "en-US": "Document unit",
+                "th": "หน่วยในเอกสาร",
+                "vi": "Đơn vị chứng từ"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "docQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "單據數量",
+                "en-US": "Document quantity",
+                "th": "จำนวนในเอกสาร",
+                "vi": "Số lượng chứng từ"
+              },
+              "config": {
+                "scale": 3,
+                "showInList": true
+              }
+            },
+            {
+              "code": "unitRatio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "scale": 6
               }
             },
             {
@@ -1799,32 +1942,142 @@
               },
               "options": [
                 {
-                  "code": "in",
+                  "code": "receipt",
                   "label": {
-                    "zh-TW": "入庫",
-                    "en-US": "In",
-                    "th": "รับเข้า",
-                    "vi": "Nhập"
+                    "zh-TW": "進貨",
+                    "en-US": "Receipt",
+                    "th": "รับซื้อ",
+                    "vi": "Nhập mua"
                   },
                   "color": "green"
                 },
                 {
-                  "code": "out",
+                  "code": "purchase-return",
                   "label": {
-                    "zh-TW": "出庫",
-                    "en-US": "Out",
-                    "th": "จ่ายออก",
-                    "vi": "Xuất"
+                    "zh-TW": "採購退回",
+                    "en-US": "Purchase return",
+                    "th": "ส่งคืนผู้ขาย",
+                    "vi": "Trả hàng mua"
                   },
                   "color": "orange"
                 },
                 {
-                  "code": "adjust",
+                  "code": "shipment",
                   "label": {
-                    "zh-TW": "調整",
-                    "en-US": "Adjustment",
-                    "th": "ปรับปรุง",
-                    "vi": "Điều chỉnh"
+                    "zh-TW": "銷貨",
+                    "en-US": "Shipment",
+                    "th": "ส่งขาย",
+                    "vi": "Xuất bán"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "sales-return",
+                  "label": {
+                    "zh-TW": "銷貨退回",
+                    "en-US": "Sales return",
+                    "th": "ลูกค้าส่งคืน",
+                    "vi": "Hàng bán trả lại"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "production-receipt",
+                  "label": {
+                    "zh-TW": "完工入庫",
+                    "en-US": "Production receipt",
+                    "th": "รับจากการผลิต",
+                    "vi": "Nhập thành phẩm"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "issue",
+                  "label": {
+                    "zh-TW": "生產領用",
+                    "en-US": "Production issue",
+                    "th": "เบิกเข้าผลิต",
+                    "vi": "Xuất cho sản xuất"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "issue-return",
+                  "label": {
+                    "zh-TW": "生產退料",
+                    "en-US": "Production return",
+                    "th": "คืนจากการผลิต",
+                    "vi": "Trả về từ sản xuất"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "transfer-out",
+                  "label": {
+                    "zh-TW": "調撥出",
+                    "en-US": "Transfer out",
+                    "th": "โอนออก",
+                    "vi": "Chuyển đi"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "transfer-in",
+                  "label": {
+                    "zh-TW": "調撥入",
+                    "en-US": "Transfer in",
+                    "th": "โอนเข้า",
+                    "vi": "Chuyển đến"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "misc-in",
+                  "label": {
+                    "zh-TW": "雜項入",
+                    "en-US": "Misc. receipt",
+                    "th": "รับเบ็ดเตล็ด",
+                    "vi": "Nhập khác"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "misc-out",
+                  "label": {
+                    "zh-TW": "雜項出",
+                    "en-US": "Misc. issue",
+                    "th": "เบิกเบ็ดเตล็ด",
+                    "vi": "Xuất khác"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "scrap",
+                  "label": {
+                    "zh-TW": "報廢",
+                    "en-US": "Scrap",
+                    "th": "ตัดเป็นของเสีย",
+                    "vi": "Hủy bỏ"
+                  },
+                  "color": "red"
+                },
+                {
+                  "code": "count",
+                  "label": {
+                    "zh-TW": "盤點調整",
+                    "en-US": "Stock count",
+                    "th": "ปรับจากการตรวจนับ",
+                    "vi": "Điều chỉnh kiểm kê"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "opening",
+                  "label": {
+                    "zh-TW": "期初",
+                    "en-US": "Opening balance",
+                    "th": "ยอดยกมา",
+                    "vi": "Số dư đầu kỳ"
                   },
                   "color": "blue"
                 }
@@ -2428,12 +2681,33 @@
               "to": "move.qty",
               "from": {
                 "side": "line",
+                "field": "receipt-line.stockQty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "field": "receipt-line.unit"
+              }
+            },
+            {
+              "to": "move.docQty",
+              "from": {
+                "side": "line",
                 "field": "receipt-line.qty"
               }
             },
             {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "field": "receipt-line.unitRatio"
+              }
+            },
+            {
               "to": "move.kind",
-              "const": "opt_in"
+              "const": "opt_receipt"
             },
             {
               "to": "move.moveDate",
@@ -2521,12 +2795,33 @@
               "to": "move.qty",
               "formula": {
                 "side": "line",
+                "expr": "-{shipment-line.stockQty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "field": "shipment-line.unit"
+              }
+            },
+            {
+              "to": "move.docQty",
+              "formula": {
+                "side": "line",
                 "expr": "-{shipment-line.qty}"
               }
             },
             {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "field": "shipment-line.unitRatio"
+              }
+            },
+            {
               "to": "move.kind",
-              "const": "opt_out"
+              "const": "opt_shipment"
             },
             {
               "to": "move.moveDate",
@@ -2588,7 +2883,15 @@
         ],
         "to": "posted"
       },
-      "when": null,
+      "when": {
+        "all": [
+          {
+            "field": "adjust.reason",
+            "op": "ne",
+            "value": "opt_opening"
+          }
+        ]
+      },
       "effects": [
         {
           "code": "post",
@@ -2614,12 +2917,127 @@
               "to": "move.qty",
               "from": {
                 "side": "line",
+                "field": "adjust-line.stockQty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "field": "adjust-line.unit"
+              }
+            },
+            {
+              "to": "move.docQty",
+              "from": {
+                "side": "line",
                 "field": "adjust-line.qty"
               }
             },
             {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "field": "adjust-line.unitRatio"
+              }
+            },
+            {
               "to": "move.kind",
-              "const": "opt_adjust"
+              "const": "opt_count"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "adjust.no"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "inv-adjust-opening-post",
+      "name": {
+        "zh-TW": "期初庫存過帳",
+        "en-US": "Post opening balance",
+        "th": "ผ่านรายการยอดยกมา",
+        "vi": "Ghi sổ số dư đầu kỳ"
+      },
+      "active": true,
+      "source": "adjust",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": {
+        "all": [
+          {
+            "field": "adjust.reason",
+            "op": "eq",
+            "value": "opt_opening"
+          }
+        ]
+      },
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "move",
+          "each": "adjust-line",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "field": "adjust-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "adjust.warehouse"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "adjust-line.stockQty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "field": "adjust-line.unit"
+              }
+            },
+            {
+              "to": "move.docQty",
+              "from": {
+                "side": "line",
+                "field": "adjust-line.qty"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "field": "adjust-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_opening"
             },
             {
               "to": "move.moveDate",
@@ -2660,6 +3078,13 @@
           "kind": "reverse",
           "target": "move",
           "ofEvent": "inv-adjust-post",
+          "ofEffect": "post"
+        },
+        {
+          "code": "undo-opening",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-adjust-opening-post",
           "ofEffect": "post"
         }
       ]
@@ -2702,7 +3127,8 @@
       "module": "move",
       "reversalField": "move.reverses",
       "negate": [
-        "move.qty"
+        "move.qty",
+        "move.docQty"
       ],
       "swap": []
     }

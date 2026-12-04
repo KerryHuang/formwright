@@ -94,7 +94,7 @@ public class MesItemMasterTests : IDisposable
         var w = await FieldsByLabel(_admin, "prod-workorder");
         Str(wo, w["品號"]).Should().Be("A-100");
         Str(wo, w["品名"]).Should().Be("示範品");
-        Str(wo, w["單位"]).Should().Be("個");
+        Num(wo, w["單位"]).Should().Be(await ApiTestKit.UnitIdAsync(_admin), "工令單位帶品項的庫存單位");
         var renamed = await _admin.PutAsJsonAsync($"{Base}/records/{Id(wo)}", new
         {
             values = new Dictionary<string, object> { [w["品名"]] = "示範品（藍）" }, rowVersion = wo.GetProperty("rowVersion").GetString()

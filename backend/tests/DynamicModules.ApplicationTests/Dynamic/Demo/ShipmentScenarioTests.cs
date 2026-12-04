@@ -82,7 +82,7 @@ public class ShipmentScenarioTests(DemoGeneratedFixture fx)
         var warehouse = (await fx.Records("inv-warehouse")).Single(w => DemoGeneratedFixture.Text(w, name) == "主倉").Id;
         var itemKey = await fx.Key("inv-move", "品項");
         var warehouseKey = await fx.Key("inv-move", "倉庫");
-        var qty = await fx.Key("inv-move", "數量（入正出負）");
+        var qty = await fx.Key("inv-move", "數量（庫存單位，入正出負）");
         // 庫存異動可能超過一頁，直接讀資料庫
         return (await DemoDb.Records(fx.Host.Db.Context, "inv-move"))
             .Select(r => JsonDocument.Parse(r.ValuesJson).RootElement)

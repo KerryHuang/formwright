@@ -133,8 +133,8 @@ public class InventoryAppTests : IDisposable
         var mv = moves[0];
         Ref(mv, m["品項"]).Should().Be(item);
         Ref(mv, m["倉庫"]).Should().Be(wh);
-        Num(mv, m["數量（入正出負）"]).Should().Be(4m);
-        Str(mv, m["類型"]).Should().Be(await rig.Opt("move", "類型", "入庫"));
+        Num(mv, m["數量（庫存單位，入正出負）"]).Should().Be(4m);
+        Str(mv, m["類型"]).Should().Be(await rig.Opt("move", "類型", "進貨"));
         Str(mv, m["來源單號"]).Should().Be(Str(firstFull, r["進貨單號"])).And.StartWith("RC-");
         Str(mv, m["異動日期"]).Should().Be(DateTime.Today.ToString("yyyy-MM-dd"));
         mv.GetProperty("ownerUserId").GetString().Should().Be(firstFull.GetProperty("ownerUserId").GetString()).And.Be(Keeper);
@@ -157,7 +157,7 @@ public class InventoryAppTests : IDisposable
         moves = await rig.MovesAsync();
         moves.Should().HaveCount(2);
         Ref(moves[1], m["沖銷的異動"]).Should().Be(Id(mv));
-        Num(moves[1], m["數量（入正出負）"]).Should().Be(-4m);
+        Num(moves[1], m["數量（庫存單位，入正出負）"]).Should().Be(-4m);
         (await rig.BalanceAsync(item, wh)).Should().Be(0m);
     }
 
@@ -212,13 +212,13 @@ public class InventoryAppTests : IDisposable
         });
         zero.StatusCode.Should().Be(HttpStatusCode.BadRequest, "調整數量不可為 0");
 
-        var loss = await rig.AdjustDraftAsync(wh, item, -6, "損耗");
+        var loss = await rig.AdjustDraftAsync(wh, item, -6, "盤點");
         var blocked = await rig.TransitionAsync(_admin, loss, "adjust", "已過帳");
         blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await blocked.Content.ReadAsStringAsync()).Should().Contain("庫存不足");
         (await rig.BalanceAsync(item, wh)).Should().Be(5m);
 
-        await rig.TransitionOk(_admin, await rig.AdjustDraftAsync(wh, item, -5, "損耗"), "adjust", "已過帳");
+        await rig.TransitionOk(_admin, await rig.AdjustDraftAsync(wh, item, -5, "盤點"), "adjust", "已過帳");
         (await rig.BalanceAsync(item, wh)).Should().Be(0m);
     }
 
@@ -241,7 +241,7 @@ public class InventoryAppTests : IDisposable
 
         // 系統管理員直接沖銷那筆入庫異動也一樣被檢查擋下；沖銷請求造成的檢查違規回 409（s2e T-S19、修正輪 1 必修 5）
         var m = await rig.F("move");
-        var inMove = (await rig.MovesAsync()).First(x => Num(x, m["數量（入正出負）"]) == 5m);
+        var inMove = (await rig.MovesAsync()).First(x => Num(x, m["數量（庫存單位，入正出負）"]) == 5m);
         var reverse = await _admin.PostAsJsonAsync($"{Base}/records/{Id(inMove)}/reverse", new { values = new Dictionary<string, object>() });
         reverse.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await reverse.Content.ReadAsStringAsync()).Should().Contain("庫存不足");
@@ -260,14 +260,14 @@ public class InventoryAppTests : IDisposable
 
         var put = await _admin.PutAsJsonAsync($"{Base}/records/{Id(move)}", new
         {
-            values = new Dictionary<string, object> { [m["數量（入正出負）"]] = 99 }, rowVersion = move.GetProperty("rowVersion").GetString()
+            values = new Dictionary<string, object> { [m["數量（庫存單位，入正出負）"]] = 99 }, rowVersion = move.GetProperty("rowVersion").GetString()
         });
         put.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await _admin.DeleteAsync($"{Base}/records/{Id(move)}?rowVersion={Uri.EscapeDataString(move.GetProperty("rowVersion").GetString()!)}"))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
 
         var reversal = await PostOk(_admin, $"{Base}/records/{Id(move)}/reverse", new { values = new Dictionary<string, object>() });
-        Num(reversal, m["數量（入正出負）"]).Should().Be(-10m);
+        Num(reversal, m["數量（庫存單位，入正出負）"]).Should().Be(-10m);
         Ref(reversal, m["沖銷的異動"]).Should().Be(Id(move));
         (await _admin.PostAsJsonAsync($"{Base}/records/{Id(move)}/reverse", new { values = new Dictionary<string, object>() }))
             .StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -291,7 +291,7 @@ public class InventoryAppTests : IDisposable
             (await c.GetAsync($"{Base}/modules/{rig.Key("move")}/records/paged")).StatusCode.Should().Be(HttpStatusCode.OK, user);
             (await c.PostAsJsonAsync($"{Base}/modules/{rig.Key("move")}/records", new
             {
-                values = new Dictionary<string, object> { [m["品項"]] = item, [m["倉庫"]] = wh, [m["數量（入正出負）"]] = 5, [m["類型"]] = await rig.Opt("move", "類型", "入庫") }
+                values = new Dictionary<string, object> { [m["品項"]] = item, [m["倉庫"]] = wh, [m["數量（庫存單位，入正出負）"]] = 5, [m["類型"]] = await rig.Opt("move", "類型", "進貨") }
             })).StatusCode.Should().Be(HttpStatusCode.Forbidden, user);
             (await c.PostAsJsonAsync($"{Base}/records/{Id(move)}/reverse", new { values = new Dictionary<string, object>() }))
                 .StatusCode.Should().Be(HttpStatusCode.Forbidden, user);
@@ -351,7 +351,7 @@ public class InventoryAppTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
         exported.GetProperty("formatVersion").GetInt32().Should().Be(19, "格式 19：s2g1 單位換算共用核心");
-        exported.GetProperty("events").GetArrayLength().Should().Be(6);
+        exported.GetProperty("events").GetArrayLength().Should().Be(7);
         exported.GetProperty("checks").GetArrayLength().Should().Be(1);
         exported.GetProperty("ledgers").GetArrayLength().Should().Be(1);
         var integrations = exported.GetProperty("integrations").EnumerateArray().ToDictionary(i => i.GetProperty("code").GetString()!);

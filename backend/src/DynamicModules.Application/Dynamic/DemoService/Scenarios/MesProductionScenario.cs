@@ -240,7 +240,7 @@ public sealed class MesProductionScenario : IDemoScenario
     private static Dictionary<string, System.Text.Json.JsonElement?> WorkorderValues(DemoContext ctx, DemoRecord? order, int row, DemoRecord item,
         int qty, DateOnly start, DateOnly due, int n, int opCount)
     {
-        var values = ctx.Values("workorder", ("itemNo", item.Facts["no"]), ("itemName", item.Facts["name"]), ("qty", qty), ("unit", "pcs"),
+        var values = ctx.Values("workorder", ("itemNo", item.Facts["no"]), ("itemName", item.Facts["name"]), ("qty", qty),
             ("plannedStart", Iso(start)), ("dueDate", Iso(due)), ("priority", ctx.Opt("workorder", n % 4 == 1 ? "urgent" : "normal")),
             ("status", ctx.Opt("workorder", "draft")), ("finalSeq", opCount));
         foreach (var (key, value) in order is null

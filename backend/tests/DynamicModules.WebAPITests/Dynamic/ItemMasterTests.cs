@@ -325,7 +325,7 @@ public class ItemMasterTests : IDisposable
 
         async Task<HttpResponseMessage> Move(long item) => await _admin.PostAsJsonAsync($"{Base}/modules/inv-move/records", new
         {
-            values = new Dictionary<string, object> { [m["品項"]] = item, [m["倉庫"]] = warehouse, [m["數量（入正出負）"]] = 1, [m["類型"]] = kind }
+            values = new Dictionary<string, object> { [m["品項"]] = item, [m["倉庫"]] = warehouse, [m["數量（庫存單位，入正出負）"]] = 1, [m["類型"]] = kind }
         });
 
         var writes = new (string Module, Func<long, Task<HttpResponseMessage>> Write)[]

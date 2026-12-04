@@ -341,6 +341,6 @@ internal sealed class InventoryRig
         var m = await F("move");
         return (await MovesAsync())
             .Where(x => Ref(x, m["品項"]) == item && Ref(x, m["倉庫"]) == warehouse)
-            .Sum(x => Num(x, m["數量（入正出負）"]) ?? 0);
+            .Sum(x => Num(x, m["數量（庫存單位，入正出負）"]) ?? 0);
     }
 }

@@ -144,7 +144,7 @@ public class MesInventoryScenarioTests(DemoGeneratedFixture fx)
 
         var item = await fx.Key("inv-move", "品項");
         var warehouse = await fx.Key("inv-move", "倉庫");
-        var qty = await fx.Key("inv-move", "數量（入正出負）");
+        var qty = await fx.Key("inv-move", "數量（庫存單位，入正出負）");
         var balances = (await fx.Records("inv-move")).GroupBy(m => (Ref(m, item), Ref(m, warehouse)))
             .ToDictionary(g => g.Key, g => g.Sum(m => Num(m, qty)));
         balances.Should().NotBeEmpty().And.OnlyContain(b => b.Value >= 0, "沒有負庫存");

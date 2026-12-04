@@ -1,6 +1,6 @@
 {
  "format": "formwright-app",
- "formatVersion": 18,
+ "formatVersion": 19,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
@@ -144,10 +144,6 @@
           {
            "from": "item/item.name",
            "to": "itemName"
-          },
-          {
-           "from": "item/item.unit",
-           "to": "unit"
           }
          ]
         }
@@ -196,14 +192,27 @@
       },
       {
        "code": "unit",
-       "type": "text",
+       "type": "reference",
        "label": {
         "zh-TW": "單位",
         "en-US": "Unit",
         "th": "หน่วย",
         "vi": "Đơn vị"
        },
-       "config": {}
+       "config": {
+        "refTarget": {
+         "kind": "module",
+         "app": "item",
+         "key": "unit"
+        },
+        "readOnly": true,
+        "defaultChain": [
+         {
+          "ref": "item",
+          "field": "item/item.stockUnit"
+         }
+        ]
+       }
       },
       {
        "code": "plannedStart",
@@ -2355,8 +2364,27 @@
          }
         },
         {
+         "to": "inventory/move.docUnit",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.unit"
+         }
+        },
+        {
+         "to": "inventory/move.docQty",
+         "from": {
+          "side": "header",
+          "field": "report.finalGood"
+         }
+        },
+        {
+         "to": "inventory/move.unitRatio",
+         "const": 1
+        },
+        {
          "to": "inventory/move.kind",
-         "const": "opt_in"
+         "const": "opt_production-receipt"
         },
         {
          "to": "inventory/move.moveDate",

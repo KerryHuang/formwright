@@ -98,7 +98,7 @@ public class InventoryPackageTests
     {
         var p = Package.Value;
         p.Events.Select(e => e.Code).Should().BeEquivalentTo(
-            "inv-receipt-post", "inv-receipt-cancel", "inv-shipment-post", "inv-shipment-cancel", "inv-adjust-post", "inv-adjust-cancel");
+            "inv-receipt-post", "inv-receipt-cancel", "inv-shipment-post", "inv-shipment-cancel", "inv-adjust-post", "inv-adjust-opening-post", "inv-adjust-cancel");
         p.Checks.Should().ContainSingle().Which.Code.Should().Be("inv-no-negative-stock");
         p.Ledgers.Should().ContainSingle().Which.Module.Should().Be("move");
         p.Conversions.Should().BeEmpty("採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）");

@@ -72,7 +72,8 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     }
 
     private static bool IsUnitAddition(JsonNode? n) => n is JsonObject o
-        && ((string?)o["code"] is "unitRatio" or "stockQty" || ((string?)(o["from"] as JsonValue))?.EndsWith(".unitRatio", StringComparison.Ordinal) == true);
+        && ((string?)o["code"] is "unitRatio" or "stockQty" or "docUnit" or "docQty" || ((string?)(o["from"] as JsonValue))?.EndsWith(".unitRatio", StringComparison.Ordinal) == true
+        || (string?)(o["to"] as JsonValue) is "move.docUnit" or "move.docQty" or "move.unitRatio");
 
     private static void OldSales(JsonNode p)
     {
@@ -110,7 +111,18 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
 
     private static void OldInventory(JsonNode p)
     {
+        // 異動模組的欄位保留新版（生產的完工入庫整合寫這些欄位，舊版庫存要載得進來），只拿掉本包事件對它們的寫入
+        var modules = p["modules"]!.AsArray();
+        var move = modules.Single(m => (string?)m!["code"] == "move")!;
+        var keptMove = move.DeepClone();
         StripUnitKeys(p);
+        modules[modules.IndexOf(modules.Single(m => (string?)m!["code"] == "move"))] = keptMove;
+        // 舊版異動直接寫明細數量
+        foreach (var set in p["events"]!.AsArray().SelectMany(e => e!["effects"]!.AsArray()).SelectMany(x => x!["set"]?.AsArray() ?? []))
+        {
+            if (set!["from"]?["field"] is JsonValue from) set["from"]!["field"] = from.GetValue<string>().Replace(".stockQty", ".qty");
+            if (set["formula"]?["expr"] is JsonValue expr) set["formula"]!["expr"] = expr.GetValue<string>().Replace(".stockQty", ".qty");
+        }
         p["formatVersion"] = 15;
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;

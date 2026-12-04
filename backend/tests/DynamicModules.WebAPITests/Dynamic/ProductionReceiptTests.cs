@@ -202,7 +202,7 @@ public class ProductionReceiptTests : IDisposable
         {
             rules = new[]
             {
-                new { kind = "required", condition = new { all = new[] { new { field = long.Parse(m["數量（入正出負）"][2..]), op = "isNotEmpty" } } },
+                new { kind = "required", condition = new { all = new[] { new { field = long.Parse(m["數量（庫存單位，入正出負）"][2..]), op = "isNotEmpty" } } },
                       targets = new[] { $"field:{m["說明"][2..]}" }, message = (object?)null, active = true }
             }
         })).StatusCode.Should().Be(HttpStatusCode.OK);
