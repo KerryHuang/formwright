@@ -185,6 +185,26 @@ public static class RecordValueProcessor
         return Empty(a) ? Empty(b) : !Empty(b) && a!.Value.GetRawText() == b!.Value.GetRawText();
     }
 
+    /// <summary>
+    /// 使用者不能寫、也不是系統填入的欄位，把請求帶的值丟掉。要在帶值、查表、換價之前做：<see cref="Process"/> 本來就忽略這些輸入，
+    /// 但那些步驟會拿它當依據算出系統值，偽造的輸入就間接寫得進去。
+    /// </summary>
+    /// <returns>丟掉了值的欄位 Id：依丟掉的值算出的合法參照集合也要拿掉（見 <see cref="Without"/>），否則會擋到系統帶的值。</returns>
+    public static IReadOnlySet<long> DropUnwritable(
+        Module module, IDictionary<string, JsonElement?> input, EffectivePermissions permissions, Func<Field, bool> writable,
+        IReadOnlySet<string> keep)
+    {
+        var dropped = new HashSet<long>();
+        foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active))
+            if (!keep.Contains(field.Key) && (permissions.Frozen.ContainsKey(field.Id) || !writable(field)) && input.Remove(field.Key))
+                dropped.Add(field.Id);
+        return dropped;
+    }
+
+    public static Dictionary<long, IReadOnlySet<string>> Without(
+        IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlySet<long> dropped) =>
+        validRefKeys.Where(kv => !dropped.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
+
     /// <summary>使用者自己能寫的欄位（不含系統填入）：權限、Config.ReadOnly、規則唯讀、狀態機唯讀狀態。</summary>
     public static Func<Field, bool> WritablePredicate(
         Module module, IReadOnlyDictionary<string, JsonElement?>? previous, EffectivePermissions permissions,

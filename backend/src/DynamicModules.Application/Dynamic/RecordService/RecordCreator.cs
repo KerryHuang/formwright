@@ -43,6 +43,10 @@ public class RecordCreator(
         refHidden.UnionWith(picked.DerivedReferenceIds);
         var validRefKeys = await refs.ValidKeysAsync(module, filled, null, ct, refHidden);
         RecordValueProcessor.RejectFrozenInput(module, input, null, userIds, registry, perms, validRefKeys, extraSystemKeys, locale.SystemDefault);
+        var dropped = RecordValueProcessor.DropUnwritable(module, filled, perms,
+            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today),
+            SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys));
+        validRefKeys = RecordValueProcessor.Without(validRefKeys, dropped);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(
             module, filled, null, validRefKeys, RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct));
         var refFilled = systemKeys.ToHashSet();

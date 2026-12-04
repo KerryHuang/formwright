@@ -73,6 +73,10 @@ public class UpdateRecordHandler(
         if (picked.Result is { } pickFailed) return pickFailed;
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct, picked.DerivedReferenceIds);
         RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);
+        var dropped = RecordValueProcessor.DropUnwritable(module, input, perms,
+            RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today),
+            new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]));
+        validRefKeys = RecordValueProcessor.Without(validRefKeys, dropped);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys,
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
         var refFilled = systemKeys.ToHashSet();

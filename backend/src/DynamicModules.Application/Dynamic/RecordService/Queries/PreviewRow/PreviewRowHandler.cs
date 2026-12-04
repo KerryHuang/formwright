@@ -41,6 +41,7 @@ public class PreviewRowHandler(
         var headerValues = parentKey is null ? null : request.HeaderValues ?? [];
         var userIds = await modules.ListUserIdsAsync(ct);
         var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today);
+        RecordValueProcessor.DropUnwritable(module, input, perms, writable, new HashSet<string>(parentKey is null ? [] : [detailKey!]));
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct);
 
         var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct));

@@ -246,6 +246,12 @@ public class DetailWriter(
             validRefKeys[set.ParentField.Id] = new HashSet<string> { parentId.ToString() };
         }
         RecordValueProcessor.RejectFrozenInput(set.Child, input, previous, userIds, registry, set.Permissions, validRefKeys, row.SystemKeys, locale.SystemDefault);
+        // 履約欄位的人工輸入看的是丟掉之前的值（唯讀欄位也能手填）
+        var typed = new Dictionary<string, JsonElement?>(input);
+        var dropped = RecordValueProcessor.DropUnwritable(set.Child, input, set.Permissions,
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today),
+            new HashSet<string>([parentKey, .. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]));
+        validRefKeys = RecordValueProcessor.Without(validRefKeys, dropped);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(set.Child, input, previous, validRefKeys,
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
         var refFilled = systemKeys.ToHashSet();
@@ -279,7 +285,7 @@ public class DetailWriter(
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         set.Changes.Add(new DetailRowChange(record, previous, values)
         {
-            TraceInputs = TraceInputsOf(set.Child, input, previous, set.Permissions, userIds)
+            TraceInputs = TraceInputsOf(set.Child, typed, previous, set.Permissions, userIds)
         });
         return false;
     }

@@ -16,14 +16,15 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
 {
     private const int DefaultScale = 2;
 
-    /// <returns>要套用的位數與來源名稱；任一層參照或位數欄位空白回 null（不限制）。</returns>
-    public async Task<(int Scale, string SourceTitle)?> ResolveAsync(
+    /// <returns>要套用的位數、來源名稱與來源記錄（經參照取位數時；顯示名稱前要由呼叫端確認讀得到）；任一層參照或位數欄位空白回 null（不限制）。</returns>
+    public async Task<(int Scale, string SourceTitle, long? SourceId)?> ResolveAsync(
         Module module, Field field, IReadOnlyDictionary<string, JsonElement?> row, IReadOnlyDictionary<string, JsonElement?>? header,
         CancellationToken ct)
     {
         if (field.Config.ScaleFrom is not { } from) return null;
         var values = from.Parent ? header : row;
         var title = "";
+        long? sourceId = null;
         foreach (var refId in from.Via ?? [])
         {
             if (!long.TryParse(LookupMatch.KeyOf(values?.GetValueOrDefault(LookupReader.KeyOfField(refId))),
@@ -31,6 +32,7 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
                 || await records.GetAsync(recordId, ct) is not { DeleteFlag: false } record) return null;
             values = RecordValueProcessor.Parse(record.ValuesJson);
             title = record.Title;
+            sourceId = record.Id;
         }
         if (values?.GetValueOrDefault(LookupReader.KeyOfField(from.FieldId)) is not { ValueKind: JsonValueKind.Number } n) return null;
         if (from.Via is not { Count: > 0 })
@@ -38,7 +40,7 @@ public class ScaleFromResolver(IModuleRepository modules, IRecordRepository reco
             var holder = from.Parent ? await ParentOfAsync(module, ct) : module;
             title = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == from.FieldId)?.LabelI18n.Resolve(locale.Current) ?? "";
         }
-        return (Clamp(field, n.GetDecimal()), title);
+        return (Clamp(field, n.GetDecimal()), title, sourceId);
     }
 
     public static int Clamp(Field field, decimal scale) => (int)Math.Clamp(decimal.Truncate(scale), 0, field.Config.Scale ?? DefaultScale);

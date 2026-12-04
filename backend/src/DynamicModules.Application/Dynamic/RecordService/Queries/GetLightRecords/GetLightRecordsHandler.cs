@@ -48,7 +48,8 @@ public class GetLightRecordsHandler(
                     source.Field, source.Module!, source.Header, source.Permissions!, module, request.ParentValue, ct));
             if (source.Field.Config.Lookup?.CandidateFieldId is not null)
             {
-                var allowed = await LookupAllowedAsync(source.Module!, source.Field, request.ParentValue, ct);
+                var allowed = await LookupAllowedAsync(
+                    source.Field, source.Module!, source.Header, source.Permissions!, request.ParentValue, ct);
                 if (allowed is { Except: true }) excluded.UnionWith(allowed.Ids);
                 else if (allowed is not null) ids = ids is null ? [.. allowed.Ids] : [.. ids.Intersect(allowed.Ids)];
                 excluded.UnionWith(await candidates.InactiveIdsAsync(source.Field, ct));
@@ -65,16 +66,44 @@ public class GetLightRecordsHandler(
     /// <summary>
     /// 挑選器只帶得到一個上層值：填進查表條件引用的第一個欄位（本模組或表頭）。$self 查表的列在畫面上，伺服器不算集合。
     /// </summary>
-    private async Task<LookupAllowed?> LookupAllowedAsync(Module source, Field field, string? parentValue, CancellationToken ct)
+    private async Task<LookupAllowed?> LookupAllowedAsync(
+        Field field, Module source, Module? header, EffectivePermissions sourcePermissions, string? parentValue, CancellationToken ct)
     {
         var lookup = field.Config.Lookup!;
         if (lookup.Match.Any(m => m.EqSpecial is not null) || string.IsNullOrEmpty(parentValue)
             || lookup.Match.FirstOrDefault(m => m.EqFieldId is not null) is not { } first) return null;
+        // 條件值是呼叫端給的，候選卻以系統身分取：和上層過濾同一個判準，否則可以拿讀不到的記錄探查它的關聯
+        if (!await MayMatchAsync(first.EqParent ? header : source, first.EqFieldId!.Value,
+                first.EqParent ? null : sourcePermissions, parentValue, ct))
+            return new LookupAllowed(new HashSet<long>(), false, null);
         var values = new Dictionary<string, JsonElement?>
         {
             [LookupReader.KeyOfField(first.EqFieldId!.Value)] = JsonSerializer.SerializeToElement(parentValue)
         };
         return await candidates.AllowedIdsAsync(source, field, values, first.EqParent ? values : null, null, null, ct);
+    }
+
+    /// <summary>呼叫端看得到條件欄位；它是模組參照時，值要是讀得到的記錄。permissions 為 null 表示用持有模組（表頭）自己的讀取權。</summary>
+    private async Task<bool> MayMatchAsync(
+        Module? holder, long fieldId, EffectivePermissions? permissions, string value, CancellationToken ct)
+    {
+        var field = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active);
+        if (field is null) return false;
+        permissions ??= (await guard.AuthorizeAsync(holder!, PermissionAction.Read, ct)).Permissions;
+        if (permissions is null || !permissions.CanSee(field)) return false;
+        if (field.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target) return true;
+        return await ReadableTargetAsync(target.Key, value, ct) is not null;
+    }
+
+    /// <summary>值指得到目標模組裡呼叫端讀取範圍內的記錄時回它的 id。</summary>
+    private async Task<long?> ReadableTargetAsync(string moduleKey, string value, CancellationToken ct)
+    {
+        if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return null;
+        var module = await modules.GetByKeyAsync(moduleKey, includeChildren: true, ct);
+        if (module is null || !module.IsReadable()) return null;
+        var access = await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
+        if (access.Permissions is not { } perms) return null;
+        return (await records.ListVisibleIdsAsync(module.Id, [id], perms.OwnerUserIds, ct)).Contains(id) ? id : null;
     }
 
     private static HashSet<long>? ParseIds(string? text) => text is null
@@ -128,13 +157,7 @@ public class GetLightRecordsHandler(
             : sourcePermissions;
         if (holder is null || !holder.CanSee(parentField)) return none;
 
-        var parentTarget = parentField.Config.RefTarget!;
-        if (!long.TryParse(parentValue, NumberStyles.None, CultureInfo.InvariantCulture, out var id)) return none;
-        var parentModule = await modules.GetByKeyAsync(parentTarget.Key, includeChildren: true, ct);
-        if (parentModule is null || !parentModule.IsReadable()) return none;
-        var access = await guard.AuthorizeAsync(parentModule, PermissionAction.Read, ct);
-        if (access.Permissions is not { } perms) return none;
-        return (await records.ListVisibleIdsAsync(parentModule.Id, [id], perms.OwnerUserIds, ct)).Contains(id)
+        return await ReadableTargetAsync(parentField.Config.RefTarget!.Key, parentValue, ct) is { } id
             ? new FieldValueIn(matching.Key, [id.ToString(CultureInfo.InvariantCulture)])
             : none;
     }
