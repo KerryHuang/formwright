@@ -5,28 +5,45 @@ const sources = import.meta.glob(['../**/*.{ts,vue}', '!../**/*.spec.ts', '!../s
   query: '?raw', import: 'default', eager: true,
 }) as Record<string, string>;
 
+/** 例外綁「檔案＋名稱」：別的檔案宣告同名常數一樣要擋。 */
 const ALLOWED = [
   // 登入前就要用的語系解析，等不到 GET /me
-  'MAX_CODE_LENGTH', 'MAX_PARENT_DEPTH',
+  './locale.ts MAX_CODE_LENGTH',
+  './locale-settings.ts MAX_PARENT_DEPTH',
   // 畫面呈現與數值型別，不是和後端共有的上限
-  'MANUAL_LABEL_MAX_PX', 'MAX_ZOOM', 'GRAPH_MAX_HEIGHT_RATIO', 'MAX_LONG',
+  '../domain/dynamic/approval-graph-layout.ts MANUAL_LABEL_MAX_PX',
+  '../presentation/dynamic/approval/progress-graph.ts MAX_ZOOM',
+  '../presentation/dynamic/approval/progress-graph.ts GRAPH_MAX_HEIGHT_RATIO',
+  '../domain/dynamic/approval-notify.ts MAX_LONG',
 ];
 
-/** 票 #218：maxlength 不寫數字；例外只有驗證碼 6 位（TOTP 格式，不是可調的上限）。 */
-const literalLengths = Object.entries(sources).flatMap(([file, source]) =>
-  [...source.matchAll(/<[\w-]+\b[^<]*?(?<![:\w-]):?maxlength="(\d+)"[^<]*?>/gs)]
-    .filter((m) => !(m[1] === '6' && m[0].includes('one-time-code')))
-    .map((m) => ({ file, maxlength: m[1] })));
+/** 票 #218：maxlength、max 不寫數字（單雙引號、綁定或靜態都算）。 */
+const ALLOWED_ATTRS = [
+  // #234、#218 範圍外的既有字面值：儀表板前 N 筆與比較期數、超轉容許百分比、小數位數
+  '../presentation/dashboards/CardOptionsDialog.vue max=100',
+  '../presentation/dashboards/CardOptionsDialog.vue max=12',
+  '../presentation/dynamic/conversions/ConversionEditorDialog.vue max=100',
+  '../presentation/dynamic/designer/FieldEditorDialog.vue max=6',
+];
+
+const literalAttrs = Object.entries(sources).flatMap(([file, source]) =>
+  [...source.matchAll(/<[\w-]+\b[^<]*?>/gs)].flatMap(([tag]) =>
+    [...tag.matchAll(/(?<![\w-])(maxlength|max)=(["'])\s*(\d+)\s*\2/g)]
+      // 驗證碼 6 位是 TOTP 格式，不是可調的上限
+      .filter((m) => !(m[1] === 'maxlength' && m[3] === '6' && tag.includes('one-time-code')))
+      .map((m) => `${file} ${m[1]}=${m[3]}`)));
 
 const declared = Object.entries(sources).flatMap(([file, source]) =>
-  [...source.matchAll(/\b((?:\w+_)?MAX(?:_\w+)?)\s*=\s*\d/g)].map((m) => ({ file, name: m[1]! })));
+  [...source.matchAll(/\b((?:\w+_)?MAX(?:_\w+)?)\s*(?::\s*[^=;\n]+)?=\s*\d/g)].map((m) => `${file} ${m[1]!}`));
 
 describe('limits are not duplicated in the frontend', () => {
-  it('scans the sources', () => expect(declared.map((d) => d.name)).toContain('MAX_PARENT_DEPTH'));
+  it('scans the sources', () => expect(declared).toContain('./locale-settings.ts MAX_PARENT_DEPTH'));
 
-  it('writes no literal maxlength except one-time codes', () => expect(literalLengths).toEqual([]));
+  it('writes no literal maxlength or max outside the allow list', () => {
+    expect(literalAttrs.filter((a) => !ALLOWED_ATTRS.includes(a))).toEqual([]);
+  });
 
   it('declares no MAX constant outside the allow list', () => {
-    expect(declared.filter((d) => !ALLOWED.includes(d.name))).toEqual([]);
+    expect(declared.filter((d) => !ALLOWED.includes(d))).toEqual([]);
   });
 });

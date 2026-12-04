@@ -226,7 +226,9 @@ public class NameI18nApiTests : IDisposable
         limits.GetProperty("recordSearch").GetInt32().Should().Be(100);
         limits.GetProperty("printTemplateKey").GetInt32().Should().Be(40);
         limits.GetProperty("siteName").GetInt32().Should().Be(100);
-        // 列印範本鍵的格式寫在正規式裡，長度常數要和它一致
+        // 列印範本鍵 2 到 max 字
+        DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch("a").Should().BeFalse();
+        DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch("ab").Should().BeTrue();
         var max = limits.GetProperty("printTemplateKey").GetInt32();
         DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch(new string('a', max)).Should().BeTrue();
         DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch(new string('a', max + 1)).Should().BeFalse();

@@ -14,18 +14,20 @@ public record PrintTemplateOption(string Key, I18nText Name);
 
 public record PrintedDocument(string Html);
 
-public static partial class PrintTemplateRules
+public static class PrintTemplateRules
 {
     public const int MaxBodyLength = 100_000;
     /// <summary>範本名稱每語最長字元數（存檔驗證與語系包 designData 共用；技術限制）。</summary>
     public const int MaxNameLength = 100;
     public const string NotFound = "找不到列印範本";
 
-    /// <summary>範本鍵最長字元數；要和 <see cref="KeyPattern"/> 的正規式一起改。</summary>
+    /// <summary>範本鍵最長字元數（技術限制）；<see cref="KeyPattern"/> 與 GET /me limits 都用它。</summary>
     public const int MaxKeyLength = 40;
 
-    [GeneratedRegex(@"^[a-z][a-z0-9-]{1,39}$")]
-    public static partial Regex KeyPattern();
+    // 首字另算，所以後段最多 MaxKeyLength - 1
+    private static readonly Regex Key = new($"^[a-z][a-z0-9-]{{1,{MaxKeyLength - 1}}}$", RegexOptions.Compiled);
+
+    public static Regex KeyPattern() => Key;
 
     public static PrintTemplateResponse ToResponse(this PrintTemplate t) => new(t.Key, t.NameI18n, t.Body, t.Active);
 }
