@@ -128,28 +128,37 @@ public partial class TraceTotalPackageTests
     public async Task TB2_18c_Upgrade_UnrelatedViolatingGroup_NotSwept()
     {
         await SetupAsync(owner: P.OwnerAutoPackage());
+        var closed = new List<PlanDoc>();
         foreach (var _ in new[] { 1, 2 })
         {
-            var closed = await PlanAsync(2);
-            (await SetStatusAsync(P.Plan, ["open", "full", "done"], closed.Id, "done")).StatusCode.Should().Be(HttpStatusCode.OK);
+            closed.Add(await PlanAsync(2));
+            (await SetStatusAsync(P.Plan, ["open", "full", "done"], closed[^1].Id, "done")).StatusCode.Should().Be(HttpStatusCode.OK);
         }
+        var closedBefore = new List<Snapshot>();
+        foreach (var c in closed) closedBefore.Add(await SnapAsync(c));
         var full = await PlanWithHandAsync(posted: true);
         await PlanCheckAsync(null, groupByStatus: true, "count", "lte", 1, "每個狀態至多一張");
 
         var res = await UpgradeToDraftCountsAsync();
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         (await PlanStateAsync(full.Id)).Should().Be("open");
+        for (var i = 0; i < closed.Count; i++)
+        {
+            (await PlanStateAsync(closed[i].Id)).Should().Be("done");
+            (await PlanStatusHistoryAsync(closed[i].Id)).Length.Should().Be(closedBefore[i].History, "舊違規組的記錄不被本批改動");
+        }
     }
 
-    public enum CheckFailure { PrepareInvalidWhere, TooManyGroups }
+    public enum CheckFailure { PrepareInvalidWhere, TooManyGroups, EvaluateIncomplete }
 
     /// <summary>
-    /// 檢查回 Failure（不是 Violation）也算自動轉移失敗：條件已不可用（準備失敗）、牽涉組數超過政策上限（評估失敗）→ 409 回滾。
-    /// 兩個檢查本身都不會違規（count ≥ 0）。
+    /// 檢查回 Failure（不是 Violation）也算自動轉移失敗 → 409 回滾：條件已不可用（準備失敗）、牽涉組數超過政策上限（CheckStage 的組數守衛）、
+    /// 求值時索引不完整（<c>CheckEvaluator.EvaluateAsync</c> 回 Failure）。檢查本身都不會違規（≥ 0）。
     /// </summary>
     [Theory]
     [InlineData(CheckFailure.PrepareInvalidWhere, "條件已不可用")]
     [InlineData(CheckFailure.TooManyGroups, "檢查組數超過 1")]
+    [InlineData(CheckFailure.EvaluateIncomplete, "存檔檢查的索引不完整")]
     public async Task TB2_15_Upgrade_CheckReturnsFailure_409_WholeRollback(CheckFailure failure, string message)
     {
         await SetupAsync(owner: P.OwnerAutoPackage());
@@ -165,6 +174,18 @@ public partial class TraceTotalPackageTests
                 {
                     Where = JsonDocument.Parse("""{ "all": [ { "field": 987654321, "op": "eq", "value": "x" } ] }""").RootElement.Clone()
                 };
+                return 0;
+            });
+        }
+        else if (failure == CheckFailure.EvaluateIncomplete)
+        {
+            var key = await PlanCheckAsync(null, groupByStatus: true, "count", "gte", 0, "不會違規");   // 以狀態分組，狀態欄位才建索引列
+            // 夾具：改成加總狀態欄位（設計器擋得住）。狀態的索引列沒有 ScaledValue，聚合的 MissingScaled > 0 → 評估回「索引不完整」
+            var (statusId, _, _) = PlanStatus();
+            Db(db =>
+            {
+                var check = db.Set<ModuleCheck>().Single(c => c.Key == key);
+                check.Definition = check.Definition with { Function = "sum", FieldId = statusId };
                 return 0;
             });
         }
