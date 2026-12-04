@@ -36,6 +36,9 @@ public record DynamicRecordResponse(
     /// <summary>因為已被引用而不能改的欄位代號（s2g1 C-04，只列讀者看得到的）；沒有時是 null。只有單筆讀取會填。</summary>
     public IReadOnlyList<string>? LockedByReference { get; init; }
 
+    /// <summary>由哪筆記錄的事件建立（s2g1 C-13）；不是事件建立的是 null。只有單筆讀取會填。</summary>
+    public RecordOriginResponse? Origin { get; init; }
+
     /// <summary>可補連動而且讀者有權補的整合事件（s2e §4.14）；沒有時是 null。只有單筆讀取會填。</summary>
     public IReadOnlyList<EventService.CatchUp.CatchUpOption>? CatchUp { get; init; }
 
@@ -45,6 +48,10 @@ public record DynamicRecordResponse(
     /// <summary>變更次數（含未結束的那次）。只有單筆讀取會填。</summary>
     public int AmendmentCount { get; init; }
 }
+
+/// <summary>記錄來源；讀者看不到來源記錄時只有 Readable = false。</summary>
+public record RecordOriginResponse(
+    bool Readable, string? ModuleKey, string? ModuleName, long? RecordId, string? Title, string? LineModuleKey, long? LineId, int? LineSeq);
 
 public static class RecordMapper
 {

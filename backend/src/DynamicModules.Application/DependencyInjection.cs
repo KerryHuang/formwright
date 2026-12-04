@@ -101,6 +101,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.CheckService.CheckValidator>();
         services.AddScoped<Dynamic.LedgerService.LedgerValidator>();
         services.AddScoped<Dynamic.EventService.EventFactLock>();
+        services.AddScoped<Dynamic.EventService.RecordOrigin>();
         services.AddScoped<Dynamic.EventService.EffectBudget>();
         services.AddScoped<Dynamic.EventService.EffectWriter>();
         services.AddScoped<Dynamic.EventService.EffectApplier>();

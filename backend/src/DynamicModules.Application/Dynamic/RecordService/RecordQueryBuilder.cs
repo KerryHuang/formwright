@@ -17,15 +17,21 @@ public static class RecordQueryBuilder
     public static async Task<RecordQuery?> BuildAsync(
         IModuleRepository modules, FieldTypeRegistry registry, Module module, EffectivePermissions perms,
         string? filterText, IReadOnlyList<string> sortBy, IReadOnlyList<string> sortOrder, string? q, string? approval,
-        DateOnly today, int page, int size, Dictionary<string, string[]> errors, CancellationToken ct)
+        DateOnly today, int page, int size, Dictionary<string, string[]> errors, CancellationToken ct, string? origin = null)
     {
         var filter = await ParseFilter(modules, registry, filterText, module, perms, errors, ct);
         var sorts = ParseSorts(sortBy, sortOrder, module, perms, errors);
         var keyword = string.IsNullOrEmpty(q) || !module.TitleVisibleTo(perms) ? null : q;
         if (keyword is { Length: > MaxKeywordLength }) errors["q"] = ["關鍵字最多 100 個字元"];
         var approvalFilter = ParseApproval(approval, errors);
+        long? originId = null;
+        if (!string.IsNullOrEmpty(origin))
+        {
+            if (long.TryParse(origin, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id)) originId = id;
+            else errors["origin"] = [MalformedFilter];
+        }
         if (errors.Count > 0) return null;
-        return new RecordQuery(module.Id, filter, sorts, keyword, today, page, size, perms.OwnerUserIds, approvalFilter);
+        return new RecordQuery(module.Id, filter, sorts, keyword, today, page, size, perms.OwnerUserIds, approvalFilter, originId);
     }
 
     /// <summary>簽核系統篩選（簽核設計 §13.4.1）：空白＝不篩；其餘只認 pending、none。</summary>

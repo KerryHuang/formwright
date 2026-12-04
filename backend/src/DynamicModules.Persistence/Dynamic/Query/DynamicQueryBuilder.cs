@@ -48,6 +48,11 @@ public static class DynamicQueryBuilder
                 + "(SELECT a.\"RecordId\" FROM \"Dynamic_ApprovalInstance\" a WHERE a.\"ModuleId\" = @m AND a.\"Status\" = @apStatus)");
             ctx.Parameters.Add("apStatus", ApprovalInstanceStatus.Pending);
         }
+        if (q.OriginRecordId is { } origin)
+        {
+            where.Append(" AND EXISTS (SELECT 1 FROM \"Dynamic_EventFact\" f WHERE f.\"TargetRecordId\" = r.\"Id\" AND f.\"SourceRecordId\" = @origin)");
+            ctx.Parameters.Add("origin", origin);
+        }
         if (q.Keyword is not null)
         {
             where.Append(" AND ").Append(dialect.LikeIgnoreCase("r.\"Title\"", "@q"));

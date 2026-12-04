@@ -27,7 +27,7 @@ public class RecordsController(IMediator mediator) : ControllerBase
         [FromQuery(Name = "sortBy")] string[]? sortBy = null, [FromQuery(Name = "sortOrder")] string[]? sortOrder = null,
         [FromQuery] string? q = null) =>
         (await mediator.Send(new GetPagedRecordsRequest(
-            key, currentPage, pagesSize, filter, sortBy ?? [], sortOrder ?? [], q, RawApproval()))).ToActionResult(this);
+            key, currentPage, pagesSize, filter, sortBy ?? [], sortOrder ?? [], q, RawApproval(), RawQuery("origin")))).ToActionResult(this);
 
     /// <summary>approval 取原始查詢值：預設 binder 會把純空白（%20、%09）轉成 null 而繞過驗證（簽核設計 §13.4.1）；只有空字串與不帶才是不篩選。</summary>
     private string? RawApproval() => RawQuery("approval");

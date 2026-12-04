@@ -14,7 +14,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
     ReferenceResolver resolver, DetailReader details, Dynamic.EventService.EventFactLock factLock, ApprovalService.ApprovalReader approvals,
     ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp,
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
-    References.ReferenceLockStage referenceLocks)
+    References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -55,6 +55,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 ApprovalRollups = rollupsRelaxed,
                 Amendment = await AmendmentOfAsync(record.Id, ct),
                 AmendmentCount = await amendments.CountAsync(record.Id, ct),
+                Origin = await origin.OfAsync(record.Id, ct),
                 ApprovalLock = await LockOfAsync(module, record, p, ct),
                 LockedByReference = await LockedByReferenceAsync(module, record, p, ct),
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
