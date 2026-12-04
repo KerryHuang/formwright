@@ -47,7 +47,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -284,6 +284,11 @@ public static partial class AppPackageValidator
             {
                 if (formatVersion < AmendFormatVersion) { errors.Add($"{at}: formatVersion {AmendFormatVersion} 才支援 config.{prop.Name}"); continue; }
                 ToleranceShape(at, prop.Name, prop.Value, errors);
+            }
+            if (prop.Name == "lockWhenReferenced")
+            {
+                if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
+                LockWhenReferencedShape(at, prop.Value, errors);
             }
             if (prop.Name == "parentFilter")
             {

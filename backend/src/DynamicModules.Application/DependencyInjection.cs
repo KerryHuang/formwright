@@ -117,6 +117,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.CheckService.CheckIndexer>();
         services.AddScoped<Dynamic.RecordService.IndexBackfillJob>();
         services.AddScoped<Dynamic.CheckService.CheckFieldGuard>();
+        services.AddScoped<Dynamic.References.ReferenceLockStage>();
+        services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.References.ReferenceLockStage>());
         services.AddScoped<Dynamic.CheckService.CheckStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.CheckService.CheckStage>());
         services.AddScoped<Dynamic.LedgerService.LedgerGate>();

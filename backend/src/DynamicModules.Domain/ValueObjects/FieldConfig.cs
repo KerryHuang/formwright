@@ -72,6 +72,9 @@ public record FieldConfig
 
     /// <summary>依序取第一個有值的來源帶入本欄位（s2f 設計 §8.1）；語意同 fill 的 default 模式（快照，鏈上參照改了才重新求值）。</summary>
     public List<DefaultChainLink>? DefaultChain { get; init; }
+
+    /// <summary>記錄被引用後本欄位不能改（s2g1 C-04）；只能由積木包宣告。</summary>
+    public LockWhenReferencedConfig? LockWhenReferenced { get; init; }
 }
 
 /// <summary>帶值鏈的一層：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位；FieldId 是參照目標模組的欄位。</summary>
@@ -127,4 +130,54 @@ public record ReferenceTarget(string Kind, string Key)
 {
     public const string ModuleKind = "module";
     public const string EntityKind = "entity";
+}
+
+/// <summary>
+/// 被引用後鎖欄位。Any：任何非明細關係的參照；Fields：只看列出的欄位（套件代號，執行時經應用程式的代號對照解析）。
+/// JSON 是 <c>true</c> 或 <c>["app/module.field", …]</c>。
+/// </summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(LockWhenReferencedJsonConverter))]
+public record LockWhenReferencedConfig(bool Any, List<LockReference>? Fields)
+{
+    public virtual bool Equals(LockWhenReferencedConfig? other) =>
+        other is not null && Any == other.Any && (Fields ?? []).SequenceEqual(other.Fields ?? []);
+    public override int GetHashCode() => HashCode.Combine(Any, Fields?.Count ?? 0);
+}
+
+/// <summary>App 是應用程式 id，Field 是 <c>模組代號.欄位代號</c>。</summary>
+public record LockReference(string App, string Field)
+{
+    public static LockReference? Parse(string? text)
+    {
+        var slash = text?.IndexOf('/') ?? -1;
+        if (slash <= 0) return null;
+        var field = text![(slash + 1)..];
+        var dot = field.IndexOf('.');
+        return dot <= 0 || dot == field.Length - 1 || field.Contains('/') ? null : new LockReference(text[..slash], field);
+    }
+
+    public override string ToString() => $"{App}/{Field}";
+}
+
+public sealed class LockWhenReferencedJsonConverter : System.Text.Json.Serialization.JsonConverter<LockWhenReferencedConfig>
+{
+    private const string Shape = "lockWhenReferenced 要是 true 或 [\"app/module.field\"]";
+
+    public override LockWhenReferencedConfig? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.True) return new LockWhenReferencedConfig(true, null);
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException(Shape);
+        var fields = new List<LockReference>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            fields.Add(reader.TokenType == JsonTokenType.String && LockReference.Parse(reader.GetString()) is { } r ? r : throw new JsonException(Shape));
+        return fields.Count == 0 ? throw new JsonException(Shape) : new LockWhenReferencedConfig(false, fields);
+    }
+
+    public override void Write(Utf8JsonWriter writer, LockWhenReferencedConfig value, JsonSerializerOptions options)
+    {
+        if (value.Any) { writer.WriteBooleanValue(true); return; }
+        writer.WriteStartArray();
+        foreach (var r in value.Fields ?? []) writer.WriteStringValue(r.ToString());
+        writer.WriteEndArray();
+    }
 }

@@ -140,6 +140,20 @@ public static class AppJson
         return errors;
     }
 
+    private static readonly string[] Format19ConfigKeys = ["lockWhenReferenced"];
+
+    /// <summary>套件裡所有欄位設定：模組欄位、主檔貢獻欄位、整合欄位；At 是錯誤訊息用的「模組.欄位」。</summary>
+    private static IEnumerable<(string At, JsonObject Config)> FieldConfigs(JsonObject obj)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        var fields = Objects(obj["modules"]).SelectMany(m => Objects(m["blocks"]).SelectMany(b => Objects(b["fields"]))
+                .Select(f => (Module: Code(m, "code"), Field: f)))
+            .Concat(Objects(obj["contributions"]).SelectMany(c => Objects(c["fields"]).Select(f => (Module: Code(c, "module"), Field: f))))
+            .Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["fields"]).Select(f => (Module: Code(f, "module"), Field: f))));
+        return fields.Where(x => x.Field["config"] is JsonObject).Select(x => ($"{x.Module}.{Code(x.Field, "code")}", (JsonObject)x.Field["config"]!));
+    }
+
     /// <summary>格式 19 的新鍵（s2g1）在 18 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>。</summary>
     internal static List<string> Format19KeysInOlderFormat(JsonObject obj, int version)
     {
@@ -149,6 +163,9 @@ public static class AppJson
         var isMaster = obj["manifest"] is JsonObject m && m["kind"] is JsonValue k && k.TryGetValue<string>(out var kind) && kind == "master";
         if (isMaster && obj["checks"] is JsonArray { Count: > 0 }) errors.Add(Need("checks", "checks"));
         if (obj.ContainsKey("seedRecords")) errors.Add(Need("seedRecords", "seedRecords"));
+        foreach (var (at, config) in FieldConfigs(obj))
+            foreach (var key in Format19ConfigKeys.Where(config.ContainsKey))
+                errors.Add(Need(at, $"config.{key}"));
         return errors;
     }
 

@@ -51,7 +51,9 @@ public class UpdateFieldHandler(
         if (pickLocked is not null) return pickLocked;
         var (keptTotal, totalLocked) = FieldRules.KeepTraceTotal(field, keptPick, request.Designer);
         if (totalLocked is not null) return totalLocked;
-        requested = FieldRules.KeepToleranceSettings(field, keptTotal);
+        var (keptLocks, settingLocked) = FieldRules.KeepLockSettings(field, keptTotal, request.Designer);
+        if (settingLocked is not null) return settingLocked;
+        requested = FieldRules.KeepToleranceSettings(field, keptLocks);
         // 明細追溯欄位（D-17）：會寫值的設定最先擋，訊息才講得出原因（後面的通用檢查會先以別的理由拒絕，審查 T6 建議 9）
         if (field.Type == FieldType.Reference && (field.Config.Relation == ReferenceRelation.LineTrace || requested.Relation == ReferenceRelation.LineTrace)
             && FieldRules.CheckLineTraceValueSettings(requested) is { } traceValue) return traceValue;

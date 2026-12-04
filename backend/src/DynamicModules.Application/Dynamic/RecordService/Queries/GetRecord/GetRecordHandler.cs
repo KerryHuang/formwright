@@ -13,7 +13,8 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 public class GetRecordHandler(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard,
     ReferenceResolver resolver, DetailReader details, Dynamic.EventService.EventFactLock factLock, ApprovalService.ApprovalReader approvals,
     ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp,
-    IRecordAmendmentRepository amendments, IPermissionRepository permissions)
+    IRecordAmendmentRepository amendments, IPermissionRepository permissions,
+    References.ReferenceLockStage referenceLocks)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -55,9 +56,17 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 Amendment = await AmendmentOfAsync(record.Id, ct),
                 AmendmentCount = await amendments.CountAsync(record.Id, ct),
                 ApprovalLock = await LockOfAsync(module, record, p, ct),
+                LockedByReference = await LockedByReferenceAsync(module, record, p, ct),
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null
             });
+    }
+
+    private async Task<IReadOnlyList<string>?> LockedByReferenceAsync(Module module, Record record, EffectivePermissions p, CancellationToken ct)
+    {
+        var locked = await referenceLocks.LockedFieldsAsync(module, record.Id, ct);
+        var keys = module.Blocks.SelectMany(b => b.Fields).Where(f => locked.Contains(f.Id) && p.CanSee(f)).Select(f => f.Key).ToList();
+        return keys.Count == 0 ? null : keys;
     }
 
     private async Task<ApprovalService.RecordApprovalLock?> LockOfAsync(Module module, Record record, EffectivePermissions p, CancellationToken ct)

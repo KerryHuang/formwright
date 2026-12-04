@@ -44,6 +44,7 @@ public class AddFieldHandler(
         var invalid = FieldRules.CheckDefault(registry, field, request.Config, await modules.ListUserIdsAsync(ct), out var config);
         if (invalid is not null) return invalid;
 
+        if (FieldRules.KeepLockSettings(field, config, request.Designer).Error is { } settingLocked) return settingLocked;
         // 履約欄位只能由積木包定義（§4.4 D-F3、審查 M3）：設計器帶 traceTotal 回 400；樣板與套件路徑驗欄位層規則
         if (request.Designer && config.TraceTotal is not null) return FieldRules.InvalidRef("Config.TraceTotal", MessageText.TraceTotalDesignerLocked);
         if (await FieldRules.CheckTraceTotalAsync(module, 0, request.Type, config, ledgers, ct) is { } badTotal) return badTotal;

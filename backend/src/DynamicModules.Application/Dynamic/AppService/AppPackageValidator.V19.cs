@@ -16,6 +16,16 @@ public static partial class AppPackageValidator
         SeedRecordShapes(p, errors);
     }
 
+    /// <summary>lockWhenReferenced 是 true 或至少一項的 "app/module.field" 清單。</summary>
+    private static void LockWhenReferencedShape(string at, System.Text.Json.JsonElement v, List<string> errors)
+    {
+        var ok = v.ValueKind == System.Text.Json.JsonValueKind.True
+            || v.ValueKind == System.Text.Json.JsonValueKind.Array && v.GetArrayLength() > 0
+            && v.EnumerateArray().All(x => x.ValueKind == System.Text.Json.JsonValueKind.String
+                && Domain.ValueObjects.LockReference.Parse(x.GetString()) is not null);
+        if (!ok) errors.Add($"{at}: config.lockWhenReferenced 要寫 true 或 [\"app/module.field\"]");
+    }
+
     public const int MaxSeedRecords = 100;
 
     /// <summary>出廠記錄只收單一值的欄位型別；參照、明細、自動編號、計算欄位沒有「開啟前就能寫死」的值。</summary>

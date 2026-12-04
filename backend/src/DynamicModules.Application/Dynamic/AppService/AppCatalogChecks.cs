@@ -1,6 +1,7 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
@@ -10,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// </summary>
 public static class AppCatalogChecks
 {
-    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages)];
+    public static List<string> Run(IReadOnlyList<AppPackageData> packages) => [.. PartnerSymbols(packages), .. EventCycles(packages), .. LockReferences(packages)];
 
     /// <summary>
     /// 整合引用的夥伴東西要在夥伴套件裡找得到：with[].modules、欄位 refTarget.key 指向的模組、事件寫入或讀取的欄位（&lt;appId&gt;/模組.欄位），
@@ -54,6 +55,38 @@ public static class AppCatalogChecks
                         yield return $"{owner.Manifest.Id} 的整合 {integration.Code} 引用了 {split.App} 沒有的欄位：{symbol}";
                 }
             }
+    }
+
+    /// <summary>
+    /// lockWhenReferenced 的清單項（s2g1 C-04）：執行時解析不到會默默略過（夥伴沒開），所以內建套件之間在這裡對帳——
+    /// app 要在目錄裡，欄位要存在，而且是指向宣告模組的參照欄位。
+    /// </summary>
+    private static IEnumerable<string> LockReferences(IReadOnlyList<AppPackageData> packages)
+    {
+        var byId = packages.ToDictionary(p => p.Manifest.Id);
+        foreach (var owner in packages)
+            foreach (var module in owner.Modules)
+                foreach (var field in module.Blocks.SelectMany(b => b.Fields))
+                {
+                    if (field.Config.ValueKind != JsonValueKind.Object || !field.Config.TryGetProperty("lockWhenReferenced", out var list)
+                        || list.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var text in list.EnumerateArray().Select(x => x.GetString()))
+                        if (LockReference.Parse(text) is not { } item || !PointsAt(item, owner.Manifest.Id, module.Code))
+                            yield return $"{owner.Manifest.Id}/{module.Code}.{field.Code}.config.lockWhenReferenced: 找不到 {text}";
+                }
+
+        bool PointsAt(LockReference item, string app, string module)
+        {
+            if (!byId.TryGetValue(item.App, out var partner)) return false;
+            var parts = item.Field.Split('.');
+            var found = partner.Modules.FirstOrDefault(m => m.Code == parts[0])?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Code == parts[1]);
+            var config = found?.Config ?? partner.Integrations.SelectMany(g => g.Fields)
+                .FirstOrDefault(f => f.Module == parts[0] && f.Code == parts[1])?.Config;
+            if (config is not { ValueKind: JsonValueKind.Object } c || !c.TryGetProperty("refTarget", out var target)
+                || target.ValueKind != JsonValueKind.Object || !target.TryGetProperty("key", out var key) || key.GetString() != module) return false;
+            var targetApp = target.TryGetProperty("app", out var a) ? a.GetString() : item.App;
+            return targetApp == app;
+        }
     }
 
     private static (string App, string Key)? RefTargetOf(AppIntegrationField f) =>
