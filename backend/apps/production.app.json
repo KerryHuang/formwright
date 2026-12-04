@@ -215,6 +215,21 @@
        }
       },
       {
+       "code": "orderUnitRatio",
+       "type": "decimal",
+       "label": {
+        "zh-TW": "訂單換算率",
+        "en-US": "Order conversion ratio",
+        "th": "อัตราแปลงของใบสั่งขาย",
+        "vi": "Tỷ lệ quy đổi đơn hàng"
+       },
+       "config": {
+        "scale": 6,
+        "readOnly": true,
+        "showInList": false
+       }
+      },
+      {
        "code": "plannedStart",
        "type": "date",
        "label": {
@@ -474,6 +489,22 @@
         },
         "showInList": true,
         "scale": 3
+       }
+      },
+      {
+       "code": "orderUnitCompleted",
+       "type": "formula",
+       "label": {
+        "zh-TW": "訂單單位完工量",
+        "en-US": "Completed quantity in order unit",
+        "th": "จำนวนที่เสร็จตามหน่วยใบสั่งขาย",
+        "vi": "Số lượng hoàn thành theo đơn vị đơn hàng"
+       },
+       "config": {
+        "formula": "ROUND({completedQty} / {orderUnitRatio}, 3)",
+        "resultType": "number",
+        "scale": 3,
+        "showInList": false
        }
       },
       {
@@ -2091,7 +2122,7 @@
          "to": "workorder.qty",
          "from": {
           "side": "line",
-          "field": "sales/order-line.qty"
+          "field": "sales/order-line.stockQty"
          }
         },
         {
@@ -2210,6 +2241,10 @@
        {
         "from": "sales/order-line.item",
         "to": "workorder.item"
+       },
+       {
+        "from": "sales/order-line.unitRatio",
+        "to": "workorder.orderUnitRatio"
        }
       ]
      }
@@ -2220,7 +2255,7 @@
      "target": "sales/order-line.producedQty",
      "module": "workorder",
      "trace": "workorder.orderLine",
-     "sum": "workorder.completedQty"
+     "sum": "workorder.orderUnitCompleted"
     }
    ]
   },

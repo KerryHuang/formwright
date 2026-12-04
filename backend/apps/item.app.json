@@ -343,19 +343,6 @@
               ]
             },
             {
-              "code": "unit",
-              "type": "text",
-              "label": {
-                "zh-TW": "單位",
-                "en-US": "Unit",
-                "th": "หน่วย",
-                "vi": "Đơn vị"
-              },
-              "config": {
-                "showInList": true
-              }
-            },
-            {
               "code": "stockUnit",
               "type": "reference",
               "label": {

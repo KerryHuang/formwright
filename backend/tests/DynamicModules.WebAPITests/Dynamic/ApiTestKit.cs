@@ -148,7 +148,6 @@ internal static class ApiTestKit
         };
         if (price is { } p) values[Key("參考售價")] = p;
         if (cost is { } k) values[Key("進價")] = k;
-        if (unit is not null) values[Key("單位")] = unit;
         // 庫存單位必填（品項 2.0.0）：單位文字對得到出廠單位就用它，其餘用「個」
         values[Key("庫存單位")] = await UnitIdAsync(c, unit switch { "kg" => "KG", "L" => "L", "pack" => "PK", "式" => "LOT", "pcs" => "PC", _ => "EA" });
         if (style is { } s) values[Key("所屬款式")] = s;

@@ -123,7 +123,7 @@ public class BuiltInMasterPackagesTests
 
         var item = p.Modules.Single(m => m.Code == "item");
         item.Blocks.Should().ContainSingle().Which.Columns.Should().Be(4);
-        Fields(item).Should().Equal("no:text", "name:text", "itemtype:enum", "category:enum", "unit:text", "stockunit:reference",
+        Fields(item).Should().Equal("no:text", "name:text", "itemtype:enum", "category:enum", "stockunit:reference",
             "purchaseunit:reference", "salesunit:reference", "price:currency", "cost:currency",
             "supplytype:enum", "style:reference", "active:boolean");
         bool Required(string code) => Field(item, code).Config.TryGetProperty("required", out var r) && r.GetBoolean();

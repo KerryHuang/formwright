@@ -428,7 +428,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             {
                 var m = ctx.Masters!;
                 var values = m.Values(ItemSymbol, ("no", spec.No), ("name", spec.Name), ("itemType", m.Opt(ItemSymbol, type)),
-                    ("unit", spec.Unit), ("stockUnit", units[Units[spec.Unit].Code].Id), ("price", (decimal)spec.Price), ("cost", (decimal)spec.Cost), ("active", true));
+                    ("stockUnit", units[Units[spec.Unit].Code].Id), ("price", (decimal)spec.Price), ("cost", (decimal)spec.Cost), ("active", true));
                 if (!spec.Service)
                 {
                     values[m.Key($"{ItemSymbol}.category")] = m.Opt(ItemSymbol, spec.Category);

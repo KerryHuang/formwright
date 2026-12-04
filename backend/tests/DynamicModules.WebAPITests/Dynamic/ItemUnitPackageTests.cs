@@ -86,6 +86,16 @@ public sealed class ItemUnitPackageTests : PartnerEventTestKit
     }
 
     [Fact]
+    public async Task ItemFields_InOrder()
+    {
+        await SetupAsync();
+        var module = await JsonOf(await Admin.GetAsync($"{Base}/modules/{ItemModule}"));
+
+        module.GetProperty("blocks")[0].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString())
+            .Should().Equal("品號", "名稱", "品項類型", "分類", "庫存單位", "預設採購單位", "預設銷售單位", "參考售價", "進價", "供應方式", "所屬款式", "啟用");
+    }
+
+    [Fact]
     public async Task Open_SeedsTwelveUnits_WithDecimals()
     {
         await SetupAsync();
