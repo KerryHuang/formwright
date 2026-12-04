@@ -3,13 +3,15 @@ import { useField } from 'vee-validate';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { FieldType, ReferenceInfo, SchemaField } from 'src/domain/dynamic/types';
-import { fieldTypeRegistry, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
+import { fieldTypeRegistry, parentPickerProps, type SelfRows } from 'src/presentation/dynamic/field-type-registry';
 
 // readonly / required / allowedOptions come from the rule state; without them the field's own config applies.
 const props = defineProps<{
   field: SchemaField; readonly?: boolean; required?: boolean; allowedOptions?: Set<string>; reference?: ReferenceInfo;
   /** Current value of the parent field (parent-filtered references only). */
   parentValue?: unknown;
+  /** This record's own rows, for pickers whose candidates come from them. */
+  selfRows?: SelfRows;
 }>();
 const { locale, t } = useI18n();
 /** Types nobody types into: the hint says where the value comes from (detail grid cells go without it). */
@@ -23,7 +25,7 @@ const bound = computed(() => {
     ...base,
     ...(props.readonly !== undefined && { readonly: props.readonly }),
     ...(props.required !== undefined && { required: props.required }),
-    ...(props.field.type === 'reference' && { reference: props.reference, ...parentPickerProps(props.field, props.parentValue, locale.value, t) }),
+    ...(props.field.type === 'reference' && { reference: props.reference, ...parentPickerProps(props.field, props.parentValue, locale.value, t, props.selfRows) }),
     ...(COMPUTED_HINTS.has(props.field.type) && { hint: t(`dynamic.computedHint.${props.field.type}`) }),
     ...(options && props.allowedOptions && { options: options.filter((o) => props.allowedOptions!.has(o.value)) }),
   };

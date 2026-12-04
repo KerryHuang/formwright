@@ -73,11 +73,12 @@ const initialRows = () => Object.fromEntries((props.schema.details ?? []).map((d
   d.moduleKey, toRowStates(props.mode === 'edit' ? props.record?.details?.[d.moduleKey] : undefined),
 ]));
 const detailRows = ref<Record<string, DetailRowState[]>>(initialRows());
+const detailScales = ref<Record<string, Map<string, Record<string, number>>>>({});
 /** Per detail module, the row uid of each item in the last submitted payload; FormPage maps server errors with it. */
 const uidAt = ref<Record<string, string[]>>({});
 const rowsTried = ref(false); // client row errors show after the first submit, then follow the edits
 const clientRowErrors = computed(() => Object.fromEntries((props.schema.details ?? []).map((d) => [
-  d.moduleKey, rowsTried.value ? validateRows(d, detailRows.value[d.moduleKey] ?? [], locale.value, t) : new Map<string, Record<string, string>>(),
+  d.moduleKey, rowsTried.value ? validateRows(d, detailRows.value[d.moduleKey] ?? [], locale.value, t, detailScales.value[d.moduleKey]) : new Map<string, Record<string, string>>(),
 ])));
 // Server row errors, per detail module; a cell's error is dropped once the user edits it (`_record` stays until the next submit).
 const serverRowErrors = ref<Record<string, Map<string, Record<string, string>>>>({});
@@ -219,7 +220,13 @@ const requiredByStatusIds = computed(() => {
   return new Set(fields.value.filter((f) => now.has(f.id) && !before.has(f.id) && isEmptyValue(saved[f.key])).map((f) => f.id));
 });
 const requiredByStatus = (f: SchemaField) => requiredByStatusIds.value.has(f.id);
-const fieldReadonly = (f: SchemaField) => !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f));
+const referenceLocked = (f: SchemaField) => props.mode === 'edit' && !!props.record?.lockedByReference?.includes(f.key);
+/** 候選取自本筆明細列的挑選器（品項的庫存、採購、銷售單位）。 */
+const selfRowsOf = (f: SchemaField) => (f.reference?.lookupSelf ? {
+  details: Object.fromEntries(Object.entries(detailRows.value).map(([key, rows]) => [key, rows.filter((r) => !r.deleted).map((r) => r.values)])),
+  own: values as Record<string, unknown>,
+} : undefined);
+const fieldReadonly = (f: SchemaField) => referenceLocked(f) || !!lockOf(f) || approvalLockedKeys.value.has(f.key) || !isWritable(f, ruleState.value) || lockedKeys.value.has(f.key) || derivedFrom.value.has(f.key) || (workflowLocked.value && f.key !== statusKey.value && !requiredByStatus(f));
 /** Names of the closed apps whose fields are shown in this block. */
 const blockLocks = (b: SchemaBlock) => [...new Set(b.fields.filter((f) => !hiddenField(f)).map(lockOf)
   .filter((l) => l !== null).map((l) => resolveI18n(l.appName, locale.value)))];
@@ -320,8 +327,9 @@ watch(() => props.record, () => {
                 :field="f" :readonly="fieldReadonly(f)"
                 :required="(ruleState.required.has(f.id) || f.key === statusKey) && !fieldReadonly(f)" :allowed-options="allowedFor(f)"
                 :reference="fillReferences[f.key] ?? (record?.references ?? references)?.[f.key]"
-                :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined"
+                :parent-value="f.reference?.parent ? values[f.reference.parent.field] : undefined" :self-rows="selfRowsOf(f)"
               />
+              <div v-if="referenceLocked(f)" class="text-caption text-muted q-mt-xs" :data-testid="`reference-lock-${f.key}`">{{ t('dynamic.lockedByReference') }}</div>
               <div v-if="derivedFrom.get(f.key)" class="text-caption text-muted q-mt-xs" :data-testid="`derived-hint-${f.key}`">
                 {{ t('dynamic.derivedFrom', { field: resolveI18n(derivedFrom.get(f.key), locale) }) }}
               </div>
@@ -334,7 +342,7 @@ watch(() => props.record, () => {
     <DetailGrid
       v-for="d in schema.details ?? []" :key="d.moduleKey" :detail="d" :model-value="detailRows[d.moduleKey] ?? []"
       :readonly="readOnlyForm || workflowLocked || detailRowsLocked" :manual-only="!readOnlyForm && manualTraceOpen" :errors="gridErrors(d.moduleKey)" :header-values="formValues" :header-fields="fields" @update:model-value="(rows) => (detailRows[d.moduleKey] = rows)"
-      @edit-cell="(uid, key) => clearServerCell(d.moduleKey, uid, key)"
+      @edit-cell="(uid, key) => clearServerCell(d.moduleKey, uid, key)" @scales="(s) => (detailScales[d.moduleKey] = s)"
     />
     <q-btn v-if="canSave && !hideSubmit" type="submit" color="primary" :label="t('dynamic.save')" :loading="saving" />
   </form>

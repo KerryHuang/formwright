@@ -228,17 +228,34 @@ const popupProps = (f: SchemaField) => ({
 const editPopupProps = (f: SchemaField) => ({
   ...popupProps(f), ...(f.reference?.pickUrl && { lightUrl: f.reference.pickUrl }), ...(f.reference?.linePick && { linePick: true }),
 });
+/** 正在編輯中的本筆資料：各明細的列值與表頭自己的值。 */
+export interface SelfRows { details: Record<string, Record<string, unknown>[]>; own: Record<string, unknown> }
+
+const withQuery = (url: string, query: string) => `${url}${url.includes('?') ? '&' : '?'}${query}`;
+const hasValue = (v: unknown) => v !== null && v !== undefined && v !== '';
+
 /**
- * Picker props of a parent-filtered field: the candidates of `parentValue`, or only the "pick the parent first" hint while it is blank.
- * Empty for fields without a parent filter.
+ * Picker props of a field narrowed by the form: a parent filter (candidates of `parentValue`, or the "pick the parent first" hint while
+ * it is blank, unless the parent is optional), or candidates read from this record's own detail rows (`lookupSelf`).
+ * Empty for other fields.
  */
-export function parentPickerProps(f: SchemaField, parentValue: unknown, locale: string, t: Translate): { lightUrl?: string; blocked?: string } {
+export function parentPickerProps(f: SchemaField, parentValue: unknown, locale: string, t: Translate, self?: SelfRows): { lightUrl?: string; blocked?: string } {
+  const own = f.reference?.lookupSelf;
+  if (own && self) {
+    const rows = (self.details[own.detailKey] ?? []).filter((r) => !own.activeField || r[own.activeField] !== false);
+    const baseline = own.baselineField ? self.own[own.baselineField] : undefined;
+    const ids = [...new Set([baseline, ...rows.map((r) => r[own.candidateField])].filter(hasValue))];
+    if (!ids.length) return {};   // 還沒有任何候選：照原清單，存檔時由伺服器判斷
+    return { lightUrl: withQuery(f.reference!.pickUrl ?? f.reference!.lightUrl, `${own.except ? 'excludeIds' : 'ids'}=${ids.join(',')}`) };
+  }
   const parent = f.reference?.parent;
   if (!parent || !f.reference?.pickUrl) return {};
-  if (parentValue === null || parentValue === undefined || parentValue === '') {
-    return { blocked: t('dynamic.reference.chooseParent', { parent: resolveI18n(parent.label, locale) }) };
+  if (!hasValue(parentValue)) {
+    return f.reference.parentOptional
+      ? { lightUrl: f.reference.pickUrl }
+      : { blocked: t('dynamic.reference.chooseParent', { parent: resolveI18n(parent.label, locale) }) };
   }
-  return { lightUrl: `${f.reference.pickUrl}&parentValue=${encodeURIComponent(String(parentValue))}` };
+  return { lightUrl: withQuery(f.reference.pickUrl, `parentValue=${encodeURIComponent(String(parentValue))}`) };
 }
 const referenceFilterInput: FieldTypeEntry['filterInput'] = (field, op) => {
   const need = operatorNeedsValue(op);

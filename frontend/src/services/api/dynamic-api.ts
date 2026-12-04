@@ -1,6 +1,6 @@
 import type {
   AccountEmail, AccountSecurity, LoginResult, TwoFactorProof, TwoFactorSetup, AdminGroup, AdminUser, MailOutboxPage, AttachmentSettings, PrintTemplateDefinition, PrintTemplateOption, UploadedAttachment, DeleteCheck, DeleteTargetRef, AdminUserCreate, AdminUserUpdate, AuthOptions, AuthUser, ConditionNode, ConvertBody, ConvertedRecord, Conversion, ConversionWhereSource, DesignerField, DetailRowPayload, DynamicRecord, EntitySummary, FieldConfig, FieldType, Group, GroupImpact, I18nText, LightPage, LineOptionPage, ListView, Me, MenuItem, ModuleDetail, ModulePermissions, ModuleSchema, RecordConversion,
-  ImportPreview, ImportResult, PagedResponse, RecordAmendment, RecordHistoryEntry, RelatedTab, Rule, RollupSource, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse,
+  ImportPreview, ImportResult, PagedResponse, RecordAmendment, RecordHistoryEntry, RelatedTab, Rule, RollupSource, SystemPrivileges, User, ViewSort, Workflow, WorkflowResponse, RowPreview, RowPreviewBody,
 } from 'src/domain/dynamic/types';
 import type {
   AdminDashboardDetail, AdminDashboardItem, CardResult, DashboardCard, DashboardDetail, DashboardLayout, DashboardList,
@@ -555,6 +555,7 @@ export const dynamicApi = {
   createRecord: (key: string, values: RecordValues, hostKey?: string, details?: DetailsPayload, idempotencyKey?: string) =>
     http.post<DynamicRecord>(`/modules/${key}/records`, { values, hostKey, details }, idem(idempotencyKey)).then(data),
   getRecord: (id: number) => http.get<DynamicRecord>(`/records/${id}`).then(data),
+  previewRow: (moduleKey: string, body: RowPreviewBody) => http.post<RowPreview>(`/modules/${moduleKey}/rows/preview`, body).then(data),
   getRecordApproval: (id: number) => http.get<RecordApproval>(`/records/${id}/approval`).then(data),
   previewApproval: (id: number, to: number) => http.post<ApprovalPreview>(`/records/${id}/approval/preview`, { to }).then(data),
   submitApproval: (id: number, body: SubmitApprovalBody, key?: string) =>

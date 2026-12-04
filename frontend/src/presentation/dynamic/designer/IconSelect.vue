@@ -6,7 +6,7 @@ export const MODULE_ICONS = [
   'fact_check', 'checklist', 'report_problem', 'event', 'schedule', 'people', 'business', 'support_agent', 'settings',
   // 內建積木包用到的其他圖示（spec 對照 backend/apps/*.app.json）
   'handshake', 'campaign', 'contacts', 'person_search', 'trending_up', 'design_services', 'event_note', 'assignment_turned_in',
-  'inventory', 'move_to_inbox', 'outbox', 'swap_vert', 'handyman',
+  'inventory', 'move_to_inbox', 'outbox', 'swap_vert', 'handyman', 'straighten',
 ];
 </script>
 

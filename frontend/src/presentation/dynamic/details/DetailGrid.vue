@@ -4,7 +4,7 @@ import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import InlineEditableDataTable from 'src/components/framework/InlineEditableDataTable.vue';
 import { defaultChainPatch } from 'src/domain/dynamic/default-chain';
-import { fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
+import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, LightItem, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { fieldTypeRegistry, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
@@ -14,6 +14,7 @@ import type { RuleState } from 'src/domain/dynamic/rule-engine';
 import { isWritable } from 'src/presentation/dynamic/rule-state';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { clearRowChildren, newRowState, notifyParentCleared, rowRuleState, type DetailRowState } from './detail-rows';
+import { applyPreview, useRowPreview } from './use-row-preview';
 
 const props = defineProps<{
   detail: SchemaDetail;
@@ -27,7 +28,11 @@ const props = defineProps<{
   headerValues?: Record<string, unknown>;
   headerFields?: SchemaField[];
 }>();
-const emit = defineEmits<{ 'update:modelValue': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string] }>();
+const emit = defineEmits<{
+  'update:modelValue': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string];
+  /** 列預覽回的逐列小數位：表單送出前的檢查要用同一份。 */
+  scales: [scales: Map<string, Record<string, number>>];
+}>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
 
@@ -40,10 +45,35 @@ const states = computed(() => new Map(visibleRows.value.map((r) => [r.uid, rowRu
 const stateOf = (r: DetailRowState) => states.value.get(r.uid)!;
 const rowLocked = (r: DetailRowState) => props.readonly || stateOf(r).readOnlyAll;
 const lockedKeys = computed(() => lockedFillKeys(fields.value));
+/** 追溯欄位有值時，它帶入的欄位鎖住（同表頭）：欄位 key → 追溯欄位名稱。 */
+const derivedOf = (r: DetailRowState) => derivedLocks(fields.value, r.values);
 const hiddenCell = (f: SchemaField, r: DetailRowState) => stateOf(r).hidden.has(f.id);
 /** A fulfillment cell the server opened for manual entry (manualTraceFields); rules can still lock the row or the cell. */
 const manualCell = (f: SchemaField, r: DetailRowState, state: RuleState) =>
   !!r.manualTraceFields?.includes(f.key) && !state.readOnlyAll && !state.readOnly.has(f.id);
+
+/** 查表帶值、候選條件或小數位會用到的欄位改了就試算：參照（品項、單位）與數量、單價這些依列而定的欄位。 */
+const previewTriggers = computed(() => {
+  if (!fields.value.some((f) => f.config.scaleFrom || f.config.lookup || f.config.perUnitOfFieldId)) return new Set<string>();
+  return new Set(fields.value
+    .filter((f) => f.type === 'reference' || f.config.scaleFrom || f.config.perUnitOfFieldId)
+    .map((f) => f.key));
+});
+const { preview, scales } = useRowPreview(
+  computed(() => props.detail.moduleKey), computed(() => props.headerValues ?? {}),
+  (uid, result) => {
+    emit('scales', scales.value);
+    const row = props.modelValue.find((x) => x.uid === uid);
+    if (!row) return;
+    const next = applyPreview(row, result);
+    if (next !== row) emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? next : x)));
+  },
+);
+async function previewLater(uid: string) {
+  await nextTick();   // 等 v-model 回到 props
+  const row = props.modelValue.find((x) => x.uid === uid);
+  if (row) preview(row);
+}
 
 /** Field key -> value -> title of references picked in this grid (the row's stored info only covers saved and filled values). */
 const pickedTitles = ref<Record<string, Record<string, string>>>({});
@@ -69,7 +99,8 @@ function afterChange(row: DetailRowState, changed: string[]) {
 // Same binding as DynamicField, per row: the header row carries the labels.
 function cellProps(f: SchemaField, r: DetailRowState) {
   const state = stateOf(r);
-  const base = fieldTypeRegistry[f.type].props(f, locale.value);
+  const scale = scales.value.get(r.uid)?.[f.key];
+  const base = fieldTypeRegistry[f.type].props(scale === undefined ? f : { ...f, config: { ...f.config, scale } }, locale.value);
   const options = base.options as { value: string }[] | undefined;
   const allowed = state.allowedOptions.get(f.id);
   return {
@@ -78,7 +109,7 @@ function cellProps(f: SchemaField, r: DetailRowState) {
     // Per row (rules can require it); the column header marks only config.required.
     required: !props.readonly && state.required.has(f.id) && isWritable(f, state),
     readonly: props.manualOnly ? !manualCell(f, r, state)
-      : props.readonly || (!manualCell(f, r, state) && (!isWritable(f, state) || lockedKeys.value.has(f.key))),
+      : props.readonly || (!manualCell(f, r, state) && (!isWritable(f, state) || lockedKeys.value.has(f.key) || derivedOf(r).has(f.key))),
     ...(f.type === 'reference' && {
       reference: r.references?.[f.key], knownTitles: pickedTitles.value[f.key],
       ...parentPickerProps(f, parentValueOf(f, r), locale.value, t),
@@ -127,7 +158,7 @@ const deletedLines = computed(() => props.modelValue.filter((r) => r.deleted).fl
 
 function setCell(r: DetailRowState, key: string, value: unknown) {
   const same = JSON.stringify(r.values[key] ?? null) === JSON.stringify(value ?? null);
-  const next = { ...r, values: { ...r.values, [key]: value } };
+  const next: DetailRowState = { ...r, values: { ...r.values, [key]: value }, ...(!same && { touched: [...new Set([...(r.touched ?? []), key])] }) };
   // 使用者動手改的格子不再算自動帶入（改回和自動值相同也一樣）：存檔照送、之後換參照也不重算
   if (r.chained && key in r.chained) {
     const { [key]: _manual, ...rest } = r.chained;
@@ -135,6 +166,7 @@ function setCell(r: DetailRowState, key: string, value: unknown) {
   }
   emit('update:modelValue', props.modelValue.map((x) => (x.uid === r.uid ? (same ? next : afterChange(next, [key])) : x)));
   emit('edit-cell', r.uid, key);
+  if (!same && previewTriggers.value.has(key)) void previewLater(r.uid);
   const f = fields.value.find((x) => x.key === key);
   if (f?.type === 'reference' && f.reference?.kind === 'module' && f.config.fill?.map.length) void fillRow(r.uid, f, value ?? null);
   if (f && chainFields.value.some((c) => c.config.defaultChain!.some((l) => !l.parent && l.refFieldId === f.id))) void chainRow(r.uid);
@@ -190,6 +222,7 @@ async function fillRow(uid: string, f: SchemaField, value: unknown) {
   const filled = { ...row, values: { ...row.values, ...patch }, references: { ...row.references, ...fillReferenceInfos(fill, patch, source?.references) } };
   const after = changed.length ? afterChange(filled, changed) : filled;
   emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? after : x)));
+  if (previewTriggers.value.size) void previewLater(uid);
 }
 function addRow() {
   const row = newRowState(props.detail, props.headerValues, props.headerFields);
@@ -219,6 +252,9 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
           @update:model-value="(v: unknown) => setCell(row, f.key, v)"
           v-on="f.type === 'reference' ? { picked: (item: LightItem) => onPicked(f.key, item) } : {}"
         />
+        <div v-if="!hiddenCell(f, row) && derivedOf(row).has(f.key)" class="text-caption text-muted" :data-testid="`derived-hint-${f.key}`">
+          {{ t('dynamic.derivedFrom', { field: resolveI18n(derivedOf(row).get(f.key), locale) }) }}
+        </div>
       </template>
       <template #row-actions="{ row }">
         <q-btn

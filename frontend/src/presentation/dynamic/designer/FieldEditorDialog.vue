@@ -9,6 +9,7 @@ import { completeMap } from 'src/domain/dynamic/fill';
 import type { MapRow } from 'src/domain/dynamic/conversion';
 import { pruneCondition } from 'src/domain/dynamic/condition';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { joinList } from 'src/i18n/translate';
 import { supportsFilter, supportsSort } from 'src/domain/dynamic/field-capabilities';
 import type { ConditionNode, DesignerField, FieldConfig, FieldType, I18nText, SchemaField, ModuleDetail } from 'src/domain/dynamic/types';
 import { FORMULA_RESULT_TYPES } from 'src/domain/dynamic/types';
@@ -222,6 +223,23 @@ const functionOptions = computed(() => RESULT_FUNCTIONS.map((v) => ({ value: v, 
 
 // Reference targets: standalone non-detail modules, or the registered existing entities.
 const modulesQuery = useModules();
+
+/** 積木包宣告的欄位設定：設計器只唯讀顯示，存檔不送（後端保留原值）。 */
+const packageSettings = computed(() => {
+  const config = props.field?.config;
+  if (!config) return [];
+  const ownFields = moduleDetail.data.value?.blocks.flatMap((b) => b.fields) ?? [];
+  const labelOf = (id: number) => resolveI18n(ownFields.find((x) => x.id === id)?.label, locale.value) || `#${id}`;
+  const moduleName = (id: number) => resolveI18n(modulesQuery.data.value?.find((m) => m.id === id)?.name, locale.value) || `#${id}`;
+  const line = (key: string, params: Record<string, string> = {}) => t(`designer.packageSettings.${key}`, params);
+  return [
+    ...(config.lookup ? [line('lookup', { module: moduleName(config.lookup.moduleId) })] : []),
+    ...(config.scaleFrom ? [line('scaleFrom', { field: labelOf(config.scaleFrom.via?.[0] ?? config.scaleFrom.fieldId) })] : []),
+    ...(config.perUnitOfFieldId ? [line('perUnitOf', { field: labelOf(config.perUnitOfFieldId) })] : []),
+    ...(config.lockWhenReferenced ? [line('lockWhenReferenced')] : []),
+    ...(config.derive?.length ? [line('derive', { fields: joinList(config.derive.map((d) => labelOf(d.to)), locale.value) })] : []),
+  ];
+});
 const entitiesQuery = useEntities();
 const refKindOptions = computed(() => (['module', 'entity'] as const)
   .map((v) => ({ value: v, label: t(v === 'module' ? 'designer.reference.targetKindModule' : 'designer.reference.targetKindEntity') })));
@@ -617,6 +635,14 @@ const saving = computed(() => create.isPending.value || update.isPending.value);
               <template #no-option><SelectNoOption /></template>
             </q-select>
           </div>
+        </div>
+
+        <div v-if="packageSettings.length" data-testid="package-settings">
+          <div class="text-subtitle2">{{ t('designer.packageSettings.title') }}</div>
+          <ul class="q-my-xs q-pl-md">
+            <li v-for="item in packageSettings" :key="item">{{ item }}</li>
+          </ul>
+          <div class="text-caption text-muted">{{ t('designer.packageSettings.hint') }}</div>
         </div>
 
         <OptionEditor v-if="hasOptions && field" :module-key="moduleKey" :field-id="field.id" :options="field.options" :can-add="canAdd" :can-edit="canEdit" />

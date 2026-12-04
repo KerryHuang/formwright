@@ -51,7 +51,17 @@ export interface UploadedAttachment extends AttachmentFile {
 /** 公式欄位可用的結果型別；來源是 shared/formula-result-types.json，後端內嵌同一個檔。 */
 export const FORMULA_RESULT_TYPES: readonly string[] = formulaResultTypes;
 
+/** 查表帶值（有 valueFieldId）或候選（有 candidateFieldId）；積木包宣告，設計器唯讀顯示。 */
+export interface LookupConfig { moduleId: number; valueFieldId?: number; candidateFieldId?: number; [key: string]: unknown }
+
 export interface FieldConfig {
+  lookup?: LookupConfig;
+  /** 小數位依另一筆記錄決定；自身錨點是 via 第一個，沒有 via 就是 fieldId。 */
+  scaleFrom?: { fieldId: number; via?: number[]; [key: string]: unknown };
+  /** 單價依這個換算率欄位的新舊比例換算。 */
+  perUnitOfFieldId?: number;
+  /** 被其他記錄使用後不能修改：true 或指定的引用欄位清單。 */
+  lockWhenReferenced?: boolean | unknown[];
   required: boolean;
   readOnly: boolean;
   maxLength?: number;
@@ -126,6 +136,10 @@ export interface SchemaReference {
   pickUrl?: string | null;
   /** Parent filter: the editing picker sends this field's value as `parentValue`. Absent in the designer preview. */
   parent?: SchemaParent | null;
+  /** 上層空白時仍可挑選（列出全部候選）。 */
+  parentOptional?: boolean | null;
+  /** 候選取自本筆正在編輯的明細列（欄位名皆為 Field.Key）。 */
+  lookupSelf?: { detailKey: string; candidateField: string; baselineField?: string | null; activeField?: string | null; except: boolean } | null;
   /** Pickable line trace: `pickUrl` is `fields/{id}/line-options` (rows are id, label, pickerFields values). */
   linePick?: boolean | null;
 }
@@ -282,6 +296,30 @@ export interface DeleteBlocked {
 
 export interface EntitySummary { key: string; name: I18nText }
 
+export interface RecordOriginInfo {
+  readable: boolean;
+  moduleKey?: string | null;
+  moduleName?: string | null;
+  recordId?: number | null;
+  title?: string | null;
+  lineModuleKey?: string | null;
+  lineId?: number | null;
+  lineSeq?: number | null;
+}
+
+/** 明細列試算：patch 是系統會寫入的值，scales 是各欄實際小數位。 */
+export interface RowPreviewBody {
+  values: Record<string, unknown>;
+  previous: Record<string, unknown> | null;
+  headerValues: Record<string, unknown>;
+  recordId: number | null;
+}
+export interface RowPreview {
+  patch: Record<string, unknown>;
+  scales: Record<string, number>;
+  references?: Record<string, ReferenceInfo>;
+}
+
 export interface DynamicRecord {
   id: number;
   moduleKey: string;
@@ -295,6 +333,10 @@ export interface DynamicRecord {
   modifiedUserId: string;
   modifiedTime: string;
   rowVersion: string;
+  /** 事件建立的記錄的來源單據；readable 為 false 時其他欄位沒有值。只有單筆讀取會帶。 */
+  origin?: RecordOriginInfo | null;
+  /** 被其他記錄使用、目前不能改的欄位 key；只有單筆讀取會帶。 */
+  lockedByReference?: string[] | null;
   /** Already posted by an event: only the status field may change, and it cannot be deleted. */
   frozenByEffects?: boolean;
   /** 目前未結束的變更（s2f §4.7）；不在變更狀態時沒有。 */

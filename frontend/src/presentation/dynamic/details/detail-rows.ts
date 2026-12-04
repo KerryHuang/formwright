@@ -24,6 +24,8 @@ export type DetailRowState = {
   manualTraceFields?: string[];
   /** 帶值鏈上次自動帶入的值（s2f §8.1，只在畫面記憶體、不存）：值還等於它的欄位不算手改，存檔不送、交後端重新求值。 */
   chained?: Record<string, unknown>;
+  /** 使用者在畫面上動過的欄位：列預覽的結果不覆蓋它們。 */
+  touched?: string[];
 };
 
 let seq = 0;
@@ -110,13 +112,23 @@ export function rowRuleState(detail: SchemaDetail, row: DetailRowState): RuleSta
   return ruleStateOf(asSchema(detail), row.values, row.original, { skipComputed: true });
 }
 
+/** 欄位小數位換成這一列實際的位數。 */
+export function withScales(detail: SchemaDetail, scales?: Record<string, number>): SchemaDetail {
+  if (!scales) return detail;
+  return { ...detail, fields: detail.fields.map((f) => (scales[f.key] === undefined ? f : { ...f, config: { ...f.config, scale: scales[f.key]! } })) };
+}
+
 /** Client checks of the rows that will be sent; row uid -> field key (`_record` for the row) -> first message. */
-export function validateRows(detail: SchemaDetail, rows: DetailRowState[], locale = currentLocale(), t?: Translate): Map<string, Record<string, string>> {
-  const schema = asSchema(detail);
+export function validateRows(
+  detail: SchemaDetail, rows: DetailRowState[], locale = currentLocale(), t?: Translate,
+  /** 列預覽回的逐列小數位（列 uid → 欄位 key → 位數）。 */
+  scales?: Map<string, Record<string, number>>,
+): Map<string, Record<string, string>> {
   const out = new Map<string, Record<string, string>>();
   for (const r of rows.filter(isSent)) {
     const existing = r.original && ({ values: r.original } as DynamicRecord);
-    const storedRuleState = r.original && ruleStateOf(schema, r.original, r.original, { skipComputed: true });
+    const storedRuleState = r.original && ruleStateOf(asSchema(detail), r.original, r.original, { skipComputed: true });
+    const schema = asSchema(withScales(detail, scales?.get(r.uid)));
     const result = buildZodSchema(schema, existing ? 'edit' : 'create', existing, rowRuleState(detail, r), { storedRuleState, locale, t })
       .safeParse(r.values);
     if (result.success) continue;

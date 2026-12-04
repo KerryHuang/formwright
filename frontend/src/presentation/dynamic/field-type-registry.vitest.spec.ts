@@ -8,8 +8,8 @@ import enUS from 'shared/i18n/en-US/ui.json';
 import th from 'shared/i18n/th/ui.json';
 import vi from 'shared/i18n/vi/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import type { FieldType, SchemaField } from 'src/domain/dynamic/types';
-import { defaultValueOf, fieldTypeRegistry, normalizeForRules, operatorsFor } from './field-type-registry';
+import type { FieldType, SchemaField, SchemaReference } from 'src/domain/dynamic/types';
+import { defaultValueOf, fieldTypeRegistry, normalizeForRules, operatorsFor, parentPickerProps } from './field-type-registry';
 
 const ALL: FieldType[] = ['text', 'textarea', 'integer', 'decimal', 'currency', 'percent', 'date', 'datetime', 'time', 'boolean', 'email', 'phone', 'url', 'enum', 'multienum', 'user', 'formula', 'autonumber', 'reference', 'rollup', 'attachment'];
 
@@ -275,5 +275,30 @@ describe('fieldTypeRegistry 顯示隨語系', () => {
     expect(fieldTypeRegistry.currency.format(1234567.5, cur, 'en-US')).toBe('1,234,567.50');
     expect(fieldTypeRegistry.currency.format(1234567.5, cur, 'zh-TW')).toBe('1,234,567.50');
     expect(fieldTypeRegistry.currency.format(1234567.5, cur, 'vi')).toBe('1.234.567,50');
+  });
+});
+
+describe('單位挑選器（s2g1）', () => {
+  const t = (key: string) => key;
+  const field = (reference: Partial<SchemaReference>) => ({
+    id: 9, key: 'f_9', type: 'reference', label: { 'zh-TW': '單位' }, options: [], config: {},
+    reference: { kind: 'module', key: 'unit', name: { 'zh-TW': '單位' }, lightUrl: '/modules/unit/light', pickUrl: '/modules/unit/light?sourceField=f_9', ...reference },
+  }) as unknown as SchemaField;
+  const optional = field({ parent: { field: 'f_1', label: { 'zh-TW': '品項' } }, parentOptional: true });
+
+  it('unitPicker_NoItem_NotBlocked', () => {
+    expect(parentPickerProps(optional, null, 'zh-TW', t)).toEqual({ lightUrl: '/modules/unit/light?sourceField=f_9' });
+  });
+  it('unitPicker_WithItem_AppendsParentValue', () => {
+    expect(parentPickerProps(optional, 7, 'zh-TW', t)).toEqual({ lightUrl: '/modules/unit/light?sourceField=f_9&parentValue=7' });
+  });
+  const self = { details: { uom: [{ f_20: 3 }, { f_20: null }, { f_20: 4 }] }, own: { f_5: 1 } };
+  it('lookupSelf_AppendsIdsFromRows', () => {
+    const f = field({ lookupSelf: { detailKey: 'uom', candidateField: 'f_20', baselineField: 'f_5', except: false } });
+    expect(parentPickerProps(f, undefined, 'zh-TW', t, self)).toEqual({ lightUrl: '/modules/unit/light?sourceField=f_9&ids=1,3,4' });
+  });
+  it('lookupSelfExcept_AppendsExcludeIds', () => {
+    const f = field({ lookupSelf: { detailKey: 'uom', candidateField: 'f_20', except: true } });
+    expect(parentPickerProps(f, undefined, 'zh-TW', t, self)).toEqual({ lightUrl: '/modules/unit/light?sourceField=f_9&excludeIds=3,4' });
   });
 });
