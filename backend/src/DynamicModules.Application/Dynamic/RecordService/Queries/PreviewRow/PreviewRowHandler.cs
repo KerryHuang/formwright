@@ -82,7 +82,7 @@ public class PreviewRowHandler(
                     || await records.GetAsync(headerId, ct) is not { DeleteFlag: false } owner) return false;
                 row = owner;
             }
-            return RecordReadGate.InScope(headerPerms, row.OwnerUserId);
+            return headerPerms.InScope(row.OwnerUserId);
         }
     }
 }

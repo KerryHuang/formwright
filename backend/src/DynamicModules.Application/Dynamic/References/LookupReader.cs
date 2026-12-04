@@ -44,7 +44,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         if (!lookup.AsSystem && (perms is null || Find(source, valueId) is not { } visible || !perms.CanSee(visible))) return null;
 
         var rows = (await RowsAsync(source, conditions, ct))
-            .Where(r => perms is null || RecordReadGate.InScope(perms, r.Record.OwnerUserId))
+            .Where(r => perms is null || perms.InScope(r.Record.OwnerUserId))
             .Select(r => new LookupRow(r.Record.Id,
                 lookup.Date is { } d ? DateOf(r.Values.GetValueOrDefault(KeyOfField(d.FieldId))) : null,
                 r.Record.ModifiedTime ?? r.Record.CreatedTime, r.Values.GetValueOrDefault(KeyOfField(valueId))))
@@ -82,7 +82,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         if (record is null || record.DeleteFlag || await ModuleAsync(record.ModuleId, ct) is not { } target
             || Find(target, baseline.FieldId) is not { } field) return null;
         if (!lookup.AsSystem
-            && (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field) || !RecordReadGate.InScope(perms, record.OwnerUserId)))
+            && (await ReadPermissionsAsync(target, ct) is not { } perms || !perms.CanSee(field) || !perms.InScope(record.OwnerUserId)))
             return null;
         return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(field.Key);
     }
