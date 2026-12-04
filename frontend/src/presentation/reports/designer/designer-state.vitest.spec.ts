@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModuleCatalog, ReportDefinition } from 'src/domain/dynamic/report-types';
 import {
-  addMeasure, advanceBlocker, canAdvance, canSave, clearStaleLabels, emptyState, fromDefinition, hasContent, LAST_RANGE_KINDS, measureConditionKeys, operatorsOf, removeColumn, removeGroup, removeMeasure, setChild, setMainModule, setPrimaryDate, setSource, toDefinition, unavailableRefs,
+  addMeasure, advanceBlocker, canAdvance, canSave, clearStaleLabels, emptyState, fromDefinition, hasContent, LAST_RANGE_KINDS, measureConditionKeys, operatorsOf, removeColumn, removeGroup, removeMeasure, setChild, setPrimaryDate, setSource, toDefinition, unavailableRefs,
 } from './designer-state';
 
 const F = (id: number, label: string, o: Partial<ModuleCatalog['fields'][number]> = {}) => ({
@@ -52,7 +52,7 @@ describe('designer-state', () => {
 
   it('changing main module clears dependent fields', () => {
     const s = fromDefinition(DEF, { 'zh-TW': 'x' });
-    setMainModule(s, 'tickets');
+    setSource(s, 'module', 'tickets');
     expect(s).toMatchObject({ mainModuleKey: 'tickets', child: null, columns: [], groups: [], measures: [], filters: [], primaryDateField: null, dateRange: null });
   });
 

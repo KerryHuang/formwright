@@ -3,7 +3,7 @@ using DynamicModules.Application.Dynamic.TaskService;
 using DynamicModules.Application.Dynamic.TaskViewService;
 using DynamicModules.Domain.Tasks;
 using FluentAssertions;
-using static DynamicModules.Application.Common.I18nNameRules;
+using static DynamicModules.TestSupport.TestI18n;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Tasks;
 

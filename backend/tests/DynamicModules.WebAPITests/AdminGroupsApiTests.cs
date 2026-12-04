@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Persistence.Seed;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -331,7 +332,7 @@ public class AdminGroupsApiTests
         {
             var report = new Report
             {
-                OwnerUserId = "sales01", NameI18n = I18nNameRules.ZhOnly("月營收"), DefinitionJson = "{}", RowVersion = Guid.NewGuid().ToString(),
+                OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("月營收"), DefinitionJson = "{}", RowVersion = Guid.NewGuid().ToString(),
                 Shares = [new ReportShare { GroupId = id }, new ReportShare { GroupId = other }]
             };
             db.Set<Report>().Add(report);
@@ -359,7 +360,7 @@ public class AdminGroupsApiTests
         {
             var dashboard = new Dashboard
             {
-                NameI18n = DynamicModules.Application.Common.I18nNameRules.ZhOnly("業務總覽"), Assignments = [new DashboardAssignment { GroupId = id }, new DashboardAssignment { GroupId = other }]
+                NameI18n = TestI18n.ZhOnly("業務總覽"), Assignments = [new DashboardAssignment { GroupId = id }, new DashboardAssignment { GroupId = other }]
             };
             db.Set<Dashboard>().Add(dashboard);
             db.SaveChanges();

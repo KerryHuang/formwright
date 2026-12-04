@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using DynamicModules.Application.Common;
+using DynamicModules.TestSupport;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
@@ -164,7 +165,7 @@ public class DemoDashboardsTests(DemoGeneratedFixture fx)
     public async Task Preflight_ExistingDemoDashboard_Conflict()
     {
         await using var host = await DemoTestHost.CreateAsync();
-        host.Db.Context.Set<Dashboard>().Add(new Dashboard { NameI18n = I18nNameRules.ZhOnly(DemoDashboards.Names[0]) });
+        host.Db.Context.Set<Dashboard>().Add(new Dashboard { NameI18n = TestI18n.ZhOnly(DemoDashboards.Names[0]) });
         await host.Db.Context.SaveChangesAsync();
 
         var conflicts = await host.Services.GetRequiredService<DemoPreflight>().ConflictsAsync(CancellationToken.None);

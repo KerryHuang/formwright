@@ -2,7 +2,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.TaskViewService;
 using DynamicModules.Persistence.Seed;
 using FluentAssertions;
-using static DynamicModules.Application.Common.I18nNameRules;
+using static DynamicModules.TestSupport.TestI18n;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Tasks;
 

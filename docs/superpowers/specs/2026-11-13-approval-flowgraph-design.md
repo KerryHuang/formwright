@@ -1006,7 +1006,7 @@
 
 範圍：§10.3 結構編輯——節點面板、拉線、線上「＋」、選取與刪除、移動、整理排版、工具列復原與重做；U49、U50、U51、U60、U63；J68、J71–J73、J75、J79、J81。只改前端，不改後端、不碰 fg4 進度圖檔案（§20.2）。技術類為實作者決定；標「使用者行為（代做）」的是代做的行為決定，附例子與選錯代價，審查或使用者可推翻。
 
-**沿用 fg3b、fg3c 已有的部分**：編輯純函式 `approval-graph-edit.ts`（`insertOnEdge`、`addNode`、`canConnect`、`connect`、`removeNode`、`removeEdge`、`relayout`、`nextCode`，放在 `src/domain/dynamic/`）、復原堆疊 `approval-graph-history.ts`（整份快照、上限 50）、新流程起始圖（U51，`newFlowState`）、新簽核節點「簽核 n」與「直屬主管第 1 層」（`editOptions`）都在 fg3b 完成並有測試；fg3e 只接畫面，延伸不重寫。
+**沿用 fg3b、fg3c 已有的部分**：編輯純函式 `approval-graph-edit.ts`（`insertOnEdge`、`addNode`、`canConnect`、`connect`、`removeNode`、`removeEdge`、`relayout`、`allocator`，放在 `src/domain/dynamic/`）、復原堆疊 `approval-graph-history.ts`（整份快照、上限 50）、新流程起始圖（U51，`newFlowState`）、新簽核節點「簽核 n」與「直屬主管第 1 層」（`editOptions`）都在 fg3b 完成並有測試；fg3e 只接畫面，延伸不重寫。
 
 **技術類**
 

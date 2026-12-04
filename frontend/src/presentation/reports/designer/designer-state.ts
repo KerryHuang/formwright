@@ -91,8 +91,6 @@ export function setSource(s: DesignerState, dataset: ReportDataset, key: string 
   Object.assign(s, { ...emptyState(), name: s.name, viz: s.viz, dataset, mainModuleKey: key });
 }
 
-export const setMainModule = (s: DesignerState, key: string | null) => setSource(s, 'module', key);
-
 /** 有設定內容（改主模組會清掉）。 */
 export function hasContent(s: DesignerState): boolean {
   return !!s.child || s.columns.length + s.groups.length + s.measures.length + s.filters.length > 0 || !!s.primaryDateField || !!s.dateRange;

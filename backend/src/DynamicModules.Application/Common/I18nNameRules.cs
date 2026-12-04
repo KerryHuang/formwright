@@ -34,9 +34,6 @@ public static class I18nNameRules
     public static MessageRef? CheckRequired(RequiredTextGuard guard, I18nText? incoming, I18nText? stored, MessageRef subject, int max, MessageRef tooLong) =>
         (incoming is null ? null : CheckShape(incoming, max, tooLong)) ?? guard.CheckRef(incoming, stored, subject);
 
-    /// <summary>只有繁中的多語文字（舊畫面與應用程式套件送的字串名稱，字串一律當繁中，§6.1）。</summary>
-    public static I18nText ZhOnly(string text) => new([KeyValuePair.Create(I18nText.FallbackLocale, text)]);
-
     /// <summary>繁中版，給套件與範本的格式錯誤清單（整份是繁中字串）。</summary>
     public static string NullValue(string locale) => Zh(MessageRef.Of(MessageText.I18nNullValue, locale));
 

@@ -7,6 +7,7 @@ using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Persistence.Seed;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -305,7 +306,7 @@ public class TaskReportSourceTests : TaskTestBase
     {
         As(user);
         using var scope = NewScope();
-        var result = await scope.ServiceProvider.GetRequiredService<ReportDefinitionValidator>().ValidateAsync(I18nNameRules.ZhOnly("報表"), null, d, default);
+        var result = await scope.ServiceProvider.GetRequiredService<ReportDefinitionValidator>().ValidateAsync(TestI18n.ZhOnly("報表"), null, d, default);
         As("admin");
         return result;
     }

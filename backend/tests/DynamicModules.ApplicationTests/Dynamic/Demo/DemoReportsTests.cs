@@ -15,6 +15,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using DynamicModules.Application.Common;
+using DynamicModules.TestSupport;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Demo;
 
@@ -149,7 +150,7 @@ public class DemoReportsTests(DemoGeneratedFixture fx)
     {
         await using var host = await DemoTestHost.CreateAsync();
         var name = DemoReports.Names[0];
-        host.Db.Context.Set<Report>().Add(new Report { OwnerUserId = "admin", NameI18n = I18nNameRules.ZhOnly(name), RowVersion = "x" });
+        host.Db.Context.Set<Report>().Add(new Report { OwnerUserId = "admin", NameI18n = TestI18n.ZhOnly(name), RowVersion = "x" });
         await host.Db.Context.SaveChangesAsync();
 
         var conflicts = await host.Services.GetRequiredService<DemoPreflight>().ConflictsAsync(CancellationToken.None);

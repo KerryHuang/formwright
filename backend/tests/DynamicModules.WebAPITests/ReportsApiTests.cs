@@ -8,6 +8,7 @@ using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Reports;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -205,7 +206,7 @@ public class ReportsApiTests
             var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
             var report = new Report
             {
-                OwnerUserId = "admin", NameI18n = I18nNameRules.ZhOnly("大額"), RowVersion = "x",
+                OwnerUserId = "admin", NameI18n = TestI18n.ZhOnly("大額"), RowVersion = "x",
                 DefinitionJson = JsonSerializer.Serialize(def, new JsonSerializerOptions(JsonSerializerDefaults.Web))
             };
             db.Set<Report>().Add(report);
@@ -638,7 +639,7 @@ public class ReportsApiTests
     {
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
-        var d = new Dashboard { OwnerUserId = owner, NameI18n = DynamicModules.Application.Common.I18nNameRules.ZhOnly(name), LayoutJson = layoutJson, Assignments = [.. groupIds.Select(g => new DashboardAssignment { GroupId = g })] };
+        var d = new Dashboard { OwnerUserId = owner, NameI18n = TestI18n.ZhOnly(name), LayoutJson = layoutJson, Assignments = [.. groupIds.Select(g => new DashboardAssignment { GroupId = g })] };
         db.Set<Dashboard>().Add(d);
         db.SaveChanges();
         return d.Id;

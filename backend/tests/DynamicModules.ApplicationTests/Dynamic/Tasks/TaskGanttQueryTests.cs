@@ -5,7 +5,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using static DynamicModules.Application.Common.I18nNameRules;
+using static DynamicModules.TestSupport.TestI18n;
 
 namespace DynamicModules.ApplicationTests.Dynamic.Tasks;
 

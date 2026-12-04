@@ -3,7 +3,7 @@ import { reactive } from 'vue';
 import cases from '../../../../shared/approval-graph-cases.json';
 import type { ApprovalEdgeDef, ApprovalNodeDef, GraphDefinition } from './approval-flow-types';
 import {
-  addNode, canConnect, conditionOutEdges, connect, insertOnEdge, moveNode, nextCode, relayout, removeEdge, removeNode, renameCode,
+  addNode, canConnect, conditionOutEdges, connect, insertOnEdge, moveNode, allocator, relayout, removeEdge, removeNode, renameCode,
   reorderConditionEdge, setEdge, setNode, topoOrder, type EditOptions, type GraphState,
 } from './approval-graph-edit';
 import { createHistory, push, undo } from './approval-graph-history';
@@ -64,23 +64,23 @@ function localInvariants(s: GraphState): string[] {
   return bad;
 }
 
-describe('nextCode', () => {
+describe('allocator', () => {
   it('new codes take the smallest free number and skip codes of the published version', () => {
     const s = line();
-    expect(nextCode('approval', s.definition)).toBe('approval-1');
+    expect(allocator(s.definition).node('approval').id).toBe('approval-1');
     const s2 = mk([...s.definition.nodes, appr('approval-1'), appr('approval-3')], s.definition.edges);
-    expect(nextCode('approval', s2.definition)).toBe('approval-2');
-    expect(nextCode('approval', s2.definition, ['approval-2'])).toBe('approval-4');
-    expect(nextCode('condition', s.definition)).toBe('cond-1');
-    expect(nextCode('fork', s.definition)).toBe('fork-1');
-    expect(nextCode('join', s.definition)).toBe('join-1');
-    expect(nextCode('end', s.definition)).toBe('end-1');
+    expect(allocator(s2.definition).node('approval').id).toBe('approval-2');
+    expect(allocator(s2.definition, ['approval-2']).node('approval').id).toBe('approval-4');
+    expect(allocator(s.definition).node('condition').id).toBe('cond-1');
+    expect(allocator(s.definition).node('fork').id).toBe('fork-1');
+    expect(allocator(s.definition).node('join').id).toBe('join-1');
+    expect(allocator(s.definition).node('end').id).toBe('end-1');
   });
 
   it('a fork code still named by a leftover join (fork removed alone) is not reused, so the new fork does not pair with the old join', () => {
     const s = mk([node('start', 'start'), node('fork-1', 'fork'), node('join-1', 'join', { forkId: 'fork-1', mode: 'all' }), node('end', 'end')], [edge('e1', 'start', 'fork-1')]);
     const gone = removeNode(s, 'fork-1', { withJoin: false });
-    expect(nextCode('fork', gone.definition)).toBe('fork-2');
+    expect(allocator(gone.definition).node('fork').id).toBe('fork-2');
     const added = addNode(gone, 'fork', { x: 0, y: 300 }, opts);
     const forks = added.definition.nodes.filter((n) => n.kind === 'fork').map((n) => n.id);
     expect(forks).toEqual(['fork-2']);

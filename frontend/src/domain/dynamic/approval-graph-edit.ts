@@ -34,7 +34,8 @@ const SINGLE_OUT = new Set<ApprovalNodeKind>(['start', 'approval', 'notify', 'jo
 export const deepCopy = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 const clone = (s: GraphState): GraphState => structuredClone(s);
 
-function allocator(def: GraphDefinition, reserved: string[] = []) {
+/** 配新代號：節點依型別 `approval-n`、`cond-n`…、線 `e-n`，取最小未用的 n。 */
+export function allocator(def: GraphDefinition, reserved: string[] = []) {
   // 匯合的 forkId 也算已用：分支單獨刪掉後留下的匯合仍指著舊代號，新分支用同一個代號就會被它配走
   const nodes = new Set([...def.nodes.map((n) => n.id), ...def.nodes.flatMap((n) => (n.forkId ? [n.forkId] : [])), ...reserved]);
   const edges = new Set(def.edges.map((e) => e.id));
@@ -46,9 +47,6 @@ function allocator(def: GraphDefinition, reserved: string[] = []) {
   };
   return { node: (kind: ApprovalNodeKind) => next(nodes, PREFIX[kind]), edge: () => next(edges, 'e').id };
 }
-
-/** 新節點的代號：依型別 `approval-n`、`cond-n`…，取最小未用的 n。 */
-export const nextCode = (kind: ApprovalNodeKind, def: GraphDefinition, reserved: string[] = []): string => allocator(def, reserved).node(kind).id;
 
 type Alloc = ReturnType<typeof allocator>;
 
