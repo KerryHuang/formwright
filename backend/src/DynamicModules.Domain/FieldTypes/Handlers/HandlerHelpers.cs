@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using DynamicModules.Domain.Text;
 
 namespace DynamicModules.Domain.FieldTypes.Handlers;
 
@@ -99,12 +100,7 @@ internal static class HandlerHelpers
     public static readonly IReadOnlyList<IndexValue> NoIndex = [];
 
     /// <summary>超過 440 字元截取前段，不切斷 surrogate pair。</summary>
-    public static string TruncateIndexText(string s)
-    {
-        if (s.Length <= MaxIndexTextLength) return s;
-        var cut = char.IsHighSurrogate(s[MaxIndexTextLength - 1]) ? MaxIndexTextLength - 1 : MaxIndexTextLength;
-        return s[..cut];
-    }
+    public static string TruncateIndexText(string s) => TextCut.Cut(s, MaxIndexTextLength);
 
     public static IReadOnlyList<IndexValue> SingleText(JsonElement value) =>
         [new(0, TruncateIndexText(value.GetString()!), null, null, null)];

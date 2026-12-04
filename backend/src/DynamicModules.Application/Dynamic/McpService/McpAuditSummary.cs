@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DynamicModules.Domain.Mcp;
+using DynamicModules.Domain.Text;
 
 namespace DynamicModules.Application.Dynamic.McpService;
 
@@ -181,5 +182,5 @@ public static class McpAuditSummary
         return o;
     }
 
-    public static string? Cut(string? value, int max = ClientMax) => value is { Length: var n } && n > max ? value[..max] : value;
+    public static string? Cut(string? value, int max = ClientMax) => TextCut.Cut(value, max);
 }

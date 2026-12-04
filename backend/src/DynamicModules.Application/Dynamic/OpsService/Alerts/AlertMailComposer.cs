@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.OpsService.Incidents;
 using DynamicModules.Application.Dynamic.OpsService.Monitor;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.Domain.Text;
 
 namespace DynamicModules.Application.Dynamic.OpsService.Alerts;
 
@@ -28,7 +29,7 @@ public static class AlertMailComposer
         var severity = AlertMailText.Label(m, mail, "severity." + Camel(i.Severity));
         var subject = FitSubject(t => m.Get(mail, AlertMailText.Subject, severity, t, i.Id), title);
         var body = new StringBuilder()
-            .AppendLf($"[{severity}] {Cut(title, TitleMaxInBody)}")
+            .AppendLf($"[{severity}] {TextCut.Cut(title, TitleMaxInBody, "…")}")
             .AppendLf()
             .AppendLf(m.Get(mail, AlertMailText.Category, AlertMailText.Label(m, mail, "category." + Camel(i.Category))))
             .AppendLf(m.Get(mail, AlertMailText.Handler, AlertMailText.Label(m, mail, "handler." + OpsMonitorReader.HandlerOf(i.Category, edition))))
@@ -52,7 +53,7 @@ public static class AlertMailComposer
         var severity = AlertMailText.Label(m, mail, "severity." + Camel(severityValue));
         var subject = FitSubject(t => m.Get(mail, AlertMailText.SubjectDirect, severity, t), title);
         var body = new StringBuilder()
-            .AppendLf($"[{severity}] {Cut(title, TitleMaxInBody)}")
+            .AppendLf($"[{severity}] {TextCut.Cut(title, TitleMaxInBody, "…")}")
             .AppendLf()
             .AppendLf(m.Get(mail, AlertMailText.DirectNote))
             .AppendLf()
@@ -72,7 +73,7 @@ public static class AlertMailComposer
     public static AlertMail Digest(IReadOnlyList<DigestItem> items, IMessageCatalog m, LocaleContext mail)
     {
         var subject = m.Get(mail, AlertMailText.DigestSubject, items.Count);
-        var body = new StringBuilder(Cut(m.Get(mail, AlertMailText.DigestIntro, items.Count), DigestHeadMax)).AppendLf();
+        var body = new StringBuilder(TextCut.Cut(m.Get(mail, AlertMailText.DigestIntro, items.Count), DigestHeadMax, "…")).AppendLf();
         var listed = 0;
         foreach (var item in items.OrderByDescending(x => x.Severity).ThenBy(x => x.CreatedUtc))
         {
@@ -124,8 +125,6 @@ public static class AlertMailComposer
         var tail = m.Get(mail, AlertMailText.TooLong);
         return body[..(AlertOutbox.BodyMax - tail.Length)] + tail;
     }
-
-    private static string Cut(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 
     private static string Time(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
 

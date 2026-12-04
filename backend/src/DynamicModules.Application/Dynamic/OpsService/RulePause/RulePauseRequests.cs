@@ -6,6 +6,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.Application.Dynamic.OpsService.RulePause;
 
@@ -83,8 +84,6 @@ public class RecordRuleFailureHandler(
         await uow.CommitAsync(ct);
         return ServiceResult.Success(true);
     }
-
-    private static string? Cut(string? v, int max) => v is null ? null : v.Length > max ? v[..max] : v;
 }
 
 /// <summary>事件與檢查的已知錯誤碼開或更新客戶設定事件（§17.2.2；不計數、不暫停）。由 <c>RuleFailureBehavior</c> 在失敗請求回滾之後送出。</summary>

@@ -16,6 +16,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.ValueObjects;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.Application.Dynamic.MailService;
 
@@ -339,8 +340,6 @@ public sealed class AccountMailDispatcher(IMailSender mailer, OpsInstance instan
             return new MailSendResult(false, MailSendResult.Send);
         }
     }
-
-    private static string Cut(string s, int max) => s.Length <= max ? s : s[..max];
 }
 
 /// <summary>

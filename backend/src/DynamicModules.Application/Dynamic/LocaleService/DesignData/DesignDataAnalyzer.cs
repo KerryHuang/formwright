@@ -2,6 +2,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.LocaleService.Packs;
 using DynamicModules.Domain.Localization;
 using DynamicModules.Domain.ValueObjects;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.Application.Dynamic.LocaleService.DesignData;
 
@@ -90,8 +91,6 @@ public static class DesignDataAnalyzer
 
     /// <summary>名稱類（非多行）拒收的斷行字元：換行、Tab，以及 Unicode 的行分隔、段落分隔（審查 r3 N3，部分元件會顯示成換行）。</summary>
     private static readonly char[] NameBreaks = ['\n', '\t', '\u2028', '\u2029'];
-
-    private static string Cut(string s, int max) => s.Length <= max ? s : s[..max];
 
     /// <summary>原文：以 [原文語系 → 繁中] 解析（§23.2）；匯出樣板的 <c>source</c> 也用這個，兩邊同一個定義。</summary>
     public static string SourceText(I18nText text, string sourceLocale) => text.Resolve(sourceLocale, [I18nText.FallbackLocale]);

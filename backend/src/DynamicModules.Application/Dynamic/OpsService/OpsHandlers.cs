@@ -9,6 +9,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.Application.Dynamic.OpsService;
 
@@ -70,8 +71,6 @@ public partial class ReportClientErrorHandler(
         });
         return ServiceResult.Success();
     }
-
-    private static string? Cut(string? value, int max) => value is null ? null : value.Length > max ? value[..max] : value;
 
     /// <summary>去掉 ? 與 # 之後的部分；不是 / 開頭就丟掉（route 會進指紋，不能讓匿名使用者灌任意值）。</summary>
     private static string? CleanRoute(string? raw)

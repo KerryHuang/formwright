@@ -4,6 +4,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.Application.Common.Audit;
 
@@ -130,6 +131,4 @@ public sealed class AuditLog(
         // 排程工作與沒有身分的寫入：行為者 null、種類「系統」（B3）
         return hasIdentity ? (identity, AuditOrigin.ActorKind ?? AuditActorKind.User) : (null, AuditActorKind.System);
     }
-
-    private static string? Cut(string? value, int max) => value is { Length: var n } && n > max ? value[..max] : value;
 }

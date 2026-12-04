@@ -9,6 +9,7 @@ using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.Rules;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.Domain.Text;
 
 namespace DynamicModules.Application.Dynamic.RecordService;
 
@@ -259,18 +260,11 @@ public static class RecordValueProcessor
     /// <paramref name="lc"/> 是標題樣板裡選項標籤的語系＝系統預設語系（N1；寫進資料庫）；null 為繁中。
     public static string TitleOf(Module module, IReadOnlyDictionary<string, JsonElement?> values, LocaleContext? lc = null)
     {
-        if (module.TitleTemplate is not null) return TruncateChars(DynamicModules.Domain.Modules.TitleTemplate.Render(module, values, lc), MaxTitleLength);
+        if (module.TitleTemplate is not null) return TextCut.Cut(DynamicModules.Domain.Modules.TitleTemplate.Render(module, values, lc), MaxTitleLength);
         var key = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == module.TitleFieldId)?.Key;
         if (key is null || !values.TryGetValue(key, out var v) || v is not { ValueKind: JsonValueKind.String } s)
             return "";
-        return TruncateChars(s.GetString()!, MaxTitleLength);
-    }
-
-    private static string TruncateChars(string s, int max)
-    {
-        if (s.Length <= max) return s;
-        var cut = char.IsHighSurrogate(s[max - 1]) ? max - 1 : max;
-        return s[..cut];
+        return TextCut.Cut(s.GetString()!, MaxTitleLength);
     }
 
     private static long IdOf(string key) =>

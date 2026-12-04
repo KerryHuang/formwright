@@ -8,6 +8,7 @@ using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Domain.Tasks;
 using DynamicModules.Domain.ValueObjects;
 using MediatR;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.Application.Dynamic.TaskViewService;
 
@@ -90,14 +91,6 @@ public static class TaskViewRules
         if (name.Length + suffix.Length <= MaxName) return name + suffix;
         suffix = Cut(suffix, MaxCopySuffix);
         return Cut(name, MaxName - suffix.Length) + suffix;
-    }
-
-    /// <summary>截到最多 <paramref name="max"/> 個 UTF-16 字元，不留下落單的高位代理字元。</summary>
-    private static string Cut(string s, int max)
-    {
-        if (s.Length <= max) return s;
-        var cut = max > 0 && char.IsHighSurrogate(s[max - 1]) ? max - 1 : max;
-        return s[..cut];
     }
 
     public static ServiceResult Bad(string key, string message) =>

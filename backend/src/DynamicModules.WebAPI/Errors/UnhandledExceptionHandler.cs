@@ -9,6 +9,7 @@ using DynamicModules.WebAPI.Ops;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.WebAPI.Errors;
 
@@ -74,8 +75,6 @@ public sealed class UnhandledExceptionHandler(
                 RawStack: Cut(e.ToString(), 4000)),
         });
     }
-
-    private static string Cut(string value, int max) => value.Length <= max ? value : value[..max];
 
     private async ValueTask WriteAsync(HttpContext context, int status, string? messageKey)
     {

@@ -5,6 +5,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Ops;
 using DynamicModules.Domain.Repositories.Dynamic;
 using Microsoft.Extensions.Logging;
+using static DynamicModules.Domain.Text.TextCut;
 
 namespace DynamicModules.Application.Dynamic.OpsService.Incidents;
 
@@ -161,6 +162,4 @@ public sealed class IncidentRecorder(
         Route = Cut(d.Route, 200), AuditLogId = d.AuditLogId, RawMessage = Cut(d.RawMessage, OpsIncidentSample.RawMessageMax),
         RawStack = Cut(d.RawStack, OpsIncidentSample.RawStackMax), Browser = Cut(d.Browser, 200), Locale = Cut(d.Locale, 20),
     };
-
-    private static string? Cut(string? v, int max) => v is null ? null : v.Length > max ? v[..max] : v;
 }
