@@ -419,7 +419,25 @@ public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStag
     }
 
     [Fact]
-    public async Task Designer_DeleteWithFulfills_Rejected()   // #240：刪掉有 fulfills 的轉換等於清掉 fulfills，照 D-F3 擋；沒有 fulfills 的照舊可刪
+    public async Task Designer_DeleteWithFulfills_TargetAppOpen_Rejected_ClosedAllowed()   // #240：不屬於整合的 fulfills 轉換，看目標模組所屬積木包開著與否
+    {
+        var c = await _rig.SetupAsync();
+        _rig.MarkTraceTotal(c);
+        var key = await _rig.DefineAsync(c);
+        _rig.MarkFulfills(c, key);
+        var app = _rig.AttachTargetToApp(c, AppStatus.Open);   // 等同積木包自己的（非整合）轉換：目標模組是它的成員
+
+        var res = await _rig.Admin.DeleteAsync($"{Base}/conversions/{key}");
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("fulfillsFieldId");
+        _rig.FulfillsOf(key).Should().Be(c.LineQtyId);
+
+        _rig.SetAppStatus(app, AppStatus.Closed);
+        (await _rig.Admin.DeleteAsync($"{Base}/conversions/{key}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Designer_DeleteWithFulfills_NoOwner_Allowed()   // #240：不屬於任何積木包或整合（直接改庫造出的）照舊可刪；沒有 fulfills 的也照舊可刪
     {
         var c = await _rig.SetupAsync();
         _rig.MarkTraceTotal(c);
@@ -427,9 +445,7 @@ public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStag
         _rig.MarkFulfills(c, key);
 
         var res = await _rig.Admin.DeleteAsync($"{Base}/conversions/{key}");
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
-        (await res.Content.ReadAsStringAsync()).Should().Contain("fulfillsFieldId");
-        _rig.FulfillsOf(key).Should().Be(c.LineQtyId);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
 
         var plain = await _rig.DefineAsync(c);
         (await _rig.Admin.DeleteAsync($"{Base}/conversions/{plain}")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -651,6 +667,30 @@ internal sealed class ConversionQuantityRig(TestApp app)
         var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
         var cv = db.Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().Single(x => x.Key == key);
         cv.Definition = cv.Definition with { Lines = cv.Definition.Lines! with { FulfillsFieldId = c.LineQtyId } };
+        db.SaveForTests();
+    }
+
+    /// <summary>直接改庫建一個積木包帳、把目標表頭模組登記成它的成員（等同積木包自己宣告的轉換），回傳積木包代號。</summary>
+    public string AttachTargetToApp(Chain c, AppStatus status)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var key = "app-" + Guid.NewGuid().ToString("N")[..8];
+        var dst = db.Set<Module>().Single(m => m.Key == c.Dst).Id;
+        db.Set<App>().Add(new App
+        {
+            Key = key, NameI18n = new I18nText([KeyValuePair.Create("zh-TW", key)]), PackageVersion = "1.0.0", FormatVersion = 15,
+            Source = "test", Status = status, RowVersion = Guid.NewGuid().ToString(), Modules = [new AppModule { Code = "dst", ModuleId = dst }]
+        });
+        db.SaveForTests();
+        return key;
+    }
+
+    public void SetAppStatus(string key, AppStatus status)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        db.Set<App>().Single(a => a.Key == key).Status = status;
         db.SaveForTests();
     }
 

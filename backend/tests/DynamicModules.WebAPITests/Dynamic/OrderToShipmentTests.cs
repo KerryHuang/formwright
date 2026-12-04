@@ -526,6 +526,28 @@ public class OrderToShipmentTests : IDisposable
     }
 
     /// <summary>
+    /// #240（2026-12-04 使用者裁決）：整合建立的帶 fulfills 轉換，擁有者（庫存）開著時設計器刪除回 400 TraceTotalDesignerLocked；
+    /// 關閉庫存後可以刪（#179 關閉後刪掉再用同代號自建的流程照舊）。
+    /// </summary>
+    [Fact]
+    public async Task Designer_DeleteIntegrationConversionWithFulfills_BlockedWhileOwnerOpen_AllowedAfterClose_240()
+    {
+        await _sales.OpenAsync("sales");
+        await InventoryRig.OpenAsync(_admin, purchase: false);
+
+        var blocked = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
+        var body = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("fulfillsFieldId");
+        ConversionCount(Conversion).Should().Be(1);
+
+        (await _admin.PostAsJsonAsync($"{Base}/apps/inventory/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
+        var removed = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
+        removed.StatusCode.Should().Be(HttpStatusCode.OK, await removed.Content.ReadAsStringAsync());
+        ConversionCount(Conversion).Should().Be(0);
+    }
+
+    /// <summary>
     /// #179 審查必修 1：整合轉換被刪掉、客戶在其他模組之間用同一個代號自建轉換後，刪除擁有者不能把客戶的轉換當成整合的刪掉，
     /// 也不能拿它豁免阻擋（所有權看實體，不只看代號）。
     /// </summary>
@@ -573,13 +595,14 @@ public class OrderToShipmentTests : IDisposable
         using (var scope = _app.Services.CreateScope())
             original = scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<DynamicModules.Domain.Entities.Dynamic.Conversion>()
                 .AsNoTracking().Single(c => c.Key == Conversion);
-        var removed = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
-        removed.IsSuccessStatusCode.Should().BeTrue(await removed.Content.ReadAsStringAsync());
         long recreated;
         using (var scope = _app.Services.CreateScope())
         {
+            // 整合轉換被刪（直接刪資料庫列：#240 之後擁有者開著時設計器不能刪帶 fulfills 的轉換，這裡只是準備資料），
             // 客戶以相同代號、來源／目標與定義重建（直接寫資料庫，只為重現「內容完全相同、id 不同」）
             var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().Remove(db.Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().Single(c => c.Key == Conversion));
+            db.SaveChanges();
             var copy = new DynamicModules.Domain.Entities.Dynamic.Conversion
             {
                 Key = Conversion, NameI18n = original.NameI18n, SourceModuleId = original.SourceModuleId,
