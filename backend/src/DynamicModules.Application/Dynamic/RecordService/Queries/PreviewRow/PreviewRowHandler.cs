@@ -1,0 +1,86 @@
+using System.Globalization;
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.References;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.FieldTypes;
+using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Repositories.Dynamic;
+using MediatR;
+
+namespace DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow;
+
+/// <summary>以存檔用的同一組元件、同一個順序試算（s2g1 決策 P-09）；權限照表頭的讀取權加上本模組的新增或修改。</summary>
+public class PreviewRowHandler(
+    IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time, IDynamicAccessGuard guard,
+    ReferenceValidator refs, ReferenceFill fill, DefaultChainFill chainFill, LookupFill lookupFill, PerUnitPrice perUnit,
+    ScaleFromResolver scales, ReferenceResolver resolver)
+    : IRequestHandler<PreviewRowRequest, ServiceResult>
+{
+    public async Task<ServiceResult> Handle(PreviewRowRequest request, CancellationToken ct)
+    {
+        var module = await modules.GetByKeyAsync(request.ModuleKey, includeChildren: true, ct);
+        if (!module.IsReadable()) return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+        var parentKey = ModuleRelations.ParentKeyOf(module);
+        var header = parentKey is null ? module : await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
+        if (!header.IsReadable()) return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+
+        var read = await guard.AuthorizeAsync(header, PermissionAction.Read, ct);
+        if (read.Permissions is not { } headerPerms) return read.Denied!;
+        var action = request.RecordId is null ? PermissionAction.Add : PermissionAction.Edit;
+        var access = parentKey is null ? await guard.AuthorizeAsync(module, action, ct) : await guard.AuthorizeDetailAsync(header, module, action, ct);
+        if (access.Permissions is not { } perms) return access.Denied!;
+        if (request.RecordId is { } rowId && !await InScopeAsync(rowId)) return ServiceResult.NotFound(RecordMapper.RecordNotFound);
+
+        var detailKey = ModuleRelations.DetailFieldOf(module)?.Key;
+        var input = (request.Values ?? []).Where(kv => kv.Key != detailKey).ToDictionary(kv => kv.Key, kv => kv.Value);
+        var previous = request.Previous;
+        var headerValues = parentKey is null ? null : request.HeaderValues ?? [];
+        var userIds = await modules.ListUserIdsAsync(ct);
+        var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today);
+        var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct);
+
+        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct));
+        var refFilled = system.ToHashSet();
+        var chainDefaults = new Dictionary<string, JsonElement?>();
+        system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults));
+        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, new HashSet<string>(), writable, ct));
+        system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct));
+
+        var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
+        foreach (var (key, value) in input) merged[key] = value;
+        RecordValueProcessor.ApplyFormulas(module, merged, time.Today, perms.Frozen,
+            scaleOverrides: await scales.FormulaOverridesAsync(module, merged, headerValues, ct));
+
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToList();
+        var patch = new Dictionary<string, JsonElement?>();
+        var effective = new Dictionary<string, int>();
+        foreach (var field in fields)
+        {
+            if (field.Type == FieldType.Formula) patch[field.Key] = merged.GetValueOrDefault(field.Key);
+            else if (system.Contains(field.Key)) patch[field.Key] = input.GetValueOrDefault(field.Key);
+            if (await scales.ResolveAsync(module, field, merged, headerValues, ct) is { } resolved) effective[field.Key] = resolved.Scale;
+        }
+
+        var shown = new Record { ModuleId = module.Id, ValuesJson = RecordValueProcessor.Serialize(patch.Where(kv => kv.Value is not null).ToDictionary()) };
+        var references = (await resolver.ResolveAsync(module, perms, [shown], ct)).GetValueOrDefault(shown.Id) ?? [];
+        return ServiceResult.Success(new RowPreviewResponse(patch, effective, references));
+
+        // 已存的列：要屬於本模組，而且表頭記錄在讀取範圍內
+        async Task<bool> InScopeAsync(long id)
+        {
+            if (await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id) return false;
+            if (parentKey is not null)
+            {
+                var link = RecordValueProcessor.Parse(row.ValuesJson).GetValueOrDefault(ModuleRelations.DetailFieldOf(module)!.Key);
+                if (!long.TryParse(Domain.Lookups.LookupMatch.KeyOf(link), NumberStyles.None, CultureInfo.InvariantCulture, out var headerId)
+                    || await records.GetAsync(headerId, ct) is not { DeleteFlag: false } owner) return false;
+                row = owner;
+            }
+            return RecordReadGate.InScope(headerPerms, row.OwnerUserId);
+        }
+    }
+}
