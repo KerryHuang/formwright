@@ -119,4 +119,24 @@ public class RecordOriginTests : PartnerEventTestKit
         reversals.Should().HaveCount(2);
         for (var i = 0; i < 2; i++) ShouldBe(await OriginAsync(reversals[i]), doc, "D1", lines[i], i + 1);
     }
+
+    [Fact]
+    public async Task List_FilterByUnreadableOrigin_SameAsMissing_Empty()
+    {
+        await SetupAsync();
+        var (first, _) = await PostDocAsync("D1");
+        Grant(L.Log);   // 看得到 log，看不到 doc
+        var reader = App.AsUser("sales01");
+
+        async Task<string> ListAsync(long origin)
+        {
+            var res = await reader.GetAsync($"{Base}/modules/{L.Log}/records/paged?origin={origin}&pagesSize=50");
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            var body = await JsonOf(res);
+            return $"{body.GetProperty("items").GetArrayLength()}/{body.GetProperty("totalCount").GetInt32()}";
+        }
+
+        (await ListAsync(first)).Should().Be("0/0");
+        (await ListAsync(999999)).Should().Be("0/0");
+    }
 }

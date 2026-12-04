@@ -34,7 +34,10 @@ public class GetPagedRecordsHandler(
             request.SortOrder, request.Q, request.Approval, time.Today, page, size, errors, ct, request.Origin);
         if (query is null) return ServiceResult.Invalid(errors);
 
-        var (items, total) = await records.QueryAsync(query, ct);
+        // 依來源篩選要先看得到來源記錄：讀不到和不存在回同一個空結果（不能忽略篩選回全部，也不能讓人藉此確認關聯）
+        var (items, total) = query.OriginRecordId is { } originId && await RecordReadGate.ReadAsync(originId, records, modules, guard, ct) is null
+            ? ([], 0)
+            : await records.QueryAsync(query, ct);
         var refs = await resolver.ResolveAsync(module, perms, items, ct);
         return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(
             items.Select(r => r.ToResponse(module.Key, perms, module, refs.GetValueOrDefault(r.Id))).ToList(), total, page, size));
