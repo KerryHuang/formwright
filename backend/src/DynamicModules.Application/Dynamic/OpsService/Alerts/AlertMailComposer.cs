@@ -120,11 +120,7 @@ public static class AlertMailComposer
 
     /// <summary>組字後仍超過 4000 字就截斷並在結尾加「…（內容過長，請看監控頁）」。</summary>
     private static string FitBody(string body, IMessageCatalog m, LocaleContext mail)
-    {
-        if (body.Length <= AlertOutbox.BodyMax) return body;
-        var tail = m.Get(mail, AlertMailText.TooLong);
-        return body[..(AlertOutbox.BodyMax - tail.Length)] + tail;
-    }
+        => body.Length <= AlertOutbox.BodyMax ? body : TextCut.Cut(body, AlertOutbox.BodyMax, m.Get(mail, AlertMailText.TooLong));
 
     private static string Time(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture);
 

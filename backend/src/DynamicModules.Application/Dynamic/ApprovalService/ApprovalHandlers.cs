@@ -10,6 +10,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Text;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -60,7 +61,7 @@ public class SubmitApprovalHandler(
         {
             RecordId = record.Id, ModuleId = module.Id, FlowId = match.FlowId, FlowVersionId = match.FlowVersionId, FlowSetSnapshot = snapshot,
             RouteKind = ApprovalRouteKind.Flow, FromOptionId = from, ToOptionId = request.To, InitiatorUserId = user.UserId,
-            Status = ApprovalInstanceStatus.Pending, TitleSnapshot = Truncate(record.Title, 200),
+            Status = ApprovalInstanceStatus.Pending, TitleSnapshot = TextCut.Cut(record.Title, 200),
             Picks = picks.ToDictionary(kv => kv.Key, kv => kv.Value.ToList()), SubmittedTime = time.Now, RowVersion = Guid.NewGuid().ToString(),
             OperationId = op.OperationId
         };
@@ -85,7 +86,6 @@ public class SubmitApprovalHandler(
         return ServiceResult.Created(new SubmitApprovalResponse(outcome, inst.Id, record.RowVersion));
     }
 
-    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
 
     /// <summary>發起人自選（設計 §6.1、Review Focus 3）：只能帶 initiatorPick 關卡的代號；不重複、候選群組內、啟用中、不是發起人；人數在 min..max。
     /// 候選群組對不上的關卡不收自選（與 ApproverResolver 一致）。</summary>
