@@ -120,7 +120,7 @@ internal static class AppTestPackagesLookup
             Field("amt", "decimal", """{ "scale": 1 }"""),
             Field("price2", "currency", """{ "scale": 2, "scaleFrom": { "field": "$parent.places" } }"""),
             Field("price2x", "formula", """{ "formula": "{price2} * 1", "resultType": "number", "scale": 2, "scaleFrom": { "field": "$parent.places" } }"""),
-            Field("price", "currency", """{ "scale": 0 }"""),
+            Field("price", "currency", """{ "scale": 0, "perUnitOf": "factor" }"""),
             Field("note", "text")));
         var log = Module("log", Log, "docNo", string.Join(", ",
             Field("thing", "reference", M("thing")),

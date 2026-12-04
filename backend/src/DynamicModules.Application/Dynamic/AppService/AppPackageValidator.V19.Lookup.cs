@@ -83,9 +83,17 @@ public static partial class AppPackageValidator
                     foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
                         if (ConfigObject(link, "lookup") is { } table) tables.Add(table);
                 foreach (var table in tables) Check($"{m.Code}.{f.Code}.lookup", m.Code, parent, f, table);
+                if (ConfigString(f.Config, "perUnitOf") is { } unit && !IsRatio(fields.GetValueOrDefault(Qualify(m.Code, unit))))
+                    errors.Add($"{m.Code}.{f.Code}.perUnitOf: {unit} 必須是同模組、以查表取值且設定基準欄位的數字欄位");
                 if (ConfigObject(f.Config, "scaleFrom") is { } scale) CheckScale($"{m.Code}.{f.Code}.scaleFrom", m.Code, parent, scale);
             }
         }
+
+        // 每單位價格（C-03）的依據：查表取值而且有基準欄位
+        static bool IsRatio(TemplateField? f) =>
+            f is { Type: FieldType.Decimal or FieldType.Currency or FieldType.Percent or FieldType.Integer }
+            && ConfigObject(f.Config, "lookup") is { } lookup && ConfigString(lookup, "value") is not null
+            && ConfigObject(lookup, "baseline") is { } baseline && ConfigString(baseline, "on") is not null;
 
         // 位數來源（C-02）：整數欄位；經參照最多兩層，讀到的欄位要鎖定（或帶值鎖定的快照）。主檔定義沒有 config 時交給開啟時的欄位驗證
         void CheckScale(string at, string module, string? parent, JsonElement scale)

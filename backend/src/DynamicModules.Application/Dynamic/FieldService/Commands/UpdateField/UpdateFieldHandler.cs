@@ -95,6 +95,8 @@ public class UpdateFieldHandler(
             && await FieldRules.CheckLookupAsync(module, field, config, lookup, modules, requestLocale.Current, ct) is { } badLookup) return badLookup;
         if (!FieldRules.SameScaleFrom(config.ScaleFrom, field.Config.ScaleFrom)
             && await FieldRules.CheckScaleFromAsync(module, field.Type, config, modules, requestLocale.Current, ct) is { } badScale) return badScale;
+        if (config.PerUnitOfFieldId != field.Config.PerUnitOfFieldId
+            && FieldRules.CheckPerUnitOf(module, field.Id, field.Type, config, requestLocale.Current) is { } badUnit) return badUnit;
         if (!FieldRules.SameDefaultChain(config.DefaultChain, field.Config.DefaultChain)
             && await FieldRules.CheckDefaultChainAsync(module, field, config, modules, requestLocale.Current, ct) is { } badChain) return badChain;
 

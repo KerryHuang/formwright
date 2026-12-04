@@ -22,21 +22,24 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
     public async Task<IReadOnlySet<string>> ApplyAsync(
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlyDictionary<string, JsonElement?>? parentValues,
-        IReadOnlySet<long> changedParentRefIds, Func<Field, bool> userCanWrite, CancellationToken ct)
+        IReadOnlySet<long> changedParentRefIds, Func<Field, bool> userCanWrite, CancellationToken ct,
+        Dictionary<string, JsonElement?>? defaults = null)
     {
         var systemKeys = new HashSet<string>();
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
         var sources = new Dictionary<long, (Module? Module, EffectivePermissions? Perms)>();
+        // 每單位價格要知道選擇欄位的預設值：使用者已填或沒有變動也要算出來
+        var wanted = defaults is null ? null : PerUnitPrice.Selectors(module);
         foreach (var field in fields.Where(f => f.Config.DefaultChain is { Count: > 0 }))
         {
             var chain = field.Config.DefaultChain!;
-            if (previous is not null && !chain.Any(l => l.Lookup is { } t ? t.OwnFieldIds().Any(OwnValueChanged)
-                    : l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId)))
-                continue;
+            var skip = previous is not null && !chain.Any(l => l.Lookup is { } t ? t.OwnFieldIds().Any(OwnValueChanged)
+                    : l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId));
             // 使用者在同一個請求手改了本欄位：不覆蓋（ReferenceFill 的 untouched 判斷）
-            if (userCanWrite(field) && input.TryGetValue(field.Key, out var typed) && !DefaultChain.IsEmpty(typed)
-                && (previous is null || !Same(typed, previous.GetValueOrDefault(field.Key))))
-                continue;
+            skip |= userCanWrite(field) && input.TryGetValue(field.Key, out var typed) && !DefaultChain.IsEmpty(typed)
+                && (previous is null || !Same(typed, previous.GetValueOrDefault(field.Key)));
+            var report = wanted?.Contains(field.Id) == true;
+            if (skip && !report) continue;
 
             var candidates = new List<JsonElement?>();
             foreach (var link in chain)
@@ -48,7 +51,10 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
                 for (var i = 0; i < candidates.Count; i++)
                     if (!await allowed.AllowsAsync(module, field, candidates[i], MergedRow(), parentValues, null, null, ct))
                         candidates[i] = null;
-            input[field.Key] = DefaultChain.Resolve(candidates);
+            var resolved = DefaultChain.Resolve(candidates);
+            if (report) defaults![field.Key] = resolved;
+            if (skip) continue;
+            input[field.Key] = resolved;
             systemKeys.Add(field.Key);
         }
         return systemKeys;

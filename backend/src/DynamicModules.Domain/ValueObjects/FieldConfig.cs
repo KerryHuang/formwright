@@ -81,6 +81,9 @@ public record FieldConfig
 
     /// <summary>位數來源（s2g1 C-02）：小數位數依另一個整數欄位決定；只能由積木包宣告。</summary>
     public ScaleFromConfig? ScaleFrom { get; init; }
+
+    /// <summary>每單位價格（s2g1 C-03）：本欄位是依同模組某個比例欄位計價的單價；比例改變時單價依比例換算。只能由積木包宣告。</summary>
+    public long? PerUnitOfFieldId { get; init; }
 }
 
 /// <summary>帶值鏈的一層：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位；FieldId 是參照目標模組的欄位。</summary>

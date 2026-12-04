@@ -85,6 +85,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.References.LookupCandidates>();
         services.AddScoped<Dynamic.References.ScaleFromResolver>();
         services.AddScoped<Dynamic.References.ScaleFromCheck>();
+        services.AddScoped<Dynamic.References.PerUnitPrice>();
         services.AddScoped<Dynamic.References.LinePickSelector>();
         services.AddScoped<Dynamic.References.LinePickStep>();
         services.AddScoped<Dynamic.WorkflowService.WorkflowEnforcer>();

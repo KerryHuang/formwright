@@ -385,6 +385,12 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 if (Exported.Contains(toleranceId) && _moduleOf[toleranceId] == _moduleOf[f.Id]) node["toleranceField"] = Code(toleranceId);
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
             }
+            if (f.Config.PerUnitOfFieldId is { } unitId)
+            {
+                node.Remove("perUnitOfFieldId");
+                if (Exported.Contains(unitId) && _moduleOf[unitId] == _moduleOf[f.Id]) node["perUnitOf"] = Code(unitId);
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
             if (f.Config.DefaultChain is { } chain)
             {
                 // 帶值鏈（s2f §8.1）：ref 換回本模組參照代號或「$parent.表頭參照代號」，field 換回限定名或主檔符號；任一層解析不了整個不匯出

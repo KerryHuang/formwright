@@ -88,5 +88,6 @@ public static partial class FieldRules
             .Concat((f.Config.DefaultChain ?? []).SelectMany(l => l.Lookup?.FieldIds() ?? [l.RefFieldId, l.FieldId]))
             .Concat(f.Config.Lookup?.FieldIds() ?? [])
             .Concat(f.Config.ScaleFrom?.FieldIds() ?? [])
+            .Concat(f.Config.PerUnitOfFieldId is { } u ? new[] { u } : [])
         select (id, m);
 }

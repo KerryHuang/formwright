@@ -7,6 +7,19 @@ namespace DynamicModules.Application.Dynamic.FieldService.Data;
 /// <summary>只能由積木包宣告的欄位設定（s2g1）：設計器不提供編輯。</summary>
 public static partial class FieldRules
 {
+    public const string PerUnitOfKey = "Config.PerUnitOfFieldId";
+
+    /// <summary>每單位價格（s2g1 C-03）：本欄是金額或小數；依據是同模組啟用中、以查表取值且設定基準欄位的數字欄位。fieldId 為 0 表示新欄位。</summary>
+    public static ServiceResult? CheckPerUnitOf(Module module, long fieldId, FieldType type, FieldConfig config, LocaleContext lc)
+    {
+        if (config.PerUnitOfFieldId is not { } id) return null;
+        var ratio = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
+        var ok = type is FieldType.Currency or FieldType.Decimal && ratio is { Type: FieldType.Decimal or FieldType.Currency or FieldType.Percent or FieldType.Integer,
+            Config.Lookup: { ValueFieldId: not null, Baseline.OnFieldId: not null } } && ratio.Id != fieldId;
+        return ok ? null : Invalid(PerUnitOfKey, MessageRef.Of(MessageText.FieldPerUnitOfInvalid,
+            ratio?.LabelI18n.Resolve(lc) ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
     /// <summary>請求沒帶就保留原值；設計器帶了不同的值（新增欄位時＝帶了任何值）回 400。回傳要保存的設定，或錯誤。</summary>
     public static (FieldConfig Config, ServiceResult? Error) KeepLockSettings(Field field, FieldConfig requested, bool designer)
     {
@@ -20,6 +33,9 @@ public static partial class FieldRules
         if (config.ScaleFrom is null && field.Config.ScaleFrom is { } scale) config = config with { ScaleFrom = scale };
         if (designer && !SameScaleFrom(config.ScaleFrom, field.Config.ScaleFrom))
             return (config, InvalidRef(ScaleFromKey, MessageText.FieldPackageSettingLocked));
+        if (config.PerUnitOfFieldId is null && field.Config.PerUnitOfFieldId is { } unit) config = config with { PerUnitOfFieldId = unit };
+        if (designer && config.PerUnitOfFieldId != field.Config.PerUnitOfFieldId)
+            return (config, InvalidRef(PerUnitOfKey, MessageText.FieldPackageSettingLocked));
         return (config, null);
     }
 }

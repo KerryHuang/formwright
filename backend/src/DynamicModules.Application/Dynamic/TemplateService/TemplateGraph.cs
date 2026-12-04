@@ -74,6 +74,7 @@ public sealed partial class TemplateGraph
                 if (ConfigString(field.Config, "parentDefaultField") is { } parent) Add(parent);
                 // 容許比例欄位與帶值鏈（s2f §8）：同模組的比例欄位、鏈上的本模組參照與來源欄位（$parent 的表頭欄位由明細的 detail 參照帶著）
                 if (ConfigString(field.Config, "toleranceField") is { } tolerance) Add(Qualify(module.Code, tolerance));
+                if (ConfigString(field.Config, "perUnitOf") is { } unit) Add(Qualify(module.Code, unit));
                 if (ConfigArray(field.Config, "defaultChain") is { } chain)
                     foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == System.Text.Json.JsonValueKind.Object))
                     {

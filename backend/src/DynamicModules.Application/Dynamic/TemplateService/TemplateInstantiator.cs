@@ -427,6 +427,7 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigObject(f.Config, "parentFilter") is not null
             || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null
             || TemplateGraph.ConfigString(f.Config, "toleranceField") is not null
+            || TemplateGraph.ConfigString(f.Config, "perUnitOf") is not null
             || TemplateGraph.ConfigObject(f.Config, "lookup") is not null
             || TemplateGraph.ConfigObject(f.Config, "scaleFrom") is not null
             || TemplateGraph.ConfigArray(f.Config, "defaultChain") is not null);
@@ -513,6 +514,7 @@ public sealed class TemplateInstantiator(
                 node.Remove("traceTotal"); // 履約欄位的上下限引用同模組欄位，同樣等全部建好（s2e §4.4）
                 node.Remove("toleranceField"); // 容許比例欄位與帶值鏈引用其他欄位，同樣等全部建好（s2f §8）
                 node.Remove("defaultChain");
+                node.Remove("perUnitOf"); // 每單位價格引用同模組的比例欄位（s2g1 C-03）
                 node.Remove("lookup"); // 查表引用本模組、表頭與查表模組的欄位（s2g1 C-01）
                 node.Remove("scaleFrom"); // 位數來源引用本模組、表頭或參照目標的欄位（s2g1 C-02）
             }
@@ -526,6 +528,11 @@ public sealed class TemplateInstantiator(
                 {
                     node.Remove("toleranceField");
                     node["toleranceFieldId"] = Fields.TryGetValue(TemplateGraph.Qualify(m, tolerance), out var toleranceId) ? toleranceId : 0;
+                }
+                if (Str(node["perUnitOf"]) is { } unit)
+                {
+                    node.Remove("perUnitOf");
+                    node["perUnitOfFieldId"] = Fields.TryGetValue(TemplateGraph.Qualify(m, unit), out var unitId) ? unitId : 0;
                 }
                 if (node["defaultChain"] is JsonArray chain) node["defaultChain"] = DefaultChain(m, chain);
                 if (node["lookup"] is JsonObject lookup) node["lookup"] = Lookup(m, lookup);

@@ -22,7 +22,7 @@ public class UpdateRecordHandler(
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck)
+    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -75,13 +75,18 @@ public class UpdateRecordHandler(
         RecordValueProcessor.RejectFrozenInput(module, request.Values, previous, userIds, registry, perms, validRefKeys, request.SystemKeys, locale.SystemDefault);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys,
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
+        var refFilled = systemKeys.ToHashSet();
+        var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, null, new HashSet<long>(),
-            RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
+            RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct, chainDefaults));
         systemKeys.UnionWith(picked.SystemKeys);
         if (request.SystemKeys is not null) systemKeys.UnionWith(request.SystemKeys);
         systemKeys.UnionWith(await lookupFill.ApplyAsync(module, input, previous, null, record.Id,
             new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]),
             RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct));
+        systemKeys.UnionWith(await perUnit.ApplyAsync(module, input, previous, null, record.Id, refFilled, chainDefaults,
+            RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today), ct,
+            new HashSet<string>([.. request.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys])));
         WorkflowEnforcer.SeedMissingState(module, previous, input, systemKeys);
         // 簽核鎖定中的記錄（寫入前與寫入後都在鎖定狀態）：鎖定的計算欄位保留舊值（設計 §9.3，第一道）
         var (keepComputed, keepDetailRows) = await KeptComputedAsync(module, previous, input, ct);

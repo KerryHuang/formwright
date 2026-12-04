@@ -529,6 +529,7 @@ public static class MessageText
         ScaleSourceNarrowed = nameof(ScaleSourceNarrowed),
         FieldScaleFromInvalid = nameof(FieldScaleFromInvalid),
         FieldScaleFromNotLocked = nameof(FieldScaleFromNotLocked),
+        FieldPerUnitOfInvalid = nameof(FieldPerUnitOfInvalid),
         FieldUsedByTolerance = nameof(FieldUsedByTolerance),
         TolerancePercentOutOfRange = nameof(TolerancePercentOutOfRange),
         // s2f:end
@@ -2540,6 +2541,9 @@ public static class MessageText
         [FieldScaleFromNotLocked] = ("位數來源「{0}」經參照讀取，必須宣告被引用後鎖定，或是帶值鎖定的快照", "Scale source \"{0}\" is read through a reference, so it must be locked when referenced or be a locked fill snapshot",
             "แหล่งจำนวนทศนิยม \"{0}\" อ่านผ่านการอ้างอิง จึงต้องล็อกเมื่อถูกอ้างอิง หรือเป็นค่าสำเนาที่ล็อกไว้",
             "Nguồn số chữ số thập phân \"{0}\" được đọc qua tham chiếu nên phải khóa khi được tham chiếu hoặc là bản sao đã khóa"),
+        [FieldPerUnitOfInvalid] = ("每單位價格依據的「{0}」必須是同模組、以查表取值且設定基準欄位的數字欄位", "The per-unit price basis \"{0}\" must be a numeric field in the same module that takes its value from a lookup with a baseline field",
+            "ฐานของราคาต่อหน่วย \"{0}\" ต้องเป็นฟิลด์ตัวเลขในโมดูลเดียวกันที่ดึงค่าจากตารางค้นหาและกำหนดฟิลด์ฐาน",
+            "Cơ sở đơn giá \"{0}\" phải là trường số trong cùng mô-đun, lấy giá trị từ bảng tra và có trường chuẩn"),
         [LookupRowInUse] = ("「{0}」已經被「{1}」使用，不能刪除", "\"{0}\" is used by \"{1}\" and cannot be deleted",
             "\"{0}\" ถูกใช้โดย \"{1}\" แล้ว จึงลบไม่ได้",
             "\"{0}\" đã được \"{1}\" sử dụng nên không thể xóa"),
