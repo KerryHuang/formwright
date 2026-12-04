@@ -41,6 +41,11 @@
       "$comment": "格式 18 以下不收格式 19 的鍵（s2g1）：主檔套件的 checks，與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 18 }, "manifest": { "properties": { "kind": { "const": "master" } }, "required": ["kind"] } }, "required": ["formatVersion", "manifest"] },
       "then": { "properties": { "checks": { "maxItems": 0 } } }
+    },
+    {
+      "$comment": "格式 18 以下不收 seedRecords（s2g1 C-17）",
+      "if": { "properties": { "formatVersion": { "maximum": 18 } }, "required": ["formatVersion"] },
+      "then": { "not": { "required": ["seedRecords"] } }
     }
   ],
   "properties": {
@@ -77,6 +82,8 @@
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
     "events": { "type": "array", "maxItems": 100, "items": { "allOf": [ { "$ref": "#/$defs/event" }, { "not": { "required": ["catchUp"] } } ] }, "description": "格式 17 起：create 效果可帶 eachWhere（逐列條件：via 是 each 模組的參照欄位、field 是下拉欄位、in 是選項代號、onEmpty 為 skip 或 fail），set[].from 的 field 可寫 $row（side 為 line，目的是指向 each 模組的 lineTrace）、可帶 via，reverse 效果可帶 ofRecord。catchUp 只收在整合事件。16 以下帶了整份拒絕。" },
     "checks": { "type": "array", "maxItems": 100 },
+    "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起，只收在主檔積木包：主檔第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
+      "items": { "type": "object", "additionalProperties": false, "required": ["module", "values"], "properties": { "module": { "type": "string" }, "values": { "type": "object" } } } },
     "ledgers": { "type": "array", "maxItems": 30 },
     "printTemplates": { "type": "array", "maxItems": 100 },
     "integrations": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {

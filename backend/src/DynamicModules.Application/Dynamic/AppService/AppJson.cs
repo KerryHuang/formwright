@@ -148,6 +148,7 @@ public static class AppJson
         string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.UnitFormatVersion} 才支援 {key}";
         var isMaster = obj["manifest"] is JsonObject m && m["kind"] is JsonValue k && k.TryGetValue<string>(out var kind) && kind == "master";
         if (isMaster && obj["checks"] is JsonArray { Count: > 0 }) errors.Add(Need("checks", "checks"));
+        if (obj.ContainsKey("seedRecords")) errors.Add(Need("seedRecords", "seedRecords"));
         return errors;
     }
 

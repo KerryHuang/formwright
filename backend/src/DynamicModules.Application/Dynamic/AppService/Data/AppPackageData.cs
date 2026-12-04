@@ -17,6 +17,10 @@ public record AppPackageData(
     List<AppCheck>? Checks = null, List<AppLedger>? Ledgers = null, List<AppIntegrationDecl>? Integrations = null,
     List<AppContribution>? Contributions = null, List<AppTaskRule>? TaskRules = null, List<AppApprovalFlow>? ApprovalFlows = null)
 {
+    /// <summary>格式 19：主檔出廠記錄（C-17），只在主檔第一次開啟時建立；沒有時是 null。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppSeedRecord>? SeedRecords { get; init; }
+
     public const string FormatName = "formwright-app";
     /// <summary>
     /// 3：workflows、conversions、reports、printTemplates 與 config.fill 可用（2 的檔案這些必須是空的）。
@@ -338,6 +342,9 @@ public record AppCheck(
 public record AppCheckAssert(string Op, AppCheckLimit Limit);
 
 public record AppCheckLimit(decimal? Const, string? Field, string? Via);
+
+/// <summary>主檔出廠記錄：Module 是本主檔的模組代號；Values 的鍵是欄位代號，下拉值寫選項代號。</summary>
+public record AppSeedRecord(string Module, System.Text.Json.Nodes.JsonObject Values);
 
 /// <summary>分錄設定。ReversalField、Negate、Swap 都是限定欄位名。</summary>
 public record AppLedger(string Module, string ReversalField, List<string> Negate, List<List<string>> Swap)

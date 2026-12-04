@@ -72,4 +72,92 @@ public class AppFormat19Tests : PartnerEventTestKit
             """[ { "code": "x", "name": { "zh-TW": "x" }, "active": true, "source": "measure", "trigger": { "on": "create" }, "effects": [] } ]""")).ToJsonString());
         body.Should().Contain("主檔積木包不收 events");
     }
+
+    private async Task<List<(long Id, string Name, int Places)>> MeasuresAsync()
+    {
+        var name = await KeyAsync(L.Measure, "name");
+        var places = await KeyAsync(L.Measure, "places");
+        return Rows(L.Measure).Select(r => (r.Id, r.Values.GetProperty(name).GetString()!, r.Values.GetProperty(places).GetInt32())).ToList();
+    }
+
+    [Fact]
+    public async Task SeedRecords_FirstOpen_CreatesTwo()
+    {
+        await L.ImportBothAsync(Admin);
+        (await MeasuresAsync()).Select(x => (x.Name, x.Places)).Should().Equal(("甲", 0), ("乙", 3));
+    }
+
+    [Fact]
+    public async Task SeedRecords_EditedThenUpgrade_NotRecreatedNorOverwritten()
+    {
+        await L.ImportBothAsync(Admin);
+        var seeded = await MeasuresAsync();
+        var renamed = await UpdateAsync(seeded[0].Id, new() { ["name"] = "改過" }, L.Measure);
+        renamed.StatusCode.Should().Be(HttpStatusCode.OK, await renamed.Content.ReadAsStringAsync());
+        var version = (await RecordAsync(seeded[1].Id)).GetProperty("rowVersion").GetString();
+        var deleted = await Admin.DeleteAsync($"{Base}/records/{seeded[1].Id}?rowVersion={version}");
+        deleted.IsSuccessStatusCode.Should().BeTrue(await deleted.Content.ReadAsStringAsync());
+
+        var merged = await ImportAsync(L.Master(version: "1.0.1"));
+        merged.StatusCode.Should().Be(HttpStatusCode.OK, await merged.Content.ReadAsStringAsync());
+        var preview = await Admin.PostAsJsonAsync($"{Apps}/{L.MasterId}/upgrade/preview", new { });
+        if (preview.IsSuccessStatusCode)
+        {
+            var token = (await JsonOf(preview)).GetProperty("token").GetString();
+            var applied = await Admin.PostAsJsonAsync($"{Apps}/{L.MasterId}/upgrade", new { token, items = Array.Empty<object>() });
+            applied.IsSuccessStatusCode.Should().BeTrue(await applied.Content.ReadAsStringAsync());
+        }
+
+        (await MeasuresAsync()).Select(x => x.Name).Should().Equal("改過");
+    }
+
+    [Fact]
+    public async Task SeedRecords_AppClosedAndReopened_NotRecreated()
+    {
+        await L.ImportBothAsync(Admin);
+        await CloseAsync(L.DocId);
+        await ReopenAsync(L.DocId);
+        (await MeasuresAsync()).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task SeedRecords_InNonMaster_Rejected()
+    {
+        var p = L.Node(L.DocApp());
+        p["seedRecords"] = JsonNode.Parse("""[ { "module": "doc", "values": { "no": "x" } } ]""");
+        await L.ImportOkAsync(Admin, L.Master());
+        (await RejectedAsync(p.ToJsonString())).Should().Contain("只有主檔積木包可以帶出廠記錄");
+    }
+
+    [Fact]
+    public async Task SeedRecords_Format18_Rejected()
+    {
+        var p = L.Node(L.Master(18));
+        p.Remove("checks");
+        (await RejectedAsync(p.ToJsonString())).Should().Contain("formatVersion 19 才支援 seedRecords");
+    }
+
+    [Theory]
+    [InlineData("nowhere", "1")]
+    [InlineData("places", "\"x\"")]
+    public async Task SeedRecords_BadFieldCode_Rejected(string field, string value)
+    {
+        var p = L.Node(L.Master());
+        p["seedRecords"]![0]!["values"]![field] = JsonNode.Parse(value);
+        (await RejectedAsync(p.ToJsonString())).Should().Contain($"seedRecords[0].values.{field}");
+    }
+
+    [Fact]
+    public async Task SeedRecords_ViolatesOwnCheck_OpenFails409()
+    {
+        var p = L.Node(L.Master());
+        p["seedRecords"]![1]!["values"]!["code"] = "A";
+        await ImportOkAsync(p.ToJsonString());
+        await ImportOkAsync(L.DocApp());
+        var res = await L.OpenAsync(Admin, L.DocId);   // 主檔不能直接開啟，隨使用它的應用程式開
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("代碼已經有了");
+        Db(db => db.Set<App>().Any(a => a.Key == L.MasterId)).Should().BeFalse("整個開啟回滾");
+    }
 }

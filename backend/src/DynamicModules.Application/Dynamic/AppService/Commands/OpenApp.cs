@@ -47,7 +47,7 @@ public class AppOpener(
     AppOpenPlanner planner, TemplateInstantiator instantiator, ISender sender, IAppRepository apps,
     AppResponseBuilder builder, AppFlowInstaller flows, IUnitOfWork uow, ICurrentUser user, IBusinessTime time,
     IntegrationReconciler integrations, ISharedMasterRepository shared, IModuleRepository modules, IPermissionRepository permissions,
-    MasterSymbols symbols, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
+    MasterSymbols symbols, MasterSeedRecords seedRecords, MasterGrants grants, MasterLifecycle lifecycle, ContributionOrphans orphans, RequestLocale requestLocale,
     AppPackageSource packages, MasterFieldRestrictions restrictions, IMessageCatalog messages)
 {
     public async Task<AppOpenOutcome> OpenAsync(string packageId, OpenAppBody body, CancellationToken ct)
@@ -193,6 +193,8 @@ public class AppOpener(
             await lifecycle.ResequenceBlocksAsync(moduleId, ct);
         await uow.CommitAsync(ct);
         if (!asMaster) await lifecycle.RecomputeAsync(ct);
+        // 出廠記錄（s2g1 C-17）：主檔走到這裡就是第一次開啟（App 表原本沒有它的列，計畫 P-03）；綁定與檢查都已寫好
+        else if (await seedRecords.CreateAsync(app, package, ct) is { } seedFailure) return seedFailure;
 
         // 調和要在自己的 SaveChanges 之後（回滾會清掉 change tracker）；整合失敗只回報，不讓開啟失敗
         if (package.Integrations.Count > 0 || (await apps.ListIntegrationsAsync(ct)).Count > 0)

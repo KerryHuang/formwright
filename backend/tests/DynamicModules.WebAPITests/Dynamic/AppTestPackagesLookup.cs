@@ -59,6 +59,10 @@ internal static class AppTestPackagesLookup
             { "code": "lk-measure-code-unique", "name": { "zh-TW": "代碼唯一" }, "active": true, "module": "measure",
               "groupBy": ["measure.code"], "function": "count", "assert": { "op": "lte", "limit": { "const": 1 } },
               "message": { "zh-TW": "代碼已經有了" } }
+          ],
+          "seedRecords": [
+            { "module": "measure", "values": { "code": "A", "name": "甲", "places": 0, "active": true } },
+            { "module": "measure", "values": { "code": "B", "name": "乙", "places": 3, "active": true } }
           ]
         }
         """;

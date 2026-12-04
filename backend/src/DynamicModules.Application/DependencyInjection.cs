@@ -171,6 +171,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AppService.Commands.AppOpener>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterSymbols>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterGrants>();
+        services.AddScoped<Dynamic.AppService.SharedMasters.MasterSeedRecords>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterFieldRestrictions>();
         services.AddScoped<Dynamic.AppService.SharedMasters.MasterLifecycle>();
         services.AddScoped<Dynamic.AppService.SharedMasters.ContributionOrphans>();

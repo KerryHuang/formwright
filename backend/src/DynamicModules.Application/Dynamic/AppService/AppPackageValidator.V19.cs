@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
@@ -12,6 +13,44 @@ public static partial class AppPackageValidator
     {
         if (p.FormatVersion < UnitFormatVersion) return;
         if (p.Manifest.IsMaster) MasterChecks(p, errors);
+        SeedRecordShapes(p, errors);
+    }
+
+    public const int MaxSeedRecords = 100;
+
+    /// <summary>出廠記錄只收單一值的欄位型別；參照、明細、自動編號、計算欄位沒有「開啟前就能寫死」的值。</summary>
+    private static void SeedRecordShapes(AppPackageData p, List<string> errors)
+    {
+        if (p.SeedRecords is not { Count: > 0 } seeds) return;
+        if (!p.Manifest.IsMaster) { errors.Add("seedRecords: 只有主檔積木包可以帶出廠記錄"); return; }
+        if (seeds.Count > MaxSeedRecords) { errors.Add($"seedRecords: 最多 {MaxSeedRecords} 筆"); return; }
+        for (var i = 0; i < seeds.Count; i++)
+        {
+            var at = $"seedRecords[{i}]";
+            var module = seeds[i] is { } s ? p.Modules.FirstOrDefault(m => m?.Code == s.Module) : null;
+            if (module is null || seeds[i].Values is null) { errors.Add($"{at}.module: 必須是本主檔的模組，並附 values"); continue; }
+            var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f is not null).ToList();
+            if (fields.Any(f => TemplateService.TemplateGraph.ConfigString(f.Config, "relation") == "detail"))
+            {
+                errors.Add($"{at}.module: 明細模組不能有出廠記錄");
+                continue;
+            }
+            foreach (var (code, value) in seeds[i].Values)
+            {
+                var field = fields.FirstOrDefault(f => f.Code == code);
+                var kind = value?.GetValueKind();
+                var ok = field?.Type switch
+                {
+                    FieldType.Text or FieldType.Textarea or FieldType.Date or FieldType.DateTime or FieldType.Time
+                        or FieldType.Email or FieldType.Phone or FieldType.Url => kind == System.Text.Json.JsonValueKind.String,
+                    FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent => kind == System.Text.Json.JsonValueKind.Number,
+                    FieldType.Boolean => kind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False,
+                    FieldType.Enum => kind == System.Text.Json.JsonValueKind.String && field.Options.Any(o => o.Code == value!.GetValue<string>()),
+                    _ => false,
+                };
+                if (!ok) errors.Add($"{at}.values.{code}: 欄位不存在、型別不支援或值和型別不符（下拉寫選項代號）");
+            }
+        }
     }
 
     /// <summary>主檔只收計數類檢查，且只看本主檔的模組與欄位：跨模組會讓主檔依賴別人（計畫 P-02）。</summary>

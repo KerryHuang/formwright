@@ -53,7 +53,8 @@ public static class UpgradeItems
                 ("OptionScopes", "展開成選項範圍項目"), ("Reports", "逐份展開"), ("Dashboards", "保留 section，只能是空陣列"),
                 ("Workflows", "展開成狀態機、狀態、轉移"), ("Conversions", "逐個展開"), ("Events", "逐個展開"), ("PrintTemplates", "逐個展開"),
                 ("Checks", "逐個展開"), ("Ledgers", "逐個展開"), ("Integrations", "逐個展開"), ("Contributions", "展開成貢獻、區塊、欄位、權限"),
-                ("TaskRules", "逐個展開"), ("ApprovalFlows", "逐個展開")),
+                ("TaskRules", "逐個展開"), ("ApprovalFlows", "逐個展開"), ("SeedRecords", "只在主檔第一次開啟時建立，升版不比對（s2g1 C-17）")),
+            [nameof(AppSeedRecord)] = Reasons(("Module", "不比對（s2g1 C-17）"), ("Values", "不比對（s2g1 C-17）")),
             [nameof(AppManifest)] = Reasons(
                 ("Id", "識別"), ("Version", "版號判斷（§7.2）"), ("Description", "只在開啟前的清單顯示，開啟後不存"),
                 ("Vendor", "只顯示，不同時預覽提醒（§7.1）"), ("Requires", "前置條件，在 §8.2 檢查"), ("Kind", "開啟後不能改"),
@@ -99,6 +100,7 @@ public static class UpgradeItems
         [nameof(AppManifest)] = new HashSet<string> { "Name", "Icon" },
         [nameof(AppManifestRequires)] = new HashSet<string>(),
         [nameof(AppRequirementData)] = new HashSet<string>(),
+        [nameof(AppSeedRecord)] = new HashSet<string>(),
         [nameof(AppGroup)] = new HashSet<string>(),
         [nameof(TemplateField)] = new HashSet<string> { "Type", "Label", "Config", "Active" },
         [nameof(TemplatePermission)] = new HashSet<string> { "Privileges", "Scope" },
