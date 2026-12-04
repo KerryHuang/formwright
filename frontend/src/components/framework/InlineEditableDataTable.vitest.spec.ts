@@ -8,13 +8,13 @@ import InlineEditableDataTable from './InlineEditableDataTable.vue';
 
 type Row = { id: string; name: string };
 
-function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => boolean) {
+function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => boolean, extraColumns = 0) {
   window.innerWidth = width;
   window.dispatchEvent(new Event('resize'));
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   return mount(InlineEditableDataTable, {
     props: {
-      columns: [{ name: 'name', label: '品名' }, { name: 'qty', label: '數量' }],
+      columns: [{ name: 'name', label: '品名' }, { name: 'qty', label: '數量' }, ...Array.from({ length: extraColumns }, (_, i) => ({ name: `x${i}`, label: `欄${i}` }))],
       rows: [{ id: 'a', name: '螺絲' }, { id: 'b', name: '螺帽' }] as Row[],
       rowKey: (r: unknown) => (r as Row).id, // mount() does not infer the generic T
       readonly,
@@ -31,8 +31,8 @@ function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => b
 }
 
 /** Quasar 的 screen 以 debounce 更新，掛載後等它套用寬度。 */
-async function mountAt(width: number, readonly = false, hasError?: (r: unknown) => boolean) {
-  const w = mountTable(readonly, width, hasError);
+async function mountAt(width: number, readonly = false, hasError?: (r: unknown) => boolean, extraColumns = 0) {
+  const w = mountTable(readonly, width, hasError, extraColumns);
   await new Promise((r) => setTimeout(r, 150));
   await flushPromises();
   return w;
@@ -60,6 +60,18 @@ describe('InlineEditableDataTable', () => {
 
   it('add button hidden when readonly', () => {
     expect(mountTable(true).find('[data-testid="add-row"]').exists()).toBe(false);
+  });
+
+  it('tablet with many columns uses cards, so nothing scrolls sideways', async () => {
+    const w = await mountAt(820, false, undefined, 13);
+    expect(cards(w)).toHaveLength(2);
+    expect(w.find('table').exists()).toBe(false);
+  });
+
+  it('tablet with few columns, and desktop with many, keep the table', async () => {
+    expect((await mountAt(820, false, undefined, 2)).find('table').exists()).toBe(true);
+    document.body.innerHTML = '';
+    expect((await mountAt(1366, false, undefined, 13)).find('table').exists()).toBe(true);
   });
 
   it('wide screens render the table, not cards', async () => {

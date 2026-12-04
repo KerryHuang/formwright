@@ -1,5 +1,6 @@
 <script setup lang="ts" generic="T">
-import { ref, useId, watch } from 'vue';
+import { useQuasar } from 'quasar';
+import { computed, ref, useId, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 // POC thin wrapper; replaced by the framework component of the same name when merged.
@@ -22,6 +23,10 @@ defineSlots<Record<`cell-${string}`, (p: {
   summary?: (p: { row: T; index: number }) => unknown;
 }>();
 const { t } = useI18n();
+const $q = useQuasar();
+/** 平板寬度放得下的欄數上限（版面技術限制）：超過就跟手機一樣改卡片，表格才不會橫捲。 */
+const TABLET_MAX_COLUMNS = 8;
+const asCards = computed(() => $q.screen.lt.sm || ($q.screen.lt.md && props.columns.length > TABLET_MAX_COLUMNS));
 const uid = useId();
 const labelId = (row: T, name: string) => `${uid}-${props.rowKey(row)}-${name}`;
 
@@ -54,7 +59,7 @@ watch(() => props.rows.map(props.rowKey), (keys, before) => {
 
 <template>
   <div>
-    <template v-if="$q.screen.lt.sm">
+    <template v-if="asCards">
       <q-card v-for="(row, index) in rows" :key="rowKey(row)" flat bordered class="q-mb-sm" data-testid="row-card">
         <div
           v-if="!readonly" class="row items-center no-wrap q-pa-sm cursor-pointer card-clickable" role="button" tabindex="0"
@@ -69,12 +74,14 @@ watch(() => props.rows.map(props.rowKey), (keys, before) => {
         </div>
         <!-- v-show：收合時保留編輯元件的狀態（例如參照欄位剛挑到的標題） -->
         <div v-show="isOpen(row)" class="q-pa-sm" data-testid="row-card-body">
-          <template v-for="c in columns" :key="c.name">
-            <div v-if="!isCellHidden?.(row, c.name)" class="q-mb-sm" role="group" :aria-label="c.label">
-              <div :id="labelId(row, c.name)" class="text-caption text-muted" data-cell-label>{{ c.label }}</div>
-              <div style="overflow-wrap: anywhere"><slot :name="`cell-${c.name}`" :row="row" :index="index" :label-id="labelId(row, c.name)" /></div>
-            </div>
-          </template>
+          <div class="row q-col-gutter-x-md">
+            <template v-for="c in columns" :key="c.name">
+              <div v-if="!isCellHidden?.(row, c.name)" class="col-12 col-sm-6 q-mb-sm" role="group" :aria-label="c.label">
+                <div :id="labelId(row, c.name)" class="text-caption text-muted" data-cell-label>{{ c.label }}</div>
+                <div style="overflow-wrap: anywhere"><slot :name="`cell-${c.name}`" :row="row" :index="index" :label-id="labelId(row, c.name)" /></div>
+              </div>
+            </template>
+          </div>
           <div v-if="$slots['row-actions']"><slot name="row-actions" :row="row" :index="index" /></div>
         </div>
       </q-card>
