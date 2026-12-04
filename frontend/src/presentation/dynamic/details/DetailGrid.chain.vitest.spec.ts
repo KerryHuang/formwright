@@ -167,4 +167,24 @@ describe('DetailGrid 帶值鏈（s2f §8.1）', () => {
     expect(rowsOf(w)[0]!.values.f_3).toBe(12);
     expect(buildDetailPayload(rowsOf(w)).items[0]).toEqual({ values: { f_1: 200 } });
   });
+
+  it('混合鏈（參照取值＋查表備援）只換一般參照也走試算並更新畫面', async () => {
+    const mixed: SchemaField = {
+      ...pct(),
+      config: {
+        ...base,
+        defaultChain: [
+          { refFieldId: 1, parent: false, fieldId: 70 },
+          { refFieldId: 0, parent: false, fieldId: 0, lookup: { moduleId: 8, match: [{ fieldId: 81, eqFieldId: 4, eqParent: false }] } },
+        ],
+      },
+    };
+    api.previewRow.mockResolvedValue({ patch: { f_3: 3 }, scales: {}, references: {} });
+    const w = mountGrid([{ uid: 'u1', values: { f_1: 200, f_3: null }, deleted: false }], {}, detail(mixed));
+    w.findComponent(PopupSelect).vm.$emit('update:modelValue', 201);
+    await new Promise((r) => setTimeout(r, 400));
+    await flushPromises();
+    expect(api.previewRow).toHaveBeenCalled();
+    expect(rowsOf(w)[0]!.values.f_3).toBe(3);
+  });
 });
