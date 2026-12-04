@@ -161,7 +161,7 @@ public class ItemMasterTests : IDisposable
         Str(await Get(_admin, item), (await FieldsByLabel(_admin, ItemModule))["品號"]).Should().Be("A-100");
         var f = await FieldsByLabel(_admin, ItemModule);
         (await _admin.PostAsJsonAsync($"{Base}/modules/{ItemModule}/records",
-            new { values = new Dictionary<string, object> { [f["品號"]] = "A-2", [f["名稱"]] = "x" } })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            new { values = new Dictionary<string, object> { [f["品號"]] = "A-2", [f["名稱"]] = "x", [f["庫存單位"]] = await ApiTestKit.UnitIdAsync(_admin) } })).StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 
     [Theory]
@@ -233,12 +233,12 @@ public class ItemMasterTests : IDisposable
         var f = await FieldsByLabel(_admin, ItemModule);
 
         var onlyName = await _admin.PostAsJsonAsync($"{Base}/modules/{ItemModule}/records",
-            new { values = new Dictionary<string, object> { [f["名稱"]] = "只有名稱" } });
+            new { values = new Dictionary<string, object> { [f["名稱"]] = "只有名稱", [f["庫存單位"]] = await ApiTestKit.UnitIdAsync(_admin) } });
         onlyName.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await JsonOf(onlyName)).GetProperty("errors").EnumerateObject().Select(e => e.Name).Should().Equal(f["品號"]);
 
         var ok = await PostOk(_admin, $"{Base}/modules/{ItemModule}/records",
-            new { values = new Dictionary<string, object> { [f["品號"]] = "A-100", [f["名稱"]] = "示範品" } });
+            new { values = new Dictionary<string, object> { [f["品號"]] = "A-100", [f["名稱"]] = "示範品", [f["庫存單位"]] = await ApiTestKit.UnitIdAsync(_admin) } });
         var record = await Get(_admin, Id(ok));
         var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/{ItemModule}"));
         var goods = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
@@ -425,7 +425,8 @@ public class ItemMasterTests : IDisposable
         Has(seen, f["參考售價"]).Should().BeFalse();
         Has(seen, f["進價"]).Should().BeFalse();
 
-        object NewItem(string no) => new { values = new Dictionary<string, object> { [f["品號"]] = no, [f["名稱"]] = no } };
+        var unit = await ApiTestKit.UnitIdAsync(_admin);
+        object NewItem(string no) => new { values = new Dictionary<string, object> { [f["品號"]] = no, [f["名稱"]] = no, [f["庫存單位"]] = unit } };
         await PostOk(As("planner01"), $"{Base}/modules/{ItemModule}/records", NewItem("P-1"));
         (await As("sales01").PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", NewItem("P-2"))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }

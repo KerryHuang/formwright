@@ -1,11 +1,11 @@
 {
   "format": "formwright-app",
-  "formatVersion": 7,
+  "formatVersion": 19,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "item",
     "kind": "master",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "name": {
       "zh-TW": "品項",
       "en-US": "Items",
@@ -32,6 +32,149 @@
     }
   ],
   "modules": [
+    {
+      "code": "unit",
+      "key": "master-unit",
+      "name": {
+        "zh-TW": "單位",
+        "en-US": "Units",
+        "th": "หน่วยนับ",
+        "vi": "Đơn vị tính"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "section": {
+        "zh-TW": "主檔",
+        "en-US": "Master data",
+        "th": "ข้อมูลหลัก",
+        "vi": "Dữ liệu chủ"
+      },
+      "icon": "straighten",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "code",
+              "type": "text",
+              "label": {
+                "zh-TW": "代碼",
+                "en-US": "Code",
+                "th": "รหัส",
+                "vi": "Mã"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "decimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "小數位",
+                "en-US": "Decimal places",
+                "th": "ตำแหน่งทศนิยม",
+                "vi": "Số chữ số thập phân"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": 0,
+                "showInList": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:decimals"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "小數位只能是 0 到 3",
+            "en-US": "Decimal places must be 0 to 3",
+            "th": "ตำแหน่งทศนิยมต้องเป็น 0 ถึง 3",
+            "vi": "Số chữ số thập phân phải từ 0 đến 3"
+          },
+          "condition": {
+            "all": [
+              {
+                "field": "decimals",
+                "op": "gte",
+                "value": 0
+              },
+              {
+                "field": "decimals",
+                "op": "lte",
+                "value": 3
+              }
+            ]
+          }
+        }
+      ],
+      "views": [],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    },
     {
       "code": "item",
       "key": "master-item",
@@ -210,6 +353,107 @@
               },
               "config": {
                 "showInList": true
+              }
+            },
+            {
+              "code": "stockUnit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "庫存單位",
+                "en-US": "Stock unit",
+                "th": "หน่วยสต็อก",
+                "vi": "Đơn vị tồn kho"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "unit"
+                },
+                "required": true,
+                "showInList": true,
+                "lockWhenReferenced": [
+                  "inventory/move.item"
+                ],
+                "lookup": {
+                  "module": "item-uom",
+                  "match": [
+                    {
+                      "field": "item-uom.item",
+                      "eq": "$self"
+                    }
+                  ],
+                  "candidates": "item-uom.unit",
+                  "except": true,
+                  "activeField": "unit.active"
+                }
+              }
+            },
+            {
+              "code": "purchaseUnit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "預設採購單位",
+                "en-US": "Default purchase unit",
+                "th": "หน่วยซื้อเริ่มต้น",
+                "vi": "Đơn vị mua mặc định"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "unit"
+                },
+                "lookup": {
+                  "module": "item-uom",
+                  "match": [
+                    {
+                      "field": "item-uom.item",
+                      "eq": "$self"
+                    },
+                    {
+                      "field": "item-uom.active",
+                      "const": true
+                    }
+                  ],
+                  "candidates": "item-uom.unit",
+                  "baseline": {
+                    "field": "stockUnit"
+                  },
+                  "activeField": "unit.active"
+                }
+              }
+            },
+            {
+              "code": "salesUnit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "預設銷售單位",
+                "en-US": "Default sales unit",
+                "th": "หน่วยขายเริ่มต้น",
+                "vi": "Đơn vị bán mặc định"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "unit"
+                },
+                "lookup": {
+                  "module": "item-uom",
+                  "match": [
+                    {
+                      "field": "item-uom.item",
+                      "eq": "$self"
+                    },
+                    {
+                      "field": "item-uom.active",
+                      "const": true
+                    }
+                  ],
+                  "candidates": "item-uom.unit",
+                  "baseline": {
+                    "field": "stockUnit"
+                  },
+                  "activeField": "unit.active"
+                }
               }
             },
             {
@@ -439,6 +683,312 @@
           }
         }
       ]
+    },
+    {
+      "code": "item-uom",
+      "key": "master-item-uom",
+      "name": {
+        "zh-TW": "換算單位",
+        "en-US": "Unit conversions",
+        "th": "หน่วยแปลง",
+        "vi": "Đơn vị quy đổi"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "section": {
+        "zh-TW": "主檔",
+        "en-US": "Master data",
+        "th": "ข้อมูลหลัก",
+        "vi": "Dữ liệu chủ"
+      },
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "unit"
+                },
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "ratio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "required": true,
+                "scale": 6,
+                "showInList": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:ratio"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "換算率要大於 0",
+            "en-US": "The conversion ratio must be greater than 0",
+            "th": "อัตราแปลงต้องมากกว่า 0",
+            "vi": "Tỷ lệ quy đổi phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "ratio",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ],
+      "views": []
+    }
+  ],
+  "checks": [
+    {
+      "code": "item-unit-code-unique",
+      "name": {
+        "zh-TW": "單位代碼不重複",
+        "en-US": "Unique unit code",
+        "th": "รหัสหน่วยไม่ซ้ำ",
+        "vi": "Mã đơn vị không trùng"
+      },
+      "active": true,
+      "module": "unit",
+      "groupBy": [
+        "unit.code"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "單位代碼已經有了",
+        "en-US": "This unit code already exists",
+        "th": "มีรหัสหน่วยนี้แล้ว",
+        "vi": "Mã đơn vị này đã tồn tại"
+      }
+    },
+    {
+      "code": "item-uom-unit-unique",
+      "name": {
+        "zh-TW": "換算單位不重複",
+        "en-US": "Unique conversion unit",
+        "th": "หน่วยแปลงไม่ซ้ำ",
+        "vi": "Đơn vị quy đổi không trùng"
+      },
+      "active": true,
+      "module": "item-uom",
+      "groupBy": [
+        "item-uom.item",
+        "item-uom.unit"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "同一品項的換算單位不能重複",
+        "en-US": "An item cannot list the same conversion unit twice",
+        "th": "สินค้าเดียวกันมีหน่วยแปลงซ้ำไม่ได้",
+        "vi": "Một mặt hàng không được trùng đơn vị quy đổi"
+      }
+    }
+  ],
+  "seedRecords": [
+    {
+      "module": "unit",
+      "values": {
+        "code": "EA",
+        "name": "個",
+        "decimals": 0,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "PC",
+        "name": "件",
+        "decimals": 0,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "BTL",
+        "name": "瓶",
+        "decimals": 0,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "BOX",
+        "name": "箱",
+        "decimals": 0,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "DZ",
+        "name": "打",
+        "decimals": 0,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "PK",
+        "name": "包",
+        "decimals": 0,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "KG",
+        "name": "公斤",
+        "decimals": 3,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "G",
+        "name": "公克",
+        "decimals": 0,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "L",
+        "name": "公升",
+        "decimals": 3,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "M",
+        "name": "公尺",
+        "decimals": 3,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "HR",
+        "name": "小時",
+        "decimals": 2,
+        "active": true
+      }
+    },
+    {
+      "module": "unit",
+      "values": {
+        "code": "LOT",
+        "name": "式",
+        "decimals": 0,
+        "active": true
+      }
     }
   ]
 }

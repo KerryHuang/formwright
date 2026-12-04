@@ -182,12 +182,12 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("1.6.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("2.0.0");
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
         (await ApplyDefaultsAsync(admin, "inventory", inventory)).StatusCode.Should().Be(HttpStatusCode.OK);
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("2.2.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.0.0");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(1);
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 

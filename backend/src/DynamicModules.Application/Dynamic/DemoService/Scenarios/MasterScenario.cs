@@ -1,5 +1,8 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -349,9 +352,50 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         }
     }
 
+    private const string UnitModule = "item/unit";
+
+    // 品項的單位文字 → 單位主檔代碼；出廠沒有的單位（Name 非 null）由劇本先建，小數位 0
+    private static readonly Dictionary<string, (string Code, string? Name)> Units = new()
+    {
+        ["pcs"] = ("PC", null), ["個"] = ("EA", null), ["kg"] = ("KG", null), ["L"] = ("L", null), ["pack"] = ("PK", null), ["式"] = ("LOT", null),
+        ["set"] = ("SET", "組"), ["組"] = ("SET", "組"), ["台"] = ("UNIT", "台"), ["具"] = ("SETS", "具"), ["年"] = ("YR", "年"),
+        ["條"] = ("STRIP", "條"), ["盒"] = ("CTN", "盒"), ["片"] = ("SHT", "片")
+    };
+
+    /// <summary>單位記錄：出廠的接手、其餘建立。時間固定（不抽亂數，後面劇本的日期不受影響），早於第一個品項。</summary>
+    private static Dictionary<string, DemoRecord> PlanUnits(DemoPlan plan, IReadOnlyCollection<string> apps)
+    {
+        var result = new Dictionary<string, DemoRecord>();
+        var specs = Items.Where(i => i.Apps.Any(apps.Contains)).Select(i => Units[i.Unit]).Distinct().ToList();
+        if (specs.Count == 0) return result;
+        var creator = ItemCreators.First(c => apps.Contains(c.App)).Creator;
+        var at = plan.Today.AddDays(ItemCreators.Min(c => c.FromDay) - 2).ToDateTime(new TimeOnly(8, 0));
+        foreach (var (code, name) in specs)
+            result[code] = name is null
+                ? plan.Adopt(UnitModule, at, creator, $"單位 {code} 接手", (ctx, ct) => FindUnitAsync(ctx.Masters!, code, ct))
+                : plan.Create(UnitModule, at, creator, $"單位 {code} 建立", ctx =>
+                {
+                    var m = ctx.Masters!;
+                    return new CreateRecordRequest(m.Ids.ModuleKeys[UnitModule],
+                        m.Values(UnitModule, ("code", code), ("name", name), ("decimals", 0), ("active", true)));
+                });
+        return result;
+    }
+
+    private static async Task<ServiceResult> FindUnitAsync(DemoContext masters, string code, CancellationToken ct)
+    {
+        var page = await masters.Sender.Send(new GetPagedRecordsRequest(masters.Ids.ModuleKeys[UnitModule], 1, PagedRequest.MaxPagesSize, null, [], [], null), ct);
+        if (!page.IsSuccess) return page;
+        var key = masters.Key($"{UnitModule}.code");
+        var found = ((PagedResponse<DynamicRecordResponse>)page.Data!).Items
+            .FirstOrDefault(r => r.Values.TryGetValue(key, out var v) && v?.GetString() == code);
+        return found is null ? ServiceResult.NotFound(MessageRef.Literal($"找不到單位 {code}")) : ServiceResult.Success(found);
+    }
+
     private static void PlanItems(DemoPlan plan, IReadOnlyCollection<string> apps)
     {
         var today = plan.Today;
+        var units = PlanUnits(plan, apps);
         DemoRecord? classic = null;
         foreach (var spec in Items)
         {
@@ -374,7 +418,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             {
                 var m = ctx.Masters!;
                 var values = m.Values(ItemSymbol, ("no", spec.No), ("name", spec.Name), ("itemType", m.Opt(ItemSymbol, type)),
-                    ("unit", spec.Unit), ("price", (decimal)spec.Price), ("cost", (decimal)spec.Cost), ("active", true));
+                    ("unit", spec.Unit), ("stockUnit", units[Units[spec.Unit].Code].Id), ("price", (decimal)spec.Price), ("cost", (decimal)spec.Cost), ("active", true));
                 if (!spec.Service)
                 {
                     values[m.Key($"{ItemSymbol}.category")] = m.Opt(ItemSymbol, spec.Category);

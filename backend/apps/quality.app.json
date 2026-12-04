@@ -4,7 +4,7 @@
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "quality",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": {
    "zh-TW": "品質管理",
    "en-US": "Quality",
@@ -29,7 +29,8 @@
     {
      "id": "item",
      "modules": [
-      "item"
+      "item",
+      "unit"
      ]
     }
    ]
@@ -1482,6 +1483,62 @@
   {
    "master": "item",
    "module": "item",
+   "block": {
+    "code": "quality",
+    "name": {
+     "zh-TW": "品質管理",
+     "en-US": "Quality",
+     "th": "การจัดการคุณภาพ",
+     "vi": "Quản lý chất lượng"
+    }
+   },
+   "fields": [],
+   "permissions": [
+    {
+     "group": "qa",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "reporter",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    },
+    {
+     "group": "viewer",
+     "scope": "all",
+     "privileges": {
+      "read": true,
+      "add": false,
+      "edit": false,
+      "delete": false,
+      "printExport": false,
+      "pricing": false,
+      "approve": false
+     }
+    }
+   ],
+   "fieldAccess": []
+  },
+  {
+   "master": "item",
+   "module": "unit",
    "block": {
     "code": "quality",
     "name": {

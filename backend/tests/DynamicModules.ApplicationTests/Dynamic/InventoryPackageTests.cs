@@ -31,7 +31,7 @@ public class InventoryPackageTests
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((18, "1.1.0"));
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((18, "2.0.0"));
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
@@ -43,9 +43,9 @@ public class InventoryPackageTests
     {
         // s2d-1f（共用主檔設計 §11.3）：供應商、客戶改為往來對象（角色供應商或客戶），聯絡人改用共用主檔聯絡人（pb3 起只有採購依賴聯絡人）
         var p = Package.Value;
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style,unit");
         Purchase.Value.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}")
-            .Should().Equal("partner:partner", "contact:contact", "item:item,style");
+            .Should().Equal("partner:partner", "contact:contact", "item:item,style,unit");
         p.Modules.Select(m => m.Code).Should().NotContain(["supplier", "customer", "item"], "品項改用共用主檔（pb0）");
         foreach (var (pkg, module, field, roles) in new[]
                  {
@@ -62,7 +62,8 @@ public class InventoryPackageTests
         }
 
         p.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}")
-            .Should().Equal("partner/partner:inventory", "item/item:inventory", "item/style:inventory", "address/address:inventory");
+            .Should().Equal("partner/partner:inventory", "item/item:inventory", "item/style:inventory", "item/unit:inventory",
+                "address/address:inventory");
         p.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "庫存");
         p.Contributions[0].Fields.Should().BeEmpty("pb3 D-09：出貨地址改由送貨地址主檔管，往來對象沒有庫存區塊");
         p.Contributions.Single(c => c.Master == "address").Fields.Should().BeEmpty();
@@ -80,11 +81,11 @@ public class InventoryPackageTests
 
         var purchase = Purchase.Value;
         purchase.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}")
-            .Should().Equal("partner/partner:purchase", "contact/contact:purchase", "item/item:purchase", "item/style:purchase");
+            .Should().Equal("partner/partner:purchase", "contact/contact:purchase", "item/item:purchase", "item/style:purchase", "item/unit:purchase");
         purchase.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "採購");
         // 超收容許 %（s2f §8.1）：往來對象與品項各加一個百分比欄位，其餘不加欄位
         purchase.Contributions.Select(c => $"{c.Module}:{string.Join(",", c.Fields.Select(f => f.Code))}")
-            .Should().Equal("partner:overReceiptPercent", "contact:", "item:overReceiptPercent", "style:");
+            .Should().Equal("partner:overReceiptPercent", "contact:", "item:overReceiptPercent", "style:", "unit:");
         purchase.Contributions.Should().OnlyContain(c => c.Permissions.Select(x => x.Group).SequenceEqual(new[] { "buyer", "manager", "viewer" })
             && c.Permissions.All(x => !x.Privileges.Delete && !x.Privileges.Approve));
         foreach (var c in purchase.Contributions)
@@ -130,7 +131,7 @@ public class InventoryPackageTests
         // 查詢群組只讀品項、倉庫（夥伴整合選品項用）與出貨單（業務、生管看出貨進度，pb3 走查 PB3-30 補），不開單，也不看金額
         p.Modules.Where(m => m.Permissions.Any(x => x.Group == "viewer")).Select(m => m.Code).Should().BeEquivalentTo("warehouse", "shipment");
         var items = p.Contributions.Where(c => c.Master == "item").ToList();
-        items.Should().HaveCount(2).And.OnlyContain(c => c.Permissions.Any(x => x.Group == "viewer"));
+        items.Should().HaveCount(3).And.OnlyContain(c => c.Permissions.Any(x => x.Group == "viewer"));
         items.SelectMany(c => c.Permissions).Where(x => x.Group != "viewer").Should().OnlyContain(x => x.Privileges.Pricing);
         p.Modules.SelectMany(m => m.Permissions).Concat(items.SelectMany(c => c.Permissions)).Where(x => x.Group == "viewer")
             .Should().OnlyContain(x => x.Privileges.Read && !x.Privileges.Add && !x.Privileges.Edit && !x.Privileges.Delete && !x.Privileges.Pricing);

@@ -62,7 +62,8 @@ public class AppCombinationTests : IDisposable
             values = new Dictionary<string, object?>
             {
                 [await FieldKey(ItemModule, "品號")] = "T-" + Guid.NewGuid().ToString("N")[..8],
-                [await FieldKey(ItemModule, "名稱")] = name
+                [await FieldKey(ItemModule, "名稱")] = name,
+                [await FieldKey(ItemModule, "庫存單位")] = await ApiTestKit.UnitIdAsync(_admin)
             }
         });
 

@@ -95,7 +95,7 @@ public class MesPackageTests
         var sales = builtIns.Single(x => x.Manifest.Id == "sales");
         var inventory = builtIns.Single(x => x.Manifest.Id == "inventory");
         p.Manifest.Requires.Entities.Should().BeEmpty();
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("item:item,style");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("item:item,style,unit");
         p.Modules.Should().NotContain(m => m.Kind == ModuleKind.Extension || m.Code == "customer");
         foreach (var (package, module) in new[] { (inventory, "shipment"), (sales, "quote"), (sales, "order") })
         {

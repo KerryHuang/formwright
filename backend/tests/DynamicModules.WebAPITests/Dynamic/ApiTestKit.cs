@@ -120,6 +120,15 @@ internal static class ApiTestKit
             .ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("key").GetString()!);
     }
 
+    /// <summary>單位主檔裡代碼是 code 的那一筆（品項主檔開啟時出廠帶入）。</summary>
+    public static async Task<long> UnitIdAsync(HttpClient c, string code = "EA")
+    {
+        var key = (await FieldsByLabel(c, "master-unit"))["代碼"];
+        var page = await JsonOf(await c.GetAsync($"{Base}/modules/master-unit/records/paged?currentPage=1&pagesSize=100"));
+        return page.GetProperty("items").EnumerateArray()
+            .Single(r => r.GetProperty("values").GetProperty(key).GetString() == code).GetProperty("id").GetInt64();
+    }
+
     /// <summary>
     /// 在內建共用主檔品項建一筆記錄，回傳 id。品號沒給就產一個；品項類型用畫面上的名稱（實物、服務）。
     /// 內建 CRM、進銷存、MES 的單據都選這裡的品項。
@@ -140,6 +149,8 @@ internal static class ApiTestKit
         if (price is { } p) values[Key("參考售價")] = p;
         if (cost is { } k) values[Key("進價")] = k;
         if (unit is not null) values[Key("單位")] = unit;
+        // 庫存單位必填（品項 2.0.0）：單位文字對得到出廠單位就用它，其餘用「個」
+        values[Key("庫存單位")] = await UnitIdAsync(c, unit switch { "kg" => "KG", "L" => "L", "pack" => "PK", "式" => "LOT", "pcs" => "PC", _ => "EA" });
         if (style is { } s) values[Key("所屬款式")] = s;
         // 供應方式（自製／外購）：生產開著時，實物品項沒填會讓含它的訂單確認被擋（s2e §4.10）
         if (supply is not null)

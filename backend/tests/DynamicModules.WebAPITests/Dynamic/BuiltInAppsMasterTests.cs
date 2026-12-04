@@ -225,7 +225,7 @@ public class BuiltInAppsMasterTests
         package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["supplier", "customer", "item"]);
         var contributions = package.GetProperty("contributions").EnumerateArray().ToList();
         contributions.Select(x => $"{x.GetProperty("master").GetString()}/{x.GetProperty("module").GetString()}")
-            .Should().BeEquivalentTo(["partner/partner", "item/item", "item/style", "address/address"]);
+            .Should().BeEquivalentTo(["partner/partner", "item/item", "item/style", "item/unit", "address/address"]);
         contributions.Single(x => x.GetProperty("master").GetString() == "partner").GetProperty("fields").EnumerateArray()
             .Should().BeEmpty("pb3 D-09：出貨地址改由送貨地址主檔管");
     }

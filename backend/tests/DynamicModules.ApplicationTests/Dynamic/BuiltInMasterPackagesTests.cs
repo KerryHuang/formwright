@@ -83,7 +83,7 @@ public class BuiltInMasterPackagesTests
         contact.Modules.Single(m => m.Code == "employment").TasksEnabled.Should().BeNull();
         Package("partner").Manifest.Version.Should().Be("1.1.0", "格式 7 只改格式不升版；區塊預設 4 欄時升 1.0.1；只改描述不升版（#139）；網站升基本欄位升 1.1.0（#161）");
         var item = Package("item");
-        (item.FormatVersion, item.Manifest.Version).Should().Be((7, "1.0.0"));
+        (item.FormatVersion, item.Manifest.Version).Should().Be((19, "2.0.0"));
         item.Modules.Should().OnlyContain(m => m.TasksEnabled == false);
     }
 
@@ -116,15 +116,18 @@ public class BuiltInMasterPackagesTests
         p.Manifest.IsMaster.Should().BeTrue();
         p.Groups.Select(g => g.Code).Should().Equal("steward");
         p.Modules.Select(m => (m.Code, m.Key, m.Extensible, m.TitleField, Section: m.Section!.Resolve("zh-TW"))).Should().Equal(
-            ("item", "master-item", true, "name", "主檔"), ("style", "master-item-style", true, "name", "主檔"));
-        p.Modules.Should().OnlyContain(m => m.Permissions.Single().Group == "steward");
+            ("unit", "master-unit", true, "name", "主檔"), ("item", "master-item", true, "name", "主檔"),
+            ("style", "master-item-style", true, "name", "主檔"), ("item-uom", "master-item-uom", null, "seq", "主檔"));
+        // 換算單位是品項的明細，權限跟著品項
+        p.Modules.Where(m => m.Code != "item-uom").Should().OnlyContain(m => m.Permissions.Single().Group == "steward");
 
         var item = p.Modules.Single(m => m.Code == "item");
         item.Blocks.Should().ContainSingle().Which.Columns.Should().Be(4);
-        Fields(item).Should().Equal("no:text", "name:text", "itemtype:enum", "category:enum", "unit:text", "price:currency", "cost:currency",
+        Fields(item).Should().Equal("no:text", "name:text", "itemtype:enum", "category:enum", "unit:text", "stockunit:reference",
+            "purchaseunit:reference", "salesunit:reference", "price:currency", "cost:currency",
             "supplytype:enum", "style:reference", "active:boolean");
         bool Required(string code) => Field(item, code).Config.TryGetProperty("required", out var r) && r.GetBoolean();
-        item.Blocks.Single().Fields.Where(f => Required(f.Code)).Select(f => f.Code).Should().Equal("no", "name", "itemType");
+        item.Blocks.Single().Fields.Where(f => Required(f.Code)).Select(f => f.Code).Should().Equal("no", "name", "itemType", "stockUnit");
         Field(item, "itemType").Options.Select(o => o.Code).Should().Equal("goods", "service");
         Field(item, "itemType").Config.GetProperty("defaultValue").GetString().Should().Be("opt_goods");
         Field(item, "category").Options.Select(o => o.Code).Should().Equal("raw", "part", "finished", "merchandise", "consumable");
@@ -174,9 +177,9 @@ public class BuiltInMasterPackagesTests
         foreach (var id in new[] { "sales", "purchase", "inventory", "production" })
         {
             var app = Package(id);
-            app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal("item", "style");
+            app.Manifest.Requires.Masters.Single(r => r.Id == "item").Modules.Should().Equal("item", "style", "unit");
             app.Modules.Select(m => m.Code).Should().NotContain(["product", "item"]);
-            app.Contributions.Where(c => c.Master == "item").Select(c => c.Module).Should().Equal("item", "style");
+            app.Contributions.Where(c => c.Master == "item").Select(c => c.Module).Should().Equal("item", "style", "unit");
             app.Contributions.Single(c => c is { Master: "item", Module: "style" }).Fields.Should().BeEmpty();
         }
         var references = new (string App, string Module, string Field, bool Guarded)[]
@@ -196,10 +199,10 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.1.0");
-        Package("sales").Manifest.Version.Should().Be("1.6.0");
-        Package("purchase").Manifest.Version.Should().Be("1.1.0");
-        Package("inventory").Manifest.Version.Should().Be("2.2.0");
-        Package("production").Manifest.Version.Should().Be("2.5.0");
+        Package("sales").Manifest.Version.Should().Be("2.0.0");
+        Package("purchase").Manifest.Version.Should().Be("2.0.0");
+        Package("inventory").Manifest.Version.Should().Be("3.0.0");
+        Package("production").Manifest.Version.Should().Be("3.0.0");
 
         // 業務看不到進價
         Package("sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess

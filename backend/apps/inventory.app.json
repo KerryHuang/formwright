@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "2.2.0",
+    "version": "3.0.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -36,7 +36,8 @@
           "id": "item",
           "modules": [
             "item",
-            "style"
+            "style",
+            "unit"
           ]
         }
       ]
@@ -2820,6 +2821,75 @@
     {
       "master": "item",
       "module": "style",
+      "block": {
+        "code": "inventory",
+        "name": {
+          "zh-TW": "庫存",
+          "en-US": "Inventory",
+          "th": "คลังสินค้า",
+          "vi": "Kho hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "item",
+      "module": "unit",
       "block": {
         "code": "inventory",
         "name": {

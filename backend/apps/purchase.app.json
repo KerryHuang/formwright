@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -36,7 +36,8 @@
           "id": "item",
           "modules": [
             "item",
-            "style"
+            "style",
+            "unit"
           ]
         }
       ]
@@ -1159,6 +1160,62 @@
     {
       "master": "item",
       "module": "style",
+      "block": {
+        "code": "purchase",
+        "name": {
+          "zh-TW": "採購",
+          "en-US": "Purchasing",
+          "th": "การจัดซื้อ",
+          "vi": "Mua hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "item",
+      "module": "unit",
       "block": {
         "code": "purchase",
         "name": {
