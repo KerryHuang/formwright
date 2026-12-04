@@ -36,8 +36,9 @@ public record AppPackageData(
     /// 16：轉移的 auto（自動轉移）、整合 traceTotals[].where（來源適用條件）（s2e-b1），15 以下帶了整份拒絕。
     /// 17：整合事件的夥伴來源、效果的 eachWhere、set[].from 的 $row 與 via、reverse 的 ofRecord、整合事件的 catchUp（s2e-b2），16 以下帶了整份拒絕。
     /// 18：狀態的 amending（變更狀態）、事件的 amend（變更調和）、欄位的 toleranceField 與 defaultChain（s2f），17 以下帶了整份拒絕。
+    /// 19：s2g1 查表、位數來源、被引用鎖、每單位價格、主檔檢查與出廠記錄、唯讀追溯 derive，18 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 18;
+    public const int CurrentFormatVersion = 19;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];

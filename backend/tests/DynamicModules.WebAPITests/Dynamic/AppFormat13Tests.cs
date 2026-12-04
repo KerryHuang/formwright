@@ -115,7 +115,7 @@ public class AppFormat13Tests : IDisposable
     {
         await OpenAsync(Package());
         var (package, _) = await _rig.ExportAsync(Id);
-        package.GetProperty("formatVersion").GetInt32().Should().Be(18);
+        package.GetProperty("formatVersion").GetInt32().Should().Be(19);
         var states = package.GetProperty("workflows")[0].GetProperty("states").EnumerateArray().ToList();
         states.Single(s => s.GetProperty("option").GetString() == "void").GetProperty("cancelled").GetBoolean().Should().BeTrue();
         states.Single(s => s.GetProperty("option").GetString() == "draft").TryGetProperty("cancelled", out _)

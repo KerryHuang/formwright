@@ -350,7 +350,7 @@ public class InventoryAppTests : IDisposable
         var res = await _admin.GetAsync($"{Apps}/inventory/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(18, "匯出寫目前格式（格式 18：s2f 變更狀態、事件變更調和、容許比例欄位）");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(19, "格式 19：s2g1 單位換算共用核心");
         exported.GetProperty("events").GetArrayLength().Should().Be(6);
         exported.GetProperty("checks").GetArrayLength().Should().Be(1);
         exported.GetProperty("ledgers").GetArrayLength().Should().Be(1);

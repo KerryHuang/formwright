@@ -85,7 +85,7 @@ public static partial class AppPackageValidator
         Reject(p.Workflows.Count, "workflows");
         Reject(p.Conversions.Count, "conversions");
         Reject(p.Events.Count, "events");
-        Reject(p.Checks.Count, "checks");
+        if (p.FormatVersion < UnitFormatVersion) Reject(p.Checks.Count, "checks");   // 19 起收唯一類檢查，內容限制見 Format19Structure
         Reject(p.Ledgers.Count, "ledgers");
         Reject(p.PrintTemplates.Count, "printTemplates");
         Reject(p.Integrations.Count, "integrations");

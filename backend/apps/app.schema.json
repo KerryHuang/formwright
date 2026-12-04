@@ -36,11 +36,16 @@
         "workflows": { "items": { "properties": { "states": { "items": { "not": { "required": ["amending"] } } } } } },
         "events": { "items": { "not": { "required": ["amend"] } } },
         "integrations": { "items": { "properties": { "events": { "items": { "not": { "required": ["amend"] } } } } } } } }
+    },
+    {
+      "$comment": "格式 18 以下不收格式 19 的鍵（s2g1）：主檔套件的 checks，與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 18 }, "manifest": { "properties": { "kind": { "const": "master" } }, "required": ["kind"] } }, "required": ["formatVersion", "manifest"] },
+      "then": { "properties": { "checks": { "maxItems": 0 } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {

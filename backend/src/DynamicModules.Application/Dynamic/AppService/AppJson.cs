@@ -97,6 +97,7 @@ public static class AppJson
                 if (m[name] is null) missing.Add($"manifest.{name}");
         if (missing.Count > 0) return Fail($"缺少必要屬性：{string.Join("、", missing)}");
         if (Format18KeysInOlderFormat(obj, version) is { Count: > 0 } newer) return Fail(string.Join("；", newer));
+        if (Format19KeysInOlderFormat(obj, version) is { Count: > 0 } latest) return Fail(string.Join("；", latest));
 
         try
         {
@@ -136,6 +137,17 @@ public static class AppJson
                     if (f["config"] is JsonObject config)
                         foreach (var key in new[] { "toleranceField", "defaultChain" }.Where(config.ContainsKey))
                             errors.Add(Need($"{Code(m, "code")}.{Code(f, "code")}", $"config.{key}"));
+        return errors;
+    }
+
+    /// <summary>格式 19 的新鍵（s2g1）在 18 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>。</summary>
+    internal static List<string> Format19KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.UnitFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.UnitFormatVersion} 才支援 {key}";
+        var isMaster = obj["manifest"] is JsonObject m && m["kind"] is JsonValue k && k.TryGetValue<string>(out var kind) && kind == "master";
+        if (isMaster && obj["checks"] is JsonArray { Count: > 0 }) errors.Add(Need("checks", "checks"));
         return errors;
     }
 

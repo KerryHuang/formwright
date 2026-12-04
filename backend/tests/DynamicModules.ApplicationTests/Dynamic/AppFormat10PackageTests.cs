@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is17_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is19_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(18, "格式 18：s2f 變更狀態、事件變更調和、容許比例欄位");
+        AppPackageData.CurrentFormatVersion.Should().Be(19, "格式 19：s2g1 單位換算共用核心");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }
