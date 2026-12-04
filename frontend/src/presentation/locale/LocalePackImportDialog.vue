@@ -4,6 +4,7 @@ import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useApplyLocalePack, useEnableLocale, usePreviewLocalePack } from 'src/application/dynamic/queries/locale-packs-queries';
+import { formatMegabytes } from 'src/domain/format-bytes';
 import type { ApplyLocalePackResult, LocalePackReportData } from 'src/domain/dynamic/locale-pack-types';
 import { applyLocalePolicies, installedLocales, nativeName } from 'src/i18n/locale-settings';
 import { switchLocale } from 'src/i18n/ui-messages';
@@ -46,8 +47,8 @@ function reset() {
 }
 watch(() => props.modelValue, reset);
 
-/** 檔案大小上限以 MB 顯示（最多一位小數）。 */
-const sizeText = computed(() => String(Math.round((props.packMaxBytes / 1048576) * 10) / 10));
+/** 檔案大小上限以 MB 顯示。 */
+const sizeText = computed(() => formatMegabytes(props.packMaxBytes, composer.locale.value));
 const tooLarge = () => t('localePacks.dialog.tooLarge', { size: sizeText.value });
 const messageOf = (e: unknown, fallbackKey: string) => {
   const err = e as ApiError;

@@ -13,7 +13,7 @@ import { TWO_FACTOR_MODE, TWO_FACTOR_REQUIRE_ADMINS, adminsFixed, operatorMustEn
 import PolicyValueEditor from 'src/presentation/policies/PolicyValueEditor.vue';
 import { useRecipientNames } from 'src/presentation/policies/useRecipientNames';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const me = useMe();
 const isAdmin = computed(() => me.data.value?.isSystemAdmin === true);
 // 非系統管理員不送請求（API 本來就會回 403）
@@ -170,7 +170,7 @@ async function saveCategory(items: SystemPolicy[]) {
                 </div>
                 <div class="text-muted text-caption">{{ t(helpKey(p.code)) }}</div>
                 <div class="text-caption q-mt-sm" style="overflow-wrap: anywhere">
-                  {{ t('policies.current') }}：{{ policyValueText(p, p.effective, t, names) }}／{{ t('policies.factory') }}：{{ policyValueText(p, p.factory, t, names) }}<template v-if="policyRangeText(p, t)">／{{ t('policies.range') }}：{{ policyRangeText(p, t) }}</template>
+                  {{ t('policies.current') }}：{{ policyValueText(p, p.effective, t, locale, names) }}／{{ t('policies.factory') }}：{{ policyValueText(p, p.factory, t, locale, names) }}<template v-if="policyRangeText(p, t)">／{{ t('policies.range') }}：{{ policyRangeText(p, t) }}</template>
                 </div>
               </div>
               <div class="col-12 col-md-6">

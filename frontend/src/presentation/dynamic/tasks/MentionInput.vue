@@ -4,12 +4,13 @@ import { useI18n } from 'vue-i18n';
 import { useAttachmentSettings } from 'src/application/dynamic/queries/attachment-queries';
 import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-queries';
 import { useAddTaskComment, useMentionCandidates } from 'src/application/dynamic/queries/tasks-queries';
+import { formatBytes } from 'src/domain/format-bytes';
 import { encodeMentions, mentionQuery, type MentionPick } from 'src/domain/dynamic/task-mentions';
 import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const props = defineProps<{ taskId: number; moduleKey: string | null }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const identity = useIdentityStore();
 const send = useAddTaskComment();
 const settings = useAttachmentSettings();
@@ -61,12 +62,11 @@ function pick(user: { userId: string; displayName: string }) {
   void Promise.resolve().then(() => { el?.focus(); el?.setSelectionRange(pos, pos); });
 }
 
-const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 // q-file drops what breaks max-file-size / accept and reports it here.
 function onRejected(entries: { failedPropValidation: string; file: File }[]) {
   rejected.value = entries
     .map((e) => (e.failedPropValidation === 'max-file-size'
-      ? t('tasks.fileTooBig', { name: e.file.name, max: mb(maxBytes.value ?? 0) })
+      ? t('tasks.fileTooBig', { name: e.file.name, max: formatBytes(maxBytes.value ?? 0, locale.value) })
       : t('tasks.fileRejected', { name: e.file.name })))
     .join(t('common.listSeparator'));
 }

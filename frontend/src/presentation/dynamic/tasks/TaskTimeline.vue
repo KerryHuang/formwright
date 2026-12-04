@@ -5,11 +5,12 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import { useWithdrawTaskComment } from 'src/application/dynamic/queries/tasks-queries';
+import { formatBytes } from 'src/domain/format-bytes';
 import { mentionSegments } from 'src/domain/dynamic/task-mentions';
 import type { TaskComment } from 'src/domain/dynamic/task-types';
 
 const props = defineProps<{ taskId: number; comments: TaskComment[]; readonly?: boolean }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const users = useUsers();
 const withdraw = useWithdrawTaskComment();
 const notifyError = useNotifyError();
@@ -22,7 +23,7 @@ const doWithdraw = (commentId: number) =>
 const names = computed(() => new Map((users.data.value ?? []).map((u) => [u.userId, u.displayName])));
 const nameOf = (id: unknown) => (typeof id === 'string' && id ? (names.value.get(id) ?? id) : t('tasks.unassigned'));
 const timeText = (c: TaskComment) => date.formatDate(new Date(c.createdTime), 'YYYY-MM-DD HH:mm');
-const sizeText = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const sizeText = (n: number) => formatBytes(n, locale.value);
 const href = (c: TaskComment, aid: number) => `/api/v3/dynamic/tasks/${props.taskId}/comments/${c.id}/attachments/${aid}`;
 
 /** System entries store codes; the text is composed here so every locale reads naturally. */

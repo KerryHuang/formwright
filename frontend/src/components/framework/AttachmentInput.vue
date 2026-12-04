@@ -3,6 +3,7 @@ import { computed, inject, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useAttachmentSettings } from 'src/application/dynamic/queries/attachment-queries';
+import { formatBytes } from 'src/domain/format-bytes';
 import type { AttachmentFile } from 'src/domain/dynamic/types';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -21,7 +22,7 @@ const props = defineProps<{
   recordId?: number | null;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [value: AttachmentFile[]] }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const notifyError = useNotifyError();
 const context = inject(attachmentContextKey, undefined);
 const settings = useAttachmentSettings();
@@ -34,7 +35,7 @@ const uploadOff = computed(() => settings.data.value?.uploadEnabled === false);
 const canUpload = computed(() => !props.readonly && !!context && recordId.value !== null);
 const accept = computed(() => settings.data.value?.allowedExtensions.map((e) => `.${e}`).join(','));
 const reason = computed(() => settings.data.value?.disabledReason || t('attachment.uploadOffDefault'));
-const sizeText = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const sizeText = (n: number) => formatBytes(n, locale.value);
 
 async function download(file: AttachmentFile) {
   if (recordId.value === null) return;

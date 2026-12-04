@@ -1,4 +1,5 @@
 import { businessOffset, businessOffsetMs } from 'src/domain/dynamic/business-time';
+import { formatBytes } from 'src/domain/format-bytes';
 import type { HealthUnit, IncidentSeverity } from './ops-types';
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
@@ -55,14 +56,6 @@ export function incidentTitle(t: Translate, te: Exists, titleKey: string, params
 }
 
 export const checkName = (t: Translate, te: Exists, code: string) => labelOr(t, te, `ops.checks.${code}.name`, code);
-
-export function formatBytes(n: number, locale: string): string {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let v = n;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
-  return `${v.toLocaleString(locale, { maximumFractionDigits: i === 0 ? 0 : 1 })} ${units[i]}`;
-}
 
 /** 依單位格式化檢查數值：萬分比顯示成百分比、位元組用 KB／MB／GB、時數加單位。 */
 export function formatHealthValue(value: number | undefined | null, unit: HealthUnit | string, t: Translate, locale: string): string {

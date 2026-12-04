@@ -10,7 +10,7 @@ import PolicyValueEditor from './PolicyValueEditor.vue';
 import { useRecipientNames } from './useRecipientNames';
 
 const props = defineProps<{ module: ModuleDetail }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const me = useMe();
 const key = computed(() => props.module.key);
 const policies = useModulePolicies(key);
@@ -61,14 +61,14 @@ function submit(p: ModulePolicy) {
             <div class="text-weight-medium">{{ t(nameKey(p.code)) }}</div>
             <div class="text-muted text-caption">{{ t(`policies.items.${p.code}.help`) }}</div>
             <div class="text-caption q-mt-sm">
-              {{ t('policies.systemValue') }}：{{ policyValueText(p, p.systemValue, t, names) }}
+              {{ t('policies.systemValue') }}：{{ policyValueText(p, p.systemValue, t, locale, names) }}
               <template v-if="policyRangeText(p, t)">／{{ t('policies.range') }}：{{ policyRangeText(p, t) }}</template>
             </div>
           </div>
           <div class="col-12 col-md-7">
             <q-radio
               v-model="modes[p.code]" val="inherit" :disable="!canEdit" :data-testid="`policy-inherit-${p.code}`"
-              :label="t('policies.inherit', { value: policyValueText(p, p.systemValue, t, names) })"
+              :label="t('policies.inherit', { value: policyValueText(p, p.systemValue, t, locale, names) })"
             />
             <div class="row items-start no-wrap">
               <q-radio v-model="modes[p.code]" val="override" :disable="!canEdit" :data-testid="`policy-override-${p.code}`" :label="t('policies.override')" />

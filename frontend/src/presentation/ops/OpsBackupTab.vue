@@ -3,7 +3,8 @@ import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { loadBackupPage, useBackupRun, useBackups, useRequestBackup } from 'src/application/dynamic/queries/ops-queries';
-import { formatBytes, formatTime, labelOr } from 'src/domain/ops/ops-format';
+import { formatBytes } from 'src/domain/format-bytes';
+import { formatTime, labelOr } from 'src/domain/ops/ops-format';
 import type { BackupRun } from 'src/domain/ops/ops-types';
 import type { ApiError } from 'src/services/api/http';
 

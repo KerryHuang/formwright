@@ -7,7 +7,7 @@ import type { RecipientOption } from './useRecipientNames';
 /** hideLabel：呼叫端已經在旁邊寫了名稱，畫面上不再寫一次（輸入框仍以 aria-label 帶名稱）。 */
 const props = defineProps<{ meta: PolicyMeta; modelValue: PolicyValue; label: string; hideLabel?: boolean; disable?: boolean; recipientOptions?: RecipientOption[]; recipientsReady?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: PolicyValue]; 'update:valid': [valid: boolean] }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const shown = computed(() => (props.hideLabel ? undefined : props.label));
 
 // 數字輸入框保留使用者正在打的文字；只有合法整數才送出，空白時通知呼叫端（update:valid）停用儲存
@@ -74,7 +74,7 @@ function onRecipientFilter(v: string, update: (fn: () => void) => void) {
   update(() => { recipientFilter.value = v; });
 }
 const hint = computed(() => props.meta.kind === 'integer' && (props.meta.unit === 'bytes' || props.meta.unit === 'hourOfDay')
-  ? policyValueText(props.meta, Number(text.value) || 0, t) : undefined);
+  ? policyValueText(props.meta, Number(text.value) || 0, t, locale.value) : undefined);
 </script>
 
 <template>

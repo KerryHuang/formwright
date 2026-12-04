@@ -17,7 +17,7 @@ describe('policy-types', () => {
   });
 
   it('utcOffset：policyValueText 顯示 UTC 前綴', () => {
-    expect(policyValueText({ code: 'locale.timeZone', category: 'locale', kind: 'utcOffset' }, '+08:00', t)).toBe('UTC+08:00');
+    expect(policyValueText({ code: 'locale.timeZone', category: 'locale', kind: 'utcOffset' }, '+08:00', t, 'zh-TW')).toBe('UTC+08:00');
   });
 
   it('policyRangeText', () => {
@@ -29,27 +29,27 @@ describe('policy-types', () => {
   it('recipients：policyValueText 換成名稱、policyRangeText 寫項數範圍', () => {
     const meta = { code: 'x', category: 'approval', kind: 'recipients', min: 1, max: 20 } as const;
     const names = new Map([['admins', '全部系統管理員'], ['user:fin1', '財務一']]);
-    expect(policyValueText(meta, ['admins', 'user:fin1'], t, names)).toBe('全部系統管理員、財務一');
-    expect(policyValueText(meta, ['user:gone'], t, names)).toBe('找不到或已停用');
-    expect(policyValueText(meta, ['admins', 'user:fin1'], t)).toBe('admins、user:fin1');   // 名稱還沒載入：顯示原始項目，不誤報找不到
-    expect(policyValueText(meta, [], t, names)).toBe('（無）');   // 空清單（例：強制雙因素的群組）不顯示空白
+    expect(policyValueText(meta, ['admins', 'user:fin1'], t, 'zh-TW', names)).toBe('全部系統管理員、財務一');
+    expect(policyValueText(meta, ['user:gone'], t, 'zh-TW', names)).toBe('找不到或已停用');
+    expect(policyValueText(meta, ['admins', 'user:fin1'], t, 'zh-TW')).toBe('admins、user:fin1');   // 名稱還沒載入：顯示原始項目，不誤報找不到
+    expect(policyValueText(meta, [], t, 'zh-TW', names)).toBe('（無）');   // 空清單（例：強制雙因素的群組）不顯示空白
     const range = policyRangeText(meta, t);
     expect(range).toContain('1');
     expect(range).toContain('20');
   });
 
   it('policyValueText', () => {
-    expect(policyValueText({ code: 'x', category: 'task', kind: 'boolean' }, true, t)).toBe('開');
-    expect(policyValueText({ code: 'x', category: 'task', kind: 'boolean' }, false, t)).toBe('關');
-    expect(policyValueText({ code: 'x', category: 'task', kind: 'roleSet', options: [] }, [], t)).toBe('（無）');
-    expect(policyValueText({ code: 'x', category: 'task', kind: 'integer', unit: 'bytes' }, 10485760, t)).toContain('10.0 MB');
-    expect(policyValueText({ code: 'x', category: 'task', kind: 'integer' }, 20, t)).toBe('20');
-    expect(policyValueText({ code: 'ops.backupHour', category: 'ops', kind: 'integer', unit: 'hourOfDay' }, 2, t)).toBe('2 (02:00 開始)');
-    expect(policyValueText({ code: 'x', category: 'task', kind: 'codeList' }, ['pdf', 'png'], t)).toBe('pdf、png');
+    expect(policyValueText({ code: 'x', category: 'task', kind: 'boolean' }, true, t, 'zh-TW')).toBe('開');
+    expect(policyValueText({ code: 'x', category: 'task', kind: 'boolean' }, false, t, 'zh-TW')).toBe('關');
+    expect(policyValueText({ code: 'x', category: 'task', kind: 'roleSet', options: [] }, [], t, 'zh-TW')).toBe('（無）');
+    expect(policyValueText({ code: 'x', category: 'task', kind: 'integer', unit: 'bytes' }, 10485760, t, 'zh-TW')).toContain('10 MB');
+    expect(policyValueText({ code: 'x', category: 'task', kind: 'integer' }, 20, t, 'zh-TW')).toBe('20');
+    expect(policyValueText({ code: 'ops.backupHour', category: 'ops', kind: 'integer', unit: 'hourOfDay' }, 2, t, 'zh-TW')).toBe('2 (02:00 開始)');
+    expect(policyValueText({ code: 'x', category: 'task', kind: 'codeList' }, ['pdf', 'png'], t, 'zh-TW')).toBe('pdf、png');
     // 多選代碼（mcp.highRiskTools）：工具名稱是協定代碼，照原文顯示；空清單顯示（無）
-    expect(policyValueText({ code: 'x', category: 'mcp', kind: 'codeSet', options: ['delete_record', 'approve'] }, ['delete_record', 'approve'], t))
+    expect(policyValueText({ code: 'x', category: 'mcp', kind: 'codeSet', options: ['delete_record', 'approve'] }, ['delete_record', 'approve'], t, 'zh-TW'))
       .toBe('delete_record、approve');
-    expect(policyValueText({ code: 'x', category: 'mcp', kind: 'codeSet', options: [] }, [], t)).toBe('（無）');
+    expect(policyValueText({ code: 'x', category: 'mcp', kind: 'codeSet', options: [] }, [], t, 'zh-TW')).toBe('（無）');
   });
 
   it('groupByCategory 保持順序', () => {
@@ -61,8 +61,8 @@ describe('policy-types', () => {
 describe('語系類政策顯示各語言自稱（不走 policies.choices 翻譯）', () => {
   const meta = (code: string, kind: 'choice' | 'roleSet') => ({ code, category: 'locale', kind, options: ['zh-TW', 'en-US', 'th', 'vi'] });
   it('choice 與 roleSet 的現值', () => {
-    expect(policyValueText(meta('locale.default', 'choice'), 'en-US', t)).toBe('English');
-    expect(policyValueText(meta('locale.enabled', 'roleSet'), ['zh-TW', 'th'], t)).toBe('繁體中文、ไทย');
+    expect(policyValueText(meta('locale.default', 'choice'), 'en-US', t, 'zh-TW')).toBe('English');
+    expect(policyValueText(meta('locale.enabled', 'roleSet'), ['zh-TW', 'th'], t, 'zh-TW')).toBe('繁體中文、ไทย');
   });
   it('新裝的語系：選項含 ja 仍是語系類，標籤是 API 給的自稱', () => {
     setLocaleInfos([...BUILTIN_LOCALES, { code: 'ja', nativeName: '日本語', quasarLang: 'ja', fallbackCode: 'en-US', uiHash: '' }]);
@@ -72,6 +72,6 @@ describe('語系類政策顯示各語言自稱（不走 policies.choices 翻譯�
     setLocaleInfos(BUILTIN_LOCALES);
   });
   it('calendar.weekStart 這種非語系的 locale 類 choice 仍走翻譯', () => {
-    expect(policyValueText({ code: 'calendar.weekStart', category: 'locale', kind: 'choice', options: ['monday', 'sunday'] }, 'monday', t)).toBe(t('policies.choices.monday'));
+    expect(policyValueText({ code: 'calendar.weekStart', category: 'locale', kind: 'choice', options: ['monday', 'sunday'] }, 'monday', t, 'zh-TW')).toBe(t('policies.choices.monday'));
   });
 });

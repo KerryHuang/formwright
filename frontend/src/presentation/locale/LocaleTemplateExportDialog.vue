@@ -3,6 +3,7 @@ import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useDesignScopes } from 'src/application/dynamic/queries/locale-packs-queries';
+import { formatMegabytes } from 'src/domain/format-bytes';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { LocaleAdminEntry, LocaleTemplateOptions, LocaleTemplateScope } from 'src/domain/dynamic/locale-pack-types';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
@@ -81,8 +82,6 @@ const formatChoices = computed(() => [
 ]);
 const canDownload = computed(() => (scopeUi.value || scopeServer.value || wantDesign.value) && targetCode.value !== '' && !busy.value);
 
-/** 以 MB 顯示，最多兩位小數（上限很小時一位小數會四捨五入成 0）。 */
-const mb = (bytes: number) => String(Math.round((bytes / 1048576) * 100) / 100);
 
 async function doDownload() {
   const options: LocaleTemplateOptions = {
@@ -108,7 +107,7 @@ async function doDownload() {
     if (gen !== generation) return;
     saveBlob(blob, fileName);
     if (blob.size > props.packMaxBytes) {
-      tooLarge.value = { size: mb(blob.size), max: mb(props.packMaxBytes) };
+      tooLarge.value = { size: formatMegabytes(blob.size, locale.value), max: formatMegabytes(props.packMaxBytes, locale.value) };
       return;
     }
     $q.notify({ type: 'positive', message: t('localePacks.export.done', { file: fileName }) });

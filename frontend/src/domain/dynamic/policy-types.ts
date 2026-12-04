@@ -1,4 +1,5 @@
 import type { LocaleInfo } from 'src/i18n/locale-settings';
+import { formatBytes } from '../format-bytes';
 import { localeSource } from './locale-source';
 
 export type PolicyKind = 'integer' | 'boolean' | 'choice' | 'roleSet' | 'codeList' | 'recipients' | 'utcOffset' | 'codeSet';
@@ -52,12 +53,6 @@ export function samePolicyValue(a?: PolicyValue, b?: PolicyValue): boolean {
   return a === b;
 }
 
-function formatBytes(n: number): string {
-  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${n} B`;
-}
-
 /** 收件人項目（admins、group:<id>、user:<userId>）→ 顯示名稱；對不到的項目由呼叫端以 missing 顯示。 */
 export type RecipientNames = ReadonlyMap<string, string>;
 
@@ -73,7 +68,7 @@ export const isLocalePolicy = (meta: PolicyMeta): boolean =>
 export const choiceLabel = (meta: PolicyMeta, o: string, t: Translate): string =>
   isLocalePolicy(meta) ? localeSource().nativeName(o) : t(`policies.choices.${o}`);
 
-export function policyValueText(meta: PolicyMeta, v: PolicyValue, t: Translate, names?: RecipientNames | undefined): string {
+export function policyValueText(meta: PolicyMeta, v: PolicyValue, t: Translate, locale: string, names?: RecipientNames | undefined): string {
   // 清單分隔符取自呼叫端語系的 common.listSeparator
   const joinList = (items: string[]) => items.join(t('common.listSeparator'));
   switch (meta.kind) {
@@ -93,7 +88,7 @@ export function policyValueText(meta: PolicyMeta, v: PolicyValue, t: Translate, 
       : joinList((v as string[]).map((i) => (meta.dynamicRecipients?.includes(i) ? t(dynamicRecipientKey(i))
         : names ? names.get(i) ?? t('policies.recipients.missing') : i)));
     default:
-      if (meta.unit === 'bytes') return `${v} (${t('policies.bytesHint', { size: formatBytes(Number(v)) })})`;
+      if (meta.unit === 'bytes') return `${v} (${t('policies.bytesHint', { size: formatBytes(Number(v), locale) })})`;
       // 一天中的整點（備份時段）：2 → 「2（02:00 開始）」
       if (meta.unit === 'hourOfDay') return `${v} (${t('policies.hourOfDayHint', { time: `${String(Number(v)).padStart(2, '0')}:00` })})`;
       return String(v);

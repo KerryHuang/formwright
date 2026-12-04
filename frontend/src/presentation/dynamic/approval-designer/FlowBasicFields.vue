@@ -75,7 +75,7 @@ const inheritText = computed(() => {
   const p = fallbackPolicy.value;
   const v = p?.effective;
   if (!p || !Array.isArray(v) || !v.length) return t('approval.designer.basic.fallbackInheritNone');
-  return t('approval.designer.basic.fallbackInherit', { names: policyValueText(p, v, t, recipients.names.value) });
+  return t('approval.designer.basic.fallbackInherit', { names: policyValueText(p, v, t, locale.value, recipients.names.value) });
 });
 </script>
 
