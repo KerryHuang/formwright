@@ -24,12 +24,13 @@ public class RecordsController(IMediator mediator) : ControllerBase
 
     public record PreviewRowBody(
         Dictionary<string, JsonElement?>? Values, Dictionary<string, JsonElement?>? Previous = null,
-        Dictionary<string, JsonElement?>? HeaderValues = null, long? RecordId = null);
+        Dictionary<string, JsonElement?>? HeaderValues = null, long? RecordId = null,
+        HashSet<string>? ManualKeys = null);
 
     /// <summary>試算一列的系統帶值（key 可以是明細模組），不寫入。</summary>
     [HttpPost("modules/{key}/rows/preview")]
     public async Task<IActionResult> PreviewRow(string key, [FromBody] PreviewRowBody body) =>
-        (await mediator.Send(new PreviewRowRequest(key, body.Values ?? [], body.Previous, body.HeaderValues, body.RecordId))).ToActionResult(this);
+        (await mediator.Send(new PreviewRowRequest(key, body.Values ?? [], body.Previous, body.HeaderValues, body.RecordId, body.ManualKeys))).ToActionResult(this);
 
     [HttpGet("modules/{key}/records/paged")]
     public async Task<IActionResult> Paged(

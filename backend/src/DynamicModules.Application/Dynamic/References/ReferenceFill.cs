@@ -20,7 +20,8 @@ public class ReferenceFill(IModuleRepository modules, IRecordRepository records,
     /// <param name="validRefKeys">ReferenceValidator 的結果：有變動且使用者可讀的參照鍵。</param>
     public async Task<IReadOnlySet<string>> ApplyAsync(
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
-        IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, Func<Field, bool> userCanWrite, CancellationToken ct)
+        IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, Func<Field, bool> userCanWrite, CancellationToken ct,
+        IReadOnlySet<string>? manual = null)
     {
         var systemKeys = new HashSet<string>();
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
@@ -78,7 +79,7 @@ public class ReferenceFill(IModuleRepository modules, IRecordRepository records,
                     {
                         input.TryGetValue(toKey, out var typed);
                         JsonElement? old = null;
-                        var untouched = IsEmpty(typed) || (previous is not null && previous.TryGetValue(toKey, out old) && Same(typed, old));
+                        var untouched = manual?.Contains(toKey) != true && (IsEmpty(typed) || (previous is not null && previous.TryGetValue(toKey, out old) && Same(typed, old)));
                         if (!untouched) continue;
                         input[toKey] = value;
                         systemKeys.Add(toKey);

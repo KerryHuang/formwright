@@ -68,7 +68,14 @@ export function buildDetailPayload(rows: DetailRowState[]): { items: DetailRowPa
     else if (r.deleted) item = { id: r.id, rowVersion: r.rowVersion!, _delete: true };
     else {
       const changed = changedKeys(r).filter(manual);
-      if (changed.length) item = { id: r.id, rowVersion: r.rowVersion!, values: Object.fromEntries(changed.map((k) => [k, r.values[k] ?? null])) };
+      if (changed.length) {
+        // 手改回原值（例：換成打之後把單價打回原本的箱價）也要送，否則伺服器照單位重算
+        const reverted = (r.touched ?? []).filter((k) => !changed.includes(k) && manual(k) && (r.values[k] ?? '') !== '' && same(r.values[k], r.original?.[k]));
+        item = {
+          id: r.id, rowVersion: r.rowVersion!, values: Object.fromEntries([...new Set([...changed, ...reverted])].map((k) => [k, r.values[k] ?? null])),
+          ...(reverted.length && { manualKeys: [...new Set(reverted)] }),
+        };
+      }
     }
     if (item) {
       items.push(item);

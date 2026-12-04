@@ -1,4 +1,5 @@
 import { onScopeDispose, ref, type Ref } from 'vue';
+import { isAutoValue } from 'src/domain/dynamic/default-chain';
 import type { RowPreview, RowPreviewBody } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import { buildDetailPayload, type DetailRowState } from './detail-rows';
@@ -8,12 +9,12 @@ const DEBOUNCE_MS = 300;
 /** 試算請求：values 和存檔送的一樣（新列全部手動值、已存的列只有改過的），自動帶入的值交伺服器重算。 */
 export function previewBody(row: DetailRowState, headerValues: Record<string, unknown>): RowPreviewBody {
   const item = buildDetailPayload([{ ...row, deleted: false }]).items[0];
-  return { values: item && 'values' in item ? item.values! : {}, previous: row.original ?? null, headerValues, recordId: row.id ?? null };
+  return { values: item && 'values' in item ? item.values! : {}, ...(item?.manualKeys && { manualKeys: item.manualKeys }), previous: row.original ?? null, headerValues, recordId: row.id ?? null };
 }
 
-/** 套用試算結果：使用者沒動過的格子才寫入，並登記成自動值（存檔不送、交後端重算）。 */
+/** 套用試算結果：使用者沒手改的格子才寫入，並登記成自動值（存檔不送、交後端重算）。 */
 export function applyPreview(row: DetailRowState, result: RowPreview): DetailRowState {
-  const patch = Object.fromEntries(Object.entries(result.patch).filter(([key]) => !row.touched?.includes(key)));
+  const patch = Object.fromEntries(Object.entries(result.patch).filter(([key]) => !row.touched?.includes(key) || isAutoValue(key, row.values, row.chained)));
   if (!Object.keys(patch).length) return row;
   return {
     ...row, values: { ...row.values, ...patch }, chained: { ...row.chained, ...patch },

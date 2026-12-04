@@ -253,19 +253,19 @@ public class DetailWriter(
             new HashSet<string>([parentKey, .. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]));
         validRefKeys = RecordValueProcessor.Without(validRefKeys, dropped);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(set.Child, input, previous, validRefKeys,
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, row.ManualKeys));
         var refFilled = systemKeys.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(set.Child, input, previous, validRefKeys, chainHeader, changedParentRefs ?? new HashSet<long>(),
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, chainDefaults));
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, chainDefaults, row.ManualKeys));
         systemKeys.UnionWith(picked.SystemKeys);
         if (row.SystemKeys is not null) systemKeys.UnionWith(row.SystemKeys);
         systemKeys.UnionWith(await lookupFill.ApplyAsync(set.Child, input, previous, chainHeader, record?.Id,
             new HashSet<string>([.. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]),
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, row.ManualKeys));
         systemKeys.UnionWith(await perUnit.ApplyAsync(set.Child, input, previous, chainHeader, record?.Id, refFilled, chainDefaults,
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct,
-            new HashSet<string>([.. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys])));
+            new HashSet<string>([.. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]), row.ManualKeys));
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
         var scaleOverrides = await scales.FormulaOverridesAsync(set.Child, merged, scaleHeader, ct);

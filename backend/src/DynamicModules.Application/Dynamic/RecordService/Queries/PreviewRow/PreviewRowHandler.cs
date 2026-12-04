@@ -44,12 +44,12 @@ public class PreviewRowHandler(
         RecordValueProcessor.DropUnwritable(module, input, perms, writable, new HashSet<string>(parentKey is null ? [] : [detailKey!]));
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct);
 
-        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct));
+        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, request.ManualKeys));
         var refFilled = system.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
-        system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults));
-        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, new HashSet<string>(), writable, ct));
-        system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct));
+        system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults, request.ManualKeys));
+        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, new HashSet<string>(), writable, ct, request.ManualKeys));
+        system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct, manual: request.ManualKeys));
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;

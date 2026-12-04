@@ -23,7 +23,7 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlyDictionary<string, JsonElement?>? parentValues,
         IReadOnlySet<long> changedParentRefIds, Func<Field, bool> userCanWrite, CancellationToken ct,
-        Dictionary<string, JsonElement?>? defaults = null)
+        Dictionary<string, JsonElement?>? defaults = null, IReadOnlySet<string>? manual = null)
     {
         var systemKeys = new HashSet<string>();
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
@@ -37,7 +37,7 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
                     : l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId));
             // 使用者在同一個請求手改了本欄位：不覆蓋（ReferenceFill 的 untouched 判斷）
             skip |= userCanWrite(field) && input.TryGetValue(field.Key, out var typed) && !DefaultChain.IsEmpty(typed)
-                && (previous is null || !Same(typed, previous.GetValueOrDefault(field.Key)));
+                && (previous is null || manual?.Contains(field.Key) == true || !Same(typed, previous.GetValueOrDefault(field.Key)));
             var report = wanted?.Contains(field.Id) == true;
             if (skip && !report) continue;
 

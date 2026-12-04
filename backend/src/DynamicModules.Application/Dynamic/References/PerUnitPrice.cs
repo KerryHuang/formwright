@@ -18,13 +18,15 @@ public class PerUnitPrice(LookupReader reader)
     public static IReadOnlySet<long> Selectors(Module module) =>
         Prices(module).Select(p => p.Ratio.Config.Lookup!.Baseline!.OnFieldId!.Value).ToHashSet();
 
+    /// <param name="manual">畫面上使用者手改過的欄位鍵：值就算和保存值相同也算手改。</param>
     /// <param name="filledThisRequest">這次由參照帶值寫入的欄位鍵。</param>
     /// <param name="keepAsIs">系統照原值寫入（轉換、事件、挑選鏡像）的欄位鍵。</param>
     /// <param name="chainDefaults">帶值鏈這次替選擇欄位求出的預設值（欄位已有輸入也算）。</param>
     public async Task<IReadOnlySet<string>> ApplyAsync(
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, IReadOnlySet<string> filledThisRequest,
-        IReadOnlyDictionary<string, JsonElement?> chainDefaults, Func<Field, bool> userCanWrite, CancellationToken ct, IReadOnlySet<string>? keepAsIs = null)
+        IReadOnlyDictionary<string, JsonElement?> chainDefaults, Func<Field, bool> userCanWrite, CancellationToken ct, IReadOnlySet<string>? keepAsIs = null,
+        IReadOnlySet<string>? manual = null)
     {
         var written = new HashSet<string>();
         foreach (var (price, ratio) in Prices(module))
@@ -38,7 +40,7 @@ public class PerUnitPrice(LookupReader reader)
             var filled = filledThisRequest.Contains(price.Key);
             // 使用者同一個請求手改了價格：不動
             if (!filled && userCanWrite(price) && LookupMatch.KeyOf(input.GetValueOrDefault(price.Key)) is { } typed
-                && typed != LookupMatch.KeyOf(previous?.GetValueOrDefault(price.Key)))
+                && (manual?.Contains(price.Key) == true || typed != LookupMatch.KeyOf(previous?.GetValueOrDefault(price.Key))))
                 continue;
             if (Number(row.GetValueOrDefault(ratio.Key)) is not { } newRatio) continue;
 

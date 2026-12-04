@@ -77,6 +77,38 @@ public class PerUnitPriceTests : PartnerEventTestKit
         (await PriceAsync()).Should().Be(20);
     }
 
+    /// <summary>手改回原本的單價（值和保存值相同）要靠 manualKeys 表達，換單位時不換算（B2）。</summary>
+    [Fact]
+    public async Task ManualPriceEqualToStored_WithManualKeys_Kept()
+    {
+        await SetupAsync();
+        var id = await NewDocAsync(new() { ["thing"] = _x });
+        var record = await RecordAsync(id);
+        var row = record.GetProperty("details").GetProperty(L.Line)[0];
+        var price = await KeyAsync(L.Line, "price");
+        var values = await ValuesAsync(L.Line, new() { ["measure"] = _a, ["price"] = 480 });
+
+        var preview = await Admin.PostAsJsonAsync($"{Base}/modules/{L.Line}/rows/preview", new
+        {
+            values, previous = row.GetProperty("values"), headerValues = new Dictionary<string, object>(),
+            recordId = row.GetProperty("id").GetInt64(), manualKeys = new[] { price }
+        });
+        (await JsonOf(preview)).GetProperty("patch").TryGetProperty(price, out _).Should().BeFalse();
+
+        var res = await Admin.PutAsJsonAsync($"{Base}/records/{id}", new
+        {
+            values = new Dictionary<string, object?>(),
+            rowVersion = record.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object>
+            {
+                [L.Line] = new[] { new { id = row.GetProperty("id").GetInt64(), rowVersion = row.GetProperty("rowVersion").GetString(),
+                    values, manualKeys = new[] { price } } }
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        (await PriceAsync()).Should().Be(480);
+    }
+
     [Fact]
     public async Task ChangeMeasureAndPriceSameRequest_KeepsTyped()
     {

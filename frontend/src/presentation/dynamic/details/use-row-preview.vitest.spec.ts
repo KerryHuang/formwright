@@ -56,6 +56,24 @@ describe('use-row-preview', () => {
     expect(buildDetailPayload([applyPreview(bottle, answer({ f_2: 20 }))]).items[0]).toMatchObject({ values: { f_1: 12 } });
   });
 
+  it('manualPriceBackToStored_SentWithManualKeys', () => {
+    // 箱 480 → 打（預覽 240）→ 手改回 480 → 瓶：存檔要送 480 並標成手改
+    const back = pick(applyPreview(pick(saved(), 'f_1', 11), answer({ f_2: 240 })), 'f_2', 480);
+    const bottle = pick(back, 'f_1', 12);
+    expect(previewBody(bottle, {})).toMatchObject({ values: { f_1: 12, f_2: 480 }, manualKeys: ['f_2'] });
+    expect(buildDetailPayload([bottle]).items[0]).toMatchObject({ values: { f_1: 12, f_2: 480 }, manualKeys: ['f_2'] });
+  });
+
+  it('onlyRevertedCells_RowNotSent', () => {
+    expect(buildDetailPayload([pick(pick(saved(), 'f_2', 1), 'f_2', 480)]).items).toEqual([]);
+  });
+
+  it('patch_OverwritesTouchedCellThatBecameAutomatic', () => {
+    // 手改過單價之後換品項，帶值又把它填成自動值：試算結果要蓋得上去
+    const filled = { ...pick(saved(), 'f_2', 250), chained: { f_2: 250 } };
+    expect(applyPreview(filled, answer({ f_2: 20 })).values.f_2).toBe(20);
+  });
+
   it('manualPriceMidway_KeptAndSent', () => {
     const manual = pick(applyPreview(pick(saved(), 'f_1', 11), answer({ f_2: 240 })), 'f_2', 250);
     const bottle = pick(manual, 'f_1', 12);

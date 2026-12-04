@@ -20,4 +20,5 @@ public record UpdateRecordRequest(
 /// <param name="SystemKeys">值由系統填入（單據轉換）的欄位鍵，不受唯讀限制。只供內部使用：JsonIgnore，用戶端送的不會被採用。</param>
 public record DetailRowInput(
     long? Id, Dictionary<string, JsonElement?>? Values, string? RowVersion, [property: JsonPropertyName("_delete")] bool Delete = false,
-    [property: JsonIgnore] IReadOnlySet<string>? SystemKeys = null);
+    [property: JsonIgnore] IReadOnlySet<string>? SystemKeys = null,
+    HashSet<string>? ManualKeys = null);

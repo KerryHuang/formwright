@@ -313,6 +313,7 @@ export interface RowPreviewBody {
   previous: Record<string, unknown> | null;
   headerValues: Record<string, unknown>;
   recordId: number | null;
+  manualKeys?: string[];
 }
 export interface RowPreview {
   patch: Record<string, unknown>;
@@ -367,6 +368,8 @@ export interface DetailRowPayload {
   values?: Record<string, unknown>;
   rowVersion?: string;
   _delete?: true;
+  /** 使用者手改過、值卻和保存值相同的欄位：伺服器照手改處理，不重算。 */
+  manualKeys?: string[];
 }
 
 export interface RollupSource {
