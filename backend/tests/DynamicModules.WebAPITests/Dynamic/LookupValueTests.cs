@@ -32,6 +32,19 @@ public class LookupValueTests : PartnerEventTestKit
         });
     }
 
+    [Fact]
+    public async Task MasterAlreadyOpen_AppWithLookups_Opens()
+    {
+        // 主檔先開著時，對帳用的是資料庫裡主檔的樣子：參照目標要帶著，查表與兩層位數來源才對得上
+        await ImportOkAsync(L.Master());
+        await ImportOkAsync(L.DocApp());
+        await OpenAsync(L.DocId);
+        await CloseAsync(L.DocId);
+        var deleted = await DeleteAppAsync(L.DocId);
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        await OpenAsync(L.DocId);
+    }
+
     private Task<long> DocAsync(params long[] measures) => CreateAsync(L.Doc, new() { ["no"] = "D1" }, new()
     {
         [L.Line] = [.. measures.Select(m => new Dictionary<string, object?> { ["thing"] = _thing, ["measure"] = m, ["qty"] = 2 })]

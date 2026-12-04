@@ -49,22 +49,25 @@ public sealed class MasterSymbols(IAppRepository apps, IModuleRepository modules
         var bindings = await apps.GetBindingsAsync(master.Id, ct);
         var optionCode = bindings.Options.Where(x => !x.Key.Contains('/')).ToDictionary(x => x.Value, x => x.Key[(x.Key.IndexOf('.') + 1)..]);
         var result = new List<TemplateModule>();
+        var members = new List<(string Code, Module Module)>();
         foreach (var member in master.Modules)
+            if (await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct) is { } loaded)
+                members.Add((member.Code, loaded));
+        var codeByKey = members.ToDictionary(m => m.Module.Key, m => m.Code);
+        foreach (var (code, module) in members)
         {
-            var module = await modules.GetByIdAsync(member.ModuleId, includeChildren: true, ct);
-            if (module is null) continue;
             var byId = module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
             var fields = bindings.Fields
-                .Where(x => !x.Key.Contains('/') && x.Key.StartsWith(member.Code + ".", StringComparison.Ordinal) && byId.ContainsKey(x.Value))
+                .Where(x => !x.Key.Contains('/') && x.Key.StartsWith(code + ".", StringComparison.Ordinal) && byId.ContainsKey(x.Value))
                 .Select(x =>
                 {
                     var f = byId[x.Value];
                     var opts = f.Options.Where(o => optionCode.ContainsKey(o.Id))
                         .Select(o => new TemplateOption(optionCode[o.Id], o.LabelI18n, o.Color)).ToList();
-                    return new TemplateField(x.Key[(member.Code.Length + 1)..], f.Type, f.LabelI18n, EmptyConfig, opts);
+                    return new TemplateField(x.Key[(code.Length + 1)..], f.Type, f.LabelI18n, ReferenceOnly(f, codeByKey), opts);
                 }).ToList();
-            var declared = package?.Modules.FirstOrDefault(m => m.Code == member.Code);
-            result.Add(new TemplateModule(member.Code, module.Key, module.NameI18n, module.Icon, module.SectionText(), module.Kind, null,
+            var declared = package?.Modules.FirstOrDefault(m => m.Code == code);
+            result.Add(new TemplateModule(code, module.Key, module.NameI18n, module.Icon, module.SectionText(), module.Kind, null,
                 declared?.TitleField, [new TemplateBlock("main", new I18nText(), false, fields)], [], [], [],
                 Extensible: declared?.Extensible ?? true));
         }
@@ -74,6 +77,12 @@ public sealed class MasterSymbols(IAppRepository apps, IModuleRepository modules
         return new AppPackageData(AppPackageData.FormatName, AppPackageData.CurrentFormatVersion, manifest, [], result,
             null, null, null, null, null, null, null, null);
     }
+
+    /// <summary>查表與兩層位數來源要靠參照目標對型別（格式 19），所以指向本主檔模組的參照帶著目標；其餘設定不帶。</summary>
+    private static JsonElement ReferenceOnly(Field field, IReadOnlyDictionary<string, string> codeByKey) =>
+        field.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } target && codeByKey.TryGetValue(target.Key, out var code)
+            ? JsonSerializer.SerializeToElement(new { refTarget = new { kind = ReferenceTarget.ModuleKind, key = code } })
+            : EmptyConfig;
 
     private static readonly JsonElement EmptyConfig = JsonDocument.Parse("{}").RootElement.Clone();
 }
