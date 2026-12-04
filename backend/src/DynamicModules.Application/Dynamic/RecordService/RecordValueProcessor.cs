@@ -201,6 +201,17 @@ public static class RecordValueProcessor
         return dropped;
     }
 
+    /// <summary>
+    /// 請求的 manualKeys 只是呼叫端的宣稱：欄位使用者可寫、而且清理後（<see cref="DropUnwritable"/>）的 input 真的帶著手填值才採認，
+    /// 否則不可寫欄位列進清單就能擋掉系統帶值。存檔與列試算共用。
+    /// </summary>
+    public static IReadOnlySet<string> ManualKeysOf(
+        Module module, IReadOnlyDictionary<string, JsonElement?> input, Func<Field, bool> writable, IReadOnlySet<string>? claimed) =>
+        module.Blocks.SelectMany(b => b.Fields)
+            .Where(f => f.Status == FieldStatus.Active && claimed?.Contains(f.Key) == true && writable(f)
+                && input.TryGetValue(f.Key, out var value) && !IsEmpty(value))
+            .Select(f => f.Key).ToHashSet();
+
     public static Dictionary<long, IReadOnlySet<string>> Without(
         IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlySet<long> dropped) =>
         validRefKeys.Where(kv => !dropped.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);

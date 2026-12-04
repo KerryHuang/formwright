@@ -104,11 +104,51 @@ public class UnitAccessGuardTests : PartnerEventTestKit
         preview.StatusCode.Should().Be(HttpStatusCode.OK, previewBody);
         var factorKey = await KeyAsync(L.Line, "factor");
         var values = JsonDocument.Parse(previewBody).RootElement.GetProperty("patch");
-        if (values.TryGetProperty(factorKey, out var factor) && factor.ValueKind == JsonValueKind.Number)
-            factor.GetDecimal().Should().Be(1, previewBody);
+        values.TryGetProperty(factorKey, out var factor).Should().BeTrue(previewBody);
+        factor.ValueKind.Should().Be(JsonValueKind.Number, previewBody);
+        factor.GetDecimal().Should().Be(1, previewBody);
         await NewDocAsync(Sales, new() { ["thing"] = _x, ["measure"] = _b, ["qty"] = 1 });
         // 唯讀欄位的偽造值（乙、換算 24）不得影響換算率
         decimal.Parse(await LineNumberAsync("factor")).Should().Be(1);
+    }
+
+    /// <summary>不可寫的單價列進 manualKeys（又沒送值）不能擋掉換品項時的帶價（N1）。</summary>
+    [Fact]
+    public async Task N1_ForgedManualKeys_OnReadOnlyPrice_StillFilled()
+    {
+        await SetupAsync();
+        var y = await CreateAsync(L.Thing, new() { ["name"] = "Y", ["baseMeasure"] = _a, ["price"] = 20 });
+        var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _a, ["qty"] = 1 });
+        Grant(L.Doc, L.Line, L.Thing, L.ThingAlt, L.Measure);
+        await ReadOnlyForSalesAsync(L.Line, "price");
+        var record = await RecordAsync(id);
+        var row = record.GetProperty("details").GetProperty(L.Line)[0];
+        var price = await KeyAsync(L.Line, "price");
+        var values = await ValuesAsync(L.Line, new() { ["thing"] = y });
+
+        var preview = await Sales.PostAsJsonAsync($"{Base}/modules/{L.Line}/rows/preview", new
+        {
+            values, previous = row.GetProperty("values"), headerValues = new Dictionary<string, object>(),
+            recordId = row.GetProperty("id").GetInt64(), manualKeys = new[] { price }
+        });
+        var previewBody = await preview.Content.ReadAsStringAsync();
+        preview.StatusCode.Should().Be(HttpStatusCode.OK, previewBody);
+        var patch = JsonDocument.Parse(previewBody).RootElement.GetProperty("patch");
+        patch.TryGetProperty(price, out var shown).Should().BeTrue(previewBody);
+        shown.GetDecimal().Should().Be(20, previewBody);
+
+        var res = await Sales.PutAsJsonAsync($"{Base}/records/{id}", new
+        {
+            values = new Dictionary<string, object?>(),
+            rowVersion = record.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object>
+            {
+                [L.Line] = new[] { new { id = row.GetProperty("id").GetInt64(), rowVersion = row.GetProperty("rowVersion").GetString(),
+                    values, manualKeys = new[] { price } } }
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        decimal.Parse(await LineNumberAsync("price")).Should().Be(20);
     }
 
     [Fact]

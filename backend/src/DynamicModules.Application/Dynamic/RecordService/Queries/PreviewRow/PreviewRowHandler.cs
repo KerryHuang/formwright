@@ -43,13 +43,14 @@ public class PreviewRowHandler(
         var writable = RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, time.Today);
         RecordValueProcessor.DropUnwritable(module, input, perms, writable, new HashSet<string>(parentKey is null ? [] : [detailKey!]));
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct);
+        var manualKeys = RecordValueProcessor.ManualKeysOf(module, input, writable, request.ManualKeys);
 
-        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, request.ManualKeys));
+        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, manualKeys));
         var refFilled = system.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
-        system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults, request.ManualKeys));
-        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, new HashSet<string>(), writable, ct, request.ManualKeys));
-        system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct, manual: request.ManualKeys));
+        system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults, manualKeys));
+        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, new HashSet<string>(), writable, ct, manualKeys));
+        system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct, manual: manualKeys));
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
