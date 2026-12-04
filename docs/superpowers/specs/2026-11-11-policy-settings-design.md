@@ -284,6 +284,7 @@
 - 全系統政策快照（`CachedSystemPolicy`）的存活時間 60 秒、讀取失敗後的重試間隔 10 秒、讀資料庫逾時 2 秒；與 O1 的維運政策快取是同一份（O1 判斷 B2），p3a 擴成一次讀齊全部全系統政策。
 - 報表日期區間 N 的格式上限 3650（`ReportDateRange.MaxN`，任務看板的到期日區間共用）與 Domain `ConditionParser.MaxDays` 3650；A24 的查詢天數只能在這之下調低。報表條件的清單項目 50、文字 440（`ReportRules`），儀表板格子 12 欄、卡片高度 40、卡片標題 100 字（`DashboardRules`）。
 - 帳號格式、名稱長度（B20）。
+- 前端的上限一律從 `GET /me` 的 limits 取（#234），以下例外留前端常數（使用者 2026-12-04 確認）：語系代碼最長 35（`LocaleCode.MaxLength`）、語系退回鏈上層最多 3 層（`LocaleChain.MaxParentDepth`）——登入前解析語系就要用，等不到 `/me`，值與後端同一份常數對齊；驗證碼 6 位（TOTP 格式）；畫面尺寸與縮放常數（如 `MAX_ZOOM`、`MANUAL_LABEL_MAX_PX`、`GRAPH_MAX_HEIGHT_RATIO`），不是業務上限。
 - 提及候選 20 人、`@{id}` 語法（B23）。
 - 圖表種類、時間桶、聚合函式（B24）：這些是平台功能清單，不是政策。
 - 各政策的技術上下限（§3.3），只寫在 `PolicyCatalog`。p1a 已登記：
