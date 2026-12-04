@@ -132,6 +132,22 @@ public sealed class InventoryScenario : IDemoScenario
             }
         }
 
+        // 棧板採購單（單位換算示範）：先收 1 棧板過帳（異動 1440 瓶），另 1 棧板停在草稿（轉單帶來的單位改不了）
+        if (plan.Records.GetValueOrDefault(PurchaseScenario.PalletPoModule, []) is [var palletPo])
+        {
+            var day = today.AddDays(-2);
+            DemoRecord ReceivePallet(DateTime at, string label)
+            {
+                plan.Refresh(palletPo, at, Keeper, $"{label}前重讀");
+                return plan.Convert("inv-receipt", at.AddMinutes(1), Keeper, label, ctx => new ConvertRecordRequest(palletPo.Id, "inv-po-to-receipt", null,
+                    ctx.Inventory!.Values("receipt", ("warehouse", warehouses[0].Id)),
+                    [new ConvertLineInput(palletPo.DetailRows[ctx.Purchase!.Ids.ModuleKeys["po-line"]][0].Id, 1)]));
+            }
+            var first = ReceivePallet(day.ToDateTime(new TimeOnly(10, 0)), "棧板採購單 第 1 棧板到貨");
+            plan.Update(first, day.ToDateTime(new TimeOnly(10, 5)), Keeper, "棧板採購單 到貨過帳", Status("receipt", "posted"));
+            ReceivePallet(day.ToDateTime(new TimeOnly(15, 0)), "棧板採購單 第 2 棧板到貨（草稿）");
+        }
+
         // ---- 出貨單：2 張不經訂單、手動建立（由訂單轉的在 ShipmentScenario），過帳後庫存減少；第 2 張過帳後被主管取消（沖回庫存）----
         var shipments = new (int DaysAgo, int Customer, (string Item, int Qty)[] Lines, bool Cancel)[]
         {

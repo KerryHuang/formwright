@@ -114,7 +114,12 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         var poQty = await fx.Key("pur-po-line", "數量");
         var poNo = await fx.Key("pur-po", "採購單號");
 
-        var draft = (await Docs("inv-receipt", "inv-receipt-line")).Where(r => r.Status == "草稿").Should().ContainSingle().Subject;
+        // 單位換算示範的棧板進貨草稿（s2g1）另由 UnitScenarioTests 驗
+        var item = await fx.Key("inv-receipt-line", "品項");
+        var itemNo = await fx.Key("master-item", "品號");
+        var water = (await fx.Records("master-item")).Single(i => DemoGeneratedFixture.Text(i, itemNo) == "BV-001").Id;
+        var draft = (await Docs("inv-receipt", "inv-receipt-line"))
+            .Where(r => r.Status == "草稿" && r.Lines.All(l => Number(l, item) != water)).Should().ContainSingle().Subject;
         var line = draft.Lines.Should().ContainSingle().Subject;
         var po = (await Docs("pur-po", "pur-po-line")).Single(p => p.Record.Id == Number(draft.Record, fromPo));
         po.Status.Should().Be("已確認");

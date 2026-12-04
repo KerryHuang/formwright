@@ -149,6 +149,35 @@ public sealed class OrderScenario : IDemoScenario
             plan.Update(order, completedAt, Manager, $"{label} 完成", SetStatus("completed"));
         }
         PlanAmendments(plan, orders, statuses);
+        PlanUnitOrder(plan, customers[1]);
+    }
+
+    /// <summary>刻意不混進 order：生產等劇本只讀那 40 張。</summary>
+    public const string UnitOrderModule = "sales-unit-order";
+    public const string UnitOrderRemark = "以箱、打下單（單位換算示範）";
+
+    /// <summary>
+    /// 單位換算走查用的草稿訂單（s2g1）：氣泡水一列用預設銷售單位「箱」、一列改「打」，單價都由品項依比例帶出。
+    /// 時間固定、不抽亂數；有備註，不算在上面那批訂單裡。
+    /// </summary>
+    private static void PlanUnitOrder(DemoPlan plan, DemoRecord customer)
+    {
+        var date = plan.Today.AddDays(-2);
+        plan.Create(UnitOrderModule, date.ToDateTime(new TimeOnly(14, 0)), "sales01", "單位換算示範訂單 建立", ctx =>
+        {
+            var water = MasterScenario.ItemByNo(plan, MasterScenario.WaterItemNo);
+            RecordService.Commands.UpdateRecord.DetailRowInput Line(string? unit, int qty)
+            {
+                var values = ctx.Sales!.Values("order-line", ("item", water.Id), ("qty", (decimal)qty));
+                if (unit is not null)
+                    values[ctx.Sales.Key("order-line.unit")] = System.Text.Json.JsonSerializer.SerializeToElement(MasterScenario.UnitOf(plan, unit).Id);
+                return new(null, values, null);
+            }
+            return new CreateRecordRequest(ctx.Sales!.Ids.ModuleKeys["order"],
+                ctx.Sales.Values("order", ("customer", customer.Id), ("orderDate", Iso(date)), ("dueDate", Iso(date.AddDays(14))),
+                    ("status", ctx.Sales.Opt("order", "draft")), ("owner", "sales01"), ("remark", UnitOrderRemark)),
+                Details: new() { [ctx.Sales.Ids.ModuleKeys["order-line"]] = [Line(null, 5), Line("打", 3)] });
+        });
     }
 
     /// <summary>

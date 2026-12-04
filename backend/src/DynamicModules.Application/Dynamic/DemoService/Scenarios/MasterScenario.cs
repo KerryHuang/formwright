@@ -363,8 +363,21 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
     {
         ["pcs"] = ("PC", null), ["個"] = ("EA", null), ["kg"] = ("KG", null), ["L"] = ("L", null), ["pack"] = ("PK", null), ["式"] = ("LOT", null),
         ["set"] = ("SET", "組"), ["組"] = ("SET", "組"), ["台"] = ("UNIT", "台"), ["具"] = ("SETS", "具"), ["年"] = ("YR", "年"),
-        ["條"] = ("STRIP", "條"), ["盒"] = ("CTN", "盒"), ["片"] = ("SHT", "片")
+        ["條"] = ("STRIP", "條"), ["盒"] = ("CTN", "盒"), ["片"] = ("SHT", "片"),
+        ["瓶"] = ("BTL", null), ["箱"] = ("BOX", null), ["打"] = ("DZ", null), ["棧板"] = ("PLT", "棧板")
     };
+
+    internal const string WaterItemNo = "BV-001", CleanerItemNo = "CL-001";
+
+    /// <summary>有換算單位的示範品項（s2g1）：庫存單位瓶；<c>Price</c>、<c>Cost</c> 以預設銷售、採購單位計。</summary>
+    private sealed record PackSpec(string No, string Name, int Price, int Cost, string[] Apps,
+        string? SalesUnit, string? PurchaseUnit, (string Unit, int Ratio)[] Conversions);
+
+    private static readonly PackSpec[] Packs =
+    [
+        new(WaterItemNo, "氣泡水 330ml", 480, 25920, SoldBought, "箱", "棧板", [("箱", 24), ("打", 12), ("棧板", 1440)]),
+        new(CleanerItemNo, "清潔劑 4L", 520, 90, Traded, null, null, [("箱", 4)])
+    ];
 
     /// <summary>單位記錄：出廠的接手、其餘建立。時間固定（不抽亂數，後面劇本的日期不受影響），早於第一個品項。</summary>
     private static Dictionary<string, DemoRecord> PlanUnits(DemoPlan plan, IReadOnlyCollection<string> apps)
@@ -372,6 +385,7 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
         var result = new Dictionary<string, DemoRecord>();
         // 銷售的訂單劇本另有手打品名的列，單位用 pcs、set、kg
         var texts = Items.Where(i => i.Apps.Any(apps.Contains)).Select(i => i.Unit);
+        texts = texts.Concat(Packs.Where(p => p.Apps.Any(apps.Contains)).SelectMany(p => p.Conversions.Select(c => c.Unit).Prepend("瓶")));
         if (apps.Contains(DemoCatalog.SalesAppId)) texts = texts.Concat(["pcs", "set", "kg"]);
         var specs = texts.Select(t => Units[t]).Distinct().ToList();
         if (specs.Count == 0) return result;
@@ -445,6 +459,42 @@ public sealed class MasterScenario(IReadOnlyCollection<string> openApps) : IDemo
             record.Facts["apps"] = active;
             record.Facts["itemType"] = type;
             record.Facts["category"] = spec.Category;
+        }
+        PlanPacks(plan, apps, units);
+    }
+
+    /// <summary>
+    /// 時間固定、不抽亂數；<c>apps</c> 事實留空，其他劇本照比例或亂數挑品項時挑不到它們（既有示範資料不變），要用的劇本照品號取。
+    /// </summary>
+    private static void PlanPacks(DemoPlan plan, IReadOnlyCollection<string> apps, Dictionary<string, DemoRecord> units)
+    {
+        const string lineSymbol = "item/item-uom";
+        var at = plan.Today.AddDays(ItemCreators.Min(c => c.FromDay) - 1).ToDateTime(new TimeOnly(9, 0));
+        foreach (var spec in Packs)
+        {
+            var active = spec.Apps.Where(apps.Contains).ToArray();
+            if (active.Length == 0) continue;
+            var creator = ItemCreators.First(c => active.Contains(c.App)).Creator;
+            long UnitId(string text) => units[Units[text].Code].Id;
+            var record = plan.Create(ItemModule, at, creator, $"品項 {spec.No} 建立", ctx =>
+            {
+                var m = ctx.Masters!;
+                var values = m.Values(ItemSymbol, ("no", spec.No), ("name", spec.Name), ("itemType", m.Opt(ItemSymbol, "goods")),
+                    ("category", m.Opt(ItemSymbol, "consumable")), ("supplyType", m.Opt(ItemSymbol, "buy")),
+                    ("stockUnit", UnitId("瓶")), ("price", (decimal)spec.Price), ("cost", (decimal)spec.Cost), ("active", true));
+                if (spec.SalesUnit is { } sales) values[m.Key($"{ItemSymbol}.salesUnit")] = System.Text.Json.JsonSerializer.SerializeToElement(UnitId(sales));
+                if (spec.PurchaseUnit is { } buy) values[m.Key($"{ItemSymbol}.purchaseUnit")] = System.Text.Json.JsonSerializer.SerializeToElement(UnitId(buy));
+                return new CreateRecordRequest(m.Ids.ModuleKeys[ItemSymbol], values, Details: new()
+                {
+                    [m.Ids.ModuleKeys[lineSymbol]] = spec.Conversions.Select(c => new RecordService.Commands.UpdateRecord.DetailRowInput(null,
+                        m.Values(lineSymbol, ("unit", UnitId(c.Unit)), ("ratio", (decimal)c.Ratio), ("active", true)), null)).ToList()
+                });
+            });
+            record.Facts["no"] = spec.No;
+            record.Facts["name"] = spec.Name;
+            record.Facts["apps"] = Array.Empty<string>();
+            record.Facts["itemType"] = "goods";
+            record.Facts["category"] = "consumable";
         }
     }
 

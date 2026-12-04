@@ -160,6 +160,30 @@ public sealed class PurchaseScenario : IDemoScenario
         }
         PlanGraph(plan, suppliers[0]); // 放最後：不改動上面 9 張的隨機時間
         if (amendPo is not null) PlanPoAmend(plan, amendPo);
+        PlanPalletPo(plan, suppliers[0]);
+    }
+
+    /// <summary>以棧板採購的單位換算示範單在 <see cref="DemoPlan.Records"/> 的鍵；庫存劇本把它分兩次轉進貨。</summary>
+    public const string PalletPoModule = "pur-pallet-po";
+
+    /// <summary>氣泡水 2 棧板（單位與單價由品項帶出），送簽後採購主管同意。時刻固定（5、4 天前），不動亂數序列。</summary>
+    private static void PlanPalletPo(DemoPlan plan, DemoRecord supplier)
+    {
+        var date = plan.Today.AddDays(-5);
+        var at = date.ToDateTime(new TimeOnly(9, 30));
+        const string label = "棧板採購單";
+        var po = plan.Create(PalletPoModule, at, Buyer, $"{label} 建立", ctx => new CreateRecordRequest(
+            ctx.Purchase!.Ids.ModuleKeys["po"],
+            ctx.Purchase.Values("po", ("supplier", supplier.Id), ("orderDate", Iso(date)), ("expectedDate", Iso(date.AddDays(3))),
+                ("status", ctx.Purchase.Opt("po", "draft")), ("remark", "以棧板採購（單位換算示範）")),
+            Details: new()
+            {
+                [ctx.Purchase.Ids.ModuleKeys["po-line"]] = [new RecordService.Commands.UpdateRecord.DetailRowInput(null,
+                    ctx.Purchase.Values("po-line", ("item", MasterScenario.ItemByNo(plan, MasterScenario.WaterItemNo).Id), ("qty", 2m)), null)]
+            }));
+        plan.Run(at.AddMinutes(5), Buyer, $"{label} 送簽", (ctx, ct) => DemoApprovalSteps.Submit(ctx, po,
+            ctx.Purchase!.Ids.OptionIds["po.confirmed"], "請核准採購", ct));
+        plan.Run(at.AddHours(2), Manager, $"{label} {Manager} 同意", (ctx, ct) => DemoApprovalSteps.Approve(ctx, po, "同意", ct));
     }
 
     /// <summary>變更走原簽核示範的採購單（第 5 張：已確認、主管核准過、沒有到貨）。</summary>
