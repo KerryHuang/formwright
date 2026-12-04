@@ -405,6 +405,30 @@ public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStag
     }
 
     [Fact]
+    public async Task Designer_LinesClearedWhileFulfillsKept_Rejected()   // #205：原本有 fulfills 的明細轉換，設計器改成只轉表頭等於清掉 fulfills，照 D-F3 擋
+    {
+        var c = await _rig.SetupAsync();
+        _rig.MarkTraceTotal(c);
+        var key = await _rig.DefineAsync(c);
+        _rig.MarkFulfills(c, key);
+
+        var res = await _rig.SaveHeaderOnlyAsync(c, key);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("fulfillsFieldId");
+        _rig.FulfillsOf(key).Should().Be(c.LineQtyId);
+    }
+
+    [Fact]
+    public async Task Designer_LinesClearedWithoutFulfills_Allowed()   // #205 對照：原本沒有 fulfills 的明細轉換照舊可改成只轉表頭
+    {
+        var c = await _rig.SetupAsync();
+        var key = await _rig.DefineAsync(c);
+
+        var res = await _rig.SaveHeaderOnlyAsync(c, key);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task QuantityStage_NoConversionModulesTouched_SingleQuery()
     {
         var c = await _rig.SetupAsync();
@@ -602,6 +626,28 @@ internal sealed class ConversionQuantityRig(TestApp app)
         f.Config = f.Config with { TraceTotal = new DynamicModules.Domain.ValueObjects.TraceTotalConfig("none", null, null, [new("test-src", "x")]) };
         db.SaveForTests();
     }
+
+    /// <summary>直接改庫替明細轉換加上 fulfills（等同套件或整合宣告的結果；設計器不能建）。</summary>
+    public void MarkFulfills(Chain c, string key)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var cv = db.Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().Single(x => x.Key == key);
+        cv.Definition = cv.Definition with { Lines = cv.Definition.Lines! with { FulfillsFieldId = c.LineQtyId } };
+        db.SaveForTests();
+    }
+
+    /// <summary>讀轉換目前的 fulfills 欄位。</summary>
+    public long? FulfillsOf(string key)
+    {
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        return db.Set<DynamicModules.Domain.Entities.Dynamic.Conversion>().Single(x => x.Key == key).Definition.Lines?.FulfillsFieldId;
+    }
+
+    /// <summary>設計器把轉換改成只轉表頭（Lines 為 null），回傳原始回應。</summary>
+    public Task<HttpResponseMessage> SaveHeaderOnlyAsync(Chain c, string key) =>
+        Admin.PutAsJsonAsync($"{Base}/conversions/{key}", Body(c, key, headerOnly: true, active: true));
 
     /// <summary>設計器送出帶 fulfillsFieldId 的明細轉換（新建或更新），回傳原始回應。</summary>
     public Task<HttpResponseMessage> SaveWithFulfillsAsync(Chain c, string key, bool create) => create

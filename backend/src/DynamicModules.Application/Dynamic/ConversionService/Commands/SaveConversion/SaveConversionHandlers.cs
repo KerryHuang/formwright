@@ -60,6 +60,8 @@ public class UpdateConversionHandler(
                 input = input with { Definition = input.Definition with { Lines = inLines with { FulfillsFieldId = keptFulfills } } };
             else if (inLines.FulfillsFieldId is not null && inLines.FulfillsFieldId != keptFulfills) return CreateConversionHandler.FulfillsLocked();
         }
+        // 改成只轉表頭（Lines 為 null）會連 fulfills 一起清掉，同樣算清除（#205）
+        else if (request.Designer && conversion.Definition.Lines?.FulfillsFieldId is not null) return CreateConversionHandler.FulfillsLocked();
         if (await validator.ValidateAsync(input, ct, conversion.NameI18n) is { } invalid) return invalid;
 
         var modules = await validator.ModulesOfAsync(input, ct);
