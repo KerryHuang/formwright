@@ -47,7 +47,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf", "derive"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -305,6 +305,15 @@ public static partial class AppPackageValidator
                 if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
                 if (prop.Value.ValueKind != JsonValueKind.String) errors.Add($"{at}: config.perUnitOf 要寫同模組欄位代號");
                 else if (f.Type is not (FieldType.Currency or FieldType.Decimal)) errors.Add($"{at}: config.perUnitOf 只能用在金額與小數欄位");
+            }
+            if (prop.Name == "derive")
+            {
+                if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
+                if (RelationOf(f.Config) != ReferenceRelation.LineTrace || !(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True))
+                    errors.Add($"{at}: config.derive 只能設在唯讀的明細追溯欄位");
+                if (prop.Value.ValueKind != JsonValueKind.Array || prop.Value.EnumerateArray().Any(x =>
+                        x.ValueKind != JsonValueKind.Object || ConfigString(x, "from") is null || ConfigString(x, "to") is null))
+                    errors.Add($"{at}: config.derive 要寫 [{{ from, to }}]");
             }
             if (prop.Name == "parentFilter")
             {

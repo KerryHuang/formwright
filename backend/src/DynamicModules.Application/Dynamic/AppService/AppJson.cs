@@ -167,6 +167,8 @@ public static class AppJson
         {
             foreach (var key in Format19ConfigKeys.Where(config.ContainsKey))
                 errors.Add(Need(at, $"config.{key}"));
+            // linePick 的 derive 是格式 15；沒有 linePick 的 derive（只鎖不推得）是格式 19
+            if (config.ContainsKey("derive") && !config.ContainsKey("linePick")) errors.Add(Need(at, "config.derive"));
             if (config["defaultChain"] is JsonArray chain && chain.OfType<JsonObject>().Any(l => l.ContainsKey("lookup")))
                 errors.Add(Need(at, "config.defaultChain[].lookup"));
         }

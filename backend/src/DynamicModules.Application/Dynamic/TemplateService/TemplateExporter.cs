@@ -368,6 +368,15 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 }
                 else Warnings.Add(Text(Common.MessageText.ExportParentFilterSkipped, Label(f)));
             }
+            if (f.Config.Derive is { } derive && f.Config.LinePick is null)
+            {
+                // 唯讀追溯的 derive（s2g1 C-19）：from、to 換回限定名；任一個解析不了整組不匯出
+                node.Remove("derive");
+                var maps = derive.Select(m => (From: Symbol(m.From), To: Symbol(m.To))).ToList();
+                if (maps.All(m => m.From is not null && m.To is not null))
+                    node["derive"] = new JsonArray(maps.Select(m => (JsonNode?)new JsonObject { ["from"] = m.From, ["to"] = m.To }).ToArray());
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
             if (f.Config.TraceTotal is { } total)
             {
                 // 履約欄位（s2e §4.4、§5.1）：上下限換回同模組欄位代號，accepts 原樣

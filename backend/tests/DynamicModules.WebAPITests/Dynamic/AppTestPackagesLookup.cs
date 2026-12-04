@@ -142,7 +142,7 @@ internal static class AppTestPackagesLookup
             Field("status", "enum", """{ "defaultValue": "opt_draft", "required": true }""", Options("draft", "posted"))));
         var outLine = Module("out-line", OutLine, "note", string.Join(", ",
             Field("out", "reference", Ref("out", extra: """, "relation": "detail" """)),
-            Field("sourceLine", "reference", Ref("line", extra: """, "readOnly": true, "relation": "lineTrace" """)),
+            Field("sourceLine", "reference", Ref("line", extra: """, "readOnly": true, "relation": "lineTrace", "derive": [ { "from": "line.measure", "to": "out-line.measure" }, { "from": "line.factor", "to": "out-line.factor" } ] """)),
             Field("thing", "reference", M("thing")),
             Field("measure", "reference", M("measure")),
             Field("factor", "decimal", FactorLookup),

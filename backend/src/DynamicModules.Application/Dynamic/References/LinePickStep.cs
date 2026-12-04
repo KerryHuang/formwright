@@ -10,7 +10,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.References;
 
 /// <summary>
-/// 可手選明細追溯的寫入步驟（s2e 設計 §4.3），排在參照驗證與帶值（ReferenceFill）之前：
+/// 可手選明細追溯的寫入步驟（s2e 設計 §4.3），排在參照驗證與帶值（ReferenceFill）之前。唯讀追溯只宣告 derive 的（s2g1 C-19）只做「沒變時 to 鎖住」：
 /// - 追溯欄位有值且改變：先查凍結（有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆 → 409 LineTraceFrozen），
 ///   再以挑選端點同一個判斷驗證（不符 400 LineTraceNotSelectable），最後以系統讀取取追溯列的 from 值寫進每個 to，覆蓋請求送來的值。
 /// - 追溯欄位有值且沒變：to 欄位送了和保存值不同的值 → 400 LineTraceDerivedLocked。
@@ -34,7 +34,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct)
     {
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
-        var picks = fields.Where(f => f is { Type: FieldType.Reference, Config.LinePick: not null }).ToList();
+        var picks = fields.Where(f => f.Type == FieldType.Reference && (f.Config.LinePick is not null || f.Config.Derive is { Count: > 0 })).ToList();
         if (picks.Count == 0 || mirror) return None;
         var derivedRefs = new HashSet<long>();
         var systemKeys = new HashSet<string>();
@@ -57,6 +57,9 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
                         return Fail(to.Key, MessageRef.Of(MessageText.LineTraceDerivedLocked, to.LabelI18n, field.LabelI18n));
                 continue;
             }
+
+            // 沒有 linePick 的唯讀追溯只鎖不推得（s2g1 C-19）：值由轉換寫入
+            if (field.Config.LinePick is null) continue;
 
             if (recordId is { } id && await FrozenAsync(module, id, previous, ct))
                 return Fail(field.Key, MessageRef.Of(MessageText.LineTraceFrozen, field.LabelI18n), conflict: true);

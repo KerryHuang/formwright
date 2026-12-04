@@ -30,25 +30,31 @@ public static partial class AppPackageValidator
         if (pick is null && !hasDerive) return;
         if (formatVersion < TraceFormatVersion) { errors.Add($"{at}.config: formatVersion {TraceFormatVersion} 才支援 linePick、derive"); return; }
         if (RelationOf(f.Config) != Domain.Entities.Dynamic.ReferenceRelation.LineTrace) { errors.Add($"{at}.config: linePick、derive 只能設在 lineTrace 欄位"); return; }
-        if (pick is null) { errors.Add($"{at}.config.derive: 要有 linePick 才能設 derive"); return; }
+        // 格式 19 起唯讀追溯可只設 derive（只鎖不推得，s2g1 C-19）
+        var lockOnly = pick is null && formatVersion >= UnitFormatVersion
+            && f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True;
+        if (pick is null && !lockOnly) { errors.Add($"{at}.config.derive: 要有 linePick 才能設 derive"); return; }
         bool Partner(string? symbol) => SplitPartner(symbol) is { } s && partners.ContainsKey(s.App) && s.Remainder.Contains('.');
-        foreach (var inner in pick.Value.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name)))
-            errors.Add($"{at}.config.linePick: 不認得 \"{inner.Name}\"");
-        if (ConfigObject(pick.Value, "headerGuard") is { } guard)
+        if (pick is { } picked)
         {
-            if (!Partner(ConfigString(guard, "field"))) errors.Add($"{at}.config.linePick.headerGuard.field: 要寫夥伴符號 <積木包 id>/<模組>.<欄位>");
-            if (!guard.TryGetProperty("in", out var gin) || gin.ValueKind != JsonValueKind.Array || gin.GetArrayLength() == 0)
-                errors.Add($"{at}.config.linePick.headerGuard.in: 至少列一個選項代號");
+            foreach (var inner in picked.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name)))
+                errors.Add($"{at}.config.linePick: 不認得 \"{inner.Name}\"");
+            if (ConfigObject(picked, "headerGuard") is { } guard)
+            {
+                if (!Partner(ConfigString(guard, "field"))) errors.Add($"{at}.config.linePick.headerGuard.field: 要寫夥伴符號 <積木包 id>/<模組>.<欄位>");
+                if (!guard.TryGetProperty("in", out var gin) || gin.ValueKind != JsonValueKind.Array || gin.GetArrayLength() == 0)
+                    errors.Add($"{at}.config.linePick.headerGuard.in: 至少列一個選項代號");
+            }
+            if (ConfigObject(picked, "where") is { } where)
+            {
+                foreach (var inner in where.EnumerateObject().Where(x => !LinePickWhereKeys.Contains(x.Name)))
+                    errors.Add($"{at}.config.linePick.where: 不認得 \"{inner.Name}\"");
+                if (ConfigString(where, "field") is null || !where.TryGetProperty("in", out var win) || win.ValueKind != JsonValueKind.Array || win.GetArrayLength() == 0)
+                    errors.Add($"{at}.config.linePick.where: 要有 field 與至少一個 in");
+            }
+            if (picked.TryGetProperty("pickerFields", out var pf) && (pf.ValueKind != JsonValueKind.Array || pf.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
+                errors.Add($"{at}.config.linePick.pickerFields: 要是追溯列模組的欄位代號陣列");
         }
-        if (ConfigObject(pick.Value, "where") is { } where)
-        {
-            foreach (var inner in where.EnumerateObject().Where(x => !LinePickWhereKeys.Contains(x.Name)))
-                errors.Add($"{at}.config.linePick.where: 不認得 \"{inner.Name}\"");
-            if (ConfigString(where, "field") is null || !where.TryGetProperty("in", out var win) || win.ValueKind != JsonValueKind.Array || win.GetArrayLength() == 0)
-                errors.Add($"{at}.config.linePick.where: 要有 field 與至少一個 in");
-        }
-        if (pick.Value.TryGetProperty("pickerFields", out var pf) && (pf.ValueKind != JsonValueKind.Array || pf.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
-            errors.Add($"{at}.config.linePick.pickerFields: 要是追溯列模組的欄位代號陣列");
         if (!hasDerive) return;
         if (derive.ValueKind != JsonValueKind.Array) { errors.Add($"{at}.config.derive: 要是陣列"); return; }
         foreach (var map in derive.EnumerateArray())

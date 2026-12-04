@@ -75,12 +75,14 @@ public static partial class FieldRules
     /// <summary>
     /// linePick 與 derive 的引用（§4.3）：headerGuard 是追溯列表頭模組的下拉欄位與其選項；where 同轉換明細條件（via 是追溯列模組的參照欄位，
     /// 條件欄位在 via 目標或追溯列模組，是下拉欄位）；pickerFields 是追溯列模組的欄位；derive 的 from 在追溯列模組、to 在本模組，
-    /// 型別相同、參照目標相同、to 不是追溯欄位自己。不是可手選追溯時回 null。
+    /// 型別相同、參照目標相同、to 不是追溯欄位自己。沒有 linePick 也沒有 derive 時回 null。
     /// </summary>
     public static async Task<ServiceResult?> CheckLinePickAsync(
         Module module, long fieldId, FieldConfig config, IModuleRepository modules, CancellationToken ct)
     {
-        if (config.LinePick is not { } pick) return null;
+        var pick = config.LinePick;
+        // 沒有 linePick 但有 derive（唯讀追溯只鎖不推得，s2g1 C-19）一樣驗 derive 的型別與參照目標
+        if (pick is null && config.Derive is not { Count: > 0 }) return null;
         if (config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target
             || await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is not { } line
             || ModuleRelations.ParentKeyOf(line) is not { } headerKey
@@ -89,14 +91,14 @@ public static partial class FieldRules
         static Field? Active(Module m, long id) =>
             m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
 
-        if (pick.HeaderGuard is { } guard)
+        if (pick?.HeaderGuard is { } guard)
         {
             var status = Active(header, guard.FieldId);
             if (status is not { Type: FieldType.Enum }) return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickGuardFieldInvalid));
             if (guard.OptionIds is not { Count: > 0 } || guard.OptionIds.Any(id => status.Options.All(o => o.Id != id)))
                 return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickGuardOptionsInvalid));
         }
-        if (pick.Where is { } where)
+        if (pick?.Where is { } where)
         {
             var holder = line;
             if (where.ViaFieldId is { } viaId)
@@ -111,7 +113,7 @@ public static partial class FieldRules
                 || where.OptionIds.Any(id => cond.Options.All(o => o.Id != id)))
                 return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickWhereInvalid));
         }
-        if ((pick.PickerFieldIds ?? []).Any(id => Active(line, id) is null))
+        if ((pick?.PickerFieldIds ?? []).Any(id => Active(line, id) is null))
             return Invalid(LinePickKey, MessageRef.Of(MessageText.LinePickPickerInvalid));
 
         foreach (var map in config.Derive ?? [])

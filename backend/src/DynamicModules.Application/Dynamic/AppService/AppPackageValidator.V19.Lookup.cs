@@ -83,6 +83,17 @@ public static partial class AppPackageValidator
                     foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
                         if (ConfigObject(link, "lookup") is { } table) tables.Add(table);
                 foreach (var table in tables) Check($"{m.Code}.{f.Code}.lookup", m.Code, parent, f, table);
+                if (ConfigArray(f.Config, "derive") is { } derive && TargetOf(f, m.Code) is { } traced)
+                    foreach (var map in derive.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object))
+                    {
+                        // from 是追溯列模組的欄位、to 是本模組的欄位
+                        var (from, to) = (ConfigString(map, "from"), ConfigString(map, "to"));
+                        if (from is null || !from.StartsWith(traced + ".", StringComparison.Ordinal)
+                            || modules.Contains(traced) && !fields.ContainsKey(from))
+                            errors.Add($"{m.Code}.{f.Code}.derive.from: 要是 {traced} 的欄位");
+                        if (to is null || !to.StartsWith(m.Code + ".", StringComparison.Ordinal) || !fields.ContainsKey(to))
+                            errors.Add($"{m.Code}.{f.Code}.derive.to: 要是 {m.Code} 的欄位");
+                    }
                 if (ConfigString(f.Config, "perUnitOf") is { } unit && !IsRatio(fields.GetValueOrDefault(Qualify(m.Code, unit))))
                     errors.Add($"{m.Code}.{f.Code}.perUnitOf: {unit} 必須是同模組、以查表取值且設定基準欄位的數字欄位");
                 if (ConfigObject(f.Config, "scaleFrom") is { } scale) CheckScale($"{m.Code}.{f.Code}.scaleFrom", m.Code, parent, scale);

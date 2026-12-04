@@ -151,10 +151,9 @@ public static partial class FieldRules
             return config.LinePick is null && config.Derive is null ? null : Invalid(LinePickKey, "只有明細追溯欄位可以設定可手選與帶入");
         if (designer && !wasLineTrace) return InvalidRef("Config.Relation", MessageText.FieldLineTraceDesignerLocked);
         if (CheckLineTraceValueSettings(config) is { } valueSetting) return valueSetting;
-        // 可手選（s2e 設計 §4.3）：不可唯讀；沒有 linePick 的照 D-17 必須唯讀、不收 derive
+        // 可手選（s2e 設計 §4.3）：不可唯讀；沒有 linePick 的照 D-17 必須唯讀，可帶 derive 只鎖不推得（s2g1 C-19）
         if (config.LinePick is not null)
             return config.ReadOnly ? InvalidRef("Config.ReadOnly", MessageText.FieldLinePickDesignerLocked) : null;
-        if (config.Derive is not null) return Invalid(LinePickKey, "帶入（derive）只能設在可手選的明細追溯欄位");
         return config.ReadOnly ? null : InvalidRef("Config.ReadOnly", MessageText.FieldLineTraceReadOnly);
     }
 
