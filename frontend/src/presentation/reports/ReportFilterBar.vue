@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { NO_RUN_FILTER, REPORT_RANGE_DEFAULT_N, REPORT_RANGE_MAX_N, type ReportRunFilter } from 'src/domain/dynamic/report-types';
+import { NO_RUN_FILTER, REPORT_RANGE_DEFAULT_N, type ReportRunFilter } from 'src/domain/dynamic/report-types';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import { needsN, REPORT_RANGE_KINDS } from './designer/designer-state';
 import DepartmentTickDialog from './DepartmentTickDialog.vue';
 
@@ -12,6 +13,7 @@ import DepartmentTickDialog from './DepartmentTickDialog.vue';
 const props = defineProps<{ modelValue: ReportRunFilter; showDepartment: boolean; rangeAvailable: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: ReportRunFilter] }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 
 const kind = computed(() => props.modelValue.range?.kind ?? '');
 const rangeOptions = computed(() => [
@@ -34,7 +36,7 @@ function commitN() {
   if (!range) return;
   const raw = Number(nDraft.value);
   if (nDraft.value === '' || !Number.isInteger(raw)) { nDraft.value = range.n ?? ''; return; }
-  const n = Math.min(REPORT_RANGE_MAX_N, Math.max(1, raw));
+  const n = Math.min(identity.nameLimits?.reportRangeN ?? Infinity, Math.max(1, raw));
   nDraft.value = n;
   if (n !== range.n) emit('update:modelValue', { ...props.modelValue, range: { ...range, n } });
 }
@@ -66,7 +68,7 @@ const clearAll = () => emit('update:modelValue', { ...NO_RUN_FILTER });
     </div>
     <div v-if="modelValue.range && needsN(modelValue.range)" class="col-6 col-sm-3 col-md-2">
       <q-input
-        dense outlined type="number" min="1" :max="REPORT_RANGE_MAX_N" :label="t('reports.designer.rangeN')" :model-value="nDraft"
+        dense outlined type="number" min="1" :max="identity.nameLimits?.reportRangeN" :label="t('reports.designer.rangeN')" :model-value="nDraft"
         data-testid="filter-range-n" @update:model-value="typeN" @blur="commitN" @keyup.enter="commitN"
       />
     </div>

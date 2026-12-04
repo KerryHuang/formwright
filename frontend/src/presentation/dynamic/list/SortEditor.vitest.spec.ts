@@ -1,10 +1,13 @@
 import { mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import * as quasar from 'quasar';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import type { ModuleSchema, SchemaField, ViewSort } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { TEST_LIMITS } from 'src/stores/test-limits';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import SortEditor from './SortEditor.vue';
 
 const field = (id: number, label: string, sortable = true): SchemaField => ({
@@ -18,9 +21,12 @@ const schema: ModuleSchema = {
 
 function mountEditor(modelValue: ViewSort[], patch: Partial<ModuleSchema> = {}) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useIdentityStore().setNameLimits(TEST_LIMITS);
   return mount(SortEditor, {
     props: { schema: { ...schema, ...patch }, modelValue },
-    global: { plugins: [[quasar.Quasar, { components: quasar }], i18n] },
+    global: { plugins: [[quasar.Quasar, { components: quasar }], pinia, i18n] },
   });
 }
 

@@ -6,7 +6,7 @@ import { useCreateTaskView, useUpdateTaskView } from 'src/application/dynamic/qu
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import {
   BOARD_DUE_RANGES, BOARD_RANGES_WITH_N, BOARD_SORT_KEYS, BOARD_SOURCES, BOARD_STATUSES, buildBoardConfig, buildGanttConfig, changeGroupBy, DEFAULT_RANGE_N, formFromConfig,
-  GANTT_GROUPS, GANTT_SCALES, ganttFormFromConfig, MAX_EXPLICIT_ASSIGNEES, MAX_KEYWORD, MAX_RANGE_N, moveInList, rangeNInvalid, saveAsConfig, scopeOptions, setFilterAssignees, type BoardForm,
+  GANTT_GROUPS, GANTT_SCALES, ganttFormFromConfig, moveInList, rangeNInvalid, saveAsConfig, scopeOptions, setFilterAssignees, type BoardForm,
 } from 'src/domain/dynamic/task-board-config';
 import type { BoardGroupBy, TaskBoardConfig, TaskGanttConfig, TaskViewConfig, TaskViewDetail, TaskViewKind } from 'src/domain/dynamic/task-board-types';
 import type { GanttGroupBy, GanttScale } from 'src/domain/dynamic/task-gantt';
@@ -100,13 +100,13 @@ const pickRange = (kind: string) => {
   form.dueRange = kind ? { kind, n: BOARD_RANGES_WITH_N.includes(kind) ? (form.dueRange?.n ?? DEFAULT_RANGE_N) : null } : null;
 };
 function addAssignee(v: string | string[] | null) {
-  if (typeof v === 'string' && v && form.assignees.length < MAX_EXPLICIT_ASSIGNEES && !form.assignees.includes(v)) form.assignees.push(v);
+  if (typeof v === 'string' && v && form.assignees.length < (identity.nameLimits?.taskAssignees ?? 0) && !form.assignees.includes(v)) form.assignees.push(v);
 }
 const close = () => emit('update:modelValue', false);
 
 /** 「近 N 天」的 N 不合格就不送出（後端會回 400），在欄位上說明。 */
 function rangeOk(): boolean {
-  rangeError.value = rangeNInvalid(form) ? vt('settings.rangeNInvalid') : '';
+  rangeError.value = rangeNInvalid(form, identity.nameLimits?.reportRangeN) ? vt('settings.rangeNInvalid') : '';
   return !rangeError.value;
 }
 function apply() {
@@ -224,12 +224,12 @@ async function saveAs() {
                 :model-value="form.dueRange?.kind ?? ''" data-testid="settings-due-range" @update:model-value="pickRange"
               />
               <q-input
-                v-if="form.dueRange && BOARD_RANGES_WITH_N.includes(form.dueRange.kind)" class="col-12 col-sm-3" dense outlined type="number" min="1" :max="MAX_RANGE_N"
+                v-if="form.dueRange && BOARD_RANGES_WITH_N.includes(form.dueRange.kind)" class="col-12 col-sm-3" dense outlined type="number" min="1" :max="identity.nameLimits?.reportRangeN"
                 :label="t('reports.designer.rangeN')" :model-value="form.dueRange.n ?? ''" :error="!!rangeError" :error-message="rangeError" data-testid="settings-due-range-n"
                 @update:model-value="(v) => { form.dueRange!.n = v === '' || v === null ? null : Number(v); rangeError = ''; }"
               />
             </div>
-            <q-input v-model="form.keyword" dense outlined :maxlength="MAX_KEYWORD" :label="vt('settings.keyword')" data-testid="settings-keyword" />
+            <q-input v-model="form.keyword" dense outlined :maxlength="identity.nameLimits?.taskKeyword" :label="vt('settings.keyword')" data-testid="settings-keyword" />
           </div>
         </fieldset>
 
@@ -287,7 +287,7 @@ async function saveAs() {
             <div v-else class="text-muted text-caption">{{ vt('settings.assigneesNone') }}</div>
             <GenericSelect
               class="q-mt-sm" :model-value="null" :label="vt('settings.assigneesAdd')" :options="addableUsers"
-              :readonly="form.assignees.length >= MAX_EXPLICIT_ASSIGNEES" data-testid="settings-assignee-add" @update:model-value="addAssignee"
+              :readonly="form.assignees.length >= (identity.nameLimits?.taskAssignees ?? 0)" data-testid="settings-assignee-add" @update:model-value="addAssignee"
             />
             <q-checkbox v-model="form.autoAppend" dense class="q-mt-sm" :label="vt('settings.autoAppend')" data-testid="settings-auto-append" />
             <div class="text-caption text-muted">{{ vt('settings.autoAppendHint') }}</div>

@@ -25,10 +25,6 @@ export const BOARD_SORT_KEYS: BoardSortKey[] = ['dueDate', 'createdTime', 'title
 /** 到期日區間的種類（沿用報表的相對區間）；`lastDays`、`lastWeeks`、`lastMonths` 需要 N。 */
 export const BOARD_DUE_RANGES = ['today', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'thisYear', 'lastYear', 'lastDays', 'lastWeeks', 'lastMonths'];
 export const BOARD_RANGES_WITH_N = ['lastDays', 'lastWeeks', 'lastMonths'];
-/** 技術限制（與後端相同）：明列的負責人、關鍵字長度、看板名稱長度、區間 N 的上限（ReportDateRange.MaxN）。 */
-export const MAX_EXPLICIT_ASSIGNEES = 50;
-export const MAX_KEYWORD = 100;
-export const MAX_RANGE_N = 3650;
 /** 「近 N 天」等區間第一次選到時的 N。 */
 export const DEFAULT_RANGE_N = 30;
 
@@ -140,10 +136,11 @@ export function buildBoardConfig(form: BoardForm): TaskBoardConfig {
 }
 
 /** 「近 N 天」等需要 N 的區間，N 不是 1 到上限的整數（後端會回 400）。 */
-export function rangeNInvalid(form: BoardForm): boolean {
+/** maxN 是 GET /me limits.reportRangeN；還沒拿到時不擋上限，由後端擋。 */
+export function rangeNInvalid(form: BoardForm, maxN: number | undefined): boolean {
   const r = form.dueRange;
   if (!r || !BOARD_RANGES_WITH_N.includes(r.kind)) return false;
-  return !Number.isInteger(r.n) || (r.n as number) < 1 || (r.n as number) > MAX_RANGE_N;
+  return !Number.isInteger(r.n) || (r.n as number) < 1 || (r.n as number) > (maxN ?? Infinity);
 }
 
 /** 把清單裡的一項往前（-1）或往後（1）移一格；已在頭尾就原樣回傳。 */

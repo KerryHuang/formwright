@@ -8,6 +8,7 @@ import { createI18n } from 'vue-i18n';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import ModuleListPage from './ModuleListPage.vue';
 
@@ -34,7 +35,7 @@ async function mountPage(modules: unknown[] = [], add = true, edit = true) {
   const pinia = createPinia();
   useIdentityStore(pinia).setSession('amy');
   // 分區上限由 GET /me 提供；刻意用不是 100 的值，證明畫面沒有寫死
-  useIdentityStore(pinia).setNameLimits({ reportName: 100, dashboardCardTitle: 100, taskViewName: 100, moduleSection: 12 });
+  useIdentityStore(pinia).setNameLimits({ ...TEST_LIMITS, moduleSection: 12 });
   const w = mount(Host, {
     attachTo: document.body,
     global: {

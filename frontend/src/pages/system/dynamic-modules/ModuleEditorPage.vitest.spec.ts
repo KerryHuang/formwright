@@ -15,6 +15,7 @@ import ApprovalFlowsTab from 'src/presentation/dynamic/approval-designer/Approva
 import WorkflowTab from 'src/presentation/dynamic/workflow/WorkflowTab.vue';
 import FieldEditorDialog from 'src/presentation/dynamic/designer/FieldEditorDialog.vue';
 import TaskRulesTab from 'src/presentation/dynamic/tasks/TaskRulesTab.vue';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import ModuleEditorPage from './ModuleEditorPage.vue';
 
@@ -43,7 +44,7 @@ async function mountPage(d: ModuleDetail = detail, canDelete = true, canRead = t
   lastPinia = pinia;
   useIdentityStore(pinia).setSession('amy');
   // 分區上限由 GET /me 提供；刻意用不是 100 的值，證明畫面沒有寫死
-  useIdentityStore(pinia).setNameLimits({ reportName: 100, dashboardCardTitle: 100, taskViewName: 100, moduleSection: 12 });
+  useIdentityStore(pinia).setNameLimits({ ...TEST_LIMITS, moduleSection: 12 });
   const w = mount(Host, {
     global: {
       plugins: [pinia, [quasar.Quasar, { components: quasar, plugins: { Notify: quasar.Notify } }], router, i18n,

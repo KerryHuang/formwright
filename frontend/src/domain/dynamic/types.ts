@@ -561,7 +561,7 @@ export interface Me {
   twoFactor?: { enabled: boolean; required: boolean; graceUntil?: string | null; recoveryCodesLeft: number; rememberedDevices?: number } | null;
   /** 強制雙因素的寬限已過、還沒啟用（§8.7）：只能開強制綁定頁。 */
   twoFactorEnrollmentRequired?: boolean;
-  /** 多語名稱的字數上限（後端是唯一來源）。 */
+  /** 前端要用到的技術限制（後端是唯一來源）。 */
   limits?: NameLimits;
 }
 
@@ -570,6 +570,12 @@ export interface NameLimits {
   dashboardCardTitle: number;
   taskViewName: number;
   moduleSection: number;
+  reportRangeN: number;
+  taskAssignees: number;
+  taskKeyword: number;
+  taskOffsetDays: number;
+  conditionListItems: number;
+  sortFields: number;
 }
 
 /** GetModule response: every status of field and option, for the designer. */

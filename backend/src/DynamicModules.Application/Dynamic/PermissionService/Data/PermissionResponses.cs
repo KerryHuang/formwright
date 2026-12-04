@@ -59,12 +59,22 @@ public record MeResponse(
     bool PermissionAdmin = false, MeTwoFactorResponse? TwoFactor = null, bool TwoFactorEnrollmentRequired = false,
     NameLimitsResponse? Limits = null);
 
-/// <summary>多語名稱每個語系的字數上限（技術限制）：前端輸入框的 maxlength 從這裡取，不另寫一份。</summary>
-public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int TaskViewName, int ModuleSection)
+/// <summary>
+/// 前端要用到的技術限制（<c>GET /me</c> 的 limits）：多語名稱每個語系的字數上限，以及筆數、區間等上限。
+/// 前端的 maxlength、max 與送出前檢查從這裡取，不另寫一份。
+/// </summary>
+public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int TaskViewName, int ModuleSection,
+    int ReportRangeN, int TaskAssignees, int TaskKeyword, int TaskOffsetDays, int ConditionListItems, int SortFields)
 {
     public static NameLimitsResponse Current { get; } = new(ReportService.Data.ReportRules.MaxNameLength,
         DashboardService.Data.DashboardRules.MaxTitleLength, TaskViewService.TaskViewRules.MaxName,
-        ModuleService.Data.ModuleRules.SectionMaxLength);
+        ModuleService.Data.ModuleRules.SectionMaxLength,
+        DynamicModules.Domain.Reports.ReportDateRange.MaxN,
+        DynamicModules.Domain.Tasks.TaskBoardConfig.MaxExplicitAssignees,
+        DynamicModules.Domain.Tasks.TaskBoardConfig.MaxKeyword,
+        TaskRuleService.TaskRuleValidator.MaxOffsetDays,
+        DynamicModules.Domain.Conditions.ConditionParser.MaxListItems,
+        ViewService.Data.ViewRules.MaxSorts);
 }
 
 /// <summary>

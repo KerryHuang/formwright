@@ -15,6 +15,7 @@ import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import ConditionEditor from 'src/presentation/dynamic/list/ConditionEditor.vue';
 import { joinList } from 'src/i18n/translate';
 import type { ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -27,6 +28,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ 'update:modelValue': [open: boolean]; saved: [] }>();
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const save = useSaveTaskRule(() => props.moduleKey);
 
 const draft = ref<TaskRuleDraft>(blankTaskRuleDraft());
@@ -83,7 +85,7 @@ const removeTask = (i: number) => draft.value.tasks.splice(i, 1);
 const setWhen = (target: { when?: ConditionNode | null }, v: ConditionNode | undefined) => { target.when = v ?? null; };
 
 function submit() {
-  const problems = validateDraft(draft.value, props.fields, { maxTasks: props.maxTasks, originalTaskCount: props.rule?.tasks.length ?? 0 }, original.value);
+  const problems = validateDraft(draft.value, props.fields, { maxTasks: props.maxTasks, originalTaskCount: props.rule?.tasks.length ?? 0 }, identity.nameLimits, original.value);
   errors.value = problems.map((k) => t(k, { max: props.maxTasks, locales: requiredTextLocales().join(', ') }));
   if (problems.length) return;
   save.mutate({ ruleKey: props.rule?.key, body: toTaskRuleBody(draft.value) }, {

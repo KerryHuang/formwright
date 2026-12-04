@@ -11,9 +11,14 @@ import { USERS } from 'src/presentation/dynamic/tasks/task-fixtures';
 import { bodyOf, HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
 import { ganttConfigWire } from '../gantt/gantt-fixtures';
 import { configWire, viewDetailWire } from './board-fixtures';
+import { TEST_LIMITS } from 'src/stores/test-limits';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import BoardSettingsDialog from './BoardSettingsDialog.vue';
 
-beforeEach(() => setActivePinia(createPinia()));
+beforeEach(() => {
+  setActivePinia(createPinia());
+  useIdentityStore().setNameLimits(TEST_LIMITS);
+});
 
 let calls: Call[];
 let mounted: ReturnType<typeof mount> | undefined;

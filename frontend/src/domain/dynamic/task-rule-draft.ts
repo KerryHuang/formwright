@@ -1,6 +1,6 @@
 import { pruneCondition } from './condition';
 import { missingRequired } from './i18n-text';
-import type { ConditionNode, I18nText, Locale, SchemaField } from './types';
+import type { ConditionNode, I18nText, Locale, SchemaField, NameLimits } from './types';
 import type { TaskRuleAutoPause, TaskRuleFailureStreak, TaskRuleLastPause } from 'src/domain/ops/ops-types';
 
 export type TaskRuleOn = 'onCreate' | 'onUpdateMatch' | 'onFieldBecomes' | 'manual';
@@ -53,7 +53,6 @@ export interface TaskRule extends TaskRuleInput {
 /** Editing copy: conditions may still hold half-filled rows, descriptions may be empty. */
 export type TaskRuleDraft = TaskRuleInput;
 
-export const MAX_OFFSET_DAYS = 3650;
 const TEXT_MAX = 200;
 const DESCRIPTION_MAX = 4000;
 const KEY_PATTERN = /^[a-z][a-z0-9-]{1,39}$/;
@@ -120,6 +119,8 @@ export function validateDraft(
   draft: TaskRuleDraft, fields: SchemaField[],
   /** maxTasks 取自政策生效值；已超出新上限的既有規則，任務數沒增加就不報錯（同伺服器）。 */
   limits: { maxTasks: number; originalTaskCount: number },
+  /** GET /me 的 limits；還沒拿到時不檢查上限，由後端擋。 */
+  server: Partial<NameLimits> | undefined,
   /** 編輯既有規則時載入的名稱與各任務標題（任務代碼對應）；必填語系只在新增或改了文字時要求。 */
   original?: { name?: I18nText; titles?: Record<string, I18nText> },
 ): string[] {
@@ -156,7 +157,7 @@ export function validateDraft(
       const due = byId.get(task.dueFieldId);
       if (due?.type !== 'date' && due?.type !== 'datetime') err('dueField');
     }
-    if (!Number.isInteger(task.dueOffsetDays) || Math.abs(task.dueOffsetDays) > MAX_OFFSET_DAYS) err('dueOffsetRange');
+    if (!Number.isInteger(task.dueOffsetDays) || Math.abs(task.dueOffsetDays) > (server?.taskOffsetDays ?? Infinity)) err('dueOffsetRange');
   }
   return [...errors];
 }

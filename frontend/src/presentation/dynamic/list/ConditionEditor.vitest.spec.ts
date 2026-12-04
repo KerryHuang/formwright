@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
+import { createPinia, setActivePinia } from 'pinia';
 import * as quasar from 'quasar';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
@@ -7,6 +7,8 @@ import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import TextInput from 'src/components/framework/TextInput.vue';
 import type { ConditionNode, SchemaField } from 'src/domain/dynamic/types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
+import { TEST_LIMITS } from 'src/stores/test-limits';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import ConditionEditor from './ConditionEditor.vue';
 
 const field = (id: number, type: SchemaField['type'], label: string): SchemaField => ({
@@ -17,9 +19,12 @@ const fields = [field(1, 'integer', '數量'), field(2, 'decimal', '上限'), fi
 
 function mountEditor(props: { modelValue?: ConditionNode; allowFieldRef?: boolean }) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useIdentityStore().setNameLimits(TEST_LIMITS);
   return mount(ConditionEditor, {
     props: { fields, ...props },
-    global: { plugins: [[quasar.Quasar, { components: quasar }], createPinia(), i18n] },
+    global: { plugins: [[quasar.Quasar, { components: quasar }], pinia, i18n] },
   });
 }
 const last = (w: ReturnType<typeof mountEditor>) => w.emitted('update:modelValue')!.at(-1)![0];

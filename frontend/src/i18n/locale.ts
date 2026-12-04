@@ -24,6 +24,7 @@ export const LOCALE_KEY = 'formwright.locale';
 /** 啟動與多語產生點等介面文字的上限（毫秒）；技術限制，列在語系包設計 §14。 */
 export const STARTUP_BUDGET_MS = 3000;
 
+// 例外（票 #234）：登入前讀瀏覽器記過的語系時就要用，等不到 GET /me limits；值同後端 LocaleCode.MaxLength
 const MAX_CODE_LENGTH = 35;
 
 /** 這個瀏覽器記過的語系；讀不到、只有空白、過長、localStorage 不可用（無痕、被封鎖）回 null。是否啟用由 auth guard 判斷。 */

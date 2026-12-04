@@ -1,11 +1,14 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
 import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import { NO_RUN_FILTER, type ReportRunFilter } from 'src/domain/dynamic/report-types';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { TEST_LIMITS } from 'src/stores/test-limits';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import ReportFilterBar from './ReportFilterBar.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getDepartments: vi.fn() } }));
@@ -18,10 +21,13 @@ let mounted: ReturnType<typeof mount> | undefined;
 
 async function mountBar(props: { modelValue?: ReportRunFilter; showDepartment?: boolean; rangeAvailable?: boolean } = {}) {
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useIdentityStore().setNameLimits(TEST_LIMITS);
   mounted = mount(ReportFilterBar, {
     props: { modelValue: { ...NO_RUN_FILTER }, showDepartment: true, rangeAvailable: true, ...props },
     attachTo: document.body,
-    global: { plugins: [[quasar.Quasar, { components: quasar }], i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
+    global: { plugins: [[quasar.Quasar, { components: quasar }], pinia, i18n, [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
   await flushPromises();
 }

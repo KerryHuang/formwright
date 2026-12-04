@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildBoardConfig, buildGanttConfig, changeGroupBy, ganttFormFromConfig, formFromConfig, MAX_RANGE_N, moveInList, rangeNInvalid, saveAsConfig, scopeOptions, setFilterAssignees,
+  buildBoardConfig, buildGanttConfig, changeGroupBy, ganttFormFromConfig, formFromConfig, moveInList, rangeNInvalid, saveAsConfig, scopeOptions, setFilterAssignees,
 } from './task-board-config';
 
 describe('task-board-config', () => {
@@ -81,14 +81,14 @@ describe('task-board-config', () => {
 
   it('rangeNInvalid flags a missing, non-integer or out-of-range N, only for ranges that take one', () => {
     const form = formFromConfig({ version: 1, groupBy: 'status', scope: 'assigned', filters: { dueRange: { kind: 'lastDays', n: 7 } } });
-    expect(rangeNInvalid(form)).toBe(false);
-    for (const n of [0, -1, 1.5, null, MAX_RANGE_N + 1]) { form.dueRange = { kind: 'lastDays', n }; expect(rangeNInvalid(form), String(n)).toBe(true); }
-    form.dueRange = { kind: 'lastDays', n: MAX_RANGE_N };
-    expect(rangeNInvalid(form)).toBe(false);
+    expect(rangeNInvalid(form, 3650)).toBe(false);
+    for (const n of [0, -1, 1.5, null, 3651]) { form.dueRange = { kind: 'lastDays', n }; expect(rangeNInvalid(form, 3650), String(n)).toBe(true); }
+    form.dueRange = { kind: 'lastDays', n: 3650 };
+    expect(rangeNInvalid(form, 3650)).toBe(false);
     form.dueRange = { kind: 'thisWeek', n: null };
-    expect(rangeNInvalid(form)).toBe(false);
+    expect(rangeNInvalid(form, 3650)).toBe(false);
     form.dueRange = null;
-    expect(rangeNInvalid(form)).toBe(false);
+    expect(rangeNInvalid(form, 3650)).toBe(false);
   });
 
   it('saveAsConfig swaps an unavailable subordinates scope for assigned and leaves other configs alone', () => {

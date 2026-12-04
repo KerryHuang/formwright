@@ -201,6 +201,19 @@ public class NameI18nApiTests : IDisposable
         limits.GetProperty("moduleSection").GetInt32().Should().Be(100);
     }
 
+    /// <summary>票 #234：非欄位長度的上限同樣只有後端一份。</summary>
+    [Fact]
+    public async Task Me_CarriesCountAndRangeLimits()
+    {
+        var limits = (await JsonOf(await Client().GetAsync($"{Base}/me"))).GetProperty("limits");
+        limits.GetProperty("reportRangeN").GetInt32().Should().Be(3650);
+        limits.GetProperty("taskAssignees").GetInt32().Should().Be(50);
+        limits.GetProperty("taskKeyword").GetInt32().Should().Be(100);
+        limits.GetProperty("taskOffsetDays").GetInt32().Should().Be(3650);
+        limits.GetProperty("conditionListItems").GetInt32().Should().Be(50);
+        limits.GetProperty("sortFields").GetInt32().Should().Be(3);
+    }
+
     [Fact]
     public async Task V6_UninstalledLocale_KeptOnReadBack_BlankLocaleDropped()
     {

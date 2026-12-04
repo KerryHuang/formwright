@@ -7,9 +7,9 @@ import { isConditionGroup, isNestedCondition, operatorNeedsValue } from 'src/dom
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { operatorsFor as ruleOperatorsFor, REF_OPS, refKindOf } from 'src/domain/dynamic/rule-engine';
 import type { ConditionNode, FieldCondition, FilterOperator, SchemaField } from 'src/domain/dynamic/types';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 import { fieldTypeRegistry, operatorsFor } from '../field-type-registry';
 
-const MAX_LIST = 50;
 const TEXT_TYPES = ['text', 'email', 'phone', 'url', 'autonumber'];
 
 interface Row { cond: FieldCondition; raw?: string }
@@ -22,6 +22,7 @@ interface Row { cond: FieldCondition; raw?: string }
 const props = defineProps<{ fields: SchemaField[]; modelValue?: ConditionNode; allowFieldRef?: boolean; disable?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: ConditionNode | undefined] }>();
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 
 const fieldOf = (id: number) => props.fields.find((f) => f.id === id);
 const complex = computed(() => isNestedCondition(props.modelValue));
@@ -112,10 +113,10 @@ function inputOf(f: SchemaField, op: FilterOperator) {
 }
 const isTextList = (f: SchemaField, op: FilterOperator) => TEXT_TYPES.includes(f.type) && operatorNeedsValue(op) === 'list';
 
-/** R7: comma/newline separated, trimmed, no empties, no duplicates, at most 50. */
+/** R7: comma/newline separated, trimmed, no empties, no duplicates, at most limits.conditionListItems (server rejects more while limits are not loaded). */
 const splitList = (raw: string): string[] => [...new Set(raw.split(/[,\n]/).map((s) => s.trim()).filter(Boolean))];
-const parseList = (raw: string): string[] => splitList(raw).slice(0, MAX_LIST);
-const truncated = (row: Row) => splitList(rawOf(row)).length > MAX_LIST;
+const parseList = (raw: string): string[] => splitList(raw).slice(0, identity.nameLimits?.conditionListItems);
+const truncated = (row: Row) => splitList(rawOf(row)).length > (identity.nameLimits?.conditionListItems ?? Infinity);
 function setRaw(row: Row, v: string | null) {
   row.raw = v ?? '';
   row.cond.value = parseList(row.raw);

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DashboardDetail, DashboardList } from 'src/domain/dynamic/dashboard-types';
 import DashboardView from 'src/presentation/dashboards/DashboardView.vue';
 import DashboardGrid from 'src/presentation/dashboards/DashboardGrid.vue';
+import { TEST_LIMITS } from 'src/stores/test-limits';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { card, click, detail, mountPage, okResult, q, qa, type World } from './dashboard-test-kit';
 import DashboardPage from './DashboardPage.vue';
@@ -177,7 +178,7 @@ describe('DashboardPage', () => {
   // 票 #121：名稱的 maxlength 取自 GET /me 的 limits，前端不另寫一份
   it('the new dashboard name uses the length limit from the server', async () => {
     await mountDash();
-    useIdentityStore().setNameLimits({ reportName: 12, dashboardCardTitle: 8, taskViewName: 9, moduleSection: 100 });
+    useIdentityStore().setNameLimits({ ...TEST_LIMITS, reportName: 12, dashboardCardTitle: 8, taskViewName: 9 });
     await click('dashboard-create');
     const input = document.querySelector('[data-testid="dashboard-new-name"] [data-testid="i18n-zh-TW"] input') as HTMLInputElement;
     expect(input.getAttribute('maxlength')).toBe('12');

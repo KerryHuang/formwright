@@ -17,7 +17,7 @@ public static class ConditionParser
 {
     private const int MaxConditions = 20;
     private const int MaxDepth = 3;
-    private const int MaxListItems = 50;
+    public const int MaxListItems = 50;
     private const int MaxDays = 3650;
 
     private static readonly Dictionary<string, FilterOperator> OperatorsByName =

@@ -10,7 +10,7 @@ export const useIdentityStore = defineStore('identity', () => {
   const isDemoAccount = ref(false);
   /** 強制雙因素的寬限已過、還沒啟用（帳號安全設計 §8.7）：只能開強制綁定頁，後端也只放行綁定與登出。 */
   const twoFactorEnrollmentRequired = ref(false);
-  /** 多語名稱的字數上限（GET /me 的 limits，MainLayout 填）；還沒拿到時輸入框不設 maxlength，由後端擋。 */
+  /** 技術限制（GET /me 的 limits，MainLayout 填）；還沒拿到時輸入框不設上限、由後端擋，有筆數上限的「新增」先停用。 */
   const nameLimits = ref<NameLimits>();
   /** Users from GET /users, filled by MainLayout. */
   const users = ref<User[]>([]);

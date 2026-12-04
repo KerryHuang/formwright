@@ -52,7 +52,8 @@ export const requiredTextLocales = (): LocaleCode[] => need(required.value, 'req
 /** 沒載入時回 null：給「資料顯示」的退回鏈用，不讓公開頁面因此丟錯。 */
 export const defaultLocaleOrNull = (): LocaleCode | null => def.value;
 
-// 與後端 LocaleChain 相同的技術限制與平台基準語系
+// 與後端 LocaleChain 相同的技術限制與平台基準語系。
+// 例外（票 #234）：登入頁解析多語文字就要用，等不到 GET /me limits；值同後端 LocaleChain.MaxParentDepth
 const MAX_PARENT_DEPTH = 3;
 const BASE_LOCALE: LocaleCode = 'zh-TW';
 
