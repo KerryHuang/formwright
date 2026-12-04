@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -17,6 +18,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>
 
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 const del = useDeleteApp();
 
 const loading = ref(false);
@@ -78,7 +80,7 @@ function submit() {
       const err = e as unknown as ApiError;
       if (err.status === 409) { await load(); stale.value = true; }
       else if (isForbidden(e)) forbidden.value = true;
-      else $q.notify({ type: 'negative', message: err.message ?? t('apps.delete.failed') });
+      else notifyError(err, t('apps.delete.failed'));
     },
   });
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -12,6 +13,7 @@ import type { ApiError } from 'src/services/api/http';
 // 只有通道自己的欄位（啟用、收件信箱、信件語系）＋寄測試信＋最近狀態；連線在「寄信設定」頁。Demo 站整頁唯讀。
 const { t, te } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 const channel = useSmtpChannel();
 const c = computed(() => channel.data.value);
 const readonly = computed(() => !c.value?.editable);
@@ -46,7 +48,7 @@ function submit() {
     onError: (e) => {
       const x = e as unknown as ApiError;
       errors.value = x.errors ?? {};
-      if (!x.errors) $q.notify({ type: 'negative', message: x.message || t('ops.saveFailed') });
+      if (!x.errors) notifyError(x, t('ops.saveFailed'));
     },
   });
 }

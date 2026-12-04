@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -22,6 +23,7 @@ import { saveBlob } from 'src/services/file/save-blob';
 // 更新頁（套件更新設計 §10.2）：列出差異、勾選（相依連勾）、群組對應、套用；能不能勾、預設勾不勾都照後端回應
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 const route = useRoute();
 const router = useRouter();
 const key = String(route.params.key);
@@ -211,7 +213,7 @@ async function apply() {
     } else if (err.status === 400 && err.errors && Object.keys(err.errors).length) {
       applyErrors.value = applyErrorLines(err.errors, allItems.value, labelOf);
       $q.notify({ type: 'negative', message: t('apps.upgrade.applyFailed') });
-    } else $q.notify({ type: 'negative', message: err.message || t('apps.upgrade.applyFailed') });
+    } else notifyError(err, t('apps.upgrade.applyFailed'));
   }
 }
 
@@ -229,7 +231,7 @@ async function download() {
     saveBlob(blob, fileName);
     if (warningCount > 0) await showExportWarnings();
   } catch (e) {
-    $q.notify({ type: 'negative', message: (e as ApiError).message });
+    notifyError(e);
   } finally {
     downloading.value = false;
   }

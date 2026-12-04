@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQueries } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
@@ -24,6 +25,7 @@ const props = defineProps<{ module: ModuleDetail }>();
 const composer = useI18n({ useScope: 'global' });
 const { t, locale } = composer;
 const $q = useQuasar();
+const notifyError = useNotifyError();
 
 const key = computed(() => props.module.key);
 const ledger = useLedgerQuery(key);
@@ -101,7 +103,7 @@ function createReversalField() {
   const target = { moduleKey: key.value, blockId: props.module.blocks[0]!.id };
   addField.mutate(target, {
     onSuccess: (f) => { if (key.value === target.moduleKey) patch({ reversalFieldId: f.id }); },
-    onError: (e) => $q.notify({ type: 'negative', message: (e as unknown as ApiError).message ?? t('designer.saveFailed') }),
+    onError: (e) => notifyError(e, t('designer.saveFailed')),
   });
 }
 
@@ -116,7 +118,7 @@ const confirmCount = ref<number | null>(null);
 function fail(e: unknown) {
   const err = e as ApiError;
   errors.value = err;
-  if (!Object.keys(err.errors ?? {}).length) $q.notify({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
+  if (!Object.keys(err.errors ?? {}).length) notifyError(err, t('designer.saveFailed'));
 }
 function submit(confirmFreeze = false) {
   errors.value = null;

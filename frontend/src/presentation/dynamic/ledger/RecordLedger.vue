@@ -1,17 +1,17 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { useRecordLedger, useReverseRecord } from 'src/application/dynamic/queries/ledger-queries';
-import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import type { ApiError } from 'src/services/api/http';
-import { joinList } from 'src/i18n/translate';
 
 const props = defineProps<{ recordId: number; moduleKey: string }>();
 const { t } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 const router = useRouter();
 
 const ledger = useRecordLedger(() => props.recordId);
@@ -40,8 +40,7 @@ async function submit() {
       confirming.value = false;
       void ledger.refetch();
     }
-    const lines = err.status === 400 ? messagesOutside(err.errors, []) : [];
-    $q.notify({ type: 'negative', message: (lines.length ? joinList(lines) : err.message) ?? t('designer.saveFailed') });
+    notifyError(err, t('designer.saveFailed'));
   }
 }
 </script>

@@ -1,10 +1,9 @@
-import { useQuasar } from 'quasar';
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { usePrintTemplates } from 'src/application/dynamic/queries/print-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import type { ApiError } from 'src/services/api/http';
 
 /**
  * The print trigger without a button: the page lists `items` as a button or as menu entries, calls `show`, and renders
@@ -12,7 +11,7 @@ import type { ApiError } from 'src/services/api/http';
  */
 export function usePrintAction(moduleKey: MaybeRefOrGetter<string>, recordId: MaybeRefOrGetter<number>) {
   const { t, locale } = useI18n();
-  const $q = useQuasar();
+  const notifyError = useNotifyError();
   const templates = usePrintTemplates(moduleKey, recordId);
   const items = computed(() => (templates.data.value ?? []).map((o) => ({ key: o.key, name: resolveI18n(o.name, locale.value) })));
 
@@ -42,7 +41,7 @@ export function usePrintAction(moduleKey: MaybeRefOrGetter<string>, recordId: Ma
       title.value = name;
       open.value = true;
     } catch (e) {
-      if (mine === seq) $q.notify({ type: 'negative', message: (e as ApiError).message || t('print.failed') });
+      if (mine === seq) notifyError(e, t('print.failed'));
     } finally {
       if (mine === seq) busy.value = false;
     }

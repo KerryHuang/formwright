@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -14,6 +15,7 @@ import { isForbidden, type ApiError } from 'src/services/api/http';
 // 密碼：顯示「已設定」；留空＝不送 password 鍵（保留舊密碼）；按「清除密碼」才送 ""。Demo 站整頁唯讀。
 const { t, te } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 const settings = useMailSettings();
 const m = computed(() => settings.data.value);
 const forbidden = computed(() => isForbidden(settings.error.value));
@@ -70,7 +72,7 @@ function submit() {
     onError: (e) => {
       const x = e as unknown as ApiError;
       errors.value = x.errors ?? {};
-      if (!x.errors) $q.notify({ type: 'negative', message: x.message || t('ops.saveFailed') });
+      if (!x.errors) notifyError(x, t('ops.saveFailed'));
     },
   });
 }

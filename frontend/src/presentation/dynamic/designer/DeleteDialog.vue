@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -15,6 +16,7 @@ const emit = defineEmits<{ 'update:modelValue': [value: boolean]; deleted: [] }>
 
 const { t } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 
 const loading = ref(false);
 const forbidden = ref(false);
@@ -44,7 +46,7 @@ async function load() {
     check.value = await dynamicApi.deleteCheck(props.target);
   } catch (e) {
     if (isForbidden(e)) forbidden.value = true;
-    else $q.notify({ type: 'negative', message: (e as ApiError).message ?? t('designer.delete.checkFailed') });
+    else notifyError(e, t('designer.delete.checkFailed'));
   } finally {
     loading.value = false;
   }
@@ -70,7 +72,7 @@ async function submit() {
     } else if (isForbidden(e)) {
       forbidden.value = true;
     } else {
-      $q.notify({ type: 'negative', message: err.message ?? t('designer.delete.failed') });
+      notifyError(err, t('designer.delete.failed'));
     }
   } finally {
     deleting.value = false;

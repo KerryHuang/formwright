@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { date, useQuasar } from 'quasar';
+import { useNotifyError } from 'src/components/framework/useNotifyError';
+import { date } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import { useWithdrawTaskComment } from 'src/application/dynamic/queries/tasks-queries';
-import type { ApiError } from 'src/services/api/http';
 import { mentionSegments } from 'src/domain/dynamic/task-mentions';
 import type { TaskComment } from 'src/domain/dynamic/task-types';
 
@@ -12,11 +12,11 @@ const props = defineProps<{ taskId: number; comments: TaskComment[]; readonly?: 
 const { t } = useI18n();
 const users = useUsers();
 const withdraw = useWithdrawTaskComment();
-const $q = useQuasar();
+const notifyError = useNotifyError();
 const doWithdraw = (commentId: number) =>
   withdraw.mutate(
     { id: props.taskId, commentId },
-    { onError: (e) => $q.notify({ type: 'negative', message: (e as unknown as ApiError).message || t('tasks.withdrawFailed') }) },
+    { onError: (e) => notifyError(e, t('tasks.withdrawFailed')) },
   );
 
 const names = computed(() => new Map((users.data.value ?? []).map((u) => [u.userId, u.displayName])));

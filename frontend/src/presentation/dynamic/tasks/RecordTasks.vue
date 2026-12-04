@@ -1,11 +1,10 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { computed, ref } from 'vue';
-import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { useApplyTaskRule, useRecordTasks, useUpdateTask } from 'src/application/dynamic/queries/tasks-queries';
 import { subtasksOpenCount, taskStatusColor, type ManualRule, type TaskCascade, type TaskSummary } from 'src/domain/dynamic/task-types';
-import type { ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import SubtaskProgress from './SubtaskProgress.vue';
 import SubtasksOpenDialog from './SubtasksOpenDialog.vue';
@@ -14,7 +13,7 @@ import TaskFormDialog from './TaskFormDialog.vue';
 
 const props = defineProps<{ recordId: number; closed: boolean }>();
 const { t, locale } = useI18n();
-const $q = useQuasar();
+const notifyError = useNotifyError();
 const identity = useIdentityStore();
 const query = useRecordTasks(() => props.recordId);
 const update = useUpdateTask();
@@ -45,7 +44,7 @@ const sendStatus = (id: number, done: boolean, cascade?: TaskCascade) =>
           return;
         }
         choiceOpen.value = false;
-        $q.notify({ type: 'negative', message: (e as unknown as ApiError).message || t('tasks.saveFailed') });
+        notifyError(e, t('tasks.saveFailed'));
       },
     },
   );
@@ -58,7 +57,7 @@ const applyDisabled = (r: ManualRule) => !r.applicable || !!applyState(r) || app
 const applyRule = (r: ManualRule) =>
   apply.mutate(
     { recordId: props.recordId, ruleKey: r.key },
-    { onError: (e) => $q.notify({ type: 'negative', message: (e as unknown as ApiError).message || t('tasks.saveFailed') }) },
+    { onError: (e) => notifyError(e, t('tasks.saveFailed')) },
   );
 </script>
 

@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { joinList } from 'src/i18n/translate';
-import { useQuasar } from 'quasar';
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useAttachmentSettings } from 'src/application/dynamic/queries/attachment-queries';
 import type { AttachmentFile } from 'src/domain/dynamic/types';
 import { attachmentContextKey } from 'src/presentation/dynamic/attachment-context';
 import { dynamicApi } from 'src/services/api/dynamic-api';
-import type { ApiError } from 'src/services/api/http';
 import { saveBlob } from 'src/services/file/save-blob';
 
 // Removing a file only edits the form value (saved with the record); uploading is its own request and
@@ -24,7 +22,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ 'update:modelValue': [value: AttachmentFile[]] }>();
 const { t } = useI18n();
-const $q = useQuasar();
+const notifyError = useNotifyError();
 const context = inject(attachmentContextKey, undefined);
 const settings = useAttachmentSettings();
 const busy = ref(false);
@@ -38,19 +36,13 @@ const accept = computed(() => settings.data.value?.allowedExtensions.map((e) => 
 const reason = computed(() => settings.data.value?.disabledReason || t('attachment.uploadOffDefault'));
 const sizeText = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-function notifyFailure(e: unknown) {
-  const err = e as ApiError;
-  const detail = err.errors ? joinList(Object.values(err.errors).flat()) : err.message;
-  $q.notify({ type: 'negative', message: detail || t('attachment.failed') });
-}
-
 async function download(file: AttachmentFile) {
   if (recordId.value === null) return;
   try {
     const blob = await dynamicApi.downloadAttachment(recordId.value, props.fieldId, file.id);
     saveBlob(blob, file.name);
   } catch (e) {
-    notifyFailure(e);
+    notifyError(e, t('attachment.failed'));
   }
 }
 
@@ -65,7 +57,7 @@ async function onPick(e: Event) {
     context?.onUploaded(rowVersion);
     emit('update:modelValue', [...files.value, uploaded]);
   } catch (err) {
-    notifyFailure(err);
+    notifyError(err, t('attachment.failed'));
   } finally {
     busy.value = false;
   }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -13,6 +14,7 @@ import HealthTrendChart from './HealthTrendChart.vue';
 const props = defineProps<{ check: HealthCheckConfig }>();
 const { t, te, locale } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 
 const s = computed(() => props.check.state);
 const demoSite = computed(() => s.value.status === 'notApplicable' && s.value.messageCode === 'demoSite');
@@ -66,7 +68,7 @@ function save() {
     onError: (e) => {
       const err = e as unknown as ApiError;
       errors.value = err.errors ?? {};
-      if (!err.errors) $q.notify({ type: 'negative', message: err.message || t('ops.saveFailed') });
+      if (!err.errors) notifyError(err, t('ops.saveFailed'));
     },
   });
 }

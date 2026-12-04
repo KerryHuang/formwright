@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useNotifyError } from 'src/components/framework/useNotifyError';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { useForm } from 'vee-validate';
@@ -21,6 +22,7 @@ const props = defineProps<{ modelValue: boolean; recordId: number; rowVersion: s
 const emit = defineEmits<{ 'update:modelValue': [open: boolean] }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
+const notifyError = useNotifyError();
 const router = useRouter();
 const qc = useQueryClient();
 const convert = useConvertRecord();
@@ -149,7 +151,7 @@ async function submit() {
         type: 'warning', message: t('docflow.convert.stale'),
         actions: [{ label: t('dynamic.reload'), color: 'white', handler: () => void reload() }],
       });
-    } else $q.notify({ type: 'negative', message: err.message ?? t('designer.saveFailed') });
+    } else notifyError(err, t('designer.saveFailed'));
   }
 }
 </script>
