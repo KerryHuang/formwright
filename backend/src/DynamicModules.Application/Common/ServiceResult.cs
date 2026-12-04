@@ -108,6 +108,9 @@ public sealed class ServiceResult
     public static ServiceResult Invalid(string key, MessageRef message) =>
         new() { ErrorRefs = new Dictionary<string, MessageRef[]> { [key] = [message] } };
 
+    /// <summary>單一欄位錯誤、字面訊息（等同 <c>Invalid(key, MessageRef.Literal(message))</c>）。</summary>
+    public static ServiceResult Invalid(string key, string message) => Invalid(key, MessageRef.Literal(message));
+
     /// <summary>400 並帶代碼（例如 <c>smtpPlaintextAuth</c>）：回應多一個 <c>code</c>，欄位錯誤照常。</summary>
     public static ServiceResult Invalid(string key, MessageRef message, string code) =>
         new() { ErrorRefs = new Dictionary<string, MessageRef[]> { [key] = [message] }, Code = code };

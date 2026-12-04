@@ -59,6 +59,18 @@ public class ServiceResultTests
     }
 
     [Fact]
+    public void Invalid_KeyAndLiteral_SameAsDictionaryForm()
+    {
+        // #231：單一欄位字面訊息的多載，和原本私有包裝走的字典寫法結果一致
+        var single = ServiceResult.Invalid("Name", "必填");
+        var dict = ServiceResult.Invalid(new Dictionary<string, string[]> { ["Name"] = ["必填"] });
+        single.IsInvalid.Should().BeTrue();
+        single.Code.Should().Be(dict.Code);
+        single.Errors.Should().BeEquivalentTo(dict.Errors);
+        single.ErrorsIn("en").Should().BeEquivalentTo(dict.ErrorsIn("en"));
+    }
+
+    [Fact]
     public void PagedRequest_ClampsPagesSizeTo200()
     {
         new PagedRequest().PagesSize.Should().Be(10);

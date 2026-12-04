@@ -55,8 +55,8 @@ public class ConvertRecordHandler(
         var def = conversion.Definition;
         var sourceValues = RecordValueProcessor.Parse(record.ValuesJson);
         if (def.SourceStates.Count > 0 && (source.Workflow?.StateOf(sourceValues) is not { } state || !def.SourceStates.Contains(state)))
-            return Invalid(RecordValueProcessor.RecordErrorKey, SourceStateMessage);
-        if (def.Lines is not null && request.Lines is not { Count: > 0 }) return Invalid("lines", NeedLines);
+            return ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, SourceStateMessage);
+        if (def.Lines is not null && request.Lines is not { Count: > 0 }) return ServiceResult.Invalid("lines", NeedLines);
 
         // 先確認使用者有目標模組的新增權限，免得白白搶鎖
         var addAccess = await guard.AuthorizeAsync(target, PermissionAction.Add, ct);
@@ -252,7 +252,4 @@ public class ConvertRecordHandler(
     }
 
     private static string OptionValue(long optionId) => $"opt_{optionId}";
-
-    private static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
 }

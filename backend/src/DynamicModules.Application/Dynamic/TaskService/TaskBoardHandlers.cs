@@ -30,7 +30,7 @@ public sealed class TaskBoardService(ITaskRepository tasks, TaskAccess access, T
     public async Task<(TaskBoardConfig? Config, ServiceResult? Error)> ResolveAsync(long? viewId, JsonElement? config, CancellationToken ct)
     {
         var hasConfig = config is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
-        if (viewId is not null && hasConfig) return (null, TaskViewRules.Bad("config", TaskViewMessages.SourceBoth));
+        if (viewId is not null && hasConfig) return (null, ServiceResult.Invalid("config", TaskViewMessages.SourceBoth));
         if (viewId is { } id)
         {
             var (view, _) = await views.FindAsync(id, ct);
@@ -196,7 +196,7 @@ public class GetTaskBoardColumnPageHandler(ITaskRepository tasks, TaskBoardServi
     {
         var (config, error) = await board.ResolveAsync(request.ViewId, request.Config, ct);
         if (config is null) return error!;
-        if (!TaskBoardService.IsColumn(config.GroupBy, request.Column)) return TaskViewRules.Bad("column", TaskMessages.BadColumn);
+        if (!TaskBoardService.IsColumn(config.GroupBy, request.Column)) return ServiceResult.Invalid("column", TaskMessages.BadColumn);
         var (_, q, _) = await board.ContextAsync(config, ct);
         var total = (await tasks.CountBoardColumnsAsync(q, [request.Column], ct)).GetValueOrDefault(request.Column);
         var truncated = total > TaskBoardService.MaxCards;
@@ -226,7 +226,7 @@ public class MoveTaskHandler(ITaskRepository tasks, TaskAccess access, TaskSuppo
         var p = await access.EvaluateAsync(task, ct);
         if (!p.CanSee) return ServiceResult.NotFound(TaskMessages.NotFound);
         if (p.Frozen) return ServiceResult.Conflict(ModuleGate.ClosedMessage);
-        if (string.IsNullOrEmpty(request.ExpectedVersion)) return TaskViewRules.Bad("expectedVersion", TaskMessages.ExpectedVersionRequired);
+        if (string.IsNullOrEmpty(request.ExpectedVersion)) return ServiceResult.Invalid("expectedVersion", TaskMessages.ExpectedVersionRequired);
         if (request.ExpectedVersion != TaskVersion.Of(task)) return ServiceResult.Conflict(MessageRef.Literal(TaskMessages.Stale), "stale");
         var to = request.ToColumn ?? "";
 
@@ -235,11 +235,11 @@ public class MoveTaskHandler(ITaskRepository tasks, TaskAccess access, TaskSuppo
         {
             case TaskBoardConfig.ByStatus:
                 if (!p.CanEdit) return ServiceResult.Forbidden();
-                if (!TaskBoardConfig.TryParseStatus(to, out var status)) return TaskViewRules.Bad("toColumn", TaskMessages.BadColumn);
+                if (!TaskBoardConfig.TryParseStatus(to, out var status)) return ServiceResult.Invalid("toColumn", TaskMessages.BadColumn);
                 TaskCascade? cascade = null;
                 if (request.Cascade is not null)
                 {
-                    if (!TaskEditParser.TryParseCascade(request.Cascade, out var how)) return TaskViewRules.Bad("cascade", TaskMessages.BadCascade);
+                    if (!TaskEditParser.TryParseCascade(request.Cascade, out var how)) return ServiceResult.Invalid("cascade", TaskMessages.BadCascade);
                     cascade = how;
                 }
                 edit = status == task.Status ? null : new TaskEdit(null, false, null, false, null, false, null, status, cascade);
@@ -247,7 +247,7 @@ public class MoveTaskHandler(ITaskRepository tasks, TaskAccess access, TaskSuppo
             case TaskBoardConfig.ByDueBucket:
                 if (!p.CanEdit) return ServiceResult.Forbidden();
                 var (today, weekEnd, _) = await board.DatesAsync(ct);
-                if (!TaskDueBuckets.Keys.Contains(to)) return TaskViewRules.Bad("toColumn", TaskMessages.BadColumn);
+                if (!TaskDueBuckets.Keys.Contains(to)) return ServiceResult.Invalid("toColumn", TaskMessages.BadColumn);
                 if (TaskDueBuckets.Of(task.DueDate, today, weekEnd) == to)
                 {
                     edit = null;
@@ -259,7 +259,7 @@ public class MoveTaskHandler(ITaskRepository tasks, TaskAccess access, TaskSuppo
                 break;
             case TaskBoardConfig.ByAssignee:
                 if (!p.CanEdit && !p.CanReassign) return ServiceResult.Forbidden();
-                if (!TaskBoardService.IsColumn(TaskBoardConfig.ByAssignee, to)) return TaskViewRules.Bad("toColumn", TaskMessages.BadColumn);
+                if (!TaskBoardService.IsColumn(TaskBoardConfig.ByAssignee, to)) return ServiceResult.Invalid("toColumn", TaskMessages.BadColumn);
                 var assignee = to == TaskBoardConfig.Unassigned ? null : to[TaskBoardConfig.UserColumnPrefix.Length..];
                 if (assignee == task.AssigneeUserId)
                 {
@@ -267,11 +267,11 @@ public class MoveTaskHandler(ITaskRepository tasks, TaskAccess access, TaskSuppo
                     break;
                 }
                 if (assignee is not null && !await support.IsActiveUserAsync(assignee, ct))
-                    return TaskViewRules.Bad("toColumn", TaskMessages.AssigneeInvalid);
+                    return ServiceResult.Invalid("toColumn", TaskMessages.AssigneeInvalid);
                 edit = new TaskEdit(null, false, null, true, assignee, false, null, null);
                 break;
             default:
-                return TaskViewRules.Bad("groupBy", TaskMessages.BadGroupBy);
+                return ServiceResult.Invalid("groupBy", TaskMessages.BadGroupBy);
         }
 
         var from = task.AssigneeUserId;
@@ -298,11 +298,11 @@ public class MoveTaskHandler(ITaskRepository tasks, TaskAccess access, TaskSuppo
 
     private static ServiceResult DueError(DueTargetError e) => e switch
     {
-        DueTargetError.OverdueNotAllowed => TaskViewRules.Bad("toColumn", TaskMessages.DropOverdue),
-        DueTargetError.ThisWeekEmpty => TaskViewRules.Bad("toColumn", TaskMessages.DropThisWeekEmpty),
-        DueTargetError.LaterNeedsDate => TaskViewRules.Bad("dueDate", TaskMessages.LaterNeedsDate),
-        DueTargetError.LaterNotAfterWeekEnd => TaskViewRules.Bad("dueDate", TaskMessages.LaterNotAfterWeekEnd),
-        _ => TaskViewRules.Bad("toColumn", TaskMessages.BadColumn),
+        DueTargetError.OverdueNotAllowed => ServiceResult.Invalid("toColumn", TaskMessages.DropOverdue),
+        DueTargetError.ThisWeekEmpty => ServiceResult.Invalid("toColumn", TaskMessages.DropThisWeekEmpty),
+        DueTargetError.LaterNeedsDate => ServiceResult.Invalid("dueDate", TaskMessages.LaterNeedsDate),
+        DueTargetError.LaterNotAfterWeekEnd => ServiceResult.Invalid("dueDate", TaskMessages.LaterNotAfterWeekEnd),
+        _ => ServiceResult.Invalid("toColumn", TaskMessages.BadColumn),
     };
 }
 
@@ -321,7 +321,7 @@ public class ScheduleTaskHandler(ITaskRepository tasks, TaskAccess access, TaskW
         var p = await access.EvaluateAsync(task, ct);
         if (!p.CanSee) return ServiceResult.NotFound(TaskMessages.NotFound);
         if (p.Frozen) return ServiceResult.Conflict(ModuleGate.ClosedMessage);
-        if (string.IsNullOrEmpty(request.ExpectedVersion)) return TaskViewRules.Bad("expectedVersion", TaskMessages.ExpectedVersionRequired);
+        if (string.IsNullOrEmpty(request.ExpectedVersion)) return ServiceResult.Invalid("expectedVersion", TaskMessages.ExpectedVersionRequired);
         if (request.ExpectedVersion != TaskVersion.Of(task)) return ServiceResult.Conflict(MessageRef.Literal(TaskMessages.Stale), "stale");
         if (!p.CanEdit)
             return p.CanReassign ? ServiceResult.Forbidden(MessageRef.Of(MessageText.TaskSupervisorOnlyAssignee)) : ServiceResult.Forbidden();

@@ -14,11 +14,11 @@ public static class ApprovalDraftRules
 {
     public static ServiceResult? CheckFormat(ApprovalFlowDraftInput input)
     {
-        if (input.Definition is null) return Invalid("definition", ApprovalMessages.DefinitionMissing);
-        if (input.Definition.Shape != ApprovalShapes.Graph) return Invalid("definition.shape", ApprovalMessages.DraftShapeInvalid);
-        if (ApprovalFlowLayout.Validate(input.Layout).Count > 0) return Invalid("layout", ApprovalMessages.LayoutInvalid);
+        if (input.Definition is null) return ServiceResult.Invalid("definition", ApprovalMessages.DefinitionMissing);
+        if (input.Definition.Shape != ApprovalShapes.Graph) return ServiceResult.Invalid("definition.shape", ApprovalMessages.DraftShapeInvalid);
+        if (ApprovalFlowLayout.Validate(input.Layout).Count > 0) return ServiceResult.Invalid("layout", ApprovalMessages.LayoutInvalid);
         var size = Encoding.UTF8.GetByteCount(new ApprovalFlowDraft(ApprovalFlowDraft.NewRev(), input.Definition, LayoutOf(input)).Serialize());
-        return size > ApprovalGraphLimits.MaxDraftBytes ? Invalid("definition", ApprovalMessages.DraftTooLarge) : null;
+        return size > ApprovalGraphLimits.MaxDraftBytes ? ServiceResult.Invalid("definition", ApprovalMessages.DraftTooLarge) : null;
     }
 
     /// <summary>版本的 LayoutJson 只留下新定義裡還存在的節點（§9 末段）；沒有版面回 null。</summary>
@@ -38,9 +38,6 @@ public static class ApprovalDraftRules
         var row = input.ToFlowInput(flow?.Active ?? false);
         return flow is not null && input.ToOptionId == flow.ToOptionId ? row with { Priority = flow.Priority } : row;
     }
-
-    private static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
 }
 
 /// <summary>乾跑驗證（J64）：跑與發布相同的檢查（流程列、定義、優先序唯一、入口約束），只差樂觀鎖；不寫入。</summary>

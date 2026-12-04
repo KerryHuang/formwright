@@ -52,11 +52,11 @@ public sealed class TemplateInstantiator(
         // 樣板內容只要求繁中，不跟政策 locale.requiredText（判斷 12）
         using var packageText = Common.PackageTextScope.Begin();
         var unknownModule = overrides.Keys.FirstOrDefault(c => p.Modules.All(m => m.Code != c));
-        if (unknownModule is not null) return Invalid("modules", $"範本沒有模組「{unknownModule}」");
+        if (unknownModule is not null) return ServiceResult.Invalid("modules", $"範本沒有模組「{unknownModule}」");
         // 範本格式 1 不認得 excludeFromAi（匯入時已驗證擋下）；直接給的套件再防一次，不靜默丟掉旗標（名稱多語設計 §8.1）
         if (p.FormatVersion < TemplatePackage.CurrentFormatVersion
             && p.Modules.SelectMany(m => m.Blocks).SelectMany(b => b.Fields).FirstOrDefault(f => f.ExcludeFromAi is not null) is { } legacy)
-            return Invalid("template", $"{legacy.Code}.excludeFromAi: 範本格式 {TemplatePackage.CurrentFormatVersion} 才支援");
+            return ServiceResult.Invalid("template", $"{legacy.Code}.excludeFromAi: 範本格式 {TemplatePackage.CurrentFormatVersion} 才支援");
         var graph = TemplateGraph.Build(p);
         var excludeErrors = CheckExclude(p, graph, exclude);
         if (excludeErrors.Count > 0) return ServiceResult.Invalid(new Dictionary<string, string[]> { [ExcludeKey] = [.. excludeErrors] });
@@ -439,9 +439,6 @@ public sealed class TemplateInstantiator(
         if (r.IsConflict) return r.Data is null ? ServiceResult.Conflict(message) : ServiceResult.ConflictWith(message, r.Data);
         return ServiceResult.Invalid(r.Errors.ToDictionary(e => keyPrefix + e.Key, e => e.Value));
     }
-
-    private static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
 
     /// <summary>明細模組代號 → 表頭模組代號（明細關聯欄位的 refTarget）。</summary>
     internal static Dictionary<string, string> DetailParentsOf(TemplatePackage p)

@@ -64,9 +64,9 @@ public sealed class AttachmentUploadGate(
         var previous = RecordValueProcessor.Parse(record.ValuesJson);
         var today = time.Today;
         if (RuleEngine.Evaluate(module, previous, previous, registry, userIds, today).ReadOnlyAll)
-            return (Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.RecordReadOnly)), null);
+            return (ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.RecordReadOnly)), null);
         if (module.Workflow is { } wf && wf.IsLocked(previous))
-            return (Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.RecordReadOnly)), null);
+            return (ServiceResult.Invalid(RecordValueProcessor.RecordErrorKey, MessageRef.Of(MessageText.RecordReadOnly)), null);
         // 簽核中、簽核鎖定、已記帳：附件不能增減。上傳沒有欄位層級的 400 可回，收檔前直接 409（簽核設計 §8.5、§9.3）
         if (await instances.GetPendingByRecordAsync(record.Id, ct) is not null) return (ServiceResult.Conflict(ApprovalMessages.Pending), null);
         if (module.Workflow is { } lockWf && (await approvalLock.ForModuleAsync(module, null, ct)).IsLockedState(lockWf.StateOf(previous)))
@@ -75,7 +75,7 @@ public sealed class AttachmentUploadGate(
         if ((!AmendService.AmendGate.IsAmending(module.Workflow, previous) && await factLock.IsFrozenAsync(record.Id, ct)) || await ledgerGate.IsLedgerAsync(module, ct))
             return (ServiceResult.Conflict(MessageRef.Of(MessageText.AttachmentPosted)), null);
         if (!RecordValueProcessor.WritablePredicate(module, previous, perms, registry, userIds, today)(field))
-            return (Invalid(field.Key, "此欄位目前不可修改"), null);
+            return (ServiceResult.Invalid(field.Key, "此欄位目前不可修改"), null);
 
         if (!(settings.UploadEnabled || ServerUploadScope.Active)) return (UploadDisabled(settings), null);
         return (null, new UploadTarget(record, module, field, previous));
@@ -84,11 +84,6 @@ public sealed class AttachmentUploadGate(
     public static ServiceResult UploadDisabled(AttachmentSettings settings) =>
         ServiceResult.Conflict(settings.DisabledReason is { Length: > 0 } reason
             ? $"{AttachmentRules.UploadDisabledPrefix}：{reason}" : AttachmentRules.UploadDisabledPrefix);
-
-    private static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
-
-    private static ServiceResult Invalid(string key, MessageRef message) => ServiceResult.Invalid(key, message);
 }
 
 /// <summary>
@@ -123,17 +118,17 @@ public sealed class UploadAttachmentHandler(
         var (record, module, field, previous) = target!;
 
         var name = AttachmentRules.CleanName(request.FileName);
-        if (name is null) return Invalid(field.Key, AttachmentRules.NameRequired);
+        if (name is null) return ServiceResult.Invalid(field.Key, AttachmentRules.NameRequired);
         var ext = AttachmentRules.ExtensionOf(name);
-        if (ext is null || !await AttachmentRules.IsAllowedAsync(policies, ext, ct)) return Invalid(field.Key, AttachmentRules.ExtensionRejected);
+        if (ext is null || !await AttachmentRules.IsAllowedAsync(policies, ext, ct)) return ServiceResult.Invalid(field.Key, AttachmentRules.ExtensionRejected);
 
         var existing = AttachmentValue.Parse(previous.GetValueOrDefault(field.Key));
         if (existing.Count >= await policies.IntAsync(PolicyCatalog.AttachmentMaxFilesPerField, module.Id, ct))
-            return Invalid(field.Key, AttachmentRules.TooMany);
+            return ServiceResult.Invalid(field.Key, AttachmentRules.TooMany);
 
         var id = Guid.NewGuid().ToString("N");
         var size = await store.SaveAsync(id, request.Content, await policies.IntAsync(PolicyCatalog.AttachmentMaxFileBytes, module.Id, ct), ct);
-        if (size is null) return Invalid(field.Key, AttachmentRules.TooLarge);
+        if (size is null) return ServiceResult.Invalid(field.Key, AttachmentRules.TooLarge);
         tracker.Track(id);
 
         try
@@ -156,11 +151,6 @@ public sealed class UploadAttachmentHandler(
             throw;
         }
     }
-
-    private static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
-
-    private static ServiceResult Invalid(string key, MessageRef message) => ServiceResult.Invalid(key, message);
 }
 
 /// <summary>

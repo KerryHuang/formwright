@@ -40,8 +40,8 @@ public static class TaskViewRules
     public static (TaskBoardConfig? Config, ServiceResult? Error) Config(JsonElement? json, TaskBoardConfig? fallback)
     {
         if (json is not { } el || el.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            return fallback is null ? (null, Bad("config", "看板設定必填")) : (fallback, null);
-        if (el.ValueKind != JsonValueKind.Object) return (null, Bad("config", "看板設定必須是物件"));
+            return fallback is null ? (null, ServiceResult.Invalid("config", "看板設定必填")) : (fallback, null);
+        if (el.ValueKind != JsonValueKind.Object) return (null, ServiceResult.Invalid("config", "看板設定必須是物件"));
         var (config, errors) = TaskBoardConfig.Parse(el.GetRawText());
         return config is null ? (null, ServiceResult.Invalid(new Dictionary<string, string[]> { ["config"] = errors.ToArray() })) : (config, null);
     }
@@ -92,9 +92,6 @@ public static class TaskViewRules
         suffix = Cut(suffix, MaxCopySuffix);
         return Cut(name, MaxName - suffix.Length) + suffix;
     }
-
-    public static ServiceResult Bad(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
 }
 
 public class GetTaskViewsHandler(ITaskViewRepository views, TaskViewAccess access, IPermissionRepository permissions)
@@ -217,11 +214,11 @@ public class SetTaskViewSharesHandler(TaskViewAccess access, IPermissionReposito
         if (view.OwnerUserId != viewer.UserId) return ServiceResult.Forbidden();
 
         // JSON 陣列可以含 null 元素，不能直接解參照
-        if (request.Shares.Any(s => s is null)) return TaskViewRules.Bad("shares", TaskViewMessages.ShareKindInvalid);
+        if (request.Shares.Any(s => s is null)) return ServiceResult.Invalid("shares", TaskViewMessages.ShareKindInvalid);
         var targets = request.Shares.Select(s => (Kind: s.Kind?.Trim() ?? "", Id: s.Id?.Trim() ?? "")).Distinct().ToList();
         if (targets.Count > TaskViewRules.MaxShares) return ServiceResult.Invalid("shares", TaskViewMessages.TooManySharesOf(view.Kind, TaskViewRules.MaxShares));
         if (targets.Any(t => t.Kind is not (TaskViewShareKinds.User or TaskViewShareKinds.Group or TaskViewShareKinds.Department) || t.Id.Length == 0))
-            return TaskViewRules.Bad("shares", TaskViewMessages.ShareKindInvalid);
+            return ServiceResult.Invalid("shares", TaskViewMessages.ShareKindInvalid);
         var users = (await permissions.ListUsersAsync(ct)).Select(u => u.UserId).ToHashSet();
         var groups = (await permissions.ListGroupsAsync(ct)).Select(g => g.Id.ToString(CultureInfo.InvariantCulture)).ToHashSet();
         var departments = (await org.ListAsync(ct)).Select(d => d.Id.ToString(CultureInfo.InvariantCulture)).ToHashSet();
@@ -231,7 +228,7 @@ public class SetTaskViewSharesHandler(TaskViewAccess access, IPermissionReposito
             TaskViewShareKinds.Group => groups.Contains(t.Id),
             _ => departments.Contains(t.Id),
         };
-        if (!targets.All(Exists)) return TaskViewRules.Bad("shares", TaskViewMessages.ShareTargetMissing);
+        if (!targets.All(Exists)) return ServiceResult.Invalid("shares", TaskViewMessages.ShareTargetMissing);
 
         // 只動差異：同一個 key 先刪再加會讓追蹤中的實體衝突
         view.Shares.RemoveAll(s => !targets.Contains((s.TargetKind, s.TargetId)));

@@ -48,12 +48,12 @@ public class ModuleSettingsApplier(
         if (titleChanged && await fixedRecords.RejectAsync(module, rows, ct) is { } fixedRecord) return fixedRecord;
 
         if (change.TitleFieldId.Sent && await TitleFieldErrorAsync(module, change.TitleFieldId.Value, ct) is { } titleError)
-            return Invalid(keys.TitleFieldId, titleError);
+            return ServiceResult.Invalid(keys.TitleFieldId, titleError);
         if (change.TitleTemplate is { Sent: true, Value: { } template })
         {
-            if (module.Kind == ModuleKind.Extension) return Invalid(keys.TitleTemplate, ExtensionTitle);
+            if (module.Kind == ModuleKind.Extension) return ServiceResult.Invalid(keys.TitleTemplate, ExtensionTitle);
             if (module.TitleTemplate != template && await TemplateErrorAsync(module, template, ct) is { } templateError)
-                return Invalid(keys.TitleTemplate, templateError);
+                return ServiceResult.Invalid(keys.TitleTemplate, templateError);
         }
 
         if (change.Name.Sent) module.NameI18n = change.Name.Value;
@@ -122,7 +122,4 @@ public class ModuleSettingsApplier(
             ? $"標題樣板不能引用有隱藏例外的欄位 {h.LabelI18n.Resolve(requestLocale.Current)}"
             : null;
     }
-
-    private static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
 }

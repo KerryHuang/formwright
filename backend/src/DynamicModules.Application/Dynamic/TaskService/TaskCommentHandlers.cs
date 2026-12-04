@@ -64,17 +64,17 @@ public class AddTaskCommentHandler(ITaskRepository tasks, TaskAccess access, Tas
         if (p.Frozen) return ServiceResult.Conflict(ModuleGate.ClosedMessage);
 
         var body = request.Body?.Trim() ?? "";
-        if (body.Length == 0 && request.Files.Count == 0) return Invalid("body", TaskMessages.BodyRequired);
-        if (body.Length > TaskCommentRules.BodyMax) return Invalid("body", TaskMessages.BodyTooLong);
+        if (body.Length == 0 && request.Files.Count == 0) return ServiceResult.Invalid("body", TaskMessages.BodyRequired);
+        if (body.Length > TaskCommentRules.BodyMax) return ServiceResult.Invalid("body", TaskMessages.BodyTooLong);
         if (request.Files.Count > 0 && !(settings.UploadEnabled || ServerUploadScope.Active)) return AttachmentUploadGate.UploadDisabled(settings);
         var maxFiles = await policies.IntAsync(PolicyCatalog.AttachmentMaxFilesPerComment, task.ModuleId, ct);
-        if (request.Files.Count > maxFiles) return Invalid("files", TaskMessages.TooManyFiles(maxFiles));
+        if (request.Files.Count > maxFiles) return ServiceResult.Invalid("files", TaskMessages.TooManyFiles(maxFiles));
         var names = new List<string>();
         foreach (var f in request.Files)
         {
             var name = AttachmentRules.CleanName(f.FileName);
-            if (name is null) return Invalid("files", AttachmentRules.NameRequired);
-            if (AttachmentRules.ExtensionOf(name) is not { } ext || !await AttachmentRules.IsAllowedAsync(policies, ext, ct)) return Invalid("files", AttachmentRules.ExtensionRejected);
+            if (name is null) return ServiceResult.Invalid("files", AttachmentRules.NameRequired);
+            if (AttachmentRules.ExtensionOf(name) is not { } ext || !await AttachmentRules.IsAllowedAsync(policies, ext, ct)) return ServiceResult.Invalid("files", AttachmentRules.ExtensionRejected);
             names.Add(name);
         }
 
@@ -90,7 +90,7 @@ public class AddTaskCommentHandler(ITaskRepository tasks, TaskAccess access, Tas
                 if (size is null)
                 {
                     Discard(written);
-                    return Invalid("files", AttachmentRules.TooLarge);
+                    return ServiceResult.Invalid("files", AttachmentRules.TooLarge);
                 }
                 written.Add(key);
                 attachments.Add(new TaskCommentAttachment
@@ -126,9 +126,6 @@ public class AddTaskCommentHandler(ITaskRepository tasks, TaskAccess access, Tas
         var value = string.IsNullOrWhiteSpace(raw) ? "application/octet-stream" : raw.Trim();
         return value.Length <= TaskCommentRules.ContentTypeMax ? value : value[..TaskCommentRules.ContentTypeMax];
     }
-
-    private static ServiceResult Invalid(string key, string message) =>
-        ServiceResult.Invalid(new Dictionary<string, string[]> { [key] = [message] });
 }
 
 /// <summary>看得到任務就能下載（不看記錄權限），Closed 模組也可以；附件不屬於這則留言或留言已撤回時 404。</summary>
