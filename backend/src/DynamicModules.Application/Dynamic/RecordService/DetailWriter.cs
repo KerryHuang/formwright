@@ -276,6 +276,8 @@ public class DetailWriter(
                 ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
                 : null,
             scaleOverrides: scaleOverrides);
+        LinePickStep.CheckDerivedUnchanged(set.Child, previous, values, row.SystemKeys, mirrors,
+            e => e.Resolve(messages, locale.Current), rowErrors);
         await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct,
             mirrors ? row.SystemKeys : null);
         await lookupCandidates.AddErrorsAsync(set.Child, values, previous, chainHeader, record?.Id, null,

@@ -98,6 +98,30 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         return new Outcome(derivedRefs, systemKeys);
     }
 
+    /// <summary>
+    /// 規則 2 的第二道：<see cref="ApplyAsync"/> 只看得到請求送來的值，帶值鏈、查表之後還會改寫 to，所以全部算完後拿最終值和保存值再比一次。
+    /// 系統寫入（轉換、沖銷鏡像）不擋；已有錯誤的欄位不覆蓋。
+    /// </summary>
+    public static void CheckDerivedUnchanged(
+        Module module, IReadOnlyDictionary<string, JsonElement?>? previous, IReadOnlyDictionary<string, JsonElement?> values,
+        IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<MessageRef, string> text, Dictionary<string, string[]> errors)
+    {
+        if (previous is null || mirror) return;
+        var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
+        foreach (var field in fields.Where(f => f.Type == FieldType.Reference && f.Config.Derive is { Count: > 0 }))
+        {
+            var before = KeyIn(previous, field.Key);
+            if (before is null || KeyIn(values, field.Key) != before) continue;
+            foreach (var map in field.Config.Derive!)
+            {
+                if (fields.FirstOrDefault(f => f.Id == map.To) is not { } to) continue;
+                if (requestSystemKeys?.Contains(to.Key) == true || errors.ContainsKey(to.Key)
+                    || Same(values.GetValueOrDefault(to.Key), previous.GetValueOrDefault(to.Key))) continue;
+                errors[to.Key] = [text(MessageRef.Of(MessageText.LineTraceDerivedLocked, to.LabelI18n, field.LabelI18n))];
+            }
+        }
+    }
+
     private static Outcome Fail(string key, MessageRef error, bool conflict = false) => new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
 
     /// <summary>凍結（T-13）：有事件事實，或有其他模組的未刪除記錄以一般參照或明細追溯指向本筆（明細關係不算）。</summary>

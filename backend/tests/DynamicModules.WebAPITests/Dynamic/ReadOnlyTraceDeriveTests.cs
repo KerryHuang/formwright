@@ -75,6 +75,22 @@ public class ReadOnlyTraceDeriveTests : PartnerEventTestKit
             .Should().Be($"{field}由sourceLine帶入，不能修改");
     }
 
+    /// <summary>只改品項、不送鎖住的欄位：查表會依新品項重算換算率，最終值一樣要擋。</summary>
+    [Fact]
+    public async Task Converted_ChangeThingOnly_LookupWouldRewriteLocked_400()
+    {
+        var id = await ConvertAsync();
+        var y = await CreateAsync(L.Thing, new() { ["name"] = "Y", ["baseMeasure"] = _a },
+            new() { [L.ThingAlt] = [new() { ["measure"] = _b, ["factor"] = 2, ["active"] = true }] });
+        var res = await SaveLineAsync(id, new() { ["thing"] = y });
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        var key = $"details.{L.OutLine}[0].{await KeyAsync(L.OutLine, "factor")}";
+        JsonDocument.Parse(body).RootElement.GetProperty("errors").GetProperty(key)[0].GetString()
+            .Should().Be("factor由sourceLine帶入，不能修改");
+        (await OutValueAsync("factor")).GetDecimal().Should().Be(0.5m);
+    }
+
     [Fact]
     public async Task Converted_ChangeQty_And_SendSameValue_Ok()
     {
