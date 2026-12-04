@@ -247,6 +247,16 @@ public sealed class BuiltinUnitSalesTests : IDisposable
         (await NumAsync(order, "換算率")).Should().Be(24);
     }
 
+    [Fact]
+    public async Task Schema_UnitRatio_IsReadOnly()
+    {
+        await SetupAsync();
+        var schema = await JsonOf(await Admin.GetAsync($"{Base}/modules/{R.Order}/schema"));
+        var key = (await _rig.KeysAsync(R.OrderLine))["換算率"];
+        var field = schema.GetProperty("details")[0].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("key").GetString() == key);
+        field.GetProperty("config").GetProperty("readOnly").GetBoolean().Should().BeTrue(field.ToString());
+    }
+
     /// <summary>手動出貨明細預設庫存單位（瓶），品項的參考售價是每箱的價，不能直接帶（B1）。</summary>
     [Fact]
     public async Task ManualShipment_DoesNotFillPerSellUnitPriceAsStockUnitPrice()

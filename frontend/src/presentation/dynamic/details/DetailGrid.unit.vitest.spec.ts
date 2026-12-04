@@ -67,6 +67,13 @@ describe('DetailGrid 單位（s2g1）', () => {
     expect(w.findComponent(MoneyNumberInput).props('scale')).toBe(0);
   });
 
+  it('configReadOnly_NumberCell_Readonly', () => {
+    const ratio: SchemaField = { id: 5, key: 'f_5', type: 'decimal', label: { 'zh-TW': '換算率' }, options: [], config: { ...base, scale: 6, readOnly: true } };
+    const w = mountGrid([row({ f_1: 7, f_2: 10, f_3: 1, f_4: null, f_5: 24 })], { ...detail, fields: [...fields, ratio] });
+    const input = w.findAllComponents(MoneyNumberInput).at(-1)!;
+    expect(input.find('input').attributes('readonly')).toBeDefined();
+  });
+
   it('derivedTrace_UnitReadonly_ShowsHint', () => {
     const w = mountGrid([row({ f_1: 7, f_2: 10, f_3: 1, f_4: 55 })]);
     expect(picker(w, 1).props('readonly')).toBe(true);
