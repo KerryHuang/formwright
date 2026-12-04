@@ -300,7 +300,7 @@ public class InventoryAppTests : IDisposable
     }
 
     [Fact]
-    public async Task KeeperCreatedShipmentLines_CarryThePrice_SoTheReportAndPrintHaveNumbers()
+    public async Task KeeperTypedShipmentPrice_FeedsTheReportAndPrint()
     {
         var rig = await OpenAsync(_admin);
         var item = await rig.ItemAsync("控制器", price: 250);
@@ -310,9 +310,9 @@ public class InventoryAppTests : IDisposable
         var keeper = _app.AsUser(Keeper);
         var l = await rig.F("shipment-line");
 
-        var draft = await rig.ShipmentDraftAsync(customer, wh, item, 2, keeper);
+        var draft = await rig.ShipmentDraftAsync(customer, wh, item, 2, keeper, price: 250);
         var line = draft.GetProperty("details").GetProperty(rig.Key("shipment-line"))[0];
-        Num(line, l["單價"]).Should().Be(250m, "倉管有金額權限，帶值帶得到單價");
+        Num(line, l["單價"]).Should().Be(250m, "倉管有金額權限，填得了單價");
         Num(line, l["金額"]).Should().Be(500m);
         await rig.TransitionOk(keeper, draft, "shipment", "已出貨");
         await rig.ShipmentDraftAsync(customer, wh, item, 3, keeper);   // 草稿不計入出貨金額
@@ -396,7 +396,7 @@ public class InventoryAppTests : IDisposable
         var wh = await rig.WarehouseAsync("A", "成品倉");
         var customer = await rig.CustomerAsync("<script>alert(1)</script>宏達");
         await rig.OpeningAsync(wh, item, 20);
-        var shipment = await rig.ShipmentDraftAsync(customer, wh, item, 10);
+        var shipment = await rig.ShipmentDraftAsync(customer, wh, item, 10, price: 1200);
 
         var templates = await JsonOf(await _admin.GetAsync($"{Base}/modules/{rig.Key("shipment")}/print-templates"));
         templates.EnumerateArray().Select(t => t.GetProperty("key").GetString()).Should().Contain("inv-ship-sheet");

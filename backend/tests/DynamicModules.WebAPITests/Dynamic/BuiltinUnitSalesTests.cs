@@ -247,6 +247,26 @@ public sealed class BuiltinUnitSalesTests : IDisposable
         (await NumAsync(order, "換算率")).Should().Be(24);
     }
 
+    /// <summary>手動出貨明細預設庫存單位（瓶），品項的參考售價是每箱的價，不能直接帶（B1）。</summary>
+    [Fact]
+    public async Task ManualShipment_DoesNotFillPerSellUnitPriceAsStockUnitPrice()
+    {
+        await SetupAsync(inventory: true);
+        var item = await WaterAsync();
+        var customer = await PartnerAsync(Admin, "晨曦機械手動出貨");
+        var warehouse = R.Id(await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/inv-warehouse/records",
+            new { values = await ByKeyAsync("inv-warehouse", ("倉庫代號", "W1"), ("名稱", "成品倉")) })));
+        var shipment = R.Id(await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/modules/{Shipment}/records", new
+        {
+            values = await ByKeyAsync(Shipment, ("客戶", customer), ("出庫倉", warehouse)),
+            details = new Dictionary<string, object[]> { [ShipmentLine] = [new { values = await ByKeyAsync(ShipmentLine, ("品項", item), ("數量", 1)) }] }
+        })));
+        var priceKey = (await _rig.KeysAsync(ShipmentLine))["單價"];
+        var values = (await LineAsync(shipment, ShipmentLine)).GetProperty("values");
+        (values.TryGetProperty(priceKey, out var price) && price.ValueKind == JsonValueKind.Number ? price.GetDecimal() : (decimal?)null)
+            .Should().BeNull();
+    }
+
     [Fact]
     public async Task OrderToShipment_CopiesUnitAndRatio_ChangeUnit400_ManualShipmentOk()
     {

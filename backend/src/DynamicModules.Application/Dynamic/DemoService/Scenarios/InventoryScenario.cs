@@ -148,10 +148,11 @@ public sealed class InventoryScenario : IDemoScenario
             ReceivePallet(day.ToDateTime(new TimeOnly(15, 0)), "棧板採購單 第 2 棧板到貨（草稿）");
         }
 
+        // 手動出貨的單價要自己填（不自動帶參考售價）
         // ---- 出貨單：2 張不經訂單、手動建立（由訂單轉的在 ShipmentScenario），過帳後庫存減少；第 2 張過帳後被主管取消（沖回庫存）----
-        var shipments = new (int DaysAgo, int Customer, (string Item, int Qty)[] Lines, bool Cancel)[]
+        var shipments = new (int DaysAgo, int Customer, (string Item, int Qty, int Price)[] Lines, bool Cancel)[]
         {
-            (40, 0, [("PT-001", 20), ("PT-002", 20)], false), (30, 1, [("FG-001", 2), ("PT-003", 10)], true)
+            (40, 0, [("PT-001", 20, 234), ("PT-002", 20, 195)], false), (30, 1, [("FG-001", 2, 6800), ("PT-003", 10, 830)], true)
         };
         for (var i = 0; i < shipments.Length; i++)
         {
@@ -168,7 +169,8 @@ public sealed class InventoryScenario : IDemoScenario
                 Details: new()
                 {
                     [ctx.Inventory.Ids.ModuleKeys["shipment-line"]] = s.Lines.Select(l => new DetailRowInput(null,
-                        ctx.Inventory.Values("shipment-line", ("item", MasterScenario.ItemByNo(plan, l.Item).Id), ("qty", (decimal)l.Qty)), null)).ToList()
+                        ctx.Inventory.Values("shipment-line", ("item", MasterScenario.ItemByNo(plan, l.Item).Id), ("qty", (decimal)l.Qty),
+                            ("price", (decimal)l.Price)), null)).ToList()
                 }));
             at = After(at, 0);
             plan.Update(shipment, at, Keeper, $"{label} 出貨過帳", Status("shipment", "shipped"));

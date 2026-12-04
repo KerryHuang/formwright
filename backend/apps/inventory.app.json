@@ -1101,10 +1101,6 @@
                     {
                       "from": "item/item.name",
                       "to": "itemName"
-                    },
-                    {
-                      "from": "item/item.price",
-                      "to": "price"
                     }
                   ]
                 },

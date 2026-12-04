@@ -260,7 +260,9 @@ public class ItemMasterTests : IDisposable
         var po = await PoAsync(_admin, item);
         Num(LineOf(po, "pur-po-line"), (await FieldsByLabel(_admin, "pur-po-line"))["單價"]).Should().Be(60m);
         var shipment = await Created(await ShipmentAsync(item, warehouse));
-        Num(LineOf(shipment, "inv-shipment-line"), (await FieldsByLabel(_admin, "inv-shipment-line"))["單價"]).Should().Be(100m);
+        // 手動出貨不自動帶售價（s2g1 B1）：參考售價是每一預設銷售單位的價，明細預設庫存單位
+        LineOf(shipment, "inv-shipment-line").GetProperty("values")
+            .TryGetProperty((await FieldsByLabel(_admin, "inv-shipment-line"))["單價"], out _).Should().BeFalse();
         foreach (var kind in new[] { "quote", "order" })
         {
             var doc = await Created(await SalesDocAsync(kind, item));

@@ -278,7 +278,7 @@ internal sealed class InventoryRig
     public async Task OpeningAsync(long warehouse, long item, decimal qty) =>
         await TransitionOk(Admin, await AdjustDraftAsync(warehouse, item, qty, "期初"), "adjust", "已過帳");
 
-    public async Task<HttpRequestMessage> ShipmentRequestAsync(long customer, long warehouse, IEnumerable<(long Item, decimal Qty)> lines)
+    public async Task<HttpRequestMessage> ShipmentRequestAsync(long customer, long warehouse, IEnumerable<(long Item, decimal Qty)> lines, decimal? price = null)
     {
         var h = await F("shipment");
         var l = await F("shipment-line");
@@ -291,16 +291,18 @@ internal sealed class InventoryRig
                 {
                     [Key("shipment-line")] = lines.Select(x => (object)new
                     {
-                        values = new Dictionary<string, object> { [l["品項"]] = x.Item, [l["數量"]] = x.Qty }
+                        values = price is null
+                            ? new Dictionary<string, object> { [l["品項"]] = x.Item, [l["數量"]] = x.Qty }
+                            : new Dictionary<string, object> { [l["品項"]] = x.Item, [l["數量"]] = x.Qty, [l["單價"]] = price }
                     }).ToArray()
                 }
             })
         };
     }
 
-    public async Task<JsonElement> ShipmentDraftAsync(long customer, long warehouse, long item, decimal qty, HttpClient? as_ = null)
+    public async Task<JsonElement> ShipmentDraftAsync(long customer, long warehouse, long item, decimal qty, HttpClient? as_ = null, decimal? price = null)
     {
-        var res = await (as_ ?? Admin).SendAsync(await ShipmentRequestAsync(customer, warehouse, [(item, qty)]));
+        var res = await (as_ ?? Admin).SendAsync(await ShipmentRequestAsync(customer, warehouse, [(item, qty)], price));
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
         return await JsonOf(res);
     }
