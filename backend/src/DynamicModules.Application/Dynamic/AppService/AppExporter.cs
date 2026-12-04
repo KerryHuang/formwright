@@ -238,7 +238,9 @@ public sealed partial class AppExporter(
         {
             // 主檔套件不收流程（§4.1）：客戶在設計器加的就留在資料庫，不寫進檔案，否則匯出的檔案會被匯入驗證退回
             warnings.Add(Text(MessageText.ExportMasterFlowsOmitted));
-            workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = []; checkList = [];
+            workflows = []; conversionList = []; printList = []; ledgerList = []; eventList = [];
+            // 格式 19 起主檔套件可帶唯一類檢查（C-16）：和基準比對時要看得到，否則開啟後同版比對就判成客戶刪掉了
+            if (!compare) checkList = [];
         }
 
         var entities = exported.Modules.Where(m => m.HostEntityKey is not null).Select(m => m.HostEntityKey!)
