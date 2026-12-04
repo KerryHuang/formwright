@@ -32,3 +32,29 @@ describe('formatMegabytes', () => {
     expect(formatMegabytes(1.5 * 1024 ** 2, 'vi')).toBe('1,5');
   });
 });
+
+describe('邊界與非法輸入', () => {
+  it('B 依整數精度判斷升級，不顯示「1,024 B」', () => {
+    expect(formatBytes(1023.4, 'zh-TW')).toBe('1,023 B');
+    expect(formatBytes(1023.5, 'zh-TW')).toBe('1 KB');
+  });
+
+  it('負數照絕對值換單位再加負號；捨入成 0 不帶負號', () => {
+    expect(formatBytes(-1536, 'zh-TW')).toBe('-1.5 KB');
+    expect(formatBytes(-1023.5, 'zh-TW')).toBe('-1 KB');
+    expect(formatBytes(-0.2, 'zh-TW')).toBe('0 B');
+    expect(formatBytes(-0, 'zh-TW')).toBe('0 B');
+    expect(formatMegabytes(-1.5 * 1024 ** 2, 'zh-TW')).toBe('-1.5');
+  });
+
+  it.each([NaN, Infinity, -Infinity])('非有限數 %d → —', (n) => {
+    expect(formatBytes(n, 'zh-TW')).toBe('—');
+    expect(formatMegabytes(n, 'zh-TW')).toBe('—');
+  });
+
+  it.each(['zh_TW', ''])('格式錯誤的 locale「%s」退回預設格式，不拋例外', (bad) => {
+    const num = (1.5).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    expect(formatBytes(1536, bad)).toBe(`${num} KB`);
+    expect(formatMegabytes(1.5 * 1024 ** 2, bad)).toBe(num);
+  });
+});
