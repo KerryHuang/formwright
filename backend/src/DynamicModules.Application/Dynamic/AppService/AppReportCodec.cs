@@ -35,6 +35,14 @@ public static partial class AppReportCodec
         return name => types.TryGetValue(name, out var type) ? type : null;
     }
 
+    /// <summary>安裝與升級共用的查表：套件代號 → 這次配發的 Id（兩邊必須一致）。<paramref name="groupIds"/> 為 null 時不解析群組。</summary>
+    internal static Lookups LookupsOf(AppPackageData p, TemplateIdMap ids, IReadOnlyDictionary<string, long>? groupIds = null) => new(
+        code => ids.ModuleKeys.GetValueOrDefault(code),
+        name => ids.FieldIds.TryGetValue(name, out var id) ? id : null,
+        name => ids.OptionIds.TryGetValue(name, out var id) ? id : null,
+        TypesOf(p.Modules),
+        groupIds is null ? null : code => groupIds.TryGetValue(code, out var id) ? id : null);
+
     internal static bool IsOptionType(FieldType? type) => type is FieldType.Enum or FieldType.MultiEnum;
 
     /// <summary>

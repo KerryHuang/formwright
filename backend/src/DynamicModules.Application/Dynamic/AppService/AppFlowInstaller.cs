@@ -280,13 +280,6 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         return null;
     }
 
-    private static AppReportCodec.Lookups LookupsOf(AppPackageData p, TemplateIdMap ids, IReadOnlyDictionary<string, long>? groupIds = null) => new(
-        code => ids.ModuleKeys.GetValueOrDefault(code),
-        name => ids.FieldIds.TryGetValue(name, out var id) ? id : null,
-        name => ids.OptionIds.TryGetValue(name, out var id) ? id : null,
-        AppReportCodec.TypesOf(p.Modules),
-        groupIds is null ? null : code => groupIds.TryGetValue(code, out var id) ? id : null);
-
     /// <summary>
     /// 分錄 → 事件 → 檢查（事件的沖銷效果需要分錄，狀態轉移需要上面裝好的狀態機）。引用被排除欄位的項目整個略過並警告；
     /// 沖銷的事件或分錄被略過時，沖銷它們的事件也略過。其餘驗證（隱藏來源、事件循環等）由既有的設計器指令負責，失敗整批回滾。
@@ -295,7 +288,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
     internal async Task<(ServiceResult? Failure, HashSet<string> Skipped)> InstallLedgersAsync(
         AppPackageData p, TemplateIdMap ids, List<string> warnings, bool strict, CancellationToken ct)
     {
-        var lookups = LookupsOf(p, ids);
+        var lookups = AppReportCodec.LookupsOf(p, ids);
         var skippedLedgers = new HashSet<string>();
         foreach (var g in p.Ledgers)
         {
@@ -317,7 +310,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         AppPackageData p, TemplateIdMap ids, IReadOnlySet<string> skippedLedgers, List<string> warnings, bool strict, CancellationToken ct,
         IReadOnlyDictionary<string, long>? groupIds = null)
     {
-        var lookups = LookupsOf(p, ids, groupIds);
+        var lookups = AppReportCodec.LookupsOf(p, ids, groupIds);
         var skippedEvents = new HashSet<string>();
         var effectTarget = p.Events.SelectMany(e => e.Effects.Select(x => (Key: $"{e.Code}.{x.Code}", x.Target))).ToDictionary(x => x.Key, x => x.Target);
         foreach (var e in InDependencyOrder(p.Events))
@@ -341,7 +334,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
 
     internal async Task<ServiceResult?> InstallChecksAsync(AppPackageData p, TemplateIdMap ids, List<string> warnings, bool strict, CancellationToken ct)
     {
-        var lookups = LookupsOf(p, ids);
+        var lookups = AppReportCodec.LookupsOf(p, ids);
         foreach (var c in p.Checks)
         {
             var (input, errors) = AppEffectsCodec.ToInput(c, lookups);

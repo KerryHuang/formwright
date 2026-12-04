@@ -91,20 +91,11 @@ public class DeletionRepository(DynamicDbContext db) : IDeletionRepository
         {
             using var doc = JsonDocument.Parse(json);
             foreach (var key in fieldKeys)
-                if (doc.RootElement.TryGetProperty(key, out var v) && !IsEmpty(v))
+                if (doc.RootElement.TryGetProperty(key, out var v) && !StoredValue.IsEmpty(v))
                     counts[key] = counts.GetValueOrDefault(key) + 1;
         }
         return counts;
     }
-
-    /// <summary>空值：null、空白字串、空陣列；數字 0 與 false 是有值。</summary>
-    internal static bool IsEmpty(JsonElement v) => v.ValueKind switch
-    {
-        JsonValueKind.Null or JsonValueKind.Undefined => true,
-        JsonValueKind.String => string.IsNullOrWhiteSpace(v.GetString()),
-        JsonValueKind.Array => v.GetArrayLength() == 0,
-        _ => false
-    };
 
     public async Task<List<Record>> ListRecordsWithKeysAsync(long moduleId, IReadOnlyCollection<string> fieldKeys, CancellationToken ct)
     {

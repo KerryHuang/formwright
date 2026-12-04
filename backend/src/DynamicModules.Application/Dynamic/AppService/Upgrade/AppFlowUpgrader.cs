@@ -54,7 +54,7 @@ public sealed class AppFlowUpgrader(
         HashSet<string> NewCodes(string section) =>
             picked.Where(i => i.Section == section && IsNew(i)).Select(i => i.Id[(i.Id.IndexOf(':') + 1)..]).ToHashSet(StringComparer.Ordinal);
         List<UpgradeItemResponse> Modified(string section) => picked.Where(i => i.Section == section && !IsNew(i)).ToList();
-        var lookups = LookupsOf(n, ids, groupIds);
+        var lookups = AppReportCodec.LookupsOf(n, ids, groupIds);
 
         // 1. 狀態機第一趟：新模組（照開啟）、既有模組（以現況為底）
         var (failure, passes) = await installer.SaveWorkflowsAsync(n with { Workflows = newModuleWorkflows }, ids, groupIds, warnings, strict: true, ct);
@@ -177,7 +177,7 @@ public sealed class AppFlowUpgrader(
         var fresh = picked.Where(i => !ctx.C.ContainsKey(i.Id)).Select(i => i.Id["taskRule:".Length..]).ToHashSet(StringComparer.Ordinal);
         if (await installer.InstallTaskRulesAsync(n with { TaskRules = n.TaskRules.Where(r => fresh.Contains(r.Code)).ToList() },
                 ids, appId, warnings, ct, strict: true) is { } failure) return failure;
-        var lookups = LookupsOf(n, ids);
+        var lookups = AppReportCodec.LookupsOf(n, ids);
         foreach (var item in picked.Where(i => ctx.C.ContainsKey(i.Id)))
         {
             var code = item.Id["taskRule:".Length..];
@@ -202,13 +202,6 @@ public sealed class AppFlowUpgrader(
     /// <summary>以現況為底，換上這一項要寫的屬性（客戶改的保留，§6.3、T29）。</summary>
     private static T Merge<T>(UpgradeItemResponse item, T current, T incoming) =>
         AppUpgrader.Merge(current, incoming, item.Properties.Where(p => p.Result != CustomerOnly).Select(p => p.Key).ToHashSet(StringComparer.Ordinal));
-
-    private static AppReportCodec.Lookups LookupsOf(AppPackageData p, TemplateIdMap ids, IReadOnlyDictionary<string, long>? groupIds = null) => new(
-        code => ids.ModuleKeys.GetValueOrDefault(code),
-        name => ids.FieldIds.TryGetValue(name, out var id) ? id : null,
-        name => ids.OptionIds.TryGetValue(name, out var id) ? id : null,
-        AppReportCodec.TypesOf(p.Modules),
-        groupIds is null ? null : code => groupIds.TryGetValue(code, out var id) ? id : null);
 
     /// <summary>嚴格模式：引用找不到回 400，鍵是項目識別（T45）。</summary>
     private static ServiceResult Missing(string itemId, IEnumerable<string> errors) =>

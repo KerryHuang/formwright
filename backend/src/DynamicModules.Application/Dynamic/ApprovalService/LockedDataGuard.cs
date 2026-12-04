@@ -82,19 +82,11 @@ public sealed class LockedDataGuard(ApprovalLockService locks, IRecordRepository
         var list = rows.ToList();
         foreach (var f in fields)
         {
-            var n = list.Count(v => v.TryGetValue(f.Key, out var raw) && raw is { } e && !IsEmpty(e));
+            var n = list.Count(v => v.TryGetValue(f.Key, out var raw) && raw is { } e && !StoredValue.IsEmpty(e));
             if (n > 0) return (f, n);
         }
         return null;
     }
-
-    private static bool IsEmpty(JsonElement v) => v.ValueKind switch
-    {
-        JsonValueKind.Null or JsonValueKind.Undefined => true,
-        JsonValueKind.String => string.IsNullOrWhiteSpace(v.GetString()),
-        JsonValueKind.Array => v.GetArrayLength() == 0,
-        _ => false
-    };
 
     private string Label(Field f) => f.LabelI18n.Resolve(requestLocale.Current);
 }
