@@ -32,7 +32,7 @@ public class ScaleFromCheckTests
         var cache = new CachedSystemPolicy(scopes, TimeProvider.System, PolicyEnvironmentDefaults.Empty,
             new LocaleRegistry(scopes, TimeProvider.System, NullLogger<LocaleRegistry>.Instance), NullLogger<CachedSystemPolicy>.Instance);
         var locale = new RequestLocale(new ZhTw(), cache);
-        var check = new ScaleFromCheck(new ScaleFromResolver(null!, null!, locale), locale, BuiltinMessageCatalog.Instance);
+        var check = new ScaleFromCheck(new ScaleFromResolver(null!, null!, locale), null!, null!, null!, locale, BuiltinMessageCatalog.Instance);
         var module = new Module { Id = 1, Key = "m", Blocks = [new Block { Fields = [Places, Qty] }] };
         var values = new Dictionary<string, JsonElement?>
         {
