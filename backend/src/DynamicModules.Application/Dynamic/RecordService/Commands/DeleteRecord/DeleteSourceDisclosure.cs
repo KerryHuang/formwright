@@ -21,7 +21,7 @@ public sealed class DeleteSourceDisclosure(IModuleRepository modules, IDynamicAc
     private readonly Dictionary<long, EffectivePermissions?> _byModule = [];
 
     public async Task<bool> VisibleAsync(Record source, Field field, CancellationToken ct) =>
-        await PermissionsOfAsync(source.ModuleId, ct) is { } p && p.CanSee(field) && RecordReadGate.InScope(p, source.OwnerUserId);
+        await PermissionsOfAsync(source.ModuleId, ct) is { } p && p.CanSee(field) && p.InScope(source.OwnerUserId);
 
     public async Task<bool> AllVisibleAsync(IEnumerable<(Record Record, Field Field)> affected, CancellationToken ct)
     {

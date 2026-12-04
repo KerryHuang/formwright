@@ -217,7 +217,7 @@ internal static class DesignerPreviewInputs
         {
             if (await records.GetAsync(id, ct) is not { } record || record.ModuleId != module.Id
                 || !module.IsReadable() || (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is not { } read
-                || !ApprovalReader.InScope(read, record.OwnerUserId))
+                || !read.InScope(record.OwnerUserId))
                 return (null, ServiceResult.NotFound(RecordMapper.RecordNotFound));
             values = RecordValueProcessor.Parse(record.ValuesJson);
         }

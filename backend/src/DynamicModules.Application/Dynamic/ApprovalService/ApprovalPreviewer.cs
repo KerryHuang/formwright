@@ -32,7 +32,7 @@ public sealed class ApprovalSubmitEligibility(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (null, null, blocked);
         if (access.Permissions is not { } perms) return (null, null, access.Denied!);
-        if (!RecordReadGate.InScope(perms, record.OwnerUserId)) return (null, null, RecordReadGate.NotFound());
+        if (!perms.InScope(record.OwnerUserId)) return (null, null, RecordReadGate.NotFound());
         return (record, module, null);
     }
 

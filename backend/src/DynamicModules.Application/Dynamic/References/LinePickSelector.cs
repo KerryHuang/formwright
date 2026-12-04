@@ -86,8 +86,8 @@ public class LinePickSelector(IModuleRepository modules, IRecordRepository recor
         {
             var values = RecordValueProcessor.Parse(line.ValuesJson);
             if (HeaderOf(scope, values) is not { } headerId || !headers.TryGetValue(headerId, out var header)) continue;
-            if (scope.HeaderPerms is { } hp && (!RecordReadGate.InScope(hp, header.OwnerUserId)
-                || !RecordReadGate.InScope(scope.LinePerms!, header.OwnerUserId))) continue;
+            if (scope.HeaderPerms is { } hp && (!hp.InScope(header.OwnerUserId)
+                || !scope.LinePerms!.InScope(header.OwnerUserId))) continue;
             if (guardField is not null && !InOptions(RecordValueProcessor.Parse(header.ValuesJson), guardField, pick.HeaderGuard!.OptionIds)) continue;
             if (pick.Where is { } where && !await filter.MatchesAsync(where, scope.LineModule, values, ct)) continue;
             var lineNo = scope.LinePerms is { } lp ? RecordAutoNumbers.LineNoOf(scope.LineModule, lp, line.Id, values) : line.Id.ToString(CultureInfo.InvariantCulture);

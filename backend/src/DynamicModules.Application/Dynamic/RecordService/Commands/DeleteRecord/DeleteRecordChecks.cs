@@ -35,7 +35,7 @@ public sealed class DeleteRecordChecks(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (null, blocked);
         if (access.Permissions is not { } perms) return (null, access.Denied!);
-        if (!RecordReadGate.InScope(perms, record.OwnerUserId)) return (null, RecordReadGate.NotFound());
+        if (!perms.InScope(record.OwnerUserId)) return (null, RecordReadGate.NotFound());
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return (null, ledgerLocked);
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), null, true, ct) is { } approvalBlocked)
             return (null, approvalBlocked);

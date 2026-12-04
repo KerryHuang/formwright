@@ -22,9 +22,6 @@ public static class RecordReadGate
 {
     public static ServiceResult NotFound() => ServiceResult.NotFound(RecordMapper.RecordNotFound);
 
-    public static bool InScope(EffectivePermissions p, string ownerUserId) =>
-        p.OwnerUserIds is null || p.OwnerUserIds.Contains(ownerUserId);
-
     /// <summary>記錄存在、模組可讀、是表頭；否則 null（呼叫端回 <see cref="NotFound"/>）。不看權限。</summary>
     public static async Task<(Record Record, Module Module)?> LoadAsync(
         long recordId, IRecordRepository records, IModuleRepository modules, CancellationToken ct)
@@ -43,7 +40,7 @@ public static class RecordReadGate
         if (await LoadAsync(recordId, records, modules, ct) is not { } loaded) return null;
         var (record, module) = loaded;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        return read is not null && InScope(read, record.OwnerUserId) ? new RecordRead(record, module, read) : null;
+        return read is not null && read.InScope(record.OwnerUserId) ? new RecordRead(record, module, read) : null;
     }
 
     /// <summary>
@@ -57,8 +54,8 @@ public static class RecordReadGate
         if (await LoadAsync(recordId, records, modules, ct) is not { } loaded) return null;
         var (record, module) = loaded;
         var acted = await guard.AuthorizeAsync(module, action, ct);
-        if (acted.Permissions is { } a && InScope(a, record.OwnerUserId)) return new RecordAction(record, module, acted);
+        if (acted.Permissions is { } a && a.InScope(record.OwnerUserId)) return new RecordAction(record, module, acted);
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        return read is not null && InScope(read, record.OwnerUserId) ? new RecordAction(record, module, acted) : null;
+        return read is not null && read.InScope(record.OwnerUserId) ? new RecordAction(record, module, acted) : null;
     }
 }

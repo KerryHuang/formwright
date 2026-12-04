@@ -54,7 +54,7 @@ public sealed class AttachmentUploadGate(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return (blocked, null);
         if (access.Permissions is not { } perms) return (access.Denied!, null);
-        if (!RecordReadGate.InScope(perms, record.OwnerUserId)) return (RecordReadGate.NotFound(), null);
+        if (!perms.InScope(record.OwnerUserId)) return (RecordReadGate.NotFound(), null);
 
         var field = module.Blocks.SelectMany(b => b.Fields)
             .FirstOrDefault(f => f.Id == fieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Attachment);

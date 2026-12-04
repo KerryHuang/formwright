@@ -32,7 +32,7 @@ public sealed class ApprovalReader(IApprovalInstanceRepository repo, IDynamicAcc
         var candidates = wf.Transitions.Where(t => t.From == from && t.Approval is { Required: true }).ToList();
         if (candidates.Count == 0) return [];
         var edit = (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions;
-        if (edit is null || !InScope(edit, record.OwnerUserId)) return [];
+        if (edit is null || !edit.InScope(record.OwnerUserId)) return [];
         var targets = new List<long>();
         PermissionInputs? inputs = null;
         foreach (var t in candidates)
@@ -92,22 +92,20 @@ public sealed class ApprovalReader(IApprovalInstanceRepository repo, IDynamicAcc
     private async Task<bool> SeesWholeAsync(Module module, Record record, ApprovalInstance inst, CancellationToken ct)
     {
         if (inst.InitiatorUserId == user.UserId) return true;
-        if (module.IsReadable() && (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && InScope(read, record.OwnerUserId)) return true;
+        if (module.IsReadable() && (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && read.InScope(record.OwnerUserId)) return true;
         return await IsManagerAsync(module, record, ct);
     }
 
     /// <summary>模組可讀、Approve 動作軸、記錄在資料範圍內（簽核管理員，設計 §7.8）。</summary>
     public async Task<bool> IsManagerAsync(Module module, Record record, CancellationToken ct) =>
         module.IsReadable() && (await guard.AuthorizeAsync(module, PermissionAction.Approve, ct)).Permissions is { } approve
-        && InScope(approve, record.OwnerUserId);
+        && approve.InScope(record.OwnerUserId);
 
     /// <summary>動作前的管理員閘門：模組已關閉時 guard 擋 Approve 軸，改看 Read（含資料範圍），讓讀得到的人得到 409、其他人 403。</summary>
     public async Task<bool> ManagerGateAsync(Module module, Record record, CancellationToken ct) =>
         module.Status == ModuleStatus.Closed
-            ? (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && InScope(read, record.OwnerUserId)
+            ? (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions is { } read && read.InScope(record.OwnerUserId)
             : await IsManagerAsync(module, record, ct);
-
-    public static bool InScope(EffectivePermissions p, string ownerUserId) => p.OwnerUserIds is null || p.OwnerUserIds.Contains(ownerUserId);
 
     /// <summary>
     /// 沒有 Read／簽核管理權的人在各實例看得到的關卡（設計 §10.2）；發起人的實例不列（看整個實例）。
@@ -163,7 +161,7 @@ public class GetRecordApprovalHandler(
 
         var me = user.UserId;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        var canRead = read is not null && ApprovalReader.InScope(read, record.OwnerUserId);
+        var canRead = read is not null && read.InScope(record.OwnerUserId);
         // 可動作者的彙總照臨時讀取的來源檢查（#171），歷程遮蔽與記錄頁一致
         if (read is not null) read = await grant.WithRollupsAsync(module, record, read, PermissionAction.Read, ct);
         var manager = await reader.IsManagerAsync(module, record, ct);

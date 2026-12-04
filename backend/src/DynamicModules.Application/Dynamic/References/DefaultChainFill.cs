@@ -80,7 +80,7 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
             if (from is null || !sourcePerms.CanSee(from)) return null;
             var record = await records.GetAsync(id, ct);
             if (record is null || record.DeleteFlag || record.ModuleId != sourceModule.Id) return null;
-            if (!RecordReadGate.InScope(sourcePerms, record.OwnerUserId)) return null;   // 讀取範圍外（例：Own、他人擁有）當成空值
+            if (!sourcePerms.InScope(record.OwnerUserId)) return null;   // 讀取範圍外（例：Own、他人擁有）當成空值
             return RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(from.Key);
         }
     }

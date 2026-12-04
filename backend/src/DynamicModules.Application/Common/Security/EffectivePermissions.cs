@@ -13,6 +13,9 @@ public sealed record EffectivePermissions(
     public bool CanSee(Field f) => !HiddenFieldIds.Contains(f.Id);
     public bool CanWrite(Field f) => CanSee(f) && !ReadOnlyFieldIds.Contains(f.Id);
 
+    /// <summary>這位擁有者的記錄在資料範圍內：只看解析後的擁有者集合，null 才是不限（All）；空集合一律拒絕。</summary>
+    public bool InScope(string ownerUserId) => OwnerUserIds is null || OwnerUserIds.Contains(ownerUserId);
+
     /// <summary>
     /// 凍結的欄位：貢獻者應用程式不是 Open 的貢獻欄位（共用主檔設計 §7）。這不是權限而是狀態，系統管理員與系統寫入也一樣；
     /// 凍結的欄位同時放進 ReadOnlyFieldIds 供畫面顯示。

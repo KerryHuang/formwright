@@ -80,7 +80,7 @@ public class GetCatchUpCandidatesHandler(CatchUpPlanner planner, IRecordReposito
             {
                 after = record.Id;
                 scanned++;
-                if (RecordReadGate.InScope(read, record.OwnerUserId)
+                if (read.InScope(record.OwnerUserId)
                     && await planner.AuthorizedAsync(target, record, module, ct) && await planner.ReasonAsync(target, record, module, ct) is null)
                     items.Add(new CatchUpCandidate(record.Id, record.Title));
                 if (items.Count >= size || scanned >= MaxScan) break;

@@ -115,7 +115,7 @@ public class ReferenceResolver(
             if (!long.TryParse(k, out var id) || !lines.TryGetValue(id, out var line)
                 || HeaderOf(line.Values) is not { } headerId || !headers.TryGetValue(headerId, out var header))
                 return new ReferenceInfo(k, null, ReferenceInfo.Missing);
-            if (!RecordReadGate.InScope(headerPerms, header.OwnerUserId) || !RecordReadGate.InScope(linePerms, header.OwnerUserId))
+            if (!headerPerms.InScope(header.OwnerUserId) || !linePerms.InScope(header.OwnerUserId))
                 return new ReferenceInfo(k, null, ReferenceInfo.Restricted);
             var lineNo = RecordAutoNumbers.LineNoOf(lineModule, linePerms, id, line.Values);
             return new ReferenceInfo(k, $"{header.Title} #{lineNo} · {line.Record.Title}", ReferenceInfo.Ok);

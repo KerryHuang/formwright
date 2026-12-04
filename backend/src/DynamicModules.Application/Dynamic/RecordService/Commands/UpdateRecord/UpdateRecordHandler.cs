@@ -33,7 +33,7 @@ public class UpdateRecordHandler(
         var (record, module, access) = gate;
         if (await ModuleGate.RejectUnwritableAsync(module, guard, ct) is { } blocked) return blocked;
         if (access.Permissions is not { } perms) return access.Denied!;
-        if (!RecordReadGate.InScope(perms, record.OwnerUserId)) return RecordReadGate.NotFound();
+        if (!perms.InScope(record.OwnerUserId)) return RecordReadGate.NotFound();
         if (await ledgerGate.RejectWriteAsync(module, ct) is { } ledgerLocked) return ledgerLocked;
         if (await approvalGate.RejectAsync(module, record, RecordValueProcessor.Parse(record.ValuesJson), request.Values, false, ct,
                 request.Details?.Values.Any(rows => rows.Count > 0) == true) is { } approvalBlocked) return approvalBlocked;

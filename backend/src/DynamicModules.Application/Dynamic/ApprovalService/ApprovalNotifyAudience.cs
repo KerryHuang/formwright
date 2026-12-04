@@ -60,9 +60,9 @@ public sealed class ApprovalNotifyAudience(
         var loaded = await LoadAsync(module, userId, ct);
         if (loaded is not var (inputs, mask)) return Denied(module, participant);
 
-        // 一般讀取權＋資料範圍（RecordReadGate.InScope）
+        // 一般讀取權＋資料範圍（EffectivePermissions.InScope）
         var read = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Read);
-        if (read.Can(PermissionAction.Read) && RecordReadGate.InScope(read, record.OwnerUserId))
+        if (read.Can(PermissionAction.Read) && read.InScope(record.OwnerUserId))
         {
             // 可動作者的彙總照臨時讀取的來源檢查（#171，同 ApprovalReadGrant.WithRollupsAsync）
             if (ApprovalReadGrant.HidesRollups(module, read) && await IsOpenActorAsync(record.Id, userId, ct))
@@ -118,7 +118,7 @@ public sealed class ApprovalNotifyAudience(
     {
         if (module.Status == ModuleStatus.Closed) return false;   // 已關閉的模組 guard 對 Approve 軸一律拒（ClosedBlocks）
         var approve = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Approve);
-        return approve.Can(PermissionAction.Approve) && RecordReadGate.InScope(approve, record.OwnerUserId);
+        return approve.Can(PermissionAction.Approve) && approve.InScope(record.OwnerUserId);
     }
 
     private static NotifyAccess Denied(Module module, bool showTitle) =>

@@ -76,8 +76,8 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
             var access = stub is null ? null : await ModuleAccessAsync(stub.ModuleId, byModule, ct);
             frozen = access is null || !access.Module.IsWritable();
             tasksEnabled = access?.Module.TasksEnabled == true;
-            recordVisible = stub is not null && access?.Read is { } read && InScope(read, stub.OwnerUserId);
-            recordEditable = recordVisible && access?.Edit is { } edit && InScope(edit, stub!.OwnerUserId);
+            recordVisible = stub is not null && access?.Read is { } read && read.InScope(stub.OwnerUserId);
+            recordEditable = recordVisible && access?.Edit is { } edit && edit.InScope(stub!.OwnerUserId);
             recordRef = recordVisible
                 ? new TaskRecordRef(true, access!.Module.Key, stub!.Id,
                     access.Module.TitleVisibleTo(access.Read!) ? (stub.Deleted ? task.RecordTitleSnapshot : stub.Title) : null,
@@ -110,9 +110,9 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
         var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
         if (!module.IsReadable() || ModuleRelations.IsDetail(module)) return null;
         var read = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
-        if (read is null || !InScope(read, record.OwnerUserId)) return null;
+        if (read is null || !read.InScope(record.OwnerUserId)) return null;
         var edit = (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions;
-        var canEditTasks = edit is not null && InScope(edit, record.OwnerUserId);
+        var canEditTasks = edit is not null && edit.InScope(record.OwnerUserId);
         return new RecordTaskAccess(record, module, module.IsWritable(), canEditTasks, module.TitleVisibleTo(read));
     }
 
@@ -134,7 +134,4 @@ public sealed class TaskAccess(ITaskRepository tasks, IModuleRepository modules,
         byModule[moduleId] = access;
         return access;
     }
-
-    private static bool InScope(EffectivePermissions p, string ownerUserId) =>
-        p.OwnerUserIds is null || p.OwnerUserIds.Contains(ownerUserId);
 }
