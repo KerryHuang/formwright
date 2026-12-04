@@ -419,6 +419,23 @@ public class ConversionQuantityStageTests : IClassFixture<ConversionQuantityStag
     }
 
     [Fact]
+    public async Task Designer_DeleteWithFulfills_Rejected()   // #240：刪掉有 fulfills 的轉換等於清掉 fulfills，照 D-F3 擋；沒有 fulfills 的照舊可刪
+    {
+        var c = await _rig.SetupAsync();
+        _rig.MarkTraceTotal(c);
+        var key = await _rig.DefineAsync(c);
+        _rig.MarkFulfills(c, key);
+
+        var res = await _rig.Admin.DeleteAsync($"{Base}/conversions/{key}");
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        (await res.Content.ReadAsStringAsync()).Should().Contain("fulfillsFieldId");
+        _rig.FulfillsOf(key).Should().Be(c.LineQtyId);
+
+        var plain = await _rig.DefineAsync(c);
+        (await _rig.Admin.DeleteAsync($"{Base}/conversions/{plain}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Designer_LinesClearedWithoutFulfills_Allowed()   // #205 對照：原本沒有 fulfills 的明細轉換照舊可改成只轉表頭
     {
         var c = await _rig.SetupAsync();
