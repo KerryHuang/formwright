@@ -64,7 +64,8 @@ public record MeResponse(
 /// 前端的 maxlength、max 與送出前檢查從這裡取，不另寫一份。
 /// </summary>
 public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int TaskViewName, int ModuleSection,
-    int ReportRangeN, int TaskAssignees, int TaskKeyword, int TaskOffsetDays, int ConditionListItems, int SortFields)
+    int ReportRangeN, int TaskAssignees, int TaskKeyword, int TaskOffsetDays, int ConditionListItems, int SortFields,
+    int TaskTitle, int TaskDescription, int TaskRuleName, int CommentBody, int RecordSearch, int PrintTemplateKey, int SiteName)
 {
     public static NameLimitsResponse Current { get; } = new(ReportService.Data.ReportRules.MaxNameLength,
         DashboardService.Data.DashboardRules.MaxTitleLength, TaskViewService.TaskViewRules.MaxName,
@@ -74,7 +75,14 @@ public record NameLimitsResponse(int ReportName, int DashboardCardTitle, int Tas
         DynamicModules.Domain.Tasks.TaskBoardConfig.MaxKeyword,
         TaskRuleService.TaskRuleValidator.MaxOffsetDays,
         DynamicModules.Domain.Conditions.ConditionParser.MaxListItems,
-        ViewService.Data.ViewRules.MaxSorts);
+        ViewService.Data.ViewRules.MaxSorts,
+        TaskService.TaskEditParser.TitleMax,
+        TaskService.TaskEditParser.DescriptionMax,
+        TaskRuleService.TaskRuleMessages.NameMaxLength,
+        TaskService.TaskCommentRules.BodyMax,
+        RecordService.RecordQueryBuilder.MaxKeywordLength,
+        PrintService.PrintTemplateRules.MaxKeyLength,
+        MailService.SiteName.MaxLength);
 }
 
 /// <summary>

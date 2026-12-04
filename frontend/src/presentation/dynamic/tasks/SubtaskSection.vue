@@ -8,6 +8,7 @@ import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { taskStatusColor, type TaskDetail } from 'src/domain/dynamic/task-types';
 import type { ApiError } from 'src/services/api/http';
 import SubtaskProgress from './SubtaskProgress.vue';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /**
  * 任務詳細的「子任務」區塊（§10.2）：進度、子任務清單、新增（只填標題、負責人、到期日）。
@@ -17,6 +18,7 @@ import SubtaskProgress from './SubtaskProgress.vue';
 const props = defineProps<{ task: TaskDetail }>();
 const emit = defineEmits<{ open: [id: number] }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 const users = useUsers();
 const create = useCreateSubtask();
 
@@ -92,7 +94,7 @@ const closed = (s: TaskDetail['subtasks'][number]) => s.status === 'done' || s.s
     </q-list>
     <div v-if="adding" class="q-mt-sm q-gutter-y-sm" data-testid="subtask-form">
       <q-input
-        v-model="title" :label="`${t('tasks.subtask.titleLabel')} *`" maxlength="200" outlined dense autofocus
+        v-model="title" :label="`${t('tasks.subtask.titleLabel')} *`" :maxlength="identity.nameLimits?.taskTitle" outlined dense autofocus
         :error="!!titleError" :error-message="titleError" data-testid="subtask-form-title" @keyup.enter="submit"
       />
       <div class="row q-col-gutter-sm">

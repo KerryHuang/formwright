@@ -53,8 +53,6 @@ export interface TaskRule extends TaskRuleInput {
 /** Editing copy: conditions may still hold half-filled rows, descriptions may be empty. */
 export type TaskRuleDraft = TaskRuleInput;
 
-const TEXT_MAX = 200;
-const DESCRIPTION_MAX = 4000;
 const KEY_PATTERN = /^[a-z][a-z0-9-]{1,39}$/;
 const CODE_PATTERN = /^[a-z][a-zA-Z0-9_]{0,39}$/;
 
@@ -112,7 +110,7 @@ export function toTaskRuleBody(draft: TaskRuleDraft): TaskRuleInput {
   };
 }
 
-const tooLong = (text: I18nText | null | undefined, max = TEXT_MAX) => Object.values(text ?? {}).some((v) => (v ?? '').trim().length > max);
+const tooLong = (text: I18nText | null | undefined, max: number | undefined) => Object.values(text ?? {}).some((v) => (v ?? '').trim().length > (max ?? Infinity));
 
 /** Same checks as the server's TaskRuleValidator; returns i18n keys (empty = fine to send). */
 export function validateDraft(
@@ -130,7 +128,7 @@ export function validateDraft(
 
   if (!KEY_PATTERN.test(draft.key.trim())) err('keyBad');
   if (missingRequired(draft.name, original?.name).length) err('nameRequired');
-  else if (tooLong(draft.name)) err('nameTooLong');
+  else if (tooLong(draft.name, server?.taskRuleName)) err('nameTooLong');
 
   const t = draft.trigger;
   if (t.on === 'onUpdateMatch' && !pruneCondition(draft.when ?? undefined)) err('updateMatchNeedsWhen');
@@ -150,8 +148,8 @@ export function validateDraft(
     else if (codes.has(code)) err('taskCodeDup');
     codes.add(code);
     if (missingRequired(task.title, original?.titles?.[code]).length) err('titleRequired');
-    else if (tooLong(task.title)) err('titleTooLong');
-    if (tooLong(task.description, DESCRIPTION_MAX)) err('descriptionTooLong');
+    else if (tooLong(task.title, server?.taskTitle)) err('titleTooLong');
+    if (tooLong(task.description, server?.taskDescription)) err('descriptionTooLong');
     if (byId.get(task.assigneeFieldId)?.type !== 'user') err('assigneeField');
     if (task.dueFieldId) {
       const due = byId.get(task.dueFieldId);

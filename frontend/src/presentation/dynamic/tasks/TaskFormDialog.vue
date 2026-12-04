@@ -7,11 +7,13 @@ import DateSelect from 'src/components/framework/DateSelect.vue';
 import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import { startAfterDue, type TaskDetail } from 'src/domain/dynamic/task-types';
 import type { ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 // Creates a task: on a record (recordId) or a personal one (no recordId).
 const props = defineProps<{ modelValue: boolean; recordId?: number; defaultAssignee?: string }>();
 const emit = defineEmits<{ 'update:modelValue': [value: boolean]; created: [task: TaskDetail] }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 const users = useUsers();
 const create = useCreateTask();
 
@@ -73,10 +75,10 @@ async function submit() {
       <q-card-section class="text-h6">{{ t('tasks.createTitle') }}</q-card-section>
       <q-card-section class="q-gutter-md">
         <q-input
-          v-model="title" :label="`${t('tasks.fields.title')} *`" maxlength="200" outlined dense autofocus
+          v-model="title" :label="`${t('tasks.fields.title')} *`" :maxlength="identity.nameLimits?.taskTitle" outlined dense autofocus
           :error="!!titleError" :error-message="titleError" data-testid="task-form-title" @keyup.enter="submit"
         />
-        <q-input v-model="description" :label="t('tasks.fields.description')" type="textarea" maxlength="4000" autogrow outlined dense data-testid="task-form-description" />
+        <q-input v-model="description" :label="t('tasks.fields.description')" type="textarea" :maxlength="identity.nameLimits?.taskDescription" autogrow outlined dense data-testid="task-form-description" />
         <GenericSelect v-model="assignee" :label="t('tasks.fields.assignee')" :options="userOptions" data-testid="task-form-assignee" @update:model-value="(v) => (assignee = v as string | null)" />
         <DateSelect v-model="startDate" :label="t('tasks.fields.startDate')" :error="startError" data-testid="task-form-start" />
         <DateSelect v-model="dueDate" :label="t('tasks.fields.dueDate')" />

@@ -576,6 +576,13 @@ export interface NameLimits {
   taskOffsetDays: number;
   conditionListItems: number;
   sortFields: number;
+  taskTitle: number;
+  taskDescription: number;
+  taskRuleName: number;
+  commentBody: number;
+  recordSearch: number;
+  printTemplateKey: number;
+  siteName: number;
 }
 
 /** GetModule response: every status of field and option, for the designer. */

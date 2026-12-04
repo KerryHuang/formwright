@@ -12,9 +12,11 @@ import type { Locale, ModuleDetail, PrintTemplateDefinition } from 'src/domain/d
 import { messagesOutside } from 'src/presentation/dynamic/designer/api-error';
 import type { ApiError } from 'src/services/api/http';
 import { useDesignerCodesStore } from 'src/stores/use-designer-codes-store';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const props = defineProps<{ module: ModuleDetail }>();
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const codes = useDesignerCodesStore();
 const $q = useQuasar();
 
@@ -118,7 +120,7 @@ function removeTemplate() {
       <div v-else class="q-gutter-md" data-testid="print-editor">
         <q-input
           v-model="draft.key" :label="t('print.key')" :hint="t('print.keyHint')" :disable="readonly || !isNew"
-          outlined dense maxlength="40" data-testid="print-key"
+          outlined dense :maxlength="identity.nameLimits?.printTemplateKey" data-testid="print-key"
         />
         <div class="row q-col-gutter-sm">
           <div v-for="l in LOCALES" :key="l" class="col-12 col-sm-6">

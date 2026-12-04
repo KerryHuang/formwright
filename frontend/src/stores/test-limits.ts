@@ -4,4 +4,5 @@ import type { NameLimits } from 'src/domain/dynamic/types';
 export const TEST_LIMITS: NameLimits = {
   reportName: 100, dashboardCardTitle: 100, taskViewName: 100, moduleSection: 100,
   reportRangeN: 3650, taskAssignees: 50, taskKeyword: 100, taskOffsetDays: 3650, conditionListItems: 50, sortFields: 3,
+  taskTitle: 200, taskDescription: 4000, taskRuleName: 200, commentBody: 4000, recordSearch: 100, printTemplateKey: 40, siteName: 100,
 };

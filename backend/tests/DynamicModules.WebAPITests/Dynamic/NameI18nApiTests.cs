@@ -214,6 +214,24 @@ public class NameI18nApiTests : IDisposable
         limits.GetProperty("sortFields").GetInt32().Should().Be(3);
     }
 
+    /// <summary>票 #218：欄位長度上限同樣只有後端一份。</summary>
+    [Fact]
+    public async Task Me_CarriesFieldLengthLimits()
+    {
+        var limits = (await JsonOf(await Client().GetAsync($"{Base}/me"))).GetProperty("limits");
+        limits.GetProperty("taskTitle").GetInt32().Should().Be(200);
+        limits.GetProperty("taskDescription").GetInt32().Should().Be(4000);
+        limits.GetProperty("taskRuleName").GetInt32().Should().Be(200);
+        limits.GetProperty("commentBody").GetInt32().Should().Be(4000);
+        limits.GetProperty("recordSearch").GetInt32().Should().Be(100);
+        limits.GetProperty("printTemplateKey").GetInt32().Should().Be(40);
+        limits.GetProperty("siteName").GetInt32().Should().Be(100);
+        // 列印範本鍵的格式寫在正規式裡，長度常數要和它一致
+        var max = limits.GetProperty("printTemplateKey").GetInt32();
+        DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch(new string('a', max)).Should().BeTrue();
+        DynamicModules.Application.Dynamic.PrintService.PrintTemplateRules.KeyPattern().IsMatch(new string('a', max + 1)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task V6_UninstalledLocale_KeptOnReadBack_BlankLocaleDropped()
     {

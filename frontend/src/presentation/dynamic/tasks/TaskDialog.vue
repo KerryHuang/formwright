@@ -16,11 +16,13 @@ import SubtaskSection from './SubtaskSection.vue';
 import SubtasksOpenDialog from './SubtasksOpenDialog.vue';
 import TaskTimeline from './TaskTimeline.vue';
 import { useMovedOutNotice } from './use-moved-out-notice';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 /** unavailableText：讀不到任務（403、404）時顯示的文字，沒給就用預設訊息；報表的下鑽用它說「這筆任務已無法查看」。 */
 const props = defineProps<{ taskId: number | null; unavailableText?: string }>();
 const emit = defineEmits<{ 'update:taskId': [value: number | null] }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 const router = useRouter();
 const task = useTask(() => props.taskId);
 const comments = useTaskComments(() => props.taskId);
@@ -191,9 +193,9 @@ function goRecord() {
               <a v-if="data.parentVisible && data.parentTaskId" href="#" data-testid="task-parent-open" @click.prevent="emit('update:taskId', data.parentTaskId)">{{ data.parentTitle }}</a>
               <span v-else>{{ data.parentTitle }}</span>
             </div>
-            <q-input v-model="draft.title" :label="t('tasks.fields.title')" maxlength="200" outlined dense :readonly="readonly" data-testid="task-title" />
+            <q-input v-model="draft.title" :label="t('tasks.fields.title')" :maxlength="identity.nameLimits?.taskTitle" outlined dense :readonly="readonly" data-testid="task-title" />
             <div v-if="data.supervised" class="text-caption text-muted" data-testid="task-supervisor-hint">{{ t('tasks.supervisorHint') }}</div>
-            <q-input v-model="draft.description" :label="t('tasks.fields.description')" type="textarea" autogrow maxlength="4000" outlined dense :readonly="readonly" data-testid="task-description" />
+            <q-input v-model="draft.description" :label="t('tasks.fields.description')" type="textarea" autogrow :maxlength="identity.nameLimits?.taskDescription" outlined dense :readonly="readonly" data-testid="task-description" />
             <div class="row q-col-gutter-sm">
               <div class="col-12 col-sm-6">
                 <GenericSelect v-model="draft.assignee" :label="t('tasks.fields.assignee')" :options="userOptions" :readonly="assigneeReadonly" data-testid="task-assignee" @update:model-value="(v) => (draft.assignee = v as string | null)" />

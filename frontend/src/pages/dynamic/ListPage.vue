@@ -31,8 +31,10 @@ import ViewMenu from 'src/presentation/dynamic/list/ViewMenu.vue';
 import EmptyState from 'src/components/framework/EmptyState.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { isForbidden, type ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const { t, locale } = useI18n();
+const identity = useIdentityStore();
 const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
@@ -253,7 +255,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
           @save-as="saveAs" @update="updateCurrent" @remove="removeCurrent" @set-default="setDefault"
         />
         <q-input
-          :model-value="q" :placeholder="t('dynamic.view.search')" :aria-label="t('dynamic.view.search')" maxlength="100" debounce="300" clearable outlined dense
+          :model-value="q" :placeholder="t('dynamic.view.search')" :aria-label="t('dynamic.view.search')" :maxlength="identity.nameLimits?.recordSearch" debounce="300" clearable outlined dense
           class="list-toolbar__keyword" data-testid="keyword" @update:model-value="setQ"
         >
           <template #prepend><q-icon name="search" /></template>

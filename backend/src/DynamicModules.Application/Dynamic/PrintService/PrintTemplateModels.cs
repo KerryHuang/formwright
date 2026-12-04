@@ -21,6 +21,9 @@ public static partial class PrintTemplateRules
     public const int MaxNameLength = 100;
     public const string NotFound = "找不到列印範本";
 
+    /// <summary>範本鍵最長字元數；要和 <see cref="KeyPattern"/> 的正規式一起改。</summary>
+    public const int MaxKeyLength = 40;
+
     [GeneratedRegex(@"^[a-z][a-z0-9-]{1,39}$")]
     public static partial Regex KeyPattern();
 

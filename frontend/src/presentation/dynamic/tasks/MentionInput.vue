@@ -6,9 +6,11 @@ import { useEffectivePolicies } from 'src/application/dynamic/queries/policies-q
 import { useAddTaskComment, useMentionCandidates } from 'src/application/dynamic/queries/tasks-queries';
 import { encodeMentions, mentionQuery, type MentionPick } from 'src/domain/dynamic/task-mentions';
 import type { ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const props = defineProps<{ taskId: number; moduleKey: string | null }>();
 const { t } = useI18n();
+const identity = useIdentityStore();
 const send = useAddTaskComment();
 const settings = useAttachmentSettings();
 // Upload limits depend on the task's module, so they come from the effective policies, never from a constant here.
@@ -99,7 +101,7 @@ async function submit() {
 <template>
   <div class="q-mt-sm" data-testid="comment-composer">
     <q-input
-      ref="input" :model-value="text" type="textarea" autogrow outlined dense maxlength="4000"
+      ref="input" :model-value="text" type="textarea" autogrow outlined dense :maxlength="identity.nameLimits?.commentBody"
       :placeholder="t('tasks.commentPlaceholder')" :aria-label="t('tasks.commentPlaceholder')" data-testid="mention-input"
       @update:model-value="onText" @click="refreshQuery" @keyup.left="refreshQuery" @keyup.right="refreshQuery"
     >

@@ -11,7 +11,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 /// <summary>列表與匯出共用：把 filter／sort／q 與資料範圍組成 RecordQuery；錯誤寫進 errors 並回 null。</summary>
 public static class RecordQueryBuilder
 {
-    private const int MaxKeywordLength = 100;
+    public const int MaxKeywordLength = 100;
     private const string MalformedFilter = "篩選條件格式錯誤";
 
     public static async Task<RecordQuery?> BuildAsync(

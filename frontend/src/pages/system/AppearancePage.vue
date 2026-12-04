@@ -9,8 +9,10 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import type { ThemeDefaults } from 'src/domain/theme/theme-model';
 import ThemeChooser from 'src/presentation/theme/ThemeChooser.vue';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 const { t } = useI18n();
+const identity = useIdentityStore();
 const me = useMe();
 const save = useSaveSiteTheme();
 
@@ -26,7 +28,6 @@ watch(saved, (s) => { if (s && !draft.value) draft.value = { ...s }; }, { immedi
 const readOnly = computed(() => me.data.value?.theme.canSave === false);
 
 // 站台名稱（帳號安全設計 §12、Q18）：帳號信的寄件名稱與主旨前綴；不分語系，100 字內
-const SITE_NAME_MAX = 100;
 const siteDefaults = useQuery({ queryKey: ['site-theme-defaults'], queryFn: dynamicApi.getThemeDefaults });
 const siteName = ref<string | null>(null);
 watch(() => siteDefaults.data.value, (d) => { if (d && siteName.value === null) siteName.value = d.siteName ?? ''; }, { immediate: true });
@@ -62,7 +63,7 @@ function submit() {
         @update:mode="(v) => v && (draft = { ...draft!, mode: v })" @update:style="(v) => v && (draft = { ...draft!, style: v })"
       />
       <q-input
-        v-if="siteName !== null" v-model="siteName" class="q-mt-lg site-name" dense outlined :maxlength="SITE_NAME_MAX" counter
+        v-if="siteName !== null" v-model="siteName" class="q-mt-lg site-name" dense outlined :maxlength="identity.nameLimits?.siteName" counter
         :label="t('theme.siteName')" :hint="t('theme.siteNameHint')" :readonly="readOnly" data-testid="appearance-site-name"
       />
       <div v-if="error" class="text-negative q-mt-md" data-testid="appearance-error">{{ error }}</div>
