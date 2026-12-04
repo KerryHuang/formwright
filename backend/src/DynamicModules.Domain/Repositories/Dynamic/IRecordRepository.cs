@@ -36,7 +36,7 @@ public interface IRecordRepository
     /// </summary>
     Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
         long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
-        IReadOnlyList<FieldValueIn>? filters = null);
+        IReadOnlyList<FieldValueIn>? filters = null, IReadOnlyCollection<long>? ids = null, IReadOnlyCollection<long>? excludeIds = null);
     /// <summary>依 RecordQuery 篩選、排序、分頁（不追蹤），排除已刪除的記錄；最後一律以 Id 遞減定序。</summary>
     Task<(List<Record> items, int total)> QueryAsync(RecordQuery q, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除、在 ownerUserIds 範圍內（null 不限）的記錄，依 Id 遞減分頁（不追蹤）。</summary>

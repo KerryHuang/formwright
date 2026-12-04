@@ -171,15 +171,44 @@ public class ModuleSchemaBuilder(
                 var lightUrl = $"/modules/{target.Key}/records/light";
                 var linePick = guardedPickers && f.Config.LinePick is not null;
                 var pickUrl = linePick ? $"/fields/{f.Id}/line-options"
-                    : guardedPickers && (f.Config.RefGuard is not null || f.Config.ParentFilter is not null)
+                    : guardedPickers && (f.Config.RefGuard is not null || f.Config.ParentFilter is not null
+                        || f.Config.Lookup?.CandidateFieldId is not null)
                     ? $"{lightUrl}?sourceModule={Uri.EscapeDataString(module.Key)}&sourceField={Uri.EscapeDataString(f.Key)}" : null;
+                var parent = guardedPickers ? ParentOf(f, module, p, header, targetModule) : null;
+                SchemaParent? lookupParent = null;
+                LookupSelfInfo? lookupSelf = null;
+                if (guardedPickers && f.Config.Lookup is { CandidateFieldId: not null } lookup)
+                {
+                    if (lookup.Match.Any(m => m.EqSpecial is not null)) lookupSelf = await LookupSelfOfAsync(module, lookup, ct);
+                    else if (parent is null) lookupParent = LookupParentOf(lookup, module, p, header);
+                }
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, targetModule.NameI18n, lightUrl, pickUrl,
-                    guardedPickers ? ParentOf(f, module, p, header, targetModule) : null, linePick ? true : null);
+                    parent ?? lookupParent, linePick ? true : null, lookupParent is null ? null : true, lookupSelf);
             }
             else if (providers.Get(target.Key) is { } provider)
                 result[f.Id] = new SchemaReference(target.Kind, target.Key, provider.Name, $"/entities/{target.Key}/light");
         }
         return result;
+    }
+
+    /// <summary>查表候選的上層欄位（第一個引用本模組或表頭的條件）；空白時照樣可以挑（ParentOptional）。</summary>
+    private static SchemaParent? LookupParentOf(
+        LookupConfig lookup, Module module, EffectivePermissions p, (Module Module, EffectivePermissions Permissions)? header)
+    {
+        if (lookup.Match.FirstOrDefault(m => m.EqFieldId is not null) is not { } match) return null;
+        var holder = match.EqParent ? header?.Module : module;
+        var source = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == match.EqFieldId && f.Status == FieldStatus.Active);
+        if (source is null || !(match.EqParent ? header!.Value.Permissions : p).CanSee(source)) return null;
+        return new SchemaParent(source.Key, match.EqParent ? ParentFilterConfig.HeaderScope : null, source.LabelI18n);
+    }
+
+    private async Task<LookupSelfInfo?> LookupSelfOfAsync(Module module, LookupConfig lookup, CancellationToken ct)
+    {
+        if (await modules.GetByIdAsync(lookup.ModuleId, includeChildren: true, ct) is not { } detail) return null;
+        var own = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == lookup.Baseline?.FieldId);
+        return new LookupSelfInfo(detail.Key, LookupReader.KeyOfField(lookup.CandidateFieldId!.Value),
+            lookup.Baseline is { RefFieldId: null } ? own?.Key : null,
+            lookup.ActiveFieldId is { } active ? LookupReader.KeyOfField(active) : null, lookup.Except);
     }
 
     /// <summary>上層欄位看得到、設定仍有效時才告訴表單監聽哪個欄位；否則挑選清單由伺服器回空（fail closed）。</summary>

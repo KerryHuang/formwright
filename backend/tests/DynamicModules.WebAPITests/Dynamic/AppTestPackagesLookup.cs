@@ -41,6 +41,23 @@ internal static class AppTestPackagesLookup
     private static string Options(params string[] codes) =>
         "[ " + string.Join(", ", codes.Select(c => $$"""{ "code": "{{c}}", "label": { "zh-TW": "{{c}}" }, "color": null }""")) + " ]";
 
+    /// <summary>$self 查表：候選來自本品項自己的換算列。except 時改成「扣掉換算列的單位」。</summary>
+    private static string SelfLookup(bool except) => $$"""
+        { "module": "thing-alt",
+          "match": [ { "field": "thing-alt.thing", "eq": "$self" }{{(except ? "" : """, { "field": "thing-alt.active", "const": true }""")}} ],
+          "candidates": "thing-alt.measure", "activeField": "measure.active"{{(except ? ", \"except\": true" : ", \"baseline\": { \"field\": \"baseMeasure\" }")}} }
+        """;
+
+    private static string LineMeasure => $$"""
+        { "refTarget": { "kind": "module", "key": "measure", "app": "{{MasterId}}" },
+          "lookup": { "module": "{{MasterId}}/thing-alt",
+            "match": [ { "field": "{{MasterId}}/thing-alt.thing", "eq": "thing" }, { "field": "{{MasterId}}/thing-alt.active", "const": true } ],
+            "candidates": "{{MasterId}}/thing-alt.measure",
+            "baseline": { "ref": "thing", "field": "{{MasterId}}/thing.baseMeasure" },
+            "activeField": "{{MasterId}}/measure.active" },
+          "defaultChain": [ { "ref": "thing", "field": "{{MasterId}}/thing.sellMeasure" }, { "ref": "thing", "field": "{{MasterId}}/thing.baseMeasure" } ] }
+        """;
+
     public static string Master(int formatVersion = 19, string version = "1.0.0") => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
@@ -55,8 +72,8 @@ internal static class AppTestPackagesLookup
                 Field("active", "boolean", """{ "defaultValue": true }""")), ", \"extensible\": true")}},
             {{Module("thing", Thing, "name", string.Join(", ",
                 Field("name", "text", """{ "required": true }"""),
-                Field("baseMeasure", "reference", Ref("measure", extra: $$""", "required": true, "lockWhenReferenced": ["{{DocId}}/log.thing"]""")),
-                Field("sellMeasure", "reference", Ref("measure")),
+                Field("baseMeasure", "reference", Ref("measure", extra: $$""", "required": true, "lockWhenReferenced": ["{{DocId}}/log.thing"], "lookup": {{SelfLookup(true)}}""")),
+                Field("sellMeasure", "reference", Ref("measure", extra: $$""", "lookup": {{SelfLookup(false)}}""")),
                 Field("price", "currency", """{ "scale": 0 }""")), ", \"extensible\": true")}},
             {{Module("thing-alt", ThingAlt, "note", string.Join(", ",
                 Field("thing", "reference", Ref("thing", extra: """, "relation": "detail" """)),
@@ -90,7 +107,7 @@ internal static class AppTestPackagesLookup
             Field("doc", "reference", Ref("doc", extra: """, "relation": "detail" """)),
             Field("thing", "reference", Ref("thing", MasterId,
                 $$""", "fill": { "mode": "default", "map": [ { "from": "{{MasterId}}/thing.price", "to": "price" } ] }""")),
-            Field("measure", "reference", M("measure")),
+            Field("measure", "reference", LineMeasure),
             Field("factor", "decimal", FactorLookup.Replace("\"scale\": 6,", "\"scale\": 6, \"readOnly\": true,")),
             Field("qty", "decimal", """{ "scale": 3 }"""),
             Field("baseQty", "formula", """{ "formula": "ROUND({qty} * {factor}, 3)", "resultType": "number", "scale": 3 }"""),

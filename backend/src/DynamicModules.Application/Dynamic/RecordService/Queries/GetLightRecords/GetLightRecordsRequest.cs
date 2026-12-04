@@ -5,4 +5,4 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecor
 
 public record GetLightRecordsRequest(
     string ModuleKey, string? Keyword, int Page, int Size, string? SourceModule = null, string? SourceField = null,
-    string? ParentValue = null) : IRequest<ServiceResult>;
+    string? ParentValue = null, string? Ids = null, string? ExcludeIds = null) : IRequest<ServiceResult>;

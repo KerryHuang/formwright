@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -17,7 +18,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetLightRecor
 /// 上層過濾沒帶上層值、讀不到上層記錄或設定失效時回空清單（不洩漏上層記錄存不存在）。
 /// </summary>
 public class GetLightRecordsHandler(
-    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
+    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupCandidates candidates)
     : IRequestHandler<GetLightRecordsRequest, ServiceResult>
 {
     public const int MaxSize = 50;
@@ -33,6 +34,9 @@ public class GetLightRecordsHandler(
         if (!module.TitleVisibleTo(perms)) return ServiceResult.Forbidden();
 
         var filters = new List<FieldValueIn>();
+        // 呼叫端給的集合只會縮小結果（$self 查表的表單用：值來自畫面上還沒存的明細列）
+        var ids = ParseIds(request.Ids);
+        var excluded = ParseIds(request.ExcludeIds) ?? [];
         // 空字串也算「有帶」：只要帶了來源參數就一定要指得到
         if (request.SourceModule is not null || request.SourceField is not null)
         {
@@ -42,14 +46,42 @@ public class GetLightRecordsHandler(
             if (source.Field.Config.ParentFilter is not null)
                 filters.Add(await ParentValuesAsync(
                     source.Field, source.Module!, source.Header, source.Permissions!, module, request.ParentValue, ct));
+            if (source.Field.Config.Lookup?.CandidateFieldId is not null)
+            {
+                var allowed = await LookupAllowedAsync(source.Module!, source.Field, request.ParentValue, ct);
+                if (allowed is { Except: true }) excluded.UnionWith(allowed.Ids);
+                else if (allowed is not null) ids = ids is null ? [.. allowed.Ids] : [.. ids.Intersect(allowed.Ids)];
+                excluded.UnionWith(await candidates.InactiveIdsAsync(source.Field, ct));
+            }
         }
 
         var page = Math.Max(request.Page, 1);
         var size = request.Size <= 0 ? DefaultSize : Math.Min(request.Size, MaxSize);
         var keyword = string.IsNullOrWhiteSpace(request.Keyword) ? null : request.Keyword.Trim();
-        var (items, total) = await records.QueryLightAsync(module.Id, keyword, perms.OwnerUserIds, page, size, ct, filters);
+        var (items, total) = await records.QueryLightAsync(module.Id, keyword, perms.OwnerUserIds, page, size, ct, filters, ids, excluded);
         return ServiceResult.Success(new LightPage(items.Select(i => new LightItem(i.Id.ToString(), i.Title)).ToList(), total));
     }
+
+    /// <summary>
+    /// 挑選器只帶得到一個上層值：填進查表條件引用的第一個欄位（本模組或表頭）。$self 查表的列在畫面上，伺服器不算集合。
+    /// </summary>
+    private async Task<LookupAllowed?> LookupAllowedAsync(Module source, Field field, string? parentValue, CancellationToken ct)
+    {
+        var lookup = field.Config.Lookup!;
+        if (lookup.Match.Any(m => m.EqSpecial is not null) || string.IsNullOrEmpty(parentValue)
+            || lookup.Match.FirstOrDefault(m => m.EqFieldId is not null) is not { } first) return null;
+        var values = new Dictionary<string, JsonElement?>
+        {
+            [LookupReader.KeyOfField(first.EqFieldId!.Value)] = JsonSerializer.SerializeToElement(parentValue)
+        };
+        return await candidates.AllowedIdsAsync(source, field, values, first.EqParent ? values : null, null, null, ct);
+    }
+
+    private static HashSet<long>? ParseIds(string? text) => text is null
+        ? null
+        : text.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(t => long.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : 0)
+            .Where(id => id > 0).ToHashSet();
 
     /// <summary>
     /// 來源欄位要存在、啟用、呼叫端看得到，而且參照的就是這次查的模組；呼叫端要讀得到來源模組（明細模組看表頭的授權）。

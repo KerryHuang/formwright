@@ -15,7 +15,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 使用者在同一個請求把本欄位改成別的值（和保存值不同）就不覆蓋。來源依使用者對來源模組的有效權限與讀取範圍讀，看不到當成空值。
 /// 在 <see cref="ReferenceFill"/> 之後、RecordValueProcessor.Process 之前呼叫。
 /// </summary>
-public class DefaultChainFill(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups)
+public class DefaultChainFill(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups, LookupCandidates allowed)
 {
     /// <param name="parentValues">明細列的表頭值（這次存檔後）；表頭模組或不需要時 null。</param>
     /// <param name="changedParentRefIds">這次請求改了值的表頭參照欄位 Id。</param>
@@ -43,6 +43,11 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
                 candidates.Add(link.Lookup is { } table
                     ? await lookups.ValueAsync(module, field, table, MergedRow(), parentValues, null, ct)
                     : await SourceValueAsync(link, RefIdOf(link)));
+            // 本欄位有查表候選時，不在候選內的結果往下一項找；全部不合法就留空
+            if (field.Config.Lookup?.CandidateFieldId is not null)
+                for (var i = 0; i < candidates.Count; i++)
+                    if (!await allowed.AllowsAsync(module, field, candidates[i], MergedRow(), parentValues, null, null, ct))
+                        candidates[i] = null;
             input[field.Key] = DefaultChain.Resolve(candidates);
             systemKeys.Add(field.Key);
         }

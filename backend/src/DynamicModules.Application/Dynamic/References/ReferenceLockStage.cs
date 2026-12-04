@@ -6,6 +6,7 @@ using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Lookups;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -16,9 +17,12 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 這是資料完整性守衛，系統寫入同樣受限。
 /// </summary>
 public sealed class ReferenceLockStage(
-    IWriteJournal journal, IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard)
+    IWriteJournal journal, IModuleRepository modules, IRecordRepository records, IAppRepository apps, IDynamicAccessGuard guard,
+    LookupReader reader)
     : IWriteStage
 {
+    private IReadOnlyList<Module>? _all;
+
     public int Order => 9;
 
     public async Task<ServiceResult?> RunAsync(CancellationToken ct)
@@ -26,7 +30,9 @@ public sealed class ReferenceLockStage(
         var loaded = new Dictionary<long, Module?>();
         foreach (var e in JournalView.Merge(journal.Entries))
         {
-            if (e.Kind != JournalKind.Modified || e.AfterDeleted || e.BeforeValues is null) continue;
+            if (e.Kind != JournalKind.Modified || e.BeforeValues is null) continue;
+            if (!e.BeforeDeleted && await UsedLookupRowAsync(e, ct) is { } used) return used;
+            if (e.AfterDeleted) continue;
             if (!loaded.TryGetValue(e.ModuleId, out var module))
                 loaded[e.ModuleId] = module = await modules.GetByIdAsync(e.ModuleId, includeChildren: true, ct);
             var declared = DeclaredOf(module);
@@ -43,6 +49,69 @@ public sealed class ReferenceLockStage(
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// 用過的查表列（s2g1 C-01）：某個欄位拿這個模組當查表來源，而且有記錄的值正好對得上這一列時，這列不能刪、
+    /// 對應欄位不能改。停用（改其他欄位）不擋。$self 與排除模式不算「使用」，由寫入時的候選檢查把關。
+    /// </summary>
+    private async Task<ServiceResult?> UsedLookupRowAsync(JournalEntry e, CancellationToken ct)
+    {
+        _all ??= await modules.ListWithFieldsAsync(ct);
+        var before = RecordValueProcessor.Parse(e.BeforeValues!);
+        var after = e.AfterDeleted ? null : RecordValueProcessor.Parse(e.AfterValues);
+        foreach (var host in _all)
+        foreach (var field in host.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active))
+        {
+            if (field.Config.Lookup is not { Except: false } lookup || lookup.ModuleId != e.ModuleId
+                || lookup.Match.Any(m => m.EqSpecial is not null)) continue;
+            // 查表列欄位 → 使用它的欄位
+            var pairs = lookup.Match.Where(m => m.EqFieldId is not null).Select(m => (Row: m.FieldId, Host: m.EqFieldId!.Value, m.EqParent)).ToList();
+            if (lookup.CandidateFieldId is { } candidate) pairs.Add((candidate, field.Id, false));
+            if (pairs.Count == 0) continue;
+            long? changed = after is null
+                ? null
+                : pairs.Select(x => x.Row).FirstOrDefault(id => Raw(before, LookupReader.KeyOfField(id)) != Raw(after, LookupReader.KeyOfField(id)));
+            if (after is not null && changed is null or 0) continue;
+            if (!await UsedAsync(host, pairs, before, ct)) continue;
+            var title = (await records.GetAsync(e.RecordId, ct))?.Title;
+            if (string.IsNullOrEmpty(title)) title = e.RecordId.ToString(CultureInfo.InvariantCulture);
+            if (after is null)
+                return ServiceResult.Conflict(
+                    MessageRef.Of(MessageText.LookupRowInUse, title, await ModuleLabelAsync(host, ct)), MessageText.LookupRowInUse);
+            var source = await modules.GetByIdAsync(e.ModuleId, includeChildren: true, ct);
+            var label = source!.Blocks.SelectMany(b => b.Fields).First(f => f.Id == changed).LabelI18n;
+            return ServiceResult.Conflict(
+                MessageRef.Of(MessageText.FieldLockedByReference, title, await ModuleLabelAsync(host, ct), label),
+                MessageText.FieldLockedByReference);
+        }
+        return null;
+    }
+
+    private async Task<bool> UsedAsync(
+        Module host, List<(long Row, long Host, bool EqParent)> pairs, IReadOnlyDictionary<string, JsonElement?> row, CancellationToken ct)
+    {
+        var own = new List<(long, string)>();
+        var onParent = new List<(long Field, string Value)>();
+        foreach (var pair in pairs)
+        {
+            // 查表列的值空白就沒有記錄會用到它
+            if (LookupMatch.KeyOf(row.GetValueOrDefault(LookupReader.KeyOfField(pair.Row))) is not { } value) return false;
+            if (pair.EqParent) onParent.Add((pair.Host, value));
+            else own.Add((pair.Host, value));
+        }
+        var found = await reader.RowsAsync(host, own, ct);
+        if (onParent.Count == 0) return found.Count > 0;
+        var parentField = ModuleRelations.DetailFieldOf(host);
+        foreach (var (_, values) in found)
+        {
+            if (parentField is null
+                || !long.TryParse(LookupMatch.KeyOf(values.GetValueOrDefault(parentField.Key)), out var parentId)
+                || await records.GetAsync(parentId, ct) is not { DeleteFlag: false } parent) continue;
+            var header = RecordValueProcessor.Parse(parent.ValuesJson);
+            if (onParent.All(c => LookupMatch.KeyOf(header.GetValueOrDefault(LookupReader.KeyOfField(c.Field))) == c.Value)) return true;
+        }
+        return false;
     }
 
     /// <summary>這筆記錄目前不能改的欄位 Id（記錄頁的唯讀提示）。</summary>

@@ -85,7 +85,7 @@ public class LockWhenReferencedTests : PartnerEventTestKit
         await L.ImportBothAsync(Admin, master.ToJsonString());
         var a = await MeasureAsync("甲");
         var thing = await CreateAsync(L.Thing, new() { ["name"] = "X", ["baseMeasure"] = a },
-            new() { [L.ThingAlt] = [new() { ["measure"] = a, ["factor"] = 2 }] });
+            new() { [L.ThingAlt] = [new() { ["measure"] = await MeasureAsync("乙"), ["factor"] = 2 }] });
         await BodyAsync(await UpdateAsync(thing, new() { ["name"] = "Y" }, L.Thing), HttpStatusCode.OK);
     }
 

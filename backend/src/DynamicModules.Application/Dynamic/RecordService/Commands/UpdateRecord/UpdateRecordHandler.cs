@@ -22,7 +22,7 @@ public class UpdateRecordHandler(
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill)
+    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -93,6 +93,7 @@ public class UpdateRecordHandler(
         var (values, errors) = RecordValueProcessor.Process(
             module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus);
         await refs.AddParentErrorsAsync(module, values, previous, perms, null, errors, ct);
+        await lookupCandidates.AddErrorsAsync(module, values, previous, null, record.Id, plan.Sets, null, errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         // 自動轉移的手動執行一律 409（s2e §4.9），不論其他欄位有沒有錯
         var flow = await workflow.CheckAsync(module, record.Id, previous, values, ct);

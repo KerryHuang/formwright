@@ -46,8 +46,15 @@ public static partial class FieldRules
             && (Active(source, date.FieldId) is not { Type: FieldType.Date }
                 || Active(date.Parent ? parent! : module, date.OnOrBeforeFieldId) is not { Type: FieldType.Date }))
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, Number(date.FieldId)));
-        if (lookup.ActiveFieldId is { } active && Active(source, active) is null)
+        if (lookup.ActiveFieldId is { } active
+            && (config.RefTarget is not { } refTarget || await modules.GetByKeyAsync(refTarget.Key, includeChildren: true, ct) is not { } targetModule
+                || Active(targetModule, active) is not { Type: FieldType.Boolean }))
             return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupMatchInvalid, Number(active)));
+        if (lookup.CandidateFieldId is { } candidateFieldId
+            && (field.Type != FieldType.Reference || Active(source, candidateFieldId) is not { } candidateField
+                || !SameShape(candidateField, FieldType.Reference, config)))
+            return Invalid(LookupKey, MessageRef.Of(MessageText.FieldLookupCandidatesInvalid,
+                Active(source, candidateFieldId)?.LabelI18n.Resolve(lc) ?? Number(candidateFieldId)));
         if (lookup.ValueFieldId is { } valueId)
         {
             if (Active(source, valueId) is not { } value || !SameShape(value, field.Type, config))

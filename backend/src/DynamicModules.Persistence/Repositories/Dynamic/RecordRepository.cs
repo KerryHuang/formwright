@@ -85,12 +85,14 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
 
     public async Task<(IReadOnlyList<RecordStub> items, int total)> QueryLightAsync(
         long moduleId, string? keyword, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct,
-        IReadOnlyList<FieldValueIn>? filters = null)
+        IReadOnlyList<FieldValueIn>? filters = null, IReadOnlyCollection<long>? ids = null, IReadOnlyCollection<long>? excludeIds = null)
     {
-        if (filters?.Any(f => f.Values.Count == 0) == true) return ([], 0);
+        if (filters?.Any(f => f.Values.Count == 0) == true || ids is { Count: 0 }) return ([], 0);
         var query = (filters is { Count: > 0 } ? WhereValuesIn(filters) : db.Set<Record>()).Where(r => r.ModuleId == moduleId && !r.DeleteFlag);
         if (ownerUserIds is not null) query = query.Where(r => ownerUserIds.Contains(r.OwnerUserId));
         if (keyword is not null) query = query.Where(r => r.Title.Contains(keyword));
+        if (ids is not null) query = query.Where(r => ids.Contains(r.Id));
+        if (excludeIds is { Count: > 0 }) query = query.Where(r => !excludeIds.Contains(r.Id));
         var total = await query.CountAsync(ct);
         var items = await query.OrderBy(r => r.Title).ThenBy(r => r.Id).Skip((page - 1) * size).Take(size)
             .Select(r => new RecordStub(r.Id, r.Title, r.OwnerUserId)).ToListAsync(ct);

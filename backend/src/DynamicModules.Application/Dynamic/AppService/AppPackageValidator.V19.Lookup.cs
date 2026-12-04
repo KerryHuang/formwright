@@ -111,17 +111,27 @@ public static partial class AppPackageValidator
                 if (!ok || def is not null && def.Type != FieldType.Date || Own(ConfigString(date, "onOrBefore"))?.Type != FieldType.Date)
                     BadMatch(ConfigString(date, "field"));
             }
-            if (ConfigString(lookup, "activeField") is { } active && !At(active).Ok) BadMatch(active);
+            if (ConfigString(lookup, "activeField") is { } active)
+            {
+                // 啟用欄位在本欄位指向的目標模組上
+                var (ok, def, _) = TargetOf(field, module) is { } target ? targetField(active, target) : (false, null, null);
+                if (!ok || def is not null && def.Type != FieldType.Boolean) BadMatch(active);
+            }
             if (ConfigString(lookup, "value") is { } value)
             {
                 var (ok, def) = At(value);
                 if (!ok || !Same(def, field)) errors.Add($"{at}: 查表取值欄位「{value}」的型別和本欄位不同");
             }
             var candidate = ConfigString(lookup, "candidates") is { } candidates ? At(candidates) : default;
+            if (ConfigString(lookup, "candidates") is { } listed
+                && (!candidate.Ok || field.Type != FieldType.Reference
+                    || candidate.Def is { } c1 && (c1.Type != FieldType.Reference || TargetOf(c1, source) != TargetOf(field, module))))
+                errors.Add($"{at}: 查表候選「{listed}」必須是參照本欄位目標模組的參照欄位");
             if (ConfigObject(lookup, "baseline") is { } baseline && ConfigString(baseline, "field") is { } baseName)
             {
                 var ok = ConfigString(baseline, "on") is not { } on || Own(on) is not null;
                 TemplateField? baseDef = null;
+                var baseOwner = module;
                 if (ConfigString(baseline, "ref") is { } refName)
                 {
                     if (TargetOf(Own(refName), module) is not { } target) ok = false;
@@ -130,11 +140,12 @@ public static partial class AppPackageValidator
                         var (found, def, _) = targetField(baseName, target);
                         ok &= found;
                         baseDef = def;
+                        baseOwner = target;
                     }
                 }
                 else ok &= (baseDef = Own(baseName)) is not null;
                 if (ok && candidate.Def is { } c && baseDef is not null)
-                    ok = c.Type == baseDef.Type && (c.Type != FieldType.Reference || TargetOf(c, source) == TargetOf(baseDef, module));
+                    ok = c.Type == baseDef.Type && (c.Type != FieldType.Reference || TargetOf(c, source) == TargetOf(baseDef, baseOwner));
                 if (!ok) errors.Add($"{at}: 查表基準「{baseName}」必須是本模組欄位或本模組參照欄位指向的欄位，且型別和候選相同");
             }
         }

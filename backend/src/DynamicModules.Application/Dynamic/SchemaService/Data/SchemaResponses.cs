@@ -59,7 +59,14 @@ public record SchemaLock(string AppKey, I18nText AppName);
 /// LinePick 是可手選的明細追溯（s2e §4.3）：PickUrl 指向 fields/{id}/line-options，回應的列是 id、label、fields。
 /// </summary>
 public record SchemaReference(
-    string Kind, string Key, I18nText Name, string LightUrl, string? PickUrl = null, SchemaParent? Parent = null, bool? LinePick = null);
+    string Kind, string Key, I18nText Name, string LightUrl, string? PickUrl = null, SchemaParent? Parent = null, bool? LinePick = null,
+    bool? ParentOptional = null, LookupSelfInfo? LookupSelf = null);
+
+/// <summary>
+/// $self 查表（候選來自本筆自己的明細列）：前端用 DetailKey 明細各列的 CandidateField 值（加上本筆 BaselineField 的值）組挑選器的
+/// ids 或 excludeIds。欄位都是 Field.Key。
+/// </summary>
+public record LookupSelfInfo(string DetailKey, string CandidateField, string? BaselineField, string? ActiveField, bool Except);
 
 /// <summary>上層欄位的鍵與名稱；Scope 為 header 時是表頭模組的欄位，否則是同一筆（同一列）的欄位。</summary>
 public record SchemaParent(string Field, string? Scope, I18nText Label);

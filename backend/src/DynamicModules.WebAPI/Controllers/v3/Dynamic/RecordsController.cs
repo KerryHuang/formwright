@@ -41,7 +41,8 @@ public class RecordsController(IMediator mediator) : ControllerBase
     [HttpGet("modules/{key}/records/light")]
     public async Task<IActionResult> Light(string key, [FromQuery] string? keyword = null, [FromQuery] int page = 1, [FromQuery] int size = 20) =>
         (await mediator.Send(new GetLightRecordsRequest(
-            key, keyword, page, size, RawQuery("sourceModule"), RawQuery("sourceField"), RawQuery("parentValue"))))
+            key, keyword, page, size, RawQuery("sourceModule"), RawQuery("sourceField"), RawQuery("parentValue"),
+            RawQuery("ids"), RawQuery("excludeIds"))))
         .ToActionResult(this);
 
     [HttpPost("modules/{key}/records")]
