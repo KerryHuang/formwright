@@ -9,6 +9,7 @@ import { isCodeTitle } from 'src/domain/dynamic/code-title';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { listColumnFields } from 'src/domain/dynamic/list-columns';
 import type { DynamicRecord, FieldType } from 'src/domain/dynamic/types';
+import RecordCard from 'src/presentation/dynamic/components/RecordCard.vue';
 import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
 import { cardColumnsOf, fieldColumn } from 'src/presentation/dynamic/list/field-column';
@@ -104,29 +105,10 @@ const tabLabel = (x: { moduleName: Record<string, string | undefined>; fieldLabe
       </template>
       <template #item="{ row, cols }">
         <div class="col-12 q-px-sm q-py-xs" :data-testid="`related-card-${row.id}`">
-          <q-card
-            flat bordered class="cursor-pointer card-clickable" tabindex="0" role="link" :aria-label="titleOf(row)" data-testid="related-row"
-            @click="openRecord(row)" @keydown.enter.self.prevent="openRecord(row)" @keydown.space.self.prevent="openRecord(row)"
-          >
-            <q-card-section class="row items-start no-wrap q-gutter-x-sm q-py-sm" data-testid="related-card-header">
-              <div class="col text-subtitle2" :class="{ code: codeTitle }" style="min-width: 0; overflow-wrap: anywhere">{{ titleOf(row) }}</div>
-              <!-- 狀態文字可能很長：限寬、可縮小、可斷行，不把卡片撐出畫面 -->
-              <div v-if="statusChip(row)" style="max-width: 50%; min-width: 0; overflow-wrap: anywhere">
-                <StatusChip v-bind="statusChip(row)!" />
-              </div>
-            </q-card-section>
-            <q-list dense data-testid="related-card-fields">
-              <q-item v-for="c in cardColumnsOf(cols, schema)" :key="c.name">
-                <q-item-section>
-                  <q-item-label caption>{{ c.label }}</q-item-label>
-                  <q-item-label :class="c.classes" style="overflow-wrap: anywhere">
-                    <UrlValue v-if="urlColumns.has(c.name)" :value="c.value" />
-                    <template v-else>{{ c.value }}</template>
-                  </q-item-label>
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </q-card>
+          <RecordCard
+            :title="titleOf(row)" :code-title="codeTitle" :status="statusChip(row)" :columns="cardColumnsOf(cols, schema)" :url-columns="urlColumns"
+            testid="related-row" header-testid="related-card-header" fields-testid="related-card-fields" @open="openRecord(row)"
+          />
         </div>
       </template>
     </q-table>
