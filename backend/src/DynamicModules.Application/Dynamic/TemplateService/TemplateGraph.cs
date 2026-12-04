@@ -84,6 +84,16 @@ public sealed partial class TemplateGraph
                     }
                 if (ConfigObject(field.Config, "lookup") is { } table)
                     foreach (var referenced in LookupReferences(module.Code, table).Where(n => n != Qualify(module.Code, field.Code))) Add(referenced);
+                if (ConfigObject(field.Config, "scaleFrom") is { } scale && ConfigString(scale, "field") is { } scaleField)
+                {
+                    if (ConfigArray(scale, "via") is { } via)
+                    {
+                        var hops = via.EnumerateArray().Where(v => v.ValueKind == System.Text.Json.JsonValueKind.String).Select(v => v.GetString()!).ToList();
+                        for (var i = 0; i < hops.Count; i++) Add(i == 0 ? Qualify(module.Code, hops[i]) : hops[i]);
+                        Add(scaleField);
+                    }
+                    else if (!scaleField.StartsWith('$')) Add(Qualify(module.Code, scaleField));
+                }
                 if (ConfigObject(field.Config, "parentFilter") is { } filter)
                 {
                     if (ConfigString(filter, "sourceField") is { } filterSource) Add(filterSource);

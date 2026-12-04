@@ -58,6 +58,9 @@ internal static class AppTestPackagesLookup
           "defaultChain": [ { "ref": "thing", "field": "{{MasterId}}/thing.sellMeasure" }, { "ref": "thing", "field": "{{MasterId}}/thing.baseMeasure" } ] }
         """;
 
+    private static string ViaMeasure(string extra = "") =>
+        $$""" "scaleFrom": { "via": ["measure"], "field": "{{MasterId}}/measure.places"{{extra}} }""";
+
     public static string Master(int formatVersion = 19, string version = "1.0.0") => $$"""
         {
           "format": "formwright-app", "formatVersion": {{formatVersion}},
@@ -102,15 +105,21 @@ internal static class AppTestPackagesLookup
         var doc = Module("doc", Doc, "no", string.Join(", ",
             Field("no", "text", """{ "required": true }"""),
             Field("docDate", "date"),
-            status));
+            status,
+            Field("places", "integer"),
+            Field("total", "rollup", """{ "rollup": { "sourceField": "line.doc", "function": "sum", "aggregateField": "line.amt" }, "scale": 1, "scaleFrom": { "field": "places" } }""")));
         var line = Module("line", Line, "note", string.Join(", ",
             Field("doc", "reference", Ref("doc", extra: """, "relation": "detail" """)),
             Field("thing", "reference", Ref("thing", MasterId,
                 $$""", "fill": { "mode": "default", "map": [ { "from": "{{MasterId}}/thing.price", "to": "price" } ] }""")),
             Field("measure", "reference", LineMeasure),
             Field("factor", "decimal", FactorLookup.Replace("\"scale\": 6,", "\"scale\": 6, \"readOnly\": true,")),
-            Field("qty", "decimal", """{ "scale": 3 }"""),
-            Field("baseQty", "formula", """{ "formula": "ROUND({qty} * {factor}, 3)", "resultType": "number", "scale": 3 }"""),
+            Field("qty", "decimal", $$"""{ "scale": 3, {{ViaMeasure()}} }"""),
+            Field("baseQty", "formula", $$"""{ "formula": "ROUND({qty} * {factor}, 3)", "resultType": "number", "scale": 3, "scaleFrom": { "via": ["thing", "{{MasterId}}/thing.baseMeasure"], "field": "{{MasterId}}/measure.places", "reject": true } }"""),
+            Field("half", "formula", $$"""{ "formula": "{qty} / 2", "resultType": "number", "scale": 3, {{ViaMeasure()}} }"""),
+            Field("amt", "decimal", """{ "scale": 1 }"""),
+            Field("price2", "currency", """{ "scale": 2, "scaleFrom": { "field": "$parent.places" } }"""),
+            Field("price2x", "formula", """{ "formula": "{price2} * 1", "resultType": "number", "scale": 2, "scaleFrom": { "field": "$parent.places" } }"""),
             Field("price", "currency", """{ "scale": 0 }"""),
             Field("note", "text")));
         var log = Module("log", Log, "docNo", string.Join(", ",
@@ -119,7 +128,9 @@ internal static class AppTestPackagesLookup
             Field("qty", "decimal", """{ "scale": 3 }"""),
             Field("docNo", "text"),
             Field("docDate", "date"),
-            Field("factor", "decimal", FactorLookup)));
+            Field("factor", "decimal", FactorLookup),
+            Field("places2", "integer"),
+            Field("qty2", "decimal", """{ "scale": 3, "scaleFrom": { "field": "places2" } }""")));
         var rate = Module("rate", Rate, "note", string.Join(", ",
             Field("thing", "reference", M("thing")),
             Field("from", "date"),

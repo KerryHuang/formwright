@@ -30,7 +30,19 @@ public sealed class DetailRowChange(Record? record, IReadOnlyDictionary<string, 
 
 /// <summary>一個啟用中的明細模組：Existing 是寫入前資料庫裡這張表頭的未刪除列，Changes 是這次請求的變更（依請求順序）。</summary>
 public sealed record DetailSet(
-    Module Child, Field ParentField, EffectivePermissions Permissions, IReadOnlyList<Record> Existing, List<DetailRowChange> Changes);
+    Module Child, Field ParentField, EffectivePermissions Permissions, IReadOnlyList<Record> Existing, List<DetailRowChange> Changes)
+{
+    /// <summary>這次存檔後的完整明細列：已存的列合併本次變更、扣掉刪除的列、加上新列。</summary>
+    public List<IReadOnlyDictionary<string, JsonElement?>> FinalRows()
+    {
+        var changed = Changes.Where(c => c.Before is not null).Select(c => c.Record!.Id).ToHashSet();
+        return
+        [
+            .. Existing.Where(r => !changed.Contains(r.Id)).Select(r => RecordValueProcessor.Parse(r.ValuesJson)),
+            .. Changes.Where(c => c.After is not null).Select(c => c.After!)
+        ];
+    }
+}
 
 public sealed class DetailPlan
 {
@@ -48,7 +60,7 @@ public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
-    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates)
+    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -116,6 +128,10 @@ public class DetailWriter(
                     .Any(l => l is not null && (l.Match.Any(m => m.EqParent) || l.Date is { Parent: true })))
                 chainHeader = await HeaderOnceAsync();
 
+            var scaleHeader = headerValues is not null && child.Blocks.SelectMany(b => b.Fields)
+                .Any(f => f.Status == FieldStatus.Active && f.Config.ScaleFrom is { Parent: true })
+                ? await SavedHeaderAsync() : null;
+
             var rows = details?.GetValueOrDefault(child.Key) ?? [];
             if (changedParentRefs.Count > 0)
             {
@@ -131,7 +147,7 @@ public class DetailWriter(
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
                         needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
-                        headerState, mirroredHeader is not null, chainHeader, changedParentRefs))
+                        headerState, mirroredHeader is not null, chainHeader, changedParentRefs, scaleHeader))
                     return new DetailPlan { Failure = ServiceResult.Stale() };
 
             // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層
@@ -153,6 +169,13 @@ public class DetailWriter(
             if (after > maxRows && after > existing.Count)
                 plan.Errors[$"details.{child.Key}"] = [messages.Get(locale.Current, MessageText.TooManyDetailRows, maxRows)];
             ComputeRollups(parent, set, userIds, plan.RollupValues);
+            // 彙總的位數來源看表頭這次存檔後的值
+            foreach (var rollup in parent.Blocks.SelectMany(b => b.Fields).Where(f =>
+                         f is { Type: FieldType.Rollup, Status: FieldStatus.Active, Config.ScaleFrom: not null }
+                         && f.Config.Rollup?.SourceFieldId == set.ParentField.Id))
+                if (headerValues is not null && plan.RollupValues.GetValueOrDefault(rollup.Key) is { } total
+                    && await scales.ResolveAsync(parent, rollup, await SavedHeaderAsync(), null, ct) is { } limit)
+                    plan.RollupValues[rollup.Key] = ScaleFromResolver.Round(total, limit.Scale);
             plan.Sets.Add(set);
         }
         return plan;
@@ -173,7 +196,8 @@ public class DetailWriter(
         DetailSet set, DetailRowInput row, string prefix, Record? parentRecord, IReadOnlySet<string> userIds,
         Dictionary<string, string[]> errors, CancellationToken ct, IReadOnlyDictionary<string, JsonElement?>? parentValues = null,
         bool keepComputedRows = false, HeaderState? header = null, bool mirrors = false,
-        IReadOnlyDictionary<string, JsonElement?>? chainHeader = null, IReadOnlySet<long>? changedParentRefs = null)
+        IReadOnlyDictionary<string, JsonElement?>? chainHeader = null, IReadOnlySet<long>? changedParentRefs = null,
+        IReadOnlyDictionary<string, JsonElement?>? scaleHeader = null)
     {
         Record? record = null;
         Dictionary<string, JsonElement?>? previous = null;
@@ -231,16 +255,21 @@ public class DetailWriter(
         systemKeys.UnionWith(await lookupFill.ApplyAsync(set.Child, input, previous, chainHeader, record?.Id,
             new HashSet<string>([.. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys]),
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct));
+        var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
+        foreach (var (key, value) in input) merged[key] = value;
+        var scaleOverrides = await scales.FormulaOverridesAsync(set.Child, merged, scaleHeader, ct);
         var (values, rowErrors) = RecordValueProcessor.Process(
             set.Child, input, previous, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
             parentValues: parentValues, systemKeys: systemKeys,
             keepComputed: keepComputedRows && previous is not null
                 ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
-                : null);
+                : null,
+            scaleOverrides: scaleOverrides);
         await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct,
             mirrors ? row.SystemKeys : null);
         await lookupCandidates.AddErrorsAsync(set.Child, values, previous, chainHeader, record?.Id, null,
             mirrors ? row.SystemKeys : null, rowErrors, ct);
+        await scaleCheck.AddErrorsAsync(set.Child, values, previous, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct);
         CopiedHidden.MaskErrors(rowErrors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         set.Changes.Add(new DetailRowChange(record, previous, values)

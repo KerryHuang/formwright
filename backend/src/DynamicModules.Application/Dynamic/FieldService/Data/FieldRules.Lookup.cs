@@ -95,6 +95,8 @@ public static partial class FieldRules
     /// <summary>定義值比較（record 內含清單與 JsonElement，不能用 Equals）。</summary>
     public static bool SameLookup(LookupConfig? a, LookupConfig? b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
 
+    public static bool SameScaleFrom(ScaleFromConfig? a, ScaleFromConfig? b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
+
     public static bool SameDefaultChain(List<DefaultChainLink>? a, List<DefaultChainLink>? b) =>
         JsonSerializer.Serialize(a ?? []) == JsonSerializer.Serialize(b ?? []);
 }

@@ -428,6 +428,7 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null
             || TemplateGraph.ConfigString(f.Config, "toleranceField") is not null
             || TemplateGraph.ConfigObject(f.Config, "lookup") is not null
+            || TemplateGraph.ConfigObject(f.Config, "scaleFrom") is not null
             || TemplateGraph.ConfigArray(f.Config, "defaultChain") is not null);
 
     /// <summary>內層指令失敗：400 的鍵加前綴，404／409 的訊息前面加模組代號，其他原樣。</summary>
@@ -513,6 +514,7 @@ public sealed class TemplateInstantiator(
                 node.Remove("toleranceField"); // 容許比例欄位與帶值鏈引用其他欄位，同樣等全部建好（s2f §8）
                 node.Remove("defaultChain");
                 node.Remove("lookup"); // 查表引用本模組、表頭與查表模組的欄位（s2g1 C-01）
+                node.Remove("scaleFrom"); // 位數來源引用本模組、表頭或參照目標的欄位（s2g1 C-02）
             }
             else
             {
@@ -527,6 +529,7 @@ public sealed class TemplateInstantiator(
                 }
                 if (node["defaultChain"] is JsonArray chain) node["defaultChain"] = DefaultChain(m, chain);
                 if (node["lookup"] is JsonObject lookup) node["lookup"] = Lookup(m, lookup);
+                if (node["scaleFrom"] is JsonObject scale) node["scaleFrom"] = ScaleFrom(m, scale);
             }
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
@@ -668,6 +671,33 @@ public sealed class TemplateInstantiator(
                     ["onFieldId"] = Str(baseline["on"]) is { } on ? (JsonNode)Own(on) : null
                 };
             }
+            return result;
+        }
+
+        /// <summary>
+        /// 位數來源（s2g1 C-02）：{ field }（本模組代號或 $parent.表頭代號），或 { via: [本模組參照代號, 限定欄位名?], field: 限定欄位名 }。
+        /// 解析不了給 0，由欄位建立時的驗證回錯。
+        /// </summary>
+        private JsonNode ScaleFrom(string m, JsonObject scale)
+        {
+            const string parentPrefix = "$parent.";
+            var parent = DetailParentsOf(p).GetValueOrDefault(m) ?? DetailParents?.GetValueOrDefault(m);
+            long At(string? qualified) => qualified is not null && Fields.TryGetValue(qualified, out var id) ? id : 0;
+            var field = Str(scale["field"]) ?? "";
+            var result = new JsonObject { ["reject"] = scale["reject"]?.GetValue<bool>() ?? false, ["parent"] = false };
+            if (scale["via"] is JsonArray via)
+            {
+                var ids = new JsonArray();
+                for (var i = 0; i < via.Count; i++) ids.Add(At(i == 0 ? TemplateGraph.Qualify(m, Str(via[i])) : Str(via[i])));
+                result["via"] = ids;
+                result["fieldId"] = At(field);
+            }
+            else if (field.StartsWith(parentPrefix, StringComparison.Ordinal))
+            {
+                result["parent"] = true;
+                result["fieldId"] = parent is null ? 0 : At(TemplateGraph.Qualify(parent, field[parentPrefix.Length..]));
+            }
+            else result["fieldId"] = At(TemplateGraph.Qualify(m, field));
             return result;
         }
 

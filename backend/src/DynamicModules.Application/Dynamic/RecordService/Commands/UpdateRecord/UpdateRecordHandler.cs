@@ -22,7 +22,7 @@ public class UpdateRecordHandler(
     Dynamic.LedgerService.LedgerGate ledgerGate, Dynamic.EventService.EventFactLock factLock, Dynamic.ApprovalService.ApprovalGate approvalGate,
     RequestLocale locale, Dynamic.ApprovalService.ApprovalLockService approvalLock, Common.Localization.IMessageCatalog messages,
     LinePickStep linePick, AmendService.AmendRequestContext amendContext, AmendService.AmendmentHistoryScope amendmentHistory,
-    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates)
+    IRecordAmendmentRepository amendments, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck)
     : IRequestHandler<UpdateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateRecordRequest request, CancellationToken ct)
@@ -85,15 +85,21 @@ public class UpdateRecordHandler(
         WorkflowEnforcer.SeedMissingState(module, previous, input, systemKeys);
         // 簽核鎖定中的記錄（寫入前與寫入後都在鎖定狀態）：鎖定的計算欄位保留舊值（設計 §9.3，第一道）
         var (keepComputed, keepDetailRows) = await KeptComputedAsync(module, previous, input, ct);
+        var merged = new Dictionary<string, JsonElement?>(previous);
+        foreach (var (key, value) in input) merged[key] = value;
+        var scaleOverrides = await scales.FormulaOverridesAsync(module, merged, null, ct);
         var plan = await details.PrepareAsync(module, record, PermissionAction.Edit, request.Details, perms, ct,
             () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(RecordValueProcessor.Process(
                 module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, systemKeys: systemKeys,
-                frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus).values), keepDetailRows);
+                frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides).values), keepDetailRows);
         if (plan.Failure is { } failure) return failure;
         var (values, errors) = RecordValueProcessor.Process(
-            module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus);
+            module, input, previous, userIds, registry, perms, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys, plan.RollupValues, systemKeys: systemKeys, frozen: frozen, keepComputed: keepComputed, frozenWritable: withStatus, scaleOverrides: scaleOverrides);
         await refs.AddParentErrorsAsync(module, values, previous, perms, null, errors, ct);
         await lookupCandidates.AddErrorsAsync(module, values, previous, null, record.Id, plan.Sets, null, errors, ct);
+        await scaleCheck.AddErrorsAsync(module, values, previous, null, null, errors, ct);
+        await scaleCheck.AddParentNarrowedErrorsAsync(module, values, previous,
+            [.. plan.Sets.Select(s => (s.Child, (IReadOnlyList<IReadOnlyDictionary<string, JsonElement?>>)s.FinalRows()))], errors, ct);
         foreach (var (key, messages) in plan.Errors) errors[key] = messages;
         // 自動轉移的手動執行一律 409（s2e §4.9），不論其他欄位有沒有錯
         var flow = await workflow.CheckAsync(module, record.Id, previous, values, ct);

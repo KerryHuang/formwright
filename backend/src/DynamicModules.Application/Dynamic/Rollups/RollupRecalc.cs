@@ -15,8 +15,12 @@ namespace DynamicModules.Application.Dynamic.Rollups;
 /// </summary>
 public class RollupRecalc(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, FieldTypeRegistry registry, IBusinessTime time, IWriteJournal journal,
-    IEventFactRepository facts, Common.Security.FieldLocks locks, FrozenRecordsLoader loader)
+    IEventFactRepository facts, Common.Security.FieldLocks locks, FrozenRecordsLoader loader,
+    References.ScaleFromResolver scales)
 {
+    /// <summary>公式重算（<see cref="FieldService.FormulaRecalc"/>）也要依位數來源取位。</summary>
+    internal References.ScaleFromResolver Scales => scales;
+
     /// <summary>寫入前後來源欄位指向的父記錄；改指向時新舊兩筆都算，null 忽略。</summary>
     public static IReadOnlySet<(long ParentModuleId, long ParentRecordId)> CollectParents(
         Module source,
@@ -133,7 +137,9 @@ public class RollupRecalc(
         {
             var children = (await records.ListByRefAsync(source.Id, record.Id.ToString(), ct))
                 .Select(c => (IReadOnlyDictionary<string, JsonElement?>)RecordValueProcessor.Parse(c.ValuesJson));
-            if (RollupCalculator.Compute(rollup, sourceModule, children, today, userIds, registry) is { } v) values[rollup.Key] = v;
+            if (RollupCalculator.Compute(rollup, sourceModule, children, today, userIds, registry) is { } v)
+                values[rollup.Key] = await scales.ResolveAsync(parent, rollup, values, null, ct) is { } limit
+                    ? References.ScaleFromResolver.Round(v, limit.Scale) : v;
             else values.Remove(rollup.Key);
         }
         // 已記帳的來源（有事件事實）公式保留記帳當時的值，彙總本身照常更新（設計 §4.7、§10.4）
@@ -142,7 +148,8 @@ public class RollupRecalc(
         var frozen = await locks.FrozenAsync(parent, ct);
         // 變更中的表頭（s2f §4.3）公式照常重算：金額隨改後的數量走
         if (AmendService.AmendGate.IsAmending(parent.Workflow, previous) || !await facts.AnyBySourceAsync(record.Id, ct))
-            RecordValueProcessor.ApplyFormulas(parent, values, today, frozen);
+            RecordValueProcessor.ApplyFormulas(parent, values, today, frozen,
+                scaleOverrides: await scales.FormulaOverridesAsync(parent, values, null, ct));
         Common.Security.FieldLocks.Restore(parent, frozen, previous, values);   // 生命週期鎖第二道：凍結的貢獻欄位保持最後的值
         var json = RecordValueProcessor.Serialize(values);
         if (json == record.ValuesJson) return;

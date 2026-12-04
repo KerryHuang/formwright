@@ -17,6 +17,9 @@ public static partial class FieldRules
         if (config.Lookup is null && field.Config.Lookup is { } lookup) config = config with { Lookup = lookup };
         if (designer && !SameLookup(config.Lookup, field.Config.Lookup))
             return (config, InvalidRef(LookupKey, MessageText.FieldPackageSettingLocked));
+        if (config.ScaleFrom is null && field.Config.ScaleFrom is { } scale) config = config with { ScaleFrom = scale };
+        if (designer && !SameScaleFrom(config.ScaleFrom, field.Config.ScaleFrom))
+            return (config, InvalidRef(ScaleFromKey, MessageText.FieldPackageSettingLocked));
         return (config, null);
     }
 }

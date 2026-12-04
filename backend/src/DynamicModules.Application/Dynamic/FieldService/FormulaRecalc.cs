@@ -22,7 +22,8 @@ public static class FormulaRecalc
         foreach (var record in live[false])
         {
             var values = RecordValueProcessor.Parse(record.ValuesJson);
-            RecordValueProcessor.ApplyFormulas(module, values, today, locked);
+            RecordValueProcessor.ApplyFormulas(module, values, today, locked,
+                scaleOverrides: await rollups.Scales.FormulaOverridesAsync(module, values, null, ct));
             record.ValuesJson = RecordValueProcessor.Serialize(values);
             record.RowVersion = Guid.NewGuid().ToString();
             await records.ReplaceIndexAsync(record, RecordIndexer.Build(module, values, registry), ct);

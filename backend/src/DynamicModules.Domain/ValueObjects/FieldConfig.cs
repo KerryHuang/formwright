@@ -78,10 +78,25 @@ public record FieldConfig
 
     /// <summary>查表（s2g1 C-01）：從另一個模組的列取值或限定候選；只能由積木包宣告。</summary>
     public LookupConfig? Lookup { get; init; }
+
+    /// <summary>位數來源（s2g1 C-02）：小數位數依另一個整數欄位決定；只能由積木包宣告。</summary>
+    public ScaleFromConfig? ScaleFrom { get; init; }
 }
 
 /// <summary>帶值鏈的一層：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位；FieldId 是參照目標模組的欄位。</summary>
 public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null);
+
+/// <summary>
+/// 位數來源（欄位 Id 版）。FieldId 是整數欄位：本筆、表頭（Parent），或經參照讀取（Via：第一層是本模組參照欄位，第二層是它指向模組的參照欄位）。
+/// Reject 只用在公式：超過位數擋下而不是取位。
+/// </summary>
+public record ScaleFromConfig(long FieldId, bool Parent, List<long>? Via, bool Reject)
+{
+    /// <summary>本模組裡決定位數的欄位（不含表頭）：值變了要重驗。</summary>
+    public long? OwnFieldId => Via is { Count: > 0 } ? Via[0] : Parent ? null : FieldId;
+
+    public IEnumerable<long> FieldIds() => (Via ?? []).Append(FieldId);
+}
 
 /// <summary>
 /// 查表設定（欄位 Id 版）。Match：查表列要符合的條件；Date：取日期不晚於指定欄位的最新一列；ValueFieldId：取值欄位；

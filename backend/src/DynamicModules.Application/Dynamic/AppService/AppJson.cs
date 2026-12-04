@@ -140,7 +140,7 @@ public static class AppJson
         return errors;
     }
 
-    private static readonly string[] Format19ConfigKeys = ["lockWhenReferenced", "lookup"];
+    private static readonly string[] Format19ConfigKeys = ["lockWhenReferenced", "lookup", "scaleFrom"];
 
     /// <summary>套件裡所有欄位設定：模組欄位、主檔貢獻欄位、整合欄位；At 是錯誤訊息用的「模組.欄位」。</summary>
     private static IEnumerable<(string At, JsonObject Config)> FieldConfigs(JsonObject obj)

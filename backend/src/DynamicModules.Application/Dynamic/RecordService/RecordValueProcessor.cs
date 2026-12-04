@@ -51,7 +51,8 @@ public static class RecordValueProcessor
         bool frozen = false,
         IReadOnlySet<long>? keepComputed = null,
         ISet<string>? requiredMissing = null,
-        IReadOnlySet<string>? frozenWritable = null)
+        IReadOnlySet<string>? frozenWritable = null,
+        IReadOnlyDictionary<string, int>? scaleOverrides = null)
     {
         var values = previous is null ? [] : new Dictionary<string, JsonElement?>(previous);
         var errors = new Dictionary<string, string[]>();
@@ -106,7 +107,7 @@ public static class RecordValueProcessor
             if (keptKeys?.Contains(key) == true) continue;
             else if (value is null) values.Remove(key);
             else values[key] = value;
-        if (!frozen) ApplyFormulas(module, values, rules.Today, permissions.Frozen, keepComputed);
+        if (!frozen) ApplyFormulas(module, values, rules.Today, permissions.Frozen, keepComputed, scaleOverrides);
         var outcome = RuleEngine.Evaluate(module, values, previous, registry, userIds, rules.Today);
 
         foreach (var field in fields.Where(f => outcome.RequiredFieldIds.Contains(f.Id) && Writable(f)))
@@ -225,13 +226,15 @@ public static class RecordValueProcessor
 
     /// <summary>依相依順序算出每個啟用中的公式欄位並寫回 values；結果為 null 就移除鍵。凍結的公式（skip）與簽核鎖定要保留的公式（keep）保持最後的值、不重算。</summary>
     public static void ApplyFormulas(Module module, Dictionary<string, JsonElement?> values, DateOnly today,
-        IReadOnlyDictionary<long, FieldLock>? skip = null, IReadOnlySet<long>? keep = null)
+        IReadOnlyDictionary<long, FieldLock>? skip = null, IReadOnlySet<long>? keep = null,
+        IReadOnlyDictionary<string, int>? scaleOverrides = null)
     {
         foreach (var field in FormulaGraph.EvaluationOrder(module))
         {
             if (skip?.ContainsKey(field.Id) == true || keep?.Contains(field.Id) == true) continue;
             var node = FormulaParser.Parse(field.Config.Formula, module).Node;
-            var scale = field.Config.ResultType == "date" ? null : field.Config.Scale;
+            var scale = field.Config.ResultType == "date" ? null
+                : scaleOverrides is not null && scaleOverrides.TryGetValue(field.Key, out var narrowed) ? narrowed : field.Config.Scale;
             var result = node is null ? null : FormulaEvaluator.Evaluate(node, module, values, today, scale);
             if (result is null) values.Remove(field.Key);
             else values[field.Key] = result;

@@ -87,5 +87,6 @@ public static partial class FieldRules
         from id in (f.Config.ToleranceFieldId is { } t ? new[] { t } : [])
             .Concat((f.Config.DefaultChain ?? []).SelectMany(l => l.Lookup?.FieldIds() ?? [l.RefFieldId, l.FieldId]))
             .Concat(f.Config.Lookup?.FieldIds() ?? [])
+            .Concat(f.Config.ScaleFrom?.FieldIds() ?? [])
         select (id, m);
 }

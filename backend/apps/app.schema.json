@@ -208,10 +208,11 @@
     "fieldBefore19": { "properties": { "config": { "allOf": [
       { "not": { "required": ["lockWhenReferenced"] } },
       { "not": { "required": ["lookup"] } },
+      { "not": { "required": ["scaleFrom"] } },
       { "properties": { "defaultChain": { "items": { "not": { "required": ["lookup"] } } } } }
     ] } } },
     "field": {
-      "description": "模組與貢獻的欄位。格式 19 起 config 可帶 lockWhenReferenced（true 或 [\"app/module.field\"]：被引用後本欄位不能改）與 lookup（查表：{ module, match[{ field, eq|const }], date?{ field, onOrBefore }, value?, candidates?, baseline?{ ref?, field, value?, on? }, activeField?, except?, asSystem? }，value 與 candidates 至少一個；defaultChain 的一層也可以改寫 { lookup }）。config 的形狀由伺服器驗證；格式 15 起 config 可帶 linePick、derive（relation lineTrace 的可手選追溯與推得，s2e §4.3）與 traceTotal（明細模組唯讀小數欄位的履約設定：manual baseline／none、max、min、accepts[{app, integration}]，§4.4），14 以下帶了整份拒絕。格式 18 起 config 可帶 toleranceField（同模組百分比欄位代號，逐列容許比例，s2f §8）與 defaultChain（[{ ref, field }]：ref 是本模組或 $parent.<表頭欄位> 的參照欄位、field 是 <目標模組>.<欄位> 或夥伴符號，依序取第一個有值的），17 以下帶了整份拒絕。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。",
+      "description": "模組與貢獻的欄位。格式 19 起 config 可帶 lockWhenReferenced（true 或 [\"app/module.field\"]：被引用後本欄位不能改）與 lookup（查表：{ module, match[{ field, eq|const }], date?{ field, onOrBefore }, value?, candidates?, baseline?{ ref?, field, value?, on? }, activeField?, except?, asSystem? }，value 與 candidates 至少一個；defaultChain 的一層也可以改寫 { lookup }）與 scaleFrom（位數來源：{ field } 本筆或 $parent.<表頭欄位> 的整數欄位，或 { via: [本模組參照, <模組>.<參照>?], field: <模組>.<整數欄位> }；公式可加 reject: true 改成超過就擋）。config 的形狀由伺服器驗證；格式 15 起 config 可帶 linePick、derive（relation lineTrace 的可手選追溯與推得，s2e §4.3）與 traceTotal（明細模組唯讀小數欄位的履約設定：manual baseline／none、max、min、accepts[{app, integration}]，§4.4），14 以下帶了整份拒絕。格式 18 起 config 可帶 toleranceField（同模組百分比欄位代號，逐列容許比例，s2f §8）與 defaultChain（[{ ref, field }]：ref 是本模組或 $parent.<表頭欄位> 的參照欄位、field 是 <目標模組>.<欄位> 或夥伴符號，依序取第一個有值的），17 以下帶了整份拒絕。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。",
       "type": "object",
       "required": ["code", "type", "label"],
       "additionalProperties": false,

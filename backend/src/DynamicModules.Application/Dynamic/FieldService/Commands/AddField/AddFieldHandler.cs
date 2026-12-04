@@ -65,6 +65,8 @@ public class AddFieldHandler(
         if (config.Lookup is { } lookup
             && await FieldRules.CheckLookupAsync(module, field, config, lookup, modules, requestLocale.Current, ct) is { } badLookup) return badLookup;
 
+        if (await FieldRules.CheckScaleFromAsync(module, request.Type, config, modules, requestLocale.Current, ct) is { } badScale) return badScale;
+
         config = FieldRules.KeepToleranceSettings(field, config);
         if (FieldRules.CheckToleranceField(module, 0, config) is { } badTolerance) return badTolerance;
         if (await FieldRules.CheckDefaultChainAsync(module, field, config, modules, requestLocale.Current, ct) is { } badChain) return badChain;

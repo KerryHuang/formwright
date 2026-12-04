@@ -108,7 +108,7 @@ public class LookupCandidates(
                 || set is not null && RowsAffected(set, lookup);
             if (!changed) continue;
             if (await AllowsAsync(module, field, values.GetValueOrDefault(field.Key), values, header, selfId,
-                    set is null ? null : FinalRows(set), ct)) continue;
+                    set?.FinalRows(), ct)) continue;
             var title = (await records.GetAsync(id, ct))?.Title;
             errors[field.Key] =
             [
@@ -128,17 +128,6 @@ public class LookupCandidates(
         var key = LookupReader.KeyOfField(lookup.CandidateFieldId!.Value);
         return set.Changes.Any(c => c.Before is null || c.After is null
             || LookupMatch.KeyOf(c.Before.GetValueOrDefault(key)) != LookupMatch.KeyOf(c.After.GetValueOrDefault(key)));
-    }
-
-    /// <summary>這次存檔後的完整明細列：已存的列合併本次變更、扣掉刪除的列、加上新列。</summary>
-    private static List<IReadOnlyDictionary<string, JsonElement?>> FinalRows(RecordService.DetailSet set)
-    {
-        var changed = set.Changes.Where(c => c.Before is not null).Select(c => c.Record!.Id).ToHashSet();
-        return
-        [
-            .. set.Existing.Where(r => !changed.Contains(r.Id)).Select(r => RecordValueProcessor.Parse(r.ValuesJson)),
-            .. set.Changes.Where(c => c.After is not null).Select(c => c.After!)
-        ];
     }
 
     private static long? Id(JsonElement? value) =>

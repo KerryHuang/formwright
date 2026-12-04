@@ -37,6 +37,26 @@ public static partial class AppPackageValidator
             errors.Add($"{at}.baseline 要寫 {{ ref?, field }}，取值模式另要 value 與 on");
     }
 
+    private static void ScaleFromShape(string at, FieldType type, JsonElement v, List<string> errors)
+    {
+        if (v.ValueKind != JsonValueKind.Object || ConfigString(v, "field") is null
+            || v.EnumerateObject().Any(x => x.Name is not ("field" or "via" or "reject")))
+        {
+            errors.Add($"{at} 要寫 {{ field, via?, reject? }}");
+            return;
+        }
+        if (v.TryGetProperty("via", out var via)
+            && (via.ValueKind != JsonValueKind.Array || via.GetArrayLength() is < 1 or > 2
+                || via.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
+            errors.Add($"{at}: 位數來源「{ConfigString(v, "field")}」必須是整數欄位，經參照最多兩層");
+        if (type is not (FieldType.Decimal or FieldType.Currency or FieldType.Percent or FieldType.Formula or FieldType.Rollup))
+            errors.Add($"{at} 只能用在數值、公式與彙總欄位");
+        if (v.TryGetProperty("reject", out var reject) && (reject.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || type != FieldType.Formula))
+            errors.Add($"{at}.reject 只收在公式欄位");
+        if (type == FieldType.Rollup && (v.TryGetProperty("via", out _) || ConfigString(v, "field")!.StartsWith('$')))
+            errors.Add($"{at}: 彙總欄位的位數來源只能是本筆欄位");
+    }
+
     private static void Format19FieldReferences(AppPackageData p, Dictionary<string, TemplateField> fields, MasterScope scope,
         Func<string?, string, (bool Ok, TemplateField? Def, string? Error)> targetField, List<string> errors)
     {
@@ -63,8 +83,47 @@ public static partial class AppPackageValidator
                     foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
                         if (ConfigObject(link, "lookup") is { } table) tables.Add(table);
                 foreach (var table in tables) Check($"{m.Code}.{f.Code}.lookup", m.Code, parent, f, table);
+                if (ConfigObject(f.Config, "scaleFrom") is { } scale) CheckScale($"{m.Code}.{f.Code}.scaleFrom", m.Code, parent, scale);
             }
         }
+
+        // 位數來源（C-02）：整數欄位；經參照最多兩層，讀到的欄位要鎖定（或帶值鎖定的快照）。主檔定義沒有 config 時交給開啟時的欄位驗證
+        void CheckScale(string at, string module, string? parent, JsonElement scale)
+        {
+            if (ConfigString(scale, "field") is not { } name) return;
+            void Bad() => errors.Add($"{at}: 位數來源「{name}」必須是整數欄位，經參照最多兩層");
+            if (ConfigArray(scale, "via") is not { } via)
+            {
+                var own = name.StartsWith("$parent.", StringComparison.Ordinal)
+                    ? parent is null ? null : fields.GetValueOrDefault(Qualify(parent, name["$parent.".Length..]))
+                    : fields.GetValueOrDefault(Qualify(module, name));
+                if (own?.Type != FieldType.Integer) Bad();
+                return;
+            }
+            var holder = module;
+            var index = 0;
+            foreach (var hop in via.EnumerateArray())
+            {
+                if (hop.ValueKind != JsonValueKind.String) return;
+                var (found, def, _) = index == 0 ? (true, fields.GetValueOrDefault(Qualify(module, hop.GetString()!)), null) : targetField(hop.GetString(), holder);
+                if (!found) { Bad(); return; }
+                if (def is null) return;
+                if (TargetOf(def, holder) is not { } next) { Bad(); return; }
+                holder = next;
+                index++;
+            }
+            var (ok, target, _) = targetField(name, holder);
+            if (!ok || target is not null && target.Type != FieldType.Integer) { Bad(); return; }
+            if (target is null || target.Config.ValueKind != JsonValueKind.Object || !target.Config.EnumerateObject().Any()) return;
+            if (!target.Config.TryGetProperty("lockWhenReferenced", out _) && !IsLockedSnapshot(holder, name))
+                errors.Add($"{at}: 位數來源「{name}」經參照讀取，必須宣告被引用後鎖定，或是帶值鎖定的快照");
+        }
+
+        bool IsLockedSnapshot(string holder, string qualified) =>
+            p.Modules.FirstOrDefault(x => x.Code == holder)?.Blocks.SelectMany(b => b.Fields).Any(f =>
+                ConfigObject(f.Config, "fill") is { } fill && ConfigString(fill, "mode") == "lock"
+                && ConfigArray(fill, "map") is { } map
+                && map.EnumerateArray().Any(e => ConfigString(e, "to") == qualified[(qualified.LastIndexOf('.') + 1)..])) == true;
 
         void Check(string at, string module, string? parent, TemplateField field, JsonElement lookup)
         {

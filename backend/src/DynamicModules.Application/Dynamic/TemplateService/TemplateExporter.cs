@@ -248,6 +248,32 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
             return ok ? result : null;
         }
 
+        /// <summary>位數來源（s2g1 C-02）換回代號；任一個表達不了回 null。</summary>
+        private JsonObject? ScaleFrom(Field owner, ScaleFromConfig scale)
+        {
+            var result = new JsonObject();
+            if (scale.Via is { Count: > 0 } via)
+            {
+                if (!Exported.Contains(via[0]) || _moduleOf[via[0]] != _moduleOf[owner.Id]) return null;
+                var hops = new JsonArray { Code(via[0]) };
+                foreach (var id in via.Skip(1))
+                {
+                    if (Symbol(id) is not { } hop) return null;
+                    hops.Add(hop);
+                }
+                if (Symbol(scale.FieldId) is not { } target) return null;
+                result["via"] = hops;
+                result["field"] = target;
+            }
+            else
+            {
+                if (!Exported.Contains(scale.FieldId) || !scale.Parent && _moduleOf[scale.FieldId] != _moduleOf[owner.Id]) return null;
+                result["field"] = (scale.Parent ? "$parent." : "") + Code(scale.FieldId);
+            }
+            if (scale.Reject) result["reject"] = true;
+            return result;
+        }
+
         public string? OptionCodeOrNull(long optionId) => _options.Contains(optionId) ? _codes.Option(optionId) : null;
 
         private string? WhyOmit(Field f)
@@ -378,6 +404,12 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
             {
                 node.Remove("lookup");
                 if (Lookup(f, lookup) is { } converted) node["lookup"] = converted;
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
+            if (f.Config.ScaleFrom is { } scale)
+            {
+                node.Remove("scaleFrom");
+                if (ScaleFrom(f, scale) is { } converted) node["scaleFrom"] = converted;
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
             }
             if (f.Config.ParentDefaultFieldId is { } parent)
