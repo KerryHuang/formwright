@@ -46,6 +46,30 @@ public class TextCutTests
         TextCut.Cut("abc", 5, "…").Should().Be("abc");
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(int.MinValue)]
+    public void NonPositiveMax_Empty_EvenWithEllipsis(int max)
+    {
+        TextCut.Cut("abc", max).Should().BeEmpty();
+        TextCut.Cut("abc", max, "…").Should().BeEmpty();
+        TextCut.Cut("", max, "...").Should().BeEmpty();
+        TextCut.Cut(null, max, "…").Should().BeNull();
+    }
+
+    [Fact]
+    public void EllipsisLongerThanMax_EllipsisItselfCut() =>
+        TextCut.Cut("abcdef", 2, "...").Should().Be("..");
+
+    [Fact]
+    public void EllipsisLongerThanMax_DoesNotSplitPairInEllipsis() =>
+        TextCut.Cut("abcdef", 2, "." + Smile).Should().Be(".");
+
+    [Fact]
+    public void EllipsisEqualToMax_OnlyEllipsis() =>
+        TextCut.Cut("abcdef", 3, "...").Should().Be("...");
+
     [Fact]
     public void Ellipsis_DoesNotSplitPair()
     {
