@@ -33,6 +33,7 @@ import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { unavailableView, type UnavailableKind } from 'src/presentation/dynamic/unavailable';
 import DeleteBlockedDialog from 'src/presentation/dynamic/related/DeleteBlockedDialog.vue';
 import RecordHistory from 'src/presentation/dynamic/history/RecordHistory.vue';
+import RecordOrigin from 'src/presentation/dynamic/origin/RecordOrigin.vue';
 import RecordTasks from 'src/presentation/dynamic/tasks/RecordTasks.vue';
 import RelatedTabs from 'src/presentation/dynamic/related/RelatedTabs.vue';
 import type { SubmitApprovalResult } from 'src/domain/dynamic/approval-types';
@@ -294,6 +295,7 @@ async function onDelete() {
           <StatusChip v-if="statusChip" v-bind="statusChip" />
         </template>
       </RecordHeaderBar>
+      <RecordOrigin :origin="recordQuery.data.value.origin" />
       <div v-if="grant" class="row items-center no-wrap q-mb-sm text-muted" data-testid="approval-grant-banner">
         <q-icon name="visibility" class="q-mr-sm" />
         <span>{{ t('approval.grantBanner') }}</span>
