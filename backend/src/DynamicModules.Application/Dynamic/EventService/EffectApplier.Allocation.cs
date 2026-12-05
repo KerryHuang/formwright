@@ -158,8 +158,11 @@ public partial class EffectApplier
                     ? (await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, [keyField, .. dimIds], [keyText], []), ct))
                         .ToDictionary(g => string.Join("\u001f", g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
                     : [];
-                // 釋放列的其他欄位：目前的列，列刪除時用變更前的值
-                var baseLine = current ?? before;
+                // 佔用列的快照（換算率、set 從來源帶入的值，例：單據單位）變了：舊佔用以舊快照完整釋放，接著的 claim 依新快照重佔（審查 B1）
+                var resnap = current is not null && before is not null && SnapshotChanged(fx, before, current, amendment.Before.Header, run.Source);
+                if (resnap) wantDims = null;
+                // 釋放列的其他欄位：目前的列，列刪除或快照變了時用變更前的值
+                var baseLine = resnap ? before : current ?? before;
                 Dictionary<string, JsonElement?> baseValues = [];
                 if (baseLine is not null)
                 {
@@ -197,6 +200,28 @@ public partial class EffectApplier
         }
         return null;
     }
+
+    /// <summary>
+    /// 佔用列的快照在變更前後是否不同（審查 B1）：altRatio 的欄位、set 從來源欄位帶入的值（有 via 時比參照欄位）。
+    /// 常數、公式、$row 不算（不隨來源變）；line 側比列值、header 側比表頭值。
+    /// </summary>
+    private static bool SnapshotChanged(EventEffect fx, IReadOnlyDictionary<string, JsonElement?> beforeLine, IReadOnlyDictionary<string, JsonElement?> currentLine,
+        IReadOnlyDictionary<string, JsonElement?> beforeHeader, IReadOnlyDictionary<string, JsonElement?> currentHeader)
+    {
+        bool Differs(string side, long fieldId)
+        {
+            var (b, c) = side == "line" ? (beforeLine, currentLine) : (beforeHeader, currentHeader);
+            return RawOf(b, fieldId) != RawOf(c, fieldId);
+        }
+        if (fx.AltRatio is { } r && Differs(r.Side, r.FieldId)) return true;
+        return (fx.Set ?? []).Any(s => s.From is { Row: false } f && Differs(f.Side, f.ViaFieldId ?? f.FieldId));
+    }
+
+    /// <summary>比較用的值：空白為 null；數字比數值（24 與 24.000 相同）。</summary>
+    private static string? RawOf(IReadOnlyDictionary<string, JsonElement?> values, long fieldId) =>
+        values.TryGetValue($"f_{fieldId}", out var v) && v is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } e
+            ? e.ValueKind == JsonValueKind.Number && e.TryGetDecimal(out var d) ? (d / 1.000000000000000000000000000000000m).ToString(CultureInfo.InvariantCulture) : e.GetRawText()
+            : null;
 
     /// <summary>索引不完整或定義失效（審查 R3）：整個效果 409，不當成沒有佔用。</summary>
     private static async Task<ServiceResult?> AllocationSafeAsync(Func<Task<ServiceResult?>> run)
