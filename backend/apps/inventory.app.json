@@ -1385,7 +1385,7 @@
                   "key": "warehouse"
                 },
                 "required": true,
-                "showInList": true,
+                "showInList": false,
                 "isFilterable": true
               }
             },
@@ -1434,7 +1434,7 @@
                 "vi": "Lý do trả hàng"
               },
               "config": {
-                "showInList": true,
+                "showInList": false,
                 "isFilterable": true
               },
               "options": [
@@ -2004,7 +2004,7 @@
                   "key": "warehouse"
                 },
                 "required": true,
-                "showInList": true,
+                "showInList": false,
                 "isFilterable": true
               }
             },
@@ -2053,7 +2053,7 @@
                 "vi": "Lý do trả hàng"
               },
               "config": {
-                "showInList": true,
+                "showInList": false,
                 "isFilterable": true
               },
               "options": [
