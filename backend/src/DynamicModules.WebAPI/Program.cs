@@ -112,6 +112,13 @@ if (builder.Configuration.GetValue<bool>("Mcp:AllowHttp"))
     startupWarnings.Add("Mcp:AllowHttp 已開啟：/mcp 接受非 HTTPS 的連線，權杖會以明文傳輸；只能用在內網或測試環境");
 builder.Services.AddScoped<ICurrentUser, ClaimsCurrentUser>();
 builder.Services.AddScoped<DynamicModules.Application.Common.ICurrentLocale, HeaderCurrentLocale>();
+// s2g4 C-07：使用者確認過的警告鍵（標頭 X-Acknowledge，逗號分隔）；覆蓋 AddApplication 的空集合預設
+builder.Services.AddScoped(sp =>
+{
+    var ack = new DynamicModules.Application.Common.WriteAcknowledgement();
+    ack.AddHeader(sp.GetService<IHttpContextAccessor>()?.HttpContext?.Request.Headers[DynamicModules.Application.Common.WriteAcknowledgement.Header].ToString());
+    return ack;
+});
 builder.Services.AddSingleton<IPasswordService, PasswordService>();
 builder.Services.AddSingleton<ClientIpResolver>();
 builder.Services.AddScoped<DynamicModules.Application.Common.Audit.IRequestOrigin, HttpRequestOrigin>();

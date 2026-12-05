@@ -18,6 +18,28 @@ public class LedgerController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Save(string key, LedgerInput body) =>
         (await mediator.Send(new SaveLedgerRequest(key, body))).ToActionResult(this);
 
+    /// <summary>分錄的業務政策（s2g4 C-06）：排除條件開關與佔用守衛等級。</summary>
+    [HttpPut("modules/{key}/ledger/policies")]
+    public async Task<IActionResult> SavePolicies(string key, LedgerPoliciesInput body) =>
+        (await mediator.Send(new SaveLedgerPoliciesRequest(key, body))).ToActionResult(this);
+
+    /// <summary>可用量報表（s2g4 D-48）：first 只看單一第一維度（例：單一主檔記錄）。</summary>
+    [HttpGet("allocations/{key}/availability")]
+    public async Task<IActionResult> Availability(string key, [FromQuery] long? first) =>
+        (await mediator.Send(new Application.Dynamic.AllocationService.GetAvailabilityRequest(key, first))).ToActionResult(this);
+
+    /// <summary>單點可用量：dims 依餘額維度順序、逗號分隔，空白＝不限。</summary>
+    [HttpGet("allocations/{key}/available")]
+    public async Task<IActionResult> Available(string key, [FromQuery] string? dims) =>
+        (await mediator.Send(new Application.Dynamic.AllocationService.GetAvailableRequest(key,
+            (dims ?? "").Split(',').Select(d => long.TryParse(d, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (long?)null).ToList())))
+        .ToActionResult(this);
+
+    /// <summary>明細模組的可用量提示描述（s2g4 D-47）。</summary>
+    [HttpGet("modules/{key}/availability-hints")]
+    public async Task<IActionResult> AvailabilityHints(string key) =>
+        (await mediator.Send(new Application.Dynamic.AllocationService.GetAvailabilityHintsRequest(key))).ToActionResult(this);
+
     [HttpDelete("modules/{key}/ledger")]
     public async Task<IActionResult> Delete(string key) =>
         (await mediator.Send(new DeleteLedgerRequest(key))).ToActionResult(this);

@@ -1,0 +1,137 @@
+using System.Globalization;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.AllocationService;
+
+/// <summary>一組佔用設定（s2g4 C-06）：佔用帳與它佔的餘額分錄，維度依序對應。</summary>
+public sealed record AllocationSetup(
+    Module Allocation, LedgerAllocation Def, Field AllocQty, IReadOnlyList<Field> AllocDims, Field? AllocAlt,
+    Module Balance, LedgerBalance BalanceDef, Field BalanceQty, IReadOnlyList<Field> BalanceDims);
+
+/// <summary>某一層維度（前 k 個維度有值）的現量、已佔用、可用。</summary>
+public sealed record AvailabilityLevel(int Depth, decimal OnHand, decimal Allocated)
+{
+    public decimal Available => OnHand - Allocated;
+}
+
+/// <summary>可用量報表的一列：Keys 依餘額維度順序（RefKey，null＝空白）。</summary>
+public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand, decimal Allocated)
+{
+    public decimal Available => OnHand - Allocated;
+}
+
+/// <summary>
+/// 可用量（s2g4 C-06，設計 §15.3 D-42）：可用＝餘額（排除啟用中的排除條件）－已佔用。
+/// 指定前 n 個維度時，每一層（只看前 1 個、前 2 個…前 n 個）都要有足夠的可用量，取最小值：只佔上層總量的佔用（深層維度空白）壓在上層。
+/// 全部走索引的 ScaledValue 加總；索引不完整丟 <see cref="AllocationIndexIncompleteException"/>（fail closed）。
+/// </summary>
+public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository ledgers, IRecordRepository records)
+{
+    /// <summary>佔用帳模組的設定；不是佔用帳、或餘額分錄不在時 null。</summary>
+    public async Task<AllocationSetup?> SetupAsync(Module allocation, CancellationToken ct)
+    {
+        if ((await ledgers.GetByModuleAsync(allocation.Id, ct))?.Definition.Allocation is not { } def) return null;
+        if (await modules.GetByIdAsync(def.BalanceModuleId, includeChildren: true, ct) is not { } balance
+            || (await ledgers.GetByModuleAsync(balance.Id, ct))?.Definition.Balance is not { } balanceDef) return null;
+        var af = allocation.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        var bf = balance.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        if (!af.TryGetValue(def.QtyFieldId, out var aq) || !bf.TryGetValue(balanceDef.QtyFieldId, out var bq)
+            || def.Dims.Any(d => !af.ContainsKey(d)) || balanceDef.Dims.Any(d => !bf.ContainsKey(d)) || def.Dims.Count != balanceDef.Dims.Count) return null;
+        return new AllocationSetup(allocation, def, aq, def.Dims.Select(d => af[d]).ToList(), def.AltFieldId is { } alt ? af.GetValueOrDefault(alt) : null,
+            balance, balanceDef, bq, balanceDef.Dims.Select(d => bf[d]).ToList());
+    }
+
+    /// <summary>佔這本餘額分錄的佔用設定（守衛用）；沒有時空清單。</summary>
+    public async Task<List<AllocationSetup>> SetupsOfBalanceAsync(long balanceModuleId, CancellationToken ct)
+    {
+        var result = new List<AllocationSetup>();
+        foreach (var l in (await ledgers.ListAsync(ct)).Where(l => l.Definition.Allocation?.BalanceModuleId == balanceModuleId))
+            if (await modules.GetByIdAsync(l.ModuleId, includeChildren: true, ct) is { } m && await SetupAsync(m, ct) is { } s) result.Add(s);
+        return result;
+    }
+
+    /// <summary>每一層的現量與佔用；dims 依餘額維度順序（RefKey），遇到第一個空白就停。</summary>
+    public async Task<List<AvailabilityLevel>> LevelsAsync(AllocationSetup s, IReadOnlyList<string?> dims, CancellationToken ct)
+    {
+        var exclude = await ExclusionsAsync(s, ct);
+        var levels = new List<AvailabilityLevel>();
+        for (var depth = 1; depth <= Math.Min(dims.Count, s.BalanceDims.Count) && dims[depth - 1] is not null; depth++)
+        {
+            var prefix = dims.Take(depth).ToList();
+            var onHand = Sum(await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id,
+                s.BalanceDims.Take(depth).Select(f => f.Id).ToList(), prefix, exclude.Balance), ct), s.BalanceQty);
+            var allocated = Sum(await records.SumBalanceAsync(new BalanceSumQuery(s.Allocation.Id, s.AllocQty.Id,
+                s.AllocDims.Take(depth).Select(f => f.Id).ToList(), prefix, exclude.Allocation), ct), s.AllocQty);
+            levels.Add(new AvailabilityLevel(depth, onHand, allocated));
+        }
+        return levels;
+    }
+
+    /// <summary>可用量＝各層可用的最小值；第一個維度空白時 null（不算）。</summary>
+    public async Task<decimal?> AvailableAsync(AllocationSetup s, IReadOnlyList<string?> dims, CancellationToken ct)
+    {
+        var levels = await LevelsAsync(s, dims, ct);
+        return levels.Count == 0 ? null : levels.Min(l => l.Available);
+    }
+
+    /// <summary>可用量報表：依全部維度分組；firstDim 有值時只看那個第一維度（例：單一主檔記錄）。</summary>
+    public async Task<List<AvailabilityRow>> ListAsync(AllocationSetup s, string? firstDim, CancellationToken ct)
+    {
+        var exclude = await ExclusionsAsync(s, ct);
+        var prefix = firstDim is null ? new List<string?>() : [firstDim];
+        var onHand = await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, exclude.Balance), ct);
+        var allocated = await records.SumBalanceAsync(new BalanceSumQuery(s.Allocation.Id, s.AllocQty.Id, s.AllocDims.Select(f => f.Id).ToList(), prefix, exclude.Allocation), ct);
+        if (onHand.Concat(allocated).Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+        var rows = new Dictionary<string, (IReadOnlyList<string?> Keys, decimal OnHand, decimal Allocated)>();
+        string Key(IReadOnlyList<string?> k) => string.Join("\u001f", k.Select(x => x ?? ""));
+        foreach (var r in onHand)
+            rows[Key(r.Keys)] = (r.Keys, Scaled(r.ScaledSum, s.BalanceQty), 0);
+        foreach (var r in allocated)
+        {
+            var existing = rows.GetValueOrDefault(Key(r.Keys), (r.Keys, 0m, 0m));
+            rows[Key(r.Keys)] = (existing.Keys, existing.Item2, existing.Item3 + Scaled(r.ScaledSum, s.AllocQty));
+        }
+        return rows.Values.Where(r => r.Keys[0] is not null && (r.OnHand != 0 || r.Allocated != 0))
+            .Select(r => new AvailabilityRow(r.Keys, r.OnHand, r.Allocated)).ToList();
+    }
+
+    /// <summary>啟用中的排除條件 → 餘額與佔用各自的排除值（維度指向的記錄裡欄位等於比較值的那些）。</summary>
+    public async Task<(List<BalanceExclusion> Balance, List<BalanceExclusion> Allocation)> ExclusionsAsync(AllocationSetup s, CancellationToken ct)
+    {
+        var balance = new List<BalanceExclusion>();
+        var allocation = new List<BalanceExclusion>();
+        foreach (var x in s.BalanceDef.Exclude.Where(x => x.Active))
+        {
+            var dim = s.BalanceDims.ToList().FindIndex(f => f.Id == x.ViaFieldId);
+            if (dim < 0 || s.BalanceDims[dim].Config.RefTarget?.Key is not { } targetKey
+                || await modules.GetByKeyAsync(targetKey, includeChildren: false, ct) is not { } target) continue;
+            var eq = x.EqualsValue.GetRawText();
+            var keys = (await records.ListLiveValuesAsync(target.Id, ct))
+                .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault($"f_{x.FieldId}") is { } v && v.GetRawText() == eq)
+                .Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList();
+            balance.Add(new BalanceExclusion(s.BalanceDims[dim].Id, keys));
+            allocation.Add(new BalanceExclusion(s.AllocDims[dim].Id, keys));
+        }
+        return (balance, allocation);
+    }
+
+    private static decimal Sum(List<BalanceSumRow> rows, Field qty)
+    {
+        if (rows.Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+        return rows.Sum(r => Scaled(r.ScaledSum, qty));
+    }
+
+    public static decimal Scaled(long scaled, Field qty)
+    {
+        var scale = ScaledNumber.ScaleOf(qty);
+        var d = (decimal)scaled;
+        for (var i = 0; i < scale; i++) d /= 10m;
+        return d;
+    }
+}
+
+/// <summary>數量索引不完整（有索引列卻沒有 ScaledValue）：呼叫端回 409 AllocationIndexIncomplete，不放行。</summary>
+public sealed class AllocationIndexIncompleteException() : Exception(MessageText.AllocationIndexIncomplete);

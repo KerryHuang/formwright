@@ -36,3 +36,15 @@ public sealed record AggregateCancelledParents(long DetailFieldId, long ParentMo
 /// MissingScaled：有索引列卻沒有 ScaledValue 的筆數（大於 0 代表索引不完整，呼叫端要 fail-closed）。
 /// </summary>
 public sealed record AggregateResult(long Count, long ScaledSum, long MissingScaled);
+
+/// <summary>
+/// 餘額與佔用的分組加總（s2g4 C-06）：模組裡依 DimFieldIds 分組加總 QtyFieldId。Prefix 是前幾個維度的等值篩選（RefKey，null＝該維度空白）；
+/// Exclude 是某個維度不算的值（排除條件，例：不計可用量的倉庫）。空白維度的記錄照算、分組鍵為 null。
+/// </summary>
+public sealed record BalanceSumQuery(
+    long ModuleId, long QtyFieldId, IReadOnlyList<long> DimFieldIds, IReadOnlyList<string?> Prefix, IReadOnlyList<BalanceExclusion> Exclude);
+
+public sealed record BalanceExclusion(long DimFieldId, IReadOnlyList<string> RefKeys);
+
+/// <summary>Keys 依 DimFieldIds 的順序；ScaledSum、MissingScaled 同 <see cref="AggregateResult"/>。</summary>
+public sealed record BalanceSumRow(IReadOnlyList<string?> Keys, long ScaledSum, long MissingScaled);

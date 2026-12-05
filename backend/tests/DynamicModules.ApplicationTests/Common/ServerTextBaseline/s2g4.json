@@ -1,9 +1,15 @@
 {
   "AllocationShort": {
-    "zh-TW": "可用量不足：{0}，需要 {1}，可用 {2}",
-    "en-US": "Not enough available: {0} needs {1}, available {2}",
-    "th": "ปริมาณที่ใช้ได้ไม่พอ: {0} ต้องการ {1} ใช้ได้ {2}",
-    "vi": "Không đủ số lượng khả dụng: {0} cần {1}, khả dụng {2}"
+    "zh-TW": "可用量不足：{0}",
+    "en-US": "Not enough available: {0}",
+    "th": "ปริมาณที่ใช้ได้ไม่พอ: {0}",
+    "vi": "Không đủ số lượng khả dụng: {0}"
+  },
+  "AllocationShortLine": {
+    "zh-TW": "{0} 需要 {1}，可用 {2}",
+    "en-US": "{0} needs {1}, available {2}",
+    "th": "{0} ต้องการ {1} ใช้ได้ {2}",
+    "vi": "{0} cần {1}, khả dụng {2}"
   },
   "AllocationGuardWarning": {
     "zh-TW": "這次會用掉其他單據已佔用的 {0}，確定要照做嗎？",

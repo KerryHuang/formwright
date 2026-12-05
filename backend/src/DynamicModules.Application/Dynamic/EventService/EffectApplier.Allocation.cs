@@ -1,0 +1,167 @@
+using System.Globalization;
+using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.AllocationService;
+using DynamicModules.Application.Dynamic.OpsService.RulePause;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Formulas;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.EventService;
+
+/// <summary>
+/// 佔用與釋放效果（s2g4 C-06，設計 §15.3 D-43）。佔用帳只由這兩種效果寫入（人工只能沖銷）：
+/// - claim：每一列（或來源記錄）以 amount 算出「這個鍵應有的佔用量」，扣掉鍵上已有的未釋放量就是這次要佔的量（重跑不重複佔）；
+///   可用量不足時 onShort partial 佔可用的部分（可用 ≤ 0 就不佔），reject 列出所有不足的列後整筆 409 AllocationShort。
+/// - release：依 keyFrom（或列本身）找鍵，依各維度組的未釋放量依序釋放 amount（省略＝全部）；次數量依比例，全部釋放時精確歸零。
+/// 兩者都記事件事實（ItemKey＝建出的佔用列），供 C-13 來由與追溯守衛排除（C-15）。
+/// </summary>
+public partial class EffectApplier
+{
+    private async Task<ServiceResult?> ClaimAsync(EffectRun run, EventEffect fx, CancellationToken ct)
+    {
+        if (await AllocationTargetAsync(fx, ct) is not { } setup) return ServiceResult.Conflict(MessageRef.Of(MessageText.EventAllocationTarget), RuleErrorCodes.EffectTargetUnavailable);
+        var (lines, failure) = await PlanCreateAsync(run, fx, setup.Allocation, ct);
+        if (failure is not null) return failure;
+        var reject = fx.OnShort == EventEffect.OnShortReject;
+        var shortages = new List<MessageRef>();
+        var title = (await Records.GetAsync(run.SourceRecordId, ct))?.Title ?? run.SourceRecordId.ToString(CultureInfo.InvariantCulture);
+        var seqOf = await LineSeqAsync(run, fx, ct);
+        foreach (var (itemKey, lineValues, lineModule) in lines)
+        {
+            var (values, error) = await BuildValuesAsync(run, fx, setup.Allocation, lineModule, lineValues, ct, itemKey);
+            if (error is not null) return ServiceResult.Conflict(error);
+            var dims = setup.AllocDims.Select(f => ReferenceId(values.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
+            if (dims[0] is null) continue;   // 第一個維度空白不佔用
+            var key = itemKey > 0 ? itemKey : run.SourceRecordId;
+            if (Amount(run, fx, lineModule, lineValues, setup.AllocQty) is not { } wanted)
+                return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationAmountInvalid, run.Event.NameI18n));
+            var need = wanted - await OutstandingAsync(setup, fx.KeyFieldId!.Value, key, ct);
+            if (need <= 0) continue;
+            var available = await Availability.AvailableAsync(setup, dims, ct) ?? 0;
+            var claim = Math.Min(need, Math.Max(available, 0));
+            if (need > available)
+            {
+                shortages.Add(MessageRef.Of(MessageText.AllocationShortLine, $"{title} #{seqOf.GetValueOrDefault(key, 1)}", Format(need), Format(Math.Max(available, 0))));
+                if (reject) continue;
+            }
+            if (claim <= 0) continue;
+            var ratio = fx.AltRatio is { } r ? Number((r.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{r.FieldId}")) : null;
+            var created = await WriteAllocationAsync(run, fx, setup, values, key, claim, setup.AllocAlt is { } alt && ratio is > 0 ? Round(claim / ratio.Value, alt) : null, ct);
+            if (created is not null) return created;
+        }
+        if (reject && shortages.Count > 0)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationShort,
+                new MessageJoin(MessageText.ListSeparator, shortages.Take(TraceService.TraceMessages.MaxListed).ToList())), MessageText.AllocationShort);
+        return null;
+    }
+
+    private async Task<ServiceResult?> ReleaseAsync(EffectRun run, EventEffect fx, CancellationToken ct)
+    {
+        if (await AllocationTargetAsync(fx, ct) is not { } setup) return ServiceResult.Conflict(MessageRef.Of(MessageText.EventAllocationTarget), RuleErrorCodes.EffectTargetUnavailable);
+        var (lines, failure) = await PlanCreateAsync(run, fx, setup.Allocation, ct);
+        if (failure is not null) return failure;
+        var keyField = fx.KeyFieldId!.Value;
+        foreach (var (itemKey, lineValues, lineModule) in lines)
+        {
+            var key = fx.KeyFrom is { } kf
+                ? ReferenceId((kf.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{kf.FieldId}"))
+                : itemKey > 0 ? itemKey : run.SourceRecordId;
+            if (key is not { } keyId) continue;
+            decimal? remaining = null;
+            if (fx.Amount is not null)
+            {
+                if (Amount(run, fx, lineModule, lineValues, setup.AllocQty) is not { } amount)
+                    return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationAmountInvalid, run.Event.NameI18n));
+                if (amount <= 0) continue;
+                remaining = amount;
+            }
+            var (values, error) = await BuildValuesAsync(run, fx, setup.Allocation, lineModule, lineValues, ct, itemKey);
+            if (error is not null) return ServiceResult.Conflict(error);
+            var dimIds = setup.AllocDims.Select(f => f.Id).ToList();
+            var keyText = keyId.ToString(CultureInfo.InvariantCulture);
+            var qtyGroups = await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, setup.AllocQty.Id, [keyField, .. dimIds], [keyText], []), ct);
+            var altGroups = setup.AllocAlt is { } altField
+                ? (await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, [keyField, .. dimIds], [keyText], []), ct))
+                    .ToDictionary(g => string.Join("\u001f", g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
+                : [];
+            if (qtyGroups.Any(g => g.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+            foreach (var g in qtyGroups)
+            {
+                var outstanding = AvailabilityCalculator.Scaled(g.ScaledSum, setup.AllocQty);
+                if (outstanding <= 0) continue;
+                var take = remaining is { } rem ? Math.Min(rem, outstanding) : outstanding;
+                if (take <= 0) break;
+                var row = new Dictionary<string, JsonElement?>(values);
+                for (var k = 0; k < setup.AllocDims.Count; k++)
+                    row[setup.AllocDims[k].Key] = g.Keys[k + 1] is { } dk ? JsonSerializer.SerializeToElement(long.Parse(dk, CultureInfo.InvariantCulture)) : null;
+                decimal? alt = null;
+                if (setup.AllocAlt is { } af && altGroups.TryGetValue(string.Join("\u001f", g.Keys), out var altOutstanding))
+                    alt = -(take == outstanding ? altOutstanding : Round(altOutstanding * take / outstanding, af));
+                var created = await WriteAllocationAsync(run, fx, setup, row, keyId, -take, alt, ct);
+                if (created is not null) return created;
+                if (remaining is not null) remaining -= take;
+            }
+        }
+        return null;
+    }
+
+    private async Task<AllocationSetup?> AllocationTargetAsync(EventEffect fx, CancellationToken ct) =>
+        await Modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct) is { } target && target.IsWritable() && fx.KeyFieldId is not null
+            ? await Availability.SetupAsync(target, ct) : null;
+
+    /// <summary>寫一筆佔用列（數量正＝佔用、負＝釋放）並記事實。</summary>
+    private async Task<ServiceResult?> WriteAllocationAsync(
+        EffectRun run, EventEffect fx, AllocationSetup setup, Dictionary<string, JsonElement?> values, long key, decimal qty, decimal? alt, CancellationToken ct)
+    {
+        var keyField = setup.Allocation.Blocks.SelectMany(b => b.Fields).First(f => f.Id == fx.KeyFieldId);
+        values[keyField.Key] = JsonSerializer.SerializeToElement(key);
+        values[setup.AllocQty.Key] = JsonSerializer.SerializeToElement(qty);
+        if (setup.AllocAlt is { } af) values[af.Key] = alt is { } a ? JsonSerializer.SerializeToElement(a) : null;
+        var created = await Writer.CreateAsync(run.OwnerUserId, setup.Allocation.Key, values, null, ct);
+        if (!created.IsSuccess) return created;
+        var id = ((RecordService.Data.DynamicRecordResponse)created.Data!).Id;
+        AddFact(run, fx, id, id);
+        await CommitFactsAsync(ct);
+        return null;
+    }
+
+    /// <summary>鍵上目前未釋放的佔用量。</summary>
+    private async Task<decimal> OutstandingAsync(AllocationSetup setup, long keyFieldId, long key, CancellationToken ct)
+    {
+        var rows = await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, setup.AllocQty.Id, [keyFieldId],
+            [key.ToString(CultureInfo.InvariantCulture)], []), ct);
+        if (rows.Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+        return rows.Sum(r => AvailabilityCalculator.Scaled(r.ScaledSum, setup.AllocQty));
+    }
+
+    /// <summary>amount 公式的值，依佔用數量欄位的小數位數四捨五入；算不出數字時 null。</summary>
+    private decimal? Amount(EffectRun run, EventEffect fx, Module? lineModule, IReadOnlyDictionary<string, JsonElement?>? lineValues, Field qty)
+    {
+        var f = fx.Amount!;
+        var module = f.Side == "line" ? lineModule ?? run.SourceModule : run.SourceModule;
+        var parsed = FormulaParser.Parse(f.Expr, module);
+        if (parsed.Node is null) return null;
+        var value = FormulaEvaluator.Evaluate(parsed.Node, module, (f.Side == "line" ? lineValues : run.Source) ?? run.Source, Time.Today, ScaledNumber.ScaleOf(qty));
+        return Number(value) is { } d ? Round(d, qty) : null;
+    }
+
+    /// <summary>明細列的列次（依 Id 遞增，從 1 起），給不足訊息用；沒有 each 時空。</summary>
+    private async Task<Dictionary<long, int>> LineSeqAsync(EffectRun run, EventEffect fx, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(fx.Each)) return [];
+        var (_, parentField) = (await Modules.ListDetailModulesAsync(run.SourceModule.Key, ct)).FirstOrDefault(d => d.Child.Key == fx.Each);
+        if (parentField is null) return [];
+        return (await Records.ListByRefAsync(parentField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
+            .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).Select((r, i) => (r.Id, i + 1)).ToDictionary(x => x.Id, x => x.Item2);
+    }
+
+    private static decimal? Number(JsonElement? v) =>
+        v is { ValueKind: JsonValueKind.Number } n ? n.GetDecimal()
+        : v is { ValueKind: JsonValueKind.String } s && decimal.TryParse(s.GetString(), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    private static decimal Round(decimal d, Field f) => Math.Round(d, ScaledNumber.ScaleOf(f), MidpointRounding.AwayFromZero);
+
+    private static string Format(decimal d) => d.ToString("0.############", CultureInfo.InvariantCulture);
+}

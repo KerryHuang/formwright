@@ -26,12 +26,18 @@ public sealed record EffectRun(
 }
 
 /// <summary>執行事件的效果（設計 §4.1、§4.4、§6.5）：create、update、reverse、custom。失敗回傳非 null 的 ServiceResult，整筆請求回滾。</summary>
-public class EffectApplier(
+public partial class EffectApplier(
     IModuleRepository modules, IRecordRepository records, IEventFactRepository facts, ILedgerRepository ledgers,
     LedgerReverser reverser, IEffectHandlerRegistry handlers, EffectWriter writer, IOperationContext operation,
     Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
-    ConversionService.ConversionLineFilter lineFilter)
+    ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability)
 {
+    // 給 EffectApplier.Allocation.cs（s2g4 claim／release）用：主建構式參數只在宣告它的這一段可見
+    private IRecordRepository Records => records;
+    private IModuleRepository Modules => modules;
+    private EffectWriter Writer => writer;
+    private Common.Time.IBusinessTime Time => time;
+    private AllocationService.AvailabilityCalculator Availability => availability;
 
     public async Task<ServiceResult?> ApplyAsync(EffectRun run, CancellationToken ct)
     {
@@ -43,10 +49,12 @@ public class EffectApplier(
                 "update" => await UpdateAsync(run, fx, ct),
                 "reverse" => await ReverseAsync(run, fx, ct),
                 "custom" => await CustomAsync(run, fx, ct),
+                EventEffect.ClaimKind => await ClaimAsync(run, fx, ct),
+                EventEffect.ReleaseKind => await ReleaseAsync(run, fx, ct),
                 _ => ServiceResult.Conflict($"未知的效果種類 {fx.Kind}", RuleErrorCodes.EffectUnknownKind)
             };
             // 逐列條件判斷不到（s2e §4.10）：訊息本身已指出自動動作與列次，不再包一層
-            if (failure is { Code: MessageText.EventEachValueMissing }) return failure;
+            if (failure is { Code: MessageText.EventEachValueMissing or MessageText.AllocationShort }) return failure;
             if (failure is not null) return Wrap(run, fx, failure);
         }
         return null;

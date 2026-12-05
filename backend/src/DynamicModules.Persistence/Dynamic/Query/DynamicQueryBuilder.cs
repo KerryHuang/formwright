@@ -134,6 +134,39 @@ public static class DynamicQueryBuilder
             ctx.Parameters);
     }
 
+    /// <summary>餘額與佔用的分組加總（s2g4 C-06）：每個維度一個 LEFT JOIN（參照索引 Seq 0 的 RefKey），數量同 BuildAggregate 讀 ScaledValue。</summary>
+    public static (string sql, DynamicParameters parameters) BuildBalanceSum(BalanceSumQuery q, ISqlDialect dialect)
+    {
+        var p = new DynamicParameters();
+        p.Add("m", q.ModuleId);
+        p.Add("q", q.QtyFieldId);
+        var joins = new StringBuilder();
+        var where = new StringBuilder($"r.\"ModuleId\" = @m AND r.\"DeleteFlag\" = {dialect.Bool(false)}");
+        for (var k = 0; k < q.DimFieldIds.Count; k++)
+        {
+            p.Add($"d{k}", q.DimFieldIds[k]);
+            joins.Append($" LEFT JOIN \"Dynamic_RecordIndex\" d{k} ON d{k}.\"RecordId\" = r.\"Id\" AND d{k}.\"FieldId\" = @d{k} AND d{k}.\"Seq\" = 0");
+            if (k < q.Prefix.Count)
+            {
+                if (q.Prefix[k] is { } key) { p.Add($"k{k}", key); where.Append($" AND d{k}.\"RefKey\" = @k{k}"); }
+                else where.Append($" AND d{k}.\"RefKey\" IS NULL");
+            }
+        }
+        for (var x = 0; x < q.Exclude.Count; x++)
+        {
+            var dim = q.DimFieldIds.ToList().IndexOf(q.Exclude[x].DimFieldId);
+            if (dim < 0 || q.Exclude[x].RefKeys.Count == 0) continue;
+            var list = string.Join(", ", q.Exclude[x].RefKeys.Select((v, i) => { p.Add($"x{x}_{i}", v); return $"@x{x}_{i}"; }));
+            where.Append($" AND (d{dim}.\"RefKey\" IS NULL OR d{dim}.\"RefKey\" NOT IN ({list}))");
+        }
+        var keys = string.Join(", ", q.DimFieldIds.Select((_, k) => $"d{k}.\"RefKey\""));
+        var select = string.Join(", ", q.DimFieldIds.Select((_, k) => $"d{k}.\"RefKey\" AS \"K{k}\""));
+        return ($"SELECT {select}, CAST(COALESCE(SUM(s.\"ScaledValue\"), 0) AS BIGINT) AS \"ScaledSum\", "
+                + "CAST(COALESCE(SUM(CASE WHEN s.\"RecordId\" IS NOT NULL AND s.\"ScaledValue\" IS NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS \"MissingScaled\" "
+                + $"FROM \"Dynamic_Record\" r{joins} LEFT JOIN \"Dynamic_RecordIndex\" s ON s.\"RecordId\" = r.\"Id\" AND s.\"FieldId\" = @q AND s.\"Seq\" = 0 "
+                + $"WHERE {where} GROUP BY {keys} ORDER BY {keys}", p);
+    }
+
     private static string Node(ConditionNode node, Ctx ctx, DateOnly today) => node switch
     {
         ConditionGroup g => "(" + string.Join(g.All ? " AND " : " OR ", g.Children.Select(c => Node(c, ctx, today))) + ")",

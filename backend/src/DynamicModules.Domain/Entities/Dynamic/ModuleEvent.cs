@@ -67,7 +67,7 @@ public record EventEffect(
     /// <summary>佔用、釋放（s2g4 C-06）：目標佔用帳上指向來源列（有 each）或來源記錄的參照欄位，核心自動寫入。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? KeyFieldId { get; init; }
 
-    /// <summary>釋放：由來源列的這個參照欄位找佔用的鍵（例：出貨明細的來源訂單列）；null 是來源列或記錄本身。</summary>
+    /// <summary>釋放：由來源列的這個參照欄位找佔用的鍵（例：下游明細列上指向上游明細列的追溯欄位）；null 是來源列或記錄本身。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EventFrom? KeyFrom { get; init; }
 
     /// <summary>佔用的目標量、釋放的量（佔用帳數量單位）；釋放省略＝全部釋放。可讀履約欄位（是當下的計算，不是複製）。</summary>

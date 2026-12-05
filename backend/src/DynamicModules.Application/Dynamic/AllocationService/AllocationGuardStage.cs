@@ -1,0 +1,95 @@
+using System.Globalization;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Application.Common.Localization;
+using DynamicModules.Application.Dynamic.EventService;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.AllocationService;
+
+/// <summary>
+/// 佔用守衛（s2g4 C-06，Order 12：事件、履約、檢查之後）：這次寫入讓某本餘額分錄的某組維度數量變少，寫完後那組的可用量（餘額－佔用）小於 0，
+/// 代表用掉了其他單據已佔用的量。佔用設定的守衛等級 warn → 409 等使用者確認（鍵 <c>allocation:&lt;佔用模組&gt;</c>），block → 409 不能執行。
+/// 佔用自己被釋放（例：同一次寫入扣減餘額時也釋放了這筆來源自己的佔用）時可用量不變，不會觸發。
+/// </summary>
+public sealed class AllocationGuardStage(
+    IWriteJournal journal, IUnitOfWork uow, ILedgerRepository ledgers, IRecordRepository records,
+    AvailabilityCalculator availability, WriteAcknowledgement acknowledgement, IMessageCatalog messages, RequestLocale requestLocale)
+    : IWriteStage
+{
+    public int Order => 12;
+
+    public async Task<ServiceResult?> RunAsync(CancellationToken ct)
+    {
+        var merged = JournalView.Merge(journal.Entries);
+        if (merged.Count == 0) return null;
+        var warnings = new List<WriteWarning>();
+        var blocked = new List<string>();
+        var flushed = false;
+        foreach (var byModule in merged.GroupBy(e => e.ModuleId))
+        {
+            if ((await ledgers.GetByModuleAsync(byModule.Key, ct))?.Definition.Balance is null) continue;
+            var setups = await availability.SetupsOfBalanceAsync(byModule.Key, ct);
+            if (setups.Count == 0) continue;
+            foreach (var setup in setups)
+            {
+                var groups = new Dictionary<string, List<string?>>();
+                foreach (var e in byModule)
+                {
+                    var after = e.AfterDeleted ? null : RecordValueProcessor.Parse(e.AfterValues);
+                    var before = e.BeforeValues is null || e.BeforeDeleted ? null : RecordValueProcessor.Parse(e.BeforeValues);
+                    var delta = (Number(after, setup.BalanceQty) ?? 0) - (Number(before, setup.BalanceQty) ?? 0);
+                    if (delta >= 0) continue;
+                    var source = after ?? before!;
+                    var dims = setup.BalanceDims.Select(f => EffectApplier.ReferenceId(source.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
+                    if (dims[0] is not null) groups.TryAdd(string.Join("\u001f", dims), dims);
+                }
+                if (groups.Count == 0) continue;
+                if (!flushed) { await uow.CommitAsync(ct); flushed = true; }
+                var lacking = new List<string>();
+                foreach (var dims in groups.Values)
+                {
+                    decimal? available;
+                    try { available = await availability.AvailableAsync(setup, dims, ct); }
+                    catch (AllocationIndexIncompleteException) { return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationIndexIncomplete), MessageText.AllocationIndexIncomplete); }
+                    if (available is < 0) lacking.Add(await DescribeAsync(setup, dims, -available.Value, ct));
+                }
+                if (lacking.Count == 0) continue;
+                var text = string.Join(Text(MessageText.ListSeparator), lacking);
+                if (setup.Def.Guard.Severity == LedgerGuard.Block) blocked.Add(text);
+                else warnings.Add(new WriteWarning(WriteWarnings.AllocationPrefix + setup.Allocation.Key, Text(MessageText.AllocationGuardWarning, text)));
+            }
+        }
+        if (blocked.Count > 0)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationGuardBlocked, MessageRef.Literal(string.Join(Text(MessageText.ListSeparator), blocked))),
+                MessageText.AllocationGuardBlocked);
+        return WriteWarnings.Unacknowledged(warnings, acknowledgement,
+            MessageRef.Literal(string.Join(" ", warnings.Select(w => w.Message))), MessageText.AllocationGuardWarning);
+    }
+
+    /// <summary>「第一維度（其餘維度） 數量 單位」：維度用記錄標題，單位取第一個維度記錄上的單位參照。</summary>
+    private async Task<string> DescribeAsync(AllocationSetup setup, List<string?> dims, decimal qty, CancellationToken ct)
+    {
+        var titles = new List<string>();
+        Record? first = null;
+        foreach (var d in dims.Where(d => d is not null))
+        {
+            var r = await records.GetAsync(long.Parse(d!, CultureInfo.InvariantCulture), ct);
+            first ??= r;
+            titles.Add(r?.Title ?? d!);
+        }
+        var where = titles.Count == 1 ? titles[0] : Text(MessageText.AllocationWithin, titles[0], string.Join(Text(MessageText.ListSeparator), titles.Skip(1)));
+        var unit = "";
+        if (setup.BalanceDef.UnitFieldId is { } unitField && first is not null
+            && EffectApplier.ReferenceId(RecordValueProcessor.Parse(first.ValuesJson).GetValueOrDefault($"f_{unitField}")) is { } unitId)
+            unit = (await records.GetAsync(unitId, ct))?.Title ?? "";
+        return Text(MessageText.AllocationQuantity, where, (qty.ToString("0.############", CultureInfo.InvariantCulture) + " " + unit).Trim());
+    }
+
+    private string Text(string key, params object[] args) => messages.Get(requestLocale.Current, key, args);
+
+    private static decimal? Number(IReadOnlyDictionary<string, System.Text.Json.JsonElement?>? values, Field f) =>
+        values?.GetValueOrDefault(f.Key) is { ValueKind: System.Text.Json.JsonValueKind.Number } n ? n.GetDecimal() : null;
+}

@@ -73,6 +73,8 @@ public interface IRecordRepository
     /// <see cref="AggregateOverflowException"/>。呼叫端要先把變更存進資料庫（同一個交易內）。
     /// </summary>
     Task<AggregateResult> AggregateAsync(AggregateQuery query, CancellationToken ct);
+    /// <summary>餘額與佔用的分組加總（s2g4 C-06），走索引的 ScaledValue。</summary>
+    Task<List<BalanceSumRow>> SumBalanceAsync(BalanceSumQuery query, CancellationToken ct);
     /// <summary>
     /// 改營運時區前的邊界檢查：日期時間欄位的索引（DateValue 不為 null）平移 <paramref name="delta"/> 後會超出 DateTime 範圍的筆數，
     /// 與這些列的最小、最大索引值；沒有超界時 Count 是 0、Min／Max 是 null。

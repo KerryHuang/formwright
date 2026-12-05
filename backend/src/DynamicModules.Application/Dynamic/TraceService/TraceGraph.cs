@@ -18,7 +18,8 @@ public sealed record TraceDoc(Record Record, Module Module, bool Cancelled);
 /// 3. 任何 lineTrace 欄位（含可手選的），走參照索引。
 /// 一般參照不是追溯。只看直接上下游，不沿鏈。請求範圍：拓撲第一次用到才載入，同一請求共用。
 /// </summary>
-public sealed class TraceGraph(IConversionRepository conversions, IModuleRepository modules, IRecordRepository records)
+public sealed class TraceGraph(IConversionRepository conversions, IModuleRepository modules, IRecordRepository records,
+    ILedgerRepository ledgers, IEventFactRepository facts)
 {
     private sealed record HeaderLink(long FieldId, long HolderModuleId, long UpstreamModuleId);
     private sealed record LineLink(long FieldId, long HolderModuleId, string UpstreamLineModuleKey);
@@ -144,7 +145,24 @@ public sealed class TraceGraph(IConversionRepository conversions, IModuleReposit
                     }
             }
         }
-        return await DocsAsync(found.Where(r => r.Id != record.Id), ct);
+        return await DocsAsync(await WithoutEventLedgerRowsAsync(found.Where(r => r.Id != record.Id), ct), ct);
+    }
+
+    /// <summary>
+    /// C-15（s2g4，設計 §15.3 D-46）：流水帳模組裡由自動動作建立的記錄（例：來源確認時建的佔用列）不算擋上游的下游——
+    /// 它們由同一套自動動作負責收尾（釋放、沖銷），上游取消或刪除時不該被它們擋住。人工建的分錄照舊算。
+    /// </summary>
+    private async Task<IEnumerable<Record>> WithoutEventLedgerRowsAsync(IEnumerable<Record> found, CancellationToken ct)
+    {
+        var result = new List<Record>();
+        var isLedger = new Dictionary<long, bool>();
+        foreach (var r in found)
+        {
+            if (!isLedger.TryGetValue(r.ModuleId, out var ledger)) isLedger[r.ModuleId] = ledger = await ledgers.IsLedgerModuleAsync(r.ModuleId, ct);
+            if (ledger && await facts.FirstByTargetAsync(r.Id, ct) is not null) continue;
+            result.Add(r);
+        }
+        return result;
     }
 
     /// <summary>

@@ -267,6 +267,30 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         }
     }
 
+    public async Task<List<BalanceSumRow>> SumBalanceAsync(BalanceSumQuery query, CancellationToken ct)
+    {
+        var (sql, parameters) = DynamicQueryBuilder.BuildBalanceSum(query, dialect);
+        var connection = db.Database.GetDbConnection();
+        var transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            var rows = await connection.QueryAsync(new CommandDefinition(sql, parameters, transaction, cancellationToken: ct));
+            return rows.Cast<IDictionary<string, object?>>().Select(r => new BalanceSumRow(
+                query.DimFieldIds.Select((_, k) => r[$"K{k}"] as string).ToList(),
+                Convert.ToInt64(r["ScaledSum"], System.Globalization.CultureInfo.InvariantCulture),
+                Convert.ToInt64(r["MissingScaled"], System.Globalization.CultureInfo.InvariantCulture))).ToList();
+        }
+        catch (System.Data.Common.DbException e) when (errors.IsNumericOverflow(e))
+        {
+            throw new AggregateOverflowException(e);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     /// <summary>日期時間欄位（不含日期欄位）的 Id。</summary>
     private Task<List<long>> DateTimeFieldIdsAsync(CancellationToken ct) =>
         db.Set<Field>().Where(f => f.Type == FieldType.DateTime).Select(f => f.Id).ToListAsync(ct);

@@ -17,7 +17,8 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 /// </summary>
 public class CheckStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IUnitOfWork uow, CheckEvaluator evaluator, RuleFailureNote notes,
-    IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners)
+    IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners,
+    WriteAcknowledgement acknowledgement)
     : IWriteStage
 {
     public const string TooBig = "數值太大，無法精確加總（此欄位被存檔檢查引用）";
@@ -36,6 +37,7 @@ public class CheckStage(
         merged = await WithDetailsOfCancelToggledAsync(merged, ct);
 
         var violations = new List<string>();
+        var warnings = new List<WriteWarning>();   // 警告等級（s2g4 C-07）：確認後放行
         var flushed = false;
         var groupCount = 0;
         foreach (var byModule in merged.GroupBy(e => e.ModuleId))
@@ -94,15 +96,21 @@ public class CheckStage(
                     {
                         var outcome = await evaluator.EvaluateAsync(prepared!, group, ct);
                         if (outcome.Failure is not null) return outcome.Failure;
-                        if (outcome.Violation is not null && !violations.Contains(outcome.Violation)) violations.Add(outcome.Violation);
+                        if (outcome.Violation is null) continue;
+                        if (check.Definition.Warns)
+                        {
+                            if (!warnings.Any(w => w.Key == check.Key && w.Message == outcome.Violation)) warnings.Add(new WriteWarning(check.Key, outcome.Violation));
+                        }
+                        else if (!violations.Contains(outcome.Violation)) violations.Add(outcome.Violation);
                     }
                 }
                 catch (Exception e) when (RuleFailureTag.Mark(e, RuleFailureTag.Check, check.Id)) { throw; }
             }
         }
-        return violations.Count == 0
-            ? null
-            : ServiceResult.Invalid(new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [.. violations] });
+        if (violations.Count > 0)
+            return ServiceResult.Invalid(new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [.. violations] });
+        return WriteWarnings.Unacknowledged(warnings, acknowledgement,
+            MessageRef.Of(MessageText.CheckWarning, MessageRef.Literal(string.Join("；", warnings.Select(w => w.Message)))), MessageText.CheckWarning);
     }
 
     /// <summary>

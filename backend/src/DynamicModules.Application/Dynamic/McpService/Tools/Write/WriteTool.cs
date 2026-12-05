@@ -150,10 +150,14 @@ public abstract class WriteTool(ISender sender, string name, string schema, stri
         return node;
     }
 
+    /// <summary>s2g4 C-07：確認過的警告鍵（執行器在呼叫工具前放進 <see cref="Common.WriteAcknowledgement"/>）。</summary>
+    public const string AcknowledgeArg = "acknowledge";
+
     private static string WithConfirmationCode(string schema)
     {
         var root = System.Text.Json.Nodes.JsonNode.Parse(schema)!.AsObject();
         root["properties"]!.AsObject()[Confirmations.McpConfirmationArgs.Code] = System.Text.Json.Nodes.JsonNode.Parse(McpTexts.ConfirmationCodePropertyJson);
+        root["properties"]!.AsObject()[AcknowledgeArg] = System.Text.Json.Nodes.JsonNode.Parse(McpTexts.AcknowledgePropertyJson);
         return root.ToJsonString();
     }
 

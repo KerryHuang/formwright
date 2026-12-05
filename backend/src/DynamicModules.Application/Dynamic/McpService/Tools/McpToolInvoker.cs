@@ -48,7 +48,8 @@ public sealed record McpElicitationAnswer(string Action, bool? Confirmed)
 public sealed class McpToolInvoker(
     IEnumerable<IMcpTool> tools, IRequestChannel channel, McpPolicies policies, McpRateGate rate, McpUsage usage, IAuditLog audit,
     IMessageCatalog messages, RequestLocale locale, ISender sender, IMcpConfirmationScope confirmations, IMcpWriteScope writes,
-    IOperationContext operation, ICurrentUser user, IServiceScopeFactory scopes, TimeProvider time, ILogger<McpToolInvoker> log)
+    IOperationContext operation, ICurrentUser user, IServiceScopeFactory scopes, TimeProvider time, ILogger<McpToolInvoker> log,
+    WriteAcknowledgement acknowledgement)
 {
     private readonly IReadOnlyList<IMcpTool> _tools = tools.ToList();
 
@@ -223,6 +224,9 @@ public sealed class McpToolInvoker(
                     // IdempotencyBehavior 接手（判斷 5）；設在上膛之前，摘要的 op 與事件事實的 OperationId 都是這把 key。
                     // 高風險的確認執行（mcp2b）：上膛時帶確認碼與「目標現在的版本」，McpWriteAuditBehavior 在交易內驗碼
                     operation.ClientKey = key;
+                    // 確認過的警告鍵（s2g4 C-07）：只收字串陣列，其他形狀當沒確認（fail closed）
+                    if (args.TryGetProperty(Write.WriteTool.AcknowledgeArg, out var ack) && ack.ValueKind == JsonValueKind.Array)
+                        acknowledgement.Add(ack.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()));
                     writes.Arm(call, new McpWriteAudit(tool.Descriptor.AuditCode, name, McpArguments.Hash(args),
                         Summary(args, null, context, started: null, op: operation.OperationId, confirmVia: confirmVia), auditRisk!.Value,
                         ticket is null ? null : new McpWriteConfirmation(ticket, c => CurrentVersionAsync(tool, toolCall, c))));

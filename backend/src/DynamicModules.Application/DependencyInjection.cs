@@ -104,6 +104,8 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.RecordOrigin>();
         services.AddScoped<Dynamic.EventService.EffectBudget>();
         services.AddScoped<Dynamic.EventService.EffectWriter>();
+        services.AddScoped<Dynamic.AllocationService.AvailabilityCalculator>();
+        services.AddScoped<Dynamic.AllocationService.AvailabilityAccess>();
         services.AddScoped<Dynamic.EventService.EffectApplier>();
         services.AddScoped<Dynamic.EventService.Amend.AmendNotifier>();
         services.AddScoped<Dynamic.EventService.Amend.AmendReconciler>();
@@ -126,7 +128,10 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.CheckService.CheckFieldGuard>();
         services.AddScoped<Dynamic.References.ReferenceLockStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.References.ReferenceLockStage>());
+        services.TryAddScoped<Common.WriteAcknowledgement>();   // WebAPI 先以標頭 X-Acknowledge 註冊（s2g4 C-07）
         services.AddScoped<Dynamic.CheckService.CheckStage>();
+        // s2g4 佔用守衛（Order 12）：用掉別人的佔用量時警告或擋
+        services.AddScoped<Common.Behaviors.IWriteStage, Dynamic.AllocationService.AllocationGuardStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.CheckService.CheckStage>());
         services.AddScoped<Dynamic.LedgerService.LedgerGate>();
         services.AddScoped<Dynamic.LedgerService.ImmutableDataGuard>();

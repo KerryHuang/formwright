@@ -179,6 +179,10 @@ public static class McpTexts
         + "the user confirms in a dialog instead and you never see a code. On error code confirmation_declined, stop and ask the user.";
 
     /// <summary>寫入類工具 schema 都加的選填參數（mcp2b）：只在工具是高風險時有作用，確認碼不進參數雜湊。</summary>
+    /// <summary>s2g4 C-07：寫入被 409 警告（code CheckWarning、AllocationGuardWarning）擋下時，帶回應 warnings[].key 重送；缺席一律擋。</summary>
+    public const string AcknowledgePropertyJson =
+        "{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":50,\"description\":\"Warning keys the user has confirmed: when a write fails with a 409 that lists warnings[].key (save-time warnings or using stock allocated to other documents), ask the user, then resend with those keys\"}";
+
     public const string ConfirmationCodePropertyJson =
         "{\"type\":\"string\",\"description\":\"Only for high-risk calls: meta.confirmation.code from the preview call\"}";
 
