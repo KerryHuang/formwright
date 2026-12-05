@@ -23,8 +23,8 @@ public class SaveLedgerHandler(
         // 餘額與佔用（s2g4 C-06）：積木包照宣告覆蓋；設計器不編輯結構，沿用現值（政策走 SaveLedgerPoliciesRequest）
         var definition = new LedgerDefinition(input.ReversalFieldId, input.Negate ?? [], input.Swap ?? [])
         {
-            Balance = input.FromPackage ? input.Balance : existing?.Definition.Balance,
-            Allocation = input.FromPackage
+            Balance = request.FromPackage ? input.Balance : existing?.Definition.Balance,
+            Allocation = request.FromPackage
                 ? input.Allocation is { } a && await modules.GetByKeyAsync(a.BalanceModuleKey, includeChildren: false, ct) is { } of
                     ? new LedgerAllocation(of.Id, a.QtyFieldId, a.Dims, a.AltFieldId, a.Guard) : null
                 : existing?.Definition.Allocation

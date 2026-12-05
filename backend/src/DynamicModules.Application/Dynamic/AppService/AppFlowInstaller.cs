@@ -301,7 +301,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 warnings.Add(Warning(MessageText.AppLedgerSkipped, g.Module, (IEnumerable<string>)errors));
                 continue;
             }
-            var saved = await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[g.Module], input), ct);
+            var saved = await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[g.Module], input, FromPackage: true), ct);
             if (!saved.IsSuccess) return (Prefixed(saved, $"ledgers.{g.Module}"), skippedLedgers);
         }
         return (null, skippedLedgers);

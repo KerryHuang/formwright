@@ -7,12 +7,11 @@ using MediatR;
 namespace DynamicModules.Application.Dynamic.LedgerService;
 
 /// <summary>
-/// Balance、Allocation（s2g4 C-06）只有積木包（FromPackage）寫入時照宣告整份覆蓋；設計器存分錄設定時沿用現值（結構不在設計器編輯），
+/// Balance、Allocation（s2g4 C-06）只有積木包寫入（<see cref="SaveLedgerRequest.FromPackage"/>）時照宣告整份覆蓋；設計器存分錄設定時沿用現值（結構不在設計器編輯），
 /// 政策（排除條件開關、守衛等級）走 <see cref="SaveLedgerPoliciesRequest"/>。
 /// </summary>
 public record LedgerInput(long ReversalFieldId, List<long> Negate, List<List<long>> Swap, bool ConfirmFreeze)
 {
-    public bool FromPackage { get; init; }
     public LedgerBalance? Balance { get; init; }
     public LedgerAllocationInput? Allocation { get; init; }
 }
@@ -39,7 +38,8 @@ public record SaveLedgerPoliciesRequest(string ModuleKey, LedgerPoliciesInput In
     public PermissionAction RequiredDesignerAction => PermissionAction.Edit;
 }
 
-public record SaveLedgerRequest(string ModuleKey, LedgerInput Input) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
+/// <param name="FromPackage">積木包開啟與升級：照輸入覆蓋餘額與佔用。只供內部使用，HTTP 綁定不到（審查 R5，比照 UpdateEventRequest）。</param>
+public record SaveLedgerRequest(string ModuleKey, LedgerInput Input, bool FromPackage = false) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
 {
     public AuditAction Audit => AuditAction.For("ledger.save", AuditTargets.Module, ModuleKey);
     public IReadOnlyList<MasterDesignTarget> MasterTargets => [new(ModuleKey: ModuleKey)];

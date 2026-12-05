@@ -335,7 +335,6 @@ public static partial class AppEffectsCodec
         }
         var input = new LedgerInput(Field(g.ReversalField), g.Negate.Select(Field).ToList(), g.Swap.Select(p => p.Select(Field).ToList()).ToList(), false)
         {
-            FromPackage = true,
             Balance = g.Balance is { } b
                 ? new LedgerBalance(Field(b.Qty), b.Dims.Select(Field).ToList(),
                     b.Exclude.Where(x => x is not null).Select(x => new LedgerExclude(x.Code, x.Name, x.Active, Field(x.Via), Field(x.Field),

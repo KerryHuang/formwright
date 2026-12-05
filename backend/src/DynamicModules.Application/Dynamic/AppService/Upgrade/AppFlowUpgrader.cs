@@ -76,7 +76,7 @@ public sealed class AppFlowUpgrader(
             {
                 var (input, errors) = AppEffectsCodec.ToInput(merged, lookups);
                 if (input is null) return Missing(item.Id, errors);
-                if (Fail(await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[merged.Module], input), ct), item.Id) is { } failed) return failed;
+                if (Fail(await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[merged.Module], input, FromPackage: true), ct), item.Id) is { } failed) return failed;
             }
             return null;
         }
