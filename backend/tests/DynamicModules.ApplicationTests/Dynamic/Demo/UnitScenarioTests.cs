@@ -29,11 +29,11 @@ public class UnitScenarioTests(DemoGeneratedFixture fx)
     }
 
     /// <summary>這個模組裡引用某品項的明細列。</summary>
-    private async Task<List<DynamicRecordResponse>> LinesOf(string header, string lineModule, long item)
+    private async Task<List<DynamicRecordResponse>> LinesOf(string header, string lineModule, long item, Func<DynamicRecordResponse, bool>? where = null)
     {
         var itemKey = await fx.Key(lineModule, "品項");
         var lines = new List<DynamicRecordResponse>();
-        foreach (var row in await fx.Records(header))
+        foreach (var row in (await fx.Records(header)).Where(where ?? (_ => true)))
             lines.AddRange((await Get(row.Id)).Details![lineModule]
                 .Where(l => l.Values.GetValueOrDefault(itemKey) is { ValueKind: JsonValueKind.Number } v && v.GetInt64() == item));
         return lines;
@@ -67,7 +67,10 @@ public class UnitScenarioTests(DemoGeneratedFixture fx)
         var qty = await fx.Key("sales-order-line", "數量");
         var stock = await fx.Key("sales-order-line", "庫存單位數量");
         var price = await fx.Key("sales-order-line", "單價");
-        var lines = await LinesOf("sales-order", "sales-order-line", (await Item(Water)).Id);
+        // 預留示範（s2g4）的氣泡水訂單另由 ReservationScenarioTests 驗
+        var remark = await fx.Key("sales-order", "備註");
+        var lines = await LinesOf("sales-order", "sales-order-line", (await Item(Water)).Id,
+            o => !(DemoGeneratedFixture.Text(o, remark) ?? "").StartsWith("預留示範"));
         lines.Select(l => (units[Ref(l, unit)], Num(l, qty), Num(l, stock), Num(l, price)))
             .Should().BeEquivalentTo([("箱", 5m, 120m, 480m), ("打", 3m, 36m, 240m)]);
     }
@@ -79,7 +82,10 @@ public class UnitScenarioTests(DemoGeneratedFixture fx)
         var units = await UnitNames();
         var water = (await Item(Water)).Id;
         var item = await fx.Key("inv-move", "品項");
-        var move = (await fx.Records("inv-move")).Where(m => Ref(m, item) == water).Should().ContainSingle().Subject;
+        // 預留示範（s2g4）的氣泡水盤點、出貨、銷退異動另由 ReservationScenarioTests 驗；這裡只看以棧板為單據單位的那筆
+        var docUnit = await fx.Key("inv-move", "單據單位");
+        var move = (await fx.Records("inv-move")).Where(m => Ref(m, item) == water
+            && m.Values.GetValueOrDefault(docUnit) is { ValueKind: JsonValueKind.Number } u && units.GetValueOrDefault(u.GetInt64()) == "棧板").Should().ContainSingle().Subject;
         Num(move, await fx.Key("inv-move", "數量（庫存單位，入正出負）")).Should().Be(1440);
         units[Ref(move, await fx.Key("inv-move", "單據單位"))].Should().Be("棧板");
         Num(move, await fx.Key("inv-move", "單據數量")).Should().Be(1);

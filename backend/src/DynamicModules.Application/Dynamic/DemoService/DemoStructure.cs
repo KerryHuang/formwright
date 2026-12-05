@@ -103,6 +103,8 @@ public sealed class DemoStructure(
         opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
         opened[DemoCatalog.QualityAppId] = await WithIntegrationFieldsAsync(DemoCatalog.QualityAppId, opened[DemoCatalog.QualityAppId], ct);
         opened[DemoCatalog.InventoryAppId] = await WithIntegrationFieldsAsync(DemoCatalog.InventoryAppId, opened[DemoCatalog.InventoryAppId], ct);
+        // 銷售訂單的出貨倉（s2g4 預留示範指定台中倉）是銷售對庫存整合的欄位
+        opened[DemoCatalog.SalesAppId] = await WithIntegrationFieldsAsync(DemoCatalog.SalesAppId, opened[DemoCatalog.SalesAppId], ct);
         var ids = opened[DemoCatalog.ProductionAppId];
         var (reportIds, reportFailure) = await CreateReportsAsync(opened, groupIds, ct);
         if (reportFailure is not null) return (null, reportFailure);

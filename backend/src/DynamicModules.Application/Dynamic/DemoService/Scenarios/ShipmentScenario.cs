@@ -50,7 +50,7 @@ public sealed class ShipmentScenario : IDemoScenario
 
         // 業務建立訂單；confirm 為 true 時隔天確認。At 是最後一步的時間，後續步驟從這之後排
         (DemoRecord Order, DateTime At) Order(int daysAgo, string customer, string remark, (string Item, int Qty)[] lines,
-            bool confirm = true, DemoRecord? address = null)
+            bool confirm = true, DemoRecord? address = null, DemoRecord? shipFrom = null)
         {
             var date = today.AddDays(-daysAgo);
             var at = plan.At(date);
@@ -59,6 +59,7 @@ public sealed class ShipmentScenario : IDemoScenario
                 var values = ctx.Sales!.Values("order", ("customer", customers[customer].Id), ("orderDate", Iso(date)),
                     ("dueDate", Iso(date.AddDays(14))), ("status", ctx.Sales.Opt("order", "draft")), ("owner", Sales), ("remark", remark));
                 if (address is not null) values[ctx.Sales.Key("order.shipAddress")] = System.Text.Json.JsonSerializer.SerializeToElement(address.Id);
+                if (shipFrom is not null) values[ctx.Sales.Key("order.shipWarehouse")] = System.Text.Json.JsonSerializer.SerializeToElement(shipFrom.Id);
                 return new CreateRecordRequest(ctx.Sales.Ids.ModuleKeys["order"], values, Details: new()
                 {
                     [ctx.Sales.Ids.ModuleKeys["order-line"]] = lines.Select(l => new DetailRowInput(null,
@@ -168,6 +169,40 @@ public sealed class ShipmentScenario : IDemoScenario
         plan.Update(closed, completeAt, Sales, "已完成訂單 結案", OrderStatus("completed"));
         Return(closedShip, completeAt, "已完成訂單", 2, "wrong", "銷退示範：訂單已完成，過帳前要先重開訂單");
 
+        // ---- 預留與可用量（s2g4）----
+        // 成功：氣泡水訂 10 箱，確認時預留 240 瓶；出貨 8 箱釋放 192 瓶；銷退 1 箱後已出貨 7 箱、已預留 2 箱、缺量 1 箱
+        // （銷退不自動補預留；走查由業務在訂單頁按「重新預留」補到 3 箱）
+        // 氣泡水的棧板到貨較晚，主倉先由倉管盤點入 20 箱給這段示範用；台中倉只入 2 箱
+        var water = MasterScenario.ItemByNo(plan, MasterScenario.WaterItemNo);
+        void Stock(DemoRecord warehouse, string name, DateTime at, decimal bottles)
+        {
+            var adjust = plan.Create("inv-adjust", at, Keeper, $"{name} 氣泡水盤點 建立", ctx => new CreateRecordRequest(
+                ctx.Inventory!.Ids.ModuleKeys["adjust"],
+                ctx.Inventory.Values("adjust", ("warehouse", warehouse.Id), ("adjustDate", Iso(DateOnly.FromDateTime(at))),
+                    ("reason", ctx.Inventory.Opt("adjust", "opening")), ("status", ctx.Inventory.Opt("adjust", "draft"))),
+                Details: new()
+                {
+                    [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] = [new DetailRowInput(null, ctx.Inventory.Values("adjust-line", ("item", water.Id), ("qty", bottles)), null)]
+                }));
+            plan.Update(adjust, at, Keeper, $"{name} 氣泡水盤點 過帳", (ctx, r) => new UpdateRecordRequest(r.Id,
+                ctx.Inventory!.Values("adjust", ("status", ctx.Inventory.Opt("adjust", "posted"))), r.RowVersion));
+        }
+        Stock(main, "主倉", plan.At(today.AddDays(-13)), 480m);
+        var (reserved, reservedAt) = Order(12, "遠見電子", ReserveOrderRemark, [(MasterScenario.WaterItemNo, 10)]);
+        var (reservedShip, reservedShipAt) = Ship(reserved, reservedAt, "預留示範出貨", 8);
+        var (reserveReturn, reserveReturnAt) = Return(reservedShip, reservedShipAt, "預留示範", 1, "quality", "預留示範：銷退 1 箱");
+        plan.Update(reserveReturn, After(reserveReturnAt, 0), Keeper, "預留示範銷退 過帳", (ctx, r) => new UpdateRecordRequest(r.Id,
+            ctx.Inventory!.Values("sreturn", ("status", ctx.Inventory.Opt("sreturn", "posted"))), r.RowVersion));
+
+        // 失敗分支（可用量不足）：台中倉只有氣泡水 2 箱，指定台中倉出貨的訂單訂 10 箱 → 部分預留 2 箱、缺量 8 箱
+        var taichungAt = plan.At(today.AddDays(-11));
+        var taichung = plan.Create("inv-warehouse", taichungAt, Manager, $"倉庫 {ShortWarehouse} 建立", ctx => new CreateRecordRequest(
+            ctx.Inventory!.Ids.ModuleKeys["warehouse"],
+            ctx.Inventory.Values("warehouse", ("code", "WH-TC"), ("name", ShortWarehouse), ("location", "示範市中區倉儲路 8 號"), ("active", true))));
+        taichung.Facts["name"] = ShortWarehouse;
+        Stock(taichung, ShortWarehouse, After(taichungAt, 0), 48m);
+        Order(10, "綠野食品", ShortReserveOrderRemark, [(MasterScenario.WaterItemNo, 10)], shipFrom: taichung);
+
         // ---- 走查用單據：上面的出貨都做完之後才建 ----
         var (partly, partlyAt) = Order(6, "綠野食品", "A-100 先出 3 個", [(MasterScenario.ShowcaseItemNo, 5)]);
         Ship(partly, partlyAt, "A-100 先出 3 個", 3);
@@ -227,6 +262,10 @@ public sealed class ShipmentScenario : IDemoScenario
     }
 
     public const string SupplierToleranceRemark = "供應商超收示範";
+
+    /// <summary>預留示範訂單的備註、可用量不足示範的倉庫與訂單備註（走查辨認用）。</summary>
+    public const string ReserveOrderRemark = "預留示範：訂 10 箱、出 8、退 1", ShortWarehouse = "台中倉",
+        ShortReserveOrderRemark = "預留示範：台中倉可用量不足，部分預留";
 
     /// <summary>銷退示範訂單的備註（走查辨認用）。</summary>
     public const string ReturnOrderRemark = "銷退示範：出 8、退 3", ReturnClosedOrderRemark = "銷退示範：已完成訂單要先重開";
