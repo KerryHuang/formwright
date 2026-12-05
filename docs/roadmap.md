@@ -64,7 +64,9 @@
 | bk1 | 產品內備份：排程備份與立即備份、存放位置（本機目錄、NAS）、O2「備份新鮮度」檢查接上真實時間；雲端隔離儲存拆到 bk2；還原留在階段 5（使用者 11-19、11-21 裁決） | ✅ 已上線（2026-11-22，main 6f5d13b3）：<br>bk1a 後端核心（SQLite）40d350df；<br>bk1b PostgreSQL pg_dump 6f5d13b3；<br>bk1c 備份分頁與 Demo d870fe8c；<br>migration BackupRuns 一支；SQLite、PostgreSQL 手動還原演練通過 | [產品內備份](superpowers/specs/2026-11-21-backup-design.md)、[維運與觀測](superpowers/specs/2026-11-11-ops-observability-design.md) |
 | pkg1 | 套件更新入口：把新版內建應用程式套到客戶已開啟的應用程式（先寫設計；第一個客戶上線前必須有結論；方向為升級預覽與逐項套用，使用者 11-17 裁決） | ✅ 已上線（2026-11-24，8d923593）：<br>pkg1a 基準表與寫入 9c891b79；<br>pkg1b 比對與唯讀預覽 92eb102f；<br>pkg1c 套用第一批 f88416dd；<br>pkg1d1a 狀態機與簽核流程 51d04d24；<br>pkg1d1b 轉換事件檢查分錄列印任務 2ca8cab4；<br>pkg1d2 貢獻整合與共用主檔 8d923593 | [套件更新](superpowers/specs/2026-11-21-package-upgrade-design.md) |
 | au1 | 帳號安全：帳號信的寄信佇列（不節流、不摘要）、寄信重設密碼、雙因素登入 TOTP（使用者 11-17 裁決，雲端版對外開放前必須有；開工前先寫設計）。SMTP 連線已在 o2e 抽成核心「寄信設定」，與告警信共用連線、佇列分開（使用者 11-19 裁決） | ✅ 已上線（2026-11-25）：<br>au1a 核心寄信佇列、帳號 Email、站台名稱與站台網址已上線（2026-11-25，dcbb3e7c；migration `AccountSecurity`）；<br>au1b 寄信重設密碼已上線（2026-11-25，1c6dc510；無 migration；Demo 先建 `mfa01`，雙因素留 au1c）；<br>au1c1 雙因素核心（TOTP 綁定、第二步三層猜碼上限、復原碼、管理員重設、金鑰守衛、Demo `mfa01`）已上線（2026-11-25，a7c14869；無 migration）；<br>au1c2 記住這台裝置與強制政策（四項、寬限、強制綁定頁）已上線（2026-11-25，9189ed2f；無 migration） | [帳號安全](superpowers/specs/2026-11-21-account-security-design.md)、[功能清單](feature.md)「寄信重設密碼與核心寄信能力」「雙因素登入」兩列、[維運與觀測](superpowers/specs/2026-11-11-ops-observability-design.md) §17.2.6 |
-| O3 | 廠商維運中心（Cloudflare Workers＋D1）、外部探測、匿名回報與新版本通知、告警推播 | 未開始 |
+| o3a | 廠商維運中心之一：骨架、外部探測（目前實際對外的 Demo，網址存 D1；是否探測與間隔待使用者裁決 O3-U5）、告警推播、看門狗；前置 帳號（Cloudflare、Telegram、郵件 API） | 未開始（等帳號；設計已寫 2026-12-05） | [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md) §19 |
+| o3b | 廠商維運中心之二：地端匿名回報與新版本通知（精靈步驟、送出原文可見、升級客戶 24 小時等待期）；前置 o3a | 未開始（等帳號；設計已寫 2026-12-05） | [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md) §19 |
+| o3c | 廠商維運中心之三：雲端事件快照推送（取代全量事件）與雲端寄信出路；前置 o3b | 未開始（等帳號；設計已寫 2026-12-05） | [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md) §19 |
 | bk2 | 雲端隔離備份儲存：雲端版的備份寫到只寫不刪的獨立物件儲存（不和 O3 帳號共用），當 O4–O6 共同前置（使用者 11-21 裁決）；要使用者另開物件儲存帳號 | 未開始（等帳號） | bk1 設計 §7.3 | [維運與觀測](superpowers/specs/2026-11-11-ops-observability-design.md) §9 |
 | O4、mcpO1 | agent L1 唯讀診斷；產品端維運唯讀工具與維運服務帳號；相依：bk2 雲端隔離儲存 | 未開始 | [維運與觀測](superpowers/specs/2026-11-11-ops-observability-design.md) §9、[MCP server](superpowers/specs/2026-11-11-mcp-server-design.md) §12 |
 | O5 | agent L3 修正 PR、CI gate | 未開始 | [維運與觀測](superpowers/specs/2026-11-11-ops-observability-design.md) §9 |
@@ -105,7 +107,7 @@
 | hr1a | 階段 4 之二：部門與班別當參照、依使用者帶入部門（跟隨或快照）、組織管理系統權限（H-04～H-06）；維修申請報修部門 | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §7、§23 |
 | hr1b | 階段 4 之三：資料範圍「本部門」「本部門含下級」、記錄主體、寫入範圍檢查、「我的」篩選（H-07～H-09）；進銷存客戶負責人（銷售依客戶負責人分範圍）；前置 hr1a | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §8、§23 |
 | hr2 | 階段 4 之四：員工共用主檔（專案與工時也依賴它；專案貢獻成本費率欄位，使用者 2026-12-05 裁決）、HRM 積木包骨架（群組、個資、薪資帳戶分模組授權）、H-10、H-11；階段 5 專案與工時的相依改為本段；前置 hr1b | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §9、§23 |
-| hr3a | 階段 4 之五：請假與假別餘額（假別、給假帳與佔用、上限、證明、銷假、代理人）；核心時段不重疊檢查（H-13，自階段 5 的日曆段移出併入本段）、依記錄主體找主管、套件出廠記錄、上限取自欄位（H-12～H-15）；前置 hr0、hr2、s2g4 | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §10、§23 |
+| hr3a | 階段 4 之五：請假與假別餘額（假別、給假帳與佔用、上限、證明、銷假、代理人）；核心時段不重疊檢查（H-13，自階段 5 的日曆段移出併入本段）、依記錄主體找主管、套件出廠記錄、上限取自欄位（重用既有檢查 `assert.limit.field`，不新增能力；H-12～H-15）；前置 hr0、hr2、s2g4 | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §10、§23 |
 | hr3b | 階段 4 之六：特休依年資自動給假（級距、排程、H-17）、未休特休報表；前置 hr3a、s2g4（C-10） | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §10.7、§23 |
 | hr4 | 階段 4 之七：加班單、補休給假（期限可設定：加班所在曆年或與特休同一期間）、月上限提醒、到期提醒；前置 hr3a | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §11、§23 |
 | hr5 | 階段 4 之八：快捷動作（H-16）網頁打卡、出勤、補卡單、打卡鐘匯入、報表；前置 hr0、hr2、hr3a、s2g4、s2g5 | 未開始（設計已寫 2026-12-05） | [HRM 設計](superpowers/specs/2026-12-05-hrm-design.md) §12、§23 |
@@ -122,6 +124,55 @@
 | v8b | 階段 5 之九：請款單與依工時開票（核心 V-10 條件彙總帶入明細；專案 → 請款單 → 轉發票，使用者 2026-12-05 裁決）；實作前補細節；前置 v8a、s3c（s3c4 的銷項發票）⚠️ | 未開始（設計已寫 2026-12-05） | [階段 5 設計](superpowers/specs/2026-12-05-stage5-views-wrapup-design.md) §14、§5 |
 | v9 | 階段 5 之十：客服工單積木包（原稱客服與 IT 工單，名稱定為「客服工單」；客服、IT、維修、到府四種類型、SLA、到府排程、用料扣庫存、使用者 11-23 裁決）；實作前補細節；前置 v8a（工時整合，選用）、hr0、hr3a、v1、v2 | 未開始（設計已寫 2026-12-05） | [階段 5 設計](superpowers/specs/2026-12-05-stage5-views-wrapup-design.md) §15、§5 |
 | v10 | 階段 5 之十一：收尾驗收（各積木包獨立開關與全開貫穿流程整合測試、手冊與官網收尾）；前置 v1～v9 | 未開始（設計已寫 2026-12-05） | [階段 5 設計](superpowers/specs/2026-12-05-stage5-views-wrapup-design.md) §16、§5 |
+| i5a | 多語收尾之一：後端訊息搬成 `server.json`（使用者看不到差別；i5c、i5e 的前置）；前置 無（挑沒有分支在改文字表的時機） | 未開始（設計已寫 2026-12-05） | [多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §4 |
+| i5b | 多語收尾之二：語系頁逐句修改、句子查詢、開啟與更新積木包的譯名提示、標題樣板說明（記錄標題多語列為已知限制）；前置 無（與 i5a 可平行） | 未開始（設計已寫 2026-12-05） | [多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §6 |
+| i5c | 多語收尾之三：日常操作訊息多語（多語盤點第 19、20 項）、簽核歷程備援來源；前置 i5a | 未開始（設計已寫 2026-12-05） | [多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §7.2 |
+| i5d | 多語收尾之四：列印範本指定列印語系、內建英文報價與採購單（銷售、採購升版）；前置 無 | 未開始（設計已寫 2026-12-05） | [多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §8 |
+| i5e1、i5e2、i5e3 | 多語收尾之五：管理員訊息多語（設計器、積木包操作＋多語盤點第 66 項、政策備份維運三批，彼此無相依）；排最後；前置 i5a | 未開始（設計已寫 2026-12-05） | [多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §7.3 |
+| kn1 | 記錄內文關鍵字搜尋（可搜尋欄位、搜尋文字表、片段；清單、挑選器、MCP；CRM 互動內容出廠勾選）；前置 無（格式化文字的轉純文字在 fd4a 上線後補測試） | 未開始（設計已寫 2026-12-05） | [知識庫設計](superpowers/specs/2026-12-05-knowledge-base-design.md) §5 |
+| kn2 | 群組讀取條件（權限頁條件項、聯集語意、失效 fail closed；條件編譯器與對外存取 ext2b 共用，誰先做誰建）；前置 hr1b（範圍物件與讀取路徑清單測試） | 未開始（設計已寫 2026-12-05） | [知識庫設計](superpowers/specs/2026-12-05-knowledge-base-design.md) §6 |
+| kn3 | 知識庫積木包（分類標籤、發布與修訂、複審提醒、可提供給客戶）、Demo、手冊、官網；前置 kn1、kn2、fd4a（格式化文字）；s2f 已上線 | 未開始（設計已寫 2026-12-05） | [知識庫設計](superpowers/specs/2026-12-05-knowledge-base-design.md) §7 |
+| kn4 | 客服工單掛解法文章、從已解決工單建立文章、Demo 補工單情境；前置 kn3、v9 | 未開始（設計已寫 2026-12-05） | [知識庫設計](superpowers/specs/2026-12-05-knowledge-base-design.md) §10 |
+| px1a | 對話框確認實機驗證（Claude Code、Codex 實測 mcp2b 的 form 對話框；不寫程式）；前置 mcp2b ✅；要使用者在場 | 未開始（設計已寫 2026-12-05） | [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md) §7 |
+| px1b | MCP 產品畫面確認做成政策選項（出廠行為不變；推翻 11-26「產品畫面確認不做」，**待使用者裁決**）；前置 mcp2b ✅，建議排在 px1a 之後、mcp4a 實機驗收之前 | 未開始（設計已寫 2026-12-05） | [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md) §6、§14.1 U-01 |
+| px1c | 開啟對話框的頂替清單與設計器連結（略過選項已先上線）；前置 無；和階段 5 v4 共用頂替清單元件，誰先做誰建 | 未開始（設計已寫 2026-12-05） | [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md) §8 |
+| lic1、lic2、lic3、lic4 | 訂閱授權（#146；使用者 2026-11-27 裁決延後，**實作不排進近期**，段號先登記）：lic1 產品端核心（驗簽、狀態機、唯讀寫入守衛）、lic2 畫面與橫幅、lic3 啟用服務與作者工具（要使用者開 Azure 帳號與 Key Vault）、lic4 接線與發行；前置 lic1 無、lic2 lic1、lic3 可與 lic1 平行、lic4 lic2＋lic3；10 題中 3、8、10 題尚未問使用者 | 未開始（設計已寫 2026-12-05；實作延後） | [訂閱授權設計](superpowers/specs/2026-12-05-subscription-license-design.md) |
+| ext1a | 對外存取之一：公開路徑地基（`/api/v3/public/`、`/x/`、`PublicEndpoints`、對外埠、總開關出廠關閉、https 檢查、節流、被擋計數）、系統權限 `SYS00003`、「對外存取」頁骨架；前置 無（記錄觸發寄信的退訂可只靠這段） | 未開始（設計已寫 2026-12-05） | [對外存取設計](superpowers/specs/2026-12-05-external-access-design.md) §6 |
+| ext1b | 對外存取之二：公開表單、個資告知與同意、保存期限（核心保存期限的 `clearFields` 用法）、CRM 詢問表單、活動報名表、Demo；前置 ext1a；保存期限核心 hr7a（沒上線就由本段先建 `clearFields` 子集） | 未開始（設計已寫 2026-12-05） | [對外存取設計](superpowers/specs/2026-12-05-external-access-design.md) §7 |
+| ext2a | 對外存取之三：外部帳號、邀請、登入連結、`Portal` 驗證方案、外部範圍述詞；前置 ext1a、hr1b（範圍物件） | 未開始（設計已寫 2026-12-05） | [對外存取設計](superpowers/specs/2026-12-05-external-access-design.md) §8 |
+| ext2b | 對外存取之四：入口項目（讀取條件、清單與單筆、新增、明細回覆、附件）、銷售入口項目、Demo；前置 ext2a；條件編譯器與 kn2 共用（沒上線就由本段照 KN-03 規格建） | 未開始（設計已寫 2026-12-05） | [對外存取設計](superpowers/specs/2026-12-05-external-access-design.md) §8.6 |
+| ext3 | 對外存取之五：入口修改與狀態推進、客服工單入口項目（客戶提交工單）、Demo；前置 ext2b、v9 | 未開始（設計已寫 2026-12-05） | [對外存取設計](superpowers/specs/2026-12-05-external-access-design.md) §9 |
+| ml1 | 記錄觸發寄信之一：業務信佇列與節流、退信名單、寄信設定頁新分頁、Demo 一律 sink；前置 au1、O2（已上線） | 未開始（設計已寫 2026-12-05） | [記錄觸發寄信設計](superpowers/specs/2026-12-05-record-mailing-design.md) §7.1–§7.3 |
+| ml2 | 記錄觸發寄信之二：寄信規則（交易通知；欄位引用守衛、收件人來源、範本與語系、可見性、公開表單觸發的每地址每日上限）、記錄頁寄信、`sales`、`event-registration` 規則；前置 ml1、pkg1 ✅；套件格式升一版 | 未開始（設計已寫 2026-12-05） | [記錄觸發寄信設計](superpowers/specs/2026-12-05-record-mailing-design.md) §7.4 |
+| ml3 | 記錄觸發寄信之三：行銷信、同意與退訂（公開頁 `/x/u`、`/api/v3/public/mail/*` 登記 `PublicEndpoints`）、名單維護；前置 ml2；ext1a 先上線則沿用其前綴，否則由本段先建 | 未開始（設計已寫 2026-12-05） | [記錄觸發寄信設計](superpowers/specs/2026-12-05-record-mailing-design.md) §7.6–§7.7 |
+| ml4 | 記錄觸發寄信之四：大量寄送（電子報；`SYS00004`、精靈、估算、測試信、預約、統計）；前置 ml3 | 未開始（設計已寫 2026-12-05） | [記錄觸發寄信設計](superpowers/specs/2026-12-05-record-mailing-design.md) §7.8 |
+| ml5 | 記錄觸發寄信之五：關聯記錄收件人（活動取消通知）；前置 ml2（行銷用途另需 ml3） | 未開始（設計已寫 2026-12-05） | [記錄觸發寄信設計](superpowers/specs/2026-12-05-record-mailing-design.md) §7.9 |
+| ml6 | 記錄觸發寄信之六：簡單排版（Markdown 子集、HTML 版型）；前置 ml2；電子報用途在 ml4 後 | 未開始（設計已寫 2026-12-05） | [記錄觸發寄信設計](superpowers/specs/2026-12-05-record-mailing-design.md) §7.10 |
+| hr7a | 招募考核之一：核心保存期限與到期清除（RA-01、RA-02，永久刪除管線；`purge`、`clearFields` 兩種動作，公開表單共用同一個每日工作）；前置 O1 排程器（已上線）；v3 若已合併就讓它改用 RA-02 | 未開始（設計已寫 2026-12-05） | [招募與考核設計](superpowers/specs/2026-12-05-recruitment-appraisal-design.md) §6 |
+| hr7b | 招募考核之二：參與者讀取（RA-03）、招募四個模組、轉員工、保存期限出廠、報表、Demo；前置 hr7a、hr1b、hr2、hr3a（H-12～H-14）、s2g4（C-07） | 未開始（設計已寫 2026-12-05） | [招募與考核設計](superpowers/specs/2026-12-05-recruitment-appraisal-design.md) §8 |
+| hr8a | 招募考核之三：逐筆產生（RA-04）、連明細新增（RA-05）、簽核改明細欄位（RA-06）；前置 s2g4（C-09）；可與 hr7a、hr7b 平行 | 未開始（設計已寫 2026-12-05） | [招募與考核設計](superpowers/specs/2026-12-05-recruitment-appraisal-design.md) §9 |
+| hr8b | 招募考核之四：考核三個模組、產生事件、評核流程、等第、報表、Demo；前置 hr8a、hr2、hr3a、hr3b（H-17） | 未開始（設計已寫 2026-12-05） | [招募與考核設計](superpowers/specs/2026-12-05-recruitment-appraisal-design.md) §10 |
+| fd1 | 欄位能力之一：明細模組的附件欄位（鎖與表頭一致）；前置 無；格式不升 | 未開始（設計已寫 2026-12-05） | [欄位能力設計](superpowers/specs/2026-12-05-field-capabilities-design.md) §6 |
+| fd2 | 欄位能力之二：欄位值不可重複（`unique`、`Dynamic_UniqueKey`、打開時重建與重複清單）；前置 無；套件格式與範本格式各升一號 | 未開始（設計已寫 2026-12-05） | [欄位能力設計](superpowers/specs/2026-12-05-field-capabilities-design.md) §7 |
+| fd3 | 欄位能力之三：上限改變時重新檢查（`onLimitChange`，預設擋下）；前置 無 | 未開始（設計已寫 2026-12-05） | [欄位能力設計](superpowers/specs/2026-12-05-field-capabilities-design.md) §8 |
+| fd4a | 欄位能力之四：格式化文字欄位（不含圖片；不做表格與顏色）；前置 無；套件格式與範本格式各升一號 | 未開始（設計已寫 2026-12-05） | [欄位能力設計](superpowers/specs/2026-12-05-field-capabilities-design.md) §9 |
+| fd4b | 欄位能力之五：格式化文字的內嵌圖片；前置 fd4a | 未開始（設計已寫 2026-12-05） | [欄位能力設計](superpowers/specs/2026-12-05-field-capabilities-design.md) §9.6 |
+| im1 | 匯入之一：匯入走同一套請求（C-01 從 Demo 抽出）、新增後轉一步、參照填編號、有自動動作的模組也能匯；前置 無 | 未開始（設計已寫 2026-12-05） | [匯入與範例資料設計](superpowers/specs/2026-12-05-import-sample-data-design.md) §4 |
+| im2 | 匯入之二：更新既有記錄（比對欄位、空白不改、預覽憑證）；前置 im1 | 未開始（設計已寫 2026-12-05） | [匯入與範例資料設計](superpowers/specs/2026-12-05-import-sample-data-design.md) §5.1–§5.3、§5.9 |
+| im3 | 匯入之三：含明細列（同一個 CSV，表頭欄留白的列屬於上一筆）；前置 im1 | 未開始（設計已寫 2026-12-05） | [匯入與範例資料設計](superpowers/specs/2026-12-05-import-sample-data-design.md) §5.5 |
+| im4 | 匯入之四：擴充模組匯入；前置 im1 | 未開始（設計已寫 2026-12-05） | [匯入與範例資料設計](superpowers/specs/2026-12-05-import-sample-data-design.md) §5.6 |
+| sd1 | 範例資料之一：機制核心（`sampleData` 套件鍵、範例人員、背景執行、政策、積木包頁對話框）；前置 im1（共用 C-01）；套件格式升一號但不改內建積木包 | 未開始（設計已寫 2026-12-05） | [匯入與範例資料設計](superpowers/specs/2026-12-05-import-sample-data-design.md) §6 |
+| sd2 | 範例資料之二：內建單一積木包段（七包）、CI 逐包產生；前置 sd1；七包升 minor | 未開始（設計已寫 2026-12-05） | [匯入與範例資料設計](superpowers/specs/2026-12-05-import-sample-data-design.md) §6.12 |
+| sd3 | 範例資料之三：跨積木包段、Demo 失敗分支、官網；前置 sd2；Demo 的鎖定分支要 s3b2 | 未開始（設計已寫 2026-12-05） | [匯入與範例資料設計](superpowers/specs/2026-12-05-import-sample-data-design.md) §6.12 |
+| tp3 | 固定資產登記範本（資產異動、取得成本，不算折舊；用既有的 `fill`、`refGuard`）；前置 pb4 ✅、hr2 | 未開始（設計已寫 2026-12-05） | [預約與固定資產範本設計](superpowers/specs/2026-12-05-booking-fixed-asset-templates-design.md) §5 |
+| tp4a | 預約範本之一：公式 `ADDMINUTES`、公式欄的區間查詢驗證；前置 hr0、hr3a、v2 | 未開始（設計已寫 2026-12-05） | [預約與固定資產範本設計](superpowers/specs/2026-12-05-booking-fixed-asset-templates-design.md) §7 |
+| tp4b | 預約範本之二：預約範本積木包、Demo（客人自助線上預約不做，使用者 11-17、2026-12-05 裁決）；前置 tp4a、hr1b、hr3a、v2 | 未開始（設計已寫 2026-12-05） | [預約與固定資產範本設計](superpowers/specs/2026-12-05-booking-fixed-asset-templates-design.md) §6 |
+| rq1a | 詢價與委外之一：公式 `{$parent.欄位}`、參照欄位 `relatedTab`、效果 `set.from.field: "$source"`、品項頁銷售與採購紀錄分頁；前置 無（格式依合併順序） | 未開始（設計已寫 2026-12-05） | [詢價與委外設計](superpowers/specs/2026-12-05-rfq-subcontracting-design.md) §5 |
+| rq1b | 詢價與委外之二：詢價單、報價單、比價、請購轉詢價、報價轉採購、品項頁報價紀錄、Demo；前置 rq1a、s4p1、s4p2（K-03、K-05）、txh | 未開始（設計已寫 2026-12-05） | [詢價與委外設計](superpowers/specs/2026-12-05-rfq-subcontracting-design.md) §4 |
+| sc1a | 詢價與委外之三：倉庫代管往來對象、代管庫存報表、工令轉委外送料、釋放預留、MRP 代管倉供給；前置 s4p3、s2g4（MRP 項要 s4p5） | 未開始（設計已寫 2026-12-05） | [詢價與委外設計](superpowers/specs/2026-12-05-rfq-subcontracting-design.md) §7 |
+| sc1b | 詢價與委外之四：委外工序欄位、加工數量、委外工令轉採購單、Demo 委外路徑；前置 rq1a、s4p1、s4p2 | 未開始（設計已寫 2026-12-05） | [詢價與委外設計](superpowers/specs/2026-12-05-rfq-subcontracting-design.md) §6 |
+
+2026-12-05 補寫的設計一併切段（列在 v10 之後，順序仍只以前置為準）：多語收尾 i5、知識庫 kn1–kn4、平台小項目 px1a–px1c、訂閱授權 lic1–lic4（實作延後）、對外存取 ext1a–ext3、記錄觸發寄信 ml1–ml6、招募與考核 hr7a–hr8b、欄位能力 fd1–fd4b、匯入與範例資料 im1–im4／sd1–sd3、預約與固定資產範本 tp3／tp4a／tp4b、詢價與委外 rq1a／rq1b／sc1a／sc1b；O3 切成 o3a–o3c。
 
 HRM（階段 4）與階段 5 已切成正式工作段（2026-12-05）：HRM 見 hr0～hr6b，階段 5 見 v1～v10；階段 5 的 v1～v6 不依賴 HRM、s3c，可在階段 4 期間另開 worktree 平行做。
 
