@@ -106,8 +106,9 @@ public class CheckStage(
     }
 
     /// <summary>
-    /// 表頭進出取消類狀態（含從已取消還原）時，明細模組檢查的加總會變（取消排除，s2g2 設計 D-34），明細列本身卻沒有寫入：
+    /// 表頭從取消類狀態還原成非取消類時，明細模組檢查的加總會變多（取消排除，s2g2 設計 D-34），明細列本身卻沒有寫入：
     /// 把這些表頭的明細列當成本次寫過（寫入後＝目前值）一起驗（審查 M2）。已在日誌裡的明細列不重複加。
+    /// 進入取消類狀態不展開（主控裁決 fix2，審查 N1）：取消只會減少計入量，不讓明細的下限檢查（例：count ≥ 1）擋住取消。
     /// </summary>
     private async Task<IReadOnlyList<JournalEntry>> WithDetailsOfCancelToggledAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
     {
@@ -122,7 +123,7 @@ public class CheckStage(
             if (cancelled.Count == 0 || status is null) continue;
             bool IsCancelled(string? json) => RecordValueProcessor.Parse(json ?? "{}").TryGetValue(status.Key, out var v)
                 && v is { ValueKind: System.Text.Json.JsonValueKind.String } text && cancelled.Contains(text.GetString()!);
-            var toggled = byModule.Where(e => IsCancelled(e.BeforeValues) != IsCancelled(e.AfterValues)).ToList();
+            var toggled = byModule.Where(e => IsCancelled(e.BeforeValues) && !IsCancelled(e.AfterValues)).ToList();
             if (toggled.Count == 0) continue;
             var details = await modules.ListDetailModulesAsync(module.Key, ct);
             foreach (var entry in toggled)

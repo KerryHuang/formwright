@@ -328,6 +328,34 @@ public partial class BuiltinTraceTotalTests
         Str(await rig.GetAsync(Id(first)), (await rig.F("sreturn"))["狀態"]).Should().Be(await rig.Opt("sreturn", "狀態", "已取消"), "被擋後整筆回滾");
     }
 
+    [Fact]
+    public async Task CancellingHeader_DoesNotRecheckLines_LowerBoundCheckCannotBlockCancel()   // 審查 N1（主控裁決 fix2：只在還原時重驗）
+    {
+        var s = await OpenAsync(inventory: true);
+        var rig = s.Rig!;
+        var keeper = _app.AsUser(Keeper);
+        // 銷退明細加「每張至少一列」的下限檢查（依表頭分組 count ≥ 1）
+        var module = JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{rig.Key("sreturn-line")}")).Content.ReadAsStringAsync())!;
+        var detailId = module["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray())
+            .Single(f => (string?)f!["config"]?["relation"] == "detail")!["id"]!.GetValue<long>();
+        var created = await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key = "sreturn-at-least-one-line", name = new Dictionary<string, string> { ["zh-TW"] = "至少一列" }, moduleKey = rig.Key("sreturn-line"), active = true,
+            definition = new Dictionary<string, object>
+            {
+                ["function"] = "count", ["groupBy"] = new[] { detailId }, ["assert"] = new { op = "gte", limit = new { @const = 1 } },
+                ["message"] = new Dictionary<string, string> { ["zh-TW"] = "每張至少一列" }
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+
+        var (_, _, shipment) = await ShippedOrderAsync(s, 10);
+        var draft = await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 3));
+        var cancel = await rig.TransitionAsync(keeper, await rig.GetAsync(Id(draft)), "sreturn", "已取消");
+        cancel.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(cancel));
+        Str(await rig.GetAsync(Id(draft)), (await rig.F("sreturn"))["狀態"]).Should().Be(await rig.Opt("sreturn", "狀態", "已取消"));
+    }
+
     // ---- 採購退回（T-G16、T-G18 第 4 步、T-G19） ----
 
     private sealed record PoSetup(InventoryRig Rig, long Main, long Item, long Supplier, long Po, long PoLine);
