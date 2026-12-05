@@ -54,13 +54,14 @@ public class ModuleSchemaBuilder(
 
         var closed = module.Status == ModuleStatus.Closed;
         var ledger = await ledgers.IsLedgerModuleAsync(module.Id, ct);
+        var allocation = ledger && (await ledgers.GetByModuleAsync(module.Id, ct))?.Definition.Allocation is not null;
         return new ModuleSchemaResponse(
             module.Key, module.ProgramCode, module.NameI18n, module.Icon, titleKey, module.Version, blocks,
             new SchemaPermissions(p.Can(PermissionAction.Read), !closed && p.Can(PermissionAction.Add), !closed && !ledger && p.Can(PermissionAction.Edit),
                 !closed && !ledger && p.Can(PermissionAction.Delete), p.Can(PermissionAction.PrintExport), p.Can(PermissionAction.Pricing)), rules, module.Kind, module.HostEntityKey,
             details, workflow, closed, ledger, module.TitleTemplate is not null, module.TasksEnabled,
             module.Workflow?.Transitions.Any(t => t.Approval is { Required: true }) == true)
-        { PermHash = permHash, ETagVersion = etagVersion };
+        { PermHash = permHash, ETagVersion = etagVersion, Allocation = allocation };
     }
 
     /// <summary>狀態欄位對我隱藏時不外露狀態機。</summary>

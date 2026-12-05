@@ -1,6 +1,6 @@
 import { pruneCondition } from './condition';
 import { missingRequired } from './i18n-text';
-import type { EffectKind, EventDefinition, EventEffect, EventSetItem, EventTriggerOn, ModuleEvent } from './events-ledger';
+import type { EffectKind, EventDefinition, EventEffect, EventSetItem, EventTriggerOn, ModuleEvent, OnShort } from './events-ledger';
 import type { ConditionNode, I18nText, ModulePermissions } from './types';
 
 /** One row of an effect's mapping: target field ← source field, constant or formula. */
@@ -29,9 +29,17 @@ export interface EffectDraft {
   custom?: EventEffect;
   /** Came from the saved event: its code is fixed (effects can only be added or removed). */
   saved?: boolean;
-  /** 積木包定義的效果鍵（eachWhere、ofRecordFieldId）：編輯器不改，送出時原樣帶回。 */
-  packageKeys?: Pick<EventEffect, 'eachWhere' | 'ofRecordFieldId'>;
+  /** 積木包定義的效果鍵（eachWhere、ofRecordFieldId，以及 claim／release 的 key 系列）：編輯器不改，送出時原樣帶回。 */
+  packageKeys?: Pick<EventEffect, PackageKey>;
+  /** claim：可用量不足時的處理（s2g4 C-06）。 */
+  onShort?: OnShort;
 }
+
+const PACKAGE_KEYS = ['eachWhere', 'ofRecordFieldId', 'keyFieldId', 'keyFrom', 'amount', 'altRatio'] as const;
+type PackageKey = typeof PACKAGE_KEYS[number];
+
+/** 佔用類效果（claim／release）：結構由積木包定義，編輯器只顯示、改 onShort。 */
+export const isAllocationKind = (kind: EffectKind) => kind === 'claim' || kind === 'release';
 
 export interface EventDraft {
   key: string;
@@ -80,14 +88,18 @@ function setDraft(s: EventSetItem): SetDraft {
   return { ...base, source: 'const', value: s.const ?? null };
 }
 
+function packageKeysOf(e: EventEffect): { packageKeys?: Pick<EventEffect, PackageKey> } {
+  const keys = Object.fromEntries(PACKAGE_KEYS.filter((k) => e[k] != null).map((k) => [k, clone(e[k])]));
+  return Object.keys(keys).length ? { packageKeys: keys as Pick<EventEffect, PackageKey> } : {};
+}
+
 function effectDraft(e: EventEffect): EffectDraft {
   if (e.kind === 'custom') return { ...emptyEffect(e.code), kind: 'custom', custom: clone(e), saved: true };
   return {
     saved: true, code: e.code, kind: e.kind, targetModuleKey: e.targetModuleKey ?? null, each: e.each ?? null, via: e.via ?? null,
     set: (e.set ?? []).map(setDraft), ofEvent: e.ofEvent ?? null, ofEffect: e.ofEffect ?? null,
-    ...((e.eachWhere || e.ofRecordFieldId != null) && {
-      packageKeys: { ...(e.eachWhere && { eachWhere: clone(e.eachWhere) }), ...(e.ofRecordFieldId != null && { ofRecordFieldId: e.ofRecordFieldId }) },
-    }),
+    ...packageKeysOf(e),
+    ...(e.onShort && { onShort: e.onShort }),
   };
 }
 
@@ -132,7 +144,8 @@ function buildEffect(e: EffectDraft): EventEffect | undefined {
   if (e.kind === 'update') {
     return e.via == null ? undefined : { ...base, via: e.via, set: e.set.map((s) => buildSet(s, true)) };
   }
-  return { ...base, ...(e.each && { each: e.each }), set: e.set.map((s) => buildSet(s, false)) };
+  const onShort = e.kind === 'claim' && e.onShort ? { onShort: e.onShort } : {};
+  return { ...base, ...(e.each && { each: e.each }), ...onShort, set: e.set.map((s) => buildSet(s, false)) };
 }
 
 /**

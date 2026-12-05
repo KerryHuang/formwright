@@ -255,6 +255,8 @@ export interface ModuleSchema {
   readOnly?: boolean;
   /** Ledger module: records cannot be edited or deleted, only reversed; edit/delete are already false. */
   ledger?: boolean;
+  /** 佔用帳（s2g4 C-06）：清單頁提供可用量報表的入口。 */
+  allocation?: boolean;
   /** Absent means on. */
   tasksEnabled?: boolean;
   /** The workflow has a transition that needs approval: the list offers the "in approval" system filter (approval design §13.4.1). */

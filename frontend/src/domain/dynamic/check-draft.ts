@@ -1,6 +1,6 @@
 import { pruneCondition } from './condition';
 import { missingRequired } from './i18n-text';
-import type { CheckLimit, CheckOp, ModuleCheck } from './events-ledger';
+import type { CheckLimit, CheckOp, GuardSeverity, ModuleCheck } from './events-ledger';
 import type { ConditionNode, I18nText } from './types';
 
 export type LimitKind = 'const' | 'field' | 'via';
@@ -20,11 +20,12 @@ export interface CheckDraft {
   limitField: number | null;
   limitVia: number | null;
   message: I18nText;
+  severity: GuardSeverity;
 }
 
 export const emptyCheckDraft = (): CheckDraft => ({
   key: '', name: {}, active: true, groupBy: [], function: 'sum', fieldId: null, op: 'gte',
-  limitKind: 'const', limitConst: null, limitField: null, limitVia: null, message: {},
+  limitKind: 'const', limitConst: null, limitField: null, limitVia: null, message: {}, severity: 'block',
 });
 
 export function draftFromCheck(c: ModuleCheck): CheckDraft {
@@ -35,6 +36,7 @@ export function draftFromCheck(c: ModuleCheck): CheckDraft {
     key: c.key, name: { ...c.name }, active: c.active, groupBy: [...d.groupBy], function: d.function, fieldId: d.fieldId ?? null,
     ...(d.where && { where: JSON.parse(JSON.stringify(d.where)) as ConditionNode }), op: d.assert.op, limitKind: kind,
     limitConst: l.const ?? null, limitField: l.field ?? null, limitVia: l.via ?? null, message: { ...d.message },
+    severity: d.severity ?? 'block',
   };
 }
 
@@ -55,7 +57,7 @@ export function buildCheck(d: CheckDraft, moduleKey: string, original?: { name?:
     key: d.key.trim(), name: d.name, moduleKey, active: d.active,
     definition: {
       groupBy: [...d.groupBy], function: d.function, ...(d.function === 'sum' && { fieldId: d.fieldId! }), ...(where && { where }),
-      assert: { op: d.op, limit }, message: d.message,
+      assert: { op: d.op, limit }, message: d.message, ...(d.severity === 'warn' && { severity: 'warn' as const }),
     },
   };
 }

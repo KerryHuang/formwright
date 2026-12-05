@@ -8,7 +8,7 @@ import { useModuleDetail } from 'src/application/dynamic/queries/modules-queries
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { buildCheck, draftFromCheck, emptyCheckDraft, groupCheckErrors, type CheckDraft } from 'src/domain/dynamic/check-draft';
-import type { CheckOp, ModuleCheck } from 'src/domain/dynamic/events-ledger';
+import type { CheckOp, GuardSeverity, ModuleCheck } from 'src/domain/dynamic/events-ledger';
 import type { ConditionNode, I18nText, ModuleDetail } from 'src/domain/dynamic/types';
 import DesignerDialog from 'src/presentation/dynamic/designer/DesignerDialog.vue';
 import { fieldOptions } from 'src/presentation/dynamic/designer/field-options';
@@ -64,6 +64,7 @@ const functions = computed(() => (['sum', 'count'] as const).map((value) => ({ v
 const groupSel = useSelectFilter(groupOptions);
 const fieldSel = useSelectFilter(numberOptions);
 const opSel = useSelectFilter(opOptions);
+const severityOptions = computed(() => (['block', 'warn'] as const).map((value) => ({ value, label: t(`checks.severityOption.${value}`) })));
 const ownSel = useSelectFilter(numberOptions);
 const viaSel = useSelectFilter(refOptions);
 const viaFieldSel = useSelectFilter(targetNumberOptions);
@@ -209,6 +210,11 @@ const joined = (lines: string[]) => joinList(lines) || undefined;
       <I18nTextInput ref="messageInput" v-model="form.message" :original="original?.message" :label="t('checks.message')" :error="joined(errors.message)" />
       <div class="text-caption text-muted q-mt-xs">{{ t('checks.messageHint') }}</div>
     </div>
+
+    <q-select
+      :model-value="form.severity" :options="severityOptions" :label="t('checks.severity')" :hint="t('checks.severityHint')"
+      emit-value map-options outlined dense data-testid="check-severity" @update:model-value="(v: GuardSeverity) => (form.severity = v)"
+    />
 
     <div v-if="errors.general.length" class="text-negative" data-testid="check-errors">
       <div v-for="line in errors.general" :key="line">{{ line }}</div>

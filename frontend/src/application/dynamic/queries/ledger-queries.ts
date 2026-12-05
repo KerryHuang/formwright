@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, toValue, type MaybeRefOrGetter } from 'vue';
-import type { LedgerBody, LedgerConfig } from 'src/domain/dynamic/events-ledger';
+import type { LedgerBody, LedgerConfig, LedgerPoliciesBody } from 'src/domain/dynamic/events-ledger';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
 
@@ -44,6 +44,10 @@ function useLedgerWrite<V>(moduleKey: MaybeRefOrGetter<string>, fn: (k: string, 
 
 export const useSaveLedgerMutation = (moduleKey: MaybeRefOrGetter<string>) =>
   useLedgerWrite<LedgerBody>(moduleKey, (k, b) => dynamicApi.putLedger(k, b));
+
+/** 餘額與佔用的政策值（排除條件開關、守衛等級）。 */
+export const useSaveLedgerPoliciesMutation = (moduleKey: MaybeRefOrGetter<string>) =>
+  useLedgerWrite<LedgerPoliciesBody>(moduleKey, (k, b) => dynamicApi.putLedgerPolicies(k, b));
 
 export const useDeleteLedgerMutation = (moduleKey: MaybeRefOrGetter<string>) =>
   useLedgerWrite<void>(moduleKey, (k) => dynamicApi.deleteLedger(k));

@@ -3,7 +3,9 @@ import type { ConditionNode, I18nText } from './types';
 // ---- designer: events ----
 
 export type EventTriggerOn = 'create' | 'update' | 'transition';
-export type EffectKind = 'create' | 'update' | 'reverse' | 'custom';
+/** claim／release（s2g4 C-06）由積木包定義：設計器只改 onShort，其餘鍵原樣送回。 */
+export type EffectKind = 'create' | 'update' | 'reverse' | 'custom' | 'claim' | 'release';
+export type OnShort = 'partial' | 'reject';
 
 export interface EventTrigger {
   on: EventTriggerOn;
@@ -44,6 +46,13 @@ export interface EventEffect {
   ofRecordFieldId?: number;
   /** create＋each：逐列條件（積木包定義，編輯器原樣送回，s2e §4.10）。 */
   eachWhere?: unknown[];
+  /** claim／release（s2g4 C-06）：佔用帳上指向來源列或記錄的鍵、釋放時找鍵的來源欄位、數量公式、次數量換算率（積木包定義，編輯器原樣送回）。 */
+  keyFieldId?: number;
+  keyFrom?: unknown;
+  amount?: unknown;
+  altRatio?: unknown;
+  /** claim：可用量不足時 partial（佔得到多少算多少）或 reject（整筆擋下）。設計器可改。 */
+  onShort?: OnShort;
   /** custom (API only) */
   handler?: string;
   args?: unknown;
@@ -81,6 +90,8 @@ export interface CheckDefinition {
   where?: ConditionNode;
   assert: { op: CheckOp; limit: CheckLimit };
   message: I18nText;
+  /** 檢查等級（s2g4 C-07）：block（擋下，省略時）或 warn（提示，使用者確認後照寫）。 */
+  severity?: GuardSeverity;
 }
 
 export interface ModuleCheck {
@@ -101,6 +112,37 @@ export interface LedgerConfig {
   negate: number[];
   swap: number[][];
   recordCount: number;
+  /** 餘額（s2g4 C-06）：結構由積木包宣告，設計器只改排除條件的開關。 */
+  balance?: LedgerBalance | null;
+  /** 佔用（s2g4 C-06）：結構由積木包宣告，設計器只改守衛等級。 */
+  allocation?: LedgerAllocation | null;
+}
+
+export type GuardSeverity = 'warn' | 'block';
+
+export interface LedgerExclude {
+  code: string;
+  name: I18nText;
+  active: boolean;
+}
+
+export interface LedgerBalance {
+  qtyFieldId: number;
+  dims: number[];
+  exclude: LedgerExclude[];
+}
+
+export interface LedgerAllocation {
+  balanceModuleKey: string;
+  qtyFieldId: number;
+  dims: number[];
+  guard: { severity: GuardSeverity };
+}
+
+/** PUT modules/{key}/ledger/policies：只送要改的政策值。 */
+export interface LedgerPoliciesBody {
+  excludeActive?: Record<string, boolean>;
+  guardSeverity?: GuardSeverity;
 }
 
 export interface LedgerBody {

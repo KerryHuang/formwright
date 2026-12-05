@@ -273,6 +273,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
         <div class="row items-center list-toolbar__actions">
           <q-btn v-if="schema.permissions.add" color="primary" icon="add" data-testid="new-btn" :label="t('dynamic.new')" :to="`/dynamic/${moduleKey}/new`" />
           <q-btn v-if="canImport" outline icon="upload" data-testid="import-btn" :label="t('dynamic.import.title')" @click="importing = true" />
+          <q-btn v-if="schema.allocation" outline icon="inventory_2" data-testid="availability-btn" :label="t('ledger.availabilityOpen')" :to="`/dynamic/${moduleKey}/availability`" />
           <ExportMenu :schema="schema" :query="exportQuery" />
         </div>
       </div>

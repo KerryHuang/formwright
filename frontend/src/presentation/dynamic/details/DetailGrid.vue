@@ -3,6 +3,8 @@ import { useQuasar } from 'quasar';
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import InlineEditableDataTable from 'src/components/framework/InlineEditableDataTable.vue';
+import { useAvailabilityHints, useAvailableLookup } from 'src/application/dynamic/queries/availability-queries';
+import { hintDims } from 'src/domain/dynamic/availability';
 import { defaultChainPatch } from 'src/domain/dynamic/default-chain';
 import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
@@ -246,6 +248,30 @@ function addRow() {
   if (chainFields.value.length) void chainRow(row.uid);
   if (fields.value.some(hasLookupLink)) void previewLater(row.uid);
 }
+/**
+ * 可用量提示（s2g4 §8.3）：明細是佔用效果的對象時，品項格下顯示「可用 n 單位」，指定到更細的維度（倉）再加上那一層的量。
+ * 數字一律取自可用量 API，不在前端算；只在可編輯時顯示。
+ */
+const hints = useAvailabilityHints(() => props.detail.moduleKey, () => !props.readonly);
+const { lookup } = useAvailableLookup();
+function availabilityHint(f: SchemaField, r: DetailRowState): string | null {
+  for (const h of hints.data.value ?? []) {
+    if (h.dims[0]?.side !== 'line' || h.dims[0].fieldKey !== f.key) continue;
+    const dims = hintDims(h, r.values, props.headerValues);
+    if (!dims) continue;
+    const top = lookup(h.allocationModuleKey, [dims[0]!]);
+    if (top?.available === null || top?.available === undefined) return null;
+    const unit = top.unit ?? '';
+    const deep = dims.slice(1).some((d) => d !== null) ? lookup(h.allocationModuleKey, dims) : null;
+    const last = h.dims[dims.findLastIndex((d) => d !== null)]!;
+    const dimField = (last.side === 'line' ? props.detail.fields : props.headerFields ?? []).find((x) => x.key === last.fieldKey);
+    return deep?.available !== null && deep?.available !== undefined && dimField
+      ? t('ledger.availableWithin', { n: top.available, unit, dim: resolveI18n(dimField.label, locale.value), m: deep.available })
+      : t('ledger.available', { n: top.available, unit });
+  }
+  return null;
+}
+
 const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === undefined
   ? props.modelValue.filter((x) => x.uid !== r.uid)
   : props.modelValue.map((x) => (x.uid === r.uid ? { ...x, deleted: true } : x)));
@@ -271,6 +297,9 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
         />
         <div v-if="!hiddenCell(f, row) && derivedOf(row).has(f.key)" class="text-caption text-muted" :data-testid="`derived-hint-${f.key}`">
           {{ t('dynamic.derivedFrom', { field: resolveI18n(derivedOf(row).get(f.key), locale) }) }}
+        </div>
+        <div v-if="!readonly && !hiddenCell(f, row) && availabilityHint(f, row)" class="text-caption text-muted" :data-testid="`available-hint-${f.key}`">
+          {{ availabilityHint(f, row) }}
         </div>
       </template>
       <template #row-actions="{ row }">

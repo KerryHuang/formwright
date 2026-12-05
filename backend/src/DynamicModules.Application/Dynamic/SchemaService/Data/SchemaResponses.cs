@@ -14,6 +14,10 @@ public record ModuleSchemaResponse(
     ModuleKind Kind, string? HostEntityKey, List<SchemaDetail>? Details = null, SchemaWorkflow? Workflow = null, bool ReadOnly = false,
     bool Ledger = false, bool HasTitleTemplate = false, bool TasksEnabled = true, bool ApprovalEnabled = false)
 {
+    /// <summary>佔用帳（s2g4 C-06）：清單頁提供可用量報表的入口。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Allocation { get; init; }
+
     /// <summary>ETag 用的版本：表頭 Version 接上每個明細模組的 Version（依 Key 排序），以 . 串接；不序列化。</summary>
     [JsonIgnore]
     public string ETagVersion { get; init; } = Version.ToString();

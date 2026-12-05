@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from 'src/boot/i18n';
 import { recentFailedRequestId } from 'src/services/ops/last-failure';
-import { http, setAuthHandlers, isNetworkFailure, toApiError } from './http';
+import { http, setAuthHandlers, setWarningConfirm, isNetworkFailure, toApiError } from './http';
 
 describe('http', () => {
   beforeEach(() => setActivePinia(createPinia()));
@@ -202,5 +202,57 @@ describe('錯誤代碼（request id 前 8 碼）', () => {
     const now = Date.now();
     expect(recentFailedRequestId(now)).toBe(RID);
     expect(recentFailedRequestId(now + 30_001)).toBeUndefined();
+  });
+});
+
+describe('警告確認（s2g4 C-07）', () => {
+  afterEach(() => setWarningConfirm(undefined));
+
+  /** 依序回應：沒帶齊確認鍵就回 409 列出缺的鍵。 */
+  const server = (needed: string[][]) => {
+    const seen: (string | null)[] = [];
+    let round = 0;
+    http.defaults.adapter = async (config) => {
+      const ack = config.headers.get('X-Acknowledge') as string | undefined;
+      seen.push(ack ?? null);
+      const have = (ack ?? '').split(',').filter(Boolean);
+      const missing = needed[round]?.filter((k) => !have.includes(k)) ?? [];
+      if (missing.length > 0) {
+        round++;
+        return Promise.reject({ config, response: { status: 409, data: { message: '會用掉其他單據已佔用的量', code: 'AllocationGuardWarning', params: { warnings: missing.join(',') } } } });
+      }
+      return { config, data: { ok: true }, status: 200, statusText: 'OK', headers: {} };
+    };
+    return seen;
+  };
+
+  it('確認後帶 X-Acknowledge 重送；下一層警告的鍵累加', async () => {
+    const confirm = vi.fn(async () => true);
+    setWarningConfirm(confirm);
+    const seen = server([['chk'], ['chk', 'allocation:inv-reserve']]);
+
+    const res = await http.put('/records/1', {});
+
+    expect(res.data).toEqual({ ok: true });
+    expect(seen).toEqual([null, 'chk', 'chk,allocation:inv-reserve']);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm).toHaveBeenCalledWith('會用掉其他單據已佔用的量');
+  });
+
+  it('不確認就照一般 409 交回呼叫端，不重送', async () => {
+    setWarningConfirm(async () => false);
+    const seen = server([['chk']]);
+
+    await expect(http.put('/records/1', {})).rejects.toMatchObject({ status: 409, code: 'AllocationGuardWarning' });
+    expect(seen).toEqual([null]);
+  });
+
+  it('沒有警告鍵的 409 不問', async () => {
+    const confirm = vi.fn(async () => true);
+    setWarningConfirm(confirm);
+    http.defaults.adapter = async (config) => Promise.reject({ config, response: { status: 409, data: { message: '被擋', code: 'AllocationGuardBlocked' } } });
+
+    await expect(http.put('/records/1', {})).rejects.toMatchObject({ status: 409, code: 'AllocationGuardBlocked' });
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

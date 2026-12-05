@@ -6,9 +6,9 @@ import { useModuleDetail } from 'src/application/dynamic/queries/modules-queries
 import { useHiddenFieldIds } from 'src/application/dynamic/queries/events-queries';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
-import { emptyEffect, emptySet, type EffectDraft, type SetDraft } from 'src/domain/dynamic/event-draft';
+import { emptyEffect, emptySet, isAllocationKind, type EffectDraft, type SetDraft } from 'src/domain/dynamic/event-draft';
 import type { EffectErrors } from 'src/domain/dynamic/event-draft';
-import type { ModuleEvent } from 'src/domain/dynamic/events-ledger';
+import type { ModuleEvent, OnShort } from 'src/domain/dynamic/events-ledger';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { ModuleDetail } from 'src/domain/dynamic/types';
 import { copySource, fieldOptions } from 'src/presentation/dynamic/designer/field-options';
@@ -51,6 +51,7 @@ const targetOptions = computed<Option[]>(() => props.modules
 const eachOptions = computed<Option[]>(() => props.modules
   .filter((m) => m.status === 'Active' && m.detailOf === props.sourceModule.key).map((m) => ({ value: m.key, label: nameOf(m) })));
 const kindOptions = computed(() => (['create', 'update', 'reverse'] as const).map((value) => ({ value, label: t(`events.kind.${value}`) })));
+const onShortOptions = computed(() => (['partial', 'reject'] as const).map((value) => ({ value, label: t(`events.onShortOption.${value}`) })));
 
 const target = useModuleDetail(computed(() => e.value.targetModuleKey ?? ''));
 const eachModule = useModuleDetail(computed(() => (e.value.kind === 'create' ? e.value.each ?? '' : '')));
@@ -95,6 +96,15 @@ const argsText = computed(() => (e.value.custom?.args === undefined ? '' : JSON.
       <div class="text-muted">{{ t('events.customReadonly') }}</div>
       <div>{{ t('events.kind.custom') }} · {{ t('events.handler') }}：{{ e.custom.handler }}</div>
       <pre v-if="argsText" class="effect-args">{{ argsText }}</pre>
+    </div>
+
+    <div v-else-if="isAllocationKind(e.kind)" class="column q-gutter-y-sm" :data-testid="id('allocation')">
+      <div class="text-muted">{{ t('events.allocationReadonly') }}</div>
+      <div>{{ t(`events.kind.${e.kind}`) }} · {{ targetOptions.find((o) => o.value === e.targetModuleKey)?.label ?? e.targetModuleKey }}</div>
+      <q-select
+        v-if="e.kind === 'claim'" :model-value="e.onShort ?? 'partial'" :options="onShortOptions" :label="t('events.onShort')" :disable="disabled"
+        emit-value map-options outlined dense :data-testid="id('on-short')" @update:model-value="(v: OnShort) => patch({ onShort: v })"
+      />
     </div>
 
     <div v-else class="column q-gutter-y-md">

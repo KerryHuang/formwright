@@ -9,6 +9,7 @@ import { useDesignerMutation, useModules } from 'src/application/dynamic/queries
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import { useWorkflowQuery } from 'src/application/dynamic/queries/workflow-queries';
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
+import LedgerPolicies from './LedgerPolicies.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import {
@@ -231,6 +232,8 @@ const messages = computed(() => {
         </div>
       </div>
     </template>
+
+    <LedgerPolicies v-if="ledger.data.value" :module-key="key" :ledger="ledger.data.value" :readonly="readonly" />
 
     <div v-if="messages.length" class="text-negative" data-testid="ledger-errors">
       <div v-for="line in messages" :key="line">{{ line }}</div>

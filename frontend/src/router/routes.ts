@@ -20,6 +20,7 @@ export const routes: RouteRecordRaw[] = [
     children: [
       { path: '', component: () => import('src/pages/HomePage.vue') },
       { path: 'dynamic/:moduleKey', component: () => import('src/pages/dynamic/ListPage.vue') },
+      { path: 'dynamic/:moduleKey/availability', component: () => import('src/pages/dynamic/AvailabilityPage.vue') },
       { path: 'dynamic/:moduleKey/new', component: () => import('src/pages/dynamic/FormPage.vue') },
       { path: 'dynamic/:moduleKey/:id(\\d+)', component: () => import('src/pages/dynamic/DetailPage.vue') },
       { path: 'dynamic/:moduleKey/:id(\\d+)/edit', component: () => import('src/pages/dynamic/FormPage.vue') },

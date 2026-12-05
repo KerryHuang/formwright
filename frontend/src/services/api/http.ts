@@ -53,6 +53,21 @@ export interface AuthHandlers {
 let authHandlers: AuthHandlers | undefined;
 export const setAuthHandlers = (h: AuthHandlers) => { authHandlers = h; };
 
+/** 警告確認（s2g4 C-07）：後端回 409 並在 params.warnings 列出要確認的鍵時，問使用者；同意就帶 X-Acknowledge 重送同一個請求。 */
+export type WarningConfirm = (message: string) => Promise<boolean>;
+let warningConfirm: WarningConfirm | undefined;
+export const setWarningConfirm = (c: WarningConfirm | undefined) => { warningConfirm = c; };
+
+export const ACKNOWLEDGE_HEADER = 'X-Acknowledge';
+
+/** 409 回應要確認的警告鍵（params.warnings，逗號分隔）；不是警告時 undefined。 */
+export function warningKeys(err: ApiError): string[] | undefined {
+  const raw = err.status === 409 ? err.params?.warnings : undefined;
+  if (typeof raw !== 'string') return undefined;
+  const keys = raw.split(',').map((k) => k.trim()).filter(Boolean);
+  return keys.length > 0 ? keys : undefined;
+}
+
 /** 後端 request id 是 W3C trace id（32 個小寫十六進位字元）；其他值不當錯誤代碼，也不送進錯誤回報。 */
 const REQUEST_ID = /^[0-9a-f]{32}$/;
 
@@ -106,9 +121,17 @@ export function handleAuthFailure(err: ApiError, url?: string) {
   else if (err.status === 403 && err.code === 'twoFactorEnrollmentRequired') authHandlers?.onTwoFactorEnrollmentRequired();
 }
 
-http.interceptors.response.use((r) => r, (e) => {
+http.interceptors.response.use((r) => r, async (e) => {
   const err = toApiError(e);
+  const config = (e as AxiosError)?.config;
+  const keys = warningKeys(err);
+  // 警告不是失敗：確認後帶上已確認的鍵重送（同一請求可能接著出現下一層警告，鍵累加）；不確認就照一般 409 交回呼叫端
+  if (keys && config && warningConfirm && await warningConfirm(err.message ?? '')) {
+    const before = String(config.headers?.get?.(ACKNOWLEDGE_HEADER) ?? '').split(',').filter(Boolean);
+    config.headers.set(ACKNOWLEDGE_HEADER, [...new Set([...before, ...keys])].join(','));
+    return http.request(config);
+  }
   if (err.requestId) recordFailedRequest(err.requestId);
-  handleAuthFailure(err, (e as AxiosError)?.config?.url);
+  handleAuthFailure(err, config?.url);
   return Promise.reject(err);
 });

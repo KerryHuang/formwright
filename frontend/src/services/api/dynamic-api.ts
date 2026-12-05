@@ -8,9 +8,10 @@ import type {
 import type {
   CatalogModule, DrillResult, ModuleCatalog, ReportDatasetItem, ReportDateRange, ReportDefinition, ReportDetail, ReportItem, ReportResult, ReportRunFilter, ReportShareTarget,
 } from 'src/domain/dynamic/report-types';
+import type { AvailabilityHint, AvailabilityReport, AvailableAmount } from 'src/domain/dynamic/availability';
 import type { MeTheme, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
 import type { Department, DepartmentInput } from 'src/domain/dynamic/organization';
-import type { CheckDefinition, LedgerBody, LedgerConfig, ModuleCheck, ModuleEvent, RecordEffects, RecordLedger } from 'src/domain/dynamic/events-ledger';
+import type { CheckDefinition, LedgerBody, LedgerConfig, LedgerPoliciesBody, ModuleCheck, ModuleEvent, RecordEffects, RecordLedger } from 'src/domain/dynamic/events-ledger';
 import type {
   NotificationList, RecordTasks, TaskCapabilities, TaskComment, TaskCounts, TaskDetail, TaskInput, TaskListFilter, TaskListTab, TaskPage, TaskPatch,
   TaskUpdateResult,
@@ -501,6 +502,11 @@ export const dynamicApi = {
   getLedger: (moduleKey: string) => http.get<LedgerConfig>(`/modules/${moduleKey}/ledger`).then(data),
   putLedger: (moduleKey: string, body: LedgerBody) => http.put<LedgerConfig>(`/modules/${moduleKey}/ledger`, body).then(data),
   deleteLedger: (moduleKey: string) => http.delete(`/modules/${moduleKey}/ledger`).then(data),
+  putLedgerPolicies: (moduleKey: string, body: LedgerPoliciesBody) => http.put<LedgerConfig>(`/modules/${moduleKey}/ledger/policies`, body).then(data),
+  getAvailability: (allocationKey: string) => http.get<AvailabilityReport>(`/allocations/${allocationKey}/availability`).then(data),
+  getAvailable: (allocationKey: string, dims: (number | null)[]) =>
+    http.get<AvailableAmount>(`/allocations/${allocationKey}/available`, { params: { dims: dims.map((d) => d ?? '').join(',') } }).then(data),
+  getAvailabilityHints: (lineModuleKey: string) => http.get<AvailabilityHint[]>(`/modules/${lineModuleKey}/availability-hints`).then(data),
   getRecordLedger: (id: number) => http.get<RecordLedger>(`/records/${id}/ledger`).then(data),
   /** Creates the reversing entry; `values` may only override descriptive fields (the server rejects the rest). */
   reverseRecord: (id: number, values: RecordValues, idempotencyKey?: string) =>

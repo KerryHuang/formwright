@@ -500,5 +500,15 @@ public sealed class BuiltinReservationTests : IDisposable
         company.GetProperty("available").GetDecimal().Should().Be(178m);
         (await AvailableQtyAsync(_water, taichung)).Should().Be(26m, "台中這一層較少");
         (await AvailableQtyAsync(_water, taipei)).Should().Be(178m, "台北這一層 200，被全公司 178 壓住");
+
+        // 前端入口：佔用帳的 schema 帶 allocation 旗標（清單頁的可用量按鈕），一般模組不帶；訂單明細有提示描述，第一維度是列上的品項
+        var schema = await (await _admin.GetAsync($"{Base}/modules/{Reserve}/schema")).Content.ReadFromJsonAsync<JsonElement>();
+        schema.GetProperty("allocation").GetBoolean().Should().BeTrue();
+        var order = await (await _admin.GetAsync($"{Base}/modules/sales-order/schema")).Content.ReadFromJsonAsync<JsonElement>();
+        order.TryGetProperty("allocation", out _).Should().BeFalse();
+        var hints = await (await _admin.GetAsync($"{Base}/modules/sales-order-line/availability-hints")).Content.ReadFromJsonAsync<JsonElement>();
+        var hint = hints.EnumerateArray().Should().ContainSingle().Subject;
+        hint.GetProperty("allocationModuleKey").GetString().Should().Be(Reserve);
+        hint.GetProperty("dims")[0].GetProperty("side").GetString().Should().Be("line");
     }
 }

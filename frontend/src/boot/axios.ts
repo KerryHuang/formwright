@@ -1,6 +1,16 @@
 import { defineBoot } from '#q-app';
-import { http } from 'src/services/api/http';
+import { Dialog } from 'quasar';
+import { currentLocale, tFor } from 'src/i18n/translate';
+import { http, setWarningConfirm } from 'src/services/api/http';
 
 export default defineBoot(({ app }) => {
   app.config.globalProperties.$http = http;
+  // 警告確認（s2g4 C-07）：檢查的警告、用掉別人已佔用的量，問過才重送
+  setWarningConfirm((message) => new Promise((resolve) => {
+    const t = tFor(currentLocale());
+    Dialog.create({
+      title: t('common.acknowledgeTitle'), message, persistent: true,
+      ok: { label: t('common.acknowledgeOk'), color: 'warning', unelevated: true }, cancel: { label: t('dynamic.cancel'), flat: true },
+    }).onOk(() => resolve(true)).onCancel(() => resolve(false));
+  }));
 });
