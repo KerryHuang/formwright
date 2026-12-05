@@ -216,6 +216,17 @@ public class BuiltinStockDocsTests : IDisposable
         (await rig.BalanceAsync(item, wh)).Should().Be(94m, "整筆回滾");
         await ShouldFailAsync(await TryPostAsync(rig, "issue", issued, "已取消"), "退料超過已領");
 
+        // 已領數量按〔工令, 品項〕分開算：別的工令、別的品項領過的不能拿來退
+        var otherOrder = await WorkorderAsync(await rig.ItemAsync("成品丙"), wh);
+        var otherItem = await rig.ItemAsync("原料乙");
+        await rig.OpeningAsync(wh, otherItem, 10);
+        await ShouldFailAsync(await TryPostAsync(rig, "issue", await DraftAsync(rig, "issue", Header(back, otherOrder), item, 1)), "退料超過已領");
+        await ShouldFailAsync(await TryPostAsync(rig, "issue", await DraftAsync(rig, "issue", Header(back, order), otherItem, 1)), "退料超過已領");
+        await PostedAsync(rig, "issue", Header(issue, otherOrder), otherItem, 2);
+        await ShouldFailAsync(await TryPostAsync(rig, "issue", await DraftAsync(rig, "issue", Header(back, order), otherItem, 1)), "退料超過已領");
+        await ShouldFailAsync(await TryPostAsync(rig, "issue", await DraftAsync(rig, "issue", Header(back, otherOrder), item, 1)), "退料超過已領");
+        await PostedAsync(rig, "issue", Header(back, otherOrder), otherItem, 2);
+
         // 沒填工令的不檢查
         await PostedAsync(rig, "issue", Header(back), item, 50);
 
@@ -236,6 +247,8 @@ public class BuiltinStockDocsTests : IDisposable
 
         await PostedAsync(rig, "issue", new() { ["類型"] = await rig.Opt("issue", "類型", "領料"), ["倉庫"] = wh }, item, 2);
         (await rig.BalanceAsync(item, wh)).Should().Be(3m);
+        await PostedAsync(rig, "issue", new() { ["類型"] = await rig.Opt("issue", "類型", "退料"), ["倉庫"] = wh }, item, 1);
+        (await rig.BalanceAsync(item, wh)).Should().Be(4m);
     }
 
     private async Task CloseProductionAsync() =>
