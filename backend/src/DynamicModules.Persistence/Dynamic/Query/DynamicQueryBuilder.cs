@@ -168,8 +168,11 @@ public static class DynamicQueryBuilder
         }
         var keys = string.Join(", ", q.DimFieldIds.Select((_, k) => $"d{k}.\"RefKey\""));
         var select = string.Join(", ", q.DimFieldIds.Select((_, k) => $"d{k}.\"RefKey\" AS \"K{k}\""));
+        // 索引不完整（複審 R3）：索引列在但沒有 ScaledValue，或記錄值有數量、整筆索引列卻不存在（值空白才沒有索引列）
+        p.Add("qk", $"f_{q.QtyFieldId}");
         return ($"SELECT {select}, CAST(COALESCE(SUM(s.\"ScaledValue\"), 0) AS BIGINT) AS \"ScaledSum\", "
-                + "CAST(COALESCE(SUM(CASE WHEN s.\"RecordId\" IS NOT NULL AND s.\"ScaledValue\" IS NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS \"MissingScaled\" "
+                + "CAST(COALESCE(SUM(CASE WHEN s.\"RecordId\" IS NOT NULL AND s.\"ScaledValue\" IS NULL THEN 1 "
+                + $"WHEN s.\"RecordId\" IS NULL AND {dialect.JsonKeyText("r.\"ValuesJson\"", "@qk")} IS NOT NULL THEN 1 ELSE 0 END), 0) AS BIGINT) AS \"MissingScaled\" "
                 + $"FROM \"Dynamic_Record\" r{joins} LEFT JOIN \"Dynamic_RecordIndex\" s ON s.\"RecordId\" = r.\"Id\" AND s.\"FieldId\" = @q AND s.\"Seq\" = 0 "
                 + $"WHERE {where} GROUP BY {keys} ORDER BY {keys}", p);
     }
