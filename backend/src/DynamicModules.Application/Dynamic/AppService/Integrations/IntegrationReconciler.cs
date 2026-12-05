@@ -194,13 +194,17 @@ public class IntegrationReconciler(
     /// <summary>
     /// 整合自己停用全部項目，先把當下啟用的記進 suspendedActive（與先前記的合併：已停用的重複調和不會洗掉紀錄）。
     /// retry（管理員修復）時改記宣告為啟用的全部項目：被 Blocked 停用的項目此刻都是停用的，照當下狀態記會是空的，夥伴重開後又判回 Blocked。
+    /// 例外是啟用開關屬於客戶的事件（D-45，審查 R10）：只有已在暫停紀錄裡、或此刻啟用的才記，客戶關掉的不會因重試被恢復時打開。
     /// </summary>
     private async Task SuspendAsync(AppIntegration row, IntegrationItems items, AppIntegrationDecl decl, bool retry, CancellationToken ct)
     {
         List<string> activeEvents, activeChecks, activeConversions;
         if (retry)
         {
-            activeEvents = items.Events.Where(k => decl.Events.FirstOrDefault(x => x.Code == k)?.Active ?? false).ToList();
+            activeEvents = [];
+            foreach (var k in items.Events.Where(k => decl.Events.FirstOrDefault(x => x.Code == k)?.Active ?? false))
+                if (!ActiveIsPolicy(decl, k) || items.SuspendedActive?.Events.Contains(k) == true || await events.GetByKeyAsync(k, ct) is { Active: true })
+                    activeEvents.Add(k);
             activeChecks = items.Checks.Where(k => decl.Checks.FirstOrDefault(x => x.Code == k)?.Active ?? false).ToList();
             activeConversions = (await NotForeignConversionsAsync(items, ct)).Where(k => DeclaredActive(decl, k)).ToList();
         }

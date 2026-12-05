@@ -450,6 +450,23 @@ public sealed partial class BuiltinReservationTests : IDisposable
             .Should().BeFalse("恢復時不替客戶打開");
     }
 
+    /// <summary>審查 R10：關預留 → 關銷售 → 管理員重試整合 → 重開銷售，預留仍維持客戶關掉的狀態（D-45 不得有例外）。</summary>
+    [Fact]
+    public async Task ActiveIsPolicy_RetryWhilePartnerClosed_DoesNotReopenCustomerDisabledReserve()
+    {
+        await SetupAsync();
+        await UpdateReserveEventAsync(e => e["active"] = false);
+        await _sales.CloseAsync("sales");
+
+        var retry = await _admin.PostAsync($"{Apps}/inventory/integrations/fromSales/retry", null);
+        ((int)retry.StatusCode).Should().BeLessThan(500, await retry.Content.ReadAsStringAsync());
+        (await _admin.PostAsync($"{Apps}/sales/reopen", null)).EnsureSuccessStatusCode();
+
+        _sales.IntegrationStatusOf("inventory", "fromSales").Should().Be(Application.Dynamic.AppService.Integrations.IntegrationStatus.Active);
+        (await JsonOf(await _admin.GetAsync($"{Base}/events/{ReserveEvent}"))).GetProperty("active").GetBoolean()
+            .Should().BeFalse("重試不能以出廠值重建恢復清單，把客戶關掉的預留打開");
+    }
+
     // ---- T-G34 ----
 
     [Fact]
