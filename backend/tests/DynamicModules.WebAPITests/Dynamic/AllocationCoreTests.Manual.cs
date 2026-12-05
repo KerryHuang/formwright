@@ -141,6 +141,27 @@ public sealed partial class AllocationCoreTests
         (await Available2Async(thing)).Should().Be(10m, "條件解析不了不執行");
     }
 
+    /// <summary>複審 C1：只有缺省或 null 是無條件；存量 when 是其他非物件（false、[]、字串、數字）一律當不成立。</summary>
+    [Theory]
+    [InlineData("false")]
+    [InlineData("[]")]
+    [InlineData("\"x\"")]
+    [InlineData("3")]
+    public async Task C1_WhenNotObject_FailsClosed_ActionAndSchedule(string raw)
+    {
+        var thing = await SetupAsync(ManualPackage());
+        var doc = await CreateAsync(Doc, ("物件", thing), ("數量", 4), ("允許處理", true));
+        var broken = JsonDocument.Parse(raw).RootElement.Clone();
+        UpdateEventDb("tal-hold-ok", d => d with { When = broken });
+        UpdateEventDb("tal-hold-daily", d => d with { When = broken });
+
+        (await ActionKeysAsync(doc)).Should().NotContain("tal-hold-ok");
+        (await _admin.PostAsync($"{Base}/records/{doc}/actions/tal-hold-ok", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await RunScheduleAsync();
+        (await AvailableAsync(thing)).Should().Be(10m);
+        (await Available2Async(thing)).Should().Be(10m, $"when: {raw} 不是條件物件，不執行");
+    }
+
     // ---- B3 ----
 
     private async Task<HttpResponseMessage> PutEventAsync(string key, Action<JsonObject> change)
