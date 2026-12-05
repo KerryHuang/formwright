@@ -25,8 +25,16 @@ public class LedgerController(IMediator mediator) : ControllerBase
 
     /// <summary>可用量報表（s2g4 D-48）：first 只看單一第一維度（例：單一主檔記錄）。</summary>
     [HttpGet("allocations/{key}/availability")]
-    public async Task<IActionResult> Availability(string key, [FromQuery] long? first) =>
-        (await mediator.Send(new Application.Dynamic.AllocationService.GetAvailabilityRequest(key, first))).ToActionResult(this);
+    public async Task<IActionResult> Availability(string key, [FromQuery] long? first)
+    {
+        // 篩選 where[<欄位 Id>]=<值>（審查 S2）：自己解析，字典綁定會把 first 也當成鍵
+        var where = new Dictionary<long, string>();
+        foreach (var (name, value) in Request.Query)
+            if (name.StartsWith("where[", StringComparison.Ordinal) && name.EndsWith(']')
+                && long.TryParse(name.AsSpan(6, name.Length - 7), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var fieldId))
+                where[fieldId] = value.ToString();
+        return (await mediator.Send(new Application.Dynamic.AllocationService.GetAvailabilityRequest(key, first, where))).ToActionResult(this);
+    }
 
     /// <summary>單點可用量：dims 依餘額維度順序、逗號分隔，空白＝不限。</summary>
     [HttpGet("allocations/{key}/available")]

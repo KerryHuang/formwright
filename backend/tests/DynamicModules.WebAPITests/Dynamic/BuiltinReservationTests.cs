@@ -523,6 +523,26 @@ public sealed partial class BuiltinReservationTests : IDisposable
         N(RowOf(rows, defective), "available").Should().Be(0m);
         N(RowOf(rows, null), "available").Should().Be(178m, "沒指定倉的列只看全公司這一層");
 
+        // 合計與篩選（審查 S2，§9.7）：合計＝列出的列加總，可用＝現量－已佔用（＝全公司 178）；篩選項有品項與品項主檔上的分類
+        var report = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Reserve}/availability?first={_water}"));
+        var totals = report.GetProperty("totals");
+        (totals.GetProperty("onHand").GetDecimal(), totals.GetProperty("allocated").GetDecimal(), totals.GetProperty("excluded").GetDecimal(), totals.GetProperty("available").GetDecimal())
+            .Should().Be((250m, 72m, 30m, 178m));
+        var filters = report.GetProperty("filters").EnumerateArray().ToList();
+        filters[0].GetProperty("key").GetString().Should().Be("first");
+        filters[0].GetProperty("options").EnumerateArray().Select(o => o.GetProperty("value").GetString()).Should().Contain(_water.ToString());
+        var category = filters.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "分類");
+        var categoryKey = category.GetProperty("key").GetString();
+        foreach (var option in category.GetProperty("options").EnumerateArray().Select(o => o.GetProperty("value").GetString()))
+        {
+            var only = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Reserve}/availability?where[{categoryKey}]={option}"));
+            only.GetProperty("rows").GetArrayLength().Should().BeGreaterThan(0);
+        }
+        var none = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Reserve}/availability?where[{categoryKey}]=opt_0"));
+        none.GetProperty("rows").GetArrayLength().Should().Be(0);
+        none.GetProperty("totals").GetProperty("onHand").GetDecimal().Should().Be(0m);
+        (await _admin.GetAsync($"{Base}/allocations/{Reserve}/availability?where[1]=x")).StatusCode.Should().Be(HttpStatusCode.BadRequest, "不是篩選欄位");
+
         // 前端入口：佔用帳的 schema 帶 allocation 旗標（清單頁的可用量按鈕），一般模組不帶；訂單明細有提示描述，第一維度是列上的品項
         var schema = await (await _admin.GetAsync($"{Base}/modules/{Reserve}/schema")).Content.ReadFromJsonAsync<JsonElement>();
         schema.GetProperty("allocation").GetBoolean().Should().BeTrue();

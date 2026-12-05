@@ -8,7 +8,23 @@ export interface AvailabilityRow {
   onHand: number; excluded: number; allocated: number; available: number;
   unit?: string | null;
 }
-export interface AvailabilityReport { allocationModuleKey: string; name: I18nText; dimLabels: I18nText[]; rows: AvailabilityRow[] }
+/** 篩選項目（審查 S2）：key 是 first（第一維度）或第一維度主檔上的欄位 Id；title 缺＝看不到。 */
+export interface AvailabilityFilter { key: string; label: I18nText; options: { value: string; title?: string | null }[] }
+/** 合計：列出的列加總，可用＝現量－已佔用；伺服器算好。 */
+export interface AvailabilityTotals { onHand: number; excluded: number; allocated: number; available: number }
+export interface AvailabilityReport {
+  allocationModuleKey: string; name: I18nText; dimLabels: I18nText[]; rows: AvailabilityRow[];
+  filters?: AvailabilityFilter[]; totals?: AvailabilityTotals | null;
+}
+/** 報表查詢條件：first＝第一維度記錄 Id；where＝第一維度主檔上的欄位 Id → 值。 */
+export interface AvailabilityQuery { first?: string | null; where?: Record<string, string> }
+
+/** 篩選選擇 → 查詢條件：first 另放，其餘進 where；沒選的不帶。 */
+export function availabilityQuery(picked: Record<string, string | null | undefined>): AvailabilityQuery {
+  const where: Record<string, string> = {};
+  for (const [k, v] of Object.entries(picked)) if (k !== 'first' && v) where[k] = v;
+  return { first: picked.first || null, where };
+}
 
 /** 單點可用量：available 是各層的最小值；沒有任何記錄時全是 null。 */
 export interface AvailableAmount { available: number | null; onHand: number | null; allocated: number | null; unit?: string | null }

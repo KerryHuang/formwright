@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { QTableColumn } from 'quasar';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { useAvailabilityReport } from 'src/application/dynamic/queries/availability-queries';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import type { AvailabilityRow } from 'src/domain/dynamic/availability';
+import { availabilityQuery, type AvailabilityRow } from 'src/domain/dynamic/availability';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 
@@ -13,7 +13,14 @@ import { isForbidden, type ApiError } from 'src/services/api/http';
 const route = useRoute();
 const { t, locale } = useI18n();
 const moduleKey = computed(() => String(route.params.moduleKey));
-const report = useAvailabilityReport(moduleKey);
+/** 篩選（審查 S2，§9.7）：品項與品項主檔上的分類等；條件送伺服器，合計也由伺服器算。 */
+const picked = ref<Record<string, string | null>>({});
+const report = useAvailabilityReport(moduleKey, computed(() => availabilityQuery(picked.value)));
+const filters = computed(() => report.data.value?.filters ?? []);
+const totals = computed(() => report.data.value?.totals ?? null);
+const optionsOf = (f: { options: { value: string; title?: string | null }[] }) =>
+  f.options.map((o) => ({ label: o.title ?? t('ledger.availabilityNoAccess'), value: o.value }));
+function pick(key: string, value: string | null) { picked.value = { ...picked.value, [key]: value }; }
 const forbidden = computed(() => isForbidden(report.error.value));
 
 const num = (n: number, row: AvailabilityRow) => `${n.toLocaleString(locale.value)}${row.unit ? ` ${row.unit}` : ''}`;
@@ -41,6 +48,14 @@ const rowKey = (r: AvailabilityRow) => r.dims.map((d) => d?.id ?? '').join('-');
         </div>
       </div>
       <div class="text-caption text-muted q-mb-md">{{ t('ledger.availabilityHint') }}</div>
+      <div v-if="filters.length" class="row q-col-gutter-sm q-mb-md" data-testid="availability-filters">
+        <div v-for="f in filters" :key="f.key" class="col-12 col-sm-6 col-md-3">
+          <q-select
+            dense outlined clearable emit-value map-options :label="resolveI18n(f.label, locale)" :options="optionsOf(f)"
+            :model-value="picked[f.key] ?? null" :data-testid="`availability-filter-${f.key}`" @update:model-value="(v) => pick(f.key, v)"
+          />
+        </div>
+      </div>
       <div v-if="report.isError.value" class="text-negative" data-testid="availability-error">
         {{ (report.error.value as ApiError | null)?.message ?? t('dynamic.loadFailed') }}
       </div>
@@ -65,6 +80,13 @@ const rowKey = (r: AvailabilityRow) => r.dims.map((d) => d?.id ?? '').join('-');
           </div>
         </template>
       </q-table>
+      <div v-if="totals && !report.isError.value" class="row items-center q-mt-sm text-body2" style="gap: 4px 16px; flex-wrap: wrap" data-testid="availability-totals">
+        <span class="text-weight-medium">{{ t('ledger.availabilityTotal') }}</span>
+        <span>{{ t('ledger.onHand') }} {{ totals.onHand.toLocaleString(locale) }}</span>
+        <span>{{ t('ledger.excluded') }} {{ totals.excluded.toLocaleString(locale) }}</span>
+        <span>{{ t('ledger.allocated') }} {{ totals.allocated.toLocaleString(locale) }}</span>
+        <span>{{ t('ledger.availableCol') }} {{ totals.available.toLocaleString(locale) }}</span>
+      </div>
     </template>
   </q-page>
 </template>

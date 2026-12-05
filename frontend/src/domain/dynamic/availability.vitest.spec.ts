@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hintDims, type AvailabilityHint } from './availability';
+import { availabilityQuery, hintDims, type AvailabilityHint } from './availability';
 
 const hint: AvailabilityHint = { allocationModuleKey: 'hold', dims: [{ side: 'line', fieldKey: 'f_1' }, { side: 'header', fieldKey: 'f_9' }] };
 
@@ -15,5 +15,12 @@ describe('hintDims', () => {
     expect(hintDims(hint, { f_1: null }, { f_9: 7 })).toBeNull();
     expect(hintDims(hint, { f_1: '' }, { f_9: 7 })).toBeNull();
     expect(hintDims(hint, {}, { f_9: 7 })).toBeNull();
+  });
+});
+
+describe('availabilityQuery（審查 S2）', () => {
+  it('first 另放、其餘進 where，沒選的不帶', () => {
+    expect(availabilityQuery({ first: '12', '34': 'opt_5', '56': null })).toEqual({ first: '12', where: { '34': 'opt_5' } });
+    expect(availabilityQuery({})).toEqual({ first: null, where: {} });
   });
 });

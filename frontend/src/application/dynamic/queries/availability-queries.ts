@@ -1,13 +1,14 @@
-import { useQuery, useQueryClient } from '@tanstack/vue-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue';
-import type { AvailableAmount } from 'src/domain/dynamic/availability';
+import type { AvailabilityQuery, AvailableAmount } from 'src/domain/dynamic/availability';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 
 /** 可用量報表（s2g4 D-48）；每次開頁重讀，佔用隨單據隨時在變。 */
-export function useAvailabilityReport(allocationKey: MaybeRefOrGetter<string>) {
+export function useAvailabilityReport(allocationKey: MaybeRefOrGetter<string>, query: MaybeRefOrGetter<AvailabilityQuery> = {}) {
   return useQuery({
-    queryKey: computed(() => ['availability', toValue(allocationKey)]),
-    queryFn: () => dynamicApi.getAvailability(toValue(allocationKey)),
+    queryKey: computed(() => ['availability', toValue(allocationKey), toValue(query)]),
+    queryFn: () => dynamicApi.getAvailability(toValue(allocationKey), toValue(query)),
+    placeholderData: keepPreviousData,
     retry: false,
   });
 }

@@ -232,5 +232,11 @@
     "en-US": "The balance or allocation definition is broken (a referenced field was deleted, deactivated or is no longer indexed), so availability cannot be calculated; fix it in the ledger settings",
     "th": "การกำหนดยอดคงเหลือหรือการจัดสรรใช้ไม่ได้แล้ว (ฟิลด์ที่อ้างอิงถูกลบ ปิดใช้งาน หรือไม่มีดัชนีแล้ว) จึงคำนวณยอดที่ใช้ได้ไม่ได้ โปรดแก้ไขในการตั้งค่าบัญชีแยกประเภท",
     "vi": "Định nghĩa số dư hoặc phân bổ không còn hợp lệ (trường được tham chiếu đã bị xóa, ngừng dùng hoặc không còn chỉ mục) nên không thể tính khả dụng; hãy sửa trong cài đặt sổ"
+  },
+  "AvailabilityFilterInvalid": {
+    "zh-TW": "篩選欄位要是第一個維度主檔上看得到的可篩選下拉或參照欄位",
+    "en-US": "The filter field must be a visible, filterable dropdown or reference field on the first dimension's master",
+    "th": "ฟิลด์ตัวกรองต้องเป็นฟิลด์ดรอปดาวน์หรือฟิลด์อ้างอิงที่กรองได้และมองเห็นได้ในข้อมูลหลักของมิติแรก",
+    "vi": "Trường lọc phải là trường danh sách hoặc tham chiếu có thể lọc và nhìn thấy trên dữ liệu chính của chiều thứ nhất"
   }
 }

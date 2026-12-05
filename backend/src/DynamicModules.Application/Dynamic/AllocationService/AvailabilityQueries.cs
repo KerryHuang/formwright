@@ -9,8 +9,11 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.AllocationService;
 
-/// <summary>可用量報表（s2g4 C-06，設計 §15.3 D-48）：佔用帳模組依全部維度列出現量、已佔用、可用；first 只看單一第一維度（例：單一主檔記錄）。</summary>
-public record GetAvailabilityRequest(string AllocationModuleKey, long? First) : IRequest<ServiceResult>;
+/// <summary>
+/// 可用量報表（s2g4 C-06，設計 §15.3 D-48）：佔用帳模組依全部維度列出現量、已佔用、可用；first 只看單一第一維度（例：單一主檔記錄）。
+/// Where（審查 S2，§9.7）：第一維度主檔上可篩選的下拉或參照欄位 Id → 值（下拉是 opt_&lt;id&gt;，參照是記錄 Id），全部符合才列出。
+/// </summary>
+public record GetAvailabilityRequest(string AllocationModuleKey, long? First, IReadOnlyDictionary<long, string>? Where = null) : IRequest<ServiceResult>;
 
 /// <summary>單點可用量（明細列的提示）：dims 依餘額維度順序，空白＝不限。</summary>
 public record GetAvailableRequest(string AllocationModuleKey, IReadOnlyList<long?> Dims) : IRequest<ServiceResult>;
@@ -21,7 +24,16 @@ public record GetAvailabilityHintsRequest(string LineModuleKey) : IRequest<Servi
 /// <summary>Title 是 null：呼叫者看不到那筆記錄（沒有讀取權或不在資料範圍），只給 Id（審查 R1）。</summary>
 public sealed record AvailabilityDim(long Id, string? Title);
 public sealed record AvailabilityRowResponse(IReadOnlyList<AvailabilityDim?> Dims, decimal OnHand, decimal Excluded, decimal Allocated, decimal Available, string? Unit);
-public sealed record AvailabilityResponse(string AllocationModuleKey, I18nText Name, IReadOnlyList<I18nText> DimLabels, IReadOnlyList<AvailabilityRowResponse> Rows);
+/// <summary>篩選項目（審查 S2）：Key 是 first（第一維度）或第一維度主檔上的欄位 Id；選項來自目前全部資料列，Title null＝看不到。</summary>
+public sealed record AvailabilityFilterOption(string Value, string? Title);
+public sealed record AvailabilityFilter(string Key, I18nText Label, IReadOnlyList<AvailabilityFilterOption> Options);
+/// <summary>合計（審查 S2）：列出的列加總；可用＝現量－已佔用（等於全部列共同的上層可用量）。</summary>
+public sealed record AvailabilityTotals(decimal OnHand, decimal Excluded, decimal Allocated, decimal Available);
+public sealed record AvailabilityResponse(string AllocationModuleKey, I18nText Name, IReadOnlyList<I18nText> DimLabels, IReadOnlyList<AvailabilityRowResponse> Rows)
+{
+    public IReadOnlyList<AvailabilityFilter> Filters { get; init; } = [];
+    public AvailabilityTotals? Totals { get; init; }
+}
 public sealed record AvailableResponse(decimal? Available, decimal? OnHand, decimal? Allocated, string? Unit);
 public sealed record AvailabilityHintDim(string Side, string FieldKey);
 public sealed record AvailabilityHint(string AllocationModuleKey, IReadOnlyList<AvailabilityHintDim> Dims);
@@ -52,19 +64,21 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
     }
 
     /// <summary>呼叫者看得到這筆記錄：模組可讀、記錄在資料範圍內；讀不到權限當看不到。</summary>
-    public async Task<bool> CanSeeAsync(Record record, CancellationToken ct)
+    public async Task<bool> CanSeeAsync(Record record, CancellationToken ct) =>
+        await ReadPermissionsAsync(record.ModuleId, ct) is { } p && !record.DeleteFlag && p.InScope(record.OwnerUserId);
+
+    /// <summary>呼叫者對模組的讀取權限；不能讀回 null。</summary>
+    public async Task<EffectivePermissions?> ReadPermissionsAsync(long moduleId, CancellationToken ct)
     {
-        if (!_byModule.TryGetValue(record.ModuleId, out var p))
-        {
-            var module = await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct);
-            var access = module is null ? null : await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
-            _byModule[record.ModuleId] = p = access is { Denied: null } ? access.Permissions : null;
-        }
-        return p is not null && !record.DeleteFlag && p.InScope(record.OwnerUserId);
+        if (_byModule.TryGetValue(moduleId, out var p)) return p;
+        var module = await modules.GetByIdAsync(moduleId, includeChildren: true, ct);
+        var access = module is null ? null : await guard.AuthorizeAsync(module, PermissionAction.Read, ct);
+        return _byModule[moduleId] = access is { Denied: null } ? access.Permissions : null;
     }
 }
 
-public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalculator calculator, IRecordRepository records)
+public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalculator calculator, IRecordRepository records,
+    IModuleRepository modules, Common.RequestLocale requestLocale)
     : IRequestHandler<GetAvailabilityRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetAvailabilityRequest request, CancellationToken ct)
@@ -72,9 +86,48 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         var (setup, failure) = await access.LoadAsync(request.AllocationModuleKey, ct);
         if (failure is not null) return failure;
         List<AvailabilityRow> rows;
-        try { rows = await calculator.ListAsync(setup!, request.First?.ToString(CultureInfo.InvariantCulture), ct); }
+        try { rows = await calculator.ListAsync(setup!, null, ct); }
         catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
         var titles = new Dictionary<long, (string? Title, string? Unit)>();
+
+        // 篩選（審查 S2）：選項取自全部資料列；第一維度主檔上看得到的可篩選下拉與參照欄位
+        var firstIds = rows.Select(r => long.Parse(r.Keys[0]!, CultureInfo.InvariantCulture)).Distinct().ToList();
+        var filters = new List<AvailabilityFilter>();
+        var firstOptions = new List<AvailabilityFilterOption>();
+        foreach (var id in firstIds) firstOptions.Add(new(id.ToString(CultureInfo.InvariantCulture), (await TitleAsync(setup!, id, titles, ct)).Title));
+        filters.Add(new AvailabilityFilter("first", setup!.BalanceDims[0].LabelI18n, firstOptions.OrderBy(o => o.Title ?? "", StringComparer.Ordinal).ToList()));
+        var values = new Dictionary<long, Dictionary<string, System.Text.Json.JsonElement?>>();
+        var groupFields = new List<Field>();
+        if (setup.BalanceDims[0].Config.RefTarget?.Key is { } mainKey && await modules.GetByKeyAsync(mainKey, includeChildren: true, ct) is { } main
+            && await access.ReadPermissionsAsync(main.Id, ct) is { } mainPermissions)
+        {
+            groupFields = main.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && f.Config.IsFilterable && mainPermissions.CanSee(f)
+                && (f.Type == FieldType.Enum || f is { Type: FieldType.Reference, Config.RefTarget.Kind: ReferenceTarget.ModuleKind } && f.Config.Relation is null or ReferenceRelation.Lookup)).ToList();
+            foreach (var id in firstIds)
+                if (await records.GetAsync(id, ct) is { } r && await access.CanSeeAsync(r, ct)) values[id] = RecordService.RecordValueProcessor.Parse(r.ValuesJson);
+            foreach (var f in groupFields)
+            {
+                var options = new Dictionary<string, string?>();
+                foreach (var v in values.Values.Select(x => ValueText(x.GetValueOrDefault(f.Key))).OfType<string>().Distinct())
+                    options[v] = f.Type == FieldType.Enum
+                        ? f.Options.FirstOrDefault(o => $"opt_{o.Id}" == v)?.LabelI18n.Resolve(requestLocale.Current)
+                        : await records.GetAsync(long.Parse(v, CultureInfo.InvariantCulture), ct) is { } target && await access.CanSeeAsync(target, ct) ? target.Title : null;
+                filters.Add(new AvailabilityFilter(f.Id.ToString(CultureInfo.InvariantCulture), f.LabelI18n,
+                    options.Select(o => new AvailabilityFilterOption(o.Key, o.Value)).OrderBy(o => o.Title ?? "", StringComparer.Ordinal).ToList()));
+            }
+        }
+        foreach (var fieldId in request.Where?.Keys ?? [])
+            if (groupFields.All(f => f.Id != fieldId)) return ServiceResult.Invalid("where", MessageRef.Of(MessageText.AvailabilityFilterInvalid));
+        bool Keep(AvailabilityRow r)
+        {
+            var id = long.Parse(r.Keys[0]!, CultureInfo.InvariantCulture);
+            if (request.First is { } first && id != first) return false;
+            foreach (var (fieldId, wanted) in request.Where ?? new Dictionary<long, string>())
+                if (!values.TryGetValue(id, out var v) || ValueText(v.GetValueOrDefault(groupFields.First(f => f.Id == fieldId).Key)) != wanted) return false;
+            return true;
+        }
+        rows = rows.Where(Keep).ToList();
+
         var result = new List<AvailabilityRowResponse>();
         foreach (var r in rows)
         {
@@ -86,8 +139,18 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         }
         result = result.OrderBy(r => r.Dims[0]?.Title ?? "", StringComparer.Ordinal).ThenBy(r => r.Dims[0]?.Id)
             .ThenBy(r => r.Dims.Count > 1 ? r.Dims[1]?.Title ?? "" : "", StringComparer.Ordinal).ToList();
-        return ServiceResult.Success(new AvailabilityResponse(setup!.Allocation.Key, setup.Allocation.NameI18n, setup.BalanceDims.Select(f => f.LabelI18n).ToList(), result));
+        var totals = new AvailabilityTotals(rows.Sum(r => r.OnHand), rows.Sum(r => r.Excluded), rows.Sum(r => r.Allocated), rows.Sum(r => r.OnHand) - rows.Sum(r => r.Allocated));
+        return ServiceResult.Success(new AvailabilityResponse(setup.Allocation.Key, setup.Allocation.NameI18n, setup.BalanceDims.Select(f => f.LabelI18n).ToList(), result)
+            { Filters = filters, Totals = totals });
     }
+
+    /// <summary>篩選比對用的值文字：下拉是 opt_&lt;id&gt; 字串，參照是記錄 Id。</summary>
+    private static string? ValueText(System.Text.Json.JsonElement? v) => v switch
+    {
+        { ValueKind: System.Text.Json.JsonValueKind.String } s => s.GetString(),
+        { ValueKind: System.Text.Json.JsonValueKind.Number } n => n.GetRawText(),
+        _ => null,
+    };
 
     /// <summary>標題與單位：看不到的記錄不給標題（審查 R1）；單位記錄同樣要看得到。</summary>
     private async Task<(string? Title, string? Unit)> TitleAsync(AllocationSetup s, long id, Dictionary<long, (string?, string?)> cache, CancellationToken ct)

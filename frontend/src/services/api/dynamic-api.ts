@@ -8,7 +8,7 @@ import type {
 import type {
   CatalogModule, DrillResult, ModuleCatalog, ReportDatasetItem, ReportDateRange, ReportDefinition, ReportDetail, ReportItem, ReportResult, ReportRunFilter, ReportShareTarget,
 } from 'src/domain/dynamic/report-types';
-import type { AvailabilityHint, AvailabilityReport, AvailableAmount } from 'src/domain/dynamic/availability';
+import type { AvailabilityHint, AvailabilityQuery, AvailabilityReport, AvailableAmount } from 'src/domain/dynamic/availability';
 import type { MeTheme, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
 import type { Department, DepartmentInput } from 'src/domain/dynamic/organization';
 import type { CheckDefinition, LedgerBody, LedgerConfig, LedgerPoliciesBody, ModuleCheck, ModuleEvent, RecordEffects, RecordLedger } from 'src/domain/dynamic/events-ledger';
@@ -503,7 +503,12 @@ export const dynamicApi = {
   putLedger: (moduleKey: string, body: LedgerBody) => http.put<LedgerConfig>(`/modules/${moduleKey}/ledger`, body).then(data),
   deleteLedger: (moduleKey: string) => http.delete(`/modules/${moduleKey}/ledger`).then(data),
   putLedgerPolicies: (moduleKey: string, body: LedgerPoliciesBody) => http.put<LedgerConfig>(`/modules/${moduleKey}/ledger/policies`, body).then(data),
-  getAvailability: (allocationKey: string) => http.get<AvailabilityReport>(`/allocations/${allocationKey}/availability`).then(data),
+  getAvailability: (allocationKey: string, query: AvailabilityQuery = {}) => {
+    const params: Record<string, string> = {};
+    if (query.first) params.first = query.first;
+    for (const [k, v] of Object.entries(query.where ?? {})) params[`where[${k}]`] = v;
+    return http.get<AvailabilityReport>(`/allocations/${allocationKey}/availability`, { params }).then(data);
+  },
   getAvailable: (allocationKey: string, dims: (number | null)[]) =>
     http.get<AvailableAmount>(`/allocations/${allocationKey}/available`, { params: { dims: dims.map((d) => d ?? '').join(',') } }).then(data),
   getAvailabilityHints: (lineModuleKey: string) => http.get<AvailabilityHint[]>(`/modules/${lineModuleKey}/availability-hints`).then(data),
