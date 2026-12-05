@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using P = DynamicModules.WebAPITests.Dynamic.AppTestPackagesConversion;
@@ -55,5 +57,84 @@ public partial class IntegrationConversionTests
         var rowVersion = (await GetAsync(target)).GetProperty("rowVersion").GetString();
         (await _admin.DeleteAsync($"{Base}/records/{target}?rowVersion={rowVersion}")).IsSuccessStatusCode.Should().BeTrue();
         (await SetAsync(s.Id, pHead["memo"], "改了備註")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private const string PokeTarget = "tow-poke-a", PokeSource = "tow-poke-b";
+
+    /// <summary>
+    /// 審查 M1：擁有者多兩張觸發單。t-poke-a 新增時，事件把它參照的目標單 memo 改掉（下游不等於來源）；
+    /// t-poke-b 新增時，整合事件把它參照的來源單 memo 改掉（來源有下游時改一致欄位）。
+    /// </summary>
+    private static string PokePackage()
+    {
+        var p = JsonNode.Parse(P.OwnerPackage(formatVersion: 20, conversions: $"[ {SameConversion()} ]"))!;
+        static JsonNode Module(string code, string key, string field) => JsonNode.Parse($$"""
+            { "code": "{{code}}", "key": "{{key}}", "name": { "zh-TW": "{{code}}" }, "kind": "standalone", "titleField": "no",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "no", "type": "text", "label": { "zh-TW": "no" }, "config": {} }{{field}} ] } ] }
+            """)!;
+        p["modules"]!.AsArray().Add(Module("t-poke-a", PokeTarget,
+            """, { "code": "doc", "type": "reference", "label": { "zh-TW": "doc" }, "config": { "refTarget": { "kind": "module", "key": "t-doc" } } }"""));
+        p["modules"]!.AsArray().Add(Module("t-poke-b", PokeSource, ""));
+        p["events"] = JsonNode.Parse("""
+            [ { "code": "poke-target", "name": { "zh-TW": "改目標備註" }, "active": true, "source": "t-poke-a",
+                "trigger": { "on": "create" }, "when": null,
+                "effects": [ { "code": "m", "kind": "update", "target": "t-doc", "via": "t-poke-a.doc",
+                               "set": [ { "to": "t-doc.memo", "const": "事件改的" } ] } ] } ]
+            """);
+        var integration = p["integrations"]![0]!;
+        integration["fields"]!.AsArray().Add(JsonNode.Parse($$"""
+            { "module": "t-poke-b", "block": "main", "code": "src", "type": "reference", "label": { "zh-TW": "src" },
+              "config": { "refTarget": { "kind": "module", "app": "{{P.Partner}}", "key": "p-doc" } } }
+            """));
+        integration["events"] = JsonNode.Parse($$"""
+            [ { "code": "poke-source", "name": { "zh-TW": "改來源備註" }, "active": true, "source": "t-poke-b",
+                "trigger": { "on": "create" }, "when": null,
+                "effects": [ { "code": "m", "kind": "update", "target": "{{P.Partner}}/p-doc", "via": "t-poke-b.src",
+                               "set": [ { "to": "{{P.Partner}}/p-doc.memo", "const": "事件改的" } ] } ] } ]
+            """);
+        return p.ToJsonString();
+    }
+
+    [Fact]
+    public async Task HeaderSame_EventWritesTarget_Mismatch400_RolledBack()   // 審查 M1：事件改下游一致欄位
+    {
+        await SetupAsync(PokePackage());
+        Grant(PokeTarget);
+        var s = await NewSourceAsync();
+        var target = await ConvertOkAsync(s, 2);
+        var tHead = await FieldsByLabel(_admin, P.TDoc);
+        var poke = await FieldsByLabel(_admin, PokeTarget);
+
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{PokeTarget}/records", new
+        {
+            values = new Dictionary<string, object> { [poke["no"]] = "A-1", [poke["doc"]] = target }
+        });
+        var body = SalesRig.Text(await res.Content.ReadAsStringAsync());
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("必須和原單相同");
+        (await GetAsync(target)).GetProperty("values").GetProperty(tHead["memo"]).GetString().Should().Be("夥伴備註", "整筆回滾");
+        Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(r => r.ModuleId == db.Set<Module>().Single(m => m.Key == PokeTarget).Id)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task HeaderSame_EventWritesSource_Locked409_RolledBack()   // 審查 M1：事件改有下游的來源一致欄位
+    {
+        await SetupAsync(PokePackage());
+        Grant(PokeSource);
+        var s = await NewSourceAsync();
+        await ConvertOkAsync(s, 2);
+        var pHead = await FieldsByLabel(_admin, P.PDoc);
+        var poke = await FieldsByLabel(_admin, PokeSource);
+
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{PokeSource}/records", new
+        {
+            values = new Dictionary<string, object> { [poke["no"]] = "B-1", [poke["src"]] = s.Id }
+        });
+        var body = SalesRig.Text(await res.Content.ReadAsStringAsync());
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("已經有下游").And.Contain("HeaderSameLocked");
+        (await GetAsync(s.Id)).GetProperty("values").GetProperty(pHead["memo"]).GetString().Should().Be("夥伴備註", "整筆回滾");
+        Db(db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Count(r => r.ModuleId == db.Set<Module>().Single(m => m.Key == PokeSource).Id)).Should().Be(0);
     }
 }

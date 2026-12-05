@@ -11,22 +11,28 @@ using DynamicModules.Domain.Repositories.Dynamic;
 namespace DynamicModules.Application.Dynamic.ConversionService;
 
 /// <summary>
-/// 轉換的表頭一致欄位（s2g2 C-18，header.same，Order 7，事件之前）：只看使用者這次的寫入。
+/// 轉換的表頭一致欄位（s2g2 C-18，header.same，Order 7，事件之前）：只看使用者這次的寫入；事件與系統回寫之後由
+/// <see cref="HeaderSameBackstopStage"/> 以完整日誌補驗（審查 M1）。
 /// - 目標表頭或目標明細有寫入：目標表頭（非取消類）的上游表頭（表頭追溯欄位指到的、明細追溯列所屬的）逐一比對，
 ///   一致欄位不等於上游對應的複製來源欄位 → 400 HeaderSameMismatch（含手選追溯列與事後改表頭）。
 /// - 來源表頭的複製來源欄位（對應到一致欄位的）改了，而它有未取消的目標表頭 → 409 HeaderSameLocked。
 /// 判斷不看操作者權限；下游清單依權限過濾（<see cref="TraceMessages"/>）。沒有宣告 same 的轉換時不做任何查詢。
 /// </summary>
-public sealed class HeaderSameStage(
+public class HeaderSameStage(
     IWriteJournal journal, IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IUnitOfWork uow,
     TraceMessages messages)
     : IWriteStage
 {
-    public int Order => 7;
+    public virtual int Order => 7;
+
+    protected IWriteJournal Journal => journal;
+
+    /// <summary>這一輪要驗的日誌項目（已合併）；空的就不驗。</summary>
+    protected virtual IReadOnlyList<JournalEntry> Entries() => JournalView.Merge(journal.Entries.Where(e => e.Seq <= journal.InputSeqEnd));
 
     public async Task<ServiceResult?> RunAsync(CancellationToken ct)
     {
-        var merged = JournalView.Merge(journal.Entries.Where(e => e.Seq <= journal.InputSeqEnd));
+        var merged = Entries();
         if (merged.Count == 0) return null;
         var declared = (await conversions.ListAsync(ct)).Where(c => c.Definition.Header.Same is { Count: > 0 }).OrderBy(c => c.Key, StringComparer.Ordinal).ToList();
         if (declared.Count == 0) return null;
@@ -142,4 +148,19 @@ public sealed class HeaderSameStage(
         if (x.ValueKind == JsonValueKind.Number && y.ValueKind == JsonValueKind.Number) return x.GetDecimal() == y.GetDecimal();
         return x.GetRawText() == y.GetRawText();
     }
+}
+
+/// <summary>
+/// 表頭一致欄位的補驗（審查 M1，Order 9，事件之後）：事件、整合事件與系統回寫直接呼叫更新，不經 Order 7 的入口檢查；
+/// 有使用者輸入以外的寫入時，以完整日誌（使用者輸入＋其後的回寫，逐筆合併成寫入前→寫入後）再驗一次，規則與錯誤碼相同。
+/// </summary>
+public sealed class HeaderSameBackstopStage(
+    IWriteJournal journal, IConversionRepository conversions, IModuleRepository modules, IRecordRepository records, IUnitOfWork uow,
+    TraceMessages messages)
+    : HeaderSameStage(journal, conversions, modules, records, uow, messages)
+{
+    public override int Order => 9;
+
+    protected override IReadOnlyList<JournalEntry> Entries() =>
+        Journal.Entries.Any(e => e.Seq > Journal.InputSeqEnd) ? JournalView.Merge(Journal.Entries) : [];
 }
