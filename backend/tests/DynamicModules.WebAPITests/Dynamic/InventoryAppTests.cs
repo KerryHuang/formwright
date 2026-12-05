@@ -34,7 +34,7 @@ public class InventoryAppTests : IDisposable
 
         // 只開庫存：關閉後品項主檔沒有其他使用者，跟著唯讀
         var rig = await OpenAsync(_admin, purchase: false);
-        rig.App.GetProperty("modules").GetArrayLength().Should().Be(8, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）");
+        rig.App.GetProperty("modules").GetArrayLength().Should().Be(12, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）；銷退、採退（s2g2）");
         rig.App.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("inv-"));
         var item = await rig.ItemAsync("螺絲 M3");
 
@@ -350,9 +350,16 @@ public class InventoryAppTests : IDisposable
         var res = await _admin.GetAsync($"{Apps}/inventory/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(19, "格式 19：s2g1 單位換算共用核心");
-        exported.GetProperty("events").GetArrayLength().Should().Be(7);
-        exported.GetProperty("checks").GetArrayLength().Should().Be(1);
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(20, "格式 20：s2g2 退回（header.same）");
+        exported.GetProperty("events").GetArrayLength().Should().Be(11, "s2g2 加銷退、採退的過帳與取消沖銷");
+        exported.GetProperty("checks").GetArrayLength().Should().Be(3, "s2g2 加兩條退回量不超過原單");
+        // s2g2：兩條包內退回轉換的 header.same、退回明細可手選追溯（linePick）都能匯出並重新匯入
+        exported.GetProperty("conversions").EnumerateArray().Select(c => (c.GetProperty("code").GetString(), string.Join(",", c.GetProperty("header").GetProperty("same").EnumerateArray().Select(x => x.GetString()))))
+            .Should().BeEquivalentTo([("inv-shipment-to-sreturn", "sreturn.customer"), ("inv-receipt-to-preturn", "preturn.supplier")]);
+        var sourceLine = exported.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == "sreturn-line")
+            .GetProperty("blocks")[0].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("code").GetString() == "sourceLine").GetProperty("config");
+        sourceLine.GetProperty("linePick").GetProperty("headerGuard").GetProperty("field").GetString().Should().Be("shipment.status");
+        (sourceLine.TryGetProperty("readOnly", out var ro) && ro.GetBoolean()).Should().BeFalse("可手選的追溯不是唯讀");
         exported.GetProperty("ledgers").GetArrayLength().Should().Be(1);
         var integrations = exported.GetProperty("integrations").EnumerateArray().ToDictionary(i => i.GetProperty("code").GetString()!);
         integrations.Keys.Should().BeEquivalentTo(["fromPurchase", "fromSales"]);

@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -604,6 +604,33 @@
                     "unit"
                   ],
                   "field": "item/unit.decimals"
+                }
+              }
+            },
+            {
+              "code": "receivedQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "已進貨量",
+                "en-US": "Received qty",
+                "th": "ปริมาณที่รับแล้ว",
+                "vi": "Số lượng đã nhận"
+              },
+              "config": {
+                "scale": 3,
+                "readOnly": true,
+                "showInList": true,
+                "traceTotal": {
+                  "manual": "baseline",
+                  "max": {
+                    "field": "qty"
+                  },
+                  "accepts": [
+                    {
+                      "app": "inventory",
+                      "integration": "fromPurchase"
+                    }
+                  ]
                 }
               }
             },

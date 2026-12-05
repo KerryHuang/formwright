@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 19,
+  "formatVersion": 20,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "3.0.0",
+    "version": "3.1.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -1306,6 +1306,1243 @@
       ]
     },
     {
+      "code": "sreturn",
+      "key": "inv-sreturn",
+      "name": {
+        "zh-TW": "銷貨退回單",
+        "en-US": "Sales returns",
+        "th": "ใบรับคืนสินค้าจากลูกค้า",
+        "vi": "Phiếu nhập hàng bán bị trả lại"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "銷退單號",
+                "en-US": "Sales return no.",
+                "th": "เลขที่ใบรับคืน",
+                "vi": "Số phiếu trả hàng bán"
+              },
+              "config": {
+                "format": "SR-{yyyyMM}-{0000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "customer",
+              "type": "reference",
+              "label": {
+                "zh-TW": "客戶",
+                "en-US": "Customer",
+                "th": "ลูกค้า",
+                "vi": "Khách hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "refGuard": {
+                  "field": "partner/partner.role",
+                  "in": [
+                    "customer",
+                    "both"
+                  ]
+                },
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "warehouse",
+              "type": "reference",
+              "label": {
+                "zh-TW": "入庫倉",
+                "en-US": "Warehouse",
+                "th": "คลังที่รับเข้า",
+                "vi": "Kho nhập"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "warehouse"
+                },
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "returnDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "退貨日期",
+                "en-US": "Return date",
+                "th": "วันที่คืนสินค้า",
+                "vi": "Ngày trả hàng"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true,
+                "defaultToday": true
+              }
+            },
+            {
+              "code": "fromShipment",
+              "type": "reference",
+              "label": {
+                "zh-TW": "原出貨單",
+                "en-US": "Original shipment",
+                "th": "ใบส่งสินค้าต้นทาง",
+                "vi": "Phiếu xuất gốc"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "shipment"
+                }
+              }
+            },
+            {
+              "code": "reason",
+              "type": "enum",
+              "label": {
+                "zh-TW": "退貨原因",
+                "en-US": "Return reason",
+                "th": "เหตุผลการคืน",
+                "vi": "Lý do trả hàng"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "quality",
+                  "label": {
+                    "zh-TW": "品質不良",
+                    "en-US": "Quality issue",
+                    "th": "คุณภาพไม่ดี",
+                    "vi": "Lỗi chất lượng"
+                  }
+                },
+                {
+                  "code": "wrong",
+                  "label": {
+                    "zh-TW": "送錯貨",
+                    "en-US": "Wrong goods",
+                    "th": "ส่งสินค้าผิด",
+                    "vi": "Giao nhầm hàng"
+                  }
+                },
+                {
+                  "code": "cancel",
+                  "label": {
+                    "zh-TW": "對方取消",
+                    "en-US": "Cancelled by partner",
+                    "th": "คู่ค้ายกเลิก",
+                    "vi": "Đối tác hủy"
+                  }
+                },
+                {
+                  "code": "other",
+                  "label": {
+                    "zh-TW": "其他",
+                    "en-US": "Other",
+                    "th": "อื่น ๆ",
+                    "vi": "Khác"
+                  }
+                }
+              ]
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_draft",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "draft",
+                  "label": {
+                    "zh-TW": "草稿",
+                    "en-US": "Draft",
+                    "th": "ฉบับร่าง",
+                    "vi": "Bản nháp"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "posted",
+                  "label": {
+                    "zh-TW": "已過帳",
+                    "en-US": "Posted",
+                    "th": "ลงบัญชีแล้ว",
+                    "vi": "Đã ghi sổ"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "cancelled",
+                  "label": {
+                    "zh-TW": "已取消",
+                    "en-US": "Cancelled",
+                    "th": "ยกเลิกแล้ว",
+                    "vi": "Đã hủy"
+                  },
+                  "color": "red"
+                }
+              ]
+            },
+            {
+              "code": "subtotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "合計（未稅）",
+                "en-US": "Total (before tax)",
+                "th": "ยอดรวม (ก่อนภาษี)",
+                "vi": "Tổng cộng (chưa thuế)"
+              },
+              "config": {
+                "showInList": true,
+                "rollup": {
+                  "sourceField": "sreturn-line.sreturn",
+                  "function": "sum",
+                  "aggregateField": "sreturn-line.amount"
+                }
+              }
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remark",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "icon": "assignment_return",
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "permissions": [
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ]
+    },
+    {
+      "code": "sreturn-line",
+      "key": "inv-sreturn-line",
+      "name": {
+        "zh-TW": "銷貨退回明細",
+        "en-US": "Sales return lines",
+        "th": "รายการรับคืนสินค้า",
+        "vi": "Chi tiết trả hàng bán"
+      },
+      "kind": "standalone",
+      "titleField": "itemName",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "sreturn",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷貨退回單",
+                "en-US": "Sales return",
+                "th": "ใบรับคืนสินค้าจากลูกค้า",
+                "vi": "Phiếu nhập hàng bán bị trả lại"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sreturn"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "sourceLine",
+              "type": "reference",
+              "label": {
+                "zh-TW": "原出貨明細",
+                "en-US": "Original shipment line",
+                "th": "รายการส่งสินค้าต้นทาง",
+                "vi": "Dòng xuất gốc"
+              },
+              "config": {
+                "relation": "lineTrace",
+                "required": true,
+                "showInList": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "shipment-line"
+                },
+                "linePick": {
+                  "headerGuard": {
+                    "field": "shipment.status",
+                    "in": [
+                      "shipped"
+                    ]
+                  },
+                  "where": {
+                    "via": "shipment-line.item",
+                    "field": "item/item.itemType",
+                    "in": [
+                      "goods"
+                    ]
+                  },
+                  "pickerFields": [
+                    "seq",
+                    "item",
+                    "itemName",
+                    "unit",
+                    "qty",
+                    "price"
+                  ]
+                },
+                "derive": [
+                  {
+                    "from": "shipment-line.item",
+                    "to": "sreturn-line.item"
+                  },
+                  {
+                    "from": "shipment-line.itemName",
+                    "to": "sreturn-line.itemName"
+                  },
+                  {
+                    "from": "shipment-line.unit",
+                    "to": "sreturn-line.unit"
+                  },
+                  {
+                    "from": "shipment-line.unitRatio",
+                    "to": "sreturn-line.unitRatio"
+                  },
+                  {
+                    "from": "shipment-line.price",
+                    "to": "sreturn-line.price"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "required": true,
+                "showInList": true,
+                "refGuard": {
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
+                  ]
+                },
+                "readOnly": true
+              }
+            },
+            {
+              "code": "itemName",
+              "type": "text",
+              "label": {
+                "zh-TW": "品名",
+                "en-US": "Item name",
+                "th": "ชื่อสินค้า",
+                "vi": "Tên mặt hàng"
+              },
+              "config": {
+                "showInList": true,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "required": true,
+                "showInList": true,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "unitRatio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量",
+                "en-US": "Quantity",
+                "th": "จำนวน",
+                "vi": "Số lượng"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true,
+                "scaleFrom": {
+                  "via": [
+                    "unit"
+                  ],
+                  "field": "item/unit.decimals"
+                }
+              }
+            },
+            {
+              "code": "stockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "庫存單位數量",
+                "en-US": "Quantity in stock unit",
+                "th": "จำนวนตามหน่วยสต็อก",
+                "vi": "Số lượng theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "ROUND({qty} * {unitRatio}, 3)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "scaleFrom": {
+                  "via": [
+                    "item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals",
+                  "reject": true
+                }
+              }
+            },
+            {
+              "code": "negQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "退回量（負數）",
+                "en-US": "Returned qty (negative)",
+                "th": "จำนวนคืน (ติดลบ)",
+                "vi": "Số lượng trả (âm)"
+              },
+              "config": {
+                "formula": "-{qty}",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false
+              }
+            },
+            {
+              "code": "price",
+              "type": "currency",
+              "label": {
+                "zh-TW": "單價",
+                "en-US": "Unit price",
+                "th": "ราคาต่อหน่วย",
+                "vi": "Đơn giá"
+              },
+              "config": {
+                "scale": 0,
+                "showInList": true,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "amount",
+              "type": "formula",
+              "label": {
+                "zh-TW": "金額",
+                "en-US": "Amount",
+                "th": "จำนวนเงิน",
+                "vi": "Thành tiền"
+              },
+              "config": {
+                "formula": "{qty} * {price}",
+                "resultType": "currency",
+                "scale": 0,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "preturn",
+      "key": "inv-preturn",
+      "name": {
+        "zh-TW": "採購退回單",
+        "en-US": "Purchase returns",
+        "th": "ใบส่งคืนสินค้าให้ผู้จำหน่าย",
+        "vi": "Phiếu trả hàng mua"
+      },
+      "kind": "standalone",
+      "titleField": "no",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "no",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "採退單號",
+                "en-US": "Purchase return no.",
+                "th": "เลขที่ใบส่งคืน",
+                "vi": "Số phiếu trả hàng mua"
+              },
+              "config": {
+                "format": "PR-{yyyyMM}-{0000}",
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "supplier",
+              "type": "reference",
+              "label": {
+                "zh-TW": "供應商",
+                "en-US": "Supplier",
+                "th": "ผู้จำหน่าย",
+                "vi": "Nhà cung cấp"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                },
+                "refGuard": {
+                  "field": "partner/partner.role",
+                  "in": [
+                    "supplier",
+                    "both"
+                  ]
+                },
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "warehouse",
+              "type": "reference",
+              "label": {
+                "zh-TW": "出庫倉",
+                "en-US": "Warehouse",
+                "th": "คลังที่จ่ายออก",
+                "vi": "Kho xuất"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "warehouse"
+                },
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "returnDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "退貨日期",
+                "en-US": "Return date",
+                "th": "วันที่คืนสินค้า",
+                "vi": "Ngày trả hàng"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true,
+                "defaultToday": true
+              }
+            },
+            {
+              "code": "fromReceipt",
+              "type": "reference",
+              "label": {
+                "zh-TW": "原進貨單",
+                "en-US": "Original receipt",
+                "th": "ใบรับสินค้าต้นทาง",
+                "vi": "Phiếu nhập gốc"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "receipt"
+                }
+              }
+            },
+            {
+              "code": "reason",
+              "type": "enum",
+              "label": {
+                "zh-TW": "退貨原因",
+                "en-US": "Return reason",
+                "th": "เหตุผลการคืน",
+                "vi": "Lý do trả hàng"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "quality",
+                  "label": {
+                    "zh-TW": "品質不良",
+                    "en-US": "Quality issue",
+                    "th": "คุณภาพไม่ดี",
+                    "vi": "Lỗi chất lượng"
+                  }
+                },
+                {
+                  "code": "wrong",
+                  "label": {
+                    "zh-TW": "送錯貨",
+                    "en-US": "Wrong goods",
+                    "th": "ส่งสินค้าผิด",
+                    "vi": "Giao nhầm hàng"
+                  }
+                },
+                {
+                  "code": "cancel",
+                  "label": {
+                    "zh-TW": "對方取消",
+                    "en-US": "Cancelled by partner",
+                    "th": "คู่ค้ายกเลิก",
+                    "vi": "Đối tác hủy"
+                  }
+                },
+                {
+                  "code": "other",
+                  "label": {
+                    "zh-TW": "其他",
+                    "en-US": "Other",
+                    "th": "อื่น ๆ",
+                    "vi": "Khác"
+                  }
+                }
+              ]
+            },
+            {
+              "code": "status",
+              "type": "enum",
+              "label": {
+                "zh-TW": "狀態",
+                "en-US": "Status",
+                "th": "สถานะ",
+                "vi": "Trạng thái"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": "opt_draft",
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "draft",
+                  "label": {
+                    "zh-TW": "草稿",
+                    "en-US": "Draft",
+                    "th": "ฉบับร่าง",
+                    "vi": "Bản nháp"
+                  },
+                  "color": "grey"
+                },
+                {
+                  "code": "posted",
+                  "label": {
+                    "zh-TW": "已過帳",
+                    "en-US": "Posted",
+                    "th": "ลงบัญชีแล้ว",
+                    "vi": "Đã ghi sổ"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "cancelled",
+                  "label": {
+                    "zh-TW": "已取消",
+                    "en-US": "Cancelled",
+                    "th": "ยกเลิกแล้ว",
+                    "vi": "Đã hủy"
+                  },
+                  "color": "red"
+                }
+              ]
+            },
+            {
+              "code": "subtotal",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "合計（未稅）",
+                "en-US": "Total (before tax)",
+                "th": "ยอดรวม (ก่อนภาษี)",
+                "vi": "Tổng cộng (chưa thuế)"
+              },
+              "config": {
+                "showInList": true,
+                "rollup": {
+                  "sourceField": "preturn-line.preturn",
+                  "function": "sum",
+                  "aggregateField": "preturn-line.amount"
+                }
+              }
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remark",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "icon": "keyboard_return",
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "permissions": [
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        },
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ]
+    },
+    {
+      "code": "preturn-line",
+      "key": "inv-preturn-line",
+      "name": {
+        "zh-TW": "採購退回明細",
+        "en-US": "Purchase return lines",
+        "th": "รายการส่งคืนสินค้า",
+        "vi": "Chi tiết trả hàng mua"
+      },
+      "kind": "standalone",
+      "titleField": "itemName",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "preturn",
+              "type": "reference",
+              "label": {
+                "zh-TW": "採購退回單",
+                "en-US": "Purchase return",
+                "th": "ใบส่งคืนสินค้าให้ผู้จำหน่าย",
+                "vi": "Phiếu trả hàng mua"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "preturn"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "sourceLine",
+              "type": "reference",
+              "label": {
+                "zh-TW": "原進貨明細",
+                "en-US": "Original receipt line",
+                "th": "รายการรับสินค้าต้นทาง",
+                "vi": "Dòng nhập gốc"
+              },
+              "config": {
+                "relation": "lineTrace",
+                "required": true,
+                "showInList": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "receipt-line"
+                },
+                "linePick": {
+                  "headerGuard": {
+                    "field": "receipt.status",
+                    "in": [
+                      "posted"
+                    ]
+                  },
+                  "where": {
+                    "via": "receipt-line.item",
+                    "field": "item/item.itemType",
+                    "in": [
+                      "goods"
+                    ]
+                  },
+                  "pickerFields": [
+                    "seq",
+                    "item",
+                    "itemName",
+                    "unit",
+                    "qty",
+                    "price"
+                  ]
+                },
+                "derive": [
+                  {
+                    "from": "receipt-line.item",
+                    "to": "preturn-line.item"
+                  },
+                  {
+                    "from": "receipt-line.itemName",
+                    "to": "preturn-line.itemName"
+                  },
+                  {
+                    "from": "receipt-line.unit",
+                    "to": "preturn-line.unit"
+                  },
+                  {
+                    "from": "receipt-line.unitRatio",
+                    "to": "preturn-line.unitRatio"
+                  },
+                  {
+                    "from": "receipt-line.price",
+                    "to": "preturn-line.price"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "required": true,
+                "showInList": true,
+                "refGuard": {
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
+                  ]
+                },
+                "readOnly": true
+              }
+            },
+            {
+              "code": "itemName",
+              "type": "text",
+              "label": {
+                "zh-TW": "品名",
+                "en-US": "Item name",
+                "th": "ชื่อสินค้า",
+                "vi": "Tên mặt hàng"
+              },
+              "config": {
+                "showInList": true,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "unit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單位",
+                "en-US": "Unit",
+                "th": "หน่วย",
+                "vi": "Đơn vị"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "required": true,
+                "showInList": true,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "unitRatio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量",
+                "en-US": "Quantity",
+                "th": "จำนวน",
+                "vi": "Số lượng"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true,
+                "scaleFrom": {
+                  "via": [
+                    "unit"
+                  ],
+                  "field": "item/unit.decimals"
+                }
+              }
+            },
+            {
+              "code": "stockQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "庫存單位數量",
+                "en-US": "Quantity in stock unit",
+                "th": "จำนวนตามหน่วยสต็อก",
+                "vi": "Số lượng theo đơn vị tồn kho"
+              },
+              "config": {
+                "formula": "ROUND({qty} * {unitRatio}, 3)",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false,
+                "scaleFrom": {
+                  "via": [
+                    "item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals",
+                  "reject": true
+                }
+              }
+            },
+            {
+              "code": "negQty",
+              "type": "formula",
+              "label": {
+                "zh-TW": "退回量（負數）",
+                "en-US": "Returned qty (negative)",
+                "th": "จำนวนคืน (ติดลบ)",
+                "vi": "Số lượng trả (âm)"
+              },
+              "config": {
+                "formula": "-{qty}",
+                "resultType": "number",
+                "scale": 3,
+                "showInList": false
+              }
+            },
+            {
+              "code": "price",
+              "type": "currency",
+              "label": {
+                "zh-TW": "單價",
+                "en-US": "Unit price",
+                "th": "ราคาต่อหน่วย",
+                "vi": "Đơn giá"
+              },
+              "config": {
+                "scale": 0,
+                "showInList": true,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "amount",
+              "type": "formula",
+              "label": {
+                "zh-TW": "金額",
+                "en-US": "Amount",
+                "th": "จำนวนเงิน",
+                "vi": "Thành tiền"
+              },
+              "config": {
+                "formula": "{qty} * {price}",
+                "resultType": "currency",
+                "scale": 0,
+                "showInList": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
       "code": "adjust",
       "key": "inv-adjust",
       "name": {
@@ -2317,6 +3554,234 @@
           ]
         }
       ]
+    },
+    {
+      "module": "sreturn",
+      "statusField": "status",
+      "initial": "draft",
+      "states": [
+        {
+          "option": "draft"
+        },
+        {
+          "option": "posted",
+          "readOnly": true
+        },
+        {
+          "option": "cancelled",
+          "readOnly": true,
+          "cancelled": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "draft",
+          "to": "posted",
+          "groups": [
+            "keeper",
+            "manager"
+          ]
+        },
+        {
+          "from": "posted",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "draft",
+          "to": "cancelled",
+          "groups": [
+            "keeper",
+            "manager"
+          ]
+        }
+      ]
+    },
+    {
+      "module": "preturn",
+      "statusField": "status",
+      "initial": "draft",
+      "states": [
+        {
+          "option": "draft"
+        },
+        {
+          "option": "posted",
+          "readOnly": true
+        },
+        {
+          "option": "cancelled",
+          "readOnly": true,
+          "cancelled": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "draft",
+          "to": "posted",
+          "groups": [
+            "keeper",
+            "manager"
+          ]
+        },
+        {
+          "from": "posted",
+          "to": "cancelled",
+          "groups": [
+            "manager"
+          ]
+        },
+        {
+          "from": "draft",
+          "to": "cancelled",
+          "groups": [
+            "keeper",
+            "manager"
+          ]
+        }
+      ]
+    }
+  ],
+  "conversions": [
+    {
+      "code": "inv-shipment-to-sreturn",
+      "name": {
+        "zh-TW": "出貨單轉銷貨退回單",
+        "en-US": "Shipment to sales return",
+        "th": "แปลงใบส่งสินค้าเป็นใบรับคืน",
+        "vi": "Chuyển phiếu xuất thành phiếu trả hàng bán"
+      },
+      "active": true,
+      "source": "shipment",
+      "target": "sreturn",
+      "sourceStates": [
+        "shipped"
+      ],
+      "header": {
+        "sourceField": "sreturn.fromShipment",
+        "copy": [
+          {
+            "from": "shipment.customer",
+            "to": "sreturn.customer"
+          },
+          {
+            "from": "shipment.warehouse",
+            "to": "sreturn.warehouse"
+          }
+        ],
+        "same": [
+          "sreturn.customer"
+        ]
+      },
+      "lines": {
+        "sourceModule": "shipment-line",
+        "targetModule": "sreturn-line",
+        "sourceLineField": "sreturn-line.sourceLine",
+        "quantity": {
+          "from": "shipment-line.qty",
+          "to": "sreturn-line.qty"
+        },
+        "copy": [
+          {
+            "from": "shipment-line.item",
+            "to": "sreturn-line.item"
+          },
+          {
+            "from": "shipment-line.itemName",
+            "to": "sreturn-line.itemName"
+          },
+          {
+            "from": "shipment-line.unit",
+            "to": "sreturn-line.unit"
+          },
+          {
+            "from": "shipment-line.unitRatio",
+            "to": "sreturn-line.unitRatio"
+          },
+          {
+            "from": "shipment-line.price",
+            "to": "sreturn-line.price"
+          }
+        ],
+        "where": {
+          "via": "shipment-line.item",
+          "field": "item/item.itemType",
+          "in": [
+            "goods"
+          ]
+        }
+      }
+    },
+    {
+      "code": "inv-receipt-to-preturn",
+      "name": {
+        "zh-TW": "進貨單轉採購退回單",
+        "en-US": "Goods receipt to purchase return",
+        "th": "แปลงใบรับสินค้าเป็นใบส่งคืน",
+        "vi": "Chuyển phiếu nhập thành phiếu trả hàng mua"
+      },
+      "active": true,
+      "source": "receipt",
+      "target": "preturn",
+      "sourceStates": [
+        "posted"
+      ],
+      "header": {
+        "sourceField": "preturn.fromReceipt",
+        "copy": [
+          {
+            "from": "receipt.supplier",
+            "to": "preturn.supplier"
+          },
+          {
+            "from": "receipt.warehouse",
+            "to": "preturn.warehouse"
+          }
+        ],
+        "same": [
+          "preturn.supplier"
+        ]
+      },
+      "lines": {
+        "sourceModule": "receipt-line",
+        "targetModule": "preturn-line",
+        "sourceLineField": "preturn-line.sourceLine",
+        "quantity": {
+          "from": "receipt-line.qty",
+          "to": "preturn-line.qty"
+        },
+        "copy": [
+          {
+            "from": "receipt-line.item",
+            "to": "preturn-line.item"
+          },
+          {
+            "from": "receipt-line.itemName",
+            "to": "preturn-line.itemName"
+          },
+          {
+            "from": "receipt-line.unit",
+            "to": "preturn-line.unit"
+          },
+          {
+            "from": "receipt-line.unitRatio",
+            "to": "preturn-line.unitRatio"
+          },
+          {
+            "from": "receipt-line.price",
+            "to": "preturn-line.price"
+          }
+        ],
+        "where": {
+          "via": "receipt-line.item",
+          "field": "item/item.itemType",
+          "in": [
+            "goods"
+          ]
+        }
+      }
     }
   ],
   "integrations": [
@@ -2391,6 +3856,31 @@
               }
             ]
           }
+        },
+        {
+          "module": "preturn-line",
+          "block": "main",
+          "code": "poLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源採購明細",
+            "en-US": "Source PO line",
+            "th": "รายการใบสั่งซื้อต้นทาง",
+            "vi": "Dòng đơn mua nguồn"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "purchase",
+              "key": "po-line"
+            },
+            "derivedFrom": {
+              "trace": "preturn-line.sourceLine",
+              "field": "receipt-line.sourceLine"
+            }
+          }
         }
       ],
       "conversions": [
@@ -2453,7 +3943,42 @@
               "in": [
                 "goods"
               ]
-            }
+            },
+            "fulfills": "purchase/po-line.receivedQty"
+          }
+        }
+      ],
+      "traceTotals": [
+        {
+          "target": "purchase/po-line.receivedQty",
+          "module": "receipt-line",
+          "trace": "receipt-line.sourceLine",
+          "sum": "receipt-line.qty",
+          "states": [
+            "posted"
+          ],
+          "where": {
+            "via": "purchase/po-line.item",
+            "field": "item/item.itemType",
+            "in": [
+              "goods"
+            ]
+          }
+        },
+        {
+          "target": "purchase/po-line.receivedQty",
+          "module": "preturn-line",
+          "trace": "preturn-line.poLine",
+          "sum": "preturn-line.negQty",
+          "states": [
+            "posted"
+          ],
+          "where": {
+            "via": "purchase/po-line.item",
+            "field": "item/item.itemType",
+            "in": [
+              "goods"
+            ]
           }
         }
       ]
@@ -2529,6 +4054,31 @@
                 "to": "shipment-line.unitRatio"
               }
             ]
+          }
+        },
+        {
+          "module": "sreturn-line",
+          "block": "main",
+          "code": "orderLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "來源訂單明細",
+            "en-US": "Source order line",
+            "th": "รายการคำสั่งซื้อต้นทาง",
+            "vi": "Dòng đơn hàng nguồn"
+          },
+          "config": {
+            "readOnly": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            },
+            "derivedFrom": {
+              "trace": "sreturn-line.sourceLine",
+              "field": "shipment-line.sourceLine"
+            }
           }
         }
       ],
@@ -2621,6 +4171,22 @@
           "sum": "shipment-line.qty",
           "states": [
             "shipped"
+          ],
+          "where": {
+            "via": "sales/order-line.item",
+            "field": "item/item.itemType",
+            "in": [
+              "goods"
+            ]
+          }
+        },
+        {
+          "target": "sales/order-line.deliveredQty",
+          "module": "sreturn-line",
+          "trace": "sreturn-line.orderLine",
+          "sum": "sreturn-line.negQty",
+          "states": [
+            "posted"
           ],
           "where": {
             "via": "sales/order-line.item",
@@ -3084,6 +4650,234 @@
           "ofEffect": "post"
         }
       ]
+    },
+    {
+      "code": "inv-sreturn-post",
+      "name": {
+        "zh-TW": "銷退過帳",
+        "en-US": "Post sales return",
+        "th": "ลงบัญชีรับคืน",
+        "vi": "Ghi sổ trả hàng bán"
+      },
+      "active": true,
+      "source": "sreturn",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "move",
+          "each": "sreturn-line",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "field": "sreturn-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "sreturn.warehouse"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "sreturn-line.stockQty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "field": "sreturn-line.unit"
+              }
+            },
+            {
+              "to": "move.docQty",
+              "from": {
+                "side": "line",
+                "field": "sreturn-line.qty"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "field": "sreturn-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_sales-return"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "sreturn.no"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "inv-sreturn-cancel",
+      "name": {
+        "zh-TW": "取消銷退沖銷",
+        "en-US": "Reverse cancelled sales return",
+        "th": "กลับรายการเมื่อยกเลิกการรับคืน",
+        "vi": "Đảo bút toán khi hủy trả hàng bán"
+      },
+      "active": true,
+      "source": "sreturn",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "posted"
+        ],
+        "to": "cancelled"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "undo",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-sreturn-post",
+          "ofEffect": "post"
+        }
+      ]
+    },
+    {
+      "code": "inv-preturn-post",
+      "name": {
+        "zh-TW": "採退過帳",
+        "en-US": "Post purchase return",
+        "th": "ลงบัญชีส่งคืน",
+        "vi": "Ghi sổ trả hàng mua"
+      },
+      "active": true,
+      "source": "preturn",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "draft"
+        ],
+        "to": "posted"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "post",
+          "kind": "create",
+          "target": "move",
+          "each": "preturn-line",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "field": "preturn-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "preturn.warehouse"
+              }
+            },
+            {
+              "to": "move.qty",
+              "formula": {
+                "side": "line",
+                "expr": "-{preturn-line.stockQty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "field": "preturn-line.unit"
+              }
+            },
+            {
+              "to": "move.docQty",
+              "formula": {
+                "side": "line",
+                "expr": "-{preturn-line.qty}"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "field": "preturn-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_purchase-return"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "preturn.no"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "inv-preturn-cancel",
+      "name": {
+        "zh-TW": "取消採退沖銷",
+        "en-US": "Reverse cancelled purchase return",
+        "th": "กลับรายการเมื่อยกเลิกการส่งคืน",
+        "vi": "Đảo bút toán khi hủy trả hàng mua"
+      },
+      "active": true,
+      "source": "preturn",
+      "trigger": {
+        "on": "transition",
+        "from": [
+          "posted"
+        ],
+        "to": "cancelled"
+      },
+      "when": null,
+      "effects": [
+        {
+          "code": "undo",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-preturn-post",
+          "ofEffect": "post"
+        }
+      ]
     }
   ],
   "checks": [
@@ -3115,6 +4909,66 @@
         "en-US": "Not enough stock to issue",
         "th": "สต็อกไม่พอ ไม่สามารถจ่ายออกได้",
         "vi": "Không đủ tồn kho để xuất"
+      }
+    },
+    {
+      "code": "inv-sreturn-within-source",
+      "name": {
+        "zh-TW": "退回量不超過原單",
+        "en-US": "Returns within original quantity",
+        "th": "จำนวนคืนไม่เกินเอกสารต้นทาง",
+        "vi": "Số lượng trả không vượt chứng từ gốc"
+      },
+      "active": true,
+      "module": "sreturn-line",
+      "groupBy": [
+        "sreturn-line.sourceLine"
+      ],
+      "function": "sum",
+      "field": "sreturn-line.qty",
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "field": "shipment-line.qty",
+          "via": "sreturn-line.sourceLine"
+        }
+      },
+      "message": {
+        "zh-TW": "退回量 {value} 超過原單數量 {limit}",
+        "en-US": "Returned quantity {value} exceeds the original quantity {limit}",
+        "th": "จำนวนคืน {value} เกินจำนวนในเอกสารต้นทาง {limit}",
+        "vi": "Số lượng trả {value} vượt số lượng gốc {limit}"
+      }
+    },
+    {
+      "code": "inv-preturn-within-source",
+      "name": {
+        "zh-TW": "退回量不超過原單",
+        "en-US": "Returns within original quantity",
+        "th": "จำนวนคืนไม่เกินเอกสารต้นทาง",
+        "vi": "Số lượng trả không vượt chứng từ gốc"
+      },
+      "active": true,
+      "module": "preturn-line",
+      "groupBy": [
+        "preturn-line.sourceLine"
+      ],
+      "function": "sum",
+      "field": "preturn-line.qty",
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "field": "receipt-line.qty",
+          "via": "preturn-line.sourceLine"
+        }
+      },
+      "message": {
+        "zh-TW": "退回量 {value} 超過原單數量 {limit}",
+        "en-US": "Returned quantity {value} exceeds the original quantity {limit}",
+        "th": "จำนวนคืน {value} เกินจำนวนในเอกสารต้นทาง {limit}",
+        "vi": "Số lượng trả {value} vượt số lượng gốc {limit}"
       }
     }
   ],

@@ -23,15 +23,15 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(19, "取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）");
+        p.FormatVersion.Should().Be(20, "取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）");
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(8, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）");
+        p.Modules.Should().HaveCount(12, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）；銷退、採退各兩個模組（s2g2）");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((19, "2.0.0"));
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((19, "2.1.0"));
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
@@ -98,18 +98,20 @@ public class InventoryPackageTests
     {
         var p = Package.Value;
         p.Events.Select(e => e.Code).Should().BeEquivalentTo(
-            "inv-receipt-post", "inv-receipt-cancel", "inv-shipment-post", "inv-shipment-cancel", "inv-adjust-post", "inv-adjust-opening-post", "inv-adjust-cancel");
-        p.Checks.Should().ContainSingle().Which.Code.Should().Be("inv-no-negative-stock");
+            "inv-receipt-post", "inv-receipt-cancel", "inv-shipment-post", "inv-shipment-cancel", "inv-adjust-post", "inv-adjust-opening-post", "inv-adjust-cancel",
+            "inv-sreturn-post", "inv-sreturn-cancel", "inv-preturn-post", "inv-preturn-cancel");
+        p.Checks.Select(c => c.Code).Should().Equal("inv-no-negative-stock", "inv-sreturn-within-source", "inv-preturn-within-source");
         p.Ledgers.Should().ContainSingle().Which.Module.Should().Be("move");
-        p.Conversions.Should().BeEmpty("採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）");
+        // 採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）；包內只有兩條退回轉換（s2g2 §7.2）
+        p.Conversions.Select(c => c.Code).Should().Equal("inv-shipment-to-sreturn", "inv-receipt-to-preturn");
         p.Integrations.Select(i => (i.Code, i.OnPartnerClosed)).Should().Equal(("fromPurchase", "skip"), ("fromSales", "skip"));
         var fromPurchase = p.Integrations.Single(i => i.Code == "fromPurchase");
         fromPurchase.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-po-to-receipt");
-        fromPurchase.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("receipt.fromPo", "receipt-line.sourceLine");
+        fromPurchase.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("receipt.fromPo", "receipt-line.sourceLine", "preturn-line.poLine");
         // 訂單轉出貨也是庫存對銷售的整合轉換（pb3 D-06）
         var fromSales = p.Integrations.Single(i => i.Code == "fromSales");
         fromSales.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-order-to-shipment");
-        fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine");
+        fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine", "sreturn-line.orderLine");
         p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer");
         p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet");
         Purchase.Value.Reports.Select(r => r.Code).Should().BeEquivalentTo("invPoStatus", "invPurchaseBySupplier");
@@ -128,8 +130,8 @@ public class InventoryPackageTests
         move.Permissions.Should().OnlyContain(x => !x.Privileges.Add && !x.Privileges.Edit && !x.Privileges.Delete && x.Privileges.Read);
         p.Modules.SelectMany(m => m.Permissions).Where(x => x.Group != "viewer")
             .Should().OnlyContain(x => x.Privileges.Pricing, "會開單的三個群組都有金額權限，帶值才帶得到單價");
-        // 查詢群組只讀品項、倉庫（夥伴整合選品項用）與出貨單（業務、生管看出貨進度，pb3 走查 PB3-30 補），不開單，也不看金額
-        p.Modules.Where(m => m.Permissions.Any(x => x.Group == "viewer")).Select(m => m.Code).Should().BeEquivalentTo("warehouse", "shipment");
+        // 查詢群組只讀品項、倉庫（夥伴整合選品項用）與出貨單（業務、生管看出貨進度，pb3 走查 PB3-30 補）、兩種退回單（s2g2 §7.1「查詢唯讀」），不開單，也不看金額
+        p.Modules.Where(m => m.Permissions.Any(x => x.Group == "viewer")).Select(m => m.Code).Should().BeEquivalentTo("warehouse", "shipment", "sreturn", "preturn");
         var items = p.Contributions.Where(c => c.Master == "item").ToList();
         items.Should().HaveCount(3).And.OnlyContain(c => c.Permissions.Any(x => x.Group == "viewer"));
         items.SelectMany(c => c.Permissions).Where(x => x.Group != "viewer").Should().OnlyContain(x => x.Privileges.Pricing);

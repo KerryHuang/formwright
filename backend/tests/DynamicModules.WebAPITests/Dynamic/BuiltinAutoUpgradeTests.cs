@@ -129,6 +129,31 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
         foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
+        StripReturns(p);
+    }
+
+    /// <summary>s2g2（格式 20）才有的銷貨與採購退回：四個模組與其流程、事件、檢查、轉換、整合欄位與履約來源，以及進貨的 fulfills。</summary>
+    private static void StripReturns(JsonNode p)
+    {
+        string[] added = ["sreturn", "sreturn-line", "preturn", "preturn-line"];
+        bool IsAdded(JsonNode? n, string key) => added.Contains((string?)n?[key]);
+        void RemoveWhere(JsonArray array, Func<JsonNode?, bool> match)
+        {
+            foreach (var n in array.Where(match).ToList()) array.Remove(n);
+        }
+        RemoveWhere(p["modules"]!.AsArray(), n => IsAdded(n, "code"));
+        RemoveWhere(p["workflows"]!.AsArray(), n => IsAdded(n, "module"));
+        RemoveWhere(p["checks"]!.AsArray(), n => IsAdded(n, "module"));
+        RemoveWhere(p["events"]!.AsArray(), n => ((string?)n!["code"])!.Contains("return"));
+        p.AsObject().Remove("conversions");
+        foreach (var integration in p["integrations"]!.AsArray())
+        {
+            RemoveWhere(integration!["fields"]!.AsArray(), n => IsAdded(n, "module"));
+            // 採購的已進貨量（含進貨來源）整段是 s2g2 才加的
+            if ((string?)integration["code"] == "fromPurchase") integration.AsObject().Remove("traceTotals");
+            else RemoveWhere(integration["traceTotals"]!.AsArray(), n => IsAdded(n, "module"));
+            foreach (var c in integration["conversions"]!.AsArray()) c!["lines"]?.AsObject().Remove("fulfills");
+        }
     }
 
     private T Db<T>(TestApp app, Func<DynamicDbContext, T> body)
@@ -224,7 +249,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
         (await ApplyDefaultsAsync(admin, "inventory", inventory)).StatusCode.Should().Be(HttpStatusCode.OK);
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.0.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.1.0");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(1);
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 

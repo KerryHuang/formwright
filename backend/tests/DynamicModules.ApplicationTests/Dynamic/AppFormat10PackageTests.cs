@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is19_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is20_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(19, "格式 19：s2g1 單位換算共用核心");
+        AppPackageData.CurrentFormatVersion.Should().Be(20, "格式 20：s2g2 退回（header.same）");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }
@@ -376,7 +376,7 @@ public class AppFormat10PackageTests
 
     [Theory]
     [InlineData("crm", 13)]
-    [InlineData("inventory", 19)]
+    [InlineData("inventory", 20)]
     [InlineData("production", 19)]
     public void BuiltIn_IsAtLeastFormat10_AndEveryReportNameHasFourLocales(string id, int formatVersion)
     {
