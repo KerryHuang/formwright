@@ -54,6 +54,17 @@ public class AppSchemaTests
             if (config.Remove("linePick")) config["readOnly"] = true;
             config.Remove("derivedFrom");
         }
+        // 格式 20（s2g3）才有的鍵：整合欄位的 refGuard、整合的 blockWhenSet、比兩個參照欄位的規則
+        foreach (var integrationConfig in integrationFields.Select(f => f!["config"]).OfType<JsonObject>()) integrationConfig.Remove("refGuard");
+        foreach (var g in package["integrations"]?.AsArray() ?? []) g!.AsObject().Remove("blockWhenSet");
+        foreach (var module in package["modules"]!.AsArray())
+        {
+            if (module!["rules"] is not JsonArray rules) continue;
+            var references = module["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray())
+                .Where(f => (string?)f!["type"] == "reference").Select(f => (string)f!["code"]!).ToHashSet();
+            foreach (var rule in rules.Where(r => r!["condition"]?["value"] is JsonObject value && value["fieldRef"] is JsonValue fieldRef && references.Contains((string)fieldRef!)).ToList())
+                rules.Remove(rule);
+        }
         foreach (var conversion in (package["conversions"]?.AsArray() ?? [])
                      .Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["conversions"]?.AsArray() ?? [])))
             (conversion!["header"] as JsonObject)?.Remove("same");
