@@ -214,5 +214,11 @@
     "en-US": "Availability requires reading all balance and allocation records, with the quantity and dimension fields visible",
     "th": "การดูปริมาณที่ใช้ได้ต้องอ่านบันทึกยอดคงเหลือและการจัดสรรได้ทั้งหมด และต้องไม่ซ่อนฟิลด์จำนวนและมิติ",
     "vi": "Xem số lượng khả dụng cần đọc được toàn bộ bản ghi số dư và phân bổ, và không ẩn trường số lượng và chiều"
+  },
+  "EventAllocationHiddenSource": {
+    "zh-TW": "佔用的數量公式或換算率讀了欄位「{0}」，它對某些群組設為隱藏或限定可見；結果會寫進看得到的佔用帳，不能使用",
+    "en-US": "The claim quantity formula or ratio reads field \"{0}\", which is hidden or restricted for some groups; the result would land in a visible allocation ledger, so it cannot be used",
+    "th": "สูตรจำนวนหรืออัตราส่วนของการจัดสรรอ่านฟิลด์ \"{0}\" ซึ่งถูกซ่อนหรือจำกัดการมองเห็นสำหรับบางกลุ่ม ผลลัพธ์จะถูกเขียนลงบัญชีการจัดสรรที่มองเห็นได้ จึงใช้ไม่ได้",
+    "vi": "Công thức số lượng hoặc tỷ lệ của phân bổ đọc trường \"{0}\", trường này bị ẩn hoặc giới hạn hiển thị với một số nhóm; kết quả sẽ ghi vào sổ phân bổ có thể xem được nên không thể dùng"
   }
 }

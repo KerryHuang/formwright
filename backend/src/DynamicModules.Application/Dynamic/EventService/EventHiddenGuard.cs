@@ -27,6 +27,14 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
             {
                 source ??= await modules.GetByIdAsync(e.SourceModuleId, includeChildren: true, ct);
                 if (source is null) break;
+                // 佔用的數量公式與換算率（審查 R2）：沒有允許旗標，引用到要隱藏的欄位一律擋
+                foreach (var set in AllocationSources(fx))
+                    foreach (var (usedModule, fieldId) in await UsedAsync(set, fx, source, ct))
+                        if (usedModule.Id == module.Id && hiding.Contains(fieldId))
+                        {
+                            var name = module.Blocks.SelectMany(b => b.Fields).First(f => f.Id == fieldId).LabelI18n.Resolve(requestLocale.Current);
+                            return $"自動動作「{e.Key}」的效果「{fx.Code}」用欄位「{name}」算佔用量或換算率，結果寫進看得到的佔用帳；請先移除這個引用";
+                        }
                 foreach (var s in fx.Set ?? [])
                 {
                     if (s.AllowHiddenSource) continue;
@@ -59,6 +67,14 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
                 if (!result.Contains(f.Id) && FormulaGraph.RefsOf(f).Overlaps(result)) grew = result.Add(f.Id);
         } while (grew);
         return result;
+    }
+
+    /// <summary>佔用的 amount、altRatio 當成兩個不允許隱藏來源的對應，沿用 UsedAsync 的解析（含 each 的 line 邊）。</summary>
+    private static IEnumerable<EventSet> AllocationSources(EventEffect fx)
+    {
+        if (!fx.IsAllocationKind) yield break;
+        if (fx.Amount is { } amount) yield return new EventSet(0, null, amount, null, false);
+        if (fx.AltRatio is { } ratio) yield return new EventSet(0, ratio, null, null, false);
     }
 
     /// <summary>一個 set 對應引用的 (模組, 欄位 Id)；與 EventValidator 同一套解析（公式用 FormulaParser）。</summary>

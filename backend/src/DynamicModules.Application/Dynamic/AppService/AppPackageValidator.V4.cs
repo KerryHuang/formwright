@@ -77,6 +77,12 @@ public static partial class AppPackageValidator
                 errors.Add($"{at}: {error}");
 
             foreach (var fx in e.Effects)
+            {
+                // 佔用的數量公式與換算率（審查 R2）：沒有允許旗標，讀到隱藏或限定可見的欄位一律拒絕
+                var allocUsed = System.Text.RegularExpressions.Regex.Matches(fx.Amount?.Expr ?? "", @"\{([^{}.\s]+\.[^{}.\s]+)\}").Select(m => m.Groups[1].Value).ToList();
+                if (fx.AltRatio is { } ratio) allocUsed.Add(ratio.Field);
+                foreach (var name in allocUsed.Where(hidden.Contains).Distinct())
+                    errors.Add($"{at}.effects[{fx.Code}]: 佔用的數量公式或換算率讀了欄位 {name}，它對某些群組設為隱藏或限定可見，結果會寫進看得到的佔用帳，不能使用");
                 foreach (var s in fx.Set)
                 {
                     if (s is null || s.AllowHiddenSource) continue;
@@ -87,6 +93,7 @@ public static partial class AppPackageValidator
                     foreach (var name in used.Where(hidden.Contains).Distinct())
                         errors.Add($"{at}.effects[{fx.Code}]: 來源欄位 {name} 對某些群組設為隱藏或限定可見，複製會把看不到的值帶到目標模組，必須在該對應明確允許（allowHiddenSource）");
                 }
+            }
         }
         foreach (var e in p.Events.Where(e => e is not null))
             foreach (var fx in e.Effects.Where(x => x is { Kind: "reverse" }))

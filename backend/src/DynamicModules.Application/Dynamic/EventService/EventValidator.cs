@@ -1,3 +1,4 @@
+using System.Globalization;
 using DynamicModules.Application.Common.Localization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -331,6 +332,12 @@ public class EventValidator(
         if (fx.AltRatio is { } ratio && (!claim || alloc.AltFieldId is null || ratio.Side != (each is null ? "header" : "line")
             || sideFields.GetValueOrDefault(ratio.FieldId) is not { Type: FieldType.Integer or FieldType.Decimal or FieldType.Formula }))
             Err($"{path}.altRatio", MessageText.EventAllocationAltRatio);
+        // 隱藏來源（審查 R2）：數量公式與換算率的結果寫進佔用帳，沒有「允許複製被隱藏的值」可勾，讀到隱藏或限定可見的欄位一律拒絕
+        var hiddenSide = await HiddenAsync(side, ct);
+        if (fx.Amount is { } hiddenAmount && FormulaParser.Parse(hiddenAmount.Expr, side).FieldRefs.FirstOrDefault(hiddenSide.Contains) is var ha and not 0)
+            errors.TryAdd($"{path}.amount", [MessageRef.Of(MessageText.EventAllocationHiddenSource, sideFields.GetValueOrDefault(ha)?.LabelI18n.Resolve(requestLocale.Current) ?? ha.ToString(CultureInfo.InvariantCulture))]);
+        if (fx.AltRatio is { } hiddenRatio && hiddenSide.Contains(hiddenRatio.FieldId))
+            errors.TryAdd($"{path}.altRatio", [MessageRef.Of(MessageText.EventAllocationHiddenSource, sideFields.GetValueOrDefault(hiddenRatio.FieldId)?.LabelI18n.Resolve(requestLocale.Current) ?? "")]);
         if (fx.KeyFrom is { } keyFrom && (claim || keyFrom.Side != (each is null ? "header" : "line")
             || sideFields.GetValueOrDefault(keyFrom.FieldId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } fromTarget }
             || key?.Config.RefTarget?.Key != fromTarget.Key))

@@ -24,18 +24,23 @@ public sealed partial class AllocationCoreTests
 
     private async Task GrantAsync(string module, long group, string scope = "all", params string[] hiddenLabels)
     {
+        var res = await PutGrantAsync(module, group, scope, hiddenLabels);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<HttpResponseMessage> PutGrantAsync(string module, long group, string scope, params string[] hiddenLabels)
+    {
         var keys = await FieldsByLabel(_admin, module);
         var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}"));
         var ids = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
             .ToDictionary(f => f.GetProperty("key").GetString()!, f => f.GetProperty("id").GetInt64());
-        var res = await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+        return await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
         {
             groups = new[] { new { groupId = group, privileges = new { read = true, add = false, edit = false, delete = false, printExport = false, pricing = false, approve = false }, scope } },
             users = Array.Empty<object>(),
             fields = hiddenLabels.Select(l => (object)new { fieldId = ids[keys[l]], groupId = group, access = "hidden" }).ToArray(),
             options = Array.Empty<object>()
         });
-        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
     }
 
     private Task<HttpResponseMessage> ViewerAvailableAsync(long thing) => _app.AsUser(Viewer).GetAsync($"{Base}/allocations/{Hold}/available?dims={thing}");
