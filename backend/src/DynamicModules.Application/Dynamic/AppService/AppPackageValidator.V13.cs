@@ -28,6 +28,13 @@ public static partial class AppPackageValidator
                 if (p.FormatVersion < CancelledFormatVersion)
                     errors.Add($"{at}.relation: formatVersion {CancelledFormatVersion} 才支援 lineTrace");
                 else if (f.Type != FieldType.Reference) errors.Add($"{at}.relation: 只有參照欄位可以設為 lineTrace");
+                else if (f.Config.TryGetProperty("linePick", out _))
+                {
+                    // 可手選（格式 20，s2g2 C-14）：不可唯讀；形狀見 ModuleLinePick
+                    if (p.FormatVersion < ReturnFormatVersion) errors.Add($"{at}.linePick: formatVersion {ReturnFormatVersion} 才支援套件欄位的 linePick");
+                    else if (f.Config.TryGetProperty("readOnly", out var pro) && pro.ValueKind == System.Text.Json.JsonValueKind.True)
+                        errors.Add($"{at}.readOnly: 可手選的 lineTrace（linePick）不能唯讀");
+                }
                 else if (!(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == System.Text.Json.JsonValueKind.True))
                     errors.Add($"{at}.readOnly: lineTrace 欄位必須唯讀");
                 // 值只能由轉換寫入（D-17）：會寫值或限制取值的設定一律不收

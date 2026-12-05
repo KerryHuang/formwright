@@ -114,6 +114,14 @@ public static class DynamicQueryBuilder
             where.Append($" AND r.\"Id\" IN (SELECT i.\"RecordId\" FROM \"Dynamic_RecordIndex\" i WHERE i.\"FieldId\" = @g{k} AND i.\"{Column(field)}\" = {AddValue(ctx, $"gv{k}", field, value)})");
         }
         if (q.Where is not null) where.Append(" AND ").Append(Node(q.Where, ctx, q.Today));
+        if (q.CancelledParents is { CancelledValues.Count: > 0 } cp)
+        {
+            ctx.Parameters.Add("pd", cp.DetailFieldId);
+            ctx.Parameters.Add("ps", cp.StatusFieldId);
+            var values = string.Join(", ", cp.CancelledValues.Select((v, i) => { ctx.Parameters.Add($"pc{i}", v); return $"@pc{i}"; }));
+            where.Append(" AND r.\"Id\" NOT IN (SELECT d.\"RecordId\" FROM \"Dynamic_RecordIndex\" d WHERE d.\"FieldId\" = @pd AND d.\"RefKey\" IN ")
+                .Append($"(SELECT CAST(h.\"RecordId\" AS TEXT) FROM \"Dynamic_RecordIndex\" h WHERE h.\"FieldId\" = @ps AND h.\"TextValue\" IN ({values})))");
+        }
 
         if (q.SumField is null)
             return ($"SELECT COUNT(*) AS \"Count\", CAST(0 AS BIGINT) AS \"ScaledSum\", CAST(0 AS BIGINT) AS \"MissingScaled\" FROM \"Dynamic_Record\" r WHERE {where}", ctx.Parameters);

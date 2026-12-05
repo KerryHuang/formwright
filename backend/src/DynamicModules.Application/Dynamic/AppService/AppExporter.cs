@@ -711,9 +711,11 @@ public sealed partial class AppExporter(
             // 固定值：欄位用限定名（目標是主檔時為主檔符號），選項用該欄位的選項代號
             var fixedValues = d.Header.Set?.Select(x => names.Field(x.FieldId) is { } to && names.Option(x.FieldId, x.OptionId) is { } option
                 ? new AppConversionSet(to, option) : null).ToList();
+            // 表頭一致欄位（s2g2 C-18）：目標表頭的限定欄位名；有值才寫出
+            var same = d.Header.Same?.Select(names.Field).ToList();
             AppConversionLines? lines = null;
             var ok = header is not null && headerCopy.All(x => x is not null) && states.All(s => s is not null)
-                     && (fixedValues is null || fixedValues.All(x => x is not null));
+                     && (fixedValues is null || fixedValues.All(x => x is not null)) && (same is null || same.All(x => x is not null));
             if (ok && d.Lines is { } l)
             {
                 var sm = byKey.GetValueOrDefault(l.SourceModuleKey);
@@ -744,7 +746,8 @@ public sealed partial class AppExporter(
             }
             result.Add(new AppConversion(c.Key, c.NameI18n, c.Active, codeOf[source.Id], targetCode,
                 states.OfType<string>().ToList(), new AppConversionHeader(header!, headerCopy.OfType<AppCopy>().ToList(),
-                    fixedValues is { Count: > 0 } ? fixedValues.OfType<AppConversionSet>().ToList() : null), lines));
+                    fixedValues is { Count: > 0 } ? fixedValues.OfType<AppConversionSet>().ToList() : null,
+                    same is { Count: > 0 } ? same.OfType<string>().ToList() : null), lines));
         }
         return result;
     }

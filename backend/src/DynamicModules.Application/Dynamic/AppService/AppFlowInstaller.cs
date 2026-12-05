@@ -433,6 +433,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             if (l.Fulfills is { } fu) names.Add(fu);
         }
         names.AddRange((c.Header.Set ?? []).Select(x => x.To));
+        names.AddRange(c.Header.Same ?? []);
         if (Missing([.. names])) return null;
         gone.AddRange(c.SourceStates.Select(s => $"{c.Source}.{s}").Where(s => !ids.OptionIds.ContainsKey(s)));
         if (gone.Count > 0) return null;
@@ -454,7 +455,8 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         var definition = new ConversionDefinition(
             c.SourceStates.Select(s => ids.OptionIds[$"{c.Source}.{s}"]).ToList(),
             new ConversionHeader(Id(c.Header.SourceField), c.Header.Copy.Select(Map).ToList(),
-                c.Header.Set is { Count: > 0 } set ? set.Select(x => new ConversionFixedValue(Id(x.To), ids.OptionIds[OptionName(x)])).ToList() : null),
+                c.Header.Set is { Count: > 0 } set ? set.Select(x => new ConversionFixedValue(Id(x.To), ids.OptionIds[OptionName(x)])).ToList() : null,
+                c.Header.Same is { Count: > 0 } same ? same.Select(Id).ToList() : null),
             lines);
         return new ConversionInput(c.Code, c.Name, ids.ModuleKeys[c.Source], ids.ModuleKeys[c.Target], c.Active, definition);
     }

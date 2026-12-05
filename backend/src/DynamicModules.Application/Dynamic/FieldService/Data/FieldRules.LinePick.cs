@@ -22,8 +22,10 @@ public static partial class FieldRules
         var config = requested;
         if (config.LinePick is null && field.Config.LinePick is { } pick) config = config with { LinePick = pick };
         if (config.Derive is null && field.Config.Derive is { } derive) config = config with { Derive = derive };
+        if (config.DerivedFrom is null && field.Config.DerivedFrom is { } derivedFrom) config = config with { DerivedFrom = derivedFrom };
         if (!designer) return (config, null);
-        if (!SameJson(config.LinePick, field.Config.LinePick) || !SameJson(config.Derive, field.Config.Derive))
+        if (!SameJson(config.LinePick, field.Config.LinePick) || !SameJson(config.Derive, field.Config.Derive)
+            || !SameJson(config.DerivedFrom, field.Config.DerivedFrom))
             return (config, InvalidRef(LinePickKey, MessageText.FieldLinePickDesignerLocked));
         return (config, null);
     }

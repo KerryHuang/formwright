@@ -27,6 +27,10 @@ public sealed class TraceMessages(IRecordRepository records, IModuleRepository m
     public Task<MessageRef> UpstreamLockedAsync(IReadOnlyList<TraceDoc> docs, CancellationToken ct) =>
         BuildAsync(MessageText.TraceUpstreamLocked, MessageText.TraceUpstreamHidden, docs, ct);
 
+    /// <summary>會減少鎖定上游履約量的寫入（s2g2，上游唯讀守衛第 5 種）：{0} 上游清單、{1} 履約欄位名稱。</summary>
+    public async Task<MessageRef> UpstreamReducedAsync(IReadOnlyList<TraceDoc> docs, I18nText fieldLabel, CancellationToken ct) =>
+        MessageRef.Of(MessageText.TraceUpstreamLockedReduce, await ListAsync(MessageText.TraceUpstreamHidden, docs, ct), fieldLabel);
+
     /// <summary>被下游追溯的明細列改了推得或複製的參照欄位（s2f 設計 §5 第 3 條）：{0} 列的項次、{1} 下游清單、{2} 欄位名稱。</summary>
     public async Task<MessageRef> LineFieldLockedAsync(int seq, IReadOnlyList<TraceDoc> downstream, I18nText fieldLabel, CancellationToken ct) =>
         MessageRef.Of(MessageText.TracedLineFieldLocked, seq, await ListAsync(MessageText.TraceDownstreamHidden, downstream, ct), fieldLabel);
@@ -34,7 +38,7 @@ public sealed class TraceMessages(IRecordRepository records, IModuleRepository m
     private async Task<MessageRef> BuildAsync(string key, string hiddenKey, IReadOnlyList<TraceDoc> docs, CancellationToken ct) =>
         MessageRef.Of(key, await ListAsync(hiddenKey, docs, ct));
 
-    private async Task<MessageJoin> ListAsync(string hiddenKey, IReadOnlyList<TraceDoc> docs, CancellationToken ct)
+    internal async Task<MessageJoin> ListAsync(string hiddenKey, IReadOnlyList<TraceDoc> docs, CancellationToken ct)
     {
         var items = new List<MessageRef>();
         var readable = 0;

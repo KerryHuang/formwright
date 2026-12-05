@@ -52,6 +52,9 @@ public class UpdateConversionHandler(
         // 設計器畫面不編輯固定值（套件的 header.set）：沒帶 set 時保留原本的，帶空陣列才是清掉
         if (input.Definition is { Header: { Set: null } header } definition && conversion.Definition.Header.Set is { } kept)
             input = input with { Definition = definition with { Header = header with { Set = kept } } };
+        // 表頭一致欄位（header.same，s2g2 C-18）同理：設計器可檢視、不編輯，沒帶時保留
+        if (input.Definition is { Header: { Same: null } sameHeader } sameDefinition && conversion.Definition.Header.Same is { } keptSame)
+            input = input with { Definition = sameDefinition with { Header = sameHeader with { Same = keptSame } } };
         // 扣量履約欄位（s2e §4.5 D-F3、審查 M3）：設計器不能改；沒帶保留原值，帶了且和原值不同（含原本沒有）回 400。積木包升級與整合調和照送的值
         if (request.Designer && input.Definition.Lines is { } inLines)
         {

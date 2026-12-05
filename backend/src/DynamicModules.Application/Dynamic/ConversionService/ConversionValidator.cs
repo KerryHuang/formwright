@@ -75,6 +75,10 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         else traceKeys.Add(trace.Id); // 表頭追溯欄位是參照欄位，設計器本來就不允許它當帶值的目的欄位
         CheckCopy(header.Copy, sourceFields, targetFields, traceKeys, "definition.header.copy", errors);
         CheckFixedValues(header, targetFields, traceKeys, errors);
+        // 表頭一致欄位（s2g2 C-18）：必須是表頭複製的目的欄位、不重複
+        if (header.Same is { Count: > 0 } same
+            && (same.Distinct().Count() != same.Count || same.Any(id => header.Copy?.All(m => m.To != id) != false)))
+            Err("definition.header.same", MessageRef.Of(MessageText.ConversionSameInvalid));
 
         if (def.Lines is { } lines) await CheckLinesAsync(lines, source, target, traceKeys, errors, ct);
     }
@@ -112,7 +116,8 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         var trace = to.GetValueOrDefault(lines.SourceLineFieldId);
         var lineTrace = trace is { Type: FieldType.Reference, Config: { Relation: ReferenceRelation.LineTrace, RefTarget: { Kind: ReferenceTarget.ModuleKind } rt } }
                         && rt.Key == sourceLine.Key;
-        if (trace is null || !trace.Config.ReadOnly || !(trace.Type == FieldType.Integer || lineTrace))
+        // 可手選的明細追溯（linePick）也可以是轉換的追溯欄位（s2g2 C-14）：同一欄兼轉換寫入與手選
+        if (trace is null || !(trace.Config.ReadOnly || lineTrace && trace.Config.LinePick is not null) || !(trace.Type == FieldType.Integer || lineTrace))
             Err("definition.lines.sourceLineFieldId", "必須是目標明細上、設為唯讀的整數欄位（存來源明細列的 Id），或指向來源明細模組的明細追溯欄位");
         else if (fillTargets.Contains(trace.Id))
             Err("definition.lines.sourceLineFieldId", FillTargetMessage);

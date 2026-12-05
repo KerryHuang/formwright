@@ -54,11 +54,22 @@
         "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore19" } } } } } } } },
         "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore19" } } } } },
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore19" } } } } } } }
+    },
+    {
+      "$comment": "格式 19 以下不收格式 20 的鍵（s2g2）：轉換的 header.same、模組與貢獻欄位的 linePick、整合欄位的 derivedFrom，與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 19 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "conversions": { "items": { "$ref": "#/$defs/conversionBefore20" } },
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldNoLinePick" } } } } } } } },
+        "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldNoLinePick" } } } } },
+        "integrations": { "items": { "properties": {
+          "conversions": { "items": { "$ref": "#/$defs/conversionBefore20" } },
+          "fields": { "items": { "properties": { "config": { "not": { "required": ["derivedFrom"] } } } } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -160,6 +171,8 @@
     "conversion": {
       "type": "object",
       "properties": {
+        "header": { "type": "object", "properties": {
+          "same": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "格式 20 起：表頭一致欄位（s2g2 C-18），列出 header.copy 的目的欄位（<目標模組>.<欄位>）；有明細追溯或表頭追溯連到上游的目標，這些欄位必須等於上游（手選、存檔時 400，上游改欄位時有未取消的下游 409）。設計器可檢視、不編輯。" } } },
         "lines": { "type": ["object", "null"], "properties": {
           "tolerancePercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），0～100、小數最多兩位（位數由伺服器檢查）；沒寫或 null 等於 0（不能超過來源數量）。只在建立轉換時套用。" },
           "fulfills": { "type": "string", "description": "格式 15 起：剩餘量扣基準量與其他來源（s2e §4.5）。一般轉換寫 <模組>.<欄位>、整合轉換寫夥伴符號 <積木包 id>/<模組>.<欄位>，模組要等於 lines.sourceModule，欄位要宣告 traceTotal。設計器不能修改。" } } }
@@ -205,6 +218,8 @@
         "definition": { "type": "object" }
       }
     },
+    "conversionBefore20": { "properties": { "header": { "not": { "required": ["same"] } } } },
+    "fieldNoLinePick": { "properties": { "config": { "not": { "required": ["linePick"] } } } },
     "fieldBefore19": { "properties": { "config": { "allOf": [
       { "not": { "required": ["lockWhenReferenced"] } },
       { "not": { "required": ["lookup"] } },
@@ -214,7 +229,7 @@
       { "properties": { "defaultChain": { "items": { "not": { "required": ["lookup"] } } } } }
     ] } } },
     "field": {
-      "description": "模組與貢獻的欄位。格式 19 起 config 可帶 lockWhenReferenced（true 或 [\"app/module.field\"]：被引用後本欄位不能改）與 lookup（查表：{ module, match[{ field, eq|const }], date?{ field, onOrBefore }, value?, candidates?, baseline?{ ref?, field, value?, on? }, activeField?, except?, asSystem? }，value 與 candidates 至少一個；defaultChain 的一層也可以改寫 { lookup }）與 scaleFrom（位數來源：{ field } 本筆或 $parent.<表頭欄位> 的整數欄位，或 { via: [本模組參照, <模組>.<參照>?], field: <模組>.<整數欄位> }；公式可加 reject: true 改成超過就擋）與 perUnitOf（每單位價格：同模組以查表取值且設定基準欄位的欄位代號，比例改變時單價依比例換算）。唯讀的 lineTrace 欄位也可只帶 derive（[{ from, to }]）：追溯有值時 to 不能改。config 的形狀由伺服器驗證；格式 15 起 config 可帶 linePick、derive（relation lineTrace 的可手選追溯與推得，s2e §4.3）與 traceTotal（明細模組唯讀小數欄位的履約設定：manual baseline／none、max、min、accepts[{app, integration}]，§4.4），14 以下帶了整份拒絕。格式 18 起 config 可帶 toleranceField（同模組百分比欄位代號，逐列容許比例，s2f §8）與 defaultChain（[{ ref, field }]：ref 是本模組或 $parent.<表頭欄位> 的參照欄位、field 是 <目標模組>.<欄位> 或夥伴符號，依序取第一個有值的），17 以下帶了整份拒絕。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。",
+      "description": "模組與貢獻的欄位。格式 19 起 config 可帶 lockWhenReferenced（true 或 [\"app/module.field\"]：被引用後本欄位不能改）與 lookup（查表：{ module, match[{ field, eq|const }], date?{ field, onOrBefore }, value?, candidates?, baseline?{ ref?, field, value?, on? }, activeField?, except?, asSystem? }，value 與 candidates 至少一個；defaultChain 的一層也可以改寫 { lookup }）與 scaleFrom（位數來源：{ field } 本筆或 $parent.<表頭欄位> 的整數欄位，或 { via: [本模組參照, <模組>.<參照>?], field: <模組>.<整數欄位> }；公式可加 reject: true 改成超過就擋）與 perUnitOf（每單位價格：同模組以查表取值且設定基準欄位的欄位代號，比例改變時單價依比例換算）。唯讀的 lineTrace 欄位也可只帶 derive（[{ from, to }]）：追溯有值時 to 不能改。格式 20 起模組與貢獻的 lineTrace 欄位可帶 linePick（可手選，不能唯讀；headerGuard{ field, in }、where{ via?, field, in }、pickerFields 追溯列欄位代號）與 derive，同一欄可兼轉換的 lines.sourceLineField（s2g2 C-14）；整合的唯讀 lineTrace 欄位可帶 derivedFrom（{ trace: <模組>.<可手選追溯欄位>, field: <追溯列模組>.<欄位> }：隨那個追溯推得）。config 的形狀由伺服器驗證；格式 15 起 config 可帶 linePick、derive（relation lineTrace 的可手選追溯與推得，s2e §4.3）與 traceTotal（明細模組唯讀小數欄位的履約設定：manual baseline／none、max、min、accepts[{app, integration}]，§4.4），14 以下帶了整份拒絕。格式 18 起 config 可帶 toleranceField（同模組百分比欄位代號，逐列容許比例，s2f §8）與 defaultChain（[{ ref, field }]：ref 是本模組或 $parent.<表頭欄位> 的參照欄位、field 是 <目標模組>.<欄位> 或夥伴符號，依序取第一個有值的），17 以下帶了整份拒絕。excludeFromAi 是格式 10 的「不提供給 AI」旗標（省略＝false；格式 9 以下帶了整份拒絕，伺服器檢查）。",
       "type": "object",
       "required": ["code", "type", "label"],
       "additionalProperties": false,

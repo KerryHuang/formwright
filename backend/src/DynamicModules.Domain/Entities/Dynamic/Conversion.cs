@@ -31,7 +31,8 @@ public record ConversionDefinition(List<long> SourceStates, ConversionHeader Hea
 /// SourceFieldId：目標表頭上指向來源表頭的唯讀參照欄位；Copy：來源表頭欄位 → 目標表頭欄位；
 /// Set：建立目標時寫入的固定值（目標表頭的下拉欄位 → 選項），沒有時是 null。
 /// </summary>
-public record ConversionHeader(long SourceFieldId, List<FillMapping> Copy, List<ConversionFixedValue>? Set = null);
+/// Same：表頭一致欄位（s2g2 C-18，目標表頭欄位 Id，必須是 Copy 的目的欄位）：有明細追溯或表頭追溯連到上游的目標，這些欄位必須等於上游對應的 Copy 來源欄位。
+public record ConversionHeader(long SourceFieldId, List<FillMapping> Copy, List<ConversionFixedValue>? Set = null, List<long>? Same = null);
 
 /// <summary>轉換的固定值：目標表頭的下拉欄位 FieldId 寫入選項 OptionId（例如潛在客戶轉往來對象時角色設為客戶）。</summary>
 public record ConversionFixedValue(long FieldId, long OptionId);

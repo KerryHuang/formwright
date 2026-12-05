@@ -41,8 +41,9 @@ public record AppPackageData(
     /// 17：整合事件的夥伴來源、效果的 eachWhere、set[].from 的 $row 與 via、reverse 的 ofRecord、整合事件的 catchUp（s2e-b2），16 以下帶了整份拒絕。
     /// 18：狀態的 amending（變更狀態）、事件的 amend（變更調和）、欄位的 toleranceField 與 defaultChain（s2f），17 以下帶了整份拒絕。
     /// 19：s2g1 查表、位數來源、被引用鎖、每單位價格、主檔檢查與出廠記錄、唯讀追溯 derive，18 以下帶了整份拒絕。
+    /// 20：s2g2 轉換的 header.same、套件明細追溯的 linePick、整合欄位的 derivedFrom；同一整合對同一履約欄位可宣告多個來源（C-11），19 以下帶了新鍵整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 19;
+    public const int CurrentFormatVersion = 20;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -171,8 +172,11 @@ public record AppConversion(
     public List<string> SourceStates { get; init; } = SourceStates ?? [];
 }
 
-/// <summary>Set 是格式 6 的固定值（只收下拉欄位與選項代號）；沒有時保持 null，匯出格式 5 以前的轉換不多出 set。</summary>
-public record AppConversionHeader(string SourceField, List<AppCopy> Copy, List<AppConversionSet>? Set = null)
+/// <summary>
+/// Set 是格式 6 的固定值（只收下拉欄位與選項代號）；沒有時保持 null，匯出格式 5 以前的轉換不多出 set。
+/// Same 是格式 20 的表頭一致欄位（s2g2 C-18）：目標表頭的限定欄位名，必須是 Copy 的目的欄位；有值才匯出。
+/// </summary>
+public record AppConversionHeader(string SourceField, List<AppCopy> Copy, List<AppConversionSet>? Set = null, List<string>? Same = null)
 {
     public List<AppCopy> Copy { get; init; } = Copy ?? [];
 }

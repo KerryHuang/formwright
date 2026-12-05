@@ -47,7 +47,7 @@ public static partial class AppPackageValidator
     {
         "required", "readOnly", "maxLength", "precision", "scale", "defaultValue", "defaultToday", "parentDefaultField",
         "fullWidth", "showInList", "isFilterable", "isSortable", "formula", "resultType", "format", "refTarget", "onDelete",
-        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf", "derive"
+        "relation", "scope", "rollup", "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "lockWhenReferenced", "lookup", "scaleFrom", "perUnitOf", "derive", "linePick"
     };
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
@@ -145,6 +145,7 @@ public static partial class AppPackageValidator
         Format15Structure(p, errors, refs);
         Format18Structure(p, errors, refs);
         Format19Structure(p, errors, refs);
+        Format20Structure(p, errors, refs);
         if (p.Events.Count > MaxEvents) errors.Add($"events: 最多 {MaxEvents} 個");
         if (p.Checks.Count > MaxChecks) errors.Add($"checks: 最多 {MaxChecks} 個");
         if (p.Conversions.Count > MaxConversions) errors.Add($"conversions: 最多 {MaxConversions} 個");
@@ -309,11 +310,19 @@ public static partial class AppPackageValidator
             if (prop.Name == "derive")
             {
                 if (formatVersion < UnitFormatVersion) { errors.Add($"{at}: formatVersion {UnitFormatVersion} 才支援 config.{prop.Name}"); continue; }
-                if (RelationOf(f.Config) != ReferenceRelation.LineTrace || !(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True))
-                    errors.Add($"{at}: config.derive 只能設在唯讀的明細追溯欄位");
+                // 唯讀追溯只鎖不推得（s2g1 C-19）；格式 20 起可手選的套件追溯（linePick）也可推得（s2g2 C-14）
+                if (RelationOf(f.Config) != ReferenceRelation.LineTrace
+                    || !(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True || f.Config.TryGetProperty("linePick", out _)))
+                    errors.Add($"{at}: config.derive 只能設在唯讀或可手選的明細追溯欄位");
                 if (prop.Value.ValueKind != JsonValueKind.Array || prop.Value.EnumerateArray().Any(x =>
                         x.ValueKind != JsonValueKind.Object || ConfigString(x, "from") is null || ConfigString(x, "to") is null))
                     errors.Add($"{at}: config.derive 要寫 [{{ from, to }}]");
+            }
+            if (prop.Name == "linePick")
+            {
+                if (formatVersion < ReturnFormatVersion) { errors.Add($"{at}: formatVersion {ReturnFormatVersion} 才支援 config.{prop.Name}"); continue; }
+                if (RelationOf(f.Config) != ReferenceRelation.LineTrace) errors.Add($"{at}: config.linePick 只能設在明細追溯欄位");
+                ModuleLinePickShape(at, prop.Value, errors);
             }
             if (prop.Name == "parentFilter")
             {

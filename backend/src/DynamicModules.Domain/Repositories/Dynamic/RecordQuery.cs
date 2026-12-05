@@ -22,7 +22,14 @@ public sealed record AggregateGroupKey(Field Field, IndexValue? Value);
 
 /// <summary>SumField 為 null 時只數筆數。Where 與列表篩選共用同一套條件轉 SQL。</summary>
 public sealed record AggregateQuery(
-    long ModuleId, IReadOnlyList<AggregateGroupKey> Group, ConditionNode? Where, Field? SumField, DateOnly Today);
+    long ModuleId, IReadOnlyList<AggregateGroupKey> Group, ConditionNode? Where, Field? SumField, DateOnly Today,
+    AggregateCancelledParents? CancelledParents = null);
+
+/// <summary>
+/// 明細模組的檢查不計表頭處於取消類狀態的列（s2g2 設計 §7.2 D-08，和轉換帳、履約合計同一個語意）：
+/// DetailFieldId 是明細欄位，StatusFieldId 是表頭的流程狀態欄位（要有索引），CancelledValues 是取消類狀態的選項值（opt_&lt;id&gt;）。
+/// </summary>
+public sealed record AggregateCancelledParents(long DetailFieldId, long StatusFieldId, IReadOnlyList<string> CancelledValues);
 
 /// <summary>
 /// Count：組內筆數；ScaledSum：SumField 的 ScaledValue 加總（沒有任何列時為 0）；

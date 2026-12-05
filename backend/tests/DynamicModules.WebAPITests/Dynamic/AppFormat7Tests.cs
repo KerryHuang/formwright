@@ -193,7 +193,7 @@ public class AppFormat7Tests : IDisposable
         await OpenCrm7Async();
         var (package, warnings) = await _rig.ExportAsync("crmx");
         warnings.Should().NotContain(w => w.Contains("任務規則"));
-        package.GetProperty("formatVersion").GetInt32().Should().Be(19, "格式 19：s2g1 單位換算共用核心");
+        package.GetProperty("formatVersion").GetInt32().Should().Be(20, "格式 20：s2g2 退回（header.same）");
         var exported = package.GetProperty("taskRules").EnumerateArray().ToList();
         exported.Select(r => r.GetProperty("code").GetString()).Should().Equal(LeadRule, PartnerRule);
         var lead = exported[0];

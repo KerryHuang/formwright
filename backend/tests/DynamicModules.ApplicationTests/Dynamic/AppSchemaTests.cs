@@ -50,7 +50,13 @@ public class AppSchemaTests
             config.Remove("defaultChain");
             // 格式 19（s2g1）才有的鍵
             foreach (var key in new[] { "lookup", "scaleFrom", "perUnitOf", "derive", "lockWhenReferenced" }) config.Remove(key);
+            // 格式 20（s2g2）才有的鍵；拿掉 linePick 的追溯欄位照舊格式改回唯讀
+            if (config.Remove("linePick")) config["readOnly"] = true;
+            config.Remove("derivedFrom");
         }
+        foreach (var conversion in (package["conversions"]?.AsArray() ?? [])
+                     .Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["conversions"]?.AsArray() ?? [])))
+            (conversion!["header"] as JsonObject)?.Remove("same");
         var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
         var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();
         if (percent is not null) lines["tolerancePercent"] = JsonNode.Parse(percent);

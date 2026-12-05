@@ -17,11 +17,13 @@ namespace DynamicModules.Application.Dynamic.TraceService;
 /// 處理人工輸入的結果、檢查上下限（max：變多或上限變小時；min：越界才擋，T-19），再以系統身分寫回基準量與欄位值（值相同不寫）。
 /// 寫回標成靜默，不觸發事件；事實後盾、簽核後盾豁免履約欄位。目標模組不可寫（擁有者關閉）時只檢查不寫回，重開時整批重算。
 /// 寫回不改變任何來源合計（履約欄位不能當合計），所以快照不會過期。
+/// 上游唯讀守衛第 5 種（s2g2 U-01）：來源合計變小（例如退回過帳）而被追溯列的單據處於鎖定下游的狀態 → 409 TraceUpstreamLocked；
+/// 人工改基準量不在此列（有自己的規則），取消、刪除、改掛由 <see cref="TraceGuardStage"/> 先擋。
 /// </summary>
 public sealed class TraceTotalStage(
     TraceTotalSnapshot snapshot, IRecordRepository records, IModuleRepository modules, IConversionRepository conversions,
     ITraceTotalRepository repo, IWriteJournal journal, IUnitOfWork uow, FieldTypeRegistry registry, IDynamicAccessGuard guard,
-    ICurrentUser user)
+    ICurrentUser user, TraceGraph graph, TraceMessages messages)
     : IWriteStage
 {
     public int Order => 9;
@@ -42,6 +44,7 @@ public sealed class TraceTotalStage(
             var after = RecordValueProcessor.Parse(current.ValuesJson);
             var before = merged.TryGetValue(group.Key, out var e) ? TraceTotalCalculator.BeforeOf(e)?.Values : after;
             var byField = group.ToDictionary(r => r.Field.Id);
+            if (await UpstreamLockedAsync(current, module, group, ct) is { } locked) return locked;
             foreach (var row in group)
             {
                 var cfg = row.Field.Config.TraceTotal!;
@@ -68,6 +71,18 @@ public sealed class TraceTotalStage(
         }
         await uow.CommitAsync(ct);
         return null;
+    }
+
+    /// <summary>來源合計變小的列，所屬單據鎖定下游時回 409（看表頭寫入前的值；第 5 種上游唯讀守衛）。</summary>
+    private async Task<ServiceResult?> UpstreamLockedAsync(Record row, Module module, IEnumerable<TraceTotalRow> rows, CancellationToken ct)
+    {
+        if (rows.FirstOrDefault(r => r.SumsAfter.Values.Sum() < r.SumsBefore.Values.Sum()) is not { } reduced) return null;
+        if (await graph.DocOfAsync(row, module, ct) is not { } doc || doc.Module.Workflow is not { } wf) return null;
+        var first = journal.Entries.FirstOrDefault(x => x.RecordId == doc.Record.Id);
+        var values = RecordValueProcessor.Parse(first is null ? doc.Record.ValuesJson : first.BeforeValues ?? first.AfterValues);
+        if (!wf.LocksDownstream(values)) return null;
+        var trace = new TraceDoc(doc.Record, doc.Module, wf.IsCancelled(values));
+        return ServiceResult.Conflict(await messages.UpstreamReducedAsync([trace], reduced.Field.LabelI18n, ct), MessageText.TraceUpstreamLocked);
     }
 
     /// <summary>寫回基準量與欄位值（靜默）。整批重算（<see cref="TraceTotalRecompute"/>）也用這裡。</summary>

@@ -64,6 +64,12 @@ public record FieldConfig
     /// <summary>reference（有 LinePick）：由追溯列推得本模組欄位（From：追溯列模組的欄位；To：本模組欄位）。</summary>
     public List<FillMapping>? Derive { get; init; }
 
+    /// <summary>
+    /// reference（唯讀 lineTrace、沒有 LinePick）：隨同模組另一個可手選追溯推得（s2g2，整合欄位用）：TraceFieldId 那個追溯欄位改值時，
+    /// 本欄位寫入追溯列的 FieldId 欄位值；追溯清空時一起清空；追溯沒變時本欄位不能改（同 derive 的鎖）。
+    /// </summary>
+    public DerivedFromConfig? DerivedFrom { get; init; }
+
     /// <summary>decimal（明細模組、唯讀）：履約欄位（s2e 設計 §4.4），值由夥伴整合宣告的來源推算。</summary>
     public TraceTotalConfig? TraceTotal { get; init; }
 
@@ -147,6 +153,9 @@ public record LookupBaseline(long? RefFieldId, long FieldId, JsonElement? Value,
 /// 可手選的明細追溯。HeaderGuard：追溯列表頭模組的下拉欄位與允許選項；Where：追溯列條件（同轉換明細條件，判斷不到當不符合）；
 /// PickerFieldIds：挑選清單多顯示的追溯列模組欄位。
 /// </summary>
+/// <summary>隨追溯推得（s2g2）：TraceFieldId 是同模組可手選追溯欄位，FieldId 是追溯列模組的欄位。</summary>
+public record DerivedFromConfig(long TraceFieldId, long FieldId);
+
 public record LinePickConfig(RefGuardConfig? HeaderGuard, ConversionLineWhere? Where, List<long>? PickerFieldIds = null);
 
 /// <summary>

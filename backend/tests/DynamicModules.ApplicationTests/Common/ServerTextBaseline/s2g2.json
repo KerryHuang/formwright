@@ -1,0 +1,26 @@
+{
+  "HeaderSameMismatch": {
+    "zh-TW": "{0}必須和原單相同",
+    "en-US": "{0} must be the same as on the source document",
+    "th": "{0} ต้องตรงกับเอกสารต้นทาง",
+    "vi": "{0} phải giống với chứng từ gốc"
+  },
+  "HeaderSameLocked": {
+    "zh-TW": "已經有下游「{0}」，不能改「{1}」",
+    "en-US": "Downstream document \"{0}\" already exists, so \"{1}\" cannot be changed",
+    "th": "มีเอกสารปลายทาง \"{0}\" แล้ว จึงเปลี่ยน \"{1}\" ไม่ได้",
+    "vi": "Đã có chứng từ sau \"{0}\" nên không thể đổi \"{1}\""
+  },
+  "ConversionSameInvalid": {
+    "zh-TW": "表頭一致欄位必須是表頭複製的目的欄位，而且不能重複",
+    "en-US": "Header fields that must match have to be targets of the header copy, without duplicates",
+    "th": "ฟิลด์ส่วนหัวที่ต้องตรงกันต้องเป็นฟิลด์ปลายทางของการคัดลอกส่วนหัว และห้ามซ้ำ",
+    "vi": "Trường đầu phiếu phải trùng khớp phải là trường đích của phần sao chép đầu phiếu và không được trùng lặp"
+  },
+  "TraceUpstreamLockedReduce": {
+    "zh-TW": "上游單據已結案：{0}。這筆會減少它的{1}，請先將上游重開（退出唯讀狀態）",
+    "en-US": "The upstream document is closed: {0}. This would reduce its {1}; reopen the upstream document (move it out of its read-only status) first",
+    "th": "เอกสารต้นทางปิดแล้ว: {0} รายการนี้จะลด{1}ของเอกสารนั้น โปรดเปิดเอกสารต้นทางใหม่ (ออกจากสถานะอ่านอย่างเดียว) ก่อน",
+    "vi": "Chứng từ trước đã kết thúc: {0}. Thao tác này sẽ làm giảm {1} của chứng từ đó; hãy mở lại chứng từ trước (thoát trạng thái chỉ đọc) trước"
+  }
+}

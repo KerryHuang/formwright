@@ -160,7 +160,7 @@ public class AppFormat18Tests : IDisposable
         await OpenAsync(Package(amending: amending));
         WorkflowOf().AmendingOf(Option("changing")).Should().Be(new AmendingFlag(expected == "object"));
         var (package, _) = await _rig.ExportAsync(Id);
-        package.GetProperty("formatVersion").GetInt32().Should().Be(19);
+        package.GetProperty("formatVersion").GetInt32().Should().Be(20);
         var states = package.GetProperty("workflows")[0].GetProperty("states").EnumerateArray().ToList();
         var a = states.Single(s => s.GetProperty("option").GetString() == "changing").GetProperty("amending");
         if (expected == "object") a.GetProperty("reasonRequired").GetBoolean().Should().BeTrue();

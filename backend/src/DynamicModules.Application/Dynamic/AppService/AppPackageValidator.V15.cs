@@ -167,7 +167,8 @@ public static partial class AppPackageValidator
 
     /// <summary>
     /// 整合的 traceTotals（s2e §4.4「來源宣告」，套件驗證 400）：target 是 with 列出的夥伴模組的欄位；module 是本積木包模組；
-    /// trace 是本整合新增、指向 target 模組的 lineTrace 欄位且在 module；sum 是 module 的數字欄位；states 是狀態判斷所在模組的選項；同一個 target 不能宣告兩次。
+    /// trace 是本整合新增、指向 target 模組的 lineTrace 欄位且在 module；sum 是 module 的數字欄位（可以是負數的公式，例如退回）；states 是狀態判斷所在模組的選項；
+    /// 同一個 target 在格式 19 以前只能宣告一次，格式 20 起 (target, module, trace) 唯一（s2g2 C-11）。
     /// </summary>
     private static void IntegrationTraceTotals(
         AppIntegrationDecl g, string at, IReadOnlyDictionary<string, TemplateModule> modules, Dictionary<string, TemplateField> fields,
@@ -187,7 +188,11 @@ public static partial class AppPackageValidator
             var targetModule = target?.Remainder.Split('.') is [var tm, _] ? tm : null;
             if (target is null || targetModule is null || !partners.TryGetValue(target.Value.App, out var allowed) || !allowed.Contains(targetModule))
                 errors.Add($"{tat}.target: 要寫 with 列出的夥伴模組欄位 <積木包 id>/<模組>.<欄位>");
-            else if (!seen.Add(t.Target)) errors.Add($"{tat}.target: 同一個整合重複宣告 {t.Target}");
+            // 格式 20 起同一履約欄位可有多個來源（s2g2 C-11），唯一鍵放寬成 (target, module, trace)
+            else if (!seen.Add(formatVersion >= ReturnFormatVersion ? $"{t.Target}|{t.Module}|{t.Trace}" : t.Target))
+                errors.Add(formatVersion >= ReturnFormatVersion
+                    ? $"{tat}: 同一個整合重複宣告 {t.Target} 的來源 {t.Module}（{t.Trace}）"
+                    : $"{tat}.target: 同一個整合重複宣告 {t.Target}");
             if (!modules.TryGetValue(t.Module ?? "", out var module)) { errors.Add($"{tat}.module: {t.Module} 不在積木包內"); continue; }
             var trace = g.Fields.FirstOrDefault(f => f is not null && Qualify(f.Module, f.Code) == t.Trace);
             var traceTarget = trace is null ? null : ConfigObject(trace.Config, "refTarget");

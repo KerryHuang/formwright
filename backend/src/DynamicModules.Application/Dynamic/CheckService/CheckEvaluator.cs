@@ -45,6 +45,8 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     /// </summary>
     public sealed class Prepared(Module module, ModuleCheck check, ConditionNode? where, Dictionary<long, Field> fields)
     {
+        /// <summary>明細模組：表頭處於取消類狀態的列不計（s2g2 設計 §7.2）；不是明細、表頭沒有流程或狀態欄沒有索引時為 null。</summary>
+        public AggregateCancelledParents? CancelledParents { get; init; }
         public Module Module { get; } = module;
         public ModuleCheck Check { get; } = check;
         public ConditionNode? Where { get; } = where;
@@ -68,7 +70,17 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
             node = parsed.Node;
         }
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
-        return (new Prepared(module, check, node, fields) { MaskNumbers = maskNumbers }, null);
+        return (new Prepared(module, check, node, fields) { MaskNumbers = maskNumbers, CancelledParents = await CancelledParentsAsync(module, ct) }, null);
+    }
+
+    private async Task<AggregateCancelledParents?> CancelledParentsAsync(Module module, CancellationToken ct)
+    {
+        if (ModuleRelations.DetailFieldOf(module) is not { Config.RefTarget.Key: { } parentKey } detail) return null;
+        if (await modules.GetByKeyAsync(parentKey, true, ct) is not { Workflow: { } wf } parent) return null;
+        var status = parent.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId);
+        if (status is null || !RecordIndexer.ShouldIndex(status)) return null;
+        var cancelled = wf.States.Where(s => s.Cancelled).Select(s => $"opt_{s.OptionId}").ToList();
+        return cancelled.Count == 0 ? null : new AggregateCancelledParents(detail.Id, status.Id, cancelled);
     }
 
     /// <summary>這個狀態（寫入前或寫入後的值）符合 where 才有組。</summary>
@@ -99,7 +111,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         AggregateResult agg;
         try
         {
-            agg = await records.AggregateAsync(new AggregateQuery(p.Module.Id, group.Keys, p.Where, sumField, time.Today), ct);
+            agg = await records.AggregateAsync(new AggregateQuery(p.Module.Id, group.Keys, p.Where, sumField, time.Today, p.CancelledParents), ct);
         }
         catch (AggregateOverflowException)
         {

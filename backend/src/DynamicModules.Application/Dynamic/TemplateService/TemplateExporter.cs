@@ -368,9 +368,44 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 }
                 else Warnings.Add(Text(Common.MessageText.ExportParentFilterSkipped, Label(f)));
             }
-            if (f.Config.Derive is { } derive && f.Config.LinePick is null)
+            if (f.Config.LinePick is { } pick)
             {
-                // 唯讀追溯的 derive（s2g1 C-19）：from、to 換回限定名；任一個解析不了整組不匯出
+                // 可手選追溯（s2g2 C-14）：headerGuard、where 換回限定名與選項代號，pickerFields 換回限定名；任一個解析不了整組不匯出
+                node.Remove("linePick");
+                var converted = new JsonObject();
+                var ok = true;
+                if (pick.HeaderGuard is { } hg)
+                {
+                    var codes = hg.OptionIds.Select(id => OptionCodeOrNull(id) ?? _external?.Option(hg.FieldId, id)).ToList();
+                    if (Symbol(hg.FieldId) is { } guarded && codes.All(c => c is not null))
+                        converted["headerGuard"] = new JsonObject { ["field"] = guarded, ["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()) };
+                    else ok = false;
+                }
+                if (pick.Where is { } pw)
+                {
+                    var codes = pw.OptionIds.Select(id => OptionCodeOrNull(id) ?? _external?.Option(pw.FieldId, id)).ToList();
+                    var via = pw.ViaFieldId is { } viaId ? Symbol(viaId) : null;
+                    if (Symbol(pw.FieldId) is { } whereField && codes.All(c => c is not null) && (pw.ViaFieldId is null || via is not null))
+                    {
+                        var w = new JsonObject();
+                        if (via is not null) w["via"] = via;
+                        w["field"] = whereField;
+                        w["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray());
+                        converted["where"] = w;
+                    }
+                    else ok = false;
+                }
+                if (pick.PickerFieldIds is { } pickers)
+                {
+                    if (pickers.All(Exported.Contains)) converted["pickerFields"] = new JsonArray(pickers.Select(x => (JsonNode?)JsonValue.Create(Code(x))).ToArray());
+                    else ok = false;
+                }
+                if (ok) node["linePick"] = converted;
+                else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
+            }
+            if (f.Config.Derive is { } derive)
+            {
+                // 追溯的 derive（s2g1 C-19；s2g2 起含可手選的套件欄位）：from、to 換回限定名；任一個解析不了整組不匯出
                 node.Remove("derive");
                 var maps = derive.Select(m => (From: Symbol(m.From), To: Symbol(m.To))).ToList();
                 if (maps.All(m => m.From is not null && m.To is not null))

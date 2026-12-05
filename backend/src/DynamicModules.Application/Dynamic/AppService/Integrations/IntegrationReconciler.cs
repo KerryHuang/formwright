@@ -672,7 +672,7 @@ public class IntegrationReconciler(
 
     /// <summary>固定值（header.set）空陣列與沒有視為相同：宣告沒寫 set 解析成 null，清掉後存的是空陣列（審查 T6 必修 5）。</summary>
     private static ConversionDefinition NoEmptySet(ConversionDefinition d) =>
-        d.Header.Set is { Count: 0 } ? d with { Header = d.Header with { Set = null } } : d;
+        d with { Header = d.Header with { Set = d.Header.Set is { Count: 0 } ? null : d.Header.Set, Same = d.Header.Same is { Count: 0 } ? null : d.Header.Same } };
 
     /// <summary>照宣告更新整合轉換時保留資料庫現有的允許超轉比例（超轉容許設計 D-08、TD-02）。</summary>
     private static ConversionInput KeepsTolerance(ConversionInput input, Conversion existing) =>
@@ -683,9 +683,10 @@ public class IntegrationReconciler(
     /// 新版拿掉 set 卻留著舊值，下一次調和就判定義不同、整合卡在 Blocked（審查 T6 必修 5）。
     /// </summary>
     private static ConversionInput ClearsSet(ConversionInput input) =>
-        input.Definition.Header.Set is null
-            ? input with { Definition = input.Definition with { Header = input.Definition.Header with { Set = [] } } }
-            : input;
+        input with { Definition = input.Definition with { Header = input.Definition.Header with
+        {
+            Set = input.Definition.Header.Set ?? [], Same = input.Definition.Header.Same ?? []   // header.same 同理（s2g2 C-18）
+        } } };
 
     /// <summary>
     /// 唯讀的一致性比對（升級預覽用，不建不改）：整合被擋下，或已安裝的欄位、事件、檢查和保存的宣告不一致，回原因；一致回 null。
@@ -740,6 +741,9 @@ public class IntegrationReconciler(
             if (f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("derive", out var derive) && derive.ValueKind == JsonValueKind.Array)
                 foreach (var map in derive.EnumerateArray())
                     if (map.TryGetProperty("to", out var to) && to.GetString() is { } own && !own.Contains('/')) world.FieldIds.TryAdd(own, -1);
+            if (f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("derivedFrom", out var derivedFrom) && derivedFrom.ValueKind == JsonValueKind.Object)
+                foreach (var name in new[] { "trace", "field" })
+                    if (derivedFrom.TryGetProperty(name, out var v) && v.GetString() is { } own && !own.Contains('/')) world.FieldIds.TryAdd(own, -1);
             if (ConfigString(f, "app") is { } app && open.Any(w => w.Id == app) && ConfigOf(f, world) is null) return app;
             world.FieldIds.TryAdd($"{f.Module}.{f.Code}", -1);
             world.FieldTypes.TryAdd($"{f.Module}.{f.Code}", f.Type);
@@ -952,6 +956,14 @@ public class IntegrationReconciler(
             if (!world.ModuleKeys.TryGetValue(lineModule, out var key)) return null;
             target["key"] = key;
             if ((node["linePick"] is not null || node["derive"] is not null) && !LinePickSymbols(node, lineModule, f.Module, world)) return null;
+        }
+        // 隨追溯推得（s2g2）：trace、field 是擁有者的欄位（含同一個整合先宣告的），換成 Id；解析不到回 null（整合 unbound）
+        if (node["derivedFrom"] is JsonObject derivedFrom)
+        {
+            static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            if (Str(derivedFrom["trace"]) is not { } trace || !world.FieldIds.TryGetValue(trace, out var traceId)
+                || Str(derivedFrom["field"]) is not { } field || !world.FieldIds.TryGetValue(field, out var fieldId)) return null;
+            node["derivedFrom"] = new JsonObject { ["traceFieldId"] = traceId, ["fieldId"] = fieldId };
         }
         return node.Deserialize<FieldConfig>(TemplateJson.Options);
     }

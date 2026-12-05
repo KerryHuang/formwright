@@ -34,7 +34,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
         IReadOnlySet<string>? requestSystemKeys, bool mirror, Func<Field, bool> writable, CancellationToken ct)
     {
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
-        var picks = fields.Where(f => f.Type == FieldType.Reference && (f.Config.LinePick is not null || f.Config.Derive is { Count: > 0 })).ToList();
+        var picks = fields.Where(f => f.Type == FieldType.Reference && (f.Config.LinePick is not null || DeriveMaps(f, fields).Count > 0)).ToList();
         if (picks.Count == 0 || mirror) return None;
         var derivedRefs = new HashSet<long>();
         var systemKeys = new HashSet<string>();
@@ -45,7 +45,7 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             // 追溯欄位對操作者不可寫（權限、唯讀規則、狀態機唯讀）又不是系統寫入：送來的值視同沒送，不推得、不清空（審查 M1）
             var sent = input.TryGetValue(field.Key, out var raw) && (writable(field) || requestSystemKeys?.Contains(field.Key) == true);
             var after = sent ? KeyOf(raw) : before;
-            var maps = (field.Config.Derive ?? []).Select(m => (m.From, To: fields.FirstOrDefault(f => f.Id == m.To)))
+            var maps = DeriveMaps(field, fields).Select(m => (m.From, To: fields.FirstOrDefault(f => f.Id == m.To)))
                 .Where(m => m.To is not null).ToList();
 
             if (after == before)
@@ -108,11 +108,11 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
     {
         if (previous is null || mirror) return;
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
-        foreach (var field in fields.Where(f => f.Type == FieldType.Reference && f.Config.Derive is { Count: > 0 }))
+        foreach (var field in fields.Where(f => f.Type == FieldType.Reference && DeriveMaps(f, fields).Count > 0))
         {
             var before = KeyIn(previous, field.Key);
             if (before is null || KeyIn(values, field.Key) != before) continue;
-            foreach (var map in field.Config.Derive!)
+            foreach (var map in DeriveMaps(field, fields))
             {
                 if (fields.FirstOrDefault(f => f.Id == map.To) is not { } to) continue;
                 if (requestSystemKeys?.Contains(to.Key) == true || errors.ContainsKey(to.Key)
@@ -121,6 +121,14 @@ public class LinePickStep(LinePickSelector selector, IRecordRepository records, 
             }
         }
     }
+
+    /// <summary>
+    /// 追溯欄位的推得對應：自己的 derive，加上同模組宣告 derivedFrom 指向它的欄位（s2g2：整合欄位隨套件追溯推得，To 是那個欄位）。
+    /// </summary>
+    public static List<FillMapping> DeriveMaps(Field trace, IEnumerable<Field> moduleFields) =>
+        (trace.Config.Derive ?? [])
+            .Concat(moduleFields.Where(f => f.Config.DerivedFrom is { } d && d.TraceFieldId == trace.Id).Select(f => new FillMapping(f.Config.DerivedFrom!.FieldId, f.Id)))
+            .ToList();
 
     private static Outcome Fail(string key, MessageRef error, bool conflict = false) => new(new HashSet<long>(), new HashSet<string>(), key, error, conflict);
 

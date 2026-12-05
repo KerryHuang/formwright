@@ -98,6 +98,7 @@ public static class AppJson
         if (missing.Count > 0) return Fail($"缺少必要屬性：{string.Join("、", missing)}");
         if (Format18KeysInOlderFormat(obj, version) is { Count: > 0 } newer) return Fail(string.Join("；", newer));
         if (Format19KeysInOlderFormat(obj, version) is { Count: > 0 } latest) return Fail(string.Join("；", latest));
+        if (Format20KeysInOlderFormat(obj, version) is { Count: > 0 } returns) return Fail(string.Join("；", returns));
 
         try
         {
@@ -172,6 +173,29 @@ public static class AppJson
             if (config["defaultChain"] is JsonArray chain && chain.OfType<JsonObject>().Any(l => l.ContainsKey("lookup")))
                 errors.Add(Need(at, "config.defaultChain[].lookup"));
         }
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 20 的新鍵（s2g2）在 19 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>：轉換（含整合轉換）的 header.same、
+    /// 模組與貢獻欄位的 linePick（整合欄位的 linePick 是格式 15）、整合欄位的 derivedFrom。
+    /// </summary>
+    internal static List<string> Format20KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.ReturnFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.ReturnFormatVersion} 才支援 {key}";
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        var conversions = Objects(obj["conversions"]).Concat(Objects(obj["integrations"]).SelectMany(g => Objects(g["conversions"])));
+        foreach (var c in conversions.Where(c => c["header"] is JsonObject h && h.ContainsKey("same")))
+            errors.Add(Need($"conversions[{Code(c, "code")}].header", "header.same"));
+        var own = Objects(obj["modules"]).SelectMany(m => Objects(m["blocks"]).SelectMany(b => Objects(b["fields"])).Select(f => (Module: Code(m, "code"), Field: f)))
+            .Concat(Objects(obj["contributions"]).SelectMany(c => Objects(c["fields"]).Select(f => (Module: Code(c, "module"), Field: f))));
+        foreach (var (module, f) in own.Where(x => x.Field["config"] is JsonObject config && config.ContainsKey("linePick")))
+            errors.Add(Need($"{module}.{Code(f, "code")}", "config.linePick"));
+        foreach (var f in Objects(obj["integrations"]).SelectMany(g => Objects(g["fields"])).Where(f => f["config"] is JsonObject config && config.ContainsKey("derivedFrom")))
+            errors.Add(Need($"{Code(f, "module")}.{Code(f, "code")}", "config.derivedFrom"));
         return errors;
     }
 

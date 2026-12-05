@@ -429,6 +429,7 @@ public sealed class TemplateInstantiator(
             || TemplateGraph.ConfigString(f.Config, "toleranceField") is not null
             || TemplateGraph.ConfigString(f.Config, "perUnitOf") is not null
             || TemplateGraph.ConfigArray(f.Config, "derive") is not null
+            || TemplateGraph.ConfigObject(f.Config, "linePick") is not null
             || TemplateGraph.ConfigObject(f.Config, "lookup") is not null
             || TemplateGraph.ConfigObject(f.Config, "scaleFrom") is not null
             || TemplateGraph.ConfigArray(f.Config, "defaultChain") is not null);
@@ -517,6 +518,8 @@ public sealed class TemplateInstantiator(
                 node.Remove("defaultChain");
                 node.Remove("perUnitOf"); // 每單位價格引用同模組的比例欄位（s2g1 C-03）
                 node.Remove("derive"); // 唯讀追溯的 derive 引用追溯列與本模組欄位（s2g1 C-19）
+                // 可手選追溯引用追溯列表頭與追溯列的欄位、選項（s2g2 C-14）；先照沒有 linePick 的明細追溯建成唯讀，第二輪再改回可手選
+                if (node.Remove("linePick")) node["readOnly"] = true;
                 node.Remove("lookup"); // 查表引用本模組、表頭與查表模組的欄位（s2g1 C-01）
                 node.Remove("scaleFrom"); // 位數來源引用本模組、表頭或參照目標的欄位（s2g1 C-02）
             }
@@ -536,6 +539,7 @@ public sealed class TemplateInstantiator(
                     long At(JsonNode? symbol) => Str(symbol) is { } s && Fields.TryGetValue(s, out var id) ? id : 0;
                     node["derive"] = new JsonArray(derive.Select(x => (JsonNode?)new JsonObject { ["from"] = At(x?["from"]), ["to"] = At(x?["to"]) }).ToArray());
                 }
+                if (node["linePick"] is JsonObject pick) node["linePick"] = LinePick(pick, Str(node["refTarget"]?["key"]) ?? "");
                 if (Str(node["perUnitOf"]) is { } unit)
                 {
                     node.Remove("perUnitOf");
@@ -588,6 +592,31 @@ public sealed class TemplateInstantiator(
             return field is not null && Fields.TryGetValue(field, out var fieldId)
                 ? new JsonObject { ["fieldId"] = fieldId, ["optionIds"] = options }
                 : new JsonObject { ["fieldId"] = 0, ["optionIds"] = new JsonArray() };
+        }
+
+        /// <summary>
+        /// 可手選追溯（s2g2 C-14，套件欄位）：headerGuard 同 refGuard；where 的 via、field 是限定欄位名（field 可以是主檔符號）、in 是選項代號；
+        /// pickerFields 是追溯列模組（<paramref name="lineModule"/>，本套件模組代號）的欄位代號。解析不了給 0，由欄位建立時的驗證回錯（不默默放寬）。
+        /// </summary>
+        private JsonNode LinePick(JsonObject pick, string lineModule)
+        {
+            long At(JsonNode? symbol) => Str(symbol) is { } s && Fields.TryGetValue(s, out var id) ? id : 0;
+            var converted = new JsonObject();
+            if (pick["headerGuard"] is JsonObject guard) converted["headerGuard"] = RefGuard(guard);
+            if (pick["where"] is JsonObject where)
+            {
+                var field = Str(where["field"]);
+                var split = TemplateGraph.SplitQualified(field);
+                var options = new JsonArray();
+                foreach (var code in where["in"] as JsonArray ?? [])
+                    options.Add(split is not null && Str(code) is { } o && Options.TryGetValue($"{split.Value.Module}.{o}", out var optionId) ? optionId : 0);
+                converted["where"] = new JsonObject
+                {
+                    ["viaFieldId"] = where["via"] is null ? null : At(where["via"]), ["fieldId"] = At(where["field"]), ["optionIds"] = options
+                };
+            }
+            if (pick["pickerFields"] is JsonArray pickers) converted["pickerFieldIds"] = new JsonArray(pickers.Select(x => (JsonNode?)(Str(x) is { } c && Fields.TryGetValue(TemplateGraph.Qualify(lineModule, c), out var pid) ? pid : 0)).ToArray());
+            return converted;
         }
 
         /// <summary>履約欄位（s2e §4.4）：max、min 是同模組欄位代號，換成 id；解析不了給 0，由欄位建立時的驗證回錯（不默默拿掉上下限）。</summary>
