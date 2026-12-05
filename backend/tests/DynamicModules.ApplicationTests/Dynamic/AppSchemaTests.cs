@@ -127,6 +127,24 @@ public class AppSchemaTests
     public void AppSchema_TolerancePercent_NumberAsString_OnlySchemaRejects(bool integration) =>
         Judge(integration, 14, "\"5\"").Should().Be((false, true));
 
+    /// <summary>s2g4b：手動動作、排程觸發、變更調和模式是格式 21 的新鍵，20 以下整份拒絕（伺服器端）；21 不因這些鍵被拒。</summary>
+    [Theory]
+    [InlineData("""{ "on": "action", "from": ["draft"] }""", null, ".trigger: formatVersion 21 才支援 on action")]
+    [InlineData("""{ "on": "schedule", "from": ["draft"], "at": "06:00", "orderBy": ["a-doc.no"] }""", null, ".trigger: formatVersion 21 才支援 at")]
+    [InlineData("""{ "on": "transition", "from": ["draft"], "to": "sent" }""", """{ "mode": "ignore" }""", ".amend: formatVersion 21 才支援 mode")]
+    public void Format21ManualKeys_RejectedInOlderFormat(string trigger, string? amend, string key)
+    {
+        string Package(int format) => $$"""
+            { "format": "formwright-app", "formatVersion": {{format}},
+              "manifest": { "id": "t-manual", "version": "1.0.0", "name": { "zh-TW": "測試" } }, "groups": [], "modules": [],
+              "events": [ { "code": "e1", "name": { "zh-TW": "e1" }, "active": true, "source": "a-doc", "trigger": {{trigger}}, "when": null,
+                "effects": []{{(amend is null ? "" : $", \"amend\": {amend}")}} } ] }
+            """;
+        var old = AppJson.Parse(Package(20));
+        old.Errors.Should().Contain(e => e.Contains(key));
+        AppJson.Parse(Package(21)).Errors.Should().NotContain(e => e.Contains("formatVersion 21"));
+    }
+
     /// <summary>會寫進檔案的屬性：可設定的公開屬性（IsMaster 這類計算屬性不序列化）。</summary>
     private static IEnumerable<string> Properties(Type type) =>
         type.GetProperties(BindingFlags.Public | BindingFlags.Instance).Where(p => p.CanWrite).Select(p => JsonNamingPolicy.CamelCase.ConvertName(p.Name));

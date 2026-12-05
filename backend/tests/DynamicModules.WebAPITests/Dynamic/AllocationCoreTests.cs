@@ -69,7 +69,12 @@ public sealed class AllocationCoreTests : IDisposable
             "trigger": { "on": "transition", "from": ["draft"], "to": "sent" }, "when": null,
             "effects": [ { "code": "claim", "kind": "claim", "target": "a-hold", "key": "a-hold.doc",
               "amount": { "side": "header", "expr": "{a-doc.qty}" }, "onShort": "reject",
-              "set": [ { "to": "a-hold.thing", "from": { "side": "header", "field": "a-doc.thing" } } ] } ] } ],
+              "set": [ { "to": "a-hold.thing", "from": { "side": "header", "field": "a-doc.thing" } } ] } ] },
+            { "code": "tal-hold-now", "name": { "zh-TW": "先保留" }, "active": true, "source": "a-doc",
+              "trigger": { "on": "action", "from": ["draft"] }, "when": null,
+              "effects": [ { "code": "claim", "kind": "claim", "target": "a-hold", "key": "a-hold.doc",
+                "amount": { "side": "header", "expr": "{a-doc.qty}" }, "onShort": "reject",
+                "set": [ { "to": "a-hold.thing", "from": { "side": "header", "field": "a-doc.thing" } } ] } ] } ],
           "checks": [ { "code": "tal-large", "name": { "zh-TW": "大量申請" }, "active": true, "module": "a-doc", "severity": "warn",
             "groupBy": ["a-doc.no"], "function": "count", "field": null,
             "where": { "all": [ { "field": "a-doc.qty", "op": "gt", "value": 50 } ] },
@@ -179,5 +184,35 @@ public sealed class AllocationCoreTests : IDisposable
 
         var ok = await PostAsync(Doc, "tal-large", ("物件", thing), ("數量", 60));
         ok.StatusCode.Should().Be(HttpStatusCode.Created, await Body(ok));
+    }
+
+    /// <summary>T-G60 手動動作：臨時套件的「先保留」按鈕（trigger.on action），不靠內建積木包。</summary>
+    [Fact]
+    public async Task ManualAction_ClaimsOnDemand_NoDuplicate_ShortRejected_WrongState409()
+    {
+        var thing = await SetupAsync();
+        var doc = await CreateAsync(Doc, ("物件", thing), ("數量", 4));
+        var record = await JsonOf(await _admin.GetAsync($"{Base}/records/{doc}"));
+        record.GetProperty("actions").EnumerateArray().Select(a => a.GetProperty("event").GetString()).Should().Equal("tal-hold-now");
+
+        var run = await _admin.PostAsync($"{Base}/records/{doc}/actions/tal-hold-now", null);
+        run.StatusCode.Should().Be(HttpStatusCode.OK, await Body(run));
+        (await AvailableAsync(thing)).Should().Be(6m);
+        (await _admin.PostAsync($"{Base}/records/{doc}/actions/tal-hold-now", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AvailableAsync(thing)).Should().Be(6m, "已保留足量，再按不重複佔用");
+
+        var big = await CreateAsync(Doc, ("物件", thing), ("數量", 20));
+        var shortRes = await _admin.PostAsync($"{Base}/records/{big}/actions/tal-hold-now", null);
+        var body = await Body(shortRes);
+        shortRes.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("AllocationShort");
+        (await AvailableAsync(thing)).Should().Be(6m);
+
+        var sentDoc = await CreateAsync(Doc, ("物件", thing), ("數量", 1));
+        (await SendDocAsync(sentDoc)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await JsonOf(await _admin.GetAsync($"{Base}/records/{sentDoc}"))).TryGetProperty("actions", out var none).Should().BeFalse(none.ToString());
+        var wrongState = await _admin.PostAsync($"{Base}/records/{sentDoc}/actions/tal-hold-now", null);
+        wrongState.StatusCode.Should().Be(HttpStatusCode.Conflict, await Body(wrongState));
+        (await Body(wrongState)).Should().Contain("EventActionNotAllowed");
     }
 }

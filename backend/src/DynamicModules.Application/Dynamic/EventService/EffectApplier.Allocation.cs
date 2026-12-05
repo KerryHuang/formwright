@@ -170,6 +170,11 @@ public partial class EffectApplier
                 foreach (var o in releaseSet)
                     if (allocFields.TryGetValue(o.To, out var to)) baseValues[to.Key] = o.Const is { ValueKind: JsonValueKind.String } c && c.GetString() == "today" && to.Type == FieldType.Date
                         ? JsonSerializer.SerializeToElement(Time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) : o.Const;
+                // 列已刪除：釋放列不再指向那一列（參照驗證不收已刪除的記錄）；維度與數量照寫，可用量照樣扣回
+                var lineGone = current is null && lineModule is not null;
+                if (lineGone)
+                    foreach (var f in allocFields.Values.Where(f => f.Type == FieldType.Reference && ReferenceId(baseValues.GetValueOrDefault(f.Key)) == key))
+                        baseValues.Remove(f.Key);
                 var keep = wanted;
                 foreach (var g in groups)
                 {
@@ -186,7 +191,7 @@ public partial class EffectApplier
                     decimal? alt = null;
                     if (setup.AllocAlt is { } af && altGroups.TryGetValue(string.Join("\u001f", g.Keys), out var altOutstanding))
                         alt = -(take == outstanding ? altOutstanding : Round(altOutstanding * take / outstanding, af));
-                    if (await WriteAllocationAsync(run, fx, setup, row, key, -take, alt, ct) is { } failed) return failed;
+                    if (await WriteAllocationAsync(run, fx, setup, row, lineGone ? null : key, -take, alt, ct) is { } failed) return failed;
                 }
             }
         }
@@ -199,10 +204,10 @@ public partial class EffectApplier
 
     /// <summary>寫一筆佔用列（數量正＝佔用、負＝釋放）並記事實。</summary>
     private async Task<ServiceResult?> WriteAllocationAsync(
-        EffectRun run, EventEffect fx, AllocationSetup setup, Dictionary<string, JsonElement?> values, long key, decimal qty, decimal? alt, CancellationToken ct)
+        EffectRun run, EventEffect fx, AllocationSetup setup, Dictionary<string, JsonElement?> values, long? key, decimal qty, decimal? alt, CancellationToken ct)
     {
         var keyField = setup.Allocation.Blocks.SelectMany(b => b.Fields).First(f => f.Id == fx.KeyFieldId);
-        values[keyField.Key] = JsonSerializer.SerializeToElement(key);
+        values[keyField.Key] = key is { } k ? JsonSerializer.SerializeToElement(k) : null;
         values[setup.AllocQty.Key] = JsonSerializer.SerializeToElement(qty);
         if (setup.AllocAlt is { } af) values[af.Key] = alt is { } a ? JsonSerializer.SerializeToElement(a) : null;
         var created = await Writer.CreateAsync(run.OwnerUserId, setup.Allocation.Key, values, null, ct);

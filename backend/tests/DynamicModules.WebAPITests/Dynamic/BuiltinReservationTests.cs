@@ -18,7 +18,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 可用量走索引的 raw SQL 加總，整個類別進 PostgreSQL 雙跑集。
 /// </summary>
 [Trait("Category", "Postgres")]
-public sealed class BuiltinReservationTests : IDisposable
+public sealed partial class BuiltinReservationTests : IDisposable
 {
     private const string Reserve = "inv-reserve", ReserveEvent = "inv-order-reserve", Conversion = "inv-order-to-shipment";
     private const string ReserveQty = "數量（庫存單位，預留正、釋放負）";
