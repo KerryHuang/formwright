@@ -667,6 +667,7 @@ s2e-a 把 `CurrentFormatVersion` 從 14 提高到 **15**；s2e-b1 提高到 **16
 | `integrations[]` | `traceTotals[]: { target, module, trace, sum, states? }` | 整合宣告履約來源（§4.4） | 15 |
 | `conversions[].lines`、`integrations[].conversions[].lines` | `fulfills` | 剩餘量扣基準量與其他來源（§4.5） | 15 |
 | 整合欄位 `config` | 允許的鍵加 `linePick`、`derive`（`AppPackageValidator.V5` 的白名單） | 整合新增可手選的 `lineTrace` | 15 |
+| 整合欄位 `config` | 允許的鍵再加 `refGuard`（[庫存強化](2026-12-03-inventory-enhancement-design.md) C-21） | 整合新增的參照欄位限目標狀態 | 20 |
 
 **s2e-b 的鍵（2026-12-02 定案）：** 拆成兩段時 s2e-b1 用 16、s2e-b2 用 17；不拆時全部是 16（§10.5 T-41）。每個鍵都寫進 `app.schema.json`（型別、列舉值、「格式 16／17 起」的說明），舊格式帶新鍵整份拒絕。
 
