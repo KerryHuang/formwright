@@ -288,5 +288,14 @@ describe('ConversionEditorDialog 扣量履約欄位（s2e §5.6、D-F3）', () =
   it('沒有宣告時不顯示', async () => {
     await mountDialog(conversion());
     expect(q('conversion-fulfills')).toBeNull();
+    expect(q('conversion-same')).toBeNull();
+  });
+
+  it('唯讀顯示積木包宣告的表頭一致欄位（s2g2 C-18）', async () => {
+    const c = conversion();
+    c.definition.header.same = [71];
+    await mountDialog(c);
+    expect(q('conversion-same')?.textContent).toContain('來源採購');
+    expect(q('conversion-same')?.querySelector('input, select')).toBeNull();
   });
 });

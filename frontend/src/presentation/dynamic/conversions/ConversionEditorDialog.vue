@@ -119,6 +119,12 @@ const fulfillsLabel = computed(() => {
   const field = lineSource.data.value?.blocks.flatMap((b) => b.fields).find((f) => f.id === id);
   return field ? resolveI18n(field.label, locale.value) : `#${id}`;
 });
+// 表頭一致欄位只能由積木包宣告（s2g2 C-18）：唯讀顯示目標欄位名稱，存檔不帶、後端保留原值
+const sameLabels = computed(() => {
+  const ids = props.conversion?.definition.header.same ?? [];
+  const fields = target.data.value?.blocks.flatMap((b) => b.fields) ?? [];
+  return ids.map((id) => { const f = fields.find((x) => x.id === id); return f ? resolveI18n(f.label, locale.value) : `#${id}`; }).join('、');
+});
 const clearLineTargetFields = () => Object.assign(form, { sourceLineFieldId: null, quantityTo: null, linesCopy: [] });
 
 // ---- save ----
@@ -204,6 +210,10 @@ const definitionErrors = computed(() => Object.entries(error.value?.errors ?? {}
               v-model="form.headerCopy" :from-options="headerFromOptions" :to-options="headerToOptions"
               :from-label="t('docflow.conversion.fromSource')" :to-label="t('docflow.conversion.toTarget')"
             />
+            <div v-if="sameLabels" class="text-body2" data-testid="conversion-same">
+              {{ t('docflow.conversion.same', { fields: sameLabels }) }}
+              <div class="text-caption text-muted">{{ t('docflow.conversion.sameHint') }}</div>
+            </div>
           </div>
 
           <div class="q-gutter-sm" data-testid="conversion-lines">

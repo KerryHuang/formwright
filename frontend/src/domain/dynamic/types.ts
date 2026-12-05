@@ -858,7 +858,8 @@ export interface ConversionWhereSource {
 export interface ConversionDefinition {
   /** Option ids of the source status field; empty means any state. */
   sourceStates: number[];
-  header: { sourceFieldId: number; copy: FillMap[] };
+  /** same：目標表頭必須等於原單的欄位（s2g2 C-18）。由積木包宣告，設計器唯讀顯示；存檔不帶、後端保留原值。 */
+  header: { sourceFieldId: number; copy: FillMap[]; same?: number[] | null };
   lines?: ConversionLines;
 }
 
