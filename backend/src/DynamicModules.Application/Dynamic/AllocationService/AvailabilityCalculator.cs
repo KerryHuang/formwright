@@ -24,7 +24,7 @@ public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand
 }
 
 /// <summary>
-/// 可用量（s2g4 C-06，設計 §15.3 D-42）：可用＝餘額（排除啟用中的排除條件）－已佔用。
+/// 可用量（s2g4 C-06，設計 §15.3 D-42）：可用＝餘額（排除啟用中的排除條件）－已佔用；已佔用是佔這本餘額的所有佔用帳合計（D-61，審查 R4）。
 /// 排除條件只扣現量、不扣佔用：落在不計入位置的佔用仍是承諾，照算（之後才改成不計入時，報表看得到超額佔用，T-G30）。
 /// 指定前 n 個維度時，每一層（只看前 1 個、前 2 個…前 n 個）都要有足夠的可用量，取最小值：只佔上層總量的佔用（深層維度空白）壓在上層。
 /// 全部走索引的 ScaledValue 加總；索引不完整丟 <see cref="AllocationIndexIncompleteException"/>（fail closed）。
@@ -63,14 +63,17 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
     public async Task<List<AvailabilityLevel>> LevelsAsync(AllocationSetup s, IReadOnlyList<string?> dims, CancellationToken ct)
     {
         var exclude = await ExclusionsAsync(s, ct);
+        var shared = await SetupsOfBalanceAsync(s.Balance.Id, ct);
         var levels = new List<AvailabilityLevel>();
         for (var depth = 1; depth <= Math.Min(dims.Count, s.BalanceDims.Count) && dims[depth - 1] is not null; depth++)
         {
             var prefix = dims.Take(depth).ToList();
             var onHand = Sum(await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id,
                 s.BalanceDims.Take(depth).Select(f => f.Id).ToList(), prefix, exclude), ct), s.BalanceQty);
-            var allocated = Sum(await records.SumBalanceAsync(new BalanceSumQuery(s.Allocation.Id, s.AllocQty.Id,
-                s.AllocDims.Take(depth).Select(f => f.Id).ToList(), prefix, []), ct), s.AllocQty);
+            var allocated = 0m;
+            foreach (var a in shared)
+                allocated += Sum(await records.SumBalanceAsync(new BalanceSumQuery(a.Allocation.Id, a.AllocQty.Id,
+                    a.AllocDims.Take(depth).Select(f => f.Id).ToList(), prefix, []), ct), a.AllocQty);
             levels.Add(new AvailabilityLevel(depth, onHand, allocated));
         }
         return levels;
@@ -91,14 +94,17 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         var onHand = await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, exclude), ct);
         var all = exclude.Count == 0 ? onHand
             : await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, []), ct);
-        var allocated = await records.SumBalanceAsync(new BalanceSumQuery(s.Allocation.Id, s.AllocQty.Id, s.AllocDims.Select(f => f.Id).ToList(), prefix, []), ct);
-        if (onHand.Concat(all).Concat(allocated).Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+        var allocated = new List<(BalanceSumRow Row, Field Qty)>();
+        foreach (var a in await SetupsOfBalanceAsync(s.Balance.Id, ct))
+            allocated.AddRange((await records.SumBalanceAsync(new BalanceSumQuery(a.Allocation.Id, a.AllocQty.Id, a.AllocDims.Select(f => f.Id).ToList(), prefix, []), ct))
+                .Select(r => (r, a.AllocQty)));
+        if (onHand.Concat(all).Concat(allocated.Select(x => x.Row)).Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
         var rows = new Dictionary<string, (IReadOnlyList<string?> Keys, decimal OnHand, decimal All, decimal Allocated)>();
         string Key(IReadOnlyList<string?> k) => string.Join("\u001f", k.Select(x => x ?? ""));
         (IReadOnlyList<string?>, decimal, decimal, decimal) Row(IReadOnlyList<string?> keys) => rows.GetValueOrDefault(Key(keys), (keys, 0m, 0m, 0m));
         foreach (var r in onHand) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, Scaled(r.ScaledSum, s.BalanceQty), e.Item3, e.Item4); }
         foreach (var r in all) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, Scaled(r.ScaledSum, s.BalanceQty), e.Item4); }
-        foreach (var r in allocated) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, e.Item3, e.Item4 + Scaled(r.ScaledSum, s.AllocQty)); }
+        foreach (var (r, qty) in allocated) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, e.Item3, e.Item4 + Scaled(r.ScaledSum, qty)); }
         return rows.Values.Where(r => r.Keys[0] is not null && (r.All != 0 || r.Allocated != 0))
             .Select(r => new AvailabilityRow(r.Keys, r.OnHand, r.All - r.OnHand, r.Allocated)).ToList();
     }

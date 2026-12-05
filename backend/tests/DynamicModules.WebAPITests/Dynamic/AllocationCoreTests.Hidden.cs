@@ -24,7 +24,7 @@ public sealed partial class AllocationCoreTests
     {
         await SetupAsync();
         var body = JsonNode.Parse(await (await _admin.GetAsync($"{Base}/events/tal-hold-now")).Content.ReadAsStringAsync())!.AsObject();
-        foreach (var key in new[] { "tal-claim", "tal-hold-now" })
+        foreach (var key in new[] { "tal-claim", "tal-hold-now", "tal-hold2-now" })
             (await _admin.DeleteAsync($"{Base}/events/{key}")).IsSuccessStatusCode.Should().BeTrue();
         body["key"] = "tal-copy";
         var ok = await _admin.PostAsJsonAsync($"{Base}/events", body);

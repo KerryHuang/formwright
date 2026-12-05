@@ -16,7 +16,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public sealed partial class AllocationCoreTests : IDisposable
 {
     private const string Apps = Base + "/apps";
-    private const string Thing = "tal-thing", Stock = "tal-stock", Hold = "tal-hold", Doc = "tal-doc";
+    private const string Thing = "tal-thing", Stock = "tal-stock", Hold = "tal-hold", Doc = "tal-doc", Hold2 = "tal-hold2";
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
 
@@ -62,6 +62,17 @@ public sealed partial class AllocationCoreTests : IDisposable
                 { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} },
                 { "code": "reverses", "type": "reference", "label": { "zh-TW": "沖銷" },
                   "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "a-hold" } } } ] } ] }
+            ,
+            { "code": "a-hold2", "key": "{{Hold2}}", "name": { "zh-TW": "保留二" }, "kind": "standalone", "titleField": "note",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "thing", "type": "reference", "label": { "zh-TW": "物件" },
+                  "config": { "refTarget": { "kind": "module", "key": "a-thing" }, "isFilterable": true } },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3, "required": true, "isFilterable": true } },
+                { "code": "doc", "type": "reference", "label": { "zh-TW": "申請單" },
+                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "a-doc" }, "isFilterable": true } },
+                { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} },
+                { "code": "reverses", "type": "reference", "label": { "zh-TW": "沖銷" },
+                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "a-hold2" } } } ] } ] }
           ],
           "workflows": [ { "module": "a-doc", "statusField": "status", "initial": "draft",
             "states": [ { "option": "draft" }, { "option": "sent", "readOnly": true } ],
@@ -75,7 +86,12 @@ public sealed partial class AllocationCoreTests : IDisposable
               "trigger": { "on": "action", "from": ["draft"] }, "when": null,
               "effects": [ { "code": "claim", "kind": "claim", "target": "a-hold", "key": "a-hold.doc",
                 "amount": { "side": "header", "expr": "{a-doc.qty}" }, "onShort": "reject",
-                "set": [ { "to": "a-hold.thing", "from": { "side": "header", "field": "a-doc.thing" } } ] } ] } ],
+                "set": [ { "to": "a-hold.thing", "from": { "side": "header", "field": "a-doc.thing" } } ] } ] },
+            { "code": "tal-hold2-now", "name": { "zh-TW": "先保留到第二本" }, "active": true, "source": "a-doc",
+              "trigger": { "on": "action", "from": ["draft"] }, "when": null,
+              "effects": [ { "code": "claim", "kind": "claim", "target": "a-hold2", "key": "a-hold2.doc",
+                "amount": { "side": "header", "expr": "{a-doc.qty}" }, "onShort": "reject",
+                "set": [ { "to": "a-hold2.thing", "from": { "side": "header", "field": "a-doc.thing" } } ] } ] } ],
           "checks": [ { "code": "tal-large", "name": { "zh-TW": "大量申請" }, "active": true, "module": "a-doc", "severity": "warn",
             "groupBy": ["a-doc.no"], "function": "count", "field": null,
             "where": { "all": [ { "field": "a-doc.qty", "op": "gt", "value": 50 } ] },
@@ -85,7 +101,9 @@ public sealed partial class AllocationCoreTests : IDisposable
               "balance": { "qty": "a-stock.qty", "dims": ["a-stock.thing"],
                 "exclude": [ { "code": "paused", "name": { "zh-TW": "暫停的物件" }, "active": false, "via": "a-stock.thing", "field": "a-thing.paused", "eq": true } ] } },
             { "module": "a-hold", "reversalField": "a-hold.reverses", "negate": ["a-hold.qty"], "swap": [],
-              "allocation": { "of": "a-stock", "qty": "a-hold.qty", "dims": ["a-hold.thing"], "guard": { "severity": "warn" } } } ]
+              "allocation": { "of": "a-stock", "qty": "a-hold.qty", "dims": ["a-hold.thing"], "guard": { "severity": "warn" } } },
+            { "module": "a-hold2", "reversalField": "a-hold2.reverses", "negate": ["a-hold2.qty"], "swap": [],
+              "allocation": { "of": "a-stock", "qty": "a-hold2.qty", "dims": ["a-hold2.thing"], "guard": { "severity": "warn" } } } ]
         }
         """;
 
@@ -195,7 +213,7 @@ public sealed partial class AllocationCoreTests : IDisposable
         var thing = await SetupAsync();
         var doc = await CreateAsync(Doc, ("物件", thing), ("數量", 4));
         var record = await JsonOf(await _admin.GetAsync($"{Base}/records/{doc}"));
-        record.GetProperty("actions").EnumerateArray().Select(a => a.GetProperty("event").GetString()).Should().Equal("tal-hold-now");
+        record.GetProperty("actions").EnumerateArray().Select(a => a.GetProperty("event").GetString()).Should().BeEquivalentTo("tal-hold-now", "tal-hold2-now");
 
         var run = await _admin.PostAsync($"{Base}/records/{doc}/actions/tal-hold-now", null);
         run.StatusCode.Should().Be(HttpStatusCode.OK, await Body(run));
