@@ -93,7 +93,7 @@ public class Pb1InventoryPackageTests : IDisposable
         field["config"]!["refTarget"]!["app"]!.GetValue<string>().Should().Be("purchase");
         var cancelled = package["workflows"]!.AsArray().Where(w => w!["states"]!.AsArray().Any(s => (bool?)s!["cancelled"] == true))
             .Select(w => (string)w!["module"]!);
-        cancelled.Should().BeEquivalentTo("receipt", "shipment", "adjust", "sreturn", "preturn");
+        cancelled.Should().BeEquivalentTo("receipt", "shipment", "adjust", "sreturn", "preturn", "transfer", "misc", "issue");
     }
 
     /// <summary>

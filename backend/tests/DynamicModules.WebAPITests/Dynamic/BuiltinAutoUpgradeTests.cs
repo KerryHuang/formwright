@@ -129,7 +129,23 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
         foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
+        StripStockDocs(p);
         StripReturns(p);
+    }
+
+    /// <summary>s2g3 才有的調撥、雜項、領退料與領料帳：模組、流程、事件、分錄與生產整合。</summary>
+    private static void StripStockDocs(JsonNode p)
+    {
+        string[] added = ["transfer", "transfer-line", "misc", "misc-line", "issue", "issue-line", "issue-use"];
+        void RemoveWhere(JsonArray array, Func<JsonNode?, bool> match)
+        {
+            foreach (var n in array.Where(match).ToList()) array.Remove(n);
+        }
+        RemoveWhere(p["modules"]!.AsArray(), n => added.Contains((string?)n!["code"]));
+        RemoveWhere(p["workflows"]!.AsArray(), n => added.Contains((string?)n!["module"]));
+        RemoveWhere(p["events"]!.AsArray(), n => added.Contains((string?)n!["source"]));
+        RemoveWhere(p["ledgers"]!.AsArray(), n => added.Contains((string?)n!["module"]));
+        RemoveWhere(p["integrations"]!.AsArray(), n => (string?)n!["code"] == "fromProduction");
     }
 
     /// <summary>s2g2（格式 20）才有的銷貨與採購退回：四個模組與其流程、事件、檢查、轉換、整合欄位與履約來源，以及進貨的 fulfills。</summary>
@@ -249,7 +265,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
         (await ApplyDefaultsAsync(admin, "inventory", inventory)).StatusCode.Should().Be(HttpStatusCode.OK);
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.1.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.2.0");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 

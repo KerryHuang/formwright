@@ -27,7 +27,7 @@ public class InventoryPackageTests
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(12, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）；銷退、採退各兩個模組（s2g2）");
+        p.Modules.Should().HaveCount(19, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）；銷退、採退各兩個模組（s2g2）；調撥、雜項、領退料各兩個與領料帳（s2g3）");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
@@ -99,12 +99,17 @@ public class InventoryPackageTests
         var p = Package.Value;
         p.Events.Select(e => e.Code).Should().BeEquivalentTo(
             "inv-receipt-post", "inv-receipt-cancel", "inv-shipment-post", "inv-shipment-cancel", "inv-adjust-post", "inv-adjust-opening-post", "inv-adjust-cancel",
-            "inv-sreturn-post", "inv-sreturn-cancel", "inv-preturn-post", "inv-preturn-cancel");
+            "inv-sreturn-post", "inv-sreturn-cancel", "inv-preturn-post", "inv-preturn-cancel",
+            "inv-transfer-post", "inv-transfer-cancel", "inv-misc-in-post", "inv-misc-out-post", "inv-scrap-post", "inv-misc-cancel",
+            "inv-issue-post", "inv-issue-return-post", "inv-issue-cancel");
         p.Checks.Select(c => c.Code).Should().Equal("inv-no-negative-stock", "inv-sreturn-within-source", "inv-preturn-within-source");
-        p.Ledgers.Should().ContainSingle().Which.Module.Should().Be("move");
+        p.Ledgers.Select(l => l.Module).Should().Equal("move", "issue-use");
         // 採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）；包內只有兩條退回轉換（s2g2 §7.2）
         p.Conversions.Select(c => c.Code).Should().Equal("inv-shipment-to-sreturn", "inv-receipt-to-preturn");
-        p.Integrations.Select(i => (i.Code, i.OnPartnerClosed)).Should().Equal(("fromPurchase", "skip"), ("fromSales", "skip"));
+        p.Integrations.Select(i => (i.Code, i.OnPartnerClosed)).Should().Equal(("fromPurchase", "skip"), ("fromSales", "skip"), ("fromProduction", "skip"));
+        var fromProduction = p.Integrations.Single(i => i.Code == "fromProduction");
+        fromProduction.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("issue.workOrder", "issue-use.workOrder");
+        fromProduction.Checks.Select(c => c.Code).Should().Equal("inv-issue-return-within-issued");
         var fromPurchase = p.Integrations.Single(i => i.Code == "fromPurchase");
         fromPurchase.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-po-to-receipt");
         fromPurchase.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("receipt.fromPo", "receipt-line.sourceLine", "preturn-line.poLine");

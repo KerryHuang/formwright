@@ -1,0 +1,218 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// s2g3 調撥、雜項出入庫、領退料（設計 2026-12-03-inventory-enhancement-design.md §8；驗收 T-G21～T-G23）。全部是庫存積木包的宣告。
+/// </summary>
+public class BuiltinStockDocsTests : IDisposable
+{
+    private readonly TestApp _app = new(seedDemoPeople: false);
+    private readonly HttpClient _admin;
+
+    public BuiltinStockDocsTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    private Task<InventoryRig> OpenAsync() => InventoryRig.OpenAsync(_admin, assignMembers: false, purchase: false);
+
+    /// <summary>開單（草稿）：表頭值以 zh-TW 標籤給、一列品項與數量。回傳原始回應。</summary>
+    private async Task<HttpResponseMessage> CreateAsync(InventoryRig rig, string code, Dictionary<string, object> header, long item, decimal qty)
+    {
+        var h = await rig.F(code);
+        var l = await rig.F($"{code}-line");
+        return await _admin.PostAsJsonAsync($"{Base}/modules/{rig.Key(code)}/records", new
+        {
+            values = header.ToDictionary(x => h[x.Key], x => x.Value),
+            details = new Dictionary<string, object[]>
+            {
+                [rig.Key($"{code}-line")] = [new { values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = qty } }]
+            }
+        });
+    }
+
+    private async Task<JsonElement> DraftAsync(InventoryRig rig, string code, Dictionary<string, object> header, long item, decimal qty)
+    {
+        var res = await CreateAsync(rig, code, header, item, qty);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    private async Task<HttpResponseMessage> TryPostAsync(InventoryRig rig, string code, JsonElement draft, string to = "已過帳") =>
+        await rig.TransitionAsync(_admin, await rig.GetAsync(Id(draft)), code, to);
+
+    private async Task<JsonElement> PostedAsync(InventoryRig rig, string code, Dictionary<string, object> header, long item, decimal qty)
+    {
+        var draft = await DraftAsync(rig, code, header, item, qty);
+        var res = await TryPostAsync(rig, code, draft);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    private static async Task ShouldFailAsync(HttpResponseMessage res, string message)
+    {
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        string.Join('\n', JsonSerializer.Deserialize<JsonElement>(body).GetProperty("errors").EnumerateObject()
+            .SelectMany(e => e.Value.EnumerateArray().Select(v => v.GetString()))).Should().Contain(message);
+    }
+
+    /// <summary>最後 <paramref name="count"/> 筆異動的（類型、倉庫、數量）。</summary>
+    private async Task<List<(string? Kind, long? Warehouse, decimal? Qty)>> LastMovesAsync(InventoryRig rig, int count)
+    {
+        var m = await rig.F("move");
+        return (await rig.MovesAsync()).TakeLast(count)
+            .Select(x => (Str(x, m["類型"]), Ref(x, m["倉庫"]), Num(x, m["數量（庫存單位，入正出負）"]))).ToList();
+    }
+
+    private Task<string> KindAsync(InventoryRig rig, string label) => rig.Opt("move", "類型", label);
+
+    [Fact]
+    public async Task TG21_Transfer_TwoMoves_ShortSourceBlocked_SameWarehouseRejected_CancelBlockedWhenConsumed()   // T-G21
+    {
+        var rig = await OpenAsync();
+        var item = await rig.ItemAsync("氣泡水");
+        var north = await rig.WarehouseAsync("N", "台北倉");
+        var south = await rig.WarehouseAsync("C", "台中倉");
+        await rig.OpeningAsync(north, item, 8);
+        Dictionary<string, object> Header(long from, long to) => new() { ["調出倉"] = from, ["調入倉"] = to };
+
+        var transfer = await PostedAsync(rig, "transfer", Header(north, south), item, 5);
+        (await LastMovesAsync(rig, 2)).Should().BeEquivalentTo(new[]
+        {
+            ((string?)await KindAsync(rig, "調撥出"), (long?)north, (decimal?)-5m),
+            (await KindAsync(rig, "調撥入"), south, 5m)
+        });
+
+        var shortDraft = await DraftAsync(rig, "transfer", Header(north, south), item, 4);
+        await ShouldFailAsync(await TryPostAsync(rig, "transfer", shortDraft), "庫存不足");
+
+        await ShouldFailAsync(await CreateAsync(rig, "transfer", Header(north, north), item, 1), "調出倉與調入倉不能相同");
+
+        await PostedAsync(rig, "misc", new() { ["類型"] = await rig.Opt("misc", "類型", "雜項出"), ["倉庫"] = south }, item, 3);
+        await ShouldFailAsync(await TryPostAsync(rig, "transfer", transfer, "已取消"), "庫存不足");
+        (await rig.BalanceAsync(item, north)).Should().Be(3m);
+
+        var back = await PostedAsync(rig, "transfer", Header(north, south), item, 2);
+        (await TryPostAsync(rig, "transfer", back, "已取消")).StatusCode.Should().Be(HttpStatusCode.OK, "調入倉夠沖時照常沖銷兩筆");
+        (await rig.BalanceAsync(item, north)).Should().Be(3m);
+        (await rig.BalanceAsync(item, south)).Should().Be(2m);
+    }
+
+    [Fact]
+    public async Task TG22_MiscInOutScrap_MoveKinds_ReasonOptionsExtendable_CancelReverses()   // T-G22
+    {
+        var rig = await OpenAsync();
+        var item = await rig.ItemAsync("清潔劑");
+        var wh = await rig.WarehouseAsync("N", "台北倉");
+        async Task<Dictionary<string, object>> Header(string type, string? reason = null)
+        {
+            var h = new Dictionary<string, object> { ["類型"] = await rig.Opt("misc", "類型", type), ["倉庫"] = wh };
+            if (reason is not null) h["原因"] = reason;
+            return h;
+        }
+
+        await PostedAsync(rig, "misc", await Header("雜項入"), item, 10);
+        (await LastMovesAsync(rig, 1)).Should().Equal((await KindAsync(rig, "雜項入"), wh, 10m));
+        var sample = await PostedAsync(rig, "misc", await Header("雜項出", await rig.Opt("misc", "原因", "樣品")), item, 3);
+        (await LastMovesAsync(rig, 1)).Should().Equal((await KindAsync(rig, "雜項出"), wh, -3m));
+        await PostedAsync(rig, "misc", await Header("報廢", await rig.Opt("misc", "原因", "過期")), item, 6);
+        (await LastMovesAsync(rig, 1)).Should().Equal((await KindAsync(rig, "報廢"), wh, -6m));
+        await ShouldFailAsync(await TryPostAsync(rig, "misc", await DraftAsync(rig, "misc", await Header("報廢"), item, 2)), "庫存不足");
+
+        (await TryPostAsync(rig, "misc", sample, "已取消")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await rig.BalanceAsync(item, wh)).Should().Be(4m);
+
+        // 原因選項在設計器增減
+        var field = long.Parse((await rig.F("misc"))["原因"][2..]);
+        var added = await _admin.PostAsJsonAsync($"{Base}/fields/{field}/options", new { label = new Dictionary<string, string> { ["zh-TW"] = "展示" }, color = "#888888" });
+        added.IsSuccessStatusCode.Should().BeTrue(await added.Content.ReadAsStringAsync());
+        var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/{rig.Key("misc")}"));
+        var value = module.GetProperty("blocks")[0].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("id").GetInt64() == field)
+            .GetProperty("options").EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "展示")
+            .GetProperty("value").GetString()!;
+        await DraftAsync(rig, "misc", await Header("雜項出", value), item, 1);
+    }
+
+    private const string Apps = Base + "/apps", Workorder = "prod-workorder";
+
+    private async Task OpenProductionAsync()
+    {
+        var body = new { groupMap = new[] { "viewer", "floor", "qa", "planner" }.ToDictionary(g => g, _ => (object)new { mode = "create" }) };
+        var res = await _admin.PostAsJsonAsync($"{Apps}/packages/production/open", body);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<long> WorkorderAsync(long item, long warehouse)
+    {
+        var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Workorder}"));
+        var fields = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
+        string Key(string label) => fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("key").GetString()!;
+        var released = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "狀態").GetProperty("options")
+            .EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "已發放").GetProperty("value").GetString()!;
+        var created = await PostOk(_admin, $"{Base}/modules/{Workorder}/records",
+            new { values = new Dictionary<string, object> { [Key("品項")] = item, [Key("品名")] = "成品乙", [Key("工令數量")] = 100, [Key("完工工序序號")] = 1 } });
+        var put = await _admin.PutAsJsonAsync($"{Base}/records/{Id(created)}", new
+        {
+            values = new Dictionary<string, object> { [Key("狀態")] = released, [Key("入庫倉")] = warehouse },
+            rowVersion = created.GetProperty("rowVersion").GetString()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+        return Id(created);
+    }
+
+    [Fact]
+    public async Task TG23_IssueAndReturn_ReturnCannotExceedIssued_PerWorkorderAndItem()   // T-G23
+    {
+        await OpenProductionAsync();
+        var rig = await OpenAsync();
+        var item = await rig.ItemAsync("原料甲");
+        var wh = await rig.WarehouseAsync("N", "原料倉");
+        await rig.OpeningAsync(wh, item, 100);
+        var order = await WorkorderAsync(await rig.ItemAsync("成品乙"), wh);
+        var issue = await rig.Opt("issue", "類型", "領料");
+        var back = await rig.Opt("issue", "類型", "退料");
+        Dictionary<string, object> Header(string type, long? workorder = null)
+        {
+            var h = new Dictionary<string, object> { ["類型"] = type, ["倉庫"] = wh };
+            if (workorder is { } w) h["工令"] = w;
+            return h;
+        }
+
+        var issued = await PostedAsync(rig, "issue", Header(issue, order), item, 10);
+        (await LastMovesAsync(rig, 1)).Should().Equal((await KindAsync(rig, "生產領用"), wh, -10m));
+        var returned = await PostedAsync(rig, "issue", Header(back, order), item, 4);
+        (await LastMovesAsync(rig, 1)).Should().Equal((await KindAsync(rig, "生產退料"), wh, 4m));
+
+        var over = await DraftAsync(rig, "issue", Header(back, order), item, 7);
+        await ShouldFailAsync(await TryPostAsync(rig, "issue", over), "退料超過已領");
+        (await rig.BalanceAsync(item, wh)).Should().Be(94m, "整筆回滾");
+        await ShouldFailAsync(await TryPostAsync(rig, "issue", issued, "已取消"), "退料超過已領");
+
+        // 沒填工令的不檢查
+        await PostedAsync(rig, "issue", Header(back), item, 50);
+
+        (await TryPostAsync(rig, "issue", returned, "已取消")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await TryPostAsync(rig, "issue", issued, "已取消")).StatusCode.Should().Be(HttpStatusCode.OK, "退料先取消後，領料可取消");
+        (await rig.BalanceAsync(item, wh)).Should().Be(150m);
+        await ShouldFailAsync(await TryPostAsync(rig, "issue", await DraftAsync(rig, "issue", Header(back, order), item, 1)), "退料超過已領");
+    }
+
+    [Fact]
+    public async Task TG23_InventoryOnly_NoWorkorderField_IssuePosts()   // T-G23 步驟 4
+    {
+        var rig = await OpenAsync();
+        var item = await rig.ItemAsync("辦公耗材");
+        var wh = await rig.WarehouseAsync("N", "台北倉");
+        await rig.OpeningAsync(wh, item, 5);
+        (await rig.F("issue")).Keys.Should().NotContain("工令");
+
+        await PostedAsync(rig, "issue", new() { ["類型"] = await rig.Opt("issue", "類型", "領料"), ["倉庫"] = wh }, item, 2);
+        (await rig.BalanceAsync(item, wh)).Should().Be(3m);
+    }
+}
