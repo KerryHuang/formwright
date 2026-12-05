@@ -1,17 +1,13 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
-using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.AppService.Integrations;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Dynamic.WorkflowService;
-using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Entities.Dynamic;
-using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Repositories.Dynamic;
-using DynamicModules.Domain.Rules;
 
 namespace DynamicModules.Application.Dynamic.EventService.CatchUp;
 
@@ -27,7 +23,7 @@ public sealed record CatchUpOption(string Event, Domain.ValueObjects.I18nText Na
 /// </summary>
 public class CatchUpPlanner(
     IAppRepository apps, IEventRepository events, IntegrationReconciler reconciler, EffectApplier applier, IModuleRepository modules,
-    IRecordRepository records, IDynamicAccessGuard guard, WorkflowEnforcer workflow, FieldTypeRegistry registry, IBusinessTime time)
+    IRecordRepository records, IDynamicAccessGuard guard, WorkflowEnforcer workflow, EventWhen eventWhen)
 {
     private List<AppIntegration>? _rows;
     private List<App>? _apps;
@@ -85,12 +81,7 @@ public class CatchUpPlanner(
                         return MessageRef.Of(MessageText.CatchUpReasonReversed);
 
         // (e) when 對目前值成立
-        if (def.When is { ValueKind: System.Text.Json.JsonValueKind.Object } when)
-        {
-            var parsed = ConditionParser.Parse(when, module, registry, ConditionUsage.Rule, await modules.ListUserIdsAsync(ct));
-            if (parsed.Node is null || !ConditionEvaluator.Evaluate(parsed.Node, values, registry, time.Today))
-                return MessageRef.Of(MessageText.CatchUpReasonWhen);
-        }
+        if (!await eventWhen.HoldsAsync(def, module, values, ct)) return MessageRef.Of(MessageText.CatchUpReasonWhen);
 
         // (b) 補了會真的建出東西：與執行同一個「這次會建立的列」
         var run = new EffectRun(t.Event, module, record.Id, record.OwnerUserId, values, 1);

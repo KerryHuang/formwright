@@ -1,17 +1,13 @@
 using System.Text.Json;
 using DynamicModules.Application.Common.Behaviors;
 using DynamicModules.Application.Common.Observability;
-using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.OpsService.RulePause;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Application.Dynamic.RecordService;
-using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Entities.Dynamic;
-using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
-using DynamicModules.Domain.Rules;
 
 namespace DynamicModules.Application.Dynamic.EventService;
 
@@ -21,10 +17,10 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// 彙總重算寫入的父記錄（靜默）不觸發。
 /// </summary>
 public class EventStage(
-    IWriteJournal journal, IEventRepository events, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time,
+    IWriteJournal journal, IEventRepository events, IModuleRepository modules,
     EffectApplier applier, AppService.Integrations.IntegrationGuardStage integrationGuard, RuleFailureNote notes,
     IPolicyReader policies, AppService.Integrations.TemplatePartnerScan templatePartners, AmendService.AmendmentStage amendmentStage,
-    AmendService.AmendmentScope amendmentScope, Amend.AmendReconciler reconciler) : IWriteStage
+    AmendService.AmendmentScope amendmentScope, Amend.AmendReconciler reconciler, EventWhen eventWhen) : IWriteStage
 {
     public const string Loop = "自動動作形成循環";
 
@@ -76,7 +72,7 @@ public class EventStage(
                     try
                     {
                         if (!Triggers(ev, module, before, after, entry.Kind)) continue;
-                        if (await WhenHoldsAsync(ev, module, after, ct) is false) continue;
+                        if (!await eventWhen.HoldsAsync(ev.Definition, module, after, ct)) continue;
                         if (ev.Definition.Effects.Count == 0) continue;
 
                         if (round >= maxDepth) return Known(ev, module, ServiceResult.Conflict(EventMessages.TooDeep(maxDepth), RuleErrorCodes.EventTooDeep));
@@ -145,11 +141,4 @@ public class EventStage(
 
     private static string? Raw(IReadOnlyDictionary<string, JsonElement?> d, string key) =>
         d.TryGetValue(key, out var v) && v is { ValueKind: not JsonValueKind.Null } e ? e.GetRawText() : null;
-
-    private async Task<bool?> WhenHoldsAsync(ModuleEvent ev, Module module, IReadOnlyDictionary<string, JsonElement?> after, CancellationToken ct)
-    {
-        if (ev.Definition.When is not { ValueKind: JsonValueKind.Object } when) return true;
-        var parsed = ConditionParser.Parse(when, module, registry, ConditionUsage.Rule, await modules.ListUserIdsAsync(ct));
-        return parsed.Node is null ? false : ConditionEvaluator.Evaluate(parsed.Node, after, registry, time.Today);
-    }
 }

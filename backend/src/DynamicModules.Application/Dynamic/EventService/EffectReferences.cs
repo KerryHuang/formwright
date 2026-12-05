@@ -27,6 +27,7 @@ public static partial class EffectReferences
         var fields = new HashSet<long>();
         var d = e.Definition;
         foreach (var w in d.Trigger.Watch ?? []) fields.Add(w);
+        fields.UnionWith(SettingFieldsOf(e));
         AddConditionFields(d.When, fields);
         foreach (var fx in d.Effects)
         {
@@ -63,6 +64,14 @@ public static partial class EffectReferences
             }
         }
         return new Refs(keys, fields);
+    }
+
+    /// <summary>排程的 orderBy 與變更調和的 releaseSet[].to（s2g4b 審查 B5）：不能停用、刪除的欄位，停用守衛與刪除盤點共用。</summary>
+    public static HashSet<long> SettingFieldsOf(ModuleEvent e)
+    {
+        var fields = new HashSet<long>(e.Definition.Trigger.OrderBy ?? []);
+        foreach (var s in e.Definition.Amend?.ReleaseSet ?? []) if (s is not null) fields.Add(s.To);
+        return fields;
     }
 
     public static HashSet<long> Of(ModuleCheck c)

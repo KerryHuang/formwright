@@ -177,7 +177,7 @@
             "notify": { "type": "object", "additionalProperties": false, "required": ["groups"],
               "properties": { "groups": { "type": "array", "items": { "type": "string", "minLength": 1 } } } },
             "mode": { "enum": ["resync", "ignore"], "description": "格式 21 起（s2g4 C-12）：resync 用在效果全是 claim 的事件，再確認時依變更後的明細釋放多佔的、補足少佔的；ignore 用在效果全是 release 的事件，變更不需調和。有 mode 時不寫 updateWhen、set、cancelWhenZero、notify" },
-            "releaseSet": { "type": "array", "description": "格式 21 起：只用在 resync，釋放列覆寫的常數欄位（to＋const）", "items": { "type": "object", "required": ["to", "const"], "properties": { "to": { "type": "string", "minLength": 1 }, "const": {} } } } } }
+            "releaseSet": { "type": "array", "description": "格式 21 起：只用在 resync，釋放列覆寫的常數欄位（to＋const）", "items": { "type": "object", "required": ["to", "const"], "additionalProperties": false, "properties": { "to": { "type": "string", "minLength": 1 }, "const": {} } } } } }
       }
     },
     "eventEffect": {

@@ -90,7 +90,7 @@ public class EventValidator(
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
     }
 
-    /// <summary>第一個 null 項目的路徑（效果、效果的 set、eachWhere 與其 optionIds）；沒有時 null。</summary>
+    /// <summary>第一個 null 項目的路徑（效果、效果的 set、eachWhere 與其 optionIds、amend.releaseSet）；沒有時 null。</summary>
     private static string? NullItemPath(EventDefinition def)
     {
         for (var i = 0; i < def.Effects.Count; i++)
@@ -101,6 +101,8 @@ public class EventValidator(
             if (fx.Set?.FindIndex(s => s is null) is >= 0 and var s) return $"{path}.set[{s}]";
             if (fx.EachWhere?.FindIndex(w => w is null || w.OptionIds is null) is >= 0 and var w) return $"{path}.eachWhere[{w}]";
         }
+        // amend.releaseSet（s2g4b 審查 B4）
+        if (def.Amend?.ReleaseSet?.FindIndex(s => s is null) is >= 0 and var r) return $"definition.amend.releaseSet[{r}]";
         return null;
     }
 

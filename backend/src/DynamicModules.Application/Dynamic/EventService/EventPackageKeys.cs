@@ -7,10 +7,11 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// 設計器的保存語意（s2e §4.10「設計器」、T-42）：事件編輯器看不懂的新鍵（效果的 eachWhere、ofRecord，對應的 $row、from.via，定義的 catchUp、amend）由積木包定義，
 /// 請求沒帶就保留原值，帶了而且不同就 400（同 §4.3 的保存語意）。避免設計器存一次就把整合事件改壞成 itemConflict。
 /// 佔用與釋放（s2g4 C-06，審查 R6）的結構鍵（keyFieldId、keyFrom、amount、altRatio）同樣處理，效果種類與目標也不能改；只有政策 onShort 可改。
+/// 手動動作與排程的觸發（審查 B3）同樣處理，只有排程時間 at 可改。
 /// </summary>
 public static class EventPackageKeys
 {
-    public const string LockedMessage = "逐列條件、$row、via、ofRecord、補連動、變更調和、佔用與釋放的鍵、數量公式與換算率這類設定由積木包定義，不能在設計器修改";
+    public const string LockedMessage = "逐列條件、$row、via、ofRecord、補連動、變更調和、佔用與釋放的鍵、數量公式與換算率、手動動作與排程的觸發（排程時間除外）這類設定由積木包定義，不能在設計器修改";
 
     /// <summary>回（保留新鍵後的定義, 是否改到新鍵）。</summary>
     public static (EventDefinition Definition, bool Locked) Keep(EventDefinition stored, EventDefinition input)
@@ -61,7 +62,26 @@ public static class EventPackageKeys
         var amend = input.Amend;
         if (amend is null) amend = stored.Amend;
         else if (!Same(amend, stored.Amend)) locked = true;
-        return (input with { Effects = effects, CatchUp = catchUp, Amend = amend }, locked);
+        var trigger = KeepTrigger(stored.Trigger, input.Trigger, ref locked);
+        return (input with { Trigger = trigger, Effects = effects, CatchUp = catchUp, Amend = amend }, locked);
+    }
+
+    /// <summary>
+    /// 手動動作與排程的觸發（s2g4b 審查 B3）由積木包定義：觸發種類不能改成或改離 action／schedule；from、orderBy 沒帶保留、帶了不同算改，
+    /// to、watch 帶了算改；只有排程時間 at 是政策（沒帶保留）。
+    /// </summary>
+    private static EventTrigger KeepTrigger(EventTrigger stored, EventTrigger input, ref bool locked)
+    {
+        if (!stored.IsManual && !input.IsManual) return input;
+        if (input.On != stored.On) locked = true;
+        if (input.FromStates is { } from && !from.Order().SequenceEqual((stored.FromStates ?? []).Order())) locked = true;
+        if (input.OrderBy is { } orderBy && !orderBy.SequenceEqual(stored.OrderBy ?? [])) locked = true;
+        if (input.ToState != stored.ToState || input.Watch is { Count: > 0 }) locked = true;
+        return input with
+        {
+            FromStates = input.FromStates ?? stored.FromStates, OrderBy = input.OrderBy ?? stored.OrderBy, Watch = stored.Watch,
+            At = input.At ?? stored.At
+        };
     }
 
     private static T? KeepKey<T>(T? input, T? stored, ref bool locked) where T : class

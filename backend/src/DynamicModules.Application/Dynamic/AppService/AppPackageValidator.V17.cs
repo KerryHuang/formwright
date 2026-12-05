@@ -14,7 +14,7 @@ public static partial class AppPackageValidator
     private const int PartnerEventFormatVersion = 17;
 
     /// <summary>
-    /// 清單裡的 null 項目（效果的 set、eachWhere 與其 in、catchUp.states）：先做結構驗證，後面解析參照時才不會撞例外變 500（修正輪 1 必修 7）。
+    /// 清單裡的 null 項目（效果的 set、eachWhere 與其 in、catchUp.states、amend.releaseSet）：先做結構驗證，後面解析參照時才不會撞例外變 500（修正輪 1 必修 7）。
     /// 有錯時呼叫端跳過這個事件的其餘驗證。效果本身是 null 由呼叫端先擋。
     /// </summary>
     private static List<string> NullItemErrors(AppEvent e, string at)
@@ -29,6 +29,9 @@ public static partial class AppPackageValidator
                 else if (w.In?.Any(x => x is null) == true) errors.Add($"{fat}.eachWhere[{i}].in: 不能有 null");
         }
         if (e.CatchUp?.States?.Any(s => s is null) == true) errors.Add($"{at}.catchUp.states: 不能有 null");
+        // amend.releaseSet（s2g4b 審查 B4）：null 項目解參照會變 500
+        foreach (var (s, i) in (e.Amend?.ReleaseSet ?? []).Select((s, i) => (s, i)).Where(x => x.s is null))
+            errors.Add($"{at}.amend.releaseSet[{i}]: 不能是 null");
         return errors;
     }
 

@@ -118,6 +118,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AmendService.AmendmentRecorder>();
         services.AddScoped<Dynamic.AmendService.AmendmentStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.AmendService.AmendmentStage>());
+        services.AddScoped<Dynamic.EventService.EventWhen>();
         services.AddScoped<Dynamic.EventService.EventStage>();
         services.AddScoped<Dynamic.EventService.FactBackstopStage>();
         services.AddScoped<Common.Behaviors.IWriteStage>(sp => sp.GetRequiredService<Dynamic.EventService.FactBackstopStage>());

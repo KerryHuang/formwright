@@ -14,9 +14,9 @@ public sealed record RecordActionOption(string Event, I18nText Name);
 
 /// <summary>
 /// 手動動作（s2g4 C-09，設計 §11、D-26）：來源模組上啟用中、觸發是 action 的自動動作。權限＝對這筆記錄有修改權
-/// （模組 Edit 且在資料範圍內，讀不到權限輸入當沒有）；記錄目前的狀態要在 from 裡（省略＝任一不是取消類的狀態）。
+/// （模組 Edit 且在資料範圍內，讀不到權限輸入當沒有）；記錄目前的狀態要在 from 裡（省略＝任一不是取消類的狀態），when 對目前值成立（審查 B2）。
 /// </summary>
-public class RecordActionPlanner(IEventRepository events, IDynamicAccessGuard guard)
+public class RecordActionPlanner(IEventRepository events, IDynamicAccessGuard guard, EventWhen eventWhen)
 {
     /// <summary>來源模組上的手動動作；夥伴是範本的整合登記的不算（同 EventStage）。</summary>
     public async Task<List<ModuleEvent>> ForModuleAsync(long moduleId, CancellationToken ct) =>
@@ -33,12 +33,19 @@ public class RecordActionPlanner(IEventRepository events, IDynamicAccessGuard gu
         return ev.Definition.Trigger.FromStates is { Count: > 0 } from ? from.Contains(state) : !wf.IsCancelledState(state);
     }
 
-    /// <summary>記錄回應用：呼叫者有權執行、記錄狀態也允許的手動動作。</summary>
+    /// <summary>狀態在 from 裡、when 對目前值成立（解析不了不成立）。手動動作與排程共用。</summary>
+    public async Task<bool> AllowsAsync(ModuleEvent ev, Record record, Module module, CancellationToken ct) =>
+        StateAllows(ev, record, module) && await eventWhen.HoldsAsync(ev.Definition, module, RecordValueProcessor.Parse(record.ValuesJson), ct);
+
+    /// <summary>記錄回應用：呼叫者有權執行、記錄狀態與條件也允許的手動動作。</summary>
     public async Task<List<RecordActionOption>> AvailableAsync(Record record, Module module, CancellationToken ct)
     {
         var list = await ForModuleAsync(module.Id, ct);
         if (list.Count == 0 || !module.IsWritable() || !await AuthorizedAsync(record, module, ct)) return [];
-        return list.Where(e => StateAllows(e, record, module)).Select(e => new RecordActionOption(e.Key, e.NameI18n)).ToList();
+        var options = new List<RecordActionOption>();
+        foreach (var e in list)
+            if (await AllowsAsync(e, record, module, ct)) options.Add(new RecordActionOption(e.Key, e.NameI18n));
+        return options;
     }
 }
 
@@ -60,7 +67,7 @@ public class RunRecordActionHandler(
         if ((await planner.ForModuleAsync(module.Id, ct)).FirstOrDefault(e => e.Key == request.Event) is not { } ev || !module.IsWritable())
             return ServiceResult.NotFound(NotFound);
         if (!await planner.AuthorizedAsync(record, module, ct)) return ServiceResult.Forbidden();
-        if (!RecordActionPlanner.StateAllows(ev, record, module))
+        if (!await planner.AllowsAsync(ev, record, module, ct))
             return ServiceResult.Conflict(MessageRef.Of(MessageText.EventActionNotAllowed, ev.NameI18n), MessageText.EventActionNotAllowed);
         var run = new EffectRun(ev, module, record.Id, record.OwnerUserId, RecordValueProcessor.Parse(record.ValuesJson), 1);
         if (await applier.ApplyAsync(run, ct) is { } failure) return failure;

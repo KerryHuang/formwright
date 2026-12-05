@@ -238,5 +238,11 @@
     "en-US": "The filter field must be a visible, filterable dropdown or reference field on the first dimension's master",
     "th": "ฟิลด์ตัวกรองต้องเป็นฟิลด์ดรอปดาวน์หรือฟิลด์อ้างอิงที่กรองได้และมองเห็นได้ในข้อมูลหลักของมิติแรก",
     "vi": "Trường lọc phải là trường danh sách hoặc tham chiếu có thể lọc và nhìn thấy trên dữ liệu chính của chiều thứ nhất"
+  },
+  "EventSettingFieldInUse": {
+    "zh-TW": "此欄位被自動動作「{0}」的排程排序或變更釋放設定使用，不能停用；請先修改該自動動作",
+    "en-US": "This field is used by the schedule order or amendment release settings of automation \"{0}\"; it cannot be deactivated. Change that automation first",
+    "th": "ฟิลด์นี้ถูกใช้ในการเรียงลำดับตามกำหนดเวลาหรือการตั้งค่าการปล่อยเมื่อแก้ไขของการทำงานอัตโนมัติ \"{0}\" จึงปิดใช้งานไม่ได้ โปรดแก้ไขการทำงานอัตโนมัตินั้นก่อน",
+    "vi": "Trường này đang được dùng trong thứ tự lịch chạy hoặc cài đặt giải phóng khi điều chỉnh của tác vụ tự động \"{0}\", không thể ngừng dùng. Hãy sửa tác vụ tự động đó trước"
   }
 }

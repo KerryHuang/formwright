@@ -87,6 +87,16 @@ public static partial class AppPackageValidator
         {
             case EventAmend.ResyncMode:
                 if (e.Effects.Count == 0 || e.Effects.Any(x => x?.Kind != EventEffect.ClaimKind)) errors.Add($"{at}.amend.mode: resync 只能用在效果全是 claim 的自動動作");
+                // releaseSet 每項都是 to＋const（審查 B4）；to 要在每個 claim 的目標佔用帳上（設計器驗證再查欄位是否存在、啟用）
+                for (var i = 0; i < (amend.ReleaseSet?.Count ?? 0); i++)
+                {
+                    var s = amend.ReleaseSet![i];
+                    if (s is null) errors.Add($"{at}.amend.releaseSet[{i}]: 不能是 null");
+                    else if (string.IsNullOrEmpty(s.To) || s.Const is null || s.From is not null || s.Formula is not null)
+                        errors.Add($"{at}.amend.releaseSet[{i}]: 只能寫 to 與 const");
+                    else if (e.Effects.Any(x => x is not null && !s.To.StartsWith(x.Target + ".", StringComparison.Ordinal)))
+                        errors.Add($"{at}.amend.releaseSet[{i}].to: {s.To} 必須是佔用效果目標的欄位");
+                }
                 break;
             case EventAmend.IgnoreMode:
                 if (e.Effects.Count == 0 || e.Effects.Any(x => x?.Kind != EventEffect.ReleaseKind)) errors.Add($"{at}.amend.mode: ignore 只能用在效果全是 release 的自動動作");

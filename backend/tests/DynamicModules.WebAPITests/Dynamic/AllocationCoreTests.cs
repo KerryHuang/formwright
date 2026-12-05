@@ -107,9 +107,9 @@ public sealed partial class AllocationCoreTests : IDisposable
         }
         """;
 
-    private async Task<long> SetupAsync()
+    private async Task<long> SetupAsync(string package = Package)
     {
-        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package, Encoding.UTF8, "application/json"));
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(package, Encoding.UTF8, "application/json"));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-alloc/open", new { groupMap = new Dictionary<string, object>() });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());

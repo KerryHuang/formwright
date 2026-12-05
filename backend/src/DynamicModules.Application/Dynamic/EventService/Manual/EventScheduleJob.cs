@@ -83,12 +83,13 @@ public sealed class EventScheduleJob(IServiceScopeFactory scopes, ILogger<EventS
         return (ids.Count, failed, error);
     }
 
-    /// <summary>來源模組裡狀態在 from 的記錄（沒有 from 時是不在取消類狀態的記錄），依 orderBy、進入目前狀態的時間、Id 排序。</summary>
+    /// <summary>來源模組裡狀態在 from 的記錄（沒有 from 時是不在取消類狀態的記錄）、when 成立（審查 B2），依 orderBy、進入目前狀態的時間、Id 排序。</summary>
     private static async Task<List<long>> OrderedTargetsAsync(IServiceProvider services, ModuleEvent ev, CancellationToken ct)
     {
         var module = await services.GetRequiredService<IModuleRepository>().GetByIdAsync(ev.SourceModuleId, includeChildren: true, ct);
         if (module is null || !module.IsWritable()) return [];
         var records = services.GetRequiredService<IRecordRepository>();
+        var when = services.GetRequiredService<EventWhen>();
         var matched = new List<Record>();
         var after = 0L;
         while (true)
@@ -96,7 +97,8 @@ public sealed class EventScheduleJob(IServiceScopeFactory scopes, ILogger<EventS
             var batch = await records.ListBatchByModuleAsync(module.Id, after, 200, ct);
             if (batch.Count == 0) break;
             after = batch[^1].Id;
-            matched.AddRange(batch.Where(r => !r.DeleteFlag && RecordActionPlanner.StateAllows(ev, r, module)));
+            foreach (var r in batch.Where(r => !r.DeleteFlag && RecordActionPlanner.StateAllows(ev, r, module)))
+                if (await when.HoldsAsync(ev.Definition, module, RecordValueProcessor.Parse(r.ValuesJson), ct)) matched.Add(r);
         }
         var entered = module.Workflow is { } wf
             ? await services.GetRequiredService<IRecordHistoryRepository>().LastChangedAsync(matched.Select(r => r.Id).ToList(), wf.StatusFieldId, ct)
@@ -140,7 +142,8 @@ public sealed class EventScheduleJob(IServiceScopeFactory scopes, ILogger<EventS
 public record RunScheduledEventRequest(long Id, string Event, JobLeaseFence Fence) : IRequest<ServiceResult>, IRecordWriteRequest;
 
 public class RunScheduledEventHandler(
-    IEventRepository events, EffectApplier applier, IRecordRepository records, IModuleRepository modules, IScheduledJobRepository jobs, IUnitOfWork uow)
+    IEventRepository events, EffectApplier applier, IRecordRepository records, IModuleRepository modules, IScheduledJobRepository jobs, IUnitOfWork uow,
+    RecordActionPlanner planner)
     : IRequestHandler<RunScheduledEventRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(RunScheduledEventRequest request, CancellationToken ct)
@@ -148,11 +151,11 @@ public class RunScheduledEventHandler(
         var fence = request.Fence;
         if (!await jobs.HoldsLeaseAsync(fence.JobKey, fence.Owner, fence.NowUtc, ct))
             return ServiceResult.Conflict("排程工作的租約已失效", JobLeaseFence.LostCode);
-        // 執行前重讀：排程開始後記錄可能已轉狀態、事件可能已停用
+        // 執行前重讀：排程開始後記錄可能已轉狀態、改了條件欄位、事件可能已停用（狀態與 when 在交易內重驗，審查 B2）
         if (await events.GetByKeyAsync(request.Event, ct) is not { Active: true } ev || ev.Definition.Trigger.On != EventTrigger.ScheduleOn) return ServiceResult.Success(null);
         if (await records.GetAsync(request.Id, ct) is not { DeleteFlag: false } record || record.ModuleId != ev.SourceModuleId) return ServiceResult.Success(null);
         if (await modules.GetByIdAsync(record.ModuleId, includeChildren: true, ct) is not { } module || !module.IsWritable()
-            || !RecordActionPlanner.StateAllows(ev, record, module)) return ServiceResult.Success(null);
+            || !await planner.AllowsAsync(ev, record, module, ct)) return ServiceResult.Success(null);
         var run = new EffectRun(ev, module, record.Id, record.OwnerUserId, RecordValueProcessor.Parse(record.ValuesJson), 1);
         if (await applier.ApplyAsync(run, ct) is { } failure) return failure;
         await uow.CommitAsync(ct);

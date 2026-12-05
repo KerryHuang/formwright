@@ -9,7 +9,7 @@ namespace DynamicModules.Application.Dynamic.AllocationService;
 /// 餘額與佔用定義的依賴守衛（審查 R3，設計 §15.3 D-58）：定義引用的欄位（數量、維度、單位、排除條件的維度與旗標、次數量）
 /// 不能停用；數量欄位另外不能取消可篩選與可排序（加總走索引）。刪除由 EffectReferences 擋。資料完整性守衛，寫死。
 /// </summary>
-public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository modules)
+public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository modules, IEventRepository events)
 {
     /// <summary>定義引用的欄位；Indexed＝執行期靠索引加總，必須保持有索引。</summary>
     public static IEnumerable<(long FieldId, bool Indexed)> FieldsOf(LedgerDefinition d)
@@ -33,7 +33,15 @@ public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository m
         }
     }
 
-    public Task<ServiceResult?> RejectDeactivateAsync(Field field, CancellationToken ct) => RejectAsync(field, indexedOnly: false, ct);
+    /// <summary>停用：另擋排程 orderBy 與變更調和 releaseSet 引用的欄位（s2g4b 審查 B5，排序與釋放列不能靜默落空）。</summary>
+    public async Task<ServiceResult?> RejectDeactivateAsync(Field field, CancellationToken ct)
+    {
+        if (await RejectAsync(field, indexedOnly: false, ct) is { } ledgerLocked) return ledgerLocked;
+        foreach (var e in await events.ListAsync(ct))
+            if (EventService.EffectReferences.SettingFieldsOf(e).Contains(field.Id))
+                return ServiceResult.Conflict(MessageRef.Of(MessageText.EventSettingFieldInUse, e.NameI18n), MessageText.EventSettingFieldInUse);
+        return null;
+    }
 
     public async Task<ServiceResult?> RejectConfigAsync(Field field, FieldConfig newConfig, CancellationToken ct)
     {
