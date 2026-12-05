@@ -227,7 +227,7 @@ mcp1 唯讀工具對應的既有 request（builder 審查時逐一查證，12 �
 5. 通過後填 ClaimsPrincipal：使用者 id、權杖 id、範圍、通道＝MCP。
 6. 更新最後使用時間與 IP，同一把權杖最多每 60 秒寫一次（技術限制，避免每次呼叫都寫）。
 
-401 回應帶 `WWW-Authenticate: Bearer`；mcp4 加 OAuth 時再補 `resource_metadata`。連續認證失敗時依來源 IP 降速（寫死，同登入降速）。
+401 回應帶 `WWW-Authenticate: Bearer`；mcp4 加 OAuth 時再補 `resource_metadata`（OAuth access token 的分流見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §6.6）。連續認證失敗時依來源 IP 降速（寫死，同登入降速）。
 
 ### 5.4 有效權限
 
@@ -599,7 +599,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 | 時間 | UTC |
 | 行為者 | 使用者 id；行為者種類（人員／維運服務帳號；排程工作為「系統」） |
 | 來源管道 | MCP |
-| 權杖 | 權杖 id（不存權杖本身）；mcp4 之後是 OAuth 授權 id |
+| 權杖 | 權杖 id（不存權杖本身）；OAuth 時是授權列的 Id（同一張表） |
 | 動作代碼 | `mcp.<工具名稱>`，例如 `mcp.query_records` |
 | 風險級別 | 唯讀／一般寫入／高風險 |
 | 目標 | 模組代碼、記錄 id；查詢類記回傳筆數與前 20 個記錄 id |
@@ -696,10 +696,10 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
   - PKCE S256。
   - Resource Indicators（RFC 8707）並驗 audience。
   - 驗 `iss`（RFC 9207）。
-  - client 註冊支援 CIMD 與 DCR：DCR 已 deprecated，但 Claude.ai 預設仍走 DCR。
+  - client 註冊只做 CIMD（依 Claude 官方文件，宣告 CIMD 時改用 CIMD，2026-12-05 查證；DCR 已 deprecated，列條件段 mcp4c；⚠️ 實機未驗：原寫「Claude.ai 預設仍走 DCR」與官方文件不一致，mcp4a 實機確認，若不走 CIMD 則 mcp4c 變必要，見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §20 R-01）。
 - 授權伺服器內建在產品裡，同意頁由 Formwright 自己顯示並要求登入。所以沒有規範所說的「代理第三方授權伺服器」型 confused deputy 問題。
   - 仍照規範做：每個 client 都要使用者同意、redirect URI 精確比對、state 單次。
-- OAuth 授權與個人權杖顯示在同一個個人頁、同樣可撤銷，稽核的權杖欄記授權 id。
+- OAuth 授權與個人權杖顯示在同一個個人頁（分「AI 服務連接器」「存取權杖」兩區）、同樣可撤銷，稽核的權杖欄記授權 id。細節見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md)。
 
 ## 10. 地端與雲端差異
 
@@ -762,7 +762,7 @@ mcp2 以後與 O3–O6 怎麼穿插，由主控依當時進度排定。mcp4 可�
 | mcp2a | 一般寫入工具、冪等鍵（[mcp2a 計畫](../plans/2026-11-11-mcp-server-mcp2a.md)）；寫入迴圈偵測（依 C3 使用者裁決（2026-11-12）：同一權杖或來源反覆寫同一筆，政策 `ops.ruleLoopTriggersPerRecord`） | mcp1 | 對照測試：MCP 建立／修改的記錄與畫面建立的完全相同（含事件、檢查、歷程）；重送同一冪等鍵不重複寫 |
 | mcp2b | 高風險業務工具、`mcp.highRiskTools` 與「多選代碼」政策型別 | mcp2a | 刪除與簽核同意都要兩段式；目標版本改變後確認碼失效；管理員把刪除移出清單後改成一般寫入；地板項目移不出去（依 C7 使用者裁決（2026-11-12）） |
 | mcp3 | 設計器工具（另寫設計） | mcp2b | 用 AI 從零建一個兩模組的小模組（草稿，由人啟用），設計器畫面看到結果一致；（2026-12-05：拿掉「套用套件走兩段式」，AI 不套用套件，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)，驗收 AC-20～AC-25、AC-26～AC-30） |
-| mcp4 | OAuth 2.1：受保護資源中繼資料、內建授權伺服器、CIMD 與 DCR、同意頁、授權列在個人頁 | mcp1 | Claude.ai 自訂連接器與 ChatGPT developer mode 連上雲端測試站並查到資料；撤銷授權後被拒 |
+| mcp4 | OAuth 2.1：範圍見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md)（2026-12-05：只做 CIMD，DCR 列條件段 mcp4c；切 mcp4a 連接器授權、mcp4b 管理與說明、mcp4c DCR） | mcp1 | Claude.ai 自訂連接器與 ChatGPT developer mode 連上**非 Demo、有 https 公開網址的測試站**並查到資料；撤銷授權後被拒 |
 | mcpO1 | 維運唯讀工具、維運服務帳號（權杖注入依 C6）、`ops.read`、`ops.remoteDiagnosticsEnabled`（依 C1） | mcp1、O4 | 照維運設計 O4 驗收；另驗服務帳號查業務記錄被拒、不能登入畫面、`Ops:Edition`＝`OnPrem` 時認證被拒 |
 | mcpO2 | 維運處置工具、`ops.act` | mcp1、O6 | 照維運設計 O6 驗收 |
 
@@ -1036,7 +1036,7 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 | `mcp.allowedGroups` | 可用的群組 | 空（全部） | S | — | mcp1a |
 | `mcp.tokenMaxLifetimeDays` | 權杖最長效期 | 90 | S | 1–365 | mcp1a |
 | `mcp.tokenDefaultLifetimeDays` | 預設效期 | 30 | S | 1–365 | mcp1a |
-| `mcp.tokenMaxPerUser` | 每人權杖數 | 10 | S | 1–50 | mcp1a |
+| `mcp.tokenMaxPerUser` | 每人權杖數（2026-12-05 起 mcp4 把 OAuth 連接器一併算入，改稱「權杖與連接器數」） | 10 | S | 1–50 | mcp1a |
 | `mcp.callsPerMinute` | 每分鐘呼叫上限 | 60 | S | 1–600 | mcp1a |
 | `mcp.callsPerDay` | 每日呼叫上限 | 5000 | S | 100–100000 | mcp1a |
 | `mcp.maxRows` | 單次回傳筆數（也是一次最多標記已讀的通知數，#82） | 50 | S | 1–200 | mcp1a |
@@ -1045,6 +1045,9 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 | `mcp.highRiskWithoutElicitation` | client 不支援 elicitation 時：退回確認碼（`code`）或拒絕高風險工具（`reject`） | `code` | S | 兩個選項 | mcp2b（主控裁決，待使用者確認） |
 | `mcp.designToolsEnabled` | 允許 AI 設計器工具（2026-12-05 加；mcp3a，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §9） | 否 | S | — | mcp3a |
 | `mcp.designWritesPerMinute` | AI 設計器寫入每分鐘上限（2026-12-05 加；mcp3b） | 10 | S | 1–60 | mcp3b |
+| `mcp.oauthEnabled` | 允許 AI 服務連接器（2026-12-05 加；mcp4a，見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §8） | 否 | S | — | mcp4a |
+| `mcp.oauthAllowedHosts` | 允許的 AI 服務網域（型別 `HostList`；2026-12-05 加；mcp4a） | `claude.ai,claude.com,chatgpt.com` | S | 0–20 項 | mcp4a |
+| `mcp.oauthAllowLoopback` | 允許本機程式用連接器授權（2026-12-05 加；mcp4a） | 否 | S | — | mcp4a |
 
 沿用其他文件的政策，不另設：
 
@@ -1078,6 +1081,7 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 - 工具名稱與描述是固定文字，不夾帶使用者定義的內容；記錄內容一律放在標成不可信的 `data` 區。
 - 高風險地板（依 C7 使用者裁決（2026-11-12））：改權限、套用應用程式套件、刪除模組或欄位、全部維運處置工具（改權限與套用套件沒有 AI 工具，見 §6.4 註記）。唯讀工具不能設成高風險。
 - mcp3 新增的可寫死項目（2026-12-05，細節與分類見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §17）：工具清單、名稱、級別、範圍歸屬；`design.*` 只給有設計器權限的人、`design.write` 要連同 `design.read`；AI 不能改權限、設定「不提供給 AI」、開關積木包、啟用停用模組、寫流程類設定；定義帶權限或 AI 旗標整份拒收、不能引用 AI 看不到的欄位；「影響既有資料」的三種分類；修改類比對 `moduleVersion`；範本格式 2 作為定義格式；`describe_module_design` 的 `include` 區段；迴圈偵測的目標對照。數量上限與預設值一律是政策。
+- mcp4 新增的可寫死項目（2026-12-05，清單與分類見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §15）：只有授權碼＋PKCE S256、公開 client、`ops.*` 不經 OAuth、redirect URI 逐字比對、授權回應帶 `iss`、access token 1 小時與授權碼 5 分鐘等效期、refresh 輪替與 30 秒寬限、權杖與碼 32 bytes 隨機值加 SHA-256、每次呼叫比對 audience、CIMD 抓取限制（https、擋內部位址、不轉址、5 秒、5 KB）、可用條件（https、無路徑、非 Demo）。網域清單、效期、開關、上限都是政策。
 - 確認碼單次有效，綁權杖、工具、參數雜湊、目標版本；只存雜湊；驗證失敗不說明原因。
 - 稽核寫不進去就不回資料；權杖、確認碼、密碼不進稽核與 log。
 - 只在 HTTPS 收權杖（loopback 例外；地端內網要放行 HTTP 必須明確設部署設定，啟動記 Warning）。
@@ -1338,7 +1342,7 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 **T13 OAuth 用內建授權伺服器**：理由如下，選錯代價是若改接外部 IdP，同意頁與授權清單要改成轉接，個人權杖不受影響。
   - 雲端版每客戶一套，帳號就在產品裡，外接 IdP 反而要同步帳號。
   - 內建也避開規範所說的代理型 confused deputy。
-  - 候選函式庫 OpenIddict，授權與版本在 mcp4 開工前查證。
+  - 候選函式庫 OpenIddict：2026-12-05 查證結論是自建窄版授權伺服器，不用 OpenIddict（CIMD、RFC 9728、與既有權杖列的橋接都要自己做），理由見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §6.1。
   - mcp4 可以視雲端版第一個客戶是否要用 Claude.ai 或 ChatGPT 而提前到 mcp3 之前。
 
 **T14 稽核 fail closed**：理由是「沒記到的 AI 存取」是最糟的情況；寫入類用 `IWriteStage` 與業務同交易。選錯代價：稽核表出問題時 MCP 整個不能用；畫面不受影響。
@@ -1408,7 +1412,7 @@ builder 審查（2026-11-11）的 (b) 類中與本文件有關的，主控照建
 4. **「不提供給 AI」旗標與套件格式**：要查欄位設定在套件裡是不是整包序列化、格式驗證會不會擋未知屬性；若要升格式版本，排在 mcp1b 並和當時的格式順序（簽核 8、s2e 9、10）對齊。（回填：格式 8 是簽核、9 是流程圖、10 是 i3c 帶旗標，s2e 改用 11。）
 5. **公式與標題樣板引用遮罩欄位**：mcp1a 已一起遮（§5.5，計畫 Q3）；使用者 2026-11-21 裁決畫面通道也補（#74、#75）。
 6. **雲端版的合約與隱私說明**：資料經 AI client 送到第三方，訂閱條款要寫清楚責任歸屬；雲端版方案是否都含 MCP，也是商業決定。
-7. **Claude.ai 靜態標頭連接**：Claude.ai 有 static headers 選項，但是 beta、限定組織，可能讓雲端版在 mcp4 之前就能用個人權杖接 Claude.ai。目前以「不可用」為保守假設，mcp4 前再查一次。
+7. **Claude.ai 靜態標頭連接**：已查證（2026-12-05）：自訂連接器支援固定標頭；個人方案可用個人權杖，組織方案（Team、Enterprise）全組織共用一把、不建議；⚠️ 實機結果待 mcp4a（[mcp4 設計](2026-12-05-mcp4-oauth-design.md) §11.3、§20 R-03）。
 8. **ChatGPT 的 transport 支援**：OpenAI 文件範例仍是 SSE，是否支援 Streamable HTTP 與 2026-07-28 協定未查證；mcp4 開工前實測。
 9. **多實例**：每分鐘 rate limiter 與認證失敗降速都在記憶體；雲端版若要多實例，要和維運設計 §15 第 8 條一起改成共享狀態。
 10. **SDK 能否固定回 JSON、不開 SSE**：不能（mcp1a 實測，逐種回應見 §17 第 5 點）；轉送點要讀 SSE。

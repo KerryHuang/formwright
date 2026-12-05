@@ -170,6 +170,8 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
 
 ### 從備份還原（SQLite）
 
+> 產品內還原（階段 5 的 v5 段，設計見 [階段 5 設計](superpowers/specs/2026-12-05-stage5-views-wrapup-design.md) §10）上線後，一般還原改在產品畫面做（手冊 23.5）；它還沒上線前，以及產品起不來時，用下面的手動步驟。手動步驟保留為退路。
+
 安裝版（Windows、Ubuntu、Docker compose）的指令與路徑見[安裝版的還原](#安裝版的還原)。
 
 1. 停站台。
