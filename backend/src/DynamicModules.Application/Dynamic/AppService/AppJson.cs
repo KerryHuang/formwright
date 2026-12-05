@@ -209,7 +209,7 @@ public static class AppJson
 
     /// <summary>
     /// 格式 21 的新鍵（s2g4）在 20 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>：分錄的 balance、allocation，
-    /// 效果種類 claim、release 與效果的 key、keyFrom、amount、altRatio、onShort，檢查的 severity，整合事件的 activeIsPolicy；
+    /// 效果種類 claim、release 與效果的 key、keyFrom、amount、altRatio、onShort，檢查的 severity，整合事件的 activeIsPolicy，整合欄位設定的 traceTotal、formula、resultType；
     /// s2g4b 的觸發 on action／schedule 與 at、orderBy，amend 的 mode、releaseSet。
     /// </summary>
     internal static List<string> Format21KeysInOlderFormat(JsonObject obj, int version)
@@ -223,6 +223,11 @@ public static class AppJson
             foreach (var key in new[] { "balance", "allocation" }.Where(l.ContainsKey))
                 errors.Add(Need($"ledgers[{Code(l, "module")}]", key));
         var integrations = Objects(obj["integrations"]).ToList();
+        // 整合欄位的履約欄位與公式（審查 R8）：依原始鍵判斷，traceTotal: null 也算
+        foreach (var f in integrations.SelectMany(g => Objects(g["fields"])))
+            if (f["config"] is JsonObject config)
+                foreach (var key in new[] { "traceTotal", "formula", "resultType" }.Where(config.ContainsKey))
+                    errors.Add(Need($"{Code(f, "module")}.{Code(f, "code")}", $"config.{key}"));
         var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))
             .Concat(integrations.SelectMany(g => Objects(g["events"]).Select(e => (At: $"integrations[{Code(g, "code")}].events[{Code(e, "code")}]", Event: e))));
         foreach (var (at, e) in events)

@@ -34,6 +34,20 @@ public class AppSchemaTests
     /// </summary>
     private static (bool Schema, bool Server) Judge(bool integration, int format, string? percent)
     {
+        var package = OlderBase(integration, format);
+        var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
+        var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();
+        if (percent is not null) lines["tolerancePercent"] = JsonNode.Parse(percent);
+
+        var parsed = AppJson.Parse(package.ToJsonString());
+        parsed.Errors.Should().BeEmpty();
+        var server = !AppPackageValidator.Validate(parsed.V2!).Errors.Any(e => e.Contains("lines.tolerancePercent"));
+        return (Evaluator.Evaluate(package).IsValid, server);
+    }
+
+    /// <summary>內建積木包改成舊格式：拿掉該格式以後才有的鍵，整份在 schema 與伺服器都合法。</summary>
+    private static JsonNode OlderBase(bool integration, int format)
+    {
         var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, integration ? "inventory.app.json" : "sales.app.json");
         var package = JsonNode.Parse(File.ReadAllText(file))!;
         package["formatVersion"] = format;
@@ -56,6 +70,10 @@ public class AppSchemaTests
         }
         // 格式 20（s2g3）才有的鍵：整合欄位的 refGuard、整合的 blockWhenSet、比兩個參照欄位的規則
         foreach (var integrationConfig in integrationFields.Select(f => f!["config"]).OfType<JsonObject>()) integrationConfig.Remove("refGuard");
+        // 格式 21（s2g4）才有的整合欄位設定：履約欄位與公式（公式欄位改成小數，基底才合舊格式）
+        foreach (var f in integrationFields.OfType<JsonObject>())
+            if (f["config"] is JsonObject c && (c.Remove("traceTotal") | c.Remove("formula") | c.Remove("resultType")) && (string?)f["type"] == "formula")
+                f["type"] = "decimal";
         foreach (var g in package["integrations"]?.AsArray() ?? []) g!.AsObject().Remove("blockWhenSet");
         foreach (var module in package["modules"]!.AsArray())
         {
@@ -77,14 +95,40 @@ public class AppSchemaTests
         }
         foreach (var check in (package["checks"]?.AsArray() ?? []).Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["checks"]?.AsArray() ?? [])))
             check!.AsObject().Remove("severity");
-        var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
-        var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();
-        if (percent is not null) lines["tolerancePercent"] = JsonNode.Parse(percent);
+        return package;
+    }
 
+    /// <summary>
+    /// 審查 R8：格式 21 的新鍵以原始鍵存在性判斷（值是 null 也算），schema 與伺服器同案一致；頂層事件不收 activeIsPolicy（只給整合事件）。
+    /// </summary>
+    [Theory]
+    [InlineData("traceTotal")]
+    [InlineData("formula")]
+    [InlineData("resultType")]
+    public void R8_Format20_IntegrationFieldComputedKeyEvenNull_RejectedBySchemaAndServer(string key)
+    {
+        var package = OlderBase(integration: true, 20);
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        package["integrations"]!.AsArray().SelectMany(g => g!["fields"]?.AsArray() ?? []).First()!["config"]!.AsObject()[key] = null;
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse($"schema 要拒絕格式 20 的 {key}: null");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains(key) && e.Contains("formatVersion 21"));
+    }
+
+    [Fact]
+    public void R8_Format21_ActiveIsPolicy_OnlyInIntegrationEvents_SchemaAgreesWithServer()
+    {
+        var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json");
+        var package = JsonNode.Parse(File.ReadAllText(file))!;
+        package["formatVersion"]!.GetValue<int>().Should().Be(21);
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue();
+        package["integrations"]!.AsArray().SelectMany(g => g!["events"]?.AsArray() ?? []).Should().Contain(e => e!["activeIsPolicy"] != null, "整合事件可以帶");
+
+        package["events"]!.AsArray().First()!["activeIsPolicy"] = true;
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("頂層事件帶 activeIsPolicy，schema 要和伺服器一樣拒絕");
         var parsed = AppJson.Parse(package.ToJsonString());
         parsed.Errors.Should().BeEmpty();
-        var server = !AppPackageValidator.Validate(parsed.V2!).Errors.Any(e => e.Contains("lines.tolerancePercent"));
-        return (Evaluator.Evaluate(package).IsValid, server);
+        AppPackageValidator.Validate(parsed.V2!).Errors.Should().Contain(e => e.Contains("activeIsPolicy"));
     }
 
     [Theory]

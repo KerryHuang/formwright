@@ -68,7 +68,7 @@
           "not": { "required": ["blockWhenSet"] } } } } }
     },
     {
-      "$comment": "格式 20 以下不收格式 21 的鍵（s2g4）：分錄的 balance／allocation、效果的 claim／release 與 key、keyFrom、amount、altRatio、onShort、檢查的 severity、整合事件的 activeIsPolicy，與伺服器驗證一致（整份拒絕）",
+      "$comment": "格式 20 以下不收格式 21 的鍵（s2g4）：分錄的 balance／allocation、效果的 claim／release 與 key、keyFrom、amount、altRatio、onShort、檢查的 severity、整合事件的 activeIsPolicy、整合欄位設定的 traceTotal／formula／resultType（值是 null 也算），與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 20 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "ledgers": { "items": { "not": { "anyOf": [ { "required": ["balance"] }, { "required": ["allocation"] } ] } } },
@@ -76,6 +76,7 @@
         "events": { "items": { "$ref": "#/$defs/eventBefore21" } },
         "integrations": { "items": { "properties": {
           "events": { "items": { "$ref": "#/$defs/eventBefore21" } },
+          "fields": { "items": { "properties": { "config": { "not": { "anyOf": [ { "required": ["traceTotal"] }, { "required": ["formula"] }, { "required": ["resultType"] } ] } } } } },
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     }
   ],
@@ -111,7 +112,7 @@
             "lines": { "type": "string" }, "match": { "enum": ["all", "any"] }, "field": { "type": "string" }, "op": { "enum": ["gte", "gt"] },
             "compareTo": { "type": "object", "additionalProperties": false, "properties": { "field": { "type": "string" }, "value": { "type": "number" } } } } } } } } } } },
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
-    "events": { "type": "array", "maxItems": 100, "items": { "allOf": [ { "$ref": "#/$defs/event" }, { "not": { "required": ["catchUp"] } } ] }, "description": "格式 17 起：create 效果可帶 eachWhere（逐列條件：via 是 each 模組的參照欄位、field 是下拉欄位、in 是選項代號、onEmpty 為 skip 或 fail），set[].from 的 field 可寫 $row（side 為 line，目的是指向 each 模組的 lineTrace）、可帶 via，reverse 效果可帶 ofRecord。catchUp 只收在整合事件。16 以下帶了整份拒絕。" },
+    "events": { "type": "array", "maxItems": 100, "items": { "allOf": [ { "$ref": "#/$defs/event" }, { "not": { "required": ["catchUp"] } }, { "not": { "required": ["activeIsPolicy"] } } ] }, "description": "activeIsPolicy 只收在整合事件（格式 21）。格式 17 起：create 效果可帶 eachWhere（逐列條件：via 是 each 模組的參照欄位、field 是下拉欄位、in 是選項代號、onEmpty 為 skip 或 fail），set[].from 的 field 可寫 $row（side 為 line，目的是指向 each 模組的 lineTrace）、可帶 via，reverse 效果可帶 ofRecord。catchUp 只收在整合事件。16 以下帶了整份拒絕。" },
     "checks": { "type": "array", "maxItems": 100, "items": { "type": "object", "properties": {
       "severity": { "enum": ["warn", "block"], "description": "格式 21 起（s2g4 C-07）：warn 時違反要使用者確認後才寫入（缺確認一律擋）；省略＝block" } } } },
     "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起，只收在主檔積木包：主檔第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
