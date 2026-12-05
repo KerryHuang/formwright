@@ -17,11 +17,11 @@ public sealed record AvailabilityLevel(int Depth, decimal OnHand, decimal Alloca
     public decimal Available => OnHand - Allocated;
 }
 
-/// <summary>可用量報表的一列：Keys 依餘額維度順序（RefKey，null＝空白）；Excluded 是被排除條件拿掉、不算進 OnHand 的現量。</summary>
-public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand, decimal Excluded, decimal Allocated)
-{
-    public decimal Available => OnHand - Allocated;
-}
+/// <summary>
+/// 可用量報表的一列：Keys 依餘額維度順序（RefKey，null＝空白）；Excluded 是被排除條件拿掉、不算進 OnHand 的現量。
+/// Available 和單點 API 同義（審查 R7，D-62）：從第一層到這一列有值的最深一層，各層（現量－已佔用）取最小值。
+/// </summary>
+public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand, decimal Excluded, decimal Allocated, decimal Available);
 
 /// <summary>
 /// 可用量（s2g4 C-06，設計 §15.3 D-42）：可用＝餘額（排除啟用中的排除條件）－已佔用；已佔用是佔這本餘額的所有佔用帳合計（D-61，審查 R4）。
@@ -105,8 +105,23 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         foreach (var r in onHand) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, Scaled(r.ScaledSum, s.BalanceQty), e.Item3, e.Item4); }
         foreach (var r in all) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, Scaled(r.ScaledSum, s.BalanceQty), e.Item4); }
         foreach (var (r, qty) in allocated) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, e.Item3, e.Item4 + Scaled(r.ScaledSum, qty)); }
+        // 各層的（現量－已佔用）：前 d 個維度相同的列加總，和 LevelsAsync 的分組一致
+        var levels = new Dictionary<string, decimal>();
+        foreach (var r in rows.Values)
+            for (var d = 1; d <= r.Keys.Count && r.Keys[d - 1] is not null; d++)
+            {
+                var k = d + "\u001e" + Key(r.Keys.Take(d).ToList());
+                levels[k] = levels.GetValueOrDefault(k) + r.OnHand - r.Allocated;
+            }
+        decimal Effective(IReadOnlyList<string?> keys)
+        {
+            var min = decimal.MaxValue;
+            for (var d = 1; d <= keys.Count && keys[d - 1] is not null; d++)
+                min = Math.Min(min, levels[d + "\u001e" + Key(keys.Take(d).ToList())]);
+            return min;
+        }
         return rows.Values.Where(r => r.Keys[0] is not null && (r.All != 0 || r.Allocated != 0))
-            .Select(r => new AvailabilityRow(r.Keys, r.OnHand, r.All - r.OnHand, r.Allocated)).ToList();
+            .Select(r => new AvailabilityRow(r.Keys, r.OnHand, r.All - r.OnHand, r.Allocated, Effective(r.Keys))).ToList();
     }
 
     /// <summary>啟用中的排除條件 → 餘額的排除值（維度指向的記錄裡欄位等於比較值的那些）。</summary>

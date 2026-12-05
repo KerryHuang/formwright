@@ -500,6 +500,11 @@ public sealed partial class BuiltinReservationTests : IDisposable
         company.GetProperty("available").GetDecimal().Should().Be(178m);
         (await AvailableQtyAsync(_water, taichung)).Should().Be(26m, "台中這一層較少");
         (await AvailableQtyAsync(_water, taipei)).Should().Be(178m, "台北這一層 200，被全公司 178 壓住");
+        // 報表的可用與單點 API 同義（審查 R7）：各層取最小值
+        N(RowOf(rows, taipei), "available").Should().Be(178m, "報表台北列和單點 API 一樣被全公司壓住");
+        N(RowOf(rows, taichung), "available").Should().Be(26m);
+        N(RowOf(rows, defective), "available").Should().Be(0m);
+        N(RowOf(rows, null), "available").Should().Be(178m, "沒指定倉的列只看全公司這一層");
 
         // 前端入口：佔用帳的 schema 帶 allocation 旗標（清單頁的可用量按鈕），一般模組不帶；訂單明細有提示描述，第一維度是列上的品項
         var schema = await (await _admin.GetAsync($"{Base}/modules/{Reserve}/schema")).Content.ReadFromJsonAsync<JsonElement>();
