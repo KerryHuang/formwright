@@ -3,6 +3,7 @@ using System.Text.Json;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.FieldTypes.Handlers;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Domain.Conditions;
 
@@ -130,10 +131,15 @@ public static class ConditionParser
             throw bad;
         var refField = FindField(ctx, refId) ?? throw new ParseException(ConditionErrors.FieldMissing, refId);
         var kind = IndexKindOf(field);
-        if (kind is null || kind != IndexKindOf(refField))
+        if (!(SameReferenceTarget(field, refField, op) || (kind is not null && kind == IndexKindOf(refField))))
             throw new ParseException(ConditionErrors.FieldRefTypeMismatch, field.Id);
         return new FieldCondition(field, op, [], null, refField);
     }
+
+    /// <summary>兩個指向同一個動態模組的參照欄位可以比是不是同一筆記錄（只收 eq、ne：記錄 Id 沒有大小意義）。</summary>
+    private static bool SameReferenceTarget(Field a, Field b, FilterOperator op) =>
+        op is FilterOperator.Eq or FilterOperator.Ne && a.Type == FieldType.Reference && b.Type == FieldType.Reference
+        && a.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } target && target == b.Config.RefTarget;
 
     private enum IndexKind { Number, Date, Text }
 

@@ -3084,29 +3084,7 @@
                 },
                 "required": true,
                 "showInList": true,
-                "isFilterable": true,
-                "fill": {
-                  "mode": "lock",
-                  "map": [
-                    {
-                      "from": "warehouse.code",
-                      "to": "fromCode"
-                    }
-                  ]
-                }
-              }
-            },
-            {
-              "code": "fromCode",
-              "type": "text",
-              "label": {
-                "zh-TW": "調出倉代號",
-                "en-US": "From warehouse code",
-                "th": "รหัสคลังต้นทาง",
-                "vi": "Mã kho đi"
-              },
-              "config": {
-                "readOnly": true
+                "isFilterable": true
               }
             },
             {
@@ -3125,29 +3103,7 @@
                 },
                 "required": true,
                 "showInList": true,
-                "isFilterable": true,
-                "fill": {
-                  "mode": "lock",
-                  "map": [
-                    {
-                      "from": "warehouse.code",
-                      "to": "toCode"
-                    }
-                  ]
-                }
-              }
-            },
-            {
-              "code": "toCode",
-              "type": "text",
-              "label": {
-                "zh-TW": "調入倉代號",
-                "en-US": "To warehouse code",
-                "th": "รหัสคลังปลายทาง",
-                "vi": "Mã kho đến"
-              },
-              "config": {
-                "readOnly": true
+                "isFilterable": true
               }
             },
             {
@@ -3286,10 +3242,10 @@
             "vi": "Kho đi và kho đến không được trùng nhau"
           },
           "condition": {
-            "field": "toCode",
+            "field": "toWarehouse",
             "op": "ne",
             "value": {
-              "fieldRef": "fromCode"
+              "fieldRef": "fromWarehouse"
             }
           }
         }
@@ -4211,7 +4167,6 @@
                   "key": "warehouse"
                 },
                 "required": true,
-                "showInList": true,
                 "isFilterable": true
               }
             },

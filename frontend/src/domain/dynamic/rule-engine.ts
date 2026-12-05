@@ -49,6 +49,26 @@ export function refKindOf(f: SchemaFieldLike): Kind | null {
   }
 }
 
+const moduleTargetOf = (f: SchemaFieldLike): string | null => {
+  const t = f.type === 'reference' ? (f.config?.refTarget as { kind?: string; key?: string } | undefined) : undefined;
+  return t?.kind === 'module' && t.key ? t.key : null;
+};
+const SAME_RECORD_OPS: FilterOperator[] = ['eq', 'ne'];
+
+/** Operators that can compare `f` with another field. References compare record identity, so only eq/ne. */
+export function refOperatorsFor(f: SchemaFieldLike): FilterOperator[] {
+  if (refKindOf(f) !== null) return REF_OPS;
+  return moduleTargetOf(f) === null ? [] : SAME_RECORD_OPS;
+}
+
+/** Same index kind, or two references pointing at the same module (mirrors ConditionParser). */
+export function refComparable(a: SchemaFieldLike, b: SchemaFieldLike): boolean {
+  const kind = refKindOf(a);
+  if (kind !== null) return kind === refKindOf(b);
+  const target = moduleTargetOf(a);
+  return target !== null && target === moduleTargetOf(b);
+}
+
 const isGroup = (n: ConditionNode): n is { all: ConditionNode[] } | { any: ConditionNode[] } =>
   'all' in n || 'any' in n;
 const childrenOf = (n: { all: ConditionNode[] } | { any: ConditionNode[] }) => ('all' in n ? n.all : n.any);
@@ -78,9 +98,7 @@ export function isEvaluable(node: ConditionNode | undefined, fields: Map<number,
   const refId = refFieldId(node);
   if (refId === undefined) return true;
   const ref = fields.get(refId);
-  if (!ref || !REF_OPS.includes(node.op)) return false;
-  const kind = refKindOf(field);
-  return kind !== null && kind === refKindOf(ref);
+  return !!ref && refOperatorsFor(field).includes(node.op) && refComparable(field, ref);
 }
 
 const dateToMs = (s: string) => Date.parse(`${s}T00:00:00Z`);

@@ -200,7 +200,37 @@ public static class AppJson
             errors.Add(Need($"{Code(f, "module")}.{Code(f, "code")}", "config.refGuard"));
         foreach (var g in Objects(obj["integrations"]).Where(g => g.ContainsKey("blockWhenSet")))
             errors.Add(Need($"integrations[{Code(g, "code")}]", "blockWhenSet"));
+        ReferenceFieldRefs(obj, errors, Need);
         return errors;
+    }
+
+    /// <summary>
+    /// 條件用 fieldRef 比兩個參照欄位是格式 20 起（s2g3）。模組內的條件寫欄位代號，其他地方寫限定名（&lt;模組&gt;.&lt;欄位&gt;）。
+    /// </summary>
+    private static void ReferenceFieldRefs(JsonObject obj, List<string> errors, Func<string, string, string> need)
+    {
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        static IEnumerable<JsonObject> Fields(JsonObject m) => Objects(m["blocks"]).SelectMany(b => Objects(b["fields"]));
+        void Walk(JsonNode? node, HashSet<string> references, string at)
+        {
+            if (node is JsonArray array) { foreach (var item in array) Walk(item, references, at); return; }
+            if (node is not JsonObject o) return;
+            if (o["value"] is JsonObject value && Str(value["fieldRef"]) is { } other && Str(o["field"]) is { } field
+                && (references.Contains(field) || references.Contains(other)))
+                errors.Add(need(at, $"參照欄位的 fieldRef（{field}、{other}）"));
+            foreach (var child in o) Walk(child.Value, references, at);
+        }
+        var qualified = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var m in Objects(obj["modules"]))
+        {
+            var own = Fields(m).Where(f => Str(f["type"]) == "reference").Select(f => Str(f["code"]) ?? "").ToHashSet(StringComparer.Ordinal);
+            qualified.UnionWith(own.Select(code => $"{Str(m["code"])}.{code}"));
+            Walk(m, own, $"modules[{Str(m["code"])}]");
+        }
+        qualified.UnionWith(Objects(obj["integrations"]).SelectMany(g => Objects(g["fields"])).Where(f => Str(f["type"]) == "reference")
+            .Select(f => $"{Str(f["module"])}.{Str(f["code"])}"));
+        foreach (var section in obj.Where(p => p.Key != "modules")) Walk(section.Value, qualified, section.Key);
     }
 
     private static void DropExtensionProperties(JsonObject obj)

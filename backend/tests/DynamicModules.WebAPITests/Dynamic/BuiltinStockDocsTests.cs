@@ -105,6 +105,11 @@ public class BuiltinStockDocsTests : IDisposable
         (await TryPostAsync(rig, "transfer", back, "已取消")).StatusCode.Should().Be(HttpStatusCode.OK, "調入倉夠沖時照常沖銷兩筆");
         (await rig.BalanceAsync(item, north)).Should().Be(3m);
         (await rig.BalanceAsync(item, south)).Should().Be(2m);
+
+        // 比的是倉庫記錄本身：代號一樣的兩個倉庫照常調撥
+        var twin = await rig.WarehouseAsync("N", "台北二倉");
+        await PostedAsync(rig, "transfer", Header(north, twin), item, 1);
+        (await rig.BalanceAsync(item, twin)).Should().Be(1m);
     }
 
     [Fact]

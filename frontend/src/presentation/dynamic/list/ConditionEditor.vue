@@ -5,7 +5,7 @@ import GenericSelect from 'src/components/framework/GenericSelect.vue';
 import TextareaInput from 'src/components/framework/TextareaInput.vue';
 import { isConditionGroup, isNestedCondition, operatorNeedsValue } from 'src/domain/dynamic/condition';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { operatorsFor as ruleOperatorsFor, REF_OPS, refKindOf } from 'src/domain/dynamic/rule-engine';
+import { operatorsFor as ruleOperatorsFor, refComparable, refOperatorsFor } from 'src/domain/dynamic/rule-engine';
 import type { ConditionNode, FieldCondition, FilterOperator, SchemaField } from 'src/domain/dynamic/types';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { fieldTypeRegistry, operatorsFor } from '../field-type-registry';
@@ -64,7 +64,8 @@ function setField(row: Row, id: string | string[] | null) {
   publish();
 }
 function setOp(row: Row, op: FilterOperator) {
-  if (operatorNeedsValue(op) !== operatorNeedsValue(row.cond.op) || (isRef(row.cond) && !REF_OPS.includes(op))) {
+  const f = fieldOf(row.cond.field);
+  if (operatorNeedsValue(op) !== operatorNeedsValue(row.cond.op) || (isRef(row.cond) && !(f && refOperatorsFor(f).includes(op)))) {
     row.cond.value = undefined;
     row.raw = undefined;
   }
@@ -78,14 +79,14 @@ function setValue(row: Row, v: unknown) { row.cond.value = v ?? undefined; publi
 // ---- fieldRef (rules only) ----
 const isRef = (c: FieldCondition) => typeof c.value === 'object' && c.value !== null && !Array.isArray(c.value) && 'fieldRef' in c.value;
 const refId = (c: FieldCondition) => (isRef(c) ? String((c.value as { fieldRef: number }).fieldRef) : null);
-const canRef = (f: SchemaField, op: FilterOperator) => !!props.allowFieldRef && REF_OPS.includes(op) && refKindOf(f) !== null;
+const canRef = (f: SchemaField, op: FilterOperator) => !!props.allowFieldRef && refOperatorsFor(f).includes(op);
 const refModeOptions = computed(() => [
   { value: 'value', label: t('designer.rules.valueFixed') },
   { value: 'field', label: t('designer.rules.valueField') },
 ]);
-/** Fields whose index values are comparable with `f` (same kind), excluding `f` itself. */
+/** Fields comparable with `f` (same kind, or references to the same module), excluding `f` itself. */
 const refCandidates = (f: SchemaField) =>
-  props.fields.filter((x) => x.id !== f.id && refKindOf(x) === refKindOf(f))
+  props.fields.filter((x) => x.id !== f.id && refComparable(f, x))
     .map((x) => ({ value: String(x.id), label: resolveI18n(x.label, locale.value) }));
 function setRefMode(row: Row, m: string | string[] | null) {
   row.raw = undefined;

@@ -25,12 +25,13 @@
     {"id": 21, "key": "f_21", "type": "text", "active": false},
     {"id": 22, "key": "f_22", "type": "time"},
     {"id": 23, "key": "f_23", "type": "reference", "config": {"refTarget": {"kind": "module", "key": "customer"}}},
-    {"id": 24, "key": "f_24", "type": "reference", "config": {"refTarget": {"kind": "entity", "key": "test.entity"}}}
+    {"id": 24, "key": "f_24", "type": "reference", "config": {"refTarget": {"kind": "entity", "key": "test.entity"}}},
+    {"id": 25, "key": "f_25", "type": "reference", "config": {"refTarget": {"kind": "module", "key": "customer"}}}
   ],
   "blocks": [
     {"id": 100, "fieldIds": [1, 2, 3, 4]},
     {"id": 101, "fieldIds": [5, 6, 7, 8]},
-    {"id": 102, "fieldIds": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]}
+    {"id": 102, "fieldIds": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]}
   ],
   "conditions": [
     {"name": "referenceEqNumber", "condition": {"field": 23, "op": "eq", "value": 42}, "values": {"f_23": 42}, "expected": true},
@@ -43,6 +44,12 @@
     {"name": "reference in entity false", "condition": {"field": 24, "op": "in", "value": ["E-0001", "E-0002"]}, "values": {"f_24": "E-0003"}, "expected": false},
     {"name": "reference notIn true", "condition": {"field": 24, "op": "notIn", "value": ["E-0001", "E-0002"]}, "values": {"f_24": "E-0003"}, "expected": true},
     {"name": "reference notIn false", "condition": {"field": 24, "op": "notIn", "value": ["E-0001", "E-0002"]}, "values": {"f_24": "E-0001"}, "expected": false},
+    {"name": "reference fieldRef eq same record", "condition": {"field": 23, "op": "eq", "value": {"fieldRef": 25}}, "values": {"f_23": 42, "f_25": 42}, "expected": true},
+    {"name": "reference fieldRef eq other record", "condition": {"field": 23, "op": "eq", "value": {"fieldRef": 25}}, "values": {"f_23": 42, "f_25": 43}, "expected": false},
+    {"name": "reference fieldRef ne other record", "condition": {"field": 23, "op": "ne", "value": {"fieldRef": 25}}, "values": {"f_23": 42, "f_25": 43}, "expected": true},
+    {"name": "reference fieldRef ne same record", "condition": {"field": 23, "op": "ne", "value": {"fieldRef": 25}}, "values": {"f_23": 42, "f_25": 42}, "expected": false},
+    {"name": "reference fieldRef ne counterpart empty", "condition": {"field": 23, "op": "ne", "value": {"fieldRef": 25}}, "values": {"f_23": 42}, "expected": true},
+    {"name": "reference fieldRef eq counterpart empty", "condition": {"field": 23, "op": "eq", "value": {"fieldRef": 25}}, "values": {"f_23": 42}, "expected": false},
     {"name": "reference isEmpty false", "condition": {"field": 23, "op": "isEmpty"}, "values": {"f_23": 42}, "expected": false},
     {"name": "reference isNotEmpty true", "condition": {"field": 23, "op": "isNotEmpty"}, "values": {"f_23": 42}, "expected": true},
     {"name": "reference isNotEmpty false", "condition": {"field": 23, "op": "isNotEmpty"}, "values": {}, "expected": false},

@@ -302,13 +302,24 @@ public static partial class TemplateValidator
                 errors.Add($"{at}引用了不存在的欄位 {code}");
                 continue;
             }
-            if (LeafFieldRef(leaf) is { } r && !fields.ContainsKey(r))
-                errors.Add($"{at}引用了不存在的欄位 {r}");
+            if (LeafFieldRef(leaf) is { } r)
+            {
+                if (!fields.TryGetValue(r, out var other)) errors.Add($"{at}引用了不存在的欄位 {r}");
+                // 參照欄位比的是同一筆記錄：兩邊要指向同一個模組，且只收 eq、ne
+                else if ((field.Type == FieldType.Reference || other.Type == FieldType.Reference)
+                    && !(field.Type == FieldType.Reference && other.Type == FieldType.Reference && ConfigString(leaf, "op") is "eq" or "ne"
+                        && ModuleTargetOf(field) is { } target && target == ModuleTargetOf(other)))
+                    errors.Add($"{at}的參照欄位比較不成立：{code} 與 {r} 要指向同一個模組，且只能用 eq、ne");
+            }
             if (leaf.TryGetProperty("value", out var value))
                 foreach (var o in OptionRefs(field, value).Where(o => field.Options.All(x => x.Code != o)))
                     errors.Add($"{at}引用了欄位 {code} 不存在的選項 opt_{o}");
         }
     }
+
+    private static (string? App, string Key)? ModuleTargetOf(TemplateField f) =>
+        ConfigObject(f.Config, "refTarget") is { } t && ConfigString(t, "kind") == ReferenceTarget.ModuleKind && ConfigString(t, "key") is { } key
+            ? (ConfigString(t, "app"), key) : null;
 
     /// <summary>值（或陣列元素）裡 opt_&lt;代號&gt; 的選項代號；只有 enum、multienum 的值才是選項引用，其他型別的 "opt_…" 是一般文字。</summary>
     private static IEnumerable<string> OptionRefs(TemplateField field, JsonElement value)

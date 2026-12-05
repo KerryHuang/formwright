@@ -50,6 +50,7 @@ public class AppFormat20PackageTests
         errors.Should().Contain(e => e.Contains("derivedFrom"));
         errors.Should().Contain(e => e.Contains("支援 config.refGuard"));
         errors.Should().Contain(e => e.Contains("支援 blockWhenSet"));
+        errors.Should().Contain(e => e.Contains("參照欄位的 fieldRef"));
     }
 
     private static JsonNode Production(JsonNode p) => p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromProduction")!;
@@ -71,6 +72,24 @@ public class AppFormat20PackageTests
         p = Inventory();
         Production(p)["blockWhenSet"] = new JsonArray("issue.remark");
         Errors(p).Should().Contain(e => e.Contains("blockWhenSet"));
+    }
+
+    private static JsonNode TransferRule(JsonNode p) =>
+        p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "transfer")!["rules"]![0]!["condition"]!;
+
+    [Fact]   // s2g3：條件比兩個參照欄位，要指向同一個模組且只收 eq、ne
+    public void ReferenceFieldRef_OnlySameTargetModule_EqNe()
+    {
+        Errors(Inventory()).Should().BeEmpty();
+
+        var p = Inventory();
+        p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "transfer")!["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "fromWarehouse")!["config"]!["refTarget"]!["key"] = "item";
+        Errors(p).Should().Contain(e => e.Contains("參照欄位比較不成立"));
+
+        p = Inventory();
+        TransferRule(p)["op"] = "gt";
+        Errors(p).Should().Contain(e => e.Contains("參照欄位比較不成立"));
     }
 
     [Fact]
