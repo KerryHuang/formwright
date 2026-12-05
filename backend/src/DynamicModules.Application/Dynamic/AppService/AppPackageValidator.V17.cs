@@ -45,7 +45,7 @@ public static partial class AppPackageValidator
                 if (fx.EachWhere is { } eachWhere)
                 {
                     if (p.FormatVersion < PartnerEventFormatVersion) errors.Add($"{fat}: formatVersion {PartnerEventFormatVersion} 才支援 eachWhere");
-                    else if (fx.Kind != "create" || string.IsNullOrEmpty(fx.Each)) errors.Add($"{fat}.eachWhere: 只能用在有 each 的 create 效果");
+                    else if (!CreatesRows(fx.Kind) || string.IsNullOrEmpty(fx.Each)) errors.Add($"{fat}.eachWhere: 只能用在有 each 的 create 效果");
                     else if (eachWhere.Count == 0) errors.Add($"{fat}.eachWhere: 至少要有一個條件");
                     foreach (var (w, i) in eachWhere.Select((w, i) => (w, i)))
                     {
@@ -94,7 +94,7 @@ public static partial class AppPackageValidator
             // 夥伴觸發事件（§4.10）：只在整合裡、只能 create 擁有者自己的模組
             if (p.FormatVersion < PartnerEventFormatVersion) { errors.Add($"{at}.source: formatVersion {PartnerEventFormatVersion} 才支援夥伴來源的事件"); continue; }
             if (g is null) { errors.Add($"{at}.source: 只有整合事件的來源可以是夥伴模組"); continue; }
-            if (e.Effects.Any(fx => fx is null || fx.Kind != "create" || SplitPartner(fx.Target) is not null))
+            if (e.Effects.Any(fx => fx is null || !CreatesRows(fx.Kind) || SplitPartner(fx.Target) is not null))
                 errors.Add($"{at}.effects: 夥伴觸發事件只能新增（create）擁有者自己的模組，不收 update、reverse、custom，也不能寫夥伴的模組");
         }
     }
@@ -110,4 +110,7 @@ public static partial class AppPackageValidator
         var (app, key) = (ConfigString(rt, "app"), ConfigString(rt, "key"));
         return SplitPartner(each) is { } partner ? app == partner.App && key == partner.Remainder : app is null && key == each && p.Modules.Any(m => m?.Code == each);
     }
+
+    /// <summary>新增記錄的效果：create，以及格式 21 佔用帳的 claim／release（s2g4 C-06，同樣只新增擁有者自己的佔用帳列）。</summary>
+    private static bool CreatesRows(string? kind) => kind is "create" or Domain.Entities.Dynamic.EventEffect.ClaimKind or Domain.Entities.Dynamic.EventEffect.ReleaseKind;
 }

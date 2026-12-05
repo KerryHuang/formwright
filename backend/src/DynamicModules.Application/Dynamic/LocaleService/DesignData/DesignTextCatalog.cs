@@ -51,6 +51,7 @@ public static class DesignTextSources
     public static IReadOnlyDictionary<string, string> Excluded { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["ApprovalStageRun.NameSnapshot"] = "執行期快照：記的是送簽當時的關卡名稱",
+        ["ModuleLedger.Definition.Balance.Exclude[].Name"] = "s2g4 暫不收進語系包：排除條件名稱只在流水帳設定的開關旁顯示，四語由套件帶入（回報列為 4a 已知限制）",
         ["ApprovalInstance.FlowSetSnapshot[].Name"] = "執行期快照：送簽當時的流程名稱",
         ["ApprovalInstance.FlowSetSnapshot[].Definition.Stages[].Name"] = "執行期快照：送簽當時的流程定義",
         ["ApprovalInstance.FlowSetSnapshot[].Definition.Nodes[].Name"] = "執行期快照：送簽當時的流程定義",

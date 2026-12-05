@@ -66,6 +66,14 @@ internal sealed class IntegrationWorld
                 if (world.Fields.TryGetValue(id, out var f)) world.FieldTypes[prefix + name] = f.Type;
             }
             foreach (var (name, id) in bindings.Options.Where(x => Mine(x.Key))) world.OptionIds[prefix + name] = id;
+            // 夥伴自己的整合新增在它模組上的欄位（s2g4 ⚠️2，設計 §15.3 D-49）：例如銷售對庫存的整合加在訂單上的出貨倉、訂單明細的已預留量，
+            // 庫存的整合要讀寫它們。只認已安裝的整合登記的欄位（含 FieldId），套件宣告本身不算數
+            if (prefix != "")
+                foreach (var row in (await apps.ListIntegrationsAsync(ct)).Where(r => r.AppId == app.Id && r.Installed))
+                    foreach (var item in IntegrationItems.TryParse(row.ItemsJson)?.Fields ?? [])
+                        if (Mine(item.Module + ".") && world.FieldIds.TryAdd($"{prefix}{item.Module}.{item.Code}", item.FieldId)
+                            && world.Fields.TryGetValue(item.FieldId, out var added))
+                            world.FieldTypes[$"{prefix}{item.Module}.{item.Code}"] = added.Type;
             if (prefix == "") foreach (var (name, id) in bindings.Blocks) world.OwnerBlocks[name] = id;
             return null;
         }

@@ -34,7 +34,7 @@ public class InventoryAppTests : IDisposable
 
         // 只開庫存：關閉後品項主檔沒有其他使用者，跟著唯讀
         var rig = await OpenAsync(_admin, purchase: false);
-        rig.App.GetProperty("modules").GetArrayLength().Should().Be(19, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）；銷退、採退（s2g2）；調撥、雜項、領退料與領料帳（s2g3）");
+        rig.App.GetProperty("modules").GetArrayLength().Should().Be(20, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）；銷退、採退（s2g2）；調撥、雜項、領退料與領料帳（s2g3）；預留帳（s2g4）");
         rig.App.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("inv-"));
         var item = await rig.ItemAsync("螺絲 M3");
 
@@ -360,7 +360,7 @@ public class InventoryAppTests : IDisposable
             .GetProperty("blocks")[0].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("code").GetString() == "sourceLine").GetProperty("config");
         sourceLine.GetProperty("linePick").GetProperty("headerGuard").GetProperty("field").GetString().Should().Be("shipment.status");
         (sourceLine.TryGetProperty("readOnly", out var ro) && ro.GetBoolean()).Should().BeFalse("可手選的追溯不是唯讀");
-        exported.GetProperty("ledgers").GetArrayLength().Should().Be(2, "庫存異動與工令領料帳");
+        exported.GetProperty("ledgers").GetArrayLength().Should().Be(3, "庫存異動、工令領料帳與預留帳");
         var integrations = exported.GetProperty("integrations").EnumerateArray().ToDictionary(i => i.GetProperty("code").GetString()!);
         integrations.Keys.Should().BeEquivalentTo(["fromPurchase", "fromSales", "fromProduction"]);
         integrations["fromPurchase"].GetProperty("conversions").GetArrayLength().Should().Be(1, "採購轉進貨是對採購的整合轉換（pb3 D-05）");

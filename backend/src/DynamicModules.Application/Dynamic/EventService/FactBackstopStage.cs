@@ -44,13 +44,14 @@ public class FactBackstopStage(
             // 變更狀態中（s2f §4.3）：以請求開始前的狀態判定，項目本身或它的表頭在變更中就不擋（整筆刪除另由 DeleteRecordChecks 擋）
             if (AmendService.AmendGate.IsAmending(modulesById[entry.ModuleId]?.Workflow, RecordValueProcessor.Parse(entry.BeforeValues!))) continue;
             if (viaHeader && await HeaderAmendingAsync(header, candidates, amendingHeaders, modulesById, ct)) continue;
-            var message = $"記錄 {entry.RecordId} 已經記帳（產生過連動記錄），這次請求改動了它的內容，已取消";
-            if (entry.AfterDeleted) return ServiceResult.Conflict(message);
+            var message = $"記錄 {entry.RecordId} 已經記帳（產生過連動記錄），這次請求改動了它的內容，已取消";            if (entry.AfterDeleted) return ServiceResult.Conflict(message);
             var module = modulesById[entry.ModuleId];
             if (module is null) continue;
-            // 狀態欄位、彙總與履約欄位（s2e §4.4，同彙總由系統寫回）照常可變；公式不在豁免內：已記帳的來源公式保留記帳當時的值（§4.7），不隨彙總重算
+            // 狀態欄位、彙總與履約欄位（s2e §4.4，同彙總由系統寫回）照常可變；公式不在豁免內：已記帳的來源公式保留記帳當時的值（§4.7），不隨彙總重算。
+            // 例外是履約衍生公式（s2g4 D-51）：隨履約回寫重算，其餘輸入已由這裡守住
+            var derived = Domain.Formulas.FormulaGraph.TraceDerived(module);
             var skip = module.Blocks.SelectMany(b => b.Fields)
-                .Where(f => f.Id == module.Workflow?.StatusFieldId || f.Type == FieldType.Rollup || f.Config.TraceTotal is not null)
+                .Where(f => f.Id == module.Workflow?.StatusFieldId || f.Type == FieldType.Rollup || f.Config.TraceTotal is not null || derived.Contains(f.Id))
                 .Select(f => f.Key).ToHashSet();
             var before = RecordValueProcessor.Parse(entry.BeforeValues!);
             var after = RecordValueProcessor.Parse(entry.AfterValues);

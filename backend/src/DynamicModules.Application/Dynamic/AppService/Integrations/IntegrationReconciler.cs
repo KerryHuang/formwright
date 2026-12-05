@@ -48,7 +48,10 @@ public class IntegrationReconciler(
         var warnings = new List<string>();
         var keys = (await apps.ListIntegrationsAsync(ct)).Select(r => (r.AppId, r.Code)).ToList();
         if (keys.Count == 0) return warnings;
-        var appKeys = (await apps.ListAsync(ct)).ToDictionary(a => a.Id, a => a.Key);
+        var appList = await apps.ListAsync(ct);
+        var appKeys = appList.ToDictionary(a => a.Id, a => a.Key);
+        // 只新增欄位的整合先調和（s2g4 D-49）：別的整合可能讀寫夥伴整合新增的欄位（IntegrationWorld），同一輪內要先建好；其餘照原順序
+        keys = keys.OrderBy(k => FieldsOnly(appList.FirstOrDefault(a => a.Id == k.AppId), k.Code) ? 0 : 1).ToList();
         // 各整合的重算與自動轉移寫完，才統一檢查一次（複審 R9）；呼叫端已開批次時併入它
         using var batch = BeginRecomputeBatch();
         foreach (var (appId, code) in keys)
@@ -59,6 +62,10 @@ public class IntegrationReconciler(
         await batch.CompleteAsync(ct);
         return warnings;
     }
+
+    private static bool FieldsOnly(App? app, string code) =>
+        app is not null && IntegrationDeclarations.Find(app, code) is { } d && d.Fields.Count > 0 && d.Events.Count == 0 && d.Checks.Count == 0
+        && (d.Conversions?.Count ?? 0) == 0 && (d.TraceTotals?.Count ?? 0) == 0;
 
     private async Task<string?> ReconcileOneAsync(long appId, string code, bool retry, CancellationToken ct)
     {
@@ -376,6 +383,9 @@ public class IntegrationReconciler(
             var (input, errors) = AppEffectsCodec.ToInput(e, world.Lookups(used));
             if (input is null) return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}";
             if (world.InactiveSymbol(used) is { } inactive) return $"unbound: 事件 {e.Code} 用到已停用或不存在的 {inactive}";
+            var (fitted, unfit) = await FitFromStatesAsync(input, e.Code, ct);
+            if (fitted is null) return unfit;
+            input = fitted;
             // 自動轉移驗證第 4 條（跨積木包，s2e §4.9）：事件以自動轉移的任一方向為觸發 → Blocked
             if (input.Definition.Trigger is { On: "transition" } tr
                 && (await modules.GetByKeyAsync(input.SourceModuleKey, true, ct))?.Workflow is { } triggerFlow
@@ -657,6 +667,20 @@ public class IntegrationReconciler(
     private static string Why(string key, string code) => MessageText.Get(null, key, code);
 
     /// <summary>與自動轉移衝突（s2e §4.9 驗證第 3、4 條）：參數是整合項目代號與模組代號。</summary>
+    /// <summary>
+    /// 夥伴狀態機裡沒有的來源狀態（例：客戶的流程沒加上某個狀態）不可能轉出，從觸發條件略過不影響語意（s2g4）；
+    /// 全部都不在才回解析不到。之後夥伴補上那個狀態，下一次調和就會帶回來。
+    /// </summary>
+    private async Task<(EventInput? Input, string? Unbound)> FitFromStatesAsync(EventInput input, string code, CancellationToken ct)
+    {
+        if (input.Definition.Trigger is not { On: "transition", FromStates: { Count: > 0 } froms } tr
+            || (await modules.GetByKeyAsync(input.SourceModuleKey, true, ct))?.Workflow is not { } flow) return (input, null);
+        var kept = froms.Where(s => flow.States.Any(x => x.OptionId == s)).ToList();
+        if (kept.Count == froms.Count) return (input, null);
+        if (kept.Count == 0) return (null, $"unbound: 事件 {code} 的來源狀態都不在 {input.SourceModuleKey} 的狀態流程裡");
+        return (input with { Definition = input.Definition with { Trigger = tr with { FromStates = kept } } }, null);
+    }
+
     private static string AutoConflict(string code, string moduleKey) => MessageText.Get(null, MessageText.IntegrationAutoTransitionConflict, code, moduleKey);
 
     // ---- 一致性比對（EnsureAsync 與升級預覽共用，套件更新設計 §9.6.2 整合、Q24）----
@@ -854,6 +878,9 @@ public class IntegrationReconciler(
         {
             var (input, errors) = AppEffectsCodec.ToInput(e, world.Lookups([]));
             if (input is null) { if (dryRun) continue; return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}"; }
+            var (fitted, unfit) = await FitFromStatesAsync(input, e.Code, ct);
+            if (fitted is null) { if (dryRun) continue; return unfit; }
+            input = fitted;
             var existing = await events.GetByKeyAsync(e.Code, ct);
             ServiceResult r;
             if (existing is not null && old.Events.Contains(e.Code))
@@ -1006,6 +1033,18 @@ public class IntegrationReconciler(
             if (Str(derivedFrom["trace"]) is not { } trace || !world.FieldIds.TryGetValue(trace, out var traceId)
                 || Str(derivedFrom["field"]) is not { } field || !world.FieldIds.TryGetValue(field, out var fieldId)) return null;
             node["derivedFrom"] = new JsonObject { ["traceFieldId"] = traceId, ["fieldId"] = fieldId };
+        }
+        // 公式（s2g4 D-50）：同模組欄位代號換成 Id（含同一個整合先宣告的欄位）；解析不到回 null（整合 unbound）
+        if (node["formula"] is JsonValue formulaNode && formulaNode.TryGetValue<string>(out var formula))
+        {
+            var unresolved = false;
+            node["formula"] = TemplateService.TemplateGraph.FormulaReference().Replace(formula, x =>
+            {
+                if (world.FieldIds.TryGetValue($"{f.Module}.{x.Groups[1].Value}", out var id)) return $"{{{id}}}";
+                unresolved = true;
+                return x.Value;
+            });
+            if (unresolved) return null;
         }
         return node.Deserialize<FieldConfig>(TemplateJson.Options);
     }

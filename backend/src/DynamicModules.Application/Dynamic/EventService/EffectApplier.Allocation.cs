@@ -143,7 +143,14 @@ public partial class EffectApplier
         var module = f.Side == "line" ? lineModule ?? run.SourceModule : run.SourceModule;
         var parsed = FormulaParser.Parse(f.Expr, module);
         if (parsed.Node is null) return null;
-        var value = FormulaEvaluator.Evaluate(parsed.Node, module, (f.Side == "line" ? lineValues : run.Source) ?? run.Source, Time.Today, ScaledNumber.ScaleOf(qty));
+        // 數量公式引用的空白數字欄位以 0 計（例：還沒有任何履約的履約量是空的），否則整條公式算不出數字
+        var values = new Dictionary<string, JsonElement?>((f.Side == "line" ? lineValues : run.Source) ?? run.Source);
+        var fields = module.Blocks.SelectMany(b => b.Fields).ToDictionary(x => x.Id);
+        foreach (var id in parsed.FieldRefs)
+            if (fields.TryGetValue(id, out var referenced) && referenced.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency or FieldType.Percent or FieldType.Formula
+                && values.GetValueOrDefault(referenced.Key) is null or { ValueKind: JsonValueKind.Null })
+                values[referenced.Key] = JsonSerializer.SerializeToElement(0);
+        var value = FormulaEvaluator.Evaluate(parsed.Node, module, values, Time.Today, ScaledNumber.ScaleOf(qty));
         return Number(value) is { } d ? Round(d, qty) : null;
     }
 

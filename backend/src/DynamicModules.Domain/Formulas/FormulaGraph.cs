@@ -47,6 +47,20 @@ public static partial class FormulaGraph
         return false;
     }
 
+    /// <summary>
+    /// 履約衍生公式（s2g4 D-51）：直接或經其他公式間接引用履約欄位的啟用公式。它們和履約欄位一樣由系統維護：
+    /// 履約回寫時重算、事實鎖不擋（其餘輸入另由事實鎖自己守住）。
+    /// </summary>
+    public static HashSet<long> TraceDerived(Module module)
+    {
+        var traced = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Config.TraceTotal is not null).Select(f => f.Id).ToHashSet();
+        var derived = new HashSet<long>();
+        if (traced.Count == 0) return derived;
+        foreach (var f in EvaluationOrder(module))   // 被引用者在前，一輪就能傳遞
+            if (RefsOf(f).Any(id => traced.Contains(id) || derived.Contains(id))) derived.Add(f.Id);
+        return derived;
+    }
+
     private static List<Field> ActiveFormulas(Module module) =>
         module.Blocks.OrderBy(b => b.Sequence).SelectMany(b => b.Fields.OrderBy(f => f.Sequence))
             .Where(f => f.Type == FieldType.Formula && f.Status == FieldStatus.Active).ToList();

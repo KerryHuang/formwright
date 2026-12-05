@@ -105,20 +105,20 @@ public class AppFormat20PackageTests
     {
         var p = Inventory();
         var field = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!["fields"]!.AsArray()
-            .Single(f => (string?)f!["code"] == "orderLine")!;
+            .Single(f => (string?)f!["code"] == "orderLine" && (string?)f!["module"] == "sreturn-line")!;
         field["config"]!["derivedFrom"]!["trace"] = "shipment-line.sourceLine";
         Errors(p).Should().Contain(e => e.Contains("derivedFrom.trace"));
 
         p = Inventory();
         field = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!["fields"]!.AsArray()
-            .Single(f => (string?)f!["code"] == "orderLine")!;
+            .Single(f => (string?)f!["code"] == "orderLine" && (string?)f!["module"] == "sreturn-line")!;
         field["config"]!["readOnly"] = false;
         Errors(p).Should().Contain(e => e.Contains("只能設在唯讀"));
     }
 
     private static JsonNode OrderLineConfig(JsonNode p) =>
         p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!["fields"]!.AsArray()
-            .Single(f => (string?)f!["code"] == "orderLine")!["config"]!;
+            .Single(f => (string?)f!["code"] == "orderLine" && (string?)f!["module"] == "sreturn-line")!["config"]!;
 
     private static JsonNode SalesReturnPick(JsonNode p) =>
         p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "sreturn-line")!["blocks"]!.AsArray()

@@ -96,6 +96,7 @@ public static class AuditActions
         new("check.update", Design, W),
         new("check.delete", Design, W),
         new("ledger.save", Design, W),
+        new("ledger.policies", Design, W),   // s2g4：餘額與佔用的政策值（排除條件開關、守衛等級）
         new("ledger.delete", Design, W),
         new("taskRule.create", Design, W),
         new("taskRule.update", Design, W),

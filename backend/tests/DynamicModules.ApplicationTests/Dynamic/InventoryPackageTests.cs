@@ -23,11 +23,11 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(20, "取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）");
+        p.FormatVersion.Should().Be(21, "取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）");
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(19, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）；銷退、採退各兩個模組（s2g2）；調撥、雜項、領退料各兩個與領料帳（s2g3）");
+        p.Modules.Should().HaveCount(20, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）；銷退、採退各兩個模組（s2g2）；調撥、雜項、領退料各兩個與領料帳（s2g3）；預留帳（s2g4）");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
@@ -103,7 +103,7 @@ public class InventoryPackageTests
             "inv-transfer-post", "inv-transfer-cancel", "inv-misc-in-post", "inv-misc-out-post", "inv-scrap-post", "inv-misc-cancel",
             "inv-issue-post", "inv-issue-return-post", "inv-issue-cancel");
         p.Checks.Select(c => c.Code).Should().Equal("inv-no-negative-stock", "inv-sreturn-within-source", "inv-preturn-within-source");
-        p.Ledgers.Select(l => l.Module).Should().Equal("move", "issue-use");
+        p.Ledgers.Select(l => l.Module).Should().Equal("move", "issue-use", "reserve");
         // 採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）；包內只有兩條退回轉換（s2g2 §7.2）
         p.Conversions.Select(c => c.Code).Should().Equal("inv-shipment-to-sreturn", "inv-receipt-to-preturn");
         p.Integrations.Select(i => (i.Code, i.OnPartnerClosed)).Should().Equal(("fromPurchase", "skip"), ("fromSales", "skip"), ("fromProduction", "skip"));
@@ -116,7 +116,7 @@ public class InventoryPackageTests
         // 訂單轉出貨也是庫存對銷售的整合轉換（pb3 D-06）
         var fromSales = p.Integrations.Single(i => i.Code == "fromSales");
         fromSales.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-order-to-shipment");
-        fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine", "sreturn-line.orderLine");
+        fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine", "sreturn-line.orderLine", "reserve.orderLine");
         p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer");
         p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet");
         Purchase.Value.Reports.Select(r => r.Code).Should().BeEquivalentTo("invPoStatus", "invPurchaseBySupplier");

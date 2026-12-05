@@ -80,6 +80,9 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     private static void OldSales(JsonNode p)
     {
         StripUnitKeys(p);
+        // s2g4（2.1.0）才有的「搭配庫存」整合（出貨倉、已預留、缺量）
+        var integrations = p["integrations"]!.AsArray();
+        integrations.Remove(integrations.Single(i => (string?)i!["code"] == "withInventory"));
         p["formatVersion"] = 15;
         p["manifest"]!["version"] = "1.4.0";
         var transitions = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!["transitions"]!.AsArray();
@@ -131,6 +134,26 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
         StripStockDocs(p);
         StripReturns(p);
+        StripAllocation(p);
+    }
+
+    /// <summary>s2g4 才有的預留：預留帳模組與分錄、餘額定義、倉庫的計入可用量旗標、預留與釋放事件、已預留履約與帶出貨倉。</summary>
+    private static void StripAllocation(JsonNode p)
+    {
+        void RemoveWhere(JsonArray array, Func<JsonNode?, bool> match)
+        {
+            foreach (var n in array.Where(match).ToList()) array.Remove(n);
+        }
+        RemoveWhere(p["modules"]!.AsArray(), n => (string?)n!["code"] == "reserve");
+        foreach (var fields in p.AsObject().SelectMany(Fields).ToList()) RemoveWhere(fields, f => (string?)f!["code"] == "countsAvailable");
+        RemoveWhere(p["ledgers"]!.AsArray(), n => (string?)n!["module"] == "reserve");
+        foreach (var l in p["ledgers"]!.AsArray()) l!.AsObject().Remove("balance");
+        var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
+        RemoveWhere(fromSales["fields"]!.AsArray(), n => (string?)n!["module"] == "reserve");
+        RemoveWhere(fromSales["traceTotals"]!.AsArray(), n => (string?)n!["module"] == "reserve");
+        fromSales.AsObject().Remove("events");
+        foreach (var c in fromSales["conversions"]!.AsArray())
+            if (c!["header"]?["copy"] is JsonArray copy) RemoveWhere(copy, n => ((string?)n!["from"])?.EndsWith(".shipWarehouse") == true);
     }
 
     /// <summary>s2g3 才有的調撥、雜項、領退料與領料帳：模組、流程、事件、分錄與生產整合。</summary>
@@ -260,12 +283,12 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("2.0.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("2.1.0");
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
         (await ApplyDefaultsAsync(admin, "inventory", inventory)).StatusCode.Should().Be(HttpStatusCode.OK);
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.2.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.3.0");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 

@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 20,
+  "formatVersion": 21,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "3.2.0",
+    "version": "3.3.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -161,6 +161,21 @@
               "config": {
                 "defaultValue": true,
                 "showInList": true
+              }
+            },
+            {
+              "code": "countsAvailable",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "計入可用量",
+                "en-US": "Counts toward available",
+                "th": "นับรวมในยอดที่ใช้ได้",
+                "vi": "Tính vào khả dụng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
               }
             }
           ]
@@ -5047,6 +5062,271 @@
       "icon": "checklist",
       "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
       "permissions": []
+    },
+    {
+      "code": "reserve",
+      "key": "inv-reserve",
+      "name": {
+        "zh-TW": "預留帳",
+        "en-US": "Reservations",
+        "th": "บัญชีการจอง",
+        "vi": "Sổ giữ hàng"
+      },
+      "kind": "standalone",
+      "titleField": "docNo",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "warehouse",
+              "type": "reference",
+              "label": {
+                "zh-TW": "倉庫",
+                "en-US": "Warehouse",
+                "th": "คลังสินค้า",
+                "vi": "Kho"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "warehouse"
+                },
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位，預留正、釋放負）",
+                "en-US": "Quantity (stock unit, reserve + / release -)",
+                "th": "จำนวน (หน่วยสต็อก จอง + / ปล่อย -)",
+                "vi": "Số lượng (đơn vị tồn kho, giữ + / nhả -)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "docUnit",
+              "type": "reference",
+              "label": {
+                "zh-TW": "單據單位",
+                "en-US": "Document unit",
+                "th": "หน่วยในเอกสาร",
+                "vi": "Đơn vị chứng từ"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "app": "item",
+                  "key": "unit"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "docQty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "單據數量",
+                "en-US": "Document quantity",
+                "th": "จำนวนในเอกสาร",
+                "vi": "Số lượng chứng từ"
+              },
+              "config": {
+                "scale": 3,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "unitRatio",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "換算率",
+                "en-US": "Conversion ratio",
+                "th": "อัตราแปลง",
+                "vi": "Tỷ lệ quy đổi"
+              },
+              "config": {
+                "scale": 6
+              }
+            },
+            {
+              "code": "kind",
+              "type": "enum",
+              "label": {
+                "zh-TW": "類型",
+                "en-US": "Type",
+                "th": "ประเภท",
+                "vi": "Loại"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "reserve",
+                  "label": {
+                    "zh-TW": "預留",
+                    "en-US": "Reserve",
+                    "th": "จอง",
+                    "vi": "Giữ hàng"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "release",
+                  "label": {
+                    "zh-TW": "釋放",
+                    "en-US": "Release",
+                    "th": "ปล่อย",
+                    "vi": "Nhả hàng"
+                  },
+                  "color": "gray"
+                }
+              ]
+            },
+            {
+              "code": "reserveDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "日期",
+                "en-US": "Date",
+                "th": "วันที่",
+                "vi": "Ngày"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "docNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "來源單號",
+                "en-US": "Source document",
+                "th": "เลขที่เอกสารต้นทาง",
+                "vi": "Số chứng từ nguồn"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "reverses",
+              "type": "reference",
+              "label": {
+                "zh-TW": "沖銷的紀錄",
+                "en-US": "Reversed entry",
+                "th": "รายการที่กลับรายการ",
+                "vi": "Bút toán được đảo"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "reserve"
+                },
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "note",
+              "type": "text",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Note",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "icon": "checklist",
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ]
     }
   ],
   "workflows": [
@@ -5839,6 +6119,29 @@
               "field": "shipment-line.sourceLine"
             }
           }
+        },
+        {
+          "module": "reserve",
+          "block": "main",
+          "code": "orderLine",
+          "type": "reference",
+          "label": {
+            "zh-TW": "訂單明細",
+            "en-US": "Order line",
+            "th": "รายการคำสั่งซื้อ",
+            "vi": "Dòng đơn hàng"
+          },
+          "config": {
+            "readOnly": true,
+            "showInList": true,
+            "isFilterable": true,
+            "relation": "lineTrace",
+            "refTarget": {
+              "kind": "module",
+              "app": "sales",
+              "key": "order-line"
+            }
+          }
         }
       ],
       "conversions": [
@@ -5878,6 +6181,10 @@
               {
                 "from": "sales/order.shipToAddress",
                 "to": "shipment.shipToAddress"
+              },
+              {
+                "from": "sales/order.shipWarehouse",
+                "to": "shipment.warehouse"
               }
             ]
           },
@@ -5954,6 +6261,256 @@
               "goods"
             ]
           }
+        },
+        {
+          "target": "sales/order-line.reservedQty",
+          "module": "reserve",
+          "trace": "reserve.orderLine",
+          "sum": "reserve.docQty"
+        }
+      ],
+      "events": [
+        {
+          "code": "inv-order-reserve",
+          "name": {
+            "zh-TW": "訂單確認預留",
+            "en-US": "Reserve stock on order confirmation",
+            "th": "จองสินค้าเมื่อยืนยันคำสั่งซื้อ",
+            "vi": "Giữ hàng khi xác nhận đơn"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "sales/order",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "draft",
+              "completed"
+            ],
+            "to": "confirmed"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "reserve",
+              "kind": "claim",
+              "target": "reserve",
+              "each": "sales/order-line",
+              "eachWhere": [
+                {
+                  "via": "sales/order-line.item",
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
+                  ]
+                }
+              ],
+              "key": "reserve.orderLine",
+              "amount": {
+                "side": "line",
+                "expr": "{sales/order-line.stockQty} - {sales/order-line.deliveredQty} * {sales/order-line.unitRatio}"
+              },
+              "altRatio": {
+                "side": "line",
+                "field": "sales/order-line.unitRatio"
+              },
+              "onShort": "partial",
+              "set": [
+                {
+                  "to": "reserve.item",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.item"
+                  }
+                },
+                {
+                  "to": "reserve.warehouse",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.shipWarehouse"
+                  }
+                },
+                {
+                  "to": "reserve.docUnit",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.unit"
+                  }
+                },
+                {
+                  "to": "reserve.unitRatio",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.unitRatio"
+                  }
+                },
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_reserve"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-order-release",
+          "name": {
+            "zh-TW": "訂單取消釋放預留",
+            "en-US": "Release reservations on order cancellation",
+            "th": "ปล่อยการจองเมื่อยกเลิกคำสั่งซื้อ",
+            "vi": "Nhả hàng giữ khi hủy đơn"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "sales/order",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "draft",
+              "confirmed",
+              "changing"
+            ],
+            "to": "cancelled"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "sales/order-line",
+              "key": "reserve.orderLine",
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-order-close-release",
+          "name": {
+            "zh-TW": "訂單結案釋放預留",
+            "en-US": "Release reservations on order completion",
+            "th": "ปล่อยการจองเมื่อปิดคำสั่งซื้อ",
+            "vi": "Nhả hàng giữ khi hoàn tất đơn"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "sales/order",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "confirmed",
+              "shipped"
+            ],
+            "to": "completed"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "sales/order-line",
+              "key": "reserve.orderLine",
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.no"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "code": "inv-shipment-release",
+          "name": {
+            "zh-TW": "出貨釋放預留",
+            "en-US": "Release reservations on shipment",
+            "th": "ปล่อยการจองเมื่อส่งสินค้า",
+            "vi": "Nhả hàng giữ khi xuất hàng"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "shipment",
+          "trigger": {
+            "on": "transition",
+            "from": [
+              "draft"
+            ],
+            "to": "shipped"
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "release",
+              "kind": "release",
+              "target": "reserve",
+              "each": "shipment-line",
+              "key": "reserve.orderLine",
+              "keyFrom": {
+                "side": "line",
+                "field": "shipment-line.sourceLine"
+              },
+              "amount": {
+                "side": "line",
+                "expr": "{shipment-line.stockQty}"
+              },
+              "set": [
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_release"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "shipment.no"
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -7753,7 +8310,30 @@
         "move.qty",
         "move.docQty"
       ],
-      "swap": []
+      "swap": [],
+      "balance": {
+        "qty": "move.qty",
+        "dims": [
+          "move.item",
+          "move.warehouse"
+        ],
+        "unit": "item/item.stockUnit",
+        "exclude": [
+          {
+            "code": "uncounted",
+            "name": {
+              "zh-TW": "不計入可用量的倉",
+              "en-US": "Warehouses not counted toward available",
+              "th": "คลังที่ไม่นับรวมในยอดที่ใช้ได้",
+              "vi": "Kho không tính vào khả dụng"
+            },
+            "active": true,
+            "via": "move.warehouse",
+            "field": "warehouse.countsAvailable",
+            "eq": false
+          }
+        ]
+      }
     },
     {
       "module": "issue-use",
@@ -7762,6 +8342,27 @@
         "issue-use.qty"
       ],
       "swap": []
+    },
+    {
+      "module": "reserve",
+      "reversalField": "reserve.reverses",
+      "negate": [
+        "reserve.qty",
+        "reserve.docQty"
+      ],
+      "swap": [],
+      "allocation": {
+        "of": "move",
+        "qty": "reserve.qty",
+        "dims": [
+          "reserve.item",
+          "reserve.warehouse"
+        ],
+        "alt": "reserve.docQty",
+        "guard": {
+          "severity": "warn"
+        }
+      }
     }
   ],
   "reports": [

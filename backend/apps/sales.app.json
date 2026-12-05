@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 19,
+  "formatVersion": 21,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -1585,8 +1585,15 @@
                 "showInList": true,
                 "traceTotal": {
                   "manual": "none",
-                  "min": { "field": "deliveredQty" },
-                  "accepts": [ { "app": "production", "integration": "fromSales" } ]
+                  "min": {
+                    "field": "deliveredQty"
+                  },
+                  "accepts": [
+                    {
+                      "app": "production",
+                      "integration": "fromSales"
+                    }
+                  ]
                 }
               }
             },
@@ -1605,8 +1612,15 @@
                 "showInList": true,
                 "traceTotal": {
                   "manual": "baseline",
-                  "max": { "field": "qty" },
-                  "accepts": [ { "app": "inventory", "integration": "fromSales" } ]
+                  "max": {
+                    "field": "qty"
+                  },
+                  "accepts": [
+                    {
+                      "app": "inventory",
+                      "integration": "fromSales"
+                    }
+                  ]
                 }
               }
             },
@@ -1999,6 +2013,91 @@
                 "to": "quote.owner"
               }
             ]
+          }
+        }
+      ]
+    },
+    {
+      "code": "withInventory",
+      "name": {
+        "zh-TW": "訂單預留庫存",
+        "en-US": "Stock reservations for sales orders",
+        "th": "การจองสินค้าสำหรับคำสั่งซื้อ",
+        "vi": "Giữ hàng cho đơn hàng"
+      },
+      "with": [
+        {
+          "id": "inventory",
+          "modules": [
+            "warehouse"
+          ]
+        }
+      ],
+      "onPartnerClosed": "skip",
+      "fields": [
+        {
+          "module": "order",
+          "block": "main",
+          "code": "shipWarehouse",
+          "type": "reference",
+          "label": {
+            "zh-TW": "出貨倉",
+            "en-US": "Shipping warehouse",
+            "th": "คลังที่ส่งสินค้า",
+            "vi": "Kho xuất hàng"
+          },
+          "config": {
+            "showInList": false,
+            "isFilterable": true,
+            "refTarget": {
+              "kind": "module",
+              "app": "inventory",
+              "key": "warehouse"
+            }
+          }
+        },
+        {
+          "module": "order-line",
+          "block": "main",
+          "code": "reservedQty",
+          "type": "decimal",
+          "label": {
+            "zh-TW": "已預留",
+            "en-US": "Reserved",
+            "th": "จองแล้ว",
+            "vi": "Đã giữ"
+          },
+          "config": {
+            "scale": 3,
+            "readOnly": true,
+            "showInList": true,
+            "traceTotal": {
+              "manual": "none",
+              "accepts": [
+                {
+                  "app": "inventory",
+                  "integration": "fromSales"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "module": "order-line",
+          "block": "main",
+          "code": "shortQty",
+          "type": "formula",
+          "label": {
+            "zh-TW": "缺量",
+            "en-US": "Short",
+            "th": "ขาด",
+            "vi": "Thiếu"
+          },
+          "config": {
+            "formula": "IF({qty} - {deliveredQty} - {reservedQty} > 0, {qty} - {deliveredQty} - {reservedQty}, 0)",
+            "resultType": "number",
+            "scale": 3,
+            "showInList": true
           }
         }
       ]

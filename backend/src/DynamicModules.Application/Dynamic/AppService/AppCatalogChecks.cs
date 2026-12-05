@@ -51,7 +51,9 @@ public static class AppCatalogChecks
                     var field = dot < 0 ? null : qualified[(dot + 1)..];
                     var found = partner.Modules.FirstOrDefault(m => m.Code == module);
                     if (found is null) yield return $"{owner.Manifest.Id} 的整合 {integration.Code} 引用了 {split.App} 沒有的模組：{symbol}";
-                    else if (field is not null && !found.Blocks.SelectMany(b => b.Fields).Any(f => f.Code == field))
+                    // 夥伴自己的整合加在那個模組上的欄位也算（s2g4 D-49，例：銷售對庫存的整合加的出貨倉）
+                    else if (field is not null && !found.Blocks.SelectMany(b => b.Fields).Any(f => f.Code == field)
+                             && !partner.Integrations.SelectMany(g => g.Fields).Any(f => f is not null && f.Module == module && f.Code == field))
                         yield return $"{owner.Manifest.Id} 的整合 {integration.Code} 引用了 {split.App} 沒有的欄位：{symbol}";
                 }
             }

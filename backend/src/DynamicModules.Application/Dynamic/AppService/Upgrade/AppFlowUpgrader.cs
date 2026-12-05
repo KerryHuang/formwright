@@ -65,18 +65,26 @@ public sealed class AppFlowUpgrader(
             if ((failure = await SaveExistingAsync(group.Key, group.ToList(), n, ids, groupIds, deferred, warnings, ct)) is not null) return failure;
         }
 
-        // 2. 分錄（新模組的、既有模組這次新設的 → 修改）
+        // 2. 分錄：佔用（s2g4 C-06）要等被佔用的餘額先存好——修改的非佔用分錄 → 新分錄（自己排佔用在後）→ 修改的佔用分錄
         var newLedgers = NewCodes("ledgers");
+        var modifiedLedgers = Modified("ledgers")
+            .Select(item => (item, merged: Merge(item, ctx.Current.Ledgers.First(l => l.Module == item.Module), n.Ledgers.First(l => l.Module == item.Module))))
+            .ToList();
+        async Task<ServiceResult?> SaveModifiedAsync(bool allocation)
+        {
+            foreach (var (item, merged) in modifiedLedgers.Where(x => x.merged.Allocation is not null == allocation))
+            {
+                var (input, errors) = AppEffectsCodec.ToInput(merged, lookups);
+                if (input is null) return Missing(item.Id, errors);
+                if (Fail(await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[merged.Module], input), ct), item.Id) is { } failed) return failed;
+            }
+            return null;
+        }
+        if ((failure = await SaveModifiedAsync(allocation: false)) is not null) return failure;
         (failure, _) = await installer.InstallLedgersAsync(n with { Ledgers = [.. newModuleLedgers, .. n.Ledgers.Where(l => newLedgers.Contains(l.Module))] },
             ids, warnings, strict: true, ct);
         if (failure is not null) return failure;
-        foreach (var item in Modified("ledgers"))
-        {
-            var merged = Merge(item, ctx.Current.Ledgers.First(l => l.Module == item.Module), n.Ledgers.First(l => l.Module == item.Module));
-            var (input, errors) = AppEffectsCodec.ToInput(merged, lookups);
-            if (input is null) return Missing(item.Id, errors);
-            if ((failure = Fail(await sender.Send(new SaveLedgerRequest(ids.ModuleKeys[merged.Module], input), ct), item.Id)) is not null) return failure;
-        }
+        if ((failure = await SaveModifiedAsync(allocation: true)) is not null) return failure;
 
         // 3. 事件（沖銷別人的排在被沖銷的之後；新增後修改，修改才能改成沖銷這次新增的事件）
         var newEvents = NewCodes("events");

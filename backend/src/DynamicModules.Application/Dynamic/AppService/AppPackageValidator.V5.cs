@@ -23,7 +23,7 @@ public static partial class AppPackageValidator
     private static readonly HashSet<string> IntegrationConfigKeys = new(StringComparer.Ordinal)
     {
         "required", "readOnly", "maxLength", "precision", "scale", "fullWidth", "showInList", "isFilterable", "isSortable", "refTarget", "onDelete",
-        "relation", "linePick", "derive", "derivedFrom", "refGuard"
+        "relation", "linePick", "derive", "derivedFrom", "refGuard", "traceTotal", "formula", "resultType"
     };
 
     /// <summary>夥伴符號 &lt;應用程式 id&gt;/&lt;模組代號&gt;[.&lt;欄位或選項代號&gt;] 拆成 (id, 其餘)；不是夥伴符號回 null。</summary>
@@ -88,7 +88,8 @@ public static partial class AppPackageValidator
                     errors.Add($"{fat}.code: 與模組既有欄位重複");
                 else ownFields[Qualify(f.Module, f.Code)] = f.Type;
                 CheckText(f.Label, $"{fat}.label", errors, p.FormatVersion);
-                if (!IntegrationFieldTypes.Contains(f.Type)) errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照");
+                if (!IntegrationFieldTypes.Contains(f.Type) && !(f.Type == FieldType.Formula && p.FormatVersion >= AllocationFormatVersion))
+                    errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照");
                 IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
             }
             if (g.BlockWhenSet is { } guarded)
@@ -173,6 +174,32 @@ public static partial class AppPackageValidator
                     if (!allEventCodes.Contains(fx.OfEvent ?? "")) errors.Add($"integrations[{g.Code}].events[{e.Code}]: 沖銷的事件 {fx.OfEvent} 不在積木包內");
     }
 
+    /// <summary>
+    /// 格式 21（s2g4 ⚠️2，設計 §15.3 D-50）：整合欄位可以是履約欄位（traceTotal，只收 manual 與 accepts，整數或小數、唯讀）或公式（formula、resultType，
+    /// 只引用同模組的欄位，含同一個整合新增的）。夥伴關閉時隨整合停用，不牽動擁有者其他欄位。
+    /// </summary>
+    private static void IntegrationComputed(string at, AppIntegrationField f, List<string> errors, int formatVersion)
+    {
+        if (f.Config.ValueKind != JsonValueKind.Object) return;
+        var traceTotal = ConfigObject(f.Config, "traceTotal");
+        var formula = ConfigString(f.Config, "formula");
+        if ((traceTotal is not null || formula is not null || f.Config.TryGetProperty("resultType", out _)) && formatVersion < AllocationFormatVersion)
+        {
+            errors.Add($"{at}: 整合欄位的 traceTotal、formula 要 formatVersion {AllocationFormatVersion}");
+            return;
+        }
+        if (traceTotal is { } tt)
+        {
+            if (f.Type is not (FieldType.Integer or FieldType.Decimal) || !(f.Config.TryGetProperty("readOnly", out var ro) && ro.ValueKind == JsonValueKind.True))
+                errors.Add($"{at}: 整合的履約欄位要是唯讀的整數或小數");
+            if (tt.TryGetProperty("max", out _) || tt.TryGetProperty("min", out _))
+                errors.Add($"{at}: 整合的履約欄位不收 traceTotal.max、traceTotal.min");
+            TraceTotalShape($"{at}.config.traceTotal", tt, errors);
+        }
+        if (f.Type == FieldType.Formula && string.IsNullOrWhiteSpace(formula)) errors.Add($"{at}: 公式欄位要有 config.formula");
+        if (formula is not null && f.Type != FieldType.Formula) errors.Add($"{at}: config.formula 只能用在公式欄位");
+    }
+
     private static void IntegrationFieldConfig(
         string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors, int formatVersion)
     {
@@ -191,6 +218,7 @@ public static partial class AppPackageValidator
                     errors.Add($"{at}: config.refTarget 不認得 \"{inner.Name}\"");
         }
         if (f.Config.TryGetProperty("relation", out _)) IntegrationLineTrace(at, f, partners, errors, formatVersion);
+        IntegrationComputed(at, f, errors, formatVersion);
         IntegrationLinePick(at, f, partners, errors, formatVersion);
         IntegrationDerivedFrom(at, f, errors, formatVersion);
         IntegrationRefGuard(at, f, errors, formatVersion);

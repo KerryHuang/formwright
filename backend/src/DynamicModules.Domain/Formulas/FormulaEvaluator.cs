@@ -46,7 +46,8 @@ public static class FormulaEvaluator
                 // 布林欄位只會是 IF 的條件；未填（null）視為 false（s2e §4.11）
                 if (rf.Type == FieldType.Boolean)
                     return values.TryGetValue(rf.Key, out var bv) && bv is { ValueKind: JsonValueKind.True };
-                return ReadField(rf, values);
+                // 履約欄位沒存過值視同 0（同履約回寫，s2g4 D-51）
+                return ReadField(rf, values) ?? (rf.Config.TraceTotal is not null ? 0m : null);
             case NegateNode neg: return Eval(neg.Operand, fields, values, today) is decimal v ? -v : null;
             case BinaryNode b:
                 if (Eval(b.Left, fields, values, today) is not decimal l
