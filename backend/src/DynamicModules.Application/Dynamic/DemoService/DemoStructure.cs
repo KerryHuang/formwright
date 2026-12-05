@@ -102,6 +102,7 @@ public sealed class DemoStructure(
 
         opened[DemoCatalog.ProductionAppId] = await WithIntegrationFieldsAsync(DemoCatalog.ProductionAppId, opened[DemoCatalog.ProductionAppId], ct);
         opened[DemoCatalog.QualityAppId] = await WithIntegrationFieldsAsync(DemoCatalog.QualityAppId, opened[DemoCatalog.QualityAppId], ct);
+        opened[DemoCatalog.InventoryAppId] = await WithIntegrationFieldsAsync(DemoCatalog.InventoryAppId, opened[DemoCatalog.InventoryAppId], ct);
         var ids = opened[DemoCatalog.ProductionAppId];
         var (reportIds, reportFailure) = await CreateReportsAsync(opened, groupIds, ct);
         if (reportFailure is not null) return (null, reportFailure);
@@ -204,11 +205,11 @@ public sealed class DemoStructure(
     /// <summary>
     /// 生產開啟後以「客戶」身分替 Demo 的業務主管群組 sales-manager 補工令、報工、製程各一列唯讀（全部範圍）：
     /// 生產查詢只對到業務群組，業務主管 manager01 只屬 sales-manager，補上後業務與業務主管看到的工令進度不變（pb4 D-12a）。
+    /// 倉管群組 warehouse 另補工令一列唯讀：領退料單要選得到工令（整合不代授權限，s2g3）。
     /// 模組權限存檔是整份取代，照 <see cref="AdjustSalesOrderPermissionsAsync"/> 先讀出現有列再合併，不蓋掉開啟時建的列。
     /// </summary>
     private async Task<ServiceResult?> AdjustProductionPermissionsAsync(TemplateIdMap production, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
     {
-        var manager = groupIds["sales-manager"];
         var readOnly = new PermissionService.Data.PrivilegesDto(true, false, false, false, false, false, false);
         foreach (var code in new[] { "workorder", "report", "process" })
         {
@@ -216,8 +217,9 @@ public sealed class DemoStructure(
             var read = await sender.Send(new PermissionService.Queries.GetModulePermissions.GetModulePermissionsRequest(key), ct);
             if (!read.IsSuccess) return read;
             var current = (PermissionService.Data.ModulePermissionsResponse)read.Data!;
-            var groups = current.Groups.Where(g => g.GroupId != manager)
-                .Append(new PermissionService.Data.GroupPermissionDto(manager, readOnly, Domain.Entities.Dynamic.DataScope.All)).ToList();
+            var added = (code == "workorder" ? new[] { "sales-manager", "warehouse" } : ["sales-manager"]).Select(g => groupIds[g]).ToHashSet();
+            var groups = current.Groups.Where(g => !added.Contains(g.GroupId))
+                .Concat(added.Select(id => new PermissionService.Data.GroupPermissionDto(id, readOnly, Domain.Entities.Dynamic.DataScope.All))).ToList();
             var saved = await sender.Send(new PermissionService.Commands.SaveModulePermissions.SaveModulePermissionsRequest(key,
                 new PermissionService.Data.ModulePermissionsDto(groups, current.Users, current.Fields, current.Options)), ct);
             if (!saved.IsSuccess) return saved;

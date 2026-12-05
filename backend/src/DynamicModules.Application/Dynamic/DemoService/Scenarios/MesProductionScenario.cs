@@ -121,6 +121,8 @@ public sealed class MesProductionScenario : IDemoScenario
                     ("status", ctx.Opt("workorder", "released")), ("receiptWarehouse", receiptWarehouse.Id)), r.RowVersion));
             // 發放步驟落在今天以後會被丟掉（工令停在草稿），品質異常只挑發放得了的
             wo.Facts["released"] = DateOnly.FromDateTime(at) < today;
+            // 領退料示範（StockDocScenario）只挑進行中的工令
+            wo.Facts["inProgress"] = DateOnly.FromDateTime(at) < today && end is End.Released or End.Running or End.Hold or End.Overdue;
             if (end == End.Released) continue;
 
             // 報工：每道工序一次；Hold 在第 2 道後暫停，Running／Overdue 只做到一半
