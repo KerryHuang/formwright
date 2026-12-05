@@ -115,8 +115,11 @@ public class AppSchemaTests
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains(key) && e.Contains("formatVersion 21"));
     }
 
-    [Fact]
-    public void R8_Format21_ActiveIsPolicy_OnlyInIntegrationEvents_SchemaAgreesWithServer()
+    /// <summary>複審 R8：頂層事件的 activeIsPolicy 依原始鍵判斷，值是 null 也拒絕，和 schema 一致。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void R8_Format21_ActiveIsPolicy_OnlyInIntegrationEvents_SchemaAgreesWithServer(bool? value)
     {
         var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json");
         var package = JsonNode.Parse(File.ReadAllText(file))!;
@@ -124,11 +127,11 @@ public class AppSchemaTests
         Evaluator.Evaluate(package).IsValid.Should().BeTrue();
         package["integrations"]!.AsArray().SelectMany(g => g!["events"]?.AsArray() ?? []).Should().Contain(e => e!["activeIsPolicy"] != null, "整合事件可以帶");
 
-        package["events"]!.AsArray().First()!["activeIsPolicy"] = true;
-        Evaluator.Evaluate(package).IsValid.Should().BeFalse("頂層事件帶 activeIsPolicy，schema 要和伺服器一樣拒絕");
+        package["events"]!.AsArray().First()!.AsObject()["activeIsPolicy"] = value;
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse($"頂層事件帶 activeIsPolicy: {value?.ToString() ?? "null"}，schema 拒絕");
         var parsed = AppJson.Parse(package.ToJsonString());
-        parsed.Errors.Should().BeEmpty();
-        AppPackageValidator.Validate(parsed.V2!).Errors.Should().Contain(e => e.Contains("activeIsPolicy"));
+        var errors = parsed.V2 is null ? parsed.Errors : parsed.Errors.Concat(AppPackageValidator.Validate(parsed.V2).Errors).ToList();
+        errors.Should().Contain(e => e.Contains("activeIsPolicy"), "伺服器要和 schema 一樣拒絕");
     }
 
     [Theory]

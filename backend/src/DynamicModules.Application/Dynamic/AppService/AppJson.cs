@@ -100,6 +100,11 @@ public static class AppJson
         if (Format19KeysInOlderFormat(obj, version) is { Count: > 0 } latest) return Fail(string.Join("；", latest));
         if (Format20KeysInOlderFormat(obj, version) is { Count: > 0 } returns) return Fail(string.Join("；", returns));
         if (Format21KeysInOlderFormat(obj, version) is { Count: > 0 } allocations) return Fail(string.Join("；", allocations));
+        // 頂層事件不收 activeIsPolicy（複審 R8）：依原始鍵判斷，值是 null 也算，與 app.schema.json 一致（反序列化後 null 和沒寫分不出來）
+        if (obj["events"] is JsonArray topEvents
+            && topEvents.OfType<JsonObject>().Where(e => e.ContainsKey("activeIsPolicy")).ToList() is { Count: > 0 } policyEvents)
+            return Fail(string.Join("；", policyEvents.Select(e =>
+                $"events[{(e["code"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?")}].activeIsPolicy: 只能用在整合裡的自動動作")));
 
         try
         {
