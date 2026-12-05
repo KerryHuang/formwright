@@ -98,4 +98,45 @@ public sealed partial class AllocationCoreTests
         after[0]!["code"]!.GetValue<string>().Should().Be("claim");
         after[0]!["amount"]!["expr"]!.GetValue<string>().Should().Be(expr);
     }
+
+    /// <summary>
+    /// 二次複審 F2：鎖只保護既有佔用／釋放效果的身分與結構；客戶自建的事件保留原效果、追加獨立代碼的效果照一般驗證可存。
+    /// 改代碼、刪除仍拒絕，訊息不說「由積木包定義」。
+    /// </summary>
+    [Fact]
+    public async Task F2_CustomClaimEvent_AppendIndependentRelease_Ok_RenameOrDelete_Rejected()
+    {
+        await SetupAsync();
+        var custom = (JsonObject)(await EventAsync("tal-claim")).DeepClone();
+        custom["key"] = "my-claim";
+        custom["name"] = new JsonObject { ["zh-TW"] = "自建佔用" };
+        var made = await _admin.PostAsJsonAsync($"{Base}/events", custom);
+        made.StatusCode.Should().BeOneOf([HttpStatusCode.OK, HttpStatusCode.Created], await Body(made));
+        var stored = await EventAsync("my-claim");
+
+        var appended = (JsonObject)stored.DeepClone();
+        var release = appended["definition"]!["effects"]![0]!.DeepClone().AsObject();
+        release["code"] = "my-release";
+        release["kind"] = "release";
+        release.Remove("onShort");
+        release["set"] = new JsonArray();   // 釋放的對應不能寫維度（一般驗證）
+        appended["definition"]!["effects"]!.AsArray().Add(release);
+        var ok = await _admin.PutAsJsonAsync($"{Base}/events/my-claim", appended);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, "保留原效果、追加獨立代碼的釋放效果：" + await Body(ok));
+        (await EventAsync("my-claim"))["definition"]!["effects"]!.AsArray().Select(x => x!["code"]!.GetValue<string>()).Should().Equal("claim", "my-release");
+
+        var current = await EventAsync("my-claim");
+        var renamed = (JsonObject)current.DeepClone();
+        renamed["definition"]!["effects"]![0]!["code"] = "claim-two";
+        var r1 = await _admin.PutAsJsonAsync($"{Base}/events/my-claim", renamed);
+        var b1 = await Body(r1);
+        r1.StatusCode.Should().Be(HttpStatusCode.BadRequest, "既有佔用效果不能改代碼：" + b1);
+        b1.Should().NotContain("積木包", "客戶自建的事件不能說由積木包定義");
+
+        var removed = (JsonObject)current.DeepClone();
+        removed["definition"]!["effects"]!.AsArray().RemoveAt(1);
+        var r2 = await _admin.PutAsJsonAsync($"{Base}/events/my-claim", removed);
+        r2.StatusCode.Should().Be(HttpStatusCode.BadRequest, "既有釋放效果不能刪：" + await Body(r2));
+        (await EventAsync("my-claim"))["definition"]!["effects"]!.AsArray().Should().HaveCount(2);
+    }
 }

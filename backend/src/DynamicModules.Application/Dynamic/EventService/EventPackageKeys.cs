@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Domain.Entities.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.EventService;
@@ -6,15 +7,17 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// <summary>
 /// 設計器的保存語意（s2e §4.10「設計器」、T-42）：事件編輯器看不懂的新鍵（效果的 eachWhere、ofRecord，對應的 $row、from.via，定義的 catchUp、amend）由積木包定義，
 /// 請求沒帶就保留原值，帶了而且不同就 400（同 §4.3 的保存語意）。避免設計器存一次就把整合事件改壞成 itemConflict。
-/// 佔用與釋放（s2g4 C-06，審查 R6）的結構鍵（keyFieldId、keyFrom、amount、altRatio）同樣處理，效果種類與目標也不能改；只有政策 onShort 可改。
 /// 手動動作與排程的觸發（審查 B3）同樣處理，只有排程時間 at 可改。
+/// 既有的佔用與釋放效果（s2g4 C-06，審查 R6，二次複審 F2）另成一把鎖，不分事件來源：身分（代碼）不能改、不能刪，
+/// 種類、目標與結構鍵（keyFieldId、keyFrom、amount、altRatio）沒帶保留、帶了不同算改；只有政策 onShort 可改。另加獨立代碼的效果照一般驗證。
 /// </summary>
 public static class EventPackageKeys
 {
-    /// <summary>回（保留新鍵後的定義, 是否改到新鍵）。</summary>
-    public static (EventDefinition Definition, bool Locked) Keep(EventDefinition stored, EventDefinition input)
+    /// <summary>回（保留新鍵後的定義, 被擋時的訊息鍵；null 是沒改到鎖住的東西）。</summary>
+    public static (EventDefinition Definition, string? LockedMessageKey) Keep(EventDefinition stored, EventDefinition input)
     {
         var locked = false;
+        var allocation = false;
         var effects = input.Effects.Select(fx =>
         {
             if (stored.Effects.FirstOrDefault(x => x.Code == fx.Code) is not { } old) return fx;
@@ -24,14 +27,14 @@ public static class EventPackageKeys
             var ofRecord = fx.OfRecordFieldId;
             if (ofRecord is null) ofRecord = old.OfRecordFieldId;
             else if (ofRecord != old.OfRecordFieldId) locked = true;
-            // 佔用與釋放的結構（審查 R6）
-            if (old.IsAllocationKind && (fx.Kind != old.Kind || fx.TargetModuleKey != old.TargetModuleKey)) locked = true;
+            // 既有佔用與釋放的結構（審查 R6）
+            if (old.IsAllocationKind && (fx.Kind != old.Kind || fx.TargetModuleKey != old.TargetModuleKey)) allocation = true;
             var keyField = fx.KeyFieldId;
             if (keyField is null) keyField = old.KeyFieldId;
-            else if (keyField != old.KeyFieldId) locked = true;
-            var keyFrom = KeepKey(fx.KeyFrom, old.KeyFrom, ref locked);
-            var amount = KeepKey(fx.Amount, old.Amount, ref locked);
-            var altRatio = KeepKey(fx.AltRatio, old.AltRatio, ref locked);
+            else if (keyField != old.KeyFieldId) allocation = true;
+            var keyFrom = KeepKey(fx.KeyFrom, old.KeyFrom, ref allocation);
+            var amount = KeepKey(fx.Amount, old.Amount, ref allocation);
+            var altRatio = KeepKey(fx.AltRatio, old.AltRatio, ref allocation);
             var sets = fx.Set?.Select(s =>
             {
                 var prior = old.Set?.FirstOrDefault(x => x.To == s.To);
@@ -52,11 +55,9 @@ public static class EventPackageKeys
                 if (fx.Set?.Any(s => s.To == special.To) != true) locked = true;   // 拿掉 $row 的對應也算改
             return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord, KeyFieldId = keyField, KeyFrom = keyFrom, Amount = amount, AltRatio = altRatio };
         }).ToList();
-        // 佔用與釋放效果以代碼集合比對（複審 R6）：改代碼、刪掉、或另加新代碼的佔用／釋放效果都算改，不能靠換代碼繞過上面的結構鎖
-        var storedAllocation = stored.Effects.Where(x => x.IsAllocationKind).Select(x => x.Code).ToHashSet();
-        if (storedAllocation.Count > 0
-            && !storedAllocation.SetEquals(input.Effects.Where(x => x.IsAllocationKind || storedAllocation.Contains(x.Code)).Select(x => x.Code)))
-            locked = true;
+        // 既有佔用與釋放效果的身分（複審 R6，二次複審 F2 收窄）：代碼都要還在，改代碼等於刪掉舊的，不能靠換代碼繞過上面的結構鎖；
+        // 另加獨立代碼的效果不算改
+        if (stored.Effects.Where(x => x.IsAllocationKind).Any(old => input.Effects.All(fx => fx.Code != old.Code))) allocation = true;
         // 補連動（s2e §4.14）同樣由積木包定義：沒帶就保留，帶了而且不同算改
         var catchUp = input.CatchUp;
         if (catchUp is null) catchUp = stored.CatchUp;
@@ -66,7 +67,8 @@ public static class EventPackageKeys
         if (amend is null) amend = stored.Amend;
         else if (!Same(amend, stored.Amend)) locked = true;
         var trigger = KeepTrigger(stored.Trigger, input.Trigger, ref locked);
-        return (input with { Trigger = trigger, Effects = effects, CatchUp = catchUp, Amend = amend }, locked);
+        var key = allocation ? MessageText.EventAllocationEffectLocked : locked ? MessageText.EventPackageKeysLocked : null;
+        return (input with { Trigger = trigger, Effects = effects, CatchUp = catchUp, Amend = amend }, key);
     }
 
     /// <summary>
