@@ -6,10 +6,11 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// <summary>
 /// 設計器的保存語意（s2e §4.10「設計器」、T-42）：事件編輯器看不懂的新鍵（效果的 eachWhere、ofRecord，對應的 $row、from.via，定義的 catchUp、amend）由積木包定義，
 /// 請求沒帶就保留原值，帶了而且不同就 400（同 §4.3 的保存語意）。避免設計器存一次就把整合事件改壞成 itemConflict。
+/// 佔用與釋放（s2g4 C-06，審查 R6）的結構鍵（keyFieldId、keyFrom、amount、altRatio）同樣處理，效果種類與目標也不能改；只有政策 onShort 可改。
 /// </summary>
 public static class EventPackageKeys
 {
-    public const string LockedMessage = "逐列條件、$row、via、ofRecord、補連動、變更調和這類設定由積木包定義，不能在設計器修改";
+    public const string LockedMessage = "逐列條件、$row、via、ofRecord、補連動、變更調和、佔用與釋放的鍵、數量公式與換算率這類設定由積木包定義，不能在設計器修改";
 
     /// <summary>回（保留新鍵後的定義, 是否改到新鍵）。</summary>
     public static (EventDefinition Definition, bool Locked) Keep(EventDefinition stored, EventDefinition input)
@@ -24,6 +25,14 @@ public static class EventPackageKeys
             var ofRecord = fx.OfRecordFieldId;
             if (ofRecord is null) ofRecord = old.OfRecordFieldId;
             else if (ofRecord != old.OfRecordFieldId) locked = true;
+            // 佔用與釋放的結構（審查 R6）
+            if (old.IsAllocationKind && (fx.Kind != old.Kind || fx.TargetModuleKey != old.TargetModuleKey)) locked = true;
+            var keyField = fx.KeyFieldId;
+            if (keyField is null) keyField = old.KeyFieldId;
+            else if (keyField != old.KeyFieldId) locked = true;
+            var keyFrom = KeepKey(fx.KeyFrom, old.KeyFrom, ref locked);
+            var amount = KeepKey(fx.Amount, old.Amount, ref locked);
+            var altRatio = KeepKey(fx.AltRatio, old.AltRatio, ref locked);
             var sets = fx.Set?.Select(s =>
             {
                 var prior = old.Set?.FirstOrDefault(x => x.To == s.To);
@@ -42,7 +51,7 @@ public static class EventPackageKeys
             }).ToList();
             foreach (var special in old.Set?.Where(x => x.From is { Row: true }) ?? [])
                 if (fx.Set?.Any(s => s.To == special.To) != true) locked = true;   // 拿掉 $row 的對應也算改
-            return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord };
+            return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord, KeyFieldId = keyField, KeyFrom = keyFrom, Amount = amount, AltRatio = altRatio };
         }).ToList();
         // 補連動（s2e §4.14）同樣由積木包定義：沒帶就保留，帶了而且不同算改
         var catchUp = input.CatchUp;
@@ -53,6 +62,13 @@ public static class EventPackageKeys
         if (amend is null) amend = stored.Amend;
         else if (!Same(amend, stored.Amend)) locked = true;
         return (input with { Effects = effects, CatchUp = catchUp, Amend = amend }, locked);
+    }
+
+    private static T? KeepKey<T>(T? input, T? stored, ref bool locked) where T : class
+    {
+        if (input is null) return stored;
+        if (!Same(input, stored)) locked = true;
+        return input;
     }
 
     private static bool Same<T>(T a, T b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);

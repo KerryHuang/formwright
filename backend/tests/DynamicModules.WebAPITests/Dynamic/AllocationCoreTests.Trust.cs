@@ -28,4 +28,42 @@ public sealed partial class AllocationCoreTests
         after[part].Should().NotBeNull("設計器存檔不能清掉 " + part);
         after[part]!.ToJsonString().Should().Be(current[part]!.ToJsonString());
     }
+
+    private async Task<JsonObject> EventAsync(string key) =>
+        JsonNode.Parse(await (await _admin.GetAsync($"{Base}/events/{key}")).Content.ReadAsStringAsync())!.AsObject();
+
+    /// <summary>s2g4 審查 R6：claim 的結構鍵（keyFieldId、amount、keyFrom、altRatio）沒帶保留、帶不同拒絕；onShort 是政策可改。</summary>
+    [Fact]
+    public async Task R6_DesignerSave_AllocationKeys_OmittedKept_ChangedRejected_OnShortEditable()
+    {
+        await SetupAsync();
+        var stored = await EventAsync("tal-claim");
+        var claim = stored["definition"]!["effects"]![0]!.AsObject();
+        var key = claim["keyFieldId"]!.GetValue<long>();
+        var amount = claim["amount"]!.ToJsonString();
+
+        var omitted = (JsonObject)stored.DeepClone();
+        var fx = omitted["definition"]!["effects"]![0]!.AsObject();
+        fx.Remove("keyFieldId");
+        fx.Remove("amount");
+        fx["onShort"] = "partial";
+        omitted["active"] = false;
+        var ok = await _admin.PutAsJsonAsync($"{Base}/events/tal-claim", omitted);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await Body(ok));
+        var after = (await EventAsync("tal-claim"))["definition"]!["effects"]![0]!.AsObject();
+        after["keyFieldId"]!.GetValue<long>().Should().Be(key);
+        after["amount"]!.ToJsonString().Should().Be(amount);
+        after["onShort"]!.GetValue<string>().Should().Be("partial", "onShort 是業務政策，設計器可改");
+
+        var changedAmount = (JsonObject)stored.DeepClone();
+        var expr = changedAmount["definition"]!["effects"]![0]!["amount"]!["expr"]!.GetValue<string>();
+        changedAmount["definition"]!["effects"]![0]!["amount"]!["expr"] = $"({expr}) * 2";
+        var rejected = await _admin.PutAsJsonAsync($"{Base}/events/tal-claim", changedAmount);
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest, await Body(rejected));
+
+        var changedKey = (JsonObject)stored.DeepClone();
+        changedKey["definition"]!["effects"]![0]!["keyFieldId"] = key + 1;
+        (await _admin.PutAsJsonAsync($"{Base}/events/tal-claim", changedKey)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await EventAsync("tal-claim"))["definition"]!["effects"]![0]!["amount"]!["expr"]!.GetValue<string>().Should().Be(expr);
+    }
 }
