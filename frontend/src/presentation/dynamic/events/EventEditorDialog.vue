@@ -11,7 +11,7 @@ import { useWorkflowQuery } from 'src/application/dynamic/queries/workflow-queri
 import SelectNoOption from 'src/components/framework/SelectNoOption.vue';
 import { useSelectFilter } from 'src/components/framework/useSelectFilter';
 import {
-  buildEvent, draftFromEvent, emptyEffect, emptyEventDraft, groupEventErrors, nextEffectCode, setIsComplete, usesAllowHiddenSource,
+  buildEvent, draftFromEvent, emptyEffect, emptyEventDraft, groupEventErrors, isManualTrigger, nextEffectCode, setIsComplete, usesAllowHiddenSource,
   type EffectDraft, type EventDraft,
 } from 'src/domain/dynamic/event-draft';
 import type { EventTriggerOn, ModuleEvent } from 'src/domain/dynamic/events-ledger';
@@ -59,9 +59,12 @@ const consentLocked = computed(() => !me.data.value?.permissionAdmin);
 
 // ---- trigger ----
 const hasWorkflow = computed(() => !!workflow.data.value);
-const triggerOptions = computed(() => (['create', 'update', 'transition'] as const).map((value) => ({
+// action／schedule 由積木包定義：載入的是這兩種時只列它自己（唯讀），一般事件不能切成這兩種
+const manualTrigger = computed(() => isManualTrigger(form.on));
+const triggerOptions = computed(() => (manualTrigger.value ? [form.on] : (['create', 'update', 'transition'] as const)).map((value) => ({
   value, label: t(`events.triggerKind.${value}`), ...(value === 'transition' && !hasWorkflow.value && { disable: true }),
 })));
+const orderByLabels = computed(() => (form.orderBy ?? []).map((id) => watchOptions.value.find((o) => o.value === id)?.label ?? `#${id}`));
 const stateOptions = computed(() => {
   const field = props.module.blocks.flatMap((b) => b.fields).find((f) => f.id === workflow.data.value?.statusFieldId);
   return (field?.options ?? []).filter((o) => workflow.data.value?.states.some((s) => s.optionId === o.id))
@@ -131,10 +134,25 @@ const joined = (lines: string[]) => joinList(lines) || undefined;
       <div class="text-subtitle1">{{ t('events.trigger') }}</div>
       <q-select
         :model-value="form.on" :options="triggerSel.filtered.value" :label="t('events.triggerOn')"
-        :hint="hasWorkflow ? undefined : t('events.noWorkflow')" emit-value map-options outlined dense
-        :data-testid="'event-trigger'" @update:model-value="(v: EventTriggerOn) => (form.on = v)"
+        :hint="manualTrigger ? t('events.manualTriggerHint') : hasWorkflow ? undefined : t('events.noWorkflow')" emit-value map-options outlined dense
+        :readonly="manualTrigger" :data-testid="'event-trigger'" @update:model-value="(v: EventTriggerOn) => (form.on = v)"
       />
-      <template v-if="form.on === 'transition'">
+      <template v-if="manualTrigger">
+        <q-select
+          :model-value="form.fromStates" :options="stateOptions" :label="t('events.fromStates')"
+          multiple use-chips emit-value map-options outlined dense readonly data-testid="event-from-states"
+        />
+        <template v-if="form.on === 'schedule'">
+          <q-input
+            v-model="form.at" type="time" :label="t('events.scheduleAt')" :hint="t('events.scheduleAtHint')" outlined dense
+            data-testid="event-schedule-at"
+          />
+          <div v-if="orderByLabels.length" class="text-caption text-muted" data-testid="event-order-by">
+            {{ t('events.orderBy', { fields: orderByLabels.join('、') }) }}
+          </div>
+        </template>
+      </template>
+      <template v-else-if="form.on === 'transition'">
         <q-select
           :model-value="form.fromStates" :options="fromSel.filtered.value" :label="t('events.fromStates')" :hint="t('events.fromStatesHint')"
           multiple use-chips emit-value map-options outlined dense use-input input-debounce="0" data-testid="event-from-states"
@@ -157,6 +175,7 @@ const joined = (lines: string[]) => joinList(lines) || undefined;
       >
         <template #no-option><SelectNoOption /></template>
       </q-select>
+      <div v-if="form.amendMode" class="text-caption text-muted" data-testid="event-amend-mode">{{ t(`events.amendMode.${form.amendMode}`) }}</div>
       <div v-if="errors.trigger.length" class="text-negative" data-testid="event-trigger-error">{{ joinList(errors.trigger) }}</div>
     </div>
 

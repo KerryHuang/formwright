@@ -24,6 +24,22 @@ const shipEvent: ModuleEvent = {
 };
 
 describe('event draft', () => {
+  it('s2g4 action／schedule 觸發原樣往返；排程時間不合法時不送', () => {
+    const action: ModuleEvent = { ...shipEvent, definition: { ...shipEvent.definition, trigger: { on: 'action', fromStates: [12] } } };
+    expect(buildEvent(draftFromEvent(action), 'ship')).toEqual(action);
+    const schedule: ModuleEvent = { ...shipEvent, definition: { ...shipEvent.definition, trigger: { on: 'schedule', fromStates: [12], at: '06:00', orderBy: [21] } } };
+    expect(buildEvent(draftFromEvent(schedule), 'ship')).toEqual(schedule);
+    expect(buildEvent({ ...draftFromEvent(schedule), at: '6:00' }, 'ship')).toBeUndefined();
+    expect(buildEvent({ ...draftFromEvent(schedule), at: '' }, 'ship')).toBeUndefined();
+  });
+
+  it('s2g4 變更調和模式只顯示、不送回（後端保留）', () => {
+    const amended: ModuleEvent = { ...shipEvent, definition: { ...shipEvent.definition, amend: { mode: 'resync' } } };
+    const d = draftFromEvent(amended);
+    expect(d.amendMode).toBe('resync');
+    expect(buildEvent(d, 'ship')!.definition.amend).toBeUndefined();
+  });
+
   it('round-trips a saved event unchanged', () => {
     expect(buildEvent(draftFromEvent(shipEvent), 'ship')).toEqual(shipEvent);
   });

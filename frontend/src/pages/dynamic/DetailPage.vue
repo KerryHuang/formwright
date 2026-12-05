@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
 import { useRecordApproval } from 'src/application/dynamic/queries/approval-queries';
 import { useRecordConversions } from 'src/application/dynamic/queries/conversions-queries';
-import { useCatchUpRecord } from 'src/application/dynamic/queries/ledger-queries';
+import { useCatchUpRecord, useRunRecordAction } from 'src/application/dynamic/queries/ledger-queries';
 import { useDeleteRecord, useRecord, useSaveRecord } from 'src/application/dynamic/queries/records-queries';
 import { useModuleSchema, useRecordScopedSchema } from 'src/application/dynamic/queries/schema-queries';
 import { recordRecentRecord } from 'src/application/dynamic/recent-records';
@@ -180,6 +180,18 @@ async function onCatchUp() {
   }
 }
 
+// 手動動作（s2g4 C-09）：伺服器只列狀態符合、呼叫者有修改權的動作；重跑不重複佔用，直接執行不另開確認框
+const recordAction = useRunRecordAction();
+async function onRecordAction(c: { event: string; name: Record<string, string | undefined> }) {
+  try {
+    await recordAction.mutateAsync({ id: recordId.value, event: c.event });
+    $q.notify({ type: 'positive', message: t('dynamic.recordAction.done', { name: resolveI18n(c.name, locale.value) }) });
+  } catch (e) {
+    const err = e as ApiError;
+    $q.notify({ type: err.status === 409 || err.status === 400 ? 'warning' : 'negative', message: err.message ?? String(err.status) });
+  }
+}
+
 // 進入變更狀態（s2f §4.2）：獨立的動作，先填原因再只送狀態與 amendReason；狀態欄位本身不提供這個目標。
 // 已有下游事實（frozenByEffects）的單照樣顯示——那正是變更要處理的情境；能不能進由後端判斷（未宣告 amend 的事實回 409）。
 const amendment = computed(() => recordQuery.data.value?.amendment ?? null);
@@ -233,6 +245,15 @@ const headerActions = computed<HeaderAction[]>(() => {
       list.push({
         key: `catch-up-${c.event}`, label: t('dynamic.catchUp.button', { name: resolveI18n(c.name, locale.value) }), icon: 'sync', outline: true, color: 'primary',
         testid: `catch-up-${c.event}`, run: () => { catchUpEvent.value = c; },
+      });
+    }
+  }
+  if (!grant.value) {
+    for (const c of recordQuery.data.value?.actions ?? []) {
+      list.push({
+        key: `action-${c.event}`, label: resolveI18n(c.name, locale.value), icon: 'play_arrow', outline: true, color: 'primary',
+        loading: recordAction.isPending.value && recordAction.variables.value?.event === c.event,
+        testid: `record-action-${c.event}`, run: () => void onRecordAction(c),
       });
     }
   }

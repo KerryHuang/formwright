@@ -53,7 +53,17 @@ export interface EventDraft {
   effects: EffectDraft[];
   /** 積木包定義的補連動設定：編輯器不改，送出時原樣帶回。 */
   catchUp?: EventDefinition['catchUp'];
+  /** schedule 的每天執行時間（HH:mm）。 */
+  at?: string;
+  /** schedule 的處理順序：積木包定義，原樣送回。 */
+  orderBy?: number[];
+  /** 變更調和模式（只顯示；不送回，後端保留）。 */
+  amendMode?: 'resync' | 'ignore';
 }
+
+/** 由積木包定義、設計器不能切換的觸發種類。 */
+export const isManualTrigger = (on: EventTriggerOn) => on === 'action' || on === 'schedule';
+export const SCHEDULE_AT = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export const emptySet = (): SetDraft => ({
   to: null, source: 'from', side: 'header', fieldId: null, expr: '', value: null, allowHiddenSource: false,
@@ -65,6 +75,7 @@ export const emptyEffect = (code: string): EffectDraft => ({
 
 export const emptyEventDraft = (): EventDraft => ({
   key: '', name: {}, active: true, on: 'create', fromStates: [], toState: null, watch: [], effects: [],
+  catchUp: undefined, at: undefined, orderBy: undefined, amendMode: undefined,
 });
 
 /** `effect-1`, `effect-2`, … the first number not taken (a code must stay unique within the event). */
@@ -108,7 +119,8 @@ export function draftFromEvent(e: ModuleEvent): EventDraft {
   return {
     key: e.key, name: { ...e.name }, active: e.active, on: t.on, fromStates: [...(t.fromStates ?? [])], toState: t.toState ?? null,
     watch: [...(t.watch ?? [])], ...(e.definition.when && { when: clone(e.definition.when) }), effects: e.definition.effects.map(effectDraft),
-    ...(e.definition.catchUp && { catchUp: clone(e.definition.catchUp) }),
+    catchUp: e.definition.catchUp ? clone(e.definition.catchUp) : undefined,
+    at: t.at, orderBy: t.orderBy ? [...t.orderBy] : undefined, amendMode: e.definition.amend?.mode,
   };
 }
 
@@ -155,11 +167,16 @@ function buildEffect(e: EffectDraft): EventEffect | undefined {
 export function buildEvent(d: EventDraft, sourceModuleKey: string, originalName?: I18nText): ModuleEvent | undefined {
   if (!d.key.trim() || missingRequired(d.name, originalName).length) return undefined;
   if (d.on === 'transition' && d.toState == null) return undefined;
+  if (d.on === 'schedule' && !SCHEDULE_AT.test(d.at ?? '')) return undefined;
   const effects = d.effects.map(buildEffect);
   if (effects.some((e) => !e)) return undefined;
+  const from = d.fromStates.length ? { fromStates: [...d.fromStates] } : {};
   const trigger = d.on === 'transition'
-    ? { on: d.on, ...(d.fromStates.length && { fromStates: [...d.fromStates] }), toState: d.toState! }
-    : d.on === 'update' ? { on: d.on, ...(d.watch.length && { watch: [...d.watch] }) } : { on: d.on };
+    ? { on: d.on, ...from, toState: d.toState! }
+    : d.on === 'update' ? { on: d.on, ...(d.watch.length && { watch: [...d.watch] }) }
+    : d.on === 'action' ? { on: d.on, ...from }
+    : d.on === 'schedule' ? { on: d.on, ...from, at: d.at!, ...(d.orderBy?.length && { orderBy: [...d.orderBy] }) }
+    : { on: d.on };
   const when = pruneCondition(d.when);
   return {
     key: d.key.trim(), name: d.name, sourceModuleKey, active: d.active,

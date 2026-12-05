@@ -15,7 +15,7 @@ import DetailPage from './DetailPage.vue';
 vi.mock('src/services/api/dynamic-api', () => ({
   dynamicApi: {
     getModuleSchema: vi.fn(), getRecord: vi.fn(), related: vi.fn(), recordHistory: vi.fn(), getRecordConversions: vi.fn(),
-    getRecordLedger: vi.fn(), getRecordEffects: vi.fn(), reverseRecord: vi.fn(), catchUpRecord: vi.fn(),
+    getRecordLedger: vi.fn(), getRecordEffects: vi.fn(), reverseRecord: vi.fn(), catchUpRecord: vi.fn(), runRecordAction: vi.fn(),
   },
 }));
 const api = vi.mocked(dynamicApi);
@@ -152,5 +152,45 @@ describe('DetailPage 補連動（s2e §4.14）', () => {
   it('臨時讀取權（簽核代讀）不顯示補連動', async () => {
     const { w } = await mountPage(schema(), { ...withCatchUp, approvalGrant: true } as DynamicRecord);
     expect(w.find('[data-testid="catch-up-prod-order-to-workorder"]').exists()).toBe(false);
+  });
+});
+
+describe('DetailPage 手動動作（s2g4 C-09）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.querySelectorAll('.q-dialog').forEach((el) => el.remove());
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+
+  const withAction = record({ actions: [{ event: 'inv-order-reserve-now', name: { 'zh-TW': '重新預留' } }] });
+
+  it('記錄回應沒有 actions 時不顯示按鈕', async () => {
+    const { w } = await mountPage(schema(), record());
+    expect(w.find('[data-testid="record-action-inv-order-reserve-now"]').exists()).toBe(false);
+  });
+
+  it('按下直接執行、重讀記錄並提示完成', async () => {
+    api.runRecordAction.mockResolvedValue({});
+    const { w } = await mountPage(schema(), withAction);
+    const btn = w.find('[data-testid="record-action-inv-order-reserve-now"]');
+    expect(btn.text()).toContain('重新預留');
+    await btn.trigger('click');
+    await flushPromises();
+    expect(api.runRecordAction).toHaveBeenCalledWith(5, 'inv-order-reserve-now');
+    expect(api.getRecord.mock.calls.length).toBeGreaterThan(1);
+    await vi.waitFor(() => expect(document.body.querySelector('.q-notifications')?.textContent).toContain('已執行「重新預留」'));
+  });
+
+  it('伺服器 409 顯示後端訊息', async () => {
+    api.runRecordAction.mockRejectedValue({ status: 409, message: '記錄目前的狀態不能執行「重新預留」' });
+    const { w } = await mountPage(schema(), withAction);
+    await w.find('[data-testid="record-action-inv-order-reserve-now"]').trigger('click');
+    await flushPromises();
+    await vi.waitFor(() => expect(document.body.querySelector('.q-notifications')?.textContent).toContain('記錄目前的狀態不能執行'));
+  });
+
+  it('臨時讀取權（簽核代讀）不顯示手動動作', async () => {
+    const { w } = await mountPage(schema(), { ...withAction, approvalGrant: true } as DynamicRecord);
+    expect(w.find('[data-testid="record-action-inv-order-reserve-now"]').exists()).toBe(false);
   });
 });

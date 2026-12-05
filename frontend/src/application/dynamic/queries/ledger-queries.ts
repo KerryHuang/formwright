@@ -87,6 +87,21 @@ export function useCatchUpRecord() {
   });
 }
 
+/** 手動動作（s2g4 C-09）同補連動：會在別的模組寫記錄與事實。 */
+export function useRunRecordAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: number; event: string }) => dynamicApi.runRecordAction(v.id, v.event),
+    onSuccess: (_r, v) => Promise.all([
+      qc.invalidateQueries({ queryKey: ['record', v.id] }),
+      qc.invalidateQueries({ queryKey: ['record-history', v.id] }),
+      qc.invalidateQueries({ queryKey: ['record-effects'] }),
+      qc.invalidateQueries({ queryKey: ['records'] }),
+      qc.invalidateQueries({ queryKey: ['related'] }),
+    ]),
+  });
+}
+
 /** Reversing adds a ledger entry and changes the original's `reversedBy`; events may also post elsewhere. */
 export function useReverseRecord() {
   const qc = useQueryClient();

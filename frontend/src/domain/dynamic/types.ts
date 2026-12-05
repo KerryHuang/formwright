@@ -358,6 +358,8 @@ export interface DynamicRecord {
   amendmentCount?: number;
   /** 這筆記錄目前可補、而且呼叫者有權補的整合事件（s2e §4.14）。 */
   catchUp?: { event: string; name: I18nText }[] | null;
+  /** 記錄頁的手動動作（s2g4 C-09，trigger.on action）：狀態符合、呼叫者有修改權才列出。 */
+  actions?: { event: string; name: I18nText }[] | null;
   /** 凍結的貢獻欄位，依欄位 key。 */
   lockedBy?: Record<string, FieldLock>;
   /** Detail rows by child module key; present on GET record of a header. */

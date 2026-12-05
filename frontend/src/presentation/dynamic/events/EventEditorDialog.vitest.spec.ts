@@ -173,6 +173,40 @@ describe('EventEditorDialog', () => {
     expect(api.updateEvent).toHaveBeenCalledWith('ship-post', created);
   });
 
+  it('s2g4 排程觸發：觸發種類唯讀、來源狀態與處理順序照原樣送回、只改每天執行時間、顯示變更調和模式', async () => {
+    const scheduled: ModuleEvent = {
+      key: 'ship-again', name: { 'zh-TW': '自動補' }, sourceModuleKey: 'ship', active: false,
+      definition: {
+        trigger: { on: 'schedule', fromStates: [12], at: '06:00', orderBy: [22] },
+        effects: [{ code: 'post', kind: 'create', targetModuleKey: 'stock-move', each: 'ship-line', set: [{ to: 71, from: { side: 'line', fieldId: 41 }, allowHiddenSource: false }] }],
+        amend: { mode: 'resync' },
+      },
+    };
+    api.updateEvent.mockResolvedValue(scheduled);
+    const w = await open(scheduled);
+    expect(values(w, 'event-trigger')).toEqual(['schedule']);
+    expect($('event-order-by')!.textContent).toContain('處理順序');
+    expect($('event-amend-mode')!.textContent).toContain('依新的明細調整');
+    await emit(w, 'event-schedule-at', '07:30');
+    saveBtn().click();
+    await flushPromises();
+    const sent = api.updateEvent.mock.calls[0]![1] as ModuleEvent;
+    expect(sent.definition.trigger).toEqual({ on: 'schedule', fromStates: [12], at: '07:30', orderBy: [22] });
+    expect(sent.definition.amend).toBeUndefined();
+  });
+
+  it('s2g4 手動動作：觸發只列 action，新事件的觸發選單不出現 action／schedule', async () => {
+    const manual: ModuleEvent = {
+      key: 'ship-now', name: { 'zh-TW': '立即' }, sourceModuleKey: 'ship', active: true,
+      definition: { trigger: { on: 'action', fromStates: [12] }, effects: created.definition.effects.slice(0, 1) },
+    };
+    const w = await open(manual);
+    expect(values(w, 'event-trigger')).toEqual(['action']);
+    expect($('event-schedule-at')).toBeNull();
+    const fresh = await open();
+    expect(values(fresh, 'event-trigger')).toEqual(['create', 'update', 'transition']);
+  });
+
   it('asks for consent when a mapping reads a hidden source field, and sends it once given', async () => {
     api.createEvent.mockResolvedValue(created);
     const w = await open(undefined, { hidden: [22] });

@@ -2,7 +2,8 @@ import type { ConditionNode, I18nText } from './types';
 
 // ---- designer: events ----
 
-export type EventTriggerOn = 'create' | 'update' | 'transition';
+/** action（記錄頁按鈕）、schedule（每天排程）由積木包定義（s2g4 C-09、C-10）：設計器只顯示，排程時間可改。 */
+export type EventTriggerOn = 'create' | 'update' | 'transition' | 'action' | 'schedule';
 /** claim／release（s2g4 C-06）由積木包定義：設計器只改 onShort，其餘鍵原樣送回。 */
 export type EffectKind = 'create' | 'update' | 'reverse' | 'custom' | 'claim' | 'release';
 export type OnShort = 'partial' | 'reject';
@@ -14,6 +15,10 @@ export interface EventTrigger {
   toState?: number;
   /** update: only when one of these field Ids changed (absent = any). */
   watch?: number[];
+  /** schedule：營運時區每天幾點（HH:mm）之後跑一次；屬政策，設計器可改。 */
+  at?: string;
+  /** schedule：處理順序（來源欄位 Id），積木包定義。 */
+  orderBy?: number[];
 }
 
 export interface EventSetItem {
@@ -64,6 +69,8 @@ export interface EventDefinition {
   effects: EventEffect[];
   /** 補連動（s2e §4.14）：積木包定義，設計器原樣送回。states 是選項 Id。 */
   catchUp?: { states?: number[] };
+  /** 變更調和（s2f §6.1、s2g4 C-12）：積木包定義，設計器只顯示 mode；不送回時後端保留。 */
+  amend?: { mode?: 'resync' | 'ignore' } & Record<string, unknown>;
 }
 
 export interface ModuleEvent {
