@@ -957,6 +957,21 @@ public class IntegrationReconciler(
             target["key"] = key;
             if ((node["linePick"] is not null || node["derive"] is not null) && !LinePickSymbols(node, lineModule, f.Module, world)) return null;
         }
+        // 目標狀態守衛（s2g3）：夥伴欄位與選項代號換成 Id。任一解析不到回 null（整合 unbound），不能丟掉解析不到的選項放寬守衛
+        if (node["refGuard"] is JsonObject refGuard)
+        {
+            static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            if (Str(refGuard["field"]) is not { } symbol || !world.FieldIds.TryGetValue(symbol, out var guardId)) return null;
+            var module = symbol[..symbol.LastIndexOf('.')];
+            var options = new JsonArray();
+            foreach (var code in refGuard["in"] as JsonArray ?? [])
+            {
+                if (Str(code) is not { } c || !world.OptionIds.TryGetValue($"{module}.{c}", out var optionId)) return null;
+                options.Add(optionId);
+            }
+            if (options.Count == 0) return null;
+            node["refGuard"] = new JsonObject { ["fieldId"] = guardId, ["optionIds"] = options };
+        }
         // 隨追溯推得（s2g2）：trace、field 是擁有者的欄位（含同一個整合先宣告的），換成 Id；解析不到回 null（整合 unbound）
         if (node["derivedFrom"] is JsonObject derivedFrom)
         {

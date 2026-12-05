@@ -56,7 +56,7 @@
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore19" } } } } } } }
     },
     {
-      "$comment": "格式 19 以下不收格式 20 的鍵（s2g2）：轉換的 header.same、模組與貢獻欄位的 linePick、整合欄位的 derivedFrom，與伺服器驗證一致（整份拒絕）",
+      "$comment": "格式 19 以下不收格式 20 的鍵（s2g2）：轉換的 header.same、模組與貢獻欄位的 linePick、整合欄位的 derivedFrom 與 refGuard、整合的 blockWhenSet，與伺服器驗證一致（整份拒絕）",
       "if": { "properties": { "formatVersion": { "maximum": 19 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "conversions": { "items": { "$ref": "#/$defs/conversionBefore20" } },
@@ -64,7 +64,8 @@
         "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldNoLinePick" } } } } },
         "integrations": { "items": { "properties": {
           "conversions": { "items": { "$ref": "#/$defs/conversionBefore20" } },
-          "fields": { "items": { "properties": { "config": { "not": { "required": ["derivedFrom"] } } } } } } } } } }
+          "fields": { "items": { "properties": { "config": { "not": { "anyOf": [ { "required": ["derivedFrom"] }, { "required": ["refGuard"] } ] } } } } } },
+          "not": { "required": ["blockWhenSet"] } } } } }
     }
   ],
   "properties": {
@@ -106,6 +107,8 @@
     "ledgers": { "type": "array", "maxItems": 30 },
     "printTemplates": { "type": "array", "maxItems": 100 },
     "integrations": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {
+      "blockWhenSet": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "格式 20 起：本整合新增的欄位（<模組>.<欄位>）。整合沒在運作時，會觸發正向連動而這些欄位有值的寫入回 409；沒有值的照常寫入。" },
+      "fields": { "type": "array", "items": { "type": "object", "properties": { "config": { "type": "object", "properties": { "refGuard": { "type": "object", "required": ["field", "in"], "additionalProperties": false, "properties": { "field": { "type": "string", "description": "參照目標模組的下拉欄位（<積木包 id>/<模組>.<欄位>）" }, "in": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } }, "description": "格式 20 起：參照目標只能選這些狀態（選項代號）。安裝時任一符號解析不到，整合不啟用。" } } } } } },
       "events": { "type": "array", "items": { "$ref": "#/$defs/event" }, "description": "格式 17 起：source 可寫夥伴模組符號（<積木包 id>/<模組>，要列在 with[].modules），稱夥伴觸發事件（s2e §4.10）；效果只能 create 擁有者自己的模組。可帶 catchUp（補連動，§4.14）。效果的新鍵同 events。" },
       "conversions": { "type": "array", "items": { "$ref": "#/$defs/conversion" } },
       "traceTotals": { "type": "array", "description": "格式 15 起：履約來源（s2e §4.4）。target 是夥伴宣告了 traceTotal 的欄位（夥伴符號 <積木包 id>/<模組>.<欄位>）；module 是本積木包的模組；trace 是本整合新增、指向 target 所在明細模組的 lineTrace；sum 是 module 的數字欄位；states 省略＝所有非取消類狀態。夥伴的 accepts 要列出本整合，否則整合 Blocked。", "items": {

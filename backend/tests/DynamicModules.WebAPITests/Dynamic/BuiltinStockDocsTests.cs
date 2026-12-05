@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.AppService;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
@@ -148,21 +151,35 @@ public class BuiltinStockDocsTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
-    private async Task<long> WorkorderAsync(long item, long warehouse)
+    private async Task<long> WorkorderAsync(long item, long warehouse, string status = "已發放")
     {
         var module = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Workorder}"));
         var fields = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
         string Key(string label) => fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("key").GetString()!;
-        var released = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "狀態").GetProperty("options")
-            .EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "已發放").GetProperty("value").GetString()!;
+        string Status(string label) => fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "狀態").GetProperty("options")
+            .EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("value").GetString()!;
         var created = await PostOk(_admin, $"{Base}/modules/{Workorder}/records",
             new { values = new Dictionary<string, object> { [Key("品項")] = item, [Key("品名")] = "成品乙", [Key("工令數量")] = 100, [Key("完工工序序號")] = 1 } });
-        var put = await _admin.PutAsJsonAsync($"{Base}/records/{Id(created)}", new
+        // 照工令狀態機走到目標狀態
+        string[] path = status switch
         {
-            values = new Dictionary<string, object> { [Key("狀態")] = released, [Key("入庫倉")] = warehouse },
-            rowVersion = created.GetProperty("rowVersion").GetString()
-        });
-        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+            "草稿" => [], "已發放" => ["已發放"], "已取消" => ["已取消"], "完工" => ["已發放", "生產中", "完工"], _ => ["已發放", status]
+        };
+        var current = created;
+        foreach (var step in path)
+        {
+            var values = new Dictionary<string, object> { [Key("狀態")] = Status(step), [Key("入庫倉")] = warehouse };
+            if (step == "完工") values[Key("短交結案")] = true;   // 沒報工直接完工
+            if (step == "暫停") values[Key("暫停原因")] = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "暫停原因")
+                .GetProperty("options").EnumerateArray().First().GetProperty("value").GetString()!;
+            var put = await _admin.PutAsJsonAsync($"{Base}/records/{Id(created)}", new
+            {
+                values,
+                rowVersion = current.GetProperty("rowVersion").GetString()
+            });
+            put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+            current = await JsonOf(put);
+        }
         return Id(created);
     }
 
@@ -214,5 +231,94 @@ public class BuiltinStockDocsTests : IDisposable
 
         await PostedAsync(rig, "issue", new() { ["類型"] = await rig.Opt("issue", "類型", "領料"), ["倉庫"] = wh }, item, 2);
         (await rig.BalanceAsync(item, wh)).Should().Be(3m);
+    }
+
+    private async Task CloseProductionAsync() =>
+        (await _admin.PostAsJsonAsync($"{Apps}/production/close", new { cascade = false })).EnsureSuccessStatusCode();
+
+    private async Task ReopenProductionAsync()
+    {
+        var res = await _admin.PostAsync($"{Apps}/production/reopen", null);
+        res.IsSuccessStatusCode.Should().BeTrue(await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task TG23_ProductionClosed_WorkorderDocBlocked_PlainIssuePosts()   // 生產整合不能記帳時不得漏記領料帳
+    {
+        await OpenProductionAsync();
+        var rig = await OpenAsync();
+        var item = await rig.ItemAsync("原料甲");
+        var wh = await rig.WarehouseAsync("N", "原料倉");
+        await rig.OpeningAsync(wh, item, 100);
+        var order = await WorkorderAsync(await rig.ItemAsync("成品乙"), wh);
+        var issue = await rig.Opt("issue", "類型", "領料");
+        var back = await rig.Opt("issue", "類型", "退料");
+
+        await PostedAsync(rig, "issue", new() { ["類型"] = issue, ["倉庫"] = wh, ["工令"] = order }, item, 10);
+        var draft = await DraftAsync(rig, "issue", new() { ["類型"] = back, ["倉庫"] = wh, ["工令"] = order }, item, 4);
+        var plain = await DraftAsync(rig, "issue", new() { ["類型"] = issue, ["倉庫"] = wh }, item, 1);
+        var moves = (await rig.MovesAsync()).Count;
+        await CloseProductionAsync();
+
+        var blocked = await TryPostAsync(rig, "issue", draft);
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, await blocked.Content.ReadAsStringAsync());
+        (await rig.MovesAsync()).Count.Should().Be(moves, "整筆沒過帳");
+        (await rig.BalanceAsync(item, wh)).Should().Be(90m);
+
+        (await TryPostAsync(rig, "issue", plain)).StatusCode.Should().Be(HttpStatusCode.OK, "沒帶工令的部門領用照常過帳");
+
+        await ReopenProductionAsync();
+        var posted = await TryPostAsync(rig, "issue", draft);
+        posted.StatusCode.Should().Be(HttpStatusCode.OK, await posted.Content.ReadAsStringAsync());
+        await ShouldFailAsync(await TryPostAsync(rig, "issue",
+            await DraftAsync(rig, "issue", new() { ["類型"] = back, ["倉庫"] = wh, ["工令"] = order }, item, 7)), "退料超過已領");
+    }
+
+    [Fact]
+    public async Task TG23_WorkorderCandidates_OnlyReleasedRunningHold()   // T-G23 步驟 3
+    {
+        await OpenProductionAsync();
+        var rig = await OpenAsync();
+        var item = await rig.ItemAsync("原料甲");
+        var wh = await rig.WarehouseAsync("N", "原料倉");
+        await rig.OpeningAsync(wh, item, 100);
+        var product = await rig.ItemAsync("成品乙");
+        var issue = await rig.Opt("issue", "類型", "領料");
+        Dictionary<string, object> Header(long order) => new() { ["類型"] = issue, ["倉庫"] = wh, ["工令"] = order };
+
+        foreach (var status in new[] { "草稿", "完工", "已取消" })
+        {
+            var res = await CreateAsync(rig, "issue", Header(await WorkorderAsync(product, wh, status)), item, 1);
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{status} 的工令不能領料：{await res.Content.ReadAsStringAsync()}");
+        }
+        foreach (var status in new[] { "已發放", "生產中", "暫停" })
+            await PostedAsync(rig, "issue", Header(await WorkorderAsync(product, wh, status)), item, 1);
+    }
+
+    [Theory]   // 守衛符號解析不到就不啟用整合，不能丟掉解析不到的選項放寬守衛
+    [InlineData("production/workorder.status", "nope")]
+    [InlineData("production/workorder.nope", "released")]
+    public async Task IntegrationRefGuard_UnknownSymbol_IntegrationNotEnabled(string field, string option)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(AppCatalog.DefaultDirectory, "inventory.app.json")))!;
+        package["manifest"]!["id"] = "inventory-copy";
+        var guard = package["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromProduction")!["fields"]!.AsArray()
+            .Single(f => (string?)f!["module"] == "issue")!["config"]!["refGuard"]!;
+        guard["field"] = field;
+        guard["in"] = new JsonArray("released", option);
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(package.ToJsonString(), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        await OpenProductionAsync();
+        var rig = await InventoryRig.OpenAsync(_admin, assignMembers: false, purchase: false, packageId: "inventory-copy");
+
+        // 匯入的套件整合預設關閉；啟用時解析不到守衛符號就不安裝
+        var enable = await _admin.PutAsJsonAsync($"{Apps}/inventory-copy/integrations/fromProduction", new { enabled = true });
+        var detail = await enable.Content.ReadAsStringAsync();
+
+        var app = await JsonOf(await _admin.GetAsync($"{Apps}/inventory-copy"));
+        var integration = app.GetProperty("integrations").EnumerateArray().Single(i => i.GetProperty("code").GetString() == "fromProduction");
+        integration.GetProperty("status").GetString().Should().Be("Blocked", $"{enable.StatusCode} {detail} {integration.GetRawText()}");
+        integration.GetProperty("installed").GetBoolean().Should().BeFalse();
+        (await rig.F("issue")).Keys.Should().NotContain("工令");
     }
 }

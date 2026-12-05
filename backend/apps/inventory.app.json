@@ -6019,6 +6019,9 @@
         }
       ],
       "onPartnerClosed": "skip",
+      "blockWhenSet": [
+        "issue.workOrder"
+      ],
       "fields": [
         {
           "module": "issue",
@@ -6038,6 +6041,14 @@
               "kind": "module",
               "app": "production",
               "key": "workorder"
+            },
+            "refGuard": {
+              "field": "production/workorder.status",
+              "in": [
+                "released",
+                "running",
+                "hold"
+              ]
             }
           }
         },

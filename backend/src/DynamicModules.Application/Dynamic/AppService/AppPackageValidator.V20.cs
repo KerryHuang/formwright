@@ -128,4 +128,28 @@ public static partial class AppPackageValidator
         if (ConfigString(from, "field") is not { } field || !field.Contains('.') || field.Contains('/'))
             errors.Add($"{at}.config.derivedFrom.field: 要是本積木包追溯列模組的欄位（<模組>.<欄位>）");
     }
+
+    /// <summary>
+    /// 整合欄位的 refGuard（s2g3）：格式 20；只能設在指向模組的參照欄位，field 是參照目標模組的欄位（&lt;積木包 id&gt;/&lt;模組&gt;.&lt;欄位&gt;），
+    /// in 非空。欄位是不是下拉、選項屬不屬於它，上傳時夥伴不一定在，安裝時解析符號（解析不到就不啟用）再由建欄規則驗。
+    /// </summary>
+    private static void IntegrationRefGuard(string at, AppIntegrationField f, List<string> errors, int formatVersion)
+    {
+        if (!f.Config.TryGetProperty("refGuard", out var guard)) return;
+        if (formatVersion < ReturnFormatVersion) { errors.Add($"{at}.config: formatVersion {ReturnFormatVersion} 才支援 refGuard"); return; }
+        var target = f.Type == FieldType.Reference ? ConfigObject(f.Config, "refTarget") : null;
+        if (guard.ValueKind != JsonValueKind.Object || target is not { } t || ConfigString(t, "app") is not { } app || ConfigString(t, "key") is not { } key)
+        {
+            errors.Add($"{at}.config.refGuard: 只能設在指向夥伴或主檔模組的參照欄位，且必須是物件");
+            return;
+        }
+        foreach (var inner in guard.EnumerateObject().Where(x => !RefGuardKeys.Contains(x.Name)))
+            errors.Add($"{at}.config.refGuard 不認得 \"{inner.Name}\"");
+        var prefix = $"{app}/{key}.";
+        if (ConfigString(guard, "field") is not { } field || !field.StartsWith(prefix, StringComparison.Ordinal) || field.Length == prefix.Length)
+            errors.Add($"{at}.config.refGuard.field: 要是參照目標模組的下拉欄位（{prefix}<欄位>）");
+        if (!guard.TryGetProperty("in", out var allowed) || allowed.ValueKind != JsonValueKind.Array || allowed.GetArrayLength() == 0
+            || allowed.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(x.GetString())))
+            errors.Add($"{at}.config.refGuard.in: 至少要列一個允許的狀態（選項代號）");
+    }
 }

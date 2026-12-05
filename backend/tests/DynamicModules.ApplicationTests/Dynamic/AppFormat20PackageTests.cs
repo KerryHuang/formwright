@@ -6,7 +6,7 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 
 /// <summary>
 /// 格式 20（s2g2 銷貨與採購退回）：履約來源放寬（C-11，同一整合對同一目標可有多個來源，(target, module, trace) 不可重複）、
-/// 轉換 header.same（C-18）、套件明細追溯可手選（linePick，C-14）、整合欄位 derivedFrom；19 以下帶新鍵整份拒絕。以內建庫存積木包為基底。
+/// 轉換 header.same（C-18）、套件明細追溯可手選（linePick，C-14）、整合欄位 derivedFrom；s2g3 同版號再加整合欄位 refGuard 與整合的 blockWhenSet。19 以下帶新鍵整份拒絕。以內建庫存積木包為基底。
 /// </summary>
 public class AppFormat20PackageTests
 {
@@ -48,6 +48,29 @@ public class AppFormat20PackageTests
         errors.Should().Contain(e => e.Contains("header.same"));
         errors.Should().Contain(e => e.Contains("linePick"));
         errors.Should().Contain(e => e.Contains("derivedFrom"));
+        errors.Should().Contain(e => e.Contains("支援 config.refGuard"));
+        errors.Should().Contain(e => e.Contains("支援 blockWhenSet"));
+    }
+
+    private static JsonNode Production(JsonNode p) => p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromProduction")!;
+
+    private static JsonNode WorkorderGuard(JsonNode p) =>
+        Production(p)["fields"]!.AsArray().Single(f => (string?)f!["module"] == "issue")!["config"]!["refGuard"]!;
+
+    [Fact]
+    public void IntegrationRefGuard_MustPointToTargetModule_WithOptions()
+    {
+        var p = Inventory();
+        WorkorderGuard(p)["field"] = "production/routing.status";
+        Errors(p).Should().Contain(e => e.Contains("refGuard.field"));
+
+        p = Inventory();
+        WorkorderGuard(p)["in"] = new JsonArray();
+        Errors(p).Should().Contain(e => e.Contains("refGuard.in"));
+
+        p = Inventory();
+        Production(p)["blockWhenSet"] = new JsonArray("issue.remark");
+        Errors(p).Should().Contain(e => e.Contains("blockWhenSet"));
     }
 
     [Fact]

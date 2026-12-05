@@ -40,11 +40,14 @@ public class IntegrationGuardStage(
             if (decl is null) continue;
             // 夥伴是範本：整合一律等待、不連動，擁有者的來源單據照常寫入（範本套件設計 §7.5「不進 Held」）
             if (IntegrationReconciler.TemplatePartner(decl, appList) is not null) continue;
-            var (forward, reverse) = await TriggeredAsync(owner, row, decl, entries, appList, ct);
+            var (forward, reverse, linked) = await TriggeredAsync(owner, row, decl, entries, appList, ct);
             if (!forward && !reverse) continue;
 
             var name = decl.Name.Resolve(requestLocale.Current);
             var (target, missing) = await reconciler.CurrentTargetAsync(owner, row, decl, appList, ct);
+            // 宣告了 blockWhenSet：整合沒在運作而這次正向連動需要它時擋下，否則這筆單據過了、另一邊永遠漏記
+            if (linked && target is IntegrationTarget.Disabled or IntegrationTarget.Suspended)
+                return ServiceResult.Conflict(Unrecorded(name));
             if (target == IntegrationTarget.Disabled)
             {
                 if (reverse) return ServiceResult.Conflict(Unlinked(name));
@@ -70,11 +73,17 @@ public class IntegrationGuardStage(
     private static string Unlinked(string name) =>
         $"整合「{name}」目前沒有運作，這筆記錄已經連動過，取消會讓兩邊對不上；請先讓整合恢復運作（重新開啟夥伴積木包或啟用整合）再操作";
 
+    private static string Unrecorded(string name) =>
+        $"整合「{name}」目前沒有運作，這筆記錄填了需要連動的欄位，現在處理會漏記；請先讓整合恢復運作（重新開啟夥伴積木包或啟用整合），或清掉該欄位再操作";
+
     private static string Blocked(string name, string? reason) =>
         $"整合「{name}」目前被阻擋（{reason}），為避免連動被略過，這個操作暫時不能做；請管理員修復整合";
 
-    /// <summary>這次寫入會觸發整合的哪些項目：正向（建立連動）與反向（沖銷，且這筆來源記錄確實已經連動過）。</summary>
-    private async Task<(bool Forward, bool Reverse)> TriggeredAsync(
+    /// <summary>
+    /// 這次寫入會觸發整合的哪些項目：正向（建立連動）與反向（沖銷，且這筆來源記錄確實已經連動過）。
+    /// Linked：觸發正向項目的記錄裡，有宣告 blockWhenSet 的整合欄位帶值。
+    /// </summary>
+    private async Task<(bool Forward, bool Reverse, bool Linked)> TriggeredAsync(
         App owner, AppIntegration row, AppIntegrationDecl decl, List<JournalEntry> entries, List<App> appList, CancellationToken ct)
     {
         // 事件來源：擁有者的模組代號，或夥伴觸發事件的夥伴符號（s2e §4.10，用夥伴的對照，只多一次對照查詢）
@@ -86,7 +95,7 @@ public class IntegrationGuardStage(
 
         // 絕大多數寫入跟這個整合無關：先看有沒有任何一筆落在事件的來源模組，沒有就不載入對照表
         var sourceModules = decl.Events.Select(ModuleIdOf).OfType<long>().ToHashSet();
-        if (!entries.Any(x => sourceModules.Contains(x.ModuleId))) return (false, false);
+        if (!entries.Any(x => sourceModules.Contains(x.ModuleId))) return (false, false, false);
 
         var bindingsOf = new Dictionary<long, AppBindings>();
         async Task<AppBindings> BindingsAsync(App app)
@@ -98,6 +107,8 @@ public class IntegrationGuardStage(
 
         var forward = false;
         var reverse = false;
+        var linked = false;
+        var guarded = items.Fields.Where(f => decl.BlockWhenSet?.Contains($"{f.Module}.{f.Code}") == true).Select(f => $"f_{f.FieldId}").ToList();
         foreach (var e in decl.Events)
         {
             if (Origin(e) is not { } origin || ModuleIdOf(e) is not { } moduleId) continue;
@@ -139,9 +150,22 @@ public class IntegrationGuardStage(
                         if ((await facts.ListBySourceAsync(of, ct)).Any(f => f.EventKey == fx.OfEvent)) reverse = true;
                     }
                 }
-                else forward = true;
+                else
+                {
+                    forward = true;
+                    linked |= guarded.Any(key => HasValue(after.GetValueOrDefault(key)));
+                }
             }
         }
-        return (forward, reverse);
+        return (forward, reverse, linked);
     }
+
+    private static bool HasValue(object? value) => value switch
+    {
+        null => false,
+        string s => s.Length > 0,
+        System.Text.Json.JsonElement e => e.ValueKind is not (System.Text.Json.JsonValueKind.Null or System.Text.Json.JsonValueKind.Undefined)
+            && !(e.ValueKind == System.Text.Json.JsonValueKind.String && e.GetString()!.Length == 0),
+        _ => true
+    };
 }

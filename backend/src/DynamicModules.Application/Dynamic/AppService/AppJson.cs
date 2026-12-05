@@ -178,7 +178,7 @@ public static class AppJson
 
     /// <summary>
     /// 格式 20 的新鍵（s2g2）在 19 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>：轉換（含整合轉換）的 header.same、
-    /// 模組與貢獻欄位的 linePick（整合欄位的 linePick 是格式 15）、整合欄位的 derivedFrom。
+    /// 模組與貢獻欄位的 linePick（整合欄位的 linePick 是格式 15）、整合欄位的 derivedFrom 與 refGuard、整合的 blockWhenSet。
     /// </summary>
     internal static List<string> Format20KeysInOlderFormat(JsonObject obj, int version)
     {
@@ -196,6 +196,10 @@ public static class AppJson
             errors.Add(Need($"{module}.{Code(f, "code")}", "config.linePick"));
         foreach (var f in Objects(obj["integrations"]).SelectMany(g => Objects(g["fields"])).Where(f => f["config"] is JsonObject config && config.ContainsKey("derivedFrom")))
             errors.Add(Need($"{Code(f, "module")}.{Code(f, "code")}", "config.derivedFrom"));
+        foreach (var f in Objects(obj["integrations"]).SelectMany(g => Objects(g["fields"])).Where(f => f["config"] is JsonObject config && config.ContainsKey("refGuard")))
+            errors.Add(Need($"{Code(f, "module")}.{Code(f, "code")}", "config.refGuard"));
+        foreach (var g in Objects(obj["integrations"]).Where(g => g.ContainsKey("blockWhenSet")))
+            errors.Add(Need($"integrations[{Code(g, "code")}]", "blockWhenSet"));
         return errors;
     }
 

@@ -366,11 +366,13 @@ public record AppLedger(string Module, string ReversalField, List<string> Negate
 /// <summary>
 /// Conversions 是格式 13 的整合轉換（pb1 D-03、D-15）：來源是夥伴、目標是擁有者，元素格式同 conversions[]；
 /// 沒有時保持 null，舊格式匯出不多出 conversions。讀取一律用 <c>Conversions ?? []</c>。
+/// BlockWhenSet 是格式 20 起的守衛：列本整合新增的欄位（&lt;模組&gt;.&lt;欄位&gt;）；整合沒在運作時，會觸發正向連動而這些欄位有值的寫入回 409，
+/// 沒有值的照常寫入（連動本來就用不到）。沒有時保持 null。
 /// </summary>
 public record AppIntegrationDecl(
     string Code, I18nText Name, List<AppIntegrationPartner> With, string? OnPartnerClosed,
     List<AppIntegrationField>? Fields, List<AppEvent>? Events, List<AppCheck>? Checks, List<AppConversion>? Conversions = null,
-    List<AppTraceTotal>? TraceTotals = null)
+    List<AppTraceTotal>? TraceTotals = null, List<string>? BlockWhenSet = null)
 {
     public List<AppIntegrationPartner> With { get; init; } = With ?? [];
     public List<AppIntegrationField> Fields { get; init; } = Fields ?? [];

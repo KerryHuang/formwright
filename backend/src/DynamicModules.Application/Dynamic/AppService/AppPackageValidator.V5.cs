@@ -23,7 +23,7 @@ public static partial class AppPackageValidator
     private static readonly HashSet<string> IntegrationConfigKeys = new(StringComparer.Ordinal)
     {
         "required", "readOnly", "maxLength", "precision", "scale", "fullWidth", "showInList", "isFilterable", "isSortable", "refTarget", "onDelete",
-        "relation", "linePick", "derive", "derivedFrom"
+        "relation", "linePick", "derive", "derivedFrom", "refGuard"
     };
 
     /// <summary>夥伴符號 &lt;應用程式 id&gt;/&lt;模組代號&gt;[.&lt;欄位或選項代號&gt;] 拆成 (id, 其餘)；不是夥伴符號回 null。</summary>
@@ -90,6 +90,12 @@ public static partial class AppPackageValidator
                 CheckText(f.Label, $"{fat}.label", errors, p.FormatVersion);
                 if (!IntegrationFieldTypes.Contains(f.Type)) errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照");
                 IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
+            }
+            if (g.BlockWhenSet is { } guarded)
+            {
+                if (p.FormatVersion < ReturnFormatVersion) errors.Add($"{at}.blockWhenSet: formatVersion {ReturnFormatVersion} 才支援 blockWhenSet");
+                if (guarded.Count == 0 || guarded.Any(x => !ownFields.ContainsKey(x ?? "")))
+                    errors.Add($"{at}.blockWhenSet: 至少列一個，且都要是本整合新增的欄位（<模組>.<欄位>）");
             }
             IntegrationConversions(g, at, modules, fields, ownFields, partners, conversionCodes, p.FormatVersion, errors);
             IntegrationTraceTotals(g, at, modules, fields, partners, workflowOf, p.FormatVersion, errors, refs);
@@ -187,6 +193,7 @@ public static partial class AppPackageValidator
         if (f.Config.TryGetProperty("relation", out _)) IntegrationLineTrace(at, f, partners, errors, formatVersion);
         IntegrationLinePick(at, f, partners, errors, formatVersion);
         IntegrationDerivedFrom(at, f, errors, formatVersion);
+        IntegrationRefGuard(at, f, errors, formatVersion);
         if (f.Type != FieldType.Reference) return;
         var target = ConfigObject(f.Config, "refTarget");
         if (target is null) { errors.Add($"{at}: 參照欄位缺少 refTarget"); return; }
