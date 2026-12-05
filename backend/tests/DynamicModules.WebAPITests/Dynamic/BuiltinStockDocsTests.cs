@@ -292,6 +292,24 @@ public class BuiltinStockDocsTests : IDisposable
             await DraftAsync(rig, "issue", new() { ["類型"] = back, ["倉庫"] = wh, ["工令"] = order }, item, 7)), "退料超過已領");
     }
 
+    [Fact]   // 停用整合（兩個積木包都開著）同樣擋帶工令的過帳
+    public async Task TG23_IntegrationDisabled_WorkorderDocBlocked()
+    {
+        await OpenProductionAsync();
+        var rig = await OpenAsync();
+        var item = await rig.ItemAsync("原料甲");
+        var wh = await rig.WarehouseAsync("N", "原料倉");
+        await rig.OpeningAsync(wh, item, 10);
+        var order = await WorkorderAsync(await rig.ItemAsync("成品乙"), wh);
+        var draft = await DraftAsync(rig, "issue", new() { ["類型"] = await rig.Opt("issue", "類型", "領料"), ["倉庫"] = wh, ["工令"] = order }, item, 1);
+        var disable = await _admin.PutAsJsonAsync($"{Apps}/inventory/integrations/fromProduction", new { enabled = false });
+        disable.StatusCode.Should().Be(HttpStatusCode.OK, await disable.Content.ReadAsStringAsync());
+
+        var res = await TryPostAsync(rig, "issue", draft);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        (await rig.BalanceAsync(item, wh)).Should().Be(10m);
+    }
+
     [Fact]
     public async Task TG23_WorkorderCandidates_OnlyReleasedRunningHold()   // T-G23 步驟 3
     {

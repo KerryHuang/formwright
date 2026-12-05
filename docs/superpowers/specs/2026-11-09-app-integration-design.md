@@ -202,6 +202,7 @@ s2b 另外留下四個待辦（§9 缺口 B、E、F，以及 §2.4、§15 的客
    - 不存在 → 用既有的 `AddFieldRequest`、`CreateEventRequest`、`CreateCheckRequest` 建立（驗證照跑，含循環與隱藏來源檢查）。代號翻成 Id 的邏輯重用 `AppEffectsCodec`（它收的是 lambda，不綁定資料來源）。
    - 已存在、是本整合 `ItemsJson` 登記的、且定義與這次宣告翻出來的定義**相同**（正規化後比對）→ 視為既有，沿用，不報代號衝突。
    - 已存在但定義不同（客戶改過）→ `Blocked`（`itemConflict`），不覆寫客戶的修改。
+     - 例外（欄位）：調和只比型別與參照目標。客戶改過整合欄位的其他設定（含 `refGuard` 的狀態限制）照樣沿用、不判衝突；套件升級時照新宣告覆寫整合欄位的設定與標籤。
    - 已存在但不是本整合登記的（別人的事件占了這個鍵）→ `Blocked`（`codeConflict`）。
 3. **記帳。** 全部成功才寫 `ItemsJson`、`Installed = 是`、狀態 `Active`。
 
