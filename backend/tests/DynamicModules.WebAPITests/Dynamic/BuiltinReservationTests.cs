@@ -528,6 +528,8 @@ public sealed partial class BuiltinReservationTests : IDisposable
         var totals = report.GetProperty("totals");
         (totals.GetProperty("onHand").GetDecimal(), totals.GetProperty("allocated").GetDecimal(), totals.GetProperty("excluded").GetDecimal(), totals.GetProperty("available").GetDecimal())
             .Should().Be((250m, 72m, 30m, 178m));
+        totals.GetProperty("mixedUnits").GetBoolean().Should().BeFalse("只有一個品項，單位相同");
+        totals.GetProperty("unit").GetString().Should().Be(RowOf(rows, taipei).GetProperty("unit").GetString());
         var filters = report.GetProperty("filters").EnumerateArray().ToList();
         filters[0].GetProperty("key").GetString().Should().Be("first");
         filters[0].GetProperty("options").EnumerateArray().Select(o => o.GetProperty("value").GetString()).Should().Contain(_water.ToString());
@@ -558,5 +560,28 @@ public sealed partial class BuiltinReservationTests : IDisposable
         var shipHint = shipHints.EnumerateArray().Should().ContainSingle().Subject;
         shipHint.GetProperty("allocationModuleKey").GetString().Should().Be(Reserve);
         shipHint.GetProperty("dims").EnumerateArray().Select(d => d.GetProperty("side").GetString()).Should().Equal("line", "header");
+    }
+
+    /// <summary>複審 N4：列出的列單位不同時，合計不加總數量（回 null 並標 mixedUnits），畫面改顯示「單位不同，不合計」。</summary>
+    [Fact]
+    public async Task N4_Report_MixedUnits_NoQuantityTotals()
+    {
+        await SetupAsync();
+        var taipei = await WarehouseAsync("WH-TP", "台北倉");
+        var i = await _sales.KeysAsync(ItemModule);
+        var juice = R.Id(await R.OkAsync(await _admin.PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", new
+        {
+            values = new Dictionary<string, object> { [i["品號"]] = "J-1", [i["名稱"]] = "果汁禮盒", [i["庫存單位"]] = _box, [i["參考售價"]] = 300 }
+        })));
+        await _rig.OpeningAsync(taipei, _water, 10);
+        await _rig.OpeningAsync(taipei, juice, 5);
+
+        var mixed = (await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Reserve}/availability"))).GetProperty("totals");
+        mixed.GetProperty("mixedUnits").GetBoolean().Should().BeTrue();
+        foreach (var key in new[] { "onHand", "excluded", "allocated", "available", "unit" })
+            (mixed.TryGetProperty(key, out var v) ? v.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null, $"單位不同不合計 {key}，不能顯示 10 + 5 = 15");
+
+        var single = (await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Reserve}/availability?first={juice}"))).GetProperty("totals");
+        (single.GetProperty("mixedUnits").GetBoolean(), single.GetProperty("onHand").GetDecimal()).Should().Be((false, 5m), "篩到單一品項就照常合計");
     }
 }

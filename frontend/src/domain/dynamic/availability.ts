@@ -10,8 +10,11 @@ export interface AvailabilityRow {
 }
 /** 篩選項目（審查 S2）：key 是 first（第一維度）或第一維度主檔上的欄位 Id；title 缺＝看不到。 */
 export interface AvailabilityFilter { key: string; label: I18nText; options: { value: string; title?: string | null }[] }
-/** 合計：列出的列加總，可用＝現量－已佔用；伺服器算好。 */
-export interface AvailabilityTotals { onHand: number; excluded: number; allocated: number; available: number }
+/** 合計：列出的列加總，可用＝現量－已佔用；伺服器算好。列的單位不同時 mixedUnits 為 true、數字不給（複審 N4）。 */
+export interface AvailabilityTotals {
+  onHand?: number | null; excluded?: number | null; allocated?: number | null; available?: number | null;
+  unit?: string | null; mixedUnits?: boolean;
+}
 export interface AvailabilityReport {
   allocationModuleKey: string; name: I18nText; dimLabels: I18nText[]; rows: AvailabilityRow[];
   filters?: AvailabilityFilter[]; totals?: AvailabilityTotals | null;

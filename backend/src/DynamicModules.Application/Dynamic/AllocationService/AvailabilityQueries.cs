@@ -27,8 +27,11 @@ public sealed record AvailabilityRowResponse(IReadOnlyList<AvailabilityDim?> Dim
 /// <summary>篩選項目（審查 S2）：Key 是 first（第一維度）或第一維度主檔上的欄位 Id；選項來自目前全部資料列，Title null＝看不到。</summary>
 public sealed record AvailabilityFilterOption(string Value, string? Title);
 public sealed record AvailabilityFilter(string Key, I18nText Label, IReadOnlyList<AvailabilityFilterOption> Options);
-/// <summary>合計（審查 S2）：列出的列加總；可用＝現量－已佔用（等於全部列共同的上層可用量）。</summary>
-public sealed record AvailabilityTotals(decimal OnHand, decimal Excluded, decimal Allocated, decimal Available);
+/// <summary>
+/// 合計（審查 S2）：列出的列加總；可用＝現量－已佔用（等於全部列共同的上層可用量）。
+/// 列的單位不同（含有的列看不到單位）時不加總數量，四個數字與單位都是 null、MixedUnits 為 true（複審 N4）。
+/// </summary>
+public sealed record AvailabilityTotals(decimal? OnHand, decimal? Excluded, decimal? Allocated, decimal? Available, string? Unit, bool MixedUnits);
 public sealed record AvailabilityResponse(string AllocationModuleKey, I18nText Name, IReadOnlyList<I18nText> DimLabels, IReadOnlyList<AvailabilityRowResponse> Rows)
 {
     public IReadOnlyList<AvailabilityFilter> Filters { get; init; } = [];
@@ -161,7 +164,11 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         }
         result = result.OrderBy(r => r.Dims[0]?.Title ?? "", StringComparer.Ordinal).ThenBy(r => r.Dims[0]?.Id)
             .ThenBy(r => r.Dims.Count > 1 ? r.Dims[1]?.Title ?? "" : "", StringComparer.Ordinal).ToList();
-        var totals = new AvailabilityTotals(rows.Sum(r => r.OnHand), rows.Sum(r => r.Excluded), rows.Sum(r => r.Allocated), rows.Sum(r => r.OnHand) - rows.Sum(r => r.Allocated));
+        var units = result.Select(r => r.Unit).Distinct().ToList();
+        var totals = units.Count > 1
+            ? new AvailabilityTotals(null, null, null, null, null, MixedUnits: true)
+            : new AvailabilityTotals(rows.Sum(r => r.OnHand), rows.Sum(r => r.Excluded), rows.Sum(r => r.Allocated), rows.Sum(r => r.OnHand) - rows.Sum(r => r.Allocated),
+                units.SingleOrDefault(), MixedUnits: false);
         return ServiceResult.Success(new AvailabilityResponse(setup.Allocation.Key, setup.Allocation.NameI18n, setup.BalanceDims.Select(f => f.LabelI18n).ToList(), result)
             { Filters = filters, Totals = totals });
     }

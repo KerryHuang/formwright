@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { QTableColumn } from 'quasar';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { useAvailabilityReport } from 'src/application/dynamic/queries/availability-queries';
@@ -15,6 +15,8 @@ const { t, locale } = useI18n();
 const moduleKey = computed(() => String(route.params.moduleKey));
 /** 篩選（審查 S2，§9.7）：品項與品項主檔上的分類等；條件送伺服器，合計也由伺服器算。 */
 const picked = ref<Record<string, string | null>>({});
+/** 換報表模組時清掉上一個模組的條件（複審 N3）：同一個頁面元件會被重用，舊的欄位 Id 送給新模組會被拒。 */
+watch(moduleKey, () => { picked.value = {}; });
 const report = useAvailabilityReport(moduleKey, computed(() => availabilityQuery(picked.value)));
 const filters = computed(() => report.data.value?.filters ?? []);
 const totals = computed(() => report.data.value?.totals ?? null);
@@ -23,7 +25,10 @@ const optionsOf = (f: { options: { value: string; title?: string | null }[] }) =
 function pick(key: string, value: string | null) { picked.value = { ...picked.value, [key]: value }; }
 const forbidden = computed(() => isForbidden(report.error.value));
 
-const num = (n: number, row: AvailabilityRow) => `${n.toLocaleString(locale.value)}${row.unit ? ` ${row.unit}` : ''}`;
+const withUnit = (n: number, unit?: string | null) => `${n.toLocaleString(locale.value)}${unit ? ` ${unit}` : ''}`;
+const num = (n: number, row: AvailabilityRow) => withUnit(n, row.unit);
+/** 合計的一格：單位不同時伺服器不給數字（複審 N4），整列改顯示提示。 */
+const total = (n: number | null | undefined) => withUnit(n ?? 0, totals.value?.unit);
 const columns = computed<QTableColumn<AvailabilityRow>[]>(() => [
   ...(report.data.value?.dimLabels ?? []).map((label, i) => ({
     name: `dim${i}`, label: resolveI18n(label, locale.value), align: 'left' as const,
@@ -82,10 +87,13 @@ const rowKey = (r: AvailabilityRow) => r.dims.map((d) => d?.id ?? '').join('-');
       </q-table>
       <div v-if="totals && !report.isError.value" class="row items-center q-mt-sm text-body2" style="gap: 4px 16px; flex-wrap: wrap" data-testid="availability-totals">
         <span class="text-weight-medium">{{ t('ledger.availabilityTotal') }}</span>
-        <span>{{ t('ledger.onHand') }} {{ totals.onHand.toLocaleString(locale) }}</span>
-        <span>{{ t('ledger.excluded') }} {{ totals.excluded.toLocaleString(locale) }}</span>
-        <span>{{ t('ledger.allocated') }} {{ totals.allocated.toLocaleString(locale) }}</span>
-        <span>{{ t('ledger.availableCol') }} {{ totals.available.toLocaleString(locale) }}</span>
+        <span v-if="totals.mixedUnits" class="text-muted" data-testid="availability-totals-mixed">{{ t('ledger.availabilityMixedUnits') }}</span>
+        <template v-else>
+          <span>{{ t('ledger.onHand') }} {{ total(totals.onHand) }}</span>
+          <span>{{ t('ledger.excluded') }} {{ total(totals.excluded) }}</span>
+          <span>{{ t('ledger.allocated') }} {{ total(totals.allocated) }}</span>
+          <span>{{ t('ledger.availableCol') }} {{ total(totals.available) }}</span>
+        </template>
       </div>
     </template>
   </q-page>
