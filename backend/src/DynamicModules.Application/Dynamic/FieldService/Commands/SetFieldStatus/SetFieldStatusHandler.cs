@@ -20,7 +20,7 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
     Dynamic.LedgerService.ImmutableDataGuard immutable, Common.Security.FieldLocks locks, IApprovalFlowRepository approvalFlows,
     ITaskRuleRepository taskRules, Dynamic.ApprovalService.PendingApprovalGuard pending,
     Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals,
-    AllocationService.AllocationFieldGuard allocationFields)
+    AllocationService.AllocationFieldGuard allocationFields, EventService.EventValidator eventValidator, EventService.EventHiddenGuard hiddenGuard)
     : IRequestHandler<SetFieldStatusRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetFieldStatusRequest request, CancellationToken ct)
@@ -99,6 +99,10 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
 
         if (reactivated && field.Type is FieldType.Formula or FieldType.Rollup
             && await closureRecheck.RejectNewAsync(module, field, field.Config, FieldStatus.Active, ct) is { } closureHit) return closureHit;
+        // 重新啟用的公式若引用隱藏來源（停用期間改過內容），被事件複製或算佔用量時拒絕（複審 R2，同 UpdateField 的隱藏來源檢查）
+        if (reactivated && field.Type == FieldType.Formula && (await eventValidator.HiddenAsync(module, ct)).Contains(field.Id)
+            && await hiddenGuard.FindViolationAsync(module, new HashSet<long> { field.Id }, ct) is { } hiddenViolation)
+            return FieldRules.Invalid("Status", hiddenViolation);
 
         var now = time.Now;
         field.Status = request.Status;

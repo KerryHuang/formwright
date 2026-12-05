@@ -564,7 +564,7 @@ public class EventValidator(
     }
 
     /// <summary>
-    /// 對某些群組看不到的來源欄位：設為 Hidden 的欄位，加上限定可見的貢獻欄位（共用主檔 §6）與引用它們的公式（逐層），
+    /// 對某些群組看不到的來源欄位：設為 Hidden 的欄位，加上限定可見的貢獻欄位（共用主檔 §6）與引用它們的公式（逐層，含停用中的公式），
     /// 後兩者和 PermissionResolver 算 hidden 的規則一致（審查必修 4）。
     /// </summary>
     public async Task<HashSet<long>> HiddenAsync(Module m, CancellationToken ct)
@@ -574,8 +574,15 @@ public class EventValidator(
         var hidden = (await permissions.LoadModuleRowsAsync(m, ct)).FieldPermissions.Where(p => p.Access == FieldAccess.Hidden).Select(p => p.FieldId).ToHashSet();
         hidden.UnionWith(m.Blocks.SelectMany(b => b.Fields).Where(f => f.VisibilityRestricted).Select(f => f.Id));
         if (hidden.Count == 0) return hidden;
-        foreach (var f in FormulaGraph.EvaluationOrder(m))
-            if (FormulaGraph.RefsOf(f).Overlaps(hidden)) hidden.Add(f.Id);
+        // 含停用中的公式（複審 R2）：停用期間改成引用隱藏欄位、再啟用，不能繞過；逐輪擴張到不再增加
+        var formulas = m.Blocks.SelectMany(b => b.Fields).Where(f => f.Type == FieldType.Formula).ToList();
+        bool grew;
+        do
+        {
+            grew = false;
+            foreach (var f in formulas)
+                if (!hidden.Contains(f.Id) && FormulaGraph.RefsOf(f).Overlaps(hidden)) grew |= hidden.Add(f.Id);
+        } while (grew);
         return hidden;
     }
 
