@@ -177,6 +177,38 @@ public partial class BuiltinTraceTotalTests
     }
 
     [Fact]
+    public async Task TG17_InChanging_ReduceTo91Ok_90Conflict_DataUnchanged()   // T-G17 §12.3 指定的變更流程（審查 S1）
+    {
+        var s = await OpenAsync(inventory: true);
+        var rig = s.Rig!;
+        var keeper = _app.AsUser(Keeper);
+        await rig.OpeningAsync(s.Main, s.A100, 200);
+        var (o, line) = await OrderAsync(s, 100);
+        var order = R.Id(o);
+        (await SetLineAsync(_admin, order, "超交容許 %", 5)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var shipment = Id(await ShipAsync(s, order, line, 105));
+        var ret = await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 10));
+        await rig.TransitionOk(keeper, await rig.GetAsync(Id(ret)), "sreturn", "已過帳");
+
+        var current = await _sales.GetAsync(order);
+        var enter = await _admin.PutAsJsonAsync($"{Base}/records/{order}", new
+        {
+            values = new Dictionary<string, object> { [(await _sales.KeysAsync(R.Order))["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "變更中") },
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            amendReason = "客戶退貨後減量",
+        });
+        enter.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(enter));
+        (await OrderStatusAsync(order)).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "變更中"));
+
+        (await SetLineAsync(_admin, order, "數量", 91)).StatusCode.Should().Be(HttpStatusCode.OK, "91 × 1.05 = 95.55 ≥ 淨額 95");
+        var below = await SetLineAsync(_admin, order, "數量", 90);
+        below.StatusCode.Should().Be(HttpStatusCode.Conflict, await BodyOf(below));
+        (await LineQtyAsync(order, "數量")).Should().Be(91m, "被擋後資料不變");
+        (await LineQtyAsync(order, "已出貨量")).Should().Be(95m);
+        (await OrderStatusAsync(order)).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "變更中"));
+    }
+
+    [Fact]
     public async Task TG18_ReturnCustomerMustMatchSource_PickMismatch400_EditMismatch400_ShippedSourceReadOnly()   // T-G18（C-18）
     {
         var s = await OpenAsync(inventory: true);
