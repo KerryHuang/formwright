@@ -261,6 +261,41 @@ public partial class BuiltinTraceTotalTests
         body.Should().Contain("退回量 11 超過原單數量 10");
     }
 
+    /// <summary>在模組流程加一條 <paramref name="from"/> → <paramref name="to"/> 的轉移（群組沿用第一條轉移的），其餘照原設定存回。</summary>
+    private async Task AddTransitionAsync(InventoryRig rig, string code, string from, string to)
+    {
+        var url = $"{Base}/modules/{rig.Key(code)}/workflow";
+        var wf = JsonNode.Parse(await (await _admin.GetAsync(url)).Content.ReadAsStringAsync())!;
+        var transitions = wf["transitions"]!.AsArray();
+        var added = transitions[0]!.DeepClone();
+        added["from"] = long.Parse((await rig.Opt(code, "狀態", from))["opt_".Length..]);
+        added["to"] = long.Parse((await rig.Opt(code, "狀態", to))["opt_".Length..]);
+        transitions.Add(added);
+        var put = await _admin.PutAsync(url, new StringContent(wf.ToJsonString(), Encoding.UTF8, "application/json"));
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task RestoringCancelledReturn_RechecksItsLines_OverReturnBlocked()   // 審查 M2
+    {
+        var s = await OpenAsync(inventory: true);
+        var rig = s.Rig!;
+        var keeper = _app.AsUser(Keeper);
+        await AddTransitionAsync(rig, "sreturn", "已取消", "草稿");
+        await ToleranceKit.SetAsync(_admin, ShipToReturn, 10);   // 轉換剩餘量放寬到 11，只剩檢查這道
+        var (_, _, shipment) = await ShippedOrderAsync(s, 10);
+        var first = await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 3));
+        await rig.TransitionOk(keeper, await rig.GetAsync(Id(first)), "sreturn", "已取消");
+        await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 8));
+
+        // 只改表頭狀態把取消的 3 還原：明細沒寫入，仍要重驗明細的退回量檢查（3 ＋ 8 ＝ 11 > 10）
+        var restored = await rig.TransitionAsync(keeper, await rig.GetAsync(Id(first)), "sreturn", "草稿");
+        var body = await BodyOf(restored);
+        restored.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("退回量 11 超過原單數量 10");
+        Str(await rig.GetAsync(Id(first)), (await rig.F("sreturn"))["狀態"]).Should().Be(await rig.Opt("sreturn", "狀態", "已取消"), "被擋後整筆回滾");
+    }
+
     // ---- 採購退回（T-G16、T-G18 第 4 步、T-G19） ----
 
     private sealed record PoSetup(InventoryRig Rig, long Main, long Item, long Supplier, long Po, long PoLine);

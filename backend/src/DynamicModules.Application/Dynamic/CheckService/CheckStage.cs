@@ -16,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 /// 這裡只負責「在同一個交易、寫完之後」求值。
 /// </summary>
 public class CheckStage(
-    IWriteJournal journal, IModuleRepository modules, ICheckRepository checks, IUnitOfWork uow, CheckEvaluator evaluator, RuleFailureNote notes,
+    IWriteJournal journal, IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IUnitOfWork uow, CheckEvaluator evaluator, RuleFailureNote notes,
     IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners)
     : IWriteStage
 {
@@ -33,6 +33,7 @@ public class CheckStage(
     public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
     {
         if (merged.Count == 0) return null;
+        merged = await WithDetailsOfCancelToggledAsync(merged, ct);
 
         var violations = new List<string>();
         var flushed = false;
@@ -102,6 +103,35 @@ public class CheckStage(
         return violations.Count == 0
             ? null
             : ServiceResult.Invalid(new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [.. violations] });
+    }
+
+    /// <summary>
+    /// 表頭進出取消類狀態（含從已取消還原）時，明細模組檢查的加總會變（取消排除，s2g2 設計 D-34），明細列本身卻沒有寫入：
+    /// 把這些表頭的明細列當成本次寫過（寫入後＝目前值）一起驗（審查 M2）。已在日誌裡的明細列不重複加。
+    /// </summary>
+    private async Task<IReadOnlyList<JournalEntry>> WithDetailsOfCancelToggledAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
+    {
+        var extra = new List<JournalEntry>();
+        var seen = merged.Select(e => e.RecordId).ToHashSet();
+        foreach (var byModule in merged.Where(e => e is { Kind: JournalKind.Modified, BeforeValues: not null, BeforeDeleted: false, AfterDeleted: false })
+                     .GroupBy(e => e.ModuleId))
+        {
+            if (await modules.GetByIdAsync(byModule.Key, includeChildren: true, ct) is not { Workflow: { } wf } module) continue;
+            var cancelled = wf.States.Where(x => x.Cancelled).Select(x => $"opt_{x.OptionId}").ToHashSet();
+            var status = module.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId);
+            if (cancelled.Count == 0 || status is null) continue;
+            bool IsCancelled(string? json) => RecordValueProcessor.Parse(json ?? "{}").TryGetValue(status.Key, out var v)
+                && v is { ValueKind: System.Text.Json.JsonValueKind.String } text && cancelled.Contains(text.GetString()!);
+            var toggled = byModule.Where(e => IsCancelled(e.BeforeValues) != IsCancelled(e.AfterValues)).ToList();
+            if (toggled.Count == 0) continue;
+            var details = await modules.ListDetailModulesAsync(module.Key, ct);
+            foreach (var entry in toggled)
+                foreach (var (child, detailField) in details)
+                    foreach (var row in await records.ListByRefAsync(detailField.Id, entry.RecordId.ToString(), ct))
+                        if (seen.Add(row.Id))
+                            extra.Add(new JournalEntry(0, row.Id, child.Id, JournalKind.Modified, null, false, row.ValuesJson, false, true, row.OwnerUserId));
+        }
+        return extra.Count == 0 ? merged : [.. merged, .. extra];
     }
 
     private static string LimitKey(CheckLimit limit, CheckGroup group)
