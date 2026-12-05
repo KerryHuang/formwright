@@ -37,7 +37,10 @@ public class AvailabilityAccess(IModuleRepository modules, IDynamicAccessGuard g
     public async Task<(AllocationSetup? Setup, ServiceResult? Failure)> LoadAsync(string allocationKey, CancellationToken ct)
     {
         var module = await modules.GetByKeyAsync(allocationKey, includeChildren: true, ct);
-        if (module is null || await calculator.SetupAsync(module, ct) is not { } setup) return (null, ServiceResult.NotFound(MessageRef.Of(MessageText.LedgerNoAllocation)));
+        AllocationSetup? setup;
+        try { setup = module is null ? null : await calculator.SetupAsync(module, ct); }
+        catch (AllocationIndexIncompleteException e) { return (null, e.ToResult()); }
+        if (setup is null) return (null, ServiceResult.NotFound(MessageRef.Of(MessageText.LedgerNoAllocation)));
         foreach (var (m, fields) in new[] { (setup.Balance, (IEnumerable<Field>)[setup.BalanceQty, .. setup.BalanceDims]), (setup.Allocation, [setup.AllocQty, .. setup.AllocDims]) })
         {
             var access = await guard.AuthorizeAsync(m, PermissionAction.Read, ct);
@@ -70,7 +73,7 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         if (failure is not null) return failure;
         List<AvailabilityRow> rows;
         try { rows = await calculator.ListAsync(setup!, request.First?.ToString(CultureInfo.InvariantCulture), ct); }
-        catch (AllocationIndexIncompleteException) { return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationIndexIncomplete), MessageText.AllocationIndexIncomplete); }
+        catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
         var titles = new Dictionary<long, (string? Title, string? Unit)>();
         var result = new List<AvailabilityRowResponse>();
         foreach (var r in rows)
@@ -114,7 +117,7 @@ public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculat
         var dims = request.Dims.Select(d => d?.ToString(CultureInfo.InvariantCulture)).ToList();
         List<AvailabilityLevel> levels;
         try { levels = await calculator.LevelsAsync(setup!, dims, ct); }
-        catch (AllocationIndexIncompleteException) { return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationIndexIncomplete), MessageText.AllocationIndexIncomplete); }
+        catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
         if (levels.Count == 0) return ServiceResult.Success(new AvailableResponse(null, null, null, null));
         var tightest = levels.MinBy(l => l.Available)!;
         var deepest = levels[^1];
@@ -144,7 +147,12 @@ public class GetAvailabilityHintsHandler(IModuleRepository modules, IEventReposi
             foreach (var fx in e.Definition.Effects.Where(fx => fx.Kind == EventEffect.ClaimKind && fx.Each == line.Key))
             {
                 if (hints.Any(h => h.AllocationModuleKey == fx.TargetModuleKey)) continue;
-                if (await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct) is not { } target || await calculator.SetupAsync(target, ct) is not { } setup) continue;
+                if (await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct) is not { } target) continue;
+                AllocationSetup? setup;
+                // 定義失效時不給提示（查可用量本身會 409，審查 R3）
+                try { setup = await calculator.SetupAsync(target, ct); }
+                catch (AllocationIndexIncompleteException) { continue; }
+                if (setup is null) continue;
                 var dims = new List<AvailabilityHintDim>();
                 foreach (var dim in setup.AllocDims)
                 {

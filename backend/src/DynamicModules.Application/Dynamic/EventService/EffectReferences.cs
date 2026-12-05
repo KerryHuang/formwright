@@ -34,6 +34,16 @@ public static partial class EffectReferences
             if (!string.IsNullOrEmpty(fx.Each)) keys.Add(fx.Each);
             if (fx.Via is { } via) fields.Add(via);
             if (fx.OfRecordFieldId is { } of) fields.Add(of);
+            // 佔用與釋放（審查 R3）：鍵、keyFrom、換算率、數量公式
+            if (fx.KeyFieldId is { } k) fields.Add(k);
+            if (fx.KeyFrom is { } kf)
+            {
+                fields.Add(kf.FieldId);
+                if (kf.ViaFieldId is { } kv) fields.Add(kv);
+            }
+            if (fx.AltRatio is { } ratio) fields.Add(ratio.FieldId);
+            if (fx.Amount is { } amount)
+                foreach (Match m in FormulaField().Matches(amount.Expr ?? "")) fields.Add(long.Parse(m.Groups[1].Value));
             foreach (var w in fx.EachWhere ?? [])
             {
                 if (w.ViaFieldId is { } wv) fields.Add(wv);
@@ -75,6 +85,8 @@ public static partial class EffectReferences
         var fields = new HashSet<long> { d.ReversalFieldId };
         foreach (var n in d.Negate) fields.Add(n);
         foreach (var p in d.Swap) foreach (var s in p) fields.Add(s);
+        // 餘額與佔用（審查 R3）：數量、維度、單位、排除條件、次數量
+        foreach (var (id, _) in Dynamic.AllocationService.AllocationFieldGuard.FieldsOf(d)) fields.Add(id);
         return fields;
     }
 }

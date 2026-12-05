@@ -31,16 +31,21 @@ public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand
 /// </summary>
 public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository ledgers, IRecordRepository records)
 {
-    /// <summary>佔用帳模組的設定；不是佔用帳、或餘額分錄不在時 null。</summary>
+    /// <summary>
+    /// 佔用帳模組的設定；不是佔用帳時 null。宣告了佔用、定義卻失效（餘額分錄不在、欄位被刪或停用、數量沒有索引、維度數不符）時
+    /// 丟 <see cref="AllocationIndexIncompleteException"/>（AllocationDefinitionBroken，審查 R3）：不當成沒有佔用帳而放行。
+    /// </summary>
     public async Task<AllocationSetup?> SetupAsync(Module allocation, CancellationToken ct)
     {
         if ((await ledgers.GetByModuleAsync(allocation.Id, ct))?.Definition.Allocation is not { } def) return null;
         if (await modules.GetByIdAsync(def.BalanceModuleId, includeChildren: true, ct) is not { } balance
-            || (await ledgers.GetByModuleAsync(balance.Id, ct))?.Definition.Balance is not { } balanceDef) return null;
-        var af = allocation.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
-        var bf = balance.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+            || (await ledgers.GetByModuleAsync(balance.Id, ct))?.Definition.Balance is not { } balanceDef) throw AllocationIndexIncompleteException.Broken();
+        var af = allocation.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        var bf = balance.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
         if (!af.TryGetValue(def.QtyFieldId, out var aq) || !bf.TryGetValue(balanceDef.QtyFieldId, out var bq)
-            || def.Dims.Any(d => !af.ContainsKey(d)) || balanceDef.Dims.Any(d => !bf.ContainsKey(d)) || def.Dims.Count != balanceDef.Dims.Count) return null;
+            || !RecordIndexer.ShouldIndex(aq) || !RecordIndexer.ShouldIndex(bq)
+            || def.Dims.Any(d => !af.ContainsKey(d)) || balanceDef.Dims.Any(d => !bf.ContainsKey(d)) || def.Dims.Count != balanceDef.Dims.Count
+            || def.AltFieldId is { } altId && !af.ContainsKey(altId)) throw AllocationIndexIncompleteException.Broken();
         return new AllocationSetup(allocation, def, aq, def.Dims.Select(d => af[d]).ToList(), def.AltFieldId is { } alt ? af.GetValueOrDefault(alt) : null,
             balance, balanceDef, bq, balanceDef.Dims.Select(d => bf[d]).ToList());
     }
@@ -105,8 +110,10 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         foreach (var x in s.BalanceDef.Exclude.Where(x => x.Active))
         {
             var dim = s.BalanceDims.ToList().FindIndex(f => f.Id == x.ViaFieldId);
+            // 排除條件失效（維度或旗標欄位不在、停用）時 fail closed（審查 R3）：略過會把該排除的現量算成可用
             if (dim < 0 || s.BalanceDims[dim].Config.RefTarget?.Key is not { } targetKey
-                || await modules.GetByKeyAsync(targetKey, includeChildren: false, ct) is not { } target) continue;
+                || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target
+                || !target.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == x.FieldId && f.Status == FieldStatus.Active)) throw AllocationIndexIncompleteException.Broken();
             var eq = x.EqualsValue.GetRawText();
             var keys = (await records.ListLiveValuesAsync(target.Id, ct))
                 .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault($"f_{x.FieldId}") is { } v && v.GetRawText() == eq)
@@ -131,5 +138,12 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
     }
 }
 
-/// <summary>數量索引不完整（有索引列卻沒有 ScaledValue）：呼叫端回 409 AllocationIndexIncomplete，不放行。</summary>
-public sealed class AllocationIndexIncompleteException() : Exception(MessageText.AllocationIndexIncomplete);
+/// <summary>
+/// 數量索引不完整（有索引列卻沒有 ScaledValue），或餘額／佔用定義失效（Broken，審查 R3）：呼叫端回 409（訊息鍵即 Message），不放行。
+/// </summary>
+public sealed class AllocationIndexIncompleteException(string key = MessageText.AllocationIndexIncomplete) : Exception(key)
+{
+    public static AllocationIndexIncompleteException Broken() => new(MessageText.AllocationDefinitionBroken);
+
+    public ServiceResult ToResult() => ServiceResult.Conflict(MessageRef.Of(Message), Message);
+}

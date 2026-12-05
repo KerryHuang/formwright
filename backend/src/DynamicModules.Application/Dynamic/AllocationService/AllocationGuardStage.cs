@@ -31,7 +31,9 @@ public sealed class AllocationGuardStage(
         foreach (var byModule in merged.GroupBy(e => e.ModuleId))
         {
             if ((await ledgers.GetByModuleAsync(byModule.Key, ct))?.Definition.Balance is null) continue;
-            var setups = await availability.SetupsOfBalanceAsync(byModule.Key, ct);
+            List<AllocationSetup> setups;
+            try { setups = await availability.SetupsOfBalanceAsync(byModule.Key, ct); }
+            catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
             if (setups.Count == 0) continue;
             foreach (var setup in setups)
             {
@@ -53,7 +55,7 @@ public sealed class AllocationGuardStage(
                 {
                     decimal? available;
                     try { available = await availability.AvailableAsync(setup, dims, ct); }
-                    catch (AllocationIndexIncompleteException) { return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationIndexIncomplete), MessageText.AllocationIndexIncomplete); }
+                    catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
                     if (available is < 0) lacking.Add(await DescribeAsync(setup, dims, -available.Value, ct));
                 }
                 if (lacking.Count == 0) continue;

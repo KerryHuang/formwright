@@ -49,8 +49,8 @@ public partial class EffectApplier(
                 "update" => await UpdateAsync(run, fx, ct),
                 "reverse" => await ReverseAsync(run, fx, ct),
                 "custom" => await CustomAsync(run, fx, ct),
-                EventEffect.ClaimKind => await ClaimAsync(run, fx, ct),
-                EventEffect.ReleaseKind => await ReleaseAsync(run, fx, ct),
+                EventEffect.ClaimKind => await AllocationSafeAsync(() => ClaimAsync(run, fx, ct)),
+                EventEffect.ReleaseKind => await AllocationSafeAsync(() => ReleaseAsync(run, fx, ct)),
                 _ => ServiceResult.Conflict($"未知的效果種類 {fx.Kind}", RuleErrorCodes.EffectUnknownKind)
             };
             // 逐列條件判斷不到（s2e §4.10）：訊息本身已指出自動動作與列次，不再包一層

@@ -220,5 +220,17 @@
     "en-US": "The claim quantity formula or ratio reads field \"{0}\", which is hidden or restricted for some groups; the result would land in a visible allocation ledger, so it cannot be used",
     "th": "สูตรจำนวนหรืออัตราส่วนของการจัดสรรอ่านฟิลด์ \"{0}\" ซึ่งถูกซ่อนหรือจำกัดการมองเห็นสำหรับบางกลุ่ม ผลลัพธ์จะถูกเขียนลงบัญชีการจัดสรรที่มองเห็นได้ จึงใช้ไม่ได้",
     "vi": "Công thức số lượng hoặc tỷ lệ của phân bổ đọc trường \"{0}\", trường này bị ẩn hoặc giới hạn hiển thị với một số nhóm; kết quả sẽ ghi vào sổ phân bổ có thể xem được nên không thể dùng"
+  },
+  "LedgerFieldInUse": {
+    "zh-TW": "此欄位被「{0}」的餘額或佔用定義使用，不能停用、刪除或取消可篩選與可排序；請先修改流水帳設定",
+    "en-US": "This field is used by the balance or allocation definition of \"{0}\"; it cannot be deactivated, deleted, or made non-filterable and non-sortable. Change the ledger settings first",
+    "th": "ฟิลด์นี้ถูกใช้ในการกำหนดยอดคงเหลือหรือการจัดสรรของ \"{0}\" จึงปิดใช้งาน ลบ หรือยกเลิกการกรองและการเรียงลำดับไม่ได้ โปรดแก้ไขการตั้งค่าบัญชีแยกประเภทก่อน",
+    "vi": "Trường này được dùng trong định nghĩa số dư hoặc phân bổ của \"{0}\", không thể ngừng dùng, xóa hoặc bỏ lọc và sắp xếp; hãy sửa cài đặt sổ trước"
+  },
+  "AllocationDefinitionBroken": {
+    "zh-TW": "餘額或佔用的定義已失效（引用的欄位被刪除、停用或不再有索引），可用量無法計算；請到流水帳設定修正",
+    "en-US": "The balance or allocation definition is broken (a referenced field was deleted, deactivated or is no longer indexed), so availability cannot be calculated; fix it in the ledger settings",
+    "th": "การกำหนดยอดคงเหลือหรือการจัดสรรใช้ไม่ได้แล้ว (ฟิลด์ที่อ้างอิงถูกลบ ปิดใช้งาน หรือไม่มีดัชนีแล้ว) จึงคำนวณยอดที่ใช้ได้ไม่ได้ โปรดแก้ไขในการตั้งค่าบัญชีแยกประเภท",
+    "vi": "Định nghĩa số dư hoặc phân bổ không còn hợp lệ (trường được tham chiếu đã bị xóa, ngừng dùng hoặc không còn chỉ mục) nên không thể tính khả dụng; hãy sửa trong cài đặt sổ"
   }
 }

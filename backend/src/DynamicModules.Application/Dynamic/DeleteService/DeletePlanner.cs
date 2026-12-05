@@ -178,7 +178,10 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
         foreach (var l in await data.ListLedgersAsync(ct))
         {
             var key = KeyOf(l.ModuleId);
-            if ((isModule && l.ModuleId == module.Id || EffectReferences.Of(l).Overlaps(ids)) && !(isModule && key is not null && Inside([key])))
+            // 佔用帳佔的餘額分錄模組（審查 R3）：兩邊都在刪除集合內才放行
+            var balanceKey = l.Definition.Allocation is { } alloc ? KeyOf(alloc.BalanceModuleId) : null;
+            if ((isModule && (l.ModuleId == module.Id || l.Definition.Allocation?.BalanceModuleId == module.Id) || EffectReferences.Of(l).Overlaps(ids))
+                && !(isModule && key is not null && Inside(balanceKey is null ? [key] : [key, balanceKey])))
                 blockers.Add(new(DeleteBlockerKind.Ledger, key, l.Id, ModuleLabel(all, key)));
         }
     }

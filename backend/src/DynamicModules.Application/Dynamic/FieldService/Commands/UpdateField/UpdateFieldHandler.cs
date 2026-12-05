@@ -21,7 +21,8 @@ public class UpdateFieldHandler(
     Dynamic.CheckService.CheckFieldGuard checkGuard, Common.Security.FieldLocks locks,
     Dynamic.EventService.EventValidator eventValidator, Dynamic.EventService.EventHiddenGuard hiddenGuard,
     Dynamic.AppService.SharedMasters.MasterDesigner masterDesigner, RequiredTextGuard requiredText, Common.RequestLocale requestLocale,
-    Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers)
+    Common.Security.PermissionAdminGate gate, TraceService.TraceTotalDependencies traceTotals, ILedgerRepository ledgers,
+    AllocationService.AllocationFieldGuard allocationFields)
     : IRequestHandler<UpdateFieldRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateFieldRequest request, CancellationToken ct)
@@ -179,6 +180,7 @@ public class UpdateFieldHandler(
                 return closedParent;
 
         if (await checkGuard.RejectAsync(field, config, ct) is { } checkLocked) return checkLocked;
+        if (await allocationFields.RejectConfigAsync(field, config, ct) is { } allocationLocked) return allocationLocked;
 
         var now = time.Now;
         if (newBlock.Id != oldBlock.Id)

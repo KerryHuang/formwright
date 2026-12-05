@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.EffectBudget>();
         services.AddScoped<Dynamic.EventService.EffectWriter>();
         services.AddScoped<Dynamic.AllocationService.AvailabilityCalculator>();
+        services.AddScoped<Dynamic.AllocationService.AllocationFieldGuard>();
         services.AddScoped<Dynamic.AllocationService.AvailabilityAccess>();
         services.AddScoped<Dynamic.EventService.EffectApplier>();
         services.AddScoped<Dynamic.EventService.Amend.AmendNotifier>();

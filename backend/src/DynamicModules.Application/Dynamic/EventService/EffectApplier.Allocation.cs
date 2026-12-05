@@ -198,6 +198,13 @@ public partial class EffectApplier
         return null;
     }
 
+    /// <summary>索引不完整或定義失效（審查 R3）：整個效果 409，不當成沒有佔用。</summary>
+    private static async Task<ServiceResult?> AllocationSafeAsync(Func<Task<ServiceResult?>> run)
+    {
+        try { return await run(); }
+        catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
+    }
+
     private async Task<AllocationSetup?> AllocationTargetAsync(EventEffect fx, CancellationToken ct) =>
         await Modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct) is { } target && target.IsWritable() && fx.KeyFieldId is not null
             ? await Availability.SetupAsync(target, ct) : null;

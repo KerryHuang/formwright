@@ -19,7 +19,8 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
     ICurrentUser user, IBusinessTime time, RollupRecalc rollups, Rollups.FrozenRecordsLoader loader,
     Dynamic.LedgerService.ImmutableDataGuard immutable, Common.Security.FieldLocks locks, IApprovalFlowRepository approvalFlows,
     ITaskRuleRepository taskRules, Dynamic.ApprovalService.PendingApprovalGuard pending,
-    Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals)
+    Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals,
+    AllocationService.AllocationFieldGuard allocationFields)
     : IRequestHandler<SetFieldStatusRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetFieldStatusRequest request, CancellationToken ct)
@@ -76,6 +77,9 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
         if (request.Status == FieldStatus.Inactive
             && FieldRules.ToleranceReferences(await modules.ListWithFieldsAsync(ct)).FirstOrDefault(r => r.FieldId == request.FieldId) is { Owner: { } owner })
             return ServiceResult.Invalid("Status", MessageRef.Of(MessageText.FieldUsedByTolerance, owner.NameI18n));
+
+        // 餘額與佔用定義引用的欄位（審查 R3）
+        if (request.Status == FieldStatus.Inactive && await allocationFields.RejectDeactivateAsync(field, ct) is { } allocationLocked) return allocationLocked;
 
         if (request.Status == FieldStatus.Active && field.Status == FieldStatus.Inactive && field.Type == FieldType.Rollup)
         {

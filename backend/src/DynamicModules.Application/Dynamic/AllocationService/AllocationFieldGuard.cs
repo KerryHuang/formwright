@@ -1,0 +1,54 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.AllocationService;
+
+/// <summary>
+/// 餘額與佔用定義的依賴守衛（審查 R3，設計 §15.3 D-58）：定義引用的欄位（數量、維度、單位、排除條件的維度與旗標、次數量）
+/// 不能停用；數量欄位另外不能取消可篩選與可排序（加總走索引）。刪除由 EffectReferences 擋。資料完整性守衛，寫死。
+/// </summary>
+public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository modules)
+{
+    /// <summary>定義引用的欄位；Indexed＝執行期靠索引加總，必須保持有索引。</summary>
+    public static IEnumerable<(long FieldId, bool Indexed)> FieldsOf(LedgerDefinition d)
+    {
+        if (d.Balance is { } b)
+        {
+            yield return (b.QtyFieldId, true);
+            foreach (var x in b.Dims) yield return (x, false);
+            if (b.UnitFieldId is { } u) yield return (u, false);
+            foreach (var x in b.Exclude)
+            {
+                yield return (x.ViaFieldId, false);
+                yield return (x.FieldId, false);
+            }
+        }
+        if (d.Allocation is { } a)
+        {
+            yield return (a.QtyFieldId, true);
+            foreach (var x in a.Dims) yield return (x, false);
+            if (a.AltFieldId is { } alt) yield return (alt, false);
+        }
+    }
+
+    public Task<ServiceResult?> RejectDeactivateAsync(Field field, CancellationToken ct) => RejectAsync(field, indexedOnly: false, ct);
+
+    public async Task<ServiceResult?> RejectConfigAsync(Field field, FieldConfig newConfig, CancellationToken ct)
+    {
+        var stillIndexed = newConfig.IsFilterable || newConfig.IsSortable || field.Type is FieldType.MultiEnum or FieldType.Reference;
+        return stillIndexed ? null : await RejectAsync(field, indexedOnly: true, ct);
+    }
+
+    private async Task<ServiceResult?> RejectAsync(Field field, bool indexedOnly, CancellationToken ct)
+    {
+        foreach (var l in await ledgers.ListAsync(ct))
+            if (FieldsOf(l.Definition).Any(x => x.FieldId == field.Id && (x.Indexed || !indexedOnly)))
+            {
+                var owner = await modules.GetByIdAsync(l.ModuleId, includeChildren: false, ct);
+                return ServiceResult.Conflict(MessageRef.Of(MessageText.LedgerFieldInUse, (object?)owner?.NameI18n ?? l.ModuleId), MessageText.LedgerFieldInUse);
+            }
+        return null;
+    }
+}

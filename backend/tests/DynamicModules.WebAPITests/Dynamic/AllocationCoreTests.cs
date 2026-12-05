@@ -32,7 +32,8 @@ public sealed partial class AllocationCoreTests : IDisposable
           "modules": [
             { "code": "a-thing", "key": "{{Thing}}", "name": { "zh-TW": "物件" }, "kind": "standalone", "titleField": "name",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
-                { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": { "required": true } } ] } ] },
+                { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": { "required": true } },
+                { "code": "paused", "type": "boolean", "label": { "zh-TW": "暫停" }, "config": {} } ] } ] },
             { "code": "a-stock", "key": "{{Stock}}", "name": { "zh-TW": "存量" }, "kind": "standalone", "titleField": "note",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
                 { "code": "thing", "type": "reference", "label": { "zh-TW": "物件" },
@@ -81,7 +82,8 @@ public sealed partial class AllocationCoreTests : IDisposable
             "assert": { "op": "lte", "limit": { "const": 0 } }, "message": { "zh-TW": "申請數量超過 50，請確認" } } ],
           "ledgers": [
             { "module": "a-stock", "reversalField": "a-stock.reverses", "negate": ["a-stock.qty"], "swap": [],
-              "balance": { "qty": "a-stock.qty", "dims": ["a-stock.thing"] } },
+              "balance": { "qty": "a-stock.qty", "dims": ["a-stock.thing"],
+                "exclude": [ { "code": "paused", "name": { "zh-TW": "暫停的物件" }, "active": false, "via": "a-stock.thing", "field": "a-thing.paused", "eq": true } ] } },
             { "module": "a-hold", "reversalField": "a-hold.reverses", "negate": ["a-hold.qty"], "swap": [],
               "allocation": { "of": "a-stock", "qty": "a-hold.qty", "dims": ["a-hold.thing"], "guard": { "severity": "warn" } } } ]
         }
