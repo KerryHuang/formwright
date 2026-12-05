@@ -47,6 +47,12 @@ public sealed record IntegrationItems(List<IntegrationFieldItem>? Fields, List<s
     /// <summary>整合自己停用（Suspended、Disabled）當下原本啟用的事件、檢查與轉換；恢復時只還原這些，客戶自己停用的不被打開（設計 §4、pb1 D-14）。</summary>
     public IntegrationSuspendedItems? SuspendedActive { get; init; }
 
+    /// <summary>
+    /// 安裝或調和時因夥伴流程沒有而從事件 fromStates 略過的狀態（事件代碼 → 選項 id，複審 N2）。只有現值正好是「宣告扣掉這些」才不算客戶改過；
+    /// 沒有這個鍵的舊資料讀成空的（現值比宣告少就算衝突）。
+    /// </summary>
+    public Dictionary<string, List<long>> SkippedFromStates { get; init; } = [];
+
     public static IntegrationItems Empty => new([], [], []);
 
     public static IntegrationItems Parse(string? json) =>

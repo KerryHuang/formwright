@@ -389,6 +389,7 @@ public class IntegrationReconciler(
             if (world.InactiveSymbol(used) is { } inactive) return $"unbound: 事件 {e.Code} 用到已停用或不存在的 {inactive}";
             var (fitted, unfit) = await FitFromStatesAsync(input, e.Code, ct);
             if (fitted is null) return unfit;
+            NoteSkipped(created, e.Code, input, fitted);
             input = fitted;
             // 自動轉移驗證第 4 條（跨積木包，s2e §4.9）：事件以自動轉移的任一方向為觸發 → Blocked
             if (input.Definition.Trigger is { On: "transition" } tr
@@ -405,7 +406,7 @@ public class IntegrationReconciler(
             else
             {
                 if (!old.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
-                if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId))
+                if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId, old))
                     return Why(MessageText.IntegrationEventChanged, e.Code);
                 // 夥伴補回當初略過的來源狀態（D-52，審查 R9）：帶回事件，啟用開關照舊
                 if (Serialize(existing.Definition.Trigger.FromStates) != Serialize(input.Definition.Trigger.FromStates))
@@ -699,16 +700,25 @@ public class IntegrationReconciler(
         field.Type != f.Type || JsonSerializer.Serialize(field.Config.RefTarget) != JsonSerializer.Serialize(config.RefTarget);
 
     /// <summary>
-    /// 定義不同就是衝突；例外是來源狀態（D-52，審查 R9）：現有事件的 fromStates 是宣告（已正規化）的子集合、其餘相同，
-    /// 表示當初夥伴沒有那些狀態而略過，不算客戶改過（調和會帶回）。
+    /// 定義不同就是衝突；例外是來源狀態（D-52，審查 R9；複審 N2 收窄）：現有事件的 fromStates 正好是宣告（已正規化）扣掉登記裡當初略過的狀態、
+    /// 其餘相同，才算夥伴當時沒有那些狀態，不算客戶改過（調和會帶回）。客戶手動縮小的照樣是衝突。
     /// </summary>
-    private static bool EventConflicts(ModuleEvent existing, EventInput input, long sourceModuleId)
+    private static bool EventConflicts(ModuleEvent existing, EventInput input, long sourceModuleId, IntegrationItems items)
     {
         if (existing.SourceModuleId != sourceModuleId) return true;
         var have = existing.Definition;
-        if (have.Trigger.FromStates is { } narrowed && input.Definition.Trigger.FromStates is { } declared && narrowed.All(declared.Contains))
+        if (items.SkippedFromStates.TryGetValue(existing.Key, out var skipped) && skipped.Count > 0
+            && have.Trigger.FromStates is { } narrowed && input.Definition.Trigger.FromStates is { } declared
+            && narrowed.ToHashSet().SetEquals(declared.Where(s => !skipped.Contains(s))))
             have = have with { Trigger = have.Trigger with { FromStates = declared } };
         return Serialize(WithoutPolicies(have)) != Serialize(WithoutPolicies(input.Definition));
+    }
+
+    /// <summary>正規化時從宣告的 fromStates 略過的狀態（複審 N2），記進整合登記。</summary>
+    private static void NoteSkipped(IntegrationItems items, string code, EventInput declared, EventInput fitted)
+    {
+        var skipped = (declared.Definition.Trigger.FromStates ?? []).Except(fitted.Definition.Trigger.FromStates ?? []).ToList();
+        if (skipped.Count > 0) items.SkippedFromStates[code] = skipped;
     }
 
     private static bool CheckConflicts(ModuleCheck existing, CheckInput input) =>
@@ -789,7 +799,7 @@ public class IntegrationReconciler(
         foreach (var e in decl.Events.Where(e => items.Events.Contains(e.Code)))
             if (await events.GetByKeyAsync(e.Code, ct) is { } existing && AppEffectsCodec.ToInput(e, world.Lookups([])).Input is { } declared
                 && (await FitFromStatesAsync(declared, e.Code, ct)).Input is { } input   // 和安裝、調和同一套正規化（D-52，審查 R9）
-                && world.ModuleIds.TryGetValue(e.Source, out var sourceId) && EventConflicts(existing, input, sourceId))
+                && world.ModuleIds.TryGetValue(e.Source, out var sourceId) && EventConflicts(existing, input, sourceId, items))
                 return Why(MessageText.IntegrationEventConflict, e.Code);
         foreach (var c in decl.Checks.Where(c => items.Checks.Contains(c.Code)))
             if (await checks.GetByKeyAsync(c.Code, ct) is { } existing && AppEffectsCodec.ToInput(c, world.Lookups([])).Input is { } input && CheckConflicts(existing, input))
@@ -908,13 +918,16 @@ public class IntegrationReconciler(
             if (input is null) { if (dryRun) continue; return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}"; }
             var (fitted, unfit) = await FitFromStatesAsync(input, e.Code, ct);
             if (fitted is null) { if (dryRun) continue; return unfit; }
+            NoteSkipped(next, e.Code, input, fitted);
             input = fitted;
             var existing = await events.GetByKeyAsync(e.Code, ct);
             ServiceResult r;
             if (existing is not null && old.Events.Contains(e.Code))
             {
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
-                if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Events.Add(e.Code); continue; }
+                // 沒衝突但來源狀態比宣告少（夥伴補回當初略過的狀態）也要更新帶回，否則略過登記會在這輪消失（複審 N2）
+                if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId, old) && Serialize(existing.NameI18n) == Serialize(input.Name)
+                               && Serialize(existing.Definition.Trigger.FromStates) == Serialize(input.Definition.Trigger.FromStates))) { next.Events.Add(e.Code); continue; }
                 r = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
             }
             else if (existing is not null) return Why(MessageText.IntegrationEventCodeTaken, e.Code);

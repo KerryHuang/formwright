@@ -60,4 +60,26 @@ public sealed partial class BuiltinReservationTests
         (await ReserveFromStatesAsync()).Should().Contain(changing, "夥伴補回狀態，調和帶回");
         (await ConflictOfFromSalesAsync()).Should().BeNull();
     }
+
+    /// <summary>複審 N2：流程一直都有這些狀態，客戶手動縮小 fromStates 不是安裝略過，仍是衝突；retry 不能把它加回去。</summary>
+    [Fact]
+    public async Task N2_CustomerNarrowedFromStates_StillConflict_RetryDoesNotAddBack()
+    {
+        await _sales.OpenAsync("sales");
+        _rig = await InventoryRig.OpenAsync(_admin, purchase: false);
+        var changing = long.Parse((await _sales.OptionAsync(R.Order, "狀態", "變更中")).Replace("opt_", ""));
+        var declared = await ReserveFromStatesAsync();
+        declared.Should().Contain(changing).And.HaveCountGreaterThan(1, "反例要流程本來就有兩個以上的來源狀態");
+        (await ConflictOfFromSalesAsync()).Should().BeNull();
+
+        var ev = JsonNode.Parse(await (await _admin.GetAsync($"{Base}/events/{ReserveEvent}")).Content.ReadAsStringAsync())!.AsObject();
+        ev["definition"]!["trigger"]!["fromStates"] = new JsonArray(declared.Where(s => s != changing).Select(s => JsonValue.Create(s)).ToArray<JsonNode?>());
+        var put = await _admin.PutAsJsonAsync($"{Base}/events/{ReserveEvent}", ev);
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await Body(put));
+        (await ReserveFromStatesAsync()).Should().NotContain(changing);
+
+        (await ConflictOfFromSalesAsync()).Should().NotBeNull("客戶手動縮小的觸發條件要走衝突處理");
+        await _admin.PostAsync($"{Apps}/inventory/integrations/fromSales/retry", null);
+        (await ReserveFromStatesAsync()).Should().NotContain(changing, "retry 不能靜默擴大客戶縮小的觸發條件");
+    }
 }
