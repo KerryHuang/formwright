@@ -223,7 +223,9 @@ public class IntegrationReconciler(
         foreach (var key in items.Events)
             if (await events.GetByKeyAsync(key, ct) is { } e)
             {
-                var want = on && (decl.Events.FirstOrDefault(x => x.Code == key)?.Active ?? false);
+                var want = on && (decl.Events.FirstOrDefault(x => x.Code == key)?.Active ?? false)
+                           // 啟用開關屬於客戶（s2g4 D-45）：打開時只還原整合自己停用的（suspendedActive），客戶停用的維持停用
+                           && (!ActiveIsPolicy(decl, key) || items.SuspendedActive is null || items.SuspendedActive.Events.Contains(key));
                 if (e.Active == want) continue;
                 if (want && await ApprovalService.ApprovalEventCrossCheck.PushesAsync(e, modules, ct))
                 {
@@ -393,9 +395,12 @@ public class IntegrationReconciler(
                     return Why(MessageText.IntegrationEventChanged, e.Code);
                 if (!existing.Active && input.Active)
                 {
+                    var restoring = old.SuspendedActive?.Events.Contains(e.Code) == true;
+                    // 啟用開關屬於客戶（activeIsPolicy，s2g4 D-45）：客戶停用的不判受阻、不打開；整合自己停用的照常還原
+                    if (e.ActiveIsPolicy == true && !restoring) { created.Events.Add(e.Code); continue; }
                     // 只還原整合自己停用的；客戶停用的（不在 suspendedActive）要管理員 retry
-                    if (!allowCreate && old.SuspendedActive?.Events.Contains(e.Code) != true) return Why(MessageText.IntegrationEventDisabled, e.Code);
-                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, input, FromPackage: true), ct);
+                    if (!allowCreate && !restoring) return Why(MessageText.IntegrationEventDisabled, e.Code);
+                    var enabled = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing), FromPackage: true), ct);
                     if (!enabled.IsSuccess) return $"事件 {e.Code}：{Describe(enabled)}";
                 }
             }
@@ -423,7 +428,7 @@ public class IntegrationReconciler(
                 if (!existing.Active && input.Active)
                 {
                     if (!allowCreate && old.SuspendedActive?.Checks.Contains(c.Code) != true) return Why(MessageText.IntegrationCheckDisabled, c.Code);
-                    var enabled = await sender.Send(new UpdateCheckRequest(c.Code, input), ct);
+                    var enabled = await sender.Send(new UpdateCheckRequest(c.Code, KeepPolicies(input, existing)), ct);
                     if (!enabled.IsSuccess) return $"檢查 {c.Code}：{Describe(enabled)}";
                 }
             }
@@ -617,7 +622,7 @@ public class IntegrationReconciler(
         {
             var existing = await events.GetByKeyAsync(e.Code, ct);
             if (existing is null || !items.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventMissing, e.Code);
-            if (e.Active && !existing.Active) return Why(MessageText.IntegrationEventDisabled, e.Code);
+            if (e.Active && !existing.Active && e.ActiveIsPolicy != true) return Why(MessageText.IntegrationEventDisabled, e.Code);
             var used = new HashSet<string>();
             var (input, errors) = AppEffectsCodec.ToInput(e, world.Lookups(used));
             if (input is null) return $"unbound: 事件 {e.Code}：{string.Join("；", errors)}";
@@ -660,9 +665,31 @@ public class IntegrationReconciler(
         field.Type != f.Type || JsonSerializer.Serialize(field.Config.RefTarget) != JsonSerializer.Serialize(config.RefTarget);
 
     private static bool EventConflicts(ModuleEvent existing, EventInput input, long sourceModuleId) =>
-        Serialize(existing.Definition) != Serialize(input.Definition) || existing.SourceModuleId != sourceModuleId;
+        Serialize(WithoutPolicies(existing.Definition)) != Serialize(WithoutPolicies(input.Definition)) || existing.SourceModuleId != sourceModuleId;
 
-    private static bool CheckConflicts(ModuleCheck existing, CheckInput input) => Serialize(existing.Definition) != Serialize(input.Definition);
+    private static bool CheckConflicts(ModuleCheck existing, CheckInput input) =>
+        Serialize(existing.Definition with { Severity = null }) != Serialize(input.Definition with { Severity = null });
+
+    /// <summary>
+    /// 客戶的業務政策（s2g4，鐵則 2；同超轉容許 D-08）：佔用效果的 onShort、檢查的等級在設計器可改，比對宣告時不算定義衝突，
+    /// 照宣告覆寫時保留現值。
+    /// </summary>
+    private static EventDefinition WithoutPolicies(EventDefinition d) => d with { Effects = d.Effects.Select(fx => fx with { OnShort = null }).ToList() };
+
+    internal static EventInput KeepPolicies(EventInput input, ModuleEvent existing) => input with
+    {
+        Definition = input.Definition with
+        {
+            Effects = input.Definition.Effects.Select(fx => existing.Definition.Effects.FirstOrDefault(x => x.Code == fx.Code && x.Kind == fx.Kind) is { } old
+                ? fx with { OnShort = old.OnShort } : fx).ToList()
+        }
+    };
+
+    internal static CheckInput KeepPolicies(CheckInput input, ModuleCheck existing) =>
+        input with { Definition = input.Definition with { Severity = existing.Definition.Severity } };
+
+    /// <summary>整合事件的啟用開關屬於客戶（格式 21 activeIsPolicy，s2g4 D-45）。</summary>
+    private static bool ActiveIsPolicy(AppIntegrationDecl decl, string code) => decl.Events.FirstOrDefault(x => x.Code == code)?.ActiveIsPolicy == true;
 
     /// <summary>轉換的定義、來源與目標模組和宣告不同（名稱、開關、允許超轉比例不算：比例屬於客戶，超轉容許設計 D-08）。</summary>
     private async Task<bool> ConversionConflictsAsync(Conversion existing, ConversionInput input, CancellationToken ct) =>
@@ -833,7 +860,7 @@ public class IntegrationReconciler(
             {
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || existing.SourceModuleId != sourceId) return Why(MessageText.IntegrationEventSourceChanged, e.Code);
                 if (dryRun || (!EventConflicts(existing, input, existing.SourceModuleId) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Events.Add(e.Code); continue; }
-                r = await sender.Send(new UpdateEventRequest(e.Code, input with { Active = existing.Active }, FromPackage: true), ct);
+                r = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
             }
             else if (existing is not null) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
             else if (!present || dryRun) continue;
@@ -855,7 +882,7 @@ public class IntegrationReconciler(
             if (existing is not null && old.Checks.Contains(c.Code))
             {
                 if (dryRun || (!CheckConflicts(existing, input) && Serialize(existing.NameI18n) == Serialize(input.Name))) { next.Checks.Add(c.Code); continue; }
-                r = await sender.Send(new UpdateCheckRequest(c.Code, input with { Active = existing.Active }), ct);
+                r = await sender.Send(new UpdateCheckRequest(c.Code, KeepPolicies(input, existing) with { Active = existing.Active }), ct);
             }
             else if (existing is not null) return Why(MessageText.IntegrationCheckCodeTaken, c.Code);
             else if (!present || dryRun) continue;

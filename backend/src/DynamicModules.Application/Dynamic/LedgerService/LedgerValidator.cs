@@ -7,7 +7,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.LedgerService;
 
 /// <summary>分錄設定的結構驗證（設計 §6.1、§6.4）；錯誤鍵是 LedgerInput 的屬性名（camelCase）與 moduleKey。</summary>
-public class LedgerValidator(IModuleRepository modules, RequestLocale requestLocale)
+public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledgers, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
 {
     private static readonly FieldType[] Numeric = [FieldType.Integer, FieldType.Decimal, FieldType.Currency];
 
@@ -65,8 +65,78 @@ public class LedgerValidator(IModuleRepository modules, RequestLocale requestLoc
                 break;
             }
 
+        if (input.Balance is { } balance) await CheckBalanceAsync(module, own, balance, Err, ct);
+        if (input.Allocation is { } allocation) await CheckAllocationAsync(module, own, allocation, Err, ct);
+
         return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
     }
+
+    /// <summary>維度上限：技術限制（組鍵的 SQL 連結數），寫死。</summary>
+    public const int MaxDims = 3;
+
+    private static bool Quantity(Field? f) => f is { Type: FieldType.Integer or FieldType.Decimal } && Application.Dynamic.RecordService.RecordIndexer.ShouldIndex(f);
+
+    private static bool Dimension(Field? f) =>
+        f is { Type: FieldType.Reference, Config.RefTarget.Kind: ReferenceTarget.ModuleKind } && f.Config.Relation is null or ReferenceRelation.Lookup;
+
+    /// <summary>餘額（s2g4 C-06）：數量是本模組可篩選（有索引）的整數或小數；維度 1～3 個、本模組的一般參照、不重複；排除條件看維度指向模組的是非或下拉欄位。</summary>
+    private async Task CheckBalanceAsync(Module module, Dictionary<long, Field> own, LedgerBalance b, Action<string, string> err, CancellationToken ct)
+    {
+        if (!Quantity(own.GetValueOrDefault(b.QtyFieldId))) err("balance.qty", Text(MessageText.LedgerQtyField));
+        var dims = b.Dims ?? [];
+        if (dims.Count is 0 or > MaxDims || dims.Distinct().Count() != dims.Count || dims.Any(id => !Dimension(own.GetValueOrDefault(id))))
+        {
+            err("balance.dims", Text(MessageText.LedgerDims, MaxDims));
+            return;
+        }
+        if (b.UnitFieldId is { } unit)
+        {
+            var main = await modules.GetByKeyAsync(own[dims[0]].Config.RefTarget!.Key, includeChildren: true, ct);
+            if (main?.Blocks.SelectMany(x => x.Fields).FirstOrDefault(f => f.Id == unit && f.Status == FieldStatus.Active) is not { Type: FieldType.Reference })
+                err("balance.unit", Text(MessageText.LedgerUnitField));
+        }
+        var codes = new HashSet<string>();
+        foreach (var x in b.Exclude ?? [])
+        {
+            if (x is null || !System.Text.RegularExpressions.Regex.IsMatch(x.Code ?? "", "^[a-z][a-z0-9-]{0,39}$") || !codes.Add(x.Code!))
+            {
+                err("balance.exclude", Text(MessageText.LedgerExcludeCode));
+                continue;
+            }
+            if (!dims.Contains(x.ViaFieldId)) { err("balance.exclude", Text(MessageText.LedgerExcludeVia)); continue; }
+            var target = await modules.GetByKeyAsync(own[x.ViaFieldId].Config.RefTarget!.Key, includeChildren: true, ct);
+            var field = target?.Blocks.SelectMany(f => f.Fields).FirstOrDefault(f => f.Id == x.FieldId && f.Status == FieldStatus.Active);
+            var ok = field switch
+            {
+                { Type: FieldType.Boolean } => x.EqualsValue.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False,
+                { Type: FieldType.Enum } => x.EqualsValue.ValueKind == System.Text.Json.JsonValueKind.String
+                                           && field.Options.Any(o => $"opt_{o.Id}" == x.EqualsValue.GetString()),
+                _ => false
+            };
+            if (!ok) err("balance.exclude", Text(MessageText.LedgerExcludeField));
+        }
+    }
+
+    /// <summary>佔用（s2g4 C-06）：被佔用的是另一本有餘額的分錄；維度數相同、依序指向同一個模組；數量、次數量是本模組的數字欄位。</summary>
+    private async Task CheckAllocationAsync(Module module, Dictionary<long, Field> own, LedgerAllocationInput a, Action<string, string> err, CancellationToken ct)
+    {
+        if (a.Guard?.Severity is not (LedgerGuard.Warn or LedgerGuard.Block)) err("allocation.guard", Text(MessageText.LedgerGuardSeverity));
+        if (!Quantity(own.GetValueOrDefault(a.QtyFieldId))) err("allocation.qty", Text(MessageText.LedgerQtyField));
+        if (a.AltFieldId is { } alt && own.GetValueOrDefault(alt) is not { Type: FieldType.Integer or FieldType.Decimal })
+            err("allocation.alt", Text(MessageText.LedgerAltField));
+        var balanceModule = a.BalanceModuleKey == module.Key ? null : await modules.GetByKeyAsync(a.BalanceModuleKey ?? "", includeChildren: true, ct);
+        var balance = balanceModule is null ? null : (await ledgers.GetByModuleAsync(balanceModule.Id, ct))?.Definition.Balance;
+        if (balanceModule is null || balance is null) { err("allocation.balanceModuleKey", Text(MessageText.LedgerBalanceMissing)); return; }
+        var balanceFields = ActiveFields(balanceModule);
+        var dims = a.Dims ?? [];
+        var ok = dims.Count == balance.Dims.Count && dims.Distinct().Count() == dims.Count;
+        for (var i = 0; ok && i < dims.Count; i++)
+            ok = Dimension(own.GetValueOrDefault(dims[i])) && balanceFields.GetValueOrDefault(balance.Dims[i]) is { } bf
+                 && own[dims[i]].Config.RefTarget!.Key == bf.Config.RefTarget?.Key;
+        if (!ok) err("allocation.dims", Text(MessageText.LedgerAllocationDims));
+    }
+
+    private string Text(string key, params object[] args) => messages.Get(requestLocale.Current, key, args);
 
     private static Dictionary<long, Field> ActiveFields(Module m) =>
         m.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);

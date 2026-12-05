@@ -66,11 +66,22 @@
           "conversions": { "items": { "$ref": "#/$defs/conversionBefore20" } },
           "fields": { "items": { "properties": { "config": { "not": { "anyOf": [ { "required": ["derivedFrom"] }, { "required": ["refGuard"] } ] } } } } } },
           "not": { "required": ["blockWhenSet"] } } } } }
+    },
+    {
+      "$comment": "格式 20 以下不收格式 21 的鍵（s2g4）：分錄的 balance／allocation、效果的 claim／release 與 key、keyFrom、amount、altRatio、onShort、檢查的 severity、整合事件的 activeIsPolicy，與伺服器驗證一致（整份拒絕）",
+      "if": { "properties": { "formatVersion": { "maximum": 20 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "ledgers": { "items": { "not": { "anyOf": [ { "required": ["balance"] }, { "required": ["allocation"] } ] } } },
+        "checks": { "items": { "not": { "required": ["severity"] } } },
+        "events": { "items": { "$ref": "#/$defs/eventBefore21" } },
+        "integrations": { "items": { "properties": {
+          "events": { "items": { "$ref": "#/$defs/eventBefore21" } },
+          "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -101,10 +112,28 @@
             "compareTo": { "type": "object", "additionalProperties": false, "properties": { "field": { "type": "string" }, "value": { "type": "number" } } } } } } } } } } },
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
     "events": { "type": "array", "maxItems": 100, "items": { "allOf": [ { "$ref": "#/$defs/event" }, { "not": { "required": ["catchUp"] } } ] }, "description": "格式 17 起：create 效果可帶 eachWhere（逐列條件：via 是 each 模組的參照欄位、field 是下拉欄位、in 是選項代號、onEmpty 為 skip 或 fail），set[].from 的 field 可寫 $row（side 為 line，目的是指向 each 模組的 lineTrace）、可帶 via，reverse 效果可帶 ofRecord。catchUp 只收在整合事件。16 以下帶了整份拒絕。" },
-    "checks": { "type": "array", "maxItems": 100 },
+    "checks": { "type": "array", "maxItems": 100, "items": { "type": "object", "properties": {
+      "severity": { "enum": ["warn", "block"], "description": "格式 21 起（s2g4 C-07）：warn 時違反要使用者確認後才寫入（缺確認一律擋）；省略＝block" } } } },
     "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起，只收在主檔積木包：主檔第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
       "items": { "type": "object", "additionalProperties": false, "required": ["module", "values"], "properties": { "module": { "type": "string" }, "values": { "type": "object" } } } },
-    "ledgers": { "type": "array", "maxItems": 30 },
+    "ledgers": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": {
+      "balance": { "type": "object", "required": ["qty", "dims"], "additionalProperties": false,
+        "description": "格式 21 起（s2g4 C-06）：這本分錄依 dims 加總 qty 就是餘額；unit 是第一個維度指向模組的單位欄位（顯示用）；exclude 是可由客戶開關的排除條件（via 維度指向模組的 field 等於 eq 的不算進可用量）",
+        "properties": {
+          "qty": { "type": "string", "minLength": 1 },
+          "dims": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
+          "unit": { "type": "string", "minLength": 1 },
+          "exclude": { "type": "array", "items": { "type": "object", "required": ["code", "name", "active", "via", "field", "eq"], "additionalProperties": false, "properties": {
+            "code": { "$ref": "#/$defs/code" }, "name": { "$ref": "#/$defs/i18n" }, "active": { "type": "boolean" },
+            "via": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "eq": {} } } } } },
+      "allocation": { "type": "object", "required": ["of", "qty", "dims", "guard"], "additionalProperties": false,
+        "description": "格式 21 起（s2g4 C-06）：這本分錄是 of（本積木包另一本宣告了 balance 的分錄模組）的佔用帳；dims 依序對應 balance.dims；alt 是次數量；guard.severity 是用掉別人佔用量時 warn（確認後放行）或 block",
+        "properties": {
+          "of": { "type": "string", "minLength": 1 },
+          "qty": { "type": "string", "minLength": 1 },
+          "dims": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
+          "alt": { "type": "string", "minLength": 1 },
+          "guard": { "type": "object", "required": ["severity"], "additionalProperties": false, "properties": { "severity": { "enum": ["warn", "block"] } } } } } } } },
     "printTemplates": { "type": "array", "maxItems": 100 },
     "integrations": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {
       "blockWhenSet": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "格式 20 起：本整合新增的欄位（<模組>.<欄位>）。整合沒在運作時，會觸發正向連動而這些欄位有值的寫入回 409；沒有值的照常寫入。" },
@@ -129,6 +158,7 @@
       "description": "自動動作（事件）。這裡只定義格式 17 新鍵的型別與列舉；其餘鍵（code、name、active、source、trigger、when、效果的 code、kind、target、each、via、set 的 to、formula、const 等）由伺服器驗證。",
       "properties": {
         "effects": { "type": "array", "items": { "$ref": "#/$defs/eventEffect" } },
+        "activeIsPolicy": { "type": "boolean", "description": "格式 21 起（s2g4）：只用在整合裡的自動動作。true 表示啟用開關屬於客戶：客戶停用不判整合受阻，調和與暫停後恢復都不會打開" },
         "catchUp": { "type": "object", "additionalProperties": false, "description": "格式 17 起：補連動（s2e §4.14）。只在整合事件、效果全是 create。states 是來源模組可補的狀態代號（不能是取消類）；省略時 transition 觸發預設為 trigger.to，其他觸發不限狀態。",
           "properties": { "states": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } } },
         "amend": { "type": "object", "additionalProperties": false, "required": ["updateWhen", "set"],
@@ -152,12 +182,29 @@
             "field": { "type": "string", "minLength": 1, "description": "下拉欄位（限定欄位名）" },
             "in": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "選項代號" },
             "onEmpty": { "enum": ["skip", "fail"], "description": "判斷不到（via 空白、值空白）時：skip（預設）略過這一列；fail 整筆 409" } } } },
+        "key": { "type": "string", "minLength": 1, "description": "格式 21 起：claim／release 的鍵，佔用帳上指向來源列（有 each 時）或來源記錄的參照或明細追溯欄位（限定欄位名），核心自動寫入" },
+        "keyFrom": { "type": "object", "additionalProperties": false, "required": ["side", "field"], "description": "格式 21 起：只用在 release，依來源列（或記錄）的這個欄位找要釋放的鍵",
+          "properties": { "side": { "enum": ["header", "line"] }, "field": { "type": "string", "minLength": 1 } } },
+        "amount": { "type": "object", "additionalProperties": false, "required": ["side", "expr"], "description": "格式 21 起：claim 要佔用、release 要釋放的數量公式（餘額的單位，可以讀履約欄位）；release 省略時釋放全部未釋放量",
+          "properties": { "side": { "enum": ["header", "line"] }, "expr": { "type": "string", "minLength": 1 } } },
+        "altRatio": { "type": "object", "additionalProperties": false, "required": ["side", "field"], "description": "格式 21 起：只用在 claim，次數量＝數量 ÷ 這個欄位",
+          "properties": { "side": { "enum": ["header", "line"] }, "field": { "type": "string", "minLength": 1 } } },
+        "onShort": { "enum": ["partial", "reject"], "description": "格式 21 起：只用在 claim。可用量不足時 partial（預設）佔用可用的部分；reject 整筆 409" },
         "ofRecord": { "type": "string", "minLength": 1, "description": "格式 17 起：reverse 效果依這個來源模組上的參照欄位（指向來源模組自己）所指原記錄查事實（s2e §4.6）" },
         "set": { "type": "array", "items": { "type": "object", "properties": {
           "from": { "type": "object", "properties": {
             "side": { "enum": ["header", "line"] },
             "field": { "type": "string", "minLength": 1, "description": "來源欄位（限定欄位名）。格式 17 起可寫 $row：目前列的 Id，只用在有 each 的 create、side 為 line，目的是指向 each 模組的明細追溯欄位" },
             "via": { "type": "string", "minLength": 1, "description": "格式 17 起：side 為 header 時經來源模組上的這個參照欄位讀一層（s2e §4.11），field 是參照目標模組的欄位；讀到空值被目的欄位必填擋下時整筆 409" } } } } } }
+      }
+    },
+    "eventBefore21": {
+      "type": "object",
+      "not": { "required": ["activeIsPolicy"] },
+      "properties": {
+        "effects": { "type": "array", "items": {
+          "properties": { "kind": { "not": { "enum": ["claim", "release"] } } },
+          "not": { "anyOf": [ { "required": ["key"] }, { "required": ["keyFrom"] }, { "required": ["amount"] }, { "required": ["altRatio"] }, { "required": ["onShort"] } ] } } }
       }
     },
     "eventBefore17": {

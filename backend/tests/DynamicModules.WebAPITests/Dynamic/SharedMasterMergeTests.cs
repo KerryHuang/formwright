@@ -235,7 +235,7 @@ public class SharedMasterMergeTests : IDisposable
 
         var (exported, _) = await _rig.ExportAsync("bp");
         var bp = Node(exported.GetRawText());
-        bp["formatVersion"]!.GetValue<int>().Should().Be(20, "格式 20：s2g2 退回（header.same）");
+        bp["formatVersion"]!.GetValue<int>().Should().Be(21, "格式 21：s2g4 餘額與佔用");
         FieldNode(bp, "phone")["excludeFromAi"]!.GetValue<bool>().Should().BeTrue("匯出帶出旗標");
         FieldNode(bp, "phone").Remove("excludeFromAi");
         FieldNode(bp, "role")["excludeFromAi"] = true;

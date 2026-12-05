@@ -507,7 +507,7 @@ public sealed partial class AppExporter(
         foreach (var l in (await ledgers.ListAsync(ct)).OrderBy(l => l.ModuleId))
         {
             if (members.FirstOrDefault(m => m.Id == l.ModuleId) is not { } module) continue;   // 不屬於這個應用程式
-            var (ledger, errors) = AppEffectsCodec.ToPackage(l, codeOf[module.Id], names);
+            var (ledger, errors) = AppEffectsCodec.ToPackage(l, codeOf[module.Id], names, id => codeOf.GetValueOrDefault(id));
             if (ledger is null) warnings.Add(Text(MessageText.ExportLedgerSkipped, codeOf[module.Id], Reasons(errors)));
             else result.Add(ledger);
         }

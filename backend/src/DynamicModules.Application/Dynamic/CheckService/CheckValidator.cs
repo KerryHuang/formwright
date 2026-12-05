@@ -37,6 +37,8 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
 
         var def = input.Definition;
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        if (def.Severity is not (null or CheckDefinition.SeverityWarn or CheckDefinition.SeverityBlock))
+            Err("definition.severity", MessageRef.Of(MessageText.CheckSeverityInvalid));
 
         foreach (var id in def.GroupBy ?? [])
             if (!fields.TryGetValue(id, out var g) || !GroupTypes.Contains(g.Type))

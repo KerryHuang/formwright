@@ -290,7 +290,8 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
     {
         var lookups = AppReportCodec.LookupsOf(p, ids);
         var skippedLedgers = new HashSet<string>();
-        foreach (var g in p.Ledgers)
+        // 佔用（s2g4 C-06）要先有被佔用的餘額：沒有佔用的先裝
+        foreach (var g in p.Ledgers.OrderBy(l => l.Allocation is null ? 0 : 1))
         {
             var (input, errors) = AppEffectsCodec.ToInput(g, lookups);
             if (input is null)

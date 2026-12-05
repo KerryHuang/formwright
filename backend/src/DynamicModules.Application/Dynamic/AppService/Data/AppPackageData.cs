@@ -42,8 +42,10 @@ public record AppPackageData(
     /// 18：狀態的 amending（變更狀態）、事件的 amend（變更調和）、欄位的 toleranceField 與 defaultChain（s2f），17 以下帶了整份拒絕。
     /// 19：s2g1 查表、位數來源、被引用鎖、每單位價格、主檔檢查與出廠記錄、唯讀追溯 derive，18 以下帶了整份拒絕。
     /// 20：s2g2 轉換的 header.same、套件明細追溯的 linePick、整合欄位的 derivedFrom；同一整合對同一履約欄位可宣告多個來源（C-11），19 以下帶了新鍵整份拒絕。
+    /// 21：s2g4 分錄的 balance、allocation（C-06），效果 claim、release 與其 key、keyFrom、amount、altRatio、onShort，檢查的 severity（C-07），
+    ///     整合事件的 activeIsPolicy；20 以下帶了新鍵整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 20;
+    public const int CurrentFormatVersion = 21;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];
@@ -265,6 +267,13 @@ public record AppEvent(string Code, I18nText Name, bool Active, string Source, A
 {
     public List<AppEffect> Effects { get; init; } = Effects ?? [];
 
+    /// <summary>
+    /// 格式 21（s2g4 D-45）只在整合事件：啟用開關屬於客戶的業務政策（比照轉換 pb1 D-14）——客戶停用不判整合受阻，調和與恢復不打開它。
+    /// 只寫 true；false 等同省略。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? ActiveIsPolicy { get; init; }
+
     /// <summary>補連動（格式 17，s2e §4.14）：只在整合事件；States 是來源模組的狀態代號。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AppCatchUp? CatchUp { get; init; }
@@ -317,6 +326,21 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OfRecord = null)
 {
     public List<AppEventSet> Set { get; init; } = Set ?? [];
+
+    /// <summary>格式 21（s2g4 C-06）佔用、釋放：Key 是目標佔用帳的限定欄位名（指向來源列或來源記錄的參照）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Key { get; init; }
+
+    /// <summary>釋放：來源列上找佔用鍵的參照欄位（side 只能是 line 或 header，field 是限定名）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppEventFrom? KeyFrom { get; init; }
+
+    /// <summary>佔用的目標量、釋放的量（公式，欄位寫限定名）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppEventFormula? Amount { get; init; }
+
+    /// <summary>佔用：次數量的換算欄位（次數量＝佔用量 ÷ 它）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppEventFrom? AltRatio { get; init; }
+
+    /// <summary>佔用：partial（預設）或 reject。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OnShort { get; init; }
 }
 
 /// <summary>To 是目標模組的限定欄位名；From／Formula／Const 三擇一。公式裡的 {欄位} 寫成 {&lt;模組代號&gt;.&lt;欄位代號&gt;}。</summary>
@@ -341,6 +365,9 @@ public record AppCheck(
     JsonElement? Where, AppCheckAssert Assert, I18nText Message)
 {
     public List<string> GroupBy { get; init; } = GroupBy ?? [];
+
+    /// <summary>格式 21（s2g4 C-07）：warn 或 block；省略是 block，block 匯出成省略。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Severity { get; init; }
 }
 
 public record AppCheckAssert(string Op, AppCheckLimit Limit);
@@ -355,7 +382,34 @@ public record AppLedger(string Module, string ReversalField, List<string> Negate
 {
     public List<string> Negate { get; init; } = Negate ?? [];
     public List<List<string>> Swap { get; init; } = Swap ?? [];
+
+    /// <summary>格式 21（s2g4 C-06）：這本分錄的餘額宣告。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerBalance? Balance { get; init; }
+
+    /// <summary>格式 21（s2g4 C-06）：這本分錄對另一本分錄餘額的佔用宣告。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerAllocation? Allocation { get; init; }
 }
+
+/// <summary>餘額：Qty、Dims 是本分錄的限定欄位名；Unit 是主維度目標模組的參照欄位（可用主檔符號）；Exclude 是排除條件。</summary>
+public record AppLedgerBalance(string Qty, List<string> Dims, List<AppLedgerExclude>? Exclude = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Unit = null)
+{
+    public List<string> Dims { get; init; } = Dims ?? [];
+    public List<AppLedgerExclude> Exclude { get; init; } = Exclude ?? [];
+}
+
+/// <summary>排除條件：Via 是本分錄的維度欄位（限定名），Field 是它指向模組的欄位（限定名），Eq 是比較值（布林或 opt_&lt;選項代號&gt;）。</summary>
+public record AppLedgerExclude(string Code, I18nText Name, bool Active, string Via, string Field, JsonElement Eq);
+
+/// <summary>佔用：Of 是本套件的餘額分錄模組代號；Qty、Dims、Alt 是本分錄的限定欄位名；Guard 是寫入後守衛。</summary>
+public record AppLedgerAllocation(string Of, string Qty, List<string> Dims, AppLedgerGuard Guard,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Alt = null)
+{
+    public List<string> Dims { get; init; } = Dims ?? [];
+}
+
+/// <summary>守衛等級：warn 或 block。</summary>
+public record AppLedgerGuard(string Severity);
 
 // ---- 格式 5 的 section：整合（可選相依）。擁有者只加欄位、事件、檢查，夥伴從不被修改。 ----
 

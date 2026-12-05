@@ -99,6 +99,7 @@ public static class AppJson
         if (Format18KeysInOlderFormat(obj, version) is { Count: > 0 } newer) return Fail(string.Join("；", newer));
         if (Format19KeysInOlderFormat(obj, version) is { Count: > 0 } latest) return Fail(string.Join("；", latest));
         if (Format20KeysInOlderFormat(obj, version) is { Count: > 0 } returns) return Fail(string.Join("；", returns));
+        if (Format21KeysInOlderFormat(obj, version) is { Count: > 0 } allocations) return Fail(string.Join("；", allocations));
 
         try
         {
@@ -201,6 +202,43 @@ public static class AppJson
         foreach (var g in Objects(obj["integrations"]).Where(g => g.ContainsKey("blockWhenSet")))
             errors.Add(Need($"integrations[{Code(g, "code")}]", "blockWhenSet"));
         ReferenceFieldRefs(obj, errors, Need);
+        return errors;
+    }
+
+    private static readonly string[] Format21EffectKeys = ["key", "keyFrom", "amount", "altRatio", "onShort"];
+
+    /// <summary>
+    /// 格式 21 的新鍵（s2g4）在 20 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>：分錄的 balance、allocation，
+    /// 效果種類 claim、release 與效果的 key、keyFrom、amount、altRatio、onShort，檢查的 severity，整合事件的 activeIsPolicy。
+    /// </summary>
+    internal static List<string> Format21KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.AllocationFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.AllocationFormatVersion} 才支援 {key}";
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        foreach (var l in Objects(obj["ledgers"]))
+            foreach (var key in new[] { "balance", "allocation" }.Where(l.ContainsKey))
+                errors.Add(Need($"ledgers[{Code(l, "module")}]", key));
+        var integrations = Objects(obj["integrations"]).ToList();
+        var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))
+            .Concat(integrations.SelectMany(g => Objects(g["events"]).Select(e => (At: $"integrations[{Code(g, "code")}].events[{Code(e, "code")}]", Event: e))));
+        foreach (var (at, e) in events)
+        {
+            if (e.ContainsKey("activeIsPolicy")) errors.Add(Need(at, "activeIsPolicy"));
+            foreach (var fx in Objects(e["effects"]))
+            {
+                if (fx["kind"] is JsonValue k && k.TryGetValue<string>(out var kind) && kind is "claim" or "release")
+                    errors.Add(Need($"{at}.effects[{Code(fx, "code")}]", $"kind {kind}"));
+                foreach (var key in Format21EffectKeys.Where(fx.ContainsKey))
+                    errors.Add(Need($"{at}.effects[{Code(fx, "code")}]", key));
+            }
+        }
+        var checks = Objects(obj["checks"]).Select(c => $"checks[{Code(c, "code")}]")
+            .Zip(Objects(obj["checks"])).Concat(integrations.SelectMany(g => Objects(g["checks"]).Select(c => ($"integrations[{Code(g, "code")}].checks[{Code(c, "code")}]", c))));
+        foreach (var (at, c) in checks.Where(x => x.Item2.ContainsKey("severity")))
+            errors.Add(Need(at, "severity"));
         return errors;
     }
 

@@ -11,6 +11,8 @@ namespace DynamicModules.Application.Dynamic.AppService;
 public static partial class AppPackageValidator
 {
     public const int ReturnFormatVersion = 20;
+    /// <summary>格式 21（s2g4）：餘額與佔用、佔用與釋放效果、檢查與守衛的等級、整合事件的 activeIsPolicy。</summary>
+    public const int AllocationFormatVersion = 21;
 
     private static void Format20Structure(AppPackageData p, List<string> errors, Dictionary<string, MessageRef> refs)
     {

@@ -1,13 +1,43 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Domain.Entities.Dynamic;
 using MediatR;
 
 namespace DynamicModules.Application.Dynamic.LedgerService;
 
-public record LedgerInput(long ReversalFieldId, List<long> Negate, List<List<long>> Swap, bool ConfirmFreeze);
+/// <summary>
+/// Balance、Allocation（s2g4 C-06）只有積木包（FromPackage）寫入時照宣告整份覆蓋；設計器存分錄設定時沿用現值（結構不在設計器編輯），
+/// 政策（排除條件開關、守衛等級）走 <see cref="SaveLedgerPoliciesRequest"/>。
+/// </summary>
+public record LedgerInput(long ReversalFieldId, List<long> Negate, List<List<long>> Swap, bool ConfirmFreeze)
+{
+    public bool FromPackage { get; init; }
+    public LedgerBalance? Balance { get; init; }
+    public LedgerAllocationInput? Allocation { get; init; }
+}
 
-public record LedgerResponse(string ModuleKey, long ReversalFieldId, List<long> Negate, List<List<long>> Swap, int RecordCount);
+/// <summary>佔用的輸入：被佔用的餘額分錄用模組鍵。</summary>
+public record LedgerAllocationInput(string BalanceModuleKey, long QtyFieldId, List<long> Dims, long? AltFieldId, LedgerGuard Guard);
+
+/// <summary>佔用的回應：BalanceModuleKey 是被佔用的餘額分錄模組鍵。</summary>
+public record LedgerAllocationResponse(string BalanceModuleKey, long QtyFieldId, List<long> Dims, long? AltFieldId, LedgerGuard Guard);
+
+public record LedgerResponse(string ModuleKey, long ReversalFieldId, List<long> Negate, List<List<long>> Swap, int RecordCount)
+{
+    public LedgerBalance? Balance { get; init; }
+    public LedgerAllocationResponse? Allocation { get; init; }
+}
+
+/// <summary>設計器改分錄的業務政策（s2g4 C-06，鐵則 2）：排除條件開關（依代號）與佔用守衛等級；沒帶的不改。</summary>
+public record LedgerPoliciesInput(Dictionary<string, bool>? ExcludeActive, string? GuardSeverity);
+
+public record SaveLedgerPoliciesRequest(string ModuleKey, LedgerPoliciesInput Input) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
+{
+    public AuditAction Audit => AuditAction.For("ledger.policies", AuditTargets.Module, ModuleKey);
+    public IReadOnlyList<MasterDesignTarget> MasterTargets => [new(ModuleKey: ModuleKey)];
+    public PermissionAction RequiredDesignerAction => PermissionAction.Edit;
+}
 
 public record SaveLedgerRequest(string ModuleKey, LedgerInput Input) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
 {

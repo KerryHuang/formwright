@@ -1,0 +1,176 @@
+{
+  "AllocationShort": {
+    "zh-TW": "可用量不足：{0}，需要 {1}，可用 {2}",
+    "en-US": "Not enough available: {0} needs {1}, available {2}",
+    "th": "ปริมาณที่ใช้ได้ไม่พอ: {0} ต้องการ {1} ใช้ได้ {2}",
+    "vi": "Không đủ số lượng khả dụng: {0} cần {1}, khả dụng {2}"
+  },
+  "AllocationGuardWarning": {
+    "zh-TW": "這次會用掉其他單據已佔用的 {0}，確定要照做嗎？",
+    "en-US": "This will use {0} already allocated to other documents. Do you want to continue?",
+    "th": "การดำเนินการนี้จะใช้ {0} ที่จัดสรรให้เอกสารอื่นแล้ว ต้องการดำเนินการต่อหรือไม่",
+    "vi": "Thao tác này sẽ dùng {0} đã được phân bổ cho chứng từ khác. Bạn có muốn tiếp tục không?"
+  },
+  "AllocationGuardBlocked": {
+    "zh-TW": "這次會用掉其他單據已佔用的 {0}，不能執行",
+    "en-US": "This would use {0} already allocated to other documents, so it cannot be done",
+    "th": "การดำเนินการนี้จะใช้ {0} ที่จัดสรรให้เอกสารอื่นแล้ว จึงทำไม่ได้",
+    "vi": "Thao tác này sẽ dùng {0} đã được phân bổ cho chứng từ khác nên không thể thực hiện"
+  },
+  "CheckWarning": {
+    "zh-TW": "{0}，確定要照做嗎？",
+    "en-US": "{0}. Do you want to continue?",
+    "th": "{0} ต้องการดำเนินการต่อหรือไม่",
+    "vi": "{0}. Bạn có muốn tiếp tục không?"
+  },
+  "AllocationWithin": {
+    "zh-TW": "{0}（{1}）",
+    "en-US": "{0} ({1})",
+    "th": "{0} ({1})",
+    "vi": "{0} ({1})"
+  },
+  "AllocationQuantity": {
+    "zh-TW": "{0} {1}",
+    "en-US": "{0} {1}",
+    "th": "{0} {1}",
+    "vi": "{0} {1}"
+  },
+  "AllocationIndexIncomplete": {
+    "zh-TW": "餘額或佔用的數量索引不完整，請重新儲存流水帳設定以重建索引",
+    "en-US": "The quantity index for the balance or allocation is incomplete; save the ledger settings again to rebuild it",
+    "th": "ดัชนีจำนวนของยอดคงเหลือหรือการจัดสรรไม่สมบูรณ์ โปรดบันทึกการตั้งค่าบัญชีแยกประเภทอีกครั้งเพื่อสร้างดัชนีใหม่",
+    "vi": "Chỉ mục số lượng của số dư hoặc phân bổ chưa đầy đủ, hãy lưu lại cài đặt sổ để tạo lại chỉ mục"
+  },
+  "AllocationAmountInvalid": {
+    "zh-TW": "自動動作「{0}」的數量公式算不出數字",
+    "en-US": "The quantity formula of automation \"{0}\" does not produce a number",
+    "th": "สูตรจำนวนของการทำงานอัตโนมัติ \"{0}\" ไม่ได้ผลเป็นตัวเลข",
+    "vi": "Công thức số lượng của tự động hóa \"{0}\" không cho ra số"
+  },
+  "LedgerQtyField": {
+    "zh-TW": "數量欄位必須是本模組可篩選的整數或小數欄位",
+    "en-US": "The quantity field must be a filterable integer or decimal field of this module",
+    "th": "ฟิลด์จำนวนต้องเป็นฟิลด์จำนวนเต็มหรือทศนิยมที่กรองได้ของโมดูลนี้",
+    "vi": "Trường số lượng phải là trường số nguyên hoặc số thập phân có thể lọc của mô-đun này"
+  },
+  "LedgerDims": {
+    "zh-TW": "維度必須是 1 到 {0} 個本模組的一般參照欄位，且不能重複",
+    "en-US": "Dimensions must be 1 to {0} plain reference fields of this module, without duplicates",
+    "th": "มิติต้องเป็นฟิลด์อ้างอิงทั่วไปของโมดูลนี้ 1 ถึง {0} ฟิลด์ และห้ามซ้ำ",
+    "vi": "Chiều phải là từ 1 đến {0} trường tham chiếu thông thường của mô-đun này, không trùng lặp"
+  },
+  "LedgerUnitField": {
+    "zh-TW": "單位欄位必須是第一個維度指向模組的參照欄位",
+    "en-US": "The unit field must be a reference field of the module the first dimension points to",
+    "th": "ฟิลด์หน่วยต้องเป็นฟิลด์อ้างอิงของโมดูลที่มิติแรกชี้ไป",
+    "vi": "Trường đơn vị phải là trường tham chiếu của mô-đun mà chiều đầu tiên trỏ tới"
+  },
+  "LedgerExcludeCode": {
+    "zh-TW": "排除條件代碼只能用小寫英文、數字、連字號，英文開頭，且不能重複",
+    "en-US": "Exclusion codes may only use lowercase letters, digits and hyphens, must start with a letter and must be unique",
+    "th": "รหัสเงื่อนไขยกเว้นใช้ได้เฉพาะอักษรอังกฤษตัวเล็ก ตัวเลข และขีดกลาง ขึ้นต้นด้วยตัวอักษร และห้ามซ้ำ",
+    "vi": "Mã điều kiện loại trừ chỉ dùng chữ thường, chữ số, gạch nối, bắt đầu bằng chữ cái và không được trùng"
+  },
+  "LedgerExcludeVia": {
+    "zh-TW": "排除條件的 via 必須是餘額的維度欄位",
+    "en-US": "An exclusion's via must be one of the balance dimensions",
+    "th": "via ของเงื่อนไขยกเว้นต้องเป็นมิติของยอดคงเหลือ",
+    "vi": "via của điều kiện loại trừ phải là một chiều của số dư"
+  },
+  "LedgerExcludeField": {
+    "zh-TW": "排除條件的欄位必須是維度指向模組的是非或下拉欄位，比較值要符合欄位型別",
+    "en-US": "An exclusion's field must be a yes/no or dropdown field of the module the dimension points to, and its value must match the field type",
+    "th": "ฟิลด์ของเงื่อนไขยกเว้นต้องเป็นฟิลด์ใช่/ไม่ใช่หรือดรอปดาวน์ของโมดูลที่มิติชี้ไป และค่าต้องตรงกับชนิดฟิลด์",
+    "vi": "Trường của điều kiện loại trừ phải là trường có/không hoặc danh sách của mô-đun mà chiều trỏ tới, giá trị phải khớp kiểu trường"
+  },
+  "LedgerGuardSeverity": {
+    "zh-TW": "守衛等級必須是 warn 或 block",
+    "en-US": "The guard level must be warn or block",
+    "th": "ระดับการป้องกันต้องเป็น warn หรือ block",
+    "vi": "Mức bảo vệ phải là warn hoặc block"
+  },
+  "LedgerAltField": {
+    "zh-TW": "次數量欄位必須是本模組的整數或小數欄位",
+    "en-US": "The secondary quantity field must be an integer or decimal field of this module",
+    "th": "ฟิลด์จำนวนรองต้องเป็นฟิลด์จำนวนเต็มหรือทศนิยมของโมดูลนี้",
+    "vi": "Trường số lượng phụ phải là trường số nguyên hoặc số thập phân của mô-đun này"
+  },
+  "LedgerBalanceMissing": {
+    "zh-TW": "被佔用的必須是另一個已宣告餘額的流水帳模組",
+    "en-US": "The allocated balance must be another ledger module that declares a balance",
+    "th": "ยอดที่ถูกจัดสรรต้องเป็นโมดูลบัญชีแยกประเภทอื่นที่ประกาศยอดคงเหลือไว้",
+    "vi": "Số dư được phân bổ phải là một mô-đun sổ khác đã khai báo số dư"
+  },
+  "LedgerAllocationDims": {
+    "zh-TW": "佔用的維度要和餘額的維度一樣多，依序是指向同一個模組的一般參照欄位，且不能重複",
+    "en-US": "Allocation dimensions must match the balance dimensions in number and order, as plain reference fields to the same modules, without duplicates",
+    "th": "มิติของการจัดสรรต้องมีจำนวนและลำดับเท่ากับมิติของยอดคงเหลือ เป็นฟิลด์อ้างอิงทั่วไปที่ชี้ไปโมดูลเดียวกัน และห้ามซ้ำ",
+    "vi": "Chiều phân bổ phải khớp số lượng và thứ tự với chiều số dư, là trường tham chiếu thông thường tới cùng mô-đun, không trùng lặp"
+  },
+  "LedgerPolicyUnknown": {
+    "zh-TW": "這本流水帳沒有排除條件「{0}」",
+    "en-US": "This ledger has no exclusion \"{0}\"",
+    "th": "บัญชีแยกประเภทนี้ไม่มีเงื่อนไขยกเว้น \"{0}\"",
+    "vi": "Sổ này không có điều kiện loại trừ \"{0}\""
+  },
+  "LedgerNoAllocation": {
+    "zh-TW": "這本流水帳沒有宣告佔用",
+    "en-US": "This ledger does not declare an allocation",
+    "th": "บัญชีแยกประเภทนี้ไม่ได้ประกาศการจัดสรร",
+    "vi": "Sổ này không khai báo phân bổ"
+  },
+  "EventAllocationTarget": {
+    "zh-TW": "佔用與釋放的目標必須是宣告了佔用的流水帳模組",
+    "en-US": "The target of claim and release must be a ledger module that declares an allocation",
+    "th": "เป้าหมายของการจัดสรรและการปล่อยต้องเป็นโมดูลบัญชีแยกประเภทที่ประกาศการจัดสรร",
+    "vi": "Đích của phân bổ và giải phóng phải là mô-đun sổ có khai báo phân bổ"
+  },
+  "EventAllocationKey": {
+    "zh-TW": "key 必須是目標上指向來源列（有 each 時）或來源記錄的參照或明細追溯欄位",
+    "en-US": "key must be a reference or line-trace field on the target pointing to the source line (with each) or the source record",
+    "th": "key ต้องเป็นฟิลด์อ้างอิงหรือฟิลด์ติดตามรายการบนเป้าหมายที่ชี้ไปยังรายการต้นทาง (เมื่อมี each) หรือเรคคอร์ดต้นทาง",
+    "vi": "key phải là trường tham chiếu hoặc truy vết dòng trên đích trỏ tới dòng nguồn (khi có each) hoặc bản ghi nguồn"
+  },
+  "EventAllocationAmount": {
+    "zh-TW": "數量公式不正確：佔用必須有數量公式，結果必須是數字",
+    "en-US": "The quantity formula is invalid: claim needs a quantity formula that produces a number",
+    "th": "สูตรจำนวนไม่ถูกต้อง: การจัดสรรต้องมีสูตรจำนวนที่ได้ผลเป็นตัวเลข",
+    "vi": "Công thức số lượng không hợp lệ: phân bổ cần công thức số lượng cho ra số"
+  },
+  "EventAllocationOnShort": {
+    "zh-TW": "onShort 只能用在佔用，值是 partial 或 reject",
+    "en-US": "onShort is only for claim and must be partial or reject",
+    "th": "onShort ใช้ได้กับการจัดสรรเท่านั้น และต้องเป็น partial หรือ reject",
+    "vi": "onShort chỉ dùng cho phân bổ và phải là partial hoặc reject"
+  },
+  "EventAllocationAltRatio": {
+    "zh-TW": "altRatio 只能用在佔用，要是來源的數字欄位，且目標宣告了次數量",
+    "en-US": "altRatio is only for claim, must be a numeric source field, and the target must declare a secondary quantity",
+    "th": "altRatio ใช้ได้กับการจัดสรรเท่านั้น ต้องเป็นฟิลด์ตัวเลขของต้นทาง และเป้าหมายต้องประกาศจำนวนรอง",
+    "vi": "altRatio chỉ dùng cho phân bổ, phải là trường số của nguồn và đích phải khai báo số lượng phụ"
+  },
+  "EventAllocationKeyFrom": {
+    "zh-TW": "keyFrom 只能用在釋放，要是來源的參照或明細追溯欄位，指向 key 的目標",
+    "en-US": "keyFrom is only for release and must be a reference or line-trace field of the source pointing to the key's target",
+    "th": "keyFrom ใช้ได้กับการปล่อยเท่านั้น ต้องเป็นฟิลด์อ้างอิงหรือติดตามรายการของต้นทางที่ชี้ไปยังเป้าหมายของ key",
+    "vi": "keyFrom chỉ dùng cho giải phóng, phải là trường tham chiếu hoặc truy vết dòng của nguồn trỏ tới đích của key"
+  },
+  "EventAllocationSet": {
+    "zh-TW": "佔用與釋放的對應不能寫鍵、數量、次數量與沖銷欄位，釋放的對應也不能寫維度",
+    "en-US": "Claim and release mappings cannot write the key, quantity, secondary quantity or reversal field, and release mappings cannot write dimensions",
+    "th": "การจับคู่ของการจัดสรรและการปล่อยเขียนคีย์ จำนวน จำนวนรอง และฟิลด์กลับรายการไม่ได้ และการปล่อยเขียนมิติไม่ได้",
+    "vi": "Ánh xạ của phân bổ và giải phóng không được ghi khóa, số lượng, số lượng phụ, trường đảo, và giải phóng không được ghi chiều"
+  },
+  "EventAllocationDims": {
+    "zh-TW": "佔用要寫入第一個維度",
+    "en-US": "Claim must write the first dimension",
+    "th": "การจัดสรรต้องเขียนมิติแรก",
+    "vi": "Phân bổ phải ghi chiều đầu tiên"
+  },
+  "CheckSeverityInvalid": {
+    "zh-TW": "檢查等級必須是 warn 或 block",
+    "en-US": "The check level must be warn or block",
+    "th": "ระดับการตรวจสอบต้องเป็น warn หรือ block",
+    "vi": "Mức kiểm tra phải là warn hoặc block"
+  }
+}

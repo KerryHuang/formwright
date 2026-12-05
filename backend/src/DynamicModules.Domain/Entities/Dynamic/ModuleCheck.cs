@@ -19,6 +19,14 @@ public record CheckDefinition(
     List<long> GroupBy, string Function, long? FieldId, JsonElement? Where, CheckAssert Assert, I18nText Message)
 {
     public CheckDefinition() : this([], "sum", null, null, new CheckAssert("gte", new CheckLimit(0, null, null)), new I18nText()) { }
+
+    public const string SeverityWarn = "warn", SeverityBlock = "block";
+
+    /// <summary>等級（s2g4 C-07）：warn 是違規時提示、帶確認重送才寫入；null 或 block 是擋下。業務政策，設計器可改。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Severity { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore] public bool Warns => Severity == SeverityWarn;
 }
 
 /// <summary>Op：gte、gt、lte、lt、eq。</summary>

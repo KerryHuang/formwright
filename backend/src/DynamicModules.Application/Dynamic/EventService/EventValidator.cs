@@ -193,7 +193,8 @@ public class EventValidator(
             foreach (var e in handler.ValidateArgs(fx.Args)) Err($"{path}.args", e);
             return;
         }
-        if (fx.Kind is not ("create" or "update" or "reverse")) { Err($"{path}.kind", "效果種類必須是 create、update、reverse 或 custom"); return; }
+        if (fx.Kind is not ("create" or "update" or "reverse" or EventEffect.ClaimKind or EventEffect.ReleaseKind))
+        { Err($"{path}.kind", "效果種類必須是 create、update、reverse 或 custom"); return; }
 
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey ?? "", includeChildren: true, ct);
         if (target is null || !target.IsWritable() || target.Kind != ModuleKind.Standalone || ModuleRelations.IsDetail(target))
@@ -210,9 +211,11 @@ public class EventValidator(
             return;
         }
         if (fx.OfRecordFieldId is not null) Err($"{path}.ofRecord", "ofRecord 只能用在 reverse 效果");
+        if (!fx.IsAllocationKind && (fx.KeyFieldId is not null || fx.KeyFrom is not null || fx.Amount is not null || fx.AltRatio is not null || fx.OnShort is not null))
+            Err($"{path}.kind", MessageRef.Of(MessageText.EventAllocationTarget));
 
         Module? eachModule = null;
-        if (fx.Kind == "create" && !string.IsNullOrEmpty(fx.Each))
+        if (Creates(fx.Kind) && !string.IsNullOrEmpty(fx.Each))
         {
             eachModule = await modules.GetByKeyAsync(fx.Each, includeChildren: true, ct);
             if (eachModule is null || ModuleRelations.ParentKeyOf(eachModule) != source.Key)
@@ -231,7 +234,7 @@ public class EventValidator(
 
         if (fx.EachWhere is { } eachWhere)
         {
-            if (fx.Kind != "create" || eachModule is null) Err($"{path}.eachWhere", "逐列條件只能用在有 each 的新增效果");
+            if (!Creates(fx.Kind) || eachModule is null) Err($"{path}.eachWhere", "逐列條件只能用在有 each 的新增效果");
             else if (eachWhere.Count == 0) Err($"{path}.eachWhere", "逐列條件至少要有一項");
             else
                 for (var k = 0; k < eachWhere.Count; k++)
@@ -239,6 +242,58 @@ public class EventValidator(
                         Err($"{path}.eachWhere[{k}]", "逐列條件要是明細上的下拉欄位，或明細的一般參照指向模組上的下拉欄位（只讀一層），選項至少一個且都屬於該欄位；onEmpty 只能是 skip 或 fail");
         }
         await CheckSetsAsync(source, eachModule, target, fx, path, errors, warnings, ct);
+        if (fx.IsAllocationKind) await CheckAllocationAsync(source, eachModule, target, fx, path, errors, ct);
+    }
+
+    /// <summary>新增類效果：create 與佔用帳的 claim／release（s2g4 C-06）都會建出目標記錄，共用 each、line 邊與 $row 的規則。</summary>
+    private static bool Creates(string? kind) => kind is "create" or EventEffect.ClaimKind or EventEffect.ReleaseKind;
+
+    /// <summary>
+    /// 佔用與釋放（s2g4 C-06，設計 §15.3 D-43）：目標宣告了佔用；key 是目標上的參照或明細追溯欄位，佔用（與沒有 keyFrom 的釋放）指向 each 或來源，
+    /// 有 keyFrom 的釋放指向 keyFrom 的目標；佔用必有數量公式，可以讀履約欄位（佔用量本來就要跟著履約現況算）；onShort、altRatio 只給佔用，keyFrom 只給釋放；
+    /// 對應不能寫鍵、數量、次數量、沖銷欄位，釋放也不能寫維度；佔用要寫第一個維度。
+    /// </summary>
+    private async Task CheckAllocationAsync(Module source, Module? each, Module target, EventEffect fx, string path,
+        Dictionary<string, MessageRef[]> errors, CancellationToken ct)
+    {
+        void Err(string key, string text) => errors.TryAdd(key, [MessageRef.Of(text)]);
+        if ((await ledgers.GetByModuleAsync(target.Id, ct))?.Definition is not { Allocation: { } alloc } ledgerDef)
+        {
+            Err($"{path}.targetModuleKey", MessageText.EventAllocationTarget);
+            return;
+        }
+        var claim = fx.Kind == EventEffect.ClaimKind;
+        var side = each ?? source;
+        var targetFields = target.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        var sideFields = side.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        var key = fx.KeyFieldId is { } keyId ? targetFields.GetValueOrDefault(keyId) : null;
+        if (key is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } keyTarget }
+            || key.Config.Relation is ReferenceRelation.Detail
+            || (fx.KeyFrom is null || claim) && keyTarget.Key != side.Key)
+            Err($"{path}.key", MessageText.EventAllocationKey);
+
+        if (fx.Amount is { } amount)
+        {
+            var parsed = amount.Side == (each is null ? "header" : "line") ? FormulaParser.Parse(amount.Expr, side) : null;
+            if (parsed is null || parsed.Error is not null || parsed.Type == FormulaValueType.Date) Err($"{path}.amount", MessageText.EventAllocationAmount);
+        }
+        else if (claim) Err($"{path}.amount", MessageText.EventAllocationAmount);
+
+        if (fx.OnShort is not null && (!claim || fx.OnShort is not (EventEffect.OnShortPartial or EventEffect.OnShortReject)))
+            Err($"{path}.onShort", MessageText.EventAllocationOnShort);
+        if (fx.AltRatio is { } ratio && (!claim || alloc.AltFieldId is null || ratio.Side != (each is null ? "header" : "line")
+            || sideFields.GetValueOrDefault(ratio.FieldId) is not { Type: FieldType.Integer or FieldType.Decimal or FieldType.Formula }))
+            Err($"{path}.altRatio", MessageText.EventAllocationAltRatio);
+        if (fx.KeyFrom is { } keyFrom && (claim || keyFrom.Side != (each is null ? "header" : "line")
+            || sideFields.GetValueOrDefault(keyFrom.FieldId) is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } fromTarget }
+            || key?.Config.RefTarget?.Key != fromTarget.Key))
+            Err($"{path}.keyFrom", MessageText.EventAllocationKeyFrom);
+
+        var written = (fx.Set ?? []).Select(x => x.To).ToHashSet();
+        var reserved = new List<long?> { fx.KeyFieldId, alloc.QtyFieldId, alloc.AltFieldId, ledgerDef.ReversalFieldId };
+        if (!claim) reserved.AddRange(alloc.Dims.Select(d => (long?)d));
+        if (reserved.Any(id => id is { } r && written.Contains(r))) Err($"{path}.set", MessageText.EventAllocationSet);
+        if (claim && !written.Contains(alloc.Dims[0])) Err($"{path}.set", MessageText.EventAllocationDims);
     }
 
     /// <summary>逐列條件（s2e §4.10）：同 pb1 D-09 的明細條件，via 是 each 模組的一般參照、field 是下拉欄位、in 是它的選項。</summary>
@@ -306,7 +361,7 @@ public class EventValidator(
             // $row（s2e §4.10）：目前列的 Id 寫進指向 each 模組的明細追溯欄位；寫入走系統鍵，挑選條件照系統身分驗證
             if (s.From is { Row: true } row)
             {
-                if (fx.Kind != "create" || each is null || row.Side != "line")
+                if (!Creates(fx.Kind) || each is null || row.Side != "line")
                     Err($"{sp}.from", "$row 只能用在有 each 的新增效果、side 為 line");
                 else if (dst is not { Type: FieldType.Reference, Config.Relation: ReferenceRelation.LineTrace, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } rowTarget }
                          || rowTarget.Key != each.Key)
@@ -370,9 +425,17 @@ public class EventValidator(
                 Err($"{sp}.const", "\"today\" 只能用在日期欄位");
         }
 
-        if (fx.Kind == "create")
+        if (Creates(fx.Kind))
         {
             var covered = sets.Select(s => s.To).ToHashSet();
+            // 佔用帳的鍵、數量、次數量由核心寫入
+            if (fx.IsAllocationKind && (await ledgers.GetByModuleAsync(target.Id, ct))?.Definition.Allocation is { } a)
+            {
+                if (fx.KeyFieldId is { } k) covered.Add(k);
+                covered.Add(a.QtyFieldId);
+                if (a.AltFieldId is { } alt) covered.Add(alt);
+                if (fx.Kind == EventEffect.ReleaseKind) covered.UnionWith(a.Dims);
+            }
             foreach (var f in targetFields.Values.Where(f => f.Config is { Required: true, DefaultValue: null, DefaultToday: false } && !FieldRules.IsComputed(f.Type) && !covered.Contains(f.Id)))
                 warnings.Add($"效果 {fx.Code}：目標模組的必填欄位「{f.LabelI18n.Resolve(requestLocale.Current)}」沒有對應也沒有預設值");
         }
@@ -394,7 +457,7 @@ public class EventValidator(
     {
         hidden = side == "line" ? hiddenLine : hiddenSource;
         if (side == "header") return sourceFields;
-        return side == "line" && fx.Kind == "create" ? lineFields : null;
+        return side == "line" && Creates(fx.Kind) ? lineFields : null;
     }
 
     /// <summary>事件的 update 效果不能把目標的狀態改成需簽核轉移的目標狀態（簽核設計 §5.3）。</summary>
@@ -493,7 +556,7 @@ public class EventValidator(
                 continue;
             }
             if (fx.TargetModuleKey is not { } targetKey) continue;
-            if (fx.Kind is "create" or "reverse") { writes.Add(new EventGraph.Write(targetKey, true, [], false)); continue; }
+            if (Creates(fx.Kind) || fx.Kind == "reverse") { writes.Add(new EventGraph.Write(targetKey, true, [], false)); continue; }
             var target = await modules.GetByKeyAsync(targetKey, includeChildren: true, ct);
             var set = (fx.Set ?? []).Select(s => s.To).ToHashSet();
             // 設了公式的輸入欄位，同一筆記錄的公式欄位跟著變，監看公式欄位的 update 事件也可能被觸發

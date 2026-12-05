@@ -66,10 +66,11 @@ public static partial class AppEffectsCodec
             foreach (var s in fx.Set ?? [])
                 if (s.Const is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && n.IdentityTypeOf(s.To) is not null)
                     errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, fx.Code));
+            string ExportFormula(string? expr) => IdReference().Replace(expr ?? "", m => $"{{{Field(long.Parse(m.Groups[1].Value))}}}");
             var set = (fx.Set ?? []).Select(s => new AppEventSet(
                 Field(s.To),
                 s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null,
-                s.Formula is { } fo ? new AppEventFormula(fo.Side, IdReference().Replace(fo.Expr ?? "", m => $"{{{Field(long.Parse(m.Groups[1].Value))}}}")) : null,
+                s.Formula is { } fo ? new AppEventFormula(fo.Side, ExportFormula(fo.Expr)) : null,
                 s.Const is { } c ? AppReportCodec.ExportValue(c, s.To, n) : null,
                 s.AllowHiddenSource)).ToList();
             var eachWhere = fx.EachWhere?.Select(w => new AppEachWhere(w.ViaFieldId is { } v ? Field(v) : null, Field(w.FieldId),
@@ -77,7 +78,14 @@ public static partial class AppEffectsCodec
                 w.OnEmpty)).ToList();
             effects.Add(new AppEffect(fx.Code, fx.Kind, fx.TargetModuleKey is null ? null : Module(fx.TargetModuleKey),
                 string.IsNullOrEmpty(fx.Each) ? null : Module(fx.Each), fx.Via is { } via ? Field(via) : null, set, fx.OfEvent, fx.OfEffect,
-                eachWhere, fx.OfRecordFieldId is { } ofRecord ? Field(ofRecord) : null));
+                eachWhere, fx.OfRecordFieldId is { } ofRecord ? Field(ofRecord) : null)
+            {
+                Key = fx.KeyFieldId is { } key ? Field(key) : null,
+                KeyFrom = fx.KeyFrom is { } kf ? new AppEventFrom(kf.Side, Field(kf.FieldId)) : null,
+                Amount = fx.Amount is { } amt ? new AppEventFormula(amt.Side, ExportFormula(amt.Expr)) : null,
+                AltRatio = fx.AltRatio is { } ar ? new AppEventFrom(ar.Side, Field(ar.FieldId)) : null,
+                OnShort = fx.OnShort
+            });
         }
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
             d.When is { } when ? ExportCondition(when, n, errors) : null, effects)
@@ -114,11 +122,13 @@ public static partial class AppEffectsCodec
         var package = new AppCheck(c.Key, c.NameI18n, c.Active, moduleCode, d.GroupBy.Select(Field).ToList(), d.Function,
             d.FieldId is { } f ? Field(f) : null, d.Where is { } w ? ExportCondition(w, n, errors) : null,
             new AppCheckAssert(d.Assert.Op, new AppCheckLimit(limit.Const, limit.Field is { } lf ? Field(lf) : null, limit.Via is { } lv ? Field(lv) : null)),
-            d.Message);
+            d.Message) { Severity = d.Warns ? CheckDefinition.SeverityWarn : null };
         return (errors.Count == 0 ? package : null, errors);
     }
 
-    public static (AppLedger? Ledger, List<MessageRef> Errors) ToPackage(ModuleLedger l, string moduleCode, AppReportCodec.Names n)
+    /// <param name="balanceCode">模組 Id → 套件模組代號（佔用的 of）；null 或回 null 時有佔用的分錄不匯出。</param>
+    public static (AppLedger? Ledger, List<MessageRef> Errors) ToPackage(ModuleLedger l, string moduleCode, AppReportCodec.Names n,
+        Func<long, string?>? balanceCode = null)
     {
         var errors = new List<MessageRef>();
         string Field(long id)
@@ -129,8 +139,26 @@ public static partial class AppEffectsCodec
         }
         var d = l.Definition;
         var package = new AppLedger(moduleCode, Field(d.ReversalFieldId), d.Negate.Select(Field).ToList(),
-            d.Swap.Select(pair => pair.Select(Field).ToList()).ToList());
+            d.Swap.Select(pair => pair.Select(Field).ToList()).ToList())
+        {
+            Balance = d.Balance is { } b
+                ? new AppLedgerBalance(Field(b.QtyFieldId), b.Dims.Select(Field).ToList(),
+                    b.Exclude.Count == 0 ? null : b.Exclude.Select(x => new AppLedgerExclude(x.Code, x.Name, x.Active, Field(x.ViaFieldId), Field(x.FieldId),
+                        AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n))).ToList(),
+                    b.UnitFieldId is { } u ? Field(u) : null)
+                : null,
+            Allocation = d.Allocation is { } a
+                ? new AppLedgerAllocation(balanceCode?.Invoke(a.BalanceModuleId) ?? Missing(), Field(a.QtyFieldId), a.Dims.Select(Field).ToList(),
+                    new AppLedgerGuard(a.Guard.Severity), a.AltFieldId is { } alt ? Field(alt) : null)
+                : null
+        };
         return (errors.Count == 0 ? package : null, errors);
+
+        string Missing()
+        {
+            errors.Add(MessageRef.Of(MessageText.ExportReasonModuleOutside, ""));
+            return "";
+        }
     }
 
     internal static JsonElement ExportCondition(JsonElement json, AppReportCodec.Names n, List<MessageRef> errors)
@@ -216,14 +244,22 @@ public static partial class AppEffectsCodec
                 return new EventSet(to,
                     s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
                         : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null,
-                    s.Formula is { } fo ? new EventFormula(fo.Side, NameReference().Replace(fo.Expr ?? "", m => $"{{{Field(m.Groups[1].Value)}}}")) : null,
+                    s.Formula is { } fo ? new EventFormula(fo.Side, ImportFormula(fo.Expr)) : null,
                     s.Const is { } c ? AppReportCodec.ConvertValue(c, OptionModule(s.To, l), l.OptionId) : null,
                     s.AllowHiddenSource);
             }).ToList(),
             fx.OfEvent, fx.OfEffect, null, null,
             fx.EachWhere?.Select(w => new EventEachWhere(w.Via is null ? null : Field(w.Via), Field(w.Field),
                 (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty)).ToList(),
-            fx.OfRecord is null ? null : Field(fx.OfRecord))).ToList();
+            fx.OfRecord is null ? null : Field(fx.OfRecord))
+        {
+            KeyFieldId = fx.Key is null ? null : Field(fx.Key),
+            KeyFrom = fx.KeyFrom is { } kf ? new EventFrom(kf.Side, Field(kf.Field)) : null,
+            Amount = fx.Amount is { } am ? new EventFormula(am.Side, ImportFormula(am.Expr)) : null,
+            AltRatio = fx.AltRatio is { } ar ? new EventFrom(ar.Side, Field(ar.Field)) : null,
+            OnShort = fx.OnShort
+        }).ToList();
+        string ImportFormula(string? expr) => NameReference().Replace(expr ?? "", m => $"{{{Field(m.Groups[1].Value)}}}");
         var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects)
         {
             CatchUp = e.CatchUp is { } cu ? new EventCatchUp(cu.States?.Select(s => State(s) ?? 0).ToList()) : null,
@@ -271,7 +307,7 @@ public static partial class AppEffectsCodec
         var definition = new CheckDefinition(c.GroupBy.Select(Field).ToList(), c.Function, c.Field is null ? null : Field(c.Field),
             c.Where is { } w ? ImportCondition(w, l, errors) : null,
             new CheckAssert(c.Assert.Op, new CheckLimit(limit.Const, limit.Field is null ? null : Field(limit.Field), limit.Via is null ? null : Field(limit.Via))),
-            c.Message);
+            c.Message) { Severity = c.Severity == CheckDefinition.SeverityBlock ? null : c.Severity };
         return errors.Count == 0 && moduleKey is not null
             ? (new CheckInput(c.Code, c.Name, moduleKey, c.Active, definition), [])
             : (null, errors.Distinct().ToList());
@@ -286,7 +322,26 @@ public static partial class AppEffectsCodec
             if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
-        var input = new LedgerInput(Field(g.ReversalField), g.Negate.Select(Field).ToList(), g.Swap.Select(p => p.Select(Field).ToList()).ToList(), false);
+        var input = new LedgerInput(Field(g.ReversalField), g.Negate.Select(Field).ToList(), g.Swap.Select(p => p.Select(Field).ToList()).ToList(), false)
+        {
+            FromPackage = true,
+            Balance = g.Balance is { } b
+                ? new LedgerBalance(Field(b.Qty), b.Dims.Select(Field).ToList(),
+                    b.Exclude.Where(x => x is not null).Select(x => new LedgerExclude(x.Code, x.Name, x.Active, Field(x.Via), Field(x.Field),
+                        AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId))).ToList(),
+                    b.Unit is null ? null : Field(b.Unit))
+                : null,
+            Allocation = g.Allocation is { } a
+                ? new LedgerAllocationInput(BalanceKey(a.Of), Field(a.Qty), a.Dims.Select(Field).ToList(), a.Alt is null ? null : Field(a.Alt),
+                    new LedgerGuard(a.Guard?.Severity ?? LedgerGuard.Warn))
+                : null
+        };
+        string BalanceKey(string? code)
+        {
+            var key = code is null ? null : l.ModuleKey(code);
+            if (key is null) errors.Add($"引用了積木包沒有的模組 {code}");
+            return key ?? "";
+        }
         return errors.Count == 0 ? (input, []) : (null, errors.Distinct().ToList());
     }
 

@@ -68,6 +68,15 @@ public class AppSchemaTests
         foreach (var conversion in (package["conversions"]?.AsArray() ?? [])
                      .Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["conversions"]?.AsArray() ?? [])))
             (conversion!["header"] as JsonObject)?.Remove("same");
+        // 格式 21（s2g4）才有的鍵：分錄的餘額與佔用、整合事件的 activeIsPolicy、檢查等級；含 claim／release 效果的自動動作整個拿掉
+        foreach (var ledger in package["ledgers"]?.AsArray() ?? []) { ledger!.AsObject().Remove("balance"); ledger.AsObject().Remove("allocation"); }
+        foreach (var events in new[] { package["events"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["events"] as JsonArray)).OfType<JsonArray>())
+        {
+            foreach (var ev in events.Where(e => e!["effects"]!.AsArray().Any(fx => (string?)fx!["kind"] is "claim" or "release")).ToList()) events.Remove(ev);
+            foreach (var ev in events) ev!.AsObject().Remove("activeIsPolicy");
+        }
+        foreach (var check in (package["checks"]?.AsArray() ?? []).Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["checks"]?.AsArray() ?? [])))
+            check!.AsObject().Remove("severity");
         var owner = integration ? package["integrations"]!.AsArray().First(x => x!["conversions"] is not null)! : package;
         var lines = owner["conversions"]!.AsArray().First(c => c!["lines"] is not null)!["lines"]!.AsObject();
         if (percent is not null) lines["tolerancePercent"] = JsonNode.Parse(percent);

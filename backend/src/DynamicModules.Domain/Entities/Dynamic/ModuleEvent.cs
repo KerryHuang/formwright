@@ -50,7 +50,7 @@ public record EventCatchUp([property: JsonIgnore(Condition = JsonIgnoreCondition
 public record EventTrigger(string On, List<long>? FromStates, long? ToState, List<long>? Watch);
 
 /// <summary>
-/// Kind：create、update、reverse、custom。Each：來源的明細模組代號；Via：來源上指向目標的參照欄位（update）；
+/// Kind：create、update、reverse、custom、claim、release（s2g4）。Each：來源的明細模組代號；Via：來源上指向目標的參照欄位（update）；
 /// OfEvent／OfEffect：reverse 要沖銷哪個事件效果新增的分錄；Handler／Args：custom 的擴充點。
 /// EachWhere（s2e §4.10）：有 Each 的 create 逐列篩選，依序判斷、全部成立才建、前一項不成立就不再判斷。
 /// OfRecordFieldId（s2e §4.6）：reverse 改查這個參照欄位（指向來源模組自己）所指原記錄的事實，新事實記在本記錄、ItemKey 是被沖的原目標。
@@ -59,7 +59,28 @@ public record EventEffect(
     string Code, string Kind, string? TargetModuleKey, string? Each, long? Via, List<EventSet>? Set,
     string? OfEvent, string? OfEffect, string? Handler, JsonElement? Args,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<EventEachWhere>? EachWhere = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? OfRecordFieldId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? OfRecordFieldId = null)
+{
+    public const string ClaimKind = "claim", ReleaseKind = "release";
+    public const string OnShortPartial = "partial", OnShortReject = "reject";
+
+    /// <summary>佔用、釋放（s2g4 C-06）：目標佔用帳上指向來源列（有 each）或來源記錄的參照欄位，核心自動寫入。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? KeyFieldId { get; init; }
+
+    /// <summary>釋放：由來源列的這個參照欄位找佔用的鍵（例：出貨明細的來源訂單列）；null 是來源列或記錄本身。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EventFrom? KeyFrom { get; init; }
+
+    /// <summary>佔用的目標量、釋放的量（佔用帳數量單位）；釋放省略＝全部釋放。可讀履約欄位（是當下的計算，不是複製）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EventFormula? Amount { get; init; }
+
+    /// <summary>佔用：次數量＝佔用量 ÷ 這個欄位的值（例：換算率）；佔用帳沒有次數量時不用。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EventFrom? AltRatio { get; init; }
+
+    /// <summary>佔用：可用量不足時 partial（部分佔用，預設）或 reject（409 擋下）。業務政策，設計器可改。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OnShort { get; init; }
+
+    [JsonIgnore] public bool IsAllocationKind => Kind is ClaimKind or ReleaseKind;
+}
 
 /// <summary>
 /// 逐列條件（pb1 D-09 的明細條件加 OnEmpty）：ViaFieldId 是明細上的參照欄位（null＝條件欄位就在明細上），FieldId 是下拉欄位，OptionIds 是符合的選項。

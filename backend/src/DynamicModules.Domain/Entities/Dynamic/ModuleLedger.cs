@@ -1,3 +1,5 @@
+using DynamicModules.Domain.ValueObjects;
+
 namespace DynamicModules.Domain.Entities.Dynamic;
 
 /// <summary>不可修改分錄：一個模組一列。記錄建立後不能改、不能刪，只能新增沖銷分錄（設計 §6）。</summary>
@@ -12,6 +14,38 @@ public class ModuleLedger : AuditableEntity
 public record LedgerDefinition(long ReversalFieldId, List<long> Negate, List<List<long>> Swap)
 {
     public LedgerDefinition() : this(0, [], []) { }
+
+    /// <summary>餘額（s2g4 C-06）：這本分錄依維度加總的現有量；null 是沒有宣告。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LedgerBalance? Balance { get; init; }
+
+    /// <summary>佔用（s2g4 C-06）：這本分錄對另一本分錄的餘額佔用；null 是沒有宣告。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LedgerAllocation? Allocation { get; init; }
+}
+
+/// <summary>
+/// 餘額（s2g4 C-06）：QtyFieldId 是加總的數字欄位；Dims 是維度（參照欄位，依序，第一個是主維度）；
+/// UnitFieldId 是主維度目標模組上的參照欄位，標題當數量單位顯示（選填）；Exclude 是排除條件（各自有啟用開關，屬業務政策）。
+/// </summary>
+public record LedgerBalance(long QtyFieldId, List<long> Dims, List<LedgerExclude> Exclude, long? UnitFieldId = null);
+
+/// <summary>
+/// 排除條件：維度欄位 ViaFieldId 指向的記錄，欄位 FieldId 的值等於 EqualsValue 時，這筆記錄的數量不計入可用（仍計入現有量）。
+/// Code 在這本分錄內唯一；Active 是設計器可改的開關。
+/// </summary>
+public record LedgerExclude(string Code, I18nText Name, bool Active, long ViaFieldId, long FieldId, System.Text.Json.JsonElement EqualsValue);
+
+/// <summary>
+/// 佔用（s2g4 C-06）：BalanceModuleId 是被佔用的餘額分錄模組；QtyFieldId 是佔用數量；Dims 依序對應餘額的維度，第一個必填、其餘空白＝只佔上層總量；
+/// AltFieldId 是次數量（例：單據單位數量），佔用時依比例換算、釋放時依比例沖回。Guard 是寫入後守衛（設計器可改等級）。
+/// </summary>
+public record LedgerAllocation(long BalanceModuleId, long QtyFieldId, List<long> Dims, long? AltFieldId, LedgerGuard Guard);
+
+/// <summary>Severity：warn（提示，帶確認才寫入）或 block（擋下）。</summary>
+public record LedgerGuard(string Severity)
+{
+    public const string Warn = "warn", Block = "block";
 }
 
 /// <summary>沖銷關係；主鍵是原分錄，所以同一筆不可能被沖銷兩次。</summary>
