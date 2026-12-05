@@ -407,6 +407,12 @@ public class IntegrationReconciler(
                 if (!old.Events.Contains(e.Code)) return Why(MessageText.IntegrationEventCodeTaken, e.Code);
                 if (!world.ModuleIds.TryGetValue(e.Source, out var sourceId) || EventConflicts(existing, input, sourceId))
                     return Why(MessageText.IntegrationEventChanged, e.Code);
+                // 夥伴補回當初略過的來源狀態（D-52，審查 R9）：帶回事件，啟用開關照舊
+                if (Serialize(existing.Definition.Trigger.FromStates) != Serialize(input.Definition.Trigger.FromStates))
+                {
+                    var widened = await sender.Send(new UpdateEventRequest(e.Code, KeepPolicies(input, existing) with { Active = existing.Active }, FromPackage: true), ct);
+                    if (!widened.IsSuccess) return $"事件 {e.Code}：{Describe(widened)}";
+                }
                 if (!existing.Active && input.Active)
                 {
                     var restoring = old.SuspendedActive?.Events.Contains(e.Code) == true;
@@ -692,8 +698,18 @@ public class IntegrationReconciler(
     private static bool FieldConflicts(Field field, AppIntegrationField f, FieldConfig config) =>
         field.Type != f.Type || JsonSerializer.Serialize(field.Config.RefTarget) != JsonSerializer.Serialize(config.RefTarget);
 
-    private static bool EventConflicts(ModuleEvent existing, EventInput input, long sourceModuleId) =>
-        Serialize(WithoutPolicies(existing.Definition)) != Serialize(WithoutPolicies(input.Definition)) || existing.SourceModuleId != sourceModuleId;
+    /// <summary>
+    /// 定義不同就是衝突；例外是來源狀態（D-52，審查 R9）：現有事件的 fromStates 是宣告（已正規化）的子集合、其餘相同，
+    /// 表示當初夥伴沒有那些狀態而略過，不算客戶改過（調和會帶回）。
+    /// </summary>
+    private static bool EventConflicts(ModuleEvent existing, EventInput input, long sourceModuleId)
+    {
+        if (existing.SourceModuleId != sourceModuleId) return true;
+        var have = existing.Definition;
+        if (have.Trigger.FromStates is { } narrowed && input.Definition.Trigger.FromStates is { } declared && narrowed.All(declared.Contains))
+            have = have with { Trigger = have.Trigger with { FromStates = declared } };
+        return Serialize(WithoutPolicies(have)) != Serialize(WithoutPolicies(input.Definition));
+    }
 
     private static bool CheckConflicts(ModuleCheck existing, CheckInput input) =>
         Serialize(existing.Definition with { Severity = null }) != Serialize(input.Definition with { Severity = null });
@@ -771,7 +787,8 @@ public class IntegrationReconciler(
             world.FieldTypes[name] = f.Type;
         }
         foreach (var e in decl.Events.Where(e => items.Events.Contains(e.Code)))
-            if (await events.GetByKeyAsync(e.Code, ct) is { } existing && AppEffectsCodec.ToInput(e, world.Lookups([])).Input is { } input
+            if (await events.GetByKeyAsync(e.Code, ct) is { } existing && AppEffectsCodec.ToInput(e, world.Lookups([])).Input is { } declared
+                && (await FitFromStatesAsync(declared, e.Code, ct)).Input is { } input   // 和安裝、調和同一套正規化（D-52，審查 R9）
                 && world.ModuleIds.TryGetValue(e.Source, out var sourceId) && EventConflicts(existing, input, sourceId))
                 return Why(MessageText.IntegrationEventConflict, e.Code);
         foreach (var c in decl.Checks.Where(c => items.Checks.Contains(c.Code)))
