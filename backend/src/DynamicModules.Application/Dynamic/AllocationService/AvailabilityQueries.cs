@@ -19,7 +19,7 @@ public record GetAvailableRequest(string AllocationModuleKey, IReadOnlyList<long
 public record GetAvailabilityHintsRequest(string LineModuleKey) : IRequest<ServiceResult>;
 
 public sealed record AvailabilityDim(long Id, string Title);
-public sealed record AvailabilityRowResponse(IReadOnlyList<AvailabilityDim?> Dims, decimal OnHand, decimal Allocated, decimal Available, string? Unit);
+public sealed record AvailabilityRowResponse(IReadOnlyList<AvailabilityDim?> Dims, decimal OnHand, decimal Excluded, decimal Allocated, decimal Available, string? Unit);
 public sealed record AvailabilityResponse(string AllocationModuleKey, I18nText Name, IReadOnlyList<I18nText> DimLabels, IReadOnlyList<AvailabilityRowResponse> Rows);
 public sealed record AvailableResponse(decimal? Available, decimal? OnHand, decimal? Allocated, string? Unit);
 public sealed record AvailabilityHintDim(string Side, string FieldKey);
@@ -56,7 +56,7 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
             foreach (var k in r.Keys)
                 dims.Add(k is null ? null : new AvailabilityDim(long.Parse(k, CultureInfo.InvariantCulture), (await TitleAsync(setup!, long.Parse(k, CultureInfo.InvariantCulture), titles, ct)).Title));
             var unit = dims[0] is { } first ? (await TitleAsync(setup!, first.Id, titles, ct)).Unit : null;
-            result.Add(new AvailabilityRowResponse(dims, r.OnHand, r.Allocated, r.Available, unit));
+            result.Add(new AvailabilityRowResponse(dims, r.OnHand, r.Excluded, r.Allocated, r.Available, unit));
         }
         result = result.OrderBy(r => r.Dims[0]?.Title, StringComparer.Ordinal).ThenBy(r => r.Dims.Count > 1 ? r.Dims[1]?.Title ?? "" : "", StringComparer.Ordinal).ToList();
         return ServiceResult.Success(new AvailabilityResponse(setup!.Allocation.Key, setup.Allocation.NameI18n, setup.BalanceDims.Select(f => f.LabelI18n).ToList(), result));

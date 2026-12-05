@@ -17,14 +17,15 @@ public sealed record AvailabilityLevel(int Depth, decimal OnHand, decimal Alloca
     public decimal Available => OnHand - Allocated;
 }
 
-/// <summary>可用量報表的一列：Keys 依餘額維度順序（RefKey，null＝空白）。</summary>
-public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand, decimal Allocated)
+/// <summary>可用量報表的一列：Keys 依餘額維度順序（RefKey，null＝空白）；Excluded 是被排除條件拿掉、不算進 OnHand 的現量。</summary>
+public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand, decimal Excluded, decimal Allocated)
 {
     public decimal Available => OnHand - Allocated;
 }
 
 /// <summary>
 /// 可用量（s2g4 C-06，設計 §15.3 D-42）：可用＝餘額（排除啟用中的排除條件）－已佔用。
+/// 排除條件只扣現量、不扣佔用：落在不計入位置的佔用仍是承諾，照算（之後才改成不計入時，報表看得到超額佔用，T-G30）。
 /// 指定前 n 個維度時，每一層（只看前 1 個、前 2 個…前 n 個）都要有足夠的可用量，取最小值：只佔上層總量的佔用（深層維度空白）壓在上層。
 /// 全部走索引的 ScaledValue 加總；索引不完整丟 <see cref="AllocationIndexIncompleteException"/>（fail closed）。
 /// </summary>
@@ -62,9 +63,9 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         {
             var prefix = dims.Take(depth).ToList();
             var onHand = Sum(await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id,
-                s.BalanceDims.Take(depth).Select(f => f.Id).ToList(), prefix, exclude.Balance), ct), s.BalanceQty);
+                s.BalanceDims.Take(depth).Select(f => f.Id).ToList(), prefix, exclude), ct), s.BalanceQty);
             var allocated = Sum(await records.SumBalanceAsync(new BalanceSumQuery(s.Allocation.Id, s.AllocQty.Id,
-                s.AllocDims.Take(depth).Select(f => f.Id).ToList(), prefix, exclude.Allocation), ct), s.AllocQty);
+                s.AllocDims.Take(depth).Select(f => f.Id).ToList(), prefix, []), ct), s.AllocQty);
             levels.Add(new AvailabilityLevel(depth, onHand, allocated));
         }
         return levels;
@@ -82,27 +83,25 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
     {
         var exclude = await ExclusionsAsync(s, ct);
         var prefix = firstDim is null ? new List<string?>() : [firstDim];
-        var onHand = await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, exclude.Balance), ct);
-        var allocated = await records.SumBalanceAsync(new BalanceSumQuery(s.Allocation.Id, s.AllocQty.Id, s.AllocDims.Select(f => f.Id).ToList(), prefix, exclude.Allocation), ct);
-        if (onHand.Concat(allocated).Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
-        var rows = new Dictionary<string, (IReadOnlyList<string?> Keys, decimal OnHand, decimal Allocated)>();
+        var onHand = await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, exclude), ct);
+        var all = exclude.Count == 0 ? onHand
+            : await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, []), ct);
+        var allocated = await records.SumBalanceAsync(new BalanceSumQuery(s.Allocation.Id, s.AllocQty.Id, s.AllocDims.Select(f => f.Id).ToList(), prefix, []), ct);
+        if (onHand.Concat(all).Concat(allocated).Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+        var rows = new Dictionary<string, (IReadOnlyList<string?> Keys, decimal OnHand, decimal All, decimal Allocated)>();
         string Key(IReadOnlyList<string?> k) => string.Join("\u001f", k.Select(x => x ?? ""));
-        foreach (var r in onHand)
-            rows[Key(r.Keys)] = (r.Keys, Scaled(r.ScaledSum, s.BalanceQty), 0);
-        foreach (var r in allocated)
-        {
-            var existing = rows.GetValueOrDefault(Key(r.Keys), (r.Keys, 0m, 0m));
-            rows[Key(r.Keys)] = (existing.Keys, existing.Item2, existing.Item3 + Scaled(r.ScaledSum, s.AllocQty));
-        }
-        return rows.Values.Where(r => r.Keys[0] is not null && (r.OnHand != 0 || r.Allocated != 0))
-            .Select(r => new AvailabilityRow(r.Keys, r.OnHand, r.Allocated)).ToList();
+        (IReadOnlyList<string?>, decimal, decimal, decimal) Row(IReadOnlyList<string?> keys) => rows.GetValueOrDefault(Key(keys), (keys, 0m, 0m, 0m));
+        foreach (var r in onHand) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, Scaled(r.ScaledSum, s.BalanceQty), e.Item3, e.Item4); }
+        foreach (var r in all) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, Scaled(r.ScaledSum, s.BalanceQty), e.Item4); }
+        foreach (var r in allocated) { var e = Row(r.Keys); rows[Key(r.Keys)] = (e.Item1, e.Item2, e.Item3, e.Item4 + Scaled(r.ScaledSum, s.AllocQty)); }
+        return rows.Values.Where(r => r.Keys[0] is not null && (r.All != 0 || r.Allocated != 0))
+            .Select(r => new AvailabilityRow(r.Keys, r.OnHand, r.All - r.OnHand, r.Allocated)).ToList();
     }
 
-    /// <summary>啟用中的排除條件 → 餘額與佔用各自的排除值（維度指向的記錄裡欄位等於比較值的那些）。</summary>
-    public async Task<(List<BalanceExclusion> Balance, List<BalanceExclusion> Allocation)> ExclusionsAsync(AllocationSetup s, CancellationToken ct)
+    /// <summary>啟用中的排除條件 → 餘額的排除值（維度指向的記錄裡欄位等於比較值的那些）。</summary>
+    public async Task<List<BalanceExclusion>> ExclusionsAsync(AllocationSetup s, CancellationToken ct)
     {
         var balance = new List<BalanceExclusion>();
-        var allocation = new List<BalanceExclusion>();
         foreach (var x in s.BalanceDef.Exclude.Where(x => x.Active))
         {
             var dim = s.BalanceDims.ToList().FindIndex(f => f.Id == x.ViaFieldId);
@@ -113,9 +112,8 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
                 .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault($"f_{x.FieldId}") is { } v && v.GetRawText() == eq)
                 .Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList();
             balance.Add(new BalanceExclusion(s.BalanceDims[dim].Id, keys));
-            allocation.Add(new BalanceExclusion(s.AllocDims[dim].Id, keys));
         }
-        return (balance, allocation);
+        return balance;
     }
 
     private static decimal Sum(List<BalanceSumRow> rows, Field qty)

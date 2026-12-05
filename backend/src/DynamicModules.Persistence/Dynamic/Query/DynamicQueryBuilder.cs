@@ -154,10 +154,17 @@ public static class DynamicQueryBuilder
         }
         for (var x = 0; x < q.Exclude.Count; x++)
         {
+            if (q.Exclude[x].RefKeys.Count == 0) continue;
+            // 排除的維度不在這次分組裡（例：只看第一層時排除第二層的位置）也要排除：另外 JOIN 一次
             var dim = q.DimFieldIds.ToList().IndexOf(q.Exclude[x].DimFieldId);
-            if (dim < 0 || q.Exclude[x].RefKeys.Count == 0) continue;
+            var alias = dim >= 0 ? $"d{dim}" : $"e{x}";
+            if (dim < 0)
+            {
+                p.Add($"e{x}", q.Exclude[x].DimFieldId);
+                joins.Append($" LEFT JOIN \"Dynamic_RecordIndex\" e{x} ON e{x}.\"RecordId\" = r.\"Id\" AND e{x}.\"FieldId\" = @e{x} AND e{x}.\"Seq\" = 0");
+            }
             var list = string.Join(", ", q.Exclude[x].RefKeys.Select((v, i) => { p.Add($"x{x}_{i}", v); return $"@x{x}_{i}"; }));
-            where.Append($" AND (d{dim}.\"RefKey\" IS NULL OR d{dim}.\"RefKey\" NOT IN ({list}))");
+            where.Append($" AND ({alias}.\"RefKey\" IS NULL OR {alias}.\"RefKey\" NOT IN ({list}))");
         }
         var keys = string.Join(", ", q.DimFieldIds.Select((_, k) => $"d{k}.\"RefKey\""));
         var select = string.Join(", ", q.DimFieldIds.Select((_, k) => $"d{k}.\"RefKey\" AS \"K{k}\""));
