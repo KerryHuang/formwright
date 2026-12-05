@@ -11,8 +11,6 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// </summary>
 public static class EventPackageKeys
 {
-    public const string LockedMessage = "逐列條件、$row、via、ofRecord、補連動、變更調和、佔用與釋放的鍵、數量公式與換算率、手動動作與排程的觸發（排程時間除外）這類設定由積木包定義，不能在設計器修改";
-
     /// <summary>回（保留新鍵後的定義, 是否改到新鍵）。</summary>
     public static (EventDefinition Definition, bool Locked) Keep(EventDefinition stored, EventDefinition input)
     {
@@ -54,6 +52,11 @@ public static class EventPackageKeys
                 if (fx.Set?.Any(s => s.To == special.To) != true) locked = true;   // 拿掉 $row 的對應也算改
             return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord, KeyFieldId = keyField, KeyFrom = keyFrom, Amount = amount, AltRatio = altRatio };
         }).ToList();
+        // 佔用與釋放效果以代碼集合比對（複審 R6）：改代碼、刪掉、或另加新代碼的佔用／釋放效果都算改，不能靠換代碼繞過上面的結構鎖
+        var storedAllocation = stored.Effects.Where(x => x.IsAllocationKind).Select(x => x.Code).ToHashSet();
+        if (storedAllocation.Count > 0
+            && !storedAllocation.SetEquals(input.Effects.Where(x => x.IsAllocationKind || storedAllocation.Contains(x.Code)).Select(x => x.Code)))
+            locked = true;
         // 補連動（s2e §4.14）同樣由積木包定義：沒帶就保留，帶了而且不同算改
         var catchUp = input.CatchUp;
         if (catchUp is null) catchUp = stored.CatchUp;

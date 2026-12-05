@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -246,7 +245,7 @@ public class EventAmendDeclarationTests : AmendTestKit
         res = await Admin.PutAsJsonAsync($"{Base}/events/{A.Event}", ev);
         var body = await res.Content.ReadAsStringAsync();
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain(EventPackageKeys.LockedMessage);
+        body.Should().Contain("由積木包定義，不能在設計器修改");
     }
 
 }

@@ -50,7 +50,7 @@ public class UpdateEventHandler(
         if (!request.FromPackage)
         {
             var (kept, locked) = EventPackageKeys.Keep(e.Definition, input.Definition);
-            if (locked) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["definition"] = [EventPackageKeys.LockedMessage] });
+            if (locked) return ServiceResult.Invalid("definition", MessageRef.Of(MessageText.EventPackageKeysLocked));
             input = input with { Definition = kept };
         }
         var (invalid, warnings) = await validator.ValidateCoreAsync(input, ct, e.NameI18n);

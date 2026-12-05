@@ -244,5 +244,11 @@
     "en-US": "This field is used by the schedule order or amendment release settings of automation \"{0}\"; it cannot be deactivated. Change that automation first",
     "th": "ฟิลด์นี้ถูกใช้ในการเรียงลำดับตามกำหนดเวลาหรือการตั้งค่าการปล่อยเมื่อแก้ไขของการทำงานอัตโนมัติ \"{0}\" จึงปิดใช้งานไม่ได้ โปรดแก้ไขการทำงานอัตโนมัตินั้นก่อน",
     "vi": "Trường này đang được dùng trong thứ tự lịch chạy hoặc cài đặt giải phóng khi điều chỉnh của tác vụ tự động \"{0}\", không thể ngừng dùng. Hãy sửa tác vụ tự động đó trước"
+  },
+  "EventPackageKeysLocked": {
+    "zh-TW": "逐列條件、$row、via、ofRecord、補連動、變更調和、佔用與釋放效果與它們的鍵、數量公式與換算率、手動動作與排程的觸發（排程時間除外）這類設定由積木包定義，不能在設計器修改",
+    "en-US": "Settings such as per-line conditions, $row, via, ofRecord, catch-up, amendment handling, allocation and release effects and their keys, quantity formulas and conversion ratios, and manual or scheduled triggers (except the schedule time) are defined by the app package and cannot be changed in the designer",
+    "th": "การตั้งค่าอย่างเงื่อนไขรายบรรทัด $row, via, ofRecord, การทำย้อนหลัง, การจัดการเมื่อแก้ไข, ผลการจองและการปล่อยพร้อมคีย์, สูตรจำนวนและอัตราแปลง และทริกเกอร์แบบกดเองหรือตามกำหนดเวลา (ยกเว้นเวลาที่กำหนด) ถูกกำหนดโดยแพ็กเกจแอป จึงแก้ไขในตัวออกแบบไม่ได้",
+    "vi": "Các thiết lập như điều kiện theo dòng, $row, via, ofRecord, bổ sung liên kết, xử lý điều chỉnh, hiệu ứng giữ chỗ và giải phóng cùng khóa của chúng, công thức số lượng và tỷ lệ quy đổi, trình kích hoạt thủ công hoặc theo lịch (trừ giờ chạy) do gói ứng dụng định nghĩa và không thể sửa trong trình thiết kế"
   }
 }

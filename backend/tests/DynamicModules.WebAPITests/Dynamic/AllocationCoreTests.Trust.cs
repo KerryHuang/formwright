@@ -66,4 +66,36 @@ public sealed partial class AllocationCoreTests
         (await _admin.PutAsJsonAsync($"{Base}/events/tal-claim", changedKey)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await EventAsync("tal-claim"))["definition"]!["effects"]![0]!["amount"]!["expr"]!.GetValue<string>().Should().Be(expr);
     }
+
+    /// <summary>複審 R6：受保護的 claim／release 效果不能靠改效果代碼換成新效果，也不能刪掉。</summary>
+    [Fact]
+    public async Task R6_DesignerSave_AllocationEffectRenamedOrRemoved_Rejected()
+    {
+        await SetupAsync();
+        var stored = await EventAsync("tal-claim");
+        var expr = stored["definition"]!["effects"]![0]!["amount"]!["expr"]!.GetValue<string>();
+
+        var renamedAndChanged = (JsonObject)stored.DeepClone();
+        renamedAndChanged["definition"]!["effects"]![0]!["code"] = "claim-two";
+        renamedAndChanged["definition"]!["effects"]![0]!["amount"]!["expr"] = $"({expr}) * 2";
+        var res = await _admin.PutAsJsonAsync($"{Base}/events/tal-claim", renamedAndChanged);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, "改代碼不能繞過數量公式的鎖：" + await Body(res));
+
+        var renamed = (JsonObject)stored.DeepClone();
+        renamed["definition"]!["effects"]![0]!["code"] = "claim-two";
+        (await _admin.PutAsJsonAsync($"{Base}/events/tal-claim", renamed)).StatusCode.Should().Be(HttpStatusCode.BadRequest, "效果代碼是冪等鍵，換掉等於刪舊效果");
+
+        var replaced = (JsonObject)stored.DeepClone();
+        var release = replaced["definition"]!["effects"]![0]!.DeepClone().AsObject();
+        release["code"] = "let-go";
+        release["kind"] = "release";
+        release.Remove("onShort");
+        replaced["definition"]!["effects"] = new JsonArray(release);
+        (await _admin.PutAsJsonAsync($"{Base}/events/tal-claim", replaced)).StatusCode.Should().Be(HttpStatusCode.BadRequest, "刪掉受保護的佔用效果");
+
+        var after = (await EventAsync("tal-claim"))["definition"]!["effects"]!.AsArray();
+        after.Should().ContainSingle();
+        after[0]!["code"]!.GetValue<string>().Should().Be("claim");
+        after[0]!["amount"]!["expr"]!.GetValue<string>().Should().Be(expr);
+    }
 }
