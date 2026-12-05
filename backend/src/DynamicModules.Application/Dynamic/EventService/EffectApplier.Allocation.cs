@@ -163,10 +163,12 @@ public partial class EffectApplier
                 if (resnap) wantDims = null;
                 // 釋放列的其他欄位：目前的列，列刪除或快照變了時用變更前的值
                 var baseLine = resnap ? before : current ?? before;
+                // 用變更前的列值時，表頭（header 對應、via、表頭公式）也要用變更前的表頭，快照才一致（二次複審 F1）
+                var baseRun = baseLine is not null && ReferenceEquals(baseLine, before) ? run with { Source = amendment.Before.Header } : run;
                 Dictionary<string, JsonElement?> baseValues = [];
                 if (baseLine is not null)
                 {
-                    var (values, error) = await BuildValuesAsync(run, fx, setup.Allocation, lineModule, baseLine, ct, lineModule is null ? 0 : key);
+                    var (values, error) = await BuildValuesAsync(baseRun, fx, setup.Allocation, lineModule, baseLine, ct, lineModule is null ? 0 : key);
                     if (error is null) baseValues = values;
                 }
                 var allocFields = setup.Allocation.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
