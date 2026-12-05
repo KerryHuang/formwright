@@ -20,6 +20,44 @@ public static partial class AppPackageValidator
             var list = p.Integrations[i]?.Conversions ?? [];
             for (var j = 0; j < list.Count; j++) HeaderSame(p, list[j], $"integrations[{i}].conversions[{j}]", errors);
         }
+        if (p.FormatVersion < ReturnFormatVersion) return;
+        foreach (var g in p.Integrations.Where(g => g is not null))
+            foreach (var f in g.Fields.Where(f => f is not null && f.Config.ValueKind == JsonValueKind.Object))
+                if (ConfigObject(f.Config, "derivedFrom") is { } from) DerivedFromRefs(p, $"integrations[{g.Code}].fields[{f.Module}.{f.Code}]", f, from, errors);
+    }
+
+    /// <summary>
+    /// derivedFrom 的引用（s2g2 審查 M3）：trace 是同模組、啟用中、可手選（linePick）的明細追溯，且指向本積木包的模組；
+    /// field 是該追溯列模組的參照欄位，參照目標和本欄位相同。不合法整份拒絕（否則安裝後推不出上游明細，履約回寫靜默少算）。
+    /// </summary>
+    private static void DerivedFromRefs(AppPackageData p, string at, AppIntegrationField f, JsonElement from, List<string> errors)
+    {
+        var trace = PackageField(p, ConfigString(from, "trace"));
+        if (trace is not { } t || SplitQualified(ConfigString(from, "trace"))?.Module != f.Module || t.Active == false
+            || t.Type != FieldType.Reference || RelationOf(t.Config) != ReferenceRelation.LineTrace || ConfigObject(t.Config, "linePick") is null)
+        {
+            errors.Add($"{at}.config.derivedFrom.trace: 要是 {f.Module} 啟用中、可手選（linePick）的明細追溯欄位");
+            return;
+        }
+        var traceTarget = ConfigObject(t.Config, "refTarget") is { } tt && (ConfigString(tt, "app") is null || ConfigString(tt, "app") == p.Manifest.Id)
+            ? ConfigString(tt, "key") : null;
+        if (traceTarget is null) { errors.Add($"{at}.config.derivedFrom.trace: 追溯要指向本積木包的模組"); return; }
+        var own = ConfigObject(f.Config, "refTarget");
+        var field = PackageField(p, ConfigString(from, "field"));
+        if (field is not { } d || SplitQualified(ConfigString(from, "field"))?.Module != traceTarget || d.Active == false || d.Type != FieldType.Reference
+            || own is null || ConfigObject(d.Config, "refTarget") is not { } dt
+            || ConfigString(dt, "app") != ConfigString(own.Value, "app") || ConfigString(dt, "key") != ConfigString(own.Value, "key"))
+            errors.Add($"{at}.config.derivedFrom.field: 要是追溯列模組 {traceTarget} 的參照欄位，且參照目標和本欄位相同");
+    }
+
+    /// <summary>本積木包的欄位（模組欄位或整合欄位），以限定名 &lt;模組&gt;.&lt;欄位&gt; 查。</summary>
+    private static (FieldType Type, JsonElement Config, bool? Active)? PackageField(AppPackageData p, string? qualified)
+    {
+        if (SplitQualified(qualified) is not { } q) return null;
+        var field = p.Modules.Where(m => m?.Code == q.Module).SelectMany(m => m.Blocks ?? []).SelectMany(b => b?.Fields ?? []).FirstOrDefault(x => x?.Code == q.Field);
+        if (field is not null) return (field.Type, field.Config, field.Active);
+        var integrated = p.Integrations.Where(g => g is not null).SelectMany(g => g.Fields).FirstOrDefault(x => x is not null && x.Module == q.Module && x.Code == q.Field);
+        return integrated is null ? null : (integrated.Type, integrated.Config, null);
     }
 
     /// <summary>表頭一致欄位（C-18）：格式 20；每一項是表頭複製（header.copy）的目的欄位、不重複。</summary>
@@ -37,19 +75,35 @@ public static partial class AppPackageValidator
         if (pick.ValueKind != JsonValueKind.Object) { errors.Add($"{at}: config.linePick 必須是物件"); return; }
         foreach (var inner in pick.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name)))
             errors.Add($"{at}: config.linePick 不認得 \"{inner.Name}\"");
-        if (ConfigObject(pick, "headerGuard") is { } guard
-            && (ConfigString(guard, "field") is not { } gf || !gf.Contains('.') || !guard.TryGetProperty("in", out var gin)
-                || gin.ValueKind != JsonValueKind.Array || gin.GetArrayLength() == 0))
+        var (guard, where) = LinePickParts($"{at}: config.linePick", pick, errors);
+        if (guard is { } g && (ConfigString(g, "field") is not { } gf || !gf.Contains('.')))
             errors.Add($"{at}: config.linePick.headerGuard 要有 field（限定欄位名）與至少一個 in");
-        if (ConfigObject(pick, "where") is { } where)
-        {
-            foreach (var inner in where.EnumerateObject().Where(x => !LinePickWhereKeys.Contains(x.Name)))
-                errors.Add($"{at}: config.linePick.where 不認得 \"{inner.Name}\"");
-            if (ConfigString(where, "field") is null || !where.TryGetProperty("in", out var win) || win.ValueKind != JsonValueKind.Array || win.GetArrayLength() == 0)
-                errors.Add($"{at}: config.linePick.where 要有 field 與至少一個 in");
-        }
+        if (where is { } w && ConfigString(w, "field") is null)
+            errors.Add($"{at}: config.linePick.where 要有 field 與至少一個 in");
         if (pick.TryGetProperty("pickerFields", out var pf) && (pf.ValueKind != JsonValueKind.Array || pf.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
             errors.Add($"{at}: config.linePick.pickerFields 要是追溯列模組的欄位代號陣列");
+    }
+
+    /// <summary>
+    /// linePick 的 headerGuard、where（s2g2 審查 M4）：鍵存在就必須是物件、不帶未知鍵、in 是非空的選項代號字串陣列；
+    /// 形狀不對整份拒絕，不默默略過（否則安裝後的挑選器少了表頭守衛或條件）。回傳形狀合法的物件供呼叫端再驗欄位。
+    /// </summary>
+    private static (JsonElement? Guard, JsonElement? Where) LinePickParts(string at, JsonElement pick, List<string> errors)
+    {
+        JsonElement? Part(string name, IReadOnlySet<string> keys)
+        {
+            if (!pick.TryGetProperty(name, out var v)) return null;
+            if (v.ValueKind != JsonValueKind.Object) { errors.Add($"{at}.{name}: 必須是物件"); return null; }
+            foreach (var inner in v.EnumerateObject().Where(x => !keys.Contains(x.Name)))
+                errors.Add($"{at}.{name}: 不認得 \"{inner.Name}\"");
+            foreach (var key in new[] { "field", "via" })
+                if (v.TryGetProperty(key, out var s) && s.ValueKind != JsonValueKind.String) errors.Add($"{at}.{name}.{key}: 必須是字串");
+            if (!v.TryGetProperty("in", out var values) || values.ValueKind != JsonValueKind.Array || values.GetArrayLength() == 0
+                || values.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(x.GetString())))
+                errors.Add($"{at}.{name}.in: 要是至少一個選項代號（字串）的陣列");
+            return v;
+        }
+        return (Part("headerGuard", LinePickGuardKeys), Part("where", LinePickWhereKeys));
     }
 
     /// <summary>

@@ -16,6 +16,7 @@ public static partial class AppPackageValidator
 
     private static readonly HashSet<string> LinePickKeys = new(StringComparer.Ordinal) { "headerGuard", "where", "pickerFields" };
     private static readonly HashSet<string> LinePickWhereKeys = new(StringComparer.Ordinal) { "via", "field", "in" };
+    private static readonly HashSet<string> LinePickGuardKeys = new(StringComparer.Ordinal) { "field", "in" };
 
     /// <summary>
     /// 整合欄位的 linePick／derive（s2e §4.3）：格式 15 起、只在 relation = lineTrace；derive 要有 linePick。
@@ -39,19 +40,11 @@ public static partial class AppPackageValidator
         {
             foreach (var inner in picked.EnumerateObject().Where(x => !LinePickKeys.Contains(x.Name)))
                 errors.Add($"{at}.config.linePick: 不認得 \"{inner.Name}\"");
-            if (ConfigObject(picked, "headerGuard") is { } guard)
-            {
-                if (!Partner(ConfigString(guard, "field"))) errors.Add($"{at}.config.linePick.headerGuard.field: 要寫夥伴符號 <積木包 id>/<模組>.<欄位>");
-                if (!guard.TryGetProperty("in", out var gin) || gin.ValueKind != JsonValueKind.Array || gin.GetArrayLength() == 0)
-                    errors.Add($"{at}.config.linePick.headerGuard.in: 至少列一個選項代號");
-            }
-            if (ConfigObject(picked, "where") is { } where)
-            {
-                foreach (var inner in where.EnumerateObject().Where(x => !LinePickWhereKeys.Contains(x.Name)))
-                    errors.Add($"{at}.config.linePick.where: 不認得 \"{inner.Name}\"");
-                if (ConfigString(where, "field") is null || !where.TryGetProperty("in", out var win) || win.ValueKind != JsonValueKind.Array || win.GetArrayLength() == 0)
-                    errors.Add($"{at}.config.linePick.where: 要有 field 與至少一個 in");
-            }
+            var (guard, where) = LinePickParts($"{at}.config.linePick", picked, errors);
+            if (guard is { } g && !Partner(ConfigString(g, "field")))
+                errors.Add($"{at}.config.linePick.headerGuard.field: 要寫夥伴符號 <積木包 id>/<模組>.<欄位>");
+            if (where is { } w && ConfigString(w, "field") is null)
+                errors.Add($"{at}.config.linePick.where: 要有 field 與至少一個 in");
             if (picked.TryGetProperty("pickerFields", out var pf) && (pf.ValueKind != JsonValueKind.Array || pf.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String)))
                 errors.Add($"{at}.config.linePick.pickerFields: 要是追溯列模組的欄位代號陣列");
         }

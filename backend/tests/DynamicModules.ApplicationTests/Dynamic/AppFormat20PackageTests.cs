@@ -65,9 +65,66 @@ public class AppFormat20PackageTests
         var field = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!["fields"]!.AsArray()
             .Single(f => (string?)f!["code"] == "orderLine")!;
         field["config"]!["derivedFrom"]!["trace"] = "shipment-line.sourceLine";
+        Errors(p).Should().Contain(e => e.Contains("derivedFrom.trace"));
+
+        p = Inventory();
+        field = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!["fields"]!.AsArray()
+            .Single(f => (string?)f!["code"] == "orderLine")!;
         field["config"]!["readOnly"] = false;
+        Errors(p).Should().Contain(e => e.Contains("只能設在唯讀"));
+    }
+
+    private static JsonNode OrderLineConfig(JsonNode p) =>
+        p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!["fields"]!.AsArray()
+            .Single(f => (string?)f!["code"] == "orderLine")!["config"]!;
+
+    private static JsonNode SalesReturnPick(JsonNode p) =>
+        p["modules"]!.AsArray().Single(m => (string?)m!["code"] == "sreturn-line")!["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "sourceLine")!["config"]!["linePick"]!;
+
+    [Theory]   // 審查 M3：trace 要是同模組可手選的明細追溯
+    [InlineData("sreturn-line.qty")]
+    [InlineData("sreturn-line.orderLine")]
+    [InlineData("sreturn-line.nope")]
+    public void DerivedFrom_TraceMustBeAPickableLineTrace(string trace)
+    {
+        var p = Inventory();
+        OrderLineConfig(p)["derivedFrom"]!["trace"] = trace;
+        Errors(p).Should().Contain(e => e.Contains("derivedFrom.trace") && e.Contains("可手選"));
+    }
+
+    [Theory]   // 審查 M3：field 要是追溯列模組指向同一目標的參照欄位
+    [InlineData("shipment-line.qty")]
+    [InlineData("shipment-line.item")]
+    [InlineData("sreturn-line.sourceLine")]
+    [InlineData("shipment-line.nope")]
+    public void DerivedFrom_FieldMustReferenceTheSameTargetOnTheTraceRow(string field)
+    {
+        var p = Inventory();
+        OrderLineConfig(p)["derivedFrom"]!["field"] = field;
+        Errors(p).Should().Contain(e => e.Contains("derivedFrom.field") && e.Contains("shipment-line"));
+    }
+
+    [Fact]   // 審查 M4：headerGuard、where 存在但形狀不對整份拒絕
+    public void LinePick_MalformedGuardOrWhere_Rejected()
+    {
+        var p = Inventory();
+        SalesReturnPick(p)["headerGuard"] = true;
+        Errors(p).Should().Contain(e => e.Contains("linePick.headerGuard: 必須是物件"));
+
+        p = Inventory();
+        SalesReturnPick(p)["where"] = "goods";
+        Errors(p).Should().Contain(e => e.Contains("linePick.where: 必須是物件"));
+
+        p = Inventory();
+        SalesReturnPick(p)["headerGuard"]!["status"] = "x";
+        SalesReturnPick(p)["where"]!["in"] = new JsonArray(1);
         var errors = Errors(p);
-        errors.Should().Contain(e => e.Contains("derivedFrom.trace"));
-        errors.Should().Contain(e => e.Contains("只能設在唯讀"));
+        errors.Should().Contain(e => e.Contains("linePick.headerGuard: 不認得 \"status\""));
+        errors.Should().Contain(e => e.Contains("linePick.where.in"));
+
+        p = Inventory();
+        SalesReturnPick(p)["headerGuard"]!["in"] = new JsonArray();
+        Errors(p).Should().Contain(e => e.Contains("linePick.headerGuard.in"));
     }
 }

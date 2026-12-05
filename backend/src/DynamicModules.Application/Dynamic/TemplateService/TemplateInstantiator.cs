@@ -602,7 +602,20 @@ public sealed class TemplateInstantiator(
         {
             long At(JsonNode? symbol) => Str(symbol) is { } s && Fields.TryGetValue(s, out var id) ? id : 0;
             var converted = new JsonObject();
-            if (pick["headerGuard"] is JsonObject guard) converted["headerGuard"] = RefGuard(guard);
+            // 鍵存在但形狀不對（不是物件、選項不是字串或解析不了）給 0，由建欄驗證回錯，不默默拿掉守衛或條件（s2g2 審查 M4）
+            if (pick.ContainsKey("headerGuard"))
+            {
+                if (pick["headerGuard"] is JsonObject guard)
+                {
+                    var g = RefGuard(guard);
+                    var codes = guard["in"] as JsonArray ?? [];
+                    if (g is JsonObject go && go["optionIds"] is JsonArray ids && ids.Count != codes.Count) ids.Add(0);
+                    converted["headerGuard"] = g;
+                }
+                else converted["headerGuard"] = new JsonObject { ["fieldId"] = 0, ["optionIds"] = new JsonArray(0) };
+            }
+            if (pick.ContainsKey("where") && pick["where"] is not JsonObject)
+                converted["where"] = new JsonObject { ["viaFieldId"] = null, ["fieldId"] = 0, ["optionIds"] = new JsonArray(0) };
             if (pick["where"] is JsonObject where)
             {
                 var field = Str(where["field"]);
