@@ -110,6 +110,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.EventService.Amend.AmendNotifier>();
         services.AddScoped<Dynamic.EventService.Amend.AmendReconciler>();
         services.AddScoped<Dynamic.EventService.CatchUp.CatchUpPlanner>();
+        services.AddScoped<Dynamic.EventService.Manual.RecordActionPlanner>();
         services.AddScoped<Dynamic.AmendService.AmendRequestContext>();
         services.AddScoped<Dynamic.AmendService.AmendmentScope>();
         services.AddScoped<Dynamic.AmendService.AmendmentHistoryScope>();
@@ -219,6 +220,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.NotificationService.NotificationUpkeepProbe>();
         // 背景排程的工作（JobRunner 依代碼排序依序跑）
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.NotificationService.NotificationUpkeepJob>();
+        services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.EventService.Manual.EventScheduleJob>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.OpsService.OpsUpkeepJob>();
         services.TryAddSingleton<Dynamic.OpsService.OpsUpkeepOptions>();
         // 維運事件與健康檢查（維運設計 §17.2.2–§17.2.4）：收件匣、狀態板、待補寫佇列都只在本實例記憶體

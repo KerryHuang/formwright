@@ -38,7 +38,19 @@ public record EventDefinition(EventTrigger Trigger, JsonElement? When, List<Even
 /// </summary>
 public record EventAmend(List<long> UpdateWhenStates, List<long> SetFieldIds,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EventAmendCancel? CancelWhenZero = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? NotifyGroupIds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? NotifyGroupIds = null)
+{
+    /// <summary>佔用效果的變更調和（s2g4 C-12）：再確認時把每個鍵的佔用調到新的目標量。</summary>
+    public const string ResyncMode = "resync";
+    /// <summary>只有釋放效果的事件：事實不需調和（s2g4 C-12）。</summary>
+    public const string IgnoreMode = "ignore";
+
+    /// <summary>null 是 s2f 的逐列新增調和（updateWhen／set／cancelWhenZero）；resync、ignore 時那些鍵都是空的。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Mode { get; init; }
+
+    /// <summary>resync 釋放時寫入佔用帳的 set 覆寫（例：類型＝釋放）；其餘欄位沿用佔用效果的 set。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<EventSet>? ReleaseSet { get; init; }
+}
 
 /// <summary>FieldId：來源明細的數量欄位；ToState：目標的取消類狀態（選項 Id）。</summary>
 public record EventAmendCancel(long FieldId, long ToState);
@@ -46,8 +58,23 @@ public record EventAmendCancel(long FieldId, long ToState);
 /// <summary>States：可補的來源狀態（選項 Id）；null 時 transition 觸發預設為 [ToState]，其他觸發不限狀態。</summary>
 public record EventCatchUp([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<long>? States = null);
 
-/// <summary>On：create、update、transition。FromStates 空代表任一狀態；Watch 空代表任一欄位。</summary>
-public record EventTrigger(string On, List<long>? FromStates, long? ToState, List<long>? Watch);
+/// <summary>
+/// On：create、update、transition、action（s2g4 C-09：記錄頁按鈕）、schedule（s2g4 C-10：每天排程）。
+/// FromStates 空代表任一狀態（action、schedule 是記錄目前要在的狀態）；Watch 空代表任一欄位。
+/// </summary>
+public record EventTrigger(string On, List<long>? FromStates, long? ToState, List<long>? Watch)
+{
+    public const string ActionOn = "action", ScheduleOn = "schedule";
+
+    /// <summary>排程：營運時區每天的時間（HH:mm），之後第一次檢查時執行；業務政策，設計器可改。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? At { get; init; }
+
+    /// <summary>排程：依這些來源欄位遞增處理，同值再依進入目前狀態的時間、再依記錄 Id。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<long>? OrderBy { get; init; }
+
+    /// <summary>不由寫入觸發（手動動作、排程）。</summary>
+    [JsonIgnore] public bool IsManual => On is ActionOn or ScheduleOn;
+}
 
 /// <summary>
 /// Kind：create、update、reverse、custom、claim、release（s2g4）。Each：來源的明細模組代號；Via：來源上指向目標的參照欄位（update）；

@@ -673,7 +673,7 @@ public class IntegrationReconciler(
     /// </summary>
     private async Task<(EventInput? Input, string? Unbound)> FitFromStatesAsync(EventInput input, string code, CancellationToken ct)
     {
-        if (input.Definition.Trigger is not { On: "transition", FromStates: { Count: > 0 } froms } tr
+        if (input.Definition.Trigger is not { On: "transition" or EventTrigger.ActionOn or EventTrigger.ScheduleOn, FromStates: { Count: > 0 } froms } tr
             || (await modules.GetByKeyAsync(input.SourceModuleKey, true, ct))?.Workflow is not { } flow) return (input, null);
         var kept = froms.Where(s => flow.States.Any(x => x.OptionId == s)).ToList();
         if (kept.Count == froms.Count) return (input, null);
@@ -695,15 +695,22 @@ public class IntegrationReconciler(
         Serialize(existing.Definition with { Severity = null }) != Serialize(input.Definition with { Severity = null });
 
     /// <summary>
-    /// 客戶的業務政策（s2g4，鐵則 2；同超轉容許 D-08）：佔用效果的 onShort、檢查的等級在設計器可改，比對宣告時不算定義衝突，
+    /// 客戶的業務政策（s2g4，鐵則 2；同超轉容許 D-08）：佔用效果的 onShort、檢查的等級、排程觸發的時間在設計器可改，比對宣告時不算定義衝突，
     /// 照宣告覆寫時保留現值。
     /// </summary>
-    private static EventDefinition WithoutPolicies(EventDefinition d) => d with { Effects = d.Effects.Select(fx => fx with { OnShort = null }).ToList() };
+    private static EventDefinition WithoutPolicies(EventDefinition d) => d with
+    {
+        Trigger = d.Trigger with { At = null },
+        Effects = d.Effects.Select(fx => fx with { OnShort = null }).ToList()
+    };
 
     internal static EventInput KeepPolicies(EventInput input, ModuleEvent existing) => input with
     {
         Definition = input.Definition with
         {
+            // 排程時間（s2g4 C-10）也是客戶的政策
+            Trigger = existing.Definition.Trigger.At is { } at && input.Definition.Trigger.On == existing.Definition.Trigger.On
+                ? input.Definition.Trigger with { At = at } : input.Definition.Trigger,
             Effects = input.Definition.Effects.Select(fx => existing.Definition.Effects.FirstOrDefault(x => x.Code == fx.Code && x.Kind == fx.Kind) is { } old
                 ? fx with { OnShort = old.OnShort } : fx).ToList()
         }

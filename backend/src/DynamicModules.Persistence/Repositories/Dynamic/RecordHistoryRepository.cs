@@ -19,4 +19,18 @@ public class RecordHistoryRepository(DynamicDbContext db) : IRecordHistoryReposi
             .Skip((page - 1) * size).Take(size).ToListAsync(ct);
         return (items, total);
     }
+
+    public async Task<Dictionary<long, DateTime>> LastChangedAsync(IReadOnlyCollection<long> recordIds, long fieldId, CancellationToken ct)
+    {
+        var result = new Dictionary<long, DateTime>();
+        // 分批：IN 清單不無限長
+        foreach (var chunk in recordIds.Distinct().Chunk(500))
+        {
+            var rows = await db.Set<RecordHistory>().AsNoTracking()
+                .Where(h => chunk.Contains(h.RecordId) && h.FieldId == fieldId)
+                .GroupBy(h => h.RecordId).Select(g => new { g.Key, Last = g.Max(h => h.ChangedTime) }).ToListAsync(ct);
+            foreach (var r in rows) result[r.Key] = r.Last;
+        }
+        return result;
+    }
 }

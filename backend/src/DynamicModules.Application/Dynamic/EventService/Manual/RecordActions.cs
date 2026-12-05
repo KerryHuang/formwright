@@ -1,0 +1,70 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+using MediatR;
+
+namespace DynamicModules.Application.Dynamic.EventService.Manual;
+
+/// <summary>記錄回應的手動動作（s2g4 C-09）：記錄頁的按鈕。</summary>
+public sealed record RecordActionOption(string Event, I18nText Name);
+
+/// <summary>
+/// 手動動作（s2g4 C-09，設計 §11、D-26）：來源模組上啟用中、觸發是 action 的自動動作。權限＝對這筆記錄有修改權
+/// （模組 Edit 且在資料範圍內，讀不到權限輸入當沒有）；記錄目前的狀態要在 from 裡（省略＝任一不是取消類的狀態）。
+/// </summary>
+public class RecordActionPlanner(IEventRepository events, IDynamicAccessGuard guard)
+{
+    /// <summary>來源模組上的手動動作；夥伴是範本的整合登記的不算（同 EventStage）。</summary>
+    public async Task<List<ModuleEvent>> ForModuleAsync(long moduleId, CancellationToken ct) =>
+        (await events.ListActiveBySourceAsync(moduleId, ct)).Where(e => e.Definition.Trigger.On == EventTrigger.ActionOn)
+            .OrderBy(e => e.Key, StringComparer.Ordinal).ToList();
+
+    public async Task<bool> AuthorizedAsync(Record record, Module module, CancellationToken ct) =>
+        (await guard.AuthorizeAsync(module, PermissionAction.Edit, ct)).Permissions is { } perms && perms.InScope(record.OwnerUserId);
+
+    public static bool StateAllows(ModuleEvent ev, Record record, Module module)
+    {
+        if (module.Workflow is not { } wf) return true;
+        var state = wf.StateOf(RecordValueProcessor.Parse(record.ValuesJson)) ?? wf.InitialOptionId;
+        return ev.Definition.Trigger.FromStates is { Count: > 0 } from ? from.Contains(state) : !wf.IsCancelledState(state);
+    }
+
+    /// <summary>記錄回應用：呼叫者有權執行、記錄狀態也允許的手動動作。</summary>
+    public async Task<List<RecordActionOption>> AvailableAsync(Record record, Module module, CancellationToken ct)
+    {
+        var list = await ForModuleAsync(module.Id, ct);
+        if (list.Count == 0 || !module.IsWritable() || !await AuthorizedAsync(record, module, ct)) return [];
+        return list.Where(e => StateAllows(e, record, module)).Select(e => new RecordActionOption(e.Key, e.NameI18n)).ToList();
+    }
+}
+
+/// <summary>執行一筆記錄的手動動作。寫入請求：守衛、事件連鎖、履約、檢查照常跑；警告要確認時同樣回 409。</summary>
+public record RunRecordActionRequest(long Id, string Event) : IRequest<ServiceResult>, IRecordWriteRequest;
+
+public record RecordActionResult(string Event);
+
+public class RunRecordActionHandler(
+    RecordActionPlanner planner, EffectApplier applier, IRecordRepository records, IModuleRepository modules, IUnitOfWork uow)
+    : IRequestHandler<RunRecordActionRequest, ServiceResult>
+{
+    public static readonly MessageRef NotFound = MessageRef.Of(MessageText.EventActionNotFound);
+
+    public async Task<ServiceResult> Handle(RunRecordActionRequest request, CancellationToken ct)
+    {
+        if (await RecordReadGate.LoadAsync(request.Id, records, modules, ct) is not { } loaded) return RecordReadGate.NotFound();
+        var (record, module) = loaded;
+        if ((await planner.ForModuleAsync(module.Id, ct)).FirstOrDefault(e => e.Key == request.Event) is not { } ev || !module.IsWritable())
+            return ServiceResult.NotFound(NotFound);
+        if (!await planner.AuthorizedAsync(record, module, ct)) return ServiceResult.Forbidden();
+        if (!RecordActionPlanner.StateAllows(ev, record, module))
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.EventActionNotAllowed, ev.NameI18n), MessageText.EventActionNotAllowed);
+        var run = new EffectRun(ev, module, record.Id, record.OwnerUserId, RecordValueProcessor.Parse(record.ValuesJson), 1);
+        if (await applier.ApplyAsync(run, ct) is { } failure) return failure;
+        await uow.CommitAsync(ct);
+        return ServiceResult.Success(new RecordActionResult(ev.Key));
+    }
+}

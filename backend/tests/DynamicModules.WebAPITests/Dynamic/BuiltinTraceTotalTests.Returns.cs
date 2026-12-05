@@ -162,15 +162,15 @@ public partial class BuiltinTraceTotalTests
         var rig = s.Rig!;
         var keeper = _app.AsUser(Keeper);
         await rig.OpeningAsync(s.Main, s.A100, 200);
-        var (o, line) = await OrderAsync(s, 100);
+        var (o, line) = await OrderAsync(s, 100, tolerance: 5);
         var order = R.Id(o);
-        (await SetLineAsync(_admin, order, "超交容許 %", 5)).StatusCode.Should().Be(HttpStatusCode.OK);
         var shipment = Id(await ShipAsync(s, order, line, 105));
         var ret = await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 10));
         await rig.TransitionOk(keeper, await rig.GetAsync(Id(ret)), "sreturn", "已過帳");
 
         (await LineQtyAsync(order, "已出貨量")).Should().Be(95m, "淨額 105 − 10");
         (await OrderStatusAsync(order)).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已確認"));
+        await EnterChangingAsync(order, "客戶退貨後減量");   // 有預留事實，減量走變更中（s2g4 §12）
         (await SetLineAsync(_admin, order, "數量", 91)).StatusCode.Should().Be(HttpStatusCode.OK, "91 × 1.05 = 95.55 ≥ 95");
         var below = await SetLineAsync(_admin, order, "數量", 90);
         below.StatusCode.Should().Be(HttpStatusCode.Conflict, await BodyOf(below));
@@ -183,22 +183,13 @@ public partial class BuiltinTraceTotalTests
         var rig = s.Rig!;
         var keeper = _app.AsUser(Keeper);
         await rig.OpeningAsync(s.Main, s.A100, 200);
-        var (o, line) = await OrderAsync(s, 100);
+        var (o, line) = await OrderAsync(s, 100, tolerance: 5);
         var order = R.Id(o);
-        (await SetLineAsync(_admin, order, "超交容許 %", 5)).StatusCode.Should().Be(HttpStatusCode.OK);
         var shipment = Id(await ShipAsync(s, order, line, 105));
         var ret = await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 10));
         await rig.TransitionOk(keeper, await rig.GetAsync(Id(ret)), "sreturn", "已過帳");
 
-        var current = await _sales.GetAsync(order);
-        var enter = await _admin.PutAsJsonAsync($"{Base}/records/{order}", new
-        {
-            values = new Dictionary<string, object> { [(await _sales.KeysAsync(R.Order))["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "變更中") },
-            rowVersion = current.GetProperty("rowVersion").GetString(),
-            amendReason = "客戶退貨後減量",
-        });
-        enter.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(enter));
-        (await OrderStatusAsync(order)).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "變更中"));
+        await EnterChangingAsync(order, "客戶退貨後減量");
 
         (await SetLineAsync(_admin, order, "數量", 91)).StatusCode.Should().Be(HttpStatusCode.OK, "91 × 1.05 = 95.55 ≥ 淨額 95");
         var below = await SetLineAsync(_admin, order, "數量", 90);
@@ -451,5 +442,18 @@ public partial class BuiltinTraceTotalTests
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/inventory/open", GroupMap);
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
         (await PoRemainingAsync(p)).Should().Be(70m, "轉進貨剩餘量扣基準量");
+    }
+
+    private async Task EnterChangingAsync(long order, string reason)
+    {
+        var current = await _sales.GetAsync(order);
+        var enter = await _admin.PutAsJsonAsync($"{Base}/records/{order}", new
+        {
+            values = new Dictionary<string, object> { [(await _sales.KeysAsync(R.Order))["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "變更中") },
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            amendReason = reason,
+        });
+        enter.StatusCode.Should().Be(HttpStatusCode.OK, await BodyOf(enter));
+        (await OrderStatusAsync(order)).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "變更中"));
     }
 }

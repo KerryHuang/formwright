@@ -569,6 +569,11 @@ public static class MessageText
         EventAllocationSet = nameof(EventAllocationSet),
         EventAllocationDims = nameof(EventAllocationDims),
         CheckSeverityInvalid = nameof(CheckSeverityInvalid),
+        EventAmendModeShape = nameof(EventAmendModeShape),
+        EventTriggerManualShape = nameof(EventTriggerManualShape),
+        EventTriggerScheduleAt = nameof(EventTriggerScheduleAt),
+        EventActionNotFound = nameof(EventActionNotFound),
+        EventActionNotAllowed = nameof(EventActionNotAllowed),
         // s2f:end
         ConditionTooDeep = nameof(ConditionTooDeep),
         ConditionTooMany = nameof(ConditionTooMany),
@@ -2699,6 +2704,21 @@ public static class MessageText
         [CheckSeverityInvalid] = ("檢查等級必須是 warn 或 block", "The check level must be warn or block",
             "ระดับการตรวจสอบต้องเป็น warn หรือ block",
             "Mức kiểm tra phải là warn hoặc block"),
+        [EventAmendModeShape] = ("調和模式設定不正確：resync 的效果要全是佔用、ignore 的效果要全是釋放；有模式時不能再設逐列調和的狀態、欄位、歸零取消與通知，釋放覆寫只能是佔用帳欄位的常數", "Invalid amend mode: resync needs only claim effects and ignore only release effects; with a mode, per-line amend states, fields, cancel-on-zero and notifications are not allowed, and release overrides must be constants on allocation fields",
+            "โหมดการปรับไม่ถูกต้อง: resync ต้องมีแต่ผลการจัดสรร ignore ต้องมีแต่ผลการปล่อย เมื่อมีโหมดแล้วตั้งสถานะ ฟิลด์ การยกเลิกเมื่อเป็นศูนย์ และการแจ้งเตือนแบบรายบรรทัดไม่ได้ และค่าทับตอนปล่อยต้องเป็นค่าคงที่ของฟิลด์บัญชีจัดสรร",
+            "Chế độ điều chỉnh không hợp lệ: resync chỉ gồm hiệu ứng phân bổ, ignore chỉ gồm hiệu ứng giải phóng; khi có chế độ thì không đặt trạng thái, trường, hủy khi về 0 và thông báo theo dòng, giá trị ghi đè khi giải phóng phải là hằng số của trường sổ phân bổ"),
+        [EventTriggerManualShape] = ("手動動作與排程不能設定目標狀態與監看欄位；只有排程能設時間與處理順序，處理順序要是來源模組的啟用欄位", "Manual actions and schedules cannot set a target status or watched fields; only schedules can set a time and processing order, and the order must use active fields of the source module",
+            "การทำงานด้วยมือและตามกำหนดเวลาตั้งสถานะปลายทางและฟิลด์ที่เฝ้าดูไม่ได้ เฉพาะตามกำหนดเวลาที่ตั้งเวลาและลำดับการประมวลผลได้ และลำดับต้องใช้ฟิลด์ที่เปิดใช้งานของโมดูลต้นทาง",
+            "Thao tác thủ công và lịch chạy không đặt được trạng thái đích và trường theo dõi; chỉ lịch chạy mới đặt được giờ và thứ tự xử lý, thứ tự phải dùng trường đang dùng của mô-đun nguồn"),
+        [EventTriggerScheduleAt] = ("排程時間要是 HH:mm（00:00 到 23:59）", "The schedule time must be HH:mm (00:00 to 23:59)",
+            "เวลาตามกำหนดต้องเป็น HH:mm (00:00 ถึง 23:59)",
+            "Giờ chạy phải có dạng HH:mm (00:00 đến 23:59)"),
+        [EventActionNotFound] = ("這筆記錄沒有這個動作", "This record has no such action",
+            "รายการนี้ไม่มีการทำงานนี้",
+            "Bản ghi này không có thao tác này"),
+        [EventActionNotAllowed] = ("記錄目前的狀態不能執行「{0}」", "\"{0}\" cannot be run in the record's current status",
+            "ทำ \"{0}\" ในสถานะปัจจุบันของรายการไม่ได้",
+            "Không thể chạy \"{0}\" ở trạng thái hiện tại của bản ghi"),
         // s2f:end
     };
 

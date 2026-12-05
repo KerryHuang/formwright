@@ -295,6 +295,12 @@ public record AppAmend(AppAmendWhen UpdateWhen, List<string> Set,
 
     /// <summary>原始 JSON 有寫 set（缺鍵不能正規化成合法的空集合，s2f 修正輪 1）。</summary>
     [JsonIgnore] public bool SetDeclared { get; init; } = Set is not null;
+
+    /// <summary>格式 21（s2g4 C-12）：resync（佔用效果依新目標量調整）或 ignore（只有釋放效果）；有 mode 時 updateWhen 等鍵都不寫。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Mode { get; init; }
+
+    /// <summary>格式 21：resync 釋放列的 set 覆寫（to 是佔用帳的限定欄位名）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppEventSet>? ReleaseSet { get; init; }
 }
 
 public record AppAmendWhen(List<string> States)
@@ -315,7 +321,14 @@ public record AppAmendNotify(List<string> Groups)
 public record AppCatchUp([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? States = null);
 
 /// <summary>From、To 是來源模組狀態機的狀態（選項代號）；Watch 是來源模組的限定欄位名。</summary>
-public record AppEventTrigger(string On, List<string>? From, string? To, List<string>? Watch);
+public record AppEventTrigger(string On, List<string>? From, string? To, List<string>? Watch)
+{
+    /// <summary>格式 21（s2g4 C-10）排程時間 HH:mm（營運時區）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? At { get; init; }
+
+    /// <summary>格式 21 排程的處理順序：來源模組的限定欄位名。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<string>? OrderBy { get; init; }
+}
 
 /// <summary>
 /// Target、Each 是模組代號；Via 是來源模組上的限定欄位名；OfEvent 是同一份套件的事件代號。

@@ -53,6 +53,11 @@ public class LedgerController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> CatchUp(long id, CatchUpBody body) =>
         (await mediator.Send(new CatchUpRecordRequest(id, body.Event))).ToActionResult(this);
 
+    /// <summary>手動動作（s2g4 C-09）：對這筆記錄執行一個觸發是 action 的自動動作；警告確認走 X-Acknowledge 標頭。</summary>
+    [HttpPost("records/{id:long}/actions/{eventKey}")]
+    public async Task<IActionResult> RunAction(long id, string eventKey) =>
+        (await mediator.Send(new Application.Dynamic.EventService.Manual.RunRecordActionRequest(id, eventKey))).ToActionResult(this);
+
     [HttpGet("records/{id:long}/ledger")]
     public async Task<IActionResult> RecordLedger(long id) =>
         (await mediator.Send(new GetRecordLedgerRequest(id))).ToActionResult(this);

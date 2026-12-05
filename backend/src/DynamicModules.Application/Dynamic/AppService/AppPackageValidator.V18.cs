@@ -61,6 +61,7 @@ public static partial class AppPackageValidator
         foreach (var (e, at) in events)
         {
             if (e.Amend is not { } amend) continue;
+            if (amend.Mode is not null) continue;   // 佔用效果的調和模式（格式 21）由 Format21Structure 驗
             if (p.FormatVersion < AmendFormatVersion) { errors.Add($"{at}: formatVersion {AmendFormatVersion} 才支援 amend"); continue; }
             var shapeOk = e.Effects.Count == 1 && e.Effects[0] is { Kind: "create" } && !string.IsNullOrEmpty(e.Effects[0].Each);
             if (!shapeOk) errors.Add($"{at}.amend: 只能用在只有一個逐列新增（create＋each）效果的事件");

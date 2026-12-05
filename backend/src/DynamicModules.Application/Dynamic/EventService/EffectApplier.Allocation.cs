@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.OpsService.RulePause;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Formulas;
+using DynamicModules.Domain.ValueObjects;
 using DynamicModules.Domain.Repositories.Dynamic;
 
 namespace DynamicModules.Application.Dynamic.EventService;
@@ -102,6 +103,91 @@ public partial class EffectApplier
                 var created = await WriteAllocationAsync(run, fx, setup, row, keyId, -take, alt, ct);
                 if (created is not null) return created;
                 if (remaining is not null) remaining -= take;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 變更再確認的佔用調和（s2g4 C-12 resync，設計 §12.2）：在佔用效果照常補足之前，先把每個鍵（變更前後的每一列；沒有 each 時是來源記錄）
+    /// 多佔的量釋放掉——列刪除、不再符合 eachWhere、第一個維度空白時全部釋放；維度變了（例：換出貨倉）舊維度全部釋放；
+    /// 同維度超過新目標量時釋放超出的部分。接著的 claim 把不足的補到目標量（不足依 onShort）。
+    /// 釋放列沿用佔用效果的 set，再套 amend.releaseSet 的覆寫（例：類型＝釋放）。
+    /// </summary>
+    public async Task<ServiceResult?> ResyncAsync(EffectRun run, AmendService.ClosedAmendment amendment, CancellationToken ct)
+    {
+        var releaseSet = run.Event.Definition.Amend?.ReleaseSet ?? [];
+        foreach (var fx in run.Event.Definition.Effects.Where(x => x.Kind == EventEffect.ClaimKind))
+        {
+            if (await AllocationTargetAsync(fx, ct) is not { } setup) return ServiceResult.Conflict(MessageRef.Of(MessageText.EventAllocationTarget), RuleErrorCodes.EffectTargetUnavailable);
+            var keyField = fx.KeyFieldId!.Value;
+            // 鍵 → （目前的列值或 null、明細模組、變更前的列值）
+            var keys = new Dictionary<long, (IReadOnlyDictionary<string, JsonElement?>? Current, Module? LineModule, IReadOnlyDictionary<string, JsonElement?>? Before)>();
+            if (string.IsNullOrEmpty(fx.Each)) keys[run.SourceRecordId] = (run.Source, null, amendment.Before.Header);
+            else
+            {
+                var (child, parentField) = (await Modules.ListDetailModulesAsync(run.SourceModule.Key, ct)).FirstOrDefault(d => d.Child.Key == fx.Each);
+                if (child is null) return ServiceResult.Conflict($"來源沒有明細模組「{fx.Each}」", RuleErrorCodes.EffectMissingDetail);
+                var lineModule = (await Modules.GetByIdAsync(child.Id, includeChildren: true, ct))!;
+                foreach (var row in amendment.Before.Details.GetValueOrDefault(fx.Each) ?? []) keys[row.Id] = (null, lineModule, row.Values);
+                foreach (var row in (await Records.ListByRefAsync(parentField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct)).Where(r => !r.DeleteFlag))
+                    keys[row.Id] = (RecordValueProcessor.Parse(row.ValuesJson), lineModule, keys.GetValueOrDefault(row.Id).Before);
+            }
+            foreach (var (key, (current, lineModule, before)) in keys.OrderBy(k => k.Key))
+            {
+                // 新目標：目前的列（或記錄）符合條件時的維度與目標量；不符合就是 null（全部釋放）
+                List<string?>? wantDims = null;
+                var wanted = 0m;
+                if (current is not null && (lineModule is null || await EachWhereAsync(fx.EachWhere, lineModule, current, ct) is EachVerdict.Create))
+                {
+                    var (values, error) = await BuildValuesAsync(run, fx, setup.Allocation, lineModule, current, ct, lineModule is null ? 0 : key);
+                    if (error is not null) return ServiceResult.Conflict(error);
+                    var dims = setup.AllocDims.Select(f => ReferenceId(values.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
+                    if (dims[0] is not null)
+                    {
+                        if (Amount(run, fx, lineModule, current, setup.AllocQty) is not { } amount)
+                            return ServiceResult.Conflict(MessageRef.Of(MessageText.AllocationAmountInvalid, run.Event.NameI18n));
+                        (wantDims, wanted) = (dims, Math.Max(amount, 0));
+                    }
+                }
+                var keyText = key.ToString(CultureInfo.InvariantCulture);
+                var dimIds = setup.AllocDims.Select(f => f.Id).ToList();
+                var groups = await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, setup.AllocQty.Id, [keyField, .. dimIds], [keyText], []), ct);
+                if (groups.Any(g => g.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+                var altGroups = setup.AllocAlt is { } altField
+                    ? (await Records.SumBalanceAsync(new BalanceSumQuery(setup.Allocation.Id, altField.Id, [keyField, .. dimIds], [keyText], []), ct))
+                        .ToDictionary(g => string.Join("\u001f", g.Keys), g => AvailabilityCalculator.Scaled(g.ScaledSum, altField))
+                    : [];
+                // 釋放列的其他欄位：目前的列，列刪除時用變更前的值
+                var baseLine = current ?? before;
+                Dictionary<string, JsonElement?> baseValues = [];
+                if (baseLine is not null)
+                {
+                    var (values, error) = await BuildValuesAsync(run, fx, setup.Allocation, lineModule, baseLine, ct, lineModule is null ? 0 : key);
+                    if (error is null) baseValues = values;
+                }
+                var allocFields = setup.Allocation.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+                foreach (var o in releaseSet)
+                    if (allocFields.TryGetValue(o.To, out var to)) baseValues[to.Key] = o.Const is { ValueKind: JsonValueKind.String } c && c.GetString() == "today" && to.Type == FieldType.Date
+                        ? JsonSerializer.SerializeToElement(Time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) : o.Const;
+                var keep = wanted;
+                foreach (var g in groups)
+                {
+                    var outstanding = AvailabilityCalculator.Scaled(g.ScaledSum, setup.AllocQty);
+                    if (outstanding <= 0) continue;
+                    var groupDims = g.Keys.Skip(1).ToList();
+                    var same = wantDims is not null && groupDims.SequenceEqual(wantDims);
+                    var take = same ? Math.Max(outstanding - keep, 0) : outstanding;
+                    if (same) keep = Math.Max(keep - outstanding, 0);
+                    if (take <= 0) continue;
+                    var row = new Dictionary<string, JsonElement?>(baseValues);
+                    for (var k = 0; k < setup.AllocDims.Count; k++)
+                        row[setup.AllocDims[k].Key] = groupDims[k] is { } dk ? JsonSerializer.SerializeToElement(long.Parse(dk, CultureInfo.InvariantCulture)) : null;
+                    decimal? alt = null;
+                    if (setup.AllocAlt is { } af && altGroups.TryGetValue(string.Join("\u001f", g.Keys), out var altOutstanding))
+                        alt = -(take == outstanding ? altOutstanding : Round(altOutstanding * take / outstanding, af));
+                    if (await WriteAllocationAsync(run, fx, setup, row, key, -take, alt, ct) is { } failed) return failed;
+                }
             }
         }
         return null;

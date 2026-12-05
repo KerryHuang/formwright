@@ -58,21 +58,12 @@ public static partial class AppEffectsCodec
 
         var d = e.Definition;
         var trigger = new AppEventTrigger(d.Trigger.On, d.Trigger.FromStates?.Select(s => State(s)!).ToList(), State(d.Trigger.ToState),
-            d.Trigger.Watch?.Select(Field).ToList());
+            d.Trigger.Watch?.Select(Field).ToList()) { At = d.Trigger.At, OrderBy = d.Trigger.OrderBy?.Select(Field).ToList() };
         var effects = new List<AppEffect>();
         foreach (var fx in d.Effects)
         {
             if (fx.Kind == "custom") { errors.Add(MessageRef.Of(MessageText.ExportReasonCustomEffect, fx.Code)); continue; }
-            foreach (var s in fx.Set ?? [])
-                if (s.Const is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && n.IdentityTypeOf(s.To) is not null)
-                    errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, fx.Code));
-            string ExportFormula(string? expr) => IdReference().Replace(expr ?? "", m => $"{{{Field(long.Parse(m.Groups[1].Value))}}}");
-            var set = (fx.Set ?? []).Select(s => new AppEventSet(
-                Field(s.To),
-                s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null,
-                s.Formula is { } fo ? new AppEventFormula(fo.Side, ExportFormula(fo.Expr)) : null,
-                s.Const is { } c ? AppReportCodec.ExportValue(c, s.To, n) : null,
-                s.AllowHiddenSource)).ToList();
+            var set = ExportSets(fx.Set, fx.Code);
             var eachWhere = fx.EachWhere?.Select(w => new AppEachWhere(w.ViaFieldId is { } v ? Field(v) : null, Field(w.FieldId),
                 w.OptionIds.Select(o => n.Option(w.FieldId, o) ?? Fail<string>(MessageRef.Of(MessageText.ExportReasonFieldUnavailable)) ?? "").ToList(),
                 w.OnEmpty)).ToList();
@@ -95,8 +86,25 @@ public static partial class AppEffectsCodec
         };
         return (errors.Count == 0 ? package : null, errors);
 
+        string ExportFormula(string? expr) => IdReference().Replace(expr ?? "", m => $"{{{Field(long.Parse(m.Groups[1].Value))}}}");
+        List<AppEventSet> ExportSets(List<EventSet>? sets, string code)
+        {
+            foreach (var s in sets ?? [])
+                if (s.Const is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } && n.IdentityTypeOf(s.To) is not null)
+                    errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, code));
+            return (sets ?? []).Select(s => new AppEventSet(
+                Field(s.To),
+                s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null,
+                s.Formula is { } fo ? new AppEventFormula(fo.Side, ExportFormula(fo.Expr)) : null,
+                s.Const is { } c ? AppReportCodec.ExportValue(c, s.To, n) : null,
+                s.AllowHiddenSource)).ToList();
+        }
+
         AppAmend? AmendToPackage(EventAmend am)
         {
+            // 佔用效果的調和模式（s2g4 C-12）不引用目標狀態
+            if (am.Mode is { } mode)
+                return new AppAmend(null!, null!) { Mode = mode, ReleaseSet = am.ReleaseSet is { } rs ? ExportSets(rs, "amend") : null };
             var targetKey = d.Effects.FirstOrDefault()?.TargetModuleKey;
             if (targetKey is null || moduleOf?.Invoke(targetKey) is not { Workflow: { } tw })
                 return Fail<AppAmend>(MessageRef.Of(MessageText.ExportReasonStateNotExported));
@@ -228,26 +236,27 @@ public static partial class AppEffectsCodec
         }
 
         var trigger = new EventTrigger(e.Trigger.On, e.Trigger.From?.Select(s => State(s) ?? 0).ToList(), State(e.Trigger.To),
-            e.Trigger.Watch?.Select(Field).ToList());
+            e.Trigger.Watch?.Select(Field).ToList()) { At = e.Trigger.At, OrderBy = e.Trigger.OrderBy?.Select(Field).ToList() };
+        List<EventSet> ImportSets(List<AppEventSet> sets, string code) => sets.Select(s =>
+        {
+            var to = Field(s.To);
+            if (s.Const is { } constant)
+            {
+                if (AppReportCodec.IsIdentityType(l.TypeOf(s.To)) && constant.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                    errors.Add($"{ConstantRecordMessage}（效果 {code}）");
+                if (OptionModule(s.To, l) is { } module) CheckOptions(constant, module, l, errors);
+            }
+            return new EventSet(to,
+                s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
+                    : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null,
+                s.Formula is { } fo ? new EventFormula(fo.Side, ImportFormula(fo.Expr)) : null,
+                s.Const is { } c ? AppReportCodec.ConvertValue(c, OptionModule(s.To, l), l.OptionId) : null,
+                s.AllowHiddenSource);
+        }).ToList();
         var effects = e.Effects.Select(fx => new EventEffect(
             fx.Code, fx.Kind, fx.Target is null ? null : Module(fx.Target), fx.Each is null ? null : Module(fx.Each),
             fx.Via is null ? null : Field(fx.Via),
-            fx.Set.Select(s =>
-            {
-                var to = Field(s.To);
-                if (s.Const is { } constant)
-                {
-                    if (AppReportCodec.IsIdentityType(l.TypeOf(s.To)) && constant.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
-                        errors.Add($"{ConstantRecordMessage}（效果 {fx.Code}）");
-                    if (OptionModule(s.To, l) is { } module) CheckOptions(constant, module, l, errors);
-                }
-                return new EventSet(to,
-                    s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
-                        : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null,
-                    s.Formula is { } fo ? new EventFormula(fo.Side, ImportFormula(fo.Expr)) : null,
-                    s.Const is { } c ? AppReportCodec.ConvertValue(c, OptionModule(s.To, l), l.OptionId) : null,
-                    s.AllowHiddenSource);
-            }).ToList(),
+            ImportSets(fx.Set, fx.Code),
             fx.OfEvent, fx.OfEffect, null, null,
             fx.EachWhere?.Select(w => new EventEachWhere(w.Via is null ? null : Field(w.Via), Field(w.Field),
                 (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty)).ToList(),
@@ -267,6 +276,8 @@ public static partial class AppEffectsCodec
         };
         EventAmend AmendToInput(AppAmend am)
         {
+            if (am.Mode is { } mode)
+                return new EventAmend([], []) { Mode = mode, ReleaseSet = am.ReleaseSet is { } rs ? ImportSets(rs, "amend") : null };
             var target = e.Effects.FirstOrDefault()?.Target;
             long TargetState(string code)
             {

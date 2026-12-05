@@ -85,10 +85,15 @@ public class EventStage(
                         // 變更再確認（這次轉移結束了變更紀錄、轉到的就是事件的目標狀態）：補建前先固定既有事實，再依差異調和（s2f §6.3）
                         var closed = ev.Definition.Amend is not null && amendmentScope.ClosedFor(entry.RecordId) is { } c
                             && c.Row.ClosedToOptionId == ev.Definition.Trigger.ToState ? c : null;
-                        var run = new EffectRun(ev, module, entry.RecordId, entry.OwnerUserId, after, round + 1) { AmendReconfirm = closed is not null };
-                        var existingItems = closed is null ? null : await reconciler.ExistingItemsAsync(run, ct);
+                        // 佔用效果的調和模式（s2g4 C-12）：resync 先釋放多佔的，再由效果照常補足；ignore 不調和；沒有模式是 s2f 的逐列新增調和
+                        var mode = ev.Definition.Amend?.Mode;
+                        var classic = closed is not null && mode is null ? closed : null;
+                        var run = new EffectRun(ev, module, entry.RecordId, entry.OwnerUserId, after, round + 1) { AmendReconfirm = classic is not null };
+                        if (closed is not null && mode == EventAmend.ResyncMode && await applier.ResyncAsync(run, closed, ct) is { } resyncFailed)
+                            return Known(ev, module, resyncFailed);
+                        var existingItems = classic is null ? null : await reconciler.ExistingItemsAsync(run, ct);
                         if (await applier.ApplyAsync(run, ct) is { } failure) return Known(ev, module, failure);
-                        if (closed is not null && await reconciler.ReconcileAsync(run, closed, existingItems!, ct) is { } reconcileFailed)
+                        if (classic is not null && await reconciler.ReconcileAsync(run, classic, existingItems!, ct) is { } reconcileFailed)
                             return Known(ev, module, reconcileFailed);
                     }
                     catch (Exception e) when (RuleFailureTag.Mark(e, RuleFailureTag.Event, ev.Id)) { throw; }

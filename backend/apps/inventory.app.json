@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "3.3.0",
+    "version": "3.4.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -6285,7 +6285,8 @@
             "on": "transition",
             "from": [
               "draft",
-              "completed"
+              "completed",
+              "changing"
             ],
             "to": "confirmed"
           },
@@ -6361,7 +6362,232 @@
                 }
               ]
             }
-          ]
+          ],
+          "amend": {
+            "mode": "resync",
+            "releaseSet": [
+              {
+                "to": "reserve.kind",
+                "const": "opt_release"
+              },
+              {
+                "to": "reserve.reserveDate",
+                "const": "today"
+              }
+            ]
+          }
+        },
+        {
+          "code": "inv-order-reserve-now",
+          "name": {
+            "zh-TW": "重新預留",
+            "en-US": "Reserve again",
+            "th": "จองใหม่",
+            "vi": "Giữ hàng lại"
+          },
+          "active": true,
+          "activeIsPolicy": true,
+          "source": "sales/order",
+          "trigger": {
+            "on": "action",
+            "from": [
+              "confirmed"
+            ]
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "reserve",
+              "kind": "claim",
+              "target": "reserve",
+              "each": "sales/order-line",
+              "eachWhere": [
+                {
+                  "via": "sales/order-line.item",
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
+                  ]
+                }
+              ],
+              "key": "reserve.orderLine",
+              "amount": {
+                "side": "line",
+                "expr": "{sales/order-line.stockQty} - {sales/order-line.deliveredQty} * {sales/order-line.unitRatio}"
+              },
+              "altRatio": {
+                "side": "line",
+                "field": "sales/order-line.unitRatio"
+              },
+              "onShort": "partial",
+              "set": [
+                {
+                  "to": "reserve.item",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.item"
+                  }
+                },
+                {
+                  "to": "reserve.warehouse",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.shipWarehouse"
+                  }
+                },
+                {
+                  "to": "reserve.docUnit",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.unit"
+                  }
+                },
+                {
+                  "to": "reserve.unitRatio",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.unitRatio"
+                  }
+                },
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_reserve"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.no"
+                  }
+                }
+              ]
+            }
+          ],
+          "amend": {
+            "mode": "resync",
+            "releaseSet": [
+              {
+                "to": "reserve.kind",
+                "const": "opt_release"
+              },
+              {
+                "to": "reserve.reserveDate",
+                "const": "today"
+              }
+            ]
+          }
+        },
+        {
+          "code": "inv-order-rereserve",
+          "name": {
+            "zh-TW": "自動補預留",
+            "en-US": "Top up reservations automatically",
+            "th": "เติมการจองอัตโนมัติ",
+            "vi": "Tự động bổ sung giữ hàng"
+          },
+          "active": false,
+          "activeIsPolicy": true,
+          "source": "sales/order",
+          "trigger": {
+            "on": "schedule",
+            "from": [
+              "confirmed"
+            ],
+            "at": "06:00",
+            "orderBy": [
+              "sales/order.orderDate"
+            ]
+          },
+          "when": null,
+          "effects": [
+            {
+              "code": "reserve",
+              "kind": "claim",
+              "target": "reserve",
+              "each": "sales/order-line",
+              "eachWhere": [
+                {
+                  "via": "sales/order-line.item",
+                  "field": "item/item.itemType",
+                  "in": [
+                    "goods"
+                  ]
+                }
+              ],
+              "key": "reserve.orderLine",
+              "amount": {
+                "side": "line",
+                "expr": "{sales/order-line.stockQty} - {sales/order-line.deliveredQty} * {sales/order-line.unitRatio}"
+              },
+              "altRatio": {
+                "side": "line",
+                "field": "sales/order-line.unitRatio"
+              },
+              "onShort": "partial",
+              "set": [
+                {
+                  "to": "reserve.item",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.item"
+                  }
+                },
+                {
+                  "to": "reserve.warehouse",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.shipWarehouse"
+                  }
+                },
+                {
+                  "to": "reserve.docUnit",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.unit"
+                  }
+                },
+                {
+                  "to": "reserve.unitRatio",
+                  "from": {
+                    "side": "line",
+                    "field": "sales/order-line.unitRatio"
+                  }
+                },
+                {
+                  "to": "reserve.kind",
+                  "const": "opt_reserve"
+                },
+                {
+                  "to": "reserve.reserveDate",
+                  "const": "today"
+                },
+                {
+                  "to": "reserve.docNo",
+                  "from": {
+                    "side": "header",
+                    "field": "sales/order.no"
+                  }
+                }
+              ]
+            }
+          ],
+          "amend": {
+            "mode": "resync",
+            "releaseSet": [
+              {
+                "to": "reserve.kind",
+                "const": "opt_release"
+              },
+              {
+                "to": "reserve.reserveDate",
+                "const": "today"
+              }
+            ]
+          }
         },
         {
           "code": "inv-order-release",
@@ -6409,7 +6635,10 @@
                 }
               ]
             }
-          ]
+          ],
+          "amend": {
+            "mode": "ignore"
+          }
         },
         {
           "code": "inv-order-close-release",
@@ -6456,7 +6685,10 @@
                 }
               ]
             }
-          ]
+          ],
+          "amend": {
+            "mode": "ignore"
+          }
         },
         {
           "code": "inv-shipment-release",

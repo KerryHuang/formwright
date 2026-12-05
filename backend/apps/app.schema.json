@@ -161,7 +161,11 @@
         "activeIsPolicy": { "type": "boolean", "description": "格式 21 起（s2g4）：只用在整合裡的自動動作。true 表示啟用開關屬於客戶：客戶停用不判整合受阻，調和與暫停後恢復都不會打開" },
         "catchUp": { "type": "object", "additionalProperties": false, "description": "格式 17 起：補連動（s2e §4.14）。只在整合事件、效果全是 create。states 是來源模組可補的狀態代號（不能是取消類）；省略時 transition 觸發預設為 trigger.to，其他觸發不限狀態。",
           "properties": { "states": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } } },
-        "amend": { "type": "object", "additionalProperties": false, "required": ["updateWhen", "set"],
+        "trigger": { "type": "object", "description": "格式 21 起（s2g4 C-09、C-10）：on 可寫 action（記錄頁的手動動作，權限＝對記錄有修改權）或 schedule（營運時區每天 at 之後跑一次，依 orderBy、再依進入目前狀態的先後）。at、orderBy 只用在 schedule；其餘鍵由伺服器驗證。",
+          "properties": {
+            "at": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+            "orderBy": { "type": "array", "items": { "type": "string", "minLength": 1 } } } },
+        "amend": { "type": "object", "additionalProperties": false, "anyOf": [ { "required": ["updateWhen", "set"] }, { "required": ["mode"] } ],
           "description": "格式 18 起：變更調和（s2f §6.1）。只能用在只有一個 create＋each 效果的事件。updateWhen.states 是目標在這些狀態才自動調整（目標狀態流程的一般狀態）；set 是要重新套用的目標欄位（效果 set[].to 的子集合，不能是 $row 追溯或狀態欄位）；cancelWhenZero 是來源明細數量欄位變 0 時把目標轉到的取消類狀態；notify.groups 是不能自動調整時通知的群組代號。17 以下帶了整份拒絕。",
           "properties": {
             "updateWhen": { "type": "object", "additionalProperties": false, "required": ["states"],
@@ -170,7 +174,9 @@
             "cancelWhenZero": { "type": "object", "additionalProperties": false, "required": ["field", "to"],
               "properties": { "field": { "type": "string", "minLength": 1 }, "to": { "type": "string", "minLength": 1 } } },
             "notify": { "type": "object", "additionalProperties": false, "required": ["groups"],
-              "properties": { "groups": { "type": "array", "items": { "type": "string", "minLength": 1 } } } } } }
+              "properties": { "groups": { "type": "array", "items": { "type": "string", "minLength": 1 } } } },
+            "mode": { "enum": ["resync", "ignore"], "description": "格式 21 起（s2g4 C-12）：resync 用在效果全是 claim 的事件，再確認時依變更後的明細釋放多佔的、補足少佔的；ignore 用在效果全是 release 的事件，變更不需調和。有 mode 時不寫 updateWhen、set、cancelWhenZero、notify" },
+            "releaseSet": { "type": "array", "description": "格式 21 起：只用在 resync，釋放列覆寫的常數欄位（to＋const）", "items": { "type": "object", "required": ["to", "const"], "properties": { "to": { "type": "string", "minLength": 1 }, "const": {} } } } } }
       }
     },
     "eventEffect": {
@@ -202,6 +208,9 @@
       "type": "object",
       "not": { "required": ["activeIsPolicy"] },
       "properties": {
+        "trigger": { "properties": { "on": { "not": { "enum": ["action", "schedule"] } } },
+          "not": { "anyOf": [ { "required": ["at"] }, { "required": ["orderBy"] } ] } },
+        "amend": { "not": { "anyOf": [ { "required": ["mode"] }, { "required": ["releaseSet"] } ] } },
         "effects": { "type": "array", "items": {
           "properties": { "kind": { "not": { "enum": ["claim", "release"] } } },
           "not": { "anyOf": [ { "required": ["key"] }, { "required": ["keyFrom"] }, { "required": ["amount"] }, { "required": ["altRatio"] }, { "required": ["onShort"] } ] } } }

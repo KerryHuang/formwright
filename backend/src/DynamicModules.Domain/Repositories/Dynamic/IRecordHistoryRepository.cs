@@ -11,4 +11,7 @@ public interface IRecordHistoryRepository
     /// </summary>
     Task<(IReadOnlyList<RecordHistory> Items, int Total)> QueryAsync(
         IReadOnlyCollection<long> recordIds, IReadOnlyCollection<long> hiddenFieldIds, int page, int size, CancellationToken ct);
+
+    /// <summary>每筆記錄這個欄位最後一次改動的時間；這個欄位沒有改動歷程的記錄不在結果裡（呼叫端自己退回建立時間）。排程觸發依「進入目前狀態的時間」排序用（s2g4 C-10）。</summary>
+    Task<Dictionary<long, DateTime>> LastChangedAsync(IReadOnlyCollection<long> recordIds, long fieldId, CancellationToken ct);
 }

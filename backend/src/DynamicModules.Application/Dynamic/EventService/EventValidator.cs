@@ -124,6 +124,11 @@ public class EventValidator(
     {
         if (def.Amend is not { } amend) return;
         void Err(MessageRef message) => errors.TryAdd("definition.amend", [message]);
+        if (amend.Mode is not null)
+        {
+            await CheckAmendModeAsync(def, amend, Err, ct);
+            return;
+        }
         if (def.Effects.Count != 1 || def.Effects[0] is not { Kind: "create" } fx || string.IsNullOrEmpty(fx.Each))
         {
             Err(MessageRef.Of(MessageText.EventAmendEffectShape));
@@ -150,12 +155,54 @@ public class EventValidator(
         }
     }
 
+    /// <summary>
+    /// 佔用效果的調和模式（s2g4 C-12）：resync 的效果全是 claim、ignore 的全是 release；有 mode 時不寫 s2f 的鍵；
+    /// releaseSet（只限 resync）是常數，寫到所有 claim 的目標佔用帳上都有的欄位。
+    /// </summary>
+    private async Task CheckAmendModeAsync(EventDefinition def, EventAmend amend, Action<MessageRef> err, CancellationToken ct)
+    {
+        if (amend.UpdateWhenStates.Count > 0 || amend.SetFieldIds.Count > 0 || amend.CancelWhenZero is not null || amend.NotifyGroupIds is not null)
+        {
+            err(MessageRef.Of(MessageText.EventAmendModeShape));
+            return;
+        }
+        var kind = amend.Mode switch { EventAmend.ResyncMode => EventEffect.ClaimKind, EventAmend.IgnoreMode => EventEffect.ReleaseKind, _ => null };
+        if (kind is null || def.Effects.Count == 0 || def.Effects.Any(fx => fx.Kind != kind) || (amend.ReleaseSet is not null && kind != EventEffect.ClaimKind))
+        {
+            err(MessageRef.Of(MessageText.EventAmendModeShape));
+            return;
+        }
+        if (amend.ReleaseSet is not { Count: > 0 } sets) return;
+        foreach (var target in def.Effects.Select(fx => fx.TargetModuleKey).Distinct())
+        {
+            var module = await modules.GetByKeyAsync(target ?? "", includeChildren: true, ct);
+            var ids = module?.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).Select(f => f.Id).ToHashSet() ?? [];
+            if (sets.Any(x => x.From is not null || x.Formula is not null || x.Const is null || !ids.Contains(x.To)))
+            {
+                err(MessageRef.Of(MessageText.EventAmendModeShape));
+                return;
+            }
+        }
+    }
+
     private static void CheckTrigger(Module source, EventTrigger t, Dictionary<string, MessageRef[]> errors)
     {
         void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
         var fieldIds = source.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).Select(f => f.Id).ToHashSet();
+        if (!t.IsManual && (t.At is not null || t.OrderBy is not null))
+            Err("definition.trigger.at", MessageRef.Of(MessageText.EventTriggerManualShape));
         switch (t.On)
         {
+            case EventTrigger.ActionOn or EventTrigger.ScheduleOn:
+                // 手動動作與排程（s2g4 C-09、C-10）：from 是記錄目前的狀態；沒有 to、watch；排程要有 at，orderBy 是來源的啟用欄位
+                if (t.ToState is not null || t.Watch is not null || (t.On == EventTrigger.ActionOn && (t.At is not null || t.OrderBy is not null)))
+                    Err("definition.trigger.on", MessageRef.Of(MessageText.EventTriggerManualShape));
+                if (t.FromStates is { Count: > 0 } froms && (source.Workflow is null || froms.Any(s => !source.Workflow.States.Any(x => x.OptionId == s))))
+                    Err("definition.trigger.fromStates", "來源狀態必須是來源模組狀態流程裡的狀態");
+                if (t.On == EventTrigger.ScheduleOn && !EventSchedule.TryParseAt(t.At, out _))
+                    Err("definition.trigger.at", MessageRef.Of(MessageText.EventTriggerScheduleAt));
+                if (t.OrderBy?.Any(id => !fieldIds.Contains(id)) == true) Err("definition.trigger.orderBy", MessageRef.Of(MessageText.EventTriggerManualShape));
+                break;
             case "create": break;
             case "update":
                 if (t.Watch?.Any(id => !fieldIds.Contains(id)) == true) Err("definition.trigger.watch", "監看的欄位必須是來源模組的啟用欄位");
@@ -169,7 +216,7 @@ public class EventValidator(
                 if (source.Workflow.AutoTransitions.Any(a => WorkflowService.Auto.AutoTransitionRules.TriggeredBy(a.From, a.To, t.FromStates, t.ToState)))
                     Err("definition.trigger.toState", EventMessages.TriggeredByAutoTransition);
                 break;
-            default: Err("definition.trigger.on", "觸發種類必須是 create、update 或 transition"); break;
+            default: Err("definition.trigger.on", "觸發種類必須是 create、update、transition、action 或 schedule"); break;
         }
     }
 

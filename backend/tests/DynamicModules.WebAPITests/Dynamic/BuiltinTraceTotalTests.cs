@@ -57,16 +57,19 @@ public partial class BuiltinTraceTotalTests : IDisposable
     }
 
     /// <summary>訂單一列（A-100 數量 <paramref name="qty"/>、單價 120），已確認。回傳訂單與第 1 列 id。</summary>
-    private async Task<(JsonElement Order, long Line)> OrderAsync(Setup s, decimal qty = 10)
+    // tolerance：建單時就帶超交容許 %（訂單確認後有預留事實，明細只能經「變更中」改，s2g4 §12）
+    private async Task<(JsonElement Order, long Line)> OrderAsync(Setup s, decimal qty = 10, decimal? tolerance = null)
     {
         var o = await _sales.KeysAsync(R.Order);
         var ol = await _sales.KeysAsync(R.OrderLine);
+        var lineValues = new Dictionary<string, object> { [ol["品項"]] = s.A100, [ol["數量"]] = qty, [ol["單價"]] = 120 };
+        if (tolerance is { } percent) lineValues[ol["超交容許 %"]] = percent;
         var created = await R.OkAsync(await _admin.PostAsJsonAsync($"{Base}/modules/{R.Order}/records", new
         {
             values = new Dictionary<string, object> { [o["客戶"]] = s.Customer },
             details = new Dictionary<string, object[]>
             {
-                [R.OrderLine] = [new { values = new Dictionary<string, object> { [ol["品項"]] = s.A100, [ol["數量"]] = qty, [ol["單價"]] = 120 } }]
+                [R.OrderLine] = [new { values = lineValues }]
             }
         }));
         await _sales.MoveAsync(R.Id(created), R.Order, "狀態", "已確認");

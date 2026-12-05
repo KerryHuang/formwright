@@ -1879,6 +1879,41 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     b.ToTable("Dynamic_EventFact", (string)null);
                 });
 
+            modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.EventScheduleRun", b =>
+                {
+                    b.Property<string>("EventKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<int>("Failed")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<DateOnly>("LastRunDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("LastRunUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Processed")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.HasKey("EventKey");
+
+                    b.ToTable("Dynamic_EventScheduleRun", (string)null);
+                });
+
             modelBuilder.Entity("DynamicModules.Domain.Entities.Dynamic.Field", b =>
                 {
                     b.Property<long>("Id")

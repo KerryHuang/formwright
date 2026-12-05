@@ -209,7 +209,8 @@ public static class AppJson
 
     /// <summary>
     /// 格式 21 的新鍵（s2g4）在 20 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>：分錄的 balance、allocation，
-    /// 效果種類 claim、release 與效果的 key、keyFrom、amount、altRatio、onShort，檢查的 severity，整合事件的 activeIsPolicy。
+    /// 效果種類 claim、release 與效果的 key、keyFrom、amount、altRatio、onShort，檢查的 severity，整合事件的 activeIsPolicy；
+    /// s2g4b 的觸發 on action／schedule 與 at、orderBy，amend 的 mode、releaseSet。
     /// </summary>
     internal static List<string> Format21KeysInOlderFormat(JsonObject obj, int version)
     {
@@ -227,6 +228,14 @@ public static class AppJson
         foreach (var (at, e) in events)
         {
             if (e.ContainsKey("activeIsPolicy")) errors.Add(Need(at, "activeIsPolicy"));
+            if (e["trigger"] is JsonObject tr)
+            {
+                if (tr["on"] is JsonValue on && on.TryGetValue<string>(out var onText) && onText is "action" or "schedule")
+                    errors.Add(Need($"{at}.trigger", $"on {onText}"));
+                foreach (var key in new[] { "at", "orderBy" }.Where(tr.ContainsKey)) errors.Add(Need($"{at}.trigger", key));
+            }
+            if (e["amend"] is JsonObject am)
+                foreach (var key in new[] { "mode", "releaseSet" }.Where(am.ContainsKey)) errors.Add(Need($"{at}.amend", key));
             foreach (var fx in Objects(e["effects"]))
             {
                 if (fx["kind"] is JsonValue k && k.TryGetValue<string>(out var kind) && kind is "claim" or "release")
