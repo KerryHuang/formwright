@@ -176,6 +176,13 @@
 | A38 | 地區與語系：語系包檔案大小上限（`locale.packMaxBytes`，技術範圍 1 KB–20 MB；Excel 翻譯樣板共用；[語系包設計](2026-11-17-language-packs-design.md) §13.1、§14） | 5 MB | S | i4d1 |
 | A39 | 地區與語系：已安裝語系數上限（`locale.maxInstalled`，含內建四種，技術範圍 4–30；改小只擋之後的新安裝；語系包設計 §14） | 10 | S | i4d1 |
 | A40 | 任務：子任務都完成或取消時通知父任務的誰（`task.notify.subtasksDone`，選項同 A13：負責人、建立者；看板設計 §10.7.2） | 負責人 | M | st1b |
+| A42 | 期間鎖定：系統管理員可以鎖定、解鎖每一個鎖定組（`periodLock.adminOverride`；[s3b 設計](2026-12-05-s3b-period-lock-report-structure-design.md) §10） | 能 | S | s3b1 |
+| A43 | 設計上限：鎖定組數（`design.maxPeriodLockGroups`，技術範圍 1–100；套件內也照它檢查） | 20 | S | s3b1 |
+| A44 | 報表與卡片前 N 名的 N 上限（`report.maxTopN`，技術範圍 1–1000；取代寫死的 100） | 100 | S | s3b3 |
+| A45 | 列結構報表的列數上限（`report.maxStatementLines`，技術範圍 10–500） | 200 | S | s3b4 |
+| A46 | 會計年度起始月（`calendar.fiscalYearStartMonth`，1–12；影響報表與卡片的本年累計、今年、去年，不影響清單篩選） | 1 月 | S | s3b4 |
+
+s3b 的五條政策（2026-12-05，編號 A42 起；A41 保留給看板設計 §11.5.2.9 的甘特圖上限，目前寫死不做政策）。
 
 補盤（2026-11-11，使用者裁決補盤缺漏也要排進修正）另併入既有項：A31 營運時區 Asia/Taipei 的其他寫死處（`TaipeiBusinessTime.cs`、`FieldImportParser.cs`、`ReportRules.cs` 補 "+08:00"、前端 `field-type-registry.ts`、`FilterValueInput.vue`）併入 A17 一起改；A7 的「明天到期」另一處 `TaskRepositories.cs:105` 併入 p1 的 A6／A7。
 
@@ -356,6 +363,12 @@
 - 平台支援的語系只有已安裝翻譯的四種（`I18nText.SupportedLocales`，政策的選項由 `IInstalledLocales` 提供）；i4a 換成已安裝語系包。
 - 前端 `FALLBACK_LOCALE`（繁中）：只在伺服器連不上、還沒取得預設語系時當翻譯包的退回；伺服器連得上時一律用政策的預設語系。伺服器連不上時全部語系可選、維持繁中。
 - 產生（不是輸入）多語文字的地方仍產生四語：分錄沖銷欄位標籤與簽核流程圖的新節點名稱。
+
+**可寫死（s3b，2026-12-05，列清單供使用者過目；完整清單見 [s3b 設計](2026-12-05-s3b-period-lock-report-structure-design.md) §17）**
+
+- 期間判斷依據欄位日期小於或等於鎖定日（含當天），空日期不鎖定；計算欄位、自動轉移、靜默重算的豁免；鎖定日不能晚於今天；解鎖必填原因、歷程只增不改。
+- 依據欄位被引用時不能刪除、停用、改型別；MCP 不能鎖定、解鎖；整批重算保留已鎖定記錄的原值。
+- 小計與「其他」不靠相加（獨立重算或「全部減已列出」）；前 N 名並列一起列出；列結構公式只收四則、括號、`ROUND`、`IF`，引用顯示值。
 
 **已知限制（p3）**
 

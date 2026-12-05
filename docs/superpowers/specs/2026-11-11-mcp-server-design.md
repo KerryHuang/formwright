@@ -203,7 +203,7 @@ mcp1 唯讀工具對應的既有 request（builder 審查時逐一查證，12 �
 | `business.read` | 模組清單與 schema、查記錄、記錄歷程、報表、任務、簽核查詢 | mcp1 |
 | `business.write` | 建立／修改記錄、任務與留言、送簽；高風險：刪除記錄、簽核同意／退回 | mcp2 |
 | `design.read` | 讀模組設計、規則、流程、應用程式 | mcp3 |
-| `design.write` | 改模組設計；高風險：刪欄位、刪模組、套用應用程式、改權限 | mcp3 |
+| `design.write` | 改模組設計；高風險：刪欄位、刪模組（2026-12-05 依 platform.md mcp3-4、mcp3-5 答 A，套用應用程式、改權限沒有 AI 工具，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)） | mcp3 |
 | `ops.read` | 維運唯讀工具（維運設計 §4.1） | mcpO1（隨 O4） |
 | `ops.act` | 維運處置工具，一律高風險（維運設計 U2） | mcpO2（隨 O6） |
 
@@ -374,7 +374,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 
 - 政策 `mcp.highRiskTools`（mcp2b 加；型別是「多選代碼」，政策登記要新增這個型別）。出廠清單見 §14。
 - 只有寫入類工具能加進清單；唯讀工具不能設成高風險，因為唯讀沒有可預演的影響。
-- **地板**（依 C7 使用者裁決（2026-11-12）；寫死，不能移出清單）：改權限、套用應用程式套件、刪除模組或欄位、全部維運處置工具。理由：這些一旦做錯會影響整個系統或安全，屬於安全檢查。
+- **地板**（依 C7 使用者裁決（2026-11-12）；寫死，不能移出清單）：改權限、套用應用程式套件、刪除模組或欄位、全部維運處置工具。理由：這些一旦做錯會影響整個系統或安全，屬於安全檢查。**（2026-12-05 註記：「改權限」「套用應用程式套件」沒有 AI 工具——platform.md mcp3-4、mcp3-5 答 A，AI 不能改權限、不能開關或套用應用程式——所以實際會出現在工具目錄的地板只有 `delete_field`、`delete_module` 與維運處置；這兩項保留在地板的說明是「若將來開放這類工具，預設就是高風險」。見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §7.7。）**
   - 和裁決的關係：使用者 2026-11-11 裁決是「高風險清單可在系統設定調」，沒有說哪些不能調；地板等於把這幾項從「可調」裡拿掉，所以不是主控能定的，經使用者 2026-11-12 裁決（§20 C7 選項 1）接受。
 - 其他高風險工具（例如刪除記錄、簽核同意與退回）管理員可以移出，移出後改成一般寫入，直接執行並照記稽核。
 
@@ -442,12 +442,12 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - approve、reject（預演＝下一關、會觸發的轉移與效果）。
 - 確認碼機制在 mcp1 已建好。mcp2b 新增工具、`mcp.highRiskTools` 政策與「多選代碼」政策型別，再加上 elicitation 確認（§6.3.1，使用者 2026-11-26 裁決）。
 
-**mcp3 設計器**（`design.read`、`design.write`；工具照對應 request 原本的宣告把關——`IDesignerRequest`、`IPermissionAdminRequest`、`ISystemAdminRequest`——沒有對應權限就被 behavior 擋下。權限軸起，宣告 `IPermissionAdminRequest` 的請求（改模組權限、開關應用程式、帳號與成員）在 MCP 通道一律拒絕，直到 mcp3-4 有答案並加權杖範圍，見[權限軸設計](2026-11-19-permission-axes-design.md) §14、M8）
+**mcp3 設計器（2026-12-05 起以 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) 為準，下列大綱已被取代：沒有 `apply_app_package`、`close_app`、`set_module_permissions`、`set_workflow`，高風險只有刪欄位、刪模組）**（`design.read`、`design.write`；工具照對應 request 原本的宣告把關——`IDesignerRequest`、`IPermissionAdminRequest`、`ISystemAdminRequest`——沒有對應權限就被 behavior 擋下。權限軸起，宣告 `IPermissionAdminRequest` 的請求（改模組權限、開關應用程式、帳號與成員）在 MCP 通道一律拒絕，直到 mcp3-4 有答案並加權杖範圍，見[權限軸設計](2026-11-19-permission-axes-design.md) §14、M8）
 
 - 讀：describe_module_design（含規則、流程、檢視、權限設定）、list_apps、get_app。
 - 一般寫入：create_module、add_field、update_field、add_block、set_workflow、create_view、create_report。
 - 高風險：delete_field、delete_module、apply_app_package（預演＝套件預覽）、close_app、set_module_permissions。
-- mcp3 開工前要另寫設計，重點是 AI 建模組的流程：先產出完整定義、一次預演，再逐步套用。
+- mcp3 設計已寫（2026-12-05）：[mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)。AI 建模組的流程是先整份定義驗證與預覽、再一次建成草稿（啟用由人按），日常小改用逐項工具；切成 mcp3a～mcp3d 四個子段。
 
 **mcpO1 維運唯讀**（`ops.read`，隨維運 O4）
 
@@ -761,7 +761,7 @@ mcp2 以後與 O3–O6 怎麼穿插，由主控依當時進度排定。mcp4 可�
 | mcp1b | 前端：個人「AI 存取權杖」頁、管理員「AI 連線」頁、設計器欄位旗標、政策頁分類（mcp1a 已做）、手冊章節（手冊 §24）；實作差異見 §13.5 末「mcp1b 實作回填」 | mcp1a | 四種寬度走查；從畫面建權杖→Claude Code 連上→撤銷後被拒 |
 | mcp2a | 一般寫入工具、冪等鍵（[mcp2a 計畫](../plans/2026-11-11-mcp-server-mcp2a.md)）；寫入迴圈偵測（依 C3 使用者裁決（2026-11-12）：同一權杖或來源反覆寫同一筆，政策 `ops.ruleLoopTriggersPerRecord`） | mcp1 | 對照測試：MCP 建立／修改的記錄與畫面建立的完全相同（含事件、檢查、歷程）；重送同一冪等鍵不重複寫 |
 | mcp2b | 高風險業務工具、`mcp.highRiskTools` 與「多選代碼」政策型別 | mcp2a | 刪除與簽核同意都要兩段式；目標版本改變後確認碼失效；管理員把刪除移出清單後改成一般寫入；地板項目移不出去（依 C7 使用者裁決（2026-11-12）） |
-| mcp3 | 設計器工具（另寫設計） | mcp2b | 用 AI 從零建一個兩模組的小應用程式，設計器畫面看到結果一致；套用套件走兩段式 |
+| mcp3 | 設計器工具（另寫設計） | mcp2b | 用 AI 從零建一個兩模組的小模組（草稿，由人啟用），設計器畫面看到結果一致；（2026-12-05：拿掉「套用套件走兩段式」，AI 不套用套件，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)，驗收 AC-20～AC-25、AC-26～AC-30） |
 | mcp4 | OAuth 2.1：受保護資源中繼資料、內建授權伺服器、CIMD 與 DCR、同意頁、授權列在個人頁 | mcp1 | Claude.ai 自訂連接器與 ChatGPT developer mode 連上雲端測試站並查到資料；撤銷授權後被拒 |
 | mcpO1 | 維運唯讀工具、維運服務帳號（權杖注入依 C6）、`ops.read`、`ops.remoteDiagnosticsEnabled`（依 C1） | mcp1、O4 | 照維運設計 O4 驗收；另驗服務帳號查業務記錄被拒、不能登入畫面、`Ops:Edition`＝`OnPrem` 時認證被拒 |
 | mcpO2 | 維運處置工具、`ops.act` | mcp1、O6 | 照維運設計 O6 驗收 |
@@ -1043,6 +1043,8 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 | `mcp.confirmTtlSeconds` | 確認碼有效時間 | 300 | S | 60–1800 | mcp1a |
 | `mcp.highRiskTools` | 高風險工具清單（多選代碼） | 刪除記錄、簽核同意、簽核退回，加上地板項目 | S | 只能選寫入類工具；地板項目移不出（依 C7 使用者裁決（2026-11-12）） | mcp2b |
 | `mcp.highRiskWithoutElicitation` | client 不支援 elicitation 時：退回確認碼（`code`）或拒絕高風險工具（`reject`） | `code` | S | 兩個選項 | mcp2b（主控裁決，待使用者確認） |
+| `mcp.designToolsEnabled` | 允許 AI 設計器工具（2026-12-05 加；mcp3a，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §9） | 否 | S | — | mcp3a |
+| `mcp.designWritesPerMinute` | AI 設計器寫入每分鐘上限（2026-12-05 加；mcp3b） | 10 | S | 1–60 | mcp3b |
 
 沿用其他文件的政策，不另設：
 
@@ -1074,7 +1076,8 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 - 認證失敗依 IP 降速。
 - 「不提供給 AI」欄位在權限解析隱藏（含篩選與排序、連帶公式、彙總、標題、簽核臨時讀取權與明細）；附件內容不經 MCP 回傳。
 - 工具名稱與描述是固定文字，不夾帶使用者定義的內容；記錄內容一律放在標成不可信的 `data` 區。
-- 高風險地板（依 C7 使用者裁決（2026-11-12））：改權限、套用應用程式套件、刪除模組或欄位、全部維運處置工具。唯讀工具不能設成高風險。
+- 高風險地板（依 C7 使用者裁決（2026-11-12））：改權限、套用應用程式套件、刪除模組或欄位、全部維運處置工具（改權限與套用套件沒有 AI 工具，見 §6.4 註記）。唯讀工具不能設成高風險。
+- mcp3 新增的可寫死項目（2026-12-05，細節與分類見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §17）：工具清單、名稱、級別、範圍歸屬；`design.*` 只給有設計器權限的人、`design.write` 要連同 `design.read`；AI 不能改權限、設定「不提供給 AI」、開關積木包、啟用停用模組、寫流程類設定；定義帶權限或 AI 旗標整份拒收、不能引用 AI 看不到的欄位；「影響既有資料」的三種分類；修改類比對 `moduleVersion`；範本格式 2 作為定義格式；`describe_module_design` 的 `include` 區段；迴圈偵測的目標對照。數量上限與預設值一律是政策。
 - 確認碼單次有效，綁權杖、工具、參數雜湊、目標版本；只存雜湊；驗證失敗不說明原因。
 - 稽核寫不進去就不回資料；權杖、確認碼、密碼不進稽核與 log。
 - 只在 HTTPS 收權杖（loopback 例外；地端內網要放行 HTTP 必須明確設部署設定，啟動記 Warning）。

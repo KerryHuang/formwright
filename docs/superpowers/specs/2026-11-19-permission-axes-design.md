@@ -182,6 +182,8 @@
 
 反射列出「宣告了 `IPermissionAdminRequest` 的型別」只能發現宣告數量改變，抓不到「新 handler 忘了宣告、直接寫表」。所以防線放在資料寫入本身：**追蹤式寫入**（`Add`／`Remove`／改屬性後 `SaveChanges`）一律經 SaveChanges 攔截器逐列檢查；**批次寫入**（`ExecuteDelete*`／`ExecuteUpdate*`）只准走四個登記的批次入口，入口在執行期檢查許可與參數；其他地方的批次寫入與任何對守衛表的原生 SQL 由清單測試禁止（T9；不採 Roslyn 分析：要另寫並維護分析器規則）。第二輪核對後拿掉了指令層的 SQL 文字比對（取捨見本節末）。
 
+**範圍物件的回歸防線（2026-12-05，[HRM 設計](2026-12-05-hrm-design.md) §8.4、§26）：** HRM 的 hr1b 把 `EffectivePermissions.OwnerUserIds` 換成範圍物件（人員集合、部門集合、模組主體描述），約 20 個讀取路徑（清單與報表 SQL、單筆讀取、列印、刪除檢查、參照驗證、明細挑選、事件、任務可見性、簽核臨時讀取、MCP）都要走同一個範圍物件。比照本節的做法補一份清單測試：任何讀取路徑自己比 `OwnerUserId` 就失敗，漏一處就是越權讀取；清單與寫入邊界的清單測試並列維護。
+
 **守衛表**（Domain 常數 `AuthorizationTables`）：`Dynamic_GroupProgramPrivilege`、`Dynamic_UserProgramPrivilege`、`Dynamic_FieldPermission`、`Dynamic_ModuleDataScope`、`Dynamic_FieldOptionScope`、`Dynamic_FieldGrant`、`Dynamic_AppGrant`、`Dynamic_ModuleActionScope`、`Dynamic_UserGroupMapping`；另加 `Dynamic_Field` 的兩個守衛欄：`VisibilityRestricted` 改成 false（放寬可見性；今天沒有任何程式這樣改）、`ExcludeFromAi` 的任何寫入（mcp1a 起，含新增時為 true）。不列：`Dynamic_PermissionGroup`（群組本身沒有權限內容）、報表分享、儀表板指派、任務檢視分享（共用檢視，使用者裁決歸設計）。
 
 **寫入許可**（Domain 的 `AuthorizationWriteScope`）：許可是一個物件，掛在 `AsyncLocal` 上，**只能用 `AuthorizationWriteScope.RunAsync(permit, body)` 開**——同一個 async 方法裡設定、`await body()`、`finally` 還原外層並把許可標為已關閉。沒有回傳許可給呼叫端的 API（不提供 `BeginAsync` 或 `using` 形式），所以不會出現「在 async helper 裡設定 `AsyncLocal`、回到呼叫端已經不在」的誤擋。規則：
@@ -441,16 +443,17 @@
 ## 14. 與其他段的接點
 
 - **mcp1a**（後端地基）：
-  - 加入請求通道後，`PermissionAdminGate` 在 MCP 通道一律回 `McpChannel`（M8 擴大，使用者 2026-11-20 確認）；`PermissionAdminBehavior` 經 gate，所以所有宣告 `IPermissionAdminRequest` 的請求在 MCP 通道都是 403 `mcpPermissionAdminDenied`，即使權杖擁有者是系統管理員。理由：mcp3-4（AI 能不能改權限）還在 A 區等使用者答，推薦是不提供；在沒有對應範圍的情況下，最保守的預設是 AI 這條路完全拿不到權限設定。使用者若選「提供」，再加一個權杖範圍（例如 `permissions.write`），gate 改成「通道是 MCP 時要有該範圍」，不改表。
+  - 加入請求通道後，`PermissionAdminGate` 在 MCP 通道一律回 `McpChannel`（M8 擴大，使用者 2026-11-20 確認）；`PermissionAdminBehavior` 經 gate，所以所有宣告 `IPermissionAdminRequest` 的請求在 MCP 通道都是 403 `mcpPermissionAdminDenied`，即使權杖擁有者是系統管理員。理由：mcp3-4（AI 能不能改權限）還在 A 區等使用者答，推薦是不提供；在沒有對應範圍的情況下，最保守的預設是 AI 這條路完全拿不到權限設定。使用者若選「提供」，再加一個權杖範圍（例如 `permissions.write`），gate 改成「通道是 MCP 時要有該範圍」，不改表。**（2026-12-05：mcp3-4 已答 A（不提供，AI 只回建議），M8 為定案，不加 `permissions.write` 範圍；見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)。）**
   - 通道是 request 範圍的服務，巢狀 mediator 請求沿用；背景工作（Demo）換了 DI scope 會變回預設通道，所以 MCP 進來的請求一律在排入背景前被擋（M4）。
   - 「不提供給 AI」旗標的寫入規則照 §7.3 的契約。
   - 測試 PAX-22 由 mcp1a 實作，算 mcp1a 的驗收；權限軸-a 不宣稱它通過。
-- **MCP 通道可用與禁止的操作**（M8 落地後、mcp3-4 答覆前）：
+- **MCP 通道可用與禁止的操作**（M8；2026-12-05 起 mcp3-4 已答 A，這份清單是定案，不再是暫定）：
   - 可用（照設計器動作與權杖範圍）：建模組、加欄位（含主檔貢獻者區塊，Derived 不經 gate）、改欄位（不動「不提供給 AI」旗標時）、加區塊、狀態機、檢視、報表、刪欄位、刪模組（Cleanup）、從範本建立（權限建議一律略過並回 warnings）、建立或修改不含 `allowHiddenSource = true` 的事件。
   - 禁止（403 `mcpPermissionAdminDenied`）：改模組權限、開啟／關閉／重新開啟／刪除應用程式、產生 Demo 資料、含 `allowHiddenSource = true` 的事件、設定或變更「不提供給 AI」旗標、系統權限 API、群組成員、建立或修改使用者、刪除群組。
   - 管理 API 的保證：系統權限、成員、帳號這些請求即使將來被誤登記成工具，也會被 gate 擋下；不靠「工具清單沒列」當唯一保證。
+- **HRM**（2026-12-05，[HRM 設計](2026-12-05-hrm-design.md) §7.3，依 11-20 裁決 apps.md HRM-6 選 A）：新增系統權限 `SYS00002`「組織管理」（只用 `CanEdit`，同 `SYS00001`，T2），`SystemProgramCodes.All` 要加入；只有系統管理員能授予、持有者不能授予任何人（含自己），授予與收回記稽核並發安全事件 `organization.granted`。`SystemAdminBehavior` 對組織與使用者部門相關的請求改成「系統管理員或 `SYS00002`」，其餘系統管理員專屬請求不變；§7.4 的寫入邊界不受影響（`SYS00002` 列走既有守衛表 `Dynamic_GroupProgramPrivilege`、`Dynamic_UserProgramPrivilege`，只准系統管理員請求寫入）。
 - **mcp1b**（畫面）：欄位設定的「不提供給 AI 工具」勾選框依 `me.permissionAdmin` 切停用並說明，和權限分頁同一句提示。
-- **mcp3**（設計器工具）：MCP 設計 §7.2 原寫「工具一律走 `IDesignerRequest`」，與本段矛盾（`SaveModulePermissionsRequest` 已移除 `IDesignerRequest`，套件開關多了 `IPermissionAdminRequest`），本次同步改成「照對應 request 原本的宣告把關」。mcp3 原列的高風險工具 `apply_app_package`、`close_app`、`set_module_permissions` 在 M8 下一律被拒，mcp3 寫設計時依 mcp3-4 的答案決定保留、改範圍或拿掉，並在 feature.md 補「⛔ 等：權限軸」（分流 E5）。
+- **mcp3**（設計器工具）：MCP 設計 §7.2 原寫「工具一律走 `IDesignerRequest`」，與本段矛盾（`SaveModulePermissionsRequest` 已移除 `IDesignerRequest`，套件開關多了 `IPermissionAdminRequest`），本次同步改成「照對應 request 原本的宣告把關」。mcp3 原列的高風險工具 `apply_app_package`、`close_app`、`set_module_permissions` 在 M8 下一律被拒，mcp3 寫設計時依 mcp3-4 的答案決定保留、改範圍或拿掉，並在 feature.md 補「⛔ 等：權限軸」（分流 E5）。**（2026-12-05：mcp3-4、mcp3-5 都答 A，三個高風險工具全部拿掉，沒有 AI 的套件開關與權限工具；權限軸與 pkg1 都已上線，不必補「⛔ 等」。見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)。）**
 - **pkg1**（套件更新）：套用新模組的權限建議走 `SaveModulePermissionsRequest`（要權限設定；pkg1 已定要系統管理員，管理員自動有）；既有模組的權限修改只列出不套用（pkg1-4 推薦）。pkg1 若新增寫授權表的服務呼叫，§7.4 的寫入邊界會在執行期擋下、清單測試會要求登記。
 - **O2**：沿用 `AuditBehavior`、`SecurityIncidents`、`IncidentTitles`、寄送佇列；o2e（監控頁、稽核頁）若已上線，稽核頁要認得 `group.systemPrivileges`、`user.systemPrivileges` 兩個新代碼的顯示名稱（權限軸-b 補四語）。
 
@@ -630,7 +633,7 @@
 - **M5 連動事件「允許複製被隱藏的值」歸授權，且一般隱藏欄位納入公式閉包**（§7.3、§12.3）。理由：這個旗標就是放寬可見性，和「不提供給 AI」同類；使用者 11-19 的授權清單沒列到它，是因為當時還沒查到這條路徑。閉包擴大會讓「事件引用了引用隱藏欄位的公式」從不必勾變成必須勾（§6.3 S1）。選錯代價：拿掉 handler 的 gate 呼叫與畫面停用；閉包還原一行。
 - **M6 帶表頭的值依呼叫端在表頭的可見性**（§12.2）。理由：拆軸後它變成設計者自助取得隱藏值的路徑，修法只是過濾一份字典，畫面行為不變；直接呼叫 API 的結果會變（§6.3 S2）。選錯代價：還原一行過濾。
 - **M7 系統權限可授予群組或個人，清單顯示有效結果、編輯只動直接設定**（§5、§8、§11）。理由：沿用既有兩張表，小公司常只有一人管權限；分開兩種值才不會把繼承的權限存成個人。選錯代價：只開群組時，畫面拿掉使用者頁的區塊、API 拿掉一支。
-- **M8 MCP 通道一律不能行使權限設定，範圍擴大到套件開關、Demo、帳號與成員管理**（§14），直到使用者答 mcp3-4 並加對應權杖範圍。這會讓 mcp3 原列的 `apply_app_package`、`close_app` 在 MCP 上不能用。選錯代價：加一個範圍與 gate 一個條件，不改表。
+- **M8 MCP 通道一律不能行使權限設定，範圍擴大到套件開關、Demo、帳號與成員管理**（§14），（原寫「直到使用者答 mcp3-4 並加對應權杖範圍」；2026-12-05 mcp3-4 已答 A（不提供），M8 為定案，不再等待。）這會讓 mcp3 原列的 `apply_app_package`、`close_app` 在 MCP 上不能用。選錯代價：加一個範圍與 gate 一個條件，不改表。
 - **M9 安全事件依實際持有者變化觸發**，含成員異動與刪除群組（§9）。理由：只看系統權限 API 會漏掉「把人加進持有權限設定的群組」。選錯代價：只留兩支 API 的觸發，拿掉四個 handler 的比對。
 - **M10 升級帶入只做一次，回滾不刪資料、重新升級不重帶**（§6.3）。理由：避免「回滾再升級」讓已收回的權限設定復活或讓事後的授予消失。代價：回滾期間直接寫庫新增的設計器修改權不會被帶入，要人工檢查；要強制重帶得刪標記。選錯代價：改成每次啟動都補帶，`RunAsync` 拿掉標記判斷。
 

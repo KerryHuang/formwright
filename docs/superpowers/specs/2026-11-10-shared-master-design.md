@@ -679,7 +679,7 @@ s2d 完成時，報價單、訂單、出貨單仍是兩套並存（s2e 才合併
 | `cost` | 基本（pb0 修訂，原貢獻：進銷存） | 進銷存 `price`（作為進價的用法） | `standard_price` | 會計視圖的標準價 |
 | `category` | 基本（pb0 修訂，原貢獻：進銷存） | 進銷存同名 | `categ_id` | 物料群組 |
 | `style` | 基本 | 無（新增，pb0） | `product_tmpl_id`（變體所屬的範本） | 可配置物料 |
-| `safetyStock` | 貢獻：進銷存 | 進銷存同名 | 最小庫存規則 | MRP 視圖 |
+| `safetyStock` | 貢獻：進銷存（2026-12-05：s4p1 起改為採購貢獻的最低量 `reorderMin`，另有 `mainSupplier`、`reorderQty`，見 [s4p 設計](2026-12-05-s4p-production-purchase-planning-design.md) §5.3） | 進銷存同名 | 最小庫存規則 | MRP 視圖 |
 
 ### 12.5 對會計（s3c）的影響
 
