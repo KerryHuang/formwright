@@ -135,7 +135,7 @@ public class DeleteAppHandler(
 
     /// <summary>
     /// 卸除（s2e §4.15）：刪掉整合建立的事件、檢查、轉換、履約來源列與欄位（含記錄上的值鍵），整合列回 Waiting、ItemsJson 清空、宣告保留。
-    /// 擁有者自己被刪時只刪它的整合事件（其餘跟著模組移除）。回被移除來源列的目標模組（呼叫端同一批重算）。
+    /// 擁有者自己被刪時只刪它的整合事件與履約來源列（其餘跟著模組移除）。回被移除來源列的目標模組（呼叫端同一批重算）。
     /// </summary>
     private async Task<List<long>> UninstallAsync(App app, IReadOnlyList<IntegrationUninstallSet> sets, CancellationToken ct)
     {

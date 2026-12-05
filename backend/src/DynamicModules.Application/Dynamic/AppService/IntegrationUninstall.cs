@@ -45,10 +45,11 @@ public sealed class IntegrationUninstallPlanner(
             }
             if (owner.Id == app.Id)
             {
-                // 擁有者被刪：它的整合事件（含來源在夥伴模組上的）一起刪，其餘照 #179 跟著模組或轉換移除
+                // 擁有者被刪：它的整合事件（含來源在夥伴模組上的）一起刪，其餘照 #179 跟著模組或轉換移除。
+                // 它的履約來源列也列進集合（s2g4 B6）：來源列隨擁有者移除，夥伴宣告接收它的履約欄位（如已預留）卸除時不再被它擋
                 var own = new List<ModuleEvent>();
                 foreach (var key in items.Events) if (await events.GetByKeyAsync(key, ct) is { } e) own.Add(e);
-                sets.Add(new IntegrationUninstallSet(row, [], own, [], new HashSet<long>(), []));
+                sets.Add(new IntegrationUninstallSet(row, [], own, [], new HashSet<long>(), await traceTotals.ListSourcesOfAsync(row.AppId, row.Code, ct)));
                 continue;
             }
             // 宣告裡找不到這個整合：無法證明它沒掛在這個積木包上，照「掛著」處理（fail closed）
