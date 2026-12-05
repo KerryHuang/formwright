@@ -20,7 +20,7 @@ const num = (n: number, row: AvailabilityRow) => `${n.toLocaleString(locale.valu
 const columns = computed<QTableColumn<AvailabilityRow>[]>(() => [
   ...(report.data.value?.dimLabels ?? []).map((label, i) => ({
     name: `dim${i}`, label: resolveI18n(label, locale.value), align: 'left' as const,
-    field: (r: AvailabilityRow) => r.dims[i]?.title ?? t('ledger.availabilityAll'),
+    field: (r: AvailabilityRow) => { const d = r.dims[i]; return !d ? t('ledger.availabilityAll') : d.title ?? t('ledger.availabilityNoAccess'); },
   })),
   { name: 'onHand', label: t('ledger.onHand'), align: 'right', field: (r) => num(r.onHand, r) },
   { name: 'excluded', label: t('ledger.excluded'), align: 'right', field: (r) => num(r.excluded, r) },

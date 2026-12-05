@@ -13,7 +13,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 申請單 a-doc（送出時 claim 保留；數量超過 50 有 warn 檢查）。全部虛構，不放進 backend/apps/。
 /// </summary>
 [Trait("Category", "Postgres")]
-public sealed class AllocationCoreTests : IDisposable
+public sealed partial class AllocationCoreTests : IDisposable
 {
     private const string Apps = Base + "/apps";
     private const string Thing = "tal-thing", Stock = "tal-stock", Hold = "tal-hold", Doc = "tal-doc";

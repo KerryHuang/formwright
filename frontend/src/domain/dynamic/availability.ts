@@ -1,7 +1,8 @@
 import type { I18nText } from './types';
 
 /** 可用量報表（s2g4 C-06，設計 §15.3 D-48）：佔用帳依全部維度列出現量、不計入、已佔用、可用。 */
-export interface AvailabilityDim { id: number; title: string }
+/** title 缺：呼叫者看不到那筆記錄（審查 R1），只給 id。 */
+export interface AvailabilityDim { id: number; title?: string | null }
 export interface AvailabilityRow {
   dims: (AvailabilityDim | null)[];
   onHand: number; excluded: number; allocated: number; available: number;

@@ -208,5 +208,11 @@
     "en-US": "\"{0}\" cannot be run in the record's current status",
     "th": "ทำ \"{0}\" ในสถานะปัจจุบันของรายการไม่ได้",
     "vi": "Không thể chạy \"{0}\" ở trạng thái hiện tại của bản ghi"
+  },
+  "AvailabilityRestricted": {
+    "zh-TW": "可用量要能讀取全部的餘額與佔用記錄，而且數量與維度欄位沒有被隱藏",
+    "en-US": "Availability requires reading all balance and allocation records, with the quantity and dimension fields visible",
+    "th": "การดูปริมาณที่ใช้ได้ต้องอ่านบันทึกยอดคงเหลือและการจัดสรรได้ทั้งหมด และต้องไม่ซ่อนฟิลด์จำนวนและมิติ",
+    "vi": "Xem số lượng khả dụng cần đọc được toàn bộ bản ghi số dư và phân bổ, và không ẩn trường số lượng và chiều"
   }
 }
