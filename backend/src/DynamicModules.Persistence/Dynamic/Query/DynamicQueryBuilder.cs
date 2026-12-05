@@ -116,11 +116,13 @@ public static class DynamicQueryBuilder
         if (q.Where is not null) where.Append(" AND ").Append(Node(q.Where, ctx, q.Today));
         if (q.CancelledParents is { CancelledValues.Count: > 0 } cp)
         {
+            // 表頭狀態直接讀記錄值，不靠狀態欄的索引（狀態欄可關掉可篩選、可排序，審查 M5）；明細欄是參照，一定有索引
             ctx.Parameters.Add("pd", cp.DetailFieldId);
-            ctx.Parameters.Add("ps", cp.StatusFieldId);
+            ctx.Parameters.Add("pm", cp.ParentModuleId);
+            ctx.Parameters.Add("ps", cp.StatusFieldKey);
             var values = string.Join(", ", cp.CancelledValues.Select((v, i) => { ctx.Parameters.Add($"pc{i}", v); return $"@pc{i}"; }));
             where.Append(" AND r.\"Id\" NOT IN (SELECT d.\"RecordId\" FROM \"Dynamic_RecordIndex\" d WHERE d.\"FieldId\" = @pd AND d.\"RefKey\" IN ")
-                .Append($"(SELECT CAST(h.\"RecordId\" AS TEXT) FROM \"Dynamic_RecordIndex\" h WHERE h.\"FieldId\" = @ps AND h.\"TextValue\" IN ({values})))");
+                .Append($"(SELECT CAST(h.\"Id\" AS TEXT) FROM \"Dynamic_Record\" h WHERE h.\"ModuleId\" = @pm AND {dialect.JsonKeyText("h.\"ValuesJson\"", "@ps")} IN ({values})))");
         }
 
         if (q.SumField is null)

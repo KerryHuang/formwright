@@ -45,7 +45,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     /// </summary>
     public sealed class Prepared(Module module, ModuleCheck check, ConditionNode? where, Dictionary<long, Field> fields)
     {
-        /// <summary>明細模組：表頭處於取消類狀態的列不計（s2g2 設計 §7.2）；不是明細、表頭沒有流程或狀態欄沒有索引時為 null。</summary>
+        /// <summary>明細模組：表頭處於取消類狀態的列不計（s2g2 設計 §7.2）；不是明細、表頭沒有流程或沒有取消類狀態時為 null（狀態讀記錄值，不靠索引）。</summary>
         public AggregateCancelledParents? CancelledParents { get; init; }
         public Module Module { get; } = module;
         public ModuleCheck Check { get; } = check;
@@ -78,9 +78,9 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         if (ModuleRelations.DetailFieldOf(module) is not { Config.RefTarget.Key: { } parentKey } detail) return null;
         if (await modules.GetByKeyAsync(parentKey, true, ct) is not { Workflow: { } wf } parent) return null;
         var status = parent.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId);
-        if (status is null || !RecordIndexer.ShouldIndex(status)) return null;
+        if (status is null) return null;
         var cancelled = wf.States.Where(s => s.Cancelled).Select(s => $"opt_{s.OptionId}").ToList();
-        return cancelled.Count == 0 ? null : new AggregateCancelledParents(detail.Id, status.Id, cancelled);
+        return cancelled.Count == 0 ? null : new AggregateCancelledParents(detail.Id, parent.Id, status.Key, cancelled);
     }
 
     /// <summary>這個狀態（寫入前或寫入後的值）符合 where 才有組。</summary>

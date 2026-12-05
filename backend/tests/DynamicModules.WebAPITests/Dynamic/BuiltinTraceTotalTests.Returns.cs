@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
@@ -218,6 +219,46 @@ public partial class BuiltinTraceTotalTests
         (await _admin.PutAsync($"{Base}/conversions/{ShipToReturn}", new StringContent(conversion.ToJsonString(), Encoding.UTF8, "application/json")))
             .StatusCode.Should().Be(HttpStatusCode.OK);
         (await ToleranceKit.ConversionAsync(_admin, ShipToReturn))["definition"]!["header"]!["same"]!.AsArray().Should().HaveCount(1, "設計器存檔保留 header.same");
+    }
+
+    /// <summary>把模組某欄位的可篩選、可排序關掉（欄位沒有索引），其餘照原設定存回。</summary>
+    private async Task UnindexAsync(InventoryRig rig, string code, string label)
+    {
+        var key = (await rig.F(code))[label];
+        var module = JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{rig.Key(code)}")).Content.ReadAsStringAsync())!;
+        var (block, field) = module["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray().Select(f => (Block: b, Field: f!)))
+            .Single(x => (string?)x.Field["key"] == key);
+        var config = field["config"]!.DeepClone();
+        config["isFilterable"] = false;
+        config["isSortable"] = false;
+        var put = await _admin.PutAsJsonAsync($"{Base}/fields/{field["id"]!.GetValue<long>()}", new
+        {
+            type = field["type"]!.GetValue<string>(), label = field["label"]!.DeepClone(), config, blockId = block!["id"]!.GetValue<long>()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task CancelledReturn_NotCounted_EvenWhenHeaderStatusHasNoIndex()   // 審查 M5
+    {
+        var s = await OpenAsync(inventory: true);
+        var rig = s.Rig!;
+        var keeper = _app.AsUser(Keeper);
+        await UnindexAsync(rig, "sreturn", "狀態");
+        var (_, _, shipment) = await ShippedOrderAsync(s, 10);
+        var cancelled = await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 3));
+        await rig.TransitionOk(keeper, await rig.GetAsync(Id(cancelled)), "sreturn", "已取消");
+
+        // 取消的 3 不計：退滿 10 並過帳都過得了檢查 inv-sreturn-within-source
+        var full = await R.OkAsync(await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 10));
+        await rig.TransitionOk(keeper, await rig.GetAsync(Id(full)), "sreturn", "已過帳");
+        // 沒取消的照算：比例放寬到 10% 後再轉 1，檢查仍擋（11 > 10）
+        await ToleranceKit.SetAsync(_admin, ShipToReturn, 10);
+        var over = await ReturnByConversionAsync(keeper, rig, shipment, "shipment-line", ShipToReturn, 1);
+        var body = await BodyOf(over);
+        over.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("退回量 11 超過原單數量 10");
     }
 
     // ---- 採購退回（T-G16、T-G18 第 4 步、T-G19） ----
