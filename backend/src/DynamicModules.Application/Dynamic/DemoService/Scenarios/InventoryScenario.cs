@@ -111,7 +111,13 @@ public sealed class InventoryScenario : IDemoScenario
                 at = After(at, 0);
                 plan.Update(receipt, at, Keeper, $"{label} 到貨過帳", Status("receipt", "posted"));
             }
-            foreach (var percents in spec.Receipts) Post(Receive(percents));
+            DemoRecord? firstReceipt = null;
+            foreach (var percents in spec.Receipts)
+            {
+                var receipt = Receive(percents);
+                Post(receipt);
+                firstReceipt ??= receipt;
+            }
             if (spec.Voided is { } voided)
             {
                 var receipt = Receive(voided);
@@ -129,6 +135,18 @@ public sealed class InventoryScenario : IDemoScenario
                 at = After(at, 0);
                 plan.Update(po, at, Buyer, $"{label} 結案", (ctx, r) => new UpdateRecordRequest(r.Id,
                     ctx.Purchase!.Values("po", ("status", ctx.Purchase.Opt("po", "closed"))), r.RowVersion));
+            }
+            // 採購退回（s2g2）：第 1 張採購單結案後，第 1 批到貨的第 1 列退 5 給供應商並過帳（已結案的採購單照常可退，D-10）；
+            // 採購單已進貨量回寫 295。走查同一張進貨單再退超過剩餘量會被擋
+            if (i == 0 && firstReceipt is { } source)
+            {
+                at = After(at);
+                var ret = plan.Convert("inv-preturn", at, Keeper, $"{label} 轉採購退回單", ctx => new ConvertRecordRequest(source.Id, "inv-receipt-to-preturn", null,
+                    ctx.Inventory!.Values("preturn", ("reason", ctx.Inventory.Opt("preturn", "quality")), ("returnDate", Iso(DateOnly.FromDateTime(at))),
+                        ("remark", PurchaseReturnRemark)),
+                    [new ConvertLineInput(source.DetailRows[ctx.Inventory.Ids.ModuleKeys["receipt-line"]][0].Id, 5)]));
+                at = After(at, 0);
+                plan.Update(ret, at, Keeper, $"{label} 採購退回過帳", Status("preturn", "posted"));
             }
         }
 
@@ -197,6 +215,9 @@ public sealed class InventoryScenario : IDemoScenario
             }));
         plan.Update(count, After(countAt, 0), Keeper, "盤點差異 過帳", Status("adjust", "posted"));
     }
+
+    /// <summary>採購退回示範單的備註（走查辨認用）。</summary>
+    public const string PurchaseReturnRemark = "採退示範：品質不良退 5";
 
     private static CreateRecordRequest Create(DemoContext ctx, string module, params (string Code, object? Value)[] items) =>
         new(ctx.Inventory!.Ids.ModuleKeys[module], ctx.Inventory.Values(module, items));

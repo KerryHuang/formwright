@@ -142,6 +142,32 @@ public sealed class ShipmentScenario : IDemoScenario
         var (toCentral, centralAt) = Order(16, MasterScenario.ShowcaseCompany, "指定送中部廠", [(MasterScenario.ShowcaseItemNo, 20)], address: central);
         Ship(toCentral, centralAt, "送中部廠", 20);
 
+        // ---- 銷貨退回（s2g2）----
+        // 倉管由出貨單轉銷貨退回單（草稿）：原單第 1 列退 qty，入庫倉沿用原出貨倉
+        (DemoRecord Return, DateTime At) Return(DemoRecord shipment, DateTime after, string label, int qty, string reason, string remark)
+        {
+            var at = After(after);
+            var ret = plan.Convert("inv-sreturn", at, Keeper, $"{label} 轉銷貨退回單", ctx => new ConvertRecordRequest(shipment.Id, "inv-shipment-to-sreturn", null,
+                ctx.Inventory!.Values("sreturn", ("reason", ctx.Inventory.Opt("sreturn", reason)), ("returnDate", Iso(DateOnly.FromDateTime(at))), ("remark", remark)),
+                [new ConvertLineInput(shipment.DetailRows[ctx.Inventory.Ids.ModuleKeys["shipment-line"]][0].Id, qty)]));
+            return (ret, at);
+        }
+
+        // 成功：出 8、退 3 過帳 → 訂單已出貨量 5、自動退回已確認、可再轉出貨 3；走查同一張出貨單再退 6 會被擋（只剩 5 可退）
+        var (returned, returnedAt) = Order(15, "遠見電子", ReturnOrderRemark, [("P-2003", 8)]);
+        var (returnedShip, returnedShipAt) = Ship(returned, returnedAt, "銷退示範出貨", 8);
+        var (sreturn, sreturnAt) = Return(returnedShip, returnedShipAt, "銷退示範", 3, "quality", "銷退示範：品質不良退 3");
+        plan.Update(sreturn, After(sreturnAt, 0), Keeper, "銷退示範 過帳", (ctx, r) => new UpdateRecordRequest(r.Id,
+            ctx.Inventory!.Values("sreturn", ("status", ctx.Inventory.Opt("sreturn", "posted"))), r.RowVersion));
+
+        // 擋下：訂單已完成（鎖定下游）時銷退留在草稿；走查由倉管過帳會被擋，要先由主管重開訂單
+        var (closed, closedAt) = Order(14, "綠野食品", ReturnClosedOrderRemark, [("P-2004", 5)]);
+        var (closedShip, closedShipAt) = Ship(closed, closedAt, "已完成訂單出貨", 5);
+        var completeAt = After(closedShipAt);
+        plan.Refresh(closed, completeAt, Sales, "已完成訂單 結案前重讀");
+        plan.Update(closed, completeAt, Sales, "已完成訂單 結案", OrderStatus("completed"));
+        Return(closedShip, completeAt, "已完成訂單", 2, "wrong", "銷退示範：訂單已完成，過帳前要先重開訂單");
+
         // ---- 走查用單據：上面的出貨都做完之後才建 ----
         var (partly, partlyAt) = Order(6, "綠野食品", "A-100 先出 3 個", [(MasterScenario.ShowcaseItemNo, 5)]);
         Ship(partly, partlyAt, "A-100 先出 3 個", 3);
@@ -201,6 +227,9 @@ public sealed class ShipmentScenario : IDemoScenario
     }
 
     public const string SupplierToleranceRemark = "供應商超收示範";
+
+    /// <summary>銷退示範訂單的備註（走查辨認用）。</summary>
+    public const string ReturnOrderRemark = "銷退示範：出 8、退 3", ReturnClosedOrderRemark = "銷退示範：已完成訂單要先重開";
 
     /// <summary>同設計器：讀出轉換現值、只改允許超轉比例、整份存回。</summary>
     private static async Task<ServiceResult> SetTolerance(DemoContext ctx, string key, decimal percent, CancellationToken ct)
