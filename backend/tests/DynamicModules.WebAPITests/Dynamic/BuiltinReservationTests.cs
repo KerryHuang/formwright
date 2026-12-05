@@ -532,5 +532,11 @@ public sealed partial class BuiltinReservationTests : IDisposable
         var hint = hints.EnumerateArray().Should().ContainSingle().Subject;
         hint.GetProperty("allocationModuleKey").GetString().Should().Be(Reserve);
         hint.GetProperty("dims")[0].GetProperty("side").GetString().Should().Be("line");
+
+        // 出貨明細也有提示（審查 S1，§9.7）：釋放效果的 each，維度依參照目標對應到列上的品項、表頭的倉庫
+        var shipHints = await (await _admin.GetAsync($"{Base}/modules/{_rig.Key("shipment-line")}/availability-hints")).Content.ReadFromJsonAsync<JsonElement>();
+        var shipHint = shipHints.EnumerateArray().Should().ContainSingle().Subject;
+        shipHint.GetProperty("allocationModuleKey").GetString().Should().Be(Reserve);
+        shipHint.GetProperty("dims").EnumerateArray().Select(d => d.GetProperty("side").GetString()).Should().Equal("line", "header");
     }
 }

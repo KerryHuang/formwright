@@ -131,7 +131,7 @@ public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculat
 }
 
 /// <summary>
-/// 提示描述（D-47）：啟用中的自動動作裡、以這個明細模組為 each 的 claim 效果，它的佔用帳就是提示對象。
+/// 提示描述（D-47）：啟用中的自動動作裡、以這個明細模組為 each 的 claim 或 release 效果（release 是 S1：例如出貨明細），它的佔用帳就是提示對象。
 /// 維度從 claim 的對應取來源（line／header 的欄位）；沒有對應的維度改找列上、再找表頭指向同一個模組的參照欄位；第一個維度找不到就不提示。
 /// </summary>
 public class GetAvailabilityHintsHandler(IModuleRepository modules, IEventRepository events, AvailabilityCalculator calculator)
@@ -143,8 +143,10 @@ public class GetAvailabilityHintsHandler(IModuleRepository modules, IEventReposi
         if (line is null) return ServiceResult.Success(Array.Empty<AvailabilityHint>());
         var header = ModuleRelations.ParentKeyOf(line) is { } parentKey ? await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) : null;
         var hints = new List<AvailabilityHint>();
-        foreach (var e in (await events.ListAsync(ct)).Where(e => e.Active))
-            foreach (var fx in e.Definition.Effects.Where(fx => fx.Kind == EventEffect.ClaimKind && fx.Each == line.Key))
+        // 先看 claim（它的對應最準），再看 release；同一本佔用帳只提示一次
+        var effects = (await events.ListAsync(ct)).Where(e => e.Active).SelectMany(e => e.Definition.Effects)
+            .Where(fx => fx.IsAllocationKind && fx.Each == line.Key).OrderBy(fx => fx.Kind == EventEffect.ClaimKind ? 0 : 1).ToList();
+        foreach (var fx in effects)
             {
                 if (hints.Any(h => h.AllocationModuleKey == fx.TargetModuleKey)) continue;
                 if (await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct) is not { } target) continue;
