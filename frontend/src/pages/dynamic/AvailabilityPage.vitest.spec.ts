@@ -58,7 +58,7 @@ describe('AvailabilityPage', () => {
     api.getAvailability.mockImplementation(async (key) => report(key, { onHand: null, excluded: null, allocated: null, available: null, unit: null, mixedUnits: true }));
     const mixed = await mountAt('/dynamic/c-hold/availability');
     const totals = mixed.w.get('[data-testid="availability-totals"]').text();
-    expect(totals).toContain('單位不同，不合計');
+    expect(totals).toContain('單位不同或無法確認，不合計');
     expect(totals).not.toMatch(/\d/);
   });
 });

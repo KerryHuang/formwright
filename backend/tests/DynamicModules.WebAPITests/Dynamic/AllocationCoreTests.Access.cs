@@ -118,6 +118,65 @@ public sealed partial class AllocationCoreTests
         }
     }
 
+    /// <summary>
+    /// 二次複審 F3：合計是否同單位以單位記錄身分判斷，不看遮罩後的名稱；有單位卻看不到名稱就無法證明相同，不合計（保守），
+    /// 也不從合計推出隱藏的單位是否相同。
+    /// </summary>
+    [Theory]
+    [InlineData("same-visible", false)]
+    [InlineData("mixed-visible", true)]
+    [InlineData("mixed-hidden", true)]
+    [InlineData("same-hidden", true)]
+    public async Task F3_ReportTotals_UnitIdentityNotMaskedName(string scenario, bool noTotals)
+    {
+        var a = await SetupAsync(UnitPackage());   // 期初 10
+        var bottle = await CreateAsync("tal-unit", ("名稱", "瓶"));
+        var kilo = await CreateAsync("tal-unit", ("名稱", "公斤"));
+        var keys = await FieldsByLabel(_admin, Thing);
+        var current = await JsonOf(await _admin.GetAsync($"{Base}/records/{a}"));
+        var set = await _admin.PutAsJsonAsync($"{Base}/records/{a}", new
+        {
+            values = new Dictionary<string, object?> { [keys["單位"]] = bottle }, rowVersion = current.GetProperty("rowVersion").GetString()
+        });
+        set.StatusCode.Should().Be(HttpStatusCode.OK, await Body(set));
+        var b = await CreateAsync(Thing, ("名稱", "物件乙"), ("單位", scenario.StartsWith("mixed") ? kilo : bottle));
+        await CreateAsync(Stock, ("物件", b), ("數量", 5), ("說明", "期初"));
+        var group = await GroupWithViewerAsync();
+        await GrantAsync(Thing, group, "all", scenario.EndsWith("hidden") ? ["單位"] : []);
+        await GrantAsync("tal-unit", group);
+        foreach (var m in new[] { Stock, Hold, Hold2 }) await GrantAsync(m, group);
+
+        var res = await ViewerReportAsync();
+        var body = await Body(res);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var totals = (await JsonOf(res)).GetProperty("totals");
+        JsonValueKind Kind(string key) => totals.TryGetProperty(key, out var v) ? v.ValueKind : JsonValueKind.Null;
+        totals.GetProperty("mixedUnits").GetBoolean().Should().Be(noTotals, scenario);
+        if (noTotals)
+            foreach (var key in new[] { "onHand", "excluded", "allocated", "available", "unit" })
+                Kind(key).Should().Be(JsonValueKind.Null, $"{scenario} 不合計 {key}");
+        else
+            (totals.GetProperty("onHand").GetDecimal(), totals.GetProperty("unit").GetString()).Should().Be((15m, "瓶"));
+        if (scenario.EndsWith("hidden")) body.Should().NotContain("公斤").And.NotContain("\"瓶\"");
+    }
+
+    /// <summary>二次複審 F3：沒宣告單位欄位的通用帳照常合計、不帶單位。</summary>
+    [Fact]
+    public async Task F3_ReportTotals_LedgerWithoutUnitField_SumsWithoutUnit()
+    {
+        await SetupAsync();   // 期初 10
+        var b = await CreateAsync(Thing, ("名稱", "物件乙"));
+        await CreateAsync(Stock, ("物件", b), ("數量", 5), ("說明", "期初"));
+        var group = await GroupWithViewerAsync();
+        foreach (var m in new[] { Thing, Stock, Hold, Hold2 }) await GrantAsync(m, group);
+
+        var res = await ViewerReportAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+        var totals = (await JsonOf(res)).GetProperty("totals");
+        (totals.GetProperty("mixedUnits").GetBoolean(), totals.GetProperty("onHand").GetDecimal()).Should().Be((false, 15m));
+        (totals.TryGetProperty("unit", out var u) ? u.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
+    }
+
     [Theory]
     [InlineData("stock-own")]
     [InlineData("hold-own")]

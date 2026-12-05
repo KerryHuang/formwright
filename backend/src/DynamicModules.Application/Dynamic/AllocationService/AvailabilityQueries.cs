@@ -29,7 +29,8 @@ public sealed record AvailabilityFilterOption(string Value, string? Title);
 public sealed record AvailabilityFilter(string Key, I18nText Label, IReadOnlyList<AvailabilityFilterOption> Options);
 /// <summary>
 /// 合計（審查 S2）：列出的列加總；可用＝現量－已佔用（等於全部列共同的上層可用量）。
-/// 列的單位不同（含有的列看不到單位）時不加總數量，四個數字與單位都是 null、MixedUnits 為 true（複審 N4）。
+/// 列的單位記錄不同、或有單位卻看不到名稱而無法確認相同時，不加總數量，四個數字與單位都是 null、MixedUnits 為 true（複審 N4、二次複審 F3）；
+/// 沒宣告單位欄位的帳照常合計、Unit 為 null。
 /// </summary>
 public sealed record AvailabilityTotals(decimal? OnHand, decimal? Excluded, decimal? Allocated, decimal? Available, string? Unit, bool MixedUnits);
 public sealed record AvailabilityResponse(string AllocationModuleKey, I18nText Name, IReadOnlyList<I18nText> DimLabels, IReadOnlyList<AvailabilityRowResponse> Rows)
@@ -113,7 +114,7 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         List<AvailabilityRow> rows;
         try { rows = await calculator.ListAsync(setup!, null, ct); }
         catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
-        var titles = new Dictionary<long, (string? Title, string? Unit)>();
+        var titles = new Dictionary<long, (string? Title, string? Unit, long? UnitId)>();
 
         // 篩選（審查 S2）：選項取自全部資料列；第一維度主檔上看得到的可篩選下拉與參照欄位
         var firstIds = rows.Select(r => long.Parse(r.Keys[0]!, CultureInfo.InvariantCulture)).Distinct().ToList();
@@ -154,21 +155,26 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         rows = rows.Where(Keep).ToList();
 
         var result = new List<AvailabilityRowResponse>();
+        var rowUnits = new List<(string? Name, long? Id)>();
         foreach (var r in rows)
         {
             var dims = new List<AvailabilityDim?>();
             foreach (var k in r.Keys)
                 dims.Add(k is null ? null : new AvailabilityDim(long.Parse(k, CultureInfo.InvariantCulture), (await TitleAsync(setup!, long.Parse(k, CultureInfo.InvariantCulture), titles, ct)).Title));
-            var unit = dims[0] is { } first ? (await TitleAsync(setup!, first.Id, titles, ct)).Unit : null;
+            var (_, unit, unitId) = dims[0] is { } first ? await TitleAsync(setup!, first.Id, titles, ct) : (null, null, null);
+            rowUnits.Add((unit, unitId));
             result.Add(new AvailabilityRowResponse(dims, r.OnHand, r.Excluded, r.Allocated, r.Available, unit));
         }
         result = result.OrderBy(r => r.Dims[0]?.Title ?? "", StringComparer.Ordinal).ThenBy(r => r.Dims[0]?.Id)
             .ThenBy(r => r.Dims.Count > 1 ? r.Dims[1]?.Title ?? "" : "", StringComparer.Ordinal).ToList();
-        var units = result.Select(r => r.Unit).Distinct().ToList();
-        var totals = units.Count > 1
-            ? new AvailabilityTotals(null, null, null, null, null, MixedUnits: true)
-            : new AvailabilityTotals(rows.Sum(r => r.OnHand), rows.Sum(r => r.Excluded), rows.Sum(r => r.Allocated), rows.Sum(r => r.OnHand) - rows.Sum(r => r.Allocated),
-                units.SingleOrDefault(), MixedUnits: false);
+        // 合計是否同單位（二次複審 F3）：以單位記錄 Id 判斷，不看遮罩後的名稱；有單位卻看不到名稱就無法證明相同，不合計，
+        // 也不讓合計透露隱藏的單位是否相同。沒宣告單位欄位的帳照常合計、不帶單位。
+        var sameUnit = setup.BalanceDef.UnitFieldId is null
+                       || (rowUnits.All(u => u.Name is not null || u.Id is null) && rowUnits.Select(u => u.Id).Distinct().Count() <= 1);
+        var totals = sameUnit
+            ? new AvailabilityTotals(rows.Sum(r => r.OnHand), rows.Sum(r => r.Excluded), rows.Sum(r => r.Allocated), rows.Sum(r => r.OnHand) - rows.Sum(r => r.Allocated),
+                rowUnits.Select(u => u.Name).FirstOrDefault(), MixedUnits: false)
+            : new AvailabilityTotals(null, null, null, null, null, MixedUnits: true);
         return ServiceResult.Success(new AvailabilityResponse(setup.Allocation.Key, setup.Allocation.NameI18n, setup.BalanceDims.Select(f => f.LabelI18n).ToList(), result)
             { Filters = filters, Totals = totals });
     }
@@ -181,13 +187,20 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
         _ => null,
     };
 
-    /// <summary>標題與單位：看不到的記錄不給標題（審查 R1）；單位見 <see cref="AvailabilityAccess.UnitTitleAsync"/>。</summary>
-    private async Task<(string? Title, string? Unit)> TitleAsync(AllocationSetup s, long id, Dictionary<long, (string?, string?)> cache, CancellationToken ct)
+    /// <summary>
+    /// 標題與單位：看不到的記錄不給標題（審查 R1）；單位名稱見 <see cref="AvailabilityAccess.UnitTitleAsync"/>。
+    /// UnitId 是維度記錄上單位參照的原始記錄 Id，只在內部判斷合計是否同單位（二次複審 F3），不回給呼叫者。
+    /// </summary>
+    private async Task<(string? Title, string? Unit, long? UnitId)> TitleAsync(AllocationSetup s, long id, Dictionary<long, (string?, string?, long?)> cache, CancellationToken ct)
     {
         if (cache.TryGetValue(id, out var hit)) return hit;
         var record = await records.GetAsync(id, ct);
-        if (record is null || !await access.CanSeeAsync(record, ct)) return cache[id] = (null, null);
-        return cache[id] = (record.Title, await access.UnitTitleAsync(s, record, records, ct));
+        if (record is null) return cache[id] = (null, null, null);
+        var unitId = s.BalanceDef.UnitFieldId is { } uf
+            ? EventService.EffectApplier.ReferenceId(RecordService.RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault($"f_{uf}"))
+            : null;
+        if (!await access.CanSeeAsync(record, ct)) return cache[id] = (null, null, unitId);
+        return cache[id] = (record.Title, await access.UnitTitleAsync(s, record, records, ct), unitId);
     }
 }
 
