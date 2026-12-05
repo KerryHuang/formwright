@@ -1,0 +1,8 @@
+{
+  "IntegrationOffWouldSkip": {
+    "zh-TW": "整合「{0}」目前沒有運作，這筆記錄填了需要連動的欄位，現在處理會漏記；請先讓整合恢復運作（重新開啟夥伴積木包或啟用整合），或清掉該欄位再操作",
+    "en-US": "The integration \"{0}\" is not running. This record has a field that must be carried over, so processing it now would leave it unrecorded; restore the integration first (reopen the partner block pack or enable the integration), or clear that field and try again",
+    "th": "การเชื่อมโยง \"{0}\" ไม่ได้ทำงานอยู่ รายการนี้กรอกฟิลด์ที่ต้องเชื่อมโยง หากดำเนินการตอนนี้จะตกหล่นการบันทึก โปรดทำให้การเชื่อมโยงกลับมาทำงานก่อน (เปิดชุดบล็อกคู่อีกครั้งหรือเปิดใช้การเชื่อมโยง) หรือล้างฟิลด์นั้นแล้วลองใหม่",
+    "vi": "Tích hợp \"{0}\" hiện không hoạt động. Bản ghi này đã điền trường cần liên kết, xử lý lúc này sẽ bỏ sót việc ghi nhận; hãy khôi phục tích hợp trước (mở lại gói khối đi kèm hoặc bật tích hợp), hoặc xóa trường đó rồi thử lại"
+  }
+}

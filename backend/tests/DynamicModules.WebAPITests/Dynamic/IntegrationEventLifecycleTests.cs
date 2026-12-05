@@ -320,6 +320,31 @@ public class IntegrationEventLifecycleTests : IDisposable
         (await Balance(stock)).Should().Be(5);
     }
 
+    [Fact]   // s2g3：同一事件混合沖銷與建立時，建立的部分一樣受 blockWhenSet 保護；訊息依請求語系
+    public async Task BlockWhenSet_MixedReverseAndCreateEvent_NothingToReverse_Disabled_IsBlocked()
+    {
+        await OpenBoth(shipper: E.ShipperPackageWithMixedEvent());
+        var stock = await Stocked(10);
+        var doc = await Doc(4, stock);
+        await SetEnabledOn(_admin, _owner, false);
+        var moves = (await Moves()).Count;
+        var (s, o) = await Layout(E.Ship);
+
+        _admin.DefaultRequestHeaders.Add("X-Locale", "en-US");
+        var res = await _admin.PutAsJsonAsync($"{Base}/records/{doc}", new
+        {
+            values = new Dictionary<string, object?> { [s["狀態"]] = o["狀態/已取消"] },
+            rowVersion = (await Get(doc)).GetProperty("rowVersion").GetString()
+        });
+        _admin.DefaultRequestHeaders.Remove("X-Locale");
+
+        var body = await Body(res);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        JsonDocument.Parse(body).RootElement.GetProperty("message").GetString().Should().StartWith($"The integration \"{E.IntegrationNameEn}\" is not running");
+        InventoryRig.Str(await Get(doc), s["狀態"]).Should().Be(o["狀態/草稿"]);
+        (await Moves()).Should().HaveCount(moves);
+    }
+
     // ---- 關閉與重新開啟 ----
 
     [Fact]

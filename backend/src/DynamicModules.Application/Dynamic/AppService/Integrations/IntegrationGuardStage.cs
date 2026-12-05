@@ -47,7 +47,7 @@ public class IntegrationGuardStage(
             var (target, missing) = await reconciler.CurrentTargetAsync(owner, row, decl, appList, ct);
             // 宣告了 blockWhenSet：整合沒在運作而這次正向連動需要它時擋下，否則這筆單據過了、另一邊永遠漏記
             if (linked && target is IntegrationTarget.Disabled or IntegrationTarget.Suspended)
-                return ServiceResult.Conflict(Unrecorded(name));
+                return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationOffWouldSkip, decl.Name));
             if (target == IntegrationTarget.Disabled)
             {
                 if (reverse) return ServiceResult.Conflict(Unlinked(name));
@@ -72,9 +72,6 @@ public class IntegrationGuardStage(
 
     private static string Unlinked(string name) =>
         $"整合「{name}」目前沒有運作，這筆記錄已經連動過，取消會讓兩邊對不上；請先讓整合恢復運作（重新開啟夥伴積木包或啟用整合）再操作";
-
-    private static string Unrecorded(string name) =>
-        $"整合「{name}」目前沒有運作，這筆記錄填了需要連動的欄位，現在處理會漏記；請先讓整合恢復運作（重新開啟夥伴積木包或啟用整合），或清掉該欄位再操作";
 
     private static string Blocked(string name, string? reason) =>
         $"整合「{name}」目前被阻擋（{reason}），為避免連動被略過，這個操作暫時不能做；請管理員修復整合";
@@ -135,25 +132,23 @@ public class IntegrationGuardStage(
                 var before = entry.BeforeValues is null || entry.Kind == JournalKind.Added ? null : RecordValueProcessor.Parse(entry.BeforeValues);
                 if (!EventStage.Triggers(transient, module, before, after, entry.Kind)) continue;
 
-                if (e.Effects.Any(x => x.Kind == "reverse"))
-                {
-                    // 有 ofRecord（s2e §4.6）的沖銷查沖銷對象 R1（寫入後值）的事實，不查這筆記錄自己；R1 沒連動過就不算反向項目
-                    foreach (var fx in e.Effects.Where(x => x.Kind == "reverse"))
-                    {
-                        var of = entry.RecordId;
-                        if (fx.OfRecord is { } ofRecord)
-                        {
-                            if (Field(ofRecord) is not { } ofField || EventService.EffectApplier.ReferenceId(after.GetValueOrDefault($"f_{ofField}")) is not { } original)
-                                continue;
-                            of = original;
-                        }
-                        if ((await facts.ListBySourceAsync(of, ct)).Any(f => f.EventKey == fx.OfEvent)) reverse = true;
-                    }
-                }
-                else
+                // 正向與反向分開累計：同一事件可以又沖銷又建立，沒得沖時建立的部分仍會漏
+                if (e.Effects.Any(x => x.Kind != "reverse"))
                 {
                     forward = true;
                     linked |= guarded.Any(key => HasValue(after.GetValueOrDefault(key)));
+                }
+                // 有 ofRecord（s2e §4.6）的沖銷查沖銷對象 R1（寫入後值）的事實，不查這筆記錄自己；R1 沒連動過就不算反向項目
+                foreach (var fx in e.Effects.Where(x => x.Kind == "reverse"))
+                {
+                    var of = entry.RecordId;
+                    if (fx.OfRecord is { } ofRecord)
+                    {
+                        if (Field(ofRecord) is not { } ofField || EventService.EffectApplier.ReferenceId(after.GetValueOrDefault($"f_{ofField}")) is not { } original)
+                            continue;
+                        of = original;
+                    }
+                    if ((await facts.ListBySourceAsync(of, ct)).Any(f => f.EventKey == fx.OfEvent)) reverse = true;
                 }
             }
         }

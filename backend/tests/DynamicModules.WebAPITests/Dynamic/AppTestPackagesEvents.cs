@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>
@@ -10,6 +12,7 @@ internal static class AppTestPackagesEvents
 {
     public const string Stock = "test-stock", Shipper = "test-shipper", Integration = "toStock";
     public const string Post = "tsh-post", Undo = "tsh-post-undo", ItemCheck = "tsh-item-required", Legacy = "tsh-post-legacy";
+    public const string Mixed = "tsh-void-mixed", IntegrationNameEn = "Post documents to moves";
     public const string Ship = "tsh-ship", Bin = "tst-bin", Move = "tst-move";
 
     /// <summary>整合名稱（入口守衛的 409 訊息帶這個名稱）。</summary>
@@ -71,6 +74,27 @@ internal static class AppTestPackagesEvents
           "trigger": { "on": "transition", "from": ["shipped"], "to": "cancelled" }, "when": null,
           "effects": [ { "code": "undo", "kind": "reverse", "target": "{{Stock}}/s-move", "ofEvent": "{{Post}}", "ofEffect": "post" } ] }
         """;
+
+    /// <summary>
+    /// 格式 20、宣告 blockWhenSet（倉別）的版本，多一個混合事件：草稿作廢時沖銷過帳異動（沒過帳過就沒得沖）並另建一筆異動。
+    /// </summary>
+    public static string ShipperPackageWithMixedEvent()
+    {
+        var package = JsonNode.Parse(ShipperPackage())!;
+        package["formatVersion"] = 20;
+        var integration = package["integrations"]![0]!;
+        integration["name"]!["en-US"] = IntegrationNameEn;
+        integration["blockWhenSet"] = new JsonArray("t-ship.stockBin");
+        var events = integration["events"]!.AsArray();
+        var mixed = JsonNode.Parse(PostEvent)!;
+        mixed["code"] = Mixed;
+        mixed["trigger"]!["to"] = "cancelled";
+        var create = mixed["effects"]![0]!.DeepClone();
+        create["code"] = "fee";
+        mixed["effects"] = new JsonArray(JsonNode.Parse(UndoEvent(Mixed))!["effects"]![0]!.DeepClone(), create);
+        events.Add(mixed);
+        return package.ToJsonString();
+    }
 
     private static string ItemCheckJson(string message) => $$"""
         { "code": "{{ItemCheck}}", "name": { "zh-TW": "已過帳必須有品名" }, "active": true, "module": "t-ship",
