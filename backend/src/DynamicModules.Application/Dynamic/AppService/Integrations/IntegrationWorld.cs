@@ -66,6 +66,16 @@ internal sealed class IntegrationWorld
                 if (world.Fields.TryGetValue(id, out var f)) world.FieldTypes[prefix + name] = f.Type;
             }
             foreach (var (name, id) in bindings.Options.Where(x => Mine(x.Key))) world.OptionIds[prefix + name] = id;
+            // 夥伴貢獻給主檔的欄位（名稱含 /，例：庫存貢獻的 item/item.lotControlled）用主檔符號原樣放進來（s2g5 T-G50）：
+            // 整合欄位的帶值鏈要讀它們；只認 with 宣告的夥伴，擁有者自己的貢獻本來就在主檔對照外
+            if (prefix != "")
+                foreach (var (name, id) in bindings.Fields.Where(x => x.Key.Contains('/')))
+                    if (world.FieldIds.TryAdd(name, id) && await modules.GetByFieldIdAsync(id, ct) is { } holder
+                        && (await modules.GetByIdAsync(holder.Id, includeChildren: true, ct))?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id) is { } contributed)
+                    {
+                        world.Fields[id] = contributed;
+                        world.FieldTypes[name] = contributed.Type;
+                    }
             // 夥伴自己的整合新增在它模組上的欄位（s2g4 ⚠️2，設計 §15.3 D-49）：例如銷售對庫存的整合加在訂單上的出貨倉、訂單明細的已預留量，
             // 庫存的整合要讀寫它們。只認已安裝的整合登記的欄位（含 FieldId），套件宣告本身不算數
             if (prefix != "")
@@ -98,7 +108,11 @@ internal sealed class IntegrationWorld
         // 事件的逐列條件同樣可能用主檔符號（s2e §4.10，例如 item/item.supplyType）
         var eachWhere = decl.Events.Where(e => e is not null).SelectMany(e => e.Effects.Where(fx => fx is not null))
             .SelectMany(fx => fx.EachWhere ?? []).Where(w => w is not null).Select(w => w.Field);
-        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).Concat(traceWhere).Concat(eachWhere).OfType<string>()
+        // 整合欄位的帶值鏈同樣可能用主檔符號（s2g5 T-G50，例如 item/item.lotControlled）
+        var chainFields = decl.Fields.SelectMany(f => TemplateService.TemplateGraph.ConfigArray(f.Config, "defaultChain") is { } chain
+            ? chain.EnumerateArray().Select(l => l.ValueKind == System.Text.Json.JsonValueKind.Object ? TemplateService.TemplateGraph.ConfigString(l, "field") : null)
+            : []);
+        var masterIds = (decl.Conversions ?? []).Select(c => c.Lines?.Where?.Field).Concat(pickWhere).Concat(traceWhere).Concat(eachWhere).Concat(chainFields).OfType<string>()
             .Select(f => f.IndexOf('/') is > 0 and var slash ? f[..slash] : null).OfType<string>()
             // 整合的參照欄位也可以直接指向 requires.masters 的主檔模組（§10；套件驗證已放行）
             .Concat(decl.Fields.Select(f => TemplateService.TemplateGraph.ConfigObject(f.Config, "refTarget") is { } t

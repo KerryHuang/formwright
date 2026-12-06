@@ -80,7 +80,7 @@
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     },
     {
-      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、欄位設定 defaultChain[].asSystem，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、欄位設定 defaultChain[].asSystem、整合欄位的 defaultChain 與布林型別，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
       "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "ledgers": { "items": { "properties": { "balance": {
@@ -93,7 +93,9 @@
         "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore22" } } } } },
         "integrations": { "items": { "properties": {
           "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
-          "fields": { "items": { "$ref": "#/$defs/fieldBefore22" } },
+          "fields": { "items": { "allOf": [ { "$ref": "#/$defs/fieldBefore22" },
+            { "not": { "anyOf": [ { "required": ["type"], "properties": { "type": { "const": "boolean" } } },
+                                  { "required": ["config"], "properties": { "config": { "required": ["defaultChain"] } } } ] } } ] } },
           "checks": { "items": { "not": { "required": ["onEnter"] } } } } } } } }
     }
   ],

@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 19,
+ "formatVersion": 22,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -2272,7 +2272,8 @@
      "id": "inventory",
      "modules": [
       "warehouse",
-      "move"
+      "move",
+      "lot"
      ]
     }
    ],
@@ -2296,6 +2297,187 @@
        "app": "inventory",
        "key": "warehouse"
       }
+     }
+    },
+    {
+     "module": "workorder",
+     "block": "main",
+     "code": "lotControlled",
+     "type": "boolean",
+     "label": {
+      "zh-TW": "批號控管",
+      "en-US": "Lot controlled",
+      "th": "ควบคุมล็อต",
+      "vi": "Quản lý theo lô"
+     },
+     "config": {
+      "readOnly": true,
+      "defaultChain": [
+       {
+        "ref": "item",
+        "field": "item/item.lotControlled",
+        "asSystem": true
+       }
+      ]
+     }
+    },
+    {
+     "module": "workorder",
+     "block": "main",
+     "code": "expiryControlled",
+     "type": "boolean",
+     "label": {
+      "zh-TW": "效期控管",
+      "en-US": "Expiry controlled",
+      "th": "ควบคุมวันหมดอายุ",
+      "vi": "Quản lý hạn dùng"
+     },
+     "config": {
+      "readOnly": true,
+      "defaultChain": [
+       {
+        "ref": "item",
+        "field": "item/item.expiryControlled",
+        "asSystem": true
+       }
+      ]
+     }
+    },
+    {
+     "module": "workorder",
+     "block": "main",
+     "code": "shelfLifeDays",
+     "type": "integer",
+     "label": {
+      "zh-TW": "保存天數",
+      "en-US": "Shelf life (days)",
+      "th": "อายุการเก็บรักษา (วัน)",
+      "vi": "Hạn sử dụng (ngày)"
+     },
+     "config": {
+      "readOnly": true,
+      "defaultChain": [
+       {
+        "ref": "item",
+        "field": "item/item.shelfLifeDays",
+        "asSystem": true
+       }
+      ]
+     }
+    },
+    {
+     "module": "report",
+     "block": "output",
+     "code": "lotControlled",
+     "type": "boolean",
+     "label": {
+      "zh-TW": "批號控管",
+      "en-US": "Lot controlled",
+      "th": "ควบคุมล็อต",
+      "vi": "Quản lý theo lô"
+     },
+     "config": {
+      "readOnly": true,
+      "defaultChain": [
+       {
+        "ref": "workOrder",
+        "field": "workorder.lotControlled",
+        "asSystem": true
+       }
+      ]
+     }
+    },
+    {
+     "module": "report",
+     "block": "output",
+     "code": "expiryControlled",
+     "type": "boolean",
+     "label": {
+      "zh-TW": "效期控管",
+      "en-US": "Expiry controlled",
+      "th": "ควบคุมวันหมดอายุ",
+      "vi": "Quản lý hạn dùng"
+     },
+     "config": {
+      "readOnly": true,
+      "defaultChain": [
+       {
+        "ref": "workOrder",
+        "field": "workorder.expiryControlled",
+        "asSystem": true
+       }
+      ]
+     }
+    },
+    {
+     "module": "report",
+     "block": "output",
+     "code": "shelfLifeDays",
+     "type": "integer",
+     "label": {
+      "zh-TW": "保存天數",
+      "en-US": "Shelf life (days)",
+      "th": "อายุการเก็บรักษา (วัน)",
+      "vi": "Hạn sử dụng (ngày)"
+     },
+     "config": {
+      "readOnly": true,
+      "defaultChain": [
+       {
+        "ref": "workOrder",
+        "field": "workorder.shelfLifeDays",
+        "asSystem": true
+       }
+      ]
+     }
+    },
+    {
+     "module": "report",
+     "block": "output",
+     "code": "lotNo",
+     "type": "text",
+     "label": {
+      "zh-TW": "完工批號",
+      "en-US": "Finished lot no.",
+      "th": "เลขล็อตสินค้าสำเร็จรูป",
+      "vi": "Số lô thành phẩm"
+     },
+     "config": {
+      "defaultChain": [
+       {
+        "ref": "workOrder",
+        "field": "workorder.no"
+       }
+      ]
+     }
+    },
+    {
+     "module": "report",
+     "block": "output",
+     "code": "lotExpiry",
+     "type": "date",
+     "label": {
+      "zh-TW": "效期",
+      "en-US": "Expiry date",
+      "th": "วันหมดอายุ",
+      "vi": "Hạn dùng"
+     },
+     "config": {}
+    },
+    {
+     "module": "report",
+     "block": "output",
+     "code": "shelfExpiry",
+     "type": "formula",
+     "label": {
+      "zh-TW": "依保存天數的效期",
+      "en-US": "Expiry by shelf life",
+      "th": "วันหมดอายุตามอายุการเก็บรักษา",
+      "vi": "Hạn dùng theo hạn sử dụng"
+     },
+     "config": {
+      "formula": "DATEADD({reportDate}, {shelfLifeDays})",
+      "resultType": "date"
      }
     }
    ],
@@ -2344,6 +2526,60 @@
       "th": "เมื่อเปิดทั้งการผลิตและสต็อก ใบสั่งผลิตที่ปล่อยแล้วต้องระบุคลังรับเข้า",
       "vi": "Khi Sản xuất và Tồn kho đều mở, lệnh sản xuất đã phát hành phải chỉ định kho nhập"
      }
+    },
+    {
+     "code": "prod-lot-expiry-required",
+     "name": {
+      "zh-TW": "效期控管品項的完工報工要有效期",
+      "en-US": "Completion reports for expiry-controlled items need an expiry date",
+      "th": "รายงานงานเสร็จของสินค้าที่ควบคุมวันหมดอายุต้องมีวันหมดอายุ",
+      "vi": "Báo cáo hoàn thành của mặt hàng quản lý hạn dùng phải có hạn dùng"
+     },
+     "active": true,
+     "module": "report",
+     "groupBy": [
+      "report.no"
+     ],
+     "function": "count",
+     "field": null,
+     "where": {
+      "all": [
+       {
+        "field": "report.expiryControlled",
+        "op": "eq",
+        "value": true
+       },
+       {
+        "field": "report.lotExpiry",
+        "op": "isEmpty"
+       },
+       {
+        "field": "report.shelfExpiry",
+        "op": "isEmpty"
+       },
+       {
+        "field": "report.reverses",
+        "op": "isEmpty"
+       },
+       {
+        "field": "report.finalGood",
+        "op": "gt",
+        "value": 0
+       }
+      ]
+     },
+     "assert": {
+      "op": "lte",
+      "limit": {
+       "const": 0
+      }
+     },
+     "message": {
+      "zh-TW": "品項有效期控管，完工報工要填效期（品項沒有保存天數）",
+      "en-US": "The item is expiry-controlled and has no shelf life; enter an expiry date on the completion report",
+      "th": "สินค้าควบคุมวันหมดอายุและไม่มีอายุการเก็บรักษา ต้องระบุวันหมดอายุในรายงานงานเสร็จ",
+      "vi": "Mặt hàng quản lý hạn dùng và không có hạn sử dụng, báo cáo hoàn thành phải nhập hạn dùng"
+     }
     }
    ],
    "events": [
@@ -2366,6 +2602,19 @@
         "field": "report.finalGood",
         "op": "gt",
         "value": 0
+       },
+       {
+        "any": [
+         {
+          "field": "report.lotControlled",
+          "op": "eq",
+          "value": false
+         },
+         {
+          "field": "report.lotControlled",
+          "op": "isEmpty"
+         }
+        ]
        }
       ]
      },
@@ -2389,6 +2638,308 @@
           "side": "header",
           "via": "report.workOrder",
           "field": "workorder.receiptWarehouse"
+         }
+        },
+        {
+         "to": "inventory/move.qty",
+         "from": {
+          "side": "header",
+          "field": "report.finalGood"
+         }
+        },
+        {
+         "to": "inventory/move.docUnit",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.unit"
+         }
+        },
+        {
+         "to": "inventory/move.docQty",
+         "from": {
+          "side": "header",
+          "field": "report.finalGood"
+         }
+        },
+        {
+         "to": "inventory/move.unitRatio",
+         "const": 1
+        },
+        {
+         "to": "inventory/move.kind",
+         "const": "opt_production-receipt"
+        },
+        {
+         "to": "inventory/move.moveDate",
+         "from": {
+          "side": "header",
+          "field": "report.reportDate"
+         }
+        },
+        {
+         "to": "inventory/move.docNo",
+         "from": {
+          "side": "header",
+          "field": "report.no"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "code": "prod-receipt-lot",
+     "name": {
+      "zh-TW": "報工完工入庫（批號控管）",
+      "en-US": "Receive lot-controlled finished goods from work reports",
+      "th": "รับสินค้าสำเร็จรูปที่ควบคุมล็อตเข้าคลังจากรายงานผลผลิต",
+      "vi": "Nhập kho thành phẩm quản lý theo lô từ báo cáo sản lượng"
+     },
+     "active": true,
+     "source": "report",
+     "trigger": {
+      "on": "create"
+     },
+     "when": {
+      "all": [
+       {
+        "field": "report.finalGood",
+        "op": "gt",
+        "value": 0
+       },
+       {
+        "field": "report.lotControlled",
+        "op": "eq",
+        "value": true
+       },
+       {
+        "field": "report.lotExpiry",
+        "op": "isNotEmpty"
+       }
+      ]
+     },
+     "effects": [
+      {
+       "code": "lot",
+       "kind": "create",
+       "target": "inventory/lot",
+       "match": {
+        "fields": [
+         "inventory/lot.item",
+         "inventory/lot.lotNo"
+        ],
+        "mode": "use"
+       },
+       "as": "prodLot",
+       "set": [
+        {
+         "to": "inventory/lot.item",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.item"
+         }
+        },
+        {
+         "to": "inventory/lot.lotNo",
+         "from": {
+          "side": "header",
+          "field": "report.lotNo"
+         }
+        },
+        {
+         "to": "inventory/lot.expiry",
+         "from": {
+          "side": "header",
+          "field": "report.lotExpiry"
+         }
+        },
+        {
+         "to": "inventory/lot.firstDate",
+         "from": {
+          "side": "header",
+          "field": "report.reportDate"
+         }
+        }
+       ]
+      },
+      {
+       "code": "post",
+       "kind": "create",
+       "target": "inventory/move",
+       "set": [
+        {
+         "to": "inventory/move.item",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.item"
+         }
+        },
+        {
+         "to": "inventory/move.warehouse",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.receiptWarehouse"
+         }
+        },
+        {
+         "to": "inventory/move.lot",
+         "from": {
+          "as": "prodLot"
+         }
+        },
+        {
+         "to": "inventory/move.qty",
+         "from": {
+          "side": "header",
+          "field": "report.finalGood"
+         }
+        },
+        {
+         "to": "inventory/move.docUnit",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.unit"
+         }
+        },
+        {
+         "to": "inventory/move.docQty",
+         "from": {
+          "side": "header",
+          "field": "report.finalGood"
+         }
+        },
+        {
+         "to": "inventory/move.unitRatio",
+         "const": 1
+        },
+        {
+         "to": "inventory/move.kind",
+         "const": "opt_production-receipt"
+        },
+        {
+         "to": "inventory/move.moveDate",
+         "from": {
+          "side": "header",
+          "field": "report.reportDate"
+         }
+        },
+        {
+         "to": "inventory/move.docNo",
+         "from": {
+          "side": "header",
+          "field": "report.no"
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "code": "prod-receipt-lot-shelf",
+     "name": {
+      "zh-TW": "報工完工入庫（批號控管，效期依保存天數）",
+      "en-US": "Receive lot-controlled finished goods (expiry by shelf life)",
+      "th": "รับสินค้าสำเร็จรูปที่ควบคุมล็อตเข้าคลัง (วันหมดอายุตามอายุการเก็บรักษา)",
+      "vi": "Nhập kho thành phẩm quản lý theo lô (hạn dùng theo hạn sử dụng)"
+     },
+     "active": true,
+     "source": "report",
+     "trigger": {
+      "on": "create"
+     },
+     "when": {
+      "all": [
+       {
+        "field": "report.finalGood",
+        "op": "gt",
+        "value": 0
+       },
+       {
+        "field": "report.lotControlled",
+        "op": "eq",
+        "value": true
+       },
+       {
+        "field": "report.lotExpiry",
+        "op": "isEmpty"
+       }
+      ]
+     },
+     "effects": [
+      {
+       "code": "lot",
+       "kind": "create",
+       "target": "inventory/lot",
+       "match": {
+        "fields": [
+         "inventory/lot.item",
+         "inventory/lot.lotNo"
+        ],
+        "mode": "use"
+       },
+       "as": "prodLot",
+       "set": [
+        {
+         "to": "inventory/lot.item",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.item"
+         }
+        },
+        {
+         "to": "inventory/lot.lotNo",
+         "from": {
+          "side": "header",
+          "field": "report.lotNo"
+         }
+        },
+        {
+         "to": "inventory/lot.expiry",
+         "from": {
+          "side": "header",
+          "field": "report.shelfExpiry"
+         }
+        },
+        {
+         "to": "inventory/lot.firstDate",
+         "from": {
+          "side": "header",
+          "field": "report.reportDate"
+         }
+        }
+       ]
+      },
+      {
+       "code": "post",
+       "kind": "create",
+       "target": "inventory/move",
+       "set": [
+        {
+         "to": "inventory/move.item",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.item"
+         }
+        },
+        {
+         "to": "inventory/move.warehouse",
+         "from": {
+          "side": "header",
+          "via": "report.workOrder",
+          "field": "workorder.receiptWarehouse"
+         }
+        },
+        {
+         "to": "inventory/move.lot",
+         "from": {
+          "as": "prodLot"
          }
         },
         {
@@ -2466,6 +3017,22 @@
        "kind": "reverse",
        "target": "inventory/move",
        "ofEvent": "prod-receipt",
+       "ofEffect": "post",
+       "ofRecord": "report.reverses"
+      },
+      {
+       "code": "undo-lot",
+       "kind": "reverse",
+       "target": "inventory/move",
+       "ofEvent": "prod-receipt-lot",
+       "ofEffect": "post",
+       "ofRecord": "report.reverses"
+      },
+      {
+       "code": "undo-lot-shelf",
+       "kind": "reverse",
+       "target": "inventory/move",
+       "ofEvent": "prod-receipt-lot-shelf",
        "ofEffect": "post",
        "ofRecord": "report.reverses"
       }

@@ -1075,6 +1075,23 @@ public class IntegrationReconciler(
                 || Str(derivedFrom["field"]) is not { } field || !world.FieldIds.TryGetValue(field, out var fieldId)) return null;
             node["derivedFrom"] = new JsonObject { ["traceFieldId"] = traceId, ["fieldId"] = fieldId };
         }
+        // 帶值鏈（s2g5 T-G50）：ref 是擁有者同模組的參照欄位，field 是擁有者、夥伴或主檔符號，換成 Id；任一層解析不到回 null（整合 unbound，不默默拿掉一層）
+        if (node["defaultChain"] is JsonArray chain)
+        {
+            static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            var converted = new JsonArray();
+            foreach (var link in chain)
+            {
+                if (Str(link?["ref"]) is not { } r || !world.FieldIds.TryGetValue($"{f.Module}.{r}", out var refId)
+                    || Str(link?["field"]) is not { } source || !world.FieldIds.TryGetValue(source, out var sourceId)) return null;
+                converted.Add(new JsonObject
+                {
+                    ["refFieldId"] = refId, ["parent"] = false, ["fieldId"] = sourceId,
+                    ["asSystem"] = link?["asSystem"] is JsonValue a && a.TryGetValue<bool>(out var system) && system
+                });
+            }
+            node["defaultChain"] = converted;
+        }
         // 公式（s2g4 D-50）：同模組欄位代號換成 Id（含同一個整合先宣告的欄位）；解析不到回 null（整合 unbound）
         if (node["formula"] is JsonValue formulaNode && formulaNode.TryGetValue<string>(out var formula))
         {

@@ -300,6 +300,14 @@ public static class AppJson
             errors.Add(Need($"conversions[{Code(c, "code")}].lines", "subLines"));
         foreach (var (at, config) in FieldConfigs(obj))
             if (Objects(config["defaultChain"]).Any(l => l.ContainsKey("asSystem"))) errors.Add(Need(at, "config.defaultChain[].asSystem"));
+        // 整合欄位的帶值鏈與布林型別（s2g5 T-G50）
+        foreach (var g in integrations)
+            foreach (var f in Objects(g["fields"]))
+            {
+                var fat = $"integrations[{Code(g, "code")}].fields[{Code(f, "module")}.{Code(f, "code")}]";
+                if (f["config"] is JsonObject c && c.ContainsKey("defaultChain")) errors.Add(Need(fat, "config.defaultChain"));
+                if (Code(f, "type") == "boolean") errors.Add(Need(fat, "布林型別"));
+            }
         return errors;
     }
 

@@ -215,7 +215,7 @@ public static partial class AppPackageValidator
                     }
                     var (ok, def, why) = targetField(source, target);
                     if (!ok) errors.Add($"{at}.defaultChain: {why ?? $"帶值欄位 {source} 必須是 {target} 的欄位"}");
-                    else if (def is not null && def.Type != f.Type) errors.Add($"{at}.defaultChain: 帶值欄位 {source} 的型別與本欄位不相容");
+                    else if (def is not null && !DefaultChain.Compatible(def.Type, f.Type)) errors.Add($"{at}.defaultChain: 帶值欄位 {source} 的型別與本欄位不相容");
                 }
             }
         }

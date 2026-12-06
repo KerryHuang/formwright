@@ -23,7 +23,7 @@ public static partial class AppPackageValidator
     private static readonly HashSet<string> IntegrationConfigKeys = new(StringComparer.Ordinal)
     {
         "required", "readOnly", "maxLength", "precision", "scale", "fullWidth", "showInList", "isFilterable", "isSortable", "refTarget", "onDelete",
-        "relation", "linePick", "derive", "derivedFrom", "refGuard", "traceTotal", "formula", "resultType"
+        "relation", "linePick", "derive", "derivedFrom", "refGuard", "traceTotal", "formula", "resultType", "defaultChain"
     };
 
     /// <summary>夥伴符號 &lt;應用程式 id&gt;/&lt;模組代號&gt;[.&lt;欄位或選項代號&gt;] 拆成 (id, 其餘)；不是夥伴符號回 null。</summary>
@@ -88,8 +88,9 @@ public static partial class AppPackageValidator
                     errors.Add($"{fat}.code: 與模組既有欄位重複");
                 else ownFields[Qualify(f.Module, f.Code)] = f.Type;
                 CheckText(f.Label, $"{fat}.label", errors, p.FormatVersion);
-                if (!IntegrationFieldTypes.Contains(f.Type) && !(f.Type == FieldType.Formula && p.FormatVersion >= AllocationFormatVersion))
-                    errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照");
+                if (!IntegrationFieldTypes.Contains(f.Type) && !(f.Type == FieldType.Formula && p.FormatVersion >= AllocationFormatVersion)
+                    && !(f.Type == FieldType.Boolean && p.FormatVersion >= SubLineFormatVersion))
+                    errors.Add($"{fat}.type: 整合欄位只能是文字、整數、小數、日期或參照（格式 21 起可為公式、格式 22 起可為布林）");
                 IntegrationFieldConfig(fat, f, partners, scope, errors, p.FormatVersion);
             }
             if (g.BlockWhenSet is { } guarded)
@@ -98,6 +99,7 @@ public static partial class AppPackageValidator
                 if (guarded.Count == 0 || guarded.Any(x => !ownFields.ContainsKey(x ?? "")))
                     errors.Add($"{at}.blockWhenSet: 至少列一個，且都要是本整合新增的欄位（<模組>.<欄位>）");
             }
+            IntegrationDefaultChains(g, at, fields, ownFields, partners, scope, errors);
             IntegrationConversions(g, at, modules, fields, ownFields, partners, conversionCodes, p.FormatVersion, errors);
             IntegrationTraceTotals(g, at, modules, fields, partners, workflowOf, p.FormatVersion, errors, refs);
 
@@ -200,6 +202,37 @@ public static partial class AppPackageValidator
         if (formula is not null && f.Type != FieldType.Formula) errors.Add($"{at}: config.formula 只能用在公式欄位");
     }
 
+    /// <summary>
+    /// 格式 22（s2g5 T-G50）：整合欄位的帶值鏈。ref 是擁有者同模組的參照欄位（含同一個整合新增的）；field 是擁有者欄位、
+    /// 夥伴符號（要列在 with）或主檔符號（requires.masters）。型別相符與欄位是否啟用在安裝時由新增欄位的驗證判斷，不符整合不啟用。
+    /// </summary>
+    private static void IntegrationDefaultChains(AppIntegrationDecl g, string at, Dictionary<string, TemplateField> fields,
+        Dictionary<string, FieldType> ownFields, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors)
+    {
+        foreach (var f in g.Fields.Where(f => f is not null && f.Config.ValueKind == JsonValueKind.Object))
+        {
+            if (ConfigArray(f.Config, "defaultChain") is not { } chain) continue;
+            var fat = $"{at}.fields[{f.Module}.{f.Code}].config.defaultChain";
+            foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
+            {
+                if (ConfigString(link, "ref") is { } r && !r.StartsWith("$parent.", StringComparison.Ordinal))
+                {
+                    var name = Qualify(f.Module, r);
+                    var isRef = fields.TryGetValue(name, out var def) ? def.Type == FieldType.Reference : ownFields.GetValueOrDefault(name) == FieldType.Reference;
+                    if (!isRef) errors.Add($"{fat}: ref {r} 必須是 {f.Module} 的參照欄位");
+                }
+                if (ConfigString(link, "field") is not { } source) continue;
+                if (SplitPartner(source) is { } sp)
+                {
+                    var module = sp.Remainder.Split('.')[0];
+                    var ok = partners.TryGetValue(sp.App, out var allowed) ? allowed.Contains(module) : scope.Declares(sp.App);
+                    if (!ok) errors.Add($"{fat}: field {source} 的應用程式或模組沒有列在 with 或 requires.masters");
+                }
+                else if (!fields.ContainsKey(source) && !ownFields.ContainsKey(source)) errors.Add($"{fat}: field {source} 不在積木包內");
+            }
+        }
+    }
+
     private static void IntegrationFieldConfig(
         string at, AppIntegrationField f, Dictionary<string, HashSet<string>> partners, MasterScope scope, List<string> errors, int formatVersion)
     {
@@ -222,6 +255,17 @@ public static partial class AppPackageValidator
         IntegrationLinePick(at, f, partners, errors, formatVersion);
         IntegrationDerivedFrom(at, f, errors, formatVersion);
         IntegrationRefGuard(at, f, errors, formatVersion);
+        if (f.Config.TryGetProperty("defaultChain", out var chain))
+        {
+            if (formatVersion < SubLineFormatVersion) errors.Add($"{at}: 整合欄位的 defaultChain 要 formatVersion {SubLineFormatVersion}");
+            else
+            {
+                ToleranceShape(at, "defaultChain", chain, errors);
+                if (chain.ValueKind == JsonValueKind.Array && chain.EnumerateArray().Any(l => l.ValueKind == JsonValueKind.Object
+                        && (l.TryGetProperty("lookup", out _) || (ConfigString(l, "ref") ?? "").StartsWith("$parent.", StringComparison.Ordinal))))
+                    errors.Add($"{at}: 整合欄位的 defaultChain 每一層只收本模組參照欄位的 ref 與 field（不收 lookup、$parent）");
+            }
+        }
         if (f.Type != FieldType.Reference) return;
         var target = ConfigObject(f.Config, "refTarget");
         if (target is null) { errors.Add($"{at}: 參照欄位缺少 refTarget"); return; }

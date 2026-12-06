@@ -75,7 +75,7 @@ public static partial class FieldRules
             if (source is null)
                 return Invalid(DefaultChainKey, MessageRef.Of(MessageText.FieldDefaultChainFieldInvalid,
                     link.FieldId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            if (source.Type != field.Type || source.Type == FieldType.Reference && source.Config.RefTarget != config.RefTarget)
+            if (!DefaultChain.Compatible(source.Type, field.Type) || source.Type == FieldType.Reference && source.Config.RefTarget != config.RefTarget)
                 return Invalid(DefaultChainKey, MessageRef.Of(MessageText.FieldDefaultChainTypeMismatch, source.LabelI18n.Resolve(lc)));
         }
         return null;

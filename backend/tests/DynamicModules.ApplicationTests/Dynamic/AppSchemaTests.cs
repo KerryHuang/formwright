@@ -119,6 +119,12 @@ public class AppSchemaTests
                      .Concat((package["contributions"]?.AsArray() ?? []).SelectMany(c => c!["fields"]?.AsArray() ?? []))
                      .Select(f => f!["config"]?["defaultChain"]).OfType<JsonArray>().SelectMany(c => c).OfType<JsonObject>())
             link.Remove("asSystem");
+        // 整合欄位的帶值鏈與布林型別（T-G50）
+        foreach (var integrationFields in (package["integrations"]?.AsArray() ?? []).Select(g => g!["fields"] as JsonArray).OfType<JsonArray>())
+        {
+            foreach (var f in integrationFields.Where(f => (string?)f!["type"] == "boolean").ToList()) integrationFields.Remove(f);
+            foreach (var config in integrationFields.Select(f => f!["config"]).OfType<JsonObject>()) config.Remove("defaultChain");
+        }
         foreach (var ledger in package["ledgers"]?.AsArray() ?? [])
             if (ledger!["balance"] is JsonObject balance)
             {
@@ -217,6 +223,50 @@ public class AppSchemaTests
         link["asSystem"] = value;
         Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 asSystem");
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains("asSystem"), "伺服器同樣拒絕");
+    }
+
+    /// <summary>s2g5 T-G50：整合欄位的布林型別與帶值鏈是格式 22 起；21 帶了 schema 與伺服器同樣拒絕，22 兩邊都收。</summary>
+    [Theory]
+    [InlineData("boolean")]
+    [InlineData("defaultChain")]
+    public void S2g5_IntegrationFieldBooleanAndDefaultChain_Format22Only(string change)
+    {
+        var p = Production();
+        Evaluator.Evaluate(p).IsValid.Should().BeTrue("格式 22 的內建生產套件合法");
+        AppPackageValidator.Validate(AppJson.Parse(p.ToJsonString()).V2!).Errors.Should().BeEmpty();
+
+        p["formatVersion"] = 21;
+        StripProductionLots(p);
+        Evaluator.Evaluate(p).IsValid.Should().BeTrue("基底合法");
+        AppJson.Parse(p.ToJsonString()).Errors.Should().BeEmpty();
+        var fields = p["integrations"]!.AsArray().First(x => (string?)x!["code"] == "toInventory")!["fields"]!.AsArray();
+        fields.Add(change == "boolean"
+            ? JsonNode.Parse("""{ "module": "workorder", "block": "main", "code": "flag", "type": "boolean", "label": { "zh-TW": "旗標" }, "config": {} }""")
+            : JsonNode.Parse("""{ "module": "workorder", "block": "main", "code": "noCopy", "type": "text", "label": { "zh-TW": "單號副本" }, "config": { "defaultChain": [ { "ref": "item", "field": "item/item.code" } ] } }"""));
+        Evaluator.Evaluate(p).IsValid.Should().BeFalse("schema 舊格式不收");
+        AppJson.Parse(p.ToJsonString()).Errors.Should().Contain(e => e.Contains(change == "boolean" ? "布林型別" : "config.defaultChain"), "伺服器同樣拒絕");
+    }
+
+    /// <summary>整合欄位的帶值鏈：ref 要是同模組參照欄位、field 要在積木包、夥伴或主檔；不收 lookup 與 $parent。</summary>
+    [Theory]
+    [InlineData("refNotReference", "必須是 workorder 的參照欄位")]
+    [InlineData("fieldUnknown", "不在積木包內")]
+    [InlineData("partnerUndeclared", "沒有列在 with 或 requires.masters")]
+    [InlineData("parent", "不收 lookup、$parent")]
+    public void S2g5_IntegrationDefaultChain_ReferencesChecked(string change, string expected)
+    {
+        var p = Production();
+        var field = p["integrations"]!.AsArray().First(x => (string?)x!["code"] == "toInventory")!["fields"]!.AsArray()
+            .First(f => (string?)f!["module"] == "workorder" && (string?)f["code"] == "lotControlled")!;
+        var link = field["config"]!["defaultChain"]![0]!;
+        switch (change)
+        {
+            case "refNotReference": link["ref"] = "qty"; break;
+            case "fieldUnknown": link["field"] = "workorder.nope"; break;
+            case "partnerUndeclared": link["field"] = "purchase/po.no"; break;
+            case "parent": link["ref"] = "$parent.item"; break;
+        }
+        AppPackageValidator.Validate(AppJson.Parse(p.ToJsonString()).V2!).Errors.Should().Contain(e => e.Contains(expected));
     }
 
     /// <summary>
@@ -450,6 +500,23 @@ public class AppSchemaTests
     private static JsonNode Production() =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "production.app.json")))!;
 
+    /// <summary>生產 toInventory 的完工批號（s2g5 T-G50，格式 21、22 的鍵）拿掉，基底才合舊格式。</summary>
+    private static void StripProductionLots(JsonNode p)
+    {
+        var g = p["integrations"]!.AsArray().First(x => (string?)x!["code"] == "toInventory")!;
+        var added = new[] { "lotControlled", "expiryControlled", "shelfLifeDays", "lotNo", "lotExpiry", "shelfExpiry" };
+        var fields = g["fields"]!.AsArray();
+        foreach (var f in fields.Where(f => added.Contains((string?)f!["code"])).ToList()) fields.Remove(f);
+        var events = g["events"]!.AsArray();
+        foreach (var e in events.Where(e => ((string?)e!["code"])!.StartsWith("prod-receipt-lot", StringComparison.Ordinal)).ToList()) events.Remove(e);
+        var undo = IntegrationEvent(p, "prod-receipt-reverse")["effects"]!.AsArray();
+        foreach (var fx in undo.Where(fx => ((string?)fx!["code"])!.StartsWith("undo-lot", StringComparison.Ordinal)).ToList()) undo.Remove(fx);
+        var receipt = IntegrationEvent(p, "prod-receipt");
+        receipt["when"] = receipt["when"]!["all"]![0]!.DeepClone();
+        var checks = g["checks"]!.AsArray();
+        foreach (var c in checks.Where(c => (string?)c!["code"] == "prod-lot-expiry-required").ToList()) checks.Remove(c);
+    }
+
     private static JsonNode IntegrationEvent(JsonNode p, string code) =>
         p["integrations"]!.AsArray().SelectMany(g => g!["events"]?.AsArray() ?? []).First(e => (string?)e!["code"] == code)!;
 
@@ -492,7 +559,11 @@ public class AppSchemaTests
         var each = order["effects"]![0]!["eachWhere"]!.AsArray();
         var viaFrom = receipt["effects"]![0]!["set"]![0]!["from"]!;
         var undo = reverse["effects"]![0]!;
-        void V16() => p["formatVersion"] = 16;
+        void V16()
+        {
+            p["formatVersion"] = 16;
+            StripProductionLots(p);
+        }
         switch (change)
         {
             case "eachWhere.onEmpty": each[1]!["onEmpty"] = "nope"; break;

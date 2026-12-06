@@ -34,8 +34,13 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             File.Copy(file, Path.Combine(_oldDir, Path.GetFileName(file)));
         Rewrite("sales.app.json", OldSales);
         Rewrite("inventory.app.json", OldInventory);
-        // 新版生產的訂單工令整合讀訂單明細的換算率與庫存單位數量，舊版銷售沒有這兩欄；本測試不開生產，拿掉整合讓目錄載得進來
-        Rewrite("production.app.json", p => p["integrations"]!.AsArray().Remove(p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")));
+        // 新版生產的訂單工令整合讀訂單明細的換算率與庫存單位數量，舊版銷售沒有這兩欄；完工入庫整合引用批號模組（s2g5），舊版庫存沒有。
+        // 本測試不開生產，拿掉兩個整合讓目錄載得進來
+        Rewrite("production.app.json", p =>
+        {
+            var integrations = p["integrations"]!.AsArray();
+            foreach (var g in integrations.Where(i => (string?)i!["code"] is "fromSales" or "toInventory").ToList()) integrations.Remove(g);
+        });
         var catalog = AppCatalog.Load(_oldDir);
         _old = new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } };
     }
