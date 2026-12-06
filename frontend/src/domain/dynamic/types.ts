@@ -870,6 +870,14 @@ export interface ConversionLines {
   tolerancePercent?: number | null;
   /** Fulfillment field on the source line whose recorded amount is deducted from the remaining quantity. Declared by block packs only; the designer shows it read-only and saving without it keeps it. */
   fulfillsFieldId?: number | null;
+  /**
+   * 明細底下的子表跟著複製（s2g5 C-05）。由積木包宣告，設計器唯讀、不經設計器存檔寫入；存檔不帶、後端保留原值
+   * （帶了不同的值會回 400）。`quantity` 是依來源量扣已轉量預填的數量對應（D-134）。
+   */
+  subLines?: {
+    sourceModuleKey: string; targetModuleKey: string; sourceField?: number;
+    copy?: FillMap[]; quantity?: { from: number; to: number; sourceField?: number };
+  } | null;
 }
 
 /** Without `viaFieldId` the dropdown `fieldId` is on the source line itself; with it, on the module that reference points at. */

@@ -70,6 +70,18 @@ describe('conversion draft', () => {
     // Out of range goes to the server as typed, which answers with the message.
     expect(buildConversion({ ...d, tolerancePercent: 101 })!.definition.lines!.tolerancePercent).toBe(101);
   });
+  it('S2G5-N9: a pack-declared subLines (with quantity) is never sent back and never touched, so the server keeps it', () => {
+    const subLines = { sourceModuleKey: 'a-lot', targetModuleKey: 'b-lot', sourceField: 9, copy: [{ from: 1, to: 2 }], quantity: { from: 3, to: 4, sourceField: 9 } };
+    const saved: Conversion = { ...conversion, definition: { ...conversion.definition, lines: { ...conversion.definition.lines!, subLines } } };
+    const out = buildConversion(draftFromConversion(saved))!;
+    expect(out.definition.lines).not.toHaveProperty('subLines');
+    expect(out).toEqual(conversion);
+    expect(saved.definition.lines!.subLines).toEqual(subLines);
+    // Editing other things in the draft still leaves it out.
+    const d = draftFromConversion(saved);
+    d.tolerancePercent = 5;
+    expect(buildConversion(d)!.definition.lines).not.toHaveProperty('subLines');
+  });
   it('builds a header-only conversion without lines', () => {
     const header: Conversion = { ...conversion, definition: { sourceStates: [], header: conversion.definition.header } };
     const built = buildConversion(draftFromConversion(header))!;
