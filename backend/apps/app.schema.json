@@ -78,11 +78,19 @@
           "events": { "items": { "$ref": "#/$defs/eventBefore21" } },
           "fields": { "items": { "properties": { "config": { "not": { "anyOf": [ { "required": ["traceTotal"] }, { "required": ["formula"] }, { "required": ["resultType"] } ] } } } } },
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
+    },
+    {
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest、create 效果的 match、as 與 set[].from.as，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "ledgers": { "items": { "properties": { "balance": { "not": { "required": ["suggest"] } } } } },
+        "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
+        "integrations": { "items": { "properties": { "events": { "items": { "$ref": "#/$defs/eventBefore22" } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -124,6 +132,10 @@
           "qty": { "type": "string", "minLength": 1 },
           "dims": { "type": "array", "minItems": 1, "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
           "unit": { "type": "string", "minLength": 1 },
+          "suggest": { "type": "object", "required": ["order"], "additionalProperties": false,
+            "description": "格式 22 起（s2g5 C-06）：子表依序建議分配的排序鍵。order 依序比較，via 是餘額的維度欄位、field 是該維度指向模組的欄位；空值排最後，最後依維度記錄 Id",
+            "properties": { "order": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "object", "required": ["via", "field"], "additionalProperties": false,
+              "properties": { "via": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "desc": { "type": "boolean" } } } } } },
           "exclude": { "type": "array", "items": { "type": "object", "required": ["code", "name", "active", "via", "field", "eq"], "additionalProperties": false, "properties": {
             "code": { "$ref": "#/$defs/code" }, "name": { "$ref": "#/$defs/i18n" }, "active": { "type": "boolean" },
             "via": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "eq": {} } } } } },
@@ -197,12 +209,25 @@
         "altRatio": { "type": "object", "additionalProperties": false, "required": ["side", "field"], "description": "格式 21 起：只用在 claim，次數量＝數量 ÷ 這個欄位",
           "properties": { "side": { "enum": ["header", "line"] }, "field": { "type": "string", "minLength": 1 } } },
         "onShort": { "enum": ["partial", "reject"], "description": "格式 21 起：只用在 claim。可用量不足時 partial（預設）佔用可用的部分；reject 整筆 409" },
+        "match": { "type": "object", "required": ["fields", "mode"], "additionalProperties": false,
+          "description": "格式 22 起（s2g5 C-08）：只用在 create。依 fields（目標模組欄位，值取自本效果的 set）找現有未刪除記錄：use 用現有的、不新建；reject 整筆 409 MatchExists",
+          "properties": { "fields": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "minLength": 1 } }, "mode": { "enum": ["use", "reject"] } } },
+        "as": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,39}$", "description": "格式 22 起（s2g5 C-08）：只用在 create。命名這個效果的結果（新建或比對到的記錄），後面效果的 set[].from.as 可引用其 Id（有 each 時是同一列的結果）" },
         "ofRecord": { "type": "string", "minLength": 1, "description": "格式 17 起：reverse 效果依這個來源模組上的參照欄位（指向來源模組自己）所指原記錄查事實（s2e §4.6）" },
         "set": { "type": "array", "items": { "type": "object", "properties": {
           "from": { "type": "object", "properties": {
             "side": { "enum": ["header", "line"] },
             "field": { "type": "string", "minLength": 1, "description": "來源欄位（限定欄位名）。格式 17 起可寫 $row：目前列的 Id，只用在有 each 的 create、side 為 line，目的是指向 each 模組的明細追溯欄位" },
-            "via": { "type": "string", "minLength": 1, "description": "格式 17 起：side 為 header 時經來源模組上的這個參照欄位讀一層（s2e §4.11），field 是參照目標模組的欄位；讀到空值被目的欄位必填擋下時整筆 409" } } } } } }
+            "via": { "type": "string", "minLength": 1, "description": "格式 17 起：side 為 header 時經來源模組上的這個參照欄位讀一層（s2e §4.11），field 是參照目標模組的欄位；讀到空值被目的欄位必填擋下時整筆 409" },
+            "as": { "type": "string", "minLength": 1, "description": "格式 22 起（s2g5 C-08）：前面效果 as 命名的結果記錄 Id；寫了 as 就不寫 side、field" } } } } } }
+      }
+    },
+    "eventBefore22": {
+      "type": "object",
+      "properties": {
+        "effects": { "type": "array", "items": {
+          "not": { "anyOf": [ { "required": ["match"] }, { "required": ["as"] } ] },
+          "properties": { "set": { "type": "array", "items": { "properties": { "from": { "not": { "required": ["as"] } } } } } } } }
       }
     },
     "eventBefore21": {

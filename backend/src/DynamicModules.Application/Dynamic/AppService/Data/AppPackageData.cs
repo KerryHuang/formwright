@@ -44,8 +44,9 @@ public record AppPackageData(
     /// 20：s2g2 轉換的 header.same、套件明細追溯的 linePick、整合欄位的 derivedFrom；同一整合對同一履約欄位可宣告多個來源（C-11），19 以下帶了新鍵整份拒絕。
     /// 21：s2g4 分錄的 balance、allocation（C-06），效果 claim、release 與其 key、keyFrom、amount、altRatio、onShort，檢查的 severity（C-07），
     ///     整合事件的 activeIsPolicy；20 以下帶了新鍵整份拒絕。
+    /// 22：s2g5 明細子表（明細的明細，最多兩層，C-05）、餘額的 suggest（C-06 依序建議）、create 效果的 match 與 as（C-08）；21 以下帶了整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 21;
+    public const int CurrentFormatVersion = 22;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];

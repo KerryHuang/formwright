@@ -350,7 +350,7 @@ public class InventoryAppTests : IDisposable
         var res = await _admin.GetAsync($"{Apps}/inventory/export");
         res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
         var exported = await JsonOf(res);
-        exported.GetProperty("formatVersion").GetInt32().Should().Be(21, "格式 21：s2g4 餘額與佔用");
+        exported.GetProperty("formatVersion").GetInt32().Should().Be(22, "格式 22：s2g5 明細子表、suggest、match／as");
         exported.GetProperty("events").GetArrayLength().Should().Be(20, "s2g2 加銷退、採退的過帳與取消沖銷；s2g3 加調撥、雜項、領退料");
         exported.GetProperty("checks").GetArrayLength().Should().Be(3, "s2g2 加兩條退回量不超過原單");
         // s2g2：兩條包內退回轉換的 header.same、退回明細可手選追溯（linePick）都能匯出並重新匯入

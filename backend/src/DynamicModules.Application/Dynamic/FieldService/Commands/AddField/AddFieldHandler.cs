@@ -79,13 +79,15 @@ public class AddFieldHandler(
             if (await FieldRules.CheckLinePickAsync(module, 0, config, modules, ct) is { } badPick) return badPick;
             if (config.Relation == ReferenceRelation.Detail)
             {
-                var notDetail = await FieldRules.CheckDetailAsync(module, config, modules, records, ct);
+                var notDetail = await FieldRules.CheckDetailAsync(module, config, modules, records, ct, subLines: !request.Designer);
                 if (notDetail is not null) return notDetail;
                 config = config with { Required = true, OnDelete = ReferenceOnDelete.Cascade };
             }
+            // 子表（s2g5 C-05）：明細參照的目標可以是明細模組，深度已由 CheckDetailAsync 把關
             var targetOk = config.Relation == ReferenceRelation.LineTrace
                 ? await FieldRules.IsValidLineTraceTargetAsync(config.RefTarget, modules, ct)
-                : await FieldRules.IsValidRefTargetAsync(config.RefTarget, modules, providers, ct);
+                : config.Relation == ReferenceRelation.Detail && !request.Designer && await FieldRules.IsValidLineTraceTargetAsync(config.RefTarget, modules, ct)
+                  || await FieldRules.IsValidRefTargetAsync(config.RefTarget, modules, providers, ct);
             var bad = FieldRules.CheckReference(config, targetOk);
             if (bad is not null) return bad;
         }

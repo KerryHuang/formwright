@@ -17,6 +17,14 @@ public class DetailFieldRulesTests : DesignerTestBase
     private async Task<ServiceResult> AddDetail(string child, string parent) =>
         await AddField(child, FieldType.Reference, RefTo(parent, ReferenceRelation.Detail), "表頭");
 
+    /// <summary>設計器畫面送來的（Designer = true）：不能建立明細子表（s2g5 C-05 的子表只由積木包宣告）。</summary>
+    private async Task<ServiceResult> AddDetailFromDesigner(string child, string parent)
+    {
+        var m = await Detail(child);
+        return await Send(new Application.Dynamic.FieldService.Commands.AddField.AddFieldRequest(
+            child, m.Blocks[0].Id, FieldType.Reference, Text("表頭"), RefTo(parent, ReferenceRelation.Detail), Designer: true));
+    }
+
     private async Task<(string Parent, string Child)> Pair()
     {
         var parent = await NewModule("order");
@@ -49,7 +57,19 @@ public class DetailFieldRulesTests : DesignerTestBase
         var (parent, child) = await Pair();
         (await AddDetail(child, parent)).IsCreated.Should().BeTrue();
         var grandChild = await NewModule("sub");
-        Err(await AddDetail(grandChild, child), Key).Should().Be(Reason("表頭模組不能是擴充模組或其他模組的明細"));
+        Err(await AddDetailFromDesigner(grandChild, child), Key).Should().Be(Reason("表頭模組不能是擴充模組或其他模組的明細"));
+    }
+
+    /// <summary>s2g5 C-05：積木包安裝（非設計器）可以建子表，第三層回 SubLineDepthExceeded。</summary>
+    [Fact]
+    public async Task Detail_SubLine_FromPackage_TwoLevelsOnly()
+    {
+        var (parent, child) = await Pair();
+        (await AddDetail(child, parent)).IsCreated.Should().BeTrue();
+        var sub = await NewModule("sub");
+        (await AddDetail(sub, child)).IsCreated.Should().BeTrue();
+        var deep = await NewModule("deep");
+        Err(await AddDetail(deep, sub), Key).Should().Be("明細最多兩層（表頭 → 明細 → 子表），子表不能再有明細");
     }
 
     [Fact]
@@ -83,7 +103,7 @@ public class DetailFieldRulesTests : DesignerTestBase
         var (parent, child) = await Pair();
         var grandChild = await NewModule("sub");
         (await AddDetail(grandChild, child)).IsCreated.Should().BeTrue(); // sub 是 line 的明細
-        Err(await AddDetail(child, parent), Key).Should().Be(Reason("這個模組有自己的明細，不能再當明細"));
+        Err(await AddDetailFromDesigner(child, parent), Key).Should().Be(Reason("這個模組有自己的明細，不能再當明細"));
     }
 
     [Fact]

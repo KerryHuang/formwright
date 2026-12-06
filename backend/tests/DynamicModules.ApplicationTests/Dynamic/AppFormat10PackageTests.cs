@@ -57,9 +57,9 @@ public class AppFormat10PackageTests
     }
 
     [Fact]
-    public void CurrentFormatVersion_Is21_LocaleCodesFrom10()
+    public void CurrentFormatVersion_Is22_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(21, "格式 21：s2g4 餘額與佔用（balance、allocation、claim、release）");
+        AppPackageData.CurrentFormatVersion.Should().Be(22, "格式 22：s2g5 明細子表、suggest、match／as");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

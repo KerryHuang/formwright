@@ -34,8 +34,13 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
                 : await resolver.ResolveAsync(child, p, rows, referenceAccess, ct);
             var manual = await ManualTraceFieldsAsync(parent, parentRecord, child, p, rows, ct);
             var ruleReadOnly = manual is not null && manual.Values.Any(m => m.Count > 0) ? await RuleReadOnlyAsync(child, ct) : null;
-            result[child.Key] = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
+            var responses = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
                 with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r, manual[r.Id]) }).ToList();
+            // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
+            if (!ModuleRelations.IsDetail(parent) && (await DetailWriter.ReadableDetailModulesAsync(modules, child, ct)).Count > 0)
+                for (var i = 0; i < rows.Count; i++)
+                    responses[i] = responses[i] with { Details = await ReadAsync(child, rows[i], action, ct, permissionsOf, referenceAccess) };
+            result[child.Key] = responses;
         }
         return result;
     }

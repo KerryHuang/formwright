@@ -100,6 +100,7 @@ public static class AppJson
         if (Format19KeysInOlderFormat(obj, version) is { Count: > 0 } latest) return Fail(string.Join("；", latest));
         if (Format20KeysInOlderFormat(obj, version) is { Count: > 0 } returns) return Fail(string.Join("；", returns));
         if (Format21KeysInOlderFormat(obj, version) is { Count: > 0 } allocations) return Fail(string.Join("；", allocations));
+        if (Format22KeysInOlderFormat(obj, version) is { Count: > 0 } subLines) return Fail(string.Join("；", subLines));
         // 頂層事件不收 activeIsPolicy（複審 R8）：依原始鍵判斷，值是 null 也算，與 app.schema.json 一致（反序列化後 null 和沒寫分不出來）
         if (obj["events"] is JsonArray topEvents
             && topEvents.OfType<JsonObject>().Where(e => e.ContainsKey("activeIsPolicy")).ToList() is { Count: > 0 } policyEvents)
@@ -258,6 +259,32 @@ public static class AppJson
             .Zip(Objects(obj["checks"])).Concat(integrations.SelectMany(g => Objects(g["checks"]).Select(c => ($"integrations[{Code(g, "code")}].checks[{Code(c, "code")}]", c))));
         foreach (var (at, c) in checks.Where(x => x.Item2.ContainsKey("severity")))
             errors.Add(Need(at, "severity"));
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 22 的新鍵（s2g5）在 21 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>：分錄餘額的 suggest（C-06），
+    /// 效果的 match、as 與 set[].from.as（C-08）。子表關係不是新鍵，由 <see cref="AppPackageValidator"/> 依結構判斷。
+    /// </summary>
+    internal static List<string> Format22KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.SubLineFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.SubLineFormatVersion} 才支援 {key}";
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
+        foreach (var l in Objects(obj["ledgers"]))
+            if (l["balance"] is JsonObject b && b.ContainsKey("suggest")) errors.Add(Need($"ledgers[{Code(l, "module")}].balance", "suggest"));
+        var integrations = Objects(obj["integrations"]).ToList();
+        var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))
+            .Concat(integrations.SelectMany(g => Objects(g["events"]).Select(e => (At: $"integrations[{Code(g, "code")}].events[{Code(e, "code")}]", Event: e))));
+        foreach (var (at, e) in events)
+            foreach (var fx in Objects(e["effects"]))
+            {
+                var fxAt = $"{at}.effects[{Code(fx, "code")}]";
+                foreach (var key in new[] { "match", "as" }.Where(fx.ContainsKey)) errors.Add(Need(fxAt, key));
+                if (Objects(fx["set"]).Any(s => s["from"] is JsonObject from && from.ContainsKey("as"))) errors.Add(Need(fxAt, "set[].from.as"));
+            }
         return errors;
     }
 

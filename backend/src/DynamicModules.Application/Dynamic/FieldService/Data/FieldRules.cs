@@ -193,8 +193,11 @@ public static partial class FieldRules
     /// 參照欄位要設為明細時的檢查，依序回報第一個成立的原因。目標不存在等一般錯誤放行，交給 CheckReference。
     /// module 是欄位所在的模組（未來的明細模組）。
     /// </summary>
+    /// <param name="subLines">
+    /// 積木包安裝與升級（非設計器）傳 true：允許明細子表（s2g5 C-05，表頭 → 明細 → 子表，最多兩層）。設計器不能建立子表關係（結構類設定只由積木包宣告）。
+    /// </param>
     public static async Task<ServiceResult?> CheckDetailAsync(
-        Module module, FieldConfig config, IModuleRepository modules, IRecordRepository records, CancellationToken ct)
+        Module module, FieldConfig config, IModuleRepository modules, IRecordRepository records, CancellationToken ct, bool subLines = false)
     {
         static ServiceResult NotDetail(string reason) => Invalid("Config.Relation", $"這個欄位不能設為明細：{reason}");
 
@@ -203,12 +206,22 @@ public static partial class FieldRules
         if (config.RefTarget.Kind != ReferenceTarget.ModuleKind) return null;
         if (await modules.GetByKeyAsync(config.RefTarget.Key, includeChildren: true, ct) is not { } parent) return null;
 
-        if (parent.Kind == ModuleKind.Extension || ModuleRelations.IsDetail(parent) || parent.Id == module.Id)
+        var parentIsDetail = ModuleRelations.IsDetail(parent);
+        if (parent.Kind == ModuleKind.Extension || parent.Id == module.Id || (parentIsDetail && !subLines))
             return NotDetail("表頭模組不能是擴充模組或其他模組的明細");
+        if (parentIsDetail && await FieldRules.ParentOfAsync(parent, modules, ct) is { } grand && ModuleRelations.IsDetail(grand))
+            return InvalidRef("Config.Relation", MessageText.SubLineDepthExceeded);
         if (module.Blocks.SelectMany(b => b.Fields).Any(f => f is { Type: FieldType.Reference, Config.Relation: ReferenceRelation.Detail }))
             return NotDetail("這個模組已經有表頭");
         if (await records.AnyByModuleAsync(module.Id, ct)) return NotDetail("這個模組已經有資料");
-        if ((await modules.ListDetailModulesAsync(module.Key, ct)).Count > 0) return NotDetail("這個模組有自己的明細，不能再當明細");
+        var own = await modules.ListDetailModulesAsync(module.Key, ct);
+        if (own.Count > 0 && !subLines) return NotDetail("這個模組有自己的明細，不能再當明細");
+        if (own.Count > 0)
+        {
+            if (parentIsDetail) return InvalidRef("Config.Relation", MessageText.SubLineDepthExceeded);
+            foreach (var (child, _) in own)
+                if ((await modules.ListDetailModulesAsync(child.Key, ct)).Count > 0) return InvalidRef("Config.Relation", MessageText.SubLineDepthExceeded);
+        }
         if (await modules.IsReferencedAsync(module.Key, ct)) return NotDetail("這個模組被其他欄位參照");
         if (module.Kind == ModuleKind.Extension) return NotDetail("擴充模組不能當明細");
         return null;

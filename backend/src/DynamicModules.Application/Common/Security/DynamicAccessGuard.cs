@@ -6,7 +6,7 @@ namespace DynamicModules.Application.Common.Security;
 
 public class DynamicAccessGuard(
     ICurrentUser user, IProgramRepository programs, IPermissionRepository permissions, ISystemIdentity system,
-    FieldLocks locks, RollupSourceMasks sources)
+    FieldLocks locks, RollupSourceMasks sources, IModuleRepository modules)
     : IDynamicAccessGuard
 {
     /// <summary>事件效果的系統身分：所有動作、不限資料範圍、沒有隱藏或唯讀欄位（設計 §4.2）。</summary>
@@ -33,6 +33,14 @@ public class DynamicAccessGuard(
 
     public async Task<AccessResult> AuthorizeDetailAsync(Module parent, Module child, PermissionAction action, CancellationToken ct)
     {
+        // 子表（s2g5 C-05）：parent 本身是明細時，動作與資料範圍一律取自最上層表頭；找不到表頭就不放行（fail closed）
+        if (Domain.Modules.ModuleRelations.ParentKeyOf(parent) is { } rootKey)
+        {
+            if (ClosedBlocks(parent, action)) return Deny();
+            if (await modules.GetByKeyAsync(rootKey, includeChildren: true, ct) is not { } root || Domain.Modules.ModuleRelations.IsDetail(root))
+                return Deny();
+            parent = root;
+        }
         if (ClosedBlocks(parent, action) || ClosedBlocks(child, action)) return Deny();
         if (system.Active) return new AccessResult(await locks.ApplyAsync(child, SystemPermissions, ct), null);
         var program = await programs.GetAsync(parent.ProgramCode, ct);

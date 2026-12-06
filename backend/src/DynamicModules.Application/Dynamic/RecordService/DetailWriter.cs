@@ -26,6 +26,9 @@ public sealed class DetailRowChange(Record? record, IReadOnlyDictionary<string, 
 
     /// <summary>履約欄位的人工輸入（欄位 Id → 輸入值，s2e §4.4）：和保存值不同才有；寫入後交給 <see cref="TraceService.TraceTotalInputs"/>。</summary>
     public Dictionary<long, decimal>? TraceInputs { get; init; }
+
+    /// <summary>這一列的子表（s2g5 C-05）：明細模組有自己的明細時才有；列寫入（有 Id）之後才套用。</summary>
+    public DetailPlan? Sub { get; set; }
 }
 
 /// <summary>一個啟用中的明細模組：Existing 是寫入前資料庫裡這張表頭的未刪除列，Changes 是這次請求的變更（依請求順序）。</summary>
@@ -60,7 +63,8 @@ public class DetailWriter(
     IModuleRepository modules, IRecordRepository records, INumberSequenceRepository sequences, FieldTypeRegistry registry,
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
-    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit)
+    TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
+    IUnitOfWork uow)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -80,6 +84,9 @@ public class DetailWriter(
         Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerValues = null, bool keepComputedRows = false,
         IReadOnlySet<string>? mirroredHeader = null)
     {
+        // 子表（s2g5 C-05）最多兩層：表頭本身是子表時不再往下（驗證器已擋，這裡是第二道）
+        if (ModuleRelations.IsDetail(parent) && await ParentOfDetailIsDetailAsync(parent, ct))
+            return new DetailPlan();
         var plan = new DetailPlan();
         // 寫入只認 Active 的明細模組；Closed 的明細（不會與 Active 表頭並存）一律當成不存在
         var children = (await ReadableDetailModulesAsync(modules, parent, ct)).Where(c => c.IsWritable()).ToList();
@@ -147,8 +154,8 @@ public class DetailWriter(
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
                         needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
-                        headerState, mirroredHeader is not null, chainHeader, changedParentRefs, scaleHeader))
-                    return new DetailPlan { Failure = ServiceResult.Stale() };
+                        headerState, mirroredHeader is not null, chainHeader, changedParentRefs, scaleHeader, action) is { } rowFailure)
+                    return new DetailPlan { Failure = rowFailure };
 
             // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層
             if (headerState is not null)
@@ -191,13 +198,17 @@ public class DetailWriter(
         return result.OrderBy(m => m.Key, StringComparer.Ordinal).ToList();
     }
 
-    /// <returns>true 表示列的 rowVersion 不符，整個請求要回 409。</returns>
-    private async Task<bool> PrepareRowAsync(
+    /// <summary>parent 是明細模組時，它的表頭是否也是明細（parent 已是子表）。</summary>
+    private async Task<bool> ParentOfDetailIsDetailAsync(Module parent, CancellationToken ct) =>
+        ModuleRelations.ParentKeyOf(parent) is { } key && await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } p && ModuleRelations.IsDetail(p);
+
+    /// <returns>非 null 表示整個請求要直接回的結果：列的 rowVersion 不符（409）、子表的授權失敗。</returns>
+    private async Task<ServiceResult?> PrepareRowAsync(
         DetailSet set, DetailRowInput row, string prefix, Record? parentRecord, IReadOnlySet<string> userIds,
         Dictionary<string, string[]> errors, CancellationToken ct, IReadOnlyDictionary<string, JsonElement?>? parentValues = null,
         bool keepComputedRows = false, HeaderState? header = null, bool mirrors = false,
         IReadOnlyDictionary<string, JsonElement?>? chainHeader = null, IReadOnlySet<long>? changedParentRefs = null,
-        IReadOnlyDictionary<string, JsonElement?>? scaleHeader = null)
+        IReadOnlyDictionary<string, JsonElement?>? scaleHeader = null, PermissionAction action = PermissionAction.Edit)
     {
         Record? record = null;
         Dictionary<string, JsonElement?>? previous = null;
@@ -207,9 +218,9 @@ public class DetailWriter(
             if (record is null || set.Changes.Any(c => c.Record == record))
             {
                 errors[prefix + RecordValueProcessor.RecordErrorKey] = [messages.Get(locale.Current, MessageText.DetailRowNotFound)];
-                return false;
+                return null;
             }
-            if (record.RowVersion != row.RowVersion) return true;
+            if (record.RowVersion != row.RowVersion) return ServiceResult.Stale();
             previous = RecordValueProcessor.Parse(record.ValuesJson);
             if (row.Delete)
             {
@@ -217,10 +228,10 @@ public class DetailWriter(
                 if (RuleEngine.Evaluate(set.Child, previous, previous, registry, userIds, time.Today).ReadOnlyAll)
                     errors[prefix + RecordValueProcessor.RecordErrorKey] = [messages.Get(locale.Current, MessageText.RecordReadOnly)];
                 else set.Changes.Add(new DetailRowChange(record, previous, null));
-                return false;
+                return null;
             }
         }
-        else if (row.Delete) return false; // 還沒存過的列又被刪掉：不做任何事
+        else if (row.Delete) return null; // 還沒存過的列又被刪掉：不做任何事
 
         // 表頭欄位一律由伺服器填入，請求帶的值忽略
         var parentKey = set.ParentField.Key;
@@ -232,7 +243,7 @@ public class DetailWriter(
         if (picked.Error is { } pickError)
         {
             errors[prefix + picked.ErrorKey] = [pickError.Resolve(messages, locale.Current)];
-            return false;
+            return null;
         }
         var refHidden = new HashSet<long>(hidden.FieldIds);
         refHidden.UnionWith(picked.DerivedReferenceIds);
@@ -287,11 +298,43 @@ public class DetailWriter(
         await scaleCheck.AddErrorsAsync(set.Child, values, previous, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct);
         CopiedHidden.MaskErrors(rowErrors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
-        set.Changes.Add(new DetailRowChange(record, previous, values)
+        var change = new DetailRowChange(record, previous, values)
         {
             TraceInputs = TraceInputsOf(set.Child, typed, previous, set.Permissions, userIds)
-        });
-        return false;
+        };
+        set.Changes.Add(change);
+        return await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, change, action, keepComputedRows, ct);
+    }
+
+    /// <summary>
+    /// 子表（s2g5 C-05）：明細列下的子表列和表頭存檔同一個交易。授權由 guard 往上找到最上層表頭（動作與資料範圍沿用表頭），
+    /// 明細列全單唯讀時它的子表列一起唯讀；子表彙總到明細列的彙總欄位。
+    /// </summary>
+    private async Task<ServiceResult?> PrepareSubAsync(
+        DetailSet set, DetailRowInput row, Record? record, IReadOnlyDictionary<string, JsonElement?>? previous,
+        Dictionary<string, JsonElement?> values, string prefix, IReadOnlySet<string> userIds, Dictionary<string, string[]> errors,
+        DetailRowChange change, PermissionAction action, bool keepComputedRows, CancellationToken ct)
+    {
+        var subRows = row.Details?.Where(kv => kv.Value is { Count: > 0 }).ToDictionary(kv => kv.Key, kv => kv.Value);
+        if ((await ReadableDetailModulesAsync(modules, set.Child, ct)).Count == 0)
+        {
+            foreach (var key in subRows?.Keys ?? Enumerable.Empty<string>())
+                errors[$"{prefix}details.{key}"] = [messages.Get(locale.Current, MessageText.UnknownDetail)];
+            return null;
+        }
+        if (subRows is { Count: > 0 } && previous is not null
+            && RuleEngine.Evaluate(set.Child, previous, previous, registry, userIds, time.Today).ReadOnlyAll)
+        {
+            errors[prefix + RecordValueProcessor.RecordErrorKey] = [messages.Get(locale.Current, MessageText.RecordReadOnly)];
+            return null;
+        }
+        var sub = await PrepareAsync(set.Child, record, record is null ? PermissionAction.Add : action, subRows, set.Permissions, ct,
+            () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(values), keepComputedRows);
+        if (sub.Failure is { } failure) return failure;
+        foreach (var (key, messages) in sub.Errors) errors[prefix + key] = messages;
+        foreach (var (key, value) in sub.RollupValues) values[key] = value;
+        change.Sub = sub;
+        return null;
     }
 
     /// <summary>
@@ -349,6 +392,7 @@ public class DetailWriter(
                     change.Record!.DeleteFlag = true;
                     Touch(change.Record, now);
                     history.Deleted(change.Record);
+                    await DeleteSubRowsAsync(set.Child, change.Record, now, ct);
                     continue;
                 }
                 values[set.ParentField.Key] = JsonSerializer.SerializeToElement(parentRecord.Id);
@@ -377,6 +421,23 @@ public class DetailWriter(
                 }
                 else history.Updated(record, set.Child, change.Before, values);
                 foreach (var (fieldId, input) in change.TraceInputs ?? []) traceInputs.Add(record, fieldId, input);
+            }
+        // 子表（s2g5 C-05）：明細列先存檔取得 Id，子表列才能指向它；失敗時 TransactionBehavior 一起回滾
+        var withSub = plan.Sets.SelectMany(s => s.Changes).Where(c => c.Sub is { } sub && sub.Sets.Any(x => x.Changes.Count > 0) && c.Record is not null).ToList();
+        if (withSub.Count == 0) return;
+        await uow.CommitAsync(ct);
+        foreach (var change in withSub) await ApplyAsync(change.Sub!, change.Record!, ct);
+    }
+
+    /// <summary>刪掉明細列時它的子表列一起刪（子表不能被參照，同明細列刪除）。</summary>
+    private async Task DeleteSubRowsAsync(Module child, Record line, DateTime now, CancellationToken ct)
+    {
+        foreach (var (sub, parentField) in await modules.ListDetailModulesAsync(child.Key, ct))
+            foreach (var row in (await records.ListByRefAsync(parentField.Id, line.Id.ToString(), ct)).Where(r => !r.DeleteFlag && r.ModuleId == sub.Id))
+            {
+                row.DeleteFlag = true;
+                Touch(row, now);
+                history.Deleted(row);
             }
     }
 
