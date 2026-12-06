@@ -131,6 +131,41 @@ public sealed class AppSnapshotGuardTests
         await NextHostMustRunRealAsync(key);
     }
 
+    [Fact]
+    public async Task ForgedOpenTagHeader_IsStillCountedAsForeignWrite()
+    {
+        await WarmAsync();
+        using var app = new TestApp();
+        var admin = app.AsUser();
+        using var forger = app.CreateClient();
+        forger.DefaultRequestHeaders.Add("X-User", "admin");
+        forger.DefaultRequestHeaders.Add(TestApp.OpenTagHeader, "1");
+        (await forger.PostAsJsonAsync($"{ApiTestKit.Base}/apps/packages/crm/preview", Body)).Dispose();
+
+        await AppSnapshots.OpenPackageAsync(admin, Url, Body);
+
+        app.SnapshotState.Broken.Should().BeTrue("自己帶任意開啟標頭值的寫入請求不是快照的開啟動作，仍算外部寫入");
+    }
+
+    [Fact]
+    public async Task NestedStepOnTheSameHost_DoesNotDeadlock()
+    {
+        using var app = new TestApp();
+        var admin = app.AsUser();
+        var outer = "guard-outer-" + Guid.NewGuid().ToString("N");
+        var inner = "guard-inner-" + Guid.NewGuid().ToString("N");
+
+        var run = AppSnapshots.StepAsync(admin, outer, async _ =>
+        {
+            var nested = await AppSnapshots.StepAsync(admin, inner, _ => Task.FromResult(new[] { "{\"n\":2}" }));
+            return [$"{{\"n\":{nested[0].GetProperty("n").GetInt32() - 1}}}"];
+        });
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(60));
+
+        result[0].GetProperty("n").GetInt32().Should().Be(1);
+        app.SnapshotState.Broken.Should().BeTrue("巢狀呼叫直接真開並讓主機脫離快照");
+    }
+
     private static async Task NextHostMustRunRealAsync(string key)
     {
         using var second = new TestApp();
@@ -150,6 +185,15 @@ public sealed class AppSnapshotGuardTests
     [InlineData("DELETE FROM x", true)]
     [InlineData("WITH t AS (SELECT 1) DELETE FROM x", true)]
     [InlineData("SELECTED", true)]
+    [InlineData("SELECT 1; UPDATE x SET a=1", true)]
+    [InlineData("SELECT 1; SELECT 2", true)]
+    [InlineData("SELECT 1;", false)]
+    [InlineData("EXPLAIN ANALYZE UPDATE x SET a=1", true)]
+    [InlineData("EXPLAIN SELECT 1", true)]
+    [InlineData("WITH x AS (UPDATE y SET a=1 RETURNING *) SELECT * FROM x", true)]
+    [InlineData("SELECT \"UpdatedAt\", updated_at FROM x", false)]
+    [InlineData("SELECT * FROM x WHERE note = 'please update me'", true)]
+    [InlineData("SELECT replace(a, 'b', 'c') FROM x", true)]
     [InlineData("", true)]
     public void WriteCommandClassifier_TreatsAnythingUnsureAsWrite(string text, bool write) =>
         TestApp.IsWriteCommand(text).Should().Be(write);

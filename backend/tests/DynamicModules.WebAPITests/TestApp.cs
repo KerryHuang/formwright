@@ -120,7 +120,7 @@ public class TestApp : WebApplicationFactory<Program>
             {
                 context.Request.Body = new CountingStream(context.Request.Body, app.AddBodyCounter);
                 // 快照用：帶開啟標頭的請求是快照機制自己發的開啟動作，它造成的寫入不算「別人的寫入」（AsyncLocal 只在這個請求的流程內）
-                var own = context.Request.Headers.ContainsKey(OpenTagHeader);
+                var own = app.IsActiveOpenToken(context.Request.Headers[OpenTagHeader].ToString());
                 if (!own && !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)) app.CountForeignWrite();
                 var previous = InOpenRequest.Value;
                 InOpenRequest.Value = own;
@@ -178,10 +178,17 @@ public class TestApp : WebApplicationFactory<Program>
     private bool _hostStarted;
     private long _startupForeignMark;
 
-    /// <summary>快照機制發出的開啟請求都帶這個標頭，伺服器據此把那個請求內的寫入歸給開啟動作。</summary>
+    /// <summary>快照機制發出的開啟請求都帶這個標頭，值是每個開啟動作隨機產生、登記在主機上的權杖；伺服器只有在值等於進行中的權杖時，才把那個請求內的寫入歸給開啟動作。</summary>
     internal const string OpenTagHeader = "X-Snapshot-Open";
 
     private static readonly AsyncLocal<bool> InOpenRequest = new();
+
+    private volatile string? _activeOpenToken;
+
+    /// <summary>目前進行中的開啟動作登記的權杖；沒有進行中的開啟就是 null。標頭值必須等於它才歸屬給開啟動作。</summary>
+    internal string? ActiveOpenToken { get => _activeOpenToken; set => _activeOpenToken = value; }
+
+    private bool IsActiveOpenToken(string value) => value.Length > 0 && _activeOpenToken is { } token && string.Equals(value, token, StringComparison.Ordinal);
 
     private void CountForeignWrite()
     {
@@ -200,24 +207,27 @@ public class TestApp : WebApplicationFactory<Program>
 
     private sealed class WriteCounter(Action count) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
-        private static readonly string[] Reads = ["SELECT", "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE", "SHOW", "SET", "EXPLAIN"];
+        /// <summary>第一個字必須是這些讀取或交易控制字之一；EXPLAIN 不在內（EXPLAIN ANALYZE UPDATE 會真的寫）。</summary>
+        private static readonly string[] Reads = ["SELECT", "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE", "SHOW", "SET"];
 
-        /// <summary>命令文字去掉開頭空白與註解後，不是已知的讀取或交易控制字就算寫（WITH 也算，可能是 WITH…INSERT）。</summary>
+        private static readonly System.Text.RegularExpressions.Regex WriteWords = new(
+            @"\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|REPLACE|CREATE|DROP|ALTER|TRUNCATE|GRANT|REVOKE|COPY|VACUUM|REINDEX|ATTACH|DETACH)\b",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        private static readonly System.Text.RegularExpressions.Regex Comments = new(@"--[^\n]*|/\*.*?\*/",
+            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// 去掉註解、轉大寫後：多陳述式（分號後還有內容）、第一個字不是已知讀取／交易控制字、或任何位置出現寫入關鍵字（單字邊界）都算寫。
+        /// 誤判成寫只會讓快照退回真開，所以寧可多算（例如字串常值裡出現 UPDATE）。
+        /// </summary>
         internal static bool IsWrite(string text)
         {
-            var i = 0;
-            while (i < text.Length)
-            {
-                if (char.IsWhiteSpace(text[i])) i++;
-                else if (text.AsSpan(i).StartsWith("--")) { var nl = text.IndexOf('\n', i); i = nl < 0 ? text.Length : nl + 1; }
-                else if (text.AsSpan(i).StartsWith("/*")) { var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal); i = end < 0 ? text.Length : end + 2; }
-                else break;
-            }
-            var rest = text.AsSpan(i);
-            foreach (var word in Reads)
-                if (rest.StartsWith(word, StringComparison.OrdinalIgnoreCase) && (rest.Length == word.Length || !char.IsLetterOrDigit(rest[word.Length]) && rest[word.Length] != '_'))
-                    return false;
-            return true;
+            var t = Comments.Replace(text, " ").ToUpperInvariant().Trim().TrimEnd(';').Trim();
+            if (t.Length == 0 || t.Contains(';')) return true;
+            var first = t.Split([' ', '\t', '\r', '\n', '('], 2)[0];
+            if (!Reads.Contains(first)) return true;
+            return WriteWords.IsMatch(t);
         }
 
         private System.Data.Common.DbCommand Seen(System.Data.Common.DbCommand command)
@@ -255,11 +265,11 @@ public class TestApp : WebApplicationFactory<Program>
     }
 
     /// <summary>以開啟標頭（admin）發請求的 client：只給快照機制真的開應用程式時用。</summary>
-    internal HttpClient CreateOpenClient()
+    internal HttpClient CreateOpenClient(string token)
     {
         var client = CreateClient();
         client.DefaultRequestHeaders.Add("X-User", "admin");
-        client.DefaultRequestHeaders.Add(OpenTagHeader, "1");
+        client.DefaultRequestHeaders.Add(OpenTagHeader, token);
         return client;
     }
 

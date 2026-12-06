@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -36,6 +37,9 @@ internal static class AppSnapshots
         public readonly SemaphoreSlim Gate = new(1, 1);
     }
 
+    /// <summary>目前這條非同步流程已持有哪些主機的 <see cref="HostState.Gate"/>；用來偵測同主機巢狀呼叫（重入會死結）。</summary>
+    private static readonly AsyncLocal<ImmutableHashSet<HostState>?> Held = new();
+
     private static readonly ConcurrentDictionary<string, TaskCompletionSource<Stored?>> Cache = new(StringComparer.Ordinal);
 
     private static int _hits, _builds, _real;
@@ -72,7 +76,14 @@ internal static class AppSnapshots
         var app = TestApp.OwnerOf(admin);
         if (app is null || Disabled) return Parse(await real(admin));
         var state = app.SnapshotState;
+        var held = Held.Value ?? ImmutableHashSet<HostState>.Empty;
+        if (held.Contains(state))
+        {
+            // 同主機的快照步驟裡又呼叫快照步驟：取鎖會死結，直接真開並讓這個主機脫離快照
+            return Parse(await RealAsync(app, admin, real));
+        }
         await state.Gate.WaitAsync();
+        Held.Value = held.Add(state);
         try
         {
             if (!IsPlainAdmin(admin) || !Usable(app)) return Parse(await RealAsync(app, admin, real));
@@ -93,7 +104,11 @@ internal static class AppSnapshots
             }
             return Parse(await BuildAsync(app, admin, chain, mine, real));
         }
-        finally { state.Gate.Release(); }
+        finally
+        {
+            Held.Value = held;
+            state.Gate.Release();
+        }
     }
 
     /// <summary>
@@ -140,16 +155,20 @@ internal static class AppSnapshots
         string[] json;
         try
         {
-            using var client = app.CreateOpenClient();
+            var token = Guid.NewGuid().ToString("N");
+            app.ActiveOpenToken = token;
+            using var client = app.CreateOpenClient(token);
             json = await real(client);
         }
         catch
         {
+            app.ActiveOpenToken = null;
             // 真開失敗＝測試本來就會失敗；不發布、讓等的人自己真開
             state.Broken = true;
             mine.TrySetResult(null);
             throw;
         }
+        app.ActiveOpenToken = null;
         // 以下是最佳化：任何失敗只放棄發布，不能改變這個測試的成敗
         try
         {
