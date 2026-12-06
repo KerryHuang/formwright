@@ -1054,4 +1054,66 @@ public sealed class InventoryLotTests : IDisposable
         newConv["key"] = ckey + "-copy";
         (await _admin.PostAsJsonAsync($"{Base}/conversions", newConv)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
+    // ---- fix2 N5、N6：過帳判斷用後端權威值 ----
+
+    /// <summary>
+    /// fix2 N5（D-131）：倉管看不到批號效期，手動分配已過期的批號；分配列的效期快照仍以系統身分帶入，過帳照樣擋下過期。
+    /// 「看不到效期」不能當成「沒有效期」。建單是非管理員（倉管），過帳由管理員送。
+    /// </summary>
+    [Fact]
+    public async Task N5_KeeperCannotSeeExpiry_ExpiredLotStillBlockedAtPost()
+    {
+        var w = await WorldAsync(members: true);
+        await PostedReceiptAsync(w, 10, ("L-OLD", -2, 10));
+        var lot = (await LotsAsync(w))["L-OLD"];
+
+        var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
+        var keeperGroup = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "庫存倉管").GetProperty("id").GetInt64();
+        var lotModule = await JsonOf(await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}"));
+        var expiryId = lotModule.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(x => x.GetProperty("label").GetProperty("zh-TW").GetString() == "效期").GetProperty("id").GetInt64();
+        var perms = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions")).Content.ReadAsStringAsync())!;
+        perms["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = expiryId, ["groupId"] = keeperGroup, ["access"] = "hidden" });
+        (await _admin.PutAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions",
+            new StringContent(perms.ToJsonString(), System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var (h, l, s) = (await w.Rig.F("shipment"), await w.Rig.F("shipment-line"), await w.Rig.F("shipment-lot"));
+        var created = await _app.AsUser(Keeper).PostAsJsonAsync($"{Base}/modules/{w.Rig.Key("shipment")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["客戶"]] = w.Customer, [h["出庫倉"]] = w.Warehouse, [h["出貨日期"]] = Day(0) },
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("shipment-line")] = [new
+                {
+                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = 5 },
+                    details = new Dictionary<string, object[]>
+                    {
+                        [w.Rig.Key("shipment-lot")] = [new { values = new Dictionary<string, object> { [s["批號（空白＝期初未分批）"]] = lot, [s["數量（庫存單位）"]] = 5 } }]
+                    }
+                }]
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var shipment = await w.Rig.GetAsync(Id(await JsonOf(created)));
+        var blocked = await w.Rig.TransitionAsync(_admin, shipment, "shipment", "已出貨");
+        var body = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("已過期");
+    }
+
+    /// <summary>
+    /// fix2 N6（D-132）：品項還不是批號控管時建的進貨草稿，之後開啟批號控管再過帳——分配檢查與異動分流讀同一份明細快照，
+    /// 照非批號過帳、記成未分批的入庫，不會「過帳成功卻沒有入庫量」。
+    /// </summary>
+    [Fact]
+    public async Task N6_DraftBeforeLotControlEnabled_PostsAsUnassigned_StockNotLost()
+    {
+        var w = await WorldAsync(lotControlled: false);
+        var draft = await ReceiptAsync(w, 10);
+        draft.StatusCode.Should().Be(HttpStatusCode.Created, await draft.Content.ReadAsStringAsync());
+        (await SetItemAsync(w.Rig, w.Item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await w.Rig.TransitionOk(w.Rig.Admin, await w.Rig.GetAsync(Id(await JsonOf(draft))), "receipt", "已過帳");
+        (await LotMovesAsync(w)).Should().Equal(new (long?, decimal)[] { (null, 10m) });
+    }
 }

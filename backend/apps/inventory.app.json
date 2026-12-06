@@ -1814,16 +1814,7 @@
                   "targetField": "lot.item",
                   "scope": "header"
                 },
-                "showInList": true,
-                "fill": {
-                  "mode": "lock",
-                  "map": [
-                    {
-                      "from": "lot.expiry",
-                      "to": "expiry"
-                    }
-                  ]
-                }
+                "showInList": true
               }
             },
             {
@@ -1838,7 +1829,14 @@
               "config": {
                 "readOnly": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "defaultChain": [
+                  {
+                    "ref": "lot",
+                    "field": "lot.expiry",
+                    "asSystem": true
+                  }
+                ]
               }
             },
             {
@@ -4127,16 +4125,7 @@
                   "targetField": "lot.item",
                   "scope": "header"
                 },
-                "showInList": true,
-                "fill": {
-                  "mode": "lock",
-                  "map": [
-                    {
-                      "from": "lot.expiry",
-                      "to": "expiry"
-                    }
-                  ]
-                }
+                "showInList": true
               }
             },
             {
@@ -4151,7 +4140,14 @@
               "config": {
                 "readOnly": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "defaultChain": [
+                  {
+                    "ref": "lot",
+                    "field": "lot.expiry",
+                    "asSystem": true
+                  }
+                ]
               }
             },
             {
@@ -4762,16 +4758,7 @@
                   "targetField": "lot.item",
                   "scope": "header"
                 },
-                "showInList": true,
-                "fill": {
-                  "mode": "lock",
-                  "map": [
-                    {
-                      "from": "lot.expiry",
-                      "to": "expiry"
-                    }
-                  ]
-                }
+                "showInList": true
               }
             },
             {
@@ -4786,7 +4773,14 @@
               "config": {
                 "readOnly": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "defaultChain": [
+                  {
+                    "ref": "lot",
+                    "field": "lot.expiry",
+                    "asSystem": true
+                  }
+                ]
               }
             },
             {
@@ -5522,16 +5516,7 @@
                   "targetField": "lot.item",
                   "scope": "header"
                 },
-                "showInList": true,
-                "fill": {
-                  "mode": "lock",
-                  "map": [
-                    {
-                      "from": "lot.expiry",
-                      "to": "expiry"
-                    }
-                  ]
-                }
+                "showInList": true
               }
             },
             {
@@ -5546,7 +5531,14 @@
               "config": {
                 "readOnly": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "defaultChain": [
+                  {
+                    "ref": "lot",
+                    "field": "lot.expiry",
+                    "asSystem": true
+                  }
+                ]
               }
             },
             {
@@ -6184,16 +6176,7 @@
                   "targetField": "lot.item",
                   "scope": "header"
                 },
-                "showInList": true,
-                "fill": {
-                  "mode": "lock",
-                  "map": [
-                    {
-                      "from": "lot.expiry",
-                      "to": "expiry"
-                    }
-                  ]
-                }
+                "showInList": true
               }
             },
             {
@@ -6208,7 +6191,14 @@
               "config": {
                 "readOnly": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "defaultChain": [
+                  {
+                    "ref": "lot",
+                    "field": "lot.expiry",
+                    "asSystem": true
+                  }
+                ]
               }
             },
             {
@@ -8881,8 +8871,7 @@
           ],
           "eachWhere": [
             {
-              "via": "receipt-line.item",
-              "field": "item/item.lotControlled",
+              "field": "receipt-line.lotControlled",
               "is": false
             }
           ]
@@ -9145,8 +9134,7 @@
           ],
           "eachWhere": [
             {
-              "via": "shipment-line.item",
-              "field": "item/item.lotControlled",
+              "field": "shipment-line.lotControlled",
               "is": false
             }
           ]
@@ -9349,8 +9337,7 @@
           ],
           "eachWhere": [
             {
-              "via": "adjust-line.item",
-              "field": "item/item.lotControlled",
+              "field": "adjust-line.lotControlled",
               "is": false
             }
           ]
@@ -9518,8 +9505,7 @@
           ],
           "eachWhere": [
             {
-              "via": "adjust-line.item",
-              "field": "item/item.lotControlled",
+              "field": "adjust-line.lotControlled",
               "is": false
             }
           ]
@@ -9728,8 +9714,7 @@
           ],
           "eachWhere": [
             {
-              "via": "sreturn-line.item",
-              "field": "item/item.lotControlled",
+              "field": "sreturn-line.lotControlled",
               "is": false
             }
           ]
@@ -9924,8 +9909,7 @@
           ],
           "eachWhere": [
             {
-              "via": "preturn-line.item",
-              "field": "item/item.lotControlled",
+              "field": "preturn-line.lotControlled",
               "is": false
             }
           ]
@@ -10150,8 +10134,7 @@
           ],
           "eachWhere": [
             {
-              "via": "transfer-line.item",
-              "field": "item/item.lotControlled",
+              "field": "transfer-line.lotControlled",
               "is": false
             }
           ]
@@ -10290,8 +10273,7 @@
           ],
           "eachWhere": [
             {
-              "via": "transfer-line.item",
-              "field": "item/item.lotControlled",
+              "field": "transfer-line.lotControlled",
               "is": false
             }
           ]
@@ -10508,8 +10490,7 @@
           ],
           "eachWhere": [
             {
-              "via": "misc-line.item",
-              "field": "item/item.lotControlled",
+              "field": "misc-line.lotControlled",
               "is": false
             }
           ]
@@ -10677,8 +10658,7 @@
           ],
           "eachWhere": [
             {
-              "via": "misc-line.item",
-              "field": "item/item.lotControlled",
+              "field": "misc-line.lotControlled",
               "is": false
             }
           ]
@@ -10846,8 +10826,7 @@
           ],
           "eachWhere": [
             {
-              "via": "misc-line.item",
-              "field": "item/item.lotControlled",
+              "field": "misc-line.lotControlled",
               "is": false
             }
           ]
@@ -11078,8 +11057,7 @@
           ],
           "eachWhere": [
             {
-              "via": "issue-line.item",
-              "field": "item/item.lotControlled",
+              "field": "issue-line.lotControlled",
               "is": false
             }
           ]
@@ -11247,8 +11225,7 @@
           ],
           "eachWhere": [
             {
-              "via": "issue-line.item",
-              "field": "item/item.lotControlled",
+              "field": "issue-line.lotControlled",
               "is": false
             }
           ]
