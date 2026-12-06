@@ -45,7 +45,18 @@ public record ConversionFixedValue(long FieldId, long OptionId);
 /// </summary>
 public record ConversionLines(
     string SourceModuleKey, string TargetModuleKey, long SourceLineFieldId, FillMapping Quantity, List<FillMapping> Copy,
-    ConversionLineWhere? Where = null, decimal? TolerancePercent = null, long? FulfillsFieldId = null);
+    ConversionLineWhere? Where = null, decimal? TolerancePercent = null, long? FulfillsFieldId = null)
+{
+    /// <summary>子表複製（s2g5 C-05，D-109）：每轉一列，把來源列的子表列依對應複製到目標列的子表；null 是不複製。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ConversionSubLines? SubLines { get; init; }
+}
+
+/// <summary>
+/// SourceModuleKey：來源明細的子表；TargetModuleKey：目標明細的子表；Copy：來源子表欄位 → 目標子表欄位；
+/// SourceFieldId（可省略）：目標子表上存來源子表列 Id 的欄位（明細追溯）。來源子表看不到的欄位不複製，讀不到子表就整個不複製。
+/// </summary>
+public record ConversionSubLines(string SourceModuleKey, string TargetModuleKey, List<FillMapping> Copy, long? SourceFieldId = null);
 
 /// <summary>
 /// 轉換超轉容許（超轉容許設計 D-02～D-04、TD-01）：不變式「佔量的已轉量 ≤ <see cref="Limit"/>」。

@@ -295,6 +295,8 @@ public static class AppJson
         var checks = Objects(obj["checks"]).Select(c => (At: $"checks[{Code(c, "code")}]", Check: c))
             .Concat(integrations.SelectMany(g => Objects(g["checks"]).Select(c => (At: $"integrations[{Code(g, "code")}].checks[{Code(c, "code")}]", Check: c))));
         foreach (var (at, c) in checks.Where(x => x.Check.ContainsKey("onEnter"))) errors.Add(Need(at, "onEnter"));
+        foreach (var c in Objects(obj["conversions"]).Where(c => c["lines"] is JsonObject lines && lines.ContainsKey("subLines")))
+            errors.Add(Need($"conversions[{Code(c, "code")}].lines", "subLines"));
         return errors;
     }
 

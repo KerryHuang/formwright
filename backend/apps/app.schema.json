@@ -86,6 +86,7 @@
         "ledgers": { "items": { "properties": { "balance": { "not": { "required": ["suggest"] } } } } },
         "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
         "checks": { "items": { "not": { "required": ["onEnter"] } } },
+        "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } },
         "integrations": { "items": { "properties": {
           "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
           "checks": { "items": { "not": { "required": ["onEnter"] } } } } } } } }
@@ -273,7 +274,11 @@
           "same": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "格式 20 起：表頭一致欄位（s2g2 C-18），列出 header.copy 的目的欄位（<目標模組>.<欄位>）；有明細追溯或表頭追溯連到上游的目標，這些欄位必須等於上游（手選、存檔時 400，上游改欄位時有未取消的下游 409）。設計器可檢視、不編輯。" } } },
         "lines": { "type": ["object", "null"], "properties": {
           "tolerancePercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），0～100、小數最多兩位（位數由伺服器檢查）；沒寫或 null 等於 0（不能超過來源數量）。只在建立轉換時套用。" },
-          "fulfills": { "type": "string", "description": "格式 15 起：剩餘量扣基準量與其他來源（s2e §4.5）。一般轉換寫 <模組>.<欄位>、整合轉換寫夥伴符號 <積木包 id>/<模組>.<欄位>，模組要等於 lines.sourceModule，欄位要宣告 traceTotal。設計器不能修改。" } } }
+          "fulfills": { "type": "string", "description": "格式 15 起：剩餘量扣基準量與其他來源（s2e §4.5）。一般轉換寫 <模組>.<欄位>、整合轉換寫夥伴符號 <積木包 id>/<模組>.<欄位>，模組要等於 lines.sourceModule，欄位要宣告 traceTotal。設計器不能修改。" },
+          "subLines": { "type": "object", "required": ["sourceModule", "targetModule", "copy"], "additionalProperties": false,
+            "description": "格式 22 起（s2g5 D-109）：每轉一列，把來源列的子表列依 copy 複製到目標列的子表；sourceField 是目標子表上存來源子表列的追溯欄位（可省略）。讀不到來源子表或對應欄位有任一看不到時整個不複製",
+            "properties": { "sourceModule": { "type": "string" }, "targetModule": { "type": "string" }, "sourceField": { "type": "string" },
+              "copy": { "type": "array", "items": { "type": "object", "required": ["from", "to"], "properties": { "from": { "type": "string" }, "to": { "type": "string" } } } } } } } }
       }
     },
     "conversionWithoutTolerance": {

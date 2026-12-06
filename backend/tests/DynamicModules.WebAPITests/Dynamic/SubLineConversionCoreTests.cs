@@ -1,0 +1,158 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// s2g5 C-05 轉換複製子表（D-109）與明細追溯指向子表列：不開內建積木包，沿用 <see cref="SubLineCoreTests.Package"/>
+/// （單據 → 明細 → 分配），另加「回單」（明細 → 回分配，回分配的追溯欄位指向來源分配列）與帶 subLines 的轉換。全部虛構。
+/// </summary>
+[Trait("Category", "Postgres")]
+public sealed class SubLineConversionCoreTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private const string Doc = "tsl-doc", Line = "tsl-line", Alloc = "tsl-alloc", Ret = "tsl-ret", RetLine = "tsl-ret-line", RetAlloc = "tsl-ret-alloc";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+
+    public SubLineConversionCoreTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    private const string Modules = """
+        ,
+            { "code": "sl-ret", "key": "tsl-ret", "name": { "zh-TW": "回單" }, "kind": "standalone", "titleField": "no",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "no", "type": "text", "label": { "zh-TW": "單號" } },
+                { "code": "fromDoc", "type": "reference", "label": { "zh-TW": "原單據" },
+                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "sl-doc" } } } ] } ] },
+            { "code": "sl-ret-line", "key": "tsl-ret-line", "name": { "zh-TW": "回單明細" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "ret", "type": "reference", "label": { "zh-TW": "回單" },
+                  "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "sl-ret" } } },
+                { "code": "sourceLine", "type": "reference", "label": { "zh-TW": "原明細" },
+                  "config": { "relation": "lineTrace", "readOnly": true, "refTarget": { "kind": "module", "key": "sl-line" } } },
+                { "code": "name", "type": "text", "label": { "zh-TW": "品名" } },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3 } } ] } ] },
+            { "code": "sl-ret-alloc", "key": "tsl-ret-alloc", "name": { "zh-TW": "回分配" }, "kind": "standalone", "titleField": "code",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "line", "type": "reference", "label": { "zh-TW": "回單明細" },
+                  "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "sl-ret-line" } } },
+                { "code": "sourceAlloc", "type": "reference", "label": { "zh-TW": "原分配" },
+                  "config": { "relation": "lineTrace", "readOnly": true, "refTarget": { "kind": "module", "key": "sl-alloc" } } },
+                { "code": "code", "type": "text", "label": { "zh-TW": "代號" } },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3 } } ] } ] }
+        """;
+
+    private const string Conversions = """
+        ,
+          "conversions": [ { "code": "tsl-doc-to-ret", "name": { "zh-TW": "單據轉回單" }, "active": true, "source": "sl-doc", "target": "sl-ret",
+            "sourceStates": ["posted"],
+            "header": { "sourceField": "sl-ret.fromDoc", "copy": [ { "from": "sl-doc.no", "to": "sl-ret.no" } ] },
+            "lines": { "sourceModule": "sl-line", "targetModule": "sl-ret-line", "sourceLineField": "sl-ret-line.sourceLine",
+              "quantity": { "from": "sl-line.qty", "to": "sl-ret-line.qty" },
+              "copy": [ { "from": "sl-line.name", "to": "sl-ret-line.name" } ],
+              "subLines": { "sourceModule": "sl-alloc", "targetModule": "sl-ret-alloc", "sourceField": "sl-ret-alloc.sourceAlloc",
+                "copy": [ { "from": "sl-alloc.code", "to": "sl-ret-alloc.code" }, { "from": "sl-alloc.qty", "to": "sl-ret-alloc.qty" } ] } } } ]
+        """;
+
+    private static async Task<string> Body(HttpResponseMessage res) => SalesRig.Text(await res.Content.ReadAsStringAsync());
+
+    private async Task SetupAsync(int format = 22)
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(format, extraModules: Modules, events: Conversions), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+    }
+
+    private async Task<(JsonElement Doc, long LineId, List<long> AllocIds)> PostedDocAsync()
+    {
+        var d = await FieldsByLabel(_admin, Doc);
+        var l = await FieldsByLabel(_admin, Line);
+        var a = await FieldsByLabel(_admin, Alloc);
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{Doc}/records", new
+        {
+            values = new Dictionary<string, object> { [d["單號"]] = "CV-1" },
+            details = new Dictionary<string, object[]>
+            {
+                [Line] = [new { values = new Dictionary<string, object> { [l["品名"]] = "甲", [l["數量"]] = 100m },
+                    details = new Dictionary<string, object[]> { [Alloc] = [
+                        new { values = new Dictionary<string, object> { [a["代號"]] = "A", [a["數量"]] = 60m } },
+                        new { values = new Dictionary<string, object> { [a["代號"]] = "B", [a["數量"]] = 40m } } ] } }]
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await Body(created));
+        var doc = await JsonOf(created);
+        var status = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => f.GetProperty("key").GetString() == d["狀態"])
+            .GetProperty("options").EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "已過帳").GetProperty("value").GetString();
+        var posted = await _admin.PutAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}", new
+        {
+            values = new Dictionary<string, object?> { [d["狀態"]] = status }, rowVersion = doc.GetProperty("rowVersion").GetString()
+        });
+        posted.StatusCode.Should().Be(HttpStatusCode.OK, await Body(posted));
+        var line = doc.GetProperty("details").GetProperty(Line)[0];
+        var allocs = line.GetProperty("details").GetProperty(Alloc).EnumerateArray().Select(x => x.GetProperty("id").GetInt64()).ToList();
+        return (doc, line.GetProperty("id").GetInt64(), allocs);
+    }
+
+    private Task<HttpResponseMessage> ConvertAsync(long docId, long lineId, decimal qty) =>
+        _admin.PostAsJsonAsync($"{Base}/records/{docId}/conversions/tsl-doc-to-ret/convert",
+            new { lines = new[] { new { sourceLineId = lineId, quantity = qty } } });
+
+    private static long RefId(JsonElement v) => v.ValueKind == JsonValueKind.Object ? v.GetProperty("id").GetInt64() : v.GetInt64();
+
+    [Fact]
+    public async Task Convert_CopiesSubLines_WithTraceToSourceSubLine()
+    {
+        await SetupAsync();
+        var (doc, lineId, allocIds) = await PostedDocAsync();
+        var res = await ConvertAsync(doc.GetProperty("id").GetInt64(), lineId, 30m);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await Body(res));
+        var ret = await JsonOf(res);
+        var record = ret.TryGetProperty("record", out var r) ? r : ret;
+        var retId = record.GetProperty("id").GetInt64();
+
+        var reread = await JsonOf(await _admin.GetAsync($"{Base}/records/{retId}"));
+        var retLine = reread.GetProperty("details").GetProperty(RetLine)[0];
+        var rows = retLine.GetProperty("details").GetProperty(RetAlloc).EnumerateArray().ToList();
+        var ra = await FieldsByLabel(_admin, RetAlloc);
+        rows.Select(x => x.GetProperty("values").GetProperty(ra["代號"]).GetString()).Should().Equal("A", "B");
+        rows.Select(x => x.GetProperty("values").GetProperty(ra["數量"]).GetDecimal()).Should().Equal(60m, 40m);
+        rows.Select(x => RefId(x.GetProperty("values").GetProperty(ra["原分配"]))).Should().Equal(allocIds, "明細追溯指向來源子表列");
+    }
+
+    [Fact]
+    public async Task Convert_SourceSubLineModuleClosed_NotCopied_LineStillConverted()
+    {
+        await SetupAsync();
+        var (doc, lineId, _) = await PostedDocAsync();
+        // 讀不到來源子表（模組關閉）：不複製子表，明細照轉
+        var closed = await _admin.PostAsync($"{Base}/modules/{Alloc}/deactivate", null);
+        closed.IsSuccessStatusCode.Should().BeTrue(await Body(closed));
+        var res = await ConvertAsync(doc.GetProperty("id").GetInt64(), lineId, 30m);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await Body(res));
+        var ret = await JsonOf(res);
+        var record = ret.TryGetProperty("record", out var r) ? r : ret;
+        var reread = await JsonOf(await _admin.GetAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}"));
+        var retLine = reread.GetProperty("details").GetProperty(RetLine)[0];
+        (retLine.TryGetProperty("details", out var dd) && dd.ValueKind == JsonValueKind.Object && dd.TryGetProperty(RetAlloc, out var rows)
+            ? rows.GetArrayLength() : 0).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SubLines_InFormat21_Rejected()
+    {
+        var json = SubLineCoreTests.Package(22, extraModules: Modules, events: Conversions).Replace("\"formatVersion\": 22", "\"formatVersion\": 21");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        var body = await Body(imported);
+        imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("subLines");
+    }
+}

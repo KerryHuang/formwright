@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Security;
@@ -174,6 +175,7 @@ public class ConvertRecordHandler(
         var qtyField = fields[lines.Quantity.From];
         if (!linePerms.CanSee(qtyField)) return (ServiceResult.Forbidden(), null);
 
+        var subCopy = await SubLineCopyAsync(lines.SubLines, sourceLineModule, targetLineModule, ct);
         var converted = await ledger.ConvertedAsync(conversion, target, targetLineModule, sourceRecord.Id, ct);
         // fulfills（s2e §4.5）：佔量多算履約欄位的基準量與其他來源
         var (offsets, broken) = await fulfills.CurrentAsync(conversion, requested.Select(x => x.SourceLineId).ToList(), ct);
@@ -217,9 +219,46 @@ public class ConvertRecordHandler(
             rowValues[traceKey] = JsonSerializer.SerializeToElement(lineId);
             keys.Add(qtyKey);
             keys.Add(traceKey);
-            rows.Add(new DetailRowInput(null, rowValues, null, false, keys));
+            rows.Add(new DetailRowInput(null, rowValues, null, false, keys, Details: subCopy is null ? null : await subCopy(lineId)));
         }
         return errors.Count > 0 ? (ServiceResult.Invalid(errors), null) : (null, rows);
+    }
+
+    /// <summary>
+    /// 子表複製（s2g5 C-05，D-109）：來源子表依表頭讀權限（AuthorizeDetailAsync 往上找根表頭）、目標子表依新增權限；
+    /// 讀不到來源子表（模組未啟用、沒有讀取權、對應的來源欄位有任一看不到）、或寫不進目標子表時整個不複製（回 null），轉換照常建明細列；
+    /// 目標寫不進的欄位照 <see cref="CopyValues"/> 略過。
+    /// </summary>
+    private async Task<Func<long, Task<Dictionary<string, List<DetailRowInput>>?>>?> SubLineCopyAsync(
+        ConversionSubLines? sub, Module sourceLine, Module targetLine, CancellationToken ct)
+    {
+        if (sub is null) return null;
+        var sourceSub = await modules.GetByKeyAsync(sub.SourceModuleKey, includeChildren: true, ct);
+        var targetSub = await modules.GetByKeyAsync(sub.TargetModuleKey, includeChildren: true, ct);
+        if (sourceSub is null || targetSub is null || !sourceSub.IsWritable() || !targetSub.IsWritable()) return null;
+        if ((await guard.AuthorizeDetailAsync(sourceLine, sourceSub, PermissionAction.Read, ct)).Permissions is not { } readPerms) return null;
+        if ((await guard.AuthorizeDetailAsync(targetLine, targetSub, PermissionAction.Add, ct)).Permissions is not { } addPerms) return null;
+        var sourceFields = sourceSub.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        // 對應的來源欄位有任一看不到：整個不複製（不建只有追溯、缺數量的子表列）
+        if (sub.Copy.Any(m => !sourceFields.TryGetValue(m.From, out var f) || !readPerms.CanSee(f))) return null;
+        var targetFields = targetSub.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        var parentField = ModuleRelations.DetailFieldOf(sourceSub)!;
+        return async lineId =>
+        {
+            var rows = new List<DetailRowInput>();
+            foreach (var row in (await records.ListByRefAsync(parentField.Id, lineId.ToString(CultureInfo.InvariantCulture), ct)).OrderBy(r => r.Id))
+            {
+                var (values, keys) = CopyValues(sub.Copy, sourceFields, readPerms, targetFields, addPerms, RecordValueProcessor.Parse(row.ValuesJson),
+                    new Dictionary<string, JsonElement?>());
+                if (sub.SourceFieldId is { } trace)
+                {
+                    values[$"f_{trace}"] = JsonSerializer.SerializeToElement(row.Id);
+                    keys.Add($"f_{trace}");
+                }
+                rows.Add(new DetailRowInput(null, values, null, false, keys));
+            }
+            return rows.Count == 0 ? null : new Dictionary<string, List<DetailRowInput>> { [sub.TargetModuleKey] = rows };
+        };
     }
 
     /// <summary>

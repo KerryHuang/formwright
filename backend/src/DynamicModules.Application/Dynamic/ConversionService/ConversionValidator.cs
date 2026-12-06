@@ -136,6 +136,32 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
         CheckCopy(lines.Copy, from, to, traceKeys, "definition.lines.copy", errors);
         if (lines.Where is { } where && !OptionsValid(where, await WhereFieldAsync(where, sourceLine, ct)))
             Err("definition.lines.where", ConversionMessages.WhereInvalid);
+        if (lines.SubLines is { } sub) await CheckSubLinesAsync(sub, sourceLine, targetLine, errors, ct);
+    }
+
+    /// <summary>子表複製（D-109）：兩邊各是來源與目標明細的子表；追溯欄位是目標子表上唯讀的整數或指向來源子表的明細追溯，且不在複製目的裡。</summary>
+    private async Task CheckSubLinesAsync(ConversionSubLines sub, Module sourceLine, Module targetLine, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
+    {
+        void Err(string key, MessageRef message) => errors.TryAdd(key, [message]);
+        var sourceSub = await modules.GetByKeyAsync(sub.SourceModuleKey ?? "", includeChildren: true, ct);
+        var targetSub = await modules.GetByKeyAsync(sub.TargetModuleKey ?? "", includeChildren: true, ct);
+        if (sourceSub is null || targetSub is null || ModuleRelations.ParentKeyOf(sourceSub) != sourceLine.Key || ModuleRelations.ParentKeyOf(targetSub) != targetLine.Key)
+        {
+            Err("definition.lines.subLines", "子表複製的兩邊必須是來源明細與目標明細各自的子表");
+            return;
+        }
+        var to = ActiveFields(targetSub);
+        var protectedTargets = new HashSet<long>();
+        if (sub.SourceFieldId is { } traceId)
+        {
+            var trace = to.GetValueOrDefault(traceId);
+            var lineTrace = trace is { Type: FieldType.Reference, Config: { Relation: ReferenceRelation.LineTrace, RefTarget: { Kind: ReferenceTarget.ModuleKind } rt } }
+                            && rt.Key == sourceSub.Key;
+            if (trace is null || !(trace.Config.ReadOnly || lineTrace && trace.Config.LinePick is not null) || !(trace.Type == FieldType.Integer || lineTrace))
+                Err("definition.lines.subLines.sourceFieldId", "必須是目標子表上、設為唯讀的整數欄位，或指向來源子表的明細追溯欄位");
+            else protectedTargets.Add(trace.Id);
+        }
+        CheckCopy(sub.Copy, ActiveFields(sourceSub), to, protectedTargets, "definition.lines.subLines.copy", errors);
     }
 
     /// <summary>

@@ -432,6 +432,11 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             names.AddRange(l.Copy.SelectMany(x => new[] { x.From, x.To }));
             if (l.Where is { } w) names.AddRange(w.Via is null ? [w.Field] : [w.Via, w.Field]);
             if (l.Fulfills is { } fu) names.Add(fu);
+            if (l.SubLines is { } subLines)
+            {
+                names.AddRange(subLines.Copy.SelectMany(x => new[] { x.From, x.To }));
+                if (subLines.SourceField is { } subTrace) names.Add(subTrace);
+            }
         }
         names.AddRange((c.Header.Set ?? []).Select(x => x.To));
         names.AddRange(c.Header.Same ?? []);
@@ -452,6 +457,10 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 ln.Where is { } wh ? new ConversionLineWhere(wh.Via is null ? null : Id(wh.Via), Id(wh.Field),
                     wh.In.Select(code => ids.OptionIds[WhereOption(wh, code)]).ToList()) : null, ln.TolerancePercent,
                 ln.Fulfills is { } fulfills ? Id(fulfills) : null)
+            {
+                SubLines = ln.SubLines is { } sl ? new ConversionSubLines(ids.ModuleKeys[sl.SourceModule], ids.ModuleKeys[sl.TargetModule],
+                    sl.Copy.Select(Map).ToList(), sl.SourceField is { } sf ? Id(sf) : null) : null
+            }
             : null;
         var definition = new ConversionDefinition(
             c.SourceStates.Select(s => ids.OptionIds[$"{c.Source}.{s}"]).ToList(),

@@ -197,6 +197,15 @@ public record AppConversionLines(
     decimal? TolerancePercent = null, string? Fulfills = null)
 {
     public List<AppCopy> Copy { get; init; } = Copy ?? [];
+
+    /// <summary>格式 22（s2g5 D-109）：轉換時一起複製子表。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppConversionSubLines? SubLines { get; init; }
+}
+
+/// <summary>SourceModule／TargetModule 是來源與目標明細的子表代號；Copy、SourceField 是限定欄位名。</summary>
+public record AppConversionSubLines(string SourceModule, string TargetModule, List<AppCopy> Copy, string? SourceField = null)
+{
+    public List<AppCopy> Copy { get; init; } = Copy ?? [];
 }
 
 /// <summary>
