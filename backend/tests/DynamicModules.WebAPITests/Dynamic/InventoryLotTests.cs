@@ -148,7 +148,7 @@ public sealed class InventoryLotTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Created);
         var posted = await w.Rig.TransitionAsync(_admin, await JsonOf(res), "receipt", "已過帳");
         posted.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await posted.Content.ReadAsStringAsync()).Should().Contain("L2612A");
+        (await posted.Content.ReadAsStringAsync()).Should().Contain("已有批號「L2612A」，請改用其他批號（例如加後綴 -2）", "積木包提供的撞號訊息（D-108）");
         (await LotMovesAsync(w)).Should().HaveCount(1, "整筆回滾");
     }
 

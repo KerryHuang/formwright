@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
@@ -36,12 +37,12 @@ public sealed class MatchAsCoreTests : IDisposable
                 { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} } ] } ] }
         """;
 
-    private static string Events(string mode) => $$"""
+    private static string Events(string mode, string message = "") => $$"""
         , "events": [ { "code": "tsl-post", "name": { "zh-TW": "過帳" }, "active": true, "source": "sl-doc",
             "trigger": { "on": "transition", "from": ["draft"], "to": "posted" }, "when": null,
             "effects": [
               { "code": "tag", "kind": "create", "target": "sl-tag", "each": "sl-alloc",
-                "match": { "fields": ["sl-tag.code"], "mode": "{{mode}}" }, "as": "tag",
+                "match": { "fields": ["sl-tag.code"], "mode": "{{mode}}"{{message}} }, "as": "tag",
                 "set": [ { "to": "sl-tag.code", "from": { "side": "line", "field": "sl-alloc.code" } } ] },
               { "code": "mark", "kind": "create", "target": "sl-mark", "each": "sl-alloc",
                 "set": [ { "to": "sl-mark.tag", "from": { "as": "tag" } },
@@ -50,10 +51,10 @@ public sealed class MatchAsCoreTests : IDisposable
 
     private static async Task<string> Body(HttpResponseMessage res) => SalesRig.Text(await res.Content.ReadAsStringAsync());
 
-    private async Task SetupAsync(string mode)
+    private async Task SetupAsync(string mode, string message = "")
     {
         var imported = await _admin.PostAsync($"{Apps}/packages/import",
-            new StringContent(SubLineCoreTests.Package(extraModules: Modules, events: Events(mode)), Encoding.UTF8, "application/json"));
+            new StringContent(SubLineCoreTests.Package(extraModules: Modules, events: Events(mode, message)), Encoding.UTF8, "application/json"));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
@@ -148,5 +149,44 @@ public sealed class MatchAsCoreTests : IDisposable
         var body = await Body(imported);
         imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain("formatVersion 22 才支援 match").And.Contain("formatVersion 22 才支援 as");
+    }
+
+    /// <summary>D-108：reject 帶積木包提供的訊息，{f:限定欄位名} 換成比對到的記錄的值；錯誤碼仍是 MatchExists。</summary>
+    [Fact]
+    public async Task MatchReject_PackageMessage_UsedWithFieldValues()
+    {
+        await SetupAsync("reject", ", \"message\": { \"zh-TW\": \"代號「{f:sl-tag.code}」已用過，請加後綴\" }");
+        (await PostDocAsync("SL-1", ("A", 1m))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var rejected = await PostDocAsync("SL-2", ("A", 2m));
+        var body = await Body(rejected);
+        rejected.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("MatchExists").And.Contain("代號「A」已用過，請加後綴").And.NotContain("已有相同的");
+    }
+
+    /// <summary>T-G53 步驟 2：事件編輯器看不懂 match、as，存檔沒帶就保留原值（含撞號訊息）；帶了不同的 match 拒絕。</summary>
+    [Fact]
+    public async Task DesignerSave_MatchAndAsOmitted_Kept_ChangedRejected()
+    {
+        await SetupAsync("reject", ", \"message\": { \"zh-TW\": \"代號「{f:sl-tag.code}」已用過\" }");
+        async Task<JsonObject> EventAsync() =>
+            JsonNode.Parse(await (await _admin.GetAsync($"{Base}/events/tsl-post")).Content.ReadAsStringAsync())!.AsObject();
+        var stored = await EventAsync();
+        var match = stored["definition"]!["effects"]![0]!["match"]!.ToJsonString();
+        match.Should().Contain("message");
+
+        var omitted = (JsonObject)stored.DeepClone();
+        var fx = omitted["definition"]!["effects"]![0]!.AsObject();
+        fx.Remove("match");
+        fx.Remove("as");
+        omitted["active"] = false;
+        var ok = await _admin.PutAsJsonAsync($"{Base}/events/tsl-post", omitted);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await Body(ok));
+        var after = (await EventAsync())["definition"]!["effects"]![0]!.AsObject();
+        after["match"]!.ToJsonString().Should().Be(match);
+        after["as"]!.GetValue<string>().Should().Be("tag");
+
+        var changed = (JsonObject)stored.DeepClone();
+        changed["definition"]!["effects"]![0]!["match"]!["mode"] = "use";
+        (await _admin.PutAsJsonAsync($"{Base}/events/tsl-post", changed)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 }

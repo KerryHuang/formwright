@@ -5,11 +5,11 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 
 /// <summary>
 /// 檢查訊息的欄位佔位（s2g5 D-107）：<c>{f:&lt;欄位&gt;}</c> 換成違規組來源列的欄位值（例：哪一列）。
-/// 資料庫裡寫欄位 Id，積木包裡寫檢查模組的欄位代號；兩邊由 <see cref="Map"/> 互換。
+/// 資料庫裡寫欄位 Id，積木包裡寫檢查模組的欄位代號（新增比對的訊息寫限定欄位名）；兩邊由 <see cref="Map"/> 互換。
 /// </summary>
 public static partial class CheckMessageFields
 {
-    [GeneratedRegex(@"\{f:([A-Za-z0-9_\-]+)\}")]
+    [GeneratedRegex(@"\{f:([A-Za-z0-9_\-./]+)\}")]
     public static partial Regex Token();
 
     /// <summary>訊息各語系出現的欄位佔位（原文）。</summary>

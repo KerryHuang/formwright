@@ -363,7 +363,11 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
 }
 
-public record AppEffectMatch(List<string> Fields, string Mode);
+public record AppEffectMatch(List<string> Fields, string Mode)
+{
+    /// <summary>格式 22（s2g5 D-108）：reject 時的訊息，{f:&lt;限定欄位名&gt;} 換成比對到的記錄的欄位值；省略用核心的「已有相同的…」。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public I18nText? Message { get; init; }
+}
 
 /// <summary>To 是目標模組的限定欄位名；From／Formula／Const 三擇一。公式裡的 {欄位} 寫成 {&lt;模組代號&gt;.&lt;欄位代號&gt;}。</summary>
 public record AppEventSet(string To, AppEventFrom? From, AppEventFormula? Formula, JsonElement? Const, bool AllowHiddenSource = false);

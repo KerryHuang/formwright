@@ -119,6 +119,12 @@ public record EventEffect(
 public record EventMatch(List<long> FieldIds, string Mode)
 {
     public const string Use = "use", Reject = "reject";
+
+    /// <summary>
+    /// reject 時的訊息（s2g5 D-108，可省略）：積木包或設計者提供，{f:&lt;欄位 Id&gt;} 換成比對到的那筆記錄的欄位值（參照欄位換成被參照記錄的標題）；
+    /// 省略時用核心的 MatchExists。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DynamicModules.Domain.ValueObjects.I18nText? Message { get; init; }
 }
 
 /// <summary>

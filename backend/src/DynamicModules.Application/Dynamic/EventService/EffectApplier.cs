@@ -30,7 +30,7 @@ public partial class EffectApplier(
     IModuleRepository modules, IRecordRepository records, IEventFactRepository facts, ILedgerRepository ledgers,
     LedgerReverser reverser, IEffectHandlerRegistry handlers, EffectWriter writer, IOperationContext operation,
     Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
-    ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability)
+    ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability, RequestLocale locale)
 {
     // 給 EffectApplier.Allocation.cs（s2g4 claim／release）用：主建構式參數只在宣告它的這一段可見
     private IRecordRepository Records => records;
@@ -175,6 +175,30 @@ public partial class EffectApplier(
         });
     }
 
+    /// <summary>撞號訊息（D-108）的 {f:欄位 Id} 換成比對到的記錄的值；參照欄位換成被參照記錄的標題，欄位不存在換成空字串。</summary>
+    private async Task<I18nText> MatchMessageAsync(Module target, I18nText message, Record found, CancellationToken ct)
+    {
+        var values = RecordValueProcessor.Parse(found.ValuesJson);
+        var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        var texts = new Dictionary<string, string>();
+        foreach (var token in CheckService.CheckMessageFields.Tokens(message))
+        {
+            if (!long.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !fields.TryGetValue(id, out var field)) { texts[token] = ""; continue; }
+            var v = values.GetValueOrDefault(field.Key);
+            texts[token] = v switch
+            {
+                { ValueKind: JsonValueKind.Number or JsonValueKind.String } when field.Type == FieldType.Reference
+                    && long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v.Value), NumberStyles.None, CultureInfo.InvariantCulture, out var refId)
+                    => (await records.GetAsync(refId, ct))?.Title ?? "",
+                { ValueKind: JsonValueKind.String } s => s.GetString() ?? "",
+                { ValueKind: JsonValueKind.Number } n => n.GetRawText(),
+                _ => ""
+            };
+        }
+        return new I18nText(message.Values.ToDictionary(kv => kv.Key,
+            kv => CheckService.CheckMessageFields.Token().Replace(kv.Value, m => texts.GetValueOrDefault(m.Groups[1].Value, ""))));
+    }
+
     private async Task<ServiceResult?> CreateAsync(EffectRun run, EventEffect fx, CancellationToken ct)
     {
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct);
@@ -190,7 +214,9 @@ public partial class EffectApplier(
             if (fx.Match is { } match && await FindMatchAsync(target, match, values, ct) is { } found)
             {
                 if (match.Mode == EventMatch.Reject)
-                    return ServiceResult.Conflict(MessageRef.Of(MessageText.MatchExists, target.NameI18n, found.Title ?? found.Id.ToString(CultureInfo.InvariantCulture)),
+                    return ServiceResult.Conflict(match.Message is { } custom
+                        ? MessageRef.Literal((await MatchMessageAsync(target, custom, found, ct)).Resolve(locale.Current))
+                        : MessageRef.Of(MessageText.MatchExists, target.NameI18n, found.Title ?? found.Id.ToString(CultureInfo.InvariantCulture)),
                         MessageText.MatchExists);
                 // use：用現有的，不新建；事實照記（同一列不重複比對），命名結果指向它
                 AddFact(run, fx, itemKey, found.Id);

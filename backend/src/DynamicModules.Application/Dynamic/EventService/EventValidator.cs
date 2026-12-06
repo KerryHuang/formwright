@@ -326,6 +326,9 @@ public class EventValidator(
         if (match.FieldIds is not { Count: > 0 and <= 5 } || match.FieldIds.Distinct().Count() != match.FieldIds.Count
             || match.FieldIds.Any(id => !targetFields.Contains(id) || !written.Contains(id)))
             Err($"{path}.match.fields", "比對欄位要是目標模組的啟用欄位、由本效果的 set 寫入、不重複，1 到 5 個");
+        if (match.Message is { } message && (match.Mode != EventMatch.Reject
+                || CheckService.CheckMessageFields.Tokens(message).Any(t => !long.TryParse(t, out var id) || !targetFields.Contains(id))))
+            Err($"{path}.match.message", "撞號訊息只能用在 reject，欄位佔位 {f:…} 必須是目標模組的欄位");
     }
 
     /// <summary>新增類效果：create 與佔用帳的 claim／release（s2g4 C-06）都會建出目標記錄，共用 each、line 邊與 $row 的規則。</summary>

@@ -81,7 +81,8 @@ public static partial class AppEffectsCodec
                 Amount = fx.Amount is { } amt ? new AppEventFormula(amt.Side, ExportFormula(amt.Expr)) : null,
                 AltRatio = fx.AltRatio is { } ar ? new AppEventFrom(ar.Side, Field(ar.FieldId)) : null,
                 OnShort = fx.OnShort,
-                Match = fx.Match is { } match ? new AppEffectMatch(match.FieldIds.Select(Field).ToList(), match.Mode) : null,
+                Match = fx.Match is { } match ? new AppEffectMatch(match.FieldIds.Select(Field).ToList(), match.Mode)
+                    { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => long.TryParse(t, out var id) ? Field(id) : null) : null } : null,
                 As = fx.As
             });
         }
@@ -289,7 +290,8 @@ public static partial class AppEffectsCodec
             Amount = fx.Amount is { } am ? new EventFormula(am.Side, ImportFormula(am.Expr)) : null,
             AltRatio = fx.AltRatio is { } ar ? new EventFrom(ar.Side, Field(ar.Field)) : null,
             OnShort = fx.OnShort,
-            Match = fx.Match is { } match ? new EventMatch((match.Fields ?? []).Select(Field).ToList(), match.Mode) : null,
+            Match = fx.Match is { } match ? new EventMatch((match.Fields ?? []).Select(Field).ToList(), match.Mode)
+                { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => Field(t).ToString(CultureInfo.InvariantCulture)) : null } : null,
             As = fx.As
         }).ToList();
         string ImportFormula(string? expr) => NameReference().Replace(expr ?? "", m => $"{{{Field(m.Groups[1].Value)}}}");

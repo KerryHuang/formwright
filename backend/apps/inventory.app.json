@@ -8363,7 +8363,13 @@
               "lot.item",
               "lot.lotNo"
             ],
-            "mode": "reject"
+            "mode": "reject",
+            "message": {
+              "zh-TW": "{f:lot.item} 已有批號「{f:lot.lotNo}」，請改用其他批號（例如加後綴 -2）",
+              "en-US": "{f:lot.item} already has lot \"{f:lot.lotNo}\"; use another lot number (for example, add the suffix -2)",
+              "th": "{f:lot.item} มีล็อต \"{f:lot.lotNo}\" อยู่แล้ว โปรดใช้เลขล็อตอื่น (เช่น เติมท้าย -2)",
+              "vi": "{f:lot.item} đã có lô \"{f:lot.lotNo}\", vui lòng dùng số lô khác (ví dụ thêm hậu tố -2)"
+            }
           },
           "as": "newLot",
           "set": [
