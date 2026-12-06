@@ -137,8 +137,11 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
                     break;
                 }
             }
+            // HTTP 入口直接綁 Domain 型別：null 元素、缺集合都要回驗證錯誤，不能走到解參考（最終審查 F契3）
             foreach (var fill in suggest.Fill ?? [])
-                if (!await FillValidAsync(own, dims, fill, ct))
+                if (fill is null || fill.Dims is null || fill.When is null || fill.When.Any(w => w is null))
+                    err("balance.suggest", Text(MessageText.LedgerSuggestFill, fill?.DimFieldId ?? 0));
+                else if (!await FillValidAsync(own, dims, fill, ct))
                     err("balance.suggest", Text(MessageText.LedgerSuggestFill, fill.DimFieldId));
         }
     }
