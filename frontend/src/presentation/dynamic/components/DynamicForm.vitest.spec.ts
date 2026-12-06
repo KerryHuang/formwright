@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import type { DynamicRecord, ModuleSchema, SchemaDetail, SchemaField, SchemaRule } from 'src/domain/dynamic/types';
 import DetailGrid from 'src/presentation/dynamic/details/DetailGrid.vue';
+import { dynamicApi } from 'src/services/api/dynamic-api';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import DynamicForm from './DynamicForm.vue';
 
@@ -429,6 +430,8 @@ describe('DynamicForm', () => {
     const withDetails = (rules: SchemaRule[] = []): ModuleSchema => ({ ...schema, rules, details: [line, part] });
     const row = (id: number, values: Record<string, unknown>): DynamicRecord => ({ ...record, id, moduleKey: 'line', values, rowVersion: `v${id}` });
     const header: DynamicRecord = { ...record, details: { line: [row(31, { f_11: '螺絲', f_12: 3 }), row(32, { f_11: '螺帽', f_12: 1 })], part: [] } };
+    // 明細表格會查可用量提示（s2g4 D-47），要掛 vue-query；提示 API 一律回空
+    beforeEach(() => { vi.spyOn(dynamicApi, 'getAvailabilityHints').mockResolvedValue([]); });
     const submit = async (w: ReturnType<typeof mountForm>) => {
       await w.find('form').trigger('submit');
       await new Promise((r) => setTimeout(r, 30));
@@ -436,7 +439,7 @@ describe('DynamicForm', () => {
     };
 
     it('renders DetailGrid per schema.details below blocks', async () => {
-      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header });
+      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header }, 'zh-TW', true);
       await flushPromises();
       const grids = w.findAllComponents(DetailGrid);
       expect(grids.map((g) => g.props('detail').moduleKey)).toEqual(['line', 'part']);
@@ -446,7 +449,7 @@ describe('DynamicForm', () => {
     });
 
     it('submit emits details payload', async () => {
-      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header });
+      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header }, 'zh-TW', true);
       await flushPromises();
       const grid = w.findAllComponents(DetailGrid)[0]!;
       await grid.findAll('tbody tr')[1]!.findAll('input')[1]!.setValue('2');
@@ -468,7 +471,7 @@ describe('DynamicForm', () => {
 
     it('client row validation blocks submit', async () => {
       const required = { ...line, fields: [{ ...field(11, 'text', '品名', true) }, field(12, 'decimal', '數量')] };
-      const w = mountForm({ schema: { ...schema, details: [required] }, mode: 'edit', record: header });
+      const w = mountForm({ schema: { ...schema, details: [required] }, mode: 'edit', record: header }, 'zh-TW', true);
       await flushPromises();
       const grid = w.findComponent(DetailGrid);
       await grid.find('[data-testid="add-row"]').trigger('click');
@@ -479,7 +482,7 @@ describe('DynamicForm', () => {
 
     it('readOnlyAll header makes grids read-only', async () => {
       const lock: SchemaRule = { kind: 'readOnly', targets: ['*'], condition: { field: 1, op: 'eq', value: 'closed' }, options: [] };
-      const w = mountForm({ schema: withDetails([lock]), mode: 'edit', record: { ...header, values: { f_1: 'closed' } } });
+      const w = mountForm({ schema: withDetails([lock]), mode: 'edit', record: { ...header, values: { f_1: 'closed' } } }, 'zh-TW', true);
       await flushPromises();
       const grid = w.findAllComponents(DetailGrid)[0]!;
       expect(grid.props('readonly')).toBe(true);
@@ -488,7 +491,7 @@ describe('DynamicForm', () => {
     });
 
     it('server detail errors land on the submitted row', async () => {
-      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header });
+      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header }, 'zh-TW', true);
       await flushPromises();
       const grid = w.findAllComponents(DetailGrid)[0]!;
       await grid.findAll('tbody tr')[1]!.findAll('input')[0]!.setValue('改');
@@ -500,7 +503,7 @@ describe('DynamicForm', () => {
     });
 
     it('editing a cell clears its server error', async () => {
-      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header });
+      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header }, 'zh-TW', true);
       await flushPromises();
       const grid = w.findAllComponents(DetailGrid)[0]!;
       await grid.findAll('tbody tr')[1]!.findAll('input')[0]!.setValue('改');
@@ -516,7 +519,7 @@ describe('DynamicForm', () => {
     });
 
     it('server _record error survives client cell error on same row', async () => {
-      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header });
+      const w = mountForm({ schema: withDetails(), mode: 'edit', record: header }, 'zh-TW', true);
       await flushPromises();
       const grid = w.findAllComponents(DetailGrid)[0]!;
       await grid.findAll('tbody tr')[1]!.findAll('input')[0]!.setValue('改');
