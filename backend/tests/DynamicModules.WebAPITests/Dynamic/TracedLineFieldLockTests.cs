@@ -88,7 +88,7 @@ public class TracedLineFieldLockTests : AmendTestKit
     }
 
     [Fact]
-    public async Task BuiltIn_ConfirmedOrder_ShippedLine_ChangeItem_409()   // T-F9b
+    public async Task BuiltIn_ConfirmedOrder_ShippedLine_ChangeItem_409()   // T-F9b（s2g4 D-57 起經變更中改）
     {
         var sales = new R(App);
         await sales.OpenAsync("sales");
@@ -128,6 +128,18 @@ public class TracedLineFieldLockTests : AmendTestKit
                 details = new Dictionary<string, object[]> { [R.OrderLine] = [new { id = R.Id(row), rowVersion = row.GetProperty("rowVersion").GetString(), values }] },
             });
         }
+        // 有預留事實的已確認訂單，明細只能經變更中改（s2g4 D-57）；直接改被事實鎖擋，追溯列的鎖在變更中照樣成立
+        var direct = await EditLine(new() { [ol["數量"]] = 6 });
+        direct.StatusCode.Should().Be(HttpStatusCode.Conflict, "已確認且有預留的訂單不能直接改明細");
+        R.Text(await direct.Content.ReadAsStringAsync()).Should().Contain("已記帳");
+        var current = await sales.GetAsync(orderId);
+        var enter = await Admin.PutAsJsonAsync($"{Base}/records/{orderId}", new
+        {
+            values = new Dictionary<string, object> { [o["狀態"]] = await sales.OptionAsync(R.Order, "狀態", "變更中") },
+            rowVersion = current.GetProperty("rowVersion").GetString(), amendReason = "客戶改量",
+        });
+        enter.StatusCode.Should().Be(HttpStatusCode.OK, R.Text(await enter.Content.ReadAsStringAsync()));
+
         var blocked = await EditLine(new() { [ol["品項"]] = b200 });
         var body = R.Text(await blocked.Content.ReadAsStringAsync());
         blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
