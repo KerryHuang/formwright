@@ -284,4 +284,48 @@ public sealed class OnEnterCheckCoreTests : IDisposable
         imported.IsSuccessStatusCode.Should().BeFalse(body);
         body.Should().Contain("onEnter");
     }
+    /// <summary>
+    /// fix2 N4：同一個請求裡表頭連續轉移（草稿 → 已過帳 → 完成），合併後的日誌只剩「草稿 → 完成」；
+    /// 進入「已過帳」的檢查仍要執行。用一張「觸發單」，建立時事件依序把單據改成已過帳、再改成完成。
+    /// </summary>
+    [Fact]
+    public async Task N4_TwoTransitionsInOneRequest_IntermediateStateStillChecked()
+    {
+        const string poke = """
+            ,
+            { "code": "sl-poke", "key": "tsl-poke", "name": { "zh-TW": "觸發單" }, "kind": "standalone", "titleField": "no",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "no", "type": "text", "label": { "zh-TW": "單號" }, "config": { "required": true } },
+                { "code": "doc", "type": "reference", "label": { "zh-TW": "單據" }, "config": { "refTarget": { "kind": "module", "key": "sl-doc" } } } ] } ] }
+            """;
+        const string events = Checks + """
+            ,
+              "events": [ { "code": "tsl-poke-advance", "name": { "zh-TW": "觸發單推進單據" }, "active": true, "source": "sl-poke",
+                "trigger": { "on": "create" }, "when": null,
+                "effects": [
+                  { "code": "post", "kind": "update", "target": "sl-doc", "via": "sl-poke.doc", "set": [ { "to": "sl-doc.status", "const": "opt_posted" } ] },
+                  { "code": "done", "kind": "update", "target": "sl-doc", "via": "sl-poke.doc", "set": [ { "to": "sl-doc.status", "const": "opt_done" } ] } ] } ]
+            """;
+        var json = SubLineCoreTests.Package(22, extraModules: poke, events: events)
+            .Replace("""{ "code": "posted", "label": { "zh-TW": "已過帳" }, "color": null } ],""",
+                """{ "code": "posted", "label": { "zh-TW": "已過帳" }, "color": null }, { "code": "done", "label": { "zh-TW": "完成" }, "color": null } ],""")
+            .Replace("""{ "option": "posted", "readOnly": true } ],""", """{ "option": "posted" }, { "option": "done", "readOnly": true } ],""")
+            .Replace("""[ { "from": "draft", "to": "posted", "groups": [] } ]""",
+                """[ { "from": "draft", "to": "posted", "groups": [] }, { "from": "posted", "to": "done", "groups": [] } ]""");
+        json.Should().Contain("opt_done").And.Contain("\"option\": \"done\"").And.Contain("\"to\": \"done\"");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+
+        var doc = await CreateDocAsync(("甲", 0m, []));
+        var p = await FieldsByLabel(_admin, "tsl-poke");
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/tsl-poke/records", new
+        {
+            values = new Dictionary<string, object> { [p["單號"]] = "P-1", [p["單據"]] = doc.GetProperty("id").GetInt64() }
+        });
+        var body = await Body(res);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("#甲 數量必須大於 0");
+    }
 }

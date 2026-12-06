@@ -28,13 +28,15 @@ public class CheckStage(
 
     public int Order => 11;
 
-    public Task<ServiceResult?> RunAsync(CancellationToken ct) => EvaluateAsync(JournalView.Merge(journal.Entries), ct);
+    public Task<ServiceResult?> RunAsync(CancellationToken ct) => EvaluateAsync(JournalView.Merge(journal.Entries), ct, journal.Entries);
 
     /// <summary>
     /// 對指定的（已合併）日誌項目跑檢查：寫入前與寫入後兩邊的組都驗。管線外的自動轉移協調者（s2e §4.9「管線外的狀態後檢查」）
     /// 在整批狀態寫入完成後，以本批的項目呼叫同一份評估，語意與這個階段相同。
+    /// <paramref name="raw"/>：未合併的日誌；進入狀態時才驗的檢查（D-105）依它逐筆找「實際發生的狀態進入」，
+    /// 同一個請求連續轉移（草稿 → 已過帳 → 完成）時中間狀態也會驗（fix2 N4）。沒給就用合併後的項目。
     /// </summary>
-    public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
+    public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct, IReadOnlyList<JournalEntry>? raw = null)
     {
         if (merged.Count == 0) return null;
         merged = await WithDetailsOfCancelToggledAsync(merged, ct);
@@ -70,7 +72,8 @@ public class CheckStage(
         }
 
         // 進入狀態時才驗的檢查（D-105）：表頭進入指定狀態時，把它底下屬於檢查模組的列全部當成寫入後的狀態評估
-        foreach (var (header, entry) in await StatusChangedHeadersAsync(merged, ct))
+        var enteredOnce = new HashSet<(long RecordId, long CheckId)>();
+        foreach (var (header, entry) in await StatusChangedHeadersAsync(raw ?? merged, ct))
         {
             var statusKey = header.Workflow!.StatusFieldKey;
             var now = OptionOf(RecordValueProcessor.Parse(entry.AfterValues), statusKey);
@@ -78,7 +81,8 @@ public class CheckStage(
             foreach (var (child, rowsAsync) in await DescendantsAsync(header, entry.RecordId, ct))
             {
                 var entering = (await ActiveAsync(child.Id, onEnter: true)).Where(c => c.Definition.OnEnter is { } on
-                    && on.StatusFieldId == header.Workflow.StatusFieldId && now is { } n && on.States.Contains(n) && (was is not { } w || !on.States.Contains(w))).ToList();
+                    && on.StatusFieldId == header.Workflow.StatusFieldId && now is { } n && on.States.Contains(n) && (was is not { } w || !on.States.Contains(w))
+                    && enteredOnce.Add((entry.RecordId, c.Id))).ToList();
                 if (entering.Count == 0) continue;
                 await FlushAsync();
                 var entries = (await rowsAsync()).Select(r => new JournalEntry(0, r.Id, child.Id, JournalKind.Modified, null, false, r.ValuesJson, false, true, r.OwnerUserId)).ToList();
@@ -201,10 +205,11 @@ public class CheckStage(
     }
 
     /// <summary>本次寫入裡流程狀態有變（含新增）的最上層表頭記錄。</summary>
-    private async Task<List<(Module Header, JournalEntry Entry)>> StatusChangedHeadersAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
+    private async Task<List<(Module Header, JournalEntry Entry)>> StatusChangedHeadersAsync(IReadOnlyList<JournalEntry> entries, CancellationToken ct)
     {
         var result = new List<(Module, JournalEntry)>();
-        foreach (var byModule in merged.Where(e => !e.AfterDeleted && e.RecordId > 0).GroupBy(e => e.ModuleId))
+        // 依日誌順序：同一筆的每一次轉移各算一次（未合併時），asOf、when 用該次寫入後的表頭值
+        foreach (var byModule in entries.Where(e => !e.AfterDeleted && e.RecordId > 0).GroupBy(e => e.ModuleId))
         {
             if (await modules.GetByIdAsync(byModule.Key, includeChildren: true, ct) is not { Workflow: { } wf } module || ModuleRelations.IsDetail(module)) continue;
             foreach (var entry in byModule)
