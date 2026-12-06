@@ -382,6 +382,42 @@ public class AppSchemaTests
         errors.Should().Contain(e => e.Contains("soonDays"), string.Join("\n", errors));
     }
 
+    /// <summary>s2g5 複審 G2：格式 22 排除條件的 soonDays，schema 與伺服器對同一份輸入判定一致（省略、合法收；null、缺鍵、錯型別都拒）。</summary>
+    [Theory]
+    [InlineData("omit", true)]
+    [InlineData("valid", true)]
+    [InlineData("null", false)]
+    [InlineData("noField", false)]
+    [InlineData("noRef", false)]
+    [InlineData("string", false)]
+    [InlineData("number", false)]
+    [InlineData("array", false)]
+    public void G2_ExcludeSoonDays_SchemaAndServerAgree(string change, bool valid)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        var excludes = package["ledgers"]!.AsArray().Select(l => l!["balance"]).OfType<JsonObject>().SelectMany(b => b["exclude"]?.AsArray() ?? []).OfType<JsonObject>().ToList();
+        var target = excludes.First(x => x["before"] is not null);
+        target.Remove("soonDays");
+        if (change != "omit")
+            target["soonDays"] = change switch
+            {
+                "valid" => JsonNode.Parse("""{ "ref": "lot.item", "field": "item/item.expiryWarnDays" }"""),
+                "null" => null,
+                "noField" => JsonNode.Parse("""{ "ref": "lot.item" }"""),
+                "noRef" => JsonNode.Parse("""{ "field": "item/item.expiryWarnDays" }"""),
+                "string" => JsonValue.Create("item/item.expiryWarnDays"),
+                "number" => JsonValue.Create(30),
+                _ => new JsonArray(),
+            };
+        Evaluator.Evaluate(package).IsValid.Should().Be(valid, "schema");
+        AppParseResult parsed;
+        try { parsed = AppJson.Parse(package.ToJsonString()); }
+        catch (Exception ex) { throw new Xunit.Sdk.XunitException($"伺服器解析不可拋例外：{ex.Message}"); }
+        var errors = parsed.Errors.Count > 0 ? parsed.Errors : AppPackageValidator.Validate(parsed.V2!).Errors;
+        if (valid) errors.Should().BeEmpty(string.Join("\n", errors));
+        else errors.Should().Contain(e => e.Contains("soonDays"), string.Join("\n", errors));
+    }
+
     /// <summary>s2g5 fail-open 修正：帶值鏈的 asSystem 是格式 22 的鍵，格式 21 出現時 schema 與伺服器都拒絕（值是 false 也算）。</summary>
     [Theory]
     [InlineData(true)]

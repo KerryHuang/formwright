@@ -101,6 +101,13 @@ public static class AppJson
         if (Format20KeysInOlderFormat(obj, version) is { Count: > 0 } returns) return Fail(string.Join("；", returns));
         if (Format21KeysInOlderFormat(obj, version) is { Count: > 0 } allocations) return Fail(string.Join("；", allocations));
         if (Format22KeysInOlderFormat(obj, version) is { Count: > 0 } subLines) return Fail(string.Join("；", subLines));
+        // 排除條件的 soonDays 明確寫 null 時拒絕（複審 G2）：反序列化後 null 和沒寫分不出來，依原始鍵判斷，與 app.schema.json 一致
+        if (obj["ledgers"] is JsonArray soonLedgers
+            && soonLedgers.OfType<JsonObject>().Where(l => l["balance"] is JsonObject b && b["exclude"] is JsonArray)
+                .SelectMany(l => ((JsonArray)l["balance"]!["exclude"]!).OfType<JsonObject>().Select(x => (Ledger: l, Exclude: x)))
+                .Where(t => t.Exclude.ContainsKey("soonDays") && t.Exclude["soonDays"] is null).ToList() is { Count: > 0 } nullSoon)
+            return Fail(string.Join("；", nullSoon.Select(t =>
+                $"ledgers[{(t.Ledger["module"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?")}].balance.exclude.soonDays: 不能是 null，不用時省略")));
         // 頂層事件不收 activeIsPolicy（複審 R8）：依原始鍵判斷，值是 null 也算，與 app.schema.json 一致（反序列化後 null 和沒寫分不出來）
         if (obj["events"] is JsonArray topEvents
             && topEvents.OfType<JsonObject>().Where(e => e.ContainsKey("activeIsPolicy")).ToList() is { Count: > 0 } policyEvents)
