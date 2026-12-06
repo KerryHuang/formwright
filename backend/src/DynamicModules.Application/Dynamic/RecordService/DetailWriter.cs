@@ -282,13 +282,20 @@ public class DetailWriter(
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
         var scaleOverrides = await scales.FormulaOverridesAsync(set.Child, merged, scaleHeader, ct);
-        var (values, rowErrors) = RecordValueProcessor.Process(
-            set.Child, input, previous, userIds, registry, hidden.Permissions, new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
-            parentValues: parentValues, systemKeys: systemKeys,
-            keepComputed: keepComputedRows && previous is not null
-                ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
-                : null,
-            scaleOverrides: scaleOverrides);
+        (Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors) ProcessRow(IReadOnlyDictionary<string, JsonElement?>? rollups) =>
+            RecordValueProcessor.Process(
+                set.Child, new Dictionary<string, JsonElement?>(input), previous, userIds, registry, hidden.Permissions,
+                new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
+                rollupValues: rollups, parentValues: parentValues, systemKeys: systemKeys,
+                keepComputed: keepComputedRows && previous is not null
+                    ? set.Child.Blocks.SelectMany(b => b.Fields).Where(f => f.Type is FieldType.Formula or FieldType.Rollup).Select(f => f.Id).ToHashSet()
+                    : null,
+                scaleOverrides: scaleOverrides);
+        var (values, rowErrors) = ProcessRow(null);
+        // 子表（s2g5 審查 R10）：先準備子表取得最終彙總，有彙總就帶著它重跑明細的公式、規則與驗證（同表頭處理明細彙總的順序）
+        var (subFailure, sub) = await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, action, keepComputedRows, ct);
+        if (subFailure is not null) return subFailure;
+        if (sub is { RollupValues.Count: > 0 }) (values, rowErrors) = ProcessRow(sub.RollupValues);
         LinePickStep.CheckDerivedUnchanged(set.Child, previous, values, row.SystemKeys, mirrors,
             e => e.Resolve(messages, locale.Current), rowErrors);
         await refs.AddParentErrorsAsync(set.Child, values, previous, set.Permissions, header, rowErrors, ct,
@@ -300,41 +307,41 @@ public class DetailWriter(
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         var change = new DetailRowChange(record, previous, values)
         {
-            TraceInputs = TraceInputsOf(set.Child, typed, previous, set.Permissions, userIds)
+            TraceInputs = TraceInputsOf(set.Child, typed, previous, set.Permissions, userIds),
+            Sub = sub
         };
         set.Changes.Add(change);
-        return await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, change, action, keepComputedRows, ct);
+        return null;
     }
 
     /// <summary>
     /// 子表（s2g5 C-05）：明細列下的子表列和表頭存檔同一個交易。授權由 guard 往上找到最上層表頭（動作與資料範圍沿用表頭），
     /// 明細列全單唯讀時它的子表列一起唯讀；子表彙總到明細列的彙總欄位。
     /// </summary>
-    private async Task<ServiceResult?> PrepareSubAsync(
+    private async Task<(ServiceResult? Failure, DetailPlan? Sub)> PrepareSubAsync(
         DetailSet set, DetailRowInput row, Record? record, IReadOnlyDictionary<string, JsonElement?>? previous,
         Dictionary<string, JsonElement?> values, string prefix, IReadOnlySet<string> userIds, Dictionary<string, string[]> errors,
-        DetailRowChange change, PermissionAction action, bool keepComputedRows, CancellationToken ct)
+        PermissionAction action, bool keepComputedRows, CancellationToken ct)
     {
         var subRows = row.Details?.Where(kv => kv.Value is { Count: > 0 }).ToDictionary(kv => kv.Key, kv => kv.Value);
         if ((await ReadableDetailModulesAsync(modules, set.Child, ct)).Count == 0)
         {
             foreach (var key in subRows?.Keys ?? Enumerable.Empty<string>())
                 errors[$"{prefix}details.{key}"] = [messages.Get(locale.Current, MessageText.UnknownDetail)];
-            return null;
+            return (null, null);
         }
         if (subRows is { Count: > 0 } && previous is not null
             && RuleEngine.Evaluate(set.Child, previous, previous, registry, userIds, time.Today).ReadOnlyAll)
         {
             errors[prefix + RecordValueProcessor.RecordErrorKey] = [messages.Get(locale.Current, MessageText.RecordReadOnly)];
-            return null;
+            return (null, null);
         }
-        var sub = await PrepareAsync(set.Child, record, record is null ? PermissionAction.Add : action, subRows, set.Permissions, ct,
+        // 審查 R4：沿用這次表頭操作的動作（編輯既有表頭時新增明細列仍是 Edit），不因明細列是新的就改驗根表頭 Add
+        var sub = await PrepareAsync(set.Child, record, action, subRows, set.Permissions, ct,
             () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(values), keepComputedRows);
-        if (sub.Failure is { } failure) return failure;
+        if (sub.Failure is { } failure) return (failure, null);
         foreach (var (key, messages) in sub.Errors) errors[prefix + key] = messages;
-        foreach (var (key, value) in sub.RollupValues) values[key] = value;
-        change.Sub = sub;
-        return null;
+        return (null, sub);
     }
 
     /// <summary>

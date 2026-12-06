@@ -97,9 +97,14 @@ public sealed class RollupSourceMasks(
     /// 這次是為簽核臨時讀取權打開的那一筆記錄算遮罩（#171，權限軸設計 §12.6）：來源模組（與明細來源的表頭）的權限輸入一併換成
     /// 「讀取＋Pricing」，讀取權檢查視為通過；欄位例外、限定可見、「不提供給 AI」、模組與 program 停用照舊。呼叫端要先確認是可動作者。
     /// </param>
+    /// <param name="root">
+    /// module 是明細模組時傳最上層表頭（s2g5 審查 S5）：明細上彙總子表的欄位，讀取權與 Pricing 看根表頭的動作軸（同 AuthorizeDetailAsync）；
+    /// 此時 inputs 是 <see cref="PermissionResolver.DetailInputs"/> 合併後的輸入。null 是一般模組。
+    /// </param>
     public async Task<(bool Ok, RollupSourceMask? Mask)> LoadAsync(Module module, PermissionInputs inputs, string userId, CancellationToken ct,
-        RollupSourceBatch? batch = null, bool approvalGrant = false)
+        RollupSourceBatch? batch = null, bool approvalGrant = false, Module? root = null)
     {
+        var grant = root ?? module;
         if (inputs.User.IsSystemAdmin && !inputs.AiMasked) return (true, null);
         var rollups = NeedingRollups(module);
         if (rollups.Count == 0) return (true, null);
@@ -130,7 +135,7 @@ public sealed class RollupSourceMasks(
                 if (await InputsAsync(source) is not { } sourceInputs) return (false, null);
                 // 欄位與金額照路徑算（#157）：經明細參照取表頭（就是這個模組）的 Pricing，經一般參照用來源模組自己的權限
                 var resolved = detail
-                    ? PermissionResolver.ResolveDetail(module, source, inputs, sourceInputs)
+                    ? PermissionResolver.ResolveDetail(grant, source, inputs, sourceInputs)
                     : PermissionResolver.Resolve(source, sourceInputs);
                 hidden[(source.Id, detail)] = resolved.HiddenFieldIds;
                 // 能不能讀和直接讀來源的 guard 同一套判斷：來源模組要可查閱（Active 或 Closed，同 RecordReadGate 與
@@ -139,7 +144,7 @@ public sealed class RollupSourceMasks(
                 bool readable;
                 if (!source.IsReadable()) readable = false;
                 else if (detail)
-                    readable = await ProgramActiveAsync(module.ProgramCode, batch, ct) && resolved.Can(PermissionAction.Read);
+                    readable = await ProgramActiveAsync(grant.ProgramCode, batch, ct) && resolved.Can(PermissionAction.Read);
                 else if (ModuleRelations.ParentKeyOf(source) is { } parentKey)
                 {
                     if (batch is null || !batch.Parents.TryGetValue(parentKey, out var parent))

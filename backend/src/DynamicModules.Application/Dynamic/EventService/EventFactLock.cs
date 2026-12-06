@@ -62,9 +62,15 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
         IReadOnlySet<string>? withStatus = null)
     {
         if (RejectEdit(module, touchedKeys, false, withStatus) is { } header) return header;
-        foreach (var (childKey, rows) in details ?? [])
+        return await RejectRowsAsync(details, ct);
+    }
+
+    /// <summary>明細與巢狀子表（s2g5 審查 R3）逐層套同一條列層級例外：只能是既有列、不刪除、履約欄位以外沒送或與保存值相同。</summary>
+    private async Task<ServiceResult?> RejectRowsAsync(IReadOnlyDictionary<string, List<DetailRowInput>>? details, CancellationToken ct)
+    {
+        foreach (var (childKey, rows) in details ?? new Dictionary<string, List<DetailRowInput>>())
         {
-            if (rows.Count == 0) continue;
+            if (rows is not { Count: > 0 }) continue;
             var child = await modules.GetByKeyAsync(childKey, includeChildren: true, ct);
             if (child is null) return ServiceResult.Conflict(EditMessage);
             var fields = child.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Key);
@@ -79,6 +85,7 @@ public class EventFactLock(IEventFactRepository facts, IModuleRepository modules
                     if (fields.TryGetValue(key, out var f) && f.Config.TraceTotal is not null) continue;
                     if (!Same(value, stored.GetValueOrDefault(key))) return ServiceResult.Conflict(EditMessage);
                 }
+                if (await RejectRowsAsync(row.Details, ct) is { } nested) return nested;
             }
         }
         return null;

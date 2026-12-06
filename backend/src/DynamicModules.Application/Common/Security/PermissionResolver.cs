@@ -85,14 +85,19 @@ public static class PermissionResolver
     /// <summary>
     /// 明細模組的有效權限：動作軸、資料範圍、Pricing 取表頭，欄位例外、選項範圍、限定可見的可見列取明細。
     /// 讀明細、簽核臨時讀取、檢查訊息遮罩、彙總來源遮罩共用這一條規則（#96：檢查訊息不得露得比讀取時多）；
-    /// 不給彙總來源遮罩，明細上的彙總一律隱藏，含無條件筆數（fail closed，#165）。
+    /// 不給彙總來源遮罩，明細上的彙總一律隱藏，含無條件筆數（fail closed，#165）；
+    /// 給了（s2g5 審查 S5：明細上彙總子表的欄位）就和表頭一樣依來源讀取權與欄位可見性判斷。
     /// </summary>
     public static EffectivePermissions ResolveDetail(
-        Module parent, Module child, PermissionInputs parentInputs, PermissionInputs childInputs, PermissionAction? forAction = null) =>
-        Resolve(child, parentInputs with
-        {
-            FieldPermissions = childInputs.FieldPermissions, OptionScopes = childInputs.OptionScopes, FieldGrants = childInputs.FieldGrants
-        }, parent, null, forAction);
+        Module parent, Module child, PermissionInputs parentInputs, PermissionInputs childInputs, PermissionAction? forAction = null,
+        RollupSourceMask? sources = null) =>
+        Resolve(child, DetailInputs(parentInputs, childInputs), parent, sources, forAction);
+
+    /// <summary>明細的權限輸入：動作軸、資料範圍、Pricing 取表頭，欄位例外、選項範圍、限定可見取明細。</summary>
+    public static PermissionInputs DetailInputs(PermissionInputs parentInputs, PermissionInputs childInputs) => parentInputs with
+    {
+        FieldPermissions = childInputs.FieldPermissions, OptionScopes = childInputs.OptionScopes, FieldGrants = childInputs.FieldGrants
+    };
 
     private static HashSet<long> AiExcluded(Module module) =>
         module.Blocks.SelectMany(b => b.Fields).Where(f => f.ExcludeFromAi).Select(f => f.Id).ToHashSet();

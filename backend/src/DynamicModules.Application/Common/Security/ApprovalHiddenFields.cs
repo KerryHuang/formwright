@@ -20,14 +20,16 @@ public sealed class ApprovalHiddenFields(IPermissionRepository permissions, Roll
 
     /// <summary>
     /// 明細模組看不到的欄位，與 <see cref="IDynamicAccessGuard.AuthorizeDetailAsync"/> 同一條規則（<see cref="PermissionResolver.ResolveDetail"/>）：
-    /// 動作軸、Pricing 取表頭，欄位例外取明細，「不提供給 AI」照常併入，有加總對象或條件的彙總一律隱藏。任一邊讀不到權限輸入回 null（全部隱藏）。
+    /// 動作軸、Pricing 取表頭，欄位例外取明細，「不提供給 AI」照常併入；明細上的彙總依來源遮罩判斷（同 AuthorizeDetailAsync，s2g5 審查 S2、S5）。
+    /// 任一邊讀不到權限輸入、或彙總來源讀不到權限輸入回 null（全部隱藏）。
     /// </summary>
     public async Task<IReadOnlySet<long>?> ForDetailUserAsync(Module parent, Module child, string userId, CancellationToken ct)
     {
         var parentInputs = await permissions.LoadInputsAsync(userId, parent, ct);
         var childInputs = await permissions.LoadInputsAsync(userId, child, ct);
         if (parentInputs is null || childInputs is null) return null;
-        return PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs).HiddenFieldIds;
+        var (ok, mask) = await sources.LoadAsync(child, PermissionResolver.DetailInputs(parentInputs, childInputs), userId, ct, root: parent);
+        return ok ? PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs, null, mask).HiddenFieldIds : null;
     }
 
     /// <summary>使用者自己的群組欄位例外下不能寫的欄位（隱藏＋唯讀）；讀不到權限輸入回 null（全部不能寫）。</summary>

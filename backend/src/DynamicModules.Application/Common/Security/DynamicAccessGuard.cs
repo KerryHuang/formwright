@@ -50,8 +50,11 @@ public class DynamicAccessGuard(
         var childInputs = await permissions.LoadInputsAsync(user.UserId, child, ct);
         if (parentInputs is null || childInputs is null) return Deny();
 
-        // 動作軸與資料範圍來自表頭的授權列；欄位例外與選項範圍來自明細模組
-        var effective = PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs, action);
+        // 動作軸與資料範圍來自表頭的授權列；欄位例外與選項範圍來自明細模組。
+        // 明細上的彙總（來源是子表）照表頭的規則算來源遮罩（s2g5 審查 S5）；讀不到來源的權限輸入就不放行（fail closed）
+        var (ok, mask) = await sources.LoadAsync(child, PermissionResolver.DetailInputs(parentInputs, childInputs), user.UserId, ct, root: parent);
+        if (!ok) return Deny();
+        var effective = PermissionResolver.ResolveDetail(parent, child, parentInputs, childInputs, action, mask);
         return effective.Can(action) ? new AccessResult(await locks.ApplyAsync(child, effective, ct), null) : Deny();
     }
 
