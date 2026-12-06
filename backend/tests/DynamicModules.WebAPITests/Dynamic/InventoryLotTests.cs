@@ -744,4 +744,38 @@ public sealed class InventoryLotTests : IDisposable
         (await LotMovesAsync(w)).Where(m => m.Qty < 0).Should().Contain([(lots["L1"], -60m), (lots["L2"], -40m)]);
         (await LotsAsync(w)).Should().HaveCount(2, "採退用原批號，不新建");
     }
+
+    /// <summary>
+    /// 審查 R11 原情境：批號 L1 進 10、沒有期初未分批存量，依原進貨單採退 5（分配改成 5）→ 過帳成功、扣在 L1，
+    /// 不再扣到空白批號而誤報庫存不足。
+    /// </summary>
+    [Fact]
+    public async Task R11_LotReceipt10_PartialPurchaseReturn5_DeductsFromLot()
+    {
+        var w = await WorldAsync();
+        var receipt = await PostedReceiptAsync(w, 10, ("L1", 90, 10));
+        var lots = await LotsAsync(w);
+
+        var preturn = await ConvertAsync("inv-receipt-to-preturn", receipt, w.Rig.Key("receipt-line"), 5);
+        var ps = await w.Rig.F("preturn-lot");
+        var line = preturn.GetProperty("details").GetProperty(w.Rig.Key("preturn-line"))[0];
+        var rows = SubRows(preturn, w.Rig.Key("preturn-line"), w.Rig.Key("preturn-lot"));
+        rows.Select(x => Str(x, ps["批號"])).Should().Equal("L1");
+        var edited = await _admin.PutAsJsonAsync($"{Base}/records/{Id(preturn)}", new
+        {
+            values = new Dictionary<string, object>(), rowVersion = preturn.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("preturn-line")] = [new { id = Id(line), rowVersion = line.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object>(),
+                    details = new Dictionary<string, object[]> { [w.Rig.Key("preturn-lot")] = [new { id = Id(rows[0]), rowVersion = rows[0].GetProperty("rowVersion").GetString(),
+                        values = new Dictionary<string, object> { [ps["數量（庫存單位）"]] = 5 } }] } }]
+            }
+        });
+        edited.StatusCode.Should().Be(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
+
+        await w.Rig.TransitionOk(_admin, await w.Rig.GetAsync(Id(preturn)), "preturn", "已過帳");
+        var moves = await LotMovesAsync(w);
+        moves.Where(m => m.Qty < 0).Should().Equal([(lots["L1"], -5m)]);
+        moves.Should().NotContain(m => m.Lot == null, "沒有扣到空白批號");
+    }
 }
