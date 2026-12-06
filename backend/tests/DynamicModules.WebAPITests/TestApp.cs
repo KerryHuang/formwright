@@ -56,6 +56,7 @@ public class TestApp : WebApplicationFactory<Program>
     {
         _seedDemoPeople = seedDemoPeople;
         _sharedDatabase = sharedConnectionString is not null;
+        _writeCounter = new WriteCounter(CountForeignWrite);
         _realAuth = realAuth;
         Ops.StallDiagnostics.LatencyTrace.EnsureStarted();
         if (TestDatabase.IsPostgres)
@@ -118,8 +119,13 @@ public class TestApp : WebApplicationFactory<Program>
             builder.Use(async (context, nextMiddleware) =>
             {
                 context.Request.Body = new CountingStream(context.Request.Body, app.AddBodyCounter);
-                if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)) app.CountWriteRequest();
-                await nextMiddleware();
+                // 快照用：帶開啟標頭的請求是快照機制自己發的開啟動作，它造成的寫入不算「別人的寫入」（AsyncLocal 只在這個請求的流程內）
+                var own = context.Request.Headers.ContainsKey(OpenTagHeader);
+                if (!own && !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)) app.CountForeignWrite();
+                var previous = InOpenRequest.Value;
+                InOpenRequest.Value = own;
+                try { await nextMiddleware(); }
+                finally { InOpenRequest.Value = previous; }
             });
             next(builder);
         };
@@ -167,18 +173,98 @@ public class TestApp : WebApplicationFactory<Program>
 
     // ---- 應用程式快照（AppSnapshots）用：判斷這個主機從啟動到現在是不是只做過「開啟動作」 ----
 
-    private long _writeRequests;
-    private readonly SaveCounter _saveCounter = new();
+    private long _foreignWrites;
+    private readonly WriteCounter _writeCounter;
     private bool _hostStarted;
-    private long _startupWriteMark;
+    private long _startupForeignMark;
 
-    private void CountWriteRequest() => Interlocked.Increment(ref _writeRequests);
+    /// <summary>快照機制發出的開啟請求都帶這個標頭，伺服器據此把那個請求內的寫入歸給開啟動作。</summary>
+    internal const string OpenTagHeader = "X-Snapshot-Open";
 
-    /// <summary>目前為止這個主機收過的非 GET／HEAD 請求數加上 EF SaveChanges 次數；任何會改資料的動作都會讓它增加。</summary>
-    internal long WriteMark => Interlocked.Read(ref _writeRequests) + _saveCounter.Count;
+    private static readonly AsyncLocal<bool> InOpenRequest = new();
 
-    /// <summary>主機啟動完成（含示範人員種子）當下的 <see cref="WriteMark"/>；與目前值相同代表啟動後沒人寫過資料。</summary>
-    internal long StartupWriteMark => _startupWriteMark;
+    private void CountForeignWrite()
+    {
+        if (!InOpenRequest.Value) Interlocked.Increment(ref _foreignWrites);
+    }
+
+    /// <summary>
+    /// 到目前為止「不屬於快照開啟動作」的寫入累計：非 GET／HEAD 請求，加上任何經 EF 送出、不是純讀取的命令
+    /// （SaveChanges、ExecuteUpdate、ExecuteDelete、raw SQL；拿不準是不是讀一律算寫）。
+    /// 不涵蓋測試自己開連線繞過 EF 直接寫資料庫——那種測試要自己避免與快照併用（見 docs/ai/testing.md）。
+    /// </summary>
+    internal long ForeignWriteMark => Interlocked.Read(ref _foreignWrites);
+
+    /// <summary>命令文字算不算寫入（拿不準算寫）；給守衛測試用。</summary>
+    internal static bool IsWriteCommand(string text) => WriteCounter.IsWrite(text);
+
+    private sealed class WriteCounter(Action count) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private static readonly string[] Reads = ["SELECT", "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE", "SHOW", "SET", "EXPLAIN"];
+
+        /// <summary>命令文字去掉開頭空白與註解後，不是已知的讀取或交易控制字就算寫（WITH 也算，可能是 WITH…INSERT）。</summary>
+        internal static bool IsWrite(string text)
+        {
+            var i = 0;
+            while (i < text.Length)
+            {
+                if (char.IsWhiteSpace(text[i])) i++;
+                else if (text.AsSpan(i).StartsWith("--")) { var nl = text.IndexOf('\n', i); i = nl < 0 ? text.Length : nl + 1; }
+                else if (text.AsSpan(i).StartsWith("/*")) { var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal); i = end < 0 ? text.Length : end + 2; }
+                else break;
+            }
+            var rest = text.AsSpan(i);
+            foreach (var word in Reads)
+                if (rest.StartsWith(word, StringComparison.OrdinalIgnoreCase) && (rest.Length == word.Length || !char.IsLetterOrDigit(rest[word.Length]) && rest[word.Length] != '_'))
+                    return false;
+            return true;
+        }
+
+        private System.Data.Common.DbCommand Seen(System.Data.Common.DbCommand command)
+        {
+            if (IsWrite(command.CommandText)) count();
+            return command;
+        }
+
+        public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> NonQueryExecuting(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result)
+        { Seen(command); return result; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        { Seen(command); return ValueTask.FromResult(result); }
+
+        public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> ReaderExecuting(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result)
+        { Seen(command); return result; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        { Seen(command); return ValueTask.FromResult(result); }
+
+        public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> ScalarExecuting(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> result)
+        { Seen(command); return result; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object>> ScalarExecutingAsync(System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> result,
+            CancellationToken cancellationToken = default)
+        { Seen(command); return ValueTask.FromResult(result); }
+    }
+
+    /// <summary>以開啟標頭（admin）發請求的 client：只給快照機制真的開應用程式時用。</summary>
+    internal HttpClient CreateOpenClient()
+    {
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Add("X-User", "admin");
+        client.DefaultRequestHeaders.Add(OpenTagHeader, "1");
+        return client;
+    }
+
+    /// <summary>主機啟動完成（含示範人員種子）當下的 <see cref="ForeignWriteMark"/>；與目前值相同代表啟動後除了快照開啟動作沒人寫過資料。</summary>
+    internal long StartupForeignMark => _startupForeignMark;
 
     /// <summary>主機是否已啟動（第一次用到 Services／Client 之後）。</summary>
     internal bool HostStarted => _hostStarted;
@@ -220,25 +306,6 @@ public class TestApp : WebApplicationFactory<Program>
             return;
         }
         lock (stored.Sqlite!) lock (_keepAlive!) stored.Sqlite.BackupDatabase(_keepAlive);
-    }
-
-    private sealed class SaveCounter : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
-    {
-        private long _count;
-        public long Count => Interlocked.Read(ref _count);
-
-        public override int SavedChanges(Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesCompletedEventData eventData, int result)
-        {
-            Interlocked.Increment(ref _count);
-            return result;
-        }
-
-        public override ValueTask<int> SavedChangesAsync(Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesCompletedEventData eventData, int result,
-            CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref _count);
-            return ValueTask.FromResult(result);
-        }
     }
 
     /// <summary>登記 AsUser 發出的 client 屬於哪個主機，讓只拿到 HttpClient 的測試工具（InventoryRig）找得回主機。</summary>
@@ -306,7 +373,7 @@ public class TestApp : WebApplicationFactory<Program>
                 s.RemoveAll<PostgresWriteSettings>();
                 s.AddSingleton(PostgresWriteSettings.Unserialized());
             }
-            AddWriteGuard(s, Interceptors, _saveCounter);
+            AddWriteGuard(s, Interceptors, _writeCounter);
             ExtraServices?.Invoke(s);
         });
     }
@@ -344,7 +411,7 @@ public class TestApp : WebApplicationFactory<Program>
             TestPermits.RunForTestsAsync(() => DemoPeople.EnsureAsync(scope.ServiceProvider.GetRequiredService<DynamicDbContext>()))
                 .GetAwaiter().GetResult();
         }
-        _startupWriteMark = WriteMark;
+        _startupForeignMark = ForeignWriteMark;
         return host;
     }
 

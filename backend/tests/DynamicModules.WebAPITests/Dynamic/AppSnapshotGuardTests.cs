@@ -1,0 +1,156 @@
+using System.Net.Http.Json;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// 應用程式快照（<see cref="AppSnapshots"/>）的 fail-closed 守衛：每個案例都先讓另一個主機把快照暖好，
+/// 再證明「不屬於預設 admin 乾淨主機」的情況一律真的開（<c>SnapshotState.Broken</c>），而且結果與沒有快照時相同。
+/// </summary>
+public sealed class AppSnapshotGuardTests
+{
+    private const string Url = $"{ApiTestKit.Base}/apps/packages/crm/open";
+    private static readonly object Body = new { groupMap = new { sales = new { mode = "skip" }, manager = new { mode = "skip" } } };
+
+    /// <summary>用另一個預設主機開一次，讓這把鍵一定已有快照（已有就直接用）。</summary>
+    private static async Task WarmAsync()
+    {
+        using var warm = new TestApp();
+        await AppSnapshots.OpenPackageAsync(warm.AsUser(), Url, Body);
+        warm.SnapshotState.Broken.Should().BeFalse("暖快照的主機本身是乾淨的預設主機");
+    }
+
+    [Fact]
+    public async Task PlainAdminHost_AfterWarm_UsesTheSnapshot()
+    {
+        await WarmAsync();
+        using var app = new TestApp();
+        var res = await AppSnapshots.OpenPackageAsync(app.AsUser(), Url, Body);
+
+        res.GetProperty("key").GetString().Should().Be("crm");
+        app.SnapshotState.Broken.Should().BeFalse();
+        app.SnapshotState.Chain.Should().NotBeEmpty("走了快照路徑（命中或建立）");
+    }
+
+    [Fact]
+    public async Task ExecuteUpdateBeforeOpen_IsKept_AndHostFallsBackToRealOpen()
+    {
+        await WarmAsync();
+        using var app = new TestApp();
+        var admin = app.AsUser();
+        using (var scope = app.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<AppUser>()
+                .Where(u => u.UserId == "sales01").ExecuteUpdateAsync(s => s.SetProperty(u => u.MustChangePassword, true));
+
+        await AppSnapshots.OpenPackageAsync(admin, Url, Body);
+
+        app.SnapshotState.Broken.Should().BeTrue("ExecuteUpdate 不經 SaveChanges，也要被偵測成寫入");
+        using var check = app.Services.CreateScope();
+        check.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<AppUser>().AsNoTracking()
+            .Single(u => u.UserId == "sales01").MustChangePassword.Should().BeTrue("開啟前的修改不能被快照覆蓋");
+    }
+
+    [Fact]
+    public async Task WriteRequestBeforeOpen_FallsBackToRealOpen()
+    {
+        await WarmAsync();
+        using var app = new TestApp();
+        var admin = app.AsUser();
+        (await admin.PostAsJsonAsync($"{ApiTestKit.Base}/apps/packages/crm/preview", Body)).Dispose();
+
+        await AppSnapshots.OpenPackageAsync(admin, Url, Body);
+
+        app.SnapshotState.Broken.Should().BeTrue("非 GET 請求一律當寫入");
+    }
+
+    [Fact]
+    public async Task ClientNoLongerPlainAdmin_IsOpenedForRealAndRejected()
+    {
+        await WarmAsync();
+        using var app = new TestApp();
+        var client = app.AsUser();
+        client.DefaultRequestHeaders.Remove("X-User");
+        client.DefaultRequestHeaders.Add("X-User", "sales01");
+
+        var open = () => AppSnapshots.OpenPackageAsync(client, Url, Body);
+
+        await open.Should().ThrowAsync<Exception>("非 admin 真的經 HTTP 開會被拒，快照不能替它成功");
+        app.SnapshotState.Broken.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ClientWithLocaleHeader_IsOpenedForReal()
+    {
+        await WarmAsync();
+        using var app = new TestApp();
+        var client = app.AsUser();
+        client.DefaultRequestHeaders.Add("X-Locale", "en-US");
+
+        var res = await AppSnapshots.OpenPackageAsync(client, Url, Body);
+
+        res.GetProperty("key").GetString().Should().Be("crm");
+        app.SnapshotState.Broken.Should().BeTrue("有語系標頭的 client 不走快照（建立群組與訊息的語系跟請求）");
+    }
+
+    [Fact]
+    public async Task ForeignWriteDuringBuild_DoesNotPublishTheSnapshot()
+    {
+        var key = "guard-foreign-" + Guid.NewGuid().ToString("N");
+        using var first = new TestApp();
+        var result = await AppSnapshots.StepAsync(first.AsUser(), key, async _ =>
+        {
+            using var scope = first.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<AppUser>()
+                .Where(u => u.UserId == "sales01").ExecuteUpdateAsync(s => s.SetProperty(u => u.MustChangePassword, true));
+            return ["{\"n\":1}"];
+        });
+
+        result[0].GetProperty("n").GetInt32().Should().Be(1, "真開的結果照常回傳");
+        first.SnapshotState.Broken.Should().BeTrue();
+        await NextHostMustRunRealAsync(key);
+    }
+
+    [Fact]
+    public async Task CaptureFailure_KeepsTheRealResult_AndDoesNotPublish()
+    {
+        var key = "guard-capture-" + Guid.NewGuid().ToString("N");
+        AppSnapshots.BeforeCaptureForTests.Value = () => throw new InvalidOperationException("模擬擷取失敗");
+        try
+        {
+            using var first = new TestApp();
+            var result = await AppSnapshots.StepAsync(first.AsUser(), key, _ => Task.FromResult(new[] { "{\"n\":2}" }));
+
+            result[0].GetProperty("n").GetInt32().Should().Be(2, "擷取失敗不能讓已成功的真開變成失敗");
+            first.SnapshotState.Broken.Should().BeTrue();
+        }
+        finally { AppSnapshots.BeforeCaptureForTests.Value = null; }
+        await NextHostMustRunRealAsync(key);
+    }
+
+    private static async Task NextHostMustRunRealAsync(string key)
+    {
+        using var second = new TestApp();
+        var ran = false;
+        await AppSnapshots.StepAsync(second.AsUser(), key, _ => { ran = true; return Task.FromResult(new[] { "{}" }); });
+        ran.Should().BeTrue("沒發布的快照不能被別的主機用");
+    }
+
+    [Theory]
+    [InlineData("SELECT 1", false)]
+    [InlineData("  select * from x", false)]
+    [InlineData("-- c\nSELECT 1", false)]
+    [InlineData("/* c */ PRAGMA foreign_keys=ON", false)]
+    [InlineData("BEGIN", false)]
+    [InlineData("INSERT INTO x VALUES (1)", true)]
+    [InlineData("UPDATE x SET a=1", true)]
+    [InlineData("DELETE FROM x", true)]
+    [InlineData("WITH t AS (SELECT 1) DELETE FROM x", true)]
+    [InlineData("SELECTED", true)]
+    [InlineData("", true)]
+    public void WriteCommandClassifier_TreatsAnythingUnsureAsWrite(string text, bool write) =>
+        TestApp.IsWriteCommand(text).Should().Be(write);
+}

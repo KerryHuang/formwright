@@ -49,7 +49,7 @@ public abstract class ItemMasterTests : IDisposable
         var ids = Db(db => db.Set<PermissionGroup>().ToDictionary(g => g.Key, g => g.Id));
         var groupMap = (map.Length > 0 ? map : DefaultMap[id]).ToDictionary(m => m.Code,
             m => m.Group is null ? (object)new { mode = "skip" } : new { mode = "map", groupId = ids[m.Group] });
-        _opened[id] = await AppSnapshots.OpenPackageAsync(_app, _admin, $"{Apps}/packages/{id}/open", new { groupMap }, LastError);
+        _opened[id] = await AppSnapshots.OpenPackageAsync(_admin, $"{Apps}/packages/{id}/open", new { groupMap }, LastError);
     }
 
     private string LastError() => _app.Logs.Entries.LastOrDefault(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Error).Message ?? "";

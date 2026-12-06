@@ -64,19 +64,19 @@ internal sealed class InventoryRig
         if (!purchase && !inventory) throw new ArgumentException("至少開一個積木包");
         // 整串（開採購、開庫存、放人員）當一步做快照；沒登記主機的 client（非 AsUser 的 admin）一律真的開
         var key = "InventoryRig " + System.Text.Json.JsonSerializer.Serialize(new { assignMembers, packageId, groupMap, purchase, inventory });
-        var json = await AppSnapshots.StepAsync(TestApp.OwnerOf(admin), key, async () =>
+        var json = await AppSnapshots.StepAsync(admin, key, async client =>
         {
             var texts = new List<string>();
             if (purchase)
             {
-                var p = await admin.PostAsJsonAsync($"{Apps}/packages/purchase/open", PurchaseGroupMap);
+                var p = await client.PostAsJsonAsync($"{Apps}/packages/purchase/open", PurchaseGroupMap);
                 var text = await p.Content.ReadAsStringAsync();
                 p.StatusCode.Should().Be(HttpStatusCode.Created, text);
                 texts.Add(text);
             }
             if (inventory)
             {
-                var opened = await admin.PostAsJsonAsync($"{Apps}/packages/{packageId}/open", groupMap ?? GroupMap);
+                var opened = await client.PostAsJsonAsync($"{Apps}/packages/{packageId}/open", groupMap ?? GroupMap);
                 var text = await opened.Content.ReadAsStringAsync();
                 opened.StatusCode.Should().Be(HttpStatusCode.Created, text);
                 texts.Add(text);
@@ -85,15 +85,15 @@ internal sealed class InventoryRig
             {
                 if (inventory)
                 {
-                    await AssignAsync(admin, "庫存採購", Buyer);
-                    await AssignAsync(admin, "庫存倉管", Keeper);
-                    await AssignAsync(admin, "庫存主管", Manager);
+                    await AssignAsync(client, "庫存採購", Buyer);
+                    await AssignAsync(client, "庫存倉管", Keeper);
+                    await AssignAsync(client, "庫存主管", Manager);
                 }
                 if (purchase)
                 {
-                    await AssignAsync(admin, "採購人員", Buyer);
-                    await AssignAsync(admin, "採購查詢", Keeper);
-                    await AssignAsync(admin, "採購主管", Manager);
+                    await AssignAsync(client, "採購人員", Buyer);
+                    await AssignAsync(client, "採購查詢", Keeper);
+                    await AssignAsync(client, "採購主管", Manager);
                 }
             }
             return texts.ToArray();

@@ -73,7 +73,8 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 經 HTTP 開內建應用程式（銷售約 1 秒、庫存約 4 秒，CI 約三倍）是 WebAPITests 大類別的主要固定成本。`backend/tests/DynamicModules.WebAPITests/AppSnapshots.cs` 把「開啟動作序列」當鍵：行程內第一次真的經 HTTP 開、存資料庫快照，之後同序列直接把資料庫換成快照（SQLite 用 backup API 複製進主機自己的記憶體庫；PostgreSQL 以 `PostgresTestServer.ReplaceDatabaseAsync` 用來源庫 `CREATE DATABASE … TEMPLATE` 同名重建）。
 
 - **走快照的入口**：`SalesRig.OpenAsync`、`InventoryRig.OpenAsync`（整串開採購、開庫存、放人員當一步）、`SharedMasterRig.OpenOkAsync`、`ItemMasterTests.Open`，都經 `AppSnapshots.StepAsync`／`OpenPackageAsync`。新工具要開應用程式就走同一個入口，不要自己 `PostAsJsonAsync(.../open)`。
-- **安全條件**（任一不成立就真的開，行為與沒有快照時相同）：主機是預設樣貌（`TestApp.SnapshotShaped`：示範人員已種、X-User 驗證、記憶體庫、沒有 `Settings`、`ExtraServices`、攔截器、固定時鐘）；主機啟動後除了開啟動作沒寫過資料（`TestApp.WriteMark` 計非 GET 請求與 `SaveChanges`）；client 來自 `AsUser("admin")`。測試在開啟前先建資料、匯入套件、改政策，就整個主機不再走快照。
+- **安全條件**（fail closed：任一不成立就真的開，並讓該主機之後都不再走快照；快照只是最佳化，不能改變任何測試的成敗）：主機是預設樣貌（`TestApp.SnapshotShaped`：示範人員已種、X-User 驗證、記憶體庫、沒有 `Settings`、`ExtraServices`、攔截器、固定時鐘）；這一次呼叫的 client 只帶 `X-User: admin`，沒有語系或任何其他預設標頭（每次進入都重查，不信任 `AsUser` 當時的身分）；主機啟動後除了快照自己發的開啟請求（帶 `X-Snapshot-Open` 標頭）沒有任何寫入。寫入偵測（`TestApp.ForeignWriteMark`）計非 GET／HEAD 請求，以及所有經 EF 送出、命令文字不是 SELECT／PRAGMA／交易控制字的命令（SaveChanges、`ExecuteUpdate`、`ExecuteDelete`、raw SQL；`WITH` 也算寫）。同一主機的快照步驟以主機層級的鎖序列化；等別的測試建完快照後、還原前會再驗一次條件；建快照期間若出現不屬於開啟的寫入，或擷取失敗，只放棄發布，真開的結果照常回傳。
+- **已知限制**：測試自己開連線（`SqliteConnection`、`NpgsqlConnection`）繞過 EF 直接寫資料庫，偵測不到。這種測試要在開啟前先做別的會被偵測的動作，或不要與這幾個 rig 併用。守衛測試在 `AppSnapshotGuardTests`。
 - **為什麼透明**：開啟只寫資料庫，不碰附件與列印範本目錄、不改任何 singleton 快取（`CachedSystemPolicy` 依 TTL 與寫入序號重讀資料庫，開啟不改政策）；rig 需要的回應 JSON（模組鍵、id）隨快照保存。
 - **關掉與對照**：`FORMWRIGHT_NO_APP_SNAPSHOT=1` 一律真的開；`FORMWRIGHT_APP_SNAPSHOT_STATS=<檔>` 在行程結束寫入 `hits／builds／real` 次數，確認快照真的被用到。
 - 真的經 HTTP 開啟的覆蓋：每把鍵的第一個測試（本機量到：同一批 14 個類別 hits=14、builds=4、real=56）；先匯入再開的案例（`BuiltInAppsMasterTests` 多數、`AppUpgrade*`）、直接 POST open 的類別，以及任何加了設定或固定時鐘的主機都不經快照。

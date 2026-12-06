@@ -53,7 +53,7 @@ internal sealed class SalesRig(TestApp app)
             "quality" => MapOf(("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")),
             _ => throw new ArgumentException(id)
         };
-        return await AppSnapshots.OpenPackageAsync(app, Admin, $"{Apps}/packages/{id}/open", body);
+        return await AppSnapshots.OpenPackageAsync(Admin, $"{Apps}/packages/{id}/open", body);
     }
 
     public async Task CloseAsync(string id) =>

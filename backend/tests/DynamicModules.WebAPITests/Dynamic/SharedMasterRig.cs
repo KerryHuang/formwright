@@ -84,7 +84,7 @@ internal sealed class SharedMasterRig : IDisposable
 
     public async Task<JsonElement> OpenOkAsync(string id, object? body = null)
     {
-        return await AppSnapshots.OpenPackageAsync(App, Admin, $"{Apps}/packages/{id}/open", body ?? BodyFor(id), LastError);
+        return await AppSnapshots.OpenPackageAsync(Admin, $"{Apps}/packages/{id}/open", body ?? BodyFor(id), LastError);
     }
 
     public async Task CloseOkAsync(string key)
