@@ -65,33 +65,45 @@ public class PrintRecordHandler(
             _ => ValueOf(visible, key, headerValues, refs.GetValueOrDefault(record.Id), display, userNames),
         };
 
-        var loops = new Dictionary<string, IReadOnlyList<Func<string, string?>>>();
-        if (placeholders.Loops.Count > 0)
+        // 明細與子表（s2g5 C-05）：子表的讀取權與欄位可見性取自最上層表頭（同 AuthorizeDetailAsync）；看不到的子表、讀不到權限的一律不輸出
+        async Task<(Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)?> LoopModuleAsync(Module holder, string key)
         {
-            var children = await DetailWriter.ReadableDetailModulesAsync(modules, module, ct);
-            foreach (var moduleKey in placeholders.Loops.Keys)
+            var child = (await DetailWriter.ReadableDetailModulesAsync(modules, holder, ct)).FirstOrDefault(c => c.Key == key);
+            if (child is null) return null;
+            var childPerms = granted
+                ? await grant.ForDetailAsync(module, child, ct)
+                : (await guard.AuthorizeDetailAsync(holder, child, PermissionAction.Read, ct)).Permissions;
+            return childPerms is null ? null : (child, childPerms, VisibleFields(child, childPerms));
+        }
+        async Task<List<PrintRow>> RowsAsync((Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible) loop, long holderId,
+            Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)> nested)
+        {
+            var rows = await records.ListByRefAsync(ModuleRelations.DetailFieldOf(loop.Module)!.Id, holderId.ToString(), ct);
+            var rowRefs = await resolver.ResolveAsync(loop.Module, loop.Perms, rows, ct);
+            var result = new List<PrintRow>();
+            foreach (var r in rows)
             {
-                var child = children.FirstOrDefault(c => c.Key == moduleKey);
-                if (child is null) continue;
-                var childPerms = granted
-                    ? await grant.ForDetailAsync(module, child, ct)
-                    : (await guard.AuthorizeDetailAsync(module, child, PermissionAction.Read, ct)).Permissions;
-                if (childPerms is null) continue;
-                var parentField = ModuleRelations.DetailFieldOf(child)!;
-                var rows = await records.ListByRefAsync(parentField.Id, record.Id.ToString(), ct);
-                var rowRefs = await resolver.ResolveAsync(child, childPerms, rows, ct);
-                var childVisible = VisibleFields(child, childPerms);
-                loops[moduleKey] = rows.Select(r =>
-                {
-                    var values = RecordValueProcessor.Parse(r.ValuesJson);
-                    var shown = rowRefs.GetValueOrDefault(r.Id);
-                    return (Func<string, string?>)(key => ValueOf(childVisible, key, values, shown, display, userNames));
-                }).ToList();
+                var values = RecordValueProcessor.Parse(r.ValuesJson);
+                var shown = rowRefs.GetValueOrDefault(r.Id);
+                var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
+                foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, []);
+                result.Add(new PrintRow(key => ValueOf(loop.Visible, key, values, shown, display, userNames), key => children.GetValueOrDefault(key) ?? []));
             }
+            return result;
+        }
+
+        var loops = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
+        foreach (var moduleKey in placeholders.Loops.Keys.Where(k => !placeholders.Parents.ContainsKey(k)))
+        {
+            if (await LoopModuleAsync(module, moduleKey) is not { } line) continue;
+            var nested = new Dictionary<string, (Module Module, EffectivePermissions Perms, Dictionary<string, Field> Visible)>(StringComparer.Ordinal);
+            foreach (var subKey in placeholders.Parents.Where(x => x.Value == moduleKey).Select(x => x.Key))
+                if (await LoopModuleAsync(line.Module, subKey) is { } sub) nested[subKey] = sub;
+            loops[moduleKey] = await RowsAsync(line, record.Id, nested);
         }
 
         // 以最終輸出為準：展開後再淨化一次（縱深防禦，即使展開拼出了奇怪的結構也只會輸出白名單內的東西）
-        var html = PrintTemplateSanitizer.Sanitize(PrintTemplateEngine.Render(body, Header, key => loops.GetValueOrDefault(key) ?? []));
+        var html = PrintTemplateSanitizer.Sanitize(PrintTemplateEngine.RenderRows(body, Header, key => loops.GetValueOrDefault(key) ?? []));
         var title = WebUtility.HtmlEncode(template.NameI18n.Resolve(lc));
         return ServiceResult.Success(new PrintedDocument(PrintDocument.Wrap(title, html, locale)));
     }

@@ -34,7 +34,15 @@ public class PrintTemplateValidator(IModuleRepository modules)
             var details = await DetailWriterAccess.DetailModulesAsync(modules, module, ct);
             foreach (var (moduleKey, keys) in placeholders.Loops)
             {
-                var child = details.FirstOrDefault(d => d.Key == moduleKey);
+                // 第二層（子表，s2g5 C-05）：要是外層明細模組的明細
+                Module? child;
+                if (placeholders.Parents.TryGetValue(moduleKey, out var outerKey))
+                {
+                    var outer = details.FirstOrDefault(d => d.Key == outerKey);
+                    child = outer is null ? null : (await DetailWriterAccess.DetailModulesAsync(modules, outer, ct)).FirstOrDefault(d => d.Key == moduleKey);
+                    if (child is null) { problems.Add($"{moduleKey} 不是明細模組 {outerKey} 的子表"); continue; }
+                }
+                else child = details.FirstOrDefault(d => d.Key == moduleKey);
                 if (child is null) { problems.Add($"{moduleKey} 不是這個模組的明細模組"); continue; }
                 var childKeys = child.Blocks.SelectMany(b => b.Fields).Select(f => f.Key).ToHashSet();
                 problems.AddRange(keys.Where(k => !childKeys.Contains(k)).Select(k => $"明細模組 {moduleKey} 找不到欄位 {k}"));

@@ -31,7 +31,9 @@ public static partial class AppPackageValidator
                 errors.Add($"{at}.body: 找不到欄位 {t.Module}.{key}");
             foreach (var (loop, keys) in placeholders.Loops)
             {
-                if (!IsDetailOf(p, loop, t.Module)) { errors.Add($"{at}.body: {loop} 不是 {t.Module} 的明細模組"); continue; }
+                // 第二層（子表，s2g5 C-05）要是外層明細模組的明細
+                var holder = placeholders.Parents.GetValueOrDefault(loop) ?? t.Module;
+                if (!IsDetailOf(p, loop, holder)) { errors.Add($"{at}.body: {loop} 不是 {holder} 的明細模組"); continue; }
                 foreach (var key in keys.Where(k => !fields.ContainsKey(Qualify(loop, k))))
                     errors.Add($"{at}.body: 找不到欄位 {loop}.{key}");
             }

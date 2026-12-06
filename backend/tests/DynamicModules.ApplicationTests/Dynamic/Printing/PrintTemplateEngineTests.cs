@@ -44,6 +44,37 @@ public class PrintTemplateEngineTests
         html.Should().Be("<tr><td>1</td><td>A</td></tr><tr><td>2</td><td>B</td></tr>");
     }
 
+    /// <summary>s2g5 C-05：明細迴圈裡的子表迴圈，_index 是所在那一層的列號。</summary>
+    [Fact]
+    public void NestedLoop_SubRowsUnderEachRow()
+    {
+        IReadOnlyList<PrintRow> SubRows(params string[] codes) => codes.Select(c => new PrintRow(Values(("f_7", c)), _ => [])).ToList();
+        var lines = new List<PrintRow>
+        {
+            new(Values(("f_5", "甲")), k => k == "m-lot" ? SubRows("A", "B") : []),
+            new(Values(("f_5", "乙")), k => k == "m-lot" ? SubRows("C") : [])
+        };
+        PrintTemplateEngine.RenderRows("{{#each m-line}}[{{_index}}{{f_5}}{{#each m-lot}}({{_index}}{{f_7}}){{/each}}]{{/each}}", Values(), m => m == "m-line" ? lines : [])
+            .Should().Be("[1甲(1A)(2B)][2乙(1C)]");
+    }
+
+    [Theory]
+    [InlineData("{{#each a}}{{#each b}}{{#each c}}x{{/each}}{{/each}}{{/each}}", "迴圈最多兩層")]
+    [InlineData("{{#each a}}{{#each a}}x{{/each}}{{/each}}", "不能同時出現在不同層")]
+    [InlineData("{{#each a}}{{#each b}}x{{/each}}", "缺少結尾")]
+    public void NestedLoop_StructureErrors(string body, string expected) =>
+        PrintTemplateEngine.Placeholders(body).Error.Should().Contain(expected);
+
+    [Fact]
+    public void NestedLoop_PlaceholdersRecordParent()
+    {
+        var p = PrintTemplateEngine.Placeholders("{{f_1}}{{#each a}}{{f_2}}{{#each b}}{{f_3}}{{/each}}{{/each}}");
+        p.Error.Should().BeNull();
+        p.Parents.Should().Equal(new Dictionary<string, string> { ["b"] = "a" });
+        p.Loops["b"].Should().BeEquivalentTo(["f_3"]);
+        p.Loops["a"].Should().BeEquivalentTo(["f_2"]);
+    }
+
     [Fact]
     public void LoopOverUnknownOrEmptyModuleRendersNothing() =>
         PrintTemplateEngine.Render("a{{#each nope}}X{{/each}}b", Values(), _ => []).Should().Be("ab");
@@ -71,7 +102,7 @@ public class PrintTemplateEngineTests
     [Theory]
     [InlineData("{{#each m-line}}no end")]
     [InlineData("stray {{/each}}")]
-    [InlineData("{{#each a}}{{#each b}}x{{/each}}{{/each}}")]
+    [InlineData("{{#each a}}{{#each b}}{{#each c}}x{{/each}}{{/each}}{{/each}}")]   // s2g5 起可巢狀兩層（明細 → 子表），三層才錯
     public void Placeholders_ReportsBrokenLoops(string body) => PrintTemplateEngine.Placeholders(body).Error.Should().NotBeNull();
 
     [Theory]
