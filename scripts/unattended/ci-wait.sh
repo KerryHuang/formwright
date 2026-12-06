@@ -32,12 +32,16 @@ case "${1:-}" in
   -*) echo "不認得的旗標 $1：這份 ci-wait.sh 太舊或打錯了，請用主 repo 或最新 main 的腳本跑" >&2; exit 2 ;;
 esac
 sha=$(commit_of "${1:?用法：ci-wait.sh [--reuse <已綠 sha>] <sha>}") || exit 2
-# sha 沒有任何遠端分支含它就不必輪詢（用本地的 remote-tracking refs，離線可判）
-if [ -z "$(git branch -r --contains "$sha" 2>/dev/null)" ]; then
-  echo "$sha 還沒推到遠端（沒有任何遠端分支含這個 commit），先 git push"; echo timeout; exit 1
-fi
-id=""; gh_err=""
+id=""; gh_err=""; pre_err=""
 errf=$(mktemp); trap 'rm -f "$errf"' EXIT
+# 本地 tracking ref 含 sha 就當已推；沒有不代表沒推（單分支 clone、fetch refspec 受限），改問 GitHub：
+# 404／422 才確定沒推、立刻報；其他 gh 錯誤不判未推，照常輪詢並在 timeout 訊息帶出
+if [ -z "$(git branch -r --contains "$sha" 2>/dev/null)" ] && ! gh api "repos/{owner}/{repo}/commits/$sha" >/dev/null 2>"$errf"; then
+  pre_err=$(cat "$errf")
+  case "$pre_err" in
+    *"HTTP 404"*|*"HTTP 422"*) echo "$sha 還沒推到遠端（GitHub 查不到這個 commit：${pre_err}），先 git push"; echo timeout; exit 1 ;;
+  esac
+fi
 # 輪詢次數與間隔可用環境變數調（測試用）；gh 的 stderr 保留最後一次，timeout 時分得出「gh 出錯」與「真的沒有 run」（#210）
 for _ in $(seq 1 "${CI_WAIT_TRIES:-60}"); do
   if id=$(gh run list --workflow gate.yml --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId' 2>"$errf"); then
@@ -49,6 +53,7 @@ for _ in $(seq 1 "${CI_WAIT_TRIES:-60}"); do
   sleep "${CI_WAIT_SLEEP:-10}"
 done
 if [ -z "$id" ]; then
+  gh_err="${gh_err:-$pre_err}"
   if [ -n "$gh_err" ]; then echo "查不到 $sha 的 gate run：最後一次 gh 錯誤：$gh_err"
   else echo "找不到 $sha 的 gate run：gh 沒報錯但 run 清單是空的，workflow 還沒被觸發（可能 paths 過濾、還在排隊，或 push 剛完成）"; fi
   echo timeout; exit 1
@@ -76,7 +81,12 @@ while :; do
 done
 gh run view "$id" --json jobs -q '.jobs[] | "\(.name)\t\(.conclusion)\t\(if (.startedAt|startswith("0001")) or (.completedAt|startswith("0001")) then "-" else (((.completedAt|fromdate) - (.startedAt|fromdate)) / 60 | floor | tostring) + "m" end)"'
 gh run view "$id" --json jobs -q '.jobs[] | select(.conclusion == "failure") | .name' | sed 's/^/FAILED /'
-c=$(gh run view "$id" --json jobs -q '.jobs[] | select(.name == "gate") | .conclusion')
+# 最後查 gate 結論也有界重試：暫時失敗不要回 unknown 誤擋綠燈
+for _ in $(seq 1 "${CI_WAIT_VIEW_FAILS:-5}"); do
+  c=$(gh run view "$id" --json jobs -q '.jobs[] | select(.name == "gate") | .conclusion' 2>"$errf") && break
+  c=""; sleep "${CI_WAIT_SLEEP:-10}"
+done
+[ -z "$c" ] && [ -s "$errf" ] && cat "$errf"
 [ "${early:-}" = 1 ] && { echo "（run 仍在進行，首個失敗即回報；其餘 job 未等）"; echo failure; exit 1; }
 echo "${c:-unknown}"
 [ "$c" = success ]
