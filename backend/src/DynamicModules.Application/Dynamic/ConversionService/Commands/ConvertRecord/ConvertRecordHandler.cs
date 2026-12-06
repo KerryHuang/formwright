@@ -226,7 +226,7 @@ public class ConvertRecordHandler(
 
     /// <summary>
     /// 子表複製（s2g5 C-05，D-109）：來源子表依表頭讀權限（AuthorizeDetailAsync 往上找根表頭）、目標子表依新增權限；
-    /// 讀不到來源子表（模組未啟用、沒有讀取權、對應的來源欄位有任一看不到）、或寫不進目標子表時整個不複製（回 null），轉換照常建明細列；
+    /// 讀不到來源子表（模組未啟用、沒有讀取權、對應的來源欄位有任一看不到）、寫不進目標子表或其追溯欄位時整個不複製（回 null），轉換照常建明細列；
     /// 目標寫不進的欄位照 <see cref="CopyValues"/> 略過。
     /// </summary>
     private async Task<Func<long, Task<Dictionary<string, List<DetailRowInput>>?>>?> SubLineCopyAsync(
@@ -242,6 +242,8 @@ public class ConvertRecordHandler(
         // 對應的來源欄位有任一看不到：整個不複製（不建只有追溯、缺數量的子表列）
         if (sub.Copy.Any(m => !sourceFields.TryGetValue(m.From, out var f) || !readPerms.CanSee(f))) return null;
         var targetFields = targetSub.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        // 追溯欄位也照操作者的寫入權限（fix2 N3，D-129）：寫不進去就整個不複製，不建缺追溯的子表列、也不繞過欄位權限
+        if (sub.SourceFieldId is { } traceId && (!targetFields.TryGetValue(traceId, out var traceField) || !addPerms.CanWrite(traceField))) return null;
         var parentField = ModuleRelations.DetailFieldOf(sourceSub)!;
         return async lineId =>
         {

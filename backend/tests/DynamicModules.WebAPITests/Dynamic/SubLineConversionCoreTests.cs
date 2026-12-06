@@ -264,4 +264,25 @@ public sealed class SubLineConversionCoreTests : IDisposable
         check.GetProperty("canDelete").GetBoolean().Should().BeFalse(body);
         check.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("kind").GetString()).Should().Contain("conversion", body);
     }
+    /// <summary>
+    /// fix2 N3（D-129）：子表追溯欄位被權限設成唯讀時，操作者不能靠轉換把來源列 Id 寫進去——整個子表不複製（同看不到來源欄位），明細照轉。
+    /// </summary>
+    [Fact]
+    public async Task N3_SubLineTraceFieldReadOnlyByPermission_SubLinesNotCopied_LineStillConverted()
+    {
+        await SetupAsync();
+        var (doc, lineId, _) = await PostedDocAsync();
+        await GrantSalesAsync(Doc, read: true);
+        await GrantSalesAsync(Ret, read: true);
+        await GrantSalesAsync(RetAlloc, read: false, ("原分配", "readOnly"));
+        var res = await _app.AsUser("sales01").PostAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}/conversions/tsl-doc-to-ret/convert",
+            new { lines = new[] { new { sourceLineId = lineId, quantity = 30m } } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await Body(res));
+        var ret = await JsonOf(res);
+        var record = ret.TryGetProperty("record", out var r) ? r : ret;
+        var reread = await JsonOf(await _admin.GetAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}"));
+        var retLine = reread.GetProperty("details").GetProperty(RetLine)[0];
+        (retLine.TryGetProperty("details", out var dd) && dd.ValueKind == JsonValueKind.Object && dd.TryGetProperty(RetAlloc, out var rows)
+            ? rows.GetArrayLength() : 0).Should().Be(0, "追溯欄位寫不進去就整個子表不複製，不建缺追溯的子表列");
+    }
 }
