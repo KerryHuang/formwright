@@ -44,6 +44,7 @@ watch(() => [props.modelValue, props.check?.key] as const, ([open]) => {
   Object.assign(form, props.check ? draftFromCheck(props.check) : emptyCheckDraft());
   // Object.assign keeps a stale optional `where` when the new draft has none
   if (!props.check || !props.check.definition.where) delete form.where;
+  if (!props.check?.definition.onEnter) delete form.onEnter;
 }, { immediate: true });
 
 // ---- options ----

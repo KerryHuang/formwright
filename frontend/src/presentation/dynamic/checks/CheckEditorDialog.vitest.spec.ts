@@ -113,6 +113,39 @@ describe('CheckEditorDialog', () => {
     expect(api.updateCheck).toHaveBeenCalledWith('stock', saved);
   });
 
+  // U2：同一個對話框先開過帶 onEnter 的檢查，再開新增或一般檢查時，不能沿用上一筆的 onEnter
+  const gated: ModuleCheck = { ...saved, key: 'gated', definition: { ...saved.definition, onEnter: { status: 'move.status', states: ['posted'] } } };
+
+  it('reopened for a new check after one with onEnter: the new check has no onEnter', async () => {
+    api.createCheck.mockResolvedValue(saved);
+    const w = await open(gated);
+    await w.setProps({ modelValue: false });
+    await w.setProps({ check: undefined, modelValue: true });
+    await flushPromises();
+    await type('[data-testid="check-key"] input', 'stock');
+    await type('[data-testid="check-name"] [data-testid="i18n-zh-TW"] input', '庫存');
+    await emit(w, 'check-group-by', [51]);
+    await emit(w, 'check-function', 'sum');
+    await emit(w, 'check-field', 55);
+    await emit(w, 'check-op', 'gte');
+    await emit(w, 'check-limit-const', 0);
+    await type('[data-testid="check-message"] [data-testid="i18n-zh-TW"] input', '庫存不足');
+    saveBtn().click();
+    await flushPromises();
+    expect(api.createCheck).toHaveBeenCalledWith(saved);
+  });
+
+  it('reopened for a plain check after one with onEnter: saving keeps it plain', async () => {
+    api.updateCheck.mockResolvedValue(saved);
+    const w = await open(gated);
+    await w.setProps({ modelValue: false });
+    await w.setProps({ check: saved, modelValue: true });
+    await flushPromises();
+    saveBtn().click();
+    await flushPromises();
+    expect(api.updateCheck).toHaveBeenCalledWith('stock', saved);
+  });
+
   it('limit through a reference picks a field of the referenced module', async () => {
     api.updateCheck.mockResolvedValue(saved);
     const w = await open(saved);
