@@ -35,9 +35,11 @@ public sealed class AllocationGuardStage(
             try { setups = await availability.SetupsOfBalanceAsync(byModule.Key, ct); }
             catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
             if (setups.Count == 0) continue;
-            // 可用量已合計佔這本餘額的所有佔用帳（D-61，審查 R4）：只算一次；任一本帳的守衛是 block 就擋
+            // 可用量已合計佔這本餘額的所有佔用帳（D-61，審查 R4）：只算一次；任一本帳的守衛是 block 就擋。
+            // 分組與計算深度取維度最多的那本（s2g5 審查 R6）：LevelsAsync 逐層合計各本帳，深層的可用量才不會被淺層的總量蓋過；
+            // 確認鍵沿用第一本帳，維持既有的確認流程
             {
-                var setup = setups[0];
+                var setup = setups.OrderByDescending(x => x.AllocDims.Count).First();
                 var groups = new Dictionary<string, List<string?>>();
                 foreach (var e in byModule)
                 {
@@ -62,7 +64,7 @@ public sealed class AllocationGuardStage(
                 if (lacking.Count == 0) continue;
                 var text = string.Join(Text(MessageText.ListSeparator), lacking);
                 if (setups.Any(x => x.Def.Guard.Severity == LedgerGuard.Block)) blocked.Add(text);
-                else warnings.Add(new WriteWarning(WriteWarnings.AllocationPrefix + setup.Allocation.Key, Text(MessageText.AllocationGuardWarning, text)));
+                else warnings.Add(new WriteWarning(WriteWarnings.AllocationPrefix + setups[0].Allocation.Key, Text(MessageText.AllocationGuardWarning, text)));
             }
         }
         if (blocked.Count > 0)

@@ -276,4 +276,53 @@ public sealed class SuggestCoreTests : IDisposable
         (await _admin.GetAsync($"{Base}/balances/{Stock}/suggest?dims=&qty=3")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await _admin.GetAsync($"{Base}/balances/{Stock}/suggest?dims=x&qty=3")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
+
+    /// <summary>
+    /// 審查 R6：同一本存量有兩本保留帳，先列出的只到〔物件〕、後面的到〔物件, 地點〕且設 block。地點甲現有 10 且被深層保留 10、
+    /// 地點乙現有 100；從地點甲扣 1 時，深層可用量變成 −1，要被擋下（不能只驗物件總量）。
+    /// </summary>
+    [Fact]
+    public async Task R6_MixedDepthAllocations_DeepShortage_Blocked()
+    {
+        var json = Package
+            .Replace("\"guard\": { \"severity\": \"warn\" }", "\"guard\": { \"severity\": \"block\" }")
+            .Replace("{ \"module\": \"g-hold\", ", """
+                { "module": "g-hold0", "reversalField": "g-hold0.reverses", "negate": ["g-hold0.qty"], "swap": [],
+                  "allocation": { "of": "g-stock", "qty": "g-hold0.qty", "dims": ["g-hold0.thing"], "guard": { "severity": "warn" } } },
+                { "module": "g-hold", 
+                """.TrimEnd('\n', ' ') + " ")
+            .Replace("\n  ],\n  \"ledgers\"", """
+                ,
+                    { "code": "g-hold0", "key": "tsg-hold0", "name": { "zh-TW": "總保留" }, "kind": "standalone", "titleField": "note",
+                      "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                        { "code": "thing", "type": "reference", "label": { "zh-TW": "物件" },
+                          "config": { "refTarget": { "kind": "module", "key": "g-thing" }, "isFilterable": true } },
+                        { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3, "required": true, "isFilterable": true } },
+                        { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} },
+                        { "code": "reverses", "type": "reference", "label": { "zh-TW": "沖銷" },
+                          "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "g-hold0" } } } ] } ] }
+                  ],
+                  "ledgers"
+                """.TrimEnd('\n', ' ').Insert(0, "\n"));
+        json.Should().Contain("\"g-hold0\"").And.Contain("tsg-hold0").And.Contain("\"severity\": \"block\"");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        (await _admin.PostAsJsonAsync($"{Apps}/packages/test-suggest/open", new { groupMap = new Dictionary<string, object>() }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var thing = await CreateAsync(Thing, ("名稱", "物件甲"));
+        var w1 = await CreateAsync(Place, ("名稱", "地點甲"));
+        var w2 = await CreateAsync(Place, ("名稱", "地點乙"));
+        await StockAsync(thing, w1, null, 10);
+        await StockAsync(thing, w2, null, 100);
+        await CreateAsync(Hold, ("物件", thing), ("地點", w1), ("數量", 10m), ("說明", "保留"));
+
+        var keys = await FieldsByLabel(_admin, Stock);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{Stock}/records", new
+        {
+            values = new Dictionary<string, object> { [keys["物件"]] = thing, [keys["地點"]] = w1, [keys["數量"]] = -1m, [keys["說明"]] = "出" }
+        });
+        var body = await Body(res);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("AllocationGuardBlocked");
+    }
 }
