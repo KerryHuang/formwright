@@ -285,8 +285,9 @@ public class ModuleSchemaBuilder(
     }
 
     /// <summary>
-    /// 呼叫端對目標餘額帳要有一般讀取權、範圍全部、維度與數量欄位都看得到，才帶建議（和建議 API 同一套條件）；
-    /// 不然連帳代號都不出現在 schema。根表頭或簽核臨時讀取的授權不能代替目標帳的授權（U1）。
+    /// 呼叫端對目標餘額帳要有一般讀取權、範圍全部、維度與數量欄位都看得到，才帶建議設定；不然連帳代號都不出現在 schema。
+    /// 根表頭或簽核臨時讀取的授權不能代替目標帳的授權（U1）。這只是建議 API 授權的前半（目標帳）：候選模組的讀取、範圍與排序欄位
+    /// 由建議 API 自己再驗（審查 R2），帶了建議設定不代表一定能取得建議，取不到時 API 回 403（最終審查建議 A-C3）。
     /// </summary>
     private async Task<bool> CanSuggestAsync(Module target, LedgerBalance balance, CancellationToken ct)
     {
