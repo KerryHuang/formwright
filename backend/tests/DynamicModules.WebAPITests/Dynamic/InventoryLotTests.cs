@@ -413,4 +413,17 @@ public sealed class InventoryLotTests : IDisposable
         var back = await DocAsync(w, "issue", new() { ["類型"] = await w.Rig.Opt("issue", "類型", "退料"), ["倉庫"] = w.Warehouse }, 2, (lot, 2));
         await w.Rig.TransitionOk(_admin, back, "issue", "已過帳");
     }
+
+    /// <summary>T-G47 步驟 4：進貨批號分配的批號空白，存檔 400（批號必填；期初未分批只用在出庫類）。</summary>
+    [Fact]
+    public async Task TG47_Step4_ReceiptLotNoBlank_400()
+    {
+        var w = await WorldAsync();
+        var res = await ReceiptAsync(w, 5, ("", 30, 5));
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        var s = await w.Rig.F("receipt-lot");
+        body.Should().Contain($"details.{w.Rig.Key("receipt-lot")}[0].{s["批號"]}").And.Contain("此欄位必填");
+        (await LotsAsync(w)).Should().BeEmpty();
+    }
 }
