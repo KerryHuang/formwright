@@ -97,6 +97,69 @@ public sealed class S2g5FinalReviewTests : IDisposable
             .Should().Be(subLines);
     }
 
+    /// <summary>
+    /// 複審 H2：MVC 接受 UTF-16 本文（轉成 UTF-8 再繫結），重讀本文也要依 Content-Type 的 charset 解碼：
+    /// UTF-16 的重複鍵（同值）與明確 null 一樣回 400、原值保留；沒有重複也沒清掉的 UTF-16 本文照常成功（對照組）。
+    /// </summary>
+    [Theory]
+    [InlineData("duplicateSame", HttpStatusCode.BadRequest)]
+    [InlineData("explicitNull", HttpStatusCode.BadRequest)]
+    [InlineData("unchanged", HttpStatusCode.OK)]
+    public async Task H2_DesignerSave_Utf16Body_SameVerdictAsUtf8(string kind, HttpStatusCode expected)
+    {
+        await OpenAsync(_admin);
+        var check = (await JsonOf(await _admin.GetAsync($"{Base}/checks"))).EnumerateArray()
+            .First(c => c.GetProperty("definition").TryGetProperty("onEnter", out var e) && e.ValueKind == System.Text.Json.JsonValueKind.Object);
+        var key = check.GetProperty("key").GetString()!;
+        var original = check.GetProperty("definition").GetProperty("onEnter").GetRawText();
+        var body = JsonNode.Parse(check.GetRawText())!.AsObject();
+        body.Remove("notices");
+        var def = body["definition"]!.AsObject();
+        var json = kind switch
+        {
+            "duplicateSame" => Replace(body, "definition", def.ToJsonString()[..^1] + $",\"OnEnter\":{original}}}"),
+            "explicitNull" => Replace(body, "definition", Nulled(def, "onEnter")),
+            _ => body.ToJsonString(),
+        };
+        var res = await PutUtf16Async($"{Base}/checks/{key}", json);
+        res.StatusCode.Should().Be(expected, await res.Content.ReadAsStringAsync());
+        (await JsonOf(await _admin.GetAsync($"{Base}/checks/{key}"))).GetProperty("definition").GetProperty("onEnter").GetRawText().Should().Be(original);
+
+        var conversion = (await JsonOf(await _admin.GetAsync($"{Base}/conversions"))).EnumerateArray()
+            .First(c => c.GetProperty("definition").TryGetProperty("lines", out var l) && l.ValueKind == System.Text.Json.JsonValueKind.Object
+                && l.TryGetProperty("subLines", out var sl) && sl.ValueKind == System.Text.Json.JsonValueKind.Object);
+        var ckey = conversion.GetProperty("key").GetString()!;
+        var subLines = conversion.GetProperty("definition").GetProperty("lines").GetProperty("subLines").GetRawText();
+        var conv = JsonNode.Parse(conversion.GetRawText())!.AsObject();
+        conv.Remove("id");
+        var cdef = conv["definition"]!.AsObject();
+        var lines = cdef["lines"]!.AsObject();
+        var cjson = kind switch
+        {
+            "duplicateSame" => Replace(conv, "definition", Replace(cdef, "lines", lines.ToJsonString()[..^1] + $",\"SubLines\":{subLines}}}")),
+            "explicitNull" => Replace(conv, "definition", Replace(cdef, "lines", Nulled(lines, "subLines"))),
+            _ => conv.ToJsonString(),
+        };
+        var cres = await PutUtf16Async($"{Base}/conversions/{ckey}", cjson);
+        cres.StatusCode.Should().Be(expected, await cres.Content.ReadAsStringAsync());
+        (await JsonOf(await _admin.GetAsync($"{Base}/conversions/{ckey}"))).GetProperty("definition").GetProperty("lines").GetProperty("subLines").GetRawText()
+            .Should().Be(subLines);
+    }
+
+    private static string Nulled(JsonObject o, string key)
+    {
+        var copy = (JsonObject)o.DeepClone();
+        copy[key] = null;
+        return copy.ToJsonString();
+    }
+
+    private Task<HttpResponseMessage> PutUtf16Async(string url, string json)
+    {
+        var content = new ByteArrayContent(System.Text.Encoding.Unicode.GetBytes(json));
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json") { CharSet = "utf-16" };
+        return _admin.PutAsync(url, content);
+    }
+
     private Task<HttpResponseMessage> PutRawAsync(string url, string json) =>
         _admin.PutAsync(url, new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
 

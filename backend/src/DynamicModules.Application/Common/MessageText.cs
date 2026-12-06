@@ -36,7 +36,7 @@ public static class MessageText
         ConvertGuardDropped = nameof(ConvertGuardDropped), ConvertGuardDroppedUnnamed = nameof(ConvertGuardDroppedUnnamed),
         AttachmentNotList = nameof(AttachmentNotList), AttachmentForged = nameof(AttachmentForged),
         // 記錄寫入、狀態轉移、刪除、唯讀鎖定
-        Required = nameof(Required), BodyKeyDuplicate = nameof(BodyKeyDuplicate), RecordReadOnly = nameof(RecordReadOnly), OptionOutOfRange = nameof(OptionOutOfRange),
+        Required = nameof(Required), BodyKeyDuplicate = nameof(BodyKeyDuplicate), BodyUnreadable = nameof(BodyUnreadable), RecordReadOnly = nameof(RecordReadOnly), OptionOutOfRange = nameof(OptionOutOfRange),
         UnknownDetail = nameof(UnknownDetail), DetailRowNotFound = nameof(DetailRowNotFound), TooManyDetailRows = nameof(TooManyDetailRows),
         AppKindInvalid = nameof(AppKindInvalid), AppTemplateNoIntegrations = nameof(AppTemplateNoIntegrations),
         AppRequiresTemplate = nameof(AppRequiresTemplate), AppRequiresNotMaster = nameof(AppRequiresNotMaster), AppPartnerIsTemplate = nameof(AppPartnerIsTemplate),
@@ -715,6 +715,9 @@ public static class MessageText
         [AttachmentNotList] = ("附件的值必須是檔案清單", "The attachment value must be a file list", "ค่าของไฟล์แนบต้องเป็นรายการไฟล์", "Giá trị tệp đính kèm phải là danh sách tệp"),
         [AttachmentForged] = ("附件只能透過上傳加入", "Attachments can only be added by uploading", "เพิ่มไฟล์แนบได้โดยการอัปโหลดเท่านั้น", "Chỉ có thể thêm tệp đính kèm bằng cách tải lên"),
         [Required] = ("此欄位必填", "This field is required", "ต้องกรอกช่องนี้", "Trường này là bắt buộc"),
+        [BodyUnreadable] = ("請求內容無法依宣告的編碼解析成 JSON（只支援 UTF-8 與 UTF-16）", "The request body could not be read as JSON in the declared encoding (only UTF-8 and UTF-16 are supported)",
+            "ไม่สามารถอ่านเนื้อหาคำขอเป็น JSON ตามการเข้ารหัสที่ระบุได้ (รองรับเฉพาะ UTF-8 และ UTF-16)",
+            "Không thể đọc nội dung yêu cầu thành JSON theo bảng mã đã khai báo (chỉ hỗ trợ UTF-8 và UTF-16)"),
         [BodyKeyDuplicate] = ("同一層的屬性名稱不能重複（不分大小寫）", "Property names must not repeat within the same object (case-insensitive)",
             "ชื่อคุณสมบัติในระดับเดียวกันต้องไม่ซ้ำกัน (ไม่แยกตัวพิมพ์ใหญ่เล็ก)",
             "Tên thuộc tính trong cùng một cấp không được trùng (không phân biệt hoa thường)"),

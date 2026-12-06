@@ -82,5 +82,11 @@
     "en-US": "Property names must not repeat within the same object (case-insensitive)",
     "th": "ชื่อคุณสมบัติในระดับเดียวกันต้องไม่ซ้ำกัน (ไม่แยกตัวพิมพ์ใหญ่เล็ก)",
     "vi": "Tên thuộc tính trong cùng một cấp không được trùng (không phân biệt hoa thường)"
+  },
+  "BodyUnreadable": {
+    "zh-TW": "請求內容無法依宣告的編碼解析成 JSON（只支援 UTF-8 與 UTF-16）",
+    "en-US": "The request body could not be read as JSON in the declared encoding (only UTF-8 and UTF-16 are supported)",
+    "th": "ไม่สามารถอ่านเนื้อหาคำขอเป็น JSON ตามการเข้ารหัสที่ระบุได้ (รองรับเฉพาะ UTF-8 และ UTF-16)",
+    "vi": "Không thể đọc nội dung yêu cầu thành JSON theo bảng mã đã khai báo (chỉ hỗ trợ UTF-8 và UTF-16)"
   }
 }

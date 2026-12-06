@@ -26,7 +26,7 @@ public class ChecksController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Update(string key, CheckInput body)
     {
         var onEnter = await ExplicitNullBody.ReadAsync(Request, "definition", "onEnter");
-        if (onEnter == BodyKeyState.Duplicate) return ExplicitNullBody.DuplicateResult(this, "definition", "onEnter");
+        if (ExplicitNullBody.Reject(onEnter, this, "definition", "onEnter") is { } rejected) return rejected;
         return (await mediator.Send(new UpdateCheckRequest(key, body, Designer: true)
         {
             OnEnterExplicitNull = onEnter == BodyKeyState.ExplicitNull

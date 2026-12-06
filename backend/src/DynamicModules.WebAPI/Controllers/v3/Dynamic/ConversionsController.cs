@@ -32,7 +32,7 @@ public class ConversionsController(IMediator mediator) : ControllerBase
     public async Task<IActionResult> Update(string key, ConversionInput body)
     {
         var subLines = await ExplicitNullBody.ReadAsync(Request, "definition", "lines", "subLines");
-        if (subLines == BodyKeyState.Duplicate) return ExplicitNullBody.DuplicateResult(this, "definition", "lines", "subLines");
+        if (ExplicitNullBody.Reject(subLines, this, "definition", "lines", "subLines") is { } rejected) return rejected;
         return (await mediator.Send(new UpdateConversionRequest(key, body, Designer: true)
         {
             SubLinesExplicitNull = subLines == BodyKeyState.ExplicitNull
