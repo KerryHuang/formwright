@@ -34,7 +34,7 @@ public class CheckStage(
     /// 對指定的（已合併）日誌項目跑檢查：寫入前與寫入後兩邊的組都驗。管線外的自動轉移協調者（s2e §4.9「管線外的狀態後檢查」）
     /// 在整批狀態寫入完成後，以本批的項目呼叫同一份評估，語意與這個階段相同。
     /// <paramref name="raw"/>：未合併的日誌；進入狀態時才驗的檢查（D-105）依它逐筆找「實際發生的狀態進入」，
-    /// 同一個請求連續轉移（草稿 → 已過帳 → 完成）時中間狀態也會驗（fix2 N4）。沒給就用合併後的項目。
+    /// 同一個請求連續轉移（A → B → C）時中間狀態 B 也會驗（fix2 N4）。沒給就用合併後的項目。
     /// </summary>
     public async Task<ServiceResult?> EvaluateAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct, IReadOnlyList<JournalEntry>? raw = null)
     {
