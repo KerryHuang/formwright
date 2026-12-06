@@ -1762,7 +1762,31 @@
                   "kind": "module",
                   "key": "lot"
                 },
-                "showInList": true
+                "showInList": true,
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "lot.expiry",
+                      "to": "expiry"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
               }
             },
             {
@@ -3616,7 +3640,31 @@
                   "kind": "module",
                   "key": "lot"
                 },
-                "showInList": true
+                "showInList": true,
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "lot.expiry",
+                      "to": "expiry"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
               }
             },
             {
@@ -4195,7 +4243,31 @@
                   "kind": "module",
                   "key": "lot"
                 },
-                "showInList": true
+                "showInList": true,
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "lot.expiry",
+                      "to": "expiry"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
               }
             },
             {
@@ -4899,7 +4971,31 @@
                   "kind": "module",
                   "key": "lot"
                 },
-                "showInList": true
+                "showInList": true,
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "lot.expiry",
+                      "to": "expiry"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
               }
             },
             {
@@ -5505,7 +5601,31 @@
                   "kind": "module",
                   "key": "lot"
                 },
-                "showInList": true
+                "showInList": true,
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "lot.expiry",
+                      "to": "expiry"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
               }
             },
             {
@@ -10525,6 +10645,42 @@
         "en-US": "This item already has the same lot number; use another one (for example, add a suffix -2)",
         "th": "สินค้านี้มีเลขล็อตเดียวกันอยู่แล้ว โปรดใช้เลขอื่น (เช่น เติม -2 ต่อท้าย)",
         "vi": "Mặt hàng này đã có số lô giống vậy, hãy dùng số khác (ví dụ thêm hậu tố -2)"
+      }
+    },
+    {
+      "code": "inv-lot-expired-ship",
+      "name": {
+        "zh-TW": "過期批號不能出貨",
+        "en-US": "Expired lots cannot be shipped",
+        "th": "ห้ามส่งล็อตที่หมดอายุ",
+        "vi": "Không được xuất lô đã hết hạn"
+      },
+      "active": true,
+      "module": "shipment-lot",
+      "groupBy": [
+        "shipment-lot.line"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "shipment-lot.expiry",
+            "op": "beforeToday"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "分配到已過期的批號，不能出貨",
+        "en-US": "An expired lot is allocated; it cannot be shipped",
+        "th": "มีการจัดสรรล็อตที่หมดอายุแล้ว ไม่สามารถส่งได้",
+        "vi": "Đã phân bổ lô hết hạn, không thể xuất"
       }
     }
   ],

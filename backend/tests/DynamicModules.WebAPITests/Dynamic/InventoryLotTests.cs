@@ -287,4 +287,30 @@ public sealed class InventoryLotTests : IDisposable
         await w.Rig.TransitionOk(_admin, scrap, "misc", "已過帳");
         (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(0m);
     }
+
+    [Fact]
+    public async Task TG44_Step1_ExpiredLotAllocatedToShipment_Blocked400_LotExpiryFilledBySystem()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 5, ("L-OLD", -2, 5));
+        var lot = (await LotsAsync(w))["L-OLD"];
+        var (h, l, s) = (await w.Rig.F("shipment"), await w.Rig.F("shipment-line"), await w.Rig.F("shipment-lot"));
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key("shipment")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["客戶"]] = w.Customer, [h["出庫倉"]] = w.Warehouse },
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("shipment-line")] = [new
+                {
+                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = 5 },
+                    details = new Dictionary<string, object[]>
+                    {
+                        [w.Rig.Key("shipment-lot")] = [new { values = new Dictionary<string, object> { [s["批號（空白＝期初未分批）"]] = lot, [s["數量（庫存單位）"]] = 5 } }]
+                    }
+                }]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, "過期批號檢查是 block（在分配列存檔時就擋，見主控裁決待確認）");
+        (await res.Content.ReadAsStringAsync()).Should().Contain("已過期");
+    }
 }

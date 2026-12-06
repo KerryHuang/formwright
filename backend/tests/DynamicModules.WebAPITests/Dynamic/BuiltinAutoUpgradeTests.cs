@@ -158,7 +158,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             RemoveWhere(effects, fx => (string?)fx!["code"] is "lot" || ((string?)fx!["code"])?.EndsWith("-lot") == true);
             foreach (var fx in effects) fx!.AsObject().Remove("eachWhere");
         }
-        RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] == "inv-lot-unique");
+        RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] is "inv-lot-unique" or "inv-lot-expired-ship");
         foreach (var c in p["checks"]!.AsArray().Where(c => (string?)c!["code"] == "inv-no-negative-stock"))
             RemoveWhere(c!["groupBy"]!.AsArray(), g => (string?)g == "move.lot");
     }

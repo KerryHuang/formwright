@@ -102,7 +102,7 @@ public class InventoryPackageTests
             "inv-sreturn-post", "inv-sreturn-cancel", "inv-preturn-post", "inv-preturn-cancel",
             "inv-transfer-post", "inv-transfer-cancel", "inv-misc-in-post", "inv-misc-out-post", "inv-scrap-post", "inv-misc-cancel",
             "inv-issue-post", "inv-issue-return-post", "inv-issue-cancel");
-        p.Checks.Select(c => c.Code).Should().Equal("inv-no-negative-stock", "inv-sreturn-within-source", "inv-preturn-within-source", "inv-lot-unique");
+        p.Checks.Select(c => c.Code).Should().Equal("inv-no-negative-stock", "inv-sreturn-within-source", "inv-preturn-within-source", "inv-lot-unique", "inv-lot-expired-ship");
         p.Ledgers.Select(l => l.Module).Should().Equal("move", "issue-use", "reserve");
         // 採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）；包內只有兩條退回轉換（s2g2 §7.2）
         p.Conversions.Select(c => c.Code).Should().Equal("inv-shipment-to-sreturn", "inv-receipt-to-preturn");
