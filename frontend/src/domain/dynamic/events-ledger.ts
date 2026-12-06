@@ -142,6 +142,19 @@ export interface LedgerBalance {
   qtyFieldId: number;
   dims: number[];
   exclude: LedgerExclude[];
+  /** 依序建議與自動分配（s2g5）：由積木包宣告，設計器不編輯，存分錄時不送 balance，伺服器沿用現值。 */
+  suggest?: LedgerSuggest | null;
+}
+
+export interface LedgerSuggest {
+  order: { viaFieldId: number; fieldId: number; desc?: boolean }[];
+  /** 子表沒有任何列時，存檔依建議自動填（§10.4，D-128）。 */
+  fill?: LedgerFill[] | null;
+}
+
+export interface LedgerFill {
+  dimFieldId: number; qtyFieldId: number; needFieldId: number; dims: number[];
+  when: { fieldId: number; equalsValue: boolean | string }[]; negate?: boolean;
 }
 
 export interface LedgerAllocation {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildLedgerBody, newReversalField, numberFields, reversalCandidates, swapPartners, type LedgerDraft,
 } from './ledger-draft';
+import type { LedgerConfig } from './events-ledger';
 import type { DesignerField, FieldType, ModuleDetail } from './types';
 
 const field = (id: number, type: FieldType, extra: Partial<DesignerField['config']> = {}, status: 'Active' | 'Inactive' = 'Active'): DesignerField => ({
@@ -57,5 +58,26 @@ describe('newReversalField', () => {
       blockId: 3, type: 'reference', label: { 'zh-TW': '沖銷自' },
       config: { required: false, readOnly: true, showInList: false, isFilterable: false, isSortable: false, refTarget: { kind: 'module', key: 'journal' }, onDelete: 'restrict' },
     });
+  });
+});
+
+describe('分錄設定的依序建議與自動分配宣告（s2g5 D-128）', () => {
+  // 伺服器回的分錄帶 balance.suggest.fill（積木包宣告）；設計器只回沖銷設定，不能把 balance 或 fill 帶回去改成別的
+  const config: LedgerConfig = {
+    moduleKey: 'stockmove', reversalFieldId: 1, negate: [], swap: [], recordCount: 0,
+    balance: {
+      qtyFieldId: 5, dims: [6, 7], exclude: [],
+      suggest: {
+        order: [{ viaFieldId: 7, fieldId: 8, desc: false }],
+        fill: [{ dimFieldId: 11, qtyFieldId: 12, needFieldId: 13, dims: [6], when: [{ fieldId: 14, equalsValue: true }], negate: false }],
+      },
+    },
+  };
+
+  it('the body sent back carries no balance, so the stored suggest and fill stay as declared', () => {
+    const body = buildLedgerBody({ enabled: true, reversalFieldId: config.reversalFieldId, negate: [], swap: [] }, false)!;
+    expect(Object.keys(body).sort()).toEqual(['confirmFreeze', 'negate', 'reversalFieldId', 'swap']);
+    expect(JSON.stringify(body)).not.toContain('fill');
+    expect(config.balance!.suggest!.fill).toHaveLength(1);
   });
 });
