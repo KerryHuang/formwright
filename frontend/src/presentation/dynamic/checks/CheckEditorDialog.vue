@@ -216,6 +216,8 @@ const joined = (lines: string[]) => joinList(lines) || undefined;
       emit-value map-options outlined dense data-testid="check-severity" @update:model-value="(v: GuardSeverity) => (form.severity = v)"
     />
 
+    <div v-if="form.onEnter" class="text-caption text-muted" data-testid="check-on-enter">{{ t('checks.onEnterNote') }}</div>
+
     <div v-if="errors.general.length" class="text-negative" data-testid="check-errors">
       <div v-for="line in errors.general" :key="line">{{ line }}</div>
     </div>

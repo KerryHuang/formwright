@@ -21,6 +21,8 @@ export interface CheckDraft {
   limitVia: number | null;
   message: I18nText;
   severity: GuardSeverity;
+  /** 進入狀態時才驗（D-105）的結構：不可編輯，存檔原樣送回。 */
+  onEnter?: Record<string, unknown>;
 }
 
 export const emptyCheckDraft = (): CheckDraft => ({
@@ -36,7 +38,7 @@ export function draftFromCheck(c: ModuleCheck): CheckDraft {
     key: c.key, name: { ...c.name }, active: c.active, groupBy: [...d.groupBy], function: d.function, fieldId: d.fieldId ?? null,
     ...(d.where && { where: JSON.parse(JSON.stringify(d.where)) as ConditionNode }), op: d.assert.op, limitKind: kind,
     limitConst: l.const ?? null, limitField: l.field ?? null, limitVia: l.via ?? null, message: { ...d.message },
-    severity: d.severity ?? 'block',
+    severity: d.severity ?? 'block', ...(d.onEnter && { onEnter: JSON.parse(JSON.stringify(d.onEnter)) as Record<string, unknown> }),
   };
 }
 
@@ -58,6 +60,7 @@ export function buildCheck(d: CheckDraft, moduleKey: string, original?: { name?:
     definition: {
       groupBy: [...d.groupBy], function: d.function, ...(d.function === 'sum' && { fieldId: d.fieldId! }), ...(where && { where }),
       assert: { op: d.op, limit }, message: d.message, ...(d.severity === 'warn' && { severity: 'warn' as const }),
+      ...(d.onEnter && { onEnter: d.onEnter }),
     },
   };
 }

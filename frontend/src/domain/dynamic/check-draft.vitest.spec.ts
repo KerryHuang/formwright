@@ -27,6 +27,14 @@ describe('check draft', () => {
     expect(buildCheck(draftFromCheck(fieldCheck), 'stock-move')).toEqual(fieldCheck);
   });
 
+  it('keeps the on-enter structure (D-105) so saving does not turn it into a write-time check', () => {
+    const entering: ModuleCheck = {
+      ...stock, definition: { ...stock.definition, severity: 'warn', onEnter: { status: 3, states: [7], asOf: 9 } },
+    };
+    expect(buildCheck(draftFromCheck(entering), 'stock-move')).toEqual(entering);
+    expect(buildCheck(draftFromCheck(stock), 'stock-move')!.definition).not.toHaveProperty('onEnter');
+  });
+
   it('count needs no field, sum does', () => {
     const d = draftFromCheck(stock);
     d.fieldId = null;

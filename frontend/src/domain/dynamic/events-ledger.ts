@@ -99,6 +99,8 @@ export interface CheckDefinition {
   message: I18nText;
   /** 檢查等級（s2g4 C-07）：block（擋下，省略時）或 warn（提示，使用者確認後照寫）。 */
   severity?: GuardSeverity;
+  /** 進入狀態時才驗（s2g5 D-105）：積木包定義，設計器只檢視、存檔時原樣送回（不送回後端會當成一般寫入時檢查）。 */
+  onEnter?: Record<string, unknown>;
 }
 
 export interface ModuleCheck {
