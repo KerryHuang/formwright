@@ -80,7 +80,7 @@
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     },
     {
-      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、轉換的 lines.subLines（頂層與整合）、欄位設定 defaultChain[].asSystem 與 scaleFrom.via 的 $parent.<表頭參照>、整合欄位的 defaultChain 與布林型別，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、轉換的 lines.subLines（頂層與整合）、報表分組的 blankLabel 與 dueSoonDays、欄位設定 defaultChain[].asSystem 與 scaleFrom.via 的 $parent.<表頭參照>、整合欄位的 defaultChain 與布林型別，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
       "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "ledgers": { "items": { "properties": { "balance": {
@@ -89,6 +89,7 @@
         "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
         "checks": { "items": { "not": { "required": ["onEnter"] } } },
         "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } },
+        "reports": { "items": { "properties": { "definition": { "properties": { "groups": { "items": { "not": { "anyOf": [ { "required": ["blankLabel"] }, { "required": ["dueSoonDays"] } ] } } } } } } } },
         "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore22" } } } } } } } },
         "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore22" } } } } },
         "integrations": { "items": { "properties": {
@@ -294,6 +295,7 @@
           "tolerancePercent": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "格式 14：允許超轉比例（%），0～100、小數最多兩位（位數由伺服器檢查）；沒寫或 null 等於 0（不能超過來源數量）。只在建立轉換時套用。" },
           "fulfills": { "type": "string", "description": "格式 15 起：剩餘量扣基準量與其他來源（s2e §4.5）。一般轉換寫 <模組>.<欄位>、整合轉換寫夥伴符號 <積木包 id>/<模組>.<欄位>，模組要等於 lines.sourceModule，欄位要宣告 traceTotal。設計器不能修改。" },
           "subLines": { "type": "object", "required": ["sourceModule", "targetModule", "copy"], "additionalProperties": false,
+            "dependentRequired": { "quantity": ["sourceField"] },
             "description": "格式 22 起（s2g5 D-109）：每轉一列，把來源列的子表列依 copy 複製到目標列的子表；sourceField 是目標子表上存來源子表列的追溯欄位（可省略）。讀不到來源子表或對應欄位有任一看不到時整個不複製",
             "properties": { "sourceModule": { "type": "string" }, "targetModule": { "type": "string" }, "sourceField": { "type": "string" },
               "quantity": { "type": "object", "required": ["from", "to"], "additionalProperties": false, "description": "fix2 N9：數量對應，預填來源量扣掉已轉量（已取消的不算），扣完的列不帶；要有 sourceField",

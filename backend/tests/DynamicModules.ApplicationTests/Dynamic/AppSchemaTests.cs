@@ -112,6 +112,10 @@ public class AppSchemaTests
             .FirstOrDefault(f => (string?)f!["config"]?["relation"] == "detail")?["config"]?["refTarget"]?["key"]?.GetValue<string>());
         var subLines = detailOf.Where(kv => kv.Value is { } parent && detailOf.GetValueOrDefault(parent) is not null).Select(kv => kv.Key).ToHashSet();
         foreach (var m in modules.Where(m => subLines.Contains((string)m!["code"]!)).ToList()) modules.Remove(m);
+        // 列印範本的子表迴圈（D-125、r4 D-135）跟著子表模組拿掉
+        foreach (var t in (package["printTemplates"]?.AsArray() ?? []).OfType<JsonObject>())
+            foreach (var sub in subLines)
+                t["body"] = System.Text.RegularExpressions.Regex.Replace((string)t["body"]!, $@"\{{\{{#each {System.Text.RegularExpressions.Regex.Escape(sub)}\}}\}}.*?\{{\{{/each\}}\}}", "");
         foreach (var fields in modules.SelectMany(m => m!["blocks"]!.AsArray()).Select(b => b!["fields"]!.AsArray()))
             foreach (var f in fields.Where(f => f!["config"]?["rollup"]?["sourceField"]?.GetValue<string>() is { } src && subLines.Contains(src[..src.IndexOf('.')])).ToList())
                 fields.Remove(f);
@@ -207,6 +211,9 @@ public class AppSchemaTests
     [InlineData("topSubLinesNull")]
     [InlineData("excludeOnlyIfNull")]
     [InlineData("integrationOnEnterNull")]
+    [InlineData("reportBlankLabel")]
+    [InlineData("reportBlankLabelNull")]
+    [InlineData("reportDueSoonDaysNull")]
     public void N13_Format21_NewKeys_RejectedBySchemaAndServer_GeneralAndIntegration(string change)
     {
         var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
@@ -237,6 +244,14 @@ public class AppSchemaTests
                 package["conversions"]!.AsArray().OfType<JsonObject>().First(c => c["lines"] is JsonObject)["lines"]!["subLines"] = null;
                 expected = "subLines";
                 break;
+            case "reportBlankLabel" or "reportBlankLabelNull" or "reportDueSoonDaysNull":
+                // 最終審查 F契1：報表分組的 blankLabel、dueSoonDays（含 null）是格式 22 的鍵
+                var group = package["reports"]!.AsArray().SelectMany(r => r!["definition"]?["groups"]?.AsArray() ?? []).OfType<JsonObject>().First();
+                if (change == "reportBlankLabel") group["blankLabel"] = JsonNode.Parse("""{ "zh-TW": "未分類" }""");
+                else if (change == "reportBlankLabelNull") group["blankLabel"] = null;
+                else group["dueSoonDays"] = null;
+                expected = change == "reportDueSoonDaysNull" ? "dueSoonDays" : "blankLabel";
+                break;
             case "excludeOnlyIfNull":
                 package["ledgers"]!.AsArray().Select(l => l!["balance"]).OfType<JsonObject>().SelectMany(b => b["exclude"]?.AsArray() ?? []).OfType<JsonObject>().First()["onlyIf"] = null;
                 expected = "onlyIf";
@@ -253,6 +268,32 @@ public class AppSchemaTests
         }
         Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收");
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains(expected), "伺服器同樣拒絕");
+    }
+
+    /// <summary>最終審查 F契1：格式 22 的 subLines 帶 quantity 時 sourceField 必填，schema 與伺服器同案拒絕（頂層與整合轉換）。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FC1_Format22_SubLinesQuantityWithoutSourceField_RejectedBySchemaAndServer(bool integration)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        var withQuantity = package["conversions"]!.AsArray().OfType<JsonObject>()
+            .First(c => c["lines"]?["subLines"]?["quantity"] is JsonObject).DeepClone().AsObject();
+        var sub = withQuantity["lines"]!["subLines"]!.AsObject();
+        sub.Remove("sourceField");
+        withQuantity["code"] = "fc1-copy";
+        if (integration)
+        {
+            var g = package["integrations"]!.AsArray().OfType<JsonObject>().First(g => g["conversions"] is JsonArray { Count: > 0 });
+            g["conversions"]!.AsArray().Add(withQuantity);
+        }
+        else package["conversions"]!.AsArray().Add(withQuantity);
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema：quantity 要有 sourceField");
+        var parsed = AppJson.Parse(package.ToJsonString());
+        parsed.Errors.Should().BeEmpty();
+        AppPackageValidator.Validate(parsed.V2!).Errors.Should().Contain(e => e.Contains("quantity"), "伺服器同樣拒絕");
     }
 
     /// <summary>s2g5 審查 R9：位數來源經參照時第一層寫 $parent.<表頭參照> 是格式 22 的寫法，格式 21 伺服器拒絕（格式 22 的合法案例見內建庫存套件）。</summary>
