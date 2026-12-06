@@ -43,6 +43,51 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
         services.Remove(last);
         services.Add(new ServiceDescriptor(typeof(IPermissionRepository),
             sp => new CountingPermissions((IPermissionRepository)last.ImplementationFactory!(sp), _perm), last.Lifetime));
+        // 複審 H1：模擬上限讀到之後來源記錄被並行刪除（同一筆第二次起讀不到）
+        var records = services.Last(d => d.ServiceType == typeof(IRecordRepository));
+        services.Remove(records);
+        services.Add(new ServiceDescriptor(typeof(IRecordRepository), sp => VanishingRecords.Wrap(
+            (IRecordRepository)(records.ImplementationFactory?.Invoke(sp) ?? ActivatorUtilities.CreateInstance(sp, records.ImplementationType!)), _vanish),
+            records.Lifetime));
+    }
+
+    private readonly VanishingRecords.State _vanish = new();
+
+    /// <summary>IRecordRepository 的替身：<see cref="State.Ids"/> 內的記錄，GetAsync 第一次照常、第二次起回 null；其餘方法原樣轉呼叫。</summary>
+    public class VanishingRecords : System.Reflection.DispatchProxy
+    {
+        public sealed class State
+        {
+            public readonly HashSet<long> Ids = [];
+            public readonly Dictionary<long, int> Reads = [];
+        }
+
+        private IRecordRepository _inner = null!;
+        private State _state = null!;
+
+        public static IRecordRepository Wrap(IRecordRepository inner, State state)
+        {
+            var proxy = Create<IRecordRepository, VanishingRecords>();
+            var self = (VanishingRecords)(object)proxy;
+            self._inner = inner;
+            self._state = state;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(IRecordRepository.GetAsync) && args is [long id, _] && _state.Ids.Contains(id))
+            {
+                var n = _state.Reads[id] = _state.Reads.GetValueOrDefault(id) + 1;
+                if (n > 1) return Task.FromResult<DynamicModules.Domain.Entities.Dynamic.Record?>(null);
+            }
+            try { return method.Invoke(_inner, args); }
+            catch (System.Reflection.TargetInvocationException ex) when (ex.InnerException is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
+            }
+        }
     }
 
     private sealed class CountingPermissions(IPermissionRepository inner, CountingPermissions.State state) : IPermissionRepository
@@ -227,6 +272,43 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     {
         var (l, b) = await LeaveRig("mcl2", l => [l.BalLimit]);
         Violation(await Approve(RequestChannel.Ui, l, b)).Should().Be("已核准 6 天，額度 5");
+    }
+
+    /// <summary>
+    /// 複審 H1：上限已讀到（額度 2），揭露判斷時被參照的額度記錄已被並行刪除——找不到來源就遮罩上限（fail closed），不能當成可讀。
+    /// 對照組：記錄還在時畫面通道照常顯示 2。
+    /// </summary>
+    [Fact]
+    public async Task Ui_LimitSourceVanishedAfterRead_LimitElided()
+    {
+        var (l, b) = await LeaveRig("mcl9", _ => []);
+        var stored = RecordValueProcessor.Parse((await Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().SingleAsync(r => r.Id == b.Id)).ValuesJson)[$"f_{l.ReqBalance}"]!.Value;
+        var balanceId = stored.ValueKind == JsonValueKind.Number ? stored.GetInt64() : long.Parse(stored.GetString()!);
+        // 直接求值只算已落庫的記錄（a 已核准 3 天），把額度調成 2 讓它違規
+        var balanceRow = await Db.Context.Set<DynamicModules.Domain.Entities.Dynamic.Record>().AsNoTracking().SingleAsync(r => r.Id == balanceId);
+        (await Run(RequestChannel.Ui, new UpdateRecordRequest(balanceId, Vals((l.BalLimit, "2")), balanceRow.RowVersion))).IsSuccess.Should().BeTrue();
+        var values = Vals((l.ReqBalance, balanceId.ToString()), (l.ReqDays, "3"), (l.ReqStatus, $"\"opt_{l.ReqApproved}\""));
+        (await EvaluateAsAdmin(l.Req, "mcl9-cap", values, b.Id)).Should().Be("已核准 3 天，額度 2");
+
+        _vanish.Ids.Add(balanceId);
+        try
+        {
+            (await EvaluateAsAdmin(l.Req, "mcl9-cap", values, b.Id)).Should().Be("已核准 3 天，額度 …");
+            _vanish.Reads[balanceId].Should().BeGreaterThan(1, "第一次讀取取得上限，之後的來源判斷讀不到");
+        }
+        finally { _vanish.Ids.Clear(); _vanish.Reads.Clear(); }
+    }
+
+    private async Task<string?> EvaluateAsAdmin(string moduleKey, string checkKey, Dictionary<string, JsonElement?> values, long recordId)
+    {
+        using var scope = NewScope();
+        var sp = scope.ServiceProvider;
+        var module = (await sp.GetRequiredService<IModuleRepository>().GetByKeyAsync(moduleKey, true, default))!;
+        var check = (await sp.GetRequiredService<ICheckRepository>().ListActiveByModuleAsync(module.Id, default)).Single(c => c.Key == checkKey);
+        var evaluator = sp.GetRequiredService<CheckEvaluator>();
+        var (prepared, failure) = await evaluator.PrepareAsync(module, check, default);
+        failure.Should().BeNull();
+        return (await evaluator.EvaluateAsync(prepared!, evaluator.GroupOf(prepared!, values, recordId)!, default)).Violation;
     }
 
     [Fact]

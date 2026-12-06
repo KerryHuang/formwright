@@ -278,7 +278,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
 
     /// <summary>
     /// 上限的來源記錄操作者讀不讀得到（複審 G1）：常數上限不必判斷；讀自本筆時看本筆（同 {f:}）；經參照時本筆與被參照的那筆都要讀得到。
-    /// 被參照的記錄不存在時沒有上限可揭露（回 true，結果是「找不到上限」）；讀不到模組一律當讀不到。
+    /// 參照解析不出 Id、被參照的記錄不存在（上限可能已先讀到、之後才被並行刪除）或讀不到模組，一律當讀不到（fail closed，複審 H1）。
     /// </summary>
     private async Task<bool> LimitSourceReadableAsync(Prepared p, CheckGroup group, CancellationToken ct)
     {
@@ -288,7 +288,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         if (limit.Via is not { } via) return true;
         if (group.Source.GetValueOrDefault($"f_{via}") is not { ValueKind: JsonValueKind.Number or JsonValueKind.String } reference
             || !long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(reference), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
-            || await records.GetAsync(id, ct) is not { } target) return true;
+            || await records.GetAsync(id, ct) is not { } target) return false;   // 找不到來源（含上限讀到後被並行刪除）一律不給（複審 H1）
         return await modules.GetByIdAsync(target.ModuleId, includeChildren: true, ct) is { } targetModule
             && await ReadableAsync(p, targetModule, id, ct);
     }
