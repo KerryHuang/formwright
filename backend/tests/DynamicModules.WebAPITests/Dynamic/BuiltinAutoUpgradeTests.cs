@@ -168,6 +168,10 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         foreach (var c in p["checks"]!.AsArray().Where(c => (string?)c!["code"] == "inv-no-negative-stock"))
             RemoveWhere(c!["groupBy"]!.AsArray(), g => (string?)g == "move.lot");
         RemoveWhere(p["reports"]!.AsArray(), r => (string?)r!["code"] is "invLotBalance" or "invLotTrace");
+        // r4 列印範本在明細列下列子表（批號分配）：子表模組拿掉後迴圈也拿掉（fix3 回歸）
+        foreach (var t in p["printTemplates"]?.AsArray() ?? [])
+            if (t!["body"] is JsonValue body && body.TryGetValue<string>(out var text))
+                t["body"] = System.Text.RegularExpressions.Regex.Replace(text, @"\{\{#each [a-z]+-lot\}\}.*?\{\{/each\}\}", "", System.Text.RegularExpressions.RegexOptions.Singleline);
     }
 
     /// <summary>s2g4 才有的預留：預留帳模組與分錄、餘額定義、倉庫的計入可用量旗標、預留與釋放事件、已預留履約與帶出貨倉。</summary>
@@ -202,6 +206,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         RemoveWhere(p["events"]!.AsArray(), n => added.Contains((string?)n!["source"]));
         RemoveWhere(p["ledgers"]!.AsArray(), n => added.Contains((string?)n!["module"]));
         RemoveWhere(p["integrations"]!.AsArray(), n => (string?)n!["code"] == "fromProduction");
+        if (p["printTemplates"] is JsonArray templates) RemoveWhere(templates, n => added.Contains((string?)n!["module"]));   // r4 的調撥單範本
     }
 
     /// <summary>s2g2（格式 20）才有的銷貨與採購退回：四個模組與其流程、事件、檢查、轉換、整合欄位與履約來源，以及進貨的 fulfills。</summary>
