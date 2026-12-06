@@ -13,7 +13,7 @@ export interface SetDraft {
   value: unknown;
   allowHiddenSource: boolean;
   /** 積木包定義的 from 附加鍵（row、viaFieldId）：編輯器不改，送出時原樣帶回。 */
-  fromExtra?: { row?: boolean; viaFieldId?: number };
+  fromExtra?: { row?: boolean; viaFieldId?: number; as?: string };
 }
 
 export interface EffectDraft {
@@ -29,13 +29,13 @@ export interface EffectDraft {
   custom?: EventEffect;
   /** Came from the saved event: its code is fixed (effects can only be added or removed). */
   saved?: boolean;
-  /** 積木包定義的效果鍵（eachWhere、ofRecordFieldId，以及 claim／release 的 key 系列）：編輯器不改，送出時原樣帶回。 */
+  /** 積木包定義的效果鍵（eachWhere、ofRecordFieldId、match／as，以及 claim／release 的 key 系列）：編輯器不改，送出時原樣帶回。 */
   packageKeys?: Pick<EventEffect, PackageKey>;
   /** claim：可用量不足時的處理（s2g4 C-06）。 */
   onShort?: OnShort;
 }
 
-const PACKAGE_KEYS = ['eachWhere', 'ofRecordFieldId', 'keyFieldId', 'keyFrom', 'amount', 'altRatio'] as const;
+const PACKAGE_KEYS = ['eachWhere', 'ofRecordFieldId', 'keyFieldId', 'keyFrom', 'amount', 'altRatio', 'match', 'as'] as const;
 type PackageKey = typeof PACKAGE_KEYS[number];
 
 /** 佔用類效果（claim／release）：結構由積木包定義，編輯器只顯示、改 onShort。 */
@@ -91,8 +91,8 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 function setDraft(s: EventSetItem): SetDraft {
   const base = { ...emptySet(), to: s.to, allowHiddenSource: s.allowHiddenSource };
   if (s.from) {
-    const { row, viaFieldId } = s.from;
-    const extra = { ...(row && { row }), ...(viaFieldId != null && { viaFieldId }) };
+    const { row, viaFieldId, as } = s.from;
+    const extra = { ...(row && { row }), ...(viaFieldId != null && { viaFieldId }), ...(as && { as }) };
     return { ...base, source: 'from', side: s.from.side, fieldId: s.from.fieldId, ...(Object.keys(extra).length && { fromExtra: extra }) };
   }
   if (s.formula) return { ...base, source: 'formula', side: s.formula.side, expr: s.formula.expr };

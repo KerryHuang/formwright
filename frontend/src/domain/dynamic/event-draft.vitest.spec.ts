@@ -63,6 +63,27 @@ describe('event draft', () => {
     expect(buildEvent(draftFromEvent(packaged), 'ship')).toEqual(packaged);
   });
 
+  it('原樣送回格式 22 的鍵：match（含 reject 訊息）、as、from.as、布林 eachWhere（s2g5 C-08、D-100、D-108）', () => {
+    const packaged: ModuleEvent = {
+      ...shipEvent,
+      definition: {
+        trigger: { on: 'transition', toState: 12 },
+        effects: [
+          { code: 'mk-lot', kind: 'create', targetModuleKey: 'lot', each: 'rcv-lot', as: 'lot',
+            match: { fieldIds: [61, 62], mode: 'reject', message: { 'zh-TW': '已有 {f:62}' } }, set: [
+              { to: 61, from: { side: 'line', fieldId: 71, viaFieldId: 70 }, allowHiddenSource: false },
+              { to: 62, from: { side: 'line', fieldId: 72 }, allowHiddenSource: false },
+            ] },
+          { code: 'post', kind: 'create', targetModuleKey: 'move', each: 'rcv-lot',
+            eachWhere: [{ viaFieldId: 70, fieldId: 9, optionIds: [], is: true }], set: [
+              { to: 81, from: { side: 'line', fieldId: 0, as: 'lot' }, allowHiddenSource: false },
+            ] },
+        ],
+      },
+    };
+    expect(buildEvent(draftFromEvent(packaged), 'ship')).toEqual(packaged);
+  });
+
   it('keeps a custom effect exactly as the API stored it', () => {
     const custom: ModuleEvent = {
       ...shipEvent, definition: { trigger: { on: 'create' }, effects: [{ code: 'x', kind: 'custom', handler: 'notify', args: { a: 1 } }] },

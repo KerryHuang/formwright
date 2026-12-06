@@ -28,7 +28,7 @@ export interface EventSetItem {
    * row（積木包的 `$row`）：值是目前明細列的 Id；viaFieldId：經來源上的參照欄位讀一層（s2e §4.10、§4.11）。
    * 兩者由積木包定義，編輯器不提供設定，只原樣送回。
    */
-  from?: { side: 'header' | 'line'; fieldId: number; row?: boolean; viaFieldId?: number };
+  from?: { side: 'header' | 'line'; fieldId: number; row?: boolean; viaFieldId?: number; as?: string };
   formula?: { side: 'header' | 'line'; expr: string };
   /** A value, `opt_<id>` for a dropdown, or "today" for a date. */
   const?: unknown;
@@ -58,6 +58,9 @@ export interface EventEffect {
   altRatio?: unknown;
   /** claim：可用量不足時 partial（佔得到多少算多少）或 reject（整筆擋下）。設計器可改。 */
   onShort?: OnShort;
+  /** create：依鍵比對（s2g5 C-08，含 reject 的 message）與命名結果（as），積木包定義，編輯器原樣送回。 */
+  match?: unknown;
+  as?: string;
   /** custom (API only) */
   handler?: string;
   args?: unknown;
