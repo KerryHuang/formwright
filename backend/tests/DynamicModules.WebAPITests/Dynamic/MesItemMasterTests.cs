@@ -79,7 +79,7 @@ public class MesItemMasterTests : IDisposable
 
         blocks.Select(b => b.LabelI18n.Resolve("zh-TW")).Should().Equal("基本資料", "庫存");
         fields[0].Should().Equal("品號", "名稱", "品項類型", "分類", "庫存單位", "預設採購單位", "預設銷售單位", "參考售價", "進價", "供應方式", "所屬款式", "啟用");
-        fields[1].Should().Equal("安全庫存");
+        fields[1].Should().Equal("安全庫存", "批號控管", "效期控管", "快到期提醒天數", "保存天數");
     }
 
     // ---- P0-8、P0-11 ----
