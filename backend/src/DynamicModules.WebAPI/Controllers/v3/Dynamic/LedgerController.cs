@@ -43,6 +43,14 @@ public class LedgerController(IMediator mediator) : ControllerBase
             (dims ?? "").Split(',').Select(d => long.TryParse(d, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (long?)null).ToList())))
         .ToActionResult(this);
 
+    /// <summary>依序建議（s2g5 C-06）：dims 是餘額維度扣掉最後一個（逗號分隔），qty 是要分配的量。</summary>
+    [HttpGet("balances/{key}/suggest")]
+    public async Task<IActionResult> Suggest(string key, [FromQuery] string? dims, [FromQuery] decimal qty) =>
+        (await mediator.Send(new Application.Dynamic.AllocationService.GetSuggestionRequest(key,
+            (dims ?? "").Split(',').Select(d => long.TryParse(d, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (long?)null).ToList(),
+            qty)))
+        .ToActionResult(this);
+
     /// <summary>明細模組的可用量提示描述（s2g4 D-47）。</summary>
     [HttpGet("modules/{key}/availability-hints")]
     public async Task<IActionResult> AvailabilityHints(string key) =>

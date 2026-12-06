@@ -274,7 +274,11 @@ public static class AppJson
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
         static string Code(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var c) ? c : "?";
         foreach (var l in Objects(obj["ledgers"]))
-            if (l["balance"] is JsonObject b && b.ContainsKey("suggest")) errors.Add(Need($"ledgers[{Code(l, "module")}].balance", "suggest"));
+        {
+            if (l["balance"] is not JsonObject b) continue;
+            if (b.ContainsKey("suggest")) errors.Add(Need($"ledgers[{Code(l, "module")}].balance", "suggest"));
+            if (Objects(b["exclude"]).Any(x => x.ContainsKey("before"))) errors.Add(Need($"ledgers[{Code(l, "module")}].balance.exclude", "before"));
+        }
         var integrations = Objects(obj["integrations"]).ToList();
         var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))
             .Concat(integrations.SelectMany(g => Objects(g["events"]).Select(e => (At: $"integrations[{Code(g, "code")}].events[{Code(e, "code")}]", Event: e))));

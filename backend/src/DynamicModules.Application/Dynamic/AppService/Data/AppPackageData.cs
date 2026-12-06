@@ -424,10 +424,26 @@ public record AppLedgerBalance(string Qty, List<string> Dims, List<AppLedgerExcl
 {
     public List<string> Dims { get; init; } = Dims ?? [];
     public List<AppLedgerExclude> Exclude { get; init; } = Exclude ?? [];
+
+    /// <summary>格式 22（s2g5 C-06）依序建議的排序鍵。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerSuggest? Suggest { get; init; }
 }
 
-/// <summary>排除條件：Via 是本分錄的維度欄位（限定名），Field 是它指向模組的欄位（限定名），Eq 是比較值（布林或 opt_&lt;選項代號&gt;）。</summary>
-public record AppLedgerExclude(string Code, I18nText Name, bool Active, string Via, string Field, JsonElement Eq);
+public record AppLedgerSuggest(List<AppLedgerSuggestKey> Order);
+
+/// <summary>Via 是本分錄的維度欄位、Field 是它指向模組的欄位（限定名）；Desc 為 true 時遞減。</summary>
+public record AppLedgerSuggestKey(string Via, string Field,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Desc = false);
+
+/// <summary>
+/// 排除條件：Via 是本分錄的維度欄位（限定名），Field 是它指向模組的欄位（限定名），Eq 是比較值（布林或 opt_&lt;選項代號&gt;）；
+/// 格式 22 起可改寫 Before: "today"（日期欄位早於今天就排除，不寫 Eq）。
+/// </summary>
+public record AppLedgerExclude(string Code, I18nText Name, bool Active, string Via, string Field,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Eq)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Before { get; init; }
+}
 
 /// <summary>佔用：Of 是本套件的餘額分錄模組代號；Qty、Dims、Alt 是本分錄的限定欄位名；Guard 是寫入後守衛。</summary>
 public record AppLedgerAllocation(string Of, string Qty, List<string> Dims, AppLedgerGuard Guard,

@@ -16,6 +16,9 @@ namespace DynamicModules.Application.Dynamic.AppService;
 /// </summary>
 public static partial class AppEffectsCodec
 {
+    /// <summary>以比較方式排除（before）時沒有比對值；領域端存成 JSON null（未定義的 JsonElement 無法序列化）；匯出用 default，由 WhenWritingDefault 省略 eq。</summary>
+    private static readonly JsonElement NoValue = JsonDocument.Parse("null").RootElement.Clone();
+
     [GeneratedRegex(@"\{(\d+)\}")]
     private static partial Regex IdReference();
 
@@ -155,8 +158,11 @@ public static partial class AppEffectsCodec
             Balance = d.Balance is { } b
                 ? new AppLedgerBalance(Field(b.QtyFieldId), b.Dims.Select(Field).ToList(),
                     b.Exclude.Count == 0 ? null : b.Exclude.Select(x => new AppLedgerExclude(x.Code, x.Name, x.Active, Field(x.ViaFieldId), Field(x.FieldId),
-                        AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n))).ToList(),
+                        x.Before is null ? AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n) : default) { Before = x.Before }).ToList(),
                     b.UnitFieldId is { } u ? Field(u) : null)
+                {
+                    Suggest = b.Suggest is { } sg ? new AppLedgerSuggest(sg.Order.Select(k => new AppLedgerSuggestKey(Field(k.ViaFieldId), Field(k.FieldId), k.Desc)).ToList()) : null
+                }
                 : null,
             Allocation = d.Allocation is { } a
                 ? new AppLedgerAllocation(balanceCode?.Invoke(a.BalanceModuleId) ?? Missing(), Field(a.QtyFieldId), a.Dims.Select(Field).ToList(),
@@ -344,8 +350,11 @@ public static partial class AppEffectsCodec
             Balance = g.Balance is { } b
                 ? new LedgerBalance(Field(b.Qty), b.Dims.Select(Field).ToList(),
                     b.Exclude.Where(x => x is not null).Select(x => new LedgerExclude(x.Code, x.Name, x.Active, Field(x.Via), Field(x.Field),
-                        AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId))).ToList(),
+                        x.Before is null ? AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId) : NoValue) { Before = x.Before }).ToList(),
                     b.Unit is null ? null : Field(b.Unit))
+                {
+                    Suggest = b.Suggest is { } sg ? new LedgerSuggest((sg.Order ?? []).Select(k => new LedgerSuggestKey(Field(k.Via), Field(k.Field), k.Desc)).ToList()) : null
+                }
                 : null,
             Allocation = g.Allocation is { } a
                 ? new LedgerAllocationInput(BalanceKey(a.Of), Field(a.Qty), a.Dims.Select(Field).ToList(), a.Alt is null ? null : Field(a.Alt),

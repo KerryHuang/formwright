@@ -1,0 +1,166 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// s2g5 C-06 依序建議（T-G43 核心部分、T-G60）：不開內建積木包。存量依〔物件, 地點, 批〕加總，批依到期日、再依首次日期排序，
+/// 到期日早於今天的批不計入（排除條件 before today）。核心不認得「效期」：排序鍵與排除條件都是套件宣告的欄位。全部虛構。
+/// </summary>
+[Trait("Category", "Postgres")]
+public sealed class SuggestCoreTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private const string Thing = "tsg-thing", Place = "tsg-place", Batch = "tsg-batch", Stock = "tsg-stock";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+
+    public SuggestCoreTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    private const string Package = $$"""
+        {
+          "format": "formwright-app", "formatVersion": 22,
+          "manifest": { "id": "test-suggest", "version": "1.0.0", "name": { "zh-TW": "依序建議（測試）" } },
+          "groups": [],
+          "modules": [
+            { "code": "g-thing", "key": "{{Thing}}", "name": { "zh-TW": "物件" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": { "required": true } } ] } ] },
+            { "code": "g-place", "key": "{{Place}}", "name": { "zh-TW": "地點" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "名稱" }, "config": { "required": true } } ] } ] },
+            { "code": "g-batch", "key": "{{Batch}}", "name": { "zh-TW": "批" }, "kind": "standalone", "titleField": "code",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "code", "type": "text", "label": { "zh-TW": "代號" }, "config": { "required": true } },
+                { "code": "until", "type": "date", "label": { "zh-TW": "到期日" }, "config": {} },
+                { "code": "first", "type": "date", "label": { "zh-TW": "首次日期" }, "config": {} } ] } ] },
+            { "code": "g-stock", "key": "{{Stock}}", "name": { "zh-TW": "存量" }, "kind": "standalone", "titleField": "note",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "thing", "type": "reference", "label": { "zh-TW": "物件" },
+                  "config": { "refTarget": { "kind": "module", "key": "g-thing" }, "required": true, "isFilterable": true } },
+                { "code": "place", "type": "reference", "label": { "zh-TW": "地點" },
+                  "config": { "refTarget": { "kind": "module", "key": "g-place" }, "required": true, "isFilterable": true } },
+                { "code": "batch", "type": "reference", "label": { "zh-TW": "批" },
+                  "config": { "refTarget": { "kind": "module", "key": "g-batch" }, "isFilterable": true } },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3, "required": true, "isFilterable": true } },
+                { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} },
+                { "code": "reverses", "type": "reference", "label": { "zh-TW": "沖銷" },
+                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "g-stock" } } } ] } ] }
+          ],
+          "ledgers": [
+            { "module": "g-stock", "reversalField": "g-stock.reverses", "negate": ["g-stock.qty"], "swap": [],
+              "balance": { "qty": "g-stock.qty", "dims": ["g-stock.thing", "g-stock.place", "g-stock.batch"],
+                "suggest": { "order": [ { "via": "g-stock.batch", "field": "g-batch.until" }, { "via": "g-stock.batch", "field": "g-batch.first" } ] },
+                "exclude": [ { "code": "past", "name": { "zh-TW": "已到期" }, "active": true, "via": "g-stock.batch", "field": "g-batch.until", "before": "today" } ] } } ]
+        }
+        """;
+
+    private static async Task<string> Body(HttpResponseMessage res) => SalesRig.Text(await res.Content.ReadAsStringAsync());
+
+    private async Task<long> CreateAsync(string module, params (string Label, object? Value)[] values)
+    {
+        var keys = await FieldsByLabel(_admin, module);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{module}/records",
+            new { values = values.Where(v => v.Value is not null).ToDictionary(v => keys[v.Label], v => v.Value) });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await Body(res));
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    private static string Day(int offset) => DateTime.Today.AddDays(offset).ToString("yyyy-MM-dd");
+
+    private async Task<(long Thing, long Place)> SetupAsync()
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-suggest/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+        return (await CreateAsync(Thing, ("名稱", "物件甲")), await CreateAsync(Place, ("名稱", "地點甲")));
+    }
+
+    private async Task<long> BatchAsync(string code, int? until, int first) =>
+        await CreateAsync(Batch, ("代號", code), ("到期日", until is { } u ? Day(u) : null), ("首次日期", Day(first)));
+
+    private async Task StockAsync(long thing, long place, long? batch, decimal qty) =>
+        await CreateAsync(Stock, ("物件", thing), ("地點", place), ("批", batch), ("數量", qty), ("說明", "入"));
+
+    private async Task<List<(string? Title, decimal Qty)>> SuggestAsync(long thing, long place, decimal qty)
+    {
+        var res = await _admin.GetAsync($"{Base}/balances/{Stock}/suggest?dims={thing},{place}&qty={qty}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+        return (await JsonOf(res)).GetProperty("rows").EnumerateArray()
+            .Select(r => (r.TryGetProperty("dim", out var d) && d.ValueKind == JsonValueKind.Object ? d.GetProperty("title").GetString() : null, r.GetProperty("qty").GetDecimal()))
+            .ToList();
+    }
+
+    [Fact]
+    public async Task Suggest_EarlierUntilFirst_FillsUpToNeed()   // T-G43 步驟 1
+    {
+        var (thing, place) = await SetupAsync();
+        var l1 = await BatchAsync("L1", 30, -10);
+        var l2 = await BatchAsync("L2", 90, -20);
+        await StockAsync(thing, place, l2, 80);
+        await StockAsync(thing, place, l1, 60);
+        (await SuggestAsync(thing, place, 100)).Should().Equal(("L1", 60m), ("L2", 40m));
+    }
+
+    [Fact]
+    public async Task Suggest_SameUntil_OrderedBySecondKey_BlankUntilAndBlankBatchLast()   // T-G43 步驟 2
+    {
+        var (thing, place) = await SetupAsync();
+        var late = await BatchAsync("B-late", 30, -1);
+        var early = await BatchAsync("B-early", 30, -9);
+        var open = await BatchAsync("B-open", null, -30);
+        await StockAsync(thing, place, late, 10);
+        await StockAsync(thing, place, open, 10);
+        await StockAsync(thing, place, null, 10);
+        await StockAsync(thing, place, early, 10);
+        (await SuggestAsync(thing, place, 100)).Select(r => r.Title).Should().Equal("B-early", "B-late", "B-open", null);
+    }
+
+    [Fact]
+    public async Task Suggest_PastUntil_Excluded_ZeroStockSkipped()
+    {
+        var (thing, place) = await SetupAsync();
+        var past = await BatchAsync("B-past", -1, -40);
+        var used = await BatchAsync("B-used", 10, -30);
+        var ok = await BatchAsync("B-ok", 20, -20);
+        await StockAsync(thing, place, past, 30);
+        await StockAsync(thing, place, used, 5);
+        await StockAsync(thing, place, used, -5);
+        await StockAsync(thing, place, ok, 7);
+        (await SuggestAsync(thing, place, 50)).Should().Equal(("B-ok", 7m));
+    }
+
+    [Fact]
+    public async Task Suggest_NotDeclared_404_WrongDims_400()
+    {
+        var (thing, place) = await SetupAsync();
+        (await _admin.GetAsync($"{Base}/balances/{Thing}/suggest?dims={thing},{place}&qty=1")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _admin.GetAsync($"{Base}/balances/{Stock}/suggest?dims={thing}&qty=1")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Export_KeepsSuggestAndBefore_WithoutEq_Format21Rejected()
+    {
+        await SetupAsync();
+        var res = await _admin.GetAsync($"{Apps}/test-suggest/export");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+        var balance = (await JsonOf(res)).GetProperty("ledgers")[0].GetProperty("balance");
+        balance.GetProperty("suggest").GetProperty("order").GetArrayLength().Should().Be(2);
+        var exclude = balance.GetProperty("exclude")[0];
+        exclude.GetProperty("before").GetString().Should().Be("today");
+        exclude.TryGetProperty("eq", out _).Should().BeFalse();
+
+        var old = Package.Replace("\"formatVersion\": 22", "\"formatVersion\": 21").Replace("test-suggest", "test-suggest-old");
+        var rejected = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(old, Encoding.UTF8, "application/json"));
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var text = await Body(rejected);
+        text.Should().Contain("suggest").And.Contain("before");
+    }
+}

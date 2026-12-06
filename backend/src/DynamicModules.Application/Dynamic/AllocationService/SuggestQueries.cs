@@ -1,0 +1,62 @@
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Repositories.Dynamic;
+using MediatR;
+
+namespace DynamicModules.Application.Dynamic.AllocationService;
+
+/// <summary>依序建議（s2g5 C-06）：Dims 是前面的維度（餘額維度扣掉最後一個，依序），Need 是要分配的量。</summary>
+public record GetSuggestionRequest(string BalanceModuleKey, IReadOnlyList<long?> Dims, decimal Need) : IRequest<ServiceResult>;
+
+/// <summary>一筆建議：Dim 是最後一個維度的記錄（null＝空白，例：期初未分批）；Qty 是建議量，OnHand 是該候選的餘額（已扣排除條件）。</summary>
+public sealed record SuggestionRow(AvailabilityDim? Dim, decimal Qty, decimal OnHand);
+
+public sealed record SuggestionResponse(string BalanceModuleKey, decimal Need, decimal Suggested, IReadOnlyList<SuggestionRow> Rows);
+
+/// <summary>
+/// 授權同可用量（D-58、D-76 的 fail closed）：餘額帳要能讀、資料範圍是全部、數量與維度欄位看得到，否則 403 AvailabilityRestricted；
+/// 前面維度的記錄要看得到；建議列的記錄看不到時只給 Id（標題 null）。沒宣告 suggest 回 404。
+/// </summary>
+public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository ledgers, IDynamicAccessGuard guard,
+    AvailabilityCalculator calculator, AvailabilityAccess access, IRecordRepository records)
+    : IRequestHandler<GetSuggestionRequest, ServiceResult>
+{
+    public async Task<ServiceResult> Handle(GetSuggestionRequest request, CancellationToken ct)
+    {
+        if (await modules.GetByKeyAsync(request.BalanceModuleKey, includeChildren: true, ct) is not { } balance
+            || (await ledgers.GetByModuleAsync(balance.Id, ct))?.Definition.Balance is not { Suggest: not null } def)
+            return ServiceResult.NotFound(MessageRef.Of(MessageText.LedgerNoSuggest));
+        var fields = balance.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        var read = await guard.AuthorizeAsync(balance, PermissionAction.Read, ct);
+        if (read.Denied is { } denied) return denied;
+        if (read.Permissions is not { OwnerUserIds: null } p
+            || def.Dims.Append(def.QtyFieldId).Any(id => !fields.TryGetValue(id, out var f) || !p.CanSee(f)))
+            return ServiceResult.Forbidden(MessageRef.Of(MessageText.AvailabilityRestricted), MessageText.AvailabilityRestricted);
+        if (request.Need <= 0 || request.Dims.Count != def.Dims.Count - 1 || request.Dims.Any(d => d is null))
+            return ServiceResult.Invalid("dims", MessageRef.Of(MessageText.AvailabilityFilterInvalid));
+        foreach (var id in request.Dims)
+            if (await records.GetAsync(id!.Value, ct) is not { } dimRecord || !await access.CanSeeAsync(dimRecord, ct)) return ServiceResult.Forbidden();
+
+        List<(string? Key, decimal Qty, decimal OnHand)>? rows;
+        try
+        {
+            rows = await calculator.SuggestAsync(balance, def,
+                request.Dims.Select(d => (string?)d!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList(), request.Need, ct);
+        }
+        catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
+        if (rows is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.LedgerNoSuggest));
+        var result = new List<SuggestionRow>();
+        foreach (var (key, qty, onHand) in rows)
+        {
+            AvailabilityDim? dim = null;
+            if (key is not null)
+            {
+                var id = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
+                dim = new AvailabilityDim(id, await records.GetAsync(id, ct) is { } r && await access.CanSeeAsync(r, ct) ? r.Title : null);
+            }
+            result.Add(new SuggestionRow(dim, qty, onHand));
+        }
+        return ServiceResult.Success(new SuggestionResponse(balance.Key, request.Need, result.Sum(r => r.Qty), result));
+    }
+}

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -29,7 +30,7 @@ public sealed record AvailabilityRow(IReadOnlyList<string?> Keys, decimal OnHand
 /// 指定前 n 個維度時，每一層（只看前 1 個、前 2 個…前 n 個）都要有足夠的可用量，取最小值：只佔上層總量的佔用（深層維度空白）壓在上層。
 /// 全部走索引的 ScaledValue 加總；索引不完整丟 <see cref="AllocationIndexIncompleteException"/>（fail closed）。
 /// </summary>
-public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository ledgers, IRecordRepository records)
+public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository ledgers, IRecordRepository records, Common.Time.IBusinessTime time)
 {
     /// <summary>
     /// 佔用帳模組的設定；不是佔用帳時 null。宣告了佔用、定義卻失效（餘額分錄不在、欄位被刪或停用、數量沒有索引、維度數不符）時
@@ -124,6 +125,66 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
             .Select(r => new AvailabilityRow(r.Keys, r.OnHand, r.All - r.OnHand, r.Allocated, Effective(r.Keys))).ToList();
     }
 
+    /// <summary>
+    /// 依序建議（s2g5 C-06）：前面的維度固定為 <paramref name="prefix"/>，最後一個維度的每個值（含空白）是一個候選；
+    /// 候選的量＝餘額（排除啟用中的排除條件，例：過期），只取大於 0 的；依 suggest.order 排序（空值排最後、再依記錄 Id，空白候選最後），
+    /// 依序填到 <paramref name="need"/> 為止。不夠時只回可用的部分（不足由寫入時的檢查擋）。佔用不綁最後一個維度（§16），這裡不扣佔用。
+    /// 沒有宣告 suggest、或 prefix 不是「全部維度扣掉最後一個」時回 null。
+    /// </summary>
+    public async Task<List<(string? Key, decimal Qty, decimal OnHand)>?> SuggestAsync(
+        Module balanceModule, LedgerBalance def, IReadOnlyList<string?> prefix, decimal need, CancellationToken ct)
+    {
+        if (def.Suggest is not { } suggest || prefix.Count != def.Dims.Count - 1 || prefix.Any(p => p is null)) return null;
+        var bf = balanceModule.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
+        if (!bf.TryGetValue(def.QtyFieldId, out var qty) || def.Dims.Any(d => !bf.ContainsKey(d))) throw AllocationIndexIncompleteException.Broken();
+        var setup = new AllocationSetup(balanceModule, null!, qty, [], null, balanceModule, def, qty, def.Dims.Select(d => bf[d]).ToList());
+        var exclude = await ExclusionsAsync(setup, ct);
+        var rows = await records.SumBalanceAsync(new BalanceSumQuery(balanceModule.Id, qty.Id, def.Dims, prefix, exclude), ct);
+        if (rows.Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
+        var candidates = rows.Select(r => (Key: r.Keys[^1], OnHand: Scaled(r.ScaledSum, qty))).Where(c => c.OnHand > 0).ToList();
+
+        var lastDim = bf[def.Dims[^1]];
+        if (lastDim.Config.RefTarget?.Key is not { } targetKey || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target)
+            throw AllocationIndexIncompleteException.Broken();
+        var keys = suggest.Order.Where(k => k.ViaFieldId == lastDim.Id).ToList();
+        var ids = candidates.Where(c => c.Key is not null).Select(c => long.Parse(c.Key!, CultureInfo.InvariantCulture)).ToList();
+        var values = (await records.ListByIdsAsync(target.Id, ids, ct)).ToDictionary(r => r.Id.ToString(CultureInfo.InvariantCulture), r => RecordValueProcessor.Parse(r.ValuesJson));
+        int Compare((string? Key, decimal OnHand) a, (string? Key, decimal OnHand) b)
+        {
+            if (a.Key is null || b.Key is null) return (a.Key is null ? 1 : 0) - (b.Key is null ? 1 : 0);
+            foreach (var k in keys)
+            {
+                var va = Sortable(values.GetValueOrDefault(a.Key)?.GetValueOrDefault($"f_{k.FieldId}"));
+                var vb = Sortable(values.GetValueOrDefault(b.Key)?.GetValueOrDefault($"f_{k.FieldId}"));
+                if (va is null || vb is null) { if ((va is null) != (vb is null)) return va is null ? 1 : -1; continue; }
+                var c = va.Value.Number is { } na && vb.Value.Number is { } nb ? na.CompareTo(nb) : string.CompareOrdinal(va.Value.Text, vb.Value.Text);
+                if (c != 0) return k.Desc ? -c : c;
+            }
+            return long.Parse(a.Key, CultureInfo.InvariantCulture).CompareTo(long.Parse(b.Key, CultureInfo.InvariantCulture));
+        }
+        candidates.Sort(Compare);
+        var result = new List<(string? Key, decimal Qty, decimal OnHand)>();
+        var remaining = need;
+        foreach (var c in candidates)
+        {
+            if (remaining <= 0) break;
+            var take = Math.Min(c.OnHand, remaining);
+            result.Add((c.Key, take, c.OnHand));
+            remaining -= take;
+        }
+        return result;
+    }
+
+    /// <summary>排序用的值：數字比數值，其他（日期 yyyy-MM-dd、文字、參照鍵）比字串；空白回 null。</summary>
+    private static (decimal? Number, string Text)? Sortable(JsonElement? v) => v switch
+    {
+        null or { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => null,
+        { ValueKind: JsonValueKind.Number } n => (n.GetDecimal(), ""),
+        { ValueKind: JsonValueKind.String } s when s.GetString() is { Length: > 0 } t => (null, t),
+        { ValueKind: JsonValueKind.String } => null,
+        { } o => (null, o.GetRawText())
+    };
+
     /// <summary>啟用中的排除條件 → 餘額的排除值（維度指向的記錄裡欄位等於比較值的那些）。</summary>
     public async Task<List<BalanceExclusion>> ExclusionsAsync(AllocationSetup s, CancellationToken ct)
     {
@@ -135,9 +196,13 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
             if (dim < 0 || s.BalanceDims[dim].Config.RefTarget?.Key is not { } targetKey
                 || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target
                 || !target.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == x.FieldId && f.Status == FieldStatus.Active)) throw AllocationIndexIncompleteException.Broken();
-            var eq = x.EqualsValue.GetRawText();
+            // s2g5：before today（日期早於營運時區今天，例：過期）在查詢時計算；其餘比較值相等
+            var today = time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var eq = x.Before is null ? x.EqualsValue.GetRawText() : null;
+            bool Hit(JsonElement v) => x.Before is null ? v.GetRawText() == eq
+                : v.ValueKind == JsonValueKind.String && v.GetString() is { Length: >= 10 } d && string.CompareOrdinal(d[..10], today) < 0;
             var keys = (await records.ListLiveValuesAsync(target.Id, ct))
-                .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault($"f_{x.FieldId}") is { } v && v.GetRawText() == eq)
+                .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault($"f_{x.FieldId}") is { } v && Hit(v))
                 .Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList();
             balance.Add(new BalanceExclusion(s.BalanceDims[dim].Id, keys));
         }

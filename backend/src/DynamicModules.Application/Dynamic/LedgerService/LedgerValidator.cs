@@ -108,12 +108,29 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
             var field = target?.Blocks.SelectMany(f => f.Fields).FirstOrDefault(f => f.Id == x.FieldId && f.Status == FieldStatus.Active);
             var ok = field switch
             {
+                _ when x.Before is not null => x.Before == LedgerExclude.BeforeToday
+                    && (field is { Type: FieldType.Date } || field is { Type: FieldType.Formula, Config.ResultType: "date" }),
                 { Type: FieldType.Boolean } => x.EqualsValue.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False,
                 { Type: FieldType.Enum } => x.EqualsValue.ValueKind == System.Text.Json.JsonValueKind.String
                                            && field.Options.Any(o => $"opt_{o.Id}" == x.EqualsValue.GetString()),
                 _ => false
             };
             if (!ok) err("balance.exclude", Text(MessageText.LedgerExcludeField));
+        }
+        // 依序建議（s2g5 C-06）：排序鍵的 via 是維度、field 是維度指向模組的啟用欄位，1 到 5 個
+        if (b.Suggest is { } suggest)
+        {
+            if (suggest.Order is not { Count: > 0 and <= 5 }) { err("balance.suggest", Text(MessageText.LedgerSuggestKey)); return; }
+            foreach (var k in suggest.Order)
+            {
+                if (k is null || !dims.Contains(k.ViaFieldId)
+                    || await modules.GetByKeyAsync(own[k.ViaFieldId].Config.RefTarget!.Key, includeChildren: true, ct) is not { } target
+                    || !target.Blocks.SelectMany(x => x.Fields).Any(f => f.Id == k.FieldId && f.Status == FieldStatus.Active))
+                {
+                    err("balance.suggest", Text(MessageText.LedgerSuggestKey));
+                    break;
+                }
+            }
         }
     }
 
