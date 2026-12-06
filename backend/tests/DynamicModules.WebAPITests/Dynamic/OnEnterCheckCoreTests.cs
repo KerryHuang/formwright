@@ -135,6 +135,57 @@ public sealed class OnEnterCheckCoreTests : IDisposable
         body.Should().Contain("#乙 分配 0，與數量 3 不符", "兩條進入狀態的檢查都評估");
     }
 
+    /// <summary>
+    /// 負向（r2 遺留）：不經使用者轉移、由事件把表頭改進「已過帳」時，進入狀態的檢查照樣評估（同一個寫入管線的檢查階段）。
+    /// 觸發單建立時以 update 效果設單據狀態；分配不足就整筆被拒、單據仍是草稿，分配齊全才轉成功。
+    /// </summary>
+    [Fact]
+    public async Task EventSetsStatusToPosted_OnEnterChecksStillEvaluated()
+    {
+        const string poke = """
+            ,
+                { "code": "sl-poke", "key": "tsl-poke", "name": { "zh-TW": "觸發單" }, "kind": "standalone", "titleField": "note",
+                  "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                    { "code": "doc", "type": "reference", "label": { "zh-TW": "單據" }, "config": { "refTarget": { "kind": "module", "key": "sl-doc" } } },
+                    { "code": "note", "type": "text", "label": { "zh-TW": "說明" } } ] } ] }
+            """;
+        const string events = """
+            , "events": [ { "code": "tsl-poke-posts", "name": { "zh-TW": "觸發單過帳單據" }, "active": true, "source": "sl-poke",
+                "trigger": { "on": "create" }, "when": null,
+                "effects": [ { "code": "post", "kind": "update", "target": "sl-doc", "via": "sl-poke.doc",
+                               "set": [ { "to": "sl-doc.status", "const": "opt_posted" } ] } ] } ]
+            """;
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(22, extraModules: poke, events: Checks + events), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+
+        var a = await FieldsByLabel(_admin, Alloc);
+        var p = await FieldsByLabel(_admin, "tsl-poke");
+        var d = await FieldsByLabel(_admin, Doc);
+        var draft = await StatusAsync(d["狀態"], "草稿");
+        var posted = await StatusAsync(d["狀態"], "已過帳");
+        async Task<HttpResponseMessage> PokeAsync(JsonElement doc) => await _admin.PostAsJsonAsync($"{Base}/modules/tsl-poke/records", new
+        {
+            values = new Dictionary<string, object> { [p["單據"]] = doc.GetProperty("id").GetInt64(), [p["說明"]] = "過帳" }
+        });
+        async Task<string?> StatusOfAsync(JsonElement doc) =>
+            (await JsonOf(await _admin.GetAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}"))).GetProperty("values").GetProperty(d["狀態"]).GetString();
+
+        var shortDoc = await CreateDocAsync(("甲", 100m, [AllocRow(a, "A", 60m)]));
+        var rejected = await PokeAsync(shortDoc);
+        var body = await Body(rejected);
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("#甲 分配 60，與數量 100 不符");
+        (await StatusOfAsync(shortDoc)).Should().Be(draft, "整筆回滾");
+
+        var fullDoc = await CreateDocAsync(("乙", 5m, [AllocRow(a, "B", 5m)]));
+        var ok = await PokeAsync(fullDoc);
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await Body(ok));
+        (await StatusOfAsync(fullDoc)).Should().Be(posted);
+    }
+
     [Fact]
     public async Task OnEnter_InFormat21_PackageRejected()
     {

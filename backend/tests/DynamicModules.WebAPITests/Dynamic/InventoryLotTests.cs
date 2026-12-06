@@ -416,6 +416,52 @@ public sealed class InventoryLotTests : IDisposable
         body.Should().Contain("#1 批號分配 0，與數量 5 不符");
     }
 
+    /// <summary>負向（r2 遺留，D-107）：訊息的 <c>{f:項次}</c> 取自操作者看不到的明細欄位時顯示「…」，不外洩值。</summary>
+    [Fact]
+    public async Task FieldPlaceholder_HiddenLineField_ShownAsEllipsis()
+    {
+        var rig = await OpenAsync(_admin, assignMembers: true);
+        var item = await rig.ItemAsync("凝膠墊");
+        var wh = await rig.WarehouseAsync("A", "成品倉");
+        var customer = await rig.CustomerAsync("晴川商行");
+        (await SetItemAsync(rig, item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
+        var keeperGroup = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "庫存倉管").GetProperty("id").GetInt64();
+        var lineModule = rig.Key("shipment-line");
+        var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{lineModule}"));
+        var seqId = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "項次").GetProperty("id").GetInt64();
+        var perms = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{lineModule}/permissions")).Content.ReadAsStringAsync())!;
+        perms["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = seqId, ["groupId"] = keeperGroup, ["access"] = "hidden" });
+        perms["groups"] = new System.Text.Json.Nodes.JsonArray(); // 明細的動作權沿用表頭，只送欄位例外
+        perms["users"] = new System.Text.Json.Nodes.JsonArray();
+        var put = await _admin.PutAsync($"{Base}/modules/{lineModule}/permissions",
+            new StringContent(perms.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+
+        var keeper = _app.AsUser(Keeper);
+        var (h, l) = (await rig.F("shipment"), await rig.F("shipment-line"));
+        var created = await keeper.PostAsJsonAsync($"{Base}/modules/{rig.Key("shipment")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["客戶"]] = customer, [h["出庫倉"]] = wh },
+            details = new Dictionary<string, object[]>
+            {
+                [lineModule] = [new { values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = 5 } }]
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var doc = await JsonOf(created);
+
+        var posted = await rig.TransitionAsync(keeper, doc, "shipment", "已出貨");
+        var body = await posted.Content.ReadAsStringAsync();
+        posted.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("#… 批號分配 …，與數量 5 不符", "項次同時是分組鍵，{value} 也一併遮罩").And.NotContain("#1 批號分配");
+
+        var asAdmin = await rig.TransitionAsync(_admin, doc, "shipment", "已出貨");
+        (await asAdmin.Content.ReadAsStringAsync()).Should().Contain("#1 批號分配 0，與數量 5 不符", "看得到的人照常顯示項次");
+    }
+
     /// <summary>
     /// 審查 R8：效期行為只對效期控管品項生效。開著：過期批號不計入可用、建議依效期；關掉：過期批號計入可用、建議不看效期（依記錄 Id）、
     /// 出貨與領料分配到過期批號照常過帳。
