@@ -448,6 +448,30 @@ public sealed class InventoryLotTests : IDisposable
         await w.Rig.TransitionOk(_admin, issue, "issue", "已過帳");
     }
 
+    /// <summary>
+    /// onEnter 依賴盤點：領退料單的「日期」是過期領料檢查的比較日期（asOf）、「類型」是它的表頭條件（when）——停用 409、刪除被擋（列出該檢查）。
+    /// </summary>
+    [Theory]
+    [InlineData("日期")]
+    [InlineData("類型")]
+    public async Task OnEnterHeaderField_CannotDeactivateOrDelete(string label)
+    {
+        var w = await WorldAsync();
+        var issue = await JsonOf(await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("issue")}"));
+        var id = issue.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("id").GetInt64();
+
+        var off = await _admin.PutAsJsonAsync($"{Base}/fields/{id}/status", new { status = "Inactive" });
+        var body = await off.Content.ReadAsStringAsync();
+        off.IsSuccessStatusCode.Should().BeFalse(body);
+        if (label == "日期") body.Should().Contain("inv-lot-expired-issue");
+
+        var preview = await JsonOf(await _admin.GetAsync($"{Base}/fields/{id}/delete-check"));
+        preview.GetProperty("canDelete").GetBoolean().Should().BeFalse();
+        preview.GetProperty("blockers").EnumerateArray().Should().Contain(b => b.GetProperty("kind").GetString() == "check"
+            && b.GetProperty("name").GetString() == "過期批號不能領料", "刪除預檢列出引用它的檢查");
+    }
+
     [Fact]
     public async Task Transfer_KeepsLotOnBothSides_CancelReversesBoth()
     {

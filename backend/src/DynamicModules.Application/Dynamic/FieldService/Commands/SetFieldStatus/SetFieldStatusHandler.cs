@@ -20,7 +20,8 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
     Dynamic.LedgerService.ImmutableDataGuard immutable, Common.Security.FieldLocks locks, IApprovalFlowRepository approvalFlows,
     ITaskRuleRepository taskRules, Dynamic.ApprovalService.PendingApprovalGuard pending,
     Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals,
-    AllocationService.AllocationFieldGuard allocationFields, EventService.EventValidator eventValidator, EventService.EventHiddenGuard hiddenGuard)
+    AllocationService.AllocationFieldGuard allocationFields, EventService.EventValidator eventValidator, EventService.EventHiddenGuard hiddenGuard,
+    ICheckRepository checks)
     : IRequestHandler<SetFieldStatusRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetFieldStatusRequest request, CancellationToken ct)
@@ -80,6 +81,10 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
 
         // 餘額與佔用定義引用的欄位（審查 R3）
         if (request.Status == FieldStatus.Inactive && await allocationFields.RejectDeactivateAsync(field, ct) is { } allocationLocked) return allocationLocked;
+        // 進入狀態時檢查引用的表頭欄位（比較日期、表頭條件）：停用後檢查會改用今天或條件失效，不能停用（含停用的檢查，它隨時可能重新啟用）
+        if (request.Status == FieldStatus.Inactive
+            && (await checks.ListAsync(ct)).FirstOrDefault(c => EventService.EffectReferences.OnEnterFieldIds(c).Contains(request.FieldId)) is { } entering)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.FieldUsedByCheckOnEnter, entering.Key));
 
         if (request.Status == FieldStatus.Active && field.Status == FieldStatus.Inactive && field.Type == FieldType.Rollup)
         {

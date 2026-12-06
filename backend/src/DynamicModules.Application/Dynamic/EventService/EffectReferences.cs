@@ -85,6 +85,18 @@ public static partial class EffectReferences
             if (l.Via is { } lv) fields.Add(lv);
         }
         AddConditionFields(d.Where, fields);
+        fields.UnionWith(OnEnterFieldIds(c));
+        return fields;
+    }
+
+    /// <summary>進入狀態時檢查（D-105）引用的表頭欄位：狀態、比較日期（asOf）、表頭條件（when）。</summary>
+    public static HashSet<long> OnEnterFieldIds(ModuleCheck c)
+    {
+        var fields = new HashSet<long>();
+        if (c.Definition.OnEnter is not { } on) return fields;
+        fields.Add(on.StatusFieldId);
+        if (on.AsOfFieldId is { } asOf) fields.Add(asOf);
+        AddConditionFields(on.When, fields);
         return fields;
     }
 
