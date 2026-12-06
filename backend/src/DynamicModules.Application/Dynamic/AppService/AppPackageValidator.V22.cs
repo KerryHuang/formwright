@@ -69,6 +69,9 @@ public static partial class AppPackageValidator
                 if (before != LedgerExclude.BeforeToday) errors.Add($"{at}.exclude[{x.Code}].before: 只能是 \"{LedgerExclude.BeforeToday}\"");
                 if (x.Eq.ValueKind != System.Text.Json.JsonValueKind.Undefined) errors.Add($"{at}.exclude[{x.Code}]: eq 與 before 只能擇一");
             }
+            foreach (var x in b.Exclude ?? [])
+                if (x?.SoonDays is { } sd && (x.Before is null || string.IsNullOrEmpty(sd.Ref) || string.IsNullOrEmpty(sd.Field)))
+                    errors.Add($"{at}.exclude[{x.Code}].soonDays: 只配 before，要有 ref 與 field");
         }
         var events = p.Events.Select((e, i) => (e, $"events[{i}]"))
             .Concat(p.Integrations.Where(g => g is not null).SelectMany(g => g.Events.Select((e, i) => (e, $"integrations[{g.Code}].events[{i}]"))));

@@ -22,7 +22,12 @@ public record GetAvailableRequest(string AllocationModuleKey, IReadOnlyList<long
 public record GetAvailabilityHintsRequest(string LineModuleKey) : IRequest<ServiceResult>;
 
 /// <summary>Title 是 null：呼叫者看不到那筆記錄（沒有讀取權或不在資料範圍），只給 Id（審查 R1）。</summary>
-public sealed record AvailabilityDim(long Id, string? Title);
+public sealed record AvailabilityDim(long Id, string? Title)
+{
+    /// <summary>到期標示（最終審查 F前2，<see cref="DueMarks"/>）：只有建議回應會填；沒有時省略。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DueState { get; init; }
+}
 public sealed record AvailabilityRowResponse(IReadOnlyList<AvailabilityDim?> Dims, decimal OnHand, decimal Excluded, decimal Allocated, decimal Available, string? Unit);
 /// <summary>篩選項目（審查 S2）：Key 是 first（第一維度）或第一維度主檔上的欄位 Id；選項來自目前全部資料列，Title null＝看不到。</summary>
 public sealed record AvailabilityFilterOption(string Value, string? Title);

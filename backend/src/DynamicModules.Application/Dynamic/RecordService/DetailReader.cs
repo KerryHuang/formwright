@@ -10,7 +10,7 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 /// <summary>表頭回應裡的明細（已定決策 3）：每個啟用中明細模組的未刪除列，依 Id 遞增，照明細模組的權限過濾欄位。</summary>
 public class DetailReader(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ITraceTotalRepository traceTotals, TraceService.TraceTotalActivity traceActivity,
-    Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)
+    Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time, AllocationService.DueMarks dueMarks)
 {
     /// <param name="permissionsOf">給了就用它算每個明細模組的權限，不經過 guard（簽核人的臨時讀取權，設計 §10.1）。</param>
     /// <param name="referenceAccess">給了就用它判斷被參照模組能不能顯示標題（簽核人的臨時讀取，設計 §10.1）。</param>
@@ -34,8 +34,9 @@ public class DetailReader(IModuleRepository modules, IRecordRepository records, 
                 : await resolver.ResolveAsync(child, p, rows, referenceAccess, ct);
             var manual = await ManualTraceFieldsAsync(parent, parentRecord, child, p, rows, ct);
             var ruleReadOnly = manual is not null && manual.Values.Any(m => m.Count > 0) ? await RuleReadOnlyAsync(child, ct) : null;
+            var due = await dueMarks.ForAsync(child, rows, p.HiddenFieldIds, ct);
             var responses = rows.Select(r => r.ToResponse(child.Key, p, child, refs.GetValueOrDefault(r.Id))
-                with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r, manual[r.Id]) }).ToList();
+                with { ManualTraceFields = manual is null ? null : ruleReadOnly is null ? manual[r.Id] : ruleReadOnly(r, manual[r.Id]), DueState = due.GetValueOrDefault(r.Id) }).ToList();
             // 子表（s2g5 C-05）：明細列帶回自己的子表列；授權同表頭（guard 往上找到最上層表頭），表頭本身是明細時不再往下
             if (!ModuleRelations.IsDetail(parent) && (await DetailWriter.ReadableDetailModulesAsync(modules, child, ct)).Count > 0)
                 for (var i = 0; i < rows.Count; i++)

@@ -86,8 +86,18 @@ public record LedgerExclude(string Code, I18nText Name, bool Active, long ViaFie
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LedgerOnlyIf? OnlyIf { get; init; }
 
+    /// <summary>
+    /// s2g5 最終審查 F前2：只配 Before。目標記錄的日期剩餘天數不超過門檻（RefFieldId 指向記錄的數字欄位 FieldId）時標「快到期」；
+    /// 早於今天標「已過期」。標示只供查詢呈現（記錄列表、子表列、建議），查詢時計算，不影響可用量。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LedgerSoonDays? SoonDays { get; init; }
+
     public const string BeforeToday = "today";
 }
+
+/// <summary>快到期門檻：RefFieldId 是排除條件目標模組的參照欄位，FieldId 是它指向模組的數字欄位（剩餘天數不超過這個值就算快到期）。</summary>
+public record LedgerSoonDays(long RefFieldId, long FieldId);
 
 /// <summary>
 /// 佔用（s2g4 C-06）：BalanceModuleId 是被佔用的餘額分錄模組；QtyFieldId 是佔用數量；Dims 依序對應餘額的維度，第一個必填、其餘空白＝只佔上層總量；

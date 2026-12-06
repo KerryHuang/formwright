@@ -12572,6 +12572,10 @@
               "ref": "lot.item",
               "field": "item/item.expiryControlled",
               "eq": true
+            },
+            "soonDays": {
+              "ref": "lot.item",
+              "field": "item/item.expiryWarnDays"
             }
           }
         ],

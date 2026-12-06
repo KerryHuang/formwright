@@ -20,7 +20,7 @@ public sealed record SuggestionResponse(string BalanceModuleKey, decimal Need, d
 /// 建議列的記錄看不到時只給 Id（標題 null）。沒宣告 suggest 回 404。
 /// </summary>
 public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository ledgers, IDynamicAccessGuard guard,
-    AvailabilityCalculator calculator, AvailabilityAccess access, IRecordRepository records)
+    AvailabilityCalculator calculator, AvailabilityAccess access, IRecordRepository records, DueMarks dueMarks)
     : IRequestHandler<GetSuggestionRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetSuggestionRequest request, CancellationToken ct)
@@ -58,7 +58,8 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
             if (key is not null)
             {
                 var id = long.Parse(key, System.Globalization.CultureInfo.InvariantCulture);
-                dim = new AvailabilityDim(id, await records.GetAsync(id, ct) is { } r && await access.CanSeeAsync(r, ct) ? r.Title : null);
+                dim = new AvailabilityDim(id, await records.GetAsync(id, ct) is { } r && await access.CanSeeAsync(r, ct) ? r.Title : null)
+                    { DueState = await dueMarks.OfAsync(id, ct) };
             }
             result.Add(new SuggestionRow(dim, qty, onHand));
         }

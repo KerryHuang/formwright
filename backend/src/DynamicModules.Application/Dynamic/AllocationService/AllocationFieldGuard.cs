@@ -24,6 +24,7 @@ public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository m
                 yield return (x.ViaFieldId, false);
                 yield return (x.FieldId, false);
                 if (x.OnlyIf is { } o) { yield return (o.RefFieldId, false); yield return (o.FieldId, false); }
+                if (x.SoonDays is { } sd) { yield return (sd.RefFieldId, false); yield return (sd.FieldId, false); }
             }
             // 依序建議的排序鍵（s2g5 審查 R12）：維度與排序欄位都不能停用或刪除；成立前提的欄位也一樣（審查 R8）
             foreach (var k in b.Suggest?.Order ?? [])

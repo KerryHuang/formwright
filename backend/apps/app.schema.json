@@ -80,12 +80,12 @@
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     },
     {
-      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、轉換的 lines.subLines（頂層與整合）、報表分組的 blankLabel 與 dueSoonDays、欄位設定 defaultChain[].asSystem 與 scaleFrom.via 的 $parent.<表頭參照>、整合欄位的 defaultChain 與布林型別，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、soonDays、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、轉換的 lines.subLines（頂層與整合）、報表分組的 blankLabel 與 dueSoonDays、欄位設定 defaultChain[].asSystem 與 scaleFrom.via 的 $parent.<表頭參照>、整合欄位的 defaultChain 與布林型別，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
       "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "ledgers": { "items": { "properties": { "balance": {
           "not": { "required": ["suggest"] },
-          "properties": { "exclude": { "items": { "not": { "anyOf": [ { "required": ["before"] }, { "required": ["onlyIf"] } ] } } } } } } } },
+          "properties": { "exclude": { "items": { "not": { "anyOf": [ { "required": ["before"] }, { "required": ["onlyIf"] }, { "required": ["soonDays"] } ] } } } } } } } },
         "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
         "checks": { "items": { "not": { "required": ["onEnter"] } } },
         "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } },
@@ -166,7 +166,11 @@
             "code": { "$ref": "#/$defs/code" }, "name": { "$ref": "#/$defs/i18n" }, "active": { "type": "boolean" },
             "via": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "eq": {},
             "before": { "enum": ["today"], "description": "格式 22 起（s2g5 C-06）：field（日期）早於營運時區的今天就排除；查詢時計算，空值不排除" },
-            "onlyIf": { "$ref": "#/$defs/ledgerOnlyIf" } } } } } },
+            "onlyIf": { "$ref": "#/$defs/ledgerOnlyIf" },
+            "soonDays": { "type": "object", "required": ["ref", "field"], "additionalProperties": false,
+              "description": "格式 22 起（最終審查 F前2）：只配 before。ref 是 field 所在模組的參照欄位、field 是它指向模組的數字欄位；剩餘天數不超過該值標「快到期」，早於今天標「已過期」，查詢時計算、只供呈現",
+              "properties": { "ref": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 } } } },
+            "dependentRequired": { "soonDays": ["before"] } } } } },
       "allocation": { "type": "object", "required": ["of", "qty", "dims", "guard"], "additionalProperties": false,
         "description": "格式 21 起（s2g4 C-06）：這本分錄是 of（本積木包另一本宣告了 balance 的分錄模組）的佔用帳；dims 依序對應 balance.dims；alt 是次數量；guard.severity 是用掉別人佔用量時 warn（確認後放行）或 block",
         "properties": {

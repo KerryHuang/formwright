@@ -117,6 +117,7 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
             };
             if (!ok) err("balance.exclude", Text(MessageText.LedgerExcludeField));
             else if (x.OnlyIf is { } onlyIf && !await OnlyIfValidAsync(target!, onlyIf, ct)) err("balance.exclude", Text(MessageText.LedgerOnlyIfInvalid));
+            else if (x.SoonDays is { } soon && (x.Before is null || !await SoonDaysValidAsync(target!, soon, ct))) err("balance.exclude", Text(MessageText.LedgerExcludeField));
         }
         // 依序建議（s2g5 C-06）：排序鍵的 via 是維度、field 是維度指向模組的啟用欄位，1 到 5 個
         if (b.Suggest is { } suggest)
@@ -196,6 +197,13 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
             _ => false
         };
     }
+
+    /// <summary>快到期門檻（最終審查 F前2）：Ref 是目標模組啟用中的參照動態模組欄位；Field 是它指向模組啟用中的整數或小數欄位。</summary>
+    private async Task<bool> SoonDaysValidAsync(Module dimTarget, LedgerSoonDays soon, CancellationToken ct) =>
+        dimTarget.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == soon.RefFieldId && f.Status == FieldStatus.Active)
+            is { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } refTarget }
+        && await modules.GetByKeyAsync(refTarget.Key, includeChildren: true, ct) is { } next
+        && next.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == soon.FieldId && f.Status == FieldStatus.Active && f.Type is FieldType.Integer or FieldType.Decimal);
 
     /// <summary>佔用（s2g4 C-06）：被佔用的是另一本有餘額的分錄；維度依序對應餘額的前幾個維度（s2g5 起可以較少）、指向同一個模組；數量、次數量是本模組的數字欄位。</summary>
     private async Task CheckAllocationAsync(Module module, Dictionary<long, Field> own, LedgerAllocationInput a, Action<string, string> err, CancellationToken ct)

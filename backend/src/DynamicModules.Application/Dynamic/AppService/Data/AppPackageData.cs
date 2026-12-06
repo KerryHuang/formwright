@@ -500,7 +500,11 @@ public record AppLedgerExclude(string Code, I18nText Name, bool Active, string V
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Before { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerOnlyIf? OnlyIf { get; init; }
+    /// <summary>格式 22（最終審查 F前2）：只配 Before；Ref 是目標模組的參照欄位、Field 是它指向模組的數字欄位（限定名）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerSoonDays? SoonDays { get; init; }
 }
+
+public record AppLedgerSoonDays(string Ref, string Field);
 
 /// <summary>佔用：Of 是本套件的餘額分錄模組代號；Qty、Dims、Alt 是本分錄的限定欄位名；Guard 是寫入後守衛。</summary>
 public record AppLedgerAllocation(string Of, string Qty, List<string> Dims, AppLedgerGuard Guard,

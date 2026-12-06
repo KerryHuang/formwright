@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecor
 
 public class GetPagedRecordsHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time,
-    IDynamicAccessGuard guard, ReferenceResolver resolver)
+    IDynamicAccessGuard guard, ReferenceResolver resolver, AllocationService.DueMarks dueMarks)
     : IRequestHandler<GetPagedRecordsRequest, ServiceResult>
 {
     private const int DefaultPagesSize = 10;
@@ -39,7 +39,9 @@ public class GetPagedRecordsHandler(
             ? ([], 0)
             : await records.QueryAsync(query, ct);
         var refs = await resolver.ResolveAsync(module, perms, items, ct);
+        var due = await dueMarks.ForAsync(module, items, perms.HiddenFieldIds, ct);
         return ServiceResult.Success(new PagedResponse<DynamicRecordResponse>(
-            items.Select(r => r.ToResponse(module.Key, perms, module, refs.GetValueOrDefault(r.Id))).ToList(), total, page, size));
+            items.Select(r => r.ToResponse(module.Key, perms, module, refs.GetValueOrDefault(r.Id)) with { DueState = due.GetValueOrDefault(r.Id) }).ToList(),
+            total, page, size));
     }
 }

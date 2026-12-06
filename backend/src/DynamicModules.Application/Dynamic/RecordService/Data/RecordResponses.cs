@@ -50,6 +50,10 @@ public record DynamicRecordResponse(
 
     /// <summary>變更次數（含未結束的那次）。只有單筆讀取會填。</summary>
     public int AmendmentCount { get; init; }
+
+    /// <summary>到期標示 expired／soon（s2g5 §10.5，最終審查 F前2，<see cref="AllocationService.DueMarks"/>）：查詢時計算；沒有時省略。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DueState { get; init; }
 }
 
 /// <summary>記錄來源；讀者看不到來源記錄時只有 Readable = false。</summary>

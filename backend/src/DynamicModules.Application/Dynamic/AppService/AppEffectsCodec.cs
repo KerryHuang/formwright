@@ -173,7 +173,8 @@ public static partial class AppEffectsCodec
             Balance = d.Balance is { } b
                 ? new AppLedgerBalance(Field(b.QtyFieldId), b.Dims.Select(Field).ToList(),
                     b.Exclude.Count == 0 ? null : b.Exclude.Select(x => new AppLedgerExclude(x.Code, x.Name, x.Active, Field(x.ViaFieldId), Field(x.FieldId),
-                        x.Before is null ? AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n) : default) { Before = x.Before, OnlyIf = OnlyIfOut(x.OnlyIf) }).ToList(),
+                        x.Before is null ? AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n) : default) { Before = x.Before, OnlyIf = OnlyIfOut(x.OnlyIf),
+                            SoonDays = x.SoonDays is { } sd ? new AppLedgerSoonDays(Field(sd.RefFieldId), Field(sd.FieldId)) : null }).ToList(),
                     b.UnitFieldId is { } u ? Field(u) : null)
                 {
                     Suggest = b.Suggest is { } sg ? new AppLedgerSuggest(sg.Order.Select(k => new AppLedgerSuggestKey(Field(k.ViaFieldId), Field(k.FieldId), k.Desc) { OnlyIf = OnlyIfOut(k.OnlyIf) }).ToList())
@@ -394,7 +395,8 @@ public static partial class AppEffectsCodec
             Balance = g.Balance is { } b
                 ? new LedgerBalance(Field(b.Qty), b.Dims.Select(Field).ToList(),
                     b.Exclude.Where(x => x is not null).Select(x => new LedgerExclude(x.Code, x.Name, x.Active, Field(x.Via), Field(x.Field),
-                        x.Before is null ? AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId) : NoValue) { Before = x.Before, OnlyIf = OnlyIfIn(x.OnlyIf) }).ToList(),
+                        x.Before is null ? AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId) : NoValue) { Before = x.Before, OnlyIf = OnlyIfIn(x.OnlyIf),
+                            SoonDays = x.SoonDays is { } sd ? new LedgerSoonDays(Field(sd.Ref), Field(sd.Field)) : null }).ToList(),
                     b.Unit is null ? null : Field(b.Unit))
                 {
                     Suggest = b.Suggest is { } sg ? new LedgerSuggest((sg.Order ?? []).Select(k => new LedgerSuggestKey(Field(k.Via), Field(k.Field), k.Desc) { OnlyIf = OnlyIfIn(k.OnlyIf) }).ToList())

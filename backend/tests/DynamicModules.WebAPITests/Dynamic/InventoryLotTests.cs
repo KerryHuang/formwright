@@ -1078,6 +1078,56 @@ public sealed class InventoryLotTests : IDisposable
         (await FillsAsync(Keeper, asSystem: true)).Should().BeFalse("事件的系統身分不能替倉管取得建議");
     }
 
+    /// <summary>
+    /// 最終審查 F前2：到期標示由餘額分錄「before 排除條件」的 soonDays 門檻驅動（通用設定，核心不認效期），查詢時計算。
+    /// 批號列表、建議回應的維度、出貨單巢狀子表列都帶 dueState（已過期 expired、剩餘天數 ≤ 品項提醒天數 soon、其餘不帶）；
+    /// 倉管看不到批號的效期時三處都不帶（不能反推）。
+    /// </summary>
+    [Fact]
+    public async Task FF2_DueState_LotListSuggestionSubRows_MaskedWhenDateHidden()
+    {
+        var w = await WorldAsync(members: true);
+        await PostedReceiptAsync(w, 10, ("L1", 10, 10));
+        await PostedReceiptAsync(w, 10, ("L2", 90, 10));
+        await PostedReceiptAsync(w, 5, ("L0", -3, 5));
+        var lots = await LotsAsync(w);
+        async Task<Dictionary<long, string?>> ListAsync(HttpClient c)
+        {
+            var res = await c.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}/records/paged?pageSize=200");
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return (await JsonOf(res)).GetProperty("items").EnumerateArray()
+                .ToDictionary(Id, x => x.TryGetProperty("dueState", out var s) && s.ValueKind == JsonValueKind.String ? s.GetString() : null);
+        }
+        var list = await ListAsync(_admin);
+        (list[lots["L0"]], list[lots["L1"]], list[lots["L2"]]).Should().Be(("expired", "soon", (string?)null));
+
+        var suggest = await JsonOf(await _admin.GetAsync($"{Base}/balances/{w.Rig.Key("move")}/suggest?dims={w.Item},{w.Warehouse}&qty=15"));
+        suggest.GetProperty("rows").EnumerateArray()
+            .Select(r => (r.GetProperty("dim").GetProperty("id").GetInt64(), r.GetProperty("dim").TryGetProperty("dueState", out var s) ? s.GetString() : null))
+            .Should().Equal((lots["L1"], "soon"), (lots["L2"], (string?)null));
+
+        var shipment = await ShipmentAsync(w, 15);
+        var subs = SubRows(await w.Rig.GetAsync(Id(shipment)), w.Rig.Key("shipment-line"), w.Rig.Key("shipment-lot"));
+        subs.Select(r => r.TryGetProperty("dueState", out var s) ? s.GetString() : null).Should().Equal("soon", null);
+
+        var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
+        var keeperGroup = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "庫存倉管").GetProperty("id").GetInt64();
+        var lotModule = await JsonOf(await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}"));
+        var expiryId = lotModule.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(x => x.GetProperty("label").GetProperty("zh-TW").GetString() == "效期").GetProperty("id").GetInt64();
+        var perms = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions")).Content.ReadAsStringAsync())!;
+        perms["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = expiryId, ["groupId"] = keeperGroup, ["access"] = "hidden" });
+        (await _admin.PutAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions",
+            new StringContent(perms.ToJsonString(), System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var keeper = _app.AsUser(Keeper);
+        (await ListAsync(keeper)).Values.Should().AllSatisfy(s => s.Should().BeNull("倉管看不到效期，不能帶出到期狀態"));
+        var keeperDoc = await keeper.GetAsync($"{Base}/records/{Id(shipment)}");
+        keeperDoc.StatusCode.Should().Be(HttpStatusCode.OK, await keeperDoc.Content.ReadAsStringAsync());
+        SubRows(await JsonOf(keeperDoc), w.Rig.Key("shipment-line"), w.Rig.Key("shipment-lot"))
+            .Should().AllSatisfy(r => r.TryGetProperty("dueState", out var s).Should().BeFalse(r.GetRawText()));
+    }
+
     // ---- fix2 N11：設計器保存不能清掉 onEnter、subLines ----
 
     /// <summary>

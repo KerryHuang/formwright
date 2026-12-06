@@ -348,6 +348,40 @@ public class AppSchemaTests
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains("onlyIf"), "伺服器同樣拒絕");
     }
 
+    /// <summary>
+    /// 最終審查 F前2：排除條件的 soonDays（快到期門檻）是格式 22 的鍵，格式 21 出現時 schema 與伺服器都拒絕；
+    /// 格式 22 沒配 before、或缺 ref 時兩邊同樣拒絕。
+    /// </summary>
+    [Theory]
+    [InlineData("format21")]
+    [InlineData("withoutBefore")]
+    [InlineData("noRef")]
+    public void FF2_ExcludeSoonDays_GatesAndShape_RejectedBySchemaAndServer(string change)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        if (change == "format21")
+        {
+            package["formatVersion"] = 21;
+            StripFormat22(package);
+            Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+            AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        }
+        else
+        {
+            Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+            AppPackageValidator.Validate(AppJson.Parse(package.ToJsonString()).V2!).Errors.Should().BeEmpty();
+        }
+        var excludes = package["ledgers"]!.AsArray().Select(l => l!["balance"]).OfType<JsonObject>().SelectMany(b => b["exclude"]?.AsArray() ?? []).OfType<JsonObject>().ToList();
+        var target = change == "withoutBefore" ? excludes.First(x => x["before"] is null) : excludes.FirstOrDefault(x => x["before"] is not null) ?? excludes.First();
+        target["soonDays"] = change == "noRef"
+            ? JsonNode.Parse("""{ "field": "item/item.expiryWarnDays" }""")
+            : JsonNode.Parse("""{ "ref": "lot.item", "field": "item/item.expiryWarnDays" }""");
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 拒絕");
+        var parsed = AppJson.Parse(package.ToJsonString());
+        var errors = parsed.Errors.Count > 0 ? parsed.Errors : AppPackageValidator.Validate(parsed.V2!).Errors;
+        errors.Should().Contain(e => e.Contains("soonDays"), string.Join("\n", errors));
+    }
+
     /// <summary>s2g5 fail-open 修正：帶值鏈的 asSystem 是格式 22 的鍵，格式 21 出現時 schema 與伺服器都拒絕（值是 false 也算）。</summary>
     [Theory]
     [InlineData(true)]
