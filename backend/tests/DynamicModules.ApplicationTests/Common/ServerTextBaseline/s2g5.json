@@ -76,5 +76,11 @@
     "en-US": "{0} ({1})",
     "th": "{0} ({1})",
     "vi": "{0} ({1})"
+  },
+  "BodyKeyDuplicate": {
+    "zh-TW": "同一層的屬性名稱不能重複（不分大小寫）",
+    "en-US": "Property names must not repeat within the same object (case-insensitive)",
+    "th": "ชื่อคุณสมบัติในระดับเดียวกันต้องไม่ซ้ำกัน (ไม่แยกตัวพิมพ์ใหญ่เล็ก)",
+    "vi": "Tên thuộc tính trong cùng một cấp không được trùng (không phân biệt hoa thường)"
   }
 }
