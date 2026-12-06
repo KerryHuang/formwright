@@ -45,7 +45,7 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         var bf = balance.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);
         if (!af.TryGetValue(def.QtyFieldId, out var aq) || !bf.TryGetValue(balanceDef.QtyFieldId, out var bq)
             || !RecordIndexer.ShouldIndex(aq) || !RecordIndexer.ShouldIndex(bq)
-            || def.Dims.Any(d => !af.ContainsKey(d)) || balanceDef.Dims.Any(d => !bf.ContainsKey(d)) || def.Dims.Count != balanceDef.Dims.Count
+            || def.Dims.Any(d => !af.ContainsKey(d)) || balanceDef.Dims.Any(d => !bf.ContainsKey(d)) || def.Dims.Count == 0 || def.Dims.Count > balanceDef.Dims.Count
             || def.AltFieldId is { } altId && !af.ContainsKey(altId)) throw AllocationIndexIncompleteException.Broken();
         return new AllocationSetup(allocation, def, aq, def.Dims.Select(d => af[d]).ToList(), def.AltFieldId is { } alt ? af.GetValueOrDefault(alt) : null,
             balance, balanceDef, bq, balanceDef.Dims.Select(d => bf[d]).ToList());
@@ -66,13 +66,15 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         var exclude = await ExclusionsAsync(s, ct);
         var shared = await SetupsOfBalanceAsync(s.Balance.Id, ct);
         var levels = new List<AvailabilityLevel>();
-        for (var depth = 1; depth <= Math.Min(dims.Count, s.BalanceDims.Count) && dims[depth - 1] is not null; depth++)
+        // 佔用帳的維度可以只對應餘額的前幾個（s2g5，例：佔用不綁最後一個維度）：只算到佔用帳的維度數；
+        // 共用同一本餘額、維度較少的佔用帳在更深的層不扣（視同深層維度空白，壓在上層）
+        for (var depth = 1; depth <= Math.Min(dims.Count, s.AllocDims.Count) && dims[depth - 1] is not null; depth++)
         {
             var prefix = dims.Take(depth).ToList();
             var onHand = Sum(await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id,
                 s.BalanceDims.Take(depth).Select(f => f.Id).ToList(), prefix, exclude), ct), s.BalanceQty);
             var allocated = 0m;
-            foreach (var a in shared)
+            foreach (var a in shared.Where(a => a.AllocDims.Count >= depth))
                 allocated += Sum(await records.SumBalanceAsync(new BalanceSumQuery(a.Allocation.Id, a.AllocQty.Id,
                     a.AllocDims.Take(depth).Select(f => f.Id).ToList(), prefix, []), ct), a.AllocQty);
             levels.Add(new AvailabilityLevel(depth, onHand, allocated));
@@ -92,13 +94,16 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
     {
         var exclude = await ExclusionsAsync(s, ct);
         var prefix = firstDim is null ? new List<string?>() : [firstDim];
-        var onHand = await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, exclude), ct);
+        // 依佔用帳的維度數分組（s2g5：餘額可以比佔用多一層，例：報表仍是兩層、更深的維度只用在排除與建議）
+        var depth = s.AllocDims.Count;
+        var balanceDims = s.BalanceDims.Take(depth).Select(f => f.Id).ToList();
+        var onHand = await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, balanceDims, prefix, exclude), ct);
         var all = exclude.Count == 0 ? onHand
-            : await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, s.BalanceDims.Select(f => f.Id).ToList(), prefix, []), ct);
+            : await records.SumBalanceAsync(new BalanceSumQuery(s.Balance.Id, s.BalanceQty.Id, balanceDims, prefix, []), ct);
         var allocated = new List<(BalanceSumRow Row, Field Qty)>();
         foreach (var a in await SetupsOfBalanceAsync(s.Balance.Id, ct))
-            allocated.AddRange((await records.SumBalanceAsync(new BalanceSumQuery(a.Allocation.Id, a.AllocQty.Id, a.AllocDims.Select(f => f.Id).ToList(), prefix, []), ct))
-                .Select(r => (r, a.AllocQty)));
+            allocated.AddRange((await records.SumBalanceAsync(new BalanceSumQuery(a.Allocation.Id, a.AllocQty.Id, a.AllocDims.Take(depth).Select(f => f.Id).ToList(), prefix, []), ct))
+                .Select(r => (r.Keys.Count < depth ? r with { Keys = [.. r.Keys, .. Enumerable.Repeat<string?>(null, depth - r.Keys.Count)] } : r, a.AllocQty)));
         if (onHand.Concat(all).Concat(allocated.Select(x => x.Row)).Any(r => r.MissingScaled > 0)) throw new AllocationIndexIncompleteException();
         var rows = new Dictionary<string, (IReadOnlyList<string?> Keys, decimal OnHand, decimal All, decimal Allocated)>();
         string Key(IReadOnlyList<string?> k) => string.Join("\u001f", k.Select(x => x ?? ""));

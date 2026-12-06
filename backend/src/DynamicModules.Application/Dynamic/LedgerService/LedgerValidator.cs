@@ -134,7 +134,7 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
         }
     }
 
-    /// <summary>佔用（s2g4 C-06）：被佔用的是另一本有餘額的分錄；維度數相同、依序指向同一個模組；數量、次數量是本模組的數字欄位。</summary>
+    /// <summary>佔用（s2g4 C-06）：被佔用的是另一本有餘額的分錄；維度依序對應餘額的前幾個維度（s2g5 起可以較少）、指向同一個模組；數量、次數量是本模組的數字欄位。</summary>
     private async Task CheckAllocationAsync(Module module, Dictionary<long, Field> own, LedgerAllocationInput a, Action<string, string> err, CancellationToken ct)
     {
         if (a.Guard?.Severity is not (LedgerGuard.Warn or LedgerGuard.Block)) err("allocation.guard", Text(MessageText.LedgerGuardSeverity));
@@ -146,7 +146,7 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
         if (balanceModule is null || balance is null) { err("allocation.balanceModuleKey", Text(MessageText.LedgerBalanceMissing)); return; }
         var balanceFields = ActiveFields(balanceModule);
         var dims = a.Dims ?? [];
-        var ok = dims.Count == balance.Dims.Count && dims.Distinct().Count() == dims.Count;
+        var ok = dims.Count >= 1 && dims.Count <= balance.Dims.Count && dims.Distinct().Count() == dims.Count;
         for (var i = 0; ok && i < dims.Count; i++)
             ok = Dimension(own.GetValueOrDefault(dims[i])) && balanceFields.GetValueOrDefault(balance.Dims[i]) is { } bf
                  && own[dims[i]].Config.RefTarget!.Key == bf.Config.RefTarget?.Key;

@@ -46,7 +46,7 @@ public sealed class AllocationGuardStage(
                     var delta = (Number(after, setup.BalanceQty) ?? 0) - (Number(before, setup.BalanceQty) ?? 0);
                     if (delta >= 0) continue;
                     var source = after ?? before!;
-                    var dims = setup.BalanceDims.Select(f => EffectApplier.ReferenceId(source.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
+                    var dims = setup.BalanceDims.Take(setup.AllocDims.Count).Select(f => EffectApplier.ReferenceId(source.GetValueOrDefault(f.Key))?.ToString(CultureInfo.InvariantCulture)).ToList();
                     if (dims[0] is not null) groups.TryAdd(string.Join("\u001f", dims), dims);
                 }
                 if (groups.Count == 0) continue;

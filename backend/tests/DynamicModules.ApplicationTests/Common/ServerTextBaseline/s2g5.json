@@ -1,0 +1,26 @@
+{
+  "SubLineDepthExceeded": {
+    "zh-TW": "明細最多兩層（表頭 → 明細 → 子表），子表不能再有明細",
+    "en-US": "Lines can be nested at most two levels (header → line → sub-line); a sub-line cannot have its own lines",
+    "th": "รายการย่อยซ้อนได้ไม่เกินสองชั้น (ส่วนหัว → รายการ → รายการย่อย) รายการย่อยจะมีรายการของตัวเองไม่ได้",
+    "vi": "Chi tiết chỉ lồng tối đa hai cấp (đầu phiếu → chi tiết → chi tiết con), chi tiết con không thể có chi tiết riêng"
+  },
+  "MatchExists": {
+    "zh-TW": "已有相同的{0}「{1}」",
+    "en-US": "A {0} \"{1}\" already exists",
+    "th": "มี{0} \"{1}\" อยู่แล้ว",
+    "vi": "Đã có {0} \"{1}\""
+  },
+  "LedgerSuggestKey": {
+    "zh-TW": "建議排序要有 1 到 5 個鍵，每個鍵的 via 是餘額的維度、field 是維度指向模組的欄位",
+    "en-US": "Suggestion order needs 1 to 5 keys; each key's via must be a balance dimension and its field must belong to the module that dimension points to",
+    "th": "ลำดับการแนะนำต้องมี 1 ถึง 5 คีย์ แต่ละคีย์ via ต้องเป็นมิติของยอดคงเหลือ และ field ต้องเป็นฟิลด์ของโมดูลที่มิตินั้นชี้ไป",
+    "vi": "Thứ tự gợi ý cần từ 1 đến 5 khóa; via của mỗi khóa phải là một chiều của số dư và field phải thuộc mô-đun mà chiều đó trỏ tới"
+  },
+  "LedgerNoSuggest": {
+    "zh-TW": "這本流水帳沒有宣告依序建議",
+    "en-US": "This ledger does not declare a suggestion order",
+    "th": "บัญชีแยกประเภทนี้ไม่ได้กำหนดลำดับการแนะนำ",
+    "vi": "Sổ này không khai báo thứ tự gợi ý"
+  }
+}

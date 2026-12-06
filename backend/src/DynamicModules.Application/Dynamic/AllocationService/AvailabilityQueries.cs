@@ -175,7 +175,7 @@ public class GetAvailabilityHandler(AvailabilityAccess access, AvailabilityCalcu
             ? new AvailabilityTotals(rows.Sum(r => r.OnHand), rows.Sum(r => r.Excluded), rows.Sum(r => r.Allocated), rows.Sum(r => r.OnHand) - rows.Sum(r => r.Allocated),
                 rowUnits.Select(u => u.Name).FirstOrDefault(), MixedUnits: false)
             : new AvailabilityTotals(null, null, null, null, null, MixedUnits: true);
-        return ServiceResult.Success(new AvailabilityResponse(setup.Allocation.Key, setup.Allocation.NameI18n, setup.BalanceDims.Select(f => f.LabelI18n).ToList(), result)
+        return ServiceResult.Success(new AvailabilityResponse(setup.Allocation.Key, setup.Allocation.NameI18n, setup.BalanceDims.Take(setup.AllocDims.Count).Select(f => f.LabelI18n).ToList(), result)
             { Filters = filters, Totals = totals });
     }
 

@@ -15,7 +15,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 public sealed class SuggestCoreTests : IDisposable
 {
     private const string Apps = Base + "/apps";
-    private const string Thing = "tsg-thing", Place = "tsg-place", Batch = "tsg-batch", Stock = "tsg-stock";
+    private const string Thing = "tsg-thing", Place = "tsg-place", Batch = "tsg-batch", Stock = "tsg-stock", Hold = "tsg-hold";
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
 
@@ -51,13 +51,25 @@ public sealed class SuggestCoreTests : IDisposable
                 { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3, "required": true, "isFilterable": true } },
                 { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} },
                 { "code": "reverses", "type": "reference", "label": { "zh-TW": "沖銷" },
-                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "g-stock" } } } ] } ] }
+                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "g-stock" } } } ] } ] },
+            { "code": "g-hold", "key": "{{Hold}}", "name": { "zh-TW": "保留" }, "kind": "standalone", "titleField": "note",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "thing", "type": "reference", "label": { "zh-TW": "物件" },
+                  "config": { "refTarget": { "kind": "module", "key": "g-thing" }, "isFilterable": true } },
+                { "code": "place", "type": "reference", "label": { "zh-TW": "地點" },
+                  "config": { "refTarget": { "kind": "module", "key": "g-place" }, "isFilterable": true } },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3, "required": true, "isFilterable": true } },
+                { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} },
+                { "code": "reverses", "type": "reference", "label": { "zh-TW": "沖銷" },
+                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "g-hold" } } } ] } ] }
           ],
           "ledgers": [
             { "module": "g-stock", "reversalField": "g-stock.reverses", "negate": ["g-stock.qty"], "swap": [],
               "balance": { "qty": "g-stock.qty", "dims": ["g-stock.thing", "g-stock.place", "g-stock.batch"],
                 "suggest": { "order": [ { "via": "g-stock.batch", "field": "g-batch.until" }, { "via": "g-stock.batch", "field": "g-batch.first" } ] },
-                "exclude": [ { "code": "past", "name": { "zh-TW": "已到期" }, "active": true, "via": "g-stock.batch", "field": "g-batch.until", "before": "today" } ] } } ]
+                "exclude": [ { "code": "past", "name": { "zh-TW": "已到期" }, "active": true, "via": "g-stock.batch", "field": "g-batch.until", "before": "today" } ] } },
+            { "module": "g-hold", "reversalField": "g-hold.reverses", "negate": ["g-hold.qty"], "swap": [],
+              "allocation": { "of": "g-stock", "qty": "g-hold.qty", "dims": ["g-hold.thing", "g-hold.place"], "guard": { "severity": "warn" } } } ]
         }
         """;
 
@@ -162,5 +174,25 @@ public sealed class SuggestCoreTests : IDisposable
         rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var text = await Body(rejected);
         text.Should().Contain("suggest").And.Contain("before");
+    }
+
+    [Fact]
+    public async Task Allocation_FewerDimsThanBalance_AvailabilitySumsBatches_PastExcluded()   // 佔用不綁最後一個維度（s2g5 D-98）
+    {
+        var (thing, place) = await SetupAsync();
+        var past = await BatchAsync("B-past", -1, -40);
+        var ok = await BatchAsync("B-ok", 20, -20);
+        await StockAsync(thing, place, past, 30);
+        await StockAsync(thing, place, ok, 12);
+        await StockAsync(thing, place, null, 3);
+        await CreateAsync(Hold, ("物件", thing), ("地點", place), ("數量", 5m), ("說明", "保留"));
+        var available = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Hold}/available?dims={thing},{place}"));
+        available.GetProperty("available").GetDecimal().Should().Be(10m);   // 12＋3－5，已到期的 30 不計
+        var report = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Hold}/availability"));
+        report.GetProperty("dimLabels").GetArrayLength().Should().Be(2);
+        var row = report.GetProperty("rows").EnumerateArray().Single();
+        row.GetProperty("onHand").GetDecimal().Should().Be(15m);
+        row.GetProperty("excluded").GetDecimal().Should().Be(30m);
+        row.GetProperty("allocated").GetDecimal().Should().Be(5m);
     }
 }
