@@ -227,7 +227,7 @@ public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculat
 }
 
 /// <summary>
-/// 提示描述（D-47）：啟用中的自動動作裡、以這個明細模組為 each 的 claim 或 release 效果（release 是 S1：例如出貨明細），它的佔用帳就是提示對象。
+/// 提示描述（D-47）：啟用中的自動動作裡、以這個明細模組為 each 的 claim 或 release 效果（release 是 S1：例如只有釋放效果的明細），它的佔用帳就是提示對象。
 /// 維度從 claim 的對應取來源（line／header 的欄位）；沒有對應的維度改找列上、再找表頭指向同一個模組的參照欄位；第一個維度找不到就不提示。
 /// </summary>
 public class GetAvailabilityHintsHandler(IModuleRepository modules, IEventRepository events, AvailabilityCalculator calculator)
