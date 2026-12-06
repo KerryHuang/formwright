@@ -12,10 +12,11 @@ namespace DynamicModules.Application.Dynamic.RecordService;
 
 /// <summary>
 /// 存檔時自動分配（s2g5 §10.4）：餘額帳宣告了 <see cref="LedgerFill"/> 的子表，在明細列這次沒送任何子表列、資料庫也沒有列時，
-/// 以操作者身分呼叫依序建議（沿用它的授權，看不到就不填），把建議轉成子表列；之後照一般子表列驗證、彙總。
+/// 以操作者身分呼叫依序建議（沿用它的授權，看不到就不填；事件的系統身分不帶進建議查詢），把建議轉成子表列；之後照一般子表列驗證、彙總。
 /// 建議只填得到的部分，不夠或不填的交給過帳時的分配檢查。
 /// </summary>
-public class SubLineAutoFill(ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, ISender sender)
+public class SubLineAutoFill(ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, ISender sender,
+    Common.Security.ISystemIdentity system)
 {
     private List<(string BalanceKey, LedgerFill Fill)>? _fills;
 
@@ -69,7 +70,10 @@ public class SubLineAutoFill(ILedgerRepository ledgers, IModuleRepository module
                 && long.TryParse(k, CultureInfo.InvariantCulture, out var dimId) ? dimId : (long?)null).ToList();
             if (dims.Any(d => d is null)) continue;
 
-            var result = await sender.Send(new GetSuggestionRequest(balanceKey, dims, need), ct);
+            // 事件效果在系統身分下寫入時，建議查詢仍以原操作者授權（D-128，最終審查 F權2）：看不到就不填
+            Common.ServiceResult result;
+            using (system.Suspend())
+                result = await sender.Send(new GetSuggestionRequest(balanceKey, dims, need), ct);
             if (!result.IsSuccess || result.Data is not SuggestionResponse suggestion) continue;
             var rows = suggestion.Rows.Where(r => r.Qty > 0).Select(r =>
             {

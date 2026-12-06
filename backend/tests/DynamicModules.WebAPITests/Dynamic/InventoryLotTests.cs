@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 using static DynamicModules.WebAPITests.Dynamic.InventoryRig;
 
@@ -1028,6 +1029,53 @@ public sealed class InventoryLotTests : IDisposable
         });
         created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         (await SubOfAsync(w, await JsonOf(created), "shipment")).Should().BeEmpty("建議 fail closed，不自動填");
+    }
+
+    /// <summary>
+    /// 最終審查 F權2（D-128）：事件效果在系統身分下寫入時，自動分配的建議查詢仍以原操作者解析讀權、範圍與遮罩。
+    /// 倉管看不到批號效期（建議的排序欄位）：在系統身分底下以倉管為目前使用者呼叫自動分配，不能填出分配列。
+    /// 管理員同樣的呼叫會填（對照組，證明輸入本身會觸發自動分配）。
+    /// </summary>
+    [Fact]
+    public async Task FP2_SystemIdentity_AutoFillResolvesSuggestionAsOperator()
+    {
+        var w = await WorldAsync(members: true);
+        await PostedReceiptAsync(w, 10, ("L1", 30, 10));
+        var shipment = await ShipmentAsync(w, 4);
+        var full = await w.Rig.GetAsync(Id(shipment));
+        var lineId = Id(full.GetProperty("details").GetProperty(w.Rig.Key("shipment-line"))[0]);
+
+        var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
+        var keeperGroup = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "庫存倉管").GetProperty("id").GetInt64();
+        var lotModule = await JsonOf(await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}"));
+        var expiryId = lotModule.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(x => x.GetProperty("label").GetProperty("zh-TW").GetString() == "效期").GetProperty("id").GetInt64();
+        var perms = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions")).Content.ReadAsStringAsync())!;
+        perms["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = expiryId, ["groupId"] = keeperGroup, ["access"] = "hidden" });
+        (await _admin.PutAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions",
+            new StringContent(perms.ToJsonString(), System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        async Task<bool> FillsAsync(string user, bool asSystem)
+        {
+            using var scope = _app.Services.CreateScope();
+            var sp = scope.ServiceProvider;
+            var mods = sp.GetRequiredService<DynamicModules.Domain.Repositories.Dynamic.IModuleRepository>();
+            var recs = sp.GetRequiredService<DynamicModules.Domain.Repositories.Dynamic.IRecordRepository>();
+            var line = (await mods.GetByKeyAsync(w.Rig.Key("shipment-line"), includeChildren: true, default))!;
+            var sub = (await mods.GetByKeyAsync(w.Rig.Key("shipment-lot"), includeChildren: true, default))!;
+            var lineValues = DynamicModules.Application.Dynamic.RecordService.RecordValueProcessor.Parse((await recs.GetAsync(lineId, default))!.ValuesJson);
+            var headerValues = DynamicModules.Application.Dynamic.RecordService.RecordValueProcessor.Parse((await recs.GetAsync(Id(shipment), default))!.ValuesJson);
+            using var acting = DynamicModules.Application.Common.Acting.ActingScope.Begin(user);
+            using var system = asSystem ? sp.GetRequiredService<DynamicModules.Application.Common.Security.ISystemIdentity>().Enter(null) : null;
+            var rows = await sp.GetRequiredService<DynamicModules.Application.Dynamic.RecordService.SubLineAutoFill>().AddAsync(
+                line, [sub], null, lineValues, null,
+                () => Task.FromResult<IReadOnlyDictionary<string, JsonElement?>>(headerValues), default);
+            return rows?.GetValueOrDefault(sub.Key) is { Count: > 0 };
+        }
+
+        (await FillsAsync("admin", asSystem: false)).Should().BeTrue("對照組：管理員會填");
+        (await FillsAsync(Keeper, asSystem: false)).Should().BeFalse("倉管看不到排序欄位");
+        (await FillsAsync(Keeper, asSystem: true)).Should().BeFalse("事件的系統身分不能替倉管取得建議");
     }
 
     // ---- fix2 N11：設計器保存不能清掉 onEnter、subLines ----

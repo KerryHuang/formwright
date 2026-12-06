@@ -9,6 +9,12 @@ public interface ISystemIdentity
     bool Active { get; }
     string? OwnerUserId { get; }
     IDisposable Enter(string? ownerUserId);
+
+    /// <summary>
+    /// 暫時離開系統身分，期間的授權回到目前使用者（原操作者）；Dispose 還原。用在系統寫入途中要替操作者查資料的地方
+    /// （s2g5 D-128：自動分配的建議查詢以原操作者解析讀權、範圍與遮罩，最終審查 F權2）。
+    /// </summary>
+    IDisposable Suspend();
 }
 
 public sealed class SystemIdentity : ISystemIdentity
@@ -22,6 +28,26 @@ public sealed class SystemIdentity : ISystemIdentity
     {
         _owners.Push(ownerUserId);
         return new Scope(_owners);
+    }
+
+    public IDisposable Suspend()
+    {
+        var saved = _owners.ToArray();   // 由頂到底
+        _owners.Clear();
+        return new Restore(_owners, saved);
+    }
+
+    private sealed class Restore(Stack<string?> owners, string?[] saved) : IDisposable
+    {
+        private bool _done;
+
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            owners.Clear();
+            for (var i = saved.Length - 1; i >= 0; i--) owners.Push(saved[i]);
+        }
     }
 
     private sealed class Scope(Stack<string?> owners) : IDisposable
