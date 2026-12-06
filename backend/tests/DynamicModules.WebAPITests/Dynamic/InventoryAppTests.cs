@@ -352,7 +352,7 @@ public class InventoryAppTests : IDisposable
         var exported = await JsonOf(res);
         exported.GetProperty("formatVersion").GetInt32().Should().Be(22, "格式 22：s2g5 明細子表、suggest、match／as");
         exported.GetProperty("events").GetArrayLength().Should().Be(20, "s2g2 加銷退、採退的過帳與取消沖銷；s2g3 加調撥、雜項、領退料");
-        exported.GetProperty("checks").GetArrayLength().Should().Be(5, "s2g2 加兩條退回量不超過原單；s2g5 加批號不重複、過期批號不能出貨");
+        exported.GetProperty("checks").GetArrayLength().Should().Be(18, "s2g2 加兩條退回量不超過原單；s2g5 加批號不重複、六種單據各兩條分配檢查、過期批號不能出貨與領料");
         // s2g2：兩條包內退回轉換的 header.same、退回明細可手選追溯（linePick）都能匯出並重新匯入
         exported.GetProperty("conversions").EnumerateArray().Select(c => (c.GetProperty("code").GetString(), string.Join(",", c.GetProperty("header").GetProperty("same").EnumerateArray().Select(x => x.GetString()))))
             .Should().BeEquivalentTo([("inv-shipment-to-sreturn", "sreturn.customer"), ("inv-receipt-to-preturn", "preturn.supplier")]);

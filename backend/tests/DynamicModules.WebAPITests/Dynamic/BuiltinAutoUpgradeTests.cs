@@ -149,7 +149,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         RemoveWhere(p["modules"]!.AsArray(), n => added.Contains((string?)n!["code"]));
         foreach (var m in p["modules"]!.AsArray())
             foreach (var b in m!["blocks"]!.AsArray())
-                RemoveWhere(b!["fields"]!.AsArray(), f => (string?)f!["code"] is "lotQty" || (string?)m["code"] == "move" && (string?)f!["code"] == "lot");
+                RemoveWhere(b!["fields"]!.AsArray(), f => (string?)f!["code"] is "lotQty" or "lotControlled" || (string?)m["code"] == "move" && (string?)f!["code"] == "lot");
         foreach (var c in p["contributions"]?.AsArray() ?? [])
             RemoveWhere(c!["fields"]!.AsArray(), f => (string?)f!["code"] is "lotControlled" or "expiryControlled" or "expiryWarnDays" or "shelfLifeDays");
         foreach (var e in p["events"]!.AsArray())
@@ -158,7 +158,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             RemoveWhere(effects, fx => (string?)fx!["code"] is "lot" || ((string?)fx!["code"])?.EndsWith("-lot") == true);
             foreach (var fx in effects) fx!.AsObject().Remove("eachWhere");
         }
-        RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] is "inv-lot-unique" or "inv-lot-expired-ship");
+        RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] is "inv-lot-unique" or "inv-lot-expired-ship" or "inv-lot-expired-issue" || c!["onEnter"] is not null);
         foreach (var c in p["checks"]!.AsArray().Where(c => (string?)c!["code"] == "inv-no-negative-stock"))
             RemoveWhere(c!["groupBy"]!.AsArray(), g => (string?)g == "move.lot");
     }

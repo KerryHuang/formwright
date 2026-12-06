@@ -288,29 +288,129 @@ public sealed class InventoryLotTests : IDisposable
         (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(0m);
     }
 
-    [Fact]
-    public async Task TG44_Step1_ExpiredLotAllocatedToShipment_Blocked400_LotExpiryFilledBySystem()
+    /// <summary>出貨單草稿（指定出貨日）：一列，底下一筆批號分配。</summary>
+    private static async Task<JsonElement> DatedShipmentAsync(World w, string shipDate, decimal qty, long lot, decimal lotQty)
     {
-        var w = await WorldAsync();
-        await PostedReceiptAsync(w, 5, ("L-OLD", -2, 5));
-        var lot = (await LotsAsync(w))["L-OLD"];
         var (h, l, s) = (await w.Rig.F("shipment"), await w.Rig.F("shipment-line"), await w.Rig.F("shipment-lot"));
-        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key("shipment")}/records", new
+        var res = await w.Rig.Admin.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key("shipment")}/records", new
         {
-            values = new Dictionary<string, object> { [h["客戶"]] = w.Customer, [h["出庫倉"]] = w.Warehouse },
+            values = new Dictionary<string, object> { [h["客戶"]] = w.Customer, [h["出庫倉"]] = w.Warehouse, [h["出貨日期"]] = shipDate },
             details = new Dictionary<string, object[]>
             {
                 [w.Rig.Key("shipment-line")] = [new
                 {
-                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = 5 },
+                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = qty },
                     details = new Dictionary<string, object[]>
                     {
-                        [w.Rig.Key("shipment-lot")] = [new { values = new Dictionary<string, object> { [s["批號（空白＝期初未分批）"]] = lot, [s["數量（庫存單位）"]] = 5 } }]
+                        [w.Rig.Key("shipment-lot")] = [new { values = new Dictionary<string, object> { [s["批號（空白＝期初未分批）"]] = lot, [s["數量（庫存單位）"]] = lotQty } }]
                     }
                 }]
             }
         });
-        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, "過期批號檢查是 block（在分配列存檔時就擋，見主控裁決待確認）");
-        (await res.Content.ReadAsStringAsync()).Should().Contain("已過期");
+        res.StatusCode.Should().Be(HttpStatusCode.Created, "草稿照存：" + await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    /// <summary>T-G44 步驟 1（D-103 改寫）：過帳時、以單據日期比較；草稿照存，效期由系統帶入；單據日期早於效期就放行。</summary>
+    [Fact]
+    public async Task TG44_Step1_ExpiredLotBlockedAtPost_ComparedWithShipDate()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 10, ("L-OLD", -2, 10));
+        var lot = (await LotsAsync(w))["L-OLD"];
+
+        var today = await DatedShipmentAsync(w, Day(0), 5, lot, 5);
+        var s = await w.Rig.F("shipment-lot");
+        var line = today.GetProperty("details").GetProperty(w.Rig.Key("shipment-line"))[0];
+        line.GetProperty("details").GetProperty(w.Rig.Key("shipment-lot"))[0].GetProperty("values").GetProperty(s["效期"]).GetString()
+            .Should().StartWith(Day(-2), "效期由系統依批號帶入");
+        var blocked = await w.Rig.TransitionAsync(_admin, today, "shipment", "已出貨");
+        var body = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("已過期").And.Contain(Day(-2));
+
+        // 出貨日早於效期（補登前幾天的出貨）：以單據日期比較，不算過期
+        var backdated = await DatedShipmentAsync(w, Day(-5), 5, lot, 5);
+        await w.Rig.TransitionOk(_admin, backdated, "shipment", "已出貨");
+    }
+
+    /// <summary>T-G44 步驟 2：檢查改成提示（warn）後過帳回 409，帶確認重送才過帳（C-07）。</summary>
+    [Fact]
+    public async Task TG44_Step2_ExpiredCheckSetToWarn_409ThenAcknowledged()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 10, ("L-OLD", -2, 10));
+        var lot = (await LotsAsync(w))["L-OLD"];
+        var check = await JsonOf(await _admin.GetAsync($"{Base}/checks/inv-lot-expired-ship"));
+        var def = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(check.GetProperty("definition").GetRawText())!;
+        def["severity"] = JsonSerializer.SerializeToElement("warn");
+        var saved = await _admin.PutAsJsonAsync($"{Base}/checks/inv-lot-expired-ship", new
+        {
+            key = "inv-lot-expired-ship", name = check.GetProperty("name"), moduleKey = check.GetProperty("moduleKey").GetString(), active = true, definition = def
+        });
+        saved.StatusCode.Should().Be(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
+
+        var shipment = await DatedShipmentAsync(w, Day(0), 5, lot, 5);
+        var warned = await w.Rig.TransitionAsync(_admin, shipment, "shipment", "已出貨");
+        var body = await warned.Content.ReadAsStringAsync();
+        warned.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("CheckWarning").And.Contain("inv-lot-expired-ship").And.Contain("已過期");
+
+        var f = await w.Rig.F("shipment");
+        var req = new HttpRequestMessage(HttpMethod.Put, $"{Base}/records/{Id(shipment)}")
+        {
+            Content = JsonContent.Create(new
+            {
+                values = new Dictionary<string, object> { [f["狀態"]] = await w.Rig.Opt("shipment", "狀態", "已出貨") },
+                rowVersion = shipment.GetProperty("rowVersion").GetString()
+            })
+        };
+        req.Headers.Add("X-Acknowledge", "inv-lot-expired-ship");
+        var acknowledged = await _admin.SendAsync(req);
+        acknowledged.StatusCode.Should().Be(HttpStatusCode.OK, await acknowledged.Content.ReadAsStringAsync());
+        (await LotMovesAsync(w)).Should().Contain((lot, -5m));
+    }
+
+    /// <summary>T-G41 步驟 2：分配合計 1400 與數量 1440 不符，過帳 400 並指出項次與差額；草稿照存。</summary>
+    [Fact]
+    public async Task TG41_Step2_AllocationNotEqualQty_PostRejected400()
+    {
+        var w = await WorldAsync();
+        var res = await ReceiptAsync(w, 1440, ("L2612A", 90, 720), ("L2612B", 120, 680));
+        res.StatusCode.Should().Be(HttpStatusCode.Created, "草稿可以存未分配完的單");
+        var posted = await w.Rig.TransitionAsync(_admin, await JsonOf(res), "receipt", "已過帳");
+        var body = await posted.Content.ReadAsStringAsync();
+        posted.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("#1 批號分配 1400，與數量 1440 不符");
+        (await LotsAsync(w)).Should().BeEmpty("整筆回滾，沒有建批號");
+    }
+
+    /// <summary>T-G51 步驟 3：非批號控管品項有分配列，過帳 400。</summary>
+    [Fact]
+    public async Task TG51_Step3_NonLotItemWithAllocation_PostRejected400()
+    {
+        var w = await WorldAsync(lotControlled: false);
+        var res = await ReceiptAsync(w, 5, ("X1", 30, 5));
+        res.StatusCode.Should().Be(HttpStatusCode.Created);
+        var posted = await w.Rig.TransitionAsync(_admin, await JsonOf(res), "receipt", "已過帳");
+        var body = await posted.Content.ReadAsStringAsync();
+        posted.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("#1 品項不是批號控管，不能有批號分配");
+    }
+
+    /// <summary>領料分配到過期批號：過帳擋下；退料不擋（表頭條件只在類型為領料時評估）。</summary>
+    [Fact]
+    public async Task ExpiredLot_IssueBlocked_IssueReturnAllowed()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 10, ("L-OLD", -2, 10));
+        var lot = (await LotsAsync(w))["L-OLD"];
+        var issue = await DocAsync(w, "issue", new() { ["類型"] = await w.Rig.Opt("issue", "類型", "領料"), ["倉庫"] = w.Warehouse }, 4, (lot, 4));
+        var blocked = await w.Rig.TransitionAsync(_admin, issue, "issue", "已過帳");
+        var body = await blocked.Content.ReadAsStringAsync();
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("不能領料");
+        var back = await DocAsync(w, "issue", new() { ["類型"] = await w.Rig.Opt("issue", "類型", "退料"), ["倉庫"] = w.Warehouse }, 2, (lot, 2));
+        await w.Rig.TransitionOk(_admin, back, "issue", "已過帳");
     }
 }

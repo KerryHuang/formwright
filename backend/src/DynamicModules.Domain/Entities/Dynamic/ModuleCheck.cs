@@ -44,6 +44,10 @@ public record CheckOnEnter(long StatusFieldId, List<long> States)
 {
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? AsOfFieldId { get; init; }
+
+    /// <summary>表頭條件（可省略）：列表篩選格式、欄位是最上層表頭的欄位；不成立時這次進入不評估。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? When { get; init; }
 }
 
 /// <summary>Op：gte、gt、lte、lt、eq。</summary>

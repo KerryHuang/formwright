@@ -410,6 +410,9 @@ public record AppCheck(
 public record AppCheckOnEnter(string Status, List<string> States)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AsOf { get; init; }
+
+    /// <summary>表頭條件（列表篩選格式，欄位寫表頭的限定欄位名）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public JsonElement? When { get; init; }
 }
 
 public record AppCheckAssert(string Op, AppCheckLimit Limit);

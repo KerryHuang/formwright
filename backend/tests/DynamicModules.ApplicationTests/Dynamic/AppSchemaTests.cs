@@ -141,7 +141,7 @@ public class AppSchemaTests
         }
         // 檢查與貢獻欄位上引用子表的地方
         if (package["checks"] is JsonArray checks)
-            foreach (var c in checks.Where(c => c!["module"]?.GetValue<string>() is { } cm && subLines.Contains(cm)).ToList()) checks.Remove(c);
+            foreach (var c in checks.Where(c => c!["module"]?.GetValue<string>() is { } cm && subLines.Contains(cm) || c!["onEnter"] is not null).ToList()) checks.Remove(c);
     }
 
     /// <summary>

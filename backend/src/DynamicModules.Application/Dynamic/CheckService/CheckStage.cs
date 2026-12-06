@@ -5,7 +5,9 @@ using DynamicModules.Application.Dynamic.OpsService.RulePause;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Conditions;
 using DynamicModules.Domain.Modules;
+using DynamicModules.Domain.Rules;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -19,7 +21,7 @@ namespace DynamicModules.Application.Dynamic.CheckService;
 public class CheckStage(
     IWriteJournal journal, IModuleRepository modules, IRecordRepository records, ICheckRepository checks, IUnitOfWork uow, CheckEvaluator evaluator, RuleFailureNote notes,
     IPolicyReader policies, RequestLocale requestLocale, AppService.Integrations.TemplatePartnerScan templatePartners,
-    WriteAcknowledgement acknowledgement)
+    WriteAcknowledgement acknowledgement, Domain.FieldTypes.FieldTypeRegistry registry, Common.Time.IBusinessTime time)
     : IWriteStage
 {
     public const string TooBig = "數值太大，無法精確加總（此欄位被存檔檢查引用）";
@@ -84,6 +86,16 @@ public class CheckStage(
                 var headerValues = RecordValueProcessor.Parse(entry.AfterValues);
                 foreach (var check in entering)
                 {
+                    if (check.Definition.OnEnter!.When is { ValueKind: System.Text.Json.JsonValueKind.Object } when)
+                    {
+                        var parsed = ConditionParser.Parse(when, header, registry, ConditionUsage.Rule, await modules.ListUserIdsAsync(ct));
+                        if (parsed.Error is not null)
+                        {
+                            notes.Add(RuleFailureTag.Check, check.Id, RuleErrorCodes.CheckConditionInvalid, child.Key, check.Key, RuleIncidents.EditorOf(check));
+                            return ServiceResult.Conflict($"檢查「{check.Key}」的條件已不可用：{parsed.Error}", RuleErrorCodes.CheckConditionInvalid);
+                        }
+                        if (!ConditionEvaluator.Evaluate(parsed.Node, headerValues, registry, time.Today)) continue;
+                    }
                     DateOnly? asOf = check.Definition.OnEnter!.AsOfFieldId is { } d && headerValues.GetValueOrDefault($"f_{d}") is { ValueKind: System.Text.Json.JsonValueKind.String } text
                         && DateOnly.TryParse(text.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var day) ? day : null;
                     if (await EvaluateCheckAsync(child, check, entries, asOf) is { } failure) return failure;

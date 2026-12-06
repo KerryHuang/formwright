@@ -143,7 +143,7 @@ public static partial class AppEffectsCodec
 
         AppCheckOnEnter OnEnterOut(CheckOnEnter oe) => new(Field(oe.StatusFieldId),
             oe.States.Select(s => n.Option(oe.StatusFieldId, s) ?? Fail(MessageText.ExportReasonStateNotExported)).ToList())
-        { AsOf = oe.AsOfFieldId is { } asOf ? Field(asOf) : null };
+        { AsOf = oe.AsOfFieldId is { } asOf ? Field(asOf) : null, When = oe.When is { } when ? ExportCondition(when, n, errors) : null };
         string Fail(string key) { errors.Add(MessageRef.Of(key)); return ""; }
         // 訊息的欄位佔位（D-107）：欄位 Id → 檢查模組的欄位代號
         I18nText ExportMessage(I18nText message) => CheckService.CheckMessageFields.Map(message, token =>
@@ -364,7 +364,8 @@ public static partial class AppEffectsCodec
                 if (id is null) errors.Add($"onEnter 引用了積木包沒有的狀態 {header}.{code}");
                 return id ?? 0;
             }).ToList();
-            return new CheckOnEnter(Field(oe.Status), states) { AsOfFieldId = oe.AsOf is null ? null : Field(oe.AsOf) };
+            return new CheckOnEnter(Field(oe.Status), states)
+                { AsOfFieldId = oe.AsOf is null ? null : Field(oe.AsOf), When = oe.When is { } when ? ImportCondition(when, l, errors) : null };
         }
     }
 

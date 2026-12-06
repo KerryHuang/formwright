@@ -924,6 +924,25 @@
                   "aggregateField": "receipt-lot.qty"
                 }
               }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
+              }
             }
           ]
         }
@@ -1666,6 +1685,25 @@
                   "function": "sum",
                   "aggregateField": "shipment-lot.qty"
                 }
+              }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
               }
             }
           ]
@@ -3545,6 +3583,25 @@
                   "aggregateField": "adjust-lot.qty"
                 }
               }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
+              }
             }
           ]
         }
@@ -4147,6 +4204,25 @@
                   "function": "sum",
                   "aggregateField": "transfer-lot.qty"
                 }
+              }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
               }
             }
           ]
@@ -4876,6 +4952,25 @@
                   "aggregateField": "misc-lot.qty"
                 }
               }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
+              }
             }
           ]
         }
@@ -5505,6 +5600,25 @@
                   "function": "sum",
                   "aggregateField": "issue-lot.qty"
                 }
+              }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
               }
             }
           ]
@@ -10648,6 +10762,558 @@
       }
     },
     {
+      "code": "inv-receipt-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "receipt-line",
+      "groupBy": [
+        "receipt-line.receipt",
+        "receipt-line.seq"
+      ],
+      "function": "sum",
+      "field": "receipt-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "receipt-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "receipt-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "receipt.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-receipt-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "receipt-line",
+      "groupBy": [
+        "receipt-line.receipt",
+        "receipt-line.seq"
+      ],
+      "function": "sum",
+      "field": "receipt-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "receipt-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "receipt-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "receipt.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-shipment-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "shipment-line",
+      "groupBy": [
+        "shipment-line.shipment",
+        "shipment-line.seq"
+      ],
+      "function": "sum",
+      "field": "shipment-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "shipment-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "shipment-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "shipment.status",
+        "states": [
+          "shipped"
+        ]
+      }
+    },
+    {
+      "code": "inv-shipment-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "shipment-line",
+      "groupBy": [
+        "shipment-line.shipment",
+        "shipment-line.seq"
+      ],
+      "function": "sum",
+      "field": "shipment-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "shipment-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "shipment-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "shipment.status",
+        "states": [
+          "shipped"
+        ]
+      }
+    },
+    {
+      "code": "inv-transfer-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "transfer-line",
+      "groupBy": [
+        "transfer-line.transfer",
+        "transfer-line.seq"
+      ],
+      "function": "sum",
+      "field": "transfer-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "transfer-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "transfer-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "transfer.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-transfer-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "transfer-line",
+      "groupBy": [
+        "transfer-line.transfer",
+        "transfer-line.seq"
+      ],
+      "function": "sum",
+      "field": "transfer-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "transfer-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "transfer-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "transfer.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-misc-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "misc-line",
+      "groupBy": [
+        "misc-line.misc",
+        "misc-line.seq"
+      ],
+      "function": "sum",
+      "field": "misc-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "misc-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "misc-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "misc.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-misc-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "misc-line",
+      "groupBy": [
+        "misc-line.misc",
+        "misc-line.seq"
+      ],
+      "function": "sum",
+      "field": "misc-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "misc-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "misc-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "misc.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-issue-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "issue-line",
+      "groupBy": [
+        "issue-line.issue",
+        "issue-line.seq"
+      ],
+      "function": "sum",
+      "field": "issue-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "issue-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "issue-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "issue.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-issue-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "issue-line",
+      "groupBy": [
+        "issue-line.issue",
+        "issue-line.seq"
+      ],
+      "function": "sum",
+      "field": "issue-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "issue-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "issue-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "issue.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-adjust-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "adjust-line",
+      "groupBy": [
+        "adjust-line.adjust",
+        "adjust-line.seq"
+      ],
+      "function": "sum",
+      "field": "adjust-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "adjust-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "adjust-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "adjust.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-adjust-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "adjust-line",
+      "groupBy": [
+        "adjust-line.adjust",
+        "adjust-line.seq"
+      ],
+      "function": "sum",
+      "field": "adjust-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "adjust-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "adjust-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "adjust.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
       "code": "inv-lot-expired-ship",
       "name": {
         "zh-TW": "過期批號不能出貨",
@@ -10677,10 +11343,69 @@
         }
       },
       "message": {
-        "zh-TW": "分配到已過期的批號，不能出貨",
-        "en-US": "An expired lot is allocated; it cannot be shipped",
-        "th": "มีการจัดสรรล็อตที่หมดอายุแล้ว ไม่สามารถส่งได้",
-        "vi": "Đã phân bổ lô hết hạn, không thể xuất"
+        "zh-TW": "分配到已過期的批號（效期 {f:expiry}），不能出貨",
+        "en-US": "An expired lot (expiry {f:expiry}) is allocated; it cannot be shipped",
+        "th": "มีการจัดสรรล็อตที่หมดอายุแล้ว (วันหมดอายุ {f:expiry}) ไม่สามารถส่งได้",
+        "vi": "Đã phân bổ lô hết hạn (hạn {f:expiry}), không thể xuất"
+      },
+      "onEnter": {
+        "status": "shipment.status",
+        "states": [
+          "shipped"
+        ],
+        "asOf": "shipment.shipDate"
+      }
+    },
+    {
+      "code": "inv-lot-expired-issue",
+      "name": {
+        "zh-TW": "過期批號不能領料",
+        "en-US": "Expired lots cannot be issued",
+        "th": "ห้ามเบิกล็อตที่หมดอายุ",
+        "vi": "Không được xuất vật tư lô đã hết hạn"
+      },
+      "active": true,
+      "module": "issue-lot",
+      "groupBy": [
+        "issue-lot.line"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "issue-lot.expiry",
+            "op": "beforeToday"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "分配到已過期的批號（效期 {f:expiry}），不能領料",
+        "en-US": "An expired lot (expiry {f:expiry}) is allocated; it cannot be issued",
+        "th": "มีการจัดสรรล็อตที่หมดอายุแล้ว (วันหมดอายุ {f:expiry}) ไม่สามารถเบิกได้",
+        "vi": "Đã phân bổ lô hết hạn (hạn {f:expiry}), không thể xuất vật tư"
+      },
+      "onEnter": {
+        "status": "issue.status",
+        "states": [
+          "posted"
+        ],
+        "asOf": "issue.issueDate",
+        "when": {
+          "all": [
+            {
+              "field": "issue.type",
+              "op": "eq",
+              "value": "opt_issue"
+            }
+          ]
+        }
       }
     }
   ],

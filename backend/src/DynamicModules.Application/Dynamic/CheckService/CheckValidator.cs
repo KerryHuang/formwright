@@ -103,6 +103,12 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
         if (onEnter.AsOfFieldId is { } asOf && root.Blocks.SelectMany(b => b.Fields)
                 .FirstOrDefault(f => f.Id == asOf && f.Status == FieldStatus.Active) is not { Type: FieldType.Date })
             return "基準日期必須是最上層表頭的日期欄位";
+        if (onEnter.When is { ValueKind: not JsonValueKind.Null } when)
+        {
+            if (when.ValueKind != JsonValueKind.Object || ContainsFieldRef(when)) return "表頭條件格式錯誤";
+            var parsed = ConditionParser.Parse(when, root, registry, ConditionUsage.Rule, await modules.ListUserIdsAsync(ct));
+            if (parsed.Error is not null) return $"表頭條件不正確：{parsed.Error}";
+        }
         return null;
     }
 
