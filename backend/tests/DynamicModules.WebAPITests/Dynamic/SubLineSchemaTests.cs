@@ -174,8 +174,88 @@ public sealed class SubLineSchemaTests : IDisposable
     public async Task NonAdmin_AllVisible_SeesSubLineAndAllocation()
     {
         await SetupAsync();
+        await GrantStockAsync("all");
         var sub = SubOf(await LineDetailOf(_sales));
         sub.GetProperty("allocation").GetProperty("suggest").GetProperty("dims").GetArrayLength().Should().Be(2);
+    }
+
+    private async Task GrantStockAsync(string scope)
+    {
+        var granted = await _admin.PutAsJsonAsync($"{Base}/modules/{Stock}/permissions", new
+        {
+            groups = new[] { new { groupId = DashboardTestKit.GroupId(_app, "sales"),
+                privileges = new { read = true, add = false, edit = false, delete = false, printExport = false, pricing = false, approve = false }, scope } },
+            users = Array.Empty<object>(), fields = Array.Empty<object>(), options = Array.Empty<object>()
+        });
+        granted.StatusCode.Should().Be(HttpStatusCode.OK, await Body(granted));
+    }
+
+    /// <summary>審查 U1：讀得到表頭與分配欄位、但不能讀餘額帳時，不帶 suggest，也不露出帳代號。</summary>
+    [Fact]
+    public async Task U1_NonAdmin_NoBalanceRead_SuggestOmitted_NoLedgerKey()
+    {
+        await SetupAsync();
+        var res = await _sales.GetAsync($"{Base}/modules/{Doc}/schema");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+        (await res.Content.ReadAsStringAsync()).Should().NotContain(Stock);
+        SubOf(await LineDetailOf(_sales)).GetProperty("allocation").TryGetProperty("suggest", out _).Should().BeFalse();
+    }
+
+    /// <summary>審查 U1：餘額帳只能讀自己的資料（範圍不是全部），建議 API 一定 403，同樣不帶 suggest。</summary>
+    [Fact]
+    public async Task U1_NonAdmin_BalanceReadOwnScope_SuggestOmitted()
+    {
+        await SetupAsync();
+        await GrantStockAsync("own");
+        (await (await _sales.GetAsync($"{Base}/modules/{Doc}/schema")).Content.ReadAsStringAsync()).Should().NotContain(Stock);
+    }
+
+    /// <summary>審查 U1：簽核臨時讀取（沒有表頭一般讀取權）拿到的 schema 也不能露出它讀不到的餘額帳。</summary>
+    [Fact]
+    public async Task U1_ApprovalGrant_NoBalanceRead_SuggestOmitted_NoLedgerKey()
+    {
+        await SetupAsync(salesRead: false);
+        var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}/schema"));
+        var statusField = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "狀態");
+        long Opt(string label) => long.Parse(statusField.GetProperty("options").EnumerateArray()
+            .Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("value").GetString()![4..]);
+        long draft = Opt("草稿"), posted = Opt("已過帳");
+        var sales = DashboardTestKit.GroupId(_app, "sales");
+        var flow = await _admin.PostAsJsonAsync($"{Base}/approval-flows?module={Doc}", new
+        {
+            key = "tss-flow", name = new Dictionary<string, string> { ["zh-TW"] = "過帳簽核" }, toOptionId = posted, priority = 1, active = true,
+            definition = new
+            {
+                shape = "sequence", when = (object?)null,
+                stages = new[] { new { code = "lead", name = new Dictionary<string, string> { ["zh-TW"] = "業務", ["en-US"] = "Sales" },
+                    approvers = new { source = "group", groupIds = new[] { sales } }, mode = "any", editableFields = Array.Empty<long>(), dueHours = (int?)24, onEmpty = "fallback" } }
+            }
+        });
+        flow.StatusCode.Should().Be(HttpStatusCode.Created, await Body(flow));
+        var wf = await _admin.PutAsJsonAsync($"{Base}/modules/{Doc}/workflow", new
+        {
+            statusFieldId = statusField.GetProperty("id").GetInt64(), initialOptionId = draft,
+            states = new object[] { new { optionId = draft }, new { optionId = posted, readOnly = true } },
+            transitions = new[] { new { from = draft, to = posted, groupIds = Array.Empty<long>(), approval = new { required = true, noMatch = "block" } } }
+        });
+        wf.StatusCode.Should().Be(HttpStatusCode.OK, await Body(wf));
+        var d = await FieldsByLabel(_admin, Doc);
+        var created = await JsonOf(await _admin.PostAsJsonAsync($"{Base}/modules/{Doc}/records",
+            new { values = new Dictionary<string, object> { [d["單號"]] = "AP-1" } }));
+        var id = created.GetProperty("id").GetInt64();
+        var submitted = await _admin.PostAsJsonAsync($"{Base}/records/{id}/approval/submit", new { to = posted, recordRowVersion = created.GetProperty("rowVersion").GetString() });
+        submitted.StatusCode.Should().Be(HttpStatusCode.Created, await Body(submitted));
+
+        (await _sales.GetAsync($"{Base}/modules/{Doc}/schema")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var grant = await _sales.GetAsync($"{Base}/modules/{Doc}/schema?recordId={id}");
+        var text = await grant.Content.ReadAsStringAsync();
+        grant.StatusCode.Should().Be(HttpStatusCode.OK, text);
+        var lineSchema = (await JsonOf(grant)).GetProperty("details").EnumerateArray().Single(x => x.GetProperty("moduleKey").GetString() == Line);
+        // 簽核臨時讀取的明細沒有彙總來源遮罩，彙總一律隱藏（fail closed），所以分配描述整個省略；子表本身仍可見
+        var sub = SubOf(lineSchema);
+        if (sub.TryGetProperty("allocation", out var alloc)) alloc.TryGetProperty("suggest", out _).Should().BeFalse();
+        text.Should().NotContain(Stock);
     }
 
     [Fact]
@@ -200,6 +280,7 @@ public sealed class SubLineSchemaTests : IDisposable
     public async Task NonAdmin_HiddenSubTarget_SuggestOmitted()
     {
         await SetupAsync();
+        await GrantStockAsync("all");   // 餘額帳讀得到：省略 suggest 只因為欄位隱藏
         await HideForSalesAsync(Alloc, "批");
         var a = await FieldsByLabel(_admin, Alloc);
         var sub = SubOf(await LineDetailOf(_sales));
@@ -213,6 +294,7 @@ public sealed class SubLineSchemaTests : IDisposable
     public async Task NonAdmin_HiddenHeaderDim_SuggestOmitted()
     {
         await SetupAsync();
+        await GrantStockAsync("all");   // 餘額帳讀得到：省略 suggest 只因為欄位隱藏
         await HideForSalesAsync(Doc, "出貨地點");
         var d = await FieldsByLabel(_admin, Doc);
         var res = await _sales.GetAsync($"{Base}/modules/{Doc}/schema");

@@ -18,11 +18,11 @@ namespace DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSche
 
 /// <summary>
 /// 組執行期 schema，執行期（GetModuleSchemaHandler）與設計器預覽（GetPreviewSchemaHandler）共用；
-/// 權限由呼叫端傳入，這裡不做授權。
+/// 權限由呼叫端傳入，這裡不做授權；例外是子表分配的建議（指向另一個模組），只在呼叫端自己能用建議 API 時才帶。
 /// </summary>
 public class ModuleSchemaBuilder(
     IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers,
-    IConversionRepository conversions, IEventRepository events, ICheckRepository checks)
+    IConversionRepository conversions, IEventRepository events, ICheckRepository checks, IDynamicAccessGuard guard)
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
@@ -284,6 +284,17 @@ public class ModuleSchemaBuilder(
         return all.Count == 0 ? "" : ".al" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|", all))))[..8].ToLowerInvariant();
     }
 
+    /// <summary>
+    /// 呼叫端對目標餘額帳要有一般讀取權、範圍全部、維度與數量欄位都看得到，才帶建議（和建議 API 同一套條件）；
+    /// 不然連帳代號都不出現在 schema。根表頭或簽核臨時讀取的授權不能代替目標帳的授權（U1）。
+    /// </summary>
+    private async Task<bool> CanSuggestAsync(Module target, LedgerBalance balance, CancellationToken ct)
+    {
+        if ((await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions is not { OwnerUserIds: null } p) return false;
+        var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        return balance.Dims.Append(balance.QtyFieldId).All(id => fields.TryGetValue(id, out var f) && p.CanSee(f));
+    }
+
     private async Task<SchemaSubLineSuggest?> SubLineSuggestAsync(
         Module sub, Field subParentField, IReadOnlyList<SchemaField> lineFields, IReadOnlyList<SchemaField> subFields,
         IReadOnlyList<SchemaField> rootFields, CancellationToken ct)
@@ -293,8 +304,9 @@ public class ModuleSchemaBuilder(
             .Where(fx => fx.Kind == "create" && fx.Each == sub.Key && fx.TargetModuleKey is not null);
         foreach (var fx in effects)
         {
-            if (await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: false, ct) is not { } target
-                || (await ledgers.GetByModuleAsync(target.Id, ct))?.Definition.Balance is not { Suggest: not null, Dims.Count: > 0 } balance)
+            if (await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct) is not { } target
+                || (await ledgers.GetByModuleAsync(target.Id, ct))?.Definition.Balance is not { Suggest: not null, Dims.Count: > 0 } balance
+                || !await CanSuggestAsync(target, balance, ct))
                 continue;
             EventFrom? FromOf(long dim) => fx.Set?.FirstOrDefault(s => s.To == dim)?.From is { Row: false, As: null } f ? f : null;
             var dims = new List<SchemaSuggestDim>();
