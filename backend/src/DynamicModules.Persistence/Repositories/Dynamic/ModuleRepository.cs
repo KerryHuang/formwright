@@ -13,25 +13,20 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
 
     public Task<Module?> GetByKeyAsync(string key, bool includeChildren, CancellationToken ct)
     {
-        IQueryable<Module> query = db.Set<Module>();
-        if (includeChildren)
-            query = query.Include(m => m.Blocks).ThenInclude(b => b.Fields).ThenInclude(f => f.Options)
-                .Include(m => m.Rules.OrderBy(r => r.Sequence)).Include(m => m.Workflow);
+        var query = includeChildren ? WithChildren() : db.Set<Module>();
         return query.FirstOrDefaultAsync(m => m.Key == key, ct);
     }
 
     public Task<Module?> GetByIdAsync(long id, bool includeChildren, CancellationToken ct)
     {
-        IQueryable<Module> query = db.Set<Module>();
-        if (includeChildren)
-            query = query.Include(m => m.Blocks).ThenInclude(b => b.Fields).ThenInclude(f => f.Options)
-                .Include(m => m.Rules.OrderBy(r => r.Sequence)).Include(m => m.Workflow);
+        var query = includeChildren ? WithChildren() : db.Set<Module>();
         return query.FirstOrDefaultAsync(m => m.Id == id, ct);
     }
 
+    // 拆成多條查詢：區塊→欄位→選項與規則是兩條平行的集合，單條 JOIN 會得到「選項列數 × 規則數」的笛卡兒積，模組變大時急遽放大
     private IQueryable<Module> WithChildren() =>
         db.Set<Module>().Include(m => m.Blocks).ThenInclude(b => b.Fields).ThenInclude(f => f.Options)
-            .Include(m => m.Rules.OrderBy(r => r.Sequence)).Include(m => m.Workflow);
+            .Include(m => m.Rules.OrderBy(r => r.Sequence)).Include(m => m.Workflow).AsSplitQuery();
 
     public Task<Module?> GetByBlockIdAsync(long blockId, CancellationToken ct) =>
         WithChildren().FirstOrDefaultAsync(m => m.Blocks.Any(b => b.Id == blockId), ct);
