@@ -74,6 +74,7 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 - 公開 repo：推分支前先跑外洩掃描。
 - 本機完整 gate `bash scripts/unattended/gate.sh <worktree 絕對路徑>` 留作備援；跑的時候同一台機器不跑其他測試或 build。
+- 分片依 `scripts/ci/shard-weights.tsv` 的類別秒數分配。新增吃 Demo 快照（`DemoSnapshot`、`DemoGeneratedFixture`）的類別，要在表裡加一列並在第三欄填 `demo-a` 或 `demo-b`；沒加的話，它所在的那份會多產生一次快照（CI 上約 12 分鐘）。規則見 `scripts/ci/shard-tests.sh` 開頭。
 - 細節與失敗處理見 `formwright-ship` skill（`.claude/skills/formwright-ship/SKILL.md`）。
 - 三條 workflow（gate、Demo 每日部署、官網）的整體流程見 [CI 流程](../ci.md)。
 

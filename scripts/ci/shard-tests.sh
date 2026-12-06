@@ -5,7 +5,11 @@
 # 所以預期數只算符合的測試；命令列 filter 會蓋掉 csproj 的 Category!=Benchmark，要自己帶。
 # 切法從 dotnet test --list-tests 的實際清單算出（不寫死類別名），所以新增類別會自動歸某一份、不會漏測：
 #   以類別為單位，權重取 shard-weights.tsv 的實測秒數（沒記的類別按測試數估），由大到小貪婪分配給目前最輕的一份（結果固定）。
-#   Demo 類別各自獨立分配：DemoGeneratedFixture 在每份各建一次，換得 Demo 測試（同 collection、只能序列跑）能分散。
+#   分組：shard-weights.tsv 第三欄有組名的類別，同組合成一個單位分到同一份。用在吃 Demo 快照（DemoSnapshot）的類別：
+#   快照每個測試行程產生一次（CI 上約 750 秒），分散在幾份就產生幾次；分兩組（demo-a、demo-b）只產生兩次，產生量仍能分攤。
+#   快照成本各算一次在組裡的錨點類別（DemoGenerationTests、DemoGenerationShiftedTodayTests）上；
+#   測試裡才呼叫 DemoSnapshot.CreateHostAsync 的類別，報表秒數含「等快照」，權重填自身成本、不照報表覆蓋。
+#   新增吃快照的 Demo 類別要加進其中一組，否則它所在的那份會多產生一次快照（不影響正確性，只是變慢）。
 #   某份又明顯變慢時，從該份輸出的「最耗時的類別」更新 shard-weights.tsv 即可。
 #   例外：DisableParallelization 的 collection（DemoDataApiTests、DemoSeedOnStartupApiTests）等其他測試跑完才獨佔序列跑，
 #   報表的秒數不含 fixture、也不反映「不能和別的類別重疊」；權重填「該類別牆鐘秒數 × 約 3.6（runner 上一般類別的平行倍數）」，不照報表覆蓋（#163）。
@@ -27,20 +31,24 @@ dotnet test "$dir" --no-build --list-tests ${extra:+--filter "$extra"} 2>/dev/nu
 # class<TAB>測試數<TAB>shard，由 awk 一次算完
 # 權重 = shard-weights.tsv 記的實測秒數（量過的重類別），其餘類別以每筆 0.5 秒估算
 awk -v n="$total" -v proj="$proj" -v wf="$here/shard-weights.tsv" '
-  BEGIN { while ((getline l < wf) > 0) { split(l, a, "\t"); sec[a[1]] = a[2] } }
+  BEGIN { while ((getline l < wf) > 0) { split(l, a, "\t"); sec[a[1]] = a[2]; if (a[3] != "") grp[a[1]] = a[3] } }
   { name=$0; sub(/\(.*/,"",name); c=name; sub(/\.[^.]*$/,"",c); cnt[c]++; all++ }
   END {
+    # 分配單位：一般類別自成一個；第三欄同組名的類別合成一個（權重、筆數相加）
     k=0
     for (c in cnt) {
       key=c; sub(/^DynamicModules\./,"",key)
-      w[c] = (key in sec) ? sec[key] : cnt[c]*0.5
-      us[++k]=c
+      u = (key in grp) ? "@" grp[key] : c
+      unit[c]=u
+      if (!(u in w)) us[++k]=u
+      w[u] += (key in sec) ? sec[key] : cnt[c]*0.5
+      uc[u] += cnt[c]
     }
     # 權重大到小、同權重依名稱
     for (i=2;i<=k;i++){v=us[i]; j=i-1; while(j>0 && (w[us[j]]<w[v] || (w[us[j]]==w[v] && us[j]>v))){us[j+1]=us[j]; j--} us[j+1]=v}
     for (s=1;s<=n;s++) load[s]=0
-    for (i=1;i<=k;i++){ b=1; for(s=2;s<=n;s++) if(load[s]<load[b]) b=s; load[b]+=w[us[i]]; sh[us[i]]=b; ld[b]+=cnt[us[i]] }
-    for (c in cnt) printf "%s\t%d\t%d\n", c, cnt[c], sh[c]
+    for (i=1;i<=k;i++){ b=1; for(s=2;s<=n;s++) if(load[s]<load[b]) b=s; load[b]+=w[us[i]]; sh[us[i]]=b; ld[b]+=uc[us[i]] }
+    for (c in cnt) printf "%s\t%d\t%d\n", c, cnt[c], sh[unit[c]]
     for (s=1;s<=n;s++) printf "第 %d 份預估 %d 秒、%d 筆\n", s, load[s], ld[s] > "/dev/stderr"
   }' "$out/tests.txt" 2> "$out/load.txt" | sort > "$out/map.tsv"
 
