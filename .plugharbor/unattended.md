@@ -8,7 +8,7 @@
 - 其他本機專案：照 `~/.claude/shared/dispatch-registry.md` 的層級直接派工處理，不等、不問（使用者 2026-12-05 裁決；收件走 `toolkit:agent-dispatch`「跨專案收件」）。根目錄以外的 repo 一律不動，發現的問題只寫進回來報告。
 
 ## 閘門
-GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0），再 `git push -u origin <功能分支>`，然後 `bash scripts/unattended/ci-wait.sh <sha>` 用 run_in_background 跑、等通知。
+GitHub Actions（`.github/workflows/gate.yml`）：先跑外洩掃描（三項 0），再 `git push -u origin <功能分支>`，然後 `bash scripts/unattended/ci-wait.sh <sha>` 用 run_in_background 跑、等通知。腳本一律用主 repo 或最新 main 的版本（舊 worktree 的舊版不認 `--reuse`）。
 
 - 範圍依改動決定：只改文件不跑；只改前端只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`，#4）；動到後端、`shared/`、Dockerfile 或 workflow 全跑（使用者 2026-11-13 裁決）。
 - 最後一行 `success` 才算通過；失敗的 job 會列 `FAILED`，用 `gh run view <id> --log-failed` 看原因。

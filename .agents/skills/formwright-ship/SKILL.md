@@ -20,6 +20,7 @@ bash scripts/unattended/ci-wait.sh <sha>
 - 範圍依改動自動決定：只改文件不跑；只改 `frontend/` 只跑前端 test／typecheck／build 與 Playwright 主線（`e2e/`）；動到 `backend/`、`shared/`、Dockerfile 或 workflow 就全跑。
 - 失敗先看 log（`gh run view <id> --log-failed`）：真的壞就修、推上去重跑；逾時型、單獨重跑會過的照 `docs/ai/testing.md`「異常判讀」處理，重跑用 `gh run rerun <id> --failed`。
 - rebase 後先跑 `bash scripts/unattended/ci-wait.sh --reuse <已綠 sha> <新 sha>`：程式碼範圍（`backend frontend shared e2e scripts .github Dockerfile`）和已綠的 commit 相同就印「沿用」直接通過，不同就照常等新 CI。離線測試：`bash scripts/unattended/ci-wait.test.sh`。
+- `ci-wait.sh` 一律用主 repo 或最新 main 的版本跑：舊 worktree 裡的舊版不認 `--reuse`（現在的版本遇到不認得的旗標或不是 commit 的 sha 會 exit 2、sha 沒推上遠端會立刻 exit 1，不再卡住輪詢）。
 - 本機的 `bash scripts/unattended/gate.sh <worktree>` 只在 GitHub 不能用時當備援。
 
 ## 1.5 本機走查（有畫面的改動）
