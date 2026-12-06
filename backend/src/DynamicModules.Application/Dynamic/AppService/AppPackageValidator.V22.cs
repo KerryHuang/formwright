@@ -1,3 +1,4 @@
+using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
@@ -29,6 +30,52 @@ public static partial class AppPackageValidator
         foreach (var (c, at) in checks)
             if (c?.OnEnter is { } on && (string.IsNullOrEmpty(on.Status) || on.States is not { Count: > 0 } || on.States.Any(string.IsNullOrEmpty)))
                 errors.Add($"{at}.onEnter: 要有 status 與至少一個 states");
+        Format22Shapes(p, errors);
+    }
+
+    /// <summary>
+    /// 格式 22 新結構在轉換（codec）前的形狀檢查（s2g5 審查 R13）：null 項目、必填、互斥鍵一律拒絕，不讓 codec 拋例外或靜默丟掉輸入。
+    /// 引用的欄位存不存在交給既有的符號檢查與安裝時驗證。
+    /// </summary>
+    private static void Format22Shapes(AppPackageData p, List<string> errors)
+    {
+        for (var i = 0; i < p.Ledgers.Count; i++)
+        {
+            if (p.Ledgers[i]?.Balance is not { } b) continue;
+            var at = $"ledgers[{i}].balance";
+            if (b.Suggest is { } suggest
+                && (suggest.Order is not { Count: > 0 and <= 5 } || suggest.Order.Any(k => k is null || string.IsNullOrEmpty(k.Via) || string.IsNullOrEmpty(k.Field))))
+                errors.Add($"{at}.suggest.order: 要有 1 到 5 個排序鍵，每個都要有 via 與 field");
+            foreach (var x in b.Exclude ?? [])
+            {
+                if (x?.Before is not { } before) continue;
+                if (before != LedgerExclude.BeforeToday) errors.Add($"{at}.exclude[{x.Code}].before: 只能是 \"{LedgerExclude.BeforeToday}\"");
+                if (x.Eq.ValueKind != System.Text.Json.JsonValueKind.Undefined) errors.Add($"{at}.exclude[{x.Code}]: eq 與 before 只能擇一");
+            }
+        }
+        var events = p.Events.Select((e, i) => (e, $"events[{i}]"))
+            .Concat(p.Integrations.Where(g => g is not null).SelectMany(g => g.Events.Select((e, i) => (e, $"integrations[{g.Code}].events[{i}]"))));
+        foreach (var (e, eat) in events)
+            foreach (var fx in e?.Effects ?? [])
+            {
+                if (fx is null) continue;
+                var at = $"{eat}.effects[{fx.Code}]";
+                if (fx.Match is { } match)
+                {
+                    if (match.Fields is not { Count: > 0 } || match.Fields.Any(string.IsNullOrEmpty))
+                        errors.Add($"{at}.match.fields: 至少一個欄位，且不能有空值");
+                    if (match.Mode is not (EventMatch.Use or EventMatch.Reject)) errors.Add($"{at}.match.mode: 只能是 use 或 reject");
+                }
+                if (fx.As is { } name && !System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z][a-zA-Z0-9]{0,39}$"))
+                    errors.Add($"{at}.as: 要是小寫英文開頭的英數字，最多 40 字（同 schema）");
+            }
+        var conversions = p.Conversions.Select((c, i) => (c, $"conversions[{i}]"))
+            .Concat(p.Integrations.Where(g => g is not null).SelectMany(g => (g.Conversions ?? []).Select((c, i) => (c, $"integrations[{g.Code}].conversions[{i}]"))));
+        foreach (var (c, at) in conversions)
+            if (c?.Lines?.SubLines is { } sl
+                && (string.IsNullOrEmpty(sl.SourceModule) || string.IsNullOrEmpty(sl.TargetModule) || sl.Copy is null
+                    || sl.Copy.Any(x => x is null || string.IsNullOrEmpty(x.From) || string.IsNullOrEmpty(x.To))))
+                errors.Add($"{at}.lines.subLines: 要有 sourceModule、targetModule 與 copy（每項都要有 from、to）");
     }
 
     /// <summary>套件驗證是靜態檢查，訊息用繁中固定句（同其他格式檢查）；執行期同一條規則的訊息鍵是 SubLineDepthExceeded。</summary>

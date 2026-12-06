@@ -145,6 +145,61 @@ public class AppSchemaTests
         foreach (var c in package["conversions"]?.AsArray() ?? []) c!["lines"]?.AsObject().Remove("subLines");
     }
 
+    /// <summary>s2g5 審查 R14：格式 21 的餘額排除條件寫 before（沒有 suggest）——schema 與伺服器都拒絕。</summary>
+    [Fact]
+    public void S2g5R14_Format21_ExcludeBefore_RejectedBySchemaAndServer()
+    {
+        // OlderBase 會拿掉餘額（為了更舊的格式）；這裡只降到 21、只剝格式 22 的鍵
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        package["formatVersion"] = 21;
+        StripFormat22(package);
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        // 格式 21 的基底已剝掉 before 的排除條件：在有餘額的分錄補一條只寫 before 的排除條件
+        var balance = package["ledgers"]!.AsArray().Select(l => l!["balance"]).OfType<JsonObject>().First();
+        var via = balance["dims"]!.AsArray()[^1]!.GetValue<string>();
+        if (balance["exclude"] is not JsonArray excludes) balance["exclude"] = excludes = new JsonArray();
+        excludes.Add(JsonNode.Parse($$"""
+            { "code": "r14-past", "name": { "zh-TW": "已過期" }, "active": true, "via": "{{via}}", "field": "lot.expiry", "before": "today" }
+            """));
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 before");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains("before"), "伺服器同樣拒絕");
+    }
+
+    /// <summary>
+    /// s2g5 審查 R13：格式 22 新結構無效時在轉換前就拒絕（400 的驗證錯誤），不拋例外、不靜默丟掉輸入；schema 同案也不合法。
+    /// </summary>
+    [Theory]
+    [InlineData("suggestNull")]
+    [InlineData("eqAndBefore")]
+    [InlineData("beforeValue")]
+    [InlineData("matchFieldNull")]
+    [InlineData("asBlank")]
+    public void S2g5R13_Format22_InvalidNewShapes_Rejected(string change)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        var balance = package["ledgers"]!.AsArray().Select(l => l!["balance"]).OfType<JsonObject>().First(b => b["suggest"] is not null);
+        var exclude = (balance["exclude"] as JsonArray)!.OfType<JsonObject>().First();
+        var fx = package["events"]!.AsArray().SelectMany(e => e!["effects"]!.AsArray()).OfType<JsonObject>().First(x => x["match"] is not null);
+        string expected;
+        switch (change)
+        {
+            case "suggestNull": balance["suggest"] = JsonNode.Parse("""{ "order": [null] }"""); expected = "suggest.order"; break;
+            case "eqAndBefore":
+                var dated = (balance["exclude"] as JsonArray)!.OfType<JsonObject>().FirstOrDefault(x => x["before"] is not null) ?? exclude;
+                dated["before"] = "today"; dated["eq"] = true; expected = "eq 與 before 只能擇一"; break;
+            case "beforeValue":
+                var other = (balance["exclude"] as JsonArray)!.OfType<JsonObject>().FirstOrDefault(x => x["before"] is not null) ?? exclude;
+                other.Remove("eq"); other["before"] = "tomorrow"; expected = "before"; break;
+            case "matchFieldNull": fx["match"]!["fields"] = JsonNode.Parse("[null]"); expected = "match.fields"; break;
+            default: fx["as"] = " "; expected = ".as"; break;
+        }
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 同案拒絕");
+        var parsed = AppJson.Parse(package.ToJsonString());
+        var errors = parsed.Errors.Count > 0 ? parsed.Errors : AppPackageValidator.Validate(parsed.V2!).Errors;
+        errors.Should().Contain(e => e.Contains(expected), string.Join("\n", errors));
+    }
+
     /// <summary>
     /// 審查 R8：格式 21 的新鍵以原始鍵存在性判斷（值是 null 也算），schema 與伺服器同案一致；頂層事件不收 activeIsPolicy（只給整合事件）。
     /// </summary>

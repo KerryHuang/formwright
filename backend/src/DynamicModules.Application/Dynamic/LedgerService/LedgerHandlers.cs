@@ -20,6 +20,9 @@ public class SaveLedgerHandler(
 
         var count = await records.CountByModuleAsync(module.Id, ct);
         var existing = await ledgers.GetByModuleAsync(module.Id, ct);
+        // 依序建議（s2g5 審查 R15）：設計器不編輯結構——沒帶保留原值，帶了而且和現值不同就拒絕，不能成功回覆卻靜默忽略
+        if (!request.FromPackage && input.Balance?.Suggest is { } wanted && !SameSuggest(wanted, existing?.Definition.Balance?.Suggest))
+            return ServiceResult.Invalid("balance.suggest", MessageRef.Of(MessageText.LedgerSuggestLocked));
         // 餘額與佔用（s2g4 C-06）：積木包照宣告覆蓋；設計器不編輯結構，沿用現值（政策走 SaveLedgerPoliciesRequest）
         var definition = new LedgerDefinition(input.ReversalFieldId, input.Negate ?? [], input.Swap ?? [])
         {
@@ -58,6 +61,9 @@ public class SaveLedgerHandler(
         count == 0 ? null
         : existing is not null ? (SameDefinition(existing.Definition, next) ? null : Locked)
         : confirmFreeze ? null : Freeze;
+
+    private static bool SameSuggest(LedgerSuggest a, LedgerSuggest? b) =>
+        b is not null && (a.Order ?? []).SequenceEqual(b.Order ?? []);
 
     private static bool SameDefinition(LedgerDefinition a, LedgerDefinition b) =>
         a.ReversalFieldId == b.ReversalFieldId && a.Negate.Order().SequenceEqual(b.Negate.Order())

@@ -150,7 +150,7 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
         for (var i = 0; ok && i < dims.Count; i++)
             ok = Dimension(own.GetValueOrDefault(dims[i])) && balanceFields.GetValueOrDefault(balance.Dims[i]) is { } bf
                  && own[dims[i]].Config.RefTarget!.Key == bf.Config.RefTarget?.Key;
-        if (!ok) err("allocation.dims", Text(MessageText.LedgerAllocationDims));
+        if (!ok) err("allocation.dims", Text(MessageText.LedgerAllocationDimsPrefix));   // 審查 S4：D-98 放寬成前綴，訊息跟著改
     }
 
     private string Text(string key, params object[] args) => messages.Get(requestLocale.Current, key, args);

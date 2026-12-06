@@ -22,5 +22,17 @@
     "en-US": "This ledger does not declare a suggestion order",
     "th": "บัญชีแยกประเภทนี้ไม่ได้กำหนดลำดับการแนะนำ",
     "vi": "Sổ này không khai báo thứ tự gợi ý"
+  },
+  "LedgerSuggestLocked": {
+    "zh-TW": "建議排序由積木包定義，不能在設計器修改；不帶就保留原設定",
+    "en-US": "The suggestion order is defined by the app package and cannot be changed in the designer; omit it to keep the current setting",
+    "th": "ลำดับการแนะนำกำหนดโดยแพ็กเกจแอป แก้ไขในตัวออกแบบไม่ได้ หากไม่ส่งมาจะคงค่าเดิมไว้",
+    "vi": "Thứ tự gợi ý do gói ứng dụng định nghĩa, không thể sửa trong trình thiết kế; bỏ trống để giữ thiết lập hiện tại"
+  },
+  "LedgerAllocationDimsPrefix": {
+    "zh-TW": "佔用的維度要依序對應餘額的前幾個維度（最少一個、最多和餘額一樣多），是指向同一個模組的一般參照欄位，且不能重複",
+    "en-US": "Allocation dimensions must match the first balance dimensions in order (at least one, at most as many as the balance has), as plain reference fields to the same modules, without duplicates",
+    "th": "มิติของการจัดสรรต้องตรงกับมิติแรก ๆ ของยอดคงเหลือตามลำดับ (อย่างน้อยหนึ่ง และไม่เกินจำนวนมิติของยอดคงเหลือ) เป็นฟิลด์อ้างอิงทั่วไปที่ชี้ไปโมดูลเดียวกัน และห้ามซ้ำ",
+    "vi": "Chiều phân bổ phải khớp theo thứ tự với các chiều đầu tiên của số dư (ít nhất một, nhiều nhất bằng số chiều của số dư), là trường tham chiếu thông thường tới cùng mô-đun, không trùng lặp"
   }
 }

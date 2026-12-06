@@ -80,10 +80,12 @@
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     },
     {
-      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest、create 效果的 match、as 與 set[].from.as、檢查的 onEnter，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、create 效果的 match、as 與 set[].from.as、檢查的 onEnter，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
       "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
       "then": { "properties": {
-        "ledgers": { "items": { "properties": { "balance": { "not": { "required": ["suggest"] } } } } },
+        "ledgers": { "items": { "properties": { "balance": {
+          "not": { "required": ["suggest"] },
+          "properties": { "exclude": { "items": { "not": { "required": ["before"] } } } } } } } },
         "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
         "checks": { "items": { "not": { "required": ["onEnter"] } } },
         "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } },

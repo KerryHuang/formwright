@@ -325,4 +325,34 @@ public sealed class SuggestCoreTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
         body.Should().Contain("AllocationGuardBlocked");
     }
+
+    /// <summary>審查 R15：設計器保存流水帳——沒帶 suggest 保留、帶相同的照存、帶不同的（desc 改 true）400 LedgerSuggestLocked，設定不變。</summary>
+    [Fact]
+    public async Task R15_DesignerSave_SuggestOmittedKept_SameOk_ChangedRejected()
+    {
+        await SetupAsync();
+        var url = $"{Base}/modules/{Stock}/ledger";
+        var ledger = await JsonOf(await _admin.GetAsync(url));
+        var balance = System.Text.Json.Nodes.JsonNode.Parse(ledger.GetProperty("balance").GetRawText())!;
+        object Body(System.Text.Json.Nodes.JsonNode? b) => new
+        {
+            reversalFieldId = ledger.GetProperty("reversalFieldId").GetInt64(),
+            negate = ledger.GetProperty("negate").EnumerateArray().Select(x => x.GetInt64()).ToArray(),
+            swap = Array.Empty<long[]>(), confirmFreeze = false, balance = b
+        };
+
+        var omitted = await _admin.PutAsJsonAsync(url, Body(null));
+        omitted.StatusCode.Should().Be(HttpStatusCode.OK, await omitted.Content.ReadAsStringAsync());
+        var same = await _admin.PutAsJsonAsync(url, Body(balance));
+        same.StatusCode.Should().Be(HttpStatusCode.OK, await same.Content.ReadAsStringAsync());
+
+        var changed = balance.DeepClone();
+        changed["suggest"]!["order"]![0]!["desc"] = true;
+        var rejected = await _admin.PutAsJsonAsync(url, Body(changed));
+        var text = await rejected.Content.ReadAsStringAsync();
+        rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest, text);
+        text.Should().Contain("建議排序由積木包定義");
+        (await JsonOf(await _admin.GetAsync(url))).GetProperty("balance").GetProperty("suggest").GetRawText()
+            .Should().Be(ledger.GetProperty("balance").GetProperty("suggest").GetRawText(), "設定不變");
+    }
 }
