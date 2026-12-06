@@ -388,8 +388,16 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
                 refs.AddRange(l.Copy.SelectMany(m => new[] { m.From, m.To }).Concat([l.Quantity.From, l.Quantity.To, l.SourceLineFieldId]));
             // 明細條件（pb1 TD-06）：via 與條件欄位；選項只能停用不能刪，停用後由執行前重驗判成失效
             if (d.Lines?.Where is { } w) refs.AddRange(w.ViaFieldId is { } via ? [via, w.FieldId] : [w.FieldId]);
+            // 子表（s2g5 D-109，fix2 C4）：複製的欄位、追溯欄位與兩個子表模組
+            var sub = d.Lines?.SubLines;
+            if (sub is not null)
+            {
+                refs.AddRange(sub.Copy.SelectMany(m => new[] { m.From, m.To }));
+                if (sub.SourceFieldId is { } subTrace) refs.Add(subTrace);
+            }
             var hitsModule = moduleIds.Contains(c.SourceModuleId) || moduleIds.Contains(c.TargetModuleId)
-                             || (d.Lines is { } lines && (moduleKeys.Contains(lines.SourceModuleKey) || moduleKeys.Contains(lines.TargetModuleKey)));
+                             || (d.Lines is { } lines && (moduleKeys.Contains(lines.SourceModuleKey) || moduleKeys.Contains(lines.TargetModuleKey)))
+                             || (sub is not null && (moduleKeys.Contains(sub.SourceModuleKey) || moduleKeys.Contains(sub.TargetModuleKey)));
             // 刪模組時，被刪模組自己的欄位出現在定義裡也算引用（定義是屬於這個模組關係的）
             if (hitsModule || refs.Any(fieldIds.Contains))
                 blockers.Add(new(DeleteBlockerKind.Conversion, all.FirstOrDefault(m => m.Id == c.SourceModuleId)?.Key, c.Id, Name(c.NameI18n, c.Key)));

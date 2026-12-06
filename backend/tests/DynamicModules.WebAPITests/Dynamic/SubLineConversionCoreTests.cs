@@ -2,7 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -239,5 +243,25 @@ public sealed class SubLineConversionCoreTests : IDisposable
         }
         else imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain("subLines");
+    }
+    /// <summary>fix2 C4：子表轉換複製的欄位被刪除預檢列為轉換引用（繞過停用守衛直接改庫成停用，模擬可進入刪除的狀態）。</summary>
+    [Fact]
+    public async Task C4_SubLineCopyField_DeleteCheckListsConversion()
+    {
+        await SetupAsync();
+        var key = (await FieldsByLabel(_admin, Alloc))["代號"];
+        var id = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Alloc}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => f.GetProperty("key").GetString() == key).GetProperty("id").GetInt64();
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            (await db.Set<Field>().SingleAsync(f => f.Id == id)).Status = FieldStatus.Inactive;
+            await db.SaveChangesAsync();
+        }
+        var preview = await _admin.GetAsync($"{Base}/fields/{id}/delete-check");
+        var body = await Body(preview);
+        var check = await JsonOf(preview);
+        check.GetProperty("canDelete").GetBoolean().Should().BeFalse(body);
+        check.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("kind").GetString()).Should().Contain("conversion", body);
     }
 }
