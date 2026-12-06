@@ -84,11 +84,12 @@ public class UnitScenarioTests(DemoGeneratedFixture fx)
         var item = await fx.Key("inv-move", "品項");
         // 預留示範（s2g4）的氣泡水盤點、出貨、銷退異動另由 ReservationScenarioTests 驗；這裡只看以棧板為單據單位的那筆
         var docUnit = await fx.Key("inv-move", "單據單位");
-        var move = (await fx.Records("inv-move")).Where(m => Ref(m, item) == water
-            && m.Values.GetValueOrDefault(docUnit) is { ValueKind: JsonValueKind.Number } u && units.GetValueOrDefault(u.GetInt64()) == "棧板").Should().ContainSingle().Subject;
-        Num(move, await fx.Key("inv-move", "數量（庫存單位，入正出負）")).Should().Be(1440);
-        units[Ref(move, await fx.Key("inv-move", "單據單位"))].Should().Be("棧板");
-        Num(move, await fx.Key("inv-move", "單據數量")).Should().Be(1);
+        // 氣泡水開了批號控管（s2g5）：進貨單的批號分配各寫一筆異動（L2612A、L2612B 各 720 瓶，單據單位仍是棧板），合計 1440 瓶
+        var moves = (await fx.Records("inv-move")).Where(m => Ref(m, item) == water
+            && m.Values.GetValueOrDefault(docUnit) is { ValueKind: JsonValueKind.Number } u && units.GetValueOrDefault(u.GetInt64()) == "棧板").ToList();
+        moves.Should().HaveCount(2);
+        var stockQty = await fx.Key("inv-move", "數量（庫存單位，入正出負）");
+        moves.Select(m => Num(m, stockQty)).Should().Equal(720, 720);
         // 同一張採購單另一個棧板停在草稿進貨單：走查「轉單明細的單位不能改」用
         var status = await fx.Key("inv-receipt", "狀態");
         var draft = await fx.Opt("inv-receipt", "狀態", "草稿");
@@ -118,11 +119,14 @@ public class UnitScenarioTests(DemoGeneratedFixture fx)
     {
         fx.Generated();
         var kind = await fx.Key("inv-move", "類型");
+        var lotKey = await fx.Key("inv-move", "批號");
         var labels = (await fx.Module("inv-move")).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == kind).Options
             .ToDictionary(o => o.Value, o => o.Label.Resolve("zh-TW"));
         var byKind = (await fx.Records("inv-move")).GroupBy(m => labels[DemoGeneratedFixture.Text(m, kind)!]).ToDictionary(g => g.Key, g => g.First());
         byKind.Keys.Should().Contain(["進貨", "銷貨", "完工入庫", "盤點調整", "期初"]);
-        var origin = (await Get(byKind["進貨"].Id)).Origin;
+        // 批號分配寫的進貨異動來源是子表列，沒有項次；挑來源是進貨明細列的那一筆
+        var receiptMoves = (await fx.Records("inv-move")).Where(m => labels[DemoGeneratedFixture.Text(m, kind)!] == "進貨").ToList();
+        var origin = (await Get(receiptMoves.First(m => !m.Values.ContainsKey(lotKey) || m.Values[lotKey] is not { ValueKind: JsonValueKind.Number }).Id)).Origin;
         origin.Should().NotBeNull();
         origin!.Readable.Should().BeTrue();
         origin.ModuleKey.Should().Be("inv-receipt");

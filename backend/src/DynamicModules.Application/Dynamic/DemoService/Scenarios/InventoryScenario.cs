@@ -3,6 +3,9 @@ using DynamicModules.Application.Dynamic.ConversionService.Commands.ConvertRecor
 using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetPagedRecords;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -150,10 +153,11 @@ public sealed class InventoryScenario : IDemoScenario
             }
         }
 
-        // 棧板採購單（單位換算示範）：先收 1 棧板過帳（異動 1440 瓶），另 1 棧板停在草稿（轉單帶來的單位改不了）
+        // 棧板採購單（單位換算示範）：先收 1 棧板過帳（異動 1440 瓶；批號與效期 s2g5：兩批各 720，效期 120、210 天後），
+        // 另 1 棧板停在草稿（轉單帶來的單位改不了）。到貨在預留示範的出貨之前，批號建議才挑得到
         if (plan.Records.GetValueOrDefault(PurchaseScenario.PalletPoModule, []) is [var palletPo])
         {
-            var day = today.AddDays(-2);
+            var day = today.AddDays(-15);
             DemoRecord ReceivePallet(DateTime at, string label)
             {
                 plan.Refresh(palletPo, at, Keeper, $"{label}前重讀");
@@ -162,9 +166,27 @@ public sealed class InventoryScenario : IDemoScenario
                     [new ConvertLineInput(palletPo.DetailRows[ctx.Purchase!.Ids.ModuleKeys["po-line"]][0].Id, 1)]));
             }
             var first = ReceivePallet(day.ToDateTime(new TimeOnly(10, 0)), "棧板採購單 第 1 棧板到貨");
+            plan.Update(first, day.ToDateTime(new TimeOnly(10, 3)), Keeper, "棧板採購單 輸入批號與效期", (ctx, r) => new UpdateRecordRequest(r.Id, [], r.RowVersion,
+                Details: new()
+                {
+                    [ctx.Inventory!.Ids.ModuleKeys["receipt-line"]] =
+                    [
+                        new DetailRowInput(r.DetailRows[ctx.Inventory.Ids.ModuleKeys["receipt-line"]][0].Id, [], r.DetailRows[ctx.Inventory.Ids.ModuleKeys["receipt-line"]][0].RowVersion,
+                            Details: new()
+                            {
+                                [ctx.Inventory.Ids.ModuleKeys["receipt-lot"]] =
+                                [
+                                    ReceiptLot(ctx, "L2612A", today.AddDays(120), 720m),
+                                    ReceiptLot(ctx, "L2612B", today.AddDays(210), 720m)
+                                ]
+                            })
+                    ]
+                }));
             plan.Update(first, day.ToDateTime(new TimeOnly(10, 5)), Keeper, "棧板採購單 到貨過帳", Status("receipt", "posted"));
             ReceivePallet(day.ToDateTime(new TimeOnly(15, 0)), "棧板採購單 第 2 棧板到貨（草稿）");
         }
+
+        PlanLotDemos(plan, warehouses[0]);
 
         // 手動出貨的單價要自己填（不自動帶參考售價）
         // ---- 出貨單：2 張不經訂單、手動建立（由訂單轉的在 ShipmentScenario），過帳後庫存減少；第 2 張過帳後被主管取消（沖回庫存）----
@@ -215,6 +237,87 @@ public sealed class InventoryScenario : IDemoScenario
             }));
         plan.Update(count, After(countAt, 0), Keeper, "盤點差異 過帳", Status("adjust", "posted"));
     }
+
+    private static DetailRowInput ReceiptLot(DemoContext ctx, string lotNo, DateOnly expiry, decimal qty) =>
+        new(null, ctx.Inventory!.Values("receipt-lot", ("lotNo", lotNo), ("expiry", Iso(expiry)), ("qty", qty)), null);
+
+    /// <summary>
+    /// 批號與效期的其他示範（s2g5，氣泡水；時刻固定、不動亂數序列）：
+    /// 22 天前氣泡水開批號與效期控管（之前的期初盤點算期初未分批）；20 天前手動進貨一批快到期的 L2611N（12 天後到期）與一批已過期的 L2510Z（15 天前到期）；
+    /// 14 天前進貨 24 瓶 L2612C 後全數品質不良退回供應商（採退預填原批號）；3 天前把已過期的 L2510Z 報廢（過期批號不能出貨，只能報廢）。
+        /// </summary>
+    private static void PlanLotDemos(DemoPlan plan, DemoRecord warehouse)
+    {
+        var today = plan.Today;
+        var supplier = MasterScenario.ForApp(plan, DemoCatalog.InventoryAppId).FirstOrDefault(p => (string?)p.Facts["role"] == "supplier");
+        if (supplier is null) return;
+        var water = MasterScenario.ItemByNo(plan, MasterScenario.WaterItemNo);
+
+        DemoRecord Receive(int daysAgo, string label, params (string LotNo, int ExpiryDays, decimal Qty)[] lots)
+        {
+            var date = today.AddDays(-daysAgo);
+            var at = date.ToDateTime(new TimeOnly(11, 0));
+            var receipt = plan.Create("inv-receipt", at, Keeper, $"{label} 建立", ctx => new CreateRecordRequest(
+                ctx.Inventory!.Ids.ModuleKeys["receipt"],
+                ctx.Inventory.Values("receipt", ("supplier", supplier.Id), ("warehouse", warehouse.Id), ("receiptDate", Iso(date)),
+                    ("status", ctx.Inventory.Opt("receipt", "draft")), ("remark", label)),
+                Details: new()
+                {
+                    [ctx.Inventory.Ids.ModuleKeys["receipt-line"]] =
+                    [
+                        new DetailRowInput(null, ctx.Inventory.Values("receipt-line", ("item", water.Id), ("qty", lots.Sum(l => l.Qty)), ("price", 18m)), null,
+                            Details: new() { [ctx.Inventory.Ids.ModuleKeys["receipt-lot"]] = lots.Select(l => ReceiptLot(ctx, l.LotNo, today.AddDays(l.ExpiryDays), l.Qty)).ToList() })
+                    ]
+                }));
+            plan.Update(receipt, at.AddMinutes(5), Keeper, $"{label} 過帳", Status("receipt", "posted"));
+            return receipt;
+        }
+
+        // 開批號與效期控管：之前的庫存（期初盤點）全部算「期初未分批」，之後的入庫都要有批號
+        var enableAt = today.AddDays(-22).ToDateTime(new TimeOnly(9, 0));
+        plan.Refresh(water, enableAt.AddMinutes(-1), Manager, "氣泡水 開批號控管前重讀");
+        plan.Update(water, enableAt, Manager, "氣泡水 開批號控管與效期控管", (ctx, r) => new UpdateRecordRequest(r.Id,
+            ctx.Inventory!.Values("item/item", ("lotControlled", true), ("expiryControlled", true), ("expiryWarnDays", 30)), r.RowVersion));
+
+        Receive(20, LotNearExpiryRemark, ("L2611N", 12, 48m), ("L2510Z", -15, 6m));
+        var returned = Receive(14, LotReturnReceiptRemark, ("L2612C", 150, 24m));
+
+        var returnAt = today.AddDays(-13).ToDateTime(new TimeOnly(9, 0));
+        var preturn = plan.Convert("inv-preturn", returnAt, Keeper, "採退示範 轉採購退回單", ctx => new ConvertRecordRequest(returned.Id, "inv-receipt-to-preturn", null,
+            ctx.Inventory!.Values("preturn", ("reason", ctx.Inventory.Opt("preturn", "quality")), ("returnDate", Iso(today.AddDays(-13))), ("remark", LotReturnRemark)),
+            [new ConvertLineInput(returned.DetailRows[ctx.Inventory.Ids.ModuleKeys["receipt-line"]][0].Id, 24)]));
+        plan.Update(preturn, returnAt.AddMinutes(5), Keeper, "採退示範 過帳", Status("preturn", "posted"));
+
+        // 報廢已過期的批號：報廢不自動分配，要自己指定批號（過期批號只能經報廢出庫）
+        var scrapAt = today.AddDays(-3).ToDateTime(new TimeOnly(14, 0));
+        var scrap = plan.Adopt("inv-misc", scrapAt, Keeper, "過期批號報廢 建立", async (ctx, ct) =>
+        {
+            var inv = ctx.Inventory!;
+            var lots = await inv.Sender.Send(new GetPagedRecordsRequest(inv.Ids.ModuleKeys["lot"], 1, PagedRequest.MaxPagesSize, null, [], [], null), ct);
+            if (!lots.IsSuccess) return lots;
+            var key = inv.Key("lot.lotNo");
+            var lot = ((PagedResponse<DynamicRecordResponse>)lots.Data!).Items.FirstOrDefault(r => r.Values.TryGetValue(key, out var v) && v?.GetString() == "L2510Z");
+            if (lot is null) return ServiceResult.NotFound(MessageRef.Literal("找不到批號 L2510Z"));
+            return await inv.Sender.Send(new CreateRecordRequest(inv.Ids.ModuleKeys["misc"],
+                inv.Values("misc", ("type", inv.Opt("misc", "scrap")), ("reason", inv.Opt("misc", "expired")), ("warehouse", warehouse.Id),
+                    ("entryDate", Iso(today.AddDays(-3))), ("status", inv.Opt("misc", "draft")), ("remark", LotScrapRemark)),
+                Details: new()
+                {
+                    [inv.Ids.ModuleKeys["misc-line"]] =
+                    [
+                        new DetailRowInput(null, inv.Values("misc-line", ("item", water.Id), ("qty", 6m)), null,
+                            Details: new() { [inv.Ids.ModuleKeys["misc-lot"]] = [new DetailRowInput(null, inv.Values("misc-lot", ("lot", lot.Id), ("qty", 6m)), null)] })
+                    ]
+                }), ct);
+        });
+        plan.Update(scrap, scrapAt.AddMinutes(5), Keeper, "過期批號報廢 過帳", Status("misc", "posted"));
+    }
+
+    /// <summary>批號示範單的備註（走查辨認用）。</summary>
+    public const string LotNearExpiryRemark = "批號示範：快到期 L2611N 與已過期 L2510Z",
+        LotReturnReceiptRemark = "批號示範：進貨 24 瓶 L2612C（之後品質不良全數退回）",
+        LotReturnRemark = "批號示範：品質不良，原批 L2612C 全數退回",
+        LotScrapRemark = "批號示範：已過期 L2510Z 報廢 6 瓶";
 
     /// <summary>採購退回示範單的備註（走查辨認用）。</summary>
     public const string PurchaseReturnRemark = "採退示範：品質不良退 5";

@@ -6,6 +6,8 @@ using DynamicModules.Application.Dynamic.ConversionService.Data;
 using DynamicModules.Application.Dynamic.ConversionService.Queries.GetConversions;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
+using DynamicModules.Application.Dynamic.RecordService.Data;
+using DynamicModules.Application.Dynamic.RecordService.Queries.GetRecord;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Scenarios;
 
@@ -187,15 +189,35 @@ public sealed class ShipmentScenario : IDemoScenario
             plan.Update(adjust, at, Keeper, $"{name} 氣泡水盤點 過帳", (ctx, r) => new UpdateRecordRequest(r.Id,
                 ctx.Inventory!.Values("adjust", ("status", ctx.Inventory.Opt("adjust", "posted"))), r.RowVersion));
         }
-        Stock(main, "主倉", plan.At(today.AddDays(-13)), 480m);
+        // 期初未分批（s2g5）：這兩筆盤點入庫早於氣泡水開批號控管（InventoryScenario 在 22 天前開），沒有批號
+        Stock(main, "主倉", plan.At(today.AddDays(-24)), 480m);
         var (reserved, reservedAt) = Order(12, "遠見電子", ReserveOrderRemark, [(MasterScenario.WaterItemNo, 10)]);
         var (reservedShip, reservedShipAt) = Ship(reserved, reservedAt, "預留示範出貨", 8);
         var (reserveReturn, reserveReturnAt) = Return(reservedShip, reservedShipAt, "預留示範", 1, "quality", "預留示範：銷退 1 箱");
+        // 氣泡水是批號控管品項：轉換預填的是整張出貨的批號分配（192 瓶），只退 1 箱（24 瓶）時留第一批 24 瓶、其餘列刪掉（s2g5）
+        plan.Run(reserveReturnAt.AddSeconds(10), Keeper, "預留示範銷退 批號分配改成 24 瓶", async (ctx, ct) =>
+        {
+            var inv = ctx.Inventory!;
+            var got = await ctx.Sender.Send(new GetRecordRequest(reserveReturn.Id), ct);
+            if (!got.IsSuccess) return got;
+            var record = (DynamicRecordResponse)got.Data!;
+            var (lineKey, lotKey) = (inv.Ids.ModuleKeys["sreturn-line"], inv.Ids.ModuleKeys["sreturn-lot"]);
+            var line = record.Details![lineKey][0];
+            var rows = line.Details![lotKey];
+            var lots = rows.Select((r, i) => i == 0
+                ? new DetailRowInput(r.Id, inv.Values("sreturn-lot", ("qty", 24m)), r.RowVersion)
+                : new DetailRowInput(r.Id, null, r.RowVersion, Delete: true)).ToList();
+            return await ctx.Sender.Send(new UpdateRecordRequest(record.Id, [], record.RowVersion, Details: new()
+            {
+                [lineKey] = [new DetailRowInput(line.Id, [], line.RowVersion, Details: new() { [lotKey] = lots })]
+            }), ct);
+        });
+        plan.Refresh(reserveReturn, reserveReturnAt.AddSeconds(20), Keeper, "預留示範銷退 改批號後重讀");
         plan.Update(reserveReturn, After(reserveReturnAt, 0), Keeper, "預留示範銷退 過帳", (ctx, r) => new UpdateRecordRequest(r.Id,
             ctx.Inventory!.Values("sreturn", ("status", ctx.Inventory.Opt("sreturn", "posted"))), r.RowVersion));
 
         // 失敗分支（可用量不足）：台中倉只有氣泡水 2 箱，指定台中倉出貨的訂單訂 10 箱 → 部分預留 2 箱、缺量 8 箱
-        var taichungAt = plan.At(today.AddDays(-11));
+        var taichungAt = plan.At(today.AddDays(-24));
         var taichung = plan.Create("inv-warehouse", taichungAt, Manager, $"倉庫 {ShortWarehouse} 建立", ctx => new CreateRecordRequest(
             ctx.Inventory!.Ids.ModuleKeys["warehouse"],
             ctx.Inventory.Values("warehouse", ("code", "WH-TC"), ("name", ShortWarehouse), ("location", "示範市中區倉儲路 8 號"), ("active", true))));

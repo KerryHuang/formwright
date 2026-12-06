@@ -166,10 +166,10 @@ public sealed class PurchaseScenario : IDemoScenario
     /// <summary>以棧板採購的單位換算示範單在 <see cref="DemoPlan.Records"/> 的鍵；庫存劇本把它分兩次轉進貨。</summary>
     public const string PalletPoModule = "pur-pallet-po";
 
-    /// <summary>氣泡水 2 棧板（單位與單價由品項帶出），送簽後採購主管同意。時刻固定（5、4 天前），不動亂數序列。</summary>
+    /// <summary>氣泡水 2 棧板（單位與單價由品項帶出），送簽後採購主管同意。時刻固定（16 天前），不動亂數序列；到貨早於預留示範的出貨，批號建議才有庫存可挑。</summary>
     private static void PlanPalletPo(DemoPlan plan, DemoRecord supplier)
     {
-        var date = plan.Today.AddDays(-5);
+        var date = plan.Today.AddDays(-16);
         var at = date.ToDateTime(new TimeOnly(9, 30));
         const string label = "棧板採購單";
         var po = plan.Create(PalletPoModule, at, Buyer, $"{label} 建立", ctx => new CreateRecordRequest(
