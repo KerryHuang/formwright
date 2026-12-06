@@ -4,7 +4,7 @@ import { createPinia } from 'pinia';
 import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
-import type { DynamicRecord, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
+import type { DynamicRecord, SchemaDetail, SchemaField, SchemaRule } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { buildDetailPayload, subRowErrors, toRowStates, type DetailRowState } from './detail-rows';
@@ -143,6 +143,22 @@ describe('子表分配抽屜', () => {
     expect(rows.map((r) => [r.id ?? null, r.deleted, r.values.f_22, r.values.f_23])).toEqual([[5, true, 40, 10], [null, false, 31, 6], [null, false, null, 4]]);
     expect(rows[1]!.references?.f_22).toEqual({ key: '31', title: 'L1', state: 'ok' });
     expect(rows[1]!.expiryState).toBe('soon');
+  });
+
+  it('既有子表列被列規則鎖住時不能重新建議：按鈕停用、提示原因，不呼叫也不刪鎖住的列（U3）', async () => {
+    const spy = vi.spyOn(dynamicApi, 'getSuggestion');
+    const lock: SchemaRule = { kind: 'readOnly', targets: ['*'], condition: { field: 23, op: 'eq', value: 10 }, options: [] };
+    const locked = { ...sub(), rules: [lock] };
+    const [row] = toRowStates([record(1, { f_12: 3, f_13: 10 }, { details: { alloc: [record(5, { f_22: 40, f_23: 10 })] } })]);
+    const w = mountDrawer(row!, { sub: locked, detail: line(locked) });
+    await flushPromises();
+    const btn = document.querySelector('[data-testid="sub-line-suggest"]') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    expect(document.querySelector('[data-testid="sub-line-suggest-locked"]')?.textContent).toContain('被規則鎖定');
+    btn.click();
+    await flushPromises();
+    expect(spy).not.toHaveBeenCalled();
+    expect(w.emitted('update:rows')).toBeUndefined();
   });
 
   it('前面的維度沒填就不呼叫，提示先填哪個欄位', async () => {

@@ -8,7 +8,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import DetailGrid from './DetailGrid.vue';
-import { newRowState, type DetailRowState } from './detail-rows';
+import { newRowState, rowRuleState, type DetailRowState } from './detail-rows';
 
 /**
  * 子表分配抽屜（s2g5 C-05）：編輯一列明細底下的子表列，隨表頭一起存。
@@ -52,6 +52,8 @@ const short = computed(() => need.value !== null && allocated.value !== need.val
 const grid = ref<InstanceType<typeof DetailGrid> | null>(null);
 const suggesting = ref(false);
 const canSuggest = computed(() => !props.readonly && !props.manualOnly && !!allocation.value?.suggest);
+// 重新建議會刪掉既有列；有列被列規則鎖住（伺服器也不准刪）就停用並說明，不只換掉一部分（U3）
+const lockedRows = computed(() => rows.value.some((r) => !r.deleted && rowRuleState(props.sub, r).readOnlyAll));
 
 function labelOf(side: 'line' | 'header', key: string) {
   const f = (side === 'line' ? props.detail.fields : props.headerFields ?? []).find((x) => x.key === key);
@@ -59,6 +61,7 @@ function labelOf(side: 'line' | 'header', key: string) {
 }
 
 async function suggest() {
+  if (lockedRows.value) return;
   const s = allocation.value!.suggest!;
   const picked = suggestDims(s, props.row.values, props.headerValues);
   if ('missing' in picked) {
@@ -120,10 +123,13 @@ async function suggest() {
           <q-space />
           <q-btn
             v-if="canSuggest" outline no-caps color="primary" icon="auto_fix_high" :label="t('dynamic.subLines.suggest')"
-            :loading="suggesting" data-testid="sub-line-suggest" @click="suggest"
+            :loading="suggesting" :disable="lockedRows" data-testid="sub-line-suggest" @click="suggest"
           />
         </div>
-        <div v-if="canSuggest" class="text-caption text-muted q-mb-sm">{{ t('dynamic.subLines.suggestHint') }}</div>
+        <div v-if="canSuggest && lockedRows" class="text-caption text-warning q-mb-sm" data-testid="sub-line-suggest-locked">
+          {{ t('dynamic.subLines.suggestLocked') }}
+        </div>
+        <div v-else-if="canSuggest" class="text-caption text-muted q-mb-sm">{{ t('dynamic.subLines.suggestHint') }}</div>
         <div v-if="wholeErrors.length" class="text-negative q-mb-sm" data-testid="sub-line-error">
           <div v-for="line in wholeErrors" :key="line">{{ line }}</div>
         </div>
