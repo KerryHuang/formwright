@@ -39,6 +39,7 @@ ERP 是產品目標，也是核心的壓力測試：做不出來的地方，就�
 ## 工作方式
 
 - **先說驗收方式再動手**；修 bug 先寫重現的失敗測試。
+- **交回與審查前對照自查表**：`.claude/rules/review-checklist.md` 列出審查最常退回的八類必修。
 - **只跑相關測試**：`dotnet test <測試專案> --filter <類名>`；全套與 gate 一次只跑一個，不和其他吃 CPU 的測試並行；例外是窄範圍 vitest 加 `--maxWorkers=2` 可以同時跑（使用者裁決）。細節見 `docs/ai/testing.md`。
 - **上線流程**（gate → 本機走查 → 外洩掃描 → fast-forward 推 main；Demo 每天 02:00 排程部署，推完不等部署）用 `formwright-ship` skill；瀏覽器驗證用 `formwright-demo-verify` skill。
 - **流程主從**：自動駕駛（`workspace:unattended`）時照它的流程——設計夠細就不另寫實作計畫、不審計畫，整段交一個實作者；業務邊界複雜的設計題先由 `lifecycle:domain-advisor` 審。使用者在場手動開工才走 `lifecycle:implement`（使用者裁決）。
