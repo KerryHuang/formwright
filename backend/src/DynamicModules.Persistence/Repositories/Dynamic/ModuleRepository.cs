@@ -23,10 +23,18 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
         return query.FirstOrDefaultAsync(m => m.Id == id, ct);
     }
 
-    // 拆成多條查詢：區塊→欄位→選項與規則是兩條平行的集合，單條 JOIN 會得到「選項列數 × 規則數」的笛卡兒積，模組變大時急遽放大
-    private IQueryable<Module> WithChildren() =>
-        db.Set<Module>().Include(m => m.Blocks).ThenInclude(b => b.Fields).ThenInclude(f => f.Options)
-            .Include(m => m.Rules.OrderBy(r => r.Sequence)).Include(m => m.Workflow).AsSplitQuery();
+    // 區塊→欄位→選項與規則是兩條平行的集合，單條 JOIN 會得到「選項列數 × 規則數」的笛卡兒積，模組變大時急遽放大，所以能拆就拆成多條查詢。
+    // 但拆開後幾條 SQL 之間不是同一個快照：只在「目前 DbContext 已在交易中」才拆，其餘維持單條查詢（#254 審查必修）。
+    // 交易中的讀取是一致的：EF 自己開的交易（EfTransactionManager／PostgresTransactionManager）一開始就持有全庫寫入鎖
+    // （SQLite 的 BEGIN IMMEDIATE＋WriteGate；PostgreSQL 的 pg_advisory_xact_lock，見 PostgresWriteLockInterceptor），
+    // 其他寫入者無法在這段期間提交欄位修改；報表唯讀快照用 UseTransaction 接進來、不取鎖，但本身是快照隔離
+    // （PostgreSQL RepeatableRead、SQLite 讀取交易），讀取同樣一致。不在交易中（例如 GET）沒有這兩種保證，不能拆。
+    private IQueryable<Module> WithChildren()
+    {
+        var query = db.Set<Module>().Include(m => m.Blocks).ThenInclude(b => b.Fields).ThenInclude(f => f.Options)
+            .Include(m => m.Rules.OrderBy(r => r.Sequence)).Include(m => m.Workflow);
+        return db.Database.CurrentTransaction is not null ? query.AsSplitQuery() : query;
+    }
 
     public Task<Module?> GetByBlockIdAsync(long blockId, CancellationToken ct) =>
         WithChildren().FirstOrDefaultAsync(m => m.Blocks.Any(b => b.Id == blockId), ct);
