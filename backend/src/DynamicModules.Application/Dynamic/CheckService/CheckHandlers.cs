@@ -17,6 +17,7 @@ public class CreateCheckHandler(
     public async Task<ServiceResult> Handle(CreateCheckRequest request, CancellationToken ct)
     {
         var input = request.Input;
+        if (request.Designer && input.Definition is { OnEnter: not null }) return CheckDesignerLocks.OnEnterLocked();
         if (await validator.ValidateAsync(input, ct) is { } invalid) return invalid;
         if (await checks.GetByKeyAsync(input.Key, ct) is not null) return ServiceResult.Conflict("檢查代碼已存在");
         var module = (await modules.GetByKeyAsync(input.ModuleKey, includeChildren: true, ct))!;
@@ -44,6 +45,12 @@ public class UpdateCheckHandler(
         var c = await checks.GetByKeyAsync(request.Key, ct);
         if (c is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.CheckNotFound));
         var input = request.Input;
+        // 進入狀態時才驗（D-105）只能由積木包宣告（fix2 N11）：設計器沒帶保留原值，帶了且不同（含清掉）回 400
+        if (request.Designer && input.Definition is { } inDef)
+        {
+            if (inDef.OnEnter is null && c.Definition.OnEnter is { } keptEnter) input = input with { Definition = inDef with { OnEnter = keptEnter } };
+            else if (!CheckDesignerLocks.SameOnEnter(inDef.OnEnter, c.Definition.OnEnter)) return CheckDesignerLocks.OnEnterLocked();
+        }
         if (input.Key != c.Key) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["key"] = ["檢查代碼不能更改"] });
         var module = (await modules.GetByIdAsync(c.ModuleId, includeChildren: true, ct))!;
         if (input.ModuleKey != module.Key) return ServiceResult.Invalid(new Dictionary<string, string[]> { ["moduleKey"] = ["模組不能更改"] });
@@ -63,6 +70,15 @@ public class UpdateCheckHandler(
         await uow.CommitAsync(ct);
         return ServiceResult.Success(c.ToResponse(module.Key, notices));
     }
+}
+
+internal static class CheckDesignerLocks
+{
+    public static ServiceResult OnEnterLocked() =>
+        ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition.onEnter"] = [MessageRef.Of(MessageText.FieldPackageSettingLocked)] });
+
+    public static bool SameOnEnter(CheckOnEnter? a, CheckOnEnter? b) =>
+        System.Text.Json.JsonSerializer.Serialize(a) == System.Text.Json.JsonSerializer.Serialize(b);
 }
 
 public class DeleteCheckHandler(ICheckRepository checks, IUnitOfWork uow) : IRequestHandler<DeleteCheckRequest, ServiceResult>

@@ -268,6 +268,20 @@ public sealed class OnEnterCheckCoreTests : IDisposable
         });
         var body = await Body(rejected);
         rejected.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain("最上層表頭的流程狀態欄位");
+        // fix2 N11：onEnter 只能由積木包宣告，設計器帶不同的值一律擋下
+        body.Should().Contain("這個設定由積木包宣告");
+    }
+
+    [Fact]
+    public async Task Package_WrongStatusField_InstallRejected()
+    {
+        // 狀態欄位不是最上層表頭的流程狀態欄位：套件解析狀態時先擋（CheckValidator 是第二道）。設計器已不能改 onEnter，這是唯一的寫入入口
+        var wrong = Checks.Replace("\"status\": \"sl-doc.status\", \"states\": [\"posted\"] } },", "\"status\": \"sl-line.qty\", \"states\": [\"posted\"] } },");
+        wrong.Should().NotBe(Checks);
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(22, events: wrong), Encoding.UTF8, "application/json"));
+        var body = await Body(imported);
+        imported.IsSuccessStatusCode.Should().BeFalse(body);
+        body.Should().Contain("onEnter");
     }
 }

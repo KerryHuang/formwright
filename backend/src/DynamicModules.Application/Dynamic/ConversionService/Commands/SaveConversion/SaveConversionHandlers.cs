@@ -17,6 +17,8 @@ public class CreateConversionHandler(
         var input = request.Input;
         // 扣量履約欄位（s2e §4.5 D-F3、審查 M3）：只能由積木包宣告，設計器新建時帶了回 400
         if (request.Designer && input.Definition.Lines?.FulfillsFieldId is not null) return FulfillsLocked();
+        // 子表轉換（C-05）只能由積木包宣告（fix2 N11）
+        if (request.Designer && input.Definition.Lines?.SubLines is not null) return SubLinesLocked();
         if (await validator.ValidateAsync(input, ct) is { } invalid) return invalid;
         if (await conversions.GetByKeyAsync(input.Key, ct) is not null) return ServiceResult.Conflict("轉換代碼已存在");
 
@@ -37,6 +39,9 @@ public class CreateConversionHandler(
 
     internal static ServiceResult FulfillsLocked() =>
         ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition.lines.fulfillsFieldId"] = [MessageRef.Of(MessageText.TraceTotalDesignerLocked)] });
+
+    internal static ServiceResult SubLinesLocked() =>
+        ServiceResult.Invalid(new Dictionary<string, MessageRef[]> { ["definition.lines.subLines"] = [MessageRef.Of(MessageText.FieldPackageSettingLocked)] });
 }
 
 public class UpdateConversionHandler(
@@ -65,6 +70,19 @@ public class UpdateConversionHandler(
         }
         // 改成只轉表頭（Lines 為 null）會連 fulfills 一起清掉，同樣算清除（#205）
         else if (request.Designer && conversion.Definition.Lines?.FulfillsFieldId is not null) return CreateConversionHandler.FulfillsLocked();
+        // 子表轉換（C-05）同理（fix2 N11）：現有編輯器重建 lines 時不帶 subLines，沒帶保留；帶了且不同、或改成只轉表頭而清掉都 400
+        if (request.Designer)
+        {
+            var keptSub = conversion.Definition.Lines?.SubLines;
+            if (input.Definition.Lines is { } subLinesIn)
+            {
+                if (subLinesIn.SubLines is null && keptSub is not null)
+                    input = input with { Definition = input.Definition with { Lines = subLinesIn with { SubLines = keptSub } } };
+                else if (System.Text.Json.JsonSerializer.Serialize(subLinesIn.SubLines) != System.Text.Json.JsonSerializer.Serialize(keptSub))
+                    return CreateConversionHandler.SubLinesLocked();
+            }
+            else if (keptSub is not null) return CreateConversionHandler.SubLinesLocked();
+        }
         if (await validator.ValidateAsync(input, ct, conversion.NameI18n) is { } invalid) return invalid;
 
         var modules = await validator.ModulesOfAsync(input, ct);

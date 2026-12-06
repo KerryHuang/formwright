@@ -167,6 +167,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] is "inv-lot-unique" or "inv-lot-expired-ship" or "inv-lot-expired-issue" or "inv-sreturn-lot-within" or "inv-preturn-lot-within" || c!["onEnter"] is not null);
         foreach (var c in p["checks"]!.AsArray().Where(c => (string?)c!["code"] == "inv-no-negative-stock"))
             RemoveWhere(c!["groupBy"]!.AsArray(), g => (string?)g == "move.lot");
+        RemoveWhere(p["reports"]!.AsArray(), r => (string?)r!["code"] is "invLotBalance" or "invLotTrace");
     }
 
     /// <summary>s2g4 才有的預留：預留帳模組與分錄、餘額定義、倉庫的計入可用量旗標、預留與釋放事件、已預留履約與帶出貨倉。</summary>

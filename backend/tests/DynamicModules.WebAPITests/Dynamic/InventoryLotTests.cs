@@ -1000,4 +1000,58 @@ public sealed class InventoryLotTests : IDisposable
         created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         (await SubOfAsync(w, await JsonOf(created), "shipment")).Should().BeEmpty("建議 fail closed，不自動填");
     }
+
+    // ---- fix2 N11：設計器保存不能清掉 onEnter、subLines ----
+
+    /// <summary>
+    /// 現有編輯器重建 definition 時不帶 onEnter、subLines：沒帶保留原值；帶了不同（含清掉子表轉換、新建時帶）回 400。
+    /// </summary>
+    [Fact]
+    public async Task N11_DesignerSave_OmittedOnEnterAndSubLinesKept_DifferentRejected()
+    {
+        await WorldAsync();
+        // 檢查：過期批號不能出貨（onEnter）
+        var check = (await JsonOf(await _admin.GetAsync($"{Base}/checks"))).EnumerateArray()
+            .First(c => c.GetProperty("definition").TryGetProperty("onEnter", out var e) && e.ValueKind == JsonValueKind.Object);
+        var key = check.GetProperty("key").GetString()!;
+        var original = check.GetProperty("definition").GetProperty("onEnter").GetRawText();
+        System.Text.Json.Nodes.JsonObject CheckBody(Action<System.Text.Json.Nodes.JsonObject> edit)
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(check.GetRawText())!.AsObject();
+            node.Remove("notices");
+            edit(node["definition"]!.AsObject());
+            return node;
+        }
+        var omitted = await _admin.PutAsJsonAsync($"{Base}/checks/{key}", CheckBody(d => d.Remove("onEnter")));
+        omitted.StatusCode.Should().Be(HttpStatusCode.OK, await omitted.Content.ReadAsStringAsync());
+        (await JsonOf(await _admin.GetAsync($"{Base}/checks/{key}"))).GetProperty("definition").GetProperty("onEnter").GetRawText().Should().Be(original);
+        var changed = await _admin.PutAsJsonAsync($"{Base}/checks/{key}", CheckBody(d => d["onEnter"]!["states"] = new System.Text.Json.Nodes.JsonArray()));
+        changed.StatusCode.Should().Be(HttpStatusCode.BadRequest, await changed.Content.ReadAsStringAsync());
+        var created = CheckBody(_ => { });
+        created["key"] = key + "-copy";
+        (await _admin.PostAsJsonAsync($"{Base}/checks", created)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // 轉換：採退或銷退的子表轉換
+        var conversion = (await JsonOf(await _admin.GetAsync($"{Base}/conversions"))).EnumerateArray()
+            .First(c => c.GetProperty("definition").TryGetProperty("lines", out var l) && l.ValueKind == JsonValueKind.Object
+                && l.TryGetProperty("subLines", out var sl) && sl.ValueKind == JsonValueKind.Object);
+        var ckey = conversion.GetProperty("key").GetString()!;
+        var subLines = conversion.GetProperty("definition").GetProperty("lines").GetProperty("subLines").GetRawText();
+        System.Text.Json.Nodes.JsonObject ConvBody(Action<System.Text.Json.Nodes.JsonObject> edit)
+        {
+            var node = System.Text.Json.Nodes.JsonNode.Parse(conversion.GetRawText())!.AsObject();
+            node.Remove("id");
+            edit(node["definition"]!["lines"]!.AsObject());
+            return node;
+        }
+        var keptRes = await _admin.PutAsJsonAsync($"{Base}/conversions/{ckey}", ConvBody(l => l.Remove("subLines")));
+        keptRes.StatusCode.Should().Be(HttpStatusCode.OK, await keptRes.Content.ReadAsStringAsync());
+        (await JsonOf(await _admin.GetAsync($"{Base}/conversions/{ckey}"))).GetProperty("definition").GetProperty("lines").GetProperty("subLines").GetRawText()
+            .Should().Be(subLines);
+        var diff = await _admin.PutAsJsonAsync($"{Base}/conversions/{ckey}", ConvBody(l => l["subLines"]!["copy"] = new System.Text.Json.Nodes.JsonArray()));
+        diff.StatusCode.Should().Be(HttpStatusCode.BadRequest, await diff.Content.ReadAsStringAsync());
+        var newConv = ConvBody(_ => { });
+        newConv["key"] = ckey + "-copy";
+        (await _admin.PostAsJsonAsync($"{Base}/conversions", newConv)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 }

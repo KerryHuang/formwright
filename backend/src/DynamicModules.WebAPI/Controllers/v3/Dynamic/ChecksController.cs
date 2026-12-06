@@ -19,11 +19,11 @@ public class ChecksController(IMediator mediator) : ControllerBase
 
     [HttpPost("checks")]
     public async Task<IActionResult> Create(CheckInput body) =>
-        (await mediator.Send(new CreateCheckRequest(body))).ToActionResult(this);
+        (await mediator.Send(new CreateCheckRequest(body, Designer: true))).ToActionResult(this);
 
     [HttpPut("checks/{key}")]
     public async Task<IActionResult> Update(string key, CheckInput body) =>
-        (await mediator.Send(new UpdateCheckRequest(key, body))).ToActionResult(this);
+        (await mediator.Send(new UpdateCheckRequest(key, body, Designer: true))).ToActionResult(this);
 
     [HttpDelete("checks/{key}")]
     public async Task<IActionResult> Delete(string key) =>
