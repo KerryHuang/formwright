@@ -27,7 +27,7 @@ public class InventoryPackageTests
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
-        p.Modules.Should().HaveCount(27, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）；銷退、採退各兩個模組（s2g2）；調撥、雜項、領退料各兩個與領料帳（s2g3）；預留帳（s2g4）；批號主檔與進貨、出貨、調撥、雜項、領退料、盤點調整的批號分配（s2g5）");
+        p.Modules.Should().HaveCount(29, "供應商、客戶、品項改用共用主檔；採購單搬到採購（pb3）；銷退、採退各兩個模組（s2g2）；調撥、雜項、領退料各兩個與領料帳（s2g3）；預留帳（s2g4）；批號主檔與進貨、出貨、調撥、雜項、領退料、盤點調整、銷退、採退的批號分配（s2g5）");
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
@@ -102,8 +102,8 @@ public class InventoryPackageTests
             "inv-sreturn-post", "inv-sreturn-cancel", "inv-preturn-post", "inv-preturn-cancel",
             "inv-transfer-post", "inv-transfer-cancel", "inv-misc-in-post", "inv-misc-out-post", "inv-scrap-post", "inv-misc-cancel",
             "inv-issue-post", "inv-issue-return-post", "inv-issue-cancel");
-        p.Checks.Select(c => c.Code).Should().Equal(new[] { "inv-no-negative-stock", "inv-sreturn-within-source", "inv-preturn-within-source", "inv-lot-unique" }
-            .Concat(new[] { "receipt", "shipment", "transfer", "misc", "issue", "adjust" }.SelectMany(d => new[] { $"inv-{d}-lot-match", $"inv-{d}-lot-none" }))
+        p.Checks.Select(c => c.Code).Should().Equal(new[] { "inv-no-negative-stock", "inv-sreturn-within-source", "inv-sreturn-lot-within", "inv-preturn-within-source", "inv-preturn-lot-within", "inv-lot-unique" }
+            .Concat(new[] { "receipt", "shipment", "transfer", "misc", "issue", "adjust", "preturn", "sreturn" }.SelectMany(d => new[] { $"inv-{d}-lot-match", $"inv-{d}-lot-none" }))
             .Concat(["inv-lot-expired-ship", "inv-lot-expired-issue"]));
         p.Ledgers.Select(l => l.Module).Should().Equal("move", "issue-use", "reserve");
         // 採購轉進貨改成庫存對採購的整合轉換（pb3 D-05）；包內只有兩條退回轉換（s2g2 §7.2）

@@ -121,8 +121,15 @@ public static class DynamicQueryBuilder
             ctx.Parameters.Add("pm", cp.ParentModuleId);
             ctx.Parameters.Add("ps", cp.StatusFieldKey);
             var values = string.Join(", ", cp.CancelledValues.Select((v, i) => { ctx.Parameters.Add($"pc{i}", v); return $"@pc{i}"; }));
+            var headers = $"SELECT CAST(h.\"Id\" AS TEXT) FROM \"Dynamic_Record\" h WHERE h.\"ModuleId\" = @pm AND {dialect.JsonKeyText("h.\"ValuesJson\"", "@ps")} IN ({values})";
+            if (cp.LineDetailFieldId is { } lineField)
+            {
+                // 子表：經明細列上的表頭欄位再往上一層（明細欄是參照，一定有索引）
+                ctx.Parameters.Add("pl", lineField);
+                headers = $"SELECT CAST(l.\"RecordId\" AS TEXT) FROM \"Dynamic_RecordIndex\" l WHERE l.\"FieldId\" = @pl AND l.\"RefKey\" IN ({headers})";
+            }
             where.Append(" AND r.\"Id\" NOT IN (SELECT d.\"RecordId\" FROM \"Dynamic_RecordIndex\" d WHERE d.\"FieldId\" = @pd AND d.\"RefKey\" IN ")
-                .Append($"(SELECT CAST(h.\"Id\" AS TEXT) FROM \"Dynamic_Record\" h WHERE h.\"ModuleId\" = @pm AND {dialect.JsonKeyText("h.\"ValuesJson\"", "@ps")} IN ({values})))");
+                .Append($"({headers}))");
         }
 
         if (q.SumField is null)

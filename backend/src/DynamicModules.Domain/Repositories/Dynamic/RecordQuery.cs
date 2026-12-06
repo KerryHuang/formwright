@@ -29,7 +29,11 @@ public sealed record AggregateQuery(
 /// 明細模組的檢查不計表頭處於取消類狀態的列（s2g2 設計 §7.2 D-08，和轉換帳、履約合計同一個語意）：
 /// DetailFieldId 是明細欄位，ParentModuleId 是表頭模組，StatusFieldKey 是表頭流程狀態欄位的鍵（直接讀記錄值，不靠索引），CancelledValues 是取消類狀態的選項值（opt_&lt;id&gt;）。
 /// </summary>
-public sealed record AggregateCancelledParents(long DetailFieldId, long ParentModuleId, string StatusFieldKey, IReadOnlyList<string> CancelledValues);
+public sealed record AggregateCancelledParents(long DetailFieldId, long ParentModuleId, string StatusFieldKey, IReadOnlyList<string> CancelledValues)
+{
+    /// <summary>子表（s2g5 D-110）：DetailFieldId 指向明細列，再經這個明細列上的表頭欄位找到表頭；null 是一般明細（直接指向表頭）。</summary>
+    public long? LineDetailFieldId { get; init; }
+}
 
 /// <summary>
 /// Count：組內筆數；ScaledSum：SumField 的 ScaledValue 加總（沒有任何列時為 0）；

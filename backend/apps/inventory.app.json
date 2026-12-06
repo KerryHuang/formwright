@@ -2460,6 +2460,189 @@
                 "showInList": true,
                 "isFilterable": true
               }
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "sreturn-lot.line",
+                  "function": "sum",
+                  "aggregateField": "sreturn-lot.qty"
+                }
+              }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "sreturn-lot",
+      "key": "inv-sreturn-lot",
+      "name": {
+        "zh-TW": "銷退批號分配",
+        "en-US": "Sales return lot allocation",
+        "th": "การจัดสรรล็อตรับคืนจากลูกค้า",
+        "vi": "Phân bổ lô hàng bán bị trả lại"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "銷退明細",
+                "en-US": "Sales return line",
+                "th": "รายการรับคืนจากลูกค้า",
+                "vi": "Dòng hàng bán bị trả lại"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "sreturn-line"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "sourceAlloc",
+              "type": "reference",
+              "label": {
+                "zh-TW": "原出貨分配",
+                "en-US": "Original shipment allocation",
+                "th": "การจัดสรรส่งสินค้าต้นทาง",
+                "vi": "Phân bổ xuất gốc"
+              },
+              "config": {
+                "relation": "lineTrace",
+                "readOnly": true,
+                "required": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "shipment-lot"
+                }
+              }
+            },
+            {
+              "code": "lot",
+              "type": "reference",
+              "label": {
+                "zh-TW": "批號",
+                "en-US": "Lot",
+                "th": "ล็อต",
+                "vi": "Lô"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "lot"
+                },
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位）",
+                "en-US": "Quantity (stock unit)",
+                "th": "จำนวน (หน่วยสต็อก)",
+                "vi": "Số lượng (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true
+              }
             }
           ]
         }
@@ -3076,6 +3259,185 @@
                 "formula": "{qty} * {price}",
                 "resultType": "currency",
                 "scale": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "preturn-lot.line",
+                  "function": "sum",
+                  "aggregateField": "preturn-lot.qty"
+                }
+              }
+            },
+            {
+              "code": "lotControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "批號控管",
+                "en-US": "Lot controlled",
+                "th": "ควบคุมล็อต",
+                "vi": "Quản lý theo lô"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "item",
+                    "field": "item/item.lotControlled"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "preturn-lot",
+      "key": "inv-preturn-lot",
+      "name": {
+        "zh-TW": "採退批號分配",
+        "en-US": "Purchase return lot allocation",
+        "th": "การจัดสรรล็อตคืนผู้ขาย",
+        "vi": "Phân bổ lô trả hàng mua"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "採退明細",
+                "en-US": "Purchase return line",
+                "th": "รายการคืนผู้ขาย",
+                "vi": "Dòng trả hàng mua"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "preturn-line"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "sourceAlloc",
+              "type": "reference",
+              "label": {
+                "zh-TW": "原進貨分配",
+                "en-US": "Original receipt allocation",
+                "th": "การจัดสรรรับเข้าต้นทาง",
+                "vi": "Phân bổ nhập gốc"
+              },
+              "config": {
+                "relation": "lineTrace",
+                "readOnly": true,
+                "required": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "receipt-lot"
+                }
+              }
+            },
+            {
+              "code": "lotNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "批號",
+                "en-US": "Lot",
+                "th": "ล็อต",
+                "vi": "Lô"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位）",
+                "en-US": "Quantity (stock unit)",
+                "th": "จำนวน (หน่วยสต็อก)",
+                "vi": "Số lượng (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
                 "showInList": true
               }
             }
@@ -6983,6 +7345,25 @@
           "in": [
             "goods"
           ]
+        },
+        "subLines": {
+          "sourceModule": "shipment-lot",
+          "targetModule": "sreturn-lot",
+          "sourceField": "sreturn-lot.sourceAlloc",
+          "copy": [
+            {
+              "from": "shipment-lot.lot",
+              "to": "sreturn-lot.lot"
+            },
+            {
+              "from": "shipment-lot.expiry",
+              "to": "sreturn-lot.expiry"
+            },
+            {
+              "from": "shipment-lot.qty",
+              "to": "sreturn-lot.qty"
+            }
+          ]
         }
       }
     },
@@ -7051,6 +7432,25 @@
           "field": "item/item.itemType",
           "in": [
             "goods"
+          ]
+        },
+        "subLines": {
+          "sourceModule": "receipt-lot",
+          "targetModule": "preturn-lot",
+          "sourceField": "preturn-lot.sourceAlloc",
+          "copy": [
+            {
+              "from": "receipt-lot.lotNo",
+              "to": "preturn-lot.lotNo"
+            },
+            {
+              "from": "receipt-lot.expiry",
+              "to": "preturn-lot.expiry"
+            },
+            {
+              "from": "receipt-lot.qty",
+              "to": "preturn-lot.qty"
+            }
           ]
         }
       }
@@ -9191,6 +9591,81 @@
                 "field": "sreturn.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "sreturn-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "sreturn-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "sreturn-lot.line",
+                "field": "sreturn-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "sreturn.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "sreturn-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "sreturn-lot.qty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "sreturn-lot.line",
+                "field": "sreturn-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "sreturn-lot.line",
+                "field": "sreturn-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_sales-return"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "sreturn.no"
+              }
+            }
           ]
         }
       ]
@@ -9220,6 +9695,13 @@
           "target": "move",
           "ofEvent": "inv-sreturn-post",
           "ofEffect": "post"
+        },
+        {
+          "code": "undo-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-sreturn-post",
+          "ofEffect": "post-lot"
         }
       ]
     },
@@ -9305,6 +9787,111 @@
                 "field": "preturn.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "preturn-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "lot",
+          "kind": "create",
+          "target": "lot",
+          "each": "preturn-lot",
+          "match": {
+            "fields": [
+              "lot.item",
+              "lot.lotNo"
+            ],
+            "mode": "use"
+          },
+          "as": "srcLot",
+          "set": [
+            {
+              "to": "lot.item",
+              "from": {
+                "side": "line",
+                "via": "preturn-lot.line",
+                "field": "preturn-line.item"
+              }
+            },
+            {
+              "to": "lot.lotNo",
+              "from": {
+                "side": "line",
+                "field": "preturn-lot.lotNo"
+              }
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "preturn-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "preturn-lot.line",
+                "field": "preturn-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "preturn.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "as": "srcLot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "formula": {
+                "side": "line",
+                "expr": "-{preturn-lot.qty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "preturn-lot.line",
+                "field": "preturn-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "preturn-lot.line",
+                "field": "preturn-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_purchase-return"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "preturn.no"
+              }
+            }
           ]
         }
       ]
@@ -9334,6 +9921,13 @@
           "target": "move",
           "ofEvent": "inv-preturn-post",
           "ofEffect": "post"
+        },
+        {
+          "code": "undo-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-preturn-post",
+          "ofEffect": "post-lot"
         }
       ]
     },
@@ -10708,6 +11302,36 @@
       }
     },
     {
+      "code": "inv-sreturn-lot-within",
+      "name": {
+        "zh-TW": "退回批號不超過原分配",
+        "en-US": "Returned lots within original allocation",
+        "th": "ล็อตที่คืนไม่เกินการจัดสรรเดิม",
+        "vi": "Lô trả không vượt phân bổ gốc"
+      },
+      "active": true,
+      "module": "sreturn-lot",
+      "groupBy": [
+        "sreturn-lot.sourceAlloc"
+      ],
+      "function": "sum",
+      "field": "sreturn-lot.qty",
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "field": "shipment-lot.qty",
+          "via": "sreturn-lot.sourceAlloc"
+        }
+      },
+      "message": {
+        "zh-TW": "退回批號數量 {value} 超過原分配量 {limit}",
+        "en-US": "Returned lot quantity {value} exceeds the original allocation {limit}",
+        "th": "จำนวนล็อตที่คืน {value} เกินการจัดสรรเดิม {limit}",
+        "vi": "Số lượng lô trả {value} vượt phân bổ gốc {limit}"
+      }
+    },
+    {
       "code": "inv-preturn-within-source",
       "name": {
         "zh-TW": "退回量不超過原單",
@@ -10735,6 +11359,36 @@
         "en-US": "Returned quantity {value} exceeds the original quantity {limit}",
         "th": "จำนวนคืน {value} เกินจำนวนในเอกสารต้นทาง {limit}",
         "vi": "Số lượng trả {value} vượt số lượng gốc {limit}"
+      }
+    },
+    {
+      "code": "inv-preturn-lot-within",
+      "name": {
+        "zh-TW": "退回批號不超過原分配",
+        "en-US": "Returned lots within original allocation",
+        "th": "ล็อตที่คืนไม่เกินการจัดสรรเดิม",
+        "vi": "Lô trả không vượt phân bổ gốc"
+      },
+      "active": true,
+      "module": "preturn-lot",
+      "groupBy": [
+        "preturn-lot.sourceAlloc"
+      ],
+      "function": "sum",
+      "field": "preturn-lot.qty",
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "field": "receipt-lot.qty",
+          "via": "preturn-lot.sourceAlloc"
+        }
+      },
+      "message": {
+        "zh-TW": "退回批號數量 {value} 超過原分配量 {limit}",
+        "en-US": "Returned lot quantity {value} exceeds the original allocation {limit}",
+        "th": "จำนวนล็อตที่คืน {value} เกินการจัดสรรเดิม {limit}",
+        "vi": "Số lượng lô trả {value} vượt phân bổ gốc {limit}"
       }
     },
     {
@@ -11314,6 +11968,190 @@
       },
       "onEnter": {
         "status": "adjust.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-preturn-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "preturn-line",
+      "groupBy": [
+        "preturn-line.preturn",
+        "preturn-line.seq"
+      ],
+      "function": "sum",
+      "field": "preturn-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "preturn-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "preturn-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "preturn.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-preturn-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "preturn-line",
+      "groupBy": [
+        "preturn-line.preturn",
+        "preturn-line.seq"
+      ],
+      "function": "sum",
+      "field": "preturn-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "preturn-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "preturn-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "preturn.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-sreturn-lot-match",
+      "name": {
+        "zh-TW": "批號分配等於數量",
+        "en-US": "Lot allocation equals quantity",
+        "th": "การจัดสรรล็อตเท่ากับจำนวน",
+        "vi": "Phân bổ lô bằng số lượng"
+      },
+      "active": true,
+      "module": "sreturn-line",
+      "groupBy": [
+        "sreturn-line.sreturn",
+        "sreturn-line.seq"
+      ],
+      "function": "sum",
+      "field": "sreturn-line.lotQty",
+      "where": {
+        "all": [
+          {
+            "field": "sreturn-line.lotControlled",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "field": "sreturn-line.stockQty"
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 批號分配 {value}，與數量 {limit} 不符",
+        "en-US": "#{f:seq} lot allocation {value} does not match quantity {limit}",
+        "th": "#{f:seq} การจัดสรรล็อต {value} ไม่ตรงกับจำนวน {limit}",
+        "vi": "#{f:seq} phân bổ lô {value} không khớp số lượng {limit}"
+      },
+      "onEnter": {
+        "status": "sreturn.status",
+        "states": [
+          "posted"
+        ]
+      }
+    },
+    {
+      "code": "inv-sreturn-lot-none",
+      "name": {
+        "zh-TW": "非批號控管品項不分配批號",
+        "en-US": "No lot allocation for non-lot items",
+        "th": "สินค้าที่ไม่ควบคุมล็อตห้ามจัดสรรล็อต",
+        "vi": "Mặt hàng không quản lý lô không phân bổ lô"
+      },
+      "active": true,
+      "module": "sreturn-line",
+      "groupBy": [
+        "sreturn-line.sreturn",
+        "sreturn-line.seq"
+      ],
+      "function": "sum",
+      "field": "sreturn-line.lotQty",
+      "where": {
+        "any": [
+          {
+            "field": "sreturn-line.lotControlled",
+            "op": "eq",
+            "value": false
+          },
+          {
+            "field": "sreturn-line.lotControlled",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "eq",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "#{f:seq} 品項不是批號控管，不能有批號分配",
+        "en-US": "#{f:seq} the item is not lot controlled; remove the lot allocation",
+        "th": "#{f:seq} สินค้าไม่ได้ควบคุมล็อต ห้ามมีการจัดสรรล็อต",
+        "vi": "#{f:seq} mặt hàng không quản lý theo lô, không được phân bổ lô"
+      },
+      "onEnter": {
+        "status": "sreturn.status",
         "states": [
           "posted"
         ]

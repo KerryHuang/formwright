@@ -78,11 +78,19 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     private async Task<AggregateCancelledParents?> CancelledParentsAsync(Module module, CancellationToken ct)
     {
         if (ModuleRelations.DetailFieldOf(module) is not { Config.RefTarget.Key: { } parentKey } detail) return null;
-        if (await modules.GetByKeyAsync(parentKey, true, ct) is not { Workflow: { } wf } parent) return null;
+        if (await modules.GetByKeyAsync(parentKey, true, ct) is not { } parent) return null;
+        // 子表（D-110）：表頭在上兩層，經明細列的表頭欄位找
+        Field? lineDetail = null;
+        if (ModuleRelations.DetailFieldOf(parent) is { Config.RefTarget.Key: { } headerKey } lineField)
+        {
+            if (await modules.GetByKeyAsync(headerKey, true, ct) is not { } header) return null;
+            (lineDetail, parent) = (lineField, header);
+        }
+        if (parent.Workflow is not { } wf) return null;
         var status = parent.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId);
         if (status is null) return null;
         var cancelled = wf.States.Where(s => s.Cancelled).Select(s => $"opt_{s.OptionId}").ToList();
-        return cancelled.Count == 0 ? null : new AggregateCancelledParents(detail.Id, parent.Id, status.Key, cancelled);
+        return cancelled.Count == 0 ? null : new AggregateCancelledParents(detail.Id, parent.Id, status.Key, cancelled) { LineDetailFieldId = lineDetail?.Id };
     }
 
     /// <summary>這個狀態（寫入前或寫入後的值）符合 where 才有組。</summary>

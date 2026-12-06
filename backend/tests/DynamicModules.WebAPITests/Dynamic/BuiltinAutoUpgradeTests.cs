@@ -141,7 +141,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
     /// <summary>s2g5 才有的批號：批號主檔與分配子表、已分配彙總、異動的批號、品項的批號欄位、批號事件與檢查、不可負依批號。</summary>
     private static void StripLots(JsonNode p)
     {
-        string[] added = ["lot", "receipt-lot", "shipment-lot", "transfer-lot", "misc-lot", "issue-lot", "adjust-lot"];
+        string[] added = ["lot", "receipt-lot", "shipment-lot", "transfer-lot", "misc-lot", "issue-lot", "adjust-lot", "sreturn-lot", "preturn-lot"];
         void RemoveWhere(JsonArray array, Func<JsonNode?, bool> match)
         {
             foreach (var n in array.Where(match).ToList()) array.Remove(n);
@@ -158,7 +158,8 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             RemoveWhere(effects, fx => (string?)fx!["code"] is "lot" || ((string?)fx!["code"])?.EndsWith("-lot") == true);
             foreach (var fx in effects) fx!.AsObject().Remove("eachWhere");
         }
-        RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] is "inv-lot-unique" or "inv-lot-expired-ship" or "inv-lot-expired-issue" || c!["onEnter"] is not null);
+        foreach (var c in p["conversions"]?.AsArray() ?? []) c!["lines"]?.AsObject().Remove("subLines");
+        RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] is "inv-lot-unique" or "inv-lot-expired-ship" or "inv-lot-expired-issue" or "inv-sreturn-lot-within" or "inv-preturn-lot-within" || c!["onEnter"] is not null);
         foreach (var c in p["checks"]!.AsArray().Where(c => (string?)c!["code"] == "inv-no-negative-stock"))
             RemoveWhere(c!["groupBy"]!.AsArray(), g => (string?)g == "move.lot");
     }

@@ -426,4 +426,61 @@ public sealed class InventoryLotTests : IDisposable
         body.Should().Contain($"details.{w.Rig.Key("receipt-lot")}[0].{s["批號"]}").And.Contain("此欄位必填");
         (await LotsAsync(w)).Should().BeEmpty();
     }
+
+    private async Task<JsonElement> ConvertAsync(string conversion, JsonElement source, string lineModule, decimal qty)
+    {
+        var lineId = source.GetProperty("details").GetProperty(lineModule)[0].GetProperty("id").GetInt64();
+        var res = await _admin.PostAsJsonAsync($"{Base}/records/{Id(source)}/conversions/{conversion}/convert",
+            new { lines = new[] { new { sourceLineId = lineId, quantity = qty } } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var body = await JsonOf(res);
+        return await JsonOf(await _admin.GetAsync($"{Base}/records/{(body.TryGetProperty("record", out var r) ? r : body).GetProperty("id").GetInt64()}"));
+    }
+
+    private static List<JsonElement> SubRows(JsonElement doc, string lineModule, string subModule) =>
+        doc.GetProperty("details").GetProperty(lineModule)[0].GetProperty("details").GetProperty(subModule).EnumerateArray().ToList();
+
+    /// <summary>T-G49：銷退轉換依原分配列預填兩列（步驟 1）；退 L1 70 超過原分配 60 擋 400（步驟 2）；採退只帶原進貨的批號（步驟 3）。</summary>
+    [Fact]
+    public async Task TG49_ReturnLots_PrefilledFromSource_WithinOriginal_OriginalLotsOnly()
+    {
+        var w = await WorldAsync();
+        var receipt = await PostedReceiptAsync(w, 100, ("L1", 30, 60), ("L2", 90, 40));
+        var lots = await LotsAsync(w);
+        var shipment = await w.Rig.TransitionOk(_admin, await ShipmentAsync(w, 100, (lots["L1"], 60), (lots["L2"], 40)), "shipment", "已出貨");
+
+        // 步驟 1：預填兩列，批號與效期照原分配
+        var sreturn = await ConvertAsync("inv-shipment-to-sreturn", shipment, w.Rig.Key("shipment-line"), 100);
+        var rs = await w.Rig.F("sreturn-lot");
+        var rows = SubRows(sreturn, w.Rig.Key("sreturn-line"), w.Rig.Key("sreturn-lot"));
+        rows.Select(x => (Ref(x, rs["批號"]), Num(x, rs["數量（庫存單位）"]))).Should().Equal((lots["L1"], 60m), (lots["L2"], 40m));
+
+        // 步驟 2：L1 改退 70，超過原分配 60
+        var line = sreturn.GetProperty("details").GetProperty(w.Rig.Key("sreturn-line"))[0];
+        var over = await _admin.PutAsJsonAsync($"{Base}/records/{Id(sreturn)}", new
+        {
+            values = new Dictionary<string, object>(), rowVersion = sreturn.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("sreturn-line")] = [new { id = Id(line), rowVersion = line.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object>(),
+                    details = new Dictionary<string, object[]> { [w.Rig.Key("sreturn-lot")] = [new { id = Id(rows[0]), rowVersion = rows[0].GetProperty("rowVersion").GetString(),
+                        values = new Dictionary<string, object> { [rs["數量（庫存單位）"]] = 70 } }] } }]
+            }
+        });
+        var body = await over.Content.ReadAsStringAsync();
+        over.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("退回批號數量 70 超過原分配量 60");
+
+        // 原樣過帳：依分配列記批號入庫
+        await w.Rig.TransitionOk(_admin, await w.Rig.GetAsync(Id(sreturn)), "sreturn", "已過帳");
+        (await LotMovesAsync(w)).Where(m => m.Qty > 0).Should().Contain([(lots["L1"], 60m), (lots["L2"], 40m)]);
+
+        // 步驟 3：採退轉換只帶原進貨的分配列（批號號碼照原列），過帳時找回同一個批號
+        var preturn = await ConvertAsync("inv-receipt-to-preturn", receipt, w.Rig.Key("receipt-line"), 100);
+        var ps = await w.Rig.F("preturn-lot");
+        SubRows(preturn, w.Rig.Key("preturn-line"), w.Rig.Key("preturn-lot")).Select(x => Str(x, ps["批號"])).Should().Equal("L1", "L2");
+        await w.Rig.TransitionOk(_admin, preturn, "preturn", "已過帳");
+        (await LotMovesAsync(w)).Where(m => m.Qty < 0).Should().Contain([(lots["L1"], -60m), (lots["L2"], -40m)]);
+        (await LotsAsync(w)).Should().HaveCount(2, "採退用原批號，不新建");
+    }
 }
