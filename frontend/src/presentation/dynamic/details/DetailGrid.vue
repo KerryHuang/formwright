@@ -33,6 +33,8 @@ const props = defineProps<{
   headerFields?: SchemaField[];
   /** 子表（s2g5 C-05）有錯誤的列（伺服器或用戶端驗證），列上標示、手機卡片展開。 */
   subHasError?: (uid: string) => boolean;
+  /** 放在對話框裡時的容器寬度（px），表格據此決定是否改卡片。 */
+  containerWidth?: number;
 }>();
 const emit = defineEmits<{
   'update:modelValue': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string];
@@ -314,7 +316,7 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
     </div>
     <InlineEditableDataTable
       :columns="columns" :rows="visibleRows" :row-key="(r) => r.uid" :readonly="readonly"
-      :has-error="hasError" :is-cell-hidden="cellHidden" @add="addRow"
+      :has-error="hasError" :is-cell-hidden="cellHidden" :container-width="containerWidth" @add="addRow"
     >
       <template #summary="{ row }">{{ summaryOf(row) }}</template>
       <template v-for="f in fields" :key="f.key" #[`cell-${f.key}`]="{ row, labelId }">

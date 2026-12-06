@@ -53,6 +53,8 @@ const short = computed(() => need.value !== null && allocated.value !== need.val
 
 const grid = ref<InstanceType<typeof DetailGrid> | null>(null);
 const suggesting = ref(false);
+/** 抽屜內容的實際寬度：比螢幕窄（平板寬約 779px），子表表格依它決定是否改卡片。 */
+const width = ref(0);
 const canSuggest = computed(() => !props.readonly && !props.manualOnly && !!allocation.value?.suggest);
 // 重新建議會刪掉既有列；有列被列規則鎖住（伺服器也不准刪）就停用並說明，不只換掉一部分（U3）
 const lockedRows = computed(() => rows.value.some((r) => !r.deleted && rowRuleState(props.sub, r).readOnlyAll));
@@ -107,6 +109,7 @@ async function suggest() {
 <template>
   <q-dialog :model-value="modelValue" :maximized="$q.screen.lt.sm" @update:model-value="(v) => emit('update:modelValue', v)">
     <q-card class="sub-line-drawer column no-wrap" data-testid="sub-line-drawer">
+      <q-resize-observer @resize="(s) => (width = s.width)" />
       <q-card-section class="row items-center no-wrap q-pb-sm">
         <div class="col text-h6" style="overflow-wrap: anywhere">
           {{ t('dynamic.subLines.title', { name: resolveI18n(sub.name, locale), line: rowIndex + 1 }) }}
@@ -137,7 +140,7 @@ async function suggest() {
         </div>
         <DetailGrid
           ref="grid" :detail="sub" :model-value="rows" :readonly="readonly" :manual-only="manualOnly" :errors="errors"
-          :header-values="row.values" :header-fields="detail.fields"
+          :header-values="row.values" :header-fields="detail.fields" :container-width="width || undefined"
           @update:model-value="(r) => emit('update:rows', r)" @edit-cell="(uid, key) => emit('edit-cell', uid, key)"
           @scales="(sc) => emit('scales', sc)"
         />

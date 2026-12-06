@@ -205,6 +205,15 @@ describe('子表分配抽屜', () => {
     expect(w.emitted('scales')?.[0]).toEqual([sc]);
   });
 
+  it('子表表格依抽屜實際寬度決定是否改卡片', async () => {
+    const [row] = toRowStates([record(1, { f_12: 3, f_13: 10 })]);
+    const w = mountDrawer(row!);
+    await flushPromises();
+    w.findComponent({ name: 'QResizeObserver' }).vm.$emit('resize', { width: 779, height: 400 });
+    await flushPromises();
+    expect(w.findComponent(DetailGrid).props('containerWidth')).toBe(779);
+  });
+
   it('沒有建議描述就沒有建議按鈕', async () => {
     const [row] = toRowStates([record(1, { f_12: 3, f_13: 10 })]);
     mountDrawer(row!, { sub: sub({ sumFieldKey: 'f_14', qtyFieldKey: 'f_23' }) });

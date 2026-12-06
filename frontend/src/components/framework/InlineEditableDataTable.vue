@@ -11,6 +11,8 @@ const props = defineProps<{
   hasError?: (row: T) => boolean;
   /** 手機卡片用：這一列不顯示的欄位，連欄名一起略過（表格模式照舊留空格）。 */
   isCellHidden?: (row: T, name: string) => boolean;
+  /** 放在比螢幕窄的容器（例如對話框）裡時傳容器寬度（px）：改以它套同一組門檻，不看螢幕寬度。 */
+  containerWidth?: number;
 }>();
 const emit = defineEmits<{ add: [] }>();
 defineSlots<Record<`cell-${string}`, (p: {
@@ -26,7 +28,12 @@ const { t } = useI18n();
 const $q = useQuasar();
 /** 平板寬度放得下的欄數上限（版面技術限制）：超過就跟手機一樣改卡片，表格才不會橫捲。 */
 const TABLET_MAX_COLUMNS = 8;
-const asCards = computed(() => $q.screen.lt.sm || ($q.screen.lt.md && props.columns.length > TABLET_MAX_COLUMNS));
+const asCards = computed(() => {
+  const w = props.containerWidth;
+  const phone = w ? w < $q.screen.sizes.sm : $q.screen.lt.sm;
+  const tablet = w ? w < $q.screen.sizes.md : $q.screen.lt.md;
+  return phone || (tablet && props.columns.length > TABLET_MAX_COLUMNS);
+});
 const uid = useId();
 const labelId = (row: T, name: string) => `${uid}-${props.rowKey(row)}-${name}`;
 

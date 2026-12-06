@@ -8,7 +8,7 @@ import InlineEditableDataTable from './InlineEditableDataTable.vue';
 
 type Row = { id: string; name: string };
 
-function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => boolean, extraColumns = 0) {
+function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => boolean, extraColumns = 0, containerWidth?: number) {
   window.innerWidth = width;
   window.dispatchEvent(new Event('resize'));
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
@@ -19,6 +19,7 @@ function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => b
       rowKey: (r: unknown) => (r as Row).id, // mount() does not infer the generic T
       readonly,
       ...(hasError && { hasError }),
+      ...(containerWidth !== undefined && { containerWidth }),
     },
     slots: {
       summary: ({ row }: { row: unknown }) => h('span', { class: 'sum' }, `摘要${(row as Row).name}`),
@@ -31,8 +32,8 @@ function mountTable(readonly = false, width = 1366, hasError?: (r: unknown) => b
 }
 
 /** Quasar 的 screen 以 debounce 更新，掛載後等它套用寬度。 */
-async function mountAt(width: number, readonly = false, hasError?: (r: unknown) => boolean, extraColumns = 0) {
-  const w = mountTable(readonly, width, hasError, extraColumns);
+async function mountAt(width: number, readonly = false, hasError?: (r: unknown) => boolean, extraColumns = 0, containerWidth?: number) {
+  const w = mountTable(readonly, width, hasError, extraColumns, containerWidth);
   await new Promise((r) => setTimeout(r, 150));
   await flushPromises();
   return w;
@@ -72,6 +73,14 @@ describe('InlineEditableDataTable', () => {
     expect((await mountAt(820, false, undefined, 2)).find('table').exists()).toBe(true);
     document.body.innerHTML = '';
     expect((await mountAt(1366, false, undefined, 13)).find('table').exists()).toBe(true);
+  });
+
+  it('inside a narrower container (dialog) the container width decides, not the screen', async () => {
+    expect(cards(await mountAt(1366, false, undefined, 13, 779))).toHaveLength(2);
+    document.body.innerHTML = '';
+    expect(cards(await mountAt(1366, false, undefined, 2, 560))).toHaveLength(2);
+    document.body.innerHTML = '';
+    expect((await mountAt(1366, false, undefined, 13, 1100)).find('table').exists()).toBe(true);
   });
 
   it('wide screens render the table, not cards', async () => {
