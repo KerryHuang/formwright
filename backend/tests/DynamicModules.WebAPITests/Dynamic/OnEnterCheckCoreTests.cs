@@ -186,6 +186,52 @@ public sealed class OnEnterCheckCoreTests : IDisposable
         (await StatusOfAsync(fullDoc)).Should().Be(posted);
     }
 
+    /// <summary>
+    /// 取消切換（s2g5 fix1 評估 WithDetailsOfCancelToggledAsync）：聚合依兩層上的表頭排除取消單的子表列（D-110），
+    /// 表頭從取消轉回來時子表列重新計入，子表上的一般檢查（非進入狀態）也要重驗。
+    /// 子表檢查「分配代號全系統不重複」：單一作廢後單二用同代號可存；單一轉回草稿時要被擋。
+    /// </summary>
+    [Fact]
+    public async Task UncancelHeader_SubLineChecksReevaluated()
+    {
+        const string check = """
+            , "checks": [ { "code": "tsl-alloc-code-unique", "name": { "zh-TW": "分配代號不重複" }, "active": true, "module": "sl-alloc",
+                "groupBy": ["sl-alloc.code"], "function": "count", "field": null, "where": null,
+                "assert": { "op": "lte", "limit": { "const": 1, "field": null, "via": null } },
+                "message": { "zh-TW": "分配代號 {f:code} 重複" } } ]
+            """;
+        var package = SubLineCoreTests.Package(22, events: check)
+            .Replace("""{ "code": "posted", "label": { "zh-TW": "已過帳" }, "color": null } ],""",
+                """{ "code": "posted", "label": { "zh-TW": "已過帳" }, "color": null }, { "code": "void", "label": { "zh-TW": "作廢" }, "color": null } ],""")
+            .Replace("""{ "option": "posted", "readOnly": true } ],""", """{ "option": "posted", "readOnly": true }, { "option": "void", "readOnly": true, "cancelled": true } ],""")
+            .Replace("""{ "from": "draft", "to": "posted", "groups": [] } ]""",
+                """{ "from": "draft", "to": "posted", "groups": [] }, { "from": "draft", "to": "void", "groups": [] }, { "from": "void", "to": "draft", "groups": [] } ]""");
+        package.Should().Contain("\"void\", \"readOnly\": true, \"cancelled\": true").And.Contain("\"from\": \"void\"");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(package, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+
+        var a = await FieldsByLabel(_admin, Alloc);
+        var d = await FieldsByLabel(_admin, Doc);
+        async Task<HttpResponseMessage> SetStatusAsync(JsonElement doc, string label) =>
+            await _admin.PutAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}", new
+            {
+                values = new Dictionary<string, object> { [d["狀態"]] = await StatusAsync(d["狀態"], label) },
+                rowVersion = doc.GetProperty("rowVersion").GetString()
+            });
+
+        var first = await CreateDocAsync(("甲", 5m, [AllocRow(a, "A", 5m)]));
+        var voided = await SetStatusAsync(first, "作廢");
+        voided.StatusCode.Should().Be(HttpStatusCode.OK, await Body(voided));
+        await CreateDocAsync(("乙", 5m, [AllocRow(a, "A", 5m)]));   // 單一作廢，代號 A 可再用
+
+        var back = await SetStatusAsync(await JsonOf(voided), "草稿");
+        var body = await Body(back);
+        back.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("分配代號 A 重複");
+    }
+
     [Fact]
     public async Task OnEnter_InFormat21_PackageRejected()
     {

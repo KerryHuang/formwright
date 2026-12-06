@@ -170,6 +170,7 @@ public class CheckStage(
     {
         var extra = new List<JournalEntry>();
         var seen = merged.Select(e => e.RecordId).ToHashSet();
+        var detailModules = new Dictionary<string, IReadOnlyList<(Module Child, Field ParentField)>>();
         foreach (var byModule in merged.Where(e => e is { Kind: JournalKind.Modified, BeforeValues: not null, BeforeDeleted: false, AfterDeleted: false })
                      .GroupBy(e => e.ModuleId))
         {
@@ -181,12 +182,20 @@ public class CheckStage(
                 && v is { ValueKind: System.Text.Json.JsonValueKind.String } text && cancelled.Contains(text.GetString()!);
             var toggled = byModule.Where(e => IsCancelled(e.BeforeValues) && !IsCancelled(e.AfterValues)).ToList();
             if (toggled.Count == 0) continue;
-            var details = await modules.ListDetailModulesAsync(module.Key, ct);
-            foreach (var entry in toggled)
-                foreach (var (child, detailField) in details)
-                    foreach (var row in await records.ListByRefAsync(detailField.Id, entry.RecordId.ToString(), ct))
+            // 明細與子表（D-110）都要：聚合依兩層上的表頭排除取消單的子表列，轉回來時子表列也重新計入
+            var pending = new Queue<(string ModuleKey, long RecordId)>(toggled.Select(e => (module.Key, e.RecordId)));
+            while (pending.TryDequeue(out var parent))
+                foreach (var (child, detailField) in detailModules.TryGetValue(parent.ModuleKey, out var known) ? known
+                             : detailModules[parent.ModuleKey] = await modules.ListDetailModulesAsync(parent.ModuleKey, ct))
+                {
+                    var rows = await records.ListByRefAsync(detailField.Id, parent.RecordId.ToString(), ct);
+                    foreach (var row in rows)
+                    {
                         if (seen.Add(row.Id))
                             extra.Add(new JournalEntry(0, row.Id, child.Id, JournalKind.Modified, null, false, row.ValuesJson, false, true, row.OwnerUserId));
+                        pending.Enqueue((child.Key, row.Id));
+                    }
+                }
         }
         return extra.Count == 0 ? merged : [.. merged, .. extra];
     }
