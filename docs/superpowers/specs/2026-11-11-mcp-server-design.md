@@ -703,7 +703,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
   - PKCE S256。
   - Resource Indicators（RFC 8707）並驗 audience。
   - 驗 `iss`（RFC 9207）。
-  - client 註冊只做 CIMD（依 Claude 官方文件，宣告 CIMD 時改用 CIMD，2026-12-05 查證；DCR 已 deprecated，列條件段 mcp4c；⚠️ 實機未驗：原寫「Claude.ai 預設仍走 DCR」與官方文件不一致，mcp4a 實機確認，若不走 CIMD 則 mcp4c 變必要，見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §20 R-01）。
+  - client 註冊只做 CIMD（依 Claude 官方文件，授權伺服器 metadata 同時宣告 client_id_metadata_document_supported 與 token_endpoint_auth_methods_supported 含 none 時改用 CIMD，2026-12-05 查證；DCR 已 deprecated［MCP 規格說法］，列條件段 mcp4c；原寫「Claude.ai 預設仍走 DCR」已更正，AC-30 實機仍確認，若不走 CIMD 則 mcp4c 變必要，見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §20 R-01）。
 - 授權伺服器內建在產品裡，同意頁由 Formwright 自己顯示並要求登入。所以沒有規範所說的「代理第三方授權伺服器」型 confused deputy 問題。
   - 仍照規範做：每個 client 都要使用者同意、redirect URI 精確比對、state 單次。
 - OAuth 授權與個人權杖顯示在同一個個人頁（分「AI 服務連接器」「存取權杖」兩區）、同樣可撤銷，稽核的權杖欄記授權 id。細節見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md)。

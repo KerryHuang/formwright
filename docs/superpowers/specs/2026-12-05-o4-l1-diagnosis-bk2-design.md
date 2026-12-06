@@ -211,7 +211,7 @@ O5、O6 的設計同時在寫，這一節是它們要依賴的東西，改這裡
 
 ## 6. bk2：雲端隔離備份儲存
 
-### 6.1 選型（O4-U1，主控裁決；⚠️ 外部事實待查證，見 §22）
+### 6.1 選型（O4-U1，主控裁決；外部已查證 2026-12-05，見 §22 剩餘未驗項）
 
 **Cloudflare R2，開在一個新的、獨立的 Cloudflare 帳號**（不是 O3 那個；使用者 2026-11-21 裁決「不和 O3 帳號共用」）。
 
@@ -982,7 +982,7 @@ Demo 站是地端版（`Ops:Edition` 沒設）、開著 `Demo:LoginEnabled`（�
 
 | # | 裁決 | 決定（照推薦） | 具體例子 | 推薦理由 | 選錯的代價 |
 |---|---|---|---|---|---|
-| O4-U1 | 主控裁決（2026-12-05 domain-advisor 分流，不另問）；⚠️ 外部事實待查證（R2 每個帳號的 bucket 數上限、R2 token 能否改 bucket lock，見 §22） | 隔離備份用 **Cloudflare R2**，開在用另一個 Email 註冊、開雙因素的新 Cloudflare 帳號；每個雲端客戶一個 bucket、一把只限那個 bucket 的讀寫 token | 使用者用備用信箱註冊 Cloudflare、建 `fw-backup-dev`、照範本貼鎖規則、建 token 貼進部署 secret；agent 被誘導也找不到任何備份憑證，產品主機被入侵也刪不掉 35 天內的備份 | 前綴各自的鎖（附件分期需要）、覆寫與刪除都回 409、egress 免費、免費 10 GB、使用者熟 Cloudflare；token 限定 bucket 讓一個客戶出事碰不到別家 | R2 的鎖能被帳號管理者移除（不是 compliance）。要防「使用者自己的登入被盜」就改 B2 compliance：產品多寫一種鎖檢查約半個小段、重新累積一個保留期 |
+| O4-U1 | 主控裁決（2026-12-05 domain-advisor 分流，不另問）；外部已查證（2026-12-05：R2 bucket 數預設上限 100,000、超過每個 0.10 美元每月，https://developers.cloudflare.com/r2/platform/limits/ ；bucket lock 規則可由需要 edit R2 bucket configuration 權限的 API token 移除、沒有 compliance 模式，https://developers.cloudflare.com/r2/buckets/bucket-locks/ ） | 隔離備份用 **Cloudflare R2**，開在用另一個 Email 註冊、開雙因素的新 Cloudflare 帳號；每個雲端客戶一個 bucket、一把只限那個 bucket 的讀寫 token | 使用者用備用信箱註冊 Cloudflare、建 `fw-backup-dev`、照範本貼鎖規則、建 token 貼進部署 secret；agent 被誘導也找不到任何備份憑證，產品主機被入侵也刪不掉 35 天內的備份 | 前綴各自的鎖（附件分期需要）、覆寫與刪除都回 409、egress 免費、免費 10 GB、使用者熟 Cloudflare；token 限定 bucket 讓一個客戶出事碰不到別家 | R2 的鎖能被帳號管理者移除（不是 compliance）。要防「使用者自己的登入被盜」就改 B2 compliance：產品多寫一種鎖檢查約半個小段、重新累積一個保留期 |
 | O4-U2 | 待使用者裁決（雲端版開放前、查證儲存容量與費用後再問；暫照 35 天） | 雲端版備份保留 35 天（附件最多 65 天），由儲存端自動刪；立即備份也一樣 35 天；長期留存洽廠商 | 客戶 1 月 31 日結帳後 2 月 20 日發現 1 月 15 日起的資料有誤，還找得到 1 月 14 日那份；4 月才發現就找不到 | 涵蓋一個月結帳週期加一週緩衝；50 人以下公司約 13 GB，接近免費額度 | 太短：月結後才發現的錯找不回；太長：儲存費線性增加、鎖期間連廠商也刪不掉誤傳的資料。改天數＝改 bucket 鎖與 lifecycle 規則和 `Backup:R2:RetentionDays`，鎖只能對新物件生效 |
 | O4-U3 | 主控裁決（2026-12-05 domain-advisor 分流，不另問） | 雲端版監控頁「維運中心」分頁加「廠商遠端維運（唯讀）」卡：狀態、權杖到期、最近呼叫、近 7 天次數、連到稽核；開關仍在政策頁 | 客戶 IT 想知道廠商最近有沒有看他們的系統，打開卡片看到「昨天 14:02 呼叫 12 次」，點進稽核看到每一次讀了什麼工具 | C1 選項 1 要求讓客戶知道廠商的診斷經 AI 服務商；把散在政策頁、AI 連線頁、稽核頁的資訊集中，客戶才有實質的知情與控制 | 不做卡片：客戶要自己去三頁拼；卡片上放開關：同一個值兩個寫入口（鐵則 2 單一來源） |
 | O4-U4 | 依既有裁決定案（依據：維運設計 §16 C6 使用者裁決 2026-11-12 選項 1「客戶管理員在『AI 連線』頁看得到、可撤銷，撤銷後要經廠商重新開通才恢復」；停用撤銷全部權杖是 MCP 設計 §5.1 既有規則） | 客戶可以在使用者管理停用服務帳號，停用＝撤銷權杖，重新啟用不恢復，要廠商重新開通 | 客戶和廠商合約到期，管理員在使用者清單按「停用」，廠商立刻讀不到；續約後廠商換新權杖重新部署才恢復 | 「停用帳號就撤銷全部權杖」是既有規則（MCP §5.1），不另開例外；重新啟用不恢復，避免客戶誤按啟用就把廠商存取打開 | 若要啟用即恢復：要保存被停用前的權杖狀態，等於「撤銷可逆」，和權杖的安全語意衝突 |
@@ -1020,10 +1020,10 @@ Demo 站是地端版（`Ops:Edition` 沒設）、開著 `Demo:LoginEnabled`（�
 
 ## 22. 未驗證（開工第一步實測）
 
-- ⚠️ R2 啟用是否要先綁付款方式（§18.1 第 2 步）。
+- ⚠️ R2 啟用是否要先綁付款方式（§18.1 第 2 步）：查無可靠來源（2026-12-06 查證，官方定價與限制頁都沒寫）。
 - ⚠️ R2 的 Object Read & Write token 能否刪除未上鎖的物件（設計當成能，鎖才是保證；BK2-AC03 也據此成立）；對 bucket lock API 是否確定被拒（BK2-AC06）。
 - ⚠️ AWSSDK.S3 目前版本對 R2 的相容設定（checksum 標頭、`ForcePathStyle`），鎖版本。
-- ⚠️ R2 每個帳號的 bucket 數上限（每客戶一個 bucket）。
+- ✅ R2 每個帳號的 bucket 數上限：已查證，預設 100,000、超過每個 0.10 美元每月（https://developers.cloudflare.com/r2/platform/limits/ ），每客戶一個 bucket 不構成限制。
 - ⚠️ `--setting-sources user` 是否真的讓 worktree 的 `.claude/settings.json` hooks 不執行；`disableAllHooks` 設定鍵名與效果（O4-AC67）。
 - ⚠️ `CLAUDE_CODE_OAUTH_TOKEN` 在非 `--bare`、`CLAUDE_CONFIG_DIR` 指到空目錄時能用；`--no-session-persistence` 與暫存 `HOME` 後真的沒有任何檔案寫到 `<agentHome>`（O4-AC61）。
 - ⚠️ `--json-schema` 與 `--max-turns` 同時用、輪數用完時的輸出形狀。

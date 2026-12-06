@@ -9,7 +9,7 @@
 功能清單有兩個 💡 項目，都是已上線段留下的尾巴，各自很小，合成一段：
 
 1. **高風險「人親手按」確認**（功能清單「核心平台：AI 接入」最後一項）。mcp2b 已經做了一半：client 支援 form elicitation 時跳對話框讓人按，不支援時退回確認碼（MCP 設計 §6.3.1）。剩下的缺口有三個：
-   - 不支援對話框的 client（目前 ChatGPT 官方文件沒提到 elicitation，§5）只能拿確認碼，AI 可以自己帶回去（MCP 設計 §6.3 ⚠️ 段）。管理員只能二選一：放行確認碼，或乾脆拒絕高風險工具。
+   - 沒有對話框的 client（ChatGPT 官方文件沒提到 elicitation；沒提不等於不支援，§5）只能拿確認碼，AI 可以自己帶回去（MCP 設計 §6.3 ⚠️ 段）。管理員只能二選一：放行確認碼，或乾脆拒絕高風險工具。
    - form 對話框能被 client 自動回答：Claude Code 官方文件明寫可以用 `Elicitation` hook 自動回應、不跳對話框（§5）。對話框證明的是「client 回答了」，不一定是人。
    - 對話框最多 3,000 字，放不下的預演只能回錯誤叫人「改在畫面上操作」（MCP 設計 §7.4 R6）。
    
@@ -75,7 +75,7 @@
 
 ## 5. 外部查證：elicitation 規格與各 client 支援度
 
-> ⚠️ 本節各列的「已查證」是起草者自述；專案決定「全部設計收齊後統一查證」，主控統一查證前，本節對 Claude Code `Elicitation` hook、ChatGPT 是否支援 elicitation 的說法一律當未驗證。待使用者裁決的 U-01 依據就是這幾條。
+> 2026-12-05 外部查證結果：Claude Code `Elicitation` hook 可無對話框自動回應（https://code.claude.com/docs/en/mcp 、https://code.claude.com/docs/en/hooks ）成立；ChatGPT 官方 developer mode 頁沒提 elicitation（https://developers.openai.com/api/docs/guides/developer-mode ），但「沒提」不能推成「不支援」，題目文字不得寫成 ChatGPT 不支援。待使用者裁決的 U-01 依據就是這幾條。
 
 **規格**（已查證，2026-12-05，modelcontextprotocol.io 2026-07-28 版 elicitation 頁）：
 
@@ -422,10 +422,10 @@ mcp2b 的 form 對話框從沒在真的 client 上按過（MCP 設計 §6.3.1 �
 
 **U-01 重新開放「產品畫面確認」，做成政策選項，出廠行為不變**
 
-- 裁決狀態：待使用者裁決（尚未問使用者，照推薦先寫、不當定案）；⚠️ 外部事實待查證（Claude Code 的 Elicitation hook 能自動回答對話框、ChatGPT 官方文件沒提 elicitation；§5 的「已查證」是起草者自述，主控統一查證前當作未驗證）
+- 裁決狀態：待使用者裁決（尚未問使用者，照推薦先寫、不當定案）；外部已查證（2026-12-05：Claude Code 的 Elicitation hook 能自動回答對話框，成立；ChatGPT 官方文件沒提 elicitation，但不能寫成「不支援」，設計以不支援處理、mcp4 實機再測）。外部論據成立，裁決權在使用者，可以問
 - 決定：MCP 設計 §18 第 3 條記使用者 2026-11-26 裁決「產品畫面確認不做」；本段仍做，但只是 `mcp.highRiskWithoutElicitation` 的兩個新選項，出廠仍「退回確認碼」，不選就和今天一模一樣。
 - 例子：公司讓業務用 ChatGPT 連 Formwright（mcp4 之後）。ChatGPT 沒有對話框，今天管理員只能選「退回確認碼」（AI 自己帶碼就能刪單）或「拒絕高風險工具」（業務完全不能叫 AI 刪單或簽核）。選了「改到 Formwright 畫面確認」後，AI 提出刪除，業務在通知鈴點開確認頁看過內容按確認，AI 才刪得掉。
-- 推薦理由：11-26 的裁決是在「選一個方向在 mcp2b 做」時定的；之後查到 form 對話框能被 hook 代答（§5），ChatGPT 官方文件也沒提 elicitation，對話框蓋不到的情境比當時想的多。功能清單也還留著這個 💡。做成選項不改變任何既有行為。
+- 推薦理由：11-26 的裁決是在「選一個方向在 mcp2b 做」時定的；之後查到 form 對話框能被 hook 代答（§5），ChatGPT 官方文件也沒提 elicitation（不能據此推成不支援），對話框蓋不到的情境比當時想的多。功能清單也還留著這個 💡。做成選項不改變任何既有行為。
 - 選錯的代價：使用者其實不要這個功能 → 多一張確認頁、一個通知種類、三欄、約一段的工作量，政策頁多兩個沒人選的選項；整段 px1b 可以不做，px1a、px1c 不受影響。
 
 **U-02 四個選項用同一個政策，不另開「優先畫面確認」開關**

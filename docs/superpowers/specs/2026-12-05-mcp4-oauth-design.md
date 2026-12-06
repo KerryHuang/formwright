@@ -20,7 +20,7 @@ MCP 設計的使用者裁決（§3 第 2 條）：「身分先做個人存取權
 | MCP 規格最新版 2026-07-28 的 authorization | 資源端 MUST 提供 Protected Resource Metadata（RFC 9728）；授權伺服器 MUST 提供 RFC 8414 或 OIDC Discovery 其一；client 註冊 SHOULD 支援 CIMD，DCR 是 MAY 且標為 deprecated；client MUST 用 PKCE S256，授權伺服器 metadata 沒有 `code_challenge_methods_supported` 時 client MUST 拒絕繼續；`resource`（RFC 8707）client MUST 帶，資源端 MUST 驗 audience；授權伺服器 SHOULD 在授權回應帶 `iss`（RFC 9207），帶了 MUST 在 metadata 宣告；public client 的 refresh token MUST 輪替；資源端 SHOULD NOT 把 `offline_access` 放進 PRM 的 `scopes_supported`；redirect URI 精確比對；同意頁 MUST 清楚顯示 redirect URI 的主機名稱，只有 loopback redirect 時 SHOULD 加警告 | §5、§6 全部照做 |
 | Claude 連接器（claude.ai、Desktop、行動版共用） | 預設支援 DCR 與 CIMD；授權伺服器 metadata 同時有 `client_id_metadata_document_supported: true` 與 `token_endpoint_auth_methods_supported` 含 `none` 時用 CIMD，否則退回 DCR；callback `https://claude.ai/api/mcp/auth_callback`；Claude Code 用 loopback（埠號不固定）；未帶憑證的請求要回 401 才會開始登入；只用 PRM `authorization_servers` 的第一個；PRM 的 `resource` 必須等於使用者輸入的網址；`/token` 收 form-urlencoded、10 秒內回應（refresh 30 秒）；失效的 refresh token 要回 `invalid_grant`；連線來自 `160.79.104.0/21` | 只做 CIMD 就能接 Claude；伺服器必須公網可達 |
 | Claude 自訂連接器的「固定標頭」 | 自訂連接器可設固定的 `Authorization` 標頭（Free、Pro、Max、Ultra、Team、Enterprise 方案）；Team、Enterprise 由 Owner 輸入一次、全組織共用同一把 | 個人方案現在就能用個人權杖接 Claude.ai（⚠️ 未實機驗證）；組織方案會讓全組織共用一個 Formwright 身分，不可接受，仍需要 OAuth |
-| ChatGPT 連接器 | 優先用 CIMD（client id 形如 `https://chatgpt.com/oauth/{callback_id}/client.json`），也支援 DCR 與預先註冊；授權伺服器符合 RFC 9207 時用固定 redirect `https://chatgpt.com/connector_platform_oauth_redirect`，否則用 `https://chatgpt.com/connector/oauth/{callback_id}`；PKCE S256 必要；不支援自訂 API key、不支援 machine-to-machine | ChatGPT 只能走 OAuth，這是 mcp4 必要性的主因 |
+| ChatGPT 連接器（官方 developer mode 頁只寫「授權伺服器宣告支援時可用 CIMD、也可在設定下用 DCR」，CIMD 支援 `none` 與 `private_key_jwt`，寫入動作預設要手動確認，https://developers.openai.com/api/docs/guides/developer-mode ；以下「優先用 CIMD」、client id 形式、固定 redirect 在該頁查無，⚠️ 未驗，列進 AC-31 實機） | 優先用 CIMD（client id 形如 `https://chatgpt.com/oauth/{callback_id}/client.json`），也支援 DCR 與預先註冊；授權伺服器符合 RFC 9207 時用固定 redirect `https://chatgpt.com/connector_platform_oauth_redirect`，否則用 `https://chatgpt.com/connector/oauth/{callback_id}`；PKCE S256 必要；不支援自訂 API key、不支援 machine-to-machine | ChatGPT 只能走 OAuth，這是 mcp4 必要性的主因 |
 | OpenIddict | Apache-2.0；最新 7.10.1（2026-12-03），支援 .NET 8、9；發行說明與文件首頁沒有提到 CIMD、DCR、RFC 9728 | 評估見 §6.1 |
 | Duende IdentityServer | 商用授權；社群版有營收門檻，且不適用於「再散布或替第三方建置軟體」⚠️ 只看過搜尋摘要 | 地端安裝版要散布，不考慮 |
 
@@ -28,7 +28,7 @@ MCP 設計的使用者裁決（§3 第 2 條）：「身分先做個人存取權
 
 | 項目 | 理由 |
 |---|---|
-| DCR（動態用戶端註冊，RFC 7591） | 規格已標 deprecated；Claude、ChatGPT 都會在我們宣告 CIMD 時改用 CIMD；DCR 要開一個匿名可寫的註冊端點，多一張表與一條濫用防線。列為條件段 mcp4c：實機發現目標 client 只會 DCR 才做（§11） |
+| DCR（動態用戶端註冊，RFC 7591） | 規格已標 deprecated；Claude 官方文件明寫宣告兩個 metadata 條件時改用 CIMD（2026-12-05 查證）、ChatGPT 文件寫宣告支援時可用 CIMD；DCR 要開一個匿名可寫的註冊端點，多一張表與一條濫用防線。列為條件段 mcp4c：實機發現目標 client 只會 DCR 才做（§11） |
 | 管理員預先註冊 client（輸入 client id／secret） | 目標 client 都支援 CIMD；預先註冊要多一個管理畫面與 secret 保管 |
 | 機密 client（`client_secret_*`、`private_key_jwt`） | CIMD 的 Claude 與 ChatGPT 都以公開 client 身分交換；`private_key_jwt` 要驗對方 JWKS，成本高 |
 | OpenID Connect（`id_token`、UserInfo、`openid` 範圍） | MCP 只要 OAuth；不當別人的登入來源 |
@@ -419,7 +419,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 |---|---|---|
 | mcp4a 連接器授權 | migration `McpOAuth`（兩種資料庫）；`McpSecrets` 三種前綴；可用條件；PRM 與 AS metadata；授權、權杖、撤銷三個端點；CIMD 抓取與 SSRF 防護；閘門分流與 401 標頭；`authTime` claim；同意頁與 `inspect`／`approve`／`deny`；三項政策與 `HostList` 型別（含政策頁編輯）；三個稽核動作；清理；既有卡片的最小呈現；手冊 §24 新增一節；Claude.ai 與 ChatGPT 實機連線 | AC-01–AC-31 |
 | mcp4b 管理與說明 | 個人頁兩區與連線說明；`me/mcp` 的 `oauth` 狀態；管理員種類篩選與說明頁籤；Demo 展示列；官網 | AC-32–AC-36 |
-| mcp4c DCR（有條件） | 只有實機證明某個目標 client 不支援 CIMD 時才開工（⚠️ 未驗證：MCP 設計 §9.6 寫 Claude.ai 預設仍走 DCR，mcp4a 實機若發現 Claude.ai 不走 CIMD，mcp4c 就變必要，見 §20 R-01）：`registration_endpoint`、`Dynamic_McpOAuthClient` 表、每 IP 註冊上限、未使用的註冊 30 天清除 | 另寫補充設計 |
+| mcp4c DCR（有條件） | 只有實機證明某個目標 client 不支援 CIMD 時才開工（MCP 設計 §9.6 已於 2026-12-05 更正為「宣告條件下走 CIMD」；mcp4a 實機若發現 Claude.ai 不走 CIMD，mcp4c 就變必要，見 §20 R-01）：`registration_endpoint`、`Dynamic_McpOAuthClient` 表、每 IP 註冊上限、未使用的註冊 30 天清除 | 另寫補充設計 |
 
 - **前置（⏳ 外部）**：mcp4a 的實機驗收需要一個**非 Demo**、有 https 公開網址、Anthropic 與 OpenAI 連得到的測試站（Demo 站開著一鍵登入，MCP 整個停用）。目前 Render 時數用完、Demo 暫用 Azure；要另開一個測試實例或把 Azure 實例另起一份非 Demo 設定，由主控與使用者安排。沒有測試站時 mcp4a 只能宣稱整合測試通過，實機標「未驗證」。
 - **ChatGPT developer mode 的方案限制、是否支援 Streamable HTTP 與 2026-07-28 協定** ⚠️ 未查證（MCP 設計 §18 第 8 條仍未解），在 AC-31 實測。
@@ -545,7 +545,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 | T-01 | 自建窄版授權伺服器，不用 OpenIddict | §6.1：CIMD、RFC 9728、與既有權杖列的橋接都要自己做，套件只多一套表與格式 |
 | T-02 | access、refresh、授權碼都是不透明隨機值（32 bytes，前綴 `fwa_`、`fwr_`、`fwo_`）存 SHA-256；不用 JWT | 每次呼叫都查庫才能即時撤銷（MCP 設計 T6）；audience 存在授權列 |
 | T-03 | 一個授權＝`Dynamic_McpToken` 一列（`Kind = oauth`），佔位 `TokenHash` 維持非空唯一 | 稽核、速率、每日名額、撤銷、清理全部沿用；不動既有欄位的可空性 |
-| T-04 | 只做 CIMD；DCR 列條件段 mcp4c | 規格標 DCR deprecated；兩家文件都說宣告 CIMD 時用 CIMD；省掉匿名註冊端點與一張表。⚠️ 未驗證：MCP 設計 §9.6 寫 Claude.ai 預設仍走 DCR，兩份說法衝突，mcp4a 實機要確認，見 §20 |
+| T-04 | 只做 CIMD；DCR 列條件段 mcp4c | 規格標 DCR deprecated（官方連接器頁沒有稱 deprecated，那是 MCP 規格的說法）；Claude 官方文件寫宣告 CIMD 條件時用 CIMD（2026-12-05 查證，MCP 設計 §9.6 已同步更正）；省掉匿名註冊端點與一張表。AC-30 實機仍要確認，見 §20 |
 | T-05 | 只支援公開 client（`none`） | 兩家的 CIMD 都以公開 client 交換；PKCE 已綁定授權碼 |
 | T-06 | 可用條件只看部署（https、無路徑的站台網址、非 Demo），不讀政策 | metadata 端點不碰資料庫；政策擋下時在同意頁用白話說 |
 | T-07 | 授權回應一律帶 `iss` 並宣告 | 規格 SHOULD、下一版預告 MUST；ChatGPT 因此用固定 redirect |
@@ -633,7 +633,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 
 | 編號 | 內容 | 處置 |
 |---|---|---|
-| R-01 | ⚠️ 未驗證：本設計 T-04 只做 CIMD，依 Claude 官方連接器文件（§16）宣告 CIMD 時會改用 CIMD；但 [MCP 設計](2026-11-11-mcp-server-design.md) §9.6 寫「Claude.ai 預設仍走 DCR」，兩份說法不一致，沒有實機證據 | mcp4a 實機（AC-30）記下 Claude 實際用 CIMD 還是 DCR；若 Claude.ai 不走 CIMD，mcp4c（DCR）從條件段變必要，mcp4a 的驗收也要改成「CIMD 之外另走 DCR 才連得上」 |
+| R-01 | 已由官方文件支持（2026-12-05 查證）：本設計 T-04 只做 CIMD，Claude 官方連接器文件寫 `client_id_metadata_document_supported: true` 與 `token_endpoint_auth_methods_supported` 含 `none` 時用 CIMD；[MCP 設計](2026-11-11-mcp-server-design.md) §9.6 原寫「Claude.ai 預設仍走 DCR」已更正；仍沒有實機證據 | mcp4a 實機（AC-30）記下 Claude 實際用 CIMD 還是 DCR；若 Claude.ai 不走 CIMD，mcp4c（DCR）從條件段變必要，mcp4a 的驗收也要改成「CIMD 之外另走 DCR 才連得上」 |
 | R-02 | ⚠️ 未驗證：ChatGPT developer mode 的方案限制、是否支援 Streamable HTTP 與 2026-07-28 協定（MCP 設計 §18 第 8 條仍未解） | AC-31 實測 |
 | R-03 | ⚠️ 未驗證：Claude 個人方案的固定標頭可直接填個人權杖 | 手冊 §24 新節上線前實機驗（§11.3） |
 | R-04 | 沒有非 Demo、有 https 公開網址的測試站就無法實機驗收 | §11.1 前置；沒有時 mcp4a 只宣稱整合測試通過，實機標「未驗證」 |
