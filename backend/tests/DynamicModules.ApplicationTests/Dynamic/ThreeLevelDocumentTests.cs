@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.FieldService.Commands.AddField;
 using DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
@@ -27,8 +28,9 @@ public class ThreeLevelDocumentTests : DesignerTestBase
         var step = await NewModule("wo-step");
         var rep = await NewModule("wo-step-rep");
         (await AddField(step, FieldType.Reference, RefTo(wo, ReferenceRelation.Detail))).IsSuccess.Should().BeTrue();
-        // 製程已經是工令的明細，不能再有自己的明細
-        var r = await AddField(rep, FieldType.Reference, RefTo(step, ReferenceRelation.Detail));
+        // 製程已經是工令的明細，設計器不能再替它加明細（s2g5 D-92：明細子表只能由格式 22 積木包宣告）
+        var m = await Detail(rep);
+        var r = await Send(new AddFieldRequest(rep, m.Blocks[0].Id, FieldType.Reference, Text("欄位"), RefTo(step, ReferenceRelation.Detail), Designer: true));
         r.IsSuccess.Should().BeFalse();
     }
 

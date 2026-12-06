@@ -398,6 +398,7 @@ public class EventValidator(
             owner = target;
         }
         var field = owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == w.FieldId && f.Status == FieldStatus.Active);
+        if (w.Is is not null) return field is { Type: FieldType.Boolean } && w.OptionIds.Count == 0;   // 布林條件（s2g5）
         return field is { Type: FieldType.Enum } && w.OptionIds is { Count: > 0 } ids && ids.Distinct().Count() == ids.Count
                && ids.All(id => field.Options.Any(o => o.Id == id && o.Active));
     }
@@ -479,13 +480,15 @@ public class EventValidator(
 
             if (s.From is { ViaFieldId: { } viaId } viaFrom)
             {
-                // set[].from.via（s2e §4.11）：side header、來源上的一般參照（不含明細與明細追溯）指向模組，讀一層；目標欄位規則同一般複製
-                var via = sourceFields.GetValueOrDefault(viaId);
-                if (viaFrom.Side != "header" || via is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } viaTarget }
-                    || via.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace
+                // set[].from.via（s2e §4.11）：side header、來源上的一般參照（不含明細與明細追溯）指向模組，讀一層；目標欄位規則同一般複製。
+                // s2g5：side line 時是 each 模組上的參照，可以是指向所屬明細列的明細參照（子表列讀上一層），不含明細追溯
+                var lineVia = viaFrom.Side == "line" && lineFields is not null;
+                var via = lineVia ? lineFields!.GetValueOrDefault(viaId) : sourceFields.GetValueOrDefault(viaId);
+                if (viaFrom.Side != "header" && !lineVia || via is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } viaTarget }
+                    || via.Config.Relation is ReferenceRelation.LineTrace || via.Config.Relation is ReferenceRelation.Detail && !lineVia
                     || await modules.GetByKeyAsync(viaTarget.Key, includeChildren: true, ct) is not { } viaModule)
                 {
-                    Err($"{sp}.from.via", "via 必須是來源模組上、指向某個模組的一般參照欄位，side 為 header");
+                    Err($"{sp}.from.via", "via 必須是來源模組上、指向某個模組的一般參照欄位，side 為 header（或 each 模組上的參照，side 為 line）");
                     continue;
                 }
                 var viaFields = viaModule.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToDictionary(f => f.Id);

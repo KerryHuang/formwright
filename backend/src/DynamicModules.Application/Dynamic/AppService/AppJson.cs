@@ -288,6 +288,9 @@ public static class AppJson
                 var fxAt = $"{at}.effects[{Code(fx, "code")}]";
                 foreach (var key in new[] { "match", "as" }.Where(fx.ContainsKey)) errors.Add(Need(fxAt, key));
                 if (Objects(fx["set"]).Any(s => s["from"] is JsonObject from && from.ContainsKey("as"))) errors.Add(Need(fxAt, "set[].from.as"));
+                if (Objects(fx["set"]).Any(s => s["from"] is JsonObject from && from.ContainsKey("via") && Code(from, "side") == "line"))
+                    errors.Add(Need(fxAt, "set[].from.via（side line）"));
+                if (Objects(fx["eachWhere"]).Any(w => w.ContainsKey("is"))) errors.Add(Need(fxAt, "eachWhere[].is"));
             }
         return errors;
     }

@@ -54,7 +54,11 @@ public static partial class AppPackageValidator
                     {
                         var wat = $"{fat}.eachWhere[{i}]";
                         if (w is null || string.IsNullOrWhiteSpace(w.Field)) { errors.Add($"{wat}.field: 必填"); continue; }
-                        if (w.In is not { Count: > 0 } || w.In.Any(string.IsNullOrWhiteSpace) || w.In.Distinct().Count() != w.In.Count)
+                        if (w.Is is not null)
+                        {
+                            if (w.In is not null) errors.Add($"{wat}: is 與 in 只能擇一");   // 布林條件（s2g5，格式 22 由 Format22 檢查）
+                        }
+                        else if (w.In is not { Count: > 0 } || w.In.Any(string.IsNullOrWhiteSpace) || w.In.Distinct().Count() != w.In.Count)
                             errors.Add($"{wat}.in: 至少一個選項代號、不能重複");
                         if (w.OnEmpty is not (null or EventEachWhere.Skip or EventEachWhere.Fail)) errors.Add($"{wat}.onEmpty: 只能是 skip 或 fail");
                     }
@@ -69,6 +73,12 @@ public static partial class AppPackageValidator
                 {
                     var sat = $"{fat}.set[{s.To}]";
                     if (p.FormatVersion < PartnerEventFormatVersion) errors.Add($"{sat}: formatVersion {PartnerEventFormatVersion} 才支援 from.via");
+                    else if (s.From!.Side == "line" && p.FormatVersion >= SubLineFormatVersion)
+                    {
+                        // 格式 22（s2g5）：side line 經 each 模組上的參照讀一層（例：子表列讀所屬明細列）
+                        if (string.IsNullOrEmpty(fx.Each) || TemplateQualified.ModuleOf(s.From.Via!) != fx.Each)
+                            errors.Add($"{sat}.from.via: side 為 line 時必須是 each 模組上的參照欄位");
+                    }
                     else if (s.From!.Side != "header" || TemplateQualified.ModuleOf(s.From.Via!) != e.Source)
                         errors.Add($"{sat}.from.via: 必須是來源模組 {e.Source} 上的參照欄位、side 為 header");
                 }

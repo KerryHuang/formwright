@@ -130,6 +130,9 @@ public record EventEachWhere(long? ViaFieldId, long FieldId, List<long> OptionId
 {
     public const string Skip = "skip", Fail = "fail";
     [JsonIgnore] public bool FailsOnEmpty => OnEmpty == Fail;
+
+    /// <summary>布林條件（s2g5）：有值時 FieldId 是布林欄位、OptionIds 為空，欄位值等於它才符合；沒有值的布林欄位視同 false。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Is { get; init; }
 }
 
 /// <summary>值來源三擇一：From（複製）、Formula（公式）、Const（常數）。AllowHiddenSource：明確允許複製被隱藏的來源欄位。</summary>

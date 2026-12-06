@@ -42,6 +42,8 @@ public class ConversionLineFilter(IRecordRepository records, IModuleRepository m
             values = targetValues;
         }
         // 條件欄位所屬模組（明細本身或 via 目標）的欄位狀態由定義重驗負責（ConversionValidator）；這裡只看值
+        if (where.Is is { } expected)   // 布林條件（s2g5）：沒有值視同 false
+            return (values.GetValueOrDefault($"f_{where.FieldId}") is { ValueKind: JsonValueKind.True }) == expected;
         if (!values.TryGetValue($"f_{where.FieldId}", out var v) || v is not { ValueKind: JsonValueKind.String } option || string.IsNullOrEmpty(option.GetString()))
             return null;
         return where.OptionIds.Any(o => option.GetString() == $"opt_{o}");

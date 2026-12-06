@@ -382,8 +382,13 @@ public record AppEventFrom(
 }
 
 /// <summary>逐列條件（格式 17，s2e §4.10）：Via、Field 是限定欄位名（夥伴寫夥伴符號），In 是選項代號，OnEmpty 是 skip（預設）或 fail。</summary>
-public record AppEachWhere(string? Via, string Field, List<string> In,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OnEmpty = null);
+public record AppEachWhere(string? Via, string Field,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? In,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OnEmpty = null)
+{
+    /// <summary>格式 22（s2g5）：布林條件，field 是布林欄位、不寫 in；沒有值視同 false。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public bool? Is { get; init; }
+}
 
 public record AppEventFormula(string Side, string Expr);
 

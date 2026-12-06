@@ -76,4 +76,8 @@ public static class ConversionTolerance
 /// 明細條件（pb1 D-09）：ViaFieldId 為 null 時 FieldId 是來源明細自己的下拉欄位；否則 ViaFieldId 是來源明細的參照欄位、
 /// FieldId 是它指向模組的下拉欄位（只讀一層）。值在 OptionIds 裡才算符合；判斷不到（空白、已刪除、沒有值）一律不符合（D-10）。
 /// </summary>
-public record ConversionLineWhere(long? ViaFieldId, long FieldId, List<long> OptionIds);
+public record ConversionLineWhere(long? ViaFieldId, long FieldId, List<long> OptionIds)
+{
+    /// <summary>布林條件（s2g5，只用在事件 eachWhere）：有值時 FieldId 是布林欄位、OptionIds 為空；沒有值的布林欄位視同 false。</summary>
+    public bool? Is { get; init; }
+}

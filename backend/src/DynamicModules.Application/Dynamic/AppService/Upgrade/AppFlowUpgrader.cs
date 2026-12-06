@@ -90,7 +90,12 @@ public sealed class AppFlowUpgrader(
         var newEvents = NewCodes("events");
         if ((failure = await installer.InstallEventsAsync(n with { Events = n.Events.Where(e => newEvents.Contains(e.Code)).ToList() },
                 ids, new HashSet<string>(), warnings, strict: true, ct, groupIds)) is not null) return failure;
-        foreach (var item in Modified("events"))
+        // 沖銷效果引用同一批修改的事件（例：新版取消事件沖銷過帳事件新加的效果）時，先改被沖銷的那個（s2g5）
+        var modifiedEvents = Modified("events");
+        var modifiedCodes = modifiedEvents.Select(i => i.Id["event:".Length..]).ToHashSet(StringComparer.Ordinal);
+        bool ReversesModified(UpgradeItemResponse i) => n.Events.First(e => e.Code == i.Id["event:".Length..]).Effects
+            .Any(fx => fx.Kind == "reverse" && fx.OfEvent is { } of && of != i.Id["event:".Length..] && modifiedCodes.Contains(of));
+        foreach (var item in modifiedEvents.OrderBy(i => ReversesModified(i) ? 1 : 0))
         {
             var code = item.Id["event:".Length..];
             var merged = Merge(item, ctx.Current.Events.First(e => e.Code == code), n.Events.First(e => e.Code == code));

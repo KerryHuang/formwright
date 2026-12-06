@@ -198,10 +198,11 @@
       "type": "object",
       "properties": {
         "eachWhere": { "type": "array", "minItems": 1, "description": "格式 17 起：逐列條件（s2e §4.10），只用在有 each 的 create。依序判斷、全部符合才建立這一列。",
-          "items": { "type": "object", "required": ["field", "in"], "additionalProperties": false, "properties": {
+          "items": { "type": "object", "required": ["field"], "oneOf": [ { "required": ["in"] }, { "required": ["is"] } ], "additionalProperties": false, "properties": {
             "via": { "type": "string", "description": "each 模組上的參照欄位（限定欄位名，夥伴寫夥伴符號）；有寫時 field 是參照目標模組的欄位" },
-            "field": { "type": "string", "minLength": 1, "description": "下拉欄位（限定欄位名）" },
+            "field": { "type": "string", "minLength": 1, "description": "下拉欄位（限定欄位名）；用 is 時是布林欄位" },
             "in": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 }, "description": "選項代號" },
+            "is": { "type": "boolean", "description": "格式 22 起（s2g5）：布林條件，欄位值等於它才符合；沒有值視同 false" },
             "onEmpty": { "enum": ["skip", "fail"], "description": "判斷不到（via 空白、值空白）時：skip（預設）略過這一列；fail 整筆 409" } } } },
         "key": { "type": "string", "minLength": 1, "description": "格式 21 起：claim／release 的鍵，佔用帳上指向來源列（有 each 時）或來源記錄的參照或明細追溯欄位（限定欄位名），核心自動寫入" },
         "keyFrom": { "type": "object", "additionalProperties": false, "required": ["side", "field"], "description": "格式 21 起：只用在 release，依來源列（或記錄）的這個欄位找要釋放的鍵",
@@ -220,7 +221,7 @@
           "from": { "type": "object", "properties": {
             "side": { "enum": ["header", "line"] },
             "field": { "type": "string", "minLength": 1, "description": "來源欄位（限定欄位名）。格式 17 起可寫 $row：目前列的 Id，只用在有 each 的 create、side 為 line，目的是指向 each 模組的明細追溯欄位" },
-            "via": { "type": "string", "minLength": 1, "description": "格式 17 起：side 為 header 時經來源模組上的這個參照欄位讀一層（s2e §4.11），field 是參照目標模組的欄位；讀到空值被目的欄位必填擋下時整筆 409" },
+            "via": { "type": "string", "minLength": 1, "description": "格式 17 起：side 為 header 時經來源模組上的這個參照欄位讀一層（s2e §4.11），field 是參照目標模組的欄位；讀到空值被目的欄位必填擋下時整筆 409。格式 22 起 side 可為 line：經 each 模組上的參照（含指向所屬明細列的明細參照）讀一層" },
             "as": { "type": "string", "minLength": 1, "description": "格式 22 起（s2g5 C-08）：前面效果 as 命名的結果記錄 Id；寫了 as 就不寫 side、field" } } } } } }
       }
     },
@@ -229,7 +230,10 @@
       "properties": {
         "effects": { "type": "array", "items": {
           "not": { "anyOf": [ { "required": ["match"] }, { "required": ["as"] } ] },
-          "properties": { "set": { "type": "array", "items": { "properties": { "from": { "not": { "required": ["as"] } } } } } } } }
+          "properties": {
+            "eachWhere": { "type": "array", "items": { "not": { "required": ["is"] } } },
+            "set": { "type": "array", "items": { "properties": { "from": { "not": { "anyOf": [ { "required": ["as"] },
+              { "required": ["via", "side"], "properties": { "side": { "const": "line" } } } ] } } } } } } } }
       }
     },
     "eventBefore21": {

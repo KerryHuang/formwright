@@ -243,7 +243,7 @@ public partial class EffectApplier(
     {
         foreach (var w in eachWhere ?? [])
         {
-            var match = await lineFilter.EvaluateAsync(new ConversionLineWhere(w.ViaFieldId, w.FieldId, w.OptionIds), lineModule, values, ct);
+            var match = await lineFilter.EvaluateAsync(new ConversionLineWhere(w.ViaFieldId, w.FieldId, w.OptionIds) { Is = w.Is }, lineModule, values, ct);
             if (match is null) return w.FailsOnEmpty ? new EachVerdict.Missing(w) : new EachVerdict.Skip();
             if (match is false) return new EachVerdict.Skip();
         }
@@ -301,7 +301,9 @@ public partial class EffectApplier(
             else if (set.From is { Row: true })
                 value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
             else if (set.From is { ViaFieldId: { } viaId } viaFrom)
-                value = (await ViaValuesAsync(run, viaId, ct))?.GetValueOrDefault($"f_{viaFrom.FieldId}");   // 經參照讀一層（s2e §4.11）
+                value = (viaFrom.Side == "line" && lineModule is not null && lineValues is not null   // s2g5：side line 經 each 列上的參照讀一層
+                    ? await ViaValuesAsync(lineModule, lineValues, viaId, ct)
+                    : await ViaValuesAsync(run.SourceModule, run.Source, viaId, ct))?.GetValueOrDefault($"f_{viaFrom.FieldId}");   // 經參照讀一層（s2e §4.11）
             else if (set.From is { } from)
                 value = (from.Side == "line" ? lineValues : run.Source)?.GetValueOrDefault($"f_{from.FieldId}");
             else if (set.Formula is { } formula)
@@ -328,12 +330,13 @@ public partial class EffectApplier(
     /// set[].from.via：來源上的參照欄位指向的記錄的值（系統讀取，不看操作者權限，同 pb1 D-11）。參照空白、目標已刪除或不屬於參照目標模組時 null，
     /// 值留空、由目標欄位的必填檢查擋下（不靜默略過，s2e §4.11）。
     /// </summary>
-    private async Task<IReadOnlyDictionary<string, JsonElement?>?> ViaValuesAsync(EffectRun run, long viaFieldId, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<string, JsonElement?>?> ViaValuesAsync(
+        Module owner, IReadOnlyDictionary<string, JsonElement?> ownerValues, long viaFieldId, CancellationToken ct)
     {
-        if (ReferenceId(run.Source.GetValueOrDefault($"f_{viaFieldId}")) is not { } id) return null;
+        if (ReferenceId(ownerValues.GetValueOrDefault($"f_{viaFieldId}")) is not { } id) return null;
         if (_viaTargets.TryGetValue((viaFieldId, id), out var cached)) return cached;
         IReadOnlyDictionary<string, JsonElement?>? result = null;
-        var via = run.SourceModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaFieldId);
+        var via = owner.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == viaFieldId);
         if (via?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } rt && await modules.GetByKeyAsync(rt.Key, includeChildren: false, ct) is { } module
             && await records.GetAsync(id, ct) is { DeleteFlag: false } row && row.ModuleId == module.Id)
             result = RecordValueProcessor.Parse(row.ValuesJson);

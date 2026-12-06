@@ -68,8 +68,8 @@ public static partial class AppEffectsCodec
             if (fx.Kind == "custom") { errors.Add(MessageRef.Of(MessageText.ExportReasonCustomEffect, fx.Code)); continue; }
             var set = ExportSets(fx.Set, fx.Code);
             var eachWhere = fx.EachWhere?.Select(w => new AppEachWhere(w.ViaFieldId is { } v ? Field(v) : null, Field(w.FieldId),
-                w.OptionIds.Select(o => n.Option(w.FieldId, o) ?? Fail<string>(MessageRef.Of(MessageText.ExportReasonFieldUnavailable)) ?? "").ToList(),
-                w.OnEmpty)).ToList();
+                w.Is is not null ? null : w.OptionIds.Select(o => n.Option(w.FieldId, o) ?? Fail<string>(MessageRef.Of(MessageText.ExportReasonFieldUnavailable)) ?? "").ToList(),
+                w.OnEmpty) { Is = w.Is }).ToList();
             effects.Add(new AppEffect(fx.Code, fx.Kind, fx.TargetModuleKey is null ? null : Module(fx.TargetModuleKey),
                 string.IsNullOrEmpty(fx.Each) ? null : Module(fx.Each), fx.Via is { } via ? Field(via) : null, set, fx.OfEvent, fx.OfEffect,
                 eachWhere, fx.OfRecordFieldId is { } ofRecord ? Field(ofRecord) : null)
@@ -269,7 +269,7 @@ public static partial class AppEffectsCodec
             ImportSets(fx.Set, fx.Code),
             fx.OfEvent, fx.OfEffect, null, null,
             fx.EachWhere?.Select(w => new EventEachWhere(w.Via is null ? null : Field(w.Via), Field(w.Field),
-                (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty)).ToList(),
+                (w.In ?? []).Select(code => EachWhereOption(w, code)).ToList(), w.OnEmpty) { Is = w.Is }).ToList(),
             fx.OfRecord is null ? null : Field(fx.OfRecord))
         {
             KeyFieldId = fx.Key is null ? null : Field(fx.Key),
