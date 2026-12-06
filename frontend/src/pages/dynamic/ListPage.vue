@@ -169,8 +169,8 @@ const urlColumns = computed(() => new Set(allFields.value
 
 /** 狀態欄不在目前顯示的欄裡也要出現在卡片上，所以直接從記錄值取。 */
 const statusChip = (row: DynamicRecord) => statusChipOf(schema.value, row.values, locale.value);
-/** 快到期、已過期（s2g5 §10.5）：伺服器回 expiryState 才標；手機卡片沒有狀態章時放在狀態章的位置，表格放在標題欄。 */
-const expiryChip = (row: DynamicRecord) => expiryChipOf(row.expiryState, t);
+/** 快到期、已過期（s2g5 §10.5）：伺服器回 dueState 才標；手機卡片沒有狀態章時放在狀態章的位置，表格放在標題欄。 */
+const expiryChip = (row: DynamicRecord) => expiryChipOf(row.dueState, t);
 const titleColumn = computed(() => {
   const s = schema.value;
   return s?.titleFieldKey ? (allFields.value.find((f) => f.key === s.titleFieldKey)?.key ?? 'title') : null;

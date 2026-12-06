@@ -1,4 +1,4 @@
-import type { ExpiryState, ModuleSchema } from 'src/domain/dynamic/types';
+import type { DueState, ModuleSchema } from 'src/domain/dynamic/types';
 import type { Translate } from 'src/i18n/translate';
 import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
 
@@ -14,7 +14,7 @@ export function statusChipOf(schema: ModuleSchema | undefined, values: Record<st
   };
 }
 
-/** 快到期、已過期章（s2g5 §10.5）：只照伺服器回的 expiryState，沒有就沒有章，前端不自己算天數。 */
-export function expiryChipOf(state: ExpiryState | null | undefined, t: Translate) {
+/** 快到期、已過期章（s2g5 §10.5）：只照伺服器回的 dueState，沒有就沒有章，前端不自己算天數。 */
+export function expiryChipOf(state: DueState | null | undefined, t: Translate) {
   return state ? { label: t(`dynamic.expiry.${state}`), color: state === 'expired' ? 'negative' : 'warning' } : undefined;
 }

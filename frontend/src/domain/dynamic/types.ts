@@ -244,7 +244,7 @@ export interface SubLineAllocation {
 }
 
 /** 快到期與已過期（查詢時由伺服器算）：沒有就不標示。 */
-export type ExpiryState = 'expired' | 'soon';
+export type DueState = 'expired' | 'soon';
 
 /** State values are opt_<id>; transitions are already filtered to what the current user may do. */
 export interface SchemaWorkflow {
@@ -384,7 +384,7 @@ export interface DynamicRecord {
   /** Detail rows by child module key; present on GET record of a header (and on its detail rows, for their sub-lines). */
   details?: Record<string, DynamicRecord[]>;
   /** 快到期或已過期（s2g5 §10.5，伺服器查詢時計算）；沒有就不標示。 */
-  expiryState?: ExpiryState | null;
+  dueState?: DueState | null;
   /** Null/absent when the module has no approval flow for this record. */
   approval?: RecordApprovalSummary | null;
   /** Only while the record sits in an approval-locked state. */

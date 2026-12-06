@@ -1,4 +1,4 @@
-import type { ExpiryState, I18nText, SubLineAllocation } from './types';
+import type { DueState, I18nText, SubLineAllocation } from './types';
 
 /** 可用量報表（s2g4 C-06，設計 §15.3 D-48）：佔用帳依全部維度列出現量、不計入、已佔用、可用。 */
 /** title 缺：呼叫者看不到那筆記錄（審查 R1），只給 id。 */
@@ -46,7 +46,7 @@ export function hintDims(hint: AvailabilityHint, row: Record<string, unknown>, h
 }
 
 /** 依序建議（s2g5 C-06）：dim 是最後一個維度的記錄（null＝空白，例如期初未分批；title 缺＝看不到），qty 是建議量。 */
-export interface SuggestionRow { dim?: (AvailabilityDim & { expiryState?: ExpiryState | null }) | null; qty: number; onHand: number }
+export interface SuggestionRow { dim?: (AvailabilityDim & { dueState?: DueState | null }) | null; qty: number; onHand: number }
 export interface SuggestionResponse { balanceModuleKey: string; need: number; suggested: number; rows: SuggestionRow[] }
 
 const idOf = (v: unknown) => {

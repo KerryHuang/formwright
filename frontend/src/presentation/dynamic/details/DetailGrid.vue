@@ -185,7 +185,7 @@ function allocation(r: DetailRowState, sub: SchemaDetail) {
     short: need !== null && n !== need,
   };
 }
-const expiryChip = (r: DetailRowState) => expiryChipOf(r.expiryState, t);
+const expiryChip = (r: DetailRowState) => expiryChipOf(r.dueState, t);
 const cellHidden = (r: DetailRowState, key: string) => fields.value.some((f) => f.key === key && hiddenCell(f, r));
 
 // Errors on rows the user deleted (e.g. a locked row) have no row to sit on.
@@ -334,7 +334,7 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
         </div>
       </template>
       <template #row-actions="{ row }">
-        <StatusChip v-if="expiryChip(row)" v-bind="expiryChip(row)!" :data-testid="`expiry-${row.expiryState}`" />
+        <StatusChip v-if="expiryChip(row)" v-bind="expiryChip(row)!" :data-testid="`expiry-${row.dueState}`" />
         <div v-for="sub in subs" :key="sub.moduleKey" class="sub-line-entry" :data-testid="`sub-entry-${sub.moduleKey}`">
           <q-btn
             flat dense no-caps color="primary" icon="call_split" :label="resolveI18n(sub.name, locale)"

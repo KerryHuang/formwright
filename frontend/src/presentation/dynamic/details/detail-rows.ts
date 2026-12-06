@@ -3,7 +3,7 @@ import { lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import type { RuleState } from 'src/domain/dynamic/rule-engine';
-import type { DetailRowPayload, DynamicRecord, ExpiryState, ModuleSchema, ReferenceInfo, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
+import type { DetailRowPayload, DynamicRecord, DueState, ModuleSchema, ReferenceInfo, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { currentLocale, joinList, type Translate } from 'src/i18n/translate';
 import { buildZodSchema } from '../build-zod-schema';
 import { defaultValueOf } from '../field-type-registry';
@@ -29,7 +29,7 @@ export type DetailRowState = {
   /** 這一列的子表列（s2g5 C-05，子表模組代號 → 列）：在分配抽屜編輯，隨表頭一起存。 */
   sub?: Record<string, DetailRowState[]>;
   /** 伺服器回的快到期或已過期（沒有就不標示）。 */
-  expiryState?: ExpiryState | null;
+  dueState?: DueState | null;
 };
 
 let seq = 0;
@@ -39,7 +39,7 @@ export function toRowStates(rows: DynamicRecord[] | undefined): DetailRowState[]
   return (rows ?? []).map((r) => ({
     uid: nextUid(), id: r.id, rowVersion: r.rowVersion, values: { ...r.values }, original: r.values, deleted: false, references: r.references,
     ...(r.manualTraceFields?.length && { manualTraceFields: r.manualTraceFields }),
-    ...(r.expiryState && { expiryState: r.expiryState }),
+    ...(r.dueState && { dueState: r.dueState }),
     ...(r.details && { sub: Object.fromEntries(Object.entries(r.details).map(([key, rows]) => [key, toRowStates(rows)])) }),
   }));
 }

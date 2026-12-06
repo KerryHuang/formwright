@@ -40,9 +40,9 @@ const plugins = () => {
 
 describe('子表列狀態與送出', () => {
   it('讀回的明細列帶子表列與快到期狀態', () => {
-    const [row] = toRowStates([record(1, { f_13: 10 }, { details: { alloc: [record(5, { f_23: 4 }, { expiryState: 'soon' })] } })]);
+    const [row] = toRowStates([record(1, { f_13: 10 }, { details: { alloc: [record(5, { f_23: 4 }, { dueState: 'soon' })] } })]);
     expect(row!.sub!.alloc).toHaveLength(1);
-    expect(row!.sub!.alloc![0]!.expiryState).toBe('soon');
+    expect(row!.sub!.alloc![0]!.dueState).toBe('soon');
   });
 
   it('只改子表時，明細列以空 values 帶 details；新列與刪除照舊；對回錯誤用的 subUidAt', () => {
@@ -103,7 +103,7 @@ describe('明細列的子表入口', () => {
   });
 
   it('伺服器回的快到期、已過期才標示', () => {
-    const rows = toRowStates([record(1, {}, { expiryState: 'expired' }), record(2, {})]);
+    const rows = toRowStates([record(1, {}, { dueState: 'expired' }), record(2, {})]);
     const w = mount(DetailGrid, { props: { detail: sub(), modelValue: rows, readonly: false, errors: new Map() }, global: { plugins: plugins() } });
     expect(w.findAll('[data-testid="expiry-expired"]')).toHaveLength(1);
     expect(w.get('[data-testid="expiry-expired"]').text()).toBe('已過期');
@@ -131,7 +131,7 @@ describe('子表分配抽屜', () => {
   it('依序建議：以明細與表頭的維度和應分配量呼叫，已存的列標刪除、換上建議列', async () => {
     const spy = vi.spyOn(dynamicApi, 'getSuggestion').mockResolvedValue({
       balanceModuleKey: 'stock', need: 10, suggested: 10,
-      rows: [{ dim: { id: 31, title: 'L1', expiryState: 'soon' }, qty: 6, onHand: 6 }, { dim: null, qty: 4, onHand: 4 }],
+      rows: [{ dim: { id: 31, title: 'L1', dueState: 'soon' }, qty: 6, onHand: 6 }, { dim: null, qty: 4, onHand: 4 }],
     });
     const [row] = toRowStates([record(1, { f_12: 3, f_13: 10 }, { details: { alloc: [record(5, { f_22: 40, f_23: 10 })] } })]);
     const w = mountDrawer(row!);
@@ -142,7 +142,7 @@ describe('子表分配抽屜', () => {
     const rows = w.emitted('update:rows')!.at(-1)![0] as DetailRowState[];
     expect(rows.map((r) => [r.id ?? null, r.deleted, r.values.f_22, r.values.f_23])).toEqual([[5, true, 40, 10], [null, false, 31, 6], [null, false, null, 4]]);
     expect(rows[1]!.references?.f_22).toEqual({ key: '31', title: 'L1', state: 'ok' });
-    expect(rows[1]!.expiryState).toBe('soon');
+    expect(rows[1]!.dueState).toBe('soon');
   });
 
   it('既有子表列被列規則鎖住時不能重新建議：按鈕停用、提示原因，不呼叫也不刪鎖住的列（U3）', async () => {

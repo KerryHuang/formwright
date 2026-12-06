@@ -88,7 +88,7 @@ async function suggest() {
       r.touched = [s.targetFieldKey, qtyKey];
       if (x.dim) {
         r.references = { [s.targetFieldKey]: { key: String(x.dim.id), title: x.dim.title ?? null, state: x.dim.title == null ? 'restricted' : 'ok' } };
-        if (x.dim.expiryState) r.expiryState = x.dim.expiryState;
+        if (x.dim.dueState) r.dueState = x.dim.dueState;
       }
       return r;
     });
