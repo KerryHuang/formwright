@@ -146,7 +146,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     }
 
     /// <summary>
-    /// 畫面與 MCP 通道都判斷（票 #85）：彙總用到的欄位（加總對象、條件、組鍵）有任一看不到，<c>{value}</c> 就不給；上限讀自看不到的欄位
+    /// 畫面與 MCP 通道都判斷（票 #85）：彙總用到的欄位（加總對象、條件、組鍵）有任一看不到，或讀取範圍不是全部（F權1），<c>{value}</c> 就不給；上限讀自看不到的欄位
     /// （本筆的上限欄位、參照欄位、或被參照記錄的上限欄位）時 <c>{limit}</c> 不給。看不到的欄位沿用權限解析（<see cref="ApprovalHiddenFields"/>，
     /// MCP 通道另併入「不提供給 AI」與依賴它的公式、彙總；畫面通道的系統管理員看得到全部；明細模組與 AuthorizeDetailAsync 同一條規則，
     /// 見 <see cref="PermissionResolver.ResolveDetail"/>）；讀不到權限輸入、找不到表頭或上限來源模組一律不給（fail closed）。
@@ -163,7 +163,8 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         if (!wantValue && !wantLimit) return (false, false);
 
         var hidden = await HiddenFieldsAsync(p.Module, ct);
-        var valueHidden = wantValue && (hidden is null || CheckIndexer.IndexedFieldIds(def).Overlaps(hidden));
+        // 彙總涵蓋同組的全部記錄（守衛照全量算），操作者的讀取範圍不是全部時無法證明來源都讀得到，{value} 一律不給（最終審查 F權1）
+        var valueHidden = wantValue && (hidden is null || CheckIndexer.IndexedFieldIds(def).Overlaps(hidden) || !await WholeScopeAsync(p, ct));
         if (!wantLimit) return (valueHidden, false);
 
         var limit = def.Assert.Limit;
@@ -173,6 +174,21 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         var target = await modules.GetByFieldIdAsync(lf, ct);
         var targetHidden = target is null ? null : await HiddenFieldsAsync(target, ct);
         return (valueHidden, targetHidden is null || targetHidden.Contains(lf));
+    }
+
+    /// <summary>
+    /// 操作者對最上層表頭模組的讀取範圍不受限（擁有者不限）：可讀且範圍是全部才回 true；找不到上層或讀不到權限輸入一律 false（fail closed）。
+    /// </summary>
+    private async Task<bool> WholeScopeAsync(Prepared p, CancellationToken ct)
+    {
+        var module = p.Module;
+        while (ModuleRelations.ParentKeyOf(module) is { } parentKey)
+        {
+            if (await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is not { } parent) return false;
+            module = parent;
+        }
+        if (!p.RootViews.TryGetValue(module.Id, out var view)) p.RootViews[module.Id] = view = await disclosure.ModuleViewAsync(module, ct);
+        return view is { OwnerUserIds: null };
     }
 
     /// <summary>

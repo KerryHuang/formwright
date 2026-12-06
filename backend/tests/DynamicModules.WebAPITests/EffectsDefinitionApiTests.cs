@@ -331,6 +331,73 @@ public class EffectsDefinitionApiTests : IClassFixture<TestApp>
         else messages.Should().Equal("自己的備註 不足");
     }
     /// <summary>
+    /// 最終審查 F權1：同一組鍵底下有別人的記錄時，彙總值包含範圍外的數量。讀取範圍只有自己時，試跑的 value 與訊息的 {value} 都要遮；
+    /// 範圍是全部時照常揭露（對照組）。守衛本身仍以全量計算（違規照樣列出）。非管理員，用獨立的設計者群組。
+    /// </summary>
+    [Theory]
+    [InlineData(DataScope.Own)]
+    [InlineData(DataScope.All)]
+    public async Task FP1_Scan_SameGroupIncludesOthers_ValueMaskedUnlessScopeAll(DataScope scope)
+    {
+        var m = await CreateModule(_admin);
+        var item = await AddField(_admin, m, "text");
+        var qty = await AddField(_admin, m, "decimal");
+        await Activate(_admin, m);
+        var title = await TitleKey(_admin, m);
+        async Task<long> Create(string code, decimal q)
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/modules/{m}/records",
+                new { values = new Dictionary<string, object> { [title] = code, [item.Key] = "A", [qty.Key] = q } });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            return (await JsonOf(res)).GetProperty("id").GetInt64();
+        }
+        await Create("別人", -7);
+        var own = await Create("自己", -3);
+        var key = "scv-" + Guid.NewGuid().ToString("N")[..8];
+        (await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key, name = Name(key), moduleKey = m, active = true,
+            definition = new
+            {
+                groupBy = new[] { item.Id }, function = "sum", fieldId = qty.Id,
+                assert = new { op = "gte", limit = new { @const = 0 } }, message = Name("合計 {value} 不足")
+            }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var user = "scan" + Guid.NewGuid().ToString("N")[..8];
+        using (var s = _app.Services.CreateScope())
+        {
+            var db = s.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + user[4..], NameI18n = new() };
+            db.Set<PermissionGroup>().Add(group);
+            db.Set<AppUser>().Add(new AppUser { UserId = user, DisplayName = "試跑設計者" });
+            db.SaveForTests();
+            db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = group.Id, UserId = user });
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = SystemProgramCodes.Designer, CanRead = true });
+            var module = db.Set<Module>().Single(x => x.Key == m);
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = module.ProgramCode, CanRead = true });
+            db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = module.Id, GroupId = group.Id, Scope = scope });
+            db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == own).OwnerUserId = user;
+            db.SaveForTests();
+        }
+
+        var res = await _app.AsUser(user).PostAsync($"{Base}/checks/{key}/scan", null);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var violation = (await JsonOf(res)).GetProperty("violations").EnumerateArray().Should().ContainSingle(body).Subject;
+        if (scope == DataScope.Own)
+        {
+            violation.TryGetProperty("value", out _).Should().BeFalse("同組含範圍外的記錄，合計不能揭露：" + body);
+            violation.GetProperty("message").GetString().Should().Be("合計 … 不足");
+        }
+        else
+        {
+            violation.GetProperty("value").GetDecimal().Should().Be(-10);
+            violation.GetProperty("message").GetString().Should().Be("合計 -10 不足");
+        }
+    }
+
+    /// <summary>
     /// fix2 C2：訊息的 {f:參照欄位} 換成被參照記錄的標題（不是原始 Id）；操作者讀不到被參照的模組時換成「…」。非管理員用獨立群組。
     /// </summary>
     [Fact]
