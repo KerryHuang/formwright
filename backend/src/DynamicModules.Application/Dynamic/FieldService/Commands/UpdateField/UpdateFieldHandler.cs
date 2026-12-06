@@ -55,6 +55,9 @@ public class UpdateFieldHandler(
         var (keptLocks, settingLocked) = FieldRules.KeepLockSettings(field, keptTotal, request.Designer);
         if (settingLocked is not null) return settingLocked;
         requested = FieldRules.KeepToleranceSettings(field, keptLocks);
+        var (keptSystem, systemLocked) = FieldRules.KeepAsSystem(field, requested, request.Designer);
+        if (systemLocked is not null) return systemLocked;
+        requested = keptSystem;
         // 明細追溯欄位（D-17）：會寫值的設定最先擋，訊息才講得出原因（後面的通用檢查會先以別的理由拒絕，審查 T6 建議 9）
         if (field.Type == FieldType.Reference && (field.Config.Relation == ReferenceRelation.LineTrace || requested.Relation == ReferenceRelation.LineTrace)
             && FieldRules.CheckLineTraceValueSettings(requested) is { } traceValue) return traceValue;
@@ -100,6 +103,7 @@ public class UpdateFieldHandler(
             && FieldRules.CheckPerUnitOf(module, field.Id, field.Type, config, requestLocale.Current) is { } badUnit) return badUnit;
         if (!FieldRules.SameDefaultChain(config.DefaultChain, field.Config.DefaultChain)
             && await FieldRules.CheckDefaultChainAsync(module, field, config, modules, requestLocale.Current, ct) is { } badChain) return badChain;
+        if (FieldRules.CheckAsSystemReadOnly(config) is { } notReadOnly) return notReadOnly;
 
         if (field.Type == FieldType.Reference)
         {

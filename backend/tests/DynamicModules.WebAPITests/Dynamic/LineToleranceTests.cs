@@ -105,16 +105,18 @@ public class LineToleranceTests : PartnerEventTestKit
         ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
     }
 
-    /// <summary>s2g5：帶值鏈以系統身分讀來源（asSystem）只給唯讀欄位的系統快照；可編輯欄位 400，唯讀欄位照存。</summary>
+    /// <summary>s2g5 fix2 N1：asSystem 只有積木包能宣告；設計器新增欄位帶 asSystem，不論是否唯讀都 400（唯讀規則見 ProductionLotTests.N1N7）。</summary>
     [Fact]
-    public async Task DefaultChain_AsSystem_OnlyOnReadOnlyField()
+    public async Task DefaultChain_AsSystem_DesignerLocked()
     {
         await SetupAsync();
         var link = new { refFieldId = await FieldIdAsync(T.Line, "thing"), parent = false, fieldId = await FieldIdAsync(T.Thing, "pct"), asSystem = true };
-        var body = await BadAsync(await AddFieldAsync(T.Line, "percent", new { scale = 2, defaultChain = new[] { link } }));
-        body.Should().Contain("帶值鏈以系統身分讀來源（asSystem）只能用在唯讀欄位");
-        var ok = await AddFieldAsync(T.Line, "percent", new { scale = 2, readOnly = true, defaultChain = new[] { link } });
-        ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+        (await BadAsync(await AddFieldAsync(T.Line, "percent", new { scale = 2, defaultChain = new[] { link } })))
+            .Should().Contain("這個設定由積木包宣告，設計器不能修改");
+        (await BadAsync(await AddFieldAsync(T.Line, "percent", new { scale = 2, readOnly = true, defaultChain = new[] { link } })))
+            .Should().Contain("這個設定由積木包宣告，設計器不能修改");
+        var plain = await AddFieldAsync(T.Line, "percent", new { scale = 2, readOnly = true, defaultChain = new[] { link with { asSystem = false } } });
+        plain.StatusCode.Should().Be(HttpStatusCode.Created, await plain.Content.ReadAsStringAsync());
     }
 
     [Fact]

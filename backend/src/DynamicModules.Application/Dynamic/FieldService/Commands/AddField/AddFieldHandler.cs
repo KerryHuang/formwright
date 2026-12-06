@@ -70,6 +70,7 @@ public class AddFieldHandler(
         if (FieldRules.CheckPerUnitOf(module, 0, request.Type, config, requestLocale.Current) is { } badUnit) return badUnit;
 
         config = FieldRules.KeepToleranceSettings(field, config);
+        if (FieldRules.KeepAsSystem(field, config, request.Designer).Error is { } systemLocked) return systemLocked;
         if (FieldRules.CheckToleranceField(module, 0, config) is { } badTolerance) return badTolerance;
         if (await FieldRules.CheckDefaultChainAsync(module, field, config, modules, requestLocale.Current, ct) is { } badChain) return badChain;
 

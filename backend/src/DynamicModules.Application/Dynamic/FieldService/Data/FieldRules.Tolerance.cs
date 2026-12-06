@@ -41,6 +41,29 @@ public static partial class FieldRules
     }
 
     /// <summary>
+    /// 以系統身分讀來源（asSystem）是資料揭露設定，只有積木包能宣告（s2g5 fix2 N1）：設計器新增帶 asSystem 400；
+    /// 修改時原鏈有 asSystem，送來的鏈和原鏈只差在沒帶 asSystem（設計器不認得這個旗標）就保留原鏈，來源不同或刪掉鏈 400；
+    /// 原鏈沒有 asSystem 而送來的有，同樣 400。非設計器（套件、範本）照送來的值。
+    /// </summary>
+    public static (FieldConfig Config, ServiceResult? Error) KeepAsSystem(Field field, FieldConfig requested, bool designer)
+    {
+        if (!designer) return (requested, null);
+        var existing = field.Config.DefaultChain ?? [];
+        var wanted = requested.DefaultChain ?? [];
+        var locked = () => (requested, (ServiceResult?)InvalidRef(DefaultChainKey, MessageText.FieldPackageSettingLocked));
+        if (!existing.Any(l => l.AsSystem)) return wanted.Any(l => l.AsSystem) ? locked() : (requested, null);
+        static List<DefaultChainLink> Plain(List<DefaultChainLink> c) => c.Select(l => l with { AsSystem = false }).ToList();
+        if (!SameDefaultChain(Plain(wanted), Plain(existing)) || wanted.Zip(existing).Any(p => p.First.AsSystem && !p.Second.AsSystem)) return locked();
+        return (requested with { DefaultChain = existing }, null);
+    }
+
+    /// <summary>asSystem 只能用在唯讀欄位（D-120）：每次保存都驗最終設定，含伺服器保留原鏈的情況（fix2 N7）。</summary>
+    public static ServiceResult? CheckAsSystemReadOnly(FieldConfig config) =>
+        (config.DefaultChain ?? []).Any(l => l.AsSystem) && !config.ReadOnly
+            ? InvalidRef(DefaultChainKey, MessageText.FieldDefaultChainAsSystemNotReadOnly)
+            : null;
+
+    /// <summary>
     /// 帶值鏈：每一節的參照欄位是本模組（parent 時是表頭模組）啟用中的參照動態模組欄位；帶值欄位屬於參照的目標模組、
     /// 啟用中，型別和本欄相同（參照時目標也相同）。
     /// </summary>

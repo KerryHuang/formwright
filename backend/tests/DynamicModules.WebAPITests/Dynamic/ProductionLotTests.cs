@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
@@ -226,5 +227,56 @@ public class ProductionLotTests : IDisposable
         check.GetProperty("canDelete").GetBoolean().Should().BeFalse();
         var kinds = check.GetProperty("blockers").EnumerateArray().Select(b => b.GetProperty("kind").GetString()).ToList();
         kinds.Should().Contain("referenceField").And.Contain("defaultChain");
+    }
+
+    /// <summary>
+    /// fix2 N1、N7：asSystem 帶值鏈是資料揭露設定，只有積木包能宣告。設計器（HTTP）新增欄位帶 asSystem 400；
+    /// 修改時沒帶 asSystem 保留原鏈，改成別的來源 400；每次保存都要求 asSystem 欄位唯讀（送同一條鏈只改可編輯也 400）。
+    /// </summary>
+    [Fact]
+    public async Task N1N7_AsSystemChain_DesignerCannotAddOrChange_ReadOnlyAlwaysRequired()
+    {
+        await WorldAsync();
+        var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Workorder}"));
+        var fields = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray()).ToList();
+        var snap = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "批號控管");
+        var itemRef = fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "品項").GetProperty("id").GetInt64();
+        // 品項的旗標欄位 Id 取自積木包宣告的快照鏈
+        long ItemField(string label) => fields.Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label)
+            .GetProperty("config").GetProperty("defaultChain")[0].GetProperty("fieldId").GetInt64();
+
+        Task<HttpResponseMessage> Put(Action<JsonObject> edit)
+        {
+            var config = JsonNode.Parse(snap.GetProperty("config").GetRawText())!.AsObject();
+            edit(config);
+            return _admin.PutAsJsonAsync($"{Base}/fields/{snap.GetProperty("id").GetInt64()}", new
+            {
+                type = snap.GetProperty("type").GetString(), label = new Dictionary<string, string> { ["zh-TW"] = "批號控管" }, config,
+                blockId = snap.GetProperty("blockId").GetInt64()
+            });
+        }
+        async Task<JsonElement> Chain() =>
+            (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Workorder}"))).GetProperty("blocks").EnumerateArray()
+                .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => f.GetProperty("id").GetInt64() == snap.GetProperty("id").GetInt64())
+                .GetProperty("config").GetProperty("defaultChain");
+
+        // N7：同一條鏈、只改成可編輯
+        var editable = await Put(c => c["readOnly"] = false);
+        editable.StatusCode.Should().Be(HttpStatusCode.BadRequest, await editable.Content.ReadAsStringAsync());
+        // 設計器不認得 asSystem：送回的鏈沒有這個旗標 → 保留原鏈
+        var omitted = await Put(c => { foreach (var l in c["defaultChain"]!.AsArray()) l!.AsObject().Remove("asSystem"); });
+        omitted.StatusCode.Should().Be(HttpStatusCode.OK, await omitted.Content.ReadAsStringAsync());
+        (await Chain())[0].GetProperty("asSystem").GetBoolean().Should().BeTrue();
+        // N1：改成讀別的來源（仍帶 asSystem）
+        var changed = await Put(c => c["defaultChain"]![0]!["fieldId"] = ItemField("效期控管"));
+        changed.StatusCode.Should().Be(HttpStatusCode.BadRequest, await changed.Content.ReadAsStringAsync());
+        (await Chain())[0].GetProperty("fieldId").GetInt64().Should().Be(ItemField("批號控管"));
+        // N1：設計器新增欄位帶 asSystem，即使唯讀也不行
+        var added = await _admin.PostAsJsonAsync($"{Base}/modules/{Workorder}/fields", new
+        {
+            blockId = snap.GetProperty("blockId").GetInt64(), type = "boolean", label = new Dictionary<string, string> { ["zh-TW"] = "偷看旗標" },
+            config = new { readOnly = true, defaultChain = new[] { new { refFieldId = itemRef, parent = false, fieldId = ItemField("效期控管"), asSystem = true } } }
+        });
+        added.StatusCode.Should().Be(HttpStatusCode.BadRequest, await added.Content.ReadAsStringAsync());
     }
 }
