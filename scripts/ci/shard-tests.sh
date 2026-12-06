@@ -13,6 +13,7 @@
 #   某份又明顯變慢時，從該份輸出的「最耗時的類別」更新 shard-weights.tsv 即可；PostgreSQL 分片的實測寫進 shard-weights.postgres.tsv。
 #   例外：DisableParallelization 的 collection（DemoDataApiTests、DemoSeedOnStartupApiTests）等其他測試跑完才獨佔序列跑，
 #   報表的秒數不含 fixture、也不反映「不能和別的類別重疊」；權重填「該類別牆鐘秒數 × 約 3.6（runner 上一般類別的平行倍數）」，不照報表覆蓋（#163）。
+#   牆鐘含 fixture 的一次完整 Demo 產生（2026-12-06 在 CI 上約 9 分），產生變慢時這兩列要跟著調。
 # 驗證：本份實際執行的 Total 必須等於清單中分給本份的測試數；各份的 expected 加總 = 清單總數（見輸出的 sum 行）。
 # 本機只想看分配、不跑測試：DRY_RUN=1。
 set -euo pipefail

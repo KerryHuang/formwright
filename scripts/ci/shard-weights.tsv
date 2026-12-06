@@ -380,8 +380,8 @@ WebAPITests.Dynamic.ConversionToleranceStageTests	11
 WebAPITests.Dynamic.CrmDesignCaseAppTests	345
 WebAPITests.Dynamic.CrmMasterTests	20
 WebAPITests.Dynamic.CrmSalesAppTests	253
-WebAPITests.Dynamic.DemoDataApiTests	760
-WebAPITests.Dynamic.DemoSeedOnStartupApiTests	760
+WebAPITests.Dynamic.DemoDataApiTests	2000
+WebAPITests.Dynamic.DemoSeedOnStartupApiTests	2000
 WebAPITests.Dynamic.DemoTemplatesTests	13
 WebAPITests.Dynamic.DepartmentsApiTests	3
 WebAPITests.Dynamic.DesignCaseTemplateTests	73
@@ -397,10 +397,8 @@ WebAPITests.Dynamic.InstalledLocalePolicyTests	10
 WebAPITests.Dynamic.InstalledLocalesUpgradeTests	5
 WebAPITests.Dynamic.IntegrationConversionTests	71
 WebAPITests.Dynamic.IntegrationEventLifecycleTests	42
-WebAPITests.Dynamic.InventoryAppTests+Part1	248
-WebAPITests.Dynamic.InventoryAppTests+Part2	212
-WebAPITests.Dynamic.InventoryApprovalTests+Part1	110
-WebAPITests.Dynamic.InventoryApprovalTests+Part2	94
+WebAPITests.Dynamic.InventoryAppTests	460
+WebAPITests.Dynamic.InventoryApprovalTests	204
 WebAPITests.Dynamic.InventoryConcurrencyTests	167
 WebAPITests.Dynamic.ItemMasterTests+Part1	189
 WebAPITests.Dynamic.ItemMasterTests+Part2	120

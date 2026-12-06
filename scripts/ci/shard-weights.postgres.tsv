@@ -52,10 +52,8 @@ WebAPITests.Dynamic.DesignCaseTemplateTests	94
 WebAPITests.Dynamic.I18nUiApiTests	8
 WebAPITests.Dynamic.InstalledLocalePolicyTests	3
 WebAPITests.Dynamic.InstalledLocalesUpgradeTests	4
-WebAPITests.Dynamic.InventoryAppTests+Part1	12
-WebAPITests.Dynamic.InventoryAppTests+Part2	11
-WebAPITests.Dynamic.InventoryApprovalTests+Part1	180
-WebAPITests.Dynamic.InventoryApprovalTests+Part2	155
+WebAPITests.Dynamic.InventoryAppTests	23
+WebAPITests.Dynamic.InventoryApprovalTests	335
 WebAPITests.Dynamic.InventoryConcurrencyTests	200
 WebAPITests.Dynamic.LinePickTests	30
 WebAPITests.Dynamic.LineTracePackageTests	12
