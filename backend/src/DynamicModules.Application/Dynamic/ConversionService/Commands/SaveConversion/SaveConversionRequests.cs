@@ -17,6 +17,9 @@ public record CreateConversionRequest(ConversionInput Input, bool Designer = fal
 /// <summary>更新時代碼與來源、目標模組不能改（已轉出的單據靠它們追溯）。</summary>
 public record UpdateConversionRequest(string Key, ConversionInput Input, bool Designer = false) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
 {
+    /// <summary>請求本文明確帶了 <c>"lines": { "subLines": null }</c>（清掉），不是省略（最終審查 F契2）；控制器讀原始 JSON 判斷。</summary>
+    public bool SubLinesExplicitNull { get; init; }
+
     public AuditAction Audit => AuditAction.For("conversion.update", AuditTargets.Conversion, Key);
     public IReadOnlyList<MasterDesignTarget> MasterTargets =>
         [new(ConversionKey: Key), new(ModuleKey: Input.SourceModuleKey), new(ModuleKey: Input.TargetModuleKey)];

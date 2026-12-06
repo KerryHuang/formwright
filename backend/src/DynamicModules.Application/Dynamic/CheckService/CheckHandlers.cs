@@ -48,6 +48,8 @@ public class UpdateCheckHandler(
         // 進入狀態時才驗（D-105）只能由積木包宣告（fix2 N11）：設計器沒帶保留原值，帶了且不同（含清掉）回 400
         if (request.Designer && input.Definition is { } inDef)
         {
+            // 明確送 null 是「清掉」，和原值不同就拒絕；只有省略才保留（D-130、最終審查 F契2）
+            if (inDef.OnEnter is null && request.OnEnterExplicitNull && c.Definition.OnEnter is not null) return CheckDesignerLocks.OnEnterLocked();
             if (inDef.OnEnter is null && c.Definition.OnEnter is { } keptEnter) input = input with { Definition = inDef with { OnEnter = keptEnter } };
             else if (!CheckDesignerLocks.SameOnEnter(inDef.OnEnter, c.Definition.OnEnter)) return CheckDesignerLocks.OnEnterLocked();
         }

@@ -28,8 +28,12 @@ public class ConversionsController(IMediator mediator) : ControllerBase
         (await mediator.Send(new CreateConversionRequest(body, Designer: true))).ToActionResult(this);
 
     [HttpPut("conversions/{key}")]
+    [BufferBody]
     public async Task<IActionResult> Update(string key, ConversionInput body) =>
-        (await mediator.Send(new UpdateConversionRequest(key, body, Designer: true))).ToActionResult(this);
+        (await mediator.Send(new UpdateConversionRequest(key, body, Designer: true)
+        {
+            SubLinesExplicitNull = await ExplicitNullBody.IsExplicitNullAsync(Request, "definition", "lines", "subLines")
+        })).ToActionResult(this);
 
     [HttpDelete("conversions/{key}")]
     public async Task<IActionResult> Delete(string key) =>

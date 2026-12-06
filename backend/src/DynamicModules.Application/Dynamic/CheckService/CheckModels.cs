@@ -28,6 +28,9 @@ public record CreateCheckRequest(CheckInput Input, bool Designer = false) : IReq
 /// <summary>更新時代碼與模組不能改。</summary>
 public record UpdateCheckRequest(string Key, CheckInput Input, bool Designer = false) : IRequest<ServiceResult>, ITransactionalRequest, IDesignerRequest, IMasterDesignRequest, IAuditedRequest
 {
+    /// <summary>請求本文明確帶了 <c>"definition": { "onEnter": null }</c>（清掉），不是省略（最終審查 F契2）；控制器讀原始 JSON 判斷。</summary>
+    public bool OnEnterExplicitNull { get; init; }
+
     public AuditAction Audit => AuditAction.For("check.update", AuditTargets.Check, Key);
     public IReadOnlyList<MasterDesignTarget> MasterTargets => [new(CheckKey: Key), new(ModuleKey: Input.ModuleKey)];
     public PermissionAction RequiredDesignerAction => PermissionAction.Edit;

@@ -76,6 +76,8 @@ public class UpdateConversionHandler(
             var keptSub = conversion.Definition.Lines?.SubLines;
             if (input.Definition.Lines is { } subLinesIn)
             {
+                // 明確送 null 是「清掉」，和原值不同就拒絕；只有省略才保留（D-130、最終審查 F契2）
+                if (subLinesIn.SubLines is null && request.SubLinesExplicitNull && keptSub is not null) return CreateConversionHandler.SubLinesLocked();
                 if (subLinesIn.SubLines is null && keptSub is not null)
                     input = input with { Definition = input.Definition with { Lines = subLinesIn with { SubLines = keptSub } } };
                 else if (System.Text.Json.JsonSerializer.Serialize(subLinesIn.SubLines) != System.Text.Json.JsonSerializer.Serialize(keptSub))
