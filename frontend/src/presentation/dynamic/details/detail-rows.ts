@@ -153,9 +153,17 @@ function asSchema(detail: SchemaDetail): ModuleSchema {
   };
 }
 
-/** Rule state of one row; ReadOnly rules look at the row's stored values only, like the header form. */
+/**
+ * Rule state of one row; ReadOnly rules look at the row's stored values only, like the header form.
+ * 既有列的 ReadOnly 另以存的值完整求一次（含引用計算欄位的規則：存的值有伺服器算好的計算欄位），與後端 DetailWriter 同判；
+ * 重新建議、列刪除、上層明細鎖定都依它（最終審查 F前1）。
+ */
 export function rowRuleState(detail: SchemaDetail, row: DetailRowState): RuleState {
-  return ruleStateOf(asSchema(detail), row.values, row.original, { skipComputed: true });
+  const schema = asSchema(detail);
+  const state = ruleStateOf(schema, row.values, row.original, { skipComputed: true });
+  if (!row.original) return state;
+  const stored = ruleStateOf(schema, row.original, row.original);
+  return { ...state, readOnlyAll: state.readOnlyAll || stored.readOnlyAll, readOnly: new Set([...state.readOnly, ...stored.readOnly]) };
 }
 
 /** 欄位小數位換成這一列實際的位數。 */

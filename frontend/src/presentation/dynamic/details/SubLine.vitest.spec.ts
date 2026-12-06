@@ -7,7 +7,7 @@ import { createI18n } from 'vue-i18n';
 import type { DynamicRecord, SchemaDetail, SchemaField, SchemaRule } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import { buildDetailPayload, subRowErrors, toRowStates, type DetailRowState } from './detail-rows';
+import { buildDetailPayload, rowRuleState, subRowErrors, toRowStates, type DetailRowState } from './detail-rows';
 import DetailGrid from './DetailGrid.vue';
 import SubLineDrawer from './SubLineDrawer.vue';
 
@@ -155,6 +155,23 @@ describe('子表分配抽屜', () => {
     const btn = document.querySelector('[data-testid="sub-line-suggest"]') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     expect(document.querySelector('[data-testid="sub-line-suggest-locked"]')?.textContent).toContain('被規則鎖定');
+    btn.click();
+    await flushPromises();
+    expect(spy).not.toHaveBeenCalled();
+    expect(w.emitted('update:rows')).toBeUndefined();
+  });
+
+  it('列規則引用計算欄位時，依既有列存的值判定鎖定：不能重新建議，列狀態整列唯讀（最終審查 F前1）', async () => {
+    const spy = vi.spyOn(dynamicApi, 'getSuggestion');
+    const lock: SchemaRule = { kind: 'readOnly', targets: ['*'], condition: { field: 24, op: 'gt', value: 0 }, options: [] };
+    const base = sub();
+    const locked = { ...base, fields: [...base.fields, field(24, 'formula', '已出貨量')], rules: [lock] };
+    const [row] = toRowStates([record(1, { f_12: 3, f_13: 10 }, { details: { alloc: [record(5, { f_22: 40, f_23: 10, f_24: 2 })] } })]);
+    expect(rowRuleState(locked, row!.sub!.alloc![0]!).readOnlyAll).toBe(true);
+    const w = mountDrawer(row!, { sub: locked, detail: line(locked) });
+    await flushPromises();
+    const btn = document.querySelector('[data-testid="sub-line-suggest"]') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
     btn.click();
     await flushPromises();
     expect(spy).not.toHaveBeenCalled();
