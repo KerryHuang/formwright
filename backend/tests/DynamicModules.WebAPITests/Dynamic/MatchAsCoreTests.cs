@@ -60,12 +60,14 @@ public sealed class MatchAsCoreTests : IDisposable
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
     }
 
-    private async Task<HttpResponseMessage> PostDocAsync(string no, params (string Code, decimal Qty)[] allocs)
+    private Task<HttpResponseMessage> PostDocAsync(string no, params (string Code, decimal Qty)[] allocs) => PostDocAsync(no, _admin, allocs);
+
+    private async Task<HttpResponseMessage> PostDocAsync(string no, HttpClient c, params (string Code, decimal Qty)[] allocs)
     {
         var d = await FieldsByLabel(_admin, Doc);
         var l = await FieldsByLabel(_admin, Line);
         var a = await FieldsByLabel(_admin, Alloc);
-        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{Doc}/records", new
+        var created = await c.PostAsJsonAsync($"{Base}/modules/{Doc}/records", new
         {
             values = new Dictionary<string, object> { [d["單號"]] = no },
             details = new Dictionary<string, object[]>
@@ -79,7 +81,7 @@ public sealed class MatchAsCoreTests : IDisposable
         var status = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}"))).GetProperty("blocks").EnumerateArray()
             .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => f.GetProperty("key").GetString() == d["狀態"])
             .GetProperty("options").EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "已過帳").GetProperty("value").GetString();
-        return await _admin.PutAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}", new
+        return await c.PutAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}", new
         {
             values = new Dictionary<string, object?> { [d["狀態"]] = status }, rowVersion = doc.GetProperty("rowVersion").GetString()
         });
@@ -161,6 +163,50 @@ public sealed class MatchAsCoreTests : IDisposable
         var body = await Body(rejected);
         rejected.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
         body.Should().Contain("MatchExists").And.Contain("代號「A」已用過，請加後綴").And.NotContain("已有相同的");
+    }
+
+    /// <summary>
+    /// 審查 R1（D-112）：非管理員 sales01 能過帳單據、但讀不到標籤模組；撞到管理員建的標籤時，409 不能帶出標籤標題（機密名稱）
+    /// 與非比對鍵的欄位，只留比對鍵（他自己輸入的代號）。管理員撞號時照常看得到標題。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task R1_MatchReject_TargetUnreadable_NoTitleOrOtherFieldsLeaked(bool custom)
+    {
+        var json = SubLineCoreTests.Package(extraModules: Modules
+                .Replace("\"key\": \"tsl-tag\", \"name\": { \"zh-TW\": \"標籤\" }, \"kind\": \"standalone\", \"titleField\": \"code\"",
+                    "\"key\": \"tsl-tag\", \"name\": { \"zh-TW\": \"標籤\" }, \"kind\": \"standalone\", \"titleField\": \"secret\"")
+                .Replace("{ \"code\": \"code\", \"type\": \"text\", \"label\": { \"zh-TW\": \"代號\" }, \"config\": { \"required\": true } } ] } ] },",
+                    "{ \"code\": \"code\", \"type\": \"text\", \"label\": { \"zh-TW\": \"代號\" }, \"config\": { \"required\": true } },\n"
+                    + "                { \"code\": \"secret\", \"type\": \"text\", \"label\": { \"zh-TW\": \"名稱\" } } ] } ] },"),
+            events: Events("reject", custom ? ", \"message\": { \"zh-TW\": \"代號「{f:sl-tag.code}」已被「{f:sl-tag.secret}」使用\" }" : ""));
+        json.Should().Contain("\"titleField\": \"secret\"").And.Contain("\"code\": \"secret\"");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        (await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var t = await FieldsByLabel(_admin, Tag);
+        (await _admin.PostAsJsonAsync($"{Base}/modules/{Tag}/records",
+            new { values = new Dictionary<string, object> { [t["代號"]] = "A", [t["名稱"]] = "機密名稱" } })).StatusCode.Should().Be(HttpStatusCode.Created);
+        var granted = await _admin.PutAsJsonAsync($"{Base}/modules/{Doc}/permissions", new
+        {
+            groups = new[] { new { groupId = DashboardTestKit.GroupId(_app, "sales"),
+                privileges = new { read = true, add = true, edit = true, delete = true, printExport = true, pricing = true, approve = false }, scope = "all" } },
+            users = Array.Empty<object>(), fields = Array.Empty<object>(), options = Array.Empty<object>()
+        });
+        granted.StatusCode.Should().Be(HttpStatusCode.OK, await Body(granted));
+        var sales = _app.AsUser("sales01");
+        (await sales.GetAsync($"{Base}/modules/{Tag}/records/paged?currentPage=1&pagesSize=10")).IsSuccessStatusCode.Should().BeFalse("前提：sales01 讀不到標籤");
+
+        var rejected = await PostDocAsync("SL-9", sales, ("A", 1m));
+        var body = await Body(rejected);
+        rejected.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("MatchExists").And.NotContain("機密名稱");
+        if (custom) body.Should().Contain("代號「A」已被「…」使用");
+
+        var byAdmin = await Body(await PostDocAsync("SL-10", _admin, ("A", 1m)));
+        byAdmin.Should().Contain(custom ? "代號「A」已被「機密名稱」使用" : "機密名稱", "看得到的人照常揭露");
     }
 
     /// <summary>T-G53 步驟 2：事件編輯器看不懂 match、as，存檔沒帶就保留原值（含撞號訊息）；帶了不同的 match 拒絕。</summary>

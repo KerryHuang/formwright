@@ -30,7 +30,8 @@ public partial class EffectApplier(
     IModuleRepository modules, IRecordRepository records, IEventFactRepository facts, ILedgerRepository ledgers,
     LedgerReverser reverser, IEffectHandlerRegistry handlers, EffectWriter writer, IOperationContext operation,
     Common.Time.IBusinessTime time, IUnitOfWork uow, IDatabaseErrors errors, IPolicyReader policies,
-    ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability, RequestLocale locale)
+    ConversionService.ConversionLineFilter lineFilter, AllocationService.AvailabilityCalculator availability, RequestLocale locale,
+    MatchDisclosure disclosure)
 {
     // 給 EffectApplier.Allocation.cs（s2g4 claim／release）用：主建構式參數只在宣告它的這一段可見
     private IRecordRepository Records => records;
@@ -175,21 +176,27 @@ public partial class EffectApplier(
         });
     }
 
-    /// <summary>撞號訊息（D-108）的 {f:欄位 Id} 換成比對到的記錄的值；參照欄位換成被參照記錄的標題，欄位不存在換成空字串。</summary>
-    private async Task<I18nText> MatchMessageAsync(Module target, I18nText message, Record found, CancellationToken ct)
+    /// <summary>
+    /// 撞號訊息（D-108）的 {f:欄位 Id} 換成比對到的記錄的值；參照欄位換成被參照記錄的標題，欄位不存在換成空字串。
+    /// 揭露範圍（審查 R1、D-112）：比對鍵欄位的值是操作者自己這次要寫入的值，照常帶出；其他欄位只在原操作者看得到這筆記錄與該欄位時帶出，
+    /// 參照欄位只在他看得到被參照記錄的標題時帶出，否則換成「…」。
+    /// </summary>
+    private async Task<I18nText> MatchMessageAsync(Module target, EventMatch match, I18nText message, Record found, CancellationToken ct)
     {
         var values = RecordValueProcessor.Parse(found.ValuesJson);
         var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        var view = await disclosure.ViewAsync(target, found, ct);
         var texts = new Dictionary<string, string>();
         foreach (var token in CheckService.CheckMessageFields.Tokens(message))
         {
             if (!long.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !fields.TryGetValue(id, out var field)) { texts[token] = ""; continue; }
+            if (!match.FieldIds.Contains(id) && (view is null || view.HiddenFieldIds.Contains(id))) { texts[token] = McpService.McpAuditSummary.Elided; continue; }
             var v = values.GetValueOrDefault(field.Key);
             texts[token] = v switch
             {
                 { ValueKind: JsonValueKind.Number or JsonValueKind.String } when field.Type == FieldType.Reference
                     && long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v.Value), NumberStyles.None, CultureInfo.InvariantCulture, out var refId)
-                    => (await records.GetAsync(refId, ct))?.Title ?? "",
+                    => await ReferencedTitleAsync(refId, ct),
                 { ValueKind: JsonValueKind.String } s => s.GetString() ?? "",
                 { ValueKind: JsonValueKind.Number } n => n.GetRawText(),
                 _ => ""
@@ -197,6 +204,15 @@ public partial class EffectApplier(
         }
         return new I18nText(message.Values.ToDictionary(kv => kv.Key,
             kv => CheckService.CheckMessageFields.Token().Replace(kv.Value, m => texts.GetValueOrDefault(m.Groups[1].Value, ""))));
+    }
+
+    /// <summary>被參照記錄的標題：原操作者看得到它與它的標題欄位才回，否則「…」。</summary>
+    private async Task<string> ReferencedTitleAsync(long recordId, CancellationToken ct)
+    {
+        if (await records.GetAsync(recordId, ct) is not { } referenced) return "";
+        var module = await modules.GetByIdAsync(referenced.ModuleId, includeChildren: true, ct);
+        return module is null ? McpService.McpAuditSummary.Elided
+            : await disclosure.TitleAsync(module, referenced, ct) ?? McpService.McpAuditSummary.Elided;
     }
 
     private async Task<ServiceResult?> CreateAsync(EffectRun run, EventEffect fx, CancellationToken ct)
@@ -214,9 +230,11 @@ public partial class EffectApplier(
             if (fx.Match is { } match && await FindMatchAsync(target, match, values, ct) is { } found)
             {
                 if (match.Mode == EventMatch.Reject)
+                    // 審查 R1：命中的記錄原操作者看不到（或看不到標題）時，核心訊息不帶標題（D-112）
                     return ServiceResult.Conflict(match.Message is { } custom
-                        ? MessageRef.Literal((await MatchMessageAsync(target, custom, found, ct)).Resolve(locale.Current))
-                        : MessageRef.Of(MessageText.MatchExists, target.NameI18n, found.Title ?? found.Id.ToString(CultureInfo.InvariantCulture)),
+                        ? MessageRef.Literal((await MatchMessageAsync(target, match, custom, found, ct)).Resolve(locale.Current))
+                        : MessageRef.Of(MessageText.MatchExists, target.NameI18n,
+                            await disclosure.TitleAsync(target, found, ct) ?? McpService.McpAuditSummary.Elided),
                         MessageText.MatchExists);
                 // use：用現有的，不新建；事實照記（同一列不重複比對），命名結果指向它
                 AddFact(run, fx, itemKey, found.Id);

@@ -108,6 +108,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AllocationService.AllocationFieldGuard>();
         services.AddScoped<Dynamic.AllocationService.AvailabilityAccess>();
         services.AddScoped<Dynamic.EventService.EffectApplier>();
+        services.AddScoped<Dynamic.EventService.MatchDisclosure>();
         services.AddScoped<Dynamic.EventService.Amend.AmendNotifier>();
         services.AddScoped<Dynamic.EventService.Amend.AmendReconciler>();
         services.AddScoped<Dynamic.EventService.CatchUp.CatchUpPlanner>();
