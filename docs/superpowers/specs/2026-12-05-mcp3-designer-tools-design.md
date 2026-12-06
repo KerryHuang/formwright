@@ -327,7 +327,7 @@ AI client ──/mcp──▶ 工具執行器（範圍 → 設計器工具開關
 
 ## 12. 已知限制
 
-1. 確認碼擋不住會自動連續呼叫的 AI（MCP 設計 §6.3）；刪除仍以 elicitation 為主，手冊照舊提醒不要把高風險工具設成自動允許。管理員可選「一律到 Formwright 畫面確認」（`mcp.highRiskWithoutElicitation` 的 `screenAlways`，px1b，[平台小項目設計](2026-12-05-platform-small-items-design.md) §6；待使用者裁決 U-01），由人在確認頁按。
+1. 確認碼擋不住會自動連續呼叫的 AI（MCP 設計 §6.3）；刪除仍以 elicitation 為主，手冊照舊提醒不要把高風險工具設成自動允許。管理員可選「一律到 Formwright 畫面確認」（`mcp.highRiskWithoutElicitation` 的 `screenAlways`，px1b，[平台小項目設計](2026-12-05-platform-small-items-design.md) §6；使用者 2026-12-06 裁決 U-01），由人在確認頁按。
 2. 定義驗證與實例化的原因文字只有繁中（`TemplateValidator`、`TemplateInstantiator` 不經訊息目錄），英文、泰文、越南文介面的 AI 也拿到繁中原因。改寫驗證器另開票。
 3. AI 建的草稿裡，欄位一律沒有「不提供給 AI」標記；敏感欄位要使用者在啟用前到設計器勾。手冊與工具回應的下一步說明都提醒。
 4. 檢視與報表沒有版本比對，同時修改後者蓋前者（與畫面相同）。

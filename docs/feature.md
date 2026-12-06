@@ -1,6 +1,6 @@
 # Formwright ERP 功能總清單
 
-依據 origin/main a053a30b，2026-11-11。總計：完成 209／共 348（另有 26 項決定不做）；進行中 2、已規劃 120、構想 17；待確認 0 項。更新於 2026-12-05。
+依據 origin/main a053a30b，2026-11-11。總計：完成 209／共 348（另有 26 項決定不做）；進行中 2、已規劃 120、構想 17；待確認 0 項。更新於 2026-12-06。
 
 範圍只含 Formwright ERP 的功能（核心平台與各應用程式）；產品內建的維運能力（觀測、事件中心、告警、廠商維運中心與維運 agent）也是產品功能，列在「核心平台：維運與監控」；不含部署流程與開發流程。`[x]` 已完成（行尾括號內灰底是完成日（`YYYY/MM/DD`），取打勾那天；清單 2026/11/11 建立時已完成的記建立日）、`[ ] 🚧` 進行中、`[ ] 📋` 已規劃（有設計或已排進 roadmap 工作段）、`[ ] 💡` 構想（只討論過，還沒設計）、`[-]` 決定不做。部分完成的項目算未完成，說明寫「部分：已有 X，缺 Y」。
 
@@ -118,7 +118,7 @@
 - [x] PostgreSQL provider 抽象與測試環境（段 pg0） — 正式版資料庫是 PostgreSQL（使用者 11-11 說明）；provider 抽象＋可在 PostgreSQL 跑的測試環境，之後的功能兩種資料庫都驗；驗收含 O1 排程器與通知維護在 PostgreSQL 上通過；設計見 [PostgreSQL provider](superpowers/specs/2026-11-12-postgres-provider-design.md)（pg0b–pg0d；pg0a 另列）（`2026/11/19`）
 - [x] 報表 SQL 路徑 PostgreSQL 改寫（段 pg1） — pg0 期間 PostgreSQL 上報表走記憶體路徑；排在簽核 a6 之後、O2 之前（使用者 11-12 裁決）（`2026/11/19`）
 - [x] 事件中心（段 O2） — 健康檢查規則與紀錄、維運事件、稽核表（與 MCP 共用）、站內與 SMTP 告警、監控頁、客戶規則失控自動暫停與一鍵恢復（`2026/11/19`）
-- [ ] 📋 廠商維運中心與外部探測（段 o3a） — 獨立於產品的 Cloudflare Workers＋D1；o3a 骨架、探測與推播，o3b 地端選擇加入的匿名錯誤回報與新版本通知，o3c 雲端事件快照推送（取代「全量事件」）；探測目前實際對外的 Demo（網址存 D1，是否探測與間隔待使用者裁決 O3-U5）；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)；開工前要使用者開帳號（Cloudflare、Telegram bot、郵件 API）
+- [ ] 📋 廠商維運中心與外部探測（段 o3a） — 獨立於產品的 Cloudflare Workers＋D1；o3a 骨架、探測與推播，o3b 地端選擇加入的匿名錯誤回報與新版本通知，o3c 雲端事件快照推送（取代「全量事件」）；探測目前實際對外的 Demo（網址存 D1，間隔可設定、出廠 60 分鐘，使用者 2026-12-06 裁決 O3-U5）；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)；開工前要使用者開帳號（Cloudflare、Telegram bot、郵件 API）
 - [ ] 📋 維運 agent 唯讀診斷（段 O4） — L1；Mac 開機領工、claude -p 唯讀診斷，經維運中心轉送呼叫產品 MCP 唯讀工具；子段 o4a 派工與轉送點、o4b Mac 拉取程式、o4c 資料庫深度檢查；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) ⛔ 等：o3c、bk2
 - [ ] 📋 維運 agent 修正 PR（段 O5） — L3；agent 開 PR、CI gate、使用者核准合併，日後可依告警類型放行自動合併；CI gate 已有，補 rulesets、`agent-pr.yml`、CODEOWNERS；子段 o5a GitHub 設定、o5b L3 修正 PR、o5c 自動合併放行，設計見 [O5 設計](superpowers/specs/2026-12-05-o5-l3-fix-pr-design.md) ⛔ 等：O4（o5a 不等 O4，可提前）
 - [ ] 📋 雲端版自動處置（段 O6） — L2；維運中心照 runbook 呼叫產品 MCP 維運處置工具（預演＋確認），冷卻、上限、稽核；只雲端版；L2 由維運中心 runbook 執行、agent 只能建議（使用者 11-12 裁決 C4）；L2 第一批四件：WAL 檢查點、PostgreSQL 更新統計、重跑排程工作、複驗完整性；子段 o6a–o6c，設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) ⛔ 等：o3c、O4
@@ -145,7 +145,7 @@
 - [ ] 📋 MCP 維運唯讀工具與維運服務帳號（段 mcpO1） — 隨 O4；服務帳號不受 AI 連線總開關約束、權杖由部署 secret 注入（使用者 11-12 裁決 C1、C6）；服務帳號統一 `AccountKind`（人員、維運服務、排程服務）；廠商權杖效期不受客戶政策限制、客戶靠停用帳號切斷（使用者 12-05 裁決 O4-U10）；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) §7 ⛔ 等：O4
 - [ ] 📋 MCP 維運處置工具（段 mcpO2） — 隨 O6，只雲端版；四個工具 `ops_checkpoint_wal`、`ops_analyze_tables`、`ops_rerun_jobs`、`ops_recheck_integrity`，只給維運服務帳號、一律高風險；設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) §6 ⛔ 等：O6
 - [ ] 📋 PostgreSQL 統計過期健康檢查（段 O6） — 新增健康檢查 `db.statsStale`（只 PostgreSQL），客戶監控頁看得到，也是 L2「更新統計」的觸發來源；設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) §6.5 ⛔ 等：O6（o6c 子段，等 o6b）
-- [ ] 📋 高風險「人親手按」確認（段 px1a） — 分 px1a、px1b；form 對話框 mcp2b 已做；px1a 對話框確認實機驗證（Claude Code、Codex，要使用者在場），px1b 補產品畫面確認做成政策選項（出廠行為不變；推翻 11-26「產品畫面確認不做」，待使用者裁決）；見 [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md)
+- [ ] 📋 高風險「人親手按」確認（段 px1a） — 分 px1a、px1b；form 對話框 mcp2b 已做；px1a 對話框確認實機驗證（Claude Code、Codex，要使用者在場），px1b 補產品畫面確認做成政策選項（出廠行為不變；使用者 2026-12-06 裁決推翻 11-26「產品畫面確認不做」）；見 [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md)
 
 ## 積木包邊界重劃（pb）
 
@@ -478,10 +478,10 @@
 
 共 18 項。
 
-- [-] 開啟應用程式時自動套用已匯入的 designData — 改成開啟、更新積木包後提示再匯入（i5b）；主控裁決 2026-12-05，理由見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §6.6
-- [-] 由右至左語系（RTL） — 目標客戶語言都是左至右；主控裁決 2026-12-05，理由見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §10
-- [-] 記錄標題 snapshot 多語（盤點 #5、#6） — 列為已知限制，設計器與手冊說明（i5b）；主控裁決 2026-12-05，理由見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §9
-- [-] 積木包檔結構驗證訊息多語 — 只有手寫積木包的人會看到；主控裁決 2026-12-05，見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md)
+- [-] 開啟應用程式時自動套用已匯入的 designData — 改成開啟、更新積木包後提示再匯入（i5b）；主控裁決 2026-12-05，使用者 2026-12-06 確認，理由見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §6.6
+- [-] 由右至左語系（RTL） — 目標客戶語言都是左至右；主控裁決 2026-12-05，使用者 2026-12-06 確認，理由見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §10
+- [-] 記錄標題 snapshot 多語（盤點 #5、#6） — 列為已知限制，設計器與手冊說明（i5b）；主控裁決 2026-12-05，使用者 2026-12-06 確認，理由見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md) §9
+- [-] 積木包檔結構驗證訊息多語 — 只有手寫積木包的人會看到；主控裁決 2026-12-05，使用者 2026-12-06 確認，見[多語收尾設計](superpowers/specs/2026-12-05-i18n-wrapup-design.md)
 - [-] 計薪公式、折舊攤提、自動排程 — 計薪實為法規類、每年要改；自動排程（產能限制排產）運算重、難做對；折舊與存貨同樣由會計期末手調（使用者 11-17 重議維持；MRP 改做簡化版）
 - [-] 外掛與腳本執行環境 — 程式擴充已有事件的 custom handler 接口（廠商寫 C#）；客戶在畫面寫腳本需要沙箱，安全風險高（使用者 11-17 重議維持）
 - [-] 多公司、多租戶 — 地端與雲端訂閱版都是每家客戶獨立一套；50 人以下企業少有多公司

@@ -344,7 +344,7 @@ annotations 只是提示。規範明說 client 不該信任它，所以產品端
 - 第二次呼叫是另一個工具呼叫，有核准機制的 client 會再問一次人。Claude Code 預設逐次詢問；ChatGPT 對寫入要求手動確認（研究 subagent 讀 OpenAI 文件，主控未複核，⚠️ 未查證）。
 - 對維運中心這種確定性的執行者來說，它可以先比對預演是否符合 runbook 預期，再決定要不要確認。
 
-真正要「人親手按」的強化版在 mcp2b 做，見 §6.3.1（使用者 2026-11-26 裁決）。〔2026-12-05 px1：form 對話框可被 Claude Code 的 `Elicitation` hook 自動回答、ChatGPT 官方文件沒提 elicitation（⚠️ 外部事實待查證），[平台小項目設計](2026-12-05-platform-small-items-design.md) §6 另提「Formwright 畫面確認」做成政策選項（px1b，待使用者裁決 U-01）；實機驗證是 px1a。〕手冊要寫明：client 不要把高風險工具設成自動允許。
+真正要「人親手按」的強化版在 mcp2b 做，見 §6.3.1（使用者 2026-11-26 裁決）。〔2026-12-05 px1：form 對話框可被 Claude Code 的 `Elicitation` hook 自動回答、ChatGPT 官方文件沒提 elicitation（⚠️ 外部事實待查證），[平台小項目設計](2026-12-05-platform-small-items-design.md) §6 另提「Formwright 畫面確認」做成政策選項（px1b，使用者 2026-12-06 裁決 U-01）；實機驗證是 px1a。〕手冊要寫明：client 不要把高風險工具設成自動允許。
 
 ### 6.3.1 client 支援 elicitation 時改由人確認（mcp2b；使用者 2026-11-26 裁決，機制細節是主控判斷）
 
@@ -372,7 +372,7 @@ SDK 查證（2026-11-26，讀本機 `ModelContextProtocol.Core` 2.4.0 的 XML �
 - client 會不會把 `requestState` 顯示給 LLM。不影響安全（第 4 點已擋），只影響要不要另外加密。
 - 已驗證的只有 SDK 本身：`ModelContextProtocol.Core` 2.4.0 的 C# client 掛上 `ElicitationHandler` 後，會自動處理 InputRequired、呼叫 handler、帶 `requestState` 與回答重送（WebAPI 測試 `McpHighRiskToolsApiTests` 的 elicitation 案例）。
 
-第三種方式：Formwright 畫面確認（px1b，〔[平台小項目設計](2026-12-05-platform-small-items-design.md) §6，2026-12-05；待使用者裁決 U-01，尚未當定案〕）：除了 form 對話框與確認碼之外，高風險預演可改由使用者在 Formwright 確認頁按「確認執行」（URL 路線：client 宣告 `url` 且站台網址已設；連結路線：其餘情況，AI 回覆連結、站內通知鈴也有一份）。只核准、不執行，真正執行仍等 AI 重送、走本節第 3 點的驗證；方式記在確認列 `Method`，發出與送回必須同方式（第 4 點延伸到第三種）；維運服務帳號一律走確認碼。client 能力與官方文件查證表見該設計 §5。px1a 實機測完後回填本節三個 ⚠️ 與 §7.4「實機驗證」。
+第三種方式：Formwright 畫面確認（px1b，〔[平台小項目設計](2026-12-05-platform-small-items-design.md) §6，2026-12-05；使用者 2026-12-06 裁決 U-01，為定案〕）：除了 form 對話框與確認碼之外，高風險預演可改由使用者在 Formwright 確認頁按「確認執行」（URL 路線：client 宣告 `url` 且站台網址已設；連結路線：其餘情況，AI 回覆連結、站內通知鈴也有一份）。只核准、不執行，真正執行仍等 AI 重送、走本節第 3 點的驗證；方式記在確認列 `Method`，發出與送回必須同方式（第 4 點延伸到第三種）；維運服務帳號一律走確認碼。client 能力與官方文件查證表見該設計 §5。px1a 實機測完後回填本節三個 ⚠️ 與 §7.4「實機驗證」。
 
 client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.highRiskWithoutElicitation`，選項「退回確認碼」（出廠）與「拒絕高風險工具」；選拒絕時回 `isError`，代碼 `elicitation_required`（mcp2b 主控裁決；使用者 2026-11-27 裁決維持出廠「退回確認碼」）。
 
@@ -1049,7 +1049,7 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 | `mcp.maxRows` | 單次回傳筆數（也是一次最多標記已讀的通知數，#82） | 50 | S | 1–200 | mcp1a |
 | `mcp.confirmTtlSeconds` | 確認碼有效時間 | 300 | S | 60–1800 | mcp1a |
 | `mcp.highRiskTools` | 高風險工具清單（多選代碼） | 刪除記錄、簽核同意、簽核退回，加上地板項目（mcpO2 起含四個處置工具 `ops_checkpoint_wal`、`ops_analyze_tables`、`ops_rerun_jobs`、`ops_recheck_integrity`，O6 設計 §6.4） | S | 只能選寫入類工具；地板項目移不出（依 C7 使用者裁決（2026-11-12）） | mcp2b |
-| `mcp.highRiskWithoutElicitation` | 高風險動作的確認方式（原「client 不支援 elicitation 時」；px1b 起四選項）：退回確認碼（`code`）、拒絕高風險工具（`reject`）、改到 Formwright 畫面確認（`screen`）、一律到 Formwright 畫面確認（`screenAlways`）；`screen`、`screenAlways` 是 px1b 新增，待使用者裁決 U-01，見 [平台小項目設計](2026-12-05-platform-small-items-design.md) §6.6 | `code` | S | 兩個選項（px1b 後四個） | mcp2b（主控裁決，待使用者確認）；px1b |
+| `mcp.highRiskWithoutElicitation` | 高風險動作的確認方式（原「client 不支援 elicitation 時」；px1b 起四選項）：退回確認碼（`code`）、拒絕高風險工具（`reject`）、改到 Formwright 畫面確認（`screen`）、一律到 Formwright 畫面確認（`screenAlways`）；`screen`、`screenAlways` 是 px1b 新增（使用者 2026-12-06 裁決 U-01），見 [平台小項目設計](2026-12-05-platform-small-items-design.md) §6.6 | `code` | S | 兩個選項（px1b 後四個） | mcp2b（主控裁決，待使用者確認）；px1b |
 | `mcp.designToolsEnabled` | 允許 AI 設計器工具（2026-12-05 加；mcp3a，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §9） | 否 | S | — | mcp3a |
 | `mcp.designWritesPerMinute` | AI 設計器寫入每分鐘上限（2026-12-05 加；mcp3b） | 10 | S | 1–60 | mcp3b |
 | `mcp.oauthEnabled` | 允許 AI 服務連接器（2026-12-05 加；mcp4a，見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §8） | 否 | S | — | mcp4a |
@@ -1089,7 +1089,7 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 - 高風險地板（依 C7 使用者裁決（2026-11-12））：改權限、套用應用程式套件、刪除模組或欄位、全部維運處置工具（改權限與套用套件沒有 AI 工具，見 §6.4 註記）。唯讀工具不能設成高風險。
 - mcp3 新增的可寫死項目（2026-12-05，細節與分類見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §17）：工具清單、名稱、級別、範圍歸屬；`design.*` 只給有設計器權限的人、`design.write` 要連同 `design.read`；AI 不能改權限、設定「不提供給 AI」、開關積木包、啟用停用模組、寫流程類設定；定義帶權限或 AI 旗標整份拒收、不能引用 AI 看不到的欄位；「影響既有資料」的三種分類；修改類比對 `moduleVersion`；範本格式 2 作為定義格式；`describe_module_design` 的 `include` 區段；迴圈偵測的目標對照。數量上限與預設值一律是政策。
 - mcp4 新增的可寫死項目（2026-12-05，清單與分類見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §15）：只有授權碼＋PKCE S256、公開 client、`ops.*` 不經 OAuth、redirect URI 逐字比對、授權回應帶 `iss`、access token 1 小時與授權碼 5 分鐘等效期、refresh 輪替與 30 秒寬限、權杖與碼 32 bytes 隨機值加 SHA-256、每次呼叫比對 audience、CIMD 抓取限制（https、擋內部位址、不轉址、5 秒、5 KB）、可用條件（https、無路徑、非 Demo）。網域清單、效期、開關、上限都是政策。
-- px1b 新增的可寫死項目（2026-12-05，清單與分類見 [平台小項目設計](2026-12-05-platform-small-items-design.md) §13；px1b 待使用者裁決 U-01）：確認頁只允許確認列的使用者本人（找不到與不是本人回同一個 404）；URL 只帶隨機編號、網址從 `App:PublicUrl` 組、不用 Host 標頭；畫面確認的碼要有核准時間才能執行、確認方式與送回方式要相同；確認頁只核准不執行；確認頁編號 16 bytes base62；`DisplayJson` 上限 64 KB、URL 路線重送最多等 60 秒；`requestState` 格式 `fws1.<確認碼>`；服務帳號一律走確認碼；`mcpConfirmRequested` 通知只給本人。
+- px1b 新增的可寫死項目（2026-12-05，清單與分類見 [平台小項目設計](2026-12-05-platform-small-items-design.md) §13；px1b，使用者 2026-12-06 裁決 U-01）：確認頁只允許確認列的使用者本人（找不到與不是本人回同一個 404）；URL 只帶隨機編號、網址從 `App:PublicUrl` 組、不用 Host 標頭；畫面確認的碼要有核准時間才能執行、確認方式與送回方式要相同；確認頁只核准不執行；確認頁編號 16 bytes base62；`DisplayJson` 上限 64 KB、URL 路線重送最多等 60 秒；`requestState` 格式 `fws1.<確認碼>`；服務帳號一律走確認碼；`mcpConfirmRequested` 通知只給本人。
 - 確認碼單次有效，綁權杖、工具、參數雜湊、目標版本；只存雜湊；驗證失敗不說明原因。
 - 稽核寫不進去就不回資料；權杖、確認碼、密碼不進稽核與 log。
 - 只在 HTTPS 收權杖（loopback 例外；地端內網要放行 HTTP 必須明確設部署設定，啟動記 Warning）。
@@ -1419,9 +1419,9 @@ builder 審查（2026-11-11）的 (b) 類中與本文件有關的，主控照建
    - client 宣告 elicitation 時改走 elicitation，由人在 client 的對話框回答。2026-07-28 版用 MRTR；Claude Code 已支援，其他 client 未查證。
    - 高風險改成在產品畫面或站內通知按確認。
 
-   已裁決（使用者 2026-11-26）：採第一個方向，在 mcp2b 做，client 不支援就退回確認碼，設計見 §6.3.1。產品畫面確認不做。「不支援 elicitation 時要不要拒絕」留到 mcp2b 計畫時決定。
+   已裁決（使用者 2026-11-26）：採第一個方向，在 mcp2b 做，client 不支援就退回確認碼，設計見 §6.3.1。產品畫面確認原記「不做」，已被使用者 2026-12-06 裁決（px1 U-01）推翻，改做成政策選項（px1b）。「不支援 elicitation 時要不要拒絕」留到 mcp2b 計畫時決定。
 
-   〔2026-12-05 px1 重新提出：[平台小項目設計](2026-12-05-platform-small-items-design.md) §6 把「產品畫面確認」做成 `mcp.highRiskWithoutElicitation` 的兩個新選項（`screen`、`screenAlways`），出廠仍「退回確認碼」；因為查到 form 對話框能被 Claude Code 的 `Elicitation` hook 代答、ChatGPT 官方文件沒提 elicitation（⚠️ 外部事實待查證）。待使用者確認（px1 U-01）；使用者確認前上面的「不做」裁決照舊有效，px1b 不開工。〕
+   〔2026-12-05 px1 重新提出：[平台小項目設計](2026-12-05-platform-small-items-design.md) §6 把「產品畫面確認」做成 `mcp.highRiskWithoutElicitation` 的兩個新選項（`screen`、`screenAlways`），出廠仍「退回確認碼」；因為查到 form 對話框能被 Claude Code 的 `Elicitation` hook 代答、ChatGPT 官方文件沒提 elicitation（⚠️ 外部事實待查證）。使用者 2026-12-06 裁決（px1 U-01）：推翻上面的「不做」，做成政策選項、出廠仍退回確認碼；px1b 可開工（排在 px1a 之後）。〕
 4. **「不提供給 AI」旗標與套件格式**：要查欄位設定在套件裡是不是整包序列化、格式驗證會不會擋未知屬性；若要升格式版本，排在 mcp1b 並和當時的格式順序（簽核 8、s2e 9、10）對齊。（回填：格式 8 是簽核、9 是流程圖、10 是 i3c 帶旗標，s2e 改用 11。）
 5. **公式與標題樣板引用遮罩欄位**：mcp1a 已一起遮（§5.5，計畫 Q3）；使用者 2026-11-21 裁決畫面通道也補（#74、#75）。
 6. **雲端版的合約與隱私說明**：資料經 AI client 送到第三方，訂閱條款要寫清楚責任歸屬；雲端版方案是否都含 MCP，也是商業決定。

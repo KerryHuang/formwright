@@ -66,7 +66,7 @@
 |---|---|---|
 | 使用者 2026-11-11（MCP 設計 §3 第 3 條） | 高風險先預演、要確認才執行；清單可調 | 確認方式只多一種，預演與綁定不變 |
 | 使用者 2026-11-12 C7（MCP 設計 §6.4） | 地板工具移不出高風險清單 | 地板工具同樣適用新確認方式（mcp3d 的刪欄位、刪模組） |
-| 使用者 2026-11-26（MCP 設計 §6.3.1、§18 第 3 條） | client 支援就走 elicitation，不支援退回確認碼；**產品畫面確認不做** | 本段把「產品畫面確認」做成**政策選項**，出廠行為不變。這與 11-26 的「不做」衝突，列為待使用者裁決 U-01（尚未問使用者，推翻 11-26 要使用者親自點頭），回報最前面標出 |
+| 使用者 2026-11-26（MCP 設計 §6.3.1、§18 第 3 條） | client 支援就走 elicitation，不支援退回確認碼；**產品畫面確認不做** | 本段把「產品畫面確認」做成**政策選項**，出廠行為不變。使用者 2026-12-06 裁決 U-01：推翻 11-26 的「產品畫面確認不做」，做成政策選項、出廠仍退回確認碼 |
 | 使用者 2026-11-27（MCP 設計 §6.3.1） | 不支援時的處理出廠維持「退回確認碼」 | 出廠值不變 |
 | 維運設計 C4（使用者 2026-11-12） | L2 由維運中心 runbook 執行 | 服務帳號一律走確認碼 |
 | 11-20 裁決 platform.md 權限軸-3（A） | 開啟套件時的群組對應歸「授權」（權限設定權） | 開啟對話框的權限不變 |
@@ -75,7 +75,7 @@
 
 ## 5. 外部查證：elicitation 規格與各 client 支援度
 
-> 2026-12-05 外部查證結果：Claude Code `Elicitation` hook 可無對話框自動回應（https://code.claude.com/docs/en/mcp 、https://code.claude.com/docs/en/hooks ）成立；ChatGPT 官方 developer mode 頁沒提 elicitation（https://developers.openai.com/api/docs/guides/developer-mode ），但「沒提」不能推成「不支援」，題目文字不得寫成 ChatGPT 不支援。待使用者裁決的 U-01 依據就是這幾條。
+> 2026-12-05 外部查證結果：Claude Code `Elicitation` hook 可無對話框自動回應（https://code.claude.com/docs/en/mcp 、https://code.claude.com/docs/en/hooks ）成立；ChatGPT 官方 developer mode 頁沒提 elicitation（https://developers.openai.com/api/docs/guides/developer-mode ），但「沒提」不能推成「不支援」，題目文字不得寫成 ChatGPT 不支援。使用者裁決 U-01（2026-12-06）的依據就是這幾條。
 
 **規格**（已查證，2026-12-05，modelcontextprotocol.io 2026-07-28 版 elicitation 頁）：
 
@@ -374,7 +374,7 @@ mcp2b 的 form 對話框從沒在真的 client 上按過（MCP 設計 §6.3.1 �
 - **AC-12** `[api]` 政策 `screen`、client 都不支援：回非錯誤結果，`meta.confirmation.via = screen`、有 `code` 與 `confirmUrl`；帶碼重送回 `confirmation_pending`、碼沒作廢；本人 `approve` 後帶碼重送就執行。
 - **AC-13** `[api]` 站台網址沒設、client 宣告 url、政策 `screen`：走連結路線，結果沒有 `confirmUrl`，說明提到通知鈴。
 - **AC-14** `[api]` 政策 `screenAlways`、client 宣告 form 與 url：走 URL 路線，不跳 form 對話框。
-- **AC-15** `[api]` 政策 `code`（出廠）：行為與 mcp2b 完全相同（既有 `McpHighRiskToolsApiTests` 全過）。
+- **AC-15** `[api]` 政策 `code`（出廠，使用者裁決 U-01 2026-12-06：出廠仍退回確認碼）：行為與 mcp2b 完全相同（既有 `McpHighRiskToolsApiTests` 全過）。
 - **AC-16** `[api]` 別人打開確認頁：另一個使用者登入後 `GET`、`approve` 都回 404，訊息同「找不到」；確認列不變。
 - **AC-17** `[api]` 未登入打開確認頁：導到登入，登入後回到確認頁。
 - **AC-18** `[api]` 確認頁按拒絕：連結路線帶碼重送回 `confirmation_declined`；URL 路線重送同樣。
@@ -422,11 +422,11 @@ mcp2b 的 form 對話框從沒在真的 client 上按過（MCP 設計 §6.3.1 �
 
 **U-01 重新開放「產品畫面確認」，做成政策選項，出廠行為不變**
 
-- 裁決狀態：待使用者裁決（尚未問使用者，照推薦先寫、不當定案）；外部已查證（2026-12-05：Claude Code 的 Elicitation hook 能自動回答對話框，成立；ChatGPT 官方文件沒提 elicitation，但不能寫成「不支援」，設計以不支援處理、mcp4 實機再測）。外部論據成立，裁決權在使用者，可以問
+- 裁決狀態：使用者裁決（2026-12-06，推翻 2026-11-26 的「產品畫面確認不做」）；外部已查證（2026-12-05：Claude Code 的 Elicitation hook 能自動回答對話框，成立；ChatGPT 官方文件沒提 elicitation，但不能寫成「不支援」，設計以不支援處理、mcp4 實機再測）。外部論據成立，使用者依此裁決。
 - 決定：MCP 設計 §18 第 3 條記使用者 2026-11-26 裁決「產品畫面確認不做」；本段仍做，但只是 `mcp.highRiskWithoutElicitation` 的兩個新選項，出廠仍「退回確認碼」，不選就和今天一模一樣。
 - 例子：公司讓業務用 ChatGPT 連 Formwright（mcp4 之後）。ChatGPT 沒有對話框，今天管理員只能選「退回確認碼」（AI 自己帶碼就能刪單）或「拒絕高風險工具」（業務完全不能叫 AI 刪單或簽核）。選了「改到 Formwright 畫面確認」後，AI 提出刪除，業務在通知鈴點開確認頁看過內容按確認，AI 才刪得掉。
-- 推薦理由：11-26 的裁決是在「選一個方向在 mcp2b 做」時定的；之後查到 form 對話框能被 hook 代答（§5），ChatGPT 官方文件也沒提 elicitation（不能據此推成不支援），對話框蓋不到的情境比當時想的多。功能清單也還留著這個 💡。做成選項不改變任何既有行為。
-- 選錯的代價：使用者其實不要這個功能 → 多一張確認頁、一個通知種類、三欄、約一段的工作量，政策頁多兩個沒人選的選項；整段 px1b 可以不做，px1a、px1c 不受影響。
+- 推薦理由：11-26 的裁決是在「選一個方向在 mcp2b 做」時定的；之後查到 form 對話框能被 hook 代答（§5），ChatGPT 官方文件也沒提 elicitation（不能據此推成不支援），對話框蓋不到的情境比當時想的多。做成選項不改變任何既有行為，出廠仍退回確認碼。
+- 選錯的代價：使用者其實不要這個功能 → 多一張確認頁、一個通知種類、三欄、約一段的工作量，政策頁多兩個沒人選的選項；整段 px1b 可以不做，px1a、px1c 不受影響（使用者已裁決要做）。
 
 **U-02 四個選項用同一個政策，不另開「優先畫面確認」開關**
 
@@ -515,9 +515,9 @@ mcp2b 的 form 對話框從沒在真的 client 上按過（MCP 設計 §6.3.1 �
 
 ## 16. 需同步修改的既有文件（本設計不改，交主控）
 
-**同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已把 px1 各題的裁決狀態寫進 §14.1（U-01 待使用者裁決、其餘主控裁決）；U-04 縮窄為只在 `screen`、`screenAlways` 時改走畫面確認。下列各列已逐項同步：第 1 列 MCP 設計 §6.3 ⚠️ 段、§6.3.1 第三種方式、§14 政策列、§15 可寫死、§18 第 3 條（「px1a 實測後回填」屬 px1a 做完才能回填，隨該段）；第 2 列 mcp3 §12、§7.7；第 3 列 mcp4 AC-31、§10.1；第 4 列簽核設計 §14.4、§20.4 U6；第 5、7 列 feature.md 與 roadmap 核對已有；第 6 列階段 5 §9.3。`docs/manual.md`、`site/` 隨各段上線時同步。
+**同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已把 px1 各題的裁決狀態寫進 §14.1（U-01 使用者裁決 2026-12-06、其餘主控裁決）；U-04 縮窄為只在 `screen`、`screenAlways` 時改走畫面確認。下列各列已逐項同步：第 1 列 MCP 設計 §6.3 ⚠️ 段、§6.3.1 第三種方式、§14 政策列、§15 可寫死、§18 第 3 條（「px1a 實測後回填」屬 px1a 做完才能回填，隨該段）；第 2 列 mcp3 §12、§7.7；第 3 列 mcp4 AC-31、§10.1；第 4 列簽核設計 §14.4、§20.4 U6；第 5、7 列 feature.md 與 roadmap 核對已有；第 6 列階段 5 §9.3。`docs/manual.md`、`site/` 隨各段上線時同步。
 
-1. [MCP 設計](2026-11-11-mcp-server-design.md)：§6.3 ⚠️ 段後補一句指向 px1；§6.3.1 加「第三種方式：Formwright 畫面確認（px1b）」與 §5 的 client 查證表；§14 `mcp.highRiskWithoutElicitation` 改四選項與新標籤；§15 可寫死清單加 §13 的新項；§18 第 3 條加註「2026-12-05 px1 設計重新提出畫面確認，做成政策選項，待使用者確認（px1 U-01）」；px1a 實測後回填 §6.3.1 的三個 ⚠️ 與 §7.4「實機驗證」。
+1. [MCP 設計](2026-11-11-mcp-server-design.md)：§6.3 ⚠️ 段後補一句指向 px1；§6.3.1 加「第三種方式：Formwright 畫面確認（px1b）」與 §5 的 client 查證表；§14 `mcp.highRiskWithoutElicitation` 改四選項與新標籤；§15 可寫死清單加 §13 的新項；§18 第 3 條加註「2026-12-05 px1 設計重新提出畫面確認，做成政策選項；使用者 2026-12-06 裁決（px1 U-01）推翻『不做』」；px1a 實測後回填 §6.3.1 的三個 ⚠️ 與 §7.4「實機驗證」。
 2. [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §12 已知限制第 1 條：補「管理員可選『一律到 Formwright 畫面確認』（px1b）」；§7.7 刪模組的預演超過對話框上限時改走畫面確認（px1 U-04）。
 3. [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §12 AC-31 實機驗收加測 `screen` 政策（連結路線）；§10.1 的同意頁與確認頁共用卡片樣式。
 4. [簽核設計](2026-11-10-approval-workflow-design.md) §14.4 第 1078 行的「開啟結果頁逐一列出…並連到設計器」與 §20.4 第 46 條 U6：註明由 px1c 補做；「API 另帶 `approvalSubstitutions`」補「頂替不再寫進 `warnings`（px1 T-08）」。
