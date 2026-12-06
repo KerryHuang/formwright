@@ -147,10 +147,14 @@ export interface LedgerBalance {
 }
 
 export interface LedgerSuggest {
-  order: { viaFieldId: number; fieldId: number; desc?: boolean }[];
+  /** onlyIf：成立前提不成立的候選這個鍵當成空值（審查 R8，對應後端 LedgerSuggestKey.OnlyIf；最終審查建議 B-C5）。 */
+  order: { viaFieldId: number; fieldId: number; desc?: boolean; onlyIf?: LedgerOnlyIf | null }[];
   /** 子表沒有任何列時，存檔依建議自動填（§10.4，D-128）。 */
   fill?: LedgerFill[] | null;
 }
+
+/** 成立前提：refFieldId 指向的記錄，欄位 fieldId 的值等於 equalsValue（布林，或選項 opt_<Id>）才成立。 */
+export interface LedgerOnlyIf { refFieldId: number; fieldId: number; equalsValue: boolean | string }
 
 export interface LedgerFill {
   dimFieldId: number; qtyFieldId: number; needFieldId: number; dims: number[];
