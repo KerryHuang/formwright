@@ -22,7 +22,7 @@ namespace DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSche
 /// </summary>
 public class ModuleSchemaBuilder(
     IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers,
-    IConversionRepository conversions)
+    IConversionRepository conversions, IEventRepository events, ICheckRepository checks)
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
@@ -36,13 +36,17 @@ public class ModuleSchemaBuilder(
         var (titleKey, blocks) = await BuildAsync(module, p, excludeFieldId: null, guardedPickers, ct);
         var rules = await ToSchemaRulesAsync(module, blocks, ct);
 
-        var (details, etagVersion, permHash) = await DetailsAsync(module, p, detailPermissions, guardedPickers, ct);
+        var (details, etagVersion, permHash) = await DetailsAsync(
+            module, p, detailPermissions, guardedPickers, ct, blocks.SelectMany(b => b.Fields).ToList());
         var workflow = WorkflowOf(module, blocks, permittedTransitions);
         if (workflow is not null)
             permHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 permHash + "|" + string.Join(",", workflow.Transitions.Select(t => $"{t.From}>{t.To}{(t.Approval ? "!" : "")}"))))) [..8].ToLowerInvariant();
 
         // 容許比例的退回值（s2f §8.3）取自轉換定義：併進版本字串，改轉換比例後快取的 schema 不會被 304 沿用
+        // 子表的分配描述取自事件、檢查與分錄定義（改它們不會升模組版本）：併進版本字串，避免 304 沿用舊描述
+        etagVersion += AllocationTag(details);
+
         var (withFallbacks, withFallbackDetails, fallbackTag) = await ToleranceFallbacksAsync(module, blocks, details, ct);
         blocks = withFallbacks;
         details = withFallbackDetails;
@@ -100,14 +104,19 @@ public class ModuleSchemaBuilder(
     /// <summary>
     /// 啟用中的明細模組（依 Key 排序）：權限由 detailPermissions 決定、欄位例外取自明細模組。
     /// 回傳 ETag 用的版本字串與併入明細權限的雜湊。
+    /// 子表（s2g5 C-05）：parent 是最上層表頭時，每個明細再帶它的子表；子表權限同樣交給 detailPermissions，
+    /// 呼叫端給的都是以最上層表頭解析的權限（D-113：動作與範圍看根表頭、欄位例外看子表模組），子表看不到就不列。
     /// </summary>
+    /// <param name="rootFields">最上層表頭對我可見的欄位（子表的依序建議從表頭取維度時用）。</param>
     private async Task<(List<SchemaDetail>? Details, string ETagVersion, string PermHash)> DetailsAsync(
         Module parent, EffectivePermissions parentPermissions,
-        Func<Module, Task<EffectivePermissions?>> detailPermissions, bool guardedPickers, CancellationToken ct)
+        Func<Module, Task<EffectivePermissions?>> detailPermissions, bool guardedPickers, CancellationToken ct,
+        IReadOnlyList<SchemaField> rootFields, IReadOnlyList<SchemaField>? parentFields = null)
     {
         var versions = new List<string> { parent.Version.ToString() };
         var hashes = new List<string> { parentPermissions.Hash };
         var details = new List<SchemaDetail>();
+        var isSubLevel = ModuleRelations.IsDetail(parent);
         foreach (var (listed, parentField) in (await modules.ListDetailModulesAsync(parent.Key, ct)).OrderBy(x => x.Child.Key, StringComparer.Ordinal))
         {
             if (!listed.IsReadable()) continue;
@@ -116,8 +125,26 @@ public class ModuleSchemaBuilder(
 
             var (titleKey, blocks) = await BuildAsync(child, p, parentField.Id, guardedPickers, ct, (parent, parentPermissions));
             var fields = blocks.SelectMany(b => b.Fields).ToList();
-            details.Add(new SchemaDetail(child.Key, child.NameI18n, parentField.Id, parentField.Key, titleKey,
-                fields, await ToSchemaRulesAsync(child, blocks, ct)));
+            var detail = new SchemaDetail(child.Key, child.NameI18n, parentField.Id, parentField.Key, titleKey,
+                fields, await ToSchemaRulesAsync(child, blocks, ct));
+            if (isSubLevel)
+            {
+                // 設計器預覽可以直接看明細模組（沒有上層明細的欄位）：不帶分配描述
+                if (parentFields is not null)
+                    detail = detail with { Allocation = await SubLineAllocationAsync(parent, parentFields, child, parentField, fields, rootFields, ct) };
+            }
+            else
+            {
+                // 明細的子表：表頭本身是明細時不再往下（最多兩層，D-92）
+                var (subs, subVersion, subHash) = await DetailsAsync(child, p, detailPermissions, guardedPickers, ct, rootFields, fields);
+                if (subs is not null)
+                {
+                    detail = detail with { Details = subs };
+                    versions.Add(subVersion);
+                    hashes.Add(subHash);
+                }
+            }
+            details.Add(detail);
             versions.Add(child.Version.ToString());
             hashes.Add(p.Hash);
         }
@@ -220,6 +247,75 @@ public class ModuleSchemaBuilder(
         var onHeader = field.Config.ParentFilter!.OnHeader;
         var visible = onHeader ? header!.Value.Permissions.CanSee(source) : p.CanSee(source);
         return visible ? new SchemaParent(source.Key, field.Config.ParentFilter.Scope, source.LabelI18n) : null;
+    }
+
+    /// <summary>
+    /// 子表的分配描述（s2g5，前端分配抽屜用）：只從既有定義推得，不新增套件鍵。
+    /// 1. 明細上 sum、無條件、來源是本子表的彙總欄位，加上被彙總的子表欄位，兩者都要對我可見；否則整個省略。
+    /// 2. 應分配量：啟用中的明細檢查「sum(彙總欄位) eq 本列欄位」的那個欄位（對我可見才帶）。
+    /// 3. 依序建議：啟用中、each 是本子表的 create 效果，目標分錄宣告了 suggest；餘額每個維度都由 set 的 from 對應——
+    ///    前面的維度來自明細列（經子表的上層欄位讀一層）或表頭，最後一個維度來自子表本身的參照欄位，用到的欄位都要對我可見。
+    /// 只露出欄位代號與餘額帳代號，不讀任何記錄值；建議本身仍由 suggest API 做授權。
+    /// </summary>
+    private async Task<SchemaSubLineAllocation?> SubLineAllocationAsync(
+        Module line, IReadOnlyList<SchemaField> lineFields, Module sub, Field subParentField, IReadOnlyList<SchemaField> subFields,
+        IReadOnlyList<SchemaField> rootFields, CancellationToken ct)
+    {
+        string? Visible(IReadOnlyList<SchemaField> visible, long id) => visible.FirstOrDefault(f => f.Id == id)?.Key;
+        var rollup = line.Blocks.SelectMany(b => b.Fields).Where(f => f is { Type: FieldType.Rollup, Status: FieldStatus.Active }
+                && f.Config.Rollup is { Function: RollupFunction.Sum, AggregateFieldId: not null, Condition: null } r && r.SourceFieldId == subParentField.Id)
+            .OrderBy(f => f.Id).FirstOrDefault(f => Visible(lineFields, f.Id) is not null && Visible(subFields, f.Config.Rollup!.AggregateFieldId!.Value) is not null);
+        if (rollup is null) return null;
+
+        var need = (await checks.ListActiveByModuleAsync(line.Id, ct)).OrderBy(c => c.Id)
+            .Select(c => c.Definition)
+            .Where(d => d is { Function: "sum", Assert.Op: "eq", Assert.Limit: { Field: not null, Via: null } } && d.FieldId == rollup.Id)
+            .Select(d => Visible(lineFields, d.Assert.Limit.Field!.Value)).FirstOrDefault(k => k is not null);
+        return new SchemaSubLineAllocation(rollup.Key, Visible(subFields, rollup.Config.Rollup!.AggregateFieldId!.Value)!, need)
+        {
+            Suggest = await SubLineSuggestAsync(sub, subParentField, lineFields, subFields, rootFields, ct)
+        };
+    }
+
+    private static string AllocationTag(List<SchemaDetail>? details)
+    {
+        var all = (details ?? []).SelectMany(d => d.Details ?? []).Where(s => s.Allocation is not null)
+            .Select(s => System.Text.Json.JsonSerializer.Serialize(new { s.ModuleKey, s.Allocation, s.Allocation!.Suggest })).ToList();
+        return all.Count == 0 ? "" : ".al" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|", all))))[..8].ToLowerInvariant();
+    }
+
+    private async Task<SchemaSubLineSuggest?> SubLineSuggestAsync(
+        Module sub, Field subParentField, IReadOnlyList<SchemaField> lineFields, IReadOnlyList<SchemaField> subFields,
+        IReadOnlyList<SchemaField> rootFields, CancellationToken ct)
+    {
+        static string? Visible(IReadOnlyList<SchemaField> visible, long id) => visible.FirstOrDefault(f => f.Id == id)?.Key;
+        var effects = (await events.ListAsync(ct)).Where(e => e.Active).SelectMany(e => e.Definition.Effects)
+            .Where(fx => fx.Kind == "create" && fx.Each == sub.Key && fx.TargetModuleKey is not null);
+        foreach (var fx in effects)
+        {
+            if (await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: false, ct) is not { } target
+                || (await ledgers.GetByModuleAsync(target.Id, ct))?.Definition.Balance is not { Suggest: not null, Dims.Count: > 0 } balance)
+                continue;
+            EventFrom? FromOf(long dim) => fx.Set?.FirstOrDefault(s => s.To == dim)?.From is { Row: false, As: null } f ? f : null;
+            var dims = new List<SchemaSuggestDim>();
+            foreach (var dim in balance.Dims.Take(balance.Dims.Count - 1))
+            {
+                var key = FromOf(dim) switch
+                {
+                    { Side: "line", ViaFieldId: var via } f when via == subParentField.Id => Visible(lineFields, f.FieldId) is { } k ? new SchemaSuggestDim("line", k) : null,
+                    { Side: "header", ViaFieldId: null } f => Visible(rootFields, f.FieldId) is { } k ? new SchemaSuggestDim("header", k) : null,
+                    _ => null
+                };
+                if (key is null) break;
+                dims.Add(key);
+            }
+            if (dims.Count != balance.Dims.Count - 1) continue;
+            if (FromOf(balance.Dims[^1]) is not { Side: "line", ViaFieldId: null } last
+                || subFields.FirstOrDefault(f => f.Id == last.FieldId && f.Type == FieldType.Reference) is not { } targetField)
+                continue;
+            return new SchemaSubLineSuggest(target.Key, dims, targetField.Key);
+        }
+        return null;
     }
 
     /// <summary>唯讀欄位複製一份 Config 設 ReadOnly；選項 Active = 啟用且我能選（決策 3）。</summary>

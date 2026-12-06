@@ -41,7 +41,41 @@ public record SchemaPermissions(bool Read, bool Add, bool Edit, bool Delete, boo
 /// <summary>表頭 schema 內的明細模組：欄位已攤平、排除表頭欄位，規則是明細模組自己的。</summary>
 public record SchemaDetail(
     string ModuleKey, I18nText Name, long ParentFieldId, string ParentFieldKey, string? TitleFieldKey,
-    List<SchemaField> Fields, List<SchemaRule> Rules);
+    List<SchemaField> Fields, List<SchemaRule> Rules)
+{
+    /// <summary>
+    /// 子表（s2g5 C-05，D-92）：這個明細模組底下的明細模組，只在第一層明細帶（最多兩層）；權限以根表頭解析（D-113），
+    /// 欄位例外取自子表模組。沒有子表或都看不到時省略。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<SchemaDetail>? Details { get; init; }
+
+    /// <summary>子表的分配描述（只在子表帶）：由既有定義推得，推不出來或用到的欄位看不到時省略。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SchemaSubLineAllocation? Allocation { get; init; }
+}
+
+/// <summary>
+/// 子表的分配描述（s2g5 C-05、C-06，前端子表分配抽屜用）：
+/// SumFieldKey 是明細上彙總本子表數量的欄位（sum、無條件）；QtyFieldKey 是被彙總的子表數量欄位；
+/// NeedFieldKey 是明細上的應分配量：啟用中的檢查宣告「明細的 SumFieldKey 合計等於本列的某欄位」時才有。
+/// </summary>
+public record SchemaSubLineAllocation(string SumFieldKey, string QtyFieldKey, string? NeedFieldKey)
+{
+    /// <summary>依序建議的呼叫方式；推不出來時省略。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SchemaSubLineSuggest? Suggest { get; init; }
+}
+
+/// <summary>
+/// 依序建議（C-06 `GET balances/{BalanceModuleKey}/suggest`）：Dims 是餘額維度扣掉最後一個，依序從明細列（line）或表頭（header）的欄位取值；
+/// TargetFieldKey 是子表上對應最後一個維度的參照欄位（建議列的記錄填進這裡，空白＝沒有該維度的餘額）。
+/// 來源：啟用中、以本子表為 each 的 create 效果，目標是宣告了 suggest 的餘額帳，維度全部由 set 的 from 對應。
+/// </summary>
+public record SchemaSubLineSuggest(string BalanceModuleKey, List<SchemaSuggestDim> Dims, string TargetFieldKey);
+
+/// <param name="Side">line（所屬明細列）或 header（最上層表頭）。</param>
+public record SchemaSuggestDim(string Side, string FieldKey);
 
 public record SchemaBlock(long Id, I18nText Label, bool Collapsed, int Columns, List<SchemaField> Fields);
 
