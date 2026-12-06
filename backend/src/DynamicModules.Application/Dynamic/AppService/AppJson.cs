@@ -296,10 +296,19 @@ public static class AppJson
         var checks = Objects(obj["checks"]).Select(c => (At: $"checks[{Code(c, "code")}]", Check: c))
             .Concat(integrations.SelectMany(g => Objects(g["checks"]).Select(c => (At: $"integrations[{Code(g, "code")}].checks[{Code(c, "code")}]", Check: c))));
         foreach (var (at, c) in checks.Where(x => x.Check.ContainsKey("onEnter"))) errors.Add(Need(at, "onEnter"));
-        foreach (var c in Objects(obj["conversions"]).Where(c => c["lines"] is JsonObject lines && lines.ContainsKey("subLines")))
-            errors.Add(Need($"conversions[{Code(c, "code")}].lines", "subLines"));
+        // 子表轉換：頂層與整合位置同一道閘門（fix2 N13）
+        var conversions = Objects(obj["conversions"]).Select(c => (At: $"conversions[{Code(c, "code")}]", Conversion: c))
+            .Concat(integrations.SelectMany(g => Objects(g["conversions"]).Select(c => (At: $"integrations[{Code(g, "code")}].conversions[{Code(c, "code")}]", Conversion: c))));
+        foreach (var (at, c) in conversions.Where(x => x.Conversion["lines"] is JsonObject lines && lines.ContainsKey("subLines")))
+            errors.Add(Need($"{at}.lines", "subLines"));
         foreach (var (at, config) in FieldConfigs(obj))
+        {
             if (Objects(config["defaultChain"]).Any(l => l.ContainsKey("asSystem"))) errors.Add(Need(at, "config.defaultChain[].asSystem"));
+            // 位數來源經參照的第一層寫 $parent.<表頭參照>（s2g5 R9，fix2 N13）
+            if (config["scaleFrom"] is JsonObject scale && scale["via"] is JsonArray via
+                && via.Any(v => v is JsonValue s && s.TryGetValue<string>(out var text) && text.StartsWith("$parent.", StringComparison.Ordinal)))
+                errors.Add(Need(at, "config.scaleFrom.via 的 $parent.<表頭參照>"));
+        }
         // 整合欄位的帶值鏈與布林型別（s2g5 T-G50）
         foreach (var g in integrations)
             foreach (var f in Objects(g["fields"]))

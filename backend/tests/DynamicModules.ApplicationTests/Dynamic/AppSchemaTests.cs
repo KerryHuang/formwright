@@ -102,7 +102,8 @@ public class AppSchemaTests
 
     /// <summary>
     /// 格式 22（s2g5）才有的鍵拿掉：子表模組（明細的明細，連同指向它的彙總欄位）、事件的 match／as／from.as／line via／eachWhere.is
-    /// （用到的效果整個拿掉，連同沖銷它的效果）、餘額的 suggest 與 before 排除。
+    /// （用到的效果整個拿掉，連同沖銷它的效果）、餘額的 suggest、before 排除與 onlyIf、位數來源的 $parent 參照、
+    /// 頂層與整合的 onEnter 檢查與 subLines。
     /// </summary>
     private static void StripFormat22(JsonNode package)
     {
@@ -135,8 +136,18 @@ public class AppSchemaTests
             if (ledger!["balance"] is JsonObject balance)
             {
                 balance.Remove("suggest");
-                if (balance["exclude"] is JsonArray xs) foreach (var x in xs.Where(x => x!["before"] is not null).ToList()) xs.Remove(x);
+                if (balance["exclude"] is JsonArray xs)
+                {
+                    foreach (var x in xs.Where(x => x!["before"] is not null).ToList()) xs.Remove(x);
+                    foreach (var x in xs.OfType<JsonObject>()) x.Remove("onlyIf");   // fix2 C3：eq 排除條件上的成立前提
+                }
             }
+        // 位數來源經參照的 $parent.<表頭參照>（fix2 C3）：整個位數來源拿掉
+        foreach (var config in modules.SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
+                     .Concat((package["contributions"]?.AsArray() ?? []).SelectMany(c => c!["fields"]?.AsArray() ?? []))
+                     .Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["fields"]?.AsArray() ?? []))
+                     .Select(f => f!["config"]).OfType<JsonObject>())
+            if (config["scaleFrom"]?["via"] is JsonArray via && via.Any(v => v?.GetValue<string>().StartsWith("$parent.") == true)) config.Remove("scaleFrom");
         static bool New(JsonNode fx) => fx["match"] is not null || fx["as"] is not null
             || (fx["set"]?.AsArray() ?? []).Any(s => s!["from"] is JsonObject from && (from["as"] is not null || from["via"] is not null && (string?)from["side"] == "line"));
         foreach (var events in new[] { package["events"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["events"] as JsonArray)).OfType<JsonArray>())
@@ -157,9 +168,91 @@ public class AppSchemaTests
                          && !effectKeys.Contains($"{fx["ofEvent"]}/{fx["ofEffect"]}")).ToList()) effects.Remove(fx);
         }
         // 檢查與貢獻欄位上引用子表的地方
-        if (package["checks"] is JsonArray checks)
-            foreach (var c in checks.Where(c => c!["module"]?.GetValue<string>() is { } cm && subLines.Contains(cm) || c!["onEnter"] is not null).ToList()) checks.Remove(c);
-        foreach (var c in package["conversions"]?.AsArray() ?? []) c!["lines"]?.AsObject().Remove("subLines");
+        // 頂層與整合位置一樣處理（fix2 C3）；onEnter 依鍵存在性判斷，值是 null 也拿掉
+        foreach (var checks in new[] { package["checks"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["checks"] as JsonArray)).OfType<JsonArray>())
+            foreach (var c in checks.Where(c => c!["module"]?.GetValue<string>() is { } cm && subLines.Contains(cm) || c!.AsObject().ContainsKey("onEnter")).ToList()) checks.Remove(c);
+        foreach (var c in (package["conversions"]?.AsArray() ?? []).Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["conversions"]?.AsArray() ?? [])))
+            (c!["lines"] as JsonObject)?.Remove("subLines");
+    }
+
+    /// <summary>
+    /// fix2 C3：每個內建積木包降到格式 21、剝掉格式 22 的鍵後，schema 與伺服器的舊格式閘門都要通過——
+    /// 證明 StripFormat22 涵蓋伺服器認定的全部新鍵，後面「補一個新鍵就被拒」的測試才有乾淨的基底。
+    /// </summary>
+    [Fact]
+    public void C3_StripFormat22_EveryBuiltinPackage_PassesFormat21Gates()
+    {
+        var dir = Path.GetDirectoryName(SchemaPath())!;
+        var failures = new List<string>();
+        foreach (var file in Directory.GetFiles(dir, "*.app.json"))
+        {
+            var package = JsonNode.Parse(File.ReadAllText(file))!;
+            if ((int?)package["formatVersion"] != 22) continue;
+            package["formatVersion"] = 21;
+            StripFormat22(package);
+            var keys = AppJson.Parse(package.ToJsonString()).Errors;
+            if (keys.Count > 0) failures.Add($"{Path.GetFileName(file)}（伺服器）：{string.Join("；", keys)}");
+            if (!Evaluator.Evaluate(package).IsValid) failures.Add($"{Path.GetFileName(file)}（schema）");
+        }
+        failures.Should().BeEmpty(string.Join("\n", failures));
+    }
+
+    /// <summary>
+    /// fix2 N13：格式 21 出現格式 22 的寫法，一般與整合位置都要 schema 與伺服器同案拒絕，值是 null 也算（依鍵存在性）。
+    /// </summary>
+    [Theory]
+    [InlineData("scaleFromViaParent")]
+    [InlineData("integrationSubLines")]
+    [InlineData("integrationSubLinesNull")]
+    [InlineData("topSubLinesNull")]
+    [InlineData("excludeOnlyIfNull")]
+    [InlineData("integrationOnEnterNull")]
+    public void N13_Format21_NewKeys_RejectedBySchemaAndServer_GeneralAndIntegration(string change)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        package["formatVersion"] = 21;
+        StripFormat22(package);
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        var integration = package["integrations"]!.AsArray().OfType<JsonObject>().First(g => g["conversions"] is JsonArray { Count: > 0 });
+        var integrationConversion = integration["conversions"]!.AsArray().OfType<JsonObject>().First(c => c["lines"] is JsonObject);
+        string expected;
+        switch (change)
+        {
+            case "scaleFromViaParent":
+                var qty = package["modules"]!.AsArray().Single(m => (string?)m!["code"] == "receipt-line")!["blocks"]!.AsArray()
+                    .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "qty")!;
+                qty["config"]!["scaleFrom"] = JsonNode.Parse("""{ "via": ["$parent.supplier"], "field": "partner/partner.code" }""");
+                expected = "$parent";
+                break;
+            case "integrationSubLines":
+                integrationConversion["lines"]!["subLines"] = JsonNode.Parse("""{ "sourceModule": "a", "targetModule": "b", "copy": [] }""");
+                expected = "subLines";
+                break;
+            case "integrationSubLinesNull":
+                integrationConversion["lines"]!["subLines"] = null;
+                expected = "subLines";
+                break;
+            case "topSubLinesNull":
+                package["conversions"]!.AsArray().OfType<JsonObject>().First(c => c["lines"] is JsonObject)["lines"]!["subLines"] = null;
+                expected = "subLines";
+                break;
+            case "excludeOnlyIfNull":
+                package["ledgers"]!.AsArray().Select(l => l!["balance"]).OfType<JsonObject>().SelectMany(b => b["exclude"]?.AsArray() ?? []).OfType<JsonObject>().First()["onlyIf"] = null;
+                expected = "onlyIf";
+                break;
+            default:
+                if (integration["checks"] is not JsonArray ichecks) integration["checks"] = ichecks = new JsonArray();
+                var top = package["checks"]!.AsArray().OfType<JsonObject>().First().DeepClone().AsObject();
+                ichecks.Add(top);
+                var schemaOk = Evaluator.Evaluate(package).IsValid;
+                top["onEnter"] = null;
+                schemaOk.Should().BeTrue("加入整合檢查本身合法");
+                expected = "onEnter";
+                break;
+        }
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains(expected), "伺服器同樣拒絕");
     }
 
     /// <summary>s2g5 審查 R9：位數來源經參照時第一層寫 $parent.<表頭參照> 是格式 22 的寫法，格式 21 伺服器拒絕（格式 22 的合法案例見內建庫存套件）。</summary>
@@ -174,7 +267,8 @@ public class AppSchemaTests
         qty["config"]!["scaleFrom"] = JsonNode.Parse("""{ "via": ["$parent.supplier"], "field": "partner/partner.code" }""");
         var parsed = AppJson.Parse(package.ToJsonString());
         var errors = parsed.Errors.Count > 0 ? parsed.Errors : AppPackageValidator.Validate(parsed.V2!).Errors;
-        errors.Should().Contain(e => e.Contains("receipt-line.qty.scaleFrom") && e.Contains("經參照最多兩層"), string.Join("\n", errors));
+        // fix2 N13 起由格式閘門先擋（schema 同案見 N13_Format21_NewKeys_RejectedBySchemaAndServer_GeneralAndIntegration）
+        errors.Should().Contain(e => e.Contains("receipt-line.qty") && e.Contains("$parent"), string.Join("\n", errors));
     }
 
     /// <summary>s2g5 審查 R14：格式 21 的餘額排除條件寫 before（沒有 suggest）——schema 與伺服器都拒絕。</summary>

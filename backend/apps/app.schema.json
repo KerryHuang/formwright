@@ -80,7 +80,7 @@
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     },
     {
-      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、欄位設定 defaultChain[].asSystem、整合欄位的 defaultChain 與布林型別，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、轉換的 lines.subLines（頂層與整合）、欄位設定 defaultChain[].asSystem 與 scaleFrom.via 的 $parent.<表頭參照>、整合欄位的 defaultChain 與布林型別，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
       "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "ledgers": { "items": { "properties": { "balance": {
@@ -96,7 +96,8 @@
           "fields": { "items": { "allOf": [ { "$ref": "#/$defs/fieldBefore22" },
             { "not": { "anyOf": [ { "required": ["type"], "properties": { "type": { "const": "boolean" } } },
                                   { "required": ["config"], "properties": { "config": { "required": ["defaultChain"] } } } ] } } ] } },
-          "checks": { "items": { "not": { "required": ["onEnter"] } } } } } } } }
+          "checks": { "items": { "not": { "required": ["onEnter"] } } },
+          "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } } } } } } }
     }
   ],
   "properties": {
@@ -342,7 +343,9 @@
     "ledgerOnlyIf": { "type": "object", "required": ["ref", "field", "eq"], "additionalProperties": false,
       "description": "格式 22 起（s2g5 審查 R8）：成立前提。維度指向的記錄經 ref（該模組的參照欄位）指到的記錄，field（布林或選項）等於 eq 才成立；排除條件不成立就不排除，排序鍵不成立就當空值",
       "properties": { "ref": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "eq": { "type": ["boolean", "string"] } } },
-    "fieldBefore22": { "properties": { "config": { "properties": { "defaultChain": { "items": { "not": { "required": ["asSystem"] } } } } } } },
+    "fieldBefore22": { "properties": { "config": { "properties": {
+      "defaultChain": { "items": { "not": { "required": ["asSystem"] } } },
+      "scaleFrom": { "properties": { "via": { "items": { "not": { "type": "string", "pattern": "^\\$parent\\." } } } } } } } } },
     "fieldNoLinePick": { "properties": { "config": { "not": { "required": ["linePick"] } } } },
     "fieldBefore19": { "properties": { "config": { "allOf": [
       { "not": { "required": ["lockWhenReferenced"] } },
