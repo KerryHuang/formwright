@@ -391,7 +391,7 @@
           ]
         }
       ],
-      "icon": "qr_code_2",
+      "icon": "inventory_2",
       "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
       "permissions": [
         {
