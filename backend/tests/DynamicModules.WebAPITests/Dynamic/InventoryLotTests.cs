@@ -1116,4 +1116,33 @@ public sealed class InventoryLotTests : IDisposable
         await w.Rig.TransitionOk(w.Rig.Admin, await w.Rig.GetAsync(Id(await JsonOf(draft))), "receipt", "已過帳");
         (await LotMovesAsync(w)).Should().Equal(new (long?, decimal)[] { (null, 10m) });
     }
+    /// <summary>
+    /// fix2 N8：公斤（3 位）品項的進貨草稿分兩批各 0.5；把明細品項改成件（0 位）、不送子表 →
+    /// 既有分配列依新品項重驗位數，存檔 400，不會留下兩筆半件。
+    /// </summary>
+    [Fact]
+    public async Task N8_LineItemChangedToZeroDecimalUnit_UnsentAllocationsRevalidated()
+    {
+        var w = await WorldAsync();
+        var kg = w with { Item = await w.Rig.ItemAsync("細砂", unit: "kg") };
+        (await SetItemAsync(w.Rig, kg.Item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var created = await ReceiptAsync(kg, 1, ("K1", 30, 0.5m), ("K2", 30, 0.5m));
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+
+        var full = await w.Rig.GetAsync(Id(await JsonOf(created)));
+        var line = full.GetProperty("details").GetProperty(w.Rig.Key("receipt-line"))[0];
+        var l = await w.Rig.F("receipt-line");
+        var edit = await _admin.PutAsJsonAsync($"{Base}/records/{Id(full)}", new
+        {
+            values = new Dictionary<string, object>(),
+            rowVersion = full.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("receipt-line")] = [new { id = Id(line), rowVersion = line.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [l["品項"]] = w.Item } }]
+            }
+        });
+        var body = await edit.Content.ReadAsStringAsync();
+        edit.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain(w.Rig.Key("receipt-lot"));
+    }
 }

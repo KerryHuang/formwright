@@ -138,6 +138,17 @@ public class DetailWriter(
             var scaleHeader = headerValues is not null && child.Blocks.SelectMany(b => b.Fields)
                 .Any(f => f.Status == FieldStatus.Active && f.Config.ScaleFrom is { Parent: true })
                 ? await SavedHeaderAsync() : null;
+            // 位數來源經表頭參照（$parent.<參照>，s2g5 R9）：那個參照這次改了，完整的最終列（含沒送上來的既有列）都重驗位數（fix2 N8）
+            var scaleParentRefs = child.Blocks.SelectMany(b => b.Fields)
+                .Where(f => f.Status == FieldStatus.Active && f.Config.ScaleFrom is { Parent: true, Via.Count: > 0 })
+                .Select(f => f.Config.ScaleFrom!.Via![0]).ToHashSet();
+            if (scaleParentRefs.Count > 0 && headerValues is not null && parentRecord is not null)
+            {
+                var scaleBefore = RecordValueProcessor.Parse(parentRecord.ValuesJson);
+                var scaleAfter = await SavedHeaderAsync();
+                changedParentRefs.UnionWith(scaleParentRefs.Where(id =>
+                    RefKey(scaleBefore.GetValueOrDefault($"f_{id}")) != RefKey(scaleAfter.GetValueOrDefault($"f_{id}"))));
+            }
 
             var rows = details?.GetValueOrDefault(child.Key) ?? [];
             if (changedParentRefs.Count > 0)
@@ -304,7 +315,7 @@ public class DetailWriter(
             mirrors ? row.SystemKeys : null);
         await lookupCandidates.AddErrorsAsync(set.Child, values, previous, chainHeader, record?.Id, null,
             mirrors ? row.SystemKeys : null, rowErrors, ct);
-        await scaleCheck.AddErrorsAsync(set.Child, values, previous, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct);
+        await scaleCheck.AddErrorsAsync(set.Child, values, previous, scaleHeader, mirrors ? row.SystemKeys : null, rowErrors, ct, changedParentRefs);
         CopiedHidden.MaskErrors(rowErrors, hidden.FieldIds, messages.Get(locale.Current, MessageText.RefParentMismatchHidden));
         foreach (var (key, messages) in rowErrors) errors[prefix + key] = messages;
         var change = new DetailRowChange(record, previous, values)

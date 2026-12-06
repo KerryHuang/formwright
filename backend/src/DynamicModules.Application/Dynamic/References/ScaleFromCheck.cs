@@ -14,17 +14,19 @@ public class ScaleFromCheck(
     ScaleFromResolver resolver, IRecordRepository records, IModuleRepository modules, IDynamicAccessGuard guard,
     RequestLocale locale, IMessageCatalog messages)
 {
+    /// <param name="changedParentRefs">這次改了值的表頭參照欄位 Id：位數經它決定（$parent.&lt;參照&gt;）的欄位，值沒變也重驗（fix2 N8）。</param>
     public async Task AddErrorsAsync(
         Module module, IReadOnlyDictionary<string, JsonElement?> values, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlyDictionary<string, JsonElement?>? header, IReadOnlySet<string>? mirrored, Dictionary<string, string[]> errors,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlySet<long>? changedParentRefs = null)
     {
         foreach (var field in module.Blocks.SelectMany(b => b.Fields).Where(Checked))
         {
             if (mirrored?.Contains(field.Key) == true || errors.ContainsKey(field.Key)) continue;
             var from = field.Config.ScaleFrom!;
             if (previous is not null && !Changed(field.Key)
-                && !(from.OwnFieldId is { } own && Changed(LookupReader.KeyOfField(own)))) continue;
+                && !(from.OwnFieldId is { } own && Changed(LookupReader.KeyOfField(own)))
+                && !(from is { Parent: true, Via: [var parentRef, ..] } && changedParentRefs?.Contains(parentRef) == true)) continue;
             if (await resolver.ResolveAsync(module, field, values, header, ct) is not { } limit) continue;
             if (ScaleFromResolver.Exceeds(values.GetValueOrDefault(field.Key), limit.Scale))
                 errors[field.Key] =
