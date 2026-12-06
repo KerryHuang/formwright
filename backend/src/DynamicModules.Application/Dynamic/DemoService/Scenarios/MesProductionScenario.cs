@@ -21,6 +21,7 @@ public sealed class MesProductionScenario : IDemoScenario
 
     internal const string Planner = "planner01";
     private const string Floor = "floor01";
+    private const string StockManager = "ops01";
 
     /// <summary>工序主檔（代號、名稱、標準工時）。</summary>
     private static readonly (string No, string Name, decimal Hours)[] Processes =
@@ -108,6 +109,15 @@ public sealed class MesProductionScenario : IDemoScenario
                 });
             wo.Facts["order"] = order;
             wo.Facts["item"] = item;
+            // 完工批號（s2g5）：第一張工令的成品在訂單確認、自動建出工令之前開批號控管（工令的批號控管欄位是建立當下從品項帶來的快照），
+            // 完工入庫的批號沿用預設＝工令單號；之前的期初庫存算期初未分批
+            if (i == 0 && order is not null && receiptWarehouse is not null && confirmedAt is { } confirmed)
+            {
+                plan.Refresh(item, confirmed.AddMinutes(-2), StockManager, $"{label} 成品 開批號控管前重讀");
+                plan.Update(item, confirmed.AddMinutes(-1), StockManager, $"{label} 成品 開批號控管", (ctx, r) => new UpdateRecordRequest(r.Id,
+                    ctx.Inventory!.Values("item/item", ("lotControlled", true)), r.RowVersion));
+                wo.Facts["lotControlled"] = true;
+            }
             if (end == End.Draft) continue;
 
             var at = After(createdAt);

@@ -16,10 +16,18 @@ public class LotScenarioTests(DemoGeneratedFixture fx)
 
     private async Task<DynamicRecordResponse> Get(long id) => (DynamicRecordResponse)(await fx.As("admin", new GetRecordRequest(id))).Data!;
 
+    /// <summary>氣泡水的批號（完工批號在另一個測試看）。</summary>
     private async Task<Dictionary<string, DynamicRecordResponse>> Lots()
     {
-        var no = await fx.Key("inv-lot", "批號");
-        return (await fx.Records("inv-lot")).ToDictionary(l => DemoGeneratedFixture.Text(l, no)!);
+        var (no, item) = (await fx.Key("inv-lot", "批號"), await fx.Key("inv-lot", "品項"));
+        var water = await WaterId();
+        return (await fx.Records("inv-lot")).Where(l => l.Values[item]!.Value.GetInt64() == water).ToDictionary(l => DemoGeneratedFixture.Text(l, no)!);
+    }
+
+    private async Task<long> WaterId()
+    {
+        var itemName = await fx.Key("master-item", "名稱");
+        return (await fx.Records("master-item")).Single(i => DemoGeneratedFixture.Text(i, itemName) == "氣泡水 330ml").Id;
     }
 
     /// <summary>庫存異動超過一頁（200 筆），fx.Records 只給第一頁，這裡翻完所有頁。</summary>
@@ -42,8 +50,7 @@ public class LotScenarioTests(DemoGeneratedFixture fx)
             await fx.Key("inv-move", "數量（庫存單位，入正出負）"), await fx.Key("inv-move", "類型"));
         var labels = (await fx.Module("inv-move")).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == kind).Options
             .ToDictionary(o => o.Value, o => o.Label.Resolve("zh-TW"));
-        var itemName = await fx.Key("master-item", "名稱");
-        var water = (await fx.Records("master-item")).Single(i => DemoGeneratedFixture.Text(i, itemName) == "氣泡水 330ml").Id;
+        var water = await WaterId();
         return (await AllMoves()).Where(m => m.Values[item]!.Value.GetInt64() == water)
             .Select(m => ((long?)(m.Values.GetValueOrDefault(lot) is { ValueKind: JsonValueKind.Number } l ? l.GetInt64() : null),
                 labels[DemoGeneratedFixture.Text(m, kind)!], m.Values[qty]!.Value.GetDecimal())).ToList();
@@ -97,5 +104,19 @@ public class LotScenarioTests(DemoGeneratedFixture fx)
         moves.Where(m => m.Qty < 0 && m.Kind == "銷貨").GroupBy(m => m.Lot).ToDictionary(g => g.Key!.Value, g => g.Sum(m => m.Qty))
             .Should().BeEquivalentTo(new Dictionary<long, decimal> { [lots["L2611N"].Id] = -48, [lots["L2612A"].Id] = -144 });
         moves.Where(m => m.Kind == "銷貨退回" && m.Lot is not null).Should().ContainSingle().Which.Should().Be((lots["L2611N"].Id, "銷貨退回", 24m));
+    }
+
+    [Fact]
+    public async Task CompletionLots_NamedByWorkorderNo_ReceivedAsFinishedGoods()
+    {
+        fx.Generated();
+        var (lotNo, lotItem) = (await fx.Key("inv-lot", "批號"), await fx.Key("inv-lot", "品項"));
+        var water = await WaterId();
+        var completion = (await fx.Records("inv-lot")).Where(l => l.Values[lotItem]!.Value.GetInt64() != water).ToList();
+        completion.Should().NotBeEmpty("成品開批號控管後，完工入庫自動建批號");
+        completion.Should().OnlyContain(l => DemoGeneratedFixture.Text(l, lotNo)!.StartsWith("WO-"), "完工入庫的批號預設沿用工令單號");
+        var woNo = await fx.Key("prod-workorder", "工令號");
+        var workorders = (await fx.Records("prod-workorder")).Select(w => DemoGeneratedFixture.Text(w, woNo)).ToHashSet();
+        completion.Select(l => DemoGeneratedFixture.Text(l, lotNo)).Should().OnlyContain(n => workorders.Contains(n));
     }
 }

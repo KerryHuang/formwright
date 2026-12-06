@@ -71,7 +71,7 @@ public class OrderAmendScenarioTests(DemoGeneratedFixture fx)
         var itemOver = await fx.Key("master-item", "超交容許 %");
         var bearing = items.Single(i => DemoGeneratedFixture.Text(i, no) == MasterScenario.ToleranceItemNo);
         Pct(bearing, itemOver).Should().Be(MasterScenario.ToleranceItemOverDelivery);
-        bearing.ModifiedUserId.Should().Be("manager01", "銷售主管補設");
+        bearing.ModifiedUserId.Should().BeOneOf(["manager01", "ops01"], "銷售主管補設；這個成品之後被庫存主管開批號控管（完工批號示範，s2g5）");
         items.Count(i => Pct(i, itemOver) is not null).Should().Be(1);
     }
 
