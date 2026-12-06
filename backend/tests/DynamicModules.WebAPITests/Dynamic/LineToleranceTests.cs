@@ -105,6 +105,18 @@ public class LineToleranceTests : PartnerEventTestKit
         ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
     }
 
+    /// <summary>s2g5：帶值鏈以系統身分讀來源（asSystem）只給唯讀欄位的系統快照；可編輯欄位 400，唯讀欄位照存。</summary>
+    [Fact]
+    public async Task DefaultChain_AsSystem_OnlyOnReadOnlyField()
+    {
+        await SetupAsync();
+        var link = new { refFieldId = await FieldIdAsync(T.Line, "thing"), parent = false, fieldId = await FieldIdAsync(T.Thing, "pct"), asSystem = true };
+        var body = await BadAsync(await AddFieldAsync(T.Line, "percent", new { scale = 2, defaultChain = new[] { link } }));
+        body.Should().Contain("帶值鏈以系統身分讀來源（asSystem）只能用在唯讀欄位");
+        var ok = await AddFieldAsync(T.Line, "percent", new { scale = 2, readOnly = true, defaultChain = new[] { link } });
+        ok.StatusCode.Should().Be(HttpStatusCode.Created, await ok.Content.ReadAsStringAsync());
+    }
+
     [Fact]
     public async Task DisableOrDelete_ReferencedField_Blocked()   // T-F26a 第 4 步
     {

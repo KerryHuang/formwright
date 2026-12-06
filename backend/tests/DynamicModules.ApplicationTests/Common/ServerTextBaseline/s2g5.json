@@ -34,5 +34,11 @@
     "en-US": "Allocation dimensions must match the first balance dimensions in order (at least one, at most as many as the balance has), as plain reference fields to the same modules, without duplicates",
     "th": "มิติของการจัดสรรต้องตรงกับมิติแรก ๆ ของยอดคงเหลือตามลำดับ (อย่างน้อยหนึ่ง และไม่เกินจำนวนมิติของยอดคงเหลือ) เป็นฟิลด์อ้างอิงทั่วไปที่ชี้ไปโมดูลเดียวกัน และห้ามซ้ำ",
     "vi": "Chiều phân bổ phải khớp theo thứ tự với các chiều đầu tiên của số dư (ít nhất một, nhiều nhất bằng số chiều của số dư), là trường tham chiếu thông thường tới cùng mô-đun, không trùng lặp"
+  },
+  "FieldDefaultChainAsSystemNotReadOnly": {
+    "zh-TW": "帶值鏈以系統身分讀來源（asSystem）只能用在唯讀欄位",
+    "en-US": "A default chain that reads its source as the system (asSystem) can only be used on a read-only field",
+    "th": "ห่วงโซ่ค่าเริ่มต้นที่อ่านแหล่งข้อมูลในนามระบบ (asSystem) ใช้ได้เฉพาะกับฟิลด์แบบอ่านอย่างเดียว",
+    "vi": "Chuỗi giá trị mặc định đọc nguồn với quyền hệ thống (asSystem) chỉ dùng được cho trường chỉ đọc"
   }
 }

@@ -130,7 +130,7 @@ public static partial class AppPackageValidator
 // 格式 18（s2f §8）：欄位設定 toleranceField（逐列容許比例欄位）、defaultChain（依序帶值）。
 public static partial class AppPackageValidator
 {
-    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field", "lookup" };
+    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field", "lookup", "asSystem" };
 
     private static void ToleranceShape(string at, string key, System.Text.Json.JsonElement v, List<string> errors)
     {
@@ -159,6 +159,9 @@ public static partial class AppPackageValidator
             }
             else if (ConfigString(link, "ref") is null || ConfigString(link, "field") is null)
                 errors.Add($"{at}: config.defaultChain 的每一層都要有 ref 與 field");
+            // 格式 22：asSystem 以系統身分讀來源，只收布林
+            if (link.TryGetProperty("asSystem", out var asSystem) && asSystem.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+                errors.Add($"{at}: config.defaultChain[].asSystem 要是布林");
         }
     }
 

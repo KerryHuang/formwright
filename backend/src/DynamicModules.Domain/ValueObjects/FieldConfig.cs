@@ -93,7 +93,8 @@ public record FieldConfig
 }
 
 /// <summary>帶值鏈的一層：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位；FieldId 是參照目標模組的欄位。</summary>
-public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null);
+/// <summary>帶值鏈的一層。AsSystem：以系統身分讀來源（不看操作者的讀取權），只用在唯讀欄位的系統快照（格式 22）。</summary>
+public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null, bool AsSystem = false);
 
 /// <summary>
 /// 位數來源（欄位 Id 版）。FieldId 是整數欄位：本筆、表頭（Parent），或經參照讀取（Via：第一層是本模組參照欄位，Parent 時是表頭的參照欄位；

@@ -446,7 +446,11 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                         if (Lookup(f, table) is { } converted) links.Add(new JsonObject { ["lookup"] = converted });
                     }
                     else if (Exported.Contains(link.RefFieldId) && Symbol(link.FieldId) is { } source)
-                        links.Add(new JsonObject { ["ref"] = (link.Parent ? "$parent." : "") + Code(link.RefFieldId), ["field"] = source });
+                    {
+                        var exported = new JsonObject { ["ref"] = (link.Parent ? "$parent." : "") + Code(link.RefFieldId), ["field"] = source };
+                        if (link.AsSystem) exported["asSystem"] = true;
+                        links.Add(exported);
+                    }
                 if (links.Count == chain.Count) node["defaultChain"] = links;
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
             }

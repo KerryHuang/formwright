@@ -297,6 +297,8 @@ public static class AppJson
         foreach (var (at, c) in checks.Where(x => x.Check.ContainsKey("onEnter"))) errors.Add(Need(at, "onEnter"));
         foreach (var c in Objects(obj["conversions"]).Where(c => c["lines"] is JsonObject lines && lines.ContainsKey("subLines")))
             errors.Add(Need($"conversions[{Code(c, "code")}].lines", "subLines"));
+        foreach (var (at, config) in FieldConfigs(obj))
+            if (Objects(config["defaultChain"]).Any(l => l.ContainsKey("asSystem"))) errors.Add(Need(at, "config.defaultChain[].asSystem"));
         return errors;
     }
 

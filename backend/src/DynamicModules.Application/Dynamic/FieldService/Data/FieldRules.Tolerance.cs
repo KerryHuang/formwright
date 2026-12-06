@@ -57,6 +57,8 @@ public static partial class FieldRules
                 if (await CheckLookupAsync(module, field, config, table, modules, lc, ct) is { } badLookup) return badLookup;
                 continue;
             }
+            // 以系統身分讀來源只給系統快照：欄位要唯讀，否則等於讓操作者看到讀不到的值再手改
+            if (link.AsSystem && !config.ReadOnly) return InvalidRef(DefaultChainKey, MessageText.FieldDefaultChainAsSystemNotReadOnly);
             var holder = module;
             if (link.Parent)
             {

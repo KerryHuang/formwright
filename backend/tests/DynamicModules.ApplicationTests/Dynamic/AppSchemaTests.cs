@@ -114,6 +114,11 @@ public class AppSchemaTests
         foreach (var fields in modules.SelectMany(m => m!["blocks"]!.AsArray()).Select(b => b!["fields"]!.AsArray()))
             foreach (var f in fields.Where(f => f!["config"]?["rollup"]?["sourceField"]?.GetValue<string>() is { } src && subLines.Contains(src[..src.IndexOf('.')])).ToList())
                 fields.Remove(f);
+        // 帶值鏈的 asSystem（系統快照）
+        foreach (var link in modules.SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
+                     .Concat((package["contributions"]?.AsArray() ?? []).SelectMany(c => c!["fields"]?.AsArray() ?? []))
+                     .Select(f => f!["config"]?["defaultChain"]).OfType<JsonArray>().SelectMany(c => c).OfType<JsonObject>())
+            link.Remove("asSystem");
         foreach (var ledger in package["ledgers"]?.AsArray() ?? [])
             if (ledger!["balance"] is JsonObject balance)
             {
@@ -179,6 +184,24 @@ public class AppSchemaTests
             """));
         Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 before");
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains("before"), "伺服器同樣拒絕");
+    }
+
+    /// <summary>s2g5 fail-open 修正：帶值鏈的 asSystem 是格式 22 的鍵，格式 21 出現時 schema 與伺服器都拒絕（值是 false 也算）。</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void S2g5_Format21_DefaultChainAsSystem_RejectedBySchemaAndServer(bool value)
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        package["formatVersion"] = 21;
+        StripFormat22(package);
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        var link = package["modules"]!.AsArray().SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
+            .Select(f => f!["config"]?["defaultChain"]).OfType<JsonArray>().SelectMany(c => c).OfType<JsonObject>().First(l => l["ref"] is not null);
+        link["asSystem"] = value;
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 asSystem");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains("asSystem"), "伺服器同樣拒絕");
     }
 
     /// <summary>

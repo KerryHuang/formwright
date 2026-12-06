@@ -368,6 +368,52 @@ public sealed class InventoryLotTests : IDisposable
         qty["config"]!["scaleFrom"]!.ToJsonString().Should().Be("""{"via":["$parent.item","item/item.stockUnit"],"field":"item/unit.decimals"}""");
     }
 
+    /// <summary>
+    /// fail-open 修正：倉管看不到品項的「批號控管」旗標，明細上的快照照樣以系統身分帶成 true；沒有分配就過帳 → 400（分配不符），
+    /// 不會被當成非批號控管而放行。
+    /// </summary>
+    [Fact]
+    public async Task LotControlledSnapshot_KeeperCannotSeeFlag_StillLotControlled_PostRejected()
+    {
+        var rig = await OpenAsync(_admin, assignMembers: true);
+        var item = await rig.ItemAsync("凝膠墊");
+        var wh = await rig.WarehouseAsync("A", "成品倉");
+        var customer = await rig.CustomerAsync("晴川商行");
+        (await SetItemAsync(rig, item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 倉管群組看不到品項的批號控管欄位
+        var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
+        var keeperGroup = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "庫存倉管").GetProperty("id").GetInt64();
+        var itemModule = await JsonOf(await _admin.GetAsync($"{Base}/modules/{ItemModule}"));
+        var flagId = itemModule.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "批號控管").GetProperty("id").GetInt64();
+        var perms = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{ItemModule}/permissions")).Content.ReadAsStringAsync())!;
+        perms["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = flagId, ["groupId"] = keeperGroup, ["access"] = "hidden" });
+        var hidden = await _admin.PutAsync($"{Base}/modules/{ItemModule}/permissions",
+            new StringContent(perms.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        hidden.StatusCode.Should().Be(HttpStatusCode.OK, await hidden.Content.ReadAsStringAsync());
+
+        var keeper = _app.AsUser(Keeper);
+        var (h, l) = (await rig.F("shipment"), await rig.F("shipment-line"));
+        var created = await keeper.PostAsJsonAsync($"{Base}/modules/{rig.Key("shipment")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["客戶"]] = customer, [h["出庫倉"]] = wh },
+            details = new Dictionary<string, object[]>
+            {
+                [rig.Key("shipment-line")] = [new { values = new Dictionary<string, object> { [l["品項"]] = item, [l["數量"]] = 5 } }]
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var doc = await JsonOf(created);
+        var line = (await rig.GetAsync(Id(doc))).GetProperty("details").GetProperty(rig.Key("shipment-line"))[0];
+        line.GetProperty("values").GetProperty(l["批號控管"]).GetBoolean().Should().BeTrue("快照以系統身分讀品項旗標");
+
+        var posted = await rig.TransitionAsync(keeper, doc, "shipment", "已出貨");
+        var body = await posted.Content.ReadAsStringAsync();
+        posted.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("#1 批號分配 0，與數量 5 不符");
+    }
+
     [Fact]
     public async Task Transfer_KeepsLotOnBothSides_CancelReversesBoth()
     {

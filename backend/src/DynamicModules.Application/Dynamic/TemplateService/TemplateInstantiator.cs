@@ -669,6 +669,7 @@ public sealed class TemplateInstantiator(
                     ["refFieldId"] = refQualified is not null && Fields.TryGetValue(refQualified, out var refId) ? refId : 0,
                     ["parent"] = isParent,
                     ["fieldId"] = Str(entry?["field"]) is { } field && Fields.TryGetValue(field, out var fieldId) ? fieldId : 0,
+                    ["asSystem"] = entry?["asSystem"]?.GetValue<bool>() ?? false,
                 });
             }
             return converted;

@@ -939,7 +939,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
@@ -1708,7 +1709,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
@@ -2511,7 +2513,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
@@ -3324,7 +3327,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
@@ -3998,7 +4002,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
@@ -4632,7 +4637,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
@@ -5391,7 +5397,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
@@ -6052,7 +6059,8 @@
                 "defaultChain": [
                   {
                     "ref": "item",
-                    "field": "item/item.lotControlled"
+                    "field": "item/item.lotControlled",
+                    "asSystem": true
                   }
                 ]
               }
