@@ -120,7 +120,7 @@ public class InventoryPackageTests
         fromSales.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-order-to-shipment");
         fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine", "sreturn-line.orderLine", "reserve.orderLine");
         p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer", "invLotBalance", "invLotTrace");
-        p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet");
+        p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet", "inv-receipt-sheet", "inv-transfer-sheet");
         Purchase.Value.Reports.Select(r => r.Code).Should().BeEquivalentTo("invPoStatus", "invPurchaseBySupplier");
         Purchase.Value.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-po-sheet");
         // 效果只寫入庫存異動，而庫存異動沒有任何事件：事件圖無環（validator 也會擋，這裡把設計前提釘住）

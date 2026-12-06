@@ -535,6 +535,35 @@ public sealed class InventoryLotTests : IDisposable
         (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(10m);
     }
 
+    /// <summary>r4 C-05 列印：出貨單、進貨單、調撥單的列印範本在每列明細底下列出批號、效期、數量（T-G57 步驟 4）。</summary>
+    [Fact]
+    public async Task R4_Print_ShipmentReceiptTransfer_ListLotsUnderLines()
+    {
+        var w = await WorldAsync();
+        var b = await w.Rig.WarehouseAsync("B", "門市倉");
+        var receipt = await PostedReceiptAsync(w, 20, ("L2612A", 90, 12), ("L2612B", 120, 8));
+        var lots = await LotsAsync(w);
+        var shipment = await ShipmentAsync(w, 15, (lots["L2612A"], 12), (lots["L2612B"], 3));
+        var transfer = await DocAsync(w, "transfer", new() { ["調出倉"] = w.Warehouse, ["調入倉"] = b }, 4, (lots["L2612B"], 4));
+
+        async Task<string> PrintAsync(JsonElement doc, string key)
+        {
+            var res = await _admin.GetAsync($"{Base}/records/{Id(doc)}/print/{key}?locale=zh-TW");
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return System.Text.RegularExpressions.Regex.Replace(await res.Content.ReadAsStringAsync(), @"(?<=\d)\.0+(?!\d)", "");
+        }
+
+        var ship = await PrintAsync(shipment, "inv-ship-sheet");
+        ship.Should().Contain("批號：L2612A　效期：" + Day(90) + "　數量：12").And.Contain("批號：L2612B　效期：" + Day(120) + "　數量：3");
+        ship.IndexOf("批號：L2612A", StringComparison.Ordinal).Should().BeGreaterThan(ship.IndexOf("<tbody>", StringComparison.Ordinal), "批號列在明細表格裡");
+
+        var recv = await PrintAsync(receipt, "inv-receipt-sheet");
+        recv.Should().Contain("批號：L2612A　效期：" + Day(90) + "　數量：12").And.Contain("批號：L2612B　效期：" + Day(120) + "　數量：8");
+
+        var xfer = await PrintAsync(transfer, "inv-transfer-sheet");
+        xfer.Should().Contain("批號：L2612B　效期：" + Day(120) + "　數量：4").And.NotContain("L2612A");
+    }
+
     [Fact]
     public async Task TG44_Step3_ScrapExpiredLot_Allowed()
     {

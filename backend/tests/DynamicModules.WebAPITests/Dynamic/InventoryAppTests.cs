@@ -376,7 +376,7 @@ public class InventoryAppTests : IDisposable
             .GetProperty("definition").GetProperty("groups");
         lotGroups[2].GetProperty("blankLabel").GetProperty("zh-TW").GetString().Should().Be("期初未分批");
         lotGroups[3].GetProperty("dueSoonDays").GetProperty("field").GetString().Should().Be("item/item.expiryWarnDays");
-        exported.GetProperty("printTemplates").GetArrayLength().Should().Be(1);
+        exported.GetProperty("printTemplates").GetArrayLength().Should().Be(3, "出貨單、進貨單、調撥單（r4 列印批號）");
 
         // 匯入到另一個空資料庫：內建套件的代號不能被匯入佔用，所以換一個應用程式代號；模組、事件、檢查的鍵照舊
         var node = JsonNode.Parse(exported.GetRawText())!;

@@ -13064,7 +13064,31 @@
         "vi": "Phiếu xuất hàng"
       },
       "active": true,
-      "body": "<h1 align=\"center\">出貨單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>客戶：{{customer}}</td><td align=\"right\">出貨日期：{{shipDate}}</td></tr><tr><td>出庫倉：{{warehouse}}</td><td align=\"right\">狀態：{{status}}</td></tr><tr><td>收件人：{{shipToName}}</td><td align=\"right\">收件電話：{{shipToPhone}}</td></tr><tr><td colspan=\"2\">送貨地址：{{shipToAddress}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each shipment-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{/each}}</tbody></table><p align=\"right\"><strong>合計（未稅）：{{subtotal}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>倉管：</td><td>客戶簽收：</td></tr></table>"
+      "body": "<h1 align=\"center\">出貨單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>客戶：{{customer}}</td><td align=\"right\">出貨日期：{{shipDate}}</td></tr><tr><td>出庫倉：{{warehouse}}</td><td align=\"right\">狀態：{{status}}</td></tr><tr><td>收件人：{{shipToName}}</td><td align=\"right\">收件電話：{{shipToPhone}}</td></tr><tr><td colspan=\"2\">送貨地址：{{shipToAddress}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each shipment-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{#each shipment-lot}}<tr><td></td><td colspan=\"5\">批號：{{lot}}　效期：{{expiry}}　數量：{{qty}}</td></tr>{{/each}}{{/each}}</tbody></table><p align=\"right\"><strong>合計（未稅）：{{subtotal}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>倉管：</td><td>客戶簽收：</td></tr></table>"
+    },
+    {
+      "module": "receipt",
+      "code": "inv-receipt-sheet",
+      "name": {
+        "zh-TW": "進貨單",
+        "en-US": "Goods receipt",
+        "th": "ใบรับสินค้า",
+        "vi": "Phiếu nhập hàng"
+      },
+      "active": true,
+      "body": "<h1 align=\"center\">進貨單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>供應商：{{supplier}}</td><td align=\"right\">進貨日期：{{receiptDate}}</td></tr><tr><td>入庫倉：{{warehouse}}</td><td align=\"right\">狀態：{{status}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each receipt-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{#each receipt-lot}}<tr><td></td><td colspan=\"5\">批號：{{lotNo}}　效期：{{expiry}}　數量：{{qty}}</td></tr>{{/each}}{{/each}}</tbody></table><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>倉管：</td><td>驗收：</td></tr></table>"
+    },
+    {
+      "module": "transfer",
+      "code": "inv-transfer-sheet",
+      "name": {
+        "zh-TW": "調撥單",
+        "en-US": "Stock transfer",
+        "th": "ใบโอนย้ายสินค้า",
+        "vi": "Phiếu chuyển kho"
+      },
+      "active": true,
+      "body": "<h1 align=\"center\">調撥單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>出庫倉：{{fromWarehouse}}</td><td align=\"right\">調撥日期：{{transferDate}}</td></tr><tr><td>入庫倉：{{toWarehouse}}</td><td align=\"right\">狀態：{{status}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th></tr></thead><tbody>{{#each transfer-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td></tr>{{#each transfer-lot}}<tr><td></td><td colspan=\"3\">批號：{{lot}}　效期：{{expiry}}　數量：{{qty}}</td></tr>{{/each}}{{/each}}</tbody></table><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>發料倉管：</td><td>收料倉管：</td></tr></table>"
     }
   ],
   "contributions": [
