@@ -62,7 +62,7 @@ public record LedgerSuggest(List<LedgerSuggestKey> Order)
 /// 自動分配的對象（s2g5 §10.4）：DimFieldId、QtyFieldId 是子表（明細的明細）上的欄位，分別寫入建議的最後一個維度與數量；
 /// NeedFieldId 是子表所屬明細列上的數字欄位（需要量）；Dims 是餘額前面維度的值來源（明細列或表頭上的參照欄位，依序）；
 /// When 全部成立才填（明細列或表頭上的布林或選項欄位）；Negate 時需要量與寫入的數量都取相反數（例：盤虧的數量是負的）。
-/// 子表在這次存檔沒送任何列、資料庫也沒有列時才填；建議只填得到的部分，不夠的交給過帳檢查。
+/// 子表在這次存檔沒送任何列、資料庫也沒有列時才填；建議只填得到的部分，不夠的交給之後的檢查。
 /// </summary>
 public record LedgerFill(long DimFieldId, long QtyFieldId, long NeedFieldId, List<long> Dims, List<LedgerFillWhen> When, bool Negate = false);
 
