@@ -215,6 +215,38 @@ public sealed class SubLineSchemaTests : IDisposable
     public async Task U1_ApprovalGrant_NoBalanceRead_SuggestOmitted_NoLedgerKey()
     {
         await SetupAsync(salesRead: false);
+        var (text, lineSchema) = await ApprovalGrantSchemaAsync();
+        // 彙總來源遮罩照根表頭算（D-113、S5）：簽核人看得到已分配與分配描述，但讀不到餘額帳就不帶建議
+        var l = await FieldsByLabel(_admin, Line);
+        FieldKeys(lineSchema).Should().Contain(l["已分配"]);
+        SubOf(lineSchema).GetProperty("allocation").TryGetProperty("suggest", out _).Should().BeFalse();
+        text.Should().NotContain(Stock);
+    }
+
+    [Fact]
+    public async Task ApprovalGrant_LineRollupOverSubLines_Visible()
+    {
+        await SetupAsync(salesRead: false);
+        var (_, lineSchema) = await ApprovalGrantSchemaAsync();
+        var l = await FieldsByLabel(_admin, Line);
+        FieldKeys(lineSchema).Should().Contain(l["已分配"]);
+        SubOf(lineSchema).GetProperty("allocation").GetProperty("sumFieldKey").GetString().Should().Be(l["已分配"]);
+    }
+
+    [Fact]
+    public async Task ApprovalGrant_SubQtyHidden_LineRollupStaysHidden()
+    {
+        await SetupAsync(salesRead: false);
+        await HideForSalesAsync(Alloc, "分配數量");
+        var (_, lineSchema) = await ApprovalGrantSchemaAsync();
+        var l = await FieldsByLabel(_admin, Line);
+        FieldKeys(lineSchema).Should().NotContain(l["已分配"], "加總對象隱藏時彙總也隱藏");
+        SubOf(lineSchema).TryGetProperty("allocation", out _).Should().BeFalse();
+    }
+
+    /// <summary>sales 沒有表頭一般讀取權，只是一張送簽記錄的簽核人：回傳以臨時讀取權取得的 schema 全文與明細段。</summary>
+    private async Task<(string Text, JsonElement Line)> ApprovalGrantSchemaAsync()
+    {
         var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}/schema"));
         var statusField = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
             .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "狀態");
@@ -252,10 +284,7 @@ public sealed class SubLineSchemaTests : IDisposable
         var text = await grant.Content.ReadAsStringAsync();
         grant.StatusCode.Should().Be(HttpStatusCode.OK, text);
         var lineSchema = (await JsonOf(grant)).GetProperty("details").EnumerateArray().Single(x => x.GetProperty("moduleKey").GetString() == Line);
-        // 簽核臨時讀取的明細沒有彙總來源遮罩，彙總一律隱藏（fail closed），所以分配描述整個省略；子表本身仍可見
-        var sub = SubOf(lineSchema);
-        if (sub.TryGetProperty("allocation", out var alloc)) alloc.TryGetProperty("suggest", out _).Should().BeFalse();
-        text.Should().NotContain(Stock);
+        return (text, lineSchema);
     }
 
     // 子表的列試算（D-113）：權限以根表頭解析，不拿明細模組自己的授權（明細不能單獨授權）

@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.ApprovalService;
 /// </summary>
 public sealed class ApprovalReadGrant(
     IApprovalInstanceRepository repo, IPermissionRepository permissions, ICurrentUser user, FieldLocks locks, ApprovalHiddenFields hiddenFields,
-    IProgramRepository programs)
+    IProgramRepository programs, RollupSourceMasks sources)
 {
     private static readonly IReadOnlySet<PermissionAction> GrantedActions = new HashSet<PermissionAction> { PermissionAction.Read, PermissionAction.Pricing };
 
@@ -119,13 +119,20 @@ public sealed class ApprovalReadGrant(
     public async Task<IReadOnlySet<long>?> UnwritableFieldIdsAsync(Module module, EffectivePermissions? read, EffectivePermissions? granted, CancellationToken ct) =>
         (read ?? granted) is { } p ? p.HiddenFieldIds.Union(p.ReadOnlyFieldIds).ToHashSet() : await hiddenFields.UnwritableForUserAsync(module, user.UserId, ct);
 
-    /// <summary>同一筆記錄的明細：動作軸取表頭（已確認是可動作者），欄位例外取明細模組。呼叫端只在 ForRecordAsync 放行之後才用。</summary>
+    /// <summary>
+    /// 同一筆記錄的明細：動作軸取表頭（已確認是可動作者），欄位例外取明細模組。呼叫端只在 ForRecordAsync 放行之後才用。
+    /// 明細上的彙總（來源是子表）照根表頭算來源遮罩，和一般讀取同一條規則（s2g5 D-113、S5）；來源讀取權比照臨時讀取提升，
+    /// 加總對象或條件欄位看不到時照樣隱藏；彙總來源讀不到權限輸入就不放行。
+    /// </summary>
     public async Task<EffectivePermissions?> ForDetailAsync(Module parent, Module child, CancellationToken ct)
     {
         var parentInputs = await permissions.LoadInputsAsync(user.UserId, parent, ct);
         var childInputs = await permissions.LoadInputsAsync(user.UserId, child, ct);
         if (parentInputs is null || childInputs is null) return null;
-        var effective = PermissionResolver.ResolveDetail(parent, child, Elevate(parentInputs, parent), childInputs, PermissionAction.Read);
+        var elevated = Elevate(parentInputs, parent);
+        var (ok, mask) = await sources.LoadAsync(child, PermissionResolver.DetailInputs(elevated, childInputs), user.UserId, ct, approvalGrant: true, root: parent);
+        if (!ok) return null;
+        var effective = PermissionResolver.ResolveDetail(parent, child, elevated, childInputs, PermissionAction.Read, mask);
         return await locks.ApplyAsync(child, Grant(effective), ct);
     }
 
