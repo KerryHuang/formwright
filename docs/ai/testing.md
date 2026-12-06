@@ -68,6 +68,16 @@ FORMWRIGHT_TEST_DB=postgres dotnet test tests/DynamicModules.WebAPITests --filte
 
 全套在 PostgreSQL 上試跑（不進 gate，動到 Persistence、migration、交易或上線前手動跑）：把上面的 filter 換成 `Category!=SqliteOnly&Category!=Benchmark`。
 
+## 應用程式快照（WebAPITests，#255）
+
+經 HTTP 開內建應用程式（銷售約 1 秒、庫存約 4 秒，CI 約三倍）是 WebAPITests 大類別的主要固定成本。`backend/tests/DynamicModules.WebAPITests/AppSnapshots.cs` 把「開啟動作序列」當鍵：行程內第一次真的經 HTTP 開、存資料庫快照，之後同序列直接把資料庫換成快照（SQLite 用 backup API 複製進主機自己的記憶體庫；PostgreSQL 以 `PostgresTestServer.ReplaceDatabaseAsync` 用來源庫 `CREATE DATABASE … TEMPLATE` 同名重建）。
+
+- **走快照的入口**：`SalesRig.OpenAsync`、`InventoryRig.OpenAsync`（整串開採購、開庫存、放人員當一步）、`SharedMasterRig.OpenOkAsync`、`ItemMasterTests.Open`，都經 `AppSnapshots.StepAsync`／`OpenPackageAsync`。新工具要開應用程式就走同一個入口，不要自己 `PostAsJsonAsync(.../open)`。
+- **安全條件**（任一不成立就真的開，行為與沒有快照時相同）：主機是預設樣貌（`TestApp.SnapshotShaped`：示範人員已種、X-User 驗證、記憶體庫、沒有 `Settings`、`ExtraServices`、攔截器、固定時鐘）；主機啟動後除了開啟動作沒寫過資料（`TestApp.WriteMark` 計非 GET 請求與 `SaveChanges`）；client 來自 `AsUser("admin")`。測試在開啟前先建資料、匯入套件、改政策，就整個主機不再走快照。
+- **為什麼透明**：開啟只寫資料庫，不碰附件與列印範本目錄、不改任何 singleton 快取（`CachedSystemPolicy` 依 TTL 與寫入序號重讀資料庫，開啟不改政策）；rig 需要的回應 JSON（模組鍵、id）隨快照保存。
+- **關掉與對照**：`FORMWRIGHT_NO_APP_SNAPSHOT=1` 一律真的開；`FORMWRIGHT_APP_SNAPSHOT_STATS=<檔>` 在行程結束寫入 `hits／builds／real` 次數，確認快照真的被用到。
+- 真的經 HTTP 開啟的覆蓋：每把鍵的第一個測試（本機量到：同一批 14 個類別 hits=14、builds=4、real=56）；先匯入再開的案例（`BuiltInAppsMasterTests` 多數、`AppUpgrade*`）、直接 POST open 的類別，以及任何加了設定或固定時鐘的主機都不經快照。
+
 ## 合併前：gate（GitHub Actions）
 
 功能分支推上 GitHub 會跑 `.github/workflows/gate.yml`：後端三個測試專案、PostgreSQL 雙跑集（ApplicationTests 一個 job、WebAPITests 切 3 份）、前端 test／typecheck／build 分開平行跑，另有 Playwright 主線；範圍依改動決定（只改文件不跑、只改前端只跑前端與主線、其他全跑）。用 `bash scripts/unattended/ci-wait.sh <sha>` 等結果。

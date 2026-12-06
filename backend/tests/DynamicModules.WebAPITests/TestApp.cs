@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Data;
 using Microsoft.AspNetCore.Authentication;
@@ -54,6 +55,7 @@ public class TestApp : WebApplicationFactory<Program>
     internal TestApp(bool seedDemoPeople = true, bool realAuth = false, bool fileDatabase = false, string? sharedConnectionString = null)
     {
         _seedDemoPeople = seedDemoPeople;
+        _sharedDatabase = sharedConnectionString is not null;
         _realAuth = realAuth;
         Ops.StallDiagnostics.LatencyTrace.EnsureStarted();
         if (TestDatabase.IsPostgres)
@@ -116,6 +118,7 @@ public class TestApp : WebApplicationFactory<Program>
             builder.Use(async (context, nextMiddleware) =>
             {
                 context.Request.Body = new CountingStream(context.Request.Body, app.AddBodyCounter);
+                if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)) app.CountWriteRequest();
                 await nextMiddleware();
             });
             next(builder);
@@ -161,6 +164,87 @@ public class TestApp : WebApplicationFactory<Program>
 
     /// <summary>額外的 EF 攔截器（例如模擬資料庫唯讀、提交後丟例外）；須在 host 啟動前加入。</summary>
     internal List<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> Interceptors { get; } = [];
+
+    // ---- 應用程式快照（AppSnapshots）用：判斷這個主機從啟動到現在是不是只做過「開啟動作」 ----
+
+    private long _writeRequests;
+    private readonly SaveCounter _saveCounter = new();
+    private bool _hostStarted;
+    private long _startupWriteMark;
+
+    private void CountWriteRequest() => Interlocked.Increment(ref _writeRequests);
+
+    /// <summary>目前為止這個主機收過的非 GET／HEAD 請求數加上 EF SaveChanges 次數；任何會改資料的動作都會讓它增加。</summary>
+    internal long WriteMark => Interlocked.Read(ref _writeRequests) + _saveCounter.Count;
+
+    /// <summary>主機啟動完成（含示範人員種子）當下的 <see cref="WriteMark"/>；與目前值相同代表啟動後沒人寫過資料。</summary>
+    internal long StartupWriteMark => _startupWriteMark;
+
+    /// <summary>主機是否已啟動（第一次用到 Services／Client 之後）。</summary>
+    internal bool HostStarted => _hostStarted;
+
+    /// <summary>每個主機一份的快照進度，只給 <see cref="AppSnapshots"/> 用。</summary>
+    internal AppSnapshots.HostState SnapshotState { get; } = new();
+
+    /// <summary>
+    /// 能不能把資料庫換成預先開好應用程式的快照：只有「預設樣貌」的主機才行——記憶體庫、示範人員已種、X-User 驗證、沒有任何設定、
+    /// 服務替換、攔截器、固定時鐘，也不是接別人的庫。這些任一項會改變開啟過程寫進資料庫的內容或行為，快照就不等於真的開一次。
+    /// </summary>
+    internal bool SnapshotShaped => _seedDemoPeople && !_realAuth && _databaseFile is null && !_sharedDatabase
+        && Settings.Count == 0 && ExtraServices is null && Interceptors.Count == 0 && Clock.Fixed is null
+        && InitialAdminPassword == "initial-pass-1" && !TwoFactorFactoryPolicy && !WithoutWriteSerialization;
+
+    private bool _sharedDatabase;
+
+    /// <summary>把這個主機的資料庫內容複製成快照（SQLite：記憶體庫；PostgreSQL：另一個不連線的來源庫）。</summary>
+    internal async Task<AppSnapshots.Stored> CaptureSnapshotAsync(string[] json)
+    {
+        if (TestDatabase.IsPostgres)
+        {
+            var source = await PostgresTestServer.CloneDatabaseAsync(_connectionString);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => { try { PostgresTestServer.DropDatabase(source); } catch { /* 盡力而為 */ } };
+            return new AppSnapshots.Stored(null, source, json);
+        }
+        var copy = new SqliteConnection("DataSource=:memory:");
+        copy.Open();
+        lock (_keepAlive!) _keepAlive.BackupDatabase(copy);
+        return new AppSnapshots.Stored(copy, null, json);
+    }
+
+    /// <summary>把資料庫整份換成快照的內容（主機照常運作、沒有進行中的請求）。</summary>
+    internal async Task RestoreSnapshotAsync(AppSnapshots.Stored stored)
+    {
+        if (TestDatabase.IsPostgres)
+        {
+            await PostgresTestServer.ReplaceDatabaseAsync(_connectionString, stored.PostgresSource!);
+            return;
+        }
+        lock (stored.Sqlite!) lock (_keepAlive!) stored.Sqlite.BackupDatabase(_keepAlive);
+    }
+
+    private sealed class SaveCounter : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        private long _count;
+        public long Count => Interlocked.Read(ref _count);
+
+        public override int SavedChanges(Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesCompletedEventData eventData, int result)
+        {
+            Interlocked.Increment(ref _count);
+            return result;
+        }
+
+        public override ValueTask<int> SavedChangesAsync(Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesCompletedEventData eventData, int result,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    /// <summary>登記 AsUser 發出的 client 屬於哪個主機，讓只拿到 HttpClient 的測試工具（InventoryRig）找得回主機。</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<HttpClient, TestApp> ClientOwners = new();
+
+    internal static TestApp? OwnerOf(HttpClient client) => ClientOwners.TryGetValue(client, out var app) ? app : null;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -222,7 +306,7 @@ public class TestApp : WebApplicationFactory<Program>
                 s.RemoveAll<PostgresWriteSettings>();
                 s.AddSingleton(PostgresWriteSettings.Unserialized());
             }
-            AddWriteGuard(s, Interceptors);
+            AddWriteGuard(s, Interceptors, _saveCounter);
             ExtraServices?.Invoke(s);
         });
     }
@@ -231,13 +315,14 @@ public class TestApp : WebApplicationFactory<Program>
     /// 在 Program 註冊的 DbContext 選項上疊加測試期寫入守衛（PostgreSQL provider 設計 §5.4）。
     /// EF Core 8 沒有事後追加選項的 API，只能把既有的選項註冊包一層，原本的設定（連線字串、mmap 攔截器）照舊。
     /// </summary>
-    private static void AddWriteGuard(IServiceCollection services, IReadOnlyList<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> extra)
+    private static void AddWriteGuard(IServiceCollection services, IReadOnlyList<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor> extra,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor counter)
     {
         var original = services.Single(d => d.ServiceType == typeof(DbContextOptions<DynamicDbContext>));
         services.Remove(original);
         services.Add(new ServiceDescriptor(typeof(DbContextOptions<DynamicDbContext>), sp =>
             new DbContextOptionsBuilder<DynamicDbContext>((DbContextOptions<DynamicDbContext>)original.ImplementationFactory!(sp))
-                .AddInterceptors([WriteGuardInterceptor.Instance, .. extra])
+                .AddInterceptors([WriteGuardInterceptor.Instance, counter, .. extra])
                 .Options, original.Lifetime));
     }
 
@@ -251,6 +336,7 @@ public class TestApp : WebApplicationFactory<Program>
     private IHost CreateHostCore(IHostBuilder builder)
     {
         var host = base.CreateHost(builder);
+        _hostStarted = true;
         if (_seedDemoPeople)
         {
             using var scope = host.Services.CreateScope();
@@ -258,6 +344,7 @@ public class TestApp : WebApplicationFactory<Program>
             TestPermits.RunForTestsAsync(() => DemoPeople.EnsureAsync(scope.ServiceProvider.GetRequiredService<DynamicDbContext>()))
                 .GetAwaiter().GetResult();
         }
+        _startupWriteMark = WriteMark;
         return host;
     }
 
@@ -275,6 +362,7 @@ public class TestApp : WebApplicationFactory<Program>
     {
         var client = CreateClient();
         if (userId is not null) client.DefaultRequestHeaders.Add("X-User", userId);
+        if (userId == "admin") ClientOwners.AddOrUpdate(client, this);
         return client;
     }
 

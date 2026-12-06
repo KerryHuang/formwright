@@ -62,44 +62,52 @@ internal sealed class InventoryRig
         object? groupMap = null, bool purchase = true, bool inventory = true)
     {
         if (!purchase && !inventory) throw new ArgumentException("至少開一個積木包");
-        JsonElement? purchaseApp = null;
-        if (purchase)
+        // 整串（開採購、開庫存、放人員）當一步做快照；沒登記主機的 client（非 AsUser 的 admin）一律真的開
+        var key = "InventoryRig " + System.Text.Json.JsonSerializer.Serialize(new { assignMembers, packageId, groupMap, purchase, inventory });
+        var json = await AppSnapshots.StepAsync(TestApp.OwnerOf(admin), key, async () =>
         {
-            var p = await admin.PostAsJsonAsync($"{Apps}/packages/purchase/open", PurchaseGroupMap);
-            p.StatusCode.Should().Be(HttpStatusCode.Created, await p.Content.ReadAsStringAsync());
-            purchaseApp = await JsonOf(p);
-        }
-        JsonElement? inventoryApp = null;
-        if (inventory)
-        {
-            var opened = await admin.PostAsJsonAsync($"{Apps}/packages/{packageId}/open", groupMap ?? GroupMap);
-            opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
-            inventoryApp = await JsonOf(opened);
-        }
-        var rig = new InventoryRig(admin, inventoryApp ?? purchaseApp!.Value, inventoryApp is null ? null : purchaseApp);
-        if (assignMembers)
-        {
-            if (inventory)
-            {
-                await rig.AssignAsync("庫存採購", Buyer);
-                await rig.AssignAsync("庫存倉管", Keeper);
-                await rig.AssignAsync("庫存主管", Manager);
-            }
+            var texts = new List<string>();
             if (purchase)
             {
-                await rig.AssignAsync("採購人員", Buyer);
-                await rig.AssignAsync("採購查詢", Keeper);
-                await rig.AssignAsync("採購主管", Manager);
+                var p = await admin.PostAsJsonAsync($"{Apps}/packages/purchase/open", PurchaseGroupMap);
+                var text = await p.Content.ReadAsStringAsync();
+                p.StatusCode.Should().Be(HttpStatusCode.Created, text);
+                texts.Add(text);
             }
-        }
-        return rig;
+            if (inventory)
+            {
+                var opened = await admin.PostAsJsonAsync($"{Apps}/packages/{packageId}/open", groupMap ?? GroupMap);
+                var text = await opened.Content.ReadAsStringAsync();
+                opened.StatusCode.Should().Be(HttpStatusCode.Created, text);
+                texts.Add(text);
+            }
+            if (assignMembers)
+            {
+                if (inventory)
+                {
+                    await AssignAsync(admin, "庫存採購", Buyer);
+                    await AssignAsync(admin, "庫存倉管", Keeper);
+                    await AssignAsync(admin, "庫存主管", Manager);
+                }
+                if (purchase)
+                {
+                    await AssignAsync(admin, "採購人員", Buyer);
+                    await AssignAsync(admin, "採購查詢", Keeper);
+                    await AssignAsync(admin, "採購主管", Manager);
+                }
+            }
+            return texts.ToArray();
+        });
+        JsonElement? purchaseApp = purchase ? json[0] : null;
+        JsonElement? inventoryApp = inventory ? json[purchase ? 1 : 0] : null;
+        return new InventoryRig(admin, inventoryApp ?? purchaseApp!.Value, inventoryApp is null ? null : purchaseApp);
     }
 
-    private async Task AssignAsync(string groupName, string userId)
+    private static async Task AssignAsync(HttpClient admin, string groupName, string userId)
     {
-        var groups = await JsonOf(await Admin.GetAsync($"{Base}/admin/groups"));
+        var groups = await JsonOf(await admin.GetAsync($"{Base}/admin/groups"));
         var group = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == groupName);
-        var put = await Admin.PutAsJsonAsync($"{Base}/admin/groups/{group.GetProperty("id").GetInt64()}/members", new { userIds = new[] { userId } });
+        var put = await admin.PutAsJsonAsync($"{Base}/admin/groups/{group.GetProperty("id").GetInt64()}/members", new { userIds = new[] { userId } });
         put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
     }
 

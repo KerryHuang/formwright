@@ -86,6 +86,21 @@ public static class PostgresTestServer
     }
 
     /// <summary>
+    /// 把一個測試資料庫的內容整份換成另一個庫（同名重建）：給「主機照常運作、資料庫內容換成快照」用。先清連線池再 <c>DROP … WITH (FORCE)</c>
+    /// 斷掉殘留連線，主機的下一個請求會重新連回同名新庫。呼叫時不能有進行中的請求。
+    /// </summary>
+    public static async Task ReplaceDatabaseAsync(string targetConnectionString, string sourceConnectionString)
+    {
+        await using (var pooled = new NpgsqlConnection(sourceConnectionString)) NpgsqlConnection.ClearPool(pooled);
+        await using (var pooled = new NpgsqlConnection(targetConnectionString)) NpgsqlConnection.ClearPool(pooled);
+        var source = new NpgsqlConnectionStringBuilder(sourceConnectionString).Database;
+        var target = new NpgsqlConnectionStringBuilder(targetConnectionString).Database;
+        var admin = await Admin.Value;
+        await ExecuteAsync(admin, $"DROP DATABASE IF EXISTS \"{target}\" WITH (FORCE)");
+        await ExecuteAsync(admin, $"CREATE DATABASE \"{target}\" TEMPLATE \"{source}\" STRATEGY {CloneStrategy}");
+    }
+
+    /// <summary>
     /// 在沒有執行內容（ExecutionContext）的執行緒上先開一次新庫的連線，讓 Npgsql 在這裡建立它的連線池（#211）。
     /// Npgsql 以連線字串為鍵把連線池放在靜態字典、行程結束前不移除（<c>ClearPool</c> 只關連線），連線池的清理計時器會抓住建立當下的執行內容；
     /// 若第一次連線發生在測試主機啟動期間，抓到的是 WebApplicationFactory 的啟動內容，整個主機（DI、MVC、EF 模型）在 Dispose 後也收不回來，

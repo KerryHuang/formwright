@@ -53,9 +53,7 @@ internal sealed class SalesRig(TestApp app)
             "quality" => MapOf(("qa", "qa"), ("reporter", "floor"), ("viewer", "planner")),
             _ => throw new ArgumentException(id)
         };
-        var res = await Admin.PostAsJsonAsync($"{Apps}/packages/{id}/open", body);
-        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
-        return await JsonOf(res);
+        return await AppSnapshots.OpenPackageAsync(app, Admin, $"{Apps}/packages/{id}/open", body);
     }
 
     public async Task CloseAsync(string id) =>
