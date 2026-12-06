@@ -278,7 +278,8 @@
                 },
                 "required": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "lockWhenReferenced": true
               }
             },
             {
@@ -293,7 +294,8 @@
               "config": {
                 "required": true,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "lockWhenReferenced": true
               }
             },
             {

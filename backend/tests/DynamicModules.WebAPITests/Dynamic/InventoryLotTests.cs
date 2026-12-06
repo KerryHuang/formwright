@@ -1145,4 +1145,33 @@ public sealed class InventoryLotTests : IDisposable
         edit.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain(w.Rig.Key("receipt-lot"));
     }
+    /// <summary>
+    /// fix2 N10（D-133）：退回依〔品項、批號〕找回原批號（D-111），所以批號被引用（已有異動或分配）後，批號文字與品項都不能改——
+    /// 改名成功的話，之後新建同名批號會讓退回扣錯批次。另一個品項仍可改（例：備註）。
+    /// </summary>
+    [Fact]
+    public async Task N10_ReferencedLot_LotNoAndItemLocked_OtherFieldsEditable()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 10, ("L1", 30, 10));
+        var lotId = (await LotsAsync(w))["L1"];
+        var other = await w.Rig.ItemAsync("其他品項");
+        var f = await w.Rig.F("lot");
+
+        async Task<HttpResponseMessage> EditAsync(string label, object value)
+        {
+            var current = await w.Rig.GetAsync(lotId);
+            return await _admin.PutAsJsonAsync($"{Base}/records/{lotId}", new
+            {
+                values = new Dictionary<string, object> { [f[label]] = value },
+                rowVersion = current.GetProperty("rowVersion").GetString()
+            });
+        }
+        var renamed = await EditAsync("批號", "L2");
+        renamed.StatusCode.Should().Be(HttpStatusCode.Conflict, await renamed.Content.ReadAsStringAsync());
+        var moved = await EditAsync("品項", other);
+        moved.StatusCode.Should().Be(HttpStatusCode.Conflict, await moved.Content.ReadAsStringAsync());
+        var noted = await EditAsync("備註", "虛構備註");
+        noted.StatusCode.Should().Be(HttpStatusCode.OK, await noted.Content.ReadAsStringAsync());
+    }
 }
