@@ -140,6 +140,8 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
             return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value);
         if (Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
         var (valueHidden, limitHidden) = await HiddenSourcesAsync(p, message, ct);
+        // 上限的來源記錄逐組判斷（複審 G1）：欄位可見性之外，讀自本筆或經參照的那筆都要操作者讀得到（根表頭範圍），否則不揭露
+        if (!limitHidden && (p.MaskNumbers || message.Contains("{limit}")) && !await LimitSourceReadableAsync(p, group, ct)) limitHidden = true;
         message = await WithFieldValuesAsync(p, message, group, ct);
         return new GroupOutcome(message.Replace("{value}", valueHidden ? McpAuditSummary.Elided : Format(value))
             .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit, valueHidden, limitHidden);
@@ -247,11 +249,13 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     /// 操作者讀不讀得到這筆來源記錄（fix2 N2）：往上找到根表頭記錄，根表頭模組可讀、有讀取權、記錄在讀取範圍內才算。
     /// 以目前請求的使用者判斷，事件以系統身分寫入的列也一樣；記錄不明、找不到上層或讀不到權限輸入一律當讀不到（fail closed）。
     /// </summary>
-    public async Task<bool> ReadableAsync(Prepared p, long? recordId, CancellationToken ct)
+    public Task<bool> ReadableAsync(Prepared p, long? recordId, CancellationToken ct) => ReadableAsync(p, p.Module, recordId, ct);
+
+    /// <summary><paramref name="module"/> 是記錄所屬的模組（經參照讀上限時是被參照的模組）；快取以記錄 Id 為鍵。</summary>
+    private async Task<bool> ReadableAsync(Prepared p, Module module, long? recordId, CancellationToken ct)
     {
         if (recordId is not { } id) return false;
         if (p.Readable.TryGetValue(id, out var known)) return known;
-        var module = p.Module;
         var record = await records.GetAsync(id, ct);
         while (record is not null && ModuleRelations.DetailFieldOf(module) is { } parentField)
         {
@@ -270,6 +274,23 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         }
         p.Readable[id] = ok;
         return ok;
+    }
+
+    /// <summary>
+    /// 上限的來源記錄操作者讀不讀得到（複審 G1）：常數上限不必判斷；讀自本筆時看本筆（同 {f:}）；經參照時本筆與被參照的那筆都要讀得到。
+    /// 被參照的記錄不存在時沒有上限可揭露（回 true，結果是「找不到上限」）；讀不到模組一律當讀不到。
+    /// </summary>
+    private async Task<bool> LimitSourceReadableAsync(Prepared p, CheckGroup group, CancellationToken ct)
+    {
+        var limit = p.Check.Definition.Assert.Limit;
+        if (limit.Const is not null) return true;
+        if (!await ReadableAsync(p, group.RecordId, ct)) return false;
+        if (limit.Via is not { } via) return true;
+        if (group.Source.GetValueOrDefault($"f_{via}") is not { ValueKind: JsonValueKind.Number or JsonValueKind.String } reference
+            || !long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(reference), NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            || await records.GetAsync(id, ct) is not { } target) return true;
+        return await modules.GetByIdAsync(target.ModuleId, includeChildren: true, ct) is { } targetModule
+            && await ReadableAsync(p, targetModule, id, ct);
     }
 
     private async Task<decimal?> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)

@@ -398,6 +398,80 @@ public class EffectsDefinitionApiTests : IClassFixture<TestApp>
     }
 
     /// <summary>
+    /// 複審 G1：上限經參照（via）讀自另一筆記錄時，操作者讀不到那筆（對方模組只有 Read Own、記錄屬於別人）就不能揭露上限：
+    /// 試跑的 limit 省略、訊息 {limit} 換成「…」；守衛照全量算（違規照樣列出）。讀得到時照常揭露（對照組）。非管理員。
+    /// </summary>
+    [Theory]
+    [InlineData(DataScope.Own)]
+    [InlineData(DataScope.All)]
+    public async Task G1_Scan_LimitViaUnreadableRecord_LimitMasked(DataScope capScope)
+    {
+        var capModule = await CreateModule(_admin);
+        var cap = await AddField(_admin, capModule, "decimal");
+        await Activate(_admin, capModule);
+        var capTitle = await TitleKey(_admin, capModule);
+        var capRes = await _admin.PostAsJsonAsync($"{Base}/modules/{capModule}/records",
+            new { values = new Dictionary<string, object> { [capTitle] = "別人的上限", [cap.Key] = 7 } });
+        capRes.StatusCode.Should().Be(HttpStatusCode.Created, await capRes.Content.ReadAsStringAsync());
+        var capId = (await JsonOf(capRes)).GetProperty("id").GetInt64();
+
+        var m = await CreateModule(_admin);
+        var qty = await AddField(_admin, m, "decimal");
+        var src = await AddField(_admin, m, "reference", new { refTarget = new { kind = "module", key = capModule } });
+        await Activate(_admin, m);
+        var title = await TitleKey(_admin, m);
+        (await _admin.PostAsJsonAsync($"{Base}/modules/{m}/records",
+            new { values = new Dictionary<string, object> { [title] = "A", [src.Key] = capId, [qty.Key] = 10 } }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var key = "scl-" + Guid.NewGuid().ToString("N")[..8];
+        var made = await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key, name = Name(key), moduleKey = m, active = true,
+            definition = new
+            {
+                groupBy = new[] { src.Id }, function = "sum", fieldId = qty.Id,
+                assert = new { op = "lte", limit = new { field = cap.Id, via = src.Id } }, message = Name("合計 {value} 超過 {limit}")
+            }
+        });
+        made.StatusCode.Should().Be(HttpStatusCode.Created, await made.Content.ReadAsStringAsync());
+
+        var user = "scan" + Guid.NewGuid().ToString("N")[..8];
+        using (var s = _app.Services.CreateScope())
+        {
+            var db = s.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + user[4..], NameI18n = new() };
+            db.Set<PermissionGroup>().Add(group);
+            db.Set<AppUser>().Add(new AppUser { UserId = user, DisplayName = "試跑設計者" });
+            db.SaveForTests();
+            db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = group.Id, UserId = user });
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = SystemProgramCodes.Designer, CanRead = true });
+            foreach (var (k, scope) in new[] { (m, DataScope.All), (capModule, capScope) })
+            {
+                var module = db.Set<Module>().Single(x => x.Key == k);
+                db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = module.ProgramCode, CanRead = true });
+                db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = module.Id, GroupId = group.Id, Scope = scope });
+            }
+            db.SaveForTests();
+        }
+
+        var res = await _app.AsUser(user).PostAsync($"{Base}/checks/{key}/scan", null);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var violation = (await JsonOf(res)).GetProperty("violations").EnumerateArray().Should().ContainSingle(body).Subject;
+        violation.GetProperty("value").GetDecimal().Should().Be(10);
+        if (capScope == DataScope.Own)
+        {
+            violation.TryGetProperty("limit", out _).Should().BeFalse("上限讀自範圍外的記錄：" + body);
+            violation.GetProperty("message").GetString().Should().Be("合計 10 超過 …");
+        }
+        else
+        {
+            violation.GetProperty("limit").GetDecimal().Should().Be(7);
+            violation.GetProperty("message").GetString().Should().Be("合計 10 超過 7");
+        }
+    }
+
+    /// <summary>
     /// fix2 C2：訊息的 {f:參照欄位} 換成被參照記錄的標題（不是原始 Id）；操作者讀不到被參照的模組時換成「…」。非管理員用獨立群組。
     /// </summary>
     [Fact]

@@ -833,8 +833,9 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
     }
 
     /// <summary>直接呼叫 evaluator（預設 MCP 通道、sales01）：端到端時讀不到表頭權限會先被 guard 擋下，到不了檢查。</summary>
+    /// <param name="recordId">組的來源記錄（複審 G1：讀自本筆的 {limit} 要讀得到它才給）；null＝來源不明，{limit}、{f:} 一律不給。</param>
     private async Task<string?> EvaluateAsSales(string moduleKey, string checkKey, Dictionary<string, JsonElement?> values,
-        RequestChannel channel = RequestChannel.Mcp)
+        RequestChannel channel = RequestChannel.Mcp, long? recordId = null)
     {
         _channel.Channel = channel;
         As("sales01");
@@ -847,7 +848,7 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
             var evaluator = sp.GetRequiredService<CheckEvaluator>();
             var (prepared, failure) = await evaluator.PrepareAsync(module, check, default);
             failure.Should().BeNull();
-            var group = evaluator.GroupOf(prepared!, values)!;
+            var group = evaluator.GroupOf(prepared!, values, recordId)!;
             return (await evaluator.EvaluateAsync(prepared!, group, default)).Violation;
         }
         finally
@@ -866,11 +867,15 @@ public sealed class McpCheckMessageMaskTests : EffectsTestBase
             new CheckAssert("lte", new CheckLimit(null, o.Qty, null)), Text("合計 {value}，上限 {limit}"));
         (await Send(new CreateCheckRequest(new CheckInput("mco8-own", Text("own"), o.Line, true, def)))).IsCreated.Should().BeTrue();
         var values = Vals((o.HeadRef, o.OrderId.ToString()), (o.Qty, "100"));
-        (await EvaluateAsSales(o.Line, "mco8-own", values)).Should().Be("合計 150，上限 100", "對照組：讀得到權限時照給");
+        long lineId;
+        using (var scope = NewScope())
+            lineId = (await scope.ServiceProvider.GetRequiredService<IRecordRepository>().ListByRefAsync(o.HeadRef, o.OrderId.ToString(), default))[0].Id;
+        (await EvaluateAsSales(o.Line, "mco8-own", values, recordId: lineId)).Should().Be("合計 150，上限 100", "對照組：讀得到權限時照給");
+        (await EvaluateAsSales(o.Line, "mco8-own", values)).Should().Be("合計 150，上限 …", "來源記錄不明時讀自本筆的上限不給（複審 G1）");
         _perm.Unreadable.Add(o.Head);
         try
         {
-            (await EvaluateAsSales(o.Line, "mco8-own", values)).Should().Be("合計 …，上限 …");
+            (await EvaluateAsSales(o.Line, "mco8-own", values, recordId: lineId)).Should().Be("合計 …，上限 …");
         }
         finally { _perm.Unreadable.Clear(); }
     }
