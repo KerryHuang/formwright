@@ -10,8 +10,12 @@ metrics:
     criterion: 2026-11-26 之後 7 天，平均 context ≤ 170K，且沒有 session 峰值超過 250K（以 message id 去重計）；換手後前 10 輪的 Read／Grep 次數沒有比現況多一倍以上
     due: {date: "2026-12-03"}
     if_not: 有重工尖峰就把門檻調回 250K；沒有尖峰就降到 150K
-    status: open
-    checks: []
+    status: failed
+    checks:
+      - date: "2026-12-05"
+        verdict: failed
+        evidence: "平均 context 217K（>170K），峰值 >250K 的 session 36 個；>200K 的 77 個 session 只有 9 個跑過 worker_ctx；帳本換手 8 次都 ≥252K；單一 session auto-compact 8 次"
+        report: 20261205-autopilot-plugharbor-2w/report.md
   - id: M-20261126-02
     source: 20261126-autopilot-slowness/report.md
     layer: workspace:unattended
@@ -19,8 +23,12 @@ metrics:
     criterion: 2026-11-26 之後 7 天，帳本記載額度停工的空窗總計 < 12 小時
     due: {date: "2026-12-03"}
     if_not: 查 Codex／agy 端用量
-    status: open
-    checks: []
+    status: passed
+    checks:
+      - date: "2026-12-05"
+        verdict: passed
+        evidence: "11-26～12-05 Claude 訂閱額度停工 0 h；claude-api 餘額不足 4 天改派訂閱，未停工"
+        report: 20261205-autopilot-plugharbor-2w/report.md
   - id: M-20261126-03
     source: 20261126-autopilot-slowness/report.md
     layer: 專案層 .claude/rules（審查必修自查表）
@@ -28,8 +36,12 @@ metrics:
     criterion: 2026-11-26 之後 7 天，計畫審查超過 2 輪的工作段數 = 0
     due: {date: "2026-12-03"}
     if_not: 自查表改成起草 prompt 內建
-    status: open
-    checks: []
+    status: failed
+    checks:
+      - date: "2026-12-05"
+        verdict: failed
+        evidence: "in1 計畫審查 5 輪、s2f 3 輪；自查表未建（佇列 5e3d09 與 retrospective 互推轉交），改開 #246"
+        report: 20261205-autopilot-plugharbor-2w/report.md
   - id: M-20261126-04
     source: 20261126-autopilot-slowness/report.md
     layer: 專案層 gate（顯示類自動檢查）
@@ -37,5 +49,63 @@ metrics:
     criterion: 2026-11-26 之後 7 天，走查必修中屬原始代碼外露、缺鍵、820 橫捲的 = 0
     due: {date: "2026-12-03"}
     if_not: 檢查範圍擴到所有畫面
+    status: passed
+    checks:
+      - date: "2026-12-05"
+        verdict: passed
+        evidence: "#119 於 11-29 落地；期間內走查沒有新抓到原始代碼外露、缺鍵或 820 橫捲，缺鍵改由 CI 抓到 4 次；12-04、12-05 又各有 820 橫捲 1 次（rwd-check 抓到）"
+        report: 20261205-autopilot-plugharbor-2w/report.md
+  - id: M-20261205-01
+    source: 20261205-autopilot-plugharbor-2w/report.md
+    layer: workspace:unattended（換手改由 hook 觸發）
+    metric: 自動駕駛主 session 的 auto-compact 次數與換手 context
+    criterion: 2026-12-05 之後 7 天，自動駕駛主 session 的 compact_boundary（trigger auto）為 0，且帳本記的換手 context 都 ≤230K
+    due: {date: "2026-12-12"}
+    if_not: hook 改用 Stop 事件，每回合都檢查
+    status: open
+    checks: []
+  - id: M-20261205-02
+    source: 20261205-autopilot-plugharbor-2w/report.md
+    layer: workspace:unattended（看門狗）
+    metric: 主控漏接或換新失敗造成的停擺
+    criterion: 2026-12-05 之後 7 天，帳本記載 ≥1 小時的停擺為 0，且使用者追問進度 ≤5 次（history.jsonl）
+    due: {date: "2026-12-12"}
+    if_not: 看門狗改由外部 cron 驅動
+    status: open
+    checks: []
+  - id: M-20261205-03
+    source: 20261205-autopilot-plugharbor-2w/report.md
+    layer: toolkit:feedback-review／retrospective（轉交閉環）
+    metric: 沒有產物的轉交
+    criterion: 2026-12-05 之後，佇列 disposition 或回顧「轉交」段寫接手或轉交、卻沒有票號或 commit 的項目為 0
+    due: {date: "2026-12-12"}
+    if_not: 由 feedback_queue.py 在寫入時強制要求
+    status: open
+    checks: []
+  - id: M-20261205-04
+    source: 20261205-autopilot-plugharbor-2w/report.md
+    layer: 專案層 .claude/rules（#246 自查表）
+    metric: 審查輪數
+    criterion: 2026-12-05 至 2026-12-19，程式碼或計畫審查 3 輪以上的段 ≤4（11-21～12-05 為 14 段）
+    due: {date: "2026-12-19"}
+    if_not: 自查改由 hook 在交回時檢查
+    status: open
+    checks: []
+  - id: M-20261205-05
+    source: 20261205-autopilot-plugharbor-2w/report.md（追加：使用者 12-05 20:14 不閒置／併批要求）
+    layer: workspace:unattended（Stop hook 擋閒置）
+    metric: 主控結束回合等通知的閒置時數
+    criterion: 新版上線後 7 天，主 session「結束回合後 ≥10 分鐘才被通知叫醒」的累計時數，換算成每 7 天 ≤27 小時（基準：11-21～12-05 為 107 小時，約 53.5 小時／7 天）
+    due: {date: "2026-12-19"}
+    if_not: Stop hook 放行條件太寬，檢查帳本格式比對
+    status: open
+    checks: []
+  - id: M-20261205-06
+    source: 20261205-autopilot-plugharbor-2w/report.md（追加）
+    layer: workspace:unattended（area 標籤歸併）
+    metric: 每個合併批次的 gate 次數與單票單批占比
+    criterion: 新版上線後 14 天，同一 area 拆成兩個以上批次、且間隔內沒有送審的情況為 0；每張票的 gate 次數 ≤1.5（基準 2.35，以票計）
+    due: {date: "2026-12-26"}
+    if_not: 歸併改在開票時由腳本強制
     status: open
     checks: []
