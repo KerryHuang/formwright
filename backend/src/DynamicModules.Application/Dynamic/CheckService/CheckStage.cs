@@ -125,14 +125,14 @@ public class CheckStage(
                 var groups = new Dictionary<string, CheckGroup>();
                 var afterIds = new HashSet<string>();
                 foreach (var entry in byModule)
-                    if (!entry.AfterDeleted && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.AfterValues)) is { } after)
+                    if (!entry.AfterDeleted && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.AfterValues), entry.RecordId) is { } after)
                     {
                         afterIds.Add(after.Id);
                         groups.TryAdd(after.Id + "\u0000" + LimitKey(prepared!.Check.Definition.Assert.Limit, after), after);
                     }
                 foreach (var entry in byModule)
                     if (entry.BeforeValues is not null && !entry.BeforeDeleted && entry.Kind == JournalKind.Modified
-                        && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.BeforeValues)) is { } before
+                        && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.BeforeValues), entry.RecordId) is { } before
                         && !afterIds.Contains(before.Id))
                         groups.TryAdd(before.Id + "\u0000" + LimitKey(prepared!.Check.Definition.Assert.Limit, before), before);
                 var maxGroups = await policies.IntAsync(PolicyCatalog.CheckMaxGroupsPerWrite, null, ct);   // 同一個請求有快取

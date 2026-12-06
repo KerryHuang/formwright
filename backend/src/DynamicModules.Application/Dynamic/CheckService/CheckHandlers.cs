@@ -144,7 +144,9 @@ public class ScanCheckHandler(
             if (batch.Count == 0) break;
             foreach (var record in batch)
             {
-                if (evaluator.GroupOf(prepared!, RecordService.RecordValueProcessor.Parse(record.ValuesJson)) is not { } group || !seen.Add(group.Id)) continue;
+                // 只掃操作者讀得到的記錄（fix2 N2）：模組可讀、讀取權、根表頭範圍
+                if (!await evaluator.ReadableAsync(prepared!, record.Id, ct)) continue;
+                if (evaluator.GroupOf(prepared!, RecordService.RecordValueProcessor.Parse(record.ValuesJson), record.Id) is not { } group || !seen.Add(group.Id)) continue;
                 var outcome = await evaluator.EvaluateAsync(prepared!, group, ct);
                 if (outcome.Failure is not null) return outcome.Failure;
                 if (outcome.Violation is not null) violations.Add(new CheckViolation(

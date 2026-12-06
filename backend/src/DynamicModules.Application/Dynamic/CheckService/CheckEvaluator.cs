@@ -15,7 +15,8 @@ using DynamicModules.Domain.Rules;
 namespace DynamicModules.Application.Dynamic.CheckService;
 
 /// <summary>一個組：組鍵各欄位的索引值（null 代表這個欄位沒有值）與用來找上限的那筆記錄值。</summary>
-public sealed record CheckGroup(string Id, IReadOnlyList<AggregateGroupKey> Keys, IReadOnlyDictionary<string, JsonElement?> Source);
+/// <summary>RecordId：這組取樣的來源記錄（{f:} 帶出的就是它的值）；揭露前判斷操作者讀不讀得到它（fix2 N2）。null＝來源不明，一律不揭露。</summary>
+public sealed record CheckGroup(string Id, IReadOnlyList<AggregateGroupKey> Keys, IReadOnlyDictionary<string, JsonElement?> Source, long? RecordId = null);
 
 /// <summary>
 /// Violation 非 null 是違規訊息（未解析數字的樣板已套用）；Failure 非 null 是整筆要失敗的硬錯誤（索引不完整、溢位）。
@@ -31,7 +32,7 @@ public sealed record GroupOutcome(string? Violation, ServiceResult? Failure, dec
 /// MCP 通道的「看不到」另含「不提供給 AI」（票 #85）。
 /// </summary>
 public class CheckEvaluator(IRecordRepository records, IModuleRepository modules, FieldTypeRegistry registry, IBusinessTime time,
-    RequestLocale locale, ICurrentUser user, ApprovalHiddenFields hiddenFields)
+    RequestLocale locale, ICurrentUser user, ApprovalHiddenFields hiddenFields, EventService.MatchDisclosure disclosure)
 {
     public const string NoLimit = "找不到上限";
     public const string Incomplete = "存檔檢查的索引不完整，請重新儲存這個檢查以重建索引";
@@ -52,6 +53,9 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         public ConditionNode? Where { get; } = where;
         public Dictionary<long, Field> Fields { get; } = fields;
         internal (bool Value, bool Limit)? HiddenSources { get; set; }
+        /// <summary>來源記錄讀不讀得到（fix2 N2）：記錄 Id → 結果；根表頭模組 Id → 模組層級讀取權（null＝讀不到）。</summary>
+        internal Dictionary<long, bool> Readable { get; } = [];
+        internal Dictionary<long, EffectivePermissions?> RootViews { get; } = [];
         internal bool MaskNumbers { get; init; }
         /// <summary>進入狀態時檢查的基準日（D-105 asOf）：條件與聚合的「今天」改用它；null 用業務日。</summary>
         public DateOnly? AsOf { get; set; }
@@ -94,7 +98,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     }
 
     /// <summary>這個狀態（寫入前或寫入後的值）符合 where 才有組。</summary>
-    public CheckGroup? GroupOf(Prepared p, IReadOnlyDictionary<string, JsonElement?> values)
+    public CheckGroup? GroupOf(Prepared p, IReadOnlyDictionary<string, JsonElement?> values, long? recordId = null)
     {
         if (!ConditionEvaluator.Evaluate(p.Where, values, registry, p.AsOf ?? time.Today)) return null;
         var keys = new List<AggregateGroupKey>();
@@ -111,7 +115,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
                 ? new object?[] { fid }
                 : [fid, iv.TextValue, iv.NumberValue?.ToString("R", CultureInfo.InvariantCulture), iv.DateValue?.ToString("O", CultureInfo.InvariantCulture), iv.RefKey]));
         }
-        return new CheckGroup(id.ToString(), keys, values);
+        return new CheckGroup(id.ToString(), keys, values, recordId);
     }
 
     public async Task<GroupOutcome> EvaluateAsync(Prepared p, CheckGroup group, CancellationToken ct)
@@ -136,7 +140,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
             return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value);
         if (Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
         var (valueHidden, limitHidden) = await HiddenSourcesAsync(p, message, ct);
-        message = await WithFieldValuesAsync(p, message, group.Source, ct);
+        message = await WithFieldValuesAsync(p, message, group, ct);
         return new GroupOutcome(message.Replace("{value}", valueHidden ? McpAuditSummary.Elided : Format(value))
             .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit, valueHidden, limitHidden);
     }
@@ -187,22 +191,69 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         return parent is null ? null : await hiddenFields.ForDetailUserAsync(parent, module, user.UserId, ct);
     }
 
-    /// <summary><c>{f:&lt;欄位 Id&gt;}</c> 換成來源列的值（D-107）；使用者看不到、或讀不到權限時換成「…」，欄位不存在換成空字串。</summary>
-    private async Task<string> WithFieldValuesAsync(Prepared p, string message, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)
+    /// <summary>
+    /// <c>{f:&lt;欄位 Id&gt;}</c> 換成來源列的值（D-107）；欄位不存在換成空字串。
+    /// 揭露前（fix2 N2）：操作者要讀得到來源記錄（<see cref="ReadableAsync"/>：模組可讀、讀取權、根表頭範圍），且看得到該欄位，否則換成「…」。
+    /// 參照欄位（fix2 C2）換成被參照記錄的標題，同 D-112：看得到那筆與它的標題欄位才帶出，否則「…」。
+    /// </summary>
+    private async Task<string> WithFieldValuesAsync(Prepared p, string message, CheckGroup group, CancellationToken ct)
     {
         if (!CheckMessageFields.Token().IsMatch(message)) return message;
-        var hidden = await HiddenFieldsAsync(p.Module, ct);
-        return CheckMessageFields.Token().Replace(message, m =>
+        var readable = await ReadableAsync(p, group.RecordId, ct);
+        var hidden = readable ? await HiddenFieldsAsync(p.Module, ct) : null;
+        var texts = new Dictionary<string, string>();
+        foreach (var token in CheckMessageFields.Token().Matches(message).Select(m => m.Groups[1].Value).Distinct())
         {
-            if (!long.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !p.Fields.ContainsKey(id)) return "";
-            if (hidden is null || hidden.Contains(id)) return McpAuditSummary.Elided;
-            return source.GetValueOrDefault($"f_{id}") switch
+            if (!long.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !p.Fields.TryGetValue(id, out var field)) { texts[token] = ""; continue; }
+            if (hidden is null || hidden.Contains(id)) { texts[token] = McpAuditSummary.Elided; continue; }
+            texts[token] = group.Source.GetValueOrDefault(field.Key) switch
             {
+                { ValueKind: JsonValueKind.Number or JsonValueKind.String } r when field.Type == FieldType.Reference
+                    => long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(r), NumberStyles.None, CultureInfo.InvariantCulture, out var refId)
+                        ? await ReferencedTitleAsync(refId, ct) : "",
                 { ValueKind: JsonValueKind.Number } n => n.TryGetDecimal(out var d) ? Format(d) : n.GetRawText(),
                 { ValueKind: JsonValueKind.String } t => t.GetString() ?? "",
                 _ => ""
             };
-        });
+        }
+        return CheckMessageFields.Token().Replace(message, m => texts.GetValueOrDefault(m.Groups[1].Value, ""));
+    }
+
+    /// <summary>被參照記錄的標題：操作者看得到它與它的標題欄位才回，否則「…」（同撞號訊息，D-112）。</summary>
+    private async Task<string> ReferencedTitleAsync(long recordId, CancellationToken ct)
+    {
+        if (await records.GetAsync(recordId, ct) is not { } referenced) return "";
+        var module = await modules.GetByIdAsync(referenced.ModuleId, includeChildren: true, ct);
+        return module is null ? McpAuditSummary.Elided : await disclosure.TitleAsync(module, referenced, ct) ?? McpAuditSummary.Elided;
+    }
+
+    /// <summary>
+    /// 操作者讀不讀得到這筆來源記錄（fix2 N2）：往上找到根表頭記錄，根表頭模組可讀、有讀取權、記錄在讀取範圍內才算。
+    /// 以目前請求的使用者判斷，事件以系統身分寫入的列也一樣；記錄不明、找不到上層或讀不到權限輸入一律當讀不到（fail closed）。
+    /// </summary>
+    public async Task<bool> ReadableAsync(Prepared p, long? recordId, CancellationToken ct)
+    {
+        if (recordId is not { } id) return false;
+        if (p.Readable.TryGetValue(id, out var known)) return known;
+        var module = p.Module;
+        var record = await records.GetAsync(id, ct);
+        while (record is not null && ModuleRelations.DetailFieldOf(module) is { } parentField)
+        {
+            var parentId = RecordValueProcessor.Parse(record.ValuesJson).GetValueOrDefault(parentField.Key) is { ValueKind: JsonValueKind.Number or JsonValueKind.String } v
+                && long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ? pid : (long?)null;
+            var parent = ModuleRelations.ParentKeyOf(module) is { } pk ? await modules.GetByKeyAsync(pk, includeChildren: true, ct) : null;
+            if (parent is null || parentId is null) { record = null; break; }
+            module = parent;
+            record = await records.GetAsync(parentId.Value, ct);
+        }
+        var ok = false;
+        if (record is { DeleteFlag: false })
+        {
+            if (!p.RootViews.TryGetValue(module.Id, out var view)) p.RootViews[module.Id] = view = await disclosure.ModuleViewAsync(module, ct);
+            ok = view is not null && view.InScope(record.OwnerUserId);
+        }
+        p.Readable[id] = ok;
+        return ok;
     }
 
     private async Task<decimal?> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)

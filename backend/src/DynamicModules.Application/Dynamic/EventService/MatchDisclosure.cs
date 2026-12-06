@@ -14,16 +14,23 @@ namespace DynamicModules.Application.Dynamic.EventService;
 public class MatchDisclosure(IPermissionRepository permissions, IProgramRepository programs, RollupSourceMasks sources, ICurrentUser user)
 {
     /// <summary>看得到這筆記錄時回它的有效權限（含隱藏欄位）；看不到回 null。</summary>
-    public async Task<EffectivePermissions?> ViewAsync(Module module, Record record, CancellationToken ct)
+    public async Task<EffectivePermissions?> ViewAsync(Module module, Record record, CancellationToken ct) =>
+        record.DeleteFlag || await ModuleViewAsync(module, ct) is not { } view || !view.InScope(record.OwnerUserId) ? null : view;
+
+    /// <summary>
+    /// 模組層級的讀取：模組可讀、不是明細、program 啟用、有讀取權時回有效權限（記錄範圍由呼叫端用 <see cref="EffectivePermissions.InScope"/> 判斷）；
+    /// 否則 null。給要對很多筆記錄判斷的路徑快取用（檢查試跑，fix2 N2）。
+    /// </summary>
+    public async Task<EffectivePermissions?> ModuleViewAsync(Module module, CancellationToken ct)
     {
-        if (!module.IsReadable() || ModuleRelations.IsDetail(module) || record.DeleteFlag) return null;
+        if (!module.IsReadable() || ModuleRelations.IsDetail(module)) return null;
         if (await programs.GetAsync(module.ProgramCode, ct) is not { Active: true }) return null;
         var inputs = await permissions.LoadInputsAsync(user.UserId, module, ct);
         if (inputs is null) return null;
         var (ok, mask) = await sources.LoadAsync(module, inputs, user.UserId, ct);
         if (!ok) return null;
         var effective = PermissionResolver.Resolve(module, inputs, null, mask, PermissionAction.Read);
-        return effective.Can(PermissionAction.Read) && effective.InScope(record.OwnerUserId) ? effective : null;
+        return effective.Can(PermissionAction.Read) ? effective : null;
     }
 
     /// <summary>記錄的標題：看得到這筆、且組成標題的欄位都看得到才回標題；否則 null。</summary>

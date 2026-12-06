@@ -267,4 +267,122 @@ public class EffectsDefinitionApiTests : IClassFixture<TestApp>
         violation.GetProperty("limit").GetDecimal().Should().Be(0, "常數下限不遮");
         violation.GetProperty("message").GetString().Should().Be("不足");
     }
+    /// <summary>
+    /// fix2 N2：試跑只掃操作者讀得到的記錄，訊息的 {f:} 只揭露讀得到的記錄。
+    /// 只有設計器讀取權（沒有業務模組讀取權）看不到任何違規；讀取範圍只有自己時，只看到自己那筆。非管理員，用獨立的設計者群組。
+    /// </summary>
+    [Theory]
+    [InlineData("designerOnly")]
+    [InlineData("readOwn")]
+    public async Task N2_Scan_OnlyReadableRecords_FieldTokenNotDisclosed(string access)
+    {
+        var m = await CreateModule(_admin);
+        var item = await AddField(_admin, m, "text");
+        var qty = await AddField(_admin, m, "decimal");
+        var note = await AddField(_admin, m, "text");
+        await Activate(_admin, m);
+        var title = await TitleKey(_admin, m);
+        async Task<long> Create(string code, string memo, decimal q)
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/modules/{m}/records",
+                new { values = new Dictionary<string, object> { [title] = code, [item.Key] = code, [qty.Key] = q, [note.Key] = memo } });
+            res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+            return (await JsonOf(res)).GetProperty("id").GetInt64();
+        }
+        await Create("A", "別人的機密", -2);
+        var own = await Create("B", "自己的備註", -3);
+        var key = "scn-" + Guid.NewGuid().ToString("N")[..8];
+        (await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key, name = Name(key), moduleKey = m, active = true,
+            definition = new
+            {
+                groupBy = new[] { item.Id }, function = "sum", fieldId = qty.Id,
+                assert = new { op = "gte", limit = new { @const = 0 } }, message = Name($"{{f:{note.Id}}} 不足")
+            }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var user = "scan" + Guid.NewGuid().ToString("N")[..8];
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + user[4..], NameI18n = new() };
+            db.Set<PermissionGroup>().Add(group);
+            db.Set<AppUser>().Add(new AppUser { UserId = user, DisplayName = "試跑設計者" });
+            db.SaveForTests();
+            db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = group.Id, UserId = user });
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = SystemProgramCodes.Designer, CanRead = true });
+            var module = db.Set<Module>().Single(x => x.Key == m);
+            if (access == "readOwn")
+            {
+                db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = module.ProgramCode, CanRead = true });
+                db.Set<ModuleDataScope>().Add(new ModuleDataScope { ModuleId = module.Id, GroupId = group.Id, Scope = DataScope.Own });
+                db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == own).OwnerUserId = user;
+            }
+            db.SaveForTests();
+        }
+
+        var res = await _app.AsUser(user).PostAsync($"{Base}/checks/{key}/scan", null);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var messages = (await JsonOf(res)).GetProperty("violations").EnumerateArray().Select(v => v.GetProperty("message").GetString()).ToList();
+        body.Should().NotContain("別人的機密");
+        if (access == "designerOnly") messages.Should().BeEmpty(body);
+        else messages.Should().Equal("自己的備註 不足");
+    }
+    /// <summary>
+    /// fix2 C2：訊息的 {f:參照欄位} 換成被參照記錄的標題（不是原始 Id）；操作者讀不到被參照的模組時換成「…」。非管理員用獨立群組。
+    /// </summary>
+    [Fact]
+    public async Task C2_ReferenceFieldToken_ShowsProtectedTitle()
+    {
+        var supplier = await CreateModule(_admin);
+        await Activate(_admin, supplier);
+        var supplierTitle = await TitleKey(_admin, supplier);
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{supplier}/records",
+            new { values = new Dictionary<string, object> { [supplierTitle] = "虛構供應商甲" } });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var supplierId = (await JsonOf(created)).GetProperty("id").GetInt64();
+
+        var m = await CreateModule(_admin);
+        var qty = await AddField(_admin, m, "decimal");
+        var src = await AddField(_admin, m, "reference", new { refTarget = new { kind = "module", key = supplier } });
+        await Activate(_admin, m);
+        var title = await TitleKey(_admin, m);
+        (await _admin.PostAsJsonAsync($"{Base}/modules/{m}/records",
+            new { values = new Dictionary<string, object> { [title] = "A", [src.Key] = supplierId, [qty.Key] = -1 } }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var key = "scr-" + Guid.NewGuid().ToString("N")[..8];
+        (await _admin.PostAsJsonAsync($"{Base}/checks", new
+        {
+            key, name = Name(key), moduleKey = m, active = true,
+            definition = new
+            {
+                groupBy = new[] { src.Id }, function = "sum", fieldId = qty.Id,
+                assert = new { op = "gte", limit = new { @const = 0 } }, message = Name($"{{f:{src.Id}}} 不足")
+            }
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var adminScan = await JsonOf(await _admin.PostAsync($"{Base}/checks/{key}/scan", null));
+        adminScan.GetProperty("violations")[0].GetProperty("message").GetString().Should().Be("虛構供應商甲 不足");
+
+        var user = "scnr" + Guid.NewGuid().ToString("N")[..8];
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + user[4..], NameI18n = new() };
+            db.Set<PermissionGroup>().Add(group);
+            db.Set<AppUser>().Add(new AppUser { UserId = user, DisplayName = "試跑設計者" });
+            db.SaveForTests();
+            db.Set<UserGroupMapping>().Add(new UserGroupMapping { GroupId = group.Id, UserId = user });
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = SystemProgramCodes.Designer, CanRead = true });
+            db.Set<GroupProgramPrivilege>().Add(new GroupProgramPrivilege { GroupId = group.Id, ProgramCode = db.Set<Module>().Single(x => x.Key == m).ProgramCode, CanRead = true });
+            db.SaveForTests();
+        }
+        var res = await _app.AsUser(user).PostAsync($"{Base}/checks/{key}/scan", null);
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        body.Should().NotContain("虛構供應商甲");
+        (await JsonOf(res)).GetProperty("violations")[0].GetProperty("message").GetString().Should().Be("… 不足");
+    }
 }
