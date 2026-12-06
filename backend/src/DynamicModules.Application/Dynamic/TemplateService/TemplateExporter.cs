@@ -254,8 +254,8 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
             var result = new JsonObject();
             if (scale.Via is { Count: > 0 } via)
             {
-                if (!Exported.Contains(via[0]) || _moduleOf[via[0]] != _moduleOf[owner.Id]) return null;
-                var hops = new JsonArray { Code(via[0]) };
+                if (!Exported.Contains(via[0]) || !scale.Parent && _moduleOf[via[0]] != _moduleOf[owner.Id]) return null;
+                var hops = new JsonArray { (scale.Parent ? "$parent." : "") + Code(via[0]) };
                 foreach (var id in via.Skip(1))
                 {
                     if (Symbol(id) is not { } hop) return null;

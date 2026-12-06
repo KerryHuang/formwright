@@ -731,7 +731,7 @@ public sealed class TemplateInstantiator(
         }
 
         /// <summary>
-        /// 位數來源（s2g1 C-02）：{ field }（本模組代號或 $parent.表頭代號），或 { via: [本模組參照代號, 限定欄位名?], field: 限定欄位名 }。
+        /// 位數來源（s2g1 C-02）：{ field }（本模組代號或 $parent.表頭代號），或 { via: [本模組參照代號或 $parent.表頭參照代號, 限定欄位名?], field: 限定欄位名 }。
         /// 解析不了給 0，由欄位建立時的驗證回錯。
         /// </summary>
         private JsonNode ScaleFrom(string m, JsonObject scale)
@@ -744,7 +744,12 @@ public sealed class TemplateInstantiator(
             if (scale["via"] is JsonArray via)
             {
                 var ids = new JsonArray();
-                for (var i = 0; i < via.Count; i++) ids.Add(At(i == 0 ? TemplateGraph.Qualify(m, Str(via[i])) : Str(via[i])));
+                // 第一層 $parent.<表頭參照>（格式 22）：從表頭的參照出發
+                var onParent = Str(via.FirstOrDefault())?.StartsWith(parentPrefix, StringComparison.Ordinal) == true;
+                result["parent"] = onParent;
+                for (var i = 0; i < via.Count; i++)
+                    ids.Add(At(i > 0 ? Str(via[i]) : onParent ? parent is null ? null : TemplateGraph.Qualify(parent, Str(via[0])![parentPrefix.Length..])
+                        : TemplateGraph.Qualify(m, Str(via[i]))));
                 result["via"] = ids;
                 result["fieldId"] = At(field);
             }

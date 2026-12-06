@@ -27,7 +27,8 @@ public static partial class FieldRules
         var holder = module;
         if (from.Parent)
         {
-            if (from.Via is not null || await ParentOfAsync(module, modules, ct) is not { } parent) return Bad();
+            // 經參照時第一層是表頭的參照欄位（s2g5 審查 R9：分配列依明細品項的庫存單位取位數）
+            if (await ParentOfAsync(module, modules, ct) is not { } parent) return Bad();
             holder = parent;
         }
         foreach (var refId in from.Via ?? [])

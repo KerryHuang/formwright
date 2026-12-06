@@ -124,7 +124,14 @@ public static partial class AppPackageValidator
             foreach (var hop in via.EnumerateArray())
             {
                 if (hop.ValueKind != JsonValueKind.String) return;
-                var (found, def, _) = index == 0 ? (true, fields.GetValueOrDefault(Qualify(module, hop.GetString()!)), null) : targetField(hop.GetString(), holder);
+                // 格式 22：第一層可以是 $parent.<表頭參照>（從表頭的參照出發，例：分配列依明細品項的庫存單位取位數）
+                var first = hop.GetString()!;
+                var onParent = index == 0 && first.StartsWith("$parent.", StringComparison.Ordinal);
+                if (onParent && (p.FormatVersion < SubLineFormatVersion || parent is null)) { Bad(); return; }
+                if (onParent) holder = parent!;
+                var (found, def, _) = index == 0
+                    ? (true, fields.GetValueOrDefault(onParent ? Qualify(parent!, first["$parent.".Length..]) : Qualify(module, first)), null)
+                    : targetField(hop.GetString(), holder);
                 if (!found) { Bad(); return; }
                 if (def is null) return;
                 if (TargetOf(def, holder) is not { } next) { Bad(); return; }

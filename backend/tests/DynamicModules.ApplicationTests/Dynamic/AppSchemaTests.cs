@@ -145,6 +145,21 @@ public class AppSchemaTests
         foreach (var c in package["conversions"]?.AsArray() ?? []) c!["lines"]?.AsObject().Remove("subLines");
     }
 
+    /// <summary>s2g5 審查 R9：位數來源經參照時第一層寫 $parent.<表頭參照> 是格式 22 的寫法，格式 21 伺服器拒絕（格式 22 的合法案例見內建庫存套件）。</summary>
+    [Fact]
+    public void S2g5R9_Format21_ScaleFromViaParent_Rejected()
+    {
+        var package = OlderBase(integration: true, 21);
+        var errorsBefore = AppPackageValidator.Validate(AppJson.Parse(package.ToJsonString()).V2!).Errors;
+        errorsBefore.Should().BeEmpty(string.Join("\n", errorsBefore));
+        var qty = package["modules"]!.AsArray().Single(m => (string?)m!["code"] == "receipt-line")!["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "qty")!;
+        qty["config"]!["scaleFrom"] = JsonNode.Parse("""{ "via": ["$parent.supplier"], "field": "partner/partner.code" }""");
+        var parsed = AppJson.Parse(package.ToJsonString());
+        var errors = parsed.Errors.Count > 0 ? parsed.Errors : AppPackageValidator.Validate(parsed.V2!).Errors;
+        errors.Should().Contain(e => e.Contains("receipt-line.qty.scaleFrom") && e.Contains("經參照最多兩層"), string.Join("\n", errors));
+    }
+
     /// <summary>s2g5 審查 R14：格式 21 的餘額排除條件寫 before（沒有 suggest）——schema 與伺服器都拒絕。</summary>
     [Fact]
     public void S2g5R14_Format21_ExcludeBefore_RejectedBySchemaAndServer()

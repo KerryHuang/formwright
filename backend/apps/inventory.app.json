@@ -1070,6 +1070,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }
@@ -1843,6 +1850,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }
@@ -2650,6 +2664,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }
@@ -3447,6 +3468,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }
@@ -4112,6 +4140,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }
@@ -4739,6 +4774,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }
@@ -5491,6 +5533,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }
@@ -6145,6 +6194,13 @@
               },
               "config": {
                 "scale": 3,
+                "scaleFrom": {
+                  "via": [
+                    "$parent.item",
+                    "item/item.stockUnit"
+                  ],
+                  "field": "item/unit.decimals"
+                },
                 "required": true,
                 "showInList": true
               }

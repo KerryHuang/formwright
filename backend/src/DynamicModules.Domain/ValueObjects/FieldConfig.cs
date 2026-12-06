@@ -96,13 +96,13 @@ public record FieldConfig
 public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null);
 
 /// <summary>
-/// 位數來源（欄位 Id 版）。FieldId 是整數欄位：本筆、表頭（Parent），或經參照讀取（Via：第一層是本模組參照欄位，第二層是它指向模組的參照欄位）。
-/// Reject 只用在公式：超過位數擋下而不是取位。
+/// 位數來源（欄位 Id 版）。FieldId 是整數欄位：本筆、表頭（Parent），或經參照讀取（Via：第一層是本模組參照欄位，Parent 時是表頭的參照欄位；
+/// 第二層是它指向模組的參照欄位）。Reject 只用在公式：超過位數擋下而不是取位。
 /// </summary>
 public record ScaleFromConfig(long FieldId, bool Parent, List<long>? Via, bool Reject)
 {
     /// <summary>本模組裡決定位數的欄位（不含表頭）：值變了要重驗。</summary>
-    public long? OwnFieldId => Via is { Count: > 0 } ? Via[0] : Parent ? null : FieldId;
+    public long? OwnFieldId => Parent ? null : Via is { Count: > 0 } ? Via[0] : FieldId;
 
     public IEnumerable<long> FieldIds() => (Via ?? []).Append(FieldId);
 }

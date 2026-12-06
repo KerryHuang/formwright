@@ -333,6 +333,41 @@ public sealed class InventoryLotTests : IDisposable
         (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(42m);
     }
 
+    /// <summary>
+    /// 審查 R9：分配數量依明細品項的庫存單位小數位驗證（位數來源從表頭的品項出發）。件（0 位）分成兩批各 0.5 → 存檔 400，錯誤掛在分配數量；
+    /// 雜項出庫的分配一樣；公斤（3 位）的品項 0.5 照存。
+    /// </summary>
+    [Fact]
+    public async Task R9_AllocationQty_FollowsStockUnitDecimals()
+    {
+        var w = await WorldAsync();
+        var res = await ReceiptAsync(w, 1, ("H1", 30, 0.5m), ("H2", 30, 0.5m));
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        var s = await w.Rig.F("receipt-lot");
+        body.Should().Contain($"details.{w.Rig.Key("receipt-lot")}[0].{s["數量（庫存單位）"]}");
+
+        await PostedReceiptAsync(w, 2, ("H1", 30, 2));
+        var lot = (await LotsAsync(w))["H1"];
+        var misc = await DocResponseAsync(w, "misc", new()
+        {
+            ["類型"] = await w.Rig.Opt("misc", "類型", "雜項出"), ["原因"] = await w.Rig.Opt("misc", "原因", "其他"), ["倉庫"] = w.Warehouse
+        }, 1, (lot, 0.5m));
+        misc.StatusCode.Should().Be(HttpStatusCode.BadRequest, await misc.Content.ReadAsStringAsync());
+
+        var kg = w with { Item = await w.Rig.ItemAsync("細砂", unit: "kg") };
+        (await SetItemAsync(w.Rig, kg.Item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PostedReceiptAsync(kg, 1, ("K1", 30, 0.5m), ("K2", 30, 0.5m));
+
+        // 匯出往返：表頭起點的位數來源照原樣寫回 $parent.item
+        var exported = await _admin.GetAsync($"{Base}/apps/inventory/export");
+        var text = await exported.Content.ReadAsStringAsync();
+        exported.StatusCode.Should().Be(HttpStatusCode.OK, text);
+        var qty = System.Text.Json.Nodes.JsonNode.Parse(text)!["modules"]!.AsArray().Single(m => (string?)m!["code"] == "receipt-lot")!["blocks"]!.AsArray()
+            .SelectMany(b => b!["fields"]!.AsArray()).Single(f => (string?)f!["code"] == "qty")!;
+        qty["config"]!["scaleFrom"]!.ToJsonString().Should().Be("""{"via":["$parent.item","item/item.stockUnit"],"field":"item/unit.decimals"}""");
+    }
+
     [Fact]
     public async Task Transfer_KeepsLotOnBothSides_CancelReversesBoth()
     {
