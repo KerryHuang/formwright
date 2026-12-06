@@ -27,6 +27,23 @@ public record CheckDefinition(
     public string? Severity { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore] public bool Warns => Severity == SeverityWarn;
+
+    /// <summary>
+    /// 進入狀態時才驗（s2g5 D-105）：檢查模組是明細或子表時，不在列寫入時評估，改在最上層表頭的狀態欄位進入 States 之一時，
+    /// 把該表頭底下屬於本模組的列全部當成寫入項目評估一次。null 是一般的寫入時評估。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CheckOnEnter? OnEnter { get; init; }
+}
+
+/// <summary>
+/// StatusFieldId：最上層表頭的流程狀態欄位；States：該欄位的選項 Id。
+/// AsOfFieldId（可省略）：表頭的日期欄位，評估時條件與聚合的「今天」（beforeToday）改用它的值，空值時沿用業務日。
+/// </summary>
+public record CheckOnEnter(long StatusFieldId, List<long> States)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? AsOfFieldId { get; init; }
 }
 
 /// <summary>Op：gte、gt、lte、lt、eq。</summary>

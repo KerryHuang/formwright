@@ -23,6 +23,12 @@ public static partial class AppPackageValidator
             else if (parents.ContainsKey(grand) || grand == child)
                 errors.Add($"{child}: {SubLineDepthText}");
         }
+        // 進入狀態時檢查（D-105）：形狀在這裡，狀態欄位屬於哪個表頭、選項存不存在交安裝時的 CheckValidator
+        var checks = p.Checks.Select((c, i) => (c, $"checks[{i}]"))
+            .Concat(p.Integrations.Where(g => g is not null).SelectMany(g => g.Checks.Select((c, i) => (c, $"integrations[{g.Code}].checks[{i}]"))));
+        foreach (var (c, at) in checks)
+            if (c?.OnEnter is { } on && (string.IsNullOrEmpty(on.Status) || on.States is not { Count: > 0 } || on.States.Any(string.IsNullOrEmpty)))
+                errors.Add($"{at}.onEnter: 要有 status 與至少一個 states");
     }
 
     /// <summary>套件驗證是靜態檢查，訊息用繁中固定句（同其他格式檢查）；執行期同一條規則的訊息鍵是 SubLineDepthExceeded。</summary>

@@ -19,6 +19,10 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
     /// <summary>組鍵只接受索引上可靠相等比較的型別；小數、金額、公式、彙總不行（索引是 double）。</summary>
     public static readonly FieldType[] GroupTypes = [FieldType.Reference, FieldType.Enum, FieldType.Text, FieldType.Integer, FieldType.Date, FieldType.AutoNumber];
     public static readonly FieldType[] NumericTypes = [FieldType.Integer, FieldType.Decimal, FieldType.Currency];
+    /// <summary>可加總、可當上限：數字欄位，以及結果是數字的公式與彙總（s2g5 D-106，索引有精確的 ScaledValue）。</summary>
+    public static bool IsNumber(Field f) =>
+        NumericTypes.Contains(f.Type) || f.Type is FieldType.Formula or FieldType.Rollup && f.Config.ResultType != "date";
+
     private static readonly string[] Ops = ["gte", "gt", "lte", "lt", "eq"];
 
     /// <param name="stored">修改時資料庫裡的檢查（名稱與訊息沒改就不檢查新增的必填語系，§3.5）；新增為 null。</param>
@@ -50,8 +54,8 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
 
         if (def.Function == "sum")
         {
-            if (def.FieldId is not { } fid || !fields.TryGetValue(fid, out var sum) || !NumericTypes.Contains(sum.Type))
-                Err("definition.fieldId", "加總欄位必須是本模組的整數、小數或金額欄位");
+            if (def.FieldId is not { } fid || !fields.TryGetValue(fid, out var sum) || !IsNumber(sum))
+                Err("definition.fieldId", "加總欄位必須是本模組的整數、小數、金額欄位，或結果是數字的公式、彙總欄位");
         }
         else if (def.Function != "count") Err("definition.function", "函數必須是 sum 或 count");
 
@@ -66,11 +70,40 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
             }
         }
 
+        if (def.Message is not null && CheckMessageFields.Tokens(def.Message).Any(t => !long.TryParse(t, out var id) || !fields.ContainsKey(id)))
+            Err("definition.message", "訊息的欄位佔位 {f:…} 必須是本模組的欄位");
+        if (def.OnEnter is { } onEnter && await OnEnterErrorAsync(module, onEnter, ct) is { } onEnterError) Err("definition.onEnter", onEnterError);
+
         if (!Ops.Contains(def.Assert.Op)) Err("definition.assert.op", "運算子必須是 gte、gt、lte、lt 或 eq");
         await CheckLimitAsync(def.Assert.Limit, fields, errors, ct);
 
         if (requiredText.CheckRef(def.Message, stored?.Message, MessageRef.Of(MessageText.SubjectMessage)) is { } messageError) Err("definition.message", messageError);
         return errors.Count > 0 ? ServiceResult.Invalid(errors) : null;
+    }
+
+    /// <summary>最上層表頭（明細的表頭、子表的表頭的表頭）；不是明細、或關係斷掉回 null。</summary>
+    public static async Task<Module?> RootHeaderAsync(IModuleRepository modules, Module module, CancellationToken ct)
+    {
+        var current = module;
+        for (var depth = 0; depth < 2 && ModuleRelations.ParentKeyOf(current) is { } parentKey; depth++)
+        {
+            if (await modules.GetByKeyAsync(parentKey, includeChildren: true, ct) is not { } parent) return null;
+            current = parent;
+        }
+        return current == module || ModuleRelations.IsDetail(current) ? null : current;
+    }
+
+    private async Task<string?> OnEnterErrorAsync(Module module, CheckOnEnter onEnter, CancellationToken ct)
+    {
+        if (await RootHeaderAsync(modules, module, ct) is not { Workflow: { } wf } root || wf.StatusFieldId != onEnter.StatusFieldId)
+            return "進入狀態時檢查只能用在明細或子表，狀態欄位必須是最上層表頭的流程狀態欄位";
+        if (onEnter.States is not { Count: > 0 } states || states.Distinct().Count() != states.Count
+            || states.Any(s => wf.States.All(x => x.OptionId != s)))
+            return "進入狀態時檢查要列出表頭流程裡不重複的狀態";
+        if (onEnter.AsOfFieldId is { } asOf && root.Blocks.SelectMany(b => b.Fields)
+                .FirstOrDefault(f => f.Id == asOf && f.Status == FieldStatus.Active) is not { Type: FieldType.Date })
+            return "基準日期必須是最上層表頭的日期欄位";
+        return null;
     }
 
     private async Task CheckLimitAsync(CheckLimit limit, Dictionary<long, Field> fields, Dictionary<string, MessageRef[]> errors, CancellationToken ct)
@@ -92,9 +125,9 @@ public class CheckValidator(IModuleRepository modules, FieldTypeRegistry registr
             }
             var target = await modules.GetByKeyAsync(rt.Key, includeChildren: true, ct);
             var tf = target?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == limit.Field && f.Status == FieldStatus.Active);
-            if (tf is null || !NumericTypes.Contains(tf.Type)) Err("上限欄位必須是參照目標模組的整數、小數或金額欄位");
+            if (tf is null || !IsNumber(tf)) Err("上限欄位必須是參照目標模組的整數、小數或金額欄位");
         }
-        else if (limit.Field is { } own && (!fields.TryGetValue(own, out var f) || !NumericTypes.Contains(f.Type)))
+        else if (limit.Field is { } own && (!fields.TryGetValue(own, out var f) || !IsNumber(f)))
             Err("上限欄位必須是本模組的整數、小數或金額欄位");
     }
 

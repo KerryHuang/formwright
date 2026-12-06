@@ -5,6 +5,7 @@ using DynamicModules.Application.Dynamic.OpsService.RulePause;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
 
@@ -40,73 +41,108 @@ public class CheckStage(
         var warnings = new List<WriteWarning>();   // 警告等級（s2g4 C-07）：確認後放行
         var flushed = false;
         var groupCount = 0;
+        List<string>? templatePartnerChecks = null;
+        async Task<IReadOnlyList<ModuleCheck>> ActiveAsync(long moduleId, bool onEnter)
+        {
+            var active = (await checks.ListActiveByModuleAsync(moduleId, ct)).Where(c => c.Definition.OnEnter is not null == onEnter).ToList();
+            if (active.Count == 0) return active;
+            // 夥伴是範本的整合登記的檢查不執行，即使調和還沒把它停用（範本套件設計 §7.5）
+            templatePartnerChecks ??= [.. (await templatePartners.ItemsAsync(ct)).Checks];   // 有候選檢查時才讀
+            return templatePartnerChecks.Count == 0 ? active : active.Where(c => !templatePartnerChecks.Contains(c.Key)).ToList();
+        }
+        async Task FlushAsync()
+        {
+            if (flushed) return;
+            await uow.CommitAsync(ct);   // 先把本次請求的變更刷進資料庫，聚合才看得到
+            flushed = true;
+        }
+
         foreach (var byModule in merged.GroupBy(e => e.ModuleId))
         {
-            var active = await checks.ListActiveByModuleAsync(byModule.Key, ct);
+            var active = await ActiveAsync(byModule.Key, onEnter: false);
             if (active.Count == 0) continue;
-            // 夥伴是範本的整合登記的檢查不執行，即使調和還沒把它停用（範本套件設計 §7.5）
-            var templatePartnerChecks = (await templatePartners.ItemsAsync(ct)).Checks;   // 有候選檢查時才讀
-            if (templatePartnerChecks.Count > 0)
-            {
-                active = active.Where(c => !templatePartnerChecks.Contains(c.Key)).ToList();
-                if (active.Count == 0) continue;
-            }
-            if (!flushed)
-            {
-                await uow.CommitAsync(ct);   // 先把本次請求的變更刷進資料庫，聚合才看得到
-                flushed = true;
-            }
+            await FlushAsync();
             var module = (await modules.GetByIdAsync(byModule.Key, includeChildren: true, ct))!;
             foreach (var check in active)
+                if (await EvaluateCheckAsync(module, check, [.. byModule], null) is { } failure) return failure;
+        }
+
+        // 進入狀態時才驗的檢查（D-105）：表頭進入指定狀態時，把它底下屬於檢查模組的列全部當成寫入後的狀態評估
+        foreach (var (header, entry) in await StatusChangedHeadersAsync(merged, ct))
+        {
+            var statusKey = header.Workflow!.StatusFieldKey;
+            var now = OptionOf(RecordValueProcessor.Parse(entry.AfterValues), statusKey);
+            var was = entry.BeforeValues is null ? null : OptionOf(RecordValueProcessor.Parse(entry.BeforeValues), statusKey);
+            foreach (var (child, rowsAsync) in await DescendantsAsync(header, entry.RecordId, ct))
             {
-                try
+                var entering = (await ActiveAsync(child.Id, onEnter: true)).Where(c => c.Definition.OnEnter is { } on
+                    && on.StatusFieldId == header.Workflow.StatusFieldId && now is { } n && on.States.Contains(n) && (was is not { } w || !on.States.Contains(w))).ToList();
+                if (entering.Count == 0) continue;
+                await FlushAsync();
+                var entries = (await rowsAsync()).Select(r => new JournalEntry(0, r.Id, child.Id, JournalKind.Modified, null, false, r.ValuesJson, false, true, r.OwnerUserId)).ToList();
+                if (entries.Count == 0) continue;
+                var headerValues = RecordValueProcessor.Parse(entry.AfterValues);
+                foreach (var check in entering)
                 {
-                    var (prepared, failure) = await evaluator.PrepareAsync(module, check, ct);
-                    if (failure is not null)
-                    {
-                        // 條件已不可用（引用的欄位被刪等）：已知錯誤碼，請求失敗時開客戶設定事件（維運設計 §17.2.2）；設計器試算不經這裡
-                        if (failure.IsConflict)
-                            notes.Add(RuleFailureTag.Check, check.Id, RuleErrorCodes.CheckConditionInvalid, module.Key, check.Key, RuleIncidents.EditorOf(check));
-                        return failure.IsConflict ? ServiceResult.Conflict(failure.Message, RuleErrorCodes.CheckConditionInvalid) : failure;
-                    }
-
-                    if (TooLarge(prepared!, byModule) is { } big) return ServiceResult.Invalid(
-                        new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [big] });
-
-                    // 寫入後的狀態先收：上限若讀自本筆記錄（field／via），以「現在」的值為準，同組的寫入前狀態不再求值
-                    // （否則把上限改小時，會拿舊上限比較而放行）。同組多筆記錄的上限不同時各自求值。
-                    var groups = new Dictionary<string, CheckGroup>();
-                    var afterIds = new HashSet<string>();
-                    foreach (var entry in byModule)
-                        if (!entry.AfterDeleted && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.AfterValues)) is { } after)
-                        {
-                            afterIds.Add(after.Id);
-                            groups.TryAdd(after.Id + "\u0000" + LimitKey(prepared!.Check.Definition.Assert.Limit, after), after);
-                        }
-                    foreach (var entry in byModule)
-                        if (entry.BeforeValues is not null && !entry.BeforeDeleted && entry.Kind == JournalKind.Modified
-                            && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.BeforeValues)) is { } before
-                            && !afterIds.Contains(before.Id))
-                            groups.TryAdd(before.Id + "\u0000" + LimitKey(prepared!.Check.Definition.Assert.Limit, before), before);
-                    var maxGroups = await policies.IntAsync(PolicyCatalog.CheckMaxGroupsPerWrite, null, ct);   // 同一個請求有快取
-                    if ((groupCount += groups.Count) > maxGroups)
-                        return ServiceResult.Conflict(CheckMessages.TooManyGroups(maxGroups));
-
-                    foreach (var group in groups.Values)
-                    {
-                        var outcome = await evaluator.EvaluateAsync(prepared!, group, ct);
-                        if (outcome.Failure is not null) return outcome.Failure;
-                        if (outcome.Violation is null) continue;
-                        if (check.Definition.Warns)
-                        {
-                            if (!warnings.Any(w => w.Key == check.Key && w.Message == outcome.Violation)) warnings.Add(new WriteWarning(check.Key, outcome.Violation));
-                        }
-                        else if (!violations.Contains(outcome.Violation)) violations.Add(outcome.Violation);
-                    }
+                    DateOnly? asOf = check.Definition.OnEnter!.AsOfFieldId is { } d && headerValues.GetValueOrDefault($"f_{d}") is { ValueKind: System.Text.Json.JsonValueKind.String } text
+                        && DateOnly.TryParse(text.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var day) ? day : null;
+                    if (await EvaluateCheckAsync(child, check, entries, asOf) is { } failure) return failure;
                 }
-                catch (Exception e) when (RuleFailureTag.Mark(e, RuleFailureTag.Check, check.Id)) { throw; }
             }
         }
+
+        async Task<ServiceResult?> EvaluateCheckAsync(Module module, ModuleCheck check, IReadOnlyList<JournalEntry> byModule, DateOnly? asOf)
+        {
+            try
+            {
+                var (prepared, failure) = await evaluator.PrepareAsync(module, check, ct);
+                if (prepared is not null) prepared.AsOf = asOf;
+                if (failure is not null)
+                {
+                    // 條件已不可用（引用的欄位被刪等）：已知錯誤碼，請求失敗時開客戶設定事件（維運設計 §17.2.2）；設計器試算不經這裡
+                    if (failure.IsConflict)
+                        notes.Add(RuleFailureTag.Check, check.Id, RuleErrorCodes.CheckConditionInvalid, module.Key, check.Key, RuleIncidents.EditorOf(check));
+                    return failure.IsConflict ? ServiceResult.Conflict(failure.Message, RuleErrorCodes.CheckConditionInvalid) : failure;
+                }
+
+                if (TooLarge(prepared!, byModule) is { } big) return ServiceResult.Invalid(
+                    new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [big] });
+
+                // 寫入後的狀態先收：上限若讀自本筆記錄（field／via），以「現在」的值為準，同組的寫入前狀態不再求值
+                // （否則把上限改小時，會拿舊上限比較而放行）。同組多筆記錄的上限不同時各自求值。
+                var groups = new Dictionary<string, CheckGroup>();
+                var afterIds = new HashSet<string>();
+                foreach (var entry in byModule)
+                    if (!entry.AfterDeleted && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.AfterValues)) is { } after)
+                    {
+                        afterIds.Add(after.Id);
+                        groups.TryAdd(after.Id + "\u0000" + LimitKey(prepared!.Check.Definition.Assert.Limit, after), after);
+                    }
+                foreach (var entry in byModule)
+                    if (entry.BeforeValues is not null && !entry.BeforeDeleted && entry.Kind == JournalKind.Modified
+                        && evaluator.GroupOf(prepared!, RecordValueProcessor.Parse(entry.BeforeValues)) is { } before
+                        && !afterIds.Contains(before.Id))
+                        groups.TryAdd(before.Id + "\u0000" + LimitKey(prepared!.Check.Definition.Assert.Limit, before), before);
+                var maxGroups = await policies.IntAsync(PolicyCatalog.CheckMaxGroupsPerWrite, null, ct);   // 同一個請求有快取
+                if ((groupCount += groups.Count) > maxGroups)
+                    return ServiceResult.Conflict(CheckMessages.TooManyGroups(maxGroups));
+
+                foreach (var group in groups.Values)
+                {
+                    var outcome = await evaluator.EvaluateAsync(prepared!, group, ct);
+                    if (outcome.Failure is not null) return outcome.Failure;
+                    if (outcome.Violation is null) continue;
+                    if (check.Definition.Warns)
+                    {
+                        if (!warnings.Any(w => w.Key == check.Key && w.Message == outcome.Violation)) warnings.Add(new WriteWarning(check.Key, outcome.Violation));
+                    }
+                    else if (!violations.Contains(outcome.Violation)) violations.Add(outcome.Violation);
+                }
+            }
+            catch (Exception e) when (RuleFailureTag.Mark(e, RuleFailureTag.Check, check.Id)) { throw; }
+            return null;
+        }
+
         if (violations.Count > 0)
             return ServiceResult.Invalid(new Dictionary<string, string[]> { [RecordValueProcessor.RecordErrorKey] = [.. violations] });
         return WriteWarnings.Unacknowledged(warnings, acknowledgement,
@@ -142,6 +178,45 @@ public class CheckStage(
         }
         return extra.Count == 0 ? merged : [.. merged, .. extra];
     }
+
+    /// <summary>本次寫入裡流程狀態有變（含新增）的最上層表頭記錄。</summary>
+    private async Task<List<(Module Header, JournalEntry Entry)>> StatusChangedHeadersAsync(IReadOnlyList<JournalEntry> merged, CancellationToken ct)
+    {
+        var result = new List<(Module, JournalEntry)>();
+        foreach (var byModule in merged.Where(e => !e.AfterDeleted && e.RecordId > 0).GroupBy(e => e.ModuleId))
+        {
+            if (await modules.GetByIdAsync(byModule.Key, includeChildren: true, ct) is not { Workflow: { } wf } module || ModuleRelations.IsDetail(module)) continue;
+            foreach (var entry in byModule)
+                if (OptionOf(RecordValueProcessor.Parse(entry.AfterValues), wf.StatusFieldKey)
+                    != (entry.BeforeValues is null ? null : OptionOf(RecordValueProcessor.Parse(entry.BeforeValues), wf.StatusFieldKey)))
+                    result.Add((module, entry));
+        }
+        return result;
+    }
+
+    /// <summary>表頭底下的明細模組與子表模組，各附一個讀出該表頭底下全部列的函式（子表經明細列找）。</summary>
+    private async Task<List<(Module Module, Func<Task<List<Record>>> Rows)>> DescendantsAsync(Module header, long headerId, CancellationToken ct)
+    {
+        var result = new List<(Module, Func<Task<List<Record>>>)>();
+        foreach (var (child, detailField) in await modules.ListDetailModulesAsync(header.Key, ct))
+        {
+            async Task<List<Record>> Lines() => [.. await records.ListByRefAsync(detailField.Id, headerId.ToString(), ct)];
+            result.Add((child, Lines));
+            foreach (var (grand, subField) in await modules.ListDetailModulesAsync(child.Key, ct))
+                result.Add((grand, async () =>
+                {
+                    var rows = new List<Record>();
+                    foreach (var line in await Lines()) rows.AddRange(await records.ListByRefAsync(subField.Id, line.Id.ToString(), ct));
+                    return rows;
+                }));
+        }
+        return result;
+    }
+
+    /// <summary>狀態欄位的選項 Id（值是 opt_&lt;Id&gt;）；沒有值回 null。</summary>
+    private static long? OptionOf(IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values, string statusKey) =>
+        values.GetValueOrDefault(statusKey) is { ValueKind: System.Text.Json.JsonValueKind.String } v && v.GetString() is { } text
+        && text.StartsWith("opt_", StringComparison.Ordinal) && long.TryParse(text.AsSpan(4), out var id) ? id : null;
 
     private static string LimitKey(CheckLimit limit, CheckGroup group)
     {

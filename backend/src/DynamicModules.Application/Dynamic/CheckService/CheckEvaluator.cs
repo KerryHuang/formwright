@@ -53,6 +53,8 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         public Dictionary<long, Field> Fields { get; } = fields;
         internal (bool Value, bool Limit)? HiddenSources { get; set; }
         internal bool MaskNumbers { get; init; }
+        /// <summary>進入狀態時檢查的基準日（D-105 asOf）：條件與聚合的「今天」改用它；null 用業務日。</summary>
+        public DateOnly? AsOf { get; set; }
     }
 
     /// <summary>
@@ -86,7 +88,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
     /// <summary>這個狀態（寫入前或寫入後的值）符合 where 才有組。</summary>
     public CheckGroup? GroupOf(Prepared p, IReadOnlyDictionary<string, JsonElement?> values)
     {
-        if (!ConditionEvaluator.Evaluate(p.Where, values, registry, time.Today)) return null;
+        if (!ConditionEvaluator.Evaluate(p.Where, values, registry, p.AsOf ?? time.Today)) return null;
         var keys = new List<AggregateGroupKey>();
         var id = new System.Text.StringBuilder();
         foreach (var fid in p.Check.Definition.GroupBy ?? [])
@@ -111,7 +113,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         AggregateResult agg;
         try
         {
-            agg = await records.AggregateAsync(new AggregateQuery(p.Module.Id, group.Keys, p.Where, sumField, time.Today, p.CancelledParents), ct);
+            agg = await records.AggregateAsync(new AggregateQuery(p.Module.Id, group.Keys, p.Where, sumField, p.AsOf ?? time.Today, p.CancelledParents), ct);
         }
         catch (AggregateOverflowException)
         {
@@ -126,6 +128,7 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
             return new GroupOutcome($"{NoLimit}（{message}）", null, value, null, p.MaskNumbers && (await HiddenSourcesAsync(p, message, ct)).Value);
         if (Holds(def.Assert.Op, value, limit.Value)) return new GroupOutcome(null, null, value, limit);
         var (valueHidden, limitHidden) = await HiddenSourcesAsync(p, message, ct);
+        message = await WithFieldValuesAsync(p, message, group.Source, ct);
         return new GroupOutcome(message.Replace("{value}", valueHidden ? McpAuditSummary.Elided : Format(value))
             .Replace("{limit}", limitHidden ? McpAuditSummary.Elided : Format(limit.Value)), null, value, limit, valueHidden, limitHidden);
     }
@@ -166,6 +169,24 @@ public class CheckEvaluator(IRecordRepository records, IModuleRepository modules
         if (ModuleRelations.ParentKeyOf(module) is not { } parentKey) return await hiddenFields.ForUserAsync(module, user.UserId, ct);
         var parent = await modules.GetByKeyAsync(parentKey, includeChildren: false, ct);
         return parent is null ? null : await hiddenFields.ForDetailUserAsync(parent, module, user.UserId, ct);
+    }
+
+    /// <summary><c>{f:&lt;欄位 Id&gt;}</c> 換成來源列的值（D-107）；使用者看不到、或讀不到權限時換成「…」，欄位不存在換成空字串。</summary>
+    private async Task<string> WithFieldValuesAsync(Prepared p, string message, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)
+    {
+        if (!CheckMessageFields.Token().IsMatch(message)) return message;
+        var hidden = await HiddenFieldsAsync(p.Module, ct);
+        return CheckMessageFields.Token().Replace(message, m =>
+        {
+            if (!long.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || !p.Fields.ContainsKey(id)) return "";
+            if (hidden is null || hidden.Contains(id)) return McpAuditSummary.Elided;
+            return source.GetValueOrDefault($"f_{id}") switch
+            {
+                { ValueKind: JsonValueKind.Number } n => n.TryGetDecimal(out var d) ? Format(d) : n.GetRawText(),
+                { ValueKind: JsonValueKind.String } t => t.GetString() ?? "",
+                _ => ""
+            };
+        });
     }
 
     private async Task<decimal?> LimitAsync(CheckLimit limit, IReadOnlyDictionary<string, JsonElement?> source, CancellationToken ct)

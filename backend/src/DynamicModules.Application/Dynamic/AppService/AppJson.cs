@@ -292,6 +292,9 @@ public static class AppJson
                     errors.Add(Need(fxAt, "set[].from.via（side line）"));
                 if (Objects(fx["eachWhere"]).Any(w => w.ContainsKey("is"))) errors.Add(Need(fxAt, "eachWhere[].is"));
             }
+        var checks = Objects(obj["checks"]).Select(c => (At: $"checks[{Code(c, "code")}]", Check: c))
+            .Concat(integrations.SelectMany(g => Objects(g["checks"]).Select(c => (At: $"integrations[{Code(g, "code")}].checks[{Code(c, "code")}]", Check: c))));
+        foreach (var (at, c) in checks.Where(x => x.Check.ContainsKey("onEnter"))) errors.Add(Need(at, "onEnter"));
         return errors;
     }
 

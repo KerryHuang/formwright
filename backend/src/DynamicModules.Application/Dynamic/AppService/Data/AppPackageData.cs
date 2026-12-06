@@ -401,6 +401,15 @@ public record AppCheck(
 
     /// <summary>格式 21（s2g4 C-07）：warn 或 block；省略是 block，block 匯出成省略。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Severity { get; init; }
+
+    /// <summary>格式 22（s2g5 D-105）：最上層表頭進入指定狀態時才驗。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppCheckOnEnter? OnEnter { get; init; }
+}
+
+/// <summary>Status、AsOf 是最上層表頭的限定欄位名；States 是狀態欄位的選項代號。</summary>
+public record AppCheckOnEnter(string Status, List<string> States)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AsOf { get; init; }
 }
 
 public record AppCheckAssert(string Op, AppCheckLimit Limit);

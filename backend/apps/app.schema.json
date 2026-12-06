@@ -80,12 +80,15 @@
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     },
     {
-      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest、create 效果的 match、as 與 set[].from.as，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest、create 效果的 match、as 與 set[].from.as、檢查的 onEnter，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
       "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "ledgers": { "items": { "properties": { "balance": { "not": { "required": ["suggest"] } } } } },
         "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
-        "integrations": { "items": { "properties": { "events": { "items": { "$ref": "#/$defs/eventBefore22" } } } } } } }
+        "checks": { "items": { "not": { "required": ["onEnter"] } } },
+        "integrations": { "items": { "properties": {
+          "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
+          "checks": { "items": { "not": { "required": ["onEnter"] } } } } } } } }
     }
   ],
   "properties": {
@@ -122,7 +125,10 @@
     "conversions": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/conversion" } },
     "events": { "type": "array", "maxItems": 100, "items": { "allOf": [ { "$ref": "#/$defs/event" }, { "not": { "required": ["catchUp"] } }, { "not": { "required": ["activeIsPolicy"] } } ] }, "description": "activeIsPolicy 只收在整合事件（格式 21）。格式 17 起：create 效果可帶 eachWhere（逐列條件：via 是 each 模組的參照欄位、field 是下拉欄位、in 是選項代號、onEmpty 為 skip 或 fail），set[].from 的 field 可寫 $row（side 為 line，目的是指向 each 模組的 lineTrace）、可帶 via，reverse 效果可帶 ofRecord。catchUp 只收在整合事件。16 以下帶了整份拒絕。" },
     "checks": { "type": "array", "maxItems": 100, "items": { "type": "object", "properties": {
-      "severity": { "enum": ["warn", "block"], "description": "格式 21 起（s2g4 C-07）：warn 時違反要使用者確認後才寫入（缺確認一律擋）；省略＝block" } } } },
+      "severity": { "enum": ["warn", "block"], "description": "格式 21 起（s2g4 C-07）：warn 時違反要使用者確認後才寫入（缺確認一律擋）；省略＝block" },
+      "onEnter": { "type": "object", "required": ["status", "states"], "additionalProperties": false,
+        "description": "格式 22 起（s2g5 D-105）：檢查模組是明細或子表時，改在最上層表頭的狀態欄位 status（<表頭>.<欄位>）進入 states 之一時，對該表頭底下的列全部評估；asOf 是表頭的日期欄位，評估時 beforeToday 以它為今天。訊息可用 {f:<欄位代號>} 帶出違規列的欄位值",
+        "properties": { "status": { "type": "string" }, "states": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "asOf": { "type": "string" } } } } } },
     "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起，只收在主檔積木包：主檔第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
       "items": { "type": "object", "additionalProperties": false, "required": ["module", "values"], "properties": { "module": { "type": "string" }, "values": { "type": "object" } } } },
     "ledgers": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": {

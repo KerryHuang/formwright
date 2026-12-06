@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -7,6 +8,7 @@ using DynamicModules.Application.Dynamic.CheckService;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.LedgerService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService;
 
@@ -136,8 +138,18 @@ public static partial class AppEffectsCodec
         var package = new AppCheck(c.Key, c.NameI18n, c.Active, moduleCode, d.GroupBy.Select(Field).ToList(), d.Function,
             d.FieldId is { } f ? Field(f) : null, d.Where is { } w ? ExportCondition(w, n, errors) : null,
             new AppCheckAssert(d.Assert.Op, new AppCheckLimit(limit.Const, limit.Field is { } lf ? Field(lf) : null, limit.Via is { } lv ? Field(lv) : null)),
-            d.Message) { Severity = d.Warns ? CheckDefinition.SeverityWarn : null };
+            ExportMessage(d.Message)) { Severity = d.Warns ? CheckDefinition.SeverityWarn : null, OnEnter = d.OnEnter is { } oe ? OnEnterOut(oe) : null };
         return (errors.Count == 0 ? package : null, errors);
+
+        AppCheckOnEnter OnEnterOut(CheckOnEnter oe) => new(Field(oe.StatusFieldId),
+            oe.States.Select(s => n.Option(oe.StatusFieldId, s) ?? Fail(MessageText.ExportReasonStateNotExported)).ToList())
+        { AsOf = oe.AsOfFieldId is { } asOf ? Field(asOf) : null };
+        string Fail(string key) { errors.Add(MessageRef.Of(key)); return ""; }
+        // 訊息的欄位佔位（D-107）：欄位 Id → 檢查模組的欄位代號
+        I18nText ExportMessage(I18nText message) => CheckService.CheckMessageFields.Map(message, token =>
+            long.TryParse(token, out var id) && n.Field(id) is { } name && name.StartsWith(moduleCode + ".", StringComparison.Ordinal)
+                ? name[(moduleCode.Length + 1)..] : null) ?? Failed(message);
+        I18nText Failed(I18nText message) { errors.Add(MessageRef.Of(MessageText.ExportReasonFieldUnavailable)); return message; }
     }
 
     /// <param name="balanceCode">模組 Id → 套件模組代號（佔用的 of）；null 或回 null 時有佔用的分錄不匯出。</param>
@@ -330,10 +342,30 @@ public static partial class AppEffectsCodec
         var definition = new CheckDefinition(c.GroupBy.Select(Field).ToList(), c.Function, c.Field is null ? null : Field(c.Field),
             c.Where is { } w ? ImportCondition(w, l, errors) : null,
             new CheckAssert(c.Assert.Op, new CheckLimit(limit.Const, limit.Field is null ? null : Field(limit.Field), limit.Via is null ? null : Field(limit.Via))),
-            c.Message) { Severity = c.Severity == CheckDefinition.SeverityBlock ? null : c.Severity };
+            ImportMessage(c.Message)) { Severity = c.Severity == CheckDefinition.SeverityBlock ? null : c.Severity, OnEnter = c.OnEnter is { } oe ? OnEnterIn(oe) : null };
         return errors.Count == 0 && moduleKey is not null
             ? (new CheckInput(c.Code, c.Name, moduleKey, c.Active, definition), [])
             : (null, errors.Distinct().ToList());
+
+        I18nText ImportMessage(I18nText message)
+        {
+            if (message is null) return message!;
+            var mapped = CheckService.CheckMessageFields.Map(message, code => l.FieldId($"{c.Module}.{code}")?.ToString(CultureInfo.InvariantCulture));
+            if (mapped is null) errors.Add("檢查訊息的欄位佔位引用了檢查模組沒有的欄位");
+            return mapped ?? message;
+        }
+
+        CheckOnEnter OnEnterIn(AppCheckOnEnter oe)
+        {
+            var header = oe.Status?.Split('.')[0] ?? "";
+            var states = (oe.States ?? []).Select(code =>
+            {
+                var id = l.OptionId($"{header}.{code}");
+                if (id is null) errors.Add($"onEnter 引用了積木包沒有的狀態 {header}.{code}");
+                return id ?? 0;
+            }).ToList();
+            return new CheckOnEnter(Field(oe.Status), states) { AsOfFieldId = oe.AsOf is null ? null : Field(oe.AsOf) };
+        }
     }
 
     public static (LedgerInput? Input, List<string> Errors) ToInput(AppLedger g, AppReportCodec.Lookups l)
