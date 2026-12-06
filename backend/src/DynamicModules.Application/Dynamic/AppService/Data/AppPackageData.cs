@@ -355,7 +355,15 @@ public record AppEffect(string Code, string Kind, string? Target, string? Each, 
 
     /// <summary>佔用：partial（預設）或 reject。</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OnShort { get; init; }
+
+    /// <summary>格式 22（s2g5 C-08）新增依鍵比對：Fields 是目標模組的限定欄位名，Mode 是 use 或 reject。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppEffectMatch? Match { get; init; }
+
+    /// <summary>格式 22（s2g5 C-08）命名結果，後面效果的 set[].from.as 引用。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
 }
+
+public record AppEffectMatch(List<string> Fields, string Mode);
 
 /// <summary>To 是目標模組的限定欄位名；From／Formula／Const 三擇一。公式裡的 {欄位} 寫成 {&lt;模組代號&gt;.&lt;欄位代號&gt;}。</summary>
 public record AppEventSet(string To, AppEventFrom? From, AppEventFormula? Formula, JsonElement? Const, bool AllowHiddenSource = false);
@@ -364,8 +372,14 @@ public record AppEventSet(string To, AppEventFrom? From, AppEventFormula? Formul
 /// Field 寫 <c>$row</c> 時值是目前列的記錄 Id（格式 17，s2e §4.10）。Via（格式 17，§4.11）：side header 時經來源上的參照欄位讀一層，
 /// Field 是參照目標模組的欄位。
 /// </summary>
-public record AppEventFrom(string Side, string Field,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Via = null);
+public record AppEventFrom(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string Side,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string Field,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Via = null)
+{
+    /// <summary>格式 22（s2g5 C-08）：前面效果 as 命名的結果；有值時不寫 side、field。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
+}
 
 /// <summary>逐列條件（格式 17，s2e §4.10）：Via、Field 是限定欄位名（夥伴寫夥伴符號），In 是選項代號，OnEmpty 是 skip（預設）或 fail。</summary>
 public record AppEachWhere(string? Via, string Field, List<string> In,

@@ -35,9 +35,19 @@ public static class EventPackageKeys
             var keyFrom = KeepKey(fx.KeyFrom, old.KeyFrom, ref allocation);
             var amount = KeepKey(fx.Amount, old.Amount, ref allocation);
             var altRatio = KeepKey(fx.AltRatio, old.AltRatio, ref allocation);
+            // 新增依鍵比對與命名結果（s2g5 C-08）：結構鍵，由積木包定義
+            var match = KeepKey(fx.Match, old.Match, ref locked);
+            var asName = KeepKey(fx.As, old.As, ref locked);
             var sets = fx.Set?.Select(s =>
             {
                 var prior = old.Set?.FirstOrDefault(x => x.To == s.To);
+                if (prior is { From.As: not null } named)
+                {
+                    // from.as（s2g5 C-08）：設計器不懂，沒帶來源視為沒帶，換回原值
+                    if (s.From is null && s.Formula is null && s.Const is null || s.From is { As: null, Row: false, FieldId: 0 }) return named;
+                    if (!Same(s, named)) locked = true;
+                    return s;
+                }
                 if (prior is { From.ViaFieldId: { } viaId })
                 {
                     // from.via：設計器送回同一個欄位、沒帶 via 視為沒帶，換回原值；帶了不同的 via 或改了欄位算改
@@ -51,9 +61,10 @@ public static class EventPackageKeys
                 if (!Same(s, special)) locked = true;
                 return s;
             }).ToList();
-            foreach (var special in old.Set?.Where(x => x.From is { Row: true }) ?? [])
+            foreach (var special in old.Set?.Where(x => x.From is { Row: true } or { As: not null }) ?? [])
                 if (fx.Set?.Any(s => s.To == special.To) != true) locked = true;   // 拿掉 $row 的對應也算改
-            return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord, KeyFieldId = keyField, KeyFrom = keyFrom, Amount = amount, AltRatio = altRatio };
+            return fx with { EachWhere = eachWhere, Set = sets, OfRecordFieldId = ofRecord, KeyFieldId = keyField, KeyFrom = keyFrom, Amount = amount, AltRatio = altRatio,
+                Match = match, As = asName };
         }).ToList();
         // 既有佔用與釋放效果的身分（複審 R6，二次複審 F2 收窄）：代碼都要還在，改代碼等於刪掉舊的，不能靠換代碼繞過上面的結構鎖；
         // 另加獨立代碼的效果不算改

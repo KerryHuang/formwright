@@ -41,6 +41,7 @@ public partial class EffectApplier(
 
     public async Task<ServiceResult?> ApplyAsync(EffectRun run, CancellationToken ct)
     {
+        _asResults.Clear();
         foreach (var fx in run.Event.Definition.Effects)
         {
             var failure = fx.Kind switch
@@ -54,7 +55,7 @@ public partial class EffectApplier(
                 _ => ServiceResult.Conflict($"未知的效果種類 {fx.Kind}", RuleErrorCodes.EffectUnknownKind)
             };
             // 逐列條件判斷不到（s2e §4.10）：訊息本身已指出自動動作與列次，不再包一層
-            if (failure is { Code: MessageText.EventEachValueMissing or MessageText.AllocationShort }) return failure;
+            if (failure is { Code: MessageText.EventEachValueMissing or MessageText.AllocationShort or MessageText.MatchExists }) return failure;
             if (failure is not null) return Wrap(run, fx, failure);
         }
         return null;
@@ -87,11 +88,19 @@ public partial class EffectApplier(
             if (await facts.FindAsync(run.Event.Key, fx.Code, run.SourceRecordId, 0, ct) is null) planned.Add(new PlannedLine(0, null, null));
             return (planned, null);
         }
-        var (child, parentField) = (await modules.ListDetailModulesAsync(run.SourceModule.Key, ct)).FirstOrDefault(d => d.Child.Key == fx.Each);
-        if (child is null) return (planned, ServiceResult.Conflict($"來源沒有明細模組「{fx.Each}」", RuleErrorCodes.EffectMissingDetail));
+        var details = await modules.ListDetailModulesAsync(run.SourceModule.Key, ct);
+        var (child, parentField) = details.FirstOrDefault(d => d.Child.Key == fx.Each);
+        List<Record> rows;
+        if (child is not null)
+            rows = (await records.ListByRefAsync(parentField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
+                .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
+        else
+        {
+            // 逐子表列（s2g5 C-05）：each 是某個明細模組的子表；依明細列、再依子表列 Id 排序
+            (child, rows) = await SubLineRowsAsync(run, details, fx.Each!, ct);
+            if (child is null) return (planned, ServiceResult.Conflict($"來源沒有明細模組「{fx.Each}」", RuleErrorCodes.EffectMissingDetail));
+        }
         var childModule = (await modules.GetByIdAsync(child.Id, includeChildren: true, ct))!;
-        var rows = (await records.ListByRefAsync(parentField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
-            .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).ToList();
         var maxEachRows = await policies.IntAsync(PolicyCatalog.EventMaxEachRows, null, ct);
         if (rows.Count > maxEachRows) return (planned, ServiceResult.Conflict(EventMessages.TooManyEachRows(maxEachRows), RuleErrorCodes.EffectTooManyRows));
 
@@ -120,6 +129,52 @@ public partial class EffectApplier(
         return (planned, null);
     }
 
+    /// <summary>來源的某個明細模組底下名為 <paramref name="each"/> 的子表，與來源所有未刪除明細列的未刪除子表列。</summary>
+    private async Task<(Module? Child, List<Record> Rows)> SubLineRowsAsync(
+        EffectRun run, IReadOnlyList<(Module Child, Field ParentField)> details, string each, CancellationToken ct)
+    {
+        foreach (var (line, lineField) in details)
+        {
+            var (sub, subField) = (await modules.ListDetailModulesAsync(line.Key, ct)).FirstOrDefault(d => d.Child.Key == each);
+            if (sub is null) continue;
+            var lines = (await records.ListByRefAsync(lineField.Id, run.SourceRecordId.ToString(CultureInfo.InvariantCulture), ct))
+                .Where(r => !r.DeleteFlag).OrderBy(r => r.Id).Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList();
+            var rows = lines.Count == 0 ? [] : (await records.ListByRefKeysAsync(subField.Id, lines, ct)).Where(r => !r.DeleteFlag).ToList();
+            var order = lines.Select((k, i) => (k, i)).ToDictionary(x => x.k, x => x.i);
+            return (sub, rows.OrderBy(r => order.GetValueOrDefault(RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault(subField.Key) is { } v
+                ? Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v) ?? "" : "", int.MaxValue)).ThenBy(r => r.Id).ToList());
+        }
+        return (null, []);
+    }
+
+    /// <summary>命名結果（s2g5 C-08）：（名稱、列鍵）→ 記錄 Id；沒有 each 的結果列鍵是 0。每次 ApplyAsync 重建。</summary>
+    private readonly Dictionary<(string Name, long ItemKey), long> _asResults = new();
+
+    /// <summary>
+    /// 新增依鍵比對（s2g5 C-08）：目標模組未刪除的記錄中，match 每個欄位都等於這次要寫入的值的第一筆（依 Id）。
+    /// 有參照欄位時先依參照索引縮小範圍；值為空的欄位只比對同樣空白的記錄。
+    /// </summary>
+    private async Task<Record?> FindMatchAsync(Module target, EventMatch match, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct)
+    {
+        var fields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        var keyed = match.FieldIds.Where(fields.ContainsKey).Select(id => fields[id]).ToList();
+        if (keyed.Count != match.FieldIds.Count) return null;
+        static string? Norm(JsonElement? v) => v is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } e ? null
+            : e.ValueKind == JsonValueKind.String ? e.GetString()
+            : e.ValueKind == JsonValueKind.Number ? e.GetDecimal().ToString(CultureInfo.InvariantCulture)
+            : e.ValueKind == JsonValueKind.Object ? Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(e) : e.GetRawText();
+        var wanted = keyed.ToDictionary(f => f.Key, f => Norm(values.GetValueOrDefault(f.Key)));
+        var byRef = keyed.FirstOrDefault(f => f.Type == FieldType.Reference && wanted[f.Key] is not null);
+        IEnumerable<Record> candidates = byRef is not null
+            ? await records.ListByRefAsync(byRef.Id, wanted[byRef.Key]!, ct)
+            : await records.ListAllByModuleAsync(target.Id, ct);
+        return candidates.Where(r => r.ModuleId == target.Id && !r.DeleteFlag).OrderBy(r => r.Id).FirstOrDefault(r =>
+        {
+            var v = RecordValueProcessor.Parse(r.ValuesJson);
+            return keyed.All(f => Norm(v.GetValueOrDefault(f.Key)) == wanted[f.Key]);
+        });
+    }
+
     private async Task<ServiceResult?> CreateAsync(EffectRun run, EventEffect fx, CancellationToken ct)
     {
         var target = await modules.GetByKeyAsync(fx.TargetModuleKey!, includeChildren: true, ct);
@@ -132,6 +187,18 @@ public partial class EffectApplier(
             var (values, error) = await BuildValuesAsync(run, fx, target, lineModule, lineValues, ct, itemKey);
             if (error is not null) return ServiceResult.Conflict(error);
 
+            if (fx.Match is { } match && await FindMatchAsync(target, match, values, ct) is { } found)
+            {
+                if (match.Mode == EventMatch.Reject)
+                    return ServiceResult.Conflict(MessageRef.Of(MessageText.MatchExists, target.NameI18n, found.Title ?? found.Id.ToString(CultureInfo.InvariantCulture)),
+                        MessageText.MatchExists);
+                // use：用現有的，不新建；事實照記（同一列不重複比對），命名結果指向它
+                AddFact(run, fx, itemKey, found.Id);
+                await CommitFactsAsync(ct);
+                if (fx.As is { } usedName) _asResults[(usedName, itemKey)] = found.Id;
+                continue;
+            }
+
             var requiredMissing = new HashSet<string>();
             var created = await writer.CreateAsync(run.OwnerUserId, target.Key, values, null, ct, requiredMissing: requiredMissing);
             // 經 via 讀到空值被目標的必填擋下（s2e §4.11、§5.9）：是單據狀態不允許（主表沒填），整筆 409，不是使用者輸入錯誤的 400。
@@ -143,7 +210,9 @@ public partial class EffectApplier(
                 && created.Errors.Keys.All(k => viaEmpty.Contains(k) && requiredMissing.Contains(k)))
                 return ServiceResult.Conflict(string.Join("；", created.Errors.SelectMany(e => e.Value)));
             if (!created.IsSuccess) return created;
-            AddFact(run, fx, itemKey, ((RecordService.Data.DynamicRecordResponse)created.Data!).Id);
+            var createdId = ((RecordService.Data.DynamicRecordResponse)created.Data!).Id;
+            if (fx.As is { } asName) _asResults[(asName, itemKey)] = createdId;
+            AddFact(run, fx, itemKey, createdId);
             await CommitFactsAsync(ct);
         }
         return null;
@@ -226,7 +295,10 @@ public partial class EffectApplier(
         {
             if (!fields.TryGetValue(set.To, out var to)) return (values, $"目標欄位 {set.To} 已不存在");
             JsonElement? value;
-            if (set.From is { Row: true })
+            if (set.From is { As: { } asRef })
+                value = _asResults.TryGetValue((asRef, itemKey), out var asId) || _asResults.TryGetValue((asRef, 0), out asId)
+                    ? JsonSerializer.SerializeToElement(asId) : null;   // 前面效果命名的結果（s2g5 C-08）
+            else if (set.From is { Row: true })
                 value = itemKey > 0 ? JsonSerializer.SerializeToElement(itemKey) : null;   // $row：目前列的 Id（s2e §4.10）
             else if (set.From is { ViaFieldId: { } viaId } viaFrom)
                 value = (await ViaValuesAsync(run, viaId, ct))?.GetValueOrDefault($"f_{viaFrom.FieldId}");   // 經參照讀一層（s2e §4.11）

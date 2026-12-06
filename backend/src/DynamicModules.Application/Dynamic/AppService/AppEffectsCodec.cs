@@ -75,7 +75,9 @@ public static partial class AppEffectsCodec
                 KeyFrom = fx.KeyFrom is { } kf ? new AppEventFrom(kf.Side, Field(kf.FieldId)) : null,
                 Amount = fx.Amount is { } amt ? new AppEventFormula(amt.Side, ExportFormula(amt.Expr)) : null,
                 AltRatio = fx.AltRatio is { } ar ? new AppEventFrom(ar.Side, Field(ar.FieldId)) : null,
-                OnShort = fx.OnShort
+                OnShort = fx.OnShort,
+                Match = fx.Match is { } match ? new AppEffectMatch(match.FieldIds.Select(Field).ToList(), match.Mode) : null,
+                As = fx.As
             });
         }
         var package = new AppEvent(e.Key, e.NameI18n, e.Active, Module(source.Key), trigger,
@@ -94,7 +96,8 @@ public static partial class AppEffectsCodec
                     errors.Add(MessageRef.Of(MessageText.ExportReasonConstantRecord, code));
             return (sets ?? []).Select(s => new AppEventSet(
                 Field(s.To),
-                s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null,
+                s.From is { As: { } asName } ? new AppEventFrom(null!, null!) { As = asName }
+                : s.From is { } f ? new AppEventFrom(f.Side, f.Row ? EventFrom.RowSymbol : Field(f.FieldId), f.ViaFieldId is { } fv ? Field(fv) : null) : null,
                 s.Formula is { } fo ? new AppEventFormula(fo.Side, ExportFormula(fo.Expr)) : null,
                 s.Const is { } c ? AppReportCodec.ExportValue(c, s.To, n) : null,
                 s.AllowHiddenSource)).ToList();
@@ -247,7 +250,8 @@ public static partial class AppEffectsCodec
                 if (OptionModule(s.To, l) is { } module) CheckOptions(constant, module, l, errors);
             }
             return new EventSet(to,
-                s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
+                s.From is { As: { } asName } ? new EventFrom("header", 0) { As = asName }
+                : s.From is { } f ? f.Field == EventFrom.RowSymbol ? new EventFrom(f.Side, 0, Row: true)
                     : new EventFrom(f.Side, Field(f.Field), ViaFieldId: f.Via is null ? null : Field(f.Via)) : null,
                 s.Formula is { } fo ? new EventFormula(fo.Side, ImportFormula(fo.Expr)) : null,
                 s.Const is { } c ? AppReportCodec.ConvertValue(c, OptionModule(s.To, l), l.OptionId) : null,
@@ -266,7 +270,9 @@ public static partial class AppEffectsCodec
             KeyFrom = fx.KeyFrom is { } kf ? new EventFrom(kf.Side, Field(kf.Field)) : null,
             Amount = fx.Amount is { } am ? new EventFormula(am.Side, ImportFormula(am.Expr)) : null,
             AltRatio = fx.AltRatio is { } ar ? new EventFrom(ar.Side, Field(ar.Field)) : null,
-            OnShort = fx.OnShort
+            OnShort = fx.OnShort,
+            Match = fx.Match is { } match ? new EventMatch((match.Fields ?? []).Select(Field).ToList(), match.Mode) : null,
+            As = fx.As
         }).ToList();
         string ImportFormula(string? expr) => NameReference().Replace(expr ?? "", m => $"{{{Field(m.Groups[1].Value)}}}");
         var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects)

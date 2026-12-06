@@ -107,6 +107,18 @@ public record EventEffect(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? OnShort { get; init; }
 
     [JsonIgnore] public bool IsAllocationKind => Kind is ClaimKind or ReleaseKind;
+
+    /// <summary>新增依鍵比對（s2g5 C-08）：只用在 create。依目標欄位（值取自本效果的 set）找現有未刪除記錄。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public EventMatch? Match { get; init; }
+
+    /// <summary>命名結果（s2g5 C-08）：只用在 create。後面效果的 set[].from.As 引用這個名稱，值是新建或比對到的記錄 Id。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
+}
+
+/// <summary>新增依鍵比對（s2g5 C-08）：FieldIds 是目標模組的欄位；Mode 是 use（用現有的、不新建）或 reject（409 MatchExists）。</summary>
+public record EventMatch(List<long> FieldIds, string Mode)
+{
+    public const string Use = "use", Reject = "reject";
 }
 
 /// <summary>
@@ -133,6 +145,9 @@ public record EventFrom(string Side, long FieldId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? ViaFieldId = null)
 {
     public const string RowSymbol = "$row";
+
+    /// <summary>前面效果以 As 命名的結果記錄 Id（s2g5 C-08）；有值時 Side、FieldId 不用（有 each 時取同一列的結果）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? As { get; init; }
 }
 
 public record EventFormula(string Side, string Expr);

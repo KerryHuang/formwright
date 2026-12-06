@@ -24,7 +24,7 @@ public sealed class SubLineCoreTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    internal static string Package(int format = 22, string extraModules = "") => $$"""
+    internal static string Package(int format = 22, string extraModules = "", string events = "") => $$"""
         {
           "format": "formwright-app", "formatVersion": {{format}},
           "manifest": { "id": "test-subline", "version": "1.0.0", "name": { "zh-TW": "子表核心（測試）" } },
@@ -56,6 +56,7 @@ public sealed class SubLineCoreTests : IDisposable
           "workflows": [ { "module": "sl-doc", "statusField": "status", "initial": "draft",
             "states": [ { "option": "draft" }, { "option": "posted", "readOnly": true } ],
             "transitions": [ { "from": "draft", "to": "posted", "groups": [] } ] } ]
+          {{events}}
         }
         """;
 

@@ -1,0 +1,152 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// s2g5 C-08 新增依鍵比對與效果間引用、C-05 事件逐子表列（T-G60 子表與比對部分）：不開內建積木包。
+/// 單據過帳時對每個子表列（sl-alloc）依代號找或建標籤（sl-tag，match），再建記號（sl-mark）指向那個標籤（as）。
+/// </summary>
+[Trait("Category", "Postgres")]
+public sealed class MatchAsCoreTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private const string Doc = "tsl-doc", Line = "tsl-line", Alloc = "tsl-alloc", Tag = "tsl-tag", Mark = "tsl-mark";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+
+    public MatchAsCoreTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    private const string Modules = """
+        ,
+            { "code": "sl-tag", "key": "tsl-tag", "name": { "zh-TW": "標籤" }, "kind": "standalone", "titleField": "code",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "code", "type": "text", "label": { "zh-TW": "代號" }, "config": { "required": true } } ] } ] },
+            { "code": "sl-mark", "key": "tsl-mark", "name": { "zh-TW": "記號" }, "kind": "standalone", "titleField": "note",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "tag", "type": "reference", "label": { "zh-TW": "標籤" },
+                  "config": { "refTarget": { "kind": "module", "key": "sl-tag" }, "required": true, "isFilterable": true } },
+                { "code": "qty", "type": "decimal", "label": { "zh-TW": "數量" }, "config": { "scale": 3 } },
+                { "code": "note", "type": "text", "label": { "zh-TW": "說明" }, "config": {} } ] } ] }
+        """;
+
+    private static string Events(string mode) => $$"""
+        , "events": [ { "code": "tsl-post", "name": { "zh-TW": "過帳" }, "active": true, "source": "sl-doc",
+            "trigger": { "on": "transition", "from": ["draft"], "to": "posted" }, "when": null,
+            "effects": [
+              { "code": "tag", "kind": "create", "target": "sl-tag", "each": "sl-alloc",
+                "match": { "fields": ["sl-tag.code"], "mode": "{{mode}}" }, "as": "tag",
+                "set": [ { "to": "sl-tag.code", "from": { "side": "line", "field": "sl-alloc.code" } } ] },
+              { "code": "mark", "kind": "create", "target": "sl-mark", "each": "sl-alloc",
+                "set": [ { "to": "sl-mark.tag", "from": { "as": "tag" } },
+                         { "to": "sl-mark.qty", "from": { "side": "line", "field": "sl-alloc.qty" } } ] } ] } ]
+        """;
+
+    private static async Task<string> Body(HttpResponseMessage res) => SalesRig.Text(await res.Content.ReadAsStringAsync());
+
+    private async Task SetupAsync(string mode)
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(extraModules: Modules, events: Events(mode)), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+    }
+
+    private async Task<HttpResponseMessage> PostDocAsync(string no, params (string Code, decimal Qty)[] allocs)
+    {
+        var d = await FieldsByLabel(_admin, Doc);
+        var l = await FieldsByLabel(_admin, Line);
+        var a = await FieldsByLabel(_admin, Alloc);
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{Doc}/records", new
+        {
+            values = new Dictionary<string, object> { [d["單號"]] = no },
+            details = new Dictionary<string, object[]>
+            {
+                [Line] = [new { values = new Dictionary<string, object> { [l["品名"]] = "甲", [l["數量"]] = allocs.Sum(x => x.Qty) },
+                    details = new Dictionary<string, object[]> { [Alloc] = allocs.Select(x => (object)new { values = new Dictionary<string, object> { [a["代號"]] = x.Code, [a["數量"]] = x.Qty } }).ToArray() } }]
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await Body(created));
+        var doc = await JsonOf(created);
+        var status = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Doc}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray()).Single(f => f.GetProperty("key").GetString() == d["狀態"])
+            .GetProperty("options").EnumerateArray().Single(o => o.GetProperty("label").GetProperty("zh-TW").GetString() == "已過帳").GetProperty("value").GetString();
+        return await _admin.PutAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}", new
+        {
+            values = new Dictionary<string, object?> { [d["狀態"]] = status }, rowVersion = doc.GetProperty("rowVersion").GetString()
+        });
+    }
+
+    private async Task<List<JsonElement>> RowsAsync(string module) =>
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}/records/paged?currentPage=1&pagesSize=200"))).GetProperty("items").EnumerateArray()
+            .Select(x => x.GetProperty("values")).ToList();
+
+    [Fact]
+    public async Task MatchUse_EachSubLine_CreatesOrReuses_AsLinksResult()
+    {
+        await SetupAsync("use");
+        var posted = await PostDocAsync("SL-1", ("A", 60m), ("B", 40m));
+        posted.StatusCode.Should().Be(HttpStatusCode.OK, await Body(posted));
+        (await RowsAsync(Tag)).Should().HaveCount(2);
+        var marks = await RowsAsync(Mark);
+        marks.Should().HaveCount(2);
+        var m = await FieldsByLabel(_admin, Mark);
+        marks.Select(v => v.GetProperty(m["數量"]).GetDecimal()).Should().BeEquivalentTo([60m, 40m]);
+        marks.Should().OnlyContain(v => v.GetProperty(m["標籤"]).ValueKind != JsonValueKind.Null);
+
+        // 第二張單據用到已存在的 A：不再建標籤，記號指向原本的 A
+        var again = await PostDocAsync("SL-2", ("A", 5m), ("C", 1m));
+        again.StatusCode.Should().Be(HttpStatusCode.OK, await Body(again));
+        var tags = await RowsAsync(Tag);
+        tags.Should().HaveCount(3);
+        var tagA = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{Tag}/records/paged?currentPage=1&pagesSize=200"))).GetProperty("items").EnumerateArray()
+            .Single(x => x.GetProperty("title").GetString() == "A").GetProperty("id").GetInt64();
+        static long RefId(JsonElement v) => v.ValueKind == JsonValueKind.Object ? v.GetProperty("id").GetInt64() : v.GetInt64();
+        (await RowsAsync(Mark)).Count(v => RefId(v.GetProperty(m["標籤"])) == tagA).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task MatchReject_Existing_409MatchExists_NothingWritten()
+    {
+        await SetupAsync("reject");
+        (await PostDocAsync("SL-1", ("A", 1m))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var rejected = await PostDocAsync("SL-2", ("B", 1m), ("A", 2m));
+        var body = await Body(rejected);
+        rejected.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("MatchExists").And.Contain("已有相同的標籤「A」");
+        (await RowsAsync(Tag)).Should().HaveCount(1, "整筆回滾，B 也沒建");
+        (await RowsAsync(Mark)).Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task FromAs_UnknownName_PackageRejected()
+    {
+        var bad = Events("use").Replace("\"from\": { \"as\": \"tag\" }", "\"from\": { \"as\": \"nope\" }");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(extraModules: Modules, events: bad), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        var body = await Body(opened);
+        opened.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("nope");
+    }
+
+    [Fact]
+    public async Task Format21_MatchAndAs_Rejected()   // T-G53 步驟 1
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(format: 21, extraModules: Modules, events: Events("use"))
+                .Replace("\"relation\": \"detail\", \"refTarget\": { \"kind\": \"module\", \"key\": \"sl-line\" }", "\"refTarget\": { \"kind\": \"module\", \"key\": \"sl-doc\" }"),
+                Encoding.UTF8, "application/json"));
+        var body = await Body(imported);
+        imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("formatVersion 22 才支援 match").And.Contain("formatVersion 22 才支援 as");
+    }
+}

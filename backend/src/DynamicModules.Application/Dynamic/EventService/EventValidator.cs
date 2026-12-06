@@ -68,6 +68,7 @@ public class EventValidator(
         if (def.Effects.Count == 0 || (def.Effects.Count > maxEffects && def.Effects.Count > existingEffects))
             Err("definition.effects", EventMessages.TooManyEffects(maxEffects));
         var codes = new HashSet<string>();
+        _asTargets.Clear();
         // 截在 max(上限, 既有效果數)：每個效果都會查模組與欄位，超量請求不逐一跑（兩者都不超過技術上限）
         for (var i = 0; i < def.Effects.Count && i < Math.Max(maxEffects, existingEffects); i++)
         {
@@ -76,6 +77,9 @@ public class EventValidator(
             if (!CodePattern.IsMatch(fx.Code ?? "")) Err($"{path}.code", "效果代碼只能用小寫英文、數字、連字號，英文開頭，至多 40 字");
             else if (!codes.Add(fx.Code!)) Err($"{path}.code", "效果代碼在自動動作內不能重複");
             await CheckEffectAsync(input, source, fx, path, errors, warnings, ct);
+            // 命名結果（s2g5 C-08）：只給後面的效果引用
+            if (fx.As is { } asName && !_asTargets.TryAdd(asName, (fx.TargetModuleKey ?? "", fx.Each)))
+                Err($"{path}.as", MessageRef.Literal("結果名稱在自動動作內不能重複"));
         }
 
         if (errors.Count == 0 && existing is null)
@@ -261,6 +265,7 @@ public class EventValidator(
             return;
         }
         if (fx.OfRecordFieldId is not null) Err($"{path}.ofRecord", "ofRecord 只能用在 reverse 效果");
+        CheckMatchAndAs(fx, target, path, errors);
         if (!fx.IsAllocationKind && (fx.KeyFieldId is not null || fx.KeyFrom is not null || fx.Amount is not null || fx.AltRatio is not null || fx.OnShort is not null))
             Err($"{path}.kind", MessageRef.Of(MessageText.EventAllocationTarget));
 
@@ -268,7 +273,7 @@ public class EventValidator(
         if (Creates(fx.Kind) && !string.IsNullOrEmpty(fx.Each))
         {
             eachModule = await modules.GetByKeyAsync(fx.Each, includeChildren: true, ct);
-            if (eachModule is null || ModuleRelations.ParentKeyOf(eachModule) != source.Key)
+            if (eachModule is null || (ModuleRelations.ParentKeyOf(eachModule) != source.Key && !await IsSubLineOfAsync(eachModule, source, ct)))
             {
                 Err($"{path}.each", "必須是來源模組的明細模組");
                 return;
@@ -293,6 +298,34 @@ public class EventValidator(
         }
         await CheckSetsAsync(source, eachModule, target, fx, path, errors, warnings, ct);
         if (fx.IsAllocationKind) await CheckAllocationAsync(source, eachModule, target, fx, path, errors, ct);
+    }
+
+    /// <summary>名稱 → （目標模組鍵、each）：前面效果以 as 命名的結果（s2g5 C-08）；每次驗證重建。</summary>
+    private readonly Dictionary<string, (string Target, string? Each)> _asTargets = new(StringComparer.Ordinal);
+
+    private static readonly System.Text.RegularExpressions.Regex AsPattern = new("^[a-z][a-zA-Z0-9]{0,39}$");
+
+    /// <summary>each 是來源明細的子表（s2g5 C-05：逐子表列）。</summary>
+    private async Task<bool> IsSubLineOfAsync(Module each, Module source, CancellationToken ct) =>
+        ModuleRelations.ParentKeyOf(each) is { } lineKey && await modules.GetByKeyAsync(lineKey, includeChildren: true, ct) is { } line
+        && ModuleRelations.ParentKeyOf(line) == source.Key;
+
+    /// <summary>
+    /// 新增依鍵比對與命名結果（s2g5 C-08）：只用在 create；match 的欄位是目標的啟用欄位、都由本效果的 set 寫入（比對值取自 set），
+    /// 最多 5 個；mode 是 use 或 reject。as 的名稱格式同 schema。
+    /// </summary>
+    private static void CheckMatchAndAs(EventEffect fx, Module target, string path, Dictionary<string, MessageRef[]> errors)
+    {
+        void Err(string key, string message) => errors.TryAdd(key, [MessageRef.Literal(message)]);
+        if ((fx.Match is not null || fx.As is not null) && fx.Kind != "create") { Err($"{path}.match", "match 與 as 只能用在 create 效果"); return; }
+        if (fx.As is { } asName && !AsPattern.IsMatch(asName)) Err($"{path}.as", "結果名稱只能用英文與數字、英文小寫開頭，至多 40 字");
+        if (fx.Match is not { } match) return;
+        if (match.Mode is not (EventMatch.Use or EventMatch.Reject)) Err($"{path}.match.mode", "比對方式只能是 use 或 reject");
+        var targetFields = target.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).Select(f => f.Id).ToHashSet();
+        var written = (fx.Set ?? []).Select(x => x.To).ToHashSet();
+        if (match.FieldIds is not { Count: > 0 and <= 5 } || match.FieldIds.Distinct().Count() != match.FieldIds.Count
+            || match.FieldIds.Any(id => !targetFields.Contains(id) || !written.Contains(id)))
+            Err($"{path}.match.fields", "比對欄位要是目標模組的啟用欄位、由本效果的 set 寫入、不重複，1 到 5 個");
     }
 
     /// <summary>新增類效果：create 與佔用帳的 claim／release（s2g4 C-06）都會建出目標記錄，共用 each、line 邊與 $row 的規則。</summary>
@@ -430,6 +463,19 @@ public class EventValidator(
 
             var kinds = (s.From is not null ? 1 : 0) + (s.Formula is not null ? 1 : 0) + (s.Const is not null ? 1 : 0);
             if (kinds != 1) { Err(sp, "每個對應必須且只能指定 from、formula、const 其中之一"); continue; }
+
+            // from.as（s2g5 C-08）：前面效果命名的結果；目的是指向那個結果模組的一般參照；有 each 時要同一個 each（同一列的結果）或結果沒有 each
+            if (s.From is { As: { } asRef })
+            {
+                if (!_asTargets.TryGetValue(asRef, out var produced))
+                    Err($"{sp}.from.as", $"找不到前面效果命名的結果「{asRef}」");
+                else if (dst is not { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } asTarget }
+                         || dst.Config.Relation is ReferenceRelation.Detail or ReferenceRelation.LineTrace || asTarget.Key != produced.Target)
+                    Err($"{sp}.to", "引用結果的目的欄位要是指向該結果模組的一般參照");
+                else if (produced.Each is not null && produced.Each != fx.Each)
+                    Err($"{sp}.from.as", "逐列建立的結果只能由同一個 each 的效果引用");
+                continue;
+            }
 
             if (s.From is { ViaFieldId: { } viaId } viaFrom)
             {
