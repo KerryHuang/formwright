@@ -34,7 +34,7 @@ public class InventoryAppTests : IDisposable
 
         // 只開庫存：關閉後品項主檔沒有其他使用者，跟著唯讀
         var rig = await OpenAsync(_admin, purchase: false);
-        rig.App.GetProperty("modules").GetArrayLength().Should().Be(23, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）；銷退、採退（s2g2）；調撥、雜項、領退料與領料帳（s2g3）；預留帳（s2g4）；批號主檔與進貨、出貨批號分配（s2g5）");
+        rig.App.GetProperty("modules").GetArrayLength().Should().Be(27, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）；銷退、採退（s2g2）；調撥、雜項、領退料與領料帳（s2g3）；預留帳（s2g4）；批號主檔與進貨、出貨、調撥、雜項、領退料、盤點調整的批號分配（s2g5）");
         rig.App.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("inv-"));
         var item = await rig.ItemAsync("螺絲 M3");
 

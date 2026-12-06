@@ -228,4 +228,63 @@ public sealed class InventoryLotTests : IDisposable
         await w.Rig.TransitionOk(_admin, receipt, "receipt", "已過帳");
         (await LotMovesAsync(w)).Should().Equal((null, 7m));
     }
+
+    /// <summary>單據（調撥、雜項）草稿：一列，底下的批號分配（挑現有批號）。</summary>
+    private static async Task<JsonElement> DocAsync(World w, string doc, Dictionary<string, object> header, decimal qty, params (long? Lot, decimal Qty)[] lots)
+    {
+        var (h, l, s) = (await w.Rig.F(doc), await w.Rig.F($"{doc}-line"), await w.Rig.F($"{doc}-lot"));
+        var res = await w.Rig.Admin.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key(doc)}/records", new
+        {
+            values = header.ToDictionary(x => h[x.Key], x => x.Value),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key($"{doc}-line")] = [new
+                {
+                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = qty },
+                    details = new Dictionary<string, object[]>
+                    {
+                        [w.Rig.Key($"{doc}-lot")] = lots.Select(x => (object)new
+                        {
+                            values = x.Lot is { } lot
+                                ? new Dictionary<string, object> { [s["批號（空白＝期初未分批）"]] = lot, [s["數量（庫存單位）"]] = x.Qty }
+                                : new Dictionary<string, object> { [s["數量（庫存單位）"]] = x.Qty }
+                        }).ToArray()
+                    }
+                }]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    [Fact]
+    public async Task Transfer_KeepsLotOnBothSides_CancelReversesBoth()
+    {
+        var w = await WorldAsync();
+        var b = await w.Rig.WarehouseAsync("B", "門市倉");
+        await PostedReceiptAsync(w, 10, ("L1", 30, 10));
+        var lot = (await LotsAsync(w))["L1"];
+        var transfer = await DocAsync(w, "transfer", new() { ["調出倉"] = w.Warehouse, ["調入倉"] = b }, 4, (lot, 4));
+        var posted = await w.Rig.TransitionOk(_admin, transfer, "transfer", "已過帳");
+        var m = await w.Rig.F("move");
+        (await w.Rig.MovesAsync()).Where(x => Ref(x, m["批號"]) == lot).Select(x => (Ref(x, m["倉庫"]), Num(x, m["數量（庫存單位，入正出負）"])))
+            .Should().BeEquivalentTo(new (long?, decimal?)[] { (w.Warehouse, 10m), (w.Warehouse, -4m), (b, 4m) });
+        await w.Rig.TransitionOk(_admin, posted, "transfer", "已取消");
+        (await w.Rig.BalanceAsync(w.Item, b)).Should().Be(0m);
+        (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(10m);
+    }
+
+    [Fact]
+    public async Task TG44_Step3_ScrapExpiredLot_Allowed()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 6, ("L-OLD", -3, 6));
+        var lot = (await LotsAsync(w))["L-OLD"];
+        var scrap = await DocAsync(w, "misc", new()
+        {
+            ["類型"] = await w.Rig.Opt("misc", "類型", "報廢"), ["原因"] = await w.Rig.Opt("misc", "原因", "過期"), ["倉庫"] = w.Warehouse
+        }, 6, (lot, 6));
+        await w.Rig.TransitionOk(_admin, scrap, "misc", "已過帳");
+        (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(0m);
+    }
 }

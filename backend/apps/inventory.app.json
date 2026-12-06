@@ -3504,6 +3504,23 @@
                 "vi": "Ghi chú"
               },
               "config": {}
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "adjust-lot.line",
+                  "function": "sum",
+                  "aggregateField": "adjust-lot.qty"
+                }
+              }
             }
           ]
         }
@@ -3530,6 +3547,97 @@
           }
         }
       ]
+    },
+    {
+      "code": "adjust-lot",
+      "key": "inv-adjust-lot",
+      "name": {
+        "zh-TW": "盤點調整批號分配",
+        "en-US": "Adjustment lot allocation",
+        "th": "การจัดสรรล็อตปรับปรุงสต็อก",
+        "vi": "Phân bổ lô điều chỉnh kiểm kê"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "盤點調整明細",
+                "en-US": "Adjustment line",
+                "th": "รายการปรับปรุงสต็อก",
+                "vi": "Dòng điều chỉnh kiểm kê"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "adjust-line"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "lot",
+              "type": "reference",
+              "label": {
+                "zh-TW": "批號（空白＝期初未分批）",
+                "en-US": "Lot (blank = opening, unassigned)",
+                "th": "ล็อต (ว่าง = ยอดยกมาที่ยังไม่แยกล็อต)",
+                "vi": "Lô (trống = tồn đầu kỳ chưa chia lô)"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "lot"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位，增正減負）",
+                "en-US": "Quantity (stock unit, + / -)",
+                "th": "จำนวน (หน่วยสต็อก เพิ่ม + / ลด -)",
+                "vi": "Số lượng (đơn vị tồn kho, tăng + / giảm -)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" }
     },
     {
       "code": "transfer",
@@ -3974,6 +4082,135 @@
                   "field": "item/unit.decimals",
                   "reject": true
                 }
+              }
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "transfer-lot.line",
+                  "function": "sum",
+                  "aggregateField": "transfer-lot.qty"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "transfer-lot",
+      "key": "inv-transfer-lot",
+      "name": {
+        "zh-TW": "調撥批號分配",
+        "en-US": "Transfer lot allocation",
+        "th": "การจัดสรรล็อตโอนย้าย",
+        "vi": "Phân bổ lô điều chuyển"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "調撥明細",
+                "en-US": "Transfer line",
+                "th": "รายการโอนย้าย",
+                "vi": "Dòng điều chuyển"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "transfer-line"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "lot",
+              "type": "reference",
+              "label": {
+                "zh-TW": "批號（空白＝期初未分批）",
+                "en-US": "Lot (blank = opening, unassigned)",
+                "th": "ล็อต (ว่าง = ยอดยกมาที่ยังไม่แยกล็อต)",
+                "vi": "Lô (trống = tồn đầu kỳ chưa chia lô)"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "lot"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位）",
+                "en-US": "Quantity (stock unit)",
+                "th": "จำนวน (หน่วยสต็อก)",
+                "vi": "Số lượng (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true
               }
             }
           ]
@@ -4550,6 +4787,135 @@
                 "vi": "Ghi chú"
               },
               "config": {}
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "misc-lot.line",
+                  "function": "sum",
+                  "aggregateField": "misc-lot.qty"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "misc-lot",
+      "key": "inv-misc-lot",
+      "name": {
+        "zh-TW": "雜項批號分配",
+        "en-US": "Miscellaneous lot allocation",
+        "th": "การจัดสรรล็อตรายการเบ็ดเตล็ด",
+        "vi": "Phân bổ lô nhập xuất khác"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "雜項明細",
+                "en-US": "Miscellaneous line",
+                "th": "รายการเบ็ดเตล็ด",
+                "vi": "Dòng nhập xuất khác"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "misc-line"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "lot",
+              "type": "reference",
+              "label": {
+                "zh-TW": "批號（空白＝期初未分批）",
+                "en-US": "Lot (blank = opening, unassigned)",
+                "th": "ล็อต (ว่าง = ยอดยกมาที่ยังไม่แยกล็อต)",
+                "vi": "Lô (trống = tồn đầu kỳ chưa chia lô)"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "lot"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位）",
+                "en-US": "Quantity (stock unit)",
+                "th": "จำนวน (หน่วยสต็อก)",
+                "vi": "Số lượng (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true
+              }
             }
           ]
         }
@@ -5027,6 +5393,135 @@
                 "vi": "Ghi chú"
               },
               "config": {}
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "issue-lot.line",
+                  "function": "sum",
+                  "aggregateField": "issue-lot.qty"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "issue-lot",
+      "key": "inv-issue-lot",
+      "name": {
+        "zh-TW": "領退料批號分配",
+        "en-US": "Issue lot allocation",
+        "th": "การจัดสรรล็อตเบิกคืนวัตถุดิบ",
+        "vi": "Phân bổ lô xuất trả vật tư"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "領退料明細",
+                "en-US": "Issue line",
+                "th": "รายการเบิกคืนวัตถุดิบ",
+                "vi": "Dòng xuất trả vật tư"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "issue-line"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "lot",
+              "type": "reference",
+              "label": {
+                "zh-TW": "批號（空白＝期初未分批）",
+                "en-US": "Lot (blank = opening, unassigned)",
+                "th": "ล็อต (ว่าง = ยอดยกมาที่ยังไม่แยกล็อต)",
+                "vi": "Lô (trống = tồn đầu kỳ chưa chia lô)"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "lot"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位）",
+                "en-US": "Quantity (stock unit)",
+                "th": "จำนวน (หน่วยสต็อก)",
+                "vi": "Số lượng (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true
+              }
             }
           ]
         }
@@ -8077,6 +8572,81 @@
                 "field": "adjust.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "adjust-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "adjust-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "adjust-lot.line",
+                "field": "adjust-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "adjust.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "adjust-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "adjust-lot.qty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "adjust-lot.line",
+                "field": "adjust-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "adjust-lot.line",
+                "field": "adjust-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_count"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "adjust.no"
+              }
+            }
           ]
         }
       ]
@@ -8171,6 +8741,81 @@
                 "field": "adjust.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "adjust-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "adjust-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "adjust-lot.line",
+                "field": "adjust-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "adjust.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "adjust-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "adjust-lot.qty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "adjust-lot.line",
+                "field": "adjust-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "adjust-lot.line",
+                "field": "adjust-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_opening"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "adjust.no"
+              }
+            }
           ]
         }
       ]
@@ -8202,11 +8847,25 @@
           "ofEffect": "post"
         },
         {
+          "code": "undo-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-adjust-post",
+          "ofEffect": "post-lot"
+        },
+        {
           "code": "undo-opening",
           "kind": "reverse",
           "target": "move",
           "ofEvent": "inv-adjust-opening-post",
           "ofEffect": "post"
+        },
+        {
+          "code": "undo-opening-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-adjust-opening-post",
+          "ofEffect": "post-lot"
         }
       ]
     },
@@ -8520,6 +9179,81 @@
                 "field": "transfer.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "transfer-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "out-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "transfer-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "transfer-lot.line",
+                "field": "transfer-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "transfer.fromWarehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "transfer-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "formula": {
+                "side": "line",
+                "expr": "-{transfer-lot.qty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "transfer-lot.line",
+                "field": "transfer-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "transfer-lot.line",
+                "field": "transfer-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_transfer-out"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "transfer.no"
+              }
+            }
           ]
         },
         {
@@ -8585,6 +9319,81 @@
                 "field": "transfer.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "transfer-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "in-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "transfer-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "transfer-lot.line",
+                "field": "transfer-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "transfer.toWarehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "transfer-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "transfer-lot.qty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "transfer-lot.line",
+                "field": "transfer-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "transfer-lot.line",
+                "field": "transfer-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_transfer-in"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "transfer.no"
+              }
+            }
           ]
         }
       ]
@@ -8616,11 +9425,25 @@
           "ofEffect": "out"
         },
         {
+          "code": "undo-out-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-transfer-post",
+          "ofEffect": "out-lot"
+        },
+        {
           "code": "undo-in",
           "kind": "reverse",
           "target": "move",
           "ofEvent": "inv-transfer-post",
           "ofEffect": "in"
+        },
+        {
+          "code": "undo-in-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-transfer-post",
+          "ofEffect": "in-lot"
         }
       ]
     },
@@ -8696,6 +9519,81 @@
               "to": "move.unitRatio",
               "from": {
                 "side": "line",
+                "field": "misc-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_misc-in"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "misc.no"
+              }
+            }
+          ],
+          "eachWhere": [
+            {
+              "via": "misc-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "misc-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "misc.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "misc-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "misc-lot.qty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
                 "field": "misc-line.unitRatio"
               }
             },
@@ -8808,6 +9706,81 @@
                 "field": "misc.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "misc-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "misc-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "misc.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "misc-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "formula": {
+                "side": "line",
+                "expr": "-{misc-lot.qty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_misc-out"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "misc.no"
+              }
+            }
           ]
         }
       ]
@@ -8902,6 +9875,81 @@
                 "field": "misc.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "misc-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "misc-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "misc.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "misc-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "formula": {
+                "side": "line",
+                "expr": "-{misc-lot.qty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "misc-lot.line",
+                "field": "misc-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_scrap"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "misc.no"
+              }
+            }
           ]
         }
       ]
@@ -8933,6 +9981,13 @@
           "ofEffect": "post"
         },
         {
+          "code": "undo-in-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-misc-in-post",
+          "ofEffect": "post-lot"
+        },
+        {
           "code": "undo-out",
           "kind": "reverse",
           "target": "move",
@@ -8940,11 +9995,25 @@
           "ofEffect": "post"
         },
         {
+          "code": "undo-out-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-misc-out-post",
+          "ofEffect": "post-lot"
+        },
+        {
           "code": "undo-scrap",
           "kind": "reverse",
           "target": "move",
           "ofEvent": "inv-scrap-post",
           "ofEffect": "post"
+        },
+        {
+          "code": "undo-scrap-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-scrap-post",
+          "ofEffect": "post-lot"
         }
       ]
     },
@@ -9020,6 +10089,81 @@
               "to": "move.unitRatio",
               "from": {
                 "side": "line",
+                "field": "issue-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_issue"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "issue.no"
+              }
+            }
+          ],
+          "eachWhere": [
+            {
+              "via": "issue-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "issue-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "issue-lot.line",
+                "field": "issue-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "issue.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "issue-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "formula": {
+                "side": "line",
+                "expr": "-{issue-lot.qty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "issue-lot.line",
+                "field": "issue-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "issue-lot.line",
                 "field": "issue-line.unitRatio"
               }
             },
@@ -9132,6 +10276,81 @@
                 "field": "issue.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "issue-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "issue-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "issue-lot.line",
+                "field": "issue-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "issue.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "issue-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "issue-lot.qty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "issue-lot.line",
+                "field": "issue-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "issue-lot.line",
+                "field": "issue-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_issue-return"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "issue.no"
+              }
+            }
           ]
         }
       ]
@@ -9163,11 +10382,25 @@
           "ofEffect": "post"
         },
         {
+          "code": "undo-issue-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-issue-post",
+          "ofEffect": "post-lot"
+        },
+        {
           "code": "undo-return",
           "kind": "reverse",
           "target": "move",
           "ofEvent": "inv-issue-return-post",
           "ofEffect": "post"
+        },
+        {
+          "code": "undo-return-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-issue-return-post",
+          "ofEffect": "post-lot"
         }
       ]
     }
