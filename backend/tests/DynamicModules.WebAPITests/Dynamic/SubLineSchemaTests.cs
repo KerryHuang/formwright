@@ -258,6 +258,50 @@ public sealed class SubLineSchemaTests : IDisposable
         text.Should().NotContain(Stock);
     }
 
+    // 子表的列試算（D-113）：權限以根表頭解析，不拿明細模組自己的授權（明細不能單獨授權）
+    private Task<HttpResponseMessage> PreviewSubAsync(HttpClient c, object values, long? recordId = null) =>
+        c.PostAsJsonAsync($"{Base}/modules/{Alloc}/rows/preview", new { values, recordId, headerValues = new Dictionary<string, object>() });
+
+    [Fact]
+    public async Task Preview_SubLine_NonAdminWithRootRead_Ok()
+    {
+        await SetupAsync();
+        var a = await FieldsByLabel(_admin, Alloc);
+        var res = await PreviewSubAsync(_sales, new Dictionary<string, object> { [a["分配數量"]] = 2m });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+    }
+
+    [Fact]
+    public async Task Preview_SubLine_NoRootRead_Forbidden()
+    {
+        await SetupAsync(salesRead: false);
+        var a = await FieldsByLabel(_admin, Alloc);
+        var res = await PreviewSubAsync(_sales, new Dictionary<string, object> { [a["分配數量"]] = 2m });
+        res.StatusCode.Should().Be(HttpStatusCode.Forbidden, await Body(res));
+    }
+
+    [Fact]
+    public async Task Preview_SubLine_ExistingRow_NonAdmin_Ok()
+    {
+        await SetupAsync();
+        var d = await FieldsByLabel(_admin, Doc);
+        var l = await FieldsByLabel(_admin, Line);
+        var a = await FieldsByLabel(_admin, Alloc);
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{Doc}/records", new
+        {
+            values = new Dictionary<string, object> { [d["單號"]] = "PV-1" },
+            details = new Dictionary<string, object[]>
+            {
+                [Line] = [new { values = new Dictionary<string, object> { [l["數量"]] = 5m },
+                    details = new Dictionary<string, object[]> { [Alloc] = [new { values = new Dictionary<string, object> { [a["分配數量"]] = 5m } }] } }]
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await Body(created));
+        var allocId = (await JsonOf(created)).GetProperty("details").GetProperty(Line)[0].GetProperty("details").GetProperty(Alloc)[0].GetProperty("id").GetInt64();
+        var res = await PreviewSubAsync(_sales, new Dictionary<string, object> { [a["分配數量"]] = 4m }, allocId);
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+    }
+
     [Fact]
     public async Task NonAdmin_HiddenSubQty_FieldAndAllocationNotDisclosed()
     {

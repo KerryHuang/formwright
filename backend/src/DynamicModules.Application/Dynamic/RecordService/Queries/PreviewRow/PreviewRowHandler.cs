@@ -27,6 +27,15 @@ public class PreviewRowHandler(
         var parentKey = ModuleRelations.ParentKeyOf(module);
         var header = parentKey is null ? module : await modules.GetByKeyAsync(parentKey, includeChildren: true, ct);
         if (!header.IsReadable()) return ServiceResult.NotFound(RecordMapper.ModuleNotFound);
+        // 子表（s2g5 D-113）：上層也是明細時，讀取權、動作與資料範圍一律看最上層表頭；找不到或還是明細就不放行（fail closed）
+        var parentDetailKey = ModuleRelations.ParentKeyOf(header);
+        var directParent = header;
+        if (parentDetailKey is not null)
+        {
+            if (await modules.GetByKeyAsync(parentDetailKey, includeChildren: true, ct) is not { } root || !root.IsReadable()
+                || ModuleRelations.IsDetail(root)) return ServiceResult.Forbidden();
+            header = root;
+        }
 
         var read = await guard.AuthorizeAsync(header, PermissionAction.Read, ct);
         if (read.Permissions is not { } headerPerms) return read.Denied!;
@@ -77,10 +86,15 @@ public class PreviewRowHandler(
             if (await records.GetAsync(id, ct) is not { DeleteFlag: false } row || row.ModuleId != module.Id) return false;
             if (parentKey is not null)
             {
-                var link = RecordValueProcessor.Parse(row.ValuesJson).GetValueOrDefault(ModuleRelations.DetailFieldOf(module)!.Key);
-                if (!long.TryParse(Domain.Lookups.LookupMatch.KeyOf(link), NumberStyles.None, CultureInfo.InvariantCulture, out var headerId)
-                    || await records.GetAsync(headerId, ct) is not { DeleteFlag: false } owner) return false;
-                row = owner;
+                // 子表列先找到所屬明細列，再找到根表頭的記錄；資料範圍看根表頭記錄
+                var levels = parentDetailKey is null ? new[] { module } : new[] { module, directParent };
+                foreach (var level in levels)
+                {
+                    var link = RecordValueProcessor.Parse(row.ValuesJson).GetValueOrDefault(ModuleRelations.DetailFieldOf(level)!.Key);
+                    if (!long.TryParse(Domain.Lookups.LookupMatch.KeyOf(link), NumberStyles.None, CultureInfo.InvariantCulture, out var ownerId)
+                        || await records.GetAsync(ownerId, ct) is not { DeleteFlag: false } owner) return false;
+                    row = owner;
+                }
             }
             return headerPerms.InScope(row.OwnerUserId);
         }
