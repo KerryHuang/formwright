@@ -72,7 +72,9 @@ public class CheckStage(
         }
 
         // 進入狀態時才驗的檢查（D-105）：表頭進入指定狀態時，把它底下屬於檢查模組的列全部當成寫入後的狀態評估
-        var enteredOnce = new HashSet<(long RecordId, long CheckId)>();
+        // 去重在 when 成立、asOf 求出之後（最終審查 F檢1）：同一個請求兩次進入同一狀態時，各次依當次的表頭值判斷；
+        // 只有「同一表頭、同一檢查、同一個 asOf」才視為重複（列都讀自目前資料，結果相同），違規訊息另由 violations 去重
+        var evaluatedOnce = new HashSet<(long RecordId, long CheckId, DateOnly? AsOf)>();
         foreach (var (header, entry) in await StatusChangedHeadersAsync(raw ?? merged, ct))
         {
             var statusKey = header.Workflow!.StatusFieldKey;
@@ -81,8 +83,7 @@ public class CheckStage(
             foreach (var (child, rowsAsync) in await DescendantsAsync(header, entry.RecordId, ct))
             {
                 var entering = (await ActiveAsync(child.Id, onEnter: true)).Where(c => c.Definition.OnEnter is { } on
-                    && on.StatusFieldId == header.Workflow.StatusFieldId && now is { } n && on.States.Contains(n) && (was is not { } w || !on.States.Contains(w))
-                    && enteredOnce.Add((entry.RecordId, c.Id))).ToList();
+                    && on.StatusFieldId == header.Workflow.StatusFieldId && now is { } n && on.States.Contains(n) && (was is not { } w || !on.States.Contains(w))).ToList();
                 if (entering.Count == 0) continue;
                 await FlushAsync();
                 var entries = (await rowsAsync()).Select(r => new JournalEntry(0, r.Id, child.Id, JournalKind.Modified, null, false, r.ValuesJson, false, true, r.OwnerUserId)).ToList();
@@ -102,6 +103,7 @@ public class CheckStage(
                     }
                     DateOnly? asOf = check.Definition.OnEnter!.AsOfFieldId is { } d && headerValues.GetValueOrDefault($"f_{d}") is { ValueKind: System.Text.Json.JsonValueKind.String } text
                         && DateOnly.TryParse(text.GetString(), System.Globalization.CultureInfo.InvariantCulture, out var day) ? day : null;
+                    if (!evaluatedOnce.Add((entry.RecordId, check.Id, asOf))) continue;
                     if (await EvaluateCheckAsync(child, check, entries, asOf) is { } failure) return failure;
                 }
             }

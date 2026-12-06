@@ -328,4 +328,58 @@ public sealed class OnEnterCheckCoreTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain("#甲 數量必須大於 0");
     }
+
+    /// <summary>
+    /// 最終審查 F檢1：同一個請求裡表頭兩次進入同一狀態（草稿 → 已過帳 → 草稿 → 已過帳），檢查帶表頭 when：
+    /// 第一次進入時條件不成立，第二次成立。第二次進入要照當次的 when 評估，不能因為第一次已「進入過」就略過。
+    /// </summary>
+    [Fact]
+    public async Task FC1_SameStateEnteredTwiceInOneRequest_SecondEntryEvaluatedWithItsOwnWhen()
+    {
+        const string poke = """
+            ,
+            { "code": "sl-poke", "key": "tsl-poke", "name": { "zh-TW": "觸發單" }, "kind": "standalone", "titleField": "no",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "fields": [
+                { "code": "no", "type": "text", "label": { "zh-TW": "單號" }, "config": { "required": true } },
+                { "code": "doc", "type": "reference", "label": { "zh-TW": "單據" }, "config": { "refTarget": { "kind": "module", "key": "sl-doc" } } } ] } ] }
+            """;
+        const string events = """
+            ,
+              "checks": [
+                { "code": "tsl-qty-positive", "name": { "zh-TW": "數量大於零" }, "active": true, "module": "sl-line",
+                  "groupBy": ["sl-line.doc", "sl-line.name"], "function": "count", "field": null,
+                  "where": { "all": [ { "field": "sl-line.qty", "op": "lte", "value": 0 } ] },
+                  "assert": { "op": "lte", "limit": { "const": 0, "field": null, "via": null } },
+                  "message": { "zh-TW": "#{f:name} 數量必須大於 0" },
+                  "onEnter": { "status": "sl-doc.status", "states": ["posted"],
+                               "when": { "all": [ { "field": "sl-doc.no", "op": "eq", "value": "GO" } ] } } }
+              ],
+              "events": [ { "code": "tsl-poke-bounce", "name": { "zh-TW": "觸發單來回推進單據" }, "active": true, "source": "sl-poke",
+                "trigger": { "on": "create" }, "when": null,
+                "effects": [
+                  { "code": "post1", "kind": "update", "target": "sl-doc", "via": "sl-poke.doc", "set": [ { "to": "sl-doc.status", "const": "opt_posted" } ] },
+                  { "code": "back", "kind": "update", "target": "sl-doc", "via": "sl-poke.doc",
+                    "set": [ { "to": "sl-doc.status", "const": "opt_draft" }, { "to": "sl-doc.no", "const": "GO" } ] },
+                  { "code": "post2", "kind": "update", "target": "sl-doc", "via": "sl-poke.doc", "set": [ { "to": "sl-doc.status", "const": "opt_posted" } ] } ] } ]
+            """;
+        var json = SubLineCoreTests.Package(22, extraModules: poke, events: events)
+            .Replace("""{ "option": "posted", "readOnly": true } ],""", """{ "option": "posted" } ],""")
+            .Replace("""[ { "from": "draft", "to": "posted", "groups": [] } ]""",
+                """[ { "from": "draft", "to": "posted", "groups": [] }, { "from": "posted", "to": "draft", "groups": [] } ]""");
+        json.Should().Contain("\"from\": \"posted\", \"to\": \"draft\"").And.Contain("{ \"option\": \"posted\" } ]");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await Body(opened));
+
+        var doc = await CreateDocAsync(("甲", 0m, []));
+        var p = await FieldsByLabel(_admin, "tsl-poke");
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/tsl-poke/records", new
+        {
+            values = new Dictionary<string, object> { [p["單號"]] = "P-1", [p["單據"]] = doc.GetProperty("id").GetInt64() }
+        });
+        var body = await Body(res);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, "第二次進入已過帳時單號是 GO，檢查要執行：" + body);
+        body.Should().Contain("#甲 數量必須大於 0");
+    }
 }
