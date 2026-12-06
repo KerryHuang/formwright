@@ -29,11 +29,15 @@ public class ConversionsController(IMediator mediator) : ControllerBase
 
     [HttpPut("conversions/{key}")]
     [BufferBody]
-    public async Task<IActionResult> Update(string key, ConversionInput body) =>
-        (await mediator.Send(new UpdateConversionRequest(key, body, Designer: true)
+    public async Task<IActionResult> Update(string key, ConversionInput body)
+    {
+        var subLines = await ExplicitNullBody.ReadAsync(Request, "definition", "lines", "subLines");
+        if (subLines == BodyKeyState.Duplicate) return ExplicitNullBody.DuplicateResult(this, "definition", "lines", "subLines");
+        return (await mediator.Send(new UpdateConversionRequest(key, body, Designer: true)
         {
-            SubLinesExplicitNull = await ExplicitNullBody.IsExplicitNullAsync(Request, "definition", "lines", "subLines")
+            SubLinesExplicitNull = subLines == BodyKeyState.ExplicitNull
         })).ToActionResult(this);
+    }
 
     [HttpDelete("conversions/{key}")]
     public async Task<IActionResult> Delete(string key) =>

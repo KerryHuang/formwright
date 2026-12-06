@@ -36,7 +36,7 @@ public static class MessageText
         ConvertGuardDropped = nameof(ConvertGuardDropped), ConvertGuardDroppedUnnamed = nameof(ConvertGuardDroppedUnnamed),
         AttachmentNotList = nameof(AttachmentNotList), AttachmentForged = nameof(AttachmentForged),
         // 記錄寫入、狀態轉移、刪除、唯讀鎖定
-        Required = nameof(Required), RecordReadOnly = nameof(RecordReadOnly), OptionOutOfRange = nameof(OptionOutOfRange),
+        Required = nameof(Required), BodyKeyDuplicate = nameof(BodyKeyDuplicate), RecordReadOnly = nameof(RecordReadOnly), OptionOutOfRange = nameof(OptionOutOfRange),
         UnknownDetail = nameof(UnknownDetail), DetailRowNotFound = nameof(DetailRowNotFound), TooManyDetailRows = nameof(TooManyDetailRows),
         AppKindInvalid = nameof(AppKindInvalid), AppTemplateNoIntegrations = nameof(AppTemplateNoIntegrations),
         AppRequiresTemplate = nameof(AppRequiresTemplate), AppRequiresNotMaster = nameof(AppRequiresNotMaster), AppPartnerIsTemplate = nameof(AppPartnerIsTemplate),
@@ -715,6 +715,9 @@ public static class MessageText
         [AttachmentNotList] = ("附件的值必須是檔案清單", "The attachment value must be a file list", "ค่าของไฟล์แนบต้องเป็นรายการไฟล์", "Giá trị tệp đính kèm phải là danh sách tệp"),
         [AttachmentForged] = ("附件只能透過上傳加入", "Attachments can only be added by uploading", "เพิ่มไฟล์แนบได้โดยการอัปโหลดเท่านั้น", "Chỉ có thể thêm tệp đính kèm bằng cách tải lên"),
         [Required] = ("此欄位必填", "This field is required", "ต้องกรอกช่องนี้", "Trường này là bắt buộc"),
+        [BodyKeyDuplicate] = ("同一層的屬性名稱不能重複（不分大小寫）", "Property names must not repeat within the same object (case-insensitive)",
+            "ชื่อคุณสมบัติในระดับเดียวกันต้องไม่ซ้ำกัน (ไม่แยกตัวพิมพ์ใหญ่เล็ก)",
+            "Tên thuộc tính trong cùng một cấp không được trùng (không phân biệt hoa thường)"),
         [RecordReadOnly] = ("此記錄目前不可修改", "This record cannot be edited right now", "ระเบียนนี้แก้ไขไม่ได้ในขณะนี้", "Hiện không thể sửa bản ghi này"),
         [OptionOutOfRange] = ("選項不在可選範圍", "The option is not in the allowed range", "ตัวเลือกไม่อยู่ในช่วงที่เลือกได้", "Tùy chọn không nằm trong phạm vi cho phép"),
         [UnknownDetail] = ("明細模組不存在或未啟用", "The detail module does not exist or is not enabled",
