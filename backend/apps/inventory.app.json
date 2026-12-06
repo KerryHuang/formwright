@@ -5155,7 +5155,7 @@
                   "app": "item",
                   "key": "unit"
                 },
-                "showInList": true
+                "showInList": false
               }
             },
             {
@@ -5169,7 +5169,7 @@
               },
               "config": {
                 "scale": 3,
-                "showInList": true,
+                "showInList": false,
                 "isFilterable": true
               }
             },
@@ -5267,7 +5267,7 @@
                   "key": "reserve"
                 },
                 "readOnly": true,
-                "showInList": true
+                "showInList": false
               }
             },
             {
@@ -6133,7 +6133,7 @@
           },
           "config": {
             "readOnly": true,
-            "showInList": true,
+            "showInList": false,
             "isFilterable": true,
             "relation": "lineTrace",
             "refTarget": {
