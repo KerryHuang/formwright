@@ -152,6 +152,9 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         if (lastDim.Config.RefTarget?.Key is not { } targetKey || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target)
             throw AllocationIndexIncompleteException.Broken();
         var keys = suggest.Order.Where(k => k.ViaFieldId == lastDim.Id).ToList();
+        // 排序鍵失效（維度不是最後一個、或排序欄位不在候選模組或已停用）：定義已失效，不用殘值排序（s2g5 審查 R12）
+        var targetFields = target.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).Select(f => f.Id).ToHashSet();
+        if (keys.Count != suggest.Order.Count || keys.Any(k => !targetFields.Contains(k.FieldId))) throw AllocationIndexIncompleteException.Broken();
         var ids = candidates.Where(c => c.Key is not null).Select(c => long.Parse(c.Key!, CultureInfo.InvariantCulture)).ToList();
         var values = (await records.ListByIdsAsync(target.Id, ids, ct)).ToDictionary(r => r.Id.ToString(CultureInfo.InvariantCulture), r => RecordValueProcessor.Parse(r.ValuesJson));
         int Compare((string? Key, decimal OnHand) a, (string? Key, decimal OnHand) b)

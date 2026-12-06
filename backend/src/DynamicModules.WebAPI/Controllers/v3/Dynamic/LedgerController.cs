@@ -45,9 +45,11 @@ public class LedgerController(IMediator mediator) : ControllerBase
 
     /// <summary>依序建議（s2g5 C-06）：dims 是餘額維度扣掉最後一個（逗號分隔），qty 是要分配的量。</summary>
     [HttpGet("balances/{key}/suggest")]
+    /// 省略或空白的 dims 是空集合（單維度餘額，審查 R16）；非空時每一項都要是 Id，格式錯的項目照舊變成 null 由 handler 拒絕。
     public async Task<IActionResult> Suggest(string key, [FromQuery] string? dims, [FromQuery] decimal qty) =>
         (await mediator.Send(new Application.Dynamic.AllocationService.GetSuggestionRequest(key,
-            (dims ?? "").Split(',').Select(d => long.TryParse(d, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (long?)null).ToList(),
+            string.IsNullOrWhiteSpace(dims) ? []
+                : dims.Split(',').Select(d => long.TryParse(d, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (long?)null).ToList(),
             qty)))
         .ToActionResult(this);
 

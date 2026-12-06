@@ -16,7 +16,8 @@ public sealed record SuggestionResponse(string BalanceModuleKey, decimal Need, d
 
 /// <summary>
 /// 授權同可用量（D-58、D-76 的 fail closed）：餘額帳要能讀、資料範圍是全部、數量與維度欄位看得到，否則 403 AvailabilityRestricted；
-/// 前面維度的記錄要看得到；建議列的記錄看不到時只給 Id（標題 null）。沒宣告 suggest 回 404。
+/// 前面維度的記錄要看得到；排序鍵所在的候選模組要能讀、範圍全部、排序欄位看得到（審查 R2），否則同樣 403；
+/// 建議列的記錄看不到時只給 Id（標題 null）。沒宣告 suggest 回 404。
 /// </summary>
 public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository ledgers, IDynamicAccessGuard guard,
     AvailabilityCalculator calculator, AvailabilityAccess access, IRecordRepository records)
@@ -37,6 +38,10 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
             return ServiceResult.Invalid("dims", MessageRef.Of(MessageText.AvailabilityFilterInvalid));
         foreach (var id in request.Dims)
             if (await records.GetAsync(id!.Value, ct) is not { } dimRecord || !await access.CanSeeAsync(dimRecord, ct)) return ServiceResult.Forbidden();
+        // 審查 R2：排序用的是候選記錄（最後一個維度指向的模組）的欄位，順序本身就會透露它們的值；
+        // 候選模組要能讀、資料範圍是全部、排序欄位都看得到，否則和可用量一樣回 AvailabilityRestricted（fail closed，不只遮標題）
+        if (await CandidatesRestrictedAsync(fields, def, ct))
+            return ServiceResult.Forbidden(MessageRef.Of(MessageText.AvailabilityRestricted), MessageText.AvailabilityRestricted);
 
         List<(string? Key, decimal Qty, decimal OnHand)>? rows;
         try
@@ -58,5 +63,17 @@ public class GetSuggestionHandler(IModuleRepository modules, ILedgerRepository l
             result.Add(new SuggestionRow(dim, qty, onHand));
         }
         return ServiceResult.Success(new SuggestionResponse(balance.Key, request.Need, result.Sum(r => r.Qty), result));
+    }
+
+    private async Task<bool> CandidatesRestrictedAsync(Dictionary<long, Field> balanceFields, LedgerBalance def, CancellationToken ct)
+    {
+        if (def.Suggest is not { } suggest || suggest.Order.Count == 0) return false;
+        if (!balanceFields.TryGetValue(def.Dims[^1], out var lastDim) || lastDim.Config.RefTarget?.Key is not { } targetKey
+            || await modules.GetByKeyAsync(targetKey, includeChildren: true, ct) is not { } target)
+            return true;
+        var read = (await guard.AuthorizeAsync(target, PermissionAction.Read, ct)).Permissions;
+        if (read is not { OwnerUserIds: null }) return true;
+        var targetFields = target.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
+        return suggest.Order.Any(k => !targetFields.TryGetValue(k.FieldId, out var f) || !read.CanSee(f));
     }
 }

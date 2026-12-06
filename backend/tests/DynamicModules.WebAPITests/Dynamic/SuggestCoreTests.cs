@@ -195,4 +195,85 @@ public sealed class SuggestCoreTests : IDisposable
         row.GetProperty("excluded").GetDecimal().Should().Be(30m);
         row.GetProperty("allocated").GetDecimal().Should().Be(5m);
     }
+
+    private async Task<long> FieldIdAsync(string module, string label) =>
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("id").GetInt64();
+
+    private async Task GrantSalesAsync(string module, params (long FieldId, string Access)[] fields)
+    {
+        var res = await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+        {
+            groups = new[] { new { groupId = DashboardTestKit.GroupId(_app, "sales"),
+                privileges = new { read = true, add = true, edit = true, delete = true, printExport = true, pricing = true, approve = false }, scope = "all" } },
+            users = Array.Empty<object>(),
+            fields = fields.Select(f => new { fieldId = f.FieldId, groupId = DashboardTestKit.GroupId(_app, "sales"), access = f.Access }).ToArray(),
+            options = Array.Empty<object>()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+    }
+
+    /// <summary>
+    /// 審查 R2：非管理員 sales01 讀得到存量，但候選批的排序欄位（到期日）被隱藏、或讀不到批模組時，建議回 403 AvailabilityRestricted，
+    /// 不能用看不到的欄位排好順序再只遮標題。全部看得到時照常建議。
+    /// </summary>
+    [Fact]
+    public async Task R2_NonAdmin_OrderFieldHiddenOrCandidatesUnreadable_Restricted()
+    {
+        var (thing, place) = await SetupAsync();
+        await StockAsync(thing, place, await BatchAsync("L1", 30, -10), 5);
+        await StockAsync(thing, place, await BatchAsync("L2", 60, -20), 5);
+        await GrantSalesAsync(Stock);
+        await GrantSalesAsync(Thing);
+        await GrantSalesAsync(Place);
+        var sales = _app.AsUser("sales01");
+        var url = $"{Base}/balances/{Stock}/suggest?dims={thing},{place}&qty=6";
+
+        var noBatchRead = await sales.GetAsync(url);
+        noBatchRead.StatusCode.Should().Be(HttpStatusCode.Forbidden, await Body(noBatchRead));
+        (await Body(noBatchRead)).Should().Contain("AvailabilityRestricted");
+
+        await GrantSalesAsync(Batch);
+        var ok = await sales.GetAsync(url);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK, await Body(ok));
+
+        await GrantSalesAsync(Batch, (await FieldIdAsync(Batch, "到期日"), "hidden"));
+        var hidden = await sales.GetAsync(url);
+        hidden.StatusCode.Should().Be(HttpStatusCode.Forbidden, await Body(hidden));
+        (await Body(hidden)).Should().Contain("AvailabilityRestricted");
+    }
+
+    /// <summary>審查 R12：只被 suggest.order 引用的欄位（首次日期）不能停用。</summary>
+    [Fact]
+    public async Task R12_SuggestOrderField_CannotBeDeactivated()
+    {
+        await SetupAsync();
+        var res = await _admin.PutAsJsonAsync($"{Base}/fields/{await FieldIdAsync(Batch, "首次日期")}/status", new { status = "Inactive" });
+        var body = await Body(res);
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+        body.Should().Contain("LedgerFieldInUse");
+    }
+
+    /// <summary>審查 R16：單維度餘額（只有批）的 suggest 不帶 dims 也能呼叫；dims 帶了格式錯的值照樣拒絕。</summary>
+    [Fact]
+    public async Task R16_SingleDimSuggest_NoDims_Works_BadDimsRejected()
+    {
+        var json = Package.Replace("\"dims\": [\"g-stock.thing\", \"g-stock.place\", \"g-stock.batch\"]", "\"dims\": [\"g-stock.batch\"]");
+        json = json[..json.LastIndexOf(',', json.IndexOf("{ \"module\": \"g-hold\"", StringComparison.Ordinal))] + " ]\n}\n";
+        json.Should().Contain("\"dims\": [\"g-stock.batch\"]").And.NotContain("\"allocation\"");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        (await _admin.PostAsJsonAsync($"{Apps}/packages/test-suggest/open", new { groupMap = new Dictionary<string, object>() }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var thing = await CreateAsync(Thing, ("名稱", "物件甲"));
+        var place = await CreateAsync(Place, ("名稱", "地點甲"));
+        await StockAsync(thing, place, await BatchAsync("L1", 30, -10), 5);
+
+        var res = await _admin.GetAsync($"{Base}/balances/{Stock}/suggest?qty=3");
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await Body(res));
+        (await JsonOf(res)).GetProperty("suggested").GetDecimal().Should().Be(3m);
+        (await _admin.GetAsync($"{Base}/balances/{Stock}/suggest?dims=&qty=3")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _admin.GetAsync($"{Base}/balances/{Stock}/suggest?dims=x&qty=3")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
 }
