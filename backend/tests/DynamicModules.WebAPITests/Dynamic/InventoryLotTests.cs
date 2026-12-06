@@ -1174,4 +1174,39 @@ public sealed class InventoryLotTests : IDisposable
         var noted = await EditAsync("備註", "虛構備註");
         noted.StatusCode.Should().Be(HttpStatusCode.OK, await noted.Content.ReadAsStringAsync());
     }
+    /// <summary>
+    /// fix2 N9（D-134）：L1 進 10，第一次採退 5（預填 10 改成 5）過帳；第二次採退剩下的 5 → 預填扣掉已退量只帶 5，
+    /// 草稿建得起來、過帳後 L1 歸零。已取消的退回不算已退量。
+    /// </summary>
+    [Fact]
+    public async Task N9_SecondPartialReturn_PrefillDeductsReturned_Creates()
+    {
+        var w = await WorldAsync();
+        var receipt = await PostedReceiptAsync(w, 10, ("L1", 90, 10));
+        var lots = await LotsAsync(w);
+        var ps = await w.Rig.F("preturn-lot");
+
+        var first = await ConvertAsync("inv-receipt-to-preturn", receipt, w.Rig.Key("receipt-line"), 5);
+        var line = first.GetProperty("details").GetProperty(w.Rig.Key("preturn-line"))[0];
+        var rows = SubRows(first, w.Rig.Key("preturn-line"), w.Rig.Key("preturn-lot"));
+        rows.Select(x => Num(x, ps["數量（庫存單位）"])).Should().Equal(10m);
+        var edited = await _admin.PutAsJsonAsync($"{Base}/records/{Id(first)}", new
+        {
+            values = new Dictionary<string, object>(), rowVersion = first.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("preturn-line")] = [new { id = Id(line), rowVersion = line.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object>(),
+                    details = new Dictionary<string, object[]> { [w.Rig.Key("preturn-lot")] = [new { id = Id(rows[0]), rowVersion = rows[0].GetProperty("rowVersion").GetString(),
+                        values = new Dictionary<string, object> { [ps["數量（庫存單位）"]] = 5 } }] } }]
+            }
+        });
+        edited.StatusCode.Should().Be(HttpStatusCode.OK, await edited.Content.ReadAsStringAsync());
+        await w.Rig.TransitionOk(_admin, await w.Rig.GetAsync(Id(first)), "preturn", "已過帳");
+
+        var second = await ConvertAsync("inv-receipt-to-preturn", receipt, w.Rig.Key("receipt-line"), 5);
+        SubRows(second, w.Rig.Key("preturn-line"), w.Rig.Key("preturn-lot")).Select(x => (Str(x, ps["批號"]), Num(x, ps["數量（庫存單位）"])))
+            .Should().Equal(("L1", 5m));
+        await w.Rig.TransitionOk(_admin, second, "preturn", "已過帳");
+        (await LotMovesAsync(w)).Where(m => m.Qty < 0).Should().Equal([(lots["L1"], -5m), (lots["L1"], -5m)]);
+    }
 }

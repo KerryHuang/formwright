@@ -285,4 +285,66 @@ public sealed class SubLineConversionCoreTests : IDisposable
         (retLine.TryGetProperty("details", out var dd) && dd.ValueKind == JsonValueKind.Object && dd.TryGetProperty(RetAlloc, out var rows)
             ? rows.GetArrayLength() : 0).Should().Be(0, "追溯欄位寫不進去就整個子表不複製，不建缺追溯的子表列");
     }
+    private const string QtyCopy = "{ \"from\": \"sl-alloc.qty\", \"to\": \"sl-ret-alloc.qty\" }";
+
+    /// <summary>
+    /// fix2 N9（D-134，核心、不開庫存）：subLines 宣告 quantity 後，第二次轉換預填「來源量 − 已轉量」，扣完的列不帶。
+    /// 回單（沒有流程）第一次轉換後把 A 改成 20；第二次 A 帶 40、B 已轉滿不帶。
+    /// </summary>
+    [Fact]
+    public async Task N9_SubLinesQuantity_SecondConversionPrefillsRemaining()
+    {
+        var events = Conversions.Replace(", " + QtyCopy + " ] } } } ]", " ], \"quantity\": " + QtyCopy + " } } } ]");
+        events.Should().NotBe(Conversions);
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(22, extraModules: Modules, events: events), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await Body(imported));
+        (await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() }))
+            .StatusCode.Should().Be(HttpStatusCode.Created);
+        var (doc, lineId, _) = await PostedDocAsync();
+        var ra = await FieldsByLabel(_admin, RetAlloc);
+
+        var first = await ConvertAsync(doc.GetProperty("id").GetInt64(), lineId, 30m);
+        first.StatusCode.Should().Be(HttpStatusCode.Created, await Body(first));
+        var firstRec = await JsonOf(first);
+        var firstId = (firstRec.TryGetProperty("record", out var fr) ? fr : firstRec).GetProperty("id").GetInt64();
+        var reread = await JsonOf(await _admin.GetAsync($"{Base}/records/{firstId}"));
+        var retLine = reread.GetProperty("details").GetProperty(RetLine)[0];
+        var rows = retLine.GetProperty("details").GetProperty(RetAlloc).EnumerateArray().ToList();
+        rows.Select(x => x.GetProperty("values").GetProperty(ra["數量"]).GetDecimal()).Should().Equal(60m, 40m);
+        var edit = await _admin.PutAsJsonAsync($"{Base}/records/{firstId}", new
+        {
+            values = new Dictionary<string, object>(), rowVersion = reread.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [RetLine] = [new { id = retLine.GetProperty("id").GetInt64(), rowVersion = retLine.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object>(),
+                    details = new Dictionary<string, object[]> { [RetAlloc] = [new { id = rows[0].GetProperty("id").GetInt64(), rowVersion = rows[0].GetProperty("rowVersion").GetString(),
+                        values = new Dictionary<string, object> { [ra["數量"]] = 20m } }] } }]
+            }
+        });
+        edit.StatusCode.Should().Be(HttpStatusCode.OK, await Body(edit));
+
+        var second = await ConvertAsync(doc.GetProperty("id").GetInt64(), lineId, 30m);
+        second.StatusCode.Should().Be(HttpStatusCode.Created, await Body(second));
+        var secondRec = await JsonOf(second);
+        var secondId = (secondRec.TryGetProperty("record", out var sr) ? sr : secondRec).GetProperty("id").GetInt64();
+        var line2 = (await JsonOf(await _admin.GetAsync($"{Base}/records/{secondId}"))).GetProperty("details").GetProperty(RetLine)[0];
+        line2.GetProperty("details").GetProperty(RetAlloc).EnumerateArray()
+            .Select(x => (x.GetProperty("values").GetProperty(ra["代號"]).GetString(), x.GetProperty("values").GetProperty(ra["數量"]).GetDecimal()))
+            .Should().Equal(("A", 40m));
+    }
+
+    /// <summary>fix2 N9：quantity 要有 sourceField（扣已轉量靠追溯），沒有就匯入拒絕。</summary>
+    [Fact]
+    public async Task N9_SubLinesQuantityWithoutSourceField_Rejected()
+    {
+        var events = Conversions.Replace(", " + QtyCopy + " ] } } } ]", " ], \"quantity\": " + QtyCopy + " } } } ]")
+            .Replace("\"sourceField\": \"sl-ret-alloc.sourceAlloc\",", "");
+        events.Should().NotContain("sourceAlloc\",");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(22, extraModules: Modules, events: events), Encoding.UTF8, "application/json"));
+        var body = await Body(imported);
+        imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("subLines.quantity");
+    }
 }

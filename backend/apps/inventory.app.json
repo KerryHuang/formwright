@@ -7476,6 +7476,10 @@
           "sourceModule": "shipment-lot",
           "targetModule": "sreturn-lot",
           "sourceField": "sreturn-lot.sourceAlloc",
+          "quantity": {
+            "from": "shipment-lot.qty",
+            "to": "sreturn-lot.qty"
+          },
           "copy": [
             {
               "from": "shipment-lot.lot",
@@ -7484,10 +7488,6 @@
             {
               "from": "shipment-lot.expiry",
               "to": "sreturn-lot.expiry"
-            },
-            {
-              "from": "shipment-lot.qty",
-              "to": "sreturn-lot.qty"
             }
           ]
         }
@@ -7564,6 +7564,10 @@
           "sourceModule": "receipt-lot",
           "targetModule": "preturn-lot",
           "sourceField": "preturn-lot.sourceAlloc",
+          "quantity": {
+            "from": "receipt-lot.qty",
+            "to": "preturn-lot.qty"
+          },
           "copy": [
             {
               "from": "receipt-lot.lotNo",
@@ -7572,10 +7576,6 @@
             {
               "from": "receipt-lot.expiry",
               "to": "preturn-lot.expiry"
-            },
-            {
-              "from": "receipt-lot.qty",
-              "to": "preturn-lot.qty"
             }
           ]
         }

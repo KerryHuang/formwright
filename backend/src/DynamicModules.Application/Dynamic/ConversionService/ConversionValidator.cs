@@ -162,6 +162,17 @@ public class ConversionValidator(IModuleRepository modules, RequiredTextGuard re
             else protectedTargets.Add(trace.Id);
         }
         CheckCopy(sub.Copy, ActiveFields(sourceSub), to, protectedTargets, "definition.lines.subLines.copy", errors);
+        // 數量對應（fix2 N9）：兩邊都是數字欄位、要有追溯欄位，不能和 copy 或追溯欄位寫同一個目的欄位
+        if (sub.Quantity is { } q)
+        {
+            var from = ActiveFields(sourceSub);
+            // 已轉量經追溯欄位的索引找（ListByRef），所以追溯欄位要是參照
+            if (sub.SourceFieldId is not { } qTrace || to.GetValueOrDefault(qTrace)?.Type != FieldType.Reference
+                || !from.TryGetValue(q.From, out var qf) || !to.TryGetValue(q.To, out var qt)
+                || qf.Type is not (FieldType.Decimal or FieldType.Integer) || qt.Type is not (FieldType.Decimal or FieldType.Integer)
+                || protectedTargets.Contains(q.To) || sub.Copy.Any(m => m.To == q.To))
+                Err("definition.lines.subLines.quantity", "數量對應要是來源與目標子表的數字欄位、不與複製欄位重複，且追溯欄位要是指向來源子表的參照");
+        }
     }
 
     /// <summary>

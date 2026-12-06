@@ -296,6 +296,8 @@
           "subLines": { "type": "object", "required": ["sourceModule", "targetModule", "copy"], "additionalProperties": false,
             "description": "格式 22 起（s2g5 D-109）：每轉一列，把來源列的子表列依 copy 複製到目標列的子表；sourceField 是目標子表上存來源子表列的追溯欄位（可省略）。讀不到來源子表或對應欄位有任一看不到時整個不複製",
             "properties": { "sourceModule": { "type": "string" }, "targetModule": { "type": "string" }, "sourceField": { "type": "string" },
+              "quantity": { "type": "object", "required": ["from", "to"], "additionalProperties": false, "description": "fix2 N9：數量對應，預填來源量扣掉已轉量（已取消的不算），扣完的列不帶；要有 sourceField",
+                "properties": { "from": { "type": "string" }, "to": { "type": "string" } } },
               "copy": { "type": "array", "items": { "type": "object", "required": ["from", "to"], "properties": { "from": { "type": "string" }, "to": { "type": "string" } } } } } } } }
       }
     },

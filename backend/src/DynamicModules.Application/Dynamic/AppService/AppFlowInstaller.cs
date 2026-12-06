@@ -436,6 +436,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
             {
                 names.AddRange(subLines.Copy.SelectMany(x => new[] { x.From, x.To }));
                 if (subLines.SourceField is { } subTrace) names.Add(subTrace);
+                if (subLines.Quantity is { } subQty) names.AddRange([subQty.From, subQty.To]);
             }
         }
         names.AddRange((c.Header.Set ?? []).Select(x => x.To));
@@ -462,7 +463,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 ln.Fulfills is { } fulfills ? Id(fulfills) : null)
             {
                 SubLines = ln.SubLines is { } sl ? new ConversionSubLines(ids.ModuleKeys[sl.SourceModule], ids.ModuleKeys[sl.TargetModule],
-                    sl.Copy.Select(Map).ToList(), sl.SourceField is { } sf ? Id(sf) : null) : null
+                    sl.Copy.Select(Map).ToList(), sl.SourceField is { } sf ? Id(sf) : null) { Quantity = sl.Quantity is { } sq ? Map(sq) : null } : null
             }
             : null;
         var definition = new ConversionDefinition(

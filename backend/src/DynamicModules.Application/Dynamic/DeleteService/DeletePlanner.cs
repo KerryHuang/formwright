@@ -394,6 +394,7 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             {
                 refs.AddRange(sub.Copy.SelectMany(m => new[] { m.From, m.To }));
                 if (sub.SourceFieldId is { } subTrace) refs.Add(subTrace);
+                if (sub.Quantity is { } subQty) refs.AddRange([subQty.From, subQty.To]);
             }
             var hitsModule = moduleIds.Contains(c.SourceModuleId) || moduleIds.Contains(c.TargetModuleId)
                              || (d.Lines is { } lines && (moduleKeys.Contains(lines.SourceModuleKey) || moduleKeys.Contains(lines.TargetModuleKey)))

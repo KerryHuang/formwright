@@ -740,8 +740,9 @@ public sealed partial class AppExporter(
                 {
                     var subCopies = sl.Copy.Select(Copy).ToList();
                     var subTrace = sl.SourceFieldId is { } st ? names.Field(st) : null;
-                    if (subCopies.All(x => x is not null) && (sl.SourceFieldId is null || subTrace is not null))
-                        subLines = new AppConversionSubLines(codeOf[ssm.Id], codeOf[stm.Id], subCopies.OfType<AppCopy>().ToList(), subTrace);
+                    var subQty = sl.Quantity is { } sq ? Copy(sq) : null;
+                    if (subCopies.All(x => x is not null) && (sl.SourceFieldId is null || subTrace is not null) && (sl.Quantity is null || subQty is not null))
+                        subLines = new AppConversionSubLines(codeOf[ssm.Id], codeOf[stm.Id], subCopies.OfType<AppCopy>().ToList(), subTrace) { Quantity = subQty };
                 }
                 if (sm is null || tm is null || trace is null || qty is null || copies.Any(x => x is null) || (l.Where is not null && where is null)
                     || (l.FulfillsFieldId is not null && fulfills is null) || (l.SubLines is not null && subLines is null)) ok = false;

@@ -55,8 +55,14 @@ public record ConversionLines(
 /// <summary>
 /// SourceModuleKey：來源明細的子表；TargetModuleKey：目標明細的子表；Copy：來源子表欄位 → 目標子表欄位；
 /// SourceFieldId（可省略）：目標子表上存來源子表列 Id 的欄位（明細追溯）。來源子表看不到的欄位不複製，讀不到子表就整個不複製。
+/// Quantity（可省略，s2g5 fix2 N9）：數量對應；宣告了就預填「來源量 − 已轉量」（已轉量＝目標子表經追溯欄位指向同一列、表頭不是取消類狀態的數量合計），
+/// 扣完為 0 的列不帶。要有 SourceFieldId。
 /// </summary>
-public record ConversionSubLines(string SourceModuleKey, string TargetModuleKey, List<FillMapping> Copy, long? SourceFieldId = null);
+public record ConversionSubLines(string SourceModuleKey, string TargetModuleKey, List<FillMapping> Copy, long? SourceFieldId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FillMapping? Quantity { get; init; }
+}
 
 /// <summary>
 /// 轉換超轉容許（超轉容許設計 D-02～D-04、TD-01）：不變式「佔量的已轉量 ≤ <see cref="Limit"/>」。

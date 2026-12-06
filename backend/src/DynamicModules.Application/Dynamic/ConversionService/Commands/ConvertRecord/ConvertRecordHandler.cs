@@ -240,10 +240,14 @@ public class ConvertRecordHandler(
         if ((await guard.AuthorizeDetailAsync(targetLine, targetSub, PermissionAction.Add, ct)).Permissions is not { } addPerms) return null;
         var sourceFields = sourceSub.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         // 對應的來源欄位有任一看不到：整個不複製（不建只有追溯、缺數量的子表列）
-        if (sub.Copy.Any(m => !sourceFields.TryGetValue(m.From, out var f) || !readPerms.CanSee(f))) return null;
+        if (sub.Copy.Select(m => m.From).Concat(sub.Quantity is { } sq ? [sq.From] : []).Any(id => !sourceFields.TryGetValue(id, out var f) || !readPerms.CanSee(f))) return null;
         var targetFields = targetSub.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
         // 追溯欄位也照操作者的寫入權限（fix2 N3，D-129）：寫不進去就整個不複製，不建缺追溯的子表列、也不繞過欄位權限
         if (sub.SourceFieldId is { } traceId && (!targetFields.TryGetValue(traceId, out var traceField) || !addPerms.CanWrite(traceField))) return null;
+        // 數量對應（fix2 N9，D-134）：目的數量欄位寫不進去同樣整個不複製
+        if (sub.Quantity is { } qm && (!targetFields.TryGetValue(qm.To, out var qtyField) || !addPerms.CanWrite(qtyField))) return null;
+        var cancelled = sub.Quantity is null ? null : await CancelledHeaderAsync(targetLine, ct);
+        var targetSubParent = ModuleRelations.DetailFieldOf(targetSub)!;
         var parentField = ModuleRelations.DetailFieldOf(sourceSub)!;
         return async lineId =>
         {
@@ -256,11 +260,63 @@ public class ConvertRecordHandler(
                 {
                     values[$"f_{trace}"] = JsonSerializer.SerializeToElement(row.Id);
                     keys.Add($"f_{trace}");
+                    if (sub.Quantity is { } q)
+                    {
+                        // 預填「來源量 − 已轉量」；扣完的列不帶
+                        var remaining = (ConversionLedger.NumberOf(RecordValueProcessor.Parse(row.ValuesJson), $"f_{q.From}") ?? 0)
+                                        - await ConvertedSubAsync(trace, q.To, row.Id, targetSubParent, cancelled!, ct);
+                        if (remaining <= 0) continue;
+                        values[$"f_{q.To}"] = JsonSerializer.SerializeToElement(remaining);
+                        keys.Add($"f_{q.To}");
+                    }
                 }
                 rows.Add(new DetailRowInput(null, values, null, false, keys));
             }
             return rows.Count == 0 ? null : new Dictionary<string, List<DetailRowInput>> { [sub.TargetModuleKey] = rows };
         };
+    }
+
+    /// <summary>
+    /// 已轉量（fix2 N9）：目標子表經追溯欄位指向這一列的列，數量合計；列、所屬明細或表頭已刪、或表頭在取消類狀態的不算
+    /// （同子表檢查排除已取消的表頭，D-110）。以系統身分讀，只用來決定預填量。
+    /// </summary>
+    private async Task<decimal> ConvertedSubAsync(long traceId, long qtyId, long sourceRowId, Field lineField, CancelledHeader cancelled, CancellationToken ct)
+    {
+        var total = 0m;
+        foreach (var t in await records.ListByRefAsync(traceId, sourceRowId.ToString(CultureInfo.InvariantCulture), ct))
+        {
+            var values = RecordValueProcessor.Parse(t.ValuesJson);
+            if (ParentIdOf(values, lineField) is not { } lineId || await records.GetAsync(lineId, ct) is not { DeleteFlag: false } line) continue;
+            if (cancelled.HeaderField is { } hf)
+            {
+                if (ParentIdOf(RecordValueProcessor.Parse(line.ValuesJson), hf) is not { } headerId || await records.GetAsync(headerId, ct) is not { DeleteFlag: false } header) continue;
+                if (cancelled.StatusKey is { } sk && RecordValueProcessor.Parse(header.ValuesJson).GetValueOrDefault(sk) is { ValueKind: JsonValueKind.String } st
+                    && cancelled.Values.Contains(st.GetString()!)) continue;
+            }
+            total += ConversionLedger.NumberOf(values, $"f_{qtyId}") ?? 0;
+        }
+        return total;
+    }
+
+    private static long? ParentIdOf(IReadOnlyDictionary<string, JsonElement?> values, Field parentField) =>
+        values.GetValueOrDefault(parentField.Key) is { ValueKind: JsonValueKind.Number or JsonValueKind.String } v
+        && long.TryParse(Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(v), NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+
+    /// <summary>目標明細 → 表頭的路徑，與表頭取消類狀態的選項值。表頭沒有流程或沒有取消類狀態時 StatusKey 為 null（只排除已刪）。</summary>
+    private sealed record CancelledHeader(Field? HeaderField, string? StatusKey, IReadOnlySet<string> Values);
+
+    private async Task<CancelledHeader> CancelledHeaderAsync(Module targetLine, CancellationToken ct)
+    {
+        var headerField = ModuleRelations.DetailFieldOf(targetLine);
+        var header = ModuleRelations.ParentKeyOf(targetLine) is { } hk ? await modules.GetByKeyAsync(hk, includeChildren: true, ct) : null;
+        string? statusKey = null;
+        var values = new HashSet<string>();
+        if (header?.Workflow is { } wf && header.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == wf.StatusFieldId) is { } status)
+        {
+            values.UnionWith(wf.States.Where(s => s.Cancelled).Select(s => $"opt_{s.OptionId}"));
+            if (values.Count > 0) statusKey = status.Key;
+        }
+        return new CancelledHeader(headerField, statusKey, values);
     }
 
     /// <summary>

@@ -129,6 +129,8 @@ public static partial class AppPackageValidator
                             CheckCopies(subCopy, ssm, stm, $"{at}.lines.subLines.copy", Field, errors);
                             if (sub.SourceField is { } subTrace && !Field(subTrace, stm))
                                 errors.Add($"{at}.lines.subLines.sourceField: {subTrace} 必須是目標子表模組 {stm} 的欄位");
+                            if (sub.Quantity is { } subQty && (!Field(subQty.From, ssm) || !Field(subQty.To, stm)))
+                                errors.Add($"{at}.lines.subLines.quantity: 數量欄位必須分別是來源與目標子表模組的欄位");
                         }
                     }
                 }

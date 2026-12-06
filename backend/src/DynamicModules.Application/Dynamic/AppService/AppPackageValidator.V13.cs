@@ -147,6 +147,8 @@ public static partial class AppPackageValidator
                         (name, module) => module == ssm ? Of(name, module) : OwnField(name, module!), errors);
                     if (sub.SourceField is { } subTrace && !OwnField(subTrace, stm))
                         errors.Add($"{cat}.lines.subLines.sourceField: {subTrace} 必須是目標子表模組 {stm} 的欄位");
+                    if (sub.Quantity is { } subQty && (!Of(subQty.From, ssm) || !OwnField(subQty.To, stm)))
+                        errors.Add($"{cat}.lines.subLines.quantity: 數量欄位必須分別是夥伴來源子表與目標子表模組的欄位");
                 }
             }
             if (lines.Where is { } where)

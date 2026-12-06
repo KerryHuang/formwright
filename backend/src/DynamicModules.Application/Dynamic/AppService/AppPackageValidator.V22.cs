@@ -93,6 +93,9 @@ public static partial class AppPackageValidator
                 && (string.IsNullOrEmpty(sl.SourceModule) || string.IsNullOrEmpty(sl.TargetModule) || sl.Copy is null
                     || sl.Copy.Any(x => x is null || string.IsNullOrEmpty(x.From) || string.IsNullOrEmpty(x.To))))
                 errors.Add($"{at}.lines.subLines: 要有 sourceModule、targetModule 與 copy（每項都要有 from、to）");
+        foreach (var (c, at) in conversions)
+            if (c?.Lines?.SubLines is { Quantity: { } q } qsl && (string.IsNullOrEmpty(q.From) || string.IsNullOrEmpty(q.To) || string.IsNullOrEmpty(qsl.SourceField)))
+                errors.Add($"{at}.lines.subLines.quantity: 要有 from、to，且要宣告 sourceField（扣已轉量要靠追溯）");
     }
 
     /// <summary>套件驗證是靜態檢查，訊息用繁中固定句（同其他格式檢查）；執行期同一條規則的訊息鍵是 SubLineDepthExceeded。</summary>
