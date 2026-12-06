@@ -1800,6 +1800,11 @@
                   "kind": "module",
                   "key": "lot"
                 },
+                "parentFilter": {
+                  "sourceField": "shipment-line.item",
+                  "targetField": "lot.item",
+                  "scope": "header"
+                },
                 "showInList": true,
                 "fill": {
                   "mode": "lock",
@@ -2609,6 +2614,11 @@
                 "refTarget": {
                   "kind": "module",
                   "key": "lot"
+                },
+                "parentFilter": {
+                  "sourceField": "sreturn-line.item",
+                  "targetField": "lot.item",
+                  "scope": "header"
                 },
                 "readOnly": true,
                 "showInList": true
@@ -4059,6 +4069,11 @@
                   "kind": "module",
                   "key": "lot"
                 },
+                "parentFilter": {
+                  "sourceField": "adjust-line.item",
+                  "targetField": "lot.item",
+                  "scope": "header"
+                },
                 "showInList": true,
                 "fill": {
                   "mode": "lock",
@@ -4680,6 +4695,11 @@
                 "refTarget": {
                   "kind": "module",
                   "key": "lot"
+                },
+                "parentFilter": {
+                  "sourceField": "transfer-line.item",
+                  "targetField": "lot.item",
+                  "scope": "header"
                 },
                 "showInList": true,
                 "fill": {
@@ -5428,6 +5448,11 @@
                   "kind": "module",
                   "key": "lot"
                 },
+                "parentFilter": {
+                  "sourceField": "misc-line.item",
+                  "targetField": "lot.item",
+                  "scope": "header"
+                },
                 "showInList": true,
                 "fill": {
                   "mode": "lock",
@@ -6076,6 +6101,11 @@
                 "refTarget": {
                   "kind": "module",
                   "key": "lot"
+                },
+                "parentFilter": {
+                  "sourceField": "issue-line.item",
+                  "targetField": "lot.item",
+                  "scope": "header"
                 },
                 "showInList": true,
                 "fill": {
@@ -12250,6 +12280,155 @@
             }
           ]
         }
+      }
+    },
+    {
+      "code": "inv-misc-lot-required",
+      "name": {
+        "zh-TW": "入庫批號必填",
+        "en-US": "Inbound lot required",
+        "th": "ขารับเข้าต้องระบุล็อต",
+        "vi": "Nhập kho phải có lô"
+      },
+      "active": true,
+      "module": "misc-lot",
+      "groupBy": [
+        "misc-lot.line"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "misc-lot.lot",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "入庫的批號分配要選批號（期初未分批只能出庫）",
+        "en-US": "Inbound lot allocations must specify a lot (opening unassigned stock can only be issued)",
+        "th": "การจัดสรรล็อตขารับเข้าต้องระบุล็อต (ยอดยกมาที่ยังไม่แยกล็อตใช้ได้เฉพาะขาออก)",
+        "vi": "Phân bổ lô khi nhập phải chọn lô (tồn đầu kỳ chưa chia lô chỉ được xuất)"
+      },
+      "onEnter": {
+        "status": "misc.status",
+        "states": [
+          "posted"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "misc.type",
+              "op": "eq",
+              "value": "opt_misc-in"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "inv-issue-lot-required",
+      "name": {
+        "zh-TW": "入庫批號必填",
+        "en-US": "Inbound lot required",
+        "th": "ขารับเข้าต้องระบุล็อต",
+        "vi": "Nhập kho phải có lô"
+      },
+      "active": true,
+      "module": "issue-lot",
+      "groupBy": [
+        "issue-lot.line"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "issue-lot.lot",
+            "op": "isEmpty"
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "入庫的批號分配要選批號（期初未分批只能出庫）",
+        "en-US": "Inbound lot allocations must specify a lot (opening unassigned stock can only be issued)",
+        "th": "การจัดสรรล็อตขารับเข้าต้องระบุล็อต (ยอดยกมาที่ยังไม่แยกล็อตใช้ได้เฉพาะขาออก)",
+        "vi": "Phân bổ lô khi nhập phải chọn lô (tồn đầu kỳ chưa chia lô chỉ được xuất)"
+      },
+      "onEnter": {
+        "status": "issue.status",
+        "states": [
+          "posted"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "issue.type",
+              "op": "eq",
+              "value": "opt_issue-return"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "code": "inv-adjust-lot-required",
+      "name": {
+        "zh-TW": "入庫批號必填",
+        "en-US": "Inbound lot required",
+        "th": "ขารับเข้าต้องระบุล็อต",
+        "vi": "Nhập kho phải có lô"
+      },
+      "active": true,
+      "module": "adjust-lot",
+      "groupBy": [
+        "adjust-lot.line"
+      ],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "adjust-lot.lot",
+            "op": "isEmpty"
+          },
+          {
+            "field": "adjust-lot.qty",
+            "op": "gt",
+            "value": 0
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 0
+        }
+      },
+      "message": {
+        "zh-TW": "入庫的批號分配要選批號（期初未分批只能出庫）",
+        "en-US": "Inbound lot allocations must specify a lot (opening unassigned stock can only be issued)",
+        "th": "การจัดสรรล็อตขารับเข้าต้องระบุล็อต (ยอดยกมาที่ยังไม่แยกล็อตใช้ได้เฉพาะขาออก)",
+        "vi": "Phân bổ lô khi nhập phải chọn lô (tồn đầu kỳ chưa chia lô chỉ được xuất)"
+      },
+      "onEnter": {
+        "status": "adjust.status",
+        "states": [
+          "posted"
+        ]
       }
     }
   ],

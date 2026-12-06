@@ -232,29 +232,105 @@ public sealed class InventoryLotTests : IDisposable
     /// <summary>單據（調撥、雜項）草稿：一列，底下的批號分配（挑現有批號）。</summary>
     private static async Task<JsonElement> DocAsync(World w, string doc, Dictionary<string, object> header, decimal qty, params (long? Lot, decimal Qty)[] lots)
     {
+        var res = await DocResponseAsync(w, doc, header, qty, lots);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return await JsonOf(res);
+    }
+
+    private static async Task<HttpResponseMessage> DocResponseAsync(World w, string doc, Dictionary<string, object> header, decimal qty, params (long? Lot, decimal Qty)[] lots)
+    {
         var (h, l, s) = (await w.Rig.F(doc), await w.Rig.F($"{doc}-line"), await w.Rig.F($"{doc}-lot"));
-        var res = await w.Rig.Admin.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key(doc)}/records", new
+        var qtyLabel = doc == "adjust" ? "調整數量" : "數量";
+        var lotQtyLabel = doc == "adjust" ? "數量（庫存單位，增正減負）" : "數量（庫存單位）";
+        return await w.Rig.Admin.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key(doc)}/records", new
         {
             values = header.ToDictionary(x => h[x.Key], x => x.Value),
             details = new Dictionary<string, object[]>
             {
                 [w.Rig.Key($"{doc}-line")] = [new
                 {
-                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = qty },
+                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l[qtyLabel]] = qty },
                     details = new Dictionary<string, object[]>
                     {
                         [w.Rig.Key($"{doc}-lot")] = lots.Select(x => (object)new
                         {
                             values = x.Lot is { } lot
-                                ? new Dictionary<string, object> { [s["批號（空白＝期初未分批）"]] = lot, [s["數量（庫存單位）"]] = x.Qty }
-                                : new Dictionary<string, object> { [s["數量（庫存單位）"]] = x.Qty }
+                                ? new Dictionary<string, object> { [s["批號（空白＝期初未分批）"]] = lot, [s[lotQtyLabel]] = x.Qty }
+                                : new Dictionary<string, object> { [s[lotQtyLabel]] = x.Qty }
                         }).ToArray()
                     }
                 }]
             }
         });
-        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
-        return await JsonOf(res);
+    }
+
+    /// <summary>審查 R7：分配列選了別的品項的批號，存檔 400（上層過濾，伺服器驗），出庫、入庫都一樣；同品項的批號照存。</summary>
+    [Fact]
+    public async Task R7_LotOfAnotherItem_Rejected400()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 5, ("LA", 30, 5));
+        var other = w with { Item = await w.Rig.ItemAsync("隔熱片") };
+        (await SetItemAsync(w.Rig, other.Item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PostedReceiptAsync(other, 5, ("LB", 30, 5));
+        var lots = await LotsAsync(w);
+        var misc = new Dictionary<string, object>
+        {
+            ["類型"] = await w.Rig.Opt("misc", "類型", "雜項入"), ["原因"] = await w.Rig.Opt("misc", "原因", "其他"), ["倉庫"] = w.Warehouse
+        };
+        var s = await w.Rig.F("misc-lot");
+        var wrong = await DocResponseAsync(w, "misc", misc, 3, (lots["LB"], 3));
+        var body = await wrong.Content.ReadAsStringAsync();
+        wrong.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain($"details.{w.Rig.Key("misc-lot")}[0].{s["批號（空白＝期初未分批）"]}");
+
+        var shipLot = await w.Rig.F("shipment-lot");
+        var (h, l) = (await w.Rig.F("shipment"), await w.Rig.F("shipment-line"));
+        var ship = await _admin.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key("shipment")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["客戶"]] = w.Customer, [h["出庫倉"]] = w.Warehouse },
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("shipment-line")] = [new
+                {
+                    values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = 2 },
+                    details = new Dictionary<string, object[]> { [w.Rig.Key("shipment-lot")] = [new { values = new Dictionary<string, object> {
+                        [shipLot["批號（空白＝期初未分批）"]] = lots["LB"], [shipLot["數量（庫存單位）"]] = 2 } }] }
+                }]
+            }
+        });
+        ship.StatusCode.Should().Be(HttpStatusCode.BadRequest, await ship.Content.ReadAsStringAsync());
+
+        await w.Rig.TransitionOk(_admin, await DocAsync(w, "misc", misc, 3, (lots["LA"], 3)), "misc", "已過帳");
+    }
+
+    /// <summary>
+    /// 審查 R7：開關前的庫存是期初未分批，只能出庫用掉；雜項入、退料、盤盈的分配批號空白，過帳 400（草稿照存）。
+    /// 出庫方向（雜項出、盤虧）空白照常過帳。
+    /// </summary>
+    [Fact]
+    public async Task R7_InboundBlankLot_PostRejected_OutboundOpeningAllowed()
+    {
+        var w = await WorldAsync(opening: 50);
+        async Task Blocked(string doc, Dictionary<string, object> header, decimal qty)
+        {
+            var draft = await DocAsync(w, doc, header, qty, (null, qty));
+            var res = await w.Rig.TransitionAsync(_admin, draft, doc, "已過帳");
+            var body = await res.Content.ReadAsStringAsync();
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{doc}：{body}");
+            body.Should().Contain("入庫的批號分配要選批號");
+        }
+        var other = await w.Rig.Opt("misc", "原因", "其他");
+        await Blocked("misc", new() { ["類型"] = await w.Rig.Opt("misc", "類型", "雜項入"), ["原因"] = other, ["倉庫"] = w.Warehouse }, 5);
+        await Blocked("issue", new() { ["類型"] = await w.Rig.Opt("issue", "類型", "退料"), ["倉庫"] = w.Warehouse }, 5);
+        var count = await w.Rig.Opt("adjust", "原因", "盤點");
+        await Blocked("adjust", new() { ["原因"] = count, ["倉庫"] = w.Warehouse }, 3);
+
+        var outbound = await DocAsync(w, "misc", new() { ["類型"] = await w.Rig.Opt("misc", "類型", "雜項出"), ["原因"] = other, ["倉庫"] = w.Warehouse }, 5, (null, 5));
+        await w.Rig.TransitionOk(_admin, outbound, "misc", "已過帳");
+        var loss = await DocAsync(w, "adjust", new() { ["原因"] = count, ["倉庫"] = w.Warehouse }, -3, (null, -3));
+        await w.Rig.TransitionOk(_admin, loss, "adjust", "已過帳");
+        (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(42m);
     }
 
     [Fact]
