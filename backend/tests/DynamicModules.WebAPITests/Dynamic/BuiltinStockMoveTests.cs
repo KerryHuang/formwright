@@ -11,7 +11,7 @@ using R = DynamicModules.WebAPITests.Dynamic.SalesRig;
 namespace DynamicModules.WebAPITests.Dynamic;
 
 /// <summary>s2g1 內建積木包：庫存異動以庫存單位入帳並存單據單位快照、14 種異動類型、完工入庫（T-G5～T-G8）。</summary>
-public sealed class BuiltinStockMoveTests : IDisposable
+public abstract class BuiltinStockMoveTests : IDisposable
 {
     private const string Shipment = "inv-shipment", ShipmentLine = "inv-shipment-line", Move = "inv-move";
     private readonly TestApp _app = new();
@@ -86,136 +86,6 @@ public sealed class BuiltinStockMoveTests : IDisposable
         (await KindAsync(move)).Should().Be(await Kind(kind));
     }
 
-    [Fact]
-    public async Task Shipment2Boxes_MoveFields()
-    {
-        await SetupAsync();
-        var item = await WaterAsync();
-        await OpeningAsync(item, 100);
-
-        await PostShipmentAsync(item, 2, _box);
-
-        await AssertMoveAsync((await MovesAsync())[^1], -48, _box, -2, 24, "銷貨");
-    }
-
-    [Fact]
-    public async Task ShipmentCancel_MirrorNegatesDocQty_CopiesUnitAndRatio()
-    {
-        await SetupAsync();
-        var item = await WaterAsync();
-        await OpeningAsync(item, 100);
-        var shipment = await PostShipmentAsync(item, 2, _box);
-
-        await _rig.TransitionOk(Admin, shipment, "shipment", "已取消");
-
-        await AssertMoveAsync((await MovesAsync())[^1], 48, _box, 2, 24, "銷貨");
-    }
-
-    [Fact]
-    public async Task Kinds_ReceiptCountOpening()
-    {
-        await SetupAsync();
-        var item = await WaterAsync();
-        var supplier = await _rig.SupplierAsync("甲供應商");
-
-        var receipt = await _rig.ReceiptDraftAsync(supplier, _warehouse, item, 5);
-        await _rig.TransitionOk(Admin, receipt, "receipt", "已過帳");
-        await AssertMoveAsync((await MovesAsync())[^1], 5, _bottle, 5, 1, "進貨");
-
-        await _rig.TransitionOk(Admin, await _rig.AdjustDraftAsync(_warehouse, item, -2, "盤點"), "adjust", "已過帳");
-        await AssertMoveAsync((await MovesAsync())[^1], -2, _bottle, -2, 1, "盤點調整");
-
-        var opening = await _rig.TransitionOk(Admin, await _rig.AdjustDraftAsync(_warehouse, item, 10, "期初"), "adjust", "已過帳");
-        await AssertMoveAsync((await MovesAsync())[^1], 10, _bottle, 10, 1, "期初");
-
-        var before = (await MovesAsync()).Count;
-        await _rig.TransitionOk(Admin, opening, "adjust", "已取消");
-        var moves = await MovesAsync();
-        moves.Should().HaveCount(before + 1, "期初盤點取消只沖銷一次");
-        await AssertMoveAsync(moves[^1], -10, _bottle, -10, 1, "期初");
-    }
-
-    [Fact]
-    public async Task AdjustReasons_NoDamage()
-    {
-        await SetupAsync();
-        var module = await JsonOf(await Admin.GetAsync($"{Base}/modules/{_rig.Key("adjust")}"));
-        var reason = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
-            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "原因");
-
-        reason.GetProperty("options").EnumerateArray().Select(o => o.GetProperty("label").GetProperty("zh-TW").GetString())
-            .Should().Equal("盤點", "期初", "其他");
-    }
-
-    [Fact]
-    public async Task Origin_ShipmentMove()
-    {
-        await SetupAsync();
-        var item = await WaterAsync();
-        await OpeningAsync(item, 100);
-        var shipment = await PostShipmentAsync(item, 2, _box);
-        var line = shipment.GetProperty("details").GetProperty(ShipmentLine)[0];
-        var move = (await MovesAsync())[^1];
-
-        var origin = (await _rig.GetAsync(R.Id(move))).GetProperty("origin");
-        origin.GetRawText().Should().Contain(R.Id(shipment).ToString()).And.Contain(R.Id(line).ToString());
-
-        var list = await R.OkAsync(await Admin.GetAsync($"{Base}/modules/{Move}/records/paged?origin={R.Id(shipment)}&pagesSize=50"), HttpStatusCode.OK);
-        list.GetProperty("items").EnumerateArray().Select(R.Id).Should().Equal(R.Id(move));
-    }
-
-    [Fact]
-    public async Task StockUnit_AfterMove_409()
-    {
-        await SetupAsync();
-        var item = await WaterAsync();
-        await OpeningAsync(item, 1);
-
-        var res = await _sales.PutAsync(Admin, item, new() { [(await FieldsByLabel(Admin, ItemModule))["庫存單位"]] = await UnitIdAsync(Admin, "EA") });
-
-        res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
-    }
-
-    [Fact]
-    public async Task UsedUom_Delete409_Deactivate200()
-    {
-        await SetupAsync();
-        var item = await WaterAsync();
-        await NewDocAsync(R.Order, R.OrderLine, [("客戶", await _rig.CustomerAsync("晨曦機械"))], ("品項", item), ("單位", _box), ("數量", 1));
-
-        async Task<HttpResponseMessage> Row(Dictionary<string, object?> extra)
-        {
-            var record = await _sales.GetAsync(item);
-            var row = record.GetProperty("details").GetProperty("master-item-uom")[0];
-            var body = new Dictionary<string, object?>(extra) { ["id"] = R.Id(row), ["rowVersion"] = row.GetProperty("rowVersion").GetString() };
-            return await Admin.PutAsJsonAsync($"{Base}/records/{item}", new
-            {
-                values = new Dictionary<string, object>(), rowVersion = record.GetProperty("rowVersion").GetString(),
-                details = new Dictionary<string, object[]> { ["master-item-uom"] = [body] }
-            });
-        }
-
-        var deleted = await Row(new() { ["_delete"] = true, ["values"] = new Dictionary<string, object>() });
-        deleted.StatusCode.Should().Be(HttpStatusCode.Conflict, await deleted.Content.ReadAsStringAsync());
-        var off = await Row(new() { ["values"] = await ByKeyAsync("master-item-uom", ("啟用", false)) });
-        off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync());
-    }
-
-    [Fact]
-    public async Task InventoryOnly_ManualReceiptAndShipment()
-    {
-        await SetupAsync(sales: false, purchase: false);
-        var item = await WaterAsync();
-        var supplier = await _rig.SupplierAsync("甲供應商");
-        var receipt = await NewDocAsync("inv-receipt", "inv-receipt-line", [("供應商", supplier), ("入庫倉", _warehouse)],
-            ("品項", item), ("單位", _box), ("數量", 1));
-        await _rig.TransitionOk(Admin, receipt, "receipt", "已過帳");
-
-        await PostShipmentAsync(item, 4);
-
-        (await _rig.BalanceAsync(item, _warehouse)).Should().Be(20m);
-    }
-
     // ---- 完工入庫 ----
 
     /// <summary>自製的氣泡水：訂單 3 瓶確認 → 自動工令 → 發放 → 報工良品 3。</summary>
@@ -247,30 +117,166 @@ public sealed class BuiltinStockMoveTests : IDisposable
         return item;
     }
 
-    [Fact]
-    public async Task Receipt_KindProductionReceipt_DocUnitBottle()
+    public sealed class Part1 : BuiltinStockMoveTests
     {
-        await SetupAsync(production: true);
+        [Fact]
+        public async Task Shipment2Boxes_MoveFields()
+        {
+            await SetupAsync();
+            var item = await WaterAsync();
+            await OpeningAsync(item, 100);
 
-        await ProduceAsync();
+            await PostShipmentAsync(item, 2, _box);
 
-        await AssertMoveAsync((await MovesAsync())[^1], 3, _bottle, 3, 1, "完工入庫");
+            await AssertMoveAsync((await MovesAsync())[^1], -48, _box, -2, 24, "銷貨");
+        }
+
+        [Fact]
+        public async Task ShipmentCancel_MirrorNegatesDocQty_CopiesUnitAndRatio()
+        {
+            await SetupAsync();
+            var item = await WaterAsync();
+            await OpeningAsync(item, 100);
+            var shipment = await PostShipmentAsync(item, 2, _box);
+
+            await _rig.TransitionOk(Admin, shipment, "shipment", "已取消");
+
+            await AssertMoveAsync((await MovesAsync())[^1], 48, _box, 2, 24, "銷貨");
+        }
+
+        [Fact]
+        public async Task Kinds_ReceiptCountOpening()
+        {
+            await SetupAsync();
+            var item = await WaterAsync();
+            var supplier = await _rig.SupplierAsync("甲供應商");
+
+            var receipt = await _rig.ReceiptDraftAsync(supplier, _warehouse, item, 5);
+            await _rig.TransitionOk(Admin, receipt, "receipt", "已過帳");
+            await AssertMoveAsync((await MovesAsync())[^1], 5, _bottle, 5, 1, "進貨");
+
+            await _rig.TransitionOk(Admin, await _rig.AdjustDraftAsync(_warehouse, item, -2, "盤點"), "adjust", "已過帳");
+            await AssertMoveAsync((await MovesAsync())[^1], -2, _bottle, -2, 1, "盤點調整");
+
+            var opening = await _rig.TransitionOk(Admin, await _rig.AdjustDraftAsync(_warehouse, item, 10, "期初"), "adjust", "已過帳");
+            await AssertMoveAsync((await MovesAsync())[^1], 10, _bottle, 10, 1, "期初");
+
+            var before = (await MovesAsync()).Count;
+            await _rig.TransitionOk(Admin, opening, "adjust", "已取消");
+            var moves = await MovesAsync();
+            moves.Should().HaveCount(before + 1, "期初盤點取消只沖銷一次");
+            await AssertMoveAsync(moves[^1], -10, _bottle, -10, 1, "期初");
+        }
+
+        [Fact]
+        public async Task AdjustReasons_NoDamage()
+        {
+            await SetupAsync();
+            var module = await JsonOf(await Admin.GetAsync($"{Base}/modules/{_rig.Key("adjust")}"));
+            var reason = module.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+                .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "原因");
+
+            reason.GetProperty("options").EnumerateArray().Select(o => o.GetProperty("label").GetProperty("zh-TW").GetString())
+                .Should().Equal("盤點", "期初", "其他");
+        }
+
+        [Fact]
+        public async Task Origin_ShipmentMove()
+        {
+            await SetupAsync();
+            var item = await WaterAsync();
+            await OpeningAsync(item, 100);
+            var shipment = await PostShipmentAsync(item, 2, _box);
+            var line = shipment.GetProperty("details").GetProperty(ShipmentLine)[0];
+            var move = (await MovesAsync())[^1];
+
+            var origin = (await _rig.GetAsync(R.Id(move))).GetProperty("origin");
+            origin.GetRawText().Should().Contain(R.Id(shipment).ToString()).And.Contain(R.Id(line).ToString());
+
+            var list = await R.OkAsync(await Admin.GetAsync($"{Base}/modules/{Move}/records/paged?origin={R.Id(shipment)}&pagesSize=50"), HttpStatusCode.OK);
+            list.GetProperty("items").EnumerateArray().Select(R.Id).Should().Equal(R.Id(move));
+        }
     }
 
-    [Fact]
-    public async Task MonthlyFlow_ProductionReceiptSeparateFromReceipt()
+    public sealed class Part2 : BuiltinStockMoveTests
     {
-        await SetupAsync(production: true);
-        var item = await ProduceAsync();
-        var receipt = await _rig.ReceiptDraftAsync(await _rig.SupplierAsync("甲供應商"), _warehouse, item, 5);
-        await _rig.TransitionOk(Admin, receipt, "receipt", "已過帳");
+        [Fact]
+        public async Task StockUnit_AfterMove_409()
+        {
+            await SetupAsync();
+            var item = await WaterAsync();
+            await OpeningAsync(item, 1);
 
-        var report = (await JsonOf(await Admin.GetAsync($"{Base}/reports"))).EnumerateArray()
-            .Single(x => x.GetProperty("name").GetProperty("zh-TW").GetString() == "月別進出量");
-        var run = await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/reports/{R.Id(report)}/run", new { }), HttpStatusCode.OK);
+            var res = await _sales.PutAsync(Admin, item, new() { [(await FieldsByLabel(Admin, ItemModule))["庫存單位"]] = await UnitIdAsync(Admin, "EA") });
 
-        run.GetProperty("groups").EnumerateArray()
-            .Select(g => $"{g.GetProperty("groupLabels")[1].GetString()}:{g.GetProperty("values").GetProperty("qty").GetDecimal():0}")
-            .Should().BeEquivalentTo("完工入庫:3", "進貨:5");
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, await res.Content.ReadAsStringAsync());
+        }
+
+        [Fact]
+        public async Task UsedUom_Delete409_Deactivate200()
+        {
+            await SetupAsync();
+            var item = await WaterAsync();
+            await NewDocAsync(R.Order, R.OrderLine, [("客戶", await _rig.CustomerAsync("晨曦機械"))], ("品項", item), ("單位", _box), ("數量", 1));
+
+            async Task<HttpResponseMessage> Row(Dictionary<string, object?> extra)
+            {
+                var record = await _sales.GetAsync(item);
+                var row = record.GetProperty("details").GetProperty("master-item-uom")[0];
+                var body = new Dictionary<string, object?>(extra) { ["id"] = R.Id(row), ["rowVersion"] = row.GetProperty("rowVersion").GetString() };
+                return await Admin.PutAsJsonAsync($"{Base}/records/{item}", new
+                {
+                    values = new Dictionary<string, object>(), rowVersion = record.GetProperty("rowVersion").GetString(),
+                    details = new Dictionary<string, object[]> { ["master-item-uom"] = [body] }
+                });
+            }
+
+            var deleted = await Row(new() { ["_delete"] = true, ["values"] = new Dictionary<string, object>() });
+            deleted.StatusCode.Should().Be(HttpStatusCode.Conflict, await deleted.Content.ReadAsStringAsync());
+            var off = await Row(new() { ["values"] = await ByKeyAsync("master-item-uom", ("啟用", false)) });
+            off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync());
+        }
+
+        [Fact]
+        public async Task InventoryOnly_ManualReceiptAndShipment()
+        {
+            await SetupAsync(sales: false, purchase: false);
+            var item = await WaterAsync();
+            var supplier = await _rig.SupplierAsync("甲供應商");
+            var receipt = await NewDocAsync("inv-receipt", "inv-receipt-line", [("供應商", supplier), ("入庫倉", _warehouse)],
+                ("品項", item), ("單位", _box), ("數量", 1));
+            await _rig.TransitionOk(Admin, receipt, "receipt", "已過帳");
+
+            await PostShipmentAsync(item, 4);
+
+            (await _rig.BalanceAsync(item, _warehouse)).Should().Be(20m);
+        }
+
+        [Fact]
+        public async Task Receipt_KindProductionReceipt_DocUnitBottle()
+        {
+            await SetupAsync(production: true);
+
+            await ProduceAsync();
+
+            await AssertMoveAsync((await MovesAsync())[^1], 3, _bottle, 3, 1, "完工入庫");
+        }
+
+        [Fact]
+        public async Task MonthlyFlow_ProductionReceiptSeparateFromReceipt()
+        {
+            await SetupAsync(production: true);
+            var item = await ProduceAsync();
+            var receipt = await _rig.ReceiptDraftAsync(await _rig.SupplierAsync("甲供應商"), _warehouse, item, 5);
+            await _rig.TransitionOk(Admin, receipt, "receipt", "已過帳");
+
+            var report = (await JsonOf(await Admin.GetAsync($"{Base}/reports"))).EnumerateArray()
+                .Single(x => x.GetProperty("name").GetProperty("zh-TW").GetString() == "月別進出量");
+            var run = await R.OkAsync(await Admin.PostAsJsonAsync($"{Base}/reports/{R.Id(report)}/run", new { }), HttpStatusCode.OK);
+
+            run.GetProperty("groups").EnumerateArray()
+                .Select(g => $"{g.GetProperty("groupLabels")[1].GetString()}:{g.GetProperty("values").GetProperty("qty").GetDecimal():0}")
+                .Should().BeEquivalentTo("完工入庫:3", "進貨:5");
+        }
     }
 }

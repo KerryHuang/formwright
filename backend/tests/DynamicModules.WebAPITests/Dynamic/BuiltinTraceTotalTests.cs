@@ -16,7 +16,7 @@ namespace DynamicModules.WebAPITests.Dynamic;
 /// 業務 sales01、倉管 floor01、庫存／銷售主管 manager01、生管 planner01 用測試種子的示範帳號。
 /// </summary>
 [Trait("Category", "Postgres")]
-public partial class BuiltinTraceTotalTests : IDisposable
+public abstract partial class BuiltinTraceTotalTests : IDisposable
 {
     private const string Conversion = "inv-order-to-shipment";
     private const string Planner = "planner01", Sales = "sales01";
@@ -208,233 +208,237 @@ public partial class BuiltinTraceTotalTests : IDisposable
         }));
     }
 
-    // ---- T-S3 ----
-
-    [Fact]
-    public async Task ReverseReport_BelowDelivered_Conflict()   // T-S3
-    {
-        var s = await OpenAsync(production: true, inventory: true);
-        var (order, line) = await OrderAsync(s, 10);
-        var orderId = R.Id(order);
-        var wo = await ReleaseAsync(await WorkorderAsync(orderId), s);
-        var report = await ReportAsync(R.Id(wo), 10);
-        await WoMoveAsync(await _sales.GetAsync(R.Id(wo)), "完工");
-        (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m, "報工完工 10 → producedQty 10（生產 fromSales accepts）");
-        await ShipAsync(s, orderId, line, 10);
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m, "出貨過帳 → deliveredQty 10（庫存 fromSales accepts、shipped）");
-        (await s.Rig!.BalanceAsync(s.A100, s.Main)).Should().Be(0m);
-
-        // 工令重開（done → running）後沖銷報工：producedQty 會是 0，低於 min = deliveredQty 10
-        await WoMoveAsync(await _sales.GetAsync(R.Id(wo)), "生產中");
-        var reversed = await _admin.PostAsJsonAsync($"{Base}/records/{R.Id(report)}/reverse", new { });
-
-        var body = await BodyOf(reversed);
-        reversed.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
-        body.Should().Contain("低於下限：").And.Contain("第 1 列的已完工量會是 0").And.Contain("不能低於已出貨量 10");
-        (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m, "沖銷被擋、報工不變");
-
-        // 庫存補到足夠也不放行（庫存餘額和履約下限無關）
-        await s.Rig.OpeningAsync(s.Main, s.A100, 10);
-        (await _admin.PostAsJsonAsync($"{Base}/records/{R.Id(report)}/reverse", new { })).StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
-    }
-
-    // ---- T-S5 ----
-
-    [Fact]
-    public async Task ShipmentPosted_DeliveredQtyComputed_ManualEditLocked()   // T-S5
-    {
-        var s = await OpenAsync(inventory: true);
-        var (order, line) = await OrderAsync(s, 10);
-        var orderId = R.Id(order);
-        await ShipAsync(s, orderId, line, 10);
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
-
-        var edit = await SetLineAsync(_admin, orderId, "已出貨量", 5);
-
-        var body = await BodyOf(edit);
-        edit.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain("已出貨量目前由其他積木包的單據自動計算，不能手動修改");
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
-    }
-
-    // ---- T-S7 ----
-
-    [Fact]
-    public async Task CancelOrder_WithDraftWorkorder_ConflictListsWorkorder_ThenAllowed()   // T-S7
-    {
-        var s = await OpenAsync(production: true);
-        var (order, _) = await OrderAsync(s, 10);
-        var orderId = R.Id(order);
-        var wo = await WorkorderAsync(orderId);
-        // 銷售主管 manager01 不在生產查詢群組，看不到工令、訊息只會寫「另有 1 筆你無權檢視」；要驗訊息列出工令，改由系統管理員取消
-        var manager = _admin;
-        var ok = await _sales.KeysAsync(R.Order);
-        var cancelled = await _sales.OptionAsync(R.Order, "狀態", "已取消");
-        Task<HttpResponseMessage> CancelOrderAsync() => _sales.PutAsync(manager, orderId,
-            new Dictionary<string, object?> { [ok["取消原因"]] = "客戶取消", [ok["狀態"]] = cancelled });
-
-        var blocked = await CancelOrderAsync();
-
-        var body = await BodyOf(blocked);
-        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
-        body.Should().Contain("還有下游單據，請先取消").And.Contain(wo.GetProperty("title").GetString()!);
-
-        await WoMoveAsync(wo, "已取消");
-        var done = await CancelOrderAsync();
-        done.StatusCode.Should().Be(HttpStatusCode.OK, await done.Content.ReadAsStringAsync());
-    }
-
-    // ---- T-S10 ----
-
-    [Fact]
-    public async Task ManualBaseline_ThenOpenInventory_ConvertRemainingAndOverRejected()   // T-S10
-    {
-        var s = await OpenAsync();   // 只開銷售
-        var (order, line) = await OrderAsync(s, 10);
-        var orderId = R.Id(order);
-        (await SetLineAsync(_admin, orderId, "已出貨量", 6)).StatusCode.Should().Be(HttpStatusCode.OK, "沒有 Active 的出貨來源，可手記");
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(6m);
-
-        // 之後開庫存：整合啟用、基準量 6 保留
-        var rig = await InventoryRig.OpenAsync(_admin, purchase: false);
-        var main = await rig.WarehouseAsync("WH-A", "主倉");
-        await rig.OpeningAsync(main, s.A100, 10);
-        s = s with { Rig = rig, Main = main };
-        _sales.IntegrationStatusOf("inventory", "fromSales").Should().Be(IntegrationStatus.Active);
-        (await RemainingAsync(orderId, line)).Should().Be(4m, "轉換對話框剩餘量 = 10 - 6");
-
-        await ShipAsync(s, orderId, line, 4);
-
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m, "基準 6 + 出貨 4");
-        (await RemainingAsync(orderId, line)).Should().Be(0m);
-        var over = await ConvertAsync(_app.AsUser(Keeper), s, orderId, line, 5);
-        var body = await BodyOf(over);
-        // s2e-b1 起全數出完（基準 6 ＋ 出貨 4）訂單自動轉「已出貨」（§4.9），再轉出貨先被來源狀態擋下（400）
-        over.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
-        body.Should().Contain("來源單據目前的狀態不能轉換");
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
-    }
-
-    // ---- T-S11 ----
-
-    [Fact]
-    public async Task FullChain_QuoteOrderAutoWorkorderReceiptTwoShipments_Reconciles()   // T-S23（修正輪 1 必修 9）
-    {
-        var s = await OpenAsync(production: true, inventory: true);
-        var make = await MakeItemAsync(s);
-        var keeper = _app.AsUser(Keeper);
-
-        // 報價轉訂單 → 確認：自動建出草稿工令
-        var (quote, quoteLine) = await _sales.ApprovedQuoteAsync(make, 10, s.Customer);
-        var orderId = R.Id(await _sales.QuoteToOrderAsync(quote, quoteLine, 10));
-        await _sales.MoveAsync(orderId, R.Order, "狀態", "已確認");
-        var line = await _sales.FirstOrderLineAsync(orderId);
-        var wo = await AutoWorkorderAsync(line);
-        var w = await _sales.KeysAsync(R.Workorder);
-        Num(wo, w["工令數量"]).Should().Be(10m);
-
-        // 生管補入庫倉、發放（完工工序 1）→ 兩次報工，各自完工入庫
-        wo = await ReleaseAsync(wo, s);
-        var finished = Ref(await _sales.GetAsync(R.Id(wo)), w["入庫倉"])!.Value;
-        await ReportAsync(R.Id(wo), 6);
-        await ReportAsync(R.Id(wo), 4);
-        Num(await _sales.GetAsync(R.Id(wo)), w["已完工量"]).Should().Be(10m);
-        (await s.Rig!.BalanceAsync(make, finished)).Should().Be(10m, "完工入庫：期初 0＋完工 10");
-        (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
-
-        // 轉出貨分兩批（從成品倉出）：第一批過帳後訂單仍是已確認；第二批過帳後自動轉已出貨
-        var status = (await _sales.KeysAsync(R.Order))["狀態"];
-        await ShipAsync(s, orderId, line, 4, finished);
-        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已確認"));
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(4m);
-        var second = await s.Rig.GetAsync(Id(await R.OkAsync(await ConvertAsync(keeper, s, orderId, line, 6, finished))));
-        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已確認"), "第二批還沒過帳");
-        await s.Rig.TransitionOk(keeper, second, "shipment", "已出貨");
-        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已出貨"));
-
-        // 對帳：已完工量、已出貨量都等於數量；成品庫存＝期初 0＋完工 10−出貨 10
-        (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
-        (await RemainingAsync(orderId, line)).Should().Be(0m);
-        (await s.Rig.BalanceAsync(make, finished)).Should().Be(0m);
-
-        // 主管結案
-        await _sales.MoveAsync(orderId, R.Order, "狀態", "已完成", _app.AsUser(Manager));
-        Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已完成"));
-    }
-
     private static long? Ref(JsonElement rec, string key) =>
         rec.GetProperty("values").TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : null;
 
-    [Fact]
-    public async Task CompletedOrder_LocksDownstream_ReopenOnlyManager_ThenCancelShipment()   // T-S11
+    [Trait("Category", "Postgres")]
+    public sealed class Core : BuiltinTraceTotalTests
     {
-        var s = await OpenAsync(production: true, inventory: true);
-        // 自製品三列（10、1、1）：確認時每列自動建出一張工令（s2e-b2 修正輪 2 必修 3：暫停工令與草稿工令 B、C 都是自動建出的）
-        var make = await MakeItemAsync(s, opening: 12);
-        var (order, lines) = await MakeOrderAsync(s, make, 10, 1, 1);
-        var line = lines[0];
-        var orderId = R.Id(order);
-        var (other, otherLine) = await OrderAsync(s, 5);   // 草稿工令 C 之後改掛的另一張已確認訂單
-        var orderNo = Str(order, (await _sales.KeysAsync(R.Order))["訂單號"])!;
+        // ---- T-S3 ----
 
-        // 暫停工令：第 1 列自動建出的工令發放後暫停（暫停原因必填）；第 2、3 列自動建出的工令留在草稿當 B、C
-        var w = await _sales.KeysAsync(R.Workorder);
-        var holdWo = await AutoWorkorderAsync(line);
-        await ReleaseAsync(holdWo, s);
-        var holdReason = (await _sales.FieldsAsync(R.Workorder)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "暫停原因")
-            .GetProperty("options")[0].GetProperty("value").GetString()!;
-        await WoMoveAsync(await _sales.GetAsync(R.Id(holdWo)), "暫停", new() { [w["暫停原因"]] = holdReason });
-        var draftB = await AutoWorkorderAsync(lines[1]);
-        var draftC = await AutoWorkorderAsync(lines[2]);
-        Str(draftB, w["狀態"]).Should().Be(await _sales.OptionAsync(R.Workorder, "狀態", "草稿"));
-        Str(draftC, w["狀態"]).Should().Be(await _sales.OptionAsync(R.Workorder, "狀態", "草稿"));
-
-        var shipment = await ShipAsync(s, orderId, line, 10);
-        await ShipAsync(s, orderId, lines[1], 1);
-        await ShipAsync(s, orderId, lines[2], 1);
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
-        await _sales.MoveAsync(orderId, R.Order, "狀態", "已出貨");
-        await _sales.MoveAsync(orderId, R.Order, "狀態", "已完成");
-
-        var planner = _app.AsUser(Planner);
-        var manager = _app.AsUser(Manager);
-
-        async Task AssertLockedAsync(HttpResponseMessage res, string what)
+        [Fact]
+        public async Task ReverseReport_BelowDelivered_Conflict()   // T-S3
         {
-            var body = await BodyOf(res);
-            res.StatusCode.Should().Be(HttpStatusCode.Conflict, what + "：" + body);
-            body.Should().Contain("上游單據已結案：").And.Contain(orderNo, what).And.Contain("（已完成）");
+            var s = await OpenAsync(production: true, inventory: true);
+            var (order, line) = await OrderAsync(s, 10);
+            var orderId = R.Id(order);
+            var wo = await ReleaseAsync(await WorkorderAsync(orderId), s);
+            var report = await ReportAsync(R.Id(wo), 10);
+            await WoMoveAsync(await _sales.GetAsync(R.Id(wo)), "完工");
+            (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m, "報工完工 10 → producedQty 10（生產 fromSales accepts）");
+            await ShipAsync(s, orderId, line, 10);
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m, "出貨過帳 → deliveredQty 10（庫存 fromSales accepts、shipped）");
+            (await s.Rig!.BalanceAsync(s.A100, s.Main)).Should().Be(0m);
+
+            // 工令重開（done → running）後沖銷報工：producedQty 會是 0，低於 min = deliveredQty 10
+            await WoMoveAsync(await _sales.GetAsync(R.Id(wo)), "生產中");
+            var reversed = await _admin.PostAsJsonAsync($"{Base}/records/{R.Id(report)}/reverse", new { });
+
+            var body = await BodyOf(reversed);
+            reversed.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+            body.Should().Contain("低於下限：").And.Contain("第 1 列的已完工量會是 0").And.Contain("不能低於已出貨量 10");
+            (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m, "沖銷被擋、報工不變");
+
+            // 庫存補到足夠也不放行（庫存餘額和履約下限無關）
+            await s.Rig.OpeningAsync(s.Main, s.A100, 10);
+            (await _admin.PostAsJsonAsync($"{Base}/records/{R.Id(report)}/reverse", new { })).StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
         }
 
-        // (1) 取消已過帳出貨單（只有庫存主管能轉到已取消，倉管沒有這條轉移，所以用主管）
-        await AssertLockedAsync(await s.Rig!.TransitionAsync(manager, await s.Rig.GetAsync(Id(shipment)), "shipment", "已取消"), "取消出貨單");
-        // (2) 取消暫停中的工令
-        await AssertLockedAsync(await _sales.PutAsync(planner, R.Id(holdWo), new Dictionary<string, object?>
-        {
-            [w["狀態"]] = await _sales.OptionAsync(R.Workorder, "狀態", "已取消")
-        }), "取消暫停工令");
-        // (3) 刪除草稿工令 B
-        var rowVersion = (await _sales.GetAsync(R.Id(draftB))).GetProperty("rowVersion").GetString();
-        await AssertLockedAsync(await planner.DeleteAsync($"{Base}/records/{R.Id(draftB)}?rowVersion={rowVersion}"), "刪除草稿工令");
-        // (4) 草稿工令 C 改掛另一張已確認訂單的列
-        await AssertLockedAsync(await _sales.PutAsync(planner, R.Id(draftC), new Dictionary<string, object?> { [w["來源訂單明細"]] = otherLine }), "改掛來源明細");
+        // ---- T-S5 ----
 
-        // 重開：業務沒有這條轉移、被拒；主管成功
-        var denied = await _sales.PutAsync(_app.AsUser(Sales), orderId, new Dictionary<string, object?>
+        [Fact]
+        public async Task ShipmentPosted_DeliveredQtyComputed_ManualEditLocked()   // T-S5
         {
-            [(await _sales.KeysAsync(R.Order))["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "已確認")
-        });
-        new[] { HttpStatusCode.Forbidden, HttpStatusCode.BadRequest }.Should().Contain(denied.StatusCode, await denied.Content.ReadAsStringAsync());
-        (await _sales.GetAsync(orderId)).GetProperty("values").GetProperty((await _sales.KeysAsync(R.Order))["狀態"]).GetString()
-            .Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已完成"), "業務重開被拒，訂單仍是已完成");
-        await _sales.MoveAsync(orderId, R.Order, "狀態", "已確認", manager);
+            var s = await OpenAsync(inventory: true);
+            var (order, line) = await OrderAsync(s, 10);
+            var orderId = R.Id(order);
+            await ShipAsync(s, orderId, line, 10);
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
 
-        // 重開後取消出貨單成功，已出貨量減少
-        await s.Rig.TransitionOk(manager, await s.Rig.GetAsync(Id(shipment)), "shipment", "已取消");
-        (await LineQtyAsync(orderId, "已出貨量")).Should().Be(0m);
-        (await RemainingAsync(orderId, line)).Should().Be(10m);
-        _ = other;
+            var edit = await SetLineAsync(_admin, orderId, "已出貨量", 5);
+
+            var body = await BodyOf(edit);
+            edit.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+            body.Should().Contain("已出貨量目前由其他積木包的單據自動計算，不能手動修改");
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
+        }
+
+        // ---- T-S7 ----
+
+        [Fact]
+        public async Task CancelOrder_WithDraftWorkorder_ConflictListsWorkorder_ThenAllowed()   // T-S7
+        {
+            var s = await OpenAsync(production: true);
+            var (order, _) = await OrderAsync(s, 10);
+            var orderId = R.Id(order);
+            var wo = await WorkorderAsync(orderId);
+            // 銷售主管 manager01 不在生產查詢群組，看不到工令、訊息只會寫「另有 1 筆你無權檢視」；要驗訊息列出工令，改由系統管理員取消
+            var manager = _admin;
+            var ok = await _sales.KeysAsync(R.Order);
+            var cancelled = await _sales.OptionAsync(R.Order, "狀態", "已取消");
+            Task<HttpResponseMessage> CancelOrderAsync() => _sales.PutAsync(manager, orderId,
+                new Dictionary<string, object?> { [ok["取消原因"]] = "客戶取消", [ok["狀態"]] = cancelled });
+
+            var blocked = await CancelOrderAsync();
+
+            var body = await BodyOf(blocked);
+            blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+            body.Should().Contain("還有下游單據，請先取消").And.Contain(wo.GetProperty("title").GetString()!);
+
+            await WoMoveAsync(wo, "已取消");
+            var done = await CancelOrderAsync();
+            done.StatusCode.Should().Be(HttpStatusCode.OK, await done.Content.ReadAsStringAsync());
+        }
+
+        // ---- T-S10 ----
+
+        [Fact]
+        public async Task ManualBaseline_ThenOpenInventory_ConvertRemainingAndOverRejected()   // T-S10
+        {
+            var s = await OpenAsync();   // 只開銷售
+            var (order, line) = await OrderAsync(s, 10);
+            var orderId = R.Id(order);
+            (await SetLineAsync(_admin, orderId, "已出貨量", 6)).StatusCode.Should().Be(HttpStatusCode.OK, "沒有 Active 的出貨來源，可手記");
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(6m);
+
+            // 之後開庫存：整合啟用、基準量 6 保留
+            var rig = await InventoryRig.OpenAsync(_admin, purchase: false);
+            var main = await rig.WarehouseAsync("WH-A", "主倉");
+            await rig.OpeningAsync(main, s.A100, 10);
+            s = s with { Rig = rig, Main = main };
+            _sales.IntegrationStatusOf("inventory", "fromSales").Should().Be(IntegrationStatus.Active);
+            (await RemainingAsync(orderId, line)).Should().Be(4m, "轉換對話框剩餘量 = 10 - 6");
+
+            await ShipAsync(s, orderId, line, 4);
+
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m, "基準 6 + 出貨 4");
+            (await RemainingAsync(orderId, line)).Should().Be(0m);
+            var over = await ConvertAsync(_app.AsUser(Keeper), s, orderId, line, 5);
+            var body = await BodyOf(over);
+            // s2e-b1 起全數出完（基準 6 ＋ 出貨 4）訂單自動轉「已出貨」（§4.9），再轉出貨先被來源狀態擋下（400）
+            over.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+            body.Should().Contain("來源單據目前的狀態不能轉換");
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
+        }
+
+        // ---- T-S11 ----
+
+        [Fact]
+        public async Task FullChain_QuoteOrderAutoWorkorderReceiptTwoShipments_Reconciles()   // T-S23（修正輪 1 必修 9）
+        {
+            var s = await OpenAsync(production: true, inventory: true);
+            var make = await MakeItemAsync(s);
+            var keeper = _app.AsUser(Keeper);
+
+            // 報價轉訂單 → 確認：自動建出草稿工令
+            var (quote, quoteLine) = await _sales.ApprovedQuoteAsync(make, 10, s.Customer);
+            var orderId = R.Id(await _sales.QuoteToOrderAsync(quote, quoteLine, 10));
+            await _sales.MoveAsync(orderId, R.Order, "狀態", "已確認");
+            var line = await _sales.FirstOrderLineAsync(orderId);
+            var wo = await AutoWorkorderAsync(line);
+            var w = await _sales.KeysAsync(R.Workorder);
+            Num(wo, w["工令數量"]).Should().Be(10m);
+
+            // 生管補入庫倉、發放（完工工序 1）→ 兩次報工，各自完工入庫
+            wo = await ReleaseAsync(wo, s);
+            var finished = Ref(await _sales.GetAsync(R.Id(wo)), w["入庫倉"])!.Value;
+            await ReportAsync(R.Id(wo), 6);
+            await ReportAsync(R.Id(wo), 4);
+            Num(await _sales.GetAsync(R.Id(wo)), w["已完工量"]).Should().Be(10m);
+            (await s.Rig!.BalanceAsync(make, finished)).Should().Be(10m, "完工入庫：期初 0＋完工 10");
+            (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
+
+            // 轉出貨分兩批（從成品倉出）：第一批過帳後訂單仍是已確認；第二批過帳後自動轉已出貨
+            var status = (await _sales.KeysAsync(R.Order))["狀態"];
+            await ShipAsync(s, orderId, line, 4, finished);
+            Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已確認"));
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(4m);
+            var second = await s.Rig.GetAsync(Id(await R.OkAsync(await ConvertAsync(keeper, s, orderId, line, 6, finished))));
+            Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已確認"), "第二批還沒過帳");
+            await s.Rig.TransitionOk(keeper, second, "shipment", "已出貨");
+            Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已出貨"));
+
+            // 對帳：已完工量、已出貨量都等於數量；成品庫存＝期初 0＋完工 10−出貨 10
+            (await LineQtyAsync(orderId, "已完工量")).Should().Be(10m);
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
+            (await RemainingAsync(orderId, line)).Should().Be(0m);
+            (await s.Rig.BalanceAsync(make, finished)).Should().Be(0m);
+
+            // 主管結案
+            await _sales.MoveAsync(orderId, R.Order, "狀態", "已完成", _app.AsUser(Manager));
+            Str(await _sales.GetAsync(orderId), status).Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已完成"));
+        }
+
+        [Fact]
+        public async Task CompletedOrder_LocksDownstream_ReopenOnlyManager_ThenCancelShipment()   // T-S11
+        {
+            var s = await OpenAsync(production: true, inventory: true);
+            // 自製品三列（10、1、1）：確認時每列自動建出一張工令（s2e-b2 修正輪 2 必修 3：暫停工令與草稿工令 B、C 都是自動建出的）
+            var make = await MakeItemAsync(s, opening: 12);
+            var (order, lines) = await MakeOrderAsync(s, make, 10, 1, 1);
+            var line = lines[0];
+            var orderId = R.Id(order);
+            var (other, otherLine) = await OrderAsync(s, 5);   // 草稿工令 C 之後改掛的另一張已確認訂單
+            var orderNo = Str(order, (await _sales.KeysAsync(R.Order))["訂單號"])!;
+
+            // 暫停工令：第 1 列自動建出的工令發放後暫停（暫停原因必填）；第 2、3 列自動建出的工令留在草稿當 B、C
+            var w = await _sales.KeysAsync(R.Workorder);
+            var holdWo = await AutoWorkorderAsync(line);
+            await ReleaseAsync(holdWo, s);
+            var holdReason = (await _sales.FieldsAsync(R.Workorder)).Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "暫停原因")
+                .GetProperty("options")[0].GetProperty("value").GetString()!;
+            await WoMoveAsync(await _sales.GetAsync(R.Id(holdWo)), "暫停", new() { [w["暫停原因"]] = holdReason });
+            var draftB = await AutoWorkorderAsync(lines[1]);
+            var draftC = await AutoWorkorderAsync(lines[2]);
+            Str(draftB, w["狀態"]).Should().Be(await _sales.OptionAsync(R.Workorder, "狀態", "草稿"));
+            Str(draftC, w["狀態"]).Should().Be(await _sales.OptionAsync(R.Workorder, "狀態", "草稿"));
+
+            var shipment = await ShipAsync(s, orderId, line, 10);
+            await ShipAsync(s, orderId, lines[1], 1);
+            await ShipAsync(s, orderId, lines[2], 1);
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(10m);
+            await _sales.MoveAsync(orderId, R.Order, "狀態", "已出貨");
+            await _sales.MoveAsync(orderId, R.Order, "狀態", "已完成");
+
+            var planner = _app.AsUser(Planner);
+            var manager = _app.AsUser(Manager);
+
+            async Task AssertLockedAsync(HttpResponseMessage res, string what)
+            {
+                var body = await BodyOf(res);
+                res.StatusCode.Should().Be(HttpStatusCode.Conflict, what + "：" + body);
+                body.Should().Contain("上游單據已結案：").And.Contain(orderNo, what).And.Contain("（已完成）");
+            }
+
+            // (1) 取消已過帳出貨單（只有庫存主管能轉到已取消，倉管沒有這條轉移，所以用主管）
+            await AssertLockedAsync(await s.Rig!.TransitionAsync(manager, await s.Rig.GetAsync(Id(shipment)), "shipment", "已取消"), "取消出貨單");
+            // (2) 取消暫停中的工令
+            await AssertLockedAsync(await _sales.PutAsync(planner, R.Id(holdWo), new Dictionary<string, object?>
+            {
+                [w["狀態"]] = await _sales.OptionAsync(R.Workorder, "狀態", "已取消")
+            }), "取消暫停工令");
+            // (3) 刪除草稿工令 B
+            var rowVersion = (await _sales.GetAsync(R.Id(draftB))).GetProperty("rowVersion").GetString();
+            await AssertLockedAsync(await planner.DeleteAsync($"{Base}/records/{R.Id(draftB)}?rowVersion={rowVersion}"), "刪除草稿工令");
+            // (4) 草稿工令 C 改掛另一張已確認訂單的列
+            await AssertLockedAsync(await _sales.PutAsync(planner, R.Id(draftC), new Dictionary<string, object?> { [w["來源訂單明細"]] = otherLine }), "改掛來源明細");
+
+            // 重開：業務沒有這條轉移、被拒；主管成功
+            var denied = await _sales.PutAsync(_app.AsUser(Sales), orderId, new Dictionary<string, object?>
+            {
+                [(await _sales.KeysAsync(R.Order))["狀態"]] = await _sales.OptionAsync(R.Order, "狀態", "已確認")
+            });
+            new[] { HttpStatusCode.Forbidden, HttpStatusCode.BadRequest }.Should().Contain(denied.StatusCode, await denied.Content.ReadAsStringAsync());
+            (await _sales.GetAsync(orderId)).GetProperty("values").GetProperty((await _sales.KeysAsync(R.Order))["狀態"]).GetString()
+                .Should().Be(await _sales.OptionAsync(R.Order, "狀態", "已完成"), "業務重開被拒，訂單仍是已完成");
+            await _sales.MoveAsync(orderId, R.Order, "狀態", "已確認", manager);
+
+            // 重開後取消出貨單成功，已出貨量減少
+            await s.Rig.TransitionOk(manager, await s.Rig.GetAsync(Id(shipment)), "shipment", "已取消");
+            (await LineQtyAsync(orderId, "已出貨量")).Should().Be(0m);
+            (await RemainingAsync(orderId, line)).Should().Be(10m);
+            _ = other;
+        }
     }
 }

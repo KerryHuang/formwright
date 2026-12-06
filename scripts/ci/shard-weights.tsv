@@ -101,7 +101,7 @@ ApplicationTests.Dynamic.Demo.DemoOrganizationSetupTests	0
 ApplicationTests.Dynamic.Demo.DemoOrganizationTests	1	demo-a
 ApplicationTests.Dynamic.Demo.DemoPeopleTests	288
 ApplicationTests.Dynamic.Demo.DemoReportsDemoLoginOffTests	40	demo-a
-ApplicationTests.Dynamic.Demo.DemoReportsDemoLoginOnTests	1114
+ApplicationTests.Dynamic.Demo.DemoReportsDemoLoginOnTests	40	demo-a
 ApplicationTests.Dynamic.Demo.DemoReportsTests	0	demo-a
 ApplicationTests.Dynamic.Demo.DemoStructureSharedMasterPreflightTests	40	demo-a
 ApplicationTests.Dynamic.Demo.DemoStructureTests	4	demo-a
@@ -310,7 +310,9 @@ WebAPITests.DashboardCardsApiTests	21
 WebAPITests.DashboardReviewFixesApiTests	15
 WebAPITests.DashboardsApiTests	12
 WebAPITests.DemoLoginApiTests	7
-WebAPITests.Dynamic.AddressMasterTests	694
+WebAPITests.Dynamic.AddressMasterTests+Part1	260
+WebAPITests.Dynamic.AddressMasterTests+Part2	217
+WebAPITests.Dynamic.AddressMasterTests+Part3	217
 WebAPITests.Dynamic.AllocationCoreTests	63
 WebAPITests.Dynamic.AmendmentTests	97
 WebAPITests.Dynamic.AppBaselineTests	12
@@ -343,16 +345,25 @@ WebAPITests.Dynamic.AppsApiTests	58
 WebAPITests.Dynamic.AttachmentApiTests	47
 WebAPITests.Dynamic.AutoNumberApiTests	3
 WebAPITests.Dynamic.AutoTransition.AutoTransitionTests	19
-WebAPITests.Dynamic.BuiltInAppsMasterTests	513
+WebAPITests.Dynamic.BuiltInAppsMasterTests+Part1	151
+WebAPITests.Dynamic.BuiltInAppsMasterTests+Part2	362
 WebAPITests.Dynamic.BuiltInAppsRuntimeTests	173
 WebAPITests.Dynamic.BuiltInMasterRoundTripTests	18
 WebAPITests.Dynamic.BuiltInMasterTests	5
 WebAPITests.Dynamic.BuiltinAmendToleranceTests	127
 WebAPITests.Dynamic.BuiltinAutoUpgradeTests	84
-WebAPITests.Dynamic.BuiltinReservationTests	839
+WebAPITests.Dynamic.BuiltinReservationTests+Amend	290
+WebAPITests.Dynamic.BuiltinReservationTests+Fit	65
+WebAPITests.Dynamic.BuiltinReservationTests+Part1	226
+WebAPITests.Dynamic.BuiltinReservationTests+Part2	226
+WebAPITests.Dynamic.BuiltinReservationTests+Unit	32
 WebAPITests.Dynamic.BuiltinStockDocsTests	110
-WebAPITests.Dynamic.BuiltinStockMoveTests	386
-WebAPITests.Dynamic.BuiltinTraceTotalTests	495
+WebAPITests.Dynamic.BuiltinStockMoveTests+Part1	193
+WebAPITests.Dynamic.BuiltinStockMoveTests+Part2	193
+WebAPITests.Dynamic.BuiltinTraceTotalTests+AutoTransition	71
+WebAPITests.Dynamic.BuiltinTraceTotalTests+Core	141
+WebAPITests.Dynamic.BuiltinTraceTotalTests+Returns1	141
+WebAPITests.Dynamic.BuiltinTraceTotalTests+Returns2	141
 WebAPITests.Dynamic.BuiltinUnitPurchaseTests	54
 WebAPITests.Dynamic.BuiltinUnitSalesTests	159
 WebAPITests.Dynamic.BuiltinWorkorderUnitTests	135
@@ -386,10 +397,13 @@ WebAPITests.Dynamic.InstalledLocalePolicyTests	10
 WebAPITests.Dynamic.InstalledLocalesUpgradeTests	5
 WebAPITests.Dynamic.IntegrationConversionTests	71
 WebAPITests.Dynamic.IntegrationEventLifecycleTests	42
-WebAPITests.Dynamic.InventoryAppTests	460
-WebAPITests.Dynamic.InventoryApprovalTests	204
+WebAPITests.Dynamic.InventoryAppTests+Part1	248
+WebAPITests.Dynamic.InventoryAppTests+Part2	212
+WebAPITests.Dynamic.InventoryApprovalTests+Part1	110
+WebAPITests.Dynamic.InventoryApprovalTests+Part2	94
 WebAPITests.Dynamic.InventoryConcurrencyTests	167
-WebAPITests.Dynamic.ItemMasterTests	309
+WebAPITests.Dynamic.ItemMasterTests+Part1	189
+WebAPITests.Dynamic.ItemMasterTests+Part2	120
 WebAPITests.Dynamic.ItemUnitPackageTests	72
 WebAPITests.Dynamic.LinePickTests	16
 WebAPITests.Dynamic.LineToleranceTests	60
@@ -424,7 +438,8 @@ WebAPITests.Dynamic.ModulesApiTests	3
 WebAPITests.Dynamic.NameI18nApiTests	11
 WebAPITests.Dynamic.NotificationsApiTests	2
 WebAPITests.Dynamic.OrderAmendTests	216
-WebAPITests.Dynamic.OrderToShipmentTests	332
+WebAPITests.Dynamic.OrderToShipmentTests+Part1	166
+WebAPITests.Dynamic.OrderToShipmentTests+Part2	166
 WebAPITests.Dynamic.OrderToWorkorderTests	64
 WebAPITests.Dynamic.ParentFilterConversionTests	21
 WebAPITests.Dynamic.ParentFilterDesignerTests	20

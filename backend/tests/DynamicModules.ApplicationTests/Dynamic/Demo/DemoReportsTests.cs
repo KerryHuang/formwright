@@ -207,7 +207,7 @@ public class DemoReportsTests(DemoGeneratedFixture fx)
     private static string Zh(DynamicModules.Domain.ValueObjects.I18nText t) => t.Resolve("zh-TW");
 }
 
-/// <summary>產生 Demo 資料後再過 120 天跑報表，基準日看是否開 Demo 登入。兩個案例各自一個類別（各產生一次），才不在同一類別內串行。</summary>
+/// <summary>產生 Demo 資料後再過 120 天跑報表，基準日看是否開 Demo 登入。兩個案例都用共用快照的複本。</summary>
 internal static class DemoReportsAfter120Days
 {
     public static async Task Run(bool demoLogin, string state, bool frozen)
@@ -219,10 +219,8 @@ internal static class DemoReportsAfter120Days
             s.AddActingOverrides();   // 覆寫過的時鐘要重新包 Acting 裝飾器，產生器排程的過去時間才有效（簽核 a3g 的代理設定看營運日）
             s.AddSingleton(new AuthSettings(demoLogin));
         }
-        // Demo 登入關閉＝快照的產生設定，複製共用的產生結果；開啟時產生設定不同，保留真的產生（零涵蓋損失）
-        var host = demoLogin ? await DemoTestHost.CreateAsync(configure: Configure) : await DemoSnapshot.CreateHostAsync(configure: Configure);
-        await using var _host = host;
-        if (demoLogin) (await host.Send(new GenerateDemoDataRequest(DemoTestHost.Today))).IsSuccess.Should().BeTrue();
+        // 兩種都複製共用的產生結果：產生路徑（DemoService、種子、存檔管線）不讀 AuthSettings，Demo 登入只在跑報表時決定基準日
+        await using var host = await DemoSnapshot.CreateHostAsync(configure: Configure);
         var report = (await host.Db.Context.Set<Report>().AsNoTracking().ToListAsync()).Single(r => r.NameI18n.Resolve("zh-TW") == "近 90 天訂單狀態分布");
 
         clock.Today = DemoTestHost.Today.AddDays(120);

@@ -60,7 +60,7 @@ Formwright 用 GitHub Actions 跑三條 workflow，各管一件事：
 | ApplicationTests PostgreSQL | PostgreSQL 雙跑集，整個專案一次跑 |
 | WebAPITests PostgreSQL 1/3–3/3 | PostgreSQL 雙跑集，依測試類別切 3 份 |
 
-- **切份**：`scripts/ci/shard-tests.sh` 從 `dotnet test --list-tests` 的實際清單算分配，不寫死類別名，新增的類別會自動歸到某一份。權重取 `scripts/ci/shard-weights.tsv` 記的實測秒數，沒記的類別每筆估 0.5 秒。每份跑完會核對「實際執行數＝分給這份的測試數」，不會漏測。某一份明顯變慢時，從它輸出的「最耗時的類別」更新權重檔。例外是不平行的 Demo 產生類別（`DemoDataApiTests`、`DemoSeedOnStartupApiTests`）：它們等別的測試跑完才獨佔序列跑，權重填牆鐘秒數乘約 3.6，不照報表覆蓋（理由見腳本檔頭）。PostgreSQL 的分片把雙跑集 filter 當第 4 個參數傳入，清單與預期數都只算符合的測試。
+- **切份**：`scripts/ci/shard-tests.sh` 從 `dotnet test --list-tests` 的實際清單算分配，不寫死類別名，新增的類別會自動歸到某一份。權重取 `scripts/ci/shard-weights.tsv` 記的實測秒數，沒記的類別每筆估 0.5 秒。每份跑完會核對「實際執行數＝分給這份的測試數」，不會漏測。某一份明顯變慢時，從它輸出的「最耗時的類別」更新權重檔。例外是不平行的 Demo 產生類別（`DemoDataApiTests`、`DemoSeedOnStartupApiTests`）：它們等別的測試跑完才獨佔序列跑，權重填牆鐘秒數乘約 3.6，不照報表覆蓋（理由見腳本檔頭）。PostgreSQL 的分片把雙跑集 filter 當第 4 個參數傳入，清單與預期數都只算符合的測試，權重另讀 `shard-weights.postgres.tsv` 覆蓋。權重表第三欄是組名：同組的類別分到同一份，用來讓吃 Demo 快照的類別集中成兩組（`demo-a`、`demo-b`），快照每輪只產生兩次。xUnit 同一個類別內的測試依序跑，單一類別超過約 4 分鐘就是那一份的下限，要拆成巢狀子類別：外層改 `abstract`、保留建構子與輔助方法，測試搬進 `public sealed class Part1 : 外層`，類別層級的 `[Trait]` 每個子類別都要再標一次（xUnit 不一定讀繼承來的 Trait），拆完比對拆前拆後的 `--list-tests`（含 `Category=Postgres`）筆數與名稱。
 - **PostgreSQL 雙跑集**：只跑標了 `Category=Postgres` 的測試，排除 `SqliteOnly` 與 `Benchmark`。資料庫由 Testcontainers 用 runner 內建的 Docker 起 `postgres:16-alpine`。備份相關測試要真的跑 `pg_dump`／`pg_restore`，所以這幾個 job 會先確認用戶端主版本不小於 16。
 - **逾時**：每個 job 30 分鐘。正常最久約 14 分鐘（WebAPITests 分片），卡住的測試會早點失敗。
 - 各 job 互不影響（`fail-fast: false`）：一個失敗，其他照跑完，方便一次看到全部失敗。
