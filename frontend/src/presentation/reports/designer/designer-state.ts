@@ -1,7 +1,7 @@
 import sharedOperators from '../../../../../shared/filter-operators.json';
 import { operatorNeedsValue } from 'src/domain/dynamic/condition';
 import type {
-  CatalogField, ModuleCatalog, ReportChild, ReportDataset, ReportDateRange, ReportDefinition, ReportFieldRef, ReportFilter, ReportMeasure, ReportSort, ReportViz,
+  CatalogField, ModuleCatalog, ReportChild, ReportDataset, ReportDateRange, ReportDefinition, ReportFieldRef, ReportFilter, ReportGroup, ReportMeasure, ReportSort, ReportViz,
 } from 'src/domain/dynamic/report-types';
 import { compactI18n } from 'src/domain/dynamic/i18n-text';
 import type { FilterOperator, I18nText } from 'src/domain/dynamic/types';
@@ -17,7 +17,7 @@ export interface DesignerState {
   mainModuleKey: string | null;
   child: ReportChild | null;
   columns: ReportFieldRef[];
-  groups: { field: ReportFieldRef; bucket?: string | null }[];
+  groups: ReportGroup[];
   measures: ReportMeasure[];
   filters: ReportFilter[];
   primaryDateField: ReportFieldRef | null;

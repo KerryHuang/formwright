@@ -21,6 +21,25 @@ const DEF: ReportDefinition = {
   sort: [{ key: 'm1', desc: true }], viz: 'bar',
 };
 
+describe('designer-state 報表分組的新鍵（s2g5 D-126）', () => {
+  // 內建報表（批號餘額）的分組帶 blankLabel、dueSoonDays；設計器沒有編輯它們，另存或編輯存回去不能丟
+  const marked: ReportDefinition = {
+    ...DEF, groups: [{ field: MAIN(3), bucket: null, blankLabel: { 'zh-TW': '期初未分批', 'en-US': 'Opening' }, dueSoonDays: MAIN(2) }],
+  };
+
+  it('keeps blankLabel and dueSoonDays of a group through load and save', () => {
+    const saved = toDefinition(fromDefinition(marked, { 'zh-TW': '批號餘額' }));
+    expect(saved.groups).toEqual(marked.groups);
+  });
+
+  it('removing another group or the bucket edit does not touch them', () => {
+    const state = fromDefinition({ ...marked, groups: [...marked.groups, { field: MAIN(10, 1), bucket: null }] });
+    removeGroup(state, 1);
+    state.groups[0]!.bucket = null;
+    expect(toDefinition(state).groups).toEqual(marked.groups);
+  });
+});
+
 describe('designer-state', () => {
   // kr3：量值名稱（內建報表另存的副本帶著）存回去不能丟；只保留、不提供編輯，條件改了就清掉（Q3）
   it('keeps measure labels on save, and drops a label once its condition changes', () => {

@@ -62,6 +62,12 @@ export interface ReportFieldRef { source: string; fieldId: number; viaFieldId?: 
 /** hidden 為 true 時觀看者看不到條件值（後端遮蔽），沒有 value。 */
 export interface ReportFilter { field: ReportFieldRef; op: string; value?: unknown; hidden?: boolean }
 /** label 是量值的自訂名稱（kr3）：內建報表帶、另存照抄；設計器只保留不提供編輯，條件改了就清掉（Q3）。 */
+/**
+ * 報表分組。blankLabel：空值的顯示字；dueSoonDays：日期分組的到期提醒天數欄位（s2g5 D-126，格式 22）。
+ * 兩者由積木包宣告，設計器不編輯、只保留，另存與存回時不能丟。
+ */
+export interface ReportGroup { field: ReportFieldRef; bucket?: string | null; blankLabel?: I18nText | null; dueSoonDays?: ReportFieldRef | null }
+
 /** decimals 只給 avg、median：顯示的小數位數（#153），沒設照預設顯示。 */
 export interface ReportMeasure { id: string; kind: string; field?: ReportFieldRef | null; condition?: ReportFilter | null; label?: I18nText; decimals?: number }
 export interface ReportChild { moduleKey: string; linkFieldId: number }
@@ -73,7 +79,7 @@ export interface ReportDefinition {
   mainModuleKey: string;
   child?: ReportChild | null;
   columns: ReportFieldRef[];
-  groups: { field: ReportFieldRef; bucket?: string | null }[];
+  groups: ReportGroup[];
   measures: ReportMeasure[];
   filters: ReportFilter[];
   primaryDateField?: ReportFieldRef | null;

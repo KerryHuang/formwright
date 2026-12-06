@@ -37,3 +37,22 @@ describe('StepGroups measure decimals (#153)', () => {
     expect(JSON.stringify(toDefinition(state))).not.toContain('decimals');
   });
 });
+
+describe('StepGroups 分組的 blankLabel、dueSoonDays（s2g5 D-126）', () => {
+  // 真實編輯器：改分桶時只動 bucket，積木包宣告的兩個鍵要原樣留著
+  it('changing the bucket keeps the blank label and the due-soon field', async () => {
+    const state = reactive(emptyState());
+    const ref = { source: 'main', fieldId: 3, viaFieldId: null };
+    const due = { source: 'main', fieldId: 9, viaFieldId: null };
+    state.groups.push({ field: ref, bucket: null, blankLabel: { 'zh-TW': '期初未分批' }, dueSoonDays: due });
+    state.measures.push({ id: 'm1', kind: 'sum', field });
+    const catalogField = { id: 3, label: '日期', type: 'date', canGroup: true, canSum: false, canMinMax: false, isDate: true, options: null };
+    const w = mount(StepGroups, {
+      props: { state, catalog: { fields: [catalogField], via: [], children: [], maxDecimals: 3 }, unavailable: { columns: [], groups: [], measures: [], filters: [], sort: [], primaryDate: false, child: false, any: false } },
+      global: { plugins: [[quasar.Quasar, { components: quasar }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } })] },
+    });
+    select(w, 'group-bucket-0')!.vm.$emit('update:modelValue', 'week');
+    await w.vm.$nextTick();
+    expect(toDefinition(state).groups).toEqual([{ field: ref, bucket: 'week', blankLabel: { 'zh-TW': '期初未分批' }, dueSoonDays: due }]);
+  });
+});
