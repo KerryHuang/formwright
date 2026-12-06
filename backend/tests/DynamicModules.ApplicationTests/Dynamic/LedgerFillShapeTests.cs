@@ -44,4 +44,23 @@ public class LedgerFillShapeTests
         var errors = Errors(p);
         errors.Should().Contain(e => e.Contains(expected));
     }
+
+    /// <summary>最終審查 A-C1：自動分配引用的欄位（子表的維度與數量、需要量、前面維度、成立條件）都算被分錄引用，停用與刪除要擋。</summary>
+    [Fact]
+    public void FieldGuard_FillFields_AreReferenced()
+    {
+        var d = new DynamicModules.Domain.Entities.Dynamic.LedgerDefinition
+        {
+            Balance = new DynamicModules.Domain.Entities.Dynamic.LedgerBalance(1, [2, 3], [])
+            {
+                Suggest = new DynamicModules.Domain.Entities.Dynamic.LedgerSuggest([new DynamicModules.Domain.Entities.Dynamic.LedgerSuggestKey(3, 4, false)])
+                {
+                    Fill = [new DynamicModules.Domain.Entities.Dynamic.LedgerFill(10, 11, 12, [13, 14],
+                        [new DynamicModules.Domain.Entities.Dynamic.LedgerFillWhen(15, System.Text.Json.JsonSerializer.SerializeToElement(true))])]
+                }
+            }
+        };
+        DynamicModules.Application.Dynamic.AllocationService.AllocationFieldGuard.FieldsOf(d).Select(x => x.FieldId)
+            .Should().Contain([10, 11, 12, 13, 14, 15]);
+    }
 }

@@ -6,7 +6,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.AllocationService;
 
 /// <summary>
-/// 餘額與佔用定義的依賴守衛（審查 R3，設計 §15.3 D-58）：定義引用的欄位（數量、維度、單位、排除條件的維度與旗標、依序建議的排序鍵、次數量）
+/// 餘額與佔用定義的依賴守衛（審查 R3，設計 §15.3 D-58）：定義引用的欄位（數量、維度、單位、排除條件的維度與旗標、依序建議的排序鍵、自動分配、次數量）
 /// 不能停用；數量欄位另外不能取消可篩選與可排序（加總走索引）。刪除由 EffectReferences 擋。資料完整性守衛，寫死。
 /// </summary>
 public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository modules, IEventRepository events)
@@ -32,6 +32,15 @@ public class AllocationFieldGuard(ILedgerRepository ledgers, IModuleRepository m
                 yield return (k.ViaFieldId, false);
                 yield return (k.FieldId, false);
                 if (k.OnlyIf is { } o) { yield return (o.RefFieldId, false); yield return (o.FieldId, false); }
+            }
+            // 存檔時自動分配（§10.4，最終審查 A-C1）：子表的維度與數量、需要量、前面維度與成立條件的欄位
+            foreach (var f in b.Suggest?.Fill ?? [])
+            {
+                yield return (f.DimFieldId, false);
+                yield return (f.QtyFieldId, false);
+                yield return (f.NeedFieldId, false);
+                foreach (var x in f.Dims) yield return (x, false);
+                foreach (var w in f.When) yield return (w.FieldId, false);
             }
         }
         if (d.Allocation is { } a)

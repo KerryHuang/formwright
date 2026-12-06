@@ -27,6 +27,14 @@ public class ReportReferencesTests
         ReportReferences.Of(Def(new ReportSort("m1", true), new ReportSort("not-a-key", false))).FieldIds.Should().BeEmpty();
     }
 
+    /// <summary>最終審查 A-C1：分組的到期門檻欄位（dueSoonDays，含經參照）也算被引用，停用與刪除守衛才看得到。</summary>
+    [Fact]
+    public void Of_GroupDueSoonDays_ReferencesThresholdAndVia()
+    {
+        var d = Def() with { Groups = [new ReportGroup(new ReportFieldRef("main", 3, null), null, DueSoonDays: new ReportFieldRef("main", 40, 41))] };
+        ReportReferences.Of(d).FieldIds.Should().BeEquivalentTo(new long[] { 3, 40, 41 });
+    }
+
     [Fact]
     public void FieldKeys_TryParse_ReadsTheKeyOfFormat()
     {

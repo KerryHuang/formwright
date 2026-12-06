@@ -36,7 +36,11 @@ public static class ReportReferences
             fields.Add(child.LinkFieldId);
         }
         foreach (var c in d.Columns ?? []) Add(c);
-        foreach (var g in d.Groups ?? []) Add(g.Field);
+        foreach (var g in d.Groups ?? [])
+        {
+            Add(g.Field);
+            Add(g.DueSoonDays);   // 到期門檻（s2g5 D-126，最終審查 A-C1）
+        }
         foreach (var m in d.Measures ?? [])
         {
             Add(m.Field);
