@@ -87,6 +87,21 @@ describe('DynamicForm 子表', () => {
     expect(w.find('[data-testid="sub-error"]').exists()).toBe(true);
   });
 
+  it('子表的用戶端驗證照抽屜回報的逐列小數位，不照欄位預設位數', async () => {
+    const qty0 = { ...field(23, 'decimal', '數量'), config: { ...field(23, 'decimal', '').config, scale: 0 } };
+    const sub0: SchemaDetail = { ...sub, fields: [field(21, 'reference', '明細'), field(22, 'text', '代號'), qty0] };
+    const w = mountForm({ schema: schema({ details: [{ ...line, details: [sub0] }] }) });
+    await flushPromises();
+    await w.get('[data-testid="open-sub-alloc"]').trigger('click');
+    const drawer = w.findComponent(SubLineDrawer);
+    const rows = drawer.props('row').sub!.alloc as DetailRowState[];
+    drawer.vm.$emit('update:rows', [{ ...rows[0]!, values: { ...rows[0]!.values, f_23: 1.25 } }]);
+    drawer.vm.$emit('scales', new Map([[rows[0]!.uid, { f_23: 2 }]]));
+    await flushPromises();
+    await w.get('form').trigger('submit');
+    await vi.waitFor(() => expect(w.emitted('submit')).toBeTruthy());
+  });
+
   it('表頭在唯讀狀態時抽屜唯讀', async () => {
     const status = { ...field(2, 'enum', '狀態'), options: [{ value: 'opt_1', label: { 'zh-TW': '草稿' }, active: true }, { value: 'opt_2', label: { 'zh-TW': '已過帳' }, active: true }] };
     const w = mountForm({

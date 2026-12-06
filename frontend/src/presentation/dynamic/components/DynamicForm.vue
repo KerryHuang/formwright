@@ -104,6 +104,8 @@ function gridErrors(childKey: string) {
 }
 // 子表（s2g5 C-05）：明細代號 → 明細列 uid → 子表代號 → 上次送出的子表項目各是哪一列（對回伺服器錯誤）
 const subUidAt = ref<Record<string, Record<string, Record<string, string[]>>>>({});
+/** 抽屜裡列預覽回的逐列小數位；鍵同 clientSubErrors。 */
+const subScales = ref<Record<string, Map<string, Record<string, number>>>>({});
 /** 用戶端驗證：每一列明細底下的子表列，送出過一次之後才顯示。鍵是「明細|列 uid|子表」。 */
 const clientSubErrors = computed(() => {
   const out = new Map<string, Map<string, Record<string, string>>>();
@@ -112,8 +114,9 @@ const clientSubErrors = computed(() => {
     for (const row of detailRows.value[d.moduleKey] ?? []) {
       if (row.deleted) continue;
       for (const s of d.details ?? []) {
-        const errs = validateRows(s, row.sub?.[s.moduleKey] ?? [], locale.value, t);
-        if (errs.size) out.set(`${d.moduleKey}|${row.uid}|${s.moduleKey}`, errs);
+        const key = `${d.moduleKey}|${row.uid}|${s.moduleKey}`;
+        const errs = validateRows(s, row.sub?.[s.moduleKey] ?? [], locale.value, t, subScales.value[key]);
+        if (errs.size) out.set(key, errs);
       }
     }
   }
@@ -344,6 +347,7 @@ watch(() => props.record, () => {
   detailRows.value = initialRows();
   uidAt.value = {};
   subUidAt.value = {};
+  subScales.value = {};
   openSub.value = null;
   serverRowErrors.value = {};
   rowsTried.value = false;
@@ -403,6 +407,7 @@ watch(() => props.record, () => {
       @update:model-value="(v) => { if (!v) openSub = null; }"
       @update:rows="(rows) => setSubRows(openSub!.detailKey, openSub!.uid, openSub!.subKey, rows)"
       @edit-cell="(subUid, key) => clearServerSubCell(openSub!.detailKey, openSub!.uid, openSub!.subKey, subUid, key)"
+      @scales="(sc) => (subScales[`${openSub!.detailKey}|${openSub!.uid}|${openSub!.subKey}`] = sc)"
     />
     <q-btn v-if="canSave && !hideSubmit" type="submit" color="primary" :label="t('dynamic.save')" :loading="saving" />
   </form>

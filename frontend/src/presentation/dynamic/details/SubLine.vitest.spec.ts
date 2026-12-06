@@ -196,6 +196,15 @@ describe('子表分配抽屜', () => {
     expect(summary.getAttribute('data-short')).toBe('true');
   });
 
+  it('子表列預覽回的逐列小數位轉給表單', async () => {
+    const [row] = toRowStates([record(1, { f_12: 3, f_13: 10 })]);
+    const w = mountDrawer(row!);
+    await flushPromises();
+    const sc = new Map([['u1', { f_23: 2 }]]);
+    w.findComponent(DetailGrid).vm.$emit('scales', sc);
+    expect(w.emitted('scales')?.[0]).toEqual([sc]);
+  });
+
   it('沒有建議描述就沒有建議按鈕', async () => {
     const [row] = toRowStates([record(1, { f_12: 3, f_13: 10 })]);
     mountDrawer(row!, { sub: sub({ sumFieldKey: 'f_14', qtyFieldKey: 'f_23' }) });

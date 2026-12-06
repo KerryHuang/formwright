@@ -34,6 +34,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   'update:modelValue': [open: boolean]; 'update:rows': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string];
+  /** 子表列預覽回的逐列小數位，轉給表單做用戶端驗證。 */
+  scales: [scales: Map<string, Record<string, number>>];
 }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
@@ -137,6 +139,7 @@ async function suggest() {
           ref="grid" :detail="sub" :model-value="rows" :readonly="readonly" :manual-only="manualOnly" :errors="errors"
           :header-values="row.values" :header-fields="detail.fields"
           @update:model-value="(r) => emit('update:rows', r)" @edit-cell="(uid, key) => emit('edit-cell', uid, key)"
+          @scales="(sc) => emit('scales', sc)"
         />
       </q-card-section>
       <q-card-actions align="right">
