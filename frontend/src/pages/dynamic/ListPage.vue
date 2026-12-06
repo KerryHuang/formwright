@@ -16,7 +16,7 @@ import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { listColumnFields } from 'src/domain/dynamic/list-columns';
 import type { ConditionNode, DynamicRecord, I18nText, ListView, PagedResponse, ViewSort } from 'src/domain/dynamic/types';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
-import { statusChipOf } from 'src/presentation/dynamic/status-chip';
+import { expiryChipOf, statusChipOf } from 'src/presentation/dynamic/status-chip';
 import RecordCard from 'src/presentation/dynamic/components/RecordCard.vue';
 import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
@@ -169,6 +169,12 @@ const urlColumns = computed(() => new Set(allFields.value
 
 /** 狀態欄不在目前顯示的欄裡也要出現在卡片上，所以直接從記錄值取。 */
 const statusChip = (row: DynamicRecord) => statusChipOf(schema.value, row.values, locale.value);
+/** 快到期、已過期（s2g5 §10.5）：伺服器回 expiryState 才標；手機卡片沒有狀態章時放在狀態章的位置，表格放在標題欄。 */
+const expiryChip = (row: DynamicRecord) => expiryChipOf(row.expiryState, t);
+const titleColumn = computed(() => {
+  const s = schema.value;
+  return s?.titleFieldKey ? (allFields.value.find((f) => f.key === s.titleFieldKey)?.key ?? 'title') : null;
+});
 
 /** q-table shows a sort arrow only when exactly one column is sorted. */
 const tableSort = computed(() => {
@@ -303,6 +309,12 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
         <template v-if="schema.workflow" #[`body-cell-${schema.workflow.statusFieldKey}`]="cell">
           <q-td :props="cell"><StatusChip v-if="statusChip(cell.row)" v-bind="statusChip(cell.row)!" /></q-td>
         </template>
+        <template v-if="titleColumn && titleColumn !== schema.workflow?.statusFieldKey && !urlColumns.has(titleColumn)" #[`body-cell-${titleColumn}`]="cell">
+          <q-td :props="cell">
+            {{ cell.value }}
+            <StatusChip v-if="expiryChip(cell.row)" v-bind="expiryChip(cell.row)!" class="q-ml-sm" :data-testid="`list-expiry-${cell.row.id}`" />
+          </q-td>
+        </template>
         <template v-for="key in urlColumns" :key="key" #[`body-cell-${key}`]="cell">
           <q-td :props="cell"><UrlValue :value="cell.value" /></q-td>
         </template>
@@ -322,7 +334,7 @@ const openRecord = (row: DynamicRecord) => router.push(`/dynamic/${moduleKey.val
         <template #item="{ row, cols }">
           <div class="col-12 q-py-xs">
             <RecordCard
-              :title="row.title" :code-title="codeTitle" :status="statusChip(row)" :columns="cardColumnsOf(cols, schema)" :url-columns="urlColumns"
+              :title="row.title" :code-title="codeTitle" :status="statusChip(row) ?? expiryChip(row)" :columns="cardColumnsOf(cols, schema)" :url-columns="urlColumns"
               :testid="`record-card-${row.id}`" header-testid="record-card-header" title-testid="record-card-title"
               status-testid="record-card-status" fields-testid="record-card-fields" @open="openRecord(row)"
             />

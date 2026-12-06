@@ -4,13 +4,15 @@ import { computed, nextTick, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import InlineEditableDataTable from 'src/components/framework/InlineEditableDataTable.vue';
 import { useAvailabilityHints, useAvailableLookup } from 'src/application/dynamic/queries/availability-queries';
-import { hintDims } from 'src/domain/dynamic/availability';
+import { allocatedSum, hintDims } from 'src/domain/dynamic/availability';
 import { defaultChainPatch } from 'src/domain/dynamic/default-chain';
 import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, LightItem, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { fieldTypeRegistry, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
+import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
+import { expiryChipOf } from 'src/presentation/dynamic/status-chip';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
 import type { RuleState } from 'src/domain/dynamic/rule-engine';
 import { isWritable } from 'src/presentation/dynamic/rule-state';
@@ -29,9 +31,13 @@ const props = defineProps<{
   /** The header form's current values and fields, for parent-default columns of a new row. */
   headerValues?: Record<string, unknown>;
   headerFields?: SchemaField[];
+  /** 子表（s2g5 C-05）有錯誤的列（伺服器或用戶端驗證），列上標示、手機卡片展開。 */
+  subHasError?: (uid: string) => boolean;
 }>();
 const emit = defineEmits<{
   'update:modelValue': [rows: DetailRowState[]]; 'edit-cell': [uid: string, fieldKey: string];
+  /** 開這一列的子表分配抽屜。 */
+  'open-sub': [uid: string, subKey: string];
   /** 列預覽回的逐列小數位：表單送出前的檢查要用同一份。 */
   scales: [scales: Map<string, Record<string, number>>];
 }>();
@@ -162,7 +168,22 @@ function summaryText(f: SchemaField, r: DetailRowState) {
   if (r.references?.[f.key]?.key === String(value)) return referenceView(r as unknown as DynamicRecord, f, t)!.text;
   return pickedTitles.value[f.key]?.[String(value)] ?? String(value);
 }
-const hasError = (r: DetailRowState) => Object.keys(props.errors.get(r.uid) ?? {}).length > 0;
+const hasError = (r: DetailRowState) => Object.keys(props.errors.get(r.uid) ?? {}).length > 0 || !!props.subHasError?.(r.uid);
+
+/** 子表（s2g5 C-05）：每列一顆按鈕開抽屜；有分配描述時顯示「已分配 n／應分配」，不相等時標示。數字是畫面上的子表列合計，存檔時以伺服器彙總為準。 */
+const subs = computed(() => props.detail.details ?? []);
+function allocation(r: DetailRowState, sub: SchemaDetail) {
+  const a = sub.allocation;
+  if (!a) return null;
+  const n = allocatedSum(r.sub?.[sub.moduleKey], a.qtyFieldKey);
+  const raw = a.needFieldKey ? r.values[a.needFieldKey] : undefined;
+  const need = raw === null || raw === undefined || raw === '' || !Number.isFinite(Number(raw)) ? null : Number(raw);
+  return {
+    text: need === null ? t('dynamic.subLines.allocatedOnly', { n }) : t('dynamic.subLines.allocated', { n, total: need }),
+    short: need !== null && n !== need,
+  };
+}
+const expiryChip = (r: DetailRowState) => expiryChipOf(r.expiryState, t);
 const cellHidden = (r: DetailRowState, key: string) => fields.value.some((f) => f.key === key && hiddenCell(f, r));
 
 // Errors on rows the user deleted (e.g. a locked row) have no row to sit on.
@@ -272,6 +293,14 @@ function availabilityHint(f: SchemaField, r: DetailRowState): string | null {
   return null;
 }
 
+/** 帶入的參照（例如分配抽屜的建議）也照挑選時的 fill 帶值預覽：存檔前就看得到被鎖定帶入的欄位。 */
+function refill(uid: string, key: string) {
+  const f = fields.value.find((x) => x.key === key);
+  const row = props.modelValue.find((x) => x.uid === uid);
+  if (row && f?.type === 'reference' && f.reference?.kind === 'module' && f.config.fill?.map.length) void fillRow(uid, f, row.values[key] ?? null);
+}
+defineExpose({ refill });
+
 const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === undefined
   ? props.modelValue.filter((x) => x.uid !== r.uid)
   : props.modelValue.map((x) => (x.uid === r.uid ? { ...x, deleted: true } : x)));
@@ -303,6 +332,21 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
         </div>
       </template>
       <template #row-actions="{ row }">
+        <StatusChip v-if="expiryChip(row)" v-bind="expiryChip(row)!" :data-testid="`expiry-${row.expiryState}`" />
+        <div v-for="sub in subs" :key="sub.moduleKey" class="sub-line-entry" :data-testid="`sub-entry-${sub.moduleKey}`">
+          <q-btn
+            flat dense no-caps color="primary" icon="call_split" :label="resolveI18n(sub.name, locale)"
+            :data-testid="`open-sub-${sub.moduleKey}`" @click="emit('open-sub', row.uid, sub.moduleKey)"
+          />
+          <span
+            v-if="allocation(row, sub)" class="text-caption" :class="allocation(row, sub)!.short ? 'text-negative text-weight-medium' : 'text-muted'"
+            :data-testid="`sub-allocated-${sub.moduleKey}`" :data-short="allocation(row, sub)!.short || undefined"
+          >
+            <q-icon v-if="allocation(row, sub)!.short" name="warning" aria-hidden="true" />
+            {{ allocation(row, sub)!.text }}
+          </span>
+          <div v-if="subHasError?.(row.uid)" class="text-negative text-caption" data-testid="sub-error">{{ t('dynamic.subLines.hasError') }}</div>
+        </div>
         <q-btn
           v-if="!rowLocked(row)" flat dense round icon="delete" :aria-label="t('dynamic.details.deleteRow')"
           data-testid="delete-row" @click="removeRow(row)"
@@ -316,6 +360,7 @@ const removeRow = (r: DetailRowState) => emit('update:modelValue', r.id === unde
 </template>
 
 <style scoped>
+.sub-line-entry { overflow-wrap: anywhere; }
 /* 退回比例的提示維持一行，欄寬不夠時省略，完整說明在 title */
 :deep(.tolerance-fallback .q-field__messages > div) {
   white-space: nowrap;

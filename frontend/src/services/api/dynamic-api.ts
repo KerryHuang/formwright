@@ -8,7 +8,7 @@ import type {
 import type {
   CatalogModule, DrillResult, ModuleCatalog, ReportDatasetItem, ReportDateRange, ReportDefinition, ReportDetail, ReportItem, ReportResult, ReportRunFilter, ReportShareTarget,
 } from 'src/domain/dynamic/report-types';
-import type { AvailabilityHint, AvailabilityQuery, AvailabilityReport, AvailableAmount } from 'src/domain/dynamic/availability';
+import type { AvailabilityHint, AvailabilityQuery, AvailabilityReport, AvailableAmount, SuggestionResponse } from 'src/domain/dynamic/availability';
 import type { MeTheme, ThemeChoice, ThemeDefaults } from 'src/domain/theme/theme-model';
 import type { Department, DepartmentInput } from 'src/domain/dynamic/organization';
 import type { CheckDefinition, LedgerBody, LedgerConfig, LedgerPoliciesBody, ModuleCheck, ModuleEvent, RecordEffects, RecordLedger } from 'src/domain/dynamic/events-ledger';
@@ -511,6 +511,9 @@ export const dynamicApi = {
   },
   getAvailable: (allocationKey: string, dims: (number | null)[]) =>
     http.get<AvailableAmount>(`/allocations/${allocationKey}/available`, { params: { dims: dims.map((d) => d ?? '').join(',') } }).then(data),
+  /** 依序建議（s2g5 C-06）：dims 是餘額維度扣掉最後一個，qty 是要分配的量。 */
+  getSuggestion: (balanceModuleKey: string, dims: number[], qty: number) =>
+    http.get<SuggestionResponse>(`/balances/${balanceModuleKey}/suggest`, { params: { dims: dims.join(','), qty } }).then(data),
   getAvailabilityHints: (lineModuleKey: string) => http.get<AvailabilityHint[]>(`/modules/${lineModuleKey}/availability-hints`).then(data),
   getRecordLedger: (id: number) => http.get<RecordLedger>(`/records/${id}/ledger`).then(data),
   /** Creates the reversing entry; `values` may only override descriptive fields (the server rejects the rest). */

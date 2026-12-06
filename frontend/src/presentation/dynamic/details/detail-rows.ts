@@ -3,7 +3,7 @@ import { lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import type { RuleState } from 'src/domain/dynamic/rule-engine';
-import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
+import type { DetailRowPayload, DynamicRecord, ExpiryState, ModuleSchema, ReferenceInfo, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { currentLocale, joinList, type Translate } from 'src/i18n/translate';
 import { buildZodSchema } from '../build-zod-schema';
 import { defaultValueOf } from '../field-type-registry';
@@ -26,6 +26,10 @@ export type DetailRowState = {
   chained?: Record<string, unknown>;
   /** 使用者在畫面上動過的欄位：列預覽的結果不覆蓋它們。 */
   touched?: string[];
+  /** 這一列的子表列（s2g5 C-05，子表模組代號 → 列）：在分配抽屜編輯，隨表頭一起存。 */
+  sub?: Record<string, DetailRowState[]>;
+  /** 伺服器回的快到期或已過期（沒有就不標示）。 */
+  expiryState?: ExpiryState | null;
 };
 
 let seq = 0;
@@ -35,6 +39,8 @@ export function toRowStates(rows: DynamicRecord[] | undefined): DetailRowState[]
   return (rows ?? []).map((r) => ({
     uid: nextUid(), id: r.id, rowVersion: r.rowVersion, values: { ...r.values }, original: r.values, deleted: false, references: r.references,
     ...(r.manualTraceFields?.length && { manualTraceFields: r.manualTraceFields }),
+    ...(r.expiryState && { expiryState: r.expiryState }),
+    ...(r.details && { sub: Object.fromEntries(Object.entries(r.details).map(([key, rows]) => [key, toRowStates(rows)])) }),
   }));
 }
 
@@ -58,9 +64,16 @@ const changedKeys = (r: DetailRowState) =>
 /** Rows the server will see: new ones and changed existing ones (deleted rows are not validated). */
 const isSent = (r: DetailRowState) => !r.deleted && (r.id === undefined || changedKeys(r).length > 0);
 
-export function buildDetailPayload(rows: DetailRowState[]): { items: DetailRowPayload[]; uidAt: string[] } {
+/**
+ * 送出的明細列；有子表改動時列帶 `details`（沒改到自己的既有列送空 values 只為了帶子表）。
+ * subUidAt：列 uid → 子表代號 → 送出的子表項目各是哪一列（伺服器錯誤鍵 `details.{明細}[i].details.{子表}[j]` 對回畫面用）。
+ */
+export function buildDetailPayload(rows: DetailRowState[]): {
+  items: DetailRowPayload[]; uidAt: string[]; subUidAt: Record<string, Record<string, string[]>>;
+} {
   const items: DetailRowPayload[] = [];
   const uidAt: string[] = [];
+  const subUidAt: Record<string, Record<string, string[]>> = {};
   for (const r of rows) {
     let item: DetailRowPayload | undefined;
     const manual = (k: string) => !isAutoValue(k, r.values, r.chained);
@@ -77,12 +90,28 @@ export function buildDetailPayload(rows: DetailRowState[]): { items: DetailRowPa
         };
       }
     }
+    if (!r.deleted && r.sub) {
+      const details: Record<string, DetailRowPayload[]> = {};
+      const at: Record<string, string[]> = {};
+      for (const [key, subRows] of Object.entries(r.sub)) {
+        const built = buildDetailPayload(subRows);
+        if (built.items.length) {
+          details[key] = built.items;
+          at[key] = built.uidAt;
+        }
+      }
+      if (Object.keys(details).length) {
+        item ??= { id: r.id!, rowVersion: r.rowVersion!, values: {} };
+        item.details = details;
+        subUidAt[r.uid] = at;
+      }
+    }
     if (item) {
       items.push(item);
       uidAt.push(r.uid);
     }
   }
-  return { items, uidAt };
+  return { items, uidAt, subUidAt };
 }
 
 const KEY = /^details\.([^[\]]+)\[(\d+)\]\.(.+)$/;
@@ -103,6 +132,16 @@ export function rowErrors(errors: Record<string, string[]> | undefined, childKey
     out.set(uid, { ...out.get(uid), [p!.fieldKey]: messages.join('；') });
   }
   return out;
+}
+
+/**
+ * 一列明細的伺服器錯誤裡屬於某個子表的部分（鍵 `details.{子表}[j].{欄位}`），換成子表列 uid → 欄位 → 訊息；
+ * 子表整體的錯誤（鍵 `details.{子表}`）另外回傳。
+ */
+export function subRowErrors(lineErrors: Record<string, string> | undefined, subKey: string, uidAt: string[]) {
+  const rows = rowErrors(Object.fromEntries(Object.entries(lineErrors ?? {}).map(([k, v]) => [k, [v]])), subKey, uidAt);
+  const whole = lineErrors?.[`details.${subKey}`];
+  return { rows, whole: whole ? [whole] : [] };
 }
 
 /** The detail as a one-block module schema, for the shared rule and zod helpers. */

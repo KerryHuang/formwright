@@ -225,7 +225,26 @@ export interface SchemaDetail {
   titleFieldKey: string | null;
   fields: SchemaField[];
   rules: SchemaRule[];
+  /** 子表（s2g5 C-05）：只在第一層明細帶；權限與欄位遮罩由伺服器以根表頭解析（D-113），看不到就沒有。 */
+  details?: SchemaDetail[];
+  /** 子表的分配描述（只在子表帶）：伺服器由既有定義推得，用到的欄位對我看不到時沒有。 */
+  allocation?: SubLineAllocation;
 }
+
+/**
+ * 子表分配描述（s2g5 C-05、C-06）：sumFieldKey 是明細上彙總本子表的欄位、qtyFieldKey 是被彙總的子表數量欄位、
+ * needFieldKey 是明細上應分配的量（檢查宣告兩者要相等時才有）。
+ */
+export interface SubLineAllocation {
+  sumFieldKey: string;
+  qtyFieldKey: string;
+  needFieldKey?: string | null;
+  /** 依序建議（`GET balances/{balanceModuleKey}/suggest`）：dims 依序從明細列或表頭取值；建議的記錄填進子表的 targetFieldKey。 */
+  suggest?: { balanceModuleKey: string; dims: { side: 'line' | 'header'; fieldKey: string }[]; targetFieldKey: string } | null;
+}
+
+/** 快到期與已過期（查詢時由伺服器算）：沒有就不標示。 */
+export type ExpiryState = 'expired' | 'soon';
 
 /** State values are opt_<id>; transitions are already filtered to what the current user may do. */
 export interface SchemaWorkflow {
@@ -362,8 +381,10 @@ export interface DynamicRecord {
   actions?: { event: string; name: I18nText }[] | null;
   /** 凍結的貢獻欄位，依欄位 key。 */
   lockedBy?: Record<string, FieldLock>;
-  /** Detail rows by child module key; present on GET record of a header. */
+  /** Detail rows by child module key; present on GET record of a header (and on its detail rows, for their sub-lines). */
   details?: Record<string, DynamicRecord[]>;
+  /** 快到期或已過期（s2g5 §10.5，伺服器查詢時計算）；沒有就不標示。 */
+  expiryState?: ExpiryState | null;
   /** Null/absent when the module has no approval flow for this record. */
   approval?: RecordApprovalSummary | null;
   /** Only while the record sits in an approval-locked state. */
@@ -384,6 +405,8 @@ export interface DetailRowPayload {
   _delete?: true;
   /** 使用者手改過、值卻和保存值相同的欄位：伺服器照手改處理，不重算。 */
   manualKeys?: string[];
+  /** 這一列的子表列（s2g5 C-05，子表模組代號 → 列）；子表只經表頭存檔寫入。 */
+  details?: Record<string, DetailRowPayload[]>;
 }
 
 export interface RollupSource {

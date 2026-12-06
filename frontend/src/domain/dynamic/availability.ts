@@ -1,4 +1,4 @@
-import type { I18nText } from './types';
+import type { ExpiryState, I18nText, SubLineAllocation } from './types';
 
 /** 可用量報表（s2g4 C-06，設計 §15.3 D-48）：佔用帳依全部維度列出現量、不計入、已佔用、可用。 */
 /** title 缺：呼叫者看不到那筆記錄（審查 R1），只給 id。 */
@@ -43,4 +43,32 @@ export function hintDims(hint: AvailabilityHint, row: Record<string, unknown>, h
     return Number.isFinite(n) ? n : null;
   });
   return values[0] === null || values[0] === undefined ? null : values;
+}
+
+/** 依序建議（s2g5 C-06）：dim 是最後一個維度的記錄（null＝空白，例如期初未分批；title 缺＝看不到），qty 是建議量。 */
+export interface SuggestionRow { dim?: (AvailabilityDim & { expiryState?: ExpiryState | null }) | null; qty: number; onHand: number }
+export interface SuggestionResponse { balanceModuleKey: string; need: number; suggested: number; rows: SuggestionRow[] }
+
+const idOf = (v: unknown) => {
+  const n = v === null || v === undefined || v === '' ? NaN : Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/** 建議要的前面維度值（依序）；有沒填的維度時回它的欄位代號，呼叫端提示先填。 */
+export function suggestDims(
+  suggest: NonNullable<SubLineAllocation['suggest']>, line: Record<string, unknown>, header: Record<string, unknown> | undefined,
+): { dims: number[] } | { missing: { side: 'line' | 'header'; fieldKey: string } } {
+  const dims: number[] = [];
+  for (const d of suggest.dims) {
+    const id = idOf((d.side === 'line' ? line : header ?? {})[d.fieldKey]);
+    if (id === null) return { missing: d };
+    dims.push(id);
+  }
+  return { dims };
+}
+
+/** 子表列的數量合計（畫面顯示用，存檔時以伺服器的彙總為準）：小數取到 6 位避免浮點尾數。 */
+export function allocatedSum(rows: { deleted: boolean; values: Record<string, unknown> }[] | undefined, qtyFieldKey: string): number {
+  const sum = (rows ?? []).filter((r) => !r.deleted).reduce((acc, r) => acc + (Number(r.values[qtyFieldKey]) || 0), 0);
+  return Math.round(sum * 1e6) / 1e6;
 }

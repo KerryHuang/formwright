@@ -37,7 +37,7 @@ describe('detail-rows', () => {
 
   it('new then deleted row omitted', () => {
     const row = { ...newRow({ f_1: 'x' }), deleted: true };
-    expect(buildDetailPayload([row])).toEqual({ items: [], uidAt: [] });
+    expect(buildDetailPayload([row])).toEqual({ items: [], uidAt: [], subUidAt: {} });
   });
 
   it('unchanged row omitted', () => {

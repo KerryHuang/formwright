@@ -14,7 +14,8 @@ import { attachmentContextKey } from 'src/presentation/dynamic/attachment-contex
 import { buildZodSchema } from 'src/presentation/dynamic/build-zod-schema';
 import DetailGrid from 'src/presentation/dynamic/details/DetailGrid.vue';
 import { fieldColClass, isFullWidth } from 'src/presentation/dynamic/form-layout';
-import { buildDetailPayload, clearRowChildren, notifyParentCleared, rowErrors, toRowStates, validateRows, type DetailRowState } from 'src/presentation/dynamic/details/detail-rows';
+import { buildDetailPayload, clearRowChildren, notifyParentCleared, rowErrors, rowRuleState, subRowErrors, toRowStates, validateRows, type DetailRowState } from 'src/presentation/dynamic/details/detail-rows';
+import SubLineDrawer from 'src/presentation/dynamic/details/SubLineDrawer.vue';
 import { defaultValueOf } from 'src/presentation/dynamic/field-type-registry';
 import { isWritable, ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { dynamicApi } from 'src/services/api/dynamic-api';
@@ -101,6 +102,50 @@ function gridErrors(childKey: string) {
   for (const [uid, errs] of clientRowErrors.value[childKey] ?? []) out.set(uid, { ...out.get(uid), ...errs });
   return out;
 }
+// 子表（s2g5 C-05）：明細代號 → 明細列 uid → 子表代號 → 上次送出的子表項目各是哪一列（對回伺服器錯誤）
+const subUidAt = ref<Record<string, Record<string, Record<string, string[]>>>>({});
+/** 用戶端驗證：每一列明細底下的子表列，送出過一次之後才顯示。鍵是「明細|列 uid|子表」。 */
+const clientSubErrors = computed(() => {
+  const out = new Map<string, Map<string, Record<string, string>>>();
+  if (!rowsTried.value) return out;
+  for (const d of props.schema.details ?? []) {
+    for (const row of detailRows.value[d.moduleKey] ?? []) {
+      if (row.deleted) continue;
+      for (const s of d.details ?? []) {
+        const errs = validateRows(s, row.sub?.[s.moduleKey] ?? [], locale.value, t);
+        if (errs.size) out.set(`${d.moduleKey}|${row.uid}|${s.moduleKey}`, errs);
+      }
+    }
+  }
+  return out;
+});
+function subErrorsOf(detailKey: string, uid: string, subKey: string) {
+  const server = subRowErrors(serverRowErrors.value[detailKey]?.get(uid), subKey, subUidAt.value[detailKey]?.[uid]?.[subKey] ?? []);
+  const rows = new Map(server.rows);
+  for (const [subUid, errs] of clientSubErrors.value.get(`${detailKey}|${uid}|${subKey}`) ?? []) rows.set(subUid, { ...rows.get(subUid), ...errs });
+  return { rows, whole: server.whole };
+}
+const subHasError = (detailKey: string, uid: string) => (props.schema.details?.find((d) => d.moduleKey === detailKey)?.details ?? [])
+  .some((s) => { const e = subErrorsOf(detailKey, uid, s.moduleKey); return e.rows.size > 0 || e.whole.length > 0; });
+function clearServerSubCell(detailKey: string, uid: string, subKey: string, subUid: string, fieldKey: string) {
+  const index = subUidAt.value[detailKey]?.[uid]?.[subKey]?.indexOf(subUid) ?? -1;
+  if (index >= 0) clearServerCell(detailKey, uid, `details.${subKey}[${index}].${fieldKey}`);
+}
+
+/** 開著的子表分配抽屜。 */
+const openSub = ref<{ detailKey: string; uid: string; subKey: string } | null>(null);
+const drawer = computed(() => {
+  const o = openSub.value;
+  const detail = o && props.schema.details?.find((d) => d.moduleKey === o.detailKey);
+  const sub = detail?.details?.find((s) => s.moduleKey === o!.subKey);
+  const visible = o ? (detailRows.value[o.detailKey] ?? []).filter((r) => !r.deleted) : [];
+  const rowIndex = visible.findIndex((r) => r.uid === o?.uid);
+  return detail && sub && rowIndex >= 0 ? { detail, sub, row: visible[rowIndex]!, rowIndex } : null;
+});
+function setSubRows(detailKey: string, uid: string, subKey: string, rows: DetailRowState[]) {
+  detailRows.value[detailKey] = (detailRows.value[detailKey] ?? []).map((r) => (r.uid === uid ? { ...r, sub: { ...r.sub, [subKey]: rows } } : r));
+}
+
 // Declared before useForm so the schema computed can read it; filled right after.
 const formValues = ref<Record<string, unknown>>(snapshot);
 
@@ -259,17 +304,20 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 
 const submitValid = handleSubmit((parsed) => {
   if (readOnlyForm.value) return; // Enter in an input can still submit a form without a save button
-  if (Object.values(clientRowErrors.value).some((m) => m.size)) return;
+  if (Object.values(clientRowErrors.value).some((m) => m.size) || clientSubErrors.value.size) return;
   const details: Record<string, DetailRowPayload[]> = {};
   const at: Record<string, string[]> = {};
+  const subAt: Record<string, Record<string, Record<string, string[]>>> = {};
   for (const [key, rows] of Object.entries(detailRows.value)) {
-    const { items, uidAt: uids } = buildDetailPayload(rows);
+    const { items, uidAt: uids, subUidAt: subs } = buildDetailPayload(rows);
     if (items.length) {
       details[key] = items;
       at[key] = uids;
+      subAt[key] = subs;
     }
   }
   uidAt.value = at;
+  subUidAt.value = subAt;
   if (props.mode === 'create') return emit('submit', parsed, details);
   const changed = fields.value.filter((f) => !same(values[f.key], snapshot[f.key]));
   emit('submit', Object.fromEntries(changed.map((f) => [f.key, parsed[f.key]])), details);
@@ -295,6 +343,8 @@ watch(() => props.record, () => {
   resetForm({ values: snapshot });
   detailRows.value = initialRows();
   uidAt.value = {};
+  subUidAt.value = {};
+  openSub.value = null;
   serverRowErrors.value = {};
   rowsTried.value = false;
 });
@@ -343,6 +393,16 @@ watch(() => props.record, () => {
       v-for="d in schema.details ?? []" :key="d.moduleKey" :detail="d" :model-value="detailRows[d.moduleKey] ?? []"
       :readonly="readOnlyForm || workflowLocked || detailRowsLocked" :manual-only="!readOnlyForm && manualTraceOpen" :errors="gridErrors(d.moduleKey)" :header-values="formValues" :header-fields="fields" @update:model-value="(rows) => (detailRows[d.moduleKey] = rows)"
       @edit-cell="(uid, key) => clearServerCell(d.moduleKey, uid, key)" @scales="(s) => (detailScales[d.moduleKey] = s)"
+      :sub-has-error="(uid: string) => subHasError(d.moduleKey, uid)" @open-sub="(uid, subKey) => (openSub = { detailKey: d.moduleKey, uid, subKey })"
+    />
+    <SubLineDrawer
+      v-if="drawer && openSub" :model-value="true" :detail="drawer.detail" :row="drawer.row" :row-index="drawer.rowIndex" :sub="drawer.sub"
+      :readonly="readOnlyForm || workflowLocked || detailRowsLocked || rowRuleState(drawer.detail, drawer.row).readOnlyAll"
+      :manual-only="!readOnlyForm && manualTraceOpen" :errors="subErrorsOf(openSub.detailKey, openSub.uid, openSub.subKey).rows"
+      :whole-errors="subErrorsOf(openSub.detailKey, openSub.uid, openSub.subKey).whole" :header-values="formValues" :header-fields="fields"
+      @update:model-value="(v) => { if (!v) openSub = null; }"
+      @update:rows="(rows) => setSubRows(openSub!.detailKey, openSub!.uid, openSub!.subKey, rows)"
+      @edit-cell="(subUid, key) => clearServerSubCell(openSub!.detailKey, openSub!.uid, openSub!.subKey, subUid, key)"
     />
     <q-btn v-if="canSave && !hideSubmit" type="submit" color="primary" :label="t('dynamic.save')" :loading="saving" />
   </form>
