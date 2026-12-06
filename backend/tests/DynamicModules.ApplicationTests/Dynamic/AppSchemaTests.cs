@@ -51,6 +51,7 @@ public class AppSchemaTests
         var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, integration ? "inventory.app.json" : "sales.app.json");
         var package = JsonNode.Parse(File.ReadAllText(file))!;
         package["formatVersion"] = format;
+        StripFormat22(package);
         // 格式 18 才有的鍵（s2f：狀態 amending、事件 amend、欄位設定 toleranceField／defaultChain）先拿掉，基底才合舊格式
         foreach (var state in package["workflows"]!.AsArray().SelectMany(w => w!["states"]?.AsArray() ?? []))
             state!.AsObject().Remove("amending");
@@ -58,7 +59,8 @@ public class AppSchemaTests
             ev!.AsObject().Remove("amend");
         var integrationFields = (package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["fields"]?.AsArray() ?? []);
         foreach (var config in package["modules"]!.AsArray().SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
-                     .Concat(integrationFields).Select(f => f!["config"]).OfType<JsonObject>())
+                     .Concat(integrationFields).Concat((package["contributions"]?.AsArray() ?? []).SelectMany(c => c!["fields"]?.AsArray() ?? []))
+                     .Select(f => f!["config"]).OfType<JsonObject>())
         {
             config.Remove("toleranceField");
             config.Remove("defaultChain");
@@ -99,6 +101,50 @@ public class AppSchemaTests
     }
 
     /// <summary>
+    /// 格式 22（s2g5）才有的鍵拿掉：子表模組（明細的明細，連同指向它的彙總欄位）、事件的 match／as／from.as／line via／eachWhere.is
+    /// （用到的效果整個拿掉，連同沖銷它的效果）、餘額的 suggest 與 before 排除。
+    /// </summary>
+    private static void StripFormat22(JsonNode package)
+    {
+        var modules = package["modules"]!.AsArray();
+        var detailOf = modules.ToDictionary(m => (string)m!["code"]!, m => m!["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray())
+            .FirstOrDefault(f => (string?)f!["config"]?["relation"] == "detail")?["config"]?["refTarget"]?["key"]?.GetValue<string>());
+        var subLines = detailOf.Where(kv => kv.Value is { } parent && detailOf.GetValueOrDefault(parent) is not null).Select(kv => kv.Key).ToHashSet();
+        foreach (var m in modules.Where(m => subLines.Contains((string)m!["code"]!)).ToList()) modules.Remove(m);
+        foreach (var fields in modules.SelectMany(m => m!["blocks"]!.AsArray()).Select(b => b!["fields"]!.AsArray()))
+            foreach (var f in fields.Where(f => f!["config"]?["rollup"]?["sourceField"]?.GetValue<string>() is { } src && subLines.Contains(src[..src.IndexOf('.')])).ToList())
+                fields.Remove(f);
+        foreach (var ledger in package["ledgers"]?.AsArray() ?? [])
+            if (ledger!["balance"] is JsonObject balance)
+            {
+                balance.Remove("suggest");
+                if (balance["exclude"] is JsonArray xs) foreach (var x in xs.Where(x => x!["before"] is not null).ToList()) xs.Remove(x);
+            }
+        static bool New(JsonNode fx) => fx["match"] is not null || fx["as"] is not null
+            || (fx["set"]?.AsArray() ?? []).Any(s => s!["from"] is JsonObject from && (from["as"] is not null || from["via"] is not null && (string?)from["side"] == "line"));
+        foreach (var events in new[] { package["events"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["events"] as JsonArray)).OfType<JsonArray>())
+            foreach (var ev in events)
+            {
+                var effects = ev!["effects"]!.AsArray();
+                var removed = effects.Where(fx => New(fx!) || fx!["each"]?.GetValue<string>() is { } each && subLines.Contains(each)).Select(fx => (string)fx!["code"]!).ToHashSet();
+                foreach (var fx in effects.Where(fx => removed.Contains((string)fx!["code"]!)).ToList()) effects.Remove(fx);
+                foreach (var fx in effects) if (fx!["eachWhere"] is JsonArray ws) { foreach (var w in ws.Where(w => w!["is"] is not null).ToList()) ws.Remove(w); if (ws.Count == 0) fx.AsObject().Remove("eachWhere"); }
+            }
+        // 沖銷被拿掉效果的 reverse 效果也拿掉
+        var allEvents = new[] { package["events"] as JsonArray }.Concat((package["integrations"]?.AsArray() ?? []).Select(g => g!["events"] as JsonArray)).OfType<JsonArray>().SelectMany(a => a).ToList();
+        var effectKeys = allEvents.SelectMany(e => e!["effects"]!.AsArray().Select(fx => $"{e!["code"]}/{fx!["code"]}")).ToHashSet();
+        foreach (var ev in allEvents)
+        {
+            var effects = ev!["effects"]!.AsArray();
+            foreach (var fx in effects.Where(fx => (string?)fx!["kind"] == "reverse" && fx["ofEffect"] is not null
+                         && !effectKeys.Contains($"{fx["ofEvent"]}/{fx["ofEffect"]}")).ToList()) effects.Remove(fx);
+        }
+        // 檢查與貢獻欄位上引用子表的地方
+        if (package["checks"] is JsonArray checks)
+            foreach (var c in checks.Where(c => c!["module"]?.GetValue<string>() is { } cm && subLines.Contains(cm)).ToList()) checks.Remove(c);
+    }
+
+    /// <summary>
     /// 審查 R8：格式 21 的新鍵以原始鍵存在性判斷（值是 null 也算），schema 與伺服器同案一致；頂層事件不收 activeIsPolicy（只給整合事件）。
     /// </summary>
     [Theory]
@@ -123,7 +169,7 @@ public class AppSchemaTests
     {
         var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json");
         var package = JsonNode.Parse(File.ReadAllText(file))!;
-        package["formatVersion"]!.GetValue<int>().Should().Be(21);
+        package["formatVersion"]!.GetValue<int>().Should().Be(22);
         Evaluator.Evaluate(package).IsValid.Should().BeTrue();
         package["integrations"]!.AsArray().SelectMany(g => g!["events"]?.AsArray() ?? []).Should().Contain(e => e!["activeIsPolicy"] != null, "整合事件可以帶");
 

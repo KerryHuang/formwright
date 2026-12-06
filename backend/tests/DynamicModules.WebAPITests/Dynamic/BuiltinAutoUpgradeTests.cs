@@ -132,9 +132,35 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
         foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
+        StripLots(p);
         StripStockDocs(p);
         StripReturns(p);
         StripAllocation(p);
+    }
+
+    /// <summary>s2g5 才有的批號：批號主檔與分配子表、已分配彙總、異動的批號、品項的批號欄位、批號事件與檢查、不可負依批號。</summary>
+    private static void StripLots(JsonNode p)
+    {
+        string[] added = ["lot", "receipt-lot", "shipment-lot"];
+        void RemoveWhere(JsonArray array, Func<JsonNode?, bool> match)
+        {
+            foreach (var n in array.Where(match).ToList()) array.Remove(n);
+        }
+        RemoveWhere(p["modules"]!.AsArray(), n => added.Contains((string?)n!["code"]));
+        foreach (var m in p["modules"]!.AsArray())
+            foreach (var b in m!["blocks"]!.AsArray())
+                RemoveWhere(b!["fields"]!.AsArray(), f => (string?)f!["code"] is "lotQty" || (string?)m["code"] == "move" && (string?)f!["code"] == "lot");
+        foreach (var c in p["contributions"]?.AsArray() ?? [])
+            RemoveWhere(c!["fields"]!.AsArray(), f => (string?)f!["code"] is "lotControlled" or "expiryControlled" or "expiryWarnDays" or "shelfLifeDays");
+        foreach (var e in p["events"]!.AsArray())
+        {
+            var effects = e!["effects"]!.AsArray();
+            RemoveWhere(effects, fx => (string?)fx!["code"] is "lot" or "post-lot" or "undo-lot");
+            foreach (var fx in effects) fx!.AsObject().Remove("eachWhere");
+        }
+        RemoveWhere(p["checks"]!.AsArray(), c => (string?)c!["code"] == "inv-lot-unique");
+        foreach (var c in p["checks"]!.AsArray().Where(c => (string?)c!["code"] == "inv-no-negative-stock"))
+            RemoveWhere(c!["groupBy"]!.AsArray(), g => (string?)g == "move.lot");
     }
 
     /// <summary>s2g4 才有的預留：預留帳模組與分錄、餘額定義、倉庫的計入可用量旗標、預留與釋放事件、已預留履約與帶出貨倉。</summary>
@@ -287,8 +313,9 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
-        (await ApplyDefaultsAsync(admin, "inventory", inventory)).StatusCode.Should().Be(HttpStatusCode.OK);
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.4.0");
+        var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
+        applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.5.0");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 

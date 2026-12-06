@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 21,
+  "formatVersion": 22,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "3.4.0",
+    "version": "3.5.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -204,6 +204,216 @@
             "read": true,
             "add": false,
             "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": false,
+            "approve": false
+          }
+        }
+      ]
+    },
+    {
+      "code": "lot",
+      "key": "inv-lot",
+      "name": {
+        "zh-TW": "批號",
+        "en-US": "Lots",
+        "th": "ล็อต",
+        "vi": "Lô hàng"
+      },
+      "kind": "standalone",
+      "titleField": "lotNo",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "item",
+              "type": "reference",
+              "label": {
+                "zh-TW": "品項",
+                "en-US": "Item",
+                "th": "สินค้า",
+                "vi": "Mặt hàng"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "item",
+                  "app": "item"
+                },
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "lotNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "批號",
+                "en-US": "Lot no.",
+                "th": "เลขล็อต",
+                "vi": "Số lô"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "mfgDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "製造日",
+                "en-US": "Manufacture date",
+                "th": "วันผลิต",
+                "vi": "Ngày sản xuất"
+              },
+              "config": {}
+            },
+            {
+              "code": "supplierLotNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "供應商批號",
+                "en-US": "Supplier lot no.",
+                "th": "เลขล็อตของผู้ขาย",
+                "vi": "Số lô nhà cung cấp"
+              },
+              "config": {}
+            },
+            {
+              "code": "firstDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "首次入庫日",
+                "en-US": "First received",
+                "th": "วันรับเข้าครั้งแรก",
+                "vi": "Ngày nhập đầu tiên"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "partner",
+              "type": "reference",
+              "label": {
+                "zh-TW": "往來對象",
+                "en-US": "Business partner",
+                "th": "คู่ค้า",
+                "vi": "Đối tác"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "partner",
+                  "app": "partner"
+                }
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "note",
+              "type": "text",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Note",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "icon": "qr_code_2",
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "keeper",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
             "delete": false,
             "printExport": true,
             "pricing": true,
@@ -695,6 +905,153 @@
                 "formula": "{qty} * {price}",
                 "resultType": "currency",
                 "scale": 0,
+                "showInList": true
+              }
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "receipt-lot.line",
+                  "function": "sum",
+                  "aggregateField": "receipt-lot.qty"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "receipt-lot",
+      "key": "inv-receipt-lot",
+      "name": {
+        "zh-TW": "進貨批號分配",
+        "en-US": "Receipt lot allocation",
+        "th": "การจัดสรรล็อตรับสินค้า",
+        "vi": "Phân bổ lô nhập"
+      },
+      "kind": "standalone",
+      "titleField": "lotNo",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "進貨明細",
+                "en-US": "Receipt line",
+                "th": "รายการรับสินค้า",
+                "vi": "Dòng phiếu nhập"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "receipt-line"
+                }
+              }
+            },
+            {
+              "code": "lotNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "批號",
+                "en-US": "Lot no.",
+                "th": "เลขล็อต",
+                "vi": "Số lô"
+              },
+              "config": {
+                "required": true,
+                "showInList": true
+              }
+            },
+            {
+              "code": "expiry",
+              "type": "date",
+              "label": {
+                "zh-TW": "效期",
+                "en-US": "Expiry date",
+                "th": "วันหมดอายุ",
+                "vi": "Hạn dùng"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "mfgDate",
+              "type": "date",
+              "label": {
+                "zh-TW": "製造日",
+                "en-US": "Manufacture date",
+                "th": "วันผลิต",
+                "vi": "Ngày sản xuất"
+              },
+              "config": {}
+            },
+            {
+              "code": "supplierLotNo",
+              "type": "text",
+              "label": {
+                "zh-TW": "供應商批號",
+                "en-US": "Supplier lot no.",
+                "th": "เลขล็อตของผู้ขาย",
+                "vi": "Số lô nhà cung cấp"
+              },
+              "config": {}
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位）",
+                "en-US": "Quantity (stock unit)",
+                "th": "จำนวน (หน่วยสต็อก)",
+                "vi": "Số lượng (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
                 "showInList": true
               }
             }
@@ -1292,6 +1649,135 @@
                 "scale": 0,
                 "showInList": true,
                 "isFilterable": true
+              }
+            },
+            {
+              "code": "lotQty",
+              "type": "rollup",
+              "label": {
+                "zh-TW": "已分配批號",
+                "en-US": "Lot allocated",
+                "th": "จัดสรรล็อตแล้ว",
+                "vi": "Đã phân bổ lô"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "shipment-lot.line",
+                  "function": "sum",
+                  "aggregateField": "shipment-lot.qty"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "section": { "zh-TW": "庫存", "en-US": "Inventory", "th": "สินค้าคงคลัง", "vi": "Tồn kho" },
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:qty"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "數量必須大於 0",
+            "en-US": "Quantity must be greater than 0",
+            "th": "จำนวนต้องมากกว่า 0",
+            "vi": "Số lượng phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "qty",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "code": "shipment-lot",
+      "key": "inv-shipment-lot",
+      "name": {
+        "zh-TW": "出貨批號分配",
+        "en-US": "Shipment lot allocation",
+        "th": "การจัดสรรล็อตส่งสินค้า",
+        "vi": "Phân bổ lô xuất"
+      },
+      "kind": "standalone",
+      "titleField": "seq",
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "line",
+              "type": "reference",
+              "label": {
+                "zh-TW": "出貨明細",
+                "en-US": "Shipment line",
+                "th": "รายการส่งสินค้า",
+                "vi": "Dòng phiếu xuất"
+              },
+              "config": {
+                "relation": "detail",
+                "refTarget": {
+                  "kind": "module",
+                  "key": "shipment-line"
+                }
+              }
+            },
+            {
+              "code": "seq",
+              "type": "autonumber",
+              "label": {
+                "zh-TW": "項次",
+                "en-US": "Line",
+                "th": "ลำดับ",
+                "vi": "STT"
+              },
+              "config": {
+                "format": "{0}",
+                "scope": "parent"
+              }
+            },
+            {
+              "code": "lot",
+              "type": "reference",
+              "label": {
+                "zh-TW": "批號（空白＝期初未分批）",
+                "en-US": "Lot (blank = opening, unassigned)",
+                "th": "ล็อต (ว่าง = ยอดยกมาที่ยังไม่แยกล็อต)",
+                "vi": "Lô (trống = tồn đầu kỳ chưa chia lô)"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "lot"
+                },
+                "showInList": true
+              }
+            },
+            {
+              "code": "qty",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "數量（庫存單位）",
+                "en-US": "Quantity (stock unit)",
+                "th": "จำนวน (หน่วยสต็อก)",
+                "vi": "Số lượng (đơn vị tồn kho)"
+              },
+              "config": {
+                "scale": 3,
+                "required": true,
+                "showInList": true
               }
             }
           ]
@@ -4637,6 +5123,24 @@
               }
             },
             {
+              "code": "lot",
+              "type": "reference",
+              "label": {
+                "zh-TW": "批號",
+                "en-US": "Lot",
+                "th": "ล็อต",
+                "vi": "Lô"
+              },
+              "config": {
+                "refTarget": {
+                  "kind": "module",
+                  "key": "lot"
+                },
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
               "code": "qty",
               "type": "decimal",
               "label": {
@@ -7111,6 +7615,143 @@
                 "field": "receipt.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "receipt-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "lot",
+          "kind": "create",
+          "target": "lot",
+          "each": "receipt-lot",
+          "match": {
+            "fields": [
+              "lot.item",
+              "lot.lotNo"
+            ],
+            "mode": "reject"
+          },
+          "as": "newLot",
+          "set": [
+            {
+              "to": "lot.item",
+              "from": {
+                "side": "line",
+                "via": "receipt-lot.line",
+                "field": "receipt-line.item"
+              }
+            },
+            {
+              "to": "lot.lotNo",
+              "from": {
+                "side": "line",
+                "field": "receipt-lot.lotNo"
+              }
+            },
+            {
+              "to": "lot.expiry",
+              "from": {
+                "side": "line",
+                "field": "receipt-lot.expiry"
+              }
+            },
+            {
+              "to": "lot.mfgDate",
+              "from": {
+                "side": "line",
+                "field": "receipt-lot.mfgDate"
+              }
+            },
+            {
+              "to": "lot.supplierLotNo",
+              "from": {
+                "side": "line",
+                "field": "receipt-lot.supplierLotNo"
+              }
+            },
+            {
+              "to": "lot.firstDate",
+              "const": "today"
+            },
+            {
+              "to": "lot.partner",
+              "from": {
+                "side": "header",
+                "field": "receipt.supplier"
+              }
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "receipt-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "receipt-lot.line",
+                "field": "receipt-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "receipt.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "as": "newLot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "from": {
+                "side": "line",
+                "field": "receipt-lot.qty"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "receipt-lot.line",
+                "field": "receipt-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "receipt-lot.line",
+                "field": "receipt-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_receipt"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "receipt.no"
+              }
+            }
           ]
         }
       ]
@@ -7140,6 +7781,13 @@
           "target": "move",
           "ofEvent": "inv-receipt-post",
           "ofEffect": "post"
+        },
+        {
+          "code": "undo-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-receipt-post",
+          "ofEffect": "post-lot"
         }
       ]
     },
@@ -7225,6 +7873,81 @@
                 "field": "shipment.no"
               }
             }
+          ],
+          "eachWhere": [
+            {
+              "via": "shipment-line.item",
+              "field": "item/item.lotControlled",
+              "is": false
+            }
+          ]
+        },
+        {
+          "code": "post-lot",
+          "kind": "create",
+          "target": "move",
+          "each": "shipment-lot",
+          "set": [
+            {
+              "to": "move.item",
+              "from": {
+                "side": "line",
+                "via": "shipment-lot.line",
+                "field": "shipment-line.item"
+              }
+            },
+            {
+              "to": "move.warehouse",
+              "from": {
+                "side": "header",
+                "field": "shipment.warehouse"
+              }
+            },
+            {
+              "to": "move.lot",
+              "from": {
+                "side": "line",
+                "field": "shipment-lot.lot"
+              }
+            },
+            {
+              "to": "move.qty",
+              "formula": {
+                "side": "line",
+                "expr": "-{shipment-lot.qty}"
+              }
+            },
+            {
+              "to": "move.docUnit",
+              "from": {
+                "side": "line",
+                "via": "shipment-lot.line",
+                "field": "shipment-line.unit"
+              }
+            },
+            {
+              "to": "move.unitRatio",
+              "from": {
+                "side": "line",
+                "via": "shipment-lot.line",
+                "field": "shipment-line.unitRatio"
+              }
+            },
+            {
+              "to": "move.kind",
+              "const": "opt_shipment"
+            },
+            {
+              "to": "move.moveDate",
+              "const": "today"
+            },
+            {
+              "to": "move.docNo",
+              "from": {
+                "side": "header",
+                "field": "shipment.no"
+              }
+            }
           ]
         }
       ]
@@ -7254,6 +7977,13 @@
           "target": "move",
           "ofEvent": "inv-shipment-post",
           "ofEffect": "post"
+        },
+        {
+          "code": "undo-lot",
+          "kind": "reverse",
+          "target": "move",
+          "ofEvent": "inv-shipment-post",
+          "ofEffect": "post-lot"
         }
       ]
     },
@@ -8455,7 +9185,8 @@
       "module": "move",
       "groupBy": [
         "move.item",
-        "move.warehouse"
+        "move.warehouse",
+        "move.lot"
       ],
       "function": "sum",
       "field": "move.qty",
@@ -8532,6 +9263,36 @@
         "th": "จำนวนคืน {value} เกินจำนวนในเอกสารต้นทาง {limit}",
         "vi": "Số lượng trả {value} vượt số lượng gốc {limit}"
       }
+    },
+    {
+      "code": "inv-lot-unique",
+      "name": {
+        "zh-TW": "批號不重複",
+        "en-US": "Lot numbers are unique",
+        "th": "เลขล็อตต้องไม่ซ้ำ",
+        "vi": "Số lô không trùng"
+      },
+      "active": true,
+      "module": "lot",
+      "groupBy": [
+        "lot.item",
+        "lot.lotNo"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "此品項已有相同批號，請改用其他批號（例如加後綴 -2）",
+        "en-US": "This item already has the same lot number; use another one (for example, add a suffix -2)",
+        "th": "สินค้านี้มีเลขล็อตเดียวกันอยู่แล้ว โปรดใช้เลขอื่น (เช่น เติม -2 ต่อท้าย)",
+        "vi": "Mặt hàng này đã có số lô giống vậy, hãy dùng số khác (ví dụ thêm hậu tố -2)"
+      }
     }
   ],
   "ledgers": [
@@ -8547,7 +9308,8 @@
         "qty": "move.qty",
         "dims": [
           "move.item",
-          "move.warehouse"
+          "move.warehouse",
+          "move.lot"
         ],
         "unit": "item/item.stockUnit",
         "exclude": [
@@ -8563,8 +9325,33 @@
             "via": "move.warehouse",
             "field": "warehouse.countsAvailable",
             "eq": false
+          },
+          {
+            "code": "expired",
+            "name": {
+              "zh-TW": "過期批號",
+              "en-US": "Expired lots",
+              "th": "ล็อตที่หมดอายุ",
+              "vi": "Lô đã hết hạn"
+            },
+            "active": true,
+            "via": "move.lot",
+            "field": "lot.expiry",
+            "before": "today"
           }
-        ]
+        ],
+        "suggest": {
+          "order": [
+            {
+              "via": "move.lot",
+              "field": "lot.expiry"
+            },
+            {
+              "via": "move.lot",
+              "field": "lot.firstDate"
+            }
+          ]
+        }
       }
     },
     {
@@ -8865,6 +9652,56 @@
           "config": {
             "scale": 3
           }
+        },
+        {
+          "code": "lotControlled",
+          "type": "boolean",
+          "label": {
+            "zh-TW": "批號控管",
+            "en-US": "Lot controlled",
+            "th": "ควบคุมล็อต",
+            "vi": "Quản lý theo lô"
+          },
+          "config": {
+            "lockWhenReferenced": [
+              "inventory/lot.item"
+            ]
+          }
+        },
+        {
+          "code": "expiryControlled",
+          "type": "boolean",
+          "label": {
+            "zh-TW": "效期控管",
+            "en-US": "Expiry controlled",
+            "th": "ควบคุมวันหมดอายุ",
+            "vi": "Quản lý hạn dùng"
+          },
+          "config": {}
+        },
+        {
+          "code": "expiryWarnDays",
+          "type": "integer",
+          "label": {
+            "zh-TW": "快到期提醒天數",
+            "en-US": "Expiry warning days",
+            "th": "จำนวนวันเตือนใกล้หมดอายุ",
+            "vi": "Số ngày cảnh báo sắp hết hạn"
+          },
+          "config": {
+            "defaultValue": 30
+          }
+        },
+        {
+          "code": "shelfLifeDays",
+          "type": "integer",
+          "label": {
+            "zh-TW": "保存天數",
+            "en-US": "Shelf life (days)",
+            "th": "อายุการเก็บ (วัน)",
+            "vi": "Hạn sử dụng (ngày)"
+          },
+          "config": {}
         }
       ],
       "permissions": [

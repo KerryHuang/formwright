@@ -34,7 +34,7 @@ public class InventoryAppTests : IDisposable
 
         // 只開庫存：關閉後品項主檔沒有其他使用者，跟著唯讀
         var rig = await OpenAsync(_admin, purchase: false);
-        rig.App.GetProperty("modules").GetArrayLength().Should().Be(20, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）；銷退、採退（s2g2）；調撥、雜項、領退料與領料帳（s2g3）；預留帳（s2g4）");
+        rig.App.GetProperty("modules").GetArrayLength().Should().Be(23, "供應商、客戶、品項改用共用主檔；採購單在採購（pb3）；銷退、採退（s2g2）；調撥、雜項、領退料與領料帳（s2g3）；預留帳（s2g4）；批號主檔與進貨、出貨批號分配（s2g5）");
         rig.App.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString()).Should().OnlyContain(k => k!.StartsWith("inv-"));
         var item = await rig.ItemAsync("螺絲 M3");
 
@@ -352,7 +352,7 @@ public class InventoryAppTests : IDisposable
         var exported = await JsonOf(res);
         exported.GetProperty("formatVersion").GetInt32().Should().Be(22, "格式 22：s2g5 明細子表、suggest、match／as");
         exported.GetProperty("events").GetArrayLength().Should().Be(20, "s2g2 加銷退、採退的過帳與取消沖銷；s2g3 加調撥、雜項、領退料");
-        exported.GetProperty("checks").GetArrayLength().Should().Be(3, "s2g2 加兩條退回量不超過原單");
+        exported.GetProperty("checks").GetArrayLength().Should().Be(4, "s2g2 加兩條退回量不超過原單；s2g5 加批號不重複");
         // s2g2：兩條包內退回轉換的 header.same、退回明細可手選追溯（linePick）都能匯出並重新匯入
         exported.GetProperty("conversions").EnumerateArray().Select(c => (c.GetProperty("code").GetString(), string.Join(",", c.GetProperty("header").GetProperty("same").EnumerateArray().Select(x => x.GetString()))))
             .Should().BeEquivalentTo([("inv-shipment-to-sreturn", "sreturn.customer"), ("inv-receipt-to-preturn", "preturn.supplier")]);
