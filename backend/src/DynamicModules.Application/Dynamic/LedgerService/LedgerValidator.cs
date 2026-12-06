@@ -137,7 +137,44 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
                     break;
                 }
             }
+            foreach (var fill in suggest.Fill ?? [])
+                if (!await FillValidAsync(own, dims, fill, ct))
+                    err("balance.suggest", Text(MessageText.LedgerSuggestFill, fill.DimFieldId));
         }
+    }
+
+    /// <summary>
+    /// 自動分配（s2g5 §10.4）：dim 所在模組是子表（明細的明細），dim 指向最後一個維度的模組、qty 是子表的數字欄位；
+    /// need 是子表所屬明細列的數字欄位；dims 依序是明細列或表頭指向前面維度模組的參照；when 是明細列或表頭的布林或選項欄位。
+    /// </summary>
+    private async Task<bool> FillValidAsync(Dictionary<long, Field> own, List<long> dims, LedgerFill fill, CancellationToken ct)
+    {
+        static Field? Active(Module m, long id) => m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
+        static string? TargetOf(Field? f) => f is { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.ModuleKind } t } ? t.Key : null;
+        if (await modules.GetByFieldIdAsync(fill.DimFieldId, ct) is not { } sub
+            || ModuleRelations.ParentKeyOf(sub) is not { } lineKey || await modules.GetByKeyAsync(lineKey, includeChildren: true, ct) is not { } line
+            || ModuleRelations.ParentKeyOf(line) is not { } headerKey || await modules.GetByKeyAsync(headerKey, includeChildren: true, ct) is not { } header
+            || ModuleRelations.IsDetail(header))
+            return false;
+        if (TargetOf(Active(sub, fill.DimFieldId)) != own[dims[^1]].Config.RefTarget!.Key) return false;
+        if (Active(sub, fill.QtyFieldId) is not { Type: FieldType.Integer or FieldType.Decimal }) return false;
+        if (Active(line, fill.NeedFieldId) is not { Type: FieldType.Integer or FieldType.Decimal or FieldType.Formula } need
+            || (need.Type == FieldType.Formula && need.Config.ResultType == "date")) return false;
+        if (fill.Dims.Count != dims.Count - 1) return false;
+        for (var i = 0; i < fill.Dims.Count; i++)
+            if (TargetOf(Active(line, fill.Dims[i]) ?? Active(header, fill.Dims[i])) != own[dims[i]].Config.RefTarget!.Key) return false;
+        foreach (var w in fill.When)
+        {
+            var field = Active(line, w.FieldId) ?? Active(header, w.FieldId);
+            var ok = field switch
+            {
+                { Type: FieldType.Boolean } => w.EqualsValue.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False,
+                { Type: FieldType.Enum } => w.EqualsValue.ValueKind == System.Text.Json.JsonValueKind.String && field.Options.Any(o => $"opt_{o.Id}" == w.EqualsValue.GetString()),
+                _ => false
+            };
+            if (!ok) return false;
+        }
+        return true;
     }
 
     /// <summary>

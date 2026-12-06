@@ -64,7 +64,7 @@ public class DetailWriter(
     IDynamicAccessGuard guard, ReferenceValidator refs, ReferenceFill fill, ICurrentUser user, IBusinessTime time, RecordHistoryWriter history,
     RequestLocale locale, IPolicyReader policies, IMessageCatalog messages, LinePickStep linePick,
     TraceService.TraceTotalInputs traceInputs, DefaultChainFill chainFill, LookupFill lookupFill, LookupCandidates lookupCandidates, ScaleFromResolver scales, ScaleFromCheck scaleCheck, PerUnitPrice perUnit,
-    IUnitOfWork uow)
+    SubLineAutoFill autoFill, IUnitOfWork uow)
 {
 
     /// <param name="parentRecord">null 表示新增表頭（沒有既有列）。</param>
@@ -154,7 +154,8 @@ public class DetailWriter(
             for (var i = 0; i < rows.Count; i++)
                 if (await PrepareRowAsync(set, rows[i], $"details.{child.Key}[{i}].", parentRecord, userIds, plan.Errors, ct,
                         needsHeader && rows[i].Id is null && headerValues is not null ? await HeaderOnceAsync() : null, keepComputedRows,
-                        headerState, mirroredHeader is not null, chainHeader, changedParentRefs, scaleHeader, action) is { } rowFailure)
+                        headerState, mirroredHeader is not null, chainHeader, changedParentRefs, scaleHeader, action,
+                        headerValues is null ? null : SavedHeaderAsync) is { } rowFailure)
                     return new DetailPlan { Failure = rowFailure };
 
             // 表頭的上層改了：這次沒送上來的既有列一樣要屬於新的上層
@@ -208,7 +209,8 @@ public class DetailWriter(
         Dictionary<string, string[]> errors, CancellationToken ct, IReadOnlyDictionary<string, JsonElement?>? parentValues = null,
         bool keepComputedRows = false, HeaderState? header = null, bool mirrors = false,
         IReadOnlyDictionary<string, JsonElement?>? chainHeader = null, IReadOnlySet<long>? changedParentRefs = null,
-        IReadOnlyDictionary<string, JsonElement?>? scaleHeader = null, PermissionAction action = PermissionAction.Edit)
+        IReadOnlyDictionary<string, JsonElement?>? scaleHeader = null, PermissionAction action = PermissionAction.Edit,
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null)
     {
         Record? record = null;
         Dictionary<string, JsonElement?>? previous = null;
@@ -293,7 +295,7 @@ public class DetailWriter(
                 scaleOverrides: scaleOverrides);
         var (values, rowErrors) = ProcessRow(null);
         // 子表（s2g5 審查 R10）：先準備子表取得最終彙總，有彙總就帶著它重跑明細的公式、規則與驗證（同表頭處理明細彙總的順序）
-        var (subFailure, sub) = await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, action, keepComputedRows, ct);
+        var (subFailure, sub) = await PrepareSubAsync(set, row, record, previous, values, prefix, userIds, errors, action, keepComputedRows, ct, mirrors, headerOf);
         if (subFailure is not null) return subFailure;
         if (sub is { RollupValues.Count: > 0 }) (values, rowErrors) = ProcessRow(sub.RollupValues);
         LinePickStep.CheckDerivedUnchanged(set.Child, previous, values, row.SystemKeys, mirrors,
@@ -321,17 +323,22 @@ public class DetailWriter(
     private async Task<(ServiceResult? Failure, DetailPlan? Sub)> PrepareSubAsync(
         DetailSet set, DetailRowInput row, Record? record, IReadOnlyDictionary<string, JsonElement?>? previous,
         Dictionary<string, JsonElement?> values, string prefix, IReadOnlySet<string> userIds, Dictionary<string, string[]> errors,
-        PermissionAction action, bool keepComputedRows, CancellationToken ct)
+        PermissionAction action, bool keepComputedRows, CancellationToken ct, bool mirrors = false,
+        Func<Task<IReadOnlyDictionary<string, JsonElement?>>>? headerOf = null)
     {
         var subRows = row.Details?.Where(kv => kv.Value is { Count: > 0 }).ToDictionary(kv => kv.Key, kv => kv.Value);
-        if ((await ReadableDetailModulesAsync(modules, set.Child, ct)).Count == 0)
+        var subModules = await ReadableDetailModulesAsync(modules, set.Child, ct);
+        if (subModules.Count == 0)
         {
             foreach (var key in subRows?.Keys ?? Enumerable.Empty<string>())
                 errors[$"{prefix}details.{key}"] = [messages.Get(locale.Current, MessageText.UnknownDetail)];
             return (null, null);
         }
-        if (subRows is { Count: > 0 } && previous is not null
-            && RuleEngine.Evaluate(set.Child, previous, previous, registry, userIds, time.Today).ReadOnlyAll)
+        var readOnlyLine = previous is not null && RuleEngine.Evaluate(set.Child, previous, previous, registry, userIds, time.Today).ReadOnlyAll;
+        // 存檔時自動分配（§10.4）：沖銷照原分錄鏡像、全單唯讀的明細列不填
+        if (!mirrors && !readOnlyLine)
+            subRows = await autoFill.AddAsync(set.Child, subModules.Where(c => c.IsWritable()).ToList(), record, values, subRows, headerOf, ct);
+        if (subRows is { Count: > 0 } && readOnlyLine)
         {
             errors[prefix + RecordValueProcessor.RecordErrorKey] = [messages.Get(locale.Current, MessageText.RecordReadOnly)];
             return (null, null);

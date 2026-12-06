@@ -12611,6 +12611,92 @@
               "via": "move.lot",
               "field": "lot.firstDate"
             }
+          ],
+          "fill": [
+            {
+              "dim": "shipment-lot.lot",
+              "qty": "shipment-lot.qty",
+              "need": "shipment-line.stockQty",
+              "dims": [
+                "shipment-line.item",
+                "shipment.warehouse"
+              ],
+              "when": [
+                {
+                  "field": "shipment-line.lotControlled",
+                  "eq": true
+                }
+              ]
+            },
+            {
+              "dim": "transfer-lot.lot",
+              "qty": "transfer-lot.qty",
+              "need": "transfer-line.stockQty",
+              "dims": [
+                "transfer-line.item",
+                "transfer.fromWarehouse"
+              ],
+              "when": [
+                {
+                  "field": "transfer-line.lotControlled",
+                  "eq": true
+                }
+              ]
+            },
+            {
+              "dim": "misc-lot.lot",
+              "qty": "misc-lot.qty",
+              "need": "misc-line.stockQty",
+              "dims": [
+                "misc-line.item",
+                "misc.warehouse"
+              ],
+              "when": [
+                {
+                  "field": "misc-line.lotControlled",
+                  "eq": true
+                },
+                {
+                  "field": "misc.type",
+                  "eq": "opt_misc-out"
+                }
+              ]
+            },
+            {
+              "dim": "issue-lot.lot",
+              "qty": "issue-lot.qty",
+              "need": "issue-line.stockQty",
+              "dims": [
+                "issue-line.item",
+                "issue.warehouse"
+              ],
+              "when": [
+                {
+                  "field": "issue-line.lotControlled",
+                  "eq": true
+                },
+                {
+                  "field": "issue.type",
+                  "eq": "opt_issue"
+                }
+              ]
+            },
+            {
+              "dim": "adjust-lot.lot",
+              "qty": "adjust-lot.qty",
+              "need": "adjust-line.stockQty",
+              "dims": [
+                "adjust-line.item",
+                "adjust.warehouse"
+              ],
+              "when": [
+                {
+                  "field": "adjust-line.lotControlled",
+                  "eq": true
+                }
+              ],
+              "negate": true
+            }
           ]
         }
       }

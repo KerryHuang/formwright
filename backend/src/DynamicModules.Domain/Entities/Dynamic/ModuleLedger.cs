@@ -51,7 +51,23 @@ public record LedgerSuggestKey(long ViaFieldId, long FieldId, bool Desc = false)
 /// </summary>
 public record LedgerOnlyIf(long RefFieldId, long FieldId, System.Text.Json.JsonElement EqualsValue);
 
-public record LedgerSuggest(List<LedgerSuggestKey> Order);
+public record LedgerSuggest(List<LedgerSuggestKey> Order)
+{
+    /// <summary>存檔時自動分配（s2g5 §10.4）：子表沒有任何列時依建議填入；null 是不自動填。結構類設定，由積木包宣告。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<LedgerFill>? Fill { get; init; }
+}
+
+/// <summary>
+/// 自動分配的對象（s2g5 §10.4）：DimFieldId、QtyFieldId 是子表（明細的明細）上的欄位，分別寫入建議的最後一個維度與數量；
+/// NeedFieldId 是子表所屬明細列上的數字欄位（需要量）；Dims 是餘額前面維度的值來源（明細列或表頭上的參照欄位，依序）；
+/// When 全部成立才填（明細列或表頭上的布林或選項欄位）；Negate 時需要量與寫入的數量都取相反數（例：盤虧的數量是負的）。
+/// 子表在這次存檔沒送任何列、資料庫也沒有列時才填；建議只填得到的部分，不夠的交給過帳檢查。
+/// </summary>
+public record LedgerFill(long DimFieldId, long QtyFieldId, long NeedFieldId, List<long> Dims, List<LedgerFillWhen> When, bool Negate = false);
+
+/// <summary>自動分配的成立條件：欄位 FieldId 的值等於 EqualsValue（布林，或選項 opt_&lt;Id&gt;）。</summary>
+public record LedgerFillWhen(long FieldId, System.Text.Json.JsonElement EqualsValue);
 
 /// <summary>
 /// 排除條件：維度欄位 ViaFieldId 指向的記錄，欄位 FieldId 的值等於 EqualsValue 時，這筆記錄的數量不計入可用（仍計入現有量）。

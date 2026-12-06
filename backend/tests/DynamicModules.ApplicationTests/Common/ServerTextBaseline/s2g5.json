@@ -52,5 +52,29 @@
     "en-US": "The field is used by the on-enter condition of save check \"{0}\" and cannot be deactivated",
     "th": "ฟิลด์นี้ถูกใช้ในเงื่อนไขเมื่อเข้าสถานะของการตรวจสอบตอนบันทึก \"{0}\" จึงปิดใช้งานไม่ได้",
     "vi": "Trường đang được điều kiện khi vào trạng thái của kiểm tra khi lưu \"{0}\" sử dụng, không thể ngừng dùng"
+  },
+  "LedgerSuggestFill": {
+    "zh-TW": "自動分配 {0}：dim 要是子表指向最後一個維度模組的參照、qty 是子表的數字欄位、need 是明細列的數字欄位，dims 依序是明細列或表頭指向前面維度模組的參照，when 是明細列或表頭的是非或選項欄位",
+    "en-US": "Auto allocation {0}: dim must be a sub-line reference to the last dimension's module, qty a sub-line number field, need a line number field, dims line or header references to the earlier dimensions' modules in order, and when fields line or header yes/no or option fields",
+    "th": "การจัดสรรอัตโนมัติ {0}: dim ต้องเป็นการอ้างอิงในตารางย่อยไปยังโมดูลของมิติสุดท้าย qty เป็นฟิลด์ตัวเลขของตารางย่อย need เป็นฟิลด์ตัวเลขของรายการ dims เป็นการอ้างอิงในรายการหรือหัวเอกสารไปยังโมดูลของมิติก่อนหน้าตามลำดับ และ when เป็นฟิลด์ใช่/ไม่ใช่หรือตัวเลือกของรายการหรือหัวเอกสาร",
+    "vi": "Phân bổ tự động {0}: dim phải là tham chiếu của bảng con tới mô-đun của chiều cuối, qty là trường số của bảng con, need là trường số của dòng, dims là các tham chiếu của dòng hoặc đầu phiếu tới mô-đun của các chiều trước theo thứ tự, và when là trường có/không hoặc lựa chọn của dòng hoặc đầu phiếu"
+  },
+  "report.Overdue": {
+    "zh-TW": "已過期",
+    "en-US": "Overdue",
+    "th": "เลยกำหนด",
+    "vi": "Quá hạn"
+  },
+  "report.DueSoon": {
+    "zh-TW": "快到期",
+    "en-US": "Due soon",
+    "th": "ใกล้ถึงกำหนด",
+    "vi": "Sắp đến hạn"
+  },
+  "report.DueMarked": {
+    "zh-TW": "{0}（{1}）",
+    "en-US": "{0} ({1})",
+    "th": "{0} ({1})",
+    "vi": "{0} ({1})"
   }
 }

@@ -62,8 +62,10 @@ public class SaveLedgerHandler(
         : existing is not null ? (SameDefinition(existing.Definition, next) ? null : Locked)
         : confirmFreeze ? null : Freeze;
 
+    /// <summary>自動分配（§10.4）同排序鍵由積木包決定：沒帶當成不改，帶了就要和現值相同。</summary>
     private static bool SameSuggest(LedgerSuggest a, LedgerSuggest? b) =>
-        b is not null && System.Text.Json.JsonSerializer.Serialize(a.Order ?? []) == System.Text.Json.JsonSerializer.Serialize(b.Order ?? []);
+        b is not null && System.Text.Json.JsonSerializer.Serialize(a.Order ?? []) == System.Text.Json.JsonSerializer.Serialize(b.Order ?? [])
+        && (a.Fill is null || System.Text.Json.JsonSerializer.Serialize(a.Fill) == System.Text.Json.JsonSerializer.Serialize(b.Fill ?? []));
 
     private static bool SameDefinition(LedgerDefinition a, LedgerDefinition b) =>
         a.ReversalFieldId == b.ReversalFieldId && a.Negate.Order().SequenceEqual(b.Negate.Order())

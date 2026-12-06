@@ -877,4 +877,127 @@ public sealed class InventoryLotTests : IDisposable
             (await JsonOf(blockedRes)).GetProperty("state").GetString().Should().NotBe("ok", blockedBody);
         blockedBody.Should().NotContain(Day(60), "看不到的效期不能從報表帶出");
     }
+
+    // ---- r3 存檔時自動分配（§10.4）----
+
+    private async Task<List<(long? Lot, decimal Qty)>> SubOfAsync(World w, JsonElement doc, string module)
+    {
+        var s = await w.Rig.F($"{module}-lot");
+        var lotLabel = "批號（空白＝期初未分批）";
+        var qtyLabel = module == "adjust" ? "數量（庫存單位，增正減負）" : "數量（庫存單位）";
+        var full = await w.Rig.GetAsync(Id(doc));
+        return SubRows(full, w.Rig.Key($"{module}-line"), w.Rig.Key($"{module}-lot"))
+            .Select(r => (Ref(r, s[lotLabel]), Num(r, s[qtyLabel]) ?? 0)).ToList();
+    }
+
+    /// <summary>§10.4：出貨明細存檔時沒有分配列，依先到期先出自動填（L1 效期較早先用完，再用 L2），過帳照常。</summary>
+    [Fact]
+    public async Task AutoFill_ShipmentWithoutAllocation_FilledByEarliestExpiry_ThenPosts()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 80, ("L2", 90, 80));
+        await PostedReceiptAsync(w, 60, ("L1", 30, 60));
+        var lots = await LotsAsync(w);
+        var shipment = await ShipmentAsync(w, 100);
+        (await SubOfAsync(w, shipment, "shipment")).Should().Equal((lots["L1"], 60m), (lots["L2"], 40m));
+        await w.Rig.TransitionOk(_admin, shipment, "shipment", "已出貨");
+        (await w.Rig.BalanceAsync(w.Item, w.Warehouse)).Should().Be(40m);
+    }
+
+    /// <summary>庫存不夠時只填得到的部分，過帳由分配檢查擋下；送了分配列就照送的存，不覆蓋。</summary>
+    [Fact]
+    public async Task AutoFill_PartialWhenShort_PostBlocked_SentRowsKept()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 10, ("L1", 30, 10));
+        var shortDoc = await ShipmentAsync(w, 15);
+        (await SubOfAsync(w, shortDoc, "shipment")).Should().Equal(((await LotsAsync(w))["L1"], 10m));
+        var res = await w.Rig.TransitionAsync(_admin, shortDoc, "shipment", "已出貨");
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("#1 批號分配 10，與數量 15 不符");
+
+        await PostedReceiptAsync(w, 5, ("L2", 60, 5));
+        var chosen = await ShipmentAsync(w, 3, ((await LotsAsync(w))["L2"], 3));
+        (await SubOfAsync(w, chosen, "shipment")).Should().Equal(((await LotsAsync(w))["L2"], 3m));
+    }
+
+    /// <summary>
+    /// 盤虧（數量負）依建議填負數；盤盈不填。雜項只有「雜項出」填，雜項入不填（套件宣告的成立條件）。非批號控管品項不填。
+    /// </summary>
+    [Fact]
+    public async Task AutoFill_AdjustLossNegative_GainAndMiscInNotFilled_NonLotItemNotFilled()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 20, ("L1", 30, 20));
+        var lots = await LotsAsync(w);
+        var count = await w.Rig.Opt("adjust", "原因", "盤點");
+        var loss = await DocAsync(w, "adjust", new() { ["原因"] = count, ["倉庫"] = w.Warehouse }, -3);
+        (await SubOfAsync(w, loss, "adjust")).Should().Equal((lots["L1"], -3m));
+        await w.Rig.TransitionOk(_admin, loss, "adjust", "已過帳");
+        var gain = await DocAsync(w, "adjust", new() { ["原因"] = count, ["倉庫"] = w.Warehouse }, 2);
+        (await SubOfAsync(w, gain, "adjust")).Should().BeEmpty();
+
+        var other = await w.Rig.Opt("misc", "原因", "其他");
+        var miscOut = await DocAsync(w, "misc", new() { ["類型"] = await w.Rig.Opt("misc", "類型", "雜項出"), ["原因"] = other, ["倉庫"] = w.Warehouse }, 4);
+        (await SubOfAsync(w, miscOut, "misc")).Should().Equal((lots["L1"], 4m));
+        var miscIn = await DocAsync(w, "misc", new() { ["類型"] = await w.Rig.Opt("misc", "類型", "雜項入"), ["原因"] = other, ["倉庫"] = w.Warehouse }, 4);
+        (await SubOfAsync(w, miscIn, "misc")).Should().BeEmpty();
+
+        var plain = w with { Item = await w.Rig.ItemAsync("一般耗材") };
+        await w.Rig.OpeningAsync(w.Warehouse, plain.Item, 9);
+        var plainShip = await ShipmentAsync(plain, 5);
+        (await SubOfAsync(w, plainShip, "shipment")).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// 非管理員反例：倉管看不到批號的效期（建議的排序欄位）時，建議 fail closed，存檔不自動填（不透露排序），單據照存。
+    /// 改明細列而不送子表時，已有的分配列不會被重填。
+    /// </summary>
+    [Fact]
+    public async Task AutoFill_KeeperCannotSeeSortField_NotFilled_ExistingRowsNotRefilled()
+    {
+        var w = await WorldAsync(members: true);
+        await PostedReceiptAsync(w, 10, ("L1", 30, 10));
+        var lots = await LotsAsync(w);
+
+        var first = await ShipmentAsync(w, 4);
+        (await SubOfAsync(w, first, "shipment")).Should().Equal((lots["L1"], 4m));
+        var f = await w.Rig.F("shipment-line");
+        var full = await w.Rig.GetAsync(Id(first));
+        var line = full.GetProperty("details").GetProperty(w.Rig.Key("shipment-line"))[0];
+        var edit = await _admin.PutAsJsonAsync($"{Base}/records/{Id(first)}", new
+        {
+            values = new Dictionary<string, object>(),
+            rowVersion = full.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("shipment-line")] = [new { id = Id(line), rowVersion = line.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object> { [f["數量"]] = 6 } }]
+            }
+        });
+        edit.StatusCode.Should().Be(HttpStatusCode.OK, await edit.Content.ReadAsStringAsync());
+        (await SubOfAsync(w, first, "shipment")).Should().Equal((lots["L1"], 4m));   // 已有分配列就不重填
+
+        var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
+        var keeperGroup = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "庫存倉管").GetProperty("id").GetInt64();
+        var lotModule = await JsonOf(await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}"));
+        var expiryId = lotModule.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(x => x.GetProperty("label").GetProperty("zh-TW").GetString() == "效期").GetProperty("id").GetInt64();
+        var perms = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions")).Content.ReadAsStringAsync())!;
+        perms["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = expiryId, ["groupId"] = keeperGroup, ["access"] = "hidden" });
+        (await _admin.PutAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions",
+            new StringContent(perms.ToJsonString(), System.Text.Encoding.UTF8, "application/json"))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var keeper = _app.AsUser(Keeper);
+        var (h, l) = (await w.Rig.F("shipment"), await w.Rig.F("shipment-line"));
+        var created = await keeper.PostAsJsonAsync($"{Base}/modules/{w.Rig.Key("shipment")}/records", new
+        {
+            values = new Dictionary<string, object> { [h["客戶"]] = w.Customer, [h["出庫倉"]] = w.Warehouse },
+            details = new Dictionary<string, object[]>
+            {
+                [w.Rig.Key("shipment-line")] = [new { values = new Dictionary<string, object> { [l["品項"]] = w.Item, [l["數量"]] = 2 } }]
+            }
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        (await SubOfAsync(w, await JsonOf(created), "shipment")).Should().BeEmpty("建議 fail closed，不自動填");
+    }
 }

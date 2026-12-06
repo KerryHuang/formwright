@@ -49,6 +49,16 @@ public static partial class AppPackageValidator
             // 成立前提（審查 R8）：ref、field 必填，eq 是布林或選項
             static bool BadOnlyIf(AppLedgerOnlyIf? o) => o is not null && (string.IsNullOrEmpty(o.Ref) || string.IsNullOrEmpty(o.Field)
                 || o.Eq.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False or System.Text.Json.JsonValueKind.String));
+            // 自動分配（§10.4）：dim、qty、need 必填，dims 不能有空值，when 的 eq 是布林或選項
+            foreach (var f in b.Suggest?.Fill ?? [])
+            {
+                if (f is null || string.IsNullOrEmpty(f.Dim) || string.IsNullOrEmpty(f.Qty) || string.IsNullOrEmpty(f.Need)
+                    || f.Dims is not { Count: > 0 } || f.Dims.Any(string.IsNullOrEmpty))
+                    errors.Add($"{at}.suggest.fill: 每項都要有 dim、qty、need 與至少一個 dims，且不能有空值");
+                else if ((f.When ?? []).Any(w => w is null || string.IsNullOrEmpty(w.Field)
+                             || w.Eq.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False or System.Text.Json.JsonValueKind.String)))
+                    errors.Add($"{at}.suggest.fill[{f.Dim}].when: 每個條件要有 field 與 eq（布林或選項）");
+            }
             foreach (var k in b.Suggest?.Order ?? [])
                 if (BadOnlyIf(k?.OnlyIf)) errors.Add($"{at}.suggest.order[{k!.Field}].onlyIf: 要有 ref、field 與 eq（布林或選項）");
             foreach (var x in b.Exclude ?? [])

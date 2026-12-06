@@ -461,7 +461,21 @@ public record AppLedgerBalance(string Qty, List<string> Dims, List<AppLedgerExcl
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerSuggest? Suggest { get; init; }
 }
 
-public record AppLedgerSuggest(List<AppLedgerSuggestKey> Order);
+public record AppLedgerSuggest(List<AppLedgerSuggestKey> Order)
+{
+    /// <summary>格式 22（s2g5 §10.4）存檔時自動分配的子表。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<AppLedgerFill>? Fill { get; init; }
+}
+
+/// <summary>
+/// 自動分配：Dim、Qty 是子表欄位（限定名），Need 是子表所屬明細列的數字欄位，Dims 是餘額前面維度的值來源（明細列或表頭的參照欄位，依序），
+/// When 全部成立才填（欄位等於 eq，布林或 opt_&lt;選項代號&gt;），Negate 時需要量與寫入數量取相反數。
+/// </summary>
+public record AppLedgerFill(string Dim, string Qty, string Need, List<string> Dims,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<AppLedgerFillWhen>? When = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Negate = false);
+
+public record AppLedgerFillWhen(string Field, JsonElement Eq);
 
 /// <summary>Via 是本分錄的維度欄位、Field 是它指向模組的欄位（限定名）；Desc 為 true 時遞減；OnlyIf 不成立的候選這個鍵當成空值。</summary>
 public record AppLedgerSuggestKey(string Via, string Field,

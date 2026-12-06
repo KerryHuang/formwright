@@ -176,7 +176,12 @@ public static partial class AppEffectsCodec
                         x.Before is null ? AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n) : default) { Before = x.Before, OnlyIf = OnlyIfOut(x.OnlyIf) }).ToList(),
                     b.UnitFieldId is { } u ? Field(u) : null)
                 {
-                    Suggest = b.Suggest is { } sg ? new AppLedgerSuggest(sg.Order.Select(k => new AppLedgerSuggestKey(Field(k.ViaFieldId), Field(k.FieldId), k.Desc) { OnlyIf = OnlyIfOut(k.OnlyIf) }).ToList()) : null
+                    Suggest = b.Suggest is { } sg ? new AppLedgerSuggest(sg.Order.Select(k => new AppLedgerSuggestKey(Field(k.ViaFieldId), Field(k.FieldId), k.Desc) { OnlyIf = OnlyIfOut(k.OnlyIf) }).ToList())
+                    {
+                        Fill = sg.Fill?.Select(f => new AppLedgerFill(Field(f.DimFieldId), Field(f.QtyFieldId), Field(f.NeedFieldId), f.Dims.Select(Field).ToList(),
+                            f.When.Count == 0 ? null : f.When.Select(w => new AppLedgerFillWhen(Field(w.FieldId), AppReportCodec.ExportValue(w.EqualsValue, w.FieldId, n))).ToList(),
+                            f.Negate)).ToList()
+                    } : null
                 }
                 : null,
             Allocation = d.Allocation is { } a
@@ -392,7 +397,12 @@ public static partial class AppEffectsCodec
                         x.Before is null ? AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId) : NoValue) { Before = x.Before, OnlyIf = OnlyIfIn(x.OnlyIf) }).ToList(),
                     b.Unit is null ? null : Field(b.Unit))
                 {
-                    Suggest = b.Suggest is { } sg ? new LedgerSuggest((sg.Order ?? []).Select(k => new LedgerSuggestKey(Field(k.Via), Field(k.Field), k.Desc) { OnlyIf = OnlyIfIn(k.OnlyIf) }).ToList()) : null
+                    Suggest = b.Suggest is { } sg ? new LedgerSuggest((sg.Order ?? []).Select(k => new LedgerSuggestKey(Field(k.Via), Field(k.Field), k.Desc) { OnlyIf = OnlyIfIn(k.OnlyIf) }).ToList())
+                    {
+                        Fill = sg.Fill?.Select(f => new LedgerFill(Field(f.Dim), Field(f.Qty), Field(f.Need), (f.Dims ?? []).Select(Field).ToList(),
+                            (f.When ?? []).Select(w => new LedgerFillWhen(Field(w.Field), AppReportCodec.ConvertValue(w.Eq, OptionModule(w.Field, l), l.OptionId))).ToList(),
+                            f.Negate)).ToList()
+                    } : null
                 }
                 : null,
             Allocation = g.Allocation is { } a
