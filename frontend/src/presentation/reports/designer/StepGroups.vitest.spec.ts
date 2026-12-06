@@ -39,20 +39,33 @@ describe('StepGroups measure decimals (#153)', () => {
 });
 
 describe('StepGroups 分組的 blankLabel、dueSoonDays（s2g5 D-126）', () => {
-  // 真實編輯器：改分桶時只動 bucket，積木包宣告的兩個鍵要原樣留著
-  it('changing the bucket keeps the blank label and the due-soon field', async () => {
+  const ref = { source: 'main', fieldId: 3, viaFieldId: null };
+  const due = { source: 'main', fieldId: 9, viaFieldId: null };
+  const mountGroup = (group: Record<string, unknown>) => {
     const state = reactive(emptyState());
-    const ref = { source: 'main', fieldId: 3, viaFieldId: null };
-    const due = { source: 'main', fieldId: 9, viaFieldId: null };
-    state.groups.push({ field: ref, bucket: null, blankLabel: { 'zh-TW': '期初未分批' }, dueSoonDays: due });
+    state.groups.push({ field: ref, bucket: null, ...group });
     state.measures.push({ id: 'm1', kind: 'sum', field });
     const catalogField = { id: 3, label: '日期', type: 'date', canGroup: true, canSum: false, canMinMax: false, isDate: true, options: null };
     const w = mount(StepGroups, {
       props: { state, catalog: { fields: [catalogField], via: [], children: [], maxDecimals: 3 }, unavailable: { columns: [], groups: [], measures: [], filters: [], sort: [], primaryDate: false, child: false, any: false } },
       global: { plugins: [[quasar.Quasar, { components: quasar }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } })] },
     });
+    return { w, state };
+  };
+
+  // 真實編輯器：改分桶時只動 bucket，積木包宣告的空值顯示字要原樣留著
+  it('changing the bucket keeps the blank label', async () => {
+    const { w, state } = mountGroup({ blankLabel: { 'zh-TW': '期初未分批' } });
     select(w, 'group-bucket-0')!.vm.$emit('update:modelValue', 'week');
     await w.vm.$nextTick();
-    expect(toDefinition(state).groups).toEqual([{ field: ref, bucket: 'week', blankLabel: { 'zh-TW': '期初未分批' }, dueSoonDays: due }]);
+    expect(toDefinition(state).groups).toEqual([{ field: ref, bucket: 'week', blankLabel: { 'zh-TW': '期初未分批' } }]);
+  });
+
+  // 最終審查 B-C3：到期標示不能和分桶同用（後端擋），下拉停用並說明，到期門檻原樣保留
+  it('a group with a due-soon field cannot pick a bucket: disabled with the reason, the field kept', () => {
+    const { w, state } = mountGroup({ dueSoonDays: due });
+    expect(select(w, 'group-bucket-0')!.props('disable')).toBe(true);
+    expect(w.find('[data-testid="group-bucket-due-0"]').text()).toContain('到期');
+    expect(toDefinition(state).groups).toEqual([{ field: ref, bucket: null, dueSoonDays: due }]);
   });
 });
