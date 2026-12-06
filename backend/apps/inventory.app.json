@@ -12815,6 +12815,177 @@
         "sort": [],
         "viz": "bar"
       }
+    },
+    {
+      "code": "invLotBalance",
+      "name": {
+        "zh-TW": "庫存餘額（依批號）",
+        "en-US": "Stock balance by lot",
+        "th": "ยอดคงคลังตามล็อต",
+        "vi": "Tồn kho theo lô"
+      },
+      "shareWith": [
+        "buyer",
+        "keeper",
+        "manager"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "move",
+        "child": null,
+        "columns": [],
+        "groups": [
+          {
+            "field": {
+              "source": "main",
+              "field": "move.item",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "move.warehouse",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "move.lot",
+              "via": null
+            },
+            "bucket": null,
+            "blankLabel": {
+              "zh-TW": "期初未分批",
+              "en-US": "Opening stock (no lot)",
+              "th": "ยอดยกมา (ไม่ระบุล็อต)",
+              "vi": "Tồn đầu kỳ (chưa chia lô)"
+            }
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "lot.expiry",
+              "via": "move.lot"
+            },
+            "bucket": null,
+            "dueSoonDays": {
+              "source": "main",
+              "field": "item/item.expiryWarnDays",
+              "via": "move.item"
+            }
+          }
+        ],
+        "measures": [
+          {
+            "id": "qty",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "move.qty",
+              "via": null
+            },
+            "condition": null
+          }
+        ],
+        "filters": [
+          {
+            "field": {
+              "source": "main",
+              "field": "item/item.lotControlled",
+              "via": "move.item"
+            },
+            "op": "eq",
+            "value": true
+          }
+        ],
+        "primaryDateField": null,
+        "dateRange": null,
+        "sort": [],
+        "viz": "table"
+      }
+    },
+    {
+      "code": "invLotTrace",
+      "name": {
+        "zh-TW": "批號追溯",
+        "en-US": "Lot traceability",
+        "th": "การสอบย้อนกลับล็อต",
+        "vi": "Truy xuất theo lô"
+      },
+      "shareWith": [
+        "buyer",
+        "keeper",
+        "manager"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "move",
+        "child": null,
+        "columns": [],
+        "groups": [
+          {
+            "field": {
+              "source": "main",
+              "field": "move.lot",
+              "via": null
+            },
+            "bucket": null,
+            "blankLabel": {
+              "zh-TW": "期初未分批",
+              "en-US": "Opening stock (no lot)",
+              "th": "ยอดยกมา (ไม่ระบุล็อต)",
+              "vi": "Tồn đầu kỳ (chưa chia lô)"
+            }
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "move.docNo",
+              "via": null
+            },
+            "bucket": null
+          },
+          {
+            "field": {
+              "source": "main",
+              "field": "move.kind",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "qty",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "move.qty",
+              "via": null
+            },
+            "condition": null
+          }
+        ],
+        "filters": [
+          {
+            "field": {
+              "source": "main",
+              "field": "item/item.lotControlled",
+              "via": "move.item"
+            },
+            "op": "eq",
+            "value": true
+          }
+        ],
+        "primaryDateField": null,
+        "dateRange": null,
+        "sort": [],
+        "viz": "table"
+      }
     }
   ],
   "printTemplates": [

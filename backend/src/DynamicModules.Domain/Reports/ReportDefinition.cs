@@ -31,7 +31,14 @@ public record ReportChild(string ModuleKey, long LinkFieldId);
 
 public record ReportFieldRef(string Source, long FieldId, long? ViaFieldId);
 
-public record ReportGroup(ReportFieldRef Field, string? Bucket);
+/// <summary>
+/// BlankLabel：這個分組空值的顯示字（例：批號空白顯示「期初未分批」），null 時照預設顯示「（空白）」。
+/// DueSoonDays：日期分組依執行基準日標示到期狀態——早於基準日標「已過期」，剩餘天數不超過這個數字欄位的值標「快到期」；
+/// 門檻逐列取值（例：品項的提醒天數），只在記憶體路徑計算。兩者 null 時不輸出，舊定義的 JSON 逐字不變（s2g5 §10.5）。
+/// </summary>
+public record ReportGroup(ReportFieldRef Field, string? Bucket,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] I18nText? BlankLabel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportFieldRef? DueSoonDays = null);
 
 /// <summary>
 /// Label 是量值的自訂名稱（kr3，看板設計 §18 第 10 點）：有值時欄名依語系取它，否則用自動欄名；null 時不輸出，舊定義的 JSON 逐字不變。

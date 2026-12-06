@@ -308,6 +308,11 @@ public static class AppJson
                 if (f["config"] is JsonObject c && c.ContainsKey("defaultChain")) errors.Add(Need(fat, "config.defaultChain"));
                 if (Code(f, "type") == "boolean") errors.Add(Need(fat, "布林型別"));
             }
+        // 報表分組的空值顯示字與到期標示（s2g5 §10.5）
+        foreach (var r in Objects(obj["reports"]))
+            foreach (var g in Objects((r["definition"] as JsonObject)?["groups"]))
+                foreach (var key in new[] { "blankLabel", "dueSoonDays" }.Where(g.ContainsKey))
+                    errors.Add(Need($"reports[{Code(r, "code")}].definition.groups", key));
         return errors;
     }
 

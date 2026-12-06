@@ -220,6 +220,8 @@ public partial class ReportRunner
         if (o.DrillGroupKeys is not null) reasons.Add("drill");
         if (FieldColumnsFor(d, drilling: false).Any()) reasons.Add("detail");
         if (d.Groups.Count == 0 && d.Measures.Count == 0) reasons.Add("noAggregate");
+        // 到期標示要逐列比對門檻欄位，只在記憶體路徑算
+        if (d.Groups.Any(g => g.DueSoonDays is not null)) reasons.Add("dueMarking");
         if (reasons.Count > 0) return new(null, reasons);
 
         var groups = new List<ReportSqlField>();
@@ -277,7 +279,7 @@ public partial class ReportRunner
     /// <summary>下鑽分組鍵 → 縮小條件，只涵蓋鍵與索引值一對一的情形；分桶、無法對應的鍵不縮小。</summary>
     private static ReportSqlCondition? DrillCondition(SqlPlanner planner, ReportGroup g, string key)
     {
-        if (g.Bucket is not null) return null;
+        if (g.Bucket is not null || g.DueSoonDays is not null) return null;
         if (planner.Field(g.Field) is not { } field) return null;
         switch (field.Kind)
         {

@@ -24,9 +24,9 @@ public sealed class InventoryLotTests : IDisposable
     private sealed record World(InventoryRig Rig, long Item, long Warehouse, long Customer, long Supplier);
 
     /// <summary>預設批號控管＋效期控管（過期、先到期先出只對效期控管品項生效，審查 R8）。</summary>
-    private async Task<World> WorldAsync(decimal opening = 0, bool lotControlled = true, bool expiryControlled = true)
+    private async Task<World> WorldAsync(decimal opening = 0, bool lotControlled = true, bool expiryControlled = true, bool members = false)
     {
-        var rig = await OpenAsync(_admin, assignMembers: false);
+        var rig = await OpenAsync(_admin, assignMembers: members);
         var item = await rig.ItemAsync("凝膠墊");
         var wh = await rig.WarehouseAsync("A", "成品倉");
         var customer = await rig.CustomerAsync("晴川商行");
@@ -777,5 +777,104 @@ public sealed class InventoryLotTests : IDisposable
         var moves = await LotMovesAsync(w);
         moves.Where(m => m.Qty < 0).Should().Equal([(lots["L1"], -5m)]);
         moves.Should().NotContain(m => m.Lot == null, "沒有扣到空白批號");
+    }
+
+    // ---- r3 報表（§10.5、§17）：庫存餘額依批號、批號追溯 ----
+
+    private static async Task<HttpResponseMessage> RunReportAsync(HttpClient client, string name)
+    {
+        var list = await JsonOf(await client.GetAsync($"{Base}/reports"));
+        var report = list.EnumerateArray().SingleOrDefault(r => r.GetProperty("name").GetProperty("zh-TW").GetString() == name);
+        report.ValueKind.Should().NotBe(JsonValueKind.Undefined, $"找得到報表「{name}」");
+        return await client.PostAsJsonAsync($"{Base}/reports/{report.GetProperty("id").GetInt64()}/run", new { });
+    }
+
+    private static List<(string[] Labels, decimal Qty)> Groups(JsonElement run) =>
+        run.GetProperty("groups").EnumerateArray()
+            .Select(g => (g.GetProperty("groupLabels").EnumerateArray().Select(x => x.GetString()!).ToArray(), g.GetProperty("values").GetProperty("qty").GetDecimal()))
+            .ToList();
+
+    /// <summary>
+    /// T-G47 步驟 1＋§10.5：開批號控管前的 50 件顯示「期初未分批」；效期依今天與品項提醒天數（出廠 30）標已過期、快到期，遠期照日期。
+    /// 非批號控管品項不列入（報表條件）。
+    /// </summary>
+    [Fact]
+    public async Task TG47_Step1_LotBalanceReport_OpeningUnassigned_ExpiryMarked()
+    {
+        var w = await WorldAsync(opening: 50);
+        await PostedReceiptAsync(w, 30, ("L-OLD", -1, 10), ("L-SOON", 10, 10), ("L-FAR", 90, 10));
+        var plain = await w.Rig.ItemAsync("一般耗材");
+        await w.Rig.OpeningAsync(w.Warehouse, plain, 7);
+
+        var res = await RunReportAsync(_admin, "庫存餘額（依批號）");
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var run = await JsonOf(res);
+        run.GetProperty("state").GetString().Should().Be("ok", body);
+        Groups(run).Select(g => (g.Labels[2], g.Labels[3], g.Qty)).Should().BeEquivalentTo(new[]
+        {
+            ("期初未分批", "（空白）", 50m),
+            ("L-OLD", $"{Day(-1)}（已過期）", 10m),
+            ("L-SOON", $"{Day(10)}（快到期）", 10m),
+            ("L-FAR", Day(90), 10m),
+        });
+        body.Should().NotContain("一般耗材", "非批號控管品項不列入");
+    }
+
+    /// <summary>出貨用掉部分批號後餘額跟著扣；分配異動沒有單據數量（D-101），報表以庫存單位數量加總，不受影響。</summary>
+    [Fact]
+    public async Task LotTraceReport_GroupsBySourceDocument_OpeningUnassigned()
+    {
+        var w = await WorldAsync(opening: 20);
+        await PostedReceiptAsync(w, 10, ("L1", 60, 10));
+        var lots = await LotsAsync(w);
+        var shipment = await ShipmentAsync(w, 9, (lots["L1"], 4), (null, 5));
+        await w.Rig.TransitionOk(_admin, shipment, "shipment", "已出貨");
+
+        var run = await JsonOf(await RunReportAsync(_admin, "批號追溯"));
+        run.GetProperty("state").GetString().Should().Be("ok");
+        var groups = Groups(run);
+        groups.Where(g => g.Labels[0] == "L1").Select(g => g.Qty).Should().BeEquivalentTo([10m, -4m]);
+        groups.Where(g => g.Labels[0] == "L1").Select(g => g.Labels[1]).Distinct().Should().HaveCount(2, "進貨與出貨各一張來源單據");
+        groups.Where(g => g.Labels[0] == "期初未分批").Sum(g => g.Qty).Should().Be(15m);
+
+        var balance = Groups(await JsonOf(await RunReportAsync(_admin, "庫存餘額（依批號）")));
+        balance.Single(g => g.Labels[2] == "L1").Qty.Should().Be(6m);
+    }
+
+    /// <summary>
+    /// 非管理員反例：沒被分享的使用者找不到報表；倉管看得到報表，但批號效期欄位被設為隱藏時整張擋下，不帶出效期。
+    /// </summary>
+    [Fact]
+    public async Task LotBalanceReport_NonAdmin_UnsharedHidden_HiddenExpiryBlocksReport()
+    {
+        var w = await WorldAsync(members: true);
+        await PostedReceiptAsync(w, 10, ("L1", 60, 10));
+
+        var keeper = _app.AsUser(Keeper);
+        var ok = await JsonOf(await RunReportAsync(keeper, "庫存餘額（依批號）"));
+        ok.GetProperty("state").GetString().Should().Be("ok", "倉管在分享群組裡");
+        Groups(ok).Single().Labels[2].Should().Be("L1");
+
+        var outsider = _app.AsUser("planner01");
+        var list = await JsonOf(await outsider.GetAsync($"{Base}/reports"));
+        list.EnumerateArray().Should().NotContain(r => r.GetProperty("name").GetProperty("zh-TW").GetString() == "庫存餘額（依批號）");
+
+        var groups = await JsonOf(await _admin.GetAsync($"{Base}/admin/groups"));
+        var keeperGroup = groups.EnumerateArray().Single(g => g.GetProperty("nameI18n").GetProperty("zh-TW").GetString() == "庫存倉管").GetProperty("id").GetInt64();
+        var lotModule = await JsonOf(await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}"));
+        var expiryId = lotModule.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == "效期").GetProperty("id").GetInt64();
+        var perms = System.Text.Json.Nodes.JsonNode.Parse(await (await _admin.GetAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions")).Content.ReadAsStringAsync())!;
+        perms["fields"]!.AsArray().Add(new System.Text.Json.Nodes.JsonObject { ["fieldId"] = expiryId, ["groupId"] = keeperGroup, ["access"] = "hidden" });
+        var hidden = await _admin.PutAsync($"{Base}/modules/{w.Rig.Key("lot")}/permissions",
+            new StringContent(perms.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        hidden.StatusCode.Should().Be(HttpStatusCode.OK, await hidden.Content.ReadAsStringAsync());
+
+        var blockedRes = await RunReportAsync(keeper, "庫存餘額（依批號）");
+        var blockedBody = await blockedRes.Content.ReadAsStringAsync();
+        if (blockedRes.StatusCode == HttpStatusCode.OK)
+            (await JsonOf(blockedRes)).GetProperty("state").GetString().Should().NotBe("ok", blockedBody);
+        blockedBody.Should().NotContain(Day(60), "看不到的效期不能從報表帶出");
     }
 }

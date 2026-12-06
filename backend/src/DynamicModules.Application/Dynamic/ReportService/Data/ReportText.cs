@@ -17,6 +17,7 @@ public static class ReportText
         RowMeaning = "report." + nameof(RowMeaning), Count = "report." + nameof(Count), Sum = "report." + nameof(Sum), Avg = "report." + nameof(Avg), Min = "report." + nameof(Min), Max = "report." + nameof(Max), Ratio = "report." + nameof(Ratio),
         CountIf = "report." + nameof(CountIf), CountIfEq = "report." + nameof(CountIfEq), Median = "report." + nameof(Median), Conditional = "report." + nameof(Conditional), ConditionalEq = "report." + nameof(ConditionalEq),
         Title = "report." + nameof(Title), FieldPath = "report." + nameof(FieldPath), Deleted = "report." + nameof(Deleted), NoPermission = "report." + nameof(NoPermission), Blank = "report." + nameof(Blank),
+        Overdue = "report." + nameof(Overdue), DueSoon = "report." + nameof(DueSoon), DueMarked = "report." + nameof(DueMarked),
         Yes = "report." + nameof(Yes), No = "report." + nameof(No),
         ExportTotal = "report." + nameof(ExportTotal), DedupedNote = "report." + nameof(DedupedNote), Unshared = "report." + nameof(Unshared), ReportGone = "report." + nameof(ReportGone);
 
@@ -60,6 +61,9 @@ public static class ReportText
         [Yes] = ("是", "Yes", "ใช่", "Có"),
         [No] = ("否", "No", "ไม่ใช่", "Không"),
         [Blank] = ("（空白）", "(Blank)", "(ว่าง)", "(Trống)"),
+        [Overdue] = ("已過期", "Overdue", "เลยกำหนด", "Quá hạn"),
+        [DueSoon] = ("快到期", "Due soon", "ใกล้ถึงกำหนด", "Sắp đến hạn"),
+        [DueMarked] = ("{0}（{1}）", "{0} ({1})", "{0} ({1})", "{0} ({1})"),
         [ExportTotal] = ("總計", "Total", "รวม", "Tổng"),
         [Unshared] = ("此報表已不再分享", "This report is no longer shared", "รายงานนี้ไม่ได้แชร์อีกต่อไป", "Báo cáo này không còn được chia sẻ"),
         [ReportGone] = ("報表已不存在", "The report no longer exists", "ไม่มีรายงานนี้อีกต่อไป", "Báo cáo không còn tồn tại"),

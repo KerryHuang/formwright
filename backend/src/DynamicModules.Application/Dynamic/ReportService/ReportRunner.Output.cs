@@ -166,6 +166,13 @@ public partial class ReportRunner
         if (key.Length == 0) return ctx.BlankLabels.GetValueOrDefault(b.Key) ?? messages.Get(ctx.Lc, ReportText.Blank);
         if (b.MayBeUnavailable && key == ReportCalculator.MissingKey) return messages.Get(ctx.Lc, ReportText.Deleted);
         if (b.MayBeUnavailable && key == ReportCalculator.RestrictedKey) return messages.Get(ctx.Lc, ReportText.NoPermission);
+        if (ReportRules.IsDateOnly(b.Field))
+        {
+            if (key.EndsWith(OverdueSuffix, StringComparison.Ordinal))
+                return messages.Get(ctx.Lc, ReportText.DueMarked, key[..^OverdueSuffix.Length], messages.Get(ctx.Lc, ReportText.Overdue));
+            if (key.EndsWith(DueSoonSuffix, StringComparison.Ordinal))
+                return messages.Get(ctx.Lc, ReportText.DueMarked, key[..^DueSoonSuffix.Length], messages.Get(ctx.Lc, ReportText.DueSoon));
+        }
         return ValueLabel(b, key, ctx);
     }
 

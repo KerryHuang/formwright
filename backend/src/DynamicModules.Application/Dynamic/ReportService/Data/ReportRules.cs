@@ -149,6 +149,14 @@ public static class ReportRules
         // 分桶以欄位為單位記錄；同一欄位只要用過分桶就只能出現一次，否則兩個分組會互相覆蓋
         if (d.Groups.GroupBy(g => ReportCalculator.KeyOf(g.Field)).Any(g => g.Count() > 1 && g.Any(x => x.Bucket is not null)))
             Add("同一欄位不可用兩種分桶分組");
+        foreach (var g in d.Groups)
+        {
+            if (g.DueSoonDays is not null && g.Bucket is not null) Add("到期標示的日期分組不能同時分桶");
+            if (g.DueSoonDays is not null && task) Add("任務資料來源的分組不能標示到期");
+            if (g.BlankLabel is { } blank && (blank.Values.Count > I18nNameRules.MaxLocales || I18nText.InvalidLocale(blank.Values.Keys) is not null
+                    || blank.Values.Values.Any(v => v is null) || !blank.Values.Values.Any(v => !string.IsNullOrWhiteSpace(v)) || I18nNameRules.TooLong(blank, MaxNameLength)))
+                Add($"分組的空值顯示字要有內容、語系正確、每個語系最多 {MaxNameLength} 字、最多 {I18nNameRules.MaxLocales} 個語系");
+        }
 
         if (CheckRange(d.DateRange, maxDays) is { } rangeError) Add(rangeError);
         if (d.DateRange is not null && d.PrimaryDateField is null) Add("設定日期區間需要選主要日期欄位");
@@ -214,6 +222,10 @@ public static class ReportRules
             if (Resolve(g.Field) is not { } f) continue;
             if (!ReportFieldEligibility.CanGroup(f)) errors.Add($"欄位 {g.Field.FieldId} 不能分組");
             if (g.Bucket is not null && !IsDateLike(f)) errors.Add($"欄位 {g.Field.FieldId} 不是日期欄位，不能分桶");
+            if (g.DueSoonDays is not null && !IsDateOnly(f)) errors.Add($"欄位 {g.Field.FieldId} 不是日期欄位，不能標示到期");
+            if (g.DueSoonDays is not null && Resolve(g.DueSoonDays) is { } days && days.Type is not (FieldType.Integer or FieldType.Decimal)
+                && !(days.Type == FieldType.Formula && days.Config.ResultType != "date"))
+                errors.Add($"到期標示的天數欄位 {g.DueSoonDays.FieldId} 必須是數字欄位");
         }
         foreach (var m in d.Measures.Where(m => m.Field is not null))
         {
@@ -257,6 +269,9 @@ public static class ReportRules
 
     private static Field? Active(Module m, long id) =>
         m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == id && f.Status == FieldStatus.Active);
+
+    /// <summary>只有日期（不含日期時間）：到期標示以「天」比較。</summary>
+    internal static bool IsDateOnly(Field f) => f.Type == FieldType.Date || (f.Type == FieldType.Formula && f.Config.ResultType == "date");
 
     internal static bool IsDateLike(Field f) =>
         f.Type is FieldType.Date or FieldType.DateTime || (f.Type == FieldType.Formula && f.Config.ResultType == "date");

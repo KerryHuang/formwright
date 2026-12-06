@@ -218,7 +218,7 @@ public partial class ReportRunner(
 
         // 日期區間與執行上下文在載入前就定好：SQL 路徑與記憶體路徑共用
         var (_, resolved, applied) = await ResolveRangeAsync(d, o, basis, ct);
-        var ctx = new RunContext(lc, await UserNamesAsync(bound.Values, ct), [], BucketsOf(d), new Dictionary<string, string>(), offset, messages);
+        var ctx = new RunContext(lc, await UserNamesAsync(bound.Values, ct), [], BucketsOf(d), BlankLabelsOf(d, lc), offset, messages);
 
         // 5a. 能在資料庫端聚合就不載入記錄；不能（或證明不了與記憶體路徑相同）就帶著原因走記憶體路徑
         var fallbackReasons = new List<string>();
@@ -287,6 +287,8 @@ public partial class ReportRunner(
         var (bound, rows, mainSide, childSide, rowModule, ctx, applied, fallbackReasons, taskIdOf) = source;
         string T(string key, params object[] args) => messages.Get(lc, key, args);
 
+        rows = MarkDue(rows, d, basis);
+
         // 7. 下鑽只留該分組的列；各欄位值的 key 判斷與分組相同
         var drilling = o.DrillGroupKeys is not null;
         if (o.DrillGroupKeys is { } drill)
@@ -306,7 +308,7 @@ public partial class ReportRunner(
             columns.AddRange(d.Groups.Select(g =>
             {
                 var b = bound[ReportCalculator.KeyOf(g.Field)];
-                return new ReportColumn(b.Key, ColumnLabel(b, lc), "group", g.Bucket is null ? ValueTypeOf(b.Field) : "text");
+                return new ReportColumn(b.Key, ColumnLabel(b, lc), "group", g.Bucket is null && g.DueSoonDays is null ? ValueTypeOf(b.Field) : "text");
             }));
             columns.AddRange(d.Measures.Select(m => MeasureColumn(m, bound, mainSide, childSide, ctx.Display)));
         }
@@ -341,6 +343,15 @@ public partial class ReportRunner(
             ? (await permissions.ListUsersAsync(ct)).ToDictionary(u => u.UserId, u => u.DisplayName)
             : new Dictionary<string, string>();
 
+    /// <summary>分組自訂的空值顯示字（鍵是欄位鍵）；同一欄位出現兩次時取第一個有設定的。</summary>
+    private static Dictionary<string, string> BlankLabelsOf(ReportDefinition d, LocaleContext lc)
+    {
+        var labels = new Dictionary<string, string>();
+        foreach (var g in d.Groups.Where(g => g.BlankLabel is not null))
+            labels.TryAdd(ReportCalculator.KeyOf(g.Field), g.BlankLabel!.Resolve(lc));
+        return labels;
+    }
+
     private static Dictionary<string, string> BucketsOf(ReportDefinition d) =>
         d.Groups.Where(g => g.Bucket is not null).ToDictionary(g => ReportCalculator.KeyOf(g.Field), g => g.Bucket!);
 
@@ -352,6 +363,7 @@ public partial class ReportRunner(
     {
         var refs = new List<ReportFieldRef>(d.Columns);
         refs.AddRange(d.Groups.Select(g => g.Field));
+        refs.AddRange(d.Groups.Where(g => g.DueSoonDays is not null).Select(g => g.DueSoonDays!));
         refs.AddRange(d.Measures.Where(m => m.Field is not null).Select(m => m.Field!));
         refs.AddRange(d.Measures.Where(m => m.Condition is not null).Select(m => m.Condition!.Field));
         refs.AddRange(d.Filters.Select(f => f.Field));

@@ -125,6 +125,12 @@ public class AppSchemaTests
             foreach (var f in integrationFields.Where(f => (string?)f!["type"] == "boolean").ToList()) integrationFields.Remove(f);
             foreach (var config in integrationFields.Select(f => f!["config"]).OfType<JsonObject>()) config.Remove("defaultChain");
         }
+        // 報表分組的空值顯示字與到期標示（s2g5 §10.5）
+        foreach (var g in (package["reports"]?.AsArray() ?? []).SelectMany(r => r!["definition"]?["groups"]?.AsArray() ?? []).OfType<JsonObject>())
+        {
+            g.Remove("blankLabel");
+            g.Remove("dueSoonDays");
+        }
         foreach (var ledger in package["ledgers"]?.AsArray() ?? [])
             if (ledger!["balance"] is JsonObject balance)
             {

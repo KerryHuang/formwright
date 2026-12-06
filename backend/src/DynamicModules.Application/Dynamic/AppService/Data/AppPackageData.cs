@@ -255,7 +255,9 @@ public record AppReportChild(string Module, string LinkField);
 /// <summary>Field 是限定欄位名；沿參照帶出標題時為 null。Via 是來源模組上的參照欄位（限定名）。</summary>
 public record AppReportFieldRef(string Source, string? Field, string? Via);
 
-public record AppReportGroup(AppReportFieldRef Field, string? Bucket);
+public record AppReportGroup(AppReportFieldRef Field, string? Bucket,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] I18nText? BlankLabel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppReportFieldRef? DueSoonDays = null);
 
 /// <summary>Label 是量值名稱（同 ReportMeasure.Label，格式 11 起）：字串（＝只有繁中）或多語物件；沒有就不寫。</summary>
 public record AppReportMeasure(

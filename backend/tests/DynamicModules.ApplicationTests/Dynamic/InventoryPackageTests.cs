@@ -119,7 +119,7 @@ public class InventoryPackageTests
         var fromSales = p.Integrations.Single(i => i.Code == "fromSales");
         fromSales.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-order-to-shipment");
         fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine", "sreturn-line.orderLine", "reserve.orderLine");
-        p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer");
+        p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer", "invLotBalance", "invLotTrace");
         p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet");
         Purchase.Value.Reports.Select(r => r.Code).Should().BeEquivalentTo("invPoStatus", "invPurchaseBySupplier");
         Purchase.Value.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-po-sheet");

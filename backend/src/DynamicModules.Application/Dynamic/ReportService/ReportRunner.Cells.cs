@@ -66,6 +66,35 @@ public partial class ReportRunner
             ? cell with { Text = ReportDates.BucketKey(date, bucket) }
             : cell;
 
+    /// <summary>到期標示的分組鍵後綴：「日期|overdue」「日期|soon」，沒到門檻的照日期本身。</summary>
+    internal const string OverdueSuffix = "|overdue", DueSoonSuffix = "|soon";
+
+    /// <summary>
+    /// 日期分組標示到期（s2g5 §10.5）：早於基準日是已過期，剩餘天數不超過該列門檻欄位的值是快到期；門檻空白就只判斷過期。
+    /// 在查詢時依基準日計算、不存欄位。同一欄位兩個分組都會改到同一格，所以規則檢查要求到期分組不分桶。
+    /// </summary>
+    private static List<ReportRow> MarkDue(List<ReportRow> rows, ReportDefinition d, DateOnly basis)
+    {
+        foreach (var g in d.Groups.Where(g => g.DueSoonDays is not null))
+        {
+            var key = ReportCalculator.KeyOf(g.Field);
+            var daysKey = ReportCalculator.KeyOf(g.DueSoonDays!);
+            rows = rows.Select(row =>
+            {
+                if (row.Cells.GetValueOrDefault(key) is not { State: Ok, Date: { } date } cell) return row;
+                var left = date.DayNumber - basis.DayNumber;
+                var text = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                var soon = row.Cells.GetValueOrDefault(daysKey) is { State: Ok, Number: { } days } && left <= days;
+                var cells = new Dictionary<string, ReportCell>(row.Cells)
+                {
+                    [key] = cell with { Text = left < 0 ? text + OverdueSuffix : soon ? text + DueSoonSuffix : text }
+                };
+                return row with { Cells = cells };
+            }).ToList();
+        }
+        return rows;
+    }
+
     private sealed record ViaLookup(
         IReadOnlyDictionary<long, (Record Record, Dictionary<string, JsonElement?> Values)> Records,
         IReadOnlyDictionary<long, Dictionary<string, ReferenceInfo>> Refs);
