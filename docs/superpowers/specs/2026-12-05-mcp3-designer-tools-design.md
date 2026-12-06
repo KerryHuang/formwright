@@ -224,6 +224,7 @@ AI client ──/mcp──▶ 工具執行器（範圍 → 設計器工具開關
 - `CanDelete` 為是 → 預演摘要（伺服器產生）：目標（模組代碼、欄位 id 與標籤）、將永久清除的軟刪除記錄、索引、歷程筆數（`PurgeCounts`），以及一句「刪除後無法復原」。目標版本＝模組 `Version`＋`PurgeCounts`＋排序後 blockers 的雜湊；確認時在交易內重算，不符回 `confirmation_invalid`。
 - 執行：外殼送 `DeleteFieldRequest(FieldId, Purged)`／`DeleteModuleRequest(Key, Purged)`，`Purged` 用預演時的筆數（既有的「交易內重算不符就拒絕」再擋一次）。
 - elicitation 與確認碼兩條路、`mcp.highRiskWithoutElicitation` 都照 mcp2b。
+- 刪模組的預演常超過對話框上限（3,000 字）：原本回 `invalid`；px1b 上線且政策選了 `screen` 或 `screenAlways` 時改走 Formwright 畫面確認（px1 U-04，[平台小項目設計](2026-12-05-platform-small-items-design.md) §6.1），`code`（出廠）與 `reject` 行為不變。
 - AI 不能停用模組（§1），所以 AI 能刪的模組只有草稿，或人已經停用的模組。
 
 **地板新增造成舊政策值失效（T-09）**：`mcp.highRiskTools` 的地板「少一個就不合法」，上線前存過這項政策的資料庫，存值不含 `delete_field`、`delete_module`，讀取時會變成 `SystemUnusable`，依審查 R2 所有寫入類工具都被拒。改法：讀取時把「只缺地板項目、其他都合法」的存值視為合法並補上地板（`McpPolicies.ReadHighRiskAsync` 本來就會 `UnionWith(Required)`）；透過政策 API 儲存時仍要求含地板。只缺地板之外還有別的問題，照舊 `SystemUnusable`。
@@ -326,7 +327,7 @@ AI client ──/mcp──▶ 工具執行器（範圍 → 設計器工具開關
 
 ## 12. 已知限制
 
-1. 確認碼擋不住會自動連續呼叫的 AI（MCP 設計 §6.3）；刪除仍以 elicitation 為主，手冊照舊提醒不要把高風險工具設成自動允許。
+1. 確認碼擋不住會自動連續呼叫的 AI（MCP 設計 §6.3）；刪除仍以 elicitation 為主，手冊照舊提醒不要把高風險工具設成自動允許。管理員可選「一律到 Formwright 畫面確認」（`mcp.highRiskWithoutElicitation` 的 `screenAlways`，px1b，[平台小項目設計](2026-12-05-platform-small-items-design.md) §6；待使用者裁決 U-01），由人在確認頁按。
 2. 定義驗證與實例化的原因文字只有繁中（`TemplateValidator`、`TemplateInstantiator` 不經訊息目錄），英文、泰文、越南文介面的 AI 也拿到繁中原因。改寫驗證器另開票。
 3. AI 建的草稿裡，欄位一律沒有「不提供給 AI」標記；敏感欄位要使用者在啟用前到設計器勾。手冊與工具回應的下一步說明都提醒。
 4. 檢視與報表沒有版本比對，同時修改後者蓋前者（與畫面相同）。
@@ -334,6 +335,9 @@ AI client ──/mcp──▶ 工具執行器（範圍 → 設計器工具開關
 6. 設計寫入每分鐘上限在單一實例記憶體（同 MCP 設計 §8.2）。
 7. 刪除預演的目標版本不涵蓋其他模組對被刪欄位的引用之外的變化（例如別人同時改了另一個模組的報表加入引用）：確認時 `DeleteFieldHandler` 會重新規劃、被擋就回 `conflict`，不會誤刪。
 8. 「AI 看不到」只看「不提供給 AI」旗標與其連帶，不看群組隱藏：設計者本人對某欄位是群組隱藏時，AI 仍可以拿它做公式或帶值，這是人類設計者既有的 L3、L4 已知限制（權限軸 §13），本段不擴大。
+9. 知識庫設計（kn1、kn2）的兩個設定：欄位的 `config.searchable`（可搜尋）由 `update_field` 的 config merge patch 涵蓋，kn1 上線後驗證訊息（`SearchableTypeNotSupported`、`SearchableFieldLimit`）照一般欄位驗證回給 AI；群組讀取條件 `readWhen` 屬權限設定，依 mcp3-4（A）AI 不能寫，`describe_module_design` 的權限段在 kn2 上線後多回條件摘要供 AI 建議（見[知識庫設計](2026-12-05-knowledge-base-design.md) §14 第 8 項）。
+10. 對外存取（[對外存取設計](2026-12-05-external-access-design.md) §10.1）：公開表單、入口項目、外部使用者與對外存取設定比照權限設定，AI 不讀不改（沒有對應工具）；`describe_module_design` 不列公開表單與入口的綁定欄位。外部帳號沒有 MCP 權杖。
+11. 欄位補強（[核心欄位補強設計](2026-12-05-field-capabilities-design.md) fd1～fd4）：`add_field`／`update_field` 的 config 要能設 `unique`（欄位值不可重複）、格式化文字欄位型別 `richtext`、檢查的 `onLimitChange`；驗證訊息照一般欄位驗證回給 AI。明細附件欄位沿用附件型別，AI 設計明細附件欄位時比照一般欄位。
 
 ## 13. 可驗收案例
 

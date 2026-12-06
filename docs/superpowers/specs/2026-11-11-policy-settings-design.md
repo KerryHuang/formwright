@@ -181,8 +181,22 @@
 | A44 | 報表與卡片前 N 名的 N 上限（`report.maxTopN`，技術範圍 1–1000；取代寫死的 100） | 100 | S | s3b3 |
 | A45 | 列結構報表的列數上限（`report.maxStatementLines`，技術範圍 10–500） | 200 | S | s3b4 |
 | A46 | 會計年度起始月（`calendar.fiscalYearStartMonth`，1–12；影響報表與卡片的本年累計、今年、去年，不影響清單篩選） | 1 月 | S | s3b4 |
+| A47 | 範例資料：系統管理員可以在積木包頁產生範例資料（`sampleData.enabled`；[記錄匯入擴充與積木包自帶範例資料設計](2026-12-05-import-sample-data-design.md) §9） | 關 | S | sd1 |
+| A48 | 範例資料：一次產生的表頭記錄筆數上限（`sampleData.maxRecords`，技術範圍 10–10000；同設計 §9） | 1000 | S | sd1 |
+| A49 | 對外存取：每個來源每小時每張表單可送出次數（`external.submitPerClientPerHour`，1–1000；[對外存取設計](2026-12-05-external-access-design.md) §12） | 20 | M | ext1b |
+| A50 | 對外存取：每張表單每日可收件數（`external.submitPerFormPerDay`，1–100000；同設計 §12） | 1000 | M | ext1b |
+| A51 | 對外存取：全站公開端點每分鐘送出上限（`external.submitGlobalPerMinute`，10–10000；同設計 §12） | 120 | S | ext1a |
+| A52 | 對外存取：被擋請求每小時超過幾次開 O2 事件 `external.abuse`（`external.abuseAlertPerHour`，10–100000；同設計 §12） | 200 | S | ext1a |
+| A53 | 對外存取：公開表單收到的資料預設保存天數，到期清空欄位（`external.retentionDaysDefault`，0–3650，0＝不清；同設計 §12） | 365 | S | ext1b |
+| A54 | 客戶入口：外部使用者登入有效小時數（`portal.sessionHours`，1–168；同設計 §12） | 8 | S | ext2a |
+| A55 | 客戶入口：登入連結有效分鐘數（`portal.signInLinkMinutes`，5–60；同設計 §12） | 15 | S | ext2a |
+| A56 | 客戶入口：每人每小時可索取登入連結次數（`portal.signInLinksPerHour`，1–20；同設計 §12） | 5 | S | ext2a |
+| A57 | 客戶入口：邀請連結有效天數（`portal.inviteDays`，1–30；同設計 §12） | 7 | S | ext2a |
+| A58 | 客戶入口：外部使用者每人每日可上傳次數（`portal.uploadsPerDay`，0–1000；同設計 §12） | 50 | S | ext2b |
+| A59 | 週期產生：連續失敗幾次暫停（`recurrence.pauseAfterFailures`，技術範圍 1–30；單份來源連續失敗 N 次只暫停那一份，整條規則連續 N 次執行全部失敗才暫停；[ct1 設計](2026-12-05-ct1-recurring-contracts-design.md) §6.10、U-04） | 3 | S | ct1a1 |
+| A60 | 週期產生：失敗與暫停通知收件人（`recurrence.failureRecipients`，動態項目：規則最後修改者 `ruleEditor`、系統管理員 `admins`，可再加指定使用者或群組；ct1 設計 §6.10、D-16） | `ruleEditor`、`admins` | S | ct1a1 |
 
-s3b 的五條政策（2026-12-05，編號 A42 起；A41 保留給看板設計 §11.5.2.9 的甘特圖上限，目前寫死不做政策）。
+s3b 的五條政策（2026-12-05，編號 A42 起；A41 保留給看板設計 §11.5.2.9 的甘特圖上限，目前寫死不做政策）。A47、A48 是記錄匯入擴充與範例資料設計的兩條（2026-12-05 指定）；匯入沿用 A21，不新增政策。A49–A58 是對外存取設計登記的十個政策（2026-12-05；編號由本表順延，鍵與範圍以該設計 §12 為準，每個「0＝不清」「0＝不允許」之類的語意也照該設計）。
 
 補盤（2026-11-11，使用者裁決補盤缺漏也要排進修正）另併入既有項：A31 營運時區 Asia/Taipei 的其他寫死處（`TaipeiBusinessTime.cs`、`FieldImportParser.cs`、`ReportRules.cs` 補 "+08:00"、前端 `field-type-registry.ts`、`FilterValueInput.vue`）併入 A17 一起改；A7 的「明天到期」另一處 `TaskRepositories.cs:105` 併入 p1 的 A6／A7。
 

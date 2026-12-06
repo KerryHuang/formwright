@@ -179,6 +179,8 @@ mcp1 唯讀工具對應的既有 request（builder 審查時逐一查證，12 �
 - **在哪建**：個人設定的「AI 存取權杖」頁（§13.5），只能在已登入的畫面建立。
   - 建立時要重新輸入密碼（主控判斷 U3）。
   - 不能用權杖建權杖，也沒有管理權杖的 MCP 工具（寫死）。
+  - 外部帳號（客戶入口，[對外存取設計](2026-12-05-external-access-design.md) §10.1）沒有建權杖的入口，也不能用 OAuth 連接器；MCP 工具不讀、不改公開表單、入口項目、外部使用者與對外存取設定，比照權限設定（寫死）。
+  - 欄位補強（2026-12-05，[核心欄位補強設計](2026-12-05-field-capabilities-design.md) §7.5、§9）：格式化文字讀回 `{ html, files }`、寫入收 HTML 並經同一個 `Normalize`；明細列附件只給中繼資料，不回內容；AI 不能新增圖片；寫入撞到「欄位值不可重複」回欄位錯誤，訊息依讀取權揭露。這些不改本節「附件只給中繼資料」的邊界。
 - **建立時填**：名稱、範圍（§5.2）、到期日。
   - 到期日預設為今天加 `mcp.tokenDefaultLifetimeDays`，最晚今天加 `mcp.tokenMaxLifetimeDays`。
   - 一律要有到期日，沒有永不過期（寫死）。
@@ -204,13 +206,13 @@ mcp1 唯讀工具對應的既有 request（builder 審查時逐一查證，12 �
 | `business.write` | 建立／修改記錄、任務與留言、送簽；高風險：刪除記錄、簽核同意／退回 | mcp2 |
 | `design.read` | 讀模組設計、規則、流程、應用程式 | mcp3 |
 | `design.write` | 改模組設計；高風險：刪欄位、刪模組（2026-12-05 依 platform.md mcp3-4、mcp3-5 答 A，套用應用程式、改權限沒有 AI 工具，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)） | mcp3 |
-| `ops.read` | 維運唯讀工具（維運設計 §4.1） | mcpO1（隨 O4） |
-| `ops.act` | 維運處置工具，一律高風險（維運設計 U2） | mcpO2（隨 O6） |
+| `ops.read` | 維運唯讀工具（維運設計 §4.1；工具清單見 [O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §2.3）；**系統管理員可為自己建**（O4-U5，預設不勾），`Issuable` 依使用者算 | mcpO1（隨 O4） |
+| `ops.act` | 維運處置工具，一律高風險（維運設計 U2、[O6 設計](2026-12-05-o6-l2-auto-remediation-design.md) §6.4 的四個工具）；**只給維運服務帳號**，不在 `Issuable`，人建不出（O6-U1） | mcpO2（隨 O6） |
 
 - 範圍是固定清單，寫在程式的工具登記裡；這是平台功能清單，不是業務政策。
 - 建立權杖的畫面只列使用者用得到的範圍：
   - 沒有設計權的人看不到 `design.*`。
-  - 不是系統管理員的人看不到 `ops.*`。
+  - 不是系統管理員的人看不到 `ops.*`（`ops.read` 對系統管理員可建；`ops.act` 對任何人都看不到，只有維運服務帳號的注入權杖帶它）。
 - `whoami` 不屬於任何範圍，每把權杖都能呼叫。
 - **寫入範圍要連同同類的讀取範圍一起給**（`business.write` 需要 `business.read`；顧問拍板，待使用者確認，2026-11-21）：寫入工具的回應會帶出資料（修改後的任務、送簽預覽的關卡與候選人、記錄任務的記錄參照），只寫不讀的權杖等於能讀。建立權杖時缺相依範圍回 400「勾選寫入範圍時，也要勾選同一類的讀取範圍」，後端不自動補勾。相依規則只寫在 `McpScopes.Requires`，目前只有這一條，其他範圍有工具時再加。建立對話框不預先擋，在寫入勾選框下方顯示提示，送出後顯示後端訊息。
 - 新增工具時，若落在既有範圍內，舊權杖自動可用；新範圍要重新建權杖才有。
@@ -262,7 +264,7 @@ mcp1 唯讀工具對應的既有 request（builder 審查時逐一查證，12 �
 
 維運中心呼叫產品 MCP 時，用的身分是「維運服務帳號」，不是任何真人的帳號。
 
-- **它是什麼**：一種帳號種類（人員／維運服務），一樣是 `Dynamic_AppUser` 的一列。
+- **它是什麼**：一種帳號種類，實作為 `AppUser.AccountKind`（0 人員、1 `OpsService` 維運服務、2 `ScheduleService` 排程服務，後者由 ct1a2 新增；見 [O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §7.1），一樣是 `Dynamic_AppUser` 的一列；維運服務帳號的使用者 id 固定 `ops-service`。守衛依種類分：維運服務不能加群組，排程服務可以；本節以下寫的守衛都是對 `OpsService`。
   - agent 權限等同該帳號，符合「不另開後門」（使用者裁決）。
   - 它在使用者清單看得到、可停用，每次呼叫都記在它名下。
 - **權限形狀**（寫死）：
@@ -273,7 +275,8 @@ mcp1 唯讀工具對應的既有 request（builder 審查時逐一查證，12 �
 - **不能登入畫面**：沒有密碼，cookie 登入一律拒絕。
 - **權杖怎麼發**（依 C6 使用者裁決（2026-11-12））：
   - 雲端版由廠商的部署流程注入：比照 `AdminBootstrap`，啟動時從部署 secret 讀權杖雜湊與到期日，upsert 服務帳號與它的權杖列；同一雜湊被撤銷過就不重建。
-  - 輪替＝維運中心換 secret 後重啟實例；沒有「用權杖換權杖」的入口。
+  - 輪替＝維運中心換 secret 後重啟實例；沒有「用權杖換權杖」的入口。部署 secret 只放權杖**雜湊**、末四碼、到期日，明文只在維運中心（O4-T6）；換雜湊重啟時撤銷舊權杖。
+  - 效期由廠商決定（出廠 90 天、最長 366 天），**不受**客戶政策 `mcp.tokenMaxLifetimeDays` 限制（O4-U10，使用者 2026-12-05 裁決）；客戶靠停用服務帳號切斷，停用後重新啟用不恢復權杖，要廠商重新開通（O4-U4）。
   - 這是 §15「權杖只能在已登入畫面建立」的明列例外。
 - **兩把權杖**（對齊維運設計 §6）：一把只有 `ops.read`（mcpO1 起）、一把是 `ops.read`＋`ops.act`（mcpO2 起）；都有到期日。L1 轉送只用前者，轉送點的過濾寫錯時產品端還擋得住。
 - **客戶的控制**：
@@ -282,6 +285,7 @@ mcp1 唯讀工具對應的既有 request（builder 審查時逐一查證，12 �
   - 政策 `ops.remoteActionsEnabled` 只關掉處置工具。
   - 服務帳號不受 `mcp.enabled`、`mcp.allowedGroups` 約束（依 C1 使用者裁決（2026-11-12））；它本來就不能加入群組，若受 `mcp.allowedGroups` 約束，客戶一限定群組它就永遠被擋。
 - **只有雲端版**：地端版不建立維運服務帳號，維運中心也不連入（寫死，維運設計 §12）。版別判斷用維運設計 §4.1 定義的部署設定 `Ops:Edition`（`Cloud`／`OnPrem`，出廠 `OnPrem`），本文件不另定。
+- 〔O3 設計 2026-12-05〕轉送點在 O4 的 `fw-ops-relay`，維運中心保管的兩把權杖用 O3 的密封工具存 D1（§17 第 5 點）。「政策頁只在雲端版顯示」（`ops.remoteDiagnosticsEnabled`、`ops.remoteActionsEnabled`）改由政策登記的 `PolicyDefinition.Edition` 欄位過濾（O3-T18）；不適用的版別 PUT 回 409 `policyNotApplicable`。
 - **實作段**：mcpO1（隨 O4），不是 O6。
 - **稽核標明**：行為者種類記「維運服務帳號」。轉送點另帶一個工作編號標頭，產品只當作不可信的標籤記進稽核（§17 第 5 點）。
 - **權限檢查的落點**：
@@ -340,7 +344,7 @@ annotations 只是提示。規範明說 client 不該信任它，所以產品端
 - 第二次呼叫是另一個工具呼叫，有核准機制的 client 會再問一次人。Claude Code 預設逐次詢問；ChatGPT 對寫入要求手動確認（研究 subagent 讀 OpenAI 文件，主控未複核，⚠️ 未查證）。
 - 對維運中心這種確定性的執行者來說，它可以先比對預演是否符合 runbook 預期，再決定要不要確認。
 
-真正要「人親手按」的強化版在 mcp2b 做，見 §6.3.1（使用者 2026-11-26 裁決）。手冊要寫明：client 不要把高風險工具設成自動允許。
+真正要「人親手按」的強化版在 mcp2b 做，見 §6.3.1（使用者 2026-11-26 裁決）。〔2026-12-05 px1：form 對話框可被 Claude Code 的 `Elicitation` hook 自動回答、ChatGPT 官方文件沒提 elicitation（⚠️ 外部事實待查證），[平台小項目設計](2026-12-05-platform-small-items-design.md) §6 另提「Formwright 畫面確認」做成政策選項（px1b，待使用者裁決 U-01）；實機驗證是 px1a。〕手冊要寫明：client 不要把高風險工具設成自動允許。
 
 ### 6.3.1 client 支援 elicitation 時改由人確認（mcp2b；使用者 2026-11-26 裁決，機制細節是主控判斷）
 
@@ -368,6 +372,8 @@ SDK 查證（2026-11-26，讀本機 `ModelContextProtocol.Core` 2.4.0 的 XML �
 - client 會不會把 `requestState` 顯示給 LLM。不影響安全（第 4 點已擋），只影響要不要另外加密。
 - 已驗證的只有 SDK 本身：`ModelContextProtocol.Core` 2.4.0 的 C# client 掛上 `ElicitationHandler` 後，會自動處理 InputRequired、呼叫 handler、帶 `requestState` 與回答重送（WebAPI 測試 `McpHighRiskToolsApiTests` 的 elicitation 案例）。
 
+第三種方式：Formwright 畫面確認（px1b，〔[平台小項目設計](2026-12-05-platform-small-items-design.md) §6，2026-12-05；待使用者裁決 U-01，尚未當定案〕）：除了 form 對話框與確認碼之外，高風險預演可改由使用者在 Formwright 確認頁按「確認執行」（URL 路線：client 宣告 `url` 且站台網址已設；連結路線：其餘情況，AI 回覆連結、站內通知鈴也有一份）。只核准、不執行，真正執行仍等 AI 重送、走本節第 3 點的驗證；方式記在確認列 `Method`，發出與送回必須同方式（第 4 點延伸到第三種）；維運服務帳號一律走確認碼。client 能力與官方文件查證表見該設計 §5。px1a 實機測完後回填本節三個 ⚠️ 與 §7.4「實機驗證」。
+
 client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.highRiskWithoutElicitation`，選項「退回確認碼」（出廠）與「拒絕高風險工具」；選拒絕時回 `isError`，代碼 `elicitation_required`（mcp2b 主控裁決；使用者 2026-11-27 裁決維持出廠「退回確認碼」）。
 
 ### 6.4 高風險清單可調（使用者裁決；地板依 C7 使用者裁決，2026-11-12）
@@ -393,6 +399,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 | 冪等鍵重用（同 key、內容不同） | `isError`，代碼 `idempotency_key_reused`（REST 仍是 422，mcp2a） |
 | 寫入迴圈 | `isError`，代碼 `write_loop`，請模型停下來請使用者確認（C3、mcp2a） |
 | 速率超限 | `isError`，代碼 `rate_limited`，附幾秒後可重試 |
+| 維運處置（O6，mcpO2） | `isError`：`remote_actions_disabled`（客戶關了 `ops.remoteActionsEnabled`）、`ops_action_limit`（產品端硬上限或最短間隔，附 `retryAfterSeconds`）、`ops_not_applicable`（資料庫種類或版別不對）、`ops_action_failed`（執行失敗）、`ops_nothing_to_do`（確認時目標已不需處理）；細節見 O6 設計 §6.3 |
 
 訊息語系沿用 `HeaderCurrentLocale`；client 沒帶語系標頭時用系統預設語系。預設語系是政策 A18，屬於 p3；排程上 p3 在 mcp1a 之前（使用者 2026-11-12 確認），mcp1a 開工時直接接 A18；若 p3 尚未合併，沿用目前的預設語系（主控判斷 B17）。
 
@@ -447,7 +454,7 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - 讀：describe_module_design（含規則、流程、檢視、權限設定）、list_apps、get_app。
 - 一般寫入：create_module、add_field、update_field、add_block、set_workflow、create_view、create_report。
 - 高風險：delete_field、delete_module、apply_app_package（預演＝套件預覽）、close_app、set_module_permissions。
-- mcp3 設計已寫（2026-12-05）：[mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)。AI 建模組的流程是先整份定義驗證與預覽、再一次建成草稿（啟用由人按），日常小改用逐項工具；切成 mcp3a～mcp3d 四個子段。
+- mcp3 設計已寫（2026-12-05）：[mcp3 設計](2026-12-05-mcp3-designer-tools-design.md)。AI 建模組的流程是先整份定義驗證與預覽、再一次建成草稿（啟用由人按），日常小改用逐項工具；切成 mcp3a～mcp3d 四個子段。知識庫設計（kn1、kn2）要求設計器工具能設欄位的 `searchable`、群組的 `readWhen`：`searchable` 是欄位 `config` 的一個鍵，由 `update_field` 的 config merge patch 涵蓋；`readWhen` 屬權限設定，依 mcp3-4（A）AI 不能改，只能在 `describe_module_design` 讀到並回建議（見 mcp3 設計 §12 第 9 條、[知識庫設計](2026-12-05-knowledge-base-design.md) §14）。
 
 **mcpO1 維運唯讀**（`ops.read`，隨維運 O4）
 
@@ -456,19 +463,19 @@ client 不支援 elicitation 時的處理（原待決）：做成政策 `mcp.hig
 - 事件與樣本回傳多少原文，依 C2 使用者裁決（2026-11-12）：只給正規化後的訊息與類別、歸屬、moduleKey、ruleId、request id。
 - 讀稽核也是唯讀工具之一，範圍歸 `ops.read`，但工具內另加「只限系統管理員」的檢查；維運服務帳號不能用（主控判斷 B28）。
 - 同一段一起做維運服務帳號（§5.6）與 `ops.remoteDiagnosticsEnabled`（依 C1 使用者裁決）。
-- 工具的實際名稱與參數由 O4 細部設計定；本文件只定範圍、分級與授權形狀。
+- 工具的實際名稱與參數以 [O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §2.3 為準（`ops_overview`、`ops_list_incidents`、`ops_get_incident`、`ops_health_history`、`ops_scheduler_status`、`ops_rule_health`、`ops_backup_status`、`ops_query_audit`，o4c 加 `ops_db_diagnostics`）；本文件只定範圍、分級與授權形狀。
 
 **mcpO2 維運處置**（`ops.act`，隨維運 O6，只雲端版）
 
-- 維運設計 U2 的五個動作：
-  - 重試冪等的背景工作。
-  - 釋放逾時的排程租約。
-  - 資料庫例行維護。
-  - 取消超時報表查詢。
-  - 重跑完整性檢查。
+- 四個工具（2026-12-05 依 [O6 設計](2026-12-05-o6-l2-auto-remediation-design.md) O6-U4 改成四件，原維運設計 U2 五個動作的「釋放逾時租約」「取消超時報表」兩項拿掉，產品已自動處理）：
+  - `ops_checkpoint_wal`：SQLite WAL 檢查點。
+  - `ops_analyze_tables`：PostgreSQL 更新過期統計（觸發來源是新健康檢查 `db.statsStale`）。
+  - `ops_rerun_jobs`：重跑失敗的排程工作（只限宣告 `RemoteRerunnable` 的工作；取代原「重試冪等的背景工作」）。
+  - `ops_recheck_integrity`：重跑完整性檢查。
 - 一律高風險、在地板清單裡（依 C7 使用者裁決（2026-11-12））；`ops.remoteActionsEnabled` 為否時一律拒絕。
 - 誰來呼叫：依維運設計 C4 使用者裁決（2026-11-12），由維運中心的 runbook 呼叫，不是 agent。
-- 產品端另有寫死的每日硬上限，數字由 O6 定。
+- 產品端另有寫死的硬上限：每種處置每 24 小時最多 6 次、同種最短間隔 10 分鐘（O6 設計 §6.6）。
+- `ops.act` 不在 `McpScopes.Issuable`，只有維運服務帳號的注入權杖帶它（O6-U1）。
 
 ### 7.3 mcp2a 實作回填
 
@@ -1041,8 +1048,8 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 | `mcp.callsPerDay` | 每日呼叫上限 | 5000 | S | 100–100000 | mcp1a |
 | `mcp.maxRows` | 單次回傳筆數（也是一次最多標記已讀的通知數，#82） | 50 | S | 1–200 | mcp1a |
 | `mcp.confirmTtlSeconds` | 確認碼有效時間 | 300 | S | 60–1800 | mcp1a |
-| `mcp.highRiskTools` | 高風險工具清單（多選代碼） | 刪除記錄、簽核同意、簽核退回，加上地板項目 | S | 只能選寫入類工具；地板項目移不出（依 C7 使用者裁決（2026-11-12）） | mcp2b |
-| `mcp.highRiskWithoutElicitation` | client 不支援 elicitation 時：退回確認碼（`code`）或拒絕高風險工具（`reject`） | `code` | S | 兩個選項 | mcp2b（主控裁決，待使用者確認） |
+| `mcp.highRiskTools` | 高風險工具清單（多選代碼） | 刪除記錄、簽核同意、簽核退回，加上地板項目（mcpO2 起含四個處置工具 `ops_checkpoint_wal`、`ops_analyze_tables`、`ops_rerun_jobs`、`ops_recheck_integrity`，O6 設計 §6.4） | S | 只能選寫入類工具；地板項目移不出（依 C7 使用者裁決（2026-11-12）） | mcp2b |
+| `mcp.highRiskWithoutElicitation` | 高風險動作的確認方式（原「client 不支援 elicitation 時」；px1b 起四選項）：退回確認碼（`code`）、拒絕高風險工具（`reject`）、改到 Formwright 畫面確認（`screen`）、一律到 Formwright 畫面確認（`screenAlways`）；`screen`、`screenAlways` 是 px1b 新增，待使用者裁決 U-01，見 [平台小項目設計](2026-12-05-platform-small-items-design.md) §6.6 | `code` | S | 兩個選項（px1b 後四個） | mcp2b（主控裁決，待使用者確認）；px1b |
 | `mcp.designToolsEnabled` | 允許 AI 設計器工具（2026-12-05 加；mcp3a，見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §9） | 否 | S | — | mcp3a |
 | `mcp.designWritesPerMinute` | AI 設計器寫入每分鐘上限（2026-12-05 加；mcp3b） | 10 | S | 1–60 | mcp3b |
 | `mcp.oauthEnabled` | 允許 AI 服務連接器（2026-12-05 加；mcp4a，見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §8） | 否 | S | — | mcp4a |
@@ -1082,12 +1089,14 @@ mcp1a 的版本以 [mcp1a 計畫](../plans/2026-11-11-mcp-server-mcp1a.md)「實
 - 高風險地板（依 C7 使用者裁決（2026-11-12））：改權限、套用應用程式套件、刪除模組或欄位、全部維運處置工具（改權限與套用套件沒有 AI 工具，見 §6.4 註記）。唯讀工具不能設成高風險。
 - mcp3 新增的可寫死項目（2026-12-05，細節與分類見 [mcp3 設計](2026-12-05-mcp3-designer-tools-design.md) §17）：工具清單、名稱、級別、範圍歸屬；`design.*` 只給有設計器權限的人、`design.write` 要連同 `design.read`；AI 不能改權限、設定「不提供給 AI」、開關積木包、啟用停用模組、寫流程類設定；定義帶權限或 AI 旗標整份拒收、不能引用 AI 看不到的欄位；「影響既有資料」的三種分類；修改類比對 `moduleVersion`；範本格式 2 作為定義格式；`describe_module_design` 的 `include` 區段；迴圈偵測的目標對照。數量上限與預設值一律是政策。
 - mcp4 新增的可寫死項目（2026-12-05，清單與分類見 [mcp4 設計](2026-12-05-mcp4-oauth-design.md) §15）：只有授權碼＋PKCE S256、公開 client、`ops.*` 不經 OAuth、redirect URI 逐字比對、授權回應帶 `iss`、access token 1 小時與授權碼 5 分鐘等效期、refresh 輪替與 30 秒寬限、權杖與碼 32 bytes 隨機值加 SHA-256、每次呼叫比對 audience、CIMD 抓取限制（https、擋內部位址、不轉址、5 秒、5 KB）、可用條件（https、無路徑、非 Demo）。網域清單、效期、開關、上限都是政策。
+- px1b 新增的可寫死項目（2026-12-05，清單與分類見 [平台小項目設計](2026-12-05-platform-small-items-design.md) §13；px1b 待使用者裁決 U-01）：確認頁只允許確認列的使用者本人（找不到與不是本人回同一個 404）；URL 只帶隨機編號、網址從 `App:PublicUrl` 組、不用 Host 標頭；畫面確認的碼要有核准時間才能執行、確認方式與送回方式要相同；確認頁只核准不執行；確認頁編號 16 bytes base62；`DisplayJson` 上限 64 KB、URL 路線重送最多等 60 秒；`requestState` 格式 `fws1.<確認碼>`；服務帳號一律走確認碼；`mcpConfirmRequested` 通知只給本人。
 - 確認碼單次有效，綁權杖、工具、參數雜湊、目標版本；只存雜湊；驗證失敗不說明原因。
 - 稽核寫不進去就不回資料；權杖、確認碼、密碼不進稽核與 log。
 - 只在 HTTPS 收權杖（loopback 例外；地端內網要放行 HTTP 必須明確設部署設定，啟動記 Warning）。
 - 驗 `Origin`。
 - 不接受非本系統簽發的權杖，不轉送權杖。
-- 維運服務帳號：只有雲端版有（看 `Ops:Edition`）；不能登入畫面、不能設密碼、不能加入群組、不能設為系統管理員、沒有業務與設計權限；只能用 `ops.*` 工具。
+- 維運服務帳號：只有雲端版有（看 `Ops:Edition`）；不能登入畫面、不能設密碼、不能加入群組、不能設為系統管理員、沒有業務與設計權限；只能用 `ops.*` 工具。守衛依 `AccountKind` 種類分（`OpsService` 不可加群組，`ScheduleService` 可以，O4 設計 §7.1）。
+- 維運輸出契約（O4-T8，[O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §7.5）：維運唯讀工具的回傳只有列舉、數字、時間、白名單格式字串，絕不回原始訊息、stack、使用者資訊、業務資料；`ops.act` 只給維運服務帳號、不在 `Issuable`（O6-U1）；服務權杖效期不受 `mcp.tokenMaxLifetimeDays` 限制（O4-U10，最長 366 天寫死）。
 
 **技術限制**
 
@@ -1396,7 +1405,9 @@ builder 審查（2026-11-11）的 (b) 類中與本文件有關的，主控照建
      - mcp1a 實測（SDK 2.4.0，`McpProtocolTests`）：成功的請求（`initialize`、`tools/list`、`tools/call`）回 `text/event-stream`（單一 `event: message`）；方法不存在這類分派錯誤回 404、`text/event-stream`；標頭錯誤（`Mcp-Method`／`Mcp-Name` 缺或不符、`Content-Type` 不對）回 400、`application/json`；通知回 202、沒有內容。沒有改成固定 JSON 的選項，轉送點要能讀單一請求範圍的 SSE 回應。
    - 轉送點可在請求帶工作編號標頭，產品只當不可信標籤記進稽核，不據此授權。
    - 依分級過濾工具是轉送點的責任，產品端的範圍是第二道防線：L1 工作用的權杖只有 `ops.read`。
+   - 轉送點的實作（O4 設計 §2.1、§8.5）：路徑 `/mcp/{instanceId}`、驗**工作票**（`fwj_`，不是 agent 的執行者權杖）、只取該實例 `scope`＝`ops.read` 的權杖換 `Authorization`、只收 POST（GET、DELETE 回 405）。
    - 維運中心持有兩把權杖（只有 `ops.read` 的、加上 `ops.act` 的），L1 轉送只用前者。這樣即使轉送點的過濾寫錯，產品端也擋得住。維運設計 §6 已採用。
+   - 〔O3 設計 2026-12-05〕轉送點在 O4 的 `fw-ops-relay`；它持有的兩把權杖用 O3 的密封工具存在 D1（[O3 設計](2026-12-05-o3-vendor-ops-center-design.md) §10 留給 O4 的介面）。
 
 兩份文件衝突時以本文件的地基為準（維運設計 §15 第 11 條）。builder 審查列出的不一致已兩邊對齊：維運工具在 mcpO1、mcpO2（維運設計 §4.1）；服務帳號歸 O4（維運設計 §9）；稽核欄位與列舉值（第 3 點）；兩把權杖（第 5 點）；版別部署設定 `Ops:Edition` 由維運設計 §4.1 定義；不准寫進 log 的清單以維運設計 §10.2.2 為準。
 
@@ -1409,6 +1420,8 @@ builder 審查（2026-11-11）的 (b) 類中與本文件有關的，主控照建
    - 高風險改成在產品畫面或站內通知按確認。
 
    已裁決（使用者 2026-11-26）：採第一個方向，在 mcp2b 做，client 不支援就退回確認碼，設計見 §6.3.1。產品畫面確認不做。「不支援 elicitation 時要不要拒絕」留到 mcp2b 計畫時決定。
+
+   〔2026-12-05 px1 重新提出：[平台小項目設計](2026-12-05-platform-small-items-design.md) §6 把「產品畫面確認」做成 `mcp.highRiskWithoutElicitation` 的兩個新選項（`screen`、`screenAlways`），出廠仍「退回確認碼」；因為查到 form 對話框能被 Claude Code 的 `Elicitation` hook 代答、ChatGPT 官方文件沒提 elicitation（⚠️ 外部事實待查證）。待使用者確認（px1 U-01）；使用者確認前上面的「不做」裁決照舊有效，px1b 不開工。〕
 4. **「不提供給 AI」旗標與套件格式**：要查欄位設定在套件裡是不是整包序列化、格式驗證會不會擋未知屬性；若要升格式版本，排在 mcp1b 並和當時的格式順序（簽核 8、s2e 9、10）對齊。（回填：格式 8 是簽核、9 是流程圖、10 是 i3c 帶旗標，s2e 改用 11。）
 5. **公式與標題樣板引用遮罩欄位**：mcp1a 已一起遮（§5.5，計畫 Q3）；使用者 2026-11-21 裁決畫面通道也補（#74、#75）。
 6. **雲端版的合約與隱私說明**：資料經 AI client 送到第三方，訂閱條款要寫清楚責任歸屬；雲端版方案是否都含 MCP，也是商業決定。

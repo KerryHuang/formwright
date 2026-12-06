@@ -179,7 +179,7 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 
 - **為什麼三個 Worker**：公開端點（匿名）、有簽章的端點、要登入的控制台三種信任等級分開部署。控制台整個 Worker 套 Cloudflare Access，推送端點不能套（產品不會過 Access）；公開端點關掉 Workers Logs，不留來源 IP（§14）。
 - **為什麼兩個 D1**：雲端客戶的事件與匿名資料分開存（資料分類不同、保留規則不同、單庫 500 MB 上限各自算）。**額度不因此隔離**（§3.3 第 1 點）。
-- **cron 用兩個**（帳號上限 5 個）：每分鐘一個、每日一個；剩 3 個留給 O4–O6。
+- **cron 用兩個**（帳號上限 5 個）：每分鐘一個、每日一個；剩 3 個留給 O4–O6：O4 的 `fw-ops-relay` 不用 cron（派工掛在 `fw-ops-ingest` 的每分鐘 cron 與推送收件，[O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §8.2、O4-T17）；O5 不另開 cron，在每分鐘與每日 cron 各加一項工作（[O5 設計](2026-12-05-o5-l3-fix-pr-design.md) §6.7.5）；**O6 用 1 個**（新 Worker `fw-ops-runbook`，[O6 設計](2026-12-05-o6-l2-auto-remediation-design.md) O6-T2）。所以 O4–O6 合計只用 1 個，剩 2 個。
 - cron 每分鐘跑一次，但各項工作依自己的節奏決定這一輪要不要做（探測依目標的間隔、推播佇列每輪都掃），不另開 cron。
 
 ### 4.3 一件事走完的流程
@@ -388,6 +388,14 @@ signature = base64url(HMAC-SHA256(key, canonical))
 | 匿名回報：新指紋、擴散到 `anon.spreadThreshold` 套 | ✓（靜音） | — |
 | 維運中心自己的通道失敗（Telegram 連續失敗改寄 Email、Email 失敗改推 Telegram） | 互為備援 | 互為備援 |
 | 每日心跳 | ✓（靜音） | — |
+| agent 診斷完成（O4） | ✓（靜音） | — |
+| agent 派工失敗（重試用完）、執行者離線（有等待中工作）、實例權杖被拒或將到期（O4 §8.8） | ✓ | — |
+| Mac 清理失敗（O4 §8.8） | ✓ | ✓ |
+| L3 修正 PR：可審、自動合併被收回、保護漂移（O5 §6.11 末段） | ✓（保護漂移另寄信） | 保護漂移才寄 |
+| L3 修正 PR：CI 失敗關閉、逾期關閉、已合併、已自動合併（O5） | ✓（靜音） | — |
+| L2 處置：成功（O6 §8.6） | ✓（靜音） | — |
+| L2 處置：未完成轉人工（不符、沒效、上限、產品錯誤、客戶關閉）（O6 §8.6） | ✓ | 觸發事件嚴重才寄 |
+| L2 處置：權杖被拒或沒設、複驗後完整性問題仍在（O6 §8.6） | ✓ | ✓ |
 
 **推播內容**只有：實例名稱（廠商自己取的）、類別、嚴重度、標題（維運中心依 `titleKey`＋參數以繁中組字，組字表在 `ops-center/src/shared/titles.ts`，和產品的四語檔分開維護；不認得的代碼直接顯示代碼）、次數、版本、控制台連結。沒有客戶業務資料（C2；推送本來就沒有）。
 
@@ -572,8 +580,12 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 
 - **MCP 轉送點**放在新的 Worker `fw-ops-relay`（O4 建），綁定 `ops_core`；agent 的 token 與各雲端實例的 MCP 權杖由 O4 加 migration 存進 `ops_core`，權杖用本段的密封工具（`src/shared/sealing.ts`，§5.3）密封。O3 不預建任何 O4 的表或欄位。
 - **實例身分**：`ops_core.instance.id` 是全維運中心唯一的實例鍵（例 `c-001`），O4 的派工與轉送都用它對應到產品網址與權杖。
-- **事件**：O4 以 `(instance_id, fingerprint)` 與匿名的 `fingerprint` 為派工單位；`incident.category` 已區分客戶設定、產品缺陷、基礎設施、安全，派工只取產品缺陷（維運設計 §5.1）。
-- **cron**：剩 3 個給 O4–O6（帳號上限 5）。
+- **事件**：〔2026-12-05 依 O4-T10 改〕O4 的派工單位是**指紋**，同一指紋在多個實例出現只建一件、實例掛在 `agent_job_instance`（匿名也是 `fingerprint`；原寫 `(instance_id, fingerprint)`）；`incident.category` 已區分客戶設定、產品缺陷、基礎設施、安全，派工只取產品缺陷（維運設計 §5.1）。
+- **cron**：剩 3 個給 O4–O6（帳號上限 5）。O4 的 `fw-ops-relay` 不用 cron（O4-T17）、O5 不另開、O6 用 1 個（`fw-ops-runbook`）。
+- **`instance` 加欄**（O4 D1 `core/0003_agent.sql`）：`mcp_url`（產品 `/mcp` 完整網址）、`diag_state`（`ok`／`credentialRejected`／`diagnosticsDisabled`／`notConfigured`）、`diag_state_since`；另有 `instance_token`、`agent_runner`、`agent_job`、`agent_job_instance`、`agent_call` 五張表（O4 §8.1）。
+- **總開關**：`ops.masterEnabled` 是維運中心總開關（O4 §8.7 登記，出廠開），關＝停掉所有派工、L2、L3；`agent.dispatchEnabled`、`l2.enabled`、`l3.enabled` 是它的子開關。
+- **O5**：在同一個控制台加「修正 PR」「告警類型」兩個分頁，並用每分鐘與每日 cron 各一項工作，不另開 cron；推送權杖端點放 `fw-ops-relay`（O5 §6.7.2）。
+- **O6**：ingest 在事件轉換的同一個 `db.batch()` 建處置（`remediation_run`），觸發比對用共用的 `src/shared/runbooks-match.ts`（O6 §8.5）；MCP client 共用 `src/shared/mcp-client.ts`（O4 §8.5）。
 - **控制台**：O4 在同一個 `fw-ops-console` 加「派工」分頁，沿用 Access 與控制台稽核。
 - **bk2**：雲端隔離備份儲存另開帳號，不和本段的 Cloudflare 帳號共用（使用者 2026-11-21 裁決）；維運中心不持有任何備份憑證（維運設計 §6「備份隔離」）。
 
@@ -592,7 +604,7 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 | 7 | Telegram bot | 使用者找 BotFather 建立 | bot token → wrangler secret `TELEGRAM_BOT_TOKEN`＋GitHub secret（看門狗用） | |
 | 8 | 廠商的 Telegram 聊天 id | 使用者先對 bot 送 `/start`，實作者以 `getUpdates` 讀出 | wrangler secret `TELEGRAM_CHAT_ID`＋GitHub secret | 只推到這個聊天 |
 | 9 | Resend 帳號 | 使用者開（帳號信箱＝廠商收告警的信箱） | — | 研發期不需網域 |
-| 10 | Resend API key（只給「寄信」權限） | 使用者建立 | wrangler secret `RESEND_API_KEY`；收件信箱 → `VENDOR_ALERT_EMAIL` | 權限名稱以 Resend 後台為準（⚠️ 未驗證有沒有「只寄信」的權限選項） |
+| 10 | Resend API key（只給「寄信」權限） | 使用者建立 | wrangler secret `RESEND_API_KEY`；收件信箱 → `VENDOR_ALERT_EMAIL` | 權限名稱以 Resend 後台為準（⚠️ 未驗證有沒有「只寄信」的權限選項）；訂閱授權的啟用服務若要共用同一個 Resend 帳號寄信，另發一把 key，不與本項共用（訂閱授權設計 §21） |
 | 11 | 密封金鑰、發版金鑰 | 實作者以腳本產生 32 位元組亂數 | `KEY_SEALING_KEY`（wrangler secret）；`RELEASE_HMAC_KEY`（wrangler secret）＝GitHub secret `OPS_CENTER_RELEASE_KEY` | 不經使用者 |
 | 12 | Demo 的部署標籤 | 使用者或實作者在 Demo 所在平台的後台加環境變數 | `OpsCenter__Label=demo` | 讓 Demo 的匿名回報不進統計 |
 | 13 | （選填）自有網域 | 使用者 | 接到 Cloudflare 帳號 | 有了才能：寄信給雲端客戶（Resend 驗證網域）、在匿名端點前加 WAF 速率限制、控制台不用 workers.dev |
@@ -723,6 +735,8 @@ SQLite 與 PostgreSQL 只有 EF 依 provider 產生的型別差異（同維運�
 
 1. **事件推送**卡：狀態（「正常」「維運中心暫時無法連線」「推送被拒：金鑰無效或已撤銷，請聯絡廠商」「推送被拒：本機時鐘差 N 秒」「未設定」）、最近成功與最近失敗、金鑰編號（不顯示金鑰）、說明「雲端版由廠商維運，推送只含事件代碼、類別、次數與版本，不含業務資料與錯誤原文」。沒有開關（O3-U4）。
 2. **最近送出內容**：同地端版（只有快照有變的推送與失敗）。
+3. **廠商遠端維運（唯讀）**卡（O4-U3，[O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §13.2）：狀態、服務權杖末四碼與到期日、最近呼叫與近 7 天次數、連到稽核；開關仍在政策頁。
+4. **廠商遠端處置**卡（O6，[O6 設計](2026-12-05-o6-l2-auto-remediation-design.md) §10.1）：近期 L2 處置結果、連到稽核；開關 `ops.remoteActionsEnabled` 仍在政策頁。
 
 **總覽**的「版本與版別」卡多一行新版本提示（§8.3）。事件詳細的「處理者」照 §12.5。
 
@@ -811,6 +825,7 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 
 - **來源 IP**：公開端點只拿來當限流鍵，不寫 D1、不寫 log；`fw-ops-public` 關掉 Workers Logs（`observability.enabled: false`）。Cloudflare 平台本身是否另外保留請求中繼資料 ⚠️ 未驗證，隱私說明不寫「Cloudflare 不留 IP」，只寫「Formwright 維運中心不儲存 IP」。
 - **安裝識別碼**是假名化的識別碼，不是匿名。外銷到同意要求更嚴的地區時，精靈說明要請法務看（維運設計 §15 第 9 條照舊）。
+- **和授權的安裝識別碼分開**（[訂閱授權設計](2026-12-05-subscription-license-design.md) §4、§10，2026-12-05）：匿名回報的識別碼（`opsCenter.installationId`）與授權用的安裝識別碼是兩個不同的值、分開產生與存放，兩邊的請求都不攜帶對方的值，避免匿名回報被對回客戶名。畫面與手冊用語建議把本設計的這一個稱「匿名識別碼」，保留「安裝識別碼」給授權頁，免得客戶混淆（屬畫面文案，實作 o3b 時照此命名；本文件其他處沿用「安裝識別碼」是指這個匿名識別碼）。
 - **控制台**：Access＋程式內驗 JWT，兩道；控制台沒有任何能連回產品的功能（O4 之前）。
 - **金鑰**：推送金鑰密封存 D1、產品端只在部署 secret；發版金鑰只在 wrangler secret 與 GitHub secret。
 - **輸入不可信**：推送與匿名回報的字串都可能是攻擊者塞的（公開端點、或某實例被入侵）。控制台一律以文字顯示（Vue 的文字插值，不用 `v-html`）；推播組字只用代碼查表與數字，標題參數裡的字串先過白名單格式（`^[A-Za-z0-9_.:{}/<>@-]{1,200}$`），不合格顯示成「（略）」。這也是 O4 把事件交給 agent 時「資料不是指令」的前提。
@@ -902,7 +917,10 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | `anon.maxReportsPerInstallPerDay` | | 24 | 4–200 |
 | `anon.maxReportsPerDay` | 全帳號每日接受份數 | 2000 | 100–20000 |
 | `anon.spreadThreshold` | 擴散推播的安裝數 | 3 | 2–100 |
-| `retention.*` | §9.4 的六項 | §9.4 | §9.4 |
+| `retention.*` | §9.4 的六項；O4 加 `retention.agentJobs`（出廠 90 天）、O6 加 `retention.remediationDays`（出廠 90 天） | §9.4 | §9.4；30–365 |
+| `ops.masterEnabled`、`agent.*`、`relay.maxCallsPerJob` | 維運中心總開關與 O4 的派工設定，共 15 項（O4 設計 §8.7 的表：`ops.masterEnabled`、`agent.dispatchEnabled`、`agent.minSeverity`、`agent.dispatchAnon`、`agent.dailyJobs`、`agent.maxTurns`、`agent.maxMinutes`、`agent.leaseMinutes`、`agent.maxAttempts`、`agent.jobMaxAgeHours`、`agent.rediagnoseDays`、`agent.runnerOfflineHours`、`agent.instanceTokenDays`、`relay.maxCallsPerJob`，加上上列 `retention.agentJobs`） | O4 §8.7 | O4 §8.7 |
+| `l3.*` | L3 修正 PR 與自動合併的設定（12 項） | O5 §6.11 | O5 §6.11 |
+| `l2.*` | L2 處置的設定（含 `l2.runbook.<id>.enabled`、`l2.suggestionMode` 等） | O6 §9 | O6 §9 |
 
 IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `limit`、`period` 是部署時設定），改要重新部署；值寫在 `wrangler.example.jsonc` 與本節：IP 每 60 秒 10 次、安裝識別碼每 60 秒 2 次。
 
@@ -999,9 +1017,9 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 
 ## 23. 需同步修改的既有文件
 
-**同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已把 O3-U5 改成待使用者裁決（探測目前實際對外的 Demo、網址存 D1 不寫死平台）、roadmap 拆 o3a–o3c。下列其餘各列的既有文件尚未改，仍待主控統一改。
+**同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已把 O3-U5 改成待使用者裁決（探測目前實際對外的 Demo、網址存 D1 不寫死平台）、roadmap 拆 o3a–o3c。下列各列已逐項同步：維運設計 §4.1、§4.2（額度、B21、白名單、新版本查詢、容量）、§7 兩版差異表、§9（O3 列與驗收）、§11（三項政策、限流出廠值指向 §16.3）、§12、§14 U1／U12、§15 第 12 條、§17.1、§17.2.2；帳號安全設計 T18、§14、§16；安裝版設計 D-03（步驟 5.5）、D-12、AC-14；MCP 設計 §5.6、§17 第 5 點；roadmap 與 feature.md 核對已有。`docs/manual.md`、`docs/deploy.md`、`site/` 隨各段上線時同步；`.gitignore` 加 `ops-center/wrangler.jsonc` 於實作時做，不動。維運設計與 MCP 設計的其他章節由別的同步作業處理。
 
-（主控統一改；這裡只列）
+（以下為當時列出的清單，保留作為對照）
 
 - **維運設計 `2026-11-11-ops-observability-design.md`**
   - §4.2：Cloudflare 免費額度數字改成 §3.3（D1 單庫 500 MB、帳號 5 GB；cron 當成計入請求數，「⚠️ 未查證」結案）；B21「獨立 Worker 與 D1 被灌爆時只停匿名收件」改成「資料分開、額度仍共用，對策見 O3 設計 §9.3」；匿名白名單表拿掉「正規化後的訊息」、加 `label`、時間截到整點，指向 O3 §7.2；新版本查詢「只送版本號、不送安裝識別碼」改成「不帶任何參數」；容量推算改指向 O3 §9。

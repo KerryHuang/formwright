@@ -392,6 +392,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 8. 說明一段：「AI 服務會用你的身分查詢與修改資料，看到的內容會送到該服務商，依它的條款處理。你可以隨時到『AI 存取權杖』頁撤銷。」連到手冊。
 9. 按鈕：「允許」（主要）、「拒絕」。送出中兩個都停用；後端回 400 時欄位下方顯示訊息、不清掉已勾的範圍。
 
+- 與 px1b 的確認頁（`/account/ai-confirm/:handle`，[平台小項目設計](2026-12-05-platform-small-items-design.md) §6.8）共用卡片樣式（置中卡片、寬度、按鈕排列、四種寬度規則），兩頁長得一致；哪一段先做就由它建樣式，另一段沿用。
 - 版面：置中卡片，最大寬度 560px。390 寬時卡片滿版、按鈕上下排、範圍一列一個；820 以上按鈕並排靠右。1366、1920 同 820。四種寬度都不得橫向捲動；長 client 名稱與主機名稱自動換行（`overflow-wrap: anywhere`）。
 - 淺色、深色主題都要驗；警示色沿用既有的警告樣式。
 - 錯誤畫面（`#error=<代碼>` 或 §7.1 擋下）：同一張卡片只顯示原因與按鈕，不顯示任何 client 提供的文字以外的資訊。
@@ -488,7 +489,7 @@ SPA 路由 `/account/ai-connect`（需登入；未登入時沿用 `auth-guard` �
 
 - **AC-29** `[api]` 對照：同一使用者以範圍相同的個人權杖與 OAuth access token 呼叫 `query_records` 與 `describe_module`，回傳完全相同；兩者的稽核 `Channel` 都是 MCP，`TokenId` 分別是權杖 Id 與授權列 Id；授權列的每日次數由稽核表正確計數；`mcp.oauthEnabled` 改否後 OAuth 回 403 `oauthDisabled`、個人權杖照常。
 - **AC-30** `[實機]` Claude.ai 自訂連接器填 `<測試站>/mcp` → 跳到 Formwright 登入與同意頁（顯示「由 claude.ai 提供」）→ 允許後在 Claude 查到記錄；Formwright 個人頁出現「連接器」卡片；撤銷後 Claude 下一次呼叫要求重新連線。記下 Claude 實際用的是 CIMD 還是 DCR。
-- **AC-31** `[實機]` ChatGPT developer mode 同上流程；記下 redirect URI 是固定的還是 callback 專屬的、transport 與協定版本；失敗時記錄原因並決定是否開 mcp4c。
+- **AC-31** `[實機]` ChatGPT developer mode 同上流程；記下 redirect URI 是固定的還是 callback 專屬的、transport 與協定版本；失敗時記錄原因並決定是否開 mcp4c。px1b 已上線時加測 `mcp.highRiskWithoutElicitation`＝`screen`（連結路線）：ChatGPT 提出高風險動作後，回覆裡有 Formwright 確認頁連結、站內通知鈴也有一份，使用者在確認頁按「確認執行」後 AI 重送才執行（px1，[平台小項目設計](2026-12-05-platform-small-items-design.md) §6.4、§6.10；Claude 網頁版 AC-30 同樣加測）。
 
 **mcp4b**
 

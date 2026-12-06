@@ -87,7 +87,7 @@ bk1 讓產品自己做備份：
 | 清單 | `manifest.json`，最後寫 | 同左 |
 | 金鑰 | 不放（Q1） | 不放（Q1） |
 
-`manifest.json`（格式版本 1）：`formatVersion`、`runKey`、`trigger`（`schedule`／`manual`，保留清理依它分開算，§8）、`locationId`、`snapshotUtc`、`appVersion`、`commit`、`edition`、`provider`、`migrationId`（最新一筆已套用的 migration）、`database`（檔名、位元組、SHA-256）、`attachments`（個數、總位元組、清單檔名與它的 SHA-256）、`includesKeys: false`。
+`manifest.json`（格式版本 1；bk2 起升版本 2，`attachments` 加 `poolPrefix`＝這份備份引用的附件池前綴，本機儲存仍寫 `attachments/`；讀 manifest 的程式遇到版本 1 一律當 `attachments/`；見 [O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §6.3）：`formatVersion`、`runKey`、`trigger`（`schedule`／`manual`，保留清理依它分開算，§8）、`locationId`、`snapshotUtc`、`appVersion`、`commit`、`edition`、`provider`、`migrationId`（最新一筆已套用的 migration）、`database`（檔名、位元組、SHA-256）、`attachments`（個數、總位元組、清單檔名與它的 SHA-256）、`includesKeys: false`。
 
 `attachments.txt` 每行一個「id、位元組數」，依 id 排序。
 
@@ -108,6 +108,7 @@ bk1 讓產品自己做備份：
 - 附件池的檔案先寫成 `<id>.partial` 再改名；目標已存在就略過、不覆寫。
 - 每次開始先清掉 `.staging/` 裡別的 runKey 的殘留（上一次中斷留下的）。
 - 附件池和附件根目錄版面相同，手動還原時整個目錄複製回去即可（§9.3 的步驟）。
+- 雲端隔離儲存（bk2，R2）的版面在上面加一層分期前綴：附件池是 `attachments/p<E>-<n>/ab/cd/<id>`（`p30-0012` 這種依快照日分期的前綴，一份 set 只引用當期前綴，換期後全量重傳），另有 `.formwright-lock-probe/` 放鎖自我檢查的探測檔；bucket 上 `sets/` 與 `attachments/` 各一條保留鎖（O4 設計 §6.3）。
 
 ### 5.3 SQLite（T3）
 
@@ -265,17 +266,17 @@ Application 定 `IBackupStore`：
 
 ### 7.2 雲端隔離儲存要滿足的契約（上雲時實作）
 
-- 獨立帳號（不和產品主機、維運中心、agent 共用），產品持有的憑證只能新增物件、列出、讀取存在與否，**不能刪除、不能覆寫**；保留期由儲存端的物件鎖定或生命週期規則負責。
+- 獨立帳號（不和產品主機、維運中心、agent 共用），產品持有的憑證**限定單一 bucket**，加上 bucket lock 合起來在保留期內**不能刪除、不能覆寫**（bk2 的 R2 實作：憑證本身可能有刪除權，擋刪除與覆寫的是儲存端的鎖，鎖的有效性由產品每天試刪探測檔驗證；見 [O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §5.1 推論 1、§6.6）；保留期由儲存端的物件鎖定或生命週期規則負責。
 - 憑證只存在產品主機的部署設定，不進資料庫、不進稽核、不給任何 MCP 工具。
 - `Isolated = true`、`CanDelete = false`。
-- 供應商、物件鎖定模式、保留天數，上雲時另定（domain-advisor 備忘）。
+- 供應商、物件鎖定模式、保留天數：bk2 已定 Cloudflare R2、bucket lock（Age 鎖，非 compliance 模式）、35 天（O4 設計 §6.1、O4-U1；保留天數待使用者裁決 O4-U2）。
 
 ### 7.3 給維運 O4–O6 的前提（Q11）
 
 維運設計 §6 要求 agent 與維運中心碰不到備份；使用者 11-19 裁決「O4–O6 的 agent 處置以隔離備份為護欄」。bk1 期間只有本機目錄（`Isolated = false`），所以：
 
-- `Ops:Edition = Cloud` 而儲存不是隔離的，啟動記 Warning，備份分頁顯示「雲端版的備份應放在隔離儲存（尚未支援），目前存在本機目錄」（T13）。
-- **O4 開工前，雲端隔離儲存要先上線**（照 11-19 裁決的字面；Q11，使用者 11-21 裁決）。雲端隔離儲存是 bk1 之後、O4 之前的獨立一段，路線文件的 O4 列加這個相依（主控改）。
+- `Ops:Edition = Cloud` 而儲存不是隔離的，啟動記 Warning，備份分頁顯示「雲端版的備份應放在隔離儲存（尚未支援），目前存在本機目錄」（T13）。bk2 上線後這個 Warning 與黃色提示改由健康檢查 `backup.isolation`（[O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §6.6：`notIsolated`、`lockMissing`、`credentialRejected`、`checkFailed`）與備份分頁的紅色提示取代。
+- **O4 開工前，雲端隔離儲存要先上線**（＝bk2；照 11-19 裁決的字面；Q11，使用者 11-21 裁決）。雲端隔離儲存是 bk1 之後、O4 之前的獨立一段，路線文件的 O4 列加這個相依（主控改）。
 
 ### 7.4 位置檢查（T7）
 
@@ -439,7 +440,7 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 
 ### 10.5 錯誤代碼
 
-`destinationUnwritable`、`destinationFull`、`databaseSnapshotFailed`、`pgDumpMissing`、`pgDumpVersion`、`pgDumpConfig`、`attachmentCopyFailed`、`verifyFailed`、`lockLost`、`timeout`、`interrupted`、`locationInvalid`、`locationMismatch`、`unexpected`。
+`destinationUnwritable`、`credentialRejected`（bk2：備份儲存拒絕了憑證，前端 `ops.backup.error.credentialRejected`）、`destinationFull`、`databaseSnapshotFailed`、`pgDumpMissing`、`pgDumpVersion`、`pgDumpConfig`、`attachmentCopyFailed`、`verifyFailed`、`lockLost`、`timeout`、`interrupted`、`locationInvalid`、`locationMismatch`、`unexpected`。
 
 - `interrupted` 也用在還原後清掉的紀錄（§6.5），不另開代碼。
 - `lockLost`：附件維運鎖過期被接手，這份中止（bk1a 審查 S2）。
@@ -497,6 +498,9 @@ bk1 驗收時兩種資料庫各演練一次（§22 D1、D2）。
 |---|---|
 | `Backup:Root` | 備份位置（本機目錄或掛載點）；沒設就不備份 |
 | `Backup:PgDumpPath` | `pg_dump` 的路徑；沒設就找 `PATH`（`pg_restore` 在同一個目錄找） |
+| `Backup:Store` | bk2 加：`local`（預設，用 `Backup:Root`）或 `r2`；開發環境另有 `memoryLocked` |
+| `Backup:R2:*` | bk2 加：`AccountId`、`Bucket`、`AccessKeyId`、`SecretAccessKey`、`RetentionDays`（出廠 35）、`PoolEpochDays`（出廠 30）；細節見 O4 設計 §6.2 |
+| `Backup:StagingDirectory` | bk2 加：資料庫快照與附件的本機暫存目錄 |
 
 為什麼位置是部署設定、不是畫面設定（Q3）：可以在畫面上填路徑，就等於讓系統管理員把整套資料寫到主機上任何站台程序寫得到的地方；雲端版的客戶管理員也能把廠商負責的備份改走或關掉。
 

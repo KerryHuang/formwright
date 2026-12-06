@@ -10,7 +10,7 @@
 
 au1 做三件事：
 
-1. **核心寄信佇列**：帳號信（重設密碼、Email 驗證、安全通知）的寄送佇列，放在核心、不依賴任何應用程式。SMTP 連線沿用 o2e 已抽成核心的「寄信設定」，與告警信共用連線、佇列分開；帳號信不節流、不摘要（使用者 2026-11-19 裁決，au1-1）。之後簽核、任務的 Email 通知（第二版候選）也寄這個佇列。
+1. **核心寄信佇列**：帳號信（重設密碼、Email 驗證、安全通知）的寄送佇列，放在核心、不依賴任何應用程式。SMTP 連線沿用 o2e 已抽成核心的「寄信設定」，與告警信共用連線、佇列分開；帳號信不節流、不摘要（使用者 2026-11-19 裁決，au1-1）。業務信（記錄觸發寄信、電子報）另開佇列，不寄這個佇列（見[記錄觸發寄信設計](2026-12-05-record-mailing-design.md) T-01）；簽核、任務的內部 Email 通知（第二版候選）寄哪個佇列待該段設計。
 2. **寄信重設密碼**：登入頁「忘記密碼？」→ 寄一封有時效、只能用一次的連結到帳號已驗證的 Email → 設新密碼。照 OWASP Forgot Password Cheat Sheet：不透露帳號是否存在、連結短時效、單次使用、改密碼後既有連結作廢、重設後登出其他 session。
 3. **雙因素登入（TOTP）**：驗證器 App（RFC 6238），附復原碼與「記住這台裝置」；系統管理員可設選用或強制，系統管理員出廠就強制（使用者 2026-11-17 裁決＋au1-漏1、au1-6）；手機遺失由系統管理員重設。
 
@@ -157,7 +157,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 | 欄位 | 型別 | 說明 |
 |---|---|---|
 | Id | long，自動編號主鍵 | |
-| Kind | string(30) | §6.4 的信件種類；之後的業務信加種類，不改表 |
+| Kind | string(30) | §6.4 的信件種類；業務信不加種類，另開佇列（[記錄觸發寄信設計](2026-12-05-record-mailing-design.md) T-01） |
 | UserId | string(50)，可空 | 收件帳號 |
 | ToAddress | string(255) | 寫入時的收件地址快照 |
 | Locale | string(10) | 信件語系（§6.4） |
@@ -216,7 +216,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 
 ### 6.4 信件內容與語系
 
-- 種類：`passwordReset`、`emailVerify`、`passwordChanged`、`emailChanged`、`twoFactorEnabled`、`twoFactorDisabled`、`recoveryCodeUsed`、`twoFactorFailures`。
+- 種類：`passwordReset`、`emailVerify`、`passwordChanged`、`emailChanged`、`twoFactorEnabled`、`twoFactorDisabled`、`recoveryCodeUsed`、`twoFactorFailures`。（2026-12-05：[對外存取設計](2026-12-05-external-access-design.md) ext2a 再加外部使用者的 `portalInvite`（邀請）、`portalSignIn`（登入連結），權杖放另一張表 `Dynamic_ExternalToken`，不混進內部帳號權杖；佇列沿用本節的 `Dynamic_MailOutbox`。）
 - 文案放 `AccountMailText`（鍵 `accountMail.`），C# 四語表，走 `IMessageCatalog`（語系包可覆寫），同 `AlertMailText`。純文字信。
 - 語系：從 `ICurrentLocale` 取（已依啟用語系正規化，不直接讀標頭）。使用者自己申請的信（忘記密碼、本人改 Email 的驗證信）用請求語系；管理員或系統觸發的用系統預設語系（D26；使用者沒有存個人語系）。存在列上，寄送時才組字，**不存內文快照**（帳號信內容只由種類與白名單參數決定，存快照反而要處理權杖明文）。
 - **站台名稱**（au1-漏3）：主旨前綴「[站台名稱]」、內文開頭「站台名稱 帳號通知」、寄件顯示名稱都讀外觀設定的「站台名稱」（§12、Q18）。寄件顯示名稱的順序：寄信設定填了寄件人名稱就用它，否則用站台名稱。站台名稱沒設時，主旨不加前綴、內文不寫公司名，寄件人只顯示地址；程式裡不寫死「[Formwright]」。
@@ -434,6 +434,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
   4. 綁定完成時清 `TwoFactorGraceStartUtc`。
 - 已登入的人：政策改成強制後，下一個請求起依上述判斷（系統政策快取 60 秒，最多晚一分鐘）。
 - 同時要改密碼：先改密碼，再綁定。
+- （2026-12-05，[對外存取設計](2026-12-05-external-access-design.md) §6.1、§8.2）`SessionMiddleware` 只管 `/api/v3/dynamic`，公開前綴 `/api/v3/public/` 與入口前綴 `/api/v3/portal/` 各有自己的中介層，**不加進 `IsAnonymous` 白名單**；`ClaimsCurrentUser` 遇外部身分丟例外而不是回空字串。
 - `SessionMiddleware` 每個請求在同一次依主鍵的查詢裡多讀 `IsSystemAdmin`、`TotpEnabledUtc`、`TwoFactorGraceStartUtc`，`groups` 模式時多一個群組成員的 `EXISTS` 子查詢（同一次往返）。
 - `GET /me` 多回 `twoFactor: { enabled, required, graceUntil, recoveryCodesLeft, rememberedDevices }` 與 `twoFactorEnrollmentRequired`。
 - 政策頁改這幾項時，若操作者自己因此要立即綁定而還沒綁，存檔前提示「存檔後你也必須立刻啟用雙因素驗證」。
@@ -649,7 +650,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 | **不帶金鑰還原備份**（bk1 §5.7，使用者裁決備份不帶金鑰） | 照常（權杖存雜湊） | 所有 TOTP 金鑰失效：使用者用復原碼登入、用復原碼重新綁定；記住的裝置仍有效（存雜湊）；唯一管理員且沒有復原碼時走救援設定 | 部署者通知使用者；管理員在使用者管理看「無法讀取」名單 |
 | 資料庫唯讀或連不上 | `contactAdmin`、申請一律 202 | 登入本來就不能用 | 同維運設計 §17.2.11 |
 | Demo 站 | Demo 收件匣；只限 `mfa01` | 只有 `mfa01`；不能綁定；強制不生效；不套帳號層暫停；`auth` 政策唯讀 | — |
-| 雲端版 | 廠商在客戶的寄信設定填郵件服務；Render 是否擋 SMTP 埠待查證（T18） | 照政策 | 廠商（O3） |
+| 雲端版 | 廠商在該實例的寄信設定填郵件服務（Resend SMTP 2587 埠；Render 免費擋 25、465、587 已查證，T18 結案，O3-T13） | 照政策 | 廠商（O3） |
 | 沒開任何應用程式 | 照常 | 照常 | — |
 
 ## 15. ERP 對照
@@ -666,7 +667,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 1. **使用者與群組設計 §3 非目標、§4「忘記密碼由管理員重設；系統不寄信」**：使用者 2026-11-17 裁決推翻。沒設寄信的系統照舊由管理員重設。實作時回填。
 2. **維運設計 O2-U1「`AppUser` 沒有 Email 欄位」、§17.1 範圍外**：au1 加欄，只用於帳號信；告警收件人仍在通道設定。實作時回填 §17.1 與 O2-U1，§17.2.6、§17.13 註記「連線設定已在核心寄信設定，帳號信佇列見 au1」（分流 E 第 9 點）。
 3. **維運設計 §17.2.6 寄件介面**：`IAlertMailSender` 改名 `IMailSender`（T6）。
-4. **維運設計 §14 U1「Render 免費方案擋 SMTP 埠（未查證）」**：Demo 用收件匣，不受影響；雲端版併入 O3（T18）。
+4. **維運設計 §14 U1「Render 免費方案擋 SMTP 埠（未查證）」**：Demo 用收件匣，不受影響；雲端版併入 O3（T18）〔已結案：Render 免費擋 SMTP 埠已查證，雲端版用 Resend SMTP 2587 埠，維運設計 U1 的「由維運中心代寄」改為實例自己寄、維運中心只通知廠商（O3-T13）〕。
 5. **`Ops:PublicUrl` → `App:PublicUrl`**（D20）：新鍵是核心設定，告警信、MCP 的 `ServerBaseUrl` 與 Origin 檢查都改讀新鍵、沒設時退回舊鍵；部署文件（`docs/deploy.md`）與 `Dockerfile.demo` 若有用到也改用新鍵（repo 沒有 `render.yaml`，Render 的環境變數在後台設定，交付說明列出要改的變數）。
 6. **主控技術決定 D24「Demo 站忘記密碼與雙因素停用」**：本設計改成 Demo 收件匣與 `mfa01`（§13），理由是 AGENTS.md 要求有畫面的功能在 Demo 示範成功路徑與主要失敗分支；D24 要防的「訪客把示範帳號鎖住」改由站層守衛處理（§8.7、§13.2）。待使用者確認 Q12、Q13；若不採用，退回 D24（拿掉 `PreviewBody` 欄與 `mfa01`，Demo 交付說明寫「無可示範」）。
 7. **分流 au1-2「管理員填的 Email 立即生效」**：使用者 2026-11-21 裁決推翻（§6.5）。
@@ -832,7 +833,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 
    - 一般使用者：第二步收到 `recoveryCode` 時只比對雜湊，**不解 TOTP 金鑰**（§8.3 第 3 點），所以金鑰解不開也登得進來；重新綁定的第 1 步收「密碼＋復原碼」，同樣不解舊金鑰（§8.2），完成時用新金鑰加密新金鑰並拿到 10 組新復原碼。金鑰解不開的帳號若在強制對象內，登入後被導去綁定，走的就是同一條重新綁定路徑。
    - 唯一的系統管理員：`Auth:ResetAdminPassword` 直接清欄位，不需解任何密文（§8.11）。重啟後用新密碼登入（不需第二步，雙因素已清），被要求改密碼，再依出廠「系統管理員強制」被導去綁定；還原到的新主機金鑰有落地時綁定照常（SQLite 檔案的預設 `keys` 目錄也算）；非 Development 環境沒設金鑰目錄根本啟動不了（§8.7），所以不會出現「卡在綁不了的綁定頁」。
-2. **雲端版重設信寄不出去**：Render 免費方案是否擋 SMTP 埠未查證（T18）。若擋，O3 定郵件服務前雲端版忘記密碼只能 `contactAdmin`。
+2. **雲端版重設信寄不出去**：Render 免費方案是否擋 SMTP 埠（T18，已結案：擋 25、465、587，雲端版用 Resend SMTP 2587 埠，O3-T13）。O3 實作前雲端版忘記密碼只能 `contactAdmin`。
 3. **單一實例假設**：申請節流、帳號＋IP 層、同一憑證次數在記憶體，多實例時放大 N 倍；帳號層第二步計數存資料庫，猜碼上限不受影響。
 5. **Demo 的 `mfa01` 可能被拖慢**：見 §8.3 的已知限制（複審建議 F）。
 4. **信箱被盜**：重設信不繞過雙因素（au1-7）；沒啟用雙因素的一般使用者則信箱即帳號。出廠強制系統管理員（au1-漏1）把最大的風險收掉。
@@ -941,7 +942,7 @@ SSO、AD／LDAP 列第二版候選（使用者 2026-11-17 裁決），au1 不做
 - **T15** 救援設定清雙因素、復原碼、裝置、重設連結；沒移除開安全事件（§8.11）。
 - **T16** 稽核動作：`account.passwordResetRequested`、`account.passwordResetByMail`、`account.setEmail`、`account.emailVerified`、`account.twoFactorEnable`、`account.twoFactorDisable`、`account.recoveryCodesRegenerate`、`account.trustedDevicesClear`、`account.reauthFailed`、`user.setEmail`、`user.sendResetLink`、`user.resetTwoFactor`，全部一般寫入（後端規則：高風險只留權限類）；涉及管理員帳號的另開安全事件（§8.10）。
 - **T17** 管理員設 Email 用獨立端點，不併進整筆取代的 `PUT admin/users/{id}`。
-- **T18** Render 免費方案是否擋 SMTP 埠（25、465、587）：**未查證**，au1 不下結論。待查：Render 官方文件的對外 SMTP 限制；若擋，候選是郵件服務的非標準埠（例 2525）或 HTTP 郵件 API（O3 比較時一起定）。
+- **T18** Render 免費方案是否擋 SMTP 埠（25、465、587）：〔已結案（O3 設計 §3.3、O3-T13，2026-12-05）：已查證 Render 免費擋 25、465、587；雲端版改用 Resend 的 SMTP 2587 埠（STARTTLS），產品不加 HTTP 郵件實作。〕原文：**未查證**，au1 不下結論。待查：Render 官方文件的對外 SMTP 限制；若擋，候選是郵件服務的非標準埠（例 2525）或 HTTP 郵件 API（O3 比較時一起定）。
 - **T19** 信件連結只用站台網址（`App:PublicUrl`，退回 `Ops:PublicUrl`），不用 Host 標頭（§6.4、D20）。
 - **T20** 申請端 IP 節流寫死、每帳號次數是政策；以正規化輸入計次；資料庫寫不進照回 202（§7.2、§7.3）。
 - **T21** 帳號 Email 不唯一（au1-3）。

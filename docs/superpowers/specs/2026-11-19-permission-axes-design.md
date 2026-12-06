@@ -78,6 +78,7 @@
 
 - `Dynamic_Program` 新增一列 `SYS00001`，名稱四語「權限設定／Permission settings／การตั้งค่าสิทธิ์／Cài đặt quyền」，`Active = true`（T1）。前綴 `SYS` 不會撞到 `IProgramRepository` 的 `DYN` 流水號；長度 8 符合欄位上限。
 - 只用 `CanEdit` 一個位元表示「有權限設定」，其餘六個位元一律寫 false、讀時忽略（T2）。不另開表、不加欄位，沿用 `LoadProgramInputsAsync` 與個人權限合併規則。
+- 後續系統權限代碼（2026-12-05，編號統一盤點見 §14 的 HRM 一條）：`SYS00002` 組織管理（HRM）、`SYS00003` 對外存取（[對外存取設計](2026-12-05-external-access-design.md) §11，ext1a）、`SYS00004` 大量寄送（[記錄觸發寄信設計](2026-12-05-record-mailing-design.md)，ml4）；都只用 `CanEdit`，加進 `SystemProgramCodes.All`，各自的 `Dynamic_Program` 列由所屬段冪等建立。
 - 代碼集中成一個常數類別 `SystemProgramCodes`（`Designer = "DYN00000"`、`PermissionAdmin = "SYS00001"`、`All`），放 Domain（Persistence 的 `SeedData` 與 Application 都要用），取代 `DynamicAccessGuard.DesignerProgramCode` 與 `SeedData` 的字面值（T3）。
 
 ### 6.2 SeedData
@@ -471,7 +472,7 @@
 
 ## 16. 可寫死清單（新增，屬安全與權限檢查）
 
-- 系統權限代碼 `DYN00000`（既有）、`SYS00001`。
+- 系統權限代碼 `DYN00000`（既有）、`SYS00001`；後續各段新增的 `SYS00002`（組織管理）、`SYS00003`（對外存取）、`SYS00004`（大量寄送）同屬此類（見 §6.1）。
 - 系統管理員自動擁有設計器全部動作與權限設定；停用者一律沒有（先看啟用再看管理員）。
 - 只有系統管理員能授予或收回這兩個系統權限。
 - 權限設定隱含設計器讀取。

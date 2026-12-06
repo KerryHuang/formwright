@@ -821,7 +821,7 @@ Demo 站一律 sink（§7.1），不會真的寄出任何信。地址全部 `@ex
 
 ## 22. 需同步修改的既有文件
 
-**同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已同步：權限軸設計補編號註記、對外存取設計 §10.2 的三項要求已由 §7.7.5 承接、退訂路徑統一為 `/api/v3/public/` 與 `/x/u`（登記 `PublicEndpoints`）。下列其餘各列的既有文件尚未改，仍待主控統一改。
+**同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已同步：權限軸設計補編號註記、對外存取設計 §10.2 的三項要求已由 §7.7.5 承接、退訂路徑統一為 `/api/v3/public/` 與 `/x/u`（登記 `PublicEndpoints`）。下列各列已逐項同步：feature.md、roadmap ml1–ml6 已核對有；帳號安全 §1 第 1 點與 §5.5 已改為業務信另開佇列；維運設計 §17.2.6 已加業務信用途與 `channel.businessMail` 事件；簽核流程圖 §12.2 已註記共用 `RecordTemplate.Parse`；藍圖 §3.3、§5 已連到本設計；權限軸 §6.1 已有 `SYS00004`（核對）。`docs/manual.md` §16 隨 ml 各段上線時同步；`docs/deploy.md` 的 `Mail:BusinessDelivery` 描述尚未實作的行為，隨 ml1 上線時同步，本次不改。
 
 | 文件 | 要改的地方 |
 |---|---|
