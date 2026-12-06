@@ -146,6 +146,60 @@ public sealed class SubLineConversionCoreTests : IDisposable
             ? rows.GetArrayLength() : 0).Should().Be(0);
     }
 
+    private async Task GrantSalesAsync(string module, bool read, params (string Label, string Access)[] fields)
+    {
+        var sales = DashboardTestKit.GroupId(_app, "sales");
+        var keys = await FieldsByLabel(_admin, module);
+        var schema = await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}"));
+        var ids = schema.GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .ToDictionary(f => f.GetProperty("key").GetString()!, f => f.GetProperty("id").GetInt64());
+        var put = await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+        {
+            groups = read
+                ? new object[] { new { groupId = sales, privileges = new { read = true, add = true, edit = true, delete = true, printExport = true, pricing = true, approve = false }, scope = "all" } }
+                : Array.Empty<object>(),
+            users = Array.Empty<object>(),
+            fields = fields.Select(f => (object)new { fieldId = ids[keys[f.Label]], groupId = sales, access = f.Access }).ToArray(),
+            options = Array.Empty<object>()
+        });
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await Body(put));
+    }
+
+    /// <summary>負向（r2 遺留）：操作者看不到來源子表被複製的欄位（數量隱藏）：不複製子表，明細照轉，不外洩隱藏的值。</summary>
+    [Fact]
+    public async Task Convert_SourceSubLineFieldHidden_NotCopied_LineStillConverted()
+    {
+        await SetupAsync();
+        var (doc, lineId, _) = await PostedDocAsync();
+        await GrantSalesAsync(Doc, read: true);
+        await GrantSalesAsync(Ret, read: true);
+        await GrantSalesAsync(Alloc, read: false, ("數量", "hidden"));
+        var res = await _app.AsUser("sales01").PostAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}/conversions/tsl-doc-to-ret/convert",
+            new { lines = new[] { new { sourceLineId = lineId, quantity = 30m } } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await Body(res));
+        var ret = await JsonOf(res);
+        var record = ret.TryGetProperty("record", out var r) ? r : ret;
+        var reread = await JsonOf(await _admin.GetAsync($"{Base}/records/{record.GetProperty("id").GetInt64()}"));
+        var retLine = reread.GetProperty("details").GetProperty(RetLine)[0];
+        (retLine.TryGetProperty("details", out var dd) && dd.ValueKind == JsonValueKind.Object && dd.TryGetProperty(RetAlloc, out var rows)
+            ? rows.GetArrayLength() : 0).Should().Be(0, "看不到的欄位不複製，整個子表不帶");
+    }
+
+    /// <summary>負向（r2 遺留）：操作者讀不到來源單據（子表的讀取權取自根表頭）：轉換被拒，什麼都沒建。</summary>
+    [Fact]
+    public async Task Convert_SourceUnreadable_Rejected_NothingCreated()
+    {
+        await SetupAsync();
+        var (doc, lineId, _) = await PostedDocAsync();
+        await GrantSalesAsync(Doc, read: false);
+        await GrantSalesAsync(Ret, read: true);
+        var res = await _app.AsUser("sales01").PostAsJsonAsync($"{Base}/records/{doc.GetProperty("id").GetInt64()}/conversions/tsl-doc-to-ret/convert",
+            new { lines = new[] { new { sourceLineId = lineId, quantity = 30m } } });
+        res.IsSuccessStatusCode.Should().BeFalse(await Body(res));
+        var page = await JsonOf(await _admin.GetAsync($"{Base}/modules/{Ret}/records/paged?pageSize=10"));
+        page.GetProperty("items").GetArrayLength().Should().Be(0);
+    }
+
     [Fact]
     public async Task SubLines_InFormat21_Rejected()
     {
