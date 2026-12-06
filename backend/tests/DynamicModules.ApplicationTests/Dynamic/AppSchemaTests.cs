@@ -186,6 +186,21 @@ public class AppSchemaTests
         AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains("before"), "伺服器同樣拒絕");
     }
 
+    /// <summary>s2g5 審查 R8：排除條件的 onlyIf 是格式 22 的鍵，格式 21 出現時 schema 與伺服器都拒絕。</summary>
+    [Fact]
+    public void S2g5R8_Format21_ExcludeOnlyIf_RejectedBySchemaAndServer()
+    {
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
+        package["formatVersion"] = 21;
+        StripFormat22(package);
+        Evaluator.Evaluate(package).IsValid.Should().BeTrue("基底合法");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
+        var exclude = package["ledgers"]!.AsArray().Select(l => l!["balance"]).OfType<JsonObject>().SelectMany(b => b["exclude"]?.AsArray() ?? []).OfType<JsonObject>().First();
+        exclude["onlyIf"] = JsonNode.Parse("""{ "ref": "lot.item", "field": "item/item.expiryControlled", "eq": true }""");
+        Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 舊格式不收 onlyIf");
+        AppJson.Parse(package.ToJsonString()).Errors.Should().Contain(e => e.Contains("onlyIf"), "伺服器同樣拒絕");
+    }
+
     /// <summary>s2g5 fail-open 修正：帶值鏈的 asSystem 是格式 22 的鍵，格式 21 出現時 schema 與伺服器都拒絕（值是 false 也算）。</summary>
     [Theory]
     [InlineData(true)]
@@ -213,6 +228,7 @@ public class AppSchemaTests
     [InlineData("beforeValue")]
     [InlineData("matchFieldNull")]
     [InlineData("asBlank")]
+    [InlineData("onlyIfNoRef")]
     public void S2g5R13_Format22_InvalidNewShapes_Rejected(string change)
     {
         var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json")))!;
@@ -230,6 +246,7 @@ public class AppSchemaTests
                 var other = (balance["exclude"] as JsonArray)!.OfType<JsonObject>().FirstOrDefault(x => x["before"] is not null) ?? exclude;
                 other.Remove("eq"); other["before"] = "tomorrow"; expected = "before"; break;
             case "matchFieldNull": fx["match"]!["fields"] = JsonNode.Parse("[null]"); expected = "match.fields"; break;
+            case "onlyIfNoRef": exclude["onlyIf"] = JsonNode.Parse("""{ "field": "item/item.expiryControlled", "eq": true }"""); expected = "onlyIf"; break;
             default: fx["as"] = " "; expected = ".as"; break;
         }
         Evaluator.Evaluate(package).IsValid.Should().BeFalse("schema 同案拒絕");

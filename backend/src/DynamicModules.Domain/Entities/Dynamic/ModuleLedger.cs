@@ -35,8 +35,21 @@ public record LedgerBalance(long QtyFieldId, List<long> Dims, List<LedgerExclude
     public LedgerSuggest? Suggest { get; init; }
 }
 
-/// <summary>依序建議的排序鍵：ViaFieldId 是餘額的維度欄位，FieldId 是該維度指向模組的欄位；空值排最後，最後依維度記錄 Id。</summary>
-public record LedgerSuggestKey(long ViaFieldId, long FieldId, bool Desc = false);
+/// <summary>
+/// 依序建議的排序鍵：ViaFieldId 是餘額的維度欄位，FieldId 是該維度指向模組的欄位；空值排最後，最後依維度記錄 Id。
+/// OnlyIf 不成立的候選，這個鍵當成空值（例：品項沒有效期控管時不依效期排序）。
+/// </summary>
+public record LedgerSuggestKey(long ViaFieldId, long FieldId, bool Desc = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LedgerOnlyIf? OnlyIf { get; init; }
+}
+
+/// <summary>
+/// 成立前提（s2g5 審查 R8）：維度指向的記錄，經它的參照欄位 RefFieldId 指到的記錄，欄位 FieldId 的值等於 EqualsValue 才成立
+/// （例：批號 → 品項的效期控管為 true）。在查詢時以系統身分判斷，不存欄位。
+/// </summary>
+public record LedgerOnlyIf(long RefFieldId, long FieldId, System.Text.Json.JsonElement EqualsValue);
 
 public record LedgerSuggest(List<LedgerSuggestKey> Order);
 
@@ -52,6 +65,10 @@ public record LedgerExclude(string Code, I18nText Name, bool Active, long ViaFie
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Before { get; init; }
+
+    /// <summary>s2g5 審查 R8：成立前提不成立的記錄不排除（例：品項沒有效期控管時，過期批號照常可用）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public LedgerOnlyIf? OnlyIf { get; init; }
 
     public const string BeforeToday = "today";
 }

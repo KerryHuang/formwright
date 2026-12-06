@@ -46,6 +46,13 @@ public static partial class AppPackageValidator
             if (b.Suggest is { } suggest
                 && (suggest.Order is not { Count: > 0 and <= 5 } || suggest.Order.Any(k => k is null || string.IsNullOrEmpty(k.Via) || string.IsNullOrEmpty(k.Field))))
                 errors.Add($"{at}.suggest.order: 要有 1 到 5 個排序鍵，每個都要有 via 與 field");
+            // 成立前提（審查 R8）：ref、field 必填，eq 是布林或選項
+            static bool BadOnlyIf(AppLedgerOnlyIf? o) => o is not null && (string.IsNullOrEmpty(o.Ref) || string.IsNullOrEmpty(o.Field)
+                || o.Eq.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False or System.Text.Json.JsonValueKind.String));
+            foreach (var k in b.Suggest?.Order ?? [])
+                if (BadOnlyIf(k?.OnlyIf)) errors.Add($"{at}.suggest.order[{k!.Field}].onlyIf: 要有 ref、field 與 eq（布林或選項）");
+            foreach (var x in b.Exclude ?? [])
+                if (BadOnlyIf(x?.OnlyIf)) errors.Add($"{at}.exclude[{x!.Code}].onlyIf: 要有 ref、field 與 eq（布林或選項）");
             foreach (var x in b.Exclude ?? [])
             {
                 if (x?.Before is not { } before) continue;

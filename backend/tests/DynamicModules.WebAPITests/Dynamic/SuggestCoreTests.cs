@@ -244,6 +244,25 @@ public sealed class SuggestCoreTests : IDisposable
         (await Body(hidden)).Should().Contain("AvailabilityRestricted");
     }
 
+    /// <summary>審查 R8：排除條件的成立前提 ref 不是參照欄位（批的代號是文字），安裝時 400，訊息指出成立前提；不靜默略過。</summary>
+    [Fact]
+    public async Task R8_OnlyIf_RefNotReference_Rejected()
+    {
+        var json = Package.Replace("\"before\": \"today\" }",
+            "\"before\": \"today\", \"onlyIf\": { \"ref\": \"g-batch.code\", \"field\": \"g-thing.name\", \"eq\": true } }");
+        json.Should().Contain("onlyIf");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(json, Encoding.UTF8, "application/json"));
+        var body = await Body(imported);
+        if (imported.StatusCode == HttpStatusCode.Created)
+        {
+            var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-suggest/open", new { groupMap = new Dictionary<string, object>() });
+            body = await Body(opened);
+            opened.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        }
+        else imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("成立前提");
+    }
+
     /// <summary>審查 R12：只被 suggest.order 引用的欄位（首次日期）不能停用。</summary>
     [Fact]
     public async Task R12_SuggestOrderField_CannotBeDeactivated()

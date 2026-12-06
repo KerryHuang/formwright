@@ -1842,6 +1842,26 @@
               }
             },
             {
+              "code": "expiryControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "效期控管",
+                "en-US": "Expiry controlled",
+                "th": "ควบคุมวันหมดอายุ",
+                "vi": "Quản lý hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "$parent.item",
+                    "field": "item/item.expiryControlled",
+                    "asSystem": true
+                  }
+                ]
+              }
+            },
+            {
               "code": "qty",
               "type": "decimal",
               "label": {
@@ -6189,6 +6209,26 @@
                 "readOnly": true,
                 "showInList": true,
                 "isFilterable": true
+              }
+            },
+            {
+              "code": "expiryControlled",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "效期控管",
+                "en-US": "Expiry controlled",
+                "th": "ควบคุมวันหมดอายุ",
+                "vi": "Quản lý hạn dùng"
+              },
+              "config": {
+                "readOnly": true,
+                "defaultChain": [
+                  {
+                    "ref": "$parent.item",
+                    "field": "item/item.expiryControlled",
+                    "asSystem": true
+                  }
+                ]
               }
             },
             {
@@ -12271,6 +12311,11 @@
           {
             "field": "shipment-lot.expiry",
             "op": "beforeToday"
+          },
+          {
+            "field": "shipment-lot.expiryControlled",
+            "op": "eq",
+            "value": true
           }
         ]
       },
@@ -12314,6 +12359,11 @@
           {
             "field": "issue-lot.expiry",
             "op": "beforeToday"
+          },
+          {
+            "field": "issue-lot.expiryControlled",
+            "op": "eq",
+            "value": true
           }
         ]
       },
@@ -12538,14 +12588,24 @@
             "active": true,
             "via": "move.lot",
             "field": "lot.expiry",
-            "before": "today"
+            "before": "today",
+            "onlyIf": {
+              "ref": "lot.item",
+              "field": "item/item.expiryControlled",
+              "eq": true
+            }
           }
         ],
         "suggest": {
           "order": [
             {
               "via": "move.lot",
-              "field": "lot.expiry"
+              "field": "lot.expiry",
+              "onlyIf": {
+                "ref": "lot.item",
+                "field": "item/item.expiryControlled",
+                "eq": true
+              }
             },
             {
               "via": "move.lot",

@@ -278,6 +278,7 @@ public static class AppJson
             if (l["balance"] is not JsonObject b) continue;
             if (b.ContainsKey("suggest")) errors.Add(Need($"ledgers[{Code(l, "module")}].balance", "suggest"));
             if (Objects(b["exclude"]).Any(x => x.ContainsKey("before"))) errors.Add(Need($"ledgers[{Code(l, "module")}].balance.exclude", "before"));
+            if (Objects(b["exclude"]).Any(x => x.ContainsKey("onlyIf"))) errors.Add(Need($"ledgers[{Code(l, "module")}].balance.exclude", "onlyIf"));
         }
         var integrations = Objects(obj["integrations"]).ToList();
         var events = Objects(obj["events"]).Select(e => (At: $"events[{Code(e, "code")}]", Event: e))

@@ -40,5 +40,11 @@
     "en-US": "A default chain that reads its source as the system (asSystem) can only be used on a read-only field",
     "th": "ห่วงโซ่ค่าเริ่มต้นที่อ่านแหล่งข้อมูลในนามระบบ (asSystem) ใช้ได้เฉพาะกับฟิลด์แบบอ่านอย่างเดียว",
     "vi": "Chuỗi giá trị mặc định đọc nguồn với quyền hệ thống (asSystem) chỉ dùng được cho trường chỉ đọc"
+  },
+  "LedgerOnlyIfInvalid": {
+    "zh-TW": "成立前提要寫維度指向模組的參照欄位，以及它指向模組的布林或選項欄位與比較值",
+    "en-US": "The condition must name a reference field on the dimension's module, then a yes/no or option field on the module it points to, with a value to compare",
+    "th": "เงื่อนไขต้องระบุฟิลด์อ้างอิงในโมดูลของมิติ แล้วระบุฟิลด์ใช่/ไม่ใช่หรือฟิลด์ตัวเลือกในโมดูลที่อ้างอิงถึง พร้อมค่าที่ใช้เปรียบเทียบ",
+    "vi": "Điều kiện phải chỉ định trường tham chiếu trong mô-đun của chiều, rồi đến trường có/không hoặc trường lựa chọn trong mô-đun được tham chiếu, kèm giá trị so sánh"
   }
 }

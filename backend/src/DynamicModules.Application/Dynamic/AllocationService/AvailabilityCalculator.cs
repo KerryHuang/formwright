@@ -157,13 +157,22 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
         if (keys.Count != suggest.Order.Count || keys.Any(k => !targetFields.Contains(k.FieldId))) throw AllocationIndexIncompleteException.Broken();
         var ids = candidates.Where(c => c.Key is not null).Select(c => long.Parse(c.Key!, CultureInfo.InvariantCulture)).ToList();
         var values = (await records.ListByIdsAsync(target.Id, ids, ct)).ToDictionary(r => r.Id.ToString(CultureInfo.InvariantCulture), r => RecordValueProcessor.Parse(r.ValuesJson));
+        // 成立前提（審查 R8）：不成立的候選這個鍵當成空值
+        var applies = new Dictionary<LedgerSuggestKey, Func<IReadOnlyDictionary<string, JsonElement?>?, bool>>();
+        foreach (var k in keys.Where(k => k.OnlyIf is not null))
+            applies[k] = await OnlyIfAsync(target, k.OnlyIf!, values.Values, ct);
+        JsonElement? KeyValue(string key, LedgerSuggestKey k)
+        {
+            var row = values.GetValueOrDefault(key);
+            return applies.TryGetValue(k, out var holds) && !holds(row) ? null : row?.GetValueOrDefault($"f_{k.FieldId}");
+        }
         int Compare((string? Key, decimal OnHand) a, (string? Key, decimal OnHand) b)
         {
             if (a.Key is null || b.Key is null) return (a.Key is null ? 1 : 0) - (b.Key is null ? 1 : 0);
             foreach (var k in keys)
             {
-                var va = Sortable(values.GetValueOrDefault(a.Key)?.GetValueOrDefault($"f_{k.FieldId}"));
-                var vb = Sortable(values.GetValueOrDefault(b.Key)?.GetValueOrDefault($"f_{k.FieldId}"));
+                var va = Sortable(KeyValue(a.Key, k));
+                var vb = Sortable(KeyValue(b.Key, k));
                 if (va is null || vb is null) { if ((va is null) != (vb is null)) return va is null ? 1 : -1; continue; }
                 var c = va.Value.Number is { } na && vb.Value.Number is { } nb ? na.CompareTo(nb) : string.CompareOrdinal(va.Value.Text, vb.Value.Text);
                 if (c != 0) return k.Desc ? -c : c;
@@ -209,12 +218,42 @@ public class AvailabilityCalculator(IModuleRepository modules, ILedgerRepository
             var eq = x.Before is null ? x.EqualsValue.GetRawText() : null;
             bool Hit(JsonElement v) => x.Before is null ? v.GetRawText() == eq
                 : v.ValueKind == JsonValueKind.String && v.GetString() is { Length: >= 10 } d && string.CompareOrdinal(d[..10], today) < 0;
-            var keys = (await records.ListLiveValuesAsync(target.Id, ct))
-                .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault($"f_{x.FieldId}") is { } v && Hit(v))
-                .Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList();
+            var hits = (await records.ListLiveValuesAsync(target.Id, ct))
+                .Select(r => (r.Id, Values: RecordValueProcessor.Parse(r.ValuesJson)))
+                .Where(r => r.Values.GetValueOrDefault($"f_{x.FieldId}") is { } v && Hit(v)).ToList();
+            // 成立前提（審查 R8）：不成立的記錄不排除（例：品項沒有效期控管，過期批號照常可用）
+            if (x.OnlyIf is { } onlyIf)
+            {
+                var holds = await OnlyIfAsync(target, onlyIf, hits.Select(h => h.Values), ct);
+                hits = hits.Where(h => holds(h.Values)).ToList();
+            }
+            var keys = hits.Select(r => r.Id.ToString(CultureInfo.InvariantCulture)).ToList();
             balance.Add(new BalanceExclusion(s.BalanceDims[dim].Id, keys));
         }
         return balance;
+    }
+
+    /// <summary>
+    /// 成立前提：回傳「這筆維度記錄的前提是否成立」。前提欄位失效時 fail closed（擲 Broken）；記錄的參照空白或指到的記錄不在時不成立。
+    /// 以系統身分讀（政策判斷，不回傳任何值給呼叫端）。
+    /// </summary>
+    private async Task<Func<IReadOnlyDictionary<string, JsonElement?>?, bool>> OnlyIfAsync(
+        Module dimTarget, LedgerOnlyIf onlyIf, IEnumerable<IReadOnlyDictionary<string, JsonElement?>> rows, CancellationToken ct)
+    {
+        if (dimTarget.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == onlyIf.RefFieldId && f.Status == FieldStatus.Active)
+                is not { Type: FieldType.Reference, Config.RefTarget: { Kind: Domain.ValueObjects.ReferenceTarget.ModuleKind } refTarget } refField
+            || await modules.GetByKeyAsync(refTarget.Key, includeChildren: true, ct) is not { } next
+            || !next.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == onlyIf.FieldId && f.Status == FieldStatus.Active))
+            throw AllocationIndexIncompleteException.Broken();
+        static long? IdOf(JsonElement? v) =>
+            v is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } e && Domain.FieldTypes.Handlers.ReferenceHandler.KeyOf(e) is { } key
+            && long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+        var ids = rows.Select(r => IdOf(r.GetValueOrDefault(refField.Key))).OfType<long>().Distinct().ToList();
+        var eq = onlyIf.EqualsValue.GetRawText();
+        var ok = (await records.ListByIdsAsync(next.Id, ids, ct)).Where(r => !r.DeleteFlag)
+            .Where(r => RecordValueProcessor.Parse(r.ValuesJson).GetValueOrDefault($"f_{onlyIf.FieldId}") is { } v && v.GetRawText() == eq)
+            .Select(r => r.Id).ToHashSet();
+        return row => row is not null && IdOf(row.GetValueOrDefault(refField.Key)) is { } id && ok.Contains(id);
     }
 
     private static decimal Sum(List<BalanceSumRow> rows, Field qty)

@@ -461,9 +461,15 @@ public record AppLedgerBalance(string Qty, List<string> Dims, List<AppLedgerExcl
 
 public record AppLedgerSuggest(List<AppLedgerSuggestKey> Order);
 
-/// <summary>Via 是本分錄的維度欄位、Field 是它指向模組的欄位（限定名）；Desc 為 true 時遞減。</summary>
+/// <summary>Via 是本分錄的維度欄位、Field 是它指向模組的欄位（限定名）；Desc 為 true 時遞減；OnlyIf 不成立的候選這個鍵當成空值。</summary>
 public record AppLedgerSuggestKey(string Via, string Field,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Desc = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Desc = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerOnlyIf? OnlyIf { get; init; }
+}
+
+/// <summary>成立前提（格式 22）：Ref 是維度指向模組的參照欄位（限定名）、Field 是 Ref 指向模組的欄位（限定名，可為主檔符號）、Eq 是比較值。</summary>
+public record AppLedgerOnlyIf(string Ref, string Field, JsonElement Eq);
 
 /// <summary>
 /// 排除條件：Via 是本分錄的維度欄位（限定名），Field 是它指向模組的欄位（限定名），Eq 是比較值（布林或 opt_&lt;選項代號&gt;）；
@@ -473,6 +479,7 @@ public record AppLedgerExclude(string Code, I18nText Name, bool Active, string V
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Eq)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Before { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppLedgerOnlyIf? OnlyIf { get; init; }
 }
 
 /// <summary>佔用：Of 是本套件的餘額分錄模組代號；Qty、Dims、Alt 是本分錄的限定欄位名；Guard 是寫入後守衛。</summary>

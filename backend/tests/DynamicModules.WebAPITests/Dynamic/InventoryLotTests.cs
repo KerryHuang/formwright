@@ -23,7 +23,8 @@ public sealed class InventoryLotTests : IDisposable
 
     private sealed record World(InventoryRig Rig, long Item, long Warehouse, long Customer, long Supplier);
 
-    private async Task<World> WorldAsync(decimal opening = 0, bool lotControlled = true)
+    /// <summary>預設批號控管＋效期控管（過期、先到期先出只對效期控管品項生效，審查 R8）。</summary>
+    private async Task<World> WorldAsync(decimal opening = 0, bool lotControlled = true, bool expiryControlled = true)
     {
         var rig = await OpenAsync(_admin, assignMembers: false);
         var item = await rig.ItemAsync("凝膠墊");
@@ -32,6 +33,7 @@ public sealed class InventoryLotTests : IDisposable
         var supplier = await rig.SupplierAsync("森和材料");
         if (opening > 0) await rig.OpeningAsync(wh, item, opening);
         if (lotControlled) (await SetItemAsync(rig, item, ("批號控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
+        if (lotControlled && expiryControlled) (await SetItemAsync(rig, item, ("效期控管", true))).StatusCode.Should().Be(HttpStatusCode.OK);
         return new World(rig, item, wh, customer, supplier);
     }
 
@@ -412,6 +414,38 @@ public sealed class InventoryLotTests : IDisposable
         var body = await posted.Content.ReadAsStringAsync();
         posted.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain("#1 批號分配 0，與數量 5 不符");
+    }
+
+    /// <summary>
+    /// 審查 R8：效期行為只對效期控管品項生效。開著：過期批號不計入可用、建議依效期；關掉：過期批號計入可用、建議不看效期（依記錄 Id）、
+    /// 出貨與領料分配到過期批號照常過帳。
+    /// </summary>
+    [Fact]
+    public async Task R8_ExpiryControlOff_ExpiredLotUsable_SuggestIgnoresExpiry_NotBlocked()
+    {
+        var w = await WorldAsync();
+        await PostedReceiptAsync(w, 10, ("L-OLD", -2, 10));
+        await PostedReceiptAsync(w, 4, ("L-FAR", 90, 4));
+        await PostedReceiptAsync(w, 4, ("L-NEAR", 30, 4));
+        var lots = await LotsAsync(w);
+        async Task<decimal> Available() =>
+            (await JsonOf(await _admin.GetAsync($"{Base}/allocations/{w.Rig.Key("reserve")}/available?dims={w.Item},{w.Warehouse}"))).GetProperty("available").GetDecimal();
+        async Task<List<(long, decimal)>> Suggest(decimal qty)
+        {
+            var res = await _admin.GetAsync($"{Base}/balances/{w.Rig.Key("move")}/suggest?dims={w.Item},{w.Warehouse}&qty={qty}");
+            res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+            return (await JsonOf(res)).GetProperty("rows").EnumerateArray().Select(r => (r.GetProperty("dim").GetProperty("id").GetInt64(), r.GetProperty("qty").GetDecimal())).ToList();
+        }
+        (await Available()).Should().Be(8m);
+        (await Suggest(5)).Should().Equal((lots["L-NEAR"], 4m), (lots["L-FAR"], 1m));
+
+        (await SetItemAsync(w.Rig, w.Item, ("效期控管", false))).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Available()).Should().Be(18m, "沒有效期控管，過期批號照常可用");
+        (await Suggest(12)).Should().Equal((lots["L-OLD"], 10m), (lots["L-FAR"], 2m));
+        var shipment = await DatedShipmentAsync(w, Day(0), 2, lots["L-OLD"], 2);
+        await w.Rig.TransitionOk(_admin, shipment, "shipment", "已出貨");
+        var issue = await DocAsync(w, "issue", new() { ["類型"] = await w.Rig.Opt("issue", "類型", "領料"), ["倉庫"] = w.Warehouse }, 2, (lots["L-OLD"], 2));
+        await w.Rig.TransitionOk(_admin, issue, "issue", "已過帳");
     }
 
     [Fact]

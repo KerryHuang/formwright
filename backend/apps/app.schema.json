@@ -80,12 +80,12 @@
           "checks": { "items": { "not": { "required": ["severity"] } } } } } } } }
     },
     {
-      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、欄位設定 defaultChain[].asSystem，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
+      "$comment": "格式 21 以下不收格式 22 的鍵（s2g5）：餘額的 suggest 與排除條件的 before、onlyIf、create 效果的 match、as 與 set[].from.as、檢查的 onEnter、欄位設定 defaultChain[].asSystem，與伺服器驗證一致（整份拒絕）。子表關係不是新鍵，由伺服器依結構判斷",
       "if": { "properties": { "formatVersion": { "maximum": 21 } }, "required": ["formatVersion"] },
       "then": { "properties": {
         "ledgers": { "items": { "properties": { "balance": {
           "not": { "required": ["suggest"] },
-          "properties": { "exclude": { "items": { "not": { "required": ["before"] } } } } } } } },
+          "properties": { "exclude": { "items": { "not": { "anyOf": [ { "required": ["before"] }, { "required": ["onlyIf"] } ] } } } } } } } },
         "events": { "items": { "$ref": "#/$defs/eventBefore22" } },
         "checks": { "items": { "not": { "required": ["onEnter"] } } },
         "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } },
@@ -147,12 +147,14 @@
           "suggest": { "type": "object", "required": ["order"], "additionalProperties": false,
             "description": "格式 22 起（s2g5 C-06）：子表依序建議分配的排序鍵。order 依序比較，via 是餘額的維度欄位、field 是該維度指向模組的欄位；空值排最後，最後依維度記錄 Id",
             "properties": { "order": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "object", "required": ["via", "field"], "additionalProperties": false,
-              "properties": { "via": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "desc": { "type": "boolean" } } } } } },
+              "properties": { "via": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "desc": { "type": "boolean" },
+                "onlyIf": { "$ref": "#/$defs/ledgerOnlyIf" } } } } } },
           "exclude": { "type": "array", "items": { "type": "object", "required": ["code", "name", "active", "via", "field"], "additionalProperties": false,
             "oneOf": [ { "required": ["eq"] }, { "required": ["before"] } ], "properties": {
             "code": { "$ref": "#/$defs/code" }, "name": { "$ref": "#/$defs/i18n" }, "active": { "type": "boolean" },
             "via": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "eq": {},
-            "before": { "enum": ["today"], "description": "格式 22 起（s2g5 C-06）：field（日期）早於營運時區的今天就排除；查詢時計算，空值不排除" } } } } } },
+            "before": { "enum": ["today"], "description": "格式 22 起（s2g5 C-06）：field（日期）早於營運時區的今天就排除；查詢時計算，空值不排除" },
+            "onlyIf": { "$ref": "#/$defs/ledgerOnlyIf" } } } } } },
       "allocation": { "type": "object", "required": ["of", "qty", "dims", "guard"], "additionalProperties": false,
         "description": "格式 21 起（s2g4 C-06）：這本分錄是 of（本積木包另一本宣告了 balance 的分錄模組）的佔用帳；dims 依序對應 balance.dims；alt 是次數量；guard.severity 是用掉別人佔用量時 warn（確認後放行）或 block",
         "properties": {
@@ -327,6 +329,9 @@
       }
     },
     "conversionBefore20": { "properties": { "header": { "not": { "required": ["same"] } } } },
+    "ledgerOnlyIf": { "type": "object", "required": ["ref", "field", "eq"], "additionalProperties": false,
+      "description": "格式 22 起（s2g5 審查 R8）：成立前提。維度指向的記錄經 ref（該模組的參照欄位）指到的記錄，field（布林或選項）等於 eq 才成立；排除條件不成立就不排除，排序鍵不成立就當空值",
+      "properties": { "ref": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "eq": { "type": ["boolean", "string"] } } },
     "fieldBefore22": { "properties": { "config": { "properties": { "defaultChain": { "items": { "not": { "required": ["asSystem"] } } } } } } },
     "fieldNoLinePick": { "properties": { "config": { "not": { "required": ["linePick"] } } } },
     "fieldBefore19": { "properties": { "config": { "allOf": [

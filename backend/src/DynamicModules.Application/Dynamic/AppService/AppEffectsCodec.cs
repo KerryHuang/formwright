@@ -164,6 +164,8 @@ public static partial class AppEffectsCodec
             if (name is null) errors.Add(MessageRef.Of(MessageText.ExportReasonFieldUnavailable));
             return name ?? "";
         }
+        AppLedgerOnlyIf? OnlyIfOut(LedgerOnlyIf? o) =>
+            o is null ? null : new AppLedgerOnlyIf(Field(o.RefFieldId), Field(o.FieldId), AppReportCodec.ExportValue(o.EqualsValue, o.FieldId, n));
         var d = l.Definition;
         var package = new AppLedger(moduleCode, Field(d.ReversalFieldId), d.Negate.Select(Field).ToList(),
             d.Swap.Select(pair => pair.Select(Field).ToList()).ToList())
@@ -171,10 +173,10 @@ public static partial class AppEffectsCodec
             Balance = d.Balance is { } b
                 ? new AppLedgerBalance(Field(b.QtyFieldId), b.Dims.Select(Field).ToList(),
                     b.Exclude.Count == 0 ? null : b.Exclude.Select(x => new AppLedgerExclude(x.Code, x.Name, x.Active, Field(x.ViaFieldId), Field(x.FieldId),
-                        x.Before is null ? AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n) : default) { Before = x.Before }).ToList(),
+                        x.Before is null ? AppReportCodec.ExportValue(x.EqualsValue, x.FieldId, n) : default) { Before = x.Before, OnlyIf = OnlyIfOut(x.OnlyIf) }).ToList(),
                     b.UnitFieldId is { } u ? Field(u) : null)
                 {
-                    Suggest = b.Suggest is { } sg ? new AppLedgerSuggest(sg.Order.Select(k => new AppLedgerSuggestKey(Field(k.ViaFieldId), Field(k.FieldId), k.Desc)).ToList()) : null
+                    Suggest = b.Suggest is { } sg ? new AppLedgerSuggest(sg.Order.Select(k => new AppLedgerSuggestKey(Field(k.ViaFieldId), Field(k.FieldId), k.Desc) { OnlyIf = OnlyIfOut(k.OnlyIf) }).ToList()) : null
                 }
                 : null,
             Allocation = d.Allocation is { } a
@@ -380,15 +382,17 @@ public static partial class AppEffectsCodec
             if (id is null) errors.Add($"引用了積木包沒有的欄位 {name}");
             return id ?? 0;
         }
+        LedgerOnlyIf? OnlyIfIn(AppLedgerOnlyIf? o) =>
+            o is null ? null : new LedgerOnlyIf(Field(o.Ref), Field(o.Field), AppReportCodec.ConvertValue(o.Eq, OptionModule(o.Field, l), l.OptionId));
         var input = new LedgerInput(Field(g.ReversalField), g.Negate.Select(Field).ToList(), g.Swap.Select(p => p.Select(Field).ToList()).ToList(), false)
         {
             Balance = g.Balance is { } b
                 ? new LedgerBalance(Field(b.Qty), b.Dims.Select(Field).ToList(),
                     b.Exclude.Where(x => x is not null).Select(x => new LedgerExclude(x.Code, x.Name, x.Active, Field(x.Via), Field(x.Field),
-                        x.Before is null ? AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId) : NoValue) { Before = x.Before }).ToList(),
+                        x.Before is null ? AppReportCodec.ConvertValue(x.Eq, OptionModule(x.Field, l), l.OptionId) : NoValue) { Before = x.Before, OnlyIf = OnlyIfIn(x.OnlyIf) }).ToList(),
                     b.Unit is null ? null : Field(b.Unit))
                 {
-                    Suggest = b.Suggest is { } sg ? new LedgerSuggest((sg.Order ?? []).Select(k => new LedgerSuggestKey(Field(k.Via), Field(k.Field), k.Desc)).ToList()) : null
+                    Suggest = b.Suggest is { } sg ? new LedgerSuggest((sg.Order ?? []).Select(k => new LedgerSuggestKey(Field(k.Via), Field(k.Field), k.Desc) { OnlyIf = OnlyIfIn(k.OnlyIf) }).ToList()) : null
                 }
                 : null,
             Allocation = g.Allocation is { } a

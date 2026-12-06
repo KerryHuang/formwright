@@ -63,7 +63,7 @@ public class SaveLedgerHandler(
         : confirmFreeze ? null : Freeze;
 
     private static bool SameSuggest(LedgerSuggest a, LedgerSuggest? b) =>
-        b is not null && (a.Order ?? []).SequenceEqual(b.Order ?? []);
+        b is not null && System.Text.Json.JsonSerializer.Serialize(a.Order ?? []) == System.Text.Json.JsonSerializer.Serialize(b.Order ?? []);
 
     private static bool SameDefinition(LedgerDefinition a, LedgerDefinition b) =>
         a.ReversalFieldId == b.ReversalFieldId && a.Negate.Order().SequenceEqual(b.Negate.Order())
