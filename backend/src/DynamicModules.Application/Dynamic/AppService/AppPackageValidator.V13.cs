@@ -136,6 +136,19 @@ public static partial class AppPackageValidator
                 errors.Add($"{cat}.lines.quantity: 數量欄位必須分別是夥伴來源明細與目標明細模組的欄位");
             CheckCopies(lines.Copy, lines.SourceModule, lines.TargetModule, $"{cat}.lines.copy",
                 (name, module) => module == lines.SourceModule ? Of(name, module) : OwnField(name, module!), errors);
+            // 子表（格式 22，fix2 N12）：來源子表是夥伴模組、目標子表是擁有者自己的模組
+            if (lines.SubLines is { SourceModule: { } ssm, TargetModule: { } stm, Copy: { } subCopy } sub)
+            {
+                if (!PartnerModule(ssm) || !modules.ContainsKey(stm))
+                    errors.Add($"{cat}.lines.subLines: 來源子表必須是列在 with 的夥伴模組，目標子表必須是擁有者自己的模組");
+                else
+                {
+                    CheckCopies(subCopy, ssm, stm, $"{cat}.lines.subLines.copy",
+                        (name, module) => module == ssm ? Of(name, module) : OwnField(name, module!), errors);
+                    if (sub.SourceField is { } subTrace && !OwnField(subTrace, stm))
+                        errors.Add($"{cat}.lines.subLines.sourceField: {subTrace} 必須是目標子表模組 {stm} 的欄位");
+                }
+            }
             if (lines.Where is { } where)
             {
                 if (where.Via is not null && !Of(where.Via, lines.SourceModule!))

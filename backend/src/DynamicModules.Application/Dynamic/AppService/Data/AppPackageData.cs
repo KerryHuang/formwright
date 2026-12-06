@@ -202,11 +202,11 @@ public record AppConversionLines(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public AppConversionSubLines? SubLines { get; init; }
 }
 
-/// <summary>SourceModule／TargetModule 是來源與目標明細的子表代號；Copy、SourceField 是限定欄位名。</summary>
-public record AppConversionSubLines(string SourceModule, string TargetModule, List<AppCopy> Copy, string? SourceField = null)
-{
-    public List<AppCopy> Copy { get; init; } = Copy ?? [];
-}
+/// <summary>
+/// SourceModule／TargetModule 是來源與目標明細的子表代號；Copy、SourceField 是限定欄位名。
+/// Copy 是必填鍵，不正規化成空陣列：省略或 null 要留到格式檢查回錯（fix2 N12）。
+/// </summary>
+public record AppConversionSubLines(string SourceModule, string TargetModule, List<AppCopy> Copy, string? SourceField = null);
 
 /// <summary>
 /// 明細條件：Via 是來源明細的參照欄位（限定名，可省略）；Field 是下拉欄位的限定名（省略 Via 時是來源明細的欄位，

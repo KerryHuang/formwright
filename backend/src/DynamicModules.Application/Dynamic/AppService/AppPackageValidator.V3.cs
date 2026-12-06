@@ -119,6 +119,18 @@ public static partial class AppPackageValidator
                     if (lines.Quantity is null || !Field(lines.Quantity.From, lines.SourceModule) || !Field(lines.Quantity.To, lines.TargetModule))
                         errors.Add($"{at}.lines.quantity: 數量欄位必須分別是來源與目標明細模組的欄位");
                     CheckCopies(lines.Copy, lines.SourceModule, lines.TargetModule, $"{at}.lines.copy", Field, errors);
+                    // 子表（格式 22，fix2 N12）：必填鍵缺漏由 V22 回報；這裡驗模組代號與欄位所屬，開啟時才不會解析失敗
+                    if (lines.SubLines is { SourceModule: { } ssm, TargetModule: { } stm, Copy: { } subCopy } sub)
+                    {
+                        if (!modules.ContainsKey(ssm) || !modules.ContainsKey(stm))
+                            errors.Add($"{at}.lines.subLines: 來源或目標子表模組不在積木包內");
+                        else
+                        {
+                            CheckCopies(subCopy, ssm, stm, $"{at}.lines.subLines.copy", Field, errors);
+                            if (sub.SourceField is { } subTrace && !Field(subTrace, stm))
+                                errors.Add($"{at}.lines.subLines.sourceField: {subTrace} 必須是目標子表模組 {stm} 的欄位");
+                        }
+                    }
                 }
             }
         }

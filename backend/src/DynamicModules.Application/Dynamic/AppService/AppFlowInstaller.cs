@@ -440,6 +440,9 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
         }
         names.AddRange((c.Header.Set ?? []).Select(x => x.To));
         names.AddRange(c.Header.Same ?? []);
+        // 子表的模組代號：不存在就當成缺漏回報，不在下面解析時拋例外（fix2 N12）
+        if (c.Lines?.SubLines is { } subModules)
+            gone.AddRange(new[] { subModules.SourceModule, subModules.TargetModule }.Where(m => m is null || !ids.ModuleKeys.ContainsKey(m)).Select(m => m ?? "?"));
         if (Missing([.. names])) return null;
         gone.AddRange(c.SourceStates.Select(s => $"{c.Source}.{s}").Where(s => !ids.OptionIds.ContainsKey(s)));
         if (gone.Count > 0) return null;

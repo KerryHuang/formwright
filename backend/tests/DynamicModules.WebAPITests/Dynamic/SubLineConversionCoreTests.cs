@@ -209,4 +209,35 @@ public sealed class SubLineConversionCoreTests : IDisposable
         imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
         body.Should().Contain("subLines");
     }
+    /// <summary>fix2 N12：subLines 的必填鍵省略或為 null 不能被正規化吞掉；模組代號不存在、欄位不屬於子表時回驗證錯誤，不拋例外。</summary>
+    [Theory]
+    [InlineData("omitCopy")]
+    [InlineData("nullCopy")]
+    [InlineData("unknownSourceModule")]
+    [InlineData("unknownTargetModule")]
+    [InlineData("fieldNotInSubModule")]
+    public async Task N12_SubLines_BadInput_RejectedWithValidationError(string variant)
+    {
+        const string copy = "\"copy\": [ { \"from\": \"sl-alloc.code\", \"to\": \"sl-ret-alloc.code\" }, { \"from\": \"sl-alloc.qty\", \"to\": \"sl-ret-alloc.qty\" } ]";
+        var events = variant switch
+        {
+            "omitCopy" => System.Text.RegularExpressions.Regex.Replace(Conversions, ",\\s*" + System.Text.RegularExpressions.Regex.Escape(copy), ""),
+            "nullCopy" => Conversions.Replace(copy, "\"copy\": null"),
+            "unknownSourceModule" => Conversions.Replace("\"sourceModule\": \"sl-alloc\"", "\"sourceModule\": \"sl-nope\""),
+            "unknownTargetModule" => Conversions.Replace("\"targetModule\": \"sl-ret-alloc\"", "\"targetModule\": \"sl-nope\""),
+            _ => Conversions.Replace("{ \"from\": \"sl-alloc.code\", \"to\": \"sl-ret-alloc.code\" }", "{ \"from\": \"sl-line.name\", \"to\": \"sl-ret-alloc.code\" }"),
+        };
+        events.Should().NotBe(Conversions);
+        var imported = await _admin.PostAsync($"{Apps}/packages/import",
+            new StringContent(SubLineCoreTests.Package(22, extraModules: Modules, events: events), Encoding.UTF8, "application/json"));
+        var body = await Body(imported);
+        if (imported.StatusCode == HttpStatusCode.Created)
+        {
+            var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/test-subline/open", new { groupMap = new Dictionary<string, object>() });
+            body = await Body(opened);
+            opened.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        }
+        else imported.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("subLines");
+    }
 }
