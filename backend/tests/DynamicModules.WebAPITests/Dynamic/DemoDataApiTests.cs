@@ -61,7 +61,7 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         private readonly System.Diagnostics.Stopwatch _watch = new();
 
         /// <summary>
-        /// 關卡二之前是結構建立（約 21 秒的 SQL，閒置的開發機實測），這段 runner 沒有進度回報（done/total 都是 0），無法用「有進度就延長」。
+        /// 關卡二之前是結構建立（約 21 秒的 SQL，閒置的開發機實測）。這裡只看關卡有沒有進入，用固定上限，不看進度（建結構的進度回報是 #256 之後才有）。
         /// 本機 CPU 加壓（核心數 2 倍的 yes）實測 51～54 秒，CI 共用核心更慢，原本的 60 秒餘裕不到 2 倍；
         /// 放寬到 180 秒仍會抓到真卡死（卡死時狀態會變成非 running 而立刻報錯，見 WaitGateAsync）。票 #126。
         /// </summary>

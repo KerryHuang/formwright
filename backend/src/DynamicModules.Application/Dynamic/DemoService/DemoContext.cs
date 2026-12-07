@@ -12,9 +12,6 @@ public sealed class DemoContext(DateOnly today, ISender sender, TemplateIdMap id
     public TemplateIdMap Ids { get; } = ids;
     public IReadOnlyDictionary<string, long> GroupIds { get; } = groupIds;
 
-    /// <summary>這次實際開啟的內建應用程式 id（不含隨之自動開啟的主檔）。</summary>
-    public IReadOnlyCollection<string> OpenApps { get; init; } = [];
-
     /// <summary>每一步開始前呼叫：整個產生過程共用同一個 scope，要把「每個請求一份」的狀態（寫入日誌、事件額度、追蹤中的實體）歸零，讓每一步都像獨立的請求。</summary>
     public Action? BeginStep { get; init; }
 

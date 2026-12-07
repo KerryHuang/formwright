@@ -44,7 +44,13 @@ public sealed class DemoStructure(
         taskReports.Reset();
     }
 
-    public async Task<(DemoContext? Context, ServiceResult? Failed)> BuildAsync(DateOnly today, CancellationToken ct)
+    /// <summary>
+    /// <see cref="BuildAsync"/> 回報幾次：共用主檔往來對象、每個應用程式、權限與整合欄位的調整、每張報表、每張儀表板各一次。
+    /// </summary>
+    public static int StepCount => 1 + DemoCatalog.AppIds.Count + 1 + DemoReports.All.Count + DemoDashboards.All.Count;
+
+    /// <param name="stepDone">每完成一步呼叫一次，成功時共 <see cref="StepCount"/> 次（產生進度用）。</param>
+    public async Task<(DemoContext? Context, ServiceResult? Failed)> BuildAsync(DateOnly today, CancellationToken ct, Action? stepDone = null)
     {
         using var _ = ActingScope.Begin("admin");
         var groupIds = (await permissions.ListGroupsAsync(ct)).ToDictionary(g => g.Key, g => g.Id);
@@ -63,6 +69,7 @@ public sealed class DemoStructure(
         var partner = await appOpener.OpenTextAsync(DemoOldCrm.DerivePartner(catalog.OriginalOf(DemoOldCrm.PartnerId)!),
             new OpenAppBody(null, null, masterMap[DemoOldCrm.PartnerId], null, masterMap), ct, asMaster: true);
         if (!partner.Result.IsSuccess) return (null, Fail($"開啟共用主檔 {DemoOldCrm.PartnerId}", partner.Result));
+        stepDone?.Invoke();
         var opened = new Dictionary<string, TemplateIdMap>();
         foreach (var (appId, map) in new (string, (string Code, string Group)[])[]
         {
@@ -92,6 +99,7 @@ public sealed class DemoStructure(
             };
             if (!app.Result.IsSuccess) return (null, Fail($"開啟積木包 {appId}", app.Result));
             opened[appId] = app.Ids!;
+            stepDone?.Invoke();
         }
         if (await AdjustSalesOrderPermissionsAsync(opened[DemoCatalog.SalesAppId], groupIds, ct) is { } grantFailed)
             return (null, Fail("調整銷售訂單的權限", grantFailed));
@@ -105,20 +113,20 @@ public sealed class DemoStructure(
         opened[DemoCatalog.InventoryAppId] = await WithIntegrationFieldsAsync(DemoCatalog.InventoryAppId, opened[DemoCatalog.InventoryAppId], ct);
         // 銷售訂單的出貨倉（s2g4 預留示範指定台中倉）是銷售對庫存整合的欄位
         opened[DemoCatalog.SalesAppId] = await WithIntegrationFieldsAsync(DemoCatalog.SalesAppId, opened[DemoCatalog.SalesAppId], ct);
+        stepDone?.Invoke();
         var ids = opened[DemoCatalog.ProductionAppId];
-        var (reportIds, reportFailure) = await CreateReportsAsync(opened, groupIds, ct);
+        var (reportIds, reportFailure) = await CreateReportsAsync(opened, groupIds, stepDone, ct);
         if (reportFailure is not null) return (null, reportFailure);
         foreach (var appId in opened.Keys)
             foreach (var report in (await apps.GetByKeyAsync(appId, ct))!.Reports)
                 reportIds[(await reports.GetAsync(report.ReportId, ct))!.NameI18n.Resolve(I18nText.FallbackLocale)] = report.ReportId;
 
-        var failed = await CreateDashboardsAsync(reportIds, groupIds, ct);
+        var failed = await CreateDashboardsAsync(reportIds, groupIds, stepDone, ct);
         if (failed is not null) return (null, failed);
 
         var masters = await MastersAsync(ct);
         return (new DemoContext(today, sender, ids, groupIds)
         {
-            OpenApps = [.. opened.Keys],
             BeginStep = () =>
             {
                 ResetPerRequestState(journal, budget, approvalContext, approvalLock, uploadTracker, taskVisibility, taskReports);
@@ -279,7 +287,7 @@ public sealed class DemoStructure(
 
     /// <summary>建示範報表並分享給各情境的主管群組（擁有者是 admin）。回報表名稱對應的 id，儀表板卡片用。</summary>
     private async Task<(Dictionary<string, long> Ids, ServiceResult? Failed)> CreateReportsAsync(
-        IReadOnlyDictionary<string, TemplateIdMap> opened, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+        IReadOnlyDictionary<string, TemplateIdMap> opened, IReadOnlyDictionary<string, long> groupIds, Action? stepDone, CancellationToken ct)
     {
         var reportIds = new Dictionary<string, long>();
         foreach (var spec in DemoReports.All)
@@ -292,13 +300,14 @@ public sealed class DemoStructure(
             var shared = await sender.Send(new SetReportSharesRequest(id, [.. spec.GroupKeys.Select(k => groupIds[k])]), ct);
             if (!shared.IsSuccess) return (reportIds, Fail(step, shared));
             reportIds[name] = id;
+            stepDone?.Invoke();
         }
         return (reportIds, null);
     }
 
     /// <summary>建預設的指派版儀表板並指派給群組（依 <see cref="DemoDashboards.All"/> 的順序）。</summary>
     private async Task<ServiceResult?> CreateDashboardsAsync(
-        IReadOnlyDictionary<string, long> reportIds, IReadOnlyDictionary<string, long> groupIds, CancellationToken ct)
+        IReadOnlyDictionary<string, long> reportIds, IReadOnlyDictionary<string, long> groupIds, Action? stepDone, CancellationToken ct)
     {
         var builtIns = (await reports.ListBuiltInAsync(ct)).ToDictionary(r => r.BuiltInCode!, r => r.Id);
         foreach (var spec in DemoDashboards.All)
@@ -314,6 +323,7 @@ public sealed class DemoStructure(
             var assigned = await sender.Send(
                 new AdminSetDashboardAssignmentsRequest(((AdminDashboardDetail)created.Data!).Id, [.. spec.GroupKeys.Select(k => groupIds[k])]), ct);
             if (!assigned.IsSuccess) return Fail(step, assigned);
+            stepDone?.Invoke();
         }
         return null;
     }

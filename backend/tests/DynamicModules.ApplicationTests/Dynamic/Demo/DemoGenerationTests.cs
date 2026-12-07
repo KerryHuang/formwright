@@ -128,6 +128,45 @@ public class DemoGenerationStepScopeTests
     }
 }
 
+/// <summary>建結構階段就回報進度（#256）：看到示範儀表板建齊就中斷（劇本一步都還沒跑），不跑完整產生。</summary>
+public class DemoGenerationSetupProgressTests
+{
+    private sealed class StopAfterStructure : Exception;
+
+    /// <summary>每次回報當下看一眼資料庫；示範儀表板建齊後丟例外中斷，整批回滾。</summary>
+    private sealed class Observer(DynamicDbContext db) : IProgress<(int Done, int Total)>
+    {
+        public List<(int Done, int Total, int Apps)> Seen { get; } = [];
+
+        public void Report((int Done, int Total) value)
+        {
+            var ids = DemoCatalog.AppIds.ToList();
+            Seen.Add((value.Done, value.Total, db.Set<App>().AsNoTracking().Count(a => ids.Contains(a.Key))));
+            if (db.Set<Dashboard>().AsNoTracking().Count(d => d.OwnerUserId == null) >= DemoDashboards.All.Count)
+                throw new StopAfterStructure();
+        }
+    }
+
+    [Fact]
+    public async Task Generate_ReportsEachInstalledApp_BeforeTimelineStarts()
+    {
+        await using var host = await DemoTestHost.CreateAsync();
+        var observer = new Observer(host.Db.Context);
+        var timeline = DemoTimeline.Plan(DemoTestHost.Today, DemoCatalog.ScenariosFor(DemoCatalog.AppIds)).Count;
+
+        var run = () => host.Send(new GenerateDemoDataRequest(DemoTestHost.Today, observer));
+
+        await run.Should().ThrowAsync<StopAfterStructure>();
+        var seen = observer.Seen;
+        (seen[0].Done, seen[0].Apps).Should().Be((1, 0), "示範人員建完、第一個應用程式還沒裝就有第一次回報");
+        seen.Select(s => s.Apps).Distinct().Should().Equal(Enumerable.Range(0, DemoCatalog.AppIds.Count + 1), "每裝完一個應用程式至少回報一次");
+        seen.Select(s => s.Done).Should().Equal(Enumerable.Range(1, seen.Count));
+        // 中斷點是最後一張儀表板那次回報：示範人員 1 次＋建結構，之後才輪到劇本第一步
+        seen.Should().HaveCount(1 + DemoStructure.StepCount);
+        seen.Select(s => s.Total).Distinct().Should().Equal([seen.Count + timeline + 2], "總數一開始就含建結構、劇本與劇本之後的兩步");
+    }
+}
+
 /// <summary>跨年那天產生：分布仍成立（自己一個類別，才不和同類別的其他產生串行）。</summary>
 public class DemoGenerationNewYearsTests
 {
@@ -208,6 +247,18 @@ public class DemoGenerationSharedTests(DemoGeneratedFixture fx)
         fx.Progress.Should().HaveCount(steps);
         fx.Progress[^1].Should().Be((steps, steps));
         fx.Progress.Should().OnlyContain(p => p.Total == steps);
+    }
+
+    [Fact]
+    public void Generate_ProgressCountsSetupAndTimeline_UpByOne()
+    {
+        fx.Generated();
+        var timeline = DemoTimeline.Plan(DemoTestHost.Today, DemoCatalog.ScenariosFor(DemoCatalog.AppIds)).Count;
+        var total = fx.Progress[0].Total;
+
+        total.Should().BeGreaterThan(timeline, "建結構也算步數");
+        fx.Progress.Select(p => p.Done).Should().Equal(Enumerable.Range(1, total));
+        fx.Progress.Should().OnlyContain(p => p.Total == total);
     }
 }
 
