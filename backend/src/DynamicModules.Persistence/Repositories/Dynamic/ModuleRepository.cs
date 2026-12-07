@@ -9,19 +9,65 @@ namespace DynamicModules.Persistence.Repositories.Dynamic;
 
 public class ModuleRepository(DynamicDbContext db) : IModuleRepository
 {
+    // 定義快取（#264）：只活在這個 repository（DI scope）與目前這一個交易裡。交易中的讀取本來就一致（見 WithChildren 的說明），
+    // 交易外一律不快取；換交易、或定義版次前進（任何定義寫入、savepoint 回滾）就整個丟掉。
+    private (Guid Transaction, long Stamp) _cachedAt;
+    // 追蹤中的完整模組。ChangeTracker.Clear() 之後實體脫離追蹤，一律重查，不把脫離追蹤的實體交給呼叫端。
+    private readonly Dictionary<long, Module> _full = [];
+    // 全部模組含區塊與欄位（AsNoTracking），給下面幾個唯讀查詢共用：呼叫端拿到的實體是共用的，不可修改。
+    private List<Module>? _all;
+
+    private bool Cacheable()
+    {
+        if (db.Database.CurrentTransaction is not { } tx)
+        {
+            Forget();
+            return false;
+        }
+        var now = (tx.TransactionId, db.DefinitionStamp);
+        if (now != _cachedAt)
+        {
+            Forget();
+            _cachedAt = now;
+        }
+        return true;
+    }
+
+    private void Forget()
+    {
+        _full.Clear();
+        _all = null;
+        _cachedAt = default;
+    }
+
+    private async Task<Module?> FullAsync(Func<Module, bool> match, Func<IQueryable<Module>, Task<Module?>> query)
+    {
+        var cacheable = Cacheable();
+        if (cacheable && _full.Values.FirstOrDefault(match) is { } hit && db.Entry(hit).State != EntityState.Detached) return hit;
+        var module = await query(WithChildren());
+        if (cacheable && module is not null) _full[module.Id] = module;
+        return module;
+    }
+
+    private async Task<List<Module>> AllAsync(CancellationToken ct)
+    {
+        var cacheable = Cacheable();
+        if (cacheable && _all is not null) return _all;
+        var modules = await db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields)
+            .OrderBy(m => m.Id).ToListAsync(ct);
+        if (cacheable) _all = modules;
+        return modules;
+    }
+
     public void RemoveWorkflow(Workflow w) => db.Set<Workflow>().Remove(w);
 
-    public Task<Module?> GetByKeyAsync(string key, bool includeChildren, CancellationToken ct)
-    {
-        var query = includeChildren ? WithChildren() : db.Set<Module>();
-        return query.FirstOrDefaultAsync(m => m.Key == key, ct);
-    }
+    public Task<Module?> GetByKeyAsync(string key, bool includeChildren, CancellationToken ct) => includeChildren
+        ? FullAsync(m => m.Key == key, q => q.FirstOrDefaultAsync(m => m.Key == key, ct))
+        : db.Set<Module>().FirstOrDefaultAsync(m => m.Key == key, ct);
 
-    public Task<Module?> GetByIdAsync(long id, bool includeChildren, CancellationToken ct)
-    {
-        var query = includeChildren ? WithChildren() : db.Set<Module>();
-        return query.FirstOrDefaultAsync(m => m.Id == id, ct);
-    }
+    public Task<Module?> GetByIdAsync(long id, bool includeChildren, CancellationToken ct) => includeChildren
+        ? FullAsync(m => m.Id == id, q => q.FirstOrDefaultAsync(m => m.Id == id, ct))
+        : db.Set<Module>().FirstOrDefaultAsync(m => m.Id == id, ct);
 
     // 區塊→欄位→選項與規則是兩條平行的集合，單條 JOIN 會得到「選項列數 × 規則數」的笛卡兒積，模組變大時急遽放大，所以能拆就拆成多條查詢。
     // 但拆開後幾條 SQL 之間不是同一個快照：只在「目前 DbContext 已在交易中」才拆，其餘維持單條查詢（#254 審查必修）。
@@ -57,8 +103,7 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
 
     public async Task<IReadOnlyList<(Module Source, Field Field)>> ListIncomingReferenceFieldsAsync(string targetModuleKey, CancellationToken ct)
     {
-        var modules = await db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields)
-            .OrderBy(m => m.Id).ToListAsync(ct);
+        var modules = await AllAsync(ct);
         return modules
             .SelectMany(m => m.Blocks.SelectMany(b => b.Fields).Select(f => (Source: m, Field: f)))
             .Where(x => x.Field is { Type: FieldType.Reference, Status: FieldStatus.Active }
@@ -79,7 +124,7 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
 
     public async Task<IReadOnlyDictionary<string, string>> ListDetailParentKeysAsync(CancellationToken ct)
     {
-        var modules = await db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields).ToListAsync(ct);
+        var modules = await AllAsync(ct);
         return modules.Select(m => (m.Key, Parent: ModuleRelations.ParentKeyOf(m)))
             .Where(x => x.Parent is not null).ToDictionary(x => x.Key, x => x.Parent!);
     }
@@ -87,8 +132,7 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
     public async Task<IReadOnlyList<(Module Parent, Field Rollup, Field Source)>> ListRollupsBySourceModuleAsync(
         long sourceModuleId, CancellationToken ct)
     {
-        var modules = await db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields)
-            .OrderBy(m => m.Id).ToListAsync(ct);
+        var modules = await AllAsync(ct);
         var sourceFields = modules.Where(m => m.Id == sourceModuleId)
             .SelectMany(m => m.Blocks.SelectMany(b => b.Fields)).ToDictionary(f => f.Id);
         return modules
@@ -110,6 +154,6 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
         db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields)
             .Where(m => m.Status == ModuleStatus.Active || m.Status == ModuleStatus.Closed).OrderBy(m => m.Id).ToListAsync(ct);
 
-    public Task<List<Module>> ListWithFieldsAsync(CancellationToken ct) =>
-        db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields).OrderBy(m => m.Id).ToListAsync(ct);
+    // 回傳清單的複本：呼叫端增刪清單不影響快取
+    public async Task<List<Module>> ListWithFieldsAsync(CancellationToken ct) => [.. await AllAsync(ct)];
 }

@@ -163,6 +163,7 @@ public class AuthorizationWriteInventoryTests
     /// <summary>清單測試 6：用原生 SQL（EF 的 ExecuteSql／FromSql／SqlQuery、Dapper、CreateCommand…）的檔案；逐檔確認不寫守衛表。</summary>
     private static readonly HashSet<string> RawSqlFiles =
     [
+        "DynamicModules.Domain/Data/DefinitionWriteInterceptor.cs",         // 只讀命令文字判斷有沒有寫到模組定義表（#264 快取失效），不執行也不改寫 SQL
         "DynamicModules.Persistence/Dynamic/Query/DynamicQueryBuilder.cs",  // 記錄清單查詢（Record、RecordIndex、FieldOption、簽核狀態），只讀
         "DynamicModules.Persistence/Dynamic/Query/ReportQueryBuilder.cs",   // 報表聚合查詢（Record、RecordIndex），只讀
         "DynamicModules.Persistence/Dynamic/Query/ReportSqlSnapshot.cs",    // 報表讀取快照的探測查詢（SQLite），只讀

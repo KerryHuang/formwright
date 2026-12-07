@@ -7,9 +7,14 @@ public class DynamicDbContext(DbContextOptions<DynamicDbContext> options) : DbCo
 {
     private IDisposable? _heldUntilSaveEnds;
 
-    /// <summary>授權寫入邊界（權限軸設計 §7.4）掛在每一個 context 上，不靠各 provider 或測試記得註冊。</summary>
+    /// <summary>授權寫入邊界（權限軸設計 §7.4）與定義快取失效（#264）掛在每一個 context 上，不靠各 provider 或測試記得註冊。</summary>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        optionsBuilder.AddInterceptors(AuthorizationSaveChangesInterceptor.Instance);
+        optionsBuilder.AddInterceptors(AuthorizationSaveChangesInterceptor.Instance, DefinitionWriteInterceptor.Instance);
+
+    /// <summary>模組定義的版次：每次可能改到定義表就加一（見 <see cref="DefinitionWriteInterceptor"/>），快取比對它決定要不要重讀。</summary>
+    public long DefinitionStamp { get; private set; }
+
+    public void InvalidateDefinitions() => DefinitionStamp++;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DynamicDbContext).Assembly);

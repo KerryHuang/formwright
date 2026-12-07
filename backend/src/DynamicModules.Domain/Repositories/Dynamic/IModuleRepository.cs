@@ -4,6 +4,10 @@ namespace DynamicModules.Domain.Repositories.Dynamic;
 
 public interface IModuleRepository
 {
+    // 交易中的快取（#264）：同一個 scope、同一個交易、定義沒有寫入時，含子表的 GetById／GetByKey 回同一個追蹤實體不重查；
+    // ListWithFields、ListIncomingReferenceFields、ListDetailModules、ListDetailParentKeys、ListRollupsBySourceModule
+    // 回的實體是共用的唯讀快照（不追蹤），呼叫端不可修改。交易外每次都查資料庫。
+
     Task<Module?> GetByKeyAsync(string key, bool includeChildren, CancellationToken ct);
     Task<Module?> GetByIdAsync(long id, bool includeChildren, CancellationToken ct);
     Task<bool> KeyExistsAsync(string key, CancellationToken ct);
