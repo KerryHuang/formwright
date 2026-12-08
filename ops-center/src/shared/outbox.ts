@@ -107,17 +107,20 @@ export async function processOutbox(c: OutboxContext): Promise<void> {
 
     // 登入安全通知與摘要本身不受上限（§13.2.8 不能關；摘要就是上限的出口），送出後才計數
     const exempt = row.kind === "login" || row.kind === "digest";
+    let countedHour = hour; // 預留實際記在哪一個小時（資料庫較新時是資料庫的小時）
     if (!exempt) {
       const limit = c.settings.int(row.channel === "telegram" ? "notify.telegramMaxPerHour" : "notify.emailMaxPerHour");
-      // 原子預留額度：在 D1 以條件更新把這一小時的計數 +1，影響 1 列才送；並行的另一路看得到這次預留
-      const reserved = await c.db.run(reserveSql, row.channel, hour, limit);
-      if (reserved !== 1) {
+      // 原子預留額度：在 D1 以條件更新把計數 +1，回傳列才送；並行的另一路看得到這次預留。
+      // 資料庫的小時比這次呼叫新（呼叫跨過整點）時，以資料庫的小時重新判定，不當成額度用盡。
+      const reserved = await c.db.all<{ hour_start_utc: string }>(reserveSql, row.channel, hour, limit);
+      if (reserved.length !== 1) {
         await c.db.batch([
           c.db.stmt(`UPDATE notify_outbox SET state = 'suppressed' WHERE id = ?`, row.id),
           channelStmt(c.db, row.channel, hour, { suppressed: true }),
         ]);
         continue;
       }
+      countedHour = reserved[0]!.hour_start_utc;
     }
 
     const result = await send(c, row);
@@ -137,7 +140,7 @@ export async function processOutbox(c: OutboxContext): Promise<void> {
     // 沒送出去：退回預留的額度（只退同一小時的）
     if (!exempt) {
       stmts.push(c.db.stmt(
-        `UPDATE channel_state SET hour_sent = hour_sent - 1 WHERE channel = ? AND hour_start_utc = ? AND hour_sent > 0`, row.channel, hour,
+        `UPDATE channel_state SET hour_sent = hour_sent - 1 WHERE channel = ? AND hour_start_utc = ? AND hour_sent > 0`, row.channel, countedHour,
       ));
     }
     if (attempts >= MAX_ATTEMPTS) {
@@ -158,16 +161,25 @@ export async function processOutbox(c: OutboxContext): Promise<void> {
 }
 
 /**
- * 預留一則額度（?1 通道、?2 這個整點、?3 上限）：同一小時且未達上限才 +1；
- * 計數還停在更早的小時（閒置時 rollHour 不寫）就從 1 開始，沒有列就新增。
+ * 小時計數只能往前換（所有寫 hour_start_utc／hour_sent／hour_suppressed 的路徑共用）：
+ * 資料庫的小時比參數新或相同 → 計在資料庫的小時；比參數舊或沒有 → 換成參數的小時、計數從頭算。
+ * 跨過整點的舊呼叫因此不會把新小時的計數清掉或倒退回舊小時（審查 M5）。
+ */
+const SAME_OR_NEWER = (p: string) => `hour_start_utc >= ${p}`;
+const ADVANCE_HOUR = (p: string) => `hour_start_utc = CASE WHEN ${SAME_OR_NEWER(p)} THEN hour_start_utc ELSE ${p} END`;
+
+/**
+ * 預留一則額度（?1 通道、?2 這次呼叫的整點、?3 上限）：計在「資料庫的小時與 ?2 較新的那個」，
+ * 該小時未達上限才 +1，回傳實際計數的小時；達上限時不回傳列。沒有列就新增。
  */
 const reserveSql = `INSERT INTO channel_state (channel, consecutive_failures, hour_start_utc, hour_sent, hour_suppressed)
   VALUES (?1, 0, ?2, 1, 0)
   ON CONFLICT(channel) DO UPDATE SET
-    hour_sent = CASE WHEN hour_start_utc = ?2 THEN hour_sent + 1 ELSE 1 END,
-    hour_suppressed = CASE WHEN hour_start_utc = ?2 THEN hour_suppressed ELSE 0 END,
-    hour_start_utc = ?2
-  WHERE hour_start_utc IS NULL OR hour_start_utc < ?2 OR (hour_start_utc = ?2 AND hour_sent < ?3)`;
+    hour_sent = CASE WHEN ${SAME_OR_NEWER("?2")} THEN hour_sent + 1 ELSE 1 END,
+    hour_suppressed = CASE WHEN ${SAME_OR_NEWER("?2")} THEN hour_suppressed ELSE 0 END,
+    ${ADVANCE_HOUR("?2")}
+  WHERE hour_start_utc IS NULL OR hour_start_utc < ?2 OR hour_sent < ?3
+  RETURNING hour_start_utc`;
 
 function other(ch: Channel): Channel {
   return ch === "telegram" ? "email" : "telegram";
@@ -207,7 +219,8 @@ async function rollHour(c: OutboxContext, now: number): Promise<void> {
   );
   const stmts: Stmt[] = [];
   for (const r of rows) {
-    if (r.hour_start_utc === hour) continue;
+    // 只往前換：資料庫已是這個小時或更新（另一路的時鐘較新）就不動
+    if (r.hour_start_utc !== null && r.hour_start_utc >= hour) continue;
     if (r.hour_sent === 0 && r.hour_suppressed === 0) continue;
     const stillOld: Guard = {
       sql: `EXISTS (SELECT 1 FROM channel_state WHERE channel = ? AND hour_start_utc IS ?)`,
@@ -223,7 +236,8 @@ async function rollHour(c: OutboxContext, now: number): Promise<void> {
       }, [r.channel], now, stillOld));
     }
     stmts.push(c.db.stmt(
-      `UPDATE channel_state SET hour_start_utc = ?, hour_sent = 0, hour_suppressed = 0 WHERE channel = ? AND hour_start_utc IS ?`,
+      `UPDATE channel_state SET hour_start_utc = ?1, hour_sent = 0, hour_suppressed = 0
+        WHERE channel = ?2 AND hour_start_utc IS ?3 AND (hour_start_utc IS NULL OR hour_start_utc < ?1)`,
       hour, r.channel, r.hour_start_utc,
     ));
   }
@@ -251,9 +265,9 @@ function channelStmt(
        ON CONFLICT(channel) DO UPDATE SET
          consecutive_failures = 0,
          last_success_utc = ?2,
-         hour_sent = CASE WHEN hour_start_utc = ?3 THEN hour_sent + 1 ELSE 1 END,
-         hour_suppressed = CASE WHEN hour_start_utc = ?3 THEN hour_suppressed ELSE 0 END,
-         hour_start_utc = ?3`,
+         hour_sent = CASE WHEN ${SAME_OR_NEWER("?3")} THEN hour_sent + 1 ELSE 1 END,
+         hour_suppressed = CASE WHEN ${SAME_OR_NEWER("?3")} THEN hour_suppressed ELSE 0 END,
+         ${ADVANCE_HOUR("?3")}`,
       ch, iso(e.success), hour,
     );
   }
@@ -267,9 +281,9 @@ function channelStmt(
   return db.stmt(
     `INSERT INTO channel_state (channel, hour_start_utc, hour_sent, hour_suppressed) VALUES (?1, ?2, 0, 1)
      ON CONFLICT(channel) DO UPDATE SET
-       hour_suppressed = CASE WHEN hour_start_utc = ?2 THEN hour_suppressed + 1 ELSE 1 END,
-       hour_sent = CASE WHEN hour_start_utc = ?2 THEN hour_sent ELSE 0 END,
-       hour_start_utc = ?2`,
+       hour_suppressed = CASE WHEN ${SAME_OR_NEWER("?2")} THEN hour_suppressed + 1 ELSE 1 END,
+       hour_sent = CASE WHEN ${SAME_OR_NEWER("?2")} THEN hour_sent ELSE 0 END,
+       ${ADVANCE_HOUR("?2")}`,
     ch, hour,
   );
 }

@@ -171,6 +171,63 @@ describe("推播佇列（§6.5）", () => {
     expect(st).toEqual({ hour_start_utc: newHour, hour_sent: 5 });
   });
 
+  it("M5 跨整點交錯：A 在 06:59:59 認領後暫停、B 在 07:00 換小時並送出 1 則，A 恢復後不誤抑制、不把 07:00 的計數清掉", async () => {
+    const net = telegramOk(new FakeNet());
+    const settings = new Settings(new Map());
+    const hour6 = new Date(Date.UTC(2026, 11, 8, 6, 0, 0)).toISOString();
+    const hour7 = new Date(Date.UTC(2026, 11, 8, 7, 0, 0)).toISOString();
+    const clockA = new Clock(Date.UTC(2026, 11, 8, 6, 59, 59));
+    const clockB = new Clock(Date.UTC(2026, 11, 8, 7, 0, 0));
+    const dbB = new Db(env.DB);
+    const b = { db: dbB, rt: runtime(clockB, net), env: CHANNEL_ENV, settings };
+    let paused = false;
+    // A 認領第一則之後暫停，讓 B 整輪跑完
+    class PausingDb extends Db {
+      override async run(sql: string, ...params: (string | number | null)[]): Promise<number> {
+        const n = await super.run(sql, ...params);
+        if (!paused && n === 1 && /SET state = 'sending'/.test(sql)) {
+          paused = true;
+          await processOutbox(b);
+        }
+        return n;
+      }
+    }
+    const a = { db: new PausingDb(env.DB), rt: runtime(clockA, net), env: CHANNEL_ENV, settings };
+    await dbB.run(`INSERT INTO channel_state (channel, consecutive_failures, hour_start_utc, hour_sent, hour_suppressed) VALUES ('telegram', 0, ?, 10, 0)`, hour6);
+    for (const k of ["m1", "m2"]) {
+      await dbB.batch(enqueueStmts(dbB, { dedupeKey: k, kind: "probe", subject: k, body: k }, ["telegram"], clockA.t));
+    }
+    await processOutbox(a);
+    expect(paused).toBe(true);
+    const states = await rows<{ dedupe_key: string; state: string }>(`SELECT dedupe_key, state FROM notify_outbox ORDER BY id`);
+    expect(states.find((x) => x.dedupe_key === "m1")!.state).not.toBe("suppressed");
+    expect(await rows(`SELECT * FROM notify_outbox WHERE state = 'suppressed'`)).toHaveLength(0);
+    const [st] = await rows<{ hour_start_utc: string; hour_sent: number }>(`SELECT hour_start_utc, hour_sent FROM channel_state WHERE channel = 'telegram'`);
+    expect(st!.hour_start_utc).toBe(hour7); // 不倒退回 06:00
+    expect(st!.hour_sent).toBe(net.telegram().length); // 07:00 的計數等於實際送出數，沒被清零
+  });
+
+  it("M5 過期小時的呼叫以資料庫目前的小時重新判定：07:00 已送 29／上限 30，06:59:59 的呼叫與 07:00 的呼叫合計只送 1 則", async () => {
+    const net = telegramOk(new FakeNet());
+    const settings = new Settings(new Map());
+    const hour7 = new Date(Date.UTC(2026, 11, 8, 7, 0, 0)).toISOString();
+    const db = new Db(env.DB);
+    await db.run(`INSERT INTO channel_state (channel, consecutive_failures, hour_start_utc, hour_sent, hour_suppressed) VALUES ('telegram', 0, ?, 29, 0)`, hour7);
+    const late = new Clock(Date.UTC(2026, 11, 8, 6, 59, 59));
+    await db.batch(enqueueStmts(db, { dedupeKey: "m1", kind: "probe", subject: "m1", body: "m1" }, ["telegram"], late.t));
+    await processOutbox({ db, rt: runtime(late, net), env: CHANNEL_ENV, settings });
+    const now = new Clock(Date.UTC(2026, 11, 8, 7, 0, 30));
+    for (const k of ["m2", "m3"]) {
+      await db.batch(enqueueStmts(db, { dedupeKey: k, kind: "probe", subject: k, body: k }, ["telegram"], now.t));
+    }
+    await processOutbox({ db, rt: runtime(now, net), env: CHANNEL_ENV, settings });
+    expect(net.telegram()).toHaveLength(1);
+    const [st] = await rows<{ hour_start_utc: string; hour_sent: number; hour_suppressed: number }>(
+      `SELECT hour_start_utc, hour_sent, hour_suppressed FROM channel_state WHERE channel = 'telegram'`,
+    );
+    expect(st).toEqual({ hour_start_utc: hour7, hour_sent: 30, hour_suppressed: 2 });
+  });
+
   it("沒有待送的列時不寫 D1（閒置的每分鐘 cron 不吃寫入額度）", async () => {
     const clock = new Clock(T0);
     const net = telegramOk(new FakeNet());
