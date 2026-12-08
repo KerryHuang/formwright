@@ -100,7 +100,8 @@ public sealed class McpDesignScopeApiTests : IDisposable
         await ShouldBeScopeError(await Create(Designer, McpScopes.DesignRead), "請至少選一個可用的權杖範圍");
     }
 
-    /// <summary>AC-02：政策開啟；沒有設計器權限的人不含 design.*、送了回 400；有設計器讀取的人只有 design.read（design.write 還沒有工具）。</summary>
+    /// <summary>AC-02：政策開啟；沒有設計器權限的人不含 design.*、送了回 400；只有設計器讀取的人只有 design.read；
+    /// 有設計器新增或修改權的人多 design.write（mcp3b），只勾它不勾 design.read 回 400 <c>TokenScopeMissingRequired</c>。</summary>
     [Fact]
     public async Task PolicyOn_OnlyDesignersGetDesignRead()
     {
@@ -111,17 +112,21 @@ public sealed class McpDesignScopeApiTests : IDisposable
         Tokens(UserId).Should().Be(0);
 
         (await Scopes(Reader)).Should().Equal(McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead);
-        (await Scopes(Designer)).Should().Equal(McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead);
-        (await Scopes("admin")).Should().Equal(McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead);
+        (await Scopes(Designer)).Should().Equal(McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead, McpScopes.DesignWrite);
+        (await Scopes("admin")).Should().Equal(McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead, McpScopes.DesignWrite);
 
         var created = await Create(Reader, McpScopes.DesignRead);
         created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         (await JsonOf(created)).GetProperty("item").GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal(McpScopes.DesignRead);
 
-        // 修改模組設計（design.write）屬 mcp3b，還不能建；只勾它不勾讀取一樣回 400
-        await ShouldBeScopeError(await Create(Designer, McpScopes.DesignWrite), "請至少選一個可用的權杖範圍");
-        await ShouldBeScopeError(await Create(Designer, McpScopes.DesignRead, McpScopes.DesignWrite), "請至少選一個可用的權杖範圍");
+        // 只有讀取權的人送 design.write 回範圍不可用；設計者只勾修改不勾讀取回「也要勾讀取」
+        await ShouldBeScopeError(await Create(Reader, McpScopes.DesignRead, McpScopes.DesignWrite), "請至少選一個可用的權杖範圍");
+        await ShouldBeScopeError(await Create(Designer, McpScopes.DesignWrite), "勾選寫入範圍時，也要勾選同一類的讀取範圍");
         Tokens(Designer).Should().Be(0);
+        var write = await Create(Designer, McpScopes.DesignRead, McpScopes.DesignWrite);
+        write.StatusCode.Should().Be(HttpStatusCode.Created, await write.Content.ReadAsStringAsync());
+        (await JsonOf(write)).GetProperty("item").GetProperty("scopes").EnumerateArray().Select(s => s.GetString())
+            .Should().Equal(McpScopes.DesignRead, McpScopes.DesignWrite);
     }
 
     /// <summary>設計器授權拿掉之後不再列 design.read（既有權杖不撤銷，呼叫由 behavior 擋）。</summary>
@@ -133,6 +138,14 @@ public sealed class McpDesignScopeApiTests : IDisposable
         Permits(db => db.Set<UserProgramPrivilege>().RemoveRange(db.Set<UserProgramPrivilege>().Where(p => p.UserId == Reader)));
         (await Scopes(Reader)).Should().NotContain(McpScopes.DesignRead);
         await ShouldBeScopeError(await Create(Reader, McpScopes.DesignRead), "請至少選一個可用的權杖範圍");
+    }
+
+    /// <summary>政策關閉時設計者也不列 design.write、送了回 400（AC-01 延伸到修改範圍）。</summary>
+    [Fact]
+    public async Task PolicyOff_NoDesignWrite()
+    {
+        (await Scopes(Designer)).Should().NotContain(McpScopes.DesignWrite);
+        await ShouldBeScopeError(await Create(Designer, McpScopes.DesignRead, McpScopes.DesignWrite), "請至少選一個可用的權杖範圍");
     }
 
     /// <summary>英文介面的範圍錯誤訊息照語系（訊息沿用 McpTokenScopeInvalid）。</summary>
