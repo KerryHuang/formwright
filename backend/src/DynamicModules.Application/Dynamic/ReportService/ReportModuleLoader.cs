@@ -29,13 +29,14 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
             return (new ReportModuleSet(new ReportSide(await taskReports.CatalogAsync(d.Dataset!, ct), TaskReportSource.Permissions), null,
                 new Dictionary<string, ReportSide>()), null);
         var withReferenceTargets = lenient || action == PermissionAction.PrintExport;
+        var rollupSources = new Dictionary<long, Module?>();
         var main = await ActiveAsync(d.MainModuleKey, ct);
         ReportSide? mainSide = null;
         if (main is not null)
         {
             var access = await guard.AuthorizeAsync(main, action, ct);
             if (access.Permissions is null && !lenient) return (null, access.Denied);
-            if (access.Permissions is not null) mainSide = new ReportSide(main, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, main, ct));
+            if (access.Permissions is not null) mainSide = new ReportSide(main, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, main, rollupSources, ct));
         }
 
         Module? child = d.Child is null ? null : await ActiveAsync(d.Child.ModuleKey, ct);
@@ -51,7 +52,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
                     ? await guard.AuthorizeAsync(child, action, ct)
                     : await guard.AuthorizeDetailAsync(parent, child, action, ct);
                 if (access.Permissions is null && !lenient) return (null, access.Denied);
-                if (access.Permissions is not null) childSide = new ReportSide(child, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, child, ct));
+                if (access.Permissions is not null) childSide = new ReportSide(child, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct));
             }
         }
 
@@ -60,7 +61,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
         {
             if (targets.ContainsKey(key) || await ActiveAsync(key, ct) is not { } module) return null;
             var access = await guard.AuthorizeAsync(module, action, ct);
-            if (access.Permissions is not null) targets[key] = new ReportSide(module, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, module, ct));
+            if (access.Permissions is not null) targets[key] = new ReportSide(module, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct));
             return access.Permissions is null && !lenient ? access.Denied : null;
         }
 

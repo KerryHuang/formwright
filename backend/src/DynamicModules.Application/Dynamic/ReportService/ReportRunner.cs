@@ -162,17 +162,18 @@ public partial class ReportRunner(
         }
         var mainPerms = await ReadableAsync(main);
         if (mainPerms is null) return Fail(Restricted, T(ReportText.NoModuleRead));
-        var mainSide = new Side(main, mainPerms, await ReportRollups.DetailRollupsAsync(modules, main, ct));
+        var rollupSources = new Dictionary<long, Module?>();
+        var mainSide = new Side(main, mainPerms, await ReportRollups.DetailRollupsAsync(modules, main, rollupSources, ct));
         Side? childSide = null;
         if (child is not null)
         {
             var childPerms = await ReadableAsync(child, childParent);
             if (childPerms is null) return Fail(Restricted, T(ReportText.NoChildRead));
-            childSide = new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, ct));
+            childSide = new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct));
         }
         var targetSides = new Dictionary<string, Side>();
         foreach (var (key, module) in targets)
-            targetSides[key] = new Side(module, await ReadableAsync(module), await ReportRollups.DetailRollupsAsync(modules, module, ct));
+            targetSides[key] = new Side(module, await ReadableAsync(module), await ReportRollups.DetailRollupsAsync(modules, module, rollupSources, ct));
 
         // 3. 欄位存在且啟用
         var link = d.Child is null ? null : childSide!.Active(d.Child.LinkFieldId);

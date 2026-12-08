@@ -47,13 +47,14 @@ public class GetReportCatalogHandler(
 
         var lc = requestLocale.For(request.Locale);
         var targets = new Dictionary<string, Side?>();
+        var rollupSources = new Dictionary<long, Module?>();
         async Task<Side?> TargetAsync(string key)
         {
             if (targets.TryGetValue(key, out var cached)) return cached;
             Side? side = null;
             if (await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } m && m.IsReadable()
                 && (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions is { } p)
-                side = new Side(m, p, await ReportRollups.DetailRollupsAsync(modules, m, ct));
+                side = new Side(m, p, await ReportRollups.DetailRollupsAsync(modules, m, rollupSources, ct));
             return targets[key] = side;
         }
 
@@ -83,7 +84,7 @@ public class GetReportCatalogHandler(
             return (fields, via);
         }
 
-        var (mainFields, mainVia) = await ListAsync(new Side(main, perms, await ReportRollups.DetailRollupsAsync(modules, main, ct)));
+        var (mainFields, mainVia) = await ListAsync(new Side(main, perms, await ReportRollups.DetailRollupsAsync(modules, main, rollupSources, ct)));
 
         var detailKeys = (await modules.ListDetailModulesAsync(main.Key, ct)).Select(x => x.Child.Key).ToHashSet();
         var children = new List<CatalogChild>();
@@ -99,7 +100,7 @@ public class GetReportCatalogHandler(
                 ? await guard.AuthorizeDetailAsync(main, child, PermissionAction.Read, ct)
                 : await guard.AuthorizeAsync(child, PermissionAction.Read, ct);
             if (childAccess.Permissions is not { } childPerms || !childPerms.CanSee(link)) continue;
-            var (fields, via) = await ListAsync(new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, ct)));
+            var (fields, via) = await ListAsync(new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, rollupSources, ct)));
             children.Add(new CatalogChild(child.Key, child.NameI18n.Resolve(lc), link.Id, link.LabelI18n.Resolve(lc), isDetail, fields, via));
         }
         return ServiceResult.Success(new ModuleCatalog(mainFields, mainVia, children));
