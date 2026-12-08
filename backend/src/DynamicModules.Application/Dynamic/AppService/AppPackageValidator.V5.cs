@@ -215,8 +215,19 @@ public static partial class AppPackageValidator
             var fat = $"{at}.fields[{f.Module}.{f.Code}].config.defaultChain";
             foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
             {
-                foreach (var key in new[] { "flagged", "onCreateOnly" }.Where(k => link.TryGetProperty(k, out _)))
-                    errors.Add($"{fat}: 整合欄位的 defaultChain 不收 {key}");
+                if (link.TryGetProperty("onCreateOnly", out var createOnly) && createOnly.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    errors.Add($"{fat}: onCreateOnly 要是布林");
+                if (ConfigString(link, "flagged") is { } flagged)
+                {
+                    // 目標模組的布林欄位：符號要在參照目標模組內（<積木包 id>/<模組>.<欄位>）；是不是布林由安裝時建欄規則驗
+                    var target = f.Config.TryGetProperty("refTarget", out var rt) && rt.ValueKind == JsonValueKind.Object ? rt : (JsonElement?)null;
+                    var prefix = target is { } t && ConfigString(t, "app") is { } a && ConfigString(t, "key") is { } k ? $"{a}/{k}." : null;
+                    if (prefix is null || !flagged.StartsWith(prefix, StringComparison.Ordinal) || flagged.Length == prefix.Length)
+                        errors.Add($"{fat}: flagged 要是參照目標模組的欄位（{prefix ?? "<積木包 id>/<模組>."}<欄位>）");
+                    if (link.EnumerateObject().Any(x => x.Name is not ("flagged" or "onCreateOnly")))
+                        errors.Add($"{fat}: flagged 層只能寫 flagged（可加 onCreateOnly）");
+                    continue;
+                }
                 if (ConfigString(link, "ref") is { } r && !r.StartsWith("$parent.", StringComparison.Ordinal))
                 {
                     var name = Qualify(f.Module, r);

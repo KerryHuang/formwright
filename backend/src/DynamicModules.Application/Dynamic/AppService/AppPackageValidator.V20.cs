@@ -140,18 +140,35 @@ public static partial class AppPackageValidator
         if (!f.Config.TryGetProperty("refGuard", out var guard)) return;
         if (formatVersion < ReturnFormatVersion) { errors.Add($"{at}.config: formatVersion {ReturnFormatVersion} 才支援 refGuard"); return; }
         var target = f.Type == FieldType.Reference ? ConfigObject(f.Config, "refTarget") : null;
-        if (guard.ValueKind != JsonValueKind.Object || target is not { } t || ConfigString(t, "app") is not { } app || ConfigString(t, "key") is not { } key)
+        if (guard.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array) || target is not { } t
+            || ConfigString(t, "app") is not { } app || ConfigString(t, "key") is not { } key)
         {
-            errors.Add($"{at}.config.refGuard: 只能設在指向夥伴或主檔模組的參照欄位，且必須是物件");
+            errors.Add($"{at}.config.refGuard: 只能設在指向夥伴或主檔模組的參照欄位，且必須是物件或物件陣列");
             return;
         }
-        foreach (var inner in guard.EnumerateObject().Where(x => x.Name is not ("field" or "in")))
-            errors.Add($"{at}.config.refGuard 不認得 \"{inner.Name}\"");
+        // 格式 23（tx1a §8.9）：陣列（1 到 5 項，全部成立）與布林條件 eq；22 以下由 AppJson 整份拒絕，這裡再擋一次
+        if (guard.ValueKind == JsonValueKind.Array)
+        {
+            if (formatVersion < TaxFormatVersion) errors.Add($"{at}.config: formatVersion {TaxFormatVersion} 才支援 refGuard 的陣列");
+            if (guard.GetArrayLength() is 0 or > MaxRefGuards) errors.Add($"{at}.config.refGuard: 陣列要有 1 到 {MaxRefGuards} 個條件");
+            if (guard.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.Object)) { errors.Add($"{at}.config.refGuard: 陣列的每一項要是物件"); return; }
+        }
         var prefix = $"{app}/{key}.";
-        if (ConfigString(guard, "field") is not { } field || !field.StartsWith(prefix, StringComparison.Ordinal) || field.Length == prefix.Length)
-            errors.Add($"{at}.config.refGuard.field: 要是參照目標模組的下拉欄位（{prefix}<欄位>）");
-        if (!guard.TryGetProperty("in", out var allowed) || allowed.ValueKind != JsonValueKind.Array || allowed.GetArrayLength() == 0
-            || allowed.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(x.GetString())))
-            errors.Add($"{at}.config.refGuard.in: 至少要列一個允許的狀態（選項代號）");
+        foreach (var (condition, suffix) in RefGuardConditions(guard))
+        {
+            var cat = $"{at}.config.refGuard{suffix}";
+            foreach (var inner in condition.EnumerateObject().Where(x => x.Name is not ("field" or "in" or "eq")))
+                errors.Add($"{cat} 不認得 \"{inner.Name}\"");
+            if (ConfigString(condition, "field") is not { } field || !field.StartsWith(prefix, StringComparison.Ordinal) || field.Length == prefix.Length)
+                errors.Add($"{cat}.field: 要是參照目標模組的欄位（{prefix}<欄位>）");
+            if (condition.TryGetProperty("eq", out _))
+            {
+                if (formatVersion < TaxFormatVersion) errors.Add($"{cat}: formatVersion {TaxFormatVersion} 才支援 refGuard 的 eq");
+                RefGuardIsBoolean(condition, cat, errors);
+            }
+            else if (!condition.TryGetProperty("in", out var allowed) || allowed.ValueKind != JsonValueKind.Array || allowed.GetArrayLength() == 0
+                || allowed.EnumerateArray().Any(x => x.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(x.GetString())))
+                errors.Add($"{cat}.in: 至少要列一個允許的狀態（選項代號）");
+        }
     }
 }

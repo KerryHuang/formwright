@@ -67,19 +67,34 @@ public partial class IntegrationReconciler
             if ((node["linePick"] is not null || node["derive"] is not null) && !LinePickSymbols(node, lineModule, f.Module, world)) return null;
         }
         // 目標狀態守衛（s2g3）：夥伴欄位與選項代號換成 Id。任一解析不到回 null（整合 unbound），不能丟掉解析不到的選項放寬守衛
-        if (node["refGuard"] is JsonObject refGuard)
+        if (node["refGuard"] is JsonObject or JsonArray)
         {
             static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-            if (Str(refGuard["field"]) is not { } symbol || !world.FieldIds.TryGetValue(symbol, out var guardId)) return null;
-            var module = symbol[..symbol.LastIndexOf('.')];
-            var options = new JsonArray();
-            foreach (var code in refGuard["in"] as JsonArray ?? [])
+            var conditions = node["refGuard"] is JsonArray list ? list.OfType<JsonObject>().ToList() : [(JsonObject)node["refGuard"]!];
+            var converted = new JsonArray();
+            foreach (var refGuard in conditions)
             {
-                if (Str(code) is not { } c || !world.OptionIds.TryGetValue($"{module}.{c}", out var optionId)) return null;
-                options.Add(optionId);
+                if (Str(refGuard["field"]) is not { } symbol || !world.FieldIds.TryGetValue(symbol, out var guardId)) return null;
+                if (refGuard.ContainsKey("eq"))
+                {
+                    // 布林條件（tx1a §8.9）：沒有選項，只有要等於的值
+                    if (refGuard["eq"] is not JsonValue eq || !eq.TryGetValue<bool>(out var wanted)) return null;
+                    converted.Add(new JsonObject { ["fieldId"] = guardId, ["optionIds"] = new JsonArray(), ["eq"] = wanted });
+                    continue;
+                }
+                var module = symbol[..symbol.LastIndexOf('.')];
+                var options = new JsonArray();
+                foreach (var code in refGuard["in"] as JsonArray ?? [])
+                {
+                    if (Str(code) is not { } c || !world.OptionIds.TryGetValue($"{module}.{c}", out var optionId)) return null;
+                    options.Add(optionId);
+                }
+                if (options.Count == 0) return null;
+                converted.Add(new JsonObject { ["fieldId"] = guardId, ["optionIds"] = options });
             }
-            if (options.Count == 0) return null;
-            node["refGuard"] = new JsonObject { ["fieldId"] = guardId, ["optionIds"] = options };
+            if (converted.Count == 0) return null;
+            // 單一一般條件仍寫成物件（和舊格式一致），其餘寫陣列；FieldConfig 兩種都讀
+            node["refGuard"] = node["refGuard"] is JsonObject && converted.Count == 1 && converted[0]!["eq"] is null ? converted[0]!.DeepClone() : converted;
         }
         // 隨追溯推得（s2g2）：trace、field 是擁有者的欄位（含同一個整合先宣告的），換成 Id；解析不到回 null（整合 unbound）
         if (node["derivedFrom"] is JsonObject derivedFrom)
@@ -96,12 +111,21 @@ public partial class IntegrationReconciler
             var converted = new JsonArray();
             foreach (var link in chain)
             {
+                var createOnly = link?["onCreateOnly"] is JsonValue co && co.TryGetValue<bool>(out var once) && once;
+                if (link?["flagged"] is not null)
+                {
+                    // 目標模組的布林欄位（tx1a §8.3）：符號換成 Id，解析不到整合 unbound
+                    if (Str(link["flagged"]) is not { } flaggedSymbol || !world.FieldIds.TryGetValue(flaggedSymbol, out var flaggedId)) return null;
+                    converted.Add(new JsonObject { ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["flaggedFieldId"] = flaggedId, ["onCreateOnly"] = createOnly });
+                    continue;
+                }
                 if (Str(link?["ref"]) is not { } r || !world.FieldIds.TryGetValue($"{f.Module}.{r}", out var refId)
                     || Str(link?["field"]) is not { } source || !world.FieldIds.TryGetValue(source, out var sourceId)) return null;
                 converted.Add(new JsonObject
                 {
                     ["refFieldId"] = refId, ["parent"] = false, ["fieldId"] = sourceId,
-                    ["asSystem"] = link?["asSystem"] is JsonValue a && a.TryGetValue<bool>(out var system) && system
+                    ["asSystem"] = link?["asSystem"] is JsonValue a && a.TryGetValue<bool>(out var system) && system,
+                    ["onCreateOnly"] = createOnly
                 });
             }
             node["defaultChain"] = converted;
