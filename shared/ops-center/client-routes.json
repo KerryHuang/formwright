@@ -30,6 +30,7 @@
     "/system/audit",
     "/system/conversions",
     "/system/dashboards",
+    "/system/data-feeds",
     "/system/demo-data",
     "/system/dynamic-modules",
     "/system/dynamic-modules/:moduleKey",
