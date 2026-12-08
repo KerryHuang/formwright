@@ -184,7 +184,7 @@ public class CrmSalesAppTests : IDisposable
         sales.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("key").GetString())
             .Should().BeEquivalentTo(["sales-quote", "sales-quote-line", "sales-order", "sales-order-line"]);
         (await JsonOf(await _admin.GetAsync(Apps))).EnumerateArray().Select(a => a.GetProperty("key").GetString())
-            .Should().BeEquivalentTo(["crm", "partner", "contact", "sales", "item", "address"], "銷售另外用到品項與送貨地址主檔");
+            .Should().BeEquivalentTo(["crm", "partner", "contact", "sales", "item", "address", "tax", "currency"], "銷售另外用到品項、送貨地址、稅別與幣別主檔");
         (await JsonOf(await _admin.GetAsync($"{Base}/menu"))).GetArrayLength().Should().BeGreaterThan(0);
     }
 
@@ -707,7 +707,7 @@ public class CrmSalesAppTests : IDisposable
         html.Should().NotContain("<script>alert(1)</script>").And.Contain("&lt;script&gt;");
         // 小計 10×1200 + 10×5000 = 62000，稅 3100，總計 65100；金額與畫面一樣有千分位，數量是 10 不是 10.00
         html.Should().Contain("未稅小計：62,000").And.Contain("稅額：3,100").And.Contain("含稅總計：65,100");
-        html.Should().Contain(">1,200<").And.Contain(">5,000<").And.Contain(">12,000<").And.Contain(">50,000<");
+        html.Should().Contain(">1,200.00<").And.Contain(">5,000.00<").And.Contain(">12,000<").And.Contain(">50,000<");
         html.Should().Contain("<td align=\"right\">10</td>").And.NotContain("10.00").And.NotContain("65100");
     }
 

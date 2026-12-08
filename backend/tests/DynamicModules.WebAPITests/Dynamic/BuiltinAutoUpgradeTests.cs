@@ -88,7 +88,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         // s2g4（2.1.0）才有的「搭配庫存」整合（出貨倉、已預留、缺量）
         var integrations = p["integrations"]!.AsArray();
         integrations.Remove(integrations.Single(i => (string?)i!["code"] == "withInventory"));
-        p["formatVersion"] = 15;
+        p["formatVersion"] = 23; // txh：舊版仍帶稅別、幣別（格式 23 才支援），格式不再倒回 15
         p["manifest"]!["version"] = "1.4.0";
         var transitions = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!["transitions"]!.AsArray();
         transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "shipped")!.AsObject().Remove("auto").Should().BeTrue();
@@ -133,7 +133,7 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
             if (set!["from"]?["field"] is JsonValue from) set["from"]!["field"] = from.GetValue<string>().Replace(".stockQty", ".qty");
             if (set["formula"]?["expr"] is JsonValue expr) set["formula"]!["expr"] = expr.GetValue<string>().Replace(".stockQty", ".qty");
         }
-        p["formatVersion"] = 15;
+        p["formatVersion"] = 23; // txh：同上
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
         foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
@@ -321,13 +321,13 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("2.1.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.0.0");
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("3.5.1");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.0.0");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 

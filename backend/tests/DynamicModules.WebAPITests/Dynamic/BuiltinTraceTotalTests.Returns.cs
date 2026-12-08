@@ -329,7 +329,7 @@ public partial class BuiltinTraceTotalTests
             var conversion = await ToleranceKit.ConversionAsync(_admin, ShipToReturn);
             (await _admin.PutAsync($"{Base}/conversions/{ShipToReturn}", new StringContent(conversion.ToJsonString(), Encoding.UTF8, "application/json")))
                 .StatusCode.Should().Be(HttpStatusCode.OK);
-            (await ToleranceKit.ConversionAsync(_admin, ShipToReturn))["definition"]!["header"]!["same"]!.AsArray().Should().HaveCount(1, "設計器存檔保留 header.same");
+            (await ToleranceKit.ConversionAsync(_admin, ShipToReturn))["definition"]!["header"]!["same"]!.AsArray().Should().HaveCount(2, "設計器存檔保留 header.same（客戶與幣別）");
         }
 
         [Fact]

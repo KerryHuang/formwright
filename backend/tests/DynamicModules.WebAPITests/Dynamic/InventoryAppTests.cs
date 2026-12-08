@@ -318,12 +318,12 @@ public class InventoryAppTests : IDisposable
         await rig.ShipmentDraftAsync(customer, wh, item, 3, keeper);   // 草稿不計入出貨金額
 
         var reports = await JsonOf(await keeper.GetAsync($"{Base}/reports"));
-        var report = reports.EnumerateArray().Single(x => x.GetProperty("name").GetProperty("zh-TW").GetString() == "各客戶出貨金額（未稅）");
+        var report = reports.EnumerateArray().Single(x => x.GetProperty("name").GetProperty("zh-TW").GetString() == "各客戶出貨金額（未稅，本位幣）");
         var run = await PostOk(keeper, $"{Base}/reports/{Id(report)}/run", new { }, HttpStatusCode.OK);
         run.GetProperty("total").GetProperty("amount").GetDecimal().Should().Be(500m);
 
         var html = await (await keeper.GetAsync($"{Base}/records/{Id(draft)}/print/inv-ship-sheet?locale=zh-TW")).Content.ReadAsStringAsync();
-        html.Should().Contain(">250<").And.Contain(">500<");
+        html.Should().Contain(">250.00<").And.Contain(">500<");
     }
 
     [Fact]
@@ -334,7 +334,7 @@ public class InventoryAppTests : IDisposable
         var wh = await rig.WarehouseAsync("A", "成品倉");
         await rig.OpeningAsync(wh, item, 7);
         var manager = _app.AsUser(Manager);
-        var names = new[] { "庫存餘額（品項 × 倉庫）", "月別進出量", "採購單狀態分布", "各供應商採購金額（未稅）", "各客戶出貨金額（未稅）" };
+        var names = new[] { "庫存餘額（品項 × 倉庫）", "月別進出量", "採購單狀態分布", "各供應商採購金額（未稅，本位幣）", "各客戶出貨金額（未稅，本位幣）" };
         var reports = (await JsonOf(await manager.GetAsync($"{Base}/reports"))).EnumerateArray().ToList();
         reports.Select(x => x.GetProperty("name").GetProperty("zh-TW").GetString()).Should().Contain(names);
         foreach (var r in reports.Where(x => names.Contains(x.GetProperty("name").GetProperty("zh-TW").GetString())))
@@ -360,7 +360,7 @@ public class InventoryAppTests : IDisposable
         moveBalance.GetProperty("suggest").GetProperty("order")[0].GetProperty("onlyIf").GetProperty("ref").GetString().Should().Be("lot.item");
         // s2g2：兩條包內退回轉換的 header.same、退回明細可手選追溯（linePick）都能匯出並重新匯入
         exported.GetProperty("conversions").EnumerateArray().Select(c => (c.GetProperty("code").GetString(), string.Join(",", c.GetProperty("header").GetProperty("same").EnumerateArray().Select(x => x.GetString()))))
-            .Should().BeEquivalentTo([("inv-shipment-to-sreturn", "sreturn.customer"), ("inv-receipt-to-preturn", "preturn.supplier")]);
+            .Should().BeEquivalentTo([("inv-shipment-to-sreturn", "sreturn.customer,sreturn.currency"), ("inv-receipt-to-preturn", "preturn.supplier,preturn.currency")]);
         var sourceLine = exported.GetProperty("modules").EnumerateArray().Single(m => m.GetProperty("code").GetString() == "sreturn-line")
             .GetProperty("blocks")[0].GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("code").GetString() == "sourceLine").GetProperty("config");
         sourceLine.GetProperty("linePick").GetProperty("headerGuard").GetProperty("field").GetString().Should().Be("shipment.status");
@@ -423,7 +423,7 @@ public class InventoryAppTests : IDisposable
         html.Should().Contain("SH-").And.Contain("成品倉").And.Contain("感測器");
         html.Should().NotContain("<script>alert(1)</script>").And.Contain("&lt;script&gt;");
         html.Should().NotContain("<img src=x").And.Contain("&lt;img");
-        html.Should().Contain(">1,200<").And.Contain(">12,000<").And.Contain("合計（未稅）：12,000");
+        html.Should().Contain(">1,200.00<").And.Contain(">12,000<").And.Contain("合計（未稅）：12,000");
         html.Should().Contain("<td align=\"right\">10</td>");
     }
 

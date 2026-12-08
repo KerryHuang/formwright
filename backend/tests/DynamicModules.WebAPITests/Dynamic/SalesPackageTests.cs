@@ -268,8 +268,8 @@ public class SalesPackageTests : IDisposable
         // InventoryRig 預設先開採購：採購貢獻超收容許 %、銷售貢獻超交容許 %（s2f §8），貢獻區塊依應用程式 id 排序
         blocks.Select(b => b.GetProperty("label").GetProperty("zh-TW").GetString()).Should().Equal("基本資料", "客戶開發", "採購", "銷售");
         blocks[2].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString())
-            .Should().Equal("超收容許 %");
+            .Should().Equal("超收容許 %", "預設進項稅別", "預設採購幣別");
         blocks[^1].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString())
-            .Should().Equal("信用等級", "超交容許 %");
+            .Should().Equal("信用等級", "超交容許 %", "預設銷項稅別", "預設銷售幣別");
     }
 }

@@ -359,6 +359,6 @@ public class PurchasePackageTests : IDisposable
         inventory.GetProperty("requires").GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString())
             .Should().NotContain("contact").And.Contain(["partner", "item"]);
         packages.Single(p => p.GetProperty("id").GetString() == "purchase").GetProperty("requires").GetProperty("masters")
-            .EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact", "item"]);
+            .EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "contact", "item", "tax", "currency"]);
     }
 }
