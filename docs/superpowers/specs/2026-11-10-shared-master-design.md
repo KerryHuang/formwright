@@ -115,7 +115,7 @@
 
 - `requires.apps`（不變）：硬相依，缺了開不起來，**不自動開**。
 - `requires.masters`（新增）：硬相依，但**自動滿足**：主檔不存在就用目錄裡的主檔套件開起來，已存在就綁定，已存在但 `Closed` 就重新開啟（§7）。目錄裡找不到該主檔 id 時開啟回 409，原因 `masterNotAvailable`。
-- 一個套件至多 5 個主檔。主檔套件自己也可以有 `requires.masters`（例如聯絡人需要往來對象），開啟時依相依順序自動開啟；使用者套件只要列直接用到的主檔，不必列主檔的相依（但引用主檔符號時，該主檔必須列在自己的 `requires.masters`）。
+- 一個套件至多 8 個主檔（tx1a 由 5 放寬，稅別與幣別兩個主檔加入後）。主檔套件自己也可以有 `requires.masters`（例如聯絡人需要往來對象），開啟時依相依順序自動開啟；使用者套件只要列直接用到的主檔，不必列主檔的相依（但引用主檔符號時，該主檔必須列在自己的 `requires.masters`）。
 - **主檔只能出現在 `requires.masters`：** 同一個 id 不得同時出現在 `requires.apps` 與 `requires.masters`；`requires.apps` 裡的 id 若是目錄或已匯入套件中的主檔（`kind: master`），整份拒絕（第二輪必修 1，主控裁決，待使用者確認）。
 - **循環檢查要把主檔的邊納入：** 現行 `ImportAppPackage` 建相依圖時只取 `Requires.Apps`（`ImportAppPackage.cs` 約 33～38 行），目錄載入也一樣。兩處都改成同時加入 `requires.masters` 的邊，主檔之間、主檔與應用程式之間都不得循環（第二輪建議 7，主控裁決，待使用者確認）。
 
@@ -197,7 +197,7 @@ CRM 的「潛在客戶轉客戶」現在建立 `crm-customer`。改成建立 `pa
 
 ### 4.6 驗證（沿用四層，新增這些）
 
-- **結構層：** 格式 6 才收；`kind` 列舉；主檔套件的限制（§4.1）；`requires.masters` 不重複、至多 5 個；同一個 id 不得同時在 `requires.apps` 與 `requires.masters`；貢獻欄位不得必填、型別只收 §4.3 的允許清單（不含 `rollup`）；貢獻參照欄位的 `onDelete` 不得是 `cascade`；貢獻的 `permissions[]`、`fieldAccess[]` 只能引用本套件的群組與欄位；轉換 `header.set` 只收選項欄位與選項代號；欄位的 `active` 只出現在主檔套件的模組與 `contributions[].fields[]`。
+- **結構層：** 格式 6 才收；`kind` 列舉；主檔套件的限制（§4.1）；`requires.masters` 不重複、至多 8 個；同一個 id 不得同時在 `requires.apps` 與 `requires.masters`；貢獻欄位不得必填、型別只收 §4.3 的允許清單（不含 `rollup`）；貢獻參照欄位的 `onDelete` 不得是 `cascade`；貢獻的 `permissions[]`、`fieldAccess[]` 只能引用本套件的群組與欄位；轉換 `header.set` 只收選項欄位與選項代號；欄位的 `active` 只出現在主檔套件的模組與 `contributions[].fields[]`。
 - **引用層：** `contributions[].master/module` 在 `requires.masters` 且 `extensible`；主檔符號的第一段在 `requires.masters`；貢獻欄位代號、貢獻選項代號在**同一個貢獻內**不重複（不同應用程式的貢獻互不干涉，見 §5.4 撞名）；貢獻的參照欄位 `refTarget` 只能是本套件的模組或主檔模組，指向本套件模組的必須是 `onDelete: setNull`；貢獻的公式只能引用主檔基本欄位與本貢獻的欄位；轉換的目標可以是 `requires.masters` 裡的主檔模組；整合欄位的 `refTarget.app` 可以是 `with` 夥伴或 `requires.masters` 主檔（§10）；`requires.apps` 的 id 不得是主檔（對照目錄與已匯入套件的 `kind`）。
 - **目錄層：** `AppCatalog` 啟動時，內建應用程式套件對內建主檔套件逐欄位對帳（引用的基本欄位與選項都要存在；貢獻欄位與貢獻選項代號不得和基本代號相同），對不上拒絕啟動，同 s2c §3.3。
 - **開啟時：** 匯入的套件引用的主檔若被客戶改過（基本欄位被刪或改型別），欄位層級解析失敗，整批 409，原因 `unbound`，列出缺的符號。
