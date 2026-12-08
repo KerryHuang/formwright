@@ -53,6 +53,8 @@ s2b 為了讓每個應用程式能獨立開關，三個內建套件各自帶了�
 | 往來對象 | 共用主檔（主檔套件 `partner`） | CRM `customer`、進銷存 `customer`／`supplier`、`sales.customer` | CRM、MES、進銷存、會計、客服 |
 | 聯絡人 | 共用主檔（主檔套件 `contact`） | CRM `contact`、進銷存的 `contact` 文字欄位 | CRM、進銷存、客服 |
 | 品項 | 共用主檔（主檔套件 `item`） | CRM `product`、進銷存 `item`、MES `itemNo` 文字 | CRM、MES、進銷存、會計 |
+| 稅別 | 共用主檔（主檔套件 `tax`，txh 上線；見 [tx1＋s2h 設計](2026-12-03-tax-currency-design.md) §4） | 無（原本是報價、訂單、採購單表頭可手填的稅率欄位） | 銷售、採購（庫存單據沒有稅別）、之後的會計 |
+| 幣別與匯率 | 共用主檔（主檔套件 `currency`，三個模組：幣別、匯率種類、匯率；見 [tx1＋s2h 設計](2026-12-03-tax-currency-design.md) §5） | 無 | 銷售、採購、庫存、之後的會計 |
 | 倉庫 | 進銷存自有 | 進銷存 `warehouse` | 進銷存（MES 經整合引用） |
 | 科目 | 會計自有 | 無 | 會計 |
 | 組織（部門、部門主管、使用者所屬部門） | 核心 | 無 | 全部（資料範圍、簽核關卡） |
