@@ -593,13 +593,13 @@ docker build -t dynamic-modules . && docker run -p 8080:8080 dynamic-modules
 2. 到「探測」新增目標：目前實際對外的 Demo 的 `/api/health/ready`，間隔 60 分鐘（使用者 2026-12-06 裁決）。網址只存在 D1，換平台時改這個值即可，不必改程式。
 3. 到「設定」按「測試 Telegram」「測試 Email」，確認兩個通道都收得到。
 
-還沒有任何啟用中的探測目標時，`/health` 回 503 `noTargets`，看門狗會推「維運中心沒有回應」：看不出 cron 有沒有在跑，不當成正常。
+⚠️ 部署完請**先做第 2 步新增 Demo 探測目標**。還沒有任何啟用中的探測目標時，`/health` 回 503 `noTargets`（看不出 cron 有沒有在跑，不當成正常），所以在新增目標之前，GitHub 看門狗會送一則原因是 `HTTP 503，status=noTargets` 的「維運中心沒有回應」，這是預期的；新增目標後（還沒有樣本的目標從建立時間起算），下一輪看門狗會推「維運中心恢復」。
 
 ### 看門狗
 
 兩道從外面看維運中心自己有沒有掛：
 
-- **每日心跳**：每天台灣時間 08:05 左右，Telegram 收到一則靜音的「維運中心正常」（目標數、昨天推播數、D1 寫入估計）。哪天早上沒收到就是出事了。
+- **每日心跳**：每天台灣時間 08:05 左右，Telegram 收到一則靜音的「維運中心正常」（目標數、昨天推播數、D1 寫入估計）。哪天早上沒收到就是出事了。可以在控制台「設定」的 Telegram 推播規則關掉，但關掉後就只剩 GitHub 看門狗一道。
 - **GitHub 看門狗**：`.github/workflows/ops-center-watchdog.yml` 每 10 分鐘打 `fw-ops-ingest` 的 `/health`。最後一筆探測樣本比「目標間隔＋15 分鐘」還舊（cron 沒在跑）、503、逾時或連不上，就從 GitHub 直接呼叫 Telegram（不經 Cloudflare）推「維運中心沒有回應」；恢復時推「維運中心恢復」。同一次故障只推一次：以「告警已送達」去重（狀態存在 artifact `watchdog-state`），Telegram 當下送不出去時下一輪會重送；Actions 頁面每次健康或推播失敗都是紅色。看門狗用的 secrets 是 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`（查 workers.dev 子網域）、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`。
 - 限制：GitHub 排程在高負載時會延遲；公開 repo 60 天沒有任何活動會停用排程。
 
