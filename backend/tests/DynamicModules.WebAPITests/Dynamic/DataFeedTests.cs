@@ -351,6 +351,19 @@ public class DataFeedTests : IDisposable
     }
 
     [Fact]
+    public async Task Export_KeepsFeedsAsDeclared()
+    {
+        await Open();
+        var package = await JsonOf(await _admin.GetAsync($"{Apps}/{FeedTestPackages.AppId}/export"));
+        package.GetProperty("formatVersion").GetInt32().Should().Be(23);
+        var feed = package.GetProperty("feeds").EnumerateArray().Single();
+        feed.GetProperty("code").GetString().Should().Be(FeedTestPackages.FeedKey);
+        feed.GetProperty("provider").GetString().Should().Be("bot-fx");
+        feed.GetProperty("map").GetProperty("rate").GetProperty("multiply").GetString().Should().Be("ccy.rateUnit");
+        feed.GetProperty("base").GetProperty("flagged").GetString().Should().Be("ccy.isBase");
+    }
+
+    [Fact]
     public void BotFxParse_SkipsZeroQuotes_RejectsBrokenFormat()
     {
         var rows = BotFxProvider.Parse(Csv(("USD", 31.8m, 31.9m), ("JPY", 0m, 0.2m)), new DateOnly(2026, 12, 4));

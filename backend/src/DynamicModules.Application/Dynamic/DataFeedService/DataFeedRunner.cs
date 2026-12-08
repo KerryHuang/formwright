@@ -67,13 +67,9 @@ public sealed record DeclaredFeed(App App, AppFeed Feed)
     public static async Task<List<DeclaredFeed>> ListAsync(IAppRepository apps, CancellationToken ct)
     {
         var result = new List<DeclaredFeed>();
+        // 宣告損壞（開啟與升級都驗證過，只有直接改資料庫才會）丟例外：排程記失敗、API 回 500，不當成沒有
         foreach (var app in (await apps.ListAsync(ct)).Where(a => !string.IsNullOrWhiteSpace(a.FeedsJson)).OrderBy(a => a.Key, StringComparer.Ordinal))
-        {
-            List<AppFeed> feeds;
-            try { feeds = FeedDeclarations.Parse(app.FeedsJson); }
-            catch (JsonException) { continue; }   // 宣告損壞：當沒有（開啟與升級都驗證過，不會發生）
-            result.AddRange(feeds.Select(f => new DeclaredFeed(app, f)));
-        }
+            result.AddRange(FeedDeclarations.Parse(app.FeedsJson).Select(f => new DeclaredFeed(app, f)));
         return result;
     }
 }
