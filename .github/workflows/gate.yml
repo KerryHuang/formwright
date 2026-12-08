@@ -1,5 +1,5 @@
 # 合併前總檢查（gate）。功能分支推上來就跑，依改動決定範圍：
-# 只改文件不跑；只改前端只跑前端與 e2e；動到後端、共用檔、Dockerfile 或本檔就全跑。
+# 只改文件不跑；只改前端只跑前端與 e2e；動到後端、共用檔、Dockerfile 或本檔就全跑；改到維運中心（ops-center/）跑它自己的測試。
 # 結果看最後的 gate job：全部通過或略過才算過。
 name: gate
 
@@ -27,6 +27,7 @@ jobs:
       backend: ${{ steps.s.outputs.backend }}
       frontend: ${{ steps.s.outputs.frontend }}
       e2e: ${{ steps.s.outputs.e2e }}
+      opscenter: ${{ steps.s.outputs.opscenter }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,7 +37,8 @@ jobs:
           FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
         run: |
           if [ "$FULL" = "true" ]; then
-            echo "backend=true" >> "$GITHUB_OUTPUT"; echo "frontend=true" >> "$GITHUB_OUTPUT"; echo "e2e=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "backend=true" >> "$GITHUB_OUTPUT"; echo "frontend=true" >> "$GITHUB_OUTPUT"; echo "e2e=true" >> "$GITHUB_OUTPUT"
+            echo "opscenter=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           base=$(git merge-base origin/main HEAD)
           files=$(git diff --name-only "$base" HEAD)
@@ -52,7 +54,11 @@ jobs:
           # 瀏覽器主線測試啟動整站：產品程式、共用檔、workflow 或測試本身有改就跑
           e2e=false
           if echo "$files" | grep -qE '^((backend|frontend|shared|e2e)/|\.github/workflows/|Dockerfile)'; then e2e=true; fi
+          # 維運中心（O3 設計 §19 末段：ops-center 測試同時進 gate）
+          oc=false
+          if echo "$files" | grep -qE '^(ops-center/|\.github/workflows/ops-center\.yml$)'; then oc=true; fi
           echo "backend=$be" >> "$GITHUB_OUTPUT"; echo "frontend=$fe" >> "$GITHUB_OUTPUT"; echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+          echo "opscenter=$oc" >> "$GITHUB_OUTPUT"
 
   backend:
     name: backend (${{ matrix.name }})
@@ -208,8 +214,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # 維運中心的測試：呼叫 ops-center.yml（called 預設 true，只跑測試、不部署、不帶 secrets）
+  ops-center:
+    needs: scope
+    if: needs.scope.outputs.opscenter == 'true'
+    uses: ./.github/workflows/ops-center.yml
+
   gate:
-    needs: [scope, backend, frontend, e2e]
+    needs: [scope, backend, frontend, e2e, ops-center]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -218,7 +230,8 @@ jobs:
           BE: ${{ needs.backend.result }}
           FE: ${{ needs.frontend.result }}
           E2E: ${{ needs.e2e.result }}
+          OC: ${{ needs.ops-center.result }}
         run: |
-          echo "scope=$SCOPE backend=$BE frontend=$FE e2e=$E2E"
+          echo "scope=$SCOPE backend=$BE frontend=$FE e2e=$E2E ops-center=$OC"
           [ "$SCOPE" = success ] || exit 1
-          for r in "$BE" "$FE" "$E2E"; do case "$r" in success|skipped) ;; *) exit 1 ;; esac; done
+          for r in "$BE" "$FE" "$E2E" "$OC"; do case "$r" in success|skipped) ;; *) exit 1 ;; esac; done

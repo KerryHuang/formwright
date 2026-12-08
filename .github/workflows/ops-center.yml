@@ -1,0 +1,125 @@
+# 維運中心（ops-center/）的測試與部署（O3 設計 §4.1、§19、O3-T19）。
+# - main 上改到 ops-center/** 或本檔：測試通過後部署 fw-ops-ingest 與 fw-ops-console
+# - gate.yml 以 workflow_call 呼叫：只跑測試（called＝true，不部署、不帶 secrets）
+# wrangler.jsonc 由 wrangler.example.jsonc 產生，帳號 ID 與 D1 ID 不進 repo；D1 ID 依名稱查、找不到就建立（主控裁決，§11 第 6 項）。
+name: ops-center
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops-center/**'
+      - '.github/workflows/ops-center.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      called:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ops-center
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-ops-${{ runner.os }}-${{ hashFiles('ops-center/bun.lock') }}
+          restore-keys: bun-ops-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run build:ui
+      - run: bun run test
+
+  deploy:
+    needs: test
+    if: ${{ !inputs.called && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ops-center-deploy
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: ops-center
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      # 研發期沒有自有網域：Resend 的測試寄件地址只能寄給帳號本人信箱（＝廠商信箱，設計 §6.5）
+      RESEND_FROM: Formwright 維運中心 <onboarding@resend.dev>
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - run: bun install --frozen-lockfile
+      # 任一必要 secret 缺少就失敗並列出名稱（不印值），不用預設值、不跳過
+      - name: 檢查 secrets
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          VENDOR_ALERT_EMAIL: ${{ secrets.VENDOR_ALERT_EMAIL }}
+          CONSOLE_SESSION_KEY: ${{ secrets.CONSOLE_SESSION_KEY }}
+        run: >-
+          node scripts/check-secrets.mjs CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
+          TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID RESEND_API_KEY VENDOR_ALERT_EMAIL CONSOLE_SESSION_KEY
+      - run: bun run build:ui
+      - name: D1 資料庫
+        run: |
+          id=$(node scripts/d1-id.mjs ops_core)
+          echo "D1_OPS_CORE_ID=$id" >> "$GITHUB_ENV"
+      # 控制台網址只用在推播訊息的連結；取不到時留空（推播少一個連結），不擋部署
+      - name: 控制台網址
+        run: |
+          sub=$(curl -fsS --max-time 15 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" | jq -r '.result.subdomain // empty') || sub=""
+          if [ -n "$sub" ]; then
+            echo "CONSOLE_URL=https://fw-ops-console.$sub.workers.dev" >> "$GITHUB_ENV"
+          else
+            echo "::warning::取不到 workers.dev 子網域，推播訊息不附控制台連結"
+            echo "CONSOLE_URL=" >> "$GITHUB_ENV"
+          fi
+      - name: 產生 wrangler.jsonc
+        run: node scripts/gen-wrangler.mjs
+      - name: 套用 D1 migration
+        run: npx wrangler d1 migrations apply ops_core --remote --env ingest
+      # secrets 檔只在 runner 暫存目錄、權限 600，部署完立刻刪掉
+      - name: 部署
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          VENDOR_ALERT_EMAIL: ${{ secrets.VENDOR_ALERT_EMAIL }}
+          CONSOLE_SESSION_KEY: ${{ secrets.CONSOLE_SESSION_KEY }}
+        run: |
+          umask 077
+          ingest="$RUNNER_TEMP/ingest.secrets.json"
+          console="$RUNNER_TEMP/console.secrets.json"
+          trap 'rm -f "$ingest" "$console"' EXIT
+          node -e '
+            const pick = (names) => Object.fromEntries(names.map((n) => [n, process.env[n]]));
+            const fs = require("node:fs");
+            const ch = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "RESEND_API_KEY", "VENDOR_ALERT_EMAIL"];
+            fs.writeFileSync(process.argv[1], JSON.stringify(pick(ch)), { mode: 0o600 });
+            fs.writeFileSync(process.argv[2], JSON.stringify(pick([...ch, "CONSOLE_SESSION_KEY"])), { mode: 0o600 });
+          ' "$ingest" "$console"
+          npx wrangler deploy --env ingest --secrets-file "$ingest"
+          npx wrangler deploy --env console --secrets-file "$console"
