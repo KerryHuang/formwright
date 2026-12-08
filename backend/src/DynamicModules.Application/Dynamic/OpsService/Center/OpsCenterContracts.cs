@@ -45,10 +45,13 @@ public static class OpsCenterKeys
     public const string InstallationId = "opsCenter.installationId";
     /// <summary>同意狀態：<c>wizard</c>（精靈問過）、<c>demo</c>（Demo 種子）、或等待期通知的發出時間（ISO 8601 UTC）。</summary>
     public const string TelemetryConsent = "opsCenter.telemetryConsent";
+    /// <summary>匿名回報水位：<c>{ISO 時間}#{事件 Id}</c>（<see cref="TelemetryCursor"/>）；舊格式只有時間。</summary>
     public const string TelemetryReportedThrough = "opsCenter.telemetryReportedThroughUtc";
     /// <summary>最新版本（JSON：version、publishedUtc、notesUrl、security、checkedUtc）；沒有比目前新的版本時移除。</summary>
     public const string LatestRelease = "opsCenter.latestRelease";
-    /// <summary>已發過站內通知的版本（每個新版本只通知一次）。</summary>
+    /// <summary>寫入 <see cref="LatestRelease"/> 的那次查詢（送出紀錄 Id）；比它早送出的查詢結果不覆蓋（審查 M7：回應亂序）。</summary>
+    public const string LatestReleaseSeq = "opsCenter.latestReleaseSeq";
+    /// <summary>已發過站內通知的最高版本：只有比它新的版本才通知（每個新版本只通知一次，亂序的舊結果不重發）。</summary>
     public const string NotifiedVersion = "opsCenter.notifiedVersion";
     /// <summary>維運中心回 429／503 時的 Retry-After（UTC）；之前的輪次不送回報（新版本照查）。</summary>
     public const string RetryAfter = "opsCenter.retryAfterUtc";

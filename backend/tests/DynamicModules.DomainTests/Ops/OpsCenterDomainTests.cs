@@ -79,4 +79,22 @@ public class OpsCenterDomainTests
         if (dir is null) throw new FileNotFoundException($"找不到 shared/ops-center/{file}");
         return JsonDocument.Parse(File.ReadAllText(Path.Combine(dir.FullName, "shared", "ops-center", file))).RootElement.Clone();
     }
+
+    /// <summary>審查 M1：事件存的前端呼叫框只收同站 /assets/ 的打包資產（含子路徑部署、連接埠、Firefox 格式），其他一律不收。</summary>
+    [Theory]
+    [InlineData("at onSave (https://erp.example.test/assets/RecordForm-BxY12abc.js:1:2)", "erp.example.test", "onSave@RecordForm.js")]
+    [InlineData("at https://erp.example.test:8443/app/assets/index-AbCdEf12.js:3:4", "erp.example.test:8443", "?@index.js")]
+    [InlineData("render@https://erp.example.test/assets/ListPage-Zz9Yy8Xx.js:5:6", "ERP.example.test", "render@ListPage.js")]
+    [InlineData("at f (https://example.invalid/alice@example.org:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://other.example.test/assets/app-AbCdEf12.js:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://erp.example.test/src/pages/Secret.vue:1:2)", "erp.example.test", null)]
+    [InlineData("at f (chrome-extension://abc/assets/x.js:1:2)", "abc", null)]
+    [InlineData("at alice@example.org (https://erp.example.test/assets/app.js:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://erp.example.test/assets/app.js:1:2)", null, null)]
+    public void ProductClientFrames_OnlySameSiteAssets_M1(string stack, string? host, string? expected)
+    {
+        var frames = ErrorFingerprint.ProductClientFrames("TypeError: x\n    " + stack, host);
+        if (expected is null) frames.Should().BeEmpty();
+        else frames.Should().Equal(expected);
+    }
 }

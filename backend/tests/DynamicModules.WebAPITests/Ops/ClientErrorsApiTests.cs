@@ -151,4 +151,27 @@ public class ClientErrorsApiTests
         (await app.AsUser(null).PostAsJsonAsync(Url, Body())).StatusCode.Should().Be(HttpStatusCode.NoContent);
         app.Logs.Records.Should().NotContain(r => r.EventId.Id == 5001);
     }
+
+    /// <summary>
+    /// 審查 M1：事件只存「同一個站台的打包資產」的呼叫框（會進匿名回報）；外站網址、帶電子郵件的檔名、非 /assets/ 的檔一律不存。
+    /// 指紋照舊用完整的呼叫框算（不影響同一個錯誤的歸併）。
+    /// </summary>
+    [Fact]
+    public async Task ForeignStackFrames_NotStoredOnIncident_M1()
+    {
+        using var app = new TestApp();
+        var body = new Dictionary<string, object?>
+        {
+            ["kind"] = "vue", ["name"] = "TypeError", ["message"] = "boom", ["route"] = "/dynamic/:moduleKey",
+            ["stack"] = "TypeError: boom\n"
+                + "    at f (https://example.invalid/alice@example.org:1:2)\n"
+                + "    at onSave (http://localhost/assets/RecordForm-BxY12abc.js:1:200)\n"
+                + "    at g (http://localhost/src/pages/Secret.vue:3:4)",
+        };
+        (await app.AsUser(null).PostAsJsonAsync(Url, body)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await OpsIncidentKit.FlushIncidents(app);
+
+        var incident = (await OpsIncidentKit.Incidents(app)).Single(i => i.Source == DynamicModules.Domain.Entities.Dynamic.IncidentSource.Client);
+        System.Text.Json.JsonSerializer.Deserialize<List<string>>(incident.Frames!).Should().Equal("onSave@RecordForm.js");
+    }
 }

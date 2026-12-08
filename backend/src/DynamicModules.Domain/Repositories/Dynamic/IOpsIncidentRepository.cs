@@ -32,7 +32,7 @@ public interface IOpsIncidentRepository
     /// 匿名回報的候選（O3 設計 §7.3）：產品缺陷、來源 server／client、<c>LastSeenUtc</c> 晚於水位（null＝全部），不論狀態；
     /// 依 <c>LastSeenUtc</c> 再依 Id 由舊到新取 <paramref name="take"/> 件（送成功後水位推進到這批最大值，舊的不會被跳過）。不追蹤。
     /// </summary>
-    Task<List<OpsIncident>> ListTelemetryCandidatesAsync(DateTime? afterUtc, int take, CancellationToken ct);
+    Task<List<OpsIncident>> ListTelemetryCandidatesAsync(DateTime? afterUtc, long afterId, int take, CancellationToken ct);
     /// <summary>這些來源未結、最近一次出現早於 cutoff 的事件自動結案（<c>expired</c>），排除 excludeCodes；回傳結案數。</summary>
     Task<int> ExpireBatchAsync(IReadOnlyCollection<IncidentSource> sources, IReadOnlyCollection<string> excludeCodes, DateTime cutoffUtc,
         DateTime nowUtc, int batchSize, CancellationToken ct);

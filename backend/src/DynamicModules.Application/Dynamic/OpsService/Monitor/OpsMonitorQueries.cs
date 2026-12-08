@@ -25,14 +25,14 @@ public sealed class OpsMonitorReader(
     AuthSettings auth, TimeProvider time, ISystemSettingRepository settings, CachedSystemPolicy policy)
 {
     /// <summary>地端匿名回報的水位（回報開著才有值）；<see cref="LoadCenterAsync"/> 載入後處理者標示才看得到（O3 §12.5）。</summary>
-    private DateTime? anonReportedThrough;
+    private Center.TelemetryCursor? anonReportedThrough;
 
     /// <summary>載入處理者標示要用的維運中心狀態；回傳事件摘要的 handler 在組摘要前呼叫。沒呼叫時照原文字（不會誤標已回報）。</summary>
     public async Task LoadCenterAsync(CancellationToken ct)
     {
         anonReportedThrough = env.Edition == Domain.Policies.PolicyDefinition.OnPremEdition
             && await policy.BoolAsync(Domain.Policies.PolicyCatalog.OpsTelemetryEnabled, ct)
-            ? Center.OpsCenterTelemetry.ParseUtc(await settings.GetValueAsync(Center.OpsCenterKeys.TelemetryReportedThrough, ct))
+            ? Center.TelemetryCursor.Parse(await settings.GetValueAsync(Center.OpsCenterKeys.TelemetryReportedThrough, ct))
             : null;
     }
 
@@ -93,12 +93,12 @@ public sealed class OpsMonitorReader(
         i.ResolvedReason is { } r ? Camel(r) : null, Handler(i), ManualResolvable(i));
 
     /// <summary>
-    /// 地端：回報開著、而且這件產品缺陷的最後出現時間不晚於回報水位 → <c>reportedAnon</c>（已匿名回報廠商，O3 §12.5）；其他照 <see cref="HandlerOf"/>。
+    /// 地端：回報開著、而且這件產品缺陷的（最後出現時間、Id）不晚於回報水位 → <c>reportedAnon</c>（已匿名回報廠商，O3 §12.5）；其他照 <see cref="HandlerOf"/>。
     /// 雲端的「已回報廠商」看推送結果，由 o3c 補。
     /// </summary>
     private string Handler(OpsIncident i) =>
         anonReportedThrough is { } through && i.Category == IncidentCategory.Defect
-            && i.Source is IncidentSource.Server or IncidentSource.Client && i.LastSeenUtc <= through
+            && i.Source is IncidentSource.Server or IncidentSource.Client && through.Covers(i.LastSeenUtc, i.Id)
             ? "reportedAnon"
             : HandlerOf(i.Category, env.Edition);
 

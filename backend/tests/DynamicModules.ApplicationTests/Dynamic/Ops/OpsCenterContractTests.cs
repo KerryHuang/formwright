@@ -54,6 +54,56 @@ public class OpsCenterContractTests
     private static readonly TelemetryPayload.Product Product =
         new("0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94", null, "1.2.0", "50309a766abc", "sqlite", "linux", true);
 
+    private static bool AnyRoute(IncidentSource source, string route) => true;
+
+    /// <summary>審查 M1：路由不在已登記的產品樣板就送 null；呼叫框只收產品程式碼格式（伺服器 DynamicModules.*、前端「函式@資產.js」）。</summary>
+    [Fact]
+    public void Build_UnregisteredRoute_Null_ForeignFrames_Dropped_M1()
+    {
+        var at = new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc);
+        var client = Defect(1, IncidentSource.Client, at, "0123456789abcdef");
+        client.Route = "/dynamic/payroll";
+        client.Frames = JsonSerializer.Serialize(new[] { "f@alice@example.org", "f@https://example.invalid/app.js", "onSave@RecordForm.js" });
+        var server = Defect(2, IncidentSource.Server, at);
+        server.Route = "api/v3/dynamic/modules/{key}";
+        server.Frames = JsonSerializer.Serialize(new[] { "System.Linq.Enumerable.First", "DynamicModules.App.Foo.Handle", "g@app.js" });
+        bool Known(IncidentSource s, string r) => s == IncidentSource.Server ? r == "api/v3/dynamic/modules/{key}" : r == "/dynamic/:moduleKey";
+
+        var built = TelemetryPayload.Build(Product, [client, server], Known)!;
+
+        OpsCenterSchemas.TelemetryError(built.Json).Should().BeNull();
+        var items = JsonNode.Parse(built.Json)!["items"]!.AsArray();
+        items[0]!["route"].Should().BeNull();
+        items[0]!["frames"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("onSave@RecordForm.js");
+        items[1]!["route"]!.GetValue<string>().Should().Be("api/v3/dynamic/modules/{key}");
+        items[1]!["frames"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("DynamicModules.App.Foo.Handle");
+        built.Json.Should().NotContain("payroll").And.NotContain("alice");
+    }
+
+    /// <summary>審查 M2：同一個 LastSeenUtc 的事件，水位要帶最後放進去那件的 Id。</summary>
+    [Fact]
+    public void Build_SameLastSeen_ThroughCarriesId_M2()
+    {
+        var at = new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc);
+        var built = TelemetryPayload.Build(Product, Enumerable.Range(1, 25).Select(n => Defect(n, IncidentSource.Server, at, n.ToString("x16"))).ToList(), AnyRoute)!;
+        built.Count.Should().Be(20);
+        built.Through.Should().Be(new TelemetryCursor(at, 20));
+    }
+
+    [Theory]
+    [InlineData("2026-12-08T09:00:00.0000000Z#42", 42L)]
+    [InlineData("2026-12-08T09:00:00.0000000Z", long.MaxValue)]
+    public void Cursor_Parse_NewAndOldFormat_M2(string text, long id)
+    {
+        var c = TelemetryCursor.Parse(text)!;
+        c.Should().Be(new TelemetryCursor(new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc), id));
+        TelemetryCursor.Parse(c.Format()).Should().Be(c);
+        c.Covers(c.Utc, 42).Should().BeTrue();
+        c.Covers(c.Utc.AddTicks(1), 1).Should().BeFalse();
+        TelemetryCursor.Parse("壞掉#1").Should().BeNull();
+        TelemetryCursor.Parse("2026-12-08T09:00:00Z#abc").Should().BeNull();
+    }
+
     private static OpsIncident Defect(long id, IncidentSource source, DateTime lastSeen, string fingerprint = "1a2b3c4d5e6f7a8b") => new()
     {
         Id = id, Fingerprint = fingerprint, FingerprintVersion = 1, Source = source, Category = IncidentCategory.Defect,
@@ -73,10 +123,10 @@ public class OpsCenterContractTests
     public void Build_OnlyWhitelistedFields_HoursTruncated_SchemaValid()
     {
         var at = new DateTime(2026, 12, 8, 9, 41, 27, DateTimeKind.Utc);
-        var built = TelemetryPayload.Build(Product, [Defect(1, IncidentSource.Server, at), Defect(2, IncidentSource.Client, at.AddMinutes(5), "0123456789abcdef")])!;
+        var built = TelemetryPayload.Build(Product, [Defect(1, IncidentSource.Server, at), Defect(2, IncidentSource.Client, at.AddMinutes(5), "0123456789abcdef")], AnyRoute)!;
 
         built.Count.Should().Be(2);
-        built.ThroughUtc.Should().Be(at.AddMinutes(5));
+        built.Through.Should().Be(new TelemetryCursor(at.AddMinutes(5), 2));
         OpsCenterSchemas.TelemetryError(built.Json).Should().BeNull();
         var root = JsonNode.Parse(built.Json)!.AsObject();
         root.Select(p => p.Key).Should().BeEquivalentTo("schema", "installationId", "label", "product", "runtime", "items");
@@ -100,7 +150,7 @@ public class OpsCenterContractTests
     {
         var i = Defect(1, source, new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc));
         i.Category = category;
-        TelemetryPayload.Build(Product, [i]).Should().BeNull();
+        TelemetryPayload.Build(Product, [i], AnyRoute).Should().BeNull();
     }
 
     [Fact]
@@ -111,7 +161,7 @@ public class OpsCenterContractTests
         i.Route = "/api/客戶/1";
         i.Frames = JsonSerializer.Serialize(new[] { "含中文的框", "DynamicModules.Ok.Run", "a b" });
         i.FirstVersion = "版本一";
-        var built = TelemetryPayload.Build(Product with { Commit = "not-hex!" }, [i])!;
+        var built = TelemetryPayload.Build(Product with { Commit = "not-hex!" }, [i], AnyRoute)!;
         OpsCenterSchemas.TelemetryError(built.Json).Should().BeNull();
         var item = JsonNode.Parse(built.Json)!["items"]![0]!;
         item["exceptionType"]!.GetValue<string>().Should().Be("Error");
@@ -133,10 +183,10 @@ public class OpsCenterContractTests
             i.Route = "/" + new string('r', 190);
             return i;
         }).ToList();
-        var built = TelemetryPayload.Build(Product, incidents)!;
+        var built = TelemetryPayload.Build(Product, incidents, AnyRoute)!;
         built.Count.Should().BeLessThan(20);
         System.Text.Encoding.UTF8.GetByteCount(built.Json).Should().BeLessThanOrEqualTo(TelemetryPayload.MaxBytes);
-        built.ThroughUtc.Should().Be(at.AddMinutes(built.Count - 1), "從最舊的開始放，水位停在最後放進去的那件");
+        built.Through.Should().Be(new TelemetryCursor(at.AddMinutes(built.Count - 1), built.Count), "從最舊的開始放，水位停在最後放進去的那件");
     }
 
     private static IEnumerable<object[]> Cases(string file, string? section, string kind)

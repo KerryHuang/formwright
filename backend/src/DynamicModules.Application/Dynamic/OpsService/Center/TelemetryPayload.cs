@@ -20,18 +20,19 @@ public static partial class TelemetryPayload
 
     public const string Schema = "fw.telemetry.v1";
 
-    /// <summary>組好的一份回報：原文、件數、這批事件最大的 <c>LastSeenUtc</c>（成功後水位推進到這裡）。</summary>
-    public sealed record Built(string Json, int Count, DateTime ThroughUtc);
+    /// <summary>組好的一份回報：原文、件數、最後放進去那件的游標（成功後水位推進到這裡，審查 M2）。</summary>
+    public sealed record Built(string Json, int Count, TelemetryCursor Through);
 
     public sealed record Product(string InstallationId, string? Label, string Version, string Commit, string Database, string Os, bool Container);
 
     /// <summary>
     /// 從舊到新取事件組成一份；超過 <see cref="MaxBytes"/> 就從最新的一件開始少放，其餘下一輪。沒有可送的事件回 null。
-    /// <paramref name="incidents"/> 應已依 <c>LastSeenUtc</c> 由舊到新排好（<c>ListTelemetryCandidatesAsync</c>）。
+    /// <paramref name="incidents"/> 應已依 <c>LastSeenUtc</c>、<c>Id</c> 由舊到新排好（<c>ListTelemetryCandidatesAsync</c>）。
+    /// <paramref name="isProductRoute"/>：路由是不是已登記的產品樣板（<see cref="IProductRouteCatalog"/>），不是就送 null。
     /// </summary>
-    public static Built? Build(Product p, IReadOnlyList<OpsIncident> incidents)
+    public static Built? Build(Product p, IReadOnlyList<OpsIncident> incidents, Func<IncidentSource, string, bool> isProductRoute)
     {
-        var items = incidents.Take(MaxItems).Select(i => (Incident: i, Item: Item(i))).Where(x => x.Item is not null).ToList();
+        var items = incidents.Take(MaxItems).Select(i => (Incident: i, Item: Item(i, isProductRoute))).Where(x => x.Item is not null).ToList();
         while (items.Count > 0)
         {
             var json = JsonSerializer.Serialize(new
@@ -44,14 +45,14 @@ public static partial class TelemetryPayload
                 items = items.Select(x => x.Item).ToList(),
             });
             if (System.Text.Encoding.UTF8.GetByteCount(json) <= MaxBytes)
-                return new Built(json, items.Count, items.Max(x => x.Incident.LastSeenUtc));
+                return new Built(json, items.Count, TelemetryCursor.Of(items[^1].Incident));
             items.RemoveAt(items.Count - 1);
         }
         return null;
     }
 
     /// <summary>一件事件的回報內容；不是伺服器或前端的產品缺陷回 null（不送）。</summary>
-    private static object? Item(OpsIncident i)
+    private static object? Item(OpsIncident i, Func<IncidentSource, string, bool> isProductRoute)
     {
         if (i.Category != IncidentCategory.Defect || i.Source is not (IncidentSource.Server or IncidentSource.Client)) return null;
         if (!FingerprintPattern().IsMatch(i.Fingerprint)) return null;
@@ -64,8 +65,8 @@ public static partial class TelemetryPayload
             source = i.Source == IncidentSource.Server ? "server" : "client",
             exceptionType = name is not null && ExceptionTypePattern().IsMatch(name) ? name : "Error",
             titleKey = i.Source == IncidentSource.Server ? IncidentTitles.ServerError : IncidentTitles.ClientError,
-            route = i.Route is not null && RoutePattern().IsMatch(i.Route) ? i.Route : null,
-            frames = Frames(i.Frames),
+            route = i.Route is { } route && RoutePattern().IsMatch(route) && isProductRoute(i.Source, route) ? route : null,
+            frames = Frames(i.Frames, i.Source),
             count = Math.Max(1, i.OccurrenceCount),
             firstSeenHour = Hour(i.FirstSeenUtc),
             lastSeenHour = Hour(i.LastSeenUtc),
@@ -74,13 +75,17 @@ public static partial class TelemetryPayload
         };
     }
 
-    /// <summary>事件的呼叫框 JSON；讀不到或不合格式的框丟掉（O3 之前開的事件沒有框，送空陣列）。</summary>
-    private static List<string> Frames(string? json)
+    /// <summary>
+    /// 事件的呼叫框 JSON；讀不到或不是產品程式碼格式的框丟掉（O3 之前開的事件沒有框，送空陣列）。
+    /// 伺服器只收 <c>DynamicModules.</c> 開頭的「命名空間.類別.方法」；前端只收「函式@產品打包資產.js」（審查 M1：只驗字元不夠）。
+    /// </summary>
+    private static List<string> Frames(string? json, IncidentSource source)
     {
         if (string.IsNullOrEmpty(json)) return [];
+        var pattern = source == IncidentSource.Server ? ServerFramePattern() : ClientFramePattern();
         try
         {
-            return JsonSerializer.Deserialize<List<string>>(json)?.Where(f => f is not null && FramePattern().IsMatch(f)).Take(3).ToList() ?? [];
+            return JsonSerializer.Deserialize<List<string>>(json)?.Where(f => f is { Length: <= 200 } && pattern.IsMatch(f)).Take(3).ToList() ?? [];
         }
         catch (JsonException)
         {
@@ -103,8 +108,11 @@ public static partial class TelemetryPayload
     [GeneratedRegex(@"^[A-Za-z0-9_.:{}/-]{1,200}\z")]
     private static partial Regex RoutePattern();
 
-    [GeneratedRegex(@"^[A-Za-z0-9_.$<>@?/-]{1,200}\z")]
-    private static partial Regex FramePattern();
+    [GeneratedRegex(@"^DynamicModules(\.[A-Za-z_$<>][A-Za-z0-9_$<>]*)+\z")]
+    private static partial Regex ServerFramePattern();
+
+    [GeneratedRegex(@"^(\?|[A-Za-z_$][A-Za-z0-9_$.<>/]{0,99})@[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\.m?js\z")]
+    private static partial Regex ClientFramePattern();
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}\z")]
     private static partial Regex VersionPattern();

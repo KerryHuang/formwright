@@ -195,7 +195,7 @@ public class OpsController(IMediator mediator) : ControllerBase
     [TypeFilter(typeof(ClientErrorGuardFilter))]
     public async Task<IActionResult> ClientErrors(ClientErrorReport report)
     {
-        var result = await mediator.Send(new ReportClientErrorRequest(report, User.FindFirstValue(ClaimTypes.NameIdentifier)));
+        var result = await mediator.Send(new ReportClientErrorRequest(report, User.FindFirstValue(ClaimTypes.NameIdentifier), Request.Host.Value));
         return result.IsSuccess ? NoContent() : result.ToActionResult(this);
     }
 }

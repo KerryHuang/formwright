@@ -61,7 +61,8 @@ public partial class ReportClientErrorHandler(
         var now = time.GetUtcNow().UtcDateTime;
         inbox.Post(new IncidentSignal
         {
-            Fingerprint = fingerprint, Source = IncidentSource.Client, Category = IncidentCategory.Defect, Severity = IncidentSeverity.Info, Frames = frames,
+            Fingerprint = fingerprint, Source = IncidentSource.Client, Category = IncidentCategory.Defect, Severity = IncidentSeverity.Info,
+            Frames = ErrorFingerprint.ProductClientFrames(stack, request.Host),
             Code = Cut($"{r.Kind}:{name ?? "Error"}", 100)!, TitleKey = IncidentTitles.ClientError, TitleParams = IncidentTitles.Client(name, route, moduleKey),
             NormalizedMessage = SensitiveTextMask.Apply(ErrorFingerprint.NormalizeMessage(SensitiveTextMask.Apply(message))),
             ModuleKey = moduleKey, Route = IncidentTitles.RouteTemplate(route), OccurredUtc = now, Version = Cut(r.Version, ClientErrorLimits.VersionMax) ?? env.Version,
@@ -73,7 +74,8 @@ public partial class ReportClientErrorHandler(
     }
 
     /// <summary>去掉 ? 與 # 之後的部分；不是 / 開頭就丟掉（route 會進指紋，不能讓匿名使用者灌任意值）。</summary>
-    private static string? CleanRoute(string? raw)
+    /// <summary>前端帶來的路由：去掉查詢字串與錨點、要以 / 開頭（匿名回報的前端路由清單也用同一套，<see cref="Center.OpsCenterClientRoutes"/>）。</summary>
+    internal static string? CleanRoute(string? raw)
     {
         if (raw is null) return null;
         var cut = raw.IndexOfAny(['?', '#']);

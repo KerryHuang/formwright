@@ -8,15 +8,16 @@ namespace DynamicModules.Application.Dynamic.DemoService;
 /// <summary>
 /// Demo 站的維運中心種子（O3 設計 §13.4）：同意標記 <c>demo</c>（Demo 站視為已同意，不走等待期）、安裝識別碼，
 /// 以及「最近送出內容」兩筆歷史——一筆 <c>accepted</c>、一筆 <c>rateLimited</c>（含 Retry-After），失敗分支一進分頁就看得到。
-/// 只在 Demo 站（<c>Demo:LoginEnabled</c>）由 <see cref="Commands.GenerateDemoData.GenerateDemoDataHandler"/> 呼叫：
-/// 客戶安裝按「產生 Demo 資料」不寫同意標記，不能因此略過升級客戶的等待期。
+/// 只在 Demo 站（<c>Demo:LoginEnabled</c>）由 <see cref="Commands.GenerateDemoData.GenerateDemoDataHandler"/> 呼叫，而且部署標籤要是
+/// <c>demo</c>（<c>OpsCenter:Label</c>，2026-12-08 domain-advisor 分流）：客戶安裝按「產生 Demo 資料」不寫同意標記，不能因此略過升級客戶的等待期。
 /// </summary>
 public sealed class DemoOpsCenter(
     ISystemSettingRepository settings, IOpsCenterSentLogRepository sentLog, IOpsEnvironment env, IDatabaseInfo database, IRuntimeFacts runtime,
-    TimeProvider time)
+    IOpsCenterClient client, IProductRouteCatalog routes, TimeProvider time)
 {
     public async Task ApplyAsync(CancellationToken ct)
     {
+        if (client.Label != "demo") return;
         var now = time.GetUtcNow().UtcDateTime;
         var installationId = await settings.GetValueAsync(OpsCenterKeys.InstallationId, ct) ?? Guid.NewGuid().ToString("D");
         await settings.SetAsync(OpsCenterKeys.InstallationId, installationId, ct);
@@ -24,8 +25,9 @@ public sealed class DemoOpsCenter(
 
         var product = new TelemetryPayload.Product(installationId, "demo", env.Version, env.Commit, database.Provider, runtime.Os, runtime.Container);
         var accepted = TelemetryPayload.Build(product, [Sample("a1b2c3d4e5f60718", IncidentSource.Server, now.AddDays(-1), "InvalidOperationException",
-            "api/v3/dynamic/records/{id}")])!;
-        var limited = TelemetryPayload.Build(product, [Sample("0f1e2d3c4b5a6978", IncidentSource.Client, now.AddHours(-3), "TypeError", "/m/{key}")])!;
+            "api/v3/dynamic/modules/{key}/records")], routes.IsProductRoute)!;
+        var limited = TelemetryPayload.Build(product, [Sample("0f1e2d3c4b5a6978", IncidentSource.Client, now.AddHours(-3), "TypeError",
+            "/dynamic/:moduleKey")], routes.IsProductRoute)!;
         sentLog.Add(new OpsCenterSentLog
         {
             SentUtc = now.AddDays(-1).AddMinutes(5), Kind = OpsCenterSentLog.KindTelemetry, Endpoint = OpsCenterTelemetry.TelemetryPath,

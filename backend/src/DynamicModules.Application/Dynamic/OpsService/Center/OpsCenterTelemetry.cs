@@ -66,7 +66,7 @@ public sealed record LatestRelease(string Version, string PublishedUtc, string? 
 public sealed class OpsCenterTelemetry(
     IOpsCenterClient client, IOpsEnvironment env, IDatabaseInfo database, IRuntimeFacts runtime, CachedSystemPolicy policy,
     ISystemSettingRepository settings, IOpsIncidentRepository incidents, ISender sender, IIncidentInbox inbox, TimeProvider time,
-    ILogger<OpsCenterTelemetry> logger)
+    IProductRouteCatalog routes, ILogger<OpsCenterTelemetry> logger)
 {
     /// <summary>
     /// 沒經過精靈的安裝，從發出說明通知到第一份回報要等幾小時（O3-U2 主控裁決；寫死，交付說明列出待使用者確認）。
@@ -143,18 +143,18 @@ public sealed class OpsCenterTelemetry(
         if (ConsentStartsAt(consent) is { } starts && now < starts) return;
         if (ParseUtc(await settings.GetValueAsync(OpsCenterKeys.RetryAfter, ct)) is { } retry && now < retry) return;
 
-        var watermark = ParseUtc(await settings.GetValueAsync(OpsCenterKeys.TelemetryReportedThrough, ct));
-        var candidates = await incidents.ListTelemetryCandidatesAsync(watermark, TelemetryPayload.MaxItems, ct);
+        var watermark = TelemetryCursor.Parse(await settings.GetValueAsync(OpsCenterKeys.TelemetryReportedThrough, ct));
+        var candidates = await incidents.ListTelemetryCandidatesAsync(watermark?.Utc, watermark?.Id ?? 0, TelemetryPayload.MaxItems, ct);
         if (candidates.Count == 0) return;
         var installationId = (string)Lease(await sender.Send(new EnsureInstallationIdRequest(fence()), ct)).Data!;
         var built = TelemetryPayload.Build(new TelemetryPayload.Product(installationId, client.Label, env.Version, env.Commit, database.Provider,
-            runtime.Os, runtime.Container), candidates);
+            runtime.Os, runtime.Container), candidates, routes.IsProductRoute);
         if (built is null || OpsCenterSchemas.FirstError(OpsCenterSchemas.Telemetry, built.Json) is { } localError && LocalReject(localError))
         {
             // 組不出合格的一份（不該發生）：不送、水位照推進（不每輪重試同一批）、開產品缺陷事件
-            var through = built?.ThroughUtc ?? candidates.Max(c => c.LastSeenUtc);
+            var through = built?.Through ?? TelemetryCursor.Of(candidates[^1]);
             Lease(await sender.Send(new SaveCenterSettingsRequest(fence(),
-                new Dictionary<string, string?> { [OpsCenterKeys.TelemetryReportedThrough] = Iso(through) }), ct));
+                new Dictionary<string, string?> { [OpsCenterKeys.TelemetryReportedThrough] = through.Format() }), ct));
             return;
         }
 
@@ -170,12 +170,12 @@ public sealed class OpsCenterTelemetry(
         switch (reply.Status)
         {
             case 202:
-                values[OpsCenterKeys.TelemetryReportedThrough] = Iso(built.ThroughUtc);
+                values[OpsCenterKeys.TelemetryReportedThrough] = built.Through.Format();
                 values[OpsCenterKeys.RetryAfter] = null;
                 break;
             case 400:
                 // 不推進也不重試同一批會每輪重送同一份壞資料：水位照推進，開產品缺陷事件（§7.3 回應表）
-                values[OpsCenterKeys.TelemetryReportedThrough] = Iso(built.ThroughUtc);
+                values[OpsCenterKeys.TelemetryReportedThrough] = built.Through.Format();
                 var path = BodyField(reply.Body, "path");
                 logger.LogError("匿名回報被維運中心拒收（400），欄位 {Path}", path);
                 Rejected(400, path);

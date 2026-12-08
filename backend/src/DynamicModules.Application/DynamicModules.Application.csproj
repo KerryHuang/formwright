@@ -32,7 +32,7 @@
     <EmbeddedResource Include="$(SharedDir)\quasar-langs.json" LogicalName="quasar-langs.json" />
     <EmbeddedResource Include="$(SharedDir)\formula-result-types.json" LogicalName="formula-result-types.json" />
     <!-- 廠商維運中心的契約（O3 §7.2、§8.2）：產品送出前與讀回應時用同一份 schema -->
-    <EmbeddedResource Include="$(SharedDir)\ops-center\telemetry.v1.schema.json;$(SharedDir)\ops-center\releases.v1.schema.json" LogicalName="ops-center/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(SharedDir)\ops-center\telemetry.v1.schema.json;$(SharedDir)\ops-center\releases.v1.schema.json;$(SharedDir)\ops-center\client-routes.json" LogicalName="ops-center/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- 檢查實際要內嵌的項目：ui.json 少於 4 份、資源名重複、或缺 quasar-langs.json 就讓建置失敗（Docker 漏 COPY shared/ 時在 dotnet publish 就擋下）。 -->

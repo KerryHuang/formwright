@@ -86,8 +86,25 @@ public sealed class OpsCenterWriteHandlers(
             row.ResponseSummary = Cut(r.Summary, OpsCenterSentLog.ResponseSummaryMax);
             row.DurationMs = r.DurationMs;
         }
-        await ApplyAsync(r.Settings, ct);
-        if (r.Notice is { } n && await settings.GetValueAsync(OpsCenterKeys.NotifiedVersion, ct) != n.Version)
+        var values = r.Settings;
+        var notice = r.Notice;
+        if (values.ContainsKey(OpsCenterKeys.LatestRelease) || notice is not null)
+        {
+            // 審查 M7：排程與「立即檢查」可能並行，回應亂序時以較晚送出的查詢（送出紀錄 Id 較大）為準，舊結果不覆蓋、不通知
+            var seq = long.TryParse(await settings.GetValueAsync(OpsCenterKeys.LatestReleaseSeq, ct), NumberStyles.None, CultureInfo.InvariantCulture,
+                out var s) ? s : 0;
+            if (r.LogId < seq)
+            {
+                values = values.Where(kv => kv.Key != OpsCenterKeys.LatestRelease).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal);
+                notice = null;
+            }
+            else
+            {
+                await settings.SetAsync(OpsCenterKeys.LatestReleaseSeq, r.LogId.ToString(CultureInfo.InvariantCulture), ct);
+            }
+        }
+        await ApplyAsync(values, ct);
+        if (notice is { } n && IsNewer(n.Version, await settings.GetValueAsync(OpsCenterKeys.NotifiedVersion, ct)))
         {
             await notifier.NotifyAsync(NotificationKinds.OpsUpdateAvailable, OpsCenterNotices.UpdateTitle,
                 new Dictionary<string, object> { ["version"] = n.Version, ["security"] = n.Security ? "true" : "false" }, ct);
@@ -137,6 +154,11 @@ public sealed class OpsCenterWriteHandlers(
     }
 
     private static string? Cut(string? s, int max) => s is null || s.Length <= max ? s : s[..max];
+
+    /// <summary>版本比已通知的最高版本新（沒通知過、或舊值讀不懂時也算新）。</summary>
+    private static bool IsNewer(string version, string? notified) =>
+        Domain.Ops.SemanticVersion.TryParse(version, out var v)
+        && (!Domain.Ops.SemanticVersion.TryParse(notified, out var last) || v.CompareTo(last) > 0);
 }
 
 /// <summary>

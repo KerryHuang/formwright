@@ -228,8 +228,12 @@ public class OpsCenterTelemetryTests : IDisposable
         var incident = (await Incidents(_app)).Single(i => i.TitleKey == IncidentTitles.TelemetryRejected);
         incident.Category.Should().Be(IncidentCategory.Defect);
         incident.TitleParamsJson.Should().Contain("/items/0/route").And.Contain("400");
+        var first = _client.Posted.Single();
         await RunRound(_app);
-        _client.Posted.Should().HaveCount(1);
+        // 下一輪只可能送「回報被拒」這件新事件，被拒的那一批不重送。
+        var fingerprint = System.Text.Json.JsonDocument.Parse(first).RootElement
+            .GetProperty("items")[0].GetProperty("fingerprint").GetString()!;
+        _client.Posted.Skip(1).Should().NotContain(p => p.Contains(fingerprint));
     }
 
     private async Task IncidentInboxDrainFlush()
@@ -519,6 +523,7 @@ public class OpsCenterTelemetryTests : IDisposable
     [Fact]
     public async Task DemoSeed_TwoSentLogs_ConsentDemo()
     {
+        _client.Label = "demo";
         await using (var scope = _app.Services.CreateAsyncScope())
         {
             await scope.ServiceProvider.GetRequiredService<DynamicModules.Application.Dynamic.DemoService.DemoOpsCenter>().ApplyAsync(CancellationToken.None);
@@ -537,5 +542,128 @@ public class OpsCenterTelemetryTests : IDisposable
         var status = await _app.AsUser().GetFromJsonAsync<JsonElement>(CenterBase);
         status.GetProperty("telemetry").GetProperty("consent").GetString().Should().Be("demo");
         status.GetProperty("telemetry").GetProperty("lastSent").GetProperty("resultCode").GetString().Should().Be("rateLimited");
+    }
+
+    /// <summary>審查 M2：21 件同一個 LastSeenUtc，第一輪送 20 件，第二輪要送到第 21 件（水位是時間＋Id 的複合游標）。</summary>
+    [Fact]
+    public async Task SameLastSeen_21Incidents_AllSentAcrossRounds_M2()
+    {
+        await Consent(OpsCenterKeys.ConsentWizard);
+        var at = Now;
+        for (var n = 0; n < 21; n++) await Seed($"same{n}", at: at);
+        _client.Telemetry = _ => FakeOpsCenterClient.Reply(202, """{"accepted":1}""");
+
+        await RunRound(_app);
+        _app.Time.Advance(TimeSpan.FromMinutes(1));
+        await RunRound(_app);
+        await RunRound(_app);
+
+        _client.Posted.Should().HaveCount(2, "第三輪沒有新事件就不送");
+        var counts = _client.Posted.Select(p => JsonNode.Parse(p)!["items"]!.AsArray().Count).ToList();
+        counts.Should().Equal(20, 1);
+        var sent = _client.Posted.SelectMany(p => JsonNode.Parse(p)!["items"]!.AsArray().Select(i => i!["fingerprint"]!.GetValue<string>())).ToList();
+        sent.Should().OnlyHaveUniqueItems().And.HaveCount(21);
+    }
+
+    private static IncidentSignal Routed(string name, IncidentSource source, string? route, DateTime at, IReadOnlyList<string>? frames = null) => new()
+    {
+        Fingerprint = ErrorFingerprint.ForInfra("o3b-route", name), Source = source, Category = IncidentCategory.Defect, Severity = IncidentSeverity.Warning,
+        Code = name, TitleKey = source == IncidentSource.Client ? IncidentTitles.ClientError : IncidentTitles.ServerError,
+        TitleParams = source == IncidentSource.Client ? IncidentTitles.Client("TypeError", null, null) : IncidentTitles.Server("System.Exception", null, null),
+        Route = route, OccurredUtc = at, Version = "1.2.0", Frames = frames ?? [],
+    };
+
+    /// <summary>
+    /// 審查 M1：路由要是已登記的產品樣板才送（前端對照共用路由清單、伺服器對照實際端點），客戶自訂代碼段的路由送 null；
+    /// 呼叫框要是產品程式碼的格式（伺服器 DynamicModules.*、前端「函式@產品資產.js」）。
+    /// </summary>
+    [Fact]
+    public async Task Report_UnregisteredRouteAndForeignFrames_NotSent_M1()
+    {
+        await Consent(OpsCenterKeys.ConsentWizard);
+        var serverRoute = _app.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Select(e => e.RoutePattern.RawText).First(r => r == "api/v3/dynamic/system/ops/center");
+        await Record(_app, Routed("clientKnown", IncidentSource.Client, "/dynamic/:moduleKey", Now, ["onSave@RecordForm.js"]));
+        await Record(_app, Routed("clientPayroll", IncidentSource.Client, "/dynamic/payroll", Now, ["f@alice@example.org", "g@app.js"]));
+        await Record(_app, Routed("serverKnown", IncidentSource.Server, serverRoute, Now, ["DynamicModules.App.Foo.Handle", "System.Linq.Enumerable.First"]));
+        await Record(_app, Routed("serverFake", IncidentSource.Server, "api/v3/dynamic/payroll/{id}", Now));
+        _client.Telemetry = _ => FakeOpsCenterClient.Reply(202, """{"accepted":4}""");
+
+        await RunRound(_app);
+
+        var items = JsonNode.Parse(_client.Posted.Single())!["items"]!.AsArray().ToDictionary(
+            i => i!["fingerprint"]!.GetValue<string>(), i => i!);
+        string? RouteOf(string name) => items[ErrorFingerprint.ForInfra("o3b-route", name)]!["route"]?.GetValue<string>();
+        List<string> FramesOf(string name) => items[ErrorFingerprint.ForInfra("o3b-route", name)]!["frames"]!.AsArray().Select(f => f!.GetValue<string>()).ToList();
+        RouteOf("clientKnown").Should().Be("/dynamic/:moduleKey");
+        RouteOf("clientPayroll").Should().BeNull("客戶自訂的模組代碼不是產品路由樣板");
+        RouteOf("serverKnown").Should().Be(serverRoute);
+        RouteOf("serverFake").Should().BeNull();
+        FramesOf("clientKnown").Should().Equal("onSave@RecordForm.js");
+        FramesOf("clientPayroll").Should().Equal("g@app.js");
+        FramesOf("serverKnown").Should().Equal("DynamicModules.App.Foo.Handle");
+        _client.Posted.Single().Should().NotContain("payroll").And.NotContain("alice");
+    }
+
+    /// <summary>
+    /// 審查 M7：兩次版本查詢亂序完成（後送出的先寫回 1.4.0、先送出的後寫回 1.3.0），最新版本不倒退、1.3.0 不通知；
+    /// 下一輪再查到 1.4.0 也不重複通知；之後出 1.5.0 才再通知。
+    /// </summary>
+    [Fact]
+    public async Task StaleUpdateCheck_NoRollback_NoRenotify_M7()
+    {
+        async Task<long> Begin() => (long)(await Send(_app, new BeginCenterSendRequest(null, OpsCenterSentLog.KindUpdateCheck,
+            OpsCenterTelemetry.ReleasesPath, null, 0))).Data!;
+        FinishCenterSendRequest Finish(long id, string v) => new(null, id, 200, "accepted", $"latest={v}", 5,
+            new Dictionary<string, string?> { [OpsCenterKeys.LatestRelease] = new LatestRelease(v, "2026-12-08T00:00:00Z", null, false, Now).ToJson() },
+            new UpdateNotice(v, false));
+        var older = await Begin();
+        var newer = await Begin();
+
+        (await Send(_app, Finish(newer, "1.4.0"))).IsSuccess.Should().BeTrue();
+        (await Send(_app, Finish(older, "1.3.0"))).IsSuccess.Should().BeTrue();
+
+        LatestRelease.Parse((await Settings())[OpsCenterKeys.LatestRelease])!.Version.Should().Be("1.4.0");
+        var notices = await Notices(NotificationKinds.OpsUpdateAvailable);
+        notices.Should().NotBeEmpty().And.OnlyContain(n => n.DataJson!.Contains("1.4.0"));
+        var count = notices.Count;
+
+        _client.Releases = () => FakeOpsCenterClient.Reply(200, FakeOpsCenterClient.ReleasesJson(("1.4.0", false)));
+        await RunRound(_app);
+        (await Notices(NotificationKinds.OpsUpdateAvailable)).Should().HaveCount(count, "同一個版本只通知一次");
+
+        _client.Releases = () => FakeOpsCenterClient.Reply(200, FakeOpsCenterClient.ReleasesJson(("1.5.0", false), ("1.4.0", false)));
+        _app.Time.Advance(TimeSpan.FromHours(7));
+        await RunRound(_app);
+        (await Notices(NotificationKinds.OpsUpdateAvailable)).Should().HaveCount(count * 2).And.Contain(n => n.DataJson!.Contains("1.5.0"));
+    }
+
+    /// <summary>審查 S1：升級客戶的等待期（通知後 24 小時）內顯示 waiting，過了顯示 noticed（照常送），不再顯示「某時間後開始」。</summary>
+    [Fact]
+    public async Task ConsentStatus_WaitingThenNoticed_S1()
+    {
+        await Consent(Now.AddHours(-1).ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        var status = await _app.AsUser().GetFromJsonAsync<JsonElement>(CenterBase);
+        status.GetProperty("telemetry").GetProperty("consent").GetString().Should().Be("waiting");
+
+        await Consent(Now.AddHours(-48).ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        status = await _app.AsUser().GetFromJsonAsync<JsonElement>(CenterBase);
+        status.GetProperty("telemetry").GetProperty("consent").GetString().Should().Be("noticed");
+    }
+
+    /// <summary>domain-advisor 分流（2026-12-08）：Demo 種子只在部署標籤是 demo 時寫（同意值、送出紀錄都不寫），Demo 登入開著但標籤不是 demo 也不寫。</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("dev")]
+    public async Task DemoSeed_NotDemoLabel_NothingWritten(string? label)
+    {
+        _client.Label = label;
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<DynamicModules.Application.Dynamic.DemoService.DemoOpsCenter>().ApplyAsync(CancellationToken.None);
+            await scope.ServiceProvider.GetRequiredService<DynamicDbContext>().SaveChangesAsync();
+        }
+        (await Settings()).Should().NotContainKey(OpsCenterKeys.TelemetryConsent);
+        (await SentLogs()).Should().BeEmpty();
     }
 }

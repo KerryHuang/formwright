@@ -29,8 +29,8 @@ public sealed record SentLogDetail(SentLogItem Item, string? PayloadJson);
 public sealed record SentLogPage(IReadOnlyList<SentLogItem> Items, long? NextBeforeId);
 
 /// <summary>
-/// 匿名回報的狀態。<see cref="Consent"/>：<c>wizard</c>、<c>demo</c>、<c>waiting</c>（等待期中，<see cref="StartsAtUtc"/> 開始送）、
-/// <c>notAsked</c>（還沒發說明通知）。
+/// 匿名回報的狀態。<see cref="Consent"/>：<c>wizard</c>、<c>demo</c>、<c>waiting</c>（等待期中，<see cref="StartsAtUtc"/> 開始送；
+/// 同意值讀不懂時也是這個，不送）、<c>noticed</c>（發過說明通知、等待期已過，照常送）、<c>notAsked</c>（還沒發說明通知）。
 /// </summary>
 public sealed record TelemetryStatus(bool Enabled, int IntervalMinutes, string Consent, DateTime? StartsAtUtc, string? InstallationId,
     DateTime? ReportedThroughUtc, DateTime? RetryAfterUtc, SentLogItem? LastSent);
@@ -65,7 +65,8 @@ public sealed class OpsCenterCheckThrottle(TimeProvider time)
 }
 
 public sealed class OpsCenterQueryHandlers(
-    IOpsCenterClient client, IOpsEnvironment env, CachedSystemPolicy policy, ISystemSettingRepository settings, IOpsCenterSentLogRepository logs)
+    IOpsCenterClient client, IOpsEnvironment env, CachedSystemPolicy policy, ISystemSettingRepository settings, IOpsCenterSentLogRepository logs,
+    TimeProvider time)
     : IRequestHandler<GetOpsCenterStatusRequest, ServiceResult>, IRequestHandler<ListOpsCenterSentRequest, ServiceResult>,
         IRequestHandler<GetOpsCenterSentRequest, ServiceResult>
 {
@@ -73,7 +74,7 @@ public sealed class OpsCenterQueryHandlers(
     public const int PageSize = 50;
 
     public async Task<ServiceResult> Handle(GetOpsCenterStatusRequest request, CancellationToken ct) =>
-        ServiceResult.Success(await OpsCenterStatusReader.ReadAsync(client, env, policy, settings, logs, ct));
+        ServiceResult.Success(await OpsCenterStatusReader.ReadAsync(client, env, policy, settings, logs, time, ct));
 
     public async Task<ServiceResult> Handle(ListOpsCenterSentRequest request, CancellationToken ct)
     {
@@ -91,7 +92,7 @@ public sealed class OpsCenterQueryHandlers(
 internal static class OpsCenterStatusReader
 {
     public static async Task<OpsCenterStatus> ReadAsync(IOpsCenterClient client, IOpsEnvironment env, CachedSystemPolicy policy,
-        ISystemSettingRepository settings, IOpsCenterSentLogRepository logs, CancellationToken ct)
+        ISystemSettingRepository settings, IOpsCenterSentLogRepository logs, TimeProvider time, CancellationToken ct)
     {
         if (env.Edition != PolicyDefinition.OnPremEdition) return new OpsCenterStatus(env.Edition, client.PublicConfigured, client.Label, null, null);
         var consent = await settings.GetValueAsync(OpsCenterKeys.TelemetryConsent, ct);
@@ -102,11 +103,13 @@ internal static class OpsCenterStatusReader
             {
                 null => "notAsked",
                 OpsCenterKeys.ConsentWizard or OpsCenterKeys.ConsentDemo => consent,
+                // 審查 S1：等待期過了就是照常送，不再顯示「某時間後開始」
+                _ when starts is { } st && st != DateTime.MaxValue && time.GetUtcNow().UtcDateTime >= st => "noticed",
                 _ => "waiting",
             },
             starts == DateTime.MaxValue ? null : starts,
             await settings.GetValueAsync(OpsCenterKeys.InstallationId, ct),
-            OpsCenterTelemetry.ParseUtc(await settings.GetValueAsync(OpsCenterKeys.TelemetryReportedThrough, ct)),
+            TelemetryCursor.Parse(await settings.GetValueAsync(OpsCenterKeys.TelemetryReportedThrough, ct))?.Utc,
             OpsCenterTelemetry.ParseUtc(await settings.GetValueAsync(OpsCenterKeys.RetryAfter, ct)),
             await logs.LatestAsync(OpsCenterSentLog.KindTelemetry, ct) is { } t ? SentLogItem.From(t) : null);
         var isDev = !Domain.Ops.SemanticVersion.TryParse(env.Version, out _);
@@ -125,7 +128,7 @@ internal static class OpsCenterStatusReader
 /// </summary>
 public sealed class CheckOpsCenterUpdateHandler(
     IOpsCenterClient client, IOpsEnvironment env, CachedSystemPolicy policy, ISystemSettingRepository settings, IOpsCenterSentLogRepository logs,
-    OpsCenterTelemetry telemetry, OpsCenterCheckThrottle throttle, ICurrentUser user)
+    OpsCenterTelemetry telemetry, OpsCenterCheckThrottle throttle, ICurrentUser user, TimeProvider time)
     : IRequestHandler<CheckOpsCenterUpdateRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CheckOpsCenterUpdateRequest request, CancellationToken ct)
@@ -135,7 +138,7 @@ public sealed class CheckOpsCenterUpdateHandler(
         if (!await policy.BoolAsync(PolicyCatalog.OpsUpdateCheckEnabled, ct)) return OpsCenterMessages.UpdateCheckDisabled();
         if (throttle.TryEnter(user.UserId) is { } wait) return OpsCenterMessages.TooSoon(wait);
         await telemetry.CheckUpdateAsync(null, manual: true, ct);
-        return ServiceResult.Success(await OpsCenterStatusReader.ReadAsync(client, env, policy, settings, logs, ct));
+        return ServiceResult.Success(await OpsCenterStatusReader.ReadAsync(client, env, policy, settings, logs, time, ct));
     }
 }
 
