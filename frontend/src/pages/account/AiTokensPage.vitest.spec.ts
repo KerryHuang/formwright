@@ -260,6 +260,30 @@ describe('AiTokensPage', () => {
     expect(api.createMcpToken.mock.calls[0]![0]).toMatchObject({ scopes: ['business.read', 'design.read'] });
   });
 
+  it('offers the design write scope when me/mcp lists it, unticked, with the needs-read hint, and sends both once ticked (mcp3 §10)', async () => {
+    api.getMyMcp.mockResolvedValue({ ...INFO, scopes: ['business.read', 'business.write', 'design.read', 'design.write'] });
+    api.createMcpToken.mockResolvedValue(CREATED);
+    await mountPage();
+    await click('ai-create');
+    const write = q('ai-scope-design.write')!;
+    expect(write.getAttribute('aria-checked')).toBe('false');
+    expect(write.textContent).toContain('修改模組設計：新增與修改區塊、欄位、選項、規則、檢視、報表');
+    expect(q('ai-scope-hint-design.write')!.textContent).toContain('要同時勾選「讀取模組設計」');
+    expect(q('ai-scope-hint-design.read')).toBeNull();
+    await click('ai-scope-design.read');
+    await click('ai-scope-design.write');
+    await fill('ai-name', '設計寫入');
+    await fill('ai-password', 'pw-123456');
+    await click('ai-submit');
+    expect(api.createMcpToken.mock.calls[0]![0]).toMatchObject({ scopes: ['business.read', 'design.read', 'design.write'] });
+  });
+
+  it('labels a design write token in the token list with the plain-language scope text', async () => {
+    api.getMyMcpTokens.mockResolvedValue([TOKEN({ scopes: ['design.read', 'design.write'] })]);
+    await mountPage();
+    expect(q('ai-token-1')!.textContent).toContain('修改模組設計');
+  });
+
   it('shows no design scope checkbox when me/mcp does not list it (policy off or no designer rights)', async () => {
     await mountPage();
     await click('ai-create');

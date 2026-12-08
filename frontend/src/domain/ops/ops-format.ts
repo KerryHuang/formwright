@@ -43,6 +43,11 @@ export function incidentTitle(t: Translate, te: Exists, titleKey: string, params
       tokenId: str(params, 'tokenId'), recordId: str(params, 'recordId'), count: str(params, 'count'), minutes: str(params, 'minutes'),
     });
   }
+  if (titleKey === 'ops.title.mcpDesignWriteLoop') {
+    return t('ops.titles.mcpDesignWriteLoop', {
+      tokenId: str(params, 'tokenId'), kind: str(params, 'kind'), targetId: str(params, 'targetId'), count: str(params, 'count'), minutes: str(params, 'minutes'),
+    });
+  }
   if (titleKey.startsWith('ops.title.config.')) {
     const code = titleKey.slice('ops.title.config.'.length);
     return t('ops.titles.config', { rule: str(params, 'ruleKey'), problem: labelOr(t, te, `ops.ruleError.${code}`, code) });
