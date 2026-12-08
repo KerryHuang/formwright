@@ -14,7 +14,9 @@ public sealed record McpWhoAmIToken(long Id, string Name, IReadOnlyList<string> 
 
 public sealed record McpWhoAmILimits(int MaxRows, int CallsPerMinute, int CallsPerDay, int MaxResultChars);
 
-public sealed record McpWhoAmIResponse(string UserId, string? DisplayName, McpWhoAmIToken Token, McpWhoAmILimits Limits, string ServerVersion);
+/// <param name="DesignToolsEnabled">政策 <c>mcp.designToolsEnabled</c>（mcp3 設計 §6.2）：否時設計器工具一律回 forbidden；讀不到當成否。</param>
+public sealed record McpWhoAmIResponse(string UserId, string? DisplayName, McpWhoAmIToken Token, McpWhoAmILimits Limits, string ServerVersion,
+    bool DesignToolsEnabled);
 
 public sealed class GetMcpWhoAmIHandler(
     ICurrentUser current, IRequestChannel channel, IMcpTokenRepository tokens, IAccountRepository accounts, McpPolicies policies,
@@ -30,6 +32,6 @@ public sealed class GetMcpWhoAmIHandler(
         return ServiceResult.Success(new McpWhoAmIResponse(current.UserId, names.GetValueOrDefault(current.UserId),
             new McpWhoAmIToken(token.Id, token.Name, channel.Scopes, token.ExpiresUtc),
             new McpWhoAmILimits(snapshot.MaxRows, snapshot.CallsPerMinute, snapshot.CallsPerDay, McpLimits.MaxResultChars),
-            environment.Version));
+            environment.Version, await policies.ReadDesignToolsEnabledAsync(ct)));
     }
 }

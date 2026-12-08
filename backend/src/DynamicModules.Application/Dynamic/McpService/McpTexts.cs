@@ -21,7 +21,8 @@ public static class McpTexts
         + "When a result is too large, retry with the suggested smaller page size starting again from page 1.";
 
     public const string WhoAmIDescription =
-        "Returns the user this token belongs to, the token's name, scopes and expiry, the call limits, and the server version. Takes no arguments.";
+        "Returns the user this token belongs to, the token's name, scopes and expiry, the call limits, the server version, and designToolsEnabled "
+        + "(when false, the system administrator has turned off the designer tools and they are refused). Takes no arguments.";
 
     /// <summary>高風險工具預演結果的 <c>meta.instruction</c>（計畫判斷 18）。</summary>
     public const string ConfirmationInstruction =
@@ -224,6 +225,34 @@ public static class McpTexts
         + "\"to\":{\"type\":\"string\",\"enum\":[\"initiator\",\"previous\"],\"default\":\"initiator\"},"
         + "\"comment\":{\"type\":\"string\",\"description\":\"Required reason kept in the approval history\"},"
         + IdempotencyKeyProperty + "},\"required\":[\"taskId\",\"rowVersion\",\"comment\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    // mcp3a 設計讀取（mcp3 設計 §7.8；範圍 design.read）
+    public const string ListDesignModulesDescription =
+        "Lists every module in the module designer, including drafts, inactive and closed ones: key, name, status (draft, active, inactive, closed), "
+        + "kind, the header module when it is a detail module, the block pack it belongs to, and version (pass it back as moduleVersion when changing "
+        + "a module's design). Takes no arguments. Refused when the system administrator has turned off the designer tools.";
+    public const string DescribeModuleDesignDescription =
+        "Returns the design of one module (definitions only, never record values): module settings and version, then the sections listed in include. "
+        + "fields: blocks, fields (id, key, type, label, config, status, options), excludeFromAi (the field is marked not to be given to AI tools) "
+        + "and aiMasked (AI tools cannot see this field's values: it is marked, or it is a formula or rollup that depends on a marked field; "
+        + "never reference such fields in new designs). rules, views (shared and your own), workflow (read-only; null when the module has no status flow), flows (events, checks, conversions, "
+        + "approval flows, print templates and task rules: key and name only, read-only) and permissions (read-only; you cannot change permissions, "
+        + "only suggest them to the user). A section you cannot read is omitted and listed in meta.unavailable. "
+        + "When the result is too large, read fewer sections at a time with include.";
+    public const string DescribeModuleDesignSchema =
+        """{"type":"object","properties":{"moduleKey":{"type":"string","description":"Module key from list_design_modules"},"include":{"type":"array","items":{"type":"string","enum":["fields","rules","views","workflow","flows","permissions"]},"uniqueItems":true,"description":"Sections to return; default fields, rules and views"}},"required":["moduleKey"],"additionalProperties":false}""";
+    public const string DescribeModuleDesignOversizeHint =
+        "Retry with include set to fewer sections, for example [\"fields\"] first and then [\"rules\"], [\"views\"].";
+    public const string DescribeReportDescription =
+        "Returns the definition of one report you own or that is shared with you (modules, columns, filters, grouping, chart). It does not run the report; "
+        + "use run_report with business.read for the results.";
+    public const string ReportIdSchema = """{"type":"object","properties":{"reportId":{"type":"integer","minimum":1}},"required":["reportId"],"additionalProperties":false}""";
+    public const string ListGroupsDescription =
+        "Lists the user groups (id, code, name) so you can suggest which groups should get access to a module. You cannot change permissions; "
+        + "tell the user, and a permission administrator sets them in the module's permission tab. Takes no arguments.";
+    public const string ListAppsDescription =
+        "Lists the block packs that are open (code, name, version, status) and the packages that can be opened. Only system administrators can use it. "
+        + "You cannot open, close or upgrade block packs. Takes no arguments.";
 
     /// <summary>沒有參數的工具的 JSON Schema。</summary>
     public const string NoArgumentsSchema = """{"type":"object","properties":{},"additionalProperties":false}""";

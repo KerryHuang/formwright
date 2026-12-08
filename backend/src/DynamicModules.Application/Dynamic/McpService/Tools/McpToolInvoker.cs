@@ -144,6 +144,13 @@ public sealed class McpToolInvoker(
                 return (McpResultFormatter.Error(McpErrorCodes.UnknownTool, Text(McpMessages.UnknownTool)), AuditResult.Invalid, McpErrorCodes.UnknownTool);
             if (tool.Descriptor.Scope is { } scope && !channel.Scopes.Contains(scope, StringComparer.Ordinal))
                 return (McpResultFormatter.Error(McpErrorCodes.ScopeDenied, Text(McpMessages.ScopeDenied)), AuditResult.Denied, McpErrorCodes.ScopeDenied);
+            // 設計器工具開關（mcp3 設計 §7.5、T-12）：範圍之後、速率之前；關閉、讀不到或壞值都回 forbidden（fail closed）。
+            // 稽核一列被拒、原因 designToolsDisabled，以工具自己的動作代碼記，所以計入每日名額（同 mcp2a D8）；tools/list 不受影響
+            if (McpToolCatalog.IsDesignTool(tool.Descriptor) && !await policies.ReadDesignToolsEnabledAsync(ct))
+            {
+                outcome = McpToolOutcome.Error(McpErrorCodes.Forbidden, McpMessages.DesignToolsDisabled);
+                return (Format(tool.Descriptor.Name, outcome, Text), AuditResult.Denied, McpMessages.ReasonDesignToolsDisabled);
+            }
 
             var snapshot = await policies.ReadAsync(ct);
             var tokenId = channel.TokenId ?? throw new InvalidOperationException("MCP 通道沒有權杖 id");

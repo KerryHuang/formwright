@@ -167,6 +167,12 @@ public static class AuditActions
         new("mcp.listApprovalTasks", Mcp, R),
         new("mcp.getRecordApproval", Mcp, R),
         new("mcp.listNotifications", Mcp, R),
+        // mcp3a：設計讀取（範圍 design.read）
+        new("mcp.listDesignModules", Mcp, R),
+        new("mcp.describeModuleDesign", Mcp, R),
+        new("mcp.describeReport", Mcp, R),
+        new("mcp.listGroups", Mcp, R),
+        new("mcp.listApps", Mcp, R),
         new("mcp.createRecord", Mcp, W),
         new("mcp.updateRecord", Mcp, W),
         new("mcp.createTask", Mcp, W),

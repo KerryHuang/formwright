@@ -11,7 +11,10 @@ public enum McpRisk { Read, Write, HighRisk }
 public sealed record McpToolDescriptor(string Name, string AuditCode, string? Scope, McpRisk Risk, bool HighRiskFloor = false,
     string? LoopTargetArg = null);
 
-/// <summary>正式的工具清單（設計 §7.1、§7.2）：平台功能清單，寫在程式、不是政策（§5.2、§15）。mcp1a 12 個唯讀、mcp2a 7 個一般寫入、mcp2b 3 個出廠高風險；通知工具唯讀與一般寫入各 1 個（#82）。</summary>
+/// <summary>
+/// 正式的工具清單（設計 §7.1、§7.2）：平台功能清單，寫在程式、不是政策（§5.2、§15）。mcp1a 12 個唯讀、mcp2a 7 個一般寫入、mcp2b 3 個出廠高風險；
+/// 通知工具唯讀與一般寫入各 1 個（#82）；mcp3a 5 個設計讀取（範圍 <c>design.read</c>，mcp3 設計 §7.8）。
+/// </summary>
 public static class McpToolCatalog
 {
     /// <summary>呼叫不存在的工具時的稽核動作。</summary>
@@ -42,6 +45,11 @@ public static class McpToolCatalog
         Read("list_approval_tasks", "mcp.listApprovalTasks"),
         Read("get_record_approval", "mcp.getRecordApproval"),
         Read("list_notifications", "mcp.listNotifications"),
+        Read("list_design_modules", "mcp.listDesignModules", McpScopes.DesignRead),
+        Read("describe_module_design", "mcp.describeModuleDesign", McpScopes.DesignRead),
+        Read("describe_report", "mcp.describeReport", McpScopes.DesignRead),
+        Read("list_groups", "mcp.listGroups", McpScopes.DesignRead),
+        Read("list_apps", "mcp.listApps", McpScopes.DesignRead),
         Write("create_record", "mcp.createRecord"),
         Write("update_record", "mcp.updateRecord", loopTargetArg: "recordId"),
         Write("create_task", "mcp.createTask"),
@@ -80,6 +88,9 @@ public static class McpToolCatalog
         if (!HighRiskOptions.Contains(tool.Name, StringComparer.Ordinal)) return tool.Risk;
         return highRisk.Contains(tool.Name, StringComparer.Ordinal) ? McpRisk.HighRisk : McpRisk.Write;
     }
+
+    /// <summary>設計器工具（mcp3）：範圍是 <c>design.*</c>，受政策 <c>mcp.designToolsEnabled</c> 管（設計 §7.5）。</summary>
+    public static bool IsDesignTool(McpToolDescriptor tool) => tool.Scope is McpScopes.DesignRead or McpScopes.DesignWrite;
 
     /// <summary>依協定名稱找工具（區分大小寫）；找不到回 null。</summary>
     public static McpToolDescriptor? Find(string name) => Production.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.Ordinal));

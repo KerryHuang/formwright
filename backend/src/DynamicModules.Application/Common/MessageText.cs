@@ -296,6 +296,8 @@ public static class MessageText
         McpApprovalUnlistedEffects = nameof(McpApprovalUnlistedEffects), DeletePreviewRestricted = nameof(DeletePreviewRestricted),
         // AI 通知工具（#82）
         NotificationNotFound = nameof(NotificationNotFound), McpTooManyNotificationIds = nameof(McpTooManyNotificationIds),
+        // AI 設計器工具（mcp3a，mcp3 設計 §11）
+        McpDesignToolsDisabled = nameof(McpDesignToolsDisabled),
         // 共用主檔基本欄位的參照目標（使用者裁決 2026-11-10；組 MessageRef 在 AppService/SharedMasters/MasterDesigner.cs）
         MasterBaseRefTarget = nameof(MasterBaseRefTarget),
         // 產品內備份（備份設計 §11、§5.5）
@@ -1836,6 +1838,8 @@ public static class MessageText
             "AI ต้องการดำเนินการความเสี่ยงสูง \"{0}\" โปรดตรวจสอบ:\n{1}", "AI muốn thực hiện thao tác rủi ro cao \"{0}\". Vui lòng kiểm tra:\n{1}"),
         [McpElicitationConfirm] = ("確認執行", "Confirm and run", "ยืนยันและดำเนินการ", "Xác nhận và thực hiện"),
         [NotificationNotFound] = ("找不到通知", "Notification not found", "ไม่พบการแจ้งเตือน", "Không tìm thấy thông báo"),
+        [McpDesignToolsDisabled] = ("系統管理員已關閉 AI 設計器工具", "The system administrator has turned off the AI designer tools",
+            "ผู้ดูแลระบบปิดเครื่องมือออกแบบสำหรับ AI แล้ว", "Quản trị viên hệ thống đã tắt công cụ thiết kế cho AI"),
         [McpTooManyNotificationIds] = ("一次最多標記 {0} 則通知", "At most {0} notifications can be marked in one call",
             "ทำเครื่องหมายได้สูงสุด {0} การแจ้งเตือนต่อครั้ง", "Mỗi lần chỉ đánh dấu tối đa {0} thông báo"),
         [McpElicitationTruncated] = ("…（已截短，全文 {0} 字）", "… (shortened; full text is {0} characters)",

@@ -202,7 +202,7 @@ public sealed class RollupSourceMasks(
         return active;
     }
 
-    private static HashSet<long> FieldIdsOf(ConditionNode? node)
+    internal static HashSet<long> FieldIdsOf(ConditionNode? node)
     {
         var ids = new HashSet<long>();
         void Walk(ConditionNode? n)

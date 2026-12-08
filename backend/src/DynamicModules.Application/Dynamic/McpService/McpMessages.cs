@@ -14,6 +14,9 @@ public static class McpMessages
     public const string CodeDisabled = "mcpDisabled", CodeNotAllowed = "mcpNotAllowed", CodeDemoSite = "mcpDemoSite",
         CodeAccountBlocked = "mcpAccountBlocked", CodeTokenLimit = "mcpTokenLimit", CodePolicyInvalid = "mcpPolicyInvalid";
 
+    /// <summary>設計器工具被政策 <c>mcp.designToolsEnabled</c> 關閉時的稽核原因（mcp3 設計 §7.5）；工具結果的錯誤碼是 forbidden。</summary>
+    public const string ReasonDesignToolsDisabled = "designToolsDisabled";
+
     /// <summary>建立權杖重新輸入密碼被登入降速擋下（429）。</summary>
     public const string CodePasswordThrottled = "mcpPasswordThrottled";
 
@@ -52,6 +55,8 @@ public static class McpMessages
     public static MessageRef PasswordThrottled => MessageRef.Of(MessageText.LoginFailed);
 
     public static MessageRef ScopeDenied => MessageRef.Of(MessageText.McpScopeDenied);
+    /// <summary>「系統管理員已關閉 AI 設計器工具」（mcp3 設計 §6.2、§11）。</summary>
+    public static MessageRef DesignToolsDisabled => MessageRef.Of(MessageText.McpDesignToolsDisabled);
     public static MessageRef RateLimitedMinute(int max) => MessageRef.Of(MessageText.McpRateLimitedMinute, max);
     public static MessageRef RateLimitedDay(int max) => MessageRef.Of(MessageText.McpRateLimitedDay, max);
     public static MessageRef ConfirmationInvalid => MessageRef.Of(MessageText.McpConfirmationInvalid);

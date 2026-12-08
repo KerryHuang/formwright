@@ -15,6 +15,8 @@ public class McpAuditActionsTests
         "mcp.whoami", "mcp.listModules", "mcp.describeModule", "mcp.queryRecords", "mcp.getRecord", "mcp.getRecordHistory",
         "mcp.listReports", "mcp.runReport", "mcp.listMyTasks", "mcp.getTask", "mcp.listApprovalTasks", "mcp.getRecordApproval",
         "mcp.listNotifications",
+        // mcp3a 設計讀取
+        "mcp.listDesignModules", "mcp.describeModuleDesign", "mcp.describeReport", "mcp.listGroups", "mcp.listApps",
     ];
 
     private static readonly string[] WriteTools =
@@ -27,7 +29,7 @@ public class McpAuditActionsTests
     private static readonly string[] HighRiskTools = ["mcp.deleteRecord", "mcp.approve", "mcp.reject"];
 
     [Fact]
-    public void McpGroup_HasTwentyNineCodes()
+    public void McpGroup_HasThirtyFourCodes()
     {
         AuditActions.CodesOf(AuditActions.Mcp).Should().BeEquivalentTo(
             Tools.Concat(WriteTools).Concat(HighRiskTools).Concat(["mcp.access", "mcp.token.create", "mcp.token.revoke", "mcp.token.revokeAll", "mcp.unknownTool"]));
@@ -58,6 +60,20 @@ public class McpAuditActionsTests
         var ui = JsonDocument.Parse(File.ReadAllText(Path.Combine(BuiltinServerTextTests.RepoRoot(), "shared", "i18n", locale, "ui.json"))).RootElement;
         var mcp = ui.GetProperty("audit").GetProperty("actions").GetProperty("mcp");
         foreach (var code in WriteTools.Concat(HighRiskTools))
+            mcp.GetProperty(code["mcp.".Length..]).GetString().Should().NotBeNullOrWhiteSpace(code);
+    }
+
+    /// <summary>mcp3a：設計讀取工具在稽核頁的顯示名稱（四語，mcp3 設計 §10）。</summary>
+    [Theory]
+    [InlineData("zh-TW")]
+    [InlineData("en-US")]
+    [InlineData("th")]
+    [InlineData("vi")]
+    public void DesignReadTools_LabelledInEveryBuiltinLocale(string locale)
+    {
+        var ui = JsonDocument.Parse(File.ReadAllText(Path.Combine(BuiltinServerTextTests.RepoRoot(), "shared", "i18n", locale, "ui.json"))).RootElement;
+        var mcp = ui.GetProperty("audit").GetProperty("actions").GetProperty("mcp");
+        foreach (var code in McpToolCatalog.Production.Where(McpToolCatalog.IsDesignTool).Select(t => t.AuditCode))
             mcp.GetProperty(code["mcp.".Length..]).GetString().Should().NotBeNullOrWhiteSpace(code);
     }
 }

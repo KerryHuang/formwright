@@ -82,7 +82,9 @@ public class McpTransportTests : IDisposable
         await using var client = await ConnectAsync(_app, IssueToken(_app, scopes: McpScopes.Join([McpScopes.BusinessRead, McpScopes.BusinessWrite])).Raw);
         var tools = await client.ListToolsAsync();
 
-        tools.Select(t => t.Name).Order(StringComparer.Ordinal).Should().Equal(McpToolCatalog.Production.Select(t => t.Name).Order(StringComparer.Ordinal));
+        // 設計器工具（design.*，mcp3a）不在業務範圍權杖的列表
+        tools.Select(t => t.Name).Order(StringComparer.Ordinal).Should().Equal(McpToolCatalog.Production
+            .Where(t => !McpToolCatalog.IsDesignTool(t)).Select(t => t.Name).Order(StringComparer.Ordinal));
         tools.Should().HaveCount(24);
         foreach (var tool in tools.Where(t => McpToolCatalog.Find(t.Name)!.Risk == McpRisk.Write))
         {
@@ -101,7 +103,7 @@ public class McpTransportTests : IDisposable
     [Fact]
     public async Task ListTools_FutureScopeOnly_OnlyWhoami()
     {
-        await using var client = await ConnectAsync(_app, IssueToken(_app, scopes: McpScopes.DesignRead).Raw);
+        await using var client = await ConnectAsync(_app, IssueToken(_app, scopes: McpScopes.OpsRead).Raw);
         (await client.ListToolsAsync()).Select(t => t.Name).Should().Equal("whoami");
     }
 
@@ -200,7 +202,7 @@ public class McpTransportTests : IDisposable
             (seen.Channel, seen.TokenId, seen.AuditChannel, seen.AuditTokenId, seen.UserId) =
                 (channel.Channel, channel.TokenId, AuditOrigin.Channel, AuditOrigin.TokenId, user.UserId);
             return Task.FromResult(ServiceResult.Success(new McpWhoAmIResponse(user.UserId, null,
-                new McpWhoAmIToken(channel.TokenId ?? 0, "probe", channel.Scopes, DateTime.UtcNow), new McpWhoAmILimits(1, 1, 1, 1), "probe")));
+                new McpWhoAmIToken(channel.TokenId ?? 0, "probe", channel.Scopes, DateTime.UtcNow), new McpWhoAmILimits(1, 1, 1, 1), "probe", false)));
         }
     }
 
