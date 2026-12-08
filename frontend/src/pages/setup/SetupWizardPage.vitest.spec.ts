@@ -115,13 +115,15 @@ describe('設定精靈', () => {
     await click('setup-next');
     expect((q('setup-backup-root') as HTMLInputElement).value).toBe('/var/lib/formwright/backup');
     await click('setup-next'); // 備份位置不變也會重跑檢查
+    expect(q('setup-step-telemetry')).not.toBeNull(); // 回報與更新在備份之後、完成之前
+    await click('setup-next');
     expect(q('setup-step-done')!.textContent).toContain('雙因素驗證');
     api.complete.mockResolvedValue(undefined);
     api.getStatus.mockRejectedValueOnce({ status: 0, code: 'network' }).mockResolvedValueOnce('notInSetup');
     api.isReady.mockResolvedValue(true);
     await click('setup-complete');
     expect(api.complete).toHaveBeenCalledTimes(1);
-    expect(api.complete).toHaveBeenCalledWith(CODE, { provider: 'sqlite', adminPassword: 'Fw-test-2026', siteName: '青禾貿易', backupRoot: '/var/lib/formwright/backup' });
+    expect(api.complete).toHaveBeenCalledWith(CODE, { provider: 'sqlite', adminPassword: 'Fw-test-2026', siteName: '青禾貿易', backupRoot: '/var/lib/formwright/backup', telemetryEnabled: true, updateCheckEnabled: true });
     expect(q('setup-restarting')!.textContent).toContain('服務正在重新啟動');
     await vi.advanceTimersByTimeAsync(2000); // 第一次 reject：重啟中
     expect(q('setup-restarting')!.textContent).toContain('服務正在重新啟動');
@@ -129,6 +131,26 @@ describe('設定精靈', () => {
     expect(replace).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2000);
     expect(replace).toHaveBeenCalledWith('/login');
+  });
+
+  it('回報與更新：兩項預設都勾；取消匿名回報後 body 帶 telemetryEnabled:false', async () => {
+    await toAdmin();
+    await fill('setup-password', 'Fw-test-2026');
+    await fill('setup-password-confirm', 'Fw-test-2026');
+    await click('setup-next');
+    await fill('setup-site-name', '青禾貿易');
+    await click('setup-next');
+    await click('setup-next');
+    expect(q('setup-telemetry-enabled')!.getAttribute('aria-checked')).toBe('true');
+    expect(q('setup-update-check')!.getAttribute('aria-checked')).toBe('true');
+    expect(q('telemetry-whitelist')).not.toBeNull(); // 「會送出哪些內容」用同一段共用文字
+    await click('setup-telemetry-enabled');
+    expect(q('setup-telemetry-enabled')!.getAttribute('aria-checked')).toBe('false');
+    await click('setup-next');
+    api.complete.mockResolvedValue(undefined);
+    api.getStatus.mockResolvedValue('inSetup' as never);
+    await click('setup-complete');
+    expect(api.complete.mock.calls[0]![1]).toMatchObject({ telemetryEnabled: false, updateCheckEnabled: true });
   });
 
   it('existing data shows recovery and blocks next (AC-13)', async () => {
@@ -179,11 +201,11 @@ describe('設定精靈', () => {
     expect(q('setup-step-admin')).toBeNull();
   });
 
-  it('no error-report step (D-12)', async () => {
+  it('步驟順序：回報與更新夾在備份位置與完成之間（O3 §12.7）', async () => {
     await toAdmin();
-    const ids = ['setup-step-checks', 'setup-step-database', 'setup-step-admin', 'setup-step-company', 'setup-step-backup', 'setup-step-done'];
+    const ids = ['setup-step-checks', 'setup-step-database', 'setup-step-admin', 'setup-step-company', 'setup-step-backup', 'setup-step-telemetry', 'setup-step-done'];
     const headers = document.body.querySelectorAll('.q-stepper__tab');
-    expect(headers.length).toBe(7); // 設定碼＋六步
+    expect(headers.length).toBe(8); // 設定碼＋七步
     expect(ids.length + 1).toBe(headers.length);
     expect(q('setup-code')).toBeNull(); // 已離開設定碼步驟
   });
@@ -205,6 +227,7 @@ describe('設定精靈', () => {
     await fill('setup-site-name', 'A');
     await click('setup-next');
     await click('setup-next');
+    await click('setup-next'); // 回報與更新
     api.complete.mockRejectedValue(new SetupValidationError(undefined, [{ key: 'backupDirectory', ok: false, problem: 'notWritable', path: '/gone' }]));
     await click('setup-complete');
     // 備份目錄紅燈 → 退回備份步驟（S2），不是環境檢查
@@ -220,6 +243,7 @@ describe('設定精靈', () => {
     await fill('setup-site-name', 'A');
     await click('setup-next');
     await click('setup-next');
+    await click('setup-next'); // 回報與更新
     api.complete.mockRejectedValue(new SetupValidationError({ adminPassword: [{ code: 'passwordTooShort', params: { min: 8 } }] }));
     await click('setup-complete');
     expect(q('setup-step-admin')!.textContent).toContain('至少要 8 個字元');
@@ -233,6 +257,7 @@ describe('設定精靈', () => {
     await fill('setup-site-name', 'A');
     await click('setup-next');
     await click('setup-next');
+    await click('setup-next'); // 回報與更新
     api.complete.mockResolvedValue(undefined);
     api.getStatus.mockResolvedValue('pending');
     await click('setup-complete');
@@ -273,6 +298,7 @@ describe('設定精靈', () => {
     await fill('setup-site-name', 'A');
     await click('setup-next');
     await click('setup-next');
+    await click('setup-next'); // 回報與更新
     api.complete.mockRejectedValue(new SetupValidationError(undefined, [{ key: 'pgDump', ok: false, problem: 'pgDumpMissing' }]));
     await click('setup-complete');
     expect(q('setup-step-database')!.textContent).toContain('找不到 pg_dump');
@@ -287,6 +313,7 @@ describe('設定精靈', () => {
     await fill('setup-site-name', 'A');
     await click('setup-next');
     await click('setup-next');
+    await click('setup-next'); // 回報與更新
     api.complete.mockRejectedValue(new SetupValidationError(undefined, [{ key: 'dataDirectory', ok: false, problem: 'notWritable', path: '/d' }]));
     await click('setup-complete');
     expect(q('setup-step-checks')!.textContent).toContain('/d');
@@ -312,6 +339,7 @@ describe('設定精靈', () => {
     await fill('setup-site-name', 'A');
     await click('setup-next');
     await click('setup-next');
+    await click('setup-next'); // 回報與更新
     api.complete.mockRejectedValue({ status: 403, code: 'setupCodeInvalid' });
     await click('setup-complete');
     expect(q('setup-code-invalid')).not.toBeNull();

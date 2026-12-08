@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import BrandMark from 'src/presentation/brand/BrandMark.vue';
 import LocaleSwitcher from 'src/presentation/locale/LocaleSwitcher.vue';
+import TelemetryWhitelist from 'src/presentation/ops/TelemetryWhitelist.vue';
 import SetupChecksList from 'src/presentation/setup/SetupChecksList.vue';
 import { setupApi, SetupValidationError, type SetupCheckItem, type SetupCompleteBody, type SetupDraft, type SetupFieldError } from 'src/services/api/setup-api';
 
@@ -11,7 +12,7 @@ const TIMEOUT_MS = 120_000;
 
 const { t, te } = useI18n({ useScope: 'global' });
 
-type Step = 'code' | 'checks' | 'database' | 'admin' | 'company' | 'backup' | 'done';
+type Step = 'code' | 'checks' | 'database' | 'admin' | 'company' | 'backup' | 'telemetry' | 'done';
 const step = ref<Step>('code');
 // 設定碼只放元件狀態，不寫任何儲存空間
 const code = ref('');
@@ -32,6 +33,9 @@ const adminConfirm = ref('');
 const mismatch = ref(false);
 const siteName = ref('');
 const backupRoot = ref('');
+// 回報與更新：兩項預設都勾（O3 §12.7）；匿名回報的內容見 TelemetryWhitelist
+const telemetryEnabled = ref(true);
+const updateCheckEnabled = ref(true);
 const fieldErrors = ref<Record<string, SetupFieldError[]>>({});
 
 const restarting = ref(false);
@@ -39,7 +43,7 @@ const timedOut = ref(false);
 let timer: ReturnType<typeof setTimeout> | undefined;
 onBeforeUnmount(() => clearTimeout(timer));
 
-const stepOrder: Step[] = ['code', 'checks', 'database', 'admin', 'company', 'backup', 'done'];
+const stepOrder: Step[] = ['code', 'checks', 'database', 'admin', 'company', 'backup', 'telemetry', 'done'];
 const doneSteps = (s: Step) => stepOrder.indexOf(step.value) > stepOrder.indexOf(s);
 
 const draft = (withBackup: boolean): SetupDraft => ({
@@ -112,7 +116,7 @@ function nextFromCompany() {
 const nextFromBackup = () => guarded(async () => {
   const r = await setupApi.runChecks(code.value, draft(true));
   backupChecks.value = r.items;
-  if (r.ok) step.value = 'done';
+  if (r.ok) step.value = 'telemetry';
 });
 
 /** 依紅燈項目退回所屬步驟：重新檢查要帶那一步填的值，不能一律退回環境檢查（那裡的重新檢查不帶草稿）。 */
@@ -150,7 +154,10 @@ function poll(ticks = 0) {
 }
 
 const complete = () => guarded(async () => {
-  const body: SetupCompleteBody = { ...draft(true), adminPassword: adminPassword.value, siteName: siteName.value };
+  const body: SetupCompleteBody = {
+    ...draft(true), adminPassword: adminPassword.value, siteName: siteName.value,
+    telemetryEnabled: telemetryEnabled.value, updateCheckEnabled: updateCheckEnabled.value,
+  };
   try {
     await setupApi.complete(code.value, body);
   } catch (e) {
@@ -290,6 +297,18 @@ const checksOk = computed(() => checks.value?.ok === true);
           </q-stepper-navigation>
         </q-step>
 
+        <q-step name="telemetry" :title="t('setup.step.telemetry')" icon="campaign" :done="doneSteps('telemetry')">
+          <div data-testid="setup-step-telemetry" class="q-gutter-sm">
+            <q-checkbox v-model="telemetryEnabled" :label="t('setup.telemetry.enabled')" data-testid="setup-telemetry-enabled" />
+            <TelemetryWhitelist />
+            <q-checkbox v-model="updateCheckEnabled" :label="t('setup.telemetry.updateCheck')" data-testid="setup-update-check" />
+          </div>
+          <q-stepper-navigation class="row q-gutter-sm no-wrap">
+            <q-btn color="primary" :label="t('setup.next')" data-testid="setup-next" @click="step = 'done'" />
+            <q-btn flat :label="t('setup.back')" data-testid="setup-back" @click="step = 'backup'" />
+          </q-stepper-navigation>
+        </q-step>
+
         <q-step name="done" :title="t('setup.step.done')" icon="check_circle">
           <div data-testid="setup-step-done" class="q-gutter-sm">
             <div>{{ t('setup.done.twoFactor') }}</div>
@@ -302,7 +321,7 @@ const checksOk = computed(() => checks.value?.ok === true);
           <q-stepper-navigation class="row q-gutter-sm no-wrap">
             <q-btn v-if="!restarting" color="primary" :label="t('setup.done.submit')" :loading="busy" data-testid="setup-complete" @click="complete" />
             <q-btn v-if="timedOut" color="primary" :label="t('setup.done.reload')" data-testid="setup-reload" @click="reload" />
-            <q-btn v-if="!restarting" flat :label="t('setup.back')" @click="step = 'backup'" />
+            <q-btn v-if="!restarting" flat :label="t('setup.back')" @click="step = 'telemetry'" />
           </q-stepper-navigation>
         </q-step>
       </q-stepper>

@@ -57,6 +57,14 @@ export function incidentTitle(t: Translate, te: Exists, titleKey: string, params
     const status = str(params, 'status');
     return t('ops.titles.health', { check: checkName(t, te, code), status: labelOr(t, te, `ops.healthStatus.${status}`, status) });
   }
+  if (titleKey === 'ops.title.telemetryRejected') {
+    const status = str(params, 'status');
+    return t(status ? 'ops.titles.telemetryRejected' : 'ops.titles.telemetryInvalid', { status, path: str(params, 'path') });
+  }
+  if (titleKey === 'ops.title.updateAvailable') {
+    return t(str(params, 'security') === 'true' ? 'ops.titles.updateAvailableSecurity' : 'ops.titles.updateAvailable', { version: str(params, 'version') });
+  }
+  if (titleKey === 'ops.title.telemetryNotice') return t('ops.titles.telemetryNotice', { hours: str(params, 'hours') });
   return titleKey;
 }
 
@@ -151,4 +159,13 @@ export const businessDayStartUtc = (d: string) => new Date(`${d}T00:00:00${busin
 /** 營運時區日期（YYYY-MM-DD）的最後一毫秒（UTC ISO）：固定偏移、沒有日光節約，一天固定 24 小時。 */
 export function businessDayEndUtc(d: string): string {
   return new Date(new Date(`${d}T00:00:00${businessOffset()}`).getTime() + 86_400_000 - 1).toISOString();
+}
+
+/** JSON 字串排版成縮排版；解析失敗就原樣回傳（送出紀錄的原文，O3 §13.1）。 */
+export function prettyJson(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
 }

@@ -205,7 +205,7 @@ export const NOTIFICATION_KINDS = [
   'taskAssigned', 'taskMentioned', 'taskCommented', 'taskDueSoon', 'taskOverdue', 'taskCompleted', 'taskCancelled', 'taskSubtasksDone',
   'approvalPending', 'approvalTransferred', 'approvalAddSigned', 'approvalRejected', 'approvalReturned', 'approvalApproved',
   'approvalWithdrawn', 'approvalCancelled', 'approvalReassignedAway', 'approvalRerouted', 'approvalOverdue', 'approvalAdminAlert', 'approvalNotify',
-  'opsIncident', 'opsRulePaused', 'integrationAmendNotice', 'dataFeedFailed',
+  'opsIncident', 'opsRulePaused', 'opsUpdateAvailable', 'opsTelemetryNotice', 'integrationAmendNotice', 'dataFeedFailed',
 ] as const;
 
 export interface NotificationItem {

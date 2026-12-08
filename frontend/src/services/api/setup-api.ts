@@ -26,6 +26,9 @@ export interface SetupChecksResult {
 export interface SetupCompleteBody extends SetupDraft {
   adminPassword: string;
   siteName: string;
+  /** 匿名錯誤回報與新版本通知（O3 §12.7）；精靈預設都勾。 */
+  telemetryEnabled: boolean;
+  updateCheckEnabled: boolean;
 }
 
 export interface SetupFieldError {

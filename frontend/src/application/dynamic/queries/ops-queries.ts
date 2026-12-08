@@ -102,3 +102,15 @@ export const loadBackupPage = (cursor: number) => dynamicApi.getBackups(cursor);
 export const useBackupRun = (id: MaybeRefOrGetter<number | null>) =>
   useQuery({ queryKey: computed(() => ['ops-backup', toValue(id)]), queryFn: () => dynamicApi.getBackup(toValue(id)!), enabled: computed(() => toValue(id) !== null) });
 export const useRequestBackup = () => useOpsMutation(() => dynamicApi.requestBackup(), ['ops-backups', 'ops-overview', 'ops-health-checks']);
+
+/** 維運中心狀態與送出紀錄（O3 §13.1）。送出紀錄用「載入更多」接在第一頁後面，所以第一頁走 useQuery、後面頁由呼叫端用 loadSentPage 接。 */
+export const useOpsCenter = () => useQuery({ queryKey: ['ops-center'], queryFn: dynamicApi.getOpsCenter });
+export const useOpsCenterSent = () => useQuery({ queryKey: ['ops-center-sent'], queryFn: () => dynamicApi.getOpsCenterSent() });
+export const loadSentPage = (beforeId: number) => dynamicApi.getOpsCenterSent(beforeId);
+export const useOpsCenterSentItem = (id: MaybeRefOrGetter<number | null>) =>
+  useQuery({
+    queryKey: computed(() => ['ops-center-sent-item', toValue(id)]),
+    queryFn: () => dynamicApi.getOpsCenterSentItem(toValue(id)!),
+    enabled: computed(() => toValue(id) !== null),
+  });
+export const useCheckOpsCenterUpdate = () => useOpsMutation(() => dynamicApi.checkOpsCenterUpdate(), ['ops-center', 'ops-center-sent', 'ops-overview']);

@@ -80,7 +80,7 @@ describe('runChecks', () => {
 });
 
 describe('complete', () => {
-  const body = { provider: 'sqlite' as const, adminPassword: 'p', siteName: 's', backupRoot: '/b' };
+  const body = { provider: 'sqlite' as const, adminPassword: 'p', siteName: 's', backupRoot: '/b', telemetryEnabled: true, updateCheckEnabled: true };
   it('200 → resolve', async () => {
     reply = { status: 200, data: { restarting: true } };
     await expect(setupApi.complete('123456', body)).resolves.toBeUndefined();

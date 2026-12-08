@@ -3,7 +3,7 @@ import { createI18n } from 'vue-i18n';
 import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { setBusinessOffset } from 'src/domain/dynamic/business-time';
-import { auditDiff, businessDayEndUtc, businessDayStartUtc, formatHealthValue, formatTime, incidentTitle, mailTestError } from './ops-format';
+import { auditDiff, businessDayEndUtc, businessDayStartUtc, formatHealthValue, formatTime, incidentTitle, mailTestError, prettyJson } from './ops-format';
 
 const i18n = (locale: 'zh-TW' | 'en-US') => {
   const g = createI18n({ legacy: false, locale, messages: { 'zh-TW': zhTW, 'en-US': enUS } }).global;
@@ -33,6 +33,16 @@ describe('incidentTitle', () => {
     expect(incidentTitle(t, te, 'ops.title.twoFactorFailures')).toBe('有帳號的驗證碼連續錯誤，已暫停輸入');
     expect(incidentTitle(t, te, 'ops.title.keysMayBeLost')).toBe('金鑰可能遺失：已綁定的雙因素與寄信密碼可能解不開');
     expect(incidentTitle(t, te, 'ops.title.graceStartWriteFailed')).toBe('雙因素寬限起點連續寫入失敗：寬限期可能一直重新起算');
+  });
+  it('維運中心的三種標題（O3）：有無 status、有無安全修正都對', () => {
+    expect(incidentTitle(t, te, 'ops.title.telemetryRejected', { status: 400, path: 'items[0].route' })).toBe('匿名回報被廠商維運中心拒收（HTTP 400，欄位 items[0].route）');
+    expect(incidentTitle(t, te, 'ops.title.telemetryRejected', { path: 'items[0].route' })).toBe('匿名回報不合格式，沒有送出（欄位 items[0].route）');
+    expect(incidentTitle(t, te, 'ops.title.updateAvailable', { version: '1.4.0', security: 'false' })).toBe('有新版本 1.4.0');
+    expect(incidentTitle(t, te, 'ops.title.updateAvailable', { version: '1.4.0', security: 'true' })).toBe('有新版本 1.4.0（含安全修正）');
+    expect(incidentTitle(t, te, 'ops.title.telemetryNotice', { hours: 24 })).toBe('本系統會送出匿名錯誤回報（只含錯誤代碼與版本），24 小時後開始；可在 維運監控 → 維運中心 關閉');
+    const en = i18n('en-US');
+    expect(incidentTitle(en.t, en.te, 'ops.title.updateAvailable', { version: '1.4.0', security: 'true' })).toBe('New version 1.4.0 is available (includes security fixes)');
+    expect(incidentTitle(en.t, en.te, 'ops.title.telemetryRejected', { path: 'x' })).toBe('The anonymous report did not match the format and was not sent (field x)');
   });
   it('換語系就換文字；沒登記的代碼回代碼本身', () => {
     const en = i18n('en-US');
@@ -102,5 +112,12 @@ describe('formatTime／businessDayStartUtc／businessDayEndUtc（營運時區）
     expect(formatTime(null)).toBe('—');
     expect(formatTime('nope')).toBe('nope');
     expect(formatTime('2026-11-20T03:00:00Z')).toBe('2026-11-20 11:00 +08:00');
+  });
+});
+
+describe('prettyJson', () => {
+  it('合法 JSON 縮排；解析失敗原樣回傳', () => {
+    expect(prettyJson('{"a":1}')).toBe('{\n  "a": 1\n}');
+    expect(prettyJson('not json')).toBe('not json');
   });
 });

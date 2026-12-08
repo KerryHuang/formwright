@@ -7,7 +7,7 @@ import type { OpsOverview, ScheduledJobInfo } from 'src/domain/ops/ops-types';
 
 // 總覽（維運設計 §17.3 第 1 項）：狀態卡一列、需要處理清單（伺服器給的前 10 件）、排程器表
 const props = defineProps<{ overview: OpsOverview | undefined; loading: boolean; failed?: boolean }>();
-const emit = defineEmits<{ openIncident: [id: number] }>();
+const emit = defineEmits<{ openIncident: [id: number]; openCenter: [] }>();
 const { t, te } = useI18n();
 
 const writable = computed(() => props.overview?.checks.find((c) => c.code === 'database.writable'));
@@ -63,6 +63,13 @@ const jobColumns = computed<QTableColumn<ScheduledJobInfo>[]>(() => [
             <div class="col" style="min-width: 0">
               <div class="text-caption text-muted">{{ c.label }}</div>
               <div class="text-subtitle2" style="overflow-wrap: anywhere">{{ c.value }}</div>
+              <div
+                v-if="c.key === 'version' && overview.latestRelease" class="row items-center q-gutter-x-xs cursor-pointer text-primary"
+                role="link" tabindex="0" data-testid="ops-new-version" @click="emit('openCenter')" @keyup.enter="emit('openCenter')"
+              >
+                <span class="text-caption">{{ t('ops.center.update.available', { version: overview.latestRelease.version }) }}</span>
+                <q-badge v-if="overview.latestRelease.security" color="negative" data-testid="ops-new-version-security">{{ t('ops.center.security') }}</q-badge>
+              </div>
             </div>
           </q-card-section>
         </q-card>

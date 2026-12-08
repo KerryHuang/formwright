@@ -32,7 +32,7 @@ import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
 import type { EffectivePolicies, ModulePolicy, PolicyValue, SystemPolicy } from 'src/domain/dynamic/policy-types';
 import type {
   AuditAction, AuditDetail, AuditFilter, AuditList, HealthCheckConfig, HealthCheckState, HealthCheckUpdate, HealthResults, IncidentDetail, IncidentFilter,
-  BackupOverview, BackupRun, IncidentList, IncidentSummary, MailSettings, MailSettingsInput, MailTestResult, OpsOverview, SmtpChannel, SmtpChannelInput,
+  BackupOverview, BackupRun, IncidentList, IncidentSummary, MailSettings, MailSettingsInput, MailTestResult, OpsCenterStatus, OpsOverview, SentLogDetail, SentLogList, SmtpChannel, SmtpChannelInput,
 } from 'src/domain/ops/ops-types';
 import { handleAuthFailure, http, toApiError } from './http';
 import {
@@ -813,6 +813,10 @@ export const dynamicApi = {
     http.get<McpToken[]>('/system/mcp/tokens', { params: { userId: f.userId || undefined, status: f.status || undefined } }).then(data),
   adminRevokeMcpToken: (id: number) => http.post(`/system/mcp/tokens/${id}/revoke`).then(data),
   adminRevokeAllMcpTokens: (userId: string) => http.post<{ revoked: number }>(`/system/mcp/users/${encodeURIComponent(userId)}/revoke-all`).then(data),
+  getOpsCenter: () => http.get<OpsCenterStatus>('/system/ops/center').then(data),
+  getOpsCenterSent: (beforeId?: number) => http.get<SentLogList>('/system/ops/center/sent', { params: { beforeId } }).then(data),
+  getOpsCenterSentItem: (id: number) => http.get<SentLogDetail>(`/system/ops/center/sent/${id}`).then(data),
+  checkOpsCenterUpdate: () => http.post<OpsCenterStatus>('/system/ops/center/check-update').then(data),
   getAuditEntry: (id: number) => http.get<AuditDetail>(`/system/ops/audit/${id}`).then(data),
   getAuditActions: () => http.get<AuditAction[]>('/system/ops/audit/actions').then(data),
   /** Policy endpoints; an absent `value`/`override` in a response means "not set" (the server omits nulls). Sending `null` goes back to the layer above. */

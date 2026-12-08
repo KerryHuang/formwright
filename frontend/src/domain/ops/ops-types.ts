@@ -69,7 +69,7 @@ export interface HealthResults {
   truncated: boolean;
 }
 
-export type IncidentHandler = 'designer' | 'it' | 'vendor' | 'admin' | 'contactVendor';
+export type IncidentHandler = 'designer' | 'it' | 'vendor' | 'admin' | 'contactVendor' | 'reportedAnon';
 
 export interface IncidentSummary {
   id: number;
@@ -157,6 +157,8 @@ export interface OpsOverview {
   commit: string;
   edition: string;
   database: string;
+  /** 維運中心查到比目前更新的版本時才有（O3 §8.3）。 */
+  latestRelease?: LatestRelease;
 }
 
 export type SmtpSecurity = 'none' | 'startTls' | 'sslOnConnect';
@@ -344,3 +346,51 @@ export interface BackupOverview {
   /** demoSite、notConfigured、inProgress、locationPending */
   manualDisabledReason?: string;
 }
+
+/** 維運中心（O3 設計 §13.1）：匿名回報與新版本查詢。伺服器省略 null 屬性。 */
+export interface LatestRelease { version: string; publishedUtc: string; notesUrl?: string; security: boolean; checkedUtc: string }
+
+export type SentKind = 'telemetry' | 'updateCheck' | 'push';
+
+export interface SentLogItem {
+  id: number;
+  sentUtc: string;
+  kind: SentKind;
+  endpoint: string;
+  itemCount: number;
+  httpStatus?: number;
+  resultCode: string;
+  responseSummary?: string;
+  durationMs?: number;
+}
+
+export interface TelemetryStatus {
+  enabled: boolean;
+  intervalMinutes: number;
+  consent: 'wizard' | 'demo' | 'waiting' | 'notAsked';
+  startsAtUtc?: string;
+  installationId?: string;
+  reportedThroughUtc?: string;
+  retryAfterUtc?: string;
+  lastSent?: SentLogItem;
+}
+
+export interface UpdateStatus {
+  enabled: boolean;
+  currentVersion: string;
+  isDev: boolean;
+  latest?: LatestRelease;
+  lastCheck?: SentLogItem;
+  checkCooldownSeconds: number;
+}
+
+export interface OpsCenterStatus {
+  edition: 'OnPrem' | 'Cloud';
+  configured: boolean;
+  label?: 'demo' | 'dev' | 'test';
+  telemetry?: TelemetryStatus;
+  update?: UpdateStatus;
+}
+
+export interface SentLogList { items: SentLogItem[]; nextBeforeId?: number }
+export interface SentLogDetail { item: SentLogItem; payloadJson?: string }

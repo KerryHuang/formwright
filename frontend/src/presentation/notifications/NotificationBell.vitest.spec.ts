@@ -148,6 +148,18 @@ describe('NotificationBell', () => {
     w.unmount();
   });
 
+  it('維運中心的新版本與匿名回報通知：依 titleKey 組字並帶種類標籤', async () => {
+    const { w } = await mountBell({ items: [
+      note(1, { kind: 'opsUpdateAvailable', title: 'x', titleKey: 'ops.title.updateAvailable', titleParams: { version: '1.4.0', security: 'true' } }),
+      note(2, { kind: 'opsTelemetryNotice', title: 'y', titleKey: 'ops.title.telemetryNotice', titleParams: { hours: 24 } }),
+    ], unreadCount: 2 });
+    await w.get('[data-testid="notification-bell"]').trigger('click');
+    await flushPromises();
+    expect(body('[data-testid="notification-item-1"]')!.textContent).toContain('新版本： 有新版本 1.4.0（含安全修正）');
+    expect(body('[data-testid="notification-item-2"]')!.textContent).toContain('匿名回報通知： 本系統會送出匿名錯誤回報');
+    w.unmount();
+  });
+
   it('approval notification link opens the record detail', async () => {
     const { w, push } = await mountBell({ items: [note(7, { kind: 'approvalPending', title: 'PO-0007', link: '/dynamic/m/5' })], unreadCount: 1 });
     await w.get('[data-testid="notification-bell"]').trigger('click');
