@@ -10,6 +10,13 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// <summary>內建應用程式「生產」（apps/production.app.json）的載入驗證與約定：四語系、代碼前綴、不依賴其他應用程式。</summary>
 public class MesPackageTests
 {
+    /// <summary>角色守衛：refGuard 可能是單一物件（格式 22 以下）或陣列（格式 23，角色加啟用條件）；回角色那一條。</summary>
+    private static System.Text.Json.JsonElement RoleGuard(System.Text.Json.JsonElement config)
+    {
+        var guard = config.GetProperty("refGuard");
+        return guard.ValueKind == System.Text.Json.JsonValueKind.Array ? guard.EnumerateArray().Single(g => g.GetProperty("field").GetString() == "partner/partner.role") : guard;
+    }
+
     private static readonly Lazy<AppPackageData> Package = new(() =>
         AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "production"));
 
@@ -103,14 +110,14 @@ public class MesPackageTests
             var target = config.GetProperty("refTarget");
             (target.GetProperty("kind").GetString(), target.GetProperty("key").GetString(), target.GetProperty("app").GetString())
                 .Should().Be(("module", "partner", "partner"), module);
-            config.GetProperty("refGuard").GetProperty("field").GetString().Should().Be("partner/partner.role", module);
-            config.GetProperty("refGuard").GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(["customer", "both"], module);
+            RoleGuard(config).GetProperty("field").GetString().Should().Be("partner/partner.role", module);
+            RoleGuard(config).GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(["customer", "both"], module);
             config.GetProperty("required").GetBoolean().Should().BeTrue(module);
         }
         p.Contributions.Should().NotContain(c => c.Master == "partner");
 
         var salesContribution = sales.Contributions.Should().ContainSingle(c => c.Master == "partner").Which;
-        salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "overDeliveryPercent:Percent");
+        salesContribution.Fields.Select(f => $"{f.Code}:{f.Type}").Should().Equal("creditLevel:Enum", "overDeliveryPercent:Percent", "salesTax:Reference", "salesCurrency:Reference");
         salesContribution.FieldAccess!.Select(a => $"{a.Field}:{a.Group}:{a.Access}".ToLowerInvariant())
             .Should().Equal(["partner/partner.creditlevel:viewer:hidden"], "網站是公司公開資訊，不對銷售查詢隱藏（#161）");
         salesContribution.Fields[0].Options.Select(o => o.Code).Should().Equal("a", "b", "c");

@@ -13,6 +13,13 @@ namespace DynamicModules.ApplicationTests.Dynamic;
 /// </summary>
 public class InventoryPackageTests
 {
+    /// <summary>角色守衛：refGuard 可能是單一物件（格式 22 以下）或陣列（格式 23，角色加啟用條件）；回角色那一條。</summary>
+    private static System.Text.Json.JsonElement RoleGuard(System.Text.Json.JsonElement config)
+    {
+        var guard = config.GetProperty("refGuard");
+        return guard.ValueKind == System.Text.Json.JsonValueKind.Array ? guard.EnumerateArray().Single(g => g.GetProperty("field").GetString() == "partner/partner.role") : guard;
+    }
+
     private static readonly Lazy<AppPackageData> Package = new(() =>
         AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(p => p.Manifest.Id == "inventory"));
 
@@ -23,7 +30,7 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(22, "取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
+        p.FormatVersion.Should().Be(23, "稅別與幣別、refGuard 陣列要格式 23（txh）；取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
@@ -31,7 +38,7 @@ public class InventoryPackageTests
         p.Modules.Should().OnlyContain(m => m.Key.StartsWith("inv-"));
 
         var purchase = Purchase.Value;
-        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((19, "2.1.0"));
+        (purchase.FormatVersion, purchase.Manifest.Version).Should().Be((23, "3.0.0"));
         purchase.Manifest.Requires.Apps.Should().BeEmpty("採購不依賴庫存（鐵則 4）");
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
@@ -43,9 +50,9 @@ public class InventoryPackageTests
     {
         // s2d-1f（共用主檔設計 §11.3）：供應商、客戶改為往來對象（角色供應商或客戶），聯絡人改用共用主檔聯絡人（pb3 起只有採購依賴聯絡人）
         var p = Package.Value;
-        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style,unit,item-uom");
+        p.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}").Should().Equal("partner:partner", "address:address", "item:item,style,unit,item-uom", "currency:currency,rate-type,rate");
         Purchase.Value.Manifest.Requires.Masters.Select(r => $"{r.Id}:{string.Join(',', r.Modules)}")
-            .Should().Equal("partner:partner", "contact:contact", "item:item,style,unit,item-uom");
+            .Should().Equal("partner:partner", "contact:contact", "item:item,style,unit,item-uom", "tax:tax", "currency:currency,rate-type,rate");
         p.Modules.Select(m => m.Code).Should().NotContain(["supplier", "customer", "item"], "品項改用共用主檔（pb0）");
         foreach (var (pkg, module, field, roles) in new[]
                  {
@@ -57,13 +64,13 @@ public class InventoryPackageTests
             var target = config.GetProperty("refTarget");
             (target.GetProperty("kind").GetString(), target.GetProperty("key").GetString(), target.GetProperty("app").GetString())
                 .Should().Be(("module", "partner", "partner"), $"{module}.{field}");
-            config.GetProperty("refGuard").GetProperty("field").GetString().Should().Be("partner/partner.role");
-            config.GetProperty("refGuard").GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(roles, $"{module}.{field}");
+            RoleGuard(config).GetProperty("field").GetString().Should().Be("partner/partner.role");
+            RoleGuard(config).GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal(roles, $"{module}.{field}");
         }
 
         p.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}")
             .Should().Equal("partner/partner:inventory", "item/item:inventory", "item/style:inventory", "item/unit:inventory",
-                "address/address:inventory");
+                "address/address:inventory", "currency/currency:inventory", "currency/rate-type:inventory", "currency/rate:inventory");
         p.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "庫存");
         p.Contributions[0].Fields.Should().BeEmpty("pb3 D-09：出貨地址改由送貨地址主檔管，往來對象沒有庫存區塊");
         p.Contributions.Single(c => c.Master == "address").Fields.Should().BeEmpty();
@@ -81,11 +88,11 @@ public class InventoryPackageTests
 
         var purchase = Purchase.Value;
         purchase.Contributions.Select(c => $"{c.Master}/{c.Module}:{c.Block.Code}")
-            .Should().Equal("partner/partner:purchase", "contact/contact:purchase", "item/item:purchase", "item/style:purchase", "item/unit:purchase");
+            .Should().Equal("partner/partner:purchase", "contact/contact:purchase", "item/item:purchase", "item/style:purchase", "item/unit:purchase", "tax/tax:purchase", "currency/currency:purchase", "currency/rate-type:purchase", "currency/rate:purchase");
         purchase.Contributions.Should().OnlyContain(c => c.Block.Name.Resolve("zh-TW") == "採購");
         // 超收容許 %（s2f §8.1）：往來對象與品項各加一個百分比欄位，其餘不加欄位
         purchase.Contributions.Select(c => $"{c.Module}:{string.Join(",", c.Fields.Select(f => f.Code))}")
-            .Should().Equal("partner:overReceiptPercent", "contact:", "item:overReceiptPercent", "style:", "unit:");
+            .Should().Equal("partner:overReceiptPercent,purchaseTax,purchaseCurrency", "contact:", "item:overReceiptPercent", "style:", "unit:", "tax:", "currency:", "rate-type:", "rate:");
         purchase.Contributions.Should().OnlyContain(c => c.Permissions.Select(x => x.Group).SequenceEqual(new[] { "buyer", "manager", "viewer" })
             && c.Permissions.All(x => !x.Privileges.Delete && !x.Privileges.Approve));
         foreach (var c in purchase.Contributions)
@@ -219,8 +226,8 @@ public class InventoryPackageTests
         }
         (large.Priority, medium.Priority).Should().Be((1, 2), "大額優先");
         // 門檻看未稅小計（不含稅），稅率改了不影響簽幾關
-        large.When!.Value.GetRawText().Should().Contain("\"po.subtotal\"").And.NotContain("po.total");
-        medium.When!.Value.GetRawText().Should().Contain("\"po.subtotal\"").And.NotContain("po.total");
+        large.When!.Value.GetRawText().Should().Contain("\"po.baseSubtotal\"").And.NotContain("po.total");
+        medium.When!.Value.GetRawText().Should().Contain("\"po.baseSubtotal\"").And.NotContain("po.total");
         large.When!.Value.GetRawText().Should().Contain("\"gte\"").And.Contain("100000");
         medium.When!.Value.GetRawText().Should().Contain("\"gte\"").And.Contain("10000").And.NotContain("100000");
 

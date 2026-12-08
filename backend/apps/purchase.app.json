@@ -1985,7 +1985,7 @@
             "edit": false,
             "delete": false,
             "printExport": false,
-            "pricing": true,
+            "pricing": false,
             "approve": false
           }
         }
@@ -2041,7 +2041,7 @@
             "edit": false,
             "delete": false,
             "printExport": false,
-            "pricing": true,
+            "pricing": false,
             "approve": false
           }
         }
@@ -2097,7 +2097,7 @@
             "edit": false,
             "delete": false,
             "printExport": false,
-            "pricing": true,
+            "pricing": false,
             "approve": false
           }
         }
@@ -2153,7 +2153,7 @@
             "edit": false,
             "delete": false,
             "printExport": false,
-            "pricing": true,
+            "pricing": false,
             "approve": false
           }
         }
