@@ -1,0 +1,21 @@
+{
+  "name": "formwright-ops-center",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json && vue-tsc --noEmit -p console-ui/tsconfig.json",
+    "build:ui": "vite build console-ui"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.4",
+    "@cloudflare/workers-types": "5.20261207.1",
+    "@vitejs/plugin-vue": "6.1.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "vitest": "5.1.2",
+    "vue": "3.5.47",
+    "vue-tsc": "3.4.1",
+    "wrangler": "4.171.1"
+  }
+}

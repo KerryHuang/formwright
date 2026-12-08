@@ -1,0 +1,151 @@
+// 每日 cron（UTC 00:05，設計 §6.6、§9.4）：彙總昨天的探測、送靜音心跳、分批清理超過保留天數的列。
+
+import type { Db, Stmt } from "../shared/db";
+import { channelsFor, enqueueStmts } from "../shared/outbox";
+import type { ChannelEnv, Runtime } from "../shared/runtime";
+import { D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/estimate";
+import type { Settings } from "../shared/settings";
+import { DAY, dayStart, HOUR, iso, MINUTE } from "../shared/util";
+
+/** 清理：每批 500 列、每輪最多 10 批，沒清完明天繼續（§9.4，技術限制）。 */
+export const CLEANUP_BATCH = 500;
+export const CLEANUP_MAX_BATCHES = 10;
+/** 登入碼紀錄保留 24 小時（§17 技術限制）。 */
+export const LOGIN_ROW_KEEP_MS = 24 * HOUR;
+
+export interface DailyContext {
+  db: Db;
+  rt: Runtime;
+  env: ChannelEnv;
+  settings: Settings;
+}
+
+export async function runDaily(c: DailyContext): Promise<{ deleted: number; batches: number }> {
+  const now = c.rt.now();
+  const yStart = dayStart(now) - DAY;
+  const yEnd = yStart + DAY;
+  await summarizeProbes(c.db, yStart, yEnd);
+  await enqueueHeartbeat(c, yStart, yEnd, now);
+  return cleanup(c.db, c.settings, now);
+}
+
+interface SampleRow {
+  target_id: string;
+  sampled_utc: string;
+  ok: number;
+  latency_ms: number;
+}
+
+/** 每個目標昨天的次數、失敗數、最大與中位延遲、掛掉分鐘數（失敗樣本到下一筆樣本的時間）。 */
+export async function summarizeProbes(db: Db, from: number, to: number): Promise<void> {
+  const rows = await db.all<SampleRow>(
+    `SELECT target_id, sampled_utc, ok, latency_ms FROM probe_sample WHERE sampled_utc >= ? AND sampled_utc < ? ORDER BY target_id, sampled_utc`,
+    iso(from), iso(to),
+  );
+  const byTarget = new Map<string, SampleRow[]>();
+  for (const r of rows) byTarget.set(r.target_id, [...(byTarget.get(r.target_id) ?? []), r]);
+  const day = iso(from).slice(0, 10);
+  const stmts: Stmt[] = [];
+  for (const [id, list] of byTarget) {
+    const lat = list.map((x) => x.latency_ms).sort((a, b) => a - b);
+    const median = lat[Math.floor((lat.length - 1) / 2)] ?? 0;
+    let downMs = 0;
+    list.forEach((s, i) => {
+      if (s.ok) return;
+      const next = list[i + 1] ? Date.parse(list[i + 1]!.sampled_utc) : to;
+      downMs += next - Date.parse(s.sampled_utc);
+    });
+    stmts.push(db.stmt(
+      `INSERT OR REPLACE INTO probe_daily (target_id, day, probes, failures, max_latency_ms, median_latency_ms, down_minutes)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      id, day, list.length, list.filter((x) => !x.ok).length, lat[lat.length - 1] ?? 0, median, Math.round(downMs / MINUTE),
+    ));
+  }
+  await db.batch(stmts);
+}
+
+async function enqueueHeartbeat(c: DailyContext, from: number, to: number, now: number): Promise<void> {
+  const channels = channelsFor(c.settings, "heartbeat");
+  if (channels.length === 0) return;
+  const t = await c.db.first<{ total: number; up: number; down: number }>(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN state = 'up' THEN 1 ELSE 0 END), 0) AS up,
+            COALESCE(SUM(CASE WHEN state = 'down' THEN 1 ELSE 0 END), 0) AS down
+       FROM probe_target WHERE enabled = 1`,
+  );
+  const sent = await c.db.first<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM notify_outbox WHERE state = 'sent' AND sent_utc >= ? AND sent_utc < ?`, iso(from), iso(to),
+  );
+  const writes = await estimateWrites(c.db, from, to);
+  const pct = ((writes / D1_FREE_DAILY_WRITES) * 100).toFixed(1);
+  const body =
+    `💚 維運中心正常\n` +
+    `監控 ${t?.total ?? 0} 個目標（正常 ${t?.up ?? 0}、掛掉 ${t?.down ?? 0}）\n` +
+    `昨天推播 ${sent?.n ?? 0} 則\n` +
+    `昨天 D1 寫入估計 ${writes} 列（額度 ${D1_FREE_DAILY_WRITES.toLocaleString("en-US")}，約 ${pct}%）`;
+  await c.db.batch(enqueueStmts(c.db, {
+    dedupeKey: `heartbeat:${iso(from).slice(0, 10)}`,
+    kind: "heartbeat",
+    subject: "維運中心每日心跳",
+    body,
+    silent: true,
+  }, channels, now));
+}
+
+interface CleanupSpec {
+  name: string;
+  sql: string;
+  params: (string | number)[];
+}
+
+export async function cleanup(db: Db, s: Settings, now: number): Promise<{ deleted: number; batches: number }> {
+  const before = (days: number) => iso(now - days * DAY);
+  const idleMs = Math.min(s.int("console.sessionIdleMinutes") * MINUTE, s.int("console.sessionMaxHours") * HOUR);
+  const specs: CleanupSpec[] = [
+    {
+      name: "probe_sample",
+      sql: `DELETE FROM probe_sample WHERE (target_id, sampled_utc) IN
+              (SELECT target_id, sampled_utc FROM probe_sample WHERE sampled_utc < ? LIMIT ?)`,
+      params: [before(s.int("retention.probeSampleDays"))],
+    },
+    {
+      name: "probe_daily",
+      sql: `DELETE FROM probe_daily WHERE (target_id, day) IN
+              (SELECT target_id, day FROM probe_daily WHERE day < ? LIMIT ?)`,
+      params: [before(s.int("retention.probeDailyDays")).slice(0, 10)],
+    },
+    {
+      name: "notify_outbox",
+      sql: `DELETE FROM notify_outbox WHERE id IN
+              (SELECT id FROM notify_outbox WHERE state IN ('sent', 'failed', 'suppressed') AND created_utc < ? LIMIT ?)`,
+      params: [before(s.int("retention.notifyOutboxDays"))],
+    },
+    {
+      name: "console_audit",
+      sql: `DELETE FROM console_audit WHERE id IN (SELECT id FROM console_audit WHERE created_utc < ? LIMIT ?)`,
+      params: [before(s.int("retention.consoleAuditDays"))],
+    },
+    {
+      name: "console_login",
+      sql: `DELETE FROM console_login WHERE rowid IN (SELECT rowid FROM console_login WHERE created_utc < ? LIMIT ?)`,
+      params: [iso(now - LOGIN_ROW_KEEP_MS)],
+    },
+    {
+      name: "console_session",
+      sql: `DELETE FROM console_session WHERE id_hash IN
+              (SELECT id_hash FROM console_session WHERE created_utc < ? OR last_seen_utc < ? LIMIT ?)`,
+      params: [iso(now - s.int("console.sessionMaxHours") * HOUR), iso(now - idleMs)],
+    },
+  ];
+  let batches = 0;
+  let deleted = 0;
+  for (const spec of specs) {
+    while (batches < CLEANUP_MAX_BATCHES) {
+      const [n] = await db.batch([db.stmt(spec.sql, ...spec.params, CLEANUP_BATCH)]);
+      batches++;
+      deleted += n ?? 0;
+      if ((n ?? 0) < CLEANUP_BATCH) break;
+    }
+  }
+  return { deleted, batches };
+}

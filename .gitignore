@@ -33,3 +33,7 @@ e2e/.build/
 e2e/.data/
 e2e/test-results/
 e2e/playwright-report/
+
+# 維運中心：wrangler.jsonc 由部署 workflow 從 secrets 產生（範例是 wrangler.example.jsonc）；.wrangler/ 是本機狀態
+ops-center/wrangler.jsonc
+ops-center/.wrangler/

@@ -1,0 +1,48 @@
+// 維運中心的 wrangler 設定範例（設計 §4.1、O3-T19）。
+// 真正的 wrangler.jsonc 由部署 workflow（.github/workflows/ops-center.yml）跑 scripts/gen-wrangler.mjs 產生，
+// 不進 repo（.gitignore）。<…> 是部署時填入的值，其餘照抄；機密一律是 wrangler secret，不寫在這裡。
+// 兩個 Worker 用 wrangler 的 environment 分開：`--env ingest`、`--env console`（o3b 加 public）。
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fw-ops",
+  "account_id": "<CLOUDFLARE_ACCOUNT_ID>",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "env": {
+    "ingest": {
+      "name": "fw-ops-ingest",
+      "main": "src/ingest/index.ts",
+      // 每分鐘：探測、推播佇列；每日 UTC 00:05：彙總、心跳、清理（§4.2，帳號上限 5 個 cron，這裡用 2 個）
+      "triggers": { "crons": ["* * * * *", "5 0 * * *"] },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" }
+      ],
+      "vars": {
+        "RESEND_FROM": "<RESEND_FROM>",
+        "CONSOLE_URL": "<CONSOLE_URL>"
+      }
+      // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、RESEND_API_KEY、VENDOR_ALERT_EMAIL
+    },
+    "console": {
+      "name": "fw-ops-console",
+      "main": "src/console/index.ts",
+      // 靜態資源（登入頁與前端）由平台直接提供；/api/* 一律先進 Worker（§13.2.1）
+      "assets": {
+        "directory": "console-ui/dist",
+        "binding": "ASSETS",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"]
+      },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" }
+      ],
+      "vars": {
+        "RESEND_FROM": "<RESEND_FROM>",
+        "CONSOLE_URL": "<CONSOLE_URL>",
+        // Email 備援（O3-T28、O3-U12）：`on` 才在 Telegram 送不出登入碼時改寄 VENDOR_ALERT_EMAIL；出廠關
+        "CONSOLE_LOGIN_EMAIL_FALLBACK": "off"
+      }
+      // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、CONSOLE_SESSION_KEY、RESEND_API_KEY、VENDOR_ALERT_EMAIL
+    }
+  }
+}

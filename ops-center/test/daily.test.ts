@@ -1,0 +1,133 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import ingest, { handleIngest, runDailyCron } from "../src/ingest/index";
+import { CLEANUP_BATCH } from "../src/ingest/daily";
+import { Db } from "../src/shared/db";
+import { DAY, iso, MINUTE } from "../src/shared/util";
+import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, resendOk, rows, runtime, telegramOk } from "./helpers";
+
+const NOW = Date.UTC(2026, 11, 8, 0, 5, 0);
+const YESTERDAY = NOW - 5 * MINUTE - DAY;
+
+async function seedSamples(db: Db, target: string, startMs: number, count: number, stepMs: number, ok = 1) {
+  const stmts = [];
+  for (let i = 0; i < count; i++) {
+    stmts.push(db.stmt(
+      `INSERT INTO probe_sample (target_id, sampled_utc, ok, latency_ms, error) VALUES (?, ?, ?, ?, ?)`,
+      target, iso(startMs + i * stepMs), ok, 100 + i, ok ? null : "http503",
+    ));
+  }
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+}
+
+describe("每日 cron（O3-AC07、§9.4）", () => {
+  it("O3-AC07 送一則靜音心跳（目標數、昨天推播數、D1 寫入估計），同一輪分批清掉過期資料", async () => {
+    const clock = new Clock(NOW);
+    const net = resendOk(telegramOk(new FakeNet()));
+    const rt = runtime(clock, net);
+    const { db } = countingDb();
+    await addTarget(db, { id: "demo", interval: 60, state: "up" });
+    await addTarget(db, { id: "b", interval: 60, state: "down" });
+    // 昨天：24 筆樣本（其中 2 筆失敗）、3 則已送推播
+    await seedSamples(db, "demo", YESTERDAY, 22, 60 * MINUTE);
+    await seedSamples(db, "demo", YESTERDAY + 22 * 60 * MINUTE, 2, 60 * MINUTE, 0);
+    for (let i = 0; i < 3; i++) {
+      await db.run(
+        `INSERT INTO notify_outbox (dedupe_key, channel, kind, subject, body, state, next_attempt_utc, created_utc, sent_utc) VALUES (?, 'telegram', 'probe', 's', 'b', 'sent', ?, ?, ?)`,
+        `y${i}`, iso(YESTERDAY), iso(YESTERDAY), iso(YESTERDAY + MINUTE),
+      );
+    }
+    // 過期：8 天前的樣本 1,200 筆（超過一批 500）、31 天前的已送推播、366 天前的稽核、25 小時前的登入碼
+    await seedSamples(db, "old", NOW - 8 * DAY - 2000 * 1000, 1200, 1000);
+    await db.run(
+      `INSERT INTO notify_outbox (dedupe_key, channel, kind, subject, body, state, next_attempt_utc, created_utc) VALUES ('old', 'telegram', 'probe', 's', 'b', 'sent', ?, ?)`,
+      iso(NOW - 31 * DAY), iso(NOW - 31 * DAY),
+    );
+    await db.run(`INSERT INTO console_audit (created_utc, actor, action) VALUES (?, 'vendor', 'x')`, iso(NOW - 366 * DAY));
+    await db.run(`INSERT INTO console_audit (created_utc, actor, action) VALUES (?, 'vendor', 'keep')`, iso(NOW - 364 * DAY));
+    await db.run(
+      `INSERT INTO console_login (challenge_hash, code_mac, created_utc, attempts, state) VALUES ('c', 'm', ?, 0, 'used')`,
+      iso(NOW - 25 * 60 * MINUTE),
+    );
+
+    await runDailyCron({ DB: env.DB, ...CHANNEL_ENV }, { rt, db });
+
+    const tg = net.telegram();
+    expect(tg).toHaveLength(1);
+    const body = tg[0]!.body as { text: string; disable_notification: boolean };
+    expect(body.disable_notification).toBe(true);
+    expect(body.text).toContain("維運中心正常");
+    expect(body.text).toContain("監控 2 個目標（正常 1、掛掉 1）");
+    expect(body.text).toContain("昨天推播 3 則");
+    expect(body.text).toMatch(/昨天 D1 寫入估計 \d+ 列（額度 100,000/);
+    expect(net.emails()).toHaveLength(0); // 心跳只走 Telegram
+
+    expect(await rows(`SELECT * FROM probe_sample WHERE target_id = 'old'`)).toHaveLength(0);
+    expect(await rows(`SELECT * FROM probe_sample WHERE target_id = 'demo'`)).toHaveLength(24);
+    expect(await rows(`SELECT * FROM notify_outbox WHERE dedupe_key = 'old'`)).toHaveLength(0);
+    expect((await rows<{ action: string }>(`SELECT action FROM console_audit`)).map((r) => r.action)).toEqual(["keep"]);
+    expect(await rows(`SELECT * FROM console_login`)).toHaveLength(0);
+
+    const [d] = await rows<{ probes: number; failures: number; max_latency_ms: number; down_minutes: number; day: string }>(
+      `SELECT probes, failures, max_latency_ms, down_minutes, day FROM probe_daily WHERE target_id = 'demo'`,
+    );
+    expect(d).toEqual({ probes: 24, failures: 2, max_latency_ms: 121, down_minutes: 120, day: "2026-12-07" });
+  });
+
+  it("清理每批 500 列、每輪最多 10 批，沒清完明天繼續", async () => {
+    const { db, log } = countingDb();
+    await seedSamples(db, "old", NOW - 30 * DAY, 6000, 1000);
+    const start = log.length;
+    const clock = new Clock(NOW);
+    await runDailyCron({ DB: env.DB }, { rt: runtime(clock, new FakeNet()), db });
+    const deletes = log.slice(start).filter((l) => l.includes("DELETE FROM probe_sample"));
+    expect(deletes.every((l) => Number(l.split(" ")[0]) <= CLEANUP_BATCH)).toBe(true);
+    expect(deletes).toHaveLength(10);
+    expect(await rows(`SELECT * FROM probe_sample`)).toHaveLength(1000);
+  });
+
+  it("ingest 其他路徑一律 404", async () => {
+    const res = await ingest.fetch(new Request("https://ingest.example/nope"), { DB: env.DB });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe("GET /health（§6.6）", () => {
+  const call = (now: number) => {
+    const { db } = countingDb();
+    return handleIngest(new Request("https://ingest.example/health"), { DB: env.DB }, { db, rt: runtime(new Clock(now), new FakeNet()) });
+  };
+
+  it("沒有啟用中的目標：503 noTargets（看不出 cron 有沒有在跑）", async () => {
+    const res = await call(NOW);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ status: "noTargets", lastProbeSampleUtc: null });
+  });
+
+  it("樣本照間隔出現：200 ok；超過「間隔＋15 分鐘」沒有新樣本：503 stale", async () => {
+    const { db } = countingDb();
+    await addTarget(db, { id: "demo", interval: 60, state: "up", created: iso(NOW - 10 * DAY) });
+    await seedSamples(db, "demo", NOW - 70 * MINUTE, 1, MINUTE);
+    let res = await call(NOW);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok", lastProbeSampleUtc: iso(NOW - 70 * MINUTE) });
+    res = await call(NOW + 6 * MINUTE);
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { status: string }).status).toBe("stale");
+  });
+
+  it("剛新增、還沒有樣本的目標以建立時間起算", async () => {
+    const { db } = countingDb();
+    await addTarget(db, { id: "demo", interval: 1, state: "unknown", created: iso(NOW - 5 * MINUTE) });
+    expect((await call(NOW)).status).toBe(200);
+    expect((await call(NOW + 30 * MINUTE)).status).toBe(503);
+  });
+
+  it("D1 讀取失敗：503，不回 ok", async () => {
+    const broken = { prepare: () => { throw new Error("D1 down"); }, batch: () => { throw new Error("D1 down"); } } as unknown as D1Database;
+    const res = await handleIngest(new Request("https://ingest.example/health"), { DB: broken }, {
+      db: new Db(broken), rt: runtime(new Clock(NOW), new FakeNet()),
+    });
+    expect(res.status).toBe(503);
+  });
+});
