@@ -307,11 +307,15 @@ public class ReportPermissionMatrixTests : ReportTestBase
         (await Run(Def(new ReportChild("shipment", Qty.Id), measures: [M("n", "countMain")]))).State.Should().Be("fieldMissing");
     }
 
+    /// <summary>
+    /// 來源是查表參照（不是本模組明細）的彙總存全域值、不看讀者範圍，任何人都不能用在報表（含系統管理員）。
+    /// 來源是本模組明細的彙總可以用（txh），見 DetailRollup_* 三支。
+    /// </summary>
     [Fact]
     public async Task RollupField_Restricted()
     {
         await Arrange();
-        var rollup = await AddRollupToDraft();
+        var rollup = await AddLookupRollup();
         await Insert("order", "admin", (Amount, 1m));
         // 系統管理員也一樣：彙總存全域值，不看讀者範圍
         As("admin");
@@ -324,9 +328,9 @@ public class ReportPermissionMatrixTests : ReportTestBase
     {
         await Arrange();
         As("admin");
-        // customer 上的彙總：來源是新的子模組（指回 customer 的明細）
+        // customer 上的彙總：來源是新模組用查表參照指回 customer（不是明細，不沿用 customer 的範圍）
         await NewModule("visit");
-        var visitLink = await MustAdd("visit", FieldType.Reference, RefTo("customer", ReferenceRelation.Detail), "所屬客戶");
+        var visitLink = await MustAdd("visit", FieldType.Reference, RefTo("customer"), "拜訪客戶");
         var hours = await MustAdd("visit", FieldType.Integer, label: "時數");
         (await Send(new DynamicModules.Application.Dynamic.ModuleService.Commands.ActivateModule.ActivateModuleRequest("visit"))).IsSuccess.Should().BeTrue();
         var rollup = await MustAdd("customer", FieldType.Rollup,
@@ -345,10 +349,80 @@ public class ReportPermissionMatrixTests : ReportTestBase
         }
     }
 
-    private async Task<(FieldResponse Rollup, FieldResponse Indirect)> AddRollupToDraft()
+    /// <summary>
+    /// txh：來源是本模組明細的彙總與引用它的公式可以進報表——明細的動作與資料範圍取自表頭，
+    /// 讀得到表頭就讀得到它全部的明細，合計不會多出讀者範圍外的列。對照組：同一份定義對看得到的業務也是 ok。
+    /// </summary>
+    [Fact]
+    public async Task DetailRollup_AndFormulaUsingIt_UsableInReport()
+    {
+        await Arrange();
+        var (rollup, indirect) = await AddDetailRollup(Qty);
+        // 直接寫表不經彙總重算，存下的彙總值自己給
+        await Insert("order", "sales01", (Amount, 1m), (rollup, 3m), (indirect, 6m));
+        await Insert("order", "sales02", (Amount, 1m), (rollup, 50m), (indirect, 100m));
+        foreach (var (user, total) in new[] { ("admin", 106m), ("sales01", 6m) })
+        {
+            As(user);
+            (await Run(Def(columns: [MainF(rollup)]))).State.Should().Be("ok", user);
+            (await Run(Def(measures: [M("s", "sum", MainF(indirect))]))).Total!["s"].Should().Be(total, $"{user}：只加總範圍內表頭的明細合計");
+            (await Run(Def(measures: [M("n", "countMain")], filters: [F(MainF(indirect), "gt", 1)]))).State.Should().Be("ok", user);
+        }
+    }
+
+    /// <summary>明細上加總的欄位對讀者隱藏：彙總與引用它的公式照樣被遮（RollupSourceMasks），每個位置都整張擋下、訊息不帶名稱。</summary>
+    [Fact]
+    public async Task DetailRollup_SourceFieldHidden_RestrictedInEveryPosition()
+    {
+        await Arrange();
+        var cost = await MustAdd("shipment", FieldType.Decimal, label: "出貨機密成本");
+        await HideForSales(cost);
+        var (rollup, indirect) = await AddDetailRollup(cost);
+        await Insert("order", "sales01", (Amount, 1m));
+
+        As("admin");
+        (await Run(Def(columns: [MainF(rollup)]))).State.Should().Be("ok", "對照組：看得到來源欄位的人可用");
+        As("sales01");
+        foreach (var f in new[] { rollup, indirect })
+        {
+            ShouldBeRestricted(await Run(Def(columns: [MainF(f)])), "出貨機密成本", "彙總", "間接公式");
+            ShouldBeRestricted(await Run(Def(groups: [G(MainF(f))], measures: [M("n", "countMain")])), "出貨機密成本");
+            ShouldBeRestricted(await Run(Def(measures: [M("s", "sum", MainF(indirect))])), "出貨機密成本");
+            ShouldBeRestricted(await Run(Def(measures: [M("n", "countMain")], filters: [F(MainF(f), "gt", 1)])), "出貨機密成本");
+        }
+    }
+
+    /// <summary>沒有金額權限時，加總明細金額欄位的彙總與引用它的公式一樣被遮。</summary>
+    [Fact]
+    public async Task DetailRollup_PricingSourceWithoutPricing_Restricted()
+    {
+        await Arrange(salesPricing: false);
+        var (rollup, indirect) = await AddDetailRollup(ShipPrice);
+        await Insert("order", "sales01", (Amount, 1m));
+        As("sales01");
+        foreach (var f in new[] { rollup, indirect })
+            ShouldBeRestricted(await Run(Def(columns: [MainF(f)])), "出貨單價");
+    }
+
+    /// <summary>訂單上的彙總，來源是新模組用查表參照指回訂單（不是明細）。</summary>
+    private async Task<(FieldResponse Rollup, FieldResponse Indirect)> AddLookupRollup()
+    {
+        await NewModule("visit");
+        var link = await MustAdd("visit", FieldType.Reference, RefTo("order"), "拜訪訂單");
+        var hours = await MustAdd("visit", FieldType.Integer, label: "時數");
+        (await Send(new ActivateModuleRequest("visit"))).IsSuccess.Should().BeTrue();
+        var total = await MustAdd("order", FieldType.Rollup,
+            new FieldConfig { Rollup = new RollupConfig(link.Id, RollupFunction.Sum, hours.Id, null) }, "彙總時數");
+        var indirect = await MustAdd("order", FieldType.Formula,
+            new FieldConfig { Formula = $"{{{total.Id}}}*2", ResultType = "number" }, "間接公式");
+        return (total, indirect);
+    }
+
+    /// <summary>訂單上的彙總，來源是本模組明細 shipment（relation: detail）。</summary>
+    private async Task<(FieldResponse Rollup, FieldResponse Indirect)> AddDetailRollup(FieldResponse aggregate)
     {
         var total = await MustAdd("order", FieldType.Rollup,
-            new FieldConfig { Rollup = new RollupConfig(LinkField.Id, RollupFunction.Sum, Qty.Id, null) }, "彙總數量");
+            new FieldConfig { Rollup = new RollupConfig(LinkField.Id, RollupFunction.Sum, aggregate.Id, null) }, "彙總明細");
         var indirect = await MustAdd("order", FieldType.Formula,
             new FieldConfig { Formula = $"{{{total.Id}}}*2", ResultType = "number" }, "間接公式");
         return (total, indirect);
