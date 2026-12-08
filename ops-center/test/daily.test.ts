@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import ingest, { handleIngest, runDailyCron } from "../src/ingest/index";
-import { CLEANUP_BATCH } from "../src/ingest/daily";
+import { CLEANUP_BATCH, summarizeProbes } from "../src/ingest/daily";
 import { Db } from "../src/shared/db";
 import { DAY, iso, MINUTE } from "../src/shared/util";
 import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, resendOk, rows, runtime, telegramOk } from "./helpers";
@@ -72,6 +72,28 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
       `SELECT probes, failures, max_latency_ms, down_minutes, day FROM probe_daily WHERE target_id = 'demo'`,
     );
     expect(d).toEqual({ probes: 24, failures: 2, max_latency_ms: 121, down_minutes: 120, day: "2026-12-07" });
+  });
+
+  it("M7 掛掉分鐘數延續日界前的狀態：60 分鐘間隔、前一天起持續故障 → 當日 1,440 分鐘", async () => {
+    const { db } = countingDb();
+    const dayStartMs = Date.UTC(2026, 11, 7);
+    // 前一天 22:30、23:30 與當日 00:30……23:30 全部失敗
+    await seedSamples(db, "late", dayStartMs - 90 * MINUTE, 26, 60 * MINUTE, 0);
+    // 對照：日界前最後一筆成功，當日 00:30 起才失敗 → 只算 00:30 之後的 1,410 分鐘
+    await seedSamples(db, "fresh", dayStartMs - 30 * MINUTE, 1, 60 * MINUTE, 1);
+    await seedSamples(db, "fresh", dayStartMs + 30 * MINUTE, 24, 60 * MINUTE, 0);
+    // 對照：日界前的失敗樣本比最長間隔（60 分鐘）還舊（例如停用過），不延續
+    await seedSamples(db, "stale", dayStartMs - 3 * 60 * MINUTE, 1, 60 * MINUTE, 0);
+    await seedSamples(db, "stale", dayStartMs + 30 * MINUTE, 24, 60 * MINUTE, 0);
+    await summarizeProbes(db, dayStartMs, dayStartMs + DAY);
+    const daily = await rows<{ target_id: string; probes: number; failures: number; down_minutes: number }>(
+      `SELECT target_id, probes, failures, down_minutes FROM probe_daily WHERE day = '2026-12-07' ORDER BY target_id`,
+    );
+    expect(daily).toEqual([
+      { target_id: "fresh", probes: 24, failures: 24, down_minutes: 1410 },
+      { target_id: "late", probes: 24, failures: 24, down_minutes: 1440 },
+      { target_id: "stale", probes: 24, failures: 24, down_minutes: 1410 },
+    ]);
   });
 
   it("清理每批 500 列、每輪最多 10 批，沒清完明天繼續", async () => {

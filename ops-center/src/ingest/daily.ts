@@ -4,7 +4,7 @@ import type { Db, Stmt } from "../shared/db";
 import { channelsFor, enqueueStmts } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
 import { D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/estimate";
-import type { Settings } from "../shared/settings";
+import { findSetting, type IntSetting, type Settings } from "../shared/settings";
 import { DAY, dayStart, HOUR, iso, MINUTE } from "../shared/util";
 
 /** 清理：每批 500 列、每輪最多 10 批，沒清完明天繼續（§9.4，技術限制）。 */
@@ -36,12 +36,26 @@ interface SampleRow {
   latency_ms: number;
 }
 
-/** 每個目標昨天的次數、失敗數、最大與中位延遲、掛掉分鐘數（失敗樣本到下一筆樣本的時間）。 */
+/**
+ * 每個目標昨天的次數、失敗數、最大與中位延遲、掛掉分鐘數。
+ * 掛掉分鐘數＝失敗樣本到下一筆樣本（或日終）的時間，區間裁切到當日；日界前最後一筆樣本若是失敗、
+ * 且離日界不超過最長探測間隔（probe.defaultIntervalMinutes 的上限，目標間隔也受它限制），
+ * 從零點起延續到當日第一筆樣本（審查 M7）。更舊的不延續（例如停用過，那段時間沒有在探）。
+ */
 export async function summarizeProbes(db: Db, from: number, to: number): Promise<void> {
   const rows = await db.all<SampleRow>(
     `SELECT target_id, sampled_utc, ok, latency_ms FROM probe_sample WHERE sampled_utc >= ? AND sampled_utc < ? ORDER BY target_id, sampled_utc`,
     iso(from), iso(to),
   );
+  const intervalDef = findSetting("probe.defaultIntervalMinutes") as IntSetting;
+  const carryFrom = iso(from - intervalDef.max * MINUTE);
+  // 各目標日界前（最長間隔內）的最後一筆樣本
+  const before = await db.all<{ target_id: string; ok: number }>(
+    `SELECT s.target_id, s.ok FROM probe_sample s
+      WHERE s.sampled_utc = (SELECT MAX(sampled_utc) FROM probe_sample WHERE target_id = s.target_id AND sampled_utc >= ? AND sampled_utc < ?)`,
+    carryFrom, iso(from),
+  );
+  const downAtStart = new Set(before.filter((b) => !b.ok).map((b) => b.target_id));
   const byTarget = new Map<string, SampleRow[]>();
   for (const r of rows) byTarget.set(r.target_id, [...(byTarget.get(r.target_id) ?? []), r]);
   const day = iso(from).slice(0, 10);
@@ -49,7 +63,7 @@ export async function summarizeProbes(db: Db, from: number, to: number): Promise
   for (const [id, list] of byTarget) {
     const lat = list.map((x) => x.latency_ms).sort((a, b) => a - b);
     const median = lat[Math.floor((lat.length - 1) / 2)] ?? 0;
-    let downMs = 0;
+    let downMs = downAtStart.has(id) ? Date.parse(list[0]!.sampled_utc) - from : 0;
     list.forEach((s, i) => {
       if (s.ok) return;
       const next = list[i + 1] ? Date.parse(list[i + 1]!.sampled_utc) : to;
