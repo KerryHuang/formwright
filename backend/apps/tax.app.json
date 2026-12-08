@@ -1,0 +1,558 @@
+{
+  "format": "formwright-app",
+  "formatVersion": 23,
+  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
+  "manifest": {
+    "id": "tax",
+    "kind": "master",
+    "version": "1.0.0",
+    "name": {
+      "zh-TW": "稅別",
+      "en-US": "Tax codes",
+      "th": "รหัสภาษี",
+      "vi": "Mã thuế"
+    },
+    "description": {
+      "zh-TW": "銷售、採購共用的稅別：課稅類別、稅率、含稅價與預設，各積木包在自己的區塊加欄位",
+      "en-US": "Tax codes shared by sales and purchasing: category, rate, tax-inclusive prices and defaults; each block pack adds its own fields in its own section",
+      "th": "รหัสภาษีที่ใช้ร่วมกันทั้งฝ่ายขายและจัดซื้อ: ประเภท อัตรา ราคารวมภาษี และค่าเริ่มต้น แต่ละชุดบล็อกเพิ่มฟิลด์ในส่วนของตัวเอง",
+      "vi": "Mã thuế dùng chung cho bán hàng và mua hàng: loại, thuế suất, giá đã gồm thuế và mặc định; mỗi gói khối thêm trường trong phần riêng"
+    },
+    "icon": "percent"
+  },
+  "groups": [
+    {
+      "code": "steward",
+      "name": {
+        "zh-TW": "稅別管理員",
+        "en-US": "Tax stewards",
+        "th": "ผู้ดูแลรหัสภาษี",
+        "vi": "Quản lý mã thuế"
+      }
+    }
+  ],
+  "modules": [
+    {
+      "code": "tax",
+      "key": "master-tax",
+      "name": {
+        "zh-TW": "稅別",
+        "en-US": "Tax codes",
+        "th": "รหัสภาษี",
+        "vi": "Mã thuế"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "section": { "zh-TW": "主檔", "en-US": "Master data", "th": "ข้อมูลหลัก", "vi": "Dữ liệu chủ" },
+      "icon": "percent",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "kind",
+              "type": "enum",
+              "label": {
+                "zh-TW": "課稅類別",
+                "en-US": "Tax category",
+                "th": "ประเภทภาษี",
+                "vi": "Loại thuế"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "taxable",
+                  "label": {
+                    "zh-TW": "應稅",
+                    "en-US": "Taxable",
+                    "th": "ต้องเสียภาษี",
+                    "vi": "Chịu thuế"
+                  },
+                  "color": "green"
+                },
+                {
+                  "code": "zero_rated",
+                  "label": {
+                    "zh-TW": "零稅率",
+                    "en-US": "Zero-rated",
+                    "th": "อัตราภาษีศูนย์",
+                    "vi": "Thuế suất 0"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "exempt",
+                  "label": {
+                    "zh-TW": "免稅",
+                    "en-US": "Exempt",
+                    "th": "ยกเว้นภาษี",
+                    "vi": "Miễn thuế"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "rate",
+              "type": "percent",
+              "label": {
+                "zh-TW": "稅率",
+                "en-US": "Tax rate",
+                "th": "อัตราภาษี",
+                "vi": "Thuế suất"
+              },
+              "config": {
+                "required": true,
+                "scale": 2,
+                "showInList": true
+              }
+            },
+            {
+              "code": "inclusive",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "含稅價",
+                "en-US": "Prices include tax",
+                "th": "ราคารวมภาษี",
+                "vi": "Giá đã gồm thuế"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "direction",
+              "type": "enum",
+              "label": {
+                "zh-TW": "適用方向",
+                "en-US": "Applies to",
+                "th": "ใช้กับ",
+                "vi": "Áp dụng cho"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              },
+              "options": [
+                {
+                  "code": "sales",
+                  "label": {
+                    "zh-TW": "銷項",
+                    "en-US": "Sales (output tax)",
+                    "th": "ภาษีขาย",
+                    "vi": "Thuế đầu ra"
+                  },
+                  "color": "blue"
+                },
+                {
+                  "code": "purchase",
+                  "label": {
+                    "zh-TW": "進項",
+                    "en-US": "Purchases (input tax)",
+                    "th": "ภาษีซื้อ",
+                    "vi": "Thuế đầu vào"
+                  },
+                  "color": "orange"
+                },
+                {
+                  "code": "both",
+                  "label": {
+                    "zh-TW": "兩者",
+                    "en-US": "Both",
+                    "th": "ทั้งสองอย่าง",
+                    "vi": "Cả hai"
+                  },
+                  "color": "grey"
+                }
+              ]
+            },
+            {
+              "code": "defaultSales",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "銷項預設",
+                "en-US": "Default for sales",
+                "th": "ค่าเริ่มต้นฝ่ายขาย",
+                "vi": "Mặc định bán hàng"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "defaultPurchase",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "進項預設",
+                "en-US": "Default for purchases",
+                "th": "ค่าเริ่มต้นฝ่ายซื้อ",
+                "vi": "Mặc định mua hàng"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "remark",
+              "type": "textarea",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remark",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:rate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "稅率只能是 0 到 100",
+            "en-US": "Tax rate must be between 0 and 100",
+            "th": "อัตราภาษีต้องอยู่ระหว่าง 0 ถึง 100",
+            "vi": "Thuế suất phải từ 0 đến 100"
+          },
+          "condition": {
+            "all": [
+              {
+                "field": "rate",
+                "op": "gte",
+                "value": 0
+              },
+              {
+                "field": "rate",
+                "op": "lte",
+                "value": 100
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:rate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "零稅率與免稅的稅率必須是 0",
+            "en-US": "The rate of zero-rated and exempt codes must be 0",
+            "th": "อัตราภาษีของอัตราศูนย์และยกเว้นภาษีต้องเป็น 0",
+            "vi": "Thuế suất của thuế suất 0 và miễn thuế phải bằng 0"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "kind",
+                "op": "eq",
+                "value": "opt_taxable"
+              },
+              {
+                "field": "rate",
+                "op": "eq",
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:defaultSales"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "銷項預設的稅別，適用方向必須是銷項或兩者",
+            "en-US": "A sales default must apply to sales or both",
+            "th": "ค่าเริ่มต้นฝ่ายขายต้องใช้กับภาษีขายหรือทั้งสองอย่าง",
+            "vi": "Mặc định bán hàng phải áp dụng cho thuế đầu ra hoặc cả hai"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "defaultSales",
+                "op": "ne",
+                "value": true
+              },
+              {
+                "field": "direction",
+                "op": "in",
+                "value": [
+                  "opt_sales",
+                  "opt_both"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:defaultPurchase"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "進項預設的稅別，適用方向必須是進項或兩者",
+            "en-US": "A purchase default must apply to purchases or both",
+            "th": "ค่าเริ่มต้นฝ่ายซื้อต้องใช้กับภาษีซื้อหรือทั้งสองอย่าง",
+            "vi": "Mặc định mua hàng phải áp dụng cho thuế đầu vào hoặc cả hai"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "defaultPurchase",
+                "op": "ne",
+                "value": true
+              },
+              {
+                "field": "direction",
+                "op": "in",
+                "value": [
+                  "opt_purchase",
+                  "opt_both"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "views": [],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "code": "tax-name-unique",
+      "name": {
+        "zh-TW": "稅別名稱不重複",
+        "en-US": "Unique tax name",
+        "th": "ชื่อรหัสภาษีไม่ซ้ำ",
+        "vi": "Tên mã thuế không trùng"
+      },
+      "active": true,
+      "module": "tax",
+      "groupBy": [
+        "tax.name"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "稅別名稱已經有了",
+        "en-US": "This tax code name already exists",
+        "th": "มีชื่อรหัสภาษีนี้แล้ว",
+        "vi": "Tên mã thuế này đã tồn tại"
+      }
+    },
+    {
+      "code": "tax-default-sales-single",
+      "name": {
+        "zh-TW": "銷項預設稅別最多一筆",
+        "en-US": "At most one sales default",
+        "th": "ค่าเริ่มต้นฝ่ายขายได้เพียงหนึ่งรายการ",
+        "vi": "Tối đa một mặc định bán hàng"
+      },
+      "active": true,
+      "module": "tax",
+      "groupBy": [],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "tax.defaultSales",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "field": "tax.active",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "銷項預設的稅別只能有一筆",
+        "en-US": "Only one tax code can be the sales default",
+        "th": "ตั้งค่าเริ่มต้นฝ่ายขายได้เพียงหนึ่งรายการ",
+        "vi": "Chỉ một mã thuế được là mặc định bán hàng"
+      }
+    },
+    {
+      "code": "tax-default-purchase-single",
+      "name": {
+        "zh-TW": "進項預設稅別最多一筆",
+        "en-US": "At most one purchase default",
+        "th": "ค่าเริ่มต้นฝ่ายซื้อได้เพียงหนึ่งรายการ",
+        "vi": "Tối đa một mặc định mua hàng"
+      },
+      "active": true,
+      "module": "tax",
+      "groupBy": [],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "tax.defaultPurchase",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "field": "tax.active",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "進項預設的稅別只能有一筆",
+        "en-US": "Only one tax code can be the purchase default",
+        "th": "ตั้งค่าเริ่มต้นฝ่ายซื้อได้เพียงหนึ่งรายการ",
+        "vi": "Chỉ một mã thuế được là mặc định mua hàng"
+      }
+    }
+  ],
+  "seedRecords": [
+    {
+      "module": "tax",
+      "values": {
+        "name": "應稅 5%（外加）",
+        "kind": "taxable",
+        "rate": 5,
+        "inclusive": false,
+        "direction": "both",
+        "defaultSales": true,
+        "defaultPurchase": true,
+        "active": true
+      }
+    },
+    {
+      "module": "tax",
+      "values": {
+        "name": "應稅 5%（內含）",
+        "kind": "taxable",
+        "rate": 5,
+        "inclusive": true,
+        "direction": "both",
+        "defaultSales": false,
+        "defaultPurchase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "tax",
+      "values": {
+        "name": "零稅率",
+        "kind": "zero_rated",
+        "rate": 0,
+        "inclusive": false,
+        "direction": "both",
+        "defaultSales": false,
+        "defaultPurchase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "tax",
+      "values": {
+        "name": "免稅",
+        "kind": "exempt",
+        "rate": 0,
+        "inclusive": false,
+        "direction": "both",
+        "defaultSales": false,
+        "defaultPurchase": false,
+        "active": true
+      }
+    }
+  ]
+}

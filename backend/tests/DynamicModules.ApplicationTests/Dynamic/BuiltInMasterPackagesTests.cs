@@ -89,7 +89,7 @@ public class BuiltInMasterPackagesTests
 
     [Fact]
     public void TheCatalog_HasExactlyTheFiveMasters() =>
-        BuiltIns.Where(p => p.Manifest.IsMaster).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["partner", "contact", "item", "address", "equipment"]);
+        BuiltIns.Where(p => p.Manifest.IsMaster).Select(p => p.Manifest.Id).Should().BeEquivalentTo(["partner", "contact", "item", "address", "equipment", "tax", "currency"]);
 
     [Fact]
     public void Address_IsAMasterOfDeliveryAddresses_OwnedByPartners()
@@ -248,5 +248,38 @@ public class BuiltInMasterPackagesTests
                 .Should().Contain("sales.app.json").And.Contain("partner/partner.fax 不是主檔 partner 的基本欄位");
         }
         finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    // ---- txh：稅別 tax、幣別 currency（tax-currency 設計 §4.1、§5.1）----
+
+    [Fact]
+    public void Tax_IsAnExtensibleMaster_WithFourFactoryRecords_AndOneDefaultPerDirection()
+    {
+        var p = Package("tax");
+        p.Manifest.IsMaster.Should().BeTrue();
+        p.FormatVersion.Should().Be(23);
+        p.Groups.Select(g => g.Code).Should().Equal("steward");
+        var m = p.Modules.Should().ContainSingle().Which;
+        (m.Code, m.Key, m.Extensible, m.TitleField).Should().Be(("tax", "master-tax", true, "name"));
+        Fields(m).Should().Equal("name:text", "kind:enum", "rate:percent", "inclusive:boolean", "direction:enum", "defaultsales:boolean", "defaultpurchase:boolean", "active:boolean", "remark:textarea");
+        Field(m, "kind").Options.Select(o => o.Code).Should().Equal("taxable", "zero_rated", "exempt");
+        p.Checks.Select(c => c.Code).Should().Equal("tax-name-unique", "tax-default-sales-single", "tax-default-purchase-single");
+        p.SeedRecords!.Should().HaveCount(4, "使用者 2026-12-03（U-04）：四筆出廠稅別");
+    }
+
+    [Fact]
+    public void Currency_HasThreeModules_TwentyCurrencies_FourRateTypes_AndABotFeedThatDeclaresTheBase()
+    {
+        var p = Package("currency");
+        p.Manifest.IsMaster.Should().BeTrue();
+        p.Modules.Select(m => m.Code).Should().Equal("currency", "rate-type", "rate");
+        Fields(p.Modules[0]).Should().Equal("code:text", "name:text", "pricedecimals:integer", "amountdecimals:integer", "rateunit:integer", "fixedrate:decimal", "isbase:boolean", "active:boolean");
+        foreach (var locked in new[] { "code", "priceDecimals", "amountDecimals", "rateUnit", "isBase" })
+            Field(p.Modules[0], locked).Config.GetProperty("lockWhenReferenced").GetBoolean().Should().BeTrue($"{locked} 被引用後不能改");
+        p.SeedRecords!.Count(r => r.Module == "currency").Should().Be(20, "新台幣加臺灣銀行牌告的 19 種外幣");
+        p.SeedRecords!.Where(r => r.Module == "rate-type").Select(r => (string?)r.Values["code"]).Should().Equal("spot-buy", "spot-sell", "mid", "customs");
+        var feed = p.Feeds.Should().ContainSingle().Which;
+        (feed.Provider, feed.Module).Should().Be(("bot-fx", "rate"));
+        feed.Base.Should().NotBeNull("bot-fx 只報新台幣，本位幣必須宣告");
     }
 }

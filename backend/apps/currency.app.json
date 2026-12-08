@@ -1,0 +1,1171 @@
+{
+  "format": "formwright-app",
+  "formatVersion": 23,
+  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
+  "manifest": {
+    "id": "currency",
+    "kind": "master",
+    "version": "1.0.0",
+    "name": {
+      "zh-TW": "幣別與匯率",
+      "en-US": "Currencies and exchange rates",
+      "th": "สกุลเงินและอัตราแลกเปลี่ยน",
+      "vi": "Tiền tệ và tỷ giá"
+    },
+    "description": {
+      "zh-TW": "銷售、採購、庫存共用的幣別、匯率種類與匯率表，可手動維護或自動更新",
+      "en-US": "Currencies, rate types and the rate table shared by sales, purchasing and inventory; maintained by hand or updated automatically",
+      "th": "สกุลเงิน ประเภทอัตรา และตารางอัตราแลกเปลี่ยนที่ใช้ร่วมกันทั้งฝ่ายขาย จัดซื้อ และคลัง ดูแลเองหรืออัปเดตอัตโนมัติ",
+      "vi": "Tiền tệ, loại tỷ giá và bảng tỷ giá dùng chung cho bán hàng, mua hàng và kho; nhập tay hoặc cập nhật tự động"
+    },
+    "icon": "payments"
+  },
+  "groups": [
+    {
+      "code": "steward",
+      "name": {
+        "zh-TW": "幣別管理員",
+        "en-US": "Currency stewards",
+        "th": "ผู้ดูแลสกุลเงิน",
+        "vi": "Quản lý tiền tệ"
+      }
+    }
+  ],
+  "modules": [
+    {
+      "code": "currency",
+      "key": "master-currency",
+      "name": {
+        "zh-TW": "幣別",
+        "en-US": "Currencies",
+        "th": "สกุลเงิน",
+        "vi": "Tiền tệ"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "section": { "zh-TW": "主檔", "en-US": "Master data", "th": "ข้อมูลหลัก", "vi": "Dữ liệu chủ" },
+      "icon": "payments",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "code",
+              "type": "text",
+              "label": {
+                "zh-TW": "代碼",
+                "en-US": "Code",
+                "th": "รหัส",
+                "vi": "Mã"
+              },
+              "config": {
+                "required": true,
+                "maxLength": 3,
+                "showInList": true,
+                "isFilterable": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "priceDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "單價位數",
+                "en-US": "Unit price decimals",
+                "th": "ทศนิยมราคาต่อหน่วย",
+                "vi": "Số lẻ đơn giá"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": 2,
+                "showInList": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "amountDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "金額位數",
+                "en-US": "Amount decimals",
+                "th": "ทศนิยมจำนวนเงิน",
+                "vi": "Số lẻ thành tiền"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": 2,
+                "showInList": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "rateUnit",
+              "type": "integer",
+              "label": {
+                "zh-TW": "匯率單位",
+                "en-US": "Rate unit",
+                "th": "หน่วยอัตราแลกเปลี่ยน",
+                "vi": "Đơn vị tỷ giá"
+              },
+              "config": {
+                "required": true,
+                "defaultValue": 1,
+                "showInList": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "fixedRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "固定匯率",
+                "en-US": "Fixed rate",
+                "th": "อัตราแลกเปลี่ยนคงที่",
+                "vi": "Tỷ giá cố định"
+              },
+              "config": {
+                "scale": 6
+              }
+            },
+            {
+              "code": "isBase",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "本位幣",
+                "en-US": "Base currency",
+                "th": "สกุลเงินหลัก",
+                "vi": "Tiền tệ gốc"
+              },
+              "config": {
+                "showInList": true,
+                "isFilterable": true,
+                "lockWhenReferenced": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:priceDecimals"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "單價位數只能是 0 到 6",
+            "en-US": "Unit price decimals must be 0 to 6",
+            "th": "ทศนิยมราคาต่อหน่วยต้องเป็น 0 ถึง 6",
+            "vi": "Số lẻ đơn giá phải từ 0 đến 6"
+          },
+          "condition": {
+            "all": [
+              {
+                "field": "priceDecimals",
+                "op": "gte",
+                "value": 0
+              },
+              {
+                "field": "priceDecimals",
+                "op": "lte",
+                "value": 6
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:amountDecimals"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "金額位數只能是 0 到 6",
+            "en-US": "Amount decimals must be 0 to 6",
+            "th": "ทศนิยมจำนวนเงินต้องเป็น 0 ถึง 6",
+            "vi": "Số lẻ thành tiền phải từ 0 đến 6"
+          },
+          "condition": {
+            "all": [
+              {
+                "field": "amountDecimals",
+                "op": "gte",
+                "value": 0
+              },
+              {
+                "field": "amountDecimals",
+                "op": "lte",
+                "value": 6
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:rateUnit"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "匯率單位至少是 1",
+            "en-US": "Rate unit must be at least 1",
+            "th": "หน่วยอัตราแลกเปลี่ยนต้องไม่น้อยกว่า 1",
+            "vi": "Đơn vị tỷ giá tối thiểu là 1"
+          },
+          "condition": {
+            "field": "rateUnit",
+            "op": "gte",
+            "value": 1
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:fixedRate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "固定匯率只用在本位幣，而且必須是 1",
+            "en-US": "A fixed rate is only for the base currency and must be 1",
+            "th": "อัตราคงที่ใช้กับสกุลเงินหลักเท่านั้นและต้องเป็น 1",
+            "vi": "Tỷ giá cố định chỉ dùng cho tiền tệ gốc và phải bằng 1"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "fixedRate",
+                "op": "isEmpty"
+              },
+              {
+                "all": [
+                  {
+                    "field": "isBase",
+                    "op": "eq",
+                    "value": true
+                  },
+                  {
+                    "field": "fixedRate",
+                    "op": "eq",
+                    "value": 1
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:isBase"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "本位幣的固定匯率必須是 1",
+            "en-US": "The base currency needs a fixed rate of 1",
+            "th": "สกุลเงินหลักต้องมีอัตราคงที่เป็น 1",
+            "vi": "Tiền tệ gốc cần tỷ giá cố định bằng 1"
+          },
+          "condition": {
+            "any": [
+              {
+                "field": "isBase",
+                "op": "ne",
+                "value": true
+              },
+              {
+                "field": "fixedRate",
+                "op": "eq",
+                "value": 1
+              }
+            ]
+          }
+        }
+      ],
+      "views": [],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    },
+    {
+      "code": "rate-type",
+      "key": "master-rate-type",
+      "name": {
+        "zh-TW": "匯率種類",
+        "en-US": "Rate types",
+        "th": "ประเภทอัตราแลกเปลี่ยน",
+        "vi": "Loại tỷ giá"
+      },
+      "kind": "standalone",
+      "titleField": "name",
+      "section": { "zh-TW": "主檔", "en-US": "Master data", "th": "ข้อมูลหลัก", "vi": "Dữ liệu chủ" },
+      "icon": "swap_horiz",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "code",
+              "type": "text",
+              "label": {
+                "zh-TW": "代碼",
+                "en-US": "Code",
+                "th": "รหัส",
+                "vi": "Mã"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "name",
+              "type": "text",
+              "label": {
+                "zh-TW": "名稱",
+                "en-US": "Name",
+                "th": "ชื่อ",
+                "vi": "Tên"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            },
+            {
+              "code": "defaultSales",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "銷售預設",
+                "en-US": "Default for sales",
+                "th": "ค่าเริ่มต้นฝ่ายขาย",
+                "vi": "Mặc định bán hàng"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "defaultPurchase",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "採購預設",
+                "en-US": "Default for purchases",
+                "th": "ค่าเริ่มต้นฝ่ายซื้อ",
+                "vi": "Mặc định mua hàng"
+              },
+              "config": {
+                "showInList": true
+              }
+            },
+            {
+              "code": "active",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "啟用",
+                "en-US": "Active",
+                "th": "ใช้งาน",
+                "vi": "Đang dùng"
+              },
+              "config": {
+                "defaultValue": true,
+                "showInList": true,
+                "isFilterable": true
+              }
+            }
+          ]
+        }
+      ],
+      "rules": [],
+      "views": [],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    },
+    {
+      "code": "rate",
+      "key": "master-rate",
+      "name": {
+        "zh-TW": "匯率",
+        "en-US": "Exchange rates",
+        "th": "อัตราแลกเปลี่ยน",
+        "vi": "Tỷ giá"
+      },
+      "kind": "standalone",
+      "titleField": "note",
+      "section": { "zh-TW": "主檔", "en-US": "Master data", "th": "ข้อมูลหลัก", "vi": "Dữ liệu chủ" },
+      "icon": "currency_exchange",
+      "extensible": true,
+      "tasksEnabled": false,
+      "blocks": [
+        {
+          "code": "main",
+          "label": {
+            "zh-TW": "基本資料",
+            "en-US": "Details",
+            "th": "ข้อมูลพื้นฐาน",
+            "vi": "Thông tin cơ bản"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "currency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "幣別",
+                "en-US": "Currency",
+                "th": "สกุลเงิน",
+                "vi": "Tiền tệ"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency"
+                },
+                "refGuard": [
+                  {
+                    "field": "currency.active",
+                    "eq": true
+                  },
+                  {
+                    "field": "currency.isBase",
+                    "eq": false
+                  }
+                ]
+              }
+            },
+            {
+              "code": "rateType",
+              "type": "reference",
+              "label": {
+                "zh-TW": "匯率種類",
+                "en-US": "Rate type",
+                "th": "ประเภทอัตราแลกเปลี่ยน",
+                "vi": "Loại tỷ giá"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "rate-type"
+                },
+                "refGuard": [
+                  {
+                    "field": "rate-type.active",
+                    "eq": true
+                  }
+                ]
+              }
+            },
+            {
+              "code": "date",
+              "type": "date",
+              "label": {
+                "zh-TW": "日期",
+                "en-US": "Date",
+                "th": "วันที่",
+                "vi": "Ngày"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "isSortable": true
+              }
+            },
+            {
+              "code": "rate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "匯率",
+                "en-US": "Rate",
+                "th": "อัตราแลกเปลี่ยน",
+                "vi": "Tỷ giá"
+              },
+              "config": {
+                "required": true,
+                "scale": 6,
+                "showInList": true
+              }
+            },
+            {
+              "code": "note",
+              "type": "text",
+              "label": {
+                "zh-TW": "備註",
+                "en-US": "Remark",
+                "th": "หมายเหตุ",
+                "vi": "Ghi chú"
+              },
+              "config": {}
+            }
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "kind": "validation",
+          "targets": [
+            "field:rate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "匯率必須大於 0",
+            "en-US": "The rate must be greater than 0",
+            "th": "อัตราแลกเปลี่ยนต้องมากกว่า 0",
+            "vi": "Tỷ giá phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "rate",
+            "op": "gt",
+            "value": 0
+          }
+        }
+      ],
+      "views": [
+        {
+          "name": {
+            "zh-TW": "全部匯率",
+            "en-US": "All rates",
+            "th": "อัตราแลกเปลี่ยนทั้งหมด",
+            "vi": "Tất cả tỷ giá"
+          },
+          "columns": [
+            "date",
+            "currency",
+            "rateType",
+            "rate"
+          ],
+          "filter": null,
+          "sort": [
+            {
+              "field": "date",
+              "order": "desc"
+            }
+          ],
+          "isDefault": true
+        }
+      ],
+      "permissions": [
+        {
+          "group": "steward",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": true,
+            "edit": true,
+            "delete": true,
+            "printExport": true,
+            "pricing": true,
+            "approve": true
+          }
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "code": "currency-code-unique",
+      "name": {
+        "zh-TW": "幣別代碼不重複",
+        "en-US": "Unique currency code",
+        "th": "รหัสสกุลเงินไม่ซ้ำ",
+        "vi": "Mã tiền tệ không trùng"
+      },
+      "active": true,
+      "module": "currency",
+      "groupBy": [
+        "currency.code"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "幣別代碼已經有了",
+        "en-US": "This currency code already exists",
+        "th": "มีรหัสสกุลเงินนี้แล้ว",
+        "vi": "Mã tiền tệ này đã tồn tại"
+      }
+    },
+    {
+      "code": "currency-base-single",
+      "name": {
+        "zh-TW": "本位幣最多一筆",
+        "en-US": "At most one base currency",
+        "th": "สกุลเงินหลักได้เพียงหนึ่งรายการ",
+        "vi": "Tối đa một tiền tệ gốc"
+      },
+      "active": true,
+      "module": "currency",
+      "groupBy": [],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "currency.isBase",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "本位幣只能有一筆",
+        "en-US": "There can be only one base currency",
+        "th": "มีสกุลเงินหลักได้เพียงหนึ่งรายการ",
+        "vi": "Chỉ được có một tiền tệ gốc"
+      }
+    },
+    {
+      "code": "rate-type-code-unique",
+      "name": {
+        "zh-TW": "匯率種類代碼不重複",
+        "en-US": "Unique rate type code",
+        "th": "รหัสประเภทอัตราไม่ซ้ำ",
+        "vi": "Mã loại tỷ giá không trùng"
+      },
+      "active": true,
+      "module": "rate-type",
+      "groupBy": [
+        "rate-type.code"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "匯率種類代碼已經有了",
+        "en-US": "This rate type code already exists",
+        "th": "มีรหัสประเภทอัตรานี้แล้ว",
+        "vi": "Mã loại tỷ giá này đã tồn tại"
+      }
+    },
+    {
+      "code": "rate-type-default-sales-single",
+      "name": {
+        "zh-TW": "銷售預設匯率種類最多一筆",
+        "en-US": "At most one sales default rate type",
+        "th": "ค่าเริ่มต้นฝ่ายขายได้เพียงหนึ่งรายการ",
+        "vi": "Tối đa một loại tỷ giá mặc định bán hàng"
+      },
+      "active": true,
+      "module": "rate-type",
+      "groupBy": [],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "rate-type.defaultSales",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "field": "rate-type.active",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "銷售預設的匯率種類只能有一筆",
+        "en-US": "Only one rate type can be the sales default",
+        "th": "ตั้งค่าเริ่มต้นฝ่ายขายได้เพียงหนึ่งรายการ",
+        "vi": "Chỉ một loại tỷ giá được là mặc định bán hàng"
+      }
+    },
+    {
+      "code": "rate-type-default-purchase-single",
+      "name": {
+        "zh-TW": "採購預設匯率種類最多一筆",
+        "en-US": "At most one purchase default rate type",
+        "th": "ค่าเริ่มต้นฝ่ายซื้อได้เพียงหนึ่งรายการ",
+        "vi": "Tối đa một loại tỷ giá mặc định mua hàng"
+      },
+      "active": true,
+      "module": "rate-type",
+      "groupBy": [],
+      "function": "count",
+      "field": null,
+      "where": {
+        "all": [
+          {
+            "field": "rate-type.defaultPurchase",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "field": "rate-type.active",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "採購預設的匯率種類只能有一筆",
+        "en-US": "Only one rate type can be the purchase default",
+        "th": "ตั้งค่าเริ่มต้นฝ่ายซื้อได้เพียงหนึ่งรายการ",
+        "vi": "Chỉ một loại tỷ giá được là mặc định mua hàng"
+      }
+    },
+    {
+      "code": "rate-unique",
+      "name": {
+        "zh-TW": "同一天同種類的匯率不重複",
+        "en-US": "One rate per currency, type and date",
+        "th": "หนึ่งอัตราต่อสกุลเงิน ประเภท และวัน",
+        "vi": "Một tỷ giá cho mỗi tiền tệ, loại và ngày"
+      },
+      "active": true,
+      "module": "rate",
+      "groupBy": [
+        "rate.currency",
+        "rate.rateType",
+        "rate.date"
+      ],
+      "function": "count",
+      "field": null,
+      "where": null,
+      "assert": {
+        "op": "lte",
+        "limit": {
+          "const": 1
+        }
+      },
+      "message": {
+        "zh-TW": "這個幣別、匯率種類、日期的匯率已經有了",
+        "en-US": "A rate for this currency, rate type and date already exists",
+        "th": "มีอัตราของสกุลเงิน ประเภท และวันที่นี้แล้ว",
+        "vi": "Đã có tỷ giá cho tiền tệ, loại và ngày này"
+      }
+    }
+  ],
+  "feeds": [
+    {
+      "code": "bot-rates",
+      "provider": "bot-fx",
+      "module": "rate",
+      "key": [
+        "currency",
+        "rateType",
+        "date"
+      ],
+      "map": {
+        "currency": {
+          "lookup": "currency.code"
+        },
+        "rateType": {
+          "lookup": "rate-type.code"
+        },
+        "date": "date",
+        "rate": {
+          "value": "rate",
+          "multiply": "currency.rateUnit"
+        }
+      },
+      "base": {
+        "flagged": "currency.isBase",
+        "value": "currency.code"
+      }
+    }
+  ],
+  "seedRecords": [
+    {
+      "module": "currency",
+      "values": {
+        "code": "TWD",
+        "name": "新台幣",
+        "priceDecimals": 2,
+        "amountDecimals": 0,
+        "rateUnit": 1,
+        "fixedRate": 1,
+        "isBase": true,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "USD",
+        "name": "美元",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "HKD",
+        "name": "港幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "GBP",
+        "name": "英鎊",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "AUD",
+        "name": "澳幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "CAD",
+        "name": "加拿大幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "SGD",
+        "name": "新加坡幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "CHF",
+        "name": "瑞士法郎",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "JPY",
+        "name": "日圓",
+        "priceDecimals": 2,
+        "amountDecimals": 0,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "ZAR",
+        "name": "南非幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "SEK",
+        "name": "瑞典幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "NZD",
+        "name": "紐元",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "THB",
+        "name": "泰幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "PHP",
+        "name": "菲國比索",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "IDR",
+        "name": "印尼幣",
+        "priceDecimals": 2,
+        "amountDecimals": 0,
+        "rateUnit": 1000,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "EUR",
+        "name": "歐元",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "KRW",
+        "name": "韓元",
+        "priceDecimals": 2,
+        "amountDecimals": 0,
+        "rateUnit": 1000,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "VND",
+        "name": "越南盾",
+        "priceDecimals": 2,
+        "amountDecimals": 0,
+        "rateUnit": 1000,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "MYR",
+        "name": "馬來幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "currency",
+      "values": {
+        "code": "CNY",
+        "name": "人民幣",
+        "priceDecimals": 4,
+        "amountDecimals": 2,
+        "rateUnit": 1,
+        "isBase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "rate-type",
+      "values": {
+        "code": "spot-buy",
+        "name": "即期買入",
+        "defaultSales": true,
+        "defaultPurchase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "rate-type",
+      "values": {
+        "code": "spot-sell",
+        "name": "即期賣出",
+        "defaultSales": false,
+        "defaultPurchase": true,
+        "active": true
+      }
+    },
+    {
+      "module": "rate-type",
+      "values": {
+        "code": "mid",
+        "name": "中價",
+        "defaultSales": false,
+        "defaultPurchase": false,
+        "active": true
+      }
+    },
+    {
+      "module": "rate-type",
+      "values": {
+        "code": "customs",
+        "name": "報關",
+        "defaultSales": false,
+        "defaultPurchase": false,
+        "active": true
+      }
+    }
+  ]
+}
