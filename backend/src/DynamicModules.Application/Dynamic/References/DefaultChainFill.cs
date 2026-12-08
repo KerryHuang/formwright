@@ -95,6 +95,13 @@ public class DefaultChainFill(
                     || winner < 0 || !chain[winner].AsSystem || await ValidKeyAsync(field, resolved!.Value, asSystem: false) is not null;
                 if (DefaultChain.IsEmpty(resolved) || !operatorOk) chainedKeys.Remove(field.Id);
                 else chainedKeys[field.Id] = new HashSet<string> { KeyOf(resolved)! };
+                if (!operatorOk)
+                {
+                    // txh（主控裁決，tx1a 複審 C）：系統身分帶出的參照在操作者範圍外，不能留著它、也不能讓原本鎖定的快照留舊值：
+                    // 參照改成空值，接著的 fill 把鎖定的快照欄位一併清空；必填的參照存檔時被擋，訊息請使用者手選
+                    input[field.Key] = null;
+                    ChainLookupMisses.Add(input, field.Key, MessageRef.Of(MessageText.ChainDefaultNotAllowed, field.LabelI18n));
+                }
             }
             else chainedKeys.Remove(field.Id);
         }

@@ -1,0 +1,8 @@
+{
+  "ChainDefaultNotAllowed": {
+    "zh-TW": "預設的{0}你沒有權限使用，請手動選擇",
+    "en-US": "You do not have permission to use the default {0}; please choose one manually",
+    "th": "คุณไม่มีสิทธิ์ใช้ {0} ค่าเริ่มต้น โปรดเลือกเอง",
+    "vi": "Bạn không có quyền dùng {0} mặc định; hãy chọn thủ công"
+  }
+}

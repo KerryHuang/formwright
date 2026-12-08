@@ -86,9 +86,13 @@ public class ChainSecurityTests : IDisposable
         }
         """;
 
-    private async Task Open()
+    private async Task Open(bool taxCodeRequired = false)
     {
-        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package, Encoding.UTF8, "application/json"));
+        var package = taxCodeRequired
+            ? Package.Replace("\"config\": { \"readOnly\": true, \"refTarget\": { \"kind\": \"module\", \"key\": \"tax\" },", "\"config\": { \"readOnly\": true, \"required\": true, \"refTarget\": { \"kind\": \"module\", \"key\": \"tax\" },")
+            : Package;
+        if (taxCodeRequired) package.Should().NotBe(Package, "取代要生效");
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(package, Encoding.UTF8, "application/json"));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
         var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/chain-sec/open", new { });
         opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
@@ -306,5 +310,54 @@ public class ChainSecurityTests : IDisposable
         var salesOrder = await Create(_sales, "cs-order", new() { [k["no"]] = "S-1", [k["customer"]] = customer });
         var salesValues = (await JsonOf(await _admin.GetAsync($"{Base}/records/{salesOrder}"))).GetProperty("values");
         (salesValues.TryGetProperty(k["taxRate"], out var rate) ? rate.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
+    }
+
+    // ---- txh（主控裁決，tx1a 複審 C）：範圍外的預設參照不留舊快照，必填的參照由訊息請使用者手選 ----
+
+    private async Task<(long scoped, long outside)> TwoCustomers()
+    {
+        await Grant("cs-order", "all", add: true);
+        await Grant("cs-customer", "all", add: false);
+        await Grant("cs-tax", "own", add: true);                 // 業務只看得到自己建的稅別
+        var taxKeys = await Keys("cs-tax");
+        var mine = await Create(_sales, "cs-tax", new() { [taxKeys["name"]] = "我的稅別", [taxKeys["rate"]] = 5m });
+        var outside = await Create(_admin, "cs-tax", new() { [taxKeys["name"]] = "管理員的稅別", [taxKeys["rate"]] = 9m });
+        var ck = await Keys("cs-customer");
+        var scoped = await Create(_admin, "cs-customer", new() { [ck["name"]] = "甲", [ck["taxRef"]] = mine });
+        var other = await Create(_admin, "cs-customer", new() { [ck["name"]] = "乙", [ck["taxRef"]] = outside });
+        return (scoped, other);
+    }
+
+    [Fact]
+    public async Task AsSystemChain_UpdateToOutOfScopeTax_ClearsTheOldSnapshot()
+    {
+        await Open();
+        var (scoped, outside) = await TwoCustomers();
+        var k = await Keys("cs-order");
+        var order = await Create(_sales, "cs-order", new() { [k["no"]] = "S-1", [k["customer"]] = scoped });
+        var before = (await JsonOf(await _admin.GetAsync($"{Base}/records/{order}"))).GetProperty("values");
+        before.GetProperty(k["taxRate"]).GetDecimal().Should().Be(5m);
+
+        var current = await JsonOf(await _sales.GetAsync($"{Base}/records/{order}"));
+        var res = await _sales.PutAsJsonAsync($"{Base}/records/{order}", new
+        {
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            values = new Dictionary<string, object?> { [k["customer"]] = outside }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        var values = (await JsonOf(await _admin.GetAsync($"{Base}/records/{order}"))).GetProperty("values");
+        (values.TryGetProperty(k["taxRate"], out var rate) ? rate.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null, "不留舊稅率");
+        (values.TryGetProperty(k["taxCode"], out var code) ? code.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task AsSystemChain_OutOfScopeTax_RequiredReference_ExplainsToPickManually()
+    {
+        await Open(taxCodeRequired: true);
+        var (_, outside) = await TwoCustomers();
+        var k = await Keys("cs-order");
+        var res = await _sales.PostAsJsonAsync($"{Base}/modules/cs-order/records", new { values = new Dictionary<string, object?> { [k["no"]] = "S-2", [k["customer"]] = outside } });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("預設的taxCode你沒有權限使用，請手動選擇");
     }
 }
