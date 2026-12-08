@@ -15,7 +15,6 @@ using DynamicModules.Application.Dynamic.PermissionService.Data;
 using DynamicModules.Application.Dynamic.PermissionService.Queries.GetGroups;
 using DynamicModules.Application.Dynamic.PermissionService.Queries.GetModulePermissions;
 using DynamicModules.Application.Dynamic.PrintService;
-using DynamicModules.Application.Dynamic.ReportService.Queries.GetReport;
 using DynamicModules.Application.Dynamic.RuleService.Queries.GetRules;
 using DynamicModules.Application.Dynamic.TaskRuleService;
 using DynamicModules.Application.Dynamic.ViewService.Queries.GetViews;
@@ -138,11 +137,15 @@ public sealed class DescribeModuleDesignTool(ISender sender)
 
     private static object Named(string key, I18nText name, bool active) => new { key, name, active };
 
-    /// <summary><c>include</c>：只收已知分段名的字串陣列，去重、依 <see cref="Sections"/> 排序；其他形狀或未知名稱記參數錯誤（不略過）。</summary>
+    /// <summary><c>include</c>（有帶時）：只收已知分段名的字串陣列（null 也算錯型別），去重、依 <see cref="Sections"/> 排序；其他形狀或未知名稱記參數錯誤（不略過）。</summary>
     private static string[] Include(McpArgs a)
     {
         var raw = a.Array("include");
-        if (raw is null) return [];
+        if (raw is null)
+        {
+            a.Fail("include");  // 只在有帶 include 時才呼叫；明確的 null 不是陣列，不當成「沒帶」
+            return [];
+        }
         if (raw.Any(e => e.ValueKind != JsonValueKind.String || !Sections.Contains(e.GetString(), StringComparer.Ordinal)))
         {
             a.Fail("include");
@@ -179,7 +182,7 @@ public sealed class DescribeReportTool(ISender sender)
         var a = McpArgs.Of(call.Arguments);
         var id = a.Long("reportId", required: true);
         if (a.HasErrors) return a.Invalid();
-        var r = await Sender.Send(new GetReportRequest(id!.Value), ct);
+        var r = await Sender.Send(new GetDesignReportRequest(id!.Value), ct);
         var targetId = id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return r.IsSuccess
             ? McpToolOutcome.Ok(r.Data) with { TargetKind = "report", TargetId = targetId, ResultCount = 1 }

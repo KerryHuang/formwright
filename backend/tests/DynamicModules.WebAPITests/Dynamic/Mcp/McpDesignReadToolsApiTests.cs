@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.McpService;
 using DynamicModules.Application.Dynamic.McpService.Tools;
+using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -96,6 +97,25 @@ public sealed class McpDesignReadToolsApiTests : IAsyncLifetime
     private static IEnumerable<JsonElement> FieldsOf(JsonElement r) =>
         r.GetProperty("data").GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray());
 
+    /// <summary>管理員建一張計數報表（主模組是 <see cref="_module"/>），回報表 id。</summary>
+    private async Task<long> CreateReport()
+    {
+        var created = await _admin.PostAsJsonAsync($"{Base}/reports", new
+        {
+            name = "員工筆數",
+            definition = new Dictionary<string, object?>
+            {
+                ["version"] = 1, ["mainModuleKey"] = _module, ["child"] = null, ["columns"] = Array.Empty<object>(),
+                ["groups"] = Array.Empty<object>(),
+                ["measures"] = new object[] { new { id = "n", kind = "countMain", field = (object?)null, condition = (object?)null } },
+                ["filters"] = Array.Empty<object>(), ["primaryDateField"] = null, ["dateRange"] = null,
+                ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+            },
+        });
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        return (await JsonOf(created)).GetProperty("id").GetInt64();
+    }
+
     private List<AuditLogEntry> Audits(string action) =>
         Query(_app, db => db.Set<AuditLogEntry>().AsNoTracking().Where(a => a.Action == action).OrderBy(a => a.Id).ToList());
 
@@ -142,6 +162,36 @@ public sealed class McpDesignReadToolsApiTests : IAsyncLifetime
         r.GetProperty("error").GetProperty("message").GetString().Should().Be("The system administrator has turned off the AI designer tools");
     }
 
+    /// <summary>只在讀 <c>mcp.designToolsEnabled</c> 時丟例外的政策讀取（模擬資料庫讀不到這一列）；其他政策照實讀。</summary>
+    private sealed class DesignPolicyDownReader(PolicyReader inner) : IPolicyReader
+    {
+        private static PolicyDefinition Guard(PolicyDefinition def) =>
+            def.Code == PolicyCatalog.McpDesignToolsEnabled.Code ? throw new InvalidOperationException("db down") : def;
+        public Task<PolicyResolution> ResolveAsync(PolicyDefinition def, long? moduleId, CancellationToken ct) => inner.ResolveAsync(Guard(def), moduleId, ct);
+        public Task<int> IntAsync(PolicyDefinition def, long? moduleId, CancellationToken ct) => inner.IntAsync(Guard(def), moduleId, ct);
+        public Task<bool> BoolAsync(PolicyDefinition def, long? moduleId, CancellationToken ct) => inner.BoolAsync(Guard(def), moduleId, ct);
+        public Task<string> ChoiceAsync(PolicyDefinition def, long? moduleId, CancellationToken ct) => inner.ChoiceAsync(Guard(def), moduleId, ct);
+        public Task<IReadOnlyList<string>> ListAsync(PolicyDefinition def, long? moduleId, CancellationToken ct) => inner.ListAsync(Guard(def), moduleId, ct);
+        public void Invalidate() => inner.Invalidate();
+    }
+
+    /// <summary>讀政策丟例外（不是存了壞值）：設計工具當成關閉、whoami 回 designToolsEnabled=false；業務工具照常（審查 S1）。</summary>
+    [Fact]
+    public async Task PolicyReadThrows_FailsClosed_BusinessToolsWork()
+    {
+        using var app = NewApp(services: s => s.AddScoped<IPolicyReader>(sp =>
+            new DesignPolicyDownReader(ActivatorUtilities.CreateInstance<PolicyReader>(sp))));
+        EnableMcp(app);
+        SetPolicy(app, PolicyCatalog.McpDesignToolsEnabled, "true");
+        await using var client = await ConnectAsync(app, IssueToken(app, "admin", DesignScopes).Raw);
+
+        var denied = await Call(client, "list_design_modules");
+        Code(denied).Should().Be(McpErrorCodes.Forbidden);
+        denied.GetProperty("error").GetProperty("message").GetString().Should().Be("系統管理員已關閉 AI 設計器工具");
+        (await Call(client, "whoami")).GetProperty("data").GetProperty("designToolsEnabled").GetBoolean().Should().BeFalse();
+        Ok(await Call(client, "list_modules"));
+    }
+
     /// <summary>設計範圍的權杖，擁有者被拿掉設計器權限：權杖照舊，呼叫由設計器 behavior 回 forbidden（通用訊息）。</summary>
     [Fact]
     public async Task OwnerWithoutDesigner_Forbidden()
@@ -150,6 +200,30 @@ public sealed class McpDesignReadToolsApiTests : IAsyncLifetime
         var r = await Call(client, "list_design_modules");
         Code(r).Should().Be(McpErrorCodes.Forbidden);
         r.GetProperty("error").GetProperty("message").GetString().Should().NotContain("AI 設計器工具");
+    }
+
+    /// <summary>
+    /// mcp3 設計 §6.2：設計者有自己的報表、拿到 design.read 權杖後被撤回全部設計器權限；權杖照舊，五個設計工具都回 forbidden，
+    /// 包括一般畫面不需設計器權限的報表定義（審查 R1）。撤權前同一把權杖讀得到那張報表。
+    /// </summary>
+    [Fact]
+    public async Task DesignerRevoked_AllDesignTools_Forbidden_IncludingOwnReport()
+    {
+        var reportId = await CreateReport();
+        Db(_app, db => db.Set<Report>().Single(r => r.Id == reportId).OwnerUserId = Designer);
+        await using var client = await ConnectAsync(_app, IssueToken(_app, Designer, McpScopes.DesignRead).Raw);
+        Ok(await Call(client, "describe_report", new { reportId }));
+
+        Permits(db => db.Set<UserProgramPrivilege>().RemoveRange(
+            db.Set<UserProgramPrivilege>().Where(p => p.UserId == Designer && p.ProgramCode == SystemProgramCodes.Designer)));
+
+        var calls = new (string Tool, object? Args)[]
+        {
+            ("describe_report", new { reportId }), ("list_design_modules", null), ("describe_module_design", new { moduleKey = _module }),
+            ("list_groups", null), ("list_apps", null),
+        };
+        foreach (var (tool, args) in calls)
+            Code(await Call(client, tool, args)).Should().Be(McpErrorCodes.Forbidden, tool);
     }
 
     // ───────── AC-03 讀設計 ─────────
@@ -210,6 +284,30 @@ public sealed class McpDesignReadToolsApiTests : IAsyncLifetime
         (fields[costSum.Id], fields[margin.Id], fields[qtySum.Id]).Should().Be((true, true, false));
     }
 
+    /// <summary>彙總的來源欄位查不到（定義殘留）：無法判斷，彙總與引用它的公式都標 aiMasked（fail closed，審查 R2）。</summary>
+    [Fact]
+    public async Task DescribeModuleDesign_RollupSourceMissing_AiMasked()
+    {
+        var line = await CreateModule(_admin);
+        var main = await CreateModule(_admin);
+        var parentRef = await AddField(_admin, line, "reference", new { refTarget = new { kind = "module", key = main }, relation = "detail" });
+        var qty = await AddField(_admin, line, "decimal", new { scale = 0 });
+        var qtySum = await AddField(_admin, main, "rollup", new { rollup = new { sourceFieldId = parentRef.Id, function = "sum", aggregateFieldId = qty.Id } });
+        var doubled = await AddField(_admin, main, "formula", new { formula = $"{{{qtySum.Id}}} * 2", resultType = "number", scale = 0 });
+        const long missingSource = 987_654_321;
+        Db(_app, db =>
+        {
+            var f = db.Set<Field>().Single(x => x.Id == qtySum.Id);
+            f.Config = f.Config with { Rollup = f.Config.Rollup! with { SourceFieldId = missingSource } };
+        });
+        Query(_app, db => db.Set<Field>().Any(x => x.Id == missingSource)).Should().BeFalse();
+
+        await using var client = await ConnectAsync(_app, IssueToken(_app, "admin", DesignScopes).Raw);
+        var fields = FieldsOf(Ok(await Call(client, "describe_module_design", new { moduleKey = main, include = new[] { "fields" } })))
+            .ToDictionary(f => f.GetProperty("id").GetInt64(), f => f.GetProperty("aiMasked").GetBoolean());
+        (fields[qtySum.Id], fields[doubled.Id]).Should().Be((true, true));
+    }
+
     /// <summary>只有設計器讀取的人：讀得到定義；沒有這個模組的資料讀取權，檢視段讀不到，列在 meta.unavailable，其他段照回。</summary>
     [Fact]
     public async Task DescribeModuleDesign_DesignerOnly_ViewsUnavailable()
@@ -222,7 +320,7 @@ public sealed class McpDesignReadToolsApiTests : IAsyncLifetime
         r.GetRawText().Should().NotContain(SecretId);
     }
 
-    /// <summary>include：其他分段與不帶任何分段；未知名稱或錯型別回 invalid_arguments（不略過）；不存在的模組回錯誤。</summary>
+    /// <summary>include：省略回預設三段、空陣列只回模組設定、其他分段；null、未知名稱或錯型別回 invalid_arguments（不略過）；不存在的模組回錯誤。</summary>
     [Fact]
     public async Task DescribeModuleDesign_IncludeSections_AndBadArguments()
     {
@@ -240,8 +338,14 @@ public sealed class McpDesignReadToolsApiTests : IAsyncLifetime
         data.GetProperty("flows").EnumerateObject().Select(p => p.Name)
             .Should().BeEquivalentTo("events", "checks", "conversions", "approvalFlows", "printTemplates", "taskRules");
 
+        var omitted = Ok(await Call(client, "describe_module_design", new { moduleKey = _module }));
+        omitted.GetProperty("meta").GetProperty("include").EnumerateArray().Select(x => x.GetString()).Should().Equal("fields", "rules", "views");
         var bare = Ok(await Call(client, "describe_module_design", new { moduleKey = _module, include = Array.Empty<string>() }));
         bare.GetProperty("data").EnumerateObject().Select(p => p.Name).Should().Equal("module");
+        bare.GetProperty("meta").GetProperty("include").GetArrayLength().Should().Be(0);
+        var nullInclude = await Call(client, "describe_module_design", new { moduleKey = _module, include = (string[]?)null });
+        Code(nullInclude).Should().Be(McpErrorCodes.InvalidArguments, "明確的 null 不是陣列（審查 R3）");
+        nullInclude.GetRawText().Should().Contain("include");
 
         Code(await Call(client, "describe_module_design", new { moduleKey = _module, include = new[] { "records" } })).Should().Be(McpErrorCodes.InvalidArguments);
         Code(await Call(client, "describe_module_design", new { moduleKey = _module, include = "fields" })).Should().Be(McpErrorCodes.InvalidArguments);
@@ -320,20 +424,7 @@ public sealed class McpDesignReadToolsApiTests : IAsyncLifetime
     [Fact]
     public async Task DescribeReport_OwnDefinition()
     {
-        var created = await _admin.PostAsJsonAsync($"{Base}/reports", new
-        {
-            name = "員工筆數",
-            definition = new Dictionary<string, object?>
-            {
-                ["version"] = 1, ["mainModuleKey"] = _module, ["child"] = null, ["columns"] = Array.Empty<object>(),
-                ["groups"] = Array.Empty<object>(),
-                ["measures"] = new object[] { new { id = "n", kind = "countMain", field = (object?)null, condition = (object?)null } },
-                ["filters"] = Array.Empty<object>(), ["primaryDateField"] = null, ["dateRange"] = null,
-                ["sort"] = Array.Empty<object>(), ["viz"] = "table",
-            },
-        });
-        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
-        var reportId = (await JsonOf(created)).GetProperty("id").GetInt64();
+        var reportId = await CreateReport();
 
         await using var client = await ConnectAsync(_app, IssueToken(_app, "admin", DesignScopes).Raw);
         var r = Ok(await Call(client, "describe_report", new { reportId }));

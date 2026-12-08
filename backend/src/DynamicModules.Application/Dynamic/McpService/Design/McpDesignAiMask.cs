@@ -13,7 +13,7 @@ namespace DynamicModules.Application.Dynamic.McpService.Design;
 /// 「AI 看不到」的欄位（mcp3 設計 §7.3 (2)、§7.8、T-14）：標了「不提供給 AI」的欄位，加上依賴它的公式與彙總。
 /// 結構性判斷，不看使用者的資料權限、群組隱藏與金額權限（設計者對新模組本來就沒有資料權限，權限軸-5；§12 第 8 點）。
 /// 依賴關係與 <see cref="PermissionResolver"/> 的 AI 連帶遮罩同一套：公式引用（含停用的公式，反覆掃到沒有新增）、
-/// 彙總的加總對象或條件引用來源模組裡 AI 看不到的欄位。彙總條件解析失敗時，只要來源模組有 AI 看不到的欄位就當成引用（fail closed）。
+/// 彙總的加總對象或條件引用來源模組裡 AI 看不到的欄位。彙總條件解析失敗時，只要來源模組有 AI 看不到的欄位就當成引用；來源欄位查不到時彙總直接當成看不到（都是 fail closed）。
 /// </summary>
 public sealed class McpDesignAiMask(IModuleRepository modules, FieldTypeRegistry registry)
 {
@@ -25,7 +25,11 @@ public sealed class McpDesignAiMask(IModuleRepository modules, FieldTypeRegistry
         {
             if (f is not { Type: FieldType.Rollup, Config.Rollup: { } rollup }) continue;
             var source = await modules.GetByFieldIdAsync(rollup.SourceFieldId, ct);
-            if (source is null) continue;
+            if (source is null)
+            {
+                hidden.Add(f.Id);  // 來源查不到就無法判斷，從嚴當成看不到；引用它的公式在最後一起連帶
+                continue;
+            }
             var sourceHidden = Excluded(source);
             AddFormulaDependents(source, sourceHidden);
             if (sourceHidden.Count == 0) continue;
