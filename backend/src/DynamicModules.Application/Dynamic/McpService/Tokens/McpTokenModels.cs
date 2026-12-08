@@ -16,7 +16,7 @@ public sealed record McpClientExamples(string ClaudeCode, string Codex);
 
 /// <summary>
 /// 本人的 AI 連線資訊：<c>Reason</c> 是 <c>disabled</c>／<c>notAllowed</c>／<c>policyInvalid</c>／<c>demoSite</c>／<c>accountBlocked</c>，能用時是 null；
-/// 兩個日期是營運時區的日期。<c>Scopes</c> 是可建立的範圍，<c>DefaultScopes</c> 是建立對話框預設勾選的範圍。
+/// 兩個日期是營運時區的日期。<c>Scopes</c> 是這個人可建立的範圍（依政策與設計器權限，mcp3 T-07），<c>DefaultScopes</c> 是建立對話框預設勾選的範圍。
 /// </summary>
 public sealed record McpInfoResponse(
     bool Enabled, bool CanUse, string? Reason, IReadOnlyList<string> Scopes, IReadOnlyList<string> DefaultScopes, DateOnly DefaultExpiresOn, DateOnly MaxExpiresOn, string ServerUrl,

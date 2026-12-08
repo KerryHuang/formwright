@@ -73,7 +73,7 @@ public sealed class McpTokenViews(
 }
 
 public sealed class GetMyMcpInfoHandler(
-    ICurrentUser current, IAccountRepository accounts, AuthSettings auth, McpPolicies policies, McpTokenViews views)
+    ICurrentUser current, IAccountRepository accounts, AuthSettings auth, McpPolicies policies, McpTokenViews views, McpIssuableScopes issuable)
     : IRequestHandler<GetMyMcpInfoRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetMyMcpInfoRequest request, CancellationToken ct)
@@ -89,7 +89,8 @@ public sealed class GetMyMcpInfoHandler(
         var examples = new McpClientExamples(
             $"claude mcp add --transport http formwright {url} --header 'Authorization: Bearer ${{FORMWRIGHT_TOKEN}}'",
             $"[mcp_servers.formwright]\nurl = \"{url}\"\nbearer_token_env_var = \"FORMWRIGHT_TOKEN\"");
-        return ServiceResult.Success(new McpInfoResponse(snap.Enabled && !snap.AccessInvalid, reason is null, ReasonOf(reason), McpScopes.Issuable, McpScopes.DefaultChecked,
+        return ServiceResult.Success(new McpInfoResponse(snap.Enabled && !snap.AccessInvalid, reason is null, ReasonOf(reason),
+            await issuable.ForCurrentUserAsync(ct), McpScopes.DefaultChecked,
             views.Today.AddDays(snap.TokenDefaultLifetimeDays), views.Today.AddDays(snap.TokenMaxLifetimeDays), url, examples));
     }
 
@@ -111,7 +112,7 @@ public sealed class ListMyMcpTokensHandler(ICurrentUser current, IMcpTokenReposi
 /// </summary>
 public sealed class CreateMcpTokenHandler(
     ICurrentUser current, IAccountRepository accounts, AuthSettings auth, McpPolicies policies, IReauthVerifier reauth, IMcpTokenRepository tokens,
-    McpTokenViews views, ISender sender, ILogger<CreateMcpTokenHandler> logger)
+    McpTokenViews views, McpIssuableScopes issuable, ISender sender, ILogger<CreateMcpTokenHandler> logger)
     : IRequestHandler<CreateMcpTokenRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateMcpTokenRequest request, CancellationToken ct)
@@ -122,7 +123,7 @@ public sealed class CreateMcpTokenHandler(
         if (auth.DemoLoginEnabled) return Denied(McpMessages.CodeDemoSite);
         var snap = await policies.ReadAsync(ct);
         if (await policies.AccessDenialAsync(snap, userId, ct) is { } denial) return Denied(denial);
-        if (Validate(request, snap) is { } invalid) return invalid;
+        if (Validate(request, snap, await issuable.ForCurrentUserAsync(ct)) is { } invalid) return invalid;
         if (await tokens.CountActiveAsync(userId, views.NowUtc, ct) >= snap.TokenMaxPerUser)
             return ServiceResult.Forbidden(McpMessages.TokenLimitReached(snap.TokenMaxPerUser), McpMessages.CodeTokenLimit);
 
@@ -143,13 +144,14 @@ public sealed class CreateMcpTokenHandler(
         return await sender.Send(new ApplyCreateMcpTokenRequest(ok, request.Name!.Trim(), request.Scopes!, request.ExpiresOn!.Value), ct);
     }
 
-    private ServiceResult? Validate(CreateMcpTokenRequest request, McpPolicySnapshot snap)
+    /// <param name="issuable">這個人能建立的範圍（T-07）：送出不在其中的範圍回 <c>TokenScopeInvalid</c>，畫面與後端同一份判斷。</param>
+    private ServiceResult? Validate(CreateMcpTokenRequest request, McpPolicySnapshot snap, IReadOnlyList<string> issuable)
     {
         var name = (request.Name ?? "").Trim();
         if (name.Length is 0 or > McpLimits.TokenNameMax) return ServiceResult.Invalid(McpMessages.NameField, McpMessages.TokenNameInvalid);
 
         if (request.Scopes is not { Count: > 0 } || request.Scopes.Any(s => s is null)
-            || !McpScopes.TryParse(string.Join(',', request.Scopes), out var scopes) || scopes.Any(s => !McpScopes.Issuable.Contains(s)))
+            || !McpScopes.TryParse(string.Join(',', request.Scopes), out var scopes) || scopes.Any(s => !issuable.Contains(s)))
             return ServiceResult.Invalid(McpMessages.ScopesField, McpMessages.TokenScopeInvalid);
         if (McpScopes.MissingRequired(scopes).Count > 0)
             return ServiceResult.Invalid(McpMessages.ScopesField, McpMessages.TokenScopeMissingRequired);

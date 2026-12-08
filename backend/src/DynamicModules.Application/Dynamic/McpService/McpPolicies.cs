@@ -90,6 +90,31 @@ public sealed class McpPolicies(IPolicyReader policies, RecipientResolver recipi
         return new McpHighRiskSettings(set, withoutElicitation.Effective == PolicyCatalog.McpWithoutElicitationReject);
     }
 
+    /// <summary>
+    /// 允許 AI 設計器工具（mcp3 設計 §7.5、§9）。不併進 <see cref="ReadAsync"/> 的存取判斷：壞值不該讓業務工具停擺。
+    /// 讀取丟例外或存了無法使用的值時當成關閉（fail closed）。
+    /// </summary>
+    public async Task<bool> ReadDesignToolsEnabledAsync(CancellationToken ct)
+    {
+        PolicyResolution row;
+        try
+        {
+            row = await policies.ResolveAsync(PolicyCatalog.McpDesignToolsEnabled, null, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // 之後不再發查詢（交易內的資料庫錯誤會讓 PostgreSQL 整個交易失效）
+            logger.LogError(ex, "讀取 AI 設計器工具政策失敗，當成關閉");
+            return false;
+        }
+        if (row.SystemUnusable)
+        {
+            logger.LogWarning("AI 設計器工具政策有無法使用的值，當成關閉");
+            return false;
+        }
+        return row.Effective == "true";
+    }
+
     private static readonly PolicyDefinition[] Defs =
     [
         PolicyCatalog.McpEnabled, PolicyCatalog.McpAllowedGroups, PolicyCatalog.McpTokenMaxLifetimeDays, PolicyCatalog.McpTokenDefaultLifetimeDays,

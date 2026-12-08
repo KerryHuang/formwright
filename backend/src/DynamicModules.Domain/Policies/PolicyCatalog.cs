@@ -493,6 +493,13 @@ public static class PolicyCatalog
     /// <summary><see cref="McpHighRiskWithoutElicitation"/> 的選項：退回確認碼、拒絕高風險工具。</summary>
     public const string McpWithoutElicitationCode = "code", McpWithoutElicitationReject = "reject";
 
+    /// <summary>
+    /// mcp3a：允許 AI 設計器工具（mcp3 設計 §9；11-20 裁決 platform.md mcp3-8 出廠關閉）。關閉時建權杖不列 <c>design.*</c>，
+    /// 既有權杖呼叫設計器工具回 forbidden；<c>tools/list</c> 不變，業務工具不受影響。讀不到或壞值當成關閉。
+    /// </summary>
+    public static readonly PolicyDefinition McpDesignToolsEnabled =
+        new("mcp.designToolsEnabled", "mcp", PolicyKind.Boolean, PolicyScope.System, "false");
+
     // au1a：帳號安全（帳號安全設計 §9）。全部只限全系統；分類 auth 的其餘項目由 au1b、au1c 加。
 
     /// <summary>Email 驗證連結的時效（小時）；只影響之後寄出的連結。</summary>
@@ -589,7 +596,7 @@ public static class PolicyCatalog
          CheckMaxGroupsPerWrite, CheckMaxBackfillRecords,
          McpEnabled, McpAllowedGroups, McpTokenMaxLifetimeDays, McpTokenDefaultLifetimeDays, McpTokenMaxPerUser,
          McpCallsPerMinute, McpCallsPerDay, McpMaxRows, McpConfirmTtlSeconds, McpHighRiskTools, McpHighRiskWithoutElicitation,
-         AuthEmailVerifyLinkHours, MailOutboxRetentionDays,
+         McpDesignToolsEnabled, AuthEmailVerifyLinkHours, MailOutboxRetentionDays,
          AuthPasswordResetEnabled, AuthPasswordResetLinkMinutes, AuthPasswordResetMaxPerHour, AuthPasswordMinLength,
          AuthTwoFactorMode, AuthTwoFactorGroups, AuthTwoFactorRequireAdmins, AuthTwoFactorGraceDays, AuthTwoFactorRememberDays];
 

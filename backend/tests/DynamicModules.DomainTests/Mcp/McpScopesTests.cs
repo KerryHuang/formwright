@@ -10,14 +10,19 @@ public class McpScopesTests
     public void All_SixInFixedOrder() =>
         McpScopes.All.Should().Equal("business.read", "business.write", "design.read", "design.write", "ops.read", "ops.act");
 
+    /// <summary>mcp3a（T-07）：業務範圍一律可建；設計讀取只在呼叫端算出可以時加上；設計寫入與維運範圍還沒有工具，不給建。</summary>
     [Fact]
-    public void Issuable_BusinessReadAndWrite() => McpScopes.Issuable.Should().Equal("business.read", "business.write");
+    public void Issuable_DependsOnDesignRead()
+    {
+        McpScopes.Issuable(designRead: false).Should().Equal("business.read", "business.write");
+        McpScopes.Issuable(designRead: true).Should().Equal("business.read", "business.write", "design.read");
+    }
 
     [Fact]
     public void DefaultChecked_ReadOnly_SubsetOfIssuable()
     {
         McpScopes.DefaultChecked.Should().Equal("business.read");
-        McpScopes.Issuable.Should().Contain(McpScopes.DefaultChecked);
+        McpScopes.Issuable(designRead: false).Should().Contain(McpScopes.DefaultChecked);
     }
 
     [Fact]

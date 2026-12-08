@@ -12,8 +12,13 @@ public static class McpScopes
     /// <summary>六個範圍，固定順序（串接與顯示都照這個順序）。</summary>
     public static IReadOnlyList<string> All { get; } = [BusinessRead, BusinessWrite, DesignRead, DesignWrite, OpsRead, OpsAct];
 
-    /// <summary>可以建立的範圍：<c>business.read</c>、<c>business.write</c>（mcp2a；其餘範圍還沒有工具，不給建）。</summary>
-    public static IReadOnlyList<string> Issuable { get; } = [BusinessRead, BusinessWrite];
+    /// <summary>
+    /// 這個人可以建立的範圍（mcp3 設計 §6.2、T-07；安全與權限檢查，寫死）：<c>business.read</c>、<c>business.write</c> 一律可建（mcp2a）；
+    /// <c>design.read</c> 只在 <paramref name="designRead"/> 為真時可建——呼叫端以「政策允許 AI 設計器工具，且使用者有任何設計器動作」算出。
+    /// 其餘範圍還沒有工具，不給建。畫面（<c>me/mcp</c>）與建立權杖的驗證用同一份判斷。
+    /// </summary>
+    public static IReadOnlyList<string> Issuable(bool designRead) =>
+        designRead ? [BusinessRead, BusinessWrite, DesignRead] : [BusinessRead, BusinessWrite];
 
     /// <summary>建立對話框預設勾選的範圍：只有唯讀（寫入範圍預設不勾，使用者 2026-11-21 裁決）；前端從 <c>me/mcp</c> 取，不自己判斷。</summary>
     public static IReadOnlyList<string> DefaultChecked { get; } = [BusinessRead];
