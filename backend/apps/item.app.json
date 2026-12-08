@@ -1,11 +1,11 @@
 {
   "format": "formwright-app",
-  "formatVersion": 19,
+  "formatVersion": 23,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "item",
     "kind": "master",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "name": {
       "zh-TW": "品項",
       "en-US": "Items",
@@ -13,10 +13,10 @@
       "vi": "Mặt hàng"
     },
     "description": {
-      "zh-TW": "銷售、採購、庫存、生產共用的品項與款式，各積木包在自己的區塊加欄位",
-      "en-US": "Items and styles shared by sales, purchasing, inventory and production; each block pack adds its own fields in its own section",
-      "th": "สินค้าและแบบสินค้าที่ใช้ร่วมกันทั้งฝ่ายขาย จัดซื้อ คลัง และผลิต แต่ละชุดบล็อกเพิ่มฟิลด์ในส่วนของตัวเอง",
-      "vi": "Mặt hàng và kiểu mẫu dùng chung cho bán hàng, mua hàng, kho và sản xuất; mỗi gói khối thêm trường trong phần riêng"
+      "zh-TW": "銷售、採購、庫存、生產共用的品項與款式，各積木包在自己的區塊加欄位；售價與進價為本位幣",
+      "en-US": "Items and styles shared by sales, purchasing, inventory and production; each block pack adds its own fields in its own section; prices and costs are in the base currency",
+      "th": "สินค้าและแบบสินค้าที่ใช้ร่วมกันทั้งฝ่ายขาย จัดซื้อ คลัง และผลิต แต่ละชุดบล็อกเพิ่มฟิลด์ในส่วนของตัวเอง ราคาเป็นสกุลเงินหลัก",
+      "vi": "Mặt hàng và kiểu mẫu dùng chung cho bán hàng, mua hàng, kho và sản xuất; mỗi gói khối thêm trường trong phần riêng; giá tính theo tiền tệ gốc"
     },
     "icon": "inventory_2"
   },

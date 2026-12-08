@@ -22,7 +22,7 @@ namespace DynamicModules.Application.Dynamic.PrintService;
 public class PrintRecordHandler(
     IModuleRepository modules, IRecordRepository records, IPrintTemplateRepository templates, IDynamicAccessGuard guard,
     ReferenceResolver resolver, IPermissionRepository permissions, IBusinessTime time, ApprovalService.ApprovalReadGrant grant,
-    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
+    PolicyService.CachedSystemPolicy policy, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages, ScaleFromResolver scaleFrom)
     : IRequestHandler<PrintRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PrintRecordRequest request, CancellationToken ct)
@@ -56,13 +56,14 @@ public class PrintRecordHandler(
         var refs = await resolver.ResolveAsync(module, effective, [record], ct);
         var headerValues = RecordValueProcessor.Parse(record.ValuesJson);
         var visible = VisibleFields(module, effective);
+        var headerScales = await ScalesAsync(module, visible, headerValues, null, ct);
         var titleVisible = module.TitleFieldId is not null && module.TitleFieldIds().All(id => visible.Values.Any(f => f.Id == id));
 
         string? Header(string key) => key switch
         {
             "_title" => titleVisible ? record.Title : "",
             "_printedAt" => time.Now.ToString("yyyy-MM-dd HH:mm"),
-            _ => ValueOf(visible, key, headerValues, refs.GetValueOrDefault(record.Id), display, userNames),
+            _ => ValueOf(visible, key, headerValues, refs.GetValueOrDefault(record.Id), display, userNames, headerScales),
         };
 
         // 明細與子表（s2g5 C-05）：子表的讀取權與欄位可見性取自最上層表頭（同 AuthorizeDetailAsync）；看不到的子表、讀不到權限的一律不輸出
@@ -85,9 +86,10 @@ public class PrintRecordHandler(
             {
                 var values = RecordValueProcessor.Parse(r.ValuesJson);
                 var shown = rowRefs.GetValueOrDefault(r.Id);
+                var scales = await ScalesAsync(loop.Module, loop.Visible, values, headerValues, ct);
                 var children = new Dictionary<string, IReadOnlyList<PrintRow>>(StringComparer.Ordinal);
                 foreach (var (key, sub) in nested) children[key] = await RowsAsync(sub, r.Id, []);
-                result.Add(new PrintRow(key => ValueOf(loop.Visible, key, values, shown, display, userNames), key => children.GetValueOrDefault(key) ?? []));
+                result.Add(new PrintRow(key => ValueOf(loop.Visible, key, values, shown, display, userNames, scales), key => children.GetValueOrDefault(key) ?? []));
             }
             return result;
         }
@@ -126,11 +128,23 @@ public class PrintRecordHandler(
     private static Dictionary<string, Field> VisibleFields(Module module, EffectivePermissions perms) =>
         module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active && perms.CanSee(f)).ToDictionary(f => f.Key);
 
+    /// <summary>金額欄位的位數來源（ScaleFrom，例如單據幣別的金額位數）：解析不到的欄位沿用欄位自己的位數。</summary>
+    private async Task<Dictionary<string, int>?> ScalesAsync(
+        Module module, Dictionary<string, Field> visible, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> row,
+        IReadOnlyDictionary<string, System.Text.Json.JsonElement?>? header, CancellationToken ct)
+    {
+        Dictionary<string, int>? result = null;
+        foreach (var field in visible.Values.Where(f => f.Config.ScaleFrom is not null))
+            if (await scaleFrom.ResolveAsync(module, field, row, header, ct) is { } resolved) (result ??= [])[field.Key] = resolved.Scale;
+        return result;
+    }
+
     private static string? ValueOf(
         Dictionary<string, Field> visible, string key, IReadOnlyDictionary<string, System.Text.Json.JsonElement?> values,
-        IReadOnlyDictionary<string, ReferenceInfo>? refs, FieldDisplayContext display, IReadOnlyDictionary<string, string> userNames) =>
+        IReadOnlyDictionary<string, ReferenceInfo>? refs, FieldDisplayContext display, IReadOnlyDictionary<string, string> userNames,
+        IReadOnlyDictionary<string, int>? scales) =>
         visible.TryGetValue(key, out var field)
-            ? PrintValueFormat.Format(field, values.GetValueOrDefault(key), display, refs?.GetValueOrDefault(key), userNames)
+            ? PrintValueFormat.Format(field, values.GetValueOrDefault(key), display, refs?.GetValueOrDefault(key), userNames, scales?.GetValueOrDefault(key))
             : null;
 }
 
