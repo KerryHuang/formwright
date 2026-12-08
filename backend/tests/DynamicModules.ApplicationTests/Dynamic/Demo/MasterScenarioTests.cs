@@ -153,12 +153,12 @@ public class MasterScenarioTests(DemoGeneratedFixture fx)
         var role = await fx.Key(partner, "角色");
         var industry = await fx.Key(partner, "產業");
         var partners = await fx.Records(partner);
-        partners.Should().HaveCount(20, "共 18 家（CRM 十家，其中四家兼 MES 與庫存客戶；MES 另四家、採購與庫存另三家供應商、庫存另一家客戶），加上兩筆由潛在客戶轉出的客戶");
+        partners.Should().HaveCount(24, "共 18 家（CRM 十家，其中四家兼 MES 與庫存客戶；MES 另四家、採購與庫存另三家供應商、庫存另一家客戶），加上兩筆由潛在客戶轉出的客戶、稅別幣別示範的三家客戶與一家日本供應商（txh）");
         var customer = await fx.Opt(partner, "角色", "客戶");
         var both = await fx.Opt(partner, "角色", "客戶與供應商");
         var supplier = await fx.Opt(partner, "角色", "供應商");
         partners.Select(p => DemoGeneratedFixture.Text(p, role)).Should().OnlyContain(r => r == customer || r == both || r == supplier);
-        partners.Count(p => DemoGeneratedFixture.Text(p, role) == supplier).Should().Be(3, "只有採購與庫存需要供應商");
+        partners.Count(p => DemoGeneratedFixture.Text(p, role) == supplier).Should().Be(4, "只有採購與庫存需要供應商（三家），加稅別幣別示範的日本供應商（txh）");
         partners.Count(p => DemoGeneratedFixture.Text(p, industry) is not null).Should().BeGreaterThanOrEqualTo(10, "CRM 補上產業");
 
         var contacts = await fx.Records(contact);

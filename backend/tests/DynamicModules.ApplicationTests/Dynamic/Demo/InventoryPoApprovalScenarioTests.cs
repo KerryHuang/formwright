@@ -33,9 +33,11 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
         fx.Generated();
         var status = await fx.Key(Po, "狀態");
         var total = await fx.Key(Po, "未稅小計");
+        var remark = await fx.Key(Po, "備註");
         var labels = (await fx.Module(Po)).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == status).Options
             .ToDictionary(o => o.Value, o => o.Label.Resolve("zh-TW"));
-        return [.. (await fx.Records(Po)).Select(r => new PoRow(r, labels[DemoGeneratedFixture.Text(r, status)!],
+        // 日圓採購單（txh）依本位幣金額簽核，不在這幾支測試的原幣門檻假設內，另有稅別幣別的測試
+        return [.. (await fx.Records(Po)).Where(r => DemoGeneratedFixture.Text(r, remark) != DynamicModules.Application.Dynamic.DemoService.Scenarios.TaxCurrencyScenario.JpyRemark).Select(r => new PoRow(r, labels[DemoGeneratedFixture.Text(r, status)!],
             r.Values[total]!.Value.GetDecimal()))];
     }
 

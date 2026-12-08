@@ -116,7 +116,7 @@ public class DemoReportsTests(DemoGeneratedFixture fx)
         var sales = await RunAs("sales01");
         manager.State.Should().Be("ok");
         sales.State.Should().Be("ok");
-        manager.Total!["count"].Should().Be(62, "訂單劇本直接建立的 40 張、單位換算示範 1 張、客戶開發劇本由報價單轉出的 4 張，加出貨劇本的 17 張（s2e-b1 多一張短交結案、s2g2 多兩張銷退示範、s2g4 多兩張預留示範）");
+        manager.Total!["count"].Should().Be(63, "訂單劇本直接建立的 40 張、單位換算示範 1 張、客戶開發劇本由報價單轉出的 4 張，加出貨劇本的 17 張（s2e-b1 多一張短交結案、s2g2 多兩張銷退示範、s2g4 多兩張預留示範），加稅別幣別示範的海外客戶美元訂單 1 張（txh）");
         // Demo 把業務群組的銷售訂單範圍改成「本人」（積木包預設是全部，pb2 設計 D-19），同一張報表數字不同
         sales.Total!["count"].Should().BeLessThan(manager.Total["count"]!.Value).And.BeGreaterThan(0);
         manager.BasisIsFrozen.Should().BeFalse();

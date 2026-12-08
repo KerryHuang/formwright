@@ -28,6 +28,9 @@ public sealed class TaxCurrencyScenario(IReadOnlyCollection<string> openApps) : 
     /// <summary>示範公司在 <see cref="DemoPlan.Records"/> 的鍵。</summary>
     public const string PartnerModule = "tc-partner";
 
+    /// <summary>日圓採購單的單頭備註；採購單簽核的既有測試以門檻比未稅小計（原幣），日圓單改比本位幣，測試靠這個字串排除它。</summary>
+    public const string JpyRemark = "日圓採購示範（簽核依本位幣金額）";
+
     private const string Admin = "admin";
     private const string Manager = "manager01";
     private const string Sales = "sales01";
@@ -152,7 +155,7 @@ public sealed class TaxCurrencyScenario(IReadOnlyCollection<string> openApps) : 
         var date = plan.Today.AddDays(-5);
         var at = plan.At(date);
         var po = plan.Create("tc-po", at, Buyer, "日圓採購單 建立", ctx => new CreateRecordRequest(ctx.Purchase!.Ids.ModuleKeys["po"],
-            ctx.Purchase.Values("po", ("supplier", supplier.Id), ("orderDate", Iso(date)), ("status", ctx.Purchase.Opt("po", "draft"))),
+            ctx.Purchase.Values("po", ("supplier", supplier.Id), ("orderDate", Iso(date)), ("status", ctx.Purchase.Opt("po", "draft")), ("remark", JpyRemark)),
             Details: new()
             {
                 [ctx.Purchase.Ids.ModuleKeys["po-line"]] = [new DetailRowInput(null, ctx.Purchase.Values("po-line",

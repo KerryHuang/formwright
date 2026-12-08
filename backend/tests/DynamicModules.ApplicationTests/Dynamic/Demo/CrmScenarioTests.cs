@@ -60,7 +60,7 @@ public class CrmScenarioTests(DemoGeneratedFixture fx)
         mix["已核准"].Should().BeGreaterThanOrEqualTo(4);
         var source = await fx.Key("sales-order", "來源報價單");
         (await fx.Records("sales-order")).Count(o => o.Values.GetValueOrDefault(source) is { ValueKind: System.Text.Json.JsonValueKind.Number })
-            .Should().Be(4);
+            .Should().Be(5);
         (await Mix("crm-lead", "狀態")).Keys.Should().BeEquivalentTo("新線索", "已聯繫", "已確認", "流失");
     }
 
