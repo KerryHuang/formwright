@@ -193,6 +193,35 @@ jobs:
             formwright-*-linux-x64.tar.gz Formwright-Setup-*.exe install.sh docker-compose.yml SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --title "Formwright ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag "${pre[@]}"
 
+  # 登記到維運中心的版本清單（O3 設計 §8.1）：地端產品查「有沒有新版本」就看這份。預發版由腳本跳過；
+  # tag 註解含 [security] 就標「含安全修正」。這一步失敗只留警告、不讓發版失敗，廠商到控制台「版本」分頁補登。
+  register-release:
+    needs: release
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            ops-center/scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 登記版本
+        env:
+          OPS_CENTER_RELEASE_KEY: ${{ secrets.OPS_CENTER_RELEASE_KEY }}
+          OPS_CENTER_INGEST_URL: ${{ vars.OPS_CENTER_INGEST_URL }}
+        run: |
+          # checkout 只帶輕量 ref；明確抓 tag 物件才讀得到註解
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > "$RUNNER_TEMP/tag-annotation.txt"
+          node ops-center/scripts/register-release.mjs "$GITHUB_REF_NAME" "$RUNNER_TEMP/tag-annotation.txt" || {
+            echo "::warning::維運中心沒登記 $GITHUB_REF_NAME（見上方原因），請到控制台「版本」分頁補登"
+            exit 1
+          }
+
   # Release 建好、版號映像也推好之後才提升 latest（不重建，只加 tag）；
   # 跨 tag 序列化，且不用舊版蓋掉較新的 latest。同群組只保留一個排隊中的執行（較早排隊的會被取消），
   # 所以每次都提升「目前所有正式版 Release 裡版號最高的」，不是自己這版：留下來的那次會涵蓋被取消的。

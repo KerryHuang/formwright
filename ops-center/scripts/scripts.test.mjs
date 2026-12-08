@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { missingSecrets } from "./check-secrets.mjs";
 import { pickId } from "./d1-id.mjs";
 import { fill } from "./gen-wrangler.mjs";
+import { canonical, register, releaseBody, sign } from "./register-release.mjs";
 import { checkHealth, decide, readState, run, stateJson } from "./watchdog.mjs";
 
 const root = new URL("../", import.meta.url);
@@ -41,6 +42,7 @@ describe("gen-wrangler", () => {
   const env = {
     CLOUDFLARE_ACCOUNT_ID: "acc123",
     D1_OPS_CORE_ID: "11111111-2222-3333-4444-555555555555",
+    D1_OPS_ANON_ID: "66666666-7777-8888-9999-000000000000",
     RESEND_FROM: "Ops <onboarding@resend.dev>",
     CONSOLE_URL: "",
   };
@@ -62,6 +64,64 @@ describe("gen-wrangler", () => {
     expect(template).toContain('"CONSOLE_LOGIN_EMAIL_FALLBACK": "off"');
     expect(template).toContain('"run_worker_first": ["/api/*"]');
     expect(template).not.toMatch(/ACCESS_/);
+  });
+  it("o3b：public Worker 關掉觀測、有兩個限流 binding；三個 Worker 都綁 ops_anon", () => {
+    const out = fill(template, env);
+    const j = JSON.parse(out.replace(/^\s*\/\/.*$/gm, ""));
+    expect(Object.keys(j.env)).toEqual(["ingest", "console", "public"]);
+    for (const w of Object.values(j.env)) expect(w.d1_databases.map((d) => d.database_name)).toEqual(["ops_core", "ops_anon"]);
+    expect(j.env.public.observability).toEqual({ enabled: false });
+    expect(j.env.public.ratelimits.map((r) => [r.name, r.simple.limit, r.simple.period])).toEqual([["IP_LIMITER", 10, 60], ["INSTALL_LIMITER", 2, 60]]);
+    expect(() => fill(template, { ...env, D1_OPS_ANON_ID: undefined })).toThrow(/D1_OPS_ANON_ID/);
+  });
+});
+
+describe("O3-AC37 發版登記腳本（register-release）", () => {
+  const vectors = JSON.parse(read("../shared/ops-center/hmac-cases.json")).cases;
+  const KEY = vectors[0].key;
+  const env = { OPS_CENTER_RELEASE_KEY: KEY, OPS_CENTER_INGEST_URL: "https://fw-ops-ingest.example.workers.dev", GITHUB_REPOSITORY: "example/formwright" };
+
+  it("簽法與共用測試向量一致（O3-AC33）", () => {
+    for (const c of vectors) {
+      const text = canonical(c.keyId, c.timestamp, c.method, c.path, c.body);
+      expect(text, c.name).toBe(c.canonical);
+      expect(sign(c.key, text), c.name).toBe(c.signature);
+    }
+  });
+
+  it("tag 註解含 [security] 標安全修正；預發版不登記", () => {
+    expect(releaseBody("v1.3.0", "Release 1.3.0 [security]", "2026-12-08T02:00:00.000Z", "example/formwright")).toEqual({
+      schema: "fw.release-admin.v1", version: "1.3.0", publishedUtc: "2026-12-08T02:00:00.000Z", security: true,
+      notesUrl: "https://github.com/example/formwright/releases/tag/v1.3.0",
+    });
+    expect(releaseBody("v1.3.0", "", "x", null).security).toBe(false);
+    expect(releaseBody("v1.3.0-rc.1", "[security]", "x", null)).toBeNull();
+  });
+
+  it("送出帶三個標頭、簽章可用同一把金鑰驗過；預發版不送", async () => {
+    const calls = [];
+    const fetchImpl = async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ version: "1.3.0" }), { status: 200 }); };
+    const now = Date.UTC(2026, 11, 8, 2, 0, 0);
+    expect(await register({ tag: "v1.3.0", annotation: "[security]", env, now, fetchImpl })).toEqual({ status: "ok", version: "1.3.0", security: true });
+    const { url, init } = calls[0];
+    expect(url).toBe("https://fw-ops-ingest.example.workers.dev/v1/admin/releases");
+    expect(init.headers["x-fw-key-id"]).toBe("release");
+    expect(init.headers["x-fw-timestamp"]).toBe(String(now / 1000));
+    expect(init.headers["x-fw-signature"]).toBe(sign(KEY, canonical("release", now / 1000, "POST", "/v1/admin/releases", init.body)));
+    expect(await register({ tag: "v1.4.0-beta", annotation: "", env, now, fetchImpl })).toEqual({ status: "skipped" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("缺設定或維運中心回錯誤時拋錯（release.yml 只記警告），訊息不含金鑰與網址", async () => {
+    const fetchImpl = async () => new Response(JSON.stringify({ code: "badSignature" }), { status: 401 });
+    await expect(register({ tag: "v1.3.0", annotation: "", env: {}, fetchImpl })).rejects.toThrow(/OPS_CENTER_RELEASE_KEY、OPS_CENTER_INGEST_URL/);
+    await expect(register({ tag: "v1.3.0", annotation: "", env: { ...env, OPS_CENTER_RELEASE_KEY: "c2hvcnQ" }, fetchImpl })).rejects.toThrow(/32 bytes/);
+    const err = await register({ tag: "v1.3.0", annotation: "", env, fetchImpl }).catch((e) => e);
+    expect(err.message).toContain("401 badSignature");
+    expect(err.message).not.toContain(KEY);
+    expect(err.message).not.toContain("workers.dev");
+    const down = await register({ tag: "v1.3.0", annotation: "", env, fetchImpl: async () => { throw new TypeError("fetch failed"); } }).catch((e) => e);
+    expect(down).toBeInstanceOf(Error);
   });
 });
 

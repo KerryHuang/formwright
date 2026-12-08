@@ -1,5 +1,5 @@
 # 維運中心（ops-center/）的測試與部署（O3 設計 §4.1、§19、O3-T19）。
-# - main 上改到 ops-center/** 或本檔：測試通過後部署 fw-ops-ingest 與 fw-ops-console
+# - main 上改到 ops-center/**、shared/ops-center/**（契約）或本檔：測試通過後部署 fw-ops-ingest、fw-ops-console、fw-ops-public
 # - gate.yml 以 workflow_call 呼叫：只跑測試（called＝true，不部署、不帶 secrets）
 # wrangler.jsonc 由 wrangler.example.jsonc 產生，帳號 ID 與 D1 ID 不進 repo；D1 ID 依名稱查、找不到就建立（主控裁決，§11 第 6 項）。
 name: ops-center
@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'ops-center/**'
+      - 'shared/ops-center/**'
       - '.github/workflows/ops-center.yml'
   workflow_dispatch:
   workflow_call:
@@ -78,14 +79,17 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           VENDOR_ALERT_EMAIL: ${{ secrets.VENDOR_ALERT_EMAIL }}
           CONSOLE_SESSION_KEY: ${{ secrets.CONSOLE_SESSION_KEY }}
+          OPS_CENTER_RELEASE_KEY: ${{ secrets.OPS_CENTER_RELEASE_KEY }}
         run: >-
           node scripts/check-secrets.mjs CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
-          TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID RESEND_API_KEY VENDOR_ALERT_EMAIL CONSOLE_SESSION_KEY
+          TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID RESEND_API_KEY VENDOR_ALERT_EMAIL CONSOLE_SESSION_KEY OPS_CENTER_RELEASE_KEY
       - run: bun run build:ui
       - name: D1 資料庫
         run: |
           id=$(node scripts/d1-id.mjs ops_core)
           echo "D1_OPS_CORE_ID=$id" >> "$GITHUB_ENV"
+          anon=$(node scripts/d1-id.mjs ops_anon)
+          echo "D1_OPS_ANON_ID=$anon" >> "$GITHUB_ENV"
       # 控制台網址只用在推播訊息的連結；取不到時留空（推播少一個連結），不擋部署
       - name: 控制台網址
         run: |
@@ -100,7 +104,9 @@ jobs:
       - name: 產生 wrangler.jsonc
         run: node scripts/gen-wrangler.mjs
       - name: 套用 D1 migration
-        run: npx wrangler d1 migrations apply ops_core --remote --env ingest
+        run: |
+          npx wrangler d1 migrations apply ops_core --remote --env ingest
+          npx wrangler d1 migrations apply ops_anon --remote --env ingest
       # secrets 檔只在 runner 暫存目錄、權限 600，部署完立刻刪掉
       - name: 部署
         env:
@@ -109,6 +115,8 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           VENDOR_ALERT_EMAIL: ${{ secrets.VENDOR_ALERT_EMAIL }}
           CONSOLE_SESSION_KEY: ${{ secrets.CONSOLE_SESSION_KEY }}
+          # 發版登記的金鑰（o3b）：GitHub secret 與 ingest 的 Worker secret RELEASE_HMAC_KEY 同值
+          RELEASE_HMAC_KEY: ${{ secrets.OPS_CENTER_RELEASE_KEY }}
         run: |
           umask 077
           ingest="$RUNNER_TEMP/ingest.secrets.json"
@@ -118,8 +126,10 @@ jobs:
             const pick = (names) => Object.fromEntries(names.map((n) => [n, process.env[n]]));
             const fs = require("node:fs");
             const ch = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "RESEND_API_KEY", "VENDOR_ALERT_EMAIL"];
-            fs.writeFileSync(process.argv[1], JSON.stringify(pick(ch)), { mode: 0o600 });
+            fs.writeFileSync(process.argv[1], JSON.stringify(pick([...ch, "RELEASE_HMAC_KEY"])), { mode: 0o600 });
             fs.writeFileSync(process.argv[2], JSON.stringify(pick([...ch, "CONSOLE_SESSION_KEY"])), { mode: 0o600 });
           ' "$ingest" "$console"
           npx wrangler deploy --env ingest --secrets-file "$ingest"
           npx wrangler deploy --env console --secrets-file "$console"
+          # 公開端點沒有 secret（不需登入，只靠格式驗證與限流）
+          npx wrangler deploy --env public

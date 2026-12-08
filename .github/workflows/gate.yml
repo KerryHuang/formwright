@@ -56,7 +56,7 @@ jobs:
           if echo "$files" | grep -qE '^((backend|frontend|shared|e2e)/|\.github/workflows/|Dockerfile)'; then e2e=true; fi
           # 維運中心（O3 設計 §19 末段：ops-center 測試同時進 gate）
           oc=false
-          if echo "$files" | grep -qE '^(ops-center/|\.github/workflows/ops-center\.yml$)'; then oc=true; fi
+          if echo "$files" | grep -qE '^(ops-center/|shared/ops-center/|\.github/workflows/ops-center\.yml$)'; then oc=true; fi
           echo "backend=$be" >> "$GITHUB_OUTPUT"; echo "frontend=$fe" >> "$GITHUB_OUTPUT"; echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
           echo "opscenter=$oc" >> "$GITHUB_OUTPUT"
 

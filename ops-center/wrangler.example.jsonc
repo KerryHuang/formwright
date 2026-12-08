@@ -1,7 +1,8 @@
 // 維運中心的 wrangler 設定範例（設計 §4.1、O3-T19）。
 // 真正的 wrangler.jsonc 由部署 workflow（.github/workflows/ops-center.yml）跑 scripts/gen-wrangler.mjs 產生，
 // 不進 repo（.gitignore）。<…> 是部署時填入的值，其餘照抄；機密一律是 wrangler secret，不寫在這裡。
-// 兩個 Worker 用 wrangler 的 environment 分開：`--env ingest`、`--env console`（o3b 加 public）。
+// 三個 Worker 用 wrangler 的 environment 分開：`--env ingest`、`--env console`、`--env public`（o3b）。
+// 兩個 D1：ops_core（探測、推播、控制台、設定）與 ops_anon（匿名回報與版本清單，o3b；§4.2）。
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "fw-ops",
@@ -15,13 +16,15 @@
       // 每分鐘：探測、推播佇列；每日 UTC 00:05：彙總、心跳、清理（§4.2，帳號上限 5 個 cron，這裡用 2 個）
       "triggers": { "crons": ["* * * * *", "5 0 * * *"] },
       "d1_databases": [
-        { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" }
+        { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" },
+        { "binding": "ANON", "database_name": "ops_anon", "database_id": "<D1_OPS_ANON_ID>", "migrations_dir": "migrations/anon" }
       ],
       "vars": {
         "RESEND_FROM": "<RESEND_FROM>",
         "CONSOLE_URL": "<CONSOLE_URL>"
       }
-      // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、RESEND_API_KEY、VENDOR_ALERT_EMAIL
+      // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、RESEND_API_KEY、VENDOR_ALERT_EMAIL、
+      // RELEASE_HMAC_KEY（發版登記的金鑰，o3b；與 GitHub secret OPS_CENTER_RELEASE_KEY 同值）
     },
     "console": {
       "name": "fw-ops-console",
@@ -34,7 +37,8 @@
         "run_worker_first": ["/api/*"]
       },
       "d1_databases": [
-        { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" }
+        { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" },
+        { "binding": "ANON", "database_name": "ops_anon", "database_id": "<D1_OPS_ANON_ID>", "migrations_dir": "migrations/anon" }
       ],
       "vars": {
         "RESEND_FROM": "<RESEND_FROM>",
@@ -43,6 +47,24 @@
         "CONSOLE_LOGIN_EMAIL_FALLBACK": "off"
       }
       // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、CONSOLE_SESSION_KEY、RESEND_API_KEY、VENDOR_ALERT_EMAIL
+    },
+    "public": {
+      // 地端匿名回報收件與公開版本清單（§4.2、§7.4、§8.2）；不需登入，只靠格式驗證與限流
+      "name": "fw-ops-public",
+      "main": "src/public/index.ts",
+      // ops_core 只讀 anon.* 上限設定；ops_anon 寫回報、讀版本清單
+      "d1_databases": [
+        { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" },
+        { "binding": "ANON", "database_name": "ops_anon", "database_id": "<D1_OPS_ANON_ID>", "migrations_dir": "migrations/anon" }
+      ],
+      // 每分鐘限流（O3-T11）：IP 10 次、安裝識別碼 2 次；namespace_id 是帳號內自訂的整數字串，不同 binding 不可重複。
+      // 方案不提供 Rate Limiting binding 時拿掉這段即可，程式退回只用 D1 的每日計數
+      "ratelimits": [
+        { "name": "IP_LIMITER", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+        { "name": "INSTALL_LIMITER", "namespace_id": "1002", "simple": { "limit": 2, "period": 60 } }
+      ],
+      // 不記錄請求（來源 IP、內容；§14）：關掉 Workers Logs 與 tail 以外的觀測
+      "observability": { "enabled": false }
     }
   }
 }
