@@ -1,0 +1,215 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// tx1a 安全審查：查表查不到的訊息不帶操作者看不到的值（隱藏欄位、資料範圍外的記錄）；
+/// asSystem 的預設鏈帶出的參照，觸發 fill 前要再以操作者身分（含資料範圍）驗一次。
+/// 虛構情境：報價單依幣別、供應商、往來對象查匯率；訂單的稅別快照由客戶的稅別以系統身分帶出。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class ChainSecurityTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+    private readonly HttpClient _sales;
+
+    public ChainSecurityTests()
+    {
+        _admin = _app.AsUser();
+        _sales = _app.AsUser("sales01");
+    }
+
+    public void Dispose() => _app.Dispose();
+
+    private const string Package = """
+        {
+          "format": "formwright-app", "formatVersion": 23,
+          "manifest": { "id": "chain-sec", "version": "1.0.0", "name": { "zh-TW": "鏈安全測試" } },
+          "modules": [
+            { "code": "partner", "key": "cs-partner", "name": { "zh-TW": "對象" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "name" }, "config": { "required": true } } ] } ] },
+            { "code": "rate", "key": "cs-rate", "name": { "zh-TW": "匯率表" }, "kind": "standalone", "titleField": "ccy",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
+                { "code": "supplier", "type": "text", "label": { "zh-TW": "supplier" }, "config": {} },
+                { "code": "partner", "type": "reference", "label": { "zh-TW": "partner" }, "config": { "refTarget": { "kind": "module", "key": "partner" } } },
+                { "code": "day", "type": "date", "label": { "zh-TW": "day" }, "config": { "required": true } },
+                { "code": "value", "type": "decimal", "label": { "zh-TW": "value" }, "config": { "scale": 4 } } ] } ] },
+            { "code": "quote", "key": "cs-quote", "name": { "zh-TW": "報價" }, "kind": "standalone", "titleField": "ccy",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
+                { "code": "supplier", "type": "text", "label": { "zh-TW": "supplier" }, "config": {} },
+                { "code": "partner", "type": "reference", "label": { "zh-TW": "partner" }, "config": { "refTarget": { "kind": "module", "key": "partner" } } },
+                { "code": "qday", "type": "date", "label": { "zh-TW": "qday" }, "config": {} },
+                { "code": "fx", "type": "decimal", "label": { "zh-TW": "fx" },
+                  "config": { "scale": 4, "required": true,
+                    "defaultChain": [ { "lookup": { "module": "rate",
+                      "match": [ { "field": "rate.ccy", "eq": "ccy" }, { "field": "rate.supplier", "eq": "supplier" }, { "field": "rate.partner", "eq": "partner" } ],
+                      "date": { "field": "rate.day", "onOrBefore": "qday" }, "value": "rate.value" } } ] } } ] } ] },
+            { "code": "tax", "key": "cs-tax", "name": { "zh-TW": "稅別" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "name" }, "config": { "required": true } },
+                { "code": "rate", "type": "decimal", "label": { "zh-TW": "rate" }, "config": { "scale": 2 } } ] } ] },
+            { "code": "customer", "key": "cs-customer", "name": { "zh-TW": "客戶" }, "kind": "standalone", "titleField": "name",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "name", "type": "text", "label": { "zh-TW": "name" }, "config": { "required": true } },
+                { "code": "taxRef", "type": "reference", "label": { "zh-TW": "taxRef" }, "config": { "refTarget": { "kind": "module", "key": "tax" } } } ] } ] },
+            { "code": "order", "key": "cs-order", "name": { "zh-TW": "訂單" }, "kind": "standalone", "titleField": "no",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "no", "type": "text", "label": { "zh-TW": "no" }, "config": { "required": true } },
+                { "code": "customer", "type": "reference", "label": { "zh-TW": "customer" }, "config": { "refTarget": { "kind": "module", "key": "customer" } } },
+                { "code": "taxCode", "type": "reference", "label": { "zh-TW": "taxCode" },
+                  "config": { "readOnly": true, "refTarget": { "kind": "module", "key": "tax" },
+                    "defaultChain": [ { "ref": "customer", "field": "customer.taxRef", "asSystem": true } ],
+                    "fill": { "mode": "lock", "map": [ { "from": "tax.rate", "to": "taxRate" } ] } } },
+                { "code": "taxRate", "type": "decimal", "label": { "zh-TW": "taxRate" }, "config": { "readOnly": true, "scale": 2 } } ] } ] }
+          ]
+        }
+        """;
+
+    private async Task Open()
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package, Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        var opened = await _admin.PostAsJsonAsync($"{Apps}/packages/chain-sec/open", new { });
+        opened.StatusCode.Should().Be(HttpStatusCode.Created, await opened.Content.ReadAsStringAsync());
+    }
+
+    private async Task<JsonElement> ModuleOf(string module) => await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}"));
+
+    private async Task<Dictionary<string, string>> Keys(string module) =>
+        (await ModuleOf(module)).GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("key").GetString()!);
+
+    private async Task<long> FieldId(string module, string label) =>
+        (await ModuleOf(module)).GetProperty("blocks").EnumerateArray().SelectMany(b => b.GetProperty("fields").EnumerateArray())
+            .Single(f => f.GetProperty("label").GetProperty("zh-TW").GetString() == label).GetProperty("id").GetInt64();
+
+    /// <summary>把模組授權給 sales 群組：scope 是 all 或 own；hidden 是對 sales 隱藏的欄位標籤。</summary>
+    private async Task Grant(string module, string scope, bool add, params string[] hidden)
+    {
+        var salesId = (await JsonOf(await _admin.GetAsync($"{Base}/groups"))).EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "sales").GetProperty("id").GetInt64();
+        var fields = new List<object>();
+        foreach (var label in hidden) fields.Add(new { fieldId = await FieldId(module, label), groupId = salesId, access = "hidden" });
+        var res = await _admin.PutAsJsonAsync($"{Base}/modules/{module}/permissions", new
+        {
+            groups = new[] { new { groupId = salesId, privileges = new { read = true, add, edit = add, delete = false, printExport = false, pricing = false, approve = false }, scope } },
+            users = Array.Empty<object>(), fields, options = Array.Empty<object>()
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<long> Create(HttpClient client, string module, Dictionary<string, object?> values)
+    {
+        var res = await client.PostAsJsonAsync($"{Base}/modules/{module}/records", new { values });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return (await JsonOf(res)).GetProperty("id").GetInt64();
+    }
+
+    /// <summary>業務把幣別改成 GBP 並清掉匯率：鏈重新查表，查不到。</summary>
+    private async Task<HttpResponseMessage> EditAsGbp(long quote, Dictionary<string, string> k)
+    {
+        var current = await JsonOf(await _sales.GetAsync($"{Base}/records/{quote}"));
+        return await _sales.PutAsJsonAsync($"{Base}/records/{quote}", new
+        {
+            rowVersion = current.GetProperty("rowVersion").GetString(),
+            values = new Dictionary<string, object?> { [k["ccy"]] = "GBP", [k["fx"]] = null }
+        });
+    }
+
+    // ---- 必修 1：查不到的訊息不帶看不到的值 ----
+
+    [Fact]
+    public async Task NotFoundMessage_HiddenMatchField_DoesNotLeakItsValue()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true, "supplier");
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", "all", add: false);
+        var partner = await Create(_admin, "cs-partner", new() { [(await Keys("cs-partner"))["name"]] = "甲對象" });
+        var k = await Keys("cs-quote");
+        // 管理員建立：供應商（隱藏欄位）是 SecretCorp，匯率手填
+        var quote = await Create(_admin, "cs-quote", new()
+        {
+            [k["ccy"]] = "USD", [k["supplier"]] = "SecretCorp", [k["partner"]] = partner, [k["qday"]] = "2026-12-05", [k["fx"]] = 31.5m
+        });
+        // 業務改幣別並清掉匯率：重新查表，查不到
+        var res = await EditAsGbp(quote, k);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().NotContain("SecretCorp");
+        body.Should().Contain("找不到符合條件的fx");
+    }
+
+    [Fact]
+    public async Task NotFoundMessage_ReferenceOutsideTheCallersScope_DoesNotLeakItsTitle()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true);
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", "own", add: false);            // 業務只看得到自己建立的對象
+        var partner = await Create(_admin, "cs-partner", new() { [(await Keys("cs-partner"))["name"]] = "機密對象" });
+        var k = await Keys("cs-quote");
+        var quote = await Create(_admin, "cs-quote", new()
+        {
+            [k["ccy"]] = "USD", [k["supplier"]] = "S", [k["partner"]] = partner, [k["qday"]] = "2026-12-05", [k["fx"]] = 31.5m
+        });
+        var res = await EditAsGbp(quote, k);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().NotContain("機密對象");
+        body.Should().Contain("找不到符合條件的fx");
+    }
+
+    [Fact]
+    public async Task NotFoundMessage_EverythingVisible_StillNamesTheValues()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true);
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", "all", add: false);
+        var partner = await Create(_admin, "cs-partner", new() { [(await Keys("cs-partner"))["name"]] = "甲對象" });
+        var k = await Keys("cs-quote");
+        var quote = await Create(_admin, "cs-quote", new()
+        {
+            [k["ccy"]] = "USD", [k["supplier"]] = "S1", [k["partner"]] = partner, [k["qday"]] = "2026-12-05", [k["fx"]] = 31.5m
+        });
+        var res = await EditAsGbp(quote, k);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("找不到GBP／S1／甲對象在 2026-12-05 以前的fx");
+    }
+
+    // ---- 必修 2：asSystem 帶出的參照觸發 fill 前要套操作者的資料範圍 ----
+
+    [Fact]
+    public async Task AsSystemChain_TaxOutsideTheCallersScope_IsNotCopiedByFill()
+    {
+        await Open();
+        await Grant("cs-order", "all", add: true);
+        await Grant("cs-customer", "all", add: false);
+        await Grant("cs-tax", "own", add: false);                // 稅別是管理員建的，業務看不到
+        var tax = await Create(_admin, "cs-tax", new() { [(await Keys("cs-tax"))["name"]] = "營業稅", [(await Keys("cs-tax"))["rate"]] = 5m });
+        var customer = await Create(_admin, "cs-customer", new() { [(await Keys("cs-customer"))["name"]] = "甲客戶", [(await Keys("cs-customer"))["taxRef"]] = tax });
+        var k = await Keys("cs-order");
+
+        // 對照：管理員在範圍內，快照照常帶出
+        var adminOrder = await Create(_admin, "cs-order", new() { [k["no"]] = "A-1", [k["customer"]] = customer });
+        var adminValues = (await JsonOf(await _admin.GetAsync($"{Base}/records/{adminOrder}"))).GetProperty("values");
+        adminValues.GetProperty(k["taxRate"]).GetDecimal().Should().Be(5m);
+
+        // 業務：稅別在資料範圍外，稅率不能經由 fill 複製到訂單上
+        var salesOrder = await Create(_sales, "cs-order", new() { [k["no"]] = "S-1", [k["customer"]] = customer });
+        var salesValues = (await JsonOf(await _admin.GetAsync($"{Base}/records/{salesOrder}"))).GetProperty("values");
+        (salesValues.TryGetProperty(k["taxRate"], out var rate) ? rate.ValueKind : JsonValueKind.Null).Should().Be(JsonValueKind.Null);
+    }
+}

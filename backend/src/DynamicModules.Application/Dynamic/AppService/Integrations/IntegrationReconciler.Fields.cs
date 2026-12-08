@@ -70,6 +70,8 @@ public partial class IntegrationReconciler
         if (node["refGuard"] is JsonObject or JsonArray)
         {
             static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            // 非物件的條件不能靜默丟掉（守衛會變寬鬆）：整合 unbound
+            if (node["refGuard"] is JsonArray raw && raw.Any(x => x is not JsonObject)) return null;
             var conditions = node["refGuard"] is JsonArray list ? list.OfType<JsonObject>().ToList() : [(JsonObject)node["refGuard"]!];
             var converted = new JsonArray();
             foreach (var refGuard in conditions)

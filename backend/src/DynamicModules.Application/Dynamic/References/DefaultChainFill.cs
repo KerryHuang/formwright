@@ -51,11 +51,11 @@ public class DefaultChainFill(
             skip |= userCanWrite(field) && input.TryGetValue(field.Key, out var typed) && !DefaultChain.IsEmpty(typed)
                 && (previous is null || manual?.Contains(field.Key) == true || !Same(typed, previous.GetValueOrDefault(field.Key)));
             var report = wanted?.Contains(field.Id) == true;
+            ChainLookupMisses.Clear(input, field.Key);
             if (skip && !report) continue;
 
             var candidates = new List<JsonElement?>();
             LookupConfig? evaluatedLookup = null;      // 這次求值過的查表項（用來說明查不到）
-            ChainLookupMisses.Clear(input, field.Key);
             var toReference = field is { Type: FieldType.Reference, Config.RefTarget: not null };
             foreach (var link in chain)
             {
@@ -88,7 +88,12 @@ public class DefaultChainFill(
             if (toReference && !Same(resolved, previous?.GetValueOrDefault(field.Key)))
             {
                 chainedRefs.Add(field.Id);
-                if (DefaultChain.IsEmpty(resolved)) chainedKeys.Remove(field.Id);
+                // asSystem 層帶出的參照只驗過守衛、沒套操作者的資料範圍：再以操作者身分驗一次才觸發 fill，
+                // 沒過就只寫參照本身、不複製來源的其他欄位（asSystem 的約定是只讀那一個值）
+                var winner = candidates.FindIndex(c => !DefaultChain.IsEmpty(c));
+                var operatorOk = DefaultChain.IsEmpty(resolved)
+                    || winner < 0 || !chain[winner].AsSystem || await ValidKeyAsync(field, resolved!.Value, asSystem: false) is not null;
+                if (DefaultChain.IsEmpty(resolved) || !operatorOk) chainedKeys.Remove(field.Id);
                 else chainedKeys[field.Id] = new HashSet<string> { KeyOf(resolved)! };
             }
             else chainedKeys.Remove(field.Id);
@@ -130,34 +135,68 @@ public class DefaultChainFill(
             return ParseId(KeyOf(input.TryGetValue(r.Key, out var v) ? v : previous?.GetValueOrDefault(r.Key)));
         }
 
-        // 查表項沒查到的說明：單據日期空白 → LookupDateMissing；其餘（條件值都齊了）→ LookupNotFound；條件有空白（基準值等）不說明
+        // 查表項沒查到的說明：單據日期空白 → LookupDateMissing；其餘（條件值都齊了）→ LookupNotFound；條件有空白（基準值等）不說明。
+        // 訊息只帶操作者看得到的值：來源欄位被隱藏、參照的記錄在讀取範圍外時，整則改用不帶值的 LookupNotFoundMasked
         async Task<MessageRef?> MissAsync(Field field, LookupConfig lookup)
         {
             var row = MergedRow();
+            var ownPerms = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
+            Module? parentModule = null;
+            EffectivePermissions? parentPerms = null;
+            if (lookup.Date?.Parent == true || lookup.Match.Any(m => m.EqParent))
+            {
+                if (ModuleRelations.DetailFieldOf(module)?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } pt)
+                    parentModule = await modules.GetByKeyAsync(pt.Key, includeChildren: true, ct);
+                if (parentModule is not null) parentPerms = (await guard.AuthorizeAsync(parentModule, PermissionAction.Read, ct)).Permissions;
+            }
+            bool Visible(long fieldId, bool onParent)
+            {
+                var holder = onParent ? parentModule : module;
+                var perms = onParent ? parentPerms : ownPerms;
+                return perms is not null && holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId) is { } f && perms.CanSee(f);
+            }
+
             if (lookup.Date is { } date)
             {
                 var dateKey = LookupReader.KeyOfField(date.OnOrBeforeFieldId);
                 var onDate = (date.Parent ? parentValues : row)?.GetValueOrDefault(dateKey);
                 if (DefaultChain.IsEmpty(onDate))
                 {
-                    var holder = date.Parent && ModuleRelations.DetailFieldOf(module)?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } pt
-                        ? await modules.GetByKeyAsync(pt.Key, includeChildren: true, ct) : module;
+                    if (!Visible(date.OnOrBeforeFieldId, date.Parent)) return null;   // 看不到日期欄位：退回一般必填訊息
+                    var holder = date.Parent ? parentModule : module;
                     var dateField = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == date.OnOrBeforeFieldId);
                     return dateField is null ? null : MessageRef.Of(MessageText.LookupDateMissing, dateField.LabelI18n, field.LabelI18n);
                 }
             }
             if (LookupReader.Conditions(lookup, row, parentValues, null) is not { } conditions) return null;
             if (await lookups.ModuleAsync(lookup.ModuleId, ct) is not { } source) return null;
+            var table = source.NameI18n;
             var shown = new List<string>();
-            foreach (var (fieldId, value) in conditions)
+            var masked = false;
+            for (var i = 0; i < conditions.Count; i++)
             {
+                var (fieldId, value) = conditions[i];
+                var match = lookup.Match[i];
+                // 條件值的來源是本列或表頭欄位時，操作者要看得到那個欄位；常數與 $self 不是機密
+                if (match.EqFieldId is { } originId && !Visible(originId, match.EqParent)) { masked = true; break; }
                 var matchField = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId);
-                var title = matchField?.Type == FieldType.Reference && long.TryParse(value, out var id) ? (await records.GetAsync(id, ct))?.Title : null;
+                string? title = null;
+                if (matchField?.Type == FieldType.Reference && long.TryParse(value, out var id))
+                {
+                    // 參照的標題：記錄在操作者的讀取範圍內、且確實是這個欄位指向的模組才顯示
+                    var record = await records.GetAsync(id, ct);
+                    var recordModule = record is null ? null : await lookups.ModuleAsync(record.ModuleId, ct);
+                    var recordPerms = recordModule is null ? null : (await guard.AuthorizeAsync(recordModule, PermissionAction.Read, ct)).Permissions;
+                    if (record is null || recordModule is null || recordModule.Key != matchField.Config.RefTarget?.Key
+                        || recordPerms is null || !recordPerms.InScope(record.OwnerUserId)) { masked = true; break; }
+                    title = record.Title;
+                }
                 shown.Add(string.IsNullOrEmpty(title) ? value : title);
             }
+            if (lookup.Date is { } d && !Visible(d.OnOrBeforeFieldId, d.Parent)) masked = true;
+            if (masked) return MessageRef.Of(MessageText.LookupNotFoundMasked, field.LabelI18n, table);
             var names = string.Join("／", shown);
-            var table = source.NameI18n;
-            if (lookup.Date is { } d && (d.Parent ? parentValues : row)?.GetValueOrDefault(LookupReader.KeyOfField(d.OnOrBeforeFieldId)) is { } on)
+            if (lookup.Date is { } d2 && (d2.Parent ? parentValues : row)?.GetValueOrDefault(LookupReader.KeyOfField(d2.OnOrBeforeFieldId)) is { } on)
                 return MessageRef.Of(MessageText.LookupNotFound, names, on.ValueKind == JsonValueKind.String ? on.GetString()! : on.ToString(), field.LabelI18n, table);
             return MessageRef.Of(MessageText.LookupNotFoundNoDate, names, field.LabelI18n, table);
         }
@@ -173,7 +212,12 @@ public class DefaultChainFill(
             var flagged = await records.ListWhereValuesInAsync(targetModule.Id, [new FieldValueIn(flag.Key, ["true", "1"])], null, ct);
             var passing = new List<long>();
             foreach (var row in flagged)
+            {
+                // SQL 的文字比對也會中字串 "1"、"true"：照 JSON 型別再確認一次
+                if (RecordValueProcessor.Parse(row.ValuesJson).GetValueOrDefault(flag.Key) is not { ValueKind: JsonValueKind.True }) continue;
                 if (await ValidKeyAsync(field, JsonSerializer.SerializeToElement(row.Id), asSystem: true) is not null) passing.Add(row.Id);
+                if (passing.Count >= 2) break;   // 兩筆以上一律不帶值，不必再查
+            }
             return passing is [var only] ? JsonSerializer.SerializeToElement(only) : null;
         }
 

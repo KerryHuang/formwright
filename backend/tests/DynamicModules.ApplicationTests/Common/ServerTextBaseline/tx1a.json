@@ -22,5 +22,11 @@
     "en-US": "A default chain flagged item can only be used on a reference field that points to a module",
     "th": "flagged ของห่วงโซ่ค่าเริ่มต้นใช้ได้เฉพาะกับฟิลด์อ้างอิงที่ชี้ไปยังโมดูล",
     "vi": "flagged của chuỗi giá trị mặc định chỉ dùng được cho trường tham chiếu trỏ đến mô-đun"
+  },
+  "LookupNotFoundMasked": {
+    "zh-TW": "找不到符合條件的{0}，請先在{1}輸入，或在單上手動填寫",
+    "en-US": "No matching {0} found; add it in {1} first, or enter it manually on the document",
+    "th": "ไม่พบ {0} ที่ตรงเงื่อนไข โปรดเพิ่มใน {1} ก่อน หรือกรอกเองในเอกสาร",
+    "vi": "Không tìm thấy {0} phù hợp; hãy nhập vào {1} trước, hoặc điền thủ công trên chứng từ"
   }
 }
