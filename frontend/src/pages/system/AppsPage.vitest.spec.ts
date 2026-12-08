@@ -5,9 +5,10 @@ import * as quasar from 'quasar';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { h } from 'vue';
 import { createI18n } from 'vue-i18n';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import { dynamicApi, type AppInfo, type AppPackageSummary, type OpenPreview } from 'src/services/api/dynamic-api';
+import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type OpenPreview } from 'src/services/api/dynamic-api';
 import AppsPage from './AppsPage.vue';
 
 vi.mock('src/services/api/dynamic-api', () => ({
@@ -37,11 +38,16 @@ async function mountPage(packages: AppPackageSummary[], apps: AppInfo[], designe
   api.getApps.mockResolvedValue(apps);
   api.getAdminGroups.mockResolvedValue([{ id: 7, nameI18n: { 'zh-TW': '業務部' } }, { id: 9, nameI18n: { 'zh-TW': '營運部' } }] as never);
   const i18n = createI18n({ legacy: false, locale: loc, messages: { 'zh-TW': zhTW, 'en-US': enUS } });
+  const stub = { template: '<i/>' };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/', component: stub }, { path: '/system/dynamic-modules/:moduleKey/approval-flows/:flowKey', name: 'flow-designer', component: stub }],
+  });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(AppsPage))) };
   mounted = mount(Host, {
     attachTo: document.body,
     global: {
-      plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], i18n, createPinia(),
+      plugins: [[quasar.Quasar, { components: quasar, directives: quasar, plugins: { Notify: quasar.Notify } }], i18n, createPinia(), router,
         [VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }]],
     },
   });
@@ -211,6 +217,106 @@ describe('AppsPage', () => {
     await mountPage([pkg('a', null)], []);
     await click('app-open');
     expect(q('open-blockers')!.textContent).toContain('bp/partner.phone');
+  });
+
+  describe('略過群組的頂替清單與設計器連結（px1c）', () => {
+    const subst = (over: Partial<ApprovalSubstitution> = {}): ApprovalSubstitution => ({
+      flow: 'po-large', flowName: { 'zh-TW': '採購單（大額）' }, moduleKey: 'po', stage: null, stageName: null,
+      group: 'sales', groupName: { 'zh-TW': '業務' }, kind: 'fallback', replacedBy: 'policyDefault', ...over,
+    });
+    const two = [
+      subst(),
+      subst({ flow: 'po-mid', flowName: { 'zh-TW': '採購單（中額）' }, stage: 'gm', stageName: { 'zh-TW': '總經理' }, kind: 'approvers', replacedBy: 'flowFallback' }),
+    ];
+    const select = (testid: string, index = 0) =>
+      mounted!.findAllComponents(quasar.QSelect).filter((s) => s.vm.$attrs['data-testid'] === testid)[index]!;
+    const choose = async (value: string, index = 0) => { select('open-group-choice', index).vm.$emit('update:modelValue', value); await flushPromises(); };
+
+    it('AC-27 選略過時下拉下方提示處數、頂替區依群組列出；改回建立後提示與頂替區消失', async () => {
+      const skipped = { ...okPreview, approvalSubstitutions: two };
+      api.previewOpenApp.mockResolvedValueOnce(okPreview).mockResolvedValueOnce(okPreview).mockResolvedValueOnce(skipped).mockResolvedValueOnce(okPreview);
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      expect(q('open-substitutions')).toBeNull();
+      expect(q('open-skip-hint')).toBeNull();
+
+      await choose('skip', 0);
+      expect(q('open-skip-hint')!.textContent).toBe('簽核流程有 2 處用到，略過後由備援頂替');
+      expect(q('subst-group-title')!.textContent).toBe('業務（略過）');
+      const lines = all('subst-item').map((x) => x.textContent!.trim());
+      expect(lines).toEqual([
+        '採購單（大額）：備援簽核人改用系統預設（政策「預設備援簽核人」）',
+        '採購單（中額）・總經理：改由流程的備援簽核人頂替這一席',
+      ]);
+      expect(all('subst-link')).toHaveLength(0);
+
+      await choose('create', 0);
+      expect(q('open-skip-hint')).toBeNull();
+      expect(q('open-substitutions')).toBeNull();
+    });
+
+    it('四種頂替各自的句子（通知、候選群組、系統預設備援）', async () => {
+      const kinds = [
+        subst({ kind: 'notify', replacedBy: 'skipped', stage: 'tell', stageName: { 'zh-TW': '通知財務' } }),
+        subst({ kind: 'candidates', replacedBy: 'policyDefault', stage: 'owner', stageName: { 'zh-TW': '負責人' } }),
+        subst({ kind: 'approvers', replacedBy: 'policyDefault', stage: 'gm', stageName: null }),
+      ];
+      api.previewOpenApp.mockResolvedValue({ ...okPreview, approvalSubstitutions: kinds });
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      expect(all('subst-item').map((x) => x.textContent!.trim())).toEqual([
+        '採購單（大額）・通知財務：不通知這個群組',
+        '採購單（大額）・負責人：發起人可選的候選群組少了這一組，改由備援頂替',
+        '採購單（大額）・gm：改由系統預設的備援簽核人頂替這一席',
+      ]);
+    });
+
+    it('AC-28 開啟成功且有頂替：對話框換成結果畫面，每筆連到設計器；按完成才關', async () => {
+      api.previewOpenApp.mockResolvedValue({ ...okPreview, approvalSubstitutions: two });
+      api.openApp.mockResolvedValue({ ...app('a', 'Open'), approvalSubstitutions: two });
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      await click('open-confirm');
+      expect(q('open-dialog')).toBeNull();
+      expect(q('open-done-intro')!.textContent).toContain('套件-a');
+      const links = all('subst-link') as unknown as HTMLAnchorElement[];
+      expect(links.map((l) => l.getAttribute('href'))).toEqual([
+        '/system/dynamic-modules/po/approval-flows/po-large',
+        '/system/dynamic-modules/po/approval-flows/po-mid?node=gm',
+      ]);
+      expect(links[0].textContent).toContain('到設計器調整');
+      await click('open-done-close');
+      expect(q('open-done')).toBeNull();
+    });
+
+    it('AC-28 沒有頂替時照舊關閉並跳「已開啟」', async () => {
+      api.previewOpenApp.mockResolvedValue(okPreview);
+      api.openApp.mockResolvedValue({ ...app('a', 'Open'), approvalSubstitutions: [] });
+      await mountPage([pkg('a', null)], []);
+      const notify = vi.spyOn(mounted!.findComponent(AppsPage).vm.$q, 'notify');
+      await click('app-open');
+      await click('open-confirm');
+      expect(q('open-done')).toBeNull();
+      expect(q('open-dialog')).toBeNull();
+      expect(notify).toHaveBeenCalledWith(expect.objectContaining({ type: 'positive', message: zhTW.apps.opened }));
+    });
+
+    it('AC-32 預覽被擋下時阻擋原因與頂替區都列出、開啟鈕停用', async () => {
+      api.previewOpenApp.mockResolvedValue({ ...okPreview, canOpen: false, errors: ['簽核流程「採購單（大額）」節點「通知財務」沒有收件人'], approvalSubstitutions: two });
+      await mountPage([pkg('a', null)], []);
+      await click('app-open');
+      expect(q('open-blockers')!.textContent).toContain('沒有收件人');
+      expect(all('subst-item')).toHaveLength(2);
+      expect(q('open-confirm')!.disabled).toBe(true);
+    });
+
+    it('AC-31 四語都有字（缺鍵時 vue-i18n 會回鍵名）', async () => {
+      api.previewOpenApp.mockResolvedValue({ ...okPreview, approvalSubstitutions: two });
+      await mountPage([pkg('a', null)], [], undefined, true, 'en-US');
+      await click('app-open');
+      expect(q('open-substitutions')!.textContent).toContain('How skipped groups affect approval flows');
+      expect(q('open-substitutions')!.textContent).not.toContain('apps.subst');
+    });
   });
 
   it('import: a merged master shows its warnings', async () => {

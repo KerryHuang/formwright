@@ -8,11 +8,12 @@ import {
 } from 'src/application/dynamic/queries/apps-queries';
 import { useMe } from 'src/application/dynamic/queries/permissions-queries';
 import AppDeleteDialog from 'src/presentation/dynamic/apps/AppDeleteDialog.vue';
+import AppSubstitutionList from 'src/presentation/dynamic/apps/AppSubstitutionList.vue';
 import { choiceValue, groupChoiceOptions, parseChoice } from 'src/presentation/dynamic/apps/group-choice';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { notifyApiError } from 'src/presentation/dynamic/designer/api-error';
-import { dynamicApi, type AppInfo, type AppPackageSummary, type GroupMap, type GroupSuggestion, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
+import { dynamicApi, type AppInfo, type AppPackageSummary, type ApprovalSubstitution, type GroupMap, type GroupSuggestion, type OpenAppBody, type OpenPreview } from 'src/services/api/dynamic-api';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { joinList } from 'src/i18n/translate';
 
@@ -127,11 +128,24 @@ const blockers = computed(() => {
     ...(r.unbound ?? []).map((u) => t('apps.unbound', { detail: u })),
   ];
 });
+// 略過的群組被簽核流程用到（px1c）：預覽依群組列出影響；群組下拉選「略過」時就地提示有幾處，點了捲到清單
+const substitutions = computed(() => result.value?.approvalSubstitutions ?? []);
+const substCount = (code: string) => substitutions.value.filter((s) => s.group === code).length;
+const skipHint = (g: GroupSuggestion) => (currentChoice(g, null) === 'skip' ? substCount(g.code) : 0);
+const substSection = ref<HTMLElement | null>(null);
+const scrollToSubst = () => substSection.value?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+// 開啟成功且有頂替：對話框不關，換成結果畫面與「到設計器調整」連結
+const done = ref<{ name: string; substitutions: ApprovalSubstitution[] } | null>(null);
+const closeOpen = () => { opening.value = null; done.value = null; };
 function confirmOpen() {
   const p = opening.value;
   if (!p) return;
   openApp.mutate({ id: p.id, body: openBody.value }, {
-    onSuccess: () => { opening.value = null; $q.notify({ type: 'positive', message: t('apps.opened') }); },
+    onSuccess: (r) => {
+      if (r.approvalSubstitutions?.length) { done.value = { name: name(p.name), substitutions: r.approvalSubstitutions }; return; }
+      opening.value = null;
+      $q.notify({ type: 'positive', message: t('apps.opened') });
+    },
     onError: (e) => fail(e, t('apps.openFailed')),
   });
 }
@@ -210,8 +224,18 @@ const reopen = (key: string) => reopenApp.mutate(key, {
       </q-list>
       </section>
 
-      <q-dialog :model-value="!!opening" @update:model-value="opening = null">
-        <q-card class="dialog-card" data-testid="open-dialog">
+      <q-dialog :model-value="!!opening" @update:model-value="closeOpen">
+        <q-card v-if="done" class="dialog-card" data-testid="open-done">
+          <q-card-section class="text-subtitle1">{{ t('apps.openTitle', { name: done.name }) }}</q-card-section>
+          <q-card-section>
+            <p data-testid="open-done-intro">{{ t('apps.subst.doneIntro', { name: done.name }) }}</p>
+            <AppSubstitutionList :substitutions="done.substitutions" links />
+          </q-card-section>
+          <q-card-actions align="right">
+            <q-btn color="primary" no-caps :label="t('apps.subst.done')" data-testid="open-done-close" @click="closeOpen" />
+          </q-card-actions>
+        </q-card>
+        <q-card v-else class="dialog-card" data-testid="open-dialog">
           <q-card-section class="text-subtitle1">{{ t('apps.openTitle', { name: opening ? name(opening.name) : '' }) }}</q-card-section>
           <q-card-section v-if="!result"><q-spinner /></q-card-section>
           <q-card-section v-else>
@@ -229,6 +253,9 @@ const reopen = (key: string) => reopenApp.mutate(key, {
                 <div class="col-12 col-sm-5 text-body2">{{ name(g.name) }} <span class="text-muted">({{ g.code }})</span></div>
                 <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, null)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-group-choice" @update:model-value="(v: string) => choose(null, g.code, v)" />
+                <div v-if="skipHint(g)" class="col-12 text-caption text-warning">
+                  <a href="#" class="text-warning" data-testid="open-skip-hint" @click.prevent="scrollToSubst">{{ t('apps.subst.hint', { n: skipHint(g) }) }}</a>
+                </div>
               </div>
             </div>
             <div v-for="m in masterGroups" :key="m.id" class="q-mb-sm" data-testid="open-masters">
@@ -238,6 +265,10 @@ const reopen = (key: string) => reopenApp.mutate(key, {
                 <q-select class="col-12 col-sm-7" dense outlined emit-value map-options :options="groupOptions" :model-value="currentChoice(g, m.id)"
                   :aria-label="`${name(g.name)} (${g.code})`" data-testid="open-master-group-choice" @update:model-value="(v: string) => choose(m.id, g.code, v)" />
               </div>
+            </div>
+            <div v-if="substitutions.length" ref="substSection" class="q-mb-sm" data-testid="open-substitutions">
+              <div class="text-subtitle2">{{ t('apps.subst.title') }}</div>
+              <AppSubstitutionList :substitutions="substitutions" />
             </div>
             <template v-if="!blockers.length">
               <q-expansion-item v-if="result.aiExcludedFields?.length" dense data-testid="open-ai-excluded"

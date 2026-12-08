@@ -217,13 +217,15 @@ export interface AppInfo {
   /** Self-built modules whose fields reference it (warning only). */
   unaffiliatedReferrers: string[];
   warnings: string[];
-  /** Open response only: approval sources replaced because their group was skipped (also listed in warnings). */
+  /** Open response only: approval sources replaced because their group was skipped (not repeated in warnings). */
   approvalSubstitutions?: ApprovalSubstitution[];
 }
 /** A skipped group in an approval flow, now covered by the flow's fallback approvers or the policy default. */
 export interface ApprovalSubstitution {
   flow: string;
   flowName: I18nText;
+  /** Key of the module the flow belongs to (final key after any rename), for the flow designer link. */
+  moduleKey: string;
   /** Null when the skipped group was in the flow's fallback approvers. */
   stage?: string | null;
   stageName?: I18nText | null;
@@ -257,7 +259,7 @@ export interface OpenPreview {
   masters?: { id: string; name: I18nText; action: 'open' | 'reopen' | 'bind'; groups: GroupSuggestion[] }[];
   /** Master symbols the package uses that the master no longer has (blocks opening). */
   unbound?: string[];
-  /** Approval sources whose group would be skipped and replaced by fallback approvers (warning only). */
+  /** Approval sources whose group would be skipped and replaced by fallback approvers. */
   approvalSubstitutions?: ApprovalSubstitution[];
   /** Fields this open would create marked "hide from AI" (name i18n design §8.1, §24); `field` is the qualified field name. */
   aiExcludedFields?: { field: string; module: I18nText; label: I18nText }[];
