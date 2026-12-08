@@ -30,14 +30,18 @@ export function cardColumnsOf(cols: CardColumn[], schema: ModuleSchema | undefin
 /** 系統自動寫入的來源身分前綴：外部資料來源（匯率自動更新等）以 `feed:<App.Id>.<code>` 寫入記錄；對應成通用文字，不寫死模組。 */
 const FEED_IDENTITY_PREFIX = 'feed:';
 
-/** 記錄修改者的顯示文字：外部資料來源顯示「資料自動更新」，其他身分原樣顯示。 */
+/** 系統身分：系統寫入（事件效果、排程）記成空字串，系統動作記成 `system`（後端 ApprovalEngine.SystemActor）。 */
+const SYSTEM_IDENTITIES = new Set(['', 'system']);
+
+/** 記錄修改者的顯示文字：外部資料來源顯示「資料自動更新」、系統身分顯示「系統」，其他身分原樣顯示（列表回應沒有使用者顯示名稱）。 */
 export function modifierLabel(userId: string | null | undefined, t: (key: string) => string): string {
-  if (!userId) return '';
-  return userId.startsWith(FEED_IDENTITY_PREFIX) ? t('dynamic.modifiedByFeed') : userId;
+  if (userId == null) return '';
+  if (userId.startsWith(FEED_IDENTITY_PREFIX)) return t('dynamic.modifiedByFeed');
+  return SYSTEM_IDENTITIES.has(userId) ? t('dynamic.modifiedBySystem') : userId;
 }
 
-/** 修改者欄：只在目前這頁有記錄是外部資料來源寫入時才出現（一般列表不多一欄）。 */
-export function modifierColumns(rows: readonly DynamicRecord[], t: (key: string) => string): QTableColumn<DynamicRecord>[] {
-  if (!rows.some((r) => r.modifiedUserId?.startsWith(FEED_IDENTITY_PREFIX))) return [];
+/** 修改者欄：只在有外部資料來源寫入的模組出現（schema 的 feedTarget），不看當頁資料，翻頁時欄位不會忽隱忽現。 */
+export function modifierColumns(schema: Pick<ModuleSchema, 'feedTarget'> | undefined, t: (key: string) => string): QTableColumn<DynamicRecord>[] {
+  if (!schema?.feedTarget) return [];
   return [{ name: 'modifiedBy', label: t('dynamic.modifiedBy'), align: 'left', field: (r) => modifierLabel(r.modifiedUserId, t) }];
 }

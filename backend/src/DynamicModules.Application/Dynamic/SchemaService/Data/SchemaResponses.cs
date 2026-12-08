@@ -18,6 +18,10 @@ public record ModuleSchemaResponse(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Allocation { get; init; }
 
+    /// <summary>有外部資料來源（feeds）寫入這個模組（txh）：清單頁固定多一個「修改者」欄，看得出哪些記錄是自動更新寫的。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FeedTarget { get; init; }
+
     /// <summary>ETag 用的版本：表頭 Version 接上每個明細模組的 Version（依 Key 排序），以 . 串接；不序列化。</summary>
     [JsonIgnore]
     public string ETagVersion { get; init; } = Version.ToString();

@@ -156,7 +156,7 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
       field: (r: DynamicRecord) => r.title, classes: codeTitle.value ? 'code' : title && cellClass(title.type) === 'cell-code' ? 'cell-code' : undefined,
     }] : []),
     ...listed.map((f) => fieldColumn(f, t, locale.value)),
-    ...modifierColumns(pageData.value?.items ?? [], t),
+    ...modifierColumns(schema.value, t),
     {
       name: 'modifiedTime', label: t('dynamic.modifiedTime'), align: 'left',
       field: (r) => date.formatDate(new Date(r.modifiedTime), 'YYYY-MM-DD HH:mm'),

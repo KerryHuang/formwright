@@ -522,6 +522,18 @@ public class DataFeedTests : IDisposable
         (await _sales.PostAsync($"{Feeds}/{FeedKey}/run", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    /// <summary>txh 審查建議 3：清單頁的「修改者」欄看模組設定（schema 的 feedTarget），只有來源寫入的模組有，不看當頁資料。</summary>
+    [Fact]
+    public async Task Schema_FeedTarget_OnlyOnTheModuleTheFeedWrites()
+    {
+        await Open();
+        async Task<bool> FeedTarget(string module) =>
+            (await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}/schema"))).TryGetProperty("feedTarget", out var v) && v.GetBoolean();
+        (await FeedTarget(FeedTestPackages.Rate)).Should().BeTrue("匯率表由來源寫入，尚未執行過也一樣");
+        (await FeedTarget(FeedTestPackages.Currency)).Should().BeFalse();
+        (await FeedTarget(FeedTestPackages.RateType)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task Export_KeepsFeedsAsDeclared()
     {

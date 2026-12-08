@@ -22,7 +22,7 @@ namespace DynamicModules.Application.Dynamic.SchemaService.Queries.GetModuleSche
 /// </summary>
 public class ModuleSchemaBuilder(
     IModuleRepository modules, FieldTypeRegistry registry, ReferenceProviderRegistry providers, ILedgerRepository ledgers,
-    IConversionRepository conversions, IEventRepository events, ICheckRepository checks, IDynamicAccessGuard guard)
+    IConversionRepository conversions, IEventRepository events, ICheckRepository checks, IDynamicAccessGuard guard, IAppRepository apps)
 {
     /// <param name="detailPermissions">明細模組對目前呼叫端的權限；null 表示略過該明細。</param>
     /// <param name="permittedTransitions">使用者能做的狀態轉移；null 表示全部（設計器預覽）。</param>
@@ -56,6 +56,13 @@ public class ModuleSchemaBuilder(
         if (blocks.SelectMany(b => b.Fields).Concat(details?.SelectMany(d => d.Fields) ?? []).Any(f => f.Reference?.PickUrl is not null))
             etagVersion += ".pick";
 
+        // 外部資料來源的目標（txh）：宣告在應用程式上、升級時才變，模組版本不一定跟著升，併進版本字串避免 304 沿用
+        // 只解析擁有這個模組的應用程式的宣告（來源只寫自己套件的模組）
+        var feedTarget = (await apps.ListAsync(ct)).Where(a => !string.IsNullOrWhiteSpace(a.FeedsJson) && a.Modules.Any(m => m.ModuleId == module.Id))
+            .SelectMany(a => DataFeedService.FeedDeclarations.Parse(a.FeedsJson).Select(f => new DataFeedService.DeclaredFeed(a, f)))
+            .Any(f => f.TargetModuleId == module.Id);
+        if (feedTarget) etagVersion += ".feed";
+
         var closed = module.Status == ModuleStatus.Closed;
         var ledger = await ledgers.IsLedgerModuleAsync(module.Id, ct);
         var allocation = ledger && (await ledgers.GetByModuleAsync(module.Id, ct))?.Definition.Allocation is not null;
@@ -65,7 +72,7 @@ public class ModuleSchemaBuilder(
                 !closed && !ledger && p.Can(PermissionAction.Delete), p.Can(PermissionAction.PrintExport), p.Can(PermissionAction.Pricing)), rules, module.Kind, module.HostEntityKey,
             details, workflow, closed, ledger, module.TitleTemplate is not null, module.TasksEnabled,
             module.Workflow?.Transitions.Any(t => t.Approval is { Required: true }) == true)
-        { PermHash = permHash, ETagVersion = etagVersion, Allocation = allocation };
+        { PermHash = permHash, ETagVersion = etagVersion, Allocation = allocation, FeedTarget = feedTarget };
     }
 
     /// <summary>狀態欄位對我隱藏時不外露狀態機。</summary>

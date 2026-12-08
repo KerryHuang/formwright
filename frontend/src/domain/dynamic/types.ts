@@ -282,6 +282,8 @@ export interface ModuleSchema {
   ledger?: boolean;
   /** 佔用帳（s2g4 C-06）：清單頁提供可用量報表的入口。 */
   allocation?: boolean;
+  /** 有外部資料來源寫入這個模組（txh）：清單頁固定多一個「修改者」欄。 */
+  feedTarget?: boolean;
   /** Absent means on. */
   tasksEnabled?: boolean;
   /** The workflow has a transition that needs approval: the list offers the "in approval" system filter (approval design §13.4.1). */
