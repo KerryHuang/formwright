@@ -423,7 +423,7 @@ public sealed class TemplateInstantiator(
         && (f.Config.TryGetProperty("defaultValue", out var d) && d.ValueKind != JsonValueKind.Null
             || TemplateGraph.ConfigString(f.Config, "parentDefaultField") is not null
             || TemplateGraph.ConfigObject(f.Config, "fill") is not null
-            || TemplateGraph.ConfigObject(f.Config, "refGuard") is not null
+            || f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refGuard", out var refGuard) && refGuard.ValueKind is JsonValueKind.Object or JsonValueKind.Array
             || TemplateGraph.ConfigObject(f.Config, "parentFilter") is not null
             || TemplateGraph.ConfigObject(f.Config, "traceTotal") is not null
             || TemplateGraph.ConfigString(f.Config, "toleranceField") is not null
@@ -527,6 +527,8 @@ public sealed class TemplateInstantiator(
             {
                 if (node["fill"] is JsonObject fill) node["fill"] = Fill(m, fill);
                 if (node["refGuard"] is JsonObject guard) node["refGuard"] = RefGuard(guard);
+                else if (node["refGuard"] is JsonArray guards)
+                    node["refGuard"] = new JsonArray(guards.Select(x => x is JsonObject g ? RefGuard(g) : new JsonObject { ["fieldId"] = 0, ["optionIds"] = new JsonArray() }).ToArray());
                 if (node["parentFilter"] is JsonObject filter) node["parentFilter"] = ParentFilter(filter);
                 if (node["traceTotal"] is JsonObject total) node["traceTotal"] = TraceTotal(m, total);
                 if (Str(node["toleranceField"]) is { } tolerance)
@@ -585,6 +587,11 @@ public sealed class TemplateInstantiator(
         private JsonNode? RefGuard(JsonObject guard)
         {
             var field = Str(guard["field"]);
+            // 布林條件（格式 23）：field 是布林欄位，eq 是 true／false；eq 不是布林時給 0，由欄位建立時的驗證回錯
+            if (guard.ContainsKey("eq"))
+                return field is not null && Fields.TryGetValue(field, out var boolFieldId) && guard["eq"] is JsonValue eq && eq.TryGetValue<bool>(out var eqValue)
+                    ? new JsonObject { ["fieldId"] = boolFieldId, ["optionIds"] = new JsonArray(), ["eq"] = eqValue }
+                    : new JsonObject { ["fieldId"] = 0, ["optionIds"] = new JsonArray() };
             var split = TemplateGraph.SplitQualified(field);
             var options = new JsonArray();
             foreach (var code in guard["in"] as JsonArray ?? [])
@@ -656,9 +663,20 @@ public sealed class TemplateInstantiator(
             var converted = new JsonArray();
             foreach (var entry in chain)
             {
+                var createOnly = entry?["onCreateOnly"]?.GetValue<bool>() ?? false;
                 if (entry?["lookup"] is JsonObject table)
                 {
-                    converted.Add(new JsonObject { ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["lookup"] = Lookup(m, table) });
+                    converted.Add(new JsonObject { ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["lookup"] = Lookup(m, table), ["onCreateOnly"] = createOnly });
+                    continue;
+                }
+                if (entry is JsonObject flaggedLink && flaggedLink.ContainsKey("flagged"))
+                {
+                    // 目標模組的布林欄位（限定欄位名，含主檔符號）；解析不了給 0，由欄位建立時的驗證回錯
+                    converted.Add(new JsonObject
+                    {
+                        ["refFieldId"] = 0, ["parent"] = false, ["fieldId"] = 0, ["onCreateOnly"] = createOnly,
+                        ["flaggedFieldId"] = Str(flaggedLink["flagged"]) is { } name && Fields.TryGetValue(name, out var flaggedId) ? flaggedId : 0
+                    });
                     continue;
                 }
                 var refName = Str(entry?["ref"]) ?? "";
@@ -670,6 +688,7 @@ public sealed class TemplateInstantiator(
                     ["parent"] = isParent,
                     ["fieldId"] = Str(entry?["field"]) is { } field && Fields.TryGetValue(field, out var fieldId) ? fieldId : 0,
                     ["asSystem"] = entry?["asSystem"]?.GetValue<bool>() ?? false,
+                    ["onCreateOnly"] = createOnly,
                 });
             }
             return converted;
@@ -772,6 +791,22 @@ public sealed class TemplateInstantiator(
             return converted;
         }
 
+        /// <summary>帶值換算（tx1a §8.5）：multiply、divide 是本模組欄位代號或「$parent.表頭欄位代號」，換成 id；解析不了給 0，由欄位建立時的驗證回錯。</summary>
+        private JsonNode ConvertFactors(string m, JsonObject convert)
+        {
+            const string parentPrefix = "$parent.";
+            var parent = DetailParentsOf(p).GetValueOrDefault(m) ?? DetailParents?.GetValueOrDefault(m);
+            JsonNode? Factor(string key)
+            {
+                if (!convert.ContainsKey(key)) return null;
+                var name = Str(convert[key]) ?? "";
+                var onParent = name.StartsWith(parentPrefix, StringComparison.Ordinal);
+                var qualified = onParent ? parent is null ? null : TemplateGraph.Qualify(parent, name[parentPrefix.Length..]) : TemplateGraph.Qualify(m, name);
+                return new JsonObject { ["fieldId"] = qualified is not null && Fields.TryGetValue(qualified, out var id) ? id : 0, ["parent"] = onParent };
+            }
+            return new JsonObject { ["multiply"] = Factor("multiply"), ["divide"] = Factor("divide") };
+        }
+
         /// <summary>帶值：from 是限定欄位名、to 是本模組的欄位代號，換成 id；任一端被排除（沒有 id）的對應整組丟掉，全丟光就不帶值。</summary>
         private JsonNode? Fill(string m, JsonObject fill)
         {
@@ -779,7 +814,11 @@ public sealed class TemplateInstantiator(
             foreach (var entry in fill["map"] as JsonArray ?? [])
                 if (Str(entry?["from"]) is { } from && Str(entry?["to"]) is { } to
                     && Fields.TryGetValue(from, out var fromId) && Fields.TryGetValue(TemplateGraph.Qualify(m, to), out var toId))
-                    map.Add(new JsonObject { ["from"] = fromId, ["to"] = toId });
+                {
+                    var converted = new JsonObject { ["from"] = fromId, ["to"] = toId };
+                    if (entry?["convert"] is JsonObject convert) converted["convert"] = ConvertFactors(m, convert);
+                    map.Add(converted);
+                }
             return map.Count == 0 ? null : new JsonObject { ["mode"] = fill["mode"]?.DeepClone(), ["map"] = map };
         }
 

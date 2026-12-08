@@ -358,16 +358,17 @@ public class DeletePlanner(IDeletionRepository data, IApprovalFlowRepository app
             blockers.Add(FieldBlocker(DeleteBlockerKind.Rollup, owner, f));
         if (f.Config.ParentDefaultFieldId is { } p && targetIds.Contains(p))
             blockers.Add(FieldBlocker(DeleteBlockerKind.ParentDefault, owner, f));
-        if (f.Config.Fill is { } fill && fill.Map.Any(m => targetIds.Contains(m.From) || targetIds.Contains(m.To)))
+        if (f.Config.Fill is { } fill && fill.Map.Any(m => targetIds.Contains(m.From) || targetIds.Contains(m.To)
+                || m.Convert is { } c && (c.Multiply is { } mul && targetIds.Contains(mul.FieldId) || c.Divide is { } div && targetIds.Contains(div.FieldId))))
             blockers.Add(FieldBlocker(DeleteBlockerKind.Fill, owner, f));
         // 目標狀態守衛引用的狀態欄位：沿用「帶值」這個阻擋類型（都是參照欄位的設定引用了別的欄位）
-        else if (f.Config.RefGuard is { } guard && targetIds.Contains(guard.FieldId))
+        else if (f.Config.RefGuard is { } guards && guards.Any(g => targetIds.Contains(g.FieldId)))
             blockers.Add(FieldBlocker(DeleteBlockerKind.Fill, owner, f));
         if (f.Config.ParentFilter is { } filter && (targetIds.Contains(filter.SourceFieldId) || targetIds.Contains(filter.TargetFieldId)))
             blockers.Add(FieldBlocker(DeleteBlockerKind.ParentFilter, owner, f));
         if (f.Config.ToleranceFieldId is { } t && targetIds.Contains(t))
             blockers.Add(FieldBlocker(DeleteBlockerKind.ToleranceField, owner, f));
-        if (f.Config.DefaultChain?.Any(l => (l.Lookup?.FieldIds() ?? [l.RefFieldId, l.FieldId]).Any(targetIds.Contains)) == true
+        if (f.Config.DefaultChain?.Any(l => l.FieldIds().Any(targetIds.Contains)) == true
             || f.Config.Lookup?.FieldIds().Any(targetIds.Contains) == true
             || f.Config.ScaleFrom?.FieldIds().Any(targetIds.Contains) == true
             || f.Config.PerUnitOfFieldId is { } u && targetIds.Contains(u))

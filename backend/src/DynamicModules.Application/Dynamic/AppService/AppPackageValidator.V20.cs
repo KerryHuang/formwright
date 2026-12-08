@@ -145,7 +145,7 @@ public static partial class AppPackageValidator
             errors.Add($"{at}.config.refGuard: 只能設在指向夥伴或主檔模組的參照欄位，且必須是物件");
             return;
         }
-        foreach (var inner in guard.EnumerateObject().Where(x => !RefGuardKeys.Contains(x.Name)))
+        foreach (var inner in guard.EnumerateObject().Where(x => x.Name is not ("field" or "in")))
             errors.Add($"{at}.config.refGuard 不認得 \"{inner.Name}\"");
         var prefix = $"{app}/{key}.";
         if (ConfigString(guard, "field") is not { } field || !field.StartsWith(prefix, StringComparison.Ordinal) || field.Length == prefix.Length)

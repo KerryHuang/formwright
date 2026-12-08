@@ -301,17 +301,21 @@ public static partial class AppPackageValidator
                     errors.Add($"{at}.fill.map: 目的欄位 {to} 必須是本貢獻或主檔 {c.Master}/{c.Module} 的欄位");
             }
 
-        if (ConfigObject(config, "refGuard") is { } guard)
+        foreach (var (guard, suffix) in RefGuardsOf(config))
         {
+            var gat = $"{at}.refGuard{suffix}";
+            var isBool = RefGuardIsBoolean(guard, gat, errors);
             var (statusField, statusError) = SourceField(ConfigString(guard, "field"));
-            if (statusError is not null) errors.Add($"{at}.refGuard.field: {statusError}");
-            else if (statusField is not null && statusField.Type != FieldType.Enum) errors.Add($"{at}.refGuard.field: 必須是下拉欄位");
+            if (statusError is not null) errors.Add($"{gat}.field: {statusError}");
+            else if (statusField is not null && statusField.Type != (isBool ? FieldType.Boolean : FieldType.Enum))
+                errors.Add($"{gat}.field: 必須是{(isBool ? "布林" : "下拉")}欄位");
+            if (isBool) continue;
             if (!guard.TryGetProperty("in", out var allowed) || allowed.ValueKind != JsonValueKind.Array || allowed.GetArrayLength() == 0)
-                errors.Add($"{at}.refGuard.in: 至少要列一個允許的狀態（選項代號）");
+                errors.Add($"{gat}.in: 至少要列一個允許的狀態（選項代號）");
             else if (statusField is not null)
                 foreach (var option in allowed.EnumerateArray())
                     if (option.ValueKind != JsonValueKind.String || statusField.Options.All(o => o.Code != option.GetString()))
-                        errors.Add($"{at}.refGuard.in: {option} 不是 {ConfigString(guard, "field")} 的選項代號");
+                        errors.Add($"{gat}.in: {option} 不是 {ConfigString(guard, "field")} 的選項代號");
         }
     }
 

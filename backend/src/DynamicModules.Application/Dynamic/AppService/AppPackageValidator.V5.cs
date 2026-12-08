@@ -215,6 +215,8 @@ public static partial class AppPackageValidator
             var fat = $"{at}.fields[{f.Module}.{f.Code}].config.defaultChain";
             foreach (var link in chain.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object))
             {
+                foreach (var key in new[] { "flagged", "onCreateOnly" }.Where(k => link.TryGetProperty(k, out _)))
+                    errors.Add($"{fat}: 整合欄位的 defaultChain 不收 {key}");
                 if (ConfigString(link, "ref") is { } r && !r.StartsWith("$parent.", StringComparison.Ordinal))
                 {
                     var name = Qualify(f.Module, r);

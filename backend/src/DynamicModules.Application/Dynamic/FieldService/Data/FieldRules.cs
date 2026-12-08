@@ -353,6 +353,7 @@ public static partial class FieldRules
         Module module, Field field, long fieldId, FieldConfig config, IModuleRepository modules, LocaleContext lc, CancellationToken ct)
     {
         if (config.Fill is not { } fill) return null;
+        var parent = fill.Map.Any(m => m.Convert is not null) ? await ParentOfAsync(module, modules, ct) : null;
         if (field.Type != FieldType.Reference || config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target)
             return Invalid(FillKey, "只有參照動態模組的欄位可以設定帶值");
         if (fill.Mode is not (FillConfig.Lock or FillConfig.Default)) return Invalid(FillKey, "帶值方式只能是 lock 或 default");
@@ -371,13 +372,33 @@ public static partial class FieldRules
             if (!seen.Add(m.To)) return Invalid(FillKey, "同一個目的欄位不能有兩筆對應");
             if (IsComputed(dst.Type) || dst.Type == FieldType.Reference) return Invalid(FillKey, "目的欄位不能是系統計算欄位或參照欄位");
             if (!CopyCompatible(src, dst)) return Invalid(FillKey, "來源與目的欄位型別不相容");
+            if (m.Convert is { } convert && CheckFillConvert(module, parent, src, dst, convert) is { } badConvert) return Invalid(FillKey, badConvert);
             if (fill.Mode == FillConfig.Lock && !dst.Config.ReadOnly)
                 return Invalid(FillKey, $"鎖定帶值的目的欄位必須先設為唯讀：{dst.LabelI18n.Resolve(lc)}");
         }
         return null;
     }
 
+    /// <summary>帶值換算（tx1a §8.5）：來源與目的欄位是數字，因數是本模組（或表頭，明細模組用）啟用中的數字欄位，至少一個因數。</summary>
+    private static string? CheckFillConvert(Module module, Module? parent, Field src, Field dst, FillConvert convert)
+    {
+        static bool Numeric(Field f) => f.Type is FieldType.Integer or FieldType.Decimal or FieldType.Currency;
+        if (!Numeric(src) || !Numeric(dst)) return "帶值換算的來源與目的欄位必須是整數、小數或金額欄位";
+        if (convert.Multiply is null && convert.Divide is null) return "帶值換算至少要有一個因數";
+        foreach (var factor in new[] { convert.Multiply, convert.Divide }.OfType<FillFactor>())
+        {
+            var holder = factor.Parent ? parent : module;
+            var field = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == factor.FieldId && f.Status == FieldStatus.Active);
+            if (field is null || !(Numeric(field) || field.Type == FieldType.Formula && field.Config.ResultType is "number" or "currency"))
+                return "帶值換算的因數必須是本模組（或表頭）啟用中的數字欄位";
+        }
+        return null;
+    }
+
     public const string RefGuardKey = "Config.RefGuard";
+
+    /// <summary>一個參照欄位最多幾個守衛條件（技術上限）。</summary>
+    public const int MaxRefGuards = 5;
 
     /// <summary>
     /// 參照目標狀態守衛（Config.RefGuard）：只能設在參照動態模組的欄位；FieldId 是目標模組啟用中的下拉欄位，
@@ -385,18 +406,29 @@ public static partial class FieldRules
     /// </summary>
     public static async Task<ServiceResult?> CheckRefGuardAsync(Field field, FieldConfig config, IModuleRepository modules, CancellationToken ct)
     {
-        if (config.RefGuard is not { } guard) return null;
+        if (config.RefGuard is not { } guards) return null;
         if (field.Type != FieldType.Reference || config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target)
             return Invalid(RefGuardKey, "只有參照動態模組的欄位可以設定目標狀態守衛");
-        if (guard.OptionIds is not { Count: > 0 and <= 50 } || guard.OptionIds.Distinct().Count() != guard.OptionIds.Count)
-            return Invalid(RefGuardKey, "允許的狀態至少一個、至多 50 個，不能重複");
+        if (guards is not { Count: > 0 and <= MaxRefGuards }) return Invalid(RefGuardKey, $"守衛條件至少一個、至多 {MaxRefGuards} 個");
         var targetModule = await modules.GetByKeyAsync(target.Key, includeChildren: true, ct);
         if (targetModule is null) return Invalid(RefGuardKey, "找不到參照目標模組");
-        var status = targetModule.Blocks.SelectMany(b => b.Fields)
-            .FirstOrDefault(f => f.Id == guard.FieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Enum);
-        if (status is null) return Invalid(RefGuardKey, "守衛欄位必須是目標模組啟用中的下拉欄位");
-        if (guard.OptionIds.Any(id => status.Options.All(o => o.Id != id)))
-            return Invalid(RefGuardKey, "允許的狀態必須是守衛欄位的選項");
+        foreach (var guard in guards)
+        {
+            if (guard.IsBoolean)
+            {
+                if (guard.OptionIds is { Count: > 0 }) return Invalid(RefGuardKey, "布林守衛條件不能同時指定允許的狀態");
+                if (!targetModule.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == guard.FieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Boolean))
+                    return Invalid(RefGuardKey, "布林守衛欄位必須是目標模組啟用中的布林欄位");
+                continue;
+            }
+            if (guard.OptionIds is not { Count: > 0 and <= 50 } || guard.OptionIds.Distinct().Count() != guard.OptionIds.Count)
+                return Invalid(RefGuardKey, "允許的狀態至少一個、至多 50 個，不能重複");
+            var status = targetModule.Blocks.SelectMany(b => b.Fields)
+                .FirstOrDefault(f => f.Id == guard.FieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Enum);
+            if (status is null) return Invalid(RefGuardKey, "守衛欄位必須是目標模組啟用中的下拉欄位");
+            if (guard.OptionIds.Any(id => status.Options.All(o => o.Id != id)))
+                return Invalid(RefGuardKey, "允許的狀態必須是守衛欄位的選項");
+        }
         return null;
     }
 

@@ -109,7 +109,8 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
             // 鍵會進 SQLite 的 JSON 路徑字串，含引號或反斜線的不是系統產生的欄位鍵
             if (filter.FieldKey.Contains('"') || filter.FieldKey.Contains('\\')) throw new ArgumentException("欄位鍵含不允許的字元", nameof(filters));
             var key = dialect.JsonKeyText("\"ValuesJson\"", Add(filter.FieldKey));
-            return $"{key} IN ({string.Join(", ", filter.Values.Select(Add))})";
+            var inList = $"{key} IN ({string.Join(", ", filter.Values.Select(Add))})";
+            return filter.IncludeMissing ? $"({inList} OR {key} IS NULL)" : inList;
         }).ToList();
         var sql = $"SELECT * FROM \"Dynamic_Record\" WHERE {string.Join(" AND ", conditions)}";
         return db.Set<Record>().FromSqlRaw(sql, [.. parameters]);

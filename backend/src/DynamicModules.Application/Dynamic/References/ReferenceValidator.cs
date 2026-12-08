@@ -183,7 +183,7 @@ public class ReferenceValidator(
         && ReferenceEquals(await ResolveAsync(target, refGuard, key, asCaller: true, ct), ReferenceHandler.RejectedByGuard);
 
     private async Task<IReadOnlySet<string>> ResolveAsync(
-        ReferenceTarget target, RefGuardConfig? refGuard, string key, bool asCaller, CancellationToken ct)
+        ReferenceTarget target, IReadOnlyList<RefGuardConfig>? refGuard, string key, bool asCaller, CancellationToken ct)
     {
         if (target.Kind == ReferenceTarget.EntityKind)
         {
@@ -204,19 +204,29 @@ public class ReferenceValidator(
             owners = perms.OwnerUserIds;
         }
         var visible = await records.ListVisibleIdsAsync(targetModule.Id, [id], owners, ct);
-        if (refGuard is not null && visible.Count > 0 && !await InAllowedStateAsync(targetModule, refGuard, id, ct)) return ReferenceHandler.RejectedByGuard;
+        if (refGuard is { Count: > 0 } && visible.Count > 0 && !await InAllowedStateAsync(targetModule, refGuard, id, ct)) return ReferenceHandler.RejectedByGuard;
         return visible.Select(v => v.ToString()).ToHashSet();
     }
 
-    /// <summary>目標記錄的守衛欄位值是否在允許的選項內；守衛欄位已不存在或停用時一律不允許（fail closed）。</summary>
-    private async Task<bool> InAllowedStateAsync(Module targetModule, RefGuardConfig guard, long id, CancellationToken ct)
+    /// <summary>目標記錄通過全部守衛條件：下拉欄位值在允許的選項內、布林欄位等於指定值（沒有值視同否）；守衛欄位已不存在或停用時一律不允許（fail closed）。</summary>
+    private async Task<bool> InAllowedStateAsync(Module targetModule, IReadOnlyList<RefGuardConfig> guards, long id, CancellationToken ct)
     {
-        var status = targetModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == guard.FieldId && f.Status == FieldStatus.Active);
-        if (status is null) return false;
         var rows = await records.ListByIdsAsync(targetModule.Id, [id], ct);
         if (rows.Count == 0) return false;
         using var doc = JsonDocument.Parse(rows[0].ValuesJson);
-        if (!doc.RootElement.TryGetProperty(status.Key, out var v) || v.ValueKind != JsonValueKind.String) return false;
-        return guard.OptionIds.Any(o => v.GetString() == $"opt_{o}");
+        foreach (var guard in guards)
+        {
+            var status = targetModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == guard.FieldId && f.Status == FieldStatus.Active);
+            if (status is null) return false;
+            var found = doc.RootElement.TryGetProperty(status.Key, out var v);
+            if (guard.Eq is { } eq)
+            {
+                if (status.Type != FieldType.Boolean || (found && v.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null))) return false;
+                if ((found && v.ValueKind == JsonValueKind.True) != eq) return false;
+                continue;
+            }
+            if (!found || v.ValueKind != JsonValueKind.String || !guard.OptionIds.Any(o => v.GetString() == $"opt_{o}")) return false;
+        }
+        return true;
     }
 }

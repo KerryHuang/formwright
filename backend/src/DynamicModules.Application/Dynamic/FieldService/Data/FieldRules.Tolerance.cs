@@ -80,6 +80,16 @@ public static partial class FieldRules
                 if (await CheckLookupAsync(module, field, config, table, modules, lc, ct) is { } badLookup) return badLookup;
                 continue;
             }
+            // 目標模組的布林欄位（tx1a §8.3）：本欄位要參照動態模組，flagged 欄位是那個模組啟用中的布林欄位
+            if (link.FlaggedFieldId is { } flaggedId)
+            {
+                if (field.Type != FieldType.Reference || config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } flagTarget
+                    || await modules.GetByKeyAsync(flagTarget.Key, includeChildren: true, ct) is not { } flagModule)
+                    return InvalidRef(DefaultChainKey, MessageText.FieldDefaultChainFlaggedNeedsReference);
+                if (!flagModule.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == flaggedId && f.Status == FieldStatus.Active && f.Type == FieldType.Boolean))
+                    return Invalid(DefaultChainKey, MessageRef.Of(MessageText.FieldDefaultChainFieldInvalid, flaggedId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                continue;
+            }
             // 以系統身分讀來源只給系統快照：欄位要唯讀，否則等於讓操作者看到讀不到的值再手改
             if (link.AsSystem && !config.ReadOnly) return InvalidRef(DefaultChainKey, MessageText.FieldDefaultChainAsSystemNotReadOnly);
             var holder = module;
@@ -110,7 +120,7 @@ public static partial class FieldRules
         from f in m.Blocks.SelectMany(b => b.Fields)
         where f.Status == FieldStatus.Active
         from id in (f.Config.ToleranceFieldId is { } t ? new[] { t } : [])
-            .Concat((f.Config.DefaultChain ?? []).SelectMany(l => l.Lookup?.FieldIds() ?? [l.RefFieldId, l.FieldId]))
+            .Concat((f.Config.DefaultChain ?? []).SelectMany(l => l.FieldIds()))
             .Concat(f.Config.Lookup?.FieldIds() ?? [])
             .Concat(f.Config.ScaleFrom?.FieldIds() ?? [])
             .Concat(f.Config.PerUnitOfFieldId is { } u ? new[] { u } : [])

@@ -134,6 +134,11 @@ public class DetailWriter(
                     .SelectMany(f => (f.Config.DefaultChain ?? []).Select(l => l.Lookup).Append(f.Config.Lookup))
                     .Any(l => l is not null && (l.Match.Any(m => m.EqParent) || l.Date is { Parent: true })))
                 chainHeader = await HeaderOnceAsync();
+            // 帶值換算（tx1a §8.5）的因數在表頭（$parent）：換算要用表頭這次的值
+            if (chainHeader is null && headerValues is not null && child.Blocks.SelectMany(b => b.Fields)
+                    .Where(f => f.Status == FieldStatus.Active)
+                    .Any(f => f.Config.Fill?.Map.Any(m => m.Convert is { } c && (c.Multiply?.Parent == true || c.Divide?.Parent == true)) == true))
+                chainHeader = await HeaderOnceAsync();
 
             var scaleHeader = headerValues is not null && child.Blocks.SelectMany(b => b.Fields)
                 .Any(f => f.Status == FieldStatus.Active && f.Config.ScaleFrom is { Parent: true })
@@ -279,7 +284,7 @@ public class DetailWriter(
         var manualKeys = RecordValueProcessor.ManualKeysOf(set.Child, input,
             RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), row.ManualKeys);
         var systemKeys = new HashSet<string>(await fill.ApplyAsync(set.Child, input, previous, validRefKeys,
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, manualKeys));
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, manualKeys, parentValues: chainHeader));
         var refFilled = systemKeys.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(set.Child, input, previous, validRefKeys, chainHeader, changedParentRefs ?? new HashSet<long>(),

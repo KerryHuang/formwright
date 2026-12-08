@@ -52,9 +52,9 @@ public static partial class AppPackageValidator
 
     private static readonly HashSet<string> RefTargetKeys = new(StringComparer.Ordinal) { "kind", "key", "app" };
     private static readonly HashSet<string> FillKeys = new(StringComparer.Ordinal) { "mode", "map" };
-    private static readonly HashSet<string> RefGuardKeys = new(StringComparer.Ordinal) { "field", "in" };
+    private static readonly HashSet<string> RefGuardKeys = new(StringComparer.Ordinal) { "field", "in", "eq" };
     private static readonly HashSet<string> ParentFilterKeys = new(StringComparer.Ordinal) { "sourceField", "targetField", "scope" };
-    private static readonly HashSet<string> FillMapKeys = new(StringComparer.Ordinal) { "from", "to" };
+    private static readonly HashSet<string> FillMapKeys = new(StringComparer.Ordinal) { "from", "to", "convert" };
     private static readonly HashSet<string> RollupKeys = new(StringComparer.Ordinal) { "sourceField", "function", "aggregateField", "condition" };
 
     /// <param name="masters">已知的主檔套件（id → 套件），給了才做主檔欄位層級的檢查（目錄層、匯入）；
@@ -274,9 +274,7 @@ public static partial class AppPackageValidator
             if (prop.Name == "refGuard")
             {
                 if (formatVersion < 5) { errors.Add($"{at}: config.refGuard 要 formatVersion 5"); continue; }
-                if (prop.Value.ValueKind == JsonValueKind.Object)
-                    foreach (var inner in prop.Value.EnumerateObject().Where(x => !RefGuardKeys.Contains(x.Name)))
-                        errors.Add($"{at}: config.refGuard 不認得 \"{inner.Name}\"");
+                RefGuardShape(at, prop.Value, formatVersion, errors);
             }
             if (prop.Name == "traceTotal")
             {

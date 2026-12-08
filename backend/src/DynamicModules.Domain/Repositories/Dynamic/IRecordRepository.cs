@@ -92,7 +92,8 @@ public sealed class AggregateOverflowException(Exception inner) : Exception("加
 public record RecordStub(long Id, string Title, string OwnerUserId);
 
 /// <summary>記錄值篩選：欄位鍵 <paramref name="FieldKey"/> 的文字值在 <paramref name="Values"/> 內。</summary>
-public record FieldValueIn(string FieldKey, IReadOnlyList<string> Values);
+/// <summary>欄位值（JSON 文字）在 Values 內；IncludeMissing 時沒有這個鍵或值為 null 的記錄也算符合（布林欄位「否」）。</summary>
+public record FieldValueIn(string FieldKey, IReadOnlyList<string> Values, bool IncludeMissing = false);
 
 /// <summary>記錄的 Id 與值（ValuesJson），不帶其他欄位。</summary>
 public record RecordValues(long Id, string ValuesJson);

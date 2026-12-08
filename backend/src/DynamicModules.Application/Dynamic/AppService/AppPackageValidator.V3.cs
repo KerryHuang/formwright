@@ -166,6 +166,8 @@ public static partial class AppPackageValidator
                     var resolved = TargetField(from, target);
                     if (!resolved.Ok) errors.Add($"{at}.map: 來源欄位 {Why(resolved.Error, $"{from} 必須是 {target} 的欄位（<模組代號>.<欄位代號>）")}");
                     if (!Field(Qualify(m.Code, to))) errors.Add($"{at}.map: 目的欄位 {to} 不在 {m.Code}");
+                    if (entry.ValueKind == System.Text.Json.JsonValueKind.Object && entry.TryGetProperty("convert", out var convert))
+                        FillConvertCheck($"{at}.map[{to}].convert", m, to, convert, fields, errors);
                 }
             }
 
@@ -174,10 +176,12 @@ public static partial class AppPackageValidator
 
         // ---- config.refGuard ----
         foreach (var m in p.Modules)
-            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => ConfigObject(f.Config, "refGuard") is not null))
+            foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => RefGuardsOf(f.Config).Any()))
+            foreach (var (guard, suffix) in RefGuardsOf(f.Config))
             {
-                var at = $"{m.Code}.{f.Code}.refGuard";
-                var guard = ConfigObject(f.Config, "refGuard")!.Value;
+                var at = $"{m.Code}.{f.Code}.refGuard{suffix}";
+                var isBool = RefGuardIsBoolean(guard, at, errors);
+                var guardType = isBool ? FieldType.Boolean : FieldType.Enum;
                 var target = f.Type == FieldType.Reference && ConfigObject(f.Config, "refTarget") is { } rt && ConfigString(rt, "kind") == "module"
                     ? ConfigString(rt, "key") : null;
                 if (target is null) { errors.Add($"{at}: 目標狀態守衛只能用在指向動態模組的參照欄位"); continue; }
@@ -191,8 +195,9 @@ public static partial class AppPackageValidator
                     // 主檔模組的守衛：field 寫主檔符號，in 是該欄位的選項代號（主檔定義未知時只檢查前綴）
                     var (guardOk, guardDef, guardWhy) = TargetField(statusField, $"{externalApp}/{target}");
                     if (!guardOk) errors.Add($"{at}.field: {Why(guardWhy, $"必須是 {externalApp}/{target} 的下拉欄位（<主檔 id>/<模組代號>.<欄位代號>）")}");
-                    else if (guardDef is not null && guardDef.Type != FieldType.Enum) errors.Add($"{at}.field: {statusField} 不是下拉欄位");
-                    if (!guard.TryGetProperty("in", out var masterIn) || masterIn.ValueKind != System.Text.Json.JsonValueKind.Array || masterIn.GetArrayLength() == 0)
+                    else if (guardDef is not null && guardDef.Type != guardType) errors.Add($"{at}.field: {statusField} 不是{(isBool ? "布林" : "下拉")}欄位");
+                    if (isBool) { }
+                    else if (!guard.TryGetProperty("in", out var masterIn) || masterIn.ValueKind != System.Text.Json.JsonValueKind.Array || masterIn.GetArrayLength() == 0)
                         errors.Add($"{at}.in: 至少要列一個允許的狀態（選項代號）");
                     else if (guardDef is not null)
                         foreach (var option in masterIn.EnumerateArray())
@@ -201,8 +206,9 @@ public static partial class AppPackageValidator
                     continue;
                 }
                 if (externalApp is not null) { errors.Add($"{at}: 目標狀態守衛只能用在指向本積木包模組或 requires.masters 主檔模組的參照欄位"); continue; }
-                if (split is null || split.Value.Module != target || statusType != FieldType.Enum)
-                    errors.Add($"{at}.field: 必須是 {target} 的下拉欄位（<模組代號>.<欄位代號>）");
+                if (split is null || split.Value.Module != target || statusType != guardType)
+                    errors.Add($"{at}.field: 必須是 {target} 的{(isBool ? "布林" : "下拉")}欄位（<模組代號>.<欄位代號>）");
+                if (isBool) continue;
                 if (!guard.TryGetProperty("in", out var allowed) || allowed.ValueKind != System.Text.Json.JsonValueKind.Array || allowed.GetArrayLength() == 0)
                     errors.Add($"{at}.in: 至少要列一個允許的狀態（選項代號）");
                 else if (split is not null)

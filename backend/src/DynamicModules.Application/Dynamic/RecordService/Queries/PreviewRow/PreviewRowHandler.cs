@@ -54,7 +54,7 @@ public class PreviewRowHandler(
         var validRefKeys = await refs.ValidKeysAsync(module, input, previous, ct);
         var manualKeys = RecordValueProcessor.ManualKeysOf(module, input, writable, request.ManualKeys);
 
-        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, manualKeys));
+        var system = new HashSet<string>(await fill.ApplyAsync(module, input, previous, validRefKeys, writable, ct, manualKeys, parentValues: headerValues));
         var refFilled = system.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults, manualKeys));

@@ -63,10 +63,10 @@ const manualCell = (f: SchemaField, r: DetailRowState, state: RuleState) =>
   !!r.manualTraceFields?.includes(f.key) && !state.readOnlyAll && !state.readOnly.has(f.id);
 
 /** 帶值鏈裡有查表項的欄位只能由伺服器求值（走列試算）；其餘的鏈在前端預覽。 */
-const hasLookupLink = (f: SchemaField) => !!f.config.defaultChain?.some((l) => l.lookup);
+const hasLookupLink = (f: SchemaField) => !!f.config.defaultChain?.some((l) => l.lookup || l.flaggedFieldId);
 /** 走伺服器試算的整條鏈引用的本列欄位：查表項的條件，加上一般項的參照。 */
-const lookupChainKeys = computed(() => fields.value.filter(hasLookupLink).flatMap((f) => f.config.defaultChain!.flatMap(({ lookup, refFieldId, parent }) => (!lookup
-  ? [parent ? null : refFieldId]
+const lookupChainKeys = computed(() => fields.value.filter(hasLookupLink).flatMap((f) => f.config.defaultChain!.flatMap(({ lookup, refFieldId, parent, flaggedFieldId }) => (!lookup
+  ? [parent || flaggedFieldId ? null : refFieldId]
   : [
     ...lookup.match.filter((m) => !m.eqParent).map((m) => m.eqFieldId),
     lookup.date && !lookup.date.parent ? lookup.date.onOrBeforeFieldId : null,

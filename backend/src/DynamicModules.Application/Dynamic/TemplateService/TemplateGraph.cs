@@ -51,7 +51,8 @@ public sealed partial class TemplateGraph
                 var name = Qualify(module.Code, field.Code);
                 if (IsDetailReference(field)) locked.Add(name);
                 // 參照目標狀態守衛的狀態欄位不能取消勾選（取消會讓守衛失效，放寬控管）
-                if (ConfigObject(field.Config, "refGuard") is { } guard && ConfigString(guard, "field") is { } guardField) locked.Add(guardField);
+                foreach (var (guard, _) in RefGuardsOf(field.Config))
+                    if (ConfigString(guard, "field") is { } guardField) locked.Add(guardField);
                 var deps = new List<string>();
                 void Add(string q) { if (fields.ContainsKey(q) && !deps.Contains(q)) deps.Add(q); }
 
@@ -214,6 +215,24 @@ public sealed partial class TemplateGraph
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString()
             : null;
+
+    /// <summary>欄位 config 的 refGuard：物件是一個條件，陣列是全部成立的多個條件（格式 23）；Suffix 是錯誤訊息用的 [i]。不是物件的陣列項不回傳（形狀由套件驗證報錯）。</summary>
+    public static IEnumerable<(JsonElement Guard, string Suffix)> RefGuardsOf(JsonElement config) =>
+        config.ValueKind == JsonValueKind.Object && config.TryGetProperty("refGuard", out var guard) ? RefGuardConditions(guard) : [];
+
+    public static IEnumerable<(JsonElement Guard, string Suffix)> RefGuardConditions(JsonElement guard)
+    {
+        if (guard.ValueKind == JsonValueKind.Object) yield return (guard, "");
+        else if (guard.ValueKind == JsonValueKind.Array)
+        {
+            var i = 0;
+            foreach (var item in guard.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object) yield return (item, $"[{i}]");
+                i++;
+            }
+        }
+    }
 
     internal static JsonElement? ConfigObject(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object

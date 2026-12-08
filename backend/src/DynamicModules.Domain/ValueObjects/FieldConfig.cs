@@ -52,8 +52,12 @@ public record FieldConfig
     /// <summary>reference：選了目標記錄後，把目標的欄位值帶進本筆（快照，之後不跟著目標變）。</summary>
     public FillConfig? Fill { get; init; }
 
-    /// <summary>reference：目標記錄的狀態欄位必須屬於指定選項，才能在建立或改選時填入（只擋有變動的值，不擋目標之後的狀態變化）。</summary>
-    public RefGuardConfig? RefGuard { get; init; }
+    /// <summary>
+    /// reference：目標記錄必須通過全部條件（下拉欄位屬於指定選項，或布林欄位等於指定值），才能在建立或改選時填入（只擋有變動的值，不擋目標之後的狀態變化）。
+    /// JSON 是單一物件（一個下拉條件，舊格式）或陣列（tx1a）。
+    /// </summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(RefGuardListJsonConverter))]
+    public List<RefGuardConfig>? RefGuard { get; init; }
 
     /// <summary>reference：上層過濾。只能選「比對欄位的值＝本單上層欄位的值」的目標記錄；挑選清單與存檔都檢查。</summary>
     public ParentFilterConfig? ParentFilter { get; init; }
@@ -92,9 +96,18 @@ public record FieldConfig
     public long? PerUnitOfFieldId { get; init; }
 }
 
-/// <summary>帶值鏈的一層：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位；FieldId 是參照目標模組的欄位。</summary>
-/// <summary>帶值鏈的一層。AsSystem：以系統身分讀來源（不看操作者的讀取權），只用在唯讀欄位的系統快照（格式 22）。</summary>
-public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null, bool AsSystem = false);
+/// <summary>
+/// 帶值鏈的一層，三種擇一：RefFieldId 是本模組（Parent 為 true 時是表頭模組）的參照欄位、FieldId 是參照目標模組的欄位；Lookup 查表；
+/// FlaggedFieldId 是本欄位參照的目標模組的布林欄位，取該欄位為是、而且通過本欄位參照守衛的唯一一筆（沒有或不只一筆當成沒有值，格式 23）。
+/// AsSystem：以系統身分讀來源（不看操作者的讀取權），只用在唯讀欄位的系統快照（格式 22）。
+/// OnCreateOnly：只在新增記錄時求值，更新時這一層當成沒有值（格式 23）。
+/// </summary>
+public record DefaultChainLink(long RefFieldId, bool Parent, long FieldId, LookupConfig? Lookup = null, bool AsSystem = false,
+    long? FlaggedFieldId = null, bool OnCreateOnly = false)
+{
+    /// <summary>定義上引用到的欄位（停用、刪除守衛用）。</summary>
+    public IEnumerable<long> FieldIds() => Lookup?.FieldIds() ?? (FlaggedFieldId is { } flagged ? [flagged] : [RefFieldId, FieldId]);
+}
 
 /// <summary>
 /// 位數來源（欄位 Id 版）。FieldId 是整數欄位：本筆、表頭（Parent），或經參照讀取（Via：第一層是本模組參照欄位，Parent 時是表頭的參照欄位；
@@ -172,8 +185,37 @@ public record TraceTotalConfig(string Manual, long? MaxFieldId, long? MinFieldId
 
 public record TraceTotalAccept(string App, string Integration);
 
-/// <summary>FieldId：目標模組的下拉欄位 Id；OptionIds：允許的選項 Id（至少一個）。</summary>
-public record RefGuardConfig(long FieldId, List<long> OptionIds);
+/// <summary>
+/// 守衛條件。FieldId：目標模組的下拉欄位 Id 與 OptionIds（允許的選項 Id，至少一個），或布林欄位 Id 與 Eq（必須等於的值，OptionIds 空）。
+/// 布林欄位沒有值視同否。
+/// </summary>
+public record RefGuardConfig(long FieldId, List<long> OptionIds, bool? Eq = null)
+{
+    public bool IsBoolean => Eq is not null;
+}
+
+/// <summary>refGuard 讀寫物件（一個下拉條件）或陣列；只有一個下拉條件時仍寫成物件，維持既有資料與匯出的形狀。</summary>
+public sealed class RefGuardListJsonConverter : System.Text.Json.Serialization.JsonConverter<List<RefGuardConfig>>
+{
+    public override List<RefGuardConfig>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.StartObject)
+            return [JsonSerializer.Deserialize<RefGuardConfig>(ref reader, options)!];
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("refGuard 要是物件或陣列");
+        var list = new List<RefGuardConfig>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            list.Add(JsonSerializer.Deserialize<RefGuardConfig>(ref reader, options) ?? throw new JsonException("refGuard 的條件不能是 null"));
+        return list;
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<RefGuardConfig> value, JsonSerializerOptions options)
+    {
+        if (value is [{ Eq: null } single]) { JsonSerializer.Serialize(writer, single, options); return; }
+        writer.WriteStartArray();
+        foreach (var item in value) JsonSerializer.Serialize(writer, item, options);
+        writer.WriteEndArray();
+    }
+}
 
 /// <summary>
 /// 上層過濾。SourceFieldId：本單的上層參照欄位（Scope 為 header 時是表頭模組的欄位）；
@@ -192,8 +234,14 @@ public record FillConfig(string Mode, List<FillMapping> Map)
     public const string Default = "default";
 }
 
-/// <summary>From：被參照模組的欄位 Id；To：本模組的欄位 Id。</summary>
-public record FillMapping(long From, long To);
+/// <summary>From：被參照模組的欄位 Id；To：本模組的欄位 Id；Convert：帶值換算（只用在 fill，格式 23）。</summary>
+public record FillMapping(long From, long To, FillConvert? Convert = null);
+
+/// <summary>帶值換算（tx1a §8.5）：來源值 × Multiply ÷ Divide，結果依目的欄位位數四捨五入；任一因數空白或為 0 時不帶值。</summary>
+public record FillConvert(FillFactor? Multiply, FillFactor? Divide);
+
+/// <summary>換算因數：本模組的數字欄位，Parent 為 true 時是表頭模組的欄位（明細模組用）。</summary>
+public record FillFactor(long FieldId, bool Parent);
 
 /// <summary>彙總欄位設定：來源參照欄位、函數、被彙總欄位（count 不需要）與子記錄條件。</summary>
 public record RollupConfig(long SourceFieldId, RollupFunction Function, long? AggregateFieldId, JsonElement? Condition);

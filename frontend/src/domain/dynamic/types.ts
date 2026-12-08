@@ -111,8 +111,14 @@ export interface FieldConfig {
   };
 }
 
-/** 帶值鏈的一項：經參照取值（refFieldId／fieldId），或查表（lookup 有值時前兩者不用，由伺服器求值）。 */
-export interface DefaultChainLink { refFieldId: number; parent: boolean; fieldId: number; lookup?: ChainLookup | null }
+/**
+ * 帶值鏈的一項：經參照取值（refFieldId／fieldId），或查表（lookup 有值時前兩者不用，由伺服器求值），
+ * 或 flaggedFieldId（目標模組布林欄位為是的唯一一筆，由伺服器求值）。onCreateOnly：只在新增時求值。
+ */
+export interface DefaultChainLink {
+  refFieldId: number; parent: boolean; fieldId: number; lookup?: ChainLookup | null;
+  flaggedFieldId?: number | null; onCreateOnly?: boolean;
+}
 /** 查表鏈項裡前端用得到的部分：哪些本列欄位變了要重新試算。 */
 export interface ChainLookup {
   moduleId: number;

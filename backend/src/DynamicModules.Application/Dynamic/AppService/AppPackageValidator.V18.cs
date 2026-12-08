@@ -130,7 +130,7 @@ public static partial class AppPackageValidator
 // 格式 18（s2f §8）：欄位設定 toleranceField（逐列容許比例欄位）、defaultChain（依序帶值）。
 public static partial class AppPackageValidator
 {
-    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field", "lookup", "asSystem" };
+    private static readonly HashSet<string> DefaultChainKeys = new(StringComparer.Ordinal) { "ref", "field", "lookup", "asSystem", "flagged", "onCreateOnly" };
 
     private static void ToleranceShape(string at, string key, System.Text.Json.JsonElement v, List<string> errors)
     {
@@ -149,10 +149,22 @@ public static partial class AppPackageValidator
             if (link.ValueKind != System.Text.Json.JsonValueKind.Object) { errors.Add($"{at}: config.defaultChain 的每一層要是 {{ ref, field }}"); continue; }
             foreach (var inner in link.EnumerateObject().Where(x => !DefaultChainKeys.Contains(x.Name)))
                 errors.Add($"{at}: config.defaultChain 不認得 \"{inner.Name}\"");
+            // 格式 23：onCreateOnly 只在新增時求值，布林
+            if (link.TryGetProperty("onCreateOnly", out var createOnly) && createOnly.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+                errors.Add($"{at}: config.defaultChain[].onCreateOnly 要是布林");
+            // 格式 23：flagged 是目標模組的布林欄位（只給參照欄位用），不能和 ref、field、lookup 並存
+            if (link.TryGetProperty("flagged", out var flagged))
+            {
+                if (flagged.ValueKind != System.Text.Json.JsonValueKind.String || string.IsNullOrEmpty(flagged.GetString()))
+                    errors.Add($"{at}: config.defaultChain[].flagged 要寫目標模組的布林欄位");
+                if (link.EnumerateObject().Any(x => x.Name is not ("flagged" or "onCreateOnly")))
+                    errors.Add($"{at}: config.defaultChain 的 flagged 層只能寫 flagged（可加 onCreateOnly）");
+                continue;
+            }
             // 格式 19：一層是「ref＋field」或「lookup」二選一
             if (link.TryGetProperty("lookup", out var table))
             {
-                if (link.EnumerateObject().Count() > 1) errors.Add($"{at}: config.defaultChain 的查表層只能寫 lookup");
+                if (link.EnumerateObject().Count(x => x.Name != "onCreateOnly") > 1) errors.Add($"{at}: config.defaultChain 的查表層只能寫 lookup");
                 LookupShape($"{at}: config.defaultChain.lookup", table, errors);
                 if (table.ValueKind == System.Text.Json.JsonValueKind.Object && ConfigString(table, "value") is null)
                     errors.Add($"{at}: config.defaultChain 的查表層要有 value");
@@ -194,6 +206,19 @@ public static partial class AppPackageValidator
                 if (ConfigArray(f.Config, "defaultChain") is not { } chain) continue;
                 foreach (var entry in chain.EnumerateArray().Where(e => e.ValueKind == System.Text.Json.JsonValueKind.Object))
                 {
+                    if (ConfigString(entry, "flagged") is { } flagged)
+                    {
+                        // 目標模組是本欄位參照的模組；欄位必須是它的布林欄位
+                        if (f.Type != FieldType.Reference || TargetOf(f) is not { } own)
+                            errors.Add($"{at}.defaultChain: flagged 只能用在指向動態模組的參照欄位");
+                        else
+                        {
+                            var (flagOk, flagDef, flagWhy) = targetField(flagged, own);
+                            if (!flagOk) errors.Add($"{at}.defaultChain: {flagWhy ?? $"flagged 欄位 {flagged} 必須是 {own} 的欄位"}");
+                            else if (flagDef is not null && flagDef.Type != FieldType.Boolean) errors.Add($"{at}.defaultChain: flagged 欄位 {flagged} 必須是布林欄位");
+                        }
+                        continue;
+                    }
                     var refName = ConfigString(entry, "ref");
                     var source = ConfigString(entry, "field");
                     if (refName is null || source is null) continue;

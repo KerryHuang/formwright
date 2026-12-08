@@ -42,7 +42,7 @@ public class GetLightRecordsHandler(
         {
             var source = await SourceFieldAsync(request.SourceModule, request.SourceField, module, ct);
             if (source.Field is null) return source.Rejected!;
-            if (source.Field.Config.RefGuard is { } refGuard) filters.Add(AllowedValues(module, refGuard));
+            foreach (var refGuard in source.Field.Config.RefGuard ?? []) filters.Add(AllowedValues(module, refGuard));
             if (source.Field.Config.ParentFilter is not null)
                 filters.Add(await ParentValuesAsync(
                     source.Field, source.Module!, source.Header, source.Permissions!, module, request.ParentValue, ct));
@@ -166,8 +166,10 @@ public class GetLightRecordsHandler(
     private static FieldValueIn AllowedValues(Module target, RefGuardConfig refGuard)
     {
         var status = target.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == refGuard.FieldId && f.Status == FieldStatus.Active);
-        return status is null
-            ? new FieldValueIn("", [])
+        if (status is null) return new FieldValueIn("", []);
+        // 布林欄位的 JSON 文字在 SQLite 是 1／0、PostgreSQL 是 true／false；沒有值視同否
+        return refGuard.Eq is { } eq
+            ? new FieldValueIn(status.Key, eq ? ["true", "1"] : ["false", "0"], IncludeMissing: !eq)
             : new FieldValueIn(status.Key, refGuard.OptionIds.Select(o => $"opt_{o}").ToList());
     }
 }

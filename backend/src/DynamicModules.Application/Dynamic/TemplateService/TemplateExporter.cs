@@ -341,7 +341,22 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 var map = new JsonArray();
                 foreach (var entry in fill.Map)
                     if (Symbol(entry.From) is { } from && Exported.Contains(entry.To) && _moduleOf[entry.To] == _moduleOf[f.Id])
-                        map.Add(new JsonObject { ["from"] = from, ["to"] = Code(entry.To) });
+                    {
+                        var exported = new JsonObject { ["from"] = from, ["to"] = Code(entry.To) };
+                        if (entry.Convert is { } convert)
+                        {
+                            // 換算因數：本模組欄位代號或「$parent.表頭欄位代號」；匯不出去就整筆不匯出（少了因數會帶出沒換算的值）
+                            string? Factor(FillFactor? x) => x is null ? null
+                                : Exported.Contains(x.FieldId) && (x.Parent || _moduleOf[x.FieldId] == _moduleOf[f.Id]) ? (x.Parent ? "$parent." : "") + Code(x.FieldId) : "";
+                            var (multiply, divide) = (Factor(convert.Multiply), Factor(convert.Divide));
+                            if (multiply == "" || divide == "") continue;
+                            var converted = new JsonObject();
+                            if (multiply is not null) converted["multiply"] = multiply;
+                            if (divide is not null) converted["divide"] = divide;
+                            exported["convert"] = converted;
+                        }
+                        map.Add(exported);
+                    }
                 if (map.Count == fill.Map.Count) node["fill"] = new JsonObject { ["mode"] = fill.Mode, ["map"] = map };
                 else
                 {
@@ -349,13 +364,21 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
                 }
             }
-            if (f.Config.RefGuard is { } guard)
+            if (f.Config.RefGuard is { } guards)
             {
                 node.Remove("refGuard");
-                var codes = guard.OptionIds.Select(id => OptionCodeOrNull(id) ?? _external?.Option(guard.FieldId, id)).ToList();
-                if (Symbol(guard.FieldId) is { } guarded && codes.All(c => c is not null))
-                    node["refGuard"] = new JsonObject { ["field"] = guarded, ["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()) };
-                else Warnings.Add(Text(Common.MessageText.ExportRefGuardSkipped, Label(f)));
+                // 任一條件匯不出去就整個不匯出：只匯出一部分條件等於放寬守衛
+                var exported = new List<JsonObject>();
+                foreach (var guard in guards)
+                {
+                    if (Symbol(guard.FieldId) is not { } guarded) break;
+                    if (guard.Eq is { } eq) { exported.Add(new JsonObject { ["field"] = guarded, ["eq"] = eq }); continue; }
+                    var codes = guard.OptionIds.Select(id => OptionCodeOrNull(id) ?? _external?.Option(guard.FieldId, id)).ToList();
+                    if (!codes.All(c => c is not null)) break;
+                    exported.Add(new JsonObject { ["field"] = guarded, ["in"] = new JsonArray(codes.Select(c => (JsonNode?)JsonValue.Create(c)).ToArray()) });
+                }
+                if (exported.Count != guards.Count) Warnings.Add(Text(Common.MessageText.ExportRefGuardSkipped, Label(f)));
+                else node["refGuard"] = exported is [{ } only] && guards[0].Eq is null ? only : new JsonArray(exported.Cast<JsonNode?>().ToArray());
             }
             if (f.Config.ParentFilter is { } filter)
             {
@@ -441,16 +464,25 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 node.Remove("defaultChain");
                 var links = new JsonArray();
                 foreach (var link in chain)
+                {
+                    JsonObject? exported = null;
                     if (link.Lookup is { } table)
                     {
-                        if (Lookup(f, table) is { } converted) links.Add(new JsonObject { ["lookup"] = converted });
+                        if (Lookup(f, table) is { } converted) exported = new JsonObject { ["lookup"] = converted };
+                    }
+                    else if (link.FlaggedFieldId is { } flagged)
+                    {
+                        if (Symbol(flagged) is { } flaggedSymbol) exported = new JsonObject { ["flagged"] = flaggedSymbol };
                     }
                     else if (Exported.Contains(link.RefFieldId) && Symbol(link.FieldId) is { } source)
                     {
-                        var exported = new JsonObject { ["ref"] = (link.Parent ? "$parent." : "") + Code(link.RefFieldId), ["field"] = source };
+                        exported = new JsonObject { ["ref"] = (link.Parent ? "$parent." : "") + Code(link.RefFieldId), ["field"] = source };
                         if (link.AsSystem) exported["asSystem"] = true;
-                        links.Add(exported);
                     }
+                    if (exported is null) continue;
+                    if (link.OnCreateOnly) exported["onCreateOnly"] = true;
+                    links.Add(exported);
+                }
                 if (links.Count == chain.Count) node["defaultChain"] = links;
                 else Warnings.Add(Text(Common.MessageText.ExportFillSkipped, Label(f)));
             }

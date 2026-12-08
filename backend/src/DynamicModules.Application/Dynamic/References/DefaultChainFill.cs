@@ -14,9 +14,14 @@ namespace DynamicModules.Application.Dynamic.References;
 /// 快照；新增列、鏈上本模組的參照被設定或改成另一筆、或表頭被 $parent 引用的參照改了時重新求值；
 /// 使用者在同一個請求把本欄位改成別的值（和保存值不同）就不覆蓋。來源依使用者對來源模組的有效權限與讀取範圍讀，看不到當成空值；
 /// 該層宣告 asSystem 時以系統身分讀（只用在唯讀欄位的系統快照）。
+/// 目標是參照欄位時（tx1a §8.3）：每一層求出的值先照本欄位的參照守衛與讀取權驗證，不合法就往下一層；
+/// 一層可以是 flagged（目標模組該布林欄位為是、且通過守衛的唯一一筆），也可以是 onCreateOnly（只在新增時求值）；
+/// 帶出的參照隨後照常觸發本欄位的 fill（快照稅率、位數）。
 /// 在 <see cref="ReferenceFill"/> 之後、RecordValueProcessor.Process 之前呼叫。
 /// </summary>
-public class DefaultChainFill(IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups, LookupCandidates allowed)
+public class DefaultChainFill(
+    IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups, LookupCandidates allowed,
+    ReferenceValidator refs, ReferenceFill fill)
 {
     /// <param name="parentValues">明細列的表頭值（這次存檔後）；表頭模組或不需要時 null。</param>
     /// <param name="changedParentRefIds">這次請求改了值的表頭參照欄位 Id。</param>
@@ -27,6 +32,8 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
         Dictionary<string, JsonElement?>? defaults = null, IReadOnlySet<string>? manual = null)
     {
         var systemKeys = new HashSet<string>();
+        var chainedRefs = new HashSet<long>();                                   // 這次被鏈帶出或清空的參照欄位：要接著跑 fill
+        var chainedKeys = new Dictionary<long, IReadOnlySet<string>>();        // 帶出的參照鍵（已驗證）
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
         var sources = new Dictionary<long, (Module? Module, EffectivePermissions? Perms)>();
         // 每單位價格要知道選擇欄位的預設值：使用者已填或沒有變動也要算出來
@@ -34,7 +41,9 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
         foreach (var field in fields.Where(f => f.Config.DefaultChain is { Count: > 0 }))
         {
             var chain = field.Config.DefaultChain!;
-            var skip = previous is not null && !chain.Any(l => l.Lookup is { } t ? t.OwnFieldIds().Any(OwnValueChanged)
+            // onCreateOnly 的層在更新時不求值，也就不會觸發重算；flagged 沒有依賴的本列欄位
+            var skip = previous is not null && !chain.Where(l => !l.OnCreateOnly).Any(l => l.Lookup is { } t ? t.OwnFieldIds().Any(OwnValueChanged)
+                    : l.FlaggedFieldId is not null ? false
                     : l.Parent ? changedParentRefIds.Contains(l.RefFieldId) : OwnRefChanged(l.RefFieldId));
             // 使用者在同一個請求手改了本欄位：不覆蓋（ReferenceFill 的 untouched 判斷）
             skip |= userCanWrite(field) && input.TryGetValue(field.Key, out var typed) && !DefaultChain.IsEmpty(typed)
@@ -43,10 +52,19 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
             if (skip && !report) continue;
 
             var candidates = new List<JsonElement?>();
+            var toReference = field is { Type: FieldType.Reference, Config.RefTarget: not null };
             foreach (var link in chain)
-                candidates.Add(link.Lookup is { } table
-                    ? await lookups.ValueAsync(module, field, table, MergedRow(), parentValues, null, ct)
-                    : await SourceValueAsync(link, RefIdOf(link)));
+            {
+                JsonElement? candidate;
+                if (link.OnCreateOnly && previous is not null) candidate = null;
+                else if (link.Lookup is { } table) candidate = await lookups.ValueAsync(module, field, table, MergedRow(), parentValues, null, ct);
+                else if (link.FlaggedFieldId is { } flagged) candidate = await FlaggedAsync(field, flagged);
+                else candidate = await SourceValueAsync(link, RefIdOf(link));
+                // 參照的預設值照參照守衛與讀取權驗證（和使用者自己選的一樣）；不合法當成沒有值，往下一層
+                if (toReference && !DefaultChain.IsEmpty(candidate) && await ValidKeyAsync(field, candidate!.Value, link.AsSystem) is null)
+                    candidate = null;
+                candidates.Add(candidate);
+            }
             // 本欄位有查表候選時，不在候選內的結果往下一項找；全部不合法就留空
             if (field.Config.Lookup?.CandidateFieldId is not null)
                 for (var i = 0; i < candidates.Count; i++)
@@ -54,10 +72,21 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
                         candidates[i] = null;
             var resolved = DefaultChain.Resolve(candidates);
             if (report) defaults![field.Key] = resolved;
-            if (skip) continue;
+            if (skip) { chainedKeys.Remove(field.Id); continue; }
             input[field.Key] = resolved;
             systemKeys.Add(field.Key);
+            if (toReference && !Same(resolved, previous?.GetValueOrDefault(field.Key)))
+            {
+                chainedRefs.Add(field.Id);
+                if (DefaultChain.IsEmpty(resolved)) chainedKeys.Remove(field.Id);
+                else chainedKeys[field.Id] = new HashSet<string> { KeyOf(resolved)! };
+            }
+            else chainedKeys.Remove(field.Id);
         }
+        // 帶出（或清空）的參照照常觸發本欄位的 fill；參照欄位本身是系統寫的，不看使用者能不能寫
+        if (chainedRefs.Count > 0)
+            systemKeys.UnionWith(await fill.ApplyAsync(module, input, previous, chainedKeys, f => chainedRefs.Contains(f.Id) || userCanWrite(f), ct, manual,
+                onlyFieldIds: chainedRefs, parentValues: parentValues));
         return systemKeys;
 
         bool OwnValueChanged(long fieldId) =>
@@ -89,6 +118,30 @@ public class DefaultChainFill(IModuleRepository modules, IRecordRepository recor
                     ? id : null;
             }
             return ParseId(KeyOf(input.TryGetValue(r.Key, out var v) ? v : previous?.GetValueOrDefault(r.Key)));
+        }
+
+        // 本欄位參照的目標模組中，布林欄位為是、而且通過本欄位參照守衛的記錄；剛好一筆才採用，沒有或不只一筆都當成沒有值
+        async Task<JsonElement?> FlaggedAsync(Field field, long flaggedFieldId)
+        {
+            if (field.Config.RefTarget is not { Kind: ReferenceTarget.ModuleKind } target
+                || await modules.GetByKeyAsync(target.Key, includeChildren: true, ct) is not { } targetModule || !targetModule.IsWritable()) return null;
+            if (targetModule.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == flaggedFieldId && f.Status == FieldStatus.Active && f.Type == FieldType.Boolean)
+                is not { } flag) return null;
+            // 布林欄位的 JSON 文字在 SQLite 是 1、PostgreSQL 是 true
+            var flagged = await records.ListWhereValuesInAsync(targetModule.Id, [new FieldValueIn(flag.Key, ["true", "1"])], null, ct);
+            var passing = new List<long>();
+            foreach (var row in flagged)
+                if (await ValidKeyAsync(field, JsonSerializer.SerializeToElement(row.Id), asSystem: true) is not null) passing.Add(row.Id);
+            return passing is [var only] ? JsonSerializer.SerializeToElement(only) : null;
+        }
+
+        // 參照值通過本欄位的守衛與讀取權（asSystem 時不看使用者的讀取權，只看守衛與記錄存在）；回合法鍵或 null
+        async Task<string?> ValidKeyAsync(Field field, JsonElement candidate, bool asSystem)
+        {
+            if (KeyOf(candidate) is not { } key) return null;
+            var valid = await refs.ValidKeysAsync(module, new Dictionary<string, JsonElement?> { [field.Key] = candidate }, null, ct,
+                asSystem ? new HashSet<long> { field.Id } : null);
+            return valid.TryGetValue(field.Id, out var keys) && keys.Contains(key) ? key : null;
         }
 
         async Task<JsonElement?> SourceValueAsync(DefaultChainLink link, long? recordId)
