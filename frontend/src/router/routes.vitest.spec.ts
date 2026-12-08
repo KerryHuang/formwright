@@ -37,6 +37,12 @@ describe('ops routes', () => {
   });
 });
 
+describe('data feeds route', () => {
+  it('/system/data-feeds 開啟資料自動更新頁（失敗通知的連結）', () => {
+    expect(loaderOf('/system/data-feeds').source).toContain('DataFeedsPage');
+  });
+});
+
 describe('conversions route', () => {
   it('/account/ai-tokens 與 /system/ai-access 開啟個人權杖頁與管理員 AI 連線頁', () => {
     expect(loaderOf('/account/ai-tokens').source).toContain('AiTokensPage');

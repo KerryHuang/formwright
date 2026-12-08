@@ -28,6 +28,7 @@ import type {
 import type { TaskRule, TaskRuleInput } from 'src/domain/dynamic/task-rule-draft';
 import type { ApplyLocalePackResult, DesignScopes, LocaleAdminList, LocalePackReportData, LocaleTemplateOptions } from 'src/domain/dynamic/locale-pack-types';
 import type { McpCreateBody, McpInfo, McpToken, McpTokenCall, McpTokenCreated } from 'src/domain/mcp/mcp-types';
+import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
 import type { EffectivePolicies, ModulePolicy, PolicyValue, SystemPolicy } from 'src/domain/dynamic/policy-types';
 import type {
   AuditAction, AuditDetail, AuditFilter, AuditList, HealthCheckConfig, HealthCheckState, HealthCheckUpdate, HealthResults, IncidentDetail, IncidentFilter,
@@ -792,6 +793,9 @@ export const dynamicApi = {
   saveSmtpChannel: (body: SmtpChannelInput) => http.put('/system/ops/channels/smtp', body).then(data),
   testSmtpChannel: () => http.post<MailTestResult>('/system/ops/channels/smtp/test').then(data),
   getMailSettings: () => http.get<MailSettings>('/system/mail-settings').then(data),
+  /** 外部資料來源（tx1a §11.2）：清單看目標模組讀取權，立即執行要編輯權。 */
+  getDataFeeds: () => http.get<DataFeed[]>('/ops/data-feeds').then(data),
+  runDataFeed: (key: string) => http.post<DataFeed>(`/ops/data-feeds/${encodeURIComponent(key)}/run`).then(data),
   saveMailSettings: (body: MailSettingsInput) => http.put('/system/mail-settings', body).then(data),
   testMailSettings: () => http.post<MailTestResult>('/system/mail-settings/test').then(data),
   getMailOutbox: (page: number) => http.get<MailOutboxPage>('/system/mail-outbox', { params: { page } }).then(data),

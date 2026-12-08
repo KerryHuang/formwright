@@ -66,6 +66,7 @@ export function systemLinks(me: Pick<Me, 'isSystemAdmin' | 'designer'> | undefin
       { to: '/system/policies', label: 'policies.menu', icon: 'tune', testid: 'policies-menu' },
       { to: '/system/locales', label: 'menu.locales', icon: 'translate', testid: 'locales-menu' },
       { to: '/system/mail', label: 'menu.mail', icon: 'mail', testid: 'mail-menu' },
+      { to: '/system/data-feeds', label: 'menu.dataFeeds', icon: 'sync', testid: 'data-feeds-menu' },
       { to: '/system/ops', label: 'menu.ops', icon: 'monitor_heart', testid: 'ops-menu' },
       { to: '/system/audit', label: 'menu.audit', icon: 'fact_check', testid: 'audit-menu' },
       { to: '/system/ai-access', label: 'menu.aiAccess', icon: 'smart_toy', testid: 'ai-access-menu' },
