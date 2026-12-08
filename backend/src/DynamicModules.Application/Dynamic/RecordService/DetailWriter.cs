@@ -300,9 +300,15 @@ public class DetailWriter(
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
         foreach (var (key, value) in input) merged[key] = value;
         var scaleOverrides = await scales.FormulaOverridesAsync(set.Child, merged, scaleHeader, ct);
+        Dictionary<string, JsonElement?> CopyOfInput()
+        {
+            var copy = new Dictionary<string, JsonElement?>(input);
+            References.ChainLookupMisses.Carry(input, copy);   // 預設鏈查不到的說明跟著輸入走到必填檢查
+            return copy;
+        }
         (Dictionary<string, JsonElement?> Values, Dictionary<string, string[]> Errors) ProcessRow(IReadOnlyDictionary<string, JsonElement?>? rollups) =>
             RecordValueProcessor.Process(
-                set.Child, new Dictionary<string, JsonElement?>(input), previous, userIds, registry, hidden.Permissions,
+                set.Child, CopyOfInput(), previous, userIds, registry, hidden.Permissions,
                 new RuleContext(time.Today, locale.Current, messages, locale.SystemDefault), validRefKeys,
                 rollupValues: rollups, parentValues: parentValues, systemKeys: systemKeys,
                 keepComputed: keepComputedRows && previous is not null

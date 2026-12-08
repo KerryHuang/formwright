@@ -1,0 +1,123 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using DynamicModules.TestSupport;
+using FluentAssertions;
+using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
+
+namespace DynamicModules.WebAPITests.Dynamic;
+
+/// <summary>
+/// tx1a §8.5：預設鏈的查表項查不到時，必填欄位的錯誤說明原因（LookupNotFound、LookupDateMissing），不是一般的「必填」。
+/// 虛構情境：報價單的匯率欄位依幣別與報價日查匯率表。
+/// </summary>
+[Trait("Category", "Postgres")]
+public class ChainLookupMissTests : IDisposable
+{
+    private const string Apps = Base + "/apps";
+    private readonly TestApp _app = new();
+    private readonly HttpClient _admin;
+
+    public ChainLookupMissTests() => _admin = _app.AsUser();
+
+    public void Dispose() => _app.Dispose();
+
+    private static string Package(bool required) => $$"""
+        {
+          "format": "formwright-app", "formatVersion": 23,
+          "manifest": { "id": "chain-miss", "version": "1.0.0", "name": { "zh-TW": "查不到測試" } },
+          "modules": [
+            { "code": "rate", "key": "cm-rate", "name": { "zh-TW": "匯率表" }, "kind": "standalone", "titleField": "ccy",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
+                { "code": "day", "type": "date", "label": { "zh-TW": "day" }, "config": { "required": true } },
+                { "code": "value", "type": "decimal", "label": { "zh-TW": "value" }, "config": { "scale": 4 } } ] } ] },
+            { "code": "quote", "key": "cm-quote", "name": { "zh-TW": "報價" }, "kind": "standalone", "titleField": "ccy",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
+                { "code": "qday", "type": "date", "label": { "zh-TW": "報價日" }, "config": {} },
+                { "code": "fx", "type": "decimal", "label": { "zh-TW": "匯率" },
+                  "config": { "scale": 4, "required": {{(required ? "true" : "false")}},
+                    "defaultChain": [ { "lookup": { "module": "rate",
+                      "match": [ { "field": "rate.ccy", "eq": "ccy" } ],
+                      "date": { "field": "rate.day", "onOrBefore": "qday" }, "value": "rate.value" } } ] } } ] } ] }
+          ]
+        }
+        """;
+
+    private async Task Open(bool required = true)
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package(required), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
+        (await _admin.PostAsJsonAsync($"{Apps}/packages/chain-miss/open", new { })).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    private async Task<Dictionary<string, string>> Keys(string module)
+    {
+        var fields = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{module}"))).GetProperty("blocks").EnumerateArray()
+            .SelectMany(b => b.GetProperty("fields").EnumerateArray());
+        return fields.ToDictionary(f => f.GetProperty("label").GetProperty("zh-TW").GetString()!, f => f.GetProperty("key").GetString()!);
+    }
+
+    private async Task AddRate(string ccy, string day, decimal value)
+    {
+        var k = await Keys("cm-rate");
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/cm-rate/records",
+            new { values = new Dictionary<string, object?> { [k["ccy"]] = ccy, [k["day"]] = day, [k["value"]] = value } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+    }
+
+    private async Task<HttpResponseMessage> Quote(string ccy, string? day, decimal? fx = null)
+    {
+        var k = await Keys("cm-quote");
+        var values = new Dictionary<string, object?> { [k["ccy"]] = ccy };
+        if (day is not null) values[k["報價日"]] = day;
+        if (fx is not null) values[k["匯率"]] = fx;
+        return await _admin.PostAsJsonAsync($"{Base}/modules/cm-quote/records", new { values });
+    }
+
+    [Fact]
+    public async Task Required_NotFound_SaysWhatWasLookedUp()
+    {
+        await Open();
+        await AddRate("EUR", "2026-12-01", 34m);
+        var res = await Quote("USD", "2026-12-05");
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().Contain("找不到USD在 2026-12-05 以前的匯率，請先在匯率表輸入，或在單上手動填寫");
+    }
+
+    [Fact]
+    public async Task Required_DateBlank_SaysToFillTheDateFirst()
+    {
+        await Open();
+        var res = await Quote("USD", day: null);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("要先填報價日，才查得到匯率；或在單上手動填寫匯率");
+    }
+
+    [Fact]
+    public async Task Required_ManualValue_Saves()
+    {
+        await Open();
+        (await Quote("USD", "2026-12-05", fx: 31.5m)).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Quote("USD", day: null, fx: 31.5m)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task Required_Found_FillsAndSaves()
+    {
+        await Open();
+        await AddRate("USD", "2026-12-01", 31.8m);
+        (await Quote("USD", "2026-12-05")).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task NotRequired_NotFound_StaysEmptyWithoutError()
+    {
+        await Open(required: false);
+        (await Quote("USD", "2026-12-05")).StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Quote("USD", day: null)).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+}

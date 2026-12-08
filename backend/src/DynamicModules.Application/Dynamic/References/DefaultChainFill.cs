@@ -1,4 +1,6 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
+using DynamicModules.Domain.Modules;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -52,12 +54,18 @@ public class DefaultChainFill(
             if (skip && !report) continue;
 
             var candidates = new List<JsonElement?>();
+            LookupConfig? evaluatedLookup = null;      // 這次求值過的查表項（用來說明查不到）
+            ChainLookupMisses.Clear(input, field.Key);
             var toReference = field is { Type: FieldType.Reference, Config.RefTarget: not null };
             foreach (var link in chain)
             {
                 JsonElement? candidate;
                 if (link.OnCreateOnly && previous is not null) candidate = null;
-                else if (link.Lookup is { } table) candidate = await lookups.ValueAsync(module, field, table, MergedRow(), parentValues, null, ct);
+                else if (link.Lookup is { } table)
+                {
+                    candidate = await lookups.ValueAsync(module, field, table, MergedRow(), parentValues, null, ct);
+                    if (DefaultChain.IsEmpty(candidate)) evaluatedLookup ??= table;
+                }
                 else if (link.FlaggedFieldId is { } flagged) candidate = await FlaggedAsync(field, flagged);
                 else candidate = await SourceValueAsync(link, RefIdOf(link));
                 // 參照的預設值照參照守衛與讀取權驗證（和使用者自己選的一樣）；不合法當成沒有值，往下一層
@@ -72,6 +80,8 @@ public class DefaultChainFill(
                         candidates[i] = null;
             var resolved = DefaultChain.Resolve(candidates);
             if (report) defaults![field.Key] = resolved;
+            if (!skip && DefaultChain.IsEmpty(resolved) && evaluatedLookup is { } missed
+                && await MissAsync(field, missed) is { } why) ChainLookupMisses.Add(input, field.Key, why);
             if (skip) { chainedKeys.Remove(field.Id); continue; }
             input[field.Key] = resolved;
             systemKeys.Add(field.Key);
@@ -118,6 +128,38 @@ public class DefaultChainFill(
                     ? id : null;
             }
             return ParseId(KeyOf(input.TryGetValue(r.Key, out var v) ? v : previous?.GetValueOrDefault(r.Key)));
+        }
+
+        // 查表項沒查到的說明：單據日期空白 → LookupDateMissing；其餘（條件值都齊了）→ LookupNotFound；條件有空白（基準值等）不說明
+        async Task<MessageRef?> MissAsync(Field field, LookupConfig lookup)
+        {
+            var row = MergedRow();
+            if (lookup.Date is { } date)
+            {
+                var dateKey = LookupReader.KeyOfField(date.OnOrBeforeFieldId);
+                var onDate = (date.Parent ? parentValues : row)?.GetValueOrDefault(dateKey);
+                if (DefaultChain.IsEmpty(onDate))
+                {
+                    var holder = date.Parent && ModuleRelations.DetailFieldOf(module)?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } pt
+                        ? await modules.GetByKeyAsync(pt.Key, includeChildren: true, ct) : module;
+                    var dateField = holder?.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == date.OnOrBeforeFieldId);
+                    return dateField is null ? null : MessageRef.Of(MessageText.LookupDateMissing, dateField.LabelI18n, field.LabelI18n);
+                }
+            }
+            if (LookupReader.Conditions(lookup, row, parentValues, null) is not { } conditions) return null;
+            if (await lookups.ModuleAsync(lookup.ModuleId, ct) is not { } source) return null;
+            var shown = new List<string>();
+            foreach (var (fieldId, value) in conditions)
+            {
+                var matchField = source.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fieldId);
+                var title = matchField?.Type == FieldType.Reference && long.TryParse(value, out var id) ? (await records.GetAsync(id, ct))?.Title : null;
+                shown.Add(string.IsNullOrEmpty(title) ? value : title);
+            }
+            var names = string.Join("／", shown);
+            var table = source.NameI18n;
+            if (lookup.Date is { } d && (d.Parent ? parentValues : row)?.GetValueOrDefault(LookupReader.KeyOfField(d.OnOrBeforeFieldId)) is { } on)
+                return MessageRef.Of(MessageText.LookupNotFound, names, on.ValueKind == JsonValueKind.String ? on.GetString()! : on.ToString(), field.LabelI18n, table);
+            return MessageRef.Of(MessageText.LookupNotFoundNoDate, names, field.LabelI18n, table);
         }
 
         // 本欄位參照的目標模組中，布林欄位為是、而且通過本欄位參照守衛的記錄；剛好一筆才採用，沒有或不只一筆都當成沒有值

@@ -113,8 +113,10 @@ public static class RecordValueProcessor
         foreach (var field in fields.Where(f => outcome.RequiredFieldIds.Contains(f.Id) && Writable(f)))
             if (!errors.ContainsKey(field.Key) && IsEmpty(values.GetValueOrDefault(field.Key)))
             {
+                // 預設鏈的查表項已求值但查不到：說明查不到的原因，取代一般的必填訊息（tx1a §8.5）
                 var custom = outcome.RequiredMessages.GetValueOrDefault(field.Id)?.Resolve(rules.Locale);
-                errors[field.Key] = [string.IsNullOrEmpty(custom) ? rules.Messages.Get(rules.Locale, MessageText.Required) : custom];
+                errors[field.Key] = [Dynamic.References.ChainLookupMisses.Get(input, field.Key)?.Resolve(rules.Messages, rules.Locale)
+                    ?? (string.IsNullOrEmpty(custom) ? rules.Messages.Get(rules.Locale, MessageText.Required) : custom)];
                 requiredMissing?.Add(field.Key);
             }
 
