@@ -225,9 +225,12 @@ public static class FormulaParser
             return (new FieldRefNode(id), type);
         }
 
+        private bool IsIntegerField(long id) =>
+            module.Blocks.SelectMany(b => b.Fields).Any(f => f.Id == id && f.Type == FieldType.Integer);
+
         private (FormulaNode, FormulaValueType) ParseCall(string name)
         {
-            if (name is not ("ROUND" or "IF" or "DATEDIFF" or "DATEADD" or "TODAY"))
+            if (name is not ("ROUND" or "ROUNDUP" or "ROUNDDOWN" or "IF" or "DATEDIFF" or "DATEADD" or "TODAY"))
                 throw new ParseException($"不支援的函式 {name}");
             Expect(Tk.LParen);
             var args = new List<(FormulaNode Node, FormulaValueType Type)>();
@@ -245,11 +248,17 @@ public static class FormulaParser
             {
                 case "TODAY":
                     return (new TodayNode(), FormulaValueType.Date);
-                case "ROUND":
+                case "ROUND" or "ROUNDUP" or "ROUNDDOWN":
                     RequireNumber(args[0], name);
-                    if (args[1].Node is not NumberNode { Value: var d } || d != decimal.Truncate(d) || d < 0 || d > 6)
-                        throw new ParseException("ROUND 的位數必須是 0 到 6 的整數");
-                    return (new RoundNode(args[0].Node, (int)d), FormulaValueType.Number);
+                    var digits = args[1].Node switch
+                    {
+                        NumberNode { Value: var d } when d == decimal.Truncate(d) && d >= 0 && d <= 6 => args[1].Node,
+                        NumberNode => throw new ParseException($"{name} 的位數必須是 0 到 6 的整數"),
+                        FieldRefNode r when IsIntegerField(r.FieldId) => args[1].Node,
+                        _ => throw new ParseException($"{name} 的位數必須是 0 到 6 的整數或整數欄位"),
+                    };
+                    var mode = name switch { "ROUNDUP" => RoundMode.Up, "ROUNDDOWN" => RoundMode.Down, _ => RoundMode.Nearest };
+                    return (new RoundNode(args[0].Node, digits, mode), FormulaValueType.Number);
                 case "DATEDIFF":
                     RequireDate(args[0], name);
                     RequireDate(args[1], name);

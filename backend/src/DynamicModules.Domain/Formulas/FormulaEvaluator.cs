@@ -9,6 +9,8 @@ public static class FormulaEvaluator
 {
     private const int DefaultScale = 2;
     private const decimal MaxDays = 3_000_000m;
+    /// <summary>ROUND 位數上限（同欄位小數上限 6，技術限制）。</summary>
+    private const int MaxRoundDigits = 6;
 
     /// <param name="scale">數字結果的小數位數；呼叫端傳欄位的 Config.Scale，null 用預設 2。日期結果不進位。</param>
     public static JsonElement? Evaluate(
@@ -60,8 +62,9 @@ public static class FormulaEvaluator
                     _ => r2 == 0 ? null : (object)(l / r2),
                 };
             case RoundNode rn:
-                return Eval(rn.Value, fields, values, today) is decimal rv
-                    ? Math.Round(rv, rn.Digits, MidpointRounding.AwayFromZero) : null;
+                if (Eval(rn.Value, fields, values, today) is not decimal rv
+                    || Eval(rn.Digits, fields, values, today) is not decimal rd) return null;
+                return RoundTo(rv, (int)Math.Clamp(decimal.Truncate(rd), 0, MaxRoundDigits), rn.Mode);
             case IfNode i:
                 return Eval(i.Condition, fields, values, today) is bool cond
                     ? Eval(cond ? i.Then : i.Else, fields, values, today) : null;
@@ -85,6 +88,16 @@ public static class FormulaEvaluator
                 return date.AddDays((int)decimal.Truncate(days));
             default: return null;
         }
+    }
+
+    private static decimal RoundTo(decimal v, int digits, RoundMode mode)
+    {
+        if (mode == RoundMode.Nearest) return Math.Round(v, digits, MidpointRounding.AwayFromZero);
+        var unit = 1m;
+        for (var i = 0; i < digits; i++) unit *= 10m;
+        var truncated = decimal.Truncate(v * unit) / unit;   // 趨近零
+        if (mode == RoundMode.Down || truncated == v) return truncated;
+        return truncated + Math.Sign(v) / unit;               // 遠離零
     }
 
     private static object? ReadField(Field f, IReadOnlyDictionary<string, JsonElement?> values)

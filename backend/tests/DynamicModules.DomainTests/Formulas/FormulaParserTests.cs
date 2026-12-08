@@ -16,6 +16,10 @@ public class FormulaParserTests
     [InlineData("IF({1}, 1, 2)", "IF 的第一個參數必須是比較或布林欄位")]
     [InlineData("IF({1} > 0, 1, TODAY())", "IF 兩個結果的型別必須相同")]
     [InlineData("ROUND({1}, 7)", "ROUND 的位數必須是 0 到 6 的整數")]
+    [InlineData("ROUNDUP({1}, 7)", "ROUNDUP 的位數必須是 0 到 6 的整數")]
+    [InlineData("ROUNDDOWN({1}, 1.5)", "ROUNDDOWN 的位數必須是 0 到 6 的整數")]
+    [InlineData("ROUND({1}, {2})", "ROUND 的位數必須是 0 到 6 的整數或整數欄位")]
+    [InlineData("ROUND({1}, {4})", "ROUND 的位數必須是 0 到 6 的整數或整數欄位")]
     [InlineData("FOO(1)", "不支援的函式 FOO")]
     [InlineData("{1} > 2", "比較只能用在 IF 裡")]
     public void Parse_Errors(string expr, string error)
@@ -53,6 +57,9 @@ public class FormulaParserTests
     [InlineData("DATEDIFF({4}, TODAY())", FormulaValueType.Number, new long[] { 4 })]
     [InlineData("DATEADD({4}, 7)", FormulaValueType.Date, new long[] { 4 })]
     [InlineData("{6} + 1", FormulaValueType.Number, new long[] { 6 })]
+    [InlineData("ROUND({2}, {1})", FormulaValueType.Number, new long[] { 2, 1 })]
+    [InlineData("ROUNDUP({2} * {3}, {1})", FormulaValueType.Number, new long[] { 2, 3, 1 })]
+    [InlineData("ROUNDDOWN({2}, 0)", FormulaValueType.Number, new long[] { 2 })]
     [InlineData("round(-{1} / 2, 2)", FormulaValueType.Number, new long[] { 1 })]
     [InlineData("IF({1} >= 10, {2}, 0)", FormulaValueType.Number, new long[] { 1, 2 })]
     public void Parse_Success(string expr, FormulaValueType type, long[] refs)

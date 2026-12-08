@@ -82,4 +82,28 @@ public class FormulaEvaluatorTests
             Fld(0, DynamicModules.Domain.Entities.Dynamic.FieldType.Integer));
         Assert.Equal(3m, FormulaEvaluator.Evaluate(new NumberNode(3), m, new Dictionary<string, JsonElement?>(), Today)!.Value.GetDecimal());
     }
+
+    [Theory]
+    [InlineData("ROUNDUP(1.231, 2)", 1.24)]
+    [InlineData("ROUNDUP(-1.231, 2)", -1.24)]
+    [InlineData("ROUNDDOWN(1.239, 2)", 1.23)]
+    [InlineData("ROUNDDOWN(-1.239, 2)", -1.23)]
+    [InlineData("ROUNDUP(1.2, 2)", 1.2)]
+    [InlineData("ROUNDUP(1.5, 0)", 2)]
+    public void Evaluate_RoundUpDown(string expr, double expected) =>
+        Assert.Equal((decimal)expected, Eval(expr, scale: 6)!.Value.GetDecimal());
+
+    [Theory]
+    [InlineData("ROUND", "2", 1.23)]
+    [InlineData("ROUND", "0", 1)]
+    [InlineData("ROUNDUP", "0", 2)]
+    [InlineData("ROUNDDOWN", "1", 1.2)]
+    [InlineData("ROUND", "9", 1.234567)]   // 位數夾在 0～6：9 -> 6
+    [InlineData("ROUND", "-3", 1)]         // 夾到 0
+    public void Evaluate_RoundDigitsFromIntegerField(string fn, string digits, double expected) =>
+        Assert.Equal((decimal)expected, Eval($"{fn}(1.234567, {{1}})", Values((1, digits)), scale: 6)!.Value.GetDecimal());
+
+    [Fact]
+    public void Evaluate_RoundDigitsFieldEmpty_ReturnsNull() =>
+        Assert.Null(Eval("ROUND(1.234, {1})"));
 }
