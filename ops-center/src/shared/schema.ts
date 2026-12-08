@@ -78,12 +78,12 @@ export function validate(schema: Schema, value: unknown, path = ""): Verdict {
   if (typeOf(value) === "object") {
     const obj = value as Record<string, unknown>;
     const props = (schema.properties ?? {}) as Record<string, Schema>;
-    for (const k of (schema.required ?? []) as string[]) if (!(k in obj)) return fail(`${path}/${esc(k)}`);
+    for (const k of (schema.required ?? []) as string[]) if (!Object.hasOwn(obj, k)) return fail(`${path}/${esc(k)}`);
     if (schema.additionalProperties === false) {
-      for (const k of Object.keys(obj)) if (!(k in props)) return fail(`${path}/${esc(k)}`);
+      for (const k of Object.keys(obj)) if (!Object.hasOwn(props, k)) return fail(`${path}/${esc(k)}`);
     }
     for (const [k, sub] of Object.entries(props)) {
-      if (!(k in obj)) continue;
+      if (!Object.hasOwn(obj, k)) continue;
       const r = validate(sub, obj[k], `${path}/${esc(k)}`);
       if (!r.ok) return r;
     }

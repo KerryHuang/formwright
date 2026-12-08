@@ -5,7 +5,8 @@ import type { Param } from "../shared/db";
 import { RELEASE_ADMIN_SCHEMA, validate } from "../shared/schema";
 import { DAY, iso } from "../shared/util";
 import type { ConsoleCtx, SessionInfo } from "./context";
-import { auditStmt, error, json } from "./http";
+import { flushPendingAuditsQuietly, pendingAuditStmtIf } from "../shared/audit-pending";
+import { error, json } from "./http";
 
 /** 清單最多回幾個指紋（技術限制）。 */
 export const ANON_LIST_LIMIT = 200;
@@ -145,15 +146,19 @@ export async function createRelease(c: ConsoleCtx, s: SessionInfo, req: Request)
   const v = validate(RELEASE_ADMIN_SCHEMA, candidate);
   if (!v.ok) return error("invalidInput", 400, { field: v.path.slice(1) });
   const version = candidate.version as string;
-  const inserted = await c.anon.run(
-    `INSERT OR IGNORE INTO release (version, published_utc, security, notes_url, withdrawn, created_utc, updated_utc)
-     VALUES (?, ?, ?, ?, 0, ?, ?)`,
-    version, candidate.publishedUtc as string, candidate.security ? 1 : 0, candidate.notesUrl as string | null, iso(now), iso(now),
-  );
+  // 版本寫入與稽核待送在同一批（同一個交易）；稽核再補送到 ops_core（另一個 D1），沒送成的之後補（審查 M8）。
+  // 待送排在寫入之前，條件是「版本還不存在」：重複新增（409）不留稽核
+  const [, inserted] = await c.anon.batch([
+    pendingAuditStmtIf(c.anon, now, { actor: "vendor", sessionRef: s.ref, action: "release.create", target: version, summary: JSON.stringify(candidate) },
+      `NOT EXISTS (SELECT 1 FROM release WHERE version = ?)`, [version]),
+    c.anon.stmt(
+      `INSERT OR IGNORE INTO release (version, published_utc, security, notes_url, withdrawn, created_utc, updated_utc)
+       VALUES (?, ?, ?, ?, 0, ?, ?)`,
+      version, candidate.publishedUtc as string, candidate.security ? 1 : 0, candidate.notesUrl as string | null, iso(now), iso(now),
+    ),
+  ]);
   if (inserted !== 1) return error("duplicate", 409);
-  // 稽核在 ops_core（另一個 D1，不能同一批）：新增成功後才寫，重複新增不留稽核
-  const a = auditStmt(c.db, now, { actor: "vendor", sessionRef: s.ref, action: "release.create", target: version, summary: JSON.stringify(candidate) });
-  await c.db.run(a.sql, ...a.params);
+  await flushPendingAuditsQuietly(c.db, c.anon);
   return json({ version }, 201);
 }
 
@@ -172,11 +177,13 @@ export async function updateRelease(c: ConsoleCtx, s: SessionInfo, version: stri
   }
   if (sets.length === 0) return error("invalidInput", 400, { field: "body" });
   const now = c.rt.now();
-  const changed = await c.anon.run(`UPDATE release SET ${sets.join(", ")}, updated_utc = ? WHERE version = ?`, ...params, iso(now), version);
+  const [, changed] = await c.anon.batch([
+    pendingAuditStmtIf(c.anon, now, { actor: "vendor", sessionRef: s.ref, action: "release.update", target: version, summary: JSON.stringify(b) },
+      `EXISTS (SELECT 1 FROM release WHERE version = ?)`, [version]),
+    c.anon.stmt(`UPDATE release SET ${sets.join(", ")}, updated_utc = ? WHERE version = ?`, ...params, iso(now), version),
+  ]);
   if (changed !== 1) return error("notFound", 404);
-  // 稽核在 ops_core（另一個 D1，不能同一批）：更新成功後才寫
-  const a = auditStmt(c.db, now, { actor: "vendor", sessionRef: s.ref, action: "release.update", target: version, summary: JSON.stringify(b) });
-  await c.db.run(a.sql, ...a.params);
+  await flushPendingAuditsQuietly(c.db, c.anon);
   return json({ version });
 }
 

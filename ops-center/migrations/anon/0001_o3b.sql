@@ -68,3 +68,15 @@ CREATE TABLE release (
   created_utc TEXT NOT NULL,
   updated_utc TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- 控制台稽核待送（審查 M8）：版本異動與這筆紀錄在同一個 batch（同一個交易）寫入；
+-- 之後再寫進 ops_core 的 console_audit（另一個 D1，不能同一批），成功就刪。沒送成的由之後的請求與每分鐘 cron 補送。
+CREATE TABLE audit_pending (
+  id INTEGER PRIMARY KEY,
+  created_utc TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  session_ref TEXT,
+  action TEXT NOT NULL,
+  target TEXT,
+  summary TEXT
+);

@@ -144,6 +144,29 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
     expect(await rows(`SELECT * FROM probe_sample`)).toHaveLength(1000);
   });
 
+  it("審查 M5：probe_sample 每天吃滿額度時，installation 與 anon_daily 的過期列連跑幾天最後都被清掉", async () => {
+    const { db } = countingDb();
+    const anon = anonDb();
+    await seedSamples(db, "old", NOW - 30 * DAY, 16000, 1000);
+    const old = iso(NOW - 120 * DAY);
+    await anon.run(
+      `INSERT INTO installation (id, label, first_seen_utc, last_seen_utc, last_version, database, os, container, report_day, report_count)
+       VALUES ('0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94', NULL, ?, ?, '1.2.0', 'sqlite', 'linux', 1, '2026-01-01', 1)`, old, old,
+    );
+    await anon.run(`INSERT INTO anon_daily (day, accepted) VALUES (?, 3)`, old.slice(0, 10));
+    const clock = new Clock(NOW);
+    const left = async () => (await rows<{ n: number }>(`SELECT COUNT(*) AS n FROM probe_sample`))[0]!.n;
+    for (let d = 0; d < 3; d++) {
+      await runDailyCron({ DB: env.DB, ANON: env.ANON }, { rt: runtime(clock, new FakeNet()), db, anon });
+      clock.advance(DAY);
+      // 每天額度不變：最多 10 批 × 500 列
+      expect(16000 - (await left())).toBeLessThanOrEqual((d + 1) * 10 * CLEANUP_BATCH);
+    }
+    expect(await anon.all(`SELECT id FROM installation`)).toHaveLength(0);
+    expect(await anon.all(`SELECT day FROM anon_daily WHERE day < '2026-09-01'`)).toHaveLength(0);
+    expect(await left()).toBeGreaterThan(0);
+  });
+
   it("ingest 其他路徑一律 404", async () => {
     const res = await ingest.fetch(new Request("https://ingest.example/nope"), { DB: env.DB, ANON: env.ANON });
     expect(res.status).toBe(404);

@@ -1,6 +1,7 @@
 // 控制台「匿名回報」與「版本」分頁 API（設計 §13.2 o3b、O3-AC25 的控制台篩選）。
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { flushPendingAudits } from "../src/shared/audit-pending";
 import { Db } from "../src/shared/db";
 import { consoleHarness } from "./console-helpers";
 import { anonDb } from "./helpers";
@@ -103,5 +104,47 @@ describe("控制台：版本分頁", () => {
     expect((await h.call("PATCH", "/api/releases/1.3.0", { cookie, body: { withdrawn: false }, csrf: false })).status).toBe(403);
     const audits = await new Db(env.DB).all<{ action: string }>(`SELECT action FROM console_audit WHERE action LIKE 'release.%' ORDER BY id`);
     expect(audits.map((a) => a.action)).toEqual(["release.create", "release.update"]);
+  });
+});
+
+describe("審查 M8 版本異動的稽核不會永久遺失", () => {
+  const audits = () => new Db(env.DB).all<{ action: string; target: string }>(`SELECT action, target FROM console_audit WHERE action LIKE 'release.%' ORDER BY id`);
+  const pending = () => anonDb().all(`SELECT id FROM audit_pending`);
+
+  it("core 稽核寫入失敗一次：版本已寫入、待送還在；補送後 core 恰好一筆、待送清空；再補送不重複", async () => {
+    const h = consoleHarness();
+    const cookie = await h.login();
+    const core = new Db(env.DB);
+    await core.run(`ALTER TABLE console_audit RENAME TO console_audit_x`);
+    const res = await h.call("POST", "/api/releases", { cookie, body: { version: "1.3.0" } });
+    await core.run(`ALTER TABLE console_audit_x RENAME TO console_audit`);
+    expect(res.status).toBe(201);
+    expect(await anonDb().first(`SELECT version FROM release`)).toEqual({ version: "1.3.0" });
+    expect(await pending()).toHaveLength(1);
+    expect(await audits()).toEqual([]);
+    // 重試補登回 409，也不多留待送
+    expect((await h.call("POST", "/api/releases", { cookie, body: { version: "1.3.0" } })).status).toBe(409);
+    expect(await pending()).toHaveLength(1);
+    // 之後的請求會補送
+    expect((await h.call("PATCH", "/api/releases/1.3.0", { cookie, body: { withdrawn: true } })).status).toBe(200);
+    expect((await audits()).map((a) => a.action)).toEqual(["release.create", "release.update"]);
+    expect(await pending()).toHaveLength(0);
+  });
+
+  it("補送中途失敗（core 已寫入、待送沒刪成）再補送，不會寫出兩筆", async () => {
+    const h = consoleHarness();
+    const cookie = await h.login();
+    const core = new Db(env.DB);
+    await core.run(`ALTER TABLE console_audit RENAME TO console_audit_x`);
+    await h.call("POST", "/api/releases", { cookie, body: { version: "1.3.0" } });
+    await core.run(`ALTER TABLE console_audit_x RENAME TO console_audit`);
+    const p = await anonDb().first<Record<string, string | null>>(`SELECT * FROM audit_pending`);
+    await core.run(
+      `INSERT INTO console_audit (created_utc, actor, session_ref, action, target, summary) VALUES (?, ?, ?, ?, ?, ?)`,
+      p!.created_utc!, p!.actor!, p!.session_ref!, p!.action!, p!.target!, p!.summary!,
+    );
+    await flushPendingAudits(core, anonDb());
+    expect(await audits()).toEqual([{ action: "release.create", target: "1.3.0" }]);
+    expect(await pending()).toHaveLength(0);
   });
 });

@@ -2,6 +2,7 @@
 // canonical = "fw1\n" + keyId + "\n" + timestamp + "\n" + method + "\n" + path + "\n" + hex(SHA-256(body))
 // signature = base64url(HMAC-SHA256(key, canonical))，標頭 X-FW-Signature: fw1=<signature>
 
+import { readBounded } from "./body";
 import { base64url, fromBase64url, toHex } from "./util";
 
 /** 時間戳與維運中心時鐘最多差幾秒（§17 技術限制）。 */
@@ -37,10 +38,8 @@ export async function verifySigned(req: Request, maxBytes: number, nowMs: number
   const ts = req.headers.get("x-fw-timestamp");
   const sig = req.headers.get("x-fw-signature");
   if (!keyId || !ts || !sig) return { ok: false, status: 400, code: "badRequest" };
-  const declared = Number(req.headers.get("content-length") ?? "0");
-  if (declared > maxBytes) return { ok: false, status: 413, code: "tooLarge" };
-  const body = new Uint8Array(await req.arrayBuffer());
-  if (body.byteLength > maxBytes) return { ok: false, status: 413, code: "tooLarge" };
+  const body = await readBounded(req, maxBytes);
+  if (body === null) return { ok: false, status: 413, code: "tooLarge" };
   const serverTime = Math.floor(nowMs / 1000);
   if (!/^[0-9]{1,12}$/.test(ts) || Math.abs(Number(ts) - serverTime) > CLOCK_SKEW_SECONDS) {
     return { ok: false, status: 401, code: "clockSkew", headers: { "x-fw-server-time": String(serverTime) } };

@@ -7,11 +7,18 @@ import { anonWrites, D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/esti
 import { findSetting, type IntSetting, type Settings } from "../shared/settings";
 import { DAY, dayStart, HOUR, iso, MINUTE } from "../shared/util";
 
-/** 清理：每批 500 列、每輪最多 10 批，沒清完明天繼續（§9.4，技術限制）。 */
+/**
+ * 清理：每批 500 列、每輪最多 10 批，沒清完明天繼續（§9.4，技術限制）。
+ * 各表輪流（round-robin）各取一批，不讓排前面的大表吃光額度（審查 M5）；刪 0 列的那一批不耗額度、該表本輪退出。
+ */
 export const CLEANUP_BATCH = 500;
 export const CLEANUP_MAX_BATCHES = 10;
 /** 登入碼紀錄保留 24 小時（§17 技術限制）。 */
 export const LOGIN_ROW_KEEP_MS = 24 * HOUR;
+
+/** 這一批要清的 occurrence（?1＝截止時間、?2＝批量）：照主鍵排序，重算與刪除用同一個定義。 */
+const OCC_BATCH = `(SELECT fingerprint, installation_id FROM anon_occurrence WHERE updated_utc < ?1 ORDER BY fingerprint, installation_id LIMIT ?2)`;
+const OCC_DOOMED = `(o.updated_utc < ?1 AND (o.fingerprint, o.installation_id) IN ${OCC_BATCH})`;
 
 export interface DailyContext {
   db: Db;
@@ -112,6 +119,8 @@ async function enqueueHeartbeat(c: DailyContext, from: number, to: number, now: 
 interface CleanupSpec {
   name: string;
   sql: string;
+  /** 同一個 batch 裡排在 sql 之前的陳述式（同樣的參數與批量），例如刪除前先重算聚合。 */
+  pre?: string;
   params: (string | number)[];
   /** 在哪個 D1 刪（沒給＝ops_core）。 */
   db?: Db;
@@ -161,9 +170,16 @@ export async function cleanup(db: Db, s: Settings, now: number, anon?: Db): Prom
     const anonCutoff = before(s.int("retention.anonDays"));
     specs.push(
       {
+        // 清 occurrence 時同一個 batch 先重算受影響指紋的 installs／total_count（審查 M6）：
+        // 以「保留中的客戶安裝 occurrence」為準；排序固定，重算與刪除看到的是同一批 500 列
         name: "anon_occurrence", db: anon, params: [anonCutoff],
-        sql: `DELETE FROM anon_occurrence WHERE (fingerprint, installation_id) IN
-                (SELECT fingerprint, installation_id FROM anon_occurrence WHERE updated_utc < ? LIMIT ?)`,
+        pre: `UPDATE anon_fingerprint SET
+                installs = (SELECT COUNT(*) FROM anon_occurrence o JOIN installation i ON i.id = o.installation_id
+                             WHERE o.fingerprint = anon_fingerprint.fingerprint AND i.label IS NULL AND NOT ${OCC_DOOMED}),
+                total_count = (SELECT COALESCE(SUM(o.count), 0) FROM anon_occurrence o JOIN installation i ON i.id = o.installation_id
+                                WHERE o.fingerprint = anon_fingerprint.fingerprint AND i.label IS NULL AND NOT ${OCC_DOOMED})
+              WHERE fingerprint IN (SELECT fingerprint FROM ${OCC_BATCH})`,
+        sql: `DELETE FROM anon_occurrence WHERE (fingerprint, installation_id) IN (SELECT fingerprint, installation_id FROM ${OCC_BATCH})`,
       },
       {
         name: "anon_fingerprint", db: anon, params: [anonCutoff],
@@ -181,14 +197,21 @@ export async function cleanup(db: Db, s: Settings, now: number, anon?: Db): Prom
   }
   let batches = 0;
   let deleted = 0;
-  for (const spec of specs) {
-    const target = spec.db ?? db;
-    while (batches < CLEANUP_MAX_BATCHES) {
-      const [n] = await target.batch([target.stmt(spec.sql, ...spec.params, CLEANUP_BATCH)]);
+  let active = specs;
+  while (batches < CLEANUP_MAX_BATCHES && active.length > 0) {
+    const next: CleanupSpec[] = [];
+    for (const spec of active) {
+      if (batches >= CLEANUP_MAX_BATCHES) break;
+      const target = spec.db ?? db;
+      const args = [...spec.params, CLEANUP_BATCH];
+      const stmts = [...(spec.pre ? [target.stmt(spec.pre, ...args)] : []), target.stmt(spec.sql, ...args)];
+      const n = (await target.batch(stmts)).at(-1) ?? 0;
+      if (n === 0) continue; // 空刪除不耗額度，這張表本輪清完
       batches++;
-      deleted += n ?? 0;
-      if ((n ?? 0) < CLEANUP_BATCH) break;
+      deleted += n;
+      if (n >= CLEANUP_BATCH) next.push(spec);
     }
+    active = next;
   }
   return { deleted, batches };
 }

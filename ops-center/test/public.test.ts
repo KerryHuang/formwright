@@ -1,6 +1,7 @@
 // fw-ops-public（設計 §7.4、§7.5、§8.2）：匿名回報收件、限流、聚合，版本清單。
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { cleanup } from "../src/ingest/daily";
 import { processAnonNotifications } from "../src/ingest/anon";
 import publicWorker, { handlePublic, type PublicEnv, TELEMETRY_MAX_BYTES } from "../src/public/index";
 import { Db } from "../src/shared/db";
@@ -240,6 +241,32 @@ describe("O3-AC25 跨安裝聚合與推播", () => {
     await h.post(report(A, { count: 4 }));
     const r = await new Db(env.ANON).first<{ total_count: number }>(`SELECT total_count FROM anon_fingerprint`);
     expect(r!.total_count).toBe(14);
+  });
+
+  it("審查 M3：同一安裝首次並行送兩份同指紋 count=3，total_count 是 3、installs 是 1", async () => {
+    const h = harness();
+    const rs = await Promise.all([h.post(report(A, { count: 3 })), h.post(report(A, { count: 3 }))]);
+    expect(rs.map((r) => r.status)).toEqual([202, 202]);
+    const f = await new Db(env.ANON).first<{ total_count: number; installs: number }>(`SELECT total_count, installs FROM anon_fingerprint`);
+    expect(f).toEqual({ total_count: 3, installs: 1 });
+    const o = await new Db(env.ANON).first<{ count: number }>(`SELECT count FROM anon_occurrence`);
+    expect(o!.count).toBe(3);
+  });
+
+  it("審查 M6：A 的 occurrence 過保留期被清後，A 用同一 UUID 再回報，安裝數仍是 2（不是 3）", async () => {
+    const h = harness();
+    await h.post(report(A));
+    h.clock.advance(60 * DAY);
+    await h.post(report(B));
+    h.clock.advance(40 * DAY); // A 距今 100 天（> 90）、B 40 天
+    const core = new Db(env.DB);
+    await cleanup(core, await loadSettings(core), h.clock.t, h.anon);
+    const fp = () => new Db(env.ANON).first<{ total_count: number; installs: number }>(`SELECT total_count, installs FROM anon_fingerprint`);
+    expect(await fp()).toEqual({ total_count: 3, installs: 1 });
+    await h.post(report(A));
+    expect(await fp()).toEqual({ total_count: 6, installs: 2 });
+    const occ = await new Db(env.ANON).first<{ n: number }>(`SELECT COUNT(*) AS n FROM anon_occurrence`);
+    expect(occ!.n).toBe(2);
   });
 
   it("寫入列數在估算（anonWrites＝每份 12 列）以內：單件回報", async () => {

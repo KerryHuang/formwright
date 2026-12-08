@@ -1490,6 +1490,227 @@
       "name": "不是物件",
       "path": "",
       "body": []
+    },
+    {
+      "name": "多一個欄位 constructor（原型屬性名稱）",
+      "path": "/constructor",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ],
+        "constructor": "任意內容"
+      }
+    },
+    {
+      "name": "事件多一個欄位 __proto__（原型屬性名稱）",
+      "path": "/items/0/__proto__",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "__proto__": {
+              "x": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "product 多一個欄位 toString（原型屬性名稱）",
+      "path": "/product/toString",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "toString": "x"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "呼叫框的檔名是電子郵件（不是產品資產）",
+      "path": "/items/0/frames/0",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "f@alice@example.org"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "呼叫框帶網址（不是產品資產檔名）",
+      "path": "/items/0/frames/0",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "f@https://example.invalid/app.js"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "呼叫框不是 .js 檔",
+      "path": "/items/0/frames/0",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "f@alice.example.org"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
     }
   ]
 }

@@ -6,6 +6,7 @@ import { processOutbox } from "../shared/outbox";
 import { type ChannelEnv, realRuntime, type Runtime } from "../shared/runtime";
 import { loadSettings, type Settings } from "../shared/settings";
 import { MINUTE } from "../shared/util";
+import { flushPendingAuditsQuietly } from "../shared/audit-pending";
 import { processAnonNotifications } from "./anon";
 import { runDaily } from "./daily";
 import { registerRelease, type ReleaseEnv } from "./releases";
@@ -37,6 +38,8 @@ export async function runMinute(env: IngestEnv, d: IngestDeps): Promise<void> {
   try {
     await runProbeRound(c);
   } finally {
+    // 控制台版本異動的稽核待送（審查 M8）：補送沒送成的；失敗下一分鐘再試，不影響其他工作
+    await flushPendingAuditsQuietly(d.db, d.anon);
     try {
       await processAnonNotifications(c);
     } finally {

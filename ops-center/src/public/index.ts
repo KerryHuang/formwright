@@ -3,6 +3,7 @@
 // 限流（O3-T11）：IP 與安裝識別碼每分鐘用 binding（不寫 D1）；binding 在執行環境不存在（例如免費方案不提供）時
 // 這兩道直接略過，只靠每安裝每日與全帳號每日的 D1 計數（§7.4 末段的退路）。
 
+import { readBounded } from "../shared/body";
 import { Db, type Stmt } from "../shared/db";
 import { realRuntime, type Runtime } from "../shared/runtime";
 import { RELEASES_SCHEMA, TELEMETRY_SCHEMA, validate } from "../shared/schema";
@@ -86,9 +87,8 @@ interface Report {
 
 /** §7.4 的順序：大小 → IP 限流 → 格式 → 安裝限流（每分鐘、每日）→ 全帳號每日 → 寫入 → 202。被擋的請求都不寫 D1。 */
 async function telemetry(req: Request, env: PublicEnv, d: PublicDeps): Promise<Response> {
-  if (Number(req.headers.get("content-length") ?? "0") > TELEMETRY_MAX_BYTES) return json({ code: "tooLarge" }, 413);
-  const bytes = new Uint8Array(await req.arrayBuffer());
-  if (bytes.byteLength > TELEMETRY_MAX_BYTES) return json({ code: "tooLarge" }, 413);
+  const bytes = await readBounded(req, TELEMETRY_MAX_BYTES);
+  if (bytes === null) return json({ code: "tooLarge" }, 413);
   if (await limited(env.IP_LIMITER, ipOf(req))) {
     return json({ code: "rateLimited" }, 429, { "retry-after": String(LIMITER_RETRY_SECONDS) });
   }
@@ -126,22 +126,16 @@ async function telemetry(req: Request, env: PublicEnv, d: PublicDeps): Promise<R
     return json({ code: "quotaExceeded" }, 503, { "retry-after": String(untilMidnight(now)) });
   }
 
-  await d.anon.batch(await writeReport(d.anon, r, now, settings));
+  await d.anon.batch(writeReport(d.anon, r, now, settings));
   return json({ accepted: r.items.length }, 202);
 }
 
 /** 一份回報的寫入（一個 batch＝一個交易，§7.4 第 6 步）。 */
-async function writeReport(db: Db, r: Report, now: number, settings: Settings): Promise<Stmt[]> {
+function writeReport(db: Db, r: Report, now: number, settings: Settings): Stmt[] {
   const nowIso = iso(now);
   const day = nowIso.slice(0, 10);
   // 同一份裡重複的指紋只算最後一件（產品不會這樣送；防呆，不讓同一列在一個 batch 裡加兩次）
   const items = [...new Map(r.items.map((i) => [i.fingerprint, i])).values()];
-  const marks = items.map(() => "?").join(", ");
-  const prev = await db.all<{ fingerprint: string; count: number }>(
-    `SELECT fingerprint, count FROM anon_occurrence WHERE installation_id = ? AND fingerprint IN (${marks})`,
-    r.installationId, ...items.map((i) => i.fingerprint),
-  );
-  const prevCount = new Map(prev.map((p) => [p.fingerprint, p.count]));
   const customer = r.label === null;
   const threshold = settings.int("anon.spreadThreshold");
   const stmts: Stmt[] = [
@@ -160,27 +154,18 @@ async function writeReport(db: Db, r: Report, now: number, settings: Settings): 
     ),
   ];
   for (const i of items) {
-    const before = prevCount.get(i.fingerprint);
-    // 增量：這份的累計－上次記的累計；累計變小（客戶清了資料或還原）時以這份為準
-    const delta = before === undefined || i.count < before ? i.count : i.count - before;
-    const newInstall = before === undefined ? 1 : 0;
-    stmts.push(db.stmt(
-      `INSERT INTO anon_occurrence (fingerprint, installation_id, count, first_seen_hour, last_seen_hour, last_version, updated_utc)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(fingerprint, installation_id) DO UPDATE SET
-         count = excluded.count,
-         last_seen_hour = MAX(last_seen_hour, excluded.last_seen_hour),
-         last_version = excluded.last_version,
-         updated_utc = excluded.updated_utc`,
-      i.fingerprint, r.installationId, i.count, i.firstSeenHour, i.lastSeenHour, i.lastVersion, nowIso,
-    ));
+    // 增量與「是否新安裝」在 batch 內以 occurrence 的當下值計算（審查 M3：不在交易外讀舊值，並行重送不會重複加總）。
+    // 所以指紋的 upsert 排在 occurrence 之前。增量：這份的累計－上次記的累計；沒有前值或累計變小（客戶清了資料或還原）時以這份為準。
     // 只計客戶安裝（label NULL）；示範與開發的只留 occurrence，不加總、不推播（§7.5）
-    const addCount = customer ? delta : 0;
-    const addInstalls = customer ? newInstall : 0;
     stmts.push(db.stmt(
       `INSERT INTO anon_fingerprint (fingerprint, fingerprint_version, source, exception_type, title_key, route, frames,
          total_count, installs, first_seen_hour, last_seen_hour, first_version, last_version, created_utc, updated_utc, notify_pending)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14, CASE WHEN ?9 >= 1 THEN 1 ELSE 0 END)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, d.add_count, d.add_installs, ?10, ?11, ?12, ?13, ?14, ?14,
+              CASE WHEN d.add_installs >= 1 THEN 1 ELSE 0 END
+         FROM (SELECT CASE WHEN ?9 = 0 THEN 0 WHEN prev IS NULL OR ?8 < prev THEN ?8 ELSE ?8 - prev END AS add_count,
+                      CASE WHEN ?9 = 1 AND prev IS NULL THEN 1 ELSE 0 END AS add_installs
+                 FROM (SELECT (SELECT count FROM anon_occurrence WHERE fingerprint = ?1 AND installation_id = ?16) AS prev)) d
+        WHERE true
        ON CONFLICT(fingerprint) DO UPDATE SET
          total_count = total_count + excluded.total_count,
          installs = installs + excluded.installs,
@@ -195,7 +180,17 @@ async function writeReport(db: Db, r: Report, now: number, settings: Settings): 
            WHEN installs + excluded.installs >= ?15 AND spread_notified_utc IS NULL THEN 1
            ELSE notify_pending END`,
       i.fingerprint, i.fingerprintVersion, i.source, i.exceptionType, i.titleKey, i.route, JSON.stringify(i.frames),
-      addCount, addInstalls, i.firstSeenHour, i.lastSeenHour, i.firstVersion, i.lastVersion, nowIso, threshold,
+      i.count, customer ? 1 : 0, i.firstSeenHour, i.lastSeenHour, i.firstVersion, i.lastVersion, nowIso, threshold, r.installationId,
+    ));
+    stmts.push(db.stmt(
+      `INSERT INTO anon_occurrence (fingerprint, installation_id, count, first_seen_hour, last_seen_hour, last_version, updated_utc)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(fingerprint, installation_id) DO UPDATE SET
+         count = excluded.count,
+         last_seen_hour = MAX(last_seen_hour, excluded.last_seen_hour),
+         last_version = excluded.last_version,
+         updated_utc = excluded.updated_utc`,
+      i.fingerprint, r.installationId, i.count, i.firstSeenHour, i.lastSeenHour, i.lastVersion, nowIso,
     ));
   }
   return stmts;
