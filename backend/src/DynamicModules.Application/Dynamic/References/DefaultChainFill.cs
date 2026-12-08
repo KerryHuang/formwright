@@ -23,7 +23,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// </summary>
 public class DefaultChainFill(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups, LookupCandidates allowed,
-    ReferenceValidator refs, ReferenceFill fill)
+    ReferenceValidator refs, ReferenceFill fill, Common.Time.IBusinessTime time)
 {
     /// <param name="parentValues">明細列的表頭值（這次存檔後）；表頭模組或不需要時 null。</param>
     /// <param name="changedParentRefIds">這次請求改了值的表頭參照欄位 Id。</param>
@@ -119,6 +119,10 @@ public class DefaultChainFill(
         {
             var row = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
             foreach (var (key, value) in input) row[key] = value;
+            // 新增時「預設今天」的日期欄位在這一步之後才補值：查表用的單據日期（報價日期等）要先當成今天，否則查不到
+            if (previous is null)
+                foreach (var f in fields.Where(f => f.Config.DefaultToday && DefaultChain.IsEmpty(row.GetValueOrDefault(f.Key))))
+                    row[f.Key] = JsonSerializer.SerializeToElement(time.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
             return row;
         }
 
@@ -136,7 +140,10 @@ public class DefaultChainFill(
             if (OwnRefChanged(r.Id))
             {
                 var key = KeyOf(input[r.Key]);
-                return key is not null && validRefKeys.TryGetValue(r.Id, out var valid) && ParseId(key) is { } id && valid.Contains(id.ToString())
+                // 本欄位前面的鏈剛帶出的參照（例：幣別）已照守衛與讀取權驗過，後面的鏈（匯率讀它的固定匯率）可以用
+                var chained = chainedKeys.TryGetValue(r.Id, out var fromChain) && key is not null && fromChain.Contains(key);
+                return key is not null && ParseId(key) is { } id
+                    && (chained || validRefKeys.TryGetValue(r.Id, out var valid) && valid.Contains(id.ToString()))
                     ? id : null;
             }
             return ParseId(KeyOf(input.TryGetValue(r.Key, out var v) ? v : previous?.GetValueOrDefault(r.Key)));
