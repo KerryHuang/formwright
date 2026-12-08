@@ -181,6 +181,29 @@ public class ChainSecurityTests : IDisposable
         body.Should().Contain("找不到符合條件的fx");
     }
 
+    // ---- s2ha 審查建議：查表提示同樣不從範圍外的參照反推 ----
+
+    [Theory]
+    [InlineData("own", false)]
+    [InlineData("all", true)]
+    public async Task LookupHints_ReferenceOutsideTheReadersScope_NoHints(string partnerScope, bool hinted)
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true);
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", partnerScope, add: false);
+        var partner = await Create(_admin, "cs-partner", new() { [(await Keys("cs-partner"))["name"]] = "機密對象" });
+        var r = await Keys("cs-rate");
+        await Create(_admin, "cs-rate", new() { [r["ccy"]] = "USD", [r["supplier"]] = "S", [r["partner"]] = partner, [r["day"]] = "2026-12-01", [r["value"]] = 31.2m });
+        var k = await Keys("cs-quote");
+        var quote = await Create(_admin, "cs-quote", new() { [k["ccy"]] = "USD", [k["supplier"]] = "S", [k["partner"]] = partner, [k["qday"]] = "2026-12-05" });
+
+        (await JsonOf(await _admin.GetAsync($"{Base}/records/{quote}"))).TryGetProperty("hints", out _).Should().BeTrue("管理者看得到對象，照常提示");
+        var read = await JsonOf(await _sales.GetAsync($"{Base}/records/{quote}"));
+        read.TryGetProperty("hints", out var hints).Should().Be(hinted, read.ToString());
+        if (hinted) hints[0].GetProperty("kind").GetString().Should().Be("asOf");
+    }
+
     [Fact]
     public async Task NotFoundMessage_EverythingVisible_StillNamesTheValues()
     {

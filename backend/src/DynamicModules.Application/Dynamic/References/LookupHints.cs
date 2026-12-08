@@ -21,7 +21,7 @@ public sealed record RecordHint(string Field, string Kind, IReadOnlyDictionary<s
 /// 只看表頭（本模組）欄位；欄位本身、查表條件的來源欄位或日期欄位讀者看不到時不提示（不從提示反推看不到的值）。
 /// 門檻是模組層政策 lookup.deviationWarnPercent、lookup.staleWarnDays（0＝不提示）。
 /// </summary>
-public class LookupHints(LookupReader lookups, IPolicyReader policies)
+public class LookupHints(LookupReader lookups, IPolicyReader policies, Domain.Repositories.Dynamic.IRecordRepository records)
 {
     public const string AsOf = "asOf", Stale = "stale", Deviation = "deviation";
 
@@ -34,7 +34,7 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies)
         foreach (var field in fields)
         {
             if (field.Config.DefaultChain?.FirstOrDefault(l => l.Lookup is not null)?.Lookup is not { } lookup || !reader.CanSee(field)) continue;
-            if (!SourcesVisible(lookup, fields, reader)) continue;
+            if (!SourcesVisible(lookup, fields, reader) || !await ReferencesInScopeAsync(lookup, fields, values, ct)) continue;
             if (await lookups.HitAsync(module, field, lookup, values, null, null, ct) is not { Value: { ValueKind: JsonValueKind.Number } found } hit)
                 continue;
             if (hit.Date is { } on)
@@ -63,6 +63,24 @@ public class LookupHints(LookupReader lookups, IPolicyReader policies)
         var ids = lookup.Match.Where(m => m.EqFieldId is not null).Select(m => m.EqFieldId!.Value);
         if (lookup.Date is { } d) ids = ids.Append(d.OnOrBeforeFieldId);
         return ids.All(id => fields.FirstOrDefault(f => f.Id == id) is { } f && reader.CanSee(f));
+    }
+
+    /// <summary>
+    /// 查表條件來源是參照欄位時，參照到的記錄要在讀者的讀取範圍內（同 d7961308 查不到訊息的做法）；
+    /// 看不到那筆就不提示，免得從提示反推範圍外記錄的查表值與日期。空值不算看不到。
+    /// </summary>
+    private async Task<bool> ReferencesInScopeAsync(LookupConfig lookup, List<Field> fields, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct)
+    {
+        foreach (var id in lookup.Match.Where(m => m.EqFieldId is not null).Select(m => m.EqFieldId!.Value))
+        {
+            if (fields.FirstOrDefault(f => f.Id == id) is not { Type: FieldType.Reference } source) continue;
+            if (LookupMatch.KeyOf(values.GetValueOrDefault(source.Key)) is not { } key) continue;
+            if (!long.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var refId)) return false;
+            var record = await records.GetAsync(refId, ct);
+            var module = record is null || record.DeleteFlag ? null : await lookups.ModuleAsync(record.ModuleId, ct);
+            if (module is null || await lookups.ReadPermissionsAsync(module, ct) is not { } perms || !perms.InScope(record!.OwnerUserId)) return false;
+        }
+        return true;
     }
 
     private static string Text(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
