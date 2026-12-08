@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { runMinute } from "../src/ingest/index";
 import { isDue, pickDue, PROBES_PER_ROUND, type Target } from "../src/ingest/probe";
 import { Settings } from "../src/shared/settings";
-import { MINUTE } from "../src/shared/util";
+import { hash32, MINUTE } from "../src/shared/util";
 import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, ready, resendOk, rows, runtime, telegramOk } from "./helpers";
 
 const T0 = Date.UTC(2026, 11, 8, 2, 1, 0); // 分鐘數不是 5 的倍數
@@ -146,19 +146,61 @@ describe("探測（O3-AC03、O3-AC04、§6.2）", () => {
     expect(s.net.calls.filter((c) => c.url === DEMO)).toHaveLength(2);
   });
 
-  it("單輪上限：超過 20 個到期目標時多出的排到下一分鐘", () => {
+  const many = (n: number, interval: number): Target[] => Array.from({ length: n }, (_, i) => ({
+    id: `t${String(i).padStart(2, "0")}`, name: `t${i}`, url: "https://x.example.com", interval_minutes: interval, enabled: 1,
+    state: "up", state_since_utc: null, last_error: null,
+  }));
+
+  it("M2 單輪上限的公平排程：25 個每分鐘目標、上限 20，連續兩輪內每個目標至少探一次，且每輪不超過上限、不積壓", () => {
     const settings = new Settings(new Map());
-    const targets: Target[] = Array.from({ length: 25 }, (_, i) => ({
-      id: `t${i}`, name: `t${i}`, url: "https://x.example.com", interval_minutes: 1, enabled: 1,
-      state: "up", state_since_utc: null, last_error: null,
-    }));
-    const m = 1000;
-    expect(targets.every((t) => isDue(t, m, settings))).toBe(true);
-    const first = pickDue(targets, m, settings);
-    expect(first.due).toHaveLength(PROBES_PER_ROUND);
-    expect(first.overflow).toBe(5);
-    const second = pickDue(targets, m + 1, settings);
-    expect(second.due.slice(0, 5).map((t) => t.id)).toEqual(first.due.length ? targets.slice(20).map((t) => t.id) : []);
+    const targets = many(25, 1);
+    let cursor: string | null = null;
+    const seen = new Map<string, number>();
+    for (let m = 1000; m < 1100; m++) {
+      const r = pickDue(targets, m, settings, cursor);
+      expect(r.due.length).toBeLessThanOrEqual(PROBES_PER_ROUND);
+      expect(r.overflow).toBe(5); // 不會越積越多
+      expect(r.due.every((t) => isDue(t, m, settings))).toBe(true); // 只探這一分鐘到期的，沒有遞延佇列
+      for (const t of r.due) seen.set(t.id, (seen.get(t.id) ?? 0) + 1);
+      if (m === 1001) expect(seen.size).toBe(25);
+      cursor = r.cursor;
+    }
+    // 100 輪 × 20 個 ＝ 2000 次，平均分給 25 個目標（每個 80 次）
+    expect([...seen.values()].every((n) => n === 80)).toBe(true);
+  });
+
+  it("M2 同一分鐘到期的 25 個每小時目標：連續兩個到期時點內每個目標都探到（不會每小時都輪空同一批）", () => {
+    const settings = new Settings(new Map());
+    const ids: string[] = [];
+    for (let i = 0; ids.length < 25; i++) if (hash32(`h${i}`) % 60 === 0) ids.push(`h${i}`);
+    const targets: Target[] = ids.map((id) => ({ ...many(1, 60)[0]!, id }));
+    let cursor: string | null = null;
+    const seen = new Set<string>();
+    for (const m of [60_000, 60_060]) {
+      const r = pickDue(targets, m, settings, cursor);
+      expect(r.due).toHaveLength(PROBES_PER_ROUND);
+      r.due.forEach((t) => seen.add(t.id));
+      cursor = r.cursor;
+    }
+    expect(seen.size).toBe(25);
+  });
+
+  it("M2 排程游標存在 D1：連續兩分鐘的 cron 合起來探到全部 25 個目標；沒超過上限時不寫游標", async () => {
+    const s = setup();
+    for (let i = 0; i < 25; i++) await addTarget(s.db, { id: `t${String(i).padStart(2, "0")}`, interval: 1, state: "up" });
+    s.net.on(/\.example\.com\//, () => ready());
+    await s.tick();
+    s.clock.t = T0 + MINUTE;
+    await s.tick();
+    const hit = new Set(s.net.calls.filter((c) => c.url.includes(".example.com/")).map((c) => c.url));
+    expect(hit.size).toBe(25);
+    expect(await rows(`SELECT key FROM ops_state WHERE key = 'probe.cursor'`)).toHaveLength(1);
+
+    await s.db.run(`DELETE FROM probe_target WHERE id >= 't10'`);
+    await s.db.run(`DELETE FROM ops_state`);
+    s.clock.t = T0 + 2 * MINUTE;
+    await s.tick();
+    expect(await rows(`SELECT key FROM ops_state`)).toHaveLength(0);
   });
 
   it("推播規則關掉探測時不排推播（§16.3 notify.*Rules）", async () => {

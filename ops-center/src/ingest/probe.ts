@@ -40,13 +40,28 @@ export function isDue(t: Target, minute: number, settings: Settings): boolean {
   return (minute + (hash32(t.id) % interval)) % interval === 0;
 }
 
-/** 這一輪要探的目標：上一分鐘超過上限沒探到的先探，再補這一分鐘的，最多 PROBES_PER_ROUND 個。 */
-export function pickDue(targets: Target[], minute: number, settings: Settings): { due: Target[]; overflow: number } {
-  const dueAt = (m: number) => targets.filter((t) => t.enabled === 1 && isDue(t, m, settings));
-  const carried = dueAt(minute - 1).slice(PROBES_PER_ROUND);
-  const now = dueAt(minute).filter((t) => !carried.includes(t));
-  const all = [...carried, ...now];
-  return { due: all.slice(0, PROBES_PER_ROUND), overflow: Math.max(0, all.length - PROBES_PER_ROUND) };
+/** 排程游標在 ops_state 的鍵（§6.2）：超過單輪上限時，記下這一輪最後探到的目標 id。 */
+export const PROBE_CURSOR_KEY = "probe.cursor";
+
+/**
+ * 這一輪要探的目標（§6.2）：只取這一分鐘到期的，依 id 排序後從游標之後開始輪，繞回開頭，最多 PROBES_PER_ROUND 個。
+ * 超過上限時回新的游標（這一輪最後一個 id），下一次超量時從它之後接著輪，所有到期目標都會輪到；
+ * 沒探到的不遞延（不會越積越多），等它下一次到期再輪。沒超過上限時游標不變、不寫入。
+ */
+export function pickDue(
+  targets: Target[],
+  minute: number,
+  settings: Settings,
+  cursor: string | null,
+): { due: Target[]; overflow: number; cursor: string | null } {
+  const dueNow = targets
+    .filter((t) => t.enabled === 1 && isDue(t, minute, settings))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (dueNow.length <= PROBES_PER_ROUND) return { due: dueNow, overflow: 0, cursor };
+  const start = cursor === null ? 0 : dueNow.findIndex((t) => t.id > cursor);
+  const from = start < 0 ? 0 : start;
+  const due = [...dueNow.slice(from), ...dueNow.slice(0, from)].slice(0, PROBES_PER_ROUND);
+  return { due, overflow: dueNow.length - PROBES_PER_ROUND, cursor: due[due.length - 1]!.id };
 }
 
 /** 判定成功：HTTP 200 且 JSON status 為 ready；不跟隨轉址（§6.1）。 */
@@ -96,7 +111,9 @@ export async function runProbeRound(c: ProbeContext): Promise<ProbeRoundResult> 
   const targets = await c.db.all<Target>(
     `SELECT id, name, url, interval_minutes, enabled, state, state_since_utc, last_error FROM probe_target WHERE enabled = 1`,
   );
-  const { due, overflow } = pickDue(targets, minute, c.settings);
+  const cursorRow = await c.db.first<{ value: string }>(`SELECT value FROM ops_state WHERE key = ?`, PROBE_CURSOR_KEY);
+  const previousCursor = cursorRow?.value ?? null;
+  const { due, overflow, cursor } = pickDue(targets, minute, c.settings, previousCursor);
   if (due.length === 0) return { probed: 0, overflow };
 
   const timeoutMs = c.settings.int("probe.timeoutMs");
@@ -114,6 +131,13 @@ export async function runProbeRound(c: ProbeContext): Promise<ProbeRoundResult> 
 
   const decidedAt = c.rt.now();
   const stmts: Stmt[] = [];
+  // 只有超過上限時游標才會變，平常不多一筆寫入（§9）
+  if (cursor !== null && cursor !== previousCursor) {
+    stmts.push(c.db.stmt(
+      `INSERT INTO ops_state (key, value, updated_utc) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_utc = excluded.updated_utc`,
+      PROBE_CURSOR_KEY, cursor, iso(decidedAt),
+    ));
+  }
   for (const t of due) {
     if (undecided.has(t.id)) continue;
     const r = results.get(t.id)!;

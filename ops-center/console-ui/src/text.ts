@@ -17,7 +17,7 @@ export function since(iso: string | null | undefined): string {
 export const STATE_TEXT: Record<string, string> = { up: "正常", down: "掛掉", unknown: "未判定" };
 
 export const WARNING_TEXT: Record<string, string> = {
-  probeScheduleFull: "探測排程已滿：有一分鐘到期的目標超過單輪上限，多出的會延後一分鐘",
+  probeScheduleFull: "探測排程已滿：有一分鐘到期的目標超過單輪上限，超出的目標輪流跳過一次、等下一次到期再探",
   emailFallbackNotConfigured: "Email 備援已開但未設定",
 };
 
