@@ -22,7 +22,7 @@ import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
 import ColumnChooser from 'src/presentation/dynamic/list/ColumnChooser.vue';
 import ExportMenu from 'src/presentation/dynamic/list/ExportMenu.vue';
-import { cardColumnsOf, cellClass, fieldColumn } from 'src/presentation/dynamic/list/field-column';
+import { cardColumnsOf, cellClass, fieldColumn, modifierColumns } from 'src/presentation/dynamic/list/field-column';
 import FilterPanel from 'src/presentation/dynamic/list/FilterPanel.vue';
 import ImportDialog from 'src/presentation/dynamic/list/ImportDialog.vue';
 import SortEditor from 'src/presentation/dynamic/list/SortEditor.vue';
@@ -156,6 +156,7 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
       field: (r: DynamicRecord) => r.title, classes: codeTitle.value ? 'code' : title && cellClass(title.type) === 'cell-code' ? 'cell-code' : undefined,
     }] : []),
     ...listed.map((f) => fieldColumn(f, t, locale.value)),
+    ...modifierColumns(pageData.value?.items ?? [], t),
     {
       name: 'modifiedTime', label: t('dynamic.modifiedTime'), align: 'left',
       field: (r) => date.formatDate(new Date(r.modifiedTime), 'YYYY-MM-DD HH:mm'),

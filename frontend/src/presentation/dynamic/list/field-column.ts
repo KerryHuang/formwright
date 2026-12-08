@@ -26,3 +26,18 @@ export function cardColumnsOf(cols: CardColumn[], schema: ModuleSchema | undefin
   const inHeader = new Set(['title', schema?.titleFieldKey, schema?.workflow?.statusFieldKey]);
   return cols.filter((c) => !inHeader.has(c.name) && c.value !== '');
 }
+
+/** 系統自動寫入的來源身分前綴：外部資料來源（匯率自動更新等）以 `feed:<App.Id>.<code>` 寫入記錄；對應成通用文字，不寫死模組。 */
+const FEED_IDENTITY_PREFIX = 'feed:';
+
+/** 記錄修改者的顯示文字：外部資料來源顯示「資料自動更新」，其他身分原樣顯示。 */
+export function modifierLabel(userId: string | null | undefined, t: (key: string) => string): string {
+  if (!userId) return '';
+  return userId.startsWith(FEED_IDENTITY_PREFIX) ? t('dynamic.modifiedByFeed') : userId;
+}
+
+/** 修改者欄：只在目前這頁有記錄是外部資料來源寫入時才出現（一般列表不多一欄）。 */
+export function modifierColumns(rows: readonly DynamicRecord[], t: (key: string) => string): QTableColumn<DynamicRecord>[] {
+  if (!rows.some((r) => r.modifiedUserId?.startsWith(FEED_IDENTITY_PREFIX))) return [];
+  return [{ name: 'modifiedBy', label: t('dynamic.modifiedBy'), align: 'left', field: (r) => modifierLabel(r.modifiedUserId, t) }];
+}
