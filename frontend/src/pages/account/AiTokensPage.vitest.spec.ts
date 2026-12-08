@@ -244,6 +244,35 @@ describe('AiTokensPage', () => {
     expect(q('ai-scope-business.read')!.getAttribute('aria-label') ?? q('ai-scope-business.read')!.textContent).toContain('讀取業務資料');
   });
 
+  it('offers the design read scope only when me/mcp lists it, unticked by default, and sends it once ticked', async () => {
+    api.getMyMcp.mockResolvedValue({ ...INFO, scopes: ['business.read', 'business.write', 'design.read'] });
+    api.createMcpToken.mockResolvedValue(CREATED);
+    await mountPage();
+    await click('ai-create');
+    const design = q('ai-scope-design.read')!;
+    expect(design.getAttribute('aria-checked')).toBe('false');
+    expect(design.textContent).toContain('讀取模組設計：查看模組、欄位、規則、檢視與報表的定義（唯讀）');
+    expect(q('ai-scope-design.write')).toBeNull();
+    await click('ai-scope-design.read');
+    await fill('ai-name', '設計');
+    await fill('ai-password', 'pw-123456');
+    await click('ai-submit');
+    expect(api.createMcpToken.mock.calls[0]![0]).toMatchObject({ scopes: ['business.read', 'design.read'] });
+  });
+
+  it('shows no design scope checkbox when me/mcp does not list it (policy off or no designer rights)', async () => {
+    await mountPage();
+    await click('ai-create');
+    expect(q('ai-scope-business.read')).not.toBeNull();
+    expect(q('ai-scope-design.read')).toBeNull();
+  });
+
+  it('labels a design read token in the token list with the plain-language scope text', async () => {
+    api.getMyMcpTokens.mockResolvedValue([TOKEN({ scopes: ['business.read', 'design.read'] })]);
+    await mountPage();
+    expect(q('ai-token-1')!.textContent).toContain('讀取模組設計');
+  });
+
   it('shows an error when me/mcp cannot be read', async () => {
     api.getMyMcp.mockRejectedValue({ status: 500 });
     await mountPage();
