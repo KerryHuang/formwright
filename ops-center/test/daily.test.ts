@@ -88,7 +88,8 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
          VALUES (?, NULL, ?, ?, '1.2.0', 'sqlite', 'linux', 1, '2026-01-01', 1)`, id, at, at,
       );
     }
-    for (const [fp, at] of [["aaaaaaaaaaaaaaaa", old], ["bbbbbbbbbbbbbbbb", keep]] as const) {
+    // occurrence 跟著自己的安裝（同一份回報一起更新）：過期的指紋掛過期的安裝、保留的掛保留的
+    for (const [fp, at, inst] of [["aaaaaaaaaaaaaaaa", old, "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94"], ["bbbbbbbbbbbbbbbb", keep, "1a8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a95"]] as const) {
       await anon.run(
         `INSERT INTO anon_fingerprint (fingerprint, fingerprint_version, source, exception_type, title_key, route, frames, total_count, installs,
            first_seen_hour, last_seen_hour, first_version, last_version, created_utc, updated_utc, notify_pending)
@@ -97,7 +98,7 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
       );
       await anon.run(
         `INSERT INTO anon_occurrence (fingerprint, installation_id, count, first_seen_hour, last_seen_hour, last_version, updated_utc)
-         VALUES (?, '0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '1.2.0', ?)`, fp, at,
+         VALUES (?, ?, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '1.2.0', ?)`, fp, inst, at,
       );
     }
 

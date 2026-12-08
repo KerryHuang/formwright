@@ -269,6 +269,49 @@ describe("O3-AC25 跨安裝聚合與推播", () => {
     expect(occ!.n).toBe(2);
   });
 
+  it("審查 M6（r2）：清理額度用完時，仍有 occurrence 的指紋與安裝不被刪；原安裝再送同累計，聚合不歸零", async () => {
+    const h = harness();
+    const F1 = "0000000000000001";
+    const F2 = "fffffffffffffff2"; // 排在 F1 之後：occurrence 依 fingerprint 排序取批，輪不到 F2
+    await h.post(report(A, { fp: F2, count: 3 }));
+    await h.post(report(B, { fp: F1, count: 1 }));
+    // F1 另有 5000 個安裝各一筆 occurrence（安裝本身也在），讓 occurrence 一天清不完
+    const anon = new Db(env.ANON);
+    const old = iso(NOW);
+    await anon.batch([
+      anon.stmt(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 5000)
+                 INSERT INTO installation (id, label, first_seen_utc, last_seen_utc, last_version, database, os, container, report_day, report_count)
+                 SELECT printf('i%05d', x), NULL, ?1, ?1, '1.2.0', 'sqlite', 'linux', 1, '2026-12-08', 1 FROM n`, old),
+      anon.stmt(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 5000)
+                 INSERT INTO anon_occurrence (fingerprint, installation_id, count, first_seen_hour, last_seen_hour, last_version, updated_utc)
+                 SELECT ?1, printf('i%05d', x), 1, '2026-12-08T03:00:00Z', '2026-12-08T09:00:00Z', '1.2.0', ?2 FROM n`, F1, old),
+    ]);
+    h.clock.advance(100 * DAY);
+    const core = new Db(env.DB);
+    await cleanup(core, await loadSettings(core), h.clock.t, h.anon);
+    const orphanFp = await anon.first<{ n: number }>(`SELECT COUNT(*) AS n FROM anon_occurrence o
+      WHERE NOT EXISTS (SELECT 1 FROM anon_fingerprint f WHERE f.fingerprint = o.fingerprint)`);
+    const orphanInst = await anon.first<{ n: number }>(`SELECT COUNT(*) AS n FROM anon_occurrence o
+      WHERE NOT EXISTS (SELECT 1 FROM installation i WHERE i.id = o.installation_id)`);
+    expect({ fp: orphanFp!.n, inst: orphanInst!.n }).toEqual({ fp: 0, inst: 0 });
+    expect(await anon.first(`SELECT COUNT(*) AS n FROM anon_occurrence WHERE fingerprint = ?`, F2)).toEqual({ n: 1 });
+    await h.post(report(A, { fp: F2, count: 3 }));
+    const f2 = await anon.first<{ total_count: number; installs: number }>(
+      `SELECT total_count, installs FROM anon_fingerprint WHERE fingerprint = ?`, F2);
+    expect(f2).toEqual({ total_count: 3, installs: 1 });
+  });
+
+  it("審查 M6（r2）：新建指紋時不受殘留的舊 occurrence 影響（增量與安裝數照新指紋算）", async () => {
+    const h = harness();
+    const anon = new Db(env.ANON);
+    await anon.batch([anon.stmt(
+      `INSERT INTO anon_occurrence (fingerprint, installation_id, count, first_seen_hour, last_seen_hour, last_version, updated_utc)
+       VALUES (?, ?, 3, '2026-12-01T03:00:00Z', '2026-12-01T09:00:00Z', '1.1.0', ?)`, FP, A, iso(NOW - DAY))]);
+    await h.post(report(A, { count: 3 }));
+    const f = await anon.first<{ total_count: number; installs: number }>(`SELECT total_count, installs FROM anon_fingerprint`);
+    expect(f).toEqual({ total_count: 3, installs: 1 });
+  });
+
   it("寫入列數在估算（anonWrites＝每份 12 列）以內：單件回報", async () => {
     const h = harness();
     await h.post(report(A));

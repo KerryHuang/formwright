@@ -1,8 +1,8 @@
 // 控制台「匿名回報」與「版本」分頁 API（設計 §13.2 o3b、O3-AC25 的控制台篩選）。
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { flushPendingAudits } from "../src/shared/audit-pending";
-import { Db } from "../src/shared/db";
+import { flushPendingAudits, pendingAuditStmtIf } from "../src/shared/audit-pending";
+import { Db, type Param } from "../src/shared/db";
 import { consoleHarness } from "./console-helpers";
 import { anonDb } from "./helpers";
 
@@ -109,7 +109,7 @@ describe("控制台：版本分頁", () => {
 
 describe("審查 M8 版本異動的稽核不會永久遺失", () => {
   const audits = () => new Db(env.DB).all<{ action: string; target: string }>(`SELECT action, target FROM console_audit WHERE action LIKE 'release.%' ORDER BY id`);
-  const pending = () => anonDb().all(`SELECT id FROM audit_pending`);
+  const pending = () => anonDb().all(`SELECT event_id FROM audit_pending`);
 
   it("core 稽核寫入失敗一次：版本已寫入、待送還在；補送後 core 恰好一筆、待送清空；再補送不重複", async () => {
     const h = consoleHarness();
@@ -140,11 +140,39 @@ describe("審查 M8 版本異動的稽核不會永久遺失", () => {
     await core.run(`ALTER TABLE console_audit_x RENAME TO console_audit`);
     const p = await anonDb().first<Record<string, string | null>>(`SELECT * FROM audit_pending`);
     await core.run(
-      `INSERT INTO console_audit (created_utc, actor, session_ref, action, target, summary) VALUES (?, ?, ?, ?, ?, ?)`,
-      p!.created_utc!, p!.actor!, p!.session_ref!, p!.action!, p!.target!, p!.summary!,
+      `INSERT INTO console_audit (event_id, created_utc, actor, session_ref, action, target, summary) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      p!.event_id!, p!.created_utc!, p!.actor!, p!.session_ref!, p!.action!, p!.target!, p!.summary!,
     );
     await flushPendingAudits(core, anonDb());
     expect(await audits()).toEqual([{ action: "release.create", target: "1.3.0" }]);
     expect(await pending()).toHaveLength(0);
+  });
+
+  it("r2 反例：兩個補送者並行，舊紀錄刪掉後新紀錄重用編號，慢的補送者不會誤刪新紀錄", async () => {
+    const h = consoleHarness();
+    const cookie = await h.login();
+    const core = new Db(env.DB);
+    await core.run(`ALTER TABLE console_audit RENAME TO console_audit_x`);
+    await h.call("POST", "/api/releases", { cookie, body: { version: "1.3.0" } });
+    await core.run(`ALTER TABLE console_audit_x RENAME TO console_audit`);
+    expect(await pending()).toHaveLength(1);
+    let interleaved = false;
+    // 慢的補送者 A：已讀到舊紀錄，第一次要寫 core 前，B 已經送完並刪掉舊紀錄、又有一筆新異動進待送
+    class SlowCore extends Db {
+      override async run(sql: string, ...params: Param[]): Promise<number> {
+        if (!interleaved) {
+          interleaved = true;
+          await flushPendingAudits(new Db(env.DB), anonDb());
+          const anon = anonDb();
+          await anon.batch([pendingAuditStmtIf(anon, Date.UTC(2026, 11, 8, 10, 0, 0),
+            { actor: "vendor", sessionRef: "abcd1234", action: "release.update", target: "1.3.0", summary: "{}" }, "1 = 1", [])]);
+        }
+        return super.run(sql, ...params);
+      }
+    }
+    await flushPendingAudits(new SlowCore(env.DB), anonDb());
+    const left = (await anonDb().all<{ action: string }>(`SELECT action FROM audit_pending`)).map((r) => r.action);
+    const sent = (await audits()).map((a) => a.action);
+    expect({ sent, left }).toEqual({ sent: ["release.create"], left: ["release.update"] });
   });
 });

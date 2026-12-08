@@ -182,12 +182,16 @@ export async function cleanup(db: Db, s: Settings, now: number, anon?: Db): Prom
         sql: `DELETE FROM anon_occurrence WHERE (fingerprint, installation_id) IN (SELECT fingerprint, installation_id FROM ${OCC_BATCH})`,
       },
       {
+        // 仍有 occurrence 的指紋與安裝不刪（審查 M6 r2）：occurrence 一天清不完時，先刪父資料會留下孤兒，
+        // 之後重算與增量都會算錯；等它的 occurrence 清完，隔天再刪
         name: "anon_fingerprint", db: anon, params: [anonCutoff],
-        sql: `DELETE FROM anon_fingerprint WHERE fingerprint IN (SELECT fingerprint FROM anon_fingerprint WHERE updated_utc < ? LIMIT ?)`,
+        sql: `DELETE FROM anon_fingerprint WHERE fingerprint IN (SELECT f.fingerprint FROM anon_fingerprint f WHERE f.updated_utc < ?
+                AND NOT EXISTS (SELECT 1 FROM anon_occurrence o WHERE o.fingerprint = f.fingerprint) LIMIT ?)`,
       },
       {
         name: "installation", db: anon, params: [anonCutoff],
-        sql: `DELETE FROM installation WHERE id IN (SELECT id FROM installation WHERE last_seen_utc < ? LIMIT ?)`,
+        sql: `DELETE FROM installation WHERE id IN (SELECT i.id FROM installation i WHERE i.last_seen_utc < ?
+                AND NOT EXISTS (SELECT 1 FROM anon_occurrence o WHERE o.installation_id = i.id) LIMIT ?)`,
       },
       {
         name: "anon_daily", db: anon, params: [anonCutoff.slice(0, 10)],

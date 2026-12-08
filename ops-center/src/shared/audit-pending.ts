@@ -1,5 +1,6 @@
 // 跨 D1 的稽核待送（審查 M8）：ops_anon 的異動與待送紀錄同一個 batch 寫入，再補送到 ops_core 的 console_audit。
-// 去重：補送前先看 core 是否已有同一筆（時間、行為人、session、行為、目標、摘要全相同），所以「core 寫成功但刪待送失敗」重送也只留一筆。
+// 識別：每筆待送在建立時產生 UUID（event_id），不會重用；core 以 event_id 的唯一索引去重、刪待送也只比對 event_id，
+// 所以「core 寫成功但刪待送失敗」重送只留一筆，並行補送也不會誤刪別筆（審查 M8 r2）。
 
 import type { Db, Param, Stmt } from "./db";
 import { iso } from "./util";
@@ -8,14 +9,14 @@ import type { AuditEntry } from "../console/http";
 /** 條件待送：和異動放同一批、排在異動之前，條件用異動前的狀態判斷（沿用 auditStmtIf 的做法）。 */
 export function pendingAuditStmtIf(anon: Db, now: number, e: AuditEntry, whereSql: string, whereParams: Param[]): Stmt {
   return anon.stmt(
-    `INSERT INTO audit_pending (created_utc, actor, session_ref, action, target, summary)
-     SELECT ?, ?, ?, ?, ?, ? WHERE ${whereSql}`,
-    iso(now), e.actor, e.sessionRef, e.action, e.target ?? null, e.summary ?? null, ...whereParams,
+    `INSERT INTO audit_pending (event_id, created_utc, actor, session_ref, action, target, summary)
+     SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${whereSql}`,
+    crypto.randomUUID(), iso(now), e.actor, e.sessionRef, e.action, e.target ?? null, e.summary ?? null, ...whereParams,
   );
 }
 
 interface PendingRow {
-  id: number;
+  event_id: string;
   created_utc: string;
   actor: string;
   session_ref: string | null;
@@ -29,18 +30,18 @@ const FLUSH_LIMIT = 50;
 /** 把待送的稽核寫進 core 並刪掉待送；任何一步出錯就停（下次再補），不丟例外給呼叫端以外的人決定。回傳這次送出幾筆。 */
 export async function flushPendingAudits(core: Db, anon: Db): Promise<number> {
   const rows = await anon.all<PendingRow>(
-    `SELECT id, created_utc, actor, session_ref, action, target, summary FROM audit_pending ORDER BY id LIMIT ?`, FLUSH_LIMIT,
+    `SELECT event_id, created_utc, actor, session_ref, action, target, summary FROM audit_pending ORDER BY created_utc, event_id LIMIT ?`,
+    FLUSH_LIMIT,
   );
   let sent = 0;
   for (const r of rows) {
     await core.run(
-      `INSERT INTO console_audit (created_utc, actor, session_ref, action, target, summary)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6
-        WHERE NOT EXISTS (SELECT 1 FROM console_audit WHERE created_utc = ?1 AND actor = ?2 AND session_ref IS ?3
-                            AND action = ?4 AND target IS ?5 AND summary IS ?6)`,
-      r.created_utc, r.actor, r.session_ref, r.action, r.target, r.summary,
+      `INSERT INTO console_audit (event_id, created_utc, actor, session_ref, action, target, summary)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (event_id) WHERE event_id IS NOT NULL DO NOTHING`,
+      r.event_id, r.created_utc, r.actor, r.session_ref, r.action, r.target, r.summary,
     );
-    await anon.run(`DELETE FROM audit_pending WHERE id = ?`, r.id);
+    await anon.run(`DELETE FROM audit_pending WHERE event_id = ?`, r.event_id);
     sent++;
   }
   return sent;

@@ -157,6 +157,7 @@ function writeReport(db: Db, r: Report, now: number, settings: Settings): Stmt[]
     // 增量與「是否新安裝」在 batch 內以 occurrence 的當下值計算（審查 M3：不在交易外讀舊值，並行重送不會重複加總）。
     // 所以指紋的 upsert 排在 occurrence 之前。增量：這份的累計－上次記的累計；沒有前值或累計變小（客戶清了資料或還原）時以這份為準。
     // 只計客戶安裝（label NULL）；示範與開發的只留 occurrence，不加總、不推播（§7.5）
+    // 指紋還不存在時不看前值（審查 M6 r2）：殘留的舊 occurrence 不能讓新指紋的增量與安裝數變成 0
     stmts.push(db.stmt(
       `INSERT INTO anon_fingerprint (fingerprint, fingerprint_version, source, exception_type, title_key, route, frames,
          total_count, installs, first_seen_hour, last_seen_hour, first_version, last_version, created_utc, updated_utc, notify_pending)
@@ -164,7 +165,8 @@ function writeReport(db: Db, r: Report, now: number, settings: Settings): Stmt[]
               CASE WHEN d.add_installs >= 1 THEN 1 ELSE 0 END
          FROM (SELECT CASE WHEN ?9 = 0 THEN 0 WHEN prev IS NULL OR ?8 < prev THEN ?8 ELSE ?8 - prev END AS add_count,
                       CASE WHEN ?9 = 1 AND prev IS NULL THEN 1 ELSE 0 END AS add_installs
-                 FROM (SELECT (SELECT count FROM anon_occurrence WHERE fingerprint = ?1 AND installation_id = ?16) AS prev)) d
+                 FROM (SELECT (SELECT o.count FROM anon_occurrence o WHERE o.fingerprint = ?1 AND o.installation_id = ?16
+                               AND EXISTS (SELECT 1 FROM anon_fingerprint f WHERE f.fingerprint = ?1)) AS prev)) d
         WHERE true
        ON CONFLICT(fingerprint) DO UPDATE SET
          total_count = total_count + excluded.total_count,
