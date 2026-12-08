@@ -130,7 +130,7 @@ repo 內的落點：
 
 ```
 ops-center/
-  package.json            # bun；wrangler、vitest、@cloudflare/vitest-pool-workers
+  package.json            # bun；wrangler、vitest、@cloudflare/vitest-plugin（原 vitest-pool-workers，已改名）
   wrangler.example.jsonc  # 範例；真正的 wrangler.jsonc 由部署腳本從 secrets 產生，.gitignore 排除
   migrations/core/        # ops_core 的 D1 migration（SQL，部署時套用）
   migrations/anon/        # ops_anon 的 D1 migration
@@ -334,7 +334,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 ### 6.1 探測目標
 
-- 目標存在 `ops_core.probe_target`，由廠商在控制台新增：網址（只收 https）、間隔（分鐘，空白＝廠商設定 `probe.defaultIntervalMinutes`，出廠 1）、可選地關聯到一個雲端實例。
+- 目標存在 `ops_core.probe_target`，由廠商在控制台新增：網址（只收 https）、間隔（分鐘，空白＝廠商設定 `probe.defaultIntervalMinutes`，出廠 1）、可選地關聯到一個雲端實例（關聯欄位在 o3c 的 `core/0002` 隨實例表加；o3a 的目標還沒有這一欄）。
 - 研發期只有一個目標：**目前實際對外的 Demo** 的 `/api/health/ready`，間隔做成可設定、出廠 60 分鐘（維運設計 U12；O3-U5 使用者裁決 2026-12-06，理由與成本見 §16.1）。間隔與網址一樣存 D1 的目標列（空白時沿用 `probe.defaultIntervalMinutes`，但 Demo 目標建立時就填 60）。網址存 D1、不進 repo，也不在文件或程式寫死是哪個平台（Render 或 Azure 都可能，換平台時改 D1 一個值）。
 - 判定成功：HTTP 200 且 JSON `status` 為 `ready`。其他狀態碼、逾時（`probe.timeoutMs`，出廠 10 秒）、TLS 錯誤、DNS 錯誤都算失敗，記錯誤代碼（`http503`、`timeout`、`tls`、`dns`、`network`、`badBody`）。不跟隨轉址（301／302 算失敗，代碼 `redirect`）。
 
@@ -354,7 +354,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 | `down` | 成功 | 狀態改 `up` | 「恢復」：掛了多久，回覆原推播 |
 | `up` | 成功 | 無 | 無 |
 
-5. 延遲樣本：只在分鐘數是 5 的倍數那一輪寫（`probe_sample`），每個目標每天最多 288 列；保留 7 天（維運設計 U3），每日彙總一列（次數、失敗數、最大與中位延遲、掛掉分鐘數）保留 90 天。
+5. 延遲樣本（`probe_sample`）：間隔 5 分鐘以上的目標每次探測都寫一列；間隔不到 5 分鐘的只在分鐘數是 5 的倍數那一輪寫〔o3a 實作補：原寫一律「分鐘數是 5 的倍數那一輪」，間隔 60 分鐘的 Demo 因雜湊錯開可能永遠碰不到 5 的倍數，與 §9.2 的估算也不符〕；每個目標每天最多 288 列；保留 7 天（維運設計 U3），每日彙總一列（次數、失敗數、最大與中位延遲、掛掉分鐘數）保留 90 天。
 
 **單輪上限**（Workers 免費每次呼叫 50 個 subrequest，D1 查詢 50 次）：每輪最多探 20 個目標、重試 10 個、送 10 則推播，其餘 subrequest 留給 D1。超過 20 個目標時把多出的排到下一分鐘並在控制台總覽顯示「探測排程已滿」。正式規模另議（§2 不做）。
 
@@ -412,9 +412,9 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 維運中心自己掛了（程式錯、額度用完、帳號被停）時，用兩道從外面看：
 
-1. **每日心跳**：每日 cron（UTC 00:05，台灣 08:05）推一則靜音 Telegram：「維運中心正常：監控 N 個目標、M 個雲端實例；昨天推播 X 則、新事件 Y 件、匿名回報 Z 份；D1 寫入估計 W 列（額度 10 萬）」。哪天早上沒收到就是出事了。
+1. **每日心跳**：每日 cron（UTC 00:05，台灣 08:05）推一則靜音 Telegram：「維運中心正常：監控 N 個目標、M 個雲端實例；昨天推播 X 則、新事件 Y 件、匿名回報 Z 份；D1 寫入估計 W 列（額度 10 萬）」。哪天早上沒收到就是出事了。（o3a 的心跳只有目標數、推播數與 D1 寫入估計；實例、新事件由 o3c，匿名回報份數由 o3b 補上。）
 2. **GitHub Actions 每 10 分鐘探測**（`ops-center-watchdog.yml`，排程 `*/10 * * * *`）：
-   - 打 `fw-ops-ingest` 的 `GET /health`。健康端點做一次 D1 讀取，回 `{ status, lastProbeSampleUtc }`；最後一筆探測樣本超過 15 分鐘（技術限制）表示 cron 沒在跑，算失敗。不另寫「cron 最後執行時間」（每分鐘一次寫入，§9）。
+   - 打 `fw-ops-ingest` 的 `GET /health`。健康端點做一次 D1 讀取，回 `{ status, lastProbeSampleUtc }`；最後一筆探測樣本比「目標的間隔（不足 5 分鐘以 5 分鐘計）＋15 分鐘（技術限制）」還舊表示 cron 沒在跑，算失敗；有多個目標時任一個照間隔出現就算正常，剛新增還沒有樣本的目標從建立時間起算。〔o3a 實作補：原寫「超過 15 分鐘」，但 Demo 間隔 60 分鐘時樣本本來就一小時一筆，會一直誤報。〕沒有任何啟用中的目標時回 503 `noTargets`（看不出 cron 有沒有在跑，不當成正常）。不另寫「cron 最後執行時間」（每分鐘一次寫入，§9）。
    - 失敗時，從 GitHub 直接呼叫 Telegram Bot API（bot token 與 chat id 放 GitHub secrets），**完全不經 Cloudflare**。
    - 去重：用 `gh run list` 讀這個 workflow 上一次的結論，只在「上次成功、這次失敗」時推「維運中心沒有回應」，「上次失敗、這次成功」時推「維運中心恢復」；job 本身以失敗結束，Actions 頁面看得到紅色。
    - 限制：GitHub 排程高負載時會延遲；公開 repo 60 天沒有活動會停用排程（這個 repo 每天都有 commit，風險低）。延遲與停用都列已知限制（§15）。
@@ -604,11 +604,11 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 | 3 | Cloudflare 帳號 ID | 使用者複製 | GitHub secret `CLOUDFLARE_ACCOUNT_ID` | 不進 repo |
 | 4 | 部署用 API token | 使用者在 Cloudflare 建立（權限：Workers Scripts 編輯、D1 編輯；範圍只限這個帳號） | GitHub secret `CLOUDFLARE_API_TOKEN` | `ops-center.yml` 部署用 |
 | 5 | 控制台 session 金鑰（登入碼與 session 雜湊用，§13.2） | 實作者以腳本產生 32 位元組亂數 | `fw-ops-console` 的 wrangler secret `CONSOLE_SESSION_KEY`（base64url；部署腳本從 GitHub secret 同名值寫入） | 不經使用者。原案的 Zero Trust、Access 與 `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` 不再需要（使用者 2026-12-08 裁決 O3-U10），不要建立。換這把金鑰＝全部 session 與未用的登入碼立即作廢 |
-| 6 | D1 兩個資料庫 | 實作者以 API token 建（`ops_core`、`ops_anon`） | 資料庫 ID → GitHub secrets `D1_CORE_ID`、`D1_ANON_ID` | 部署腳本產生 `wrangler.jsonc` |
+| 6 | D1 兩個資料庫 | 部署 workflow 以 API token 依名稱找、找不到就建（`ops_core` 在 o3a、`ops_anon` 在 o3b） | 資料庫 ID 不存 GitHub secret | 主控裁決（2026-12-08）：`ops-center.yml` 以 `wrangler d1 list --json` 依名稱找 ID，找不到就 `wrangler d1 create`，再產生 `wrangler.jsonc`；理由是免去人工轉存 ID |
 | 7 | Telegram bot | 使用者找 BotFather 建立 | bot token → wrangler secret `TELEGRAM_BOT_TOKEN`（`fw-ops-ingest` 與 `fw-ops-console` 都要設）＋GitHub secret（看門狗用） | 也用於控制台登入碼（§13.2）；沒設時控制台一律拒絕登入 |
 | 8 | 廠商的 Telegram 聊天 id | 使用者先對 bot 送 `/start`，實作者以 `getUpdates` 讀出 | wrangler secret `TELEGRAM_CHAT_ID`（`fw-ops-ingest` 與 `fw-ops-console` 都要設）＋GitHub secret | 只推到這個聊天；也用於控制台登入碼，登入碼只送這個聊天、不接受請求帶入的收件者（§13.2） |
 | 9 | Resend 帳號 | 使用者開（帳號信箱＝廠商收告警的信箱） | — | 研發期不需網域 |
-| 10 | Resend API key（只給「寄信」權限） | 使用者建立 | wrangler secret `RESEND_API_KEY`；收件信箱 → `VENDOR_ALERT_EMAIL`（部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK` 為 `on` 時，`fw-ops-console` 也要設這兩項，登入碼備援只寄這個信箱，§13.2） | 權限名稱以 Resend 後台為準（⚠️ 未驗證有沒有「只寄信」的權限選項）；訂閱授權的啟用服務若要共用同一個 Resend 帳號寄信，另發一把 key，不與本項共用（訂閱授權設計 §21） |
+| 10 | Resend API key（只給「寄信」權限） | 使用者建立 | wrangler secret `RESEND_API_KEY`；收件信箱 → `VENDOR_ALERT_EMAIL`（`fw-ops-ingest` 與 `fw-ops-console` 都設：控制台的「推播測試」與佇列重送也會寄信；登入碼的 Email 備援仍只在部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK` 為 `on` 時才用，且只寄這個信箱，§13.2） | 權限名稱以 Resend 後台為準（⚠️ 未驗證有沒有「只寄信」的權限選項）；訂閱授權的啟用服務若要共用同一個 Resend 帳號寄信，另發一把 key，不與本項共用（訂閱授權設計 §21） |
 | 11 | 密封金鑰、發版金鑰（控制台 session 金鑰見第 5 項） | 實作者以腳本產生 32 位元組亂數 | `KEY_SEALING_KEY`（wrangler secret）；`RELEASE_HMAC_KEY`（wrangler secret）＝GitHub secret `OPS_CENTER_RELEASE_KEY` | 不經使用者 |
 | 12 | Demo 的部署標籤 | 使用者或實作者在 Demo 所在平台的後台加環境變數 | `OpsCenter__Label=demo` | 讓 Demo 的匿名回報不進統計 |
 | 13 | （選填）自有網域 | 使用者 | 接到 Cloudflare 帳號 | 有了才能：寄信給雲端客戶（Resend 驗證網域）、在匿名端點前加 WAF 速率限制、控制台不用 workers.dev |
@@ -1033,7 +1033,7 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | O3-T16 | 產品對外 HTTP：具名 `HttpClient`、逾時 15 秒、不跟隨轉址、只 https（Development 例外 localhost） | 第一個對外呼叫，先把規則定死 |
 | O3-T17 | 「最近送出內容」先寫原文再送，結果寫回同一列 | 送到一半當掉也看得到送了什麼 |
 | O3-T18 | 政策加 `Edition` 欄位做版別過濾；不適用的 PUT 回 409 | mcpO1、mcpO2 也要用；政策頁不顯示無效的開關 |
-| O3-T19 | 維運中心測試用 vitest＋`@cloudflare/vitest-pool-workers`（Workers 執行環境、本機 D1）；部署由 `ops-center.yml` 在 main 改到 `ops-center/**` 且測試通過後跑，`wrangler.jsonc` 由 secrets 產生 | 和產品的 vitest 同一套工具；帳號與資料庫 ID 不進 repo |
+| O3-T19 | 維運中心測試用 vitest＋`@cloudflare/vitest-plugin`（原 `@cloudflare/vitest-pool-workers`，2026 年改名、舊名不再更新；Workers 執行環境、本機 D1）；部署由 `ops-center.yml` 在 main 改到 `ops-center/**` 且測試通過後跑，`wrangler.jsonc` 由 secrets 產生 | 和產品的 vitest 同一套工具；帳號與資料庫 ID 不進 repo |
 | O3-T20 | 事件新加 `Frames` 欄，新開時寫入、不回填 | 匿名特徵要呼叫框；舊事件沒有原始 stack 的穩定解析，回填不值得 |
 
 以下 O3-T21–T28 是 2026-12-08 改控制台登入時主控定的技術細節（可推翻）：
@@ -1051,7 +1051,7 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 
 ### 16.3 維運中心的設定登記（單一來源：`ops-center/src/shared/settings.ts`）
 
-出廠值與範圍只寫在這一個登記處，D1 `setting` 表只存覆寫值，控制台從 API 讀（鐵則 2 的單一來源，比照產品 `PolicyCatalog`）。
+出廠值與範圍只寫在這一個登記處，D1 `setting` 表只存覆寫值，控制台從 API 讀（鐵則 2 的單一來源，比照產品 `PolicyCatalog`）。各子段只登記自己用得到的項目：o3a 有 `probe.*`、`notify.telegramMaxPerHour`、`notify.emailMaxPerHour`、`notify.*Rules`（規則鍵 `probe`、`heartbeat`）、`console.*` 與 `retention.probeSampleDays`、`retention.probeDailyDays`、`retention.notifyOutboxDays`、`retention.consoleAuditDays`；`push.*`、`notify.renotifyHours`、`notify.regressionRaise`、雲端事件的規則鍵與保留天數在 o3c，`anon.*` 與匿名的保留天數在 o3b。
 
 | 代碼 | 說明 | 出廠 | 範圍 |
 |---|---|---|---|
@@ -1117,7 +1117,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 - 「立即檢查」同一管理員 60 秒一次；「已回報廠商」看最近 10 分鐘內的推送成功。
 - 呼叫框最多 3 個、每個 200 字。
 - 控制台：session 最後使用時間最多每 5 分鐘寫一次；送 Telegram 登入碼逾時 10 秒；登入碼紀錄保留 24 小時，過期 session 每日清。
-- 維運中心：時間窗 300 秒；每輪最多探 20 個目標、重試 10 個、送 10 則推播；Telegram 文字截到 3500 字；清理每批 500 列、每日最多 10 批；看門狗 15 分鐘沒有探測樣本算 cron 停擺；GitHub 看門狗每 10 分鐘。
+- 維運中心：時間窗 300 秒；每輪最多探 20 個目標、重試 10 個、送 10 則推播；Telegram 文字截到 3500 字；清理每批 500 列、每日最多 10 批；看門狗在「目標間隔＋15 分鐘」沒有探測樣本算 cron 停擺（§6.6）；GitHub 看門狗每 10 分鐘。
 - 研發期使用 Cloudflare 免費額度（已知限制，§9.3）。
 
 ## 18. ERP 對照
@@ -1164,9 +1164,9 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 - ⚠️ Worker 對 Render（同在 Cloudflare 後面）的探測回應是否正常（o3a 實測）。
 - ⚠️ Resend API key 有沒有「只寄信」的權限選項（§11 第 10 項）。
 - ⚠️ Cloudflare 平台對公開 Worker 的請求是否另外保留 IP（隱私說明的措辭以此為準，§14）。
-- ⚠️ `@cloudflare/vitest-pool-workers` 目前版本與 bun 的相容性（o3a 計畫時查，鎖版本）。
+- ✅ `@cloudflare/vitest-pool-workers` 目前版本與 bun 的相容性（o3a 查證 2026-12-08）：該套件已改名 `@cloudflare/vitest-plugin`（1.10.4，支援 vitest 4、5）；bun 1.4.0 只當套件管理與 script 執行器，vitest 本身在 Node 跑（需要 Node ≥ 22.12），本機與 workflow 都照此跑通；版本鎖在 `ops-center/package.json`。
 - ⚠️ workers.dev 在公共後綴清單的登記方式：同一子網域下的三個 Worker 是否算同站（§13.2.5；設計已不依賴 SameSite 單獨防 CSRF，結果只影響說明）。
-- ⚠️ `__Host-` cookie 在本機 `wrangler dev`（http://localhost）是否照樣被瀏覽器接受（o3a 實測；不行就本機測試改用 `wrangler dev --local-protocol https`）。
+- ✅ `__Host-` cookie 在本機 `wrangler dev`（http://localhost）是否照樣被瀏覽器接受（o3a 實測 2026-12-08：Chromium 接受 `Secure` 的 `__Host-` cookie；Safari、Firefox 未測）。
 - ⚠️ Telegram Bot API 確實無法讀取 bot 已送出的訊息（§14 控制台第 5 點的前提）。
 - ⚠️ Telegram `reply_parameters` 回覆原推播在 bot 對私人聊天的行為（o3a 實測；不行就不回覆，只在文字帶原事件連結）。
 - 本文件的檔案與行號是 2026-12-05 讀 `b80efdd2b` 的結果，計畫階段再核對一次。
@@ -1235,7 +1235,7 @@ O3-AC01 之後。
 #### 步驟
 以替身讓目標第一次回 503、20 秒後回 200。
 #### 預期
-狀態維持 `up`，沒有推播佇列列；`probe_state` 沒有寫入。
+狀態維持 `up`，沒有推播佇列列；`probe_target` 的狀態欄沒有寫入（o3a 實作：探測狀態放在 `probe_target`，沒有另開 `probe_state` 表）。
 
 ### O3-AC04 寫入只在狀態改變與樣本時點 [oc]
 #### 步驟
@@ -1259,7 +1259,7 @@ Telegram 替身回 500、Email 替身正常；觸發一則探測失敗。
 #### 步驟
 手動觸發每日 cron。
 #### 預期
-送出一則 `disable_notification: true` 的 Telegram，內容有目標數、實例數、昨天的推播數、新事件數、匿名回報份數、D1 寫入估計；同一輪清掉超過保留天數的列（每批 500）。
+送出一則 `disable_notification: true` 的 Telegram，內容有目標數、實例數、昨天的推播數、新事件數、匿名回報份數、D1 寫入估計（o3a 只有目標數、推播數與 D1 寫入估計；實例與新事件由 o3c、匿名回報份數由 o3b 加進心跳）；同一輪清掉超過保留天數的列（每批 500）。
 
 ### O3-AC08 GitHub 看門狗 [ci][manual]
 #### 步驟

@@ -47,6 +47,7 @@ dotnet run
 dotnet test backend                                        # 後端：Domain、Application、WebAPI
 cd frontend && bunx vitest run && bunx vue-tsc --noEmit    # 前端：單元測試與型別檢查
 cd e2e && bun install && bunx playwright install --only-shell chromium && bun run e2e   # 瀏覽器主線（Playwright）
+cd ops-center && bun install && bun run typecheck && bun run test   # 廠商維運中心（Workers 執行環境＋部署腳本）
 ```
 
 效能基準另外跑，預設不含：`dotnet test backend --filter Category=Benchmark`。
@@ -61,6 +62,7 @@ cd e2e && bun install && bunx playwright install --only-shell chromium && bun ru
 | `backend/tests` | xUnit：Domain、Application、WebAPI，以及各階段的驗收情境 |
 | `frontend/src` | Vue 3 + Quasar：`domain`（型別、規則引擎）、`application`（查詢）、`presentation`（動態表單、列表、設計器）、`pages` |
 | `shared` | 前後端共用的運算子表與規則案例 |
+| `ops-center` | 廠商維運中心（Cloudflare Workers＋D1）：外部探測、推播、控制台；部署見 [docs/deploy.md](docs/deploy.md#廠商維運中心ops-center) |
 | `e2e` | Playwright 主線測試：登入、建記錄、簽核、任務留言（[怎麼跑](docs/ai/testing.md#瀏覽器主線playwright)） |
 | `docs` | 操作手冊、設計文件、各階段計畫、裁決與驗收 |
 

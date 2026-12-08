@@ -557,3 +557,68 @@ docker build -t dynamic-modules . && docker run -p 8080:8080 dynamic-modules
 ```
 
 開 `http://localhost:8080`。
+
+## 廠商維運中心（ops-center）
+
+廠商自己用的監控，獨立於產品部署在 Cloudflare Workers＋D1（設計：[O3 廠商維運中心](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)）。目前上線的是 o3a：外部探測 Demo、推播到廠商的 Telegram 與信箱、每日心跳、GitHub 看門狗、控制台（Telegram 一次性登入碼）。程式在 `ops-center/`，測試指令見 [CONTRIBUTING.md](../CONTRIBUTING.md#測試)。
+
+| Worker | 做什麼 |
+|---|---|
+| `fw-ops-ingest` | 每分鐘 cron：探測、送推播佇列；每日 UTC 00:05：探測彙總、靜音心跳、清理；`GET /health` 給看門狗 |
+| `fw-ops-console` | 控制台畫面與 `/api/*`（總覽、探測、設定） |
+
+兩個 Worker 共用 D1 資料庫 `ops_core`；資料表由 `ops-center/migrations/core/` 在部署時套用（不是執行期 DDL）。
+
+### 部署
+
+`main` 上改到 `ops-center/**` 時，`.github/workflows/ops-center.yml` 先跑測試，通過後部署；也可以手動觸發。repo 只有範例設定 `ops-center/wrangler.example.jsonc`，部署時產生真正的 `wrangler.jsonc`（不進 repo）。
+
+部署需要的 GitHub secrets，缺任何一個 workflow 就失敗並列出缺的名稱：
+
+| Secret | 內容 |
+|---|---|
+| `CLOUDFLARE_ACCOUNT_ID` | 維運中心專用 Cloudflare 帳號的 ID |
+| `CLOUDFLARE_API_TOKEN` | 部署用 API token：Workers Scripts 編輯、D1 編輯，範圍只限這個帳號 |
+| `TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID` | 推播與控制台登入碼都只送到這個聊天 |
+| `RESEND_API_KEY`、`VENDOR_ALERT_EMAIL` | 寄給廠商信箱（研發期用 Resend 的測試寄件地址，只能寄給 Resend 帳號本人的信箱） |
+| `CONSOLE_SESSION_KEY` | 控制台登入碼與 session 的雜湊金鑰：32 位元組亂數、base64url，例如 `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='` |
+
+- D1 資料庫 ID 不存 secret：workflow 用 `wrangler d1 list --json` 依名稱找 `ops_core`，找不到就建立。
+- 推播訊息裡的控制台連結由 workers.dev 子網域組出；取不到子網域時照樣部署，只是訊息不附連結（workflow 會留警告）。
+- secrets 以 `wrangler deploy --secrets-file` 隨部署寫入；暫存檔在 runner 暫存目錄，部署完就刪。
+
+### 第一次部署後
+
+1. 開 `https://fw-ops-console.<子網域>.workers.dev`，按「送登入碼」，把 Telegram 收到的 8 碼輸入登入。
+2. 到「探測」新增目標：目前實際對外的 Demo 的 `/api/health/ready`，間隔 60 分鐘（使用者 2026-12-06 裁決）。網址只存在 D1，換平台時改這個值即可，不必改程式。
+3. 到「設定」按「測試 Telegram」「測試 Email」，確認兩個通道都收得到。
+
+還沒有任何啟用中的探測目標時，`/health` 回 503 `noTargets`，看門狗會推「維運中心沒有回應」：看不出 cron 有沒有在跑，不當成正常。
+
+### 看門狗
+
+兩道從外面看維運中心自己有沒有掛：
+
+- **每日心跳**：每天台灣時間 08:05 左右，Telegram 收到一則靜音的「維運中心正常」（目標數、昨天推播數、D1 寫入估計）。哪天早上沒收到就是出事了。
+- **GitHub 看門狗**：`.github/workflows/ops-center-watchdog.yml` 每 10 分鐘打 `fw-ops-ingest` 的 `/health`。最後一筆探測樣本比「目標間隔＋15 分鐘」還舊（cron 沒在跑）、503、逾時或連不上，就從 GitHub 直接呼叫 Telegram（不經 Cloudflare）推「維運中心沒有回應」；恢復時推「維運中心恢復」。連續失敗只推第一次，Actions 頁面每次失敗都是紅色。看門狗用的 secrets 是 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`（查 workers.dev 子網域）、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`。
+- 限制：GitHub 排程在高負載時會延遲；公開 repo 60 天沒有任何活動會停用排程。
+
+### 控制台登入的設定
+
+- 登入碼只送 `TELEGRAM_CHAT_ID`，5 分鐘有效、只能用一次；`TELEGRAM_*` 或 `CONSOLE_SESSION_KEY` 沒設定時一律拒絕登入。
+- 全部 session 與未用的登入碼要立刻作廢：換掉 GitHub secret `CONSOLE_SESSION_KEY` 再手動觸發 `ops-center.yml`。
+- Telegram 送不出登入碼時出廠不改寄 Email。要開備援：把 `ops-center/wrangler.example.jsonc` 的 `CONSOLE_LOGIN_EMAIL_FALLBACK` 改成 `on`、推上 main 重新部署；備援只寄 `VENDOR_ALERT_EMAIL`。
+- 有效期、次數、發碼上限、session 逾時等門檻在控制台「設定」分頁調，範圍是寫死的安全底線。
+
+### 本機試跑
+
+```bash
+cd ops-center && bun install && bun run build:ui
+CLOUDFLARE_ACCOUNT_ID=local D1_OPS_CORE_ID=00000000-0000-0000-0000-000000000000 \
+  RESEND_FROM='Ops <onboarding@resend.dev>' CONSOLE_URL=http://localhost:8787 node scripts/gen-wrangler.mjs
+printf 'TELEGRAM_BOT_TOKEN=…\nTELEGRAM_CHAT_ID=…\nCONSOLE_SESSION_KEY=…\n' > .dev.vars   # 不進 repo
+npx wrangler d1 migrations apply ops_core --local --env console
+npx wrangler dev --env console --port 8787
+```
+
+本機資料在 `ops-center/.wrangler/`（不進 repo）。`__Host-` cookie 在 `http://localhost` 可以用（Chromium 實測）。
