@@ -142,7 +142,7 @@
 | kn4 | 客服工單掛解法文章、從已解決工單建立文章、Demo 補工單情境；前置 kn3、v9 | 未開始（設計已寫 2026-12-05） | [知識庫設計](superpowers/specs/2026-12-05-knowledge-base-design.md) §10 |
 | px1a | 對話框確認實機驗證（Claude Code、Codex 實測 mcp2b 的 form 對話框；不寫程式）；前置 mcp2b ✅；要使用者在場 | 未開始（設計已寫 2026-12-05） | [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md) §7 |
 | px1b | MCP 產品畫面確認做成政策選項（出廠行為不變；使用者 2026-12-06 裁決推翻 11-26「產品畫面確認不做」）；前置 mcp2b ✅，建議排在 px1a 之後、mcp4a 實機驗收之前 | 未開始（設計已寫 2026-12-05） | [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md) §6、§14.1 U-01 |
-| px1c | 開啟對話框的頂替清單與設計器連結（略過選項已先上線）；前置 無；和階段 5 v4 共用頂替清單元件，誰先做誰建 | 未開始（設計已寫 2026-12-05） | [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md) §8 |
+| px1c | 開啟對話框的頂替清單與設計器連結（略過選項已先上線）；前置 無；和階段 5 v4 共用頂替清單元件，誰先做誰建 | ✅ 已上線（2026-12-08，main `7c12f1eb`..`934ec59d`） | [平台小項目設計](superpowers/specs/2026-12-05-platform-small-items-design.md) §8 |
 | lic1、lic2、lic3、lic4 | 訂閱授權（#146；使用者 2026-11-27 裁決延後，**實作不排進近期**，段號先登記）：lic1 產品端核心（驗簽、狀態機、唯讀寫入守衛）、lic2 畫面與橫幅、lic3 啟用服務與作者工具（要使用者開 Azure 帳號與 Key Vault）、lic4 接線與發行；前置 lic1 無、lic2 lic1、lic3 可與 lic1 平行、lic4 lic2＋lic3；10 題中 3、8、10 題尚未問使用者 | 未開始（設計已寫 2026-12-05；實作延後） | [訂閱授權設計](superpowers/specs/2026-12-05-subscription-license-design.md) |
 | ext1a | 對外存取之一：公開路徑地基（`/api/v3/public/`、`/x/`、`PublicEndpoints`、對外埠、總開關出廠關閉、https 檢查、節流、被擋計數）、系統權限 `SYS00003`、「對外存取」頁骨架；前置 無（記錄觸發寄信的退訂可只靠這段） | 未開始（設計已寫 2026-12-05） | [對外存取設計](superpowers/specs/2026-12-05-external-access-design.md) §6 |
 | ext1b | 對外存取之二：公開表單、個資告知與同意、保存期限（核心保存期限的 `clearFields` 用法）、CRM 詢問表單、活動報名表、Demo；前置 ext1a；保存期限核心 hr7a（沒上線就由本段先建 `clearFields` 子集） | 未開始（設計已寫 2026-12-05） | [對外存取設計](superpowers/specs/2026-12-05-external-access-design.md) §7 |
