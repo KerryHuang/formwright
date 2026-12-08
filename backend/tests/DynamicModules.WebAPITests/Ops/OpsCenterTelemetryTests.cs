@@ -228,12 +228,15 @@ public class OpsCenterTelemetryTests : IDisposable
         var incident = (await Incidents(_app)).Single(i => i.TitleKey == IncidentTitles.TelemetryRejected);
         incident.Category.Should().Be(IncidentCategory.Defect);
         incident.TitleParamsJson.Should().Contain("/items/0/route").And.Contain("400");
-        var first = _client.Posted.Single();
+        _client.Posted.Should().HaveCount(1);
+        // 審查建議（r2）：被拒的那一批不重送；「回報被拒」事件本機留著，但不再被匿名回報（否則持續 400 時每輪都送一份自己製造的事件）
+        _app.Time.Advance(TimeSpan.FromHours(7));
         await RunRound(_app);
-        // 下一輪只可能送「回報被拒」這件新事件，被拒的那一批不重送。
-        var fingerprint = System.Text.Json.JsonDocument.Parse(first).RootElement
-            .GetProperty("items")[0].GetProperty("fingerprint").GetString()!;
-        _client.Posted.Skip(1).Should().NotContain(p => p.Contains(fingerprint));
+        await IncidentInboxDrainFlush();
+        _app.Time.Advance(TimeSpan.FromHours(7));
+        await RunRound(_app);
+        _client.Posted.Should().HaveCount(1);
+        (await Incidents(_app)).Should().ContainSingle(i => i.TitleKey == IncidentTitles.TelemetryRejected);
     }
 
     private async Task IncidentInboxDrainFlush()
@@ -583,8 +586,8 @@ public class OpsCenterTelemetryTests : IDisposable
         await Consent(OpsCenterKeys.ConsentWizard);
         var serverRoute = _app.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
             .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Select(e => e.RoutePattern.RawText).First(r => r == "api/v3/dynamic/system/ops/center");
-        await Record(_app, Routed("clientKnown", IncidentSource.Client, "/dynamic/:moduleKey", Now, ["onSave@RecordForm.js"]));
-        await Record(_app, Routed("clientPayroll", IncidentSource.Client, "/dynamic/payroll", Now, ["f@alice@example.org", "g@app.js"]));
+        await Record(_app, Routed("clientKnown", IncidentSource.Client, "/dynamic/:moduleKey", Now, ["?@RecordForm.js"]));
+        await Record(_app, Routed("clientPayroll", IncidentSource.Client, "/dynamic/payroll", Now, ["f@alice@example.org", "g@app.js", "?@app.js"]));
         await Record(_app, Routed("serverKnown", IncidentSource.Server, serverRoute, Now, ["DynamicModules.App.Foo.Handle", "System.Linq.Enumerable.First"]));
         await Record(_app, Routed("serverFake", IncidentSource.Server, "api/v3/dynamic/payroll/{id}", Now));
         _client.Telemetry = _ => FakeOpsCenterClient.Reply(202, """{"accepted":4}""");
@@ -599,8 +602,8 @@ public class OpsCenterTelemetryTests : IDisposable
         RouteOf("clientPayroll").Should().BeNull("客戶自訂的模組代碼不是產品路由樣板");
         RouteOf("serverKnown").Should().Be(serverRoute);
         RouteOf("serverFake").Should().BeNull();
-        FramesOf("clientKnown").Should().Equal("onSave@RecordForm.js");
-        FramesOf("clientPayroll").Should().Equal("g@app.js");
+        FramesOf("clientKnown").Should().Equal("?@RecordForm.js");
+        FramesOf("clientPayroll").Should().Equal("?@app.js");
         FramesOf("serverKnown").Should().Equal("DynamicModules.App.Foo.Handle");
         _client.Posted.Single().Should().NotContain("payroll").And.NotContain("alice");
     }

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using DynamicModules.Application.Dynamic.OpsService.Center;
 using DynamicModules.WebAPI.Ops;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace DynamicModules.WebAPITests.Ops;
@@ -159,7 +161,7 @@ public class ClientErrorsApiTests
     [Fact]
     public async Task ForeignStackFrames_NotStoredOnIncident_M1()
     {
-        using var app = new TestApp();
+        using var app = new TestApp { ExtraServices = s => s.AddSingleton<IClientAssetCatalog>(new BuiltAssets("RecordForm-BxY12abc.js")) };
         var body = new Dictionary<string, object?>
         {
             ["kind"] = "vue", ["name"] = "TypeError", ["message"] = "boom", ["route"] = "/dynamic/:moduleKey",
@@ -172,6 +174,54 @@ public class ClientErrorsApiTests
         await OpsIncidentKit.FlushIncidents(app);
 
         var incident = (await OpsIncidentKit.Incidents(app)).Single(i => i.Source == DynamicModules.Domain.Entities.Dynamic.IncidentSource.Client);
-        System.Text.Json.JsonSerializer.Deserialize<List<string>>(incident.Frames!).Should().Equal("onSave@RecordForm.js");
+        System.Text.Json.JsonSerializer.Deserialize<List<string>>(incident.Frames!).Should().Equal("?@RecordForm.js");
+    }
+
+    private sealed class BuiltAssets(params string[] files) : IClientAssetCatalog
+    {
+        public IReadOnlySet<string> Files { get; } = new HashSet<string>(files);
+    }
+
+    /// <summary>審查 M1（r2）：有可信清單時，清單外的同站檔名、多一層目錄、帶查詢字串的框照樣不收；清單內的存成「?@檔名」。</summary>
+    [Fact]
+    public async Task OnlyListedAssets_StoredWithoutFunctionName_M1r2()
+    {
+        using var app = new TestApp { ExtraServices = s => s.AddSingleton<IClientAssetCatalog>(new BuiltAssets("RecordForm-BxY12abc.js")) };
+        var body = new Dictionary<string, object?>
+        {
+            ["kind"] = "vue", ["name"] = "TypeError", ["message"] = "boom", ["route"] = "/dynamic/:moduleKey",
+            ["stack"] = "TypeError: boom\n"
+                + "    at f (http://localhost/assets/alice-payroll.js:1:2)\n"
+                + "    at g (http://localhost/customer/assets/RecordForm-BxY12abc.js:1:2)\n"
+                + "    at h (http://localhost/assets/RecordForm-BxY12abc.js?alice=1:1:2)\n"
+                + "    at alicePayrollSave (http://localhost/assets/RecordForm-BxY12abc.js:1:2)",
+        };
+        (await app.AsUser(null).PostAsJsonAsync(Url, body)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await OpsIncidentKit.FlushIncidents(app);
+
+        var incident = (await OpsIncidentKit.Incidents(app)).Single(i => i.Source == DynamicModules.Domain.Entities.Dynamic.IncidentSource.Client);
+        System.Text.Json.JsonSerializer.Deserialize<List<string>>(incident.Frames!).Should().Equal("?@RecordForm.js");
+    }
+
+    /// <summary>
+    /// 審查 M1（r2 反例）：同站 <c>/assets/</c> 底下、但不是產品建置產出的檔名（呼叫端自己填的 <c>alice-payroll.js</c>），
+    /// 以及 <c>/customer/assets/</c> 這種多一層目錄的路徑，都不能存進事件；沒有可信的資產清單（測試主機沒有 wwwroot）時一律空陣列。
+    /// </summary>
+    [Fact]
+    public async Task UnlistedSameSiteAssets_NotStored_M1r2()
+    {
+        using var app = new TestApp();
+        var body = new Dictionary<string, object?>
+        {
+            ["kind"] = "vue", ["name"] = "TypeError", ["message"] = "boom", ["route"] = "/dynamic/:moduleKey",
+            ["stack"] = "TypeError: boom\n"
+                + "    at f (http://localhost/assets/alice-payroll.js:1:2)\n"
+                + "    at g (http://localhost/customer/assets/RecordForm-BxY12abc.js:1:2)",
+        };
+        (await app.AsUser(null).PostAsJsonAsync(Url, body)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await OpsIncidentKit.FlushIncidents(app);
+
+        var incident = (await OpsIncidentKit.Incidents(app)).Single(i => i.Source == DynamicModules.Domain.Entities.Dynamic.IncidentSource.Client);
+        incident.Frames.Should().BeNull("沒有可信的呼叫框就不存");
     }
 }

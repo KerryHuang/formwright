@@ -60,29 +60,36 @@ public static partial class ErrorFingerprint
         return result;
     }
 
+    /// <summary>前端呼叫框的函式名稱固定寫這個：函式名稱由呼叫端提供、無法驗證，不送（審查 M1 r2）。</summary>
+    public const string ClientFunctionPlaceholder = "?";
+
     /// <summary>
-    /// 事件存的前端呼叫框（O3 §12.3，會進匿名回報；審查 M1）：只收同一個站台（<paramref name="host"/>）<c>/assets/</c> 底下的打包資產，
-    /// 函式名稱與檔名都要是程式碼格式；外站網址、瀏覽器擴充、開發伺服器的原始檔、帶電子郵件的檔名一律不收。指紋仍用 <see cref="ClientFrames"/>。
+    /// 事件存的前端呼叫框（O3 §12.3，會進匿名回報；審查 M1）：只收同一個站台（<paramref name="host"/>）、路徑恰好是 <c>/assets/&lt;檔名&gt;</c>、
+    /// 檔名在產品建置實際產出的資產清單（<paramref name="assets"/>）裡的框；帶查詢字串或片段、多一層目錄、清單外的檔名一律不收。
+    /// 存成「<c>?@</c>去掉 Vite 雜湊的檔名」：函式名稱不收。清單是空的（開發模式、讀不到建置產物）時回空陣列。指紋仍用 <see cref="ClientFrames"/>。
     /// </summary>
-    public static IReadOnlyList<string> ProductClientFrames(string? stack, string? host)
+    public static IReadOnlyList<string> ProductClientFrames(string? stack, string? host, IReadOnlySet<string> assets)
     {
         var result = new List<string>();
-        if (string.IsNullOrEmpty(host)) return result;
-        foreach (var (fn, url) in StackEntries(stack))
+        if (string.IsNullOrEmpty(host) || assets.Count == 0) return result;
+        foreach (var (_, url) in StackEntries(stack))
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
-                || !string.Equals(uri.Authority, host, StringComparison.OrdinalIgnoreCase)) continue;
+                || !string.Equals(uri.Authority, host, StringComparison.OrdinalIgnoreCase)
+                || uri.Query.Length > 0 || uri.Fragment.Length > 0) continue;
             var path = uri.AbsolutePath;
-            var slash = path.LastIndexOf('/');
-            if (slash < 0 || !path[..slash].EndsWith("/assets", StringComparison.Ordinal)) continue;
-            var file = ViteHashRegex().Replace(path[(slash + 1)..], "");
-            var name = string.IsNullOrEmpty(fn) ? "?" : fn;
-            if (!AssetFileRegex().IsMatch(file) || (name != "?" && !FunctionNameRegex().IsMatch(name))) continue;
-            result.Add($"{name}@{file}");
+            if (!path.StartsWith(AssetsPath, StringComparison.Ordinal)) continue;
+            var asset = path[AssetsPath.Length..];
+            if (asset.Contains('/') || !assets.Contains(asset)) continue;
+            var file = ViteHashRegex().Replace(asset, "");
+            if (!AssetFileRegex().IsMatch(file)) continue;
+            result.Add($"{ClientFunctionPlaceholder}@{file}");
             if (result.Count == FrameCount) break;
         }
         return result;
     }
+
+    private const string AssetsPath = "/assets/";
 
     private static IEnumerable<(string? Fn, string Url)> StackEntries(string? stack)
     {
@@ -134,7 +141,6 @@ public static partial class ErrorFingerprint
     [GeneratedRegex(@"^<([^>]+)>")] private static partial Regex GroupRegex();
     [GeneratedRegex(@"^at (?:(.+?) \()?(.+?):\d+:\d+\)?$")] private static partial Regex ChromeRegex();
     [GeneratedRegex(@"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\.m?js\z")] private static partial Regex AssetFileRegex();
-    [GeneratedRegex(@"^[A-Za-z_$][A-Za-z0-9_$.<>/]{0,99}\z")] private static partial Regex FunctionNameRegex();
     [GeneratedRegex(@"^([^@\s]*)@(.+?):\d+:\d+$")] private static partial Regex FirefoxRegex();
     [GeneratedRegex(@"-[A-Za-z0-9_-]{8}(?=\.js$)")] private static partial Regex ViteHashRegex();
 }

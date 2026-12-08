@@ -77,7 +77,7 @@ public static partial class TelemetryPayload
 
     /// <summary>
     /// 事件的呼叫框 JSON；讀不到或不是產品程式碼格式的框丟掉（O3 之前開的事件沒有框，送空陣列）。
-    /// 伺服器只收 <c>DynamicModules.</c> 開頭的「命名空間.類別.方法」；前端只收「函式@產品打包資產.js」（審查 M1：只驗字元不夠）。
+    /// 伺服器只收 <c>DynamicModules.</c> 開頭的「命名空間.類別.方法」；前端只收「?@產品打包資產.js」（審查 M1：函式名稱不送）。
     /// </summary>
     private static List<string> Frames(string? json, IncidentSource source)
     {
@@ -111,7 +111,7 @@ public static partial class TelemetryPayload
     [GeneratedRegex(@"^DynamicModules(\.[A-Za-z_$<>][A-Za-z0-9_$<>]*)+\z")]
     private static partial Regex ServerFramePattern();
 
-    [GeneratedRegex(@"^(\?|[A-Za-z_$][A-Za-z0-9_$.<>/]{0,99})@[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\.m?js\z")]
+    [GeneratedRegex(@"^\?@[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}\.m?js\z")]
     private static partial Regex ClientFramePattern();
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}\z")]

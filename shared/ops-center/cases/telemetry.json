@@ -76,9 +76,9 @@
             "titleKey": "ops.title.clientError",
             "route": "/m/{x}/records/{id}",
             "frames": [
-              "onSave@RecordForm.js",
+              "?@RecordForm.js",
               "?@index.js",
-              "setup/<@chunk.js"
+              "?@chunk.js"
             ],
             "count": 3,
             "firstSeenHour": "2026-12-01T03:00:00Z",
@@ -1256,10 +1256,10 @@
             "titleKey": "ops.title.serverError",
             "route": "api/v3/dynamic/modules/{key}/records",
             "frames": [
-              "a@b.js",
-              "c@d.js",
-              "e@f.js",
-              "g@h.js"
+              "?@b.js",
+              "?@d.js",
+              "?@f.js",
+              "?@h.js"
             ],
             "count": 3,
             "firstSeenHour": "2026-12-01T03:00:00Z",
@@ -1629,7 +1629,7 @@
             "titleKey": "ops.title.serverError",
             "route": "api/v3/dynamic/modules/{key}/records",
             "frames": [
-              "f@alice@example.org"
+              "?@alice@example.org"
             ],
             "count": 3,
             "firstSeenHour": "2026-12-01T03:00:00Z",
@@ -1665,7 +1665,7 @@
             "titleKey": "ops.title.serverError",
             "route": "api/v3/dynamic/modules/{key}/records",
             "frames": [
-              "f@https://example.invalid/app.js"
+              "?@https://example.invalid/app.js"
             ],
             "count": 3,
             "firstSeenHour": "2026-12-01T03:00:00Z",
@@ -1701,7 +1701,43 @@
             "titleKey": "ops.title.serverError",
             "route": "api/v3/dynamic/modules/{key}/records",
             "frames": [
-              "f@alice.example.org"
+              "?@alice.example.org"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "前端呼叫框帶函式名稱（函式名稱由呼叫端提供、無法驗證，只收 ?）",
+      "path": "/items/0/frames/0",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "f@index.js"
             ],
             "count": 3,
             "firstSeenHour": "2026-12-01T03:00:00Z",

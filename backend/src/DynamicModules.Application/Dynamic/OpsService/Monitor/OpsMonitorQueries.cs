@@ -98,7 +98,8 @@ public sealed class OpsMonitorReader(
     /// </summary>
     private string Handler(OpsIncident i) =>
         anonReportedThrough is { } through && i.Category == IncidentCategory.Defect
-            && i.Source is IncidentSource.Server or IncidentSource.Client && through.Covers(i.LastSeenUtc, i.Id)
+            && i.Source is IncidentSource.Server or IncidentSource.Client && !Center.OpsCenterTelemetry.NotReported.Contains(i.TitleKey)
+            && through.Covers(i.LastSeenUtc, i.Id)
             ? "reportedAnon"
             : HandlerOf(i.Category, env.Edition);
 

@@ -109,6 +109,7 @@ public sealed class OpsCenterHttpClient(IHttpClientFactory factory, OpsCenterOpt
         services.AddSingleton<IOpsCenterClient, OpsCenterHttpClient>();
         services.AddSingleton<IRuntimeFacts, RuntimeFacts>();
         services.AddSingleton<IProductRouteCatalog, ProductRouteCatalog>();
+        services.AddSingleton<IClientAssetCatalog>(sp => new ClientAssetCatalog(sp.GetRequiredService<IWebHostEnvironment>().WebRootPath));
         services.AddHttpClient(OpsCenterOptions.HttpClientName, c =>
             {
                 c.Timeout = Timeout.InfiniteTimeSpan; // 逾時由 SendAsync 自己控制，才分得出逾時與呼叫端取消

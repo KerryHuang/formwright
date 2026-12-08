@@ -27,7 +27,8 @@ public class GetOpsInfoHandler(
 }
 
 public partial class ReportClientErrorHandler(
-    CachedSystemPolicy policy, IIncidentInbox inbox, IOpsEnvironment env, TimeProvider time, ILogger<ReportClientErrorHandler> logger)
+    CachedSystemPolicy policy, IIncidentInbox inbox, IOpsEnvironment env, TimeProvider time, Center.IClientAssetCatalog assets,
+    ILogger<ReportClientErrorHandler> logger)
     : IRequestHandler<ReportClientErrorRequest, ServiceResult>
 {
     public static readonly EventId ClientError = new(5001, "ClientError");
@@ -62,7 +63,7 @@ public partial class ReportClientErrorHandler(
         inbox.Post(new IncidentSignal
         {
             Fingerprint = fingerprint, Source = IncidentSource.Client, Category = IncidentCategory.Defect, Severity = IncidentSeverity.Info,
-            Frames = ErrorFingerprint.ProductClientFrames(stack, request.Host),
+            Frames = ErrorFingerprint.ProductClientFrames(stack, request.Host, assets.Files),
             Code = Cut($"{r.Kind}:{name ?? "Error"}", 100)!, TitleKey = IncidentTitles.ClientError, TitleParams = IncidentTitles.Client(name, route, moduleKey),
             NormalizedMessage = SensitiveTextMask.Apply(ErrorFingerprint.NormalizeMessage(SensitiveTextMask.Apply(message))),
             ModuleKey = moduleKey, Route = IncidentTitles.RouteTemplate(route), OccurredUtc = now, Version = Cut(r.Version, ClientErrorLimits.VersionMax) ?? env.Version,

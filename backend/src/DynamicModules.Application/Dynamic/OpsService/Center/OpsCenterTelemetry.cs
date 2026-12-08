@@ -69,6 +69,12 @@ public sealed class OpsCenterTelemetry(
     IProductRouteCatalog routes, ILogger<OpsCenterTelemetry> logger)
 {
     /// <summary>
+    /// 不匿名回報的事件（審查建議 r2）：回報機制自己開的「回報被拒收／不合格未送」事件本機照常記，但不送；
+    /// 否則維運中心持續拒收時，每輪只剩這件事件被送出又被拒。處理者標示也不把它算成「已匿名回報」。
+    /// </summary>
+    public static readonly IReadOnlyCollection<string> NotReported = [IncidentTitles.TelemetryRejected];
+
+    /// <summary>
     /// 沒經過精靈的安裝，從發出說明通知到第一份回報要等幾小時（O3-U2 主控裁決；寫死，交付說明列出待使用者確認）。
     /// </summary>
     public const int ConsentWaitHours = 24;
@@ -144,7 +150,7 @@ public sealed class OpsCenterTelemetry(
         if (ParseUtc(await settings.GetValueAsync(OpsCenterKeys.RetryAfter, ct)) is { } retry && now < retry) return;
 
         var watermark = TelemetryCursor.Parse(await settings.GetValueAsync(OpsCenterKeys.TelemetryReportedThrough, ct));
-        var candidates = await incidents.ListTelemetryCandidatesAsync(watermark?.Utc, watermark?.Id ?? 0, TelemetryPayload.MaxItems, ct);
+        var candidates = await incidents.ListTelemetryCandidatesAsync(watermark?.Utc, watermark?.Id ?? 0, NotReported, TelemetryPayload.MaxItems, ct);
         if (candidates.Count == 0) return;
         var installationId = (string)Lease(await sender.Send(new EnsureInstallationIdRequest(fence()), ct)).Data!;
         var built = TelemetryPayload.Build(new TelemetryPayload.Product(installationId, client.Label, env.Version, env.Commit, database.Provider,

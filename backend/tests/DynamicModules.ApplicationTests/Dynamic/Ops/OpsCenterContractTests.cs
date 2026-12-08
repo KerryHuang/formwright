@@ -63,7 +63,7 @@ public class OpsCenterContractTests
         var at = new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc);
         var client = Defect(1, IncidentSource.Client, at, "0123456789abcdef");
         client.Route = "/dynamic/payroll";
-        client.Frames = JsonSerializer.Serialize(new[] { "f@alice@example.org", "f@https://example.invalid/app.js", "onSave@RecordForm.js" });
+        client.Frames = JsonSerializer.Serialize(new[] { "f@alice@example.org", "f@https://example.invalid/app.js", "onSave@RecordForm.js", "?@RecordForm.js" });
         var server = Defect(2, IncidentSource.Server, at);
         server.Route = "api/v3/dynamic/modules/{key}";
         server.Frames = JsonSerializer.Serialize(new[] { "System.Linq.Enumerable.First", "DynamicModules.App.Foo.Handle", "g@app.js" });
@@ -74,7 +74,7 @@ public class OpsCenterContractTests
         OpsCenterSchemas.TelemetryError(built.Json).Should().BeNull();
         var items = JsonNode.Parse(built.Json)!["items"]!.AsArray();
         items[0]!["route"].Should().BeNull();
-        items[0]!["frames"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("onSave@RecordForm.js");
+        items[0]!["frames"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("?@RecordForm.js"); // 帶函式名稱的前端框不送（M1 r2）
         items[1]!["route"]!.GetValue<string>().Should().Be("api/v3/dynamic/modules/{key}");
         items[1]!["frames"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("DynamicModules.App.Foo.Handle");
         built.Json.Should().NotContain("payroll").And.NotContain("alice");

@@ -15,6 +15,16 @@ public interface IProductRouteCatalog
     bool IsProductRoute(IncidentSource source, string route);
 }
 
+/// <summary>
+/// 產品前端建置實際產出的資產檔名（<c>assets/</c> 底下，含 Vite 雜湊；審查 M1 r2）：前端事件的呼叫框只收這些檔名。
+/// 前端錯誤收件是匿名 API，stack 由瀏覽器帶入；只驗「同站 /assets/」擋不住呼叫端自填的 <c>alice-payroll.js</c>。
+/// 空集合＝沒有可信清單（開發模式、讀不到建置產物），一律不存呼叫框（fail closed）。
+/// </summary>
+public interface IClientAssetCatalog
+{
+    IReadOnlySet<string> Files { get; }
+}
+
 /// <summary>前端路由清單（內嵌 <c>shared/ops-center/client-routes.json</c>），換算成事件存的樣板形式。</summary>
 public static class OpsCenterClientRoutes
 {

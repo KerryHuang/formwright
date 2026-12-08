@@ -80,21 +80,39 @@ public class OpsCenterDomainTests
         return JsonDocument.Parse(File.ReadAllText(Path.Combine(dir.FullName, "shared", "ops-center", file))).RootElement.Clone();
     }
 
-    /// <summary>審查 M1：事件存的前端呼叫框只收同站 /assets/ 的打包資產（含子路徑部署、連接埠、Firefox 格式），其他一律不收。</summary>
+    private static readonly IReadOnlySet<string> BuiltAssets =
+        new HashSet<string>(["RecordForm-BxY12abc.js", "index-AbCdEf12.js", "ListPage-Zz9Yy8Xx.js", "app-AbCdEf12.js"]);
+
+    /// <summary>
+    /// 審查 M1（r2）：事件存的前端呼叫框只收同站、路徑恰好是 /assets/&lt;檔名&gt;、檔名在建置產出清單裡的框，
+    /// 存成「?@去掉雜湊的檔名」（函式名稱不收）；清單外的同站檔名、多一層目錄、帶查詢字串或片段、外站、擴充套件一律不收。
+    /// </summary>
     [Theory]
-    [InlineData("at onSave (https://erp.example.test/assets/RecordForm-BxY12abc.js:1:2)", "erp.example.test", "onSave@RecordForm.js")]
-    [InlineData("at https://erp.example.test:8443/app/assets/index-AbCdEf12.js:3:4", "erp.example.test:8443", "?@index.js")]
-    [InlineData("render@https://erp.example.test/assets/ListPage-Zz9Yy8Xx.js:5:6", "ERP.example.test", "render@ListPage.js")]
+    [InlineData("at onSave (https://erp.example.test/assets/RecordForm-BxY12abc.js:1:2)", "erp.example.test", "?@RecordForm.js")]
+    [InlineData("at https://erp.example.test:8443/assets/index-AbCdEf12.js:3:4", "erp.example.test:8443", "?@index.js")]
+    [InlineData("render@https://erp.example.test/assets/ListPage-Zz9Yy8Xx.js:5:6", "ERP.example.test", "?@ListPage.js")]
+    [InlineData("at alice@example.org (https://erp.example.test/assets/app-AbCdEf12.js:1:2)", "erp.example.test", "?@app.js")]
+    [InlineData("at f (https://erp.example.test/assets/alice-payroll.js:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://erp.example.test/customer/assets/RecordForm-BxY12abc.js:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://erp.example.test/app/assets/index-AbCdEf12.js:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://erp.example.test/assets/x/RecordForm-BxY12abc.js:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://erp.example.test/assets/RecordForm-BxY12abc.js?alice=1:1:2)", "erp.example.test", null)]
+    [InlineData("at f (https://erp.example.test/assets/RecordForm-BxY12abc.js#alice:1:2)", "erp.example.test", null)]
     [InlineData("at f (https://example.invalid/alice@example.org:1:2)", "erp.example.test", null)]
     [InlineData("at f (https://other.example.test/assets/app-AbCdEf12.js:1:2)", "erp.example.test", null)]
     [InlineData("at f (https://erp.example.test/src/pages/Secret.vue:1:2)", "erp.example.test", null)]
-    [InlineData("at f (chrome-extension://abc/assets/x.js:1:2)", "abc", null)]
-    [InlineData("at alice@example.org (https://erp.example.test/assets/app.js:1:2)", "erp.example.test", null)]
-    [InlineData("at f (https://erp.example.test/assets/app.js:1:2)", null, null)]
-    public void ProductClientFrames_OnlySameSiteAssets_M1(string stack, string? host, string? expected)
+    [InlineData("at f (chrome-extension://abc/assets/app-AbCdEf12.js:1:2)", "abc", null)]
+    [InlineData("at f (https://erp.example.test/assets/app-AbCdEf12.js:1:2)", null, null)]
+    public void ProductClientFrames_OnlyBuiltAssets_M1(string stack, string? host, string? expected)
     {
-        var frames = ErrorFingerprint.ProductClientFrames("TypeError: x\n    " + stack, host);
+        var frames = ErrorFingerprint.ProductClientFrames("TypeError: x\n    " + stack, host, BuiltAssets);
         if (expected is null) frames.Should().BeEmpty();
         else frames.Should().Equal(expected);
     }
+
+    /// <summary>審查 M1（r2）：沒有可信的資產清單（開發模式、讀不到建置產物）時一律不收（fail closed）。</summary>
+    [Fact]
+    public void ProductClientFrames_NoAssetList_Empty_M1() =>
+        ErrorFingerprint.ProductClientFrames("TypeError: x\n    at f (https://erp.example.test/assets/app-AbCdEf12.js:1:2)",
+            "erp.example.test", new HashSet<string>()).Should().BeEmpty();
 }
