@@ -9,7 +9,7 @@ using DynamicModules.Domain.ValueObjects;
 namespace DynamicModules.Application.Dynamic.ReportService;
 
 /// <summary>一個模組與目前使用者對它的有效權限。</summary>
-public sealed record ReportSide(Module Module, EffectivePermissions Perms);
+public sealed record ReportSide(Module Module, EffectivePermissions Perms, IReadOnlySet<long>? DetailRollups = null);
 
 /// <summary>定義涉及的模組：主、子、沿參照帶出的目標（key 是目標模組鍵）。不存在或未啟用的模組不在其中。</summary>
 public sealed record ReportModuleSet(ReportSide? Main, ReportSide? Child, IReadOnlyDictionary<string, ReportSide> Targets);
@@ -35,7 +35,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
         {
             var access = await guard.AuthorizeAsync(main, action, ct);
             if (access.Permissions is null && !lenient) return (null, access.Denied);
-            if (access.Permissions is not null) mainSide = new ReportSide(main, access.Permissions);
+            if (access.Permissions is not null) mainSide = new ReportSide(main, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, main, ct));
         }
 
         Module? child = d.Child is null ? null : await ActiveAsync(d.Child.ModuleKey, ct);
@@ -51,7 +51,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
                     ? await guard.AuthorizeAsync(child, action, ct)
                     : await guard.AuthorizeDetailAsync(parent, child, action, ct);
                 if (access.Permissions is null && !lenient) return (null, access.Denied);
-                if (access.Permissions is not null) childSide = new ReportSide(child, access.Permissions);
+                if (access.Permissions is not null) childSide = new ReportSide(child, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, child, ct));
             }
         }
 
@@ -60,7 +60,7 @@ public class ReportModuleLoader(IModuleRepository modules, IDynamicAccessGuard g
         {
             if (targets.ContainsKey(key) || await ActiveAsync(key, ct) is not { } module) return null;
             var access = await guard.AuthorizeAsync(module, action, ct);
-            if (access.Permissions is not null) targets[key] = new ReportSide(module, access.Permissions);
+            if (access.Permissions is not null) targets[key] = new ReportSide(module, access.Permissions, await ReportRollups.DetailRollupsAsync(modules, module, ct));
             return access.Permissions is null && !lenient ? access.Denied : null;
         }
 

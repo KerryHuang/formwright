@@ -183,8 +183,8 @@ public static class ReportRules
         }
 
         var excluded = new Dictionary<long, IReadOnlySet<long>>();
-        bool IsExcluded(Module m, Field f) =>
-            (excluded.TryGetValue(m.Id, out var ids) ? ids : excluded[m.Id] = ReportFieldEligibility.ExcludedFieldIds(m)).Contains(f.Id);
+        bool IsExcluded(ReportSide side, Field f) =>
+            (excluded.TryGetValue(side.Module.Id, out var ids) ? ids : excluded[side.Module.Id] = ReportFieldEligibility.ExcludedFieldIds(side.Module, side.DetailRollups)).Contains(f.Id);
 
         Field? Resolve(ReportFieldRef r)
         {
@@ -205,7 +205,7 @@ public static class ReportRules
             if (field is null || !owner.Perms.CanSee(field)) { errors.Add($"欄位 {r.FieldId} 不存在、未啟用或無權限"); return null; }
             // 帶出只走一層：目標模組的欄位不能再是參照欄位
             if (field is { Type: FieldType.Reference } && owner != side) { errors.Add($"帶出的欄位 {r.FieldId} 不能再是參照欄位"); return null; }
-            if (IsExcluded(owner.Module, field)) { errors.Add($"欄位 {r.FieldId} 不能用於報表（彙總欄位或引用彙總的公式）"); return null; }
+            if (IsExcluded(owner, field)) { errors.Add($"欄位 {r.FieldId} 不能用於報表（彙總欄位或引用彙總的公式）"); return null; }
             return field;
         }
 

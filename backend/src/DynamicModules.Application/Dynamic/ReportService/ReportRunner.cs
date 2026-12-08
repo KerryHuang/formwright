@@ -47,10 +47,10 @@ public partial class ReportRunner(
     private sealed record TimedCell(DateTime At) : ReportCell(Ok, null, null, DateOnly.FromDateTime(At), null);
 
     /// <summary>一個模組與目前使用者對它的權限；Perms 為 null 表示參照目標模組不可讀。</summary>
-    private sealed record Side(Module Module, EffectivePermissions? Perms)
+    private sealed record Side(Module Module, EffectivePermissions? Perms, IReadOnlySet<long>? DetailRollups = null)
     {
         public IReadOnlyDictionary<long, Field> Fields { get; } = Module.Blocks.SelectMany(b => b.Fields).ToDictionary(f => f.Id);
-        public IReadOnlySet<long> Excluded { get; } = ReportFieldEligibility.ExcludedFieldIds(Module);
+        public IReadOnlySet<long> Excluded { get; } = ReportFieldEligibility.ExcludedFieldIds(Module, DetailRollups);
         public Field? Active(long? id) => id is { } i && Fields.TryGetValue(i, out var f) && f.Status == FieldStatus.Active ? f : null;
     }
 
@@ -162,17 +162,17 @@ public partial class ReportRunner(
         }
         var mainPerms = await ReadableAsync(main);
         if (mainPerms is null) return Fail(Restricted, T(ReportText.NoModuleRead));
-        var mainSide = new Side(main, mainPerms);
+        var mainSide = new Side(main, mainPerms, await ReportRollups.DetailRollupsAsync(modules, main, ct));
         Side? childSide = null;
         if (child is not null)
         {
             var childPerms = await ReadableAsync(child, childParent);
             if (childPerms is null) return Fail(Restricted, T(ReportText.NoChildRead));
-            childSide = new Side(child, childPerms);
+            childSide = new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, ct));
         }
         var targetSides = new Dictionary<string, Side>();
         foreach (var (key, module) in targets)
-            targetSides[key] = new Side(module, await ReadableAsync(module));
+            targetSides[key] = new Side(module, await ReadableAsync(module), await ReportRollups.DetailRollupsAsync(modules, module, ct));
 
         // 3. 欄位存在且啟用
         var link = d.Child is null ? null : childSide!.Active(d.Child.LinkFieldId);

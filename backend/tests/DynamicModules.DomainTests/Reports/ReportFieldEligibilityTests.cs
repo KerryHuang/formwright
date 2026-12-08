@@ -16,6 +16,14 @@ public class ReportFieldEligibilityTests
         ReportFieldEligibility.ExcludedFieldIds(m).Should().BeEquivalentTo(new long[] { 9, 7, 6 });
     }
 
+    [Fact]
+    public void DetailRollup_AndTheFormulasOverIt_AreNotExcluded()   // txh：明細合計是表頭自己的明細加總，本位幣金額公式才能進報表
+    {
+        var m = Mod(Fld(1, FieldType.Integer), Fld(9, FieldType.Rollup), Fld(10, FieldType.Rollup),
+            Formula(6, "{7} + 1"), Formula(7, "{9} * 2"), Formula(8, "{10} * 2"));
+        ReportFieldEligibility.ExcludedFieldIds(m, new HashSet<long> { 9 }).Should().BeEquivalentTo(new long[] { 10, 8 });
+    }
+
     [Theory]
     [InlineData(FieldType.Text, true)]
     [InlineData(FieldType.Enum, true)]

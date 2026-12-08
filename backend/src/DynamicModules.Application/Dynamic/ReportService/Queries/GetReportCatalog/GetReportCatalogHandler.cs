@@ -35,7 +35,7 @@ public class GetReportCatalogHandler(
     IModuleRepository modules, IDynamicAccessGuard guard, RequestLocale requestLocale, Common.Localization.IMessageCatalog messages)
     : IRequestHandler<GetReportCatalogRequest, ServiceResult>
 {
-    private sealed record Side(Module Module, EffectivePermissions Perms);
+    private sealed record Side(Module Module, EffectivePermissions Perms, IReadOnlySet<long> DetailRollups);
 
     public async Task<ServiceResult> Handle(GetReportCatalogRequest request, CancellationToken ct)
     {
@@ -53,7 +53,7 @@ public class GetReportCatalogHandler(
             Side? side = null;
             if (await modules.GetByKeyAsync(key, includeChildren: true, ct) is { } m && m.IsReadable()
                 && (await guard.AuthorizeAsync(m, PermissionAction.Read, ct)).Permissions is { } p)
-                side = new Side(m, p);
+                side = new Side(m, p, await ReportRollups.DetailRollupsAsync(modules, m, ct));
             return targets[key] = side;
         }
 
@@ -61,7 +61,7 @@ public class GetReportCatalogHandler(
         {
             var fields = new List<CatalogField>();
             var via = new List<CatalogVia>();
-            var excluded = ReportFieldEligibility.ExcludedFieldIds(side.Module);
+            var excluded = ReportFieldEligibility.ExcludedFieldIds(side.Module, side.DetailRollups);
             foreach (var f in Visible(side, excluded))
             {
                 if (f.Type != FieldType.Reference) { fields.Add(ToField(f, lc)); continue; }
@@ -76,14 +76,14 @@ public class GetReportCatalogHandler(
                 if (await TargetAsync(target.Key) is not { } t) continue;
                 fields.Add(ToField(f, lc));
                 // 帶出只走一層：目標模組的參照欄位不列
-                var targetFields = Visible(t, ReportFieldEligibility.ExcludedFieldIds(t.Module))
+                var targetFields = Visible(t, ReportFieldEligibility.ExcludedFieldIds(t.Module, t.DetailRollups))
                     .Where(x => x.Type != FieldType.Reference).Select(x => ToField(x, lc)).ToList();
                 if (targetFields.Count > 0) via.Add(new CatalogVia(f.Id, f.LabelI18n.Resolve(lc), target.Key, targetFields));
             }
             return (fields, via);
         }
 
-        var (mainFields, mainVia) = await ListAsync(new Side(main, perms));
+        var (mainFields, mainVia) = await ListAsync(new Side(main, perms, await ReportRollups.DetailRollupsAsync(modules, main, ct)));
 
         var detailKeys = (await modules.ListDetailModulesAsync(main.Key, ct)).Select(x => x.Child.Key).ToHashSet();
         var children = new List<CatalogChild>();
@@ -99,7 +99,7 @@ public class GetReportCatalogHandler(
                 ? await guard.AuthorizeDetailAsync(main, child, PermissionAction.Read, ct)
                 : await guard.AuthorizeAsync(child, PermissionAction.Read, ct);
             if (childAccess.Permissions is not { } childPerms || !childPerms.CanSee(link)) continue;
-            var (fields, via) = await ListAsync(new Side(child, childPerms));
+            var (fields, via) = await ListAsync(new Side(child, childPerms, await ReportRollups.DetailRollupsAsync(modules, child, ct)));
             children.Add(new CatalogChild(child.Key, child.NameI18n.Resolve(lc), link.Id, link.LabelI18n.Resolve(lc), isDetail, fields, via));
         }
         return ServiceResult.Success(new ModuleCatalog(mainFields, mainVia, children));
