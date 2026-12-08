@@ -2,7 +2,7 @@
 // 只在狀態改變時寫 probe_target，延遲樣本最密每 5 分鐘一列。不寫「上次探測時間」（省寫入，§9）。
 
 import type { Db, Stmt } from "../shared/db";
-import { channelsFor, enqueueStmts, type Message } from "../shared/outbox";
+import { channelsFor, enqueueStmts, type Guard, type Message } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
 import type { Settings } from "../shared/settings";
 import { durationText, hash32, iso, MINUTE, taipeiTime } from "../shared/util";
@@ -141,31 +141,36 @@ export async function runProbeRound(c: ProbeContext): Promise<ProbeRoundResult> 
   for (const t of due) {
     if (undecided.has(t.id)) continue;
     const r = results.get(t.id)!;
+    // 條件寫入（§6.2）：目標的網址與狀態仍是這一輪開始時讀到的，才寫樣本、排推播、改狀態。
+    // 同一批是一個交易、依序執行：樣本與推播排在狀態更新之前，cron 重疊時只有先提交的那一輪成立；
+    // 重試期間網址被改掉（API 會重設狀態）時，舊網址的結果整個不寫。
+    const guard: Guard = { sql: `EXISTS (SELECT 1 FROM probe_target WHERE id = ? AND url = ? AND state = ?)`, params: [t.id, t.url, t.state] };
     if (effectiveInterval(t, c.settings) >= SAMPLE_EVERY_MINUTES || minute % SAMPLE_EVERY_MINUTES === 0) {
       stmts.push(c.db.stmt(
-        `INSERT OR IGNORE INTO probe_sample (target_id, sampled_utc, ok, latency_ms, error) VALUES (?, ?, ?, ?, ?)`,
-        t.id, iso(minute * MINUTE), r.ok ? 1 : 0, r.latencyMs, r.error,
+        `INSERT OR IGNORE INTO probe_sample (target_id, sampled_utc, ok, latency_ms, error) SELECT ?, ?, ?, ?, ? WHERE ${guard.sql}`,
+        t.id, iso(minute * MINUTE), r.ok ? 1 : 0, r.latencyMs, r.error, ...guard.params,
       ));
     }
-    stmts.push(...transition(c, t, r, decidedAt));
+    stmts.push(...transition(c, t, r, decidedAt, guard));
   }
   await c.db.batch(stmts);
   return { probed: due.length, overflow };
 }
 
-function transition(c: ProbeContext, t: Target, r: ProbeResult, now: number): Stmt[] {
+/** 狀態轉換：推播列在前、狀態更新在最後，全部帶同一個條件（取得轉換權才成立）。 */
+function transition(c: ProbeContext, t: Target, r: ProbeResult, now: number, guard: Guard): Stmt[] {
   if (!r.ok && t.state === "down") return [];
   if (r.ok && t.state === "up") return [];
   const newState = r.ok ? "up" : "down";
   const since = iso(now);
-  const stmts: Stmt[] = [c.db.stmt(
-    `UPDATE probe_target SET state = ?, state_since_utc = ?, last_error = ? WHERE id = ?`,
-    newState, since, r.error, t.id,
-  )];
+  const update = c.db.stmt(
+    `UPDATE probe_target SET state = ?, state_since_utc = ?, last_error = ? WHERE id = ? AND url = ? AND state = ?`,
+    newState, since, r.error, t.id, t.url, t.state,
+  );
   // unknown → up 只是第一次成功，不推播
-  if (r.ok && t.state === "unknown") return stmts;
+  if (r.ok && t.state === "unknown") return [update];
   const channels = channelsFor(c.settings, "probe");
-  if (channels.length === 0) return stmts;
+  if (channels.length === 0) return [update];
   const link = c.env.CONSOLE_URL ? `\n${c.env.CONSOLE_URL.replace(/\/$/, "")}/probes/${encodeURIComponent(t.id)}` : "";
   let msg: Message;
   if (!r.ok) {
@@ -185,6 +190,5 @@ function transition(c: ProbeContext, t: Target, r: ProbeResult, now: number): St
       replyToKey: t.state_since_utc ? `probe:${t.id}:down:${t.state_since_utc}` : undefined,
     };
   }
-  stmts.push(...enqueueStmts(c.db, msg, channels, now));
-  return stmts;
+  return [...enqueueStmts(c.db, msg, channels, now, guard), update];
 }

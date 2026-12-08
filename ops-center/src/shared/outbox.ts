@@ -35,14 +35,21 @@ export function channelsFor(settings: Settings, ruleKey: string): Channel[] {
   return out;
 }
 
-/** 新增推播列；同一個 dedupe_key＋通道只會有一列（INSERT OR IGNORE）。 */
-export function enqueueStmts(db: Db, msg: Message, channels: readonly Channel[], now: number): Stmt[] {
+/** 條件：只有 sql（含 ? 參數）成立時才寫入；用在同一批交易裡「取得轉換權才排推播」。 */
+export interface Guard {
+  sql: string;
+  params: (string | number | null)[];
+}
+
+/** 新增推播列；同一個 dedupe_key＋通道只會有一列（INSERT OR IGNORE）。給 guard 時只在條件成立時寫。 */
+export function enqueueStmts(db: Db, msg: Message, channels: readonly Channel[], now: number, guard?: Guard): Stmt[] {
   return channels.map((ch) =>
     db.stmt(
       `INSERT OR IGNORE INTO notify_outbox
          (dedupe_key, channel, kind, subject, body, silent, reply_to_key, state, attempts, next_attempt_utc, created_utc)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?${guard ? ` WHERE ${guard.sql}` : ""}`,
       msg.dedupeKey, ch, msg.kind, msg.subject, msg.body, msg.silent ? 1 : 0, msg.replyToKey ?? null, iso(now), iso(now),
+      ...(guard?.params ?? []),
     ),
   );
 }

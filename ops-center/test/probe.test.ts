@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { runMinute } from "../src/ingest/index";
-import { isDue, pickDue, PROBES_PER_ROUND, type Target } from "../src/ingest/probe";
-import { Settings } from "../src/shared/settings";
+import { isDue, pickDue, PROBES_PER_ROUND, runProbeRound, type Target } from "../src/ingest/probe";
+import { loadSettings, Settings } from "../src/shared/settings";
 import { hash32, MINUTE } from "../src/shared/util";
 import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, ready, resendOk, rows, runtime, telegramOk } from "./helpers";
 
@@ -201,6 +201,41 @@ describe("探測（O3-AC03、O3-AC04、§6.2）", () => {
     s.clock.t = T0 + 2 * MINUTE;
     await s.tick();
     expect(await rows(`SELECT key FROM ops_state`)).toHaveLength(0);
+  });
+
+  it("M4 重試期間目標改了網址：舊網址的結果不覆寫新目標、不寫樣本、不推播", async () => {
+    const s = setup(Date.UTC(2026, 11, 8, 2, 5, 0)); // 樣本時點，確認樣本也被擋下
+    const NEW = "https://new.example.com/api/health/ready";
+    await addTarget(s.db, { id: "demo", url: DEMO, interval: 1, state: "up", since: "2026-12-01T00:00:00.000Z" });
+    let n = 0;
+    s.net.on(DEMO, async () => {
+      if (++n === 2) {
+        // 等重試的 20 秒內，廠商在控制台把網址改成新的（API 會把狀態重設成 unknown）
+        await s.db.run(`UPDATE probe_target SET url = ?, state = 'unknown', state_since_utc = NULL, last_error = NULL WHERE id = 'demo'`, NEW);
+      }
+      return new Response("", { status: 503 });
+    });
+    await s.tick();
+    expect(n).toBe(2);
+    const [t] = await rows<{ url: string; state: string; state_since_utc: string | null }>(`SELECT url, state, state_since_utc FROM probe_target`);
+    expect(t).toEqual({ url: NEW, state: "unknown", state_since_utc: null });
+    expect(await rows(`SELECT * FROM probe_sample`)).toHaveLength(0);
+    expect(await rows(`SELECT * FROM notify_outbox`)).toHaveLength(0);
+  });
+
+  it("M4 兩輪 cron 重疊、都讀到 up 且都失敗：只有取得轉換權的那一輪改狀態並排出「掛掉」", async () => {
+    const s = setup();
+    await addTarget(s.db, { id: "demo", url: DEMO, interval: 1, state: "up", since: "2026-12-01T00:00:00.000Z" });
+    s.net.on(DEMO, () => new Response("", { status: 503 }));
+    const settings = await loadSettings(s.db);
+    const c = { db: s.db, rt: s.rt, env: CHANNEL_ENV, settings };
+    await Promise.all([runProbeRound(c), runProbeRound(c)]);
+    const downs = await rows<{ dedupe_key: string; channel: string }>(`SELECT dedupe_key, channel FROM notify_outbox WHERE kind = 'probe'`);
+    expect(downs.filter((r) => r.channel === "telegram")).toHaveLength(1);
+    expect(downs.filter((r) => r.channel === "email")).toHaveLength(1);
+    const [t] = await rows<{ state: string; state_since_utc: string }>(`SELECT state, state_since_utc FROM probe_target`);
+    expect(t!.state).toBe("down");
+    expect(downs[0]!.dedupe_key).toBe(`probe:demo:down:${t!.state_since_utc}`);
   });
 
   it("推播規則關掉探測時不排推播（§16.3 notify.*Rules）", async () => {
