@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.WorkflowService;
 using DynamicModules.Domain.Data;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -265,7 +266,7 @@ public class DesignCaseTemplateTests : IDisposable
             var body = await res.Content.ReadAsStringAsync();
             res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
             // 分清兩種擋法：沒有這條轉移 vs 有轉移但群組不符
-            body.Should().Contain(noSuchTransition ? WorkflowEnforcer.NotAllowedMessage : WorkflowEnforcer.NotPermittedMessage);
+            body.Should().Contain(MessageText.Get(null, noSuchTransition ? MessageText.WorkflowNotAllowed : MessageText.WorkflowNotPermitted));
         }
     }
 
@@ -518,7 +519,7 @@ public class DesignCaseTemplateTests : IDisposable
         var record = await TwoRoundsToCustomerReview();
         var res = await Submit(_app.AsUser(user), record, f);
         res.StatusCode.Should().Be(expected, await res.Content.ReadAsStringAsync());
-        if (expected != HttpStatusCode.Created) (await res.Content.ReadAsStringAsync()).Should().Contain(WorkflowEnforcer.NotPermittedMessage);
+        if (expected != HttpStatusCode.Created) (await res.Content.ReadAsStringAsync()).Should().Contain(MessageText.Get(null, MessageText.WorkflowNotPermitted));
     }
 
     [Fact]
@@ -595,7 +596,7 @@ public class DesignCaseTemplateTests : IDisposable
         var record = await TwoRoundsToCustomerReview();
         var res = await Submit(_app.AsUser(Designer), record, f);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await res.Content.ReadAsStringAsync()).Should().Contain(WorkflowEnforcer.NotPermittedMessage, "轉移群組限業務，設計人員不能送出");
+        (await res.Content.ReadAsStringAsync()).Should().Contain(MessageText.Get(null, MessageText.WorkflowNotPermitted), "轉移群組限業務，設計人員不能送出");
         var direct = await Put(_app.AsUser("sales01"), record, new() { [(await FieldKeys(_admin, Case))["狀態"]] = await OptionValue(_admin, Case, "狀態", "待主管確認") });
         direct.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await direct.Content.ReadAsStringAsync()).Should().Contain("需要送出簽核");

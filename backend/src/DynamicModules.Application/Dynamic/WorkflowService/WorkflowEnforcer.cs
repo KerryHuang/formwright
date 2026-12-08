@@ -15,10 +15,6 @@ public class WorkflowEnforcer(
     IPermissionRepository permissions, ICurrentUser user, ISystemIdentity system, RequestLocale locale, TransitionAccess access, IMessageCatalog messages,
     Auto.AutoTransitionGrant autoGrant, IModuleRepository modules)
 {
-    // 繁中文字取自字串表；既有測試還以字串用這兩句（簽核已改走鍵）
-    public static readonly string NotAllowedMessage = MessageText.Get(null, MessageText.WorkflowNotAllowed);
-    public static readonly string NotPermittedMessage = MessageText.Get(null, MessageText.WorkflowNotPermitted);
-
     private static bool HasState(JsonElement? v) =>
         v is { ValueKind: not JsonValueKind.Null } s && !(s.ValueKind == JsonValueKind.String && string.IsNullOrEmpty(s.GetString()));
 

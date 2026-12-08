@@ -180,7 +180,7 @@ public class ApproverResolverTests
         two.Seats.Select(s => s.SeatKey).Should().Equal("fb:0", "fb:1");
 
         var one = Resolve(Ctx("buyer1"), src, ApprovalModes.All, fallback: new ApproverSource(ApprovalSources.Users, UserIds: ["gm"]));
-        one.Error!.Resolve(null).Should().Be(ApprovalMessages.NoApprover("關卡", ApprovalMessages.PickLabel).Resolve(null));
+        one.Error!.Resolve(null).Should().Be(ApprovalMessages.NoApprover("關卡", DynamicModules.Application.Common.MessageText.Get(null, DynamicModules.Application.Common.MessageText.ApprovalPickLabel)).Resolve(null));
         one.Seats.Should().BeEmpty();
     }
 

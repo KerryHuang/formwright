@@ -168,7 +168,7 @@ public class ApprovalSubmitTests : ApprovalTestBase
         wf.IsSuccess.Should().BeTrue(Dump(wf));
         As("buyer1");
         var po = await NewPo(r, price: 50000);
-        (await Submit(po.Id, r.Confirmed)).Errors[$"f_{r.Status}"].Should().Equal(WorkflowEnforcer.NotPermittedMessage);
+        (await Submit(po.Id, r.Confirmed)).Errors[$"f_{r.Status}"].Should().Equal(MessageText.Get(null, MessageText.WorkflowNotPermitted));
         As("fin1");
         (await Submit(po.Id, r.Confirmed)).IsCreated.Should().BeTrue();
     }
@@ -182,7 +182,7 @@ public class ApprovalSubmitTests : ApprovalTestBase
         var stale = await Submit(po.Id, r.Confirmed, rowVersion: "old");
         stale.IsConflict.Should().BeTrue();
         stale.Code.Should().Be("stale");
-        (await Submit(po.Id, r.Partial)).Errors[$"f_{r.Status}"].Should().Equal(WorkflowEnforcer.NotAllowedMessage);
+        (await Submit(po.Id, r.Partial)).Errors[$"f_{r.Status}"].Should().Equal(MessageText.Get(null, MessageText.WorkflowNotAllowed));
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public class ApprovalSubmitTests : ApprovalTestBase
 
         var res = await Submit(po.Id, r.Confirmed);
         res.IsConflict.Should().BeTrue(Dump(res));
-        res.Message.Should().Be(ApprovalMessages.NoApprover("it", ApprovalMessages.PickLabel).Resolve(null));
+        res.Message.Should().Be(ApprovalMessages.NoApprover("it", MessageText.Get(null, MessageText.ApprovalPickLabel)).Resolve(null));
         Db.Context.Set<ApprovalInstance>().AsNoTracking().Count().Should().Be(0);
     }
 

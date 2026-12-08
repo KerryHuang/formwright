@@ -19,6 +19,10 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
         return await Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, d, null, CancellationToken.None).InZh();
     }
 
+    /// <summary>正式碼缺必填文字時的訊息（RequiredTextGuard.MissingMessage），必填語系為套件範圍的繁中。</summary>
+    private static string RequiredMissing(string subjectKey) =>
+        DynamicModules.Application.Common.RequiredTextGuard.MissingMessage(DynamicModules.Application.Common.MessageRef.Of(subjectKey), DynamicModules.Application.Common.PackageTextScope.RequiredLocales).Resolve(null);
+
     private static string E(Dictionary<string, string[]> errors, string key)
     {
         errors.Should().ContainKey(key, string.Join("；", errors.Select(e => $"{e.Key}={e.Value[0]}")));
@@ -56,7 +60,7 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
         Task<Dictionary<string, string[]>> Save(ApproverSource next) =>
             Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, Valid(Stage("pick", next)), previous, CancellationToken.None).InZh();
 
-        E(await Save(flagged with { CandidatesUnmatched = false }), "stages[0].approvers").Should().Be(ApprovalMessages.PickCandidatesUnmatchedRemoved);
+        E(await Save(flagged with { CandidatesUnmatched = false }), "stages[0].approvers").Should().Be(DynamicModules.Application.Common.MessageText.Get(null, DynamicModules.Application.Common.MessageText.ApprovalPickCandidatesStillRequired));
         (await Save(flagged)).Should().BeEmpty("標記還在，執行時交給備援");
         (await Save(flagged with { CandidatesUnmatched = false, CandidateGroupIds = [BoardGroup] })).Should().BeEmpty("先選了候選群組就能移除標記");
         // 沒有被略過過的發起人自選，候選留空仍是「不限」（設計 §6.3）
@@ -76,7 +80,7 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
             Svc<ApprovalDefinitionValidator>().ValidateAsync(module, module.Workflow!, Valid(stages), previous, CancellationToken.None).InZh();
         var cleared = flagged with { CandidatesUnmatched = false };
 
-        E(await Save(Stage("pick2", cleared)), "stages[0].approvers").Should().Be(ApprovalMessages.PickCandidatesUnmatchedRemoved);
+        E(await Save(Stage("pick2", cleared)), "stages[0].approvers").Should().Be(DynamicModules.Application.Common.MessageText.Get(null, DynamicModules.Application.Common.MessageText.ApprovalPickCandidatesStillRequired));
         (await Save(Stage("pick2", flagged))).Should().BeEmpty("改代碼但標記保留");
         (await Save(Stage("pick2", cleared with { CandidateGroupIds = [BoardGroup] }))).Should().BeEmpty("改代碼並先選了候選群組");
         (await Save(Stage("pick", flagged), Stage("extra", cleared))).Should().BeEmpty("略過標記的關卡還在，另加的新關卡候選留空仍是「不限」");
@@ -165,7 +169,7 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
 
     [Fact]
     public async Task StageName_MissingZhTw_400() =>
-        E(await Validate(Valid(Stage("a", Manager(1)) with { Name = new() })), "stages[0].name").Should().Be(ApprovalMessages.StageNameRequired);
+        E(await Validate(Valid(Stage("a", Manager(1)) with { Name = new() })), "stages[0].name").Should().Be(RequiredMissing(DynamicModules.Application.Common.MessageText.SubjectStageName));
 
     [Fact]
     public async Task StageWhen_Invalid_400()

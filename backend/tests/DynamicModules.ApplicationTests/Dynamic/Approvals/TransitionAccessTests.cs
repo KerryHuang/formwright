@@ -75,7 +75,7 @@ public class TransitionAccessTests : ApprovalTestBase
         As("boss");
         var res = await Move(r, id, r.Partial);
         res.IsSuccess.Should().BeFalse();
-        Err(res, $"f_{r.Status}").Should().Be(WorkflowEnforcer.NotPermittedMessage);
+        Err(res, $"f_{r.Status}").Should().Be(MessageText.Get(null, MessageText.WorkflowNotPermitted));
         StateOf(r, id).Should().Be(r.Confirmed);
         // 轉移群組內的人照常可以
         As("buyer2");

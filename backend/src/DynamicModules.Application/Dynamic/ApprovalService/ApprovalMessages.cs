@@ -28,16 +28,11 @@ public static class ApprovalMessages
     public const string DraftOnlyUseDelete = "這條流程從未發布過，沒有可以回到的版本，請改用刪除流程";
     public const string FlowKeyTaken = "流程代碼已存在";
     public const string FlowNotInModule = "這條流程不屬於這個模組";
-    // 名稱類的主詞；實際訊息由 RequiredTextGuard 依政策 locale.requiredText 組出。下面 *Required／EdgeLabelInvalid 是必填只有繁中（出廠值）時的訊息
-    public const string NodeName = "節點名稱";
+    // 連線標籤的主詞；實際訊息由 RequiredTextGuard 依政策 locale.requiredText 組出。EdgeLabelInvalid 是必填只有繁中（出廠值）時的訊息
     public const string EdgeLabel = "連線標籤";
-    public const string TemplateSubject = "通知範本的標題與內文都";
-    public const string StageName = "關卡名稱";
-    public static readonly string NodeNameRequired = Common.RequiredTextGuard.Message(NodeName, Common.PackageTextScope.RequiredLocales);
     public static readonly string EdgeLabelInvalid = Common.RequiredTextGuard.Message(EdgeLabel, Common.PackageTextScope.RequiredLocales);
     public static string NotifyRecipientsCount(int max) => MessageText.Get(null, MessageText.ApprovalNotifyRecipientsRange, max);
     public const string NotifyRecipientInvalid = "通知收件人的種類只能是 users、group、initiator、initiatorManager，而且只能帶該種類的參數";
-    public static readonly string TemplateRequired = Common.RequiredTextGuard.Message(TemplateSubject, Common.PackageTextScope.RequiredLocales);
     public static string TemplateTooLong(int max) => MessageText.Get(null, MessageText.ApprovalTemplateLengthLimit, max);
     public static string TemplatePlaceholderUnknown(string text) => MessageText.Get(null, MessageText.ApprovalTemplatePlaceholderUnknown, text);
     public const string TemplateFieldInvalid = "通知範本引用的欄位必須是本模組表頭、啟用中的欄位";
@@ -95,7 +90,6 @@ public static class ApprovalMessages
     public static string StagesCount(int max, bool existing = false) => StagesCountRef(max, existing).Resolve(null);
     public const string StageCodeInvalid = "關卡代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字";
     public const string StageCodeDuplicate = "關卡代號不能重複";
-    public static readonly string StageNameRequired = Common.RequiredTextGuard.Message(StageName, Common.PackageTextScope.RequiredLocales);
     public const string ModeInvalid = "簽核模式只能是 all 或 any";
     public const string SourceInvalid = "簽核人來源只能是 users、group、manager、userField、initiatorPick";
     public static MessageRef UsersCountRef(int max, bool existing = false) => Limit(MessageText.ApprovalUsersCount, max, existing);
@@ -107,7 +101,6 @@ public static class ApprovalMessages
     public const string UserFieldInvalid = "使用者欄位必須是本模組表頭、啟用中的使用者欄位";
     public const string UserFieldWithoutCandidates = "使用者欄位來源必須設定候選群組";
     public const string CandidateGroupsInvalid = "候選群組都必須存在";
-    public const string PickCandidatesUnmatchedRemoved = "請至少選一個候選群組：這一關上一版的候選群組在開啟積木包時被略過。切換簽核人來源後略過提示不會再出現，但候選仍不能留空（留空代表任何使用者都可以被選為簽核人）";
     public static MessageRef PickRangeRef(int max, bool existing = false) => Limit(MessageText.ApprovalPickRange, max, existing);
     public static string PickRange(int max, bool existing = false) => PickRangeRef(max, existing).Resolve(null);
     public static MessageRef DueHoursRef(int max, bool existing = false) => Limit(MessageText.ApprovalDueHoursRange, max, existing);
@@ -152,7 +145,6 @@ public static class ApprovalMessages
     public static I18nText FallbackStageName(IMessageCatalog m) => m.AsI18n(MessageText.ApprovalFallbackStage);
     public static string ManagerLabel(int level) => MessageText.Get(null, MessageText.ApprovalManagerLabel, level);
     public static I18nText ManagerLabelI18n(IMessageCatalog m, int level) => m.AsI18n(MessageText.ApprovalManagerLabel, level);
-    public static readonly string PickLabel = MessageText.Get(null, MessageText.ApprovalPickLabel);
     public static I18nText PickLabelI18n(IMessageCatalog m) => m.AsI18n(MessageText.ApprovalPickLabel);
 
     // ── 設計器的進行中實例守衛（§8.6，管理類，不在執行期語系化範圍） ──

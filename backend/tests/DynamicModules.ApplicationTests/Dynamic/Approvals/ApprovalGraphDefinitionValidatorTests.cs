@@ -26,6 +26,10 @@ public class ApprovalGraphDefinitionValidatorTests : ApprovalTestBase
             .ValidateAsync(module, module.Workflow!, d, previous, CancellationToken.None).InZh();
     }
 
+    /// <summary>正式碼缺必填文字時的訊息（RequiredTextGuard.MissingMessage），必填語系為套件範圍的繁中。</summary>
+    private static string RequiredMissing(string subjectKey) =>
+        DynamicModules.Application.Common.RequiredTextGuard.MissingMessage(DynamicModules.Application.Common.MessageRef.Of(subjectKey), DynamicModules.Application.Common.PackageTextScope.RequiredLocales).Resolve(null);
+
     private static string E(Dictionary<string, string[]> errors, string key)
     {
         errors.Should().ContainKey(key, string.Join("；", errors.Select(e => $"{e.Key}={e.Value[0]}")));
@@ -87,7 +91,7 @@ public class ApprovalGraphDefinitionValidatorTests : ApprovalTestBase
         var d = await DesignAsync();
         (await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Body = new I18nText([]) })))).Should().BeEmpty();
         (await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Body = Text("") })))).Should().BeEmpty();
-        E(await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Title = new I18nText([]) }))), "nodes.tell-hr.template.title").Should().Be(ApprovalMessages.TemplateRequired);
+        E(await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Title = new I18nText([]) }))), "nodes.tell-hr.template.title").Should().Be(RequiredMissing(DynamicModules.Application.Common.MessageText.SubjectNotifyTemplate));
     }
 
     [Fact]
@@ -220,10 +224,10 @@ public class ApprovalGraphDefinitionValidatorTests : ApprovalTestBase
     {
         var d = await DesignAsync();
         var errors = await Validate(Mod(d, "tell-hr", n => n with { Template = null }));
-        E(errors, "nodes.tell-hr.template.title").Should().Be(ApprovalMessages.TemplateRequired);
+        E(errors, "nodes.tell-hr.template.title").Should().Be(RequiredMissing(DynamicModules.Application.Common.MessageText.SubjectNotifyTemplate));
         errors.Should().NotContainKey("nodes.tell-hr.template.body"); // 內文選填（U-d）
         E(await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Title = new I18nText([KeyValuePair.Create("en-US", "x")]) }))),
-            "nodes.tell-hr.template.title").Should().Be(ApprovalMessages.TemplateRequired);
+            "nodes.tell-hr.template.title").Should().Be(RequiredMissing(DynamicModules.Application.Common.MessageText.SubjectNotifyTemplate));
     }
 
     [Fact]
@@ -257,9 +261,9 @@ public class ApprovalGraphDefinitionValidatorTests : ApprovalTestBase
 
         var errors = await Validate(Mod(Mod(Mod(d, "mgr", n => n with { Name = null }), "tell-hr", n => n with { Name = null }),
             "split", n => n with { Name = new I18nText([KeyValuePair.Create("en-US", "x")]) }));
-        E(errors, "nodes.mgr.name").Should().Be(ApprovalMessages.NodeNameRequired);
-        E(errors, "nodes.tell-hr.name").Should().Be(ApprovalMessages.NodeNameRequired);
-        E(errors, "nodes.split.name").Should().Be(ApprovalMessages.NodeNameRequired);
+        E(errors, "nodes.mgr.name").Should().Be(RequiredMissing(DynamicModules.Application.Common.MessageText.SubjectNodeName));
+        E(errors, "nodes.tell-hr.name").Should().Be(RequiredMissing(DynamicModules.Application.Common.MessageText.SubjectNodeName));
+        E(errors, "nodes.split.name").Should().Be(RequiredMissing(DynamicModules.Application.Common.MessageText.SubjectNodeName));
     }
 
     [Fact]
