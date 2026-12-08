@@ -30,7 +30,7 @@ const FLUSH_LIMIT = 50;
 /** 把待送的稽核寫進 core 並刪掉待送；任何一步出錯就停（下次再補），不丟例外給呼叫端以外的人決定。回傳這次送出幾筆。 */
 export async function flushPendingAudits(core: Db, anon: Db): Promise<number> {
   const rows = await anon.all<PendingRow>(
-    `SELECT event_id, created_utc, actor, session_ref, action, target, summary FROM audit_pending ORDER BY created_utc, event_id LIMIT ?`,
+    `SELECT event_id, created_utc, actor, session_ref, action, target, summary FROM audit_pending ORDER BY seq LIMIT ?`,
     FLUSH_LIMIT,
   );
   let sent = 0;

@@ -72,12 +72,14 @@ CREATE TABLE release (
 -- 控制台稽核待送（審查 M8）：版本異動與這筆紀錄在同一個 batch（同一個交易）寫入；
 -- 之後再寫進 ops_core 的 console_audit（另一個 D1，不能同一批），成功就刪。沒送成的由之後的請求與每分鐘 cron 補送。
 -- event_id 是建立時產生的 UUID、不會重用：core 去重與刪待送都以它核對（審查 M8 r2：可重用的整數編號會讓並行補送誤刪新紀錄）。
+-- seq 只用來照建立順序補送（AUTOINCREMENT 不重用；同一毫秒建立的多筆仍照寫入順序，不靠 UUID 排序）。
 CREATE TABLE audit_pending (
-  event_id TEXT PRIMARY KEY,
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id TEXT NOT NULL UNIQUE,
   created_utc TEXT NOT NULL,
   actor TEXT NOT NULL,
   session_ref TEXT,
   action TEXT NOT NULL,
   target TEXT,
   summary TEXT
-) WITHOUT ROWID;
+);
