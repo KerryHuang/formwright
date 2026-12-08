@@ -514,5 +514,35 @@
     "en-US": "Encryption keys may be lost: existing two-factor setups and the email password may no longer be readable",
     "th": "คีย์อาจสูญหาย: การยืนยันตัวตนสองขั้นตอนที่ตั้งไว้และรหัสผ่านอีเมลอาจถอดรหัสไม่ได้",
     "vi": "Khóa có thể đã mất: xác thực hai lớp đã thiết lập và mật khẩu email có thể không giải mã được"
+  },
+  "alert.TitleTelemetryRejected": {
+    "zh-TW": "匿名回報被廠商維運中心拒收（HTTP {0}，欄位 {1}）",
+    "en-US": "The vendor operations center rejected the anonymous report (HTTP {0}, field {1})",
+    "th": "ศูนย์ปฏิบัติการของผู้ขายปฏิเสธรายงานแบบไม่ระบุตัวตน (HTTP {0}, ฟิลด์ {1})",
+    "vi": "Trung tâm vận hành của nhà cung cấp từ chối báo cáo ẩn danh (HTTP {0}, trường {1})"
+  },
+  "alert.TitleTelemetryInvalid": {
+    "zh-TW": "匿名回報不合格式，沒有送出（欄位 {0}）",
+    "en-US": "The anonymous report did not match the format and was not sent (field {0})",
+    "th": "รายงานแบบไม่ระบุตัวตนไม่ตรงรูปแบบ จึงไม่ได้ส่ง (ฟิลด์ {0})",
+    "vi": "Báo cáo ẩn danh không đúng định dạng nên không được gửi (trường {0})"
+  },
+  "alert.TitleUpdateAvailable": {
+    "zh-TW": "有新版本 {0}",
+    "en-US": "New version {0} is available",
+    "th": "มีเวอร์ชันใหม่ {0}",
+    "vi": "Đã có phiên bản mới {0}"
+  },
+  "alert.TitleUpdateAvailableSecurity": {
+    "zh-TW": "有新版本 {0}（含安全修正）",
+    "en-US": "New version {0} is available (includes security fixes)",
+    "th": "มีเวอร์ชันใหม่ {0} (มีการแก้ไขด้านความปลอดภัย)",
+    "vi": "Đã có phiên bản mới {0} (có bản sửa bảo mật)"
+  },
+  "alert.TitleTelemetryNotice": {
+    "zh-TW": "本系統會送出匿名錯誤回報（只含錯誤代碼與版本），{0} 小時後開始；可在 維運監控 → 維運中心 關閉",
+    "en-US": "This system will send anonymous error reports (error codes and versions only) starting in {0} hours. You can turn this off under Operations monitoring → Operations center",
+    "th": "ระบบนี้จะส่งรายงานข้อผิดพลาดแบบไม่ระบุตัวตน (มีเพียงรหัสข้อผิดพลาดและเวอร์ชัน) โดยเริ่มในอีก {0} ชั่วโมง ปิดได้ที่ การตรวจสอบระบบ → ศูนย์ปฏิบัติการ",
+    "vi": "Hệ thống sẽ gửi báo lỗi ẩn danh (chỉ gồm mã lỗi và phiên bản) sau {0} giờ nữa. Có thể tắt tại Giám sát vận hành → Trung tâm vận hành"
   }
 }

@@ -30,7 +30,7 @@ public class OpsSchemaTests
             ("OccurrenceCount", false, null), ("FirstSeenUtc", false, null), ("LastSeenUtc", false, null), ("FirstVersion", false, 50),
             ("LastVersion", false, 50), ("LastRequestId", true, 32), ("Regression", false, null), ("ReopenCount", false, null),
             ("AcknowledgedBy", true, 50), ("AcknowledgedUtc", true, null), ("ResolvedBy", true, 50), ("ResolvedUtc", true, null),
-            ("ResolvedReason", true, 20), ("LastNotifiedUtc", true, null),
+            ("ResolvedReason", true, 20), ("LastNotifiedUtc", true, null), ("Frames", true, 700),
         ],
         ["Dynamic_OpsIncidentSample"] =
         [

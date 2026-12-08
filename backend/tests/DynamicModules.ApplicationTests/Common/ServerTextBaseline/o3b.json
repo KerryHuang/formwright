@@ -1,0 +1,32 @@
+{
+  "PolicyNotApplicable": {
+    "zh-TW": "這個政策不適用於目前的版別（地端或雲端）",
+    "en-US": "This policy does not apply to this edition (on-premises or cloud)",
+    "th": "นโยบายนี้ใช้กับรุ่นปัจจุบัน (ติดตั้งในองค์กรหรือคลาวด์) ไม่ได้",
+    "vi": "Chính sách này không áp dụng cho phiên bản hiện tại (tại chỗ hoặc đám mây)"
+  },
+  "OpsCenterNotConfigured": {
+    "zh-TW": "這套系統沒有設定廠商維運中心網址，無法查詢新版本",
+    "en-US": "No vendor operations center address is set for this system, so new versions cannot be checked",
+    "th": "ระบบนี้ไม่ได้ตั้งค่าที่อยู่ศูนย์ปฏิบัติการของผู้ขาย จึงตรวจสอบเวอร์ชันใหม่ไม่ได้",
+    "vi": "Hệ thống này chưa đặt địa chỉ trung tâm vận hành của nhà cung cấp nên không thể kiểm tra phiên bản mới"
+  },
+  "OpsCenterUpdateCheckDisabled": {
+    "zh-TW": "新版本通知已關閉，請先在政策開啟",
+    "en-US": "New version notifications are turned off. Turn them on in policies first",
+    "th": "การแจ้งเตือนเวอร์ชันใหม่ปิดอยู่ โปรดเปิดในนโยบายก่อน",
+    "vi": "Thông báo phiên bản mới đang tắt, vui lòng bật trong chính sách trước"
+  },
+  "OpsCenterCheckTooSoon": {
+    "zh-TW": "剛檢查過，請 {0} 秒後再試",
+    "en-US": "Checked just now. Try again in {0} seconds",
+    "th": "เพิ่งตรวจสอบไป โปรดลองอีกครั้งใน {0} วินาที",
+    "vi": "Vừa kiểm tra xong, vui lòng thử lại sau {0} giây"
+  },
+  "OpsCenterNotApplicable": {
+    "zh-TW": "雲端版由廠商維運，不需要查詢新版本",
+    "en-US": "The cloud edition is maintained by the vendor and does not need to check for new versions",
+    "th": "รุ่นคลาวด์ดูแลโดยผู้ขาย จึงไม่ต้องตรวจสอบเวอร์ชันใหม่",
+    "vi": "Bản đám mây do nhà cung cấp vận hành nên không cần kiểm tra phiên bản mới"
+  }
+}

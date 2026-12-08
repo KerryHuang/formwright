@@ -53,6 +53,7 @@ public class ModuleServiceTests : IAsyncLifetime
         services.AddSingleton<ICurrentUser, FakeUser>();
         services.AddSingleton<IBusinessTime, FakeTime>();
         services.AddSingleton(new AuthSettings(false));
+        services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.IOpsEnvironment, Mcp.TestOpsEnvironment>();
         _sp = services.BuildServiceProvider();
     }
 

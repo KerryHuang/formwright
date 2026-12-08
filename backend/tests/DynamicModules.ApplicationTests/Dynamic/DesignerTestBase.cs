@@ -77,6 +77,8 @@ public abstract class DesignerTestBase : IAsyncLifetime
         services.AddSingleton<DynamicModules.Application.Dynamic.TaskService.ITaskUndoTokens, DynamicModules.ApplicationTests.Dynamic.Tasks.TestTaskUndoTokens>();
         services.AddSingleton(new AttachmentSettings(_attachmentRoot, true, null));
         services.AddSingleton<IAttachmentStore>(new LocalAttachmentStore(_attachmentRoot));
+        // 政策存檔依版別過濾（O3-T18），要讀部署版別；子類別可在 ConfigureServices 覆寫。
+        services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.IOpsEnvironment, DynamicModules.ApplicationTests.Dynamic.Mcp.TestOpsEnvironment>();
         ConfigureServices(services);
         _sp = services.BuildServiceProvider();
         if (FieldsFilterable)
