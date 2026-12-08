@@ -110,7 +110,7 @@ public class AppCombinationTests : IDisposable
         keys.Should().OnlyHaveUniqueItems("模組鍵不重複");
         var apps = await JsonOf(await _admin.GetAsync(Apps));
         apps.EnumerateArray().Select(a => a.GetProperty("key").GetString()).Should()
-            .BeEquivalentTo(["crm", "production", "inventory", "partner", "contact", "item", "address"], "用到的共用主檔隨應用程式自動開啟（送貨地址隨庫存，pb3 D-09）");
+            .BeEquivalentTo(["crm", "production", "inventory", "partner", "contact", "item", "address", "currency"], "用到的共用主檔隨應用程式自動開啟（送貨地址隨庫存，pb3 D-09；幣別隨庫存，txh）");
 
         // 事件、檢查、列印範本、轉換的代碼全站不重複（各套件用 mes-／inv-／crm- 前綴）
         var catalog = _app.Services.GetRequiredService<DynamicModules.Application.Dynamic.AppService.AppCatalog>();

@@ -101,12 +101,34 @@ public class AppSchemaTests
     }
 
     /// <summary>
+    /// 格式 23（txh）才有的鍵拿掉：頂層 feeds、refGuard 的陣列與 eq（整個守衛拿掉）、defaultChain 一層的 flagged 與 onCreateOnly、
+    /// fill.map[].convert，公式取位的欄位位數改成常數 2（對照 AppJson.Format23KeysInOlderFormat）。
+    /// </summary>
+    private static void StripFormat23(JsonNode package)
+    {
+        package.AsObject().Remove("feeds");
+        var configs = (package["modules"]?.AsArray() ?? []).SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
+            .Concat((package["contributions"]?.AsArray() ?? []).SelectMany(c => c!["fields"]?.AsArray() ?? []))
+            .Concat((package["integrations"]?.AsArray() ?? []).SelectMany(g => g!["fields"]?.AsArray() ?? []))
+            .Select(f => f!["config"]).OfType<JsonObject>();
+        foreach (var config in configs)
+        {
+            if (config.ContainsKey("refGuard") && (config["refGuard"] is not JsonObject guard || guard.ContainsKey("eq"))) config.Remove("refGuard");
+            foreach (var link in (config["defaultChain"] as JsonArray ?? []).OfType<JsonObject>()) { link.Remove("flagged"); link.Remove("onCreateOnly"); }
+            foreach (var map in (config["fill"]?["map"] as JsonArray ?? []).OfType<JsonObject>()) map.Remove("convert");
+            if (config["formula"] is JsonValue v && v.TryGetValue<string>(out var formula))
+                config["formula"] = System.Text.RegularExpressions.Regex.Replace(formula, @",\s*\{[^{}]+\}\)", ", 2)");
+        }
+    }
+
+    /// <summary>
     /// 格式 22（s2g5）才有的鍵拿掉：子表模組（明細的明細，連同指向它的彙總欄位）、事件的 match／as／from.as／line via／eachWhere.is
     /// （用到的效果整個拿掉，連同沖銷它的效果）、餘額的 suggest、before 排除與 onlyIf、位數來源的 $parent 參照、
     /// 頂層與整合的 onEnter 檢查與 subLines。
     /// </summary>
     private static void StripFormat22(JsonNode package)
     {
+        StripFormat23(package);   // 降到 21 以下，格式 23 的鍵也要先拿掉
         var modules = package["modules"]!.AsArray();
         var detailOf = modules.ToDictionary(m => (string)m!["code"]!, m => m!["blocks"]!.AsArray().SelectMany(b => b!["fields"]!.AsArray())
             .FirstOrDefault(f => (string?)f!["config"]?["relation"] == "detail")?["config"]?["refTarget"]?["key"]?.GetValue<string>());
@@ -180,7 +202,7 @@ public class AppSchemaTests
     }
 
     /// <summary>
-    /// fix2 C3：每個內建積木包降到格式 21、剝掉格式 22 的鍵後，schema 與伺服器的舊格式閘門都要通過——
+    /// fix2 C3：每個格式 22 以上的內建積木包降到格式 21、剝掉格式 22、23 的鍵後，schema 與伺服器的舊格式閘門都要通過——
     /// 證明 StripFormat22 涵蓋伺服器認定的全部新鍵，後面「補一個新鍵就被拒」的測試才有乾淨的基底。
     /// </summary>
     [Fact]
@@ -191,7 +213,7 @@ public class AppSchemaTests
         foreach (var file in Directory.GetFiles(dir, "*.app.json"))
         {
             var package = JsonNode.Parse(File.ReadAllText(file))!;
-            if ((int?)package["formatVersion"] != 22) continue;
+            if ((int?)package["formatVersion"] is not >= 22) continue;
             package["formatVersion"] = 21;
             StripFormat22(package);
             var keys = AppJson.Parse(package.ToJsonString()).Errors;
@@ -541,7 +563,7 @@ public class AppSchemaTests
     {
         var file = Path.Combine(Path.GetDirectoryName(SchemaPath())!, "inventory.app.json");
         var package = JsonNode.Parse(File.ReadAllText(file))!;
-        package["formatVersion"]!.GetValue<int>().Should().Be(22);
+        package["formatVersion"]!.GetValue<int>().Should().BeGreaterThanOrEqualTo(22);
         Evaluator.Evaluate(package).IsValid.Should().BeTrue();
         package["integrations"]!.AsArray().SelectMany(g => g!["events"]?.AsArray() ?? []).Should().Contain(e => e!["activeIsPolicy"] != null, "整合事件可以帶");
 

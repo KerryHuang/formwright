@@ -234,11 +234,12 @@ public abstract class BuiltInAppsMasterTests
             var requires = package.GetProperty("manifest").GetProperty("requires");
             (requires.TryGetProperty("apps", out var apps) ? apps.EnumerateArray().Select(a => a.GetProperty("id").GetString()).ToList() : [])
                 .Should().NotContain(["partner", "contact"]);
-            requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "address", "item"]);
+            requires.GetProperty("masters").EnumerateArray().Select(m => m.GetProperty("id").GetString()).Should().BeEquivalentTo(["partner", "address", "item", "currency"]);
             package.GetProperty("modules").EnumerateArray().Select(m => m.GetProperty("code").GetString()).Should().NotContain(["supplier", "customer", "item"]);
             var contributions = package.GetProperty("contributions").EnumerateArray().ToList();
             contributions.Select(x => $"{x.GetProperty("master").GetString()}/{x.GetProperty("module").GetString()}")
-                .Should().BeEquivalentTo(["partner/partner", "item/item", "item/style", "item/unit", "address/address"]);
+                .Should().BeEquivalentTo(["partner/partner", "item/item", "item/style", "item/unit", "address/address",
+                    "currency/currency", "currency/rate-type", "currency/rate"], "txh：幣別三個模組只授予權限");
             contributions.Single(x => x.GetProperty("master").GetString() == "partner").GetProperty("fields").EnumerateArray()
                 .Should().BeEmpty("pb3 D-09：出貨地址改由送貨地址主檔管");
         }
@@ -258,7 +259,7 @@ public abstract class BuiltInAppsMasterTests
             partner[1].Fields.Should().Equal("產業:Enum:Active", "來源潛在客戶:Reference:Active");
             partner[2].Fields.Should().Equal("信用等級:Enum:Active", "超交容許 %:Percent:Active", "預設銷項稅別:Reference:Active", "預設銷售幣別:Reference:Active");
             rig.Blocks(BuiltInMasterTests.Contact).Should().ContainSingle("客戶開發與銷售對聯絡人只授予權限");
-            rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(4, "往來對象、聯絡人、品項、送貨地址");
+            rig.Db(db => db.Set<Domain.Entities.Dynamic.App>().Count(a => a.Kind == Domain.Entities.Dynamic.AppKind.Master)).Should().Be(6, "往來對象、聯絡人、品項、送貨地址、稅別、幣別（txh：銷售用稅別與幣別、庫存用幣別）");
         }
     }
 }

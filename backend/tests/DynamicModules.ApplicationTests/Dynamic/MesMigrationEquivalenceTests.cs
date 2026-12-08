@@ -256,8 +256,8 @@ public class MesMigrationEquivalenceTests
             foreach (var prop in new[] { "type", "label", "config", "options" })
                 Same(oldField[prop], nowField[prop]).Should().BeTrue($"貢獻欄位 {fieldCode}.{prop}");
         }
-        // s2f §8：銷售另貢獻超交容許 %（MES 範本沒有，不在上面的逐欄比對）
-        contributed.Keys.Should().BeEquivalentTo(["creditLevel", "overDeliveryPercent"]);
+        // s2f §8：銷售另貢獻超交容許 %；txh 另貢獻銷項稅別、交易幣別（MES 範本都沒有，不在上面的逐欄比對）
+        contributed.Keys.Should().BeEquivalentTo(["creditLevel", "overDeliveryPercent", "salesTax", "salesCurrency"]);
     }
 
     private static void CareFields_AreContributedToTheEquipmentMaster(JsonObject old)

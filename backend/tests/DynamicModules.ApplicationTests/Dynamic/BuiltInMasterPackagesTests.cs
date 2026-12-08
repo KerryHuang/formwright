@@ -200,9 +200,9 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.1.0");
-        Package("sales").Manifest.Version.Should().Be("2.1.0");
-        Package("purchase").Manifest.Version.Should().Be("2.1.0");
-        Package("inventory").Manifest.Version.Should().Be("3.5.1");
+        Package("sales").Manifest.Version.Should().Be("3.0.0");   // txh 稅別幣別升主版
+        Package("purchase").Manifest.Version.Should().Be("3.0.0");
+        Package("inventory").Manifest.Version.Should().Be("4.0.0");
         Package("production").Manifest.Version.Should().Be("3.1.0");
 
         // 業務看不到進價
