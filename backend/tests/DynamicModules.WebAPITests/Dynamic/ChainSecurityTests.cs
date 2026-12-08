@@ -199,6 +199,29 @@ public class ChainSecurityTests : IDisposable
         (await res.Content.ReadAsStringAsync()).Should().Contain("找不到GBP／S1／甲對象在 2026-12-05 以前的fx");
     }
 
+    // ---- 複審 B：明細列的權限取自表頭，全部看得到時訊息照常帶值 ----
+
+    [Fact]
+    public async Task NotFoundMessage_DetailLine_EverythingVisible_NamesTheValues()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true);               // 明細模組沒有自己的授權，權限來自表頭
+        await Grant("cs-rate", "all", add: false);
+        var k = await Keys("cs-quote");
+        var l = await Keys("cs-qline");
+        var res = await _sales.PostAsJsonAsync($"{Base}/modules/cs-quote/records", new
+        {
+            values = new Dictionary<string, object?> { [k["ccy"]] = "USD", [k["fx"]] = 31.5m },
+            details = new Dictionary<string, object[]>
+            {
+                ["cs-qline"] = [new { values = new Dictionary<string, object?> { [l["lccy"]] = "GBP", [l["lday"]] = "2026-12-05" } }]
+            }
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().Contain("找不到GBP在 2026-12-05 以前的lfx");
+    }
+
     // ---- 複審 A：查表用的日期欄位被隱藏 ----
 
     [Fact]

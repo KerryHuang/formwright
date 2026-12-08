@@ -140,14 +140,14 @@ public class DefaultChainFill(
         async Task<MessageRef?> MissAsync(Field field, LookupConfig lookup)
         {
             var row = MergedRow();
-            var ownPerms = (await guard.AuthorizeAsync(module, PermissionAction.Read, ct)).Permissions;
+            var ownPerms = await lookups.ReadPermissionsAsync(module, ct);      // 明細模組的權限來自表頭
             Module? parentModule = null;
             EffectivePermissions? parentPerms = null;
             if (lookup.Date?.Parent == true || lookup.Match.Any(m => m.EqParent))
             {
                 if (ModuleRelations.DetailFieldOf(module)?.Config.RefTarget is { Kind: ReferenceTarget.ModuleKind } pt)
                     parentModule = await modules.GetByKeyAsync(pt.Key, includeChildren: true, ct);
-                if (parentModule is not null) parentPerms = (await guard.AuthorizeAsync(parentModule, PermissionAction.Read, ct)).Permissions;
+                if (parentModule is not null) parentPerms = await lookups.ReadPermissionsAsync(parentModule, ct);
             }
             bool Visible(long fieldId, bool onParent)
             {
