@@ -43,7 +43,9 @@ export ConnectionStrings__Dynamic="Data Source=$DB" ASPNETCORE_ENVIRONMENT=Devel
 API=backend/src/DynamicModules.WebAPI
 
 echo "產生 Demo 資料 ..."
-dotnet run --project "$API" -- --generate-demo-data >/dev/null 2>&1 || { echo "Demo 資料產生失敗" >&2; exit 1; }
+# 和 Dockerfile.demo 一致：Demo 登入與部署標籤 demo 開著才會寫維運中心的示範種子（O3 §13.4）
+Demo__LoginEnabled="${DEMO_LOGIN:-true}" OpsCenter__Label=demo dotnet run --project "$API" -- --generate-demo-data >/dev/null 2>&1 \
+  || { echo "Demo 資料產生失敗" >&2; exit 1; }
 
 # 後端輸出寫到 local-e2e.log（走查要看 JSON log 時加環境變數 Logging__Console__FormatterName=json 啟動）
 LOG="$ROOT/backend/data/local-e2e.log"
@@ -53,7 +55,7 @@ if [ -n "$BACKUP_ROOT" ]; then
   [ "$BACKUP_ROOT" = "$ROOT/.tmp/local-e2e-backups" ] && { chmod -R u+w "$BACKUP_ROOT" 2>/dev/null; rm -rf "$BACKUP_ROOT"; mkdir -p "$BACKUP_ROOT"; }
   export Backup__Root="$BACKUP_ROOT"
 fi
-Demo__LoginEnabled="${DEMO_LOGIN:-true}" dotnet run --no-build --project "$API" >"$LOG" 2>&1 &
+Demo__LoginEnabled="${DEMO_LOGIN:-true}" OpsCenter__Label=demo dotnet run --no-build --project "$API" >"$LOG" 2>&1 &
 BACKEND=$!
 (cd frontend && exec bunx quasar dev >/dev/null 2>&1) &
 FRONTEND=$!
