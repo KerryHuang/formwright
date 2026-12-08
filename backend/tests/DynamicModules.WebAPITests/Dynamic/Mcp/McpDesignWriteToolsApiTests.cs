@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.McpService.Design;
 using DynamicModules.Application.Dynamic.McpService.Tools;
 using DynamicModules.Application.Dynamic.McpService.WriteLoop;
 using DynamicModules.Application.Dynamic.OpsService.Incidents;
@@ -12,6 +14,7 @@ using DynamicModules.Domain.Mcp;
 using DynamicModules.Domain.Policies;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
@@ -32,13 +35,18 @@ public sealed class McpDesignWriteToolsApiTests : IAsyncLifetime
         McpScopes.Join([McpScopes.BusinessRead, McpScopes.BusinessWrite, McpScopes.DesignRead, McpScopes.DesignWrite]);
 
     private TestApp _app = null!;
+    private readonly ConcurrentLoopWrites _concurrent = new();
     private HttpClient _admin = null!;
     private McpClient _ai = null!;
     private long _tokenId;
 
     public async Task InitializeAsync()
     {
-        _app = NewApp();
+        _app = NewApp(services: s =>
+        {
+            s.AddSingleton(_concurrent);
+            s.AddTransient<IPipelineBehavior<McpDesignChangeRequest, ServiceResult>, ConcurrentLoopWrites.Behavior>();
+        });
         EnableMcp(_app);
         SetPolicy(_app, PolicyCatalog.McpDesignToolsEnabled, "true");
         _admin = _app.AsUser();
@@ -102,6 +110,19 @@ public sealed class McpDesignWriteToolsApiTests : IAsyncLifetime
         act(db);
         db.SaveForTests();
     }
+
+    private void GrantDesigner(string userId, bool add = false, bool edit = false) => Db(db => db.Set<UserProgramPrivilege>().Add(
+        new UserProgramPrivilege { UserId = userId, ProgramCode = SystemProgramCodes.Designer, CanRead = true, CanAdd = add, CanEdit = edit }));
+
+    private void RevokeDesigner(string userId) =>
+        Db(db => db.Set<UserProgramPrivilege>().RemoveRange(db.Set<UserProgramPrivilege>().Where(p => p.UserId == userId && p.ProgramCode == SystemProgramCodes.Designer)));
+
+    private static Dictionary<string, object?> CountReport(string key) => new()
+    {
+        ["version"] = 1, ["mainModuleKey"] = key, ["child"] = null, ["columns"] = Array.Empty<object>(), ["groups"] = Array.Empty<object>(),
+        ["measures"] = new object[] { new { id = "n", kind = "countMain", field = (object?)null, condition = (object?)null } },
+        ["filters"] = Array.Empty<object>(), ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table",
+    };
 
     private void ExcludeFromAi(params long[] ids) =>
         Db(db => { foreach (var f in db.Set<Field>().Where(f => ids.Contains(f.Id))) f.ExcludeFromAi = true; });
@@ -222,7 +243,7 @@ public sealed class McpDesignWriteToolsApiTests : IAsyncLifetime
         var fields = r.GetProperty("error").GetProperty("fields");
         (fields.GetProperty("code").GetString(), fields.GetProperty("kind").GetString(), fields.GetProperty("count").GetString())
             .Should().Be(("affectsExistingData", "requiredMissing", "2"));
-        Message(r).Should().Contain("2 筆").And.Contain("請使用者在設計器處理");
+        Message(r).Should().Contain("2 筆").And.Contain("先建成非必填欄位");
         (await FieldOf(key, due)).GetProperty("config").GetProperty("required").GetBoolean().Should().BeFalse();
 
         var draft = await CreateModule(_admin);
@@ -534,7 +555,7 @@ public sealed class McpDesignWriteToolsApiTests : IAsyncLifetime
         Names(await Call("list_reports", new { }, sales)).Should().NotContain(name);
     }
 
-    /// <summary>AC-17：沒有設計器修改權的人 save_view 帶 shared: true 回 forbidden；shared: false 成功、檢視屬於自己。</summary>
+    /// <summary>AC-17：沒有設計器修改權（只有新增權）的人 save_view 帶 shared: true 回 forbidden；shared: false 成功、檢視屬於自己。</summary>
     [Fact]
     public async Task SaveView_SharedNeedsDesignerEdit_PersonalAllowed()
     {
@@ -543,6 +564,7 @@ public sealed class McpDesignWriteToolsApiTests : IAsyncLifetime
         await Activate(_admin, key);
         _app.GrantBusinessGroups(key);
         EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        GrantDesigner("sales01", add: true);
         await using var sales = await ConnectAsync(_app, IssueToken(_app, "sales01", AllScopes).Raw);
 
         var shared = await Call("save_view", new { moduleKey = key, name = "共用", shared = true, columns = new[] { title.Id } }, sales);
@@ -653,5 +675,236 @@ public sealed class McpDesignWriteToolsApiTests : IAsyncLifetime
         var row = Audits("mcp.updateField").Should().ContainSingle().Subject;
         (row.TargetKind, row.TargetId, row.Result).Should().Be(("field", f.Id.ToString(), AuditResult.Success));
         Audits("field.update").Where(a => a.Channel == AuditChannel.Mcp).Should().ContainSingle().Which.RequestId.Should().Be(row.RequestId);
+    }
+
+    // ───────── 修正輪 r2（codex 審查 R1～R8） ─────────
+
+    /// <summary>R1：權杖建好後設計器權限被拿掉（保留業務讀取權），save_view（個人）、save_report 一樣回 forbidden；只有設計器讀取權也不行。</summary>
+    [Fact]
+    public async Task R1_DesignerRevoked_PersonalViewAndReportForbidden()
+    {
+        var key = await CreateModule(_admin);
+        var title = await AddField(_admin, key, "text");
+        await Activate(_admin, key);
+        _app.GrantBusinessGroups(key);
+        EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        GrantDesigner("sales01", add: true);
+        await using var sales = await ConnectAsync(_app, IssueToken(_app, "sales01", AllScopes).Raw);
+        Ok(await Call("save_view", new { moduleKey = key, name = "撤銷前", columns = new[] { title.Id } }, sales));
+
+        RevokeDesigner("sales01");
+        var view = await Call("save_view", new { moduleKey = key, name = "撤銷後", shared = false, columns = new[] { title.Id } }, sales);
+        var report = await Call("save_report", new { name = "撤銷後報表", definition = CountReport(key) }, sales);
+        GrantDesigner("sales01");
+        var readOnly = await Call("save_report", new { name = "只有讀取權", definition = CountReport(key) }, sales);
+
+        Code(view).Should().Be(McpErrorCodes.Forbidden, view.GetRawText());
+        Code(report).Should().Be(McpErrorCodes.Forbidden, report.GetRawText());
+        Code(readOnly).Should().Be(McpErrorCodes.Forbidden, readOnly.GetRawText());
+        Query(_app, db => db.Set<Report>().AsNoTracking().Count(r => r.OwnerUserId == "sales01")).Should().Be(0);
+    }
+
+    /// <summary>R2：標題樣板用到下拉欄位、模組有記錄時，改選項的預設語系名稱會重寫既有記錄標題 → titleChanged，記錄標題不變。</summary>
+    [Fact]
+    public async Task R2_OptionRename_RetitlesRecords_TitleChanged()
+    {
+        var key = await CreateModule(_admin);
+        var title = await TitleKey(_admin, key);
+        var kind = await AddField(_admin, key, "enum");
+        var option = (await JsonOf(await _admin.PostAsJsonAsync($"{Base}/fields/{kind.Id}/options", new { label = Zh("一般"), color = (string?)null })))
+            .GetProperty("id").GetInt64();
+        Db(db => { var m = db.Set<Module>().Single(x => x.Key == key); m.TitleTemplate = $"{{{kind.Id}}} {{{m.TitleFieldId}}}"; });
+        await Activate(_admin, key);
+        await NewRecord(key, new() { [title] = "設備甲" });
+        var moduleId = Query(_app, db => db.Set<Module>().Single(m => m.Key == key).Id);
+        List<string> Titles() => Query(_app, db => db.Set<Domain.Entities.Dynamic.Record>().AsNoTracking().Where(x => x.ModuleId == moduleId)
+            .OrderBy(x => x.Id).Select(x => x.Title).ToList());
+        var before = Titles();
+
+        var r = await Call("update_option", new { optionId = option, moduleVersion = await VersionOf(key), changes = new { label = "特急" } });
+
+        Code(r).Should().Be(McpErrorCodes.Conflict, r.GetRawText());
+        var fields = r.GetProperty("error").GetProperty("fields");
+        (fields.GetProperty("kind").GetString(), fields.GetProperty("count").GetString()).Should().Be(("titleChanged", "1"));
+        Titles().Should().Equal(before);
+    }
+
+    /// <summary>R3：模組有記錄時新增公式欄位（會整批重算既有公式）回 recalculatesValues；空模組照常可加。</summary>
+    [Fact]
+    public async Task R3_AddFormula_WithRecords_RecalculatesValues()
+    {
+        var key = await CreateModule(_admin);
+        var title = await TitleKey(_admin, key);
+        var qty = await AddField(_admin, key, "decimal", new { scale = 0 });
+        Ok(await Call("add_field", new
+        {
+            moduleKey = key, blockId = qty.BlockId, type = "formula", label = "空模組公式",
+            config = new { formula = $"{{{qty.Id}}} * 2", resultType = "number", scale = 0 },
+        }));
+        await Activate(_admin, key);
+        await NewRecord(key, new() { [title] = "訂單", [qty.Key] = 5 });
+        var before = await FieldCount(key);
+
+        var r = await Call("add_field", new
+        {
+            moduleKey = key, blockId = qty.BlockId, type = "formula", label = "常數",
+            config = new { formula = "1", resultType = "number", scale = 0 },
+        });
+
+        Code(r).Should().Be(McpErrorCodes.Conflict, r.GetRawText());
+        r.GetProperty("error").GetProperty("fields").GetProperty("kind").GetString().Should().Be("recalculatesValues");
+        (await FieldCount(key)).Should().Be(before);
+    }
+
+    /// <summary>R3 延伸（I-10）：表頭有記錄時新增彙總欄位（會重算模組的彙總）同樣回 recalculatesValues。</summary>
+    [Fact]
+    public async Task R3_AddRollup_WithRecords_RecalculatesValues()
+    {
+        var main = await CreateModule(_admin);
+        var line = await CreateModule(_admin);
+        var parentRef = await AddField(_admin, line, "reference", new { refTarget = new { kind = "module", key = main }, relation = "detail" });
+        var qty = await AddField(_admin, line, "decimal", new { scale = 0 });
+        await Activate(_admin, main);
+        await NewRecord(main, new() { [await TitleKey(_admin, main)] = "表頭" });
+
+        var r = await Call("add_field", new
+        {
+            moduleKey = main, blockId = await BlockOf(main), type = "rollup", label = "數量合計",
+            config = new { rollup = new { sourceFieldId = parentRef.Id, function = "sum", aggregateFieldId = qty.Id } },
+        });
+
+        Code(r).Should().Be(McpErrorCodes.Conflict, r.GetRawText());
+        r.GetProperty("error").GetProperty("fields").GetProperty("kind").GetString().Should().Be("recalculatesValues");
+    }
+
+    /// <summary>
+    /// R4：規則以區塊（區塊內有 AI 看不到的欄位）或 * 為目標時，實際作用到被標的欄位 → invalid，訊息是通用句、不點名欄位；
+    /// 區塊裡都是看得到的欄位就照常可存。
+    /// </summary>
+    [Fact]
+    public async Task R4_RuleTargetingBlockOrAll_WithHiddenField_Rejected()
+    {
+        var key = await CreateModule(_admin);
+        var visible = await AddField(_admin, key, "text");
+        var salary = await AddField(_admin, key, "decimal", new { scale = 0 });
+        var other = Ok(await Call("add_block", new { moduleKey = key, label = "其他" })).GetProperty("id").GetInt64();
+        ExcludeFromAi(salary.Id);
+        object Rule(string target) => new { kind = "readOnly", condition = new { all = Array.Empty<object>() }, targets = new[] { target }, active = true };
+
+        var block = await Call("save_rules", new { moduleKey = key, moduleVersion = await VersionOf(key), rules = new[] { Rule($"block:{salary.BlockId}") } });
+        var all = await Call("save_rules", new { moduleKey = key, moduleVersion = await VersionOf(key), rules = new[] { Rule("*") } });
+
+        foreach (var r in new[] { block, all })
+        {
+            Code(r).Should().Be(McpErrorCodes.Invalid, r.GetRawText());
+            Message(r).Should().Contain("不能引用 AI 看不到的欄位");
+            // 原始 JSON 的 \uXXXX 跳脫會含數字，比對解碼後的訊息與欄位錯誤
+            var texts = r.GetProperty("error").GetProperty("fields").EnumerateObject().Select(p => p.Value.GetString()).Append(Message(r));
+            texts.Should().AllSatisfy(t => t.Should().NotContain(salary.Id.ToString()).And.NotContain(salary.Key));
+        }
+        (await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}/rules"))).GetArrayLength().Should().Be(0);
+        _ = visible;
+        Ok(await Call("save_rules", new { moduleKey = key, moduleVersion = await VersionOf(key), rules = new[] { Rule($"block:{other}") } }));
+    }
+
+    /// <summary>
+    /// R5：執行器預檢之後、交易寫入鎖之內才看到別的呼叫已提交（模擬並行）：外殼在鎖內重查門檻，回 write_loop、不寫入；
+    /// 同一把冪等鍵重送照常回放。
+    /// </summary>
+    [Fact]
+    public async Task R5_LoopThreshold_RecheckedInsideTransaction()
+    {
+        SetPolicy(_app, PolicyCatalog.OpsRuleLoopTriggersPerRecord, "5");
+        SetPolicy(_app, PolicyCatalog.OpsRuleLoopWindowMinutes, "10");
+        var key = await CreateModule(_admin);
+        await Activate(_admin, key);
+        var reportId = Ok(await Call("save_report", new { name = "原名", definition = CountReport(key) })).GetProperty("id").GetInt64();
+        var idem = NewIdem();
+        Ok(await Call("save_report", new { reportId, name = "第一次", definition = CountReport(key), idempotencyKey = idem }));
+
+        _concurrent.Arm(_tokenId, "mcp.saveReport", McpLoopTargets.Report, reportId.ToString(), rows: 5);
+        var r = await Call("save_report", new { reportId, name = "被擋", definition = CountReport(key) });
+
+        Code(r).Should().Be(McpErrorCodes.WriteLoop, r.GetRawText());
+        Query(_app, db => db.Set<Report>().AsNoTracking().Single(x => x.Id == reportId).NameI18n.Resolve("zh-TW")).Should().Be("第一次");
+        Ok(await Call("save_report", new { reportId, name = "第一次", definition = CountReport(key), idempotencyKey = idem }));
+    }
+
+    /// <summary>R7：新增選項的稽核目標是 option＋新 id、原因 created；連加 5 個選項（門檻 5）不讓同一欄位的修改被當成迴圈。</summary>
+    [Fact]
+    public async Task R7_AddOption_TargetsOption_NotCountedTowardsFieldLoop()
+    {
+        SetPolicy(_app, PolicyCatalog.OpsRuleLoopTriggersPerRecord, "5");
+        SetPolicy(_app, PolicyCatalog.OpsRuleLoopWindowMinutes, "10");
+        var key = await CreateModule(_admin);
+        var kind = await AddField(_admin, key, "enum");
+
+        var first = Ok(await Call("add_option", new { fieldId = kind.Id, label = "選項 0" })).GetProperty("id").GetInt64();
+        for (var i = 1; i < 5; i++) Ok(await Call("add_option", new { fieldId = kind.Id, label = $"選項 {i}" }));
+
+        var row = Audits("mcp.addOption").First();
+        (row.TargetKind, row.TargetId, row.ReasonCode).Should().Be(("option", first.ToString(), "created"));
+        Ok(await Call("update_field", new { fieldId = kind.Id, moduleVersion = await VersionOf(key), changes = new { label = "種類" } }));
+    }
+
+    /// <summary>R7：新增檢視那一列不算進之後修改它的迴圈次數（門檻 5：新增後可以改 5 次，第 6 次才擋）。</summary>
+    [Fact]
+    public async Task R7_CreatedViewNotCounted()
+    {
+        SetPolicy(_app, PolicyCatalog.OpsRuleLoopTriggersPerRecord, "5");
+        SetPolicy(_app, PolicyCatalog.OpsRuleLoopWindowMinutes, "10");
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Activate(_admin, key);
+        var viewId = Ok(await Call("save_view", new { moduleKey = key, name = "我的", columns = new[] { f.Id } })).GetProperty("id").GetInt64();
+
+        for (var i = 1; i <= 5; i++) Ok(await Call("save_view", new { moduleKey = key, viewId, name = $"第 {i} 版", columns = new[] { f.Id } }));
+        Code(await Call("save_view", new { moduleKey = key, viewId, name = "第 6 版", columns = new[] { f.Id } })).Should().Be(McpErrorCodes.WriteLoop);
+    }
+
+    /// <summary>R8：update_module 的 changes.name 照公開 schema 送字串，存成繁中、其他語系保留。</summary>
+    [Fact]
+    public async Task R8_UpdateModule_StringName_Accepted_Merged()
+    {
+        var key = await CreateModule(_admin);
+        Db(db => db.Set<Module>().Single(m => m.Key == key).NameI18n =
+            new(new Dictionary<string, string> { ["zh-TW"] = "設備", ["en-US"] = "Equipment" }));
+
+        Ok(await Call("update_module", new { moduleKey = key, moduleVersion = await VersionOf(key), changes = new { name = "機台" } }));
+
+        var name = (await JsonOf(await _admin.GetAsync($"{Base}/modules/{key}"))).GetProperty("name");
+        (name.GetProperty("zh-TW").GetString(), name.GetProperty("en-US").GetString()).Should().Be(("機台", "Equipment"));
+    }
+}
+
+/// <summary>
+/// R5 用：在外殼 handler 執行前（交易與寫入鎖之內、執行器的迴圈預檢之後）塞入成功寫入列，模擬並行呼叫剛好在這段空檔提交。
+/// 只在 <see cref="Arm"/> 之後的下一次呼叫生效一次。
+/// </summary>
+public sealed class ConcurrentLoopWrites
+{
+    private (long TokenId, string Action, string Kind, string TargetId, int Rows)? _armed;
+
+    public void Arm(long tokenId, string action, string kind, string targetId, int rows) => _armed = (tokenId, action, kind, targetId, rows);
+
+    public sealed class Behavior(ConcurrentLoopWrites state, DynamicDbContext db, TimeProvider time)
+        : IPipelineBehavior<McpDesignChangeRequest, ServiceResult>
+    {
+        public async Task<ServiceResult> Handle(McpDesignChangeRequest request, RequestHandlerDelegate<ServiceResult> next, CancellationToken ct)
+        {
+            if (state._armed is { } a)
+            {
+                state._armed = null;
+                for (var i = 0; i < a.Rows; i++)
+                    db.Set<AuditLogEntry>().Add(new AuditLogEntry
+                    {
+                        OccurredUtc = time.GetUtcNow().UtcDateTime, ActorUserId = "admin", ActorKind = AuditActorKind.User, Channel = AuditChannel.Mcp,
+                        TokenId = a.TokenId, Action = a.Action, RiskLevel = AuditRiskLevel.Write, TargetKind = a.Kind, TargetId = a.TargetId,
+                        Result = AuditResult.Success,
+                    });
+                await db.SaveChangesAsync(ct);
+            }
+            return await next();
+        }
     }
 }

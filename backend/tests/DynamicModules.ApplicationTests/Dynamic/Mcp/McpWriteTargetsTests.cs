@@ -39,7 +39,7 @@ public class McpWriteTargetsTests
         (Design("update_option", """{"optionId":8,"moduleVersion":3}"""), null, "option", "8"),
         (Design("add_field", """{"moduleKey":"m-x","blockId":5}"""), new Created(31, "a"), "field", "31"),
         (Design("add_block", """{"moduleKey":"m-x"}"""), Replayed, "block", "77"),
-        (Design("add_option", """{"fieldId":21}"""), new Created(40, "a"), "field", "21"),
+        (Design("add_option", """{"fieldId":21}"""), new Created(40, "a"), "option", "40"), // R7：記新選項，不記父欄位
         (Design("save_view", """{"moduleKey":"m-x","columns":[1]}"""), new Created(41, "a"), "view", "41"),
         (Design("save_view", """{"moduleKey":"m-x","viewId":9,"columns":[1]}"""), new Created(9, "a"), "view", "9"),
         (Design("save_report", """{"definition":{}}"""), new Created(42, "a"), "report", "42"),
@@ -62,4 +62,21 @@ public class McpWriteTargetsTests
 
     [Fact]
     public void IdOf_MissingId_Null() => McpWriteTargets.IdOf(new { name = "x" }).Should().BeNull();
+
+    /// <summary>R7：新增類的成功列記 created、不計入迴圈；檢視與報表帶 id 是修改，照計。</summary>
+    [Theory]
+    [InlineData("add_block", """{"moduleKey":"m-x"}""", true)]
+    [InlineData("add_field", """{"moduleKey":"m-x","blockId":5}""", true)]
+    [InlineData("add_option", """{"fieldId":21}""", true)]
+    [InlineData("save_view", """{"moduleKey":"m-x","columns":[1]}""", true)]
+    [InlineData("save_view", """{"moduleKey":"m-x","viewId":9,"columns":[1]}""", false)]
+    [InlineData("save_report", """{"definition":{}}""", true)]
+    [InlineData("save_report", """{"reportId":3,"definition":{}}""", false)]
+    [InlineData("update_field", """{"fieldId":21}""", false)]
+    [InlineData("save_rules", """{"moduleKey":"m-x"}""", false)]
+    public void IsDesignCreation(string tool, string args, bool expected) =>
+        McpWriteTargets.IsDesignCreation(Design(tool, args)).Should().Be(expected);
+
+    [Fact]
+    public void IsDesignCreation_NotDesignRequest_False() => McpWriteTargets.IsDesignCreation(new CreateRecordRequest("m", [])).Should().BeFalse();
 }

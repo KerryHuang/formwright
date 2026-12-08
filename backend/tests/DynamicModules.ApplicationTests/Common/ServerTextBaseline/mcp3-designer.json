@@ -17,6 +17,12 @@
     "th": "การแก้ไขนี้จะกระทบข้อมูลที่มีอยู่ ({0}, {1} ระเบียน) AI จึงแก้ไขเองไม่ได้ โปรดให้ผู้ใช้ทำในหน้าออกแบบ",
     "vi": "Thay đổi này sẽ ảnh hưởng dữ liệu hiện có ({0}, {1} bản ghi) nên AI không thể tự sửa. Hãy nhờ người dùng xử lý trong trình thiết kế"
   },
+  "McpAffectsExistingDataRequiredMissing": {
+    "zh-TW": "這項修改會影響既有資料（{0}，{1} 筆），AI 不能直接改；可以改成先建成非必填欄位，請使用者補完既有記錄的值後再改成必填",
+    "en-US": "This change would affect existing data ({0}, {1} records), so AI cannot make it. Instead, create the field as optional first, then ask the user to fill in existing records before making it required",
+    "th": "การแก้ไขนี้จะกระทบข้อมูลที่มีอยู่ ({0}, {1} ระเบียน) AI จึงแก้ไขเองไม่ได้ ให้สร้างเป็นฟิลด์ไม่บังคับก่อน แล้วให้ผู้ใช้กรอกค่าในระเบียนที่มีอยู่ให้ครบ จากนั้นจึงเปลี่ยนเป็นฟิลด์บังคับ",
+    "vi": "Thay đổi này sẽ ảnh hưởng dữ liệu hiện có ({0}, {1} bản ghi) nên AI không thể tự sửa. Hãy tạo trường ở dạng không bắt buộc trước, nhờ người dùng nhập đủ giá trị cho các bản ghi hiện có rồi mới chuyển sang bắt buộc"
+  },
   "McpImpactRequiredMissing": {
     "zh-TW": "有記錄沒填這個必填欄位",
     "en-US": "records have no value for this required field",

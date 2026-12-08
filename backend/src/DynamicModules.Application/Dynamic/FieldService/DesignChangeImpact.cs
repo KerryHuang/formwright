@@ -63,6 +63,34 @@ public sealed class DesignChangeImpact(IRecordRepository records, IModuleReposit
         return affected > 0 ? new DesignImpact(DesignImpactKinds.RecalculatesValues, affected) : null;
     }
 
+    /// <summary>
+    /// 新增公式或彙總欄位：<c>AddFieldHandler</c> 會整批重算模組的公式（或彙總）並寫回既有記錄（codex 審查 R3：例如用 TODAY() 的公式會變值），
+    /// 受影響模組有記錄就算 <c>recalculatesValues</c>（mcp3b 從嚴，同 <see cref="OfReactivatedAsync"/>）。
+    /// </summary>
+    public async Task<DesignImpact?> OfNewFieldAsync(Module module, FieldType type, CancellationToken ct)
+    {
+        if (type is not (FieldType.Formula or FieldType.Rollup)) return null;
+        var affected = await AffectedRecordsAsync(module, ct);
+        return affected > 0 ? new DesignImpact(DesignImpactKinds.RecalculatesValues, affected) : null;
+    }
+
+    /// <summary>
+    /// 選項改名會不會重寫既有記錄標題（<c>UpdateOptionHandler</c> 用同一份判斷）：標題樣板用到這個下拉欄位，而且系統預設語系的名稱變了
+    /// （與 <c>TitleTemplate.Render</c> 同一個語系）。
+    /// </summary>
+    public static bool OptionRenameRetitles(Module module, Field field, FieldOption option, I18nText next, LocaleContext systemLocale) =>
+        module.TitleTemplate is not null && module.TitleFieldIds().Contains(field.Id)
+        && option.LabelI18n.Resolve(systemLocale) != next.Resolve(systemLocale);
+
+    /// <summary>選項改名會重寫既有記錄標題（codex 審查 R2）：模組有記錄就算 <c>titleChanged</c>。</summary>
+    public async Task<DesignImpact?> OfOptionRenameAsync(Module module, Field field, FieldOption option, I18nText next, LocaleContext systemLocale,
+        CancellationToken ct)
+    {
+        if (!OptionRenameRetitles(module, field, option, next, systemLocale)) return null;
+        var count = await records.CountByModuleAsync(module.Id, ct);
+        return count > 0 ? new DesignImpact(DesignImpactKinds.TitleChanged, count) : null;
+    }
+
     /// <summary>換標題欄位或改標題樣板（有送而且和現值不同才算）。</summary>
     public async Task<DesignImpact?> OfTitleAsync(Module module, (bool Has, long? Value) titleFieldId, (bool Has, string? Value) titleTemplate,
         CancellationToken ct)

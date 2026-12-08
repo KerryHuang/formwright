@@ -44,6 +44,8 @@ public abstract class DesignWriteTool(ISender sender, string name, string schema
                     ["code"] = MessageRef.Literal(McpDesignResults.AffectsExistingData), ["kind"] = MessageRef.Literal(impact.Kind),
                     ["count"] = MessageRef.Literal(impact.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)),
                 }) with { TargetKind = kind, TargetId = id };
+        if (r is { IsConflict: true, Code: McpErrorCodes.WriteLoop, Params: McpDesignResults.LoopHit loop })
+            return McpToolOutcome.Error(McpErrorCodes.WriteLoop, McpMessages.DesignWriteLoop(loop.Count, loop.Minutes)) with { TargetKind = kind, TargetId = id };
         return Fail(r) with { TargetKind = kind, TargetId = id };
     }
 }

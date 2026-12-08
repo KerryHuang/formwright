@@ -300,6 +300,7 @@ public static class MessageText
         McpDesignToolsDisabled = nameof(McpDesignToolsDisabled),
         // AI 設計器逐項寫入（mcp3b，mcp3 設計 §11）
         McpDesignStale = nameof(McpDesignStale), McpAffectsExistingData = nameof(McpAffectsExistingData),
+        McpAffectsExistingDataRequiredMissing = nameof(McpAffectsExistingDataRequiredMissing),
         McpImpactRequiredMissing = nameof(McpImpactRequiredMissing), McpImpactRecalculatesValues = nameof(McpImpactRecalculatesValues),
         McpImpactTitleChanged = nameof(McpImpactTitleChanged), McpAiMaskedReference = nameof(McpAiMaskedReference),
         McpDesignRateLimited = nameof(McpDesignRateLimited), McpDesignWriteLoop = nameof(McpDesignWriteLoop),
@@ -1858,6 +1859,11 @@ public static class MessageText
             "This change would affect existing data ({0}, {1} records), so AI cannot make it. Ask the user to do it in the designer",
             "การแก้ไขนี้จะกระทบข้อมูลที่มีอยู่ ({0}, {1} ระเบียน) AI จึงแก้ไขเองไม่ได้ โปรดให้ผู้ใช้ทำในหน้าออกแบบ",
             "Thay đổi này sẽ ảnh hưởng dữ liệu hiện có ({0}, {1} bản ghi) nên AI không thể tự sửa. Hãy nhờ người dùng xử lý trong trình thiết kế"),
+        // I-01 擋下時提示替代做法（mcp3b r2，domain-advisor 備忘）
+        [McpAffectsExistingDataRequiredMissing] = ("這項修改會影響既有資料（{0}，{1} 筆），AI 不能直接改；可以改成先建成非必填欄位，請使用者補完既有記錄的值後再改成必填",
+            "This change would affect existing data ({0}, {1} records), so AI cannot make it. Instead, create the field as optional first, then ask the user to fill in existing records before making it required",
+            "การแก้ไขนี้จะกระทบข้อมูลที่มีอยู่ ({0}, {1} ระเบียน) AI จึงแก้ไขเองไม่ได้ ให้สร้างเป็นฟิลด์ไม่บังคับก่อน แล้วให้ผู้ใช้กรอกค่าในระเบียนที่มีอยู่ให้ครบ จากนั้นจึงเปลี่ยนเป็นฟิลด์บังคับ",
+            "Thay đổi này sẽ ảnh hưởng dữ liệu hiện có ({0}, {1} bản ghi) nên AI không thể tự sửa. Hãy tạo trường ở dạng không bắt buộc trước, nhờ người dùng nhập đủ giá trị cho các bản ghi hiện có rồi mới chuyển sang bắt buộc"),
         [McpImpactRequiredMissing] = ("有記錄沒填這個必填欄位", "records have no value for this required field",
             "มีระเบียนที่ไม่ได้กรอกฟิลด์บังคับนี้", "có bản ghi chưa nhập trường bắt buộc này"),
         [McpImpactRecalculatesValues] = ("會重算既有記錄的值", "values of existing records would be recalculated",

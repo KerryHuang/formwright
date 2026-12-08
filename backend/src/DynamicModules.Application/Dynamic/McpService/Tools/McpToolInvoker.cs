@@ -231,7 +231,7 @@ public sealed class McpToolInvoker(
                 {
                     var key = args.GetProperty(McpArgs.IdempotencyKey).GetString()!;
                     // 寫入迴圈（判斷 8；mcp3 設計 §7.6 推廣到設計物件）：在上膛之前；擋下時工具不執行，稽核只有執行器事後寫的那一列 Denied
-                    if (LoopTarget(tool.Descriptor, args) is { } loopTarget
+                    if (McpWriteTargets.LoopTarget(tool.Descriptor, args) is { } loopTarget
                         && await WriteLoopAsync(tokenId, tool.Descriptor.LoopTargetKind, loopTarget, key) is { } blocked)
                     {
                         outcome = blocked;
@@ -266,9 +266,17 @@ public sealed class McpToolInvoker(
             {
                 var code = outcome.ErrorCode ?? McpErrorCodes.InternalError;
                 if (code == McpErrorCodes.ConfirmationInvalid) confirmationOutcome = AuditConfirmationOutcome.Mismatch;
+                // 外殼在交易寫入鎖內重查到迴圈門檻（R5，並行呼叫越過了上面的預檢）：照預檢擋下時一樣開維運事件、稽核記被拒
+                if (code == McpErrorCodes.WriteLoop && outcome is { TargetKind: { } loopKind, TargetId: { } loopId } && loopKind != McpLoopTargets.Record)
+                {
+                    var (_, minutes) = await policies.ReadLoopAsync(ct);
+                    var count = await usage.CountLoopWritesAsync(tokenId, loopKind, loopId, minutes, ct);
+                    await RecordLoopIncidentAsync(new RecordMcpDesignWriteLoopIncidentRequest(tokenId, loopKind, loopId, count, minutes,
+                        time.GetUtcNow().UtcDateTime));
+                }
                 var kind = code switch
                 {
-                    McpErrorCodes.Forbidden or McpErrorCodes.RateLimited or McpErrorCodes.ScopeDenied => AuditResult.Denied,
+                    McpErrorCodes.Forbidden or McpErrorCodes.RateLimited or McpErrorCodes.ScopeDenied or McpErrorCodes.WriteLoop => AuditResult.Denied,
                     McpErrorCodes.InternalError => AuditResult.Failed,
                     _ => AuditResult.Invalid,
                 };
@@ -373,15 +381,6 @@ public sealed class McpToolInvoker(
 
         McpFormattedResult Executed(string tool, string omitted) =>
             McpResultFormatter.Executed(tool, confirmations.ConfirmationId ?? writes.ConfirmationId, omitted, McpTexts.ConfirmedResultOmitted);
-    }
-
-    /// <summary>迴圈目標（參數已由 <see cref="WriteArgErrors"/> 驗過）：記錄與多數設計物件是正整數 id，模組與規則組是模組代碼；沒帶回 null（不偵測）。</summary>
-    private static string? LoopTarget(McpToolDescriptor tool, JsonElement args)
-    {
-        if (tool.LoopTargetArg is not { } arg || !args.TryGetProperty(arg, out var v)) return null;
-        if (McpLoopTargets.IsKeyed(tool.LoopTargetKind)) return v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } key ? key : null;
-        return v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var id) && id >= 1
-            ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
     /// <summary>迴圈事件另開 scope 送（照 <c>RuleFailureBehavior</c>）：執行器在交易外，事件只能在交易型請求裡寫。</summary>

@@ -42,12 +42,27 @@ public static class McpDesignArgs
 
     private static readonly string[] FieldStatuses = ["active", "inactive"];
 
+    /// <summary>
+    /// <c>changes.name</c> 照公開 schema（<c>LabelSchema</c>）收字串或語系物件，這裡先轉成語系物件（字串是繁中），
+    /// 既有 PATCH 解析只收物件（codex 審查 R8）；其他鍵原樣交給 <c>ModulePatchParser</c>。
+    /// </summary>
     public static UpdateModuleArgs? UpdateModule(McpArgs a)
     {
         var key = ModuleKey(a);
         var version = Version(a);
         var changes = a.Object(Changes);
         if (changes is null && !a.Errors.ContainsKey(Changes)) a.Fail(Changes);
+        if (changes is { } c && c.TryGetProperty("name", out _))
+        {
+            var inner = McpArgs.Of(c);
+            if (Label(inner, "name", required: true) is { } name && !inner.HasErrors)
+            {
+                var node = JsonNode.Parse(c.GetRawText())!.AsObject();
+                node["name"] = new JsonObject(name.Values.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create(kv.Value))));
+                changes = JsonSerializer.SerializeToElement(node);
+            }
+            else a.Fail(Changes + ".name");
+        }
         return a.HasErrors ? null : new UpdateModuleArgs(key!, version!.Value, changes!.Value);
     }
 

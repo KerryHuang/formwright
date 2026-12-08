@@ -18,18 +18,21 @@ public sealed class McpDesignRateGate(TimeProvider time)
         get { lock (_sync) return _windows.Count; }
     }
 
-    /// <summary>放行回 (true, 0) 並計一次；超過上限回 (false, 到下一窗的秒數)。</summary>
+    /// <summary>
+    /// 放行回 (true, 0) 並計一次；超過上限回 (false, 到下一窗的秒數)。取時間、算窗、清理、計數都在同一把鎖內（codex 審查 R6：
+    /// 鎖外取時間時，分鐘切換前取到舊時間的呼叫會把別人新窗的計數當成過期刪掉）；清理只刪比目前更舊的窗，
+    /// 萬一時間倒退看到較新的窗，就算在那個窗裡（從嚴，不歸零）。
+    /// </summary>
     public (bool Allowed, int RetryAfterSeconds) TryTake(long tokenId, int perMinute)
     {
-        var now = time.GetUtcNow();
-        var window = new DateTimeOffset(now.UtcTicks - now.UtcTicks % Minute.Ticks, TimeSpan.Zero);
         lock (_sync)
         {
-            // 過了的窗一律清掉（字典只留本分鐘有寫入的權杖）
-            foreach (var stale in _windows.Where(kv => kv.Value.Window != window).Select(kv => kv.Key).ToList()) _windows.Remove(stale);
-            var count = _windows.TryGetValue(tokenId, out var current) ? current.Count : 0;
-            if (count >= perMinute) return (false, Math.Max(1, (int)Math.Ceiling((window + Minute - now).TotalSeconds)));
-            _windows[tokenId] = (window, count + 1);
+            var now = time.GetUtcNow();
+            var window = new DateTimeOffset(now.UtcTicks - now.UtcTicks % Minute.Ticks, TimeSpan.Zero);
+            foreach (var stale in _windows.Where(kv => kv.Value.Window < window).Select(kv => kv.Key).ToList()) _windows.Remove(stale);
+            var (active, count) = _windows.TryGetValue(tokenId, out var current) ? current : (window, 0);
+            if (count >= perMinute) return (false, Math.Max(1, (int)Math.Ceiling((active + Minute - now).TotalSeconds)));
+            _windows[tokenId] = (active, count + 1);
             return (true, 0);
         }
     }

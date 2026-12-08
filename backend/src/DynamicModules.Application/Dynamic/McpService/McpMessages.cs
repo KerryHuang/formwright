@@ -59,8 +59,11 @@ public static class McpMessages
     public static MessageRef DesignToolsDisabled => MessageRef.Of(MessageText.McpDesignToolsDisabled);
     /// <summary>修改類設計工具帶的 <c>moduleVersion</c> 和模組現在的版本不符（mcp3 設計 §7.4）。</summary>
     public static MessageRef DesignStale => MessageRef.Of(MessageText.McpDesignStale);
-    /// <summary>「這項修改會影響既有資料（{原因}，{N} 筆）」（§7.3 (3)）；原因依影響種類。</summary>
-    public static MessageRef AffectsExistingData(string kind, int count) => MessageRef.Of(MessageText.McpAffectsExistingData, ImpactReason(kind), count);
+    /// <summary>「這項修改會影響既有資料（{原因}，{N} 筆）」（§7.3 (3)）；原因依影響種類。
+    /// 必填缺值另外提示「先建成非必填欄位、請使用者補值後再改必填」（I-01 的替代做法）。</summary>
+    public static MessageRef AffectsExistingData(string kind, int count) => MessageRef.Of(
+        kind == FieldService.DesignImpactKinds.RequiredMissing ? MessageText.McpAffectsExistingDataRequiredMissing : MessageText.McpAffectsExistingData,
+        ImpactReason(kind), count);
     /// <summary>新建或變更的設定引用了 AI 看不到的欄位（§7.3 (2)）。</summary>
     public static MessageRef AiMaskedReference => MessageRef.Of(MessageText.McpAiMaskedReference);
     /// <summary>設計寫入超過政策 <c>mcp.designWritesPerMinute</c>（§7.5）。</summary>

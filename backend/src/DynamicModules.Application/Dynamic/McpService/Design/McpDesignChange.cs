@@ -23,15 +23,30 @@ public interface IMcpDesignCommand
     Task<ServiceResult> ExecuteAsync(JsonElement arguments, CancellationToken ct);
 }
 
-public sealed class McpDesignChangeHandler(IRequestChannel channel, IEnumerable<IMcpDesignCommand> commands)
+public sealed class McpDesignChangeHandler(IRequestChannel channel, IEnumerable<IMcpDesignCommand> commands, McpPolicies policies, McpUsage usage)
     : IRequestHandler<McpDesignChangeRequest, ServiceResult>
 {
-    public Task<ServiceResult> Handle(McpDesignChangeRequest request, CancellationToken ct)
+    public async Task<ServiceResult> Handle(McpDesignChangeRequest request, CancellationToken ct)
     {
-        if (channel.Channel != RequestChannel.Mcp) return Task.FromResult(ServiceResult.Forbidden());
+        if (channel.Channel != RequestChannel.Mcp) return ServiceResult.Forbidden();
         // 不認得的工具：只有程式錯誤會走到這裡，fail closed
         var command = commands.FirstOrDefault(c => string.Equals(c.Tool, request.Tool, StringComparison.Ordinal));
-        return command is null ? Task.FromResult(ServiceResult.Forbidden()) : command.ExecuteAsync(request.Arguments, ct);
+        if (command is null) return ServiceResult.Forbidden();
+        if (await LoopAsync(request, ct) is { } loop) return loop;
+        return await command.ExecuteAsync(request.Arguments, ct);
+    }
+
+    /// <summary>
+    /// 寫入迴圈在交易寫入鎖內重查（codex 審查 R5）：執行器的預檢在交易外，兩個並行呼叫可能都查到「還差一次」而一起越過門檻；
+    /// 這裡在鎖內再數一次，已達門檻就不寫。冪等回放在 <c>IdempotencyBehavior</c> 就回了，不會走到這裡，所以不計次也不被擋。
+    /// </summary>
+    private async Task<ServiceResult?> LoopAsync(McpDesignChangeRequest request, CancellationToken ct)
+    {
+        if (channel.TokenId is not { } tokenId || Domain.Mcp.McpToolCatalog.Find(request.Tool) is not { } tool
+            || Writes.McpWriteTargets.LoopTarget(tool, request.Arguments) is not { } target) return null;
+        var (triggers, minutes) = await policies.ReadLoopAsync(ct);
+        var count = await usage.CountLoopWritesAsync(tokenId, tool.LoopTargetKind, target, minutes, ct);
+        return count < triggers ? null : McpDesignResults.WriteLoop(count, minutes);
     }
 }
 
@@ -59,6 +74,12 @@ public static class McpDesignResults
 
     public static ServiceResult Affects(FieldService.DesignImpact impact) =>
         ServiceResult.Conflict(McpMessages.AffectsExistingData(impact.Kind, impact.Count), AffectsExistingData, impact);
+
+    /// <summary>交易內重查到寫入迴圈（R5）：機器碼 <c>write_loop</c>，參數帶次數與時間窗，工具據此組 §11 的訊息。</summary>
+    public static ServiceResult WriteLoop(int count, int minutes) =>
+        ServiceResult.Conflict(McpMessages.DesignWriteLoop(count, minutes), Tools.McpErrorCodes.WriteLoop, new LoopHit(count, minutes));
+
+    public sealed record LoopHit(int Count, int Minutes);
 
     /// <summary>引用 AI 看不到的欄位（§7.3 (2)）：invalid，鍵指向該設定。</summary>
     public static ServiceResult Masked(string key) => ServiceResult.Invalid(key, McpMessages.AiMaskedReference);

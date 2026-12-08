@@ -14,7 +14,10 @@ public sealed class McpIssuableScopes(McpPolicies policies, IDynamicAccessGuard 
     {
         if (!await policies.ReadDesignToolsEnabledAsync(ct)) return McpScopes.Issuable(designRead: false);
         var actions = await guard.DesignerActionsAsync(ct);
-        return McpScopes.Issuable(designRead: actions.Count > 0,
-            designWrite: actions.Contains(PermissionAction.Add) || actions.Contains(PermissionAction.Edit) || actions.Contains(PermissionAction.Delete));
+        return McpScopes.Issuable(designRead: actions.Count > 0, designWrite: CanWriteDesign(actions));
     }
+
+    /// <summary>可以用 <c>design.write</c>：設計器動作含新增、修改、刪除任一（mcp3 設計 §14.3 I-07）。建權杖與每次設計寫入（R1）共用這一份。</summary>
+    public static bool CanWriteDesign(IReadOnlySet<PermissionAction> actions) =>
+        actions.Contains(PermissionAction.Add) || actions.Contains(PermissionAction.Edit) || actions.Contains(PermissionAction.Delete);
 }

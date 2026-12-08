@@ -31,9 +31,8 @@ public class UpdateOptionHandler(
             && (await traceTotals.ListSourcesAsync(ct)).Any(s => s.Where is { } w && w.FieldId == field.Id && w.In.Contains(option.Id)))
             return Data.FieldRules.InvalidRef("Active", MessageText.OptionUsedByTraceTotal);
         // 標題樣板用到這個下拉欄位時，改名會重寫既有記錄的 Title（跟換標題欄位一樣受 Closed、帳本凍結與已固定的記錄限制）
-        var retitle = module.TitleTemplate is not null && module.TitleFieldIds().Contains(field.Id)
-            // 與 TitleTemplate.Render 用同一個語系（系統預設語系，N1），否則改名判斷會錯
-            && option.LabelI18n.Resolve(requestLocale.SystemDefault) != request.Label.Resolve(requestLocale.SystemDefault);
+        // 與 TitleTemplate.Render 用同一個語系（系統預設語系，N1），否則改名判斷會錯；判斷與 AI 的影響檢查共用（mcp3b R2）
+        var retitle = DesignChangeImpact.OptionRenameRetitles(module, field, option, request.Label, requestLocale.SystemDefault);
         if (retitle && ClosedDataGuard.Reject(module) is { } closed) return closed;
         if (retitle && await immutable.RejectAsync(module, ct) is { } frozen) return frozen;
         if (retitle && await pending.RejectValueRewriteAsync(module, ct) is { } pendingApproval) return pendingApproval;

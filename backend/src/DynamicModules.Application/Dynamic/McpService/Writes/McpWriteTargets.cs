@@ -19,6 +19,11 @@ public static class McpWriteTargets
     public const string Record = "record", Task = "task", ApprovalInstance = "approvalInstance", ApprovalTask = "approvalTask",
         Notification = "notification";
 
+    /// <summary>
+    /// 設計寫入「新增」成功列的原因碼（codex 審查 R7）：迴圈計數只算沒有原因碼的成功列，新增不計次（mcp3 設計 §7.6「新增類不偵測」）。
+    /// </summary>
+    public const string Created = "created";
+
     /// <summary>涵蓋的請求型別（架構測試據此檢查：不是稽核請求、不是確認請求、都是 <c>IIdempotentRequest</c>）。</summary>
     public static IReadOnlyList<Type> Covered { get; } =
     [
@@ -48,7 +53,7 @@ public static class McpWriteTargets
 
     /// <summary>
     /// 設計寫入的目標（mcp3 設計 §7.1、§7.6）：修改類是迴圈偵測的那個設計物件（種類＋id 或模組代碼，取自參數，迴圈偵測與稽核同一份）；
-    /// 新增類是新建出來的物件（回應的 <c>id</c>），檢視與報表的新增同樣。參數讀不到時退回所在模組或欄位。
+    /// 新增類是新建出來的物件（回應的 <c>id</c>；選項也是，R7），檢視與報表的新增同樣。參數讀不到時退回所在模組。
     /// </summary>
     public static (string? Kind, string? Id) Design(string tool, JsonElement args, object? data)
     {
@@ -58,11 +63,25 @@ public static class McpWriteTargets
         {
             "add_block" => (Domain.Mcp.McpLoopTargets.Block, IdOf(data)),
             "add_field" => (Domain.Mcp.McpLoopTargets.Field, IdOf(data)),
-            "add_option" => (Domain.Mcp.McpLoopTargets.Field, ArgText(args, "fieldId")),
+            "add_option" => (Domain.Mcp.McpLoopTargets.Option, IdOf(data)),
             "save_view" => (Domain.Mcp.McpLoopTargets.View, IdOf(data)),
             "save_report" => (Domain.Mcp.McpLoopTargets.Report, IdOf(data)),
             _ => ArgText(args, "moduleKey") is { } key ? (Domain.Mcp.McpLoopTargets.Module, key) : (null, null),
         };
+    }
+
+    /// <summary>設計寫入的新增類：新增區塊、欄位、選項，以及沒帶 id 的檢視與報表（成功列記 <see cref="Created"/>）。</summary>
+    public static bool IsDesignCreation(object request) => request is McpDesignChangeRequest r
+        && (r.Tool is "add_block" or "add_field" or "add_option"
+            || (r.Tool is "save_view" or "save_report" && Domain.Mcp.McpToolCatalog.Find(r.Tool)?.LoopTargetArg is { } arg && ArgText(r.Arguments, arg) is null));
+
+    /// <summary>迴圈目標：記錄與多數設計物件是正整數 id，模組與規則組是模組代碼；工具沒有迴圈參數或沒帶回 null（不偵測）。執行器的預檢與外殼的鎖內重查共用。</summary>
+    public static string? LoopTarget(Domain.Mcp.McpToolDescriptor tool, JsonElement args)
+    {
+        if (tool.LoopTargetArg is not { } arg || args.ValueKind != JsonValueKind.Object || !args.TryGetProperty(arg, out var v)) return null;
+        if (Domain.Mcp.McpLoopTargets.IsKeyed(tool.LoopTargetKind)) return v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } key ? key : null;
+        return v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var id) && id >= 1
+            ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
     /// <summary>參數的字串或整數值；其他形狀回 null。</summary>

@@ -46,6 +46,13 @@ public abstract class McpDesignCommand(ISender sender) : IMcpDesignCommand
         await Sender.Send(new McpDesignAccessProbe(action, [target]), ct) is { IsSuccess: false } denied ? denied : null;
 
     protected static ServiceResult? Stale(Module module, int expected) => module.Version == expected ? null : McpDesignResults.Stale();
+
+    /// <summary>
+    /// 檢視與報表的請求不是設計器請求，behavior 不會判設計器權限（codex 審查 R1）：讀現況之前先確認目前仍可用 <c>design.write</c>
+    /// （I-07，與建權杖同一份判斷）；權杖建好後被拿掉設計器權限就回 Forbidden。共用檢視另由 handler 要求設計器修改權。
+    /// </summary>
+    protected static async Task<ServiceResult?> DesignWriteDeniedAsync(IDynamicAccessGuard guard, CancellationToken ct) =>
+        Tokens.McpIssuableScopes.CanWriteDesign(await guard.DesignerActionsAsync(ct)) ? null : ServiceResult.Forbidden();
 }
 
 /// <summary><c>update_module</c>：<see cref="PatchModuleRequest"/>（沒送的不改）；換標題欄位或樣板要檢查引用與既有記錄。</summary>
@@ -122,7 +129,7 @@ public sealed class UpdateBlockCommand(ISender sender, IModuleRepository modules
 
 /// <summary>
 /// <c>add_field</c>：<see cref="AddFieldRequest"/>（<c>Designer: true</c>、<c>ExcludeFromAi: false</c>）。設定不能引用 AI 看不到的欄位；
-/// 必填欄位加進已有記錄的模組算影響既有資料（既有記錄都沒有值，mcp3b 從嚴）。
+/// 必填欄位加進已有記錄的模組、或新增公式與彙總欄位（會整批重算，R3）算影響既有資料（mcp3b 從嚴）。
 /// </summary>
 public sealed class AddFieldCommand(ISender sender, IModuleRepository modules, McpAiVisibility visibility, DesignChangeImpact impact)
     : McpDesignCommand(sender)
@@ -138,7 +145,8 @@ public sealed class AddFieldCommand(ISender sender, IModuleRepository modules, M
         if (module is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.ModuleNotFound));
         foreach (var (property, ids) in McpDesignReferences.ChangedConfigRefs(null, args.Config))
             if (await visibility.AnyHiddenAsync(ids, ct)) return McpDesignResults.Masked("config." + property);
-        if (await impact.OfRequiredFieldAsync(module, null, args.Config, ct) is { } affected) return McpDesignResults.Affects(affected);
+        if ((await impact.OfRequiredFieldAsync(module, null, args.Config, ct) ?? await impact.OfNewFieldAsync(module, args.Type, ct)) is { } affected)
+            return McpDesignResults.Affects(affected);
         return await Sender.Send(new AddFieldRequest(args.ModuleKey, args.BlockId, args.Type, args.Label, args.Config, Designer: true,
             ExcludeFromAi: false), ct);
     }
@@ -233,8 +241,12 @@ public sealed class AddOptionCommand(ISender sender) : McpDesignCommand(sender)
     }
 }
 
-/// <summary><c>update_option</c>：<see cref="UpdateOptionRequest"/>；沒送的屬性取現值，標籤逐語系合併，<c>color</c> 帶 null 是清除。</summary>
-public sealed class UpdateOptionCommand(ISender sender, IModuleRepository modules) : McpDesignCommand(sender)
+/// <summary>
+/// <c>update_option</c>：<see cref="UpdateOptionRequest"/>；沒送的屬性取現值，標籤逐語系合併，<c>color</c> 帶 null 是清除。
+/// 改名會重寫既有記錄標題時算影響既有資料。
+/// </summary>
+public sealed class UpdateOptionCommand(ISender sender, IModuleRepository modules, DesignChangeImpact impact, RequestLocale locale)
+    : McpDesignCommand(sender)
 {
     public override string Tool => "update_option";
 
@@ -246,9 +258,12 @@ public sealed class UpdateOptionCommand(ISender sender, IModuleRepository module
         var module = await modules.GetByOptionIdAsync(args.OptionId, ct);
         if (module is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.OptionNotFound));
         if (Stale(module, args.Version) is { } stale) return stale;
-        var option = module.Blocks.SelectMany(b => b.Fields).SelectMany(f => f.Options).Single(o => o.Id == args.OptionId);
-        return await Sender.Send(new UpdateOptionRequest(args.OptionId, McpDesignArgs.Merge(option.LabelI18n, args.Label),
-            args.ColorSent ? args.Color : option.Color, args.Active ?? option.Active), ct);
+        var field = module.Blocks.SelectMany(b => b.Fields).Single(f => f.Options.Any(o => o.Id == args.OptionId));
+        var option = field.Options.Single(o => o.Id == args.OptionId);
+        var label = McpDesignArgs.Merge(option.LabelI18n, args.Label);
+        // 標題樣板用到這個欄位時，改名會重寫既有記錄的標題（R2）
+        if (await impact.OfOptionRenameAsync(module, field, option, label, locale.SystemDefault, ct) is { } affected) return McpDesignResults.Affects(affected);
+        return await Sender.Send(new UpdateOptionRequest(args.OptionId, label, args.ColorSent ? args.Color : option.Color, args.Active ?? option.Active), ct);
     }
 }
 
@@ -267,18 +282,19 @@ public sealed class SaveRulesCommand(ISender sender, IModuleRepository modules, 
         if (Stale(module, args.Version) is { } stale) return stale;
         for (var i = 0; i < args.Rules.Count; i++)
             if (!McpDesignReferences.SameAsExisting(args.Rules[i], module.Rules)
-                && await visibility.AnyHiddenAsync(McpDesignReferences.RuleRefs(args.Rules[i]), ct))
+                && await visibility.AnyHiddenAsync(McpDesignReferences.RuleRefs(args.Rules[i], module), ct))
                 return McpDesignResults.Masked($"rules[{i}]");
         return await Sender.Send(new SaveRulesRequest(args.ModuleKey, args.Rules), ct);
     }
 }
 
 /// <summary>
-/// <c>save_view</c>：沒有 <c>viewId</c> 是 <see cref="CreateViewRequest"/>，有是 <see cref="UpdateViewRequest"/>；權限照檢視 handler（共用檢視要設計器修改權）。
+/// <c>save_view</c>：沒有 <c>viewId</c> 是 <see cref="CreateViewRequest"/>，有是 <see cref="UpdateViewRequest"/>；先確認仍可用 design.write（R1），
+/// 其餘權限照檢視 handler（共用檢視要設計器修改權）。
 /// 新加入的欄、排序欄、變了的篩選不能引用 AI 看不到的欄位。個人與共用不能互換（handler 規則），修改時帶了不同的 <c>shared</c> 是參數錯誤。
 /// </summary>
-public sealed class SaveViewCommand(ISender sender, IModuleRepository modules, IListViewRepository views, McpAiVisibility visibility, ICurrentUser user)
-    : McpDesignCommand(sender)
+public sealed class SaveViewCommand(ISender sender, IModuleRepository modules, IListViewRepository views, McpAiVisibility visibility, ICurrentUser user,
+    IDynamicAccessGuard guard) : McpDesignCommand(sender)
 {
     public override string Tool => "save_view";
 
@@ -286,6 +302,7 @@ public sealed class SaveViewCommand(ISender sender, IModuleRepository modules, I
     {
         var a = McpArgs.Of(arguments);
         if (McpDesignArgs.SaveView(a) is not { } args) return Invalid(a);
+        if (await DesignWriteDeniedAsync(guard, ct) is { } denied) return denied;
         var module = await modules.GetByKeyAsync(args.ModuleKey, includeChildren: false, ct);
         if (module is null) return ServiceResult.NotFound(MessageRef.Of(MessageText.ModuleNotFound));
 
@@ -318,7 +335,8 @@ public sealed class SaveViewCommand(ISender sender, IModuleRepository modules, I
 /// <c>save_report</c>：沒有 <c>reportId</c> 是 <see cref="CreateReportRequest"/>（報表屬於權杖擁有者，不分享），有是 <see cref="UpdateReportRequest"/>
 /// （只有擁有者能改，照 handler）。定義裡新加入的欄位參照不能是 AI 看不到的欄位。
 /// </summary>
-public sealed class SaveReportCommand(ISender sender, IReportRepository reports, McpAiVisibility visibility, ICurrentUser user) : McpDesignCommand(sender)
+public sealed class SaveReportCommand(ISender sender, IReportRepository reports, McpAiVisibility visibility, ICurrentUser user,
+    IDynamicAccessGuard guard) : McpDesignCommand(sender)
 {
     public override string Tool => "save_report";
 
@@ -326,6 +344,7 @@ public sealed class SaveReportCommand(ISender sender, IReportRepository reports,
     {
         var a = McpArgs.Of(arguments);
         if (McpDesignArgs.SaveReport(a) is not { } args) return Invalid(a);
+        if (await DesignWriteDeniedAsync(guard, ct) is { } denied) return denied;
         // 別人的報表當成沒有現況（handler 會回不存在或禁止）：差集只用自己報表的既有參照，不拿別人的定義放寬檢查
         var existing = args.ReportId is { } id && await reports.GetAsync(id, ct) is { } found && found.OwnerUserId == user.UserId ? found : null;
         var refs = McpDesignReferences.ReportRefs(JsonSerializer.SerializeToNode(args.Definition, McpDesignArgs.Strict));

@@ -58,7 +58,8 @@ public sealed class McpWriteAuditBehavior<TReq, TRes>(
         var (kind, id) = McpWriteTargets.Of(request, result.Data);
         // Add 只加進追蹤；存檔失敗丟出，業務異動一起回滾（寫法照 AuditBehavior）
         audit.Add(new AuditEntry(armed.Action, AuditResult.Success, kind, id, armed.TargetLabel,
-            ReasonCode: operation.Replayed ? Replayed : null, Summary: armed.Summary, ArgumentsHash: armed.ArgumentsHash,
+            ReasonCode: operation.Replayed ? Replayed : McpWriteTargets.IsDesignCreation(request) ? McpWriteTargets.Created : null,
+            Summary: armed.Summary, ArgumentsHash: armed.ArgumentsHash,
             ConfirmationId: confirmationId, ConfirmationOutcome: confirmationId is null ? null : AuditConfirmationOutcome.Confirmed,
             Risk: armed.Risk));
         await uow.CommitAsync(ct);

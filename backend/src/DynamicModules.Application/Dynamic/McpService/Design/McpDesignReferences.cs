@@ -38,12 +38,23 @@ public static partial class McpDesignReferences
         return result;
     }
 
-    /// <summary>規則引用的欄位：條件（含 fieldRef）與 field: 目標。</summary>
-    public static HashSet<long> RuleRefs(RuleInput rule)
+    /// <summary>
+    /// 規則引用的欄位：條件（含 fieldRef）與目標照規則引擎的實際作用範圍展開（codex 審查 R4）：<c>field:</c> 是那個欄位，
+    /// <c>block:</c> 是區塊內所有欄位，<c>*</c> 是模組所有欄位。從嚴：停用的欄位也算（它隨時可能重新啟用）。
+    /// </summary>
+    public static HashSet<long> RuleRefs(RuleInput rule, Module module)
     {
         var ids = RuleReferences.ConditionFieldIdsOf(rule.Condition);
         foreach (var t in rule.Targets ?? [])
-            if (RuleTarget.TryParse(t, out var target) && target is FieldTarget f) ids.Add(f.FieldId);
+        {
+            if (!RuleTarget.TryParse(t, out var target)) continue;
+            switch (target)
+            {
+                case FieldTarget f: ids.Add(f.FieldId); break;
+                case BlockTarget b: ids.UnionWith(module.Blocks.Where(x => x.Id == b.BlockId).SelectMany(x => x.Fields).Select(f => f.Id)); break;
+                case RecordTarget: ids.UnionWith(module.Blocks.SelectMany(x => x.Fields).Select(f => f.Id)); break;
+            }
+        }
         return ids;
     }
 
