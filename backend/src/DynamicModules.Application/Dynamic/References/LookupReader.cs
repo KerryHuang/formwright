@@ -23,15 +23,25 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
 
     public async Task<JsonElement?> ValueAsync(
         Module module, Field field, LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row,
+        IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, CancellationToken ct) =>
+        (await HitAsync(module, field, lookup, row, header, selfId, ct))?.Value;
+
+    /// <summary>
+    /// 同 <see cref="ValueAsync"/>，另帶查到那一列的日期（查表有 date 條件時；基準值沒有日期）。查不到回 null。
+    /// 查表提示（tx1a §5.4 第 5 點）要比對查到的日期與單據日期。
+    /// </summary>
+    public async Task<LookupHit?> HitAsync(
+        Module module, Field field, LookupConfig lookup, IReadOnlyDictionary<string, JsonElement?> row,
         IReadOnlyDictionary<string, JsonElement?>? header, long? selfId, CancellationToken ct)
     {
         if (lookup.ValueFieldId is not { } valueId) return null;
         // 沒有查表條件的列（任一來源空白）：取基準值（計畫 P-05）
-        if (Conditions(lookup, row, header, selfId) is not { } conditions) return lookup.Baseline?.Value;
+        if (Conditions(lookup, row, header, selfId) is not { } conditions)
+            return lookup.Baseline?.Value is { } fallback ? new LookupHit(fallback, null) : null;
         if (lookup.Baseline is { Value: { } baseValue, OnFieldId: { } on }
             && LookupMatch.KeyOf(row.GetValueOrDefault(KeyOfField(on))) is { } chosen
             && chosen == LookupMatch.KeyOf(await BaselineValueAsync(lookup, row, ct)))
-            return baseValue;
+            return new LookupHit(baseValue, null);
 
         DateOnly? onOrBefore = null;
         if (lookup.Date is { } date)
@@ -49,7 +59,7 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
                 lookup.Date is { } d ? DateOf(r.Values.GetValueOrDefault(KeyOfField(d.FieldId))) : null,
                 r.Record.ModifiedTime ?? r.Record.CreatedTime, r.Values.GetValueOrDefault(KeyOfField(valueId))))
             .ToList();
-        return LookupMatch.Pick(rows, onOrBefore).Row?.Value;
+        return LookupMatch.Pick(rows, onOrBefore).Row is { } hit ? new LookupHit(hit.Value, hit.Date) : null;
     }
 
     /// <summary>查表列欄位 Id → 要等於的值；任一本模組（表頭、本筆）來源空白回 null。</summary>
@@ -123,3 +133,6 @@ public class LookupReader(IModuleRepository modules, IRecordRepository records, 
         LookupMatch.KeyOf(v) is { } text && DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
             ? date : null;
 }
+
+/// <summary>查表結果：值與那一列的日期（沒有 date 條件或取基準值時是 null）。</summary>
+public sealed record LookupHit(JsonElement? Value, DateOnly? Date);

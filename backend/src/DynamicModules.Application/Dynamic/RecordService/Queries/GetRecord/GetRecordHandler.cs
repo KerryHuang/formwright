@@ -14,7 +14,8 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
     ReferenceResolver resolver, DetailReader details, Dynamic.EventService.EventFactLock factLock, ApprovalService.ApprovalReader approvals,
     ApprovalService.ApprovalReadGrant grant, ApprovalService.ApprovalLockService locks, Dynamic.EventService.CatchUp.CatchUpPlanner catchUp, Dynamic.EventService.Manual.RecordActionPlanner actions,
     IRecordAmendmentRepository amendments, IPermissionRepository permissions,
-    References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin, AllocationService.DueMarks dueMarks)
+    References.ReferenceLockStage referenceLocks, Dynamic.EventService.RecordOrigin origin, AllocationService.DueMarks dueMarks,
+    LookupHints hints)
     : IRequestHandler<GetRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordRequest request, CancellationToken ct)
@@ -59,6 +60,7 @@ public class GetRecordHandler(IModuleRepository modules, IRecordRepository recor
                 DueState = (await dueMarks.ForAsync(module, [record], p.HiddenFieldIds, ct)).GetValueOrDefault(record.Id),
                 ApprovalLock = await LockOfAsync(module, record, p, ct),
                 LockedByReference = await LockedByReferenceAsync(module, record, p, ct),
+                Hints = await hints.ForAsync(module, RecordValueProcessor.Parse(record.ValuesJson), p, ct),
                 // 臨時讀取權不帶補連動（授權看的是觸發操作本身的權限）
                 CatchUp = granted ? null : await catchUp.AvailableAsync(record, module, ct) is { Count: > 0 } options ? options : null,
                 Actions = granted ? null : await actions.AvailableAsync(record, module, ct) is { Count: > 0 } runnable ? runnable : null

@@ -557,6 +557,34 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition MailOutboxRetentionDays =
         new("mail.outboxRetentionDays", "ops", PolicyKind.Integer, PolicyScope.System, "30", 1, 365, Unit: "days");
 
+    /// <summary>查表帶出的值被手改、和查表值相差超過幾 % 時提示（tx1a §5.4 第 5 點；0＝不提示）。只提示不擋。</summary>
+    public static readonly PolicyDefinition LookupDeviationWarnPercent =
+        new("lookup.deviationWarnPercent", "lookup", PolicyKind.Integer, PolicyScope.Module, "10", 0, 100, Unit: "percent");
+
+    /// <summary>查表查到的那一列日期早於單據日期超過幾天時提示（tx1a §5.4 第 5 點；0＝不提示）。只提示不擋。</summary>
+    public static readonly PolicyDefinition LookupStaleWarnDays =
+        new("lookup.staleWarnDays", "lookup", PolicyKind.Integer, PolicyScope.Module, "7", 0, 3650, Unit: "days");
+
+    /// <summary>外部資料來源（tx1a §7.2）：掛在來源的目標模組上，是否自動更新。出廠關（U-05：網站使用條款待確認）。</summary>
+    public static readonly PolicyDefinition DataFeedEnabled =
+        new("dataFeed.enabled", "dataFeed", PolicyKind.Boolean, PolicyScope.Module, "false");
+
+    /// <summary>每天幾點執行（營運時區的整點）。</summary>
+    public static readonly PolicyDefinition DataFeedRunHour =
+        new("dataFeed.runHour", "dataFeed", PolicyKind.Integer, PolicyScope.Module, "10", 0, 23, Unit: "hourOfDay");
+
+    /// <summary>抓哪一次的資料：前一營業日的收盤（記在那一天）或執行當下（記在當天）。</summary>
+    public static readonly PolicyDefinition DataFeedPick =
+        new("dataFeed.pick", "dataFeed", PolicyKind.Choice, PolicyScope.Module, "previousClose", Options: ["previousClose", "current"]);
+
+    /// <summary>連續失敗幾次通知目標模組的編輯者。</summary>
+    public static readonly PolicyDefinition DataFeedNotifyAfterFailures =
+        new("dataFeed.notifyAfterFailures", "dataFeed", PolicyKind.Integer, PolicyScope.Module, "1", 1, 100, Unit: "count");
+
+    /// <summary>排程工作 datafeeds 多久醒來看一次有沒有到期的來源（分鐘）。</summary>
+    public static readonly PolicyDefinition DataFeedCheckMinutes =
+        new("dataFeed.checkMinutes", "dataFeed", PolicyKind.Integer, PolicyScope.System, "15", 5, 60, Unit: "minutes");
+
     public static DayOfWeek WeekStartOf(string choice) => Enum.Parse<DayOfWeek>(choice, ignoreCase: true);
 
     /// <summary><c>+05:45</c> → 5 小時 45 分、<c>-03:30</c> → 負 3 小時 30 分；只收 <see cref="UtcOffsets"/> 的標準寫法。</summary>
@@ -605,7 +633,9 @@ public static class PolicyCatalog
          McpCallsPerMinute, McpCallsPerDay, McpMaxRows, McpConfirmTtlSeconds, McpHighRiskTools, McpHighRiskWithoutElicitation,
          McpDesignToolsEnabled, McpDesignWritesPerMinute, AuthEmailVerifyLinkHours, MailOutboxRetentionDays,
          AuthPasswordResetEnabled, AuthPasswordResetLinkMinutes, AuthPasswordResetMaxPerHour, AuthPasswordMinLength,
-         AuthTwoFactorMode, AuthTwoFactorGroups, AuthTwoFactorRequireAdmins, AuthTwoFactorGraceDays, AuthTwoFactorRememberDays];
+         AuthTwoFactorMode, AuthTwoFactorGroups, AuthTwoFactorRequireAdmins, AuthTwoFactorGraceDays, AuthTwoFactorRememberDays,
+         LookupDeviationWarnPercent, LookupStaleWarnDays,
+         DataFeedEnabled, DataFeedRunHour, DataFeedPick, DataFeedNotifyAfterFailures, DataFeedCheckMinutes];
 
     public static PolicyDefinition? Find(string code) =>
         All.FirstOrDefault(d => string.Equals(d.Code, code, StringComparison.Ordinal));

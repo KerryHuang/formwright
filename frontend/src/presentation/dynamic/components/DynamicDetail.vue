@@ -9,6 +9,7 @@ import { fieldColClass, isFullWidth } from 'src/presentation/dynamic/form-layout
 import { referenceView } from 'src/presentation/dynamic/reference-display';
 import { ruleStateOf } from 'src/presentation/dynamic/rule-state';
 import { isNumericField } from 'src/presentation/dynamic/numeric-field';
+import { hintLines } from 'src/presentation/dynamic/lookup-hints';
 import { statusChipOf } from 'src/presentation/dynamic/status-chip';
 import StatusChip from './StatusChip.vue';
 import UrlValue from './UrlValue.vue';
@@ -68,6 +69,12 @@ const blockLocks = (fields: SchemaField[]) => [...new Set(fields.map((f) => f.lo
             <div v-else-if="f.key === schema.workflow?.statusFieldKey && statusChip"><StatusChip v-bind="statusChip" /></div>
             <UrlValue v-else-if="f.type === 'url'" :value="record.values[f.key]" />
             <template v-else>{{ fieldTypeRegistry[f.type].format(record.values[f.key], f, locale) }}</template>
+            <div
+              v-for="(h, i) in hintLines(record, f.key, t)" :key="i" class="text-caption" :class="h.warn ? 'text-warning' : 'text-muted'"
+              :data-testid="`hint-${f.key}`"
+            >
+              {{ h.text }}
+            </div>
           </q-item-section>
         </q-item>
       </q-list>

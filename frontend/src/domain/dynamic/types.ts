@@ -401,6 +401,15 @@ export interface DynamicRecord {
   approvalRollups?: boolean;
   /** Detail rows only: fulfillment fields (traceTotal) the reader may type a baseline into right now (s2e §4.4). */
   manualTraceFields?: string[] | null;
+  /** 查表預設的提示（tx1a §11.2）：查到的日期、過期、偏離；單筆讀取、新增、修改才帶，沒有時省略。 */
+  hints?: RecordHint[];
+}
+
+/** 一則欄位提示；params 只有數字與日期，畫面依語系組字。 */
+export interface RecordHint {
+  field: string;
+  kind: 'asOf' | 'stale' | 'deviation';
+  params: Record<string, string | number>;
 }
 
 /** One detail row in a save body; omitted rows are left untouched by the server. */

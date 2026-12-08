@@ -14,7 +14,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord
 public class CreateRecordHandler(
     IModuleRepository modules, IRecordRepository records, IUnitOfWork uow, IDynamicAccessGuard guard, ReferenceResolver resolver,
     ReferenceProviderRegistry providers, DetailWriter details, DetailReader detailReader, RollupRecalc rollups, RecordCreator creator,
-    IDatabaseErrors databaseErrors)
+    IDatabaseErrors databaseErrors, LookupHints hints)
     : IRequestHandler<CreateRecordRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateRecordRequest request, CancellationToken ct)
@@ -67,7 +67,7 @@ public class CreateRecordHandler(
         await rollups.AfterHeaderSaveAsync(module, record, null, values, plan, ct);
         var shown = await resolver.ResolveAsync(module, perms, [record], ct);
         return ServiceResult.Created(record.ToResponse(module.Key, perms, module, shown.GetValueOrDefault(record.Id))
-            with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Add, ct) });
+            with { Details = await detailReader.ReadAsync(module, record, PermissionAction.Add, ct), Hints = await hints.ForAsync(module, values, perms, ct) });
     }
 
     private static readonly ServiceResult HostConflict = ServiceResult.Conflict("這筆既有資料已經有擴充資料");
