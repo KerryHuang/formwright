@@ -59,7 +59,7 @@ public class AppFormat10PackageTests
     [Fact]
     public void CurrentFormatVersion_Is22_LocaleCodesFrom10()
     {
-        AppPackageData.CurrentFormatVersion.Should().Be(22, "格式 22：s2g5 明細子表、suggest、match／as");
+        AppPackageData.CurrentFormatVersion.Should().Be(23, "格式 23：tx1a 稅別與幣別核心");
         AppPackageValidator.LocaleCodeFormatVersion.Should().Be(10);
         AppPackageValidator.MeasureLabelFormatVersion.Should().Be(11);
     }

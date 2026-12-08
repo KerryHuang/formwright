@@ -231,9 +231,9 @@ public class AppFormat6Tests
     [Fact]
     public void RequiresMasters_DuplicateAndTooMany_AreRejected()
     {
-        var six = string.Join(", ", Enumerable.Range(1, 6).Select(i => $"{{ \"id\": \"m{i}-x\", \"modules\": [\"a\"] }}"));
-        AloneErrors(Crm("\"masters\": [ { \"id\": \"partner-lite\", \"modules\": [\"partner\"] } ]", $"\"masters\": [ {six} ]"))
-            .Should().Contain("manifest.requires.masters: 最多 5 個");
+        var nine = string.Join(", ", Enumerable.Range(1, 9).Select(i => $"{{ \"id\": \"m{i}-x\", \"modules\": [\"a\"] }}"));
+        AloneErrors(Crm("\"masters\": [ { \"id\": \"partner-lite\", \"modules\": [\"partner\"] } ]", $"\"masters\": [ {nine} ]"))
+            .Should().Contain("manifest.requires.masters: 最多 8 個");
         AloneErrors(Crm("\"masters\": [ { \"id\": \"partner-lite\", \"modules\": [\"partner\"] } ]",
                 "\"masters\": [ { \"id\": \"partner-lite\", \"modules\": [\"partner\"] }, { \"id\": \"partner-lite\", \"modules\": [\"partner\"] } ]"))
             .Should().Contain("manifest.requires.masters[1]: 主檔 partner-lite 重複");

@@ -101,6 +101,7 @@ public static class AppJson
         if (Format20KeysInOlderFormat(obj, version) is { Count: > 0 } returns) return Fail(string.Join("；", returns));
         if (Format21KeysInOlderFormat(obj, version) is { Count: > 0 } allocations) return Fail(string.Join("；", allocations));
         if (Format22KeysInOlderFormat(obj, version) is { Count: > 0 } subLines) return Fail(string.Join("；", subLines));
+        if (Format23KeysInOlderFormat(obj, version) is { Count: > 0 } taxCore) return Fail(string.Join("；", taxCore));
         // 排除條件的 soonDays 明確寫 null 時拒絕（複審 G2）：反序列化後 null 和沒寫分不出來，依原始鍵判斷，與 app.schema.json 一致
         if (obj["ledgers"] is JsonArray soonLedgers
             && soonLedgers.OfType<JsonObject>().Where(l => l["balance"] is JsonObject b && b["exclude"] is JsonArray)
@@ -330,6 +331,32 @@ public static class AppJson
             foreach (var g in Objects((r["definition"] as JsonObject)?["groups"]))
                 foreach (var key in new[] { "blankLabel", "dueSoonDays" }.Where(g.ContainsKey))
                     errors.Add(Need($"reports[{Code(r, "code")}].definition.groups", key));
+        return errors;
+    }
+
+    /// <summary>
+    /// 格式 23 的新鍵（tx1a）在 22 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>（依原始鍵，值是 null 也算）：
+    /// 欄位 config.refGuard 的陣列與條件的 eq、defaultChain 一層的 flagged 與 onCreateOnly、fill.map[].convert，
+    /// 公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的位數不是數字常數。
+    /// </summary>
+    internal static List<string> Format23KeysInOlderFormat(JsonObject obj, int version)
+    {
+        var errors = new List<string>();
+        if (version >= AppPackageValidator.TaxFormatVersion) return errors;
+        string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.TaxFormatVersion} 才支援 {key}";
+        static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        foreach (var (at, config) in FieldConfigs(obj))
+        {
+            if (config.ContainsKey("refGuard") && (config["refGuard"] is not JsonObject guard || guard.ContainsKey("eq")))
+                errors.Add(Need(at, "config.refGuard 的陣列與 eq"));
+            foreach (var key in new[] { "flagged", "onCreateOnly" })
+                if (config["defaultChain"] is JsonArray chain && chain.OfType<JsonObject>().Any(l => l.ContainsKey(key)))
+                    errors.Add(Need(at, $"config.defaultChain[].{key}"));
+            if (config["fill"] is JsonObject fill && Objects(fill["map"]).Any(m => m.ContainsKey("convert")))
+                errors.Add(Need(at, "config.fill.map[].convert"));
+            if (config["formula"] is JsonValue f && f.TryGetValue<string>(out var formula) && AppPackageValidator.UsesTaxRounding(formula))
+                errors.Add(Need(at, "公式的 ROUNDUP、ROUNDDOWN 或 ROUND 的欄位位數"));
+        }
         return errors;
     }
 

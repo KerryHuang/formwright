@@ -45,8 +45,9 @@ public record AppPackageData(
     /// 21：s2g4 分錄的 balance、allocation（C-06），效果 claim、release 與其 key、keyFrom、amount、altRatio、onShort，檢查的 severity（C-07），
     ///     整合事件的 activeIsPolicy；20 以下帶了新鍵整份拒絕。
     /// 22：s2g5 明細子表（明細的明細，最多兩層，C-05）、餘額的 suggest（C-06 依序建議）、create 效果的 match 與 as（C-08）；21 以下帶了整份拒絕。
+    /// 23：tx1a 稅別與幣別核心：參照欄位的 defaultChain（flagged、onCreateOnly）、fill.map[].convert、refGuard 陣列與布林條件、公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數；22 以下帶了新鍵整份拒絕。
     /// </summary>
-    public const int CurrentFormatVersion = 22;
+    public const int CurrentFormatVersion = 23;
     public const int MinFormatVersion = 2;
 
     public List<AppGroup> Groups { get; init; } = Groups ?? [];

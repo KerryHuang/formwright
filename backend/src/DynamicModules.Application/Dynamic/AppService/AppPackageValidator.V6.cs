@@ -17,7 +17,7 @@ namespace DynamicModules.Application.Dynamic.AppService;
 public static partial class AppPackageValidator
 {
     // 技術限制，見設計 §10
-    public const int MaxMasters = 5, MaxContributions = 20, MaxContributionFields = 50;
+    public const int MaxMasters = 8, MaxContributions = 20, MaxContributionFields = 50;
     public const string MasterModuleKeyPrefix = "master-";
 
     // ---- 結構層 ----

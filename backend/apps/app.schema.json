@@ -99,11 +99,19 @@
                                   { "required": ["config"], "properties": { "config": { "required": ["defaultChain"] } } } ] } } ] } },
           "checks": { "items": { "not": { "required": ["onEnter"] } } },
           "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } } } } } } }
+    },
+    {
+      "$comment": "格式 22 以下不收格式 23 的鍵（tx1a）：欄位設定 refGuard 的陣列與條件的 eq、defaultChain 一層的 flagged 與 onCreateOnly、fill.map[].convert，與伺服器驗證一致（整份拒絕）。公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數由伺服器檢查（公式是字串）",
+      "if": { "properties": { "formatVersion": { "maximum": 22 } }, "required": ["formatVersion"] },
+      "then": { "properties": {
+        "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore23" } } } } } } } },
+        "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore23" } } } } },
+        "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore23" } } } } } } }
     }
   ],
   "properties": {
     "format": { "const": "formwright-app" },
-    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22] },
+    "formatVersion": { "enum": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23] },
     "manifest": { "$ref": "#/$defs/manifest" },
     "groups": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/group" } },
     "modules": { "type": "array", "minItems": 1, "maxItems": 30, "items": {
@@ -351,6 +359,10 @@
     "ledgerOnlyIf": { "type": "object", "required": ["ref", "field", "eq"], "additionalProperties": false,
       "description": "格式 22 起（s2g5 審查 R8）：成立前提。維度指向的記錄經 ref（該模組的參照欄位）指到的記錄，field（布林或選項）等於 eq 才成立；排除條件不成立就不排除，排序鍵不成立就當空值",
       "properties": { "ref": { "type": "string", "minLength": 1 }, "field": { "type": "string", "minLength": 1 }, "eq": { "type": ["boolean", "string"] } } },
+    "fieldBefore23": { "properties": { "config": { "properties": {
+      "refGuard": { "type": "object", "not": { "required": ["eq"] } },
+      "defaultChain": { "items": { "not": { "anyOf": [ { "required": ["flagged"] }, { "required": ["onCreateOnly"] } ] } } },
+      "fill": { "properties": { "map": { "items": { "not": { "required": ["convert"] } } } } } } } } },
     "fieldBefore22": { "properties": { "config": { "properties": {
       "defaultChain": { "items": { "not": { "required": ["asSystem"] } } },
       "scaleFrom": { "properties": { "via": { "items": { "not": { "type": "string", "pattern": "^\\$parent\\." } } } } } } } } },
@@ -401,7 +413,7 @@
                 "id": { "$ref": "#/$defs/appId" },
                 "modules": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/appId" } } } } },
             "entities": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 100 } },
-            "masters": { "type": "array", "maxItems": 5, "items": {
+            "masters": { "type": "array", "maxItems": 8, "items": {
               "type": "object", "required": ["id"], "additionalProperties": false,
               "properties": {
                 "id": { "$ref": "#/$defs/appId" },
