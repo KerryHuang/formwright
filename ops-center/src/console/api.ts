@@ -1,13 +1,14 @@
 // 控制台的資料 API（o3a：總覽、探測、設定、推播測試）。全部要 session；寫入都記稽核（§13.2）。
 
 import { emailConfigured, type Channel } from "../shared/channels";
-import { D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/estimate";
+import { anonWrites, D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/estimate";
 import { enqueueStmts, processOutbox } from "../shared/outbox";
 import { findSetting, loadSettings, SettingError, SETTINGS, type Settings, validateSetting } from "../shared/settings";
 import { DAY, dayStart, iso, MINUTE } from "../shared/util";
 import { effectiveInterval, isDue, PROBES_PER_ROUND, type Target } from "../ingest/probe";
 import type { ConsoleCtx, SessionInfo } from "./context";
 import { auditStmt, auditStmtIf, error, json } from "./http";
+import { anonNewIn24h } from "./anon";
 import { isPublicHost } from "./public-host";
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -51,7 +52,9 @@ export async function overview(c: ConsoleCtx): Promise<Response> {
         consecutiveFailures: r?.consecutive_failures ?? 0,
       };
     }),
-    writesTodayEstimate: await estimateWrites(c.db, dayStart(now), now + 1),
+    anonNew24h: await anonNewIn24h(c),
+    writesTodayEstimate: (await estimateWrites(c.db, dayStart(now), now + 1)) +
+      anonWrites((await c.anon.first<{ accepted: number }>(`SELECT accepted FROM anon_daily WHERE day = ?`, iso(now).slice(0, 10)))?.accepted ?? 0),
     writesDailyQuota: D1_FREE_DAILY_WRITES,
     warnings,
   });

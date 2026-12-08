@@ -1,16 +1,20 @@
-// fw-ops-ingest（設計 §4.2）：o3a 有 cron（每分鐘：探測、推播佇列；每日：彙總、心跳、清理）與 GET /health。
-// o3b、o3c 在這裡加發版登記與雲端推送收件。
+// fw-ops-ingest（設計 §4.2）：o3a 有 cron（每分鐘：探測、推播佇列；每日：彙總、心跳、清理）與 GET /health；
+// o3b 加發版登記（POST /v1/admin/releases）與匿名新指紋推播（每分鐘）；o3c 加雲端推送收件。
 
 import { Db } from "../shared/db";
 import { processOutbox } from "../shared/outbox";
 import { type ChannelEnv, realRuntime, type Runtime } from "../shared/runtime";
 import { loadSettings, type Settings } from "../shared/settings";
 import { MINUTE } from "../shared/util";
+import { processAnonNotifications } from "./anon";
 import { runDaily } from "./daily";
+import { registerRelease, type ReleaseEnv } from "./releases";
 import { effectiveInterval, runProbeRound, SAMPLE_EVERY_MINUTES } from "./probe";
 
-export interface IngestEnv extends ChannelEnv {
+export interface IngestEnv extends ChannelEnv, ReleaseEnv {
   DB: D1Database;
+  /** ops_anon：匿名回報與版本清單（o3b）。 */
+  ANON: D1Database;
 }
 
 export const DAILY_CRON = "5 0 * * *";
@@ -20,26 +24,31 @@ export const HEALTH_GRACE_MINUTES = 15;
 export interface IngestDeps {
   rt: Runtime;
   db: Db;
+  anon: Db;
 }
 
 function deps(env: IngestEnv): IngestDeps {
-  return { rt: realRuntime, db: new Db(env.DB) };
+  return { rt: realRuntime, db: new Db(env.DB), anon: new Db(env.ANON) };
 }
 
 export async function runMinute(env: IngestEnv, d: IngestDeps): Promise<void> {
   const settings = await loadSettings(d.db);
-  const c = { db: d.db, rt: d.rt, env, settings };
+  const c = { db: d.db, anon: d.anon, rt: d.rt, env, settings };
   try {
     await runProbeRound(c);
   } finally {
-    // 探測出錯時，已在佇列裡的推播照樣送
-    await processOutbox(c);
+    try {
+      await processAnonNotifications(c);
+    } finally {
+      // 探測或匿名推播出錯時，已在佇列裡的推播照樣送
+      await processOutbox(c);
+    }
   }
 }
 
 export async function runDailyCron(env: IngestEnv, d: IngestDeps): Promise<void> {
   const settings = await loadSettings(d.db);
-  const c = { db: d.db, rt: d.rt, env, settings };
+  const c = { db: d.db, anon: d.anon, rt: d.rt, env, settings };
   await runDaily(c);
   await processOutbox(c);
 }
@@ -75,6 +84,10 @@ export async function handleIngest(req: Request, env: IngestEnv, d: IngestDeps):
     } catch {
       return Response.json({ status: "error", lastProbeSampleUtc: null }, { status: 503 });
     }
+  }
+  if (url.pathname === "/v1/admin/releases") {
+    if (req.method !== "POST") return Response.json({ code: "methodNotAllowed" }, { status: 405 });
+    return registerRelease(req, env, d.anon, d.rt);
   }
   return Response.json({ code: "notFound" }, { status: 404 });
 }

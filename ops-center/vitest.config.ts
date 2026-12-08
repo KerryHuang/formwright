@@ -14,9 +14,10 @@ export default defineConfig({
             remoteBindings: false,
             miniflare: {
               compatibilityDate: "2026-12-01",
-              d1Databases: ["DB"],
+              d1Databases: ["DB", "ANON"],
               bindings: {
                 TEST_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations/core")),
+                TEST_ANON_MIGRATIONS: await readD1Migrations(path.join(import.meta.dirname, "migrations/anon")),
               },
             },
           })),

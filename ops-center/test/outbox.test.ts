@@ -5,7 +5,7 @@ import { Db } from "../src/shared/db";
 import { enqueueStmts, processOutbox } from "../src/shared/outbox";
 import { Settings } from "../src/shared/settings";
 import { HOUR, MINUTE } from "../src/shared/util";
-import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, resendOk, rows, runtime, telegramFail, telegramOk } from "./helpers";
+import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, resendOk, rows, runtime, telegramFail, telegramOk, anonDb } from "./helpers";
 
 const T0 = Date.UTC(2026, 11, 8, 5, 1, 0);
 const DEMO = "https://demo.example.com/api/health/ready";
@@ -16,7 +16,7 @@ describe("推播佇列（§6.5）", () => {
     const net = resendOk(telegramFail(new FakeNet()));
     const rt = runtime(clock, net);
     const { db } = countingDb();
-    const tick = () => runMinute({ DB: env.DB, ...CHANNEL_ENV }, { rt, db });
+    const tick = () => runMinute({ DB: env.DB, ANON: env.ANON, ...CHANNEL_ENV }, { rt, db, anon: anonDb() });
     await addTarget(db, { id: "demo", url: DEMO, interval: 1, state: "up" });
     net.on(DEMO, () => new Response("", { status: 503 }));
 

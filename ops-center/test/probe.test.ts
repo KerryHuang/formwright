@@ -4,7 +4,7 @@ import { runMinute } from "../src/ingest/index";
 import { isDue, pickDue, PROBES_PER_ROUND, runProbeRound, type Target } from "../src/ingest/probe";
 import { loadSettings, Settings } from "../src/shared/settings";
 import { hash32, MINUTE } from "../src/shared/util";
-import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, ready, resendOk, rows, runtime, telegramOk } from "./helpers";
+import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, ready, resendOk, rows, runtime, telegramOk, anonDb } from "./helpers";
 
 const T0 = Date.UTC(2026, 11, 8, 2, 1, 0); // 分鐘數不是 5 的倍數
 const DEMO = "https://demo.example.com/api/health/ready";
@@ -14,8 +14,8 @@ function setup(start = T0) {
   const net = resendOk(telegramOk(new FakeNet()));
   const rt = runtime(clock, net);
   const { db, writes, log } = countingDb();
-  const ingestEnv = { DB: env.DB, ...CHANNEL_ENV };
-  const tick = () => runMinute(ingestEnv, { rt, db });
+  const ingestEnv = { DB: env.DB, ANON: env.ANON, ...CHANNEL_ENV };
+  const tick = () => runMinute(ingestEnv, { rt, db, anon: anonDb() });
   return { clock, net, rt, db, writes, log, tick };
 }
 

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { handleConsole, type ConsoleEnv } from "../src/console/index";
+import { Db } from "../src/shared/db";
 import { base64url } from "../src/shared/util";
 import { CHANNEL_ENV, Clock, countingDb, FakeNet, runtime, telegramOk } from "./helpers";
 
@@ -23,6 +24,7 @@ export function consoleHarness(opts: { env?: Partial<ConsoleEnv>; start?: number
   const pending: Promise<unknown>[] = [];
   let consoleEnv: ConsoleEnv = {
     DB: env.DB,
+    ANON: env.ANON,
     TELEGRAM_BOT_TOKEN: CHANNEL_ENV.TELEGRAM_BOT_TOKEN,
     TELEGRAM_CHAT_ID: CHANNEL_ENV.TELEGRAM_CHAT_ID,
     CONSOLE_SESSION_KEY: KEY_A,
@@ -41,7 +43,7 @@ export function consoleHarness(opts: { env?: Partial<ConsoleEnv>; start?: number
       headers.set("content-type", "application/json");
     }
     const res = await handleConsole(new Request(`${ORIGIN}${path}`, { method, headers, body }), consoleEnv, {
-      db: counting.db, rt, waitUntil: (p) => pending.push(p),
+      db: counting.db, anon: new Db(env.ANON), rt, waitUntil: (p) => pending.push(p),
     });
     await settle();
     return res;

@@ -5,6 +5,8 @@ import type { ChannelEnv, Runtime } from "../shared/runtime";
 
 export interface ConsoleEnv extends ChannelEnv {
   DB: D1Database;
+  /** ops_anon（o3b）：匿名回報與版本分頁。 */
+  ANON: D1Database;
   ASSETS?: Fetcher;
   CONSOLE_SESSION_KEY?: string;
   /** Email 備援開關（wrangler 部署設定，`on`＝開，其他值＝關；O3-T28）。 */
@@ -13,6 +15,7 @@ export interface ConsoleEnv extends ChannelEnv {
 
 export interface ConsoleDeps {
   db: Db;
+  anon: Db;
   rt: Runtime;
   /** 回應之後還要做的事（送推播）；正式環境是 ctx.waitUntil，測試可以直接收起來等。 */
   waitUntil(p: Promise<unknown>): void;

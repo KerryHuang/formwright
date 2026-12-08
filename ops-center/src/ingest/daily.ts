@@ -3,7 +3,7 @@
 import type { Db, Stmt } from "../shared/db";
 import { channelsFor, enqueueStmts } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
-import { D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/estimate";
+import { anonWrites, D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/estimate";
 import { findSetting, type IntSetting, type Settings } from "../shared/settings";
 import { DAY, dayStart, HOUR, iso, MINUTE } from "../shared/util";
 
@@ -15,6 +15,8 @@ export const LOGIN_ROW_KEEP_MS = 24 * HOUR;
 
 export interface DailyContext {
   db: Db;
+  /** ops_anon（o3b）：心跳的匿名回報份數、匿名資料清理。 */
+  anon: Db;
   rt: Runtime;
   env: ChannelEnv;
   settings: Settings;
@@ -26,7 +28,7 @@ export async function runDaily(c: DailyContext): Promise<{ deleted: number; batc
   const yEnd = yStart + DAY;
   await summarizeProbes(c.db, yStart, yEnd);
   await enqueueHeartbeat(c, yStart, yEnd, now);
-  return cleanup(c.db, c.settings, now);
+  return cleanup(c.db, c.settings, now, c.anon);
 }
 
 interface SampleRow {
@@ -90,12 +92,13 @@ async function enqueueHeartbeat(c: DailyContext, from: number, to: number, now: 
   const sent = await c.db.first<{ n: number }>(
     `SELECT COUNT(*) AS n FROM notify_outbox WHERE state = 'sent' AND sent_utc >= ? AND sent_utc < ?`, iso(from), iso(to),
   );
-  const writes = await estimateWrites(c.db, from, to);
+  const anon = await c.anon.first<{ accepted: number }>(`SELECT accepted FROM anon_daily WHERE day = ?`, iso(from).slice(0, 10));
+  const writes = (await estimateWrites(c.db, from, to)) + anonWrites(anon?.accepted ?? 0);
   const pct = ((writes / D1_FREE_DAILY_WRITES) * 100).toFixed(1);
   const body =
     `💚 維運中心正常\n` +
     `監控 ${t?.total ?? 0} 個目標（正常 ${t?.up ?? 0}、掛掉 ${t?.down ?? 0}）\n` +
-    `昨天推播 ${sent?.n ?? 0} 則\n` +
+    `昨天推播 ${sent?.n ?? 0} 則、匿名回報 ${anon?.accepted ?? 0} 份\n` +
     `昨天 D1 寫入估計 ${writes} 列（額度 ${D1_FREE_DAILY_WRITES.toLocaleString("en-US")}，約 ${pct}%）`;
   await c.db.batch(enqueueStmts(c.db, {
     dedupeKey: `heartbeat:${iso(from).slice(0, 10)}`,
@@ -110,9 +113,11 @@ interface CleanupSpec {
   name: string;
   sql: string;
   params: (string | number)[];
+  /** 在哪個 D1 刪（沒給＝ops_core）。 */
+  db?: Db;
 }
 
-export async function cleanup(db: Db, s: Settings, now: number): Promise<{ deleted: number; batches: number }> {
+export async function cleanup(db: Db, s: Settings, now: number, anon?: Db): Promise<{ deleted: number; batches: number }> {
   const before = (days: number) => iso(now - days * DAY);
   const idleMs = Math.min(s.int("console.sessionIdleMinutes") * MINUTE, s.int("console.sessionMaxHours") * HOUR);
   const specs: CleanupSpec[] = [
@@ -151,11 +156,35 @@ export async function cleanup(db: Db, s: Settings, now: number): Promise<{ delet
       params: [iso(now - s.int("console.sessionMaxHours") * HOUR), iso(now - idleMs)],
     },
   ];
+  if (anon) {
+    // 匿名資料（§9.4）：指紋、安裝、各安裝的出現紀錄都從最後出現起算；每日計數同天數
+    const anonCutoff = before(s.int("retention.anonDays"));
+    specs.push(
+      {
+        name: "anon_occurrence", db: anon, params: [anonCutoff],
+        sql: `DELETE FROM anon_occurrence WHERE (fingerprint, installation_id) IN
+                (SELECT fingerprint, installation_id FROM anon_occurrence WHERE updated_utc < ? LIMIT ?)`,
+      },
+      {
+        name: "anon_fingerprint", db: anon, params: [anonCutoff],
+        sql: `DELETE FROM anon_fingerprint WHERE fingerprint IN (SELECT fingerprint FROM anon_fingerprint WHERE updated_utc < ? LIMIT ?)`,
+      },
+      {
+        name: "installation", db: anon, params: [anonCutoff],
+        sql: `DELETE FROM installation WHERE id IN (SELECT id FROM installation WHERE last_seen_utc < ? LIMIT ?)`,
+      },
+      {
+        name: "anon_daily", db: anon, params: [anonCutoff.slice(0, 10)],
+        sql: `DELETE FROM anon_daily WHERE day IN (SELECT day FROM anon_daily WHERE day < ? LIMIT ?)`,
+      },
+    );
+  }
   let batches = 0;
   let deleted = 0;
   for (const spec of specs) {
+    const target = spec.db ?? db;
     while (batches < CLEANUP_MAX_BATCHES) {
-      const [n] = await db.batch([db.stmt(spec.sql, ...spec.params, CLEANUP_BATCH)]);
+      const [n] = await target.batch([target.stmt(spec.sql, ...spec.params, CLEANUP_BATCH)]);
       batches++;
       deleted += n ?? 0;
       if ((n ?? 0) < CLEANUP_BATCH) break;

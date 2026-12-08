@@ -42,6 +42,8 @@ export interface Overview {
   channels: { channel: "telegram" | "email"; lastSuccessUtc: string | null; lastFailureUtc: string | null; consecutiveFailures: number }[];
   writesTodayEstimate: number;
   writesDailyQuota: number;
+  /** 近 24 小時新出現的客戶匿名指紋數（o3b）。 */
+  anonNew24h: number;
   warnings: string[];
 }
 
@@ -83,4 +85,38 @@ export interface SessionItem {
   createdUtc: string;
   lastSeenUtc: string;
   current: boolean;
+}
+
+export interface AnonItem {
+  fingerprint: string;
+  source: "server" | "client";
+  exceptionType: string;
+  titleKey: string;
+  route: string | null;
+  installs: number;
+  totalCount: number;
+  firstVersion: string;
+  lastVersion: string;
+  firstSeenHour: string;
+  lastSeenHour: string;
+}
+
+export interface AnonDetail extends AnonItem {
+  fingerprintVersion: number;
+  frames: string[];
+  createdUtc: string;
+  newNotifiedUtc: string | null;
+  spreadNotifiedUtc: string | null;
+  versions: { version: string; installs: number; total: number }[];
+  labels: { label: string; installs: number; totalCount: number }[];
+}
+
+export interface Release {
+  version: string;
+  publishedUtc: string;
+  security: boolean;
+  notesUrl: string | null;
+  withdrawn: boolean;
+  createdUtc: string;
+  updatedUtc: string;
 }

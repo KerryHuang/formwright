@@ -4,25 +4,32 @@ import { api, setUnauthorizedHandler } from "./api";
 import { performLogout } from "./logout";
 import LoginView from "./views/LoginView.vue";
 import OverviewTab from "./views/OverviewTab.vue";
+import AnonTab from "./views/AnonTab.vue";
 import ProbesTab from "./views/ProbesTab.vue";
+import ReleasesTab from "./views/ReleasesTab.vue";
 import SettingsTab from "./views/SettingsTab.vue";
 
-type Tab = "overview" | "probes" | "settings";
+type Tab = "overview" | "probes" | "anon" | "releases" | "settings";
 const TABS: { id: Tab; label: string; path: string }[] = [
   { id: "overview", label: "總覽", path: "/" },
   { id: "probes", label: "探測", path: "/probes" },
+  { id: "anon", label: "匿名回報", path: "/anon" },
+  { id: "releases", label: "版本", path: "/releases" },
   { id: "settings", label: "設定", path: "/settings" },
 ];
 
 const authed = ref<boolean | null>(null);
 const tab = ref<Tab>("overview");
 const probeId = ref<string | null>(null);
+const anonFp = ref<string | null>(null);
 
 function fromLocation(): void {
   const p = location.pathname;
   const m = /^\/probes\/([a-z0-9-]+)$/.exec(p);
   probeId.value = m ? m[1]! : null;
-  tab.value = p.startsWith("/probes") ? "probes" : p.startsWith("/settings") ? "settings" : "overview";
+  const a = /^\/anon\/([0-9a-f]{16})$/.exec(p);
+  anonFp.value = a ? a[1]! : null;
+  tab.value = TABS.slice(1).find((t) => p === t.path || p.startsWith(`${t.path}/`))?.id ?? "overview";
 }
 
 function go(path: string): void {
@@ -84,6 +91,8 @@ onMounted(() => {
       <main class="pad">
         <OverviewTab v-if="tab === 'overview'" />
         <ProbesTab v-else-if="tab === 'probes'" :selected="probeId" @select="(id: string | null) => go(id ? `/probes/${id}` : '/probes')" />
+        <AnonTab v-else-if="tab === 'anon'" :selected="anonFp" @select="(fp: string | null) => go(fp ? `/anon/${fp}` : '/anon')" />
+        <ReleasesTab v-else-if="tab === 'releases'" />
         <SettingsTab v-else @logged-out="authed = false" />
       </main>
     </template>

@@ -36,6 +36,11 @@ onMounted(async () => {
         <p class="muted">最近失敗：{{ when(c.lastFailureUtc) }}</p>
       </section>
       <section class="card">
+        <h3>匿名新指紋（24 小時）</h3>
+        <p class="big" :class="{ bad: data.anonNew24h > 0 }">{{ data.anonNew24h }} <small>個</small></p>
+        <p class="muted"><a href="/anon">看匿名回報</a>（只算客戶安裝）</p>
+      </section>
+      <section class="card">
         <h3>今日 D1 寫入（估計）</h3>
         <p class="big">{{ data.writesTodayEstimate.toLocaleString("zh-TW") }} <small>列</small></p>
         <p class="muted">免費額度每日 {{ data.writesDailyQuota.toLocaleString("zh-TW") }} 列，帳號共用；實際以 Cloudflare 後台為準</p>

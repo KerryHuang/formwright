@@ -4,7 +4,7 @@ import ingest, { handleIngest, runDailyCron } from "../src/ingest/index";
 import { CLEANUP_BATCH, summarizeProbes } from "../src/ingest/daily";
 import { Db } from "../src/shared/db";
 import { DAY, iso, MINUTE } from "../src/shared/util";
-import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, resendOk, rows, runtime, telegramOk } from "./helpers";
+import { addTarget, CHANNEL_ENV, Clock, countingDb, FakeNet, resendOk, rows, runtime, telegramOk, anonDb } from "./helpers";
 
 const NOW = Date.UTC(2026, 11, 8, 0, 5, 0);
 const YESTERDAY = NOW - 5 * MINUTE - DAY;
@@ -50,7 +50,7 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
       iso(NOW - 25 * 60 * MINUTE),
     );
 
-    await runDailyCron({ DB: env.DB, ...CHANNEL_ENV }, { rt, db });
+    await runDailyCron({ DB: env.DB, ANON: env.ANON, ...CHANNEL_ENV }, { rt, db, anon: anonDb() });
 
     const tg = net.telegram();
     expect(tg).toHaveLength(1);
@@ -72,6 +72,42 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
       `SELECT probes, failures, max_latency_ms, down_minutes, day FROM probe_daily WHERE target_id = 'demo'`,
     );
     expect(d).toEqual({ probes: 24, failures: 2, max_latency_ms: 121, down_minutes: 120, day: "2026-12-07" });
+  });
+
+  it("o3b 心跳帶昨天的匿名回報份數；匿名資料照 retention.anonDays（出廠 90 天）從最後出現起算清掉", async () => {
+    const clock = new Clock(NOW);
+    const net = telegramOk(new FakeNet());
+    const { db } = countingDb();
+    const anon = anonDb();
+    await anon.run(`INSERT INTO anon_daily (day, accepted) VALUES ('2026-12-07', 42), (?, 7)`, iso(NOW - 91 * DAY).slice(0, 10));
+    const old = iso(NOW - 91 * DAY);
+    const keep = iso(NOW - 89 * DAY);
+    for (const [id, at] of [["0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94", old], ["1a8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a95", keep]] as const) {
+      await anon.run(
+        `INSERT INTO installation (id, label, first_seen_utc, last_seen_utc, last_version, database, os, container, report_day, report_count)
+         VALUES (?, NULL, ?, ?, '1.2.0', 'sqlite', 'linux', 1, '2026-01-01', 1)`, id, at, at,
+      );
+    }
+    for (const [fp, at] of [["aaaaaaaaaaaaaaaa", old], ["bbbbbbbbbbbbbbbb", keep]] as const) {
+      await anon.run(
+        `INSERT INTO anon_fingerprint (fingerprint, fingerprint_version, source, exception_type, title_key, route, frames, total_count, installs,
+           first_seen_hour, last_seen_hour, first_version, last_version, created_utc, updated_utc, notify_pending)
+         VALUES (?, 1, 'server', 'X', 'ops.title.serverError', NULL, '[]', 1, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '1.2.0', '1.2.0', ?, ?, 0)`,
+        fp, at, at,
+      );
+      await anon.run(
+        `INSERT INTO anon_occurrence (fingerprint, installation_id, count, first_seen_hour, last_seen_hour, last_version, updated_utc)
+         VALUES (?, '0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '1.2.0', ?)`, fp, at,
+      );
+    }
+
+    await runDailyCron({ DB: env.DB, ANON: env.ANON, ...CHANNEL_ENV }, { rt: runtime(clock, net), db, anon });
+
+    expect((net.telegram()[0]!.body as { text: string }).text).toContain("匿名回報 42 份");
+    expect((await anon.all<{ id: string }>(`SELECT id FROM installation`)).map((r) => r.id)).toEqual(["1a8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a95"]);
+    expect((await anon.all<{ fingerprint: string }>(`SELECT fingerprint FROM anon_fingerprint`)).map((r) => r.fingerprint)).toEqual(["bbbbbbbbbbbbbbbb"]);
+    expect((await anon.all<{ fingerprint: string }>(`SELECT fingerprint FROM anon_occurrence`)).map((r) => r.fingerprint)).toEqual(["bbbbbbbbbbbbbbbb"]);
+    expect((await anon.all<{ day: string }>(`SELECT day FROM anon_daily`)).map((r) => r.day)).toEqual(["2026-12-07"]);
   });
 
   it("M7 掛掉分鐘數延續日界前的狀態：60 分鐘間隔、前一天起持續故障 → 當日 1,440 分鐘", async () => {
@@ -101,7 +137,7 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
     await seedSamples(db, "old", NOW - 30 * DAY, 6000, 1000);
     const start = log.length;
     const clock = new Clock(NOW);
-    await runDailyCron({ DB: env.DB }, { rt: runtime(clock, new FakeNet()), db });
+    await runDailyCron({ DB: env.DB, ANON: env.ANON }, { rt: runtime(clock, new FakeNet()), db, anon: anonDb() });
     const deletes = log.slice(start).filter((l) => l.includes("DELETE FROM probe_sample"));
     expect(deletes.every((l) => Number(l.split(" ")[0]) <= CLEANUP_BATCH)).toBe(true);
     expect(deletes).toHaveLength(10);
@@ -109,7 +145,7 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
   });
 
   it("ingest 其他路徑一律 404", async () => {
-    const res = await ingest.fetch(new Request("https://ingest.example/nope"), { DB: env.DB });
+    const res = await ingest.fetch(new Request("https://ingest.example/nope"), { DB: env.DB, ANON: env.ANON });
     expect(res.status).toBe(404);
   });
 });
@@ -117,7 +153,7 @@ describe("每日 cron（O3-AC07、§9.4）", () => {
 describe("GET /health（§6.6）", () => {
   const call = (now: number) => {
     const { db } = countingDb();
-    return handleIngest(new Request("https://ingest.example/health"), { DB: env.DB }, { db, rt: runtime(new Clock(now), new FakeNet()) });
+    return handleIngest(new Request("https://ingest.example/health"), { DB: env.DB, ANON: env.ANON }, { db, anon: anonDb(), rt: runtime(new Clock(now), new FakeNet()) });
   };
 
   it("沒有啟用中的目標：503 noTargets（看不出 cron 有沒有在跑）", async () => {
@@ -147,8 +183,8 @@ describe("GET /health（§6.6）", () => {
 
   it("D1 讀取失敗：503，不回 ok", async () => {
     const broken = { prepare: () => { throw new Error("D1 down"); }, batch: () => { throw new Error("D1 down"); } } as unknown as D1Database;
-    const res = await handleIngest(new Request("https://ingest.example/health"), { DB: broken }, {
-      db: new Db(broken), rt: runtime(new Clock(NOW), new FakeNet()),
+    const res = await handleIngest(new Request("https://ingest.example/health"), { DB: broken, ANON: env.ANON }, {
+      db: new Db(broken), anon: anonDb(), rt: runtime(new Clock(NOW), new FakeNet()),
     });
     expect(res.status).toBe(503);
   });

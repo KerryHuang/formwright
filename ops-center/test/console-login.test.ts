@@ -224,8 +224,8 @@ describe("控制台登入（§13.2）", () => {
     const net = new FakeNet();
     const r = await handleConsole(
       new Request(`${ORIGIN}/api/login/code`, { method: "POST", headers: { "x-fw-console": "1" } }),
-      { DB: broken, TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "1", CONSOLE_SESSION_KEY: KEY_A },
-      { db: new Db(broken), rt: { now: () => Date.now(), fetch: net.fetch, sleep: async () => {} }, waitUntil: () => {} },
+      { DB: broken, ANON: broken, TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "1", CONSOLE_SESSION_KEY: KEY_A },
+      { db: new Db(broken), anon: new Db(broken), rt: { now: () => Date.now(), fetch: net.fetch, sleep: async () => {} }, waitUntil: () => {} },
     );
     expect(r.status).toBe(503);
     expect(net.calls).toHaveLength(0);
@@ -371,8 +371,8 @@ describe("O3-AC09 控制台沒登入被拒", () => {
     let assetCalls = 0;
     const assets = { fetch: async () => { assetCalls++; return new Response("<html>登入</html>", { headers: { "content-type": "text/html" } }); } } as unknown as Fetcher;
     const noDb = new Proxy({}, { get() { throw new Error("不該讀 D1"); } }) as D1Database;
-    const res = await handleConsole(new Request(`${ORIGIN}/`), { DB: noDb, ASSETS: assets }, {
-      db: new Db(noDb), rt: h.rt, waitUntil: () => {},
+    const res = await handleConsole(new Request(`${ORIGIN}/`), { DB: noDb, ANON: noDb, ASSETS: assets }, {
+      db: new Db(noDb), anon: new Db(noDb), rt: h.rt, waitUntil: () => {},
     });
     expect(res.status).toBe(200);
     expect(assetCalls).toBe(1);

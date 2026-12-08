@@ -119,3 +119,6 @@ export async function rows<T>(sql: string, ...params: (string | number | null)[]
 }
 
 export const ready = () => Response.json({ status: "ready" });
+
+/** ops_anon 的 Db（o3b）。 */
+export const anonDb = () => new Db(env.ANON);

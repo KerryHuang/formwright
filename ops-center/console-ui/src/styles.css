@@ -104,6 +104,12 @@ input {
 .badge.down { color: var(--bad); border-color: var(--bad); }
 .badge.off, .badge.unknown { color: var(--muted); }
 
+/* 匿名回報（o3b）：篩選列在手機直排；呼叫框自己橫捲；例外型別與路由長字斷行 */
+.filters { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: end; margin-bottom: 0.75rem; }
+.filters label { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; flex: 1 1 8rem; }
+.wrap { overflow-wrap: anywhere; min-width: 0; text-align: left; }
+.frames { overflow-x: auto; max-width: 100%; padding: 0.5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 0.8rem; }
+
 /* 詳細：手機全螢幕 */
 .detail-pane { position: fixed; inset: 0; z-index: 10; overflow-y: auto; border-radius: 0; }
 .scroll-x { overflow-x: auto; max-width: 100%; }
@@ -119,6 +125,11 @@ th, td { text-align: left; padding: 0.3rem 0.5rem; border-bottom: 1px solid var(
 .rule-note { margin: 0.1rem 0 0.4rem 1.6rem; font-size: 0.85rem; overflow-wrap: anywhere; }
 
 /* 820（平板）：總覽兩欄；詳細改右側抽屜 */
+/* 820：清單隱藏次要欄（首次時間、版本分布） */
+@media (min-width: 700px) and (max-width: 1199px) {
+  .facts .minor { display: none; }
+}
+
 @media (min-width: 700px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -5,6 +5,7 @@
 import { Db } from "../shared/db";
 import { telegramConfigured } from "../shared/channels";
 import { realRuntime } from "../shared/runtime";
+import { anonDetail, createRelease, listAnon, listReleases, updateRelease } from "./anon";
 import { createProbe, deleteProbe, listProbes, listSettings, notifyTest, overview, probeDetail, putSetting, updateProbe } from "./api";
 import type { ConsoleCtx, ConsoleDeps, ConsoleEnv, SessionInfo } from "./context";
 import { importSessionKey } from "./crypto";
@@ -61,6 +62,13 @@ async function route(c: ConsoleCtx, s: SessionInfo, req: Request, path: string):
   if (path === "/api/probes" && m === "POST") return createProbe(c, s, req);
   if (path === "/api/settings" && m === "GET") return listSettings(c);
   if (path === "/api/notify-test" && m === "POST") return notifyTest(c, s, req);
+  if (path === "/api/anon" && m === "GET") return listAnon(c, new URL(req.url));
+  if (path === "/api/releases" && m === "GET") return listReleases(c);
+  if (path === "/api/releases" && m === "POST") return createRelease(c, s, req);
+  const anon = /^\/api\/anon\/([0-9a-f]{16})$/.exec(path);
+  if (anon && m === "GET") return anonDetail(c, anon[1]!);
+  const release = /^\/api\/releases\/([0-9]+\.[0-9]+\.[0-9]+)$/.exec(path);
+  if (release && m === "PATCH") return updateRelease(c, s, release[1]!, req);
   const probe = /^\/api\/probes\/([a-z0-9-]+)$/.exec(path);
   if (probe) {
     const id = probe[1]!;
@@ -75,6 +83,6 @@ async function route(c: ConsoleCtx, s: SessionInfo, req: Request, path: string):
 
 export default {
   fetch(req: Request, env: ConsoleEnv, ctx: ExecutionContext): Promise<Response> {
-    return handleConsole(req, env, { db: new Db(env.DB), rt: realRuntime, waitUntil: (p) => ctx.waitUntil(p) });
+    return handleConsole(req, env, { db: new Db(env.DB), anon: new Db(env.ANON), rt: realRuntime, waitUntil: (p) => ctx.waitUntil(p) });
   },
 } satisfies ExportedHandler<ConsoleEnv>;

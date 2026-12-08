@@ -15,7 +15,7 @@ export const SEND_PER_ROUND = 10;
 /** 送到一半當掉的列，多久後當成待送。 */
 const STALE_SENDING_MS = 5 * MINUTE;
 
-export type Kind = "probe" | "heartbeat" | "login" | "failover" | "digest" | "test";
+export type Kind = "probe" | "heartbeat" | "login" | "failover" | "digest" | "test" | "anon";
 
 export interface Message {
   dedupeKey: string;

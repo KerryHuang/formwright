@@ -23,3 +23,11 @@ export async function estimateWrites(db: Db, from: number, to: number): Promise<
   // 樣本：新增＋日後清掉；推播：新增、認領、結果、通道狀態、索引；稽核：新增＋索引；登入碼：新增、索引、狀態更新
   return r.samples * 2 + r.outbox * 5 + r.audit * 2 + r.logins * 4;
 }
+
+/**
+ * 匿名回報的寫入估計（§9.2：一份約 3 件時約 15 列；這裡依實際寫法估：安裝 1、日計 1、每件 occurrence 與指紋各 1，
+ * 取平均 3 件再加索引與清理）。份數取 ops_anon.anon_daily。
+ */
+export function anonWrites(reports: number): number {
+  return reports * 12;
+}

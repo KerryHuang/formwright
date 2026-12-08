@@ -14,6 +14,10 @@ export function since(iso: string | null | undefined): string {
   return `${Math.floor(h / 24)} 天`;
 }
 
+export const SOURCE_TEXT: Record<string, string> = { server: "伺服器", client: "前端" };
+
+export const LABEL_TEXT: Record<string, string> = { customer: "客戶安裝", demo: "示範", dev: "開發", test: "測試", all: "全部" };
+
 export const STATE_TEXT: Record<string, string> = { up: "正常", down: "掛掉", unknown: "未判定" };
 
 export const WARNING_TEXT: Record<string, string> = {

@@ -1,5 +1,5 @@
 // 廠商設定的單一來源（設計 §16.3）：出廠值與範圍只寫在這裡，D1 `setting` 表只存覆寫值，控制台從 API 讀。
-// o3a 只登記本段用得到的項目；push.*、anon.*、其他 retention.* 由 o3b、o3c 加。
+// 各子段只登記自己用得到的項目：o3a 探測、推播、控制台；o3b anon.* 與匿名的保留天數、規則鍵 anon；push.* 等由 o3c 加。
 // console.* 的範圍是安全底線（§17），控制台只能在範圍內調。
 
 import type { Db } from "./db";
@@ -41,8 +41,8 @@ export const SETTINGS: readonly SettingDef[] = [
   int("notify.emailMaxPerHour", "Email 每小時上限", 10, 1, 50, "封"),
   {
     key: "notify.telegramRules", label: "Telegram 推哪些", type: "rules",
-    default: { probe: true, heartbeat: true },
-    ruleLabels: { probe: "探測掛掉、恢復", heartbeat: "每日心跳（靜音）" },
+    default: { probe: true, heartbeat: true, anon: true },
+    ruleLabels: { probe: "探測掛掉、恢復", heartbeat: "每日心跳（靜音）", anon: "匿名回報：新指紋、擴散（靜音）" },
   },
   {
     key: "notify.emailRules", label: "Email 寄哪些", type: "rules",
@@ -60,6 +60,10 @@ export const SETTINGS: readonly SettingDef[] = [
   int("retention.probeDailyDays", "探測每日彙總保留", 90, 30, 730, "天"),
   int("retention.notifyOutboxDays", "推播佇列（已送、失敗）保留", 30, 7, 90, "天"),
   int("retention.consoleAuditDays", "控制台稽核保留", 365, 90, 1095, "天"),
+  int("anon.maxReportsPerInstallPerDay", "匿名回報：每個安裝每日最多接受幾份", 24, 4, 200, "份"),
+  int("anon.maxReportsPerDay", "匿名回報：全帳號每日最多接受幾份", 2000, 100, 20000, "份"),
+  int("anon.spreadThreshold", "匿名回報：受影響安裝數達幾套推「擴散」", 3, 2, 100, "套"),
+  int("retention.anonDays", "匿名指紋與安裝保留（最後出現起算）", 90, 30, 365, "天"),
 ];
 
 export type SettingValue = number | boolean | RuleSet;
@@ -116,6 +120,8 @@ export class Settings {
 /**
  * 讀全部覆寫值。D1 讀取失敗照樣丟出（呼叫端回 503，不用出廠值硬跑，§13.2.6）；
  * 存的值不合格（例如範圍改過）也丟出，不靜默退回出廠值。不認得的鍵（舊版留下的）略過不用。
+ * 推播規則是例外的一點：後來的子段加了規則鍵（例如 o3b 的 anon），之前存的覆寫值沒有這個鍵，
+ * 缺的鍵以出廠值補上再驗（多出的不認得的鍵仍拒收）；控制台 PUT 仍要求整組鍵都給。
  */
 export async function loadSettings(db: Db): Promise<Settings> {
   const rows = await db.all<{ key: string; value: string }>("SELECT key, value FROM setting");
@@ -128,6 +134,9 @@ export async function loadSettings(db: Db): Promise<Settings> {
       parsed = JSON.parse(r.value);
     } catch {
       throw new SettingError(`${r.key}: 存的值不是 JSON`);
+    }
+    if (def.type === "rules" && typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      parsed = { ...def.default, ...(parsed as RuleSet) };
     }
     map.set(r.key, validateSetting(def, parsed));
   }
