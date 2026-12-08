@@ -162,6 +162,41 @@ describe('FlowDesignerPage', () => {
     w.unmount();
   });
 
+  it('?node= selects that node and opens the properties; an unknown node is ignored; the query survives the module-key redirect (px1c AC-29)', async () => {
+    const w = await mountAt(`${url()}?node=a`);
+    expect(w.get('[data-testid="de-panel-title"]').text()).toBe('財務');
+    expect(canvasCalls.focusNode).toHaveBeenCalledWith('a', 0);
+    w.unmount();
+
+    canvasCalls.focusNode.mockClear();
+    const missing = await mountAt(`${url()}?node=gone`);
+    expect(missing.find('[data-testid="de-load-failed"]').exists()).toBe(false);
+    expect(missing.find('[data-testid="canvas"]').exists()).toBe(true);
+    expect(canvasCalls.focusNode).not.toHaveBeenCalled();
+    missing.unmount();
+
+    const moved = await mountAt('/system/dynamic-modules/other/approval-flows/po?node=a', { flow: flow({ moduleKey: 'doc' }) });
+    expect(router.currentRoute.value.params.moduleKey).toBe('doc');
+    expect(router.currentRoute.value.query.node).toBe('a');
+    await new Promise((r) => setTimeout(r, 200));
+    await flushPromises();
+    expect(moved.get('[data-testid="de-panel-title"]').text()).toBe('財務');
+    moved.unmount();
+  });
+
+  it('?node= on a phone opens the properties dialog straight away; the skipped-group hint shows for that node (px1c AC-29、AC-30)', async () => {
+    const skipped = def();
+    skipped.nodes![1] = { ...skipped.nodes![1], approvers: { source: 'group', groupIds: [1], unmatchedGroups: ['董事會'] } };
+    // Quasar 的螢幕寬度以 resize 事件延後更新；先等它到 390，頁面載入選取時才會走手機的對話框
+    window.innerWidth = 390;
+    window.dispatchEvent(new Event('resize'));
+    await new Promise((r) => setTimeout(r, 150));
+    const w = await mountAt(`${url()}?node=a`, { width: 390, flow: flow({ definition: skipped, graph: skipped }) });
+    expect(document.body.querySelector('[data-testid="de-phone-panel"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="source-unmatched-groups"]')?.textContent).toContain('董事會');
+    w.unmount();
+  });
+
   it('dragging a node on a tablet moves it and marks unsaved', async () => {
     const w = await mountAt(url(), { width: 820 });
     expect(w.get('[data-testid="canvas"]').attributes('data-draggable')).toBe('true');

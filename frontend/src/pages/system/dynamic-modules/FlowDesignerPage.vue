@@ -62,7 +62,7 @@ const forbidden = computed(() => isForbidden(flowQuery.error.value) || isForbidd
 // 新節點名稱涵蓋每個已安裝語系：先載入各語系的文字（最多等 STARTUP_BUDGET_MS），建初始圖與允許新增節點都在這之後（i4b 計畫判斷 16）
 const namesReady = ref(false);
 void ensureLocaleMessages(i18n, installedLocales()).finally(() => { namesReady.value = true; });
-watch([() => flowQuery.data.value, flowKey, () => !!me.data.value && namesReady.value], ([flow, key, ready]) => {
+watch([() => flowQuery.data.value, flowKey, moduleKey, () => !!me.data.value && namesReady.value], ([flow, key, , ready]) => {
   if (!ready) return;
   if (key === null) {
     if (!designer.loaded.value || !designer.server.value.isNew) { designer.load(null, target.value); loadFailed.value = false; }
@@ -188,6 +188,16 @@ async function pickIssue(sel: typeof selection.value) {
   await open(sel);
   if (sel.kind === 'node') canvas.value?.focusNode(sel.id, tablet.value ? panelWidth.value : 0);
 }
+// ?node=（px1c）：開啟積木包結果的「到設計器調整」連過來；載入後選到該節點、打開屬性面板，節點不存在（設計者已改過）就忽略
+const nodeParam = computed(() => (typeof route.query.node === 'string' && route.query.node ? route.query.node : null));
+let appliedNode = '';
+watch([() => designer.loaded.value, () => designer.server.value.key, flowKey, nodeParam], async ([loaded, serverKey, key, id]) => {
+  if (!loaded || !id || key === null || serverKey !== key || appliedNode === `${key}:${id}`) return;
+  appliedNode = `${key}:${id}`;
+  if (!designer.state.value?.definition.nodes?.some((n) => n.id === id)) return;
+  await nextTick(); // 畫布在載入完成後才掛上
+  await pickIssue({ kind: 'node', id });
+}, { immediate: true });
 const onPaneClick = () => { designer.select(FLOW_SELECTION); if (!docked.value) panelOpen.value = false; };
 const openFlowProps = () => { designer.select(FLOW_SELECTION); panelOpen.value = true; };
 
