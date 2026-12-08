@@ -1,7 +1,7 @@
 // 控制台的資料 API（o3a：總覽、探測、設定、推播測試）。全部要 session；寫入都記稽核（§13.2）。
 
 import { emailConfigured, type Channel } from "../shared/channels";
-import { estimateWrites } from "../shared/estimate";
+import { D1_FREE_DAILY_WRITES, estimateWrites } from "../shared/estimate";
 import { enqueueStmts, processOutbox } from "../shared/outbox";
 import { findSetting, loadSettings, SettingError, SETTINGS, type Settings, validateSetting } from "../shared/settings";
 import { DAY, dayStart, iso, MINUTE } from "../shared/util";
@@ -51,6 +51,7 @@ export async function overview(c: ConsoleCtx): Promise<Response> {
       };
     }),
     writesTodayEstimate: await estimateWrites(c.db, dayStart(now), now + 1),
+    writesDailyQuota: D1_FREE_DAILY_WRITES,
     warnings,
   });
 }

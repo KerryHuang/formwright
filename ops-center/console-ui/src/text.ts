@@ -1,0 +1,48 @@
+// 畫面文字與代碼對照（控制台只做繁中，O3-T14）。
+
+export function when(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("zh-TW", { hour12: false, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+export function since(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const min = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (min < 60) return `${min} 分`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `${h} 小時 ${min % 60} 分`;
+  return `${Math.floor(h / 24)} 天`;
+}
+
+export const STATE_TEXT: Record<string, string> = { up: "正常", down: "掛掉", unknown: "未判定" };
+
+export const WARNING_TEXT: Record<string, string> = {
+  probeScheduleFull: "探測排程已滿：有一分鐘到期的目標超過單輪上限，多出的會延後一分鐘",
+  emailFallbackNotConfigured: "Email 備援已開但未設定",
+};
+
+export function loginErrorText(code: string, retryAfter: number | null): string {
+  switch (code) {
+    case "codeInvalid":
+      return "登入碼錯誤或已失效，請重新取得";
+    case "codeFormat":
+      return "請輸入 8 碼登入碼";
+    case "codeNotSent":
+      return "登入碼送不出去，請稍後再試";
+    case "codeTooSoon":
+    case "codeHourlyLimit":
+      return `要碼太頻繁，請 ${retryAfter ?? 60} 秒後再試`;
+    case "loginNotConfigured":
+      return "控制台登入尚未設定（Telegram 或 session 金鑰），請照部署文件設定";
+    case "csrf":
+      return "請求被拒絕（來源不符）";
+    default:
+      return `發生錯誤（${code}），請稍後再試`;
+  }
+}
+
+/** 輸入框的數字：不是數字就原樣送出讓伺服器拒收（NaN 經 JSON 會變成 null＝回到出廠值，不能靜默發生）。 */
+export function toNumber(text: string): number | string {
+  const n = Number(text.trim());
+  return text.trim() !== "" && Number.isFinite(n) ? n : text;
+}
