@@ -64,7 +64,7 @@ public static class DemoDashboards
         new(DemoText.Of(Crm, "Customer Development dashboard", "แดชบอร์ดพัฒนาลูกค้า", "Bảng điều khiển Phát triển khách hàng"), ["sales-manager", "sales", "mis"],
         [
             new("商機階段分布", "donut", 0, 0, 5, 4, Plain, null),
-            new("各業務訂單金額（未稅）", "bar", 5, 0, 7, 4, Plain, null),
+            new("各業務訂單金額（未稅，本位幣）", "bar", 5, 0, 7, 4, Plain, null),
         ]),
         // 引用「生產」「庫存」「採購」套件自帶的報表（庫存餘額、月別進出量屬庫存；採購單狀態、供應商採購金額屬採購）
         new(DemoText.Of(Production, "Production dashboard", "แดชบอร์ดการผลิต", "Bảng điều khiển sản xuất"), ["planner", "floor", "mis"],

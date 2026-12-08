@@ -18,9 +18,10 @@ public class AppFormat23Tests
         throw new FileNotFoundException("找不到 apps/app.schema.json");
     }
 
+    /// <summary>以格式 22 的生產套件當基底（銷售已升格式 23）。</summary>
     private static JsonNode Sales(int format)
     {
-        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "sales.app.json")))!;
+        var package = JsonNode.Parse(File.ReadAllText(Path.Combine(Dir, "production.app.json")))!;
         package["formatVersion"] = format;
         return package;
     }
@@ -31,7 +32,7 @@ public class AppFormat23Tests
 
     private static void Apply(JsonNode package, string change)
     {
-        var customer = Config(package, "quote", "customer");
+        var customer = Config(package, "workorder", "item");
         switch (change)
         {
             case "refGuardArray": customer["refGuard"] = JsonNode.Parse("""[ { "field": "partner/partner.status", "in": ["active"] } ]"""); break;
@@ -40,12 +41,12 @@ public class AppFormat23Tests
             case "flaggedNull": customer["defaultChain"] = JsonNode.Parse("""[ { "flagged": null } ]"""); break;
             case "onCreateOnly": customer["defaultChain"] = JsonNode.Parse("""[ { "ref": "customer", "field": "partner/partner.code", "onCreateOnly": true } ]"""); break;
             case "convert":
-                customer["fill"] = JsonNode.Parse("""{ "mode": "default", "map": [ { "from": "partner/partner.code", "to": "quote.customerName", "convert": { "multiply": "$parent.rateUnit" } } ] }""");
+                customer["fill"] = JsonNode.Parse("""{ "mode": "default", "map": [ { "from": "partner/partner.code", "to": "workorder.itemName", "convert": { "multiply": "$parent.rateUnit" } } ] }""");
                 break;
-            case "roundUp": Config(package, "quote", "tax")["formula"] = "ROUNDUP({subtotal} * {taxRate}, 0)"; break;
-            case "roundDown": Config(package, "quote", "tax")["formula"] = "rounddown({subtotal} * {taxRate}, 0)"; break;
-            case "roundField": Config(package, "quote", "tax")["formula"] = "ROUND({subtotal} * {taxRate}, {taxRate})"; break;
-            case "roundNested": Config(package, "quote", "tax")["formula"] = "ROUND(ROUND({subtotal}, 2) * {taxRate}, {subtotal})"; break;
+            case "roundUp": Config(package, "workorder", "remainingQty")["formula"] = "ROUNDUP({qty} * {completedQty}, 0)"; break;
+            case "roundDown": Config(package, "workorder", "remainingQty")["formula"] = "rounddown({qty} * {completedQty}, 0)"; break;
+            case "roundField": Config(package, "workorder", "remainingQty")["formula"] = "ROUND({qty} * {completedQty}, {completedQty})"; break;
+            case "roundNested": Config(package, "workorder", "remainingQty")["formula"] = "ROUND(ROUND({qty}, 2) * {completedQty}, {qty})"; break;
             default: throw new ArgumentOutOfRangeException(nameof(change));
         }
     }
@@ -106,7 +107,7 @@ public class AppFormat23Tests
     public void Format22_RoundWithLiteralDigits_StillAllowed()
     {
         var package = Sales(22);
-        Config(package, "quote", "tax")["formula"] = "ROUND(ROUND({subtotal} * {taxRate}, 2) + 1, 0)";
+        Config(package, "workorder", "remainingQty")["formula"] = "ROUND(ROUND({qty} * {completedQty}, 2) + 1, 0)";
         AppJson.Parse(package.ToJsonString()).Errors.Should().BeEmpty();
     }
 
