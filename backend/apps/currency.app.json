@@ -314,8 +314,12 @@
             "any": [
               {
                 "field": "isBase",
-                "op": "ne",
-                "value": true
+                "op": "eq",
+                "value": false
+              },
+              {
+                "field": "isBase",
+                "op": "isEmpty"
               },
               {
                 "field": "fixedRate",

@@ -326,8 +326,12 @@
             "any": [
               {
                 "field": "defaultSales",
-                "op": "ne",
-                "value": true
+                "op": "eq",
+                "value": false
+              },
+              {
+                "field": "defaultSales",
+                "op": "isEmpty"
               },
               {
                 "field": "direction",
@@ -357,8 +361,12 @@
             "any": [
               {
                 "field": "defaultPurchase",
-                "op": "ne",
-                "value": true
+                "op": "eq",
+                "value": false
+              },
+              {
+                "field": "defaultPurchase",
+                "op": "isEmpty"
               },
               {
                 "field": "direction",
