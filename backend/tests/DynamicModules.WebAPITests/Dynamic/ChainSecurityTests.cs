@@ -55,6 +55,16 @@ public class ChainSecurityTests : IDisposable
                     "defaultChain": [ { "lookup": { "module": "rate",
                       "match": [ { "field": "rate.ccy", "eq": "ccy" }, { "field": "rate.supplier", "eq": "supplier" }, { "field": "rate.partner", "eq": "partner" } ],
                       "date": { "field": "rate.day", "onOrBefore": "qday" }, "value": "rate.value" } } ] } } ] } ] },
+            { "code": "qline", "key": "cs-qline", "name": { "zh-TW": "報價明細" }, "kind": "standalone", "titleField": "lccy",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
+                { "code": "quote", "type": "reference", "label": { "zh-TW": "quote" }, "config": { "relation": "detail", "refTarget": { "kind": "module", "key": "quote" } } },
+                { "code": "lccy", "type": "text", "label": { "zh-TW": "lccy" }, "config": {} },
+                { "code": "lday", "type": "date", "label": { "zh-TW": "lday" }, "config": {} },
+                { "code": "lfx", "type": "decimal", "label": { "zh-TW": "lfx" },
+                  "config": { "scale": 4, "required": true,
+                    "defaultChain": [ { "lookup": { "module": "rate",
+                      "match": [ { "field": "rate.ccy", "eq": "lccy" } ],
+                      "date": { "field": "rate.day", "onOrBefore": "lday" }, "value": "rate.value" } } ] } } ] } ] },
             { "code": "tax", "key": "cs-tax", "name": { "zh-TW": "稅別" }, "kind": "standalone", "titleField": "name",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "name", "type": "text", "label": { "zh-TW": "name" }, "config": { "required": true } },
@@ -187,6 +197,45 @@ public class ChainSecurityTests : IDisposable
         var res = await EditAsGbp(quote, k);
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await res.Content.ReadAsStringAsync()).Should().Contain("找不到GBP／S1／甲對象在 2026-12-05 以前的fx");
+    }
+
+    // ---- 複審 A：查表用的日期欄位被隱藏 ----
+
+    [Fact]
+    public async Task HiddenDateField_Blank_FallsBackToPlainRequired()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true, "qday");
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", "all", add: false);
+        var k = await Keys("cs-quote");
+        var quote = await Create(_admin, "cs-quote", new() { [k["ccy"]] = "USD", [k["supplier"]] = "S1", [k["fx"]] = 31.5m });
+        var res = await EditAsGbp(quote, k);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().Contain("此欄位必填");
+        body.Should().NotContain("才查得到");
+        body.Should().NotContain("qday");
+    }
+
+    [Fact]
+    public async Task HiddenDateField_HasValue_UsesMaskedMessage()
+    {
+        await Open();
+        await Grant("cs-quote", "all", add: true, "qday");
+        await Grant("cs-rate", "all", add: false);
+        await Grant("cs-partner", "all", add: false);
+        var partner = await Create(_admin, "cs-partner", new() { [(await Keys("cs-partner"))["name"]] = "甲對象" });
+        var k = await Keys("cs-quote");
+        var quote = await Create(_admin, "cs-quote", new()
+        {
+            [k["ccy"]] = "USD", [k["supplier"]] = "S1", [k["partner"]] = partner, [k["qday"]] = "2026-12-05", [k["fx"]] = 31.5m
+        });
+        var res = await EditAsGbp(quote, k);
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var body = await res.Content.ReadAsStringAsync();
+        body.Should().NotContain("2026-12-05");
+        body.Should().Contain("找不到符合條件的fx");
     }
 
     // ---- 必修 2：asSystem 帶出的參照觸發 fill 前要套操作者的資料範圍 ----
