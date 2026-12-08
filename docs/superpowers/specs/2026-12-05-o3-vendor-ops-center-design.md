@@ -428,7 +428,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 - 政策 `ops.telemetryEnabled`（匿名錯誤回報，出廠是）、`ops.updateCheckEnabled`（新版本通知，出廠是），只在地端版有效、只在地端版的政策頁顯示（§12.4）。兩個開關分開（維運設計 U6）。
 - **安裝時詢問、預設勾選、可取消**（使用者 2026-11-11 裁決）：精靈加一步「回報與更新」（installer D-12 的位置，§12.7），兩個勾選框都預設勾。
 - **沒經過精靈的地端安裝**（從 O3 以前的版本升上來、`docker run` 不走精靈、開發環境）從沒被問過：照政策出廠值「開」，但第一份回報要等系統先通知過管理員 24 小時（O3-U2 主控裁決）：
-  - O3 版第一次啟動時，若 `opsCenter.telemetryConsent` 沒有值，對 `ops.alertRecipients`（出廠全部系統管理員）發一則站內通知「本系統會送出匿名錯誤回報（只含錯誤代碼與版本），24 小時後開始；可在 維運監控 → 維運中心 關閉」，記下通知時間。
+  - 地端版的 `ops.telemetry` 第一次執行時（廠商網址有設、匿名回報開著；o3b 實作時定，原寫「第一次啟動時」：放在排程工作裡才拿得到租約與政策值，網址沒設或回報關著本來就不會送，不必先通知），若 `opsCenter.telemetryConsent` 沒有值，對 `ops.alertRecipients`（出廠全部系統管理員）發一則站內通知「本系統會送出匿名錯誤回報（只含錯誤代碼與版本），24 小時後開始；可在 維運監控 → 維運中心 關閉」，記下通知時間。
   - 24 小時內不送回報；新版本查詢不受影響（不帶識別碼）。
   - 精靈完成時寫入 `opsCenter.telemetryConsent`＝`wizard`（不論勾不勾），不再發這則通知。
 - 系統設定可以隨時關閉，關掉立即生效：下一輪工作不送；已送出的留在維運中心，依保留天數清（§9.4）。
@@ -450,7 +450,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 | `items[]` | 產品缺陷事件，最多 20 件（技術限制） | 只挑 `Category`＝產品缺陷、`Source`＝`server`／`client` |
 | `items[].fingerprint`、`fingerprintVersion` | 16 個十六進位字元、演算法版本 | `ErrorFingerprint` |
 | `items[].source` | `server`／`client` | |
-| `items[].exceptionType` | 伺服器：例外型別全名；前端：JavaScript 內建錯誤名稱，其他一律 `Error` | `Code`；格式不合 `^[A-Za-z_][A-Za-z0-9_.]{0,199}$` 一律送 `Error` |
+| `items[].exceptionType` | 伺服器：例外型別短名（事件列原本只存短名，o3b 實作查明，原寫全名）；前端：JavaScript 內建錯誤名稱，其他一律 `Error` | `Code`；格式不合 `^[A-Za-z_][A-Za-z0-9_.]{0,199}$` 一律送 `Error` |
 | `items[].titleKey` | `ops.title.serverError`／`ops.title.clientError` | |
 | `items[].route` | 路由樣板（`{moduleKey}`、`:moduleKey` 這種占位，不含實際值） | `Route` |
 | `items[].frames` | 產品程式碼的前三個呼叫框：伺服器 `DynamicModules.命名空間.類別.方法`，前端 `函式@檔名`（不含路徑與雜湊） | 新欄位 `OpsIncident.Frames`（§12.3） |
@@ -464,14 +464,14 @@ signature = base64url(HMAC-SHA256(key, canonical))
 - **`moduleKey`、`ruleId`**：模組代碼是客戶自取的（可能就是業務名稱）。客戶設定類事件本來就不送。
 - 來源 IP、使用者、瀏覽器、語系、request id、樣本、健康檢查數值。
 
-產品端在送出前用同一份 JSON schema 驗一次（`shared/ops-center/` 的案例同時是產品的測試），不合格就不送、開一件產品缺陷事件。
+產品端在送出前用同一份 JSON schema 驗一次（`shared/ops-center/` 的案例同時是產品的測試），不合格就不送、水位照推進（同 400 的理由），開一件產品缺陷事件：標題代碼沿用 `ops.title.telemetryRejected`，沒有 HTTP 狀態參數時顯示「匿名回報不合格式，沒有送出（欄位 …）」（文字鍵 `TitleTelemetryInvalid`）。
 
 ### 7.3 什麼時候送
 
 - 工作代碼 `ops.telemetry`，間隔政策 `ops.telemetryIntervalMinutes`（出廠 360，範圍 60–1440，只在地端版顯示）。
 - 每一輪：
   1. 新版本查詢（若 `ops.updateCheckEnabled`；§8.2）。
-  2. 匿名回報（若 `ops.telemetryEnabled`、同意等待期已過、`PublicUrl` 有值）：挑 `LastSeenUtc` 晚於水位 `opsCenter.telemetryReportedThroughUtc` 的產品缺陷事件；**沒有就不送**（大多數客戶大多數日子什麼都不送）。超過 20 件取最近的 20 件，其餘下一輪。
+  2. 匿名回報（若 `ops.telemetryEnabled`、同意等待期已過、`PublicUrl` 有值）：挑 `LastSeenUtc` 晚於水位 `opsCenter.telemetryReportedThroughUtc` 的產品缺陷事件；**沒有就不送**（大多數客戶大多數日子什麼都不送）。超過 20 件取 `LastSeenUtc` 最早的 20 件，其餘下一輪（o3b 實作修正，原寫「最近的 20 件」：水位推進到這批的最大值，取最近的會讓較早的事件落在水位之前、永遠送不出去）。
   3. 先把要送的 JSON 原文寫進「最近送出內容」（§12.3 `Dynamic_OpsCenterSentLog`，結果欄先記 `sending`），再送；送完把 HTTP 狀態與結果代碼寫回同一列。順序的理由：程式在送出途中當掉，原文也已經留下，「看得到送出的每一則原文」不會漏（使用者 2026-11-11 裁決）。
   4. 成功（202）把水位推進到這批事件的最大 `LastSeenUtc`。
 - 回應處理：
@@ -659,6 +659,7 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 | DurationMs | int，可空 | |
 
 - 索引：`SentUtc`（清理與分頁）。保留 `ops.centerSentLogRetentionDays`（§12.4）。
+- 版本查詢的結果代碼：200 且清單合格記 `accepted`（ResponseSummary 再分 `upToDate`、`dev`、`latest=… security=…`）；200 但清單不合格記 `invalidPayload`（o3b 實作定）。
 - PayloadJson 長度：推送最多 200 件約 80 KB，PostgreSQL `text`、SQLite `TEXT` 都沒問題。
 
 **`Dynamic_OpsIncident` 加一欄**
@@ -932,7 +933,7 @@ https://<控制台>/incidents/c-001/1a2b3c4d5e6f7a8b
 Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Label=demo`：
 
 - **成功路徑**：Demo 真的會送匿名回報與查新版本（標籤 `demo`，維運中心不計入統計、不推播）。訪客在「維運中心」分頁看得到真的送出原文。
-- **種子**（建置 Demo 資料時寫入，標示為示範）：「最近送出內容」兩筆歷史：一筆 `accepted`、一筆 `rateLimited`（含 `Retry-After`），讓失敗分支一進去就看得到。
+- **種子**（建置 Demo 資料時寫入，標示為示範）：「最近送出內容」兩筆歷史：一筆 `accepted`、一筆 `rateLimited`（含 `Retry-After`），讓失敗分支一進去就看得到。種子同時寫 `opsCenter.telemetryConsent`＝`demo`（Demo 不走精靈，不寫的話每次重建都要等 24 小時才送；O3-U14）。只在 `Demo:LoginEnabled` 開著時寫：設計者也能在客戶安裝觸發「產生示範資料」，那時不能替客戶跳過等待期（o3b 實作定）。
 - **關閉分支**：訪客可以把開關關掉，下一輪就不送；Demo 每天重建時回到開啟。
 - **未設定分支**：維運中心網址還沒寫進 `appsettings.json` 之前，Demo 顯示「未設定廠商維運中心網址」，這也是可示範的狀態。
 - 新版本：Demo 映像的版本是排程建置注入的版號；有新版時照實顯示。不另種假的「新版本」（會和真的混在一起）。
@@ -1013,6 +1014,8 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | O3-U11 | 主控裁決（待使用者確認） | 控制台 session 絕對 24 小時、閒置 2 小時逾時；登入成功推一則靜音 Telegram | 早上 9 點登入、中午離開 1.5 小時回來照常用；離開 3 小時或隔天早上要重新取碼；每次登入手機多一則靜音訊息 | 一人使用、每天看一兩次，一天取一次碼不麻煩；閒置 2 小時限制被偷 cookie 或忘了鎖螢幕的時間窗 | 太長（例如 7 天）：cookie 被偷能用一週；太短（例如 30 分鐘）：每次看控制台幾乎都要等 Telegram 取碼。兩個值都是 §16.3 的設定，改值即可 |
 | O3-U12 | 主控裁決（待使用者確認） | Telegram 送不出登入碼時，出廠**不**改寄 Email（部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK` 出廠關） | Telegram 服務中斷的那一小時進不了控制台；推播照常改走 Email（§6.5），所以掛掉與事件仍收得到 | Email 也能收碼等於多一個入口，信箱被盜也能登入；控制台不是收告警的必要路徑 | 若常遇到 Telegram 故障又急著進控制台：改成 `on` 並重新部署（約 2 分鐘）；代價是信箱也成為登入因素 |
 | O3-U13 | 主控裁決（待使用者確認） | 發碼上限是全域的（不分來源）：每 60 秒最多一組、每小時最多 5 組；用完就要等 | 有人不斷按陌生人的登入頁，用完 5 組後廠商自己這一小時也拿不到碼，手機會收到「達每小時上限」 | 不存 IP、依 IP 擋不住換 IP；全域上限讓暴力猜碼實際上不可能（§13.2.3） | 被惡意佔用時廠商最多等一小時（已登入的 session 不受影響）；若不能接受：調高上限（猜中機率仍在 10⁻⁶ 以下）或有網域後在前面加 WAF 規則 |
+| O3-U14 | 主控裁決（待使用者確認，o3b 實作時定） | Demo 站種子寫同意值 `demo`，跳過 24 小時等待期 | 訪客打開 Demo 的「維運中心」分頁，匿名回報狀態顯示已同意（示範站），第一輪就會送 | Demo 每天重建，照等待期走的話訪客永遠看不到「真的送出」；Demo 的回報帶 `label=demo`，維運中心不計入統計 | 改成照等待期：拿掉種子的一行；代價是 Demo 上看不到送出成功的原文，只剩種子的兩筆 |
+| O3-U15 | 主控裁決（待使用者確認，o3b 實作時定） | 升級客戶的等待期通知在 `ops.telemetry` 第一次執行時發（不是第一次啟動）；網址沒設或回報關著就不發 | 客戶升到 o3b 版後約 6 小時內（第一輪）管理員收到通知，再 24 小時後才送第一份 | 通知是「即將送出」的告知；網址沒設或已關的系統本來就不送，發了反而誤導 | 要在啟動時就發：啟動流程加一段，多一條不經租約的寫入路徑 |
 
 ### 16.2 技術類（直接決定）
 
@@ -1051,6 +1054,21 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | O3-T26 | 發碼頻率與每小時上限全域計算、條件寫入；不存 IP | 單一使用者；依 IP 擋不住也違反「不存 IP」 |
 | O3-T27 | 敏感操作不另做二次驗證；緊急作廢全部 session 靠換 `CONSOLE_SESSION_KEY` | 一人使用、閒置逾時已限縮時間窗；換金鑰不必寫 D1 就全部失效 |
 | O3-T28 | Email 備援開關放 wrangler 部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK`（不放 D1 廠商設定）；收件者只取 `VENDOR_ALERT_EMAIL` | Telegram 壞掉時進不了控制台就改不了 D1；收件者不可由請求帶入 |
+
+以下 O3-T29–T38 是 o3b 實作時主控定的技術細節（可推翻）：
+
+| # | 決定 | 理由 |
+|---|---|---|
+| O3-T29 | 產品端用 JsonSchema.Net 驗契約，套件參照設 `PrivateAssets="compile"`，schema 物件只在 Application 內部用 | 套件的根命名空間 `Json` 經專案參照外流，會和測試的 `Json(...)` helper 撞名 |
+| O3-T30 | 維運中心不裝 JSON schema 套件，自寫只涵蓋契約用到的關鍵字的驗證器；兩邊跑同一批 `shared/ops-center/` 案例 | Workers 執行環境不允許 `eval`／`new Function`，Ajv 這類產生程式碼的驗證器不能用；用到沒實作的關鍵字直接丟錯；案例共用保證兩邊判斷一致 |
+| O3-T31 | 每安裝每日與全帳號每日的計數「先讀再寫」，並行時可能多收幾份 | D1 沒有跨陳述式的條件遞增；上限是保額度用，多幾份無害 |
+| O3-T32 | `fw-ops-public` 綁 `ops_core` 只讀設定（`anon.*`），寫入只到 `ops_anon` | 設定登記單一來源；公開端點不寫廠商資料 |
+| O3-T33 | 發版登記只收正式版（`x.y.z`），預發版跳過 | 預發版不該提示客戶升級 |
+| O3-T34 | 未知的回應代碼與 5xx 一律記 `serverError` | 結果代碼是固定集合，畫面與篩選才查得到表 |
+| O3-T35 | 同意值（`opsCenter.telemetryConsent`）解析不了時當成「還沒同意」，不送 | fail closed：寧可少送 |
+| O3-T36 | 「立即檢查」與排程的對外呼叫都不在交易裡：先寫 `sending` 一列、呼叫、再寫結果，各自一個交易 | 不讓 15 秒的 HTTP 卡住資料庫交易與全庫寫入鎖 |
+| O3-T37 | 處理者標示（地端）在查詢開頭讀一次回報水位，逐筆比對 | 不在列舉事件時逐筆查設定 |
+| O3-T38 | 匿名推播由每分鐘 cron 掃旗標送出，送完設旗標 | 收件路徑不呼叫外部服務，公開端點回應快；同一指紋各推一次 |
 
 ### 16.3 維運中心的設定登記（單一來源：`ops-center/src/shared/settings.ts`）
 
@@ -1117,7 +1135,8 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 **技術限制**
 
 - 推送：逾時 15 秒、body 64 KB、未結事件與結案各最多 200 件。
-- 匿名回報：body 16 KB、每份最多 20 件、時間截到整點；回報與查詢的最短間隔 60 分鐘（政策下限）。
+- 匿名回報：body 16 KB、每份最多 20 件、時間截到整點；回報與查詢的最短間隔 60 分鐘（政策下限）；匿名回報與版本查詢同樣逾時 15 秒、回應最多讀 64 KB。
+- 升級客戶的等待期 24 小時（O3-U2；⚠️ 待使用者確認是否要改成政策）。
 - 「立即檢查」同一管理員 60 秒一次；「已回報廠商」看最近 10 分鐘內的推送成功。
 - 呼叫框最多 3 個、每個 200 字。
 - 控制台：session 最後使用時間最多每 5 分鐘寫一次；送 Telegram 登入碼逾時 10 秒；登入碼紀錄保留 24 小時，過期 session 每日清。
@@ -1163,12 +1182,12 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 
 ## 21. 未驗證（開工第一步實測）
 
-- ⚠️ Rate Limiting binding 在 Workers 免費方案可不可用（o3b 第一步；不行就走 O3-T11 的退路）。
+- ⚠️ Rate Limiting binding 在 Workers 免費方案可不可用（o3b 第一步；不行就走 O3-T11 的退路）。o3b 實作時沒有網路權限，仍未查證；程式在 binding 沒綁時自動只用 D1 計數（`ops-center/test/public.test.ts` 兩種都跑），部署前在 `wrangler.example.jsonc` 依結果保留或拿掉那段。
 - ⚠️ `WITHOUT ROWID` 複合主鍵表的 D1 寫入計數是否少一列（o3a 以控制台 D1 指標實測；估算已照保守算）。
 - ⚠️ 控制台與推送收件的 CPU 時間在 10 ms 內（o3a、o3c 以 Workers 指標實測：控制台 session 與登入碼的 HMAC、推送 HMAC 驗證、200 件快照比對）。
 - ⚠️ Worker 對 Render（同在 Cloudflare 後面）的探測回應是否正常（o3a 實測）。
 - ⚠️ Resend API key 有沒有「只寄信」的權限選項（§11 第 10 項）。
-- ⚠️ Cloudflare 平台對公開 Worker 的請求是否另外保留 IP（隱私說明的措辭以此為準，§14）。
+- ⚠️ Cloudflare 平台對公開 Worker 的請求是否另外保留 IP（隱私說明的措辭以此為準，§14）。o3b 實作時沒有網路權限，仍未查證；`fw-ops-public` 已關 Workers Logs（`observability.enabled=false`）。
 - ✅ `@cloudflare/vitest-pool-workers` 目前版本與 bun 的相容性（o3a 查證 2026-12-08）：該套件已改名 `@cloudflare/vitest-plugin`（1.10.4，支援 vitest 4、5）；bun 1.4.0 只當套件管理與 script 執行器，vitest 本身在 Node 跑（需要 Node ≥ 22.12），本機與 workflow 都照此跑通；版本鎖在 `ops-center/package.json`。
 - ⚠️ workers.dev 在公共後綴清單的登記方式：同一子網域下的三個 Worker 是否算同站（§13.2.5；設計已不依賴 SameSite 單獨防 CSRF，結果只影響說明）。
 - ✅ `__Host-` cookie 在本機 `wrangler dev`（http://localhost）是否照樣被瀏覽器接受（o3a 實測 2026-12-08：Chromium 接受 `Secure` 的 `__Host-` cookie；Safari、Firefox 未測）。
