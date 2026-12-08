@@ -7,7 +7,7 @@ import { findSetting, loadSettings, SettingError, SETTINGS, type Settings, valid
 import { DAY, dayStart, iso, MINUTE } from "../shared/util";
 import { effectiveInterval, isDue, PROBES_PER_ROUND, type Target } from "../ingest/probe";
 import type { ConsoleCtx, SessionInfo } from "./context";
-import { auditStmt, error, json } from "./http";
+import { auditStmt, auditStmtIf, error, json } from "./http";
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const NAME_MAX = 60;
@@ -179,14 +179,16 @@ export function createProbe(c: ConsoleCtx, s: SessionInfo, req: Request): Promis
     const url = validUrl(b.url);
     const interval = validInterval(b.intervalMinutes ?? null);
     const now = c.rt.now();
-    const [inserted] = await c.db.batch([
+    // 稽核與新增同一批（§13.2）：稽核排在前面、以「目標還不存在」為條件，重複新增時兩者都不寫
+    const [, inserted] = await c.db.batch([
+      auditStmtIf(c.db, now, { actor: "vendor", sessionRef: s.ref, action: "probe.create", target: b.id, summary: url },
+        `NOT EXISTS (SELECT 1 FROM probe_target WHERE id = ?)`, [b.id]),
       c.db.stmt(
         `INSERT OR IGNORE INTO probe_target (id, name, url, interval_minutes, enabled, state, created_utc) VALUES (?, ?, ?, ?, 1, 'unknown', ?)`,
         b.id, name, url, interval, iso(now),
       ),
     ]);
     if (inserted !== 1) return error("duplicate", 409);
-    await c.db.batch([auditStmt(c.db, now, { actor: "vendor", sessionRef: s.ref, action: "probe.create", target: b.id, summary: url })]);
     return json({ id: b.id }, 201);
   });
 }
@@ -224,13 +226,15 @@ export function updateProbe(c: ConsoleCtx, s: SessionInfo, id: string, req: Requ
 
 export async function deleteProbe(c: ConsoleCtx, s: SessionInfo, id: string): Promise<Response> {
   const now = c.rt.now();
-  const [deleted] = await c.db.batch([
+  // 稽核與刪除同一批（§13.2）：稽核排在前面、以「目標存在」為條件，不存在的目標不留稽核
+  const [, deleted] = await c.db.batch([
+    auditStmtIf(c.db, now, { actor: "vendor", sessionRef: s.ref, action: "probe.delete", target: id },
+      `EXISTS (SELECT 1 FROM probe_target WHERE id = ?)`, [id]),
     c.db.stmt(`DELETE FROM probe_target WHERE id = ?`, id),
     c.db.stmt(`DELETE FROM probe_sample WHERE target_id = ?`, id),
     c.db.stmt(`DELETE FROM probe_daily WHERE target_id = ?`, id),
   ]);
   if (deleted !== 1) return error("notFound", 404);
-  await c.db.batch([auditStmt(c.db, now, { actor: "vendor", sessionRef: s.ref, action: "probe.delete", target: id })]);
   return new Response(null, { status: 204 });
 }
 

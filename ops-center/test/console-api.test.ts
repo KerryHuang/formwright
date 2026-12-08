@@ -73,6 +73,47 @@ describe("控制台 API：探測分頁", () => {
   });
 });
 
+describe("M6 資料變更與稽核同批提交", () => {
+  /** 讓含稽核寫入的 batch 失敗（模擬第二次 D1 呼叫失敗）；資料變更若在另一個 batch 就會先提交。 */
+  function failAuditWrites(h: ReturnType<typeof consoleHarness>): void {
+    const orig = h.db.batch.bind(h.db);
+    h.db.batch = async (stmts) => {
+      if (stmts.some((x) => /INSERT INTO console_audit/.test(x.sql))) throw new Error("D1 暫時失敗");
+      return orig(stmts);
+    };
+  }
+
+  it("新增、刪除目標、全部登出：稽核寫不進去時資料也不變（不會有「已變更但無稽核」）", async () => {
+    const h = consoleHarness();
+    const s = await h.login();
+    await h.call("POST", "/api/probes", { cookie: s, body: { id: "keep", name: "Keep", url: "https://keep.example.com/" } });
+    const auditsBefore = (await rows(`SELECT * FROM console_audit`)).length;
+    failAuditWrites(h);
+
+    expect((await h.call("POST", "/api/probes", { cookie: s, body: { id: "new", name: "New", url: "https://new.example.com/" } })).status).toBe(500);
+    expect(await rows(`SELECT id FROM probe_target WHERE id = 'new'`)).toHaveLength(0);
+
+    expect((await h.call("DELETE", "/api/probes/keep", { cookie: s })).status).toBe(500);
+    expect(await rows(`SELECT id FROM probe_target WHERE id = 'keep'`)).toHaveLength(1);
+
+    const sessions = (await rows(`SELECT * FROM console_session`)).length;
+    expect(sessions).toBeGreaterThan(0);
+    expect((await h.call("POST", "/api/logout-all", { cookie: s, body: {} })).status).toBe(500);
+    expect(await rows(`SELECT * FROM console_session`)).toHaveLength(sessions);
+    expect(await rows(`SELECT * FROM console_audit`)).toHaveLength(auditsBefore);
+  });
+
+  it("重複新增回 409、刪除不存在的目標回 404，都不留稽核", async () => {
+    const h = consoleHarness();
+    const s = await h.login();
+    await h.call("POST", "/api/probes", { cookie: s, body: { id: "a", name: "A", url: "https://a.example.com/" } });
+    expect((await h.call("POST", "/api/probes", { cookie: s, body: { id: "a", name: "A2", url: "https://b.example.com/" } })).status).toBe(409);
+    expect((await h.call("DELETE", "/api/probes/nope", { cookie: s })).status).toBe(404);
+    const actions = await rows<{ action: string; target: string }>(`SELECT action, target FROM console_audit WHERE action LIKE 'probe.%'`);
+    expect(actions).toEqual([{ action: "probe.create", target: "a" }]);
+  });
+});
+
 describe("控制台 API：設定分頁（§16.3）", () => {
   it("列出登記表全部項目（出廠值、範圍、覆寫值）", async () => {
     const h = consoleHarness();

@@ -1,6 +1,6 @@
 // 控制台的回應、cookie、稽核小工具。錯誤回應只有代碼（§13.2.1 第 4 點）。
 
-import type { Db, Stmt } from "../shared/db";
+import type { Db, Param, Stmt } from "../shared/db";
 import { iso } from "../shared/util";
 
 export const SESSION_COOKIE = "__Host-fw_console";
@@ -49,5 +49,25 @@ export function auditStmt(db: Db, now: number, e: AuditEntry): Stmt {
   return db.stmt(
     `INSERT INTO console_audit (created_utc, actor, session_ref, action, target, summary) VALUES (?, ?, ?, ?, ?, ?)`,
     iso(now), e.actor, e.sessionRef, e.action, e.target ?? null, e.summary ?? null,
+  );
+}
+
+/**
+ * 條件稽核：只有 whereSql 成立時才寫（INSERT … SELECT … WHERE）。和資料變更放同一批、排在變更之前，
+ * 條件用變更前的狀態判斷（例如「目標還不存在」「目標存在」），重複新增或不存在的目標就不留稽核。
+ * summarySql 給的話以 SQL 運算式算摘要（例如變更前的列數），取代 e.summary。
+ */
+export function auditStmtIf(
+  db: Db,
+  now: number,
+  e: AuditEntry,
+  whereSql: string,
+  whereParams: Param[],
+  summarySql?: string,
+): Stmt {
+  return db.stmt(
+    `INSERT INTO console_audit (created_utc, actor, session_ref, action, target, summary)
+     SELECT ?, ?, ?, ?, ?, ${summarySql ?? "?"} WHERE ${whereSql}`,
+    iso(now), e.actor, e.sessionRef, e.action, e.target ?? null, ...(summarySql ? [] : [e.summary ?? null]), ...whereParams,
   );
 }

@@ -8,7 +8,7 @@ import { loadSettings, type Settings } from "../shared/settings";
 import { HOUR, iso, MINUTE, base64url, randomBytes } from "../shared/util";
 import type { ConsoleCtx, SessionInfo } from "./context";
 import { challengeHash, codeMac, displayCode, generateCode, normalizeCode, sameHash, sessionHash } from "./crypto";
-import { auditStmt, clearCookie, error, json, LOGIN_COOKIE, readCookie, SESSION_COOKIE, setCookie } from "./http";
+import { auditStmt, auditStmtIf, clearCookie, error, json, LOGIN_COOKIE, readCookie, SESSION_COOKIE, setCookie } from "./http";
 
 /** 登入相關推播只走 Telegram（§13.2.8 的表），不受 notify.telegramRules 影響。 */
 function notifyLogin(c: ConsoleCtx, msg: Omit<Message, "kind">, now: number): Promise<number[]> {
@@ -221,8 +221,12 @@ export async function logout(c: ConsoleCtx, session: SessionInfo): Promise<Respo
 
 export async function logoutAll(c: ConsoleCtx, session: SessionInfo): Promise<Response> {
   const now = c.rt.now();
-  const [deleted] = await c.db.batch([c.db.stmt(`DELETE FROM console_session`)]);
-  await c.db.batch([auditStmt(c.db, now, { actor: "vendor", sessionRef: session.ref, action: "logout.all", summary: `deleted=${deleted}` })]);
+  // 稽核與撤銷同一批（§13.2）：稽核排在前面，摘要以撤銷前的 session 數計算
+  await c.db.batch([
+    auditStmtIf(c.db, now, { actor: "vendor", sessionRef: session.ref, action: "logout.all" },
+      `1`, [], `'deleted=' || (SELECT COUNT(*) FROM console_session)`),
+    c.db.stmt(`DELETE FROM console_session`),
+  ]);
   return new Response(null, { status: 204, headers: { "set-cookie": clearCookie(SESSION_COOKIE) } });
 }
 
