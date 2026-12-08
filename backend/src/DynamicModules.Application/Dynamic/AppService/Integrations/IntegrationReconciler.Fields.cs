@@ -1,0 +1,184 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Common;
+using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.FieldService.Commands.AddField;
+using DynamicModules.Application.Dynamic.ModuleService.Data;
+using DynamicModules.Application.Dynamic.TemplateService;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.ValueObjects;
+
+namespace DynamicModules.Application.Dynamic.AppService.Integrations;
+
+// 整合欄位：安裝段、config 的符號解析與一致性比對。
+public partial class IntegrationReconciler
+{
+    // ---- 欄位 ----
+    private async Task<string?> EnsureFieldsAsync(
+        AppIntegrationDecl decl, IntegrationItems old, IntegrationWorld world, IntegrationItems created, bool allowCreate, CancellationToken ct)
+    {
+        foreach (var f in decl.Fields)
+        {
+            var name = $"{f.Module}.{f.Code}";
+            var config = ConfigOf(f, world);
+            if (config is null) return $"unbound: 欄位 {name} 的夥伴模組 {ConfigString(f, "app")}/{ConfigString(f, "key")} 解析不到";
+            var existing = old.Fields.FirstOrDefault(x => x.Module == f.Module && x.Code == f.Code);
+            if (existing is not null && world.Fields.TryGetValue(existing.FieldId, out var field))
+            {
+                if (field.Status != FieldStatus.Active) return Why(MessageText.IntegrationFieldDisabled, name);
+                if (FieldConflicts(field, f, config))
+                    return Why(MessageText.IntegrationFieldChanged, name);
+                created.Fields.Add(existing);
+                world.FieldIds[name] = existing.FieldId;
+                world.FieldTypes[name] = f.Type;
+                continue;
+            }
+            if (!allowCreate) return Why(MessageText.IntegrationFieldMissingRetry, name);
+            if (!world.OwnerBlocks.TryGetValue($"{f.Module}.{f.Block}", out var blockId)) return $"unbound: 區塊 {f.Module}.{f.Block} 解析不到";
+            var added = await sender.Send(new AddFieldRequest(world.ModuleKeys[f.Module], blockId, f.Type, f.Label, config), ct);
+            if (!added.IsSuccess) return $"欄位 {name}：{Describe(added)}";
+            var id = ((FieldResponse)added.Data!).Id;
+            created.Fields.Add(new IntegrationFieldItem(f.Module, f.Code, id));
+            world.FieldIds[name] = id;
+            world.FieldTypes[name] = f.Type;
+        }
+        return null;
+    }
+
+    // ---- 一致性比對（EnsureAsync 與升級預覽共用，套件更新設計 §9.6.2 整合、Q24）----
+
+    private static bool FieldConflicts(Field field, AppIntegrationField f, FieldConfig config) =>
+        field.Type != f.Type || JsonSerializer.Serialize(field.Config.RefTarget) != JsonSerializer.Serialize(config.RefTarget);
+
+    private static string? ConfigString(AppIntegrationField f, string name) =>
+        f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refTarget", out var t) && t.ValueKind == JsonValueKind.Object
+            && t.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    /// <summary>整合欄位的 config：refTarget.app 換成夥伴模組的實際鍵。夥伴模組解析不到回 null。</summary>
+    private static FieldConfig? ConfigOf(AppIntegrationField f, IntegrationWorld world)
+    {
+        var node = f.Config.ValueKind == JsonValueKind.Object ? JsonNode.Parse(f.Config.GetRawText()) as JsonObject ?? new JsonObject() : new JsonObject();
+        if (node["refTarget"] is JsonObject target && target["app"]?.GetValue<string>() is { } app)
+        {
+            target.Remove("app");
+            var lineModule = $"{app}/{target["key"]?.GetValue<string>()}";
+            if (!world.ModuleKeys.TryGetValue(lineModule, out var key)) return null;
+            target["key"] = key;
+            if ((node["linePick"] is not null || node["derive"] is not null) && !LinePickSymbols(node, lineModule, f.Module, world)) return null;
+        }
+        // 目標狀態守衛（s2g3）：夥伴欄位與選項代號換成 Id。任一解析不到回 null（整合 unbound），不能丟掉解析不到的選項放寬守衛
+        if (node["refGuard"] is JsonObject refGuard)
+        {
+            static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            if (Str(refGuard["field"]) is not { } symbol || !world.FieldIds.TryGetValue(symbol, out var guardId)) return null;
+            var module = symbol[..symbol.LastIndexOf('.')];
+            var options = new JsonArray();
+            foreach (var code in refGuard["in"] as JsonArray ?? [])
+            {
+                if (Str(code) is not { } c || !world.OptionIds.TryGetValue($"{module}.{c}", out var optionId)) return null;
+                options.Add(optionId);
+            }
+            if (options.Count == 0) return null;
+            node["refGuard"] = new JsonObject { ["fieldId"] = guardId, ["optionIds"] = options };
+        }
+        // 隨追溯推得（s2g2）：trace、field 是擁有者的欄位（含同一個整合先宣告的），換成 Id；解析不到回 null（整合 unbound）
+        if (node["derivedFrom"] is JsonObject derivedFrom)
+        {
+            static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            if (Str(derivedFrom["trace"]) is not { } trace || !world.FieldIds.TryGetValue(trace, out var traceId)
+                || Str(derivedFrom["field"]) is not { } field || !world.FieldIds.TryGetValue(field, out var fieldId)) return null;
+            node["derivedFrom"] = new JsonObject { ["traceFieldId"] = traceId, ["fieldId"] = fieldId };
+        }
+        // 帶值鏈（s2g5 T-G50）：ref 是擁有者同模組的參照欄位，field 是擁有者、夥伴或主檔符號，換成 Id；任一層解析不到回 null（整合 unbound，不默默拿掉一層）
+        if (node["defaultChain"] is JsonArray chain)
+        {
+            static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+            var converted = new JsonArray();
+            foreach (var link in chain)
+            {
+                if (Str(link?["ref"]) is not { } r || !world.FieldIds.TryGetValue($"{f.Module}.{r}", out var refId)
+                    || Str(link?["field"]) is not { } source || !world.FieldIds.TryGetValue(source, out var sourceId)) return null;
+                converted.Add(new JsonObject
+                {
+                    ["refFieldId"] = refId, ["parent"] = false, ["fieldId"] = sourceId,
+                    ["asSystem"] = link?["asSystem"] is JsonValue a && a.TryGetValue<bool>(out var system) && system
+                });
+            }
+            node["defaultChain"] = converted;
+        }
+        // 公式（s2g4 D-50）：同模組欄位代號換成 Id（含同一個整合先宣告的欄位）；解析不到回 null（整合 unbound）
+        if (node["formula"] is JsonValue formulaNode && formulaNode.TryGetValue<string>(out var formula))
+        {
+            var unresolved = false;
+            node["formula"] = TemplateService.TemplateGraph.FormulaReference().Replace(formula, x =>
+            {
+                if (world.FieldIds.TryGetValue($"{f.Module}.{x.Groups[1].Value}", out var id)) return $"{{{id}}}";
+                unresolved = true;
+                return x.Value;
+            });
+            if (unresolved) return null;
+        }
+        return node.Deserialize<FieldConfig>(TemplateJson.Options);
+    }
+
+    /// <summary>
+    /// 可手選追溯（s2e §4.3）的符號換成 Id：headerGuard 的夥伴欄位與選項、where（同轉換明細條件，可用主檔符號）、pickerFields（追溯列模組的欄位代號）、
+    /// derive 的 from（夥伴欄位）與 to（擁有者欄位，含同一個整合先宣告的欄位）。任一符號解析不到回 false（整合 unbound，不默默放寬）。
+    /// </summary>
+    private static bool LinePickSymbols(JsonObject node, string lineModule, string ownerModule, IntegrationWorld world)
+    {
+        static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+        bool Field(string? symbol, out long id) { id = 0; return symbol is not null && world.FieldIds.TryGetValue(symbol, out id); }
+        static string ModuleOf(string symbol) => symbol[..symbol.LastIndexOf('.')];
+        bool Options(JsonNode? codes, string symbol, out JsonArray ids)
+        {
+            ids = new JsonArray();
+            foreach (var code in codes as JsonArray ?? [])
+            {
+                if (Str(code) is not { } c || !world.OptionIds.TryGetValue($"{ModuleOf(symbol)}.{c}", out var id)) return false;
+                ids.Add(id);
+            }
+            return ids.Count > 0;
+        }
+
+        if (node["linePick"] is JsonObject pick)
+        {
+            var converted = new JsonObject();
+            if (pick["headerGuard"] is JsonObject guard)
+            {
+                if (!Field(Str(guard["field"]), out var gid) || !Options(guard["in"], Str(guard["field"])!, out var gopts)) return false;
+                converted["headerGuard"] = new JsonObject { ["fieldId"] = gid, ["optionIds"] = gopts };
+            }
+            if (pick["where"] is JsonObject where)
+            {
+                long? via = null;
+                if (Str(where["via"]) is { } viaSymbol) { if (!Field(viaSymbol, out var vid)) return false; via = vid; }
+                if (!Field(Str(where["field"]), out var wid) || !Options(where["in"], Str(where["field"])!, out var wopts)) return false;
+                converted["where"] = new JsonObject { ["viaFieldId"] = via, ["fieldId"] = wid, ["optionIds"] = wopts };
+            }
+            if (pick["pickerFields"] is JsonArray pickers)
+            {
+                var ids = new JsonArray();
+                foreach (var code in pickers)
+                {
+                    if (!Field(Str(code) is { } c ? $"{lineModule}.{c}" : null, out var pid)) return false;
+                    ids.Add(pid);
+                }
+                converted["pickerFieldIds"] = ids;
+            }
+            node["linePick"] = converted;
+        }
+        if (node["derive"] is JsonArray derive)
+        {
+            var maps = new JsonArray();
+            foreach (var map in derive)
+            {
+                if (!Field(Str(map?["from"]), out var from) || Str(map?["to"]) is not { } to || !to.StartsWith(ownerModule + ".", StringComparison.Ordinal)
+                    || !Field(to, out var toId)) return false;
+                maps.Add(new JsonObject { ["from"] = from, ["to"] = toId });
+            }
+            node["derive"] = maps;
+        }
+        return true;
+    }
+}

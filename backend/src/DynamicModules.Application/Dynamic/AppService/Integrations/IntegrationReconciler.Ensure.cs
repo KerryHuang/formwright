@@ -1,0 +1,63 @@
+using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+
+namespace DynamicModules.Application.Dynamic.AppService.Integrations;
+
+// 安裝與恢復：savepoint 包住的 EnsureAsync；欄位、事件、檢查、轉換、履約來源各段在同名的 partial 檔。
+public partial class IntegrationReconciler
+{
+    private async Task<string?> EnsureInSavepointAsync(
+        App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems items, List<App> appList, bool allowCreate, CancellationToken ct)
+    {
+        await uow.CommitAsync(ct);
+        var ownerId = owner.Id;
+        var savepoint = await savepoints.CreateAsync(ct);
+        string? failure;
+        try
+        {
+            failure = await EnsureAsync(owner, row, decl, items, appList, allowCreate, ct);
+        }
+        // 自動轉移失敗（s2e §4.9，複審 R2）不攔：穿過調和、讓最外層整筆 409 回滾，不降成這個整合的 Blocked
+        catch (Exception ex) when (ex is not OperationCanceledException and not WorkflowService.Auto.AutoTransitionFailedException)
+        {
+            failure = $"error: {ex.Message}";
+        }
+        if (failure is null)
+        {
+            await savepoint.ReleaseAsync(ct);
+            return null;
+        }
+
+        await savepoint.RollbackAsync(ct);
+        var fresh = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == ownerId && r.Code == decl.Code);
+        fresh.Status = IntegrationStatus.Blocked;
+        fresh.Reason = failure;
+        await uow.CommitAsync(ct);
+        await SetActiveAsync(IntegrationItems.Parse(fresh.ItemsJson), decl, false, ct);
+        return $"整合「{decl.Name.Resolve(requestLocale.Current)}」無法啟用：{failure}";
+    }
+
+    /// <summary>回 null 代表成功（已寫入 ItemsJson、Installed、Status），否則是失敗原因（呼叫端負責回滾）。</summary>
+    private async Task<string?> EnsureAsync(
+        App owner, AppIntegration row, AppIntegrationDecl decl, IntegrationItems old, List<App> appList, bool allowCreate, CancellationToken ct)
+    {
+        var (world, problem) = await IntegrationWorld.LoadAsync(owner, decl, appList, apps, modules, ct);
+        if (world is null) return $"unbound: {problem}";
+
+        var created = IntegrationItems.Empty;
+        // 各段依序執行，任一段回失敗原因就停
+        if (await EnsureFieldsAsync(decl, old, world, created, allowCreate, ct) is { } fieldFailure) return fieldFailure;
+        if (await EnsureEventsAsync(decl, old, world, created, allowCreate, ct) is { } eventFailure) return eventFailure;
+        if (await EnsureChecksAsync(decl, old, world, created, allowCreate, ct) is { } checkFailure) return checkFailure;
+        if (await EnsureConversionsAsync(decl, old, world, created, allowCreate, ct) is { } conversionFailure) return conversionFailure;
+        if (await EnsureTraceTotalsAsync(owner, decl, world, created, ct) is { } traceFailure) return traceFailure;
+
+        var fresh = (await apps.ListIntegrationsAsync(ct)).First(r => r.AppId == owner.Id && r.Code == decl.Code);
+        fresh.ItemsJson = created.ToJson();
+        fresh.Installed = true;
+        fresh.Status = IntegrationStatus.Active;
+        fresh.Reason = null;
+        await uow.CommitAsync(ct);
+        return null;
+    }
+}
