@@ -126,15 +126,14 @@ export async function runProbeRound(c: ProbeContext): Promise<ProbeRoundResult> 
   );
   const owedRows = await c.db.all<{ target_id: string; owed_since_utc: string }>(`SELECT target_id, owed_since_utc FROM probe_owed`);
   const { due, overflow, owe, drop } = pickDue(targets, minute, c.settings, new Map(owedRows.map((r) => [r.target_id, r.owed_since_utc])));
-  // 欠探佇列只在超過上限、或還有欠探的時候才寫（§9）
-  const scheduleStmts: Stmt[] = [
+  // 排程進度在任何網路呼叫之前就提交（一批交易）：清掉本輪選中的欠探、記下沒選中的到期目標。
+  // 一輪最長約 100 秒（逾時＋重試等待＋重試），重疊的下一個 cron 才讀得到最新佇列、不會重選同一批（審查 M2）。
+  // 選中的目標本輪沒下判定（重試超量）也不放回欠探：它已經探過一次。欠探佇列只在超量或還有欠探時寫（§9）。
+  await c.db.batch([
     ...owe.map((id) => c.db.stmt(`INSERT OR IGNORE INTO probe_owed (target_id, owed_since_utc) VALUES (?, ?)`, id, iso(minute * MINUTE))),
     ...drop.map((id) => c.db.stmt(`DELETE FROM probe_owed WHERE target_id = ?`, id)),
-  ];
-  if (due.length === 0) {
-    await c.db.batch(scheduleStmts);
-    return { probed: 0, overflow };
-  }
+  ]);
+  if (due.length === 0) return { probed: 0, overflow };
 
   const timeoutMs = c.settings.int("probe.timeoutMs");
   const results = new Map<string, ProbeResult>();
@@ -150,7 +149,7 @@ export async function runProbeRound(c: ProbeContext): Promise<ProbeRoundResult> 
   }
 
   const decidedAt = c.rt.now();
-  const stmts: Stmt[] = [...scheduleStmts];
+  const stmts: Stmt[] = [];
   for (const t of due) {
     if (undecided.has(t.id)) continue;
     const r = results.get(t.id)!;
