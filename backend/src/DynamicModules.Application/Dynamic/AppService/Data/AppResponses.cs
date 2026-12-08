@@ -161,23 +161,6 @@ public static class AppMessages
     public static string ExportFlowCondition(string error) => $"的{error}";
 
     public static string ExportWorkflowMissing(string module) => $"模組「{module}」的狀態流程未匯出，簽核設定無法單獨匯出";
-
-    /// <summary>開啟預覽的頂替警告，與 <see cref="AppApprovalFlowCodec.Substitution"/> 一一對應；名稱依請求語系解析。</summary>
-    public static MessageRef ApprovalSubstituted(AppApprovalFlowCodec.Substitution s)
-    {
-        object node = s.StageName is { } name ? name : s.Stage ?? "";
-        // 通知節點的收件人沒有備援：拿掉這個群組，節點沒有其他收件人時整個略過（AppApprovalFlowCodec.WithoutSkippedRecipients）
-        if (s.Kind == AppApprovalFlowCodec.KindNotify) return MessageRef.Of(MessageText.AppSubstNotify, s.FlowName, node, s.GroupName);
-        var where = s.Kind switch
-        {
-            AppApprovalFlowCodec.KindApprovers => MessageRef.Of(MessageText.AppSubstApproversAt, node),
-            AppApprovalFlowCodec.KindCandidates => MessageRef.Of(MessageText.AppSubstCandidatesAt, node),
-            _ => MessageRef.Of(MessageText.AppSubstFallbackAt)
-        };
-        var by = MessageRef.Of(s.ReplacedBy == AppApprovalFlowCodec.ByFlowFallback
-            ? MessageText.AppSubstByFlowFallback : MessageText.AppSubstByDefaultFallback);
-        return MessageRef.Of(MessageText.AppSubstReplaced, s.FlowName, where, s.GroupName, by);
-    }
 }
 
 public static class AppMapper

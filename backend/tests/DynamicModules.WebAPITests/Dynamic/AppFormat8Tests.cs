@@ -228,10 +228,12 @@ public class AppFormat8Tests : IDisposable
             ["purchaseLead"] = new { mode = "map", groupId = _rig.GroupId("ops-manager") },
             ["buyers"] = new { mode = "map", groupId = _rig.GroupId("purchasing") },
         };
-        var warnings = (await PreviewAsync(new { groupMap })).GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
+        var preview = await PreviewAsync(new { groupMap });
+        var warnings = preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()!).ToList();
 
-        warnings.Should().Contain(w => w.StartsWith("Approval flow \"") && w.Contains("the approver source of approval node")
-            && w.Contains("was skipped") && w.EndsWith("the flow's fallback approvers"));
+        // 頂替只放結構化清單，不再同時寫進 warnings（px1 T-08）
+        preview.GetProperty("approvalSubstitutions").EnumerateArray().Should().NotBeEmpty();
+        warnings.Should().NotContain(w => w.StartsWith("Approval flow \""));
         warnings.Should().Contain("Group \"board\" is not mapped and was skipped (no one gets its permissions)");
     }
 
@@ -246,12 +248,13 @@ public class AppFormat8Tests : IDisposable
         substitution.GetProperty("group").GetString().Should().Be("board");
         substitution.GetProperty("kind").GetString().Should().Be("approvers");
         substitution.GetProperty("replacedBy").GetString().Should().Be("flowFallback");
-        const string warning = "簽核流程「採購單（大額）」簽核節點「董事會」的簽核人來源「董事會」已略過，改由流程的備援簽核人頂替";
-        preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Should().Contain(warning);
+        substitution.GetProperty("moduleKey").GetString().Should().Be(PoKey);
+        preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Should().NotContain(w => w!.StartsWith("簽核流程「"), "頂替只放結構化清單");
 
         var opened = await _rig.OpenOkAsync(AppId, Body("board"));
-        opened.GetProperty("approvalSubstitutions").EnumerateArray().Should().ContainSingle();
-        opened.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Should().Contain(warning);
+        opened.GetProperty("approvalSubstitutions").EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("moduleKey").GetString().Should().Be(PoKey);
+        opened.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Should().NotContain(w => w!.StartsWith("簽核流程「"));
         var flows = await FlowsAsync();
         flows.Should().HaveCount(2, "流程一律保留");
         var board = Steps(flows[0].GetProperty("definition"))[1].GetProperty("approvers");
@@ -269,6 +272,30 @@ public class AppFormat8Tests : IDisposable
         _rig.Db(db => db.Set<ApprovalInstance>().Single().Status).Should().Be(ApprovalInstanceStatus.Pending, "備援席位還沒同意");
         await ApproveAsync("ops01", recordId);
         _rig.Db(db => db.Set<ApprovalInstance>().Single().Status).Should().Be(ApprovalInstanceStatus.Approved);
+    }
+
+    [Fact]
+    public async Task Substitutions_ModuleKeyIsFinalKey_InPreviewAndOpen()
+    {
+        // px1c AC-25／26：略過 purchaseLead（兩個流程都用到）；模組改鍵後，預覽與開啟的 moduleKey 都是最終鍵
+        const string renamed = "t8-po-renamed";
+        await _rig.ImportAsync(Package());
+        var map = new Dictionary<string, string> { ["purchaseLead"] = "ops-manager", ["board"] = "sales-manager", ["buyers"] = "purchasing" };
+        var groupMap = map.ToDictionary(kv => kv.Key, kv => kv.Key == "purchaseLead"
+            ? (object)new { mode = "skip" }
+            : new { mode = "map", groupId = _rig.GroupId(kv.Value) });
+        var body = new { groupMap, excludeFields = Array.Empty<string>(), moduleKeys = new Dictionary<string, string> { ["po"] = renamed } };
+
+        var preview = await PreviewAsync(body);
+        var planned = preview.GetProperty("approvalSubstitutions").EnumerateArray().ToList();
+        planned.Should().NotBeEmpty().And.OnlyContain(x => x.GetProperty("moduleKey").GetString() == renamed);
+        planned.Select(x => x.GetProperty("flow").GetString()).Distinct().Should().BeEquivalentTo([Large, Mid]);
+        preview.GetProperty("warnings").EnumerateArray().Select(w => w.GetString()).Should().NotContain(w => w!.StartsWith("簽核流程「"));
+
+        var opened = await _rig.OpenOkAsync(AppId, body);
+        var applied = opened.GetProperty("approvalSubstitutions").EnumerateArray().ToList();
+        applied.Should().HaveCount(planned.Count).And.OnlyContain(x => x.GetProperty("moduleKey").GetString() == renamed);
+        _rig.Db(db => db.Set<Module>().Any(m => m.Key == renamed)).Should().BeTrue("moduleKey 對得到實際建立的模組");
     }
 
     /// <summary>流程 A 的第 1 關只有 board 一個群組；第 2 關 userField 的候選群組只有 board。</summary>

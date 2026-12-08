@@ -152,8 +152,9 @@ public sealed partial class AppOpenPlanner(
         }
         // 簽核流程一律保留：被略過的群組由備援頂替，逐條列出（§14.4）；已對應＝groupMap 的 map 或 create，與開啟時的 groupIds 相同
         var mappedCodes = body.GroupMap.Where(kv => kv.Value?.Mode is "map" or "create").Select(kv => kv.Key).ToHashSet();
-        var substitutions = package.ApprovalFlows.SelectMany(f => AppApprovalFlowCodec.Substitutions(f, mappedCodes, package.Groups)).ToList();
-        warnings.AddRange(substitutions.Select(s => AppMessages.ApprovalSubstituted(s).Resolve(messages, requestLocale.Current)));
+        // 頂替只放結構化清單，不再同時寫進 warnings（px1 T-08）；ModuleKey 用規劃好的最終鍵，共用主檔的模組用外部鍵
+        var substitutions = package.ApprovalFlows.SelectMany(f => AppApprovalFlowCodec.Substitutions(f, mappedCodes, package.Groups,
+            finalKeys.GetValueOrDefault(f.Module) ?? requirement.ExternalModuleKeys.GetValueOrDefault(f.Module) ?? f.Module)).ToList();
         errors.AddRange(RejectTransitionErrors(package, mappedCodes));
         // 通知收件人群組略過後的流程圖再驗一次結構（拿掉節點可能產生重複的線、留下沒有收件人的節點）：預覽就列出，不等開啟才失敗
         errors.AddRange(package.ApprovalFlows.SelectMany(f => AppPackageValidator.SkippedGroupErrors(f, mappedCodes)));

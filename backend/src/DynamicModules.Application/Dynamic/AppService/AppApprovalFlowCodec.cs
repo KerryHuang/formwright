@@ -23,9 +23,10 @@ public static partial class AppApprovalFlowCodec
 
     /// <summary>開啟套件時被略過的群組造成的頂替。Kind：approvers（簽核節點來源的群組）、candidates（候選群組）、fallback（備援群組）、
     /// notify（通知節點的收件人群組）。ReplacedBy：flowFallback（流程的備援簽核人）、policyDefault（政策 approval.defaultFallbackApprovers）、
-    /// skipped（通知收件人，不頂替、直接不通知）。Stage 是節點代號，Kind = fallback 時為 null。</summary>
+    /// skipped（通知收件人，不頂替、直接不通知）。Stage 是節點代號，Kind = fallback 時為 null。
+    /// ModuleKey 是流程所屬模組的實際鍵（預覽用規劃好的最終鍵、開啟用實際建立的鍵、共用主檔的模組用外部鍵），前端用它組設計器連結。</summary>
     public sealed record Substitution(string Flow, I18nText FlowName, string? Stage, I18nText? StageName,
-        string Group, I18nText GroupName, string Kind, string ReplacedBy);
+        string Group, I18nText GroupName, string Kind, string ReplacedBy, string ModuleKey);
 
     // ---- 匯入方向：代號 → Id ----
 
@@ -182,7 +183,8 @@ public static partial class AppApprovalFlowCodec
     /// 被略過的群組造成的頂替，每個（關卡、群組、種類）一筆；預覽以 groupMap 的 map／create 為已對應，開啟以實際對應到 Id 的群組為已對應，
     /// 同一個函式保證預覽說的就是開啟做的。
     /// </summary>
-    public static IReadOnlyList<Substitution> Substitutions(AppApprovalFlow f, IReadOnlySet<string> mappedGroupCodes, IReadOnlyList<AppGroup> groups)
+    public static IReadOnlyList<Substitution> Substitutions(
+        AppApprovalFlow f, IReadOnlySet<string> mappedGroupCodes, IReadOnlyList<AppGroup> groups, string moduleKey)
     {
         var result = new List<Substitution>();
         I18nText Name(string code) => groups.FirstOrDefault(g => g.Code == code)?.Name ?? new I18nText([KeyValuePair.Create(I18nText.FallbackLocale, code)]);
@@ -195,15 +197,15 @@ public static partial class AppApprovalFlowCodec
             if (n.Approvers is { } a)
             {
                 if (a.Source == ApprovalSources.Group)
-                    result.AddRange(Skipped(a.Groups).Select(g => new Substitution(f.Code, f.Name, n.Id, n.Name, g, Name(g), KindApprovers, by)));
+                    result.AddRange(Skipped(a.Groups).Select(g => new Substitution(f.Code, f.Name, n.Id, n.Name, g, Name(g), KindApprovers, by, moduleKey)));
                 if (a.Source is ApprovalSources.UserField or ApprovalSources.InitiatorPick)
-                    result.AddRange(Skipped(a.CandidateGroups).Select(g => new Substitution(f.Code, f.Name, n.Id, n.Name, g, Name(g), KindCandidates, by)));
+                    result.AddRange(Skipped(a.CandidateGroups).Select(g => new Substitution(f.Code, f.Name, n.Id, n.Name, g, Name(g), KindCandidates, by, moduleKey)));
             }
             result.AddRange(Skipped((n.Recipients ?? []).SelectMany(r => r?.Groups ?? []))
-                .Select(g => new Substitution(f.Code, f.Name, n.Id, n.Name, g, Name(g), KindNotify, BySkipped)));
+                .Select(g => new Substitution(f.Code, f.Name, n.Id, n.Name, g, Name(g), KindNotify, BySkipped, moduleKey)));
         }
         if (fallbackSkipped)
-            result.AddRange(Skipped(f.FallbackApprovers!.Groups).Select(g => new Substitution(f.Code, f.Name, null, null, g, Name(g), KindFallback, ByPolicyDefault)));
+            result.AddRange(Skipped(f.FallbackApprovers!.Groups).Select(g => new Substitution(f.Code, f.Name, null, null, g, Name(g), KindFallback, ByPolicyDefault, moduleKey)));
         return result;
     }
 

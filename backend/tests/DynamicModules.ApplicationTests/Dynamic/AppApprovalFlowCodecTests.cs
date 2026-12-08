@@ -153,19 +153,20 @@ public class AppApprovalFlowCodecTests
         var userField = new AppApproverSource("userField", null, null, "po.buyer", ["board"], null, null);
         var withFallback = Flow(Group("purchaseLead"), Stage("board", Group("board", "buyers"), mode: "all"), Stage("owner", userField));
         var mapped = new HashSet<string> { "purchaseLead", "buyers" };
-        AppApprovalFlowCodec.Substitutions(withFallback, mapped, Groups).Select(s => (s.Stage, s.Group, s.Kind, s.ReplacedBy))
+        AppApprovalFlowCodec.Substitutions(withFallback, mapped, Groups, "po-key").Select(s => (s.Stage, s.Group, s.Kind, s.ReplacedBy))
             .Should().Equal(("board", "board", "approvers", "flowFallback"), ("owner", "board", "candidates", "flowFallback"));
 
         // 流程沒有備援，或備援的群組本身被略過：頂替的是政策預設備援
         var noFallback = Flow(null, Stage("board", Group("board", "buyers")));
-        AppApprovalFlowCodec.Substitutions(noFallback, mapped, Groups).Single().ReplacedBy.Should().Be("policyDefault");
+        AppApprovalFlowCodec.Substitutions(noFallback, mapped, Groups, "po-key").Single().ReplacedBy.Should().Be("policyDefault");
         var skippedFallback = Flow(Group("board"), Stage("lead", Group("buyers")));
-        var s = AppApprovalFlowCodec.Substitutions(skippedFallback, mapped, Groups).Single();
+        var s = AppApprovalFlowCodec.Substitutions(skippedFallback, mapped, Groups, "po-key").Single();
         (s.Stage, s.StageName, s.Group, s.Kind, s.ReplacedBy).Should().Be(((string?)null, (I18nText?)null, "board", "fallback", "policyDefault"));
         s.GroupName.Resolve("zh-TW").Should().Be("董事會");
         s.FlowName.Resolve("zh-TW").Should().Be("採購單（大額）");
+        s.ModuleKey.Should().Be("po-key");
 
-        AppApprovalFlowCodec.Substitutions(withFallback, AllGroups.Keys.ToHashSet(), Groups).Should().BeEmpty();
+        AppApprovalFlowCodec.Substitutions(withFallback, AllGroups.Keys.ToHashSet(), Groups, "po-key").Should().BeEmpty();
     }
 
     // ---- 匯出方向：Id → 代號 ----
@@ -281,7 +282,7 @@ public class AppApprovalFlowCodecTests
             .Should().Equal(("group", 1), ("initiator", (int?)null));
 
         var mapped = new HashSet<string> { "purchaseLead", "buyers" };
-        AppApprovalFlowCodec.Substitutions(f, mapped, Groups).Select(s => (s.Stage, s.Group, s.Kind, s.ReplacedBy))
+        AppApprovalFlowCodec.Substitutions(f, mapped, Groups, "po-key").Select(s => (s.Stage, s.Group, s.Kind, s.ReplacedBy))
             .Should().Equal(("board", "board", "approvers", "policyDefault"), ("tell", "board", "notify", "skipped"));
     }
 

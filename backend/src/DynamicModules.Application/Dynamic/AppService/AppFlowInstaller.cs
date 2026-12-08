@@ -275,7 +275,7 @@ public sealed class AppFlowInstaller(ISender sender, IModuleRepository modules, 
                 return ServiceResult.Invalid(new Dictionary<string, string[]> { [$"approvalFlows.{f.Code}"] = [.. errors] });
             var created = await sender.Send(new CreateApprovalFlowRequest(ids.ModuleKeys[f.Module], input), ct);
             if (!created.IsSuccess) return Prefixed(created, $"approvalFlows.{f.Code}");
-            substitutions.AddRange(AppApprovalFlowCodec.Substitutions(f, mapped, p.Groups));
+            substitutions.AddRange(AppApprovalFlowCodec.Substitutions(f, mapped, p.Groups, ids.ModuleKeys[f.Module]));
         }
         return null;
     }
