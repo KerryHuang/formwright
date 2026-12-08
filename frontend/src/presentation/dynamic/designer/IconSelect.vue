@@ -7,6 +7,7 @@ export const MODULE_ICONS = [
   // 內建積木包用到的其他圖示（spec 對照 backend/apps/*.app.json）
   'handshake', 'campaign', 'contacts', 'person_search', 'trending_up', 'design_services', 'event_note', 'assignment_turned_in',
   'inventory', 'move_to_inbox', 'outbox', 'swap_vert', 'handyman', 'straighten', 'assignment_return', 'keyboard_return',
+  'swap_horiz', 'currency_exchange', 'percent',
 ];
 </script>
 
