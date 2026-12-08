@@ -28,8 +28,8 @@ public sealed class TaxCurrencyScenario(IReadOnlyCollection<string> openApps) : 
     /// <summary>示範公司在 <see cref="DemoPlan.Records"/> 的鍵。</summary>
     public const string PartnerModule = "tc-partner";
 
-    /// <summary>日圓採購單的單頭備註；採購單簽核的既有測試以門檻比未稅小計（原幣），日圓單改比本位幣，測試靠這個字串排除它。</summary>
-    public const string JpyRemark = "日圓採購示範（簽核依本位幣金額）";
+    /// <summary>日圓採購單的單頭備註（給 Demo 使用者看的說明；測試以幣別認出這張單，不靠備註）。</summary>
+    private const string JpyRemark = "日圓採購示範（簽核依本位幣金額）";
 
     private const string Admin = "admin";
     private const string Manager = "manager01";

@@ -26,19 +26,17 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     private const string Po = "pur-po";
     private const decimal MediumFrom = 10000, LargeFrom = 100000;
 
-    private sealed record PoRow(DynamicRecordResponse Record, string Status, decimal Total);   // Total 是未稅小計（門檻比對的欄位）
+    private sealed record PoRow(DynamicRecordResponse Record, string Status, decimal Total);   // Total 是本位幣未稅（門檻比對的欄位，txh）
 
     private async Task<List<PoRow>> Pos()
     {
         fx.Generated();
         var status = await fx.Key(Po, "狀態");
-        var total = await fx.Key(Po, "未稅小計");
-        var remark = await fx.Key(Po, "備註");
+        var total = await fx.Key(Po, "本位幣未稅");
         var labels = (await fx.Module(Po)).Blocks.SelectMany(b => b.Fields).Single(f => f.Key == status).Options
             .ToDictionary(o => o.Value, o => o.Label.Resolve("zh-TW"));
-        // 日圓採購單（txh）依本位幣金額簽核，不在這幾支測試的原幣門檻假設內，另有稅別幣別的測試
-        return [.. (await fx.Records(Po)).Where(r => DemoGeneratedFixture.Text(r, remark) != DynamicModules.Application.Dynamic.DemoService.Scenarios.TaxCurrencyScenario.JpyRemark).Select(r => new PoRow(r, labels[DemoGeneratedFixture.Text(r, status)!],
-            r.Values[total]!.Value.GetDecimal()))];
+        // 簽核門檻比本位幣未稅（txh）：日圓採購單也照同一把尺，不另外排除
+        return [.. (await fx.Records(Po)).Select(r => new PoRow(r, labels[DemoGeneratedFixture.Text(r, status)!], r.Values[total]!.Value.GetDecimal()))];
     }
 
     private async Task<List<(ApprovalInstance Instance, string FlowKey)>> Instances()
@@ -108,12 +106,13 @@ public class InventoryPoApprovalScenarioTests(DemoGeneratedFixture fx)
     }
 
     [Fact]
-    public async Task InventoryPos_NineteenRecords_WithEveryOutcome()
+    public async Task InventoryPos_TwentyRecords_WithEveryOutcome()
     {
         var pos = await Pos();
-        pos.Should().HaveCount(19, "採購劇本 9 張＋流程圖示範 5 張＋棧板採購 1 張（單位換算，已確認），加出貨劇本給走查用的已確認、草稿、超收示範與供應商超收示範（後兩張已確認）各一張");
+        pos.Should().HaveCount(20, "採購劇本 9 張＋流程圖示範 5 張＋棧板採購 1 張（單位換算，已確認），加出貨劇本給走查用的已確認、草稿、超收示範與供應商超收示範（後兩張已確認）各一張，"
+            + "加稅別幣別示範的日圓採購單 1 張（已確認，txh）");
         pos.GroupBy(p => p.Status).ToDictionary(g => g.Key, g => g.Count())
-            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 8, ["已確認"] = 8, ["已結案"] = 3 }, "草稿含簽核中、退回與撤回的單");
+            .Should().Equal(new Dictionary<string, int> { ["草稿"] = 8, ["已確認"] = 9, ["已結案"] = 3 }, "草稿含簽核中、退回與撤回的單");
         pos.Should().Contain(p => p.Total < MediumFrom, "小額一張");
         pos.Count(p => p.Total >= LargeFrom).Should().Be(2, "大額兩張");
     }
