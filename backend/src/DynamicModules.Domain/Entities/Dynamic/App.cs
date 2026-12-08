@@ -32,6 +32,8 @@ public class App : AuditableEntity
     public List<AppReport> Reports { get; set; } = [];
     /// <summary>開啟當時 integrations 的原文副本（JSON 陣列）；調和只看它，不看目錄，所以目錄換版不影響已開啟的應用程式。</summary>
     public string? IntegrationsJson { get; set; }
+    /// <summary>開啟當時 feeds 的原文副本（JSON 陣列，tx1a §8.8）；外部資料來源的執行與匯出只看它。沒有時是 null。</summary>
+    public string? FeedsJson { get; set; }
 
     public void TouchRowVersion() => RowVersion = Guid.NewGuid().ToString();
 }

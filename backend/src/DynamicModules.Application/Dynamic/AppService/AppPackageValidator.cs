@@ -148,6 +148,7 @@ public static partial class AppPackageValidator
         Format20Structure(p, errors, refs);
         Format21Structure(p, errors);
         Format22Structure(p, errors);
+        FeedStructure(p, errors);
         if (p.Events.Count > MaxEvents) errors.Add($"events: 最多 {MaxEvents} 個");
         if (p.Checks.Count > MaxChecks) errors.Add($"checks: 最多 {MaxChecks} 個");
         if (p.Conversions.Count > MaxConversions) errors.Add($"conversions: 最多 {MaxConversions} 個");

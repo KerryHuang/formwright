@@ -21,6 +21,10 @@ public record AppPackageData(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public List<AppSeedRecord>? SeedRecords { get; init; }
 
+    /// <summary>格式 23：外部資料來源（tx1a §8.8），只收本套件自己的模組；沒有時是 null。</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<AppFeed>? Feeds { get; init; }
+
     public const string FormatName = "formwright-app";
     /// <summary>
     /// 3：workflows、conversions、reports、printTemplates 與 config.fill 可用（2 的檔案這些必須是空的）。
@@ -45,7 +49,7 @@ public record AppPackageData(
     /// 21：s2g4 分錄的 balance、allocation（C-06），效果 claim、release 與其 key、keyFrom、amount、altRatio、onShort，檢查的 severity（C-07），
     ///     整合事件的 activeIsPolicy；20 以下帶了新鍵整份拒絕。
     /// 22：s2g5 明細子表（明細的明細，最多兩層，C-05）、餘額的 suggest（C-06 依序建議）、create 效果的 match 與 as（C-08）；21 以下帶了整份拒絕。
-    /// 23：tx1a 稅別與幣別核心：參照欄位的 defaultChain（flagged、onCreateOnly）、fill.map[].convert、refGuard 陣列與布林條件、公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數；22 以下帶了新鍵整份拒絕。
+    /// 23：tx1a 稅別與幣別核心：參照欄位的 defaultChain（flagged、onCreateOnly）、fill.map[].convert、refGuard 陣列與布林條件、公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數；s2ha 再加頂層 feeds（外部資料來源）；22 以下帶了新鍵整份拒絕。
     /// </summary>
     public const int CurrentFormatVersion = 23;
     public const int MinFormatVersion = 2;
@@ -441,6 +445,21 @@ public record AppCheckLimit(decimal? Const, string? Field, string? Via);
 
 /// <summary>主檔出廠記錄：Module 是本主檔的模組代號；Values 的鍵是欄位代號，下拉值寫選項代號。</summary>
 public record AppSeedRecord(string Module, System.Text.Json.Nodes.JsonObject Values);
+
+/// <summary>
+/// 外部資料來源（格式 23，tx1a §8.8）：把來源 <see cref="Provider"/> 輸出的欄位依 <see cref="Map"/> 寫進本套件的模組 <see cref="Module"/>，
+/// 依 <see cref="Key"/>（目標欄位代號）新增或更新。Map 的鍵是目標欄位代號，值是來源欄位名（字串），或
+/// { value?, lookup?, multiply? }：lookup 依值找本套件模組的記錄（「模組.欄位」或「套件 id/模組.欄位」）、multiply 乘上 lookup 到的記錄的數字欄位。
+/// Base 選填：本位幣所在（flagged 是布林旗標欄位、value 是代碼欄位），來源只提供某一種本位幣的報價時用來比對。
+/// </summary>
+public record AppFeed(string Code, string Provider, string Module, List<string> Key, Dictionary<string, JsonElement> Map, AppFeedBase? Base = null)
+{
+    public List<string> Key { get; init; } = Key ?? [];
+    public Dictionary<string, JsonElement> Map { get; init; } = Map ?? [];
+}
+
+/// <summary>本位幣所在：Flagged 是布林欄位（為是的那一筆是本位幣），Value 是同模組的代碼欄位。</summary>
+public record AppFeedBase(string Flagged, string Value);
 
 /// <summary>分錄設定。ReversalField、Negate、Swap 都是限定欄位名。</summary>
 public record AppLedger(string Module, string ReversalField, List<string> Negate, List<List<string>> Swap)

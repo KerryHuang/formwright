@@ -569,6 +569,8 @@ public sealed class AppUpgrader(
         }
         app.PackageVersion = n.Manifest.Version;
         app.FormatVersion = n.FormatVersion;
+        // 外部資料來源（tx1a §8.8）沒有逐項比對：升版整份換成新版的宣告，執行狀態（依來源代號）保留
+        app.FeedsJson = DataFeedService.FeedDeclarations.ToJson(n.Feeds);
         app.Requires = AppOpenPlanner.RequiresOf(n);
         // 新版第一次用到的主檔（新貢獻、新的主檔符號）補記使用關係，同開啟（審查 M1）：主檔的開關、匯出、刪除與更新提示都靠它
         var used = (await shared.ListUsesAsync(ct)).Where(u => u.AppId == app.Id).Select(u => u.MasterAppId).ToHashSet();

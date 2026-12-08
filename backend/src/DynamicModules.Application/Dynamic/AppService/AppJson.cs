@@ -336,7 +336,7 @@ public static class AppJson
 
     /// <summary>
     /// 格式 23 的新鍵（tx1a）在 22 以下出現就拒絕，判斷方式同 <see cref="Format18KeysInOlderFormat"/>（依原始鍵，值是 null 也算）：
-    /// 欄位 config.refGuard 的陣列與條件的 eq、defaultChain 一層的 flagged 與 onCreateOnly、fill.map[].convert，
+    /// 欄位 config.refGuard 的陣列與條件的 eq、defaultChain 一層的 flagged 與 onCreateOnly、fill.map[].convert、頂層的 feeds（s2ha），
     /// 公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的位數不是數字常數。
     /// </summary>
     internal static List<string> Format23KeysInOlderFormat(JsonObject obj, int version)
@@ -345,6 +345,7 @@ public static class AppJson
         if (version >= AppPackageValidator.TaxFormatVersion) return errors;
         string Need(string at, string key) => $"{at}: formatVersion {AppPackageValidator.TaxFormatVersion} 才支援 {key}";
         static IEnumerable<JsonObject> Objects(JsonNode? n) => n is JsonArray a ? a.OfType<JsonObject>() : [];
+        if (obj.ContainsKey("feeds")) errors.Add(Need("feeds", "feeds"));
         foreach (var (at, config) in FieldConfigs(obj))
         {
             if (config.ContainsKey("refGuard") && (config["refGuard"] is not JsonObject guard || guard.ContainsKey("eq")))

@@ -101,9 +101,9 @@
           "conversions": { "items": { "properties": { "lines": { "not": { "type": "object", "required": ["subLines"] } } } } } } } } } }
     },
     {
-      "$comment": "格式 22 以下不收格式 23 的鍵（tx1a）：欄位設定 refGuard 的陣列與條件的 eq、defaultChain 一層的 flagged 與 onCreateOnly、fill.map[].convert，與伺服器驗證一致（整份拒絕）。公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數由伺服器檢查（公式是字串）",
+      "$comment": "格式 22 以下不收格式 23 的鍵（tx1a）：欄位設定 refGuard 的陣列與條件的 eq、defaultChain 一層的 flagged 與 onCreateOnly、fill.map[].convert、頂層的 feeds（s2ha），與伺服器驗證一致（整份拒絕）。公式的 ROUNDUP、ROUNDDOWN 與 ROUND 的欄位位數由伺服器檢查（公式是字串）",
       "if": { "properties": { "formatVersion": { "maximum": 22 } }, "required": ["formatVersion"] },
-      "then": { "properties": {
+      "then": { "not": { "required": ["feeds"] }, "properties": {
         "modules": { "items": { "properties": { "blocks": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore23" } } } } } } } },
         "contributions": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore23" } } } } },
         "integrations": { "items": { "properties": { "fields": { "items": { "$ref": "#/$defs/fieldBefore23" } } } } } } }
@@ -147,6 +147,18 @@
       "onEnter": { "type": "object", "required": ["status", "states"], "additionalProperties": false,
         "description": "格式 22 起（s2g5 D-105）：檢查模組是明細或子表時，改在最上層表頭的狀態欄位 status（<表頭>.<欄位>）進入 states 之一時，對該表頭底下的列全部評估；asOf 是表頭的日期欄位，評估時 beforeToday 以它為今天。訊息可用 {f:<欄位代號>} 帶出違規列的欄位值",
         "properties": { "status": { "type": "string" }, "states": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "asOf": { "type": "string" }, "when": { "type": "object", "description": "表頭條件（列表篩選格式，欄位寫表頭的限定欄位名），不成立時這次進入不評估" } } } } } },
+    "feeds": { "type": "array", "maxItems": 5, "description": "格式 23 起（s2ha，tx1a §8.8）：外部資料來源。把來源 provider 輸出的欄位依 map 寫進本積木包的模組 module，依 key（目標欄位代號）新增或更新；人工輸入或改過的記錄不覆蓋。map 的值是來源欄位名，或 { value?（預設等於目標欄位代號）, lookup?（依值找本積木包模組的記錄，「模組.欄位」或「積木包 id/模組.欄位」）, multiply?（乘上 lookup 到的記錄的數字欄位） }。base 選填：本位幣所在（flagged 布林欄位、value 代碼欄位），來源只提供某一種本位幣的報價時比對用。",
+      "items": { "type": "object", "additionalProperties": false, "required": ["code", "provider", "module", "key", "map"], "properties": {
+        "code": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,39}$" },
+        "provider": { "enum": ["bot-fx"] },
+        "module": { "type": "string", "minLength": 1 },
+        "key": { "type": "array", "minItems": 1, "maxItems": 5, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "map": { "type": "object", "minProperties": 1, "maxProperties": 20, "additionalProperties": { "oneOf": [
+          { "type": "string", "minLength": 1 },
+          { "type": "object", "additionalProperties": false, "properties": {
+            "value": { "type": "string", "minLength": 1 }, "lookup": { "type": "string", "minLength": 1 }, "multiply": { "type": "string", "minLength": 1 } } } ] } },
+        "base": { "type": "object", "additionalProperties": false, "required": ["flagged", "value"], "properties": {
+          "flagged": { "type": "string", "minLength": 1 }, "value": { "type": "string", "minLength": 1 } } } } } },
     "seedRecords": { "type": "array", "maxItems": 100, "description": "格式 19 起，只收在主檔積木包：主檔第一次開啟時建立的出廠記錄。values 的鍵是欄位代號，下拉值寫選項代號；升版不比對、不重建。",
       "items": { "type": "object", "additionalProperties": false, "required": ["module", "values"], "properties": { "module": { "type": "string" }, "values": { "type": "object" } } } },
     "ledgers": { "type": "array", "maxItems": 30, "items": { "type": "object", "properties": {
