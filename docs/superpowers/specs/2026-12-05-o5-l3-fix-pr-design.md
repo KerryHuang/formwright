@@ -85,7 +85,7 @@ O4 讓 agent 能自動診斷產品缺陷，但診斷完還是要人自己修。�
 - 測試檔慣例：後端 `backend/tests/DynamicModules.{Domain,Application,WebAPI}Tests/**`；前端 vitest 只收 `frontend/src/**/*.vitest.spec.ts`（`frontend/vitest.config.ts` 的 `include`）；Playwright 在 `e2e/tests/`。「先紅後綠」以前兩者為準。
 - migration 在 `backend/src/DynamicModules.Persistence/Migrations`、`backend/src/DynamicModules.Persistence.Postgres/Migrations`。
 - 維運事件的類別與來源：`IncidentCategory { Config, Defect, Infra, Security }`、`IncidentSource { Server, Client, Config, Health, Security, Channel }`（`backend/src/DynamicModules.Domain/Entities/Dynamic/OpsIncident.cs`）；產品缺陷的標題代碼只有 `ops.title.serverError`、`ops.title.clientError`，加上 O3 新增的兩個拒收標題，粒度太粗，不能直接當「告警類型」（O5-U7）。
-- 維運中心（O3）：三個 Worker、`ops_core`／`ops_anon` 兩個 D1、每分鐘與每日兩個 cron、設定登記 `ops-center/src/shared/settings.ts`、Telegram 與 Resend 通道、控制台 `fw-ops-console`（Access＋JWT）、密封工具 `src/shared/sealing.ts`。O3 §10 留了三個 cron 名額給 O4–O6，O5 不另開 cron。
+- 維運中心（O3）：三個 Worker、`ops_core`／`ops_anon` 兩個 D1、每分鐘與每日兩個 cron、設定登記 `ops-center/src/shared/settings.ts`、Telegram 與 Resend 通道、控制台 `fw-ops-console`（Telegram 一次性登入碼＋session，O3 §13.2，2026-12-08 改）、密封工具 `src/shared/sealing.ts`。O3 §10 留了三個 cron 名額給 O4–O6，O5 不另開 cron。
 
 ## 4. 外部事實（GitHub 官方文件，2026-12-05 讀）
 
@@ -312,7 +312,7 @@ L1 結果同時符合才建 `fix` 工作，不問使用者：
 | `outcome` | `success`、`reverted`、`regressed`、`rejected`、`stale`、`failed`、空（觀察期內） |
 | `created_utc`、`updated_utc`、`merged_utc`、`closed_utc` | |
 
-**`alert_type`**（O4 沒建這張表，A6，由 O5 建）：`key`、`category`、`level`（L1／L3／L4）、`auto_merge`（布林）、`auto_merge_changed_by`（Access Email）、`auto_merge_changed_utc`。成功紀錄不存計數，每次從 `agent_pr` 算（單一來源）。
+**`alert_type`**（O4 沒建這張表，A6，由 O5 建）：`key`、`category`、`level`（L1／L3／L4）、`auto_merge`（布林）、`auto_merge_changed_by`（控制台行為者 `vendor:<session 前綴>`，O3 §13.2.7）、`auto_merge_changed_utc`。成功紀錄不存計數，每次從 `agent_pr` 算（單一來源）。
 
 **`gh_token_cache`**：`app`（`fix`／`approver`）、密封的權杖、到期時間。
 
@@ -378,7 +378,7 @@ PR 落後 main 時使用者不必按「Update branch」：核准後維運中心�
 - 開關要能打開，該類**最近 `l3.autoMerge.minStreak` 件已有結果的 agent PR**（`outcome` 不為空）必須全部是 `success` 且 `merge_kind=human`；不到就灰色並顯示差幾件。`rejected`、`reverted`、`regressed`、`failed` 都會中斷連續紀錄；`stale` 不算件數也不中斷（使用者沒看，不是品質訊號）。
 - 已開的類型出現 `reverted` 或 `regressed`（不論是人合併還是自動合併）→ 系統自動關掉該類開關、寫控制台稽核（行為者「系統」）、推播（響鈴）。
 - 全域開關 `l3.autoMerge.enabled` 出廠關；關著時各類開關的值保留但不生效。
-- 打開與關閉都寫控制台稽核（Access Email）。
+- 打開與關閉都寫控制台稽核（行為者 `vendor`＋session 前綴，O3 §13.2.7）。
 
 #### 6.9.3 放行條件（全部成立才由 approver App 核准）
 
@@ -617,7 +617,7 @@ GitHub 端的拒絕由 GitHub 回訊息（例：`GH013: Repository rule violatio
 | 5 | 空系統 | 通過 | 產品沒有改動；L3 不依賴任何應用程式（§6.17 最後一列） |
 | 6 | 套件只用定義組成 | 不適用 | 不改積木包、不動套件格式版本；agent 改 `backend/apps/**` 一律要使用者核准 |
 | 7 | ERP 對照 | 通過 | §2 |
-| 8 | 權限 fail closed、驗證不只前端、沒有執行期 DDL | 通過 | GitHub 端由 ruleset 與 App 權限強制；權杖端點條件不符一律 409；控制台沿用 Access＋JWT；先紅後綠在 Mac、CI 各驗一次，路徑在 Mac、維運中心、CI、CODEOWNERS 四處驗；D1 migration 是部署時的 SQL 檔 |
+| 8 | 權限 fail closed、驗證不只前端、沒有執行期 DDL | 通過 | GitHub 端由 ruleset 與 App 權限強制；權杖端點條件不符一律 409；控制台沿用 O3 的 Telegram 登入碼＋session，未設定 fail closed；先紅後綠在 Mac、CI 各驗一次，路徑在 Mac、維運中心、CI、CODEOWNERS 四處驗；D1 migration 是部署時的 SQL 檔 |
 | 9 | 不限產業 | 通過 | 與產業無關；種子與範例不含任何產業資料 |
 
 ## 11. 代為決定的事

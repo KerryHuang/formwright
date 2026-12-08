@@ -714,7 +714,7 @@ claude -p "Diagnose the incident described in ../job/job.json following the syst
 | 撤銷服務權杖、停用服務帳號 | 系統管理員 | 既有 |
 | 決定服務權杖效期 | 廠商（部署時的 `Ops:ServiceToken:ExpiresUtc`） | 不受客戶政策；超過今天加 366 天不建（O4-U10） |
 | 看備份隔離狀態 | 系統管理員（備份分頁、監控頁） | 既有 `ISystemAdminRequest` |
-| 控制台派工、權杖 | 廠商（Cloudflare Access＋JWT，O3 設計 §13.2） | `ACCESS_AUD` 沒設一律 403 |
+| 控制台派工、權杖 | 廠商（Telegram 一次性登入碼＋session，O3 設計 §13.2；2026-12-08 改，原為 Cloudflare Access） | `TELEGRAM_*` 或 `CONSOLE_SESSION_KEY` 沒設一律拒絕登入、`/api/*` 回 401 |
 
 ### 12.2 新錯誤代碼（四語 `MessageText`／i18n）
 
@@ -756,7 +756,7 @@ O3 的雲端版分頁加一張卡「廠商遠端維運（唯讀）」：
 
 ### 13.4 廠商控制台：派工分頁（o4a）
 
-照 O3 設計 §13.2 的控制台規則（只繁中、Vue 3＋Vite、Access 保護）：
+照 O3 設計 §13.2 的控制台規則（只繁中、Vue 3＋Vite、沿用控制台的 Telegram 登入碼登入與 CSRF 標頭）：
 
 | 寬度 | 版型 |
 |---|---|

@@ -301,7 +301,7 @@ PostgreSQL 雲端版要有一個 L2 觸發來源，否則 `ops_analyze_tables` �
 | `confirmed_utc` | TEXT，可空 | 送出確認碼的時間；每日上限只算這欄有值的列 |
 | `preview_json`、`result_json` | TEXT，可空 | 產品回的摘要，**只存白名單欄位**（§6.4 的鍵；字串過 O3 的標題參數格式白名單 `^[A-Za-z0-9_.:{}/<>@-]{1,200}$`），最多 4 KB |
 | `suggestion_json` | TEXT，可空 | agent 建議的原文摘要（只存 runbook 代碼與 O4 的工作編號） |
-| `approved_by` | TEXT，可空 | 核准建議或手動執行的 Access Email |
+| `approved_by` | TEXT，可空 | 核准建議或手動執行的控制台行為者 `vendor:<session 前綴>`（O3 §13.2.7） |
 | `created_utc`、`updated_utc` | TEXT | |
 
 索引：`(instance_id, runbook_id, created_utc)`（冷卻與上限）、`(status, next_step_utc)`（cron 領件）。
@@ -430,7 +430,7 @@ https://<控制台>/remediations/01J…
 
 ### 8.8 手動執行（o6b）
 
-控制台「處置」分頁可以對一個雲端實例選一本 runbook 按「執行」（`trigger=manual`，記 Access Email）。用途：驗收、事件已經被人確認但想現在處理。照樣受冷卻、上限與預演比對約束；觸發事件不存在時 `product_incident_id` 為空，`awaitResolution` 的 runbook 改用「下一份快照裡同代碼的健康檢查是 OK」判斷。
+控制台「處置」分頁可以對一個雲端實例選一本 runbook 按「執行」（`trigger=manual`，記控制台行為者 `vendor:<session 前綴>`）。用途：驗收、事件已經被人確認但想現在處理。照樣受冷卻、上限與預演比對約束；觸發事件不存在時 `product_incident_id` 為空，`awaitResolution` 的 runbook 改用「下一份快照裡同代碼的健康檢查是 OK」判斷。
 
 ## 9. 維運中心的設定登記增補（`ops-center/src/shared/settings.ts`）
 

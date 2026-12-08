@@ -1,6 +1,6 @@
 # Formwright ERP 功能總清單
 
-依據 origin/main a053a30b，2026-11-11。總計：完成 211／共 355（另有 26 項決定不做）；進行中 2、已規劃 125、構想 17；待確認 0 項。更新於 2026-12-07。
+依據 origin/main a053a30b，2026-11-11。總計：完成 211／共 355（另有 26 項決定不做）；進行中 2、已規劃 125、構想 17；待確認 0 項。更新於 2026-12-08。
 
 範圍只含 Formwright ERP 的功能（核心平台與各應用程式）；產品內建的維運能力（觀測、事件中心、告警、廠商維運中心與維運 agent）也是產品功能，列在「核心平台：維運與監控」；不含部署流程與開發流程。`[x]` 已完成（行尾括號內灰底是完成日（`YYYY/MM/DD`），取打勾那天；清單 2026/11/11 建立時已完成的記建立日）、`[ ] 🚧` 進行中、`[ ] 📋` 已規劃（有設計或已排進 roadmap 工作段）、`[ ] 💡` 構想（只討論過，還沒設計）、`[-]` 決定不做。部分完成的項目算未完成，說明寫「部分：已有 X，缺 Y」。
 
@@ -118,7 +118,7 @@
 - [x] PostgreSQL provider 抽象與測試環境（段 pg0） — 正式版資料庫是 PostgreSQL（使用者 11-11 說明）；provider 抽象＋可在 PostgreSQL 跑的測試環境，之後的功能兩種資料庫都驗；驗收含 O1 排程器與通知維護在 PostgreSQL 上通過；設計見 [PostgreSQL provider](superpowers/specs/2026-11-12-postgres-provider-design.md)（pg0b–pg0d；pg0a 另列）（`2026/11/19`）
 - [x] 報表 SQL 路徑 PostgreSQL 改寫（段 pg1） — pg0 期間 PostgreSQL 上報表走記憶體路徑；排在簽核 a6 之後、O2 之前（使用者 11-12 裁決）（`2026/11/19`）
 - [x] 事件中心（段 O2） — 健康檢查規則與紀錄、維運事件、稽核表（與 MCP 共用）、站內與 SMTP 告警、監控頁、客戶規則失控自動暫停與一鍵恢復（`2026/11/19`）
-- [ ] 📋 廠商維運中心與外部探測（段 o3a） — 獨立於產品的 Cloudflare Workers＋D1；o3a 骨架、探測與推播，o3b 地端選擇加入的匿名錯誤回報與新版本通知，o3c 雲端事件快照推送（取代「全量事件」）；探測目前實際對外的 Demo（網址存 D1，間隔可設定、出廠 60 分鐘，使用者 2026-12-06 裁決 O3-U5）；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)；開工前要使用者開帳號（Cloudflare、Telegram bot、郵件 API）
+- [ ] 📋 廠商維運中心與外部探測（段 o3a） — 獨立於產品的 Cloudflare Workers＋D1；o3a 骨架、探測與推播，o3b 地端選擇加入的匿名錯誤回報與新版本通知，o3c 雲端事件快照推送（取代「全量事件」）；探測目前實際對外的 Demo（網址存 D1，間隔可設定、出廠 60 分鐘，使用者 2026-12-06 裁決 O3-U5）；見 [O3 細部設計](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)；帳號（Cloudflare、Telegram bot、郵件 API）已開 2026-12-08；廠商控制台登入用 Telegram 一次性登入碼（使用者 2026-12-08 裁決 O3-U10，不用 Zero Trust）
 - [ ] 📋 維運 agent 唯讀診斷（段 O4） — L1；Mac 開機領工、claude -p 唯讀診斷，經維運中心轉送呼叫產品 MCP 唯讀工具；子段 o4a 派工與轉送點、o4b Mac 拉取程式、o4c 資料庫深度檢查；設計見 [O4 設計](superpowers/specs/2026-12-05-o4-l1-diagnosis-bk2-design.md) ⛔ 等：o3c、bk2
 - [ ] 📋 維運 agent 修正 PR（段 O5） — L3；agent 開 PR、CI gate、使用者核准合併，日後可依告警類型放行自動合併；CI gate 已有，補 rulesets、`agent-pr.yml`、CODEOWNERS；子段 o5a GitHub 設定、o5b L3 修正 PR、o5c 自動合併放行，設計見 [O5 設計](superpowers/specs/2026-12-05-o5-l3-fix-pr-design.md) ⛔ 等：O4（o5a 不等 O4，可提前）
 - [ ] 📋 雲端版自動處置（段 O6） — L2；維運中心照 runbook 呼叫產品 MCP 維運處置工具（預演＋確認），冷卻、上限、稽核；只雲端版；L2 由維運中心 runbook 執行、agent 只能建議（使用者 11-12 裁決 C4）；L2 第一批四件：WAL 檢查點、PostgreSQL 更新統計、重跑排程工作、複驗完整性；子段 o6a–o6c，設計見 [O6 設計](superpowers/specs/2026-12-05-o6-l2-auto-remediation-design.md) ⛔ 等：o3c、O4

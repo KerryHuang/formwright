@@ -3,7 +3,8 @@
 > 起草 2026-12-05（subagent 起草）｜路線段 O3｜核對基準 main `b80efdd2b`
 > 前置：[維運與觀測](2026-11-11-ops-observability-design.md)（下稱「維運設計」；總體 §4.2 B 層、§4.3 C 層、§9 分段與 O3 驗收、§11 政策、§12 可寫死、§14–§16 主控判斷與 C1–C7；O1 細部 §10、O2 細部 §17 已上線）、[一鍵安裝版](2026-11-26-installer-design.md)（D-12 精靈詢問匿名回報）、[帳號安全](2026-11-21-account-security-design.md)（T18 雲端版寄信）、[MCP server](2026-11-11-mcp-server-design.md)（§5.6 維運服務帳號、§17 轉送點）、[產品內備份](2026-11-21-backup-design.md)（§7.2、§7.3 雲端隔離儲存 bk2）
 > 狀態：草稿。本文件只寫設計，不改程式。深度比照維運設計 §17（O2）。
-> 標記：「使用者裁決」是使用者拍板的（出處寫在句中）；「主控裁決」是 domain-advisor 分流判為不必問使用者、由主控定案（2026-12-05）；「待使用者裁決」是尚未問使用者、設計照推薦先寫但不當定案；「⚠️ 外部事實待查證」是理由用到外部法規或他牌做法、尚未對官方來源查證，不當定論；每題的裁決狀態在使用者行為類表的「裁決」欄（彙整在 §16.1）；「技術決定」是本文件直接決定的技術做法，彙整在 §16.2。O3 的決定編號 O3-U?（使用者行為類）、O3-T?（技術類）；驗收編號 O3-AC??。
+> 修訂 2026-12-08：控制台登入由 Cloudflare Access 改為 Telegram 一次性登入碼（使用者裁決 O3-U10，理由：Zero Trust 免費方案也要綁信用卡）；改到 §3.3、§4、§6.2、§6.5、§9.2、§10、§11、§13.2、§14、§16、§17、§19–§22、§24。
+> 標記：「使用者裁決」是使用者拍板的（出處寫在句中）；「主控裁決」是 domain-advisor 分流判為不必問使用者、由主控定案（2026-12-05）；「待使用者裁決」是尚未問使用者、設計照推薦先寫但不當定案；「主控裁決（待使用者確認）」是使用者看得到的取捨、主控照推薦先定，等使用者確認；「⚠️ 外部事實待查證」是理由用到外部法規或他牌做法、尚未對官方來源查證，不當定論；每題的裁決狀態在使用者行為類表的「裁決」欄（彙整在 §16.1）；「技術決定」是本文件直接決定的技術做法，彙整在 §16.2。O3 的決定編號 O3-U?（使用者行為類）、O3-T?（技術類）；驗收編號 O3-AC??。
 > Cloudflare、Render、Telegram、Resend、GitHub Actions 的限制與價格是 2026-12-05 用 WebFetch 讀官方文件的結果（§3.3），讀不到的標 ⚠️ 未驗證。
 
 ## 1. 為什麼做
@@ -98,7 +99,7 @@ O1、O2 上線後，產品自己知道自己好不好：健康檢查、維運事
 | D1 讀取計算 | 算掃描的列，不是回傳的列；沒索引的過濾會掃全表 | 同上 |
 | Rate Limiting binding | 期間只能 10 或 60 秒；近似值、各機房分開計、最終一致；免費方案是否可用頁面沒寫（⚠️ 未驗證，O3-T11 有退路） | /workers/runtime-apis/bindings/rate-limit |
 | WAF 速率限制規則（免費方案） | 1 條、計數期 10 秒、只能依 IP；要在自己的網域（zone）上 | /waf/rate-limiting-rules |
-| Cloudflare Access 保護 workers.dev | Worker 設定頁可一鍵開；要先啟用 Zero Trust；也可在程式驗 Access JWT | /workers/configuration/cloudflare-access |
+| Cloudflare Access 保護 workers.dev（**不採用**，2026-12-08 改 Telegram 登入碼，§13.2） | Worker 設定頁可一鍵開；要先啟用 Zero Trust；Zero Trust 免費方案也要綁信用卡（使用者 2026-12-08 告知） | /workers/configuration/cloudflare-access |
 | Cloudflare Email Service（Workers 寄信） | 免費方案只能寄到已驗證的收件地址；寄給任意收件人要 Workers Paid；寄件網域要先接上 | /email-service/platform/pricing |
 | Render 免費 web service | **不能對外連 25、465、587 埠**（25 埠所有方案都擋）；閒置 15 分鐘休眠；每個 workspace 每月 750 個免費小時 | render.com/docs/free |
 | Resend 免費 | 每月 3,000 封、每日 100 封、3 個自訂網域；`resend.dev` 測試寄件地址只能寄給帳號本人的信箱 | resend.com/pricing、resend.com/docs（403 resend.dev） |
@@ -121,7 +122,7 @@ O1、O2 上線後，產品自己知道自己好不好：健康檢查、維運事
 理由：
 
 - **推送與回報的格式是兩邊共用的契約**。產品產生、維運中心驗證，任何一邊改了欄位另一邊就要同步。放在同一個 repo，契約與範例放 `shared/ops-center/`，兩邊的測試都跑同一批案例（比照 `shared/rule-cases.json`），改錯一邊 gate 就紅。分兩個 repo 時只能靠版本號約定，漂移要到上線才發現。
-- **公開不是問題**：安全不靠程式碼保密。所有機密（Telegram token、郵件 API key、推送金鑰、Access 設定、Cloudflare 帳號 ID 與 D1 資料庫 ID）只放 wrangler secrets 與 GitHub Actions secrets，repo 只有範例設定檔。外洩掃描照常涵蓋 `ops-center/`。
+- **公開不是問題**：安全不靠程式碼保密。所有機密（Telegram token、郵件 API key、推送金鑰、控制台 session 金鑰、Cloudflare 帳號 ID 與 D1 資料庫 ID）只放 wrangler secrets 與 GitHub Actions secrets，repo 只有範例設定檔。外洩掃描照常涵蓋 `ops-center/`。
 - **CI 免費**：公開 repo 的 GitHub Actions 不限分鐘；私有 repo 要算額度。
 - 代價：維運中心的端點路徑與驗證規則是公開的，攻擊者知道要打哪裡。對策是 HMAC、限流與每日上限（§5、§7.4），不靠隱藏。使用者日後要閉源，整個 `ops-center/` 搬去私有 repo，契約案例留在 `shared/` 用 git submodule 或複製，約半天。
 
@@ -171,13 +172,13 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
   D1 ops_core（實例、事件、探測、推播、設定）│
        ^                                   │
  ┌─────┴───────────────────────────────────┴┐
- │ fw-ops-console（Cloudflare Access 保護）  │──> 廠商瀏覽器
+ │ fw-ops-console（Telegram 登入碼保護）     │──> 廠商瀏覽器
  │ 控制台 API＋靜態資源                      │
  └──────────────────────────────────────────┘
  推播：Telegram Bot API（主）、Resend HTTP API（寄給廠商信箱）
 ```
 
-- **為什麼三個 Worker**：公開端點（匿名）、有簽章的端點、要登入的控制台三種信任等級分開部署。控制台整個 Worker 套 Cloudflare Access，推送端點不能套（產品不會過 Access）；公開端點關掉 Workers Logs，不留來源 IP（§14）。
+- **為什麼三個 Worker**：公開端點（匿名）、有簽章的端點、要登入的控制台三種信任等級分開部署。控制台的 `/api/*` 全部要登入（Telegram 一次性登入碼換 session，§13.2），推送端點用 HMAC、不走登入；公開端點關掉 Workers Logs，不留來源 IP（§14）。
 - **為什麼兩個 D1**：雲端客戶的事件與匿名資料分開存（資料分類不同、保留規則不同、單庫 500 MB 上限各自算）。**額度不因此隔離**（§3.3 第 1 點）。
 - **cron 用兩個**（帳號上限 5 個）：每分鐘一個、每日一個；剩 3 個留給 O4–O6：O4 的 `fw-ops-relay` 不用 cron（派工掛在 `fw-ops-ingest` 的每分鐘 cron 與推送收件，[O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §8.2、O4-T17）；O5 不另開 cron，在每分鐘與每日 cron 各加一項工作（[O5 設計](2026-12-05-o5-l3-fix-pr-design.md) §6.7.5）；**O6 用 1 個**（新 Worker `fw-ops-runbook`，[O6 設計](2026-12-05-o6-l2-auto-remediation-design.md) O6-T2）。所以 O4–O6 合計只用 1 個，剩 2 個。
 - cron 每分鐘跑一次，但各項工作依自己的節奏決定這一輪要不要做（探測依目標的間隔、推播佇列每輪都掃），不另開 cron。
@@ -355,7 +356,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 5. 延遲樣本：只在分鐘數是 5 的倍數那一輪寫（`probe_sample`），每個目標每天最多 288 列；保留 7 天（維運設計 U3），每日彙總一列（次數、失敗數、最大與中位延遲、掛掉分鐘數）保留 90 天。
 
-**單輪上限**（Workers 免費每次呼叫 50 個 subrequest，D1 查詢 50 次）：每輪最多探 20 個目標、重試 10 個、送 10 則推播，其餘 subrequest 留給 D1 與 Access。超過 20 個目標時把多出的排到下一分鐘並在控制台總覽顯示「探測排程已滿」。正式規模另議（§2 不做）。
+**單輪上限**（Workers 免費每次呼叫 50 個 subrequest，D1 查詢 50 次）：每輪最多探 20 個目標、重試 10 個、送 10 則推播，其餘 subrequest 留給 D1。超過 20 個目標時把多出的排到下一分鐘並在控制台總覽顯示「探測排程已滿」。正式規模另議（§2 不做）。
 
 ### 6.3 推送逾時
 
@@ -388,6 +389,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 | 匿名回報：新指紋、擴散到 `anon.spreadThreshold` 套 | ✓（靜音） | — |
 | 維運中心自己的通道失敗（Telegram 連續失敗改寄 Email、Email 失敗改推 Telegram） | 互為備援 | 互為備援 |
 | 每日心跳 | ✓（靜音） | — |
+| 控制台登入：登入碼、碼作廢、達發碼上限（一般）；登入成功（靜音）（§13.2.8，安全通知、不能關） | ✓ | 只在備援開啟且 Telegram 失敗時寄登入碼 |
 | agent 診斷完成（O4） | ✓（靜音） | — |
 | agent 派工失敗（重試用完）、執行者離線（有等待中工作）、實例權杖被拒或將到期（O4 §8.8） | ✓ | — |
 | Mac 清理失敗（O4 §8.8） | ✓ | ✓ |
@@ -545,8 +547,8 @@ Rate Limiting binding 在免費方案可不可用官方頁沒寫（⚠️ 未驗
 | 雲端事件轉換＋歷程＋索引 | 約 40／實例（每天 10 次轉換） | 2 | 80 |
 | 推播佇列（新增、更新、清理） | 約 5／則 | 50 則 | 250 |
 | 匿名回報（一份 3 件：安裝 2＋每件 4＋日計 1） | 約 15／份 | 20 套 × 每天 1 份（有錯才送） | 300 |
-| 控制台設定與稽核 | | | 50 |
-| **合計** | | | **約 1,100（額度 1%）** |
+| 控制台登入、session 與稽核（§13.2：每次登入約 8 列；session 最後使用時間每 5 分鐘最多寫一次；登入碼與過期 session 每日清） | 約 40／次登入（含 2 小時使用） | 每天 2 次登入＋設定變更 | 100 |
+| **合計** | | | **約 1,150（額度 1%）** |
 
 規模推估（同一個免費帳號）：
 
@@ -586,12 +588,14 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 - **總開關**：`ops.masterEnabled` 是維運中心總開關（O4 §8.7 登記，出廠開），關＝停掉所有派工、L2、L3；`agent.dispatchEnabled`、`l2.enabled`、`l3.enabled` 是它的子開關。
 - **O5**：在同一個控制台加「修正 PR」「告警類型」兩個分頁，並用每分鐘與每日 cron 各一項工作，不另開 cron；推送權杖端點放 `fw-ops-relay`（O5 §6.7.2）。
 - **O6**：ingest 在事件轉換的同一個 `db.batch()` 建處置（`remediation_run`），觸發比對用共用的 `src/shared/runbooks-match.ts`（O6 §8.5）；MCP client 共用 `src/shared/mcp-client.ts`（O4 §8.5）。
-- **控制台**：O4 在同一個 `fw-ops-console` 加「派工」分頁，沿用 Access 與控制台稽核。
+- **控制台**：O4 在同一個 `fw-ops-console` 加「派工」分頁，沿用控制台登入（§13.2）與控制台稽核。
 - **bk2**：雲端隔離備份儲存另開帳號，不和本段的 Cloudflare 帳號共用（使用者 2026-11-21 裁決）；維運中心不持有任何備份憑證（維運設計 §6「備份隔離」）。
 
 ## 11. 開帳號後要交的設定值
 
 使用者開好三個帳號後，照下表交給實作者（輸入秘密的方式照全域規則：先複製再 `-w "$(pbpaste)"`，存完驗長度與前綴）。**repo 只放範例**，真值放 wrangler secrets 或 GitHub secrets。
+
+**2026-12-08 狀態**：Cloudflare 專用帳號（含 workers.dev 子網域）、Telegram bot、Resend 已開；`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`、`RESEND_API_KEY`、`VENDOR_ALERT_EMAIL` 已存 GitHub secrets（第 1、2、7–10 項）。第 3、4 項本次未確認，開工時先查 GitHub secrets 清單。第 5 項改為實作者產生，不再需要使用者動手。
 
 | # | 設定 | 誰做 | 放哪 | 說明 |
 |---|---|---|---|---|
@@ -599,13 +603,13 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 | 2 | workers.dev 子網域名稱 | 使用者在帳號設定取名 | 決定三個 Worker 的網址 | 網址會寫進 `appsettings.json` 的 `OpsCenter:IngestUrl`、`OpsCenter:PublicUrl`（網域可以公開） |
 | 3 | Cloudflare 帳號 ID | 使用者複製 | GitHub secret `CLOUDFLARE_ACCOUNT_ID` | 不進 repo |
 | 4 | 部署用 API token | 使用者在 Cloudflare 建立（權限：Workers Scripts 編輯、D1 編輯；範圍只限這個帳號） | GitHub secret `CLOUDFLARE_API_TOKEN` | `ops-center.yml` 部署用 |
-| 5 | 啟用 Zero Trust（免費）並在控制台 Worker 開 Access，政策只允許廠商的 Email | 使用者 | Access 的 team domain 與 application AUD → wrangler secrets `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` | Worker 另驗 JWT（§13.2） |
+| 5 | 控制台 session 金鑰（登入碼與 session 雜湊用，§13.2） | 實作者以腳本產生 32 位元組亂數 | `fw-ops-console` 的 wrangler secret `CONSOLE_SESSION_KEY`（base64url；部署腳本從 GitHub secret 同名值寫入） | 不經使用者。原案的 Zero Trust、Access 與 `ACCESS_TEAM_DOMAIN`、`ACCESS_AUD` 不再需要（使用者 2026-12-08 裁決 O3-U10），不要建立。換這把金鑰＝全部 session 與未用的登入碼立即作廢 |
 | 6 | D1 兩個資料庫 | 實作者以 API token 建（`ops_core`、`ops_anon`） | 資料庫 ID → GitHub secrets `D1_CORE_ID`、`D1_ANON_ID` | 部署腳本產生 `wrangler.jsonc` |
-| 7 | Telegram bot | 使用者找 BotFather 建立 | bot token → wrangler secret `TELEGRAM_BOT_TOKEN`＋GitHub secret（看門狗用） | |
-| 8 | 廠商的 Telegram 聊天 id | 使用者先對 bot 送 `/start`，實作者以 `getUpdates` 讀出 | wrangler secret `TELEGRAM_CHAT_ID`＋GitHub secret | 只推到這個聊天 |
+| 7 | Telegram bot | 使用者找 BotFather 建立 | bot token → wrangler secret `TELEGRAM_BOT_TOKEN`（`fw-ops-ingest` 與 `fw-ops-console` 都要設）＋GitHub secret（看門狗用） | 也用於控制台登入碼（§13.2）；沒設時控制台一律拒絕登入 |
+| 8 | 廠商的 Telegram 聊天 id | 使用者先對 bot 送 `/start`，實作者以 `getUpdates` 讀出 | wrangler secret `TELEGRAM_CHAT_ID`（`fw-ops-ingest` 與 `fw-ops-console` 都要設）＋GitHub secret | 只推到這個聊天；也用於控制台登入碼，登入碼只送這個聊天、不接受請求帶入的收件者（§13.2） |
 | 9 | Resend 帳號 | 使用者開（帳號信箱＝廠商收告警的信箱） | — | 研發期不需網域 |
-| 10 | Resend API key（只給「寄信」權限） | 使用者建立 | wrangler secret `RESEND_API_KEY`；收件信箱 → `VENDOR_ALERT_EMAIL` | 權限名稱以 Resend 後台為準（⚠️ 未驗證有沒有「只寄信」的權限選項）；訂閱授權的啟用服務若要共用同一個 Resend 帳號寄信，另發一把 key，不與本項共用（訂閱授權設計 §21） |
-| 11 | 密封金鑰、發版金鑰 | 實作者以腳本產生 32 位元組亂數 | `KEY_SEALING_KEY`（wrangler secret）；`RELEASE_HMAC_KEY`（wrangler secret）＝GitHub secret `OPS_CENTER_RELEASE_KEY` | 不經使用者 |
+| 10 | Resend API key（只給「寄信」權限） | 使用者建立 | wrangler secret `RESEND_API_KEY`；收件信箱 → `VENDOR_ALERT_EMAIL`（部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK` 為 `on` 時，`fw-ops-console` 也要設這兩項，登入碼備援只寄這個信箱，§13.2） | 權限名稱以 Resend 後台為準（⚠️ 未驗證有沒有「只寄信」的權限選項）；訂閱授權的啟用服務若要共用同一個 Resend 帳號寄信，另發一把 key，不與本項共用（訂閱授權設計 §21） |
+| 11 | 密封金鑰、發版金鑰（控制台 session 金鑰見第 5 項） | 實作者以腳本產生 32 位元組亂數 | `KEY_SEALING_KEY`（wrangler secret）；`RELEASE_HMAC_KEY`（wrangler secret）＝GitHub secret `OPS_CENTER_RELEASE_KEY` | 不經使用者 |
 | 12 | Demo 的部署標籤 | 使用者或實作者在 Demo 所在平台的後台加環境變數 | `OpsCenter__Label=demo` | 讓 Demo 的匿名回報不進統計 |
 | 13 | （選填）自有網域 | 使用者 | 接到 Cloudflare 帳號 | 有了才能：寄信給雲端客戶（Resend 驗證網域）、在匿名端點前加 WAF 速率限制、控制台不用 workers.dev |
 | 14 | （雲端客戶出現時）每個實例的推送金鑰 | 廠商在控制台產生 | 實例部署 secret `OpsCenter__PushKeyId`、`OpsCenter__PushKey` | |
@@ -755,10 +759,10 @@ SQLite 與 PostgreSQL 只有 EF 依 provider 產生的型別差異（同維運�
 
 只給廠商（使用者本人）用：
 
-- **登入**：Cloudflare Access（Zero Trust，政策只允許廠商 Email）。Worker 另驗 `Cf-Access-Jwt-Assertion`（`aud` 與 team domain 的公鑰），沒有或不合格回 403；`ACCESS_AUD` 沒設定時一律 403（fail closed）。
+- **登入**：Telegram 一次性登入碼換 session（使用者 2026-12-08 裁決 O3-U10，不用 Zero Trust、不綁信用卡）；登入碼只送到固定的廠商聊天，設定不全時一律拒絕登入。細節在 §13.2.1–§13.2.8。
 - **語言**：只做繁中（O3-T14：廠商內部工具，使用者只有一人；產品的四語規則管的是客戶看到的畫面）。
 - **技術**：Vue 3＋Vite 打包成靜態資源，由 Worker 的 static assets 提供（靜態資源請求免費不限量）；API 在同一個 Worker 的 `/api/*`。主題跟隨系統的淺色／深色。
-- **寫入都記控制台稽核**（`console_audit`：Access Email、動作、目標、摘要）。
+- **寫入都記控制台稽核**（`console_audit`：行為者、session 前綴、動作、目標、摘要；欄位見 §13.2.7）。登入、登出與登入失敗也記。
 
 分頁（依子段逐步長出來）：
 
@@ -766,7 +770,7 @@ SQLite 與 PostgreSQL 只有 EF 依 provider 產生的型別差異（同維運�
 |---|---|---|
 | 總覽 | 探測目標上／下數、雲端實例推送狀態、未結事件（依嚴重度）、匿名新指紋（24 小時）、通道狀態（Telegram、Email 最近成功與失敗）、今日 D1 寫入估計、「探測排程已滿」等警示 | o3a 起 |
 | 探測 | 目標清單（名稱、網址、間隔、狀態、持續多久、24 小時可用率、最近延遲）；新增、停用、刪除；詳細看 7 天樣本與 90 天每日彙總 | o3a |
-| 設定 | 廠商設定（§16.3 的登記表：每項顯示出廠值與範圍，留空＝出廠）；「推播測試」Telegram 與 Email 各一鈕 | o3a |
+| 設定 | 廠商設定（§16.3 的登記表：每項顯示出廠值與範圍，留空＝出廠）；「推播測試」Telegram 與 Email 各一鈕；「登入中的 session」清單（session 前綴、建立時間、最後使用、是不是目前這個）與「全部登出」 | o3a |
 | 匿名回報 | 指紋清單（例外型別、標題、路由樣板、受影響安裝數、總次數、首末版本、首末時間），可依版本、來源、標籤篩選；詳細看呼叫框與各版本分布 | o3b |
 | 版本 | 版本清單；補登、改安全修正標記、撤回 | o3b |
 | 實例 | 雲端實例（名稱、版本、最後推送、推送狀態、探測狀態、未結事件數、靜音）；詳細看金鑰（新增、輪替、撤銷、最後使用） | o3c |
@@ -780,6 +784,131 @@ SQLite 與 PostgreSQL 只有 EF 依 provider 產生的型別差異（同維運�
 | 820 | 總覽卡片兩欄；清單隱藏次要欄（首次時間、版本分布）；詳細右側抽屜 |
 | 1366 | 總覽卡片三欄；清單全欄位 |
 | 1920 | 總覽卡片一列六張；清單與詳細並排 |
+
+#### 13.2.1 登入流程（o3a）
+
+控制台的靜態資源（登入頁與前端程式）不需登入就能載入：程式碼本來就在公開 repo，裡面沒有任何資料。**所有資料都在 `/api/*`**，除了下列四支登入端點以外，一律要有效的 session，否則 401。
+
+| 方法 | 路徑 | 要 session | 用途 |
+|---|---|---|---|
+| POST | `/api/login/code` | 否 | 產生並送出登入碼；body 一律忽略 |
+| POST | `/api/login/verify` | 否（要登入挑戰 cookie） | body `{ "code": "…" }`，驗證成功發 session |
+| POST | `/api/logout` | 是 | 作廢目前這個 session |
+| POST | `/api/logout-all` | 是 | 作廢全部 session（含目前這個） |
+| GET | `/api/sessions` | 是 | 登入中的 session 清單（只回前綴與時間） |
+
+流程：
+
+1. 廠商打開控制台，前端打任一支 `/api/*` 拿到 401，顯示登入頁：一個「送登入碼」按鈕，沒有任何輸入框（不收帳號、Email、聊天 id）。
+2. 按下 → `POST /api/login/code`。Worker 依序：
+   1. 檢查設定（§13.2.6），不全回 503 `loginNotConfigured`。
+   2. 檢查 CSRF 標頭（§13.2.5），沒有回 403 `csrf`。
+   3. 檢查發碼頻率（§13.2.3），太快回 429 `codeTooSoon`、超過每小時上限回 429 `codeHourlyLimit`，都帶 `Retry-After`。
+   4. 產生登入挑戰權杖（32 位元組亂數）與登入碼（§13.2.2），在同一個 `db.batch()`：把之前所有還是 `pending` 的登入碼改成 `superseded`（同一時間只有一組碼有效），新增一列 `console_login`（只存雜湊，§13.2.2），寫稽核 `login.codeRequested`。
+   5. 呼叫 Telegram `sendMessage`，`chat_id` **只取 wrangler secret `TELEGRAM_CHAT_ID`**；請求帶的任何欄位都不會成為收件者。訊息不靜音：「🔐 控制台登入碼 `ABCD-EFGH`，5 分鐘內有效、只能用一次。不是你按的就不要輸入：有人打開了登入頁。」（有效分鐘數照設定）
+   6. 送出成功 → 回 202 `{ sent: "telegram", expiresUtc }`，並設登入挑戰 cookie `__Host-fw_login`（值是挑戰權杖；屬性同 §13.2.4，`Max-Age`＝登入碼有效秒數）。**回應、log、稽核都不含登入碼。**
+   7. 送不出去 → §13.2.6。
+3. 廠商在手機看到碼，輸入 → `POST /api/login/verify`。Worker 依序：
+   1. 設定與 CSRF 同上。
+   2. 輸入正規化：去掉空白與連字號、轉大寫；不是 8 個登入碼字元回 400 `codeFormat`（不扣次數、不寫 D1）。
+   3. 沒有挑戰 cookie、找不到對應列、狀態不是 `pending`、已過期（`created_utc`＋`console.loginCodeTtlMinutes`）→ 401 `codeInvalid`。
+   4. **先扣次數再比對**：`UPDATE console_login SET attempts = attempts + 1 WHERE challenge_hash = ? AND state = 'pending' AND attempts < ?`（上限是 `console.loginCodeMaxAttempts`）；影響列數 0 表示次數已用完或已被別的請求用掉，回 401 `codeInvalid`。這樣並行送多個猜測也不會超過上限。
+   5. 以常數時間比對 HMAC（§13.2.2）。不符 → 401 `codeInvalid`，寫稽核 `login.failed`；這次正好用掉最後一次時，把狀態改 `voided`、寫稽核 `login.codeVoided`、推播（§13.2.8）。
+   6. 相符 → `UPDATE … SET state = 'used' WHERE challenge_hash = ? AND state = 'pending'`，影響列數必須是 1（擋並行重放），否則 401 `codeInvalid`。接著一個 `db.batch()`：新增 `console_session`、超過 `console.maxSessions` 時刪掉最後使用時間最舊的、寫稽核 `login.success`。
+   7. 回 204，設 session cookie `__Host-fw_console`、清掉 `__Host-fw_login`；推一則靜音 Telegram「控制台已登入（session `1a2b3c4d`）」。
+4. 錯誤回應只有代碼，畫面一律顯示「登入碼錯誤或已失效，請重新取得」（不區分錯碼、過期、用過，避免透露狀態）；稽核記真正原因（`wrong`、`expired`、`used`、`superseded`、`voided`、`noChallenge`）。
+
+#### 13.2.2 登入碼
+
+- **格式**：8 個字元，字元集是 Crockford Base32 的 32 個符號（`0-9`、`A-Z` 去掉 `I`、`L`、`O`、`U`），顯示成 `XXXX-XXXX`。輸入不分大小寫、忽略空白與連字號。強度 40 位元。
+- **產生**：`crypto.getRandomValues` 取 8 個位元組，每個取低 5 位元對應字元集（32 剛好整除 256，沒有取餘偏差）。不得用 `Math.random`。
+- **只存雜湊**：D1 不存明文碼，也不存挑戰權杖。
+  - `challenge_hash` ＝ hex(HMAC-SHA256(`CONSOLE_SESSION_KEY`, `"fw-console-challenge\n"` ＋ 挑戰權杖))
+  - `code_mac` ＝ hex(HMAC-SHA256(`CONSOLE_SESSION_KEY`, `"fw-console-code\n"` ＋ `challenge_hash` ＋ `"\n"` ＋ 正規化後的碼))
+  - 用 HMAC 而不是單純 SHA-256：碼只有 40 位元，拿到 D1 匯出檔就能窮舉純雜湊；沒有金鑰就算不出來。前綴字串讓同一把金鑰的三種用途（挑戰、碼、session）互不相通。
+  - 碼綁在挑戰上：攻擊者自己按「送登入碼」，碼只會送到廠商的 Telegram，他手上的挑戰對應的碼他看不到；他也拿不到廠商瀏覽器裡的挑戰 cookie。
+- **單次使用**：成功一次就 `used`；新發一組碼時舊的 `superseded`。
+- **有效期**：`console.loginCodeTtlMinutes`（出廠 5 分鐘）。過期的列不即時改狀態（省寫入），驗證時以時間判斷，每日 cron 清掉 24 小時前的列。
+
+`console_login`（`ops_core`，o3a 的 `core/0001`）：
+
+| 欄位 | 型別 | 說明 |
+|---|---|---|
+| `challenge_hash` | TEXT 主鍵 | 見上 |
+| `code_mac` | TEXT | 見上 |
+| `created_utc` | TEXT | 有索引（發碼頻率、每小時上限、清理都用它） |
+| `attempts` | INTEGER | 已比對次數 |
+| `state` | TEXT | `pending`、`used`、`voided`、`superseded`、`sendFailed` |
+| `channel` | TEXT，可空 | `telegram`、`email`；送不出去時 null |
+
+#### 13.2.3 防暴力
+
+| 防線 | 設定（§16.3） | 出廠 | 到了怎樣 |
+|---|---|---|---|
+| 每組碼的比對次數 | `console.loginCodeMaxAttempts` | 5 | 該組碼作廢（`voided`），稽核＋一般推播 |
+| 兩次發碼的最短間隔（全域，不分來源） | `console.loginCodeMinIntervalSeconds` | 60 秒 | 429 `codeTooSoon`，不寫 D1 |
+| 每小時發碼上限（全域，近 60 分鐘的 `console_login` 列數，含送不出去的） | `console.loginCodesPerHour` | 5 | 429 `codeHourlyLimit`，`Retry-After` 到最早那一列滿 60 分鐘；第一次撞到時稽核＋一般推播（同一小時只推一次） |
+
+- 全域計數，不依 IP：控制台只有一位使用者；依 IP 計數擋不住換 IP 的攻擊，還要存 IP。
+- 間隔與每小時上限用條件寫入（`INSERT … SELECT … WHERE NOT EXISTS (近間隔內的列) AND (近一小時列數) < 上限`），影響列數 0 就回 429，避免並行請求繞過。
+- 強度估算：出廠每小時最多 5 組碼 × 5 次＝25 次猜測，每次猜中機率 1／2⁴⁰，持續一年約 2×10⁻⁷；設定拉到上限（20 組 × 10 次）也約 1.6×10⁻⁶。而且每作廢一組碼廠商手機就響一次，攻擊不可能安靜進行。
+- **代價**：任何人都能打登入端點把每小時上限用完，讓廠商最多一小時拿不到碼（O3-U13）；廠商手機會收到「達每小時上限」的推播，知道有人在打。已登入的 session 不受影響。
+
+#### 13.2.4 session
+
+- **權杖**：32 位元組亂數（`crypto.getRandomValues`），base64url 放 cookie。D1 只存 `id_hash` ＝ hex(HMAC-SHA256(`CONSOLE_SESSION_KEY`, `"fw-console-session\n"` ＋ 權杖))，以它查列；拿到 D1 匯出檔不能冒用 session。
+- **cookie**：`__Host-fw_console=<權杖>; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=<console.sessionMaxHours 換成秒>`。`__Host-` 前綴讓瀏覽器拒收帶 `Domain` 或不是 `Path=/`、不是 `Secure` 的同名 cookie，同子網域下的其他 Worker 蓋不掉它。不設 `Domain`。
+- **有效期**：絕對效期 `console.sessionMaxHours`（出廠 24 小時，從登入算）、閒置逾時 `console.sessionIdleMinutes`（出廠 120 分鐘，從最後一次 API 請求算）；兩者先到者為準。逾時回 401 `sessionExpired` 並清 cookie，前端回登入頁。
+- **以伺服器為準**：D1 只存 `created_utc` 與 `last_seen_utc`，每次請求用**目前的**設定值算是否逾時；cookie 的 `Max-Age` 只是讓瀏覽器自己丟掉，不算數。所以把設定改短，既有 session 在下一次請求就照新值判斷；**改設定本身不強制重新登入**。
+- **最後使用時間**：距上次寫入超過 5 分鐘（技術限制）才更新 `last_seen_utc`，省寫入；閒置判斷因此最多寬 5 分鐘。
+- **同時登入數**：`console.maxSessions`（出廠 5）；登入時超過就刪最後使用時間最舊的。
+- **登出**：`/api/logout` 刪掉這一列並清 cookie；`/api/logout-all` 刪掉全部列（稽核 `logout.all`，記刪了幾個）。
+- **緊急全部作廢**：換掉 wrangler secret `CONSOLE_SESSION_KEY` 並重新部署，所有 session 與未用的登入碼都對不上雜湊，立即失效（不必等 D1 清理）。
+- **不另做敏感操作的二次驗證**（O3-T27）：產生推送金鑰、撤銷、改設定都只要有效 session。理由：只有一位使用者，閒置逾時已限制被冒用的時間窗；O5 的自動合併開關若要另加，在 O5 另議。
+
+`console_session`（`ops_core`，`WITHOUT ROWID`）：`id_hash` TEXT 主鍵、`created_utc`、`last_seen_utc`。不存 IP、User-Agent。每日 cron 刪掉已超過絕對效期或閒置逾時的列。
+
+#### 13.2.5 CSRF
+
+**做法：SameSite=Strict＋自訂標頭（O3-T25）**。
+
+- 所有非 GET／HEAD 的 `/api/*`（含四支登入端點）必須帶 `X-FW-Console: 1`，否則 403 `csrf`。跨來源的網頁要帶自訂標頭就得先過 CORS 預檢，控制台 Worker 不回任何 CORS 標頭，預檢一律失敗。
+- 請求有 `Origin` 標頭時必須等於控制台自己的 origin，否則 403 `csrf`。
+- GET 一律不改業務資料（只有 session 的最後使用時間）。
+- 不用 CSRF token：自訂標頭加 SameSite 已足夠，少一份要存、要輪替的狀態。
+- 為什麼不只靠 SameSite：三個 Worker 在同一個 workers.dev 子網域下，彼此可能算同站（取決於 workers.dev 在公共後綴清單的登記方式，⚠️ 未驗證，§21），SameSite 對同站請求不擋；自訂標頭與 `Origin` 檢查不受影響。
+
+#### 13.2.6 fail closed 與送碼失敗
+
+- **設定不全一律拒絕登入**：`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID` 任一為空，或 `CONSOLE_SESSION_KEY` 解不出至少 32 位元組 → 四支登入端點回 503 `loginNotConfigured`，其他 `/api/*` 一律 401（既有 cookie 也一樣，因為算不出雜湊）。不提供任何不需登入的管理路徑、不退回「沒設定就放行」。
+- 讀廠商設定失敗（D1 錯誤）時登入端點回 503，不用出廠值硬跑（缺席不等於通過）。
+- **Telegram 送不出去**（非 2xx、逾時 10 秒，技術限制）：
+  - 部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK` 不是 `on`（出廠）→ 該列改 `sendFailed`、稽核 `login.codeSendFailed`，回 502 `codeNotSent`，畫面顯示「登入碼送不出去，請稍後再試」。不顯示碼、不換別的登入方式。
+  - `CONSOLE_LOGIN_EMAIL_FALLBACK`＝`on` 且 `RESEND_API_KEY`、`VENDOR_ALERT_EMAIL` 都有值 → 以 Resend 寄同一組碼，收件者**只取 wrangler secret `VENDOR_ALERT_EMAIL`**；成功時 `channel`＝`email`、回 202 `{ sent: "email" }`；Resend 也失敗才回 502。`on` 但缺 Resend 設定時視同關閉，控制台總覽顯示「Email 備援已開但未設定」。
+  - 備援開關放在 wrangler 部署設定、不放 D1 的廠商設定：Telegram 壞掉時進不了控制台，改不了 D1 設定；要開就改設定後由 `ops-center.yml` 重新部署。出廠關閉的理由見 O3-U12。
+- 發碼請求被計入每小時上限，送不出去也算（否則 Telegram 故障時可以無限觸發）。
+
+#### 13.2.7 控制台稽核的行為者
+
+`console_audit` 欄位：`created_utc`、`actor`、`session_ref`、`action`、`target`、`summary`。
+
+- `actor`：登入後的動作固定 `vendor`（控制台只有一位使用者，沒有 Email 可記）；登入前的事件（要碼、錯碼、作廢、達上限）記 `anonymous`。
+- `session_ref`：session `id_hash` 的前 8 個十六進位字元；登入前的事件記挑戰 `challenge_hash` 的前 8 碼（沒有挑戰時為空）。前綴只用來對照同一個 session 做了哪些事，不能拿來登入。
+- 別的段要記「是誰按的」的欄位（O5 `alert_type.auto_merge_changed_by`、O6 `remediation_run.approved_by` 等）一律存 `vendor:<session_ref>`。
+- 登入相關動作代碼：`login.codeRequested`、`login.codeSendFailed`、`login.failed`（摘要記原因）、`login.codeVoided`、`login.rateLimited`、`login.success`、`logout`、`logout.all`。
+
+#### 13.2.8 登入的推播
+
+照 §6.5 的通道（Telegram 主、Email 備）。這幾則是安全通知，不受 `notify.telegramRules` 開關影響（列進 §17）：
+
+| 事件 | Telegram | Email |
+|---|---|---|
+| 登入碼本身 | ✓（一般；只送固定聊天） | 只在 `CONSOLE_LOGIN_EMAIL_FALLBACK`＝`on` 且 Telegram 失敗時寄 |
+| 一組碼錯誤次數用完作廢 | ✓（一般） | — |
+| 撞到每小時發碼上限（同一小時一次） | ✓（一般） | — |
+| 登入成功 | ✓（靜音，附 session 前綴） | — |
+
+選一般或靜音的依據沿用 §6.5：要廠商注意的（可能有人在攻擊）用一般；只是留紀錄的（自己剛登入）用靜音，被盜用時廠商回頭翻得到。
 
 ### 13.3 推播訊息的樣子（Telegram，範例）
 
@@ -826,7 +955,13 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 - **來源 IP**：公開端點只拿來當限流鍵，不寫 D1、不寫 log；`fw-ops-public` 關掉 Workers Logs（`observability.enabled: false`）。Cloudflare 平台本身是否另外保留請求中繼資料 ⚠️ 未驗證，隱私說明不寫「Cloudflare 不留 IP」，只寫「Formwright 維運中心不儲存 IP」。
 - **安裝識別碼**是假名化的識別碼，不是匿名。外銷到同意要求更嚴的地區時，精靈說明要請法務看（維運設計 §15 第 9 條照舊）。
 - **和授權的安裝識別碼分開**（[訂閱授權設計](2026-12-05-subscription-license-design.md) §4、§10，2026-12-05）：匿名回報的識別碼（`opsCenter.installationId`）與授權用的安裝識別碼是兩個不同的值、分開產生與存放，兩邊的請求都不攜帶對方的值，避免匿名回報被對回客戶名。畫面與手冊用語建議把本設計的這一個稱「匿名識別碼」，保留「安裝識別碼」給授權頁，免得客戶混淆（屬畫面文案，實作 o3b 時照此命名；本文件其他處沿用「安裝識別碼」是指這個匿名識別碼）。
-- **控制台**：Access＋程式內驗 JWT，兩道；控制台沒有任何能連回產品的功能（O4 之前）。
+- **控制台**（使用者 2026-12-08 裁決 O3-U10 改用 Telegram 一次性登入碼，§13.2）：登入碼只送固定的廠商聊天、只存 HMAC、單次使用、出廠 5 分鐘有效、每組 5 次；session 存 D1 雜湊、`__Host-` cookie（HttpOnly、Secure、SameSite=Strict）、閒置與絕對逾時；寫入 API 要自訂標頭；設定不全一律拒絕。控制台沒有任何能連回產品的功能（O4 之前）。
+  - **和原案 Cloudflare Access 相比少了什麼，以及對策**：
+    1. **少一道 Cloudflare 邊緣驗證**：Access 在請求進 Worker 之前就擋掉未登入者；現在登入端點與靜態資源對網路公開，任何人都能打登入端點、吃請求數、觸發送碼。對策：全域發碼間隔與每小時上限、每組碼次數上限、作廢與撞上限都推播廠商（§13.2.3）；控制台頁面不含資料，`/api/*` 全部要 session。剩下的風險是有人故意用完每小時上限讓廠商一小時登不進來（O3-U13）。
+    2. **只剩一個因素：Telegram 帳號**。Telegram 帳號被盜、或手機沒上鎖被人看到通知，就能登入；Access 原案還能套 Email 一次性碼或外部 IdP 的多因素。對策：Telegram 開兩步驟驗證（使用者自行設定，⚠️ 未驗證目前是否已開）；每次登入成功推一則靜音通知附 session 前綴，被冒用時看得到；「全部登出」與換 `CONSOLE_SESSION_KEY` 可立即踢掉所有 session；閒置 2 小時、絕對 24 小時逾時限制被偷 cookie 的使用時間。Email 備援出廠關閉，避免多一個入口（O3-U12）。
+    3. **session、CSRF、登入碼都是自己寫的程式**，實作錯了沒有 Access 那一道兜底。對策：§24 的登入驗收案例（O3-AC09、AC39–AC47）全部是 `[oc]` 自動測試；安全底線列進 §17 不可設定。
+    4. **少了 Access 的身分與登入紀錄**：稽核記不到 Email，只能記 `vendor`＋session 前綴（§13.2.7）。控制台只有一位使用者，影響是「看不出是哪台裝置」，不是「看不出是誰」。
+    5. Bot token 外洩：拿到 token 的人可以冒用 bot 發訊息，但讀不到 bot 已送出的訊息（Bot API 沒有讀取歷史訊息的方法，⚠️ 外部事實待查證），所以拿不到登入碼；換 token 照 §11 第 7 項。
 - **金鑰**：推送金鑰密封存 D1、產品端只在部署 secret；發版金鑰只在 wrangler secret 與 GitHub secret。
 - **輸入不可信**：推送與匿名回報的字串都可能是攻擊者塞的（公開端點、或某實例被入侵）。控制台一律以文字顯示（Vue 的文字插值，不用 `v-html`）；推播組字只用代碼查表與數字，標題參數裡的字串先過白名單格式（`^[A-Za-z0-9_.:{}/<>@-]{1,200}$`），不合格顯示成「（略）」。這也是 O4 把事件交給 agent 時「資料不是指令」的前提。
 
@@ -871,6 +1006,10 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | O3-U7 | 主控裁決（2026-12-05 domain-advisor 分流，不另問） | 關掉回報後再打開，沿用同一個安裝識別碼；不提供「重新產生」 | 管理員關了一個月再開，維運中心看到同一套的歷史延續 | 簡單；重新產生的需求沒人提過 | 要重新產生：加一個按鈕與稽核，小改 |
 | O3-U8 | 主控裁決（2026-12-05 domain-advisor 分流，不另問） | 地端回報間隔出廠 6 小時、可在政策頁 1–24 小時間調；只在有新錯誤時才送 | 一套系統一天出兩次同一個錯，最晚 6 小時後送一份；整天沒錯就整天不送 | 廠商不需要即時看到地端缺陷（修正要等下一版）；少送也少吃維運中心額度 | 太慢：調政策；太快：維運中心有每日上限擋 |
 | O3-U9 | 主控裁決（2026-12-05 domain-advisor 分流，不另問） | 廠商推播出廠規則照 §6.5 的表：客戶設定類不推、匿名新指紋靜音、Email 只寄嚴重與探測 | 某雲端客戶的公式寫錯一整天，使用者手機不會響；同時 Demo 掛掉就會響並收到信 | 客戶設定類是客戶的事（維運設計 §5.1）；手機只響真的要廠商動手的事 | 都是控制台的設定，改值即可 |
+| O3-U10 | **使用者裁決（2026-12-08）** | 控制台登入改用 Telegram 一次性登入碼（§13.2），不用 Cloudflare Access／Zero Trust | 廠商打開控制台按「送登入碼」，手機 Telegram 收到 8 碼，輸入後進入控制台 | Zero Trust 免費方案也要綁信用卡，使用者不願意；Telegram bot 本來就要開（推播），不多一個帳號 | 少一道 Cloudflare 邊緣驗證、只剩 Telegram 一個因素（§14 控制台條列對策）；日後願意綁卡可改回 Access，session 與 CSRF 的程式仍可保留當第二道 |
+| O3-U11 | 主控裁決（待使用者確認） | 控制台 session 絕對 24 小時、閒置 2 小時逾時；登入成功推一則靜音 Telegram | 早上 9 點登入、中午離開 1.5 小時回來照常用；離開 3 小時或隔天早上要重新取碼；每次登入手機多一則靜音訊息 | 一人使用、每天看一兩次，一天取一次碼不麻煩；閒置 2 小時限制被偷 cookie 或忘了鎖螢幕的時間窗 | 太長（例如 7 天）：cookie 被偷能用一週；太短（例如 30 分鐘）：每次看控制台幾乎都要等 Telegram 取碼。兩個值都是 §16.3 的設定，改值即可 |
+| O3-U12 | 主控裁決（待使用者確認） | Telegram 送不出登入碼時，出廠**不**改寄 Email（部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK` 出廠關） | Telegram 服務中斷的那一小時進不了控制台；推播照常改走 Email（§6.5），所以掛掉與事件仍收得到 | Email 也能收碼等於多一個入口，信箱被盜也能登入；控制台不是收告警的必要路徑 | 若常遇到 Telegram 故障又急著進控制台：改成 `on` 並重新部署（約 2 分鐘）；代價是信箱也成為登入因素 |
+| O3-U13 | 主控裁決（待使用者確認） | 發碼上限是全域的（不分來源）：每 60 秒最多一組、每小時最多 5 組；用完就要等 | 有人不斷按陌生人的登入頁，用完 5 組後廠商自己這一小時也拿不到碼，手機會收到「達每小時上限」 | 不存 IP、依 IP 擋不住換 IP；全域上限讓暴力猜碼實際上不可能（§13.2.3） | 被惡意佔用時廠商最多等一小時（已登入的 session 不受影響）；若不能接受：調高上限（猜中機率仍在 10⁻⁶ 以下）或有網域後在前面加 WAF 規則 |
 
 ### 16.2 技術類（直接決定）
 
@@ -897,6 +1036,19 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | O3-T19 | 維運中心測試用 vitest＋`@cloudflare/vitest-pool-workers`（Workers 執行環境、本機 D1）；部署由 `ops-center.yml` 在 main 改到 `ops-center/**` 且測試通過後跑，`wrangler.jsonc` 由 secrets 產生 | 和產品的 vitest 同一套工具；帳號與資料庫 ID 不進 repo |
 | O3-T20 | 事件新加 `Frames` 欄，新開時寫入、不回填 | 匿名特徵要呼叫框；舊事件沒有原始 stack 的穩定解析，回填不值得 |
 
+以下 O3-T21–T28 是 2026-12-08 改控制台登入時主控定的技術細節（可推翻）：
+
+| # | 決定 | 理由 |
+|---|---|---|
+| O3-T21 | 登入碼 8 個 Crockford Base32 字元（40 位元）、`crypto.getRandomValues` 每位元組取低 5 位元 | 手機好輸入、不易看錯；32 整除 256 沒有取餘偏差；配合次數上限強度足夠（§13.2.3） |
+| O3-T22 | 登入碼綁登入挑戰 cookie；D1 只存挑戰與碼的 HMAC（`CONSOLE_SESSION_KEY`，前綴字串分用途），比對用常數時間 | 攻擊者自己要碼也看不到碼；40 位元的碼純雜湊可窮舉，HMAC 沒金鑰算不出 |
+| O3-T23 | 同一時間只有一組有效碼；先扣次數再比對、用掉時以條件更新確認影響 1 列 | 並行猜測與並行重放都不能繞過上限 |
+| O3-T24 | session 權杖 32 位元組，cookie 用 `__Host-` 前綴＋HttpOnly、Secure、SameSite=Strict、Path=/；D1 只存 HMAC；逾時用目前設定值即時算；最後使用時間 5 分鐘合併寫 | 同子網域的其他 Worker 蓋不掉 cookie；D1 外洩不能冒用；改設定立即生效又不用改舊列；省寫入 |
+| O3-T25 | CSRF 用 SameSite=Strict＋所有非 GET 要 `X-FW-Console: 1`＋`Origin` 檢查，不用 CSRF token；Worker 不回 CORS 標頭 | 同站的 workers.dev 子網域 SameSite 擋不住；自訂標頭逼出預檢；不多一份要存的狀態 |
+| O3-T26 | 發碼頻率與每小時上限全域計算、條件寫入；不存 IP | 單一使用者；依 IP 擋不住也違反「不存 IP」 |
+| O3-T27 | 敏感操作不另做二次驗證；緊急作廢全部 session 靠換 `CONSOLE_SESSION_KEY` | 一人使用、閒置逾時已限縮時間窗；換金鑰不必寫 D1 就全部失效 |
+| O3-T28 | Email 備援開關放 wrangler 部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK`（不放 D1 廠商設定）；收件者只取 `VENDOR_ALERT_EMAIL` | Telegram 壞掉時進不了控制台就改不了 D1；收件者不可由請求帶入 |
+
 ### 16.3 維運中心的設定登記（單一來源：`ops-center/src/shared/settings.ts`）
 
 出廠值與範圍只寫在這一個登記處，D1 `setting` 表只存覆寫值，控制台從 API 讀（鐵則 2 的單一來源，比照產品 `PolicyCatalog`）。
@@ -917,10 +1069,19 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | `anon.maxReportsPerInstallPerDay` | | 24 | 4–200 |
 | `anon.maxReportsPerDay` | 全帳號每日接受份數 | 2000 | 100–20000 |
 | `anon.spreadThreshold` | 擴散推播的安裝數 | 3 | 2–100 |
+| `console.loginCodeTtlMinutes` | 登入碼有效分鐘（§13.2.2） | 5 | 2–15 |
+| `console.loginCodeMaxAttempts` | 每組登入碼可比對次數，用完作廢（§13.2.3） | 5 | 3–10 |
+| `console.loginCodeMinIntervalSeconds` | 兩次發碼的最短間隔（全域） | 60 | 30–600 |
+| `console.loginCodesPerHour` | 近 60 分鐘最多發幾組碼（全域，含送不出去的） | 5 | 3–20 |
+| `console.sessionMaxHours` | session 絕對效期（O3-U11） | 24 | 1–168 |
+| `console.sessionIdleMinutes` | session 閒置逾時（O3-U11）；大於絕對效期時以絕對效期為準 | 120 | 15–720 |
+| `console.maxSessions` | 同時有效的 session 數，超過刪最舊 | 5 | 1–20 |
 | `retention.*` | §9.4 的六項；O4 加 `retention.agentJobs`（出廠 90 天）、O6 加 `retention.remediationDays`（出廠 90 天） | §9.4 | §9.4；30–365 |
 | `ops.masterEnabled`、`agent.*`、`relay.maxCallsPerJob` | 維運中心總開關與 O4 的派工設定，共 15 項（O4 設計 §8.7 的表：`ops.masterEnabled`、`agent.dispatchEnabled`、`agent.minSeverity`、`agent.dispatchAnon`、`agent.dailyJobs`、`agent.maxTurns`、`agent.maxMinutes`、`agent.leaseMinutes`、`agent.maxAttempts`、`agent.jobMaxAgeHours`、`agent.rediagnoseDays`、`agent.runnerOfflineHours`、`agent.instanceTokenDays`、`relay.maxCallsPerJob`，加上上列 `retention.agentJobs`） | O4 §8.7 | O4 §8.7 |
 | `l3.*` | L3 修正 PR 與自動合併的設定（12 項） | O5 §6.11 | O5 §6.11 |
 | `l2.*` | L2 處置的設定（含 `l2.runbook.<id>.enabled`、`l2.suggestionMode` 等） | O6 §9 | O6 §9 |
+
+`console.*` 的範圍本身是安全底線（例如次數最多 10、有效期最長 15 分鐘），控制台只能在範圍內調；範圍改要改程式並經審查。控制台登入的 Email 備援開關 `CONSOLE_LOGIN_EMAIL_FALLBACK`（`on`／其他值＝關，出廠關）是 wrangler 部署設定，不在這張表（理由見 O3-T28）。
 
 IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `limit`、`period` 是部署時設定），改要重新部署；值寫在 `wrangler.example.jsonc` 與本節：IP 每 60 秒 10 次、安裝識別碼每 60 秒 2 次。
 
@@ -942,7 +1103,11 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 - 安裝識別碼隨機產生，不從硬體、網路、機器名稱推導，不沿用 `system.instanceId`。
 - 對外 HTTP 只 https、不跟隨轉址。
 - 公開端點不儲存 IP、不開 Workers Logs。
-- 控制台 Access＋JWT 驗證，未設定時 fail closed。
+- 控制台登入（§13.2）：登入碼只送 `TELEGRAM_CHAT_ID`（備援只寄 `VENDOR_ALERT_EMAIL`），收件者不可由請求帶入；碼用 crypto 安全亂數、8 個 Crockford Base32 字元；D1 只存挑戰、碼與 session 的 HMAC，不存明文；碼單次使用、綁挑戰 cookie；回應、log、稽核不含碼。
+- 控制台 cookie 屬性固定 `__Host-` 前綴、HttpOnly、Secure、SameSite=Strict、Path=/；寫入 API 必須 `X-FW-Console` 標頭且 `Origin` 相符；不回 CORS 標頭。
+- 控制台 `TELEGRAM_*` 或 `CONSOLE_SESSION_KEY` 沒設定時一律拒絕登入（fail closed）；送碼失敗不退回其他登入方式。
+- 登入相關推播（碼作廢、撞上限、登入成功）不能關。
+- `console.*` 設定的範圍（§16.3）。
 - 推播只用代碼查表組字；標題參數過格式白名單。
 
 **技術限制**
@@ -951,6 +1116,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 - 匿名回報：body 16 KB、每份最多 20 件、時間截到整點；回報與查詢的最短間隔 60 分鐘（政策下限）。
 - 「立即檢查」同一管理員 60 秒一次；「已回報廠商」看最近 10 分鐘內的推送成功。
 - 呼叫框最多 3 個、每個 200 字。
+- 控制台：session 最後使用時間最多每 5 分鐘寫一次；送 Telegram 登入碼逾時 10 秒；登入碼紀錄保留 24 小時，過期 session 每日清。
 - 維運中心：時間窗 300 秒；每輪最多探 20 個目標、重試 10 個、送 10 則推播；Telegram 文字截到 3500 字；清理每批 500 列、每日最多 10 批；看門狗 15 分鐘沒有探測樣本算 cron 停擺；GitHub 看門狗每 10 分鐘。
 - 研發期使用 Cloudflare 免費額度（已知限制，§9.3）。
 
@@ -965,11 +1131,11 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 
 ## 19. 切段
 
-三個子段可各自上線，順序 o3a → o3b → o3c。全部等使用者開好帳號（§11 第 1–10 項）才開工。
+三個子段可各自上線，順序 o3a → o3b → o3c。全部等使用者開好帳號才開工：2026-12-08 已開 Cloudflare、Telegram、Resend（§11 開頭的狀態），第 3、4 項開工時先確認。控制台登入（§13.2）屬 o3a。
 
 | 子段 | 內容 | 前置 | migration | 上線後看得到 |
 |---|---|---|---|---|
-| **o3a** 維運中心骨架、探測、推播、看門狗 | `ops-center/` 專案、`fw-ops-ingest`（cron、`/health`）、`ops_core` schema 的探測與推播部分、Telegram 與 Resend 通道、設定登記、每日心跳、`ops-center.yml` 部署、`ops-center-watchdog.yml`；控制台的總覽、探測、設定三個分頁 | 帳號；O1 的 health | 產品無；D1 `core/0001` | Demo 掛掉，廠商手機收到推播 |
+| **o3a** 維運中心骨架、探測、推播、看門狗 | `ops-center/` 專案、`fw-ops-ingest`（cron、`/health`）、`ops_core` schema 的探測與推播部分、Telegram 與 Resend 通道、設定登記、每日心跳、`ops-center.yml` 部署、`ops-center-watchdog.yml`；控制台的 Telegram 登入碼登入（`console_login`、`console_session`、稽核）與總覽、探測、設定三個分頁 | 帳號；O1 的 health | 產品無；D1 `core/0001` | Demo 掛掉，廠商手機收到推播 |
 | **o3b** 地端匿名回報與新版本通知 | 產品：對外 HTTP client、`PolicyDefinition.Edition`、五項政策、`ops.telemetry` 工作、白名單組裝與 schema 驗證、`Frames` 欄、送出紀錄表、「維運中心」分頁（地端）、總覽新版本提示、站內通知種類、精靈步驟、升級客戶的通知與等待期、處理者標示（地端）；維運中心：`fw-ops-public`、`ops_anon` schema、限流、聚合與推播、版本清單與發版登記（`release.yml` 加一步）、控制台匿名回報與版本分頁；`shared/ops-center/` 的 telemetry 與 releases 契約、HMAC 測試向量 | o3a | 產品 `OpsCenterClient`（SQLite、PostgreSQL 各一支）；D1 `anon/0001` | 地端客戶看到送出原文與新版本；廠商看到跨安裝聚合 |
 | **o3c** 雲端事件推送 | 產品：`ops.centerpush` 工作、快照組裝、HMAC 簽章、回應處理、「維運中心」分頁（雲端）、處理者標示（雲端）；維運中心：`/v1/push`、金鑰密封與輪替、快照比對、事件與歷程、推送逾時、控制台實例與事件分頁；push 契約；部署文件的雲端寄信設定（T18） | o3b（共用 HTTP client、送出紀錄表、HMAC） | 產品無（用 o3b 的表）；D1 `core/0002` | 本機雲端實例的事件出現在控制台並推播 |
 
@@ -987,17 +1153,21 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 7. **研發期寄不了雲端客戶的信**：沒有自有網域時 Resend 只能寄給帳號本人（T18 的解法要網域）。雲端版目前沒有客戶，不擋 O3。
 8. **安裝識別碼是假名**：法遵說明要法務看（維運設計 §15 第 9 條）。
 9. **多實例的雲端版**：推送工作靠排程器租約只跑一份；`Frames` 與水位寫在共用資料庫，不受影響。
-10. **控制台的 CPU 10 ms**：JWT 驗證（RS256）與 D1 查詢理論上夠，未實測（§21）。
+10. **控制台的 CPU 10 ms**：每次請求一次 HMAC-SHA256 與 D1 查詢，理論上夠，未實測（§21）。
+11. **控制台登入只靠 Telegram**（O3-U10）：少一道 Cloudflare 邊緣驗證、Telegram 帳號被盜即可登入、發碼上限可被惡意用完讓廠商一小時登不進來；對策見 §14 控制台條列與 §13.2.3。
 
 ## 21. 未驗證（開工第一步實測）
 
 - ⚠️ Rate Limiting binding 在 Workers 免費方案可不可用（o3b 第一步；不行就走 O3-T11 的退路）。
 - ⚠️ `WITHOUT ROWID` 複合主鍵表的 D1 寫入計數是否少一列（o3a 以控制台 D1 指標實測；估算已照保守算）。
-- ⚠️ 控制台與推送收件的 CPU 時間在 10 ms 內（o3a、o3c 以 Workers 指標實測：JWT 驗證、HMAC 驗證、200 件快照比對）。
+- ⚠️ 控制台與推送收件的 CPU 時間在 10 ms 內（o3a、o3c 以 Workers 指標實測：控制台 session 與登入碼的 HMAC、推送 HMAC 驗證、200 件快照比對）。
 - ⚠️ Worker 對 Render（同在 Cloudflare 後面）的探測回應是否正常（o3a 實測）。
 - ⚠️ Resend API key 有沒有「只寄信」的權限選項（§11 第 10 項）。
 - ⚠️ Cloudflare 平台對公開 Worker 的請求是否另外保留 IP（隱私說明的措辭以此為準，§14）。
 - ⚠️ `@cloudflare/vitest-pool-workers` 目前版本與 bun 的相容性（o3a 計畫時查，鎖版本）。
+- ⚠️ workers.dev 在公共後綴清單的登記方式：同一子網域下的三個 Worker 是否算同站（§13.2.5；設計已不依賴 SameSite 單獨防 CSRF，結果只影響說明）。
+- ⚠️ `__Host-` cookie 在本機 `wrangler dev`（http://localhost）是否照樣被瀏覽器接受（o3a 實測；不行就本機測試改用 `wrangler dev --local-protocol https`）。
+- ⚠️ Telegram Bot API 確實無法讀取 bot 已送出的訊息（§14 控制台第 5 點的前提）。
 - ⚠️ Telegram `reply_parameters` 回覆原推播在 bot 對私人聊天的行為（o3a 實測；不行就不回覆，只在文字帶原事件連結）。
 - 本文件的檔案與行號是 2026-12-05 讀 `b80efdd2b` 的結果，計畫階段再核對一次。
 
@@ -1012,10 +1182,12 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 | 5 | 空系統 | 通過 | 推送與回報只讀維運事件與健康檢查，空系統照常；AC 有一條空系統案例（O3-AC31） |
 | 6 | 套件只用定義組成 | 不適用 | 不改積木包、不動套件格式版本 |
 | 7 | ERP 對照 | 通過 | §18 |
-| 8 | 權限 fail closed、驗證不只前端、沒有執行期 DDL | 通過 | 新 API 都是 `ISystemAdminRequest`；不適用版別的政策 PUT 回 409；格式在產品送出前與維運中心收件時各驗一次；控制台 Access＋JWT，未設定 fail closed；D1 migration 是部署時的 SQL 檔 |
+| 8 | 權限 fail closed、驗證不只前端、沒有執行期 DDL | 通過 | 新 API 都是 `ISystemAdminRequest`；不適用版別的政策 PUT 回 409；格式在產品送出前與維運中心收件時各驗一次；控制台 Telegram 登入碼＋伺服器端 session，`TELEGRAM_*` 或 `CONSOLE_SESSION_KEY` 未設定 fail closed；D1 migration 是部署時的 SQL 檔 |
 | 9 | 不限產業 | 通過 | 回報內容與產業無關；Demo 與範例不含任何產業資料 |
 
 ## 23. 需同步修改的既有文件
+
+**同步狀態（2026-12-08 補）：** 控制台登入改 Telegram 登入碼（O3-U10），同步 O4 §12.1 權限表與 §13.4、O5 §3 現況、`alert_type`、§6 稽核與宗旨檢查第 8 項、O6 `remediation_run.approved_by` 與手動執行、roadmap o3a、feature.md O3 行。
 
 **同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已把 O3-U5 定為使用者裁決（2026-12-06：探測目前實際對外的 Demo、網址存 D1 不寫死平台、間隔可設定出廠 60 分鐘），同步維運設計 §4.1 外部探測列、§9 O3 驗收與 U12、roadmap 拆 o3a–o3c。下列各列已逐項同步：維運設計 §4.1、§4.2（額度、B21、白名單、新版本查詢、容量）、§7 兩版差異表、§9（O3 列與驗收）、§11（三項政策、限流出廠值指向 §16.3）、§12、§14 U1／U12、§15 第 12 條、§17.1、§17.2.2；帳號安全設計 T18、§14、§16；安裝版設計 D-03（步驟 5.5）、D-12、AC-14；MCP 設計 §5.6、§17 第 5 點；roadmap 與 feature.md 核對已有。`docs/manual.md`、`docs/deploy.md`、`site/` 隨各段上線時同步；`.gitignore` 加 `ops-center/wrangler.jsonc` 於實作時做，不動。維運設計與 MCP 設計的其他章節由別的同步作業處理。
 
@@ -1097,9 +1269,9 @@ Telegram 替身回 500、Email 替身正常；觸發一則探測失敗。
 
 ### O3-AC09 控制台沒登入被拒 [oc]
 #### 步驟
-不帶 `Cf-Access-Jwt-Assertion`、帶簽章錯的 JWT、帶 `aud` 不符的 JWT 各打一次 `/api/overview`；另把 `ACCESS_AUD` 設為空再打一次合法的。
+各打一次 `GET /api/overview`：不帶 cookie、帶隨機 32 位元組的 `__Host-fw_console`、帶 D1 裡某列 `id_hash` 本身當 cookie 值、帶已超過絕對效期的 session。
 #### 預期
-四次都 403，沒有任何 D1 讀取以外的副作用。
+四次都 401（最後一次回 `sessionExpired` 並清 cookie），沒有任何 D1 讀取以外的副作用；靜態資源（登入頁）不帶 cookie 也能載入，內容不含任何 D1 資料。
 
 ### O3-AC10 雲端推送端到端 [manual]
 #### 前置條件
@@ -1257,7 +1429,7 @@ A 第一次時推「新指紋」一次；A 第二次只加增量次數；C 進�
 #### 步驟
 o3b 上線後連續 3 天，看 Cloudflare 後台 D1 的每日寫入列數。
 #### 預期
-研發期每日不超過 §9.2 估算的 2 倍（約 4,200 列）；超過就回頭查是哪張表。
+研發期每日不超過 §9.2 估算的 2 倍（約 2,300 列；2026-12-08 依合計約 1,150 列更正，原寫 4,200 與當時合計 1,100 也不符）；超過就回頭查是哪張表。
 
 ### O3-AC35 處理者標示 [api]
 #### 步驟
@@ -1282,3 +1454,59 @@ o3b 上線後連續 3 天，看 Cloudflare 後台 D1 的每日寫入列數。
 套 `OpsCenterClient` migration。
 #### 預期
 `Dynamic_OpsCenterSentLog` 與 `Dynamic_OpsIncident.Frames` 存在；`MigrationConsistencyTests` 兩個 provider 都沒有待產生的變更；PostgreSQL 樣板資料庫套 migration 成功。
+
+### O3-AC39 控制台登入成功 [oc][manual]
+#### 前置條件
+`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`、`CONSOLE_SESSION_KEY` 都有值；Telegram 用替身（`[manual]` 用真的 bot）。
+#### 步驟
+帶 `X-FW-Console: 1` 送 `POST /api/login/code`，body 夾帶 `{ "chat_id": "999", "email": "x@example.com" }`；從替身收到的訊息取碼，以小寫加空白輸入 `POST /api/login/verify`；再打 `GET /api/overview`。
+#### 預期
+送碼回 202 `{ sent: "telegram" }`、設 `__Host-fw_login`；替身只收到一次呼叫，`chat_id` 等於 `TELEGRAM_CHAT_ID`（body 夾帶的值被忽略）；回應、Workers log、`console_audit` 都不含碼；`console_login` 的 `code_mac` 不等於碼的純 SHA-256。驗證回 204，`Set-Cookie` 有 `__Host-fw_console`，屬性含 HttpOnly、Secure、SameSite=Strict、Path=/、沒有 Domain；`console_session` 存的不是 cookie 值本身；稽核有 `login.codeRequested`、`login.success`（`actor`＝`vendor`、`session_ref` 為 8 碼）；替身另收到一則 `disable_notification: true` 的「已登入」。`/api/overview` 200。`[manual]`：在 390 與 1366 寬度各登入一次，手機確實收到碼。
+
+### O3-AC40 錯碼與次數用完作廢 [oc]
+#### 步驟
+取得一組碼後，連續送 5 次錯碼，再送正確的碼；另以 10 個並行請求對新的一組碼送錯碼。
+#### 預期
+前 5 次都 401 `codeInvalid`、稽核 5 列 `login.failed`；第 5 次後狀態 `voided`、稽核 `login.codeVoided`、替身收到一則一般（不靜音）推播；之後送正確碼仍 401。並行那組 `attempts` 最後等於 5，不超過上限。送 `ABC`（格式不對）回 400 `codeFormat`、`attempts` 不變。
+
+### O3-AC41 登入碼過期 [oc]
+#### 步驟
+取得碼後手動時鐘前進 5 分 1 秒再輸入正確碼；把 `console.loginCodeTtlMinutes` 改成 10 後重新要一組碼，前進 6 分鐘再輸入。
+#### 預期
+第一次 401 `codeInvalid`、稽核原因 `expired`；改成 10 分鐘後那組在 6 分鐘時成功，挑戰 cookie 的 `Max-Age` 為 600。
+
+### O3-AC42 重放與換挑戰 [oc]
+#### 步驟
+(a) 用成功過的碼與同一個挑戰 cookie 再驗一次；(b) 對同一組碼以兩個並行請求送正確碼；(c) 瀏覽器 A 要碼，瀏覽器 B（沒有 A 的挑戰 cookie）自己也要一組，用 A 的碼配 B 的挑戰驗證；(d) 要第一組碼，等間隔過後要第二組，用第一組的碼驗證。
+#### 預期
+(a) 401；(b) 恰好一個 204、一個 401，只新增一列 session；(c) 401（碼綁挑戰）；(d) 401，第一組狀態 `superseded`。
+
+### O3-AC43 發碼頻率與每小時上限 [oc]
+#### 步驟
+60 秒內送兩次 `POST /api/login/code`；接著每 61 秒送一次直到第 6 次；兩個並行請求同時要碼。
+#### 預期
+60 秒內第二次 429 `codeTooSoon`、帶 `Retry-After`、沒有新增 `console_login` 列；第 6 次 429 `codeHourlyLimit`、`Retry-After` 到第一組滿 60 分鐘、稽核 `login.rateLimited` 與一般推播各一次（再撞一次不再推）；並行那次只成功一個。已登入的 session 照常可用。
+
+### O3-AC44 設定不全 fail closed [oc]
+#### 步驟
+分別讓 `TELEGRAM_BOT_TOKEN` 空、`TELEGRAM_CHAT_ID` 空、`CONSOLE_SESSION_KEY` 空、`CONSOLE_SESSION_KEY` 只有 16 位元組，各打 `POST /api/login/code`、`POST /api/login/verify`，以及帶原本有效 session 的 `GET /api/overview`；另讓廠商設定的 D1 讀取丟錯再要碼。
+#### 預期
+登入端點都 503 `loginNotConfigured`（D1 讀取錯誤那次 503），沒有呼叫 Telegram、沒有寫 `console_login`；`/api/overview` 都 401。
+
+### O3-AC45 CSRF 被擋 [oc]
+#### 步驟
+帶有效 session 對一支寫入 API（例如改設定）與 `POST /api/logout-all`：不帶 `X-FW-Console`；帶標頭但 `Origin` 是 `https://evil.example`；帶標頭與正確 `Origin`。另對 `/api/*` 送 `OPTIONS` 預檢。
+#### 預期
+前兩種 403 `csrf`、沒有寫入；第三種成功；`OPTIONS` 回應沒有任何 `Access-Control-Allow-*` 標頭。
+
+### O3-AC46 登出、全部登出與閒置逾時 [oc]
+#### 步驟
+登入兩個 session A、B；A 打 `/api/logout` 後再用 A 打 `/api/overview`；重新登入 A，B 打 `/api/logout-all` 後 A、B 各打一次；再登入一個 session，手動時鐘前進 121 分鐘不打 API 後打一次；另一個 session 每 30 分鐘打一次、連續 25 小時；最後換 `CONSOLE_SESSION_KEY` 後用仍有效的 session 打一次。
+#### 預期
+登出後 A 401、cookie 被清；全部登出後 A、B 都 401，`console_session` 為空、稽核 `logout.all`；閒置 121 分鐘 401 `sessionExpired`；持續使用的在第 24 小時後 401；換金鑰後 401。`last_seen_utc` 在每 30 分鐘的請求之間只在距上次寫入超過 5 分鐘時更新。
+
+### O3-AC47 Telegram 送不出登入碼 [oc]
+#### 步驟
+Telegram 替身回 500：(a) `CONSOLE_LOGIN_EMAIL_FALLBACK` 未設；(b) 設 `on`、Resend 替身正常；(c) 設 `on` 但 `VENDOR_ALERT_EMAIL` 空。
+#### 預期
+(a) 502 `codeNotSent`、列狀態 `sendFailed`、稽核 `login.codeSendFailed`、回應不含碼；(b) 202 `{ sent: "email" }`，Resend 替身只收到一封、收件者等於 `VENDOR_ALERT_EMAIL`；(c) 同 (a)，總覽顯示「Email 備援已開但未設定」。三種情況都算進每小時上限。
