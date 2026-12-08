@@ -4,6 +4,7 @@ using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.OpsService.Audit;
 using DynamicModules.Application.Dynamic.OpsService.Health;
+using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Ops;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -21,8 +22,20 @@ public sealed record GetIncidentRequest(long Id) : IRequest<ServiceResult>, ISys
 /// <summary>監控頁的組裝（維運設計 §17.5）：目前投影讀資料庫，本實例記憶體裡較新的結果蓋上去並標 fromMemory。</summary>
 public sealed class OpsMonitorReader(
     IHealthCheckRepository checks, IOpsIncidentRepository incidents, IDatabaseHealthProbe dbProbe, HealthCheckEngine engine, IOpsEnvironment env,
-    AuthSettings auth, TimeProvider time)
+    AuthSettings auth, TimeProvider time, ISystemSettingRepository settings, CachedSystemPolicy policy)
 {
+    /// <summary>地端匿名回報的水位（回報開著才有值）；<see cref="LoadCenterAsync"/> 載入後處理者標示才看得到（O3 §12.5）。</summary>
+    private DateTime? anonReportedThrough;
+
+    /// <summary>載入處理者標示要用的維運中心狀態；回傳事件摘要的 handler 在組摘要前呼叫。沒呼叫時照原文字（不會誤標已回報）。</summary>
+    public async Task LoadCenterAsync(CancellationToken ct)
+    {
+        anonReportedThrough = env.Edition == Domain.Policies.PolicyDefinition.OnPremEdition
+            && await policy.BoolAsync(Domain.Policies.PolicyCatalog.OpsTelemetryEnabled, ct)
+            ? Center.OpsCenterTelemetry.ParseUtc(await settings.GetValueAsync(Center.OpsCenterKeys.TelemetryReportedThrough, ct))
+            : null;
+    }
+
     public const int NeedsAttentionMax = 10;
 
     public bool Applicable(HealthCheckDefinition d) => SupportedByDatabase(d) && !DemoExcluded(d);
@@ -79,7 +92,15 @@ public sealed class OpsMonitorReader(
         i.Regression, i.ReopenCount, i.AcknowledgedBy, i.AcknowledgedUtc, i.ResolvedBy, i.ResolvedUtc,
         i.ResolvedReason is { } r ? Camel(r) : null, Handler(i), ManualResolvable(i));
 
-    private string Handler(OpsIncident i) => HandlerOf(i.Category, env.Edition);
+    /// <summary>
+    /// 地端：回報開著、而且這件產品缺陷的最後出現時間不晚於回報水位 → <c>reportedAnon</c>（已匿名回報廠商，O3 §12.5）；其他照 <see cref="HandlerOf"/>。
+    /// 雲端的「已回報廠商」看推送結果，由 o3c 補。
+    /// </summary>
+    private string Handler(OpsIncident i) =>
+        anonReportedThrough is { } through && i.Category == IncidentCategory.Defect
+            && i.Source is IncidentSource.Server or IncidentSource.Client && i.LastSeenUtc <= through
+            ? "reportedAnon"
+            : HandlerOf(i.Category, env.Edition);
 
     /// <summary>處理者標示（§17.2.2；監控頁與告警信共用）：O2 還沒有任何東西送出，產品缺陷不能寫「已回報」。</summary>
     public static string HandlerOf(IncidentCategory category, string edition) => category switch
@@ -107,10 +128,12 @@ public sealed class OpsMonitorReader(
 
 public sealed class GetOpsOverviewHandler(
     OpsMonitorReader reader, IOpsIncidentRepository incidents, IScheduledJobRepository jobs, IAlertChannelRepository channels, IMailSettingsRepository mailSettings,
-    HealthCheckEngine engine, IOpsEnvironment env, IDatabaseInfo database) : IRequestHandler<GetOpsOverviewRequest, ServiceResult>
+    HealthCheckEngine engine, IOpsEnvironment env, IDatabaseInfo database, ISystemSettingRepository settings, CachedSystemPolicy policy)
+    : IRequestHandler<GetOpsOverviewRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetOpsOverviewRequest request, CancellationToken ct)
     {
+        await reader.LoadCenterAsync(ct);
         var unresolved = await incidents.ListUnresolvedAsync(ct);
         var states = await reader.StatesAsync(unresolved, ct);
         var worst = states.Select(s => s.Status).ToList();
@@ -132,8 +155,15 @@ public sealed class GetOpsOverviewHandler(
             overall, engine.PendingCount > 0, engine.PendingCount, engine.PendingDropped, states, counts, attention, jobInfos,
             new ChannelOverview(AlertChannel.Smtp, Alerts.SmtpSettings.From(await mailSettings.GetAsync(ct), channel, requireEnabled: false) is not null, channel?.Enabled ?? false,
                 channel?.LastSuccessUtc, channel?.LastFailureUtc, channel?.ConsecutiveFailures ?? 0),
-            env.Version, env.Commit, env.Edition, database.Provider));
+            env.Version, env.Commit, env.Edition, database.Provider, await LatestReleaseAsync(ct)));
     }
+
+    /// <summary>版本卡的新版本提示（O3 §8.3）：地端、新版本通知開著、不是開發版時才有。</summary>
+    private async Task<Center.LatestRelease?> LatestReleaseAsync(CancellationToken ct) =>
+        env.Edition == Domain.Policies.PolicyDefinition.OnPremEdition && SemanticVersion.TryParse(env.Version, out _)
+        && await policy.BoolAsync(Domain.Policies.PolicyCatalog.OpsUpdateCheckEnabled, ct)
+            ? Center.LatestRelease.Parse(await settings.GetValueAsync(Center.OpsCenterKeys.LatestRelease, ct))
+            : null;
 }
 
 public sealed class ListHealthChecksHandler(OpsMonitorReader reader, IHealthCheckRepository checks, IOpsIncidentRepository incidents)
@@ -191,6 +221,7 @@ public sealed class ListIncidentsHandler(OpsMonitorReader reader, IOpsIncidentRe
 
     public async Task<ServiceResult> Handle(ListIncidentsRequest r, CancellationToken ct)
     {
+        await reader.LoadCenterAsync(ct);
         var limit = r.Limit ?? DefaultLimit;
         if (limit is < 1 or > MaxLimit) return ServiceResult.Invalid("limit", MessageRef.Of(MessageText.AuditLimitOutOfRange, MaxLimit));
         List<IncidentStatus>? statuses = null;
@@ -230,6 +261,7 @@ public sealed class GetIncidentHandler(
 {
     public async Task<ServiceResult> Handle(GetIncidentRequest request, CancellationToken ct)
     {
+        await reader.LoadCenterAsync(ct);
         if (await incidents.GetAsync(request.Id, ct) is not { } i) return ServiceResult.NotFound(MessageRef.Of(MessageText.IncidentNotFound));
         var samples = (await incidents.ListSamplesAsync(i.Id, ct)).Select(s => new IncidentSampleDto(
             s.OccurredUtc, s.RequestId, s.UserId, s.Version, s.Route, s.RawMessage, s.RawStack, s.Browser, s.Locale, s.AuditLogId)).ToList();

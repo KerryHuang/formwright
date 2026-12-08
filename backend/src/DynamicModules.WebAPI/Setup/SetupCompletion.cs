@@ -5,7 +5,9 @@ using DynamicModules.Domain.Policies;
 
 namespace DynamicModules.WebAPI.Setup;
 
-public sealed record SetupCompleteBody(string? Provider, string? ConnectionString, string? AdminPassword, string? SiteName, string? BackupRoot);
+/// <summary>精靈送出的內容；<c>TelemetryEnabled</c>、<c>UpdateCheckEnabled</c> 是「回報與更新」步驟的兩個勾選框（O3 §12.7），沒給＝出廠值。</summary>
+public sealed record SetupCompleteBody(string? Provider, string? ConnectionString, string? AdminPassword, string? SiteName, string? BackupRoot,
+    bool? TelemetryEnabled = null, bool? UpdateCheckEnabled = null);
 
 /// <summary>欄位驗證錯誤：只有代碼與參數，不帶句子（設定模式沒有 IMessageCatalog）。</summary>
 public sealed record SetupFieldError(string Code, IReadOnlyDictionary<string, object>? Params = null);
@@ -66,7 +68,7 @@ public static class SetupCompletion
         var postgres = string.Equals(body.Provider, "postgres", StringComparison.OrdinalIgnoreCase);
 
         // 寫入順序：先 payload、再設定檔、最後作廢設定碼；任一步當機，設定檔還在 Pending，重跑一次就好
-        SetupPayload.Write(dataDirectory, new SetupPayload(passwords.Hash(body.AdminPassword!), siteName));
+        SetupPayload.Write(dataDirectory, new SetupPayload(passwords.Hash(body.AdminPassword!), siteName, body.TelemetryEnabled, body.UpdateCheckEnabled));
 
         if (body.BackupRoot is { Length: > 0 } backupRoot) Section(config, "Backup")["Root"] = backupRoot;
         if (postgres)

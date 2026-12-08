@@ -63,4 +63,4 @@ public sealed record ChannelOverview(string Kind, bool Configured, bool Enabled,
 public sealed record OpsOverview(
     string Overall, bool MemoryOnly, int PendingIncidentWrites, long PendingDropped, IReadOnlyList<HealthCheckState> Checks,
     OpenIncidentCounts OpenIncidents, IReadOnlyList<IncidentSummary> NeedsAttention, IReadOnlyList<ScheduledJobInfo> Jobs,
-    ChannelOverview Channel, string Version, string Commit, string Edition, string Database);
+    ChannelOverview Channel, string Version, string Commit, string Edition, string Database, Center.LatestRelease? LatestRelease = null);

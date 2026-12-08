@@ -40,6 +40,7 @@ COPY --from=frontend /work/sourcemaps ./sourcemaps
 ENV ConnectionStrings__Dynamic="Data Source=/app/data/poc.db" \
     ASPNETCORE_ENVIRONMENT=Production \
     Demo__LoginEnabled=true \
+    OpsCenter__Label=demo \
     Backup__Root=/app/backups \
     PORT=8080
 # 金鑰不留在映像裡：執行時會重新產生

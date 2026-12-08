@@ -1,0 +1,151 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DynamicModules.Application.Dynamic.OpsService.Center;
+using DynamicModules.Application.Dynamic.OpsService.Incidents;
+using DynamicModules.Domain.Entities.Dynamic;
+using FluentAssertions;
+using Xunit;
+
+namespace DynamicModules.ApplicationTests.Dynamic.Ops;
+
+/// <summary>
+/// 維運中心契約（O3-AC22、O3-AC33）：<c>shared/ops-center/cases/</c> 的合法與不合法案例在產品端的 schema 驗證結果要和維運中心一致；
+/// 匿名回報的組裝只放白名單欄位（O3-AC20 的組裝部分；送出流程在 WebAPI 的 <c>OpsCenterTelemetryTests</c>）。
+/// </summary>
+public class OpsCenterContractTests
+{
+    public static IEnumerable<object[]> TelemetryValid() => Cases("telemetry.json", null, "valid");
+    public static IEnumerable<object[]> TelemetryInvalid() => Cases("telemetry.json", null, "invalid");
+    public static IEnumerable<object[]> ReleasesValid() => Cases("releases.json", "releases", "valid");
+    public static IEnumerable<object[]> ReleasesInvalid() => Cases("releases.json", "releases", "invalid");
+
+    [Theory]
+    [MemberData(nameof(TelemetryValid))]
+    public void Telemetry_ValidCases_Pass(string name, string body) =>
+        OpsCenterSchemas.TelemetryError(body).Should().BeNull(name);
+
+    [Theory]
+    [MemberData(nameof(TelemetryInvalid))]
+    public void Telemetry_InvalidCases_Rejected(string name, string body) =>
+        OpsCenterSchemas.TelemetryError(body).Should().NotBeNull(name);
+
+    [Theory]
+    [MemberData(nameof(ReleasesValid))]
+    public void Releases_ValidCases_Pass(string name, string body) =>
+        OpsCenterSchemas.ReleasesError(body).Should().BeNull(name);
+
+    [Theory]
+    [MemberData(nameof(ReleasesInvalid))]
+    public void Releases_InvalidCases_Rejected(string name, string body) =>
+        OpsCenterSchemas.ReleasesError(body).Should().NotBeNull(name);
+
+    [Fact]
+    public void Cases_NotEmpty()
+    {
+        TelemetryValid().Should().NotBeEmpty();
+        TelemetryInvalid().Should().HaveCountGreaterThanOrEqualTo(5);
+        ReleasesValid().Should().NotBeEmpty();
+        ReleasesInvalid().Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void Schema_NotJson_RootError() => OpsCenterSchemas.TelemetryError("{").Should().Be("");
+
+    private static readonly TelemetryPayload.Product Product =
+        new("0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94", null, "1.2.0", "50309a766abc", "sqlite", "linux", true);
+
+    private static OpsIncident Defect(long id, IncidentSource source, DateTime lastSeen, string fingerprint = "1a2b3c4d5e6f7a8b") => new()
+    {
+        Id = id, Fingerprint = fingerprint, FingerprintVersion = 1, Source = source, Category = IncidentCategory.Defect,
+        Severity = IncidentSeverity.Warning, Status = IncidentStatus.Open, Code = "X",
+        TitleKey = source == IncidentSource.Server ? IncidentTitles.ServerError : IncidentTitles.ClientError,
+        TitleParamsJson = IncidentTitles.ToJson(source == IncidentSource.Server
+            ? IncidentTitles.Server("InvalidOperationException", "/api/v3/dynamic/modules/{key}", "sales_order")
+            : IncidentTitles.Client("TypeError", "/m/{key}", "sales_order")),
+        NormalizedMessage = "客戶甲的訂單 {n} 找不到",
+        ModuleKey = "sales_order", RuleKind = "rule", RuleId = 7, Route = "api/v3/dynamic/modules/{key}",
+        Frames = JsonSerializer.Serialize(new[] { "DynamicModules.App.Foo.Handle", "DynamicModules.App.Bar.Run" }),
+        OccurrenceCount = 3, FirstSeenUtc = lastSeen.AddHours(-2).AddMinutes(17), LastSeenUtc = lastSeen,
+        FirstVersion = "1.1.0", LastVersion = "1.2.0", LastRequestId = "req-secret-42",
+    };
+
+    [Fact]
+    public void Build_OnlyWhitelistedFields_HoursTruncated_SchemaValid()
+    {
+        var at = new DateTime(2026, 12, 8, 9, 41, 27, DateTimeKind.Utc);
+        var built = TelemetryPayload.Build(Product, [Defect(1, IncidentSource.Server, at), Defect(2, IncidentSource.Client, at.AddMinutes(5), "0123456789abcdef")])!;
+
+        built.Count.Should().Be(2);
+        built.ThroughUtc.Should().Be(at.AddMinutes(5));
+        OpsCenterSchemas.TelemetryError(built.Json).Should().BeNull();
+        var root = JsonNode.Parse(built.Json)!.AsObject();
+        root.Select(p => p.Key).Should().BeEquivalentTo("schema", "installationId", "label", "product", "runtime", "items");
+        var item = root["items"]![0]!.AsObject();
+        item.Select(p => p.Key).Should().BeEquivalentTo("fingerprint", "fingerprintVersion", "source", "exceptionType", "titleKey", "route",
+            "frames", "count", "firstSeenHour", "lastSeenHour", "firstVersion", "lastVersion");
+        item["firstSeenHour"]!.GetValue<string>().Should().Be("2026-12-08T07:00:00Z");
+        item["lastSeenHour"]!.GetValue<string>().Should().Be("2026-12-08T09:00:00Z");
+        item["exceptionType"]!.GetValue<string>().Should().Be("InvalidOperationException");
+        root["items"]![1]!["exceptionType"]!.GetValue<string>().Should().Be("TypeError");
+        // 訊息原文、模組代碼、規則、請求識別都不送
+        built.Json.Should().NotContain("客戶甲").And.NotContain("sales_order").And.NotContain("req-secret-42").And.NotContain("normalizedMessage")
+            .And.NotContain("moduleKey");
+    }
+
+    [Theory]
+    [InlineData(IncidentSource.Server, IncidentCategory.Config)]
+    [InlineData(IncidentSource.Server, IncidentCategory.Infra)]
+    [InlineData(IncidentSource.Health, IncidentCategory.Defect)]
+    public void Build_NotProductDefect_Skipped(IncidentSource source, IncidentCategory category)
+    {
+        var i = Defect(1, source, new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc));
+        i.Category = category;
+        TelemetryPayload.Build(Product, [i]).Should().BeNull();
+    }
+
+    [Fact]
+    public void Build_BadFieldValues_ReplacedWithSafeValues()
+    {
+        var i = Defect(1, IncidentSource.Server, new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc));
+        i.TitleParamsJson = IncidentTitles.ToJson(IncidentTitles.Server("bad type with spaces", null, null));
+        i.Route = "/api/客戶/1";
+        i.Frames = JsonSerializer.Serialize(new[] { "含中文的框", "DynamicModules.Ok.Run", "a b" });
+        i.FirstVersion = "版本一";
+        var built = TelemetryPayload.Build(Product with { Commit = "not-hex!" }, [i])!;
+        OpsCenterSchemas.TelemetryError(built.Json).Should().BeNull();
+        var item = JsonNode.Parse(built.Json)!["items"]![0]!;
+        item["exceptionType"]!.GetValue<string>().Should().Be("Error");
+        item["route"].Should().BeNull();
+        item["frames"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("DynamicModules.Ok.Run");
+        item["firstVersion"]!.GetValue<string>().Should().Be("unknown");
+        JsonNode.Parse(built.Json)!["product"]!["commit"]!.GetValue<string>().Should().Be("unknown");
+    }
+
+    [Fact]
+    public void Build_Over16KB_DropsNewestFirst()
+    {
+        var at = new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc);
+        var longFrames = JsonSerializer.Serialize(Enumerable.Range(0, 3).Select(n => "DynamicModules." + new string('A', 180) + n).ToArray());
+        var incidents = Enumerable.Range(0, 20).Select(n =>
+        {
+            var i = Defect(n + 1, IncidentSource.Server, at.AddMinutes(n), n.ToString("x16"));
+            i.Frames = longFrames;
+            i.Route = "/" + new string('r', 190);
+            return i;
+        }).ToList();
+        var built = TelemetryPayload.Build(Product, incidents)!;
+        built.Count.Should().BeLessThan(20);
+        System.Text.Encoding.UTF8.GetByteCount(built.Json).Should().BeLessThanOrEqualTo(TelemetryPayload.MaxBytes);
+        built.ThroughUtc.Should().Be(at.AddMinutes(built.Count - 1), "從最舊的開始放，水位停在最後放進去的那件");
+    }
+
+    private static IEnumerable<object[]> Cases(string file, string? section, string kind)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "ops-center", "cases", file))) dir = dir.Parent;
+        if (dir is null) throw new FileNotFoundException($"找不到 shared/ops-center/cases/{file}");
+        var root = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir.FullName, "shared", "ops-center", "cases", file))).RootElement.Clone();
+        var node = section is null ? root : root.GetProperty(section);
+        return node.GetProperty(kind).EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()!, c.GetProperty("body").GetRawText() });
+    }
+}

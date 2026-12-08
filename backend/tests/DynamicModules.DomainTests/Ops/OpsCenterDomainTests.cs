@@ -1,0 +1,82 @@
+using System.Text.Json;
+using DynamicModules.Domain.Ops;
+using FluentAssertions;
+using Xunit;
+
+namespace DynamicModules.DomainTests.Ops;
+
+/// <summary>O3 o3b 的純函式：版本比較（§8.2）、事件的產品呼叫框（§12.3）、HMAC 簽章向量（O3-AC33、O3-T4）。</summary>
+public class OpsCenterDomainTests
+{
+    [Theory]
+    [InlineData("1.2.1", "1.2.0", 1)]
+    [InlineData("1.3.0", "1.2.9", 1)]
+    [InlineData("2.0.0", "1.99.99", 1)]
+    [InlineData("1.10.0", "1.9.0", 1)]          // 數字逐段比，不是字串比
+    [InlineData("1.2.0", "1.2.0", 0)]
+    [InlineData("1.2.0", "1.2.0-rc.1", 1)]      // 正式版大於同號預發版
+    [InlineData("1.2.0-rc.2", "1.2.0-rc.1", 1)]
+    [InlineData("1.2.0-rc.10", "1.2.0-rc.9", 1)] // 預發版的數字段比數值
+    [InlineData("1.2.0.beta", "1.2.0.alpha", 1)]
+    [InlineData("1.2.0-rc.1.1", "1.2.0-rc.1", 1)] // 段數多的較大
+    public void SemanticVersion_Compare(string a, string b, int expected)
+    {
+        SemanticVersion.TryParse(a, out var x).Should().BeTrue();
+        SemanticVersion.TryParse(b, out var y).Should().BeTrue();
+        Math.Sign(x.CompareTo(y)).Should().Be(expected);
+        Math.Sign(y.CompareTo(x)).Should().Be(-expected);
+    }
+
+    [Theory]
+    [InlineData("dev")]
+    [InlineData("")]
+    [InlineData(null)]
+    [InlineData("1.2")]
+    [InlineData("v1.2.0")]
+    [InlineData("1.2.0 ")]
+    [InlineData("1.2.0\n")]
+    [InlineData("1234567890.0.0")]
+    public void SemanticVersion_Invalid_False(string? text) => SemanticVersion.TryParse(text, out _).Should().BeFalse();
+
+    [Fact]
+    public void ProductFrames_OnlyProductPrefix_FirstThree()
+    {
+        ErrorFingerprint.ProductFrames(["Microsoft.AspNetCore.X.Y", "DynamicModules.A.B", "System.Linq.C", "DynamicModules.C.D",
+            "DynamicModules.E.F", "DynamicModules.G.H"]).Should().Equal("DynamicModules.A.B", "DynamicModules.C.D", "DynamicModules.E.F");
+        ErrorFingerprint.ProductFrames(["System.X"]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ForServer_UsesSameFramesAsProductFrames()
+    {
+        string[] frames = ["Microsoft.X", "DynamicModules.A.B", "DynamicModules.C.D"];
+        ErrorFingerprint.ForServer("E", "m", frames, null).Should().Be(ErrorFingerprint.ForServer("E", "m", ErrorFingerprint.ProductFrames(frames), null));
+    }
+
+    public static IEnumerable<object[]> HmacCases() =>
+        Shared("hmac-cases.json").GetProperty("cases").EnumerateArray().Select(c => new object[] { c.GetProperty("name").GetString()!, c });
+
+    [Theory]
+    [MemberData(nameof(HmacCases))]
+    public void Hmac_SharedVectors(string name, JsonElement c)
+    {
+        var body = c.GetProperty("body").GetString()!;
+        OpsCenterSignature.BodySha256(body).Should().Be(c.GetProperty("bodySha256").GetString(), name);
+        var canonical = OpsCenterSignature.Canonical(c.GetProperty("keyId").GetString()!, c.GetProperty("timestamp").GetInt64(),
+            c.GetProperty("method").GetString()!, c.GetProperty("path").GetString()!, body);
+        canonical.Should().Be(c.GetProperty("canonical").GetString(), name);
+        OpsCenterSignature.Sign(OpsCenterSignature.KeyFromBase64Url(c.GetProperty("key").GetString()!), canonical)
+            .Should().Be(c.GetProperty("signature").GetString(), name);
+    }
+
+    [Fact]
+    public void Hmac_HasVectors() => HmacCases().Should().NotBeEmpty();
+
+    internal static JsonElement Shared(string file)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "shared", "ops-center", file))) dir = dir.Parent;
+        if (dir is null) throw new FileNotFoundException($"找不到 shared/ops-center/{file}");
+        return JsonDocument.Parse(File.ReadAllText(Path.Combine(dir.FullName, "shared", "ops-center", file))).RootElement.Clone();
+    }
+}

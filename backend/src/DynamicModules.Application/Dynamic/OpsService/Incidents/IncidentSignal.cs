@@ -26,6 +26,8 @@ public sealed record IncidentSignal
     public string? RuleKind { get; init; }
     public long? RuleId { get; init; }
     public string? Route { get; init; }
+    /// <summary>只有 server、client：前三個產品呼叫框（O3 §12.3），事件新開時寫進 <c>OpsIncident.Frames</c>。</summary>
+    public IReadOnlyList<string>? Frames { get; init; }
     public long Count { get; init; } = 1;
     public required DateTime OccurredUtc { get; init; }
     public required string Version { get; init; }

@@ -309,6 +309,10 @@ public static class MessageText
         // 產品內備份（備份設計 §11、§5.5）
         BackupInProgress = nameof(BackupInProgress), BackupNotConfigured = nameof(BackupNotConfigured),
         BackupLocationPending = nameof(BackupLocationPending),
+        // 廠商維運中心（O3 設計 §12.4、§12.6；組 MessageRef 在 OpsService/Center/OpsCenterMessages.cs）
+        PolicyNotApplicable = nameof(PolicyNotApplicable), OpsCenterNotConfigured = nameof(OpsCenterNotConfigured),
+        OpsCenterUpdateCheckDisabled = nameof(OpsCenterUpdateCheckDisabled), OpsCenterCheckTooSoon = nameof(OpsCenterCheckTooSoon),
+        OpsCenterNotApplicable = nameof(OpsCenterNotApplicable),
         // 還原後清掉的執行中紀錄寫進歷程的說明（備份設計 §6.5）
         BackupRestoredSetComplete = nameof(BackupRestoredSetComplete), BackupRestoredSetIncomplete = nameof(BackupRestoredSetIncomplete),
         // task-errors
@@ -2930,6 +2934,22 @@ public static class MessageText
             "ทำ \"{0}\" ในสถานะปัจจุบันของรายการไม่ได้",
             "Không thể chạy \"{0}\" ở trạng thái hiện tại của bản ghi"),
         // s2f:end
+        // o3b
+        [PolicyNotApplicable] = ("這個政策不適用於目前的版別（地端或雲端）", "This policy does not apply to this edition (on-premises or cloud)",
+            "นโยบายนี้ใช้กับรุ่นปัจจุบัน (ติดตั้งในองค์กรหรือคลาวด์) ไม่ได้",
+            "Chính sách này không áp dụng cho phiên bản hiện tại (tại chỗ hoặc đám mây)"),
+        [OpsCenterNotConfigured] = ("這套系統沒有設定廠商維運中心網址，無法查詢新版本", "No vendor operations center address is set for this system, so new versions cannot be checked",
+            "ระบบนี้ไม่ได้ตั้งค่าที่อยู่ศูนย์ปฏิบัติการของผู้ขาย จึงตรวจสอบเวอร์ชันใหม่ไม่ได้",
+            "Hệ thống này chưa đặt địa chỉ trung tâm vận hành của nhà cung cấp nên không thể kiểm tra phiên bản mới"),
+        [OpsCenterUpdateCheckDisabled] = ("新版本通知已關閉，請先在政策開啟", "New version notifications are turned off. Turn them on in policies first",
+            "การแจ้งเตือนเวอร์ชันใหม่ปิดอยู่ โปรดเปิดในนโยบายก่อน",
+            "Thông báo phiên bản mới đang tắt, vui lòng bật trong chính sách trước"),
+        [OpsCenterCheckTooSoon] = ("剛檢查過，請 {0} 秒後再試", "Checked just now. Try again in {0} seconds",
+            "เพิ่งตรวจสอบไป โปรดลองอีกครั้งใน {0} วินาที",
+            "Vừa kiểm tra xong, vui lòng thử lại sau {0} giây"),
+        [OpsCenterNotApplicable] = ("雲端版由廠商維運，不需要查詢新版本", "The cloud edition is maintained by the vendor and does not need to check for new versions",
+            "รุ่นคลาวด์ดูแลโดยผู้ขาย จึงไม่ต้องตรวจสอบเวอร์ชันใหม่",
+            "Bản đám mây do nhà cung cấp vận hành nên không cần kiểm tra phiên bản mới"),
     };
 
     /// <summary>給 <see cref="Localization.BuiltinServerText"/> 合併用（鍵不加前綴）。</summary>

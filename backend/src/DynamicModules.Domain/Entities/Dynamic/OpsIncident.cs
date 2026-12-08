@@ -39,6 +39,11 @@ public class OpsIncident
     public long? RuleId { get; set; }
     /// <summary>路由樣板。</summary>
     public string? Route { get; set; }
+    /// <summary>
+    /// 只有 server、client：前三個產品呼叫框的 JSON 陣列（O3 設計 §12.3；伺服器 <c>DynamicModules.命名空間.類別.方法</c>，前端 <c>函式@檔名</c>）。
+    /// 事件新開時寫入、之後不更新（同指紋的框本來就相同）；O3 之前開的事件是 null，匿名回報送空陣列。
+    /// </summary>
+    public string? Frames { get; set; }
     public long OccurrenceCount { get; set; }
     public DateTime FirstSeenUtc { get; set; }
     public DateTime LastSeenUtc { get; set; }
@@ -59,6 +64,9 @@ public class OpsIncident
 
     // 技術限制（維運設計 §17.9）
     public const int TitleParamsMax = 2000, NormalizedMessageMax = 200;
+
+    /// <summary><see cref="Frames"/> 的長度上限與每個框的字數上限（技術限制，O3 §12.3）。</summary>
+    public const int FramesMax = 700, FrameMax = 200;
 }
 
 /// <summary>

@@ -24,6 +24,8 @@ public enum PolicyKind { Integer, Boolean, Choice, RoleSet, CodeList, Recipients
 /// <see cref="GroupsOnly"/> 的 Recipients 只收 <c>group:&lt;id&gt;</c>（帳號安全設計 T26：強制雙因素的群組），其他項目一律不合法。
 /// CodeSet（多選代碼，MCP 設計 §6.4）：從 <see cref="Options"/> 挑任意幾個、依選項順序、逗號分隔、可為空；<see cref="Required"/> 是寫死的地板，
 /// 一定要全部包含（少一個就不合法）。和 RoleSet 的差別只在地板，前端把地板項目顯示成勾選且不能取消。
+/// <see cref="Edition"/> 是適用的版別（O3 設計 §12.4）：null 兩版都有、<see cref="OnPremEdition"/> 或 <see cref="CloudEdition"/>；
+/// 政策清單只列目前版別適用的，不適用的不能設定（409 <c>policyNotApplicable</c>）。讀值的程式照讀，由工作自己先看版別。
 /// </summary>
 public sealed partial record PolicyDefinition(
     string Code,
@@ -39,8 +41,15 @@ public sealed partial record PolicyDefinition(
     IReadOnlyList<string>? DynamicRecipients = null,
     PolicyModuleTarget Target = PolicyModuleTarget.Main,
     bool GroupsOnly = false,
-    IReadOnlyList<string>? Required = null)
+    IReadOnlyList<string>? Required = null,
+    string? Edition = null)
 {
+    /// <summary>版別代碼，與部署設定 <c>Ops:Edition</c> 的值相同。</summary>
+    public const string OnPremEdition = "OnPrem", CloudEdition = "Cloud";
+
+    /// <summary>這個政策在目前版別是否適用（<paramref name="edition"/> 是部署的版別）。</summary>
+    public bool AppliesToEdition(string edition) => Edition is null || string.Equals(Edition, edition, StringComparison.Ordinal);
+
     /// <summary>收件人政策的動態項目：該規則的最後修改者（沒有就建立者；停用的略過）。</summary>
     public const string RuleEditor = "ruleEditor";
 

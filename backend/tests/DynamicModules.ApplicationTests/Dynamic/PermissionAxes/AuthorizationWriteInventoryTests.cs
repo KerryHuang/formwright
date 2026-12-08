@@ -114,6 +114,7 @@ public class AuthorizationWriteInventoryTests
         new($"{Repo}ApprovalRepositories.cs", "TryBumpRowVersionAsync"), // 簽核實例（ApprovalInstance）列版本
         new($"{Repo}ApprovalRepositories.cs", "TryClaimReminderAsync"), // 簽核任務（ApprovalTask）提醒認領
         new($"{Repo}AuditLogRepository.cs", "PurgeBatchAsync"),       // 稽核紀錄（AuditLogEntry）分批清除
+        new($"{Repo}OpsCenterSentLogRepository.cs", "PurgeBatchAsync"), // 維運中心送出紀錄（OpsCenterSentLog）分批清除，PurgeOpsBatchRequest 交易＋清理稽核（O3 §12.3）
         new($"{Repo}EffectsRepositories.cs", "PurgeOlderThanAsync"),  // 操作紀錄（OperationRecord）清除
         new($"{Repo}DataFeedRunRepository.cs", "DeleteByAppAsync"),   // 外部資料來源執行狀態（DataFeedRun）刪除應用程式時清除，DeleteAppRequest 交易內（s2ha）
         new($"{Repo}HealthCheckRepository.cs", "TouchProbeAsync"),    // 健康檢查（HealthCheck）探測時間

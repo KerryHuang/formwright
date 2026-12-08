@@ -253,6 +253,28 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition OpsBackupManualRetentionDays =
         new("ops.backupManualRetentionDays", "ops", PolicyKind.Integer, PolicyScope.System, "7", 1, 365, Unit: "days");
 
+    /// <summary>O3（設計 §7.1）：匿名錯誤回報給廠商維運中心（只限地端版；只送錯誤特徵、版本與安裝識別碼）。</summary>
+    public static readonly PolicyDefinition OpsTelemetryEnabled =
+        new("ops.telemetryEnabled", "ops", PolicyKind.Boolean, PolicyScope.System, "true", Edition: PolicyDefinition.OnPremEdition);
+
+    /// <summary>O3（設計 §8.2）：查詢廠商維運中心的版本清單、有新版本時通知（只限地端版；不送任何識別資料）。</summary>
+    public static readonly PolicyDefinition OpsUpdateCheckEnabled =
+        new("ops.updateCheckEnabled", "ops", PolicyKind.Boolean, PolicyScope.System, "true", Edition: PolicyDefinition.OnPremEdition);
+
+    /// <summary>O3（設計 §7.3）：<c>ops.telemetry</c> 工作（匿名回報與新版本查詢）的間隔（分鐘）。</summary>
+    public static readonly PolicyDefinition OpsTelemetryIntervalMinutes =
+        new("ops.telemetryIntervalMinutes", "ops", PolicyKind.Integer, PolicyScope.System, "360", 60, 1440, Unit: "minutes",
+            Edition: PolicyDefinition.OnPremEdition);
+
+    /// <summary>O3（設計 §5.1）：雲端版推送事件到廠商維運中心的間隔（分鐘；推送工作在 o3c）。</summary>
+    public static readonly PolicyDefinition OpsCenterPushMinutes =
+        new("ops.centerPushMinutes", "ops", PolicyKind.Integer, PolicyScope.System, "1", 1, 60, Unit: "minutes",
+            Edition: PolicyDefinition.CloudEdition);
+
+    /// <summary>O3（設計 §12.3）：「最近送出內容」（送給廠商維運中心的原文紀錄）保留天數，由 <c>ops.upkeep</c> 清除。</summary>
+    public static readonly PolicyDefinition OpsCenterSentLogRetentionDays =
+        new("ops.centerSentLogRetentionDays", "ops", PolicyKind.Integer, PolicyScope.System, "30", 7, 90, Unit: "days");
+
     /// <summary>A3：一個簽核流程的關卡數。</summary>
     public static readonly PolicyDefinition ApprovalMaxStages =
         new("approval.maxStages", "approval", PolicyKind.Integer, PolicyScope.Module, "10", 1, 20, Unit: "count");
@@ -619,6 +641,7 @@ public static class PolicyCatalog
          OpsRuleLoopTriggersPerRecord, OpsRuleLoopWindowMinutes,
          OpsConfigIssueRecipients, OpsAlertRecipients, OpsAlertEmailCategories, OpsAlertEmailMinSeverity, OpsAlertEmailMaxPerHour,
          OpsLoginFailureWindowMinutes, OpsSchedulerLagIntervals, OpsBackupHour, OpsBackupRetentionCount, OpsBackupManualRetentionDays,
+         OpsTelemetryEnabled, OpsUpdateCheckEnabled, OpsTelemetryIntervalMinutes, OpsCenterPushMinutes, OpsCenterSentLogRetentionDays,
          ApprovalMaxStages, ApprovalMaxBranches, ApprovalMaxApprovers, ApprovalMaxDueHours, ApprovalMaxCommentLength, ApprovalMaxManagerLevel,
          ApprovalAllowSelfApproval, ApprovalAdminBypassTransitionGroups, ApprovalMaxAddSignUsers, ApprovalMaxAddSignStages,
          ApprovalOverdueReminderHours, ApprovalDefaultFallbackApprovers, ApprovalAlertRecipients,

@@ -149,6 +149,8 @@ public static class AuditActions
         // 產品內備份（備份設計 §12）：立即備份（含被拒）、保留清理刪掉一份；排程備份本身記在歷程表
         new("backup.request", Ops, W),
         new("backup.prune", Ops, W),
+        // 廠商維運中心（O3 設計 §12.6）：管理員按「立即檢查」新版本
+        new("opsCenter.checkUpdate", Ops, W),
         // AI 連線（MCP 設計 §8.1；mcp1a 判斷 17）：被政策擋下的連線、權杖管理是一般寫入；工具呼叫與不存在的工具是唯讀
         new("mcp.access", Mcp, W),
         new("mcp.token.create", Mcp, W),

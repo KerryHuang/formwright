@@ -127,6 +127,8 @@ builder.Services.AddSingleton<ClientErrorThrottle>();
 // 維運資訊：這個程序的身分與建置／部署資訊
 builder.Services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.IOpsEnvironment, OpsEnvironment>();
 builder.Services.AddSingleton(sp => DynamicModules.Application.Dynamic.OpsService.OpsInstance.Create(sp.GetRequiredService<TimeProvider>()));
+// 廠商維運中心（O3 設計 §12.1）：匿名回報與新版本查詢的 HTTP client；OpsCenter:PublicUrl 沒設時不送
+OpsCenterHttpClient.Register(builder.Services);
 // 背景排程器：工作登記在 AddApplication；Ops:Scheduler:Enabled=false 時不跑（多實例只讓其中一台跑、除錯用）
 builder.Services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.Scheduling.JobRunner>();
 builder.Services.AddMaintenanceGatedHostedService<SchedulerHostedService>();
@@ -378,10 +380,11 @@ static async Task<bool> InitializeDatabaseAsync(WebApplication app, string? data
         const string siteNameKey = DynamicModules.Application.Dynamic.MailService.SiteName.Key;
         var settings = scope.ServiceProvider.GetRequiredService<DynamicModules.Domain.Repositories.Dynamic.ISystemSettingRepository>();
         if (await settings.GetValueAsync(siteNameKey, CancellationToken.None) is null)
-        {
             await settings.SetAsync(siteNameKey, setupPayload.SiteName, CancellationToken.None);
-            await db.SaveChangesAsync();
-        }
+        // 回報與更新的勾選值與同意標記（O3 §12.7）；存檔成功才更新政策快取
+        var applyOpsCenter = await setupPayload.ApplyOpsCenterAsync(settings, systemPolicy, CancellationToken.None);
+        await db.SaveChangesAsync();
+        applyOpsCenter();
         DynamicModules.WebAPI.Setup.SetupPayload.Delete(installDataDirectory!);
     }
     // 救援設定沒移除、金鑰不落地或可能遺失：開事件提醒（帳號安全設計 §8.7、§8.11）。啟動步驟直接建 Mediator（照樣走管線與交易），

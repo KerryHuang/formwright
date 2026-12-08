@@ -44,6 +44,10 @@ public static class NotificationKinds
     public const string OpsIncident = "opsIncident";
     /// <summary>任務規則被自動暫停（o2d 寫入）。</summary>
     public const string OpsRulePaused = "opsRulePaused";
+    /// <summary>有新版本（O3 設計 §8.3）：DataJson 帶 titleKey <c>ops.title.updateAvailable</c>、params version、security；每個版本只發一次。</summary>
+    public const string OpsUpdateAvailable = "opsUpdateAvailable";
+    /// <summary>升級上來的安裝第一次送匿名回報前的說明（O3 設計 §7.1）：DataJson 帶 titleKey <c>ops.title.telemetryNotice</c>、params hours。</summary>
+    public const string OpsTelemetryNotice = "opsTelemetryNotice";
     /// <summary>變更再確認後不能自動調整的下游（s2f 設計 §6.3）：DataJson 帶 <c>lines</c>（每筆一行，最多 20 行加總數句）。</summary>
     public const string IntegrationAmendNotice = "integrationAmendNotice";
     /// <summary>外部資料來源連續失敗（tx1a §7.3）：DataJson 同 <see cref="IntegrationAmendNotice"/> 帶 <c>lines</c>（失敗原因一行）。</summary>

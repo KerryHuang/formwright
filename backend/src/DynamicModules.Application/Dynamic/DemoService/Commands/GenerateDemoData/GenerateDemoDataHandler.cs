@@ -1,15 +1,17 @@
 using System.Globalization;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Uploads;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
 using MediatR;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DynamicModules.Application.Dynamic.DemoService.Commands.GenerateDemoData;
 
 /// <summary>衝突檢查（交易已由 TransactionBehavior 開始）→ 規劃各情境的步驟 → 建示範人員 → 建結構 → 依模擬時間排序執行。</summary>
 public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people, DemoStructure structure,
-    ISystemSettingRepository settings, IUnitOfWork uow)
+    ISystemSettingRepository settings, IUnitOfWork uow, AuthSettings auth, IServiceProvider services)
     : IRequestHandler<GenerateDemoDataRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GenerateDemoDataRequest request, CancellationToken ct)
@@ -40,6 +42,8 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         failed = await DemoShowcase.ApplyAsync(context!, ct);
         if (failed is not null) return failed;
         progress.Step();
+        // 維運中心的示範（O3 §13.4）只在 Demo 站：客戶安裝產生 Demo 資料時不寫同意標記
+        if (auth.DemoLoginEnabled) await services.GetRequiredService<DemoOpsCenter>().ApplyAsync(ct);
         // 資料日期停在這天；Demo 登入開啟時報表以它為基準日
         await settings.SetAsync(SystemSetting.DemoGeneratedOn, request.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ct);
         await uow.CommitAsync(ct);

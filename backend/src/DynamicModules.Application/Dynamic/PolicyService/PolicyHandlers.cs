@@ -3,6 +3,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
+using DynamicModules.Application.Dynamic.OpsService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Policies;
@@ -15,12 +16,14 @@ namespace DynamicModules.Application.Dynamic.PolicyService;
 // 政策設定 API（設計 docs/superpowers/specs/2026-11-11-policy-settings-design.md §7）。
 // 權限由 pipeline 負責：系統政策走 SystemAdminBehavior，模組政策走設計權（共用主檔另要系統管理員）。
 
-public class GetSystemPoliciesHandler(IPolicyReader reader, PolicyOptionSource options) : IRequestHandler<GetSystemPoliciesRequest, ServiceResult>
+public class GetSystemPoliciesHandler(IPolicyReader reader, PolicyOptionSource options, IOpsEnvironment env)
+    : IRequestHandler<GetSystemPoliciesRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetSystemPoliciesRequest request, CancellationToken ct)
     {
         var items = new List<SystemPolicyResponse>();
-        foreach (var def in PolicyCatalog.All)
+        // 只列目前版別適用的政策（O3 設計 §12.4）
+        foreach (var def in PolicyCatalog.All.Where(d => d.AppliesToEdition(env.Edition)))
             items.Add(PolicyJson.System(def, await reader.ResolveAsync(def, null, ct), options.Of(def)));
         return ServiceResult.Success(items);
     }
@@ -29,7 +32,7 @@ public class GetSystemPoliciesHandler(IPolicyReader reader, PolicyOptionSource o
 public class UpdateSystemPolicyHandler(
     ISystemSettingRepository settings, IPolicyReader reader, IUnitOfWork uow, IAccountRepository accounts, IPermissionRepository permissions,
     AuditContext audit, IEnumerable<IPolicyChangeHook> hooks, CachedSystemPolicy cache, AfterCommitActions afterCommit,
-    PolicyOptionSource options, IInstalledLocales installed, AuthSettings auth)
+    PolicyOptionSource options, IInstalledLocales installed, AuthSettings auth, IOpsEnvironment env)
     : IRequestHandler<UpdateSystemPolicyRequest, ServiceResult>
 {
     /// <summary>
@@ -42,6 +45,8 @@ public class UpdateSystemPolicyHandler(
     public async Task<ServiceResult> Handle(UpdateSystemPolicyRequest request, CancellationToken ct)
     {
         if (PolicyCatalog.Find(request.Code) is not { } def) return ServiceResult.NotFound(PolicyMessages.NotFound);
+        // 代碼存在、只是這一版用不到：409，不寫值、不留稽核（O3 設計 §12.4、O3-AC30）
+        if (!def.AppliesToEdition(env.Edition)) return PolicyMessages.NotApplicable();
         // Demo 站「帳號安全」分類唯讀（帳號安全設計 §8.7 末段、§10、§22 Demo 完整性守衛）：訪客都是 admin，改了會讓其他訪客的示範壞掉
         if (auth.DemoLoginEnabled && def.Category == AuthCategory)
             return ServiceResult.Forbidden(MessageRef.Of(MessageText.PolicyDemoSite), AccountService.TwoFactor.TwoFactorErrors.DemoSiteCode);

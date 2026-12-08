@@ -87,6 +87,12 @@ public class OpsIncidentRepository(DynamicDbContext db) : IOpsIncidentRepository
             .Where(i => i.Status == IncidentStatus.Open && i.Severity == IncidentSeverity.Critical && (i.LastNotifiedUtc == null || i.LastNotifiedUtc < cutoffUtc))
             .OrderBy(i => i.Id).Take(take).Select(i => i.Id).ToListAsync(ct);
 
+    public Task<List<OpsIncident>> ListTelemetryCandidatesAsync(DateTime? afterUtc, int take, CancellationToken ct) =>
+        Incidents.AsNoTracking()
+            .Where(i => i.Category == IncidentCategory.Defect && (i.Source == IncidentSource.Server || i.Source == IncidentSource.Client)
+                && (afterUtc == null || i.LastSeenUtc > afterUtc))
+            .OrderBy(i => i.LastSeenUtc).ThenBy(i => i.Id).Take(take).ToListAsync(ct);
+
     public async Task<int> ExpireBatchAsync(IReadOnlyCollection<IncidentSource> sources, IReadOnlyCollection<string> excludeCodes, DateTime cutoffUtc,
         DateTime nowUtc, int batchSize, CancellationToken ct)
     {

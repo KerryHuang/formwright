@@ -76,9 +76,11 @@ public static partial class ErrorFingerprint
     }
 
     public static string ForServer(string exceptionType, string? message, IEnumerable<string> frames, string? routeTemplate) =>
-        Hash(["server", exceptionType, NormalizeMessage(message),
-            string.Join("|", frames.Where(f => f.StartsWith(ProductPrefix, StringComparison.Ordinal)).Take(FrameCount)),
-            routeTemplate ?? ""]);
+        Hash(["server", exceptionType, NormalizeMessage(message), string.Join("|", ProductFrames(frames)), routeTemplate ?? ""]);
+
+    /// <summary>伺服器指紋用的產品框：<see cref="ProductPrefix"/> 開頭的前 <see cref="FrameCount"/> 個（事件的 <c>Frames</c> 欄也存這幾個，O3 §12.3）。</summary>
+    public static IReadOnlyList<string> ProductFrames(IEnumerable<string> frames) =>
+        frames.Where(f => f.StartsWith(ProductPrefix, StringComparison.Ordinal)).Take(FrameCount).ToList();
 
     public static string ForClient(string kind, string? name, string? message, IReadOnlyList<string> frames, string? routeTemplate) =>
         Hash(["client", kind, name ?? "", NormalizeMessage(message),

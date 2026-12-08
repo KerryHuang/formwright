@@ -139,6 +139,7 @@ public sealed class IncidentStateHandlers(
         if (await incidents.GetAsync(r.Id, ct) is not { } i) return ServiceResult.NotFound(MessageRef.Of(MessageText.IncidentNotFound));
         if (!await incidents.TryAcknowledgeAsync(i.Id, user.UserId, time.GetUtcNow().UtcDateTime, ct)) return StateChanged();
         audit.Target(label: i.TitleKey);
+        await reader.LoadCenterAsync(ct);
         return ServiceResult.Success(reader.Summary((await incidents.GetAsync(i.Id, ct))!));
     }
 
@@ -155,6 +156,7 @@ public sealed class IncidentStateHandlers(
             return StateChanged();
         audit.Target(label: i.TitleKey);
         if (r.Note is { Length: > 0 } note) audit.Detail("note", note);
+        await reader.LoadCenterAsync(ct);
         return ServiceResult.Success(reader.Summary((await incidents.GetAsync(i.Id, ct))!));
     }
 

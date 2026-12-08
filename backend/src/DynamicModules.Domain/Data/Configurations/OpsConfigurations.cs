@@ -91,6 +91,7 @@ public class OpsIncidentConfiguration : IEntityTypeConfiguration<OpsIncident>
         b.Property(x => x.ModuleKey).HasMaxLength(100);
         b.Property(x => x.RuleKind).HasMaxLength(20);
         b.Property(x => x.Route).HasMaxLength(200);
+        b.Property(x => x.Frames).HasMaxLength(OpsIncident.FramesMax);
         b.Property(x => x.FirstSeenUtc).AsUtc();
         b.Property(x => x.LastSeenUtc).AsUtc();
         b.Property(x => x.FirstVersion).HasMaxLength(50);
@@ -258,5 +259,21 @@ public class AlertOutboxConfiguration : IEntityTypeConfiguration<AlertOutbox>
         b.HasIndex(x => x.SentUtc);
         b.HasIndex(x => x.CreatedUtc);
         b.HasIndex(x => x.DigestOutboxId);
+    }
+}
+
+/// <summary>送給廠商維運中心的原文紀錄（O3 設計 §12.3）；原文是 text，不設長度。</summary>
+public class OpsCenterSentLogConfiguration : IEntityTypeConfiguration<OpsCenterSentLog>
+{
+    public void Configure(EntityTypeBuilder<OpsCenterSentLog> b)
+    {
+        b.ToTable("Dynamic_OpsCenterSentLog");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.SentUtc).AsUtc();
+        b.Property(x => x.Kind).HasMaxLength(OpsCenterSentLog.KindMax);
+        b.Property(x => x.Endpoint).HasMaxLength(OpsCenterSentLog.EndpointMax);
+        b.Property(x => x.ResultCode).HasMaxLength(OpsCenterSentLog.ResultCodeMax);
+        b.Property(x => x.ResponseSummary).HasMaxLength(OpsCenterSentLog.ResponseSummaryMax);
+        b.HasIndex(x => x.SentUtc);
     }
 }

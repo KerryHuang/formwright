@@ -19,7 +19,8 @@ public static partial class IncidentTitles
         McpWriteLoop = "ops.title.mcpWriteLoop", McpDesignWriteLoop = "ops.title.mcpDesignWriteLoop", AccountMailFailed = "ops.title.accountMailFailed",
         AdminEmailChanged = "ops.title.adminEmailChanged", AdminPasswordReset = "ops.title.adminPasswordReset",
         AdminTwoFactorReset = "ops.title.adminTwoFactorReset", TwoFactorFailures = "ops.title.twoFactorFailures", RescueConfigLeft = "ops.title.rescueConfigLeft", KeysNotPersisted = "ops.title.keysNotPersisted", KeysMayBeLost = "ops.title.keysMayBeLost",
-        GraceStartWriteFailed = "ops.title.graceStartWriteFailed";
+        GraceStartWriteFailed = "ops.title.graceStartWriteFailed", TelemetryRejected = "ops.title.telemetryRejected",
+        UpdateAvailable = "ops.title.updateAvailable", TelemetryNotice = "ops.title.telemetryNotice";
 
     /// <summary>JavaScript 內建錯誤名稱；其他一律換成 <c>Error</c>（§17.2.2 標題表）。</summary>
     private static readonly HashSet<string> JsErrorNames = new(StringComparer.Ordinal)
@@ -101,6 +102,11 @@ public static partial class IncidentTitles
             KeysNotPersisted => m.Get(locale, AlertMailText.TitleKeysNotPersisted),
             KeysMayBeLost => m.Get(locale, AlertMailText.TitleKeysMayBeLost),
             GraceStartWriteFailed => m.Get(locale, AlertMailText.TitleGraceStartWriteFailed),
+            TelemetryRejected => P("status") is { Length: > 0 } st
+                ? m.Get(locale, AlertMailText.TitleTelemetryRejected, st, P("path"))
+                : m.Get(locale, AlertMailText.TitleTelemetryInvalid, P("path")),
+            UpdateAvailable => m.Get(locale, P("security") == "true" ? AlertMailText.TitleUpdateAvailableSecurity : AlertMailText.TitleUpdateAvailable, P("version")),
+            TelemetryNotice => m.Get(locale, AlertMailText.TitleTelemetryNotice, P("hours")),
             McpWriteLoop => m.Get(locale, AlertMailText.TitleMcpWriteLoop, P("tokenId"), P("recordId"), P("count"), P("minutes")),
             McpDesignWriteLoop => m.Get(locale, AlertMailText.TitleMcpDesignWriteLoop, P("tokenId"), P("kind"), P("targetId"), P("count"), P("minutes")),
             _ when titleKey.StartsWith(ConfigPrefix, StringComparison.Ordinal) => m.Get(locale, AlertMailText.TitleConfig, P("ruleKey"),

@@ -1,3 +1,4 @@
+using DynamicModules.Application.Common;
 using DynamicModules.Domain.Policies;
 
 namespace DynamicModules.Application.Dynamic.PolicyService;
@@ -8,6 +9,12 @@ public static class PolicyMessages
     public const string ModuleNotFound = "找不到模組";
     public const string SystemOnly = "這個政策只能在系統設定改，不能由模組另設";
     public const string NotForThisModule = "這個政策不適用於這種模組";
+
+    /// <summary>錯誤代碼：政策存在但不適用於目前版別（O3 設計 §12.4）。</summary>
+    public const string NotApplicableCode = "policyNotApplicable";
+
+    public static ServiceResult NotApplicable() =>
+        ServiceResult.Conflict(MessageRef.Of(MessageText.PolicyNotApplicable), NotApplicableCode);
 
     /// <summary>白名單含寫死黑名單項目（網頁、腳本、可執行類）時，列出被拒的項目。</summary>
     public static string Forbidden(IEnumerable<string> rejected) =>

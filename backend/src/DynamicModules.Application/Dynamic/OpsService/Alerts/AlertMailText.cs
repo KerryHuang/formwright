@@ -35,7 +35,11 @@ public static class AlertMailText
         // 雙因素與金鑰（§8.7、§8.10、§8.11）
         TitleAdminTwoFactorReset = P + nameof(TitleAdminTwoFactorReset), TitleTwoFactorFailures = P + nameof(TitleTwoFactorFailures), TitleRescueConfigLeft = P + nameof(TitleRescueConfigLeft),
         TitleKeysNotPersisted = P + nameof(TitleKeysNotPersisted), TitleKeysMayBeLost = P + nameof(TitleKeysMayBeLost),
-        TitleGraceStartWriteFailed = P + nameof(TitleGraceStartWriteFailed);
+        TitleGraceStartWriteFailed = P + nameof(TitleGraceStartWriteFailed),
+        // 廠商維運中心（O3 設計 §12.8、§8.3、§7.1）：匿名回報被拒收、新版本、回報等待期說明
+        TitleTelemetryRejected = P + nameof(TitleTelemetryRejected), TitleTelemetryInvalid = P + nameof(TitleTelemetryInvalid),
+        TitleUpdateAvailable = P + nameof(TitleUpdateAvailable), TitleUpdateAvailableSecurity = P + nameof(TitleUpdateAvailableSecurity),
+        TitleTelemetryNotice = P + nameof(TitleTelemetryNotice);
 
     private static readonly Dictionary<string, (string Zh, string En, string Th, string Vi)> Table = new()
     {
@@ -103,6 +107,17 @@ public static class AlertMailText
             "คีย์อาจสูญหาย: การยืนยันตัวตนสองขั้นตอนที่ตั้งไว้และรหัสผ่านอีเมลอาจถอดรหัสไม่ได้", "Khóa có thể đã mất: xác thực hai lớp đã thiết lập và mật khẩu email có thể không giải mã được"),
         [TitleGraceStartWriteFailed] = ("雙因素寬限起點連續寫入失敗：寬限期可能一直重新起算", "Saving the two-factor grace start keeps failing: grace periods may keep restarting",
             "บันทึกวันเริ่มช่วงผ่อนผันการยืนยันสองขั้นตอนล้มเหลวต่อเนื่อง ช่วงผ่อนผันอาจเริ่มนับใหม่เรื่อย ๆ", "Liên tục không lưu được mốc bắt đầu ân hạn xác thực hai lớp: thời gian ân hạn có thể bị tính lại mãi"),
+        [TitleTelemetryRejected] = ("匿名回報被廠商維運中心拒收（HTTP {0}，欄位 {1}）", "The vendor operations center rejected the anonymous report (HTTP {0}, field {1})",
+            "ศูนย์ปฏิบัติการของผู้ขายปฏิเสธรายงานแบบไม่ระบุตัวตน (HTTP {0}, ฟิลด์ {1})", "Trung tâm vận hành của nhà cung cấp từ chối báo cáo ẩn danh (HTTP {0}, trường {1})"),
+        [TitleTelemetryInvalid] = ("匿名回報不合格式，沒有送出（欄位 {0}）", "The anonymous report did not match the format and was not sent (field {0})",
+            "รายงานแบบไม่ระบุตัวตนไม่ตรงรูปแบบ จึงไม่ได้ส่ง (ฟิลด์ {0})", "Báo cáo ẩn danh không đúng định dạng nên không được gửi (trường {0})"),
+        [TitleUpdateAvailable] = ("有新版本 {0}", "New version {0} is available", "มีเวอร์ชันใหม่ {0}", "Đã có phiên bản mới {0}"),
+        [TitleUpdateAvailableSecurity] = ("有新版本 {0}（含安全修正）", "New version {0} is available (includes security fixes)",
+            "มีเวอร์ชันใหม่ {0} (มีการแก้ไขด้านความปลอดภัย)", "Đã có phiên bản mới {0} (có bản sửa bảo mật)"),
+        [TitleTelemetryNotice] = ("本系統會送出匿名錯誤回報（只含錯誤代碼與版本），{0} 小時後開始；可在 維運監控 → 維運中心 關閉",
+            "This system will send anonymous error reports (error codes and versions only) starting in {0} hours. You can turn this off under Operations monitoring → Operations center",
+            "ระบบนี้จะส่งรายงานข้อผิดพลาดแบบไม่ระบุตัวตน (มีเพียงรหัสข้อผิดพลาดและเวอร์ชัน) โดยเริ่มในอีก {0} ชั่วโมง ปิดได้ที่ การตรวจสอบระบบ → ศูนย์ปฏิบัติการ",
+            "Hệ thống sẽ gửi báo lỗi ẩn danh (chỉ gồm mã lỗi và phiên bản) sau {0} giờ nữa. Có thể tắt tại Giám sát vận hành → Trung tâm vận hành"),
         [TitleChannel] = ("告警信寄不出去（{0}）", "Alert emails cannot be sent ({0})", "ส่งอีเมลแจ้งเตือนไม่ได้ ({0})", "Không gửi được email cảnh báo ({0})"),
         [TitleChannelCode] = ("，伺服器回應 {0}", ", server replied {0}", ", เซิร์ฟเวอร์ตอบ {0}", ", máy chủ trả lời {0}"),
         [TitleConfig] = ("規則「{0}」設定有問題：{1}", "Rule \"{0}\" has a setup problem: {1}", "กฎ \"{0}\" มีปัญหาการตั้งค่า: {1}",

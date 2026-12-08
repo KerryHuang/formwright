@@ -217,6 +217,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.FieldService.DesignChangeImpact>();
         services.AddScoped<Dynamic.DemoService.DemoPreflight>();
         services.AddScoped<Dynamic.DemoService.DemoStructure>();
+        services.AddScoped<Dynamic.DemoService.DemoOpsCenter>();
         services.AddScoped<Dynamic.DeleteService.DeletePlanner>();
         services.AddScoped<Dynamic.DeleteService.ModuleRemover>();
         services.AddScoped<Dynamic.TaskService.TaskAccess>();
@@ -236,6 +237,11 @@ public static class DependencyInjection
         services.TryAddSingleton<Dynamic.OpsService.OpsUpkeepOptions>();
         // 維運事件與健康檢查（維運設計 §17.2.2–§17.2.4）：收件匣、狀態板、待補寫佇列都只在本實例記憶體
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.OpsService.Health.OpsMonitorJob>();
+        // 廠商維運中心（O3 設計 §7、§8、§12）：地端的匿名回報與新版本查詢；HTTP client 與執行環境由 WebAPI 註冊
+        services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.OpsService.Center.OpsCenterTelemetryJob>();
+        services.AddScoped<Dynamic.OpsService.Center.OpsCenterTelemetry>();
+        services.AddScoped<Dynamic.OpsService.Center.OpsCenterNotifier>();
+        services.TryAddSingleton<Dynamic.OpsService.Center.OpsCenterCheckThrottle>();
         services.AddSingleton<Dynamic.OpsService.Incidents.IncidentInbox>();
         services.AddSingleton<Dynamic.OpsService.Incidents.IIncidentInbox>(sp => sp.GetRequiredService<Dynamic.OpsService.Incidents.IncidentInbox>());
         services.AddSingleton<Dynamic.OpsService.Incidents.IncidentInboxDrain>();

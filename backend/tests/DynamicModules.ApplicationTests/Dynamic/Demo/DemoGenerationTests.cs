@@ -76,6 +76,9 @@ public class DemoGenerationTests
         var snapshot = await DemoDb.Snapshot(a.Db.Context);
         snapshot.Should().HaveCountGreaterThan(300);
         snapshot.Should().Equal(await DemoDb.Snapshot(b.Db.Context));
+        // 維運中心的示範只在 Demo 站（Demo:LoginEnabled）：客戶安裝產生 Demo 資料不寫同意標記與送出紀錄（O3 §13.4）
+        (await a.Db.Context.Set<OpsCenterSentLog>().AsNoTracking().AnyAsync()).Should().BeFalse();
+        (await a.Db.Context.Set<SystemSetting>().AsNoTracking().AnyAsync(s => s.Key == "opsCenter.telemetryConsent")).Should().BeFalse();
     }
 
     [Fact]

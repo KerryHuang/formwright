@@ -3,6 +3,7 @@ using DynamicModules.Application.Dynamic.OpsService;
 using DynamicModules.Application.Dynamic.OpsService.Alerts;
 using DynamicModules.Application.Dynamic.OpsService.Audit;
 using DynamicModules.Application.Dynamic.OpsService.Backup;
+using DynamicModules.Application.Dynamic.OpsService.Center;
 using DynamicModules.Application.Dynamic.OpsService.Monitor;
 using System.Text.Json;
 using System.Security.Claims;
@@ -92,6 +93,23 @@ public class OpsController(IMediator mediator) : ControllerBase
         (await mediator.Send(new ResolveIncidentRequest(id, body.ExpectedStatus, body.Note))).ToActionResult(this);
 
     public sealed record IncidentStateBody(string? ExpectedStatus, string? Note);
+
+    /// <summary>維運中心分頁（O3 設計 §12.4，地端）：版別、網址是否設定、匿名回報與新版本查詢的狀態。</summary>
+    [HttpGet("system/ops/center")]
+    public async Task<IActionResult> Center() => (await mediator.Send(new GetOpsCenterStatusRequest())).ToActionResult(this);
+
+    /// <summary>送出紀錄：新到舊、每頁 50 筆，beforeId 是上一頁回的 nextBeforeId；清單不含原文。</summary>
+    [HttpGet("system/ops/center/sent")]
+    public async Task<IActionResult> CenterSent([FromQuery] long? beforeId) =>
+        (await mediator.Send(new ListOpsCenterSentRequest(beforeId))).ToActionResult(this);
+
+    /// <summary>一筆送出紀錄的原文（送出時的 JSON 原樣）。</summary>
+    [HttpGet("system/ops/center/sent/{id:long}")]
+    public async Task<IActionResult> CenterSentDetail(long id) => (await mediator.Send(new GetOpsCenterSentRequest(id))).ToActionResult(this);
+
+    /// <summary>立即檢查新版本：雲端版、未設定網址、開關關閉回 409；60 秒內重按回 429。</summary>
+    [HttpPost("system/ops/center/check-update")]
+    public async Task<IActionResult> CenterCheckUpdate() => (await mediator.Send(new CheckOpsCenterUpdateRequest())).ToActionResult(this);
 
     /// <summary>SMTP 告警通道設定（維運設計 §17.5）：啟用、收件信箱、信件語系；連線在寄信設定（system/mail-settings）。</summary>
     [HttpGet("system/ops/channels/smtp")]

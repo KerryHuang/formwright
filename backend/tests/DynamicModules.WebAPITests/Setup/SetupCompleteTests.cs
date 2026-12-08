@@ -231,4 +231,61 @@ public class SetupCompleteTests
         }
         finally { Directory.Delete(dataDirectory, true); }
     }
+
+    /// <summary>O3-AC28：精靈「回報與更新」取消匿名回報、保留新版本 → 重啟後寫成政策值，同意標記是 wizard。</summary>
+    [Fact]
+    public async Task Complete_ReportStep_AppliesPolicies_AC28()
+    {
+        using var f = new SetupHostFactory();
+        var (client, spy) = Spied(f);
+        var res = await Complete(client, f, new
+        {
+            Provider = "sqlite", AdminPassword = Password, SiteName = "青禾貿易", BackupRoot = f.BackupDirectory,
+            TelemetryEnabled = false, UpdateCheckEnabled = true,
+        });
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        await spy.WaitExitAsync();
+
+        using var app = new InstalledApp(f.ConfigFile);
+        var http = app.CreateClient();
+        (await http.PostAsJsonAsync($"{Base}/auth/login", new { userId = "admin", password = Password })).StatusCode.Should().Be(HttpStatusCode.OK);
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var settings = await db.Set<SystemSetting>().AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value);
+            settings["policy.ops.telemetryEnabled"].Should().Be("false");
+            settings["policy.ops.updateCheckEnabled"].Should().Be("true");
+            settings["opsCenter.telemetryConsent"].Should().Be("wizard");
+        }
+        var policies = await Json(await http.GetAsync($"{Base}/system/policies"));
+        policies.EnumerateArray().Single(p => p.GetProperty("code").GetString() == "ops.telemetryEnabled")
+            .GetProperty("effective").GetBoolean().Should().BeFalse("存檔後政策快取已更新");
+    }
+
+    /// <summary>O3-AC28：O3 以前格式的 payload（沒有回報與更新兩欄）照出廠值，不丟例外；同意標記照樣寫 wizard。</summary>
+    [Fact]
+    public async Task Payload_OldFormat_FactoryValues_AC28()
+    {
+        var dataDirectory = Path.Combine(Path.GetTempPath(), $"fw-payload-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dataDirectory);
+        try
+        {
+            var hash = new Microsoft.AspNetCore.Identity.PasswordHasher<AppUser>().HashPassword(new AppUser(), "Wizard-pass-1");
+            File.WriteAllText(Path.Combine(dataDirectory, SetupPayload.FileName),
+                JsonSerializer.Serialize(new { PasswordHash = hash, SiteName = "舊格式" }));
+            SetupPayload.Read(dataDirectory).Should().Be(new SetupPayload(hash, "舊格式"));
+            using var first = new TestApp(realAuth: true, fileDatabase: true);
+            first.CreateClient();
+            using var app = new TestApp(realAuth: true, sharedConnectionString: first.ConnectionString);
+            app.Settings[InstallConfig.DataDirectoryKey] = dataDirectory;
+            app.CreateClient();
+            File.Exists(Path.Combine(dataDirectory, SetupPayload.FileName)).Should().BeFalse();
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var settings = await db.Set<SystemSetting>().AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value);
+            settings.Should().NotContainKey("policy.ops.telemetryEnabled").And.NotContainKey("policy.ops.updateCheckEnabled");
+            settings["opsCenter.telemetryConsent"].Should().Be("wizard");
+        }
+        finally { Directory.Delete(dataDirectory, true); }
+    }
 }

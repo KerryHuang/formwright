@@ -151,10 +151,24 @@ public sealed class IncidentRecorder(
         Severity = s.Severity, Status = IncidentStatus.Open, Code = Cut(s.Code, 100)!, TitleKey = s.TitleKey,
         TitleParamsJson = Cut(IncidentTitles.ToJson(s.TitleParams), OpsIncident.TitleParamsMax),
         NormalizedMessage = Cut(s.NormalizedMessage, OpsIncident.NormalizedMessageMax),
-        ModuleKey = Cut(s.ModuleKey, 100), RuleKind = s.RuleKind, RuleId = s.RuleId, Route = Cut(s.Route, 200),
+        ModuleKey = Cut(s.ModuleKey, 100), RuleKind = s.RuleKind, RuleId = s.RuleId, Route = Cut(s.Route, 200), Frames = FramesJson(s.Frames),
         OccurrenceCount = s.Count, FirstSeenUtc = s.OccurredUtc, LastSeenUtc = s.OccurredUtc,
         FirstVersion = Cut(s.Version, 50)!, LastVersion = Cut(s.Version, 50)!, LastRequestId = Cut(s.RequestId, 32),
     };
+
+    /// <summary>呼叫框的 JSON 陣列：每個截到 <see cref="OpsIncident.FrameMax"/> 字、最多三個；跳脫後超過欄位上限就從尾端少放（不截斷 JSON）。</summary>
+    internal static string? FramesJson(IReadOnlyList<string>? frames)
+    {
+        if (frames is null or { Count: 0 }) return null;
+        var list = frames.Take(Domain.Ops.ErrorFingerprint.FrameCount).Select(f => Cut(f, OpsIncident.FrameMax)!).ToList();
+        while (list.Count > 0)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(list);
+            if (json.Length <= OpsIncident.FramesMax) return json;
+            list.RemoveAt(list.Count - 1);
+        }
+        return null;
+    }
 
     private static OpsIncidentSample ToSample(long incidentId, IncidentSampleData d) => new()
     {

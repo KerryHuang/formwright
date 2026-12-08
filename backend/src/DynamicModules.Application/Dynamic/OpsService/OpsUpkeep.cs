@@ -64,6 +64,9 @@ public sealed class OpsUpkeepJob(OpsUpkeepOptions options) : IScheduledJob
         await PurgeAsync(context, sender, OpsPurgeTarget.TrustedDevice, now, ct);
         // 規則失敗列只在滑動窗口內有用；用窗口的上限算，設定調大時不會先被清掉（維運設計 §17.2.7、§17.4）
         await PurgeAsync(context, sender, OpsPurgeTarget.RuleFailure, now.AddMinutes(-PolicyCatalog.OpsRulePauseWindowMinutes.Max), ct);
+        // 送給廠商維運中心的原文紀錄（O3 設計 §12.3）
+        await PurgeAsync(context, sender, OpsPurgeTarget.CenterSentLog,
+            now.AddDays(-await policy.IntAsync(PolicyCatalog.OpsCenterSentLogRetentionDays, ct)), ct);
         // MCP（mcp1a 判斷 22）：確認碼在結束後 1 天清；撤銷或到期的權杖隨稽核保留天數清（保留列供稽核關聯）
         var confirmationCutoff = now.AddDays(-McpLimits.ConfirmationPurgeDays);
         while ((int)Lease(await sender.Send(new McpService.Upkeep.PurgeMcpConfirmationsBatchRequest(
@@ -99,7 +102,7 @@ public sealed class OpsUpkeepOptions
 }
 
 /// <summary>保留天數清理的對象；摘要的鍵（<c>deleted.auditLog</c>…）與列舉名稱的 camelCase 相同。</summary>
-public enum OpsPurgeTarget { AuditLog, HealthResult, Incident, IncidentSample, AlertOutbox, RuleFailure, MailOutbox, AccountToken, TrustedDevice }
+public enum OpsPurgeTarget { AuditLog, HealthResult, Incident, IncidentSample, AlertOutbox, RuleFailure, MailOutbox, AccountToken, TrustedDevice, CenterSentLog }
 
 /// <summary>
 /// 刪掉一批超過保留天數的列，有刪到時同一交易寫一列 <c>ops.retention.purge</c>（維運設計 §17.2.1「不經 AuditBehavior 的寫入點」）；
@@ -111,7 +114,7 @@ public sealed record PurgeOpsBatchRequest(JobLeaseFence Fence, OpsPurgeTarget Ta
 public class PurgeOpsBatchHandler(
     IScheduledJobRepository jobs, IAuditLogRepository auditLog, IHealthCheckRepository checks, IOpsIncidentRepository incidents,
     IAlertOutboxRepository outbox, IRuleHealthRepository ruleHealth, IMailOutboxRepository mailOutbox, IAccountTokenRepository accountTokens,
-    IAuditLog audit, IUnitOfWork uow)
+    IOpsCenterSentLogRepository centerSentLog, IAuditLog audit, IUnitOfWork uow)
     : IRequestHandler<PurgeOpsBatchRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(PurgeOpsBatchRequest request, CancellationToken ct)
@@ -129,6 +132,7 @@ public class PurgeOpsBatchHandler(
             OpsPurgeTarget.MailOutbox => await mailOutbox.PurgeBatchAsync(request.CutoffUtc, request.BatchSize, ct),
             OpsPurgeTarget.AccountToken => await accountTokens.PurgeBatchAsync(request.CutoffUtc, request.BatchSize, ct),
             OpsPurgeTarget.TrustedDevice => await accountTokens.PurgeExpiredDevicesBatchAsync(request.CutoffUtc, request.BatchSize, ct),
+            OpsPurgeTarget.CenterSentLog => await centerSentLog.PurgeBatchAsync(request.CutoffUtc, request.BatchSize, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(request)),
         };
         if (deleted > 0)

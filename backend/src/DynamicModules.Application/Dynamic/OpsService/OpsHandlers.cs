@@ -61,7 +61,7 @@ public partial class ReportClientErrorHandler(
         var now = time.GetUtcNow().UtcDateTime;
         inbox.Post(new IncidentSignal
         {
-            Fingerprint = fingerprint, Source = IncidentSource.Client, Category = IncidentCategory.Defect, Severity = IncidentSeverity.Info,
+            Fingerprint = fingerprint, Source = IncidentSource.Client, Category = IncidentCategory.Defect, Severity = IncidentSeverity.Info, Frames = frames,
             Code = Cut($"{r.Kind}:{name ?? "Error"}", 100)!, TitleKey = IncidentTitles.ClientError, TitleParams = IncidentTitles.Client(name, route, moduleKey),
             NormalizedMessage = SensitiveTextMask.Apply(ErrorFingerprint.NormalizeMessage(SensitiveTextMask.Apply(message))),
             ModuleKey = moduleKey, Route = IncidentTitles.RouteTemplate(route), OccurredUtc = now, Version = Cut(r.Version, ClientErrorLimits.VersionMax) ?? env.Version,

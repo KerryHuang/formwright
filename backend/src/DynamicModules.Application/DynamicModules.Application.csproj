@@ -7,6 +7,8 @@
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.104.2" />
     <PackageReference Include="FluentValidation" Version="11.9.2" />
+    <!-- 編譯期不外流：套件的根命名空間 Json 會蓋掉下游專案裡同名的成員（例如測試的 Json(...) helper）；執行期照常複製 -->
+    <PackageReference Include="JsonSchema.Net" Version="7.4.0" PrivateAssets="compile" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="11.9.2" />
     <PackageReference Include="MediatR" Version="12.4.1" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" />
@@ -29,6 +31,8 @@
     <EmbeddedResource Include="$(BuiltinI18nDir)\**\ui.json;$(BuiltinI18nDir)\**\locale.json" LogicalName="i18n/%(RecursiveDir)%(Filename)%(Extension)" BuiltinI18n="true" />
     <EmbeddedResource Include="$(SharedDir)\quasar-langs.json" LogicalName="quasar-langs.json" />
     <EmbeddedResource Include="$(SharedDir)\formula-result-types.json" LogicalName="formula-result-types.json" />
+    <!-- 廠商維運中心的契約（O3 §7.2、§8.2）：產品送出前與讀回應時用同一份 schema -->
+    <EmbeddedResource Include="$(SharedDir)\ops-center\telemetry.v1.schema.json;$(SharedDir)\ops-center\releases.v1.schema.json" LogicalName="ops-center/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- 檢查實際要內嵌的項目：ui.json 少於 4 份、資源名重複、或缺 quasar-langs.json 就讓建置失敗（Docker 漏 COPY shared/ 時在 dotnet publish 就擋下）。 -->

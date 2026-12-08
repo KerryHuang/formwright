@@ -70,7 +70,7 @@ public sealed class UnhandledExceptionHandler(
             TitleParams = IncidentTitles.Server(type, route, moduleKey),
             NormalizedMessage = SensitiveTextMask.Apply(ErrorFingerprint.NormalizeMessage(SensitiveTextMask.Apply(e.Message))),
             ModuleKey = moduleKey, RuleKind = ruleKind, RuleId = ruleId, Route = route, OccurredUtc = now, Version = env.Version,
-            RequestId = context.TraceIdentifier,
+            RequestId = context.TraceIdentifier, Frames = ServerErrorFingerprint.ProductFrames(e),
             Sample = new IncidentSampleData(now, context.TraceIdentifier, userId, env.Version, route, RawMessage: Cut(e.Message, 4000),
                 RawStack: Cut(e.ToString(), 4000)),
         });
