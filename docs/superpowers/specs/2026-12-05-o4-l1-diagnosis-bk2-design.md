@@ -420,7 +420,7 @@ O5、O6 的設計同時在寫，這一節是它們要依賴的東西，改這裡
 
 ## 8. o4a：維運中心的派工與轉送點
 
-### 8.1 D1 schema（`ops-center/migrations/core/0003_agent.sql`）
+### 8.1 D1 schema（`ops-center/migrations/core/0004_agent.sql`）
 
 | 表 | 欄位重點 |
 |---|---|
@@ -822,7 +822,7 @@ Demo 站是地端版（`Ops:Edition` 沒設）、開著 `Demo:LoginEnabled`（�
 |---|---|---|---|---|
 | **bk2** | `R2BackupStore`、`Backup:Store` 分支、附件池分期與 manifest 版本 2、非刪除儲存的附件複製改法、`backup.isolation`、`memoryLocked`（開發）、備份分頁狀態、deploy 文件與範本、官網一行 | bk1；使用者開好備份帳號（§18.1） | 無 | 本機雲端實例每天備份到 R2，試刪被擋，備份分頁顯示「已驗證」 |
 | **mcpO1** | `AccountKind`、服務帳號守衛、bootstrap、認證分支、`ops.remoteDiagnosticsEnabled`、`IOpsReadRequest`、8 個工具、維運輸出契約、`ops-tools.v1.json`、管理員 `ops.read`、四個畫面改動 | mcp1；o3b（`PolicyDefinition.Edition`）；bk2 已上線（使用者 2026-11-21 裁決的順序） | `OpsServiceAccount`（SQLite、PostgreSQL 各一支） | 雲端實例的系統管理員看到遠端維運卡與服務帳號；管理員可用自己的 AI 讀監控 |
-| **o4a** | D1 `core/0003`、派工建立與合併、`fw-ops-relay`（領工 API、轉送點；共用 MCP client 放 `ops-center/src/shared/mcp-client.ts`）、`ops.masterEnabled` 總開關、實例權杖產生與輪替、控制台派工分頁與設定、推播 | o3c（雲端事件推送）、o3b（匿名）、mcpO1 | 產品無；D1 `core/0003` | 控制台看到自動建立的工作；用 curl 模擬執行者能領工、經轉送點讀到實例 |
+| **o4a** | D1 `core/0004`、派工建立與合併、`fw-ops-relay`（領工 API、轉送點；共用 MCP client 放 `ops-center/src/shared/mcp-client.ts`）、`ops.masterEnabled` 總開關、實例權杖產生與輪替、控制台派工分頁與設定、推播 | o3c（雲端事件推送）、o3b（匿名）、mcpO1 | 產品無；D1 `core/0004` | 控制台看到自動建立的工作；用 curl 模擬執行者能領工、經轉送點讀到實例 |
 | **o4b** | `ops-agent/` 拉取程式、執行設定檔、附加提示、清理與驗證、注入語料、`setup-mac.sh` | o4a；使用者建 `fwagent` 與訂閱 token（§18.2） | 無 | Mac 開機後自動診斷植入的缺陷，控制台看到結果 |
 | **o4c** | 四項資料庫檢查、`ops_db_diagnostics`、安裝文件 | mcpO1 | 無（健康檢查列啟動時補） | 監控頁看到連線、鎖、慢查詢、索引檢查卡 |
 
@@ -1075,7 +1075,7 @@ Demo 站是地端版（`Ops:Edition` 沒設）、開著 `Demo:LoginEnabled`（�
   - §15：安全一節加服務帳號守衛、維運輸出契約。
   - §17 第 5 點：轉送點的工作票、`/mcp/{instanceId}` 路徑、只取 `ops.read` 權杖。
 - **O3 設計 `2026-12-05-o3-vendor-ops-center-design.md`**
-  - §10：派工單位改成指紋（合併多實例，O4-T10）；轉送點不用 cron（O4-T17）；`instance` 加 `mcp_url`、`diag_state`；D1 `core/0003`。
+  - §10：派工單位改成指紋（合併多實例，O4-T10）；轉送點不用 cron（O4-T17）；`instance` 加 `mcp_url`、`diag_state`；D1 `core/0004`。
   - §16.3 設定登記：加本文件 §8.7 的十五項（含 `ops.masterEnabled` 總開關）。
   - §6.5 推播表：加本文件 §8.8 的五種。
 - **備份設計 `2026-11-21-backup-design.md`**

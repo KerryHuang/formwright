@@ -334,7 +334,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 ### 6.1 探測目標
 
-- 目標存在 `ops_core.probe_target`，由廠商在控制台新增：網址（只收 https、不帶帳密、只收公開主機，見 §14）、間隔（分鐘，空白＝廠商設定 `probe.defaultIntervalMinutes`，出廠 1）、可選地關聯到一個雲端實例（關聯欄位在 o3c 的 `core/0002` 隨實例表加；o3a 的目標還沒有這一欄）。
+- 目標存在 `ops_core.probe_target`，由廠商在控制台新增：網址（只收 https、不帶帳密、只收公開主機，見 §14）、間隔（分鐘，空白＝廠商設定 `probe.defaultIntervalMinutes`，出廠 1）、可選地關聯到一個雲端實例（關聯欄位在 o3c 的 `core/0003` 隨實例表加；o3a 的目標還沒有這一欄）。
 - 研發期只有一個目標：**目前實際對外的 Demo** 的 `/api/health/ready`，間隔做成可設定、出廠 60 分鐘（維運設計 U12；O3-U5 使用者裁決 2026-12-06，理由與成本見 §16.1）。間隔與網址一樣存 D1 的目標列（空白時沿用 `probe.defaultIntervalMinutes`，但 Demo 目標建立時就填 60）。網址存 D1、不進 repo，也不在文件或程式寫死是哪個平台（Render 或 Azure 都可能，換平台時改 D1 一個值）。
 - 判定成功：HTTP 200 且 JSON `status` 為 `ready`。其他狀態碼、逾時（`probe.timeoutMs`，出廠 10 秒）、TLS 錯誤、DNS 錯誤都算失敗，記錯誤代碼（`http503`、`timeout`、`tls`、`dns`、`network`、`badBody`）。不跟隨轉址（301／302 算失敗，代碼 `redirect`）。
 
@@ -454,7 +454,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 | `items[].exceptionType` | 伺服器：例外型別短名（事件列原本只存短名，o3b 實作查明，原寫全名）；前端：JavaScript 內建錯誤名稱，其他一律 `Error` | `Code`；格式不合 `^[A-Za-z_][A-Za-z0-9_.]{0,199}$` 一律送 `Error` |
 | `items[].titleKey` | `ops.title.serverError`／`ops.title.clientError` | |
 | `items[].route` | 路由樣板（`{moduleKey}`、`:moduleKey` 這種占位，不含實際值） | `Route`；還要是產品已登記的路由樣板才送，否則送 null：伺服器對照端點表的路由樣板，前端對照 `shared/ops-center/client-routes.json`（前端測試把關這份清單和路由表一致）〔o3b 修正輪補（審查 M1）：只驗字元擋不住 `/dynamic/payroll` 這種把業務名稱寫死在路徑的值〕 |
-| `items[].frames` | 產品程式碼的前三個呼叫框：伺服器 `DynamicModules.命名空間.類別.方法`，前端 `函式@檔名`（不含路徑與雜湊） | 新欄位 `OpsIncident.Frames`（§12.3）；前端只收同站（主機與請求相同）`/assets/` 底下打包資產的呼叫框，其他（外站網址、擴充套件、檔名像電子郵件）丟掉，確認不了就送空陣列；schema 也限定兩種格式（伺服器 `DynamicModules.` 開頭、前端 `函式@檔名.js`）〔o3b 修正輪補（審查 M1）〕 |
+| `items[].frames` | 產品程式碼的前三個呼叫框：伺服器 `DynamicModules.命名空間.類別.方法`，前端 `?@檔名`（不含路徑與雜湊、不含函式名稱） | 新欄位 `OpsIncident.Frames`（§12.3）；前端只收同站（主機與請求相同）、路徑恰好是 `/assets/<檔名>`、檔名在產品建置實際產出的資產清單裡的框（清單是執行時 `wwwroot/assets` 第一層的 `.js`、`.mjs`）；多一層目錄（`/customer/assets/…`）、帶查詢字串或片段（正式建置的資產不會帶）、清單外的檔名（呼叫端自填的 `alice-payroll.js`）一律丟掉；沒有可信清單（開發模式、讀不到建置產物）時送空陣列。函式名稱由呼叫端提供、無法驗證，固定寫 `?`。schema 限定兩種格式（伺服器 `DynamicModules.` 開頭、前端 `?@檔名.js`）〔o3b 修正輪補（審查 M1，r2 再收緊）〕 |
 | `items[].count` | 累計次數 | `OccurrenceCount` |
 | `items[].firstSeenHour`、`lastSeenHour` | 首次與最近時間，截到整點（UTC） | 截到整點降低用時間對出是誰的可能 |
 | `items[].firstVersion`、`lastVersion` | | |
@@ -580,7 +580,7 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 | 推播佇列（已送、失敗） | 30 天 | 7–90 |
 | 控制台稽核 | 365 天 | 90–1095 |
 
-每日 cron 分批清（每批 500 列，一個 `db.batch()`），一輪最多 10 批，沒清完明天繼續。各表輪流取一批（不是清完一張才換下一張），沒東西可刪的表不佔批次，任何一張表積很多也不會讓其他表永遠輪不到；不存續跑位置。清匿名 occurrence 時，同一個 batch 先依剩下的 occurrence 重算受影響指紋的受影響安裝數與總次數，再刪（重算會丟掉已清掉的舊累計）〔o3b 修正輪補（審查 M5、M6）〕。
+每日 cron 分批清（每批 500 列，一個 `db.batch()`），一輪最多 10 批，沒清完明天繼續。各表輪流取一批（不是清完一張才換下一張），沒東西可刪的表不佔批次，任何一張表積很多也不會讓其他表永遠輪不到；不存續跑位置。清匿名 occurrence 時，同一個 batch 先依剩下的 occurrence 重算受影響指紋的受影響安裝數與總次數，再刪（重算會丟掉已清掉的舊累計）；指紋與安裝只在已經沒有 occurrence 時才刪（occurrence 一天清不完就等隔天），不留孤兒；收件時指紋還不存在就不看殘留的舊 occurrence，新指紋的增量與安裝數照這份算〔o3b 修正輪補（審查 M5、M6）〕。
 
 ## 10. 留給 O4 的介面
 
@@ -588,7 +588,7 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 - **實例身分**：`ops_core.instance.id` 是全維運中心唯一的實例鍵（例 `c-001`），O4 的派工與轉送都用它對應到產品網址與權杖。
 - **事件**：〔2026-12-05 依 O4-T10 改〕O4 的派工單位是**指紋**，同一指紋在多個實例出現只建一件、實例掛在 `agent_job_instance`（匿名也是 `fingerprint`；原寫 `(instance_id, fingerprint)`）；`incident.category` 已區分客戶設定、產品缺陷、基礎設施、安全，派工只取產品缺陷（維運設計 §5.1）。
 - **cron**：剩 3 個給 O4–O6（帳號上限 5）。O4 的 `fw-ops-relay` 不用 cron（O4-T17）、O5 不另開、O6 用 1 個（`fw-ops-runbook`）。
-- **`instance` 加欄**（O4 D1 `core/0003_agent.sql`）：`mcp_url`（產品 `/mcp` 完整網址）、`diag_state`（`ok`／`credentialRejected`／`diagnosticsDisabled`／`notConfigured`）、`diag_state_since`；另有 `instance_token`、`agent_runner`、`agent_job`、`agent_job_instance`、`agent_call` 五張表（O4 §8.1）。
+- **`instance` 加欄**（O4 D1 `core/0004_agent.sql`）：`mcp_url`（產品 `/mcp` 完整網址）、`diag_state`（`ok`／`credentialRejected`／`diagnosticsDisabled`／`notConfigured`）、`diag_state_since`；另有 `instance_token`、`agent_runner`、`agent_job`、`agent_job_instance`、`agent_call` 五張表（O4 §8.1）。
 - **總開關**：`ops.masterEnabled` 是維運中心總開關（O4 §8.7 登記，出廠開），關＝停掉所有派工、L2、L3；`agent.dispatchEnabled`、`l2.enabled`、`l3.enabled` 是它的子開關。
 - **O5**：在同一個控制台加「修正 PR」「告警類型」兩個分頁，並用每分鐘與每日 cron 各一項工作，不另開 cron；推送權杖端點放 `fw-ops-relay`（O5 §6.7.2）。
 - **O6**：ingest 在事件轉換的同一個 `db.batch()` 建處置（`remediation_run`），觸發比對用共用的 `src/shared/runbooks-match.ts`（O6 §8.5）；MCP client 共用 `src/shared/mcp-client.ts`（O4 §8.5）。
@@ -767,7 +767,7 @@ SQLite 與 PostgreSQL 只有 EF 依 provider 產生的型別差異（同維運�
 - **登入**：Telegram 一次性登入碼換 session（使用者 2026-12-08 裁決 O3-U10，不用 Zero Trust、不綁信用卡）；登入碼只送到固定的廠商聊天，設定不全時一律拒絕登入。細節在 §13.2.1–§13.2.8。
 - **語言**：只做繁中（O3-T14：廠商內部工具，使用者只有一人；產品的四語規則管的是客戶看到的畫面）。
 - **技術**：Vue 3＋Vite 打包成靜態資源，由 Worker 的 static assets 提供（靜態資源請求免費不限量）；API 在同一個 Worker 的 `/api/*`。主題跟隨系統的淺色／深色。
-- **寫入都記控制台稽核**（`console_audit`：行為者、session 前綴、動作、目標、摘要；欄位見 §13.2.7）。登入、登出與登入失敗也記。版本清單在 `ops_anon`、稽核在 `ops_core`，兩個 D1 不能同一個交易：版本異動與一列待送稽核（`ops_anon.audit_pending`）在同一個 batch 寫，請求結束前與每分鐘 cron 搬進 `console_audit`，以六個欄位去重，重試不會重複〔o3b 修正輪補（審查 M8）〕。
+- **寫入都記控制台稽核**（`console_audit`：行為者、session 前綴、動作、目標、摘要；欄位見 §13.2.7）。登入、登出與登入失敗也記。版本清單在 `ops_anon`、稽核在 `ops_core`，兩個 D1 不能同一個交易：版本異動與一列待送稽核（`ops_anon.audit_pending`）在同一個 batch 寫，請求結束前與每分鐘 cron 搬進 `console_audit`。每筆待送在建立時產生 UUID（`event_id`，不會重用），core 以 `event_id` 的唯一索引去重、刪待送也只比對它，重試與並行補送都不會重複或誤刪（`console_audit.event_id` 由 `core/0002` 加；直接寫進 core 的稽核沒有這個值）〔o3b 修正輪補（審查 M8，r2 改識別碼）〕。
 
 分頁（依子段逐步長出來）：
 
@@ -1077,12 +1077,13 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | # | 決定 | 理由 |
 |---|---|---|
 | O3-T39 | 前端路由樣板清單放 `shared/ops-center/client-routes.json`，產品內嵌；前端測試比對路由表，不一致就失敗 | 後端拿不到前端路由表；清單和路由表分開維護會漂移，靠測試抓 |
-| O3-T40 | 前端呼叫框只收同站（`Host` 相同）`/assets/` 下的打包資產；反向代理改了 `Host` 時收不到框 | fail closed：寧可少送診斷資訊，也不讓外站網址或使用者資料流出 |
+| O3-T40 | 前端呼叫框只收同站（`Host` 相同）、路徑恰好 `/assets/<檔名>`、檔名在 `wwwroot/assets` 實際檔名清單裡的框，函式名稱固定 `?`；反向代理改了 `Host`、開發模式（沒有 wwwroot）時收不到框（r2 再收緊） | fail closed：寧可少送診斷資訊，也不讓呼叫端自填的檔名或函式名稱流出；建置產物在行程存活期間不變，第一次用到時讀一次 |
 | O3-T41 | frames 的 schema 收緊成兩種格式；舊版產品送不合格的框會被 400 | 契約兩邊一致；o3b 尚未上線，沒有舊版在送 |
 | O3-T42 | 回報水位改複合游標「時間#Id」，舊格式只有時間時 Id 當最大值 | 同一時間超過 20 件不漏送；升級時不重送已送過的 |
 | O3-T43 | 版本查詢的序號用該次「最近送出內容」的 Id，存 `opsCenter.latestReleaseSeq` | 已有遞增的鍵，不另開計數器 |
-| O3-T44 | 維運中心的待送稽核以六欄去重（`INSERT … WHERE NOT EXISTS`），補送在請求結束前與每分鐘 cron | 兩個 D1 不能同交易；重試冪等 |
+| O3-T44 | 維運中心的待送稽核以建立時產生的 UUID（`event_id`）去重與刪除（core `console_audit.event_id` 部分唯一索引、`ON CONFLICT DO NOTHING`），補送在請求結束前與每分鐘 cron；core 加欄位用 `core/0002`，o3c 順延 `core/0003`、O4 順延 `core/0004`（r2 改） | 兩個 D1 不能同交易；整數主鍵會重用，並行補送會誤刪新紀錄；o3c 還沒開工，順延編號只改文件 |
 | O3-T45 | telemetry 與 HMAC 端點共用 `readBounded` 邊讀邊計 | `Content-Length` 可以不給或說謊，先整份讀會吃記憶體 |
+| O3-T46 | 回報機制自己開的「回報被拒收／不合格未送」事件（標題代碼 `ops.title.telemetryRejected`）本機照記，但不進匿名回報候選，處理者也不標「已匿名回報」（審查建議 r2） | 維運中心持續拒收時，這件事件每輪更新、每輪被送出又被拒，只剩回報機制自己的流量 |
 
 ### 16.3 維運中心的設定登記（單一來源：`ops-center/src/shared/settings.ts`）
 
@@ -1126,7 +1127,8 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 
 - 推送以快照比對，`generatedUtc` 較舊的快照不改狀態（防重放）。
 - 「最近送出內容」先寫原文再送出。
-- 地端回報 400 被拒時推進水位、不重送同一批（避免無限重送）。
+- 地端回報 400 被拒時推進水位、不重送同一批（避免無限重送）；拒收事件本身不回報（O3-T46）。
+- 匿名指紋與安裝只在沒有 occurrence 時才清（§9.4）。
 - 事件的 `Frames` 只在新開時寫。
 
 **安全**
@@ -1146,7 +1148,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 - `console.*` 設定的範圍（§16.3）。
 - 推播只用代碼查表組字；標題參數過格式白名單。
 - 升級客戶的等待期 24 小時（O3-U2）：告知用的保護期，讓沒被問過的管理員有時間關掉，不是業務政策；主控裁決（2026-12-08，待使用者確認）。
-- 匿名回報的路由只送已登記的產品路由樣板、前端呼叫框只收同站 `/assets/` 打包資產；JSON 驗證只認物件自己的屬性（`Object.hasOwn`），`constructor`、`__proto__` 這類名稱當成多出來的欄位拒收（審查 M1、M4）。
+- 匿名回報的路由只送已登記的產品路由樣板、前端呼叫框只收同站 `/assets/` 下、在建置產出清單裡的資產且不送函式名稱；JSON 驗證只認物件自己的屬性（`Object.hasOwn`），`constructor`、`__proto__` 這類名稱當成多出來的欄位拒收（審查 M1、M4）。
 
 **技術限制**
 
@@ -1174,8 +1176,8 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 | 子段 | 內容 | 前置 | migration | 上線後看得到 |
 |---|---|---|---|---|
 | **o3a** 維運中心骨架、探測、推播、看門狗 | `ops-center/` 專案、`fw-ops-ingest`（cron、`/health`）、`ops_core` schema 的探測與推播部分、Telegram 與 Resend 通道、設定登記、每日心跳、`ops-center.yml` 部署、`ops-center-watchdog.yml`；控制台的 Telegram 登入碼登入（`console_login`、`console_session`、稽核）與總覽、探測、設定三個分頁 | 帳號；O1 的 health | 產品無；D1 `core/0001` | Demo 掛掉，廠商手機收到推播 |
-| **o3b** 地端匿名回報與新版本通知 | 產品：對外 HTTP client、`PolicyDefinition.Edition`、五項政策、`ops.telemetry` 工作、白名單組裝與 schema 驗證、`Frames` 欄、送出紀錄表、「維運中心」分頁（地端）、總覽新版本提示、站內通知種類、精靈步驟、升級客戶的通知與等待期、處理者標示（地端）；維運中心：`fw-ops-public`、`ops_anon` schema、限流、聚合與推播、版本清單與發版登記（`release.yml` 加一步）、控制台匿名回報與版本分頁；`shared/ops-center/` 的 telemetry 與 releases 契約、HMAC 測試向量 | o3a | 產品 `OpsCenterClient`（SQLite、PostgreSQL 各一支）；D1 `anon/0001` | 地端客戶看到送出原文與新版本；廠商看到跨安裝聚合 |
-| **o3c** 雲端事件推送 | 產品：`ops.centerpush` 工作、快照組裝、HMAC 簽章、回應處理、「維運中心」分頁（雲端）、處理者標示（雲端）；維運中心：`/v1/push`、金鑰密封與輪替、快照比對、事件與歷程、推送逾時、控制台實例與事件分頁；push 契約；部署文件的雲端寄信設定（T18） | o3b（共用 HTTP client、送出紀錄表、HMAC） | 產品無（用 o3b 的表）；D1 `core/0002` | 本機雲端實例的事件出現在控制台並推播 |
+| **o3b** 地端匿名回報與新版本通知 | 產品：對外 HTTP client、`PolicyDefinition.Edition`、五項政策、`ops.telemetry` 工作、白名單組裝與 schema 驗證、`Frames` 欄、送出紀錄表、「維運中心」分頁（地端）、總覽新版本提示、站內通知種類、精靈步驟、升級客戶的通知與等待期、處理者標示（地端）；維運中心：`fw-ops-public`、`ops_anon` schema、限流、聚合與推播、版本清單與發版登記（`release.yml` 加一步）、控制台匿名回報與版本分頁；`shared/ops-center/` 的 telemetry 與 releases 契約、HMAC 測試向量 | o3a | 產品 `OpsCenterClient`（SQLite、PostgreSQL 各一支）；D1 `anon/0001`、`core/0002`（控制台稽核的 `event_id`） | 地端客戶看到送出原文與新版本；廠商看到跨安裝聚合 |
+| **o3c** 雲端事件推送 | 產品：`ops.centerpush` 工作、快照組裝、HMAC 簽章、回應處理、「維運中心」分頁（雲端）、處理者標示（雲端）；維運中心：`/v1/push`、金鑰密封與輪替、快照比對、事件與歷程、推送逾時、控制台實例與事件分頁；push 契約；部署文件的雲端寄信設定（T18） | o3b（共用 HTTP client、送出紀錄表、HMAC） | 產品無（用 o3b 的表）；D1 `core/0003`（`core/0002` 已由 o3b 用掉） | 本機雲端實例的事件出現在控制台並推播 |
 
 - 雲端版目前沒有客戶，o3c 排最後；地端安裝版已完成（in1），o3b 對第一個地端客戶最有用。
 - 各子段的四語、四種寬度、PostgreSQL 雙跑照產品規則；維運中心的測試在 `ops-center.yml`，同時要進 `gate.yml`（契約案例兩邊跑）。
