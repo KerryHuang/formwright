@@ -163,12 +163,83 @@ public sealed class AppUpgrader(
         var lc = requestLocale.Current;
         var grants = new List<JsonObject>();
         var chosen = mine.Items.Where(i => selected.Contains(i.Id)).ToList();
-        bool Picked(string section, out List<UpgradeItemResponse> list) => (list = chosen.Where(i => i.Section == section).ToList()).Count > 0;
-        bool IsNew(UpgradeItemResponse i) => !ctx.C.ContainsKey(i.Id);
         ServiceResult? failed;
 
         // 3. 群組：建立新群組的、而且這次勾選的項目用得到的才建（#95 S9），沒用到的當略過（基準也記略過）；
         // 負數暫代 id 換成真的（略過的不給權限，同開啟的 fail closed）
+        (failed, var groupIds) = await CreateUsedGroupsAsync(ctx, mine, selected, lc, ct);
+        if (failed is not null) return Stop(failed);
+
+        // 現有的模組、欄位、選項、區塊（代號 → id），套件代號的寫法同比對模式匯出；貢獻的寫主檔符號（partner/partner.industry）
+        var requirement = await dependencies.CheckRequirementsAsync(AppOpenPlanner.RequiresOf(n), ct);
+        (failed, var masters) = await RequiredMastersAsync(n, ct);
+        if (failed is not null) return Stop(failed);
+        var masterSeeds = await symbols.SeedsAsync(masters, ct);
+        var state = await LoadStateAsync(app, masterSeeds, ct);
+        var external = new Dictionary<string, string>(requirement.ExternalModuleKeys);
+        foreach (var (symbol, module) in masterSeeds.Modules) external[symbol] = module.Key;
+
+        // 4–5. 新模組（實例化）、既有模組的新區塊、新欄位、新選項
+        var newModules = chosen.Where(i => i.Section == "modules" && IsNew(ctx, i)).Select(i => i.Module!).ToHashSet(StringComparer.Ordinal);
+        (failed, var newBlocks) = await AddNewBlocksAsync(app, n, ctx, chosen, state, ct);
+        if (failed is not null) return Stop(failed);
+
+        var (contributions, addedFields) = await CollectNewFieldsAsync(n, ctx, state, selected, newBlocks, warnings, lc, ct);
+
+        // 貢獻（§9.6.2 貢獻，A42）：新貢獻建新區塊；既有貢獻的新欄位放進它的貢獻區塊。Prefix 是主檔符號、ModuleKey 是主檔模組
+        var contributed = await CollectContributionsAsync(n, ctx, state, masterSeeds, selected, contributions, addedFields, warnings, lc, ct);
+
+        if (newModules.Count > 0 || contributions.Count > 0)
+            if ((failed = await InstantiateNewAsync(app, n, state, masterSeeds, newModules, newBlocks, contributions, moduleKeys, groupIds, external,
+                    warnings, grants, ct)) is not null) return Stop(failed);
+
+        // 新加的選項（既有欄位上的）放最後（T7）
+        if ((failed = await AddNewOptionsAsync(app, n, ctx, chosen, state, ct)) is not null) return Stop(failed);
+        await uow.CommitAsync(ct);
+
+        // 之後的步驟（既有物件的修改、規則、檢視、報表）引用得到剛建好的東西
+        state = await LoadStateAsync(app, masterSeeds, ct);
+        if ((failed = await PlaceAddedFieldsAsync(addedFields, n, state, ct)) is not null) return Stop(failed);
+        var map = TemplateInstantiator.MapFor(AppPackageAdapter.ToTemplate(n), external, Seeds(state, masterSeeds), state.Blocks);
+
+        // 5. 既有的模組、區塊、欄位、選項：只寫「只有新版改」與勾選後的衝突屬性，客戶改的屬性保留（§6.3、§9.4）
+        foreach (var item in chosen.Where(i => !IsNew(ctx, i)))
+            if ((failed = await ApplyChangedItemAsync(app, item, n, ctx, state, map, ct)) is not null) return Stop(failed);
+
+        // 6. 規則組（勾了就整組換成新版，Q7）、共用檢視
+        if ((failed = await SaveRulesAndViewsAsync(chosen, newModules, n, ctx, state, map, ct)) is not null) return Stop(failed);
+
+        // 7. 既有模組上新欄位、新選項附帶的欄位例外與選項範圍（Q12）：從現有權限列出發加上去，既有列一筆都不改
+        if ((failed = await AttachPermissionsAsync(n, state, contributions, chosen.Where(i => IsNew(ctx, i)).ToList(), groupIds, grants, ct)) is not null) return Stop(failed);
+        await ContributionGrantsAsync(app, contributed, state, groupIds, grants, ct);
+        // 7b. 主檔基本欄位的收緊（pb0）：獨立的套用途徑，不依附新增欄位；勾選的才寫，新貢獻帶的一起寫
+        if ((failed = await BaseFieldRestrictionsAsync(app, n, ctx.N, ctx.PackageGroups, chosen, contributed, masterSeeds, groupIds, grants, ct)) is not null)
+            return Stop(failed);
+
+        // 8. T31：狀態機第一趟 → 分錄 → 事件 → 檢查 → 簽核流程 → 狀態機第二趟 → 轉換 → 列印範本 → 報表 → 任務規則
+        if ((failed = await ApplyFlowsAndReportsAsync(app, chosen, n, ctx, state, map, masterSeeds, groupIds, newModules, lc, warnings, ct)) is not null)
+            return Stop(failed);
+
+        // 9. 整合：已安裝的改安裝項目並登記 ItemsJson、換宣告、補列；這一步不調和（T40、T52）
+        var touched = new List<string>();
+        if (Picked(chosen, "integrations", out var integrationItems))
+            if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, touched, ct)) is not null) return Stop(failed);
+
+        // 10. 版號、基準（§9.2）、稽核（§9.3）
+        return await FinishAsync(app, n, ctx, mine, candidate, masters, selected, chosen, groupIds, grants, touched, masterApplied, skippedOnly, masterSkipped, ct);
+    }
+
+    // ---- ApplyOneAsync 的各步驟（依套用順序）----
+
+    private static bool IsNew(AppUpgradePreviewer.CompareContext ctx, UpgradeItemResponse i) => !ctx.C.ContainsKey(i.Id);
+
+    private static bool Picked(List<UpgradeItemResponse> chosen, string section, out List<UpgradeItemResponse> list) =>
+        (list = chosen.Where(i => i.Section == section).ToList()).Count > 0;
+
+    private async Task<(ServiceResult? Failure, Dictionary<string, long> GroupIds)> CreateUsedGroupsAsync(
+        AppUpgradePreviewer.CompareContext ctx, AppUpgradePreviewer.Comparison mine, HashSet<string> selected, LocaleContext lc, CancellationToken ct)
+    {
+        var n = ctx.New;
         var usedGroups = UsedGroups(ctx, mine, selected);
         var groupIds = new Dictionary<string, long>(StringComparer.Ordinal);
         var created = new Dictionary<long, long>();
@@ -179,45 +250,52 @@ public sealed class AppUpgrader(
             if (!usedGroups.Contains(value)) continue;
             var name = n.Groups.First(g => g.Code == code).Name.Resolve(lc);
             var r = await sender.Send(new CreateGroupRequest(name, lc.Locale), ct);
-            if (!r.IsSuccess) return Stop(r);
+            if (!r.IsSuccess) return (r, groupIds);
             groupIds[code] = created[value] = ((AdminGroupResponse)r.Data!).Id;
         }
+        return (null, groupIds);
+    }
 
-        // 現有的模組、欄位、選項、區塊（代號 → id），套件代號的寫法同比對模式匯出；貢獻的寫主檔符號（partner/partner.industry）
-        var requirement = await dependencies.CheckRequirementsAsync(AppOpenPlanner.RequiresOf(n), ct);
+    private async Task<(ServiceResult? Failure, List<App> Masters)> RequiredMastersAsync(AppPackageData n, CancellationToken ct)
+    {
         var masters = new List<App>();
         foreach (var r in n.Manifest.Requires.Masters)
             if (await apps.GetByKeyAsync(r.Id, ct) is { } master)
             {
                 // 預檢已擋；交易內再守一次，不建立指向非主檔（例如範本）的使用關係（codex 審查必修 2）。
                 // 回只帶訊息的 upgradeStale：畫面重新預覽，由預覽列出擋下原因（upgradeBlocked 會被當成附完整預覽，codex 第二輪）
-                if (master.Kind != AppKind.Master) return Stop(ServiceResult.Conflict(AppMessages.UpgradeStale, AppMessages.UpgradeStaleCode));
+                if (master.Kind != AppKind.Master) return (ServiceResult.Conflict(AppMessages.UpgradeStale, AppMessages.UpgradeStaleCode), masters);
                 masters.Add(master);
             }
-        var masterSeeds = await symbols.SeedsAsync(masters, ct);
-        var state = await LoadStateAsync(app, masterSeeds, ct);
-        var external = new Dictionary<string, string>(requirement.ExternalModuleKeys);
-        foreach (var (symbol, module) in masterSeeds.Modules) external[symbol] = module.Key;
+        return (null, masters);
+    }
 
-        // 4–5. 新模組（實例化）、既有模組的新區塊、新欄位、新選項
-        var newModules = chosen.Where(i => i.Section == "modules" && IsNew(i)).Select(i => i.Module!).ToHashSet(StringComparer.Ordinal);
+    private async Task<(ServiceResult? Failure, Dictionary<string, long> NewBlocks)> AddNewBlocksAsync(
+        App app, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, List<UpgradeItemResponse> chosen, State state, CancellationToken ct)
+    {
         var newBlocks = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var item in chosen.Where(i => i.Section == "blocks" && IsNew(i)))
+        foreach (var item in chosen.Where(i => i.Section == "blocks" && IsNew(ctx, i)))
         {
             var (moduleCode, blockCode) = Split(item.Id["block:".Length..]);
             var block = n.Modules.First(m => m.Code == moduleCode).Blocks.First(b => b.Code == blockCode);
             var added = await sender.Send(new AddBlockRequest(state.Modules[moduleCode].Key, block.Label), ct);
-            if (!added.IsSuccess) return Stop(added);
+            if (!added.IsSuccess) return (added, newBlocks);
             var response = (BlockResponse)added.Data!;
             if (block.Collapsed || block.Columns is not null)
             {
                 var updated = await sender.Send(new UpdateBlockRequest(response.Id, block.Label, block.Collapsed, block.Columns ?? response.Columns), ct);
-                if (!updated.IsSuccess) return Stop(updated);
+                if (!updated.IsSuccess) return (updated, newBlocks);
             }
             newBlocks[$"{moduleCode}.{blockCode}"] = response.Id;
             apps.AddBindings([], [], [new AppBlock { AppId = app.Id, Name = $"{moduleCode}.{blockCode}", BlockId = response.Id }]);
         }
+        return (null, newBlocks);
+    }
 
+    private async Task<(List<ContributionInput> Contributions, List<(string Module, string Block, TemplateField Field)> AddedFields)> CollectNewFieldsAsync(
+        AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state, HashSet<string> selected, Dictionary<string, long> newBlocks,
+        List<string> warnings, LocaleContext lc, CancellationToken ct)
+    {
         var excluded = ctx.Baseline is null ? new HashSet<string>()
             : (JsonSerializer.Deserialize<List<string>>(ctx.Baseline.ExcludedFieldsJson) ?? []).ToHashSet(StringComparer.Ordinal);
         var contributions = new List<ContributionInput>();
@@ -240,8 +318,14 @@ public sealed class AppUpgrader(
                     fresh.Select(f => hasRecords ? NotRequired(f, warnings, lc) : f).ToList(), blockId, None, None));
                 addedFields.AddRange(fresh.Select(f => (m.Code, b.Code, f)));
             }
+        return (contributions, addedFields);
+    }
 
-        // 貢獻（§9.6.2 貢獻，A42）：新貢獻建新區塊；既有貢獻的新欄位放進它的貢獻區塊。Prefix 是主檔符號、ModuleKey 是主檔模組
+    private async Task<List<(AppContribution Decl, ContributionInput Input, bool Fresh)>> CollectContributionsAsync(
+        AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state, InstantiationSeeds masterSeeds, HashSet<string> selected,
+        List<ContributionInput> contributions, List<(string Module, string Block, TemplateField Field)> addedFields,
+        List<string> warnings, LocaleContext lc, CancellationToken ct)
+    {
         var contributed = new List<(AppContribution Decl, ContributionInput Input, bool Fresh)>();
         foreach (var c in n.Contributions)
         {
@@ -262,187 +346,213 @@ public sealed class AppUpgrader(
             contributed.Add((c, input, fresh));
             if (blockId is not null) addedFields.AddRange(fields.Select(f => (symbol, c.Block.Code, f)));
         }
+        return contributed;
+    }
 
-        var created_ = newModules.Count > 0 || contributions.Count > 0;
-        if (created_)
+    private async Task<ServiceResult?> InstantiateNewAsync(
+        App app, AppPackageData n, State state, InstantiationSeeds masterSeeds, HashSet<string> newModules, Dictionary<string, long> newBlocks,
+        List<ContributionInput> contributions, IReadOnlyDictionary<string, string> moduleKeys, Dictionary<string, long> groupIds,
+        Dictionary<string, string> external, List<string> warnings, List<JsonObject> grants, CancellationToken ct)
+    {
+        var sub = n with
         {
-            var sub = n with
-            {
-                Modules = n.Modules.Where(m => newModules.Contains(m.Code)).ToList(),
-                Reports = [], Workflows = [], Conversions = [], Events = [], PrintTemplates = [], Checks = [], Ledgers = [],
-                Integrations = [], Contributions = [], TaskRules = [], ApprovalFlows = []
-            };
-            var overrides = sub.Modules.ToDictionary(m => m.Code,
-                m => new InstantiateModuleInput(m.Code, moduleKeys.GetValueOrDefault(m.Code) ?? m.Key, null));
-            var instantiated = await instantiator.InstantiateAsync(AppPackageAdapter.ToTemplate(sub), overrides, new HashSet<string>(), ct,
-                new AppInstantiation(groupIds, external, n.FieldAccess, n.OptionScopes, Seeds(state, masterSeeds), contributions,
-                    TemplateInstantiator.DetailParentsOf(AppPackageAdapter.ToTemplate(n))));
-            if (!instantiated.IsSuccess) return Stop(instantiated);
-            var result = (InstantiateTemplateResponse)instantiated.Data!;
-            warnings.AddRange(result.Warnings);
-            foreach (var code in Commands.AppOpener.ActivationOrder(sub))
-            {
-                var activated = await sender.Send(new ActivateModuleRequest(result.Modules.First(m => m.Code == code).Key), ct);
-                if (!activated.IsSuccess) return Stop(activated);
-            }
-            foreach (var m in result.Modules) app.Modules.Add(new AppModule { AppId = app.Id, Code = m.Code, ModuleId = m.Id });
-            // 主檔的新模組：權限寫成主檔名下的來源記錄，最後重算（§9.6.3，同開啟的 RecordGrantsAsync）
-            if (app.Kind == AppKind.Master)
-                foreach (var m in sub.Modules)
-                    await masterGrants.GrantAsync(GrantSource.Master, app.Id, result.Modules.First(x => x.Code == m.Code).Id,
-                        m.Permissions.Where(p => groupIds.ContainsKey(p.Group)).Select(p => (groupIds[p.Group], p.Privileges, p.Scope ?? DataScope.All)), ct);
-            // 新模組附帶的權限也進稽核明細（審查 S2）
-            foreach (var m in sub.Modules)
-            {
-                foreach (var p in m.Permissions.Where(p => groupIds.ContainsKey(p.Group)))
-                    grants.Add(Grant($"permission:{m.Code}:{groupIds[p.Group]}", "privileges",
-                        JsonSerializer.SerializeToNode(new { p.Privileges, p.Scope }, TemplateJson.Options)));
-                foreach (var a in n.FieldAccess.Where(a => Split(a.Field).Module == m.Code && groupIds.ContainsKey(a.Group)))
-                    grants.Add(Grant($"fieldAccess:{a.Field}:{groupIds[a.Group]}", "access", JsonValue.Create(a.Access.ToString())));
-                foreach (var o in n.OptionScopes.Where(o => Split(o.Option).Module == m.Code && o.Groups.Any(groupIds.ContainsKey)))
-                    grants.Add(Grant($"optionScope:{o.Option}", "groups", ToNode(o.Groups.Where(groupIds.ContainsKey).Select(g => groupIds[g]).Distinct().Order())));
-            }
-            var ids = result.Ids!;
-            apps.AddBindings(
-                ids.FieldIds.Where(x => !state.Fields.ContainsKey(x.Key) && !masterSeeds.Fields.ContainsKey(x.Key))
-                    .Select(x => new AppField { AppId = app.Id, Name = x.Key, FieldId = x.Value }),
-                ids.OptionIds.Where(x => !state.Options.ContainsKey(x.Key) && !masterSeeds.Options.ContainsKey(x.Key))
-                    .Select(x => new AppOption { AppId = app.Id, Name = x.Key, OptionId = x.Value }),
-                ids.BlockIds.Where(x => !state.Blocks.ContainsKey(x.Key) && !newBlocks.ContainsKey(x.Key))
-                    .Select(x => new AppBlock { AppId = app.Id, Name = x.Key, BlockId = x.Value }));
+            Modules = n.Modules.Where(m => newModules.Contains(m.Code)).ToList(),
+            Reports = [], Workflows = [], Conversions = [], Events = [], PrintTemplates = [], Checks = [], Ledgers = [],
+            Integrations = [], Contributions = [], TaskRules = [], ApprovalFlows = []
+        };
+        var overrides = sub.Modules.ToDictionary(m => m.Code,
+            m => new InstantiateModuleInput(m.Code, moduleKeys.GetValueOrDefault(m.Code) ?? m.Key, null));
+        var instantiated = await instantiator.InstantiateAsync(AppPackageAdapter.ToTemplate(sub), overrides, new HashSet<string>(), ct,
+            new AppInstantiation(groupIds, external, n.FieldAccess, n.OptionScopes, Seeds(state, masterSeeds), contributions,
+                TemplateInstantiator.DetailParentsOf(AppPackageAdapter.ToTemplate(n))));
+        if (!instantiated.IsSuccess) return instantiated;
+        var result = (InstantiateTemplateResponse)instantiated.Data!;
+        warnings.AddRange(result.Warnings);
+        foreach (var code in Commands.AppOpener.ActivationOrder(sub))
+        {
+            var activated = await sender.Send(new ActivateModuleRequest(result.Modules.First(m => m.Code == code).Key), ct);
+            if (!activated.IsSuccess) return activated;
         }
+        foreach (var m in result.Modules) app.Modules.Add(new AppModule { AppId = app.Id, Code = m.Code, ModuleId = m.Id });
+        // 主檔的新模組：權限寫成主檔名下的來源記錄，最後重算（§9.6.3，同開啟的 RecordGrantsAsync）
+        if (app.Kind == AppKind.Master)
+            foreach (var m in sub.Modules)
+                await masterGrants.GrantAsync(GrantSource.Master, app.Id, result.Modules.First(x => x.Code == m.Code).Id,
+                    m.Permissions.Where(p => groupIds.ContainsKey(p.Group)).Select(p => (groupIds[p.Group], p.Privileges, p.Scope ?? DataScope.All)), ct);
+        // 新模組附帶的權限也進稽核明細（審查 S2）
+        foreach (var m in sub.Modules)
+        {
+            foreach (var p in m.Permissions.Where(p => groupIds.ContainsKey(p.Group)))
+                grants.Add(Grant($"permission:{m.Code}:{groupIds[p.Group]}", "privileges",
+                    JsonSerializer.SerializeToNode(new { p.Privileges, p.Scope }, TemplateJson.Options)));
+            foreach (var a in n.FieldAccess.Where(a => Split(a.Field).Module == m.Code && groupIds.ContainsKey(a.Group)))
+                grants.Add(Grant($"fieldAccess:{a.Field}:{groupIds[a.Group]}", "access", JsonValue.Create(a.Access.ToString())));
+            foreach (var o in n.OptionScopes.Where(o => Split(o.Option).Module == m.Code && o.Groups.Any(groupIds.ContainsKey)))
+                grants.Add(Grant($"optionScope:{o.Option}", "groups", ToNode(o.Groups.Where(groupIds.ContainsKey).Select(g => groupIds[g]).Distinct().Order())));
+        }
+        var ids = result.Ids!;
+        apps.AddBindings(
+            ids.FieldIds.Where(x => !state.Fields.ContainsKey(x.Key) && !masterSeeds.Fields.ContainsKey(x.Key))
+                .Select(x => new AppField { AppId = app.Id, Name = x.Key, FieldId = x.Value }),
+            ids.OptionIds.Where(x => !state.Options.ContainsKey(x.Key) && !masterSeeds.Options.ContainsKey(x.Key))
+                .Select(x => new AppOption { AppId = app.Id, Name = x.Key, OptionId = x.Value }),
+            ids.BlockIds.Where(x => !state.Blocks.ContainsKey(x.Key) && !newBlocks.ContainsKey(x.Key))
+                .Select(x => new AppBlock { AppId = app.Id, Name = x.Key, BlockId = x.Value }));
+        return null;
+    }
 
-        // 新加的選項（既有欄位上的）放最後（T7）
-        foreach (var item in chosen.Where(i => i.Section == "options" && IsNew(i)))
+    private async Task<ServiceResult?> AddNewOptionsAsync(
+        App app, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, List<UpgradeItemResponse> chosen, State state, CancellationToken ct)
+    {
+        foreach (var item in chosen.Where(i => i.Section == "options" && IsNew(ctx, i)))
         {
             var name = item.Id["option:".Length..];
             var parent = ctx.N[item.Id].Parent!["field:".Length..];
             var option = FieldsOf(n, item.Module!).SelectMany(f => f.Options).First(o => $"{item.Module}.{o.Code}" == name);
             var added = await sender.Send(new AddOptionRequest(state.Fields[parent], option.Label, option.Color), ct);
-            if (!added.IsSuccess) return Stop(added);
+            if (!added.IsSuccess) return added;
             apps.AddBindings([], [new AppOption { AppId = app.Id, Name = name, OptionId = ((OptionResponse)added.Data!).Id }], []);
         }
-        await uow.CommitAsync(ct);
+        return null;
+    }
 
-        // 之後的步驟（既有物件的修改、規則、檢視、報表）引用得到剛建好的東西
-        state = await LoadStateAsync(app, masterSeeds, ct);
-        if ((failed = await PlaceAddedFieldsAsync(addedFields, n, state, ct)) is not null) return Stop(failed);
-        var map = TemplateInstantiator.MapFor(AppPackageAdapter.ToTemplate(n), external, Seeds(state, masterSeeds), state.Blocks);
-
-        // 5. 既有的模組、區塊、欄位、選項：只寫「只有新版改」與勾選後的衝突屬性，客戶改的屬性保留（§6.3、§9.4）
-        foreach (var item in chosen.Where(i => !IsNew(i)))
+    private async Task<ServiceResult?> ApplyChangedItemAsync(
+        App app, UpgradeItemResponse item, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state, TemplateInstantiator.IdMap map,
+        CancellationToken ct)
+    {
+        var props = Applied(item);
+        switch (item.Section)
         {
-            var props = Applied(item);
-            switch (item.Section)
-            {
-                case "app":
-                    app.NameI18n = MergeText(app.NameI18n, n.Manifest.Name, props, "name");
-                    if (props.Contains("icon")) app.Icon = n.Manifest.Icon;
-                    break;
-                case "modules":
-                {
-                    var merged = Merge(ctx.Current.Modules.First(m => m.Code == item.Module), n.Modules.First(m => m.Code == item.Module), props);
-                    var titleTemplate = merged.TitleTemplate is null ? null : Domain.Modules.TitleTemplate.Map(merged.TitleTemplate,
-                        code => map.Fields.TryGetValue(TemplateGraph.Qualify(merged.Code, code), out var id) ? id.ToString(CultureInfo.InvariantCulture) : null);
-                    long? titleField = merged.TitleField is { } tf && map.Fields.TryGetValue(TemplateGraph.Qualify(merged.Code, tf), out var tid) ? tid : null;
-                    // 找不到標題欄位或樣板裡的欄位：回 400，不送 null 清掉客戶現有的標題設定（審查 M2）
-                    if (merged.TitleField is not null && titleField is null)
-                        return Stop(ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{item.Id}.titleField"] = [AppMessages.UpgradeTitleFieldMissing(merged.TitleField)] }));
-                    if (merged.TitleTemplate is not null && titleTemplate is null)
-                    {
-                        // 訊息只帶對不上的那個代號（複核 S-b）；樣板解析不了才帶整串
-                        var absent = Domain.Modules.TitleTemplate.Tokens(merged.TitleTemplate)
-                            .FirstOrDefault(code => !map.Fields.ContainsKey(TemplateGraph.Qualify(merged.Code, code))) ?? merged.TitleTemplate;
-                        return Stop(ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{item.Id}.titleTemplate"] = [AppMessages.UpgradeTitleFieldMissing(absent)] }));
-                    }
-                    if ((failed = Fail(await sender.Send(new UpdateModuleRequest(state.Modules[merged.Code].Key, merged.Name, merged.Icon, merged.Section,
-                            titleField, titleTemplate, merged.TasksEnabled), ct), item.Id)) is not null) return Stop(failed);
-                    break;
-                }
-                case "blocks":
-                {
-                    var name = item.Id["block:".Length..];
-                    var (cm, cb) = Split(name);
-                    var merged = Merge(BlockOf(ctx.Current, cm, cb), BlockOf(n, cm, cb), props);
-                    var blockId = state.Blocks[name];
-                    if ((failed = Fail(await sender.Send(new UpdateBlockRequest(blockId, merged.Label, merged.Collapsed,
-                            merged.Columns ?? state.BlockColumns[blockId]), ct), item.Id)) is not null) return Stop(failed);
-                    break;
-                }
-                case "contributions":
-                {
-                    // 貢獻本身只比區塊（名稱）；權限的修改只列出（Q12）
-                    var symbol = item.Module!;
-                    var incoming = ContributionOf(n, symbol)!;
-                    var current = ContributionOf(ctx.Current, symbol);
-                    if (!props.Contains("block") || current is null || !state.Blocks.TryGetValue($"{symbol}.{current.Block.Code}", out var blockId)) break;
-                    var block = state.Loaded[symbol].Blocks.First(b => b.Id == blockId);
-                    if ((failed = Fail(await sender.Send(new UpdateBlockRequest(blockId, incoming.Block.Name, block.Collapsed, block.Columns), ct), item.Id)) is not null)
-                        return Stop(failed);
-                    break;
-                }
-                case "fields":
-                {
-                    var name = item.Id["field:".Length..];
-                    var (fm, _) = Split(name);
-                    var current = FieldOf(ctx.Current, name);
-                    var merged = MergeField(current, FieldOf(n, name)!, props);
-                    var fieldId = state.Fields[name];
-                    if (props.Any(p => p != "active"))
-                        if ((failed = Fail(await sender.Send(new UpdateFieldRequest(fieldId, merged.Type, merged.Label,
-                                map.Config(fm, merged, withDefaults: true), state.FieldBlock[fieldId]), ct), item.Id)) is not null) return Stop(failed);
-                    if (props.Contains("active"))
-                        if ((failed = Fail(await sender.Send(new SetFieldStatusRequest(fieldId,
-                                merged.Active == false ? FieldStatus.Inactive : FieldStatus.Active), ct), item.Id)) is not null) return Stop(failed);
-                    break;
-                }
-                case "options":
-                {
-                    var name = item.Id["option:".Length..];
-                    var (om, oc) = Split(name);
-                    var merged = Merge(OptionOf(ctx.Current, om, oc)!, OptionOf(n, om, oc)!, props);
-                    var optionId = state.Options[name];
-                    if ((failed = Fail(await sender.Send(new UpdateOptionRequest(optionId, merged.Label, merged.Color, state.OptionActive[optionId]), ct),
-                            item.Id)) is not null) return Stop(failed);
-                    break;
-                }
-            }
+            case "app":
+                app.NameI18n = MergeText(app.NameI18n, n.Manifest.Name, props, "name");
+                if (props.Contains("icon")) app.Icon = n.Manifest.Icon;
+                return null;
+            case "modules": return await UpdateModuleItemAsync(item, props, n, ctx, state, map, ct);
+            case "blocks": return await UpdateBlockItemAsync(item, props, n, ctx, state, ct);
+            case "contributions": return await UpdateContributionItemAsync(item, props, n, ctx, state, ct);
+            case "fields": return await UpdateFieldItemAsync(item, props, n, ctx, state, map, ct);
+            case "options": return await UpdateOptionItemAsync(item, props, n, ctx, state, ct);
+            default: return null;
         }
+    }
 
-        // 6. 規則組（勾了就整組換成新版，Q7）、共用檢視
-        if (Picked("rules", out var rules))
+    private async Task<ServiceResult?> UpdateModuleItemAsync(
+        UpgradeItemResponse item, HashSet<string> props, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state, TemplateInstantiator.IdMap map,
+        CancellationToken ct)
+    {
+        var merged = Merge(ctx.Current.Modules.First(m => m.Code == item.Module), n.Modules.First(m => m.Code == item.Module), props);
+        var titleTemplate = merged.TitleTemplate is null ? null : Domain.Modules.TitleTemplate.Map(merged.TitleTemplate,
+            code => map.Fields.TryGetValue(TemplateGraph.Qualify(merged.Code, code), out var id) ? id.ToString(CultureInfo.InvariantCulture) : null);
+        long? titleField = merged.TitleField is { } tf && map.Fields.TryGetValue(TemplateGraph.Qualify(merged.Code, tf), out var tid) ? tid : null;
+        // 找不到標題欄位或樣板裡的欄位：回 400，不送 null 清掉客戶現有的標題設定（審查 M2）
+        if (merged.TitleField is not null && titleField is null)
+            return ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{item.Id}.titleField"] = [AppMessages.UpgradeTitleFieldMissing(merged.TitleField)] });
+        if (merged.TitleTemplate is not null && titleTemplate is null)
+        {
+            // 訊息只帶對不上的那個代號（複核 S-b）；樣板解析不了才帶整串
+            var absent = Domain.Modules.TitleTemplate.Tokens(merged.TitleTemplate)
+                .FirstOrDefault(code => !map.Fields.ContainsKey(TemplateGraph.Qualify(merged.Code, code))) ?? merged.TitleTemplate;
+            return ServiceResult.Invalid(new Dictionary<string, string[]> { [$"{item.Id}.titleTemplate"] = [AppMessages.UpgradeTitleFieldMissing(absent)] });
+        }
+        return Fail(await sender.Send(new UpdateModuleRequest(state.Modules[merged.Code].Key, merged.Name, merged.Icon, merged.Section,
+                titleField, titleTemplate, merged.TasksEnabled), ct), item.Id);
+    }
+
+    private async Task<ServiceResult?> UpdateBlockItemAsync(
+        UpgradeItemResponse item, HashSet<string> props, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state,
+        CancellationToken ct)
+    {
+        var name = item.Id["block:".Length..];
+        var (cm, cb) = Split(name);
+        var merged = Merge(BlockOf(ctx.Current, cm, cb), BlockOf(n, cm, cb), props);
+        var blockId = state.Blocks[name];
+        return Fail(await sender.Send(new UpdateBlockRequest(blockId, merged.Label, merged.Collapsed,
+                merged.Columns ?? state.BlockColumns[blockId]), ct), item.Id);
+    }
+
+    private async Task<ServiceResult?> UpdateContributionItemAsync(
+        UpgradeItemResponse item, HashSet<string> props, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state,
+        CancellationToken ct)
+    {
+        // 貢獻本身只比區塊（名稱）；權限的修改只列出（Q12）
+        var symbol = item.Module!;
+        var incoming = ContributionOf(n, symbol)!;
+        var current = ContributionOf(ctx.Current, symbol);
+        if (!props.Contains("block") || current is null || !state.Blocks.TryGetValue($"{symbol}.{current.Block.Code}", out var blockId)) return null;
+        var block = state.Loaded[symbol].Blocks.First(b => b.Id == blockId);
+        return Fail(await sender.Send(new UpdateBlockRequest(blockId, incoming.Block.Name, block.Collapsed, block.Columns), ct), item.Id);
+    }
+
+    private async Task<ServiceResult?> UpdateFieldItemAsync(
+        UpgradeItemResponse item, HashSet<string> props, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state, TemplateInstantiator.IdMap map,
+        CancellationToken ct)
+    {
+        ServiceResult? failed;
+        var name = item.Id["field:".Length..];
+        var (fm, _) = Split(name);
+        var current = FieldOf(ctx.Current, name);
+        var merged = MergeField(current, FieldOf(n, name)!, props);
+        var fieldId = state.Fields[name];
+        if (props.Any(p => p != "active"))
+            if ((failed = Fail(await sender.Send(new UpdateFieldRequest(fieldId, merged.Type, merged.Label,
+                    map.Config(fm, merged, withDefaults: true), state.FieldBlock[fieldId]), ct), item.Id)) is not null) return failed;
+        if (props.Contains("active"))
+            if ((failed = Fail(await sender.Send(new SetFieldStatusRequest(fieldId,
+                    merged.Active == false ? FieldStatus.Inactive : FieldStatus.Active), ct), item.Id)) is not null) return failed;
+        return null;
+    }
+
+    private async Task<ServiceResult?> UpdateOptionItemAsync(
+        UpgradeItemResponse item, HashSet<string> props, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state,
+        CancellationToken ct)
+    {
+        var name = item.Id["option:".Length..];
+        var (om, oc) = Split(name);
+        var merged = Merge(OptionOf(ctx.Current, om, oc)!, OptionOf(n, om, oc)!, props);
+        var optionId = state.Options[name];
+        return Fail(await sender.Send(new UpdateOptionRequest(optionId, merged.Label, merged.Color, state.OptionActive[optionId]), ct),
+                item.Id);
+    }
+
+    private async Task<ServiceResult?> SaveRulesAndViewsAsync(
+        List<UpgradeItemResponse> chosen, HashSet<string> newModules, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state,
+        TemplateInstantiator.IdMap map, CancellationToken ct)
+    {
+        ServiceResult? failed;
+        if (Picked(chosen, "rules", out var rules))
             foreach (var item in rules.Where(i => !newModules.Contains(i.Module!)))
             {
                 var m = n.Modules.First(x => x.Code == item.Module);
                 if ((failed = Fail(await sender.Send(new SaveRulesRequest(state.Modules[m.Code].Key, m.Rules.Select(r => map.Rule(m.Code, r)).ToList()), ct),
-                        item.Id)) is not null) return Stop(failed);
+                        item.Id)) is not null) return failed;
             }
-        if (Picked("views", out var viewItems))
+        if (Picked(chosen, "views", out var viewItems))
             foreach (var item in viewItems.Where(i => !newModules.Contains(i.Module!)))
-                if ((failed = await SaveViewAsync(item, n, ctx, state, map, ct)) is not null) return Stop(failed);
+                if ((failed = await SaveViewAsync(item, n, ctx, state, map, ct)) is not null) return failed;
+        return null;
+    }
 
-        // 7. 既有模組上新欄位、新選項附帶的欄位例外與選項範圍（Q12）：從現有權限列出發加上去，既有列一筆都不改
-        if ((failed = await AttachPermissionsAsync(n, state, contributions, chosen.Where(IsNew).ToList(), groupIds, grants, ct)) is not null) return Stop(failed);
-        await ContributionGrantsAsync(app, contributed, state, groupIds, grants, ct);
-        // 7b. 主檔基本欄位的收緊（pb0）：獨立的套用途徑，不依附新增欄位；勾選的才寫，新貢獻帶的一起寫
-        if ((failed = await BaseFieldRestrictionsAsync(app, n, ctx.N, ctx.PackageGroups, chosen, contributed, masterSeeds, groupIds, grants, ct)) is not null)
-            return Stop(failed);
-
-        // 8. T31：狀態機第一趟 → 分錄 → 事件 → 檢查 → 簽核流程 → 狀態機第二趟 → 轉換 → 列印範本 → 報表 → 任務規則
+    private async Task<ServiceResult?> ApplyFlowsAndReportsAsync(
+        App app, List<UpgradeItemResponse> chosen, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, State state, TemplateInstantiator.IdMap map,
+        InstantiationSeeds masterSeeds, Dictionary<string, long> groupIds, HashSet<string> newModules, LocaleContext lc, List<string> warnings,
+        CancellationToken ct)
+    {
+        ServiceResult? failed;
         var idMap = new TemplateIdMap(map.Fields, map.FieldKeys, map.Options, map.Blocks, map.Modules.ToDictionary(x => x.Key, x => x.Value.Key));
-        if ((failed = await flowUpgrader.ApplyAsync(chosen, ctx, idMap, groupIds, newModules, lc, warnings, ct)) is not null) return Stop(failed);
+        if ((failed = await flowUpgrader.ApplyAsync(chosen, ctx, idMap, groupIds, newModules, lc, warnings, ct)) is not null) return failed;
 
         // 報表
-        if (Picked("reports", out var reportItems))
-            if ((failed = await SaveReportsAsync(app, reportItems, n, ctx, state, masterSeeds, groupIds, warnings, ct)) is not null) return Stop(failed);
-        if ((failed = await flowUpgrader.ApplyTaskRulesAsync(chosen, ctx, idMap, app.Id, warnings, ct)) is not null) return Stop(failed);
+        if (Picked(chosen, "reports", out var reportItems))
+            if ((failed = await SaveReportsAsync(app, reportItems, n, ctx, state, masterSeeds, groupIds, warnings, ct)) is not null) return failed;
+        if ((failed = await flowUpgrader.ApplyTaskRulesAsync(chosen, ctx, idMap, app.Id, warnings, ct)) is not null) return failed;
+        return null;
+    }
 
-        // 9. 整合：已安裝的改安裝項目並登記 ItemsJson、換宣告、補列；這一步不調和（T40、T52）
-        var touched = new List<string>();
-        if (Picked("integrations", out var integrationItems))
-            if ((failed = await ApplyIntegrationsAsync(app, integrationItems, n, touched, ct)) is not null) return Stop(failed);
-
-        // 10. 版號、基準（§9.2）、稽核（§9.3）
+    private async Task<Outcome> FinishAsync(
+        App app, AppPackageData n, AppUpgradePreviewer.CompareContext ctx, AppUpgradePreviewer.Comparison mine, SourcedPackage candidate,
+        List<App> masters, HashSet<string> selected, List<UpgradeItemResponse> chosen, Dictionary<string, long> groupIds, List<JsonObject> grants,
+        List<string> touched, int masterApplied, bool skippedOnly, int masterSkipped, CancellationToken ct)
+    {
         var from = app.PackageVersion;
         var skippedCount = mine.Items.Count(i => i.Applicable && !selected.Contains(i.Id));
         app.TouchRowVersion();
