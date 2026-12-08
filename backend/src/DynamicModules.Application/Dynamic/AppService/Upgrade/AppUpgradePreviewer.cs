@@ -21,7 +21,7 @@ namespace DynamicModules.Application.Dynamic.AppService.Upgrade;
 public sealed class AppUpgradePreviewer(
     IAppRepository apps, AppPackageSource packages, AppExporter exporter, IPermissionRepository permissions,
     IModuleRepository modules, ISharedMasterRepository shared, AppDependencyChecker dependencies, PackageLimitReader limits,
-    RequestLocale requestLocale, FieldService.FieldChangeImpact impact, UpgradeFlowGuards flowGuards, UpgradeCodedGuards codedGuards,
+    RequestLocale requestLocale, FieldService.DesignChangeImpact impact, UpgradeFlowGuards flowGuards, UpgradeCodedGuards codedGuards,
     Integrations.IntegrationReconciler integrations, IApprovalFlowRepository approvalFlows,
     Common.Localization.IMessageCatalog messages, CachedSystemPolicy policy)
 {

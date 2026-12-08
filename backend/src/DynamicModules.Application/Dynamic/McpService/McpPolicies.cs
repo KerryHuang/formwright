@@ -91,6 +91,12 @@ public sealed class McpPolicies(IPolicyReader policies, RecipientResolver recipi
     }
 
     /// <summary>
+    /// AI 設計器寫入每分鐘上限（mcp3 設計 §7.5、§9）。不併進 <see cref="ReadAsync"/> 的存取判斷：壞值不該讓整個 AI 連線停擺，
+    /// 照 <see cref="IPolicyReader"/> 的一般規則用出廠值（同迴圈門檻）。
+    /// </summary>
+    public Task<int> ReadDesignWritesPerMinuteAsync(CancellationToken ct) => policies.IntAsync(PolicyCatalog.McpDesignWritesPerMinute, null, ct);
+
+    /// <summary>
     /// 允許 AI 設計器工具（mcp3 設計 §7.5、§9）。不併進 <see cref="ReadAsync"/> 的存取判斷：壞值不該讓業務工具停擺。
     /// 讀取丟例外或存了無法使用的值時當成關閉（fail closed）。
     /// </summary>

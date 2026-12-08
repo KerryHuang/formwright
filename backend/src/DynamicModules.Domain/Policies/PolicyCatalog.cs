@@ -500,6 +500,13 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition McpDesignToolsEnabled =
         new("mcp.designToolsEnabled", "mcp", PolicyKind.Boolean, PolicyScope.System, "false");
 
+    /// <summary>
+    /// mcp3b：AI 設計器寫入每分鐘上限（mcp3 設計 §7.5、§9、T-06）。<c>design.write</c> 的寫入類呼叫另計一個每分鐘固定窗，
+    /// 和 <see cref="McpCallsPerMinute"/> 同時生效（取先到者）；設計變更可能整模組重算，比記錄寫入重。
+    /// </summary>
+    public static readonly PolicyDefinition McpDesignWritesPerMinute =
+        new("mcp.designWritesPerMinute", "mcp", PolicyKind.Integer, PolicyScope.System, "10", 1, 60, Unit: "count");
+
     // au1a：帳號安全（帳號安全設計 §9）。全部只限全系統；分類 auth 的其餘項目由 au1b、au1c 加。
 
     /// <summary>Email 驗證連結的時效（小時）；只影響之後寄出的連結。</summary>
@@ -596,7 +603,7 @@ public static class PolicyCatalog
          CheckMaxGroupsPerWrite, CheckMaxBackfillRecords,
          McpEnabled, McpAllowedGroups, McpTokenMaxLifetimeDays, McpTokenDefaultLifetimeDays, McpTokenMaxPerUser,
          McpCallsPerMinute, McpCallsPerDay, McpMaxRows, McpConfirmTtlSeconds, McpHighRiskTools, McpHighRiskWithoutElicitation,
-         McpDesignToolsEnabled, AuthEmailVerifyLinkHours, MailOutboxRetentionDays,
+         McpDesignToolsEnabled, McpDesignWritesPerMinute, AuthEmailVerifyLinkHours, MailOutboxRetentionDays,
          AuthPasswordResetEnabled, AuthPasswordResetLinkMinutes, AuthPasswordResetMaxPerHour, AuthPasswordMinLength,
          AuthTwoFactorMode, AuthTwoFactorGroups, AuthTwoFactorRequireAdmins, AuthTwoFactorGraceDays, AuthTwoFactorRememberDays];
 

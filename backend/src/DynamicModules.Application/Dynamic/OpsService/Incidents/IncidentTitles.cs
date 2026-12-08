@@ -16,7 +16,7 @@ public static partial class IncidentTitles
     public const string ServerError = "ops.title.serverError", ClientError = "ops.title.clientError",
         AdminChanged = "ops.title.adminChanged", HealthPrefix = "ops.title.health.", ChannelFailed = "ops.title.channelFailed",
         ConfigPrefix = "ops.title.config.", RulePaused = "ops.title.rulePaused", PrivilegeChanged = "ops.title.privilegeChanged",
-        McpWriteLoop = "ops.title.mcpWriteLoop", AccountMailFailed = "ops.title.accountMailFailed",
+        McpWriteLoop = "ops.title.mcpWriteLoop", McpDesignWriteLoop = "ops.title.mcpDesignWriteLoop", AccountMailFailed = "ops.title.accountMailFailed",
         AdminEmailChanged = "ops.title.adminEmailChanged", AdminPasswordReset = "ops.title.adminPasswordReset",
         AdminTwoFactorReset = "ops.title.adminTwoFactorReset", TwoFactorFailures = "ops.title.twoFactorFailures", RescueConfigLeft = "ops.title.rescueConfigLeft", KeysNotPersisted = "ops.title.keysNotPersisted", KeysMayBeLost = "ops.title.keysMayBeLost",
         GraceStartWriteFailed = "ops.title.graceStartWriteFailed";
@@ -54,6 +54,10 @@ public static partial class IncidentTitles
     /// <summary>AI 寫入迴圈（MCP 設計 §20 C3）：只放權杖 id、記錄 id、次數、時間窗分鐘數，權杖名稱是使用者輸入的字串不進標題；權杖 id 對得到「AI 連線」頁權杖卡片上的 #id。</summary>
     public static IReadOnlyDictionary<string, object> WriteLoop(long tokenId, long recordId, int count, int minutes) =>
         Params(("tokenId", tokenId), ("recordId", recordId), ("count", (long)count), ("minutes", (long)minutes));
+
+    /// <summary>AI 設計物件寫入迴圈（mcp3 設計 §7.6）：權杖 id、目標種類與 id（數字或模組代碼，只收代碼字元）、次數、時間窗分鐘數。</summary>
+    public static IReadOnlyDictionary<string, object> DesignWriteLoop(long tokenId, string kind, string targetId, int count, int minutes) =>
+        Params(("tokenId", tokenId), ("kind", Code(kind)), ("targetId", Code(targetId)), ("count", (long)count), ("minutes", (long)minutes));
 
     public static string? ToJson(IReadOnlyDictionary<string, object>? p) => p is null or { Count: 0 } ? null : JsonSerializer.Serialize(p);
 
@@ -98,6 +102,7 @@ public static partial class IncidentTitles
             KeysMayBeLost => m.Get(locale, AlertMailText.TitleKeysMayBeLost),
             GraceStartWriteFailed => m.Get(locale, AlertMailText.TitleGraceStartWriteFailed),
             McpWriteLoop => m.Get(locale, AlertMailText.TitleMcpWriteLoop, P("tokenId"), P("recordId"), P("count"), P("minutes")),
+            McpDesignWriteLoop => m.Get(locale, AlertMailText.TitleMcpDesignWriteLoop, P("tokenId"), P("kind"), P("targetId"), P("count"), P("minutes")),
             _ when titleKey.StartsWith(ConfigPrefix, StringComparison.Ordinal) => m.Get(locale, AlertMailText.TitleConfig, P("ruleKey"),
                 AlertMailText.Label(m, locale, "ruleError." + titleKey[ConfigPrefix.Length..])),
             _ when titleKey.StartsWith(HealthPrefix, StringComparison.Ordinal) => m.Get(locale, AlertMailText.TitleHealth,

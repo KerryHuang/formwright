@@ -276,4 +276,119 @@ public static class McpTexts
         + $"\"maxItems\":{Common.PagedRequest.MaxPagesSize},"
         + "\"items\":{\"type\":\"integer\",\"minimum\":1},\"description\":\"Notification ids from list_notifications\"},"
         + IdempotencyKeyProperty + "},\"required\":[\"notificationIds\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    // ───────── mcp3b 逐項設計寫入（mcp3 設計 §7.8；範圍 design.write）─────────
+
+    /// <summary>每個設計寫入工具描述都加的提醒（§7.8 最後一點）：草稿要人啟用、權限只能建議、遇到這兩種錯誤停下來。</summary>
+    public const string DesignWriteNote =
+        " Changes go through the same checks as the designer screen. A module you create stays a draft until a person activates it in the designer. "
+        + "You cannot set permissions or mark fields as hidden from AI; suggest them to the user instead. "
+        + "On error code conflict with fields.code affectsExistingData, or on write_loop, stop and ask the user to handle it in the designer.";
+
+    private const string ModuleVersionProperty =
+        "\"moduleVersion\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The module's current version from describe_module_design or list_design_modules; "
+        + "a mismatch returns stale\"}";
+
+    private const string LabelSchema =
+        "{\"description\":\"A string (stored as Traditional Chinese, zh-TW) or an object keyed by locale code, e.g. {\\\"zh-TW\\\":\\\"...\\\",\\\"en-US\\\":\\\"...\\\"}. "
+        + "When changing, locales you do not send are kept\",\"oneOf\":[{\"type\":\"string\",\"minLength\":1},{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"}}]}";
+
+    private const string ModuleKeyArg = "\"moduleKey\":{\"type\":\"string\",\"description\":\"Module key from list_design_modules\"}";
+
+    public const string UpdateModuleDescription =
+        "Changes module settings. changes may contain name, icon, section, titleFieldId, titleTemplate (field ids in braces, e.g. \"{12} {13}\") and tasksEnabled; "
+        + "keys you do not send are not changed and null clears a value. Changing the record title on a module that has records is refused.";
+    public static readonly string UpdateModuleSchema =
+        "{\"type\":\"object\",\"properties\":{" + ModuleKeyArg + "," + ModuleVersionProperty + ","
+        + "\"changes\":{\"type\":\"object\",\"properties\":{\"name\":" + LabelSchema + ",\"icon\":{\"type\":[\"string\",\"null\"]},"
+        + "\"section\":{},\"titleFieldId\":{\"type\":[\"integer\",\"null\"]},\"titleTemplate\":{\"type\":[\"string\",\"null\"]},\"tasksEnabled\":{\"type\":\"boolean\"}},"
+        + "\"additionalProperties\":false}," + IdempotencyKeyProperty
+        + "},\"required\":[\"moduleKey\",\"moduleVersion\",\"changes\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string AddBlockDescription = "Adds a block (a section of the form) at the end of a module. data is the new block with its id.";
+    public static readonly string AddBlockSchema =
+        "{\"type\":\"object\",\"properties\":{" + ModuleKeyArg + ",\"label\":" + LabelSchema + "," + IdempotencyKeyProperty
+        + "},\"required\":[\"moduleKey\",\"label\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string UpdateBlockDescription = "Changes a block's label, whether it starts collapsed, or its number of columns. Keys you do not send are not changed.";
+    public static readonly string UpdateBlockSchema =
+        "{\"type\":\"object\",\"properties\":{\"blockId\":{\"type\":\"integer\",\"minimum\":1}," + ModuleVersionProperty + ","
+        + "\"changes\":{\"type\":\"object\",\"properties\":{\"label\":" + LabelSchema + ",\"collapsed\":{\"type\":\"boolean\"},\"columns\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":12}},"
+        + "\"additionalProperties\":false}," + IdempotencyKeyProperty
+        + "},\"required\":[\"blockId\",\"moduleVersion\",\"changes\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string AddFieldDescription =
+        "Adds a field to a block. type is the field type (for example text, textarea, number, decimal, date, select, reference, formula); "
+        + "config uses the same keys as the config returned by describe_module_design (for example required, formula with {fieldId} references, resultType, scale). "
+        + "Formulas and other settings cannot reference fields hidden from AI (excludeFromAi or aiMasked). "
+        + "Adding a required field to a module that already has records is refused. data is the new field with its id and key.";
+    public static readonly string AddFieldSchema =
+        "{\"type\":\"object\",\"properties\":{" + ModuleKeyArg + ",\"blockId\":{\"type\":\"integer\",\"minimum\":1},"
+        + "\"type\":{\"type\":\"string\"},\"label\":" + LabelSchema + ",\"config\":{\"type\":\"object\",\"description\":\"Field settings; unknown keys are refused\"},"
+        + IdempotencyKeyProperty + "},\"required\":[\"moduleKey\",\"blockId\",\"type\",\"label\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string UpdateFieldDescription =
+        "Changes a field's label, block, or settings. changes.config is a JSON merge patch on the current config: send only the keys to change, "
+        + "null removes a key. The field type cannot be changed. Changes that would rewrite existing data (making a field required while records have no value, "
+        + "changing a formula, rollup or number of decimals on a module that has records) are refused with affectsExistingData.";
+    public static readonly string UpdateFieldSchema =
+        "{\"type\":\"object\",\"properties\":{\"fieldId\":{\"type\":\"integer\",\"minimum\":1}," + ModuleVersionProperty + ","
+        + "\"changes\":{\"type\":\"object\",\"properties\":{\"label\":" + LabelSchema + ",\"blockId\":{\"type\":\"integer\",\"minimum\":1},"
+        + "\"config\":{\"type\":\"object\",\"description\":\"JSON merge patch on the current config\"}},\"additionalProperties\":false},"
+        + IdempotencyKeyProperty + "},\"required\":[\"fieldId\",\"moduleVersion\",\"changes\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string SetFieldStatusDescription =
+        "Deactivates a field (its data is kept and it can be reactivated) or reactivates it. Fields used by workflows, checks or approvals in progress may be refused.";
+    public static readonly string SetFieldStatusSchema =
+        "{\"type\":\"object\",\"properties\":{\"fieldId\":{\"type\":\"integer\",\"minimum\":1}," + ModuleVersionProperty + ","
+        + "\"status\":{\"type\":\"string\",\"enum\":[\"active\",\"inactive\"]}," + IdempotencyKeyProperty
+        + "},\"required\":[\"fieldId\",\"moduleVersion\",\"status\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string ReorderFieldsDescription = "Sets the order of the fields in a block; fieldIds lists the block's field ids in the new order.";
+    public static readonly string ReorderFieldsSchema =
+        "{\"type\":\"object\",\"properties\":{\"blockId\":{\"type\":\"integer\",\"minimum\":1}," + ModuleVersionProperty + ","
+        + "\"fieldIds\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":1}}," + IdempotencyKeyProperty
+        + "},\"required\":[\"blockId\",\"moduleVersion\",\"fieldIds\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string AddOptionDescription = "Adds an option to a select field. color is optional (for example #2e7d32).";
+    public static readonly string AddOptionSchema =
+        "{\"type\":\"object\",\"properties\":{\"fieldId\":{\"type\":\"integer\",\"minimum\":1},\"label\":" + LabelSchema + ","
+        + "\"color\":{\"type\":\"string\"}," + IdempotencyKeyProperty
+        + "},\"required\":[\"fieldId\",\"label\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string UpdateOptionDescription =
+        "Changes an option's label or color, or deactivates/reactivates it (active). Keys you do not send are not changed; color null removes the color.";
+    public static readonly string UpdateOptionSchema =
+        "{\"type\":\"object\",\"properties\":{\"optionId\":{\"type\":\"integer\",\"minimum\":1}," + ModuleVersionProperty + ","
+        + "\"changes\":{\"type\":\"object\",\"properties\":{\"label\":" + LabelSchema + ",\"color\":{\"type\":[\"string\",\"null\"]},\"active\":{\"type\":\"boolean\"}},"
+        + "\"additionalProperties\":false}," + IdempotencyKeyProperty
+        + "},\"required\":[\"optionId\",\"moduleVersion\",\"changes\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string SaveRulesDescription =
+        "Replaces all rules of a module with the given list (read the current rules with describe_module_design first and send the full list). "
+        + "Each rule is {kind, condition, targets, optionIds, message, active}, the same shape describe_module_design returns.";
+    public static readonly string SaveRulesSchema =
+        "{\"type\":\"object\",\"properties\":{" + ModuleKeyArg + "," + ModuleVersionProperty + ","
+        + "\"rules\":{\"type\":\"array\",\"items\":{\"type\":\"object\"}}," + IdempotencyKeyProperty
+        + "},\"required\":[\"moduleKey\",\"moduleVersion\",\"rules\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string SaveViewDescription =
+        "Creates a list view (without viewId) or changes one (with viewId). shared views need designer edit permission and cannot be turned into personal ones "
+        + "or back. columns are field ids; filter uses the same condition tree as query_records; sort is [{field: fieldId, order: asc|desc}].";
+    public static readonly string SaveViewSchema =
+        "{\"type\":\"object\",\"properties\":{" + ModuleKeyArg + ",\"viewId\":{\"type\":\"integer\",\"minimum\":1},\"name\":" + LabelSchema + ","
+        + "\"shared\":{\"type\":\"boolean\",\"default\":false},\"columns\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":1}},"
+        + "\"filter\":{\"type\":\"object\"},\"sort\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"field\":{\"type\":\"integer\"},"
+        + "\"order\":{\"type\":\"string\",\"enum\":[\"asc\",\"desc\"]}},\"required\":[\"field\",\"order\"],\"additionalProperties\":false}},"
+        + "\"isDefault\":{\"type\":\"boolean\",\"default\":false}," + IdempotencyKeyProperty
+        + "},\"required\":[\"moduleKey\",\"columns\",\"idempotencyKey\"],\"additionalProperties\":false}";
+
+    public const string SaveReportDescription =
+        "Creates a report owned by the token's user (without reportId) or changes one of the user's own reports (with reportId). "
+        + "definition has the same shape describe_report returns. You cannot share reports; the user shares them in the web UI. "
+        + "Use run_report (business.read) to check the results.";
+    public static readonly string SaveReportSchema =
+        "{\"type\":\"object\",\"properties\":{\"reportId\":{\"type\":\"integer\",\"minimum\":1},\"name\":" + LabelSchema + ","
+        + "\"definition\":{\"type\":\"object\"}," + IdempotencyKeyProperty
+        + "},\"required\":[\"definition\",\"idempotencyKey\"],\"additionalProperties\":false}";
 }

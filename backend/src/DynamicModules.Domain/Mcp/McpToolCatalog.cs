@@ -6,14 +6,28 @@ public enum McpRisk { Read, Write, HighRisk }
 /// <summary>
 /// 一個 MCP 工具的宣告。<paramref name="Name"/> 是 snake_case 的協定名稱；<paramref name="AuditCode"/> 是 camelCase 的稽核動作
 /// （<c>mcp.queryRecords</c>）；<paramref name="Scope"/> 是 null 代表不需範圍（<c>whoami</c>）。<paramref name="HighRiskFloor"/> 給 mcp2b 用。
-/// <paramref name="LoopTargetArg"/> 是寫入迴圈偵測的目標記錄參數名（mcp2a 判斷 8）；null 代表不偵測。
+/// <paramref name="LoopTargetArg"/> 是寫入迴圈偵測的目標參數名（mcp2a 判斷 8）；null 代表不偵測。<paramref name="LoopTargetKind"/> 是目標種類
+/// （出廠 <c>record</c>；mcp3 設計 §7.6 推廣到設計物件），種類決定參數是正整數 id 還是模組代碼字串（<see cref="McpLoopTargets.IsKeyed"/>）。
 /// </summary>
 public sealed record McpToolDescriptor(string Name, string AuditCode, string? Scope, McpRisk Risk, bool HighRiskFloor = false,
-    string? LoopTargetArg = null);
+    string? LoopTargetArg = null, string LoopTargetKind = McpLoopTargets.Record);
+
+/// <summary>
+/// 寫入迴圈偵測的目標種類（mcp2a 判斷 8、mcp3 設計 §7.6；平台機制，寫死）：值同稽核列的目標種類。
+/// <see cref="Module"/> 與 <see cref="Rule"/>（模組的規則組）以模組代碼識別，其餘以正整數 id 識別。
+/// </summary>
+public static class McpLoopTargets
+{
+    public const string Record = "record", Module = "module", Block = "block", Field = "field", Option = "option", Rule = "rule",
+        View = "view", Report = "report";
+
+    /// <summary>目標參數是模組代碼字串（不是數字 id）。</summary>
+    public static bool IsKeyed(string kind) => kind is Module or Rule;
+}
 
 /// <summary>
 /// 正式的工具清單（設計 §7.1、§7.2）：平台功能清單，寫在程式、不是政策（§5.2、§15）。mcp1a 12 個唯讀、mcp2a 7 個一般寫入、mcp2b 3 個出廠高風險；
-/// 通知工具唯讀與一般寫入各 1 個（#82）；mcp3a 5 個設計讀取（範圍 <c>design.read</c>，mcp3 設計 §7.8）。
+/// 通知工具唯讀與一般寫入各 1 個（#82）；mcp3a 5 個設計讀取（範圍 <c>design.read</c>，mcp3 設計 §7.8）；mcp3b 12 個逐項設計寫入（範圍 <c>design.write</c>）。
 /// </summary>
 public static class McpToolCatalog
 {
@@ -25,6 +39,10 @@ public static class McpToolCatalog
 
     private static McpToolDescriptor Write(string name, string auditCode, string? loopTargetArg = null) =>
         new(name, auditCode, McpScopes.BusinessWrite, McpRisk.Write, LoopTargetArg: loopTargetArg);
+
+    /// <summary>設計寫入（mcp3b，mcp3 設計 §7.8）：一般寫入；修改類以 <paramref name="loopTargetArg"/> 指的設計物件偵測迴圈（§7.6），新增類不偵測。</summary>
+    private static McpToolDescriptor DesignWrite(string name, string auditCode, string? loopTargetArg = null, string loopTargetKind = McpLoopTargets.Record) =>
+        new(name, auditCode, McpScopes.DesignWrite, McpRisk.Write, LoopTargetArg: loopTargetArg, LoopTargetKind: loopTargetKind);
 
     /// <summary>出廠是高風險、管理員可移出清單的寫入工具（mcp2b，設計 §6.4）。</summary>
     private static McpToolDescriptor HighRisk(string name, string auditCode) =>
@@ -58,6 +76,18 @@ public static class McpToolCatalog
         Write("submit_approval", "mcp.submitApproval", loopTargetArg: "recordId"),
         Write("withdraw_approval", "mcp.withdrawApproval"),
         Write("mark_notifications_read", "mcp.markNotificationsRead"),
+        DesignWrite("update_module", "mcp.updateModule", "moduleKey", McpLoopTargets.Module),
+        DesignWrite("add_block", "mcp.addBlock"),
+        DesignWrite("update_block", "mcp.updateBlock", "blockId", McpLoopTargets.Block),
+        DesignWrite("add_field", "mcp.addField"),
+        DesignWrite("update_field", "mcp.updateField", "fieldId", McpLoopTargets.Field),
+        DesignWrite("set_field_status", "mcp.setFieldStatus", "fieldId", McpLoopTargets.Field),
+        DesignWrite("reorder_fields", "mcp.reorderFields", "blockId", McpLoopTargets.Block),
+        DesignWrite("add_option", "mcp.addOption"),
+        DesignWrite("update_option", "mcp.updateOption", "optionId", McpLoopTargets.Option),
+        DesignWrite("save_rules", "mcp.saveRules", "moduleKey", McpLoopTargets.Rule),
+        DesignWrite("save_view", "mcp.saveView", "viewId", McpLoopTargets.View),
+        DesignWrite("save_report", "mcp.saveReport", "reportId", McpLoopTargets.Report),
         HighRisk("delete_record", "mcp.deleteRecord"),
         HighRisk("approve", "mcp.approve"),
         HighRisk("reject", "mcp.reject"),

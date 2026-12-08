@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DynamicModules.Application.Dynamic.ApprovalService;
+using DynamicModules.Application.Dynamic.McpService.Design;
 using DynamicModules.Application.Dynamic.McpService.Writes;
 using DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord;
 using DynamicModules.Application.Dynamic.RecordService.Commands.UpdateRecord;
@@ -29,7 +30,22 @@ public class McpWriteTargetsTests
         (new AddTaskCommentRequest(16, "b", []), new Created(99, "c"), McpWriteTargets.Task, "16"),
         (new SubmitApprovalRequest(17, 1, "rv", null, null), null, McpWriteTargets.Record, "17"),
         (new WithdrawApprovalRequest(18, "rv", null), null, McpWriteTargets.ApprovalInstance, "18"),
+        // mcp3b（mcp3 設計 §7.1、§7.6）：修改類是參數指的設計物件（迴圈偵測同一份），新增類是新建出來的 id
+        (Design("update_field", """{"fieldId":21,"moduleVersion":3}"""), null, "field", "21"),
+        (Design("set_field_status", """{"fieldId":21,"moduleVersion":3}"""), null, "field", "21"),
+        (Design("save_rules", """{"moduleKey":"m-x","moduleVersion":3}"""), null, "rule", "m-x"),
+        (Design("update_module", """{"moduleKey":"m-x","moduleVersion":3}"""), null, "module", "m-x"),
+        (Design("reorder_fields", """{"blockId":5,"moduleVersion":3}"""), null, "block", "5"),
+        (Design("update_option", """{"optionId":8,"moduleVersion":3}"""), null, "option", "8"),
+        (Design("add_field", """{"moduleKey":"m-x","blockId":5}"""), new Created(31, "a"), "field", "31"),
+        (Design("add_block", """{"moduleKey":"m-x"}"""), Replayed, "block", "77"),
+        (Design("add_option", """{"fieldId":21}"""), new Created(40, "a"), "field", "21"),
+        (Design("save_view", """{"moduleKey":"m-x","columns":[1]}"""), new Created(41, "a"), "view", "41"),
+        (Design("save_view", """{"moduleKey":"m-x","viewId":9,"columns":[1]}"""), new Created(9, "a"), "view", "9"),
+        (Design("save_report", """{"definition":{}}"""), new Created(42, "a"), "report", "42"),
     ];
+
+    private static McpDesignChangeRequest Design(string tool, string args) => new(tool, JsonDocument.Parse(args).RootElement.Clone());
 
     public static TheoryData<int> CaseIndexes() => new(Enumerable.Range(0, Cases.Length));
 

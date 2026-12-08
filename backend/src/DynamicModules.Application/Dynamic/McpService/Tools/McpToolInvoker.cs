@@ -49,7 +49,7 @@ public sealed class McpToolInvoker(
     IEnumerable<IMcpTool> tools, IRequestChannel channel, McpPolicies policies, McpRateGate rate, McpUsage usage, IAuditLog audit,
     IMessageCatalog messages, RequestLocale locale, ISender sender, IMcpConfirmationScope confirmations, IMcpWriteScope writes,
     IOperationContext operation, ICurrentUser user, IServiceScopeFactory scopes, TimeProvider time, ILogger<McpToolInvoker> log,
-    WriteAcknowledgement acknowledgement)
+    WriteAcknowledgement acknowledgement, McpDesignRateGate designRate)
 {
     private readonly IReadOnlyList<IMcpTool> _tools = tools.ToList();
 
@@ -165,6 +165,15 @@ public sealed class McpToolInvoker(
                 return (limited, AuditResult.Denied, McpErrorCodes.RateLimited);
             }
             reservation = decision.Reservation;
+            // 設計寫入另計每分鐘上限（mcp3 設計 §7.5）：和每把權杖的每分鐘上限同時生效，取先到者；只算 design.write 的寫入類工具
+            if (tool.Descriptor is { Scope: McpScopes.DesignWrite, Risk: not McpRisk.Read })
+            {
+                var perMinute = await policies.ReadDesignWritesPerMinuteAsync(ct);
+                var (allowed, retryAfter) = designRate.TryTake(tokenId, perMinute);
+                if (!allowed)
+                    return (McpResultFormatter.Error(McpErrorCodes.RateLimited, Text(McpMessages.DesignRateLimited(perMinute)), retryAfterSeconds: retryAfter),
+                        AuditResult.Denied, McpErrorCodes.RateLimited);
+            }
 
             // 實際級別（mcp2b，設計 §6.4）：寫入類工具看政策清單，地板一律高風險
             var risk = tool.Descriptor.Risk;
@@ -221,9 +230,9 @@ public sealed class McpToolInvoker(
                 if (!preview)
                 {
                     var key = args.GetProperty(McpArgs.IdempotencyKey).GetString()!;
-                    // 寫入迴圈（判斷 8）：在上膛之前；擋下時工具不執行，稽核只有執行器事後寫的那一列 Denied
-                    if (tool.Descriptor.LoopTargetArg is { } loopArg && args.TryGetProperty(loopArg, out var loopTarget)
-                        && loopTarget.ValueKind == JsonValueKind.Number && await WriteLoopAsync(tokenId, loopTarget.GetInt64(), key) is { } blocked)
+                    // 寫入迴圈（判斷 8；mcp3 設計 §7.6 推廣到設計物件）：在上膛之前；擋下時工具不執行，稽核只有執行器事後寫的那一列 Denied
+                    if (LoopTarget(tool.Descriptor, args) is { } loopTarget
+                        && await WriteLoopAsync(tokenId, tool.Descriptor.LoopTargetKind, loopTarget, key) is { } blocked)
                     {
                         outcome = blocked;
                         return (Format(tool.Descriptor.Name, outcome, Text), AuditResult.Denied, McpErrorCodes.WriteLoop);
@@ -270,16 +279,23 @@ public sealed class McpToolInvoker(
         }
 
         // 寫入迴圈（判斷 8、D4）：這把 key 已有冪等紀錄（重送）不擋，讓它照常回放；只計成功、非回放、非預覽的寫入。
-        // 達門檻回 write_loop（目標是那筆記錄），並另開 scope 開或更新維運事件；事件寫不進去只記 Error log，不影響回給模型的錯誤
-        async Task<McpToolOutcome?> WriteLoopAsync(long tokenId, long recordId, string key)
+        // 達門檻回 write_loop（目標是那筆記錄或那個設計物件），並另開 scope 開或更新維運事件；事件寫不進去只記 Error log，不影響回給模型的錯誤
+        async Task<McpToolOutcome?> WriteLoopAsync(long tokenId, string kind, string targetId, string key)
         {
             if (await usage.HasOperationAsync(user.UserId, key, ct)) return null;
             var (triggers, minutes) = await policies.ReadLoopAsync(ct);
-            var count = await usage.CountLoopWritesAsync(tokenId, recordId, minutes, ct);
+            var count = await usage.CountLoopWritesAsync(tokenId, kind, targetId, minutes, ct);
             if (count < triggers) return null;
-            await RecordLoopIncidentAsync(new RecordMcpWriteLoopIncidentRequest(tokenId, recordId, count, minutes, time.GetUtcNow().UtcDateTime));
-            return McpToolOutcome.Error(McpErrorCodes.WriteLoop, McpMessages.WriteLoop(count, minutes))
-                with { TargetKind = McpWriteTargets.Record, TargetId = recordId.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+            var now = time.GetUtcNow().UtcDateTime;
+            if (kind == McpLoopTargets.Record)
+            {
+                await RecordLoopIncidentAsync(new RecordMcpWriteLoopIncidentRequest(tokenId,
+                    long.Parse(targetId, System.Globalization.CultureInfo.InvariantCulture), count, minutes, now));
+                return McpToolOutcome.Error(McpErrorCodes.WriteLoop, McpMessages.WriteLoop(count, minutes))
+                    with { TargetKind = McpWriteTargets.Record, TargetId = targetId };
+            }
+            await RecordLoopIncidentAsync(new RecordMcpDesignWriteLoopIncidentRequest(tokenId, kind, targetId, count, minutes, now));
+            return McpToolOutcome.Error(McpErrorCodes.WriteLoop, McpMessages.DesignWriteLoop(count, minutes)) with { TargetKind = kind, TargetId = targetId };
         }
 
         // 工具沒回錯誤、本次也沒提交時才採用；值限定常數集合（判斷 3）
@@ -359,8 +375,17 @@ public sealed class McpToolInvoker(
             McpResultFormatter.Executed(tool, confirmations.ConfirmationId ?? writes.ConfirmationId, omitted, McpTexts.ConfirmedResultOmitted);
     }
 
+    /// <summary>迴圈目標（參數已由 <see cref="WriteArgErrors"/> 驗過）：記錄與多數設計物件是正整數 id，模組與規則組是模組代碼；沒帶回 null（不偵測）。</summary>
+    private static string? LoopTarget(McpToolDescriptor tool, JsonElement args)
+    {
+        if (tool.LoopTargetArg is not { } arg || !args.TryGetProperty(arg, out var v)) return null;
+        if (McpLoopTargets.IsKeyed(tool.LoopTargetKind)) return v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } key ? key : null;
+        return v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var id) && id >= 1
+            ? id.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+    }
+
     /// <summary>迴圈事件另開 scope 送（照 <c>RuleFailureBehavior</c>）：執行器在交易外，事件只能在交易型請求裡寫。</summary>
-    private async Task RecordLoopIncidentAsync(RecordMcpWriteLoopIncidentRequest request)
+    private async Task RecordLoopIncidentAsync(IRequest<ServiceResult> request)
     {
         try
         {
@@ -496,8 +521,13 @@ public sealed class McpToolInvoker(
             return outcome with { ErrorCode = McpErrorCodes.Forbidden, ErrorMessage = MessageRef.Of(MessageText.Forbidden) };
         if (r.IsNotFound)
             return outcome with { ErrorCode = McpErrorCodes.NotFound, ErrorMessage = MessageRef.Of(MessageText.ResourceNotFound) };
+        // 設計物件的版本不符（mcp3 設計 §7.4）有自己的一句（請用 describe_module_design 重讀），其餘照通用的「資料已被其他人修改」
         if (r.IsConflict && r.Code == "stale")
-            return outcome with { ErrorCode = McpErrorCodes.Stale, ErrorMessage = MessageRef.Of(MessageText.Stale) };
+            return outcome with
+            {
+                ErrorCode = McpErrorCodes.Stale,
+                ErrorMessage = r.MessageKey == MessageText.McpDesignStale ? McpMessages.DesignStale : MessageRef.Of(MessageText.Stale),
+            };
         // 其他衝突（檢查失敗、子任務未完成、已在簽核中等）：訊息照 handler，欄位帶機器碼與參數，模型能據此修正重試（mcp2a 判斷 4）
         if (r.IsConflict) return outcome with { ErrorCode = McpErrorCodes.Conflict, Fields = ConflictFields(r) };
         if (r.IsUnprocessable && r.MessageKey == MessageText.IdempotencyKeyReused)
@@ -550,7 +580,9 @@ public sealed class McpToolInvoker(
             || !McpArgs.IsIdempotencyKey(key.GetString()))
             errors[McpArgs.IdempotencyKey] = McpMessages.IdempotencyKeyRequired;
         if (tool.LoopTargetArg is { } target && args.TryGetProperty(target, out var t) && t.ValueKind != JsonValueKind.Null
-            && (t.ValueKind != JsonValueKind.Number || !t.TryGetInt64(out var id) || id < 1))
+            && (McpLoopTargets.IsKeyed(tool.LoopTargetKind)
+                ? t.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(t.GetString())
+                : t.ValueKind != JsonValueKind.Number || !t.TryGetInt64(out var id) || id < 1))
             errors[target] = McpMessages.InvalidArgument(target);
         return errors;
     }

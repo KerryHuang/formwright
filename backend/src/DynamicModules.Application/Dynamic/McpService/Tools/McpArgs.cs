@@ -32,6 +32,9 @@ public sealed class McpArgs
 
     public bool HasErrors => _errors.Count > 0;
 
+    /// <summary>整份參數原樣（設計寫入工具依它算稽核目標，mcp3b）。</summary>
+    public JsonElement Raw => _args;
+
     public IReadOnlyDictionary<string, MessageRef> Errors => _errors;
 
     public McpToolOutcome Invalid() => McpToolOutcome.InvalidArguments(_errors);
@@ -46,6 +49,9 @@ public sealed class McpArgs
     public bool Has(string name) => _args.ValueKind == JsonValueKind.Object && _args.TryGetProperty(name, out _);
 
     public void Fail(string name) => _errors.TryAdd(name, McpMessages.InvalidArgument(name));
+
+    /// <summary>參數原樣（有帶而且不是 JSON null）；型別由呼叫端自己判斷（mcp3b 設計工具的多語標籤、合併 patch）。</summary>
+    public JsonElement? Element(string name) => TryGet(name, out var v) ? v.Clone() : null;
 
     public string? String(string name, bool required = false, int maxLength = 200)
     {

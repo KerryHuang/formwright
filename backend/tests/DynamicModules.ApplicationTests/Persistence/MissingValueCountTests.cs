@@ -89,12 +89,12 @@ public class MissingValueCountTests : IAsyncLifetime
         Add("""{"qty":"\u0020\t\n"}""");       // 以跳脫寫的空白也算沒有值
         await _db.Context.SaveChangesAsync();
 
-        var count = await _sp.GetRequiredService<FieldChangeImpact>().MissingValueCountAsync(_moduleId, "qty", default);
+        var count = await _sp.GetRequiredService<DesignChangeImpact>().MissingValueCountAsync(_moduleId, "qty", default);
 
         count.Should().Be(8);
     }
 
     [Fact]
     public async Task NoRecords_IsZero() =>
-        (await _sp.GetRequiredService<FieldChangeImpact>().MissingValueCountAsync(_moduleId, "qty", default)).Should().Be(0);
+        (await _sp.GetRequiredService<DesignChangeImpact>().MissingValueCountAsync(_moduleId, "qty", default)).Should().Be(0);
 }

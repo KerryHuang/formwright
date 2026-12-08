@@ -209,7 +209,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AppService.Upgrade.AppUpgradePreviewer>();
         services.AddScoped<Dynamic.AppService.Upgrade.AppFlowUpgrader>();
         services.AddScoped<Dynamic.AppService.Upgrade.AppUpgrader>();
-        services.AddScoped<Dynamic.FieldService.FieldChangeImpact>();
+        services.AddScoped<Dynamic.FieldService.DesignChangeImpact>();
         services.AddScoped<Dynamic.DemoService.DemoPreflight>();
         services.AddScoped<Dynamic.DemoService.DemoStructure>();
         services.AddScoped<Dynamic.DeleteService.DeletePlanner>();
@@ -325,6 +325,33 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Read.ListGroupsTool>();
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Read.ListAppsTool>();
         services.AddScoped<Dynamic.McpService.Design.McpDesignAiMask>();
+        // 逐項設計寫入（mcp3b，範圍 design.write）：工具送冪等外殼，外殼依工具名稱交給命令；AI 看不到的欄位判斷每個請求一份快取
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.UpdateModuleTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.AddBlockTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.UpdateBlockTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.AddFieldTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.UpdateFieldTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.SetFieldStatusTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.ReorderFieldsTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.AddOptionTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.UpdateOptionTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.SaveRulesTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.SaveViewTool>();
+        services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.SaveReportTool>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.UpdateModuleCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.AddBlockCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.UpdateBlockCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.AddFieldCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.UpdateFieldCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.SetFieldStatusCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.ReorderFieldsCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.AddOptionCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.UpdateOptionCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.SaveRulesCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.SaveViewCommand>();
+        services.AddScoped<Dynamic.McpService.Design.IMcpDesignCommand, Dynamic.McpService.Design.SaveReportCommand>();
+        services.AddScoped<Dynamic.McpService.Design.McpAiVisibility>();
+        services.AddSingleton<Dynamic.McpService.Tools.McpDesignRateGate>();
         // 一般寫入工具（mcp2a 判斷 1、2）
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.CreateRecordTool>();
         services.AddScoped<Dynamic.McpService.Tools.IMcpTool, Dynamic.McpService.Tools.Write.UpdateRecordTool>();

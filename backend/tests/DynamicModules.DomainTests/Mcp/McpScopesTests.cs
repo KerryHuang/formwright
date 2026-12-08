@@ -10,12 +10,14 @@ public class McpScopesTests
     public void All_SixInFixedOrder() =>
         McpScopes.All.Should().Equal("business.read", "business.write", "design.read", "design.write", "ops.read", "ops.act");
 
-    /// <summary>mcp3a（T-07）：業務範圍一律可建；設計讀取只在呼叫端算出可以時加上；設計寫入與維運範圍還沒有工具，不給建。</summary>
+    /// <summary>mcp3a、mcp3b（T-07）：業務範圍一律可建；設計讀取、設計寫入只在呼叫端算出可以時加上（寫入一定連同讀取）；維運範圍還沒有工具，不給建。</summary>
     [Fact]
-    public void Issuable_DependsOnDesignRead()
+    public void Issuable_DependsOnDesignReadAndWrite()
     {
         McpScopes.Issuable(designRead: false).Should().Equal("business.read", "business.write");
+        McpScopes.Issuable(designRead: false, designWrite: true).Should().Equal("business.read", "business.write");
         McpScopes.Issuable(designRead: true).Should().Equal("business.read", "business.write", "design.read");
+        McpScopes.Issuable(designRead: true, designWrite: true).Should().Equal("business.read", "business.write", "design.read", "design.write");
     }
 
     [Fact]
@@ -26,9 +28,12 @@ public class McpScopesTests
     }
 
     [Fact]
-    public void Requires_OnlyBusinessWriteNeedsBusinessRead()
+    public void Requires_WriteScopesNeedTheirReadScope()
     {
-        McpScopes.Requires.Should().HaveCount(1).And.ContainKey("business.write").WhoseValue.Should().Be("business.read");
+        McpScopes.Requires.Should().HaveCount(2).And.ContainKey("business.write").WhoseValue.Should().Be("business.read");
+        McpScopes.Requires["design.write"].Should().Be("design.read");
+        McpScopes.MissingRequired(["design.write"]).Should().Equal("design.read");
+        McpScopes.MissingRequired(["design.read", "design.write"]).Should().BeEmpty();
         McpScopes.MissingRequired(["business.write"]).Should().Equal("business.read");
         McpScopes.MissingRequired(["business.read", "business.write"]).Should().BeEmpty();
         McpScopes.MissingRequired(["business.read"]).Should().BeEmpty();

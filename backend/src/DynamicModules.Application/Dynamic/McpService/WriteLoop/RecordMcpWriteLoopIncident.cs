@@ -15,6 +15,10 @@ public static class McpWriteLoopIncident
     /// <summary>指紋＝代碼＋權杖 id＋記錄 id：同一把權杖對同一筆反覆被擋只累加次數。</summary>
     public static string Fingerprint(long tokenId, long recordId) =>
         ErrorFingerprint.ForInfra(Code, $"{tokenId}:{recordId}");
+
+    /// <summary>設計物件（mcp3 設計 §7.6）：指紋＝代碼＋權杖 id＋種類＋id；記錄的指紋不變（既有事件照常累加）。</summary>
+    public static string DesignFingerprint(long tokenId, string kind, string targetId) =>
+        ErrorFingerprint.ForInfra(Code, $"{tokenId}:{kind}:{targetId}");
 }
 
 /// <summary>
@@ -39,6 +43,30 @@ public sealed class RecordMcpWriteLoopIncidentHandler(IncidentRecorder recorder,
             Fingerprint = McpWriteLoopIncident.Fingerprint(r.TokenId, r.RecordId), Source = IncidentSource.Config,
             Category = IncidentCategory.Security, Severity = IncidentSeverity.Warning, Code = McpWriteLoopIncident.Code,
             TitleKey = IncidentTitles.McpWriteLoop, TitleParams = IncidentTitles.WriteLoop(r.TokenId, r.RecordId, r.Count, r.WindowMinutes),
+            OccurredUtc = r.OccurredUtc, Version = env.Version,
+        }, ct);
+        return ServiceResult.Success();
+    }
+}
+
+/// <summary>
+/// 開或更新設計物件的「AI 寫入迴圈」事件（mcp3 設計 §7.6）：同記錄的事件代碼、類別、嚴重度與通知規則，標題換成設計物件的版本。
+/// <paramref name="Kind"/> 與 <paramref name="TargetId"/> 是目標種類與 id（數字或模組代碼）。
+/// </summary>
+public sealed record RecordMcpDesignWriteLoopIncidentRequest(long TokenId, string Kind, string TargetId, int Count, int WindowMinutes, DateTime OccurredUtc)
+    : IRequest<ServiceResult>, ITransactionalRequest;
+
+public sealed class RecordMcpDesignWriteLoopIncidentHandler(IncidentRecorder recorder, IOpsEnvironment env)
+    : IRequestHandler<RecordMcpDesignWriteLoopIncidentRequest, ServiceResult>
+{
+    public async Task<ServiceResult> Handle(RecordMcpDesignWriteLoopIncidentRequest r, CancellationToken ct)
+    {
+        await recorder.RecordAsync(new IncidentSignal
+        {
+            Fingerprint = McpWriteLoopIncident.DesignFingerprint(r.TokenId, r.Kind, r.TargetId), Source = IncidentSource.Config,
+            Category = IncidentCategory.Security, Severity = IncidentSeverity.Warning, Code = McpWriteLoopIncident.Code,
+            TitleKey = IncidentTitles.McpDesignWriteLoop,
+            TitleParams = IncidentTitles.DesignWriteLoop(r.TokenId, r.Kind, r.TargetId, r.Count, r.WindowMinutes),
             OccurredUtc = r.OccurredUtc, Version = env.Version,
         }, ct);
         return ServiceResult.Success();

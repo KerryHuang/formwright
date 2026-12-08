@@ -4,5 +4,53 @@
     "en-US": "The system administrator has turned off the AI designer tools",
     "th": "ผู้ดูแลระบบปิดเครื่องมือออกแบบสำหรับ AI แล้ว",
     "vi": "Quản trị viên hệ thống đã tắt công cụ thiết kế cho AI"
+  },
+  "McpDesignStale": {
+    "zh-TW": "模組設計剛被修改過，請用 describe_module_design 重新讀取後再改",
+    "en-US": "The module design was just changed. Read it again with describe_module_design before changing it",
+    "th": "การออกแบบโมดูลเพิ่งถูกแก้ไข โปรดอ่านใหม่ด้วย describe_module_design ก่อนแก้ไข",
+    "vi": "Thiết kế mô-đun vừa bị thay đổi. Hãy đọc lại bằng describe_module_design trước khi sửa"
+  },
+  "McpAffectsExistingData": {
+    "zh-TW": "這項修改會影響既有資料（{0}，{1} 筆），AI 不能直接改；請使用者在設計器處理",
+    "en-US": "This change would affect existing data ({0}, {1} records), so AI cannot make it. Ask the user to do it in the designer",
+    "th": "การแก้ไขนี้จะกระทบข้อมูลที่มีอยู่ ({0}, {1} ระเบียน) AI จึงแก้ไขเองไม่ได้ โปรดให้ผู้ใช้ทำในหน้าออกแบบ",
+    "vi": "Thay đổi này sẽ ảnh hưởng dữ liệu hiện có ({0}, {1} bản ghi) nên AI không thể tự sửa. Hãy nhờ người dùng xử lý trong trình thiết kế"
+  },
+  "McpImpactRequiredMissing": {
+    "zh-TW": "有記錄沒填這個必填欄位",
+    "en-US": "records have no value for this required field",
+    "th": "มีระเบียนที่ไม่ได้กรอกฟิลด์บังคับนี้",
+    "vi": "có bản ghi chưa nhập trường bắt buộc này"
+  },
+  "McpImpactRecalculatesValues": {
+    "zh-TW": "會重算既有記錄的值",
+    "en-US": "values of existing records would be recalculated",
+    "th": "ค่าของระเบียนที่มีอยู่จะถูกคำนวณใหม่",
+    "vi": "giá trị của các bản ghi hiện có sẽ bị tính lại"
+  },
+  "McpImpactTitleChanged": {
+    "zh-TW": "會改變既有記錄的標題",
+    "en-US": "titles of existing records would change",
+    "th": "ชื่อเรื่องของระเบียนที่มีอยู่จะเปลี่ยน",
+    "vi": "tiêu đề của các bản ghi hiện có sẽ thay đổi"
+  },
+  "McpAiMaskedReference": {
+    "zh-TW": "不能引用 AI 看不到的欄位（標了「不提供給 AI 工具」的欄位與依賴它的計算欄位）",
+    "en-US": "Fields hidden from AI cannot be referenced (fields marked \"Hide from AI tools\" and calculated fields that depend on them)",
+    "th": "อ้างอิงฟิลด์ที่ซ่อนจาก AI ไม่ได้ (ฟิลด์ที่ทำเครื่องหมาย \"ไม่ให้เครื่องมือ AI\" และฟิลด์คำนวณที่ขึ้นกับฟิลด์นั้น)",
+    "vi": "Không thể tham chiếu trường bị ẩn với AI (trường được đánh dấu \"Không cung cấp cho công cụ AI\" và trường tính toán phụ thuộc vào nó)"
+  },
+  "McpDesignRateLimited": {
+    "zh-TW": "AI 設計器寫入每分鐘最多 {0} 次",
+    "en-US": "AI designer writes are limited to {0} per minute",
+    "th": "AI เขียนการออกแบบได้สูงสุด {0} ครั้งต่อนาที",
+    "vi": "AI chỉ được ghi thiết kế tối đa {0} lần mỗi phút"
+  },
+  "McpDesignWriteLoop": {
+    "zh-TW": "同一個設計物件在 {1} 分鐘內已被這把權杖修改 {0} 次，已暫停這把權杖對它的寫入，請停下來請使用者確認",
+    "en-US": "This token changed the same design item {0} times within {1} minutes; its writes to that item are paused. Stop and ask the user to check",
+    "th": "โทเค็นนี้แก้ไขรายการออกแบบเดียวกัน {0} ครั้งภายใน {1} นาที จึงหยุดการเขียนรายการนั้นไว้ชั่วคราว โปรดหยุดและให้ผู้ใช้ตรวจสอบ",
+    "vi": "Token này đã sửa cùng một mục thiết kế {0} lần trong {1} phút; việc ghi vào mục đó đã bị tạm dừng. Hãy dừng lại và nhờ người dùng kiểm tra"
   }
 }

@@ -57,6 +57,24 @@ public static class McpMessages
     public static MessageRef ScopeDenied => MessageRef.Of(MessageText.McpScopeDenied);
     /// <summary>「系統管理員已關閉 AI 設計器工具」（mcp3 設計 §6.2、§11）。</summary>
     public static MessageRef DesignToolsDisabled => MessageRef.Of(MessageText.McpDesignToolsDisabled);
+    /// <summary>修改類設計工具帶的 <c>moduleVersion</c> 和模組現在的版本不符（mcp3 設計 §7.4）。</summary>
+    public static MessageRef DesignStale => MessageRef.Of(MessageText.McpDesignStale);
+    /// <summary>「這項修改會影響既有資料（{原因}，{N} 筆）」（§7.3 (3)）；原因依影響種類。</summary>
+    public static MessageRef AffectsExistingData(string kind, int count) => MessageRef.Of(MessageText.McpAffectsExistingData, ImpactReason(kind), count);
+    /// <summary>新建或變更的設定引用了 AI 看不到的欄位（§7.3 (2)）。</summary>
+    public static MessageRef AiMaskedReference => MessageRef.Of(MessageText.McpAiMaskedReference);
+    /// <summary>設計寫入超過政策 <c>mcp.designWritesPerMinute</c>（§7.5）。</summary>
+    public static MessageRef DesignRateLimited(int max) => MessageRef.Of(MessageText.McpDesignRateLimited, max);
+    /// <summary>設計物件的寫入迴圈被擋（§7.6）：時間窗內已成功修改 <paramref name="count"/> 次。</summary>
+    public static MessageRef DesignWriteLoop(int count, int minutes) => MessageRef.Of(MessageText.McpDesignWriteLoop, count, minutes);
+
+    private static MessageRef ImpactReason(string kind) => kind switch
+    {
+        FieldService.DesignImpactKinds.RequiredMissing => MessageRef.Of(MessageText.McpImpactRequiredMissing),
+        FieldService.DesignImpactKinds.RecalculatesValues => MessageRef.Of(MessageText.McpImpactRecalculatesValues),
+        FieldService.DesignImpactKinds.TitleChanged => MessageRef.Of(MessageText.McpImpactTitleChanged),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "不是設計修改的影響種類"),
+    };
     public static MessageRef RateLimitedMinute(int max) => MessageRef.Of(MessageText.McpRateLimitedMinute, max);
     public static MessageRef RateLimitedDay(int max) => MessageRef.Of(MessageText.McpRateLimitedDay, max);
     public static MessageRef ConfirmationInvalid => MessageRef.Of(MessageText.McpConfirmationInvalid);
