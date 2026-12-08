@@ -60,6 +60,20 @@ async function mountPage(url: string, opts: Opts = {}) {
 const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
 
 describe('OpsPage', () => {
+  it('審查 S2：總覽有新版本時，版本卡附 Release 說明與手冊升級章節連結；排程器的 ops.telemetry 顯示在地化名稱', async () => {
+    const { w } = await mountPage('/system/ops', { overview: overview({
+      edition: 'OnPrem',
+      latestRelease: { version: '1.4.0', publishedUtc: '2026-12-08T02:00:00Z', notesUrl: 'https://example.invalid/releases/v1.4.0', security: true, checkedUtc: '2026-12-08T03:00:00Z' },
+      jobs: [{ jobKey: 'ops.telemetry', consecutiveFailures: 0 } as unknown as OpsOverview['jobs'][number]],
+    }) });
+    expect(q('ops-new-version')!.textContent).toContain('1.4.0');
+    expect(q('ops-new-version-notes')!.getAttribute('href')).toBe('https://example.invalid/releases/v1.4.0');
+    expect(q('ops-new-version-guide')!.getAttribute('href')).toContain('docs/manual.md#');
+    expect(q('ops-new-version-guide')!.getAttribute('target')).toBe('_blank');
+    expect(document.body.textContent).toContain('匿名回報與新版本查詢');
+    w.unmount();
+  });
+
   it('備份分頁：?tab=backup 直接開，分頁列有「備份」', async () => {
     const { w } = await mountPage('/system/ops?tab=backup');
     expect(q('ops-tab-backup')!.textContent).toContain('備份');

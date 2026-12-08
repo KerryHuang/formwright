@@ -169,3 +169,8 @@ export function prettyJson(raw: string): string {
     return raw;
   }
 }
+
+/**
+ * 手冊的升級章節（O3 設計 §8.3、審查 S2）：總覽的新版本提示連到這裡。產品文件的公開網址，不是業務政策。
+ */
+export const UPGRADE_GUIDE_URL = 'https://github.com/KerryHuang/formwright/blob/main/docs/manual.md#升級與移除安裝版';

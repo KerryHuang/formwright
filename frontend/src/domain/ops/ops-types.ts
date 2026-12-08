@@ -367,7 +367,8 @@ export interface SentLogItem {
 export interface TelemetryStatus {
   enabled: boolean;
   intervalMinutes: number;
-  consent: 'wizard' | 'demo' | 'waiting' | 'notAsked';
+  /** noticed：發過說明通知、等待期已過，照常送（審查 S1）。 */
+  consent: 'wizard' | 'demo' | 'waiting' | 'noticed' | 'notAsked';
   startsAtUtc?: string;
   installationId?: string;
   reportedThroughUtc?: string;

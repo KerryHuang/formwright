@@ -54,6 +54,10 @@ describe('OpsCenterTab 匿名回報狀態句', () => {
     await make(status({ telemetry: tel({ consent: 'waiting', startsAtUtc: '2026-12-02T00:00:00Z' }) }));
     expect(text('center-telemetry-status')).toMatch(/^開啟，2026-12-02 \d\d:00 [+-]\d\d:\d\d 後開始送出$/);
   });
+  it('審查 S1：等待期已過（noticed）照常顯示檢查間隔，不再顯示開始時間', async () => {
+    await make(status({ telemetry: tel({ consent: 'noticed', startsAtUtc: '2026-12-02T00:00:00Z' }) }));
+    expect(text('center-telemetry-status')).toBe('開啟，每 6 小時檢查一次');
+  });
   it('尚未詢問：先通知管理員', async () => {
     await make(status({ telemetry: tel({ consent: 'notAsked' }) }));
     expect(text('center-telemetry-status')).toBe('開啟，第一次檢查時會先通知系統管理員');

@@ -2,7 +2,7 @@
 import type { QTableColumn } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { formatTime, incidentTitle, labelOr, SEVERITY_ICON, statusLook } from 'src/domain/ops/ops-format';
+import { formatTime, incidentTitle, labelOr, SEVERITY_ICON, statusLook, UPGRADE_GUIDE_URL } from 'src/domain/ops/ops-format';
 import type { OpsOverview, ScheduledJobInfo } from 'src/domain/ops/ops-types';
 
 // 總覽（維運設計 §17.3 第 1 項）：狀態卡一列、需要處理清單（伺服器給的前 10 件）、排程器表
@@ -69,6 +69,13 @@ const jobColumns = computed<QTableColumn<ScheduledJobInfo>[]>(() => [
               >
                 <span class="text-caption">{{ t('ops.center.update.available', { version: overview.latestRelease.version }) }}</span>
                 <q-badge v-if="overview.latestRelease.security" color="negative" data-testid="ops-new-version-security">{{ t('ops.center.security') }}</q-badge>
+              </div>
+              <div v-if="c.key === 'version' && overview.latestRelease" class="row q-gutter-x-sm text-caption">
+                <a
+                  v-if="overview.latestRelease.notesUrl" :href="overview.latestRelease.notesUrl" target="_blank" rel="noopener"
+                  data-testid="ops-new-version-notes"
+                >{{ t('ops.center.update.notes') }}</a>
+                <a :href="UPGRADE_GUIDE_URL" target="_blank" rel="noopener" data-testid="ops-new-version-guide">{{ t('ops.center.update.upgradeGuide') }}</a>
               </div>
             </div>
           </q-card-section>
