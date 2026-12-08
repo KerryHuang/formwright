@@ -327,7 +327,7 @@ public class ReportsApiTests
         var admin = app.AsUser();
         var main = await CreateModule(admin);
         var line = await CreateModule(admin);
-        var parentRef = await AddField(admin, line, "reference", new { refTarget = new { kind = "module", key = main }, relation = "detail" });
+        var parentRef = await AddField(admin, line, "reference", new { refTarget = new { kind = "module", key = main } });
         var qty = await AddField(admin, line, "decimal", new { scale = 0 });
         var rollup = await AddField(admin, main, "rollup", new { rollup = new { sourceFieldId = parentRef.Id, function = "sum", aggregateFieldId = qty.Id } });
         await Activate(admin, main);
