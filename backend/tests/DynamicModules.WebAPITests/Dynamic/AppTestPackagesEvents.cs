@@ -78,9 +78,9 @@ internal static class AppTestPackagesEvents
     /// <summary>
     /// 格式 20、宣告 blockWhenSet（倉別）的版本，多一個混合事件：草稿作廢時沖銷過帳異動（沒過帳過就沒得沖）並另建一筆異動。
     /// </summary>
-    public static string ShipperPackageWithMixedEvent()
+    public static string ShipperPackageWithMixedEvent(string? onPartnerClosed = null)
     {
-        var package = JsonNode.Parse(ShipperPackage())!;
+        var package = JsonNode.Parse(ShipperPackage(onPartnerClosed: onPartnerClosed))!;
         package["formatVersion"] = 20;
         var integration = package["integrations"]![0]!;
         integration["name"]!["en-US"] = IntegrationNameEn;

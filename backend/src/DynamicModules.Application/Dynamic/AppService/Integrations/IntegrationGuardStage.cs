@@ -14,8 +14,7 @@ namespace DynamicModules.Application.Dynamic.AppService.Integrations;
 /// 沒有已安裝的整合時只多一次小查詢。
 /// </summary>
 public class IntegrationGuardStage(
-    IWriteJournal journal, IAppRepository apps, IModuleRepository modules, IEventFactRepository facts, IntegrationReconciler reconciler,
-    RequestLocale requestLocale) : IWriteStage
+    IWriteJournal journal, IAppRepository apps, IModuleRepository modules, IEventFactRepository facts, IntegrationReconciler reconciler) : IWriteStage
 {
     public int Order => 7;
 
@@ -43,38 +42,32 @@ public class IntegrationGuardStage(
             var (forward, reverse, linked) = await TriggeredAsync(owner, row, decl, entries, appList, ct);
             if (!forward && !reverse) continue;
 
-            var name = decl.Name.Resolve(requestLocale.Current);
             var (target, missing) = await reconciler.CurrentTargetAsync(owner, row, decl, appList, ct);
             // 宣告了 blockWhenSet：整合沒在運作而這次正向連動需要它時擋下，否則這筆單據過了、另一邊永遠漏記
             if (linked && target is IntegrationTarget.Disabled or IntegrationTarget.Suspended)
                 return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationOffWouldSkip, decl.Name));
             if (target == IntegrationTarget.Disabled)
             {
-                if (reverse) return ServiceResult.Conflict(Unlinked(name));
+                if (reverse) return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationUnlinked, decl.Name));
                 continue;
             }
             // 上一次調和已判定被阻擋：不論夥伴在不在，正向反向都擋（連動可能壞了，不能靜默略過）
-            if (row.Status == IntegrationStatus.Blocked) return ServiceResult.Conflict(Blocked(name, row.Reason));
+            if (row.Status == IntegrationStatus.Blocked)
+                return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationBlocked, decl.Name, row.Reason ?? ""));
             switch (target)
             {
                 case IntegrationTarget.Suspended when reverse:
-                    return ServiceResult.Conflict(Unlinked(name));
+                    return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationUnlinked, decl.Name));
                 case IntegrationTarget.Held:
-                    return ServiceResult.Conflict($"整合「{name}」要求夥伴 {missing} 開著才能操作；請先重新開啟夥伴積木包");
+                    return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationHeld, decl.Name, missing ?? ""));
                 case IntegrationTarget.Run:
                     if (await reconciler.CheckIntegrityAsync(owner, row, decl, appList, ct) is { } problem)
-                        return ServiceResult.Conflict(Blocked(name, problem));
+                        return ServiceResult.Conflict(MessageRef.Of(MessageText.IntegrationBlocked, decl.Name, problem));
                     break;
             }
         }
         return null;
     }
-
-    private static string Unlinked(string name) =>
-        $"整合「{name}」目前沒有運作，這筆記錄已經連動過，取消會讓兩邊對不上；請先讓整合恢復運作（重新開啟夥伴積木包或啟用整合）再操作";
-
-    private static string Blocked(string name, string? reason) =>
-        $"整合「{name}」目前被阻擋（{reason}），為避免連動被略過，這個操作暫時不能做；請管理員修復整合";
 
     /// <summary>
     /// 這次寫入會觸發整合的哪些項目：正向（建立連動）與反向（沖銷，且這筆來源記錄確實已經連動過）。

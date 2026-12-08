@@ -345,6 +345,66 @@ public class IntegrationEventLifecycleTests : IDisposable
         (await Moves()).Should().HaveCount(moves);
     }
 
+    /// <summary>以 X-Locale 送出狀態變更，回傳回應的 message（#245：入口守衛的三句 409 依請求語系）。</summary>
+    private async Task<string> MoveMessageAsync(long id, string statusLabel, string locale)
+    {
+        _admin.DefaultRequestHeaders.Add("X-Locale", locale);
+        try
+        {
+            var res = await TryMove(id, statusLabel);
+            var body = await Body(res);
+            res.StatusCode.Should().Be(HttpStatusCode.Conflict, body);
+            return JsonDocument.Parse(body).RootElement.GetProperty("message").GetString()!;
+        }
+        finally { _admin.DefaultRequestHeaders.Remove("X-Locale"); }
+    }
+
+    [Theory]   // #245：整合沒運作時取消已連動單據，訊息依請求語系，名稱取該語系
+    [InlineData("en-US", "The integration \"Post documents to moves\" is not running, and this record has already been carried over")]
+    [InlineData("zh-TW", "整合「單據過帳到異動」目前沒有運作，這筆記錄已經連動過")]
+    public async Task Guard_Unlinked_MessageFollowsRequestLocale(string locale, string expectedStart)
+    {
+        await OpenBoth(shipper: E.ShipperPackageWithMixedEvent());
+        var (doc, _) = await PostedAndMoved();
+        await Close(E.Stock);
+
+        (await MoveMessageAsync(doc, "已取消", locale)).Should().StartWith(expectedStart);
+    }
+
+    [Theory]   // #245：整合被阻擋
+    [InlineData("en-US", "The integration \"Post documents to moves\" is currently blocked (test)")]
+    [InlineData("zh-TW", "整合「單據過帳到異動」目前被阻擋（test）")]
+    public async Task Guard_Blocked_MessageFollowsRequestLocale(string locale, string expectedStart)
+    {
+        await OpenBoth(shipper: E.ShipperPackageWithMixedEvent());
+        var stock = await Stocked(100);
+        var draft = await Doc(5, stock);
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            var row = await db.Set<AppIntegration>().SingleAsync(x => x.Code == E.Integration);
+            row.Status = IntegrationStatus.Blocked;
+            row.Reason = "test";
+            await db.SaveChangesAsync();
+        }
+
+        (await MoveMessageAsync(draft, "已過帳", locale)).Should().StartWith(expectedStart);
+    }
+
+    [Theory]   // #245：夥伴必須開著（onPartnerClosed: block）
+    [InlineData("en-US", "The integration \"Post documents to moves\" requires the partner ")]
+    [InlineData("zh-TW", "整合「單據過帳到異動」要求夥伴 ")]
+    public async Task Guard_Held_MessageFollowsRequestLocale(string locale, string expectedStart)
+    {
+        await OpenBoth(shipper: E.ShipperPackageWithMixedEvent(onPartnerClosed: "block"));
+        var stock = await Stocked(100);
+        var draft = await Doc(5, stock);
+        await Close(E.Stock);
+        (await StatusOfIntegration()).Should().Be(IntegrationStatus.Held);
+
+        (await MoveMessageAsync(draft, "已過帳", locale)).Should().StartWith(expectedStart);
+    }
+
     // ---- 關閉與重新開啟 ----
 
     [Fact]

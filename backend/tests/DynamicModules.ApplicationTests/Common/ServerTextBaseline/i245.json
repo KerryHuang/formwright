@@ -1,0 +1,20 @@
+{
+  "IntegrationUnlinked": {
+    "zh-TW": "整合「{0}」目前沒有運作，這筆記錄已經連動過，取消會讓兩邊對不上；請先讓整合恢復運作（重新開啟夥伴積木包或啟用整合）再操作",
+    "en-US": "The integration \"{0}\" is not running, and this record has already been carried over; cancelling it would leave the two sides out of sync. Restore the integration first (reopen the partner block pack or enable the integration), then try again",
+    "th": "การเชื่อมโยง \"{0}\" ไม่ได้ทำงานอยู่ และรายการนี้เชื่อมโยงไปแล้ว หากยกเลิกจะทำให้สองฝั่งไม่ตรงกัน โปรดทำให้การเชื่อมโยงกลับมาทำงานก่อน (เปิดชุดบล็อกคู่อีกครั้งหรือเปิดใช้การเชื่อมโยง) แล้วจึงดำเนินการ",
+    "vi": "Tích hợp \"{0}\" hiện không hoạt động, bản ghi này đã được liên kết, hủy sẽ làm hai bên không khớp nhau; hãy khôi phục tích hợp trước (mở lại gói khối đi kèm hoặc bật tích hợp) rồi thao tác"
+  },
+  "IntegrationBlocked": {
+    "zh-TW": "整合「{0}」目前被阻擋（{1}），為避免連動被略過，這個操作暫時不能做；請管理員修復整合",
+    "en-US": "The integration \"{0}\" is currently blocked ({1}); to avoid skipping the carry-over, this action is temporarily unavailable. Ask an administrator to repair the integration",
+    "th": "การเชื่อมโยง \"{0}\" ถูกบล็อกอยู่ ({1}) เพื่อไม่ให้การเชื่อมโยงถูกข้าม จึงยังดำเนินการนี้ไม่ได้ชั่วคราว โปรดให้ผู้ดูแลระบบแก้ไขการเชื่อมโยง",
+    "vi": "Tích hợp \"{0}\" hiện đang bị chặn ({1}); để tránh bỏ sót việc liên kết, thao tác này tạm thời không thực hiện được; hãy nhờ quản trị viên sửa tích hợp"
+  },
+  "IntegrationHeld": {
+    "zh-TW": "整合「{0}」要求夥伴 {1} 開著才能操作；請先重新開啟夥伴積木包",
+    "en-US": "The integration \"{0}\" requires the partner {1} to be open before this can be done; reopen the partner block pack first",
+    "th": "การเชื่อมโยง \"{0}\" กำหนดให้คู่ {1} เปิดอยู่จึงจะดำเนินการได้ โปรดเปิดชุดบล็อกคู่อีกครั้งก่อน",
+    "vi": "Tích hợp \"{0}\" yêu cầu gói khối đi kèm {1} phải đang mở mới thao tác được; hãy mở lại gói khối đi kèm trước"
+  }
+}
