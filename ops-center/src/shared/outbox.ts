@@ -2,7 +2,7 @@
 // 第 5 次失敗改走另一個通道（互為備援）；每小時上限超過的併進下一個整點的摘要。
 
 import type { Db, Stmt } from "./db";
-import { type Channel, CHANNELS, sendEmail, sendTelegram, type SendResult } from "./channels";
+import { type Channel, sendEmail, sendTelegram, type SendResult } from "./channels";
 import type { ChannelEnv, Runtime } from "./runtime";
 import type { Settings } from "./settings";
 import { hourStart, iso, MINUTE } from "./util";
@@ -86,7 +86,7 @@ export interface OutboxContext {
 export async function processOutbox(c: OutboxContext): Promise<void> {
   const now = c.rt.now();
   const hour = iso(hourStart(now));
-  const counters = await rollHour(c, now);
+  await rollHour(c, now);
 
   const due = await c.db.all<OutboxRow>(
     `SELECT id, dedupe_key, channel, kind, subject, body, silent, reply_to_key, state, attempts, next_attempt_utc
@@ -105,33 +105,41 @@ export async function processOutbox(c: OutboxContext): Promise<void> {
     );
     if (claimed !== 1) continue;
 
-    const limit = c.settings.int(row.channel === "telegram" ? "notify.telegramMaxPerHour" : "notify.emailMaxPerHour");
-    const counter = counters.get(row.channel)!;
-    // 登入安全通知與摘要本身不受上限（§13.2.8 不能關；摘要就是上限的出口）
-    if (row.kind !== "login" && row.kind !== "digest" && counter.sent >= limit) {
-      counter.suppressed++;
-      await c.db.batch([
-        c.db.stmt(`UPDATE notify_outbox SET state = 'suppressed' WHERE id = ?`, row.id),
-        channelStmt(c.db, row.channel, hour, { suppressed: true }),
-      ]);
-      continue;
+    // 登入安全通知與摘要本身不受上限（§13.2.8 不能關；摘要就是上限的出口），送出後才計數
+    const exempt = row.kind === "login" || row.kind === "digest";
+    if (!exempt) {
+      const limit = c.settings.int(row.channel === "telegram" ? "notify.telegramMaxPerHour" : "notify.emailMaxPerHour");
+      // 原子預留額度：在 D1 以條件更新把這一小時的計數 +1，影響 1 列才送；並行的另一路看得到這次預留
+      const reserved = await c.db.run(reserveSql, row.channel, hour, limit);
+      if (reserved !== 1) {
+        await c.db.batch([
+          c.db.stmt(`UPDATE notify_outbox SET state = 'suppressed' WHERE id = ?`, row.id),
+          channelStmt(c.db, row.channel, hour, { suppressed: true }),
+        ]);
+        continue;
+      }
     }
 
     const result = await send(c, row);
     if (result.ok) {
-      counter.sent++;
       await c.db.batch([
         c.db.stmt(
           `UPDATE notify_outbox SET state = 'sent', attempts = attempts + 1, sent_utc = ?, message_ref = ?, last_error = NULL WHERE id = ?`,
           iso(now), result.ref ?? null, row.id,
         ),
-        channelStmt(c.db, row.channel, hour, { success: now }),
+        channelStmt(c.db, row.channel, hour, { success: now, count: exempt }),
       ]);
       continue;
     }
 
     const attempts = row.attempts + 1;
     const stmts: Stmt[] = [channelStmt(c.db, row.channel, hour, { failure: now })];
+    // 沒送出去：退回預留的額度（只退同一小時的）
+    if (!exempt) {
+      stmts.push(c.db.stmt(
+        `UPDATE channel_state SET hour_sent = hour_sent - 1 WHERE channel = ? AND hour_start_utc = ? AND hour_sent > 0`, row.channel, hour,
+      ));
+    }
     if (attempts >= MAX_ATTEMPTS) {
       stmts.push(c.db.stmt(
         `UPDATE notify_outbox SET state = 'failed', attempts = ?, last_error = ? WHERE id = ?`,
@@ -148,6 +156,18 @@ export async function processOutbox(c: OutboxContext): Promise<void> {
     await c.db.batch(stmts);
   }
 }
+
+/**
+ * 預留一則額度（?1 通道、?2 這個整點、?3 上限）：同一小時且未達上限才 +1；
+ * 計數還停在更早的小時（閒置時 rollHour 不寫）就從 1 開始，沒有列就新增。
+ */
+const reserveSql = `INSERT INTO channel_state (channel, consecutive_failures, hour_start_utc, hour_sent, hour_suppressed)
+  VALUES (?1, 0, ?2, 1, 0)
+  ON CONFLICT(channel) DO UPDATE SET
+    hour_sent = CASE WHEN hour_start_utc = ?2 THEN hour_sent + 1 ELSE 1 END,
+    hour_suppressed = CASE WHEN hour_start_utc = ?2 THEN hour_suppressed ELSE 0 END,
+    hour_start_utc = ?2
+  WHERE hour_start_utc IS NULL OR hour_start_utc < ?2 OR (hour_start_utc = ?2 AND hour_sent < ?3)`;
 
 function other(ch: Channel): Channel {
   return ch === "telegram" ? "email" : "telegram";
@@ -177,46 +197,53 @@ async function send(c: OutboxContext, row: OutboxRow): Promise<SendResult> {
 
 /**
  * 每小時計數換小時：上一個小時有被上限擋下的，排一則摘要「過去一小時另有 N 則」。
- * 閒置的通道不寫（計數過期就當 0）。
+ * 閒置的通道不寫（計數過期就當 0，預留時從 1 開始）。重設與摘要都以「整點仍是讀到的舊值」為條件，
+ * 並行的另一路已換過小時並開始計數時，這一路不會把計數清掉、也不重排摘要。
  */
-async function rollHour(c: OutboxContext, now: number): Promise<Map<Channel, { sent: number; suppressed: number }>> {
+async function rollHour(c: OutboxContext, now: number): Promise<void> {
   const hour = iso(hourStart(now));
   const rows = await c.db.all<ChannelRow>(
     `SELECT channel, hour_start_utc, hour_sent, hour_suppressed FROM channel_state`,
   );
-  const counters = new Map<Channel, { sent: number; suppressed: number }>();
   const stmts: Stmt[] = [];
-  for (const ch of CHANNELS) {
-    const r = rows.find((x) => x.channel === ch);
-    if (r && r.hour_start_utc === hour) {
-      counters.set(ch, { sent: r.hour_sent, suppressed: r.hour_suppressed });
-      continue;
-    }
-    counters.set(ch, { sent: 0, suppressed: 0 });
-    if (!r || (r.hour_sent === 0 && r.hour_suppressed === 0)) continue;
+  for (const r of rows) {
+    if (r.hour_start_utc === hour) continue;
+    if (r.hour_sent === 0 && r.hour_suppressed === 0) continue;
+    const stillOld: Guard = {
+      sql: `EXISTS (SELECT 1 FROM channel_state WHERE channel = ? AND hour_start_utc IS ?)`,
+      params: [r.channel, r.hour_start_utc],
+    };
     if (r.hour_suppressed > 0) {
       stmts.push(...enqueueStmts(c.db, {
-        dedupeKey: `digest:${ch}:${r.hour_start_utc}`,
+        dedupeKey: `digest:${r.channel}:${r.hour_start_utc}`,
         kind: "digest",
         subject: `過去一小時另有 ${r.hour_suppressed} 則推播`,
         body: `過去一小時另有 ${r.hour_suppressed} 則推播因每小時上限沒有送出，請到控制台查看。`,
         silent: true,
-      }, [ch], now));
+      }, [r.channel], now, stillOld));
     }
     stmts.push(c.db.stmt(
-      `UPDATE channel_state SET hour_start_utc = ?, hour_sent = 0, hour_suppressed = 0 WHERE channel = ?`, hour, ch,
+      `UPDATE channel_state SET hour_start_utc = ?, hour_sent = 0, hour_suppressed = 0 WHERE channel = ? AND hour_start_utc IS ?`,
+      hour, r.channel, r.hour_start_utc,
     ));
   }
   await c.db.batch(stmts);
-  return counters;
 }
 
 function channelStmt(
   db: Db,
   ch: Channel,
   hour: string,
-  e: { success?: number; failure?: number; suppressed?: boolean },
+  e: { success?: number; failure?: number; suppressed?: boolean; count?: boolean },
 ): Stmt {
+  if (e.success != null && !e.count) {
+    // 一般推播的計數已在預留時加過，這裡只記通道健康
+    return db.stmt(
+      `INSERT INTO channel_state (channel, consecutive_failures, last_success_utc) VALUES (?1, 0, ?2)
+       ON CONFLICT(channel) DO UPDATE SET consecutive_failures = 0, last_success_utc = ?2`,
+      ch, iso(e.success),
+    );
+  }
   if (e.success != null) {
     return db.stmt(
       `INSERT INTO channel_state (channel, consecutive_failures, last_success_utc, hour_start_utc, hour_sent, hour_suppressed)
