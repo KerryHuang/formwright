@@ -1,6 +1,7 @@
 # 維運中心的 GitHub 看門狗（O3 設計 §6.6、O3-T6）：每 10 分鐘打 fw-ops-ingest 的 GET /health；
-# 失敗時從 GitHub 直接呼叫 Telegram（不經 Cloudflare）。只在「上次成功、這次失敗」推「沒有回應」、
-# 「上次失敗、這次成功」推「恢復」；健康檢查失敗時 job 以失敗結束（Actions 頁面看得到紅色）。
+# 失敗時從 GitHub 直接呼叫 Telegram（不經 Cloudflare）。去重看「告警是否已送達」（狀態檔存在 artifact，
+# 每輪取回上一輪的、跑完不論成敗都存回）：推播失敗時狀態不變、下一輪重試。
+# 健康檢查或推播失敗時 job 以失敗結束（Actions 頁面看得到紅色）。
 # 限制（設計 §20 第 4 點）：GitHub 排程高負載時會延遲；公開 repo 60 天沒有活動會停用排程。
 name: ops-center-watchdog
 
@@ -35,16 +36,21 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: node ops-center/scripts/check-secrets.mjs CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
-      # 上一次完成的結論（failure＝當時判定掛著）；讀不到時當成正常，最多多推一次
-      - name: 上一次的結論
-        id: prev
+      # 上一輪的告警狀態檔（artifact watchdog-state）：從最近幾次完成的執行往回找第一個有存檔的；
+      # 都取不到時不放檔，看門狗腳本當成「未告警」，最多多推一次「沒有回應」，不會漏報
+      - name: 取回上一輪的告警狀態
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          prev=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ops-center-watchdog.yml --status completed --limit 1 \
-            --json conclusion --jq '.[0].conclusion // ""') || { echo "::warning::讀不到上一次的結論"; prev=""; }
-          echo "上一次：${prev:-（無）}"
-          echo "previous=$prev" >> "$GITHUB_OUTPUT"
+          mkdir -p watchdog-state
+          ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ops-center-watchdog.yml --status completed --limit 5 \
+            --json databaseId --jq '.[].databaseId') || { echo "::warning::讀不到之前的執行"; ids=""; }
+          for id in $ids; do
+            if gh run download "$id" --repo "$GITHUB_REPOSITORY" --name watchdog-state --dir watchdog-state 2>/dev/null; then
+              echo "取回執行 $id 的告警狀態：$(cat watchdog-state/state.json)"
+              break
+            fi
+          done
       # 健康端點網址＝fw-ops-ingest 的 workers.dev 網址；取不到時留空，看門狗腳本當成失敗並推播
       - name: 維運中心網址
         id: url
@@ -62,8 +68,16 @@ jobs:
       - name: 健康檢查與推播
         env:
           HEALTH_URL: ${{ steps.url.outputs.health }}
-          PREVIOUS: ${{ steps.prev.outputs.previous }}
+          STATE_FILE: watchdog-state/state.json
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node ops-center/scripts/watchdog.mjs
+      - name: 存回告警狀態
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: watchdog-state
+          path: watchdog-state/state.json
+          retention-days: 3
+          if-no-files-found: ignore

@@ -416,7 +416,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 2. **GitHub Actions 每 10 分鐘探測**（`ops-center-watchdog.yml`，排程 `*/10 * * * *`）：
    - 打 `fw-ops-ingest` 的 `GET /health`。健康端點做一次 D1 讀取，回 `{ status, lastProbeSampleUtc }`；最後一筆探測樣本比「目標的間隔（不足 5 分鐘以 5 分鐘計）＋15 分鐘（技術限制）」還舊表示 cron 沒在跑，算失敗；有多個目標時任一個照間隔出現就算正常，剛新增還沒有樣本的目標從建立時間起算。〔o3a 實作補：原寫「超過 15 分鐘」，但 Demo 間隔 60 分鐘時樣本本來就一小時一筆，會一直誤報。〕沒有任何啟用中的目標時回 503 `noTargets`（看不出 cron 有沒有在跑，不當成正常）。不另寫「cron 最後執行時間」（每分鐘一次寫入，§9）。
    - 失敗時，從 GitHub 直接呼叫 Telegram Bot API（bot token 與 chat id 放 GitHub secrets），**完全不經 Cloudflare**。
-   - 去重：用 `gh run list` 讀這個 workflow 上一次的結論，只在「上次成功、這次失敗」時推「維運中心沒有回應」，「上次失敗、這次成功」時推「維運中心恢復」；job 本身以失敗結束，Actions 頁面看得到紅色。
+   - 去重：健康判定與「告警已送達」分開保存。告警狀態（`down`＝「沒有回應」已送達、還沒送出「恢復」；否則 `none`）存成 artifact `watchdog-state`，每輪從最近幾次完成的執行取回、跑完不論成敗都存回；取不到時當 `none`（最多多推一次，不會漏報）。健康失敗且 `none` 時推「維運中心沒有回應」，**確認送達才改成 `down`**；健康正常且 `down` 時推「維運中心恢復」，送達才改回 `none`；推播失敗時狀態不變，下一輪重試。健康或推播失敗時 job 以失敗結束，Actions 頁面看得到紅色。〔o3a 修正輪補：原寫「用 `gh run list` 讀上一次的結論」，首輪推播失敗時 job 也是 failure，之後每輪都被當成「已告警」而永遠不再推（審查 M1）。〕
    - 限制：GitHub 排程高負載時會延遲；公開 repo 60 天沒有活動會停用排程（這個 repo 每天都有 commit，風險低）。延遲與停用都列已知限制（§15）。
 
 ## 7. 地端匿名回報（o3b）

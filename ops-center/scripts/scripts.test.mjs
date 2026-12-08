@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { missingSecrets } from "./check-secrets.mjs";
 import { pickId } from "./d1-id.mjs";
 import { fill } from "./gen-wrangler.mjs";
-import { checkHealth, decide, run } from "./watchdog.mjs";
+import { checkHealth, decide, readState, run, stateJson } from "./watchdog.mjs";
 
 const root = new URL("../", import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), "utf8");
@@ -76,44 +76,88 @@ describe("O3-AC08 GitHub 看門狗", () => {
     expect((await checkHealth(async () => { throw new TypeError("x"); }, "https://x/health")).reason).toBe("連線失敗");
   });
 
-  it("去重：第一次失敗推「沒有回應」、連續失敗不再推、恢復時推「恢復」", () => {
-    expect(decide("success", false)).toBe("down");
+  it("去重看「告警是否已送達」：未送達過就推「沒有回應」、已送達就不重推、送達過才推「恢復」", () => {
+    expect(decide("none", false)).toBe("down");
     expect(decide("", false)).toBe("down");
-    expect(decide("failure", false)).toBeNull();
-    expect(decide("failure", true)).toBe("up");
-    expect(decide("success", true)).toBeNull();
-    expect(decide("cancelled", true)).toBeNull();
+    expect(decide("down", false)).toBeNull();
+    expect(decide("down", true)).toBe("up");
+    expect(decide("none", true)).toBeNull();
+    expect(decide("", true)).toBeNull();
   });
 
-  it("推播直接打 Telegram（不經 Cloudflare），訊息只送 TELEGRAM_CHAT_ID", async () => {
+  const tgFetch = (tgStatus, calls) => async (url, init) => {
+    calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+    if (url.startsWith("https://api.telegram.org/")) return new Response("{}", { status: tgStatus() });
+    return new Response(JSON.stringify({ status: "stale" }), { status: 503 });
+  };
+  const ENV = { HEALTH_URL: "https://fw-ops-ingest.example.workers.dev/health", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "42", RUN_URL: "https://github.com/x/actions/runs/1" };
+
+  it("推播直接打 Telegram（不經 Cloudflare），訊息只送 TELEGRAM_CHAT_ID；送達後同一次故障不重推", async () => {
     const calls = [];
-    const fetchFn = async (url, init) => {
-      calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
-      if (url.startsWith("https://api.telegram.org/")) return new Response("{}", { status: 200 });
-      return new Response(JSON.stringify({ status: "stale" }), { status: 503 });
-    };
-    const env = { HEALTH_URL: "https://fw-ops-ingest.example.workers.dev/health", PREVIOUS: "success", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "42", RUN_URL: "https://github.com/x/actions/runs/1" };
-    const r1 = await run(env, fetchFn);
-    expect(r1).toMatchObject({ ok: false, notified: "down" });
+    const fetchFn = tgFetch(() => 200, calls);
+    const r1 = await run({ ...ENV, ALERTED: "none" }, fetchFn);
+    expect(r1).toMatchObject({ ok: false, notified: "down", alerted: "down", sendError: null });
     const tg = calls.filter((c) => c.url.startsWith("https://api.telegram.org/"));
     expect(tg).toHaveLength(1);
     expect(tg[0].body.chat_id).toBe("42");
     expect(tg[0].body.text).toContain("維運中心沒有回應");
     expect(calls.some((c) => /cloudflare\.com/.test(c.url))).toBe(false);
 
-    const r2 = await run({ ...env, PREVIOUS: "failure" }, fetchFn);
-    expect(r2.notified).toBeNull();
+    const r2 = await run({ ...ENV, ALERTED: r1.alerted }, fetchFn);
+    expect(r2).toMatchObject({ notified: null, alerted: "down" });
     expect(calls.filter((c) => c.url.startsWith("https://api.telegram.org/"))).toHaveLength(1);
   });
 
-  it("Telegram 設定缺少時丟錯（job 會失敗），不靜默略過", async () => {
-    await expect(run({ HEALTH_URL: "", PREVIOUS: "success" }, okFetch(200, {}))).rejects.toThrow(/TELEGRAM/);
+  it("M1：首輪健康失敗＋Telegram 失敗 → 次輪 Telegram 恢復、健康仍失敗 → 仍會送出告警", async () => {
+    const calls = [];
+    let tg = 503;
+    const fetchFn = tgFetch(() => tg, calls);
+    const r1 = await run({ ...ENV, ALERTED: "none" }, fetchFn);
+    expect(r1).toMatchObject({ ok: false, notified: null, alerted: "none" });
+    expect(r1.sendError).toMatch(/HTTP 503/);
+
+    tg = 200;
+    const r2 = await run({ ...ENV, ALERTED: r1.alerted }, fetchFn);
+    expect(r2).toMatchObject({ ok: false, notified: "down", alerted: "down", sendError: null });
+    expect(calls.filter((c) => c.url.startsWith("https://api.telegram.org/"))).toHaveLength(2);
   });
 
-  it("workflow：每 10 分鐘、讀上一次結論、直接跑看門狗腳本", () => {
+  it("「恢復」送不出去時保留已告警狀態，下一輪重送「恢復」", async () => {
+    const calls = [];
+    let tg = 500;
+    const fetchFn = async (url, init) => {
+      calls.push({ url, body: init?.body ? JSON.parse(init.body) : null });
+      if (url.startsWith("https://api.telegram.org/")) return new Response("{}", { status: tg });
+      return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+    };
+    const r1 = await run({ ...ENV, ALERTED: "down" }, fetchFn);
+    expect(r1).toMatchObject({ ok: true, notified: null, alerted: "down" });
+    tg = 200;
+    const r2 = await run({ ...ENV, ALERTED: r1.alerted }, fetchFn);
+    expect(r2).toMatchObject({ ok: true, notified: "up", alerted: "none" });
+    expect(calls.at(-1).body.text).toContain("恢復");
+  });
+
+  it("Telegram 設定缺少時回報送出錯誤（job 會失敗），不當成已送達", async () => {
+    const r = await run({ HEALTH_URL: "", ALERTED: "none" }, okFetch(200, {}));
+    expect(r).toMatchObject({ ok: false, notified: null, alerted: "none" });
+    expect(r.sendError).toMatch(/TELEGRAM/);
+  });
+
+  it("狀態檔：讀不到或壞掉時當成未告警（最多多推一次），寫出的值只有 down／none", () => {
+    expect(readState(null)).toBe("none");
+    expect(readState("{")).toBe("none");
+    expect(readState(JSON.stringify({ alerted: "down" }))).toBe("down");
+    expect(readState(JSON.stringify({ alerted: "weird" }))).toBe("none");
+    expect(JSON.parse(stateJson("down"))).toEqual({ alerted: "down" });
+  });
+
+  it("workflow：每 10 分鐘、取回上一次的告警狀態檔、跑看門狗腳本、不論成敗都存回狀態檔", () => {
     const wf = read("../.github/workflows/ops-center-watchdog.yml");
     expect(wf).toContain("cron: '*/10 * * * *'");
-    expect(wf).toContain("gh run list");
+    expect(wf).toContain("gh run download");
+    expect(wf).toContain("STATE_FILE");
+    expect(wf).toMatch(/upload-artifact[\s\S]*if: always\(\)|if: always\(\)[\s\S]*upload-artifact/);
     expect(wf).toContain("node ops-center/scripts/watchdog.mjs");
   });
 });

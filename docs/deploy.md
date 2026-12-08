@@ -600,7 +600,7 @@ docker build -t dynamic-modules . && docker run -p 8080:8080 dynamic-modules
 兩道從外面看維運中心自己有沒有掛：
 
 - **每日心跳**：每天台灣時間 08:05 左右，Telegram 收到一則靜音的「維運中心正常」（目標數、昨天推播數、D1 寫入估計）。哪天早上沒收到就是出事了。
-- **GitHub 看門狗**：`.github/workflows/ops-center-watchdog.yml` 每 10 分鐘打 `fw-ops-ingest` 的 `/health`。最後一筆探測樣本比「目標間隔＋15 分鐘」還舊（cron 沒在跑）、503、逾時或連不上，就從 GitHub 直接呼叫 Telegram（不經 Cloudflare）推「維運中心沒有回應」；恢復時推「維運中心恢復」。連續失敗只推第一次，Actions 頁面每次失敗都是紅色。看門狗用的 secrets 是 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`（查 workers.dev 子網域）、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`。
+- **GitHub 看門狗**：`.github/workflows/ops-center-watchdog.yml` 每 10 分鐘打 `fw-ops-ingest` 的 `/health`。最後一筆探測樣本比「目標間隔＋15 分鐘」還舊（cron 沒在跑）、503、逾時或連不上，就從 GitHub 直接呼叫 Telegram（不經 Cloudflare）推「維運中心沒有回應」；恢復時推「維運中心恢復」。同一次故障只推一次：以「告警已送達」去重（狀態存在 artifact `watchdog-state`），Telegram 當下送不出去時下一輪會重送；Actions 頁面每次健康或推播失敗都是紅色。看門狗用的 secrets 是 `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`（查 workers.dev 子網域）、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`。
 - 限制：GitHub 排程在高負載時會延遲；公開 repo 60 天沒有任何活動會停用排程。
 
 ### 控制台登入的設定

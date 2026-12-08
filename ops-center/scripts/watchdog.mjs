@@ -1,7 +1,11 @@
 // GitHub 看門狗（設計 §6.6、O3-T6）：打 fw-ops-ingest 的 GET /health，失敗就從 GitHub 直接呼叫 Telegram（不經 Cloudflare）。
-// 去重：只在「上次成功、這次失敗」推「沒有回應」、「上次失敗、這次成功」推「恢復」；這次失敗時 job 以失敗結束。
-// 環境變數：HEALTH_URL（空＝取不到網址，算失敗）、PREVIOUS（上一次完成的結論：success／failure／其他）、
+// 去重看「告警是否已送達」，不看上一次 job 的成敗：健康判定與告警狀態分開保存。
+//   告警狀態 alerted＝down（「沒有回應」已送達、還沒送出「恢復」）或 none。
+//   失敗且 none → 推「沒有回應」，送達才改成 down；成功且 down → 推「恢復」，送達才改成 none。
+//   推播失敗時狀態不變，下一輪重試。健康失敗或推播失敗時 job 以失敗結束。
+// 環境變數：HEALTH_URL（空＝取不到網址，算失敗）、STATE_FILE（告警狀態檔，讀上一輪、寫這一輪；讀不到當 none）、
 //          TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、RUN_URL（選填，附在訊息裡）
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** 健康端點逾時（技術限制）。 */
@@ -19,12 +23,25 @@ export async function checkHealth(fetchFn, url) {
   }
 }
 
-/** 回 "down"、"up" 或 null（不推）。上一次結論只認 failure 是「掛著」；沒有紀錄或其他結論都當成正常。 */
-export function decide(previous, ok) {
-  const wasDown = previous === "failure";
-  if (!ok && !wasDown) return "down";
-  if (ok && wasDown) return "up";
+/** 回 "down"、"up" 或 null（不推）。alerted 只認 "down" 是「已告警」；其他值都當成未告警。 */
+export function decide(alerted, ok) {
+  const wasAlerted = alerted === "down";
+  if (!ok && !wasAlerted) return "down";
+  if (ok && wasAlerted) return "up";
   return null;
+}
+
+/** 狀態檔內容 → "down"／"none"；讀不到或壞掉當 none（最多多推一次「沒有回應」，不會漏報）。 */
+export function readState(text) {
+  try {
+    return JSON.parse(text ?? "")?.alerted === "down" ? "down" : "none";
+  } catch {
+    return "none";
+  }
+}
+
+export function stateJson(alerted) {
+  return JSON.stringify({ alerted: alerted === "down" ? "down" : "none" });
 }
 
 export function message(kind, reason, runUrl) {
@@ -45,20 +62,34 @@ export async function sendTelegram(fetchFn, token, chatId, text) {
   if (!res.ok) throw new Error(`Telegram 回 HTTP ${res.status}`);
 }
 
+/** env.ALERTED＝上一輪的告警狀態。回 { ok, reason, notified（實際送達的種類或 null）, alerted（這一輪之後的狀態）, sendError }。 */
 export async function run(env, fetchFn) {
+  const previous = env.ALERTED === "down" ? "down" : "none";
   const health = await checkHealth(fetchFn, env.HEALTH_URL);
-  const kind = decide(env.PREVIOUS ?? "", health.ok);
-  if (kind) await sendTelegram(fetchFn, env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_CHAT_ID, message(kind, health.reason, env.RUN_URL));
-  return { ...health, notified: kind };
+  const kind = decide(previous, health.ok);
+  if (!kind) return { ...health, notified: null, alerted: previous, sendError: null };
+  try {
+    await sendTelegram(fetchFn, env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_CHAT_ID, message(kind, health.reason, env.RUN_URL));
+  } catch (e) {
+    return { ...health, notified: null, alerted: previous, sendError: e?.message ?? String(e) };
+  }
+  return { ...health, notified: kind, alerted: kind === "down" ? "down" : "none", sendError: null };
+}
+
+function readFileOrNull(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  try {
-    const r = await run(process.env, fetch);
-    console.log(`健康檢查：${r.ok ? "正常" : `失敗（${r.reason}）`}；推播：${r.notified ?? "無"}`);
-    if (!r.ok) process.exit(1);
-  } catch (e) {
-    console.error(e.message);
-    process.exit(1);
-  }
+  const stateFile = process.env.STATE_FILE;
+  const alerted = readState(stateFile ? readFileOrNull(stateFile) : null);
+  const r = await run({ ...process.env, ALERTED: alerted }, fetch);
+  if (stateFile) writeFileSync(stateFile, stateJson(r.alerted));
+  console.log(`健康檢查：${r.ok ? "正常" : `失敗（${r.reason}）`}；上一輪告警狀態：${alerted}；推播：${r.notified ?? "無"}；告警狀態：${r.alerted}`);
+  if (r.sendError) console.error(`推播失敗，下一輪重試：${r.sendError}`);
+  if (!r.ok || r.sendError) process.exit(1);
 }
