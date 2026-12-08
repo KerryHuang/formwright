@@ -96,7 +96,8 @@
 
 主檔套件的限制：
 
-- 只收 `groups`、`modules`（含 `views`、`rules`、`permissions`）、`fieldAccess`、`optionScopes`、`reports`。不收 `workflows`、`conversions`、`events`、`checks`、`ledgers`、`printTemplates`、`integrations`、`contributions`，`requires` 只能有 `masters`。理由：主檔是穩定的基礎資料，不帶流程；流程屬於使用它的應用程式。
+- 只收 `groups`、`modules`（含 `views`、`rules`、`permissions`）、`fieldAccess`、`optionScopes`、`reports`。不收 `workflows`、`conversions`、`events`、`checks`（格式 19 起有條件放寬，見下一點）、`ledgers`、`printTemplates`、`integrations`、`contributions`，`requires` 只能有 `masters`。理由：主檔是穩定的基礎資料，不帶流程；流程屬於使用它的應用程式。
+  - 後續放寬（同步自 s2g1、tx1a）：格式 19 起收 `checks`，但只收 `count` 函式、只能檢查本主檔自己的模組（唯一類檢查，例如稅別、幣別代碼不重複），也收出廠記錄 `seedRecords`；格式 23 起收外部資料來源 `feeds`（只寫本主檔自己的模組，例如匯率表）。其餘不收的 section 不變。
 - 至少一個模組標 `"extensible": true` 才接受貢獻（只有主檔套件能設這個旗標）。
 - `manifest.id` 與應用程式共用同一個命名空間（`Dynamic_App.Key` 唯一），內建主檔用 `partner`、`contact`、`item`。
 - 模組的 `key` 用 `master-` 前綴（`master-partner`、`master-contact`、`master-item`），避免與客戶自建模組撞名。
