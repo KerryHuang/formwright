@@ -23,7 +23,7 @@ public class ChainLookupMissTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private static string Package(bool required) => $$"""
+    private static string Package(bool required, bool defaultToday = false) => $$"""
         {
           "format": "formwright-app", "formatVersion": 23,
           "manifest": { "id": "chain-miss", "version": "1.0.0", "name": { "zh-TW": "查不到測試" } },
@@ -36,7 +36,7 @@ public class ChainLookupMissTests : IDisposable
             { "code": "quote", "key": "cm-quote", "name": { "zh-TW": "報價" }, "kind": "standalone", "titleField": "ccy",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
-                { "code": "qday", "type": "date", "label": { "zh-TW": "報價日" }, "config": {} },
+                { "code": "qday", "type": "date", "label": { "zh-TW": "報價日" }, "config": { "defaultToday": {{(defaultToday ? "true" : "false")}} } },
                 { "code": "fx", "type": "decimal", "label": { "zh-TW": "匯率" },
                   "config": { "scale": 4, "required": {{(required ? "true" : "false")}},
                     "defaultChain": [ { "lookup": { "module": "rate",
@@ -46,9 +46,9 @@ public class ChainLookupMissTests : IDisposable
         }
         """;
 
-    private async Task Open(bool required = true)
+    private async Task Open(bool required = true, bool defaultToday = false)
     {
-        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package(required), Encoding.UTF8, "application/json"));
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package(required, defaultToday), Encoding.UTF8, "application/json"));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
         (await _admin.PostAsJsonAsync($"{Apps}/packages/chain-miss/open", new { })).StatusCode.Should().Be(HttpStatusCode.Created);
     }
@@ -68,11 +68,11 @@ public class ChainLookupMissTests : IDisposable
         res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
     }
 
-    private async Task<HttpResponseMessage> Quote(string ccy, string? day, decimal? fx = null)
+    private async Task<HttpResponseMessage> Quote(string ccy, string? day, decimal? fx = null, bool sendNullDay = false)
     {
         var k = await Keys("cm-quote");
         var values = new Dictionary<string, object?> { [k["ccy"]] = ccy };
-        if (day is not null) values[k["報價日"]] = day;
+        if (day is not null || sendNullDay) values[k["報價日"]] = day;
         if (fx is not null) values[k["匯率"]] = fx;
         return await _admin.PostAsJsonAsync($"{Base}/modules/cm-quote/records", new { values });
     }
@@ -111,6 +111,30 @@ public class ChainLookupMissTests : IDisposable
         await Open();
         await AddRate("USD", "2026-12-01", 31.8m);
         (await Quote("USD", "2026-12-05")).StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    /// <summary>
+    /// 預設今天的查表日期（txh 審查建議 5）：沒帶日期時先當成今天去查，存下的也是今天；明確送空白就是空白，
+    /// 查表不能偷用今天（否則匯率和存下的日期對不上），條件同 RecordValueProcessor 的「沒提供才補預設值」。
+    /// </summary>
+    [Fact]
+    public async Task DefaultToday_DateOmitted_LooksUpWithToday_DateSentAsNull_StaysBlankWithoutLookup()
+    {
+        await Open(required: false, defaultToday: true);
+        await AddRate("USD", "2000-01-01", 31.8m);
+        var k = await Keys("cm-quote");
+
+        var omitted = await Quote("USD", day: null);
+        omitted.StatusCode.Should().Be(HttpStatusCode.Created, await omitted.Content.ReadAsStringAsync());
+        var values = (await JsonOf(omitted)).GetProperty("values");
+        values.GetProperty(k["報價日"]).GetString().Should().NotBeNullOrEmpty("沒帶日期，補今天");
+        values.GetProperty(k["匯率"]).GetDecimal().Should().Be(31.8m, "用今天查到匯率");
+
+        var blank = await Quote("USD", day: null, sendNullDay: true);
+        blank.StatusCode.Should().Be(HttpStatusCode.Created, await blank.Content.ReadAsStringAsync());
+        values = (await JsonOf(blank)).GetProperty("values");
+        (values.TryGetProperty(k["報價日"], out var day) && day.ValueKind != JsonValueKind.Null).Should().BeFalse("明確送空白，日期存空白");
+        (values.TryGetProperty(k["匯率"], out var fx) && fx.ValueKind != JsonValueKind.Null).Should().BeFalse("日期空白，查表不帶值");
     }
 
     [Fact]

@@ -23,7 +23,7 @@ namespace DynamicModules.Application.Dynamic.References;
 /// </summary>
 public class DefaultChainFill(
     IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LookupReader lookups, LookupCandidates allowed,
-    ReferenceValidator refs, ReferenceFill fill, Common.Time.IBusinessTime time)
+    ReferenceValidator refs, ReferenceFill fill, Common.Time.IBusinessTime time, Common.Security.FieldLocks locks)
 {
     /// <param name="parentValues">明細列的表頭值（這次存檔後）；表頭模組或不需要時 null。</param>
     /// <param name="changedParentRefIds">這次請求改了值的表頭參照欄位 Id。</param>
@@ -37,6 +37,8 @@ public class DefaultChainFill(
         var chainedRefs = new HashSet<long>();                                   // 這次被鏈帶出或清空的參照欄位：要接著跑 fill
         var chainedKeys = new Dictionary<long, IReadOnlySet<string>>();        // 帶出的參照鍵（已驗證）
         var fields = module.Blocks.SelectMany(b => b.Fields).Where(f => f.Status == FieldStatus.Active).ToList();
+        // 新增時「預設今天」補值的條件同 RecordValueProcessor：沒提供值、且欄位沒凍結（明確送 null 就是空白，不補）
+        var frozen = previous is null && fields.Any(f => f.Config.DefaultToday) ? await locks.FrozenAsync(module, ct) : null;
         var sources = new Dictionary<long, (Module? Module, EffectivePermissions? Perms)>();
         // 每單位價格要知道選擇欄位的預設值：使用者已填或沒有變動也要算出來
         var wanted = defaults is null ? null : PerUnitPrice.Selectors(module);
@@ -119,9 +121,10 @@ public class DefaultChainFill(
         {
             var row = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
             foreach (var (key, value) in input) row[key] = value;
-            // 新增時「預設今天」的日期欄位在這一步之後才補值：查表用的單據日期（報價日期等）要先當成今天，否則查不到
+            // 新增時「預設今天」的日期欄位在這一步之後才補值：查表用的單據日期（報價日期等）要先當成今天，否則查不到。
+            // 只補 RecordValueProcessor 也會補的（沒提供值、沒凍結；寫不了的欄位帶了值也算沒提供）：使用者明確送空白時存下的日期是空白，查表也不能用今天
             if (previous is null)
-                foreach (var f in fields.Where(f => f.Config.DefaultToday && DefaultChain.IsEmpty(row.GetValueOrDefault(f.Key))))
+                foreach (var f in fields.Where(f => f.Config.DefaultToday && !(userCanWrite(f) && input.ContainsKey(f.Key)) && frozen?.ContainsKey(f.Id) != true))
                     row[f.Key] = JsonSerializer.SerializeToElement(time.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
             return row;
         }
