@@ -24,14 +24,30 @@ public sealed class BotFxProvider(IHttpClientFactory http) : IDataFeedProvider
     public async Task<IReadOnlyList<IReadOnlyDictionary<string, string>>> FetchAsync(DataFeedFetch fetch, CancellationToken ct)
     {
         var client = http.CreateClient(HttpClientName);
-        if (fetch.Pick == "current") return Parse(await client.GetStringAsync(BaseUrl + "day", ct), fetch.Today);
+        if (fetch.Pick == "current") return Parse(await GetCsvAsync(client, BaseUrl + "day", ct), fetch.Today);
         for (var i = 1; i <= LookBackDays; i++)
         {
             var date = fetch.Today.AddDays(-i);
-            var rows = Parse(await client.GetStringAsync(BaseUrl + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ct), date);
+            var rows = Parse(await GetCsvAsync(client, BaseUrl + date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ct), date);
             if (rows.Count > 0) return rows;
         }
         throw new InvalidOperationException($"{LookBackDays} 天內沒有牌告資料");
+    }
+
+    /// <summary>
+    /// 取一份 CSV。網站可能回 200 但內容是 HTML（例如機器人驗證頁，2026-12-08 實測）：content-type 是 HTML／XML，或內容以「&lt;」開頭，
+    /// 丟 <see cref="DataFeedNotDataException"/>（執行器記「來源網站回傳的不是匯率資料」）。不嘗試繞過驗證。
+    /// </summary>
+    public static async Task<string> GetCsvAsync(HttpClient client, string url, CancellationToken ct)
+    {
+        using var response = await client.GetAsync(url, ct);
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadAsStringAsync(ct);
+        var media = response.Content.Headers.ContentType?.MediaType ?? "";
+        if (media.Contains("html", StringComparison.OrdinalIgnoreCase) || media.Contains("xml", StringComparison.OrdinalIgnoreCase)
+            || body.TrimStart('\uFEFF', ' ', '\t', '\r', '\n').StartsWith('<'))
+            throw new DataFeedNotDataException($"{url} 回傳 {(media.Length == 0 ? "（沒有 content-type）" : media)}，不是 CSV");
+        return body;
     }
 
     /// <summary>解析一份 CSV；第一列是標題。格式不對（欄數不足、數字讀不出來）丟例外，不回部分結果。</summary>

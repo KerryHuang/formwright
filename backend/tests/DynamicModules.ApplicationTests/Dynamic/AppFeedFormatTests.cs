@@ -69,6 +69,7 @@ public class AppFeedFormatTests
     [InlineData("keyEmpty", "key")]
     [InlineData("badCode", "code")]
     [InlineData("badBase", "base")]
+    [InlineData("noBase", "必須宣告本位幣所在")]
     [InlineData("badMapShape", "要寫來源欄位名")]
     public void Format23_BadFeed_IsRejected(string change, string expected)
     {
@@ -90,6 +91,7 @@ public class AppFeedFormatTests
                 case "keyNotMapped": f["key"] = JsonNode.Parse("""["note"]"""); break;
                 case "keyEmpty": f["key"] = new JsonArray(); break;
                 case "badCode": f["code"] = "Bad_Code"; break;
+                case "noBase": f.Remove("base"); break;
                 case "badBase": f["base"] = JsonNode.Parse("""{ "flagged": "ccy.code", "value": "ccy.code" }"""); break;
                 case "badMapShape": map["date"] = JsonNode.Parse("""{ "value": "date", "nope": "x" }"""); break;
             }

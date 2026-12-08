@@ -37,8 +37,10 @@ public sealed class DataFeedJob : IScheduledJob
             if (!await policies.BoolAsync(PolicyCatalog.DataFeedEnabled, moduleId, ct)) continue;
             if (time.Now.Hour < await policies.IntAsync(PolicyCatalog.DataFeedRunHour, moduleId, ct)) continue;
             if (await runs.GetAsync(feed.Key, ct) is { LastRunDate: { } last } && last >= time.Today) continue;
+            // 別的執行（立即執行）正持有這個來源的執行鎖：這一輪不跑、不記今天已跑，下一輪再看
+            if (await runner.RunAsync(feed, scheduled: true, context.Fence, ct) is not { } run) continue;
             ran++;
-            if ((await runner.RunAsync(feed, scheduled: true, context.Fence(), ct)).Result == DataFeedRun.Failed) failed++;
+            if (run.Result == DataFeedRun.Failed) failed++;
         }
         return failed == 0 ? new JobOutcome(ScheduledJobStatus.Succeeded)
             : new JobOutcome(ScheduledJobStatus.PartiallyFailed, $"{failed}/{ran} 個外部資料來源失敗");

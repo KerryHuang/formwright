@@ -30,7 +30,16 @@ public static class DataFeedProviderCatalog
     {
         [BotFx] = ["currency", "rateType", "date", "rate"],
     };
+
+    /// <summary>只提供某一種本位幣報價的來源（與外掛的 <see cref="IDataFeedProvider.QuoteBase"/> 一致，測試守住）：宣告這種來源時 feeds[].base 必填。</summary>
+    public static IReadOnlyDictionary<string, string> QuoteBases { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [BotFx] = "TWD",
+    };
 }
+
+/// <summary>來源回應不是資料（例如網站回了機器人驗證的 HTML 頁）：執行器記 DataFeedNotData，整批不寫。</summary>
+public sealed class DataFeedNotDataException(string detail) : Exception(detail);
 
 public sealed class DataFeedProviderRegistry(IEnumerable<IDataFeedProvider> providers)
 {

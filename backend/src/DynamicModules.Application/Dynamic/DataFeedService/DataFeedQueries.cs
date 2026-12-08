@@ -48,9 +48,13 @@ public sealed class DataFeedHandlers(
         if (feed is null || await AccessAsync(feed, ct) is not { CanRead: true } access)
             return ServiceResult.NotFound(MessageRef.Of(MessageText.DataFeedNotFound, request.Key));
         if (!access.CanEdit) return ServiceResult.Forbidden();
-        var run = await runner.RunAsync(feed, scheduled: false, fence: null, ct);
+        if (await runner.RunAsync(feed, scheduled: false, fence: null, ct) is not { } run)
+            return ServiceResult.Conflict(MessageRef.Of(MessageText.DataFeedBusy), DataFeedBusyCode);
         return ServiceResult.Success(await ToResponseAsync(feed, access.Module, run, true, ct));
     }
+
+    /// <summary>同一個來源正在執行（排程或別人的立即執行）時立即執行回的 409 代碼。</summary>
+    public const string DataFeedBusyCode = "dataFeedBusy";
 
     private sealed record Access(Module Module, bool CanRead, bool CanEdit);
 

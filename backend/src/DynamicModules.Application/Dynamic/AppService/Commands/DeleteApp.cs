@@ -53,7 +53,7 @@ public class DeleteAppHandler(
     SharedMasters.MasterLifecycle lifecycle, ICurrentUser user, Common.Time.IBusinessTime time, ITaskRuleRepository taskRules,
     OpsService.RulePause.RulePauseCleanup rulePause, DynamicModules.Application.Common.RequestLocale requestLocale,
     Common.Localization.IMessageCatalog messages, SharedMasters.MasterFieldRestrictions restrictions, IConversionRepository conversions,
-    IEventRepository events, ICheckRepository checks, IModuleRepository modules)
+    IEventRepository events, ICheckRepository checks, IModuleRepository modules, IDataFeedRunRepository feedRuns)
     : IRequestHandler<DeleteAppRequest, ServiceResult>
 {
     public const string DependentKind = "appDependent";
@@ -93,6 +93,8 @@ public class DeleteAppHandler(
         foreach (var rule in appRules) taskRules.Remove(rule);
         // 主檔基本欄位的收緊來源隨應用程式 cascade；先記下它收緊過哪些（欄位, 群組），刪完以剩下的來源重算（pb0）
         var released = await restrictions.SnapshotAsync(app.Id, ct);
+        // 外部資料來源的執行狀態（tx1a §9.3）：同 id 重新開啟時不沿用舊的上次執行日與連續失敗次數（審查建議）
+        await feedRuns.DeleteByAppAsync(app.Key, ct);
         apps.Remove(app);
         await uow.CommitAsync(ct);
         await restrictions.ReleaseAsync(released, ct);

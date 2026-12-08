@@ -64,5 +64,23 @@
     "en-US": "External data source \"{0}\" was not found",
     "th": "ไม่พบแหล่งข้อมูลภายนอก \"{0}\"",
     "vi": "Không tìm thấy nguồn dữ liệu bên ngoài \"{0}\""
+  },
+  "DataFeedNotData": {
+    "zh-TW": "來源網站回傳的不是匯率資料（可能被網站的機器人驗證擋下），未寫入",
+    "en-US": "The source website did not return exchange rate data (it may have been blocked by the site's bot check); nothing was written",
+    "th": "เว็บไซต์ต้นทางไม่ได้ส่งข้อมูลอัตราแลกเปลี่ยนกลับมา (อาจถูกระบบตรวจสอบบอตของเว็บไซต์บล็อก) จึงไม่ได้บันทึก",
+    "vi": "Trang nguồn không trả về dữ liệu tỷ giá (có thể bị chặn bởi bước kiểm tra chống bot của trang); không ghi dữ liệu"
+  },
+  "DataFeedBaseUndeclared": {
+    "zh-TW": "來源只提供{0}匯率，但積木包沒有宣告本位幣在哪裡，未寫入",
+    "en-US": "The source only provides {0} rates, but the package does not declare where the base currency is; nothing was written",
+    "th": "แหล่งข้อมูลให้เฉพาะอัตรา {0} แต่แพ็กเกจไม่ได้ระบุว่าสกุลเงินหลักอยู่ที่ใด จึงไม่ได้บันทึก",
+    "vi": "Nguồn chỉ cung cấp tỷ giá {0}, nhưng gói không khai báo đồng tiền gốc nằm ở đâu; không ghi dữ liệu"
+  },
+  "DataFeedBusy": {
+    "zh-TW": "這個外部資料來源正在執行中，請稍後再試",
+    "en-US": "This external data source is already running; try again later",
+    "th": "แหล่งข้อมูลภายนอกนี้กำลังทำงานอยู่ โปรดลองใหม่ภายหลัง",
+    "vi": "Nguồn dữ liệu bên ngoài này đang chạy; hãy thử lại sau"
   }
 }

@@ -41,19 +41,32 @@ public class DataFeedTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    /// <summary>假的牌告來源：回 <see cref="Csv"/>，或 <see cref="Fail"/> 為 true 時回 500。記下被請求的網址。</summary>
+    /// <summary>
+    /// 假的牌告來源：回 <see cref="Csv"/>；<see cref="Fail"/> 回 500、<see cref="Html"/> 回 200 的機器人驗證頁、<see cref="Timeout"/> 丟 HttpClient 逾時的例外；
+    /// <see cref="Gate"/> 有設時等它放行才回應（測並行）。記下被請求的網址。
+    /// </summary>
     private sealed class FakeFeedHandler : HttpMessageHandler
     {
         public string Csv { get; set; } = "";
         public bool Fail { get; set; }
+        public bool Html { get; set; }
+        public bool Timeout { get; set; }
+        public TaskCompletionSource? Gate { get; set; }
         public List<string> Urls { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Urls.Add(request.RequestUri!.ToString());
-            return Task.FromResult(Fail
+            lock (Urls) Urls.Add(request.RequestUri!.ToString());
+            if (Gate is { } gate) await gate.Task;
+            if (Timeout) throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout", new TimeoutException());
+            if (Html)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("<!DOCTYPE html><html><head><title>Challenge Validation</title></head><body></body></html>", Encoding.UTF8, "text/html"),
+                };
+            return Fail
                 ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
-                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Csv, Encoding.UTF8, "text/csv") });
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Csv, Encoding.UTF8, "text/csv") };
         }
     }
 
@@ -211,11 +224,11 @@ public class DataFeedTests : IDisposable
     public async Task RowRejectedByRecordRules_IsSkipped_NotWholeBatch()
     {
         await Open();
-        // 匯率欄位位數 6：來源回 7 位小數的即期買入，照欄位驗證（ScaleExceeded）擋下，只略過那一列
-        _handler.Csv = Csv(("USD", 31.8000001m, 31.9m));
+        // 即期買入 16 位有效數字：照欄位驗證（DigitsExceeded）擋下，只略過那一列（中價也跟著超過）；即期賣出照寫
+        _handler.Csv = Csv(("USD", 1234567890123456m, 31.9m));
         var run = await RunNow();
         run.GetProperty("result").GetString().Should().Be("succeeded");
-        run.GetProperty("written").GetInt32().Should().Be(2);
+        run.GetProperty("written").GetInt32().Should().Be(1);
         run.GetProperty("skipReasons")[0].GetString().Should().StartWith("「USD／spot-buy／2026-12-04」寫入被擋：");
     }
 
@@ -245,9 +258,9 @@ public class DataFeedTests : IDisposable
         (await _sales.PostAsync($"{Feeds}/{FeedKey}/run", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await Listed()).GetProperty("canRun").GetBoolean().Should().BeTrue();
 
-        // 第二次失敗不重複通知（達到政策次數時通知一次）；成功後歸零
+        // 門檻 1：之後每次失敗都再通知（門檻的倍數，不會整段錯過）；成功後歸零
         await RunNow();
-        (await FeedNotices(null)).Should().ContainSingle();
+        (await FeedNotices(null)).Should().HaveCount(2);
         _handler.Fail = false;
         (await RunNow()).GetProperty("consecutiveFailures").GetInt32().Should().Be(0);
     }
@@ -300,6 +313,165 @@ public class DataFeedTests : IDisposable
         (await FeedNotices(null)).Should().BeEmpty();
         await RunNow();
         (await FeedNotices(null)).Should().ContainSingle().Which.GetProperty("title").GetString().Should().Contain("2 次");
+        await RunNow();
+        (await FeedNotices(null)).Should().ContainSingle("第 3 次不是門檻的倍數");
+        await RunNow();
+        (await FeedNotices(null)).Should().HaveCount(2).And.Contain(n => n.GetProperty("title").GetString()!.Contains("4 次"));
+    }
+
+    [Theory]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 1, true)]
+    [InlineData(1, 5, true)]
+    [InlineData(3, 2, false)]
+    [InlineData(3, 3, true)]
+    [InlineData(3, 4, false)]
+    [InlineData(3, 6, true)]
+    [InlineData(0, 3, false)]
+    public void ShouldNotify_AtThresholdAndEachMultiple(int threshold, int failures, bool expected) =>
+        Application.Dynamic.DataFeedService.DataFeedRunner.ShouldNotify(failures, threshold).Should().Be(expected);
+
+    // ---- 審查修正：逾時、非資料回應、本位幣未宣告、並行、乘數 ----
+
+    [Fact]
+    public async Task Timeout_IsAFailure_Counted_Notified_AndTheDayIsMarked()
+    {
+        await Open();
+        await Policy("dataFeed.enabled", true);
+        _handler.Timeout = true;
+        await Tick();
+        var listed = await Listed();
+        listed.GetProperty("result").GetString().Should().Be("failed");
+        listed.GetProperty("error").GetString().Should().StartWith("抓取或解析失敗，未寫入：");
+        listed.GetProperty("consecutiveFailures").GetInt32().Should().Be(1);
+        (await FeedNotices(null)).Should().ContainSingle();
+        var fetched = _handler.Urls.Count;
+        await Tick();
+        _handler.Urls.Should().HaveCount(fetched, "逾時也算今天跑過，不在同一天反覆打外部網站");
+    }
+
+    [Fact]
+    public async Task HtmlChallengePage_IsNotData_Fails_NothingWritten()
+    {
+        await Open();
+        _handler.Html = true;
+        var run = await RunNow();
+        run.GetProperty("result").GetString().Should().Be("failed");
+        run.GetProperty("error").GetString().Should().Be("來源網站回傳的不是匯率資料（可能被網站的機器人驗證擋下），未寫入");
+        _handler.Urls.Should().ContainSingle("驗證頁不往前找別的日期");
+        (await Rates()).Should().BeEmpty();
+        (await FeedNotices(null)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task CsvBodyStartingWithMarkup_IsNotData_EvenWithCsvContentType()
+    {
+        await Open();
+        _handler.Csv = "<html><body>Challenge Validation</body></html>";
+        (await RunNow()).GetProperty("error").GetString().Should().StartWith("來源網站回傳的不是匯率資料");
+    }
+
+    [Fact]
+    public async Task BaseNotDeclared_ForAQuoteBaseSource_FailsClosed()
+    {
+        await Open();
+        // 驗證器擋住了沒寫 base 的套件，這裡直接改存下的宣告，模擬舊資料或手改資料庫
+        await using (var scope = _app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicModules.Domain.Data.DynamicDbContext>();
+            var app = db.Set<DynamicModules.Domain.Entities.Dynamic.App>().Single(a => a.Key == FeedTestPackages.AppId);
+            var feeds = System.Text.Json.Nodes.JsonNode.Parse(app.FeedsJson!)!.AsArray();
+            feeds[0]!.AsObject().Remove("base");
+            app.FeedsJson = feeds.ToJsonString();
+            await db.SaveChangesAsync();
+        }
+        var run = await RunNow();
+        run.GetProperty("result").GetString().Should().Be("failed");
+        run.GetProperty("error").GetString().Should().Be("來源只提供TWD匯率，但積木包沒有宣告本位幣在哪裡，未寫入");
+        _handler.Urls.Should().BeEmpty();
+        (await Rates()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ConcurrentRuns_AreSerialized_SecondGets409_NoDuplicateRecords()
+    {
+        await Open();
+        _handler.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = _admin.PostAsync($"{Feeds}/{FeedKey}/run", null);
+        await SchedulerTestKit.Until(() => { lock (_handler.Urls) return _handler.Urls.Count == 1; });
+
+        var second = await _admin.PostAsync($"{Feeds}/{FeedKey}/run", null);
+        second.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await second.Content.ReadAsStringAsync()).Should().Contain("正在執行中");
+        await Policy("dataFeed.enabled", true);
+        await Tick();   // 排程同樣讓開：不抓、不記今天已跑
+        lock (_handler.Urls) _handler.Urls.Should().HaveCount(1);
+
+        _handler.Gate.SetResult();
+        (await first).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Rates()).Should().HaveCount(3);
+        await Tick();   // 鎖放掉之後排程照常跑，key 相同只更新、不重複新增
+        (await Rates()).Should().HaveCount(3);
+        _handler.Urls.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task RateUnitZero_IsSkipped_NotWrittenAsZero_AndMultipliedRateIsRoundedToTheFieldScale()
+    {
+        await Open();
+        var k = _keys[FeedTestPackages.Currency];
+        async Task SetUnit(string code, int unit)
+        {
+            var current = await JsonOf(await _admin.GetAsync($"{Base}/records/{_ccy[code]}"));
+            (await _admin.PutAsJsonAsync($"{Base}/records/{_ccy[code]}", new
+            {
+                rowVersion = current.GetProperty("rowVersion").GetString(), values = new Dictionary<string, object?> { [k["rateUnit"]] = unit }
+            })).EnsureSuccessStatusCode();
+        }
+        await SetUnit("USD", 0);
+        var run = await RunNow();
+        run.GetProperty("written").GetInt32().Should().Be(0);
+        run.GetProperty("skipReasons").EnumerateArray().Should().HaveCount(3)
+            .And.OnlyContain(r => r.GetString()!.Contains("rateUnit沒有值"));
+
+        // 3 × 31.8000001 ＝ 95.4000003（7 位）→ 依欄位位數 6 四捨五入成 95.4，不被位數擋下
+        await SetUnit("USD", 3);
+        _handler.Csv = Csv(("USD", 31.8000001m, 31.9m));
+        run = await RunNow();
+        run.GetProperty("written").GetInt32().Should().Be(3);
+        (await Rates())[("USD", "spot-buy", "2026-12-04")].Rate.Should().Be(95.4m);
+    }
+
+    [Fact]
+    public async Task DeletingTheApp_RemovesItsRunState()
+    {
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(FeedTestPackages.App(), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await _admin.PostAsJsonAsync($"{Apps}/packages/{FeedTestPackages.AppId}/open", new { })).StatusCode.Should().Be(HttpStatusCode.Created);
+        await Policy("dataFeed.enabled", true);
+        (await _admin.PostAsJsonAsync($"{Apps}/{FeedTestPackages.AppId}/close", new { cascade = false })).EnsureSuccessStatusCode();
+        await Tick();
+        async Task<int> Rows()
+        {
+            await using var scope = _app.Services.CreateAsyncScope();
+            return scope.ServiceProvider.GetRequiredService<DynamicModules.Domain.Data.DynamicDbContext>()
+                .Set<DynamicModules.Domain.Entities.Dynamic.DataFeedRun>().Count(r => r.FeedKey == FeedKey);
+        }
+        (await Rows()).Should().Be(1);
+        var deleted = await _admin.DeleteAsync($"{Apps}/{FeedTestPackages.AppId}?purged=0");
+        deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+        (await Rows()).Should().Be(0);
+    }
+
+    [Fact]
+    public void ProviderQuoteBase_MatchesTheCatalog()
+    {
+        var registry = _app.Services.GetRequiredService<Application.Dynamic.DataFeedService.DataFeedProviderRegistry>();
+        foreach (var p in registry.All)
+        {
+            Application.Dynamic.DataFeedService.DataFeedProviderCatalog.Outputs.Should().ContainKey(p.Key);
+            Application.Dynamic.DataFeedService.DataFeedProviderCatalog.QuoteBases.GetValueOrDefault(p.Key).Should().Be(p.QuoteBase);
+        }
     }
 
     // ---- T-CY16 政策 ----

@@ -78,6 +78,8 @@ public static partial class AppPackageValidator
             foreach (var key in feed.Key.Where(k => k is null || !feed.Map.ContainsKey(k)))
                 errors.Add($"{at}.key: {key} 必須是 map 裡的欄位");
             if (feed.Key.Distinct(StringComparer.Ordinal).Count() != feed.Key.Count) errors.Add($"{at}.key: 不能重複");
+            if (feed.Base is null && DataFeedProviderCatalog.QuoteBases.TryGetValue(feed.Provider, out var quote))
+                errors.Add($"{at}.base: 來源 {feed.Provider} 只提供以 {quote} 為本位幣的報價，必須宣告本位幣所在（flagged、value）");
             if (feed.Base is { } b)
             {
                 var flagged = b.Flagged is null ? null : FeedFieldRef.Parse(b.Flagged, p.Manifest.Id);

@@ -5,6 +5,7 @@ using DynamicModules.Application.Common.Acting;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Application.Dynamic.OpsService.Backup;
 using DynamicModules.Application.Dynamic.OpsService.Scheduling;
 using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Application.Dynamic.RecordService;
@@ -64,6 +65,12 @@ public sealed record DeclaredFeed(App App, AppFeed Feed)
 
     public static string KeyOf(string appKey, string code) => $"{appKey}.{code}";
 
+    /// <summary>
+    /// 執行鎖的鍵（維運鎖 Dynamic_OpsLock，鍵最長 32 字）：「feed:」加來源鍵 SHA-256 的前 27 個十六進位字。
+    /// 排程與立即執行都先取這把鎖，同一個來源同時只有一個執行（避免兩邊各自查無記錄、各自新增）。
+    /// </summary>
+    public string LockKey => "feed:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Key)))[..27].ToLowerInvariant();
+
     public static async Task<List<DeclaredFeed>> ListAsync(IAppRepository apps, CancellationToken ct)
     {
         var result = new List<DeclaredFeed>();
@@ -82,16 +89,21 @@ public sealed record DeclaredFeed(App App, AppFeed Feed)
 public sealed class DataFeedRunner(
     IServiceScopeFactory scopes, DataFeedProviderRegistry providers, IAppRepository apps, IModuleRepository modules, IRecordRepository records,
     IDataFeedRunRepository runs, IPolicyReader policies, IBusinessTime time, RequestLocale locale, IMessageCatalog messages,
-    DataFeedNotifier notifier, ILogger<DataFeedRunner> logger)
+    DataFeedNotifier notifier, TimeProvider clock, ILogger<DataFeedRunner> logger)
 {
     /// <param name="scheduled">排程執行：記下今天已跑（同一天不再排程執行）。手動執行不改這個日期。</param>
-    /// <param name="fence">排程工作的租約；手動執行是 null。</param>
-    public async Task<DataFeedRun> RunAsync(DeclaredFeed declared, bool scheduled, JobLeaseFence? fence, CancellationToken ct)
+    /// <param name="fence">排程工作的租約條件，每送一列寫入前取一次（同其他排程工作）；手動執行是 null。</param>
+    /// <returns>同一個來源正在執行（別的排程或立即執行持有執行鎖）時回 null，這次不跑。</returns>
+    public async Task<DataFeedRun?> RunAsync(DeclaredFeed declared, bool scheduled, Func<JobLeaseFence>? fence, CancellationToken outer)
     {
+        await using var lease = await OpsLockLease.TryAcquireAsync(scopes, declared.LockKey, $"feed-{Guid.NewGuid():N}", clock, BackupLimits.Default, logger, outer);
+        if (lease is null) return null;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(outer, lease.Lost);
+        var ct = linked.Token;
         var previous = await runs.GetAsync(declared.Key, ct);
         var run = new DataFeedRun
         {
-            FeedKey = declared.Key, LastRunDate = scheduled ? time.Today : previous?.LastRunDate, LastStartedUtc = DateTime.UtcNow,
+            FeedKey = declared.Key, LastRunDate = scheduled ? time.Today : previous?.LastRunDate, LastStartedUtc = clock.GetUtcNow().UtcDateTime,
             ConsecutiveFailures = previous?.ConsecutiveFailures ?? 0,
         };
         var skips = new List<FeedMessage>();
@@ -101,12 +113,18 @@ public sealed class DataFeedRunner(
         {
             failure = target is null ? FeedMessage.Of(MessageText.DataFeedNotFound, declared.Key) : await ExecuteAsync(declared, target, run, skips, fence, ct);
         }
-        catch (Exception e) when (e is not JobLeaseLostException && e is not OperationCanceledException)
+        catch (DataFeedNotDataException e)
+        {
+            logger.LogWarning(e, "外部資料來源 {FeedKey} 回傳的不是資料", declared.Key);
+            failure = FeedMessage.Of(MessageText.DataFeedNotData);
+        }
+        // 只有呼叫端真的取消（關機、租約失效）才放行；HttpClient 逾時（TaskCanceledException）照抓取失敗記錄、計次、通知（審查 M1）
+        catch (Exception e) when (e is not JobLeaseLostException && !(e is OperationCanceledException && ct.IsCancellationRequested))
         {
             logger.LogWarning(e, "外部資料來源 {FeedKey} 執行失敗", declared.Key);
             failure = FeedMessage.Of(MessageText.DataFeedFetchFailed, JobRunner.Summary(e));
         }
-        run.LastFinishedUtc = DateTime.UtcNow;
+        run.LastFinishedUtc = clock.GetUtcNow().UtcDateTime;
         run.Skipped = skips.Count;
         run.SkipReasonsJson = skips.Count == 0 ? null : FeedMessage.ToJson(skips.Take(DataFeedRun.MaxSkipReasons));
         if (run.Result != DataFeedRun.SkippedResult)
@@ -117,14 +135,21 @@ public sealed class DataFeedRunner(
         run.Error = failure is null ? null : ErrorJson(failure);
         await runs.SaveAsync(run, ct);
         if (failure is not null && target is not null
-            && run.ConsecutiveFailures == await policies.IntAsync(PolicyCatalog.DataFeedNotifyAfterFailures, target.Id, ct))
+            && ShouldNotify(run.ConsecutiveFailures, await policies.IntAsync(PolicyCatalog.DataFeedNotifyAfterFailures, target.Id, ct)))
             await notifier.NotifyAsync(target, run.ConsecutiveFailures, failure, ct);
         return run;
     }
 
+    /// <summary>
+    /// 連續失敗次數到門檻、以及之後每再累積一個門檻次數時通知（門檻 3：第 3、6、9 次）。用倍數而不是「等於」：
+    /// 失敗途中把門檻調低到已經超過的次數，也不會整段都不通知（審查建議）。
+    /// </summary>
+    public static bool ShouldNotify(int failures, int threshold) =>
+        threshold > 0 && failures >= threshold && (failures - threshold) % threshold == 0;
+
     /// <returns>失敗原因；成功或略過回 null。</returns>
     private async Task<FeedMessage?> ExecuteAsync(
-        DeclaredFeed declared, Module target, DataFeedRun run, List<FeedMessage> skips, JobLeaseFence? fence, CancellationToken ct)
+        DeclaredFeed declared, Module target, DataFeedRun run, List<FeedMessage> skips, Func<JobLeaseFence>? fence, CancellationToken ct)
     {
         var (app, feed) = (declared.App, declared.Feed);
         var lc = locale.SystemDefault;
@@ -152,9 +177,10 @@ public sealed class DataFeedRunner(
             return m.Blocks.SelectMany(b => b.Fields).FirstOrDefault(f => f.Id == fid) is { } f ? (m, f) : null;
         }
 
-        // 本位幣比對（§7.2）：來源只報某一種本位幣時，本位幣記錄要有、而且代碼相同，否則整批不寫
-        if (feed.Base is { } baseDecl && provider.QuoteBase is { } quote)
+        // 本位幣比對（§7.2）：來源只報某一種本位幣時，一定要宣告本位幣所在（驗證器也擋），本位幣記錄要有、而且代碼相同，否則整批不寫
+        if (provider.QuoteBase is { } quote)
         {
+            if (feed.Base is not { } baseDecl) return FeedMessage.Of(MessageText.DataFeedBaseUndeclared, quote);
             if (FeedFieldRef.Parse(baseDecl.Flagged, app.Key) is not { } flaggedRef || await FieldOf(flaggedRef) is not { } flagged
                 || FeedFieldRef.Parse(baseDecl.Value, app.Key) is not { } valueRef || await FieldOf(valueRef) is not { } value)
                 return FeedMessage.Of(MessageText.DataFeedNotFound, declared.Key);
@@ -224,12 +250,14 @@ public sealed class DataFeedRunner(
                     {
                         var (mm, mf) = mul;
                         var factor = found.TryGetValue(mm.Id, out var rec) ? Number(RecordValueProcessor.Parse(rec.ValuesJson).GetValueOrDefault(mf.Key)) : null;
-                        if (factor is null || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var n))
+                        // 乘數空白、0 或負數：不寫入（寫 0 會讓單據帶到 0 匯率）
+                        if (factor is not > 0 || !decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var n))
                         {
                             skip = FeedMessage.Of(MessageText.DataFeedValueMissing, mm.NameI18n.Resolve(lc), rec?.Title ?? label, mf.LabelI18n.Resolve(lc));
                             break;
                         }
-                        text = (n * factor.Value).ToString(CultureInfo.InvariantCulture);
+                        // 乘完依目標欄位位數四捨五入（來源的位數加上乘數，不該讓整列被位數擋下）
+                        text = Math.Round(n * factor.Value, ScaleOf(m.Field), MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
                     }
                     values[m.Field.Key] = ToElement(m.Field, text);
                 }
@@ -255,7 +283,7 @@ public sealed class DataFeedRunner(
                 ? new CreateRecordRequest(target.Key, values, SystemKeys: systemKeys)
                 : new UpdateRecordRequest(existing.Id, values, existing.RowVersion, SystemKeys: systemKeys);
             await using var scope = scopes.CreateAsyncScope();
-            var result = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new ApplyFeedRowRequest(write, fence), ct);
+            var result = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new ApplyFeedRowRequest(write, fence?.Invoke()), ct);
             if (result.IsSuccess) { run.Written++; continue; }
             if (result is { IsConflict: true, Code: JobLeaseFence.LostCode }) throw new JobLeaseLostException(DataFeedJob.JobKey);
             var reason = result.ErrorsIn(messages, lc).SelectMany(e => e.Value).ToList() is { Count: > 0 } errs
@@ -264,6 +292,9 @@ public sealed class DataFeedRunner(
         }
         return null;
     }
+
+    /// <summary>數字欄位的小數位數（同欄位驗證：整數 0、其餘照設定，沒設定是 2）。</summary>
+    private static int ScaleOf(Field field) => field.Type == FieldType.Integer ? 0 : field.Config.Scale ?? 2;
 
     private sealed record Mapping(string Code, Field Field, string Source, (Module Module, Field Field)? Lookup, (Module Module, Field Field)? Multiply);
 
