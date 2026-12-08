@@ -101,7 +101,7 @@ watch(() => props.selected, loadDetail, { immediate: true });
       <form v-if="showForm" class="card form" @submit.prevent="create">
         <label>代碼（小寫英數與連字號）<input v-model="form.id" required pattern="[a-z0-9][a-z0-9-]{0,39}" /></label>
         <label>名稱<input v-model="form.name" required maxlength="60" /></label>
-        <label>網址（只收 https）<input v-model="form.url" required type="url" placeholder="https://…/api/health/ready" /></label>
+        <label>網址（只收 https 公開網址，不收 localhost 與內網）<input v-model="form.url" required type="url" placeholder="https://…/api/health/ready" /></label>
         <label>間隔（分鐘，留空＝沿用出廠設定）<input v-model="form.interval" inputmode="numeric" /></label>
         <button type="submit">建立</button>
       </form>

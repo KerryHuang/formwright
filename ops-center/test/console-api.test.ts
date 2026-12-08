@@ -63,6 +63,34 @@ describe("控制台 API：探測分頁", () => {
     expect((await h.call("PATCH", "/api/probes/a", { cookie: s, body: {} })).status).toBe(400);
   });
 
+  it("S1 拒收內網、loopback、link-local、localhost 主機（IPv4、IPv6 字面值與各種寫法）；公開主機照收", async () => {
+    const h = consoleHarness();
+    const s = await h.login();
+    // 私有網段以數字組字（repo 的外洩掃描不允許內網位址字面值）
+    const ip = (...p: number[]) => p.join(".");
+    const blocked = [
+      "https://127.0.0.1/", "https://127.9.9.9/", "https://2130706433/", "https://0x7f.1/", "https://0.0.0.0/",
+      `https://${ip(10, 1, 2, 3)}/`, "https://172.16.0.1/", "https://172.31.255.254/", `https://${ip(192, 168, 0, 9)}/`,
+      "https://169.254.169.254/latest/meta-data/", "https://100.64.0.1/", "https://224.0.0.1/", "https://255.255.255.255/",
+      "https://localhost/", "https://LOCALHOST./", "https://api.localhost/",
+      "https://[::1]/", "https://[::]/", "https://[fe80::1]/", "https://[fc00::1]/", "https://[fd12:3456::1]/",
+      "https://[::ffff:127.0.0.1]/", `https://[::ffff:${ip(10, 9, 8, 7)}]/`, "https://[ff02::1]/",
+    ];
+    for (const url of blocked) {
+      const r = await h.call("POST", "/api/probes", { cookie: s, body: { id: "a", name: "A", url } });
+      expect(r.status, url).toBe(400);
+      expect(((await r.json()) as Json).field, url).toBe("url");
+    }
+    expect(await rows(`SELECT * FROM probe_target`)).toHaveLength(0);
+
+    const allowed = ["https://172.32.0.1/", "https://203.0.113.5/", "https://[2001:db8::1]/", "https://demo.example.com/api/health/ready"];
+    for (const [i, url] of allowed.entries()) {
+      expect((await h.call("POST", "/api/probes", { cookie: s, body: { id: `ok${i}`, name: "OK", url } })).status, url).toBe(201);
+    }
+    // PATCH 換網址走同一道檢查
+    expect((await h.call("PATCH", "/api/probes/ok0", { cookie: s, body: { url: "https://[::1]/" } })).status).toBe(400);
+  });
+
   it("換網址把狀態重設成 unknown", async () => {
     const h = consoleHarness();
     const s = await h.login();

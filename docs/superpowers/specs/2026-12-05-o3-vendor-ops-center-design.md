@@ -334,7 +334,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 ### 6.1 探測目標
 
-- 目標存在 `ops_core.probe_target`，由廠商在控制台新增：網址（只收 https）、間隔（分鐘，空白＝廠商設定 `probe.defaultIntervalMinutes`，出廠 1）、可選地關聯到一個雲端實例（關聯欄位在 o3c 的 `core/0002` 隨實例表加；o3a 的目標還沒有這一欄）。
+- 目標存在 `ops_core.probe_target`，由廠商在控制台新增：網址（只收 https、不帶帳密、只收公開主機，見 §14）、間隔（分鐘，空白＝廠商設定 `probe.defaultIntervalMinutes`，出廠 1）、可選地關聯到一個雲端實例（關聯欄位在 o3c 的 `core/0002` 隨實例表加；o3a 的目標還沒有這一欄）。
 - 研發期只有一個目標：**目前實際對外的 Demo** 的 `/api/health/ready`，間隔做成可設定、出廠 60 分鐘（維運設計 U12；O3-U5 使用者裁決 2026-12-06，理由與成本見 §16.1）。間隔與網址一樣存 D1 的目標列（空白時沿用 `probe.defaultIntervalMinutes`，但 Demo 目標建立時就填 60）。網址存 D1、不進 repo，也不在文件或程式寫死是哪個平台（Render 或 Azure 都可能，換平台時改 D1 一個值）。
 - 判定成功：HTTP 200 且 JSON `status` 為 `ready`。其他狀態碼、逾時（`probe.timeoutMs`，出廠 10 秒）、TLS 錯誤、DNS 錯誤都算失敗，記錯誤代碼（`http503`、`timeout`、`tls`、`dns`、`network`、`badBody`）。不跟隨轉址（301／302 算失敗，代碼 `redirect`）。
 
@@ -964,6 +964,7 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
     3. **session、CSRF、登入碼都是自己寫的程式**，實作錯了沒有 Access 那一道兜底。對策：§24 的登入驗收案例（O3-AC09、AC39–AC47）全部是 `[oc]` 自動測試；安全底線列進 §17 不可設定。
     4. **少了 Access 的身分與登入紀錄**：稽核記不到 Email，只能記 `vendor`＋session 前綴（§13.2.7）。控制台只有一位使用者，影響是「看不出是哪台裝置」，不是「看不出是誰」。
     5. Bot token 外洩：拿到 token 的人可以冒用 bot 發訊息，但讀不到 bot 已送出的訊息（Bot API 沒有讀取歷史訊息的方法，⚠️ 外部事實待查證），所以拿不到登入碼；換 token 照 §11 第 7 項。
+- **探測網址只收公開主機**（o3a 修正輪，審查 S1）：控制台新增或修改目標時拒收 `localhost`（含 `*.localhost`）、loopback、私有網段、link-local（含雲端 metadata 位址 169.254.169.254）、CGNAT、多播與保留位址，IPv4 與 IPv6 字面值都擋，十進位、十六進位等寫法經 URL 正規化後一樣擋，IPv6 內嵌的 IPv4（`::ffff:a.b.c.d`、NAT64）照 IPv4 判斷。⚠️ 已知限制：只檢查網址字面值；網域名稱經 DNS 解析到內網位址的情況，Workers 的 `fetch` 拿不到解析結果、擋不到（§20）。審查只確認「API 接受內網網址」，未證實 Workers 能藉此連到內網。
 - **金鑰**：推送金鑰密封存 D1、產品端只在部署 secret；發版金鑰只在 wrangler secret 與 GitHub secret。
 - **輸入不可信**：推送與匿名回報的字串都可能是攻擊者塞的（公開端點、或某實例被入侵）。控制台一律以文字顯示（Vue 的文字插值，不用 `v-html`）；推播組字只用代碼查表與數字，標題參數裡的字串先過白名單格式（`^[A-Za-z0-9_.:{}/<>@-]{1,200}$`），不合格顯示成「（略）」。這也是 O4 把事件交給 agent 時「資料不是指令」的前提。
 
@@ -1104,6 +1105,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 - 版本查詢不帶任何參數。
 - 安裝識別碼隨機產生，不從硬體、網路、機器名稱推導，不沿用 `system.instanceId`。
 - 對外 HTTP 只 https、不跟隨轉址。
+- 探測網址只收公開主機：拒收 localhost、loopback、私有、link-local、CGNAT、多播與保留位址（§14）。
 - 公開端點不儲存 IP、不開 Workers Logs。
 - 控制台登入（§13.2）：登入碼只送 `TELEGRAM_CHAT_ID`（備援只寄 `VENDOR_ALERT_EMAIL`），收件者不可由請求帶入；碼用 crypto 安全亂數、8 個 Crockford Base32 字元；D1 只存挑戰、碼與 session 的 HMAC，不存明文；碼單次使用、綁挑戰 cookie；回應、log、稽核不含碼。
 - 控制台 cookie 屬性固定 `__Host-` 前綴、HttpOnly、Secure、SameSite=Strict、Path=/；寫入 API 必須 `X-FW-Console` 標頭且 `Origin` 相符；不回 CORS 標頭。
@@ -1157,6 +1159,7 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 9. **多實例的雲端版**：推送工作靠排程器租約只跑一份；`Frames` 與水位寫在共用資料庫，不受影響。
 10. **控制台的 CPU 10 ms**：每次請求一次 HMAC-SHA256 與 D1 查詢，理論上夠，未實測（§21）。
 11. **控制台登入只靠 Telegram**（O3-U10）：少一道 Cloudflare 邊緣驗證、Telegram 帳號被盜即可登入、發碼上限可被惡意用完讓廠商一小時登不進來；對策見 §14 控制台條列與 §13.2.3。
+12. **探測網址的內網檢查只看字面值**（§14）：網域名稱解析到內網位址的情況，Workers 的 `fetch` 不給解析結果、也沒有連線前的位址檢查掛勾，擋不到；目標只有廠商自己能在控制台新增，風險限於廠商誤填。
 
 ## 21. 未驗證（開工第一步實測）
 

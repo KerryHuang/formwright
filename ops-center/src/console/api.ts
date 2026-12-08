@@ -8,6 +8,7 @@ import { DAY, dayStart, iso, MINUTE } from "../shared/util";
 import { effectiveInterval, isDue, PROBES_PER_ROUND, type Target } from "../ingest/probe";
 import type { ConsoleCtx, SessionInfo } from "./context";
 import { auditStmt, auditStmtIf, error, json } from "./http";
+import { isPublicHost } from "./public-host";
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const NAME_MAX = 60;
@@ -130,8 +131,8 @@ function validUrl(v: unknown): string {
   } catch {
     throw new InputError("url");
   }
-  // 只收 https、不帶帳密（§6.1）
-  if (u.protocol !== "https:" || u.username || u.password) throw new InputError("url");
+  // 只收 https、不帶帳密、公開主機（§6.1、§14：不探 localhost、loopback、內網與 link-local）
+  if (u.protocol !== "https:" || u.username || u.password || !isPublicHost(u.hostname)) throw new InputError("url");
   return u.toString();
 }
 
