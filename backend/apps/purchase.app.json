@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 19,
+  "formatVersion": 23,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "purchase",
-    "version": "2.1.0",
+    "version": "3.0.0",
     "name": {
       "zh-TW": "採購",
       "en-US": "Purchasing",
@@ -12,10 +12,10 @@
       "vi": "Mua hàng"
     },
     "description": {
-      "zh-TW": "採購單、金額門檻簽核、採購報表與列印",
-      "en-US": "Purchase orders, amount-based approvals, purchasing reports and printing",
-      "th": "ใบสั่งซื้อ การอนุมัติตามเกณฑ์มูลค่า รายงานและการพิมพ์การจัดซื้อ",
-      "vi": "Đơn mua hàng, phê duyệt theo ngưỡng giá trị, báo cáo và in ấn mua hàng"
+      "zh-TW": "採購單、稅別與多幣別、金額門檻簽核、採購報表與列印",
+      "en-US": "Purchase orders, tax codes, multiple currencies, amount-based approvals, purchasing reports and printing",
+      "th": "ใบสั่งซื้อ รหัสภาษี หลายสกุลเงิน การอนุมัติตามเกณฑ์มูลค่า รายงานและการพิมพ์การจัดซื้อ",
+      "vi": "Đơn mua hàng, mã thuế, nhiều loại tiền tệ, phê duyệt theo ngưỡng giá trị, báo cáo và in ấn mua hàng"
     },
     "icon": "shopping_cart",
     "requires": {
@@ -39,6 +39,20 @@
             "style",
             "unit",
             "item-uom"
+          ]
+        },
+        {
+          "id": "tax",
+          "modules": [
+            "tax"
+          ]
+        },
+        {
+          "id": "currency",
+          "modules": [
+            "currency",
+            "rate-type",
+            "rate"
           ]
         }
       ]
@@ -127,13 +141,19 @@
                   "key": "partner",
                   "app": "partner"
                 },
-                "refGuard": {
-                  "field": "partner/partner.role",
-                  "in": [
-                    "supplier",
-                    "both"
-                  ]
-                },
+                "refGuard": [
+                  {
+                    "field": "partner/partner.role",
+                    "in": [
+                      "supplier",
+                      "both"
+                    ]
+                  },
+                  {
+                    "field": "partner/partner.active",
+                    "eq": true
+                  }
+                ],
                 "required": true,
                 "showInList": true,
                 "isFilterable": true
@@ -240,8 +260,28 @@
               ]
             },
             {
-              "code": "subtotal",
+              "code": "lineTotal",
               "type": "rollup",
+              "label": {
+                "zh-TW": "明細合計",
+                "en-US": "Lines total",
+                "th": "ยอดรวมรายการ",
+                "vi": "Tổng chi tiết"
+              },
+              "config": {
+                "rollup": {
+                  "sourceField": "po-line.po",
+                  "function": "sum",
+                  "aggregateField": "po-line.amount"
+                },
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "subtotal",
+              "type": "formula",
               "label": {
                 "zh-TW": "未稅小計",
                 "en-US": "Subtotal",
@@ -249,25 +289,12 @@
                 "vi": "Tạm tính chưa thuế"
               },
               "config": {
-                "rollup": {
-                  "sourceField": "po-line.po",
-                  "function": "sum",
-                  "aggregateField": "po-line.amount"
+                "formula": "IF({taxInclusive}, ROUND({lineTotal} / (1 + {taxRate}), {amountDecimals}), {lineTotal})",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
                 }
-              }
-            },
-            {
-              "code": "taxRate",
-              "type": "percent",
-              "label": {
-                "zh-TW": "稅率",
-                "en-US": "Tax rate",
-                "th": "อัตราภาษี",
-                "vi": "Thuế suất"
-              },
-              "config": {
-                "scale": 0,
-                "defaultValue": 5
               }
             },
             {
@@ -280,9 +307,12 @@
                 "vi": "Thuế"
               },
               "config": {
-                "formula": "ROUND({subtotal} * {taxRate}, 0)",
+                "formula": "IF({taxInclusive}, {lineTotal} - {subtotal}, ROUND({subtotal} * {taxRate}, {amountDecimals}))",
                 "resultType": "currency",
-                "scale": 0
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
               }
             },
             {
@@ -297,8 +327,65 @@
               "config": {
                 "formula": "{subtotal} + {tax}",
                 "resultType": "currency",
-                "scale": 0,
-                "showInList": true
+                "showInList": true,
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "amountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseSubtotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣未稅",
+                "en-US": "Subtotal (base currency)",
+                "th": "ยอดก่อนภาษี (สกุลหลัก)",
+                "vi": "Chưa thuế (tiền tệ gốc)"
+              },
+              "config": {
+                "formula": "ROUND({subtotal} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseTotal",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣含稅",
+                "en-US": "Total (base currency)",
+                "th": "ยอดรวม (สกุลหลัก)",
+                "vi": "Tổng (tiền tệ gốc)"
+              },
+              "config": {
+                "formula": "ROUND({total} * {exchangeRate} / {rateUnit}, {baseAmountDecimals})",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
+              }
+            },
+            {
+              "code": "baseTax",
+              "type": "formula",
+              "label": {
+                "zh-TW": "本位幣稅額",
+                "en-US": "Tax (base currency)",
+                "th": "ภาษี (สกุลหลัก)",
+                "vi": "Thuế (tiền tệ gốc)"
+              },
+              "config": {
+                "formula": "{baseTotal} - {baseSubtotal}",
+                "resultType": "currency",
+                "scale": 6,
+                "scaleFrom": {
+                  "field": "baseAmountDecimals"
+                }
               }
             },
             {
@@ -311,6 +398,339 @@
                 "vi": "Ghi chú"
               },
               "config": {}
+            }
+          ]
+        },
+        {
+          "code": "fx",
+          "label": {
+            "zh-TW": "幣別與稅別",
+            "en-US": "Currency and tax",
+            "th": "สกุลเงินและภาษี",
+            "vi": "Tiền tệ và thuế"
+          },
+          "collapsed": false,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "taxCode",
+              "type": "reference",
+              "label": {
+                "zh-TW": "稅別",
+                "en-US": "Tax code",
+                "th": "รหัสภาษี",
+                "vi": "Mã thuế"
+              },
+              "config": {
+                "required": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "tax",
+                  "app": "tax"
+                },
+                "refGuard": [
+                  {
+                    "field": "tax/tax.direction",
+                    "in": [
+                      "purchase",
+                      "both"
+                    ]
+                  },
+                  {
+                    "field": "tax/tax.active",
+                    "eq": true
+                  }
+                ],
+                "defaultChain": [
+                  {
+                    "ref": "supplier",
+                    "field": "partner/partner.purchaseTax"
+                  },
+                  {
+                    "flagged": "tax/tax.defaultPurchase"
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "tax/tax.rate",
+                      "to": "taxRate"
+                    },
+                    {
+                      "from": "tax/tax.inclusive",
+                      "to": "taxInclusive"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "taxRate",
+              "type": "percent",
+              "label": {
+                "zh-TW": "稅率",
+                "en-US": "Tax rate",
+                "th": "อัตราภาษี",
+                "vi": "Thuế suất"
+              },
+              "config": {
+                "scale": 2,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "taxInclusive",
+              "type": "boolean",
+              "label": {
+                "zh-TW": "含稅價",
+                "en-US": "Prices include tax",
+                "th": "ราคารวมภาษี",
+                "vi": "Giá đã gồm thuế"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "currency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "幣別",
+                "en-US": "Currency",
+                "th": "สกุลเงิน",
+                "vi": "Tiền tệ"
+              },
+              "config": {
+                "required": true,
+                "showInList": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "refGuard": [
+                  {
+                    "field": "currency/currency.active",
+                    "eq": true
+                  }
+                ],
+                "defaultChain": [
+                  {
+                    "ref": "supplier",
+                    "field": "partner/partner.purchaseCurrency"
+                  },
+                  {
+                    "flagged": "currency/currency.isBase"
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "currency/currency.priceDecimals",
+                      "to": "priceDecimals"
+                    },
+                    {
+                      "from": "currency/currency.amountDecimals",
+                      "to": "amountDecimals"
+                    },
+                    {
+                      "from": "currency/currency.rateUnit",
+                      "to": "rateUnit"
+                    },
+                    {
+                      "from": "currency/currency.fixedRate",
+                      "to": "fixedRate"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "code": "rateType",
+              "type": "reference",
+              "label": {
+                "zh-TW": "匯率種類",
+                "en-US": "Rate type",
+                "th": "ประเภทอัตราแลกเปลี่ยน",
+                "vi": "Loại tỷ giá"
+              },
+              "config": {
+                "required": true,
+                "isFilterable": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "rate-type",
+                  "app": "currency"
+                },
+                "refGuard": [
+                  {
+                    "field": "currency/rate-type.active",
+                    "eq": true
+                  }
+                ],
+                "defaultChain": [
+                  {
+                    "flagged": "currency/rate-type.defaultPurchase"
+                  }
+                ]
+              }
+            },
+            {
+              "code": "exchangeRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "匯率",
+                "en-US": "Exchange rate",
+                "th": "อัตราแลกเปลี่ยน",
+                "vi": "Tỷ giá"
+              },
+              "config": {
+                "scale": 6,
+                "required": true,
+                "defaultChain": [
+                  {
+                    "ref": "currency",
+                    "field": "currency/currency.fixedRate"
+                  },
+                  {
+                    "lookup": {
+                      "module": "currency/rate",
+                      "match": [
+                        {
+                          "field": "currency/rate.currency",
+                          "eq": "currency"
+                        },
+                        {
+                          "field": "currency/rate.rateType",
+                          "eq": "rateType"
+                        }
+                      ],
+                      "date": {
+                        "field": "currency/rate.date",
+                        "onOrBefore": "orderDate"
+                      },
+                      "value": "currency/rate.rate",
+                      "asSystem": true
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "code": "baseCurrency",
+              "type": "reference",
+              "label": {
+                "zh-TW": "本位幣",
+                "en-US": "Base currency",
+                "th": "สกุลเงินหลัก",
+                "vi": "Tiền tệ gốc"
+              },
+              "config": {
+                "readOnly": true,
+                "refTarget": {
+                  "kind": "module",
+                  "key": "currency",
+                  "app": "currency"
+                },
+                "defaultChain": [
+                  {
+                    "flagged": "currency/currency.isBase",
+                    "onCreateOnly": true
+                  }
+                ],
+                "fill": {
+                  "mode": "lock",
+                  "map": [
+                    {
+                      "from": "currency/currency.amountDecimals",
+                      "to": "baseAmountDecimals"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "code": "fxSnapshot",
+          "label": {
+            "zh-TW": "幣別快照",
+            "en-US": "Currency snapshot",
+            "th": "สแนปช็อตสกุลเงิน",
+            "vi": "Ảnh chụp tiền tệ"
+          },
+          "collapsed": true,
+          "columns": 4,
+          "fields": [
+            {
+              "code": "priceDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "單價位數",
+                "en-US": "Unit price decimals",
+                "th": "ทศนิยมราคาต่อหน่วย",
+                "vi": "Số lẻ đơn giá"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "amountDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "金額位數",
+                "en-US": "Amount decimals",
+                "th": "ทศนิยมจำนวนเงิน",
+                "vi": "Số lẻ thành tiền"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "rateUnit",
+              "type": "integer",
+              "label": {
+                "zh-TW": "匯率單位",
+                "en-US": "Rate unit",
+                "th": "หน่วยอัตราแลกเปลี่ยน",
+                "vi": "Đơn vị tỷ giá"
+              },
+              "config": {
+                "readOnly": true
+              }
+            },
+            {
+              "code": "fixedRate",
+              "type": "decimal",
+              "label": {
+                "zh-TW": "固定匯率",
+                "en-US": "Fixed rate",
+                "th": "อัตราแลกเปลี่ยนคงที่",
+                "vi": "Tỷ giá cố định"
+              },
+              "config": {
+                "scale": 6,
+                "readOnly": true
+              }
+            },
+            {
+              "code": "baseAmountDecimals",
+              "type": "integer",
+              "label": {
+                "zh-TW": "本位幣金額位數",
+                "en-US": "Base amount decimals",
+                "th": "ทศนิยมจำนวนเงินสกุลหลัก",
+                "vi": "Số lẻ thành tiền tiền tệ gốc"
+              },
+              "config": {
+                "readOnly": true
+              }
             }
           ]
         }
@@ -401,6 +821,67 @@
             "op": "eq",
             "value": "opt_cancelled"
           }
+        },
+        {
+          "kind": "readOnly",
+          "targets": [
+            "field:currency"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "status",
+            "op": "ne",
+            "value": "opt_draft"
+          }
+        },
+        {
+          "kind": "readOnly",
+          "targets": [
+            "field:exchangeRate"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "fixedRate",
+            "op": "isNotEmpty"
+          }
+        },
+        {
+          "kind": "validation",
+          "targets": [
+            "field:exchangeRate"
+          ],
+          "active": true,
+          "options": [],
+          "message": {
+            "zh-TW": "匯率必須大於 0",
+            "en-US": "The exchange rate must be greater than 0",
+            "th": "อัตราแลกเปลี่ยนต้องมากกว่า 0",
+            "vi": "Tỷ giá phải lớn hơn 0"
+          },
+          "condition": {
+            "field": "exchangeRate",
+            "op": "gt",
+            "value": 0
+          }
+        },
+        {
+          "kind": "visibility",
+          "targets": [
+            "field:baseSubtotal",
+            "field:baseTax",
+            "field:baseTotal"
+          ],
+          "active": true,
+          "options": [],
+          "message": null,
+          "condition": {
+            "field": "fixedRate",
+            "op": "isEmpty"
+          }
         }
       ]
     },
@@ -484,7 +965,11 @@
                     },
                     {
                       "from": "item/item.cost",
-                      "to": "price"
+                      "to": "price",
+                      "convert": {
+                        "multiply": "$parent.rateUnit",
+                        "divide": "$parent.exchangeRate"
+                      }
                     }
                   ]
                 }
@@ -691,9 +1176,12 @@
                 "vi": "Đơn giá"
               },
               "config": {
-                "scale": 0,
+                "scale": 6,
                 "showInList": true,
-                "perUnitOf": "unitRatio"
+                "perUnitOf": "unitRatio",
+                "scaleFrom": {
+                  "field": "$parent.priceDecimals"
+                }
               }
             },
             {
@@ -708,9 +1196,12 @@
               "config": {
                 "formula": "{qty} * {price}",
                 "resultType": "currency",
-                "scale": 0,
+                "scale": 6,
                 "showInList": true,
-                "isFilterable": true
+                "isFilterable": true,
+                "scaleFrom": {
+                  "field": "$parent.amountDecimals"
+                }
               }
             }
           ]
@@ -831,7 +1322,7 @@
       "when": {
         "all": [
           {
-            "field": "po.subtotal",
+            "field": "po.baseSubtotal",
             "op": "gte",
             "value": 100000
           }
@@ -923,7 +1414,7 @@
       "when": {
         "all": [
           {
-            "field": "po.subtotal",
+            "field": "po.baseSubtotal",
             "op": "gte",
             "value": 10000
           }
@@ -1024,10 +1515,10 @@
     {
       "code": "invPurchaseBySupplier",
       "name": {
-        "zh-TW": "各供應商採購金額（未稅）",
-        "en-US": "Purchase amount by supplier (excl. tax)",
-        "th": "ยอดจัดซื้อตามผู้จำหน่าย (ไม่รวมภาษี)",
-        "vi": "Giá trị mua hàng theo nhà cung cấp (chưa thuế)"
+        "zh-TW": "各供應商採購金額（未稅，本位幣）",
+        "en-US": "Purchase amount by supplier (excl. tax, base currency)",
+        "th": "ยอดจัดซื้อตามผู้จำหน่าย (ไม่รวมภาษี สกุลเงินหลัก)",
+        "vi": "Giá trị mua hàng theo nhà cung cấp (chưa thuế, tiền tệ gốc)"
       },
       "shareWith": [
         "buyer",
@@ -1037,10 +1528,7 @@
       "definition": {
         "version": 1,
         "mainModule": "po",
-        "child": {
-          "module": "po-line",
-          "linkField": "po-line.po"
-        },
+        "child": null,
         "columns": [],
         "groups": [
           {
@@ -1057,8 +1545,8 @@
             "id": "amount",
             "kind": "sum",
             "field": {
-              "source": "child",
-              "field": "po-line.amount",
+              "source": "main",
+              "field": "po.baseSubtotal",
               "via": null
             },
             "condition": null
@@ -1083,7 +1571,7 @@
         "vi": "Đơn mua hàng"
       },
       "active": true,
-      "body": "<h1 align=\"center\">採購單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>供應商：{{supplier}}</td><td align=\"right\">採購日期：{{orderDate}}</td></tr><tr><td>狀態：{{status}}</td><td align=\"right\">預定交期：{{expectedDate}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each po-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{/each}}</tbody></table><p align=\"right\">未稅小計：{{subtotal}}　稅額：{{tax}}　<strong>含稅總計：{{total}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>採購：</td><td>簽核：</td></tr></table>"
+      "body": "<h1 align=\"center\">採購單 {{no}}</h1><table width=\"100%\" cellpadding=\"4\"><tr><td>供應商：{{supplier}}</td><td align=\"right\">採購日期：{{orderDate}}</td></tr><tr><td>幣別：{{currency}}　稅別：{{taxCode}}</td><td align=\"right\">匯率：{{exchangeRate}}</td></tr><tr><td>狀態：{{status}}</td><td align=\"right\">預定交期：{{expectedDate}}</td></tr></table><table width=\"100%\" border=\"1\" cellpadding=\"4\" style=\"border-collapse:collapse\"><thead><tr><th>項次</th><th>品名</th><th>單位</th><th align=\"right\">數量</th><th align=\"right\">單價</th><th align=\"right\">金額</th></tr></thead><tbody>{{#each po-line}}<tr><td>{{seq}}</td><td>{{itemName}}</td><td>{{unit}}</td><td align=\"right\">{{qty}}</td><td align=\"right\">{{price}}</td><td align=\"right\">{{amount}}</td></tr>{{/each}}</tbody></table><p align=\"right\">未稅小計：{{subtotal}}　稅額：{{tax}}　<strong>含稅總計：{{total}}</strong></p><p>備註：{{remark}}</p><table width=\"100%\" cellpadding=\"12\"><tr><td>採購：</td><td>簽核：</td></tr></table>"
     }
   ],
   "contributions": [
@@ -1111,6 +1599,59 @@
           },
           "config": {
             "scale": 2
+          }
+        },
+        {
+          "code": "purchaseTax",
+          "type": "reference",
+          "label": {
+            "zh-TW": "預設進項稅別",
+            "en-US": "Default input tax code",
+            "th": "รหัสภาษีซื้อเริ่มต้น",
+            "vi": "Mã thuế đầu vào mặc định"
+          },
+          "config": {
+            "refTarget": {
+              "kind": "module",
+              "key": "tax",
+              "app": "tax"
+            },
+            "refGuard": [
+              {
+                "field": "tax/tax.direction",
+                "in": [
+                  "purchase",
+                  "both"
+                ]
+              },
+              {
+                "field": "tax/tax.active",
+                "eq": true
+              }
+            ]
+          }
+        },
+        {
+          "code": "purchaseCurrency",
+          "type": "reference",
+          "label": {
+            "zh-TW": "預設採購幣別",
+            "en-US": "Default purchase currency",
+            "th": "สกุลเงินซื้อเริ่มต้น",
+            "vi": "Tiền tệ mua hàng mặc định"
+          },
+          "config": {
+            "refTarget": {
+              "kind": "module",
+              "key": "currency",
+              "app": "currency"
+            },
+            "refGuard": [
+              {
+                "field": "currency/currency.active",
+                "eq": true
+              }
+            ]
           }
         }
       ],
@@ -1375,6 +1916,230 @@
             "edit": true,
             "delete": false,
             "printExport": true,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "tax",
+      "module": "tax",
+      "block": {
+        "code": "purchase",
+        "name": {
+          "zh-TW": "採購",
+          "en-US": "Purchasing",
+          "th": "การจัดซื้อ",
+          "vi": "Mua hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "currency",
+      "module": "currency",
+      "block": {
+        "code": "purchase",
+        "name": {
+          "zh-TW": "採購",
+          "en-US": "Purchasing",
+          "th": "การจัดซื้อ",
+          "vi": "Mua hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "currency",
+      "module": "rate-type",
+      "block": {
+        "code": "purchase",
+        "name": {
+          "zh-TW": "採購",
+          "en-US": "Purchasing",
+          "th": "การจัดซื้อ",
+          "vi": "Mua hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "viewer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        }
+      ],
+      "fieldAccess": []
+    },
+    {
+      "master": "currency",
+      "module": "rate",
+      "block": {
+        "code": "purchase",
+        "name": {
+          "zh-TW": "採購",
+          "en-US": "Purchasing",
+          "th": "การจัดซื้อ",
+          "vi": "Mua hàng"
+        }
+      },
+      "fields": [],
+      "permissions": [
+        {
+          "group": "buyer",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
+            "pricing": true,
+            "approve": false
+          }
+        },
+        {
+          "group": "manager",
+          "scope": "all",
+          "privileges": {
+            "read": true,
+            "add": false,
+            "edit": false,
+            "delete": false,
+            "printExport": false,
             "pricing": true,
             "approve": false
           }

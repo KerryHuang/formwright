@@ -170,13 +170,19 @@
                   "key": "partner",
                   "app": "partner"
                 },
-                "refGuard": {
-                  "field": "partner/partner.role",
-                  "in": [
-                    "customer",
-                    "both"
-                  ]
-                }
+                "refGuard": [
+                  {
+                    "field": "partner/partner.role",
+                    "in": [
+                      "customer",
+                      "both"
+                    ]
+                  },
+                  {
+                    "field": "partner/partner.active",
+                    "eq": true
+                  }
+                ]
               }
             },
             {
@@ -1332,13 +1338,19 @@
                   "key": "partner",
                   "app": "partner"
                 },
-                "refGuard": {
-                  "field": "partner/partner.role",
-                  "in": [
-                    "customer",
-                    "both"
-                  ]
-                }
+                "refGuard": [
+                  {
+                    "field": "partner/partner.role",
+                    "in": [
+                      "customer",
+                      "both"
+                    ]
+                  },
+                  {
+                    "field": "partner/partner.active",
+                    "eq": true
+                  }
+                ]
               }
             },
             {
