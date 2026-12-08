@@ -258,7 +258,7 @@ public sealed class DemoStructure(
     private async Task<TemplateIdMap?> MastersAsync(CancellationToken ct)
     {
         var masters = new List<Domain.Entities.Dynamic.App>();
-        foreach (var id in new[] { "partner", "contact", "item", DemoCatalog.AddressMasterId, DemoCatalog.EquipmentMasterId })
+        foreach (var id in new[] { "partner", "contact", "item", "tax", "currency", DemoCatalog.AddressMasterId, DemoCatalog.EquipmentMasterId })
             if (await apps.GetByKeyAsync(id, ct) is { } master) masters.Add(master);
         if (masters.Count == 0) return null;
         var seeds = await masterSymbols.SeedsAsync(masters, ct);
