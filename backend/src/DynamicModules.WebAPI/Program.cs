@@ -139,6 +139,9 @@ builder.Services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.Heal
 builder.Services.AddSingleton<DynamicModules.Application.Dynamic.MailService.IMailSender, MailKitMailSender>();
 builder.Services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.Alerts.IAlertSecretProtector, DataProtectionAlertSecretProtector>();
 builder.Services.AddSingleton(new DynamicModules.Application.Dynamic.OpsService.Alerts.AlertMailOptions(SitePublicUrl.Read(builder.Configuration)));
+// 外部資料來源的來源外掛（tx1a §7.1）：臺灣銀行牌告匯率，具名 HttpClient（測試以假的 handler 取代）
+builder.Services.AddHttpClient(DynamicModules.WebAPI.DataFeeds.BotFxProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<DynamicModules.Application.Dynamic.DataFeedService.IDataFeedProvider, DynamicModules.WebAPI.DataFeeds.BotFxProvider>();
 startupWarnings.AddRange(SitePublicUrl.Warnings(builder.Configuration, builder.Environment.IsDevelopment()));
 builder.Services.AddMaintenanceGatedHostedService<MailDeliveryHostedService>();
 builder.Services.AddSingleton(new AuthSettings(builder.Configuration.GetValue<bool>("Demo:LoginEnabled")));

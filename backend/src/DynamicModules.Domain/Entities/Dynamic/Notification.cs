@@ -46,6 +46,8 @@ public static class NotificationKinds
     public const string OpsRulePaused = "opsRulePaused";
     /// <summary>變更再確認後不能自動調整的下游（s2f 設計 §6.3）：DataJson 帶 <c>lines</c>（每筆一行，最多 20 行加總數句）。</summary>
     public const string IntegrationAmendNotice = "integrationAmendNotice";
+    /// <summary>外部資料來源連續失敗（tx1a §7.3）：DataJson 同 <see cref="IntegrationAmendNotice"/> 帶 <c>lines</c>（失敗原因一行）。</summary>
+    public const string DataFeedFailed = "dataFeedFailed";
 
     /// <summary>
     /// 簽核類種類：<c>TitleSnapshot</c> 是記錄標題快照（寫死清單：安全）。

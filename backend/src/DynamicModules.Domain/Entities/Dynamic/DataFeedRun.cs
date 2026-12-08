@@ -14,9 +14,9 @@ public class DataFeedRun
     public string? Result { get; set; }
     public int Written { get; set; }
     public int Skipped { get; set; }
-    /// <summary>略過的原因（JSON 字串陣列，最多 <see cref="MaxSkipReasons"/> 條）；沒有時是 null。</summary>
+    /// <summary>略過的原因（JSON 陣列，每條是訊息鍵與已解析的參數 <c>{ key, args }</c>，讀取時依讀者語系組字；最多 <see cref="MaxSkipReasons"/> 條）；沒有時是 null。</summary>
     public string? SkipReasonsJson { get; set; }
-    /// <summary>失敗摘要（不含記錄值），截斷到 <see cref="ScheduledJob.LastErrorMax"/>。</summary>
+    /// <summary>失敗原因（同 <see cref="SkipReasonsJson"/> 的一條 <c>{ key, args }</c>），參數過長時截短到放得進 <see cref="ScheduledJob.LastErrorMax"/>。</summary>
     public string? Error { get; set; }
     public int ConsecutiveFailures { get; set; }
 

@@ -12,6 +12,9 @@ public static partial class AppPackageValidator
     /// <summary>每個套件最多幾個外部資料來源、每個來源最多幾個對應與鍵欄位（技術上限，防止無界陣列）。</summary>
     public const int MaxFeeds = 5, MaxFeedMap = 20, MaxFeedKey = 5;
 
+    /// <summary>來源代號：最多 30 字，寫入記錄時的系統身分（「feed:流水號.代號」）才放得進使用者代碼欄（50 字，技術限制）。</summary>
+    private static readonly System.Text.RegularExpressions.Regex FeedCode = new("^[a-z][a-z0-9-]{1,29}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     private static void FeedStructure(AppPackageData p, List<string> errors)
     {
         if (p.Feeds is not { Count: > 0 } feeds) return;
@@ -24,7 +27,7 @@ public static partial class AppPackageValidator
         {
             if (feeds[i] is not { } feed) { errors.Add($"feeds[{i}]: 不能是 null"); continue; }
             var at = $"feeds[{feed.Code ?? i.ToString(System.Globalization.CultureInfo.InvariantCulture)}]";
-            if (!AppId().IsMatch(feed.Code ?? "")) errors.Add($"{at}.code: 格式錯誤（小寫英文、數字、連字號，2 到 40 字，英文開頭）");
+            if (!FeedCode.IsMatch(feed.Code ?? "")) errors.Add($"{at}.code: 格式錯誤（小寫英文、數字、連字號，2 到 30 字，英文開頭）");
             else if (!codes.Add(feed.Code!)) errors.Add($"{at}.code: 重複");
             if (feed.Provider is null || !DataFeedProviderCatalog.Outputs.TryGetValue(feed.Provider, out var outputs))
             {

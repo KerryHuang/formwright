@@ -84,6 +84,10 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.AllocationService.DueMarks>();
         services.AddScoped<Dynamic.References.LookupReader>();
         services.AddScoped<Dynamic.References.LookupHints>();
+        // 外部資料來源（tx1a §7）：來源外掛由外層登錄（IDataFeedProvider），這裡只放清單、執行器與通知
+        services.AddSingleton<Dynamic.DataFeedService.DataFeedProviderRegistry>();
+        services.AddScoped<Dynamic.DataFeedService.DataFeedRunner>();
+        services.AddScoped<Dynamic.DataFeedService.DataFeedNotifier>();
         services.AddScoped<Dynamic.References.LookupFill>();
         services.AddScoped<Dynamic.References.LookupCandidates>();
         services.AddScoped<Dynamic.References.ScaleFromResolver>();
@@ -227,6 +231,7 @@ public static class DependencyInjection
         // 背景排程的工作（JobRunner 依代碼排序依序跑）
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.NotificationService.NotificationUpkeepJob>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.EventService.Manual.EventScheduleJob>();
+        services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.DataFeedService.DataFeedJob>();
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.OpsService.OpsUpkeepJob>();
         services.TryAddSingleton<Dynamic.OpsService.OpsUpkeepOptions>();
         // 維運事件與健康檢查（維運設計 §17.2.2–§17.2.4）：收件匣、狀態板、待補寫佇列都只在本實例記憶體

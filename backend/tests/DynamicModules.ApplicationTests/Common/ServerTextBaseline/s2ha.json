@@ -1,0 +1,68 @@
+{
+  "DataFeedBaseMismatch": {
+    "zh-TW": "來源只提供{0}匯率，本位幣是{1}，未寫入",
+    "en-US": "The source only provides {0} rates, but the base currency is {1}; nothing was written",
+    "th": "แหล่งข้อมูลให้เฉพาะอัตรา {0} แต่สกุลเงินหลักคือ {1} จึงไม่ได้บันทึก",
+    "vi": "Nguồn chỉ cung cấp tỷ giá {0}, nhưng đồng tiền gốc là {1}; không ghi dữ liệu"
+  },
+  "DataFeedBaseMissing": {
+    "zh-TW": "找不到本位幣（{0}沒有勾選為本位幣的記錄），未寫入",
+    "en-US": "No base currency found (no record in {0} is marked as the base); nothing was written",
+    "th": "ไม่พบสกุลเงินหลัก (ไม่มีระเบียนใน {0} ที่ทำเครื่องหมายเป็นสกุลเงินหลัก) จึงไม่ได้บันทึก",
+    "vi": "Không tìm thấy đồng tiền gốc (không có bản ghi nào trong {0} được đánh dấu là đồng tiền gốc); không ghi dữ liệu"
+  },
+  "DataFeedFetchFailed": {
+    "zh-TW": "抓取或解析失敗，未寫入：{0}",
+    "en-US": "Fetching or reading the source failed; nothing was written: {0}",
+    "th": "ดึงหรืออ่านข้อมูลจากแหล่งไม่สำเร็จ จึงไม่ได้บันทึก: {0}",
+    "vi": "Lấy hoặc đọc dữ liệu từ nguồn thất bại; không ghi dữ liệu: {0}"
+  },
+  "DataFeedLookupMissing": {
+    "zh-TW": "{0}找不到「{1}」，略過",
+    "en-US": "\"{1}\" was not found in {0}; skipped",
+    "th": "ไม่พบ \"{1}\" ใน {0} จึงข้ามไป",
+    "vi": "Không tìm thấy \"{1}\" trong {0}; đã bỏ qua"
+  },
+  "DataFeedValueMissing": {
+    "zh-TW": "{0}「{1}」的{2}沒有值，略過",
+    "en-US": "{2} of \"{1}\" in {0} is empty; skipped",
+    "th": "{2} ของ \"{1}\" ใน {0} ว่างอยู่ จึงข้ามไป",
+    "vi": "{2} của \"{1}\" trong {0} đang trống; đã bỏ qua"
+  },
+  "DataFeedManualKept": {
+    "zh-TW": "「{0}」是人工輸入或改過的，不覆蓋",
+    "en-US": "\"{0}\" was entered or changed by a person; not overwritten",
+    "th": "\"{0}\" ถูกป้อนหรือแก้ไขโดยผู้ใช้ จึงไม่เขียนทับ",
+    "vi": "\"{0}\" do người dùng nhập hoặc đã sửa; không ghi đè"
+  },
+  "DataFeedRowRejected": {
+    "zh-TW": "「{0}」寫入被擋：{1}",
+    "en-US": "\"{0}\" could not be written: {1}",
+    "th": "บันทึก \"{0}\" ไม่ได้: {1}",
+    "vi": "Không ghi được \"{0}\": {1}"
+  },
+  "DataFeedTargetClosed": {
+    "zh-TW": "{0}目前關閉，略過",
+    "en-US": "{0} is currently closed; skipped",
+    "th": "{0} ปิดอยู่ จึงข้ามไป",
+    "vi": "{0} đang đóng; đã bỏ qua"
+  },
+  "DataFeedProviderUnknown": {
+    "zh-TW": "不認得的來源「{0}」",
+    "en-US": "Unknown source \"{0}\"",
+    "th": "ไม่รู้จักแหล่งข้อมูล \"{0}\"",
+    "vi": "Không nhận ra nguồn \"{0}\""
+  },
+  "DataFeedFailedTitle": {
+    "zh-TW": "{0}的自動更新已連續失敗 {1} 次",
+    "en-US": "Automatic update of {0} has failed {1} times in a row",
+    "th": "การอัปเดตอัตโนมัติของ {0} ล้มเหลวติดต่อกัน {1} ครั้ง",
+    "vi": "Cập nhật tự động của {0} đã thất bại {1} lần liên tiếp"
+  },
+  "DataFeedNotFound": {
+    "zh-TW": "找不到外部資料來源「{0}」",
+    "en-US": "External data source \"{0}\" was not found",
+    "th": "ไม่พบแหล่งข้อมูลภายนอก \"{0}\"",
+    "vi": "Không tìm thấy nguồn dữ liệu bên ngoài \"{0}\""
+  }
+}
