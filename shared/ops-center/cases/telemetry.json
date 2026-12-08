@@ -1,0 +1,1495 @@
+{
+  "$comment": "fw.telemetry.v1 的共用案例（O3-AC22、O3-AC33）：產品（xUnit，JsonSchema.Net）與維運中心（vitest）都跑這一份，合法與否兩邊要一致；path 是維運中心回的第一個不合格欄位（JSON Pointer）。",
+  "valid": [
+    {
+      "name": "一件伺服器缺陷",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "伺服器與前端各一件、標籤 demo、PostgreSQL、Windows、不在容器",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": "demo",
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "postgres",
+          "os": "windows",
+          "container": false
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "00ff00ff00ff00ff",
+            "fingerprintVersion": 1,
+            "source": "client",
+            "exceptionType": "TypeError",
+            "titleKey": "ops.title.clientError",
+            "route": "/m/{x}/records/{id}",
+            "frames": [
+              "onSave@RecordForm.js",
+              "?@index.js",
+              "setup/<@chunk.js"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "路由 null、沒有呼叫框（舊事件）",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": null,
+            "frames": [],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "開發版",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "dev",
+          "commit": "dev"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "20 件",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "0000000000000000",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000001",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000002",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000003",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000004",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000005",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000006",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000007",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000008",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000009",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "000000000000000a",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "000000000000000b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "000000000000000c",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "000000000000000d",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "000000000000000e",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "000000000000000f",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000010",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000011",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000012",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "0000000000000013",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "多一個欄位 message",
+      "path": "/message",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ],
+        "message": "客戶 王小明 無法出貨"
+      }
+    },
+    {
+      "name": "事件多一個欄位 normalizedMessage",
+      "path": "/items/0/normalizedMessage",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "normalizedMessage": "x"
+          }
+        ]
+      }
+    },
+    {
+      "name": "事件多一個欄位 moduleKey",
+      "path": "/items/0/moduleKey",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "moduleKey": "orders"
+          }
+        ]
+      }
+    },
+    {
+      "name": "少欄位 runtime",
+      "path": "/runtime",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "installationId 不是 UUID",
+      "path": "/installationId",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "not-a-uuid",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "installationId 大寫",
+      "path": "/installationId",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0F8E4A52-6B1D-4C3E-9A7F-2D5B8C1E0A94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "label 是 customer",
+      "path": "/label",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": "customer",
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "items 21 件",
+      "path": "/items",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          },
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "items 空陣列",
+      "path": "/items",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": []
+      }
+    },
+    {
+      "name": "exceptionType 含空白",
+      "path": "/items/0/exceptionType",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "Invalid Operation",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "titleKey 不在白名單",
+      "path": "/items/0/titleKey",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.health.disk",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "時間沒截到整點",
+      "path": "/items/0/lastSeenHour",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:15:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "呼叫框 4 個",
+      "path": "/items/0/frames",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "a@b.js",
+              "c@d.js",
+              "e@f.js",
+              "g@h.js"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "呼叫框含空白與中文",
+      "path": "/items/0/frames/0",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "王小明 無法出貨"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "count 是字串",
+      "path": "/items/0/count",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": "3",
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "count 為 0",
+      "path": "/items/0/count",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 0,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "count 是小數",
+      "path": "/items/0/count",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 1.5,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "schema 版本不對",
+      "path": "/schema",
+      "body": {
+        "schema": "fw.telemetry.v2",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": true
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "runtime.container 是字串",
+      "path": "/runtime/container",
+      "body": {
+        "schema": "fw.telemetry.v1",
+        "installationId": "0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94",
+        "label": null,
+        "product": {
+          "version": "1.2.0",
+          "commit": "50309a766abc"
+        },
+        "runtime": {
+          "database": "sqlite",
+          "os": "linux",
+          "container": "yes"
+        },
+        "items": [
+          {
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "exceptionType": "System.InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "frames": [
+              "DynamicModules.Application.Dynamic.RecordService.CreateRecordHandler.Handle"
+            ],
+            "count": 3,
+            "firstSeenHour": "2026-12-01T03:00:00Z",
+            "lastSeenHour": "2026-12-07T10:00:00Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "不是物件",
+      "path": "",
+      "body": []
+    }
+  ]
+}
