@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { api, setUnauthorizedHandler } from "./api";
+import { performLogout } from "./logout";
 import LoginView from "./views/LoginView.vue";
 import OverviewTab from "./views/OverviewTab.vue";
 import ProbesTab from "./views/ProbesTab.vue";
@@ -42,12 +43,16 @@ async function check(): Promise<void> {
   }
 }
 
+const logoutFailed = ref(false);
+const loggingOut = ref(false);
+
 async function logout(): Promise<void> {
-  try {
-    await api("POST", "/api/logout", {});
-  } finally {
-    authed.value = false;
-  }
+  loggingOut.value = true;
+  logoutFailed.value = false;
+  const result = await performLogout(() => api("POST", "/api/logout", {}, { quiet401: true }));
+  loggingOut.value = false;
+  if (result === "done") authed.value = false;
+  else logoutFailed.value = true;
 }
 
 onMounted(() => {
@@ -61,8 +66,9 @@ onMounted(() => {
   <div class="shell">
     <header class="top">
       <h1>Formwright 維運中心</h1>
-      <button v-if="authed" class="ghost" type="button" @click="logout">登出</button>
+      <button v-if="authed" class="ghost" type="button" :disabled="loggingOut" @click="logout">{{ logoutFailed ? "重試登出" : "登出" }}</button>
     </header>
+    <p v-if="authed && logoutFailed" class="error pad" role="alert">登出未完成：伺服器沒有確認撤銷，這台裝置仍是登入狀態。請按「重試登出」。</p>
     <p v-if="authed === null" class="muted pad">載入中…</p>
     <LoginView v-else-if="!authed" @done="authed = true" />
     <template v-else>

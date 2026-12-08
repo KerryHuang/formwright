@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { api, ApiError, type SessionItem, type SettingItem } from "../api";
+import { performLogout } from "../logout";
 import { toNumber, when } from "../text";
 
 const emit = defineEmits<{ "logged-out": [] }>();
@@ -52,8 +53,10 @@ async function test(channel: "telegram" | "email"): Promise<void> {
 
 async function logoutAll(): Promise<void> {
   if (!confirm("登出全部 session（包含目前這個）？")) return;
-  await api("POST", "/api/logout-all", {});
-  emit("logged-out");
+  message.value = "";
+  const result = await performLogout(() => api("POST", "/api/logout-all", {}, { quiet401: true }));
+  if (result === "done") emit("logged-out");
+  else message.value = "全部登出未完成：伺服器沒有確認撤銷，各 session 仍有效。請再按一次「全部登出」。";
 }
 
 onMounted(load);
@@ -93,9 +96,14 @@ onMounted(load);
         <code class="muted">{{ s.key }}</code>
       </div>
       <template v-if="s.type === 'rules'">
-        <label v-for="(label, rule) in s.ruleLabels ?? {}" :key="rule" class="check">
-          <input v-model="(drafts[s.key] as Record<string, boolean>)[rule]" type="checkbox" />{{ label }}
-        </label>
+        <template v-for="(label, rule) in s.ruleLabels ?? {}" :key="rule">
+          <label class="check">
+            <input v-model="(drafts[s.key] as Record<string, boolean>)[rule]" type="checkbox" />{{ label }}
+          </label>
+          <p v-if="rule === 'heartbeat'" class="muted rule-note">
+            每日心跳是看門狗的第二道確認：哪天早上沒收到就表示維運中心出事了。關掉後只剩 GitHub 看門狗一道。
+          </p>
+        </template>
       </template>
       <label v-else class="inline">
         <input
