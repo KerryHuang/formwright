@@ -326,11 +326,16 @@ public sealed partial class AppExporter(
         return (flows, errors);
     }
 
-    /// <summary>應用程式直接用到的每個主檔模組，各匯出一次（基本欄位＋本應用程式的貢獻，停用的也算）。</summary>
+    /// <summary>
+    /// 應用程式直接用到的每個主檔模組，各匯出一次（基本欄位＋本應用程式的貢獻，停用的也算）。
+    /// 貢獻欄位的設定可能引用另一個主檔的欄位（txh：往來對象上預設稅別的守衛引用稅別的「啟用」），逐一匯出時解析不到而被略過；
+    /// 這種模組在拿到全部主檔的符號後再匯出一次，否則守衛、帶值會在匯出檔與升級比對的現況裡消失。
+    /// </summary>
     private async Task<List<MasterView>> MasterViewsAsync(
         App app, IReadOnlyList<App> allApps, AppBindings own, Func<string, (string Code, string? App)?> target, bool compare, CancellationToken ct)
     {
         var views = new List<MasterView>();
+        var retry = new List<(int Index, ExportCodes Codes)>();
         foreach (var use in (await shared.ListUsesAsync(ct)).Where(u => u.AppId == app.Id))
         {
             if (allApps.FirstOrDefault(a => a.Id == use.MasterAppId) is not { } master) continue;
@@ -341,9 +346,18 @@ public sealed partial class AppExporter(
                 var symbol = $"{master.Key}/{member.Code}";
                 var book = ContributionCodeBook(module, $"{member.Code}.", $"{symbol}.", baseBindings, own, alias: !compare);
                 var exported = await templates.ExportMembersAsync([module], _ => symbol, target, ct, book.Codes, includeInactive: true);
+                if (exported.Warnings.Count > 0) retry.Add((views.Count, book.Codes));
                 views.Add(new MasterView(master, member.Code, module, symbol, exported.Modules.Single(), exported.Names, book.OwnFields, book.OwnBlocks,
                     exported.FieldIds));
             }
+        }
+        if (retry.Count == 0 || views.Count < 2) return views;
+        var all = views.Select(v => v.Names).Aggregate(AppReportCodec.Names.Or);
+        foreach (var (index, codes) in retry)
+        {
+            var v = views[index];
+            var again = await templates.ExportMembersAsync([v.Source], _ => v.Symbol, target, ct, codes, includeInactive: true, external: all);
+            views[index] = v with { Module = again.Modules.Single(), Names = again.Names, FieldIds = again.FieldIds };
         }
         return views;
     }

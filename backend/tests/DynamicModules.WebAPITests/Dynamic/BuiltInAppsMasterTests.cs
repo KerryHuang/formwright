@@ -244,6 +244,26 @@ public abstract class BuiltInAppsMasterTests
                 .Should().BeEmpty("pb3 D-09：出貨地址改由送貨地址主檔管");
         }
 
+        /// <summary>
+        /// txh：銷售貢獻到往來對象的預設稅別、幣別，守衛引用另一個主檔（稅別、幣別）的欄位；匯出（含升級比對的現況）要原樣帶出，
+        /// 不能因為主檔模組逐一匯出時解析不到別的主檔符號就整個拿掉（拿掉等於放寬守衛）。
+        /// </summary>
+        [Fact]
+        public async Task ExportingTheBuiltInSales_KeepsTheCrossMasterRefGuardsOfItsPartnerContribution()
+        {
+            using var rig = new SharedMasterRig();
+            await rig.OpenOkAsync("sales", NoGroups);
+
+            var (package, _) = await rig.ExportAsync("sales");
+
+            var fields = package.GetProperty("contributions").EnumerateArray().Single(x => x.GetProperty("master").GetString() == "partner")
+                .GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("code").GetString()!, f => f.GetProperty("config"));
+            Compact(fields["salesTax"].GetProperty("refGuard")).Should().Be(
+                """[{"field":"tax/tax.direction","in":["sales","both"]},{"field":"tax/tax.active","eq":true}]""");
+            Compact(fields["salesCurrency"].GetProperty("refGuard")).Should().Be("""[{"field":"currency/currency.active","eq":true}]""");
+            static string Compact(JsonElement e) => System.Text.Json.Nodes.JsonNode.Parse(e.GetRawText())!.ToJsonString();
+        }
+
         [Theory]
         [MemberData(nameof(OpeningOrders))]
         public async Task AnyOpeningOrderOfTheThreeBuiltInApps_GivesTheSameMasterFieldsAndBlockSequence(string[] order)
