@@ -9,13 +9,6 @@ CREATE TABLE setting (
   updated_utc TEXT NOT NULL
 ) WITHOUT ROWID;
 
--- 平台執行狀態（不是廠商設定，不出現在控制台設定頁）：目前只有探測排程游標 probe.cursor（§6.2，超過單輪上限時才寫）。
-CREATE TABLE ops_state (
-  key TEXT PRIMARY KEY,
-  value TEXT NOT NULL,
-  updated_utc TEXT NOT NULL
-) WITHOUT ROWID;
-
 -- 探測目標：狀態放在同一列，只在狀態改變時寫（§6.2）。
 CREATE TABLE probe_target (
   id TEXT PRIMARY KEY,
@@ -27,6 +20,12 @@ CREATE TABLE probe_target (
   state_since_utc TEXT,
   last_error TEXT,
   created_utc TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- 欠探佇列（§6.2）：超過單輪上限沒探到的目標，下一輪依欠探時間優先探；探到就刪。每個目標最多一列，只在超量時寫。
+CREATE TABLE probe_owed (
+  target_id TEXT PRIMARY KEY,
+  owed_since_utc TEXT NOT NULL
 ) WITHOUT ROWID;
 
 -- 延遲樣本：每個目標最密每 5 分鐘一列，保留 retention.probeSampleDays。

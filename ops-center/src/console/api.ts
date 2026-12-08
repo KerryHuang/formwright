@@ -234,6 +234,7 @@ export async function deleteProbe(c: ConsoleCtx, s: SessionInfo, id: string): Pr
     c.db.stmt(`DELETE FROM probe_target WHERE id = ?`, id),
     c.db.stmt(`DELETE FROM probe_sample WHERE target_id = ?`, id),
     c.db.stmt(`DELETE FROM probe_daily WHERE target_id = ?`, id),
+    c.db.stmt(`DELETE FROM probe_owed WHERE target_id = ?`, id),
   ]);
   if (deleted !== 1) return error("notFound", 404);
   return new Response(null, { status: 204 });

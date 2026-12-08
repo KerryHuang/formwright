@@ -40,28 +40,41 @@ export function isDue(t: Target, minute: number, settings: Settings): boolean {
   return (minute + (hash32(t.id) % interval)) % interval === 0;
 }
 
-/** 排程游標在 ops_state 的鍵（§6.2）：超過單輪上限時，記下這一輪最後探到的目標 id。 */
-export const PROBE_CURSOR_KEY = "probe.cursor";
+const byId = (a: Target, b: Target) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+export interface Schedule {
+  /** 這一輪要探的目標（最多 PROBES_PER_ROUND 個）。 */
+  due: Target[];
+  /** 這一輪沒探到、延到下一輪的目標數。 */
+  overflow: number;
+  /** 新欠探的目標 id（寫進 probe_owed，欠探時間＝這一分鐘）。 */
+  owe: string[];
+  /** 要從 probe_owed 刪掉的 id：這一輪探到了，或目標已刪除、停用。 */
+  drop: string[];
+}
 
 /**
- * 這一輪要探的目標（§6.2）：只取這一分鐘到期的，依 id 排序後從游標之後開始輪，繞回開頭，最多 PROBES_PER_ROUND 個。
- * 超過上限時回新的游標（這一輪最後一個 id），下一次超量時從它之後接著輪，所有到期目標都會輪到；
- * 沒探到的不遞延（不會越積越多），等它下一次到期再輪。沒超過上限時游標不變、不寫入。
+ * 這一輪要探的目標（§6.2）：先探欠探的（probe_owed，依欠探時間、再依 id），再探這一分鐘到期的（依 id），
+ * 最多 PROBES_PER_ROUND 個；沒輪到的記成欠探，下一輪優先。欠探佇列先進先出，每個目標最多一列，
+ * 所以任一到期目標最多等 ceil(目標數／上限) 輪就探到，佇列也不會超過目標數。沒超過上限時不寫 D1。
  */
-export function pickDue(
-  targets: Target[],
-  minute: number,
-  settings: Settings,
-  cursor: string | null,
-): { due: Target[]; overflow: number; cursor: string | null } {
-  const dueNow = targets
-    .filter((t) => t.enabled === 1 && isDue(t, minute, settings))
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  if (dueNow.length <= PROBES_PER_ROUND) return { due: dueNow, overflow: 0, cursor };
-  const start = cursor === null ? 0 : dueNow.findIndex((t) => t.id > cursor);
-  const from = start < 0 ? 0 : start;
-  const due = [...dueNow.slice(from), ...dueNow.slice(0, from)].slice(0, PROBES_PER_ROUND);
-  return { due, overflow: dueNow.length - PROBES_PER_ROUND, cursor: due[due.length - 1]!.id };
+export function pickDue(targets: Target[], minute: number, settings: Settings, owed: ReadonlyMap<string, string>): Schedule {
+  const enabled = new Map(targets.filter((t) => t.enabled === 1).map((t) => [t.id, t]));
+  const owedTargets = [...owed]
+    .filter(([id]) => enabled.has(id))
+    .sort(([ia, sa], [ib, sb]) => (sa < sb ? -1 : sa > sb ? 1 : ia < ib ? -1 : ia > ib ? 1 : 0))
+    .map(([id]) => enabled.get(id)!);
+  const dueNow = [...enabled.values()].filter((t) => !owed.has(t.id) && isDue(t, minute, settings)).sort(byId);
+  const candidates = [...owedTargets, ...dueNow];
+  const due = candidates.slice(0, PROBES_PER_ROUND);
+  const rest = candidates.slice(PROBES_PER_ROUND);
+  const stale = [...owed.keys()].filter((id) => !enabled.has(id));
+  return {
+    due,
+    overflow: rest.length,
+    owe: rest.filter((t) => !owed.has(t.id)).map((t) => t.id),
+    drop: [...due.filter((t) => owed.has(t.id)).map((t) => t.id), ...stale],
+  };
 }
 
 /** 判定成功：HTTP 200 且 JSON status 為 ready；不跟隨轉址（§6.1）。 */
@@ -111,10 +124,17 @@ export async function runProbeRound(c: ProbeContext): Promise<ProbeRoundResult> 
   const targets = await c.db.all<Target>(
     `SELECT id, name, url, interval_minutes, enabled, state, state_since_utc, last_error FROM probe_target WHERE enabled = 1`,
   );
-  const cursorRow = await c.db.first<{ value: string }>(`SELECT value FROM ops_state WHERE key = ?`, PROBE_CURSOR_KEY);
-  const previousCursor = cursorRow?.value ?? null;
-  const { due, overflow, cursor } = pickDue(targets, minute, c.settings, previousCursor);
-  if (due.length === 0) return { probed: 0, overflow };
+  const owedRows = await c.db.all<{ target_id: string; owed_since_utc: string }>(`SELECT target_id, owed_since_utc FROM probe_owed`);
+  const { due, overflow, owe, drop } = pickDue(targets, minute, c.settings, new Map(owedRows.map((r) => [r.target_id, r.owed_since_utc])));
+  // 欠探佇列只在超過上限、或還有欠探的時候才寫（§9）
+  const scheduleStmts: Stmt[] = [
+    ...owe.map((id) => c.db.stmt(`INSERT OR IGNORE INTO probe_owed (target_id, owed_since_utc) VALUES (?, ?)`, id, iso(minute * MINUTE))),
+    ...drop.map((id) => c.db.stmt(`DELETE FROM probe_owed WHERE target_id = ?`, id)),
+  ];
+  if (due.length === 0) {
+    await c.db.batch(scheduleStmts);
+    return { probed: 0, overflow };
+  }
 
   const timeoutMs = c.settings.int("probe.timeoutMs");
   const results = new Map<string, ProbeResult>();
@@ -130,14 +150,7 @@ export async function runProbeRound(c: ProbeContext): Promise<ProbeRoundResult> 
   }
 
   const decidedAt = c.rt.now();
-  const stmts: Stmt[] = [];
-  // 只有超過上限時游標才會變，平常不多一筆寫入（§9）
-  if (cursor !== null && cursor !== previousCursor) {
-    stmts.push(c.db.stmt(
-      `INSERT INTO ops_state (key, value, updated_utc) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_utc = excluded.updated_utc`,
-      PROBE_CURSOR_KEY, cursor, iso(decidedAt),
-    ));
-  }
+  const stmts: Stmt[] = [...scheduleStmts];
   for (const t of due) {
     if (undecided.has(t.id)) continue;
     const r = results.get(t.id)!;

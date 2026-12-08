@@ -151,56 +151,125 @@ describe("探測（O3-AC03、O3-AC04、§6.2）", () => {
     state: "up", state_since_utc: null, last_error: null,
   }));
 
-  it("M2 單輪上限的公平排程：25 個每分鐘目標、上限 20，連續兩輪內每個目標至少探一次，且每輪不超過上限、不積壓", () => {
+  it("M2 單輪上限的公平排程：25 個每分鐘目標、上限 20，連續兩輪內每個目標至少探一次，且每輪不超過上限、欠探不積壓", () => {
     const settings = new Settings(new Map());
     const targets = many(25, 1);
-    let cursor: string | null = null;
+    const owed = new Map<string, string>();
     const seen = new Map<string, number>();
     for (let m = 1000; m < 1100; m++) {
-      const r = pickDue(targets, m, settings, cursor);
+      const r = pickDue(targets, m, settings, owed);
       expect(r.due.length).toBeLessThanOrEqual(PROBES_PER_ROUND);
       expect(r.overflow).toBe(5); // 不會越積越多
-      expect(r.due.every((t) => isDue(t, m, settings))).toBe(true); // 只探這一分鐘到期的，沒有遞延佇列
+      r.drop.forEach((id) => owed.delete(id));
+      r.owe.forEach((id) => owed.set(id, String(m)));
+      expect(owed.size).toBe(5);
       for (const t of r.due) seen.set(t.id, (seen.get(t.id) ?? 0) + 1);
       if (m === 1001) expect(seen.size).toBe(25);
-      cursor = r.cursor;
     }
-    // 100 輪 × 20 個 ＝ 2000 次，平均分給 25 個目標（每個 80 次）
-    expect([...seen.values()].every((n) => n === 80)).toBe(true);
+    // 保證的是等待上限（ceil(25/20)＝2 輪），不是平均分配：100 輪裡每個目標至少探 50 次
+    expect([...seen.values()].every((n) => n >= 50)).toBe(true);
+    expect([...seen.values()].reduce((a, b) => a + b, 0)).toBe(2000);
   });
 
-  it("M2 同一分鐘到期的 25 個每小時目標：連續兩個到期時點內每個目標都探到（不會每小時都輪空同一批）", () => {
+  it("M2 同一分鐘到期的 25 個每小時目標：沒輪到的下一分鐘就優先探（不會每小時都輪空同一批）", () => {
     const settings = new Settings(new Map());
     const ids: string[] = [];
     for (let i = 0; ids.length < 25; i++) if (hash32(`h${i}`) % 60 === 0) ids.push(`h${i}`);
     const targets: Target[] = ids.map((id) => ({ ...many(1, 60)[0]!, id }));
-    let cursor: string | null = null;
-    const seen = new Set<string>();
-    for (const m of [60_000, 60_060]) {
-      const r = pickDue(targets, m, settings, cursor);
-      expect(r.due).toHaveLength(PROBES_PER_ROUND);
-      r.due.forEach((t) => seen.add(t.id));
-      cursor = r.cursor;
-    }
-    expect(seen.size).toBe(25);
+    const owed = new Map<string, string>();
+    const first = pickDue(targets, 60_000, settings, owed);
+    expect(first.due).toHaveLength(PROBES_PER_ROUND);
+    first.owe.forEach((id) => owed.set(id, "60000"));
+    // 沒輪到的 5 個在下一分鐘（不是下一小時）就優先探
+    const next = pickDue(targets, 60_001, settings, owed);
+    expect(next.due.map((t) => t.id).sort()).toEqual([...first.owe].sort());
+    expect(next.drop.sort()).toEqual([...first.owe].sort());
+    expect(new Set([...first.due, ...next.due].map((t) => t.id)).size).toBe(25);
   });
 
-  it("M2 排程游標存在 D1：連續兩分鐘的 cron 合起來探到全部 25 個目標；沒超過上限時不寫游標", async () => {
+  /** 排程模擬：依序跑多輪 pickDue，把跨輪狀態接上；回每輪探到的 id。 */
+  function simulate(targets: Target[], from: number, rounds: number, init: { owed?: [string, string][] } = {}) {
+    const settings = new Settings(new Map());
+    const owed = new Map<string, string>(init.owed ?? []);
+    const probed: { minute: number; ids: string[] }[] = [];
+    for (let m = from; m < from + rounds; m++) {
+      const r = pickDue(targets, m, settings, owed);
+      expect(r.due.length, `minute ${m}`).toBeLessThanOrEqual(PROBES_PER_ROUND);
+      expect(owed.size, `minute ${m}`).toBeLessThanOrEqual(targets.length);
+      probed.push({ minute: m, ids: r.due.map((t) => t.id) });
+      r.drop.forEach((id) => owed.delete(id));
+      r.owe.forEach((id) => owed.set(id, new Date(m * MINUTE).toISOString()));
+    }
+    return probed;
+  }
+
+  /** 每個目標每次到期後，最多等 maxWait 輪（含到期那輪）就被探到；回違反的清單。 */
+  function lateDue(targets: Target[], probed: { minute: number; ids: string[] }[], maxWait: number): string[] {
+    const settings = new Settings(new Map());
+    const late: string[] = [];
+    const last = probed[probed.length - 1]!.minute;
+    for (const { minute } of probed) {
+      if (minute + maxWait > last) break;
+      for (const t of targets) {
+        if (!isDue(t, minute, settings)) continue;
+        const ok = probed.some((p) => p.minute >= minute && p.minute <= minute + maxWait && p.ids.includes(t.id));
+        if (!ok) late.push(`${t.id}@${minute}`);
+      }
+    }
+    return late;
+  }
+
+  const target = (id: string, interval: number): Target => ({
+    id, name: id, url: "https://x.example.com", interval_minutes: interval, enabled: 1, state: "up", state_since_utc: null, last_error: null,
+  });
+
+  it("M2 審查反例：25 個每分鐘目標＋1 個每 60 分鐘目標，排程狀態與 60 分鐘同步時，每小時那個也一定在 2 輪內探到", () => {
+    const settings = new Settings(new Map());
+    const targets = [...Array.from({ length: 25 }, (_, i) => target(`a${String(i).padStart(2, "0")}`, 1)), target("a07x", 60)];
+    let m0 = 60_000;
+    while (!isDue(targets[25]!, m0, settings)) m0++;
+    // 審查的到達狀態：a07x 到期那分鐘，前一輪剛跳過 a05–a09（排程位置在 a09 之後）
+    const prev = new Date((m0 - 1) * MINUTE).toISOString();
+    const probed = simulate(targets, m0, 600, { owed: ["a05", "a06", "a07", "a08", "a09"].map((id) => [id, prev] as [string, string]) });
+    expect(lateDue(targets, probed, Math.ceil(26 / PROBES_PER_ROUND))).toEqual([]);
+  });
+
+  it("M2 性質：隨機混合間隔（固定 seed）、多輪，每個到期目標最多等 ceil(目標數／上限) 輪就探到，單輪不超過上限", () => {
+    let seed = 20261208;
+    const rand = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const choices = [1, 1, 1, 2, 3, 5, 10, 15, 60];
+    for (let trial = 0; trial < 5; trial++) {
+      const targets = Array.from({ length: 40 }, (_, i) => target(`r${trial}-${String(i).padStart(2, "0")}`, choices[Math.floor(rand() * choices.length)]!));
+      const probed = simulate(targets, 100_000 + trial * 7, 1_000);
+      expect(lateDue(targets, probed, Math.ceil(40 / PROBES_PER_ROUND)), `trial ${trial}`).toEqual([]);
+    }
+  });
+
+  it("M2 欠探佇列存在 D1：連續兩分鐘的 cron 合起來探到全部 25 個目標；沒超過上限且沒有欠探時不寫", async () => {
     const s = setup();
     for (let i = 0; i < 25; i++) await addTarget(s.db, { id: `t${String(i).padStart(2, "0")}`, interval: 1, state: "up" });
     s.net.on(/\.example\.com\//, () => ready());
     await s.tick();
+    expect(await rows(`SELECT target_id FROM probe_owed`)).toHaveLength(5);
     s.clock.t = T0 + MINUTE;
     await s.tick();
     const hit = new Set(s.net.calls.filter((c) => c.url.includes(".example.com/")).map((c) => c.url));
     expect(hit.size).toBe(25);
-    expect(await rows(`SELECT key FROM ops_state WHERE key = 'probe.cursor'`)).toHaveLength(1);
 
+    // 降到 10 個：第一輪把剩下的欠探探完並清空，之後不再寫
     await s.db.run(`DELETE FROM probe_target WHERE id >= 't10'`);
-    await s.db.run(`DELETE FROM ops_state`);
     s.clock.t = T0 + 2 * MINUTE;
     await s.tick();
-    expect(await rows(`SELECT key FROM ops_state`)).toHaveLength(0);
+    expect(await rows(`SELECT target_id FROM probe_owed`)).toHaveLength(0);
+    const logStart = s.log.length;
+    s.clock.t = T0 + 3 * MINUTE;
+    await s.tick();
+    expect(s.log.slice(logStart).filter((l) => l.includes("probe_owed"))).toEqual([]);
   });
 
   it("M4 重試期間目標改了網址：舊網址的結果不覆寫新目標、不寫樣本、不推播", async () => {
