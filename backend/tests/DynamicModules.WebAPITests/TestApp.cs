@@ -428,10 +428,17 @@ public class TestApp : WebApplicationFactory<Program>
     /// <summary>PostgreSQL 模式的等鎖上限與用戶端逾時（秒）：全套平行跑時單一請求可能排隊很久，不讓 HttpClient 預設的 100 秒先斷掉。</summary>
     private const int PostgresLockTimeoutSeconds = 300;
 
+    /// <summary>
+    /// 用戶端逾時，兩種資料庫一致（所有測試 client 都經過這裡，不在個別測試另設）。SQLite 也不用 HttpClient 預設的 100 秒：
+    /// 經 HTTP 開大套件是已知的長請求（開庫存在 8 核閒置機約 60 秒、CI 平行跑超過 100 秒，逐欄實例化的效能見票 #265），
+    /// 預設值會讓請求在伺服器還在做時被用戶端中止。真卡死仍由各測試自己的上限（WaitAsync、停滯判斷）抓。
+    /// </summary>
+    private static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(PostgresLockTimeoutSeconds + 60);
+
     protected override void ConfigureClient(HttpClient client)
     {
         base.ConfigureClient(client);
-        if (TestDatabase.IsPostgres) client.Timeout = TimeSpan.FromSeconds(PostgresLockTimeoutSeconds + 60);
+        client.Timeout = ClientTimeout;
     }
 
     /// <summary>預設以 admin 身分；傳 null 則完全不帶 X-User。</summary>
