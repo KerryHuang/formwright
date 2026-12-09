@@ -41,6 +41,16 @@ public abstract class OrderToShipmentTests : IDisposable
         return db.Set<AppIntegration>().AsNoTracking().Single(x => x.AppId == appId && x.Code == code).Status;
     }
 
+    /// <summary>整合登記的轉換 id（所有整合裡 ConversionIds 該代號的那一筆，只允許一個擁有者登記）。</summary>
+    private long RegisteredConversionId(string appKey, string conversionKey)
+    {
+        using var scope = _app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+        var appId = db.Set<App>().AsNoTracking().Single(a => a.Key == appKey).Id;
+        return db.Set<AppIntegration>().AsNoTracking().Where(x => x.AppId == appId).AsEnumerable()
+            .Select(x => IntegrationItems.TryParse(x.ItemsJson)).Single(i => i is not null && i.ConversionIds.ContainsKey(conversionKey))!.ConversionIds[conversionKey];
+    }
+
     private static string? Zh(JsonElement i18n) => i18n.GetProperty("zh-TW").GetString();
 
     private sealed record Setup(InventoryRig Rig, long Main, long A100, long Service, long Customer);
@@ -621,6 +631,13 @@ public abstract class OrderToShipmentTests : IDisposable
 
             await _sales.OpenAsync("crm"); // 開啟另一個積木包會觸發全體調和
 
+            // 調和後登記仍是原本的 id，沒有被改成客戶重建的新 id
+            RegisteredConversionId("inventory", Conversion).Should().Be(original.Id, "調和不能把登記改成客戶重建的轉換");
+
+            // 庫存開著：帶 fulfills 的重建轉換設計器刪除被擋（目標模組屬庫存），關閉後才能刪；刪除要真的動到資料列
+            var openDelete = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
+            openDelete.StatusCode.Should().Be(HttpStatusCode.BadRequest, await openDelete.Content.ReadAsStringAsync());
+            ConversionCount(Conversion).Should().Be(1);
             (await _admin.PostAsJsonAsync($"{Base}/apps/inventory/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
             var preview = await DeletePreviewAsync("inventory");
             await _admin.DeleteAsync($"{Base}/apps/inventory?purged={preview.GetProperty("purgedTotal").GetInt32()}");
@@ -629,6 +646,11 @@ public abstract class OrderToShipmentTests : IDisposable
                 scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<DynamicModules.Domain.Entities.Dynamic.Conversion>()
                     .AsNoTracking().Where(c => c.Key == Conversion).Select(c => c.Id).ToList()
                     .Should().Equal([recreated], "客戶重建的轉換不屬於整合，調和不能認領，刪除擁有者也不能刪");
+
+            // 擁有者已刪、沒有任何積木包認它：設計器刪除照常成功，並確實刪的是客戶重建的那一筆
+            var finalDelete = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
+            finalDelete.StatusCode.Should().Be(HttpStatusCode.OK, await finalDelete.Content.ReadAsStringAsync());
+            ConversionCount(Conversion).Should().Be(0);
         }
     }
 }
