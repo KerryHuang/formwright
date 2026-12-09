@@ -61,9 +61,10 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
         private readonly System.Diagnostics.Stopwatch _watch = new();
 
         /// <summary>
-        /// 關卡二之前是結構建立（約 21 秒的 SQL，閒置的開發機實測）。這裡只看關卡有沒有進入，用固定上限，不看進度（建結構的進度回報是 #256 之後才有）。
-        /// 本機 CPU 加壓（核心數 2 倍的 yes）實測 51～54 秒，CI 共用核心更慢，原本的 60 秒餘裕不到 2 倍；
-        /// 放寬到 180 秒仍會抓到真卡死（卡死時狀態會變成非 running 而立刻報錯，見 WaitGateAsync）。票 #126。
+        /// 關卡二之前是結構建立（開十個應用程式、建報表與儀表板）。票 #126 時約 21 秒，之後隨套件內容成長：
+        /// txh（2026-12-09，8 核閒置開發機）main 已要 92 秒、txh 129 秒，其中開庫存一步 61 秒；CI 約慢 1.4 倍，整段超過 180 秒。
+        /// 所以上限改成「連續這麼久沒有進度」：#256 之後建結構每完成一步都回報進度，套件變大不會誤報，真卡死仍會在一個上限內抓到
+        /// （單步最慢的開庫存在 CI 約 85 秒，留 2 倍餘裕）。背景產生提早失敗時狀態變成非 running，照樣立刻報錯。
         /// </summary>
         private static readonly TimeSpan GateTwoTimeout = TimeSpan.FromSeconds(180);
 
@@ -95,18 +96,27 @@ public sealed class DemoDataApiTests(DemoDataApiTests.DemoGeneratedFixture gen) 
             Final = await PollUntilDone(Admin);
         }
 
-        /// <summary>等關卡進入；背景產生已不是 running（提早失敗或完成）就立刻報錯，訊息帶關卡名、首次 POST 與 runner 狀態快照。</summary>
+        /// <summary>
+        /// 等關卡進入；背景產生已不是 running（提早失敗或完成）就立刻報錯，訊息帶關卡名、首次 POST 與 runner 狀態快照。
+        /// <paramref name="timeout"/> 是「沒有進度」的上限：狀態的 done 每增加一次就重新起算；狀態沒有 done 時不延長，等同固定上限。
+        /// </summary>
         private async Task WaitGateAsync(string name, DemoGate gate, TimeSpan timeout)
         {
             var deadline = DateTime.UtcNow + timeout;
+            var lastDone = -1;
             while (true)
             {
                 if (await Task.WhenAny(gate.Entered.Task, Task.Delay(200)) == gate.Entered.Task) return;
                 var snapshot = await JsonOf(await Admin.GetAsync(Status));
                 var state = snapshot.TryGetProperty("state", out var st) ? st.GetString() : null;
+                if (snapshot.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.Number && d.GetInt32() > lastDone)
+                {
+                    lastDone = d.GetInt32();
+                    deadline = DateTime.UtcNow + timeout;
+                }
                 if (state != "running" || DateTime.UtcNow > deadline)
                     throw new InvalidOperationException(
-                        $"等不到{name}（{(state != "running" ? "背景產生已不是 running" : $"逾時 {timeout.TotalSeconds:0} 秒")}）。" +
+                        $"等不到{name}（{(state != "running" ? "背景產生已不是 running" : $"連續 {timeout.TotalSeconds:0} 秒沒有進度")}）。" +
                         $"首次 POST：{FirstPostStatus} {FirstPostBody}；runner 狀態：{snapshot}；{Diagnostics()}");
             }
         }
