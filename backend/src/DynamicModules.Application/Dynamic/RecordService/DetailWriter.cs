@@ -288,7 +288,8 @@ public class DetailWriter(
         var refFilled = systemKeys.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(set.Child, input, previous, validRefKeys, chainHeader, changedParentRefs ?? new HashSet<long>(),
-            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, chainDefaults, manualKeys));
+            RecordValueProcessor.WritablePredicate(set.Child, previous, set.Permissions, registry, userIds, time.Today), ct, chainDefaults, manualKeys,
+            new HashSet<string>([.. row.SystemKeys ?? new HashSet<string>(), .. picked.SystemKeys, .. refFilled])));
         systemKeys.UnionWith(picked.SystemKeys);
         if (row.SystemKeys is not null) systemKeys.UnionWith(row.SystemKeys);
         systemKeys.UnionWith(await lookupFill.ApplyAsync(set.Child, input, previous, chainHeader, record?.Id,

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -23,7 +24,7 @@ public class ChainLookupMissTests : IDisposable
 
     public void Dispose() => _app.Dispose();
 
-    private static string Package(bool required, bool defaultToday = false) => $$"""
+    private static string Package(bool required, bool defaultToday = false, bool readOnlyDay = false) => $$"""
         {
           "format": "formwright-app", "formatVersion": 23,
           "manifest": { "id": "chain-miss", "version": "1.0.0", "name": { "zh-TW": "查不到測試" } },
@@ -36,7 +37,7 @@ public class ChainLookupMissTests : IDisposable
             { "code": "quote", "key": "cm-quote", "name": { "zh-TW": "報價" }, "kind": "standalone", "titleField": "ccy",
               "blocks": [ { "code": "main", "label": { "zh-TW": "基本" }, "collapsed": false, "columns": 2, "fields": [
                 { "code": "ccy", "type": "text", "label": { "zh-TW": "ccy" }, "config": { "required": true } },
-                { "code": "qday", "type": "date", "label": { "zh-TW": "報價日" }, "config": { "defaultToday": {{(defaultToday ? "true" : "false")}} } },
+                { "code": "qday", "type": "date", "label": { "zh-TW": "報價日" }, "config": { "defaultToday": {{(defaultToday ? "true" : "false")}}, "readOnly": {{(readOnlyDay ? "true" : "false")}} } },
                 { "code": "fx", "type": "decimal", "label": { "zh-TW": "匯率" },
                   "config": { "scale": 4, "required": {{(required ? "true" : "false")}},
                     "defaultChain": [ { "lookup": { "module": "rate",
@@ -46,9 +47,9 @@ public class ChainLookupMissTests : IDisposable
         }
         """;
 
-    private async Task Open(bool required = true, bool defaultToday = false)
+    private async Task Open(bool required = true, bool defaultToday = false, bool readOnlyDay = false)
     {
-        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package(required, defaultToday), Encoding.UTF8, "application/json"));
+        var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package(required, defaultToday, readOnlyDay), Encoding.UTF8, "application/json"));
         imported.StatusCode.Should().Be(HttpStatusCode.Created, await imported.Content.ReadAsStringAsync());
         (await _admin.PostAsJsonAsync($"{Apps}/packages/chain-miss/open", new { })).StatusCode.Should().Be(HttpStatusCode.Created);
     }
@@ -135,6 +136,41 @@ public class ChainLookupMissTests : IDisposable
         values = (await JsonOf(blank)).GetProperty("values");
         (values.TryGetProperty(k["報價日"], out var day) && day.ValueKind != JsonValueKind.Null).Should().BeFalse("明確送空白，日期存空白");
         (values.TryGetProperty(k["匯率"], out var fx) && fx.ValueKind != JsonValueKind.Null).Should().BeFalse("日期空白，查表不帶值");
+    }
+
+    /// <summary>
+    /// 預設今天的查表日期也要尊重受信任的系統輸入（txh codex 複審）：內部新增以系統身分送入使用者寫不了的日期（SystemKeys），
+    /// 存下的是系統送的值，查表也要用它；系統明確送空白時同樣不補今天。否則查到的匯率和存下的日期對不上。
+    /// </summary>
+    [Fact]
+    public async Task DefaultToday_SystemKeyDate_LooksUpWithTheSystemValue_SystemNull_StaysBlank()
+    {
+        await Open(required: false, defaultToday: true, readOnlyDay: true);
+        await AddRate("USD", "2000-01-01", 31.8m);
+        await AddRate("USD", "2021-06-01", 99m);
+        var k = await Keys("cm-quote");
+
+        async Task<Dictionary<string, JsonElement?>> SystemCreate(string? day)
+        {
+            using var scope = _app.Services.CreateScope();
+            var mediator = scope.ServiceProvider.GetRequiredService<MediatR.IMediator>();
+            using var acting = DynamicModules.Application.Common.Acting.ActingScope.Begin("admin");
+            var result = await mediator.Send(new DynamicModules.Application.Dynamic.RecordService.Commands.CreateRecord.CreateRecordRequest(
+                "cm-quote", new Dictionary<string, JsonElement?>
+                {
+                    [k["ccy"]] = JsonSerializer.SerializeToElement("USD"), [k["報價日"]] = JsonSerializer.SerializeToElement(day)
+                }, SystemKeys: new HashSet<string> { k["報價日"] }));
+            result.IsSuccess.Should().BeTrue(string.Join("；", result.Errors.SelectMany(e => e.Value)));
+            return ((DynamicModules.Application.Dynamic.RecordService.Data.DynamicRecordResponse)result.Data!).Values;
+        }
+
+        var dated = await SystemCreate("2020-06-01");
+        dated[k["報價日"]]!.Value.GetString().Should().Be("2020-06-01", "系統送的日期照存");
+        dated[k["匯率"]]!.Value.GetDecimal().Should().Be(31.8m, "查表用系統送的日期，不是今天");
+
+        var blank = await SystemCreate(null);
+        (blank.GetValueOrDefault(k["報價日"]) is { ValueKind: not JsonValueKind.Null }).Should().BeFalse("系統明確送空白，日期存空白");
+        (blank.GetValueOrDefault(k["匯率"]) is { ValueKind: not JsonValueKind.Null }).Should().BeFalse("日期空白，查表不帶值");
     }
 
     [Fact]

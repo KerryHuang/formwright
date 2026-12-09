@@ -52,7 +52,8 @@ public class RecordCreator(
         var refFilled = systemKeys.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         systemKeys.UnionWith(await chainFill.ApplyAsync(module, filled, null, validRefKeys, null, new HashSet<long>(),
-            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, chainDefaults));
+            RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct, chainDefaults,
+            trusted: new HashSet<string>([.. SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys), .. refFilled])));
         systemKeys.UnionWith(picked.SystemKeys);
         if (extraSystemKeys is not null) systemKeys.UnionWith(extraSystemKeys);
         systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys),

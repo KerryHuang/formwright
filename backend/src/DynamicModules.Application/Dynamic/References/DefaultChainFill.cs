@@ -27,11 +27,13 @@ public class DefaultChainFill(
 {
     /// <param name="parentValues">明細列的表頭值（這次存檔後）；表頭模組或不需要時 null。</param>
     /// <param name="changedParentRefIds">這次請求改了值的表頭參照欄位 Id。</param>
+    /// <param name="trusted">受信任的系統輸入（請求的 SystemKeys、前一步 fill 寫入的鍵）：之後 RecordValueProcessor 會當成已提供照存，
+    /// 「預設今天」判斷沒提供值時要一併算進來。</param>
     public async Task<IReadOnlySet<string>> ApplyAsync(
         Module module, Dictionary<string, JsonElement?> input, IReadOnlyDictionary<string, JsonElement?>? previous,
         IReadOnlyDictionary<long, IReadOnlySet<string>> validRefKeys, IReadOnlyDictionary<string, JsonElement?>? parentValues,
         IReadOnlySet<long> changedParentRefIds, Func<Field, bool> userCanWrite, CancellationToken ct,
-        Dictionary<string, JsonElement?>? defaults = null, IReadOnlySet<string>? manual = null)
+        Dictionary<string, JsonElement?>? defaults = null, IReadOnlySet<string>? manual = null, IReadOnlySet<string>? trusted = null)
     {
         var systemKeys = new HashSet<string>();
         var chainedRefs = new HashSet<long>();                                   // 這次被鏈帶出或清空的參照欄位：要接著跑 fill
@@ -122,12 +124,16 @@ public class DefaultChainFill(
             var row = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);
             foreach (var (key, value) in input) row[key] = value;
             // 新增時「預設今天」的日期欄位在這一步之後才補值：查表用的單據日期（報價日期等）要先當成今天，否則查不到。
-            // 只補 RecordValueProcessor 也會補的（沒提供值、沒凍結；寫不了的欄位帶了值也算沒提供）：使用者明確送空白時存下的日期是空白，查表也不能用今天
+            // 只補 RecordValueProcessor 也會補的（沒提供值、沒凍結；寫不了的欄位帶了值也算沒提供，受信任的系統輸入除外）：
+            // 使用者或系統明確送空白時存下的日期是空白，查表也不能用今天；系統送的日期照存，查表也用它
             if (previous is null)
-                foreach (var f in fields.Where(f => f.Config.DefaultToday && !(userCanWrite(f) && input.ContainsKey(f.Key)) && frozen?.ContainsKey(f.Id) != true))
+                foreach (var f in fields.Where(f => f.Config.DefaultToday && !(Provided(f) && input.ContainsKey(f.Key)) && frozen?.ContainsKey(f.Id) != true))
                     row[f.Key] = JsonSerializer.SerializeToElement(time.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
             return row;
         }
+
+        // 同 RecordValueProcessor 的 Writable：系統寫入的鍵不看使用者能不能寫
+        bool Provided(Field f) => userCanWrite(f) || trusted?.Contains(f.Key) == true || systemKeys.Contains(f.Key);
 
         bool OwnRefChanged(long refFieldId)
         {
