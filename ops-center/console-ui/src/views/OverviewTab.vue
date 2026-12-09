@@ -29,6 +29,18 @@ onMounted(async () => {
         <p :class="{ bad: data.probes.down > 0 }">掛掉 {{ data.probes.down }}</p>
         <p class="muted">未判定 {{ data.probes.unknown }}　停用 {{ data.probes.disabled }}　共 {{ data.probes.total }} 個啟用中</p>
       </section>
+      <section class="card">
+        <h3>雲端實例</h3>
+        <p class="big">{{ data.instances.ok }} <small>推送正常</small></p>
+        <p :class="{ bad: data.instances.stale > 0 }">推送中斷 {{ data.instances.stale }}</p>
+        <p class="muted">還沒推過 {{ data.instances.unknown }}　共 {{ data.instances.total }} 個　<a href="/instances">看實例</a></p>
+      </section>
+      <section class="card">
+        <h3>未結事件</h3>
+        <p class="big" :class="{ bad: data.openIncidents.critical > 0 }">{{ data.openIncidents.critical }} <small>嚴重</small></p>
+        <p>警告 {{ data.openIncidents.warning }}　資訊 {{ data.openIncidents.info }}</p>
+        <p class="muted"><a href="/incidents">看事件</a></p>
+      </section>
       <section v-for="c in data.channels" :key="c.channel" class="card">
         <h3>{{ c.channel === "telegram" ? "Telegram" : "Email" }} 通道</h3>
         <p :class="{ bad: c.consecutiveFailures > 0 }">連續失敗 {{ c.consecutiveFailures }} 次</p>

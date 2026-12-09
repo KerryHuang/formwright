@@ -20,6 +20,23 @@ export const LABEL_TEXT: Record<string, string> = { customer: "客戶安裝", de
 
 export const STATE_TEXT: Record<string, string> = { up: "正常", down: "掛掉", unknown: "未判定" };
 
+export const PUSH_STATE_TEXT: Record<string, string> = { ok: "正常", stale: "推送中斷", unknown: "還沒推過" };
+
+export const KEY_STATE_TEXT: Record<string, string> = { active: "使用中", retiring: "輪替中（到期停用）", revoked: "已撤銷" };
+
+export const INCIDENT_STATUS_TEXT: Record<string, string> = { open: "未處理", acknowledged: "客戶已確認", resolved: "已結案" };
+
+export const SEVERITY_ICON: Record<string, string> = { info: "🔵", warning: "🟠", critical: "🔴" };
+
+export const TRANSITION_TEXT: Record<string, string> = {
+  opened: "新開", regressed: "回歸", escalated: "升級", deescalated: "降級", resolved: "結案", vanished: "從快照消失（記為結案）", vendorAck: "廠商確認",
+};
+
+export const RESOLVED_REASON_TEXT: Record<string, string> = {
+  recovered: "已恢復", expired: "逾期自動結案", ruleResumed: "規則已恢復", ruleDeleted: "規則已刪除", manual: "客戶手動結案",
+  missingFromSnapshot: "從快照消失",
+};
+
 export const WARNING_TEXT: Record<string, string> = {
   probeScheduleFull: "探測排程已滿：有一分鐘到期的目標超過單輪上限，超出的目標延到下一分鐘優先探",
   emailFallbackNotConfigured: "Email 備援已開但未設定",

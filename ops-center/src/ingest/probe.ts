@@ -22,6 +22,8 @@ export interface Target {
   state: "unknown" | "up" | "down";
   state_since_utc: string | null;
   last_error: string | null;
+  /** 關聯的雲端實例（o3c，§6.3）；控制台讀取時才帶。 */
+  instance_id?: string | null;
 }
 
 export interface ProbeResult {

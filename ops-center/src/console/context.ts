@@ -11,6 +11,8 @@ export interface ConsoleEnv extends ChannelEnv {
   CONSOLE_SESSION_KEY?: string;
   /** Email 備援開關（wrangler 部署設定，`on`＝開，其他值＝關；O3-T28）。 */
   CONSOLE_LOGIN_EMAIL_FALLBACK?: string;
+  /** 推送金鑰的密封金鑰（o3c，§5.3；ingest 與 console 設同一個值）。沒設時不能新增金鑰。 */
+  KEY_SEALING_KEY?: string;
 }
 
 export interface ConsoleDeps {

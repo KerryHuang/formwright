@@ -9,11 +9,12 @@ const emit = defineEmits<{ select: [id: string | null] }>();
 const list = ref<Probe[] | null>(null);
 const detail = ref<ProbeDetail | null>(null);
 const message = ref("");
-const form = ref({ id: "", name: "", url: "", interval: "" });
+const form = ref({ id: "", name: "", url: "", interval: "", instanceId: "" });
 const showForm = ref(false);
 
 function errText(e: unknown): string {
   if (e instanceof ApiError) {
+    if (e.code === "invalidInput" && e.detail.field === "instanceId") return "找不到這個雲端實例代碼";
     if (e.code === "invalidInput") return `欄位不合格：${String(e.detail.field ?? "")}`;
     if (e.code === "duplicate") return "代碼已存在";
     return `失敗（${e.code}）`;
@@ -47,8 +48,9 @@ async function create(): Promise<void> {
       name: form.value.name,
       url: form.value.url.trim(),
       intervalMinutes: form.value.interval.trim() === "" ? null : toNumber(form.value.interval),
+      instanceId: form.value.instanceId.trim() === "" ? null : form.value.instanceId.trim(),
     });
-    form.value = { id: "", name: "", url: "", interval: "" };
+    form.value = { id: "", name: "", url: "", interval: "", instanceId: "" };
     showForm.value = false;
     await load();
   } catch (e) {
@@ -71,6 +73,12 @@ async function changeInterval(p: Probe): Promise<void> {
   const v = prompt("探測間隔（分鐘，留空＝沿用出廠設定）", p.intervalMinutes == null ? "" : String(p.intervalMinutes));
   if (v === null) return;
   await patch(p, { intervalMinutes: v.trim() === "" ? null : toNumber(v) });
+}
+
+async function changeInstance(p: Probe): Promise<void> {
+  const v = prompt("關聯的雲端實例代碼（留空＝不關聯）。關聯後，實例整台掛掉時只推探測掛掉，不再多推「推送中斷」。", p.instanceId ?? "");
+  if (v === null) return;
+  await patch(p, { instanceId: v.trim() === "" ? null : v.trim() });
 }
 
 async function remove(p: Probe): Promise<void> {
@@ -103,6 +111,7 @@ watch(() => props.selected, loadDetail, { immediate: true });
         <label>名稱<input v-model="form.name" required maxlength="60" /></label>
         <label>網址（只收 https 公開網址，不收 localhost 與內網）<input v-model="form.url" required type="url" placeholder="https://…/api/health/ready" /></label>
         <label>間隔（分鐘，留空＝沿用出廠設定）<input v-model="form.interval" inputmode="numeric" /></label>
+        <label>關聯的雲端實例代碼（選填）<input v-model="form.instanceId" pattern="[a-z0-9][a-z0-9-]{0,39}" /></label>
         <button type="submit">建立</button>
       </form>
       <p v-if="!list" class="muted">載入中…</p>
@@ -120,6 +129,7 @@ watch(() => props.selected, loadDetail, { immediate: true });
           </dl>
           <div class="actions">
             <button type="button" class="ghost" @click="changeInterval(p)">改間隔</button>
+            <button type="button" class="ghost" @click="changeInstance(p)">{{ p.instanceId ? `實例 ${p.instanceId}` : "關聯實例" }}</button>
             <button type="button" class="ghost" @click="patch(p, { enabled: !p.enabled })">{{ p.enabled ? "停用" : "啟用" }}</button>
             <button type="button" class="ghost danger" @click="remove(p)">刪除</button>
           </div>

@@ -44,6 +44,9 @@ export interface Overview {
   writesDailyQuota: number;
   /** 近 24 小時新出現的客戶匿名指紋數（o3b）。 */
   anonNew24h: number;
+  /** 雲端實例推送狀態與未結事件（o3c）。 */
+  instances: { total: number; ok: number; stale: number; unknown: number };
+  openIncidents: { critical: number; warning: number; info: number };
   warnings: string[];
 }
 
@@ -60,6 +63,7 @@ export interface Probe {
   availability24h?: number | null;
   lastLatencyMs?: number | null;
   lastSampleUtc?: string | null;
+  instanceId: string | null;
 }
 
 export interface ProbeDetail {
@@ -119,4 +123,72 @@ export interface Release {
   withdrawn: boolean;
   createdUtc: string;
   updatedUtc: string;
+}
+
+export interface Instance {
+  id: string;
+  name: string;
+  muted: boolean;
+  version: string | null;
+  commit: string | null;
+  database: string | null;
+  lastPushUtc: string | null;
+  pushState: "unknown" | "ok" | "stale";
+  pushStateSinceUtc: string | null;
+  probeState: "up" | "down" | "unknown" | null;
+  openIncidents: number;
+  createdUtc: string;
+}
+
+export interface PushKey {
+  keyId: string;
+  state: "active" | "retiring" | "revoked";
+  createdUtc: string;
+  retireAfterUtc: string | null;
+  revokedUtc: string | null;
+  lastUsedUtc: string | null;
+}
+
+export interface InstanceDetail {
+  instance: Instance;
+  probes: { id: string; name: string; state: string; enabled: boolean }[];
+  keys: PushKey[];
+}
+
+export interface Incident {
+  instanceId: string;
+  instanceName: string;
+  fingerprint: string;
+  source: string;
+  category: string;
+  categoryText: string;
+  severity: "info" | "warning" | "critical";
+  severityText: string;
+  reportedSeverity: string;
+  raised: boolean;
+  status: "open" | "acknowledged" | "resolved";
+  code: string;
+  title: string;
+  moduleKey: string | null;
+  ruleKind: string | null;
+  ruleId: number | null;
+  route: string | null;
+  count: number;
+  firstSeenUtc: string;
+  lastSeenUtc: string;
+  firstVersion: string;
+  lastVersion: string;
+  lastRequestId: string | null;
+  regression: boolean;
+  reopenCount: number;
+  openedUtc: string;
+  resolvedUtc: string | null;
+  resolvedReason: string | null;
+  vendorAckUtc: string | null;
+  lastNotifiedUtc: string | null;
+}
+
+export interface IncidentDetail {
+  incident: Incident;
+  history: { transition: string; severity: string; createdUtc: string; detail: string | null }[];
 }

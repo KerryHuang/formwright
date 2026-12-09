@@ -9,6 +9,7 @@ import { effectiveInterval, isDue, PROBES_PER_ROUND, type Target } from "../inge
 import type { ConsoleCtx, SessionInfo } from "./context";
 import { auditStmt, auditStmtIf, error, json } from "./http";
 import { anonNewIn24h } from "./anon";
+import { cloudOverview, INSTANCE_ID_RE } from "./cloud";
 import { isPublicHost } from "./public-host";
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -53,6 +54,7 @@ export async function overview(c: ConsoleCtx): Promise<Response> {
       };
     }),
     anonNew24h: await anonNewIn24h(c),
+    ...(await cloudOverview(c)),
     writesTodayEstimate: (await estimateWrites(c.db, dayStart(now), now + 1)) +
       anonWrites((await c.anon.first<{ accepted: number }>(`SELECT accepted FROM anon_daily WHERE day = ?`, iso(now).slice(0, 10)))?.accepted ?? 0),
     writesDailyQuota: D1_FREE_DAILY_WRITES,
@@ -64,7 +66,7 @@ export async function listProbes(c: ConsoleCtx): Promise<Response> {
   const settings = await loadSettings(c.db);
   const since = iso(c.rt.now() - DAY);
   const targets = await c.db.all<Target & { created_utc: string }>(
-    `SELECT id, name, url, interval_minutes, enabled, state, state_since_utc, last_error, created_utc FROM probe_target ORDER BY name`,
+    `SELECT id, name, url, interval_minutes, enabled, state, state_since_utc, last_error, instance_id, created_utc FROM probe_target ORDER BY name`,
   );
   const stats = await c.db.all<{ target_id: string; total: number; ok: number }>(
     `SELECT target_id, COUNT(*) AS total, SUM(ok) AS ok FROM probe_sample WHERE sampled_utc >= ? GROUP BY target_id`, since,
@@ -96,13 +98,14 @@ function targetDto(t: Target, settings: Settings) {
     state: t.state,
     stateSinceUtc: t.state_since_utc,
     lastError: t.last_error,
+    instanceId: t.instance_id ?? null,
   };
 }
 
 export async function probeDetail(c: ConsoleCtx, id: string): Promise<Response> {
   const settings = await loadSettings(c.db);
   const t = await c.db.first<Target>(
-    `SELECT id, name, url, interval_minutes, enabled, state, state_since_utc, last_error FROM probe_target WHERE id = ?`, id,
+    `SELECT id, name, url, interval_minutes, enabled, state, state_since_utc, last_error, instance_id FROM probe_target WHERE id = ?`, id,
   );
   if (!t) return error("notFound", 404);
   const now = c.rt.now();
@@ -155,6 +158,14 @@ function validInterval(v: unknown): number | null {
   }
 }
 
+/** 關聯的雲端實例（§6.3：推送中斷與探測掛掉的抑制靠它）；null＝不關聯。實例不存在時拒收。 */
+async function validInstance(c: ConsoleCtx, v: unknown): Promise<string | null> {
+  if (v === null) return null;
+  if (typeof v !== "string" || !INSTANCE_ID_RE.test(v)) throw new InputError("instanceId");
+  if (!(await c.db.first(`SELECT id FROM instance WHERE id = ?`, v))) throw new InputError("instanceId");
+  return v;
+}
+
 function strictKeys(body: Record<string, unknown>, allowed: string[]): void {
   for (const k of Object.keys(body)) if (!allowed.includes(k)) throw new InputError(k);
 }
@@ -177,19 +188,20 @@ async function withInput(fn: () => Promise<Response>): Promise<Response> {
 export function createProbe(c: ConsoleCtx, s: SessionInfo, req: Request): Promise<Response> {
   return withInput(async () => {
     const b = await readBody(req);
-    strictKeys(b, ["id", "name", "url", "intervalMinutes"]);
+    strictKeys(b, ["id", "name", "url", "intervalMinutes", "instanceId"]);
     if (typeof b.id !== "string" || !ID_RE.test(b.id)) throw new InputError("id");
     const name = validName(b.name);
     const url = validUrl(b.url);
     const interval = validInterval(b.intervalMinutes ?? null);
+    const instanceId = await validInstance(c, b.instanceId ?? null);
     const now = c.rt.now();
     // 稽核與新增同一批（§13.2）：稽核排在前面、以「目標還不存在」為條件，重複新增時兩者都不寫
     const [, inserted] = await c.db.batch([
       auditStmtIf(c.db, now, { actor: "vendor", sessionRef: s.ref, action: "probe.create", target: b.id, summary: url },
         `NOT EXISTS (SELECT 1 FROM probe_target WHERE id = ?)`, [b.id]),
       c.db.stmt(
-        `INSERT OR IGNORE INTO probe_target (id, name, url, interval_minutes, enabled, state, created_utc) VALUES (?, ?, ?, ?, 1, 'unknown', ?)`,
-        b.id, name, url, interval, iso(now),
+        `INSERT OR IGNORE INTO probe_target (id, name, url, interval_minutes, enabled, state, instance_id, created_utc) VALUES (?, ?, ?, ?, 1, 'unknown', ?, ?)`,
+        b.id, name, url, interval, instanceId, iso(now),
       ),
     ]);
     if (inserted !== 1) return error("duplicate", 409);
@@ -200,7 +212,7 @@ export function createProbe(c: ConsoleCtx, s: SessionInfo, req: Request): Promis
 export function updateProbe(c: ConsoleCtx, s: SessionInfo, id: string, req: Request): Promise<Response> {
   return withInput(async () => {
     const b = await readBody(req);
-    strictKeys(b, ["name", "url", "intervalMinutes", "enabled"]);
+    strictKeys(b, ["name", "url", "intervalMinutes", "enabled", "instanceId"]);
     const t = await c.db.first<{ url: string }>(`SELECT url FROM probe_target WHERE id = ?`, id);
     if (!t) return error("notFound", 404);
     const sets: string[] = [];
@@ -218,6 +230,7 @@ export function updateProbe(c: ConsoleCtx, s: SessionInfo, id: string, req: Requ
       if (typeof b.enabled !== "boolean") throw new InputError("enabled");
       sets.push("enabled = ?"); params.push(b.enabled ? 1 : 0); changed.push("enabled");
     }
+    if ("instanceId" in b) { sets.push("instance_id = ?"); params.push(await validInstance(c, b.instanceId)); changed.push("instanceId"); }
     if (sets.length === 0) throw new InputError("body");
     const now = c.rt.now();
     await c.db.batch([

@@ -8,6 +8,7 @@ import { realRuntime } from "../shared/runtime";
 import { anonDetail, createRelease, listAnon, listReleases, updateRelease } from "./anon";
 import { createProbe, deleteProbe, listProbes, listSettings, notifyTest, overview, probeDetail, putSetting, updateProbe } from "./api";
 import type { ConsoleCtx, ConsoleDeps, ConsoleEnv, SessionInfo } from "./context";
+import { ackIncident, createInstance, createKey, incidentDetail, instanceDetail, listIncidents, listInstances, revokeKey, updateInstance } from "./cloud";
 import { importSessionKey } from "./crypto";
 import { error } from "./http";
 import { listSessions, logout, logoutAll, requestCode, verifyCode } from "./login";
@@ -76,6 +77,20 @@ async function route(c: ConsoleCtx, s: SessionInfo, req: Request, path: string):
     if (m === "PATCH") return updateProbe(c, s, id, req);
     if (m === "DELETE") return deleteProbe(c, s, id);
   }
+  if (path === "/api/instances" && m === "GET") return listInstances(c);
+  if (path === "/api/instances" && m === "POST") return createInstance(c, s, req);
+  if (path === "/api/incidents" && m === "GET") return listIncidents(c, new URL(req.url));
+  const instance = /^\/api\/instances\/([a-z0-9-]+)$/.exec(path);
+  if (instance && m === "GET") return instanceDetail(c, instance[1]!);
+  if (instance && m === "PATCH") return updateInstance(c, s, instance[1]!, req);
+  const keys = /^\/api\/instances\/([a-z0-9-]+)\/keys$/.exec(path);
+  if (keys && m === "POST") return createKey(c, s, keys[1]!);
+  const revoke = /^\/api\/instances\/([a-z0-9-]+)\/keys\/([a-z0-9-]+)\/revoke$/.exec(path);
+  if (revoke && m === "POST") return revokeKey(c, s, revoke[1]!, revoke[2]!);
+  const incident = /^\/api\/incidents\/([a-z0-9-]+)\/([0-9a-f]{16})$/.exec(path);
+  if (incident && m === "GET") return incidentDetail(c, incident[1]!, incident[2]!);
+  const ack = /^\/api\/incidents\/([a-z0-9-]+)\/([0-9a-f]{16})\/ack$/.exec(path);
+  if (ack && m === "POST") return ackIncident(c, s, ack[1]!, ack[2]!);
   const setting = /^\/api\/settings\/([A-Za-z0-9.]+)$/.exec(path);
   if (setting && m === "PUT") return putSetting(c, s, setting[1]!, req);
   return error("notFound", 404);

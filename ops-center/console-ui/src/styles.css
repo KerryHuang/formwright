@@ -107,6 +107,8 @@ input {
 /* 匿名回報（o3b）：篩選列在手機直排；呼叫框自己橫捲；例外型別與路由長字斷行 */
 .filters { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: end; margin-bottom: 0.75rem; }
 .filters label { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; flex: 1 1 8rem; }
+/* 事件分頁（o3c）：實例名稱可能很長，下拉選單不得撐寬版面 */
+.filters select { max-width: 100%; min-width: 0; }
 .wrap { overflow-wrap: anywhere; min-width: 0; text-align: left; }
 .frames { overflow-x: auto; max-width: 100%; padding: 0.5rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 0.8rem; }
 
