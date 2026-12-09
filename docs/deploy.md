@@ -100,6 +100,8 @@ GitHub Deployments：Render 的部署寫入環境 `demo`（附 Demo 網址）；
 | `Attachments__MaxBytes`、`Attachments__MaxFilesPerField`、`Attachments__AllowedExtensions__0`… | 附件政策在這個環境的預設值，見下方「附件設定與政策預設值」 |
 | `App__PublicUrl` | 站台對外網址（例如 `https://erp.example.com`），帳號信（驗證信）與告警信裡的連結、AI 連線的伺服器網址與來源檢查都用它；不用請求的 Host 標頭。要填完整網址（含 `https://`），格式不對的值會被忽略並在啟動 log 記警告（`App__PublicUrl` 填錯時改讀舊鍵）；正式環境用 `http://` 也會記警告，因為信裡的驗證連結會以明文傳輸。沒設時讀舊鍵 `Ops__PublicUrl`；兩個都沒設時告警信不放連結、帶連結的帳號信寄不出去（寄送紀錄標「沒有站台網址」）。Demo 站不必設（收件匣用站內相對網址） |
 | `OpsCenter__PublicUrl` | 廠商維運中心的公開網址（地端版的匿名錯誤回報與新版本查詢送到這裡，例如 `https://fw-ops-public.<子網域>.workers.dev`）。只收 `https://`；開發環境另允許 `http://localhost`、`http://127.0.0.1`（本機 `wrangler dev`）。格式不對的值會被忽略並在啟動 log 記警告，等同沒設。沒設時兩件事都不送，「維運監控 → 維運中心」顯示「未設定廠商維運中心網址」。送出時不跟隨轉址、逾時 15 秒 |
+| `OpsCenter__IngestUrl` | 只在雲端版（`Ops__Edition`＝`Cloud`）讀：廠商維運中心的收件網址，例如 `https://fw-ops-ingest.<子網域>.workers.dev`，事件快照送到它的 `/v1/push`。網址規則同 `OpsCenter__PublicUrl`。地端版不讀 |
+| `OpsCenter__PushKeyId`、`OpsCenter__PushKey` | 只在雲端版讀，放部署平台的 secret：廠商在維運中心控制台「實例」頁按「新增金鑰」時給的金鑰編號與金鑰（base64url 的 32 位元組，只顯示一次）。和 `OpsCenter__IngestUrl` 三項都合法才推送；缺一項或格式不對時推送工作照跑但不送，「維運監控 → 維運中心」的「事件推送」卡顯示「未設定，不會推送」。地端版**一律不推**，有設 `OpsCenter__PushKey` 時啟動 log 記警告「OnPrem 不推送事件，已忽略 OpsCenter:PushKey」 |
 | `OpsCenter__Label` | 部署標籤：只收 `demo`、`dev`、`test`，其他值記警告並當成沒設。廠商維運中心依它把示範與開發站的回報排除在統計與推播外；客戶安裝不設。Demo 映像（`Dockerfile.demo`）已設 `demo` |
 | `Mail__Delivery__Enabled` | 帳號信寄送服務，預設 `true`；設 `false` 時信留在寄送紀錄的「等待寄送」不寄出（多台部署可以只讓一台開著，同一封信靠資料表領取只寄一次） |
 | `Ops__Edition` | 版別，`Cloud` 或 `OnPrem`（區分大小寫，其他值記 Warning 並當 `OnPrem`）；顯示在系統管理員的 ops info。⚠️ 雲端主機填錯（例如 `cloud`）會被當成地端版，備份狀態會把備份路徑顯示給客戶管理員 |
@@ -562,12 +564,12 @@ docker build -t dynamic-modules . && docker run -p 8080:8080 dynamic-modules
 
 ## 廠商維運中心（ops-center）
 
-廠商自己用的監控，獨立於產品部署在 Cloudflare Workers＋D1（設計：[O3 廠商維運中心](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)）。目前做到 o3b：外部探測 Demo、推播到廠商的 Telegram 與信箱、每日心跳、GitHub 看門狗、控制台（Telegram 一次性登入碼），以及地端版的匿名錯誤回報收件（跨安裝聚合、新指紋與擴散推播）、版本清單與發版登記。程式在 `ops-center/`，測試指令見 [CONTRIBUTING.md](../CONTRIBUTING.md#測試)。
+廠商自己用的監控，獨立於產品部署在 Cloudflare Workers＋D1（設計：[O3 廠商維運中心](superpowers/specs/2026-12-05-o3-vendor-ops-center-design.md)）。目前做到 o3c：外部探測 Demo、推播到廠商的 Telegram 與信箱、每日心跳、GitHub 看門狗、控制台（Telegram 一次性登入碼）、地端版的匿名錯誤回報收件（跨安裝聚合、新指紋與擴散推播）、版本清單與發版登記，以及雲端實例的事件快照收件（事件比對、推送中斷、推送金鑰）。程式在 `ops-center/`，測試指令見 [CONTRIBUTING.md](../CONTRIBUTING.md#測試)。
 
 | Worker | 做什麼 |
 |---|---|
-| `fw-ops-ingest` | 每分鐘 cron：探測、送推播佇列；每日 UTC 00:05：探測彙總、靜音心跳、清理；`GET /health` 給看門狗 |
-| `fw-ops-console` | 控制台畫面與 `/api/*`（總覽、探測、設定、匿名回報、版本） |
+| `fw-ops-ingest` | 每分鐘 cron：探測、送推播佇列、判斷雲端實例推送中斷；每日 UTC 00:05：探測彙總、靜音心跳、清理；`GET /health` 給看門狗；`POST /v1/push` 收雲端實例的事件快照（HMAC 簽章） |
+| `fw-ops-console` | 控制台畫面與 `/api/*`（總覽、實例、事件、探測、設定、匿名回報、版本） |
 | `fw-ops-public` | 不需登入的公開端點：`POST /v1/telemetry`（地端匿名回報）、`GET /v1/releases`（版本清單）。只靠格式驗證與限流（Rate Limiting binding 依來源 IP 與安裝識別碼每分鐘限次，外加 D1 的每日計數；方案不提供 binding 時在 `wrangler.example.jsonc` 拿掉那段，只剩每日計數），不存 IP、關閉 Workers Logs |
 
 D1 有兩個資料庫：`ops_core`（探測、推播、控制台、設定）與 `ops_anon`（匿名回報與版本清單，和其他資料分開；三個 Worker 都綁）。資料表由 `ops-center/migrations/core/`、`ops-center/migrations/anon/` 在部署時套用（不是執行期 DDL）。發版登記 `POST /v1/admin/releases` 在 `fw-ops-ingest`，要 HMAC 簽章。
@@ -586,10 +588,12 @@ D1 有兩個資料庫：`ops_core`（探測、推播、控制台、設定）與 
 | `RESEND_API_KEY`、`VENDOR_ALERT_EMAIL` | 寄給廠商信箱（研發期用 Resend 的測試寄件地址，只能寄給 Resend 帳號本人的信箱） |
 | `CONSOLE_SESSION_KEY` | 控制台登入碼與 session 的雜湊金鑰：32 位元組亂數、base64url，例如 `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='` |
 | `OPS_CENTER_RELEASE_KEY` | 發版登記的 HMAC 金鑰（o3b）：同一個值部署成 `fw-ops-ingest` 的 Worker secret `RELEASE_HMAC_KEY`，`release.yml` 也用它簽章。產生方式同上 |
+| `OPS_CENTER_KEY_SEALING_KEY` | 推送金鑰的密封金鑰（o3c）：同一個值部署成 `fw-ops-ingest` 與 `fw-ops-console` 的 Worker secret `KEY_SEALING_KEY`；D1 只存密封後的推送金鑰。產生方式同上。換掉這把＝既有的推送金鑰全部解不開，每個雲端實例都要重新產生金鑰 |
 
 - D1 資料庫 ID 不存 secret：workflow 用 `wrangler d1 list --json` 依名稱找 `ops_core`、`ops_anon`，找不到就建立。
 - 發版登記：`release.yml` 建好 GitHub Release 後跑 `ops-center/scripts/register-release.mjs`，把正式版（預發版跳過）登記到維運中心；tag 註解含 `[security]` 時標「含安全修正」。要設 repository variable `OPS_CENTER_INGEST_URL`（`https://fw-ops-ingest.<子網域>.workers.dev`）與上面的 secret；維運中心連不上時這一步只留警告，不讓發版失敗，可以事後在控制台「版本」分頁補登。
 - 產品端要送匿名回報與查新版本，地端安裝的 `OpsCenter__PublicUrl` 填 `https://fw-ops-public.<子網域>.workers.dev`（見[環境變數](#環境變數)）。
+- 雲端實例要推送事件，照下面的[雲端實例的推送設定](#雲端實例的推送設定)。
 - 推播訊息裡的控制台連結由 workers.dev 子網域組出；取不到子網域時照樣部署，只是訊息不附連結（workflow 會留警告）。
 - secrets 以 `wrangler deploy --secrets-file` 隨部署寫入；暫存檔在 runner 暫存目錄，部署完就刪。
 
@@ -615,6 +619,31 @@ D1 有兩個資料庫：`ops_core`（探測、推播、控制台、設定）與 
 - 全部 session 與未用的登入碼要立刻作廢：換掉 GitHub secret `CONSOLE_SESSION_KEY` 再手動觸發 `ops-center.yml`。
 - Telegram 送不出登入碼時出廠不改寄 Email。要開備援：把 `ops-center/wrangler.example.jsonc` 的 `CONSOLE_LOGIN_EMAIL_FALLBACK` 改成 `on`、推上 main 重新部署；備援只寄 `VENDOR_ALERT_EMAIL`。
 - 有效期、次數、發碼上限、session 逾時等門檻在控制台「設定」分頁調，範圍是寫死的安全底線。
+
+### 雲端實例的推送設定
+
+每個雲端實例（`Ops__Edition`＝`Cloud`）各自一把推送金鑰：
+
+1. 控制台「實例」頁按「新增」建立實例（代碼只收小寫英數與連字號），點實例名稱打開明細，在「推送金鑰」按「新增金鑰」。金鑰只顯示這一次，按「複製金鑰」存好再按「我已保存」。
+2. 在該實例的部署平台設 `OpsCenter__IngestUrl`（`https://fw-ops-ingest.<子網域>.workers.dev`）、`OpsCenter__PushKeyId`、`OpsCenter__PushKey`（後兩項用 secret），重新部署。
+3. 實例的「維運監控 → 維運中心」的「事件推送」卡狀態變成「正常」；控制台「實例」頁看得到最後推送時間。
+4. 換金鑰：在控制台再按一次「新增金鑰」，舊金鑰進入輪替、在設定 `push.keyRetireDays`（出廠 7 天）內仍然有效；把新的值部署到實例後，可以提早按「撤銷」。金鑰外洩時直接撤銷，該實例下一輪推送就被拒（「事件推送」卡顯示「推送被拒：金鑰無效或已撤銷，請聯絡廠商」）。
+
+推送間隔是實例的政策「事件推送間隔」（`ops.centerPushMinutes`，出廠 1 分鐘）。多久沒收到推送算中斷（`push.staleMinutes`）、嚴重事件重推間隔、回歸是否提高嚴重度、雲端事件推播規則都在控制台「設定」分頁調。
+
+### 雲端實例的寄信設定
+
+雲端實例寄給客戶的信（帳號信、告警信）由實例自己寄，不經維運中心；Render 免費方案擋 25、465、587 埠，所以用 Resend 的 SMTP 2587 埠。在該實例「系統管理 → 寄信設定」填：
+
+| 欄位 | 值 |
+|---|---|
+| 主機 | `smtp.resend.com` |
+| 埠 | `2587`（STARTTLS） |
+| 帳號 | `resend` |
+| 密碼 | 該實例專用的 Resend API key（只給寄信權限，不和維運中心共用） |
+| 寄件地址 | Resend 驗證過的網域上的地址 |
+
+⚠️ Resend 驗證網域要先有自有網域；研發期的測試寄件地址只能寄給 Resend 帳號本人，不能拿來寄客戶。
 
 ### 本機試跑
 

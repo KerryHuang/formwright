@@ -30,6 +30,8 @@ jobs:
         working-directory: ops-center
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -64,6 +66,8 @@ jobs:
       RESEND_FROM: Formwright 維運中心 <onboarding@resend.dev>
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -80,9 +84,11 @@ jobs:
           VENDOR_ALERT_EMAIL: ${{ secrets.VENDOR_ALERT_EMAIL }}
           CONSOLE_SESSION_KEY: ${{ secrets.CONSOLE_SESSION_KEY }}
           OPS_CENTER_RELEASE_KEY: ${{ secrets.OPS_CENTER_RELEASE_KEY }}
+          OPS_CENTER_KEY_SEALING_KEY: ${{ secrets.OPS_CENTER_KEY_SEALING_KEY }}
         run: >-
           node scripts/check-secrets.mjs CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
           TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID RESEND_API_KEY VENDOR_ALERT_EMAIL CONSOLE_SESSION_KEY OPS_CENTER_RELEASE_KEY
+          OPS_CENTER_KEY_SEALING_KEY
       - run: bun run build:ui
       - name: D1 資料庫
         run: |
@@ -117,6 +123,8 @@ jobs:
           CONSOLE_SESSION_KEY: ${{ secrets.CONSOLE_SESSION_KEY }}
           # 發版登記的金鑰（o3b）：GitHub secret 與 ingest 的 Worker secret RELEASE_HMAC_KEY 同值
           RELEASE_HMAC_KEY: ${{ secrets.OPS_CENTER_RELEASE_KEY }}
+          # 推送金鑰的密封金鑰（o3c，§5.3）：ingest 驗推送簽章、console 產生金鑰都要用，兩邊同值
+          KEY_SEALING_KEY: ${{ secrets.OPS_CENTER_KEY_SEALING_KEY }}
         run: |
           umask 077
           ingest="$RUNNER_TEMP/ingest.secrets.json"
@@ -126,8 +134,8 @@ jobs:
             const pick = (names) => Object.fromEntries(names.map((n) => [n, process.env[n]]));
             const fs = require("node:fs");
             const ch = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "RESEND_API_KEY", "VENDOR_ALERT_EMAIL"];
-            fs.writeFileSync(process.argv[1], JSON.stringify(pick([...ch, "RELEASE_HMAC_KEY"])), { mode: 0o600 });
-            fs.writeFileSync(process.argv[2], JSON.stringify(pick([...ch, "CONSOLE_SESSION_KEY"])), { mode: 0o600 });
+            fs.writeFileSync(process.argv[1], JSON.stringify(pick([...ch, "RELEASE_HMAC_KEY", "KEY_SEALING_KEY"])), { mode: 0o600 });
+            fs.writeFileSync(process.argv[2], JSON.stringify(pick([...ch, "CONSOLE_SESSION_KEY", "KEY_SEALING_KEY"])), { mode: 0o600 });
           ' "$ingest" "$console"
           npx wrangler deploy --env ingest --secrets-file "$ingest"
           npx wrangler deploy --env console --secrets-file "$console"

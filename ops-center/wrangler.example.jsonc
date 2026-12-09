@@ -13,7 +13,7 @@
     "ingest": {
       "name": "fw-ops-ingest",
       "main": "src/ingest/index.ts",
-      // 每分鐘：探測、推播佇列；每日 UTC 00:05：彙總、心跳、清理（§4.2，帳號上限 5 個 cron，這裡用 2 個）
+      // 每分鐘：探測、推播佇列、推送中斷判斷（o3c）；每日 UTC 00:05：彙總、心跳、清理（§4.2，帳號上限 5 個 cron，這裡用 2 個）
       "triggers": { "crons": ["* * * * *", "5 0 * * *"] },
       "d1_databases": [
         { "binding": "DB", "database_name": "ops_core", "database_id": "<D1_OPS_CORE_ID>", "migrations_dir": "migrations/core" },
@@ -24,7 +24,8 @@
         "CONSOLE_URL": "<CONSOLE_URL>"
       }
       // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、RESEND_API_KEY、VENDOR_ALERT_EMAIL、
-      // RELEASE_HMAC_KEY（發版登記的金鑰，o3b；與 GitHub secret OPS_CENTER_RELEASE_KEY 同值）
+      // RELEASE_HMAC_KEY（發版登記的金鑰，o3b；與 GitHub secret OPS_CENTER_RELEASE_KEY 同值）、
+      // KEY_SEALING_KEY（推送金鑰的密封金鑰，o3c；與 GitHub secret OPS_CENTER_KEY_SEALING_KEY 同值，console 也設同一把）
     },
     "console": {
       "name": "fw-ops-console",
@@ -46,7 +47,8 @@
         // Email 備援（O3-T28、O3-U12）：`on` 才在 Telegram 送不出登入碼時改寄 VENDOR_ALERT_EMAIL；出廠關
         "CONSOLE_LOGIN_EMAIL_FALLBACK": "off"
       }
-      // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、CONSOLE_SESSION_KEY、RESEND_API_KEY、VENDOR_ALERT_EMAIL
+      // secrets：TELEGRAM_BOT_TOKEN、TELEGRAM_CHAT_ID、CONSOLE_SESSION_KEY、RESEND_API_KEY、VENDOR_ALERT_EMAIL、
+      // KEY_SEALING_KEY（產生實例推送金鑰時密封，o3c；沒設時控制台拒絕產生金鑰）
     },
     "public": {
       // 地端匿名回報收件與公開版本清單（§4.2、§7.4、§8.2）；不需登入，只靠格式驗證與限流

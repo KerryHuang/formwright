@@ -229,7 +229,7 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 | `generatedUtc` | 組快照的時間（毫秒精度） | 應用程式時鐘 |
 | `instance.version`、`instance.commit` | 版本、commit | `IOpsEnvironment` |
 | `instance.database` | `sqlite`／`postgres` | `IDatabaseInfo.Provider` |
-| `health.overall` | `ok`、`warning`、`critical` | 監控總覽同一個計算 |
+| `health.overall` | `ok`、`warning`、`critical`、`unknown`（還沒有任何檢查結果，例如剛啟動全部是 `pending`；o3c 實作定） | 監控總覽同一個計算 |
 | `health.checks[]` | `code`、`status`（不含數值） | `Dynamic_HealthCheck` 目前投影 |
 | `open[]` | 未結（開啟、已確認）的事件，每件下列欄位 | `Dynamic_OpsIncident` |
 | `open[].id`、`fingerprint`、`fingerprintVersion` | 產品端事件編號與指紋 | |
@@ -239,7 +239,7 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 | `open[].moduleKey`、`ruleKind`、`ruleId`、`route` | C2 允許的四項；`route` 是樣板 | |
 | `open[].count`、`firstSeenUtc`、`lastSeenUtc`、`firstVersion`、`lastVersion`、`lastRequestId`、`regression`、`reopenCount` | | |
 | `openTruncated` | 沒放進來的未結事件數 | |
-| `resolved[]` | 上次成功推送後結案的事件：`fingerprint`、`resolvedUtc`、`reason`（上限 200，超過的下一輪再送） | `ResolvedUtc` 大於水位 `opsCenter.pushedThroughUtc` |
+| `resolved[]` | 上次成功推送後結案的事件：`fingerprint`、`resolvedUtc`、`reason`（上限 200，超過的下一輪再送） | `(ResolvedUtc, Id)` 大於水位 `opsCenter.pushedThroughUtc`（格式同匿名回報的 `{ISO 時間}#{Id}`，同一時間結案的多件不會漏；第一次推送沒有水位，不補送歷史結案，水位直接設到組快照的時間；o3c 實作定） |
 | `snapshotHash` | `open` 與 `health` 正規化後的 SHA-256（十六進位），維運中心拿來判斷「沒變」 | |
 
 **絕對不送**：`NormalizedMessage`、樣本（原始訊息、stack、使用者、瀏覽器）、站內通知內容、稽核。測試以維運設計 B09 的同一句「客戶 王小明 token=abc123 fwp_… 無法出貨」驗證快照原文完全不含這些字（O3-AC15）。
@@ -314,15 +314,16 @@ signature = base64url(HMAC-SHA256(key, canonical))
 ### 5.5 產品端怎麼送
 
 - `ops.centerpush` 工作每一輪：組快照 → 簽章 → POST `{IngestUrl}/v1/push`，逾時 15 秒（技術限制）。HTTP 呼叫不在任何交易裡（同 SMTP 的規則）。
-- 結果寫回：成功把水位 `opsCenter.pushedThroughUtc` 推進到這份快照 `resolved[]` 的最大 `resolvedUtc`，記 `opsCenter.lastPushUtc`、`opsCenter.lastPushResult`（`Dynamic_SystemSetting`，不另開表）。
-- 「最近送出內容」只記「快照有變的那一份」與失敗；快照沒變的成功心跳不記（否則每分鐘一列、內容都一樣）。
+- 結果寫回：成功把水位 `opsCenter.pushedThroughUtc` 推進到這份快照 `resolved[]` 的最後一件（`(resolvedUtc, id)`），記 `opsCenter.lastPushUtc`、`opsCenter.lastPushResult`、`opsCenter.lastPushFailure`（`Dynamic_SystemSetting`，不另開表）。
+- 「最近送出內容」只記「快照有變的那一份」與失敗；快照沒變的成功心跳不記（否則每分鐘一列、內容都一樣）。「有沒有變」以 `snapshotHash` 加 `resolved[]` 判斷（`opsCenter.pushLoggedDigest`）；內容沒變而一直失敗時，只在結果代碼改變時記一筆（例如從 `accepted` 變 `unreachable`），維運中心掛一小時不會記 60 列（o3c 實作定）。
+- 組好的快照先在產品端用同一份 schema 驗一次；不合格就不送，Error log 帶欄位路徑、開 `ops.title.centerPushRejected` 事件、結果記 `invalidPayload`（契約不一致就是產品缺陷，不必等維運中心拒收；o3c 實作定）。
 - 回應處理：
 
 | 回應 | 產品端 | 監控頁顯示 |
 |---|---|---|
 | 200 `accepted`／`unchanged` | 推進水位 | 「推送正常」與最近成功時間 |
 | 401 `clockSkew` | Warning log 帶時鐘差；下一輪再試 | 「推送被拒：本機時鐘差 N 秒」 |
-| 401 `unknownKey`、`keyRevoked`、`badSignature` | Error log；照常每輪再試（換金鑰重新部署後自動恢復） | 「推送被拒：金鑰無效或已撤銷，請聯絡廠商」 |
+| 401 `unknownKey`、`keyRevoked`、`badSignature` | Error log（結果代碼改變時才記，同上）；照常每輪再試（換金鑰重新部署後自動恢復） | 「推送被拒：金鑰無效或已撤銷，請聯絡廠商」 |
 | 400 `invalidPayload` | Error log 帶欄位路徑；開一件產品缺陷事件（`ops.title.centerPushRejected`，契約不一致就是產品缺陷） | 「推送格式被拒（產品問題）」 |
 | 409 `staleSnapshot` | 當成功處理（時鐘倒退或重送） | 不顯示 |
 | 413 | 不會發生（產品端先截斷到 200 件）；發生就同 400 | |
@@ -362,7 +363,8 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 ### 6.3 推送逾時
 
-- 每分鐘的 cron 看每個雲端實例的最後心跳；超過 `push.staleMinutes`（出廠 10 分鐘）沒收到推送就記 `stale` 並推播「推送中斷」，恢復時推「推送恢復」。
+- 每分鐘的 cron 看每個雲端實例的最後心跳；超過 `push.staleMinutes`（出廠 10 分鐘）沒收到推送就記 `stale` 並推播「推送中斷」，恢復時推「推送恢復」（同一則訊息回覆「推送中斷」）。實際門檻不小於 `push.heartbeatWriteMinutes`＋1 分鐘：快照沒變時心跳最多晚一個合併間隔才寫，門檻比它短會誤報（o3c 實作定）。
+- 實例在控制台設成「靜音」時，這個實例的推送中斷、雲端事件都不推播（控制台照常看得到；o3c 實作定）。
 - 同一實例的探測目標是 `down` 時不推「推送中斷」（根因是整台掛了，已經推過一次）。
 
 ### 6.4 設定模式與維護模式
@@ -613,7 +615,7 @@ D1 讀寫與 Workers 請求數都是帳號層共用（§3.3）。對策三層：
 | 8 | 廠商的 Telegram 聊天 id | 使用者先對 bot 送 `/start`，實作者以 `getUpdates` 讀出 | wrangler secret `TELEGRAM_CHAT_ID`（`fw-ops-ingest` 與 `fw-ops-console` 都要設）＋GitHub secret | 只推到這個聊天；也用於控制台登入碼，登入碼只送這個聊天、不接受請求帶入的收件者（§13.2） |
 | 9 | Resend 帳號 | 使用者開（帳號信箱＝廠商收告警的信箱） | — | 研發期不需網域 |
 | 10 | Resend API key（只給「寄信」權限） | 使用者建立 | wrangler secret `RESEND_API_KEY`；收件信箱 → `VENDOR_ALERT_EMAIL`（`fw-ops-ingest` 與 `fw-ops-console` 都設：控制台的「推播測試」與佇列重送也會寄信；登入碼的 Email 備援仍只在部署設定 `CONSOLE_LOGIN_EMAIL_FALLBACK` 為 `on` 時才用，且只寄這個信箱，§13.2） | 權限名稱以 Resend 後台為準（⚠️ 未驗證有沒有「只寄信」的權限選項）；訂閱授權的啟用服務若要共用同一個 Resend 帳號寄信，另發一把 key，不與本項共用（訂閱授權設計 §21） |
-| 11 | 密封金鑰、發版金鑰（控制台 session 金鑰見第 5 項） | 實作者以腳本產生 32 位元組亂數 | `KEY_SEALING_KEY`（wrangler secret）；`RELEASE_HMAC_KEY`（wrangler secret）＝GitHub secret `OPS_CENTER_RELEASE_KEY` | 不經使用者 |
+| 11 | 密封金鑰、發版金鑰（控制台 session 金鑰見第 5 項） | 實作者以腳本產生 32 位元組亂數 | `KEY_SEALING_KEY`（`fw-ops-ingest` 與 `fw-ops-console` 的 wrangler secret，同值）＝GitHub secret `OPS_CENTER_KEY_SEALING_KEY`（部署腳本寫入；o3c 實作定）；`RELEASE_HMAC_KEY`（wrangler secret）＝GitHub secret `OPS_CENTER_RELEASE_KEY` | 不經使用者 |
 | 12 | Demo 的部署標籤 | 使用者或實作者在 Demo 所在平台的後台加環境變數 | `OpsCenter__Label=demo` | 讓 Demo 的匿名回報不進統計 |
 | 13 | （選填）自有網域 | 使用者 | 接到 Cloudflare 帳號 | 有了才能：寄信給雲端客戶（Resend 驗證網域）、在匿名端點前加 WAF 速率限制、控制台不用 workers.dev |
 | 14 | （雲端客戶出現時）每個實例的推送金鑰 | 廠商在控制台產生 | 實例部署 secret `OpsCenter__PushKeyId`、`OpsCenter__PushKey` | |
@@ -742,7 +744,7 @@ SQLite 與 PostgreSQL 只有 EF 依 provider 產生的型別差異（同維運�
 
 **雲端版**
 
-1. **事件推送**卡：狀態（「正常」「維運中心暫時無法連線」「推送被拒：金鑰無效或已撤銷，請聯絡廠商」「推送被拒：本機時鐘差 N 秒」「未設定」）、最近成功與最近失敗、金鑰編號（不顯示金鑰）、說明「雲端版由廠商維運，推送只含事件代碼、類別、次數與版本，不含業務資料與錯誤原文」。沒有開關（O3-U4）。
+1. **事件推送**卡：狀態（「正常」「尚未推送」「維運中心暫時無法連線」「推送被拒：金鑰無效或已撤銷，請聯絡廠商」「推送被拒：本機時鐘差 N 秒」「推送格式被拒（產品問題）」「未設定，不會推送」；o3c 照 §5.5 的回應表補齊）、推送間隔、最近成功與最近失敗、金鑰編號（不顯示金鑰）、說明「雲端版由廠商維運，推送只含事件代碼、類別、次數與版本，不含業務資料與錯誤原文」。沒有開關（O3-U4）。
 2. **最近送出內容**：同地端版（只有快照有變的推送與失敗）。
 3. **廠商遠端維運（唯讀）**卡（O4-U3，[O4 設計](2026-12-05-o4-l1-diagnosis-bk2-design.md) §13.2）：狀態、服務權杖末四碼與到期日、最近呼叫與近 7 天次數、連到稽核；開關仍在政策頁。
 4. **廠商遠端處置**卡（O6，[O6 設計](2026-12-05-o6-l2-auto-remediation-design.md) §10.1）：近期 L2 處置結果、連到稽核；開關 `ops.remoteActionsEnabled` 仍在政策頁。
@@ -1231,6 +1233,8 @@ IP 與安裝識別碼的每分鐘限流寫在 wrangler 設定（binding 的 `lim
 **同步狀態（2026-12-08 補）：** 控制台登入改 Telegram 登入碼（O3-U10），同步 O4 §12.1 權限表與 §13.4、O5 §3 現況、`alert_type`、§6 稽核與宗旨檢查第 8 項、O6 `remediation_run.approved_by` 與手動執行、roadmap o3a、feature.md O3 行。
 
 **同步狀態（2026-12-05）：** `docs/roadmap.md`（切段、前置）與 `docs/feature.md`（項目、段號、阻擋）已同步；`docs/manual.md`、`site/` 只寫已上線的事，隨各段上線時同步，本次不改。另已把 O3-U5 定為使用者裁決（2026-12-06：探測目前實際對外的 Demo、網址存 D1 不寫死平台、間隔可設定出廠 60 分鐘），同步維運設計 §4.1 外部探測列、§9 O3 驗收與 U12、roadmap 拆 o3a–o3c。下列各列已逐項同步：維運設計 §4.1、§4.2（額度、B21、白名單、新版本查詢、容量）、§7 兩版差異表、§9（O3 列與驗收）、§11（三項政策、限流出廠值指向 §16.3）、§12、§14 U1／U12、§15 第 12 條、§17.1、§17.2.2；帳號安全設計 T18、§14、§16；安裝版設計 D-03（步驟 5.5）、D-12、AC-14；MCP 設計 §5.6、§17 第 5 點；roadmap 與 feature.md 核對已有。`docs/manual.md`、`docs/deploy.md`、`site/` 隨各段上線時同步；`.gitignore` 加 `ops-center/wrangler.jsonc` 於實作時做，不動。維運設計與 MCP 設計的其他章節由別的同步作業處理。
+
+**o3c 同步（2026-12-09）：** `docs/manual.md` §23.7 改名為「維運中心（匿名回報、新版本、事件推送）」並加雲端版段落、事件詳細的「已回報廠商」；`docs/deploy.md` 加 `OpsCenter__IngestUrl`／`PushKeyId`／`PushKey`、維運中心 secret `OPS_CENTER_KEY_SEALING_KEY`、「雲端實例的推送設定」「雲端實例的寄信設定」（Resend SMTP 2587）；`site/` 不改（雲端版還沒有客戶，官網沒有寫到推送）。
 
 （以下為當時列出的清單，保留作為對照）
 
