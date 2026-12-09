@@ -149,7 +149,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         ShouldListOnlyThePartnerLabel(preview);
 
         var sales = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.SalesAppId, new UpgradeBody(null, null)))).Data!;
-        sales.Items.Should().HaveCount(4, "示範之外不能有假差異（含稅別、幣別貢獻在往來對象上的兩欄，推導舊版沒有）");
+        sales.Items.Should().HaveCount(2, "示範之外不能有假差異（推導舊版也帶著稅別、幣別貢獻在往來對象上的欄位，不該列出）");
         sales.Items.Should().ContainSingle(i => i.Id == $"printTemplate:{DemoOldCrm.ShortenedTemplate}").Which.Should()
             .Match<UpgradeItemResponse>(i => i.Category == "newOnly" && i.Applicable && i.DefaultSelected, "本文少一行，只有新版改（pkg1d1b）");
         sales.Items.Should().ContainSingle(i => i.Id == "permission:order:2").Which.Should()
@@ -177,7 +177,7 @@ public class DemoStructureTests(DemoGeneratedFixture fx)
         var preview = (UpgradePreview)(await fx.Host.Send(new PreviewAppUpgradeRequest(DemoCatalog.PurchaseAppId, new UpgradeBody(null, null)))).Data!;
         preview.FromVersion.Should().NotBe(preview.ToVersion, "採購以推導舊版開啟，有新版可更新");
         preview.Items.Select(i => i.Id).Should().BeEquivalentTo(
-            ["transition:po:draft>confirmed", "approvalFlow:inv-po-large", "field:partner/partner.purchaseTax", "field:partner/partner.purchaseCurrency"], "示範之外不能有假差異（含稅別、幣別貢獻在往來對象上的兩欄，推導舊版沒有）");
+            ["transition:po:draft>confirmed", "approvalFlow:inv-po-large"], "示範之外不能有假差異（推導舊版也帶著稅別、幣別貢獻在往來對象上的欄位，不該列出）");
         preview.Items.Single(i => i.Id == DemoOldCrm.NarrowedTransition).Should().Match<UpgradeItemResponse>(i => i.Category == "newOnly" && !i.Applicable
             && i.Reason == "transitionGroups", "新版多給主管群組：既有轉移的群組只列出（Q15）");
         var flow = preview.Items.Single(i => i.Id == $"approvalFlow:{DemoOldCrm.RenamedFlow}");
