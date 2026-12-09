@@ -4,7 +4,7 @@
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "3.5.0",
+    "version": "3.5.1",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -1268,7 +1268,7 @@
                   "key": "warehouse"
                 },
                 "required": true,
-                "showInList": true,
+                "showInList": false,
                 "isFilterable": true
               }
             },
