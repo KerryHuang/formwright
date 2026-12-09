@@ -18,13 +18,30 @@ public interface IOpsCenterClient
 
     /// <summary><c>POST /v1/telemetry</c>：body 原文照送（呼叫端已先寫進送出紀錄）。</summary>
     Task<OpsCenterReply> PostTelemetryAsync(string json, CancellationToken ct);
+
+    /// <summary>
+    /// 雲端推送的部署設定齊全（o3c，§5.1）：<c>OpsCenter:IngestUrl</c> 合法、<c>OpsCenter:PushKeyId</c> 與 <c>OpsCenter:PushKey</c> 都有合法值，
+    /// 而且 <c>Ops:Edition</c>＝<c>Cloud</c>（地端即使設了金鑰也一律不推）。
+    /// </summary>
+    bool PushConfigured { get; }
+
+    /// <summary>推送金鑰編號（不是機密，監控頁顯示用）；沒設定時 null。金鑰本身不經這個介面外露。</summary>
+    string? PushKeyId { get; }
+
+    /// <summary>
+    /// <c>POST {IngestUrl}/v1/push</c>：以推送金鑰簽章（<c>OpsCenterSignature</c>，時間戳取應用程式時鐘），body 原文照送。
+    /// 回應的 <c>X-FW-Server-Time</c> 放在 <see cref="OpsCenterReply.ServerTime"/>（時鐘差，§5.5）。
+    /// </summary>
+    Task<OpsCenterReply> PostPushAsync(string json, CancellationToken ct);
 }
 
 /// <summary>
 /// 一次呼叫的結果。<see cref="Status"/> 為 null 表示沒有回應（<see cref="Failure"/> 是 <c>networkError</c> 或 <c>timeout</c>）；
 /// <see cref="Body"/> 最多讀 64 KB；<see cref="RetryAfter"/> 是 <c>Retry-After</c> 標頭的秒數。
 /// </summary>
-public sealed record OpsCenterReply(int? Status, string? Body, TimeSpan? RetryAfter, string? Failure, int DurationMs)
+/// <see cref="ServerTime"/> 是 <c>X-FW-Server-Time</c>（Unix 秒，雲端推送被拒 <c>clockSkew</c> 時才有）；<see cref="SentTimestamp"/> 是這次簽章用的時間戳。
+public sealed record OpsCenterReply(int? Status, string? Body, TimeSpan? RetryAfter, string? Failure, int DurationMs, long? ServerTime = null,
+    long? SentTimestamp = null)
 {
     public const string NetworkError = "networkError", Timeout = "timeout";
 }
@@ -55,6 +72,17 @@ public static class OpsCenterKeys
     public const string NotifiedVersion = "opsCenter.notifiedVersion";
     /// <summary>維運中心回 429／503 時的 Retry-After（UTC）；之前的輪次不送回報（新版本照查）。</summary>
     public const string RetryAfter = "opsCenter.retryAfterUtc";
+
+    /// <summary>雲端推送（o3c，§5.5）：最近一次成功的時間（ISO 8601 UTC）。處理者標示「已回報廠商」看它（§12.5）。</summary>
+    public const string LastPushUtc = "opsCenter.lastPushUtc";
+    /// <summary>最近一次推送的結果代碼（<c>accepted</c>、<c>unchanged</c>、<c>clockSkew</c>、<c>keyRevoked</c>…）。</summary>
+    public const string LastPushResult = "opsCenter.lastPushResult";
+    /// <summary>最近一次推送失敗（JSON：code、atUtc、httpStatus、skewSeconds）；成功不清掉，監控頁顯示「最近失敗」。</summary>
+    public const string LastPushFailure = "opsCenter.lastPushFailure";
+    /// <summary>結案事件的推送水位：<c>{ISO 時間}#{事件 Id}</c>（<see cref="TelemetryCursor"/> 同格式，依 ResolvedUtc、Id）。</summary>
+    public const string PushedThrough = "opsCenter.pushedThroughUtc";
+    /// <summary>最近一份寫進「最近送出內容」的快照摘要（快照雜湊加結案清單）：一樣的就不再記，避免每分鐘一列（§5.5）。</summary>
+    public const string PushLoggedDigest = "opsCenter.pushLoggedDigest";
 
     public const string ConsentWizard = "wizard", ConsentDemo = "demo";
 }

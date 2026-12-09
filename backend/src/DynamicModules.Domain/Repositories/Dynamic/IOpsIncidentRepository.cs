@@ -35,6 +35,11 @@ public interface IOpsIncidentRepository
     /// </summary>
     Task<List<OpsIncident>> ListTelemetryCandidatesAsync(DateTime? afterUtc, long afterId, IReadOnlyCollection<string> excludeTitleKeys, int take,
         CancellationToken ct);
+    /// <summary>
+    /// 雲端推送的結案清單（O3 設計 §5.2 <c>resolved[]</c>）：已結案、（<c>ResolvedUtc</c>、Id）晚於水位的事件，
+    /// 依 <c>ResolvedUtc</c> 再依 Id 由舊到新取 <paramref name="take"/> 件（送成功後水位推進到這批最大值，其餘下一輪）。不追蹤。
+    /// </summary>
+    Task<List<OpsIncident>> ListResolvedAfterAsync(DateTime afterUtc, long afterId, int take, CancellationToken ct);
     /// <summary>這些來源未結、最近一次出現早於 cutoff 的事件自動結案（<c>expired</c>），排除 excludeCodes；回傳結案數。</summary>
     Task<int> ExpireBatchAsync(IReadOnlyCollection<IncidentSource> sources, IReadOnlyCollection<string> excludeCodes, DateTime cutoffUtc,
         DateTime nowUtc, int batchSize, CancellationToken ct);

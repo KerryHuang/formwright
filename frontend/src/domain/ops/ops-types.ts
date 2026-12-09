@@ -69,7 +69,7 @@ export interface HealthResults {
   truncated: boolean;
 }
 
-export type IncidentHandler = 'designer' | 'it' | 'vendor' | 'admin' | 'contactVendor' | 'reportedAnon';
+export type IncidentHandler = 'designer' | 'it' | 'vendor' | 'admin' | 'contactVendor' | 'reportedAnon' | 'reportedVendor';
 
 export interface IncidentSummary {
   id: number;
@@ -385,12 +385,27 @@ export interface UpdateStatus {
   checkCooldownSeconds: number;
 }
 
+/** 雲端推送的狀態（o3c，§13.1）；間隔從 API 取（鐵則 2）。金鑰只有編號。 */
+export interface PushStatus {
+  configured: boolean;
+  state: 'notConfigured' | 'pending' | 'ok' | 'unreachable' | 'keyRejected' | 'clockSkew' | 'payloadRejected';
+  intervalMinutes: number;
+  keyId?: string;
+  lastSuccessUtc?: string;
+  lastFailure?: { code: string; atUtc: string; httpStatus?: number; skewSeconds?: number };
+  /** state＝clockSkew 時：本機比維運中心快幾秒（負數是慢）。 */
+  clockSkewSeconds?: number;
+  lastSent?: SentLogItem;
+}
+
 export interface OpsCenterStatus {
   edition: 'OnPrem' | 'Cloud';
   configured: boolean;
   label?: 'demo' | 'dev' | 'test';
   telemetry?: TelemetryStatus;
   update?: UpdateStatus;
+  /** 只有雲端版有。 */
+  push?: PushStatus;
 }
 
 export interface SentLogList { items: SentLogItem[]; nextBeforeId?: number }

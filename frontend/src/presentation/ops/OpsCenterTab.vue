@@ -12,7 +12,7 @@ import SentLogDetailDialog from 'src/presentation/ops/SentLogDetailDialog.vue';
 import TelemetryWhitelist from 'src/presentation/ops/TelemetryWhitelist.vue';
 import type { ApiError } from 'src/services/api/http';
 
-// 維運中心分頁（O3 設計 §13.1）：地端版的匿名錯誤回報、新版本通知、最近送出內容；雲端版只留一句說明。
+// 維運中心分頁（O3 設計 §13.1）：地端版的匿名錯誤回報、新版本通知；雲端版的事件推送（沒有開關，O3-U4）；兩版都有最近送出內容。
 // 間隔、冷卻秒數都從 API 取（鐵則 2），前端不留常數。
 const { t, te } = useI18n();
 const $q = useQuasar();
@@ -23,6 +23,8 @@ const sent = useOpsCenterSent();
 const c = computed(() => center.data.value);
 const tel = computed(() => c.value?.telemetry);
 const upd = computed(() => c.value?.update);
+const push = computed(() => c.value?.push);
+const pushStatus = computed(() => (push.value ? t(`ops.center.push.state.${push.value.state}`, { n: push.value.clockSkewSeconds ?? 0 }) : ''));
 
 const telemetryStatus = computed(() => {
   const x = tel.value;
@@ -118,10 +120,39 @@ const openId = ref<number | null>(null);
       <q-chip dense outline color="primary" data-testid="center-label">{{ t('ops.center.label', { label: c.label }) }}</q-chip>
     </div>
 
-    <q-banner v-if="c.edition === 'Cloud'" dense class="bg-info-soft" data-testid="center-cloud">{{ t('ops.center.cloudNote') }}</q-banner>
-
-    <template v-else>
-      <div class="row q-col-gutter-md">
+    <div class="row q-col-gutter-md">
+      <template v-if="c.edition === 'Cloud'">
+        <div class="col-12 col-sm-6 col-xl-4">
+          <q-card flat bordered class="full-height" data-testid="center-push">
+            <q-card-section class="column no-wrap q-gutter-y-sm">
+              <div class="text-subtitle1">{{ t('ops.center.push.title') }}</div>
+              <div :class="{ 'text-negative': push && !['ok', 'pending'].includes(push.state) }" data-testid="center-push-status" style="overflow-wrap: anywhere">{{ pushStatus }}</div>
+              <div v-if="push?.configured" class="text-body2" data-testid="center-push-interval">{{ t('ops.center.push.interval', { n: push.intervalMinutes }) }}</div>
+              <div data-testid="center-push-success">
+                <div class="text-caption text-muted">{{ t('ops.center.push.lastSuccess') }}</div>
+                <div>{{ push?.lastSuccessUtc ? formatTime(push.lastSuccessUtc) : t('ops.center.never') }}</div>
+              </div>
+              <div v-if="push?.lastFailure" data-testid="center-push-failure">
+                <div class="text-caption text-muted">{{ t('ops.center.push.lastFailure') }}</div>
+                <div style="overflow-wrap: anywhere">{{ formatTime(push.lastFailure.atUtc) }}　{{ resultText(push.lastFailure.code) }}</div>
+              </div>
+              <div v-if="push?.keyId" data-testid="center-push-key">
+                <div class="text-caption text-muted">{{ t('ops.center.push.keyId') }}</div>
+                <code class="installation-id">{{ push.keyId }}</code>
+              </div>
+            </q-card-section>
+          </q-card>
+        </div>
+        <div class="col-12 col-sm-6 col-xl-4">
+          <q-card flat bordered class="full-height" data-testid="center-cloud-help">
+            <q-card-section class="column no-wrap q-gutter-y-sm">
+              <div class="text-subtitle1">{{ t('ops.center.help.title') }}</div>
+              <div class="text-body2" data-testid="center-cloud-note">{{ t('ops.center.push.note') }}</div>
+            </q-card-section>
+          </q-card>
+        </div>
+      </template>
+      <template v-else>
         <div class="col-12 col-sm-6 col-xl-4">
           <q-card flat bordered class="full-height" data-testid="center-telemetry">
             <q-card-section class="column no-wrap q-gutter-y-sm">
@@ -187,7 +218,8 @@ const openId = ref<number | null>(null);
             </q-card-section>
           </q-card>
         </div>
-      </div>
+      </template>
+    </div>
 
       <div>
         <div class="text-subtitle1 q-mb-xs">{{ t('ops.center.sent.title') }}</div>
@@ -220,7 +252,6 @@ const openId = ref<number | null>(null);
           <q-btn flat no-caps color="primary" :label="t('ops.loadMore')" :loading="moreLoading" data-testid="center-sent-more" @click="loadMore" />
         </div>
       </div>
-    </template>
 
     <SentLogDetailDialog :sent-id="openId" @close="openId = null" />
   </div>

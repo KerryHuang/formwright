@@ -38,6 +38,8 @@ public static class AlertMailText
         TitleGraceStartWriteFailed = P + nameof(TitleGraceStartWriteFailed),
         // 廠商維運中心（O3 設計 §12.8、§8.3、§7.1）：匿名回報被拒收、新版本、回報等待期說明
         TitleTelemetryRejected = P + nameof(TitleTelemetryRejected), TitleTelemetryInvalid = P + nameof(TitleTelemetryInvalid),
+        // 雲端事件推送被拒收或本機組出的快照不合格式（o3c，§12.8）
+        TitleCenterPushRejected = P + nameof(TitleCenterPushRejected), TitleCenterPushInvalid = P + nameof(TitleCenterPushInvalid),
         TitleUpdateAvailable = P + nameof(TitleUpdateAvailable), TitleUpdateAvailableSecurity = P + nameof(TitleUpdateAvailableSecurity),
         TitleTelemetryNotice = P + nameof(TitleTelemetryNotice);
 
@@ -111,6 +113,10 @@ public static class AlertMailText
             "ศูนย์ปฏิบัติการของผู้ขายปฏิเสธรายงานแบบไม่ระบุตัวตน (HTTP {0}, ฟิลด์ {1})", "Trung tâm vận hành của nhà cung cấp từ chối báo cáo ẩn danh (HTTP {0}, trường {1})"),
         [TitleTelemetryInvalid] = ("匿名回報不合格式，沒有送出（欄位 {0}）", "The anonymous report did not match the format and was not sent (field {0})",
             "รายงานแบบไม่ระบุตัวตนไม่ตรงรูปแบบ จึงไม่ได้ส่ง (ฟิลด์ {0})", "Báo cáo ẩn danh không đúng định dạng nên không được gửi (trường {0})"),
+        [TitleCenterPushRejected] = ("事件推送被廠商維運中心拒收（HTTP {0}，欄位 {1}）", "The vendor operations center rejected the event push (HTTP {0}, field {1})",
+            "ศูนย์ปฏิบัติการของผู้ขายปฏิเสธการส่งเหตุการณ์ (HTTP {0}, ฟิลด์ {1})", "Trung tâm vận hành của nhà cung cấp từ chối bản đẩy sự cố (HTTP {0}, trường {1})"),
+        [TitleCenterPushInvalid] = ("事件推送不合格式，沒有送出（欄位 {0}）", "The event push did not match the format and was not sent (field {0})",
+            "การส่งเหตุการณ์ไม่ตรงรูปแบบ จึงไม่ได้ส่ง (ฟิลด์ {0})", "Bản đẩy sự cố không đúng định dạng nên không được gửi (trường {0})"),
         [TitleUpdateAvailable] = ("有新版本 {0}", "New version {0} is available", "มีเวอร์ชันใหม่ {0}", "Đã có phiên bản mới {0}"),
         [TitleUpdateAvailableSecurity] = ("有新版本 {0}（含安全修正）", "New version {0} is available (includes security fixes)",
             "มีเวอร์ชันใหม่ {0} (มีการแก้ไขด้านความปลอดภัย)", "Đã có phiên bản mới {0} (có bản sửa bảo mật)"),

@@ -527,6 +527,18 @@
     "th": "รายงานแบบไม่ระบุตัวตนไม่ตรงรูปแบบ จึงไม่ได้ส่ง (ฟิลด์ {0})",
     "vi": "Báo cáo ẩn danh không đúng định dạng nên không được gửi (trường {0})"
   },
+  "alert.TitleCenterPushRejected": {
+    "zh-TW": "事件推送被廠商維運中心拒收（HTTP {0}，欄位 {1}）",
+    "en-US": "The vendor operations center rejected the event push (HTTP {0}, field {1})",
+    "th": "ศูนย์ปฏิบัติการของผู้ขายปฏิเสธการส่งเหตุการณ์ (HTTP {0}, ฟิลด์ {1})",
+    "vi": "Trung tâm vận hành của nhà cung cấp từ chối bản đẩy sự cố (HTTP {0}, trường {1})"
+  },
+  "alert.TitleCenterPushInvalid": {
+    "zh-TW": "事件推送不合格式，沒有送出（欄位 {0}）",
+    "en-US": "The event push did not match the format and was not sent (field {0})",
+    "th": "การส่งเหตุการณ์ไม่ตรงรูปแบบ จึงไม่ได้ส่ง (ฟิลด์ {0})",
+    "vi": "Bản đẩy sự cố không đúng định dạng nên không được gửi (trường {0})"
+  },
   "alert.TitleUpdateAvailable": {
     "zh-TW": "有新版本 {0}",
     "en-US": "New version {0} is available",

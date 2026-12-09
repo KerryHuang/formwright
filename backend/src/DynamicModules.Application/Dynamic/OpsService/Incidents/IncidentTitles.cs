@@ -20,6 +20,7 @@ public static partial class IncidentTitles
         AdminEmailChanged = "ops.title.adminEmailChanged", AdminPasswordReset = "ops.title.adminPasswordReset",
         AdminTwoFactorReset = "ops.title.adminTwoFactorReset", TwoFactorFailures = "ops.title.twoFactorFailures", RescueConfigLeft = "ops.title.rescueConfigLeft", KeysNotPersisted = "ops.title.keysNotPersisted", KeysMayBeLost = "ops.title.keysMayBeLost",
         GraceStartWriteFailed = "ops.title.graceStartWriteFailed", TelemetryRejected = "ops.title.telemetryRejected",
+        CenterPushRejected = "ops.title.centerPushRejected",
         UpdateAvailable = "ops.title.updateAvailable", TelemetryNotice = "ops.title.telemetryNotice";
 
     /// <summary>JavaScript 內建錯誤名稱；其他一律換成 <c>Error</c>（§17.2.2 標題表）。</summary>
@@ -105,6 +106,9 @@ public static partial class IncidentTitles
             TelemetryRejected => P("status") is { Length: > 0 } st
                 ? m.Get(locale, AlertMailText.TitleTelemetryRejected, st, P("path"))
                 : m.Get(locale, AlertMailText.TitleTelemetryInvalid, P("path")),
+            CenterPushRejected => P("status") is { Length: > 0 } cs
+                ? m.Get(locale, AlertMailText.TitleCenterPushRejected, cs, P("path"))
+                : m.Get(locale, AlertMailText.TitleCenterPushInvalid, P("path")),
             UpdateAvailable => m.Get(locale, P("security") == "true" ? AlertMailText.TitleUpdateAvailableSecurity : AlertMailText.TitleUpdateAvailable, P("version")),
             TelemetryNotice => m.Get(locale, AlertMailText.TitleTelemetryNotice, P("hours")),
             McpWriteLoop => m.Get(locale, AlertMailText.TitleMcpWriteLoop, P("tokenId"), P("recordId"), P("count"), P("minutes")),

@@ -38,8 +38,18 @@ public sealed record TelemetryStatus(bool Enabled, int IntervalMinutes, string C
 /// <summary>新版本查詢的狀態；<see cref="IsDev"/> 時不比對（O3-AC27）。</summary>
 public sealed record UpdateStatus(bool Enabled, string CurrentVersion, bool IsDev, LatestRelease? Latest, SentLogItem? LastCheck, int CheckCooldownSeconds);
 
-/// <summary>分頁狀態。<see cref="Configured"/>＝部署設定有維運中心網址；雲端版的推送狀態由 o3c 補。</summary>
-public sealed record OpsCenterStatus(string Edition, bool Configured, string? Label, TelemetryStatus? Telemetry, UpdateStatus? Update);
+/// <summary>
+/// 雲端推送的狀態（o3c，§13.1）。<see cref="State"/>：<c>notConfigured</c>（部署設定不全）、<c>pending</c>（還沒推過）、<c>ok</c>、
+/// <c>unreachable</c>（網路錯誤、逾時、429、503、其他伺服器錯誤）、<c>keyRejected</c>（金鑰無效或已撤銷、簽章不符）、
+/// <c>clockSkew</c>（<see cref="ClockSkewSeconds"/>：本機比維運中心快幾秒）、<c>payloadRejected</c>（格式被拒，產品問題）。
+/// 金鑰只顯示編號，不顯示金鑰。
+/// </summary>
+public sealed record PushStatus(bool Configured, string State, int IntervalMinutes, string? KeyId, DateTime? LastSuccessUtc,
+    PushFailure? LastFailure, long? ClockSkewSeconds, SentLogItem? LastSent);
+
+/// <summary>分頁狀態。<see cref="Configured"/>＝部署設定有維運中心網址（地端用）；<see cref="Push"/> 只有雲端版有。</summary>
+public sealed record OpsCenterStatus(string Edition, bool Configured, string? Label, TelemetryStatus? Telemetry, UpdateStatus? Update,
+    PushStatus? Push = null);
 
 /// <summary>「立即檢查」的節流：同一管理員 <see cref="CooldownSeconds"/> 秒一次（技術限制，§17；只在本實例記憶體）。</summary>
 public sealed class OpsCenterCheckThrottle(TimeProvider time)
@@ -94,7 +104,8 @@ internal static class OpsCenterStatusReader
     public static async Task<OpsCenterStatus> ReadAsync(IOpsCenterClient client, IOpsEnvironment env, CachedSystemPolicy policy,
         ISystemSettingRepository settings, IOpsCenterSentLogRepository logs, TimeProvider time, CancellationToken ct)
     {
-        if (env.Edition != PolicyDefinition.OnPremEdition) return new OpsCenterStatus(env.Edition, client.PublicConfigured, client.Label, null, null);
+        if (env.Edition != PolicyDefinition.OnPremEdition)
+            return new OpsCenterStatus(env.Edition, client.PublicConfigured, client.Label, null, null, await PushAsync(client, policy, settings, logs, ct));
         var consent = await settings.GetValueAsync(OpsCenterKeys.TelemetryConsent, ct);
         var starts = consent is null ? null : OpsCenterTelemetry.ConsentStartsAt(consent);
         var telemetry = new TelemetryStatus(
@@ -119,6 +130,26 @@ internal static class OpsCenterStatusReader
             await logs.LatestAsync(OpsCenterSentLog.KindUpdateCheck, ct) is { } u ? SentLogItem.From(u) : null,
             OpsCenterCheckThrottle.CooldownSeconds);
         return new OpsCenterStatus(env.Edition, client.PublicConfigured, client.Label, telemetry, update);
+    }
+
+    private static async Task<PushStatus> PushAsync(IOpsCenterClient client, CachedSystemPolicy policy, ISystemSettingRepository settings,
+        IOpsCenterSentLogRepository logs, CancellationToken ct)
+    {
+        var result = await settings.GetValueAsync(OpsCenterKeys.LastPushResult, ct);
+        var failure = PushFailure.Parse(await settings.GetValueAsync(OpsCenterKeys.LastPushFailure, ct));
+        var state = !client.PushConfigured ? "notConfigured" : result switch
+        {
+            null => "pending",
+            "accepted" or "unchanged" or "staleSnapshot" => "ok",
+            "unknownKey" or "keyRevoked" or "badSignature" => "keyRejected",
+            "clockSkew" => "clockSkew",
+            "invalidPayload" => "payloadRejected",
+            _ => "unreachable",
+        };
+        return new PushStatus(client.PushConfigured, state, await policy.IntAsync(PolicyCatalog.OpsCenterPushMinutes, ct),
+            client.PushKeyId, OpsCenterTelemetry.ParseUtc(await settings.GetValueAsync(OpsCenterKeys.LastPushUtc, ct)), failure,
+            state == "clockSkew" ? failure?.SkewSeconds : null,
+            await logs.LatestAsync(OpsCenterSentLog.KindPush, ct) is { } p ? SentLogItem.From(p) : null);
     }
 }
 

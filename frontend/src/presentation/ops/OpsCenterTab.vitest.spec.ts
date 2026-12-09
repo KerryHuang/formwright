@@ -4,7 +4,7 @@ import * as quasar from 'quasar';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createI18n } from 'vue-i18n';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
-import type { OpsCenterStatus, SentLogItem, TelemetryStatus, UpdateStatus } from 'src/domain/ops/ops-types';
+import type { OpsCenterStatus, PushStatus, SentLogItem, TelemetryStatus, UpdateStatus } from 'src/domain/ops/ops-types';
 import { HttpFail, mockHttp, type Call } from 'src/test-utils/mock-http';
 import OpsCenterTab from './OpsCenterTab.vue';
 
@@ -19,6 +19,9 @@ const item = (o: Partial<SentLogItem> = {}): SentLogItem => ({
 });
 const tel = (o: Partial<TelemetryStatus> = {}): TelemetryStatus => ({ enabled: true, intervalMinutes: 360, consent: 'wizard', installationId: 'a1b2c3d4-0000-4000-8000-000000000000', lastSent: item(), ...o });
 const upd = (o: Partial<UpdateStatus> = {}): UpdateStatus => ({ enabled: true, currentVersion: '1.3.0', isDev: false, checkCooldownSeconds: 60, ...o });
+const push = (o: Partial<PushStatus> = {}): PushStatus => ({
+  configured: true, state: 'ok', intervalMinutes: 1, keyId: 'c-001-k1', lastSuccessUtc: '2026-12-01T02:00:00Z', ...o,
+});
 const status = (o: Partial<OpsCenterStatus> = {}): OpsCenterStatus => ({ edition: 'OnPrem', configured: true, telemetry: tel(), update: upd(), ...o });
 
 async function make(st: OpsCenterStatus, extra?: (c: Call) => unknown) {
@@ -156,10 +159,39 @@ describe('OpsCenterTab 送出紀錄與雲端版', () => {
     expect(q('center-sent-3')).not.toBeNull();
     expect(q('center-sent-more')).toBeNull();
   });
-  it('部署標籤 chip；雲端版只有一句說明', async () => {
-    await make({ edition: 'Cloud', configured: false, label: 'demo' });
+  it('部署標籤 chip；雲端版沒有地端的兩張卡與開關', async () => {
+    await make({ edition: 'Cloud', configured: false, label: 'demo', push: push() });
     expect(text('center-label')).toContain('demo');
-    expect(text('center-cloud')).toContain('下一版提供');
     expect(q('center-telemetry')).toBeNull();
+    expect(q('center-update')).toBeNull();
+    expect(document.querySelector('[data-testid="center-push"] .q-toggle')).toBeNull();
+    expect(text('center-cloud-note')).toContain('不含業務資料與錯誤原文');
+    expect(q('center-sent')).not.toBeNull();
+  });
+});
+
+describe('OpsCenterTab 雲端事件推送卡（O3-AC32 雲端）', () => {
+  it('正常：狀態、間隔（從 API）、最近成功、金鑰編號（不顯示金鑰）', async () => {
+    await make({ edition: 'Cloud', configured: true, push: push({ intervalMinutes: 3 }) });
+    expect(text('center-push-status')).toBe('正常');
+    expect(text('center-push-interval')).toBe('每 3 分鐘推送一次');
+    expect(text('center-push-success')).toMatch(/^最近成功 ?2026-12-01/);
+    expect(text('center-push-key')).toMatch(/^金鑰編號 ?c-001-k1$/);
+    expect(q('center-push-failure')).toBeNull();
+  });
+  it('金鑰被撤銷：顯示請聯絡廠商與最近失敗', async () => {
+    await make({ edition: 'Cloud', configured: true, push: push({ state: 'keyRejected', lastFailure: { code: 'keyRevoked', atUtc: '2026-12-01T03:00:00Z', httpStatus: 401 } }) });
+    expect(text('center-push-status')).toBe('推送被拒：金鑰無效或已撤銷，請聯絡廠商');
+    expect(text('center-push-failure')).toContain('金鑰已撤銷');
+  });
+  it('時鐘差與未設定', async () => {
+    await make({ edition: 'Cloud', configured: true, push: push({ state: 'clockSkew', clockSkewSeconds: 600 }) });
+    expect(text('center-push-status')).toBe('推送被拒：本機時鐘差 600 秒');
+    w?.unmount();
+    document.body.innerHTML = '';
+    await make({ edition: 'Cloud', configured: true, push: push({ state: 'notConfigured', configured: false, keyId: undefined, lastSuccessUtc: undefined }) });
+    expect(text('center-push-status')).toBe('未設定，不會推送');
+    expect(q('center-push-interval')).toBeNull();
+    expect(text('center-push-success')).toMatch(/^最近成功 ?尚未送出$/);
   });
 });

@@ -256,12 +256,12 @@ public sealed class OpsCenterTelemetry(
     };
 
     /// <summary>沒有回應時是 networkError／timeout；有回應時取回應的代碼（只收已知代碼），其他一律 serverError。</summary>
-    private static string ResultCodeOf(OpsCenterReply reply) =>
+    internal static string ResultCodeOf(OpsCenterReply reply) =>
         reply.Status is null ? reply.Failure ?? OpsCenterReply.NetworkError
         : BodyField(reply.Body, "code") is { } c && KnownCodes.Contains(c) ? c
         : reply.Status switch { 429 => "rateLimited", 400 => "invalidPayload", _ => "serverError" };
 
-    private static string? Summary(OpsCenterReply reply)
+    internal static string? Summary(OpsCenterReply reply)
     {
         var parts = new List<string>();
         if (BodyField(reply.Body, "code") is { } c && c.Length <= 50) parts.Add($"code={c}");
@@ -272,7 +272,7 @@ public sealed class OpsCenterTelemetry(
     }
 
     /// <summary>回應 body 的頂層欄位（字串或數字）；不是 JSON 物件回 null。</summary>
-    private static string? BodyField(string? body, string name)
+    internal static string? BodyField(string? body, string name)
     {
         if (string.IsNullOrEmpty(body)) return null;
         try

@@ -37,6 +37,8 @@ describe('incidentTitle', () => {
   it('維運中心的三種標題（O3）：有無 status、有無安全修正都對', () => {
     expect(incidentTitle(t, te, 'ops.title.telemetryRejected', { status: 400, path: 'items[0].route' })).toBe('匿名回報被廠商維運中心拒收（HTTP 400，欄位 items[0].route）');
     expect(incidentTitle(t, te, 'ops.title.telemetryRejected', { path: 'items[0].route' })).toBe('匿名回報不合格式，沒有送出（欄位 items[0].route）');
+    expect(incidentTitle(t, te, 'ops.title.centerPushRejected', { status: 400, path: '/open/0/route' })).toBe('事件推送被廠商維運中心拒收（HTTP 400，欄位 /open/0/route）');
+    expect(incidentTitle(t, te, 'ops.title.centerPushRejected', { path: '/open/0/route' })).toBe('事件推送不合格式，沒有送出（欄位 /open/0/route）');
     expect(incidentTitle(t, te, 'ops.title.updateAvailable', { version: '1.4.0', security: 'false' })).toBe('有新版本 1.4.0');
     expect(incidentTitle(t, te, 'ops.title.updateAvailable', { version: '1.4.0', security: 'true' })).toBe('有新版本 1.4.0（含安全修正）');
     expect(incidentTitle(t, te, 'ops.title.telemetryNotice', { hours: 24 })).toBe('本系統會送出匿名錯誤回報（只含錯誤代碼與版本），24 小時後開始；可在 維運監控 → 維運中心 關閉');

@@ -152,10 +152,14 @@ public static class OpsCenterSchemas
         return props.ToDictionary(p => p.Key, p => p.Value!["type"]!.GetValue<string>() == "integer", StringComparer.Ordinal);
     }
 
-    /// <summary>合格回 null，否則回第一個錯誤的欄位路徑。</summary>
+    /// <summary>
+    /// 合格回 null，否則回第一個錯誤的欄位路徑。同一個 schema 物件逐一驗證：JsonSchema.Net 7 的 schema 第一次驗證時才建內部結構，
+    /// 並行驗證會漏判（實測：缺必填欄位的快照被判合格）。
+    /// </summary>
     internal static string? FirstError(JsonSchema schema, JsonNode? node)
     {
-        var result = schema.Evaluate(node, new EvaluationOptions { OutputFormat = OutputFormat.List });
+        EvaluationResults result;
+        lock (schema) result = schema.Evaluate(node, new EvaluationOptions { OutputFormat = OutputFormat.List });
         if (result.IsValid) return null;
         var failed = result.Details.Where(d => d.HasErrors).Select(d => d.InstanceLocation.ToString())
             .OrderByDescending(l => l.Length).FirstOrDefault();

@@ -15,6 +15,17 @@ internal sealed class FakeOpsCenterClient : IOpsCenterClient
     public Func<OpsCenterReply> Releases { get; set; } = () => Reply(200, ReleasesJson());
     public Func<string, OpsCenterReply> Telemetry { get; set; } = _ => Reply(202, """{"accepted":1}""");
 
+    public bool PushConfigured { get; set; } = true;
+    public string? PushKeyId { get; set; } = "c-test-k1";
+    public Func<string, OpsCenterReply> Push { get; set; } = _ => Reply(200, """{"code":"accepted"}""");
+    public List<string> Pushed { get; } = [];
+
+    public Task<OpsCenterReply> PostPushAsync(string json, CancellationToken ct)
+    {
+        lock (_sync) Pushed.Add(json);
+        return Task.FromResult(Push(json));
+    }
+
     public List<string> Posted { get; } = [];
     public int ReleaseCalls { get; private set; }
 

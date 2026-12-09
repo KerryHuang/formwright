@@ -129,6 +129,7 @@ builder.Services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.IOps
 builder.Services.AddSingleton(sp => DynamicModules.Application.Dynamic.OpsService.OpsInstance.Create(sp.GetRequiredService<TimeProvider>()));
 // 廠商維運中心（O3 設計 §12.1）：匿名回報與新版本查詢的 HTTP client；OpsCenter:PublicUrl 沒設時不送
 OpsCenterHttpClient.Register(builder.Services);
+startupWarnings.AddRange(OpsCenterOptions.StartupWarnings(builder.Configuration));
 // 背景排程器：工作登記在 AddApplication；Ops:Scheduler:Enabled=false 時不跑（多實例只讓其中一台跑、除錯用）
 builder.Services.AddSingleton<DynamicModules.Application.Dynamic.OpsService.Scheduling.JobRunner>();
 builder.Services.AddMaintenanceGatedHostedService<SchedulerHostedService>();

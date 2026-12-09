@@ -61,6 +61,10 @@ export function incidentTitle(t: Translate, te: Exists, titleKey: string, params
     const status = str(params, 'status');
     return t(status ? 'ops.titles.telemetryRejected' : 'ops.titles.telemetryInvalid', { status, path: str(params, 'path') });
   }
+  if (titleKey === 'ops.title.centerPushRejected') {
+    const status = str(params, 'status');
+    return t(status ? 'ops.titles.centerPushRejected' : 'ops.titles.centerPushInvalid', { status, path: str(params, 'path') });
+  }
   if (titleKey === 'ops.title.updateAvailable') {
     return t(str(params, 'security') === 'true' ? 'ops.titles.updateAvailableSecurity' : 'ops.titles.updateAvailable', { version: str(params, 'version') });
   }

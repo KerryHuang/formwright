@@ -240,6 +240,8 @@ public static class DependencyInjection
         // 廠商維運中心（O3 設計 §7、§8、§12）：地端的匿名回報與新版本查詢；HTTP client 與執行環境由 WebAPI 註冊
         services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.OpsService.Center.OpsCenterTelemetryJob>();
         services.AddScoped<Dynamic.OpsService.Center.OpsCenterTelemetry>();
+        services.AddSingleton<Dynamic.OpsService.Scheduling.IScheduledJob, Dynamic.OpsService.Center.OpsCenterPushJob>();
+        services.AddScoped<Dynamic.OpsService.Center.OpsCenterPush>();
         services.AddScoped<Dynamic.OpsService.Center.OpsCenterNotifier>();
         services.TryAddSingleton<Dynamic.OpsService.Center.OpsCenterCheckThrottle>();
         services.AddSingleton<Dynamic.OpsService.Incidents.IncidentInbox>();

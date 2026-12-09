@@ -22,10 +22,16 @@ public sealed record GetIncidentRequest(long Id) : IRequest<ServiceResult>, ISys
 /// <summary>監控頁的組裝（維運設計 §17.5）：目前投影讀資料庫，本實例記憶體裡較新的結果蓋上去並標 fromMemory。</summary>
 public sealed class OpsMonitorReader(
     IHealthCheckRepository checks, IOpsIncidentRepository incidents, IDatabaseHealthProbe dbProbe, HealthCheckEngine engine, IOpsEnvironment env,
-    AuthSettings auth, TimeProvider time, ISystemSettingRepository settings, CachedSystemPolicy policy)
+    AuthSettings auth, TimeProvider time, ISystemSettingRepository settings, CachedSystemPolicy policy, Center.IOpsCenterClient center)
 {
+    /// <summary>雲端推送最近一次成功在這個時間內，產品缺陷標「已回報廠商」（技術限制，O3 §12.5）。</summary>
+    public static readonly TimeSpan ReportedVendorWindow = TimeSpan.FromMinutes(10);
+
     /// <summary>地端匿名回報的水位（回報開著才有值）；<see cref="LoadCenterAsync"/> 載入後處理者標示才看得到（O3 §12.5）。</summary>
     private Center.TelemetryCursor? anonReportedThrough;
+
+    /// <summary>雲端：推送有設定、最近一次成功在 <see cref="ReportedVendorWindow"/> 內（<see cref="LoadCenterAsync"/> 載入）。</summary>
+    private bool cloudReported;
 
     /// <summary>載入處理者標示要用的維運中心狀態；回傳事件摘要的 handler 在組摘要前呼叫。沒呼叫時照原文字（不會誤標已回報）。</summary>
     public async Task LoadCenterAsync(CancellationToken ct)
@@ -34,6 +40,18 @@ public sealed class OpsMonitorReader(
             && await policy.BoolAsync(Domain.Policies.PolicyCatalog.OpsTelemetryEnabled, ct)
             ? Center.TelemetryCursor.Parse(await settings.GetValueAsync(Center.OpsCenterKeys.TelemetryReportedThrough, ct))
             : null;
+        cloudReported = env.Edition == Domain.Policies.PolicyDefinition.CloudEdition && center.PushConfigured
+            && Center.OpsCenterTelemetry.ParseUtc(await settings.GetValueAsync(Center.OpsCenterKeys.LastPushUtc, ct)) is { } last
+            && time.GetUtcNow().UtcDateTime - last <= ReportedVendorWindow;
+    }
+
+    /// <summary>健康狀態總結（監控總覽與雲端推送快照共用同一個計算，O3 §5.2）。</summary>
+    public static string Overall(IEnumerable<string> statuses)
+    {
+        var all = statuses.ToList();
+        return all.Contains("critical") ? "critical"
+            : all.Contains("warning") || all.Contains("error") ? "warning"
+            : all.Contains("ok") ? "ok" : "unknown";
     }
 
     public const int NeedsAttentionMax = 10;
@@ -94,10 +112,11 @@ public sealed class OpsMonitorReader(
 
     /// <summary>
     /// 地端：回報開著、而且這件產品缺陷的（最後出現時間、Id）不晚於回報水位 → <c>reportedAnon</c>（已匿名回報廠商，O3 §12.5）；其他照 <see cref="HandlerOf"/>。
-    /// 雲端的「已回報廠商」看推送結果，由 o3c 補。
+    /// 雲端：推送有設定、最近一次成功在 10 分鐘內的產品缺陷 → <c>reportedVendor</c>（已回報廠商；快照每輪整份送出，未結事件都在裡面）。
     /// </summary>
     private string Handler(OpsIncident i) =>
-        anonReportedThrough is { } through && i.Category == IncidentCategory.Defect
+        cloudReported && i.Category == IncidentCategory.Defect ? "reportedVendor"
+        : anonReportedThrough is { } through && i.Category == IncidentCategory.Defect
             && i.Source is IncidentSource.Server or IncidentSource.Client && !Center.OpsCenterTelemetry.NotReported.Contains(i.TitleKey)
             && through.Covers(i.LastSeenUtc, i.Id)
             ? "reportedAnon"
@@ -137,10 +156,7 @@ public sealed class GetOpsOverviewHandler(
         await reader.LoadCenterAsync(ct);
         var unresolved = await incidents.ListUnresolvedAsync(ct);
         var states = await reader.StatesAsync(unresolved, ct);
-        var worst = states.Select(s => s.Status).ToList();
-        var overall = worst.Contains("critical") ? "critical"
-            : worst.Contains("warning") || worst.Contains("error") ? "warning"
-            : worst.Contains("ok") ? "ok" : "unknown";
+        var overall = OpsMonitorReader.Overall(states.Select(s => s.Status));
         var counts = new OpenIncidentCounts(
             unresolved.Count(i => i.Severity == IncidentSeverity.Critical), unresolved.Count(i => i.Severity == IncidentSeverity.Warning),
             unresolved.Count(i => i.Severity == IncidentSeverity.Info),

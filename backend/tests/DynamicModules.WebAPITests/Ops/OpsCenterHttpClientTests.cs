@@ -158,4 +158,64 @@ public class OpsCenterHttpClientTests
         sp.GetRequiredService<IOpsCenterClient>().PublicConfigured.Should().BeFalse();
         logs.Records.Where(r => r.Level == LogLevel.Warning).Should().HaveCount(2);
     }
+
+    private const string PushKeyText = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA"; // 1..32 的 base64url（測試值）
+
+    private static Dictionary<string, string?> PushConfig(string? edition = "Cloud", string? key = PushKeyText, string? keyId = "c-001-k1") => new()
+    {
+        ["Ops:Edition"] = edition, ["OpsCenter:IngestUrl"] = "https://ingest.example.test", ["OpsCenter:PushKeyId"] = keyId,
+        ["OpsCenter:PushKey"] = key,
+    };
+
+    /// <summary>雲端推送設定（§5.1）：三項都合法而且是雲端版才算設定好；地端設了也不推、啟動記 Warning（O3-AC19）。</summary>
+    [Theory]
+    [InlineData("Cloud", PushKeyText, "c-001-k1", true)]
+    [InlineData("OnPrem", PushKeyText, "c-001-k1", false)]
+    [InlineData(null, PushKeyText, "c-001-k1", false)]
+    [InlineData("Cloud", "AQID", "c-001-k1", false)]
+    [InlineData("Cloud", "not base64 !", "c-001-k1", false)]
+    [InlineData("Cloud", PushKeyText, "bad id with spaces", false)]
+    [InlineData("Cloud", null, "c-001-k1", false)]
+    public void Push_Configured_OnlyCloudWithValidKey(string? edition, string? key, string? keyId, bool configured)
+    {
+        var (client, sp) = Build(PushConfig(edition, key, keyId));
+        using (sp)
+        {
+            client.PushConfigured.Should().Be(configured);
+            if (edition != "Cloud") client.PushKeyId.Should().BeNull();
+        }
+        var warnings = OpsCenterOptions.StartupWarnings(new ConfigurationBuilder().AddInMemoryCollection(PushConfig(edition, key, keyId)).Build()).ToList();
+        if (edition != "Cloud" && key is not null) warnings.Should().Equal("OnPrem 不推送事件，已忽略 OpsCenter:PushKey");
+        else warnings.Should().BeEmpty();
+    }
+
+    /// <summary>推送簽章（§5.3）：路徑 /v1/push、三個標頭、簽章可用同一把金鑰重算；回應的 X-FW-Server-Time 帶回來。</summary>
+    [Fact]
+    public async Task Push_SignedHeaders_ServerTimeParsed()
+    {
+        string? body = null;
+        var capture = new Capture(r =>
+        {
+            body = r.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
+            var res = new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"code":"clockSkew"}""") };
+            res.Headers.Add("X-FW-Server-Time", "1800000000");
+            return res;
+        });
+        var (client, sp) = Build(PushConfig(), capture);
+        using (sp)
+        {
+            var reply = await client.PostPushAsync("""{"schema":"fw.push.v1"}""", CancellationToken.None);
+            var req = capture.Requests.Single();
+            req.RequestUri!.ToString().Should().Be("https://ingest.example.test/v1/push");
+            body.Should().Be("""{"schema":"fw.push.v1"}""");
+            var keyId = req.Headers.GetValues("X-FW-Key-Id").Single();
+            var ts = long.Parse(req.Headers.GetValues("X-FW-Timestamp").Single(), System.Globalization.CultureInfo.InvariantCulture);
+            keyId.Should().Be("c-001-k1");
+            req.Headers.GetValues("X-FW-Signature").Single().Should().Be(DynamicModules.Domain.Ops.OpsCenterSignature.Sign(
+                DynamicModules.Domain.Ops.OpsCenterSignature.KeyFromBase64Url(PushKeyText),
+                DynamicModules.Domain.Ops.OpsCenterSignature.Canonical(keyId, ts, "POST", "/v1/push", body!)));
+            reply.ServerTime.Should().Be(1800000000);
+            reply.SentTimestamp.Should().Be(ts);
+        }
+    }
 }
