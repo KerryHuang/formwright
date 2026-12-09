@@ -1,5 +1,6 @@
 // fw-ops-ingest（設計 §4.2）：o3a 有 cron（每分鐘：探測、推播佇列；每日：彙總、心跳、清理）與 GET /health；
-// o3b 加發版登記（POST /v1/admin/releases）與匿名新指紋推播（每分鐘）；o3c 加雲端推送收件。
+// o3b 加發版登記（POST /v1/admin/releases）與匿名新指紋推播（每分鐘）；o3c 加雲端推送收件（POST /v1/push）、
+// 推送中斷偵測與嚴重事件重複提醒（每分鐘）。
 
 import { Db } from "../shared/db";
 import { processOutbox } from "../shared/outbox";
@@ -11,8 +12,9 @@ import { processAnonNotifications } from "./anon";
 import { runDaily } from "./daily";
 import { registerRelease, type ReleaseEnv } from "./releases";
 import { effectiveInterval, runProbeRound, SAMPLE_EVERY_MINUTES } from "./probe";
+import { handlePush, type PushEnv, runPushStale, runRenotify } from "./push";
 
-export interface IngestEnv extends ChannelEnv, ReleaseEnv {
+export interface IngestEnv extends ChannelEnv, ReleaseEnv, PushEnv {
   DB: D1Database;
   /** ops_anon：匿名回報與版本清單（o3b）。 */
   ANON: D1Database;
@@ -26,10 +28,12 @@ export interface IngestDeps {
   rt: Runtime;
   db: Db;
   anon: Db;
+  /** 回應之後還要做的事（推送收件後送推播，§6.5）；正式環境是 ctx.waitUntil。沒給時就地等完。 */
+  waitUntil?(p: Promise<unknown>): void;
 }
 
-function deps(env: IngestEnv): IngestDeps {
-  return { rt: realRuntime, db: new Db(env.DB), anon: new Db(env.ANON) };
+function deps(env: IngestEnv, ctx?: ExecutionContext): IngestDeps {
+  return { rt: realRuntime, db: new Db(env.DB), anon: new Db(env.ANON), waitUntil: ctx ? (p) => ctx.waitUntil(p) : undefined };
 }
 
 export async function runMinute(env: IngestEnv, d: IngestDeps): Promise<void> {
@@ -43,8 +47,14 @@ export async function runMinute(env: IngestEnv, d: IngestDeps): Promise<void> {
     try {
       await processAnonNotifications(c);
     } finally {
-      // 探測或匿名推播出錯時，已在佇列裡的推播照樣送
-      await processOutbox(c);
+      try {
+        // 雲端推送中斷與嚴重事件重複提醒（o3c，§6.3、§6.5）；匿名推播出錯時照跑
+        await runPushStale(c);
+        await runRenotify(c);
+      } finally {
+        // 探測或匿名推播出錯時，已在佇列裡的推播照樣送
+        await processOutbox(c);
+      }
     }
   }
 }
@@ -88,6 +98,17 @@ export async function handleIngest(req: Request, env: IngestEnv, d: IngestDeps):
       return Response.json({ status: "error", lastProbeSampleUtc: null }, { status: 503 });
     }
   }
+  if (url.pathname === "/v1/push") {
+    if (req.method !== "POST") return Response.json({ code: "methodNotAllowed" }, { status: 405 });
+    const pending: Promise<unknown>[] = [];
+    const res = await handlePush(req, env, {
+      db: d.db, rt: d.rt,
+      waitUntil: (p) => (d.waitUntil ? d.waitUntil(p) : pending.push(p)),
+      flush: (settings) => processOutbox({ db: d.db, rt: d.rt, env, settings }),
+    });
+    await Promise.all(pending);
+    return res;
+  }
   if (url.pathname === "/v1/admin/releases") {
     if (req.method !== "POST") return Response.json({ code: "methodNotAllowed" }, { status: 405 });
     return registerRelease(req, env, d.anon, d.rt);
@@ -96,8 +117,8 @@ export async function handleIngest(req: Request, env: IngestEnv, d: IngestDeps):
 }
 
 export default {
-  fetch(req: Request, env: IngestEnv): Promise<Response> {
-    return handleIngest(req, env, deps(env));
+  fetch(req: Request, env: IngestEnv, ctx?: ExecutionContext): Promise<Response> {
+    return handleIngest(req, env, deps(env, ctx));
   },
   async scheduled(controller: ScheduledController, env: IngestEnv): Promise<void> {
     const d = deps(env);

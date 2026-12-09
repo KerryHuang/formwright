@@ -164,10 +164,10 @@ describe("控制台 API：設定分頁（§16.3）", () => {
     expect(await rows(`SELECT * FROM setting`)).toHaveLength(0);
 
     expect((await put("console.loginCodeMaxAttempts", { value: 4 })).status).toBe(200);
-    expect((await put("notify.emailRules", { value: { probe: false } })).status).toBe(200);
+    expect((await put("notify.emailRules", { value: { probe: false, pushStale: false, cloudDefectWarning: false, cloudDefectCritical: true, cloudInfraWarning: false, cloudInfraCritical: true, cloudSecurity: true, cloudConfig: false } })).status).toBe(200);
     expect(await rows(`SELECT key, value FROM setting ORDER BY key`)).toEqual([
       { key: "console.loginCodeMaxAttempts", value: "4" },
-      { key: "notify.emailRules", value: '{"probe":false}' },
+      { key: "notify.emailRules", value: '{"probe":false,"pushStale":false,"cloudDefectWarning":false,"cloudDefectCritical":true,"cloudInfraWarning":false,"cloudInfraCritical":true,"cloudSecurity":true,"cloudConfig":false}' },
     ]);
     expect((await put("console.loginCodeMaxAttempts", { value: null })).status).toBe(200);
     expect(await rows(`SELECT key FROM setting`)).toEqual([{ key: "notify.emailRules" }]);

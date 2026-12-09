@@ -11,8 +11,10 @@ export const D1_FREE_DAILY_WRITES = 100_000;
  * 只是估計，實際以 Cloudflare 後台為準。
  */
 export async function estimateWrites(db: Db, from: number, to: number): Promise<number> {
-  const r = await db.first<{ samples: number; outbox: number; audit: number; logins: number }>(
+  const r = await db.first<{ samples: number; outbox: number; audit: number; logins: number; history: number; instances: number }>(
     `SELECT
+       (SELECT COUNT(*) FROM incident_history WHERE created_utc >= ?1 AND created_utc < ?2) AS history,
+       (SELECT COUNT(*) FROM instance WHERE push_state = 'ok') AS instances,
        (SELECT COUNT(*) FROM probe_sample WHERE sampled_utc >= ?1 AND sampled_utc < ?2) AS samples,
        (SELECT COUNT(*) FROM notify_outbox WHERE created_utc >= ?1 AND created_utc < ?2) AS outbox,
        (SELECT COUNT(*) FROM console_audit WHERE created_utc >= ?1 AND created_utc < ?2) AS audit,
@@ -20,8 +22,10 @@ export async function estimateWrites(db: Db, from: number, to: number): Promise<
     iso(from), iso(to),
   );
   if (!r) return 0;
-  // 樣本：新增＋日後清掉；推播：新增、認領、結果、通道狀態、索引；稽核：新增＋索引；登入碼：新增、索引、狀態更新
-  return r.samples * 2 + r.outbox * 5 + r.audit * 2 + r.logins * 4;
+  // 樣本：新增＋日後清掉；推播：新增、認領、結果、通道狀態、索引；稽核：新增＋索引；登入碼：新增、索引、狀態更新；
+  // 雲端事件歷程：歷程與索引、事件列、日後清掉；推送心跳：每個推送正常的實例出廠每 10 分鐘一次（實例與金鑰各一列，§9.2）
+  const hours = Math.max(0, (to - from) / 3_600_000);
+  return r.samples * 2 + r.outbox * 5 + r.audit * 2 + r.logins * 4 + r.history * 4 + Math.round(r.instances * Math.min(hours, 24) * 6 * 2);
 }
 
 /**

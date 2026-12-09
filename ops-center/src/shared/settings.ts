@@ -1,5 +1,6 @@
 // 廠商設定的單一來源（設計 §16.3）：出廠值與範圍只寫在這裡，D1 `setting` 表只存覆寫值，控制台從 API 讀。
-// 各子段只登記自己用得到的項目：o3a 探測、推播、控制台；o3b anon.* 與匿名的保留天數、規則鍵 anon；push.* 等由 o3c 加。
+// 各子段只登記自己用得到的項目：o3a 探測、推播、控制台；o3b anon.* 與匿名的保留天數、規則鍵 anon；
+// o3c push.*、notify.renotifyHours、notify.regressionRaise、雲端事件與推送中斷的規則鍵、retention.incidentDays。
 // console.* 的範圍是安全底線（§17），控制台只能在範圍內調。
 
 import type { Db } from "./db";
@@ -33,6 +34,20 @@ const int = (key: string, label: string, def: number, min: number, max: number, 
   key, label, type: "int", default: def, min, max, unit,
 });
 
+/**
+ * 雲端事件的推播規則鍵（§6.5、O3-U9）：類別 × 最低嚴重度。`cloudDefectWarning` 開著＝產品缺陷警告以上都推，
+ * `cloudDefectCritical` 開著＝嚴重才推（兩個都關就不推）；安全類不看嚴重度、每次都推；客戶設定類出廠不推。
+ * 會推的轉換：新開、回歸、升級（§5.4）；結案只對推過的事件回覆原推播。
+ */
+const CLOUD_RULE_LABELS = {
+  cloudDefectWarning: "雲端事件：產品缺陷（警告以上）",
+  cloudDefectCritical: "雲端事件：產品缺陷（嚴重）",
+  cloudInfraWarning: "雲端事件：基礎設施（警告以上）",
+  cloudInfraCritical: "雲端事件：基礎設施（嚴重）",
+  cloudSecurity: "雲端事件：安全（每次都推）",
+  cloudConfig: "雲端事件：客戶設定",
+} as const;
+
 export const SETTINGS: readonly SettingDef[] = [
   int("probe.defaultIntervalMinutes", "目標沒填間隔時的探測間隔", 1, 1, 60, "分鐘"),
   int("probe.timeoutMs", "單次探測逾時", 10000, 2000, 30000, "毫秒"),
@@ -41,14 +56,28 @@ export const SETTINGS: readonly SettingDef[] = [
   int("notify.emailMaxPerHour", "Email 每小時上限", 10, 1, 50, "封"),
   {
     key: "notify.telegramRules", label: "Telegram 推哪些", type: "rules",
-    default: { probe: true, heartbeat: true, anon: true },
-    ruleLabels: { probe: "探測掛掉、恢復", heartbeat: "每日心跳（靜音）", anon: "匿名回報：新指紋、擴散（靜音）" },
+    default: {
+      probe: true, heartbeat: true, anon: true, pushStale: true,
+      cloudDefectWarning: true, cloudDefectCritical: true, cloudInfraWarning: true, cloudInfraCritical: true, cloudSecurity: true, cloudConfig: false,
+    },
+    ruleLabels: {
+      probe: "探測掛掉、恢復", heartbeat: "每日心跳（靜音）", anon: "匿名回報：新指紋、擴散（靜音）",
+      pushStale: "雲端推送中斷、恢復", ...CLOUD_RULE_LABELS,
+    },
   },
   {
     key: "notify.emailRules", label: "Email 寄哪些", type: "rules",
-    default: { probe: true },
-    ruleLabels: { probe: "探測掛掉、恢復" },
+    default: {
+      probe: true, pushStale: false,
+      cloudDefectWarning: false, cloudDefectCritical: true, cloudInfraWarning: false, cloudInfraCritical: true, cloudSecurity: true, cloudConfig: false,
+    },
+    ruleLabels: { probe: "探測掛掉、恢復", pushStale: "雲端推送中斷、恢復", ...CLOUD_RULE_LABELS },
   },
+  int("notify.renotifyHours", "嚴重事件沒確認時重推間隔", 24, 1, 168, "小時"),
+  { key: "notify.regressionRaise", label: "雲端事件回歸時提高一級嚴重度", type: "bool", default: true },
+  int("push.staleMinutes", "多久沒收到推送算中斷（實際門檻不小於心跳合併間隔＋1 分鐘）", 10, 3, 120, "分鐘"),
+  int("push.heartbeatWriteMinutes", "推送心跳合併寫入間隔", 10, 5, 60, "分鐘"),
+  int("push.keyRetireDays", "輪替時舊金鑰保留天數", 7, 1, 30, "天"),
   int("console.loginCodeTtlMinutes", "登入碼有效時間", 5, 2, 15, "分鐘"),
   int("console.loginCodeMaxAttempts", "每組登入碼可比對次數", 5, 3, 10, "次"),
   int("console.loginCodeMinIntervalSeconds", "兩次發碼的最短間隔", 60, 30, 600, "秒"),
@@ -64,6 +93,7 @@ export const SETTINGS: readonly SettingDef[] = [
   int("anon.maxReportsPerDay", "匿名回報：全帳號每日最多接受幾份", 2000, 100, 20000, "份"),
   int("anon.spreadThreshold", "匿名回報：受影響安裝數達幾套推「擴散」", 3, 2, 100, "套"),
   int("retention.anonDays", "匿名指紋與安裝保留（最後出現起算）", 90, 30, 365, "天"),
+  int("retention.incidentDays", "雲端事件（已結案）與歷程保留", 90, 30, 365, "天"),
 ];
 
 export type SettingValue = number | boolean | RuleSet;
@@ -104,6 +134,12 @@ export class Settings {
     const def = findSetting(key);
     if (def?.type !== "int") throw new SettingError(`不是整數設定：${key}`);
     return (this.overrides.get(key) as number | undefined) ?? def.default;
+  }
+
+  bool(key: string): boolean {
+    const def = findSetting(key);
+    if (def?.type !== "bool") throw new SettingError(`不是是非設定：${key}`);
+    return (this.overrides.get(key) as boolean | undefined) ?? def.default;
   }
 
   rules(key: string): RuleSet {

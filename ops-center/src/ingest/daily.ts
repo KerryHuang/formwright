@@ -34,6 +34,7 @@ export async function runDaily(c: DailyContext): Promise<{ deleted: number; batc
   const yStart = dayStart(now) - DAY;
   const yEnd = yStart + DAY;
   await summarizeProbes(c.db, yStart, yEnd);
+  await expireRetiringKeys(c.db, now);
   await enqueueHeartbeat(c, yStart, yEnd, now);
   return cleanup(c.db, c.settings, now, c.anon);
 }
@@ -87,6 +88,13 @@ export async function summarizeProbes(db: Db, from: number, to: number): Promise
   await db.batch(stmts);
 }
 
+/** 輪替中的舊推送金鑰到期轉撤銷（§5.3 輪替第 3 步）。收件時本來就以到期時間判斷，這裡只是讓控制台顯示正確。 */
+export async function expireRetiringKeys(db: Db, now: number): Promise<number> {
+  return db.run(
+    `UPDATE push_key SET state = 'revoked', revoked_utc = retire_after_utc WHERE state = 'retiring' AND retire_after_utc <= ?`, iso(now),
+  );
+}
+
 async function enqueueHeartbeat(c: DailyContext, from: number, to: number, now: number): Promise<void> {
   const channels = channelsFor(c.settings, "heartbeat");
   if (channels.length === 0) return;
@@ -100,12 +108,18 @@ async function enqueueHeartbeat(c: DailyContext, from: number, to: number, now: 
     `SELECT COUNT(*) AS n FROM notify_outbox WHERE state = 'sent' AND sent_utc >= ? AND sent_utc < ?`, iso(from), iso(to),
   );
   const anon = await c.anon.first<{ accepted: number }>(`SELECT accepted FROM anon_daily WHERE day = ?`, iso(from).slice(0, 10));
+  // 雲端實例數與昨天的新事件（新開與回歸，o3c）
+  const cloud = await c.db.first<{ instances: number; incidents: number }>(
+    `SELECT (SELECT COUNT(*) FROM instance) AS instances,
+            (SELECT COUNT(*) FROM incident_history WHERE transition IN ('opened', 'regressed') AND created_utc >= ? AND created_utc < ?) AS incidents`,
+    iso(from), iso(to),
+  );
   const writes = (await estimateWrites(c.db, from, to)) + anonWrites(anon?.accepted ?? 0);
   const pct = ((writes / D1_FREE_DAILY_WRITES) * 100).toFixed(1);
   const body =
     `💚 維運中心正常\n` +
-    `監控 ${t?.total ?? 0} 個目標（正常 ${t?.up ?? 0}、掛掉 ${t?.down ?? 0}）\n` +
-    `昨天推播 ${sent?.n ?? 0} 則、匿名回報 ${anon?.accepted ?? 0} 份\n` +
+    `監控 ${t?.total ?? 0} 個目標（正常 ${t?.up ?? 0}、掛掉 ${t?.down ?? 0}）、${cloud?.instances ?? 0} 個雲端實例\n` +
+    `昨天推播 ${sent?.n ?? 0} 則、新事件 ${cloud?.incidents ?? 0} 件、匿名回報 ${anon?.accepted ?? 0} 份\n` +
     `昨天 D1 寫入估計 ${writes} 列（額度 ${D1_FREE_DAILY_WRITES.toLocaleString("en-US")}，約 ${pct}%）`;
   await c.db.batch(enqueueStmts(c.db, {
     dedupeKey: `heartbeat:${iso(from).slice(0, 10)}`,
@@ -165,6 +179,22 @@ export async function cleanup(db: Db, s: Settings, now: number, anon?: Db): Prom
       params: [iso(now - s.int("console.sessionMaxHours") * HOUR), iso(now - idleMs)],
     },
   ];
+  // 雲端事件（§9.4）：歷程依建立時間清；已結案的事件要等它的歷程清完才刪（不留孤兒，o3b 審查教訓）
+  const incidentCutoff = before(s.int("retention.incidentDays"));
+  specs.push(
+    {
+      name: "incident_history",
+      sql: `DELETE FROM incident_history WHERE id IN (SELECT id FROM incident_history WHERE created_utc < ? LIMIT ?)`,
+      params: [incidentCutoff],
+    },
+    {
+      name: "incident",
+      sql: `DELETE FROM incident WHERE (instance_id, fingerprint) IN
+              (SELECT i.instance_id, i.fingerprint FROM incident i WHERE i.status = 'resolved' AND i.resolved_utc < ?
+                 AND NOT EXISTS (SELECT 1 FROM incident_history h WHERE h.instance_id = i.instance_id AND h.fingerprint = i.fingerprint) LIMIT ?)`,
+      params: [incidentCutoff],
+    },
+  );
   if (anon) {
     // 匿名資料（§9.4）：指紋、安裝、各安裝的出現紀錄都從最後出現起算；每日計數同天數
     const anonCutoff = before(s.int("retention.anonDays"));
