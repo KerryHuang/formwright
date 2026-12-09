@@ -636,21 +636,33 @@ public abstract class OrderToShipmentTests : IDisposable
 
             // 庫存開著：帶 fulfills 的重建轉換設計器刪除被擋（目標模組屬庫存），關閉後才能刪；刪除要真的動到資料列
             var openDelete = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
-            openDelete.StatusCode.Should().Be(HttpStatusCode.BadRequest, await openDelete.Content.ReadAsStringAsync());
+            var openBody = await openDelete.Content.ReadAsStringAsync();
+            openDelete.StatusCode.Should().Be(HttpStatusCode.BadRequest, openBody);
+            openBody.Should().Contain("fulfillsFieldId");
             ConversionCount(Conversion).Should().Be(1);
             (await _admin.PostAsJsonAsync($"{Base}/apps/inventory/close", new { cascade = false })).StatusCode.Should().Be(HttpStatusCode.OK);
-            var preview = await DeletePreviewAsync("inventory");
-            await _admin.DeleteAsync($"{Base}/apps/inventory?purged={preview.GetProperty("purgedTotal").GetInt32()}");
-
+            // 客戶重建的轉換引用庫存的模組、又不屬於整合：它是刪除擁有者的阻擋項（被認領才會被豁免、隨擁有者移除）
+            var blockedPreview = await DeletePreviewAsync("inventory");
+            blockedPreview.GetProperty("canDelete").GetBoolean().Should().BeFalse(blockedPreview.ToString());
+            blockedPreview.GetProperty("blockers").EnumerateArray()
+                .Should().Contain(b => b.GetProperty("kind").GetString() == "conversion" && b.GetProperty("id").GetInt64() == recreated, blockedPreview.ToString());
+            var refused = await _admin.DeleteAsync($"{Base}/apps/inventory?purged={blockedPreview.GetProperty("purgedTotal").GetInt32()}");
+            refused.IsSuccessStatusCode.Should().BeFalse(await refused.Content.ReadAsStringAsync());
             using (var scope = _app.Services.CreateScope())
                 scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<DynamicModules.Domain.Entities.Dynamic.Conversion>()
                     .AsNoTracking().Where(c => c.Key == Conversion).Select(c => c.Id).ToList()
                     .Should().Equal([recreated], "客戶重建的轉換不屬於整合，調和不能認領，刪除擁有者也不能刪");
 
-            // 擁有者已刪、沒有任何積木包認它：設計器刪除照常成功，並確實刪的是客戶重建的那一筆
+            // 擁有者已關閉：設計器可刪客戶重建的那一筆；刪掉後擁有者才刪得掉
             var finalDelete = await _admin.DeleteAsync($"{Base}/conversions/{Conversion}");
             finalDelete.StatusCode.Should().Be(HttpStatusCode.OK, await finalDelete.Content.ReadAsStringAsync());
             ConversionCount(Conversion).Should().Be(0);
+            var preview = await DeletePreviewAsync("inventory");
+            preview.GetProperty("canDelete").GetBoolean().Should().BeTrue(preview.ToString());
+            var deleted = await _admin.DeleteAsync($"{Base}/apps/inventory?purged={preview.GetProperty("purgedTotal").GetInt32()}");
+            deleted.StatusCode.Should().Be(HttpStatusCode.OK, await deleted.Content.ReadAsStringAsync());
+            using (var scope = _app.Services.CreateScope())
+                scope.ServiceProvider.GetRequiredService<DynamicDbContext>().Set<App>().AsNoTracking().Any(a => a.Key == "inventory").Should().BeFalse("擁有者已刪除");
         }
     }
 }

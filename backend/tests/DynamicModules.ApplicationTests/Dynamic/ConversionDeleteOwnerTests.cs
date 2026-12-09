@@ -45,7 +45,7 @@ public class ConversionDeleteOwnerTests : ConversionTestBase
     {
         Db.Context.Set<AppIntegration>().Add(new AppIntegration
         {
-            AppId = owner.Id, Code = "link", Enabled = status == IntegrationStatus.Active, Installed = true, Status = status, ItemsJson = items.ToJson()
+            AppId = owner.Id, Code = "link", Enabled = status != IntegrationStatus.Disabled, Installed = true, Status = status, ItemsJson = items.ToJson()
         });
         await Db.Context.SaveChangesAsync();
     }
@@ -109,6 +109,7 @@ public class ConversionDeleteOwnerTests : ConversionTestBase
 
     [Theory]
     [InlineData(IntegrationStatus.Suspended)]
+    [InlineData(IntegrationStatus.Held)]
     [InlineData(IntegrationStatus.Disabled)]
     public async Task Registered_IntegrationNotActive_AppOpen_StillBlocked(string status)   // 整合停用但積木包開著：照樣擋，不看整合狀態
     {
