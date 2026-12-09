@@ -1,0 +1,1469 @@
+{
+  "$comment": "fw.push.v1 的共用案例（O3-AC33）：產品（xUnit，JsonSchema.Net）與維運中心（vitest）都跑這一份，合法與否兩邊要一致；path 是維運中心回的第一個不合格欄位（JSON Pointer）。範例資料全部虛構。",
+  "valid": [
+    {
+      "name": "一件伺服器缺陷",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "空系統：沒有事件、健康 unknown",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "unknown",
+          "checks": []
+        },
+        "open": [],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "各類事件與結案、截斷筆數",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          },
+          {
+            "id": 43,
+            "fingerprint": "0123456789abcdef",
+            "fingerprintVersion": 1,
+            "source": "health",
+            "category": "infra",
+            "severity": "critical",
+            "status": "acknowledged",
+            "code": "disk.free",
+            "titleKey": "ops.title.health.disk.free",
+            "titleParams": {
+              "status": "critical",
+              "value": 95,
+              "warn": 80,
+              "critical": 90,
+              "abnormalInstances": 1
+            },
+            "moduleKey": null,
+            "ruleKind": null,
+            "ruleId": null,
+            "route": null,
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": null,
+            "regression": true,
+            "reopenCount": 2
+          },
+          {
+            "id": 44,
+            "fingerprint": "fedcba9876543210",
+            "fingerprintVersion": 1,
+            "source": "config",
+            "category": "config",
+            "severity": "warning",
+            "status": "open",
+            "code": "autoPaused",
+            "titleKey": "ops.title.rulePaused",
+            "titleParams": {
+              "ruleKind": "rule",
+              "ruleKey": "check_total",
+              "moduleKey": "sample_orders",
+              "errorCode": "formulaError",
+              "threshold": 10,
+              "failures": 12
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": "rule",
+            "ruleId": 7,
+            "route": null,
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          },
+          {
+            "id": 45,
+            "fingerprint": "00000000000000ff",
+            "fingerprintVersion": 1,
+            "source": "security",
+            "category": "security",
+            "severity": "critical",
+            "status": "open",
+            "code": "adminChanged",
+            "titleKey": "ops.title.adminChanged",
+            "titleParams": {
+              "change": "granted"
+            },
+            "moduleKey": null,
+            "ruleKind": null,
+            "ruleId": null,
+            "route": null,
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 3,
+        "resolved": [
+          {
+            "fingerprint": "1111111111111111",
+            "resolvedUtc": "2026-12-08T10:00:00.000Z",
+            "reason": "recovered"
+          },
+          {
+            "fingerprint": "2222222222222222",
+            "resolvedUtc": "2026-12-08T10:05:00.000Z",
+            "reason": "manual"
+          }
+        ],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "schema 不是 fw.push.v1",
+      "path": "/schema",
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "根多一個欄位（樣本）",
+      "path": "/samples",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "samples": []
+      }
+    },
+    {
+      "name": "事件多一個欄位（正規化訊息）",
+      "path": "/open/0/normalizedMessage",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0,
+            "normalizedMessage": "客戶 王小明 無法出貨"
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "缺 snapshotHash",
+      "path": "/snapshotHash",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": []
+      }
+    },
+    {
+      "name": "事件缺 lastRequestId",
+      "path": "/open/0/lastRequestId",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "generatedUtc 沒有毫秒",
+      "path": "/generatedUtc",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "嚴重度不認得",
+      "path": "/open/0/severity",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "fatal",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "已結案不能放在 open",
+      "path": "/open/0/status",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "resolved",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "標題參數多一個鍵（訊息原文）",
+      "path": "/open/0/titleParams/message",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "X",
+              "message": "客戶 王小明"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "標題參數的值含空白與中文",
+      "path": "/open/0/titleParams/moduleKey",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "moduleKey": "客戶 王小明"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "標題參數的數字給成字串",
+      "path": "/open/0/titleParams/value",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "value": "95"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "模組代碼含空白",
+      "path": "/open/0/moduleKey",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "路由含中文",
+      "path": "/open/0/route",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "/api/客戶/1",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "指紋不是 16 個十六進位",
+      "path": "/open/0/fingerprint",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "XYZ",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "次數 0",
+      "path": "/open/0/count",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 0,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "健康總覽不認得",
+      "path": "/health/overall",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "fine",
+          "checks": []
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "健康檢查帶數值",
+      "path": "/health/checks/0/value",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "disk.free",
+              "status": "ok",
+              "value": 12
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "結案原因不認得",
+      "path": "/resolved/0/reason",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [
+          {
+            "fingerprint": "1111111111111111",
+            "resolvedUtc": "2026-12-08T10:00:00.000Z",
+            "reason": "deleted"
+          }
+        ],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "snapshotHash 大寫",
+      "path": "/snapshotHash",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      }
+    },
+    {
+      "name": "openTruncated 負數",
+      "path": "/openTruncated",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": -1,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "資料庫不認得",
+      "path": "/instance/database",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "mysql"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    }
+  ]
+}

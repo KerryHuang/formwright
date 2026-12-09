@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fw.push.v1",
+  "$comment": "雲端事件快照推送（O3 設計 §5.2）：欄位白名單，多一個欄位就拒收。產品送出前與維運中心收件時都用這一份驗（兩邊的案例在 cases/push.json）。不送 NormalizedMessage、樣本、使用者、站內通知、稽核。titleParams 的鍵是事件標題的白名單參數（維運設計 §17.2.2），產品端組快照時只留這裡列的鍵與合格式的值（單一來源：產品讀這份 schema 的鍵清單）。只用 type、const、enum、properties、required、additionalProperties、items、pattern、minLength、maxLength、minimum、maximum、minItems、maxItems（維運中心的驗證器只實作這些）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "generatedUtc", "instance", "health", "open", "openTruncated", "resolved", "snapshotHash"],
+  "properties": {
+    "schema": { "const": "fw.push.v1" },
+    "generatedUtc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "commit", "database"],
+      "properties": {
+        "version": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}$" },
+        "commit": { "type": "string", "pattern": "^[A-Za-z0-9]{1,64}$" },
+        "database": { "enum": ["sqlite", "postgres"] }
+      }
+    },
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["overall", "checks"],
+      "properties": {
+        "overall": { "enum": ["ok", "warning", "critical", "unknown"] },
+        "checks": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "status"],
+            "properties": {
+              "code": { "type": "string", "pattern": "^[A-Za-z0-9_.-]{1,100}$" },
+              "status": { "enum": ["ok", "warning", "critical", "error", "notConfigured", "notApplicable", "pending"] }
+            }
+          }
+        }
+      }
+    },
+    "open": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "fingerprint", "fingerprintVersion", "source", "category", "severity", "status", "code", "titleKey", "titleParams",
+          "moduleKey", "ruleKind", "ruleId", "route", "count", "firstSeenUtc", "lastSeenUtc", "firstVersion", "lastVersion", "lastRequestId",
+          "regression", "reopenCount"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+          "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+          "fingerprintVersion": { "type": "integer", "minimum": 1, "maximum": 1000 },
+          "source": { "enum": ["server", "client", "config", "health", "security", "channel"] },
+          "category": { "enum": ["config", "defect", "infra", "security"] },
+          "severity": { "enum": ["info", "warning", "critical"] },
+          "status": { "enum": ["open", "acknowledged"] },
+          "code": { "type": "string", "pattern": "^[A-Za-z0-9_.:+-]{1,100}$" },
+          "titleKey": { "type": "string", "pattern": "^ops\\.title\\.[A-Za-z0-9_.]{1,90}$" },
+          "titleParams": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "exceptionType": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "errorName": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "route": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "moduleKey": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "status": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "change": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "stage": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "ruleKind": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "ruleKey": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "errorCode": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "kind": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "targetId": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "path": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "version": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "security": { "type": "string", "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$" },
+              "value": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              "warn": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              "critical": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              "abnormalInstances": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "serverCode": { "type": "integer", "minimum": 0, "maximum": 999 },
+              "threshold": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+              "failures": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+              "tokenId": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "recordId": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "count": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+              "minutes": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+              "hours": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+            }
+          },
+          "moduleKey": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.-]{1,100}$" },
+          "ruleKind": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.-]{1,20}$" },
+          "ruleId": { "type": ["integer", "null"], "minimum": 0, "maximum": 9007199254740991 },
+          "route": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:{}/-]{1,200}$" },
+          "count": { "type": "integer", "minimum": 1, "maximum": 1000000000000 },
+          "firstSeenUtc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },
+          "lastSeenUtc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },
+          "firstVersion": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}$" },
+          "lastVersion": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}$" },
+          "lastRequestId": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.:|-]{1,100}$" },
+          "regression": { "type": "boolean" },
+          "reopenCount": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+        }
+      }
+    },
+    "openTruncated": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+    "resolved": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fingerprint", "resolvedUtc", "reason"],
+        "properties": {
+          "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+          "resolvedUtc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },
+          "reason": { "enum": ["recovered", "expired", "ruleResumed", "ruleDeleted", "manual"] }
+        }
+      }
+    },
+    "snapshotHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

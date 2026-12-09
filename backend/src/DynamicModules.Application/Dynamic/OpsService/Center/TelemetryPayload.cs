@@ -129,12 +129,28 @@ public static class OpsCenterSchemas
 {
     internal static readonly JsonSchema Telemetry = Load("ops-center/telemetry.v1.schema.json");
     internal static readonly JsonSchema Releases = Load("ops-center/releases.v1.schema.json");
+    internal static readonly JsonSchema Push = Load("ops-center/push.v1.schema.json");
 
     /// <summary>匿名回報原文是否合 <c>fw.telemetry.v1</c>：合格回 null，否則回第一個錯誤的欄位路徑。</summary>
     public static string? TelemetryError(string json) => FirstError(Telemetry, json);
 
     /// <summary>版本清單原文是否合 <c>fw.releases.v1</c>：合格回 null，否則回第一個錯誤的欄位路徑。</summary>
     public static string? ReleasesError(string json) => FirstError(Releases, json);
+
+    /// <summary>事件快照原文是否合 <c>fw.push.v1</c>（o3c）：合格回 null，否則回第一個錯誤的欄位路徑。</summary>
+    public static string? PushError(string json) => FirstError(Push, json);
+
+    /// <summary>
+    /// 快照 <c>titleParams</c> 允許的鍵與型別（單一來源是 push schema 本身，不在 C# 另列一份）：鍵 → 是不是整數。
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, bool> PushTitleParams = LoadPushTitleParams();
+
+    private static IReadOnlyDictionary<string, bool> LoadPushTitleParams()
+    {
+        var node = JsonNode.Parse(Text("ops-center/push.v1.schema.json"))!;
+        var props = node["properties"]!["open"]!["items"]!["properties"]!["titleParams"]!["properties"]!.AsObject();
+        return props.ToDictionary(p => p.Key, p => p.Value!["type"]!.GetValue<string>() == "integer", StringComparer.Ordinal);
+    }
 
     /// <summary>合格回 null，否則回第一個錯誤的欄位路徑。</summary>
     internal static string? FirstError(JsonSchema schema, JsonNode? node)
@@ -161,11 +177,13 @@ public static class OpsCenterSchemas
         return FirstError(schema, node);
     }
 
-    private static JsonSchema Load(string name)
+    private static JsonSchema Load(string name) => JsonSchema.FromText(Text(name));
+
+    private static string Text(string name)
     {
         using var stream = typeof(OpsCenterSchemas).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException($"找不到內嵌資源 {name}");
         using var reader = new StreamReader(stream);
-        return JsonSchema.FromText(reader.ReadToEnd());
+        return reader.ReadToEnd();
     }
 }

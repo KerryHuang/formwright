@@ -18,6 +18,18 @@ public class OpsCenterContractTests
     public static IEnumerable<object[]> TelemetryInvalid() => Cases("telemetry.json", null, "invalid");
     public static IEnumerable<object[]> ReleasesValid() => Cases("releases.json", "releases", "valid");
     public static IEnumerable<object[]> ReleasesInvalid() => Cases("releases.json", "releases", "invalid");
+    public static IEnumerable<object[]> PushValid() => Cases("push.json", null, "valid");
+    public static IEnumerable<object[]> PushInvalid() => Cases("push.json", null, "invalid");
+
+    [Theory]
+    [MemberData(nameof(PushValid))]
+    public void Push_ValidCases_Pass(string name, string body) =>
+        OpsCenterSchemas.PushError(body).Should().BeNull(name);
+
+    [Theory]
+    [MemberData(nameof(PushInvalid))]
+    public void Push_InvalidCases_Rejected(string name, string body) =>
+        OpsCenterSchemas.PushError(body).Should().NotBeNull(name);
 
     [Theory]
     [MemberData(nameof(TelemetryValid))]
@@ -46,6 +58,8 @@ public class OpsCenterContractTests
         TelemetryInvalid().Should().HaveCountGreaterThanOrEqualTo(5);
         ReleasesValid().Should().NotBeEmpty();
         ReleasesInvalid().Should().NotBeEmpty();
+        PushValid().Should().HaveCountGreaterThanOrEqualTo(2);
+        PushInvalid().Should().HaveCountGreaterThanOrEqualTo(10);
     }
 
     [Fact]

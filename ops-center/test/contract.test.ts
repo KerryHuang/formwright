@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 import { handleIngest } from "../src/ingest/index";
 import { Db } from "../src/shared/db";
 import { canonical, sign } from "../src/shared/hmac";
-import { assertSupported, RELEASE_ADMIN_SCHEMA, RELEASES_SCHEMA, type Schema, TELEMETRY_SCHEMA, validate } from "../src/shared/schema";
+import { assertSupported, PUSH_SCHEMA, RELEASE_ADMIN_SCHEMA, RELEASES_SCHEMA, type Schema, TELEMETRY_SCHEMA, validate } from "../src/shared/schema";
 import { fromBase64url, toHex } from "../src/shared/util";
 import telemetryCases from "../../shared/ops-center/cases/telemetry.json";
 import releaseCases from "../../shared/ops-center/cases/releases.json";
+import pushCases from "../../shared/ops-center/cases/push.json";
 import hmac from "../../shared/ops-center/hmac-cases.json";
 import { anonDb, Clock, FakeNet, runtime } from "./helpers";
 
@@ -18,6 +19,7 @@ describe("O3-AC33 契約案例（維運中心側）", () => {
     ["telemetry", TELEMETRY_SCHEMA, telemetryCases],
     ["releases", RELEASES_SCHEMA, releaseCases.releases],
     ["release-admin", RELEASE_ADMIN_SCHEMA, releaseCases.admin],
+    ["push", PUSH_SCHEMA, pushCases],
   ];
   for (const [name, schema, cases] of groups) {
     it(`${name}：合法案例都通過、不合法案例都擋下且路徑相同`, () => {
@@ -29,7 +31,7 @@ describe("O3-AC33 契約案例（維運中心側）", () => {
   }
 
   it("schema 只用直譯器支援的關鍵字（改契約用到新關鍵字會在這裡失敗，不會默默放行）", () => {
-    for (const s of [TELEMETRY_SCHEMA, RELEASES_SCHEMA, RELEASE_ADMIN_SCHEMA]) expect(() => assertSupported(s)).not.toThrow();
+    for (const s of [TELEMETRY_SCHEMA, RELEASES_SCHEMA, RELEASE_ADMIN_SCHEMA, PUSH_SCHEMA]) expect(() => assertSupported(s)).not.toThrow();
     expect(() => assertSupported({ type: "object", patternProperties: {} })).toThrow();
   });
 

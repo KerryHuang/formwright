@@ -1,9 +1,10 @@
-// 契約驗證（設計 §7.2、§8、O3-AC22、O3-AC33）：shared/ops-center/*.schema.json 的子集直譯器。
+// 契約驗證（設計 §5.2、§7.2、§8、O3-AC22、O3-AC33）：shared/ops-center/*.schema.json 的子集直譯器。
 // Workers 執行環境不允許 eval／new Function，Ajv 這類產生程式碼的驗證器不能用，所以只實作契約用到的關鍵字：
 // type、const、enum、properties、required、additionalProperties（只收 false）、items、pattern、minLength、maxLength、
 // minimum、maximum、minItems、maxItems。schema 用到其他關鍵字時直接丟錯（不靜默略過，見 assertSupported）。
 // 產品端用 JsonSchema.Net 驗同一份 schema；兩邊跑同一批案例（shared/ops-center/cases/），結果必須一致。
 
+import pushSchema from "../../../shared/ops-center/push.v1.schema.json";
 import releaseAdminSchema from "../../../shared/ops-center/release-admin.v1.schema.json";
 import releasesSchema from "../../../shared/ops-center/releases.v1.schema.json";
 import telemetrySchema from "../../../shared/ops-center/telemetry.v1.schema.json";
@@ -91,7 +92,7 @@ export function validate(schema: Schema, value: unknown, path = ""): Verdict {
   return { ok: true };
 }
 
-/** schema 只能用直譯器實作的關鍵字；additionalProperties 只收 false。模組載入時檢查三份契約。 */
+/** schema 只能用直譯器實作的關鍵字；additionalProperties 只收 false。模組載入時檢查全部契約。 */
 export function assertSupported(schema: Schema, at = "#"): void {
   for (const k of Object.keys(schema)) if (!SUPPORTED.has(k)) throw new Error(`契約用了不支援的關鍵字 ${k}（${at}）`);
   if ("additionalProperties" in schema && schema.additionalProperties !== false) throw new Error(`additionalProperties 只支援 false（${at}）`);
@@ -102,4 +103,6 @@ export function assertSupported(schema: Schema, at = "#"): void {
 export const TELEMETRY_SCHEMA = telemetrySchema as Schema;
 export const RELEASES_SCHEMA = releasesSchema as Schema;
 export const RELEASE_ADMIN_SCHEMA = releaseAdminSchema as Schema;
-for (const s of [TELEMETRY_SCHEMA, RELEASES_SCHEMA, RELEASE_ADMIN_SCHEMA]) assertSupported(s);
+/** 雲端事件快照（o3c，§5.2）。 */
+export const PUSH_SCHEMA = pushSchema as Schema;
+for (const s of [TELEMETRY_SCHEMA, RELEASES_SCHEMA, RELEASE_ADMIN_SCHEMA, PUSH_SCHEMA]) assertSupported(s);
