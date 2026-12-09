@@ -193,7 +193,7 @@ public class ApprovalDefinitionValidatorTests : ApprovalTestBase
         var ids = Enumerable.Range(0, 21).Select(i => $"u{i}").ToArray();
         foreach (var u in ids) Db.Context.Add(new AppUser { UserId = u, DisplayName = u });
         await Db.Context.SaveChangesAsync();
-        E(await Validate(Valid(Stage("a", Users(ids)))), "stages[0].approvers").Should().Be(ApprovalMessages.UsersCount(20));
+        E(await Validate(Valid(Stage("a", Users(ids)))), "stages[0].approvers").Should().Be(ApprovalMessages.UsersCountRef(20).Resolve(null));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -213,10 +214,10 @@ public class ApprovalGraphDefinitionValidatorTests : ApprovalTestBase
         var d = await DesignAsync();
         var title = ApprovalGraphLimits.MaxTemplateTitleLength;
         E(await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Title = Text(new string('字', title + 1)) }))),
-            "nodes.tell-hr.template.title").Should().Be(ApprovalMessages.TemplateTooLong(title));
+            "nodes.tell-hr.template.title").Should().Be(MessageText.Get(null, MessageText.ApprovalTemplateLengthLimit, title));
         (await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Title = Text(new string('字', title)) })))).Should().BeEmpty();
         E(await Validate(Mod(d, "tell-hr", n => Notify(n, t => t with { Body = Text(new string('字', ApprovalGraphLimits.MaxTemplateBodyLength + 1)) }))),
-            "nodes.tell-hr.template.body").Should().Be(ApprovalMessages.TemplateTooLong(ApprovalGraphLimits.MaxTemplateBodyLength));
+            "nodes.tell-hr.template.body").Should().Be(MessageText.Get(null, MessageText.ApprovalTemplateLengthLimit, ApprovalGraphLimits.MaxTemplateBodyLength));
     }
 
     [Fact]

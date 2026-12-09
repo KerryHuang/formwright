@@ -1,4 +1,5 @@
 using System.Text.Json;
+using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.ApprovalService;
 using DynamicModules.Domain.Approvals;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -120,7 +121,7 @@ public class ApproverResolverTests
         Resolve(Ctx("emp3"), new ApproverSource(ApprovalSources.Manager, Level: 2)).Seats.Single().UserIds.Should().Equal("mgrA");
         var none = Resolve(Ctx("fin1"), new ApproverSource(ApprovalSources.Manager, Level: 1));
         none.Seats.Single().Reason.Should().Be(ApprovalTaskReason.Fallback);
-        none.Seats.Single().FallbackFor.Should().Be(ApprovalMessages.ManagerLabel(1));
+        none.Seats.Single().FallbackFor.Should().Be(MessageText.Get(null, MessageText.ApprovalManagerLabel, 1));
     }
 
     [Fact]

@@ -33,7 +33,6 @@ public static class ApprovalMessages
     public static readonly string EdgeLabelInvalid = Common.RequiredTextGuard.Message(EdgeLabel, Common.PackageTextScope.RequiredLocales);
     public static string NotifyRecipientsCount(int max) => MessageText.Get(null, MessageText.ApprovalNotifyRecipientsRange, max);
     public const string NotifyRecipientInvalid = "通知收件人的種類只能是 users、group、initiator、initiatorManager，而且只能帶該種類的參數";
-    public static string TemplateTooLong(int max) => MessageText.Get(null, MessageText.ApprovalTemplateLengthLimit, max);
     public static string TemplatePlaceholderUnknown(string text) => MessageText.Get(null, MessageText.ApprovalTemplatePlaceholderUnknown, text);
     public const string TemplateFieldInvalid = "通知範本引用的欄位必須是本模組表頭、啟用中的欄位";
 
@@ -93,7 +92,6 @@ public static class ApprovalMessages
     public const string ModeInvalid = "簽核模式只能是 all 或 any";
     public const string SourceInvalid = "簽核人來源只能是 users、group、manager、userField、initiatorPick";
     public static MessageRef UsersCountRef(int max, bool existing = false) => Limit(MessageText.ApprovalUsersCount, max, existing);
-    public static string UsersCount(int max, bool existing = false) => UsersCountRef(max, existing).Resolve(null);
     public const string UsersInvalid = "指定的使用者必須存在且啟用中";
     public const string GroupsInvalid = "群組至少要有一個，而且都必須存在";
     public static MessageRef ManagerLevelRef(int max, bool existing = false) => Limit(MessageText.ApprovalManagerLevelRange, max, existing);
@@ -143,7 +141,6 @@ public static class ApprovalMessages
     public static string ReroutePickNote(string flow) => $"單據內容已變，改用流程「{flow}」，需由發起人重新送出";
     // 以下 I18nText 標籤對每個已安裝語系各產生一句（語系包 i4c 計畫判斷 2、8）：每次呼叫依當下的語系快照，不在型別初始化時算一次
     public static I18nText FallbackStageName(IMessageCatalog m) => m.AsI18n(MessageText.ApprovalFallbackStage);
-    public static string ManagerLabel(int level) => MessageText.Get(null, MessageText.ApprovalManagerLabel, level);
     public static I18nText ManagerLabelI18n(IMessageCatalog m, int level) => m.AsI18n(MessageText.ApprovalManagerLabel, level);
     public static I18nText PickLabelI18n(IMessageCatalog m) => m.AsI18n(MessageText.ApprovalPickLabel);
 
