@@ -3,6 +3,25 @@ using DynamicModules.Domain.Mcp;
 namespace DynamicModules.Application.Dynamic.McpService.OAuth;
 
 /// <summary>
+/// 部署層可用條件的判斷結果（§6.2）：<see cref="Site"/> 有值＝成立；null 時 <see cref="Reason"/> 是 <see cref="McpOAuthStatus"/> 的原因代碼。
+/// 由 WebAPI 依部署設定算好帶進來，不從請求內容來。
+/// </summary>
+public sealed record McpOAuthDeployment(McpOAuthSite? Site, string? Reason)
+{
+    public static McpOAuthDeployment Blocked(string reason) => new(null, reason);
+}
+
+/// <summary>
+/// <c>me/mcp</c> 的 <c>oauth</c>（§10.2）：只回能不能用與原因代碼，不回政策內容或允許清單。不看是誰（允許對象、帳號狀態由 <c>canUse</c> 表示）。
+/// </summary>
+public sealed record McpOAuthStatus(bool Available, string? Reason)
+{
+    public const string NoPublicHttpsUrl = "noPublicHttpsUrl", PublicUrlHasPath = "publicUrlHasPath", Disabled = "disabled", PolicyInvalid = "policyInvalid";
+
+    public static McpOAuthStatus Unavailable(string reason) => new(false, reason);
+}
+
+/// <summary>
 /// OAuth 可用時的站台身分（mcp4 設計 §6.2）：<see cref="Issuer"/>＝站台網址去掉結尾斜線，<see cref="Resource"/>＝ issuer ＋ <c>/mcp</c>。
 /// 由 WebAPI 依部署設定算出（站台網址是 https、沒有路徑、非 Demo 站），不成立時呼叫端拿不到這個物件、端點回 404。
 /// </summary>

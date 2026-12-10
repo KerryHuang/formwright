@@ -5,6 +5,7 @@ using DynamicModules.Application.Common.Audit;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.PolicyService;
+using DynamicModules.Application.Dynamic.McpService.OAuth;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Mcp;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -86,13 +87,26 @@ public sealed class GetMyMcpInfoHandler(
         else if (auth.DemoLoginEnabled) reason = McpMessages.CodeDemoSite;
         else reason = await policies.AccessDenialAsync(snap, current.UserId, ct);
 
-        var url = request.ServerBaseUrl.TrimEnd('/') + "/mcp";
+        // 連接器可用時用 canonical resource：AI 服務要求填的網址與 metadata 的 resource 一致
+        var url = request.OAuth?.Site?.Resource ?? request.ServerBaseUrl.TrimEnd('/') + "/mcp";
         var examples = new McpClientExamples(
             $"claude mcp add --transport http formwright {url} --header 'Authorization: Bearer ${{FORMWRIGHT_TOKEN}}'",
             $"[mcp_servers.formwright]\nurl = \"{url}\"\nbearer_token_env_var = \"FORMWRIGHT_TOKEN\"");
         return ServiceResult.Success(new McpInfoResponse(snap.Enabled && !snap.AccessInvalid, reason is null, ReasonOf(reason),
             await issuable.ForCurrentUserAsync(ct), McpScopes.DefaultChecked,
-            views.Today.AddDays(snap.TokenDefaultLifetimeDays), views.Today.AddDays(snap.TokenMaxLifetimeDays), url, examples));
+            views.Today.AddDays(snap.TokenDefaultLifetimeDays), views.Today.AddDays(snap.TokenMaxLifetimeDays), url, examples,
+            await OAuthStatusAsync(request.OAuth, snap, ct)));
+    }
+
+    /// <summary>部署條件 → AI 連線政策 → 連接器政策，順序同同意頁（<c>McpOAuthGate.EvaluateAsync</c>）。</summary>
+    private async Task<McpOAuthStatus> OAuthStatusAsync(McpOAuthDeployment? deployment, McpPolicySnapshot snap, CancellationToken ct)
+    {
+        if (deployment?.Site is null) return McpOAuthStatus.Unavailable(deployment?.Reason ?? McpOAuthStatus.NoPublicHttpsUrl);
+        if (snap.AccessInvalid) return McpOAuthStatus.Unavailable(McpOAuthStatus.PolicyInvalid);
+        if (!snap.Enabled) return McpOAuthStatus.Unavailable(McpOAuthStatus.Disabled);
+        var settings = await policies.ReadOAuthAsync(ct);
+        if (settings.Invalid) return McpOAuthStatus.Unavailable(McpOAuthStatus.PolicyInvalid);
+        return settings.Enabled ? new McpOAuthStatus(true, null) : McpOAuthStatus.Unavailable(McpOAuthStatus.Disabled);
     }
 
     /// <summary>機器碼去掉 <c>mcp</c> 前綴、首字小寫（<c>mcpNotAllowed</c> → <c>notAllowed</c>）。</summary>
@@ -242,9 +256,17 @@ public sealed class AdminListMcpTokensHandler(IMcpTokenRepository tokens, McpTok
         var status = string.IsNullOrWhiteSpace(request.Status) ? null : request.Status.Trim();
         if (status is not null && !Statuses.Contains(status, StringComparer.Ordinal))
             return ServiceResult.Invalid("status", McpMessages.InvalidArgument("status"));
+        McpTokenKind? kind = request.Kind?.Trim() switch
+        {
+            "personal" => McpTokenKind.Personal,
+            "oauth" => McpTokenKind.Oauth,
+            _ => null,
+        };
+        if (kind is null && !string.IsNullOrWhiteSpace(request.Kind)) return ServiceResult.Invalid("kind", McpMessages.InvalidArgument("kind"));
         var userId = string.IsNullOrWhiteSpace(request.UserId) ? null : request.UserId.Trim();
         var now = views.NowUtc;
-        var list = (await tokens.ListAsync(userId, ct)).Where(t => status is null || McpTokenViews.StatusOf(t, now) == status);
+        var list = (await tokens.ListAsync(userId, ct))
+            .Where(t => (status is null || McpTokenViews.StatusOf(t, now) == status) && (kind is null || t.Kind == kind));
         return ServiceResult.Success(await views.ItemsAsync(list, ct));
     }
 }

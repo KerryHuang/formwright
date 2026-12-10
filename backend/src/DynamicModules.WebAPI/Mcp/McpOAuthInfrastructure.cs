@@ -18,14 +18,19 @@ namespace DynamicModules.WebAPI.Mcp;
 /// </summary>
 public static class McpOAuthAvailability
 {
-    public static McpOAuthSite? Site(IConfiguration config, AuthSettings auth)
+    /// <summary>判斷唯一一份：不成立時同時回原因代碼，給 <c>me/mcp</c> 的畫面說明用（§10.2）。Demo 站回 <c>disabled</c>。</summary>
+    public static McpOAuthDeployment Check(IConfiguration config, AuthSettings auth)
     {
-        if (auth.DemoLoginEnabled || SitePublicUrl.Read(config) is not { } url) return null;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return null;
-        if (u.AbsolutePath != "/" || u.Query.Length > 0 || u.Fragment.Length > 0 || u.UserInfo.Length > 0) return null;
+        if (auth.DemoLoginEnabled) return McpOAuthDeployment.Blocked(McpOAuthStatus.Disabled);
+        if (SitePublicUrl.Read(config) is not { } url || !Uri.TryCreate(url, UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps)
+            return McpOAuthDeployment.Blocked(McpOAuthStatus.NoPublicHttpsUrl);
+        if (u.AbsolutePath != "/" || u.Query.Length > 0 || u.Fragment.Length > 0 || u.UserInfo.Length > 0)
+            return McpOAuthDeployment.Blocked(McpOAuthStatus.PublicUrlHasPath);
         var issuer = u.GetLeftPart(UriPartial.Authority);
-        return new McpOAuthSite(issuer, issuer + McpEndpoints.Path);
+        return new McpOAuthDeployment(new McpOAuthSite(issuer, issuer + McpEndpoints.Path), null);
     }
+
+    public static McpOAuthSite? Site(IConfiguration config, AuthSettings auth) => Check(config, auth).Site;
 
     public static McpOAuthSite? Site(HttpContext ctx) =>
         Site(ctx.RequestServices.GetRequiredService<IConfiguration>(), ctx.RequestServices.GetRequiredService<AuthSettings>());
