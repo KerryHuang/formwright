@@ -244,5 +244,11 @@
     "en-US": "A report condition picks a specific user account, which belongs to this database, so block packs do not accept it ({0})",
     "th": "เงื่อนไขของรายงานระบุบัญชีผู้ใช้เฉพาะ ซึ่งเป็นของฐานข้อมูลนี้ ชุดบล็อกจึงไม่รับเงื่อนไขแบบนี้ ({0})",
     "vi": "Điều kiện báo cáo chỉ định tài khoản người dùng cụ thể, tài khoản này thuộc cơ sở dữ liệu hiện tại nên gói khối không nhận điều kiện này ({0})"
+  },
+  "ExportReasonReportInTree": {
+    "zh-TW": "報表條件用了「是其中之一（含下級）」，指定的是這個資料庫的部門，積木包不收這種條件",
+    "en-US": "A report condition uses \"is one of (incl. sub-departments)\", which picks departments of this database, so block packs do not accept it",
+    "th": "เงื่อนไขของรายงานใช้ \"เป็นหนึ่งใน (รวมแผนกย่อย)\" ซึ่งระบุแผนกของฐานข้อมูลนี้ ชุดบล็อกจึงไม่รับเงื่อนไขแบบนี้",
+    "vi": "Điều kiện báo cáo dùng \"Là một trong (gồm phòng ban cấp dưới)\", chỉ định phòng ban của cơ sở dữ liệu này nên gói khối không nhận điều kiện này"
   }
 }

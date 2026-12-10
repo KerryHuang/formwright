@@ -50,9 +50,11 @@ public static partial class AppReportCodec
     /// 換一個資料庫 Id 會指到別的記錄、帳號在另一個資料庫不存在（還會把真實帳號寫進公開的套件），套件不收。
     /// </summary>
     internal static bool PicksConcreteRecord(string op, JsonElement? value) =>
-        op is "eq" or "ne" or "in" or "notIn" or ReportService.Data.ReportRules.InTreeOp && value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
+        op is "eq" or "ne" or "in" or "notIn" && value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
 
     public const string ConcreteRecordMessage = "報表條件指定了具體記錄，換一個資料庫會指到別的記錄，積木包不收這種條件";
+    /// <summary>「是其中之一（含下級）」指定的是這個資料庫的部門：積木包匯入、匯出一律拒絕，不看欄位型別（經實體標題帶出的欄位判斷不到型別）。</summary>
+    public const string InTreeMessage = "報表條件用了「是其中之一（含下級）」，指定的是這個資料庫的部門，積木包不收這種條件";
     public const string ConcreteUserMessage = "報表條件指定了具體的使用者帳號，帳號屬於這個資料庫，積木包不收這種條件";
 
     internal static bool IsIdentityType(FieldType? type) => type is FieldType.Reference or FieldType.User;
@@ -86,6 +88,7 @@ public static partial class AppReportCodec
             var field = Ref(f.Field);
             if (field is null) return null;
             // 值裡的 opt_<選項代號> 換成 opt_<選項 Id>：只有選項型欄位才換（文字欄位剛好填了 opt_paid 就是字面值）；欄位來源模組由限定名決定
+            if (f.Op == ReportService.Data.ReportRules.InTreeOp) { errors.Add(InTreeMessage); return null; }
             var type = f.Field.Field is { } name ? l.TypeOf(name) : null;
             if (IsIdentityType(type) && PicksConcreteRecord(f.Op, f.Value)) errors.Add($"{MessageFor(type)}（{f.Field.Field}）");
             var module = IsOptionType(type) && f.Field.Field is { } q && TemplateQualified.ModuleOf(q) is { } m ? m : null;
@@ -173,6 +176,7 @@ public static partial class AppReportCodec
         AppReportFilter? Filter(ReportFilter? f)
         {
             if (f is null) return null;
+            if (f.Op == ReportService.Data.ReportRules.InTreeOp) { errors.Add(MessageRef.Of(MessageText.ExportReasonReportInTree)); return null; }
             var field = Ref(f.Field);
             if (field is null) return null;
             if (f.Field.FieldId != 0 && n.IdentityTypeOf(f.Field.FieldId) is { } identity && PicksConcreteRecord(f.Op, f.Value))

@@ -187,6 +187,7 @@ public static class MessageText
         ExportReasonReportField = nameof(ExportReasonReportField),
         ExportReasonReportConcreteRecord = nameof(ExportReasonReportConcreteRecord),
         ExportReasonReportConcreteUser = nameof(ExportReasonReportConcreteUser),
+        ExportReasonReportInTree = nameof(ExportReasonReportInTree),
         // 模組選單分區（名稱多語設計 §9 第 4 點；模組設計器其餘驗證訊息仍是字面值）
         ModuleSectionZhRequired = nameof(ModuleSectionZhRequired),
         // 模組設定部分更新（#162）
@@ -1608,6 +1609,10 @@ public static class MessageText
             "A report condition picks a specific record, which would point to a different record in another database, so block packs do not accept it ({0})",
             "เงื่อนไขของรายงานระบุระเบียนเฉพาะ ซึ่งในฐานข้อมูลอื่นจะชี้ไปคนละระเบียน ชุดบล็อกจึงไม่รับเงื่อนไขแบบนี้ ({0})",
             "Điều kiện báo cáo chỉ định bản ghi cụ thể, sang cơ sở dữ liệu khác sẽ trỏ tới bản ghi khác nên gói khối không nhận điều kiện này ({0})"),
+        [ExportReasonReportInTree] = ("報表條件用了「是其中之一（含下級）」，指定的是這個資料庫的部門，積木包不收這種條件",
+            "A report condition uses \"is one of (incl. sub-departments)\", which picks departments of this database, so block packs do not accept it",
+            "เงื่อนไขของรายงานใช้ \"เป็นหนึ่งใน (รวมแผนกย่อย)\" ซึ่งระบุแผนกของฐานข้อมูลนี้ ชุดบล็อกจึงไม่รับเงื่อนไขแบบนี้",
+            "Điều kiện báo cáo dùng \"Là một trong (gồm phòng ban cấp dưới)\", chỉ định phòng ban của cơ sở dữ liệu này nên gói khối không nhận điều kiện này"),
         [ExportReasonReportConcreteUser] = ("報表條件指定了具體的使用者帳號，帳號屬於這個資料庫，積木包不收這種條件（{0}）",
             "A report condition picks a specific user account, which belongs to this database, so block packs do not accept it ({0})",
             "เงื่อนไขของรายงานระบุบัญชีผู้ใช้เฉพาะ ซึ่งเป็นของฐานข้อมูลนี้ ชุดบล็อกจึงไม่รับเงื่อนไขแบบนี้ ({0})",
