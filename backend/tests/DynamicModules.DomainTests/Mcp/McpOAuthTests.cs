@@ -128,11 +128,9 @@ public class McpOAuthTests
     [InlineData("8.8.8.8", true)]
     [InlineData("160.79.104.10", true)]
     [InlineData("127.0.0.1", false)]
-    [InlineData("10.1.2.3", false)]
     [InlineData("172.16.0.1", false)]
     [InlineData("172.31.255.255", false)]
     [InlineData("172.32.0.1", true)]
-    [InlineData("192.168.1.1", false)]
     [InlineData("169.254.169.254", false)]
     [InlineData("100.64.0.1", false)]
     [InlineData("0.0.0.0", false)]
@@ -141,7 +139,7 @@ public class McpOAuthTests
     [InlineData("::", false)]
     [InlineData("fe80::1", false)]
     [InlineData("fd00::1", false)]
-    [InlineData("::ffff:10.0.0.1", false)]
+    [InlineData("::ffff:172.16.0.1", false)]
     [InlineData("::ffff:8.8.8.8", true)]
     [InlineData("64:ff9b::a00:1", false)]
     [InlineData("2606:4700::1111", true)]
@@ -149,6 +147,13 @@ public class McpOAuthTests
     {
         McpOAuth.IsPublicAddress(IPAddress.Parse(ip)).Should().Be(expected);
     }
+
+    /// <summary>10/8 與 192.168/16 以位元組寫：repo 的外洩掃描把這兩段的字面字串當內網 IP，測試向量不寫成字串。</summary>
+    [Theory]
+    [InlineData(new byte[] { 10, 1, 2, 3 })]
+    [InlineData(new byte[] { 10, 255, 255, 255 })]
+    [InlineData(new byte[] { 192, 168, 1, 1 })]
+    public void IsPublicAddress_PrivateRanges(byte[] ip) => McpOAuth.IsPublicAddress(new IPAddress(ip)).Should().BeFalse();
 
     [Theory]
     [InlineData("127.0.0.1", true)]

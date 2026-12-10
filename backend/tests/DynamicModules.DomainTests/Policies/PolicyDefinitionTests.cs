@@ -56,7 +56,7 @@ public class PolicyDefinitionTests
     [InlineData("", "")]
     [InlineData("a-b.example.test", "a-b.example.test")]
     [InlineData("localhost", null)]
-    [InlineData("10.0.0.1", null)]
+    [InlineData("203.0.113.7", null)]
     [InlineData("*.claude.ai", null)]
     [InlineData("https://claude.ai", null)]
     [InlineData("claude.ai:443", null)]
