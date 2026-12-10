@@ -40,7 +40,7 @@ public sealed record McpDesignDeletePreviewRequest(string Tool, JsonElement Argu
 
 public sealed class McpDesignDeletePreviewHandler(IRequestChannel channel, ISender sender, IModuleRepository modules, McpDesignAiMask mask,
     RequestLocale locale, IMessageCatalog messages, ReportAccess reportAccess, DashboardAccess dashboardAccess, IReportRepository reports,
-    IListViewRepository views, ViewReadAccess viewAccess, IDashboardRepository dashboards) : IRequestHandler<McpDesignDeletePreviewRequest, ServiceResult>
+    IListViewRepository views, ViewReadAccess viewAccess) : IRequestHandler<McpDesignDeletePreviewRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(McpDesignDeletePreviewRequest request, CancellationToken ct)
     {
@@ -132,9 +132,10 @@ public sealed class McpDesignDeletePreviewHandler(IRequestChannel channel, ISend
             case DeleteBlockerKind.Dashboard:
                 return b.Id is not { } dashboardId || await dashboardAccess.FindAsync(dashboardId, viewer, ct) is null;
             case DeleteBlockerKind.PersonalDashboard:
-                // 個人版屬於各個使用者，盤點把同一張母版的個人版併成一條、不帶擁有者（DeletePlanner）。看得到母版不等於看得到別人的個人版：
-                // 只有呼叫者自己的個人版也引用目標時才列出（判斷同盤點：DashboardReferences，版面讀不出來當成引用），其餘一律遮罩
-                return b.Id is not { } parentId || await dashboards.GetPersonalAsync(parentId, viewer.UserId, ct) is not { } mine
+                // 個人版屬於各個使用者，盤點把同一張母版的個人版併成一條、不帶擁有者（DeletePlanner）。看得到母版不等於看得到別人的個人版，
+                // 自己有個人版也不等於現在還讀得到母版（取消指派會保留個人版，審查 r3 M6）：先照儀表板讀取規則取得母版（DashboardAccess.FindAsync），
+                // 讀不到就遮罩；讀得到時，只有呼叫者自己的個人版也引用目標才列出（判斷同盤點：DashboardReferences，版面讀不出來當成引用）
+                return b.Id is not { } parentId || await dashboardAccess.FindAsync(parentId, viewer, ct) is not { Personal: { } mine }
                     || DashboardReferences.TryFieldIdsOf(mine.LayoutJson) is { } refs && !refs.Overlaps(targetIds);
             default:
                 return false;

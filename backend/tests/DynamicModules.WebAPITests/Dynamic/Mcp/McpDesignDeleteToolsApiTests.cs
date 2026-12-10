@@ -431,6 +431,62 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         (mine.GetProperty("id").GetInt64(), mine.GetProperty("name").GetString()).Should().Be((dashboardId, "甲乙共用看板"));
     }
 
+    /// <summary>指派給一個新群組的儀表板（母版不引用任何欄位），群組成員為 <paramref name="members"/>；回傳儀表板與群組 id。</summary>
+    private (long DashboardId, long GroupId) AssignedDashboard(string name, params string[] members)
+    {
+        foreach (var m in members.Where(m => m != "admin"))
+            EnsureUser(_app, m, u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        long dashboardId = 0, groupId = 0;
+        AuthDb(db =>
+        {
+            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + Guid.NewGuid().ToString("N")[..8], NameI18n = new() };
+            db.Set<PermissionGroup>().Add(group);
+            db.SaveForTests();
+            db.Set<UserGroupMapping>().AddRange(members.Select(m => new UserGroupMapping { GroupId = group.Id, UserId = m }));
+            var dashboard = new Dashboard
+            {
+                OwnerUserId = null, NameI18n = TestI18n.ZhOnly(name), LayoutJson = LayoutSortedBy(null),
+                Assignments = [new DashboardAssignment { GroupId = group.Id }],
+            };
+            db.Set<Dashboard>().Add(dashboard);
+            db.SaveForTests();
+            (dashboardId, groupId) = (dashboard.Id, group.Id);
+        });
+        return (dashboardId, groupId);
+    }
+
+    private void Personal(long dashboardId, string userId, string layoutJson) =>
+        AuthDb(db => db.Set<DashboardPersonalVersion>().Add(new DashboardPersonalVersion
+            { DashboardId = dashboardId, UserId = userId, LayoutJson = layoutJson, BaseVersion = 1 }));
+
+    /// <summary>
+    /// 審查 r3 M6：甲曾被指派 D、建了引用 F 的個人版；管理員取消指派（個人版保留）並把 D 改名。甲讀 D 是 404，
+    /// 刪 F 照樣被擋，個人版來源完全遮罩（不出現 D 的新名稱與 id）。
+    /// </summary>
+    [Fact]
+    public async Task DeleteField_OwnPersonalDashboardAfterUnassigned_Masked()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+        var (dashboardId, _) = AssignedDashboard("原本的看板", "admin");
+        Personal(dashboardId, "admin", LayoutSortedBy($"main:{f.Id}:"));
+        AuthDb(db =>
+        {
+            db.Set<DashboardAssignment>().RemoveRange(db.Set<DashboardAssignment>().Where(a => a.DashboardId == dashboardId));
+            db.Set<Dashboard>().Single(d => d.Id == dashboardId).NameI18n = TestI18n.ZhOnly("改名後的機密看板");
+        });
+        (await _admin.GetAsync($"/api/v3/dynamic/dashboards/{dashboardId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)));
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        Confirmations().Should().Be(0);
+        FieldExists(f.Id).Should().BeTrue();
+        BlockerNames(res).Should().NotContain(n => n.Contains("改名後的機密看板") || n.Contains("原本的看板"));
+        ShouldBeMasked(Blockers(res).Should().ContainSingle(b => b.GetProperty("kind").GetString() == "personalDashboard").Subject);
+    }
+
     /// <summary>預演時帶的 moduleVersion 已不是現在的版本：stale，不建碼（§7.4）。</summary>
     [Fact]
     public async Task DeleteField_StaleVersion_Stale_NoCode()
