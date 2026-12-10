@@ -95,6 +95,18 @@ describe('RecordBoardView', () => {
     w.unmount();
   });
 
+  it('on a phone shows one column at a time with column tabs', async () => {
+    const w = mountBoard({ phone: true });
+    expect(w.findAll('[data-testid^="record-board-column-opt_"], [data-testid="record-board-column-other"]').map((x) => x.attributes('data-testid')))
+      .toEqual(['record-board-column-opt_a']);
+    expect(w.findAll('[data-testid^="record-board-tab-"]')).toHaveLength(4);
+    w.findComponent(quasar.QTabs).vm.$emit('update:modelValue', 'opt_c');
+    await flushPromises();
+    expect(w.find('[data-testid="record-board-column-opt_c"]').exists()).toBe(true);
+    expect(w.find('[data-testid="record-board-column-opt_a"]').exists()).toBe(false);
+    w.unmount();
+  });
+
   it('cards that cannot move, or a board the user cannot edit, have no 移到…', () => {
     const locked = board();
     locked.columns[0] = col('opt_a', '需求確認', { cards: [card(1, {}, false)] });

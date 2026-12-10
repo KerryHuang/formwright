@@ -50,6 +50,13 @@ const dragging = computed(() => {
   if (!from || !card) return null;
   return { cardId: s.cardId, targets: new Map(props.board.columns.map((c) => [c.key, dropTarget(card, from, c, props.board.transitions)] as const)) };
 });
+/** 手機（390）一次一欄全寬，上方欄名頁籤切欄（§6.8）；選的欄不在了（換設定、重新查詢）就回第一欄。 */
+const activeKey = ref<string>();
+const shownColumns = computed(() => {
+  if (!props.phone) return props.board.columns;
+  const active = props.board.columns.find((c) => c.key === activeKey.value) ?? props.board.columns[0];
+  return active ? [active] : [];
+});
 const dropOf = (key: string) => {
   const x = dragging.value?.targets.get(key);
   return x && !x.current ? x : null;
@@ -62,9 +69,17 @@ const dropOf = (key: string) => {
     <div v-if="board.canEdit && !phone && groupField" class="text-caption text-muted q-mb-xs" data-testid="record-board-hint">
       {{ t('recordBoard.dragHint', { field: resolveI18n(groupField.label, locale) }) }}
     </div>
-    <div ref="root" class="record-board" data-testid="record-board-columns">
+    <q-tabs
+      v-if="phone && board.columns.length" :model-value="shownColumns[0]?.key" dense no-caps outside-arrows mobile-arrows align="left" active-color="primary"
+      class="q-mb-sm" data-testid="record-board-tabs" @update:model-value="(k: string) => (activeKey = k)"
+    >
+      <q-tab v-for="c in board.columns" :key="c.key" :name="c.key" :data-testid="`record-board-tab-${c.key}`">
+        <span class="row items-center no-wrap" style="gap: 4px">{{ labelOf(c.key) }}<q-badge color="primary" rounded :label="c.total" /></span>
+      </q-tab>
+    </q-tabs>
+    <div ref="root" class="record-board" :class="{ 'is-phone': phone }" data-testid="record-board-columns">
       <section
-        v-for="c in board.columns" :key="c.key" class="record-board-column column no-wrap rounded-borders"
+        v-for="c in shownColumns" :key="c.key" class="record-board-column column no-wrap rounded-borders"
         :class="{ 'drop-ok': dropOf(c.key)?.droppable, 'drop-blocked': dropOf(c.key) && !dropOf(c.key)!.droppable, 'drop-over': drag.state.value?.overKey === c.key }"
         :data-board-column="c.key" :data-testid="`record-board-column-${c.key}`" :aria-label="labelOf(c.key)"
       >
@@ -99,6 +114,7 @@ const dropOf = (key: string) => {
 /* 欄寬 280px（畫面呈現，§6.2）；欄多時只在看板區內橫捲，頁面不橫捲 */
 .record-board { display: flex; flex-wrap: nowrap; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 8px; max-width: 100%; }
 .record-board-column { flex: 0 0 280px; width: 280px; border: 1px solid var(--t-border); background: var(--t-bg); }
+.record-board.is-phone .record-board-column { flex: 1 1 100%; width: auto; min-width: 0; }
 .record-board-column__head { border-top: 3px solid transparent; border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .record-board-column.drop-ok { border-style: dashed; border-color: var(--t-primary); }
 .record-board-column.drop-ok.drop-over { background: var(--t-info-soft); border-style: solid; }
