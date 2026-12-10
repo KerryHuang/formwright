@@ -159,16 +159,6 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
             .OrderBy(r => r.Id).ToListAsync(ct);
     }
 
-    public async Task<IReadOnlyDictionary<long, int>> CountByRefPerModuleAsync(IReadOnlyCollection<long> fieldIds, string refKey, CancellationToken ct)
-    {
-        if (fieldIds.Count == 0) return new Dictionary<long, int>();
-        var ids = fieldIds.Distinct().ToList();
-        var rows = await db.Set<Record>().AsNoTracking()
-            .Where(r => !r.DeleteFlag && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && ids.Contains(x.FieldId) && x.RefKey == refKey))
-            .Select(r => r.ModuleId).ToListAsync(ct);
-        return rows.GroupBy(m => m).ToDictionary(g => g.Key, g => g.Count());
-    }
-
     public Task<int> CountByRefFieldAsync(long moduleId, long fieldId, CancellationToken ct) =>
         db.Set<Record>().CountAsync(r => r.ModuleId == moduleId && !r.DeleteFlag
             && db.Set<RecordIndex>().Any(x => x.RecordId == r.Id && x.FieldId == fieldId && x.RefKey != null && x.RefKey != ""), ct);

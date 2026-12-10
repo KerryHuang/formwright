@@ -122,6 +122,66 @@ public sealed class OrganizationReferenceTests : IDisposable
         await Expect(await _admin.DeleteAsync($"{Departments}/{child}"), HttpStatusCode.OK);
     }
 
+    /// <summary>
+    /// 審查 r2 P1：參照欄位停用後，記錄再存檔會把它從索引拿掉；刪除守衛要照保存值算，表頭與明細都不能因此放行刪除。
+    /// </summary>
+    [Fact]
+    public async Task THR06_DeleteGuard_CountsReferencesInInactiveFields_HeaderAndDetail()
+    {
+        var headDept = await CreateDeptAsync("t06-inact-head");
+        var lineDept = await CreateDeptAsync("t06-inact-line");
+
+        var head = await CreateModule(_admin);
+        var headTitle = await TitleKey(_admin, head);
+        var headRef = await AddField(_admin, head, "reference", new { refTarget = new { kind = "entity", key = "department" } });
+        var line = await CreateModule(_admin);
+        var lineTitle = await TitleKey(_admin, line);
+        await AddField(_admin, line, "reference", new { refTarget = new { kind = "module", key = head }, relation = "detail" });
+        var lineRef = await AddField(_admin, line, "reference", new { refTarget = new { kind = "entity", key = "department" } });
+        await Activate(_admin, head);
+        await Activate(_admin, line);
+
+        var created = await _admin.PostAsJsonAsync($"{Base}/modules/{head}/records", new
+        {
+            values = new Dictionary<string, object> { [headTitle] = "表頭", [headRef.Key] = headDept.ToString() },
+            details = new Dictionary<string, object[]>
+            {
+                [line] = [new { values = new Dictionary<string, object> { [lineTitle] = "明細", [lineRef.Key] = lineDept.ToString() } }],
+            },
+        });
+        await Expect(created, HttpStatusCode.Created);
+        var body = await JsonOf(created);
+        var recordId = body.GetProperty("id").GetInt64();
+        var lineRow = body.GetProperty("details").GetProperty(line)[0];
+
+        // 兩個部門參照欄位都停用，再改表頭與明細的其他欄位存檔（記錄被重新索引）
+        await Expect(await _admin.PutAsJsonAsync($"{Base}/fields/{headRef.Id}/status", new { status = "inactive" }), HttpStatusCode.OK);
+        await Expect(await _admin.PutAsJsonAsync($"{Base}/fields/{lineRef.Id}/status", new { status = "inactive" }), HttpStatusCode.OK);
+        await Expect(await _admin.PutAsJsonAsync($"{Base}/records/{recordId}", new
+        {
+            values = new Dictionary<string, object> { [headTitle] = "表頭（改）" },
+            rowVersion = body.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object[]>
+            {
+                [line] = [new
+                {
+                    id = lineRow.GetProperty("id").GetInt64(), rowVersion = lineRow.GetProperty("rowVersion").GetString(),
+                    values = new Dictionary<string, object> { [lineTitle] = "明細（改）" },
+                }],
+            },
+        }), HttpStatusCode.OK);
+
+        // 保存值仍引用這兩個部門：刪除照擋
+        var blockedHead = await _admin.DeleteAsync($"{Departments}/{headDept}");
+        await Expect(blockedHead, HttpStatusCode.Conflict);
+        (await JsonOf(blockedHead)).GetProperty("total").GetInt32().Should().Be(1);
+        var blockedLine = await _admin.DeleteAsync($"{Departments}/{lineDept}");
+        await Expect(blockedLine, HttpStatusCode.Conflict);
+        var lineUsage = (await JsonOf(blockedLine)).GetProperty("references").EnumerateArray().Single();
+        lineUsage.GetProperty("moduleKey").GetString().Should().Be(line);
+        lineUsage.GetProperty("count").GetInt32().Should().Be(1);
+    }
+
     [Fact]
     public async Task THR06_WorkScheduleReference_DeleteBlockedWhenReferenced()
     {
