@@ -1,4 +1,5 @@
 using System.Text.Json;
+using ClosedXML.Excel;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.DashboardService.Data;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
@@ -7,6 +8,9 @@ using DynamicModules.Application.Dynamic.RecordService;
 using DynamicModules.Application.Dynamic.ReportService;
 using DynamicModules.Application.Dynamic.ReportService.Commands.CreateReport;
 using DynamicModules.Application.Dynamic.ReportService.Commands.UpdateReport;
+using DynamicModules.Application.Dynamic.ExportService.Queries.ExportRecords;
+using DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport;
+using DynamicModules.Application.Dynamic.DashboardService.Queries.RunCard;
 using DynamicModules.Application.Dynamic.ReportService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
@@ -388,5 +392,53 @@ public class ReportStructureTests : ReportTestBase
         DashboardRules.CheckLayout(existing, limits, 40, 1, existing.Cards).Should().BeEmpty("既有 N＝60 的卡片照常存");
         DashboardRules.CheckLayout(new DashboardLayout([Card("a", 70)]), limits, 40, 1, existing.Cards).Should().NotBeEmpty("加大才檢查");
         DashboardRules.CheckLayout(new DashboardLayout([Card("a", 0)]), limits, 40).Should().NotBeEmpty();
+    }
+    /// <summary>T-SB3：Excel 匯出與畫面同一份資料——名次欄、小計列（粗體）接在每個上層分組之後、其他列、總計；列順序與數字逐列相同。</summary>
+    [Fact]
+    public async Task Export_RowsMatchScreen_RankSubtotalOthersBold_T_SB3()
+    {
+        await Prepare();
+        await SeedSales();
+        var d = Grouped([G(MainF(Sales)), G(MainF(Note))], Top(2, ReportTopN.Scopes.PerParent, others: true), subtotals: true);
+        var id = ((ReportDetail)(await Create(d)).Data!).Id;
+        var screen = await Run(d);
+
+        var r = await Send(new ExportReportRequest(id, "zh-TW"));
+        r.IsSuccess.Should().BeTrue(r.Message);
+        using var wb = new XLWorkbook(new MemoryStream(((ExportFile)r.Data!).Content));
+        var ws = wb.Worksheets.Single();
+        var rows = ws.RowsUsed().Skip(1).ToList();
+
+        ws.Row(1).Cell(1).GetString().Should().Be("名次");
+        // 每位業務：至多前 2 名、其他、小計；最後是總計（sales01 五個客戶、sales02 兩個客戶 → sales02 沒有被截掉的，不出現其他列）
+        var labels = rows.Select(x => x.Cell(2).GetString() + "|" + x.Cell(3).GetString()).ToList();
+        labels.Last().Should().Be("總計|");
+        rows.Where(x => x.Cell(2).GetString().EndsWith("小計")).Should().HaveCount(2).And.OnlyContain(x => x.Style.Font.Bold);
+        rows.Where(x => !x.Cell(2).GetString().EndsWith("小計")).Should().OnlyContain(x => !x.Style.Font.Bold);
+        rows.Count(x => x.Cell(2).GetString() == "其他").Should().Be(1);
+        rows.Select(x => x.Cell(1).GetString()).Where(v => v != "").Should().Equal(screen.Groups!.Select(g => g.Rank!.Value.ToString()));
+        var sub = screen.Subtotals!.Single(s => s.Keys.SequenceEqual(["sales01"]));
+        var subRow = rows.Single(x => x.Cell(2).GetString() == $"{sub.Labels[0]} 小計");
+        subRow.Cell(4).GetDouble().Should().Be((double)sub.Values["n"]!.Value);
+    }
+
+    /// <summary>T-TN4：卡片的 N 名次並列時一起列出（第 3 名並列 → 4 組），總計仍是全部分組。</summary>
+    [Fact]
+    public async Task Card_TopN_TiedRanksListedTogether_T_TN4()
+    {
+        await Prepare();
+        foreach (var (customer, amount) in new[] { ("甲", 50m), ("乙", 40m), ("丙", 30m), ("丁", 30m), ("戊", 10m) })
+            await Seed("admin", (Sales, "sales01"), (Note, customer), (Amount, amount));
+        var d = Def(groups: [G(MainF(Note))], measures: [M("s", "sum", MainF(Amount))], sort: null);
+        var reportId = ((ReportDetail)(await Create(d)).Data!).Id;
+        var layout = new DashboardLayout([new("c1", reportId, null, "bar", 0, 0, 6, 4, CardOptions.None with { TopN = 3 })]);
+        var dashboard = new Dashboard { NameI18n = TestI18n.ZhOnly("板"), LayoutJson = DashboardLayout.Serialize(layout), OwnerUserId = "admin" };
+        Db.Context.Add(dashboard);
+        await Db.Context.SaveChangesAsync();
+
+        var result = (ReportResult)(await Send(new RunCardRequest(dashboard.Id, "c1", null, "zh-TW"))).Data!;
+
+        result.Groups!.Should().HaveCount(4, "第 3 名並列的兩組一起列出");
+        result.Total!["s"].Should().Be(160m, "總計是全部分組");
     }
 }
