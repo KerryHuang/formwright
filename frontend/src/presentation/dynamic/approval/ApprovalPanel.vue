@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { date } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ApprovalInstanceView, RecordApproval } from 'src/domain/dynamic/approval-types';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { DynamicRecord, ModuleSchema } from 'src/domain/dynamic/types';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 import ApprovalActionBar from './ApprovalActionBar.vue';
 import ApprovalActionLog from './ApprovalActionLog.vue';
 import ApprovalProgressGraph from './ApprovalProgressGraph.vue';
@@ -12,7 +12,7 @@ import ApprovalStageList from './ApprovalStageList.vue';
 
 const props = defineProps<{ approval: RecordApproval; schema: ModuleSchema | null; readonly?: boolean; recordId?: number; moduleKey?: string; record?: DynamicRecord }>();
 const { t, locale } = useI18n();
-const timeText = (iso: string) => date.formatDate(new Date(iso), 'YYYY-MM-DD HH:mm');
+const timeText = formatLocalMinute;
 const heading = (i: ApprovalInstanceView) => (i.flowName ? resolveI18n(i.flowName, locale.value) : t('approval.panel.fallbackRoute'));
 
 // The running instance is the main block; once nothing is running, the latest ended one is, so the approver who just

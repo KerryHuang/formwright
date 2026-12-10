@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { date } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecordAmendments } from 'src/application/dynamic/queries/records-queries';
 import type { AmendmentFieldText, RecordAmendment } from 'src/domain/dynamic/types';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 
 /** 變更紀錄區塊（s2f §4.7）：每次變更一張卡片，依序號由舊到新；各寬度都用卡片，不用會橫捲的表格。 */
 const props = defineProps<{ recordId: number }>();
@@ -12,7 +12,7 @@ const recordId = computed(() => props.recordId);
 const query = useRecordAmendments(recordId, locale, ref(true));
 const items = computed(() => [...(query.data.value ?? [])].sort((a, b) => a.seq - b.seq));
 
-const timeText = (s: string | null) => (s ? date.formatDate(new Date(s), 'YYYY-MM-DD HH:mm') : '');
+const timeText = (s: string | null) => (s ? formatLocalMinute(s) : '');
 const change = (f: AmendmentFieldText) => (f.masked ? t('dynamic.amend.masked') : `${f.oldText ?? ''} → ${f.newText ?? ''}`);
 const empty = (a: RecordAmendment) => !!a.closedTime && (!a.diff || (!a.diff.header.length && !a.diff.lines.length));
 </script>

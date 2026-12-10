@@ -35,7 +35,6 @@
 </template>
 
 <script setup lang="ts">
-import { date } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -45,6 +44,7 @@ import {
 import { parseNotifyData, renderNotify } from 'src/domain/dynamic/approval-notify';
 import { NOTIFICATION_KINDS, type NotificationItem } from 'src/domain/dynamic/task-types';
 import NotificationDetailDialog from './NotificationDetailDialog.vue';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 import { safeRedirect } from 'src/router/auth-guard';
 import { incidentTitle } from 'src/domain/ops/ops-format';
 
@@ -89,7 +89,7 @@ function label(n: NotificationItem) {
   return known ? `${t(`notifications.kind.${n.kind}`)} ${shown}` : shown;
 }
 
-const timeText = (n: NotificationItem) => (n.createdTime ? date.formatDate(new Date(n.createdTime), 'YYYY-MM-DD HH:mm') : '');
+const timeText = (n: NotificationItem) => (n.createdTime ? formatLocalMinute(n.createdTime) : '');
 
 /** Mark as read first, then follow the link. Only in-app paths are followed (never `//host`, `/\host` or a full URL). */
 async function open(n: NotificationItem) {

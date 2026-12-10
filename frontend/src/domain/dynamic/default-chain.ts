@@ -2,6 +2,7 @@
  * 帶值鏈（config.defaultChain，s2f §8.1）的前端預覽：語意同後端 DefaultChain.Resolve 與 DefaultChainFill，
  * 存檔時以後端重算為準（表頭參照改變後的整批重算只在後端，前端存檔後重讀）。
  */
+import { sameValue } from './same-value';
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '';
 
@@ -9,8 +10,6 @@ const isEmpty = (v: unknown) => v === null || v === undefined || v === '';
 export function resolveDefaultChain(candidates: readonly unknown[]): unknown {
   return candidates.find((c) => !isEmpty(c)) ?? null;
 }
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
  * 本欄未手改才帶入：新列（沒有 baseline）只在空白時帶，已存的列在值和保存值相同時重算（求值為空也寫入空值，同後端的快照語意）。
@@ -21,11 +20,11 @@ export function defaultChainPatch(
   auto?: Record<string, unknown>,
 ): Record<string, unknown> {
   const untouched = isAutoValue(key, current, auto)
-    || (baseline === undefined ? isEmpty(current[key]) : same(current[key], baseline[key]));
+    || (baseline === undefined ? isEmpty(current[key]) : sameValue(current[key], baseline[key]));
   return untouched ? { [key]: resolveDefaultChain(candidates) } : {};
 }
 
 /** 值仍是上次自動帶入的（使用者沒改過）；存檔時這種欄位不送，交後端重新求值。 */
 export function isAutoValue(key: string, current: Record<string, unknown>, auto?: Record<string, unknown>): boolean {
-  return auto !== undefined && key in auto && same(current[key], auto[key]);
+  return auto !== undefined && key in auto && sameValue(current[key], auto[key]);
 }

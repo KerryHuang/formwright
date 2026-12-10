@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n';
 import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
+import { sameValue } from 'src/domain/dynamic/same-value';
 import { approvalTargets, canAdvance, intersectAllowed, isReadOnlyState, selectableStates } from 'src/domain/dynamic/workflow';
 import type { DetailRowPayload, DynamicRecord, ModuleSchema, ReferenceInfo, SchemaBlock, SchemaField } from 'src/domain/dynamic/types';
 import { joinList } from 'src/i18n/translate';
@@ -228,7 +229,7 @@ const parentWatched = computed(() => [...new Set([
 ])]);
 let lastValues: Record<string, unknown> = { ...snapshot };
 watch(() => parentWatched.value.map((k) => JSON.stringify(values[k] ?? null)), () => {
-  const changed = parentWatched.value.filter((k) => !same(values[k], lastValues[k]));
+  const changed = parentWatched.value.filter((k) => !sameValue(values[k], lastValues[k]));
   lastValues = { ...(values as Record<string, unknown>) };
   if (!changed.length) return;
   const header = clearChildren(fields.value, lastValues, changed, (f) => !fieldReadonly(f), { baseline: props.mode === 'edit' ? snapshot : undefined });
@@ -302,9 +303,6 @@ const bannerLines = computed(() => {
   });
 });
 
-// undefined and null are the same "no value"; compare the form model, not zod's normalized output (R23h).
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-
 const submitValid = handleSubmit((parsed) => {
   if (readOnlyForm.value) return; // Enter in an input can still submit a form without a save button
   if (Object.values(clientRowErrors.value).some((m) => m.size) || clientSubErrors.value.size) return;
@@ -322,7 +320,8 @@ const submitValid = handleSubmit((parsed) => {
   uidAt.value = at;
   subUidAt.value = subAt;
   if (props.mode === 'create') return emit('submit', parsed, details);
-  const changed = fields.value.filter((f) => !same(values[f.key], snapshot[f.key]));
+  // Compare the form model, not zod's normalized output (R23h).
+  const changed = fields.value.filter((f) => !sameValue(values[f.key], snapshot[f.key]));
   emit('submit', Object.fromEntries(changed.map((f) => [f.key, parsed[f.key]])), details);
 });
 const onSubmit = (e?: Event) => {

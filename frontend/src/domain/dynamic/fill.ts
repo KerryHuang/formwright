@@ -1,9 +1,9 @@
+import { sameValue } from './same-value';
 import type { FillConfig, FillMap, I18nText } from './types';
 
 export const fieldKeyOf = (id: number) => `f_${id}`;
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
  * Values to put into the form after the reference changed (a preview; the server recomputes on save).
@@ -21,7 +21,7 @@ export function fillPatch(
     const value = source?.[fieldKeyOf(from)] ?? null;
     if (fill.mode === 'lock') {
       patch[key] = value;
-    } else if (!isEmpty(value) && (isEmpty(current[key]) || (baseline !== undefined && same(current[key], baseline[key])))) {
+    } else if (!isEmpty(value) && (isEmpty(current[key]) || (baseline !== undefined && sameValue(current[key], baseline[key])))) {
       patch[key] = value;
     }
   }

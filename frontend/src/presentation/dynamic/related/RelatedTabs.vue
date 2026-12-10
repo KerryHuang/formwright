@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { date, type QTableColumn } from 'quasar';
+import { type QTableColumn } from 'quasar';
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
@@ -14,6 +14,7 @@ import StatusChip from 'src/presentation/dynamic/components/StatusChip.vue';
 import UrlValue from 'src/presentation/dynamic/components/UrlValue.vue';
 import { cardColumnsOf, fieldColumn } from 'src/presentation/dynamic/list/field-column';
 import { statusChipOf } from 'src/presentation/dynamic/status-chip';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 
 const props = defineProps<{ recordId: number }>();
 const { t, locale } = useI18n();
@@ -56,7 +57,7 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
     ...fields.value.map((f) => ({ ...fieldColumn(f, t, locale.value), sortable: false })),
     {
       name: 'modifiedTime', label: t('dynamic.modifiedTime'), align: 'left',
-      field: (r) => date.formatDate(new Date(r.modifiedTime), 'YYYY-MM-DD HH:mm'),
+      field: (r) => formatLocalMinute(r.modifiedTime),
     },
   ];
 });

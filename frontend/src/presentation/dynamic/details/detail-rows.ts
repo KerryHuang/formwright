@@ -3,6 +3,7 @@ import { lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { clearChildren } from 'src/domain/dynamic/parent-filter';
 import type { RuleState } from 'src/domain/dynamic/rule-engine';
+import { sameValue } from 'src/domain/dynamic/same-value';
 import type { DetailRowPayload, DynamicRecord, DueState, ModuleSchema, ReferenceInfo, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { currentLocale, joinList, type Translate } from 'src/i18n/translate';
 import { buildZodSchema } from '../build-zod-schema';
@@ -57,10 +58,8 @@ export function newRowState(detail: SchemaDetail, headerValues?: Record<string, 
   };
 }
 
-// undefined and null are the same "no value", like the header form.
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const changedKeys = (r: DetailRowState) =>
-  [...new Set([...Object.keys(r.values), ...Object.keys(r.original ?? {})])].filter((k) => !same(r.values[k], r.original?.[k]));
+  [...new Set([...Object.keys(r.values), ...Object.keys(r.original ?? {})])].filter((k) => !sameValue(r.values[k], r.original?.[k]));
 /** Rows the server will see: new ones and changed existing ones (deleted rows are not validated). */
 const isSent = (r: DetailRowState) => !r.deleted && (r.id === undefined || changedKeys(r).length > 0);
 
@@ -83,7 +82,7 @@ export function buildDetailPayload(rows: DetailRowState[]): {
       const changed = changedKeys(r).filter(manual);
       if (changed.length) {
         // 手改回原值（例：換成打之後把單價打回原本的箱價）也要送，否則伺服器照單位重算
-        const reverted = (r.touched ?? []).filter((k) => !changed.includes(k) && manual(k) && (r.values[k] ?? '') !== '' && same(r.values[k], r.original?.[k]));
+        const reverted = (r.touched ?? []).filter((k) => !changed.includes(k) && manual(k) && (r.values[k] ?? '') !== '' && sameValue(r.values[k], r.original?.[k]));
         item = {
           id: r.id, rowVersion: r.rowVersion!, values: Object.fromEntries([...new Set([...changed, ...reverted])].map((k) => [k, r.values[k] ?? null])),
           ...(reverted.length && { manualKeys: [...new Set(reverted)] }),

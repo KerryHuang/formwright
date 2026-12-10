@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // POC uses a plain q-table; when merged into the main system, swap it for the framework's DataTable.
-import { date, Notify, useQuasar, type QTableColumn } from 'quasar';
+import { Notify, useQuasar, type QTableColumn } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter } from 'vue-router';
@@ -30,6 +30,7 @@ import ToolbarPanel from 'src/presentation/dynamic/list/ToolbarPanel.vue';
 import ViewMenu from 'src/presentation/dynamic/list/ViewMenu.vue';
 import EmptyState from 'src/components/framework/EmptyState.vue';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 import { isForbidden, type ApiError } from 'src/services/api/http';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 
@@ -159,7 +160,7 @@ const columns = computed<QTableColumn<DynamicRecord>[]>(() => {
     ...modifierColumns(schema.value, t),
     {
       name: 'modifiedTime', label: t('dynamic.modifiedTime'), align: 'left',
-      field: (r) => date.formatDate(new Date(r.modifiedTime), 'YYYY-MM-DD HH:mm'),
+      field: (r) => formatLocalMinute(r.modifiedTime),
     },
   ];
 });

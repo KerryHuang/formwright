@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { date } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import type { ApprovalStageView } from 'src/domain/dynamic/approval-types';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 import { labelOf, stageColor, stageIcon } from './approval-display';
 
 defineProps<{ stages: ApprovalStageView[] }>();
 const { t, te, locale } = useI18n();
-const timeText = (iso: string) => date.formatDate(new Date(iso), 'YYYY-MM-DD HH:mm');
+const timeText = formatLocalMinute;
 const overdue = (s: ApprovalStageView) => s.status === 'active' && !!s.dueTime && new Date(s.dueTime).getTime() < Date.now();
 </script>
 

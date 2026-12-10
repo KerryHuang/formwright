@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { date } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ApprovalActionView } from 'src/domain/dynamic/approval-types';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { I18nText, ModuleSchema } from 'src/domain/dynamic/types';
 import { fieldTypeRegistry } from 'src/presentation/dynamic/field-type-registry';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 import { labelOf } from './approval-display';
 
 const props = defineProps<{ actions: ApprovalActionView[]; schema: ModuleSchema | null }>();
 const { t, te, locale } = useI18n();
-const timeText = (iso: string) => date.formatDate(new Date(iso), 'YYYY-MM-DD HH:mm');
+const timeText = formatLocalMinute;
 
 /** The server writes this user id for actions the engine takes itself (skip, complete, fallback, branch cancel); it is not a real user, so it has no display name. */
 const SYSTEM_ACTOR = 'system';

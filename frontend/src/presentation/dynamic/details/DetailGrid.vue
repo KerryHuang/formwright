@@ -8,6 +8,7 @@ import { allocatedSum, hintDims } from 'src/domain/dynamic/availability';
 import { defaultChainPatch } from 'src/domain/dynamic/default-chain';
 import { derivedLocks, fillPatch, fillReferenceInfos, lockedFillKeys } from 'src/domain/dynamic/fill';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { sameValue } from 'src/domain/dynamic/same-value';
 import type { DynamicRecord, LightItem, SchemaDetail, SchemaField } from 'src/domain/dynamic/types';
 import { fieldTypeRegistry, parentPickerProps } from 'src/presentation/dynamic/field-type-registry';
 import { referenceView } from 'src/presentation/dynamic/reference-display';
@@ -193,7 +194,7 @@ const deletedLines = computed(() => props.modelValue.filter((r) => r.deleted).fl
   Object.entries(props.errors.get(r.uid) ?? {}).map(([key, msg]) => (key === '_record' ? msg : `${labelOf(key)}：${msg}`))));
 
 function setCell(r: DetailRowState, key: string, value: unknown) {
-  const same = JSON.stringify(r.values[key] ?? null) === JSON.stringify(value ?? null);
+  const same = sameValue(r.values[key], value);
   const next: DetailRowState = { ...r, values: { ...r.values, [key]: value }, ...(!same && { touched: [...new Set([...(r.touched ?? []), key])] }) };
   // 使用者動手改的格子不再算自動帶入（改回和自動值相同也一樣）：存檔照送、之後換參照也不重算
   if (r.chained && key in r.chained) {
@@ -241,7 +242,6 @@ async function chainRow(uid: string) {
   const next = { ...afterChange({ ...row, values: { ...row.values, ...patch } }, changed), chained };
   emit('update:modelValue', props.modelValue.map((x) => (x.uid === uid ? next : x)));
 }
-const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Picking (or clearing) the reference copies the picked record's values into the row (a preview; the server recomputes on save). */
 async function fillRow(uid: string, f: SchemaField, value: unknown) {

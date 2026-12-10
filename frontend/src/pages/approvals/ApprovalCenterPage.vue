@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { date, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router';
@@ -9,6 +9,7 @@ import { useMenu } from 'src/application/dynamic/queries/modules-queries';
 import type { ApprovalBox, ApprovalInboxFilter, ApprovalInboxItem, ApprovalInstanceStatus } from 'src/domain/dynamic/approval-types';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import { appNameHints } from 'src/domain/dynamic/menu-nav';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 import { isForbidden } from 'src/services/api/http';
 import ApprovalInboxFilters from 'src/presentation/approvals/ApprovalInboxFilters.vue';
 import DelegateBanner from 'src/presentation/approvals/DelegateBanner.vue';
@@ -81,7 +82,7 @@ const stage = (r: ApprovalInboxItem) => {
   if (isParallel(r.activeStages)) return activeStagesText(r.activeStages, locale.value, t);
   return resolveI18n(r.stageName ?? undefined, locale.value) || '—';
 };
-const moment = (v: string | null) => (v ? date.formatDate(new Date(v), 'YYYY-MM-DD HH:mm') : '—');
+const moment = (v: string | null) => (v ? formatLocalMinute(v) : '—');
 const open = (r: ApprovalInboxItem) => { void router.push({ path: `/dynamic/${r.moduleKey}/${r.recordId}`, query: { via: 'approval' } }); };
 
 const columns = computed(() => [

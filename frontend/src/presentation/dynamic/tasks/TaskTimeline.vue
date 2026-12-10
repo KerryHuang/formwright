@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useNotifyError } from 'src/components/framework/useNotifyError';
-import { date } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
@@ -8,6 +7,7 @@ import { useWithdrawTaskComment } from 'src/application/dynamic/queries/tasks-qu
 import { formatBytes } from 'src/domain/format-bytes';
 import { mentionSegments } from 'src/domain/dynamic/task-mentions';
 import type { TaskComment } from 'src/domain/dynamic/task-types';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 
 const props = defineProps<{ taskId: number; comments: TaskComment[]; readonly?: boolean }>();
 const { t, locale } = useI18n();
@@ -22,7 +22,7 @@ const doWithdraw = (commentId: number) =>
 
 const names = computed(() => new Map((users.data.value ?? []).map((u) => [u.userId, u.displayName])));
 const nameOf = (id: unknown) => (typeof id === 'string' && id ? (names.value.get(id) ?? id) : t('tasks.unassigned'));
-const timeText = (c: TaskComment) => date.formatDate(new Date(c.createdTime), 'YYYY-MM-DD HH:mm');
+const timeText = (c: TaskComment) => formatLocalMinute(c.createdTime);
 const sizeText = (n: number) => formatBytes(n, locale.value);
 const href = (c: TaskComment, aid: number) => `/api/v3/dynamic/tasks/${props.taskId}/comments/${c.id}/attachments/${aid}`;
 

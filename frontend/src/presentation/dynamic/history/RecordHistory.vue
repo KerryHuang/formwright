@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { date } from 'quasar';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecordHistory } from 'src/application/dynamic/queries/records-queries';
 import EmptyState from 'src/components/framework/EmptyState.vue';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 import type { RecordHistoryEntry } from 'src/domain/dynamic/types';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 
 const props = defineProps<{ recordId: number }>();
 const { t, locale } = useI18n();
@@ -24,7 +24,7 @@ const columns = computed(() => ['time', 'user', 'field', 'oldValue', 'newValue']
   name, label: t(`dynamic.history.${name}`), field: name, align: 'left' as const,
 })));
 
-const timeText = (x: RecordHistoryEntry) => date.formatDate(new Date(x.changedTime), 'YYYY-MM-DD HH:mm');
+const timeText = (x: RecordHistoryEntry) => formatLocalMinute(x.changedTime);
 
 function fieldText(x: RecordHistoryEntry) {
   // 註記列（補連動，s2e §4.14）沒有欄位：newText 是事件名稱

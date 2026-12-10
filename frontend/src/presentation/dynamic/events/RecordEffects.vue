@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { date } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRecordEffects } from 'src/application/dynamic/queries/ledger-queries';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
+import { formatLocalMinute } from 'src/presentation/format-minute';
 
 const props = defineProps<{ recordId: number }>();
 const { t, locale } = useI18n();
@@ -12,7 +12,7 @@ const { t, locale } = useI18n();
 const query = useRecordEffects(() => props.recordId);
 const items = computed(() => query.data.value?.items ?? []);
 const hidden = computed(() => query.data.value?.hiddenCount ?? 0);
-const timeText = (iso: string) => date.formatDate(new Date(iso), 'YYYY-MM-DD HH:mm');
+const timeText = formatLocalMinute;
 </script>
 
 <template>
