@@ -1,0 +1,134 @@
+{
+  "FormulaRangeTooLong": {
+    "zh-TW": "區間過長（最長 {0} 天）",
+    "en-US": "The range is too long (at most {0} days)",
+    "th": "ช่วงเวลายาวเกินไป (สูงสุด {0} วัน)",
+    "vi": "Khoảng thời gian quá dài (tối đa {0} ngày)"
+  },
+  "FormulaScheduleUnknown": {
+    "zh-TW": "公式不正確：找不到班別代號「{0}」",
+    "en-US": "Invalid formula: shift code \"{0}\" not found",
+    "th": "สูตรไม่ถูกต้อง: ไม่พบรหัสกะ \"{0}\"",
+    "vi": "Công thức không hợp lệ: không tìm thấy mã ca \"{0}\""
+  },
+  "WorkScheduleNotFound": {
+    "zh-TW": "找不到班別",
+    "en-US": "Shift not found",
+    "th": "ไม่พบกะการทำงาน",
+    "vi": "Không tìm thấy ca làm việc"
+  },
+  "WorkScheduleCodeInvalid": {
+    "zh-TW": "班別代號只能用小寫英文、數字、連字號，英文開頭，最多 40 字",
+    "en-US": "Shift codes may use lowercase letters, digits and hyphens, must start with a letter, and be at most 40 characters",
+    "th": "รหัสกะใช้ได้เฉพาะอักษรอังกฤษตัวเล็ก ตัวเลข และขีดกลาง ขึ้นต้นด้วยตัวอักษร ยาวไม่เกิน 40 ตัว",
+    "vi": "Mã ca chỉ gồm chữ thường, chữ số và dấu gạch nối, bắt đầu bằng chữ cái, tối đa 40 ký tự"
+  },
+  "WorkScheduleCodeExists": {
+    "zh-TW": "班別代號已存在",
+    "en-US": "This shift code already exists",
+    "th": "มีรหัสกะนี้อยู่แล้ว",
+    "vi": "Mã ca này đã tồn tại"
+  },
+  "WorkScheduleCodeLocked": {
+    "zh-TW": "班別代號建立後不能修改",
+    "en-US": "A shift code cannot be changed after it is created",
+    "th": "ไม่สามารถแก้ไขรหัสกะหลังสร้างแล้ว",
+    "vi": "Không thể đổi mã ca sau khi đã tạo"
+  },
+  "WorkScheduleTimeFormat": {
+    "zh-TW": "時間格式要是 HH:mm",
+    "en-US": "Times must use the HH:mm format",
+    "th": "เวลาต้องอยู่ในรูปแบบ HH:mm",
+    "vi": "Thời gian phải theo định dạng HH:mm"
+  },
+  "WorkScheduleBreaksMax": {
+    "zh-TW": "休息時段最多 {0} 段",
+    "en-US": "At most {0} breaks",
+    "th": "ช่วงพักได้สูงสุด {0} ช่วง",
+    "vi": "Tối đa {0} khoảng nghỉ"
+  },
+  "WorkScheduleBreakOutside": {
+    "zh-TW": "休息時段必須落在上下班時間之內",
+    "en-US": "Breaks must fall within the working hours",
+    "th": "ช่วงพักต้องอยู่ภายในเวลาทำงาน",
+    "vi": "Khoảng nghỉ phải nằm trong giờ làm việc"
+  },
+  "WorkScheduleBreakOverlap": {
+    "zh-TW": "休息時段不能重疊",
+    "en-US": "Breaks cannot overlap",
+    "th": "ช่วงพักต้องไม่ทับซ้อนกัน",
+    "vi": "Các khoảng nghỉ không được chồng lên nhau"
+  },
+  "WorkScheduleWeekPattern": {
+    "zh-TW": "每週七天都要設定為工作日、休息日或例假",
+    "en-US": "Set each of the seven weekdays to a workday, rest day or regular day off",
+    "th": "ต้องกำหนดทั้งเจ็ดวันเป็นวันทำงาน วันพัก หรือวันหยุดประจำสัปดาห์",
+    "vi": "Phải đặt cả bảy ngày trong tuần là ngày làm việc, ngày nghỉ hoặc ngày nghỉ định kỳ"
+  },
+  "WorkScheduleDefaultLocked": {
+    "zh-TW": "預設班別不能刪除或停用",
+    "en-US": "The default shift cannot be deleted or deactivated",
+    "th": "ไม่สามารถลบหรือปิดใช้งานกะเริ่มต้น",
+    "vi": "Không thể xóa hoặc ngừng dùng ca mặc định"
+  },
+  "WorkScheduleDefaultUnset": {
+    "zh-TW": "要改預設班別，請把另一個班別設成預設",
+    "en-US": "To change the default shift, set another shift as the default",
+    "th": "หากต้องการเปลี่ยนกะเริ่มต้น ให้ตั้งกะอื่นเป็นค่าเริ่มต้น",
+    "vi": "Để đổi ca mặc định, hãy đặt một ca khác làm mặc định"
+  },
+  "WorkScheduleInUse": {
+    "zh-TW": "班別「{0}」被 {1} 個公式欄位或事件公式以代號引用，不能刪除",
+    "en-US": "Shift \"{0}\" is referenced by code in {1} formula fields or event formulas and cannot be deleted",
+    "th": "กะ \"{0}\" ถูกอ้างอิงด้วยรหัสในฟิลด์สูตรหรือสูตรของเหตุการณ์ {1} รายการ จึงลบไม่ได้",
+    "vi": "Ca \"{0}\" đang được {1} trường công thức hoặc công thức sự kiện tham chiếu theo mã nên không thể xóa"
+  },
+  "CalendarDayKindInvalid": {
+    "zh-TW": "例外日只能是放假或補班",
+    "en-US": "An exception day must be a holiday or a make-up workday",
+    "th": "วันยกเว้นต้องเป็นวันหยุดหรือวันทำงานชดเชยเท่านั้น",
+    "vi": "Ngày ngoại lệ chỉ có thể là ngày nghỉ hoặc ngày làm bù"
+  },
+  "CalendarImportInvalidRow": {
+    "zh-TW": "第 {0} 列：{1}",
+    "en-US": "Line {0}: {1}",
+    "th": "บรรทัดที่ {0}: {1}",
+    "vi": "Dòng {0}: {1}"
+  },
+  "CalendarImportDate": {
+    "zh-TW": "日期格式不正確",
+    "en-US": "The date format is invalid",
+    "th": "รูปแบบวันที่ไม่ถูกต้อง",
+    "vi": "Định dạng ngày không hợp lệ"
+  },
+  "CalendarImportHoliday": {
+    "zh-TW": "是否放假只能填 是、否、2 或 0",
+    "en-US": "\"Holiday\" must be 是, 否, 2 or 0",
+    "th": "ช่อง \"หยุดหรือไม่\" ต้องเป็น 是, 否, 2 หรือ 0",
+    "vi": "Cột \"có nghỉ\" chỉ được là 是, 否, 2 hoặc 0"
+  },
+  "CalendarImportDuplicate": {
+    "zh-TW": "日期重複",
+    "en-US": "Duplicate date",
+    "th": "วันที่ซ้ำ",
+    "vi": "Ngày bị trùng"
+  },
+  "CalendarImportNameTooLong": {
+    "zh-TW": "名稱最多 {0} 字",
+    "en-US": "The name can be at most {0} characters",
+    "th": "ชื่อยาวได้ไม่เกิน {0} ตัวอักษร",
+    "vi": "Tên tối đa {0} ký tự"
+  },
+  "CalendarImportNoRows": {
+    "zh-TW": "檔案沒有資料列",
+    "en-US": "The file has no data rows",
+    "th": "ไฟล์ไม่มีแถวข้อมูล",
+    "vi": "Tệp không có dòng dữ liệu"
+  },
+  "CalendarImportStale": {
+    "zh-TW": "工作日曆或匯入檔在預覽後有變動，請重新預覽後再確認",
+    "en-US": "The work calendar or the import file changed after the preview; preview again before confirming",
+    "th": "ปฏิทินการทำงานหรือไฟล์นำเข้ามีการเปลี่ยนแปลงหลังการแสดงตัวอย่าง โปรดแสดงตัวอย่างอีกครั้งก่อนยืนยัน",
+    "vi": "Lịch làm việc hoặc tệp nhập đã thay đổi sau khi xem trước; hãy xem trước lại rồi mới xác nhận"
+  }
+}
