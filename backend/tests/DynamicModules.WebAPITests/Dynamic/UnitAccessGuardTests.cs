@@ -163,6 +163,35 @@ public class UnitAccessGuardTests : PartnerEventTestKit
         body.Should().NotContain("甲").And.NotContain("乙");
     }
 
+    /// <summary>候選模式：值沒改、查表條件改了而重驗時，讀不到目標模組的人看不到那筆記錄的標題（#277 M1）。</summary>
+    [Fact]
+    public async Task LookupNotCandidate_UnreadableTarget_NoTitle()
+    {
+        await SetupAsync();
+        var y = await CreateAsync(L.Thing, new() { ["name"] = "Y", ["baseMeasure"] = _a, ["price"] = 20 });
+        var id = await NewDocAsync(Admin, new() { ["thing"] = _x, ["measure"] = _b, ["qty"] = 1 });
+        Grant(L.Doc, L.Line, L.Thing, L.ThingAlt);
+
+        var record = await RecordAsync(id);
+        var row = record.GetProperty("details").GetProperty(L.Line)[0];
+        // 單位當成手填的值保留原值（帶值鏈不重算），查表條件（品項）改了才會重驗它
+        var res = await Sales.PutAsJsonAsync($"{Base}/records/{id}", new
+        {
+            values = new Dictionary<string, object?>(),
+            rowVersion = record.GetProperty("rowVersion").GetString(),
+            details = new Dictionary<string, object>
+            {
+                [L.Line] = new[] { new { id = row.GetProperty("id").GetInt64(), rowVersion = row.GetProperty("rowVersion").GetString(),
+                    values = await ValuesAsync(L.Line, new() { ["thing"] = y, ["measure"] = _b }),
+                    manualKeys = new[] { await KeyAsync(L.Line, "measure") } } }
+            }
+        });
+
+        var body = await res.Content.ReadAsStringAsync();
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, body);
+        body.Should().Contain("可選的範圍內").And.NotContain("乙");
+    }
+
     [Fact]
     public async Task A4_ScaleMessage_UnreadableSource_NoTitle()
     {

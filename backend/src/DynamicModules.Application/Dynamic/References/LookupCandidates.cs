@@ -3,6 +3,7 @@ using System.Text.Json;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Dynamic.RecordService;
+using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Lookups;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -109,7 +110,7 @@ public class LookupCandidates(
             if (!changed) continue;
             if (await AllowsAsync(module, field, values.GetValueOrDefault(field.Key), values, header, selfId,
                     set?.FinalRows(), ct)) continue;
-            var title = (await records.GetAsync(id, ct))?.Title;
+            var title = await VisibleTitleAsync(id, ct);
             errors[field.Key] =
             [
                 MessageRef.Of(MessageText.LookupNotCandidate,
@@ -121,6 +122,18 @@ public class LookupCandidates(
         bool Changed(string key) =>
             LookupMatch.KeyOf(values.GetValueOrDefault(key)) != LookupMatch.KeyOf(previous?.GetValueOrDefault(key));
     }
+
+    /// <summary>
+    /// 錯誤訊息用的標題。守衛以系統身分判斷，但只有操作者讀得到那筆記錄（讀取權、資料範圍、標題欄位可見）時才帶標題，
+    /// 否則回 null，訊息改用請求本來就帶著的 Id。
+    /// </summary>
+    private async Task<string?> VisibleTitleAsync(long id, CancellationToken ct) =>
+        await records.GetAsync(id, ct) is { DeleteFlag: false } record
+        && await reader.ModuleAsync(record.ModuleId, ct) is { } target
+        && await reader.ReadPermissionsAsync(target, ct) is { } perms
+        && perms.InScope(record.OwnerUserId) && target.TitleVisibleTo(perms)
+            ? record.Title
+            : null;
 
     /// <summary>明細列有新增、刪除，或改了候選欄位。</summary>
     private static bool RowsAffected(RecordService.DetailSet set, LookupConfig lookup)
