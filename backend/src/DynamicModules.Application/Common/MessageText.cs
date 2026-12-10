@@ -310,6 +310,7 @@ public static class MessageText
         McpDefinitionModuleKeyExists = nameof(McpDefinitionModuleKeyExists), McpDefinitionNextStep = nameof(McpDefinitionNextStep),
         // AI 刪除欄位與模組（mcp3d，mcp3 設計 §7.7、§11）
         McpDeleteIrreversible = nameof(McpDeleteIrreversible), McpDeleteAiHidden = nameof(McpDeleteAiHidden),
+        McpDeleteHiddenSources = nameof(McpDeleteHiddenSources),
         // 共用主檔基本欄位的參照目標（使用者裁決 2026-11-10；組 MessageRef 在 AppService/SharedMasters/MasterDesigner.cs）
         MasterBaseRefTarget = nameof(MasterBaseRefTarget),
         // 產品內備份（備份設計 §11、§5.5）
@@ -1930,6 +1931,10 @@ public static class MessageText
             "AI cannot delete fields hidden from AI (fields marked \"Hide from AI tools\" and calculated fields that depend on them) or modules that contain them. Ask the user to do it in the designer",
             "AI ลบฟิลด์ที่ซ่อนจาก AI ไม่ได้ (ฟิลด์ที่ทำเครื่องหมาย \"ไม่ให้เครื่องมือ AI\" และฟิลด์คำนวณที่ขึ้นกับฟิลด์นั้น) และลบโมดูลที่มีฟิลด์แบบนี้ไม่ได้ โปรดให้ผู้ใช้ทำในหน้าออกแบบ",
             "AI không thể xóa trường bị ẩn với AI (trường được đánh dấu \"Không cung cấp cho công cụ AI\" và trường tính toán phụ thuộc vào nó) hoặc mô-đun có chứa các trường đó. Hãy nhờ người dùng xử lý trong trình thiết kế"),
+        [McpDeleteHiddenSources] = ("你看不到的引用來源 {0} 個（例如別人的個人檢視、報表或儀表板）；請它們的擁有者先移除引用",
+            "{0} references you cannot see (for example other people's personal views, reports or dashboards); ask their owners to remove the references first",
+            "การอ้างอิงที่คุณมองไม่เห็น {0} รายการ (เช่น มุมมองส่วนตัว รายงาน หรือแดชบอร์ดของผู้อื่น) โปรดให้เจ้าของลบการอ้างอิงก่อน",
+            "{0} tham chiếu bạn không xem được (ví dụ chế độ xem cá nhân, báo cáo hoặc bảng điều khiển của người khác); hãy nhờ chủ sở hữu gỡ tham chiếu trước"),
         [McpTooManyNotificationIds] = ("一次最多標記 {0} 則通知", "At most {0} notifications can be marked in one call",
             "ทำเครื่องหมายได้สูงสุด {0} การแจ้งเตือนต่อครั้ง", "Mỗi lần chỉ đánh dấu tối đa {0} thông báo"),
         [McpElicitationTruncated] = ("…（已截短，全文 {0} 字）", "… (shortened; full text is {0} characters)",

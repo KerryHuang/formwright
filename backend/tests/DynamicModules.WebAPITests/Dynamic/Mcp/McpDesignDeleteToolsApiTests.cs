@@ -5,6 +5,7 @@ using DynamicModules.Domain.Authorization;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Mcp;
 using DynamicModules.Domain.Policies;
+using DynamicModules.Domain.Reports;
 using DynamicModules.Application.Dynamic.McpService.Tools;
 using DynamicModules.Domain.Data;
 using DynamicModules.TestSupport;
@@ -275,6 +276,46 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         Code(res).Should().Be(McpErrorCodes.ConfirmationInvalid, res.GetRawText());
         ModuleExists(key).Should().BeTrue();
         Audits("module.delete").Should().ContainSingle("只有人在設計器刪 A 那一次");
+    }
+
+    /// <summary>
+    /// 審查 r1 M2：別人的私人報表與個人檢視引用欄位 F 時，刪除照樣被擋，但 blockers 不帶它們的名稱與 id，只回種類與數量；
+    /// 自己的個人檢視照常列出名稱與 id。
+    /// </summary>
+    [Fact]
+    public async Task DeleteField_OthersPrivateReportAndView_BlockedWithoutNamesOrIds()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+        var moduleId = Query(_app, db => db.Set<Module>().Single(m => m.Key == key).Id);
+        long reportId = 0, otherViewId = 0, myViewId = 0;
+        AuthDb(db =>
+        {
+            var def = new ReportDefinition(1, key, null, [new ReportFieldRef("main", f.Id, null)], [], [], [], null, null, [], "table");
+            var report = new Report { OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的秘密報表"), DefinitionJson = ReportDefinition.Serialize(def), RowVersion = "x" };
+            var other = new ListView { ModuleId = moduleId, OwnerUserId = "sales01", NameI18n = TestI18n.ZhOnly("乙的私人檢視"), Columns = [f.Id] };
+            var mine = new ListView { ModuleId = moduleId, OwnerUserId = "admin", NameI18n = TestI18n.ZhOnly("我的檢視"), Columns = [f.Id] };
+            db.AddRange(report, other, mine);
+            db.SaveForTests();
+            (reportId, otherViewId, myViewId) = (report.Id, other.Id, mine.Id);
+        });
+
+        var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)));
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        Confirmations().Should().Be(0);
+        FieldExists(f.Id).Should().BeTrue();
+        var text = res.GetRawText();
+        text.Should().NotContain("乙的秘密報表").And.NotContain("乙的私人檢視");
+        var blockers = JsonDocument.Parse(res.GetProperty("error").GetProperty("fields").GetProperty("blockers").GetString()!).RootElement
+            .EnumerateArray().ToList();
+        var ids = blockers.Where(b => b.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number).Select(b => b.GetProperty("id").GetInt64()).ToList();
+        ids.Should().Contain(myViewId).And.NotContain(otherViewId).And.NotContain(reportId);
+        blockers.Should().ContainSingle(b => b.GetProperty("kind").GetString() == "report")
+            .Which.GetProperty("count").GetInt32().Should().Be(1);
+        blockers.Where(b => b.GetProperty("kind").GetString() == "view").Select(b => b.GetProperty("name").GetString())
+            .Should().HaveCount(2).And.Contain("我的檢視");
     }
 
     /// <summary>預演時帶的 moduleVersion 已不是現在的版本：stale，不建碼（§7.4）。</summary>

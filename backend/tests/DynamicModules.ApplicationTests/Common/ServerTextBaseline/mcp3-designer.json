@@ -94,5 +94,11 @@
     "en-US": "AI cannot delete fields hidden from AI (fields marked \"Hide from AI tools\" and calculated fields that depend on them) or modules that contain them. Ask the user to do it in the designer",
     "th": "AI ลบฟิลด์ที่ซ่อนจาก AI ไม่ได้ (ฟิลด์ที่ทำเครื่องหมาย \"ไม่ให้เครื่องมือ AI\" และฟิลด์คำนวณที่ขึ้นกับฟิลด์นั้น) และลบโมดูลที่มีฟิลด์แบบนี้ไม่ได้ โปรดให้ผู้ใช้ทำในหน้าออกแบบ",
     "vi": "AI không thể xóa trường bị ẩn với AI (trường được đánh dấu \"Không cung cấp cho công cụ AI\" và trường tính toán phụ thuộc vào nó) hoặc mô-đun có chứa các trường đó. Hãy nhờ người dùng xử lý trong trình thiết kế"
+  },
+  "McpDeleteHiddenSources": {
+    "zh-TW": "你看不到的引用來源 {0} 個（例如別人的個人檢視、報表或儀表板）；請它們的擁有者先移除引用",
+    "en-US": "{0} references you cannot see (for example other people's personal views, reports or dashboards); ask their owners to remove the references first",
+    "th": "การอ้างอิงที่คุณมองไม่เห็น {0} รายการ (เช่น มุมมองส่วนตัว รายงาน หรือแดชบอร์ดของผู้อื่น) โปรดให้เจ้าของลบการอ้างอิงก่อน",
+    "vi": "{0} tham chiếu bạn không xem được (ví dụ chế độ xem cá nhân, báo cáo hoặc bảng điều khiển của người khác); hãy nhờ chủ sở hữu gỡ tham chiếu trước"
   }
 }

@@ -52,7 +52,8 @@ public abstract class DesignWriteTool(ISender sender, string name, string schema
 
     /// <summary>
     /// 刪除被擋（mcp3d，§7.7、§11）：conflict，訊息照 <c>DeleteMessages.Blocked</c>，<c>fields.blockers</c> 是擋下項目的 JSON 陣列
-    /// （種類、所在模組、id、名稱、筆數），AI 據此告訴使用者先處理什麼。不是刪除被擋回 null。
+    /// （種類、所在模組、id、名稱、筆數），AI 據此告訴使用者先處理什麼；呼叫者看不到的來源已由刪除預演遮罩成不帶名稱與 id 的一條（審查 r1 M2）。
+    /// 不是刪除被擋回 null。
     /// </summary>
     protected static McpToolOutcome? DeleteBlocked(ServiceResult r) =>
         r is { IsConflict: true, Code: McpDesignResults.DeleteBlockedCode, Data: DeleteService.Data.DeleteCheckResponse check }

@@ -3,7 +3,8 @@ namespace DynamicModules.Application.Dynamic.DeleteService.Data;
 public enum DeleteTarget { Module, Field, Block }
 
 /// <summary>
-/// 擋下刪除的原因或引用來源。Kind 見 safe-delete 設計文件；Count 只用於 liveRecords 與 fieldData。
+/// 擋下刪除的原因或引用來源。Kind 見 safe-delete 設計文件；Count 只用於 liveRecords 與 fieldData，以及 MCP 刪除預演把呼叫者看不到的來源
+/// 合併成一條時的筆數（Id 與 ModuleKey 為 null）。
 /// ModuleName 是 ModuleKey 對應模組的顯示名稱（依請求語系，欄位類原因才帶）；ReportName 只在應用程式的報表還在儀表板上時帶。
 /// 兩者是選用欄位，舊呼叫端可忽略。
 /// </summary>

@@ -2,13 +2,16 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
+using DynamicModules.Application.Dynamic.DashboardService;
 using DynamicModules.Application.Dynamic.DeleteService;
 using DynamicModules.Application.Dynamic.DeleteService.Commands.DeleteField;
 using DynamicModules.Application.Dynamic.DeleteService.Commands.DeleteModule;
 using DynamicModules.Application.Dynamic.DeleteService.Data;
 using DynamicModules.Application.Dynamic.DeleteService.Queries.CheckDelete;
 using DynamicModules.Application.Dynamic.McpService.Tools;
+using DynamicModules.Application.Dynamic.ReportService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Mcp;
 using DynamicModules.Domain.Repositories.Dynamic;
@@ -34,7 +37,8 @@ public sealed record McpDeletePreview(string Kind, string ModuleKey, string Modu
 public sealed record McpDesignDeletePreviewRequest(string Tool, JsonElement Arguments) : IRequest<ServiceResult>;
 
 public sealed class McpDesignDeletePreviewHandler(IRequestChannel channel, ISender sender, IModuleRepository modules, McpDesignAiMask mask,
-    RequestLocale locale) : IRequestHandler<McpDesignDeletePreviewRequest, ServiceResult>
+    RequestLocale locale, IMessageCatalog messages, ReportAccess reportAccess, DashboardAccess dashboardAccess, IReportRepository reports,
+    IListViewRepository views) : IRequestHandler<McpDesignDeletePreviewRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(McpDesignDeletePreviewRequest request, CancellationToken ct)
     {
@@ -75,13 +79,42 @@ public sealed class McpDesignDeletePreviewHandler(IRequestChannel channel, ISend
             : new CheckDeleteRequest(DeleteTarget.Module, module.Key, 0), ct);
         if (!checkResult.IsSuccess) return checkResult;
         if (checkResult.Data is not DeleteCheckResponse check) return ServiceResult.Forbidden();
-        if (!check.CanDelete) return McpDesignResults.DeleteBlocked(check);
+        if (!check.CanDelete) return McpDesignResults.DeleteBlocked(await VisibleAsync(check, ct));
 
         var label = fieldId is { } labelId ? module.Blocks.SelectMany(b => b.Fields).Single(f => f.Id == labelId) : null;
         return ServiceResult.Success(new McpDeletePreview(
             fieldId is null ? McpLoopTargets.Module : McpLoopTargets.Field, module.Key, Name(module.NameI18n, module.Key), fieldId,
             label is null ? null : Name(label.LabelI18n, label.Key), check, Fingerprint(fieldId, module, check)));
     }
+
+    /// <summary>
+    /// 擋下項目依呼叫者的可見性遮罩（審查 r1 M2；安全，寫死）：引用檢查照樣看全庫（照樣擋刪），但別人的個人檢視、沒分享給他的報表、
+    /// 不是他的也沒指派給他的儀表板，不回名稱與 id，同種類合併成一條「看不到的引用來源 N 個」。可見性沿用既有規則：
+    /// 檢視同檢視清單（共用或自己的）、報表同 <see cref="ReportAccess.CanView"/>（<c>describe_report</c>）、儀表板同 <see cref="DashboardAccess.FindAsync"/>
+    /// （個人版的 id 與名稱屬於被個人化的指派版）。找不到來源當成看不到。只影響擋下時的回應，不進目標版本（擋下時不建確認碼）。
+    /// </summary>
+    private async Task<DeleteCheckResponse> VisibleAsync(DeleteCheckResponse check, CancellationToken ct)
+    {
+        var viewer = await reportAccess.ViewerAsync(ct);
+        var shown = new List<DeleteBlocker>();
+        var hidden = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var b in check.Blockers)
+            if (await HiddenAsync(b, viewer, ct)) hidden[b.Kind] = hidden.GetValueOrDefault(b.Kind) + 1;
+            else shown.Add(b);
+        foreach (var (kind, count) in hidden)
+            shown.Add(new DeleteBlocker(kind, null, null, McpMessages.DeleteHiddenSources(count).Resolve(messages, locale.Current), count));
+        return check with { Blockers = shown };
+    }
+
+    private async Task<bool> HiddenAsync(DeleteBlocker b, ReportViewer viewer, CancellationToken ct) => b.Kind switch
+    {
+        DeleteBlockerKind.View => b.Id is not { } viewId || await views.GetAsync(viewId, ct) is not { } v
+            || v.OwnerUserId is { } owner && owner != viewer.UserId,
+        DeleteBlockerKind.Report => b.Id is not { } reportId || await reports.GetAsync(reportId, ct) is not { } r || !ReportAccess.CanView(r, viewer),
+        DeleteBlockerKind.Dashboard or DeleteBlockerKind.PersonalDashboard =>
+            b.Id is not { } dashboardId || await dashboardAccess.FindAsync(dashboardId, viewer, ct) is null,
+        _ => false,
+    };
 
     private async Task<ServiceResult?> DeniedAsync(MasterDesignTarget target, CancellationToken ct) =>
         await sender.Send(new McpDesignAccessProbe(PermissionAction.Delete, [target]), ct) is { IsSuccess: false } denied ? denied : null;
