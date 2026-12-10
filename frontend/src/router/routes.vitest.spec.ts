@@ -105,3 +105,9 @@ describe('設計中頂條的路由（#138）', () => {
     for (const path of ['/reports/new', '/reports/7/edit']) expect(loaderOf(path).leaf.meta.designing).toBeUndefined();
   });
 });
+
+describe('work calendar route', () => {
+  it('/system/work-calendar 開啟工作日曆頁', () => {
+    expect(loaderOf('/system/work-calendar').source).toContain('WorkCalendarPage');
+  });
+});
