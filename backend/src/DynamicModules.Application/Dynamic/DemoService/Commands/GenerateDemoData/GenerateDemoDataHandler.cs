@@ -42,6 +42,9 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         failed = await DemoShowcase.ApplyAsync(context!, ct);
         if (failed is not null) return failed;
         progress.Step();
+        // 工作日曆（HRM hr0）：夜班、停用班別、今年與明年的放假與補班；沒有應用程式也做（平台功能）
+        failed = await DemoWorkCalendar.ApplyAsync(context!, ct);
+        if (failed is not null) return failed;
         // 庫存月結的初始鎖定（s3b2）：所有庫存單據都產生完之後才鎖，鎖定的月份以前不能再寫入
         failed = await DemoPeriodLocks.ApplyAsync(context!, ct);
         if (failed is not null) return failed;
