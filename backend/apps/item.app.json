@@ -747,7 +747,13 @@
                   "key": "unit"
                 },
                 "required": true,
-                "showInList": true
+                "showInList": true,
+                "refGuard": [
+                  {
+                    "field": "unit.active",
+                    "eq": true
+                  }
+                ]
               }
             },
             {

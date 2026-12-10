@@ -121,6 +121,31 @@ public sealed class ItemUnitPackageTests : PartnerEventTestKit
         (await BodyAsync(res, HttpStatusCode.BadRequest)).Should().Contain("單位代碼已經有了");
     }
 
+    /// <summary>#260：換算明細的單位下拉只列啟用單位、停用的不能新選；已存的停用值照舊顯示、品項照常存檔。</summary>
+    [Fact]
+    public async Task UomUnit_Disabled_NotSelectable_StoredValueKept()
+    {
+        await SetupAsync();
+        long bottle = await UnitAsync("BTL"), dozen = await UnitAsync("DZ"), box = await UnitAsync("BOX");
+        var item = await ItemOkAsync(bottle, null, UomRow(dozen, 12));
+        await BodyAsync(await UpdateAsync(dozen, new() { ["啟用"] = false }, Unit), HttpStatusCode.OK);
+
+        var unitKey = await KeyAsync(Uom, "單位");
+        var light = await JsonOf(await Admin.GetAsync($"{Base}/modules/{Unit}/records/light?size=100&sourceModule={Uom}&sourceField={unitKey}"));
+        var listed = light.GetProperty("items").EnumerateArray().Select(i => long.Parse(i.GetProperty("key").GetString()!)).ToList();
+        listed.Should().Contain(box).And.NotContain(dozen);
+
+        var added = await NewItemAsync(bottle, null, UomRow(dozen, 12));
+        (await BodyAsync(added, HttpStatusCode.BadRequest)).Should().Contain(unitKey);
+        var appended = await SaveItemAsync(item, [], addUom: UomRow(dozen, 6));
+        (await BodyAsync(appended, HttpStatusCode.BadRequest)).Should().Contain(unitKey);
+
+        await BodyAsync(await SaveItemAsync(item, new() { ["名稱"] = "氣泡水改名" }), HttpStatusCode.OK);
+        var stored = (await RecordAsync(item)).GetProperty("details").GetProperty(Uom).EnumerateArray().Single();
+        stored.GetProperty("values").GetProperty(unitKey).GetInt64().Should().Be(dozen);
+        stored.GetProperty("references").GetProperty(unitKey).GetProperty("title").GetString().Should().Contain("打");
+    }
+
     [Fact]
     public async Task UnitDecimals4_400()
     {
