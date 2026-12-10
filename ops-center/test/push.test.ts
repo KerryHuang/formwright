@@ -854,4 +854,22 @@ describe("o3d 雲端事件消失逐件判定（v2 缺席證明，設計 2026-12-
     h.clock.advance(MINUTE);
     expect(await (await h.push(snapshotV2(h.clock.t, []))).json()).toEqual({ code: "unchanged" });
   });
+
+  it("O3D-I14 原文數字：收件照原文判斷，1000000000.00000001 不捨入成整數、0.99999999999999999 不當成 1，回欄位路徑、什麼都不寫", async () => {
+    const h = pushHarness();
+    expect((await h.push(snapshotV2(T0, []))).status).toBe(200);
+    const before = await incidents();
+    h.clock.advance(MINUTE);
+    const text = JSON.stringify(snapshotV2(h.clock.t, []));
+    for (const [from, to, path] of [
+      ['"openTruncated":0', '"openTruncated":1000000000.00000001', "/openTruncated"],
+      ['"pushIntervalMinutes":1', '"pushIntervalMinutes":0.99999999999999999', "/instance/pushIntervalMinutes"],
+    ] as const) {
+      expect(text).toContain(from);
+      const res = await h.send(text.replace(from, to));
+      expect(res.status, to).toBe(400);
+      expect(await res.json(), to).toEqual({ code: "invalidPayload", path });
+    }
+    expect(await incidents()).toEqual(before);
+  });
 });

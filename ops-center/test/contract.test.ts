@@ -4,13 +4,14 @@ import { describe, expect, it } from "vitest";
 import { handleIngest } from "../src/ingest/index";
 import { Db } from "../src/shared/db";
 import { canonical, sign } from "../src/shared/hmac";
-import { PROOF_MAX_FINGERPRINTS, validatePush } from "../src/shared/push-contract";
+import { parsePushBody, PROOF_MAX_FINGERPRINTS, validatePush } from "../src/shared/push-contract";
 import { assertSupported, PUSH_SCHEMA, PUSH_V2_SCHEMA, RELEASE_ADMIN_SCHEMA, RELEASES_SCHEMA, type Schema, TELEMETRY_SCHEMA, validate } from "../src/shared/schema";
 import { fromBase64url, toHex } from "../src/shared/util";
 import telemetryCases from "../../shared/ops-center/cases/telemetry.json";
 import releaseCases from "../../shared/ops-center/cases/releases.json";
 import pushCases from "../../shared/ops-center/cases/push.json";
 import pushV2Cases from "../../shared/ops-center/cases/push.v2.json";
+import pushRawCases from "../../shared/ops-center/cases/push.raw.json";
 import limits from "../../shared/ops-center/limits.json";
 import hmac from "../../shared/ops-center/hmac-cases.json";
 import { anonDb, Clock, FakeNet, runtime } from "./helpers";
@@ -46,6 +47,16 @@ describe("O3-AC33 契約案例（維運中心側）", () => {
     // 新版中心接 v1 合法推送不因 v2 的必填欄位拒收（O3D-AC4）
     for (const c of pushCases.valid) expect(validatePush(c.body), c.name).toEqual({ ok: true });
     expect(() => assertSupported(PUSH_V2_SCHEMA)).not.toThrow();
+  });
+
+  it("O3D-I14 原文數字：從原文解析，整數欄位只收整數字面值（0.99999999999999999、1000000000.00000001、1.0、指數、超大整數都擋），路徑和產品相同", () => {
+    expect(pushRawCases.cases.length).toBeGreaterThanOrEqual(6);
+    for (const c of pushRawCases.cases) {
+      const verdict = validatePush(parsePushBody(c.text));
+      expect(verdict, c.name).toEqual(c.path === null ? { ok: true } : { ok: false, path: c.path });
+    }
+    // 非整數字面值換成 NaN；Workers 的 JSON.parse 必須提供數字原文（拿不到也當非整數，fail closed）
+    expect(parsePushBody('{"a":1,"b":1.0,"c":[0e0,-0]}')).toEqual({ a: 1, b: Number.NaN, c: [Number.NaN, -0] });
   });
 
   it("o3d §5.1 技術上界：由共用 limits 推導，和 v2 schema 兩個陣列的 maxItems 一致；合計超過才擋（各自未超、合計超也擋）", () => {

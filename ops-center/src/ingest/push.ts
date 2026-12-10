@@ -8,7 +8,7 @@ import { CLOCK_SKEW_SECONDS, verifySigned } from "../shared/hmac";
 import { enqueueStmts, type Guard, type Message } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
 import limits from "../../../shared/ops-center/limits.json";
-import { validatePush } from "../shared/push-contract";
+import { parsePushBody, validatePush } from "../shared/push-contract";
 import { importSealingKey, unseal } from "../shared/sealing";
 import { loadSettings, type Settings } from "../shared/settings";
 import { CATEGORY_TEXT, SEVERITY_ICON, SEVERITY_TEXT, titleText } from "../shared/titles";
@@ -159,7 +159,8 @@ export async function handlePush(req: Request, env: PushEnv & ChannelEnv, d: Pus
 
   let body: unknown;
   try {
-    body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(v.body));
+    // 數字照原文判斷（O3D-I14）：不能用一般 JSON.parse，小數原文會先捨入成整數
+    body = parsePushBody(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(v.body));
   } catch {
     return reply(400, { code: "invalidPayload", path: "" });
   }

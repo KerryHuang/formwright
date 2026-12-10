@@ -46,6 +46,20 @@ export function validatePush(body: unknown): Verdict {
 
 const fail = (path: string): Verdict => ({ ok: false, path });
 
+/** JSON 整數字面值（沒有小數點與指數）。 */
+const INTEGER_LITERAL = /^-?(?:0|[1-9][0-9]*)$/;
+
+/**
+ * 解析推送原文（o3d §14 O3D-I14）：數字照原文判斷，只有整數字面值保留數值；小數點、指數寫法換成 NaN，
+ * 驗證時就不是整數、也不比範圍（0.99999999999999999 這類原文解析成 double 會捨入成 1，不能放行）。
+ * 產品端 ContractSchema 用同一條規則讀原文，兩端對同一份原文結果相同。執行環境沒提供數字原文時也換成 NaN（fail closed）。
+ * 原文不是合法 JSON 時丟 SyntaxError，由呼叫端回 400。
+ */
+export function parsePushBody(text: string): unknown {
+  return JSON.parse(text, (_key, value: unknown, context?: { source?: string }) =>
+    typeof value === "number" && !(typeof context?.source === "string" && INTEGER_LITERAL.test(context.source)) ? Number.NaN : value);
+}
+
 /** v2 缺席證明的跨欄位限制（§3.2、§7）：不修成合法快照，回第一個違例的路徑。 */
 function proofError(snap: Body): Verdict {
   const proof = snap.absenceProof!;

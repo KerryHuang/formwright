@@ -1,0 +1,45 @@
+{
+  "$comment": "推送契約的原文數字案例（o3d §14 O3D-I14）：text 是送出的原文，兩端都要從原文解析（不能先經 JavaScript 或其他解析器轉成值再序列化，否則精度已丟）。推送契約的數字一律要寫成整數字面值（-?(0|[1-9][0-9]*)），小數點、指數一律當成非整數拒收；path 為 null 是合法。範例資料全部虛構。",
+  "cases": [
+    {
+      "name": "v1 合法原文（整數字面值照收）",
+      "text": "{\"schema\":\"fw.push.v1\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":1},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[{\"id\":42,\"fingerprint\":\"1a2b3c4d5e6f7a8b\",\"fingerprintVersion\":1,\"source\":\"server\",\"category\":\"defect\",\"severity\":\"warning\",\"status\":\"open\",\"code\":\"InvalidOperationException\",\"titleKey\":\"ops.title.serverError\",\"titleParams\":{\"exceptionType\":\"InvalidOperationException\",\"route\":\"api/v3/dynamic/modules/{key}/records\",\"moduleKey\":\"sample_orders\"},\"moduleKey\":\"sample_orders\",\"ruleKind\":null,\"ruleId\":null,\"route\":\"api/v3/dynamic/modules/{key}/records\",\"count\":3,\"firstSeenUtc\":\"2026-12-08T09:10:11.123Z\",\"lastSeenUtc\":\"2026-12-08T10:15:00.000Z\",\"firstVersion\":\"1.2.0\",\"lastVersion\":\"1.2.0\",\"lastRequestId\":\"0HN7ABCDEF12:00000001\",\"regression\":false,\"reopenCount\":0}],\"openTruncated\":0,\"resolved\":[],\"resolvedPending\":0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "path": null
+    },
+    {
+      "name": "v2 合法原文：空系統完整證明",
+      "text": "{\"schema\":\"fw.push.v2\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":1},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[],\"openTruncated\":0,\"resolved\":[],\"resolvedPending\":0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"absenceProof\":{\"status\":\"complete\",\"omittedOpenFingerprints\":[],\"pendingResolvedFingerprints\":[]}}",
+      "path": null
+    },
+    {
+      "name": "v1 推送間隔 0.99999999999999999（double 會捨入成 1）",
+      "text": "{\"schema\":\"fw.push.v1\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":0.99999999999999999},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[{\"id\":42,\"fingerprint\":\"1a2b3c4d5e6f7a8b\",\"fingerprintVersion\":1,\"source\":\"server\",\"category\":\"defect\",\"severity\":\"warning\",\"status\":\"open\",\"code\":\"InvalidOperationException\",\"titleKey\":\"ops.title.serverError\",\"titleParams\":{\"exceptionType\":\"InvalidOperationException\",\"route\":\"api/v3/dynamic/modules/{key}/records\",\"moduleKey\":\"sample_orders\"},\"moduleKey\":\"sample_orders\",\"ruleKind\":null,\"ruleId\":null,\"route\":\"api/v3/dynamic/modules/{key}/records\",\"count\":3,\"firstSeenUtc\":\"2026-12-08T09:10:11.123Z\",\"lastSeenUtc\":\"2026-12-08T10:15:00.000Z\",\"firstVersion\":\"1.2.0\",\"lastVersion\":\"1.2.0\",\"lastRequestId\":\"0HN7ABCDEF12:00000001\",\"regression\":false,\"reopenCount\":0}],\"openTruncated\":0,\"resolved\":[],\"resolvedPending\":0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "path": "/instance/pushIntervalMinutes"
+    },
+    {
+      "name": "v2 openTruncated 1000000000.00000001（double 會捨入成 1000000000）",
+      "text": "{\"schema\":\"fw.push.v2\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":1},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[],\"openTruncated\":1000000000.00000001,\"resolved\":[],\"resolvedPending\":0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"absenceProof\":{\"status\":\"complete\",\"omittedOpenFingerprints\":[],\"pendingResolvedFingerprints\":[]}}",
+      "path": "/openTruncated"
+    },
+    {
+      "name": "v1 推送間隔寫成 1.0（整數欄位只收整數字面值）",
+      "text": "{\"schema\":\"fw.push.v1\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":1.0},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[{\"id\":42,\"fingerprint\":\"1a2b3c4d5e6f7a8b\",\"fingerprintVersion\":1,\"source\":\"server\",\"category\":\"defect\",\"severity\":\"warning\",\"status\":\"open\",\"code\":\"InvalidOperationException\",\"titleKey\":\"ops.title.serverError\",\"titleParams\":{\"exceptionType\":\"InvalidOperationException\",\"route\":\"api/v3/dynamic/modules/{key}/records\",\"moduleKey\":\"sample_orders\"},\"moduleKey\":\"sample_orders\",\"ruleKind\":null,\"ruleId\":null,\"route\":\"api/v3/dynamic/modules/{key}/records\",\"count\":3,\"firstSeenUtc\":\"2026-12-08T09:10:11.123Z\",\"lastSeenUtc\":\"2026-12-08T10:15:00.000Z\",\"firstVersion\":\"1.2.0\",\"lastVersion\":\"1.2.0\",\"lastRequestId\":\"0HN7ABCDEF12:00000001\",\"regression\":false,\"reopenCount\":0}],\"openTruncated\":0,\"resolved\":[],\"resolvedPending\":0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "path": "/instance/pushIntervalMinutes"
+    },
+    {
+      "name": "v2 resolvedPending 寫成指數 0e0",
+      "text": "{\"schema\":\"fw.push.v2\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":1},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[],\"openTruncated\":0,\"resolved\":[],\"resolvedPending\":0e0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"absenceProof\":{\"status\":\"complete\",\"omittedOpenFingerprints\":[],\"pendingResolvedFingerprints\":[]}}",
+      "path": "/resolvedPending"
+    },
+    {
+      "name": "v2 openTruncated 是 400 位整數（超出 double 與 decimal 範圍）",
+      "text": "{\"schema\":\"fw.push.v2\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":1},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[],\"openTruncated\":10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,\"resolved\":[],\"resolvedPending\":0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"absenceProof\":{\"status\":\"complete\",\"omittedOpenFingerprints\":[],\"pendingResolvedFingerprints\":[]}}",
+      "path": "/openTruncated"
+    },
+    {
+      "name": "v1 推送間隔 9007199254740993（超過 2^53，double 會捨入）",
+      "text": "{\"schema\":\"fw.push.v1\",\"generatedUtc\":\"2026-12-08T10:16:00.000Z\",\"instance\":{\"version\":\"1.2.0\",\"commit\":\"50309a766abc\",\"database\":\"postgres\",\"pushIntervalMinutes\":9007199254740993},\"health\":{\"overall\":\"ok\",\"checks\":[{\"code\":\"db.connect\",\"status\":\"ok\"},{\"code\":\"disk.free\",\"status\":\"notApplicable\"}]},\"open\":[{\"id\":42,\"fingerprint\":\"1a2b3c4d5e6f7a8b\",\"fingerprintVersion\":1,\"source\":\"server\",\"category\":\"defect\",\"severity\":\"warning\",\"status\":\"open\",\"code\":\"InvalidOperationException\",\"titleKey\":\"ops.title.serverError\",\"titleParams\":{\"exceptionType\":\"InvalidOperationException\",\"route\":\"api/v3/dynamic/modules/{key}/records\",\"moduleKey\":\"sample_orders\"},\"moduleKey\":\"sample_orders\",\"ruleKind\":null,\"ruleId\":null,\"route\":\"api/v3/dynamic/modules/{key}/records\",\"count\":3,\"firstSeenUtc\":\"2026-12-08T09:10:11.123Z\",\"lastSeenUtc\":\"2026-12-08T10:15:00.000Z\",\"firstVersion\":\"1.2.0\",\"lastVersion\":\"1.2.0\",\"lastRequestId\":\"0HN7ABCDEF12:00000001\",\"regression\":false,\"reopenCount\":0}],\"openTruncated\":0,\"resolved\":[],\"resolvedPending\":0,\"snapshotHash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+      "path": "/instance/pushIntervalMinutes"
+    }
+  ]
+}

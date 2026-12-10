@@ -199,8 +199,9 @@ public static class OpsCenterSchemas
             if ((i > 0 && string.CompareOrdinal(pending[i - 1], pending[i]) >= 0) || omittedSet.Contains(pending[i])
                 || open.Contains(pending[i]) || resolved.Contains(pending[i]))
                 return $"{Base}/pendingResolvedFingerprints/{i}";
-        if (omitted.Count != root["openTruncated"]!.GetValue<long>()) return $"{Base}/omittedOpenFingerprints";
-        if (pending.Count != root["resolvedPending"]!.GetValue<long>()) return $"{Base}/pendingResolvedFingerprints";
+        // 讀數和 schema 驗證同一種讀法（原文整數字面值，O3D-I14）；讀不到就當不符、回路徑，不拋例外
+        if (ContractSchema.Integer(root["openTruncated"]) != omitted.Count) return $"{Base}/omittedOpenFingerprints";
+        if (ContractSchema.Integer(root["resolvedPending"]) != pending.Count) return $"{Base}/pendingResolvedFingerprints";
         return omitted.Count + pending.Count > PushProofMaxFingerprints ? Base : null;
     }
 

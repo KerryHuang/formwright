@@ -88,6 +88,53 @@ public class OpsCenterContractTests
         OpsCenterSchemas.PushError(Big(derived + 1, 0)).Should().NotBeNull();
     }
 
+    public static IEnumerable<object?[]> PushRaw() =>
+        JsonDocument.Parse(File.ReadAllText(SharedPath(Path.Combine("cases", "push.raw.json")))).RootElement.GetProperty("cases").EnumerateArray()
+            .Select(c => new object?[] { c.GetProperty("name").GetString()!, c.GetProperty("text").GetString()!, c.GetProperty("path").GetString() })
+            .ToList();
+
+    /// <summary>
+    /// o3d r3 必修（O3D-I14）：數字照原文判斷，不先轉 double——整數欄位只收整數字面值，0.99999999999999999、1000000000.00000001、1.0、指數、
+    /// 超出 double／decimal 範圍的整數都回該欄位路徑，和維運中心一致；任何原文都不拋例外。
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(PushRaw))]
+    public void PushRawNumbers_SamePath_NoThrow(string name, string text, string? path) =>
+        OpsCenterSchemas.PushError(text).Should().Be(path, name);
+
+    /// <summary>
+    /// o3d r3 建議（O3D-I15）：直譯器只支援能和 JavaScript 對齊的形狀，其他在載入時就丟錯（fail closed）：
+    /// 陣列形式的 items、數字 const／enum、pattern 超出子集（群組、\d、未跳脫的 .、結尾不是錨點）。現行推送契約都在子集內。
+    /// </summary>
+    [Fact]
+    public void ContractSchema_UnsupportedShapes_FailAtLoad()
+    {
+        foreach (var file in new[] { "push.v1.schema.json", "push.v2.schema.json" })
+            FluentActions.Invoking(() => ContractSchema.Load(File.ReadAllText(SharedPath(file)), file)).Should().NotThrow(file);
+        foreach (var bad in new[]
+        {
+            """{"type":"array","items":[{"type":"integer"}]}""",
+            """{"const":1}""",
+            """{"enum":["a",2]}""",
+            """{"type":"string","pattern":"^(a$)"}""",
+            """{"type":"string","pattern":"^\\d$"}""",
+            """{"type":"string","pattern":"^.$"}""",
+            """{"type":"string","pattern":"^x\\$"}""",
+            """{"type":"string","pattern":"a$"}""",
+            """{"type":"object","properties":{"a":[]}}""",
+            """{"type":"object","required":"a"}""",
+        })
+            FluentActions.Invoking(() => ContractSchema.Load(bad, "bad")).Should().Throw<InvalidOperationException>(bad);
+    }
+
+    /// <summary>o3d r3 建議（O3D-I15）：properties 照 JavaScript 的鍵順序走（陣列索引形式的鍵由小到大排最前），第一個錯誤的路徑和維運中心相同。</summary>
+    [Fact]
+    public void ContractSchema_PropertiesInJsKeyOrder()
+    {
+        var schema = ContractSchema.Load("""{"type":"object","properties":{"b":{"const":"x"},"2":{"const":"x"},"1":{"const":"x"}}}""", "order");
+        ContractSchema.Error(schema, JsonNode.Parse("""{"b":"y","2":"y","1":"y"}""")).Should().Be("/1");
+    }
+
     /// <summary>o3d §3.1：v2 保留 v1 原有欄位與語意，只多 absenceProof、schema 常數不同（標題參數白名單從 v2 讀，兩版要一致）。</summary>
     [Fact]
     public void PushV2_KeepsV1Fields()
