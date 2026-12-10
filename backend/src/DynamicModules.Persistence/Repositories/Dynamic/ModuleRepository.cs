@@ -132,10 +132,17 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
     public async Task<IReadOnlyList<(Module Parent, Field Rollup, Field Source)>> ListRollupsBySourceModuleAsync(
         long sourceModuleId, CancellationToken ct)
     {
-        // 快取沒有全部模組時先只看彙總欄位（pf1 §8）：沒有啟用中的彙總以本模組欄位為來源（開啟、設計器多半如此）就不載入全部模組；
-        // 有的話照原本整份載入，結果與原本相同
-        if (!(Cacheable() && _all is not null) && !await HasRollupSourcedInAsync(sourceModuleId, ct)) return [];
-        var modules = await AllAsync(ct);
+        // 快取沒有全部模組時先只看彙總欄位（pf1 §8）：只載入有彙總以本模組欄位為來源的模組與本模組（開啟、設計器多半一個都沒有，直接回空），
+        // 不必整份載入；結果的計算與整份載入相同
+        List<Module> modules;
+        if (Cacheable() && _all is not null) modules = _all;
+        else
+        {
+            var parents = await RollupParentsAsync(sourceModuleId, ct);
+            if (parents.Count == 0) return [];
+            modules = await db.Set<Module>().AsNoTracking().Include(m => m.Blocks).ThenInclude(b => b.Fields)
+                .Where(m => m.Id == sourceModuleId || parents.Contains(m.Id)).OrderBy(m => m.Id).ToListAsync(ct);
+        }
         var sourceFields = modules.Where(m => m.Id == sourceModuleId)
             .SelectMany(m => m.Blocks.SelectMany(b => b.Fields)).ToDictionary(f => f.Id);
         return modules
@@ -146,14 +153,17 @@ public class ModuleRepository(DynamicDbContext db) : IModuleRepository
             .Select(x => (x.Parent, x.Rollup, sourceFields[x.Rollup.Config.Rollup!.SourceFieldId])).ToList();
     }
 
-    /// <summary>有沒有啟用中的彙總欄位以這個模組（經區塊）的欄位為來源；條件同 <see cref="ListRollupsBySourceModuleAsync"/>。</summary>
-    private async Task<bool> HasRollupSourcedInAsync(long sourceModuleId, CancellationToken ct)
+    /// <summary>有啟用中的彙總欄位以這個模組（經區塊）的欄位為來源的模組 Id（經區塊）；條件同 <see cref="ListRollupsBySourceModuleAsync"/>。</summary>
+    private async Task<List<long>> RollupParentsAsync(long sourceModuleId, CancellationToken ct)
     {
-        var sources = (await db.Set<Field>().AsNoTracking()
-                .Where(f => f.Type == FieldType.Rollup && f.Status == FieldStatus.Active).Select(f => f.Config).ToListAsync(ct))
-            .Where(c => c.Rollup is not null).Select(c => c.Rollup!.SourceFieldId).Distinct().ToList();
-        return sources.Count > 0 && await db.Set<Block>().Where(b => b.ModuleId == sourceModuleId)
-            .SelectMany(b => b.Fields).AnyAsync(f => sources.Contains(f.Id), ct);
+        var rollups = (await db.Set<Block>().AsNoTracking().SelectMany(b => b.Fields, (b, f) => new { b.ModuleId, f.Type, f.Status, f.Config })
+                .Where(x => x.Type == FieldType.Rollup && x.Status == FieldStatus.Active).Select(x => new { x.ModuleId, x.Config }).ToListAsync(ct))
+            .Where(x => x.Config.Rollup is not null).Select(x => (x.ModuleId, Source: x.Config.Rollup!.SourceFieldId)).ToList();
+        if (rollups.Count == 0) return [];
+        var sources = rollups.Select(x => x.Source).Distinct().ToList();
+        var inSource = (await db.Set<Block>().AsNoTracking().Where(b => b.ModuleId == sourceModuleId)
+            .SelectMany(b => b.Fields).Where(f => sources.Contains(f.Id)).Select(f => f.Id).ToListAsync(ct)).ToHashSet();
+        return rollups.Where(x => inSource.Contains(x.Source)).Select(x => x.ModuleId).Distinct().ToList();
     }
 
     public void Add(Module m) => db.Set<Module>().Add(m);

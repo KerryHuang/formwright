@@ -6,8 +6,8 @@ using FluentAssertions;
 namespace DynamicModules.ApplicationTests.Persistence;
 
 /// <summary>
-/// 依來源模組列出彙總欄位（pf1 §8 熱點 2）：先只看彙總欄位，沒有以本模組為來源的就不載入全部模組。
-/// 交易內（有快取）與交易外（先看彙總欄位）結果相同；停用的彙總、來源在別的模組的彙總都不算。
+/// 依來源模組列出彙總欄位（pf1 §8 熱點 2、4）：快取沒有全部模組時只載入相關模組，一個都沒有就不載入。
+/// 有快取（交易內已載入全部模組）與只載入相關模組的結果相同；停用的彙總、來源在別的模組的彙總都不算。
 /// </summary>
 [Trait("Category", "Postgres")]
 public class ModuleRollupListingTests : IAsyncLifetime
@@ -51,29 +51,32 @@ public class ModuleRollupListingTests : IAsyncLifetime
             Config = new FieldConfig { Rollup = new RollupConfig(source, RollupFunction.Sum, null, null) }
         };
 
-    private async Task<List<(long Parent, long Rollup)>> ListAsync(long sourceModuleId, bool inTransaction)
+    /// <param name="warm">交易內先讓快取載入全部模組（走快取的那條路）；否則只載入相關模組。</param>
+    private async Task<List<(long Parent, long Rollup)>> ListAsync(long sourceModuleId, bool inTransaction, bool warm = false)
     {
         var repo = new ModuleRepository(_db.Context);
         await using var tx = inTransaction ? await _db.Context.Database.BeginTransactionAsync() : null;
+        if (warm) await repo.ListDetailParentKeysAsync(default);
         return (await repo.ListRollupsBySourceModuleAsync(sourceModuleId, default)).Select(x => (x.Parent.Id, x.Rollup.Id)).ToList();
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SourceModule_ListsOnlyActiveRollupsSourcedInIt(bool inTransaction)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SourceModule_ListsOnlyActiveRollupsSourcedInIt(bool inTransaction, bool warm)
     {
-        (await ListAsync(_childId, inTransaction)).Should().Equal((_parentId, _activeRollup));
-        (await ListAsync(_parentId, inTransaction)).Should().BeEmpty("父模組的欄位不是任何彙總的來源");
+        (await ListAsync(_childId, inTransaction, warm)).Should().Equal((_parentId, _activeRollup));
+        (await ListAsync(_parentId, inTransaction, warm)).Should().BeEmpty("父模組的欄位不是任何彙總的來源");
     }
 
     [Fact]
     public async Task OtherModule_ListsRollupSourcedThere_OutsideTransactionToo()
     {
-        var inside = await ListAsync(_otherId, inTransaction: true);
+        var cached = await ListAsync(_otherId, inTransaction: true, warm: true);
         var outside = await ListAsync(_otherId, inTransaction: false);
-        inside.Should().ContainSingle().Which.Parent.Should().Be(_parentId);
-        outside.Should().Equal(inside);
+        cached.Should().ContainSingle().Which.Parent.Should().Be(_parentId);
+        outside.Should().Equal(cached);
     }
 
     [Fact]
