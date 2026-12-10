@@ -487,6 +487,60 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         ShouldBeMasked(Blockers(res).Should().ContainSingle(b => b.GetProperty("kind").GetString() == "personalDashboard").Subject);
     }
 
+    /// <summary>審查 r3 S3：自己的個人版存在但沒引用 F、只有別人的個人版引用 → 遮罩（無關的個人版不會解開遮罩）。</summary>
+    [Fact]
+    public async Task DeleteField_OwnPersonalDashboardWithoutReference_OthersReference_Masked()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+        var (dashboardId, _) = AssignedDashboard("兩人看板", "admin", "sales01");
+        Personal(dashboardId, "admin", LayoutSortedBy(null));
+        Personal(dashboardId, "sales01", LayoutSortedBy($"main:{f.Id}:"));
+
+        var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)));
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        BlockerNames(res).Should().NotContain(n => n.Contains("兩人看板"));
+        ShouldBeMasked(Blockers(res).Should().ContainSingle(b => b.GetProperty("kind").GetString() == "personalDashboard").Subject);
+    }
+
+    /// <summary>審查 r3 S3：刪模組時，模組裡任一欄位被自己的個人版引用 → 列出 D 的名稱與 id（目標是模組的全部欄位）。</summary>
+    [Fact]
+    public async Task DeleteModule_FieldReferencedByOwnPersonalDashboard_Listed()
+    {
+        var key = await CreateModule(_admin);
+        await AddField(_admin, key, "text");
+        var second = await AddField(_admin, key, "integer");
+        var (dashboardId, _) = AssignedDashboard("模組看板", "admin");
+        Personal(dashboardId, "admin", LayoutSortedBy($"main:{second.Id}:"));
+
+        var res = await Call("delete_module", ModuleArgs(key, await VersionOf(key)));
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        ModuleExists(key).Should().BeTrue();
+        var personal = Blockers(res).Should().ContainSingle(b => b.GetProperty("kind").GetString() == "personalDashboard").Subject;
+        (personal.GetProperty("id").GetInt64(), personal.GetProperty("name").GetString()).Should().Be((dashboardId, "模組看板"));
+    }
+
+    /// <summary>審查 r3 S3：自己的個人版版面讀不出來（盤點當成引用），但母版已不指派給自己 → 遮罩，不揭露母版。</summary>
+    [Fact]
+    public async Task DeleteField_OwnBrokenPersonalLayout_ParentUnreadable_Masked()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+        var (dashboardId, _) = AssignedDashboard("壞版面的看板", "admin");
+        Personal(dashboardId, "admin", "{ not json");
+        AuthDb(db => db.Set<DashboardAssignment>().RemoveRange(db.Set<DashboardAssignment>().Where(a => a.DashboardId == dashboardId)));
+
+        var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)));
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        BlockerNames(res).Should().NotContain(n => n.Contains("壞版面的看板"));
+        ShouldBeMasked(Blockers(res).Should().ContainSingle(b => b.GetProperty("kind").GetString() == "personalDashboard").Subject);
+    }
+
     /// <summary>預演時帶的 moduleVersion 已不是現在的版本：stale，不建碼（§7.4）。</summary>
     [Fact]
     public async Task DeleteField_StaleVersion_Stale_NoCode()
