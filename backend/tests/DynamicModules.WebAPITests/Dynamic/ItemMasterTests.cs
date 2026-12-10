@@ -173,7 +173,7 @@ public abstract class ItemMasterTests : IDisposable
 
     private HttpClient As(string user) => _app.AsUser(user);
 
-    private async Task<string> CostKey() => (await FieldsByLabel(_admin, ItemModule))["進價"];
+    private async Task<string> CostKey() => (await FieldsByLabel(_admin, ItemModule))["進價（每預設採購單位）"];
 
     private async Task<bool> SeesCost(string user, long item) => Has(await Get(As(user), item), await CostKey());
 
@@ -413,7 +413,7 @@ public abstract class ItemMasterTests : IDisposable
                 export.Body.Should().Contain("進價", user);
             }
             // pb4 D-12a：生產查詢對品項只有唯讀，不看價也不匯出（原本生產業務看得到參考售價）
-            Has(await Get(As("floor01"), item), (await FieldsByLabel(_admin, ItemModule))["參考售價"]).Should().BeFalse("生產查詢不看價");
+            Has(await Get(As("floor01"), item), (await FieldsByLabel(_admin, ItemModule))["參考售價（每預設銷售單位）"]).Should().BeFalse("生產查詢不看價");
             (await ExportItems("floor01")).Status.Should().Be(HttpStatusCode.Forbidden, "生產查詢對品項沒有匯出權");
             (await ExportItems("sales01")).Status.Should().Be(HttpStatusCode.Forbidden, "銷售業務對品項沒有匯出權");
         }
@@ -435,8 +435,8 @@ public abstract class ItemMasterTests : IDisposable
 
             var seen = await Get(As("designer01"), item);   // 庫存檢視者
             Str(seen, f["名稱"]).Should().Be("示範品");
-            Has(seen, f["參考售價"]).Should().BeFalse();
-            Has(seen, f["進價"]).Should().BeFalse();
+            Has(seen, f["參考售價（每預設銷售單位）"]).Should().BeFalse();
+            Has(seen, f["進價（每預設採購單位）"]).Should().BeFalse();
 
             var unit = await ApiTestKit.UnitIdAsync(_admin);
             object NewItem(string no) => new { values = new Dictionary<string, object> { [f["品號"]] = no, [f["名稱"]] = no, [f["庫存單位"]] = unit } };
@@ -492,7 +492,7 @@ public abstract class ItemMasterTests : IDisposable
             {
                 ["version"] = 1, ["mainModuleKey"] = ItemModule, ["child"] = null, ["columns"] = Array.Empty<object>(),
                 ["groups"] = new object[] { new { field = new { source = "main", fieldId = FieldId("名稱"), viaFieldId = (long?)null }, bucket = (string?)null } },
-                ["measures"] = new object[] { new { id = "cost", kind = "sum", field = new { source = "main", fieldId = FieldId("進價"), viaFieldId = (long?)null }, condition = (object?)null } },
+                ["measures"] = new object[] { new { id = "cost", kind = "sum", field = new { source = "main", fieldId = FieldId("進價（每預設採購單位）"), viaFieldId = (long?)null }, condition = (object?)null } },
                 ["filters"] = Array.Empty<object>(), ["primaryDateField"] = null, ["dateRange"] = null, ["sort"] = Array.Empty<object>(), ["viz"] = "table"
             };
             var forAdmin = await _admin.PostAsJsonAsync($"{Base}/reports/preview", definition);
@@ -501,7 +501,7 @@ public abstract class ItemMasterTests : IDisposable
             var forSales = await As("sales01").PostAsJsonAsync($"{Base}/reports/preview", definition);
             var salesBody = await forSales.Content.ReadAsStringAsync();
             forSales.StatusCode.Should().Be(HttpStatusCode.BadRequest, "度量用到看不到的進價，報表被擋下：" + salesBody);
-            salesBody.Should().Contain($"欄位 {FieldId("進價")} ").And.NotContain("7351");
+            salesBody.Should().Contain($"欄位 {FieldId("進價（每預設採購單位）")} ").And.NotContain("7351");
 
             var po = await PoAsync(As("sales01"), item);
             var line = await FieldsByLabel(_admin, "pur-po-line");
@@ -516,7 +516,7 @@ public abstract class ItemMasterTests : IDisposable
                 ["mainModuleKey"] = "pur-po",
                 ["child"] = new { moduleKey = "pur-po-line", linkFieldId = LineFieldId("採購單") },
                 ["groups"] = new object[] { new { field = new { source = "child", fieldId = LineFieldId("品名"), viaFieldId = (long?)null }, bucket = (string?)null } },
-                ["measures"] = new object[] { new { id = "cost", kind = "sum", field = new { source = "child", fieldId = FieldId("進價"), viaFieldId = (long?)LineFieldId("品項") }, condition = (object?)null } }
+                ["measures"] = new object[] { new { id = "cost", kind = "sum", field = new { source = "child", fieldId = FieldId("進價（每預設採購單位）"), viaFieldId = (long?)LineFieldId("品項") }, condition = (object?)null } }
             };
             var viaAdmin = await _admin.PostAsJsonAsync($"{Base}/reports/preview", viaRef);
             viaAdmin.StatusCode.Should().Be(HttpStatusCode.OK, await viaAdmin.Content.ReadAsStringAsync());

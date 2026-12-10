@@ -44,7 +44,7 @@ public sealed class BuiltinUnitSalesTests : IDisposable
     /// <summary>氣泡水：庫存單位瓶；箱＝24、打＝12（停用）；銷售單位箱、參考售價 480。</summary>
     private async Task<long> WaterAsync()
     {
-        var values = await ByKeyAsync(ItemModule, ("品號", "W-1"), ("名稱", "氣泡水"), ("庫存單位", _bottle), ("參考售價", 480), ("預設銷售單位", _box));
+        var values = await ByKeyAsync(ItemModule, ("品號", "W-1"), ("名稱", "氣泡水"), ("庫存單位", _bottle), ("參考售價（每預設銷售單位）", 480), ("預設銷售單位", _box));
         var uom = new object[]
         {
             new { values = await ByKeyAsync("master-item-uom", ("單位", _box), ("換算率", 24)) },

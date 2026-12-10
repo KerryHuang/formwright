@@ -83,7 +83,7 @@ public class BuiltInMasterPackagesTests
         contact.Modules.Single(m => m.Code == "employment").TasksEnabled.Should().BeNull();
         Package("partner").Manifest.Version.Should().Be("1.1.0", "格式 7 只改格式不升版；區塊預設 4 欄時升 1.0.1；只改描述不升版（#139）；網站升基本欄位升 1.1.0（#161）");
         var item = Package("item");
-        (item.FormatVersion, item.Manifest.Version).Should().Be((23, "2.1.0"));
+        (item.FormatVersion, item.Manifest.Version).Should().Be((23, "2.2.0"));
         item.Modules.Should().OnlyContain(m => m.TasksEnabled == false);
     }
 

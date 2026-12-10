@@ -294,8 +294,8 @@ public class ProductionPackageTests : IDisposable
         var seen = await R.OkAsync(await v.GetAsync($"{Base}/records/{item}"), HttpStatusCode.OK);
         var i = await FieldsByLabel(Admin, ItemModule);
         seen.GetProperty("values").TryGetProperty(i["品號"], out _).Should().BeTrue();
-        seen.GetProperty("values").TryGetProperty(i["參考售價"], out _).Should().BeFalse("銷售查詢對品項不看價");
-        seen.GetProperty("values").TryGetProperty(i["進價"], out _).Should().BeFalse("銷售查詢對品項不看價");
+        seen.GetProperty("values").TryGetProperty(i["參考售價（每預設銷售單位）"], out _).Should().BeFalse("銷售查詢對品項不看價");
+        seen.GetProperty("values").TryGetProperty(i["進價（每預設採購單位）"], out _).Should().BeFalse("銷售查詢對品項不看價");
 
         var other = await PartnerAsync(Admin, "遠見電子");
         (await _rig.PutAsync(v, order, new() { [o["客戶"]] = other })).StatusCode.Should().Be(HttpStatusCode.Forbidden);

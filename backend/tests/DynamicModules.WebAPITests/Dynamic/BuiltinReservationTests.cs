@@ -58,7 +58,7 @@ public abstract partial class BuiltinReservationTests : IDisposable
         {
             values = new Dictionary<string, object>
             {
-                [i["品號"]] = "W-1", [i["名稱"]] = "氣泡水", [i["庫存單位"]] = _bottle, [i["參考售價"]] = 480, [i["預設銷售單位"]] = _box
+                [i["品號"]] = "W-1", [i["名稱"]] = "氣泡水", [i["庫存單位"]] = _bottle, [i["參考售價（每預設銷售單位）"]] = 480, [i["預設銷售單位"]] = _box
             },
             details = new Dictionary<string, object[]>
             {
@@ -578,7 +578,7 @@ public abstract partial class BuiltinReservationTests : IDisposable
             var i = await _sales.KeysAsync(ItemModule);
             var juice = R.Id(await R.OkAsync(await _admin.PostAsJsonAsync($"{Base}/modules/{ItemModule}/records", new
             {
-                values = new Dictionary<string, object> { [i["品號"]] = "J-1", [i["名稱"]] = "果汁禮盒", [i["庫存單位"]] = _box, [i["參考售價"]] = 300 }
+                values = new Dictionary<string, object> { [i["品號"]] = "J-1", [i["名稱"]] = "果汁禮盒", [i["庫存單位"]] = _box, [i["參考售價（每預設銷售單位）"]] = 300 }
             })));
             await _rig.OpeningAsync(taipei, _water, 10);
             await _rig.OpeningAsync(taipei, juice, 5);

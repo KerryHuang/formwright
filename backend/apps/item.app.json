@@ -5,7 +5,7 @@
   "manifest": {
     "id": "item",
     "kind": "master",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "name": {
       "zh-TW": "品項",
       "en-US": "Items",
@@ -447,10 +447,10 @@
               "code": "price",
               "type": "currency",
               "label": {
-                "zh-TW": "參考售價",
-                "en-US": "Reference sales price",
-                "th": "ราคาขายอ้างอิง",
-                "vi": "Giá bán tham khảo"
+                "zh-TW": "參考售價（每預設銷售單位）",
+                "en-US": "Reference sales price (per default sales unit)",
+                "th": "ราคาขายอ้างอิง (ต่อหน่วยขายเริ่มต้น)",
+                "vi": "Giá bán tham khảo (theo đơn vị bán mặc định)"
               },
               "config": {
                 "scale": 0,
@@ -461,10 +461,10 @@
               "code": "cost",
               "type": "currency",
               "label": {
-                "zh-TW": "進價",
-                "en-US": "Cost",
-                "th": "ต้นทุน",
-                "vi": "Giá vốn"
+                "zh-TW": "進價（每預設採購單位）",
+                "en-US": "Cost (per default purchase unit)",
+                "th": "ต้นทุน (ต่อหน่วยซื้อเริ่มต้น)",
+                "vi": "Giá vốn (theo đơn vị mua mặc định)"
               },
               "config": {
                 "scale": 0

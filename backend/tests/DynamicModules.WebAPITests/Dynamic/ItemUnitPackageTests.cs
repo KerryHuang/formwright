@@ -92,7 +92,7 @@ public sealed class ItemUnitPackageTests : PartnerEventTestKit
         var module = await JsonOf(await Admin.GetAsync($"{Base}/modules/{ItemModule}"));
 
         module.GetProperty("blocks")[0].GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("label").GetProperty("zh-TW").GetString())
-            .Should().Equal("品號", "名稱", "品項類型", "分類", "庫存單位", "預設採購單位", "預設銷售單位", "參考售價", "進價", "供應方式", "所屬款式", "啟用");
+            .Should().Equal("品號", "名稱", "品項類型", "分類", "庫存單位", "預設採購單位", "預設銷售單位", "參考售價（每預設銷售單位）", "進價（每預設採購單位）", "供應方式", "所屬款式", "啟用");
     }
 
     [Fact]

@@ -78,7 +78,7 @@ public class Pb2DemoSeedTests(DemoGeneratedFixture fx)
         DemoGeneratedFixture.Text(item, await fx.Key("master-item", "名稱")).Should().Be("六角螺絲");
         var box = (await Named("master-unit", "代碼")).Single(u => u.Name == "CTN").Record;
         Ref(item, await fx.Key("master-item", "庫存單位")).Should().Be(box.Id, "示範品項的庫存單位是盒");
-        item.Values[await fx.Key("master-item", "參考售價")]!.Value.GetDecimal().Should().Be(120m);
+        item.Values[await fx.Key("master-item", "參考售價（每預設銷售單位）")]!.Value.GetDecimal().Should().Be(120m);
 
         var full = (DynamicRecordResponse)(await fx.As("admin", new GetRecordRequest(quote.Id))).Data!;
         var line = full.Details!["sales-quote-line"].Should().ContainSingle().Subject;

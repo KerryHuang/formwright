@@ -48,8 +48,8 @@ public class UnitScenarioTests(DemoGeneratedFixture fx)
         units[Ref(water, await fx.Key("master-item", "庫存單位"))].Should().Be("瓶");
         units[Ref(water, await fx.Key("master-item", "預設銷售單位"))].Should().Be("箱");
         units[Ref(water, await fx.Key("master-item", "預設採購單位"))].Should().Be("棧板");
-        Num(water, await fx.Key("master-item", "參考售價")).Should().Be(480);
-        Num(water, await fx.Key("master-item", "進價")).Should().Be(25920);
+        Num(water, await fx.Key("master-item", "參考售價（每預設銷售單位）")).Should().Be(480);
+        Num(water, await fx.Key("master-item", "進價（每預設採購單位）")).Should().Be(25920);
         var unit = await fx.Key("master-item-uom", "單位");
         var ratio = await fx.Key("master-item-uom", "換算率");
         water.Details!["master-item-uom"].Select(r => (units[Ref(r, unit)], Num(r, ratio)))
