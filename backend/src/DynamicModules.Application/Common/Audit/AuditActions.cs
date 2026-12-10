@@ -11,8 +11,11 @@ public static class AuditActions
 {
     public sealed record Entry(string Code, string Group, AuditRiskLevel Risk)
     {
-        /// <summary>前端四語標籤鍵（o2e 稽核頁）。</summary>
-        public string LabelKey => $"audit.actions.{Code}";
+        /// <summary>
+        /// 前端四語標籤鍵（o2e 稽核頁）。代碼是別的代碼的前綴時（app.upgrade 與 app.upgrade.items），巢狀的 ui.json 裡同一個鍵
+        /// 不能既是文字又是物件，標籤改放 <c>&lt;代碼&gt;.self</c>（#281）；前端 <c>auditActionLabel</c> 同一個規則。
+        /// </summary>
+        public string LabelKey => Parents.Value.Contains(Code) ? $"audit.actions.{Code}.self" : $"audit.actions.{Code}";
     }
 
     public const string Auth = "auth", User = "user", Group = "group", Permission = "permission", Policy = "policy", Org = "org",
@@ -233,6 +236,10 @@ public static class AuditActions
     ];
 
     private static readonly Dictionary<string, Entry> ByCode = All.ToDictionary(e => e.Code, StringComparer.Ordinal);
+
+    /// <summary>被別的代碼當前綴的代碼（標籤鍵改放 .self，見 <see cref="Entry.LabelKey"/>）。</summary>
+    private static readonly Lazy<HashSet<string>> Parents = new(() =>
+        All.Where(e => All.Any(o => o.Code.StartsWith(e.Code + ".", StringComparison.Ordinal))).Select(e => e.Code).ToHashSet(StringComparer.Ordinal));
 
     public static Entry? Find(string code) => ByCode.GetValueOrDefault(code);
 

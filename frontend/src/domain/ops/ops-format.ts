@@ -9,6 +9,12 @@ type Exists = (key: string) => boolean;
 /** 有翻譯就用翻譯，沒有就回原始代碼（新版後端多了代碼、前端還沒跟上時不顯示鍵名）。 */
 export const labelOr = (t: Translate, te: Exists, key: string, fallback: string) => (te(key) ? t(key) : fallback);
 
+/** 稽核動作名稱：代碼是別的代碼的前綴時（app.upgrade 與 app.upgrade.items），標籤放在 `<代碼>.self`（同後端 AuditActions.LabelKey，#281）。 */
+export const auditActionLabel = (t: Translate, te: Exists, code: string) => {
+  const self = `audit.actions.${code}.self`;
+  return labelOr(t, te, te(self) ? self : `audit.actions.${code}`, code);
+};
+
 const str = (p: Record<string, string | number> | undefined, k: string) => (p?.[k] === undefined ? '' : String(p[k]));
 
 /**

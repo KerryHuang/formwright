@@ -3,7 +3,7 @@ import { useQuasar } from 'quasar';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useIncident } from 'src/application/dynamic/queries/ops-queries';
-import { formatHealthValue, formatTime, incidentTitle, labelOr, SEVERITY_ICON } from 'src/domain/ops/ops-format';
+import { auditActionLabel, formatHealthValue, formatTime, incidentTitle, labelOr, SEVERITY_ICON } from 'src/domain/ops/ops-format';
 import type { IncidentSummary } from 'src/domain/ops/ops-types';
 
 // 事件詳細（維運設計 §17.3 第 2 項）：手機全螢幕、其他寬度右側抽屜；樣本的原文與 stack 等寬字型、預設摺疊、區塊自己橫捲
@@ -96,7 +96,7 @@ const fields = computed(() => {
           <q-list v-else dense bordered separator data-testid="incident-history">
             <q-item v-for="h in d.history" :key="h.id">
               <q-item-section>
-                <q-item-label>{{ labelOr(t, te, `audit.actions.${h.action}`, h.action) }}</q-item-label>
+                <q-item-label>{{ auditActionLabel(t, te, h.action) }}</q-item-label>
                 <q-item-label caption>{{ formatTime(h.occurredUtc) }} · {{ h.actorName ?? h.actorUserId ?? t('ops.incidents.system') }}</q-item-label>
               </q-item-section>
             </q-item>

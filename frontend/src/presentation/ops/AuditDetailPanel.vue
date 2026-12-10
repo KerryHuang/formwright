@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useAuditEntry } from 'src/application/dynamic/queries/ops-queries';
-import { auditDiff, formatTime, labelOr } from 'src/domain/ops/ops-format';
+import { auditActionLabel, auditDiff, formatTime, labelOr } from 'src/domain/ops/ops-format';
 
 // 稽核詳細（維運設計 §17.3 稽核頁）：全部欄位＋摘要；差異以「欄位：舊值 → 新值」列出，其餘結構化摘要縮排顯示。
 // 沒有 clientIp（Demo 站）時不顯示該欄。
@@ -19,7 +19,7 @@ const fields = computed(() => {
   const rows: [string, string, string][] = [
     ['time', t('audit.cols.time'), formatTime(x.occurredUtc)],
     ['actor', t('audit.cols.actor'), x.actorName ? `${x.actorName}（${x.actorUserId}）` : x.actorUserId ?? t(`audit.actorKind.${x.actorKind}`)],
-    ['action', t('audit.cols.action'), `${labelOr(t, te, `audit.actions.${x.action}`, x.action)}（${x.action}）`],
+    ['action', t('audit.cols.action'), `${auditActionLabel(t, te, x.action)}（${x.action}）`],
     ['risk', t('audit.cols.risk'), labelOr(t, te, `audit.risk.${x.riskLevel}`, x.riskLevel)],
     ['target', t('audit.cols.target'), [x.targetKind && labelOr(t, te, `audit.targetKind.${x.targetKind}`, x.targetKind), x.targetLabel ?? x.targetId]
       .filter(Boolean).join('：') || '—'],

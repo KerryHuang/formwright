@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useMcpCalls, useMyMcp, useMyMcpTokens, useRevokeMyMcpToken } from 'src/application/dynamic/queries/mcp-queries';
 import type { McpToken } from 'src/domain/mcp/mcp-types';
-import { formatTime, labelOr } from 'src/domain/ops/ops-format';
+import { auditActionLabel, formatTime, labelOr } from 'src/domain/ops/ops-format';
 import CreateAiTokenDialog from 'src/presentation/mcp/CreateAiTokenDialog.vue';
 import McpConfirmDialog from 'src/presentation/mcp/McpConfirmDialog.vue';
 import { isConnector, scopeText, tokenSourceText, tokenStatusText } from 'src/presentation/mcp/token-text';
@@ -52,7 +52,7 @@ const confirmRevoke = () => {
   });
 };
 const toggle = (id: number) => { expanded.value = expanded.value === id ? null : id; };
-const callText = (c: { action: string; tool?: string | null }) => c.tool || labelOr(t, te, `audit.actions.${c.action}`, c.action);
+const callText = (c: { action: string; tool?: string | null }) => c.tool || auditActionLabel(t, te, c.action);
 </script>
 
 <template>

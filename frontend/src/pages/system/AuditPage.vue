@@ -8,7 +8,7 @@ import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import DateSelect from 'src/components/framework/DateSelect.vue';
 import { businessOffset } from 'src/domain/dynamic/business-time';
 import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
-import { businessDayEndUtc, businessDayStartUtc, formatTime, labelOr } from 'src/domain/ops/ops-format';
+import { auditActionLabel, businessDayEndUtc, businessDayStartUtc, formatTime, labelOr } from 'src/domain/ops/ops-format';
 import type { AuditFilter, AuditSummary } from 'src/domain/ops/ops-types';
 import AuditDetailPanel from 'src/presentation/ops/AuditDetailPanel.vue';
 import { isForbidden, type ApiError } from 'src/services/api/http';
@@ -77,7 +77,7 @@ const targetText = (a: AuditSummary) => [a.targetKind && labelOr(t, te, `audit.t
 const columns = computed<QTableColumn<AuditSummary>[]>(() => [
   { name: 'time', label: t('audit.cols.time'), align: 'left', field: (a) => formatTime(a.occurredUtc) },
   { name: 'actor', label: t('audit.cols.actor'), align: 'left', field: actorText },
-  { name: 'action', label: t('audit.cols.action'), align: 'left', field: (a) => labelOr(t, te, `audit.actions.${a.action}`, a.action) },
+  { name: 'action', label: t('audit.cols.action'), align: 'left', field: (a) => auditActionLabel(t, te, a.action) },
   { name: 'target', label: t('audit.cols.target'), align: 'left', field: targetText },
   { name: 'result', label: t('audit.cols.result'), align: 'left', field: (a) => labelOr(t, te, `audit.result.${a.result}`, a.result) },
   { name: 'channel', label: t('audit.cols.channel'), align: 'left', field: (a) => labelOr(t, te, `audit.channel.${a.channel}`, a.channel) },
@@ -144,7 +144,7 @@ function onLoad(_index: number, done: (stop?: boolean) => void) {
                     @click="open(row.id)" @keydown.enter.self.prevent="open(row.id)"
                   >
                     <q-card-section>
-                      <div style="overflow-wrap: anywhere">{{ labelOr(t, te, `audit.actions.${row.action}`, row.action) }} · {{ labelOr(t, te, `audit.result.${row.result}`, row.result) }}</div>
+                      <div style="overflow-wrap: anywhere">{{ auditActionLabel(t, te, row.action) }} · {{ labelOr(t, te, `audit.result.${row.result}`, row.result) }}</div>
                       <div class="text-caption text-muted" style="overflow-wrap: anywhere">{{ formatTime(row.occurredUtc) }} · {{ actorText(row) }}</div>
                       <div v-if="targetText(row)" class="text-caption" style="overflow-wrap: anywhere">{{ targetText(row) }}</div>
                     </q-card-section>

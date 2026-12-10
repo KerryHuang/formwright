@@ -3,12 +3,22 @@ import { createI18n } from 'vue-i18n';
 import enUS from 'shared/i18n/en-US/ui.json';
 import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { setBusinessOffset } from 'src/domain/dynamic/business-time';
-import { auditDiff, businessDayEndUtc, businessDayStartUtc, formatHealthValue, formatTime, incidentTitle, mailTestError, prettyJson } from './ops-format';
+import { auditActionLabel, auditDiff, businessDayEndUtc, businessDayStartUtc, formatHealthValue, formatTime, incidentTitle, mailTestError, prettyJson } from './ops-format';
 
 const i18n = (locale: 'zh-TW' | 'en-US') => {
   const g = createI18n({ legacy: false, locale, messages: { 'zh-TW': zhTW, 'en-US': enUS } }).global;
   return { t: (k: string, p?: Record<string, unknown>) => g.t(k, p ?? {}), te: (k: string) => g.te(k) };
 };
+
+describe('auditActionLabel（#281）', () => {
+  it('代碼是別的代碼的前綴時讀 <代碼>.self，其餘照代碼；沒翻譯回代碼', () => {
+    const { t, te } = i18n('zh-TW');
+    expect(auditActionLabel(t, te, 'app.upgrade')).toBe('更新積木包');
+    expect(auditActionLabel(t, te, 'app.upgrade.items')).toBe('套用積木包更新項目');
+    expect(auditActionLabel(t, te, 'ledger.policies')).toBe('修改流水帳政策');
+    expect(auditActionLabel(t, te, 'no.such.action')).toBe('no.such.action');
+  });
+});
 
 describe('incidentTitle', () => {
   const { t, te } = i18n('zh-TW');
