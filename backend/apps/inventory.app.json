@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 23,
+  "formatVersion": 25,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -14136,6 +14136,86 @@
           "severity": "warn"
         }
       }
+    }
+  ],
+  "periodLocks": [
+    {
+      "code": "stockClose",
+      "name": {
+        "zh-TW": "庫存月結",
+        "en-US": "Inventory period close",
+        "th": "การปิดงวดสินค้าคงคลัง",
+        "vi": "Khóa sổ kho theo kỳ"
+      },
+      "members": [
+        {
+          "module": "receipt",
+          "dateField": "receiptDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "shipment",
+          "dateField": "shipDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "sreturn",
+          "dateField": "returnDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "preturn",
+          "dateField": "returnDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "adjust",
+          "dateField": "adjustDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "transfer",
+          "dateField": "transferDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "misc",
+          "dateField": "entryDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "issue",
+          "dateField": "issueDate",
+          "openStates": [
+            "draft"
+          ]
+        },
+        {
+          "module": "move",
+          "dateField": "moveDate"
+        }
+      ],
+      "lockGroups": [
+        "manager"
+      ],
+      "unlockGroups": [
+        "manager"
+      ],
+      "allowOpenRecords": false
     }
   ],
   "reports": [

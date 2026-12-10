@@ -30,7 +30,7 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(23, "稅別與幣別、refGuard 陣列要格式 23（txh）；取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
+        p.FormatVersion.Should().Be(25, "期間鎖定 periodLocks 要格式 25（s3b1，庫存月結 s3b2）；稅別與幣別、refGuard 陣列要格式 23（txh）；取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
@@ -43,6 +43,22 @@ public class InventoryPackageTests
         AppPackageValidator.Validate(purchase).Errors.Should().BeEmpty();
         purchase.Modules.Select(m => m.Key).Should().Equal("pur-po", "pur-po-line");
         purchase.Modules.Single(m => m.Code == "po").Blocks.SelectMany(b => b.Fields).Select(f => f.Code).Should().NotContain("warehouse", "D-04");
+    }
+
+    /// <summary>s3b2（s3b 設計 §4.10、§9.2）：庫存月結一個鎖定組，單據模組各依單據日期、未完成狀態是草稿，庫存異動依 moveDate（沒有狀態流程）；主管鎖與解鎖。</summary>
+    [Fact]
+    public void PeriodLocks_StockClose_MembersDateFieldsAndOpenStates()
+    {
+        var p = Package.Value;
+        var group = p.PeriodLocks.Should().ContainSingle().Subject;
+        (group.Code, group.Name.Resolve("zh-TW"), group.AllowOpenRecords).Should().Be(("stockClose", "庫存月結", false));
+        group.LockGroups.Should().Equal("manager");
+        group.UnlockGroups.Should().Equal("manager");
+        group.Members.Select(m => $"{m.Module}.{m.DateField}:{string.Join(',', m.OpenStates)}").Should().Equal(
+            "receipt.receiptDate:draft", "shipment.shipDate:draft", "sreturn.returnDate:draft", "preturn.returnDate:draft",
+            "adjust.adjustDate:draft", "transfer.transferDate:draft", "misc.entryDate:draft", "issue.issueDate:draft", "move.moveDate:");
+        // 成員只能是非明細模組：明細、批號分配子表與帳（領料帳、預留帳）不在鎖定組
+        group.Members.Select(m => m.Module).Should().NotContain(m => m.EndsWith("-line") || m.EndsWith("-lot") || m == "issue-use" || m == "reserve");
     }
 
     [Fact]
