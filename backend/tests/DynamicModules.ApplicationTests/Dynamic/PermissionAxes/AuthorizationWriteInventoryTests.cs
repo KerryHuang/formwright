@@ -125,6 +125,8 @@ public class AuthorizationWriteInventoryTests
         new($"{Repo}HealthCheckRepository.cs", "AdvanceNextDueAsync"), // 健康檢查下次時間
         new($"{Repo}HealthCheckRepository.cs", "PurgeResultsBatchAsync"), // 健康檢查結果（HealthCheckResult）分批清除
         new($"{Repo}McpConfirmationRepository.cs", "TryConsumeAsync"), // MCP 確認碼（McpConfirmation）條件式標記已用，交易內與業務寫入同一交易
+        new($"{Repo}McpOAuthRepository.cs", "TryUseCodeAsync"),   // 授權碼（McpOAuthCode.UsedUtc IS NULL）只能換一次；ExchangeMcpOAuthCodeRequest 交易內，先驗碼雜湊、client、redirect、PKCE、政策與上限（mcp4 設計 §6.7）
+        new($"{Repo}McpOAuthRepository.cs", "TryRotateAsync"),    // refresh 輪替（McpOAuthToken.RotatedUtc IS NULL）只成功一次；RefreshMcpOAuthTokenRequest 交易內，先驗雜湊、授權未撤銷、client 相符、政策（同上）
         new($"{Repo}OpsIncidentRepository.cs", "TryBumpAsync"),       // 維運事件（OpsIncident）計數
         new($"{Repo}OpsIncidentRepository.cs", "TryRegressAsync"),    // 維運事件退回開啟
         new($"{Repo}OpsIncidentRepository.cs", "TryResolveAsync"),    // 維運事件解決
