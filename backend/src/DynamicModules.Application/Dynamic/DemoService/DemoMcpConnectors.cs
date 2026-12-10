@@ -19,7 +19,7 @@ public sealed class DemoMcpConnectors(IMcpTokenRepository tokens, McpPolicies po
     public async Task ApplyAsync(CancellationToken ct)
     {
         var now = views.NowUtc;
-        // 用政策允許的最長效期：Demo 映像隔一段時間沒重建時，有效的那張不會自己變成過期
+        // 效期取政策最長值。展示狀態靠 Demo 每日重建維持：跨過到期日有效列會變過期，撤銷列依既有保留政策會被清理（不另改清理規則）
         var expires = views.ExpiresUtcOf(views.Today.AddDays((await policies.ReadAsync(ct)).TokenMaxLifetimeDays));
         var claude = Grant("Claude", "claude.ai", now.AddDays(-7), expires);
         claude.LastUsedUtc = now.AddDays(-1);
