@@ -98,7 +98,8 @@ input {
 .probe .facts, .probe .actions { grid-column: 1 / -1; }
 .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.75rem; margin: 0.25rem 0 0; }
 .facts dt { font-size: 0.8rem; color: var(--muted); }
-.facts dd { margin: 0; }
+/* 值可能是沒有斷點的長字（版本號、代碼）：照樣斷行，不撐寬卡片或詳細抽屜（o3c r3 走查） */
+.facts dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
 .badge { align-self: start; font-size: 0.8rem; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--line); }
 .badge.up { color: var(--ok); border-color: var(--ok); }
 .badge.down { color: var(--bad); border-color: var(--bad); }
