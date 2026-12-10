@@ -441,6 +441,12 @@ public static class PolicyCatalog
     public static readonly PolicyDefinition ReportMaxRangeDays =
         new("report.maxRangeDays", "report", PolicyKind.Integer, PolicyScope.System, "3650", 1, 3650, Unit: "days");
 
+    /// <summary>
+    /// A44（s3b3）：報表與儀表板卡片「前 N 名」的 N 上限，取代寫死的 100（鐵則 2 單一來源）。調低後既有報表與卡片照常顯示，只有存檔時把 N 加大才檢查。
+    /// </summary>
+    public static readonly PolicyDefinition ReportMaxTopN =
+        new("report.maxTopN", "report", PolicyKind.Integer, PolicyScope.System, "100", 1, 1000, Unit: "count");
+
     /// <summary>A24：每個儀表板的卡片數（調低後只擋這次比原本多的存檔）。</summary>
     public static readonly PolicyDefinition DashboardMaxCards =
         new("dashboard.maxCards", "report", PolicyKind.Integer, PolicyScope.System, "40", 1, 100, Unit: "count");
@@ -674,7 +680,7 @@ public static class PolicyCatalog
          DesignMaxModulesPerPackage, DesignMaxFieldsPerModule, DesignMaxOptionsPerField, DesignMaxViewsPerModule,
          DesignMaxIntegrationsPerPackage, DesignMaxApprovalFlowsPerPackage, DesignMaxPeriodLockGroups, PeriodLockAdminOverride, ModuleCreateTitleField, FormDefaultColumns, FormMaxColumns,
          ImportMaxRows, ImportMaxFileBytes, EventMaxEventsPerModule, EventMaxEffects, EventMaxDepth, EventMaxWritesPerRequest,
-         EventMaxEachRows, EventScheduleCheckMinutes, RecordMaxDetailRows, ReportDrillLimit, ReportDetailLimit, ReportMaxRangeDays, DashboardMaxCards,
+         EventMaxEachRows, EventScheduleCheckMinutes, RecordMaxDetailRows, ReportDrillLimit, ReportDetailLimit, ReportMaxRangeDays, ReportMaxTopN, DashboardMaxCards,
          MaintenanceIdempotencyRetentionDays, MaintenanceOrphanSweepGraceMinutes, CheckScanMaxViolations, CheckScanMaxGroups,
          CheckMaxGroupsPerWrite, CheckMaxBackfillRecords,
          McpEnabled, McpAllowedGroups, McpTokenMaxLifetimeDays, McpTokenDefaultLifetimeDays, McpTokenMaxPerUser,

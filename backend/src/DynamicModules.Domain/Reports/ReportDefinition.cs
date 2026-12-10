@@ -9,13 +9,16 @@ namespace DynamicModules.Domain.Reports;
 /// Kind 是 sum|avg|median|min|max|countMain|countChild|countIf|ratio；Viz 是 table|indicator|line|bar|donut。
 /// Filters 為 AND 清單，Op 沿用 FilterOperator 的 camelCase 名稱。
 /// Dataset 見 <see cref="ReportDatasets"/>：null 是模組報表，序列化時不輸出，舊定義的 JSON 逐字不變（看板設計 §7.1）。
+/// Subtotals：有兩個以上分組時顯示除最後一層以外每一層的小計；TopN：只留前 N 名。兩者預設不輸出，舊定義的 JSON 逐字不變（s3b3 設計 §5、§6）。
 /// </summary>
 public record ReportDefinition(
     int Version, string MainModuleKey, ReportChild? Child,
     List<ReportFieldRef> Columns, List<ReportGroup> Groups, List<ReportMeasure> Measures,
     List<ReportFilter> Filters, ReportFieldRef? PrimaryDateField, ReportDateRange? DateRange,
     List<ReportSort> Sort, string Viz,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Dataset = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Dataset = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Subtotals = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReportTopN? TopN = null)
 {
     public const int CurrentVersion = 1;
 
@@ -59,3 +62,15 @@ public record ReportDateRange(string Kind, int? N)
 }
 
 public record ReportSort(string Key, bool Desc);
+
+/// <summary>
+/// 前 N 名（s3b3 設計 §6.1）：By 是量值 Id；Desc 為 true 由大到小；Scope 是 <see cref="Scopes.All"/>（全部分組一起排）或
+/// <see cref="Scopes.PerParent"/>（最後一層在各自的上層分組內排）；Others 為真時其餘併成一列「其他」（只限可相加的量值）。
+/// </summary>
+public record ReportTopN(int N, string By, bool Desc, string Scope, bool Others)
+{
+    public static class Scopes
+    {
+        public const string All = "all", PerParent = "perParent";
+    }
+}
