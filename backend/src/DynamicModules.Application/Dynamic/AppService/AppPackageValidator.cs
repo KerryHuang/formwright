@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.ModuleService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
@@ -34,7 +35,7 @@ public static partial class AppPackageValidator
     public const int MaxConversions = 50, MaxReports = 50, MaxPrintTemplates = 100;
     public const int MaxAccessEntries = 2000;
 
-    [GeneratedRegex("^[a-z][a-zA-Z0-9_]{0,39}$")]
+    [GeneratedRegex(CodeFormats.MemberCode)]
     private static partial Regex Code();
 
     [GeneratedRegex(ModuleRules.ModuleKeyPattern)]

@@ -24,10 +24,6 @@ public static partial class AppPackageValidator
     private const string PackageSourceInvalid = "簽核人來源只能是 group、manager、userField、initiatorPick";
     private const string PackageFallbackInvalid = "備援簽核人只能是群組或主管";
 
-    /// <summary>與 ApprovalDefinitionValidator 的關卡代號規則相同。</summary>
-    [GeneratedRegex("^[a-z][a-z0-9-]{0,39}$")]
-    private static partial Regex StageCode();
-
     private static string FlowAt(AppApprovalFlow f, int i) => $"approvalFlows[{f.Code ?? i.ToString()}]";
 
     // ---- 結構層 ----
@@ -91,7 +87,7 @@ public static partial class AppPackageValidator
                 var s = stages[j];
                 if (s is null) { errors.Add($"{at}.stages[{j}]: 不能是 null"); continue; }
                 var sat = $"{at}.stages[{s.Code ?? j.ToString()}]";
-                if (!StageCode().IsMatch(s.Code ?? "")) errors.Add($"{sat}.code: {ApprovalMessages.StageCodeInvalid}");
+                if (!Domain.Approvals.ApprovalCodes.IsValid(s.Code)) errors.Add($"{sat}.code: {ApprovalMessages.StageCodeInvalid}");
                 else if (!stageCodes.Add(s.Code!)) errors.Add($"{sat}.code: {ApprovalMessages.StageCodeDuplicate}");
                 CheckText(s.Name, $"{sat}.name", errors, p.FormatVersion);
                 if (s.Mode is not (ApprovalModes.All or ApprovalModes.Any)) errors.Add($"{sat}.mode: {ApprovalMessages.ModeInvalid}");

@@ -14,6 +14,7 @@ using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
 using DynamicModules.Application.Dynamic.FieldService.Data;
 using DynamicModules.Application.Dynamic.ModuleService.Data;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.EventService;
@@ -27,7 +28,7 @@ public class EventValidator(
     /// <summary>每個效果的 set 對應數：技術限制（保護套件解析），維持寫死，見政策設計 §10。</summary>
     public const int MaxSets = 50;
     public const string BadKey = "自動動作代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭";
-    private static readonly Regex CodePattern = new("^[a-z][a-z0-9-]{0,39}$");
+    private static readonly Regex CodePattern = new(CodeFormats.ItemCode);
 
     public async Task<ServiceResult?> ValidateAsync(EventInput input, CancellationToken ct) =>
         (await ValidateCoreAsync(input, ct)).Result;

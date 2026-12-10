@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.FieldService.Data;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
@@ -352,7 +353,7 @@ public static partial class AppPackageValidator
             name => IsMaster(name) ? scope.TypeOf(name) : typeOf(name));
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex("^[a-z][a-z0-9_-]{0,39}$")]
+    [System.Text.RegularExpressions.GeneratedRegex(CodeFormats.OptionCode)]
     private static partial System.Text.RegularExpressions.Regex OptionCodePattern();
 
     /// <summary>

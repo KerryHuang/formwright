@@ -2,6 +2,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.LedgerService;
@@ -98,7 +99,7 @@ public class LedgerValidator(IModuleRepository modules, ILedgerRepository ledger
         var codes = new HashSet<string>();
         foreach (var x in b.Exclude ?? [])
         {
-            if (x is null || !System.Text.RegularExpressions.Regex.IsMatch(x.Code ?? "", "^[a-z][a-z0-9-]{0,39}$") || !codes.Add(x.Code!))
+            if (x is null || !System.Text.RegularExpressions.Regex.IsMatch(x.Code ?? "", CodeFormats.ItemCode) || !codes.Add(x.Code!))
             {
                 err("balance.exclude", Text(MessageText.LedgerExcludeCode));
                 continue;

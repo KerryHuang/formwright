@@ -7,6 +7,7 @@ using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Policies;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
@@ -22,10 +23,10 @@ public static partial class TemplateValidator
     private static partial Regex ModuleKey();
 
     // 決策 1 寫 ^[a-z][a-z0-9_]{0,39}$，但決策 9 的內建範本用 camelCase（orderDate、taxRate）；放寬為英文小寫開頭、其後可大寫
-    [GeneratedRegex("^[a-z][a-zA-Z0-9_]{0,39}$")]
+    [GeneratedRegex(CodeFormats.MemberCode)]
     private static partial Regex Code();
 
-    [GeneratedRegex("^[a-z][a-z0-9_-]{0,39}$")]
+    [GeneratedRegex(CodeFormats.OptionCode)]
     private static partial Regex OptionCode();
 
     public static IReadOnlyList<string> Validate(TemplatePackage p)

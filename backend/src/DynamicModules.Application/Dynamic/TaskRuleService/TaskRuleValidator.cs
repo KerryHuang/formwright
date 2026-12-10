@@ -10,6 +10,7 @@ using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.Modules;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.TaskRuleService;
@@ -23,7 +24,7 @@ public sealed class TaskRuleValidator(
 {
     public const int MaxOffsetDays = 3650;
     private static readonly string[] TriggerKinds = ["onCreate", "onUpdateMatch", "onFieldBecomes", "manual"];
-    private static readonly Regex TaskCodePattern = new("^[a-z][a-zA-Z0-9_]{0,39}$");
+    private static readonly Regex TaskCodePattern = new(CodeFormats.MemberCode);
 
     public static ServiceResult? CheckModule(Module module) =>
         ModuleRelations.IsDetail(module)

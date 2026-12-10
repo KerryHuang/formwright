@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Policies;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.Text;
 using MediatR;
 
 namespace DynamicModules.Application.Dynamic.OrganizationService;
@@ -13,7 +14,7 @@ namespace DynamicModules.Application.Dynamic.OrganizationService;
 /// <summary>部門輸入驗證與回應組裝（設計 §11.2）。</summary>
 public static partial class DepartmentRules
 {
-    [GeneratedRegex("^[a-z][a-z0-9-]{0,39}$")]
+    [GeneratedRegex(CodeFormats.ItemCode)]
     private static partial Regex CodePattern();
 
     public static bool IsValidCode(string? code) => code is not null && CodePattern().IsMatch(code);

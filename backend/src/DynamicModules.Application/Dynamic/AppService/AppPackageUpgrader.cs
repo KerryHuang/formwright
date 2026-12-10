@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
@@ -18,7 +19,7 @@ public record KnownPackage(string Id, IReadOnlyList<(string Code, string Key)> M
 /// </summary>
 public static partial class AppPackageUpgrader
 {
-    [GeneratedRegex("^[a-z][a-zA-Z0-9_]{0,39}$")]
+    [GeneratedRegex(CodeFormats.MemberCode)]
     private static partial Regex GroupCode();
 
     public static (AppPackageData? Package, IReadOnlyList<string> Errors) FromTemplate(

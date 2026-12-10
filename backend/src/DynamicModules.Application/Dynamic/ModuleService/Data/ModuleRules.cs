@@ -1,5 +1,6 @@
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Behaviors;
+using DynamicModules.Domain.Text;
 using DynamicModules.Domain.ValueObjects;
 using FluentValidation;
 
@@ -8,7 +9,7 @@ namespace DynamicModules.Application.Dynamic.ModuleService.Data;
 public static class ModuleRules
 {
     /// <summary>模組代碼（Module.Key）的格式；範本的 key 與模組 code、key 共用。</summary>
-    public const string ModuleKeyPattern = "^[a-z][a-z0-9-]{1,39}$";
+    public const string ModuleKeyPattern = CodeFormats.ModuleKey;
 
     public const string ModuleKeyMessage = "模組代碼只能用小寫英文、數字、連字號，2 到 40 字，英文開頭";
 

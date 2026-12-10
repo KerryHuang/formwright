@@ -24,7 +24,7 @@ public static class PrintTemplateRules
     /// <summary>範本鍵最長字元數（技術限制）；<see cref="KeyPattern"/> 與 GET /me limits 都用它。</summary>
     public const int MaxKeyLength = 40;
 
-    // 首字另算，所以後段最多 MaxKeyLength - 1
+    // 首字另算，所以後段最多 MaxKeyLength - 1。目前接受的集合同 CodeFormats.ModuleKey，但長度上限跟著本類別的 MaxKeyLength（/me limits 對外提供），故分開寫
     private static readonly Regex Key = new($"^[a-z][a-z0-9-]{{1,{MaxKeyLength - 1}}}$", RegexOptions.Compiled);
 
     public static Regex KeyPattern() => Key;

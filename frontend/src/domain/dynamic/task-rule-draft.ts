@@ -1,5 +1,6 @@
 import { pruneCondition } from './condition';
 import { missingRequired } from './i18n-text';
+import { MODULE_KEY_RE } from './module-key';
 import type { ConditionNode, I18nText, Locale, SchemaField, NameLimits } from './types';
 import type { TaskRuleAutoPause, TaskRuleFailureStreak, TaskRuleLastPause } from 'src/domain/ops/ops-types';
 
@@ -53,7 +54,6 @@ export interface TaskRule extends TaskRuleInput {
 /** Editing copy: conditions may still hold half-filled rows, descriptions may be empty. */
 export type TaskRuleDraft = TaskRuleInput;
 
-const KEY_PATTERN = /^[a-z][a-z0-9-]{1,39}$/;
 const CODE_PATTERN = /^[a-z][a-zA-Z0-9_]{0,39}$/;
 
 export const blankTaskRuleDraft = (): TaskRuleDraft => ({
@@ -126,7 +126,7 @@ export function validateDraft(
   const err = (k: string) => errors.add(`taskRules.errors.${k}`);
   const byId = new Map(fields.map((f) => [f.id, f]));
 
-  if (!KEY_PATTERN.test(draft.key.trim())) err('keyBad');
+  if (!MODULE_KEY_RE.test(draft.key.trim())) err('keyBad');
   if (missingRequired(draft.name, original?.name).length) err('nameRequired');
   else if (tooLong(draft.name, server?.taskRuleName)) err('nameTooLong');
 
