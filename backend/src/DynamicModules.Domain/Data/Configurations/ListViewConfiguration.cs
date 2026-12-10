@@ -23,6 +23,7 @@ public class ListViewConfiguration : IEntityTypeConfiguration<ListView>
                 (x, y) => x.HasValue == y.HasValue && (!x.HasValue || x.Value.GetRawText() == y!.Value.GetRawText()),
                 v => v.HasValue ? v.Value.GetRawText().GetHashCode() : 0,
                 v => v));
+        b.Property(x => x.Display).HasMaxLength(16).IsRequired().HasDefaultValue(ViewDisplay.List);
         b.HasIndex(x => new { x.ModuleId, x.OwnerUserId });
         b.HasOne<Module>().WithMany().HasForeignKey(x => x.ModuleId).OnDelete(DeleteBehavior.Cascade);
         b.ConfigureAudit();

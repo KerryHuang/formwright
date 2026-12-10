@@ -2403,6 +2403,10 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .HasColumnType("text")
                         .UseCollation("C");
 
+                    b.Property<string>("ConfigJson")
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
                     b.Property<DateTime>("CreatedTime")
                         .HasColumnType("timestamp without time zone");
 
@@ -2410,6 +2414,14 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("text")
+                        .UseCollation("C");
+
+                    b.Property<string>("Display")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("text")
+                        .HasDefaultValue("list")
                         .UseCollation("C");
 
                     b.Property<string>("Filter")
