@@ -260,10 +260,11 @@ describe('警告確認（s2g4 C-07）', () => {
 describe('throwIfBlobError（#227：blob 下載的錯誤本文）', () => {
   const onUnauthorized = vi.fn();
   const onPasswordChangeRequired = vi.fn();
+  const onTwoFactorEnrollmentRequired = vi.fn();
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.clearAllMocks();
-    setAuthHandlers({ onUnauthorized, onPasswordChangeRequired, onTwoFactorEnrollmentRequired: vi.fn() });
+    setAuthHandlers({ onUnauthorized, onPasswordChangeRequired, onTwoFactorEnrollmentRequired });
   });
   const reply = (status: number, body: string) => ({ status, data: new Blob([body]) });
 
@@ -285,5 +286,19 @@ describe('throwIfBlobError（#227：blob 下載的錯誤本文）', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     await expect(throwIfBlobError(reply(403, JSON.stringify({ code: 'passwordChangeRequired' })))).rejects.toMatchObject({ status: 403 });
     expect(onPasswordChangeRequired).toHaveBeenCalledTimes(1);
+  });
+
+  it('403 twoFactorEnrollmentRequired 只叫強制綁定的 handler', async () => {
+    await expect(throwIfBlobError(reply(403, JSON.stringify({ code: 'twoFactorEnrollmentRequired' })))).rejects.toMatchObject({ status: 403, code: 'twoFactorEnrollmentRequired' });
+    expect(onTwoFactorEnrollmentRequired).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(onPasswordChangeRequired).not.toHaveBeenCalled();
+  });
+
+  it('一般 403 照樣丟 ApiError，不叫任何 auth handler', async () => {
+    await expect(throwIfBlobError(reply(403, JSON.stringify({ message: '沒有權限' })))).rejects.toEqual({ status: 403, message: '沒有權限' });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(onPasswordChangeRequired).not.toHaveBeenCalled();
+    expect(onTwoFactorEnrollmentRequired).not.toHaveBeenCalled();
   });
 });
