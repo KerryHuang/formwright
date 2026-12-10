@@ -255,7 +255,7 @@ describe("比對與推播（§5.4、§6.5）", () => {
     expect(await outbox()).toEqual([]);
   });
 
-  it("並行：另一份快照先改了實例的批次識別時，這一批整個不成立並回 409", async () => {
+  it("並行：另一份快照先改了實例的批次識別時，這一批整個不成立並回 503 conflict（產品下一輪重送；不和舊快照共用 409，審查 S3）", async () => {
     const h = pushHarness();
     await h.push(snapshot(T0, [item()]));
     // 模擬讀完實例後、寫入批次之前，另一個請求先套用完成（改掉了 last_batch）
@@ -267,9 +267,12 @@ describe("比對與推播（§5.4、§6.5）", () => {
     };
     h.clock.advance(MINUTE);
     const r = await h.push(snapshot(T0 + MINUTE, [item({ fingerprint: "00000000000000c1", severity: "critical" })]));
-    expect(r.status).toBe(409);
+    expect([r.status, await r.json()]).toEqual([503, { code: "conflict" }]);
     expect((await incidents()).map((i) => i.fingerprint)).toEqual(["1a2b3c4d5e6f7a8b"]);
     expect((await outbox()).some((o) => o.dedupe_key.includes("00000000000000c1"))).toBe(false);
+    // 重送同一份就收下（被擠掉的快照不會因為當成功而漏掉結案）
+    const again = await h.push(snapshot(T0 + MINUTE, [item({ fingerprint: "00000000000000c1", severity: "critical" })]));
+    expect(again.status).toBe(200);
   });
 });
 

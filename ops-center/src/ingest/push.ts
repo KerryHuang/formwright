@@ -418,7 +418,9 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
     console.error("push apply failed", e instanceof Error ? e.message : String(e));
     return reply(503, { code: "unavailable" });
   }
-  if (results[0] !== 1) return reply(409, { code: "staleSnapshot" }); // 並行的另一份快照先套用了
+  // 並行的另一份快照先套用了：回 503 讓產品下一輪重送（審查 S3）。不回 409 staleSnapshot：產品把它當成功、推進結案水位，
+  // 被擠掉的若是較新的快照，它的 resolved[] 就再也不會送
+  if (results[0] !== 1) return reply(503, { code: "conflict" });
   if (enqueued) d.waitUntil(d.flush(settings));
   return reply(200, { code: "accepted", transitions });
 }

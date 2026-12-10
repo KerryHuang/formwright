@@ -194,6 +194,15 @@ public class OpsCenterPushTests : IDisposable
         status.GetProperty("state").GetString().Should().Be("ok", "409 staleSnapshot 當成功處理");
         status.GetProperty("lastFailure").GetProperty("code").GetString().Should().Be("keyRevoked");
         status.GetProperty("lastSuccessUtc").GetDateTime().Should().Be(Now);
+        var successAt = status.GetProperty("lastSuccessUtc").GetDateTime();
+
+        // 審查 S3：維運中心並行衝突回 503 conflict → 不是成功，下一輪重送（不推進水位、不更新最近成功）
+        _client.Push = _ => FakeOpsCenterClient.Reply(503, """{"code":"conflict"}""");
+        _app.Time.Advance(TimeSpan.FromMinutes(1));
+        await Push();
+        status = await Status();
+        status.GetProperty("state").GetString().Should().Be("unreachable");
+        status.GetProperty("lastSuccessUtc").GetDateTime().Should().Be(successAt);
     }
 
     /// <summary>O3-AC12（產品端）：本機時鐘快 10 分鐘 → 401 clockSkew，記 Warning 帶時鐘差，分頁顯示約 600 秒。</summary>
