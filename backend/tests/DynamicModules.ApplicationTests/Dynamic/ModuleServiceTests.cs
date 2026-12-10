@@ -83,8 +83,8 @@ public class ModuleServiceTests : IAsyncLifetime
         ((ModuleResponse)r1.Data!).ProgramCode.Should().Be("DYN00001");
         ((ModuleResponse)r2.Data!).ProgramCode.Should().Be("DYN00002");
         var programs = await _db.Context.Set<DynamicProgram>().AsNoTracking()
-            // 權限軸設計 §6.2：種子多一列權限設定 SYS00001，系統代碼都不是模組的 program
-            .Where(p => p.ProgramCode != SystemProgramCodes.Designer && p.ProgramCode != SystemProgramCodes.PermissionAdmin).OrderBy(p => p.ProgramCode).ToListAsync();
+            // 權限軸設計 §6.2：種子多一列權限設定 SYS00001（hr1a 再加組織管理 SYS00002），系統代碼都不是模組的 program
+            .Where(p => p.ProgramCode != SystemProgramCodes.Designer && p.ProgramCode != SystemProgramCodes.PermissionAdmin && p.ProgramCode != SystemProgramCodes.OrganizationAdmin).OrderBy(p => p.ProgramCode).ToListAsync();
         programs.Select(p => p.ProgramCode).Should().Equal("DYN00001", "DYN00002");
         programs.Should().OnlyContain(p => p.IsBeta);
         programs[0].NameI18n.Values["zh-TW"].Should().Be("訂單");
