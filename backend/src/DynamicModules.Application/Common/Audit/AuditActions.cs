@@ -67,6 +67,12 @@ public static class AuditActions
         new("department.update", Org, W),
         new("department.delete", Org, W),
         new("department.setUser", Org, W),
+        // 核心工作日曆（HRM 設計 §6.2）：一般寫入
+        new("workCalendar.scheduleCreate", Org, W),
+        new("workCalendar.scheduleUpdate", Org, W),
+        new("workCalendar.scheduleDelete", Org, W),
+        new("workCalendar.daySet", Org, W),
+        new("workCalendar.import", Org, W),
         // 設計：模組、欄位、區塊、選項
         new("module.create", Design, W),
         new("module.update", Design, W),

@@ -328,6 +328,8 @@ public static class DependencyInjection
         // 核心工作日曆（HRM 設計 §6）：快照每個請求讀一次；公式環境、簽核期限都從這裡取
         services.AddScoped<Dynamic.WorkCalendarService.WorkCalendarLoader>();
         services.AddScoped<Dynamic.WorkCalendarService.FormulaEnvSource>();
+        services.AddScoped<Dynamic.WorkCalendarService.WorkScheduleValidator>();
+        services.AddScoped<Dynamic.WorkCalendarService.CalendarImportPlanner>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalDueTime>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalDefinitionValidator>();
         services.AddScoped<Dynamic.ApprovalService.ApprovalEditableFields>();

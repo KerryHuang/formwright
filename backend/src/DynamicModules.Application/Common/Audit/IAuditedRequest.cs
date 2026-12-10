@@ -36,5 +36,7 @@ public static class AuditTargets
         // i4e 設計資料翻譯（design.translate）的目標：共用清單檢視、應用程式報表、權限目錄項目
         View = "view", Report = "report", Program = "program",
         // s3b1 期間鎖定組
-        PeriodLock = "periodLock";
+        PeriodLock = "periodLock",
+        // hr0 核心工作日曆
+        WorkSchedule = "workSchedule", WorkCalendar = "workCalendar";
 }
