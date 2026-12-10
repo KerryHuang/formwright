@@ -26,7 +26,12 @@ const preview = ref<PeriodLockPreview | null>(null);
 const checking = ref(false);
 
 const dateError = computed(() => {
-  if (props.mode === 'lock') return date.value && date.value > props.today ? t('periodLocks.notAfterToday', { today: props.today }) : undefined;
+  if (props.mode === 'lock') {
+    if (date.value && date.value > props.today) return t('periodLocks.notAfterToday', { today: props.today });
+    // 鎖定只往後推；要往前是解鎖（要填原因）
+    return date.value && props.group.lockedThrough && date.value <= props.group.lockedThrough
+      ? t('periodLocks.lockLater', { date: props.group.lockedThrough }) : undefined;
+  }
   if (unlockAll.value || !date.value || !props.group.lockedThrough) return undefined;
   return date.value >= props.group.lockedThrough ? t('periodLocks.unlockEarlier', { date: props.group.lockedThrough }) : undefined;
 });
@@ -35,7 +40,7 @@ let seq = 0;
 watch(date, async (d) => {
   if (props.mode !== 'lock') return;
   preview.value = null;
-  if (!d || d > props.today) return;
+  if (!d || d > props.today || (props.group.lockedThrough && d <= props.group.lockedThrough)) return;
   const mine = ++seq;
   checking.value = true;
   try {

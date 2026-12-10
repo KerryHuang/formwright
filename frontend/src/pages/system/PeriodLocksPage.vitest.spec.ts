@@ -96,6 +96,16 @@ describe('PeriodLocksPage', () => {
     w.unmount();
   });
 
+  it('a lock date not later than the current one is refused in the dialog (moving back is an unlock)', async () => {
+    const w = await mountPage(list([group({ defaultLockDate: '2020-09-30' })]));
+    q('period-lock-lock-close')!.click();
+    await flushPromises();
+    expect(q('period-lock-lock-dialog')?.textContent).toContain('要晚於目前的鎖定日 2020-09-30');
+    expect(calls.some((c) => c.url.endsWith('/preview'))).toBe(false);
+    expect(q('period-lock-confirm')?.hasAttribute('disabled') || q('period-lock-confirm')?.classList.contains('disabled')).toBe(true);
+    w.unmount();
+  });
+
   it('unlock needs a reason; unlock-all sends a null date', async () => {
     const w = await mountPage(list([group()]));
     q('period-lock-unlock-close')!.click();
