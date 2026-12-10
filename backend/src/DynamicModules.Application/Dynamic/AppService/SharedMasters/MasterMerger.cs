@@ -279,8 +279,7 @@ public sealed class MasterMerger(
     {
         if (renamed.Count == 0 || TemplateGraph.FormulaOf(f) is not { } formula) return f;
         var node = (JsonObject)JsonNode.Parse(f.Config.GetRawText())!;
-        node["formula"] = TemplateGraph.FormulaReference().Replace(formula,
-            x => renamed.TryGetValue(x.Groups[1].Value, out var code) ? $"{{{code}}}" : x.Value);
+        node["formula"] = Domain.Formulas.FormulaReferences.Replace(formula, x => renamed.GetValueOrDefault(x));
         return f with { Config = JsonSerializer.SerializeToElement(node) };
     }
 }

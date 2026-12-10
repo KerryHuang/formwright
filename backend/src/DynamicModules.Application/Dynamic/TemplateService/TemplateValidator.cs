@@ -194,12 +194,12 @@ public static partial class TemplateValidator
             });
         }
         var unknown = false;
-        var withIds = FormulaReference().Replace(formula, x =>
+        var withIds = Domain.Formulas.FormulaReferences.Replace(formula, code =>
         {
             // 彙總欄位的結果型別開啟時由彙總對象重推導（FieldRules），套件寫的不準，引用它的公式不比對
-            if (ids.TryGetValue(x.Groups[1].Value, out var id) && scope[x.Groups[1].Value].Type != FieldType.Rollup) return $"{{{id}}}";
+            if (ids.TryGetValue(code, out var id) && scope[code].Type != FieldType.Rollup) return id.ToString(System.Globalization.CultureInfo.InvariantCulture);
             unknown = true;
-            return x.Value;
+            return null;
         });
         if (unknown) return null;
         var parsed = FormulaParser.Parse(withIds, module);

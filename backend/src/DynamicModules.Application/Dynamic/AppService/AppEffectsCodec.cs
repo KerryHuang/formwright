@@ -8,6 +8,7 @@ using DynamicModules.Application.Dynamic.CheckService;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.LedgerService;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Formulas;
 using DynamicModules.Domain.ValueObjects;
 
 namespace DynamicModules.Application.Dynamic.AppService;
@@ -20,12 +21,6 @@ public static partial class AppEffectsCodec
 {
     /// <summary>以比較方式排除（before）時沒有比對值；領域端存成 JSON null（未定義的 JsonElement 無法序列化）；匯出用 default，由 WhenWritingDefault 省略 eq。</summary>
     private static readonly JsonElement NoValue = JsonDocument.Parse("null").RootElement.Clone();
-
-    [GeneratedRegex(@"\{(\d+)\}")]
-    private static partial Regex IdReference();
-
-    [GeneratedRegex(@"\{([^{}.\s]+\.[^{}.\s]+)\}")]
-    private static partial Regex NameReference();
 
     [GeneratedRegex(@"^opt_(.+)$")]
     private static partial Regex OptionValue();
@@ -94,7 +89,8 @@ public static partial class AppEffectsCodec
         };
         return (errors.Count == 0 ? package : null, errors);
 
-        string ExportFormula(string? expr) => IdReference().Replace(expr ?? "", m => $"{{{Field(long.Parse(m.Groups[1].Value))}}}");
+        string ExportFormula(string? expr) => FormulaReferences.Replace(expr,
+            t => FormulaReferences.IsId(t) ? Field(long.Parse(t, CultureInfo.InvariantCulture)) : null);
         List<AppEventSet> ExportSets(List<EventSet>? sets, string code)
         {
             foreach (var s in sets ?? [])
@@ -302,7 +298,8 @@ public static partial class AppEffectsCodec
                 { Message = match.Message is { } mm ? CheckMessageFields.Map(mm, t => Field(t).ToString(CultureInfo.InvariantCulture)) : null } : null,
             As = fx.As
         }).ToList();
-        string ImportFormula(string? expr) => NameReference().Replace(expr ?? "", m => $"{{{Field(m.Groups[1].Value)}}}");
+        string ImportFormula(string? expr) => FormulaReferences.Replace(expr,
+            t => FormulaReferences.IsQualified(t) ? Field(t).ToString(CultureInfo.InvariantCulture) : null);
         var definition = new EventDefinition(trigger, e.When is { } w ? ImportCondition(w, l, errors) : null, effects)
         {
             CatchUp = e.CatchUp is { } cu ? new EventCatchUp(cu.States?.Select(s => State(s) ?? 0).ToList()) : null,

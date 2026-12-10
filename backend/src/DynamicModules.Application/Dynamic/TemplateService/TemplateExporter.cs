@@ -103,9 +103,6 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
 
     private static IEnumerable<FieldOption> ActiveOptions(Field f) => f.Options.Where(o => o.Active).OrderBy(o => o.Sequence).ThenBy(o => o.Id);
 
-    [GeneratedRegex(@"\{(\d+)\}")]
-    private static partial Regex FormulaReference();
-
     [GeneratedRegex(@"^opt_(\d+)$")]
     private static partial Regex OptionReference();
 
@@ -293,7 +290,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                     : Text(Common.MessageText.ExportFieldRefOutsidePackages, Label(f));
             }
             if (f.Config.Formula is { } formula
-                && FormulaReference().Matches(formula).Any(x => !Exported.Contains(long.Parse(x.Groups[1].Value))))
+                && Domain.Formulas.FormulaReferences.FieldIds(formula).Any(id => !Exported.Contains(id)))
                 return unresolved;
             if (f.Type == FieldType.Rollup && f.Config.Rollup is { } rollup)
             {
@@ -311,7 +308,8 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
         {
             var node = JsonSerializer.SerializeToNode(f.Config, TemplateJson.Options)!.AsObject();
             if (f.Config.Formula is { } formula)
-                node["formula"] = FormulaReference().Replace(formula, x => $"{{{Code(long.Parse(x.Groups[1].Value))}}}");
+                node["formula"] = Domain.Formulas.FormulaReferences.Replace(formula,
+                    t => Domain.Formulas.FormulaReferences.IsId(t) ? Code(long.Parse(t, System.Globalization.CultureInfo.InvariantCulture)) : null);
             if (node["defaultValue"] is { } dv && IsOptionField(f))
             {
                 if (OptionValue(dv) is { } converted) node["defaultValue"] = converted;

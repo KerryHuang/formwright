@@ -569,7 +569,8 @@ public sealed class TemplateInstantiator(
             }
             // formula、rollup 只在公式、彙總欄位才是引用（TemplateGraph 的定義）
             if (TemplateGraph.FormulaOf(f) is not null && Str(node["formula"]) is { } formula)
-                node["formula"] = TemplateGraph.FormulaReference().Replace(formula, x => $"{{{Fields[TemplateGraph.Qualify(m, x.Groups[1].Value)]}}}");
+                node["formula"] = Domain.Formulas.FormulaReferences.Replace(formula,
+                    code => Fields[TemplateGraph.Qualify(m, code)].ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (node["defaultValue"] is { } dv && TemplateGraph.IsOptionField(f)) node["defaultValue"] = OptionValue(m, dv);
             if (node["refTarget"] is JsonObject target && Str(target["kind"]) == ReferenceTarget.ModuleKind
                 && Str(target["key"]) is { } targetKey)

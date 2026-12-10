@@ -6,8 +6,6 @@ namespace DynamicModules.Domain.Formulas;
 /// <summary>公式欄位之間的相依關係；邊以公式文字中的 {id} 抽取，運算式有誤時仍能判斷循環。</summary>
 public static partial class FormulaGraph
 {
-    [GeneratedRegex(@"\{(\d+)\}")]
-    private static partial Regex RefPattern();
 
     /// <summary>啟用中的公式欄位，被引用者在前；同層維持模組內的原順序。</summary>
     public static IReadOnlyList<Field> EvaluationOrder(Module module)
@@ -67,5 +65,5 @@ public static partial class FormulaGraph
 
     /// <summary>公式文字中以 {id} 引用的欄位 Id。</summary>
     public static HashSet<long> RefsOf(Field f) =>
-        RefPattern().Matches(f.Config.Formula ?? "").Select(m => long.Parse(m.Groups[1].Value)).ToHashSet();
+        FormulaReferences.FieldIds(f.Config.Formula).ToHashSet();
 }

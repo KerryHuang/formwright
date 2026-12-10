@@ -1,4 +1,5 @@
 import { pruneCondition } from './condition';
+import { formulaFieldIds } from './formula-refs';
 import { missingRequired } from './i18n-text';
 import type { EffectKind, EventDefinition, EventEffect, EventSetItem, EventTriggerOn, ModuleEvent, OnShort } from './events-ledger';
 import type { ConditionNode, I18nText, ModulePermissions } from './types';
@@ -198,7 +199,7 @@ export function hiddenFieldIds(p: ModulePermissions | undefined): Set<number> {
   return new Set((p?.fields ?? []).filter((f) => f.access === 'hidden').map((f) => f.fieldId));
 }
 
-export const formulaFieldIds = (expr: string): number[] => [...expr.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1]));
+export { formulaFieldIds };
 
 /** True when the mapping reads a field of `hidden` (pass the set of the side the row reads from). */
 export function usesHiddenSource(s: SetDraft, hidden: Set<number>): boolean {

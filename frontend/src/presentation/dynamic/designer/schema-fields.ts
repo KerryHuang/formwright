@@ -1,3 +1,4 @@
+import { formulaFieldIds } from 'src/domain/dynamic/formula-refs';
 import type { ModuleDetail, SchemaField } from 'src/domain/dynamic/types';
 
 /** Active fields of a designer module in the schema shape the condition editor and rule UI use; options keep their `active` flag. */
@@ -14,7 +15,7 @@ export function toSchemaFields(module: ModuleDetail): SchemaField[] {
 export function rollupTainted(module: ModuleDetail): Set<number> {
   const fields = module.blocks.flatMap((b) => b.fields).filter((f) => f.status === 'Active');
   const tainted = new Set(fields.filter((f) => f.type === 'rollup').map((f) => f.id));
-  const refs = (f: (typeof fields)[number]) => [...(f.config.formula ?? '').matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1]));
+  const refs = (f: (typeof fields)[number]) => formulaFieldIds(f.config.formula ?? '');
   for (let grew = true; grew;) {
     grew = false;
     for (const f of fields) {

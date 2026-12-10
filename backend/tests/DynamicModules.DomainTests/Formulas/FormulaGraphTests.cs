@@ -40,4 +40,12 @@ public class FormulaGraphTests
         Assert.False(FormulaGraph.HasCycle(m, 8, new HashSet<long> { 1, 6 }));
         Assert.False(FormulaGraph.HasCycle(m, 9, new HashSet<long> { 8 }));
     }
+
+    [Fact]
+    public void HasCycle_ignores_ids_inside_text_literals()
+    {
+        // 6 只在字串裡寫了 "{8}"，不算引用 8
+        var m = Mod(Fld(1, FieldType.Integer), Formula(6, "IF(\"{8}\" = \"x\", 0, {1})"), Formula(8, "{6}"));
+        Assert.False(FormulaGraph.HasCycle(m, 8, new HashSet<long> { 6 }));
+    }
 }

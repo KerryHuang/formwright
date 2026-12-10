@@ -2,6 +2,7 @@ using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.EventService;
 using DynamicModules.Application.Dynamic.TemplateService.Data;
 using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.Domain.Formulas;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
 namespace DynamicModules.Application.Dynamic.AppService;
@@ -79,7 +80,7 @@ public static partial class AppPackageValidator
             foreach (var fx in e.Effects)
             {
                 // 佔用的數量公式與換算率（審查 R2）：沒有允許旗標，讀到隱藏或限定可見的欄位一律拒絕
-                var allocUsed = System.Text.RegularExpressions.Regex.Matches(fx.Amount?.Expr ?? "", @"\{([^{}.\s]+\.[^{}.\s]+)\}").Select(m => m.Groups[1].Value).ToList();
+                var allocUsed = FormulaReferences.Tokens(fx.Amount?.Expr).Where(FormulaReferences.IsQualified).ToList();
                 if (fx.AltRatio is { } ratio) allocUsed.Add(ratio.Field);
                 foreach (var name in allocUsed.Where(hidden.Contains).Distinct())
                     errors.Add($"{at}.effects[{fx.Code}]: 佔用的數量公式或換算率讀了欄位 {name}，它對某些群組設為隱藏或限定可見，結果會寫進看得到的佔用帳，不能使用");
@@ -89,7 +90,7 @@ public static partial class AppPackageValidator
                     var used = new List<string>();
                     if (s.From is { } from) used.Add(from.Field);
                     if (s.Formula is { } formula)
-                        used.AddRange(System.Text.RegularExpressions.Regex.Matches(formula.Expr ?? "", @"\{([^{}.\s]+\.[^{}.\s]+)\}").Select(m => m.Groups[1].Value));
+                        used.AddRange(FormulaReferences.Tokens(formula.Expr).Where(FormulaReferences.IsQualified));
                     foreach (var name in used.Where(hidden.Contains).Distinct())
                         errors.Add($"{at}.effects[{fx.Code}]: 來源欄位 {name} 對某些群組設為隱藏或限定可見，複製會把看不到的值帶到目標模組，必須在該對應明確允許（allowHiddenSource）");
                 }

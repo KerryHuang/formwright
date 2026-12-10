@@ -12,9 +12,6 @@ public static partial class EffectReferences
     [GeneratedRegex(@"""field(?:Ref)?""\s*:\s*(\d+)")]
     private static partial Regex ConditionField();
 
-    [GeneratedRegex(@"\{(\d+)\}")]
-    private static partial Regex FormulaField();
-
     private static void AddConditionFields(JsonElement? json, HashSet<long> ids)
     {
         if (json is null or { ValueKind: JsonValueKind.Null }) return;
@@ -44,7 +41,7 @@ public static partial class EffectReferences
             }
             if (fx.AltRatio is { } ratio) fields.Add(ratio.FieldId);
             if (fx.Amount is { } amount)
-                foreach (Match m in FormulaField().Matches(amount.Expr ?? "")) fields.Add(long.Parse(m.Groups[1].Value));
+                foreach (var id in Domain.Formulas.FormulaReferences.FieldIds(amount.Expr)) fields.Add(id);
             foreach (var w in fx.EachWhere ?? [])
             {
                 if (w.ViaFieldId is { } wv) fields.Add(wv);
@@ -60,7 +57,7 @@ public static partial class EffectReferences
                     if (f.ViaFieldId is { } fv) fields.Add(fv);
                 }
                 if (s.Formula is { } fo)
-                    foreach (Match m in FormulaField().Matches(fo.Expr ?? "")) fields.Add(long.Parse(m.Groups[1].Value));
+                    foreach (var id in Domain.Formulas.FormulaReferences.FieldIds(fo.Expr)) fields.Add(id);
             }
         }
         return new Refs(keys, fields);

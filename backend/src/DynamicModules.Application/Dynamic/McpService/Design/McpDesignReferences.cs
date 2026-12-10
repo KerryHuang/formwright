@@ -84,7 +84,7 @@ public static partial class McpDesignReferences
     }
 
     private static IEnumerable<long> FormulaRefs(string? formula) =>
-        FormulaRef().Matches(formula ?? "").Select(m => long.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture));
+        Domain.Formulas.FormulaReferences.FieldIds(formula);
 
     private static void Collect(JsonNode node, string name, HashSet<long> ids)
     {
@@ -114,9 +114,6 @@ public static partial class McpDesignReferences
 
     private static bool IsIdArrayName(string name) =>
         name.EndsWith("fieldIds", StringComparison.OrdinalIgnoreCase) || name == "via";
-
-    [GeneratedRegex(@"\{(\d+)\}")]
-    private static partial Regex FormulaRef();
 }
 
 /// <summary>

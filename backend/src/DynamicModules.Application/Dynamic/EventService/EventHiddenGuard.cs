@@ -11,8 +11,6 @@ namespace DynamicModules.Application.Dynamic.EventService;
 /// </summary>
 public partial class EventHiddenGuard(IEventRepository events, IModuleRepository modules, Common.RequestLocale requestLocale)
 {
-    [GeneratedRegex(@"\{(\d+)\}")]
-    private static partial Regex FieldRefPattern();
 
     /// <summary>回傳第一個違規的說明；沒有回 null。</summary>
     public async Task<string?> FindViolationAsync(Module module, IReadOnlySet<long> hiding, CancellationToken ct)
@@ -100,7 +98,7 @@ public partial class EventHiddenGuard(IEventRepository events, IModuleRepository
             // 公式因欄位被停用等原因解析失敗時 FieldRefs 是空的；守衛 fail-closed，一律另從原文抓 {欄位 Id}，
             // 否則「先停用、再隱藏、再啟用」可以繞過（重新啟用後隱藏值就流進目標）。
             var ids = FormulaParser.Parse(formula.Expr, module).FieldRefs.Concat(
-                FieldRefPattern().Matches(formula.Expr).Select(m => long.Parse(m.Groups[1].Value))).Distinct();
+                Domain.Formulas.FormulaReferences.FieldIds(formula.Expr)).Distinct();
             foreach (var id in ids) result.Add((module, id));
         }
         return result;

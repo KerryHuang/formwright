@@ -136,11 +136,11 @@ public partial class IntegrationReconciler
         if (node["formula"] is JsonValue formulaNode && formulaNode.TryGetValue<string>(out var formula))
         {
             var unresolved = false;
-            node["formula"] = TemplateService.TemplateGraph.FormulaReference().Replace(formula, x =>
+            node["formula"] = Domain.Formulas.FormulaReferences.Replace(formula, code =>
             {
-                if (world.FieldIds.TryGetValue($"{f.Module}.{x.Groups[1].Value}", out var id)) return $"{{{id}}}";
+                if (world.FieldIds.TryGetValue($"{f.Module}.{code}", out var id)) return id.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 unresolved = true;
-                return x.Value;
+                return null;
             });
             if (unresolved) return null;
         }

@@ -190,16 +190,11 @@ public sealed partial class TemplateGraph
 
     // 範本裡「引用」的唯一定義：TemplateValidator、TemplateInstantiator 都用這裡的，不各自判斷。
 
-    /// <summary>公式裡的 {代號}。</summary>
-    [GeneratedRegex(@"\{([^{}]*)\}")]
-    internal static partial Regex FormulaReference();
-
     /// <summary>下拉欄位值裡的 opt_&lt;選項代號&gt;（只對 enum、multienum 的值才算選項引用）。</summary>
     [GeneratedRegex(@"^opt_([a-z][a-z0-9_-]*)$")]
     internal static partial Regex OptionReference();
 
-    internal static IEnumerable<string> FormulaCodes(string formula) =>
-        FormulaReference().Matches(formula).Select(m => m.Groups[1].Value);
+    internal static IEnumerable<string> FormulaCodes(string formula) => Domain.Formulas.FormulaReferences.Tokens(formula);
 
     /// <summary>只有公式欄位的 formula 是引用；其他型別帶 formula 由 TemplateValidator 擋下。</summary>
     internal static string? FormulaOf(TemplateField field) =>

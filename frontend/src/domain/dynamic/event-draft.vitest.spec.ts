@@ -153,6 +153,10 @@ describe('hidden source fields', () => {
     expect(formulaFieldIds('-{41} * ({7} + 2)')).toEqual([41, 7]);
   });
 
+  it('skips braces inside text literals of a formula', () => {
+    expect(formulaFieldIds('IF("{3}" = "{tag}", {7}, 0) & "{9')).toEqual([7]);
+  });
+
   it('flags a mapping whose source field or formula uses a hidden field', () => {
     const hidden = new Set([41]);
     expect(usesHiddenSource({ ...emptySet(), source: 'from', fieldId: 41 }, hidden)).toBe(true);
