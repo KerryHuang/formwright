@@ -27,7 +27,9 @@ import type {
 } from 'src/domain/dynamic/task-board-types';
 import type { TaskRule, TaskRuleInput } from 'src/domain/dynamic/task-rule-draft';
 import type { ApplyLocalePackResult, DesignScopes, LocaleAdminList, LocalePackReportData, LocaleTemplateOptions } from 'src/domain/dynamic/locale-pack-types';
-import type { McpCreateBody, McpInfo, McpToken, McpTokenCall, McpTokenCreated } from 'src/domain/mcp/mcp-types';
+import type {
+  McpCreateBody, McpInfo, McpOAuthApproveBody, McpOAuthInspect, McpOAuthRedirect, McpToken, McpTokenCall, McpTokenCreated,
+} from 'src/domain/mcp/mcp-types';
 import type { DataFeed } from 'src/domain/dynamic/data-feed-types';
 import type { PeriodLockDefinition, PeriodLockHistoryPage, PeriodLockList, PeriodLockPreview } from 'src/domain/dynamic/period-lock-types';
 import type { EffectivePolicies, ModulePolicy, PolicyValue, SystemPolicy } from 'src/domain/dynamic/policy-types';
@@ -804,6 +806,10 @@ export const dynamicApi = {
   createMcpToken: (body: McpCreateBody) => http.post<McpTokenCreated>('/me/mcp/tokens', body).then(data),
   revokeMyMcpToken: (id: number) => http.post(`/me/mcp/tokens/${id}/revoke`).then(data),
   getMcpTokenCalls: (id: number) => http.get<McpTokenCall[]>(`/me/mcp/tokens/${id}/calls`).then(data),
+  /** AI 服務連接器同意頁（mcp4 設計 §7）。 */
+  inspectMcpOAuth: (ticket: string) => http.post<McpOAuthInspect>('/me/mcp/oauth/inspect', { ticket }).then(data),
+  approveMcpOAuth: (body: McpOAuthApproveBody) => http.post<McpOAuthRedirect>('/me/mcp/oauth/approve', body).then(data),
+  denyMcpOAuth: (ticket: string) => http.post<McpOAuthRedirect>('/me/mcp/oauth/deny', { ticket }).then(data),
   getAdminMcpTokens: (f: { userId?: string; status?: string }) =>
     http.get<McpToken[]>('/system/mcp/tokens', { params: { userId: f.userId || undefined, status: f.status || undefined } }).then(data),
   adminRevokeMcpToken: (id: number) => http.post(`/system/mcp/tokens/${id}/revoke`).then(data),

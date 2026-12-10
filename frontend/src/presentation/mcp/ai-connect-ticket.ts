@@ -1,0 +1,49 @@
+// AI 服務連接器同意頁的網址片段（mcp4 設計 §6.4、§7.1）：授權端點把同意請求憑證放在 #t= 後面，不進伺服器 log、不隨 Referer 送出。
+// 未登入時登入頁的 redirect 參數是 query string，帶著 # 會讓憑證跑進網址列的 query（重新整理就送到伺服器），
+// 所以導去登入前先把片段存進這個分頁的 sessionStorage，redirect 只帶路徑；同意頁先讀網址片段，沒有才讀暫存，讀完就刪。
+
+export const AI_CONNECT_PATH = '/account/ai-connect';
+const STORAGE_KEY = 'fw.aiConnect.hash';
+
+export interface AiConnectFragment {
+  ticket: string | null;
+  error: string | null;
+  host: string | null;
+}
+
+/** 要導去登入頁時的 redirect：同意頁就把片段暫存、只回路徑；其他頁照舊回完整路徑。 */
+export function loginRedirectOf(to: { path: string; fullPath: string; hash: string }): string {
+  if (to.path !== AI_CONNECT_PATH) return to.fullPath;
+  try {
+    if (to.hash) sessionStorage.setItem(STORAGE_KEY, to.hash);
+  } catch {
+    // 存不了（隱私模式）就只能請使用者回 AI 服務重來：同意頁會顯示「已過期或無效」
+  }
+  return AI_CONNECT_PATH;
+}
+
+/** 解析 #t=…／#error=…&host=…；網址沒有就讀暫存。讀到的暫存一律刪掉（只用一次）。 */
+export function takeAiConnectFragment(hash: string): AiConnectFragment {
+  let stored: string | null = null;
+  try {
+    stored = sessionStorage.getItem(STORAGE_KEY);
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    stored = null;
+  }
+  const source = hash && hash.length > 1 ? hash : stored ?? '';
+  const params = new URLSearchParams(source.startsWith('#') ? source.slice(1) : source);
+  const value = (k: string) => {
+    const v = params.get(k);
+    return v ? v : null;
+  };
+  return { ticket: value('t'), error: value('error'), host: value('host') };
+}
+
+/** 手冊「用 Claude、ChatGPT 的連接器連線」一節（同 ops-format 的 UPGRADE_GUIDE_URL 寫法）。 */
+export const AI_CONNECT_GUIDE_URL = 'https://github.com/KerryHuang/formwright/blob/main/docs/manual.md#2410-用-claudechatgpt-的連接器連線';
+
+/** 整頁導到 AI 服務（允許、拒絕之後）；獨立成函式，測試可以替換。 */
+export function leavePage(url: string): void {
+  window.location.assign(url);
+}

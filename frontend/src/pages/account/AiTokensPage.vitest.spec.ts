@@ -68,6 +68,21 @@ describe('AiTokensPage', () => {
     expect(q('ai-token-12')!.querySelector('[data-testid="ai-token-id"]')!.textContent).toBe('#12');
   });
 
+  it('a connector grant shows the connector tag and where it returns to instead of the last four characters', async () => {
+    api.getMyMcpTokens.mockResolvedValue([
+      TOKEN({ id: 1 }),
+      TOKEN({ id: 2, name: 'Claude', last4: '', kind: 'oauth', redirectHost: 'claude.ai', status: 'revoked', revokeReason: 'replaced' }),
+    ]);
+    await mountPage();
+    const personal = q('ai-token-1')!;
+    expect(personal.querySelector('[data-testid="ai-connector-tag"]')).toBeNull();
+    expect(personal.querySelector('[data-testid="ai-token-source"]')!.textContent).toContain('abcd');
+    const connector = q('ai-token-2')!;
+    expect(connector.querySelector('[data-testid="ai-connector-tag"]')!.textContent).toContain('連接器');
+    expect(connector.querySelector('[data-testid="ai-token-source"]')!.textContent).toContain('來自 claude.ai');
+    expect(connector.textContent).toContain('被新的連線取代');
+  });
+
   it('lists tokens with status, expiry and today calls', async () => {
     await mountPage();
     const card = q('ai-token-1')!;

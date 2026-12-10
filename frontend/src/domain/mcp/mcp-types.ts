@@ -3,7 +3,10 @@
 /** me/mcp 不能用的原因；能用時省略。 */
 export type McpReason = 'disabled' | 'notAllowed' | 'policyInvalid' | 'demoSite' | 'accountBlocked';
 export type McpTokenStatus = 'active' | 'expired' | 'revoked';
-export type McpRevokeReason = 'owner' | 'admin' | 'userDeactivated' | 'passwordReset';
+/** 撤銷原因；後四種只出現在 AI 服務連接器的授權（mcp4a）。 */
+export type McpRevokeReason = 'owner' | 'admin' | 'userDeactivated' | 'passwordReset' | 'replaced' | 'refreshReuse' | 'codeReuse' | 'client';
+/** personal：個人存取權杖；oauth：AI 服務連接器的授權（name 是對方自報的 client 名稱、last4 是空字串）。 */
+export type McpTokenKind = 'personal' | 'oauth';
 
 export interface McpClientExamples { claudeCode: string; codex: string }
 
@@ -38,6 +41,9 @@ export interface McpToken {
   revokedBy?: string | null;
   revokeReason?: McpRevokeReason | null;
   todayCalls: number;
+  /** 舊版後端沒有這兩個欄位，視為個人權杖。 */
+  kind?: McpTokenKind;
+  redirectHost?: string | null;
 }
 
 export interface McpTokenCreated { token: string; item: McpToken }
@@ -53,3 +59,40 @@ export interface McpTokenCall {
 
 /** 啟用雙因素的帳號另要 code（帳號安全設計 §8.9）。 */
 export interface McpCreateBody { name: string; scopes: string[]; expiresOn: string | null; password: string; code?: string }
+
+/**
+ * AI 服務連接器同意頁 inspect 的回應（mcp4 設計 §7.1）。被擋時只有 blocked（主機不允許時加 host）；通過時 blocked 省略，
+ * 其餘欄位決定畫面。clientName 是對方自報的不可信文字，只能當純文字顯示。
+ */
+export interface McpOAuthInspect {
+  blocked?: string | null;
+  host?: string | null;
+  clientName?: string;
+  clientHost?: string;
+  redirectHost?: string;
+  loopback?: boolean;
+  userId?: string;
+  displayName?: string;
+  scopes?: string[];
+  defaultScopes?: string[];
+  defaultExpiresOn?: string;
+  maxExpiresOn?: string;
+  reauthRequired?: boolean;
+  secondFactorRequired?: boolean;
+  existingCount?: number;
+  existingLastUsedUtc?: string | null;
+  activeCount?: number;
+  maxPerUser?: number;
+}
+
+export interface McpOAuthApproveBody {
+  ticket: string;
+  scopes: string[];
+  expiresOn: string | null;
+  revokeExisting: boolean;
+  password?: string;
+  code?: string;
+  recoveryCode?: string;
+}
+
+export interface McpOAuthRedirect { redirectUrl: string }

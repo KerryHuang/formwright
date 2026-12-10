@@ -79,6 +79,15 @@ describe('AiAccessPage', () => {
     expect(q('ai-admin-revoke-2')).toBeNull();
   });
 
+  it('a connector grant shows the connector tag and its return host', async () => {
+    api.getAdminMcpTokens.mockResolvedValue([TOKEN(1, 'amy'), TOKEN(3, 'amy', { name: 'ChatGPT', last4: '', kind: 'oauth', redirectHost: 'chatgpt.com' })]);
+    await mountPage();
+    expect(q('ai-admin-token-1')!.querySelector('[data-testid="ai-connector-tag"]')).toBeNull();
+    const card = q('ai-admin-token-3')!;
+    expect(card.querySelector('[data-testid="ai-connector-tag"]')!.textContent).toContain('連接器');
+    expect(card.querySelector('[data-testid="ai-token-source"]')!.textContent).toContain('來自 chatgpt.com');
+  });
+
   it('filters by user and status through the API', async () => {
     await mountPage();
     await pick('ai-admin-filter-user', '艾美');

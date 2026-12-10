@@ -37,6 +37,7 @@ const routes = [
   { path: '/verify-email', component: page, meta: { public: true, anyone: true } },
   { path: '/setup', component: page, meta: { public: true, setup: true } },
   { path: '/maintenance', component: page, meta: { public: true, maintenance: true } },
+  { path: '/account/ai-connect', component: page },
 ];
 
 let meResponse: { status: number; data: unknown };
@@ -92,6 +93,17 @@ describe('auth guard', () => {
     await router.push('/dynamic/order');
     expect(router.currentRoute.value.path).toBe('/login');
     expect(router.currentRoute.value.query.redirect).toBe('/dynamic/order');
+  });
+
+  it('AC-19: the AI connect ticket in the hash is stashed for this tab, not put into the redirect query', async () => {
+    sessionStorage.clear();
+    const router = setup();
+    await router.push('/account/ai-connect#t=TICKET123');
+    expect(router.currentRoute.value.path).toBe('/login');
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    expect(router.currentRoute.value.fullPath).not.toContain('TICKET123');
+    expect(sessionStorage.getItem('fw.aiConnect.hash')).toBe('#t=TICKET123');
+    sessionStorage.clear();
   });
 
   it('keeps the query string of the target in redirect', async () => {
@@ -360,6 +372,17 @@ describe('handleUnauthorized (session expiry mid-edit)', () => {
     expect(qc.getQueryData(['x'])).toBeUndefined();
     expect(router.currentRoute.value.path).toBe('/login');
     expect(router.currentRoute.value.query.redirect).toBe('/dynamic/order?tab=1');
+  });
+
+  it('session expiry on the AI connect page stashes the ticket instead of putting it in the redirect', async () => {
+    sessionStorage.clear();
+    const { router, qc } = await loggedIn('/account/ai-connect#t=TICKET9');
+    handleUnauthorized(router, qc);
+    await new Promise((r) => setTimeout(r));
+    expect(router.currentRoute.value.query.redirect).toBe('/account/ai-connect');
+    expect(router.currentRoute.value.fullPath).not.toContain('TICKET9');
+    expect(sessionStorage.getItem('fw.aiConnect.hash')).toBe('#t=TICKET9');
+    sessionStorage.clear();
   });
 
   it('is a no-op when nobody is logged in (parallel 401s, or /me during the first navigation)', async () => {

@@ -6,7 +6,7 @@ import type { McpToken } from 'src/domain/mcp/mcp-types';
 import { formatTime, labelOr } from 'src/domain/ops/ops-format';
 import CreateAiTokenDialog from 'src/presentation/mcp/CreateAiTokenDialog.vue';
 import McpConfirmDialog from 'src/presentation/mcp/McpConfirmDialog.vue';
-import { scopeText, tokenStatusText } from 'src/presentation/mcp/token-text';
+import { isConnector, scopeText, tokenSourceText, tokenStatusText } from 'src/presentation/mcp/token-text';
 
 // 個人「AI 存取權杖」頁（MCP 設計 §13.5）：能不能建立由 me/mcp 的 canUse 決定；不能用時顯示原因，
 // 既有權杖照樣列出、可撤銷（後端只擋建立）。窄螢幕是卡片，不用表格。
@@ -57,11 +57,12 @@ const callText = (c: { action: string; tool?: string | null }) => c.tool || labe
           <q-card-section>
             <div class="row items-center no-wrap">
               <div class="text-weight-medium col" style="overflow-wrap: anywhere">
-                <span class="text-muted q-mr-xs" data-testid="ai-token-id">#{{ k.id }}</span>{{ k.name }}
+                <span class="text-muted q-mr-xs" data-testid="ai-token-id">#{{ k.id }}</span>
+                <q-badge v-if="isConnector(k)" outline color="primary" class="q-mr-xs" data-testid="ai-connector-tag">{{ t('aiTokens.connector') }}</q-badge>{{ k.name }}
               </div>
               <q-badge color="primary" :outline="k.status !== 'active'" class="q-ml-sm" data-testid="ai-status">{{ tokenStatusText(t, te, k) }}</q-badge>
             </div>
-            <div class="text-caption text-muted">{{ t('aiTokens.last4', { last4: k.last4 }) }}</div>
+            <div class="text-caption text-muted" style="overflow-wrap: anywhere" data-testid="ai-token-source">{{ tokenSourceText(t, k) }}</div>
             <dl class="ai-fields q-mt-sm">
               <dt>{{ t('aiTokens.cols.scopes') }}</dt>
               <dd>

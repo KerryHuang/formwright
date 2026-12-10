@@ -49,6 +49,12 @@ describe('conversions route', () => {
     expect(loaderOf('/system/ai-access').source).toContain('AiAccessPage');
   });
 
+  it('/account/ai-connect 開啟 AI 服務連接器同意頁，需要登入', () => {
+    const { leaf, source } = loaderOf('/account/ai-connect');
+    expect(source).toContain('AiConnectPage');
+    expect(leaf.meta.public).toBeFalsy();
+  });
+
   it('/system/conversions opens ConversionsPage', () => {
     expect(loaderOf('/system/conversions').source).toContain('ConversionsPage');
   });

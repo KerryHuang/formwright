@@ -10,7 +10,7 @@ import ForbiddenNotice from 'src/components/framework/ForbiddenNotice.vue';
 import type { McpToken } from 'src/domain/mcp/mcp-types';
 import { formatTime } from 'src/domain/ops/ops-format';
 import McpConfirmDialog from 'src/presentation/mcp/McpConfirmDialog.vue';
-import { scopeText, tokenStatusText } from 'src/presentation/mcp/token-text';
+import { isConnector, scopeText, tokenSourceText, tokenStatusText } from 'src/presentation/mcp/token-text';
 
 // 管理員「AI 連線」頁（MCP 設計 §13.5）：權杖（全部、依使用者與狀態篩選、單筆與整人撤銷，皆二次確認）與說明兩個頁籤。
 // 開關與上限在政策頁；呼叫紀錄不另做頁面，連到稽核頁帶來源管道＝MCP。頁籤用網址 `tab` 記住。
@@ -102,8 +102,10 @@ function confirmAll() {
                   <div class="row items-center no-wrap">
                     <div class="col" style="overflow-wrap: anywhere">
                       <span class="text-muted q-mr-xs" data-testid="ai-token-id">#{{ k.id }}</span>
+                      <q-badge v-if="isConnector(k)" outline color="primary" class="q-mr-xs" data-testid="ai-connector-tag">{{ t('aiTokens.connector') }}</q-badge>
                       <span class="text-weight-medium">{{ k.name }}</span>
                       <span class="text-muted"> · {{ userName(k.userId) }}（{{ k.userId }}）</span>
+                      <div v-if="isConnector(k)" class="text-caption text-muted" data-testid="ai-token-source">{{ tokenSourceText(t, k) }}</div>
                     </div>
                     <q-badge color="primary" :outline="k.status !== 'active'" class="q-ml-sm">{{ tokenStatusText(t, te, k) }}</q-badge>
                   </div>

@@ -75,6 +75,20 @@ public class McpAuditActionsTests
             mcp.GetProperty(code["mcp.".Length..]).GetString().Should().NotBeNullOrWhiteSpace(code);
     }
 
+    /// <summary>mcp4a：連接器授權的三個稽核動作在稽核頁的顯示名稱（四語）。</summary>
+    [Theory]
+    [InlineData("zh-TW")]
+    [InlineData("en-US")]
+    [InlineData("th")]
+    [InlineData("vi")]
+    public void OAuthCodes_LabelledInEveryBuiltinLocale(string locale)
+    {
+        var ui = JsonDocument.Parse(File.ReadAllText(Path.Combine(BuiltinServerTextTests.RepoRoot(), "shared", "i18n", locale, "ui.json"))).RootElement;
+        var oauth = ui.GetProperty("audit").GetProperty("actions").GetProperty("mcp").GetProperty("oauth");
+        foreach (var code in OAuthCodes)
+            oauth.GetProperty(code["mcp.oauth.".Length..]).GetString().Should().NotBeNullOrWhiteSpace(code);
+    }
+
     /// <summary>mcp3a：設計讀取工具在稽核頁的顯示名稱（四語，mcp3 設計 §10）。</summary>
     [Theory]
     [InlineData("zh-TW")]

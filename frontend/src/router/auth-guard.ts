@@ -11,6 +11,7 @@ import { applyStartupOptions, startupOutcome, takeStartupAuthOptions } from 'src
 import { endPreview, switchLocale } from 'src/i18n/ui-messages';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { useThemeStore } from 'src/stores/use-theme-store';
+import { loginRedirectOf } from 'src/presentation/mcp/ai-connect-ticket';
 
 /** Only same-origin absolute paths: starts with a single '/', never '//' or '/\' (both are protocol-relative to a browser). */
 export function safeRedirect(path: string | undefined): string {
@@ -97,7 +98,7 @@ export function installAuthGuard(router: Router) {
         sessionLoaded = true;
       }
     }
-    if (!identity.userId) return to.meta.public ? true : loginLocation(to.fullPath);
+    if (!identity.userId) return to.meta.public ? true : loginLocation(loginRedirectOf(to));
     // 登入與否都能開的公開頁（驗證 Email 連結）：強制改密碼與「已登入回首頁」都不套用
     if (to.meta.anyone) return true;
     // 強制改密碼優先（Demo 帳號被管理員重設密碼後會同時成立）；只在非強制時擋 Demo 的改密碼入口。
@@ -132,7 +133,7 @@ export function handleUnauthorized(router: Router, queryClient: QueryClient) {
   const identity = useIdentityStore();
   // Already signed out: parallel 401s, or the /me probe of the first navigation, which the guard handles itself.
   if (!identity.userId) return;
-  const redirect = router.currentRoute.value.fullPath;
+  const redirect = loginRedirectOf(router.currentRoute.value);
   identity.clear();
   queryClient.clear();
   resetSessionSettings();
