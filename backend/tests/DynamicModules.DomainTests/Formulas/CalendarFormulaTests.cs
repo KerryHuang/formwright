@@ -160,11 +160,13 @@ public class CalendarFormulaTests
     [Fact]
     public void Schedule_codes_are_collected_from_calendar_calls_only()
     {
-        var m = M();
-        var parsed = FormulaParser.Parse("IF(DAYKIND(TODAY(), \"night\") = \"holiday\", SHIFTHOURS(\"day\"), WORKDAYS(TODAY(), TODAY()))", m);
-        Assert.Null(parsed.Error);
-        Assert.Equal(new[] { "day", "night" }, FormulaParser.ScheduleCodes(parsed.Node).Order());
-        Assert.Empty(FormulaParser.ScheduleCodes(FormulaParser.Parse("SHIFTHOURS() + 1", m).Node));
+        const string expr = "IF(DAYKIND(TODAY(), \"night\") = \"holiday\", SHIFTHOURS((\"day\")), WORKDAYS(TODAY(), TODAY()))";
+        Assert.Null(FormulaParser.Parse(expr, M()).Error);
+        Assert.Equal(new[] { "day", "night" }, FormulaParser.ScheduleCodes(expr)!.Order());
+        Assert.Empty(FormulaParser.ScheduleCodes("SHIFTHOURS() + 1")!);
+        Assert.Empty(FormulaParser.ScheduleCodes("IF(DAYKIND(TODAY()) = \"night\", 1, 0)")!);   // 比較裡的文字不是班別參數
+        Assert.Equal(new[] { "x" }, FormulaParser.ScheduleCodes("WORKHOURS({1}, IF(ISWORKDAY({2}, \"x\"), {2}, {1}))")!);
+        Assert.Null(FormulaParser.ScheduleCodes("SHIFTHOURS(\"night)"));   // 切不出 token：交給呼叫端保守處理
     }
 
     [Fact]

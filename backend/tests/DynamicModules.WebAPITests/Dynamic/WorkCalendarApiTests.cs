@@ -3,7 +3,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using DynamicModules.Domain.Data;
+using DynamicModules.Domain.Entities.Dynamic;
+using DynamicModules.TestSupport;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using static DynamicModules.WebAPITests.Dynamic.ApiTestKit;
 
 namespace DynamicModules.WebAPITests.Dynamic;
@@ -111,7 +115,78 @@ public class WorkCalendarApiTests : IDisposable
         await AddField(_admin, key, "formula", new { formula = $"SHIFTHOURS(\"night\") + DATEDIFF({{{d.Id}}}, {{{d.Id}}})", resultType = "number" });
         var blocked = await _admin.DeleteAsync($"{Calendar}/schedules/{nightId}");
         blocked.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await Message(blocked)).Should().Be("班別「night」被 1 個公式欄位以代號引用，不能刪除");
+        (await Message(blocked)).Should().Be("班別「night」被 1 個公式欄位或事件公式以代號引用，不能刪除");
+    }
+
+    private async Task<long> NewSchedule(string code) =>
+        (await JsonOf(await _admin.PostAsJsonAsync($"{Calendar}/schedules", Schedule(code)))).GetProperty("id").GetInt64();
+
+    /// <summary>審查 r2 #2：停用的公式欄位、事件的 set／amount 公式都算引用；只在比較裡出現的同名文字不算。</summary>
+    [Fact]
+    public async Task Delete_guard_covers_inactive_formulas_and_event_formulas_but_not_plain_text()
+    {
+        var key = await CreateModule(_admin);
+        var nightId = await NewSchedule("night");
+        var inactive = await AddField(_admin, key, "formula", new { formula = "SHIFTHOURS(\"night\")", resultType = "number" });
+        (await _admin.PutAsJsonAsync($"{Base}/fields/{inactive.Id}/status", new { status = "inactive" })).EnsureSuccessStatusCode();
+        var blocked = await _admin.DeleteAsync($"{Calendar}/schedules/{nightId}");
+        blocked.StatusCode.Should().Be(HttpStatusCode.Conflict, "停用的公式隨時可能重新啟用");
+        (await Message(blocked)).Should().Be("班別「night」被 1 個公式欄位或事件公式以代號引用，不能刪除");
+
+        var lateId = await NewSchedule("late");
+        var target = await CreateModule(_admin);
+        var targetTitle = long.Parse((await TitleKey(_admin, target))[2..], CultureInfo.InvariantCulture);
+        var hours = await AddField(_admin, target, "decimal");
+        await Activate(_admin, key);
+        await Activate(_admin, target);
+        object Event(string code) => new
+        {
+            key = "ev-late", name = Zh("排班時數"), sourceModuleKey = key, active = false,
+            definition = new
+            {
+                trigger = new { on = "create" },
+                effects = new[]
+                {
+                    new
+                    {
+                        code = "mk", kind = "create", targetModuleKey = target,
+                        set = new object[] { new { to = hours.Id, formula = new { side = "header", expr = $"SHIFTHOURS(\"{code}\")" } }, new { to = targetTitle, @const = "T" } },
+                    },
+                },
+            },
+        };
+        // 事件公式存檔也檢查代號存在（同公式欄位）
+        (await FirstError(await _admin.PostAsJsonAsync($"{Base}/events", Event("nope")), "definition.effects[0].set[0].formula"))
+            .Should().Be("公式不正確：找不到班別代號「nope」");
+        var ev = await _admin.PostAsJsonAsync($"{Base}/events", Event("late"));
+        ev.StatusCode.Should().Be(HttpStatusCode.Created, await ev.Content.ReadAsStringAsync());
+        var byEvent = await _admin.DeleteAsync($"{Calendar}/schedules/{lateId}");
+        byEvent.StatusCode.Should().Be(HttpStatusCode.Conflict, "停用的事件也算");
+        (await Message(byEvent)).Should().Be("班別「late」被 1 個公式欄位或事件公式以代號引用，不能刪除");
+
+        // 只在比較裡寫到同名文字，不是班別參數
+        var eveId = await NewSchedule("eve");
+        await AddField(_admin, key, "formula", new { formula = "IF(DAYKIND(TODAY()) = \"eve\", 1, 0)", resultType = "number" });
+        (await _admin.DeleteAsync($"{Calendar}/schedules/{eveId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>審查 r2 #2：停用期間班別不見了（例如早期資料），重新啟用公式欄位要重驗班別，不能進整批重算。</summary>
+    [Fact]
+    public async Task Reactivating_formula_rechecks_schedule_codes()
+    {
+        var key = await CreateModule(_admin);
+        await NewSchedule("swing");
+        var f = await AddField(_admin, key, "formula", new { formula = "SHIFTHOURS(\"swing\")", resultType = "number" });
+        (await _admin.PutAsJsonAsync($"{Base}/fields/{f.Id}/status", new { status = "inactive" })).EnsureSuccessStatusCode();
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<DynamicDbContext>();
+            db.Set<WorkSchedule>().Remove(db.Set<WorkSchedule>().Single(s => s.Code == "swing"));
+            db.SaveForTests();
+        }
+        var res = await _admin.PutAsJsonAsync($"{Base}/fields/{f.Id}/status", new { status = "active" });
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await FirstError(res, "Status")).Should().Be("公式不正確：找不到班別代號「swing」");
     }
 
     [Fact]

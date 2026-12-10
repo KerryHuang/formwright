@@ -99,7 +99,7 @@ public class AddFieldHandler(
         {
             var bad = FieldRules.CheckFormula(module, 0, config);
             if (bad is not null) return bad;
-            if (await scheduleCheck.CheckAsync(config.Formula, module, ct) is { } unknownSchedule) return unknownSchedule;
+            if (await scheduleCheck.CheckAsync(config.Formula, ct) is { } unknownSchedule) return unknownSchedule;
         }
 
         if (request.Type == FieldType.Attachment && ModuleRelations.IsDetail(module))

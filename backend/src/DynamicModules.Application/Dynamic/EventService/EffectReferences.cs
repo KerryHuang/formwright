@@ -63,6 +63,17 @@ public static partial class EffectReferences
         return new Refs(keys, fields);
     }
 
+    /// <summary>事件裡所有公式的運算式：效果的 set、佔用與釋放的 amount、變更調和的 releaseSet（刪班別前盤點引用）。</summary>
+    public static IEnumerable<string> FormulasOf(ModuleEvent e)
+    {
+        foreach (var fx in e.Definition.Effects)
+        {
+            if (fx.Amount is { } amount) yield return amount.Expr;
+            foreach (var s in fx.Set ?? []) if (s.Formula is { } f) yield return f.Expr;
+        }
+        foreach (var s in e.Definition.Amend?.ReleaseSet ?? []) if (s?.Formula is { } f) yield return f.Expr;
+    }
+
     /// <summary>排程的 orderBy 與變更調和的 releaseSet[].to（s2g4b 審查 B5）：不能停用、刪除的欄位，停用守衛與刪除盤點共用。</summary>
     public static HashSet<long> SettingFieldsOf(ModuleEvent e)
     {

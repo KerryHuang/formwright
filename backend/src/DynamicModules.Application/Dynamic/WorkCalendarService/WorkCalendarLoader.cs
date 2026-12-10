@@ -52,19 +52,22 @@ public sealed class FormulaEnvSource(WorkCalendarLoader loader, IBusinessTime ti
 }
 
 /// <summary>
-/// 存公式欄位時檢查公式以代號寫到的班別都存在（HRM 設計 §6.5）：打錯字的代號求值只會得到空值，存檔時就擋下（fail closed）。
+/// 存公式欄位、事件公式時檢查公式以代號寫到的班別都存在（HRM 設計 §6.5）：打錯字的代號求值只會得到空值，存檔時就擋下（fail closed）。
 /// 停用的班別仍算存在（停用不影響既有公式）；指向班別的參照欄位在求值時才知道是哪個班別，不在這裡檢查。
 /// </summary>
 public sealed class FormulaScheduleCheck(IWorkCalendarRepository repo)
 {
-    public async Task<ServiceResult?> CheckAsync(string? formula, Module module, CancellationToken ct)
+    /// <summary>公式（已通過解析）寫到的班別代號都要存在；<paramref name="errorKey"/> 是錯誤掛的欄位鍵（重新啟用欄位時是 Status）。</summary>
+    public async Task<ServiceResult?> CheckAsync(string? formula, CancellationToken ct, string errorKey = "Config.Formula") =>
+        await UnknownAsync(formula, ct) is { } message ? ServiceResult.Invalid(errorKey, message) : null;
+
+    /// <summary>第一個不存在的班別代號的錯誤訊息；都存在時 null（事件驗證逐個公式掛自己的錯誤鍵）。</summary>
+    public async Task<MessageRef?> UnknownAsync(string? formula, CancellationToken ct)
     {
-        if (!FormulaParser.UsesCalendar(formula)) return null;
-        var codes = FormulaParser.ScheduleCodes(FormulaParser.Parse(formula, module).Node);
-        if (codes.Count == 0) return null;
+        if (FormulaParser.ScheduleCodes(formula) is not { Count: > 0 } codes) return null;
         var existing = (await repo.ListSchedulesAsync(ct)).Select(s => s.Code).ToHashSet(StringComparer.Ordinal);
         return codes.Order(StringComparer.Ordinal).FirstOrDefault(c => !existing.Contains(c)) is { } missing
-            ? ServiceResult.Invalid("Config.Formula", MessageRef.Of(MessageText.FormulaScheduleUnknown, missing))
+            ? MessageRef.Of(MessageText.FormulaScheduleUnknown, missing)
             : null;
     }
 }

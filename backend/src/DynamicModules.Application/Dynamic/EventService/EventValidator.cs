@@ -23,7 +23,7 @@ namespace DynamicModules.Application.Dynamic.EventService;
 public class EventValidator(
     IModuleRepository modules, IEventRepository events, ILedgerRepository ledgers, IPermissionRepository permissions,
     IEffectHandlerRegistry handlers, FieldTypeRegistry registry, IPolicyReader policies, RequiredTextGuard requiredText,
-    RequestLocale requestLocale, ApprovalLockService locks, IMessageCatalog messages)
+    RequestLocale requestLocale, ApprovalLockService locks, IMessageCatalog messages, WorkCalendarService.FormulaScheduleCheck scheduleCheck)
 {
     /// <summary>每個效果的 set 對應數：技術限制（保護套件解析），維持寫死，見政策設計 §10。</summary>
     public const int MaxSets = 50;
@@ -83,6 +83,11 @@ public class EventValidator(
                 Err($"{path}.as", MessageRef.Literal("結果名稱在自動動作內不能重複"));
         }
 
+        // 公式寫到的班別代號都要存在（HRM 設計 §6.3，同公式欄位）：打錯字求值只會得到空值
+        if (errors.Count == 0)
+            foreach (var (fpath, expr) in FormulaPaths(def))
+                if (await scheduleCheck.UnknownAsync(expr, ct) is { } unknownSchedule) Err(fpath, unknownSchedule);
+
         if (errors.Count == 0 && existing is null)
         {
             var maxEvents = await policies.IntAsync(PolicyCatalog.EventMaxEventsPerModule, null, ct);
@@ -93,6 +98,19 @@ public class EventValidator(
         if (errors.Count == 0 && input.Active) await CheckApprovalPushAsync(input, errors, ct);
         if (errors.Count == 0) await WarnLockedChangesAsync(def, warnings, ct);
         return (errors.Count > 0 ? ServiceResult.Invalid(errors) : null, warnings);
+    }
+
+    /// <summary>事件裡每個公式的錯誤鍵與運算式（同 EffectReferences.FormulasOf 的範圍）。</summary>
+    private static IEnumerable<(string Path, string Expr)> FormulaPaths(EventDefinition def)
+    {
+        foreach (var (fx, i) in def.Effects.Select((fx, i) => (fx, i)))
+        {
+            if (fx.Amount is { } amount) yield return ($"definition.effects[{i}].amount", amount.Expr);
+            foreach (var (s, j) in (fx.Set ?? []).Select((s, j) => (s, j)))
+                if (s.Formula is { } f) yield return ($"definition.effects[{i}].set[{j}].formula", f.Expr);
+        }
+        foreach (var (s, j) in (def.Amend?.ReleaseSet ?? []).Select((s, j) => (s, j)))
+            if (s?.Formula is { } f) yield return ($"definition.amend.releaseSet[{j}].formula", f.Expr);
     }
 
     /// <summary>第一個 null 項目的路徑（效果、效果的 set、eachWhere 與其 optionIds、amend.releaseSet）；沒有時 null。</summary>

@@ -42,6 +42,6 @@ public class WorkCalendarRepository(DynamicDbContext db) : IWorkCalendarReposito
     public void RemoveDay(WorkCalendarDay d) => db.Set<WorkCalendarDay>().Remove(d);
 
     public async Task<List<string>> ListFormulaExpressionsAsync(CancellationToken ct) =>
-        (await db.Set<Field>().AsNoTracking().Where(f => f.Type == FieldType.Formula && f.Status == FieldStatus.Active).Select(f => f.Config).ToListAsync(ct))
+        (await db.Set<Field>().AsNoTracking().Where(f => f.Type == FieldType.Formula).Select(f => f.Config).ToListAsync(ct))
         .Select(c => c.Formula ?? "").ToList();
 }

@@ -21,7 +21,7 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
     ITaskRuleRepository taskRules, Dynamic.ApprovalService.PendingApprovalGuard pending,
     Dynamic.ApprovalService.ApprovalClosureRecheck closureRecheck, TraceService.TraceTotalDependencies traceTotals,
     AllocationService.AllocationFieldGuard allocationFields, EventService.EventValidator eventValidator, EventService.EventHiddenGuard hiddenGuard,
-    ICheckRepository checks, PeriodLockService.PeriodLockDesignGuard periodLocks)
+    ICheckRepository checks, PeriodLockService.PeriodLockDesignGuard periodLocks, WorkCalendarService.FormulaScheduleCheck scheduleCheck)
     : IRequestHandler<SetFieldStatusRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(SetFieldStatusRequest request, CancellationToken ct)
@@ -98,6 +98,9 @@ public class SetFieldStatusHandler(IModuleRepository modules, IRecordRepository 
         }
 
         var reactivated = field.Status == FieldStatus.Inactive && request.Status == FieldStatus.Active;
+        // 停用期間公式寫到的班別可能已不存在（早期資料、直接匯入）：重新啟用會整批重算，先重驗（審查 r2 #2）
+        if (reactivated && field.Type == FieldType.Formula && await scheduleCheck.CheckAsync(field.Config.Formula, ct, "Status") is { } unknownSchedule)
+            return unknownSchedule;
         // 重新啟用公式或彙總欄位會整批重算並寫回記錄值；Closed 的資料唯讀。停用本身不動資料，照常放行
         if (reactivated && field.Type == FieldType.Formula && await ClosedDataGuard.RejectFormulaRecalcAsync(module, modules, ct) is { } closedFormula)
             return closedFormula;

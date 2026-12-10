@@ -38,32 +38,33 @@ public static class FormulaParser
     }
 
     /// <summary>
-    /// 公式以文字常值寫到的班別代號（日曆函數的班別參數）。這些函數的其他參數都不收文字，所以最後一個參數是文字常值就是班別代號；
-    /// 存檔時由呼叫端確認代號存在，避免打錯字只得到空值。
+    /// 公式以文字常值寫到的班別代號（日曆函數的班別參數）。這些函數的其他參數都不收文字，所以最後一個參數是文字常值（可加括號）就是班別代號；
+    /// 存檔時由呼叫端確認代號存在、刪班別前據此找引用。只看 token、不需要模組，停用欄位與事件公式也能掃；
+    /// 運算式連 token 都切不出來時回 null（呼叫端自己決定保守做法）。
     /// </summary>
-    public static IReadOnlySet<string> ScheduleCodes(FormulaNode? node)
+    public static IReadOnlySet<string>? ScheduleCodes(string? expression)
     {
         var codes = new HashSet<string>(StringComparer.Ordinal);
-        Walk(node);
-        return codes;
-
-        void Walk(FormulaNode? n)
+        if (string.IsNullOrEmpty(expression)) return codes;
+        List<Token> tokens;
+        try { tokens = Tokenize(expression); }
+        catch (ParseException) { return null; }
+        for (var i = 0; i + 1 < tokens.Count; i++)
         {
-            switch (n)
+            if (tokens[i].Kind != Tk.Ident || tokens[i + 1].Kind != Tk.LParen || !CalendarReaders.Contains(tokens[i].Text.ToUpperInvariant())) continue;
+            var last = new List<Token>();
+            var depth = 1;
+            for (var j = i + 2; j < tokens.Count && depth > 0; j++)
             {
-                case CallNode c:
-                    if (c.Args.Count > 0 && c.Args[^1] is TextNode code) codes.Add(code.Value);
-                    foreach (var a in c.Args) Walk(a);
-                    break;
-                case NegateNode x: Walk(x.Operand); break;
-                case BinaryNode x: Walk(x.Left); Walk(x.Right); break;
-                case CompareNode x: Walk(x.Left); Walk(x.Right); break;
-                case RoundNode x: Walk(x.Value); Walk(x.Digits); break;
-                case IfNode x: Walk(x.Condition); Walk(x.Then); Walk(x.Else); break;
-                case DateDiffNode x: Walk(x.Left); Walk(x.Right); break;
-                case DateAddNode x: Walk(x.Date); Walk(x.Days); break;
+                var t = tokens[j];
+                if (t.Kind == Tk.LParen) depth++;
+                else if (t.Kind == Tk.RParen) depth--;
+                if (depth == 1 && t.Kind == Tk.Comma) last.Clear();
+                else if (depth > 0) last.Add(t);
             }
+            if (last.Where(t => t.Kind is not (Tk.LParen or Tk.RParen)).ToList() is [{ Kind: Tk.String } code]) codes.Add(code.Text);
         }
+        return codes;
     }
 
     /// <summary>運算式是否呼叫讀日曆的函數（呼叫端據此決定要不要載入日曆快照）；只看識別字，不解析。</summary>

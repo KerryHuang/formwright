@@ -128,7 +128,7 @@ public class UpdateFieldHandler(
         {
             var bad = FieldRules.CheckFormula(module, field.Id, config);
             if (bad is not null) return bad;
-            if (await scheduleCheck.CheckAsync(config.Formula, module, ct) is { } unknownSchedule) return unknownSchedule;
+            if (await scheduleCheck.CheckAsync(config.Formula, ct) is { } unknownSchedule) return unknownSchedule;
             // 改公式後可能變成引用隱藏／限定可見欄位的衍生公式：新變成看不到的欄位若被事件複製且沒有 allowHiddenSource，拒絕這次修改（第三輪 4）
             if (field.Config.Formula != config.Formula)
             {

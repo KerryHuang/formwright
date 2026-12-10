@@ -29,6 +29,6 @@ public interface IWorkCalendarRepository
 
     void RemoveDay(WorkCalendarDay d);
 
-    /// <summary>啟用中的公式欄位的運算式（刪班別前檢查是否以代號引用）。</summary>
+    /// <summary>所有公式欄位（含停用）的運算式（刪班別前檢查是否以代號引用）。</summary>
     Task<List<string>> ListFormulaExpressionsAsync(CancellationToken ct);
 }
