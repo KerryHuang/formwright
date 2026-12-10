@@ -16,7 +16,7 @@ namespace DynamicModules.Application.Dynamic.RecordService.Queries.PreviewRow;
 /// <summary>以存檔用的同一組元件、同一個順序試算（s2g1 決策 P-09）；權限照表頭的讀取權加上本模組的新增或修改。</summary>
 public class PreviewRowHandler(
     IModuleRepository modules, IRecordRepository records, FieldTypeRegistry registry, IBusinessTime time, IDynamicAccessGuard guard,
-    ReferenceValidator refs, ReferenceFill fill, DefaultChainFill chainFill, LookupFill lookupFill, PerUnitPrice perUnit,
+    ReferenceValidator refs, ReferenceFill fill, DefaultChainFill chainFill, LookupFill lookupFill, FromUserFill fromUser, PerUnitPrice perUnit,
     ScaleFromResolver scales, ReferenceResolver resolver, WorkCalendarService.FormulaEnvSource envs)
     : IRequestHandler<PreviewRowRequest, ServiceResult>
 {
@@ -58,7 +58,14 @@ public class PreviewRowHandler(
         var refFilled = system.ToHashSet();
         var chainDefaults = new Dictionary<string, JsonElement?>();
         system.UnionWith(await chainFill.ApplyAsync(module, input, previous, validRefKeys, headerValues, new HashSet<long>(), writable, ct, chainDefaults, manualKeys));
-        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, new HashSet<string>(), writable, ct, manualKeys));
+        // 帶入使用者的部門：和存檔同一個時點（查表帶值之後，查表不寫 fromUser 欄位，HRM 設計 §7.4 第 17 條）。
+        // 手改 follow 欄位的錯誤由存檔回報，試算只是不帶出那一欄
+        var noLookup = FromUserFields.TargetKeys(module);
+        system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys));
+        var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, ct);
+        system.UnionWith(fromUserResult.SystemKeys);
+        if (fromUserResult.SystemKeys.Count > 0 && FromUserFields.FeedsLookup(module))
+            system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys));
         system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct, manual: manualKeys));
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);

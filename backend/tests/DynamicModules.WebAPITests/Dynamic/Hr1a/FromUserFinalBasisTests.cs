@@ -90,6 +90,9 @@ public sealed class FromUserFinalBasisTests : IDisposable
         record.GetProperty("values").TryGetProperty(key, out var v) && v.ValueKind != JsonValueKind.Null
             ? (v.ValueKind == JsonValueKind.Number ? v.GetInt64().ToString() : v.GetString()) : null;
 
+    /// <summary>試算的 patch 包成 { values: patch }，沿用 <see cref="ValueOf"/>。</summary>
+    private static JsonElement Wrap(JsonElement patch) => JsonDocument.Parse($"{{\"values\":{patch.GetRawText()}}}").RootElement.Clone();
+
     private async Task OpenAsync()
     {
         var imported = await _admin.PostAsync($"{Apps}/packages/import", new StringContent(Package, Encoding.UTF8, "application/json"));
@@ -123,6 +126,35 @@ public sealed class FromUserFinalBasisTests : IDisposable
         var imported = list.GetProperty("items").EnumerateArray().Single(r => ValueOf(r, keys["標題"]) == "匯入一");
         ValueOf(imported, keys["人員"]).Should().Be("sales01");
         ValueOf(imported, keys["部門"]).Should().Be(sales.ToString());
+    }
+
+    /// <summary>審查 r2 建議：試算（rows/preview）和存檔用同一套步驟，表單上的部門在存檔前就跟著人員（含預設值、查表帶入）。</summary>
+    [Fact]
+    public async Task THR07_Preview_FillsDepartmentLikeSave()
+    {
+        var sales = await DeptAsync("t07b-pv-sales");
+        var marketing = await DeptAsync("t07b-pv-marketing");
+        await MoveAsync("sales01", sales);
+        await MoveAsync("sales02", marketing);
+        await OpenAsync();
+        var keys = await FieldsByLabel(_admin, Dflt);
+
+        async Task<JsonElement> PreviewAsync(string module, Dictionary<string, object> values)
+        {
+            var res = await _admin.PostAsJsonAsync($"{Base}/modules/{module}/rows/preview", new { values });
+            await Expect(res, HttpStatusCode.OK);
+            return (await JsonOf(res)).GetProperty("patch");
+        }
+
+        // 送了人員：部門帶出那個人的部門；沒送：照預設值 sales01
+        ValueOf(Wrap(await PreviewAsync(Dflt, new() { [keys["人員"]] = "sales02" })), keys["部門"]).Should().Be(marketing.ToString());
+        ValueOf(Wrap(await PreviewAsync(Dflt, new() { [keys["標題"]] = "試算" })), keys["部門"]).Should().Be(sales.ToString());
+
+        // 查表帶入人員
+        var src = await FieldsByLabel(_admin, Src);
+        await CreateAsync(Src, new() { [src["標題"]] = "EQ-9", [src["負責人"]] = "sales02" });
+        var lk = await FieldsByLabel(_admin, Lk);
+        ValueOf(Wrap(await PreviewAsync(Lk, new() { [lk["標題"]] = "EQ-9" })), lk["部門"]).Should().Be(marketing.ToString());
     }
 
     [Fact]
