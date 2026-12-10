@@ -374,6 +374,39 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         McpChildAudits().Should().BeEmpty();
     }
 
+    // ───────── 冪等與並行（審查 r1 S1）─────────
+
+    /// <summary>不同 idempotencyKey 同時建同一個代碼：一個成功、一個 conflict；只有一個模組、子稽核只屬於成功那次。</summary>
+    [Fact]
+    public async Task ConcurrentSameKey_OneCreated_OneConflict()
+    {
+        await using var second = await ConnectAsync(_app, IssueToken(_app, "admin", AllScopes).Raw);
+        var results = await Task.WhenAll(Create(Definition(Equipment("ai-equip")), "k-race-1"), Create(Definition(Equipment("ai-equip")), "k-race-2", second));
+
+        results.Count(r => Code(r) is null).Should().Be(1, string.Join("\n", results.Select(r => r.GetRawText())));
+        results.Count(r => Code(r) == McpErrorCodes.Conflict).Should().Be(1, string.Join("\n", results.Select(r => r.GetRawText())));
+        Query(_app, db => db.Set<Module>().Count(m => m.Key == "ai-equip")).Should().Be(1);
+        var success = Audits("mcp.createModulesFromDefinition").Should().ContainSingle(a => a.Result == AuditResult.Success).Subject;
+        McpChildAudits().Should().OnlyContain(a => a.RequestId == success.RequestId);
+        McpChildAudits().Count(a => a.Action == "module.create").Should().Be(1);
+    }
+
+    /// <summary>同一個 idempotencyKey 改送不同內容：idempotency_key_reused，不多出模組也不多子稽核。</summary>
+    [Fact]
+    public async Task SameIdempotencyKey_DifferentDefinition_Reused_NothingMore()
+    {
+        const string idem = "k-reuse-definition";
+        Ok(await Create(Definition(Equipment("ai-equip")), idem));
+        var childrenBefore = McpChildAudits().Count;
+
+        var r = await Create(Definition(Equipment("ai-equip2")), idem);
+
+        Code(r).Should().Be(McpErrorCodes.IdempotencyKeyReused, r.GetRawText());
+        ModuleExists("ai-equip2").Should().BeFalse();
+        Query(_app, db => db.Set<Module>().Count(m => m.Key == "ai-equip")).Should().Be(1);
+        McpChildAudits().Count.Should().Be(childrenBefore);
+    }
+
     // ───────── AC-23 不留半成品 ─────────
 
     /// <summary>AC-23：第二個模組的公式在實例化時才失敗（驗證器只查引用，語法由設計器指令判斷）：回錯誤、第一個模組也不存在、沒有子稽核列。</summary>
