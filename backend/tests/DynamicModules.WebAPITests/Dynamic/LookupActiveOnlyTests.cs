@@ -88,7 +88,7 @@ public sealed class LookupActiveOnlyTests : PartnerEventTestKit
         var master = await ExportAsync(L.MasterId);
         var doc = await ExportAsync(L.DocId);
 
-        ((int)master["formatVersion"]!).Should().Be(25);
+        ((int)master["formatVersion"]!).Should().Be(26);
         L.FieldOf(master, "measure", "parentMeasure")["config"]!["lookup"]!.ToJsonString().Should().Be("""{"activeField":"measure.active"}""");
         L.FieldOf(doc, "log", "measure")["config"]!["lookup"]!.ToJsonString().Should().Be($$"""{"activeField":"{{L.MasterId}}/measure.active"}""");
 
