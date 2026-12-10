@@ -114,6 +114,8 @@ public class AppSchemaTests
             .Select(f => f!["config"]).OfType<JsonObject>();
         foreach (var config in configs)
         {
+            // 格式 24：只寫 activeField 的查表（#277），舊格式沒有這個寫法
+            if (config["lookup"] is JsonObject { Count: 1 } lookup && lookup.ContainsKey("activeField")) config.Remove("lookup");
             if (config.ContainsKey("refGuard") && (config["refGuard"] is not JsonObject guard || guard.ContainsKey("eq"))) config.Remove("refGuard");
             foreach (var link in (config["defaultChain"] as JsonArray ?? []).OfType<JsonObject>()) { link.Remove("flagged"); link.Remove("onCreateOnly"); }
             foreach (var map in (config["fill"]?["map"] as JsonArray ?? []).OfType<JsonObject>()) map.Remove("convert");
@@ -203,7 +205,7 @@ public class AppSchemaTests
     }
 
     /// <summary>
-    /// fix2 C3：每個格式 22 以上的內建積木包降到格式 21、剝掉格式 22、23 的鍵後，schema 與伺服器的舊格式閘門都要通過——
+    /// fix2 C3：每個格式 22 以上的內建積木包降到格式 21、剝掉格式 22 以後的鍵與寫法後，schema 與伺服器的舊格式閘門都要通過——
     /// 證明 StripFormat22 涵蓋伺服器認定的全部新鍵，後面「補一個新鍵就被拒」的測試才有乾淨的基底。
     /// </summary>
     [Fact]

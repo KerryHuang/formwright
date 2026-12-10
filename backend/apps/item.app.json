@@ -1,11 +1,11 @@
 {
   "format": "formwright-app",
-  "formatVersion": 23,
+  "formatVersion": 24,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "item",
     "kind": "master",
-    "version": "2.2.0",
+    "version": "2.2.1",
     "name": {
       "zh-TW": "品項",
       "en-US": "Items",
@@ -749,15 +749,6 @@
                 "required": true,
                 "showInList": true,
                 "lookup": {
-                  "module": "item-uom",
-                  "match": [
-                    {
-                      "field": "item-uom.unit",
-                      "const": 0
-                    }
-                  ],
-                  "candidates": "item-uom.unit",
-                  "except": true,
                   "activeField": "unit.active"
                 }
               }
