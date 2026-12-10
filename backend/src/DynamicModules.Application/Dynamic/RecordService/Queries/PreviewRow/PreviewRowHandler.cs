@@ -63,14 +63,15 @@ public class PreviewRowHandler(
         var noLookup = FromUserFields.TargetKeys(module);
         var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(input) : null;
         var looked = await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys);
-        system.UnionWith(looked);
         var fromUserResult = await fromUser.ApplyAsync(module, input, previous, validRefKeys, perms.Frozen, ct);
         system.UnionWith(fromUserResult.SystemKeys);
         if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
         {
+            // 第一次查表的結果連同系統帶值標記一起丟掉，只留補跑實際寫入的；不然 patch 會把沒重算的欄位回成 null（清空）（複審 r5 必修 1）
             FromUserFields.ResetForRefill(input, beforeLookup, fromUserResult.SystemKeys);
-            system.UnionWith(await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys));
+            looked = await lookupFill.ApplyAsync(module, input, previous, headerValues, request.RecordId, noLookup, writable, ct, manualKeys);
         }
+        system.UnionWith(looked);
         system.UnionWith(await perUnit.ApplyAsync(module, input, previous, headerValues, request.RecordId, refFilled, chainDefaults, writable, ct, manual: manualKeys));
 
         var merged = previous is null ? new Dictionary<string, JsonElement?>() : new Dictionary<string, JsonElement?>(previous);

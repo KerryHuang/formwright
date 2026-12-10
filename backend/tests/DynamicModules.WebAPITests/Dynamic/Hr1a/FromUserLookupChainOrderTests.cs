@@ -18,7 +18,7 @@ public sealed class FromUserLookupChainOrderTests : IDisposable
 {
     private const string Apps = Base + "/apps", AppId = "t07d-chain";
     private const string Tier = "t07d-tier", TierByDept = "t07d-tierd", Rate = "t07d-rate", RateByTier = "t07d-ratet";
-    private const string Chained = "t07d-chained", ChainedByDept = "t07d-chainedd", ChainedRateByTier = "t07d-chainedr";
+    private const string Chained = "t07d-chained", ChainedByDept = "t07d-chainedd", ChainedRateByTier = "t07d-chainedr", TierThenRate = "t07d-chainedf";
     private readonly TestApp _app = new();
     private readonly HttpClient _admin;
     private long _a, _b;
@@ -101,6 +101,19 @@ public sealed class FromUserLookupChainOrderTests : IDisposable
                 { "code": "tier", "type": "text", "label": { "zh-TW": "級距" },
                   "config": { "lookup": { "module": "tierd",
                     "match": [ { "field": "tierd.dept", "eq": "dept" }, { "field": "tierd.item", "eq": "item" } ], "value": "tierd.tier" } } }
+              ] } ], "permissions": [] },
+            { "code": "chainedf", "key": "t07d-chainedf", "name": { "zh-TW": "先級距後費率" }, "kind": "standalone", "titleField": "title",
+              "blocks": [ { "code": "main", "label": { "zh-TW": "基本資料" }, "fields": [
+                { "code": "title", "type": "text", "label": { "zh-TW": "標題" }, "config": { "required": true } },
+                { "code": "who", "type": "user", "label": { "zh-TW": "人員" }, "config": {} },
+                { "code": "dept", "type": "reference", "label": { "zh-TW": "部門" },
+                  "config": { "refTarget": { "kind": "entity", "key": "department" }, "fromUser": { "field": "who", "mode": "follow" } } },
+                { "code": "item", "type": "text", "label": { "zh-TW": "品項" }, "config": {} },
+                { "code": "tier", "type": "text", "label": { "zh-TW": "級距" },
+                  "config": { "lookup": { "module": "tierd",
+                    "match": [ { "field": "tierd.dept", "eq": "dept" }, { "field": "tierd.item", "eq": "item" } ], "value": "tierd.tier" } } },
+                { "code": "rate", "type": "decimal", "label": { "zh-TW": "費率" },
+                  "config": { "lookup": { "module": "ratet", "match": [ { "field": "ratet.tier", "eq": "tier" } ], "value": "ratet.amount" } } }
               ] } ], "permissions": [] }
           ]
         }
@@ -146,10 +159,17 @@ public sealed class FromUserLookupChainOrderTests : IDisposable
         return (await JsonOf(res)).GetProperty("patch");
     }
 
-    /// <summary>欄位值的比較形式：數字照數值、其餘照文字；沒有這個鍵與 null 都是 null。</summary>
-    private static string? ValueOf(JsonElement values, string key) =>
-        !values.TryGetProperty(key, out var v) || v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? null
+    private const string Missing = "（沒有這個鍵）", Null = "（null）";
+
+    /// <summary>欄位值的比較形式：數字照數值、其餘照文字；沒有這個鍵與 null 分開（試算 patch 裡 null 是清空、沒有鍵是保留）。</summary>
+    private static string ValueOf(JsonElement values, string key) =>
+        !values.TryGetProperty(key, out var v) ? Missing
+        : v.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? Null
         : v.ValueKind == JsonValueKind.Number ? v.GetDecimal().ToString(CultureInfo.InvariantCulture) : v.ToString();
+
+    /// <summary>試算的 patch 套到保存值上：有鍵就取 patch 的值（null 即清空），沒有鍵保留保存值。</summary>
+    private static string Applied(JsonElement previous, JsonElement patch, string key) =>
+        patch.TryGetProperty(key, out _) ? ValueOf(patch, key) : ValueOf(previous, key);
 
     /// <summary>(a) fromUser 帶出與 (b) 直接填部門，兩邊的查表欄位（費率、級距）相同。</summary>
     private static void SameLookups(JsonElement byFromUser, JsonElement byTyped, Dictionary<string, string> k)
@@ -199,8 +219,13 @@ public sealed class FromUserLookupChainOrderTests : IDisposable
         SameLookups(byFromUser, byTyped, k);
         byFromUser.GetProperty(k["級距"]).GetString().Should().Be("2");
 
-        var typed = await CreateAsync(Chained, With(request, k["費率"], 999));
-        ValueOf(typed.GetProperty("values"), k["費率"]).Should().Be("999", "真正手填的值照樣保留");
+        // 手填費率 999：(a)(b) 一樣保留手填值，新增與試算都比
+        var typed = With(request, k["費率"], 999);
+        var typedByFromUser = (await CreateAsync(Chained, typed)).GetProperty("values");
+        var typedByTyped = (await CreateAsync(Chained, With(typed, k["部門"], _b.ToString()))).GetProperty("values");
+        SameLookups(typedByFromUser, typedByTyped, k);
+        ValueOf(typedByFromUser, k["費率"]).Should().Be("999", "真正手填的值照樣保留");
+        SameLookups(await PreviewAsync(Chained, typed), await PreviewAsync(Chained, With(typed, k["部門"], _b.ToString())), k);
     }
 
     [Fact]
@@ -273,4 +298,43 @@ public sealed class FromUserLookupChainOrderTests : IDisposable
         SameLookups(byFromUser, byTyped, k);
         byFromUser.GetProperty(k["級距"]).GetString().Should().Be("1");
     }
+
+    /// <summary>
+    /// 複審 r5 新必修 1：級距（部門＋品項）排在費率（只依級距）之前。保存 A／舊品項／級距 1／費率 100，改人員 B＋品項 X。
+    /// 第一次查表用保存的部門 A 帶出級距 2、費率 200；補跑後級距回到 1、費率依據等於保存值而跳過。
+    /// 被丟掉的第一次查表結果不能留在系統帶值清單裡：試算不能回「費率：null」（清空），要和直接填部門一樣不含費率（保留 100）；
+    /// 試算套用到保存值後，和實際存檔的結果一致。
+    /// </summary>
+    [Fact]
+    public async Task Preview_DiscardedFirstLookupKeys_SameAsTypedDepartmentAndSave()
+    {
+        await SetupAsync();
+        var k = await FieldsByLabel(_admin, TierThenRate);
+        var start = new Dictionary<string, object> { [k["標題"]] = "單", [k["人員"]] = "sales01", [k["品項"]] = "舊" };
+        var first = await CreateAsync(TierThenRate, start);
+        var second = await CreateAsync(TierThenRate, With(start, k["部門"], _a.ToString()));
+        var saved = first.GetProperty("values");
+        ValueOf(saved, k["級距"]).Should().Be("1");
+        ValueOf(saved, k["費率"]).Should().Be("100");
+        SameLookups(saved, second.GetProperty("values"), k);
+
+        var change = new Dictionary<string, object> { [k["人員"]] = "sales02", [k["品項"]] = "X" };
+        var typedChange = With(change, k["部門"], _b.ToString());
+        var previewByFromUser = await PreviewAsync(TierThenRate, change, saved);
+        var previewByTyped = await PreviewAsync(TierThenRate, typedChange, second.GetProperty("values"));
+        SameLookups(previewByFromUser, previewByTyped, k);
+        ValueOf(previewByFromUser, k["費率"]).Should().Be(Missing, "費率沒有重算，試算不該回清空");
+
+        var byFromUser = await UpdateAsync(first, change);
+        var byTyped = await UpdateAsync(second, typedChange);
+        SameLookups(byFromUser, byTyped, k);
+        foreach (var label in new[] { "費率", "級距" })
+            Stored(byFromUser, k[label]).Should().Be(Stored(Applied(saved, previewByFromUser, k[label])), $"試算套用後的「{label}」要和存檔一致");
+        ValueOf(byFromUser, k["費率"]).Should().Be("100");
+    }
+
+    /// <summary>存檔值沒有這個鍵與 null 同義（都是空白）。</summary>
+    private static string Stored(JsonElement values, string key) => Stored(ValueOf(values, key));
+
+    private static string Stored(string value) => value == Missing ? Null : value;
 }

@@ -61,16 +61,17 @@ public class RecordCreator(
         var writable = RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today);
         var beforeLookup = FromUserFields.FeedsLookup(module) ? new Dictionary<string, JsonElement?>(filled) : null;
         var looked = await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct);
-        systemKeys.UnionWith(looked);
         var fromUserResult = await fromUser.ApplyAsync(module, filled, null, validRefKeys, perms.Frozen, ct);
         if (fromUserResult.Errors.Count > 0) return (filled, fromUserResult.Errors);
         validRefKeys = fromUserResult.ValidRefKeys;
         systemKeys.UnionWith(fromUserResult.SystemKeys);
         if (beforeLookup is not null && fromUserResult.SystemKeys.Count > 0)
         {
+            // 第一次查表的結果連同系統帶值標記一起丟掉，只留補跑實際寫入的（HRM 設計 §7.4 第 17 條，複審 r5 必修 1）
             FromUserFields.ResetForRefill(filled, beforeLookup, fromUserResult.SystemKeys);
-            systemKeys.UnionWith(await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct));
+            looked = await lookupFill.ApplyAsync(module, filled, null, null, null, noLookup, writable, ct);
         }
+        systemKeys.UnionWith(looked);
         systemKeys.UnionWith(await perUnit.ApplyAsync(module, filled, null, null, null, refFilled, chainDefaults,
             RecordValueProcessor.WritablePredicate(module, null, perms, registry, userIds, time.Today), ct,
             SystemKeysOfRequest(extraSystemKeys, picked.SystemKeys)));
