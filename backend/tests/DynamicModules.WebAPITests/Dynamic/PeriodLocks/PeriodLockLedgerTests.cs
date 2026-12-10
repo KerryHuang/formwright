@@ -7,7 +7,7 @@ namespace DynamicModules.WebAPITests.Dynamic.PeriodLocks;
 
 /// <summary>
 /// 沖銷鎖定期間的紀錄（s3b 設計 §4.9、U-07；驗收 T-PL8 第 1、2 步）：原紀錄的依據日期在鎖定期間時，沖銷紀錄改填今天（營運時區）；
-/// 手動把日期改回鎖定期間照擋。第 3 步（報工沖銷的庫存異動）用到生產與庫存積木包的鎖定組，屬 s3b2。
+/// 手動把日期改回鎖定期間照擋。第 3 步（報工沖銷的庫存異動）用到生產與庫存積木包的鎖定組，見 PeriodLockInventoryTests。
 /// </summary>
 [Trait("Category", "Postgres")]
 public sealed class PeriodLockLedgerTests : IDisposable
