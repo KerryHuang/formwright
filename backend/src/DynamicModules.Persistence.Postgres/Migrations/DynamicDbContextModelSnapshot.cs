@@ -2988,6 +2988,11 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     b.Property<DateTime?>("RotatedUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Scopes")
+                        .HasMaxLength(200)
+                        .HasColumnType("text")
+                        .UseCollation("C");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)

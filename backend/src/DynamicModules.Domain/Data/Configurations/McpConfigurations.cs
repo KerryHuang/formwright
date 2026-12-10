@@ -77,6 +77,7 @@ public class McpOAuthTokenConfiguration : IEntityTypeConfiguration<McpOAuthToken
         b.Property(x => x.CreatedUtc).AsUtc();
         b.Property(x => x.ExpiresUtc).AsUtc();
         b.Property(x => x.RotatedUtc).AsUtc();
+        b.Property(x => x.Scopes).HasMaxLength(McpToken.ScopesMax);
         b.HasIndex(x => x.TokenHash).IsUnique();
         b.HasIndex(x => x.TokenId);
     }

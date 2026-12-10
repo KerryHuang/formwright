@@ -51,4 +51,9 @@ public class McpOAuthToken
     public DateTime CreatedUtc { get; set; }
     public DateTime ExpiresUtc { get; set; }
     public DateTime? RotatedUtc { get; set; }
+    /// <summary>
+    /// access 才可能有：refresh 時 client 帶 <c>scope</c> 縮小範圍（mcp4 設計 §6.7 refresh 第 3 點），這把 access 的實際範圍（<c>McpScopes.Join</c>）；
+    /// null＝授權列的全部範圍。認證時取它與授權列範圍的交集，不會比授權大（mcp4a 代為決定 I-02）。
+    /// </summary>
+    public string? Scopes { get; set; }
 }

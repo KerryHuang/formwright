@@ -15,6 +15,8 @@ public interface IMcpTokenRepository
     Task<List<McpToken>> ListAsync(string? userId, CancellationToken ct);
     Task<int> CountActiveAsync(string userId, DateTime nowUtc, CancellationToken ct);
     Task<List<McpToken>> ListActiveTrackedAsync(string userId, DateTime nowUtc, CancellationToken ct);
+    /// <summary>某使用者對某個 OAuth client 的有效授權（追蹤，Id 遞增；mcp4 設計 §7.3 同一個 AI 服務重新連線）。</summary>
+    Task<List<McpToken>> ListActiveOAuthByClientTrackedAsync(string userId, string clientId, DateTime nowUtc, CancellationToken ct);
     /// <summary>過期或撤銷早於 cutoff 的權杖，最舊的一批（Id 遞增，追蹤）。</summary>
     Task<List<McpToken>> ListPurgeBatchTrackedAsync(DateTime cutoffUtc, int take, CancellationToken ct);
     void RemoveRange(IEnumerable<McpToken> tokens);

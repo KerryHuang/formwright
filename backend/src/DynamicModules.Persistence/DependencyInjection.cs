@@ -86,6 +86,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogRepository, AuditLogRepository>();
         services.AddScoped<IMcpTokenRepository, McpTokenRepository>();
         services.AddScoped<IMcpConfirmationRepository, McpConfirmationRepository>();
+        services.AddScoped<IMcpOAuthRepository, McpOAuthRepository>();
         services.AddScoped<IOpsIncidentRepository, OpsIncidentRepository>();
         services.AddScoped<IOpsCenterSentLogRepository, OpsCenterSentLogRepository>();
         services.AddScoped<IRuleHealthRepository, RuleHealthRepository>();

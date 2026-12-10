@@ -32,6 +32,10 @@ public class McpTokenRepository(DynamicDbContext db) : IMcpTokenRepository
     public Task<List<McpToken>> ListActiveTrackedAsync(string userId, DateTime nowUtc, CancellationToken ct) =>
         Set.Where(t => t.UserId == userId && t.RevokedUtc == null && t.ExpiresUtc > nowUtc).OrderBy(t => t.Id).ToListAsync(ct);
 
+    public Task<List<McpToken>> ListActiveOAuthByClientTrackedAsync(string userId, string clientId, DateTime nowUtc, CancellationToken ct) =>
+        Set.Where(t => t.UserId == userId && t.Kind == McpTokenKind.Oauth && t.ClientId == clientId && t.RevokedUtc == null && t.ExpiresUtc > nowUtc)
+            .OrderBy(t => t.Id).ToListAsync(ct);
+
     public Task<List<McpToken>> ListPurgeBatchTrackedAsync(DateTime cutoffUtc, int take, CancellationToken ct) =>
         Set.Where(t => t.ExpiresUtc < cutoffUtc || (t.RevokedUtc != null && t.RevokedUtc < cutoffUtc))
             .OrderBy(t => t.Id).Take(take).ToListAsync(ct);

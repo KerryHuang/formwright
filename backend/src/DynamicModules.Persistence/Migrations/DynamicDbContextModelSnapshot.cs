@@ -2656,6 +2656,10 @@ namespace DynamicModules.Persistence.Migrations
                     b.Property<DateTime?>("RotatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Scopes")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)

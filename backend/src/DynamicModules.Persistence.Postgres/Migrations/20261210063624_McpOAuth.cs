@@ -92,7 +92,8 @@ namespace DynamicModules.Persistence.Postgres.Migrations
                     TokenHash = table.Column<string>(type: "text", maxLength: 64, nullable: false, collation: "C"),
                     CreatedUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     ExpiresUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    RotatedUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true)
+                    RotatedUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    Scopes = table.Column<string>(type: "text", maxLength: 200, nullable: true, collation: "C")
                 },
                 constraints: table =>
                 {
