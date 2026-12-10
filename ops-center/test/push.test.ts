@@ -302,7 +302,7 @@ describe("O3-AC18 回歸提高一級", () => {
 });
 
 describe("O3-AC17 推送中斷與探測掛掉的抑制", () => {
-  it("A 停 12 分鐘、探測正常 → 推「推送中斷」；B 停 12 分鐘、關聯探測掛掉 → 不推；恢復時各推一次", async () => {
+  it("A 停 21 分鐘、探測正常 → 推「推送中斷」；B 停 21 分鐘、關聯探測掛掉 → 不推；恢復時各推一次", async () => {
     await addInstance(db(), "c-002", "客戶乙雲端");
     await addKey(db(), "c-002-k1", "c-002", PUSH_KEY_2);
     await addTarget(db(), { id: "probe-a", state: "up" });
@@ -315,7 +315,7 @@ describe("O3-AC17 推送中斷與探測掛掉的抑制", () => {
     await db().run(`UPDATE probe_target SET state = 'down', state_since_utc = ? WHERE id = 'probe-b'`, iso(T0 + 2 * MINUTE));
     const c = { db: db(), rt: h.rt, env: CHANNEL_ENV, settings: await loadSettings(db()) };
 
-    h.clock.advance(11 * MINUTE); // 門檻＝max(10, 心跳 10＋1)＝11 分鐘，剛好 11 分鐘不算
+    h.clock.advance(20 * MINUTE); // 門檻＝中斷 10＋心跳合併 10＝20 分鐘（審查 S1），剛好 20 分鐘不算
     expect(await runPushStale(c)).toBe(0);
     h.clock.advance(MINUTE);
     expect(await runPushStale(c)).toBe(2);
@@ -335,7 +335,7 @@ describe("O3-AC17 推送中斷與探測掛掉的抑制", () => {
     await h.push(snapshot(h.clock.t, [item()]));
     await h.push(snapshot(h.clock.t, [item()]), { keyId: "c-002-k1", key: PUSH_KEY_2 });
     const pushMsgs = (await outbox()).filter((o) => o.kind === "push");
-    expect(pushMsgs.map((o) => o.dedupe_key)).toEqual([`push:c-001:stale:${iso(T0 + 12 * MINUTE)}`, `push:c-001:ok:${iso(h.clock.t)}`]);
+    expect(pushMsgs.map((o) => o.dedupe_key)).toEqual([`push:c-001:stale:${iso(T0 + 21 * MINUTE)}`, `push:c-001:ok:${iso(h.clock.t)}`]);
     expect(pushMsgs[1]!.reply_to_key).toBe(pushMsgs[0]!.dedupe_key);
     expect(await rows(`SELECT push_state FROM instance ORDER BY id`)).toEqual([{ push_state: "ok" }, { push_state: "ok" }]);
   });
@@ -346,13 +346,13 @@ describe("O3-AC17 推送中斷與探測掛掉的抑制", () => {
     const h = pushHarness();
     await h.push(snapshot(T0, [item()]));
     const c = { db: db(), rt: h.rt, env: CHANNEL_ENV, settings: await loadSettings(db()) };
-    h.clock.advance(20 * MINUTE);
+    h.clock.advance(25 * MINUTE);
     await runPushStale(c);
     expect((await outbox()).filter((o) => o.kind === "push")).toEqual([]);
     await db().run(`UPDATE probe_target SET state = 'up'`);
     h.clock.advance(MINUTE);
     await runPushStale(c);
-    expect((await outbox()).filter((o) => o.kind === "push").map((o) => o.dedupe_key)).toEqual([`push:c-001:stale:${iso(T0 + 20 * MINUTE)}`]);
+    expect((await outbox()).filter((o) => o.kind === "push").map((o) => o.dedupe_key)).toEqual([`push:c-001:stale:${iso(T0 + 25 * MINUTE)}`]);
   });
 
   it("從沒推過的實例不算中斷", async () => {
@@ -384,7 +384,7 @@ describe("重複提醒（§6.5 notify.renotifyHours）與每分鐘 cron", () => 
     const net = resendOk(telegramOk(new FakeNet()));
     const h = pushHarness({ net });
     await h.push(snapshot(T0, [item({ category: "config", source: "config" })]));
-    h.clock.advance(15 * MINUTE);
+    h.clock.advance(25 * MINUTE);
     await runMinute(h.env, { rt: h.rt, db: db(), anon: anonDb() });
     expect(net.telegram().some((c) => (c.body as { text: string }).text.includes("推送中斷"))).toBe(true);
   });

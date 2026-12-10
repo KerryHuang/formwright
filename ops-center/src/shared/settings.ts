@@ -75,7 +75,7 @@ export const SETTINGS: readonly SettingDef[] = [
   },
   int("notify.renotifyHours", "嚴重事件沒確認時重推間隔", 24, 1, 168, "小時"),
   { key: "notify.regressionRaise", label: "雲端事件回歸時提高一級嚴重度", type: "bool", default: true },
-  int("push.staleMinutes", "多久沒收到推送算中斷（實際門檻不小於心跳合併間隔＋1 分鐘）", 10, 3, 120, "分鐘"),
+  int("push.staleMinutes", "多久沒收到推送算中斷（實際門檻再加上心跳合併間隔）", 10, 3, 120, "分鐘"),
   int("push.heartbeatWriteMinutes", "推送心跳合併寫入間隔", 10, 5, 60, "分鐘"),
   int("push.keyRetireDays", "輪替時舊金鑰保留天數", 7, 1, 30, "天"),
   int("console.loginCodeTtlMinutes", "登入碼有效時間", 5, 2, 15, "分鐘"),

@@ -365,7 +365,7 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 ### 6.3 推送逾時
 
-- 每分鐘的 cron 看每個雲端實例的最後心跳；超過 `push.staleMinutes`（出廠 10 分鐘）沒收到推送就記 `stale` 並推播「推送中斷」，恢復時推「推送恢復」（同一則訊息回覆「推送中斷」）。實際門檻不小於 `push.heartbeatWriteMinutes`＋1 分鐘：快照沒變時心跳最多晚一個合併間隔才寫，門檻比它短會誤報（o3c 實作定）。
+- 每分鐘的 cron 看每個雲端實例的最後心跳；超過 `push.staleMinutes`（出廠 10 分鐘）沒收到推送就記 `stale` 並推播「推送中斷」，恢復時推「推送恢復」（同一則訊息回覆「推送中斷」）。實際門檻是 `push.staleMinutes`＋`push.heartbeatWriteMinutes`（出廠 20 分鐘；o3c r2 實作定，審查 S1）：快照沒變時心跳最多晚一個合併間隔才寫，產品排程器的 tick 與慢工作又會再晚一點，只加 1 分鐘的餘裕會在推送正常時誤報「中斷→恢復」；寧可晚報、不誤報。
 - 實例在控制台設成「靜音」時，這個實例的推送中斷、雲端事件都不推播（控制台照常看得到；o3c 實作定）。
 - 同一實例的探測目標是 `down` 時不推「推送中斷」（根因是整台掛了，已經推過一次）。
 
@@ -1098,7 +1098,7 @@ Demo 站是地端版（`Ops:Edition` 沒設＝`OnPrem`），加 `OpsCenter__Labe
 | `probe.defaultIntervalMinutes` | 目標沒填間隔時用 | 1 | 1–60 |
 | `probe.timeoutMs` | 單次探測逾時 | 10000 | 2000–30000 |
 | `probe.retrySeconds` | 失敗後同一輪重試的等待 | 20 | 5–40 |
-| `push.staleMinutes` | 多久沒收到推送算中斷 | 10 | 3–120 |
+| `push.staleMinutes` | 多久沒收到推送算中斷（實際門檻再加上心跳合併間隔，§6.3） | 10 | 3–120 |
 | `push.heartbeatWriteMinutes` | 心跳合併寫入間隔 | 10 | 5–60 |
 | `push.keyRetireDays` | 輪替時舊金鑰保留天數 | 7 | 1–30 |
 | `notify.telegramMaxPerHour` | | 30 | 5–120 |

@@ -435,11 +435,11 @@ export interface CronContext {
 }
 
 /**
- * 推送中斷判定門檻（§6.3）：push.staleMinutes，但不小於心跳合併間隔＋1 分鐘——心跳最多晚一個合併間隔才寫，
- * 門檻比它短會在推送正常時誤報。
+ * 推送中斷判定門檻（§6.3，o3c r2 審查 S1）：push.staleMinutes＋心跳合併間隔。快照沒變時心跳最多晚一個合併間隔才寫，
+ * 產品排程器的 tick 與慢工作又會再晚一點；門檻加上整個合併間隔，寧可晚報、不在推送正常時誤報「中斷→恢復」。
  */
 export function staleThresholdMinutes(settings: Settings): number {
-  return Math.max(settings.int("push.staleMinutes"), settings.int("push.heartbeatWriteMinutes") + 1);
+  return settings.int("push.staleMinutes") + settings.int("push.heartbeatWriteMinutes");
 }
 
 /**
