@@ -1,9 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using DynamicModules.Application.Common;
 using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Dynamic.AppService;
+using DynamicModules.Application.Dynamic.AppService.Data;
 using DynamicModules.Application.Dynamic.McpService.Tools;
 using DynamicModules.Application.Dynamic.TemplateService;
 using DynamicModules.Application.Dynamic.TemplateService.Commands.InstantiateTemplate;
@@ -96,14 +98,61 @@ public static class McpDefinitionArgs
                     if (b.Fields[k] is not { } f) continue;
                     var at = $"{Modules}[{i}].blocks[{j}].fields[{k}]";
                     if (f.ExcludeFromAi == true) a.Fail($"{at}.excludeFromAi", McpMessages.DefinitionAiExclusionNotAllowed);
-                    if (f.Config.ValueKind == JsonValueKind.Object)
-                        foreach (var p in f.Config.EnumerateObject().Where(p => !ConfigKeys.Contains(p.Name)))
-                            a.Fail($"{at}.config.{p.Name}");
+                    if (f.Config.ValueKind != JsonValueKind.Object) continue;
+                    var unknown = false;
+                    foreach (var p in f.Config.EnumerateObject().Where(p => !ConfigKeys.Contains(p.Name)))
+                    {
+                        a.Fail($"{at}.config.{p.Name}");
+                        unknown = true;
+                    }
+                    if (!unknown) CheckConfigTypes(a, $"{at}.config", f.Config);
                 }
             }
         }
         return a.HasErrors ? null : new TemplatePackage(TemplatePackage.CurrentFormatVersion, PackageKey,
             new I18nText([KeyValuePair.Create(I18nText.FallbackLocale, PackageNameZh)]), null, modules, null);
+    }
+
+    /// <summary>
+    /// 範本寫法和 <see cref="FieldConfig"/> 不同的設定（代號引用，實例化時才換成 id）：不拿去試轉，形狀與引用交給套件驗證（<see cref="McpDefinitionCheck"/>），
+    /// 實例化的轉換寬鬆（非字串的代號會被略過），所以這裡另外要求代號位置是字串。名單同 <c>TemplateInstantiator.Config</c> 會改寫的鍵。
+    /// </summary>
+    private static readonly string[] CodeReferenceKeys =
+    [
+        "fill", "refGuard", "parentFilter", "traceTotal", "toleranceField", "defaultChain", "perUnitOf", "derive", "linePick",
+        "lookup", "scaleFrom", "parentDefaultField", "rollup",
+    ];
+
+    /// <summary>
+    /// 審查 r1 M2：設定值的型別錯了（例如 <c>required: "yes"</c>）在實例化前就拒收，指到該設定；不等轉換時拋例外變成 internal_error。
+    /// 和 <see cref="FieldConfig"/> 同形的鍵直接試轉；代號引用的鍵只查代號是字串（審查 r1 M1：數字不會被當成代號，而是被實例化靜默略過）。
+    /// </summary>
+    private static void CheckConfigTypes(McpArgs a, string at, JsonElement config)
+    {
+        var node = JsonNode.Parse(config.GetRawText())!.AsObject();
+        foreach (var key in CodeReferenceKeys) node.Remove(key);
+        try
+        {
+            node.Deserialize<FieldConfig>(TemplateJson.Options);
+        }
+        catch (JsonException ex)
+        {
+            a.Fail(ex.Path is { Length: > 2 } path && path.StartsWith("$.", StringComparison.Ordinal) ? $"{at}.{path[2..]}" : at);
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or FormatException or ArgumentException)
+        {
+            a.Fail(at);
+        }
+
+        if (config.TryGetProperty("parentDefaultField", out var parent) && parent.ValueKind != JsonValueKind.String) a.Fail($"{at}.parentDefaultField");
+        if (config.TryGetProperty("rollup", out var rollup))
+        {
+            if (rollup.ValueKind != JsonValueKind.Object) a.Fail($"{at}.rollup");
+            else
+                foreach (var p in rollup.EnumerateObject())
+                    if (p.Name == "condition" ? p.Value.ValueKind != JsonValueKind.Object : p.Value.ValueKind != JsonValueKind.String)
+                        a.Fail($"{at}.rollup.{p.Name}");
+        }
     }
 }
 
@@ -117,7 +166,8 @@ public sealed record McpDefinitionReport(IReadOnlyDictionary<string, List<Messag
 }
 
 /// <summary>
-/// 預覽與建立共用的驗證（§7.2）：① <c>TemplateValidator</c>（格式、代號、引用；加上匯入範本的「明細追溯不收」）② 大小上限沿用設計上限政策
+/// 預覽與建立共用的驗證（§7.2）：① 套件驗證 <see cref="AppPackageValidator.Validate"/>（含 <c>TemplateValidator</c> 的格式、代號、引用，
+/// 加上欄位設定的巢狀形狀與帶值等代號引用；再加匯入範本的「明細追溯不收」）② 大小上限沿用設計上限政策
 /// （<see cref="PackageLimitReader"/>，T-05）④ 模組代碼已存在。③ MCP 收緊的權限與「不提供給 AI」在參數解析就拒收；
 /// 定義只能以代號引用定義自己的欄位，所以預覽時沒有 AI 看不到的欄位可引用，建立後再對新欄位的設定複驗一次（見建立命令）。
 /// </summary>
@@ -134,15 +184,19 @@ public sealed class McpDefinitionCheck(PackageLimitReader limits, IModuleReposit
             list.Add(message);
         }
 
-        var invalid = TemplateValidator.Validate(p);
-        foreach (var e in invalid)
+        // 審查 r1 M1：用套件驗證（結構層含欄位設定的巢狀鍵與形狀，引用層含 TemplateValidator 與帶值、守衛等代號引用），
+        // 範本自己的驗證不查這些，實例化又寬鬆（解析不了的帶值整組略過），AI 的輸入要從嚴（C-04、C-11）
+        var validation = AppPackageValidator.Validate(AsPackage(p));
+        for (var i = 0; i < validation.Errors.Count; i++)
         {
-            // 「代號: 原因」：冒號前是路徑（T-11）；沒有路徑的（範本層級、循環依賴）放在 definition
+            // 「代號: 原因」：冒號前是路徑（T-11）；沒有路徑的（範本層級、循環依賴）放在 definition。有鍵的訊息本身帶路徑，照用以便依語系解析
+            var e = validation.Errors[i];
             var at = e.IndexOf(": ", StringComparison.Ordinal);
-            Add(at > 0 ? e[..at] : RootKey, MessageRef.Literal(at > 0 ? e[(at + 2)..] : e));
+            var message = validation.ErrorRefs[i] is { Key: not null } keyed ? keyed : MessageRef.Literal(at > 0 ? e[(at + 2)..] : e);
+            Add(at > 0 ? e[..at] : RootKey, message);
         }
         // 明細追溯只能由應用程式套件宣告（同匯入範本）；前段有錯（含 null 項目）就不往下查
-        if (invalid.Count == 0)
+        if (validation.Errors.Count == 0)
             foreach (var m in p.Modules)
                 foreach (var f in m.Blocks.SelectMany(b => b.Fields).Where(f => TemplateGraph.RelationOf(f.Config) == ReferenceRelation.LineTrace))
                     Add($"{m.Code}.{f.Code}", TemplateMessages.LineTraceNotSupported($"{m.Code}.{f.Code}.config.relation"));
@@ -156,6 +210,22 @@ public sealed class McpDefinitionCheck(PackageLimitReader limits, IModuleReposit
         foreach (var m in p.Modules.Where(m => m is { Key.Length: > 0 }).DistinctBy(m => m.Key))
             if (await modules.KeyExistsAsync(m.Key, ct)) conflicts.Add(new McpDefinitionConflict(m.Code, m.Key));
         return new McpDefinitionReport(errors, conflicts);
+    }
+
+    /// <summary>
+    /// 整份定義包成只有模組的應用程式套件（目前格式）給套件驗證用，不寫進任何資料。參照既有實體（使用者等）的目標列進 requires.entities，
+    /// 和定義本身一致；沒有 requires.apps，所以參照其他積木包的模組（refTarget.app）會被拒（C-11）。
+    /// </summary>
+    private static AppPackageData AsPackage(TemplatePackage p)
+    {
+        var entities = p.Modules.Where(m => m is not null).SelectMany(m => m.Blocks).Where(b => b is not null).SelectMany(b => b.Fields)
+            .Where(f => f is not null && f.Config.ValueKind == JsonValueKind.Object && f.Config.TryGetProperty("refTarget", out var t)
+                && t.ValueKind == JsonValueKind.Object && t.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
+                && k.GetString() == ReferenceTarget.EntityKind && t.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String)
+            .Select(f => f.Config.GetProperty("refTarget").GetProperty("key").GetString()!).Distinct(StringComparer.Ordinal).ToList();
+        var manifest = new AppManifest(McpDefinitionArgs.PackageKey, "1.0.0", p.Name, null, null, null, new AppManifestRequires(null, entities));
+        return new AppPackageData(AppPackageData.FormatName, AppPackageData.CurrentFormatVersion, manifest, null, p.Modules,
+            null, null, null, null, null, null, null, null);
     }
 }
 
@@ -221,7 +291,17 @@ public sealed class CreateModulesFromDefinitionCommand(ISender sender, McpDefini
         if (report.Conflicts is [var first, ..])
             return ServiceResult.Conflict(McpMessages.DefinitionModuleKeyExists(first.Key), "moduleKeyExists", new { module = first.Code, key = first.Key });
 
-        var r = await instantiator.InstantiateAsync(package, new Dictionary<string, InstantiateModuleInput>(), new HashSet<string>(), ct);
+        ServiceResult r;
+        try
+        {
+            r = await instantiator.InstantiateAsync(package, new Dictionary<string, InstantiateModuleInput>(), new HashSet<string>(), ct);
+        }
+        catch (TemplateFieldConfigException ex)
+        {
+            // 審查 r1 M2 的保險：參數解析與套件驗證沒擋到的值型別錯（轉換只在記憶體裡做，沒有發出失敗的 SQL），回失敗結果讓外殼整批回滾
+            var key = $"{ex.Field}.config";
+            return ServiceResult.Invalid(key, McpMessages.InvalidArgument(key));
+        }
         if (!r.IsSuccess) return r;
         var created = (InstantiateTemplateResponse)r.Data!;
 

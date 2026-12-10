@@ -502,8 +502,23 @@ public sealed class TemplateInstantiator(
             foreach (var (k, v) in seeds.Modules) Modules[k] = v;
         }
 
-        /// <summary>範本的 config 換成 FieldConfig；withDefaults 為 false 時拿掉 defaultValue、parentDefaultField。</summary>
+        /// <summary>
+        /// 範本的 config 換成 FieldConfig；withDefaults 為 false 時拿掉 defaultValue、parentDefaultField。
+        /// 值的型別不對（例如布林寫成字串）轉換會拋例外，包成 <see cref="TemplateFieldConfigException"/> 帶出是哪個欄位（仍是 JsonException，既有呼叫端照舊）。
+        /// </summary>
         public FieldConfig Config(string m, TemplateField f, bool withDefaults)
+        {
+            try
+            {
+                return ConvertConfig(m, f, withDefaults);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+            {
+                throw new TemplateFieldConfigException(TemplateGraph.Qualify(m, f.Code), ex);
+            }
+        }
+
+        private FieldConfig ConvertConfig(string m, TemplateField f, bool withDefaults)
         {
             var node = JsonNode.Parse(f.Config.GetRawText()) as JsonObject ?? new JsonObject();
             if (!withDefaults)
@@ -864,4 +879,11 @@ public sealed class TemplateInstantiator(
         private static string? Str(JsonNode? node) =>
             node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     }
+}
+
+/// <summary>範本欄位設定轉成 <see cref="FieldConfig"/> 失敗（值的型別不對）；<see cref="Field"/> 是限定欄位名「模組代號.欄位代號」。</summary>
+public sealed class TemplateFieldConfigException(string field, Exception inner)
+    : JsonException($"{field}.config: {inner.Message}", inner)
+{
+    public string Field { get; } = field;
 }

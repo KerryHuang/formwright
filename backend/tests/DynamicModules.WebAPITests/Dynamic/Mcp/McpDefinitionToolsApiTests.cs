@@ -93,7 +93,7 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
     };
 
     /// <summary>保養紀錄：參照設備（必填）、下拉（保養類別）、公式（下次保養日）、一條規則（維修時備註必填）、一個共用檢視。</summary>
-    private static object Care(string key, string formula = "DATEADD({careDate}, {cycleDays})", object? permissions = null) => new
+    private static object Care(string key, string formula = "DATEADD({careDate}, {cycleDays})", object? permissions = null, object? equipmentConfig = null) => new
     {
         code = "care", key, name = new Dictionary<string, string> { ["zh-TW"] = "保養紀錄", ["en-US"] = "Care records" },
         icon = "handyman", section = "設備", kind = "standalone", titleField = "no",
@@ -105,7 +105,7 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
                 fields = new object[]
                 {
                     new { code = "no", type = "autonumber", label = "保養單號", config = new { format = "MR-{0000}", showInList = true } },
-                    new { code = "equipment", type = "reference", label = "設備", config = new { refTarget = new { kind = "module", key = "equip" }, required = true } },
+                    new { code = "equipment", type = "reference", label = "設備", config = equipmentConfig ?? new { refTarget = new { kind = "module", key = "equip" }, required = true } },
                     new
                     {
                         code = "kind", type = "enum", label = "保養類別",
@@ -268,6 +268,110 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
         Fields(extensible).TryGetProperty("modules[0].extensible", out _).Should().BeTrue(extensible.GetRawText());
 
         ModuleExists("ai-equip").Should().BeFalse();
+    }
+
+    /// <summary>
+    /// 錯誤鍵（invalid_arguments／invalid 的 fields，或預覽 data.errors）裡有一個包含 <paramref name="fragment"/>；預覽不是錯誤時 valid 必須是 false。
+    /// </summary>
+    private static void ShouldReject(JsonElement r, string fragment)
+    {
+        var keys = Code(r) is { } code
+            ? (code is McpErrorCodes.InvalidArguments or McpErrorCodes.Invalid ? Fields(r).EnumerateObject().Select(p => p.Name).ToList() : null)
+            : r.GetProperty("data") is var d && !d.GetProperty("valid").GetBoolean() ? d.GetProperty("errors").EnumerateObject().Select(p => p.Name).ToList() : null;
+        keys.Should().NotBeNull(r.GetRawText());
+        keys.Should().Contain(k => k.Contains(fragment), r.GetRawText());
+    }
+
+    /// <summary>
+    /// 審查 r1 M1：欄位設定巢狀的部分也不靜默丟棄：帶值對應寫數字 id、帶值來源不存在、refTarget 多送未知鍵、帶表頭寫成數字，
+    /// 預覽與建立都拒收並指到模組與欄位；什麼都不建（實例化寬鬆，會把帶值整組略過、未知鍵吃掉）。
+    /// </summary>
+    [Theory]
+    [InlineData("fillNumericIds")]
+    [InlineData("fillUnknownSource")]
+    [InlineData("refTargetUnknownKey")]
+    [InlineData("parentDefaultNumber")]
+    public async Task NestedConfigShape_Rejected_NothingCreated(string kind)
+    {
+        object refTarget = new { kind = "module", key = "equip" };
+        var definition = kind switch
+        {
+            "fillNumericIds" => Definition(Equipment("ai-equip"), Care("ai-care", equipmentConfig: new
+            {
+                refTarget, required = true, fill = new { mode = "default", map = new[] { new { from = 123, to = 456 } } },
+            })),
+            "fillUnknownSource" => Definition(Equipment("ai-equip"), Care("ai-care", equipmentConfig: new
+            {
+                refTarget, required = true, fill = new { mode = "default", map = new[] { new { from = "equip.nosuch", to = "note" } } },
+            })),
+            "refTargetUnknownKey" => Definition(Equipment("ai-equip"), Care("ai-care", equipmentConfig: new
+            {
+                refTarget = new { kind = "module", key = "equip", filter = "active" }, required = true,
+            })),
+            _ => Definition(Equipment("ai-equip", new { code = "x", type = "text", label = "帶表頭", config = new { parentDefaultField = 5 } })),
+        };
+        var at = kind == "parentDefaultNumber" ? "modules[0].blocks[0].fields[2].config.parentDefaultField" : "care.equipment";
+
+        ShouldReject(await Preview(definition), at);
+        ShouldReject(await Create(definition), at);
+        ModuleExists("ai-equip").Should().BeFalse();
+        ModuleExists("ai-care").Should().BeFalse();
+        McpChildAudits().Should().BeEmpty();
+    }
+
+    /// <summary>審查 r1 M2：設定值型別不對（required 寫成字串）在實例化前就回 invalid_arguments、鍵指到該設定，不是 internal_error；什麼都不建。</summary>
+    [Fact]
+    public async Task ConfigScalarWrongType_InvalidArguments_NotInternalError()
+    {
+        var definition = Definition(Equipment("ai-equip", new { code = "x", type = "text", label = "型別錯", config = new { required = "yes" } }));
+
+        foreach (var r in new[] { await Preview(definition), await Create(definition) })
+        {
+            Code(r).Should().Be(McpErrorCodes.InvalidArguments, r.GetRawText());
+            Fields(r).TryGetProperty("modules[0].blocks[0].fields[2].config.required", out _).Should().BeTrue(r.GetRawText());
+        }
+        ModuleExists("ai-equip").Should().BeFalse();
+        McpChildAudits().Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// 審查 r1 M2 的保險：驗證層沒擋到、到實例化轉換才發現的值型別錯（查表的 asSystem 寫成字串）回 invalid、鍵指到「模組.欄位.config」，
+    /// 不是 internal_error；先建好的模組一起回滾、沒有子稽核。
+    /// </summary>
+    [Fact]
+    public async Task ConversionTypeError_Invalid_WithFieldPath_RolledBack()
+    {
+        var rate = new
+        {
+            code = "rate", key = "ai-rate", name = "費率", titleField = "code",
+            blocks = new[] { new { code = "main", label = "費率", collapsed = false, fields = new object[]
+            {
+                new { code = "code", type = "text", label = "代碼" },
+                new { code = "factor", type = "decimal", label = "係數", config = new { scale = 6 } },
+            } } },
+        };
+        var log = new
+        {
+            code = "log", key = "ai-log", name = "紀錄", titleField = "code",
+            blocks = new[] { new { code = "main", label = "紀錄", collapsed = false, fields = new object[]
+            {
+                new { code = "code", type = "text", label = "代碼" },
+                new { code = "factor", type = "decimal", label = "係數", config = new
+                {
+                    scale = 6, lookup = new { module = "rate", match = new[] { new { field = "rate.code", eq = "code" } }, value = "rate.factor", asSystem = "yes" },
+                } },
+            } } },
+        };
+        var definition = Definition(rate, log);
+        Ok(await Preview(definition)).GetProperty("valid").GetBoolean().Should().BeTrue("前提：驗證層擋不到，要到實例化轉換才失敗");
+
+        var r = await Create(definition);
+
+        Code(r).Should().Be(McpErrorCodes.Invalid, r.GetRawText());
+        Fields(r).TryGetProperty("log.factor.config", out _).Should().BeTrue(r.GetRawText());
+        ModuleExists("ai-rate").Should().BeFalse();
+        ModuleExists("ai-log").Should().BeFalse();
+        McpChildAudits().Should().BeEmpty();
     }
 
     // ───────── AC-23 不留半成品 ─────────
