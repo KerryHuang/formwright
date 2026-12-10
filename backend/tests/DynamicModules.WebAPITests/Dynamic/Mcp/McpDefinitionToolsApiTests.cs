@@ -74,9 +74,10 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
 
     // ───────── 定義（虛構的設備與保養紀錄）─────────
 
-    private static object Equipment(string key, object? extraField = null) => new
+    private static object Equipment(string key, object? extraField = null, object? rules = null) => new
     {
         code = "equip", key, name = "設備", icon = "precision_manufacturing", section = "設備", kind = "standalone", titleField = "name",
+        rules = rules ?? Array.Empty<object>(),
         blocks = new[]
         {
             new
@@ -359,15 +360,28 @@ public sealed class McpDefinitionToolsApiTests : IAsyncLifetime
     [InlineData("fill", "modules[1].blocks[0].fields[1].config.fill.map[0].memo")]
     [InlineData("refTarget", "modules[1].blocks[0].fields[1].config.refTarget.filter")]
     [InlineData("rollup", "modules[0].blocks[0].fields[2].config.rollup.memo")]
+    // 審查 r3 M1：被丟的鍵是超出 decimal 範圍的數字，試算不能溢位變成 internal_error
+    [InlineData("lookupDateDecimalMax", "modules[1].blocks[0].fields[2].config.lookup.date.timezone")]
+    [InlineData("lookupDateHuge", "modules[1].blocks[0].fields[2].config.lookup.date.timezone")]
     public async Task IgnoredNestedKeys_InvalidArguments_FullPath(string kind, string path)
     {
         object match = new[] { new { field = "rate.code", eq = "code" } };
+        object Date(object timezone) => RateAndLog(new
+        {
+            scale = 6, lookup = new { module = "rate", match, value = "rate.factor", date = new { field = "rate.effective", onOrBefore = "on", timezone } },
+        });
+        object leaf = new { field = "name", op = "eq", value = new { fieldRef = "location", memo = "x" } };
+        object Rule(object condition) => Definition(Equipment("ai-equip", rules: new[]
+        {
+            new { kind = "required", targets = new[] { "field:location" }, condition, active = true },
+        }));
         var definition = kind switch
         {
-            "lookupDate" => RateAndLog(new
-            {
-                scale = 6, lookup = new { module = "rate", match, value = "rate.factor", date = new { field = "rate.effective", onOrBefore = "on", timezone = "UTC" } },
-            }),
+            "lookupDate" => Date("UTC"),
+            "lookupDateDecimalMax" => Date(decimal.MaxValue),
+            "lookupDateHuge" => Date(1e100),
+            "ruleFieldRef" => Rule(leaf),
+            "ruleFieldRefInGroup" => Rule(new { all = new[] { leaf } }),
             "lookupBaseline" => RateAndLog(new
             {
                 scale = 6, lookup = new { module = "rate", match, value = "rate.factor", baseline = new { field = "rate.factor", value = 1, on = "on", memo = "x" } },

@@ -134,21 +134,22 @@ public static class McpDefinitionProbe
         else parent[(int)steps[^1]] = value;
     }
 
-    /// <summary>葉值換成必然不同的值：字串加後綴、數字加一、布林反轉；null、空物件、空陣列換成字串。</summary>
+    /// <summary>
+    /// 葉值換成必然不同的值：字串加後綴、布林反轉；數字換成固定的 0（原值是 0 就換 1；不做算術，超出 decimal 範圍的數字也不會溢位，審查 r3 M1）；
+    /// null、空物件、空陣列與其他情況換成字串。不拋例外。
+    /// </summary>
     private static JsonNode Changed(JsonNode? leaf)
     {
-        if (leaf is JsonValue v)
-        {
-            var el = v.GetValue<JsonElement>();
+        if (leaf is JsonValue v && v.TryGetValue<JsonElement>(out var el))
             switch (el.ValueKind)
             {
                 case JsonValueKind.String: return JsonValue.Create(el.GetString() + Suffix);
                 case JsonValueKind.True: return JsonValue.Create(false);
                 case JsonValueKind.False: return JsonValue.Create(true);
                 case JsonValueKind.Number:
-                    return el.TryGetInt64(out var l) ? JsonValue.Create(l + 1) : JsonValue.Create(el.GetDecimal() + 1);
+                    // 讀不成 decimal 的（1e100、超出範圍）一定不是 0
+                    return JsonValue.Create(el.TryGetDecimal(out var d) && d == 0 ? 1 : 0);
             }
-        }
         return JsonValue.Create(Suffix);
     }
 }
