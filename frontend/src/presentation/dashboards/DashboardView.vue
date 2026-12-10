@@ -105,8 +105,12 @@ function onAdd(reportId: number, viz: ReportViz) {
 
 const optionsCardId = ref<string | null>(null);
 const optionsColumns = ref<ReportColumn[]>([]);
+// 卡片的報表開了小計：前 N 名與累計占比不適用（兩者假設扁平清單，s3b3 §5.4）
+const optionsHasSubtotals = ref(false);
 const optionsCard = computed(() => layout.value.cards.find((c) => c.id === optionsCardId.value) ?? null);
-function openOptions(cardId: string, columns: ReportColumn[]) { optionsColumns.value = columns; optionsCardId.value = cardId; }
+function openOptions(cardId: string, columns: ReportColumn[], hasSubtotals = false) {
+  optionsColumns.value = columns; optionsHasSubtotals.value = hasSubtotals; optionsCardId.value = cardId;
+}
 function onOptionsSave(change: { title: I18nText | null; viz: ReportViz; options: CardOptions }) {
   const id = optionsCardId.value!;
   optionsCardId.value = null;
@@ -177,7 +181,7 @@ const linkVisible = (id: number | null | undefined) => id != null && props.linka
 
     <AddCardDialog :open="addOpen" @close="addOpen = false" @add="onAdd" />
     <CardOptionsDialog
-      :card="optionsCard" :columns="optionsColumns" :report-name="optionsCard ? resolveI18n(detail?.reportNames[String(optionsCard.reportId)], locale) : undefined"
+      :card="optionsCard" :columns="optionsColumns" :has-subtotals="optionsHasSubtotals" :report-name="optionsCard ? resolveI18n(detail?.reportNames[String(optionsCard.reportId)], locale) : undefined"
       :dashboards="linkable.filter((d) => d.id !== dashboardId)" @close="optionsCardId = null" @save="onOptionsSave"
     />
     <q-dialog v-model="renameOpen">

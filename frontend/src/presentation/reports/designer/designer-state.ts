@@ -1,7 +1,8 @@
 import sharedOperators from '../../../../../shared/filter-operators.json';
 import { operatorNeedsValue } from 'src/domain/dynamic/condition';
 import type {
-  CatalogField, ModuleCatalog, ReportChild, ReportDataset, ReportDateRange, ReportDefinition, ReportFieldRef, ReportFilter, ReportGroup, ReportMeasure, ReportSort, ReportViz,
+  CatalogField, ModuleCatalog, ReportChild, ReportDataset, ReportDateRange, ReportDefinition, ReportFieldRef, ReportFilter, ReportGroup, ReportMeasure, ReportSort, ReportTopN,
+  ReportViz,
 } from 'src/domain/dynamic/report-types';
 import { compactI18n } from 'src/domain/dynamic/i18n-text';
 import type { FilterOperator, I18nText } from 'src/domain/dynamic/types';
@@ -24,6 +25,10 @@ export interface DesignerState {
   dateRange: ReportDateRange | null;
   sort: ReportSort[];
   viz: ReportViz;
+  /** 顯示各層小計（兩個以上分組才能開）。 */
+  subtotals: boolean;
+  /** 只顯示前 N 名；null 是不限。 */
+  topN: ReportTopN | null;
   /** 載入的定義含被遮蔽的條件值（後端依觀看者遮蔽）；存回去會得到 400，所以永遠不能存。 */
   hasHidden: boolean;
 }
@@ -36,7 +41,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 export function emptyState(): DesignerState {
   return {
     name: {}, dataset: 'module', mainModuleKey: null, child: null, columns: [], groups: [], measures: [], filters: [],
-    primaryDateField: null, dateRange: null, sort: [], viz: 'table', hasHidden: false,
+    primaryDateField: null, dateRange: null, sort: [], viz: 'table', subtotals: false, topN: null, hasHidden: false,
   };
 }
 
@@ -45,6 +50,7 @@ export function fromDefinition(def: ReportDefinition, name: I18nText = {}): Desi
   return {
     name: { ...name }, dataset: d.dataset ?? 'module', mainModuleKey: d.mainModuleKey, child: d.child ?? null, columns: d.columns, groups: d.groups, measures: d.measures,
     filters: d.filters, primaryDateField: d.primaryDateField ?? null, dateRange: d.dateRange ?? null, sort: d.sort ?? [], viz: d.viz,
+    subtotals: d.subtotals ?? false, topN: d.topN ?? null,
     hasHidden: d.filters.some((f) => f.hidden) || d.measures.some((m) => m.condition?.hidden),
   };
 }
@@ -57,6 +63,8 @@ export function toDefinition(s: DesignerState): ReportDefinition {
     // min、max 不支援條件（J19，存檔時後端也會丟掉），不送出去
     measures: s2.measures.map((m) => (m.condition && CONDITION_KINDS.includes(m.kind) ? { ...m, condition: plain(m.condition) } : { ...m, condition: null })),
     filters: s2.filters.map(plain), primaryDateField: s2.primaryDateField, dateRange: s2.dateRange, sort: s2.sort, viz: s2.viz,
+    // 沒開就不送，舊格式的定義逐字不變（後端也是預設不輸出）
+    ...(s2.subtotals ? { subtotals: true } : {}), ...(s2.topN ? { topN: s2.topN } : {}),
   };
 }
 
@@ -128,10 +136,54 @@ export function removeColumn(s: DesignerState, index: number) {
 export function removeGroup(s: DesignerState, index: number) {
   const [g] = s.groups.splice(index, 1);
   if (g && !stillUsed(s, refKey(g.field))) dropSort(s, refKey(g.field));
+  normalizeStructure(s);
 }
 export function removeMeasure(s: DesignerState, index: number) {
   const [m] = s.measures.splice(index, 1);
   if (m) dropSort(s, m.id);
+  normalizeStructure(s);
+}
+
+/** 預設的前 N 名：依第一個量值由大到小、全部分組一起排。 */
+export function defaultTopN(s: DesignerState): ReportTopN {
+  return { n: 10, by: s.measures[0]?.id ?? '', desc: true, scope: 'all', others: false };
+}
+
+/**
+ * 小計與前 N 名依賴分組與量值：分組少於兩個時小計與「每個上層分組內」不成立，排名量值被刪就改選第一個量值（沒有量值就關掉前 N 名），
+ * 「其他」不能開了就關掉。分組、量值、資料來源改動後呼叫。
+ */
+export function normalizeStructure(s: DesignerState, catalog?: ModuleCatalog) {
+  if (s.groups.length < 2) s.subtotals = false;
+  const top = s.topN;
+  if (!top) return;
+  if (s.groups.length === 0 || s.measures.length === 0) { s.topN = null; return; }
+  if (!s.measures.some((m) => m.id === top.by)) top.by = s.measures[0]!.id;
+  if (top.scope === 'perParent' && s.groups.length < 2) top.scope = 'all';
+  if (top.others && catalog && othersBlocker(s, catalog) !== null) top.others = false;
+}
+
+/** 可相加的量值：「其他」是全部減已列出各組相加，只有這幾種有值（後端 ReportRanking.AdditiveKinds）。 */
+export const ADDITIVE_KINDS = ['sum', 'countMain', 'countChild', 'countIf'];
+
+/**
+ * 結果需要去重說明（合併子模組或依多選欄位分組）：各組相加不等於總計，相減會錯，不能把其餘併成「其他」。與後端
+ * ReportCalculator.NeedsDedupedNote 同一個判斷（後端存檔時仍會檢查，這裡只是提早說明原因）。
+ */
+export function needsDedupedNote(s: DesignerState, catalog: ModuleCatalog): boolean {
+  const merged = !!s.child;
+  const entries = listFields(catalog, s.child, '');
+  const multiGroup = s.groups.some((g) => entries.find((e) => refKey(e.ref) === refKey(g.field))?.field.type === 'multienum');
+  const mainField = (m: ReportMeasure) => m.field?.source === 'main';
+  return (merged && s.measures.some((m) => m.kind === 'countMain' || (m.kind === 'countIf' && m.condition?.field.source === 'main')
+      || (['sum', 'avg', 'median'].includes(m.kind) && mainField(m))))
+    || (multiGroup && s.measures.some((m) => ['sum', 'avg', 'median', 'countMain', 'countChild', 'countIf'].includes(m.kind)));
+}
+
+/** 「其餘併成其他」不能開的原因：沒有可相加的量值，或結果會重複計算；可以開回 null。 */
+export function othersBlocker(s: DesignerState, catalog: ModuleCatalog): 'noAdditive' | 'deduped' | null {
+  if (!s.measures.some((m) => ADDITIVE_KINDS.includes(m.kind))) return 'noAdditive';
+  return needsDedupedNote(s, catalog) ? 'deduped' : null;
 }
 
 const filled = (v: unknown) => v !== undefined && v !== null && v !== '';
@@ -159,7 +211,7 @@ function measureComplete(m: ReportMeasure): boolean {
 }
 
 /** 「下一步」停用的原因；`lastStep` 是預覽步驟（沒有下一步，畫面不顯示）。 */
-export type AdvanceBlocker = 'noModule' | 'filterIncomplete' | 'dateNoField' | 'noContent' | 'groupNoMeasure' | 'measureIncomplete' | 'lastStep';
+export type AdvanceBlocker = 'noModule' | 'filterIncomplete' | 'dateNoField' | 'noContent' | 'groupNoMeasure' | 'measureIncomplete' | 'topNInvalid' | 'lastStep';
 
 /** 這一步第一個未滿足的條件；可以往下一步回 null。 */
 export function advanceBlocker(s: DesignerState, step: DesignerStep): AdvanceBlocker | null {
@@ -174,7 +226,8 @@ export function advanceBlocker(s: DesignerState, step: DesignerStep): AdvanceBlo
     case 3:
       if (s.columns.length + s.measures.length === 0) return 'noContent';
       if (s.groups.length > 0 && s.measures.length === 0) return 'groupNoMeasure';
-      return s.measures.every(measureComplete) ? null : 'measureIncomplete';
+      if (!s.measures.every(measureComplete)) return 'measureIncomplete';
+      return s.topN && (!Number.isInteger(s.topN.n) || s.topN.n < 1) ? 'topNInvalid' : null;
     default: return 'lastStep';
   }
 }

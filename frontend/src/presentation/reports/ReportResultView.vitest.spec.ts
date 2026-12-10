@@ -275,3 +275,42 @@ describe('ReportResultView 卡片內表格', () => {
     expect(source).toMatch(/\.report-result--compact \.report-cell-value\s*\{[^}]*white-space:\s*nowrap/);
   });
 });
+
+describe('ReportResultView 小計與前 N 名（s3b3）', () => {
+  const COLS2 = [
+    { key: 'g1', label: '業務', role: 'group' as const, valueType: 'text' },
+    { key: 'g2', label: '客戶', role: 'group' as const, valueType: 'text' },
+    { key: 'm1', label: '金額', role: 'measure' as const, valueType: 'number' },
+  ];
+  const RES: ReportResult = {
+    ...OK, columns: COLS2,
+    groups: [
+      { groupKeys: ['a', 'x'], groupLabels: ['甲', 'X'], values: { m1: 10 }, rank: 1 },
+      { groupKeys: ['a', 'y'], groupLabels: ['甲', 'Y'], values: { m1: 5 }, rank: 2 },
+      { groupKeys: ['b', 'z'], groupLabels: ['乙', 'Z'], values: { m1: 7 }, rank: 1 },
+    ],
+    subtotals: [
+      { level: 1, keys: ['a'], labels: ['甲'], values: { m1: 20 } },
+      { level: 1, keys: ['b'], labels: ['乙'], values: { m1: 9 } },
+    ],
+    others: [{ parentKeys: ['a'], parentLabels: ['甲'], values: { m1: 5 } }],
+    total: { m1: 29 },
+  };
+
+  it('shows a rank column, bold subtotal rows after each parent, and others before the subtotal', () => {
+    const w = mountView(RES);
+    expect(has(w, 'rank-header').exists()).toBe(true);
+    expect(has(w, 'group-rank-1').text()).toBe('2');
+    const rows = w.findAll('tbody tr').map((r) => r.text());
+    expect(rows[2]).toBe('其他5');
+    expect(rows[3]).toBe('甲 小計20');
+    expect(rows[5]).toBe('乙 小計9');
+    expect(w.find('[data-testid^="subtotal-row-1"]').classes()).toContain('text-weight-bold');
+  });
+
+  it('without the new fields the table is unchanged', () => {
+    const w = mountView(OK);
+    expect(has(w, 'rank-header').exists()).toBe(false);
+    expect(w.findAll('tbody tr')).toHaveLength(3);
+  });
+});

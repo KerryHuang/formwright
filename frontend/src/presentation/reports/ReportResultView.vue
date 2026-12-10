@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { CardResult } from 'src/domain/dynamic/dashboard-types';
-import type { ReportColumn, ReportResult } from 'src/domain/dynamic/report-types';
+import type { ReportColumn, ReportGroupResult, ReportOthers, ReportResult, ReportSubtotal } from 'src/domain/dynamic/report-types';
 import ReportChart from './ReportChart.vue';
 import { formatValue } from './report-format';
 
@@ -30,6 +30,41 @@ const fieldCols = computed(() => props.result.columns.filter((c) => c.role === '
 const groups = computed(() => props.result.groups ?? []);
 const hasGroups = computed(() => groups.value.length > 0);
 const hasDetail = computed(() => !!props.result.detailRows?.length);
+// 前 N 名：多一欄名次；小計列接在每個上層分組之後（粗體，只在表格）；其他列接在所屬上層的最後一個分組之後、小計之前（s3b3 §5.3、§6）
+const hasRank = computed(() => groups.value.some((g) => g.rank != null));
+type TableRow =
+  | { kind: 'group'; g: ReportGroupResult; i: number }
+  | { kind: 'subtotal'; s: ReportSubtotal }
+  | { kind: 'others'; o: ReportOthers };
+const tableRows = computed<TableRow[]>(() => {
+  const gs = groups.value;
+  const depth = groupCols.value.length;
+  const subs = props.result.subtotals ?? [];
+  const others = props.result.others ?? [];
+  const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every((k, i) => k === b[i]);
+  const ends = (i: number, level: number) => i + 1 >= gs.length || !sameKeys(gs[i + 1]!.groupKeys.slice(0, level), gs[i]!.groupKeys.slice(0, level));
+  const out: TableRow[] = [];
+  gs.forEach((g, i) => {
+    out.push({ kind: 'group', g, i });
+    if (depth >= 2 && ends(i, depth - 1)) {
+      for (const o of others.filter((x) => sameKeys(x.parentKeys, g.groupKeys.slice(0, depth - 1)))) out.push({ kind: 'others', o });
+    }
+    for (let level = depth - 1; level >= 1; level--) {
+      if (!ends(i, level)) continue;
+      const s = subs.find((x) => x.level === level && sameKeys(x.keys, g.groupKeys.slice(0, level)));
+      if (s) out.push({ kind: 'subtotal', s });
+    }
+  });
+  for (const o of others.filter((x) => x.parentKeys.length === 0)) out.push({ kind: 'others', o });
+  return out;
+});
+const labelColspan = computed(() => Math.max(groupCols.value.length, 1));
+// 圖表要把「其他」畫成一塊（環圈圖、占比沒有它會誤導，U-09）；累計占比與分組對齊，有累計時不加
+const chartGroups = computed<ReportGroupResult[]>(() => {
+  const o = (props.result.others ?? []).find((x) => x.parentKeys.length === 0);
+  if (!o || cumulative.value) return groups.value;
+  return [...groups.value, { groupKeys: ['__others'], groupLabels: [t('reports.others')], values: o.values }];
+});
 const chartViz = computed(() => (['line', 'bar', 'donut'] as const).find((v) => v === props.viz));
 const showChart = computed(() => !!chartViz.value && hasGroups.value && measureCols.value.length > 0);
 // 指標卡，或沒有分組也沒有明細時只剩總計可看
@@ -66,9 +101,9 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
         </div>
         <template v-else-if="showChart">
           <ReportChart
-            :viz="chartViz!" :groups="groups" :measures="measureCols" :locale="locale" :height="chartHeight ?? '360px'" :compact="chartHeight !== undefined"
+            :viz="chartViz!" :groups="chartGroups" :measures="measureCols" :locale="locale" :height="chartHeight ?? '360px'" :compact="chartHeight !== undefined"
             :cumulative="cumulative" :cumulative-label="t('dashboards.card.cumulative')"
-            @pick="(i: number) => emit('drill', groups[i]!.groupKeys)"
+            @pick="(i: number) => groups[i] && emit('drill', groups[i]!.groupKeys)"
           />
           <div v-if="result.total" class="row q-gutter-md text-weight-bold" data-testid="chart-total">
             <span v-for="m in measureCols" :key="m.key">{{ t('reports.total') }} {{ m.label }}: {{ fmt(result.total[m.key], m) }}</span>
@@ -78,19 +113,34 @@ const countText = (n: number | null | undefined) => (n ?? 0).toLocaleString(loca
           <q-markup-table flat bordered dense :wrap-cells="compact" data-testid="report-group-table">
             <thead>
               <tr>
+                <th v-if="hasRank" class="text-left report-rank-col" data-testid="rank-header">{{ t('reports.rank') }}</th>
                 <th v-for="c in [...groupCols, ...measureCols]" :key="c.key" class="text-left">{{ c.label }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="(g, i) in groups" :key="i" :class="{ 'row-clickable': drillable }" :data-testid="`group-row-${i}`"
-                @click="drillable && emit('drill', g.groupKeys)"
-              >
-                <td v-for="(c, ci) in groupCols" :key="c.key" :class="cellClass(c)">{{ g.groupLabels[ci] }}</td>
-                <td v-for="m in measureCols" :key="m.key" :class="cellClass(m)">{{ fmt(g.values[m.key], m) }}</td>
-              </tr>
+              <template v-for="(row, ri) in tableRows" :key="ri">
+                <tr
+                  v-if="row.kind === 'group'" :class="{ 'row-clickable': drillable }" :data-testid="`group-row-${row.i}`"
+                  @click="drillable && emit('drill', row.g.groupKeys)"
+                >
+                  <td v-if="hasRank" class="report-cell-value report-rank-col" :data-testid="`group-rank-${row.i}`">{{ row.g.rank ?? '' }}</td>
+                  <td v-for="(c, ci) in groupCols" :key="c.key" :class="cellClass(c)">{{ row.g.groupLabels[ci] }}</td>
+                  <td v-for="m in measureCols" :key="m.key" :class="cellClass(m)">{{ fmt(row.g.values[m.key], m) }}</td>
+                </tr>
+                <tr
+                  v-else-if="row.kind === 'subtotal'" class="text-weight-bold report-subtotal-row" :class="{ 'row-clickable': drillable }"
+                  :data-testid="`subtotal-row-${row.s.level}-${ri}`" @click="drillable && emit('drill', row.s.keys)"
+                >
+                  <td :colspan="labelColspan + (hasRank ? 1 : 0)">{{ t('reports.subtotal', { name: row.s.labels.join(' / ') }) }}</td>
+                  <td v-for="m in measureCols" :key="m.key" :class="cellClass(m)">{{ fmt(row.s.values[m.key], m) }}</td>
+                </tr>
+                <tr v-else class="report-others-row" :data-testid="`others-row-${ri}`">
+                  <td :colspan="labelColspan + (hasRank ? 1 : 0)">{{ t('reports.others') }}</td>
+                  <td v-for="m in measureCols" :key="m.key" :class="cellClass(m)">{{ fmt(row.o.values[m.key], m) }}</td>
+                </tr>
+              </template>
               <tr v-if="result.total" class="text-weight-bold" data-testid="total-row">
-                <td :colspan="Math.max(groupCols.length, 1)">{{ t('reports.total') }}</td>
+                <td :colspan="labelColspan + (hasRank ? 1 : 0)">{{ t('reports.total') }}</td>
                 <td v-for="m in measureCols" :key="m.key" :class="cellClass(m)">{{ fmt(result.total[m.key], m) }}</td>
               </tr>
             </tbody>

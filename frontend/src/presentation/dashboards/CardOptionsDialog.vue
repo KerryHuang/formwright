@@ -7,6 +7,7 @@ import { REPORT_RANGE_DEFAULT_N, type ReportColumn, type ReportViz } from 'src/d
 import type { I18nText } from 'src/domain/dynamic/types';
 import I18nTextInput from 'src/presentation/dynamic/designer/I18nTextInput.vue';
 import { useIdentityStore } from 'src/stores/use-identity-store';
+import { useMaxTopN } from 'src/presentation/reports/use-max-top-n';
 
 /**
  * 卡片設定：標題（多語、選填，名稱多語設計 §10.1；沒填時顯示報表名稱，reportName 是父元件依目前語系解析好的字串）、呈現方式與 spec §4 的卡片選項。排序依據只能選這張卡片目前查得到的欄（columns），
@@ -14,12 +15,16 @@ import { useIdentityStore } from 'src/stores/use-identity-store';
  */
 const props = defineProps<{
   card: DashboardCard | null; columns: ReportColumn[]; reportName?: string;
+  /** 這張卡片的報表開了各層小計：前 N 名與累計占比不適用，停用並說明原因（s3b3 §5.4）。 */
+  hasSubtotals?: boolean;
   /** 可連結的儀表板（觀看者看得到的）。 */
   dashboards: { id: number; name: string }[];
 }>();
 const emit = defineEmits<{ close: []; save: [change: { title: I18nText | null; viz: ReportViz; options: CardOptions }] }>();
 const { t } = useI18n();
 const identity = useIdentityStore();
+// 前 N 名的 N 上限讀政策 report.maxTopN，不在畫面寫死
+const maxTopN = useMaxTopN();
 
 const VIZS: ReportViz[] = ['table', 'indicator', 'line', 'bar', 'donut'];
 const RANGES = ['today', 'thisWeek', 'lastWeek', 'thisMonth', 'lastMonth', 'thisYear', 'lastYear', 'lastDays', 'lastWeeks', 'lastMonths'];
@@ -57,9 +62,9 @@ function submit() {
   const options: CardOptions = {
     ...DEFAULT_CARD_OPTIONS,
     range: rangeKind.value ? { kind: rangeKind.value, n: needsN.value ? intOrNull(rangeN.value) : null } : null,
-    topN: intOrNull(topN.value),
+    topN: props.hasSubtotals ? null : intOrNull(topN.value),
     sortKey: sortKey.value, sortDesc: sortDesc.value,
-    cumulative: viz.value === 'bar' && cumulative.value,
+    cumulative: viz.value === 'bar' && !props.hasSubtotals && cumulative.value,
     comparePeriods: viz.value === 'indicator' ? intOrNull(comparePeriods.value) : null,
     linkDashboardId: link.value,
   };
@@ -85,7 +90,10 @@ function submit() {
           outlined dense :label="t('dashboards.options.range')" :hint="t('dashboards.options.rangeHint')" data-testid="opt-range"
         />
         <q-input v-if="needsN" v-model.number="rangeN" type="number" min="1" outlined dense :label="t('reports.designer.rangeN')" data-testid="opt-range-n" />
-        <q-input v-model.number="topN" type="number" min="1" max="100" outlined dense clearable :label="t('dashboards.options.topN')" :hint="t('dashboards.options.topNHint')" data-testid="opt-topn" />
+        <q-input
+          v-model.number="topN" type="number" min="1" :max="maxTopN" outlined dense clearable :disable="hasSubtotals" :label="t('dashboards.options.topN')"
+          :hint="hasSubtotals ? t('dashboards.options.subtotalsDisabled') : maxTopN ? t('dashboards.options.topNHint', { max: maxTopN }) : t('dashboards.options.topNHintNoMax')" data-testid="opt-topn"
+        />
         <template v-if="sortable.length">
           <q-select
             v-model="sortKey" :options="sortable" option-value="key" option-label="label" emit-value map-options clearable
@@ -93,7 +101,8 @@ function submit() {
           />
           <q-toggle v-if="sortKey" v-model="sortDesc" dense :label="t('dashboards.options.sortDesc')" data-testid="opt-sort-desc" />
         </template>
-        <q-toggle v-if="viz === 'bar'" v-model="cumulative" dense :label="t('dashboards.options.cumulative')" data-testid="opt-cumulative" />
+        <q-toggle v-if="viz === 'bar'" v-model="cumulative" dense :disable="hasSubtotals" :label="t('dashboards.options.cumulative')" data-testid="opt-cumulative" />
+        <div v-if="viz === 'bar' && hasSubtotals" class="text-caption text-muted" data-testid="opt-subtotals-reason">{{ t('dashboards.options.subtotalsDisabled') }}</div>
         <q-input
           v-if="viz === 'indicator'" v-model.number="comparePeriods" type="number" min="1" max="12" outlined dense clearable
           :label="t('dashboards.options.compare')" :hint="t('dashboards.options.compareHint')" data-testid="opt-compare"

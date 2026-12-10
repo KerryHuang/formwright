@@ -1,4 +1,7 @@
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { mount } from '@vue/test-utils';
+import { vi } from 'vitest';
+import { dynamicApi } from 'src/services/api/dynamic-api';
 import * as quasar from 'quasar';
 import { describe, expect, it } from 'vitest';
 import { reactive } from 'vue';
@@ -7,13 +10,15 @@ import zhTW from 'shared/i18n/zh-TW/ui.json';
 import { emptyState, toDefinition } from './designer-state';
 import StepGroups from './StepGroups.vue';
 
+vi.mock('src/services/api/dynamic-api', () => ({ dynamicApi: { getEffectivePolicies: vi.fn() } }));
+vi.mocked(dynamicApi.getEffectivePolicies).mockResolvedValue({ values: { 'report.maxTopN': 100 }, locales: [] });
 const field = { source: 'main', fieldId: 1 };
 const mountStep = (kinds: string[], maxDecimals = 3) => {
   const state = reactive(emptyState());
   state.measures.push(...kinds.map((kind, i) => ({ id: `m${i + 1}`, kind, field })));
   const w = mount(StepGroups, {
     props: { state, catalog: { fields: [], via: [], children: [], maxDecimals }, unavailable: { columns: [], groups: [], measures: [], filters: [], sort: [], primaryDate: false, child: false, any: false } },
-    global: { plugins: [[quasar.Quasar, { components: quasar }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } })] },
+    global: { plugins: [[quasar.Quasar, { components: quasar }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } }), [VueQueryPlugin, { queryClient: new QueryClient() }]] },
   });
   return { w, state };
 };
@@ -48,7 +53,7 @@ describe('StepGroups 分組的 blankLabel、dueSoonDays（s2g5 D-126）', () => 
     const catalogField = { id: 3, label: '日期', type: 'date', canGroup: true, canSum: false, canMinMax: false, isDate: true, options: null };
     const w = mount(StepGroups, {
       props: { state, catalog: { fields: [catalogField], via: [], children: [], maxDecimals: 3 }, unavailable: { columns: [], groups: [], measures: [], filters: [], sort: [], primaryDate: false, child: false, any: false } },
-      global: { plugins: [[quasar.Quasar, { components: quasar }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } })] },
+      global: { plugins: [[quasar.Quasar, { components: quasar }], createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } }), [VueQueryPlugin, { queryClient: new QueryClient() }]] },
     });
     return { w, state };
   };

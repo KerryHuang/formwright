@@ -18,7 +18,7 @@ const props = defineProps<{
   /** 這張卡片的查詢內容還在存檔中：存好之前不查。 */
   unsaved?: boolean;
 }>();
-const emit = defineEmits<{ settings: [cardId: string, columns: ReportColumn[]]; remove: [cardId: string] }>();
+const emit = defineEmits<{ settings: [cardId: string, columns: ReportColumn[], hasSubtotals: boolean]; remove: [cardId: string] }>();
 const { t, locale } = useI18n();
 
 // 報表或卡片設定（含呈現方式）變了就換 key 重查；暫時的日期篩選本來就在 key 裡
@@ -56,7 +56,7 @@ const deltaClass = computed(() => ((result.value?.compare?.deltaPercent ?? 0) >=
         :to="`/dashboards/${card.options.linkDashboardId}`" :aria-label="t('dashboards.card.link')" data-testid="card-link"
       />
       <template v-if="editing">
-        <q-btn flat dense round size="sm" icon="tune" :aria-label="t('dashboards.card.settings')" :data-testid="`card-settings-${card.id}`" @click="emit('settings', card.id, result?.columns ?? [])" />
+        <q-btn flat dense round size="sm" icon="tune" :aria-label="t('dashboards.card.settings')" :data-testid="`card-settings-${card.id}`" @click="emit('settings', card.id, result?.columns ?? [], !!result?.subtotals)" />
         <q-btn flat dense round size="sm" icon="close" :aria-label="t('dashboards.card.remove')" :data-testid="`card-remove-${card.id}`" @click="emit('remove', card.id)" />
       </template>
     </div>

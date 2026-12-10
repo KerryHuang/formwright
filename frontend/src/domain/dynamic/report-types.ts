@@ -14,7 +14,12 @@ export const NO_RUN_FILTER: ReportRunFilter = { range: null, departmentIds: [], 
 
 /** Role: group|measure|field；ValueType: text|number|percent|date|dateTime|ratio|dayNumber（DayNumber 為 DateOnly.DayNumber）。 */
 export interface ReportColumn { key: string; label: string; role: 'group' | 'measure' | 'field'; valueType: string; decimals?: number | null }
-export interface ReportGroupResult { groupKeys: string[]; groupLabels: string[]; values: Record<string, number | null> }
+/** rank：只有定義了前 N 名才有，競賽排名（並列同名次，s3b3 設計 §6.2）。 */
+export interface ReportGroupResult { groupKeys: string[]; groupLabels: string[]; values: Record<string, number | null>; rank?: number | null }
+/** 小計（s3b3 §5）：用前 level 個分組重算的量值，不是下層相加；keys、labels 是前 level 個分組。 */
+export interface ReportSubtotal { level: number; keys: string[]; labels: string[]; values: Record<string, number | null> }
+/** 「其他」（s3b3 §6.3）：前 N 名以外併成的一列；parentKeys 是所屬的上層分組（全部分組一起排時為空）；不可相加的量值為 null。 */
+export interface ReportOthers { parentKeys: string[]; parentLabels: string[]; values: Record<string, number | null> }
 export interface ReportAppliedRange { from: string; to: string; kind: string; n?: number | null }
 export interface ReportDateRange { kind: string; n?: number | null }
 /** 「近 N 天／週／月」的 N：上限由 GET /me limits.reportRangeN 提供，預設值是各處選到 last* 時的起始 N。 */
@@ -40,6 +45,10 @@ export interface ReportResult {
   appliedRange?: ReportAppliedRange | null;
   /** 只有任務資料來源且有明細時有值，與 detailRows 逐列對齊（taskEvents 同一任務的兩列對回同一個 Id）。 */
   taskIds?: number[] | null;
+  /** 各層小計（定義開了小計才有）；Groups 不變，圖表忽略它。 */
+  subtotals?: ReportSubtotal[] | null;
+  /** 前 N 名的「其他」（定義開了才有）。 */
+  others?: ReportOthers[] | null;
 }
 export interface DrillResult extends ReportResult { truncated: boolean }
 
@@ -72,6 +81,8 @@ export interface ReportGroup { field: ReportFieldRef; bucket?: string | null; bl
 export interface ReportMeasure { id: string; kind: string; field?: ReportFieldRef | null; condition?: ReportFilter | null; label?: I18nText; decimals?: number }
 export interface ReportChild { moduleKey: string; linkFieldId: number }
 export interface ReportSort { key: string; desc: boolean }
+/** 前 N 名（s3b3 §6.1）：by 是量值 Id；scope：all 全部分組一起排，perParent 最後一層在各自的上層分組內排；others 其餘併成「其他」。 */
+export interface ReportTopN { n: number; by: string; desc: boolean; scope: 'all' | 'perParent'; others: boolean }
 export interface ReportDefinition {
   version: number;
   /** 省略等於 module；任務資料來源的 mainModuleKey 為空字串。 */
@@ -86,6 +97,9 @@ export interface ReportDefinition {
   dateRange?: ReportDateRange | null;
   sort?: ReportSort[];
   viz: ReportViz;
+  /** 顯示除最後一層以外每一層的小計（兩個以上分組才能開，s3b3 §5）。 */
+  subtotals?: boolean;
+  topN?: ReportTopN | null;
 }
 export interface ReportDetail extends ReportItem { definition: ReportDefinition; canExport: boolean }
 

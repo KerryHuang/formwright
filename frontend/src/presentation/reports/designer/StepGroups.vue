@@ -4,7 +4,11 @@ import { useI18n } from 'vue-i18n';
 import type { ModuleCatalog, ReportFieldRef } from 'src/domain/dynamic/report-types';
 import { findEntry, listFields, refKey, valueText } from '../report-catalog';
 import { resolveI18n } from 'src/domain/dynamic/i18n-text';
-import { addMeasure, clearStaleLabels, CONDITION_KINDS, measureConditionKeys, operatorsOf, removeGroup, removeMeasure, type DesignerState, type Unavailable } from './designer-state';
+import {
+  addMeasure, clearStaleLabels, CONDITION_KINDS, defaultTopN, measureConditionKeys, normalizeStructure, operatorsOf, othersBlocker, removeGroup, removeMeasure,
+  type DesignerState, type Unavailable,
+} from './designer-state';
+import { useMaxTopN } from '../use-max-top-n';
 import FilterRow from './FilterRow.vue';
 
 const props = defineProps<{ state: DesignerState; catalog: ModuleCatalog; unavailable: Unavailable }>();
@@ -14,6 +18,23 @@ const s = props.state;
 watch(() => measureConditionKeys(s), (_now, before) => clearStaleLabels(s, before));
 
 const entries = computed(() => listFields(props.catalog, s.child, t('reports.titleField')));
+// 小計與前 N 名（s3b3）：分組、量值、合併子模組改了就整理一次（分組不到兩個關小計、排名量值被刪改選第一個…）
+watch(() => [s.groups.length, s.measures.map((m) => m.id).join(), s.child?.moduleKey, props.catalog], () => normalizeStructure(s, props.catalog));
+const maxTopN = useMaxTopN();
+const canSubtotals = computed(() => s.groups.length >= 2);
+const topNOn = computed(() => s.topN !== null);
+function toggleTopN(on: boolean) {
+  s.topN = on && s.groups.length > 0 && s.measures.length > 0 ? defaultTopN(s) : null;
+}
+const topNMeasures = computed(() => s.measures.map((m, i) => ({ value: m.id, label: measureText(i) })));
+const topNScopes = computed(() => [
+  { value: 'all', label: t('reports.designer.topNScopeAll') },
+  ...(s.groups.length >= 2 ? [{ value: 'perParent', label: t('reports.designer.topNScopePerParent', { name: findEntry(entries.value, s.groups[0]!.field)?.label ?? '' }) }] : []),
+]);
+const othersReason = computed(() => {
+  const b = othersBlocker(s, props.catalog);
+  return b === null ? '' : t(b === 'noAdditive' ? 'reports.designer.topNOthersNoAdditive' : 'reports.designer.topNOthersDeduped');
+});
 const choice = (e: { ref: ReportFieldRef; label: string }) => ({ value: refKey(e.ref), label: e.label });
 // 同一欄位只分組一次（日期欄位用兩種分桶會互相覆蓋，後端也不收）
 const groupable = computed(() => entries.value
@@ -137,6 +158,39 @@ const measureText = (i: number) => {
       />
       <q-btn outline no-caps :label="t('reports.designer.addMeasure')" :disable="!canAddMeasure" data-testid="measure-add" @click="add" />
     </div>
+
+    <template v-if="s.groups.length > 0 && s.measures.length > 0">
+      <q-separator />
+      <div class="text-subtitle2">{{ t('reports.designer.structureTitle') }}</div>
+      <q-toggle
+        dense :model-value="s.subtotals" :disable="!canSubtotals" :label="t('reports.designer.subtotals')" data-testid="subtotals-toggle"
+        @update:model-value="s.subtotals = $event"
+      />
+      <div class="text-caption text-muted" data-testid="subtotals-hint">{{ canSubtotals ? t('reports.designer.subtotalsHint') : t('reports.designer.subtotalsNeedTwoGroups') }}</div>
+      <q-toggle dense :model-value="topNOn" :label="t('reports.designer.topN')" data-testid="topn-toggle" @update:model-value="toggleTopN" />
+      <div v-if="s.topN" class="column q-gutter-y-sm q-ml-md" data-testid="topn-block">
+        <div class="row q-col-gutter-sm">
+          <q-input
+            v-model.number="s.topN.n" type="number" min="1" :max="maxTopN" dense outlined class="col-12 col-sm-3" :label="t('reports.designer.topNN')"
+            :hint="maxTopN ? t('reports.designer.topNMax', { max: maxTopN }) : undefined" data-testid="topn-n"
+          />
+          <q-select
+            v-model="s.topN.by" dense outlined emit-value map-options class="col-12 col-sm-5" :label="t('reports.designer.topNBy')" :options="topNMeasures"
+            data-testid="topn-by"
+          />
+          <q-select
+            v-model="s.topN.desc" dense outlined emit-value map-options class="col-12 col-sm-4" :label="t('reports.designer.topNOrder')"
+            :options="[{ value: true, label: t('reports.designer.topNDesc') }, { value: false, label: t('reports.designer.topNAsc') }]" data-testid="topn-order"
+          />
+        </div>
+        <q-select
+          v-model="s.topN.scope" dense outlined emit-value map-options :label="t('reports.designer.topNScope')" :options="topNScopes" data-testid="topn-scope"
+        />
+        <q-toggle v-model="s.topN.others" dense :disable="!!othersReason" :label="t('reports.designer.topNOthers')" data-testid="topn-others" />
+        <div v-if="othersReason" class="text-caption text-muted" data-testid="topn-others-reason">{{ othersReason }}</div>
+        <div class="text-caption text-muted">{{ t('reports.designer.topNHint') }}</div>
+      </div>
+    </template>
 
     <div v-if="unavailable.sort.length" data-testid="sort-unavailable">
       <div class="text-subtitle2 text-negative">{{ t('reports.designer.unavailableSort') }}</div>

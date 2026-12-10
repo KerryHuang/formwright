@@ -330,3 +330,26 @@ describe('advanceBlocker', () => {
   });
 });
 
+
+describe('小計與前 N 名的整理（s3b3）', () => {
+  it('drops subtotals below two groups and re-points or clears topN when the measure goes away', async () => {
+    const { emptyState, normalizeStructure, defaultTopN, toDefinition } = await import('./designer-state');
+    const s = emptyState();
+    const f = { source: 'main' as const, fieldId: 1, viaFieldId: null };
+    s.groups.push({ field: f, bucket: null }, { field: { ...f, fieldId: 2 }, bucket: null });
+    s.measures.push({ id: 'm1', kind: 'countMain' }, { id: 'm2', kind: 'countMain' });
+    s.subtotals = true;
+    s.topN = { ...defaultTopN(s), scope: 'perParent', by: 'm2' };
+    s.measures.pop();
+    normalizeStructure(s);
+    expect(s.topN!.by).toBe('m1');
+    s.groups.pop();
+    normalizeStructure(s);
+    expect(s.subtotals).toBe(false);
+    expect(s.topN!.scope).toBe('all');
+    s.measures.pop();
+    normalizeStructure(s);
+    expect(s.topN).toBeNull();
+    expect(JSON.stringify(toDefinition(s))).not.toMatch(/subtotals|topN/);
+  });
+});
