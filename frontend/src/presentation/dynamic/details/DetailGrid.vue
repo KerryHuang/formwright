@@ -289,7 +289,7 @@ function availabilityHint(f: SchemaField, r: DetailRowState): string | null {
     // 括號裡是最細那層指定到的記錄名稱（例：某個倉），看不到標題比照可用量報表（D-58）
     const title = deep?.dims?.[dims.findLastIndex((d) => d !== null)]?.title;
     return deep?.available !== null && deep?.available !== undefined
-      ? t('ledger.availableWithin', { n: top.available, unit, dim: title ?? t('ledger.availabilityNoAccess'), m: deep.available })
+      ? t('ledger.availableWithin', { n: top.available, unit, dim: title ?? t('dynamic.reference.restricted'), m: deep.available })
       : t('ledger.available', { n: top.available, unit });
   }
   return null;

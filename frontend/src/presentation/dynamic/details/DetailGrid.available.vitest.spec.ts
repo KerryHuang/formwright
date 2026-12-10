@@ -50,8 +50,8 @@ describe('DetailGrid 可用量提示（#251）', () => {
     expect(await hintText(amount('台中倉'))).toBe('可用 8 個（台中倉 3）');
   });
 
-  it('titleNotReadable_ShowsNoAccess', async () => {
-    expect(await hintText(amount(null))).toContain('（無權限） 3');
+  it('titleNotReadable_ShowsNoAccess_WithoutNestedBrackets', async () => {
+    expect(await hintText(amount(null))).toBe('可用 8 個（無權限檢視 3）');
   });
 
   it('firstDimensionOnly_PlainHint', async () => {
