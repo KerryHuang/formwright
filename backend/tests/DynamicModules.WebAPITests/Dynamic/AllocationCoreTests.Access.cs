@@ -72,6 +72,34 @@ public sealed partial class AllocationCoreTests
         (await JsonOf(await ViewerReportAsync())).GetProperty("rows")[0].GetProperty("dims")[0].GetProperty("title").GetString().Should().Be("測試物件");
     }
 
+    /// <summary>#251：單點可用量帶維度記錄標題；沒有讀取權或不在資料範圍照舊 403，不洩漏名稱。</summary>
+    [Theory]
+    [InlineData("all")]
+    [InlineData("own")]
+    [InlineData("unreadable")]
+    public async Task T251_SingleAvailable_DimTitleOnlyForReadableRecord(string thingAccess)
+    {
+        var thing = await SetupAsync();
+        var group = await GroupWithViewerAsync();
+        foreach (var m in new[] { Stock, Hold, Hold2 }) await GrantAsync(m, group);
+        if (thingAccess != "unreadable") await GrantAsync(Thing, group, thingAccess);
+
+        var res = await ViewerAvailableAsync(thing);
+
+        var body = await Body(res);
+        if (thingAccess == "all")
+        {
+            res.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            var dim = (await JsonOf(res)).GetProperty("dims").EnumerateArray().Single();
+            (dim.GetProperty("id").GetInt64(), dim.GetProperty("title").GetString()).Should().Be((thing, "測試物件"));
+        }
+        else
+        {
+            res.StatusCode.Should().Be(HttpStatusCode.Forbidden, body);
+            body.Should().NotContain("測試物件");
+        }
+    }
+
     /// <summary>物件加「單位」參照（單位主檔），餘額定義宣告單位欄位（審查 R1b）。</summary>
     private static string UnitPackage() => Package
         .Replace("{ \"code\": \"paused\", \"type\": \"boolean\", \"label\": { \"zh-TW\": \"暫停\" }, \"config\": {} } ] } ] },",

@@ -43,7 +43,8 @@ public sealed record AvailabilityResponse(string AllocationModuleKey, I18nText N
     public IReadOnlyList<AvailabilityFilter> Filters { get; init; } = [];
     public AvailabilityTotals? Totals { get; init; }
 }
-public sealed record AvailableResponse(decimal? Available, decimal? OnHand, decimal? Allocated, string? Unit);
+/// <summary>Dims 和請求的維度同順序（沒指定的是 null）；看不到任何一筆維度記錄時整個請求 403（D-58），所以回得來的都帶標題（#251）。</summary>
+public sealed record AvailableResponse(decimal? Available, decimal? OnHand, decimal? Allocated, string? Unit, IReadOnlyList<AvailabilityDim?> Dims);
 public sealed record AvailabilityHintDim(string Side, string FieldKey);
 public sealed record AvailabilityHint(string AllocationModuleKey, IReadOnlyList<AvailabilityHintDim> Dims);
 
@@ -217,17 +218,22 @@ public class GetAvailableHandler(AvailabilityAccess access, AvailabilityCalculat
         var (setup, failure) = await access.LoadAsync(request.AllocationModuleKey, ct);
         if (failure is not null) return failure;
         // 查詢的每個維度記錄都要看得到（審查 R1）：看不到就不回數字
-        foreach (var id in request.Dims.OfType<long>())
+        var titled = new List<AvailabilityDim?>();
+        foreach (var dim in request.Dims)
+        {
+            if (dim is not { } id) { titled.Add(null); continue; }
             if (await records.GetAsync(id, ct) is not { } dimRecord || !await access.CanSeeAsync(dimRecord, ct)) return ServiceResult.Forbidden();
+            titled.Add(new AvailabilityDim(id, dimRecord.Title));
+        }
         var dims = request.Dims.Select(d => d?.ToString(CultureInfo.InvariantCulture)).ToList();
         List<AvailabilityLevel> levels;
         try { levels = await calculator.LevelsAsync(setup!, dims, ct); }
         catch (AllocationIndexIncompleteException e) { return e.ToResult(); }
-        if (levels.Count == 0) return ServiceResult.Success(new AvailableResponse(null, null, null, null));
+        if (levels.Count == 0) return ServiceResult.Success(new AvailableResponse(null, null, null, null, titled));
         var tightest = levels.MinBy(l => l.Available)!;
         var deepest = levels[^1];
         var unit = await records.GetAsync(request.Dims[0]!.Value, ct) is { } item ? await access.UnitTitleAsync(setup!, item, records, ct) : null;
-        return ServiceResult.Success(new AvailableResponse(tightest.Available, deepest.OnHand, deepest.Allocated, unit));
+        return ServiceResult.Success(new AvailableResponse(tightest.Available, deepest.OnHand, deepest.Allocated, unit, titled));
     }
 }
 

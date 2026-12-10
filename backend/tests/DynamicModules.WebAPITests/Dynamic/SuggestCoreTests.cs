@@ -188,6 +188,9 @@ public sealed class SuggestCoreTests : IDisposable
         await CreateAsync(Hold, ("物件", thing), ("地點", place), ("數量", 5m), ("說明", "保留"));
         var available = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Hold}/available?dims={thing},{place}"));
         available.GetProperty("available").GetDecimal().Should().Be(10m);   // 12＋3－5，已到期的 30 不計
+        available.GetProperty("dims").EnumerateArray().Select(d => d.GetProperty("title").GetString()).Should().Equal("物件甲", "地點甲");   // #251
+        var blank = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Hold}/available?dims={thing},"));
+        blank.GetProperty("dims")[1].ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null, "沒指定的維度保留位置");
         var report = await JsonOf(await _admin.GetAsync($"{Base}/allocations/{Hold}/availability"));
         report.GetProperty("dimLabels").GetArrayLength().Should().Be(2);
         var row = report.GetProperty("rows").EnumerateArray().Single();
