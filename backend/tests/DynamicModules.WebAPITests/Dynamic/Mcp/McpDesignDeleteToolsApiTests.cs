@@ -97,6 +97,9 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         b.GetProperty("name").GetString().Should().Contain("你看不到的引用來源");
     }
 
+    private static string LayoutSortedBy(string? sortKey) => DashboardLayout.Serialize(new DashboardLayout(
+        [new DashboardCard("c1", 1, null, "bar", 0, 0, 6, 4, CardOptions.None with { SortKey = sortKey })]));
+
     /// <summary>有設計器讀取、新增、修改、刪除權的一般使用者（沒有任何模組權限），連線用全部範圍的權杖。</summary>
     private async Task<McpClient> DesignerWithoutModuleRead(string userId)
     {
@@ -378,6 +381,53 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         // 對照：有讀取權的管理員看得到這個共用檢視
         Blockers(await Call("delete_field", FieldArgs(f.Id, await VersionOf(key))))
             .Should().Contain(b => b.GetProperty("kind").GetString() == "view" && b.GetProperty("id").GetInt64() == viewId);
+    }
+
+    /// <summary>
+    /// 審查 r2 M5：儀表板 D 指派給甲乙，母版與甲的個人版都沒引用 F，只有乙的個人版引用。甲刪 F 照樣被擋，
+    /// 個人版只回通用遮罩（不說是哪張儀表板）；甲自己的個人版也引用 F 之後，才列出 D 的名稱與 id。
+    /// </summary>
+    [Fact]
+    public async Task DeleteField_OnlyOthersPersonalDashboard_Masked_OwnPersonalListed()
+    {
+        var key = await CreateModule(_admin);
+        var f = await AddField(_admin, key, "text");
+        await Deactivate(f.Id);
+        EnsureUser(_app, "sales01", u => (u.IsDemoAccount, u.MustChangePassword) = (false, false));
+        long dashboardId = 0;
+        AuthDb(db =>
+        {
+            var group = new PermissionGroup { Key = PermissionGroup.GeneratedKeyPrefix + Guid.NewGuid().ToString("N")[..8], NameI18n = new() };
+            db.Set<PermissionGroup>().Add(group);
+            db.SaveForTests();
+            db.Set<UserGroupMapping>().AddRange(new UserGroupMapping { GroupId = group.Id, UserId = "admin" }, new UserGroupMapping { GroupId = group.Id, UserId = "sales01" });
+            var dashboard = new Dashboard
+            {
+                OwnerUserId = null, NameI18n = TestI18n.ZhOnly("甲乙共用看板"), LayoutJson = LayoutSortedBy(null),
+                Assignments = [new DashboardAssignment { GroupId = group.Id }],
+            };
+            db.Set<Dashboard>().Add(dashboard);
+            db.SaveForTests();
+            db.Set<DashboardPersonalVersion>().Add(new DashboardPersonalVersion
+                { DashboardId = dashboard.Id, UserId = "sales01", LayoutJson = LayoutSortedBy($"main:{f.Id}:"), BaseVersion = 1 });
+            dashboardId = dashboard.Id;
+        });
+
+        var res = await Call("delete_field", FieldArgs(f.Id, await VersionOf(key)));
+
+        Code(res).Should().Be(McpErrorCodes.Conflict, res.GetRawText());
+        Confirmations().Should().Be(0);
+        FieldExists(f.Id).Should().BeTrue();
+        BlockerNames(res).Should().NotContain(n => n.Contains("甲乙共用看板"));
+        Blockers(res).Should().NotContain(b => b.GetProperty("kind").GetString() == "dashboard");
+        var personal = Blockers(res).Should().ContainSingle(b => b.GetProperty("kind").GetString() == "personalDashboard").Subject;
+        ShouldBeMasked(personal);
+
+        AuthDb(db => db.Set<DashboardPersonalVersion>().Add(new DashboardPersonalVersion
+            { DashboardId = dashboardId, UserId = "admin", LayoutJson = LayoutSortedBy($"main:{f.Id}:"), BaseVersion = 1 }));
+        var mine = Blockers(await Call("delete_field", FieldArgs(f.Id, await VersionOf(key))))
+            .Should().ContainSingle(b => b.GetProperty("kind").GetString() == "personalDashboard").Subject;
+        (mine.GetProperty("id").GetInt64(), mine.GetProperty("name").GetString()).Should().Be((dashboardId, "甲乙共用看板"));
     }
 
     /// <summary>預演時帶的 moduleVersion 已不是現在的版本：stale，不建碼（§7.4）。</summary>
