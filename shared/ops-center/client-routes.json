@@ -45,6 +45,7 @@
     "/system/period-locks",
     "/system/policies",
     "/system/users",
+    "/system/work-calendar",
     "/tasks",
     "/verify-email"
   ]
