@@ -9,7 +9,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -67,7 +68,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 60
         },
         "health": {
           "overall": "unknown",
@@ -87,7 +89,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -246,7 +249,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -305,7 +309,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -365,7 +370,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -425,7 +431,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -483,7 +490,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -541,7 +549,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -600,7 +609,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -659,7 +669,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -718,7 +729,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -776,7 +788,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -833,7 +846,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -890,7 +904,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -949,7 +964,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -1008,7 +1024,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -1067,7 +1084,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -1126,7 +1144,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "fine",
@@ -1176,7 +1195,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -1232,7 +1252,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -1297,7 +1318,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -1356,7 +1378,8 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "postgres"
+          "database": "postgres",
+          "pushIntervalMinutes": 1
         },
         "health": {
           "overall": "ok",
@@ -1415,7 +1438,187 @@
         "instance": {
           "version": "1.2.0",
           "commit": "50309a766abc",
-          "database": "mysql"
+          "database": "mysql",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "推送間隔缺",
+      "path": "/instance/pushIntervalMinutes",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres"
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "推送間隔 0",
+      "path": "/instance/pushIntervalMinutes",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 0
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "推送間隔給成字串",
+      "path": "/instance/pushIntervalMinutes",
+      "body": {
+        "schema": "fw.push.v1",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": "1"
         },
         "health": {
           "overall": "ok",

@@ -46,7 +46,7 @@ export function item(o: Partial<OpenItem> = {}): OpenItem {
 export function snapshot(generated: number, open: OpenItem[], o: Partial<Snapshot> = {}): Snapshot {
   const base = {
     schema: "fw.push.v1" as const, generatedUtc: iso(generated),
-    instance: { version: "1.2.0", commit: "abc1234", database: "postgres" },
+    instance: { version: "1.2.0", commit: "abc1234", database: "postgres", pushIntervalMinutes: 1 },
     health: { overall: "ok", checks: [{ code: "db.connect", status: "ok" }] },
     open, openTruncated: 0, resolved: [], ...o,
   };

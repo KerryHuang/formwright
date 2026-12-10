@@ -109,6 +109,7 @@ public class OpsCenterPushTests : IDisposable
         var body = JsonNode.Parse(json)!;
         body["schema"]!.GetValue<string>().Should().Be("fw.push.v1");
         body["instance"]!["version"]!.GetValue<string>().Should().Be("1.2.0");
+        body["instance"]!["pushIntervalMinutes"]!.GetValue<int>().Should().Be(1, "政策「事件推送間隔」出廠 1 分鐘，隨快照送給維運中心（審查 S2）");
         body["resolved"]!.AsArray().Should().BeEmpty("第一次推送沒有水位，之前結案的不送");
         var item = body["open"]![0]!;
         item["moduleKey"]!.GetValue<string>().Should().Be("sample_orders");

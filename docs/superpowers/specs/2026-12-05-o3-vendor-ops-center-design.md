@@ -231,6 +231,7 @@ D1 migration 是部署時套用的 SQL 檔，不是執行期 DDL（鐵則 5 照�
 | `generatedUtc` | 組快照的時間（毫秒精度） | 應用程式時鐘 |
 | `instance.version`、`instance.commit` | 版本、commit | `IOpsEnvironment` |
 | `instance.database` | `sqlite`／`postgres` | `IDatabaseInfo.Provider` |
+| `instance.pushIntervalMinutes` | 產品目前的推送間隔（分鐘，1–1440；o3c r2 實作定，主控裁決待使用者確認） | 政策 `ops.centerPushMinutes` |
 | `health.overall` | `ok`、`warning`、`critical`、`unknown`（還沒有任何檢查結果，例如剛啟動全部是 `pending`；o3c 實作定） | 監控總覽同一個計算 |
 | `health.checks[]` | `code`、`status`（不含數值） | `Dynamic_HealthCheck` 目前投影 |
 | `open[]` | 未結（開啟、已確認）的事件，每件下列欄位 | `Dynamic_OpsIncident` |
@@ -365,7 +366,9 @@ signature = base64url(HMAC-SHA256(key, canonical))
 
 ### 6.3 推送逾時
 
-- 每分鐘的 cron 看每個雲端實例的最後心跳；超過 `push.staleMinutes`（出廠 10 分鐘）沒收到推送就記 `stale` 並推播「推送中斷」，恢復時推「推送恢復」（同一則訊息回覆「推送中斷」）。實際門檻是 `push.staleMinutes`＋`push.heartbeatWriteMinutes`（出廠 20 分鐘；o3c r2 實作定，審查 S1）：快照沒變時心跳最多晚一個合併間隔才寫，產品排程器的 tick 與慢工作又會再晚一點，只加 1 分鐘的餘裕會在推送正常時誤報「中斷→恢復」；寧可晚報、不誤報。
+- 每分鐘的 cron 看每個雲端實例的最後心跳；超過 `push.staleMinutes`（出廠 10 分鐘）沒收到推送就記 `stale` 並推播「推送中斷」，恢復時推「推送恢復」（同一則訊息回覆「推送中斷」）。實際門檻是 max(`push.staleMinutes`, 產品推送間隔 × 2)＋`push.heartbeatWriteMinutes`（出廠 20 分鐘；o3c r2 實作定，審查 S1、S2）：
+  - 加上心跳合併間隔：快照沒變時心跳最多晚一個合併間隔才寫，產品排程器的 tick 與慢工作又會再晚一點，只加 1 分鐘的餘裕會在推送正常時誤報「中斷→恢復」；寧可晚報、不誤報。
+  - 產品推送間隔 × 2：推送間隔是雲端客戶可以調的政策（1–60 分鐘）。快照帶上 `instance.pushIntervalMinutes`，維運中心存在實例列（快照沒變、只有間隔變了也會寫），門檻至少容得下漏一輪；客戶調成 15 分鐘時門檻是 40 分鐘，不會每輪交替推「中斷／恢復」。主控裁決（2026-12-10，待使用者確認）：選「快照帶間隔、維運中心放寬」，不限制客戶可調的範圍。
 - 實例在控制台設成「靜音」時，這個實例的推送中斷、雲端事件都不推播（控制台照常看得到；o3c 實作定）。
 - 同一實例的探測目標是 `down` 時不推「推送中斷」（根因是整台掛了，已經推過一次）。
 

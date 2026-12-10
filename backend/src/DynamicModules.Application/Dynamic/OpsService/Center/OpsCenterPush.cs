@@ -8,6 +8,7 @@ using DynamicModules.Application.Common;
 using DynamicModules.Application.Dynamic.OpsService.Incidents;
 using DynamicModules.Application.Dynamic.OpsService.Monitor;
 using DynamicModules.Application.Dynamic.OpsService.Scheduling;
+using DynamicModules.Application.Dynamic.PolicyService;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Ops;
 using DynamicModules.Domain.Policies;
@@ -47,7 +48,7 @@ public sealed class OpsCenterPushJob : IScheduledJob
 /// </summary>
 public sealed class OpsCenterPush(
     IOpsCenterClient client, IOpsEnvironment env, IDatabaseInfo database, ISystemSettingRepository settings, IOpsIncidentRepository incidents,
-    OpsMonitorReader monitor, ISender sender, IIncidentInbox inbox, TimeProvider time, ILogger<OpsCenterPush> logger)
+    OpsMonitorReader monitor, ISender sender, IIncidentInbox inbox, CachedSystemPolicy policy, TimeProvider time, ILogger<OpsCenterPush> logger)
 {
     public async Task RunRoundAsync(Func<JobLeaseFence?> fence, CancellationToken ct)
     {
@@ -61,7 +62,9 @@ public sealed class OpsCenterPush(
         var resolved = watermark is { } w
             ? await incidents.ListResolvedAfterAsync(w.Utc, w.Id, PushSnapshot.MaxResolved, ct)
             : [];
-        var built = PushSnapshot.Build(generated, new PushSnapshot.Instance(env.Version, env.Commit, database.Provider),
+        // 推送間隔隨快照送出：維運中心據此放寬這個實例的中斷門檻（§6.3，o3c r2 審查 S2）
+        var interval = await policy.IntAsync(PolicyCatalog.OpsCenterPushMinutes, ct);
+        var built = PushSnapshot.Build(generated, new PushSnapshot.Instance(env.Version, env.Commit, database.Provider, interval),
             OpsMonitorReader.Overall(states.Select(s => s.Status)), states.Select(s => (s.Code, s.Status)).ToList(), unresolved, resolved);
         var through = resolved.Count > 0 ? built.Through : watermark is null ? new TelemetryCursor(generated, long.MaxValue) : null;
 
@@ -204,7 +207,8 @@ public static partial class PushSnapshot
 
     public const string Schema = "fw.push.v1";
 
-    public sealed record Instance(string Version, string Commit, string Database);
+    /// <summary>實例資訊；<see cref="PushIntervalMinutes"/> 是政策「事件推送間隔」目前的值（契約範圍 1–1440，超出就夾到範圍內）。</summary>
+    public sealed record Instance(string Version, string Commit, string Database, int PushIntervalMinutes);
 
     /// <summary>組好的快照：原文、雜湊、放進去的未結件數、結案清單放到哪裡（成功後水位推進到這裡）。</summary>
     public sealed record Built(string Json, string Hash, int OpenCount, int Truncated, TelemetryCursor? Through);
@@ -244,6 +248,7 @@ public static partial class PushSnapshot
             version = VersionOr(instance.Version),
             commit = CommitPattern().IsMatch(instance.Commit) ? instance.Commit : "unknown",
             database = instance.Database is "postgres" ? "postgres" : "sqlite",
+            pushIntervalMinutes = Math.Clamp(instance.PushIntervalMinutes, 1, 1440),
         };
 
         string Compose(List<Dictionary<string, object?>> open, int resolvedCount, out string hash)

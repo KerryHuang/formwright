@@ -55,7 +55,7 @@ export interface OpenItem {
 export interface Snapshot {
   schema: "fw.push.v1";
   generatedUtc: string;
-  instance: { version: string; commit: string; database: string };
+  instance: { version: string; commit: string; database: string; pushIntervalMinutes: number };
   health: { overall: string; checks: { code: string; status: string }[] };
   open: OpenItem[];
   openTruncated: number;
@@ -75,6 +75,7 @@ interface InstanceRow {
   last_generated_utc: string | null;
   last_batch: string | null;
   last_push_utc: string | null;
+  push_interval_minutes: number | null;
   push_state: "unknown" | "ok" | "stale";
   push_state_since_utc: string | null;
   stale_notified: number;
@@ -215,7 +216,8 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
   const settings = await loadSettings(db);
   const nowIso = iso(now);
   const inst = await db.first<InstanceRow>(
-    `SELECT id, name, muted, last_snapshot_hash, last_generated_utc, last_batch, last_push_utc, push_state, push_state_since_utc, stale_notified
+    `SELECT id, name, muted, last_snapshot_hash, last_generated_utc, last_batch, last_push_utc, push_interval_minutes, push_state,
+            push_state_since_utc, stale_notified
        FROM instance WHERE id = ?`, instanceId,
   );
   if (!inst) return reply(401, { code: "unknownKey" });
@@ -245,14 +247,16 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
   };
 
   if (snap.snapshotHash === inst.last_snapshot_hash) {
-    // 快照沒變：只合併寫心跳（§5.4 第 1 步、O3-AC16）；從中斷或未知狀態回來時一定寫
+    // 快照沒變：只合併寫心跳（§5.4 第 1 步、O3-AC16）；從中斷或未知狀態回來、或產品的推送間隔改了時一定寫
     const due = inst.last_push_utc === null || Date.parse(inst.last_push_utc) <= now - heartbeatMs;
-    if (due || recovering) {
+    const intervalChanged = inst.push_interval_minutes !== snap.instance.pushIntervalMinutes;
+    if (due || recovering || intervalChanged) {
       stmts.push(db.stmt(
         `UPDATE instance SET last_push_utc = ?1, push_state = 'ok',
-           push_state_since_utc = CASE WHEN push_state = 'ok' THEN push_state_since_utc ELSE ?1 END, stale_notified = 0
+           push_state_since_utc = CASE WHEN push_state = 'ok' THEN push_state_since_utc ELSE ?1 END, stale_notified = 0,
+           push_interval_minutes = ?4
          WHERE id = ?2 AND push_state = ?3`,
-        nowIso, inst.id, inst.push_state,
+        nowIso, inst.id, inst.push_state, snap.instance.pushIntervalMinutes,
       ));
       stmts.push(...recoveryStmts({ sql: `EXISTS (SELECT 1 FROM instance WHERE id = ? AND push_state = 'ok' AND last_push_utc = ?)`, params: [inst.id, nowIso] }));
       stmts.push(db.stmt(`UPDATE push_key SET last_used_utc = ? WHERE key_id = ?`, nowIso, keyId));
@@ -274,10 +278,10 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
   stmts.push(db.stmt(
     `UPDATE instance SET last_snapshot_hash = ?1, last_generated_utc = ?2, last_batch = ?3, version = ?4, commit_sha = ?5, database = ?6,
        last_push_utc = ?7, push_state = 'ok', push_state_since_utc = CASE WHEN push_state = 'ok' THEN push_state_since_utc ELSE ?7 END,
-       stale_notified = 0
+       stale_notified = 0, push_interval_minutes = ?11
      WHERE id = ?8 AND last_batch IS ?9 AND last_generated_utc IS ?10`,
     snap.snapshotHash, snap.generatedUtc, batchId, snap.instance.version, snap.instance.commit, snap.instance.database, nowIso,
-    inst.id, inst.last_batch, inst.last_generated_utc,
+    inst.id, inst.last_batch, inst.last_generated_utc, snap.instance.pushIntervalMinutes,
   ));
   const guard: Guard = { sql: `EXISTS (SELECT 1 FROM instance WHERE id = ? AND last_batch = ?)`, params: [inst.id, batchId] };
   const g = ` AND ${guard.sql}`;
@@ -435,11 +439,12 @@ export interface CronContext {
 }
 
 /**
- * 推送中斷判定門檻（§6.3，o3c r2 審查 S1）：push.staleMinutes＋心跳合併間隔。快照沒變時心跳最多晚一個合併間隔才寫，
- * 產品排程器的 tick 與慢工作又會再晚一點；門檻加上整個合併間隔，寧可晚報、不在推送正常時誤報「中斷→恢復」。
+ * 推送中斷判定門檻（§6.3，o3c r2）：max(push.staleMinutes, 產品推送間隔 × 2)＋心跳合併間隔。
+ * 快照沒變時心跳最多晚一個合併間隔才寫，產品排程器的 tick 與慢工作又會再晚一點；門檻加上整個合併間隔，寧可晚報、不誤報（審查 S1）。
+ * 客戶把推送間隔調大時（快照帶來的 pushIntervalMinutes），門檻至少容得下漏一輪，不會每輪交替推「中斷／恢復」（審查 S2）。
  */
-export function staleThresholdMinutes(settings: Settings): number {
-  return settings.int("push.staleMinutes") + settings.int("push.heartbeatWriteMinutes");
+export function staleThresholdMinutes(settings: Settings, pushIntervalMinutes: number | null = null): number {
+  return Math.max(settings.int("push.staleMinutes"), (pushIntervalMinutes ?? 0) * 2) + settings.int("push.heartbeatWriteMinutes");
 }
 
 /**
@@ -448,15 +453,17 @@ export function staleThresholdMinutes(settings: Settings): number {
  */
 export async function runPushStale(c: CronContext): Promise<number> {
   const now = c.rt.now();
+  // 先用最小門檻（不看產品間隔）撈候選，再逐實例套各自的門檻
   const cutoff = iso(now - staleThresholdMinutes(c.settings) * MINUTE);
-  const rows = await c.db.all<InstanceRow & { probe_down: number }>(
-    `SELECT i.id, i.name, i.muted, i.last_push_utc, i.push_state, i.push_state_since_utc, i.stale_notified,
+  const candidates = await c.db.all<InstanceRow & { probe_down: number }>(
+    `SELECT i.id, i.name, i.muted, i.last_push_utc, i.push_interval_minutes, i.push_state, i.push_state_since_utc, i.stale_notified,
             EXISTS (SELECT 1 FROM probe_target t WHERE t.instance_id = i.id AND t.enabled = 1 AND t.state = 'down') AS probe_down
        FROM instance i
       WHERE i.last_push_utc IS NOT NULL AND i.last_push_utc < ? AND (i.push_state != 'stale' OR i.stale_notified = 0)
       ORDER BY i.id`,
     cutoff,
   );
+  const rows = candidates.filter((r) => Date.parse(r.last_push_utc!) < now - staleThresholdMinutes(c.settings, r.push_interval_minutes) * MINUTE);
   if (rows.length === 0) return 0;
   const channels = pushStaleChannels(c.settings);
   const nowIso = iso(now);

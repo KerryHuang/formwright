@@ -355,6 +355,31 @@ describe("O3-AC17 推送中斷與探測掛掉的抑制", () => {
     expect((await outbox()).filter((o) => o.kind === "push").map((o) => o.dedupe_key)).toEqual([`push:c-001:stale:${iso(T0 + 25 * MINUTE)}`]);
   });
 
+  it("審查 S2：產品推送間隔調成 15 分鐘（快照沒變也記下）→ 門檻 max(10, 15×2)＋10＝40 分鐘；照間隔推送不會交替推「中斷／恢復」", async () => {
+    const h = pushHarness();
+    const s = snapshot(T0, [item()]);
+    await h.push(s);
+    h.clock.advance(MINUTE);
+    const slow = { ...s, generatedUtc: iso(h.clock.t), instance: { ...s.instance, pushIntervalMinutes: 15 } };
+    expect(await (await h.push(slow)).json()).toEqual({ code: "unchanged" });
+    expect(await rows(`SELECT push_interval_minutes, last_push_utc FROM instance`)).toEqual([
+      { push_interval_minutes: 15, last_push_utc: iso(h.clock.t) },
+    ]);
+    const c = { db: db(), rt: h.rt, env: CHANNEL_ENV, settings: await loadSettings(db()) };
+    // 每 15 分鐘推一次、連續 4 輪：每次檢查都不算中斷
+    for (let n = 0; n < 4; n++) {
+      h.clock.advance(15 * MINUTE);
+      expect(await runPushStale(c)).toBe(0);
+      await h.push({ ...slow, generatedUtc: iso(h.clock.t) });
+    }
+    const last = h.clock.t;
+    h.clock.advance(40 * MINUTE);
+    expect(await runPushStale(c)).toBe(0);
+    h.clock.advance(MINUTE);
+    expect(await runPushStale(c)).toBe(1);
+    expect((await outbox()).filter((o) => o.kind === "push").map((o) => o.dedupe_key)).toEqual([`push:c-001:stale:${iso(last + 41 * MINUTE)}`]);
+  });
+
   it("從沒推過的實例不算中斷", async () => {
     const h = pushHarness();
     h.clock.advance(DAY);

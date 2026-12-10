@@ -13,7 +13,7 @@ namespace DynamicModules.ApplicationTests.Dynamic.Ops;
 public class PushSnapshotTests
 {
     private static readonly DateTime T0 = new(2026, 12, 8, 1, 0, 0, DateTimeKind.Utc);
-    private static readonly PushSnapshot.Instance Inst = new("1.2.0", "abc1234", "postgres");
+    private static readonly PushSnapshot.Instance Inst = new("1.2.0", "abc1234", "postgres", 1);
 
     private static OpsIncident Incident(long id, IncidentSeverity severity = IncidentSeverity.Warning, string? fingerprint = null,
         string titleParams = """{"exceptionType":"InvalidOperationException"}""", int minutes = 0) => new()
@@ -93,7 +93,7 @@ public class PushSnapshotTests
         var incidents = Enumerable.Range(1, 200).Select(i => Longest(i, minutes: i)).ToList();
         var resolved = Enumerable.Range(1, 200).Select(i => ResolvedAt(1000 + i, minutes: i)).ToList();
         var checks = Enumerable.Range(0, 100).Select(i => (i.ToString("d3") + new string('c', 97), "notApplicable")).ToList();
-        var inst = new PushSnapshot.Instance("1" + new string('9', 49), new string('f', 64), "postgres");
+        var inst = new PushSnapshot.Instance("1" + new string('9', 49), new string('f', 64), "postgres", 1440);
 
         var built = PushSnapshot.Build(T0, inst, "critical", checks, incidents, resolved);
 

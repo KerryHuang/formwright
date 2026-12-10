@@ -10,6 +10,7 @@ CREATE TABLE instance (
   version TEXT,
   commit_sha TEXT,
   database TEXT,
+  push_interval_minutes INTEGER,            -- 產品自己的推送間隔（快照帶來，§5.2）：中斷門檻依它放寬（§6.3，o3c r2）
   last_snapshot_hash TEXT,
   last_generated_utc TEXT,                   -- 防重放：較舊的快照回 409（§5.3 第 6 步）
   last_batch TEXT,                           -- 最近一次套用快照的批次識別（UUID）：同一批的事件寫入以它為條件，並行的兩份快照只有一份成立
