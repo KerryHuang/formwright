@@ -22,6 +22,12 @@ public sealed class AuditContext
     /// <summary>這次變更讓有人取得（true）或只有收回（false）設計器或權限設定；非 null 時開 privilege.changed（權限軸設計 §9）。</summary>
     public bool? PrivilegeChanged { get; private set; }
 
+    /// <summary>
+    /// 這次實際改變了某人的系統權限（含經群組成員、刪群組間接取得或失去）：稽核列提升為 HighRisk，不看動作登記的級別
+    /// （後端規範「授予或收回高權限的稽核標 HighRisk」，hr1a 審查必修 4）。
+    /// </summary>
+    public bool HighRisk { get; private set; }
+
     /// <summary>這次變更要開的帳號安全事件代碼（登記在 <c>SecurityIncidents.AccountEventTitles</c>，帳號安全設計 §8.10）。</summary>
     public IReadOnlyList<string> SecurityEvents => _securityEvents;
 
@@ -76,6 +82,12 @@ public sealed class AuditContext
         if (Outermost) PrivilegeChanged = granted;
     }
 
+    /// <summary>handler 比對持有者快照後發現有人的系統權限改變時標記；稽核列寫 HighRisk。</summary>
+    public void MarkHighRisk()
+    {
+        if (Outermost) HighRisk = true;
+    }
+
     /// <summary>handler 標記要開的帳號安全事件；<see cref="Behaviors.AuditBehavior{TReq,TRes}"/> 寫完稽核列後在同一交易開事件。</summary>
     public void MarkSecurityEvent(string code)
     {
@@ -89,6 +101,7 @@ public sealed class AuditContext
         Skipped = false;
         AdminChanged = null;
         PrivilegeChanged = null;
+        HighRisk = false;
         TargetId = null;
         TargetLabel = null;
         Summary = null;

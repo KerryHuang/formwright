@@ -45,7 +45,7 @@ public sealed class SystemPrivilegeHolders(IPermissionRepository permissions, Au
     /// <summary>
     /// 前後有效值不同的人就是異動者；有人就寫 <c>privilegeHolders</c> 明細並標記安全事件。設計器與權限設定有異動才發 <c>privilege.changed</c>
     /// （任一人多了任一項就是 granted，只有收回才是 revoked）；有人開始持有組織管理另發 <c>organization.granted</c>（HRM 設計 §7.3），
-    /// 只收回組織管理只記稽核。沒有異動就不發，只記稽核。
+    /// 只收回組織管理只記稽核。有人異動時稽核一律標 HighRisk（含經群組成員、刪群組）。沒有異動就不發，只記稽核。
     /// </summary>
     public void Report(PrivilegeHolderSnapshot before, PrivilegeHolderSnapshot after)
     {
@@ -69,6 +69,7 @@ public sealed class SystemPrivilegeHolders(IPermissionRepository permissions, Au
         }
         if (changes.Count == 0) return;
         audit.Detail("privilegeHolders", new PrivilegeHolderChanges(changes.Count, changes.Count > MaxItems, changes.Take(MaxItems).ToList()));
+        audit.MarkHighRisk();
         if (designerOrPermission) audit.MarkPrivilegeChanged(granted);
         if (organizationGranted) audit.MarkSecurityEvent(OpsService.Incidents.SecurityIncidents.OrganizationGrantedCode);
     }
