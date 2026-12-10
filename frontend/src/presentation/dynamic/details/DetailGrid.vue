@@ -287,7 +287,9 @@ function availabilityHint(f: SchemaField, r: DetailRowState): string | null {
     const unit = top.unit ?? '';
     const deep = dims.slice(1).some((d) => d !== null) ? lookup(h.allocationModuleKey, dims) : null;
     // 括號裡是最細那層指定到的記錄名稱（例：某個倉），看不到標題比照可用量報表（D-58）
-    const title = deep?.dims?.[dims.findLastIndex((d) => d !== null)]?.title;
+    const dim = deep?.dims?.[dims.findLastIndex((d) => d !== null)];
+    // 空白標題（記錄沒填標題欄）用 #Id 代替，不留空括號
+    const title = dim?.title === '' ? `#${dim.id}` : dim?.title;
     return deep?.available !== null && deep?.available !== undefined
       ? t('ledger.availableWithin', { n: top.available, unit, dim: title ?? t('dynamic.reference.restricted'), m: deep.available })
       : t('ledger.available', { n: top.available, unit });
