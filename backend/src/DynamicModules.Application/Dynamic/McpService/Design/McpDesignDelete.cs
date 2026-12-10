@@ -96,14 +96,16 @@ public sealed class McpDesignDeletePreviewHandler(IRequestChannel channel, ISend
     }
 
     /// <summary>
-    /// 目標版本（§7.7）：目標、模組 <c>Version</c>、清除筆數與排序後的擋下項目的雜湊。擋下項目只取種類、所在模組、id、筆數，不取名稱
+    /// 目標版本（§7.7）：目標、模組 id 與 <c>Version</c>、清除筆數與排序後的擋下項目的雜湊。擋下項目只取種類、所在模組、id、筆數，不取名稱
     /// （名稱依請求語系，同一個目標換語系不該變版本）。確認時在交易內重算，不符就 confirmation_invalid。
+    /// 模組 id 不重用（審查 r1 M1）：預演後模組被刪、再建同代碼同版本的模組，id 不同，舊確認碼不會刪到沒預演過的新模組；欄位 id 同理。
     /// </summary>
     internal static string Fingerprint(long? fieldId, Module module, DeleteCheckResponse check)
     {
         var blockers = string.Join(";", check.Blockers.Select(b => $"{b.Kind}|{b.ModuleKey}|{b.Id}|{b.Count}").Order(StringComparer.Ordinal));
         var p = check.Purge;
-        var text = $"{fieldId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? module.Key}|{module.Version}|{p.Records}/{p.IndexRows}/{p.HistoryRows}|{blockers}";
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var text = $"{fieldId?.ToString(inv) ?? module.Key}|{module.Id.ToString(inv)}|{module.Version}|{p.Records}/{p.IndexRows}/{p.HistoryRows}|{blockers}";
         return "designDelete:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32];
     }
 }

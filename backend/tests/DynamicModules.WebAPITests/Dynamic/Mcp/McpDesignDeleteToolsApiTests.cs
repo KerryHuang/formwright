@@ -213,6 +213,70 @@ public sealed class McpDesignDeleteToolsApiTests : IAsyncLifetime
         Audits("field.delete").Should().BeEmpty();
     }
 
+    /// <summary>
+    /// 審查 r1 S1：模組版本不變、只有清除筆數改變（預演後軟刪一筆帶著這個欄位鍵的記錄），確認回 confirmation_invalid，欄位還在。
+    /// 記錄留著這個欄位的空值（存檔時空值會被拿掉，這裡直接寫進資料庫模擬既有資料）：不算資料、不擋刪除，但鍵在記錄裡，軟刪除後要一併清除。
+    /// </summary>
+    [Fact]
+    public async Task DeleteField_PurgeCountChangedAfterPreview_SameVersion_ConfirmationInvalid()
+    {
+        var key = await CreateModule(_admin);
+        var title = await TitleKey(_admin, key);
+        var f = await AddField(_admin, key, "text");
+        await Activate(_admin, key);
+        var res = await _admin.PostAsJsonAsync($"{Base}/modules/{key}/records",
+            new { values = new Dictionary<string, object?> { [title] = "待作廢的工單" } });
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        var recordId = (await JsonOf(res)).GetProperty("id").GetInt64();
+        AuthDb(db =>
+        {
+            var row = db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == recordId);
+            var values = System.Text.Json.Nodes.JsonNode.Parse(row.ValuesJson)!.AsObject();
+            values[f.Key] = "";
+            row.ValuesJson = values.ToJsonString();
+        });
+        await Deactivate(f.Id);
+        var version = await VersionOf(key);
+        var args = FieldArgs(f.Id, version);
+        var preview = await Call("delete_field", args);
+        var code = ConfirmCode(preview);
+        var before = preview.GetProperty("data").GetProperty("preview").GetProperty("purge").GetProperty("records").GetInt32();
+
+        var rv = Uri.EscapeDataString(Query(_app, db => db.Set<DynamicModules.Domain.Entities.Dynamic.Record>().Single(r => r.Id == recordId).RowVersion));
+        (await _admin.DeleteAsync($"{Base}/records/{recordId}?rowVersion={rv}")).EnsureSuccessStatusCode();
+        (await VersionOf(key)).Should().Be(version, "軟刪記錄不改模組版本");
+        var again = await Call("delete_field", FieldArgs(f.Id, version));
+        again.GetProperty("data").GetProperty("preview").GetProperty("purge").GetProperty("records").GetInt32()
+            .Should().Be(before + 1, "只有清除筆數改變");
+
+        var confirm = await Call("delete_field", WithCode(args, code));
+        Code(confirm).Should().Be(McpErrorCodes.ConfirmationInvalid, confirm.GetRawText());
+        FieldExists(f.Id).Should().BeTrue();
+        Audits("field.delete").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// 審查 r1 M1：預演草稿 A 後，人在設計器刪掉 A、再建同代碼同版本的 B；舊確認碼回 confirmation_invalid，B 還在
+    /// （目標版本含模組 id，id 不重用）。刪欄位不會有同樣的情形：重建的欄位是新 id，舊參數只會找不到。
+    /// </summary>
+    [Fact]
+    public async Task DeleteModule_RecreatedSameKeyAfterPreview_ConfirmationInvalid()
+    {
+        var key = await CreateModule(_admin);
+        var version = await VersionOf(key);
+        var args = ModuleArgs(key, version);
+        var code = ConfirmCode(await Call("delete_module", args));
+
+        (await _admin.DeleteAsync($"{Base}/modules/{key}?purged=0")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await CreateModule(_admin, key);
+        (await VersionOf(key)).Should().Be(version, "重建的模組從同一個版本開始");
+
+        var res = await Call("delete_module", WithCode(args, code));
+        Code(res).Should().Be(McpErrorCodes.ConfirmationInvalid, res.GetRawText());
+        ModuleExists(key).Should().BeTrue();
+        Audits("module.delete").Should().ContainSingle("只有人在設計器刪 A 那一次");
+    }
+
     /// <summary>預演時帶的 moduleVersion 已不是現在的版本：stale，不建碼（§7.4）。</summary>
     [Fact]
     public async Task DeleteField_StaleVersion_Stale_NoCode()
