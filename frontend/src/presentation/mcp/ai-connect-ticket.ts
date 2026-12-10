@@ -5,7 +5,7 @@
 export const AI_CONNECT_PATH = '/account/ai-connect';
 const STORAGE_KEY = 'fw.aiConnect.hash';
 // 同意頁讀完暫存就刪，使用中的憑證只在記憶體；頁面被 401／403 導走時要靠它重新暫存（#284）
-let heldTicket: string | null = null;
+let held: { ticket: string } | null = null;
 
 export interface AiConnectFragment {
   ticket: string | null;
@@ -27,15 +27,28 @@ export interface RouteTarget {
  */
 export const isAiConnectRoute = (to: Pick<RouteTarget, 'matched'>) => to.matched.some((r) => r.path === AI_CONNECT_PATH);
 
-/** 同意頁登記使用中的憑證；用掉或離開頁面時傳 null。 */
-export function holdAiConnectTicket(ticket: string | null): void {
-  heldTicket = ticket;
+/** 同意頁登記使用中的憑證；回傳的函式在用掉或離開頁面時呼叫，只放掉自己登記的那一次。 */
+export function holdAiConnectTicket(ticket: string): () => void {
+  const mine = { ticket };
+  held = mine;
+  return () => {
+    if (held === mine) held = null;
+  };
+}
+
+/** 使用者登出＝放棄同意流程：暫存的憑證不留在分頁裡。 */
+export function clearAiConnectStash(): void {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // 存取不了（隱私模式）代表當初也沒存進去
+  }
 }
 
 /** 要導去登入頁時的 redirect：同意頁就把片段暫存、只回標準路徑；其他頁照舊回完整路徑。 */
 export function loginRedirectOf(to: RouteTarget): string {
   if (!isAiConnectRoute(to)) return to.fullPath;
-  const hash = to.hash || (heldTicket ? `#${new URLSearchParams({ t: heldTicket })}` : '');
+  const hash = to.hash || (held ? `#${new URLSearchParams({ t: held.ticket })}` : '');
   try {
     if (hash) sessionStorage.setItem(STORAGE_KEY, hash);
   } catch {

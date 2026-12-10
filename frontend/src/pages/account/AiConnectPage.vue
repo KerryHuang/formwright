@@ -11,11 +11,13 @@ import { scopeText } from 'src/presentation/mcp/token-text';
 import { leftoverMessages } from 'src/presentation/dynamic/designer/api-error';
 import { dynamicApi } from 'src/services/api/dynamic-api';
 import type { ApiError } from 'src/services/api/http';
+import { useIdentityStore } from 'src/stores/use-identity-store';
 
 // AI 服務連接器同意頁（mcp4 設計 §7、§10.1）。能不能連、可勾哪些範圍、要不要重新驗證都由後端 inspect 算好，前端只照著顯示；
 // client 名稱是對方自報的文字，一律用文字插值（不用 v-html）。允許、拒絕成功後整頁導回 AI 服務。
 const { t, te } = useI18n();
 const route = useRoute();
+const identity = useIdentityStore();
 
 type View = 'loading' | 'invalid' | 'blocked' | 'form';
 const view = ref<View>('loading');
@@ -23,6 +25,8 @@ const reason = ref<string | null>(null);
 const reasonHost = ref<string | null>(null);
 const info = ref<McpOAuthInspect | null>(null);
 let ticket: string | null = null;
+let releaseTicket = () => {};
+let unmounted = false;
 
 const scopes = ref<string[]>([]);
 const expiresOn = ref<string | null>(null);
@@ -40,9 +44,11 @@ const reasonText = computed(() => {
 });
 
 onMounted(async () => {
+  // 登入過期清掉身分時，版面（router-view 以使用者為 key）會在導去登入頁前重掛本頁：這個實例不能把暫存讀掉
+  if (!identity.userId) return;
   const fragment = takeAiConnectFragment(route.hash);
   ticket = fragment.ticket;
-  holdAiConnectTicket(ticket);
+  if (ticket) releaseTicket = holdAiConnectTicket(ticket);
   // 授權端點在 redirect 可信之前的錯誤：不知道要導回哪裡，只顯示原因
   if (fragment.error || !ticket) {
     reason.value = fragment.error;
@@ -69,7 +75,10 @@ onMounted(async () => {
   }
 });
 
-onBeforeUnmount(() => holdAiConnectTicket(null));
+onBeforeUnmount(() => {
+  unmounted = true;
+  releaseTicket();
+});
 
 function toggleScope(scope: string, on: boolean) {
   scopes.value = on ? [...scopes.value, scope] : scopes.value.filter((s) => s !== scope);
@@ -85,10 +94,12 @@ async function approve() {
       : useRecovery.value ? { password: password.value, recoveryCode: recoveryCode.value.trim() } : { password: password.value, code: code.value.trim() };
   try {
     const r = await dynamicApi.approveMcpOAuth({ ticket, scopes: [...scopes.value], expiresOn: date, revokeExisting: revokeExisting.value, ...proof });
+    if (unmounted) return;
     password.value = '';
-    holdAiConnectTicket(null);
+    releaseTicket();
     leavePage(r.redirectUrl);
   } catch (e) {
+    if (unmounted) return;
     const err = e as unknown as ApiError;
     error.value = joinList(leftoverMessages(err, [])) || t('aiConnect.failed');
     // 填表期間超過「剛登入」時限（設計 U-01）：重新 inspect 取得要不要驗證，已勾的範圍與到期日不動，畫面多出密碼欄
@@ -119,7 +130,8 @@ async function deny() {
   error.value = '';
   try {
     const r = await dynamicApi.denyMcpOAuth(ticket);
-    holdAiConnectTicket(null);
+    if (unmounted) return;
+    releaseTicket();
     leavePage(r.redirectUrl);
   } catch (e) {
     error.value = joinList(leftoverMessages(e as unknown as ApiError, [])) || t('aiConnect.failed');

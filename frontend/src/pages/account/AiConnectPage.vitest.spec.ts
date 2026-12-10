@@ -31,6 +31,13 @@ const INFO = (over: Partial<McpOAuthInspect> = {}): McpOAuthInspect => ({
 });
 
 let mounted: ReturnType<typeof mount> | undefined;
+/** 同意頁不是公開頁：能開到它時一定已登入。 */
+function signedIn() {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  useIdentityStore().setSession('sales01', false);
+  return pinia;
+}
 async function mountPage(path = '/account/ai-connect#t=TICKET1') {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -39,7 +46,7 @@ async function mountPage(path = '/account/ai-connect#t=TICKET1') {
   await router.push(path);
   const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
   const Host = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(AiConnectPage))) };
-  mounted = mount(Host, { attachTo: document.body, global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar }], i18n, router] } });
+  mounted = mount(Host, { attachTo: document.body, global: { plugins: [signedIn(), [quasar.Quasar, { components: quasar, directives: quasar }], i18n, router] } });
   await flushPromises();
 }
 const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
@@ -197,31 +204,34 @@ describe('AiConnectPage 離開去完成帳號要求再回來（#284）', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionStorage.clear();
-    setActivePinia(createPinia());
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     api.inspectMcpOAuth.mockResolvedValue(INFO());
     api.approveMcpOAuth.mockResolvedValue({ redirectUrl: 'https://claude.ai/api/cb?code=c&state=s' });
   });
   afterEach(() => { mounted?.unmount(); mounted = undefined; document.body.innerHTML = ''; });
 
-  /** 真正的路由切換：同意頁掛在 router-view 上，被導走時會卸載、回來時重新掛載。 */
+  /** 照 MainLayout 的版面：同意頁掛在 `<router-view :key="identity.userId">` 上，清身分會讓目前頁面重掛。 */
   async function mountApp(): Promise<Router> {
     const page = { template: '<i/>' };
+    const Layout = { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(RouterView, { key: useIdentityStore().userId }))) };
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
-        { path: PATH, component: { render: () => h(quasar.QLayout, null, () => h(quasar.QPageContainer, null, () => h(AiConnectPage))) } },
+        { path: '/account', component: Layout, children: [{ path: 'ai-connect', component: AiConnectPage }] },
         { path: '/:p(.*)*', component: page },
       ],
     });
+    // 正式的 guard 是非同步的：導頁完成前畫面會先重繪
+    router.beforeEach(async () => { await new Promise((r) => setTimeout(r)); });
     const i18n = createI18n({ legacy: false, locale: 'zh-TW', messages: { 'zh-TW': zhTW } });
-    mounted = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: [[quasar.Quasar, { components: quasar, directives: quasar }], i18n, router] } });
+    mounted = mount({ render: () => h(RouterView) }, { attachTo: document.body, global: { plugins: [signedIn(), [quasar.Quasar, { components: quasar, directives: quasar }], i18n, router] } });
     return router;
   }
+  const settle = async () => { await new Promise((r) => setTimeout(r, 5)); await flushPromises(); };
   /** 未登入開同意連結：憑證暫存、redirect 只帶路徑；登入後回同意頁（hash 為空）。 */
   async function openThroughLogin(router: Router) {
     await router.push(loginRedirectOf(router.resolve(`${PATH}#t=TICKET1`)));
-    await flushPromises();
+    await settle();
     expect(api.inspectMcpOAuth).toHaveBeenLastCalledWith('TICKET1');
     expect(router.currentRoute.value.hash).toBe('');
     expect(sessionStorage.getItem(STASH)).toBeNull();
@@ -234,16 +244,19 @@ describe('AiConnectPage 離開去完成帳號要求再回來（#284）', () => {
   ])('按允許收到 %s，完成後回同意頁仍是同一張憑證', async (_name, handler, stepPath) => {
     const router = await mountApp();
     await openThroughLogin(router);
-    useIdentityStore().setSession('sales01', false);
     // 同 http.ts 攔截器：先呼叫 handler，再把錯誤丟給呼叫端
     api.approveMcpOAuth.mockImplementationOnce(async () => { handler(router); throw { status: 403 }; });
     await click('ai-connect-approve');
+    await settle();
     expect(router.currentRoute.value.path).toBe(stepPath);
     expect(router.currentRoute.value.fullPath).not.toContain('TICKET1');
+    // 到達登入／帳號步驟時暫存要還在（沒被重掛的同意頁吃掉）
+    expect(sessionStorage.getItem(STASH)).toBe('#t=TICKET1');
     api.inspectMcpOAuth.mockClear();
+    useIdentityStore().setSession('sales01', false);
 
     await router.replace(resumeAfterAccountStep(router.currentRoute.value.query.redirect));
-    await flushPromises();
+    await settle();
     expect(api.inspectMcpOAuth).toHaveBeenCalledWith('TICKET1');
     expect(sessionStorage.getItem(STASH)).toBeNull();
   });
@@ -251,9 +264,9 @@ describe('AiConnectPage 離開去完成帳號要求再回來（#284）', () => {
   it('沒有使用中的憑證時 403 handler 不寫入暫存', async () => {
     const router = await mountApp();
     await router.push(PATH);
-    await flushPromises();
+    await settle();
     handleTwoFactorEnrollmentRequired(router);
-    await flushPromises();
+    await settle();
     expect(sessionStorage.getItem(STASH)).toBeNull();
   });
 
@@ -261,9 +274,10 @@ describe('AiConnectPage 離開去完成帳號要求再回來（#284）', () => {
     const router = await mountApp();
     await openThroughLogin(router);
     await click('ai-connect-approve');
+    await settle();
     expect(leave).toHaveBeenCalled();
     handleTwoFactorEnrollmentRequired(router);
-    await flushPromises();
+    await settle();
     expect(sessionStorage.getItem(STASH)).toBeNull();
   });
 
@@ -271,8 +285,45 @@ describe('AiConnectPage 離開去完成帳號要求再回來（#284）', () => {
     const router = await mountApp();
     await openThroughLogin(router);
     await router.push('/account/ai-tokens');
-    await flushPromises();
+    await settle();
     expect(loginRedirectOf(router.resolve(PATH))).toBe(PATH);
     expect(sessionStorage.getItem(STASH)).toBeNull();
+  });
+
+  it.each(['ai-connect-approve', 'ai-connect-deny'])('舊頁面的 %s 回應在卸載後才到：不導頁，也不放掉新頁面握著的憑證', async (button) => {
+    const router = await mountApp();
+    await openThroughLogin(router);
+    let finish!: (v: { redirectUrl: string }) => void;
+    const pending = new Promise<{ redirectUrl: string }>((r) => { finish = r; });
+    // 只排被按的那顆：沒用掉的 once 值不會被 clearAllMocks 清掉，會漏到下一案
+    (button === 'ai-connect-approve' ? api.approveMcpOAuth : api.denyMcpOAuth).mockReturnValueOnce(pending);
+    await click(button);
+    await router.push('/account/ai-tokens');
+    await settle();
+    sessionStorage.setItem(STASH, '#t=TICKET2');
+    await router.push(PATH);
+    await settle();
+    expect(api.inspectMcpOAuth).toHaveBeenLastCalledWith('TICKET2');
+
+    finish({ redirectUrl: 'https://claude.ai/api/cb?code=old' });
+    await settle();
+    expect(leave).not.toHaveBeenCalled();
+    handleTwoFactorEnrollmentRequired(router);
+    await settle();
+    expect(sessionStorage.getItem(STASH)).toBe('#t=TICKET2');
+  });
+
+  // 直接帶 #t= 開頁：handler 以網址的 hash 為準（既有行為），用掉之後仍會寫回；後端會拒絕已使用的憑證
+  it.each(['ai-connect-approve', 'ai-connect-deny'])('直接帶 hash 開頁，%s 成功後的 403 仍照網址 hash 暫存', async (button) => {
+    api.denyMcpOAuth.mockResolvedValue({ redirectUrl: 'https://claude.ai/api/cb?error=access_denied' });
+    const router = await mountApp();
+    await router.push(`${PATH}#t=TICKET1`);
+    await settle();
+    await click(button);
+    await settle();
+    expect(leave).toHaveBeenCalled();
+    handleTwoFactorEnrollmentRequired(router);
+    await settle();
+    expect(sessionStorage.getItem(STASH)).toBe('#t=TICKET1');
   });
 });

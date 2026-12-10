@@ -4,6 +4,7 @@ import { dynamicApi } from 'src/services/api/dynamic-api';
 import { i18n } from 'src/i18n/instance';
 import { takeStartupAuthOptions } from 'src/i18n/startup';
 import { endPreview } from 'src/i18n/ui-messages';
+import { clearAiConnectStash } from 'src/presentation/mcp/ai-connect-ticket';
 import { useIdentityStore } from 'src/stores/use-identity-store';
 import { resetSessionSettings } from '../session-settings';
 import { SECRET_MUTATION, useSecretMutation } from './secret-mutation';
@@ -81,6 +82,7 @@ export function useLogout() {
       identity.clear();
       resetSessionSettings();
       endPreview(i18n);
+      clearAiConnectStash();
     },
   });
 }

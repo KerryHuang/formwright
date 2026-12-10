@@ -852,3 +852,30 @@ describe('同意頁路徑變體與執行中的帳號要求（M3′、S2′）', 
     await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/change-password'));
   });
 });
+
+describe('登出清掉同意頁暫存（#284）', () => {
+  afterEach(() => sessionStorage.clear());
+
+  async function logoutWith(status: number) {
+    setActivePinia(createPinia());
+    http.defaults.adapter = async (config) => {
+      const res = { data: null, status, statusText: '', headers: {}, config };
+      if (status >= 400) throw Object.assign(new Error('x'), { isAxiosError: true, response: res, config });
+      return res;
+    };
+    let logout!: ReturnType<typeof useLogout>;
+    mount(defineComponent({ setup() { logout = useLogout(); return () => h('i'); } }), { global: { plugins: [[VueQueryPlugin, { queryClient: new QueryClient() }]] } });
+    sessionStorage.setItem(STASH, '#t=abandoned');
+    await logout.mutateAsync().catch(() => {});
+  }
+
+  it('在帳號步驟登出（放棄同意流程）後不殘留憑證', async () => {
+    await logoutWith(204);
+    expect(sessionStorage.getItem(STASH)).toBeNull();
+  });
+
+  it('登出失敗時 session 還在，暫存保留', async () => {
+    await logoutWith(500);
+    expect(sessionStorage.getItem(STASH)).toBe('#t=abandoned');
+  });
+});
