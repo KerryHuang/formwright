@@ -46,6 +46,7 @@ public static class DesignTextSources
         new("department", ["Department.NameI18n"], b => b.Departments()),
         new("program", ["DynamicProgram.NameI18n"], b => b.Programs()),
         new("periodLock", ["PeriodLockGroup.NameI18n"], b => b.PeriodLocks()),
+        new("schedule", ["WorkSchedule.NameI18n"], b => b.Schedules()),
     ];
 
     /// <summary>刻意不翻的 <c>I18nText</c> 屬性（§23.1 排除清單）。</summary>
@@ -66,6 +67,7 @@ public static class DesignTextSources
         ["ApprovalFlowVersion.Definition.Nodes[].Template.Body"] = "版本化定義：被實例綁定後不能改",
         ["ApprovalFlowVersion.Definition.Edges[].Label"] = "版本化定義：被實例綁定後不能改",
         ["TaskView.NameI18n"] = "使用者自己建立的任務檢視，不是設計資料",
+        ["WorkCalendarDay.NameI18n"] = "hr0：工作日曆的例外日是逐日資料（每年由 CSV 匯入、重新匯入整筆覆蓋名稱），不是設計資料；多語名稱在例外日對話框直接填",
     };
 }
 
@@ -322,6 +324,11 @@ public sealed class DesignTextBuild
     internal IEnumerable<DesignTextItem> Departments() =>
         Data.Departments.Select(d => Item($"department:{d.Code}/name", "department", null, null, false,
             Target(AuditTargets.Department, d.Id, () => d.NameI18n, t => { d.NameI18n = t; Stamp(d); })));
+
+    /// <summary>班別（hr0）：代碼由管理員自訂、建立後不能改，比照部門用 <c>schedule:{code}</c>；是平台資料，不算任何應用程式的範圍。</summary>
+    internal IEnumerable<DesignTextItem> Schedules() =>
+        Data.WorkSchedules.Select(s => Item($"schedule:{s.Code}/name", "schedule", null, null, false,
+            Target(AuditTargets.WorkSchedule, s.Id, () => s.NameI18n, t => { s.NameI18n = t; Stamp(s); })));
 
     /// <summary>期間鎖定組（s3b1）：代碼全站唯一、套件帶入時照套件代碼，所以和部門一樣用 <c>periodLock:{code}</c>；應用程式帶入的算在該應用程式的範圍。</summary>
     internal IEnumerable<DesignTextItem> PeriodLocks()

@@ -145,4 +145,29 @@ public class DesignTextRepositoryTests
         (await db.Context.Set<App>().SingleAsync(a => a.Key == "dt-crm")).NameI18n.Values["ja"].Should().Be("顧客管理");
         (await db.Context.Set<Module>().SingleAsync(m => m.Id == moduleId)).Version.Should().Be(version + 1, "欄位名稱改了，模組版本照既有慣例加一");
     }
+
+    // ── hr0 r4：班別名稱是語系包可翻譯來源，讀取要追蹤、寫回要存得進去 ──
+
+    [Fact]
+    public async Task Schedule_SetThenSave_Persisted()
+    {
+        await using var db = await TestDb.CreateAsync();
+        db.Context.Add(Created(new WorkSchedule
+        {
+            Code = "dt-night", NameI18n = Zh("夜班"), Start = new TimeOnly(22, 0), End = new TimeOnly(6, 0),
+            WeekPattern = ["work", "work", "work", "work", "work", "rest", "off"],
+        }));
+        await db.Context.SaveForTestsAsync();
+        db.Context.ChangeTracker.Clear();
+
+        var catalog = new DesignTextCatalog(new DesignTextRepository(db.Context), new User(), new Clock());
+        var item = (await catalog.BuildAsync(CancellationToken.None)).Single(i => i.Path == "schedule:dt-night/name");
+        foreach (var t in item.Targets) t.Set(DesignDataAnalyzer.With(t.Get()!, "ja", "夜勤"));
+        await db.Context.SaveForTestsAsync();
+        db.Context.ChangeTracker.Clear();
+
+        var saved = await db.Context.Set<WorkSchedule>().SingleAsync(s => s.Code == "dt-night");
+        saved.NameI18n.Values.Should().BeEquivalentTo(new Dictionary<string, string> { ["zh-TW"] = "夜班", ["ja"] = "夜勤" });
+        saved.ModifiedUserId.Should().Be("admin");
+    }
 }

@@ -127,7 +127,8 @@ public class DesignTextCatalogTests
             [new Department { Id = 6, Code = "D01", NameI18n = Zh("業務部") }],
             [new DynamicProgram { ProgramCode = SystemProgramCodes.Designer, NameI18n = Zh("設計器") },
                 new DynamicProgram { ProgramCode = "DYN00003", NameI18n = Zh("模組甲") }, new DynamicProgram { ProgramCode = "DYN00004", NameI18n = Zh("模組乙") }],
-            [new PeriodLockGroup { Id = 40, Code = "month-close", NameI18n = Zh("月結"), AppId = 7 }, new PeriodLockGroup { Id = 41, Code = "mine", NameI18n = Zh("自建結帳") }]);
+            [new PeriodLockGroup { Id = 40, Code = "month-close", NameI18n = Zh("月結"), AppId = 7 }, new PeriodLockGroup { Id = 41, Code = "mine", NameI18n = Zh("自建結帳") }],
+            [new WorkSchedule { Id = 45, Code = "night", NameI18n = Zh("夜班") }]);
         return (data, order, note);
     }
 
@@ -149,8 +150,10 @@ public class DesignTextCatalogTests
             "app:crm/module:order/taskRule:follow/name", "app:crm/module:order/taskRule:follow/task:call/title",
             "app:crm/module:order/taskRule:follow/task:call/description",
             "local:view:80/name", "local:dashboard:90/name", "group:sales/name", "department:D01/name", "program:DYN00000/name",
-            "periodLock:month-close/name", "periodLock:mine/name",
+            "periodLock:month-close/name", "periodLock:mine/name", "schedule:night/name",
         ]);
+        items["schedule:night/name"].AppKey.Should().BeNull("班別是平台資料，不屬於應用程式");
+        items["schedule:night/name"].Local.Should().BeFalse("代碼由管理員自訂，和部門一樣兩邊代碼相同就對得上");
         items["periodLock:month-close/name"].AppKey.Should().Be("crm", "應用程式帶入的鎖定組算在該應用程式的範圍");
         items["periodLock:mine/name"].AppKey.Should().BeNull();
         items["local:field:12/label"].Local.Should().BeTrue();
@@ -212,6 +215,18 @@ public class DesignTextCatalogTests
         field.LabelI18n.Values.Should().Equal(new Dictionary<string, string> { ["zh-TW"] = "狀態", ["ja"] = "状態" });
         order.Version.Should().Be(4);
         item.Fingerprint().Should().NotBe(before);
+    }
+
+    /// <summary>hr0：班別名稱經語系包寫回（整個 I18nText 換掉，EF 才偵測得到 JSON 欄變更），並蓋修改者與時間。</summary>
+    [Fact]
+    public async Task Schedule_SetsNameAndStamps()
+    {
+        var (data, _, _) = World();
+        var item = (await Build(data))["schedule:night/name"];
+        item.Targets[0].Set(DesignDataAnalyzer.With(item.Text, "ja", "夜勤"));
+        var s = data.WorkSchedules.Single();
+        s.NameI18n.Values.Should().Contain(new KeyValuePair<string, string>("ja", "夜勤")).And.Contain(new KeyValuePair<string, string>("zh-TW", "夜班"));
+        s.ModifiedUserId.Should().Be("admin");
     }
 
     [Fact]
@@ -302,6 +317,7 @@ public class DesignTextCatalogTests
         [("department", "name")] = AppPackageValidator.MaxTextLength,
         [("program", "name")] = AppPackageValidator.MaxTextLength,
         [("periodLock", "name")] = ReportRules.MaxNameLength,
+        [("schedule", "name")] = AppPackageValidator.MaxTextLength,
     };
 
     [Fact]

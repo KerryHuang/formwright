@@ -28,4 +28,4 @@ public sealed record DesignTextData(
     IReadOnlyList<PrintTemplate> PrintTemplates, IReadOnlyList<TaskRule> TaskRules, IReadOnlyList<ApprovalFlow> ApprovalFlows,
     IReadOnlyList<ListView> ListViews, IReadOnlyList<Report> Reports, IReadOnlyList<Dashboard> Dashboards,
     IReadOnlyList<PermissionGroup> Groups, IReadOnlyList<Department> Departments, IReadOnlyList<DynamicProgram> Programs,
-    IReadOnlyList<PeriodLockGroup> PeriodLockGroups);
+    IReadOnlyList<PeriodLockGroup> PeriodLockGroups, IReadOnlyList<WorkSchedule> WorkSchedules);
