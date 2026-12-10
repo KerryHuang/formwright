@@ -290,8 +290,9 @@ public static partial class PushSnapshot
         {
             var truncated = unresolved.Count - open.Count;
             var pending = Math.Clamp(resolvedBacklog - resolvedCount, 0, 1_000_000_000);
-            // 雜湊只算 open、health、openTruncated（generatedUtc 與 resolved 每次都可能不同，維運中心拿雜湊判斷「沒變」，§5.4）
-            hash = Sha256(JsonSerializer.Serialize(new { open = open.Select(HashView), health, openTruncated = truncated }));
+            // 雜湊只算 open、health、openTruncated 與「有沒有待送的結案」（generatedUtc 與 resolved 每次都可能不同，維運中心拿雜湊判斷「沒變」，§5.4）。
+            // 待送由有轉無時雜湊一定變，維運中心才會走完整比對、補做先前延後的消失判定（複審 r4 M2）；件數本身不算，否則每結案一件都算有變
+            hash = Sha256(JsonSerializer.Serialize(new { open = open.Select(HashView), health, openTruncated = truncated, resolvedPending = pending > 0 }));
             return JsonSerializer.Serialize(new
             {
                 schema = Schema,
@@ -301,7 +302,7 @@ public static partial class PushSnapshot
                 open,
                 openTruncated = truncated,
                 resolved = resolvedItems.Take(resolvedCount).OfType<ResolvedItem>().ToList(),
-                // 還沒送的結案數（不算進雜湊）：大於 0 時維運中心不判定消失
+                // 還沒送的結案數（雜湊只算有沒有，不算件數）：大於 0 時維運中心不判定消失
                 resolvedPending = pending,
                 snapshotHash = hash,
             });

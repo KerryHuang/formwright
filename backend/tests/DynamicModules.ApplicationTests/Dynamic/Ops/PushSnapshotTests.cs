@@ -177,6 +177,16 @@ public class PushSnapshotTests
         split.Backlog.Should().Be(205);
     }
 
+    /// <summary>複審 r4 M2：雜湊算「有沒有待送」：由有轉無時一定變（維運中心才會補做延後的消失判定）；件數變但仍有待送時不變。</summary>
+    [Fact]
+    public void Hash_ChangesWhenPendingClears_NotOnCount_M2r4()
+    {
+        var open = new[] { Incident(1) };
+        string Hash(int backlog) => PushSnapshot.Build(T0, Inst, "ok", [], open, [], resolvedBacklog: backlog).Hash;
+        Hash(3).Should().Be(Hash(1));
+        Hash(1).Should().NotBe(Hash(0));
+    }
+
     private static OpsIncident ResolvedAt(long id, int minutes)
     {
         var r = Incident(id);

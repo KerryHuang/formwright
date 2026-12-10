@@ -42,7 +42,7 @@ export function item(o: Partial<OpenItem> = {}): OpenItem {
   };
 }
 
-/** 組快照；hash 由內容算（和產品一樣：內容變了雜湊就變），測試也可以直接指定。 */
+/** 組快照；hash 由內容算（和產品一樣：open、health、openTruncated、有沒有待送的結案變了雜湊就變），測試也可以直接指定。 */
 export function snapshot(generated: number, open: OpenItem[], o: Partial<Snapshot> = {}): Snapshot {
   const base = {
     schema: "fw.push.v1" as const, generatedUtc: iso(generated),
@@ -50,7 +50,7 @@ export function snapshot(generated: number, open: OpenItem[], o: Partial<Snapsho
     health: { overall: "ok", checks: [{ code: "db.connect", status: "ok" }] },
     open, openTruncated: 0, resolved: [], resolvedPending: 0, ...o,
   };
-  return { ...base, snapshotHash: o.snapshotHash ?? fakeHash(JSON.stringify([base.open, base.health, base.openTruncated])) };
+  return { ...base, snapshotHash: o.snapshotHash ?? fakeHash(JSON.stringify([base.open, base.health, base.openTruncated, base.resolvedPending > 0])) };
 }
 
 function fakeHash(text: string): string {

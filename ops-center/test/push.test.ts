@@ -31,7 +31,8 @@ describe("O3-AC11 簽章錯誤被拒", () => {
     // 簽章錯一個字元（正確的簽章換掉最後一個字元）
     const ts = Math.floor(h.clock.t / 1000);
     const right = await sign(PUSH_KEY, await canonical("c-001-k1", String(ts), "POST", "/v1/push", new TextEncoder().encode(body)));
-    const wrong = right.slice(0, -1) + (right.endsWith("A") ? "B" : "A");
+    // 換中間的字元：最後一個字元只有高 4 位元有意義，A 換成 B 解碼後可能是同一串位元組
+    const wrong = right.slice(0, 10) + (right[10] === "A" ? "B" : "A") + right.slice(11);
     const bad = await h.send(body, { sig: wrong, ts });
     expect([bad.status, await bad.json()]).toEqual([401, { code: "badSignature" }]);
 
@@ -357,6 +358,29 @@ describe("比對與推播（§5.4、§6.5）", () => {
     const other = snapshot(h.clock.t, [], { resolved: [{ fingerprint: a.fingerprint, resolvedUtc: iso(h.clock.t - 90_000), reason: "expired" }] });
     expect(await (await h.push(other)).json()).toEqual({ code: "accepted", transitions: 0 });
     expect((await incidents())[0]).toMatchObject({ resolved_reason: "manual", resolved_utc: iso(resolvedAt) });
+  });
+
+  it("複審 r4 M2：待送由有轉無（結案清單空、其餘沒變）時雜湊會變，延後的消失判定補做一次；之後同一份快照走心跳捷徑、不再重記", async () => {
+    const h = pushHarness();
+    const x = item();
+    const d = item({ fingerprint: "00000000000000d1" });
+    await h.push(snapshot(T0, [x, d]));
+    // 產品端 D 被清掉；還有結案沒送完（待送 2 → 1），延後判定，兩輪雜湊相同走心跳捷徑
+    h.clock.advance(MINUTE);
+    expect(await (await h.push(snapshot(h.clock.t, [x], { resolvedPending: 2 }))).json()).toEqual({ code: "accepted", transitions: 0 });
+    h.clock.advance(MINUTE);
+    const stillPending = snapshot(h.clock.t, [x], { resolvedPending: 1 });
+    expect(stillPending.snapshotHash).toBe(snapshot(0, [x], { resolvedPending: 2 }).snapshotHash);
+    expect(await (await h.push(stillPending)).json()).toEqual({ code: "unchanged" });
+    // 剩下那件在送出前被保留清理刪掉：下一輪待送 0、結案清單空
+    h.clock.advance(MINUTE);
+    const cleared = snapshot(h.clock.t, [x]);
+    expect(cleared.snapshotHash).not.toBe(stillPending.snapshotHash);
+    expect(await (await h.push(cleared)).json()).toEqual({ code: "accepted", transitions: 1 });
+    h.clock.advance(MINUTE);
+    expect(await (await h.push(snapshot(h.clock.t, [x]))).json()).toEqual({ code: "unchanged" });
+    expect((await incidents()).find((i) => i.fingerprint === d.fingerprint)).toMatchObject({ status: "resolved", resolved_reason: "missingFromSnapshot" });
+    expect((await historyRows()).filter((r) => r.transition === "vanished").map((r) => r.fingerprint)).toEqual([d.fingerprint]);
   });
 
   it("沒推過的事件結案不推（客戶設定類）", async () => {
