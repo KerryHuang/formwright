@@ -438,6 +438,9 @@ public sealed class AppUpgradePreviewer(
         long? CurrentGroup(string code) => exported.GroupIds.TryGetValue(code, out var id) ? id : null;
         var C = UpgradeItems.Extract(exported.Package, CurrentGroup, boundNames.Contains, policy.FallbacksFor);
         var used = NewObjectGroups(n, app, bindings);
+        // 新鎖定組的授權群組（s3b1 審查必修 2）：略過、失效的群組也要能對應
+        foreach (var pl in (n.PeriodLocks ?? []).Where(pl => !C.ContainsKey($"periodLock:{pl.Code}")))
+            used.UnionWith(pl.LockGroups.Concat(pl.UnlockGroups));
         used.UnionWith(PendingGroups(n, C, skipped.Keys));
         var packageGroup = new Dictionary<string, long?>(StringComparer.Ordinal);
         foreach (var g in n.Groups)
@@ -502,6 +505,8 @@ public sealed class AppUpgradePreviewer(
             if (nv is null && cv is not null && (b is null || !hasBaseline)) { customerAdded++; continue; }
             // 權限類：物件本身是新的就算附帶權限（掛在物件上），不另列
             if (item.IsPermission && item.Owner is not null && !C.ContainsKey(item.Owner)) continue;
+            // 既有鎖定組與成員的內容（名稱、允許未完成、依據欄位、未完成狀態）升級不覆蓋（s3b 設計 §4.8）：只列新增的，不列內容差異
+            if (item.Section is "periodLocks" or "periodLockMembers" && nv is not null && cv is not null) continue;
             if (UpgradeClassifier.Classify(b, nv, cv, hasBaseline, excluded.Contains(id)) is not { } r) continue;
             // 現況有對照列、比對模式匯出卻表達不了（§6.1）：無法比對，不當成客戶已刪除（勾回會重建一份）
             // 只有草稿的流程匯出時略過（流程圖設計 U17），資料庫裡仍有同 Key 的流程：也是表達不了，不是客戶刪除；
@@ -963,6 +968,12 @@ public sealed class AppUpgradePreviewer(
                 case "optionScopes":
                     foreach (var g in p.Props.GetValueOrDefault("groups") as JsonArray ?? [])
                         if (g?.GetValue<long>() is { } gid) list.Add(new AttachedPermission(gid, Name(gid), "optionScope", false));
+                    break;
+                case "periodLockGrants":
+                    if (p.Props.GetValueOrDefault("canLock")?.GetValue<bool>() == true)
+                        list.Add(new AttachedPermission(p.GroupId!.Value, Name(p.GroupId.Value), "periodLock", true));
+                    if (p.Props.GetValueOrDefault("canUnlock")?.GetValue<bool>() == true)
+                        list.Add(new AttachedPermission(p.GroupId!.Value, Name(p.GroupId.Value), "periodUnlock", true));
                     break;
             }
         }

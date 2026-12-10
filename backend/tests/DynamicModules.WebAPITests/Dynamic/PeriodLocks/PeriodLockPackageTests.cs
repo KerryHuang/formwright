@@ -105,6 +105,55 @@ public class PeriodLockPackageTests : IDisposable
         _rig.Db(db => db.Set<PeriodLockGrant>().Where(g => g.GroupId == after.Id).Select(g => g.UserGroupId).ToList()).Should().Contain(extraGroup).And.HaveCount(2);
     }
 
+    /// <summary>
+    /// 審查必修 2：升級預覽列出新的鎖定組（附帶的授權標給權）、既有鎖定組的新成員；既有鎖定組上的授權變更是權限決定，只列出、不能套用、
+    /// 套用後也不補。沒勾的新成員不建。
+    /// </summary>
+    [Fact]
+    public async Task Upgrade_Preview_ListsNewGroupsMembersAndGrants_AppliesOnlyPicked()
+    {
+        await OpenAsync(Package(locks: """
+            [ { "code": "tClose", "name": { "zh-TW": "測試月結" },
+                "members": [ { "module": "doc", "dateField": "docDate", "openStates": ["draft"] } ], "lockGroups": ["closer"] } ]
+            """));
+        var v2 = Package(version: "1.1.0", locks: """
+            [ { "code": "tClose", "name": { "zh-TW": "測試月結" },
+                "members": [ { "module": "doc", "dateField": "docDate", "openStates": ["draft"] }, { "module": "memo", "dateField": "memoDate" } ],
+                "lockGroups": ["closer"], "unlockGroups": ["closer"] },
+              { "code": "tAudit", "name": { "zh-TW": "稽核鎖定" },
+                "members": [ { "module": "memo", "dateField": "memoDate" } ], "lockGroups": ["closer"] } ]
+            """);
+        var imported = await _rig.Admin.PostAsync($"{SharedMasterRig.Apps}/packages/import", new StringContent(v2.ToJsonString(), Encoding.UTF8, "application/json"));
+        imported.StatusCode.Should().Be(HttpStatusCode.OK, await imported.Content.ReadAsStringAsync());
+        var preview = await JsonOf(await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Id}/upgrade/preview", new { }));
+        var listed = preview.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("id").GetString()!);
+
+        var closer = _rig.Db(db => db.Set<PermissionGroup>().AsEnumerable().Single(g => g.NameI18n.Values.Values.Contains("結帳人員")).Id);
+        var newGroup = listed["periodLock:tAudit"];
+        newGroup.GetProperty("category").GetString().Should().Be("added");
+        newGroup.GetProperty("applicable").GetBoolean().Should().BeTrue();
+        newGroup.GetProperty("attachedPermissions").EnumerateArray()
+            .Should().ContainSingle(a => a.GetProperty("groupId").GetInt64() == closer && a.GetProperty("effect").GetString() == "periodLock" && a.GetProperty("grants").GetBoolean());
+        listed["periodLockMember:tClose:memo"].GetProperty("applicable").GetBoolean().Should().BeTrue();
+        var grant = listed[$"periodLockGrant:tClose:{closer}"];
+        grant.GetProperty("applicable").GetBoolean().Should().BeFalse();
+        grant.GetProperty("reason").GetString().Should().Be("existingPermission");
+
+        var items = listed.Values.Where(i => i.GetProperty("applicable").GetBoolean()).Select(i => i.GetProperty("id").GetString())
+            .Where(id => id != "periodLockMember:tClose:memo").ToArray();
+        var res = await _rig.Admin.PostAsJsonAsync($"{SharedMasterRig.Apps}/{Id}/upgrade", new { token = preview.GetProperty("token").GetString(), items });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync() + _rig.LastError());
+
+        var close = Group();
+        _rig.Db(db => db.Set<PeriodLockMember>().Count(m => m.GroupId == close.Id)).Should().Be(1, "沒勾的新成員不建");
+        _rig.Db(db => db.Set<PeriodLockGrant>().Single(g => g.GroupId == close.Id)).CanUnlock.Should().BeFalse("既有鎖定組的授權升級不補");
+        var audit = _rig.Db(db => db.Set<PeriodLockGroup>().Single(g => g.Code == "tAudit"));
+        audit.LockedThrough.Should().BeNull();
+        _rig.Db(db => db.Set<PeriodLockGrant>().Where(g => g.GroupId == audit.Id).ToList())
+            .Should().ContainSingle().Which.Should().Match<PeriodLockGrant>(g => g.UserGroupId == closer && g.CanLock && !g.CanUnlock);
+        _rig.Db(db => db.Set<PeriodLockMember>().Count(m => m.GroupId == audit.Id)).Should().Be(1);
+    }
+
     [Fact]
     public async Task Import_OverPolicyLimit_IsRejected()
     {

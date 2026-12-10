@@ -34,6 +34,7 @@ const OTHER_GROUPS: Record<string, string> = {
   app: 'app', groups: 'permissions', permissions: 'permissions', fieldAccess: 'permissions', optionScopes: 'permissions',
   reports: 'reports', workflows: 'flows', conversions: 'flows', events: 'flows', checks: 'flows', printTemplates: 'flows',
   taskRules: 'flows', approvalFlows: 'flows', ledgers: 'flows', integrations: 'flows',
+  periodLocks: 'flows', periodLockMembers: 'flows', periodLockGrants: 'permissions',
 };
 
 /** Grouping per design §10.2 point 5: one group per module, plus app info, groups & permissions, reports and flows. */

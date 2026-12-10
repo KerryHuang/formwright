@@ -55,10 +55,9 @@ public static class UpgradeItems
                 ("Checks", "逐個展開"), ("Ledgers", "逐個展開"), ("Integrations", "逐個展開"), ("Contributions", "展開成貢獻、區塊、欄位、權限"),
                 ("TaskRules", "逐個展開"), ("ApprovalFlows", "逐個展開"), ("SeedRecords", "只在主檔第一次開啟時建立，升版不比對（s2g1 C-17）"),
                 ("Feeds", "外部資料來源不逐項比對：升版時整份換成新版的宣告，執行狀態依來源代號保留（s2ha，tx1a §8.8 實作補充）"),
-                ("PeriodLocks", "期間鎖定組不逐項比對：升版時只補新的鎖定組、成員與授權，鎖定日、歷程與客戶改過的成員、授權不覆蓋（s3b 設計 §4.8）")),
-            [nameof(AppPeriodLock)] = Reasons(("Code", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）"), ("Name", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）"), ("Members", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）"), ("LockGroups", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）"),
-                ("UnlockGroups", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）"), ("AllowOpenRecords", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）")),
-            [nameof(AppPeriodLockMember)] = Reasons(("Module", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）"), ("DateField", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）"), ("OpenStates", "只補新鎖定組、新成員與授權，鎖定日、歷程、客戶改過的內容不覆蓋（s3b1）")),
+                ("PeriodLocks", "展開成鎖定組、成員、授權項目（s3b1 審查必修 2）")),
+            [nameof(AppPeriodLock)] = Reasons(("Code", "識別"), ("Members", "逐成員展開"), ("LockGroups", "展開成授權項目"), ("UnlockGroups", "展開成授權項目")),
+            [nameof(AppPeriodLockMember)] = Reasons(("Module", "識別")),
             [nameof(AppSeedRecord)] = Reasons(("Module", "不比對（s2g1 C-17）"), ("Values", "不比對（s2g1 C-17）")),
             [nameof(AppFeed)] = Reasons(("Code", "整份換成新版宣告，不逐項比對（s2ha）"), ("Provider", "整份換成新版宣告，不逐項比對（s2ha）"), ("Module", "整份換成新版宣告，不逐項比對（s2ha）"), ("Key", "整份換成新版宣告，不逐項比對（s2ha）"), ("Map", "整份換成新版宣告，不逐項比對（s2ha）"), ("Base", "整份換成新版宣告，不逐項比對（s2ha）")),
             [nameof(AppFeedBase)] = Reasons(("Flagged", "整份換成新版宣告，不逐項比對（s2ha）"), ("Value", "整份換成新版宣告，不逐項比對（s2ha）")),
@@ -110,8 +109,8 @@ public static class UpgradeItems
         [nameof(AppSeedRecord)] = new HashSet<string>(),
         [nameof(AppFeed)] = new HashSet<string>(),
         [nameof(AppFeedBase)] = new HashSet<string>(),
-        [nameof(AppPeriodLock)] = new HashSet<string>(),
-        [nameof(AppPeriodLockMember)] = new HashSet<string>(),
+        [nameof(AppPeriodLock)] = new HashSet<string> { "Name", "AllowOpenRecords" },
+        [nameof(AppPeriodLockMember)] = new HashSet<string> { "DateField", "OpenStates" },
         [nameof(AppGroup)] = new HashSet<string>(),
         [nameof(TemplateField)] = new HashSet<string> { "Type", "Label", "Config", "Active" },
         [nameof(TemplatePermission)] = new HashSet<string> { "Privileges", "Scope" },
@@ -305,6 +304,30 @@ public static class UpgradeItems
         foreach (var i in p.Integrations)
             Add(new UpgradeItem($"integration:{i.Code}", "integrations", null, i.Name,
                     Generic(i with { Conversions = i.Conversions?.Select(WithoutTolerance).ToList() })) { Refs = RefsOf(i) });
+
+        // 期間鎖定組（格式 24，s3b1 審查必修 2）：鎖定組、成員、授權各成一項，升級預覽才列得出新增的鎖定組、成員與授權。
+        // 既有鎖定組與成員的內容不覆蓋（s3b 設計 §4.8），預覽端只列新增；授權是權限類，新鎖定組的算附帶權限、既有鎖定組上的只列出（Q5）。
+        // 成員的模組不放 Module：新模組上的成員才依賴得到那個模組（References 對同模組的模組項目不算依賴）
+        foreach (var pl in p.PeriodLocks ?? [])
+        {
+            var lockId = $"periodLock:{pl.Code}";
+            Add(new UpgradeItem(lockId, "periodLocks", null, pl.Name,
+                Merge(I18n("name", pl.Name), Single("allowOpenRecords", pl.AllowOpenRecords))));
+            foreach (var m in pl.Members)
+                Add(new UpgradeItem($"periodLockMember:{pl.Code}:{m.Module}", "periodLockMembers", null,
+                        UpgradeLabels.Compose([new(pl.Name, pl.Code), new(moduleNames.GetValueOrDefault(m.Module), m.Module)],
+                            (t, l) => UpgradeLabels.Colon(t[0], t[1], l), fallbacksFor: fallbacksFor),
+                        Merge(Single("dateField", m.DateField), Single("openStates", m.OpenStates.Order(StringComparer.Ordinal).ToList())))
+                    { Parent = lockId, Refs = RefsOf(m.Module, $"{m.Module}.{m.DateField}", m.OpenStates.Select(s => $"{m.Module}.{s}").ToList()) });
+            // 多個套件群組對到同一個客戶群組：可鎖定、可解鎖取聯集（同 AppPeriodLockInstaller 逐代號補上的結果）
+            foreach (var g in pl.LockGroups.Concat(pl.UnlockGroups).Select(c => (Code: c, Id: groupOf(c))).Where(x => x.Id is not null).GroupBy(x => x.Id!.Value))
+            {
+                var codes = g.Select(x => x.Code).ToHashSet(StringComparer.Ordinal);
+                Add(new UpgradeItem($"periodLockGrant:{pl.Code}:{g.Key}", "periodLockGrants", null, pl.Name,
+                        Merge(Single("canLock", pl.LockGroups.Any(codes.Contains)), Single("canUnlock", pl.UnlockGroups.Any(codes.Contains))))
+                    { IsPermission = true, Owner = lockId, GroupId = g.Key });
+            }
+        }
 
         foreach (var c in p.Contributions)
         {

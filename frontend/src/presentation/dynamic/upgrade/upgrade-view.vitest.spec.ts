@@ -31,6 +31,14 @@ describe('upgrade view', () => {
     expect(grouped.map((g) => g.key)).toEqual([':app', 'module:lead', ':permissions', ':reports', ':flows']);
   });
 
+  it('period lock groups and members go with flows, their grants with permissions (s3b1)', () => {
+    const grouped = groupItems([
+      item('l', 'added', { section: 'periodLocks', module: null }), item('m', 'added', { section: 'periodLockMembers', module: null }),
+      item('g', 'newOnly', { section: 'periodLockGrants', module: null }),
+    ]);
+    expect(grouped.map((g) => [g.key, g.items.map((i) => i.id)])).toEqual([[':permissions', ['g']], [':flows', ['l', 'm']]]);
+  });
+
   it('formats values and flags long ones', () => {
     expect(formatValue({ a: 1 })).toBe('{"a":1}');
     expect(formatValue(null)).toBe('');
