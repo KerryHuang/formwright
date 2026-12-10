@@ -192,6 +192,31 @@ public class CalendarFormulaTests
         Assert.Equal(5m, v!.Value.GetDecimal());
     }
 
+    // ---- 邊界（審查 r2 #8，預期寫在設計 §6.5）----
+
+    [Fact]
+    public void Add_work_time_starting_inside_a_break_counts_from_the_break_end() =>
+        // 週一 12:30 在午休裡：13:00 起算 1 小時
+        Assert.Equal(new DateTime(2025, 12, 22, 14, 0, 0), Calendar().AddWorkTime(new DateTime(2025, 12, 22, 12, 30, 0), TimeSpan.FromHours(1), Day));
+
+    [Fact]
+    public void Add_work_time_without_any_workday_is_null()
+    {
+        var never = Day with { Id = 3, Code = "never", WeekPattern = ["off", "off", "off", "off", "off", "rest", "off"] };
+        Assert.Null(new WorkCalendar([never], never.Id, new Dictionary<DateOnly, string>()).AddWorkTime(new DateTime(2025, 12, 22, 9, 0, 0), TimeSpan.FromHours(8), never));
+    }
+
+    [Fact]
+    public void Overnight_shift_belongs_to_the_day_it_starts()
+    {
+        // 12/24（三）20:00 的夜班跨進 12/25 放假日仍照算；12/25 本身不上班，晚上沒有班
+        Assert.Equal(8m, Num("WORKHOURS({3}, {4}, \"night\")", (3, "\"2025-12-24T18:00:00+08:00\""), (4, "\"2025-12-26T06:00:00+08:00\"")));
+        // 12/27（六）補班：夜班延伸到 12/28（日，例假）05:00 也照算
+        Assert.Equal(8m, Num("WORKHOURS({3}, {4}, \"night\")", (3, "\"2025-12-27T19:00:00+08:00\""), (4, "\"2025-12-28T06:00:00+08:00\"")));
+        Assert.Null(Run("MINUTESBETWEEN({3}, SHIFTSTART({1}, \"night\"))", (1, "\"2025-12-25\""), (3, "\"2025-12-25T00:00:00+08:00\"")).Value);
+        Assert.Equal(1200m, Num("MINUTESBETWEEN({3}, SHIFTSTART({1}, \"night\"))", (1, "\"2025-12-27\""), (3, "\"2025-12-27T00:00:00+08:00\"")));
+    }
+
     /// <summary>
     /// 審查 r2 #7：班別參照欄位空白（沒值、null、空字串）用公司預設班別（設計 §6.3「省略或空白用公司預設」）；
     /// 指到不存在的班別仍是空值。日班 09:00 上班＝540 分，夜班 20:00＝1200 分。

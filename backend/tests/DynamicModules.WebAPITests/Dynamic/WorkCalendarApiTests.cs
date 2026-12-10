@@ -392,5 +392,13 @@ public class WorkCalendarApiTests : IDisposable
         var (_, second) = await SubmitDue();
         second.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture).Should().Be("2026-12-12 01:00");
         (await DueOf(firstId)).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture).Should().Be("2026-12-14 17:00", "改政策不重算進行中的期限");
+
+        // 審查 r2 #8：預設班別整週不上班時算不出工作時數，退回日曆時數（送出時間＋dueHours）
+        (await _admin.PutAsJsonAsync($"{Base}/modules/{key}/policies/approval.dueBasis", new { value = "workHours" })).EnsureSuccessStatusCode();
+        var dayId = (await Get()).GetProperty("schedules").EnumerateArray().Single().GetProperty("id").GetInt64();
+        (await _admin.PutAsJsonAsync($"{Calendar}/schedules/{dayId}", Schedule("day", "09:00", "18:00", [new { start = "12:00", end = "13:00" }],
+            isDefault: true, week: ["off", "off", "off", "off", "off", "rest", "off"]))).EnsureSuccessStatusCode();
+        var (_, third) = await SubmitDue();
+        third.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture).Should().Be("2026-12-12 01:00");
     }
 }
