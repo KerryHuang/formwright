@@ -236,7 +236,72 @@ public sealed class InventoryScenario : IDemoScenario
                 ]
             }));
         plan.Update(count, After(countAt, 0), Keeper, "盤點差異 過帳", Status("adjust", "posted"));
+
+        // 排在最後且時刻固定：不動前面的亂數序列
+        PlanPeriodCloseDemo(plan, warehouses[0], customers);
     }
+
+    /// <summary>
+    /// 庫存月結的示範單（s3b2，s3b 設計 §14）：<see cref="DemoPeriodLocks"/> 在產生的最後把庫存月結鎖到「今天往前兩個月」的月底，
+    /// 所以那個月的 15 日備一張過帳的進貨、出貨、調整單（鎖定後看得到「已鎖定」，也示範被擋）；
+    /// 上個月 15 日另留一張草稿進貨單（鎖到上個月底會被鎖前檢查擋下並列出它）。日期都相對今天，時刻固定。
+    /// </summary>
+    private static void PlanPeriodCloseDemo(DemoPlan plan, DemoRecord warehouse, List<DemoRecord> customers)
+    {
+        var today = plan.Today;
+        var supplier = MasterScenario.ForApp(plan, DemoCatalog.InventoryAppId).FirstOrDefault(p => (string?)p.Facts["role"] == "supplier");
+        if (supplier is null || customers.Count == 0) return;
+        var item = MasterScenario.ItemByNo(plan, "PT-001");
+        var locked = PeriodCloseDay(today, -2);
+        var open = PeriodCloseDay(today, -1);
+
+        DemoRecord Receipt(DateOnly date, string remark) => plan.Create("inv-receipt", date.ToDateTime(new TimeOnly(10, 0)), Keeper, $"{remark} 建立", ctx => new CreateRecordRequest(
+            ctx.Inventory!.Ids.ModuleKeys["receipt"],
+            ctx.Inventory.Values("receipt", ("supplier", supplier.Id), ("warehouse", warehouse.Id), ("receiptDate", Iso(date)),
+                ("status", ctx.Inventory.Opt("receipt", "draft")), ("remark", remark)),
+            Details: new()
+            {
+                [ctx.Inventory.Ids.ModuleKeys["receipt-line"]] =
+                    [new DetailRowInput(null, ctx.Inventory.Values("receipt-line", ("item", item.Id), ("qty", 10m), ("price", 120m)), null)]
+            }));
+
+        plan.Update(Receipt(locked, PeriodCloseReceiptRemark), locked.ToDateTime(new TimeOnly(10, 5)), Keeper, $"{PeriodCloseReceiptRemark} 過帳", Status("receipt", "posted"));
+        var shipment = plan.Create("inv-shipment", locked.ToDateTime(new TimeOnly(11, 0)), Keeper, $"{PeriodCloseShipmentRemark} 建立", ctx => new CreateRecordRequest(
+            ctx.Inventory!.Ids.ModuleKeys["shipment"],
+            ctx.Inventory.Values("shipment", ("customer", customers[0].Id), ("warehouse", warehouse.Id), ("shipDate", Iso(locked)),
+                ("status", ctx.Inventory.Opt("shipment", "draft")), ("remark", PeriodCloseShipmentRemark)),
+            Details: new()
+            {
+                [ctx.Inventory.Ids.ModuleKeys["shipment-line"]] =
+                    [new DetailRowInput(null, ctx.Inventory.Values("shipment-line", ("item", item.Id), ("qty", 2m), ("price", 234m)), null)]
+            }));
+        plan.Update(shipment, locked.ToDateTime(new TimeOnly(11, 5)), Keeper, $"{PeriodCloseShipmentRemark} 出貨過帳", Status("shipment", "shipped"));
+        var adjust = plan.Create("inv-adjust", locked.ToDateTime(new TimeOnly(14, 0)), Keeper, $"{PeriodCloseAdjustRemark} 建立", ctx => new CreateRecordRequest(
+            ctx.Inventory!.Ids.ModuleKeys["adjust"],
+            ctx.Inventory.Values("adjust", ("warehouse", warehouse.Id), ("adjustDate", Iso(locked)), ("reason", ctx.Inventory.Opt("adjust", "count")),
+                ("status", ctx.Inventory.Opt("adjust", "draft")), ("remark", PeriodCloseAdjustRemark)),
+            Details: new()
+            {
+                [ctx.Inventory.Ids.ModuleKeys["adjust-line"]] =
+                    [new DetailRowInput(null, ctx.Inventory.Values("adjust-line", ("item", item.Id), ("qty", 1m), ("note", "月結前盤點多出")), null)]
+            }));
+        plan.Update(adjust, locked.ToDateTime(new TimeOnly(14, 5)), Keeper, $"{PeriodCloseAdjustRemark} 過帳", Status("adjust", "posted"));
+
+        Receipt(open, PeriodCloseDraftRemark);
+    }
+
+    /// <summary>今天往前 <paramref name="months"/>（負數）個月的 15 日：那個月的單據日期。</summary>
+    internal static DateOnly PeriodCloseDay(DateOnly today, int months)
+    {
+        var month = today.AddMonths(months);
+        return new DateOnly(month.Year, month.Month, 15);
+    }
+
+    /// <summary>庫存月結示範單的備註（走查辨認用）。</summary>
+    public const string PeriodCloseReceiptRemark = "庫存月結示範：已鎖定月份的進貨單",
+        PeriodCloseShipmentRemark = "庫存月結示範：已鎖定月份的出貨單",
+        PeriodCloseAdjustRemark = "庫存月結示範：已鎖定月份的盤點調整單",
+        PeriodCloseDraftRemark = "庫存月結示範：上個月留的草稿進貨單（鎖到上月底會被擋）";
 
     private static DetailRowInput ReceiptLot(DemoContext ctx, string lotNo, DateOnly expiry, decimal qty) =>
         new(null, ctx.Inventory!.Values("receipt-lot", ("lotNo", lotNo), ("expiry", Iso(expiry)), ("qty", qty)), null);

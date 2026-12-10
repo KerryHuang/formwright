@@ -119,7 +119,7 @@ public class Pb1DemoSeedTests(DemoGeneratedFixture fx)
         var itemNo = await fx.Key("master-item", "品號");
         var water = (await fx.Records("master-item")).Single(i => DemoGeneratedFixture.Text(i, itemNo) == "BV-001").Id;
         var draft = (await Docs("inv-receipt", "inv-receipt-line"))
-            .Where(r => r.Status == "草稿" && r.Lines.All(l => Number(l, item) != water)).Should().ContainSingle().Subject;
+            .Where(r => r.Status == "草稿" && Number(r.Record, fromPo) is not null && r.Lines.All(l => Number(l, item) != water)).Should().ContainSingle().Subject;   // 庫存月結示範（s3b2）的手動草稿進貨單沒有來源採購單
         var line = draft.Lines.Should().ContainSingle().Subject;
         var po = (await Docs("pur-po", "pur-po-line")).Single(p => p.Record.Id == Number(draft.Record, fromPo));
         po.Status.Should().Be("已確認");

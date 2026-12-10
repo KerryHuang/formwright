@@ -42,6 +42,9 @@ public class GenerateDemoDataHandler(DemoPreflight preflight, IDemoPeople people
         failed = await DemoShowcase.ApplyAsync(context!, ct);
         if (failed is not null) return failed;
         progress.Step();
+        // 庫存月結的初始鎖定（s3b2）：所有庫存單據都產生完之後才鎖，鎖定的月份以前不能再寫入
+        failed = await DemoPeriodLocks.ApplyAsync(context!, ct);
+        if (failed is not null) return failed;
         // 維運中心的示範（O3 §13.4）只在 Demo 站：客戶安裝產生 Demo 資料時不寫同意標記
         if (auth.DemoLoginEnabled) await services.GetRequiredService<DemoOpsCenter>().ApplyAsync(ct);
         // 資料日期停在這天；Demo 登入開啟時報表以它為基準日

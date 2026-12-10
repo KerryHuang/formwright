@@ -64,7 +64,8 @@ public sealed class DemoTestHost : IAsyncDisposable
         services.AddPersistenceRepositories();
         TestDb.AddProviderServices(services);
         services.AddTestEntities();
-        services.AddScoped(_ => host._db.Context);
+        // 單例：共用同一個 DbContext，CachedSystemPolicy 重載時的子 scope 釋放時不會連它一起釋放（由 DisposeAsync 統一釋放）
+        services.AddSingleton(host._db.Context);
         services.AddScoped<IWorkSavepoints, EfWorkSavepoints>();
         services.AddSingleton<ICurrentUser>(host.User);
         services.AddSingleton<IBusinessTime>(new FakeTime(today ?? Today));
