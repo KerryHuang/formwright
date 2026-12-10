@@ -11,7 +11,8 @@ import { canonical, sign } from "../src/shared/hmac";
 import { base64url, DAY, HOUR, iso, MINUTE } from "../src/shared/util";
 import { addTarget, anonDb, CHANNEL_ENV, FakeNet, resendOk, rows, telegramFail, telegramOk } from "./helpers";
 import type { OpenItem } from "../src/ingest/push";
-import { addInstance, addKey, historyRows, incidents, item, outbox, PUSH_KEY, PUSH_KEY_2, pushHarness, SEALING_KEY, snapshot } from "./push-helpers";
+import { addInstance, addKey, historyRows, incidents, item, outbox, PUSH_KEY, PUSH_KEY_2, pushHarness, SEALING_KEY, snapshot, snapshotV2 } from "./push-helpers";
+import pushV2Cases from "../../shared/ops-center/cases/push.v2.json";
 
 const db = () => new Db(env.DB);
 const T0 = Date.UTC(2026, 11, 8, 10, 0, 0);
@@ -613,5 +614,244 @@ describe("推播規則設定", () => {
     const h = pushHarness();
     await h.push(snapshot(T0, [item({ severity: "critical" })]));
     expect((await outbox()).map((o) => o.channel)).toEqual(["email"]);
+  });
+});
+
+describe("o3d 雲端事件消失逐件判定（v2 缺席證明，設計 2026-12-10 §4.3）", () => {
+  const D = "00000000000000d1";
+  const A = "00000000000000a1";
+  const vanished = async () => (await historyRows()).filter((r) => r.transition === "vanished").map((r) => r.fingerprint);
+  const byFp = async () => Object.fromEntries((await incidents()).map((i) => [i.fingerprint as string, i]));
+
+  it("O3D-AC1 持續待送：每輪都有無關事件正式結案、另有緩衝內待送且不含 D → 第一輪可比對就結案 D；重送與不同快照都只有一列 vanished", async () => {
+    const h = pushHarness();
+    const x = item();
+    const others = ["00000000000000e1", "00000000000000e2", "00000000000000e3"];
+    const otherItems = others.map((fingerprint) => item({ fingerprint, severity: "critical" }));
+    await h.push(snapshotV2(T0, [x, item({ fingerprint: D }), ...otherItems]));
+    const replies: unknown[] = [];
+    let last = snapshotV2(T0, []);
+    for (const [n, fp] of others.entries()) {
+      h.clock.advance(MINUTE);
+      last = snapshotV2(h.clock.t, [x, ...otherItems.slice(n + 1)], {
+        resolved: [{ fingerprint: fp, resolvedUtc: iso(h.clock.t - 90_000), reason: "manual" }],
+        absenceProof: { pendingResolvedFingerprints: [`00000000000000f${n + 1}`] },
+      });
+      expect(last.resolvedPending).toBe(1);
+      replies.push(await (await h.push(last)).json());
+    }
+    expect(replies).toEqual([{ code: "accepted", transitions: 2 }, { code: "accepted", transitions: 1 }, { code: "accepted", transitions: 1 }]);
+    // 產品沒收到回應、重送最後一份（較新的 generatedUtc；帶正式結案所以完整比對，冪等）
+    h.clock.advance(MINUTE);
+    expect(await (await h.push({ ...last, generatedUtc: iso(h.clock.t) })).json()).toEqual({ code: "accepted", transitions: 0 });
+    // 之後不同的快照（待送換人、沒有結案清單）也不再記 D
+    h.clock.advance(MINUTE);
+    expect(await (await h.push(snapshotV2(h.clock.t, [x], { absenceProof: { pendingResolvedFingerprints: ["00000000000000f9"] } }))).json())
+      .toEqual({ code: "accepted", transitions: 0 });
+    const rowsNow = await byFp();
+    expect(rowsNow[D]).toMatchObject({ status: "resolved", resolved_reason: "missingFromSnapshot" });
+    for (const fp of others) expect(rowsNow[fp]).toMatchObject({ status: "resolved", resolved_reason: "manual" });
+    expect(rowsNow[x.fingerprint]).toMatchObject({ status: "open" });
+    expect(await vanished()).toEqual([D]);
+    expect((await outbox()).filter((o) => o.dedupe_key.includes(":resolved:")).map((o) => o.dedupe_key))
+      .toEqual(others.map((fp) => `inc:c-001:${fp}:resolved:0`));
+  });
+
+  it("O3D-AC2 持續截斷：openTruncated 每輪大於 0，省略未結 A 一直在完整清單裡不結案；D 在所有集合缺席只結案一次（與持續待送同時成立也一樣）", async () => {
+    const h = pushHarness();
+    const x = item();
+    await h.push(snapshotV2(T0, [x, item({ fingerprint: A }), item({ fingerprint: D })]));
+    for (let n = 1; n <= 3; n++) {
+      h.clock.advance(MINUTE);
+      const s = snapshotV2(h.clock.t, [x], {
+        absenceProof: { omittedOpenFingerprints: [A], pendingResolvedFingerprints: n === 3 ? ["00000000000000f1"] : [] },
+      });
+      expect(s.openTruncated).toBe(1);
+      expect((await h.push(s)).status).toBe(200);
+    }
+    const rowsNow = await byFp();
+    expect(rowsNow[A]).toMatchObject({ status: "open", resolved_reason: null });
+    expect(rowsNow[D]).toMatchObject({ status: "resolved", resolved_reason: "missingFromSnapshot" });
+    expect(await vanished()).toEqual([D]);
+  });
+
+  it("O3D-AC3 待送成員改變、件數不變、resolved[] 空：雜湊不同、完整比對結案 D；同成員重送走捷徑不多寫，成員改變才各寫一次 instance、push_key", async () => {
+    const h = pushHarness();
+    const x = item();
+    const [B, C] = ["00000000000000b1", "00000000000000c1"];
+    await h.push(snapshotV2(T0, [x, item({ fingerprint: D })]));
+    h.clock.advance(MINUTE);
+    const before = snapshotV2(h.clock.t, [x], { absenceProof: { pendingResolvedFingerprints: [B, D] } });
+    expect(await (await h.push(before)).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect((await byFp())[D]).toMatchObject({ status: "open" });
+    // 心跳還沒到期：同成員重送（來源順序不同也一樣）走捷徑、沒有任何寫入
+    h.clock.advance(MINUTE);
+    const same = snapshotV2(h.clock.t, [x], { absenceProof: { pendingResolvedFingerprints: [B, D] } });
+    expect(same.snapshotHash).toBe(before.snapshotHash);
+    let mark = h.log.length;
+    expect(await (await h.push(same)).json()).toEqual({ code: "unchanged" });
+    expect(h.log.slice(mark).filter((l) => !l.startsWith("0 ") && /^\d+ (UPDATE|INSERT)/.test(l))).toEqual([]);
+    // 成員換成 [B, C]：件數、O、health、兩個全域數字都沒變，雜湊仍不同
+    h.clock.advance(MINUTE);
+    const after = snapshotV2(h.clock.t, [x], { absenceProof: { pendingResolvedFingerprints: [B, C] } });
+    expect([after.resolvedPending, after.openTruncated, after.resolved]).toEqual([before.resolvedPending, before.openTruncated, []]);
+    expect(after.snapshotHash).not.toBe(before.snapshotHash);
+    mark = h.log.length;
+    expect(await (await h.push(after)).json()).toEqual({ code: "accepted", transitions: 1 });
+    const writes = h.log.slice(mark).filter((l) => !l.startsWith("0 "));
+    expect(writes.filter((l) => l.includes("UPDATE instance"))).toHaveLength(1);
+    expect(writes.filter((l) => l.includes("UPDATE push_key"))).toHaveLength(1);
+    expect((await byFp())[D]).toMatchObject({ status: "resolved", resolved_reason: "missingFromSnapshot" });
+
+    // 省略未結做同一個案例：[A, D2] → [A, E]
+    const D2 = "00000000000000d2";
+    const E = "00000000000000e9";
+    h.clock.advance(MINUTE);
+    await h.push(snapshotV2(h.clock.t, [x, item({ fingerprint: A }), item({ fingerprint: D2 })]));
+    h.clock.advance(MINUTE);
+    const o1 = snapshotV2(h.clock.t, [x], { absenceProof: { omittedOpenFingerprints: [A, D2] } });
+    await h.push(o1);
+    h.clock.advance(MINUTE);
+    const o2 = snapshotV2(h.clock.t, [x], { absenceProof: { omittedOpenFingerprints: [A, E] } });
+    expect(o2.snapshotHash).not.toBe(o1.snapshotHash);
+    expect(await (await h.push(o2)).json()).toEqual({ code: "accepted", transitions: 1 });
+    expect(await vanished()).toEqual([D, D2]);
+  });
+
+  it("O3D-AC4 v1 照舊走全域守衛；v2 缺證明或證明是 null 回 400、不當成 v1、什麼都不寫", async () => {
+    const h = pushHarness();
+    const x = item();
+    await h.push(snapshot(T0, [x, item({ fingerprint: D })]));
+    h.clock.advance(MINUTE);
+    expect(await (await h.push(snapshot(h.clock.t, [x], { resolvedPending: 1 }))).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect((await byFp())[D]).toMatchObject({ status: "open" });
+    const before = { incidents: await incidents(), history: await historyRows(), instance: await rows(`SELECT * FROM instance`) };
+    h.clock.advance(MINUTE);
+    const v2 = snapshotV2(h.clock.t, [x]) as unknown as Record<string, unknown>;
+    for (const proof of [undefined, null]) {
+      const body = { ...v2 };
+      if (proof === undefined) delete body.absenceProof; else body.absenceProof = proof;
+      const r = await h.send(JSON.stringify(body));
+      expect([r.status, await r.json()]).toEqual([400, { code: "invalidPayload", path: "/absenceProof" }]);
+    }
+    expect({ incidents: await incidents(), history: await historyRows(), instance: await rows(`SELECT * FROM instance`) }).toEqual(before);
+    h.clock.advance(MINUTE);
+    expect(await (await h.push(snapshot(h.clock.t, [x]))).json()).toEqual({ code: "accepted", transitions: 1 });
+    expect(await vanished()).toEqual([D]);
+  });
+
+  it("O3D-AC5 非完整證明（超過政策上限）退回全域守衛：D 不結案、正式結案照處理；恢復完整時雜湊改變並結案 D", async () => {
+    const h = pushHarness();
+    const x = item();
+    const R = "00000000000000e1";
+    await h.push(snapshotV2(T0, [x, item({ fingerprint: D }), item({ fingerprint: R })]));
+    h.clock.advance(MINUTE);
+    const over = snapshotV2(h.clock.t, [x], {
+      openTruncated: 3, resolvedPending: 2, resolved: [{ fingerprint: R, resolvedUtc: iso(T0), reason: "recovered" }],
+      absenceProof: { status: "fingerprintLimitExceeded" },
+    });
+    expect(await (await h.push(over)).json()).toEqual({ code: "accepted", transitions: 1 });
+    expect((await byFp())[D]).toMatchObject({ status: "open" });
+    expect((await byFp())[R]).toMatchObject({ status: "resolved", resolved_reason: "recovered" });
+    h.clock.advance(MINUTE);
+    const back = snapshotV2(h.clock.t, [x], { absenceProof: { omittedOpenFingerprints: ["0000000000000a01", "0000000000000a02", "0000000000000a03"], pendingResolvedFingerprints: ["0000000000000b01", "0000000000000b02"] } });
+    expect([back.openTruncated, back.resolvedPending]).toEqual([3, 2]);
+    expect(back.snapshotHash).not.toBe(snapshotV2(0, [x], { openTruncated: 3, resolvedPending: 2, absenceProof: { status: "fingerprintLimitExceeded" } }).snapshotHash);
+    expect(await (await h.push(back)).json()).toEqual({ code: "accepted", transitions: 1 });
+    expect(await vanished()).toEqual([D]);
+  });
+
+  it("O3D-AC8 重送與競爭：503 conflict 時 D 沒結案也沒歷程；重試勝出只記一列；之後重送不再記；正式結案後到只校正一次；真正重開可再結案一次", async () => {
+    const h = pushHarness();
+    const x = item();
+    await h.push(snapshotV2(T0, [x, item({ fingerprint: D, severity: "critical" })]));
+    const original = h.db.batch.bind(h.db);
+    h.db.batch = async (stmts) => {
+      await db().run(`UPDATE instance SET last_batch = 'other' WHERE id = 'c-001'`);
+      h.db.batch = original;
+      return original(stmts);
+    };
+    h.clock.advance(MINUTE);
+    const s = snapshotV2(h.clock.t, [x], { absenceProof: { pendingResolvedFingerprints: ["00000000000000f1"] } });
+    expect([(await h.push(s)).status]).toEqual([503]);
+    expect((await byFp())[D]).toMatchObject({ status: "open" });
+    expect(await vanished()).toEqual([]);
+    expect(await (await h.push(s)).json()).toEqual({ code: "accepted", transitions: 1 });
+    h.clock.advance(MINUTE);
+    expect(await (await h.push({ ...s, generatedUtc: iso(h.clock.t) })).json()).toEqual({ code: "unchanged" });
+    expect(await vanished()).toEqual([D]);
+    // 正式結案後到：校正一次
+    h.clock.advance(MINUTE);
+    const formal = snapshotV2(h.clock.t, [x], { resolved: [{ fingerprint: D, resolvedUtc: iso(T0 + 30_000), reason: "manual" }] });
+    expect(await (await h.push(formal)).json()).toEqual({ code: "accepted", transitions: 1 });
+    h.clock.advance(MINUTE);
+    expect(await (await h.push({ ...formal, generatedUtc: iso(h.clock.t) })).json()).toEqual({ code: "accepted", transitions: 0 });
+    expect((await byFp())[D]).toMatchObject({ status: "resolved", resolved_reason: "manual" });
+    // 真正重開（regressed）後再消失：新一次重開可再有一次結案
+    h.clock.advance(MINUTE);
+    await h.push(snapshotV2(h.clock.t, [x, item({ fingerprint: D, regression: true, reopenCount: 1 })]));
+    h.clock.advance(MINUTE);
+    await h.push(snapshotV2(h.clock.t, [x], { absenceProof: { omittedOpenFingerprints: [A] } }));
+    expect((await historyRows()).filter((r) => r.fingerprint === D).map((r) => r.transition)).toEqual(["opened", "vanished", "resolved", "regressed", "vanished"]);
+  });
+
+  it("O3D-AC9 壞證明：共用案例逐一送出都回 400 與相同路徑；即使雜湊和上一輪相同，事件、歷程、實例心跳、金鑰與推播佇列都沒變", async () => {
+    const h = pushHarness();
+    const first = snapshotV2(T0, [item({ severity: "critical" })]);
+    await h.push(first);
+    const state = async () => ({
+      incidents: await incidents(), history: await historyRows(), outbox: await outbox(),
+      instance: await rows(`SELECT * FROM instance`), keys: await rows(`SELECT key_id, last_used_utc FROM push_key`),
+    });
+    const before = await state();
+    h.clock.advance(11 * MINUTE); // 心跳已到期：合法的同雜湊快照會寫心跳，壞證明不能
+    for (const c of pushV2Cases.invalid) {
+      const body = { ...(c.body as Record<string, unknown>), snapshotHash: first.snapshotHash, generatedUtc: iso(h.clock.t) };
+      const r = await h.send(JSON.stringify(body));
+      expect([c.name, r.status, await r.json()]).toEqual([c.name, 400, { code: "invalidPayload", path: c.path }]);
+    }
+    expect(await state()).toEqual(before);
+  });
+
+  it("O3D-AC10 升級與混合實例：v1 卡住的 D 不清資料直接升 v2，首份完整證明就結案一次；同時仍接受另一實例的 v1，證明只影響自己的實例", async () => {
+    await addInstance(db(), "c-002", "客戶乙雲端");
+    await addKey(db(), "c-002-k1", "c-002", PUSH_KEY_2);
+    const h = pushHarness();
+    const x = item();
+    const other = { keyId: "c-002-k1", key: PUSH_KEY_2 };
+    await h.push(snapshot(T0, [x, item({ fingerprint: D })]));
+    await h.push(snapshot(T0, [x, item({ fingerprint: D })]), other);
+    for (let n = 1; n <= 2; n++) {
+      h.clock.advance(MINUTE);
+      await h.push(snapshot(h.clock.t, [x], { openTruncated: 1, resolvedPending: 1 }));
+      await h.push(snapshot(h.clock.t, [x], { openTruncated: 1, resolvedPending: 1 }), other);
+    }
+    expect((await incidents()).filter((i) => i.fingerprint === D).map((i) => i.status)).toEqual(["open", "open"]);
+    h.clock.advance(MINUTE);
+    const v2 = snapshotV2(h.clock.t, [x], { absenceProof: { omittedOpenFingerprints: [A], pendingResolvedFingerprints: ["00000000000000f1"] } });
+    expect(await (await h.push(v2)).json()).toEqual({ code: "accepted", transitions: 1 });
+    expect(await (await h.push(snapshot(h.clock.t, [x], { openTruncated: 1, resolvedPending: 1 }), other)).json()).toEqual({ code: "unchanged" });
+    expect((await incidents()).filter((i) => i.fingerprint === D).map((i) => [i.instance_id, i.status]))
+      .toEqual([["c-001", "resolved"], ["c-002", "open"]]);
+  });
+
+  it("O3D-AC11 消失結案後超過重複提醒間隔，runRenotify 不再替 D 排提醒；消失本身不推播", async () => {
+    const h = pushHarness();
+    await h.push(snapshotV2(T0, [item(), item({ fingerprint: D, severity: "critical" })]));
+    const before = (await outbox()).length;
+    h.clock.advance(MINUTE);
+    await h.push(snapshotV2(h.clock.t, [item()], { absenceProof: { pendingResolvedFingerprints: ["00000000000000f1"] } }));
+    expect((await outbox()).length).toBe(before);
+    expect((await historyRows()).find((r) => r.fingerprint === D && r.transition === "vanished")).toMatchObject({ detail: "missingFromSnapshot" });
+    h.clock.advance(25 * HOUR);
+    expect(await runRenotify({ db: db(), rt: h.rt, env: CHANNEL_ENV, settings: await loadSettings(db()) })).toBe(0);
+    expect((await outbox()).some((o) => o.dedupe_key.includes(`${D}:renotify`))).toBe(false);
+  });
+
+  it("O3D-AC12 空系統：沒有事件的 v2 完整空證明照收", async () => {
+    const h = pushHarness();
+    expect(await (await h.push(snapshotV2(T0, []))).json()).toEqual({ code: "accepted", transitions: 0 });
+    h.clock.advance(MINUTE);
+    expect(await (await h.push(snapshotV2(h.clock.t, []))).json()).toEqual({ code: "unchanged" });
   });
 });

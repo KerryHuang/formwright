@@ -5,6 +5,7 @@
 // 產品端用 JsonSchema.Net 驗同一份 schema；兩邊跑同一批案例（shared/ops-center/cases/），結果必須一致。
 
 import pushSchema from "../../../shared/ops-center/push.v1.schema.json";
+import pushV2Schema from "../../../shared/ops-center/push.v2.schema.json";
 import releaseAdminSchema from "../../../shared/ops-center/release-admin.v1.schema.json";
 import releasesSchema from "../../../shared/ops-center/releases.v1.schema.json";
 import telemetrySchema from "../../../shared/ops-center/telemetry.v1.schema.json";
@@ -105,4 +106,6 @@ export const RELEASES_SCHEMA = releasesSchema as Schema;
 export const RELEASE_ADMIN_SCHEMA = releaseAdminSchema as Schema;
 /** 雲端事件快照（o3c，§5.2）。 */
 export const PUSH_SCHEMA = pushSchema as Schema;
-for (const s of [TELEMETRY_SCHEMA, RELEASES_SCHEMA, RELEASE_ADMIN_SCHEMA, PUSH_SCHEMA]) assertSupported(s);
+/** 雲端事件快照 v2（o3d §3：多了缺席證明）；收件依 body 的 schema 欄位選版本，見 push-contract.ts。 */
+export const PUSH_V2_SCHEMA = pushV2Schema as Schema;
+for (const s of [TELEMETRY_SCHEMA, RELEASES_SCHEMA, RELEASE_ADMIN_SCHEMA, PUSH_SCHEMA, PUSH_V2_SCHEMA]) assertSupported(s);

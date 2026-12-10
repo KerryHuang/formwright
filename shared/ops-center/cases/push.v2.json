@@ -1,0 +1,1786 @@
+{
+  "$comment": "fw.push.v2 的共用案例（o3d 設計 §3.3、O3D-AC9）：產品（xUnit）與維運中心（vitest）都跑這一份，schema 與語意驗證合在一起判，合法與否兩邊要一致；path 是第一個不合格欄位（JSON Pointer）。semantic 為 true 的是 JSON schema 表達不了的跨欄位檢查，兩邊的路徑必須完全相同；其餘是 schema 錯誤（產品端只比對是否擋下）。兩個陣列合計超過技術上界的案例要 3,000 個以上指紋，兩邊測試以程式產生，不放在這裡。v1 案例在 push.json，原樣保留。範例資料全部虛構。",
+  "valid": [
+    {
+      "name": "完整證明：省略未結一件、待送結案兩件（設計 §3.1 範例）",
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [],
+        "resolvedPending": 2,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "00000000000000a1"
+          ],
+          "pendingResolvedFingerprints": [
+            "00000000000000b1",
+            "00000000000000c1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "空系統：沒有事件，完整證明兩個空陣列",
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "指紋超過政策上限：兩個陣列空、件數照實際",
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 3,
+        "resolved": [],
+        "resolvedPending": 2,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "fingerprintLimitExceeded",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "位元組放不下：兩個陣列空、件數照實際",
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "byteBudgetExceeded",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "同一指紋同時在 open[] 與 resolved[]（未結優先，沿用 v1）",
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "00000000000000a1",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [
+          {
+            "fingerprint": "00000000000000a1",
+            "resolvedUtc": "2026-12-08T10:00:00.000Z",
+            "reason": "manual"
+          }
+        ],
+        "resolvedPending": 1,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "00000000000000b1"
+          ],
+          "pendingResolvedFingerprints": [
+            "00000000000000c1"
+          ]
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "不認得的 schema 版本",
+      "path": "/schema",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v3",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "00000000000000a1"
+          ],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "v2 缺 absenceProof（不當成 v1）",
+      "path": "/absenceProof",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "absenceProof 是 null",
+      "path": "/absenceProof",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": null
+      }
+    },
+    {
+      "name": "absenceProof 多一個欄位",
+      "path": "/absenceProof/extra",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": [],
+          "extra": []
+        }
+      }
+    },
+    {
+      "name": "status 不認得",
+      "path": "/absenceProof/status",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "partial",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "缺 pendingResolvedFingerprints",
+      "path": "/absenceProof/pendingResolvedFingerprints",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "omittedOpenFingerprints 不是陣列",
+      "path": "/absenceProof/omittedOpenFingerprints",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": "00000000000000a1",
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "omittedOpenFingerprints 是 null",
+      "path": "/absenceProof/omittedOpenFingerprints",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": null,
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "指紋格式不合",
+      "path": "/absenceProof/omittedOpenFingerprints/0",
+      "semantic": false,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "ABC"
+          ],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "open[] 指紋重複",
+      "path": "/open/1/fingerprint",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          },
+          {
+            "id": 43,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "省略未結重複",
+      "path": "/absenceProof/omittedOpenFingerprints/1",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 2,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "00000000000000a1",
+            "00000000000000a1"
+          ],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "待送結案沒有依 ordinal 排序",
+      "path": "/absenceProof/pendingResolvedFingerprints/1",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 2,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": [
+            "00000000000000c1",
+            "00000000000000b1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "省略未結與 open[] 交集",
+      "path": "/absenceProof/omittedOpenFingerprints/0",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "1a2b3c4d5e6f7a8b"
+          ],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "省略未結與 resolved[] 交集",
+      "path": "/absenceProof/omittedOpenFingerprints/0",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [
+          {
+            "fingerprint": "00000000000000a1",
+            "resolvedUtc": "2026-12-08T10:00:00.000Z",
+            "reason": "manual"
+          }
+        ],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "00000000000000a1"
+          ],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "兩份清單交集",
+      "path": "/absenceProof/pendingResolvedFingerprints/0",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [],
+        "resolvedPending": 1,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "00000000000000a1"
+          ],
+          "pendingResolvedFingerprints": [
+            "00000000000000a1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "待送結案與 open[] 交集",
+      "path": "/absenceProof/pendingResolvedFingerprints/0",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 1,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": [
+            "1a2b3c4d5e6f7a8b"
+          ]
+        }
+      }
+    },
+    {
+      "name": "待送結案與 resolved[] 交集",
+      "path": "/absenceProof/pendingResolvedFingerprints/0",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [
+          {
+            "fingerprint": "00000000000000b1",
+            "resolvedUtc": "2026-12-08T10:00:00.000Z",
+            "reason": "manual"
+          }
+        ],
+        "resolvedPending": 1,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": [
+            "00000000000000b1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "省略未結件數不等於 openTruncated",
+      "path": "/absenceProof/omittedOpenFingerprints",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 2,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [
+            "00000000000000a1"
+          ],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "待送結案件數不等於 resolvedPending",
+      "path": "/absenceProof/pendingResolvedFingerprints",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "complete",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": [
+            "00000000000000b1"
+          ]
+        }
+      }
+    },
+    {
+      "name": "非完整狀態卻帶省略未結",
+      "path": "/absenceProof/omittedOpenFingerprints",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 1,
+        "resolved": [],
+        "resolvedPending": 0,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "fingerprintLimitExceeded",
+          "omittedOpenFingerprints": [
+            "00000000000000a1"
+          ],
+          "pendingResolvedFingerprints": []
+        }
+      }
+    },
+    {
+      "name": "非完整狀態卻帶待送結案",
+      "path": "/absenceProof/pendingResolvedFingerprints",
+      "semantic": true,
+      "body": {
+        "schema": "fw.push.v2",
+        "generatedUtc": "2026-12-08T10:16:00.000Z",
+        "instance": {
+          "version": "1.2.0",
+          "commit": "50309a766abc",
+          "database": "postgres",
+          "pushIntervalMinutes": 1
+        },
+        "health": {
+          "overall": "ok",
+          "checks": [
+            {
+              "code": "db.connect",
+              "status": "ok"
+            },
+            {
+              "code": "disk.free",
+              "status": "notApplicable"
+            }
+          ]
+        },
+        "open": [
+          {
+            "id": 42,
+            "fingerprint": "1a2b3c4d5e6f7a8b",
+            "fingerprintVersion": 1,
+            "source": "server",
+            "category": "defect",
+            "severity": "warning",
+            "status": "open",
+            "code": "InvalidOperationException",
+            "titleKey": "ops.title.serverError",
+            "titleParams": {
+              "exceptionType": "InvalidOperationException",
+              "route": "api/v3/dynamic/modules/{key}/records",
+              "moduleKey": "sample_orders"
+            },
+            "moduleKey": "sample_orders",
+            "ruleKind": null,
+            "ruleId": null,
+            "route": "api/v3/dynamic/modules/{key}/records",
+            "count": 3,
+            "firstSeenUtc": "2026-12-08T09:10:11.123Z",
+            "lastSeenUtc": "2026-12-08T10:15:00.000Z",
+            "firstVersion": "1.2.0",
+            "lastVersion": "1.2.0",
+            "lastRequestId": "0HN7ABCDEF12:00000001",
+            "regression": false,
+            "reopenCount": 0
+          }
+        ],
+        "openTruncated": 0,
+        "resolved": [],
+        "resolvedPending": 1,
+        "snapshotHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "absenceProof": {
+          "status": "byteBudgetExceeded",
+          "omittedOpenFingerprints": [],
+          "pendingResolvedFingerprints": [
+            "00000000000000b1"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import { CLOCK_SKEW_SECONDS, verifySigned } from "../shared/hmac";
 import { enqueueStmts, type Guard, type Message } from "../shared/outbox";
 import type { ChannelEnv, Runtime } from "../shared/runtime";
 import limits from "../../../shared/ops-center/limits.json";
-import { PUSH_SCHEMA, validate } from "../shared/schema";
+import { validatePush } from "../shared/push-contract";
 import { importSealingKey, unseal } from "../shared/sealing";
 import { loadSettings, type Settings } from "../shared/settings";
 import { CATEGORY_TEXT, SEVERITY_ICON, SEVERITY_TEXT, titleText } from "../shared/titles";
@@ -53,7 +53,8 @@ export interface OpenItem {
 }
 
 export interface Snapshot {
-  schema: "fw.push.v1";
+  /** body 格式版本（o3d §3.1）：v1 沒有缺席證明；v2 必有。路由都是 /v1/push。 */
+  schema: "fw.push.v1" | "fw.push.v2";
   generatedUtc: string;
   instance: { version: string; commit: string; database: string; pushIntervalMinutes: number };
   health: { overall: string; checks: { code: string; status: string }[] };
@@ -63,6 +64,11 @@ export interface Snapshot {
   /** 產品還沒送的結案數（緩衝內或下一頁）：大於 0 時不判定消失（複審 r2 M1）。 */
   resolvedPending: number;
   snapshotHash: string;
+  /**
+   * v2 的缺席證明（o3d §3.1、§4.3）：complete 時兩個陣列是「不在明細裡、但仍須保護」的完整清單，清單之外的未結事件可以逐件判定消失；
+   * 非完整狀態兩個陣列一定是空的，改用 v1 的全域守衛。
+   */
+  absenceProof?: { status: "complete" | "fingerprintLimitExceeded" | "byteBudgetExceeded"; omittedOpenFingerprints: string[]; pendingResolvedFingerprints: string[] };
 }
 
 export type Severity = "info" | "warning" | "critical";
@@ -157,19 +163,12 @@ export async function handlePush(req: Request, env: PushEnv & ChannelEnv, d: Pus
   } catch {
     return reply(400, { code: "invalidPayload", path: "" });
   }
-  const verdict = validate(PUSH_SCHEMA, body);
+  // 依 body 的 schema 選 v1／v2 契約，再驗 JSON schema 表達不了的跨欄位限制（指紋不重複、v2 缺席證明，o3d §3.3、§7）。
+  // 一律在任何寫入與心跳捷徑之前：雜湊和上一輪相同也不能掩蓋壞證明（O3D-AC9）。
+  // open[] 重複會走兩次 INSERT 撞主鍵、每輪 503（審查 S7）；resolved[] 重複會重記結案歷程、後一筆的原因蓋掉前一筆（複審 r5 M2）
+  const verdict = validatePush(body);
   if (!verdict.ok) return reply(400, { code: "invalidPayload", path: verdict.path });
   const snap = body as Snapshot;
-  // 同一個指紋在 open[] 或 resolved[] 出現兩次就整份拒收，回第二次出現的欄位路徑（JSON schema 表達不了「物件陣列某欄位唯一」）。
-  // open[] 重複會走兩次 INSERT 撞主鍵、每輪 503（審查 S7）；resolved[] 重複會重記結案歷程、後一筆的原因蓋掉前一筆（複審 r5 M2）。
-  // 兩個清單各自檢查：同一指紋同時在兩邊是允許的（未結優先，§5.4）
-  for (const [name, list] of [["open", snap.open], ["resolved", snap.resolved]] as const) {
-    const seen = new Set<string>();
-    for (const [i, it] of list.entries()) {
-      if (seen.has(it.fingerprint)) return reply(400, { code: "invalidPayload", path: `/${name}/${i}/fingerprint` });
-      seen.add(it.fingerprint);
-    }
-  }
   // 快照時間比維運中心快超過時間窗就拒收（審查 S6）：防重放只擋「較舊」的，一份 generatedUtc 很遠的快照會讓之後所有正常快照都回 409、
   // 產品又把 409 當成功，維運中心從此不更新。和標頭時間戳同一個回應，產品端照時鐘差處理
   if (Date.parse(snap.generatedUtc) > now + CLOCK_SKEW_SECONDS * 1000) {
@@ -419,11 +418,17 @@ async function applySnapshot(d: PushDeps, env: ChannelEnv, instanceId: string, k
     }
   }
 
-  // 消失（§5.4 vanished）：維運中心記為未結、快照沒有、結案清單也沒有，而且沒有截斷、產品也沒有還沒送的結案 → 記為結案，不推。
-  // 還有結案沒送完（緩衝內或下一頁，resolvedPending > 0）時先不判定：那件多半就在裡面，等正式結案送來（複審 r2 M1）
-  if (snap.openTruncated === 0 && snap.resolvedPending === 0) {
+  // 消失（§5.4 vanished）：維運中心記為未結、快照沒有、結案清單也沒有 → 記為結案，不推。
+  // v2 完整證明（o3d §4.3）：產品把「沒放進明細、但仍須保護」的未結與待送結案指紋列全了，不在這兩份清單的才判消失；
+  // 其他事件的結案、緩衝與明細截斷不再擋住它。v1 或非完整證明沿用全域守衛：有截斷或還有結案沒送完（緩衝內或下一頁）時先不判定，
+  // 那件多半就在裡面，等正式結案送來（複審 r2 M1）。兩個分支都記 missingFromSnapshot、結案時間是這次比對時間
+  const proof = snap.schema === "fw.push.v2" && snap.absenceProof?.status === "complete"
+    ? new Set([...snap.absenceProof.omittedOpenFingerprints, ...snap.absenceProof.pendingResolvedFingerprints])
+    : null;
+  if (proof !== null || (snap.openTruncated === 0 && snap.resolvedPending === 0)) {
     for (const ex of existingRows) {
       if (ex.status === "resolved" || openFps.has(ex.fingerprint) || resolvedFps.has(ex.fingerprint)) continue;
+      if (proof?.has(ex.fingerprint)) continue;
       transitions++;
       stmts.push(db.stmt(
         `UPDATE incident SET status = 'resolved', resolved_utc = ?, resolved_reason = 'missingFromSnapshot', updated_utc = ?

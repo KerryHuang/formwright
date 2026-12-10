@@ -53,6 +53,30 @@ export function snapshot(generated: number, open: OpenItem[], o: Partial<Snapsho
   return { ...base, snapshotHash: o.snapshotHash ?? fakeHash(JSON.stringify([base.open, base.health, base.openTruncated, base.resolvedPending > 0])) };
 }
 
+export type Proof = NonNullable<Snapshot["absenceProof"]>;
+
+/**
+ * 組 v2 快照（o3d §3）：預設完整證明、兩個陣列空；完整時 openTruncated／resolvedPending 預設等於陣列長度。
+ * 雜湊和產品 v2 一樣把版本標記、狀態與完整排序後的兩份陣列算進去（§4.2），成員變了雜湊就變；測試也可以直接指定。
+ */
+export function snapshotV2(generated: number, open: OpenItem[], o: Partial<Omit<Snapshot, "absenceProof">> & { absenceProof?: Partial<Proof> } = {}): Snapshot {
+  const proof: Proof = { status: "complete", omittedOpenFingerprints: [], pendingResolvedFingerprints: [], ...o.absenceProof };
+  const complete = proof.status === "complete";
+  const { absenceProof: _ignored, snapshotHash, ...rest } = o;
+  const base = {
+    schema: "fw.push.v2" as const, generatedUtc: iso(generated),
+    instance: { version: "1.2.0", commit: "abc1234", database: "postgres", pushIntervalMinutes: 1 },
+    health: { overall: "ok", checks: [{ code: "db.connect", status: "ok" }] },
+    open, openTruncated: complete ? proof.omittedOpenFingerprints.length : 0, resolved: [],
+    resolvedPending: complete ? proof.pendingResolvedFingerprints.length : 0, ...rest, absenceProof: proof,
+  };
+  const sorted = { status: proof.status, o: [...proof.omittedOpenFingerprints].sort(), p: [...proof.pendingResolvedFingerprints].sort() };
+  return {
+    ...base,
+    snapshotHash: snapshotHash ?? fakeHash(JSON.stringify(["fw.push.v2", base.open, base.health, base.openTruncated, base.resolvedPending > 0, sorted])),
+  };
+}
+
 function fakeHash(text: string): string {
   let h = 0;
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;

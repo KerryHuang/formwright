@@ -1,4 +1,6 @@
 {
-  "$comment": "維運中心契約的技術限制（O3 設計 §5.3、§17），產品（C# 內嵌）與維運中心（TypeScript）都讀這一份，不各寫一份。pushMaxBytes：POST /v1/push 的 body 上限（UTF-8 位元組）；產品組快照時按這個值截斷（另留餘裕），維運中心超過就回 413 tooLarge。",
-  "pushMaxBytes": 65536
+  "$comment": "維運中心契約的技術限制（O3 設計 §5.3、§17；o3d 設計 §5.1），產品（C# 內嵌）與維運中心（TypeScript）都讀這一份，不各寫一份。pushMaxBytes：POST /v1/push 的 body 上限（UTF-8 位元組）；產品組快照時按這個值截斷，維運中心超過就回 413 tooLarge。pushByteMargin：產品按位元組截斷時留的餘裕。proofFingerprintBytes：缺席證明每個指紋連同 JSON 引號與分隔符的保守位元組數。缺席證明兩個陣列合計的技術上界＝floor((pushMaxBytes − pushByteMargin) ÷ proofFingerprintBytes)，兩端都由這三個值推導，push.v2.schema.json 陣列的 maxItems 與它有一致性測試；這是技術上界，不是出廠政策值。",
+  "pushMaxBytes": 65536,
+  "pushByteMargin": 1024,
+  "proofFingerprintBytes": 19
 }

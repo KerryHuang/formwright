@@ -1,0 +1,464 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "fw.push.v2",
+  "$comment": "雲端事件快照推送 v2（o3d 設計 §3）：v1 全部欄位與語意照舊，另加必填的缺席證明 absenceProof。傳輸仍是 POST /v1/push、HMAC 不變；body 的 schema 欄位決定用哪一版驗證。陣列唯一、彼此不交集、不與 open[]／resolved[] 交集、長度等於 openTruncated／resolvedPending、非完整狀態必須空陣列、兩個陣列合計不超過技術上界，這些跨欄位限制由兩端的語意驗證執行（產品 OpsCenterSchemas、維運中心 push-contract.ts），案例在 cases/push.v2.json。陣列 maxItems 是由 limits.json 推導的技術上界（兩端一致性測試）。只用維運中心驗證器支援的關鍵字（同 v1）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "generatedUtc",
+    "instance",
+    "health",
+    "open",
+    "openTruncated",
+    "resolved",
+    "resolvedPending",
+    "snapshotHash",
+    "absenceProof"
+  ],
+  "properties": {
+    "schema": {
+      "const": "fw.push.v2"
+    },
+    "generatedUtc": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "commit",
+        "database",
+        "pushIntervalMinutes"
+      ],
+      "properties": {
+        "version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}$"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]{1,64}$"
+        },
+        "database": {
+          "enum": [
+            "sqlite",
+            "postgres"
+          ]
+        },
+        "pushIntervalMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "overall",
+        "checks"
+      ],
+      "properties": {
+        "overall": {
+          "enum": [
+            "ok",
+            "warning",
+            "critical",
+            "unknown"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "status"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]{1,100}$"
+              },
+              "status": {
+                "enum": [
+                  "ok",
+                  "warning",
+                  "critical",
+                  "error",
+                  "notConfigured",
+                  "notApplicable",
+                  "pending"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "open": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "fingerprint",
+          "fingerprintVersion",
+          "source",
+          "category",
+          "severity",
+          "status",
+          "code",
+          "titleKey",
+          "titleParams",
+          "moduleKey",
+          "ruleKind",
+          "ruleId",
+          "route",
+          "count",
+          "firstSeenUtc",
+          "lastSeenUtc",
+          "firstVersion",
+          "lastVersion",
+          "lastRequestId",
+          "regression",
+          "reopenCount"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "fingerprintVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "source": {
+            "enum": [
+              "server",
+              "client",
+              "config",
+              "health",
+              "security",
+              "channel"
+            ]
+          },
+          "category": {
+            "enum": [
+              "config",
+              "defect",
+              "infra",
+              "security"
+            ]
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          "status": {
+            "enum": [
+              "open",
+              "acknowledged"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.:+-]{1,100}$"
+          },
+          "titleKey": {
+            "type": "string",
+            "pattern": "^ops\\.title\\.[A-Za-z0-9_.]{1,90}$"
+          },
+          "titleParams": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "exceptionType": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "errorName": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "route": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "moduleKey": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "status": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "change": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "stage": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "ruleKind": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "ruleKey": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "errorCode": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "kind": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "targetId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "version": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "security": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.:{}/<>@-]{1,200}$"
+              },
+              "value": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "warn": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "critical": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "abnormalInstances": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "serverCode": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999
+              },
+              "threshold": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "failures": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "tokenId": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "recordId": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              },
+              "hours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000
+              }
+            }
+          },
+          "moduleKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9_.-]{1,100}$"
+          },
+          "ruleKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9_.-]{1,20}$"
+          },
+          "ruleId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9_.:{}/-]{1,200}$"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000000000
+          },
+          "firstSeenUtc": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+          },
+          "lastSeenUtc": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+          },
+          "firstVersion": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}$"
+          },
+          "lastVersion": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,49}$"
+          },
+          "lastRequestId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[A-Za-z0-9_.:|-]{1,100}$"
+          },
+          "regression": {
+            "type": "boolean"
+          },
+          "reopenCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          }
+        }
+      }
+    },
+    "openTruncated": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000
+    },
+    "resolved": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fingerprint",
+          "resolvedUtc",
+          "reason"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "resolvedUtc": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+          },
+          "reason": {
+            "enum": [
+              "recovered",
+              "expired",
+              "ruleResumed",
+              "ruleDeleted",
+              "manual"
+            ]
+          }
+        }
+      }
+    },
+    "resolvedPending": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1000000000
+    },
+    "snapshotHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "absenceProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "omittedOpenFingerprints",
+        "pendingResolvedFingerprints"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "complete",
+            "fingerprintLimitExceeded",
+            "byteBudgetExceeded"
+          ]
+        },
+        "omittedOpenFingerprints": {
+          "type": "array",
+          "maxItems": 3395,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          }
+        },
+        "pendingResolvedFingerprints": {
+          "type": "array",
+          "maxItems": 3395,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          }
+        }
+      }
+    }
+  }
+}

@@ -4,11 +4,14 @@ import { describe, expect, it } from "vitest";
 import { handleIngest } from "../src/ingest/index";
 import { Db } from "../src/shared/db";
 import { canonical, sign } from "../src/shared/hmac";
-import { assertSupported, PUSH_SCHEMA, RELEASE_ADMIN_SCHEMA, RELEASES_SCHEMA, type Schema, TELEMETRY_SCHEMA, validate } from "../src/shared/schema";
+import { PROOF_MAX_FINGERPRINTS, validatePush } from "../src/shared/push-contract";
+import { assertSupported, PUSH_SCHEMA, PUSH_V2_SCHEMA, RELEASE_ADMIN_SCHEMA, RELEASES_SCHEMA, type Schema, TELEMETRY_SCHEMA, validate } from "../src/shared/schema";
 import { fromBase64url, toHex } from "../src/shared/util";
 import telemetryCases from "../../shared/ops-center/cases/telemetry.json";
 import releaseCases from "../../shared/ops-center/cases/releases.json";
 import pushCases from "../../shared/ops-center/cases/push.json";
+import pushV2Cases from "../../shared/ops-center/cases/push.v2.json";
+import limits from "../../shared/ops-center/limits.json";
 import hmac from "../../shared/ops-center/hmac-cases.json";
 import { anonDb, Clock, FakeNet, runtime } from "./helpers";
 
@@ -33,6 +36,35 @@ describe("O3-AC33 契約案例（維運中心側）", () => {
   it("schema 只用直譯器支援的關鍵字（改契約用到新關鍵字會在這裡失敗，不會默默放行）", () => {
     for (const s of [TELEMETRY_SCHEMA, RELEASES_SCHEMA, RELEASE_ADMIN_SCHEMA, PUSH_SCHEMA]) expect(() => assertSupported(s)).not.toThrow();
     expect(() => assertSupported({ type: "object", patternProperties: {} })).toThrow();
+  });
+
+  it("O3D-AC9／AC12 v2 共用案例（schema＋語意）：合法都通過、不合法都擋下且路徑相同；v1 案例照舊用 v1 驗", () => {
+    expect(pushV2Cases.valid.length).toBeGreaterThan(0);
+    expect(pushV2Cases.invalid.some((c) => c.semantic)).toBe(true);
+    for (const c of pushV2Cases.valid) expect(validatePush(c.body), c.name).toEqual({ ok: true });
+    for (const c of pushV2Cases.invalid) expect(validatePush(c.body), c.name).toEqual({ ok: false, path: c.path });
+    // 新版中心接 v1 合法推送不因 v2 的必填欄位拒收（O3D-AC4）
+    for (const c of pushCases.valid) expect(validatePush(c.body), c.name).toEqual({ ok: true });
+    expect(() => assertSupported(PUSH_V2_SCHEMA)).not.toThrow();
+  });
+
+  it("o3d §5.1 技術上界：由共用 limits 推導，和 v2 schema 兩個陣列的 maxItems 一致；合計超過才擋（各自未超、合計超也擋）", () => {
+    expect(PROOF_MAX_FINGERPRINTS).toBe(Math.floor((limits.pushMaxBytes - limits.pushByteMargin) / limits.proofFingerprintBytes));
+    const proof = (PUSH_V2_SCHEMA.properties as Record<string, Schema>).absenceProof!.properties as Record<string, Schema>;
+    expect(proof.omittedOpenFingerprints!.maxItems).toBe(PROOF_MAX_FINGERPRINTS);
+    expect(proof.pendingResolvedFingerprints!.maxItems).toBe(PROOF_MAX_FINGERPRINTS);
+    const fps = (from: number, n: number) => Array.from({ length: n }, (_, i) => (from + i).toString(16).padStart(16, "0"));
+    const big = (omitted: number, pending: number) => {
+      const b = structuredClone(pushV2Cases.valid[1]!.body) as Record<string, unknown>;
+      b.openTruncated = omitted;
+      b.resolvedPending = pending;
+      b.absenceProof = { status: "complete", omittedOpenFingerprints: fps(0x1000, omitted), pendingResolvedFingerprints: fps(0x100000, pending) };
+      return b;
+    };
+    const half = Math.floor(PROOF_MAX_FINGERPRINTS / 2);
+    expect(validatePush(big(half, PROOF_MAX_FINGERPRINTS - half))).toEqual({ ok: true });
+    expect(validatePush(big(half + 1, PROOF_MAX_FINGERPRINTS - half))).toEqual({ ok: false, path: "/absenceProof" });
+    expect(validatePush(big(PROOF_MAX_FINGERPRINTS + 1, 0))).toEqual({ ok: false, path: "/absenceProof/omittedOpenFingerprints" });
   });
 
   it("HMAC 向量：canonical、body SHA-256 與簽章都一致", async () => {
