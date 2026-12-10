@@ -67,11 +67,12 @@ internal sealed class OAuthHarness : IDisposable
     public FakeResolver Dns { get; } = new();
     public TestApp App { get; }
 
-    public OAuthHarness(bool enable = true, Dictionary<string, string?>? settings = null, string? publicUrl = Site)
+    /// <param name="realAuth">走真實 cookie 登入（驗 <c>authTime</c> claim 由登入寫入）；預設以 X-User 標頭驗證。</param>
+    public OAuthHarness(bool enable = true, Dictionary<string, string?>? settings = null, string? publicUrl = Site, bool realAuth = false)
     {
         var all = new Dictionary<string, string?> { ["App:PublicUrl"] = publicUrl };
         foreach (var (k, v) in settings ?? []) all[k] = v;
-        App = McpTestKit.NewApp(settings: all, services: s =>
+        App = McpTestKit.NewApp(realAuth: realAuth, settings: all, services: s =>
         {
             s.AddSingleton<IMcpHostResolver>(Dns);
             s.AddHttpClient(HttpMcpClientMetadataSource.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => Cimd);

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using DynamicModules.Application.Common.Audit;
 using DynamicModules.Domain.Entities.Dynamic;
@@ -133,6 +134,28 @@ public class McpOAuthConsentApiTests : IDisposable
         (await InspectOk(await _h.TicketAsync(), old)).GetProperty("secondFactorRequired").GetBoolean().Should().BeTrue();
         var noCode = await OAuthHarness.Approve(old, await _h.TicketAsync(), password: Password);
         noCode.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>T-19：真實登入把 <c>authTime</c> 寫進 cookie，5 分鐘內同意免密碼，過了就要重新驗證。</summary>
+    [Fact]
+    public async Task AC14_RealCookieLogin_WritesAuthTime()
+    {
+        using var h = new OAuthHarness(realAuth: true);
+        EnsureUser(h.App, UserId, u =>
+        {
+            u.PasswordHash = new PasswordHasher<AppUser>().HashPassword(new AppUser(), Password);
+            u.MustChangePassword = false;
+        });
+        var c = h.Anon();
+        (await c.PostAsJsonAsync("/api/v3/dynamic/auth/login", new { userId = UserId, password = Password })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await InspectOk(await h.TicketAsync(), c)).GetProperty("reauthRequired").GetBoolean().Should().BeFalse();
+        var approved = await OAuthHarness.Approve(c, await h.TicketAsync());
+        approved.StatusCode.Should().Be(HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
+
+        h.App.Time.Advance(TimeSpan.FromMinutes(6));
+        (await InspectOk(await h.TicketAsync(), c)).GetProperty("reauthRequired").GetBoolean().Should().BeTrue();
+        (await Code(await OAuthHarness.Approve(c, await h.TicketAsync()))).Should().Be("reauthFailed");
     }
 
     [Fact]
