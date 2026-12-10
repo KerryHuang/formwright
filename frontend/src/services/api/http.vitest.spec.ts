@@ -295,6 +295,13 @@ describe('throwIfBlobError（#227：blob 下載的錯誤本文）', () => {
     expect(onPasswordChangeRequired).not.toHaveBeenCalled();
   });
 
+  it('5xx 帶回應標頭的 request id：訊息接錯誤代碼，並記為失敗請求（#270）', async () => {
+    const rid = 'fedcba9876543210fedcba9876543210';
+    const r = { ...reply(500, JSON.stringify({ message: '系統發生錯誤，請稍後再試' })), headers: { 'x-request-id': rid } };
+    await expect(throwIfBlobError(r)).rejects.toEqual({ status: 500, message: '系統發生錯誤，請稍後再試（錯誤代碼：fedcba98）', requestId: rid });
+    expect(recentFailedRequestId(Date.now())).toBe(rid);
+  });
+
   it('一般 403 照樣丟 ApiError，不叫任何 auth handler', async () => {
     await expect(throwIfBlobError(reply(403, JSON.stringify({ message: '沒有權限' })))).rejects.toEqual({ status: 403, message: '沒有權限' });
     expect(onUnauthorized).not.toHaveBeenCalled();
