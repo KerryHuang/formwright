@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 26,
+  "formatVersion": 27,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "sales",
-    "version": "3.1.0",
+    "version": "3.2.0",
     "name": {
       "zh-TW": "銷售",
       "en-US": "Sales",
@@ -3238,6 +3238,136 @@
           "desc": true,
           "scope": "perParent",
           "others": true
+        }
+      }
+    },
+    {
+      "code": "orderSummaryMonthly",
+      "name": {
+        "zh-TW": "接單摘要",
+        "en-US": "Order summary",
+        "th": "สรุปการรับคำสั่งซื้อ",
+        "vi": "Tóm tắt đơn hàng"
+      },
+      "shareWith": [
+        "sales",
+        "manager"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "order",
+        "child": null,
+        "columns": [],
+        "groups": [],
+        "measures": [
+          {
+            "id": "orders",
+            "kind": "countMain",
+            "field": null,
+            "condition": null,
+            "label": {
+              "zh-TW": "訂單筆數",
+              "en-US": "Orders",
+              "th": "จำนวนคำสั่งซื้อ",
+              "vi": "Số đơn"
+            }
+          }
+        ],
+        "filters": [],
+        "primaryDateField": {
+          "source": "main",
+          "field": "order.orderDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "lastMonths",
+          "n": 6
+        },
+        "sort": [],
+        "viz": "table",
+        "layout": {
+          "kind": "statement",
+          "columnGroup": {
+            "field": {
+              "source": "main",
+              "field": "order.orderDate",
+              "via": null
+            },
+            "bucket": "month"
+          },
+          "lines": [
+            {
+              "id": "active",
+              "type": "data",
+              "label": {
+                "zh-TW": "有效接單",
+                "en-US": "Active orders",
+                "th": "คำสั่งซื้อที่มีผล",
+                "vi": "Đơn hiệu lực"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "main",
+                    "field": "order.status",
+                    "via": null
+                  },
+                  "op": "in",
+                  "value": [
+                    "opt_confirmed",
+                    "opt_shipped",
+                    "opt_completed",
+                    "opt_changing"
+                  ]
+                }
+              ],
+              "negate": false,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "cancelled",
+              "type": "data",
+              "label": {
+                "zh-TW": "取消",
+                "en-US": "Cancelled",
+                "th": "ยกเลิก",
+                "vi": "Đã hủy"
+              },
+              "filters": [
+                {
+                  "field": {
+                    "source": "main",
+                    "field": "order.status",
+                    "via": null
+                  },
+                  "op": "eq",
+                  "value": "opt_cancelled"
+                }
+              ],
+              "negate": false,
+              "indent": 0,
+              "bold": false,
+              "format": "number"
+            },
+            {
+              "id": "rate",
+              "type": "formula",
+              "label": {
+                "zh-TW": "取消率",
+                "en-US": "Cancellation rate",
+                "th": "อัตราการยกเลิก",
+                "vi": "Tỷ lệ hủy"
+              },
+              "expression": "{cancelled} / ({active} + {cancelled})",
+              "negate": false,
+              "indent": 0,
+              "bold": true,
+              "format": "percent",
+              "decimals": 1
+            }
+          ]
         }
       }
     }

@@ -30,7 +30,7 @@ public class InventoryPackageTests
     public void Catalog_LoadsInventory_AndTheValidatorReportsNoErrors()
     {
         var p = Package.Value;
-        p.FormatVersion.Should().Be(25, "期間鎖定 periodLocks 要格式 25（s3b1，庫存月結 s3b2）；稅別與幣別、refGuard 陣列要格式 23（txh）；取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
+        p.FormatVersion.Should().Be(27, "期間鎖定 periodLocks 要格式 25（s3b1，庫存月結 s3b2）；稅別與幣別、refGuard 陣列要格式 23（txh）；取消類狀態、明細追溯與明細條件要格式 13（pb1）；履約來源 traceTotals 要格式 15（s2e-a）、適用條件 where 要格式 16（s2e-b1）；退回轉換的 header.same 與手選追溯要格式 20（s2g2）；餘額與佔用、預留與釋放要格式 21（s2g4）；批號分配子表、依鍵比對與依序建議要格式 22（s2g5）");
         p.Manifest.Requires.Apps.Should().BeEmpty("庫存不依賴其他應用程式，採購轉進貨是整合");
         p.Manifest.Requires.Entities.Should().BeEmpty();
         AppPackageValidator.Validate(p).Errors.Should().BeEmpty();
@@ -142,7 +142,7 @@ public class InventoryPackageTests
         var fromSales = p.Integrations.Single(i => i.Code == "fromSales");
         fromSales.Conversions.Should().ContainSingle().Which.Code.Should().Be("inv-order-to-shipment");
         fromSales.Fields.Select(f => $"{f.Module}.{f.Code}").Should().Equal("shipment.fromOrder", "shipment-line.sourceLine", "sreturn-line.orderLine", "reserve.orderLine");
-        p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer", "invLotBalance", "invLotTrace");
+        p.Reports.Select(r => r.Code).Should().BeEquivalentTo("invStockBalance", "invFlowMonthly", "invShipByCustomer", "invLotBalance", "invLotTrace", "invStockMovement");
         p.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-ship-sheet", "inv-receipt-sheet", "inv-transfer-sheet");
         Purchase.Value.Reports.Select(r => r.Code).Should().BeEquivalentTo("invPoStatus", "invPurchaseBySupplier");
         Purchase.Value.PrintTemplates.Select(t => t.Code).Should().BeEquivalentTo("inv-po-sheet");

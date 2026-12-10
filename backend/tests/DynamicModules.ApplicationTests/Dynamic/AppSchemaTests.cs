@@ -113,6 +113,8 @@ public class AppSchemaTests
         {
             definition.Remove("subtotals");   // 格式 26（s3b3）
             definition.Remove("topN");
+            definition.Remove("layout");   // 格式 27（s3b4）
+            foreach (var measure in (definition["measures"]?.AsArray() ?? []).OfType<JsonObject>()) measure.Remove("window");
         }
         var configs = (package["modules"]?.AsArray() ?? []).SelectMany(m => m!["blocks"]!.AsArray()).SelectMany(b => b!["fields"]!.AsArray())
             .Concat((package["contributions"]?.AsArray() ?? []).SelectMany(c => c!["fields"]?.AsArray() ?? []))
@@ -753,8 +755,17 @@ public class AppSchemaTests
 
     // ---- 格式 17 的事件鍵（s2e §5.1；修正輪 1 必修 8）----
 
-    private static JsonNode Production() =>
-        JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "production.app.json")))!;
+    /// <summary>
+    /// 內建生產套件；這些測試驗的是格式 16–22 的鍵，所以把後來格式（27：良率月報的列結構）的內容拿掉、格式退回 22，基底才合舊格式。
+    /// </summary>
+    private static JsonNode Production()
+    {
+        var p = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(SchemaPath())!, "production.app.json")))!;
+        var reports = p["reports"]!.AsArray();
+        foreach (var r in reports.Where(r => r!["definition"]?["layout"] is not null).ToList()) reports.Remove(r);
+        p["formatVersion"] = 22;
+        return p;
+    }
 
     /// <summary>生產 toInventory 的完工批號（s2g5 T-G50，格式 21、22 的鍵）拿掉，基底才合舊格式。</summary>
     private static void StripProductionLots(JsonNode p)

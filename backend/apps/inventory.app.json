@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 25,
+  "formatVersion": 27,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "inventory",
-    "version": "4.1.0",
+    "version": "4.2.0",
     "name": {
       "zh-TW": "庫存",
       "en-US": "Inventory",
@@ -14553,6 +14553,137 @@
         ],
         "primaryDateField": null,
         "dateRange": null,
+        "sort": [],
+        "viz": "table"
+      }
+    },
+    {
+      "code": "invStockMovement",
+      "name": {
+        "zh-TW": "庫存進出存（期初、入、出、期末）",
+        "en-US": "Stock movement (opening, in, out, closing)",
+        "th": "สรุปสต็อกยกมา รับ จ่าย คงเหลือ",
+        "vi": "Nhập xuất tồn (đầu kỳ, nhập, xuất, cuối kỳ)"
+      },
+      "shareWith": [
+        "buyer",
+        "keeper",
+        "manager"
+      ],
+      "definition": {
+        "version": 1,
+        "mainModule": "move",
+        "child": null,
+        "columns": [],
+        "groups": [
+          {
+            "field": {
+              "source": "main",
+              "field": "move.item",
+              "via": null
+            },
+            "bucket": null
+          }
+        ],
+        "measures": [
+          {
+            "id": "opening",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "move.qty",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "期初",
+              "en-US": "Opening",
+              "th": "ยอดยกมา",
+              "vi": "Đầu kỳ"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "beforeRangeStart"
+            }
+          },
+          {
+            "id": "in",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "move.qty",
+              "via": null
+            },
+            "condition": {
+              "field": {
+                "source": "main",
+                "field": "move.qty",
+                "via": null
+              },
+              "op": "gt",
+              "value": 0
+            },
+            "label": {
+              "zh-TW": "本期入",
+              "en-US": "Received",
+              "th": "รับเข้า",
+              "vi": "Nhập kỳ này"
+            }
+          },
+          {
+            "id": "out",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "move.qty",
+              "via": null
+            },
+            "condition": {
+              "field": {
+                "source": "main",
+                "field": "move.qty",
+                "via": null
+              },
+              "op": "lt",
+              "value": 0
+            },
+            "label": {
+              "zh-TW": "本期出",
+              "en-US": "Issued",
+              "th": "จ่ายออก",
+              "vi": "Xuất kỳ này"
+            }
+          },
+          {
+            "id": "closing",
+            "kind": "sum",
+            "field": {
+              "source": "main",
+              "field": "move.qty",
+              "via": null
+            },
+            "condition": null,
+            "label": {
+              "zh-TW": "期末",
+              "en-US": "Closing",
+              "th": "ยอดคงเหลือ",
+              "vi": "Cuối kỳ"
+            },
+            "window": {
+              "from": "beginning",
+              "to": "rangeEnd"
+            }
+          }
+        ],
+        "filters": [],
+        "primaryDateField": {
+          "source": "main",
+          "field": "move.moveDate",
+          "via": null
+        },
+        "dateRange": {
+          "kind": "lastMonth"
+        },
         "sort": [],
         "viz": "table"
       }

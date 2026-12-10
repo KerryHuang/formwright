@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 22,
+ "formatVersion": 27,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "production",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "name": {
    "zh-TW": "生產",
    "en-US": "Production",
@@ -1853,6 +1853,135 @@
     "dateRange": null,
     "sort": [],
     "viz": "table"
+   }
+  },
+  {
+   "code": "mesYieldMonthly",
+   "name": {
+    "zh-TW": "良率月報",
+    "en-US": "Monthly yield",
+    "th": "รายงานอัตราผลผลิตรายเดือน",
+    "vi": "Báo cáo tỷ lệ đạt hàng tháng"
+   },
+   "shareWith": [
+    "planner",
+    "floor"
+   ],
+   "definition": {
+    "version": 1,
+    "mainModule": "report",
+    "child": null,
+    "columns": [],
+    "groups": [],
+    "measures": [
+     {
+      "id": "qty",
+      "kind": "sum",
+      "field": {
+       "source": "main",
+       "field": "report.goodQty",
+       "via": null
+      },
+      "condition": null
+     }
+    ],
+    "filters": [],
+    "primaryDateField": {
+     "source": "main",
+     "field": "report.reportDate",
+     "via": null
+    },
+    "dateRange": {
+     "kind": "lastMonths",
+     "n": 6
+    },
+    "sort": [],
+    "viz": "table",
+    "layout": {
+     "kind": "statement",
+     "columnGroup": {
+      "field": {
+       "source": "main",
+       "field": "report.reportDate",
+       "via": null
+      },
+      "bucket": "month"
+     },
+     "lines": [
+      {
+       "id": "good",
+       "type": "data",
+       "label": {
+        "zh-TW": "良品",
+        "en-US": "Good",
+        "th": "งานดี",
+        "vi": "Đạt"
+       },
+       "negate": false,
+       "indent": 0,
+       "bold": false,
+       "format": "number"
+      },
+      {
+       "id": "defect",
+       "type": "data",
+       "label": {
+        "zh-TW": "不良",
+        "en-US": "Defects",
+        "th": "งานเสีย",
+        "vi": "Lỗi"
+       },
+       "valueField": {
+        "source": "main",
+        "field": "report.defectQty",
+        "via": null
+       },
+       "expand": {
+        "field": {
+         "source": "main",
+         "field": "report.defectReason",
+         "via": null
+        },
+        "hideZero": true
+       },
+       "negate": false,
+       "indent": 0,
+       "bold": false,
+       "format": "number"
+      },
+      {
+       "id": "total",
+       "type": "formula",
+       "label": {
+        "zh-TW": "總產出",
+        "en-US": "Total output",
+        "th": "ผลผลิตรวม",
+        "vi": "Tổng sản lượng"
+       },
+       "expression": "{good} + {defect}",
+       "negate": false,
+       "indent": 0,
+       "bold": true,
+       "format": "number"
+      },
+      {
+       "id": "yield",
+       "type": "formula",
+       "label": {
+        "zh-TW": "良率",
+        "en-US": "Yield",
+        "th": "อัตราผลผลิต",
+        "vi": "Tỷ lệ đạt"
+       },
+       "expression": "{good} / {total}",
+       "negate": false,
+       "indent": 0,
+       "bold": true,
+       "format": "percent",
+       "decimals": 1
+      }
+     ]
+    }
    }
   }
  ],

@@ -6,6 +6,7 @@ using DynamicModules.Application.Dynamic.ReportService.Commands.CreateReport;
 using DynamicModules.Application.Dynamic.ReportService.Commands.DeleteReport;
 using DynamicModules.Application.Dynamic.ReportService.Commands.SetReportShares;
 using DynamicModules.Application.Dynamic.ReportService.Commands.UpdateReport;
+using DynamicModules.Application.Dynamic.ReportService.Data;
 using DynamicModules.Application.Dynamic.ReportService.Queries.DrillReport;
 using DynamicModules.Application.Dynamic.ReportService.Queries.ExportReport;
 using DynamicModules.Application.Dynamic.ReportService.Queries.GetReport;

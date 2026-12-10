@@ -376,8 +376,8 @@ public class AppFormat10PackageTests
 
     [Theory]
     [InlineData("crm", 13)]
-    [InlineData("inventory", 25)]
-    [InlineData("production", 22)]
+    [InlineData("inventory", 27)]
+    [InlineData("production", 27)]
     public void BuiltIn_IsAtLeastFormat10_AndEveryReportNameHasFourLocales(string id, int formatVersion)
     {
         var p = AppCatalog.Load(AppCatalog.DefaultDirectory).BuiltIns.Single(x => x.Manifest.Id == id);

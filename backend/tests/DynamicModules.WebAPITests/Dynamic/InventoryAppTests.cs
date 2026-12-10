@@ -370,7 +370,7 @@ public class InventoryAppTests : IDisposable
         integrations.Keys.Should().BeEquivalentTo(["fromPurchase", "fromSales", "fromProduction"]);
         integrations["fromPurchase"].GetProperty("conversions").GetArrayLength().Should().Be(1, "採購轉進貨是對採購的整合轉換（pb3 D-05）");
         integrations["fromSales"].GetProperty("conversions").GetArrayLength().Should().Be(1, "訂單轉出貨是對銷售的整合轉換（pb3 D-06）");
-        exported.GetProperty("reports").GetArrayLength().Should().Be(5, "採購的兩張報表搬到採購；s2g5 加批號餘額與批號追溯");
+        exported.GetProperty("reports").GetArrayLength().Should().Be(6, "採購的兩張報表搬到採購；s2g5 加批號餘額與批號追溯；s3b4 加庫存進出存");
         // s2g5 §10.5：分組的空值顯示字與到期標示能匯出
         var lotGroups = exported.GetProperty("reports").EnumerateArray().Single(r => r.GetProperty("code").GetString() == "invLotBalance")
             .GetProperty("definition").GetProperty("groups");

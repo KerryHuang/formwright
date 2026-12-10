@@ -200,10 +200,10 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
         Package("crm").Manifest.Version.Should().Be("2.1.0");
-        Package("sales").Manifest.Version.Should().Be("3.1.0");   // s3b3 加小計與前 N 名報表（格式 26）
+        Package("sales").Manifest.Version.Should().Be("3.2.0");   // s3b4 加接單摘要（列結構，格式 27；3.1.0 是 s3b3 小計與前 N 名報表）
         Package("purchase").Manifest.Version.Should().Be("3.0.0");
-        Package("inventory").Manifest.Version.Should().Be("4.1.0");   // s3b2 加庫存月結（格式 25）
-        Package("production").Manifest.Version.Should().Be("3.1.0");
+        Package("inventory").Manifest.Version.Should().Be("4.2.0");   // s3b4 加庫存進出存（量值期間，格式 27；4.1.0 是 s3b2 庫存月結）
+        Package("production").Manifest.Version.Should().Be("3.2.0");   // s3b4 加良率月報（列結構，格式 27）
 
         // 業務看不到進價
         Package("sales").Contributions.Single(c => c is { Master: "item", Module: "item" }).FieldAccess

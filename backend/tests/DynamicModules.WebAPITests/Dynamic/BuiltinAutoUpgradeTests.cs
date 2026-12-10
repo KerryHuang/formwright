@@ -90,9 +90,9 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         integrations.Remove(integrations.Single(i => (string?)i!["code"] == "withInventory"));
         p["formatVersion"] = 23; // txh：舊版仍帶稅別、幣別（格式 23 才支援），格式不再倒回 15
         p["manifest"]!["version"] = "1.4.0";
-        // s3b3（3.1.0、格式 26）才有的小計與前 3 大客戶報表
+        // s3b3（3.1.0、格式 26）才有的小計與前 3 大客戶報表；s3b4（3.2.0、格式 27）才有的接單摘要
         var reports = p["reports"]!.AsArray();
-        foreach (var r in reports.Where(r => (string?)r!["code"] is "orderAmountBySalesCustomer" or "orderTop3CustomersBySales").ToList()) reports.Remove(r);
+        foreach (var r in reports.Where(r => (string?)r!["code"] is "orderAmountBySalesCustomer" or "orderTop3CustomersBySales" or "orderSummaryMonthly").ToList()) reports.Remove(r);
         var transitions = p["workflows"]!.AsArray().Single(w => (string?)w!["module"] == "order")!["transitions"]!.AsArray();
         transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "shipped")!.AsObject().Remove("auto").Should().BeTrue();
         var completed = transitions.Single(t => (string?)t!["from"] == "confirmed" && (string?)t!["to"] == "completed")!;
@@ -138,6 +138,8 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         }
         p["formatVersion"] = 23; // txh：同上
         p.AsObject().Remove("periodLocks"); // s3b2（4.1.0）才有的庫存月結，格式 25 起才收
+        var invReports = p["reports"]!.AsArray(); // s3b4（4.2.0、格式 27）才有的庫存進出存
+        foreach (var r in invReports.Where(r => (string?)r!["code"] == "invStockMovement").ToList()) invReports.Remove(r);
         p["manifest"]!["version"] = "2.1.0";
         var fromSales = p["integrations"]!.AsArray().Single(i => (string?)i!["code"] == "fromSales")!;
         foreach (var t in fromSales["traceTotals"]!.AsArray()) t!.AsObject().Remove("where");
@@ -325,13 +327,13 @@ public sealed class BuiltinAutoUpgradeTests : IDisposable
         wf.Find(s.Draft, s.Cancelled)!.GroupIds.Should().Contain(salesGroup, "客製群組保留");
         wf.Find(s.Cancelled, s.Draft).Should().NotBeNull("無關的客製轉移保留");
         Db(_new!, db => db.Set<FieldOption>().Single(o => o.Id == s.Cancelled).LabelI18n.Resolve("zh-TW")).Should().Be("作廢");
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.1.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "sales").PackageVersion).Should().Be("3.2.0");
 
         // 庫存 2.1.0 → 2.2.0：出貨來源加 where，超轉容許保留
         var inventory = await PreviewAsync(admin, "inventory");
         var applied = await ApplyDefaultsAsync(admin, "inventory", inventory);
         applied.StatusCode.Should().Be(HttpStatusCode.OK, await applied.Content.ReadAsStringAsync());
-        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.1.0");
+        Db(_new!, db => db.Set<App>().Single(a => a.Key == "inventory").PackageVersion).Should().Be("4.2.0");
         Db(_new!, db => db.Set<TraceTotalSource>().Count(x => x.Where != null)).Should().Be(2, "出貨明細補上 where，s2g2 新增的銷退明細來源也帶 where；本測試沒開採購，fromPurchase 的來源不建");
         Db(_new!, db => db.Set<Conversion>().Single(c => c.Key == "inv-order-to-shipment").Definition.Lines!.TolerancePercent).Should().Be(5);
 
