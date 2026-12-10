@@ -109,6 +109,9 @@ public class AppSchemaTests
     {
         package.AsObject().Remove("feeds");
         package.AsObject().Remove("periodLocks");   // 格式 25（s3b1）
+        // 格式 29（v1）：看板檢視整份拿掉（清單檢視沒有 display、board）
+        foreach (var views in (package["modules"]?.AsArray() ?? []).Select(m => m!["views"]).OfType<JsonArray>())
+            foreach (var v in views.Where(v => v!["display"] is not null || v["board"] is not null).ToList()) views.Remove(v);
         foreach (var definition in (package["reports"]?.AsArray() ?? []).Select(r => r!["definition"]).OfType<JsonObject>())
         {
             definition.Remove("subtotals");   // 格式 26（s3b3）

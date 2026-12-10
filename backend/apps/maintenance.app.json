@@ -1,10 +1,10 @@
 {
  "format": "formwright-app",
- "formatVersion": 28,
+ "formatVersion": 29,
  "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
  "manifest": {
   "id": "maintenance",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": {
    "zh-TW": "設備保養",
    "en-US": "Maintenance",
@@ -565,6 +565,31 @@
       }
      ],
      "isDefault": false
+    },
+    {
+     "name": {
+      "zh-TW": "報修看板",
+      "en-US": "Repair board",
+      "th": "บอร์ดใบแจ้งซ่อม",
+      "vi": "Bảng báo sửa chữa"
+     },
+     "columns": [],
+     "sort": [
+      {
+       "field": "reportDate",
+       "order": "asc"
+      }
+     ],
+     "isDefault": false,
+     "display": "board",
+     "board": {
+      "groupBy": "status",
+      "cardFields": [
+       "equipment",
+       "category",
+       "handler"
+      ]
+     }
     }
    ],
    "permissions": [

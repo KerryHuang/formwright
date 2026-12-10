@@ -132,6 +132,9 @@ public sealed class MaintenanceDepartmentTests : IDisposable
             var fields = block!["fields"]!.AsArray();
             if (fields.FirstOrDefault(f => (string?)f!["code"] == "requesterDept") is { } dept) fields.Remove(dept);
         }
+        // 舊版沒有 v1 的「報修看板」（格式 29 的看板檢視）
+        var views = package["modules"]!.AsArray().Single(m => (string?)m!["code"] == "repair")!["views"]!.AsArray();
+        foreach (var board in views.Where(v => v!["display"] is not null).ToList()) views.Remove(board);
         File.WriteAllText(path, package.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         var catalog = AppCatalog.Load(_oldDir);
         var old = Own(new TestApp { ExtraServices = s => { s.RemoveAll<AppCatalog>(); s.AddSingleton(catalog); } });

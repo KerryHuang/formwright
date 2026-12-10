@@ -215,7 +215,11 @@ public class MesMigrationEquivalenceTests
             foreach (var view in oldViews?.AsArray() ?? [])
                 if (view?["columns"] is JsonArray columns)
                     foreach (var c in columns.Where(c => MovedToIntegration.Contains($"{code}.{(string?)c}")).ToList()) columns.Remove(c);
-            Same(oldViews, now["views"]).Should().BeTrue($"{code} 檢視");
+            // v1：設備保養報修加「報修看板」（看板檢視，階段 5 設計 §6.6），不在舊範本裡，比對前拿掉
+            var nowViews = now["views"]?.DeepClone();
+            if (nowViews is JsonArray nv)
+                foreach (var v in nv.Where(v => (string?)v?["display"] == "board").ToList()) nv.Remove(v);
+            Same(oldViews, nowViews).Should().BeTrue($"{code} 檢視");
 
             // 權限：舊的每一筆都在（群組換代號的比對新代號、拿掉的不比），多出來的只能是白名單的群組
             var nowPerms = now["permissions"]!.AsArray();

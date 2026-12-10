@@ -15,7 +15,7 @@ public class Pb1PackagesTests
     private static AppPackageData Package(string id) => Catalog.Value.BuiltIns.Single(p => p.Manifest.Id == id);
 
     [Theory]
-    [InlineData("crm", 13, "2.1.0", new string[0])]
+    [InlineData("crm", 29, "2.2.0", new string[0])]
     [InlineData("design-case", 13, "1.0.0", new[] { "design-case.cancelled" })]
     [InlineData("sales", 27, "3.2.0", new[] { "order.cancelled" })]
     [InlineData("purchase", 23, "3.0.0", new[] { "po.cancelled" })]

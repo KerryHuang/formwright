@@ -882,10 +882,12 @@ public sealed class AppUpgrader(
             ? JsonSerializer.SerializeToElement(map.Condition(module, CustomerOptionValues(module, JsonNode.Parse(raw.GetRawText()), n, s))) : null;
         var columns = v.Columns.Select(Field).ToList();
         var sort = v.Sort.Select(x => new ViewSort(Field(x.Field), x.Order)).ToList();
+        var tm = n.Modules.First(m => m.Code == module);
+        JsonElement? board = v.Board is { } b ? TemplateInstantiator.BoardConfig(tm, b, _ => true, map) : null;
         if (current is null)
-            return Fail(await sender.Send(new CreateViewRequest(s.Modules[module].Key, v.Name, Shared: true, columns, filter, sort, v.IsDefault), ct), item.Id);
+            return Fail(await sender.Send(new CreateViewRequest(s.Modules[module].Key, v.Name, Shared: true, columns, filter, sort, v.IsDefault, v.Display, board), ct), item.Id);
         var existing = (await views.ListByScopeAsync(s.Modules[module].Id, null, ct)).First(x => x.NameI18n.Resolve(I18nText.FallbackLocale) == name);
-        return Fail(await sender.Send(new UpdateViewRequest(existing.Id, v.Name, columns, filter, sort, v.IsDefault), ct), item.Id);
+        return Fail(await sender.Send(new UpdateViewRequest(existing.Id, v.Name, columns, filter, sort, v.IsDefault, v.Display, board), ct), item.Id);
     }
 
     /// <summary>

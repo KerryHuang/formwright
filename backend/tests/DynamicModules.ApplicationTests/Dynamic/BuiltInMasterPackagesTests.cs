@@ -199,7 +199,7 @@ public class BuiltInMasterPackagesTests
             guard.GetProperty("field").GetString().Should().Be("item/item.itemType");
             guard.GetProperty("in").EnumerateArray().Select(x => x.GetString()).Should().Equal("goods");
         }
-        Package("crm").Manifest.Version.Should().Be("2.1.0");
+        Package("crm").Manifest.Version.Should().Be("2.2.0");   // v1 加「商機依階段」看板檢視（格式 29）
         Package("sales").Manifest.Version.Should().Be("3.2.0");   // s3b4 加接單摘要（列結構，格式 27；3.1.0 是 s3b3 小計與前 N 名報表）
         Package("purchase").Manifest.Version.Should().Be("3.0.0");
         Package("inventory").Manifest.Version.Should().Be("4.2.0");   // s3b4 加庫存進出存（量值期間，格式 27；4.1.0 是 s3b2 庫存月結）

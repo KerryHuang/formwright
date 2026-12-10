@@ -162,6 +162,7 @@ public static partial class TemplateValidator
                 if (s.Order is not ("asc" or "desc")) errors.Add($"{at}的排序方向必須是 asc 或 desc");
             }
             if (v.Filter is { } filter) ValidateCondition(filter, fields, $"{at}的篩選", errors);
+            ValidateViewDisplay(v, at, fields, errors);
         }
 
         var isDetail = m.Blocks.SelectMany(b => b.Fields).Any(IsDetailReference);

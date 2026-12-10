@@ -59,7 +59,7 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                         .Select(o => new TemplateOption(ctx.OptionCode(o.Id), o.LabelI18n, o.Color)).ToList(),
                         f.Status == FieldStatus.Active ? null : false, f.ExcludeFromAi ? true : null))).ToList(), b.Columns)).ToList();
             var rules = m.Rules.OrderBy(r => r.Sequence).Select((r, i) => ctx.Rule(m, r, i)).OfType<TemplateRule>().ToList();
-            var shared = (await views.ListByScopeAsync(m.Id, null, ct)).OrderBy(v => v.Id).Select(ctx.View).ToList();
+            var shared = (await views.ListByScopeAsync(m.Id, null, ct)).OrderBy(v => v.Id).Select(ctx.View).OfType<TemplateView>().ToList();
             var title = m.TitleFieldId is { } t && ctx.Exported.Contains(t) ? ctx.FieldCode(ctx.Fields[t]) : null;
             // 標題樣板存欄位 Id，匯出換成代號；樣板用到的欄位不能停用，所以一定都有匯出
             var titleTemplate = m.TitleTemplate is null ? null : Domain.Modules.TitleTemplate.Map(m.TitleTemplate,
@@ -543,16 +543,34 @@ public sealed partial class TemplateExporter(IModuleRepository modules, IPermiss
                 r.OptionIds.Select(_codes.Option).ToList(), r.MessageI18n, r.Active);
         }
 
-        /// <summary>只留匯出的欄與排序；篩選引用到沒匯出的欄位就拿掉篩選。</summary>
-        public TemplateView View(ListView v)
+        /// <summary>
+        /// 只留匯出的欄與排序；篩選引用到沒匯出的欄位就拿掉篩選。看板的分欄欄位沒匯出（或設定讀不了）就略過整份檢視、回 null；
+        /// 卡片、顏色欄位沒匯出就拿掉。有拿掉或略過都加警告。
+        /// </summary>
+        public TemplateView? View(ListView v)
         {
             var columns = v.Columns.Where(Exported.Contains).Select(Code).ToList();
             var sort = v.Sort.Where(s => Exported.Contains(s.Field)).Select(s => new TemplateSort(Code(s.Field), s.Order)).ToList();
             var filter = v.Filter is { ValueKind: JsonValueKind.Object } raw ? Condition(raw) : null;
             var filterLost = v.Filter is { ValueKind: JsonValueKind.Object } && filter is null;
-            if (columns.Count < v.Columns.Count || sort.Count < v.Sort.Count || filterLost)
+            TemplateBoard? board = null;
+            var boardLost = false;
+            if (v.Display == ViewDisplay.Board)
+            {
+                if (Domain.Views.RecordBoardConfig.Read(v.ConfigJson) is not { } config || !Exported.Contains(config.GroupBy))
+                {
+                    Warnings.Add(Text(Common.MessageText.ExportViewSkipped, v.NameI18n.Resolve(_lc)));
+                    return null;
+                }
+                var cards = config.Cards.Where(Exported.Contains).Select(Code).ToList();
+                var color = config.ColorBy is { } c && Exported.Contains(c) ? Code(c) : null;
+                boardLost = cards.Count < config.Cards.Count || config.ColorBy is not null && color is null;
+                board = new TemplateBoard(Code(config.GroupBy), cards.Count == 0 ? null : cards, color, config.HideEmptyColumns, config.ColumnOrder);
+            }
+            if (columns.Count < v.Columns.Count || sort.Count < v.Sort.Count || filterLost || boardLost)
                 Warnings.Add(Text(Common.MessageText.ExportViewSkipped, v.NameI18n.Resolve(_lc)));
-            return new TemplateView(v.NameI18n, columns, filter is null ? null : JsonSerializer.SerializeToElement(filter), sort, v.IsDefault);
+            return new TemplateView(v.NameI18n, columns, filter is null ? null : JsonSerializer.SerializeToElement(filter), sort, v.IsDefault,
+                board is null ? null : ViewDisplay.Board, board);
         }
 
         /// <summary>條件的 field、fieldRef 換成欄位代號，下拉欄位的 opt_&lt;id&gt; 換成 opt_o_&lt;id&gt;；有解析不了的引用回 null。</summary>

@@ -1,10 +1,10 @@
 {
   "format": "formwright-app",
-  "formatVersion": 13,
+  "formatVersion": 29,
   "x-translation": "th、vi 標籤為機器翻譯，待母語者校對",
   "manifest": {
     "id": "crm",
-    "version": "2.1.0",
+    "version": "2.2.0",
     "name": {
       "zh-TW": "客戶開發",
       "en-US": "Customer Development",
@@ -564,6 +564,33 @@
             "printExport": true,
             "pricing": true,
             "approve": true
+          }
+        }
+      ],
+      "views": [
+        {
+          "name": {
+            "zh-TW": "商機依階段",
+            "en-US": "Opportunities by stage",
+            "th": "โอกาสการขายตามขั้นตอน",
+            "vi": "Cơ hội theo giai đoạn"
+          },
+          "columns": [],
+          "sort": [
+            {
+              "field": "closeDate",
+              "order": "asc"
+            }
+          ],
+          "isDefault": false,
+          "display": "board",
+          "board": {
+            "groupBy": "stage",
+            "cardFields": [
+              "customer",
+              "amount",
+              "closeDate"
+            ]
           }
         }
       ]

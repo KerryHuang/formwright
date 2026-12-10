@@ -74,11 +74,18 @@ public record TemplateRule(RuleKind Kind, List<string> Targets, JsonElement Cond
     public List<string> Options { get; init; } = Options ?? [];
 }
 
-public record TemplateView(I18nText Name, List<string> Columns, JsonElement? Filter, List<TemplateSort> Sort, bool IsDefault)
+/// <summary>
+/// Display 省略＝list；board 時 Board 必填、Columns 為空（套件格式 29 起，階段 5 設計 §6.6）。
+/// </summary>
+public record TemplateView(I18nText Name, List<string> Columns, JsonElement? Filter, List<TemplateSort> Sort, bool IsDefault,
+    string? Display = null, TemplateBoard? Board = null)
 {
     public List<string> Columns { get; init; } = Columns ?? [];
     public List<TemplateSort> Sort { get; init; } = Sort ?? [];
 }
+
+/// <summary>看板設定，欄位用代號（同檢視的看板設定，§6.2）：分欄、卡片欄位（最多 6 個）、顏色、隱藏空欄、欄排序 count|title。</summary>
+public record TemplateBoard(string GroupBy, List<string>? CardFields = null, string? ColorBy = null, bool? HideEmptyColumns = null, string? ColumnOrder = null);
 
 public record TemplateSort(string Field, string Order);
 

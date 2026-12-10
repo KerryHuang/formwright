@@ -340,16 +340,25 @@ public sealed class TemplateInstantiator(
         JsonElement? filter = v.Filter is { ValueKind: JsonValueKind.Object } && !filterTouches
             ? JsonSerializer.SerializeToElement(map.Condition(m.Code, JsonNode.Parse(v.Filter.Value.GetRawText())))
             : null;
+        // 看板：分欄欄位被排除時整份檢視不建（沒有分欄就不成看板）；卡片、顏色欄位被排除就拿掉
+        if (v.Board is { } b && !Kept(b.GroupBy)) return null;
+        var board = v.Board is { } kb ? BoardConfig(m, kb, Kept, map) : (JsonElement?)null;
         var request = new CreateViewRequest(map.Key(m.Code), v.Name, Shared: true,
             v.Columns.Where(Kept).Select(c => map.Fields[TemplateGraph.Qualify(m.Code, c)]).ToList(), filter,
             v.Sort.Where(s => Kept(s.Field)).Select(s => new ViewSort(map.Fields[TemplateGraph.Qualify(m.Code, s.Field)], s.Order)).ToList(),
-            v.IsDefault);
+            v.IsDefault, v.Display, board);
 
         var shape = await new CreateViewValidator().ValidateAsync(request, ct);
         var errors = shape.Errors.GroupBy(e => e.PropertyName).ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).Distinct().ToArray());
         var module = (await modules.GetByKeyAsync(request.ModuleKey, includeChildren: true, ct))!;
+        string? configJson = null;
         if (errors.Count == 0)
+        {
             errors = ViewRules.Check(module, registry, await modules.ListUserIdsAsync(ct), request.Columns, request.Filter, request.Sort);
+            var (boardErrors, json) = BoardRules.Check(module, request.Display, request.Config, null, messages, requestLocale.Current);
+            foreach (var (k, e) in boardErrors) errors[k] = e;
+            configJson = json;
+        }
         if (errors.Count > 0) return Fail(ServiceResult.Invalid(errors), m.Code, $"{m.Code}.views.");
 
         var now = time.Now;
@@ -357,12 +366,22 @@ public sealed class TemplateInstantiator(
         var view = new ListView
         {
             ModuleId = module.Id, OwnerUserId = null, NameI18n = request.Name, Columns = request.Columns,
-            Filter = ViewRules.NormalizeFilter(request.Filter), Sort = request.Sort, IsDefault = request.IsDefault
+            Filter = ViewRules.NormalizeFilter(request.Filter), Sort = request.Sort, IsDefault = request.IsDefault,
+            Display = BoardRules.Normalize(request.Display), ConfigJson = configJson
         };
         view.StampCreated(user.UserId, now);
         views.Add(view);
         await uow.CommitAsync(ct);
         return null;
+    }
+
+    /// <summary>套件的看板設定（代號）換成檢視存的設定（欄位 id）；被排除的卡片、顏色欄位拿掉。</summary>
+    internal static JsonElement BoardConfig(TemplateModule m, TemplateBoard b, Func<string, bool> kept, IdMap map)
+    {
+        long Id(string code) => map.Fields[TemplateGraph.Qualify(m.Code, code)];
+        var config = new Domain.Views.RecordBoardConfig(Domain.Views.RecordBoardConfig.CurrentVersion, Id(b.GroupBy),
+            b.CardFields?.Where(kept).Select(Id).ToList(), b.ColorBy is { } c && kept(c) ? Id(c) : null, b.HideEmptyColumns, b.ColumnOrder);
+        return JsonDocument.Parse(config.Serialize()).RootElement.Clone();
     }
 
     /// <summary>鎖定的欄位不能排除；保留的欄位依賴被排除的欄位時要一起排除。</summary>
