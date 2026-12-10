@@ -66,9 +66,10 @@ describe('FieldEditorDialog 積木包設定（唯讀）', () => {
     w.unmount();
   });
 
-  it('skips the lookup line for an active-only lookup (no source module)', async () => {
+  it('describes an active-only lookup (no source module)', async () => {
     const w = await open(mk(6, 'reference', '換算單位', { refTarget: { kind: 'module', key: 'unit' }, lookup: { moduleId: 0, match: [], activeFieldId: 12 } }));
-    expect(document.body.querySelector('[data-testid="package-settings"]')).toBeNull();
+    expect(block()).toContain('只列啟用的記錄');
+    expect(block()).not.toContain('查表帶值或候選');
     w.unmount();
   });
 

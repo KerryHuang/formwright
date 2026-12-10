@@ -233,7 +233,7 @@ const packageSettings = computed(() => {
   const moduleName = (id: number) => resolveI18n(modulesQuery.data.value?.find((m) => m.id === id)?.name, locale.value) || `#${id}`;
   const line = (key: string, params: Record<string, string> = {}) => t(`designer.packageSettings.${key}`, params);
   return [
-    ...(config.lookup?.moduleId ? [line('lookup', { module: moduleName(config.lookup.moduleId) })] : []),
+    ...(config.lookup ? [config.lookup.moduleId ? line('lookup', { module: moduleName(config.lookup.moduleId) }) : line('lookupActive')] : []),
     ...(config.scaleFrom ? [line('scaleFrom', { field: labelOf(config.scaleFrom.via?.[0] ?? config.scaleFrom.fieldId) })] : []),
     ...(config.perUnitOfFieldId ? [line('perUnitOf', { field: labelOf(config.perUnitOfFieldId) })] : []),
     ...(config.lockWhenReferenced ? [line('lockWhenReferenced')] : []),
