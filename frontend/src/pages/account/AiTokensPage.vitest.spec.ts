@@ -267,7 +267,7 @@ describe('AiTokensPage', () => {
     await click('ai-create');
     const write = q('ai-scope-design.write')!;
     expect(write.getAttribute('aria-checked')).toBe('false');
-    expect(write.textContent).toContain('修改模組設計：建立草稿模組，新增與修改區塊、欄位、選項、規則、檢視、報表');
+    expect(write.textContent).toContain('修改模組設計：建立草稿模組，新增與修改區塊、欄位、選項、規則、檢視、報表；刪除欄位與模組要你確認');
     expect(q('ai-scope-hint-design.write')!.textContent).toContain('要同時勾選「讀取模組設計」');
     expect(q('ai-scope-hint-design.read')).toBeNull();
     await click('ai-scope-design.read');
