@@ -304,7 +304,7 @@ public class EventValidator(
     /// <summary>名稱 → （目標模組鍵、each）：前面效果以 as 命名的結果（s2g5 C-08）；每次驗證重建。</summary>
     private readonly Dictionary<string, (string Target, string? Each)> _asTargets = new(StringComparer.Ordinal);
 
-    private static readonly System.Text.RegularExpressions.Regex AsPattern = new("^[a-z][a-zA-Z0-9]{0,39}$");
+    private static readonly System.Text.RegularExpressions.Regex AsPattern = new(CodeFormats.ResultName);
 
     /// <summary>each 是來源明細的子表（s2g5 C-05：逐子表列）。</summary>
     private async Task<bool> IsSubLineOfAsync(Module each, Module source, CancellationToken ct) =>

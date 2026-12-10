@@ -13,6 +13,7 @@ public class CodeFormatsTests
     [InlineData(CodeFormats.ItemCode, true, false, false, true)]
     [InlineData(CodeFormats.MemberCode, true, true, true, false)]
     [InlineData(CodeFormats.OptionCode, true, false, true, true)]
+    [InlineData(CodeFormats.ResultName, true, true, false, false)]
     public void AcceptedSet(string pattern, bool single, bool upper, bool underscore, bool hyphen)
     {
         bool Ok(string s) => Regex.IsMatch(s, pattern);
@@ -40,6 +41,7 @@ public class CodeFormatsTests
     [InlineData(CodeFormats.ItemCode)]
     [InlineData(CodeFormats.MemberCode)]
     [InlineData(CodeFormats.OptionCode)]
+    [InlineData(CodeFormats.ResultName)]
     public void TrailingNewline_IsAccepted_LockingCurrentDollarAnchorSemantics(string pattern) =>
         Regex.IsMatch("ab\n", pattern).Should().BeTrue();
 }

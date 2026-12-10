@@ -1,7 +1,7 @@
 namespace DynamicModules.Domain.Text;
 
 /// <summary>
-/// 代碼格式的正規式（技術限制），全後端唯一定義處（#235）。四個樣式的字元集或最短長度不同，不可併用。
+/// 代碼格式的正規式（技術限制），全後端唯一定義處（#235）。五個樣式的字元集或最短長度不同，不可併用。
 /// </summary>
 public static class CodeFormats
 {
@@ -16,4 +16,7 @@ public static class CodeFormats
 
     /// <summary>範本與套件的選項代號：小寫英文開頭，其後小寫英文、數字、底線、連字號，1 到 40 字。</summary>
     public const string OptionCode = "^[a-z][a-z0-9_-]{0,39}$";
+
+    /// <summary>自動動作效果的結果名稱（<c>as</c>）：小寫英文開頭，其後英文大小寫、數字（不含底線），1 到 40 字。</summary>
+    public const string ResultName = "^[a-z][a-zA-Z0-9]{0,39}$";
 }

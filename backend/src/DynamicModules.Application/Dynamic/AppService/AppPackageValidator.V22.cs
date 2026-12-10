@@ -1,5 +1,6 @@
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Application.Dynamic.AppService.Data;
+using DynamicModules.Domain.Text;
 using static DynamicModules.Application.Dynamic.TemplateService.TemplateGraph;
 
 namespace DynamicModules.Application.Dynamic.AppService;
@@ -86,7 +87,7 @@ public static partial class AppPackageValidator
                         errors.Add($"{at}.match.fields: 至少一個欄位，且不能有空值");
                     if (match.Mode is not (EventMatch.Use or EventMatch.Reject)) errors.Add($"{at}.match.mode: 只能是 use 或 reject");
                 }
-                if (fx.As is { } name && !System.Text.RegularExpressions.Regex.IsMatch(name, "^[a-z][a-zA-Z0-9]{0,39}$"))
+                if (fx.As is { } name && !System.Text.RegularExpressions.Regex.IsMatch(name, CodeFormats.ResultName))
                     errors.Add($"{at}.as: 要是小寫英文開頭的英數字，最多 40 字（同 schema）");
             }
         var conversions = p.Conversions.Select((c, i) => (c, $"conversions[{i}]"))
