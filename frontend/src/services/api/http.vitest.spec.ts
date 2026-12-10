@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from 'src/boot/i18n';
 import { recentFailedRequestId } from 'src/services/ops/last-failure';
-import { http, setAuthHandlers, setWarningConfirm, isNetworkFailure, toApiError } from './http';
+import { http, setAuthHandlers, setWarningConfirm, isNetworkFailure, throwIfBlobError, toApiError } from './http';
 
 describe('http', () => {
   beforeEach(() => setActivePinia(createPinia()));
@@ -254,5 +254,36 @@ describe('警告確認（s2g4 C-07）', () => {
 
     await expect(http.put('/records/1', {})).rejects.toMatchObject({ status: 409, code: 'AllocationGuardBlocked' });
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('throwIfBlobError（#227：blob 下載的錯誤本文）', () => {
+  const onUnauthorized = vi.fn();
+  const onPasswordChangeRequired = vi.fn();
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.clearAllMocks();
+    setAuthHandlers({ onUnauthorized, onPasswordChangeRequired, onTwoFactorEnrollmentRequired: vi.fn() });
+  });
+  const reply = (status: number, body: string) => ({ status, data: new Blob([body]) });
+
+  it('成功回應不丟錯', async () => {
+    await expect(throwIfBlobError(reply(200, 'x'))).resolves.toBeUndefined();
+  });
+
+  it('JSON 本文解析成 ApiError', async () => {
+    await expect(throwIfBlobError(reply(404, JSON.stringify({ message: '找不到' })))).rejects.toEqual({ status: 404, message: '找不到' });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+
+  it.each(['<html>Bad Gateway</html>', ''])('非 JSON 或空本文（%j）只留狀態碼', async (body) => {
+    await expect(throwIfBlobError(reply(404, body))).rejects.toEqual({ status: 404, message: undefined });
+  });
+
+  it('401 與 403 passwordChangeRequired 交給 auth handlers', async () => {
+    await expect(throwIfBlobError(reply(401, ''))).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    await expect(throwIfBlobError(reply(403, JSON.stringify({ code: 'passwordChangeRequired' })))).rejects.toMatchObject({ status: 403 });
+    expect(onPasswordChangeRequired).toHaveBeenCalledTimes(1);
   });
 });

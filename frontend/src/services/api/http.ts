@@ -121,6 +121,16 @@ export function handleAuthFailure(err: ApiError, url?: string) {
   else if (err.status === 403 && err.code === 'twoFactorEnrollmentRequired') authHandlers?.onTwoFactorEnrollmentRequired();
 }
 
+/** blob 下載用 validateStatus 繞過 interceptor，由這裡解析錯誤本文（Blob；不是 JSON 就只留狀態碼）、做 auth 反應並丟出 ApiError。 */
+export async function throwIfBlobError(r: { status: number; data: Blob }): Promise<void> {
+  if (r.status < 400) return;
+  let body: unknown;
+  try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
+  const err = toApiError({ response: { status: r.status, data: body } });
+  handleAuthFailure(err);
+  throw err;
+}
+
 http.interceptors.response.use((r) => r, async (e) => {
   const err = toApiError(e);
   const config = (e as AxiosError)?.config;

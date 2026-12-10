@@ -34,7 +34,7 @@ import type {
   AuditAction, AuditDetail, AuditFilter, AuditList, HealthCheckConfig, HealthCheckState, HealthCheckUpdate, HealthResults, IncidentDetail, IncidentFilter,
   BackupOverview, BackupRun, IncidentList, IncidentSummary, MailSettings, MailSettingsInput, MailTestResult, OpsCenterStatus, OpsOverview, SentLogDetail, SentLogList, SmtpChannel, SmtpChannelInput,
 } from 'src/domain/ops/ops-types';
-import { handleAuthFailure, http, toApiError } from './http';
+import { http, throwIfBlobError } from './http';
 import {
   normalizeBoard, normalizeBoardPage, normalizeGantt, normalizeMoveResult, normalizeScheduleResult, normalizeShareTargets, normalizeViewDetail,
   normalizeViewList, normalizeNotificationList, normalizeRecordTasks, normalizeTaskCapabilities, normalizeTaskComment, normalizeTaskDetail, normalizeTaskPage,
@@ -363,16 +363,10 @@ export interface ModulePatch {
 /** 模組設定存檔等回應的上限（網路參數，判斷請求掛住）。 */
 export const MODULE_SAVE_TIMEOUT_MS = 30_000;
 
-/** 設計匯出的共用下載：validateStatus 繞過 interceptor，錯誤本文（Blob）在這裡解析；標頭只帶警告筆數。 */
+/** 設計匯出的共用下載；標頭只帶警告筆數。 */
 async function getBlobFile(url: string, fallbackName: string) {
   const r = await http.get<Blob>(url, { responseType: 'blob', validateStatus: () => true });
-  if (r.status >= 400) {
-    let body: unknown;
-    try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
-    const err = toApiError({ response: { status: r.status, data: body } });
-    handleAuthFailure(err);
-    throw err;
-  }
+  await throwIfBlobError(r);
   return {
     blob: r.data,
     fileName: dispositionFileName(r.headers['content-disposition']) ?? fallbackName,
@@ -627,7 +621,7 @@ export const dynamicApi = {
     http.get<RecordAmendment[]>(`/records/${id}/amendments`, { params: { locale } }).then(data),
   deleteRecord: (id: number, rowVersion: string, idempotencyKey?: string) =>
     http.delete<void>(`/records/${id}`, { params: { rowVersion }, ...idem(idempotencyKey) }).then(data),
-  /** Blob download through axios (session cookie, base URL); validateStatus bypasses the interceptor, so the error body (a Blob) is parsed here and passed to handleAuthFailure by hand. */
+  /** Blob download through axios (session cookie, base URL); validateStatus bypasses the interceptor, so errors go through throwIfBlobError. */
   exportRecords: async (key: string, format: 'csv' | 'xlsx', { filter, sort, q, approval }: ExportQuery, locale: string) => {
     const r = await http.get<Blob>(`/modules/${key}/export`, {
       params: {
@@ -639,13 +633,7 @@ export const dynamicApi = {
       responseType: 'blob',
       validateStatus: () => true,
     });
-    if (r.status >= 400) {
-      let body: unknown;
-      try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
-      const err = toApiError({ response: { status: r.status, data: body } });
-      handleAuthFailure(err);
-      throw err;
-    }
+    await throwIfBlobError(r);
     return { blob: r.data, fileName: dispositionFileName(r.headers['content-disposition']) ?? `${key}.${format}` };
   },
   getDashboards: () => http.get<DashboardList>('/dashboards').then(data),
@@ -694,18 +682,11 @@ export const dynamicApi = {
   copyReport: (id: number) => http.post<ReportDetail>(`/reports/${id}/copy`).then(data),
   deleteReport: (id: number) => http.delete(`/reports/${id}`).then(data),
   setReportShares: (id: number, groupIds: number[]) => http.put(`/reports/${id}/shares`, { groupIds }).then(data),
-  /** 同 exportRecords：validateStatus 繞過 interceptor，錯誤本文（Blob）在這裡解析。 */
   exportReport: async (id: number, locale: string, filter?: ReportRunFilter) => {
     const r = await http.get<Blob>(`/reports/${id}/export`, {
       params: { locale, ...exportParams(filter) }, paramsSerializer: { indexes: null }, responseType: 'blob', validateStatus: () => true,
     });
-    if (r.status >= 400) {
-      let body: unknown;
-      try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
-      const err = toApiError({ response: { status: r.status, data: body } });
-      handleAuthFailure(err);
-      throw err;
-    }
+    await throwIfBlobError(r);
     return { blob: r.data, fileName: dispositionFileName(r.headers['content-disposition']) ?? `report-${id}.xlsx` };
   },
   getDemoDataStatus: () => http.get<DemoDataStatus>('/demo-data').then(data),
@@ -836,18 +817,11 @@ export const dynamicApi = {
   applyLocalePack: (previewId: string, fileHash: string, applySourceChanged = false) =>
     http.post<ApplyLocalePackResult>('/i18n/packs/apply', { previewId, fileHash, applySourceChanged }).then(data),
   getDesignScopes: () => http.get<DesignScopes>('/i18n/design-scopes').then(data),
-  /** 同 exportReport：validateStatus 繞過 interceptor，錯誤本文（Blob）在這裡解析成 ApiError。 */
   exportLocaleTemplate: async (code: string, options: LocaleTemplateOptions) => {
     const r = await http.get<Blob>(`/i18n/locales/${encodeURIComponent(code)}/template`, {
       params: options, paramsSerializer: { indexes: null }, responseType: 'blob', validateStatus: () => true,
     });
-    if (r.status >= 400) {
-      let body: unknown;
-      try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
-      const err = toApiError({ response: { status: r.status, data: body } });
-      handleAuthFailure(err);
-      throw err;
-    }
+    await throwIfBlobError(r);
     return { blob: r.data, fileName: dispositionFileName(r.headers['content-disposition']) ?? `${code}.langpack.${options.format === 'xlsx' ? 'xlsx' : 'json'}` };
   },
   rollbackLocalePack: (code: string) => http.post<{ code: string; packId: number }>(`/i18n/locales/${encodeURIComponent(code)}/rollback`).then(data),
@@ -929,13 +903,7 @@ export const dynamicApi = {
   /** The blob and the suggested file name; errors (404/403/401) go through the usual ApiError path. */
   downloadAttachment: async (recordId: number, fieldId: number, fileId: string) => {
     const r = await http.get<Blob>(`/records/${recordId}/attachments/${fieldId}/${fileId}`, { responseType: 'blob', validateStatus: () => true });
-    if (r.status >= 400) {
-      let body: unknown;
-      try { body = JSON.parse(await r.data.text()); } catch { body = undefined; }
-      const err = toApiError({ response: { status: r.status, data: body } });
-      handleAuthFailure(err);
-      throw err;
-    }
+    await throwIfBlobError(r);
     return r.data;
   },
 };
