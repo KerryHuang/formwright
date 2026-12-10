@@ -57,6 +57,24 @@ public class SpaCacheHeaderTests
         await AssertCacheHeadersAsync(root.ClientOf(app), path);
     }
 
+    /// <summary>
+    /// 頁面不能被別的網站嵌入（mcp4a：AI 服務連接器同意頁防 clickjacking）：SPA 的 HTML 一律帶 CSP <c>frame-ancestors 'none'</c>
+    /// 與 <c>X-Frame-Options: DENY</c>。前端沒有任何頁面需要被嵌入（列印預覽用 srcdoc，不載入伺服器頁面），所以整個 SPA 都加。
+    /// </summary>
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/index.html")]
+    [InlineData("/account/ai-connect")]
+    public async Task IndexHtml_CannotBeFramed(string path)
+    {
+        using var root = new SpaRoot();
+        using var app = new TestApp();
+        var res = await root.ClientOf(app).GetAsync(path);
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        res.Headers.GetValues("Content-Security-Policy").Should().ContainSingle().Which.Should().Be("frame-ancestors 'none'");
+        res.Headers.GetValues("X-Frame-Options").Should().ContainSingle().Which.Should().Be("DENY");
+    }
+
     [Theory]
     [InlineData("/")]
     [InlineData("/index.html")]
