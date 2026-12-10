@@ -9,11 +9,14 @@ public sealed class McpDesignRateGateTests
     private static readonly DateTimeOffset Minute0 = new(2026, 12, 8, 9, 0, 59, TimeSpan.Zero);
     private static readonly DateTimeOffset Minute1 = Minute0.AddSeconds(2);
 
-    /// <summary>每次取時間回下一個預排值；第一個值回傳前停住，最多等另一個執行緒做完（或逾時）。</summary>
+    /// <summary>只在同步壞掉時用到，避免測試永遠卡住；正常路徑靠事件與執行緒狀態推進，不靠時間。</summary>
+    private static readonly TimeSpan HangGuard = TimeSpan.FromMinutes(1);
+
+    /// <summary>每次取時間回下一個預排值；第一個值回傳前停住，直到測試放行。</summary>
     private sealed class StallingClock(params DateTimeOffset[] values) : TimeProvider
     {
         private int _next;
-        public readonly ManualResetEventSlim FirstStarted = new(), OthersDone = new();
+        public readonly ManualResetEventSlim FirstStarted = new(), Resume = new();
 
         public override DateTimeOffset GetUtcNow()
         {
@@ -21,10 +24,18 @@ public sealed class McpDesignRateGateTests
             if (i == 0)
             {
                 FirstStarted.Set();
-                OthersDone.Wait(TimeSpan.FromMilliseconds(500));
+                Resume.Wait(HangGuard);
             }
             return values[Math.Min(i, values.Length - 1)];
         }
+    }
+
+    /// <summary>用專屬執行緒：thread pool 被同行程其他測試占滿時，<c>Task.Run</c> 可能好幾秒排不到（#496）。</summary>
+    private static Thread StartThread(Action action)
+    {
+        var thread = new Thread(() => action()) { IsBackground = true };
+        thread.Start();
+        return thread;
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
@@ -56,17 +67,20 @@ public sealed class McpDesignRateGateTests
     /// 否則同一分鐘的下一個呼叫又能拿到名額。
     /// </summary>
     [Fact]
-    public async Task CrossMinuteInterleaving_DoesNotResetNewerWindow()
+    public void CrossMinuteInterleaving_DoesNotResetNewerWindow()
     {
         var clock = new StallingClock(Minute0, Minute1, Minute1, Minute1);
         var gate = new McpDesignRateGate(clock);
 
-        var a = Task.Run(() => gate.TryTake(1, 1));
-        clock.FirstStarted.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
-        var b = Task.Run(() => gate.TryTake(1, 1));
-        await Task.Delay(100);
-        clock.OthersDone.Set();
-        await Task.WhenAll(a, b);
+        var a = StartThread(() => gate.TryTake(1, 1));
+        clock.FirstStarted.Wait(HangGuard).Should().BeTrue();
+        var b = StartThread(() => gate.TryTake(1, 1));
+        // B 做完（取時間在鎖外的實作）或卡在 A 持有的鎖上（現行實作），交錯才算排好，這時放行 A
+        SpinWait.SpinUntil(() => (b.ThreadState & (ThreadState.Stopped | ThreadState.WaitSleepJoin)) != 0, HangGuard)
+            .Should().BeTrue();
+        clock.Resume.Set();
+        a.Join(HangGuard).Should().BeTrue();
+        b.Join(HangGuard).Should().BeTrue();
 
         gate.TryTake(1, 1).Allowed.Should().BeFalse("新分鐘的名額已被用掉，交錯不能把它歸零");
     }
