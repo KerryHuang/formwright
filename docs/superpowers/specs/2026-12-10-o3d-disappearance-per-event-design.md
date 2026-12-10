@@ -1,7 +1,7 @@
 # o3d 設計草案：雲端事件消失逐件判定
 
 > 起草／修訂 2026-12-10｜來源 [#272](https://github.com/KerryHuang/formwright/issues/272)｜**裁決已寫入；U1、U2 為主控已定（domain-advisor decided，待使用者確認），不得誤記為使用者已確認**。
-> 讀碼基準：本分支起點 `eac5f4bbe9bf658f127d41fb8b7a4ce3be0c501d`；本次只修訂本文件，不更動程式、母設計、roadmap 或 feature；定稿回寫範圍見 §13。
+> 讀碼基準：本分支起點 `eac5f4bbe9bf658f127d41fb8b7a4ce3be0c501d`。**狀態：o3d 已實作（2026-12-10，分支 `feature/o3d`；尚未合併、未上線）**：契約 v2、產品組裝、維運中心逐件判定與政策 `ops.centerPushProofMaxFingerprints` 已完成，§13 已回寫母設計；實作時決定見 §14。
 > 使用者裁決（2026-12-10）：o3c 先照現況合併，逐件判定另段設計；**有雲端客戶之前要補上**。§11 記錄 O3D-U1–U4 的已定內容、來源與確認狀態；O3D-T 是起草者直接決定的技術事項。
 
 ## 1. 目的與範圍
@@ -196,7 +196,7 @@ ops-center 沿用「同雜湊且 `resolved[]` 空才走心跳」；有正式結�
 
 ## 8. 驗收案例與實作時測試
 
-以下是未來實作的驗收要求；**本次文件提交沒有執行這些產品測試，不宣稱功能已完成**。所有集合預期都由測試明確指定，不從收件結果反推。
+以下是驗收要求，o3d 實作時已逐條落成測試（AC 編號寫在測試名稱或 `it` 標題）；所有集合預期都由測試明確指定，不從收件結果反推。gate 與全套測試在合併前另跑。
 
 ### 8.1 必要情境
 
@@ -218,7 +218,7 @@ ops-center 沿用「同雜湊且 `resolved[]` 空才走心跳」；有正式結�
 - 產品組裝與雜湊：[PushSnapshotTests.cs](../../../backend/tests/DynamicModules.ApplicationTests/Dynamic/Ops/PushSnapshotTests.cs)；共用契約：[OpsCenterContractTests.cs](../../../backend/tests/DynamicModules.ApplicationTests/Dynamic/Ops/OpsCenterContractTests.cs)。指令：`dotnet test backend/tests/DynamicModules.ApplicationTests --filter 'FullyQualifiedName~PushSnapshotTests|FullyQualifiedName~OpsCenterContractTests'`。
 - 實際排程、政策、水位與失敗回應：[OpsCenterPushTests.cs](../../../backend/tests/DynamicModules.WebAPITests/Ops/OpsCenterPushTests.cs)。指令：`dotnet test backend/tests/DynamicModules.WebAPITests --filter FullyQualifiedName~OpsCenterPushTests`；SQLite 與 `FORMWRIGHT_TEST_DB=postgres` 分別前景執行，不並行跑兩套。
 - 維運中心：[push.test.ts](../../../ops-center/test/push.test.ts)、[contract.test.ts](../../../ops-center/test/contract.test.ts)，以及 [push-helpers.ts](../../../ops-center/test/push-helpers.ts) 的 v1／v2 雜湊產生器。於 `ops-center/` 執行既有 script：`bun run test test/push.test.ts test/contract.test.ts`，再 `bun run typecheck`。共用案例應同時驗 schema 與語意，不能只有測試 helper 自行算出正確證明。
-- 實作先用 AC1、AC2、AC7 重現現有失敗，再改程式使它們通過；AC3 同時驗證 hash、產品送出紀錄增量與 D1 影響列數（§4.2）。本段依 U3、U4 不改畫面，不新增四寬度走查；合併前再跑 gate，本文件不提前宣稱通過。
+- 實作先用 AC1、AC2、AC7 重現現有失敗，再改程式使它們通過；AC3 同時驗證 hash、產品送出紀錄增量與 D1 影響列數（§4.2）。本段依 U3、U4 不改畫面，不新增四寬度走查；合併前再跑 gate。
 
 ## 9. 讀碼發現的本段必修與已知限制
 
@@ -227,7 +227,7 @@ ops-center 沿用「同雜湊且 `resolved[]` 空才走心跳」；有正式結�
 3. [outbox.ts](../../../ops-center/src/shared/outbox.ts) 的 `enqueueStmts` 只在排入時使用 guard，`processOutbox` 依佇列狀態取件，送出前不再檢查事件是否已結案。已排入的舊提醒可能在 D 結案後送出；「不再新增每輪提醒」不等於「取消所有排隊提醒」。本段不擴大為提醒撤回設計，已另開 [#283](https://github.com/KerryHuang/formwright/issues/283) 追蹤送出前重查狀態。
 4. 指紋或 body 長期超限時，本方案仍可能維持全域守衛而延後 D；提高容量也受固定 body 限制。這是容量不足時的保守退路，與母設計 §20 第 13 項的超長交易晚提交、第 14 項的清理／還原／水位遺失造成正式結案漏送分開；本項可能讓 D 仍未結案，後兩項則是正式原因／時間無法恢復。不可改用時間猜測。未來若實際量超過此方案容量，再設計分區或雙向查證；本段不加尚未需要的協定。
 
-本次只修訂設計，不宣稱以上程式已修復；第 2 項納入本段實作與 AC7，第 1、4 項列為已知限制，第 3 項由 #283 追蹤。
+第 2 項已在 o3d 實作修正（AC7）；第 1、4 項仍是已知限制，第 3 項由 #283 追蹤。
 
 ## 10. ERP 對照與宗旨檢查
 
@@ -236,7 +236,7 @@ ops-center 沿用「同雜湊且 `resolved[]` 空才走心跳」；有正式結�
 依 `formwright-purpose-check` 檢查：
 
 1. **機制／政策：通過（設計）**。缺席證明是平台機制；件數政策走既有政策登記，出廠 1000 的主控裁決與待使用者確認狀態明列於 §11。
-2. **寫死掃描：不適用於程式 diff**。本次沒有程式變更；未來可寫死項目限 §5.2，政策值不得複製到組裝器或 UI。
+2. **寫死掃描：通過（實作）**。寫死項目限 §5.2（技術上界由 `limits.json` 推導、`PolicyCatalog` 最大值 3395 有一致性測試）；出廠 1000 只登記於 `PolicyCatalog`，組裝器讀生效政策，前端由政策 API 取值。
 3. **單一來源：通過（設計）**。容量政策在 `PolicyCatalog`，body 在共用 limits；中心不維護第二份產品政策。
 4. **兩個不相干應用程式：通過**。CRM 與生產管理遭遇平台錯誤時走相同事件通道，不依任一套件代碼。
 5. **空系統：通過**。無應用程式仍可推平台事件或完整空集合。
@@ -288,7 +288,7 @@ ops-center 沿用「同雜湊且 `resolved[]` 空才走心跳」；有正式結�
 
 ## 13. 定稿時要回寫母設計的章節
 
-本次依授權只修訂本文件；以下清單是定稿同步義務，**尚未回寫母設計，不宣稱母設計或產品已更新**。U1、U2 待使用者確認狀態仍依 §11；回寫時須保留裁決來源，不能提前把程式未實作寫成已上線。
+**已回寫（o3d 實作，2026-12-10）**：母設計 §5.2（v2 說明）、§5.3 第 5 步、§5.4、§5.5、§9.2（含 O3-AC34 預算）、§17、§20 第 15 項已照下列清單更新，寫「o3d 已實作」而非已上線；U1、U2 待使用者確認狀態仍依 §11。`OpsCenterPush.cs` 的 `Compose` 雜湊註解已同步、保留 v1 理由。
 
 - **§5.4 轉換表 `vanished` 列與心跳說明**：補 v2 `complete` 以四集合逐件排除、v1／非完整證明沿用全域守衛兩個分支；說明待送成員變動必須觸發完整比對，計數只涵蓋合格指紋。
 - **§5.5 雜湊理由與送出紀錄**：正面取代「件數不算進雜湊，避免每結案一件都算有變」在 v2 的適用性；引用本設計 §4.2 的 AC3 正確性理由、每件結案帶來的成員變動與紀錄增幅。實作時同步 `OpsCenterPush.cs` 的 `Compose` 註解（目前第 294 行附近），v1 理由保留。
@@ -296,4 +296,20 @@ ops-center 沿用「同雜湊且 `resolved[]` 空才走心跳」；有正式結�
 - **§17 可寫死清單**：同步本設計 §5.2，明列至少保留一件最高優先未結明細、不為證明縮減結案頁，以及完整性等式與合法指紋範圍；1000 是可調政策出廠值，不列為固定技術容量。
 - **§20 第 15 項改已解除（附條件）**：限新版中心收到 v2 完整證明、集合與 body 均能完整表示時；v1／非完整或長期超限仍可能卡住，保留本設計 §9 第 4 項限制。第 13、14 項正式結案原因／時間漏送仍存在，不能隨第 15 項一起劃除。
 
-文件交付驗收：逐一對照上述讀碼引用、AC1–AC12、U1–U4 與 T1–T10，檢查相互一致與相對連結；產品測試、build、push、合併與部署均不在本次授權內。
+文件交付驗收：逐一對照上述讀碼引用、AC1–AC12、U1–U4 與 T1–T10，檢查相互一致與相對連結。
+
+## 14. 實作時決定（o3d，2026-12-10）
+
+以下都是技術類，實作者依 §12 授權決定；沒有新增使用者看得到的行為分岔。
+
+- **O3D-I1 不認得的版本回 `/schema`**：v1 schema 的 `additionalProperties` 先於 `schema` 常數檢查，未知版本會被誤報成 `/absenceProof`；兩端都先依 `schema` 分派，不是 v1／v2 就回 `/schema`，再跑對應 schema。
+- **O3D-I2 排序用嚴格遞增檢查**：兩份清單要求 ordinal 嚴格遞增，同一條規則涵蓋「重複」與「未排序」，錯誤路徑是第一個違規元素。
+- **O3D-I3 錯誤路徑**：清單元素與明細或另一份清單交集 → 該元素路徑；長度與 `openTruncated`／`resolvedPending` 不符、非完整狀態卻帶資料 → 該陣列路徑；合計超過技術上界 → `/absenceProof`。檢查順序兩端相同，由共用案例 `shared/ops-center/cases/push.v2.json` 的 `path` 鎖住；合計超上界案例太大，不存進 JSON，由兩端測試以程式產生。
+- **O3D-I4 產品端本機驗證補上明細重複檢查**：以前只有中心檢查 `open[]`／`resolved[]` 指紋重複，現在產品送出前也驗（v1、v2 皆同），與中心規則順序一致。
+- **O3D-I5 餘裕與單一指紋位元組進共用 limits**：`pushByteMargin`（1024）、`proofFingerprintBytes`（19）搬進 `shared/ops-center/limits.json`，C# 的 `ByteMargin` 不再是常數；技術上界 3395 兩端由它推導。Domain 層讀不到共用檔，`PolicyCatalog` 的最大值 3395 以靜態值登記，由 `OpsCenterContractTests` 的一致性測試鎖住。
+- **O3D-I6 合格結案組不出明細時本機失敗**：已處理前段裡有合格指紋卻沒有對應明細（不變式破壞），`Built.Error` 回 `/resolved`、不送、水位不動（AC7）。
+- **O3D-I7 預算以最長非完整空殼計**：計算明細預算時，外殼取最長的非完整證明空殼，確保退回非完整時一定放得下，與 v1 的「最大位數」做法一致。
+- **O3D-I8 政策在查詢前讀**：`RunRoundAsync` 先讀推送間隔與證明上限，再讀事件，讓證明與明細出自同一次事件讀取。
+- **O3D-I9 `PushTitleParams` 改讀 v2 schema**：v2 的明細欄位與 v1 相同，避免兩份來源。
+
+沒有遇到設計未涵蓋的使用者行為分岔。
