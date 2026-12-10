@@ -33,6 +33,9 @@ function setWindow(i: number, key: string) {
   if (w) s.measures[i]!.window = { ...w };
   else delete s.measures[i]!.window;
 }
+// 設了欄分組時量值期間只能是本期（後端規則）：已經是本期就停用；不是本期要能選回本期，否則存檔被拒又改不回來
+const windowConflicts = (i: number) => !!s.layout?.columnGroup && windowKey(s.measures[i]!.window) !== 'thisPeriod';
+const windowLocked = (i: number) => !!s.layout?.columnGroup && !windowConflicts(i);
 const canSubtotals = computed(() => s.groups.length >= 2);
 const topNOn = computed(() => s.topN !== null);
 function toggleTopN(on: boolean) {
@@ -148,8 +151,11 @@ const measureText = (i: number) => {
       />
       <q-select
         dense outlined emit-value map-options class="q-ml-md q-mb-sm" style="max-width: 24rem" :label="t('reports.designer.window.label')" :options="windowOptions"
-        :model-value="windowKey(m.window)" :disable="!!s.layout?.columnGroup" :data-testid="`measure-window-${i}`" @update:model-value="setWindow(i, $event)"
+        :model-value="windowKey(m.window)" :disable="windowLocked(i)" :data-testid="`measure-window-${i}`" @update:model-value="setWindow(i, $event)"
       />
+      <div v-if="windowConflicts(i)" class="text-caption text-negative q-ml-md q-mb-sm" :data-testid="`measure-window-conflict-${i}`">
+        {{ t('reports.designer.layout.conflict.window') }}
+      </div>
       <FilterRow
         v-if="CONDITION_KINDS.includes(m.kind) && m.condition" class="q-ml-md" :filter="m.condition" :entries="entries" :tid="`measure-cond-${i}`"
         :removable="optionalCondition(m.kind)" @remove="m.condition = null"

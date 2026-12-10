@@ -74,3 +74,37 @@ describe('StepGroups 分組的 blankLabel、dueSoonDays（s2g5 D-126）', () => 
     expect(toDefinition(state).groups).toEqual([{ field: ref, bucket: null, dueSoonDays: due }]);
   });
 });
+
+describe('StepGroups 欄分組時的量值期間下拉（s3b4 審查建議）', () => {
+  const colField = { source: 'main', fieldId: 9, viaFieldId: null };
+  const mountColumnGroup = async (window?: { from: string; to: string }) => {
+    const { w, state } = mountStep(['sum']);
+    state.layout = { kind: 'statement', columnGroup: { field: colField, bucket: 'month' }, lines: [] };
+    if (window) state.measures[0]!.window = window;
+    return { w, state };
+  };
+
+  it('本期：欄分組時停用，沒有錯誤提示', async () => {
+    const { w } = await mountColumnGroup();
+    expect(select(w, 'measure-window-0')!.props('disable')).toBe(true);
+    expect(w.find('[data-testid="measure-window-conflict-0"]').exists()).toBe(false);
+  });
+
+  it('不是本期：保持可選，顯示只能本期的提示，選回本期後存檔內容不帶 window', async () => {
+    const { w, state } = await mountColumnGroup({ from: 'beginning', to: 'rangeEnd' });
+    const q = select(w, 'measure-window-0')!;
+    expect(q.props('disable')).toBe(false);
+    expect(w.find('[data-testid="measure-window-conflict-0"]').exists()).toBe(true);
+
+    q.vm.$emit('update:modelValue', 'thisPeriod');
+    await w.vm.$nextTick();
+    expect(state.measures[0]!.window).toBeUndefined();
+    expect(select(w, 'measure-window-0')!.props('disable')).toBe(true);
+    expect(w.find('[data-testid="measure-window-conflict-0"]').exists()).toBe(false);
+  });
+
+  it('沒有欄分組：不論哪個期間都可選', () => {
+    const { w } = mountStep(['sum']);
+    expect(select(w, 'measure-window-0')!.props('disable')).toBe(false);
+  });
+});
