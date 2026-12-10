@@ -39,6 +39,11 @@ public interface IRecordRepository
         IReadOnlyList<FieldValueIn>? filters = null, IReadOnlyCollection<long>? ids = null, IReadOnlyCollection<long>? excludeIds = null);
     /// <summary>依 RecordQuery 篩選、排序、分頁（不追蹤），排除已刪除的記錄；最後一律以 Id 遞減定序。</summary>
     Task<(List<Record> items, int total)> QueryAsync(RecordQuery q, CancellationToken ct);
+    /// <summary>
+    /// 看板的每欄計數：和 <see cref="QueryAsync"/> 同一套條件（分頁欄位不用），依 groupBy 欄位的值分組；
+    /// 值空白的記錄 Key 為 null。groupBy 只能是單選、使用者或參照欄位。
+    /// </summary>
+    Task<IReadOnlyList<GroupCount>> GroupCountAsync(RecordQuery q, Field groupBy, CancellationToken ct);
     /// <summary>參照欄位 fieldId 的值等於 refKey、未刪除、在 ownerUserIds 範圍內（null 不限）的記錄，依 Id 遞減分頁（不追蹤）。</summary>
     Task<(IReadOnlyList<Record> Items, int Total)> QueryByRefAsync(
         long fieldId, string refKey, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct);
@@ -94,6 +99,9 @@ public record RecordStub(long Id, string Title, string OwnerUserId);
 /// <summary>記錄值篩選：欄位鍵 <paramref name="FieldKey"/> 的文字值在 <paramref name="Values"/> 內。</summary>
 /// <summary>欄位值（JSON 文字）在 Values 內；IncludeMissing 時沒有這個鍵或值為 null 的記錄也算符合（布林欄位「否」）。</summary>
 public record FieldValueIn(string FieldKey, IReadOnlyList<string> Values, bool IncludeMissing = false);
+
+/// <summary>看板每欄的筆數：Key 是單選的選項值（opt_&lt;id&gt;）或使用者、參照的鍵；null 是沒有值。</summary>
+public sealed record GroupCount(string? Key, int Count);
 
 /// <summary>記錄的 Id 與值（ValuesJson），不帶其他欄位。</summary>
 public record RecordValues(long Id, string ValuesJson);

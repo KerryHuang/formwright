@@ -197,6 +197,7 @@ public static class DependencyInjection
         services.AddScoped<Dynamic.ReportService.ReportAccess>();
         services.AddScoped<Dynamic.DashboardService.DashboardAccess>();
         services.AddScoped<Dynamic.ViewService.ViewReadAccess>();
+        services.AddScoped<Dynamic.ViewService.Board.BoardPlanner>();
         services.AddScoped<Dynamic.DashboardService.DashboardCardRunner>();
         services.AddScoped<Dynamic.ReportService.ReportDefinitionValidator>();
         services.AddScoped<Dynamic.ReportService.ReportLimitReader>();

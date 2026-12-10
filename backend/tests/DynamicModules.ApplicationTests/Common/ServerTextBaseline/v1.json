@@ -1,0 +1,32 @@
+{
+  "BoardGroupByInvalid": {
+    "zh-TW": "分欄欄位要是參照欄位，或已開啟篩選或排序的狀態、單選、使用者欄位",
+    "en-US": "The column field must be a reference field, or a status, single-select or user field with filtering or sorting turned on",
+    "th": "ฟิลด์แบ่งคอลัมน์ต้องเป็นฟิลด์อ้างอิง หรือฟิลด์สถานะ ตัวเลือกเดียว หรือผู้ใช้ที่เปิดการกรองหรือการเรียงลำดับไว้",
+    "vi": "Trường chia cột phải là trường tham chiếu, hoặc trường trạng thái, chọn một, người dùng đã bật lọc hoặc sắp xếp"
+  },
+  "BoardTooManyCardFields": {
+    "zh-TW": "卡片最多顯示 {0} 個欄位",
+    "en-US": "A card can show at most {0} fields",
+    "th": "การ์ดแสดงฟิลด์ได้สูงสุด {0} ฟิลด์",
+    "vi": "Thẻ chỉ hiển thị tối đa {0} trường"
+  },
+  "BoardDropNeedsApproval": {
+    "zh-TW": "這個狀態要送簽核，請開單據送簽",
+    "en-US": "This status requires approval. Open the record and submit it for approval",
+    "th": "สถานะนี้ต้องส่งอนุมัติ กรุณาเปิดเอกสารแล้วส่งอนุมัติ",
+    "vi": "Trạng thái này cần phê duyệt, vui lòng mở chứng từ và gửi phê duyệt"
+  },
+  "BoardDropNotAllowed": {
+    "zh-TW": "你不能把卡片移到「{0}」",
+    "en-US": "You cannot move the card to \"{0}\"",
+    "th": "คุณย้ายการ์ดไปที่ \"{0}\" ไม่ได้",
+    "vi": "Bạn không thể chuyển thẻ sang \"{0}\""
+  },
+  "BoardColumnsTruncated": {
+    "zh-TW": "欄太多，只顯示前 {0} 欄，其餘併入「其他」；請加篩選",
+    "en-US": "Too many columns: only the first {0} are shown and the rest are merged into \"Other\". Add a filter",
+    "th": "คอลัมน์มากเกินไป แสดงเพียง {0} คอลัมน์แรก ที่เหลือรวมอยู่ใน \"อื่นๆ\" กรุณาเพิ่มตัวกรอง",
+    "vi": "Quá nhiều cột: chỉ hiển thị {0} cột đầu, phần còn lại gộp vào \"Khác\"; vui lòng thêm bộ lọc"
+  }
+}

@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -13,7 +14,8 @@ namespace DynamicModules.Application.Dynamic.ViewService.Commands.UpdateView;
 
 public class UpdateViewHandler(
     IModuleRepository modules, IListViewRepository views, IUnitOfWork uow, FieldTypeRegistry registry,
-    ICurrentUser user, IBusinessTime time, IDynamicAccessGuard guard, RequiredTextGuard requiredText) : IRequestHandler<UpdateViewRequest, ServiceResult>
+    ICurrentUser user, IBusinessTime time, IDynamicAccessGuard guard, RequiredTextGuard requiredText, IMessageCatalog messages,
+    RequestLocale locale) : IRequestHandler<UpdateViewRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(UpdateViewRequest request, CancellationToken ct)
     {
@@ -37,6 +39,8 @@ public class UpdateViewHandler(
             return ServiceResult.Invalid("Name", nameError);
         var errors = ViewRules.Check(module, registry, await modules.ListUserIdsAsync(ct),
             request.Columns, request.Filter, request.Sort, p.CanSee);
+        var (boardErrors, configJson) = BoardRules.Check(module, request.Display, request.Config, p.CanSee, messages, locale.Current);
+        foreach (var (k, v) in boardErrors) errors[k] = v;
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
         if (request.IsDefault)
@@ -46,6 +50,8 @@ public class UpdateViewHandler(
         view.Filter = ViewRules.NormalizeFilter(request.Filter);
         view.Sort = request.Sort;
         view.IsDefault = request.IsDefault;
+        view.Display = BoardRules.Normalize(request.Display);
+        view.ConfigJson = configJson;
         view.StampModified(user.UserId, time.Now);
         await uow.CommitAsync(ct);
         return ServiceResult.Success(view.ToResponse(module, user.UserId, p));

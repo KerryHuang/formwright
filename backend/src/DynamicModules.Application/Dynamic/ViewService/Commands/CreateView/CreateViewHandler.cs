@@ -1,4 +1,5 @@
 using DynamicModules.Application.Common;
+using DynamicModules.Application.Common.Localization;
 using DynamicModules.Application.Common.Security;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Application.Dynamic.RecordService.Data;
@@ -13,7 +14,8 @@ namespace DynamicModules.Application.Dynamic.ViewService.Commands.CreateView;
 
 public class CreateViewHandler(
     IModuleRepository modules, IListViewRepository views, IUnitOfWork uow, FieldTypeRegistry registry,
-    ICurrentUser user, IBusinessTime time, IDynamicAccessGuard guard) : IRequestHandler<CreateViewRequest, ServiceResult>
+    ICurrentUser user, IBusinessTime time, IDynamicAccessGuard guard, IMessageCatalog messages, RequestLocale locale)
+    : IRequestHandler<CreateViewRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(CreateViewRequest request, CancellationToken ct)
     {
@@ -29,6 +31,8 @@ public class CreateViewHandler(
 
         var errors = ViewRules.Check(module, registry, await modules.ListUserIdsAsync(ct),
             request.Columns, request.Filter, request.Sort, p.CanSee);
+        var (boardErrors, configJson) = BoardRules.Check(module, request.Display, request.Config, p.CanSee, messages, locale.Current);
+        foreach (var (k, v) in boardErrors) errors[k] = v;
         if (errors.Count > 0) return ServiceResult.Invalid(errors);
 
         var owner = request.Shared ? null : user.UserId;
@@ -42,7 +46,9 @@ public class CreateViewHandler(
             Columns = request.Columns,
             Filter = ViewRules.NormalizeFilter(request.Filter),
             Sort = request.Sort,
-            IsDefault = request.IsDefault
+            IsDefault = request.IsDefault,
+            Display = BoardRules.Normalize(request.Display),
+            ConfigJson = configJson
         };
         view.StampCreated(user.UserId, time.Now);
         views.Add(view);

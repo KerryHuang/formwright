@@ -134,6 +134,27 @@ public class RecordRepository(DynamicDbContext db, ISqlDialect dialect, IDatabas
         }
     }
 
+    private sealed record GroupCountRow(string? Key, long Count);
+
+    public async Task<IReadOnlyList<GroupCount>> GroupCountAsync(RecordQuery q, Field groupBy, CancellationToken ct)
+    {
+        if (groupBy.Type is not (FieldType.Enum or FieldType.User or FieldType.Reference))
+            throw new ArgumentException("看板只能依單選、使用者或參照欄位分組", nameof(groupBy));
+        var (sql, parameters) = DynamicQueryBuilder.BuildGroupCount(q, groupBy, dialect);
+        var connection = db.Database.GetDbConnection();
+        var transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            var rows = await connection.QueryAsync<GroupCountRow>(new CommandDefinition(sql, parameters, transaction, cancellationToken: ct));
+            return rows.Select(r => new GroupCount(r.Key, checked((int)r.Count))).ToList();
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
     public async Task<(IReadOnlyList<Record> Items, int Total)> QueryByRefAsync(
         long fieldId, string refKey, IReadOnlyCollection<string>? ownerUserIds, int page, int size, CancellationToken ct)
     {

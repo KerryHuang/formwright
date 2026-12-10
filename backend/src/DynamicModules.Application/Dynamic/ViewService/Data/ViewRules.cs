@@ -19,10 +19,14 @@ public static class ViewRules
     public static void ValidateShape<T>(
         this AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, I18nText>> name,
         System.Linq.Expressions.Expression<Func<T, List<long>>> columns,
-        System.Linq.Expressions.Expression<Func<T, List<ViewSort>>> sort, Common.RequiredTextGuard? guard, bool isNew)
+        System.Linq.Expressions.Expression<Func<T, List<ViewSort>>> sort, Common.RequiredTextGuard? guard, bool isNew,
+        Func<T, string?> display)
     {
         v.RuleFor(name).ValidLabel(guard, isNew);
-        v.RuleFor(columns).Must(c => c is { Count: >= 1 and <= MaxColumns }).WithMessage("欄位數量必須是 1 到 50 個");
+        // 看板不用欄位清單（存空陣列，階段 5 設計 §6.2）；其餘顯示方式的檢查在 BoardRules.Check
+        v.RuleFor(columns).Must(c => c is { Count: >= 1 and <= MaxColumns }).When(x => !BoardRules.IsBoard(display(x)))
+            .WithMessage("欄位數量必須是 1 到 50 個");
+        v.RuleFor(columns).Must(c => c is { Count: 0 }).When(x => BoardRules.IsBoard(display(x))).WithMessage(BoardRules.BoardHasColumns);
         v.RuleFor(sort).Must(s => s is { Count: <= MaxSorts }).WithMessage("排序欄位最多 3 個")
             .Must(s => s is null || s.All(x => x is { Order: "asc" or "desc" })).WithMessage("排序方向只能是 asc 或 desc");
     }
@@ -52,13 +56,13 @@ public static class ViewRules
         return errors;
     }
 
-    /// <summary>檢視（欄位、篩選、排序）是否引用了呼叫端看不到的欄位；直接掃儲存的內容，不依賴解析。</summary>
+    /// <summary>檢視（欄位、篩選、排序、看板設定）是否引用了呼叫端看不到的欄位；直接掃儲存的內容，不依賴解析。</summary>
     public static bool ReferencesHiddenField(ListView v, Module module, Func<Field, bool> isVisible)
     {
         var hidden = module.Blocks.SelectMany(b => b.Fields).Where(f => !isVisible(f)).Select(f => f.Id).ToHashSet();
         if (hidden.Count == 0) return false;
         return v.Columns.Any(hidden.Contains) || v.Sort.Any(s => hidden.Contains(s.Field))
-               || (v.Filter is { } f && FilterReferences(f, hidden));
+               || (v.Filter is { } f && FilterReferences(f, hidden)) || BoardRules.ReferencedFieldIds(v).Any(hidden.Contains);
     }
 
     private static bool FilterReferences(JsonElement el, HashSet<long> ids)

@@ -29,35 +29,7 @@ public static class DynamicQueryBuilder
     public static (string countSql, string pageSql, DynamicParameters parameters) Build(RecordQuery q, ISqlDialect dialect)
     {
         var ctx = new Ctx(dialect);
-        var where = new StringBuilder($"r.\"ModuleId\" = @m AND r.\"DeleteFlag\" = {dialect.Bool(false)}");
-        ctx.Parameters.Add("m", q.ModuleId);
-        if (q.OwnerUserIds is not null)
-        {
-            if (q.OwnerUserIds.Count == 0) where.Append(" AND 1 = 0");
-            else
-            {
-                var names = q.OwnerUserIds.Select((id, i) => { ctx.Parameters.Add($"o{i}", id); return $"@o{i}"; });
-                where.Append(" AND r.\"OwnerUserId\" IN (").Append(string.Join(", ", names)).Append(')');
-            }
-        }
-        if (q.Filter is not null) where.Append(" AND ").Append(Node(q.Filter, ctx, q.Today));
-        if (q.Approval is { } approval)
-        {
-            // 簽核中是「有進行中實例」這個事實（簽核設計 §13.4.1）：非相關子查詢，走 (ModuleId, Status) 索引；RecordId 為 NOT NULL，NOT IN 不會踩到 NULL
-            where.Append($" AND r.\"Id\" {(approval == ApprovalListFilter.Pending ? "IN" : "NOT IN")} "
-                + "(SELECT a.\"RecordId\" FROM \"Dynamic_ApprovalInstance\" a WHERE a.\"ModuleId\" = @m AND a.\"Status\" = @apStatus)");
-            ctx.Parameters.Add("apStatus", ApprovalInstanceStatus.Pending);
-        }
-        if (q.OriginRecordId is { } origin)
-        {
-            where.Append(" AND EXISTS (SELECT 1 FROM \"Dynamic_EventFact\" f WHERE f.\"TargetRecordId\" = r.\"Id\" AND f.\"SourceRecordId\" = @origin)");
-            ctx.Parameters.Add("origin", origin);
-        }
-        if (q.Keyword is not null)
-        {
-            where.Append(" AND ").Append(dialect.LikeIgnoreCase("r.\"Title\"", "@q"));
-            ctx.Parameters.Add("q", $"%{dialect.EscapeLike(q.Keyword)}%");
-        }
+        var where = Where(q, ctx, dialect);
 
         var joins = new StringBuilder();
         var orderBy = new StringBuilder();
@@ -91,6 +63,56 @@ public static class DynamicQueryBuilder
         var countSql = $"SELECT COUNT(*) FROM \"Dynamic_Record\" r WHERE {where}";
         var pageSql = dialect.Paginate($"SELECT r.* FROM \"Dynamic_Record\" r{joins} WHERE {where}", orderBy.ToString());
         return (countSql, pageSql, ctx.Parameters);
+    }
+
+    /// <summary>清單、看板共用的 WHERE：模組、未刪除、擁有者範圍、篩選、簽核、來源、關鍵字（全部參數化）。</summary>
+    private static StringBuilder Where(RecordQuery q, Ctx ctx, ISqlDialect dialect)
+    {
+        var where = new StringBuilder($"r.\"ModuleId\" = @m AND r.\"DeleteFlag\" = {dialect.Bool(false)}");
+        ctx.Parameters.Add("m", q.ModuleId);
+        if (q.OwnerUserIds is not null)
+        {
+            if (q.OwnerUserIds.Count == 0) where.Append(" AND 1 = 0");
+            else
+            {
+                var names = q.OwnerUserIds.Select((id, i) => { ctx.Parameters.Add($"o{i}", id); return $"@o{i}"; });
+                where.Append(" AND r.\"OwnerUserId\" IN (").Append(string.Join(", ", names)).Append(')');
+            }
+        }
+        if (q.Filter is not null) where.Append(" AND ").Append(Node(q.Filter, ctx, q.Today));
+        if (q.Approval is { } approval)
+        {
+            // 簽核中是「有進行中實例」這個事實（簽核設計 §13.4.1）：非相關子查詢，走 (ModuleId, Status) 索引；RecordId 為 NOT NULL，NOT IN 不會踩到 NULL
+            where.Append($" AND r.\"Id\" {(approval == ApprovalListFilter.Pending ? "IN" : "NOT IN")} "
+                + "(SELECT a.\"RecordId\" FROM \"Dynamic_ApprovalInstance\" a WHERE a.\"ModuleId\" = @m AND a.\"Status\" = @apStatus)");
+            ctx.Parameters.Add("apStatus", ApprovalInstanceStatus.Pending);
+        }
+        if (q.OriginRecordId is { } origin)
+        {
+            where.Append(" AND EXISTS (SELECT 1 FROM \"Dynamic_EventFact\" f WHERE f.\"TargetRecordId\" = r.\"Id\" AND f.\"SourceRecordId\" = @origin)");
+            ctx.Parameters.Add("origin", origin);
+        }
+        if (q.Keyword is not null)
+        {
+            where.Append(" AND ").Append(dialect.LikeIgnoreCase("r.\"Title\"", "@q"));
+            ctx.Parameters.Add("q", $"%{dialect.EscapeLike(q.Keyword)}%");
+        }
+        return where;
+    }
+
+    /// <summary>
+    /// 看板的每欄計數（階段 5 設計 §6.3）：和 <see cref="Build"/> 同一套 WHERE，依分欄欄位 Seq 0 的索引值分組；
+    /// 沒有索引列（值空白）的記錄歸在 Key 為 null 的一組。欄位只會是單選（TextValue）、使用者或參照（RefKey）。
+    /// </summary>
+    public static (string sql, DynamicParameters parameters) BuildGroupCount(RecordQuery q, Field groupBy, ISqlDialect dialect)
+    {
+        var ctx = new Ctx(dialect);
+        var where = Where(q, ctx, dialect);
+        ctx.Parameters.Add("gb", groupBy.Id);
+        var col = $"g.\"{Column(groupBy)}\"";
+        return ($"SELECT {col} AS \"Key\", COUNT(*) AS \"Count\" FROM \"Dynamic_Record\" r "
+                + $"LEFT JOIN \"Dynamic_RecordIndex\" g ON g.\"RecordId\" = r.\"Id\" AND g.\"FieldId\" = @gb AND g.\"Seq\" = 0 "
+                + $"WHERE {where} GROUP BY {col}", ctx.Parameters);
     }
 
     /// <summary>

@@ -4,15 +4,22 @@ using DynamicModules.Application.Common.Security;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.FieldTypes;
 using DynamicModules.Domain.ValueObjects;
+using DynamicModules.Domain.Views;
 
 namespace DynamicModules.Application.Dynamic.ViewService.Data;
 
+/// <summary>Display 是顯示方式；Config 是看板設定（清單為 null），卡片與顏色欄位同 Columns 剔除失效與看不到的欄位。</summary>
 public record ViewResponse(
     long Id, I18nText Name, bool Shared, bool IsOwner, List<long> Columns, JsonElement? Filter, List<ViewSort> Sort,
-    bool IsDefault, List<long> StaleFieldIds);
+    bool IsDefault, List<long> StaleFieldIds, string Display = ViewDisplay.List, JsonElement? Config = null);
 
 public static class ViewMapper
 {
+    private static readonly JsonSerializerOptions ConfigJson = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
+
     /// <summary>
     /// 回應用：把已停用、我看不到、不可篩選、不可排序的欄位從 Columns、Filter、Sort 剔除；資料庫內容不改。
     /// StaleFieldIds 只列已停用、不再開放篩選或排序的欄位；我看不到的欄位（如沒有金額軸時的金額）靜靜剔除，不列入。
@@ -52,9 +59,20 @@ public static class ViewMapper
             filter = node is null ? null : JsonSerializer.SerializeToElement(node);
         }
 
+        JsonElement? config = null;
+        if (RecordBoardConfig.Read(v.ConfigJson) is { } board)
+        {
+            // 分欄欄位照原樣回（失效或看不到時看板 API 會拒絕，畫面據此提示）；卡片與顏色欄位剔除
+            var cards = Keep(board.Cards.ToList(), id => id, Active);
+            long? color = board.ColorBy is { } c && Active(c) ? c : null;
+            if (board.ColorBy is { } lost && color is null) MarkStale(lost);
+            if (!Active(board.GroupBy)) MarkStale(board.GroupBy);
+            config = JsonSerializer.SerializeToElement(board with { CardFields = cards, ColorBy = color }, ConfigJson);
+        }
+
         var isOwner = v.OwnerUserId is null ? v.CreatedUserId == userId : v.OwnerUserId == userId;
         return new(v.Id, v.NameI18n, v.OwnerUserId is null, isOwner, columns, filter, sort, v.IsDefault,
-            stale.Distinct().ToList());
+            stale.Distinct().ToList(), v.Display, config);
     }
 
     /// <summary>失效的條件整個移除，群組變空也移除；格式不認得的節點原樣保留（儲存時已驗過）。</summary>

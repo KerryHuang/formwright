@@ -5,7 +5,8 @@ using MediatR;
 
 namespace DynamicModules.Application.Dynamic.ViewService.Commands.UpdateView;
 
-/// <summary>不能把個人檢視改成共用或反過來；要改就另存一份。</summary>
+/// <summary>不能把個人檢視改成共用或反過來；要改就另存一份。Display 沒送視同 list（顯示方式可以改）。</summary>
 public record UpdateViewRequest(
-    long Id, I18nText Name, List<long> Columns, JsonElement? Filter, List<ViewSort> Sort, bool IsDefault)
+    long Id, I18nText Name, List<long> Columns, JsonElement? Filter, List<ViewSort> Sort, bool IsDefault,
+    string? Display = null, JsonElement? Config = null)
     : IRequest<ServiceResult>, ITransactionalRequest;
