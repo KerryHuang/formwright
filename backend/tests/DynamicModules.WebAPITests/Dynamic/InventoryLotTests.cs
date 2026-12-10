@@ -511,7 +511,8 @@ public sealed class InventoryLotTests : IDisposable
         var off = await _admin.PutAsJsonAsync($"{Base}/fields/{id}/status", new { status = "Inactive" });
         var body = await off.Content.ReadAsStringAsync();
         off.IsSuccessStatusCode.Should().BeFalse(body);
-        if (label == "日期") body.Should().Contain("inv-lot-expired-issue");
+        // 「日期」同時是庫存月結（s3b2）的期間依據欄位，兩道守衛誰先擋都算；刪除預檢仍要列出檢查。
+        if (label == "日期") body.Should().ContainAny("inv-lot-expired-issue", "庫存月結");
 
         var preview = await JsonOf(await _admin.GetAsync($"{Base}/fields/{id}/delete-check"));
         preview.GetProperty("canDelete").GetBoolean().Should().BeFalse();
