@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ModuleCatalog, ReportDefinition } from 'src/domain/dynamic/report-types';
 import {
-  addMeasure, advanceBlocker, canAdvance, canSave, clearStaleLabels, emptyState, fromDefinition, hasContent, LAST_RANGE_KINDS, measureConditionKeys, operatorsOf, removeColumn, removeGroup, removeMeasure, setChild, setPrimaryDate, setSource, toDefinition, unavailableRefs,
+  addMeasure, advanceBlocker, canAdvance, canSave, clearStaleLabels, emptyState, fromDefinition, hasContent, LAST_RANGE_KINDS, measureConditionKeys, operatorsOf, removeColumn, reportNeedsValue, reportOperatorsOf, removeGroup, removeMeasure, setChild, setPrimaryDate, setSource, toDefinition, unavailableRefs,
 } from './designer-state';
 
 const F = (id: number, label: string, o: Partial<ModuleCatalog['fields'][number]> = {}) => ({
@@ -89,6 +89,16 @@ describe('designer-state', () => {
     expect(operatorsOf(F(1, 'a', { type: 'formula' }))).not.toContain('withinNextDays');
     expect(operatorsOf(F(1, 'a', { type: 'formula', isDate: true }))).toContain('beforeToday');
     expect(operatorsOf(F(1, 'a', { type: 'formula' }))).not.toContain('beforeToday');
+  });
+
+  it('department reference fields add the report-only "in, including sub-departments" operator after in', () => {
+    const dept = F(1, 'a', { type: 'reference', refKind: 'entity', refKey: 'department' });
+    const ops = reportOperatorsOf(dept);
+    expect(ops.slice(ops.indexOf('in'), ops.indexOf('in') + 2)).toEqual(['in', 'inTree']);
+    expect(reportOperatorsOf(F(1, 'a', { type: 'reference', refKind: 'entity', refKey: 'workSchedule' }))).not.toContain('inTree');
+    expect(reportOperatorsOf(F(1, 'a', { type: 'reference', refKind: 'module', refKey: 'department' }))).not.toContain('inTree');
+    expect(reportNeedsValue('inTree')).toBe('list');
+    expect(reportNeedsValue('eq')).toBe('single');
   });
 
   it('date range needs a primary date field and clearing the field clears the range', () => {

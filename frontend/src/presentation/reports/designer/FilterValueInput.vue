@@ -5,17 +5,16 @@ import { toBusinessWallClock } from 'src/domain/dynamic/business-time';
 import { useI18n } from 'vue-i18n';
 import { useUsers } from 'src/application/dynamic/queries/permissions-queries';
 import PopupSelect from 'src/components/framework/PopupSelect.vue';
-import { operatorNeedsValue } from 'src/domain/dynamic/condition';
 import type { CatalogField } from 'src/domain/dynamic/report-types';
-import type { FilterOperator } from 'src/domain/dynamic/types';
 import { dynamicApi } from 'src/services/api/dynamic-api';
+import { reportNeedsValue } from './designer-state';
 
 const props = defineProps<{ field: CatalogField; op: string; modelValue: unknown }>();
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>();
 const { t } = useI18n();
 const users = useUsers();
 
-const need = computed(() => operatorNeedsValue(props.op as FilterOperator));
+const need = computed(() => reportNeedsValue(props.op));
 const NUMBER_TYPES = ['integer', 'decimal', 'currency', 'percent'];
 const kind = computed<'reference' | 'option' | 'bool' | 'user' | 'number' | 'date' | 'datetime-local' | 'time' | 'text'>(() => {
   const f = props.field;

@@ -31,6 +31,15 @@ public static class ReportRules
     private static readonly Dictionary<string, FilterOperator> Operators =
         Enum.GetValues<FilterOperator>().ToDictionary(o => JsonNamingPolicy.CamelCase.ConvertName(o.ToString()));
 
+    /// <summary>
+    /// 報表專用運算子「是其中之一（含下級）」（HRM 設計 §7.1）：只用在指向核心部門的參照欄位，值和 in 一樣是部門 Id 清單；
+    /// 執行時沿用 DepartmentScope.Expand 展開成所選部門與所有下層部門，再當成 in 比對。不屬於列表篩選的運算子。
+    /// </summary>
+    public const string InTreeOp = "inTree";
+
+    public static bool IsDepartmentReference(Field field) =>
+        field is { Type: FieldType.Reference, Config.RefTarget: { Kind: ReferenceTarget.EntityKind, Key: Dynamic.References.DepartmentReferenceProvider.Key } };
+
     private static readonly Regex NoOffsetDateTime = new(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$", RegexOptions.CultureInvariant);
 
     /// <summary>畫面上的明細最多 detailLimit 列（政策 report.detailLimit），幾萬列的 DOM 打不開；總計與 DetailTotal 仍是全部列，要看全部用匯出。</summary>
@@ -381,7 +390,9 @@ public static class ReportRules
         {
             if (Resolve(f.Field) is not { } field) return null;
             var handler = registry.Get(field.Type);
-            if (!Operators.TryGetValue(f.Op, out var op) || !handler.OperatorsFor(field).Contains(op))
+            var inTree = f.Op == InTreeOp && IsDepartmentReference(field);
+            var op = inTree ? FilterOperator.In : Operators.GetValueOrDefault(f.Op);
+            if (!inTree && (!Operators.ContainsKey(f.Op) || !handler.OperatorsFor(field).Contains(op)))
             {
                 errors.Add($"欄位 {f.Field.FieldId} 不支援運算子 {f.Op}");
                 return null;

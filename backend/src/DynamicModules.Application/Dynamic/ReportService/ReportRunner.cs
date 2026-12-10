@@ -105,6 +105,7 @@ public partial class ReportRunner(
     {
         // 卡片自己的排序取代報表的；排序鍵也走 AllRefs，用到看不到的欄位照樣整張擋下
         if (o.SortKey is not null) d = d with { Sort = [new ReportSort(o.SortKey, o.SortDesc)] };
+        d = await ExpandDepartmentTreesAsync(d, ct);
         var basis = await BasisDateAsync(ct);
         var frozen = basis != time.Today;
         // 沒指定語系用請求語系、指定了停用或不認得的用預設語系（D4）

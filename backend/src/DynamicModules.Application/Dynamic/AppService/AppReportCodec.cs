@@ -50,7 +50,7 @@ public static partial class AppReportCodec
     /// 換一個資料庫 Id 會指到別的記錄、帳號在另一個資料庫不存在（還會把真實帳號寫進公開的套件），套件不收。
     /// </summary>
     internal static bool PicksConcreteRecord(string op, JsonElement? value) =>
-        op is "eq" or "ne" or "in" or "notIn" && value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
+        op is "eq" or "ne" or "in" or "notIn" or ReportService.Data.ReportRules.InTreeOp && value is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
 
     public const string ConcreteRecordMessage = "報表條件指定了具體記錄，換一個資料庫會指到別的記錄，積木包不收這種條件";
     public const string ConcreteUserMessage = "報表條件指定了具體的使用者帳號，帳號屬於這個資料庫，積木包不收這種條件";

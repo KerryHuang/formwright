@@ -53,6 +53,48 @@ public partial class ReportRunner
         return v.ValueKind is JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False;
     }
 
+    /// <summary>
+    /// 「是其中之一（含下級）」（<see cref="ReportRules.InTreeOp"/>，HRM 設計 §7.1）：執行前把所選部門沿 DepartmentScope.Expand 展開成
+    /// 所選部門與所有下層部門（經過停用的照走），改寫成一般的 in；之後的 SQL 與記憶體路徑都只看到 in。篩選、量值條件、列結構報表的列條件都改寫。
+    /// 部門以執行當下的組織為準。原本的值照留（不是數字的值本來就對不到任何部門）。
+    /// </summary>
+    private async Task<ReportDefinition> ExpandDepartmentTreesAsync(ReportDefinition d, CancellationToken ct)
+    {
+        static bool IsTree(ReportFilter? f) => f?.Op == ReportRules.InTreeOp;
+        if (!d.Filters.Any(IsTree) && !d.Measures.Any(m => IsTree(m.Condition))
+            && !(d.Layout?.Lines ?? []).Any(l => (l.Filters ?? []).Any(IsTree))) return d;
+
+        async Task<ReportFilter> Expand(ReportFilter f)
+        {
+            if (!IsTree(f)) return f;
+            var raw = f.Value is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().Select(Scalar).ToList() : [];
+            var selected = raw.Select(x => long.TryParse(x, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : (long?)null)
+                .OfType<long>().ToList();
+            var scope = await taskReports.ExpandDepartmentsAsync(selected, includeSub: true, ct);
+            var values = raw.Concat(scope.Select(id => id.ToString(CultureInfo.InvariantCulture))).Distinct(StringComparer.Ordinal).ToArray();
+            return f with { Op = "in", Value = JsonSerializer.SerializeToElement(values) };
+        }
+
+        var filters = new List<ReportFilter>();
+        foreach (var f in d.Filters) filters.Add(await Expand(f));
+        var measures = new List<ReportMeasure>();
+        foreach (var m in d.Measures) measures.Add(m.Condition is { } c ? m with { Condition = await Expand(c) } : m);
+        var layout = d.Layout;
+        if (layout is not null)
+        {
+            var lines = new List<ReportLine>();
+            foreach (var line in layout.Lines)
+            {
+                if (line.Filters is not { } lf) { lines.Add(line); continue; }
+                var expanded = new List<ReportFilter>();
+                foreach (var f in lf) expanded.Add(await Expand(f));
+                lines.Add(line with { Filters = expanded });
+            }
+            layout = layout with { Lines = lines };
+        }
+        return d with { Filters = filters, Measures = measures, Layout = layout };
+    }
+
     // ---- 條件 ----
 
     /// <summary>

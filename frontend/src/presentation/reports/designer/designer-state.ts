@@ -92,6 +92,19 @@ export function operatorsOf(f: Pick<CatalogField, 'type' | 'isDate'>): FilterOpe
   return table[(f.type === 'formula' || f.type === 'rollup') && f.isDate ? `${f.type}:date` : f.type] ?? [];
 }
 
+/** 報表專用運算子「是其中之一（含下級）」：只給指向核心部門的參照欄位，值同 in；後端執行時展開下層部門（HRM 設計 §7.1、ReportRules.InTreeOp）。 */
+export const IN_TREE = 'inTree';
+export type ReportOperator = FilterOperator | typeof IN_TREE;
+
+export function reportOperatorsOf(f: Pick<CatalogField, 'type' | 'isDate' | 'refKind' | 'refKey'>): ReportOperator[] {
+  const ops: ReportOperator[] = operatorsOf(f);
+  if (f.type !== 'reference' || f.refKind !== 'entity' || f.refKey !== 'department') return ops;
+  const at = ops.indexOf('in') + 1;
+  return [...ops.slice(0, at), IN_TREE, ...ops.slice(at)];
+}
+
+export const reportNeedsValue = (op: string) => (op === IN_TREE ? 'list' : operatorNeedsValue(op as FilterOperator));
+
 const isChild = (r: ReportFieldRef | null | undefined) => r?.source === 'child';
 const measureUsesChild = (m: ReportMeasure) => m.kind === 'countChild' || isChild(m.field) || isChild(m.condition?.field);
 
@@ -191,7 +204,7 @@ export function othersBlocker(s: DesignerState, catalog: ModuleCatalog): 'noAddi
 const filled = (v: unknown) => v !== undefined && v !== null && v !== '';
 function filterComplete(f: ReportFilter): boolean {
   const v = f.value;
-  switch (operatorNeedsValue(f.op as FilterOperator)) {
+  switch (reportNeedsValue(f.op)) {
     case 'none': return true;
     case 'pair': return Array.isArray(v) && v.length === 2 && v.every(filled);
     case 'list': return Array.isArray(v) && v.length > 0;

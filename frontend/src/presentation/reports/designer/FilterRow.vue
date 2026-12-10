@@ -2,9 +2,8 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ReportFilter } from 'src/domain/dynamic/report-types';
-import type { FilterOperator } from 'src/domain/dynamic/types';
 import { findEntry, type FieldEntry } from '../report-catalog';
-import { operatorsOf } from './designer-state';
+import { reportOperatorsOf, type ReportOperator } from './designer-state';
 import FilterValueInput from './FilterValueInput.vue';
 
 /** 單列條件編輯：條件步驟與條件占比量值共用。filter 直接修改。 */
@@ -26,7 +25,7 @@ function setOp(op: string) {
       <div class="col-12 col-sm-3 q-pt-sm">{{ entry.label }}</div>
       <q-select
         dense outlined emit-value map-options class="col-5 col-sm-2" style="min-width: 96px" :model-value="filter.op" :data-testid="`${tid}-op`"
-        :options="operatorsOf(entry.field).map((o: FilterOperator) => ({ value: o, label: t(`dynamic.op.${o}`) }))"
+        :options="reportOperatorsOf(entry.field).map((o: ReportOperator) => ({ value: o, label: t(`dynamic.op.${o}`) }))"
         @update:model-value="setOp"
       />
       <FilterValueInput class="col-7 col-sm" :field="entry.field" :op="filter.op" :model-value="filter.value" @update:model-value="filter.value = $event" />
