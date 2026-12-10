@@ -20,15 +20,18 @@ public class OpsCenterContractTests
     public static IEnumerable<object[]> ReleasesValid() => Cases("releases.json", "releases", "valid");
     public static IEnumerable<object[]> ReleasesInvalid() => Cases("releases.json", "releases", "invalid");
     public static IEnumerable<object[]> PushValid() => Cases("push.json", null, "valid");
-    public static IEnumerable<object[]> PushInvalid() => Cases("push.json", null, "invalid");
+    public static IEnumerable<object[]> PushInvalid() =>
+        CaseElements("push.json", null, "invalid").Select(c => new object[]
+        {
+            c.GetProperty("name").GetString()!, c.GetProperty("body").GetRawText(), c.GetProperty("path").GetString()!,
+        });
     public static IEnumerable<object[]> PushV2Valid() => Cases("push.v2.json", null, "valid");
 
-    /// <summary>v2 不合法案例：名稱、body、預期路徑、是否為語意檢查（語意檢查兩端路徑必須完全相同）。</summary>
+    /// <summary>v2 不合法案例：名稱、body、預期路徑（schema 與語意錯誤兩端路徑都必須完全相同）。</summary>
     public static IEnumerable<object[]> PushV2Invalid() =>
         CaseElements("push.v2.json", null, "invalid").Select(c => new object[]
         {
             c.GetProperty("name").GetString()!, c.GetProperty("body").GetRawText(), c.GetProperty("path").GetString()!,
-            c.GetProperty("semantic").GetBoolean(),
         });
 
     /// <summary>O3D-AC12：v2 合法案例（完整證明、空系統、兩種非完整狀態、未結與結案同指紋）通過。</summary>
@@ -37,15 +40,11 @@ public class OpsCenterContractTests
     public void PushV2_ValidCases_Pass(string name, string body) =>
         OpsCenterSchemas.PushError(body).Should().BeNull(name);
 
-    /// <summary>O3D-AC9：v2 不合法案例兩端都擋下；跨欄位（語意）檢查回和維運中心相同的路徑。</summary>
+    /// <summary>O3D-AC9：v2 不合法案例兩端都擋下，回和維運中心相同的路徑；schema 錯誤（含缺欄位、整個 absenceProof 缺席）也一樣（r2 必修 2）。</summary>
     [Theory]
     [MemberData(nameof(PushV2Invalid))]
-    public void PushV2_InvalidCases_Rejected_SamePath(string name, string body, string path, bool semantic)
-    {
-        var error = OpsCenterSchemas.PushError(body);
-        error.Should().NotBeNull(name);
-        if (semantic) error.Should().Be(path, name);
-    }
+    public void PushV2_InvalidCases_Rejected_SamePath(string name, string body, string path) =>
+        OpsCenterSchemas.PushError(body).Should().Be(path, name);
 
     /// <summary>O3D-AC4：v1 合法推送照舊通過（升級後的驗證器不因 v2 的必填欄位拒收舊格式）。</summary>
     [Theory]
@@ -109,8 +108,13 @@ public class OpsCenterContractTests
 
     [Theory]
     [MemberData(nameof(PushInvalid))]
-    public void Push_InvalidCases_Rejected(string name, string body) =>
-        OpsCenterSchemas.PushError(body).Should().NotBeNull(name);
+    public void Push_InvalidCases_Rejected_SamePath(string name, string body, string path)
+    {
+        // 中心拿這批案例直接驗 v1 schema；產品端 PushError 依 body 的 schema 分派，body 標 v1 時才是同一條路，路徑必須相同
+        var error = OpsCenterSchemas.PushError(body);
+        if (JsonNode.Parse(body)!["schema"]?.GetValue<string>() == "fw.push.v1") error.Should().Be(path, name);
+        else error.Should().NotBeNull(name);
+    }
 
     [Theory]
     [MemberData(nameof(TelemetryValid))]
@@ -150,6 +154,17 @@ public class OpsCenterContractTests
         new("0f8e4a52-6b1d-4c3e-9a7f-2d5b8c1e0a94", null, "1.2.0", "50309a766abc", "sqlite", "linux", true);
 
     private static bool AnyRoute(IncidentSource source, string route) => true;
+
+    /// <summary>o3d r2 必修 1：指紋結尾帶換行（.NET 的 <c>$</c> 會放行）是壞指紋，匿名回報不送這件，其他件照送。</summary>
+    [Fact]
+    public void Build_TrailingNewlineFingerprint_ItemDropped()
+    {
+        var at = new DateTime(2026, 12, 8, 9, 0, 0, DateTimeKind.Utc);
+        var built = TelemetryPayload.Build(Product, [Defect(1, IncidentSource.Server, at, "0123456789abcdef\n"), Defect(2, IncidentSource.Server, at)], AnyRoute)!;
+
+        OpsCenterSchemas.TelemetryError(built.Json).Should().BeNull();
+        JsonNode.Parse(built.Json)!["items"]!.AsArray().Select(i => i!["fingerprint"]!.GetValue<string>()).Should().Equal("1a2b3c4d5e6f7a8b");
+    }
 
     /// <summary>審查 M1：路由不在已登記的產品樣板就送 null；呼叫框只收產品程式碼格式（伺服器 DynamicModules.*、前端「函式@資產.js」）。</summary>
     [Fact]

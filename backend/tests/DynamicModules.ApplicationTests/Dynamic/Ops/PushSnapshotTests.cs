@@ -283,6 +283,33 @@ public class PushSnapshotTests
         byBytes.ProofStatus.Should().Be("complete");
     }
 
+    /// <summary>
+    /// O3D-T10、AC7（r2 必修 1）：指紋結尾帶換行（"…a1\n"）也是壞指紋。.NET 正則的 <c>$</c> 會匹配結尾換行之前，若照收，
+    /// 它會進同步集合與證明、本機驗證放行，維運中心（JavaScript）卻拒收整份，卡住每一輪。必須排除在 U、B 與證明之外、不送明細，整輪照常 complete。
+    /// </summary>
+    [Fact]
+    public void TrailingNewlineFingerprint_ExcludedFromSets_NotBlocking_T10()
+    {
+        var lfOpen = Incident(1, IncidentSeverity.Critical, fingerprint: "00000000000000a1\n");
+        lfOpen.TitleKey = "not a title";
+        var lfResolved = ResolvedAt(2, minutes: 1);
+        lfResolved.Fingerprint = "00000000000000b1\n";
+        var ok = ResolvedAt(3, minutes: 2);
+
+        var built = PushSnapshot.Build(T0, Inst, "ok", [], [lfOpen, Incident(4)], [lfResolved, ok], ProofMax, backlog: [lfResolved, ok]);
+
+        OpsCenterSchemas.PushError(built.Json).Should().BeNull();
+        built.ProofStatus.Should().Be("complete");
+        var body = JsonNode.Parse(built.Json)!;
+        Omitted(body).Should().BeEmpty();
+        body["openTruncated"]!.GetValue<int>().Should().Be(0);
+        Pending(body).Should().BeEmpty();
+        body["resolvedPending"]!.GetValue<int>().Should().Be(0);
+        body["resolved"]!.AsArray().Select(r => r!["fingerprint"]!.GetValue<string>()).Should().Equal(ok.Fingerprint);
+        built.Json.Should().NotContain("a1\\n").And.NotContain("b1\\n");
+        built.Through.Should().Be(new TelemetryCursor(T0.AddMinutes(2), 3));
+    }
+
     /// <summary>O3D-AC5：兩份清單合計 N 可完整送出；N−1（兩份各自都沒超、合計超）兩個陣列清空、狀態 fingerprintLimitExceeded，件數照實際、結案頁與水位不變、雜湊不同。</summary>
     [Fact]
     public void ProofLimit_TotalN_Complete_Over_FingerprintLimitExceeded_AC5()

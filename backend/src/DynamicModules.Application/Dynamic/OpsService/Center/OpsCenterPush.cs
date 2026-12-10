@@ -502,7 +502,7 @@ public static partial class PushSnapshot
 
     private static string Sha256(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
-    [GeneratedRegex("^[0-9a-f]{16}$")]
+    [GeneratedRegex(@"^[0-9a-f]{16}\z")] // \z：.NET 的 $ 會放行結尾換行，維運中心（JavaScript）不收（o3d r2）
     private static partial Regex FingerprintPattern();
 
     [GeneratedRegex(@"^ops\.title\.[A-Za-z0-9_.]{1,90}\z")]

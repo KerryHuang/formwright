@@ -99,7 +99,7 @@ public static partial class TelemetryPayload
 
     private static string VersionOr(string? v) => v is not null && VersionPattern().IsMatch(v) ? v : "unknown";
 
-    [GeneratedRegex("^[0-9a-f]{16}$")]
+    [GeneratedRegex(@"^[0-9a-f]{16}\z")] // \z：.NET 的 $ 會放行結尾換行，維運中心（JavaScript）不收（o3d r2）
     private static partial Regex FingerprintPattern();
 
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_.]{0,199}\z")]
@@ -129,8 +129,9 @@ public static class OpsCenterSchemas
 {
     internal static readonly JsonSchema Telemetry = Load("ops-center/telemetry.v1.schema.json");
     internal static readonly JsonSchema Releases = Load("ops-center/releases.v1.schema.json");
-    internal static readonly JsonSchema Push = Load("ops-center/push.v1.schema.json");
-    internal static readonly JsonSchema PushV2 = Load("ops-center/push.v2.schema.json");
+    /// <summary>推送契約 v1／v2（o3d §14 O3D-I10）：用 <see cref="ContractSchema"/> 驗，和維運中心回同一個錯誤路徑。</summary>
+    private static readonly JsonObject Push = LoadContract("ops-center/push.v1.schema.json");
+    private static readonly JsonObject PushV2 = LoadContract("ops-center/push.v2.schema.json");
 
     /// <summary>匿名回報原文是否合 <c>fw.telemetry.v1</c>：合格回 null，否則回第一個錯誤的欄位路徑。</summary>
     public static string? TelemetryError(string json) => FirstError(Telemetry, json);
@@ -158,7 +159,7 @@ public static class OpsCenterSchemas
             && !(version is JsonValue v && v.TryGetValue<string>(out var text) && text is "fw.push.v1" or "fw.push.v2"))
             return "/schema";
         var v2 = node is JsonObject o && o["schema"] is JsonValue sv && sv.TryGetValue<string>(out var name) && name == "fw.push.v2";
-        return FirstError(v2 ? PushV2 : Push, node) ?? PushSemanticError(node!.AsObject(), v2);
+        return ContractSchema.Error(v2 ? PushV2 : Push, node) ?? PushSemanticError(node!.AsObject(), v2);
     }
 
     /// <summary>
@@ -262,6 +263,8 @@ public static class OpsCenterSchemas
     }
 
     private static JsonSchema Load(string name) => JsonSchema.FromText(Text(name));
+
+    private static JsonObject LoadContract(string name) => ContractSchema.Load(Text(name), name);
 
     private static string Text(string name)
     {

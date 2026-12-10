@@ -447,6 +447,8 @@
           "maxItems": 3395,
           "items": {
             "type": "string",
+            "minLength": 16,
+            "maxLength": 16,
             "pattern": "^[0-9a-f]{16}$"
           }
         },
@@ -455,6 +457,8 @@
           "maxItems": 3395,
           "items": {
             "type": "string",
+            "minLength": 16,
+            "maxLength": 16,
             "pattern": "^[0-9a-f]{16}$"
           }
         }
