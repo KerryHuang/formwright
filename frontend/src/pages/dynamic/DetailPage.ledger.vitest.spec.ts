@@ -211,6 +211,16 @@ describe('DetailPage linked results', () => {
     expect($('reverse-period-hint')!.textContent).toContain('日期會改填今天');
   });
 
+  it('s3b §12.2 the reverse dialog shows the date the server will use', async () => {
+    const lock = { code: 'close', name: { 'zh-TW': '庫存月結' }, lockedThrough: '2026-10-31', header: false };
+    const { w } = await mountPage(schema({ ledger: true }), record({ periodLock: lock }), {
+      reversible: true, reversedBy: null, reverses: null, reverseDates: [{ field: 'f_2', label: { 'zh-TW': '單據日期' }, value: '2026-12-05' }],
+    });
+    await w.find('[data-testid="reverse-open"]').trigger('click');
+    await flushPromises();
+    expect($('reverse-period-hint')!.textContent).toContain('沖銷紀錄的單據日期會改填 2026-12-05');
+  });
+
   it('an open-period record has no banner and keeps edit', async () => {
     const { w } = await mountPage(schema(), record());
     expect(w.find('[data-testid="period-lock-banner"]').exists()).toBe(false);

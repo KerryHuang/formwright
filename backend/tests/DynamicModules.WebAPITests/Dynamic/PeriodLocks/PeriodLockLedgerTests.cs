@@ -77,6 +77,23 @@ public sealed class PeriodLockLedgerTests : IDisposable
         mirror.GetProperty("values").GetProperty(l.Date).GetString().Should().Be("2020-12-05", "原日期在鎖定期間，改填營運時區的今天");
     }
 
+    /// <summary>沖銷對話框顯示伺服器實際會採用的日期（s3b1 審查建議）：記錄的 ledger 資訊帶 reverseDates，開放期間的不帶。</summary>
+    [Fact]
+    public async Task RecordLedger_ReverseDates_ShowTodayOnlyForLockedEntries()
+    {
+        var l = await SetupAsync();
+        var locked = await EntryAsync(l, "2020-10-15");
+        var open = await EntryAsync(l, "2020-11-15");
+        await ThroughAsync(l, "2020-10-31");
+
+        var info = await JsonOf(await _admin.GetAsync($"{Base}/records/{locked}/ledger"));
+        var date = info.GetProperty("reverseDates").EnumerateArray().Should().ContainSingle().Subject;
+        date.GetProperty("field").GetString().Should().Be(l.Date);
+        date.GetProperty("value").GetString().Should().Be("2020-12-05");
+        var openInfo = await JsonOf(await _admin.GetAsync($"{Base}/records/{open}/ledger"));
+        (openInfo.TryGetProperty("reverseDates", out var none) && none.ValueKind != System.Text.Json.JsonValueKind.Null).Should().BeFalse();
+    }
+
     [Fact]
     public async Task TPL8_2_ReverseWithDateOverriddenIntoLockedPeriod_Is400()
     {

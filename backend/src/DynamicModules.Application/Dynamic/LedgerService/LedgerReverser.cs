@@ -107,16 +107,28 @@ public class LedgerReverser(
     /// </summary>
     private async Task TodayForLockedDateAsync(Module module, Dictionary<string, JsonElement?> values, CancellationToken ct)
     {
+        foreach (var (field, today) in await LockedDateReplacementsAsync(module, values, ct))
+            values[field.Key] = JsonSerializer.SerializeToElement(today);
+    }
+
+    /// <summary>
+    /// 沖銷時會改填今天的依據欄位與改填的值（營運時區；日期欄位 yyyy-MM-dd，日期時間欄位 yyyy-MM-ddTHH:mm:ss）。
+    /// 沖銷本身與沖銷對話框的說明共用這一份（s3b1 審查建議），前端不自算時區規則。
+    /// </summary>
+    public async Task<IReadOnlyList<(Field Field, string Value)>> LockedDateReplacementsAsync(
+        Module module, IReadOnlyDictionary<string, JsonElement?> values, CancellationToken ct)
+    {
+        var result = new List<(Field, string)>();
         foreach (var (group, member) in await periodLocks.MembershipsAsync(module.Id, ct))
         {
             if (PeriodLockService.PeriodLockIndex.FieldOf(module, member.DateFieldId) is not { } field
                 || !Domain.PeriodLocks.PeriodLockRules.IsLocked(Domain.PeriodLocks.PeriodLockRules.DateOf(field, values, periodLocks.BusinessOffset), group.LockedThrough))
                 continue;
-            var today = field.Type == FieldType.Date
+            result.Add((field, field.Type == FieldType.Date
                 ? time.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-                : time.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
-            values[field.Key] = JsonSerializer.SerializeToElement(today);
+                : time.Now.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)));
         }
+        return result;
     }
 
     /// <summary>可寫的明細模組（含欄位）與它連到表頭的欄位。</summary>

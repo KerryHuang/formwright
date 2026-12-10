@@ -7,6 +7,7 @@ using DynamicModules.Application.Dynamic.RecordService.Data;
 using DynamicModules.Application.Common.Time;
 using DynamicModules.Domain.Entities.Dynamic;
 using DynamicModules.Domain.Repositories.Dynamic;
+using DynamicModules.Domain.ValueObjects;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,8 +18,14 @@ public record ReverseRecordRequest(long Id, Dictionary<string, JsonElement?>? Va
 
 public record LedgerLink(long Id, string Title);
 
-/// <summary>Reversible：這筆能不能被目前使用者沖銷（分錄、不是沖銷分錄、尚未被沖銷、有 Add 與 Read 權限）。</summary>
-public record RecordLedgerResponse(bool Reversible, LedgerLink? ReversedBy, LedgerLink? Reverses);
+/// <summary>
+/// Reversible：這筆能不能被目前使用者沖銷（分錄、不是沖銷分錄、尚未被沖銷、有 Add 與 Read 權限）。
+/// ReverseDates：能沖銷、而且原紀錄落在鎖定期間時，沖銷紀錄會改填的日期（只列呼叫者看得到的欄位，s3b §4.6、§12.2）。
+/// </summary>
+public record RecordLedgerResponse(bool Reversible, LedgerLink? ReversedBy, LedgerLink? Reverses, IReadOnlyList<ReversalDate>? ReverseDates = null);
+
+/// <summary>沖銷紀錄會改填的依據欄位：欄位鍵、標籤、改填的值。</summary>
+public record ReversalDate(string Field, I18nText Label, string Value);
 
 public record GetRecordLedgerRequest(long Id) : IRequest<ServiceResult>;
 
@@ -77,7 +84,7 @@ public class ReverseRecordHandler(
 }
 
 public class GetRecordLedgerHandler(
-    ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard)
+    ILedgerRepository ledgers, IModuleRepository modules, IRecordRepository records, IDynamicAccessGuard guard, LedgerReverser reverser)
     : IRequestHandler<GetRecordLedgerRequest, ServiceResult>
 {
     public async Task<ServiceResult> Handle(GetRecordLedgerRequest request, CancellationToken ct)
@@ -101,8 +108,12 @@ public class GetRecordLedgerHandler(
         var reversedBy = await ledgers.FindReversalOfAsync(record.Id, ct);
         var reverses = await ledgers.FindReversalByAsync(record.Id, ct);
         var canAdd = (await guard.AuthorizeAsync(module, PermissionAction.Add, ct)).Permissions is not null;
+        var reversible = canAdd && reversedBy is null && reverses is null && module.IsWritable();
+        var dates = reversible
+            ? (await reverser.LockedDateReplacementsAsync(module, RecordValueProcessor.Parse(record.ValuesJson), ct))
+                .Where(x => perms.CanSee(x.Field)).Select(x => new ReversalDate(x.Field.Key, x.Field.LabelI18n, x.Value)).ToList()
+            : [];
         return ServiceResult.Success(new RecordLedgerResponse(
-            canAdd && reversedBy is null && reverses is null && module.IsWritable(),
-            await Link(reversedBy?.ReversalRecordId), await Link(reverses?.OriginalRecordId)));
+            reversible, await Link(reversedBy?.ReversalRecordId), await Link(reverses?.OriginalRecordId), dates.Count > 0 ? dates : null));
     }
 }

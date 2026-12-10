@@ -188,6 +188,8 @@ export interface RecordLedger {
   reversible: boolean;
   reversedBy: { id: number; title: string } | null;
   reverses: { id: number; title: string } | null;
+  /** The original is in a locked period: the dates the reversal will get instead (server's business time zone). */
+  reverseDates?: { field: string; label: I18nText; value: string }[] | null;
 }
 
 export interface EffectItem {

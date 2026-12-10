@@ -7,10 +7,14 @@ import { useRouter } from 'vue-router';
 import { useRecordLedger, useReverseRecord } from 'src/application/dynamic/queries/ledger-queries';
 import { newIdempotencyKey } from 'src/services/api/idempotency';
 import type { ApiError } from 'src/services/api/http';
+import { resolveI18n } from 'src/domain/dynamic/i18n-text';
 
-/** periodLocked：這筆記錄在已鎖定的期間，沖銷單的日期由伺服器改填今天（s3b §4.9），對話框先說明。 */
+/**
+ * periodLocked：這筆記錄在已鎖定的期間，沖銷單的日期由伺服器改填今天（s3b §4.9），對話框先說明；
+ * 伺服器回了會改填的日期（reverseDates）就照列，沒有（欄位看不到）時用通用說明。
+ */
 const props = defineProps<{ recordId: number; moduleKey: string; periodLocked?: boolean }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const $q = useQuasar();
 const notifyError = useNotifyError();
 const router = useRouter();
@@ -24,6 +28,10 @@ let idempotencyKey = newIdempotencyKey();
 const info = computed(() => ledger.data.value);
 // A reversing entry is itself never reversed, whatever the server says about a stale cache.
 const canReverse = computed(() => !!info.value?.reversible && !info.value.reverses);
+// 日期時間顯示到分鐘：沖銷當下的時間由伺服器決定，這裡只說明會改成今天
+const reverseDates = computed(() => (info.value?.reverseDates ?? []).map((d) => ({
+  field: resolveI18n(d.label, locale.value), date: d.value.length > 10 ? d.value.slice(0, 16).replace('T', ' ') : d.value,
+})));
 const link = (r: { id: number; title: string }) => ({ to: `/dynamic/${props.moduleKey}/${r.id}`, text: r.title || `#${r.id}` });
 
 async function submit() {
@@ -66,7 +74,10 @@ async function submit() {
       <q-card class="record-ledger__dialog" data-testid="reverse-dialog">
         <q-card-section class="text-h6">{{ t('ledger.reverse.title') }}</q-card-section>
         <q-card-section>{{ t('ledger.reverse.confirm') }}</q-card-section>
-        <q-card-section v-if="periodLocked" class="q-pt-none text-warning" data-testid="reverse-period-hint">{{ t('periodLocks.reverseHint') }}</q-card-section>
+        <q-card-section v-if="reverseDates.length" class="q-pt-none text-warning" data-testid="reverse-period-hint">
+          <div v-for="d in reverseDates" :key="d.field">{{ t('periodLocks.reverseDateHint', d) }}</div>
+        </q-card-section>
+        <q-card-section v-else-if="periodLocked" class="q-pt-none text-warning" data-testid="reverse-period-hint">{{ t('periodLocks.reverseHint') }}</q-card-section>
         <q-card-actions align="right">
           <q-btn v-close-popup flat :label="t('dynamic.cancel')" data-testid="reverse-cancel" />
           <q-btn color="primary" :label="t('ledger.reverse.ok')" :loading="reverse.isPending.value" data-testid="reverse-confirm" @click="submit" />
